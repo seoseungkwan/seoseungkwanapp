@@ -1,0 +1,71 @@
+# 작업 분할: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
+
+> 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
+> 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다.
+>
+> **할 순서**(ssk-work-style: TASK마다 일꾼 하나, 기다릴 것 없는 TASK는 한꺼번에, 검토는 끝에 한 번). 같은 Phase의 TASK는 고치는 파일이 겹치지 않는다(따로 worktree).
+> - Phase 1 (일꾼 하나): TASK-1 — 설정·메시지 모양(뒤 TASK가 모두 쓰는 타입과 검사). 새 칸은 모두 있어도 되고 없어도 되는 칸이라 지금 코드가 그대로 돈다.
+> - Phase 2 (일꾼 셋, TASK-1을 합친 뒤): TASK-2 ∥ TASK-3 ∥ TASK-4 — 엔진 / 학습 순수 함수 / 저장·설정 바뀜.
+> - Phase 3 (일꾼 셋, Phase 2를 합친 뒤): TASK-5 ∥ TASK-6 ∥ TASK-7 — Worker / 설정 화면 / 청구 화면. **TASK-6·7은 시안 승인 뒤**에 시작한다(TASK-5는 기다리지 않는다). 화면 TASK는 Worker 메시지를 TASK-1 타입대로 가짜 Worker로 시험한다.
+> - 끝: ssk-finish-check(전체 시험·lint·tsc·build, 하네스 화면 사진 1440). `helper/`·`extension/`·`supabase/migrations/`·`src/lib/bridge/`는 어느 TASK도 고치지 않는다(AC-9414.3).
+> - 배포 전(저장소 밖, 숫자만): 2년 다시 돌려 보기를 새 엔진·새 학습 규칙으로 한 번 더 해서 '같음 %'가 떨어지지 않는지 본다(환자 정보는 PC 밖으로 안 나감, ssk-bit-db-probe 규칙).
+
+## 먼저 할 일 (코드 작업 아님)
+1. 사용자가 이 명세를 보고 `/sdd approve claim-memo-tune`을 입력한다.
+2. 시안(ssk-screen-check): `docs/mockups/claim-memo-tune/index.html`(`?s=band`: 후보·학습 띠와 줄 보기·값만 고침·꺼짐 · `?s=holes`: [부위 확인] 꼬리표·[회차 확인]·[레벨 확인]·[약 확인] 단추와 '약 앞으로도' 띠 · `?s=why`: 지난 메모로 채움 · `?s=learn`: 학습 탭 마지막 쓴 날·꺼진 까닭·후보 묶음 · `?s=rules`: 레벨 글자 붙여 쓰기 칸)과 `notes.md` '화면 글'(= requirements.md '화면 글' 한 글자도 같게)을 만들어 사용자 승인을 받는다. PC 너비(1440)만 그린다. 승인 전에는 TASK-6·7 화면 코드를 쓰지 않는다.
+
+## TASK-1: 설정·메시지 모양 — 후보·줄 조건·마지막 쓴 날·꺼진 까닭·레벨 붙여 쓰기 칸, 새 Worker 메시지
+- REQ: REQ-9402, REQ-9403, REQ-9405, REQ-9406, REQ-9414
+- AC: AC-9402.5, AC-9403.5, AC-9414.4
+- Files: src/lib/precheck/memo/types.ts, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/phrases.test.ts, src/lib/precheck/memo/index.ts, src/types/precheck.ts
+- Tests: src/lib/precheck/memo/phrases.test.ts
+- TDD: required — design.md 2절·6-1절. `validatePhrases`가 `learnWait`(100개·`id` 'w'+8자·겹침 거절·학습과 같은 칸 한도)·`LearnRule.used/miss/off`·`when.line`·`TPL.levelTight`를 받고 틀린 모양은 거절한다. 옛 모양(새 칸 없음)은 그대로 통과(AC-9414.4). 이름표 `TPL.levelTight` → '레벨 글자 붙여 쓰기'. `LEARN_WAIT_MAX` 내보내기. `src/types/precheck.ts`는 칸을 **더하기만** 한다(모두 있어도 되고 없어도 됨): `editMemo.via`, `drugHole`·`learnRules` 메시지, 새 `learnAuto` 칸(`now`·`seen`·`misses`·`sameVisit`·`valueOnly`·`lines`), `learnUsed.how`는 있어도 되는 칸으로, `VisitMemo.prevFill`, `HoleChoice.hints`·`drug`. 옛 칸(`add`·`update`)은 TASK-5·7이 다 옮긴 뒤 TASK-5가 지운다.
+- 차례: Phase 1
+
+## TASK-2: 엔진 — 좌우 고장·레벨 글자 붙여 쓰기·줄 정보·연골주사 지난 메모
+- REQ: REQ-9401, REQ-9402, REQ-9405, REQ-9410, REQ-9414
+- AC: AC-9401.1, AC-9401.2, AC-9401.3, AC-9401.4, AC-9401.5, AC-9401.6, AC-9402.1, AC-9402.2, AC-9405.3, AC-9410.1, AC-9410.2, AC-9410.3, AC-9410.4, AC-9414.1
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/sideMarker.test.ts, src/lib/precheck/memo/levelTight.test.ts, src/lib/precheck/memo/lineFacts.test.ts, src/lib/precheck/memo/prevCartilage.test.ts, src/lib/precheck/memo/golden.test.ts, src/lib/precheck/memo/fullText.test.ts, src/lib/precheck/memo/siteRules.test.ts, src/lib/precheck/memo/tsSites.test.ts
+- Tests: src/lib/precheck/memo/sideMarker.test.ts, src/lib/precheck/memo/levelTight.test.ts, src/lib/precheck/memo/lineFacts.test.ts, src/lib/precheck/memo/prevCartilage.test.ts, src/lib/precheck/memo/golden.test.ts, src/lib/precheck/memo/fullText.test.ts, src/lib/precheck/memo/siteRules.test.ts, src/lib/precheck/memo/tsSites.test.ts
+- TDD: required — design.md 3절. (1) `renderQuantityProcedure` `:503-532`만 고친다(3-1 규칙, `siteSide`이고 방향 표시 칸이 있을 때만). (2) `TPL.levelTight`면 `tightLevels`(3-2). (3) `lineFacts(visit)`·`pickSites`가 부위 키도 돌려줌(3-3), 메모 글은 바꾸지 않는다. (4) `analyzeMonth`가 `month.history`로 `prevCartilage`를 두고 연골주사 빈칸만 채움, `prevFills(visit)`, `IA_REGIONS` 내보내기(3-4). 골든·fullText·siteRules·tsSites 기대값은 바꾸지 않는다(AC-9401.6·AC-9402.2·AC-9414.1 — 시험 파일은 돌려서 확인만, 고쳐야 하면 멈추고 알린다).
+- 차례: Phase 2 (TASK-3·4와 동시)
+
+## TASK-3: 학습 순수 함수 — 학습하지 않는 고침·줄 조건·90일 쉼·지킨 학습·모양 고침 다섯째·지난 메모 출처
+- REQ: REQ-9402, REQ-9404, REQ-9405, REQ-9406, REQ-9407, REQ-9408, REQ-9410
+- AC: AC-9402.3, AC-9402.4, AC-9404.1, AC-9404.2, AC-9404.3, AC-9404.4, AC-9404.5, AC-9404.7, AC-9405.1, AC-9405.2, AC-9405.4, AC-9406.1, AC-9406.4, AC-9407.2, AC-9408.1, AC-9410.5
+- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/why.ts, src/lib/precheck/memo/why.test.ts
+- Tests: src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/why.test.ts
+- TDD: required — design.md 4절. `learnLines` 까닭 표(4-1) 차례 그대로, `HOLE`을 `[약 확인: …]`까지 넓힘. `autoLearn`은 `{ seen, misses, style, personal, valueOnly, lines }`(4-2), 조건은 줄 정보(`when.line`), 없으면 진료 전체. `whenMet`·`sameWhen`이 `line`을 본다. `resting`·`applyLearned`의 꺼짐·쉼 거르기(4-3), `keptLearned`(4-4), `styleChange`의 `levelTight`(4-5, `StyleField`에 더함), `overLearnLimit`에 후보 수, `explainLines`의 `filled`(4-6). 예외: claim-learn 시험 가운데 `autoLearn`이 바로 `add`·`update`를 내던 기대(AC-9301.1 '이미 학습이 쓴 줄을 다시 고치면 그 학습 문장을 바꿈'·위험 1·2·5 모양)만 이 명세 AC로 바꾸고 이름을 tdd 기록에 적는다.
+- 차례: Phase 2 (TASK-2·4와 동시)
+
+## TASK-4: 저장·설정 바뀜 — 후보·승격·잇달아 고침 한 번에 쓰기와 되돌리기·끝냄 기록·약 고름·학습만 바뀐 것
+- REQ: REQ-9402, REQ-9403, REQ-9406, REQ-9407, REQ-9409, REQ-9413, REQ-9414
+- AC: AC-9402.3, AC-9403.1, AC-9403.2, AC-9403.3, AC-9403.4, AC-9403.5, AC-9403.6, AC-9403.7, AC-9406.2, AC-9406.3, AC-9406.6, AC-9407.1, AC-9407.3, AC-9409.1, AC-9409.2, AC-9413.4, AC-9414.2
+- Files: src/lib/storage/claimSettings.ts, src/lib/storage/claimSettings.test.ts, src/lib/precheck/settingsChanged.ts, src/lib/precheck/settingsChanged.test.ts, src/guardrails.test.ts
+- Tests: src/lib/storage/claimSettings.test.ts, src/lib/precheck/settingsChanged.test.ts, src/guardrails.test.ts
+- TDD: required — design.md 5절. `saveLearnEdit`·`undoLearnEdit`·`waitKey`(5-1, `changePhrases` 한 번 안에서 miss → 승격·후보 → 정리), `saveLearned`가 같은 후보를 함께 지움, `noteLearnDone`(5-2, 겹침 뺌·하루 한 번), `saveDrugChoice`·`STYLE_FIELDS` 'levelTight'(5-3, 타입은 글자 모음으로 두어 TASK-3을 기다리지 않는다), `phrasesView`가 `learned`·`learnWait`·`learnKinds`를 빼고 `learningChanged`(5-4). `tickLearned`는 TASK-7이 옮길 때까지 그대로 둔다. `guardrails.test.ts`는 후보·끝냄·약 고름 요청에 환자 값(이름·차트번호·내원번호·진료 날짜·메모 글)이 없는지 보는 시험만 더한다. 예외: `settingsChanged.test.ts`의 '학습 문장·조건이 바뀌면 띠'(claim-learn AC-9302.7 몫) 기대만 AC-9409.1로 바꾸고 이름을 tdd 기록에 적는다.
+- 차례: Phase 2 (TASK-2·3과 동시)
+
+## TASK-5: Worker — 학습 잇기·같은 진료 가리기·끝낼 때 지킨 학습·빈칸 단추 재료·약 넣기·빼기·학습 조용히 바꾸기
+- REQ: REQ-9403, REQ-9404, REQ-9405, REQ-9406, REQ-9407, REQ-9409, REQ-9410, REQ-9411, REQ-9412, REQ-9413
+- AC: AC-9403.1, AC-9403.3, AC-9403.7, AC-9404.6, AC-9405.1, AC-9405.2, AC-9406.1, AC-9406.2, AC-9407.1, AC-9407.2, AC-9409.1, AC-9410.6, AC-9411.1, AC-9411.2, AC-9411.3, AC-9411.4, AC-9412.1, AC-9412.2, AC-9413.1, AC-9413.2, AC-9413.3
+- Files: src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/workers/precheck/learnJobs.ts, src/workers/precheck/learnJobs.test.ts, src/workers/precheck/holeChoices.ts, src/workers/precheck/holeChoices.test.ts, src/types/precheck.ts
+- Tests: src/workers/precheck/jobs.test.ts, src/workers/precheck/learnJobs.test.ts, src/workers/precheck/holeChoices.test.ts
+- TDD: required — design.md 6절. 덧씌우기에 `lineFacts`·오늘, 메모 보기에 `prevFill`, `editMemo.via`(hole = 학습 셈 없음, first = `now`), `waitFrom`·`missFrom`(이 불러오기 메모리), 끝냄마다 `keptLearned`를 모아 `learnUsed` 한 번(`how:'edited'` 보내기 없앰), `holeChoices.ts`(6-3, 순수: 주상병·지난 메모 60일·회차·레벨·약), `drugHole`(6-4, 고친 글이면 `drug` 칸 없음), `learnRules`. 다 옮긴 뒤 `src/types/precheck.ts`의 옛 `learnAuto` `add`·`update`와 `learnUsed.how`를 지운다(TASK-7이 같은 Phase에서 새 칸으로 옮긴다). 예외: `jobs.test.ts`의 `learnAuto` `add`·`update` 기대와 'edited → learnUsed' 기대만 이 명세 AC로 바꾸고 이름을 tdd 기록에 적는다.
+- 차례: Phase 3 (TASK-6·7과 동시, 시안을 기다리지 않음)
+
+## TASK-6: 설정 화면 — 학습 탭(마지막 쓴 날·꺼진 까닭·다시 켜기·후보 묶음)·레벨 글자 붙여 쓰기 칸 (시안 승인 뒤)
+- REQ: REQ-9402, REQ-9403, REQ-9406
+- AC: AC-9402.5, AC-9403.8, AC-9406.4, AC-9406.5
+- Files: src/components/settings/phrases/LearnTab.tsx, src/components/settings/phrases/LearnTab.test.tsx, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases.test.tsx, src/components/settings/phrases/RulesTab.tsx, src/components/settings/phrases/RulesTab.test.tsx, src/components/settings/phrases/saveDiffRows.ts, src/components/settings/phrases/saveDiffRows.test.ts
+- Tests: src/components/settings/phrases/LearnTab.test.tsx, src/components/settings/HospitalPhrases.test.tsx, src/components/settings/phrases/RulesTab.test.tsx, src/components/settings/phrases/saveDiffRows.test.ts
+- TDD: required — **시안 ?s=learn·rules 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 7-2절: 표 머리 '마지막 쓴 날', 꺼진 까닭(`off` 또는 `resting`), 켜면 `off`·`miss` 지우고 `used` 오늘, 후보 묶음 [지우기], `withLearnedChanges`가 `left`·`used`·`miss`는 서버 값을 지키고(다시 켠 학습만 내 값) 내가 지운 후보만 지움, 표기 규칙 켜고 끄기에 `levelTight`, SaveDiff '후보: {이름}'. 예외: `LearnTab.test.tsx`의 표 머리 여섯 칸 기대(claim-learn AC-9304.1)만 일곱 칸으로 바꾸고 이름을 tdd 기록에 적는다.
+- 차례: Phase 3 (TASK-5·7과 동시)
+
+## TASK-7: 청구 화면 — 후보·학습 띠와 줄 보기·빈칸 단추(꼬리표·회차·레벨·약)·약 앞으로도·지난 메모로 채움·학습 조용히 반영 (시안 승인 뒤)
+- REQ: REQ-9402, REQ-9403, REQ-9404, REQ-9406, REQ-9407, REQ-9408, REQ-9409, REQ-9410, REQ-9411, REQ-9412, REQ-9413
+- AC: AC-9402.3, AC-9403.1, AC-9403.2, AC-9403.4, AC-9403.6, AC-9404.7, AC-9406.3, AC-9407.3, AC-9408.1, AC-9409.1, AC-9409.3, AC-9410.5, AC-9411.2, AC-9411.3, AC-9412.1, AC-9412.2, AC-9412.3, AC-9413.1, AC-9413.2, AC-9413.3, AC-9413.4
+- Files: src/components/claim/memo/useLearned.ts, src/components/claim/memo/useLearned.test.ts, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/rows/MemoDetail.tsx, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/rows/WhyTable.tsx, src/components/claim/rows/WhyTable.test.tsx, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/lib/storage/claimSettings.ts, src/lib/storage/claimSettings.test.ts
+- Tests: src/components/claim/memo/useLearned.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/rows/WhyTable.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/lib/storage/claimSettings.test.ts
+- TDD: required — **시안 ?s=band·holes·why 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 7-1절: `useLearned`가 새 `learnAuto`(`now`면 `saveLearned`, 아니면 `saveLearnEdit`)·[이번만](`undoLearnEdit`/`revertLearned`)·`learnUsed` → `noteLearnDone`(모두 오늘·0이면 부르지 않음)·학습 쪽 저장 뒤 `learnRules`(다시 점검 없음). `MemoPanel` 띠 글·약 앞으로도(`saveDrugChoice` 뒤 다시 점검, 실패 `E-SETTINGS-FAILED` [다시 저장])·처음 학습 고침 `via:'first'`·빈칸 단추 `via:'hole'`·왜 이렇게 `prevFill`. `rows/`는 네트워크·저장소 없이 그린다(꼬리표·[직접 쓰기]·약 단추는 위로 알림만). `ClaimScreen`은 `learningChanged`면 띠 없이 `learnRules`(design.md 5-4). 다 옮긴 뒤 `claimSettings.ts`의 `tickLearned`를 지운다(시험 함께). 예외: `useLearned.test.ts`·`MemoPanel.test.tsx`의 '저장하면 바로 학습 띠'·'edited → 3' 기대(claim-learn AC-9301.1·AC-9302.7)만 이 명세 AC로 바꾸고 이름을 tdd 기록에 적는다.
+- 차례: Phase 3 (TASK-5·6과 동시)

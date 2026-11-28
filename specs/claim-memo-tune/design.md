@@ -1,0 +1,257 @@
+# 설계: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
+
+> 요구사항: `requirements.md` (REQ-9401~9414). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
+> **도우미·확장·서버 표는 바뀌지 않는다.** 지난 메모는 이미 Worker에 있다(9절).
+
+## 1. 큰 그림
+
+| 묶음 | 자리 | 하는 일 |
+|---|---|---|
+| 설정 모양 | `src/lib/precheck/memo/types.ts`·`phrases.ts`, `src/types/precheck.ts` | 후보·줄 조건·마지막 쓴 날·꺼진 까닭·레벨 붙여 쓰기 칸, 새 Worker 메시지 모양 |
+| 엔진 | `src/lib/precheck/memo/engine.ts` | 좌우 고장(3-1) · 레벨 붙여 쓰기(3-2) · 줄 정보(3-3) · 연골주사 지난 메모(3-4) |
+| 학습 (순수) | `src/lib/precheck/memo/learn.ts`·`why.ts` | 학습하지 않는 고침 · 줄 조건 · 90일 쉼 · 모양 고침 다섯째 · 끝낼 때 지킨 학습 · 지난 메모 출처 |
+| 저장 | `src/lib/storage/claimSettings.ts`, `src/lib/precheck/settingsChanged.ts` | 후보·승격·잇달아 고침 한 번에 쓰기와 되돌리기 · 끝냄 기록 · 약 고름 · 학습만 바뀐 것 가르기 |
+| Worker | `src/workers/precheck/jobs.ts`·`learnJobs.ts`·`holeChoices.ts`(새) | 위를 잇기 · 같은 진료 가리기 · 빈칸 단추 재료 · 약 넣기·빼기 · 학습 조용히 바꾸기 |
+| 화면 | `src/components/claim/…`, `src/components/settings/…` | 띠 글·빈칸 단추·왜 이렇게·학습 탭·표기 규칙 칸 (시안 승인 뒤) |
+
+### 옛 검토가 찾은 위험 — 코드에서 확인함 (592715b3)
+
+| # | 위험 | 확인한 자리 | 고침 |
+|---|---|---|---|
+| 1 | 값만 고친 것(Rt→Lt·레벨·부위)을 글자 그대로 학습 | `learn.ts:441-446` `autoTemplate`은 그 진료 값과 **같은** 글자만 칸으로 바꾼다 → 바뀐 값은 글자 그대로. `:526` 문장 = 그것 | 4-1 `value` |
+| 2 | 두 부위 줄의 둘째 부위가 글자 그대로 | `learn.ts:431-438` `lineSlots`는 칸마다 첫 값만 | 4-1 `many` |
+| 3 | 뺀 줄은 영원히 빠지고, 한 환자에게 더한 줄이 남에게 퍼짐 | `learn.ts:213-227`·`autoLearn` 한 번에 학습 | 두 번 규칙(5절) + 잇달아 고침 끄기(4-3) |
+| 4 | `[약 확인]`을 지우면 약 이름을 학습 | `learn.ts:413` `HOLE = /\[[^\]]*확인\]/`은 `[약 확인: dexa]`(확인 뒤에 글)를 못 잡음. 약을 시술 줄에 넣은 바꿈은 빈칸 줄이 아님 | 4-1 `hole` 넓힘 · `drug` |
+| 5 | 엔진 글로 되돌리면 하는 일 없는 학습이 남음 | `learn.ts:523-527` 엔진 줄로 되돌린 줄도 `to` = 엔진 틀로 `update` | 4-1 `revert` → 잇달아 고침 |
+| 6 | 묶음 하나가 확인 3번을 다 씀 · 다른 줄 고침이 3으로 돌림 · [이번만]이 3으로 돌림 | `claimSettings.ts:358-360` `times`만큼 줄임 · `jobs.ts:1403,1414` 고치면 쓰인 학습 **모두** `edited` → 3 · `revertLearned`가 되돌리는 `before`는 `edited` 틱 뒤 값 | 5-3 끝냄 기록 · 4-4 지킨 학습 · 5-1 한 번에 쓰고 되돌림 |
+| 7 | 띠에 무엇을 학습했는지 없음 | `MemoPanel.tsx:137-170` `LearnBandView` | 7-1 줄 보기 |
+| 8 | 조건이 진료 전체 처방·부위 | `learnJobs.ts:63-65` `learnWhenOf` · `learn.ts:151-160` `whenMet`(진료 전체 `ctx.codes`) | 3-3 줄 정보 · 4-2 줄 조건. `why.ts:107`은 [왜 이렇게?]의 '처방 {코드}' 보이기일 뿐이고 이미 그 줄에 이름이 든 코드라 바꾸지 않는다 |
+| 9 | 다른 PC의 학습 저장이 '설정 바뀜'으로 막음 | `settingsChanged.ts:48-61`은 `left`·`learnKinds`만 뺌, `ClaimScreen.tsx:470-498` | 5-4 |
+| 10 | 마지막 쓴 날 없음 | `types.ts` `LearnRule` | 2절 `used` |
+| 11 | 빈칸 단추가 부위·좌우뿐 | `MemoDetail.tsx:61,86-96`·`jobs.ts:650-678` | 6-3·7-2 |
+
+## 2. 설정 모양 (`claim_hospital_settings.phrases` 안, 새 서버 표 없음)
+
+```ts
+// src/lib/precheck/memo/types.ts
+export type LearnWhen = { codes; regions; chartWords; withCodes; doctors; line?: true } // line: 조건을 그 줄의 줄 정보로 본다(REQ-9405)
+export type LearnRule = {
+  /* claim-learn 칸 그대로 */ id; name; kind; from; to; after; when; on; left; made
+  used?: string      // 마지막 쓴 날 YYYY-MM-DD (REQ-9406)
+  miss?: 1           // 잇달아 고침(0은 칸 없음). 2가 되면 꺼지고 칸을 지운다
+  off?: 'edited'     // 잇달아 고침으로 꺼짐(on: false와 함께). 90일 쉼은 셈으로만 정한다(4-3)
+}
+export type LearnWait = { id: string /* 'w' + 소문자 16진수 8자 */; name; kind; from; to; after; when: LearnWhen; made: string /* 처음 본 날 */ }
+// Phrases
+learnWait?: LearnWait[]           // 100개까지(LEARN_WAIT_MAX)
+// PhraseTemplates
+levelTight?: boolean              // 레벨 글자를 숫자에 붙여 쓰기(REQ-9402), 없으면 끔
+// 엔진 안 모양
+export type LineFact = { line: string; codes: string[]; regions: string[] }      // 3-3
+export type PrevCartilage = { date: string; side: '우측' | '좌측' | '양측' | null; site: string | null; round: number | null } // 3-4
+// MemoVisit 에 더함: prevCartilage?: PrevCartilage | null
+```
+
+- 후보·학습 모양은 위 칸뿐이다. 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글은 없다(`made`·`used`는 저장한 날, 진료 날이 아니다).
+- `validatePhrases`(`phrases.ts`): `learnWait` 100개·`id` 모양·겹침 거절·칸 한도는 학습과 같다(이름 40자, 틀 300자). `used`는 `MADE_DAY` 모양, `miss`는 1만, `off`는 'edited'만, `when.line`은 true만, `TPL.levelTight`는 참거짓만. 틀리면 지금처럼 거절한다.
+- 옛 모양(새 칸 없음)은 그대로 받는다(AC-9414.4): `line` 없음 = 진료 전체 조건, `used` 없음 = `made`로 90일 셈, `miss`·`off` 없음 = 0·까닭 없음. 판 번호 칸은 두지 않는다(칸이 없으면 옛 뜻이라 충분).
+- 크기: 학습 300 + 후보 100. `overLearnLimit`(`learn.ts:597`)에 후보 수를 더한다. 서버 `pg_column_size` 한도는 지금처럼 저장 실패로 알린다.
+- 바뀐 것 보기 이름(`phrases.ts` 이름표): `TPL.levelTight` → '레벨 글자 붙여 쓰기'.
+
+## 3. 엔진 (`engine.ts`)
+
+### 3-1. 좌우 고장 (REQ-9401)
+- 자리: `renderQuantityProcedure` `:503-532`. 틀에 `{영문방향}`·`{한글방향}`이 있으면(`markers.length > 0`) `:530`이 줄의 좌우 글자를 모두 떼고 표시 자리에 `direction`을 넣는데, `direction`(`:505`)은 `values['좌우']`·시술 이름 좌우로만 정해져 iaSide가 `{부위}` 안에 남긴 차트 좌우까지 사라진다.
+- 고침(저장소 밖 시험판에서 잰 것과 같은 규칙): `siteSide`가 참이고 `markers.length > 0`일 때만
+  - `{부위}` 글의 좌우 글자가 한 가지(`sideTokens(values['부위'])`의 서로 다른 값이 하나)이고 `direction`이 비었거나 같으면 → `direction` = 그 좌우. `:530`이 부위 안 좌우를 떼고 표시 자리에 한 번 넣는다.
+  - 서로 다른 좌우가 둘 이상이면 → `direction` = '' 이고 `:530` 떼기를 하지 않는다(부위 안 좌우 그대로). 빈칸 여럿은 하나로(`:532`).
+- 그 밖(`siteSide` 거짓·표시 칸 없음)은 한 글자도 안 바뀐다(AC-9401.6). 기본 문구(`defaults.json` `iaEtc`·`ts`)에는 표시 칸이 없어 골든이 그대로다.
+
+### 3-2. 레벨 글자 붙여 쓰기 (REQ-9402)
+- 빈칸이 생기는 자리: `normalizeMbbLevels`(`:105-152`)는 머리 `MBB L` 뒤 빈칸을 그대로 두고(`source.slice(from, start)`) 레벨을 잇는다 → 차트가 'MBB L 4,5,6'이면 `MBB L 4,5,6`.
+- `TPL.levelTight === true`면 `fullTextBody`의 `formatLevels(base)`(`:1821`) 뒤에 `tightLevels(body)`를 한 번 더 부른다: 레벨 시술 이름이 든 줄(`formatLevels`와 같은 `procedureNames(true)` 시험)에서 `(^|[^A-Za-z0-9])([CTL])[ \t]+(?=\d)` → `$1$2`. 레벨 사이 글자는 건드리지 않는다. 칸이 없거나 거짓이면 부르지 않는다(골든 그대로, AC-9402.2).
+- 엔진 기본으로 바꾸지 않은 까닭: 골든 5개 파일에 띄운 `MBB L 4` 모양이 249곳 있다(원본 스크립트가 만든 기대값). 칸 하나가 덜 위험하다.
+
+### 3-3. 줄 정보 `lineFacts` (REQ-9405)
+```ts
+lineFacts(visit: Visit | MemoVisit): LineFact[]  // 마지막 fullText의 빈 줄 아닌 줄마다, 글 차례로. 문장 모드·한 줄 모드면 []
+```
+- 줄을 만들 때 `tagLine`·`procLine`(`:1377-1387`)이 꼬리표(코드)를 적듯 부위 키도 적는다: 부위 묶음 줄(`memoTextForFull`) = 그 묶음 `rg`(목+어깨 묶음 `cx_sh`는 둘), IA·건초내주사·`{부위}` 시술 줄 = `pickSites`가 고른 부위 키(`pickSites`가 `rgs`도 돌려준다), 그 밖 = 줄 글의 부위(`regionsIn`). 부위 키는 학습 부위 키(`LEARN_REGIONS`)만.
+- 줄이 바뀌는 단계(`placeDrugs` → `orderLines` → `formatLevels`·`tightLevels`·`styleSides`)는 줄 수를 바꾸지 않으므로 줄 차례로 따라간다. `◈약:` 줄은 그 묶음 줄 것을, 확인 표시 줄·사유 줄·환자 줄은 빈 정보를 갖는다. 마지막 글 줄 수와 맞지 않으면 [](모름).
+- `codes` = 그 줄 꼬리표 가운데 그 진료 처방 코드(대문자). 메모 글은 바뀌지 않는다.
+
+### 3-4. 연골주사 지난 메모 (REQ-9410)
+- `analyzeMonth(month)`가 `month.history`(있으면, `jobs.ts:200`은 이미 ClaimMonth 전체를 넘긴다)를 받아 진료마다 `prevCartilage`를 둔다: 같은 차트번호(`history.get(visit.chart)`, `rules/run.ts:251`과 같은 열쇠)의 진료일 < 이번 날, 30일 안 날짜 가운데 **가장 가까운 날 하나**의 메모를 읽어
+  - 연골주사 줄 = 병원 연골주사 틀(`TPL.ara`·CODEMAP `cartilageMemo`)을 틀 맞추기(`{좌우}`·`{부위}`·`{회차}`는 잡는 칸, 다른 칸은 `.*?`)로 맞는 첫 줄, 없으면 `(\d+)\s*회차`와 연골주사 말(`CARTILAGE_SITE_WORD`)이 함께 든 첫 줄.
+  - 그 줄에서 회차 숫자·좌우(우측·좌측·양측·Rt·Lt·both)·부위 글을 읽는다. 연골주사 줄이 없으면 null.
+- `cartilageVars`·`cartilageText`(`:439-447`, `:1306-1326`)와 차트 아라간 줄(`:1444-1450`)에서 값이 `[좌우 확인]`·`[부위 확인]`·`[회차 확인]`일 때만 `prevCartilage`로 채운다(회차는 앞 회차+1, 좌우는 `cartilageSideLang` 표기). 채운 줄은 `siteHoles`처럼 `prevFills`에 `{ line, date, fields }`로 적는다.
+```ts
+prevFills(visit): { line: string; date: string; fields: ('좌우' | '부위' | '회차')[] }[] // siteChoices와 같은 꼴: 그 진료 fullText를 만들고 마지막 글의 것을 돌려준다
+export const IA_REGIONS  // 지금 :31 상수를 내보낸다(빈칸 단추의 주상병 관절, 6-3)
+```
+- `history`의 메모는 도우미가 500자에서 자르고(`RxHistoryRead.cs:61`) 처방 없는 진료는 빠진다(`:123`). 연골주사 날은 처방이 있다. 뒤에 잘린 줄은 못 읽는다(받아들임).
+
+## 4. 학습 순수 함수 (`learn.ts`·`why.ts`)
+
+### 4-1. 학습하지 않는 고침 (REQ-9404)
+`learnLines`(`:474-543`)의 줄마다, 앞에서부터 처음 걸린 까닭:
+
+| skip | 조건 |
+|---|---|
+| `hole` | 옛 줄에 `\[[^\]\n]*확인[^\]\n]*\]`(`[약 확인: …]`·`[코드 확인: …]` 포함, `unfinished`와 같은 넓이) |
+| `space` | 새 줄과 옛 줄이 빈칸 여럿을 하나로 모으면 같음 |
+| `style` | `styleChange`가 잡음(4-5) |
+| `revert` | 옛 줄이 학습이 쓴 줄이고 새 줄이 그 엔진 줄 그대로 → 그 학습 `miss` |
+| `value` | 바꿈이고 `toPattern(바탕 줄) === toPattern(새 줄)`(칸 값만 다름). 학습이 쓴 줄이면 그 학습은 `miss` 아님 |
+| `many` | 바탕 엔진 줄에 같은 칸 값이 둘 이상(`lineSlots`를 칸마다 모두 세어) |
+| `drug` | 새 줄에 그 진료 약 이름(입력 `drugs`)이 옛 줄에 없이 새로 듦 |
+| `personal`·`empty` | 지금 그대로 |
+
+```ts
+export type LearnDraftLine = LineDiff & { from; to; after; update: null; skip: 'hole'|'space'|'style'|'revert'|'value'|'many'|'drug'|'personal'|'empty'|null; style; miss: string | null } // miss = 이 줄 고침으로 잇달아 고침이 느는 학습 번호
+// AutoLearnInput 에 더함: facts: readonly LineFact[] (엔진 글 줄 정보), drugs: readonly string[] (그 진료 약 이름·표기)
+```
+- 학습이 쓴 줄을 값만이 아니게 바꾸거나 지우면 그 줄의 `miss` = 그 학습. 줄 뺌 학습이 뺀 줄(그 `from`과 맞는 줄)을 더하면 그 학습이 `miss`. 그 줄 자체는 다른 줄처럼 후보가 될 수 있다(같은 `from`·조건이면 승격 때 그 학습 문장이 바뀐다, 5-1).
+- `update`는 더 만들지 않는다(같은 줄 틀 학습 바꾸기는 저장 쪽 승격이 한다).
+
+### 4-2. 줄 조건 (REQ-9405)
+- 저절로 만드는 조건: 바탕 엔진 줄의 줄 정보 `facts`(엔진 줄 글로 찾음)가 있으면 `{ codes: fact.codes, regions: fact.regions, chartWords: [], withCodes: [], doctors: [], line: true }`, 없으면 지금 `learnWhenOf`(진료 전체). 더함은 앞 줄의 줄 정보.
+- `whenMet`: `when.line`이면 `codes`·`regions`를 그 줄의 줄 정보로 본다(`LearnContext.facts`가 줄 차례로 있음, 더함은 앞 줄 정보, 앞 줄 없으면 진료 전체). 다른 칸(차트 말·함께 한 시술·원장님)과 `line` 없는 학습은 지금처럼 진료 전체.
+- `sameWhen`은 `line`도 견준다.
+```ts
+export type LearnContext = { /* 지금 칸 */; facts?: readonly LineFact[]; today?: string }
+export function autoLearn(input): { seen: AutoRule[]; misses: string[]; style: StyleChange[]; personal: number; valueOnly: number; lines: { kind: LearnKind; old: string; new: string }[] }
+// seen = 후보로 볼 줄 고침(번호·날짜 없음), misses = 잇달아 고침이 느는 학습(겹침 없음), valueOnly = value·many·drug 수(AC-9404.7), lines = 띠 '줄 보기'(그 진료 글, 화면에만)
+```
+
+### 4-3. 꺼짐·쉼 (REQ-9406)
+```ts
+export function resting(rule: LearnRule, today: string): boolean // (used ?? made) 가 today 보다 90일 넘게 전
+```
+- `applyLearned`는 `on`이 거짓이거나 `resting`이면 쓰지 않는다(`today`가 없으면 쉼을 보지 않음 — 시험·옛 부름 그대로). 후보(`learnWait`)는 어디서도 메모에 쓰지 않는다.
+- 끄기(2번째 `miss`)는 저장 쪽에서(5-1). 쉼은 셈으로만 정해 서버에 쓰지 않는다.
+
+### 4-4. 끝낼 때 지킨 학습 (REQ-9406·9407)
+```ts
+export function keptLearned(input: { used: readonly string[]; rules: readonly LearnRule[]; text: string; words: SlotWords }): string[]
+```
+- 끝낸 글(`text`)에서 바꿈·더함 학습은 그 `to`를 틀로 보아 맞는 줄이 있으면, 뺌 학습은 `from`과 맞는 줄이 없으면 '지킴'. 값만 고친 줄도 지킨 것으로 본다(틀로 맞추므로).
+
+### 4-5. 모양 고침 다섯째 (REQ-9402)
+- 지금 넷이 MBB 빈칸을 못 잡은 까닭: `levelChange`(`:376-389`)는 지금 설정(`levelSep` 없음 = comma)을 건너뛰고(`:379`) dash·repeat만 대 본다. 엔진의 `L 4,5,6`은 comma 꼴이 아니라 '띄운 머리'라 어느 꼴로도 새 줄 `L4,5,6`이 안 나온다. 그래서 줄 틀 `MBB {레벨} {좌우}` → 문장 `MBB L4,5,6 {좌우}`(레벨 글자 그대로, 위험 1)로 학습되었다.
+- `styleChange` 차례 끝에 `levelTightChange`: 옛 줄에 `[CTL][ \t]+\d`가 있고 그 빈칸만 뺀 글이 새 줄과 같으면 `{ field: 'levelTight', label: '레벨 글자 띄어쓰기', from: 'L 4,5,6', to: 'L4,5,6', patch: { TPL: { ...tpl, levelTight: true } } }`, 거꾸로면 `false`. `StyleField`에 'levelTight'.
+
+### 4-6. 지난 메모 출처 (`why.ts`, REQ-9410)
+```ts
+explainLines(text, used, visit, phrases, filled?: { line: string; date: string; fields: string[] }[]): WhyLine[] // WhyLine 에 filled: { date; fields } | null
+```
+
+## 5. 저장 (`claimSettings.ts`·`settingsChanged.ts`)
+
+### 5-1. 고침 한 번 = 쓰기 한 번 (REQ-9403·9406·9407)
+```ts
+export type LearnEdit = { seen: AutoRule[]; misses: string[]; sameVisit: string[] /* 이 진료가 만든 후보의 열쇠 */ }
+export type LearnUndo = { rules: LearnRule[] /* 손댄 학습의 그 전 */; added: string[]; waits: LearnWait[] /* 지운 후보 */; waitAdded: string[] }
+export async function saveLearnEdit(sb, edit: LearnEdit): Promise<{ ok: true; phrases: Phrases; waited: number; learned: string[]; off: string[]; undo: LearnUndo } | { ok: false; code: 'E-LEARN-SAVE' | 'E-LEARN-PERSONAL'; limit: boolean }>
+export async function undoLearnEdit(sb, undo: LearnUndo): Promise<LearnedResult>
+export const waitKey = (rule: Pick<LearnWait, 'kind' | 'from' | 'after' | 'to' | 'when'>): string // 같은 고침 열쇠(조건은 sameWhen과 같은 정렬)
+```
+`changePhrases`(`:231`, 서버 값을 다시 읽어 그 칸만 바꿈) 한 번 안에서 차례대로:
+1. `misses`: `miss`를 하나 올리고 2가 되면 `on: false`·`off: 'edited'`·`miss` 지움.
+2. `seen`마다: 같은 열쇠 후보가 있고 `sameVisit`에 없으면 → 후보를 지우고 승격: 할 일·`from`·`after`·조건이 같은 학습이 있으면 그 `to`를 바꾸고 `left` 3·`on` 참·`off`·`miss` 지움, 없으면 새 학습(`id` 새로, `made` 오늘, `left` 3). 같은 후보가 `sameVisit`이면 그대로. 후보가 없으면 새 후보(`made` 오늘).
+3. 후보 정리: `made`가 90일 넘게 전인 것 지움, 100개 넘으면 `made`가 오래된 것(같으면 앞의 것)부터 지움.
+- 개인정보 검사(`learnedPersonal`, 지금 `:254`)를 후보에도 한다. `undo`로 `undoLearnEdit`이 손댄 학습을 그 전 값으로(새로 더한 것은 지움), 지운 후보를 다시 두고, 더한 후보를 지운다(AC-9403.4·AC-9407.3).
+- 학습 창·처음 학습 길(`saveLearned`, 지금 그대로)은 바로 학습이고, 저장하는 학습과 할 일·`from`·`after`·조건이 같은 후보를 함께 지운다(AC-9403.7).
+
+### 5-2. 끝냄 기록 (REQ-9406·9407, `tickLearned` 대신)
+```ts
+export async function noteLearnDone(sb, ids: readonly string[], today: string): Promise<'ok' | 'failed'>
+```
+- `ids`는 겹침을 뺀다(묶음 하나에 학습마다 한 번). 학습마다 `left` = max(0, left−1), `miss` 지움, `used` = today. 바뀐 학습이 없으면 쓰지 않는다. 화면은 지금 병원 문구로 보아 모든 학습이 `used` 오늘·`left` 0·`miss` 없음이면 부르지도 않는다(하루 한 번까지, AC-9406.6).
+
+### 5-3. 약 고름과 모양 고침
+```ts
+export async function saveDrugChoice(sb, picks: { proc: string; drug: string; use: 'include' | 'exclude' }[]): Promise<'ok' | 'failed'> // procedureDrugs[proc][drug] = { use, place: 'afterProc' }(빼기는 자리 없음), 그 칸만
+```
+- `applyStyleChange`(`:393`)의 `STYLE_FIELDS`에 'levelTight'.
+
+### 5-4. 학습만 바뀐 것 (REQ-9409)
+```ts
+// settingsChanged.ts
+export function learningChanged(a: SettingsBundle, b: SettingsBundle): boolean // learned·learnWait·learnKinds만 견줌
+```
+- `phrasesView`(`:48-61`)가 `learned`·`learnWait`·`learnKinds`를 통째로 뺀다 → 학습 쪽만 바뀌면 `settingsChanged`는 거짓.
+- `ClaimScreen`이 다시 읽을 때(`:470-498`) `settingsChanged` 거짓이고 `learningChanged` 참이면 Worker에 `{ type: 'learnRules', learned, learnWait }`를 보내고 '본 학습'을 그 값으로 둔다(같은 값이면 다시 안 보냄). 띠·막기는 없다.
+- 이 PC의 학습 쪽 저장(5-1·5-2) 뒤에도 다시 점검(`recheck`, `MemoPanel` `onLearned`) 대신 같은 `learnRules`를 보낸다. 모양 고침 [모든 메모에]·약 [앞으로도]는 문구가 바뀌므로 지금처럼 다시 점검한다.
+- 두 PC가 거의 같은 때 병원 문구를 쓰면 늦게 쓴 쪽이 이긴다(지금도 같음). 쓰는 횟수는 claim-learn과 같거나 적다(고침 한 번 = 쓰기 한 번, 끝냄은 하루 한 번까지) → 받아들임.
+
+## 6. Worker (`jobs.ts`·`learnJobs.ts`·`holeChoices.ts`)
+
+### 6-1. 메시지 (`src/types/precheck.ts`)
+```ts
+// 화면 → Worker
+| { type: 'editMemo'; visitKey; text; via?: 'hole' | 'first' }    // hole: 빈칸 단추(학습 셈 없음) · first: 처음 학습 [고치기](바로 학습)
+| { type: 'drugHole'; visitKey; drug: string; use: 'include' | 'exclude'; procs: string[] }
+| { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[] }
+// Worker → 화면
+LearnAutoMessage = { type: 'learnAuto'; visitKey; now: boolean; seen; misses; sameVisit; style; personal; valueOnly; lines }
+| { type: 'learnUsed'; ids: string[] }                             // 끝냄 한 번의 지킨 학습(how 칸 없앰)
+| { type: 'drugHole'; visitKey; ok: boolean; ask?: { drug: string; use; procs: { key: string; name: string }[] } }
+// VisitMemo 에 더함
+prevFill?: { line: string; date: string; fields: ('좌우' | '부위' | '회차')[] }[]
+// HoleChoice 에 더함
+hints?: (string | null)[]   // choices와 같은 차례의 꼬리표 글(화면 글 그대로)
+drug?: { name: string; procs: { key: string; name: string }[] } // [약 확인: 이름]일 때만
+```
+
+### 6-2. 학습 잇기
+- `memoViewsOf`(`:191-212`): `overlayVisit`에 `engine.lineFacts(visit)`·오늘(`todayInKorea`)을 넘긴다. 메모 보기에 `prevFill`(엔진 `prevFills`)을 싣는다.
+- `editMemo`(`:1394-1420`): `via: 'hole'`이면 학습 셈·`miss` 없음. 아니면 `autoLearn`(4-2)을 부르고 `learnAuto`를 보낸다(`now` = `via === 'first'`). `learnUsed how:'edited'`(`:1414`)는 없앤다.
+- 같은 진료 가리기(이 불러오기 메모리): `waitFrom: Map<waitKey, visitKey>` — 보낸 `seen` 열쇠를 그 진료로 적고, 같은 진료의 다음 고침에서 그 열쇠를 `sameVisit`에 싣는다. `missFrom: Map<ruleId, Set<visitKey>>` — 같은 진료의 같은 학습 `miss`는 한 번만 싣는다.
+- 끝냄(`memoCopied` `:1424-1442`, 입력 완료 `finishInput` `:1160-1166`): 끝낸 글마다 `keptLearned`(그 진료 `learn.used`, 고친 글이어도 본다)를 모아 겹침 없이 `learnUsed` 한 번.
+- `learnRules`: `learnNow`·`memoContext`의 병원 문구 `learned`·`learnWait`를 바꾸고 메모 보기 캐시를 버린다(다음 `memoView`부터 반영).
+
+### 6-3. 빈칸 단추 재료 (`holeChoices.ts`, 순수, `holeChoicesOf` `:650-678`이 부름)
+```ts
+export function prevMemoOf(history: History, chart: string, date: string, days: number, code?: string): { date: string; memo: string } | null // 가장 가까운 앞 날(같은 코드면 그 날 codes에 있음)
+export function mainRegions(dx: readonly DxLine[]): string[]   // 주상병(m === true) 이름의 부위 키(regionOf)
+export function siteHoleChoices(input: { choices: string[]; code: string; main: string[]; prev: { date: string; regions: string[] } | null; siteName(key): string; only: readonly string[] | null }): { choices: string[]; hints: (string | null)[] }
+export function roundHoleChoices(prevRound: { date: string; round: number } | null, folded: boolean): { choices: string[]; hints: (string | null)[] }
+export function levelHoleChoices(chartLines: readonly string[]): string[] // 엔진 levelOf 모양, 5개까지
+```
+- [부위 확인]: 후보 글의 부위 키로 주상병 → 지난 메모(60일, 그 줄 코드, 그 메모에서 그 코드 이름이 든 줄의 부위) → 나머지 차례. 후보가 없고 주상병 부위가 `only`(KK090·KK062 = `IA_REGIONS`) 안이면 그 부위 하나(`hints` '주상병').
+- [회차 확인]: 60일 안 지난 메모의 연골주사 회차(3-4와 같은 읽기) → 다음 회차 맨 앞, 1~5. `folded` = 그 줄 틀이 `{회차}회차`(엔진이 `[회차 확인] 회차`를 접음, `:447`).
+- [레벨 확인]: 그날 차트 줄. [약 확인: 이름]: `drug` = 약 이름 + 그날 시술(`procKeys`, 이름은 CODEMAP `n`). 사람이 고친 글이면 `drug` 칸 없음.
+
+### 6-4. 약 넣기·빼기 (REQ-9413)
+- `drugHole`: 그 진료가 고친 글이 아니면 병원 문구를 복사해 `procedureDrugs[proc][drug]`(빼기는 그날 모든 시술)를 얹은 엔진 하나를 그 자리에서 만들어 그 진료 `fullText`(+ 학습 덧씌우기)를 셈하고, 그 글을 `via: 'hole'` 고침과 같은 길로 저장한 뒤 `drugHole { ok, ask }`를 보낸다. [앞으로도]는 화면이 `saveDrugChoice` 후 다시 점검.
+
+## 7. 화면 (시안 승인 뒤)
+
+### 7-1. 청구 메모 단계
+- `useLearned.ts`: `learnAuto` — `now`면 `saveLearned`(지금), 아니면 `saveLearnEdit`. 띠 상태에 `waiting`(후보) 더함, `lines`·`valueOnly`·꺼진 학습 이름(`off` 결과)을 띠에 싣는다. [이번만]은 `undoLearnEdit`(바로 학습이면 `revertLearned`). `learnUsed` → `noteLearnDone`. 학습 쪽 저장 뒤 `onSaved(phrases)` → `learnRules`.
+- `MemoPanel.tsx`: '후보'·'줄 보기'·'값만 고침'·'꺼짐' 글(`LearnBandView` `:137`), '약 앞으로도' 띠와 [앞으로도]·[이번만]·실패 [다시 저장], 처음 학습 [고치기]의 고침은 `via: 'first'`, 빈칸 단추 고침은 `via: 'hole'`, 왜 이렇게에 `prevFill`(`whyLinesOf` `:120`).
+- `rows/MemoDetail.tsx`(`MemoText` `:70-110`): 꼬리표(`hints`), [회차 확인]·[레벨 확인]에도 [직접 쓰기], `drug`면 [넣기]·[{시술}에 넣기]·[빼기](눌러 위로 알림, 네트워크 없음).
+- `rows/WhyTable.tsx`: '지난 메모로 채움' 덧붙임.
+- `ClaimScreen.tsx`: 5-4.
+
+### 7-2. 설정
+- `phrases/LearnTab.tsx`: '마지막 쓴 날' 칸, 꺼진 까닭 글(`off` 또는 `resting`), 켜면 `off`·`miss` 지우고 `used` 오늘, '후보' 묶음과 [지우기].
+- `HospitalPhrases.tsx` `withLearnedChanges`(`:95-109`): 내가 고친 학습도 `left`·`used`·`miss`는 지금 서버 값(now)을 쓰고, 꺼짐 → 켜짐으로 바꾼 학습만 내 `used`·`miss`·`off`를 쓴다. `learnWait`는 내가 지운 후보만 지운다(그새 다른 PC가 더한 후보는 남김).
+- `phrases/RulesTab.tsx` 켜고 끄기 묶음(`:134-155`)에 `levelTight` 칸. `saveDiffRows.ts`: 후보 줄 '후보: {이름}'.
+
+## 8. 오류 번호
+- 새 번호 없음. 학습 쪽은 `E-LEARN-SAVE`·`E-LEARN-PERSONAL`, 약 고름 저장은 `E-SETTINGS-FAILED`(글 그대로).
+
+## 9. 지난 메모는 어디서 오나 (조사 2026-11-29)
+- `claim.month`(`claimLoad.ts:296`)가 고른 기간(35일까지, `readRange`로 시작을 한 달 앞까지 넓힘, `dateList.ts:87-90`)의 환자들의 **그 앞 365일** 진료를 history로 준다(`ClaimMonthPayload.cs:58,69`). 웹은 `shape.ts:245-268` `readHistory`로 `ClaimMonth.history`(차트 → 날짜 → `{codes, memo}`)를 만들고 Worker가 다음 불러오기까지 쥔다(`jobs.ts:1319`). 지금은 점검 규칙(`rules/run.ts:238-272`)만 읽는다.
+- 그래서 30~60일 앞 메모(앞 달 포함)는 **도우미를 고치지 않고** 쓸 수 있다. 한계: 메모 500자까지·정리된 글·처방 있는 외래 진료만. `claim.memos`(`Sql.cs:117-121`)는 고른 기간만이라 쓰지 않는다.
+- 같은 불러오기 안 앞 진료를 이 PC에서 방금 비트에 넣었으면 history(불러올 때 값)에는 아직 없다 → 다시 불러오면 보인다(받아들임).
+
+## 10. 결정과 위험
+- 줄 정보는 줄 차례로 따라가므로 새 엔진 단계가 줄 수를 바꾸면 깨진다 → 줄 수가 다르면 [](진료 전체 조건)로 물러난다. 시험으로 막는다.
+- 서로 다른 고침이 번갈아 두 번씩 나오면 학습 문장이 바뀌었다 돌아갈 수 있다 → 고칠 때마다 `miss`가 올라 결국 꺼진다(받아들임).
+- '다른 진료'는 이 PC 불러오기 안에서만 가린다(정한 기본값 2). 서버에 내원번호를 두지 않으려는 선택이다.
+- 연골주사 회차는 97.6% 맞음(잰 값) → 틀리는 2.4%는 빈칸 없이 나간다. [왜 이렇게?]에 출처를 보여 확인할 수 있게 한다.
+- 학습 쪽 조용한 반영으로 보고 있던 메모가 다음 그리기에서 바뀔 수 있다. 새 학습은 처음 3번 '확인 필요'로 보이므로 받아들인다.
+- 배포: 웹만. 우리 의원은 배포 뒤 '레벨 글자 붙여 쓰기'를 켠다(iaSide는 이미 켬).
