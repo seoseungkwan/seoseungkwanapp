@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>청구 메모 다듬기 시안</title>
+<!--
+  spec claim-memo-tune 시안. ?s=band|holes|drug|why|learn|rules (없으면 목록)
+  색은 앱 토큰(src/app/globals.css :root)만 쓴다. 이름·차트번호·차트 글·처방은 모두 지어낸 값이다. 어디로도 보내지 않는다.
+  화면 글은 requirements.md '화면 글'(= notes.md '화면 글')과 한 글자도 같다. PC 너비만 그린다.
+  모양은 claim-learn 시안을 따르고, 메모 확인 ① 칸 너비는 지금 앱(MemoDetail: clamp(220px, 30%, 300px))과 같게 그렸다.
+-->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --warning: #B45309; --warning-soft: #FDF4E3; --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --r: 4px; --r-float: 8px;
+  --ui: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E9ECF0; color: var(--ink-2); font: 14px/22px var(--ui); word-break: keep-all; overflow-wrap: anywhere; }
+button { font: inherit; color: inherit; cursor: pointer; }
+p { margin: 0; }
+.mhead { max-width: 1424px; margin: 0 auto; padding: 16px 8px 10px; display: grid; gap: 8px; }
+.mhead h1 { margin: 0; font-size: 19px; line-height: 27px; font-weight: 600; color: var(--ink); }
+.mhead p { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; justify-self: start; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.seg a { padding: 5px 12px; font-size: 13px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seg a + a { border-left: 1px solid var(--line-strong); }
+.seg a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.stage { padding: 0 8px 24px; }
+.frame { max-width: 1424px; width: 100%; margin: 0 auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-float); overflow: hidden; }
+.page { padding: 12px 24px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.state { display: none; }
+.state.on { display: block; }
+.steps { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.steps b { display: inline-block; min-width: 18px; margin-right: 4px; border: 1px solid var(--line-strong); border-radius: 3px; text-align: center; font-size: 12px; line-height: 17px; }
+.steps .on { color: var(--ink); font-weight: 600; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--r); font-size: 13px; }
+.sp { flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; white-space: nowrap; color: var(--ink-2); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.btn.pri { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+.btn.go { border-color: var(--positive); background: var(--positive); color: #fff; font-weight: 600; }
+.btn.danger { border-color: var(--negative); color: var(--negative); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.small { font-size: 12px; line-height: 16px; color: var(--muted); }
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.tag.warn { background: var(--warning-soft); color: var(--warning); }
+.tag.blue { background: var(--accent-soft); color: var(--accent-strong); }
+.tag.red { background: var(--negative-soft); color: var(--negative); }
+.tag.ok { background: var(--positive-soft); color: var(--positive); }
+.tag.gray { background: var(--canvas); color: var(--ink-2); border-color: var(--line); }
+h2 { margin: 0; font-size: 16px; line-height: 24px; color: var(--ink); }
+h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
+.rowx { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cap { font-size: 12px; line-height: 18px; color: var(--muted); }
+.cap b { color: var(--ink-2); }
+
+/* 메모 확인 두 칸(지금 앱 MemoPanel·MemoList·MemoDetail 모양) */
+.split { display: grid; grid-template-columns: 272px minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; min-height: 700px; }
+.list { border-right: 1px solid var(--line); min-width: 0; }
+.lview { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.lview .segb { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; }
+.lview .segb span { height: 30px; display: inline-flex; align-items: center; padding: 0 8px; font-size: 13px; color: var(--ink-2); font-weight: 500; }
+.lview .segb span + span { border-left: 1px solid var(--line-strong); }
+.lview .segb .on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.ghead { display: flex; justify-content: space-between; padding: 4px 12px 4px 16px; background: var(--canvas); border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.ghead span:last-child { font-weight: 400; color: var(--muted); }
+.item { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; font-size: 12px; }
+.item.sel { background: var(--accent-soft); border-left-color: var(--accent-strong); }
+.item .no { width: 20px; text-align: right; color: var(--muted); flex-shrink: 0; }
+.item .who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; flex: 1; }
+.item .nm { font-size: 14px; color: var(--ink); font-weight: 500; white-space: nowrap; }
+.item.sel .nm { font-weight: 600; }
+.item .ch { color: var(--muted); white-space: nowrap; }
+.detail { min-width: 0; padding: 12px 20px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.dhead .nm { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+.dhead .meta { font-size: 14px; color: var(--ink-2); }
+.dhead .meta i { font-style: normal; color: var(--muted); }
+.dhead .pos { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--accent-strong); }
+.dhead .why { flex-basis: 100%; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r); font-size: 12px; text-align: center; font-weight: 600; line-height: 16px; background: var(--surface); color: var(--ink-2); }
+.cols { display: grid; grid-template-columns: clamp(220px, 30%, 300px) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.c1 { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.copybox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--canvas); }
+.copybox .go { width: 100%; height: 36px; font-size: 14px; }
+.copybox .go .kbd { background: rgb(255 255 255 / .2); border-color: rgb(255 255 255 / .55); color: #fff; }
+.copybox .side { flex: 1; }
+.status { flex-basis: 100%; display: flex; gap: 6px; align-items: baseline; font-size: 13px; line-height: 20px; }
+.status.warn { color: var(--warning); }
+.mbox { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--canvas); min-width: 0; min-height: 96px; }
+.mbox > b { font-size: 13px; font-weight: 600; color: var(--ink); }
+.memo { font-size: 14px; line-height: 22px; color: var(--ink); }
+.hole { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 2px; padding: 1px 4px; border: 1px dashed var(--warning); border-radius: var(--r); background: var(--warning-soft); color: var(--warning); font-size: 12px; line-height: 16px; font-weight: 600; vertical-align: middle; }
+.hb { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.hb .hint { font-style: normal; font-size: 11px; line-height: 14px; font-weight: 600; padding: 0 4px; border-radius: 3px; background: var(--accent-soft); color: var(--accent-strong); white-space: nowrap; }
+.bands { display: flex; flex-direction: column; gap: 8px; }
+.region { display: flex; flex-direction: column; gap: 6px; }
+.lb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--r); font-size: 13px; line-height: 20px; }
+.lb.blue { background: var(--accent-soft); color: var(--ink); }
+.lb.gray { background: var(--canvas); color: var(--ink-2); }
+.lb.warn { background: var(--warning-soft); color: var(--warning); }
+.lb.ok { background: var(--positive-soft); color: var(--positive); }
+.lb.red { background: var(--negative-soft); color: var(--negative); }
+.lines { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.errc { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; border-radius: var(--r); background: var(--negative-soft); }
+.errc svg { flex-shrink: 0; margin-top: 2px; color: var(--negative); }
+.errc .w { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--negative); }
+.errc .f { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.errc .n { font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.sec h4 { margin: 0 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.sec h4 span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.scroll { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; line-height: 20px; border: 1px solid var(--line); }
+.tbl th, .tbl td { text-align: left; padding: 4px 8px; vertical-align: top; }
+.tbl th { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--canvas); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td { border-top: 1px solid var(--line); color: var(--ink); }
+.tbl td.k { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tbl td.k.p { color: var(--ink); font-weight: 600; }
+.why { grid-column: span 2; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.why a { color: var(--accent); font-size: 13px; font-weight: 500; text-decoration: none; }
+.why .x { font-size: 12px; line-height: 16px; color: var(--muted); }
+.why .fill { font-size: 12px; line-height: 16px; color: var(--accent-strong); font-weight: 600; }
+
+/* 예시 묶음: 한 칸 너비(①칸 300px)로 그려 실제 줄바꿈과 같게 */
+.exrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.ex { width: 326px; max-width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); }
+.ex > .t { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.ex .mbox { min-height: 0; }
+
+/* 설정 */
+.panel { display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
+.panel > .head h2 { font-size: 16px; }
+.panel > .head p { font-size: 13px; line-height: 20px; color: var(--ink-2); margin-top: 4px; }
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tabs span { position: relative; padding: 8px 12px; font-size: 14px; color: var(--ink-2); font-weight: 500; }
+.tabs .on { color: var(--ink); font-weight: 600; }
+.tabs .on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
+.dt { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.dt th, .dt td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; color: var(--ink); }
+.dt th { height: 40px; padding-top: 0; padding-bottom: 0; vertical-align: middle; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.dt th:first-child, .dt td:first-child { padding-left: 0; }
+.dt th:last-child, .dt td:last-child { padding-right: 0; }
+.dt .nw { white-space: nowrap; }
+.dt .num { font-variant-numeric: tabular-nums; }
+.dt tr.lit td { background: var(--accent-soft); }
+.tok { color: var(--accent-strong); background: var(--accent-soft); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+.help { font-size: 12px; line-height: 16px; color: var(--muted); }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.toggle i { width: 28px; height: 16px; border-radius: 8px; background: var(--line-strong); position: relative; flex-shrink: 0; }
+.toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.toggle.on i { background: var(--accent); }
+.toggle.on i::after { left: 14px; }
+.acts { display: flex; flex-direction: column; gap: 4px; }
+.acts .rowx { flex-wrap: nowrap; white-space: nowrap; }
+.offwhy { font-size: 12px; line-height: 16px; color: var(--warning); }
+.group { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); }
+.group > h3 { font-size: 14px; }
+.group > h3 span { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.chk { display: flex; flex-direction: column; gap: 4px; }
+.chk label { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink); }
+.chk input { margin-top: 4px; accent-color: var(--accent); }
+.chk .help { padding-left: 24px; }
+.chk.new { margin: -4px -8px; padding: 4px 8px; border-radius: var(--r); outline: 2px dashed var(--accent); outline-offset: 0; background: #F4F8FF; }
+.anno { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; vertical-align: middle; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink); }
+.input { height: 36px; border: 1px solid var(--line-strong); border-radius: var(--r); padding: 0 10px; font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); width: 100%; min-width: 0; }
+.g2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.savediff { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--surface); }
+.saverow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.waits { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+
+/* 목록 */
+.idx { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.idx a { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-float); text-decoration: none; color: var(--ink-2); background: var(--surface); }
+.idx a:hover { border-color: var(--accent); }
+.idx a b { font-size: 15px; color: var(--accent-strong); }
+.idx a span { font-size: 13px; line-height: 20px; }
+.idx a small { font-size: 12px; line-height: 16px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="mhead">
+  <h1>청구 메모 다듬기 — 시안</h1>
+  <p>상태를 골라 보세요. 이름·차트번호·차트 글·처방은 모두 지어낸 값이에요. 회색 작은 글과 ‘(예)’ 칸은 시안 설명이고 실제 화면에는 없어요.</p>
+  <nav class="seg" id="nav"></nav>
+</div>
+<div class="stage"><div class="frame">
+
+<!-- ───────── index ───────── -->
+<div class="state" data-s="index"><div class="page">
+  <h2>시안 목록</h2>
+  <p class="cap">claim-memo-tune(REQ-9401~9414)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요.</p>
+  <div class="idx">
+    <a href="?s=band"><b>메모 띠</b><span>고쳐 저장하면: ‘후보’ 띠 · ‘저절로 학습’ 띠 · 줄 보기 · 값만 고침 · 꺼짐 · 레벨 글자 띄어쓰기 물음</span><small>TASK-7 · REQ-9402·9403·9404·9406·9408·9409</small></a>
+    <a href="?s=holes"><b>빈칸 단추</b><span>[부위 확인] 차례와 꼬리표(주상병 · 지난 메모) · [회차 확인] · [레벨 확인]</span><small>TASK-7 · REQ-9411·9412</small></a>
+    <a href="?s=drug"><b>약 확인</b><span>[약 확인: 이름]의 [넣기]·[빼기] · ‘약 앞으로도’ 물음 · 저장함 · 저장 실패</span><small>TASK-7 · REQ-9413</small></a>
+    <a href="?s=why"><b>왜 이렇게?</b><span>연골주사 빈칸을 지난 메모로 채운 줄의 출처 ‘지난 메모(MM-DD)로 채움’</span><small>TASK-7 · REQ-9410</small></a>
+    <a href="?s=learn"><b>설정 › 학습 탭</b><span>마지막 쓴 날 · 꺼진 까닭 · 다시 켜기 · ‘한 번 더 보면 학습할 고침’ 묶음 · 바뀐 부분</span><small>TASK-6 · REQ-9403·9406</small></a>
+    <a href="?s=rules"><b>설정 › 표기 규칙</b><span>새 칸 ‘레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)’ · 바뀐 부분</span><small>TASK-6 · REQ-9402</small></a>
+  </div>
+</div></div>
+
+<!-- ───────── band ───────── -->
+<div class="state" data-s="band"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0005"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">정시내</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0005</span>
+        <span class="pos">입력할 사람 1 / 5</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈MBB L4,5 Rt (C-arm guide)<br>◈IA inject of joint- Lt knee</p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+          <div class="bands">
+            <div class="region" role="region" aria-label="저절로 학습">
+              <div class="lb blue"><p>고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.</p><span class="sp"></span><button class="btn sm">이번만 고친 거예요</button><button class="btn sm">조건 바꾸기</button></div>
+              <div class="lines"><p>◈MBB L4,5 Rt → ◈MBB L4,5 Rt (C-arm guide)</p></div>
+              <p class="lb gray">이 환자 값(좌우·부위·레벨·약)만 고친 줄 1개는 학습하지 않았어요.</p>
+            </div>
+          </div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>4줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>LBP, 우측 엉덩이 방사통</td></tr>
+            <tr><td class="k p">시술</td><td>MBB L4,5 Rt (C-arm)</td></tr>
+            <tr><td class="k">호소</td><td>Lt knee pain, 계단 내려갈 때 심함</td></tr>
+            <tr><td class="k p">시술</td><td>무릎 IA</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>2줄 · 시술 2</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>LA358</b></td><td>후지내측지신경차단술</td><td style="text-align:right">×2</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">엔진 글 ‘◈MBB L4,5 Rt / ◈IA inject of joint- Rt knee’를 직원이 위처럼 고쳐 저장한 뒤예요. MBB 줄은 처음 본 고침이라 <b>후보</b>로만 적고(이 메모 말고는 바뀌지 않음), IA 줄은 Rt→Lt 값만 바꿔 학습하지 않았어요. 띠 아래 작은 글이 ‘줄 보기’예요(화면에만, 서버로 안 감).</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 같은 자리(①칸 띠 자리)에 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">같은 고침을 다른 진료에서 한 번 더 저장하면 (후보 → 학습)</span>
+      <div class="region">
+        <div class="lb blue"><p>학습했어요. 다음에 같은 처방·부위면 이렇게 써요. 처음 3번은 ‘확인 필요’로 보여 드려요.</p><span class="sp"></span><button class="btn sm">이번만 고친 거예요</button><button class="btn sm">조건 바꾸기</button></div>
+        <div class="lines"><p>◈MBB L4,5 Rt → ◈MBB L4,5 Rt (C-arm guide)</p></div>
+      </div>
+    </div>
+    <div class="ex"><span class="t">줄을 더하고 뺀 고침 (줄 보기 ‘더함’·‘뺌’)</span>
+      <div class="region">
+        <div class="lb blue"><p>고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.</p><span class="sp"></span><button class="btn sm">이번만 고친 거예요</button><button class="btn sm">조건 바꾸기</button></div>
+        <div class="lines"><p>더함: ◈시술 후 30분 관찰함</p><p>뺌: ◈관절조영 시행</p></div>
+      </div>
+    </div>
+    <div class="ex"><span class="t">학습이 쓴 줄을 두 번 잇달아 고치면</span>
+      <div class="region">
+        <p class="lb warn">‘KK062 · 손목’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+      </div>
+      <span class="cap">그 고침이 새 후보도 되면 위에 ‘후보’ 띠가 함께 나와요.</span>
+    </div>
+    <div class="ex"><span class="t">레벨 글자 빈칸만 고치면 (표기 규칙 칸이 꺼져 있을 때)</span>
+      <div class="region">
+        <div class="lb blue"><p>이 고침은 모든 메모의 레벨 글자 띄어쓰기예요. 모든 메모에서 ‘L 4,5,6’을 ‘L4,5,6’로 바꿀까요?</p><span class="sp"></span><button class="btn sm pri">모든 메모에</button><button class="btn sm">이 학습만</button></div>
+      </div>
+      <span class="cap">엔진 ‘◈MBB L 4,5,6 Rt’ → 직원 ‘◈MBB L4,5,6 Rt’. 학습도 후보도 만들지 않아요. [모든 메모에]를 누르면 표기 규칙의 ‘레벨 글자를 숫자에 붙여 쓰기’만 켜고 다시 점검해요.</span>
+    </div>
+    <div class="ex"><span class="t">[이번만 고친 거예요]를 누르면</span>
+      <div class="region"><p class="lb gray">이번 고침만 저장했어요. 학습은 하지 않았어요.</p></div>
+      <span class="cap">후보였으면 후보를 지우고, 학습이 됐으면 그 학습을 지우거나 고치기 전으로 돌려요. 고친 메모 글은 그대로예요.</span>
+    </div>
+    <div class="ex"><span class="t">개인정보 모양이 든 줄이 있을 때</span>
+      <div class="region">
+        <div class="lb blue"><p>고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.</p><span class="sp"></span><button class="btn sm">이번만 고친 거예요</button><button class="btn sm">조건 바꾸기</button></div>
+        <div class="lines"><p>◈MBB L4,5 Rt → ◈MBB L4,5 Rt (C-arm guide)</p></div>
+        <p class="lb warn">전화번호·주민번호 같은 글이 있는 줄 1개는 학습하지 않았어요.</p>
+      </div>
+    </div>
+    <div class="ex"><span class="t">저장하지 못했을 때</span>
+      <div class="region" style="align-items:flex-start">
+        <div class="errc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg><div><p class="w">학습을 저장하지 못했어요</p><p class="f">잠시 뒤 다시 저장해 주세요.</p><p class="n">오류 번호 E-LEARN-SAVE</p></div></div>
+        <button class="btn sm pri">다시 저장</button>
+      </div>
+    </div>
+    <div class="ex"><span class="t">다른 PC가 학습만 바꿨을 때</span>
+      <span class="cap">아무 띠도 뜨지 않고 [복사(완료)]·[비트에 입력]도 막지 않아요. 다음에 그리는 메모부터 새 학습이 쓰여요. 이 PC가 후보·학습을 저장한 뒤에도 다시 점검하지 않아요.</span>
+    </div>
+  </div>
+  <p class="cap">띠 차례: ‘후보’ 또는 ‘저절로 학습’ → 줄 보기 → 값만 고침 → 개인정보 → 꺼짐 → ‘전체에 적용’ 물음. 해당하는 것만 나와요.</p>
+</div></div>
+
+<!-- ───────── holes ───────── -->
+<div class="state" data-s="holes"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0001"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">김하늘</span><span class="tag warn">빈칸 2</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0001</span>
+        <span class="pos">확인 필요 1 / 3</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm" disabled>↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+        <p class="why">메모에 확인 표시가 남아 있어요. 고치면 들어가요. 묻지 않기가 켜져 있어도 넣지 않아요.</p>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button>
+            <p class="status warn"><b>!</b><span><b>확인 표시가 남아 있어 복사할 수 없어요.</b> [메모 고치기]로 표시를 지운 뒤 눌러 주세요.</span></p></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈MBB L<span class="hole" role="group" aria-label="빈칸 1 [레벨 확인]">[레벨 확인] <button class="hb">4,5</button><button class="hb">5,S1</button><button class="hb">직접 쓰기</button></span> Rt<br>◈IA inject of joint- <span class="hole" role="group" aria-label="빈칸 2 [부위 확인]">[부위 확인] <button class="hb" aria-label="knee (주상병)">knee<i class="hint">주상병</i></button><button class="hb" aria-label="shoulder (지난 메모(11-12))">shoulder<i class="hint">지난 메모(11-12)</i></button><button class="hb">elbow</button><button class="hb">직접 쓰기</button></span></p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>6줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>LBP, Rt buttock 방사통</td></tr>
+            <tr><td class="k">진단</td><td>r/o HIVD L4,5</td></tr>
+            <tr><td class="k">영상</td><td>L5,S1 foraminal stenosis</td></tr>
+            <tr><td class="k">호소</td><td>Rt shoulder pain, Lt knee pain, Rt elbow 외측 압통</td></tr>
+            <tr><td class="k p">시술</td><td>Rt MBB (C-arm), IA</td></tr>
+            <tr><td class="k">계획</td><td>1주 뒤 경과 관찰</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>3줄 · 시술 2</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>LA358</b></td><td>후지내측지신경차단술</td><td style="text-align:right">×2</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k">약제</td><td><b>D0001</b></td><td>리도카인</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap"><b>[부위 확인]</b> 단추 차례: ① 주상병(무릎관절증)과 같은 부위 → ② 같은 환자·같은 처방(KK090) 60일 안 지난 메모(11-12 ‘◈IA inject of joint- Rt shoulder’)의 부위 → ③ 나머지. 꼬리표가 있어도 메모 글은 ‘[부위 확인]’ 그대로이고, 단추를 눌러야 그 자리만 바뀌어요. 화면 읽기 이름은 ‘knee (주상병)’처럼 읽혀요.
+    <b>[레벨 확인]</b> 단추는 그날 차트 줄에서 읽은 레벨(나온 차례, 5개까지)과 [직접 쓰기]예요. 빈칸 단추로 채운 고침은 학습·후보를 만들지 않아요.</p>
+
+  <h3 style="margin-top:4px">다른 빈칸 (예) — 우리 메모 칸 안에서 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">[회차 확인] — 연골주사, 30일 안 지난 메모는 없고 10-15 메모(2회차)가 있을 때</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈우측 슬관절 강내 연골주사 <span class="hole" role="group" aria-label="빈칸 1 [회차 확인]">[회차 확인] <button class="hb" aria-label="3회차 (지난 메모(10-15) 다음)">3회차<i class="hint">지난 메모(10-15) 다음</i></button><button class="hb">1회차</button><button class="hb">2회차</button><button class="hb">4회차</button><button class="hb">5회차</button><button class="hb">직접 쓰기</button></span></p></div>
+      <span class="cap">맨 앞이 지난 메모 다음 회차, 그 뒤 1~5회차(겹친 3회차는 한 번), 끝에 [직접 쓰기]. 틀이 ‘{회차}회차’가 아니면 단추 글은 ‘3’·‘1’처럼 숫자만. 30일 안 메모가 있으면 빈칸 없이 채워져요(?s=why).</span>
+    </div>
+    <div class="ex"><span class="t">[부위 확인] — 주상병이면서 지난 메모도 같은 부위일 때</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- <span class="hole" role="group" aria-label="빈칸 1 [부위 확인]">[부위 확인] <button class="hb" aria-label="knee (주상병 · 지난 메모(11-05))">knee<i class="hint">주상병 · 지난 메모(11-05)</i></button><button class="hb">shoulder</button><button class="hb">직접 쓰기</button></span></p></div>
+    </div>
+    <div class="ex"><span class="t">[부위 확인] — 전에는 후보가 없던 빈칸 (건초내주사, 주상병 손목 건초염)</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈<span class="hole" role="group" aria-label="빈칸 1 [부위 확인]">[부위 확인] <button class="hb" aria-label="wrist (주상병)">wrist<i class="hint">주상병</i></button><button class="hb">직접 쓰기</button></span> 건초내주사 시행</p></div>
+      <span class="cap">전에는 [직접 쓰기]뿐이었어요. KK090·KK062는 관절·손·발 부위일 때만 이 단추가 나와요.</span>
+    </div>
+    <div class="ex"><span class="t">[레벨 확인] — 그날 차트에 레벨이 없을 때</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈MBB L<span class="hole" role="group" aria-label="빈칸 1 [레벨 확인]">[레벨 확인] <button class="hb">직접 쓰기</button></span> Rt</p></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── drug ───────── -->
+<div class="state" data-s="drug"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0003"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">박구름</span><span class="tag warn">! 확인 필요</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0003</span>
+        <span class="pos">확인 필요 3 / 3</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+        <p class="why">메모에 확인 표시가 남아 있어요. 고치면 들어가요. 묻지 않기가 켜져 있어도 넣지 않아요.</p>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button>
+            <p class="status warn"><b>!</b><span><b>확인 표시가 남아 있어 복사할 수 없어요.</b> [메모 고치기]로 표시를 지운 뒤 눌러 주세요.</span></p></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- Rt shoulder<br><span class="hole" role="group" aria-label="빈칸 1 [약 확인: dexa]">[약 확인: dexa] <button class="hb">넣기</button><button class="hb">빼기</button></span></p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>3줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>Rt shoulder pain 3주</td></tr>
+            <tr><td class="k">검사</td><td>ROM 제한, 야간통</td></tr>
+            <tr><td class="k p">시술</td><td>Rt shoulder IA dexa</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>2줄 · 시술 1</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k">약제</td><td><b>D0002</b></td><td>덱사메타손</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">시술별 약 설정이 ‘dexa’를 정하지 않아 엔진이 ‘[약 확인: dexa]’를 남긴 메모예요. [넣기]·[빼기]는 이 메모만 다시 만들어 저장하고(빈칸 단추와 같은 길, 학습 안 함), 띠에서 앞으로도 그렇게 할지 물어요. 띠는 학습 띠와 같은 자리(①칸 비트 메모 아래)에 나와요. 아래 (예)는 우리 메모 칸과 띠만 떼어 그렸어요.</p>
+
+  <h3 style="margin-top:4px">누른 뒤와 다른 경우 (예)</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">그날 시술이 둘일 때</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈SSNB<br>◈IA inject of joint- Rt shoulder<br><span class="hole" role="group" aria-label="빈칸 1 [약 확인: dexa]">[약 확인: dexa] <button class="hb">SSNB에 넣기</button><button class="hb">IA에 넣기</button><button class="hb">빼기</button></span></p></div>
+    </div>
+    <div class="ex"><span class="t">[넣기]를 누른 뒤</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- Rt shoulder(dexa)</p></div>
+      <div class="lb blue"><p>앞으로도 ‘IA’ 메모에 ‘dexa’ 약을 넣을까요?</p><span class="sp"></span><button class="btn sm pri">앞으로도</button><button class="btn sm">이번만</button></div>
+    </div>
+    <div class="ex"><span class="t">시술이 둘인 날 [빼기]를 누른 뒤</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈SSNB<br>◈IA inject of joint- Rt shoulder</p></div>
+      <div class="lb blue"><p>앞으로도 ‘SSNB · IA’ 메모에서 ‘dexa’ 약을 뺄까요?</p><span class="sp"></span><button class="btn sm pri">앞으로도</button><button class="btn sm">이번만</button></div>
+    </div>
+    <div class="ex"><span class="t">[앞으로도]를 눌러 저장했을 때</span>
+      <p class="lb ok">시술별 약 설정에 저장했어요. 다음에 만드는 메모부터 바뀌어요.</p>
+      <span class="cap">설정 › 병원 문구 › 시술별 문구와 약의 그 약 칸만 바꾸고(넣기는 자리 ‘시술 뒤’) 다시 점검해요. [이번만]은 띠만 닫아요.</span>
+    </div>
+    <div class="ex"><span class="t">저장하지 못했을 때</span>
+      <div class="region" style="align-items:flex-start">
+        <div class="errc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg><div><p class="w">설정을 불러오거나 저장하지 못했어요</p><p class="f">저장하던 중이었다면 고친 값은 화면에 그대로 있어요. 인터넷 연결을 확인하고 단추를 다시 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.</p><p class="n">오류 번호 E-SETTINGS-FAILED</p></div></div>
+        <button class="btn sm pri">다시 저장</button>
+      </div>
+    </div>
+    <div class="ex"><span class="t">사람이 고친 메모일 때</span>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint - Rt shoulder 초음파 유도<br><span class="hole" role="group" aria-label="빈칸 1 [약 확인: dexa]">[약 확인: dexa]</span></p></div>
+      <span class="cap">표시만 있고 단추는 없어요. [메모 고치기]로 고쳐 주세요.</span>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── why ───────── -->
+<div class="state" data-s="why"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0009"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">홍길동</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0009</span>
+        <span class="pos">입력할 사람 3 / 5</span>
+        <span class="rowx"><button class="btn sm" aria-pressed="true" style="border-color:var(--accent);color:var(--accent-strong);background:var(--accent-soft)">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈우측 슬관절 강내 연골주사 3회차<br>◈K-L grade (3)/(2)</p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="why" aria-label="이 메모가 이렇게 나온 까닭">
+          <h4 style="margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--ink)">이 메모가 이렇게 나온 까닭</h4>
+          <table class="tbl"><colgroup><col style="width:41.6%"><col></colgroup>
+            <tr><th>줄</th><th>출처</th></tr>
+            <tr><td>◈우측 슬관절 강내 연골주사 3회차</td><td><a href="#">병원 문구 › 시술별 문구와 약 › 연골주사</a><p class="x">처방 KK090 · 차트: knee 아라간 inj</p><p class="fill">지난 메모(11-19)로 채움: 좌우 · 회차</p></td></tr>
+            <tr><td>◈K-L grade (3)/(2)</td><td><a href="#">병원 문구 › 시술별 문구와 약 › K-L grade</a><p class="x">차트: X-ray K-L 3/2</p></td></tr>
+          </table>
+          <p class="small">출처를 누르면 그 설정으로 가요.</p>
+          <p class="cap" style="margin-top:8px">이날 차트에 좌우·회차가 없어 엔진은 ‘[좌우 확인] 슬관절 강내 연골주사 [회차 확인]’을 남겼어요. 같은 환자 11/19 비트 메모 ‘우측 슬관절 강내 연골주사 2회차’로 좌우는 ‘우측’, 회차는 2+1=3으로 채웠어요.
+            빈칸만 채워요: 차트에 ‘Lt’가 있으면 지난 메모가 ‘우측’이어도 바꾸지 않아요. 30일 안에서 가장 가까운 날 하나만 보고, 불러올 때 받은 그 환자의 이력만 써요(서버로 아무것도 안 감). ‘채움’ 줄은 확인하기 쉽게 파란 글로 그렸어요.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── learn ───────── -->
+<div class="state" data-s="learn"><div class="page" style="background:var(--canvas)">
+  <div class="panel">
+    <div class="head"><h2>병원 문구</h2><p>청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+    <div class="tabs"><span>기본</span><span>시술별 문구와 약</span><span>처방코드</span><span>표기 규칙</span><span>사유 문장</span><span>차트 줄임말</span><span>메모 시험</span><span class="on">학습</span></div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="scroll">
+        <table class="dt" aria-label="학습 목록" style="min-width:1000px;table-layout:fixed"><colgroup><col style="width:112px"><col style="width:72px"><col style="width:190px"><col><col style="width:80px"><col style="width:72px"><col style="width:96px"><col style="width:214px"></colgroup>
+          <tr><th>이름</th><th>할 일</th><th>조건</th><th>문장</th><th>남은 확인</th><th>만든 날</th><th>마지막 쓴 날</th><th></th></tr>
+          <tr><td style="font-weight:500">LA358 · 허리</td><td class="nw">줄 바꿈</td><td>처방 LA358 · 부위 허리</td><td>MBB <span class="tok">{레벨}</span> <span class="tok">{좌우}</span> (C-arm guide)</td><td class="num">1</td><td class="nw num">11/12</td><td class="nw num">11/27</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle on"><i></i>켜짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div></div></td></tr>
+          <tr><td style="font-weight:500">KK090 · 무릎</td><td class="nw">줄 바꿈</td><td>처방 KK090 · 부위 무릎</td><td>IA inject of joint - <span class="tok">{좌우}</span> <span class="tok">{부위}</span></td><td class="num">0</td><td class="nw num">10/2</td><td class="nw num">11/26</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle on"><i></i>켜짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div></div></td></tr>
+          <tr><td style="font-weight:500">KK062 · 손목</td><td class="nw">줄 바꿈</td><td>처방 KK062 · 부위 손목</td><td><span class="tok">{좌우}</span> <span class="tok">{부위}</span> 건초내주사 시행 (US guide)</td><td class="num">0</td><td class="nw num">10/20</td><td class="nw num">11/20</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle"><i></i>꺼짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div><p class="offwhy">두 번 잇달아 고쳐져 꺼졌어요</p></div></td></tr>
+          <tr><td style="font-weight:500">LA247 · 어깨</td><td class="nw">줄 더함</td><td>처방 LA247 · 부위 어깨</td><td>시술 후 20분 관찰함</td><td class="num">0</td><td class="nw num">8/14</td><td class="nw num">—</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle"><i></i>꺼짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div><p class="offwhy">90일 동안 쓰이지 않아 꺼졌어요</p></div></td></tr>
+        </table>
+      </div>
+      <p class="cap">‘마지막 쓴 날’은 학습이 쓴 줄을 고치지 않고 그 메모를 끝낸(복사·입력) 날이에요. 한 번도 안 쓰였으면 ‘—’이고 만든 날부터 90일을 세요(LA247 · 어깨: 8/14부터 90일이 넘어 꺼짐). 꺼진 학습은 [꺼짐]을 눌러 다시 켜요.</p>
+
+      <div class="waits">
+        <h3>한 번 더 보면 학습할 고침 (3)</h3>
+        <p class="help" style="font-size:13px;line-height:20px">다른 진료에서 똑같이 한 번 더 고치면 학습이 돼요. 쓰지 않을 것은 지워 주세요.</p>
+        <div class="scroll">
+          <table class="dt" aria-label="한 번 더 보면 학습할 고침" style="min-width:720px">
+            <tr><th>이름</th><th>할 일</th><th>문장</th><th>처음 본 날</th><th></th></tr>
+            <tr><td style="font-weight:500">KK090 · 어깨</td><td class="nw">줄 바꿈</td><td>IA inject of joint - <span class="tok">{좌우}</span> <span class="tok">{부위}</span> (US guide)</td><td class="nw num">11/26</td><td><button class="btn sm">지우기</button></td></tr>
+            <tr><td style="font-weight:500">LA358 · 목</td><td class="nw">줄 더함</td><td>시술 후 30분 관찰함</td><td class="nw num">11/24</td><td><button class="btn sm">지우기</button></td></tr>
+            <tr><td style="font-weight:500">KK062 · 손</td><td class="nw">줄 뺌</td><td><span class="help">(빼는 줄)</span></td><td class="nw num">11/18</td><td><button class="btn sm">지우기</button></td></tr>
+          </table>
+        </div>
+        <p class="cap">후보가 없으면 이 묶음은 없어요. 후보는 100개까지, 처음 본 날이 90일 넘은 것은 저장할 때 지워요. [지우기]는 묻지 않고 표에서 빼고, 아래 [저장]을 눌러야 지워져요.</p>
+      </div>
+
+      <div class="ex" style="width:auto;background:#FCFCFD"><span class="t">(예) [꺼짐]을 눌러 KK062 · 손목을 다시 켠 줄 — 까닭 글이 없어지고 마지막 쓴 날이 오늘이 돼요</span>
+        <div class="scroll"><table class="dt" style="min-width:1000px;table-layout:fixed"><colgroup><col style="width:112px"><col style="width:72px"><col style="width:190px"><col><col style="width:80px"><col style="width:72px"><col style="width:96px"><col style="width:214px"></colgroup>
+          <tr class="lit"><td style="font-weight:500">KK062 · 손목</td><td class="nw">줄 바꿈</td><td>처방 KK062 · 부위 손목</td><td><span class="tok">{좌우}</span> <span class="tok">{부위}</span> 건초내주사 시행 (US guide)</td><td class="num">0</td><td class="nw num">10/20</td><td class="nw num">11/29</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle on"><i></i>켜짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div></div></td></tr>
+        </table></div>
+      </div>
+    </div>
+
+    <section class="savediff" aria-label="바뀐 부분">
+      <h3>바뀐 부분을 확인해 주세요</h3>
+      <div class="scroll"><table class="dt" style="min-width:720px">
+        <tr><th style="width:18%">칸</th><th>전</th><th>후</th></tr>
+        <tr><td>학습: KK062 · 손목</td><td style="color:var(--ink-2)">줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 꺼짐</td><td>줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 켜짐</td></tr>
+        <tr><td>후보: LA358 · 목</td><td style="color:var(--ink-2)">줄 더함 · 처방 LA358 · 부위 목 · 시술 후 30분 관찰함</td><td>(없음)</td></tr>
+      </table></div>
+      <div class="rowx"><button class="btn pri">이대로 저장</button><button class="btn">더 고치기</button></div>
+    </section>
+    <p class="cap" style="margin-top:-8px">위 ‘바뀐 부분’은 [꺼짐]을 켜고 후보 ‘LA358 · 목’을 [지우기]한 뒤 [저장]을 누른 때의 예예요. 후보 줄의 ‘전’ 글은 학습 줄과 같은 모양(할 일 · 조건 · 문장)으로 그렸어요.</p>
+    <div class="saverow"><button class="btn pri">저장</button></div>
+  </div>
+</div></div>
+
+<!-- ───────── rules ───────── -->
+<div class="state" data-s="rules"><div class="page" style="background:var(--canvas)">
+  <div class="panel">
+    <div class="head"><h2>병원 문구</h2><p>청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+    <div class="tabs"><span>기본</span><span>시술별 문구와 약</span><span>처방코드</span><span class="on">표기 규칙</span><span>사유 문장</span><span>차트 줄임말</span><span>메모 시험</span><span>학습</span></div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="g2">
+        <div class="field"><label>좌우 기본 표기</label><select class="input"><option>총투여량 1.5 이상만 both</option></select></div>
+        <div class="field"><label>앞에 한 번 적힌 좌우</label><select class="input"><option>뒤 시술 모두에 적용</option></select></div>
+      </div>
+      <section class="group" role="group" aria-label="켜고 끄기">
+        <h3>켜고 끄기</h3>
+        <div class="chk"><label><input type="checkbox" checked>경추 CPB 따로 쓰기</label></div>
+        <div class="chk"><label><input type="checkbox" checked>요추 SNB 따로 쓰기</label></div>
+        <div class="chk"><label><input type="checkbox">시술 줄 나누기</label></div>
+        <div class="chk"><label><input type="checkbox" checked>무릎 세트(FNB·SNB + IA)면 IA 줄 생략</label></div>
+        <div class="chk"><label><input type="checkbox">무릎 세트 날에 트리암·덱사가 있으면 IA 줄 쓰기</label><p class="help">끄면 지금처럼 IA 줄을 생략하고 [약 확인]을 남겨요</p></div>
+        <div class="chk"><label><input type="checkbox" checked>IA·건초내주사 줄에 좌우 넣기</label><p class="help">켜면 IA injection of - <b>Rt</b> knee(triam)</p></div>
+        <div class="chk new"><label><input type="checkbox" checked>레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)<span class="anno">새 칸</span></label></div>
+      </section>
+      <p class="cap" style="margin-top:-8px">새 칸은 ‘켜고 끄기’ 맨 끝이에요. 칸이 없는(저장한 적 없는) 병원은 꺼진 채로 보이고 메모는 지금과 같아요. 켜면 ‘◈MBB L 4,5,6 Rt’가 ‘◈MBB L4,5,6 Rt’, ‘MBB C 5,6’이 ‘MBB C5,6’이 되고 레벨 사이 쉼표는 그대로예요. 위는 막 켠 모습이에요.</p>
+      <section class="group" role="group" aria-label="코드별 좌우">
+        <h3>코드별 좌우</h3>
+        <div class="scroll"><table class="dt" style="max-width:560px">
+          <tr><th>코드</th><th>좌우</th><th></th></tr>
+          <tr><td>LA247</td><td><select class="input" style="width:200px"><option>좌우 안 씀</option></select></td><td><button class="btn sm">지우기</button></td></tr>
+        </table></div>
+        <div class="rowx" style="align-items:flex-end">
+          <div class="field" style="width:180px"><label>더할 코드</label><input class="input"></div>
+          <div class="field" style="width:200px"><label>더할 코드의 좌우</label><select class="input"><option>좌우 안 씀</option></select></div>
+          <button class="btn" style="height:36px">+ 코드 더하기</button>
+        </div>
+      </section>
+      <section class="group" role="group" aria-label="부위 영어 표기">
+        <h3>부위 영어 표기</h3>
+        <div class="g3">
+          <div class="field"><label>어깨</label><input class="input" value="shoulder"></div>
+          <div class="field"><label>목(경추)</label><input class="input" value="C"></div>
+          <div class="field"><label>허리(요추)</label><input class="input" value="L"></div>
+          <div class="field"><label>무릎</label><input class="input" value="knee"></div>
+          <div class="field"><label>발목</label><input class="input" value="ankle"></div>
+          <div class="field"><label>팔꿈치</label><input class="input" value="elbow"></div>
+          <div class="field"><label>손목</label><input class="input" value="wrist"></div>
+          <div class="field"><label>손</label><input class="input" value="hand"></div>
+          <div class="field"><label>고관절</label><input class="input" value="hip"></div>
+          <div class="field"><label>갈비뼈</label><input class="input" value="rib"></div>
+          <div class="field"><label>발</label><input class="input" value="foot"></div>
+          <div class="field"><label>팔(상지)</label><input class="input" value="upper extremity"></div>
+        </div>
+      </section>
+      <div class="field"><label>표기 바꾸기 <span class="help">(한 줄에 하나: 찾을 표기 &gt; 바꿀 표기)</span></label><textarea class="input" rows="2" style="height:auto;padding:8px 10px"></textarea></div>
+    </div>
+    <section class="savediff" aria-label="바뀐 부분">
+      <h3>바뀐 부분을 확인해 주세요</h3>
+      <div class="scroll"><table class="dt" style="min-width:480px">
+        <tr><th style="width:30%">칸</th><th>전</th><th>후</th></tr>
+        <tr><td>레벨 글자 붙여 쓰기</td><td style="color:var(--ink-2)">끔</td><td>켬</td></tr>
+      </table></div>
+      <div class="rowx"><button class="btn pri">이대로 저장</button><button class="btn">더 고치기</button></div>
+    </section>
+    <p class="cap" style="margin-top:-8px">새 칸을 켜고 [저장]을 누르면 나오는 ‘바뀐 부분’이에요. 청구 화면 띠의 [모든 메모에](?s=band)로 켜도 같은 칸이 켜져요.</p>
+    <div class="saverow"><button class="btn pri">저장</button></div>
+  </div>
+</div></div>
+
+</div></div>
+<script>
+const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙']]
+const asked = new URLSearchParams(location.search).get('s')
+const cur = states.some(([k]) => k === asked) ? asked : 'index'
+const nav = document.getElementById('nav')
+for (const [k, label] of states) {
+  const a = document.createElement('a')
+  a.href = k === 'index' ? '?' : '?s=' + k
+  a.textContent = label
+  if (k === cur) a.setAttribute('aria-current', 'true')
+  nav.appendChild(a)
+}
+for (const el of document.querySelectorAll('.state')) el.classList.toggle('on', el.dataset.s === cur)
+
+// 왼쪽 환자 목록(지금 앱 MemoList 모양). 모두 지어낸 이름·차트번호다
+const LIST = [
+  { name: '확인 필요', rows: [
+    { k: '0001', nm: '김하늘', d: '11/26 (목)', tags: [['warn', '빈칸 2']] },
+    { k: '0002', nm: '이바다', d: '11/26 (목)', tags: [['warn', '빈칸 1']] },
+    { k: '0003', nm: '박구름', d: '11/26 (목)', tags: [['warn', '! 확인 필요']] },
+  ] },
+  { name: '입력할 사람', batch: true, rows: [
+    { k: '0005', nm: '정시내', d: '11/26 (목)', tags: [] },
+    { k: '0004', nm: '최들판', d: '11/25 (수)', tags: [['warn', '확인 필요'], ['gray', '학습: LA358 · 허리']] },
+    { k: '0009', nm: '홍길동', d: '11/26 (목)', tags: [] },
+    { k: '0006', nm: '한솔숲', d: '11/24 (화)', tags: [] },
+    { k: '0007', nm: '오별빛', d: '11/24 (화)', tags: [] },
+  ] },
+  { name: '이미 입력됨', rows: [{ k: '0008', nm: '윤봄비', d: '11/23 (월)', tags: [['ok', '✓ 완료']] }] },
+]
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+for (const box of document.querySelectorAll('.list[data-sel]')) {
+  let html = '<div class="lview">보기 <span class="segb"><span class="on">전체 9</span><span>미완료 8</span><span>완료 1</span></span></div>'
+  for (const g of LIST) {
+    html += `<div class="ghead"><span>${esc(g.name)}</span><span>${g.rows.length}명</span></div>`
+    g.rows.forEach((r, i) => {
+      const tags = r.tags.map(([tone, t]) => `<span class="tag ${tone}">${esc(t)}</span>`).join('')
+      html += `<div class="item${r.k === box.dataset.sel ? ' sel' : ''}"><span class="no">${g.batch ? i + 1 : ''}</span><span class="who"><span class="nm">${esc(r.nm)}</span><span class="ch">${esc(r.d)}</span><span class="ch">${r.k}</span>${tags}</span></div>`
+    })
+  }
+  box.innerHTML = html
+}
+for (const bar of document.querySelectorAll('[data-toolbar]')) {
+  bar.innerHTML = '<span><b style="color:var(--ink)">11/23 (월) – 11/27 (금)</b> · 메모 필요 9명 · 입력할 사람 5명</span>' +
+    '<span class="tag blue" style="height:24px;font-size:12px">이 기간 메모 9건 · 학습이 쓴 메모 1건 · 사람이 고친 메모 1건 (11%)</span>' +
+    '<span class="sp"></span><button class="btn">처음 학습</button><button class="btn">비트 메모 전체 불러오기</button><button class="btn go">비트에 입력 (5명)</button>'
+}
+</script>
+</body>
+</html>
