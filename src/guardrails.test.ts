@@ -6,8 +6,10 @@ import { createClient } from '@supabase/supabase-js'
 import { ESLint } from 'eslint'
 import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { todayInKorea } from '@/lib/analytics/dates'
 import { ourClinicPhrases } from '@/lib/precheck/memo'
-import { addLearnKinds, saveLearned, tickLearned } from '@/lib/storage/claimSettings'
+import type { AutoRule } from '@/lib/precheck/memo/learn'
+import { addLearnKinds, noteLearnDone, saveDrugChoice, saveLearnEdit, saveLearned, tickLearned, undoLearnEdit } from '@/lib/storage/claimSettings'
 import type { PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import { createPrecheckJobs } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
@@ -1533,6 +1535,9 @@ const LEARN_MONTH = readFileSync(fileURLToPath(new URL('../fixtures/precheck/fak
 const LEARN_DAY = { from: '2026-10-12', to: '2026-10-12' }
 const LEARN_SELECT = { mode: 'date', from: LEARN_DAY.from, to: LEARN_DAY.to, typed: '', chip: '', kind: 'range', day: LEARN_DAY.from, rangeFrom: LEARN_DAY.from, rangeTo: LEARN_DAY.to } as const
 const LEARN_RULE_KEYS = ['after', 'from', 'id', 'kind', 'left', 'made', 'name', 'on', 'to', 'when']
+/** claim-memo-tune이 학습에 더한 칸(마지막 쓴 날·잇달아 고침·꺼진 까닭)과 후보 칸(design.md 2절) */
+const LEARN_MORE_KEYS = ['used', 'miss', 'off']
+const LEARN_WAIT_KEYS = ['after', 'from', 'id', 'kind', 'made', 'name', 'to', 'when']
 
 describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요청에는 학습 모양 칸뿐이다', { timeout: 60_000 }, () => {
   /** 진짜 Worker로 그날 메모를 만들고 한 사람(m73) 메모를 고쳐 learnAuto를 받는다 */
@@ -1604,6 +1609,54 @@ describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요�
       for (const line of visit.lines) expect(learnText).not.toContain(line)
     }
     const everything = requests.map((request) => `${request.url} ${request.body}`).join('\n')
+    expect(everything).not.toContain(visit.name)
+    expect(everything).not.toContain(visit.chart)
+    expect(everything).not.toContain(visit.key)
+    expect(everything).not.toContain(visit.date)
+    expect(everything).not.toContain(visit.date.replaceAll('-', ''))
+    expect(everything).not.toContain('가상환자')
+  })
+
+  // specs/claim-memo-tune AC-9414.2(design.md 2절·5절, TASK-4): 후보·승격·잇달아 고침·되돌리기·끝냄 기록·약 고름도 진짜 Worker 고침 → 진짜 supabase-js 요청 몸통으로 본다
+  it('AC-9414.2: 후보·승격·잇달아 고침(saveLearnEdit)·되돌리기(undoLearnEdit)·끝냄 기록(noteLearnDone)·약 고름(saveDrugChoice) 몸통에 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글이 없다', async () => {
+    const { auto, row, visit } = await learnedFromWorker()
+    // 줄 고침: 지금 Worker는 add 칸으로, claim-memo-tune TASK-5 뒤에는 seen 칸으로 보낸다
+    const message = auto as unknown as { seen?: AutoRule[]; add?: AutoRule[] }
+    const seen = message.seen?.length ? message.seen : (message.add ?? [])
+    expect(seen.length).toBeGreaterThan(0)
+
+    const { sb, requests } = fakeServer()
+    const once = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
+    expect(once.ok && once.waited).toBeGreaterThan(0)
+    const twice = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
+    if (!twice.ok) throw new Error('승격 실패')
+    expect(twice.learned.length).toBeGreaterThan(0)
+    expect((await undoLearnEdit(sb, twice.undo)).ok).toBe(true)
+    const again = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
+    const ids = again.ok ? again.learned : []
+    expect(ids.length).toBeGreaterThan(0)
+    expect((await saveLearnEdit(sb, { seen: [], misses: ids, sameVisit: [] })).ok).toBe(true)
+    expect(await noteLearnDone(sb, [...ids, ...ids], todayInKorea())).toBe('ok')
+    const proc = visit.rx.find((line) => line.code)?.code ?? 'KK090'
+    expect(await saveDrugChoice(sb, [{ proc, drug: 'dexa', use: 'include' }, { proc, drug: 'triam', use: 'exclude' }])).toBe('ok')
+
+    const writes = requests.filter((request) => request.method !== 'GET')
+    expect(writes.length).toBeGreaterThanOrEqual(7)
+    for (const write of writes) {
+      const body = JSON.parse(write.body) as Record<string, unknown>
+      expect(Object.keys(body)).toEqual(['phrases'])
+      const phrases = body.phrases as { learned?: Record<string, unknown>[]; learnWait?: Record<string, unknown>[] }
+      for (const rule of phrases.learned ?? []) expect(LEARN_RULE_KEYS.every((key) => key in rule) && Object.keys(rule).every((key) => [...LEARN_RULE_KEYS, ...LEARN_MORE_KEYS].includes(key))).toBe(true)
+      for (const wait of phrases.learnWait ?? []) expect(Object.keys(wait).sort()).toEqual(LEARN_WAIT_KEYS)
+      const learnText = JSON.stringify([phrases.learned ?? [], phrases.learnWait ?? []])
+      for (const line of visit.lines) expect(learnText).not.toContain(line)
+      for (const memo of visit.memosInBit) if (memo.trim()) expect(learnText).not.toContain(JSON.stringify(memo).slice(1, -1))
+    }
+    const everything = requests.map((request) => `${request.url} ${request.body}`).join('\n')
+    // 메모 글(고친 글 전체·엔진 글 전체)은 줄 틀로만 가고 글 그대로는 가지 않는다
+    const edited = `${row.text} 시행 (C-arm guide 하에)\n◈추가 문장(가상)`
+    expect(everything).not.toContain(JSON.stringify(edited).slice(1, -1))
+    if (row.text.includes('\n')) expect(everything).not.toContain(JSON.stringify(row.text).slice(1, -1))
     expect(everything).not.toContain(visit.name)
     expect(everything).not.toContain(visit.chart)
     expect(everything).not.toContain(visit.key)

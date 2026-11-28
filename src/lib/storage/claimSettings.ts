@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { todayInKorea } from '@/lib/analytics/dates'
-import { LEARN_KIND_KEY_MAX, neutralPhrases, validatePhrases } from '@/lib/precheck/memo'
-import { overLearnLimit, personalHit, sameWhen, type StyleChange } from '@/lib/precheck/memo/learn'
-import type { LearnRule, Phrases } from '@/lib/precheck/memo/types'
+import { diffDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
+import { LEARN_KIND_KEY_MAX, LEARN_WAIT_MAX, neutralPhrases, validatePhrases } from '@/lib/precheck/memo'
+import { overLearnLimit, personalHit, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
+import type { DrugChoice, LearnRule, LearnWait, LearnWhen, Phrases } from '@/lib/precheck/memo/types'
 import type { ClaimHospitalSettingsRow, ClaimRuleSettingRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
 import type { DxLink, SavedRuleSettings } from '@/types/precheck'
@@ -194,16 +194,24 @@ export async function saveInputMode(sb: SupabaseClient, hospitalId: string, mode
   }
 }
 
-// ── 청구 메모 학습 저장(spec claim-learn design.md 2절·5-1절·6절·7절) ─────────────────────
-// 병원 문구(phrases)의 learned·learnKinds 칸만 바꾼다. 늘 서버 값을 다시 읽어 그 위에 고쳐 쓴다(다른 창·다른 칸을 덮지 않게).
-// 학습 모양은 design.md '학습 모양'뿐이다: 환자 이름·차트번호·진료 날짜·차트 원문은 여기 오지 않는다(guardrails.test.ts AC-9316.2가 증명).
-// 모두 던지지 않고 값으로 답한다. 한 번에 하나씩 차례로 한다(앞 것이 쓴 뒤 다음 것이 다시 읽는다). 모양 고침 [모든 메모에](applyStyleChange)도 같은 줄에 선다
+// ── 청구 메모 학습 저장(spec claim-learn design.md 2절·5-1절·6절·7절, claim-memo-tune design.md 5절) ─────────────────────
+// 병원 문구(phrases)의 학습 쪽 칸(learned·learnWait·learnKinds)과, 모양 고침·약 고름이 고른 칸 하나만 바꾼다. 늘 서버 값을 다시 읽어 그 위에 고쳐 쓴다(다른 창·다른 칸을 덮지 않게).
+// 학습·후보 모양은 design.md 2절뿐이다: 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글은 여기 오지 않는다(guardrails.test.ts AC-9316.2·AC-9414.2가 증명).
+// 모두 던지지 않고 값으로 답한다. 한 번에 하나씩 차례로 한다(앞 것이 쓴 뒤 다음 것이 다시 읽는다). 모양 고침 [모든 메모에](applyStyleChange)·약 [앞으로도](saveDrugChoice)도 같은 줄에 선다
 
 const LEARN_SAVE = 'E-LEARN-SAVE' as const
 const LEARN_PERSONAL = 'E-LEARN-PERSONAL' as const
 const LEARN_ID = /^l[0-9a-f]{8}$/
 const MADE_DAY = /^\d{4}-\d{2}-\d{2}$/
 const FRESH_LEFT = 3
+/** 후보는 처음 본 날부터 90일까지 둔다(AC-9403.5) */
+const WAIT_DAYS = 90
+/** 마지막 쓴 날(없으면 만든 날)이 90일 넘게 전인 학습은 쉰다(AC-9406.4, learn.ts 덧씌우기와 같은 셈) */
+const REST_DAYS = 90
+const restingRule = (rule: LearnRule, today: string) => {
+  const last = rule.used ?? rule.made
+  return typeof last === 'string' && isYmd(last) && diffDays(last, today) > REST_DAYS
+}
 
 /** 저장할 학습: 번호·만든 날은 비면 여기서 붙인다 */
 export type LearnedDraft = Omit<LearnRule, 'id' | 'made'> & { id?: string; made?: string }
@@ -224,9 +232,35 @@ function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
 type Changed = { kind: 'write'; next: Phrases } | { kind: 'same' }
 type ChangeResult = { kind: 'ok'; next: Phrases } | { kind: 'same'; next: Phrases } | { kind: 'failed'; limit: boolean }
 
+/** 후보 목록 정리(AC-9403.5): 처음 본 날이 오늘보다 90일 넘게 전인 것을 빼고, 100개가 넘으면 처음 본 날이 오래된 것(같으면 목록 앞의 것)부터 뺀다 */
+function tidyWaitList(waits: readonly LearnWait[], today: string): { kept: LearnWait[]; dropped: LearnWait[] } {
+  const stale = (wait: LearnWait) => typeof wait?.made === 'string' && isYmd(wait.made) && diffDays(wait.made, today) > WAIT_DAYS
+  const dropped = waits.filter(stale)
+  let kept = waits.filter((wait) => !stale(wait))
+  const over = kept.length - LEARN_WAIT_MAX
+  if (over > 0) {
+    const oldest = kept
+      .map((wait, index) => ({ made: String(wait?.made ?? ''), index }))
+      .sort((a, b) => (a.made < b.made ? -1 : a.made > b.made ? 1 : a.index - b.index))
+      .slice(0, over)
+      .map(({ index }) => index)
+    const drop = new Set(oldest)
+    dropped.push(...kept.filter((_wait, index) => drop.has(index)))
+    kept = kept.filter((_wait, index) => !drop.has(index))
+  }
+  return { kept, dropped }
+}
+
+/** 쓰기 전 후보 정리(AC-9403.5 '병원 문구를 저장할 때 지운다'). 후보 칸이 없거나 지울 것이 없으면 그대로 */
+function tidyWaits(phrases: Phrases, today: string): Phrases {
+  if (!Array.isArray(phrases.learnWait)) return phrases
+  const { kept, dropped } = tidyWaitList(phrases.learnWait, today)
+  return dropped.length ? { ...phrases, learnWait: kept } : phrases
+}
+
 /**
  * 내 줄의 phrases를 다시 읽어 change로 고쳐 phrases 한 칸만 쓴다. 줄이 없으면 기본 문구(neutralPhrases)에서 시작해 처음 만든다(AC-9310.3).
- * 고친 문구가 한도를 넘거나 병원 문구 검사를 지나지 못하면 쓰지 않는다(병원 전체 메모가 잠기지 않게)
+ * 쓰기 전에 오래된 후보를 지운다(AC-9403.5). 고친 문구가 한도를 넘거나 병원 문구 검사를 지나지 못하면 쓰지 않는다(병원 전체 메모가 잠기지 않게)
  */
 async function changePhrases(sb: SupabaseClient, change: (phrases: Phrases) => Changed): Promise<ChangeResult> {
   try {
@@ -239,13 +273,14 @@ async function changePhrases(sb: SupabaseClient, change: (phrases: Phrases) => C
     const base: Phrases = raw === null ? neutralPhrases() : (structuredClone(raw) as Phrases)
     const changed = change(base)
     if (changed.kind === 'same') return { kind: 'same', next: base }
-    if (overLearnLimit(changed.next)) return { kind: 'failed', limit: true }
-    if (!validatePhrases(changed.next).ok) return { kind: 'failed', limit: false }
+    const next = tidyWaits(changed.next, todayInKorea())
+    if (overLearnLimit(next)) return { kind: 'failed', limit: true }
+    if (!validatePhrases(next).ok) return { kind: 'failed', limit: false }
     if (id !== null && raw !== null) {
-      const written = await sb.from(HOSPITAL_TABLE).update({ phrases: changed.next }).eq('hospital_id', id)
-      return written.error ? { kind: 'failed', limit: false } : { kind: 'ok', next: changed.next }
+      const written = await sb.from(HOSPITAL_TABLE).update({ phrases: next }).eq('hospital_id', id)
+      return written.error ? { kind: 'failed', limit: false } : { kind: 'ok', next }
     }
-    return (await startHospitalSettings(sb, changed.next)) === 'ok' ? { kind: 'ok', next: changed.next } : { kind: 'failed', limit: false }
+    return (await startHospitalSettings(sb, next)) === 'ok' ? { kind: 'ok', next } : { kind: 'failed', limit: false }
   } catch {
     return { kind: 'failed', limit: false }
   }
@@ -257,15 +292,26 @@ function learnedPersonal(rule: Partial<LearnRule>): boolean {
   return texts.some((text) => typeof text === 'string' && personalHit(text, []))
 }
 
-function newLearnId(taken: ReadonlySet<string>): string {
+/** 새 번호: 학습은 'l', 후보는 'w' + 소문자 16진수 8자(겹치지 않게) */
+function newId(head: 'l' | 'w', taken: ReadonlySet<string>): string {
   for (;;) {
     const bytes = crypto.getRandomValues(new Uint8Array(4))
-    const id = `l${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
+    const id = `${head}${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
     if (!taken.has(id)) return id
   }
 }
 
-/** 학습 모양 칸만 골라 담는다(design.md '학습 모양') */
+/** 조건 칸만 골라 담는다. 그 줄에서 보기(line)는 있을 때만(claim-memo-tune design.md 2절) */
+const whenOf = (when: LearnWhen): LearnWhen => ({
+  codes: [...when.codes],
+  regions: [...when.regions],
+  chartWords: [...when.chartWords],
+  withCodes: [...when.withCodes],
+  doctors: [...when.doctors],
+  ...(when.line === true ? { line: true as const } : {}),
+})
+
+/** 학습 모양 칸만 골라 담는다(design.md '학습 모양'). 마지막 쓴 날·잇달아 고침·꺼진 까닭은 있을 때만(claim-memo-tune design.md 2절) */
 const ruleOf = (rule: LearnRule): LearnRule => ({
   id: rule.id,
   name: rule.name,
@@ -273,19 +319,69 @@ const ruleOf = (rule: LearnRule): LearnRule => ({
   from: rule.from,
   to: rule.to,
   after: rule.after,
-  when: { codes: [...rule.when.codes], regions: [...rule.when.regions], chartWords: [...rule.when.chartWords], withCodes: [...rule.when.withCodes], doctors: [...rule.when.doctors] },
+  when: whenOf(rule.when),
   on: rule.on,
   left: rule.left,
   made: rule.made,
+  ...(rule.used !== undefined ? { used: rule.used } : {}),
+  ...(rule.miss !== undefined ? { miss: rule.miss } : {}),
+  ...(rule.off !== undefined ? { off: rule.off } : {}),
 })
+
+/** 후보 모양 칸만 골라 담는다(claim-memo-tune design.md 2절) */
+const waitOf = (wait: LearnWait): LearnWait => ({ id: wait.id, name: wait.name, kind: wait.kind, from: wait.from, to: wait.to, after: wait.after, when: whenOf(wait.when), made: wait.made })
+
+/** 새 학습 하나(번호·만든 날을 붙인다). 마지막 쓴 날·잇달아 고침·꺼진 까닭은 없다 */
+const freshRule = (item: Omit<LearnRule, 'id' | 'made'>, id: string, made: string): LearnRule => ({
+  id,
+  name: item.name,
+  kind: item.kind,
+  from: item.from,
+  to: item.to,
+  after: item.after,
+  when: whenOf(item.when),
+  on: item.on,
+  left: item.left,
+  made,
+})
+
+/** 조건이 하나라도 켜져 있나. 그 줄에서 보기(line)만으로는 조건이 아니다(병원 문구 검사가 거절한다) */
+const hasWhen = (when: LearnWhen | undefined): boolean =>
+  !!when && [when.codes, when.regions, when.chartWords, when.withCodes, when.doctors].some((list) => Array.isArray(list) && list.length > 0)
+
+/** 조건 열쇠: 칸마다 같은 글 모음(차례·겹침 무시, 처방 코드는 대소문자 무시 — learn.ts sameWhen과 같은 정렬) + 그 줄에서 보는가 */
+function whenKey(when: LearnWhen): string {
+  const set = (list: readonly string[], fold = false) => [...new Set(list.map((item) => (fold ? item.toUpperCase() : item)))].sort()
+  return JSON.stringify([set(when.codes, true), set(when.withCodes, true), set(when.regions), set(when.chartWords), set(when.doctors), when.line === true])
+}
+
+type LearnSlot = Pick<LearnWait, 'kind' | 'from' | 'after' | 'when'>
+/** 학습 자리: 할 일·줄 틀·앞 줄 틀·조건이 같으면 같은 자리다. 한 자리에 학습은 하나(AC-9301.1·AC-9403.2·AC-9403.7) */
+const slotKey = (rule: LearnSlot): string => JSON.stringify([rule.kind, rule.from, rule.after, whenKey(rule.when)])
+
+/**
+ * 같은 고침 열쇠(AC-9403.2·AC-9403.3): 학습 자리 + 새 문장 틀. 같은 열쇠의 후보가 있으면 같은 고침이다.
+ * 같은 진료가 만든 후보를 가릴 때(saveLearnEdit의 sameVisit)도 이 열쇠다
+ */
+export const waitKey = (rule: LearnSlot & Pick<LearnWait, 'to'>): string => JSON.stringify([slotKey(rule), rule.to])
+
+/** 같은 자리 학습의 문장을 바꾼다: 남은 확인 3·켜짐, 꺼진 까닭·잇달아 고침은 지운다(AC-9403.2·AC-9403.7) */
+function relearn(rule: LearnRule, to: string): void {
+  rule.to = to
+  rule.left = FRESH_LEFT
+  rule.on = true
+  delete rule.off
+  delete rule.miss
+}
 
 /**
  * 학습 저장(AC-9301.1·AC-9301.5·AC-9301.6·AC-9304.2): 서버 값을 다시 읽어 학습만 더하고·바꾸고·지운다.
- * 할 일·줄 틀·앞 줄 틀·조건이 같은 학습이 이미 있으면 더하지 않고 그 학습의 문장을 바꾼다. 바꾼 학습은 남은 확인을 3으로 돌린다(주면 그 값).
+ * 할 일·줄 틀·앞 줄 틀·조건이 같은 학습이 이미 있으면 더하지 않고 그 학습의 문장을 바꾼다(다시 켜고 꺼진 까닭·잇달아 고침을 지운다). 바꾼 학습은 남은 확인을 3으로 돌린다(주면 그 값).
+ * 학습 창·처음 학습 [고치기]의 바로 학습이라, 더하거나 바꾼 학습과 같은 자리의 후보는 함께 지운다(claim-memo-tune AC-9403.7). 조건이 하나도 없는 더하기는 저장하지 않는다.
  * 개인정보 모양이 있으면 읽지도 쓰지도 않고 E-LEARN-PERSONAL, 한도·검사·네트워크 실패는 E-LEARN-SAVE
  */
 export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Promise<LearnedResult> {
-  const add = change.add ?? []
+  const add = (change.add ?? []).filter((item) => hasWhen(item.when) || learnedPersonal(item))
   const update = change.update ?? []
   const remove = new Set(change.remove ?? [])
   if (add.some(learnedPersonal) || update.some(learnedPersonal)) return { ok: false, code: LEARN_PERSONAL, limit: false }
@@ -295,7 +391,8 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
     const result = await changePhrases(sb, (phrases) => {
       added = []
       before = []
-      const learned = (Array.isArray(phrases.learned) ? phrases.learned : []).map((rule) => ({ ...rule }))
+      const learned = (Array.isArray(phrases.learned) ? phrases.learned : []).map(ruleOf)
+      const slots = new Set<string>()
       const touch = (rule: LearnRule) => {
         if (!added.includes(rule.id) && !before.some((seen) => seen.id === rule.id)) before.push(ruleOf(rule))
       }
@@ -306,26 +403,170 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
         for (const key of ['name', 'kind', 'from', 'to', 'after', 'on'] as const) if (patch[key] !== undefined) Object.assign(rule, { [key]: patch[key] })
         if (patch.when !== undefined) rule.when = patch.when
         rule.left = typeof patch.left === 'number' ? patch.left : FRESH_LEFT
+        slots.add(slotKey(rule))
       }
       const kept = learned.filter((rule) => !remove.has(rule.id))
       const taken = new Set(kept.map((rule) => rule.id))
       for (const item of add) {
-        const same = kept.find((rule) => rule.kind === item.kind && rule.from === item.from && rule.after === item.after && sameWhen(rule.when, item.when))
+        const slot = slotKey(item)
+        slots.add(slot)
+        const same = kept.find((rule) => slotKey(rule) === slot)
         if (same) {
           touch(same)
-          same.to = item.to
-          same.left = FRESH_LEFT
+          relearn(same, item.to)
           continue
         }
-        const id = item.id && LEARN_ID.test(item.id) && !taken.has(item.id) ? item.id : newLearnId(taken)
+        const id = item.id && LEARN_ID.test(item.id) && !taken.has(item.id) ? item.id : newId('l', taken)
         taken.add(id)
-        kept.push(ruleOf({ ...item, id, made: item.made && MADE_DAY.test(item.made) ? item.made : todayInKorea() }))
+        kept.push(freshRule(item, id, item.made && MADE_DAY.test(item.made) ? item.made : todayInKorea()))
         added.push(id)
       }
-      return { kind: 'write', next: { ...phrases, learned: kept.map(ruleOf) } }
+      const next: Phrases = { ...phrases, learned: kept.map(ruleOf) }
+      const waits = Array.isArray(phrases.learnWait) ? phrases.learnWait : []
+      if (waits.some((wait) => slots.has(slotKey(wait)))) next.learnWait = waits.filter((wait) => !slots.has(slotKey(wait))).map(waitOf)
+      return { kind: 'write', next }
     })
     if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
     return { ok: true, phrases: result.next, added, before }
+  })
+}
+
+/** 고침 한 번의 학습 쪽 재료(Worker learnAuto, claim-memo-tune design.md 5-1): 후보로 볼 줄 고침 · 잇달아 고침이 느는 학습 번호 · 이 진료가 이미 만든 후보의 열쇠(waitKey) */
+export type LearnEdit = { seen: readonly AutoRule[]; misses: readonly string[]; sameVisit: readonly string[] }
+/** 고침 한 번을 되돌릴 재료: 손댄 학습의 그 전 값 · 새로 더한 학습 번호 · 지운 후보 · 더한 후보 번호 */
+export type LearnUndo = { rules: LearnRule[]; added: string[]; waits: LearnWait[]; waitAdded: string[] }
+/** waited = 새로 둔 후보 수, learned = 후보에서 학습이 된(더했거나 문장을 바꾼) 학습 번호, off = 잇달아 고침으로 끈 학습 번호 */
+export type LearnEditResult =
+  | { ok: true; phrases: Phrases; waited: number; learned: string[]; off: string[]; undo: LearnUndo }
+  | { ok: false; code: 'E-LEARN-SAVE' | 'E-LEARN-PERSONAL'; limit: boolean }
+
+/**
+ * 고침 한 번 = 쓰기 한 번(claim-memo-tune AC-9403.1~.3·AC-9403.5·AC-9403.6·AC-9406.1·AC-9406.3, design.md 5-1). 서버 값을 다시 읽어 한 번에 차례로:
+ * 1. misses: 켜진 학습의 잇달아 고침을 하나 올리고, 2가 되면 끈다(on 거짓·꺼진 까닭 edited·잇달아 고침 칸 지움).
+ * 2. seen마다: 같은 고침의 후보가 있고 이 진료가 만든 것(sameVisit)이 아니면 그 후보를 지우고 학습으로 — 같은 자리 학습이 있으면 그 문장을 바꾸고(남은 확인 3·켜짐·꺼진 까닭·잇달아 고침 지움·마지막 쓴 날 오늘),
+ *    없으면 새 학습(켜짐·남은 확인 3·만든 날 오늘). 이 진료가 만든 후보면 그대로. 후보가 없으면 새 후보(처음 본 날 오늘). 조건이 하나도 없는 줄은 건너뛴다.
+ * 3. 후보 정리: 90일 넘은 것·100개 넘는 오래된 것을 지운다.
+ * 바뀌는 것이 없으면 쓰지 않는다. 개인정보 모양이 있으면 읽지도 쓰지도 않고 E-LEARN-PERSONAL, 한도·검사·네트워크 실패는 E-LEARN-SAVE
+ */
+export async function saveLearnEdit(sb: SupabaseClient, edit: LearnEdit): Promise<LearnEditResult> {
+  const seen = (edit?.seen ?? []).filter((rule) => hasWhen(rule?.when) || learnedPersonal(rule))
+  const misses = [...new Set(edit?.misses ?? [])]
+  const sameVisit = new Set(edit?.sameVisit ?? [])
+  if (seen.some(learnedPersonal)) return { ok: false, code: LEARN_PERSONAL, limit: false }
+  return oneAtATime(async () => {
+    const today = todayInKorea()
+    let out: Omit<Extract<LearnEditResult, { ok: true }>, 'ok' | 'phrases'> = { waited: 0, learned: [], off: [], undo: { rules: [], added: [], waits: [], waitAdded: [] } }
+    const result = await changePhrases(sb, (phrases) => {
+      const undo: LearnUndo = { rules: [], added: [], waits: [], waitAdded: [] }
+      const learned = (Array.isArray(phrases.learned) ? phrases.learned : []).map(ruleOf)
+      let waits = (Array.isArray(phrases.learnWait) ? phrases.learnWait : []).map(waitOf)
+      const made: string[] = []
+      const off: string[] = []
+      let waited = 0
+      let moved = false
+      const touch = (rule: LearnRule) => {
+        if (!undo.added.includes(rule.id) && !undo.rules.some((old) => old.id === rule.id)) undo.rules.push(ruleOf(rule))
+      }
+
+      for (const id of misses) {
+        const rule = learned.find((item) => item.id === id)
+        if (!rule || !rule.on) continue
+        touch(rule)
+        moved = true
+        if (rule.miss === 1) {
+          rule.on = false
+          rule.off = 'edited'
+          delete rule.miss
+          off.push(rule.id)
+        } else {
+          rule.miss = 1
+        }
+      }
+
+      const ruleIds = new Set(learned.map((rule) => rule.id))
+      const waitIds = new Set(waits.map((wait) => wait.id))
+      const done = new Set<string>()
+      for (const item of seen) {
+        const key = waitKey(item)
+        if (done.has(key)) continue
+        done.add(key)
+        const owner = learned.find((rule) => slotKey(rule) === slotKey(item))
+        if (owner && owner.on && owner.to === item.to && !restingRule(owner, today)) continue // 이미 그렇게 쓰는 학습(이 PC가 아직 받지 못했을 때)
+        const at = waits.findIndex((wait) => waitKey(wait) === key)
+        if (at < 0) {
+          const id = newId('w', waitIds)
+          waitIds.add(id)
+          waits.push({ id, name: item.name, kind: item.kind, from: item.from, to: item.to, after: item.after, when: whenOf(item.when), made: today })
+          undo.waitAdded.push(id)
+          waited++
+          moved = true
+          continue
+        }
+        if (sameVisit.has(key)) continue
+        undo.waits.push(waits[at])
+        waits = waits.filter((_wait, index) => index !== at)
+        moved = true
+        if (owner) {
+          touch(owner)
+          relearn(owner, item.to)
+          owner.used = today
+          if (!made.includes(owner.id)) made.push(owner.id)
+          continue
+        }
+        const id = newId('l', ruleIds)
+        ruleIds.add(id)
+        learned.push(freshRule({ ...item, on: true, left: FRESH_LEFT }, id, today))
+        undo.added.push(id)
+        made.push(id)
+      }
+
+      if (!moved) return { kind: 'same' }
+      const tidy = tidyWaitList(waits, today)
+      undo.waits.push(...tidy.dropped)
+      out = { waited, learned: made, off: off.filter((id) => !made.includes(id)), undo } // 끈 뒤 같은 고침에서 다시 학습이 됐으면 꺼짐이 아니다
+      const next: Phrases = { ...phrases }
+      if (Array.isArray(phrases.learned) || learned.length) next.learned = learned
+      if (Array.isArray(phrases.learnWait) || tidy.kept.length) next.learnWait = tidy.kept
+      return { kind: 'write', next }
+    })
+    if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
+    return { ok: true, phrases: result.next, ...out }
+  })
+}
+
+/**
+ * [이번만 고친 거예요] 되돌리기(claim-memo-tune AC-9403.4·AC-9407.3): 손댄 학습은 그 전 값(문장·남은 확인·켜짐·꺼진 까닭·잇달아 고침·마지막 쓴 날)으로,
+ * 새로 더한 학습·후보는 지우고, 지운 후보는 다시 둔다(같은 번호·같은 고침의 후보가 이미 있으면 두지 않는다). 그새 서버에서 사라진 학습은 되살리지 않는다.
+ * 되돌릴 것이 없으면 쓰지 않는다. 실패는 E-LEARN-SAVE. 고친 메모 글은 여기서 건드리지 않는다
+ */
+export async function undoLearnEdit(sb: SupabaseClient, undo: LearnUndo): Promise<LearnedResult> {
+  const before = undo?.rules ?? []
+  const dropRules = new Set(undo?.added ?? [])
+  const dropWaits = new Set(undo?.waitAdded ?? [])
+  const back = undo?.waits ?? []
+  return oneAtATime(async () => {
+    const result = await changePhrases(sb, (phrases) => {
+      const learned = Array.isArray(phrases.learned) ? phrases.learned : []
+      const waits = Array.isArray(phrases.learnWait) ? phrases.learnWait : []
+      const stay = waits.filter((wait) => !dropWaits.has(wait.id))
+      const ids = new Set(stay.map((wait) => wait.id))
+      const keys = new Set(stay.map(waitKey))
+      const restore: LearnWait[] = []
+      for (const wait of back) {
+        if (ids.has(wait.id) || keys.has(waitKey(wait))) continue
+        ids.add(wait.id)
+        keys.add(waitKey(wait))
+        restore.push(wait)
+      }
+      const touched = learned.some((rule) => dropRules.has(rule.id) || before.some((old) => old.id === rule.id))
+      if (!touched && stay.length === waits.length && !restore.length) return { kind: 'same' }
+      const next: Phrases = { ...phrases }
+      if (Array.isArray(phrases.learned)) next.learned = learned.filter((rule) => !dropRules.has(rule.id)).map((rule) => ruleOf(before.find((old) => old.id === rule.id) ?? rule))
+      if (Array.isArray(phrases.learnWait) || restore.length) next.learnWait = [...stay, ...restore].map(waitOf)
+      return { kind: 'write', next }
+    })
+    if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
+    return { ok: true, phrases: result.next, added: [], before: [] }
   })
 }
 
@@ -368,6 +609,35 @@ export async function tickLearned(sb: SupabaseClient, ids: readonly string[], ho
   })
 }
 
+/**
+ * 끝냄 기록(claim-memo-tune AC-9406.2·AC-9406.6·AC-9407.1, design.md 5-2. tickLearned 대신): 끝냄 한 번(묶음 입력 하나도)에 지킨 학습을 모아 한 번 쓴다.
+ * 학습마다 한 번만(겹친 번호는 한 번): 남은 확인 하나 줄임(0 아래로 가지 않음)·잇달아 고침 지움·마지막 쓴 날 = today(한국 날짜, 저장한 날).
+ * 바뀐 학습이 없으면(모두 이미 오늘·0·잇달아 고침 없음) 쓰지 않는다 — 학습마다 하루 한 번까지. 번호가 비면 읽지도 않는다.
+ * 날짜 모양이 틀리거나 실패하면 'failed'(메모 일은 막지 않는다)
+ */
+export async function noteLearnDone(sb: SupabaseClient, ids: readonly string[], today: string): Promise<'ok' | 'failed'> {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).filter((id): id is string => typeof id === 'string' && id !== ''))
+  if (!wanted.size) return 'ok'
+  if (typeof today !== 'string' || !MADE_DAY.test(today) || !isYmd(today)) return 'failed'
+  return oneAtATime(async () => {
+    const result = await changePhrases(sb, (phrases) => {
+      const learned = Array.isArray(phrases.learned) ? phrases.learned : []
+      let moved = false
+      const next = learned.map((rule) => {
+        if (!wanted.has(rule.id)) return rule
+        const left = Math.max(0, rule.left - 1)
+        if (left === rule.left && rule.miss === undefined && rule.used === today) return rule
+        moved = true
+        const kept: LearnRule = { ...rule, left, used: today }
+        delete kept.miss
+        return kept
+      })
+      return moved ? { kind: 'write', next: { ...phrases, learned: next } } : { kind: 'same' }
+    })
+    return result.kind === 'failed' ? 'failed' : 'ok'
+  })
+}
+
 /** 처음 학습에서 확인한 종류(AC-9305.3): 종류 열쇠를 더한다(겹침·빈 열쇠는 빼고 열쇠마다 120자까지). 더할 것이 없으면 쓰지 않는다 */
 export async function addLearnKinds(sb: SupabaseClient, keys: readonly string[]): Promise<'ok' | 'failed'> {
   const fresh = [...new Set(keys.filter((key): key is string => typeof key === 'string').map((key) => key.trim().slice(0, LEARN_KIND_KEY_MAX)).filter(Boolean))]
@@ -382,13 +652,16 @@ export async function addLearnKinds(sb: SupabaseClient, keys: readonly string[])
   })
 }
 
-/** 모양 고침이 바꿀 수 있는 설정 칸(design.md 5절 '알아보는 모양 고침' 넷) */
-const STYLE_FIELDS: ReadonlySet<string> = new Set<StyleChange['field']>(['sideStyle', 'siteNames', 'fixedPhrases', 'levelSep'])
+/**
+ * 모양 고침이 바꿀 수 있는 설정 칸(claim-learn design.md 5절 '알아보는 모양 고침' 넷 + claim-memo-tune 4-5의 레벨 글자 붙여 쓰기).
+ * 글자 모음으로 둔다: 'levelTight'은 StyleField(learn.ts)에 claim-memo-tune TASK-3이 더한다
+ */
+const STYLE_FIELDS: ReadonlySet<string> = new Set<string>(['sideStyle', 'siteNames', 'fixedPhrases', 'levelSep', 'levelTight'])
 
 /**
  * 모양 고침 [모든 메모에](AC-9303.2): 서버 병원 문구를 다시 읽어 그 TPL 칸 하나만 바꿔 쓴다. 학습 저장과 같은 줄에 서서 그 사이 바뀐 학습·다른 칸을 덮지 않는다.
  * patch의 다른 칸(고친 그때의 TPL)은 쓰지 않는다. 상병 연결표는 보내지 않는다. 줄이 없으면 기본 문구에 그 칸을 얹어 처음 만든다(AC-9310.3).
- * 이미 그 값이면 쓰지 않는다. 바꿀 값이 없거나 넷 밖의 칸이거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다)
+ * 이미 그 값이면 쓰지 않는다. 바꿀 값이 없거나 STYLE_FIELDS 밖의 칸이거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다)
  */
 export async function applyStyleChange(sb: SupabaseClient, change: StyleChange): Promise<'ok' | 'failed'> {
   const field = change?.field
@@ -400,6 +673,46 @@ export async function applyStyleChange(sb: SupabaseClient, change: StyleChange):
       const now = (phrases.TPL ?? {}) as Record<string, unknown>
       if (JSON.stringify(now[field]) === JSON.stringify(value)) return { kind: 'same' }
       return { kind: 'write', next: { ...phrases, TPL: { ...phrases.TPL, [field]: structuredClone(value) } } }
+    })
+    return result.kind === 'failed' ? 'failed' : 'ok'
+  })
+}
+
+/** 약 [앞으로도] 하나: 시술 키(대문자로 맞춤)·약 이름·넣기 또는 빼기 */
+export type DrugPick = { proc: string; drug: string; use: 'include' | 'exclude' }
+
+const sameChoice = (a: DrugChoice | undefined, b: DrugChoice) =>
+  !!a && a.use === b.use && a.place === b.place && a.label === b.label && Object.keys(a).length === Object.keys(b).length
+
+/**
+ * 약 [앞으로도](claim-memo-tune AC-9413.4, design.md 5-3): 서버 병원 문구를 다시 읽어 시술별 약 procedureDrugs[시술][약] 칸만 바꿔 쓴다.
+ * 넣기는 자리 시술 뒤(afterProc), 빼기는 자리 없음. 그 칸의 약 표기(label)는 그대로 둔다. 다른 시술·약·칸은 서버 값 그대로, 학습 저장과 같은 줄에 선다.
+ * 이미 그 값이면 쓰지 않고, 고른 것이 없으면 읽지도 않는다. 넣기·빼기 밖의 값·빈 이름이거나 병원 문구 검사를 못 지나거나 실패하면 'failed'(던지지 않는다, 화면이 E-SETTINGS-FAILED)
+ */
+export async function saveDrugChoice(sb: SupabaseClient, picks: readonly DrugPick[]): Promise<'ok' | 'failed'> {
+  const list = Array.isArray(picks) ? picks : []
+  if (!list.length) return 'ok'
+  const clean = list.map((pick) => ({
+    proc: typeof pick?.proc === 'string' ? pick.proc.trim().toUpperCase() : '',
+    drug: typeof pick?.drug === 'string' ? pick.drug.trim() : '',
+    use: pick?.use,
+  }))
+  if (clean.some((pick) => !pick.proc || !pick.drug || (pick.use !== 'include' && pick.use !== 'exclude'))) return 'failed'
+  return oneAtATime(async () => {
+    const result = await changePhrases(sb, (phrases) => {
+      const all: Phrases['procedureDrugs'] = { ...(phrases.procedureDrugs && typeof phrases.procedureDrugs === 'object' ? phrases.procedureDrugs : {}) }
+      let moved = false
+      for (const { proc, drug, use } of clean) {
+        const row = { ...(all[proc] && typeof all[proc] === 'object' ? all[proc] : {}) }
+        const old = row[drug]
+        const label = typeof old?.label === 'string' ? { label: old.label } : {}
+        const choice: DrugChoice = use === 'include' ? { use, place: 'afterProc', ...label } : { use: 'exclude', ...label }
+        if (sameChoice(old, choice)) continue
+        row[drug] = choice
+        all[proc] = row
+        moved = true
+      }
+      return moved ? { kind: 'write', next: { ...phrases, procedureDrugs: all } } : { kind: 'same' }
     })
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
