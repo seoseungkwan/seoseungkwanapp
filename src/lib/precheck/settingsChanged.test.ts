@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RuleUpdate } from '@/types/precheck'
-import { settingsChanged, type SettingsBundle } from './settingsChanged'
+import { learningChanged, settingsChanged, type SettingsBundle } from './settingsChanged'
 
 // 점검에 쓴 설정 묶음과 다시 읽은 묶음 견주기 (precheck REQ-012 AC-012.7, design.md 6-5). 청구 화면(TASK-13)의 "설정이 바뀌었어요" 띠가 쓴다.
 // 규칙과 문자 문구 줄은 집합으로 본다(순서만 다르면 같다). 상병 연결표는 순서까지 본다(추천 상병이 앞줄부터 고른다).
@@ -200,25 +200,109 @@ describe('AC-9302.7 settingsChanged — 학습', () => {
     expect(both(withLearn([learned()]), withLearn([learned()], ['LA358|lumbar']))).toEqual([false, false])
   })
 
+  // claim-memo-tune AC-9409.1이 바꾼 기대(claim-learn AC-9302.7 몫): 학습 문장·조건·켜짐이 바뀌거나 학습이 늘고 빠져도 '설정 바뀜' 띠를 띄우지 않는다
   it.each<[string, Record<string, unknown>]>([
     ['학습 문장', { to: '{좌우} {레벨} MBB 시행' }],
     ['줄 틀', { from: '{좌우} MBB' }],
     ['조건', { when: { codes: ['LA358'], regions: [], chartWords: ['C-arm'], withCodes: [], doctors: [] } }],
     ['켜짐', { on: false }],
     ['이름', { name: '허리 MBB' }],
-  ])('AC-9302.7: 학습의 %s이(가) 바뀌면 true', (_name, patch) => {
-    expect(both(withLearn([learned()]), withLearn([learned(patch)]))).toEqual([true, true])
+  ])('AC-9409.1: 학습의 %s이(가) 바뀌어도 false(학습만 바뀐 것)', (_name, patch) => {
+    expect(both(withLearn([learned()]), withLearn([learned(patch)]))).toEqual([false, false])
   })
 
-  it('AC-9302.7: 학습이 늘거나 빠지면 true', () => {
-    expect(both(withLearn([learned()]), withLearn([learned(), learned({ id: 'l00000002' })]))).toEqual([true, true])
-    expect(both(withLearn([learned()]), withLearn([]))).toEqual([true, true])
+  it('AC-9409.1: 학습이 늘거나 빠져도 false(학습만 바뀐 것)', () => {
+    expect(both(withLearn([learned()]), withLearn([learned(), learned({ id: 'l00000002' })]))).toEqual([false, false])
+    expect(both(withLearn([learned()]), withLearn([]))).toEqual([false, false])
   })
 
   it('AC-9302.7: 받은 묶음을 고치지 않는다', () => {
     const a = withLearn([learned({ left: 3 })], ['LA358|lumbar'])
     const b = withLearn([learned({ left: 1 })])
     const copy = structuredClone({ a, b })
+    settingsChanged(a, b)
+    expect({ a, b }).toEqual(copy)
+  })
+})
+
+// 학습만 바뀐 것(specs/claim-memo-tune REQ-9409, design.md 5-4): 학습·후보·처음 학습 종류(learned·learnWait·learnKinds)는 settingsChanged가 통째로 보지 않고
+// learningChanged가 따로 견준다. 청구 화면은 settingsChanged 거짓·learningChanged 참이면 띠 없이 Worker에 새 학습 목록을 넘긴다
+describe('AC-9409.1·AC-9409.2 학습만 바뀐 것', () => {
+  const learned = (patch: Record<string, unknown> = {}) => ({
+    id: 'l0a1b2c3d',
+    name: 'LA358 · 허리',
+    kind: 'replace',
+    from: 'MBB {레벨} {좌우}',
+    to: 'MBB {레벨} {좌우} 시행함',
+    after: '',
+    when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [], line: true },
+    on: true,
+    left: 3,
+    made: '2026-11-28',
+    ...patch,
+  })
+  const wait = (patch: Record<string, unknown> = {}) => {
+    const { name, kind, from, to, after, when } = learned()
+    return { id: 'w0a1b2c3d', name, kind, from, to, after, when, made: '2026-11-29', ...patch }
+  }
+  const withLearning = (learning: { learned?: unknown[]; learnWait?: unknown[]; learnKinds?: string[] }): SettingsBundle => {
+    const b = bundle()
+    b.phrases = { ...(b.phrases as object), ...learning }
+    return b
+  }
+  const both = (fn: (a: SettingsBundle, b: SettingsBundle) => boolean, a: SettingsBundle, b: SettingsBundle) => [fn(a, b), fn(b, a)]
+
+  it.each<[string, { learned?: unknown[]; learnWait?: unknown[]; learnKinds?: string[] }]>([
+    ['학습 문장', { learned: [learned({ to: 'MBB {레벨} 시행' })] }],
+    ['학습 조건', { learned: [learned({ when: { codes: ['LA358'], regions: [], chartWords: [], withCodes: [], doctors: [] } })] }],
+    ['학습 켜짐·꺼진 까닭', { learned: [learned({ on: false, off: 'edited' })] }],
+    ['남은 확인·마지막 쓴 날·잇달아 고침', { learned: [learned({ left: 1, used: '2026-11-29', miss: 1 })] }],
+    ['학습이 늘어남', { learned: [learned(), learned({ id: 'l00000002', from: 'SNB' })] }],
+    ['후보가 생김', { learned: [learned()], learnWait: [wait()] }],
+    ['처음 학습 종류', { learned: [learned()], learnKinds: ['LA358|lumbar'] }],
+  ])('AC-9409.1: %s만 바뀌면 settingsChanged는 false, learningChanged는 true', (_name, learning) => {
+    const used = withLearning({ learned: [learned()] })
+    const fresh = withLearning(learning)
+    expect(both(settingsChanged, used, fresh)).toEqual([false, false])
+    expect(both(learningChanged, used, fresh)).toEqual([true, true])
+  })
+
+  it('AC-9409.1: 학습·후보·처음 학습 종류가 같으면(칸 이름 차례만 다르거나 없는 칸과 빈 목록) learningChanged는 false', () => {
+    const a = withLearning({ learned: [learned()], learnWait: [wait()] })
+    const reordered = withLearning({ learnWait: [Object.fromEntries(Object.entries(wait()).reverse())], learned: [Object.fromEntries(Object.entries(learned()).reverse())] })
+    expect(both(learningChanged, a, reordered)).toEqual([false, false])
+    expect(both(learningChanged, bundle(), withLearning({ learned: [], learnWait: [], learnKinds: [] }))).toEqual([false, false])
+    expect(learningChanged(bundle(), bundle())).toBe(false)
+  })
+
+  it('AC-9409.1: 다른 칸만 바뀌면 learningChanged는 false다(그것은 settingsChanged가 본다)', () => {
+    const a = withLearning({ learned: [learned()] })
+    const b = withLearning({ learned: [learned()] })
+    b.phrases = { ...(b.phrases as object), CODEMAP_DEL: ['MM410'] }
+    expect(both(learningChanged, a, b)).toEqual([false, false])
+    expect(both(settingsChanged, a, b)).toEqual([true, true])
+  })
+
+  it.each<[string, (b: SettingsBundle) => void]>([
+    ['병원 문구', (b) => (b.phrases = { ...(b.phrases as object), TPL: { main: '다른 문구' } })],
+    ['시술별 약', (b) => (b.phrases = { ...(b.phrases as object), procedureDrugs: { KK090: { dexa: { use: 'exclude' } } } })],
+    ['규칙', (b) => b.rules.off.push('LA-03')],
+    ['상병 연결표', (b) => b.dxLinks.pop()],
+  ])('AC-9409.2: 학습과 함께 %s도 바뀌면 지금처럼 settingsChanged는 true', (_name, change) => {
+    const used = withLearning({ learned: [learned()] })
+    const fresh = withLearning({ learned: [learned({ to: 'MBB {레벨} 시행' })], learnWait: [wait()] })
+    change(fresh)
+    expect(both(settingsChanged, used, fresh)).toEqual([true, true])
+  })
+
+  it('AC-9409.1: 병원 문구가 없으면 학습도 빈 목록으로 본다. 받은 묶음을 고치지 않는다', () => {
+    const empty: SettingsBundle = { ...bundle(), phrases: null }
+    expect(learningChanged(empty, bundle())).toBe(false)
+    expect(both(learningChanged, empty, withLearning({ learned: [learned()] }))).toEqual([true, true])
+    const a = withLearning({ learned: [learned()], learnWait: [wait()], learnKinds: ['LA358|lumbar'] })
+    const b = withLearning({ learned: [learned({ left: 1 })] })
+    const copy = structuredClone({ a, b })
+    learningChanged(a, b)
     settingsChanged(a, b)
     expect({ a, b }).toEqual(copy)
   })

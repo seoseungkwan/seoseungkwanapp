@@ -1,17 +1,23 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it } from 'vitest'
 import type { SavedRuleSettings } from '@/types/precheck'
-import { todayInKorea } from '@/lib/analytics/dates'
+import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases, ourClinicPhrases, validatePhrases } from '@/lib/precheck/memo'
-import type { StyleChange } from '@/lib/precheck/memo/learn'
-import type { LearnRule, Phrases } from '@/lib/precheck/memo/types'
+import type { AutoRule, StyleChange } from '@/lib/precheck/memo/learn'
+import type { LearnRule, LearnWait, Phrases } from '@/lib/precheck/memo/types'
 import {
   SettingsError,
   addLearnKinds,
   applyStyleChange,
+  noteLearnDone,
   revertLearned,
+  saveDrugChoice,
+  saveLearnEdit,
   saveLearned,
   tickLearned,
+  undoLearnEdit,
+  waitKey,
+  type LearnUndo,
   changedRuleIds,
   diffRuleSettings,
   withRulesFrom,
@@ -696,5 +702,440 @@ describe('AC-9303.2 applyStyleChange: [모든 메모에] 모양 고침은 그 �
     const afterTick = (sent[5].body as { phrases: Phrases }).phrases
     expect(afterTick.learned).toEqual([{ ...a, left: 2 }, b])
     expect(afterTick.TPL.sideStyle).toBe('ko')
+  })
+})
+
+// ── 청구 메모 다듬기 저장(specs/claim-memo-tune design.md 5절, TASK-4) ──────────
+// 후보(learnWait)·승격·잇달아 고침은 고침 한 번에 한 번 쓰고 그대로 되돌린다. 끝냄은 모아 한 번, 약 고름은 그 칸만. 날짜는 오늘(한국)에서 센다.
+// 학습 문장·코드는 지어낸 값이다. 서버로 가는 몸통은 phrases 한 칸이고, 후보 칸은 design.md 2절 모양뿐이다
+
+const TODAY = todayInKorea()
+const WAIT_KEYS = ['after', 'from', 'id', 'kind', 'made', 'name', 'to', 'when']
+const LINE_WHEN = () => ({ codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [], line: true as const })
+/** Worker가 보낸 줄 고침(번호·날짜 없음) */
+const seenRule = (patch: Partial<AutoRule> = {}): AutoRule => ({
+  name: 'LA358 · 허리',
+  kind: 'replace',
+  from: 'MBB {레벨} {좌우}',
+  to: 'MBB {레벨} {좌우} 시행함',
+  after: '',
+  when: LINE_WHEN(),
+  on: true,
+  left: 3,
+  ...patch,
+})
+const waitRule = (patch: Partial<LearnWait> = {}): LearnWait => {
+  const { name, kind, from, to, after, when } = seenRule()
+  return { id: 'w0000000a', name, kind, from, to, after, when, made: addDays(TODAY, -3), ...patch }
+}
+const withWaits = (learned: LearnRule[], learnWait: LearnWait[]): Phrases => ({ ...serverPhrases(learned), learnWait })
+const edit = (patch: Partial<{ seen: AutoRule[]; misses: string[]; sameVisit: string[] }> = {}) => ({ seen: [] as AutoRule[], misses: [] as string[], sameVisit: [] as string[], ...patch })
+/** 칸을 뺀 사본 */
+const without = <T extends object>(value: T, ...keys: string[]): Partial<T> => {
+  const copy = { ...value } as Record<string, unknown>
+  for (const key of keys) delete copy[key]
+  return copy as Partial<T>
+}
+const writes = (sent: Sent[]) => sent.filter((s) => s.op !== 'select')
+
+describe('AC-9403.1 saveLearnEdit: 처음 본 고침은 후보로', () => {
+  it('AC-9403.1: 같은 후보가 없으면 학습을 만들지 않고 후보 하나를 서버 병원 문구 learnWait에 저장한다(후보 모양 칸뿐, 학습·다른 칸은 서버 값 그대로)', async () => {
+    const server = serverPhrases([learnRule()])
+    const { sb, sent } = scriptedSb([rowOf(server), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()] }))
+    expect(sent.map(({ op, columns, filters }) => ({ op, columns, filters }))).toEqual([
+      { op: 'select', columns: 'hospital_id, phrases', filters: [] },
+      { op: 'update', columns: undefined, filters: [['hospital_id', HOSPITAL_ID]] },
+    ])
+    expect(Object.keys(sent[1].body as object)).toEqual(['phrases'])
+    const next = written(sent)!
+    expect(without(next, 'learnWait')).toEqual(server)
+    const wait = next.learnWait![0]
+    expect(next.learnWait).toEqual([{ ...without(seenRule(), 'on', 'left'), id: expect.stringMatching(/^w[0-9a-f]{8}$/), made: TODAY }])
+    expect(Object.keys(wait).sort()).toEqual(WAIT_KEYS)
+    expect(wait.when).toEqual(LINE_WHEN())
+    expect(validatePhrases(next).ok).toBe(true)
+    expect(result).toEqual({ ok: true, phrases: next, waited: 1, learned: [], off: [], undo: { rules: [], added: [], waits: [], waitAdded: [wait.id] } })
+  })
+
+  it('AC-9403.1: 한 번에 같은 고침이 둘이면 후보는 하나다. 조건이 하나도 없는 줄(그 줄 표시뿐)은 저장하지 않는다', async () => {
+    const bare = seenRule({ from: 'SNB {좌우}', when: { codes: [], regions: [], chartWords: [], withCodes: [], doctors: [], line: true } })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases()), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule(), seenRule(), bare] }))
+    expect(written(sent)!.learnWait).toEqual([expect.objectContaining({ from: 'MBB {레벨} {좌우}' })])
+    expect(result).toMatchObject({ ok: true, waited: 1 })
+  })
+
+  it('AC-9403.1: 줄 고침도 잇달아 고침도 없으면 쓰지 않는다', async () => {
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases())])
+    expect(await saveLearnEdit(sb, edit())).toMatchObject({ ok: true, waited: 0, learned: [], off: [] })
+    expect(writes(sent)).toEqual([])
+  })
+
+  it('AC-9403.1·AC-9310.3: 병원 문구 줄이 없으면 기본 문구 + 그 후보로 처음 만든다', async () => {
+    const { sb, sent } = scriptedSb([{ data: null }, { data: null }, { data: null }])
+    expect(await saveLearnEdit(sb, edit({ seen: [seenRule()] }))).toMatchObject({ ok: true, waited: 1 })
+    expect(sent.map((s) => s.op)).toEqual(['select', 'select', 'insert'])
+    expect(without(written(sent)!, 'learnWait')).toEqual(neutralPhrases())
+  })
+
+  it.each([
+    ['다시 읽기 실패', ['throw']],
+    ['쓰기 오류', [rowOf(serverPhrases()), { error: { message: SECRET_MESSAGE } }]],
+  ] as [string, Step[]][])('AC-9403.1: %s면 E-LEARN-SAVE이고 던지지 않는다', async (_name, steps) => {
+    expect(await saveLearnEdit(scriptedSb(steps).sb, edit({ seen: [seenRule()] }))).toEqual({ ok: false, code: 'E-LEARN-SAVE', limit: false })
+  })
+})
+
+describe('AC-9403.2 두 번째 같은 고침은 학습(승격)', () => {
+  it('AC-9403.2: 같은 고침의 후보가 있고 이 진료가 만든 것이 아니면 그 후보를 지우고 학습을 만든다(켜짐·남은 확인 3·만든 날 오늘)', async () => {
+    const wait = waitRule()
+    const other = waitRule({ id: 'w0000000b', from: 'SNB {좌우}' })
+    const kept = learnRule({ id: 'l000000aa', from: 'IA {부위}' })
+    const { sb, sent } = scriptedSb([rowOf(withWaits([kept], [wait, other])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()] }))
+    expect(writes(sent)).toHaveLength(1)
+    const next = written(sent)!
+    expect(next.learnWait).toEqual([other])
+    const made = next.learned![1]
+    expect(next.learned).toEqual([kept, { ...seenRule(), id: expect.stringMatching(/^l[0-9a-f]{8}$/), made: TODAY }])
+    expect(Object.keys(made).sort()).toEqual(LEARN_KEYS)
+    expect(made.when).toEqual(LINE_WHEN())
+    expect(validatePhrases(next).ok).toBe(true)
+    expect(result).toEqual({ ok: true, phrases: next, waited: 0, learned: [made.id], off: [], undo: { rules: [], added: [made.id], waits: [wait], waitAdded: [] } })
+  })
+
+  it('AC-9403.2: 할 일·줄 틀·앞 줄 틀·조건이 같은 학습이 이미 있으면 더하지 않고 그 학습의 문장을 바꾼다(남은 확인 3·켜짐·꺼진 까닭·잇달아 고침 지움·마지막 쓴 날 오늘)', async () => {
+    const old = learnRule({ id: 'l000000aa', when: LINE_WHEN(), to: 'MBB {레벨} {좌우} 옛 문장', on: false, off: 'edited', miss: 1, left: 1, used: addDays(TODAY, -120) })
+    const wait = waitRule()
+    const { sb, sent } = scriptedSb([rowOf(withWaits([old], [wait])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()] }))
+    const next = written(sent)!
+    expect(next.learned).toEqual([{ ...without(old, 'off', 'miss'), to: 'MBB {레벨} {좌우} 시행함', on: true, left: 3, used: TODAY }])
+    expect(next.learned![0]).not.toHaveProperty('off')
+    expect(next.learned![0]).not.toHaveProperty('miss')
+    expect(next.learnWait).toEqual([])
+    expect(result).toMatchObject({ ok: true, waited: 0, learned: ['l000000aa'], off: [], undo: { rules: [old], added: [], waits: [wait], waitAdded: [] } })
+  })
+
+  it('AC-9403.2: 조건의 그 줄 표시가 다른 학습은 같은 학습이 아니다(새로 더한다)', async () => {
+    const wide = learnRule({ id: 'l000000aa', when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] } })
+    const { sb, sent } = scriptedSb([rowOf(withWaits([wide], [waitRule()])), { data: null }])
+    await saveLearnEdit(sb, edit({ seen: [seenRule()] }))
+    expect(written(sent)!.learned).toEqual([wide, expect.objectContaining({ when: LINE_WHEN() })])
+  })
+
+  it('AC-9403.2: 같은 학습이 켜져 있고 문장도 같으면 후보도 학습도 바꾸지 않는다', async () => {
+    const same = learnRule({ id: 'l000000aa', when: LINE_WHEN(), left: 1 })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([same]))])
+    expect(await saveLearnEdit(sb, edit({ seen: [seenRule()] }))).toMatchObject({ ok: true, waited: 0, learned: [] })
+    expect(writes(sent)).toEqual([])
+  })
+
+  it('AC-9403.2·AC-9304.3: 학습이 300개면 승격하지 않고 쓰지 않는다(E-LEARN-SAVE 한도)', async () => {
+    const full = Array.from({ length: 300 }, (_, i) => learnRule({ id: `l${i.toString(16).padStart(8, '0')}`, from: `MBB ${i}` }))
+    const { sb, sent } = scriptedSb([rowOf(withWaits(full, [waitRule()]))])
+    expect(await saveLearnEdit(sb, edit({ seen: [seenRule()] }))).toEqual({ ok: false, code: 'E-LEARN-SAVE', limit: true })
+    expect(writes(sent)).toEqual([])
+  })
+})
+
+describe('AC-9403.3 같은 진료의 같은 고침', () => {
+  it('AC-9403.3: 같은 후보가 이 진료가 만든 것(sameVisit)이면 학습이 되지 않고 후보는 그대로다(쓰지 않는다)', async () => {
+    const wait = waitRule()
+    const { sb, sent } = scriptedSb([rowOf(withWaits([], [wait]))])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()], sameVisit: [waitKey(seenRule())] }))
+    expect(writes(sent)).toEqual([])
+    expect(result).toMatchObject({ ok: true, waited: 0, learned: [], off: [] })
+    expect(result.ok && result.phrases.learnWait).toEqual([wait])
+  })
+
+  it('AC-9403.2·AC-9403.3: waitKey는 할 일·줄 틀·앞 줄 틀·새 문장 틀·조건으로 정한다(조건은 차례·겹침·처방 코드 대소문자 무시, 그 줄 표시는 본다)', () => {
+    const base = seenRule({ when: { ...LINE_WHEN(), codes: ['LA358', 'KK090'] } })
+    expect(waitKey(base)).toBe(waitKey({ ...base, when: { ...base.when, codes: ['kk090', 'LA358', 'LA358'] } }))
+    expect(waitKey(waitRule())).toBe(waitKey(seenRule()))
+    const plainWhen = { codes: ['LA358', 'KK090'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }
+    const patches: Partial<AutoRule>[] = [{ to: 'MBB {레벨} 시행' }, { from: 'MBB {레벨}' }, { kind: 'remove' }, { when: plainWhen }, { when: { ...base.when, regions: ['knee'] } }, { when: { ...base.when, doctors: ['D01'] } }]
+    for (const patch of patches) expect(waitKey({ ...base, ...patch })).not.toBe(waitKey(base))
+    expect(waitKey(seenRule({ kind: 'add', from: '', after: 'MBB {레벨}' }))).not.toBe(waitKey(seenRule({ kind: 'add', from: '', after: 'SNB' })))
+  })
+})
+
+describe('AC-9403.4 undoLearnEdit: [이번만 고친 거예요]', () => {
+  async function savedThen(server: Phrases, change: ReturnType<typeof edit>) {
+    const first = scriptedSb([rowOf(server), { data: null }])
+    const saved = await saveLearnEdit(first.sb, change)
+    if (!saved.ok) throw new Error('저장 실패')
+    const again = scriptedSb([rowOf(saved.phrases), { data: null }])
+    const result = await undoLearnEdit(again.sb, saved.undo)
+    return { saved, result, sent: again.sent }
+  }
+
+  it('AC-9403.4: 후보 띠면 그 고침이 만든 후보만 지운다(다른 후보·학습은 그대로)', async () => {
+    const other = waitRule({ id: 'w0000000b', from: 'SNB {좌우}' })
+    const { result, sent } = await savedThen(withWaits([learnRule()], [other]), edit({ seen: [seenRule()] }))
+    expect(written(sent)!.learnWait).toEqual([other])
+    expect(written(sent)!.learned).toEqual([learnRule()])
+    expect(result).toMatchObject({ ok: true, added: [], before: [] })
+  })
+
+  it('AC-9403.4: 후보가 학습이 된 띠면 새로 더한 학습을 지우고 지운 후보를 다시 둔다', async () => {
+    const wait = waitRule()
+    const { result, sent } = await savedThen(withWaits([], [wait]), edit({ seen: [seenRule()] }))
+    expect(written(sent)!.learned).toEqual([])
+    expect(written(sent)!.learnWait).toEqual([wait])
+    expect(result.ok).toBe(true)
+  })
+
+  it('AC-9403.4·AC-9407.3: 문장을 바꾼 학습은 고치기 전 문장·남은 확인·켜짐·꺼진 까닭·마지막 쓴 날로 되돌리고 후보를 다시 둔다', async () => {
+    const old = learnRule({ id: 'l000000aa', when: LINE_WHEN(), to: 'MBB {레벨} {좌우} 옛 문장', on: false, off: 'edited', left: 1, used: addDays(TODAY, -20) })
+    const wait = waitRule()
+    const { sent } = await savedThen(withWaits([old], [wait]), edit({ seen: [seenRule()] }))
+    expect(written(sent)!.learned).toEqual([old])
+    expect(written(sent)!.learnWait).toEqual([wait])
+  })
+
+  it('AC-9403.4: 되돌릴 것이 서버에 없으면 쓰지 않고, 실패하면 E-LEARN-SAVE다', async () => {
+    const nothing: LearnUndo = { rules: [learnRule({ id: 'l99999999' })], added: ['l88888888'], waits: [], waitAdded: ['w99999999'] }
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([learnRule()]))])
+    expect(await undoLearnEdit(sb, nothing)).toMatchObject({ ok: true })
+    expect(writes(sent)).toEqual([])
+    expect(await undoLearnEdit(scriptedSb(['throw']).sb, nothing)).toEqual({ ok: false, code: 'E-LEARN-SAVE', limit: false })
+  })
+})
+
+describe('AC-9403.5 후보는 100개까지·90일', () => {
+  const many = (made: (i: number) => string) => Array.from({ length: 100 }, (_, i) => waitRule({ id: `w${i.toString(16).padStart(8, '0')}`, from: `MBB ${i} {좌우}`, made: made(i) }))
+
+  it('AC-9403.5: 후보가 100개면 새 후보를 더할 때 처음 본 날이 가장 오래된 후보부터 지워 100개를 넘지 않는다', async () => {
+    const full = many((i) => addDays(TODAY, i === 37 ? -60 : -10))
+    const { sb, sent } = scriptedSb([rowOf(withWaits([], full)), { data: null }])
+    expect(await saveLearnEdit(sb, edit({ seen: [seenRule()] }))).toMatchObject({ ok: true, waited: 1 })
+    const waits = written(sent)!.learnWait!
+    expect(waits).toHaveLength(100)
+    expect(waits).not.toContainEqual(full[37])
+    expect(waits[99]).toMatchObject({ from: 'MBB {레벨} {좌우}', made: TODAY })
+  })
+
+  it('AC-9403.5: 처음 본 날이 같으면 목록 앞의 것부터 지운다', async () => {
+    const full = many(() => addDays(TODAY, -10))
+    const { sb, sent } = scriptedSb([rowOf(withWaits([], full)), { data: null }])
+    await saveLearnEdit(sb, edit({ seen: [seenRule()] }))
+    expect(written(sent)!.learnWait!.slice(0, 99)).toEqual(full.slice(1))
+  })
+
+  it('AC-9403.5: 처음 본 날이 오늘보다 90일 넘게 전인 후보는 병원 문구를 저장할 때 지운다(90일 된 것은 남는다)', async () => {
+    const stale = waitRule({ id: 'w0000000b', from: 'SNB {좌우}', made: addDays(TODAY, -91) })
+    const edge = waitRule({ id: 'w0000000c', from: 'IA {부위}', made: addDays(TODAY, -90) })
+    const saved = scriptedSb([rowOf(withWaits([], [stale, edge])), { data: null }])
+    await saveLearnEdit(saved.sb, edit({ seen: [seenRule()] }))
+    expect(written(saved.sent)!.learnWait).toEqual([edge, expect.objectContaining({ made: TODAY })])
+    // 다른 학습 쪽 저장(모양 고침)도 같다
+    const styled = scriptedSb([rowOf(withWaits([], [stale, edge])), { data: null }])
+    expect(await applyStyleChange(styled.sb, { field: 'sideStyle', label: '좌우 표기', from: 'Rt', to: '우측', patch: { TPL: { ...ourClinicPhrases().TPL, sideStyle: 'ko' } } })).toBe('ok')
+    expect(written(styled.sent)!.learnWait).toEqual([edge])
+  })
+})
+
+describe('AC-9403.6 후보도 개인정보 검사', () => {
+  it('AC-9403.6: 후보의 문장·줄 틀·이름·차트 말에 전화·주민번호·메일 모양이 있으면 읽지도 쓰지도 않고 E-LEARN-PERSONAL이다', async () => {
+    const patches: Partial<AutoRule>[] = [{ to: `MBB ${PHONE}` }, { from: 'MBB 900101-1234567' }, { name: 'a@b.co' }, { when: { ...LINE_WHEN(), chartWords: [PHONE] } }]
+    for (const patch of patches) {
+      const { sb, sent } = scriptedSb([rowOf(serverPhrases())])
+      expect(await saveLearnEdit(sb, edit({ seen: [seenRule(), seenRule(patch)] }))).toEqual({ ok: false, code: 'E-LEARN-PERSONAL', limit: false })
+      expect(sent).toEqual([])
+    }
+  })
+})
+
+describe('AC-9403.7 saveLearned: 바로 학습이면 같은 후보를 함께 지운다', () => {
+  it('AC-9403.7: 더하는 학습과 할 일·줄 틀·앞 줄 틀·조건이 같은 후보는 문장이 달라도 지운다(다른 후보는 그대로, 그 줄 표시는 학습에 남는다)', async () => {
+    const same = waitRule({ to: 'MBB {레벨} {좌우} 다른 문장' })
+    const other = waitRule({ id: 'w0000000b', from: 'SNB {좌우}' })
+    const { sb, sent } = scriptedSb([rowOf(withWaits([], [same, other])), { data: null }])
+    const result = await saveLearned(sb, { add: [seenRule()] })
+    const next = written(sent)!
+    expect(next.learnWait).toEqual([other])
+    expect(next.learned).toEqual([{ ...seenRule(), id: expect.stringMatching(/^l[0-9a-f]{8}$/), made: TODAY }])
+    expect(result.ok).toBe(true)
+  })
+
+  it('AC-9403.7: 바꾸기로 고친 학습과 같은 후보도 지운다', async () => {
+    const rule = learnRule({ id: 'l000000aa', when: LINE_WHEN() })
+    const { sb, sent } = scriptedSb([rowOf(withWaits([rule], [waitRule({ to: 'MBB {레벨} 시행' })])), { data: null }])
+    await saveLearned(sb, { update: [{ id: rule.id, to: 'MBB {레벨} {좌우} 시행' }] })
+    expect(written(sent)!.learnWait).toEqual([])
+    expect(written(sent)!.learned).toEqual([{ ...rule, to: 'MBB {레벨} {좌우} 시행', left: 3 }])
+  })
+
+  it('AC-9403.7: 꺼진 학습과 같은 것을 바로 학습하면 그 학습을 다시 켠다(꺼진 까닭·잇달아 고침 지움, 남은 확인 3)', async () => {
+    const off = learnRule({ id: 'l000000aa', when: LINE_WHEN(), on: false, off: 'edited', left: 0 })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([off])), { data: null }])
+    await saveLearned(sb, { add: [seenRule({ to: 'MBB {레벨} {좌우} 새 문장' })] })
+    const [rule] = written(sent)!.learned!
+    expect(rule).toEqual({ ...without(off, 'off'), to: 'MBB {레벨} {좌우} 새 문장', on: true, left: 3 })
+    expect(rule).not.toHaveProperty('off')
+  })
+})
+
+describe('AC-9406.1·AC-9406.3 잇달아 고침', () => {
+  it('AC-9406.1: misses의 학습은 잇달아 고침이 1이 된다(겹친 번호는 한 번, 없는 번호·다른 학습은 그대로)', async () => {
+    const a = learnRule({ id: 'l000000aa', left: 2 })
+    const b = learnRule({ id: 'l000000bb', from: 'SNB' })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a, b])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ misses: [a.id, a.id, 'l99999999'] }))
+    expect(written(sent)!.learned).toEqual([{ ...a, miss: 1 }, b])
+    expect(result).toMatchObject({ ok: true, waited: 0, learned: [], off: [], undo: { rules: [a], added: [], waits: [], waitAdded: [] } })
+  })
+
+  it('AC-9406.3: 잇달아 고침이 1인 학습이 또 고쳐지면 끈다(지우지 않음, 꺼진 까닭 edited, 잇달아 고침 칸 지움)', async () => {
+    const a = learnRule({ id: 'l000000aa', miss: 1, left: 2 })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ misses: [a.id] }))
+    const [rule] = written(sent)!.learned!
+    expect(rule).toEqual({ ...without(a, 'miss'), on: false, off: 'edited' })
+    expect(rule).not.toHaveProperty('miss')
+    expect(validatePhrases(written(sent)).ok).toBe(true)
+    expect(result).toMatchObject({ ok: true, off: [a.id] })
+  })
+
+  it('AC-9406.1: 이미 꺼진 학습은 세지 않는다(쓰지 않는다)', async () => {
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([learnRule({ on: false })]))])
+    expect(await saveLearnEdit(sb, edit({ misses: ['l0000000a'] }))).toMatchObject({ ok: true, off: [] })
+    expect(writes(sent)).toEqual([])
+  })
+
+  it('AC-9406.1·AC-9403.1: 잇달아 고침과 후보를 고침 한 번에 한 번 쓴다', async () => {
+    const a = learnRule({ id: 'l000000aa', from: 'IA {부위}' })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
+    await saveLearnEdit(sb, edit({ seen: [seenRule()], misses: [a.id] }))
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update'])
+    expect(written(sent)!.learned).toEqual([{ ...a, miss: 1 }])
+    expect(written(sent)!.learnWait).toHaveLength(1)
+  })
+
+  it('AC-9406.3·AC-9403.2: 같은 고침에서 끈 학습이 후보 승격으로 다시 학습이 되면 켜지고 꺼짐으로 알리지 않는다', async () => {
+    const a = learnRule({ id: 'l000000aa', when: LINE_WHEN(), to: 'MBB {레벨} {좌우} 옛 문장', miss: 1 })
+    const { sb, sent } = scriptedSb([rowOf(withWaits([a], [waitRule()])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()], misses: [a.id] }))
+    expect(written(sent)!.learned).toEqual([{ ...without(a, 'miss'), to: 'MBB {레벨} {좌우} 시행함', on: true, left: 3, used: TODAY }])
+    expect(result).toMatchObject({ ok: true, learned: [a.id], off: [], undo: { rules: [a] } })
+  })
+
+  it('AC-9407.3: 잇달아 고침으로 끈 학습을 [이번만]으로 되돌리면 켜짐·잇달아 고침·꺼진 까닭·남은 확인이 고치기 전 값이다(3으로 돌리지 않는다)', async () => {
+    const a = learnRule({ id: 'l000000aa', miss: 1, left: 2, used: addDays(TODAY, -4) })
+    const first = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
+    const saved = await saveLearnEdit(first.sb, edit({ misses: [a.id] }))
+    if (!saved.ok) throw new Error('저장 실패')
+    const { sb, sent } = scriptedSb([rowOf(saved.phrases), { data: null }])
+    expect((await undoLearnEdit(sb, saved.undo)).ok).toBe(true)
+    expect(written(sent)!.learned).toEqual([a])
+  })
+})
+
+describe('AC-9406.2·AC-9407.1·AC-9406.6 noteLearnDone: 끝냄 기록', () => {
+  it('AC-9406.2·AC-9407.1: 학습마다 한 번만(겹친 번호는 한 번) 남은 확인을 하나 줄이고(0 아래로 안 감) 잇달아 고침을 지우고 마지막 쓴 날을 오늘로 둔다', async () => {
+    const a = learnRule({ id: 'l000000aa', left: 3, miss: 1 })
+    const b = learnRule({ id: 'l000000bb', from: 'SNB', left: 0, used: addDays(TODAY, -5) })
+    const c = learnRule({ id: 'l000000cc', from: 'IA', left: 2 })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a, b, c])), { data: null }])
+    expect(await noteLearnDone(sb, [a.id, a.id, a.id, b.id, 'l99999999'], TODAY)).toBe('ok')
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update'])
+    const learned = written(sent)!.learned!
+    expect(learned).toEqual([{ ...without(a, 'miss'), left: 2, used: TODAY }, { ...b, used: TODAY }, c])
+    expect(learned[0]).not.toHaveProperty('miss')
+    expect(validatePhrases(written(sent)).ok).toBe(true)
+  })
+
+  it('AC-9406.6: 학습마다 마지막 쓴 날이 이미 오늘이고 남은 확인 0·잇달아 고침 0이면 쓰지 않는다. 번호가 비면 읽지도 않는다', async () => {
+    const done = scriptedSb([rowOf(serverPhrases([learnRule({ left: 0, used: TODAY })]))])
+    expect(await noteLearnDone(done.sb, ['l0000000a'], TODAY)).toBe('ok')
+    expect(writes(done.sent)).toEqual([])
+    const none = scriptedSb([])
+    expect(await noteLearnDone(none.sb, [], TODAY)).toBe('ok')
+    expect(none.sent).toEqual([])
+  })
+
+  it('AC-9406.2: 날짜 모양이 틀리면 보내지 않고 failed, 읽기·쓰기가 실패해도 던지지 않고 failed다', async () => {
+    const bad = scriptedSb([])
+    expect(await noteLearnDone(bad.sb, ['l0000000a'], '11-29')).toBe('failed')
+    expect(bad.sent).toEqual([])
+    expect(await noteLearnDone(scriptedSb(['throw']).sb, ['l0000000a'], TODAY)).toBe('failed')
+    expect(await noteLearnDone(scriptedSb([rowOf(serverPhrases([learnRule()])), { error: { message: SECRET_MESSAGE } }]).sb, ['l0000000a'], TODAY)).toBe('failed')
+  })
+})
+
+describe('AC-9413.4 saveDrugChoice: 약 [앞으로도]', () => {
+  it('AC-9413.4: 서버 값을 다시 읽어 procedureDrugs[시술][약] 칸만 넣기(자리 시술 뒤)·빼기로 쓴다(다른 시술·약·칸·약 표기는 그대로)', async () => {
+    const server = serverPhrases([learnRule()])
+    server.procedureDrugs = { ...server.procedureDrugs, KK062: { 리도카인: { use: 'include', place: 'ownLine' }, dexa: { use: 'include', place: 'ownLine', label: '덱사' } } }
+    const { sb, sent } = scriptedSb([rowOf(server), { data: null }])
+    expect(await saveDrugChoice(sb, [{ proc: 'kk090', drug: 'dexa', use: 'include' }, { proc: 'KK062', drug: 'dexa', use: 'exclude' }])).toBe('ok')
+    expect(sent.map(({ op, columns }) => ({ op, columns }))).toEqual([{ op: 'select', columns: 'hospital_id, phrases' }, { op: 'update', columns: undefined }])
+    expect(Object.keys(sent[1].body as object)).toEqual(['phrases'])
+    expect(written(sent)).toEqual({
+      ...server,
+      procedureDrugs: {
+        ...server.procedureDrugs,
+        KK090: { ...server.procedureDrugs.KK090, dexa: { use: 'include', place: 'afterProc' } },
+        KK062: { 리도카인: { use: 'include', place: 'ownLine' }, dexa: { use: 'exclude', label: '덱사' } },
+      },
+    })
+    expect(validatePhrases(written(sent)).ok).toBe(true)
+  })
+
+  it('AC-9413.4: 이미 그 값이면 쓰지 않고, 고른 것이 없으면 읽지도 않는다', async () => {
+    const server = serverPhrases()
+    server.procedureDrugs = { ...server.procedureDrugs, KK090: { dexa: { use: 'include', place: 'afterProc' } } }
+    const same = scriptedSb([rowOf(server)])
+    expect(await saveDrugChoice(same.sb, [{ proc: 'KK090', drug: 'dexa', use: 'include' }])).toBe('ok')
+    expect(writes(same.sent)).toEqual([])
+    const none = scriptedSb([])
+    expect(await saveDrugChoice(none.sb, [])).toBe('ok')
+    expect(none.sent).toEqual([])
+  })
+
+  it('AC-9413.4: 넣기·빼기 밖의 값이나 빈 이름이면 보내지 않고 failed, 실패하면 던지지 않고 failed다(E-SETTINGS-FAILED 안내는 화면이)', async () => {
+    for (const pick of [{ proc: 'KK090', drug: 'dexa', use: 'keep' }, { proc: '', drug: 'dexa', use: 'include' }, { proc: 'KK090', drug: ' ', use: 'exclude' }]) {
+      const { sb, sent } = scriptedSb([rowOf(serverPhrases())])
+      expect(await saveDrugChoice(sb, [pick as never])).toBe('failed')
+      expect(sent).toEqual([])
+    }
+    expect(await saveDrugChoice(scriptedSb(['throw']).sb, [{ proc: 'KK090', drug: 'dexa', use: 'include' }])).toBe('failed')
+    expect(await saveDrugChoice(scriptedSb([rowOf(serverPhrases()), { error: { message: SECRET_MESSAGE } }]).sb, [{ proc: 'KK090', drug: 'dexa', use: 'exclude' }])).toBe('failed')
+  })
+
+  it('AC-9413.4·AC-9301.1: 학습 저장과 같은 줄에 서서 앞 것이 쓴 뒤에 다시 읽는다(서로 바꾼 칸을 덮지 않는다)', async () => {
+    const a = learnRule({ id: 'l000000aa', left: 3 })
+    const withMiss = serverPhrases([{ ...a, miss: 1 }])
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }, rowOf(withMiss), { data: null }])
+    const [saved, drug] = await Promise.all([saveLearnEdit(sb, edit({ misses: [a.id] })), saveDrugChoice(sb, [{ proc: 'KK090', drug: 'dexa', use: 'exclude' }])])
+    expect([saved.ok, drug]).toEqual([true, 'ok'])
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update', 'select', 'update'])
+    const last = (sent[3].body as { phrases: Phrases }).phrases
+    expect(last.learned).toEqual([{ ...a, miss: 1 }])
+    expect(last.procedureDrugs.KK090?.dexa).toEqual({ use: 'exclude' })
+  })
+})
+
+describe('AC-9402.3 applyStyleChange: 레벨 글자 붙여 쓰기', () => {
+  const tight = (on: boolean): StyleChange => ({
+    field: 'levelTight' as StyleChange['field'],
+    label: '레벨 글자 띄어쓰기',
+    from: on ? 'L 4,5,6' : 'L4,5,6',
+    to: on ? 'L4,5,6' : 'L 4,5,6',
+    patch: { TPL: { ...ourClinicPhrases().TPL, levelTight: on } },
+  })
+
+  it('AC-9402.3: [모든 메모에]는 TPL.levelTight 칸 하나만 켜서 쓰고, 켬에서 빈칸을 넣은 고침이면 끔을 쓴다', async () => {
+    const server = serverPhrases([learnRule()])
+    const on = scriptedSb([rowOf(server), { data: null }])
+    expect(await applyStyleChange(on.sb, tight(true))).toBe('ok')
+    expect(written(on.sent)).toEqual({ ...server, TPL: { ...server.TPL, levelTight: true } })
+    expect(validatePhrases(written(on.sent)).ok).toBe(true)
+    const lit = { ...server, TPL: { ...server.TPL, levelTight: true } }
+    const off = scriptedSb([rowOf(lit), { data: null }])
+    expect(await applyStyleChange(off.sb, tight(false))).toBe('ok')
+    expect(written(off.sent)).toEqual({ ...lit, TPL: { ...lit.TPL, levelTight: false } })
   })
 })
