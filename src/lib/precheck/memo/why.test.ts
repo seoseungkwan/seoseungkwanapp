@@ -86,3 +86,26 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
     expect(lines).toEqual(before.split('\n').filter((line) => line.trim()))
   })
 })
+
+describe('REQ-9410 [왜 이렇게?] 지난 메모로 채운 줄', () => {
+  const ARA = '◈우측 슬관절 강내 연골주사 3회차'
+  const filled = [{ line: ` ${ARA} `, date: '2026-11-13', fields: ['좌우', '회차'] }]
+
+  it('AC-9410.5: 지난 메모로 채운 줄은 filled(지난 메모 날짜·채운 칸)가 붙고 출처는 그대로이며 다른 줄에는 없다', () => {
+    const p = clinic()
+    const v = visit(['Rt knee pain', 'MBB L4,5 Rt'], [rx('LA358')])
+    const out = explainLines(`${ARA}\n◈MBB L4,5 Rt`, [], v, p, filled)
+    expect(out[0].filled).toEqual({ date: '2026-11-13', fields: ['좌우', '회차'] })
+    expect(out[0].source).toEqual(explainLines(ARA, [], v, p)[0].source)
+    expect(out[1]).not.toHaveProperty('filled')
+  })
+
+  it('AC-9410.5: 학습이 쓴 줄도 채운 줄이면 filled가 붙고, 채운 줄을 주지 않으면 지금 모양 그대로다', () => {
+    const p = clinic()
+    const v = visit(['Rt knee pain'], [rx('LA358')])
+    const out = explainLines(ARA, [{ id: 'l0a1b2c3d', name: 'LA358 · 무릎', line: ARA }], v, p, filled)
+    expect(out[0]).toMatchObject({ source: { kind: 'learn', id: 'l0a1b2c3d' }, filled: { date: '2026-11-13', fields: ['좌우', '회차'] } })
+    expect(explainLines(ARA, [], v, p)[0]).not.toHaveProperty('filled')
+    expect(explainLines(ARA, [], v, p, [])[0]).not.toHaveProperty('filled')
+  })
+})
