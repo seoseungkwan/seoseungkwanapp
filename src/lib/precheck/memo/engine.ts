@@ -1,4 +1,4 @@
-import type { ClaimMonth, RxLine, Visit } from '@/types/precheck'
+import type { ClaimMonth, History, PrevFill, RxLine, Visit } from '@/types/precheck'
 import {
   PCODE, REGION, RG_EN, RX_NONBEN, RX_PROC, SIDE_EN, SIDE_STYLES, SIDE_TOK, FINGER_RE,
   cleanKo, codeSet, dayDiff, distSide, durOf, dxKo, expandAek, filterByRxOriginal, fxOf, imgKo, imgSrc, klOf, lineKindOf, normLine, reEsc, regionOf, segProcNames, sideKey, sideOf, splitProc, stripNonBen,
@@ -6,7 +6,7 @@ import {
 import { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 import { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
 import { DEFAULT_ARA } from './phrases'
-import type { DrugChoice, DrugPlace, MemoCode, MemoDictionary, MemoItem, MemoParts, MemoSegment, MemoTables, MemoVisit, Phrases, QuantityMap, Region, RxAddition } from './types'
+import type { DrugChoice, DrugPlace, LineFact, MemoCode, MemoDictionary, MemoItem, MemoParts, MemoSegment, MemoTables, MemoVisit, Phrases, PrevCartilage, QuantityMap, Region, RxAddition } from './types'
 
 // 청구메모 글 만들기(원본 mx999_v22.html, seoseungkwan/shared@2a1069b). 원본 스크립트를 끝까지 돌린 뒤의 함수를 옮겼다(design.md 19-2).
 // 원본 전역 값(TPL·CODEMAP·RXDATA·FILL_VISIT)은 이 엔진 하나의 안쪽 값이 된다. 문구·표기·약은 받은 설정에서만 읽는다(AC-014.7). [환자 자료 구역]
@@ -27,8 +27,8 @@ const CARTILAGE_TOKEN = '아라간'
 /** 연골주사 약 이름을 모르는 날의 약 이름 자리(AC-6609.2) */
 const CARTILAGE_UNKNOWN = '연골주사약'
 const IA_SET_CODES = /^(LA274|LA272)$/i
-/** IA 줄 부위로 읽는 관절(AC-3001.1). 척추·늑골·상지는 IA 부위가 아니다 */
-const IA_REGIONS = ['shoulder', 'knee', 'ankle', 'elbow', 'wrist', 'hip', 'hand', 'foot']
+/** IA 줄 부위로 읽는 관절(AC-3001.1). 척추·늑골·상지는 IA 부위가 아니다. 빈칸 단추의 주상병 관절 후보도 이 값이다(claim-memo-tune design.md 6-3) */
+export const IA_REGIONS: readonly string[] = ['shoulder', 'knee', 'ankle', 'elbow', 'wrist', 'hip', 'hand', 'foot']
 const IA_WORD = /\bIA\b|관절강|관절내|intra.?artic|injection/i
 /** 연골주사 날 일반 IA 줄로 고를 차트 줄의 IA 말(AC-3001.2). 'injection'만 있는 줄은 다른 시술 줄이라 고르지 않는다 */
 const IA_LINE_WORD = /\bIA\b|관절강|관절내|intra.?artic/i
@@ -156,6 +156,11 @@ export const unfinished = (memo: unknown) => /\[[^\]\n]*(?:확인|미확인|미�
 
 type Rule = { code: string; names: string[]; codes: string[]; quantity: number | null; mode: string; procedureType: string; conflict: boolean; omit: boolean; preserve: boolean; side: string }
 type Renderer = (template: string, vars: Record<string, unknown>) => string
+/** 지난 메모로 채우는 연골주사 칸(claim-memo-tune design.md 3-4). 화면 글은 이 차례로 잇는다 */
+type PrevField = PrevFill['fields'][number]
+const PREV_FIELDS: readonly PrevField[] = ['좌우', '부위', '회차']
+/** 연골주사 지난 메모는 이번 날 앞 30일 안만 본다(AC-9410.4) */
+const PREV_CARTILAGE_DAYS = 30
 /**
  * name은 메모에 쓰는 표기(label), drug는 코드 표의 약 이름([약 확인: 이름]에 쓴다).
  * owner: 시술 2개 이상인 날 그 약이 넣기인 시술 키(procKeys 모양, REQ-3002). 주인 약은 그 시술 줄에만 놓인다. cartilage: 연골주사약(연골주사 줄에 놓인다)
@@ -436,14 +441,46 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   const sideFix = (value: unknown, qmap: QuantityMap | null | undefined) => quantitySideText(value, qmap).trim()
 
   const CARTILAGE_SIDES: Record<string, [string, string]> = { Rt: ['우측', 'Rt'], Lt: ['좌측', 'Lt'], both: ['양측', 'both'] }
+  const cartilageSide = (side: string) => CARTILAGE_SIDES[side][TPL.cartilageSideLang === 'en' ? 1 : 0]
+  /** 이번 연골주사 줄을 그리는 동안 지난 메모로 채운 칸(claim-memo-tune design.md 3-4). cartilageRender가 비우고 읽는다 */
+  let cartilageFilled: PrevField[] = []
+  const filledNow = (field: PrevField) => {
+    if (!cartilageFilled.includes(field)) cartilageFilled.push(field)
+  }
+  /** 연골주사 줄 하나를 그리고 그동안 지난 메모로 채운 칸을 화면 차례(PREV_FIELDS)로 돌려준다. before = 그리기 전에 이미 채운 칸 */
+  function cartilageRender(render: () => string, before: readonly PrevField[] = []): { line: string; fields: PrevField[] } {
+    cartilageFilled = [...before]
+    const line = render()
+    const fields = PREV_FIELDS.filter((field) => cartilageFilled.includes(field))
+    cartilageFilled = []
+    return { line, fields }
+  }
+  /** 이번 글 진료의 연골주사 지난 메모. fullText 밖(원본 그대로 줄이 있는지만 볼 때·memoText)에서는 없다 */
+  const prevOf = () => FILL_VISIT?.prevCartilage ?? null
   function cartilageText(template: string, vars: Record<string, unknown>, rules: Rule[], renderer: Renderer): string {
     const values = { ...vars }
     const charted = sideTokens(values['좌우'])
     const unsure = text(values['좌우']).includes('[좌우 확인]')
     if (rules.some((rule) => rule.mode === 'omit')) values['좌우'] = ''
     const side = rules.some((rule) => rule.mode === 'omit') ? '' : charted.length === 1 ? charted[0] : rules.some((rule) => !rule.preserve && rule.side === 'both') ? 'both' : ''
-    values['좌우'] = side ? CARTILAGE_SIDES[side][TPL.cartilageSideLang === 'en' ? 1 : 0] : !rules.some((rule) => rule.mode === 'omit') && (unsure || charted.length > 1) ? '[좌우 확인]' : ''
+    values['좌우'] = side ? cartilageSide(side) : !rules.some((rule) => rule.mode === 'omit') && (unsure || charted.length > 1) ? '[좌우 확인]' : ''
     if (!text(values['회차']).trim()) values['회차'] = '[회차 확인]'
+    // 엔진이 남긴 빈칸만 같은 환자의 지난 메모로 채운다(REQ-9410): 좌우는 연골주사 좌우 표기, 회차는 앞 회차 + 1. 이번 차트로 채운 칸은 그대로다
+    const prev = prevOf()
+    if (prev) {
+      if (values['좌우'] === '[좌우 확인]' && prev.side) {
+        values['좌우'] = cartilageSide(sideKey(prev.side))
+        filledNow('좌우')
+      }
+      if (text(values['부위']).trim() === MISS_SITE && prev.site) {
+        values['부위'] = prev.site
+        filledNow('부위')
+      }
+      if (values['회차'] === '[회차 확인]' && prev.round !== null) {
+        values['회차'] = String(prev.round + 1)
+        filledNow('회차')
+      }
+    }
     return text(renderer(template, values)).replace(/\[회차 확인\]\s*회차/g, '[회차 확인]').replace(/\s{2,}/g, ' ').trim()
   }
   /** {레벨}: 차트에 적힌 레벨 숫자만(척추 글자·좌우 없이) */
@@ -502,7 +539,18 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     }
     const charted = sideTokens(procedure)
     const ruled = ({ rt: 'Rt', right: 'Rt', 우측: 'Rt', lt: 'Lt', left: 'Lt', 좌측: 'Lt', both: 'both', 양측: 'both', 양쪽: 'both' } as Record<string, string>)[text(values['좌우']).trim().toLowerCase()] || ''
-    const direction = matches.length ? ruled : ruled || (charted.length === 1 ? charted[0] : '')
+    let direction = matches.length ? ruled : ruled || (charted.length === 1 ? charted[0] : '')
+    // 방향 칸 틀의 IA·건초내주사 줄(claim-memo-tune REQ-9401, design.md 3-1): {부위}의 차트 좌우가 한 가지면 그 좌우를 방향 자리에 한 번 쓰고(아래에서 부위 안 좌우를 뗀다),
+    // 서로 다른 좌우가 둘 이상이면 방향 자리는 비우고 부위 안 좌우를 그대로 둔다. siteSide가 아니거나 방향 칸이 없는 틀은 지금 그대로다
+    let keepSides = false
+    if (siteSide && /\{(?:영문방향|한글방향)\}/.test(template)) {
+      const sited = sideTokens(values['부위'])
+      if (sited.length === 1 && (!direction || direction === sited[0])) direction = sited[0]
+      else if (sited.length > 1) {
+        direction = ''
+        keepSides = true
+      }
+    }
     const held: Record<string, string> = { 한글방향: ({ Rt: '우측', Lt: '좌측', both: '양측' } as Record<string, string>)[direction] || '', 영문방향: direction }
     const markers: [string, string][] = []
     let shaped = template
@@ -527,7 +575,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const before = counts(rendered)
     const after = counts(output)
     if (Object.keys(after).some((key) => after[key] > (before[key] || 0) && (before[key] || 0) > 0)) output = quantitySideText(rendered, qmap, exactCode, false)
-    if (markers.length) output = output.replace(/(^|[^A-Za-z가-힣])(?:\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi, '$1')
+    if (markers.length && !keepSides) output = output.replace(/(^|[^A-Za-z가-힣])(?:\b(?:both|Rt|Lt|right|left)\b|양측|양쪽|우측|좌측)(?=$|[^A-Za-z가-힣])/gi, '$1')
     for (const [marker, value] of markers) output = output.split(marker).join(value)
     output = output.replace(/\s{2,}/g, ' ')
     if (quantitySide && output.trim() && matches.length && matches.every((rule) => rule.side === 'both') && !/\bboth\b|양측/i.test(output)) output += ' both'
@@ -1016,10 +1064,95 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     }
   }
 
-  function analyzeMonth(month: Pick<ClaimMonth, 'visits' | 'rxByDay'>): MemoVisit[] {
+  /** 한 달 분석. 12개월 이력(month.history)을 받으면 진료마다 연골주사 지난 메모(prevCartilage)를 둔다(claim-memo-tune REQ-9410). 이력이 없으면 그 칸이 없다 */
+  function analyzeMonth(month: Pick<ClaimMonth, 'visits' | 'rxByDay'> & Partial<Pick<ClaimMonth, 'history'>>): MemoVisit[] {
     const visits = month.visits.map(prepareVisit)
     computeIntervals(month, visits)
+    const history = month.history
+    if (history) for (const visit of visits) visit.prevCartilage = prevCartilageOf(history, visit)
     return visits
+  }
+
+  // ── 연골주사 지난 메모(claim-memo-tune REQ-9410, design.md 3-4) ─────────────────
+
+  /**
+   * 같은 차트번호(rules/run.ts와 같은 열쇠)의 이번 날 앞, 30일 안에서 메모가 있는 가장 가까운 날 하나의 메모를 읽는다.
+   * 그 메모에 연골주사 줄이 없으면 null이다(더 앞 날 것은 보지 않는다). 메모가 빈 날은 지난 메모로 치지 않는다
+   */
+  function prevCartilageOf(history: History, v: Pick<Visit, 'chart' | 'date'>): PrevCartilage | null {
+    const days = history.get(v.chart)
+    if (!days) return null
+    let best: string | null = null
+    for (const [date, row] of days) {
+      if (date >= v.date || !text(row.memo).trim() || dayDiff(date, v.date) > PREV_CARTILAGE_DAYS) continue
+      if (best === null || date > best) best = date
+    }
+    return best === null ? null : readCartilage(text(days.get(best)!.memo), best)
+  }
+  /** 병원 연골주사 틀(TPL.ara·코드별 cartilageMemo)을 지난 메모 줄 맞추기 식으로: {좌우}는 좌우 말(없어도 됨)·{부위}·{회차}는 잡는 칸, 다른 칸은 아무 글, 빈칸은 있어도 없어도 된다 */
+  let cartilagePatternCache: { re: RegExp; slots: string[] }[] | null = null
+  function cartilagePatterns(): { re: RegExp; slots: string[] }[] {
+    if (cartilagePatternCache) return cartilagePatternCache
+    const templates = [...new Set([text(TPL.ara), ...entries.map(([, row]) => text(row.cartilageMemo))].map((value) => value.trim()).filter(Boolean))]
+    cartilagePatternCache = templates.flatMap((template) => {
+      const slots: string[] = []
+      let source = ''
+      let literal = false
+      for (const part of template.split(/(\{[^{}]+\})/)) {
+        const token = /^\{([^{}]+)\}$/.exec(part)?.[1]
+        if (token === '좌우') source += `(${SIDE_WORD}?)`
+        else if (token === '부위' || token === '회차') source += '(.*?)'
+        else if (token !== undefined) source += '.*?'
+        else if (part.trim()) {
+          literal = true
+          source += `\\s*${part.trim().split(/\s+/).map(codeEscape).join('\\s*')}\\s*`
+        } else source += '\\s*'
+        if (token === '좌우' || token === '부위' || token === '회차') slots.push(token)
+      }
+      // 글자 없는 틀(칸만 있는 틀)은 아무 줄에나 맞으므로 쓰지 않는다
+      return literal ? [{ re: new RegExp(`^\\s*${source}\\s*$`, 'i'), slots }] : []
+    })
+    return cartilagePatternCache
+  }
+  const PREV_SIDE: Record<string, NonNullable<PrevCartilage['side']>> = { Rt: '우측', Lt: '좌측', both: '양측' }
+  /** 글의 좌우(한 가지일 때만) */
+  const prevSide = (value: string): PrevCartilage['side'] => {
+    const sides = sideTokens(value)
+    return sides.length === 1 ? PREV_SIDE[sides[0]] : null
+  }
+  /** 글의 첫 부위를 엔진 연골주사 {부위}와 같은 모양(RG_EN)으로 */
+  const prevSite = (value: string): string | null => {
+    const [rg] = regionsIn(value)
+    return rg ? (Object.hasOwn(RG_EN, rg) ? RG_EN[rg] : rg) : null
+  }
+  const numberIn = (value: string, re: RegExp): number | null => {
+    const found = value.match(re)
+    return found ? Number(found[1]) : null
+  }
+  /**
+   * 지난 메모 한 날의 연골주사 줄: 병원 연골주사 틀과 맞는 첫 줄, 없으면 '회차'와 연골주사 말(CARTILAGE_SITE_WORD)이 함께 든 첫 줄.
+   * 좌우·부위는 틀의 그 칸(비면 줄 전체)에서, 회차는 틀의 {회차} 칸(없으면 줄의 'n회차')에서 읽는다. 연골주사 줄이 없으면 null
+   */
+  function readCartilage(memo: string, date: string): PrevCartilage | null {
+    const mark = markOf().trim()
+    const lines = memo
+      .split(/\r?\n/)
+      .map((line) => {
+        const value = line.trim().replace(/^◈\s*/, '')
+        return mark && value.startsWith(mark) ? value.slice(mark.length).trim() : value
+      })
+      .filter(Boolean)
+    for (const line of lines) {
+      for (const { re, slots } of cartilagePatterns()) {
+        const found = re.exec(line)
+        if (!found) continue
+        const slot = (name: string) => (slots.includes(name) ? (found[slots.indexOf(name) + 1] ?? '') : null)
+        const round = slot('회차')
+        return { date, side: prevSide(slot('좌우') || line), site: prevSite(slot('부위') || line), round: round === null ? numberIn(line, /(\d+)\s*회차/) : numberIn(round, /(\d+)/) }
+      }
+    }
+    const line = lines.find((value) => /\d+\s*회차/.test(value) && CARTILAGE_SITE_WORD.test(value))
+    return line ? { date, side: prevSide(line), site: prevSite(line), round: numberIn(line, /(\d+)\s*회차/) } : null
   }
 
   // ── 약 규칙(design.md 19-4, 원본과 일부러 다르다) ───────────────────────
@@ -1183,8 +1316,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
    * only = 그 시술 부위로 읽는 부위, finger = 손가락을 말하는 줄은 손 부위이고 손 자리에 손가락 글을 쓴다, bare = 렌더가 {부위}의 좌우를 떼는 줄이라 모든 부위에서 뗀다
    */
   type SiteRule = { code: string; words: RegExp | null; prefer: RegExp | null; dx: RegExp | null; only: readonly string[] | null; finger: boolean; bare: boolean }
-  /** many = 쓴 부위(또는 빈칸) 자리가 둘 이상이라 수량 양측을 붙이지 않는 줄(AC-9319.7) */
-  type SitePick = { text: string; choices: string[]; many: boolean }
+  /** many = 쓴 부위(또는 빈칸) 자리가 둘 이상이라 수량 양측을 붙이지 않는 줄(AC-9319.7). rgs = 쓴 부위의 부위 키(빈칸이면 없음, 줄 정보 claim-memo-tune design.md 3-3) */
+  type SitePick = { text: string; choices: string[]; many: boolean; rgs: string[] }
   /** 빈칸이 난 줄의 후보와 그 줄(글의 줄 차례를 찾으려고) */
   type SiteHole = SiteChoice & { line: string }
   /** 부위 수 한도: 처방 수량, 없거나 1보다 작으면 1, 소수는 올린다(0.5→1·1.5→2·2.5→3·3→3, AC-9308.3·AC-9319.3) */
@@ -1239,7 +1372,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     let found: Piece[] = []
     for (const tier of tiers) if ((found = tier()).some((piece) => piece.rgs.length)) break
     const rgs = [...new Set(found.flatMap((piece) => piece.rgs))]
-    if (!rgs.length) return { text: MISS_SITE, choices: [], many: false }
+    if (!rgs.length) return { text: MISS_SITE, choices: [], many: false, rgs: [] }
     const finger = rule.finger ? (pool.concat(items).map(fingerOf).find(Boolean) ?? null) : null
     const sideFor = (rg: string) => {
       const sides = new Set(found.filter((piece) => piece.rgs.includes(rg)).map((piece) => piece.sd).filter((sd): sd is string => !!sd))
@@ -1252,8 +1385,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       return { label: rule.bare ? site.replace(new RegExp(`^\\s*${SIDE_WORD}\\s*`, 'i'), '') : site, count: side === SIDE_EN['양측'] ? 2 : 1 }
     })
     const limit = siteLimit(qty)
-    if (units.reduce((sum, unit) => sum + unit.count, 0) <= limit) return { text: units.map((unit) => unit.label).join(', '), choices: [], many: units.length > 1 }
-    return { text: Array<string>(limit).fill(MISS_SITE).join(', '), choices: units.map((unit) => unit.label), many: limit > 1 }
+    if (units.reduce((sum, unit) => sum + unit.count, 0) <= limit) return { text: units.map((unit) => unit.label).join(', '), choices: [], many: units.length > 1, rgs }
+    return { text: Array<string>(limit).fill(MISS_SITE).join(', '), choices: units.map((unit) => unit.label), many: limit > 1, rgs: [] }
   }
   /** 이번 fullText 글에서 빈칸이 난 줄의 후보. 마지막 fullText의 것은 lastSiteHoles에 남는다 */
   let siteHoles: SiteHole[] = []
@@ -1345,13 +1478,18 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       const vars = cartilageVars(v, drug)
       // 빼기인 약은 틀에 {약제}가 있어도 이름을 쓰지 않는다(AC-014.9). raw에서는 약 계획을 읽지 않는다: 분석 중에 읽으면 메모가 없는 계획이 캐시에 남는다
       if (!raw && drug && drugPlan(v).decisions.get(String(cm(drug.code)?.n))?.use === 'exclude') vars['약제'] = ''
+      // 부위 빈칸은 틀을 고르기 전에 지난 메모로 채운다(REQ-9410): 무릎이면 기본 틀 그대로(슬관절 강내)다. 좌우·회차는 cartilageText가 채운다
+      const prev = raw ? null : prevOf()
+      const siteFill = prev?.site && vars['부위'] === MISS_SITE ? prev.site : null
+      if (siteFill) vars['부위'] = siteFill
       if (template === DEFAULT_ARA && !/\bknee\b/i.test(vars['부위'])) template = template.replace('슬관절 강내', '{부위} 관절강내')
       const ia = v.rx.find((row) => (procedureBase(row.code) || upper(row.code)) === 'KK090')
-      const line = ia ? renderQuantityProcedure(cm(ia.code)?.n || 'IA', template, vars, v.rxQty, fill, ia.code) : fill(template, vars)
+      const { line, fields } = cartilageRender(() => (ia ? renderQuantityProcedure(cm(ia.code)?.n || 'IA', template, vars, v.rxQty, fill, ia.code) : fill(template, vars)), siteFill ? ['부위'] : [])
       const key = lineKey(line)
       if (line && !seen.has(key)) {
         seen.add(key)
         out.push(markOf() + line)
+        if (prev && fields.length) lineFills.set(markOf() + line, { date: prev.date, fields })
       }
     }
     return out
@@ -1374,6 +1512,15 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   let procOut = new Set<string>()
   let lineTags = new Map<string, Set<string>>()
   let cartilageOut = new Set<string>()
+  /**
+   * 줄 정보(claim-memo-tune design.md 3-3·3-4): lineTags처럼 줄 글로 찾는다. lineSites = 그 줄의 부위 키(적지 않은 줄은 줄 글의 부위),
+   * lineFills = 지난 메모로 채운 연골주사 줄의 지난 메모 날짜와 채운 칸
+   */
+  let lineSites = new Map<string, string[]>()
+  let lineFills = new Map<string, { date: string; fields: PrevField[] }>()
+  function siteLine(line: string, rgs: readonly string[]) {
+    if (line && !lineSites.has(line)) lineSites.set(line, [...rgs])
+  }
   function tagLine(line: string, codes: Iterable<string>): string {
     const tags = lineTags.get(line) ?? new Set<string>()
     for (const code of codes) if (code) tags.add(code)
@@ -1425,8 +1572,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return units
   }
 
-  /** cartilage: 차트의 아라간 글로 만든 연골주사 줄. cartilageDrug: 그 줄의 {약제}(chartCartilageDrug) */
-  type ProcText = { t: string; cartilage: boolean }
+  /** cartilage: 차트의 아라간 글로 만든 연골주사 줄. cartilageDrug: 그 줄의 {약제}(chartCartilageDrug). fill: 그 줄에서 지난 메모로 채운 칸(claim-memo-tune REQ-9410) */
+  type ProcText = { t: string; cartilage: boolean; fill?: PrevField[] }
   function procLines(list: string[] | undefined, qmap: QuantityMap | null | undefined, icSide: string | undefined, regionName: string, cartilageDrug = ''): ProcText[] {
     const out: ProcText[] = []
     const push = (t: string, cartilage = false) => out.push({ t, cartilage })
@@ -1446,7 +1593,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
         const cha = (t.match(/(\d+)\s*차/) || [])[1]
         // {약제}에 일반 약을 넣지 않는다: 원본은 이 자리에 연골주사 날 afterProc 약(연골주사약은 빠짐)을 넣었는데, 그 일반 약은 이제 일반 IA 줄에만 놓이거나
         // [약 확인]으로 남는다(AC-3001.3). 일반 약이 없는 날은 원본과 같다(골든 cartilage-words). 연골주사 약을 처방하지 않은 날만 약 이름 자리를 채운다(AC-6609.2)
-        push(renderQuantityProcedure('IA', TPL.ara, { 좌우: sd, 회차: cha || '', 부위: regionName || MISS_SITE, 약제: cartilageDrug }, qmap), true)
+        const { line, fields } = cartilageRender(() => renderQuantityProcedure('IA', TPL.ara, { 좌우: sd, 회차: cha || '', 부위: regionName || MISS_SITE, 약제: cartilageDrug }, qmap))
+        out.push({ t: line, cartilage: true, ...(fields.length ? { fill: fields } : {}) })
         return
       }
       const units = splitProcs(t)
@@ -1476,10 +1624,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       진단: '',
       영상: '',
     }
-    const mains = procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug).map(({ t: p, cartilage }) => ({
+    const mains = procLines(m.procList, m.rxQty, m.icnbSide, m.ko, cartilageDrug).map(({ t: p, cartilage, fill: filled }) => ({
       line: renderQuantityProcedure(p, tplForProc(p, m.rg, m.rxQty), { ...vars, 시술: p }, m.rxQty),
       codes: cartilage ? IA_TAGS : lineCodes(p, m.rxQty),
       cartilage,
+      filled,
     }))
     const cpbSide = m.cpbTxt ? (m.cpbTxt.match(/\b(both|Rt|Lt)\b/i) || [])[1] : null
     const cpbKo = ({ both: '양측', rt: '우측', lt: '좌측' } as Record<string, string>)[String(cpbSide).toLowerCase()] || m.side || ''
@@ -1491,8 +1640,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       { line: cpbLine, codes: lineCodes(m.cpbTxt, m.rxQty), cartilage: false },
       { line: snbLine, codes: lineCodes(m.snbSeg || 'SNB', m.rxQty), cartilage: false },
     ]
-      .filter((x): x is { line: string; codes: string[]; cartilage: boolean } => !!x.line)
-      .map((x) => procLine(markOf() + x.line, x.codes, x.cartilage))
+      .filter((x): x is { line: string; codes: string[]; cartilage: boolean; filled?: PrevField[] } => !!x.line)
+      .map((x) => {
+        const line = procLine(markOf() + x.line, x.codes, x.cartilage)
+        const prev = prevOf()
+        if (prev && x.filled?.length) lineFills.set(line, { date: prev.date, fields: x.filled })
+        return line
+      })
     if (klgLine) lines.push(markOf() + klgLine)
     return lines.join('\n')
   }
@@ -1540,6 +1694,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const line = renderQuantityProcedure(name, tpl, { 좌우: '', 약제: drugs.length ? `(${drugs.join(', ')})` : '', 투여량: '', 부위: site.text }, one, fill, ia.code, iaSide(), site.many)
     placeSlot(line, tpl, slot)
     noteHole(line, ia.code, site)
+    if (line) siteLine(markOf() + line, site.rgs)
     return line ? [markOf() + line] : []
   }
 
@@ -1562,6 +1717,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const line = renderQuantityProcedure(name, tpl, iaVars, v.rxQty, fill, ia.code, !raw && iaSide(), site.many)
     placeSlot(line, tpl, slot)
     if (!raw) noteHole(line, ia.code, site)
+    if (!raw && line) siteLine(markOf() + line, site.rgs)
     return line ? [markOf() + line] : []
   }
   /** fullText의 IA 줄: 꼬리표 KK090, 연골주사 줄은 따로 적는다 */
@@ -1591,6 +1747,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       if (araVisit && /\bIA\b/i.test(line)) return
       seen.add(line)
       if (site) noteHole(line, C, site)
+      if (site) siteLine(markOf() + line, site.rgs)
       out.push(o.k === 'proc' ? procLine(markOf() + line, codeTags(code)) : tagLine(markOf() + line, codeTags(code)))
     })
     return out
@@ -1612,6 +1769,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
           const line = renderQuantityProcedure(a.name, TPL.ts, { 부위: site.text, 좌우: '', 약제: formatDrugs(slot) }, v.rxQty, fill, a.code, iaSide(), site.many)
           placeSlot(line, TPL.ts, slot)
           noteHole(line, a.code, site)
+          siteLine(markOf() + line, site.rgs)
           return procLine(markOf() + line, tags)
         }
         const txt = applyRename(icnbFix(sideFix(a.name, v.rxQty), icS))
@@ -1664,6 +1822,18 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
           ? line.replace(/(?:[CTLS][ \t]*)?\d+(?:[ \t]*,[ \t]*(?:[CTLS][ \t]*)?\d+)+/gi, (list) => (TPL.levelSep === 'repeat' ? repeatLevels(list) : list.replace(/[ \t]*,[ \t]*/g, '-')))
           : line,
       )
+      .join('\n')
+  }
+  /**
+   * 레벨 글자 붙여 쓰기(claim-memo-tune REQ-9402, design.md 3-2): TPL.levelTight가 참일 때만 부른다. 레벨 시술 이름이 든 줄(formatLevels와 같은 시험)에서
+   * 척추 글자 뒤 빈칸을 뗀다(`MBB L 4,5,6` → `MBB L4,5,6`). 레벨 사이 글자는 건드리지 않는다. 줄 수는 바뀌지 않는다
+   */
+  function tightLevels(value: string): string {
+    const names = procedureNames(true)
+    if (!names.length) return value
+    return value
+      .split('\n')
+      .map((line) => (names.some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').test(line)) ? line.replace(/(^|[^A-Za-z0-9])([CTL])[ \t]+(?=\d)/g, '$1$2') : line))
       .join('\n')
   }
   function sentenceMemo(v: MemoVisit, body: unknown, reasons: string[]): string {
@@ -1744,17 +1914,54 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   }
   /**
    * 본문 줄 순서(REQ-3005): 번호 있는 줄이 하나라도 있으면 번호 있는 줄을 번호 작은 차례로 먼저, 나머지는 원래 차례로 둔다(안정 정렬).
-   * 붙은 ◈약: 줄은 함께 옮기고, 정렬하면 빈 줄 구분은 없앤다. 번호 있는 줄이 없으면 지금 그대로다(AC-3005.1)
+   * 붙은 ◈약: 줄은 함께 옮기고, 정렬하면 빈 줄 구분은 없앤다. 번호 있는 줄이 없으면 지금 그대로다(AC-3005.1).
+   * 돌려주는 것은 남길 묶음 번호의 차례다(줄 정보가 줄을 따라가려고, claim-memo-tune design.md 3-3)
    */
-  function orderLines(groups: string[][], ranks: (number | null)[]): string {
-    if (!ranks.some((rank) => rank !== null)) return groups.map((group) => group.join('\n')).join('\n')
+  function lineOrder(groups: string[][], ranks: (number | null)[]): number[] {
+    const all = groups.map((_, at) => at)
+    if (!ranks.some((rank) => rank !== null)) return all
     const rankAt = (at: number) => ranks[at] ?? Number.POSITIVE_INFINITY
-    return groups
-      .map((group, at) => ({ group, at }))
-      .filter(({ group }) => group[0].trim())
-      .sort((a, b) => (rankAt(a.at) === rankAt(b.at) ? a.at - b.at : rankAt(a.at) - rankAt(b.at)))
-      .flatMap(({ group }) => group)
-      .join('\n')
+    return all.filter((at) => groups[at][0].trim()).sort((a, b) => (rankAt(a) === rankAt(b) ? a - b : rankAt(a) - rankAt(b)))
+  }
+
+  /** 마지막 글 한 줄의 출처: 본문 줄이면 그 원래 줄(◈약: 줄은 그 시술 줄)과 묶음 첫 줄인지, 확인 표시·사유·빈 줄이면 '' */
+  type LineSource = { from: string; head: boolean }
+  const NO_SOURCE: LineSource = { from: '', head: false }
+  /** 이번 fullTextBody 글의 줄 정보와 지난 메모로 채운 줄. 마지막 fullText의 것은 lastFacts·lastFills에 남는다 */
+  let textFacts: LineFact[] = []
+  let textFills: PrevFill[] = []
+  let lastFacts: LineFact[] = []
+  let lastFills: PrevFill[] = []
+  /**
+   * 줄 정보 적기(design.md 3-3): sources가 마지막 글 줄과 수가 같을 때만 줄마다 꼬리표의 그 진료 처방 코드와 부위 키를 적는다(다르면 모름 = []).
+   * 지난 메모로 채운 줄(3-4)은 줄을 따라가고, 줄 차례를 모르면(한 줄·문장 모드) 그 줄 글이 든 줄을 찾는다
+   */
+  function noteFacts(v: MemoVisit, out: string, sources: LineSource[] | null) {
+    const finals = out.split('\n')
+    const codes = new Set(v.rx.map((row) => upper(row.code)))
+    const aligned = !!sources && sources.length === finals.length
+    textFacts = aligned
+      ? finals
+          .map((line, at) => {
+            const from = sources[at].from
+            if (!from.trim()) return { line, codes: [], regions: [] }
+            return { line, codes: [...(lineTags.get(from) ?? [])].filter((code) => codes.has(code)), regions: lineSites.get(from) ?? regionsIn(from).filter((rg) => REGION_KEYS.has(rg)) }
+          })
+          .filter((fact) => fact.line.trim())
+      : []
+    if (aligned) {
+      textFills = finals.flatMap((line, at) => {
+        const filled = sources[at].head ? lineFills.get(sources[at].from) : undefined
+        return filled ? [{ line, date: filled.date, fields: [...filled.fields] }] : []
+      })
+      return
+    }
+    const mark = markOf().trim()
+    const bare = (line: string) => (mark && line.startsWith(mark) ? line.slice(mark.length) : line).trim()
+    textFills = [...lineFills].flatMap(([from, filled]) => {
+      const found = bare(from) ? finals.find((line) => line.includes(bare(from))) : undefined
+      return found ? [{ line: found, date: filled.date, fields: [...filled.fields] }] : []
+    })
   }
 
   const isDeleted = (code: unknown) => [text(code), upper(code), text(code).toLowerCase()].some((key) => deleted.has(key))
@@ -1788,6 +1995,10 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     cartilageOut = new Set()
     placedDrugs = new Set()
     siteHoles = []
+    lineSites = new Map()
+    lineFills = new Map()
+    textFacts = []
+    textFills = []
     const seen = new Set<string>()
     const slot = drugTxt(v)
     const uniq = (line: string) => {
@@ -1799,7 +2010,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       return true
     }
     const filled = (x: string) => !!x && !!x.trim()
-    const regionBlock = v.memos.map((m) => memoTextForFull(v, m)).filter(filled).map((b) => b.split('\n').filter(uniq).join('\n')).filter((x) => x.trim()).join('\n\n')
+    const regionBlock = v.memos.map((m) => blockText(v, m)).filter(filled).map((b) => b.split('\n').filter(uniq).join('\n')).filter((x) => x.trim()).join('\n\n')
     const rxB = rxLines(v).filter(filled).filter(uniq).join('\n')
     const iaB = iaLines(v).filter(filled).filter(uniq).join('\n')
     const noteB = noteLines(v).filter(filled).filter(uniq).join('\n')
@@ -1807,7 +2018,11 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const plan = drugPlan(v)
     const lines = [procB, iaB].filter(filled).join('\n\n').split('\n')
     const ranks = lines.map(rankOf)
-    const base = orderLines(placeDrugs(lines, plan), ranks)
+    const groups = placeDrugs(lines, plan)
+    const order = lineOrder(groups, ranks)
+    const base = order.flatMap((at) => groups[at]).join('\n')
+    /** base 줄마다의 원래 줄(줄 정보 claim-memo-tune design.md 3-3). 다음 단계(레벨 표기·좌우 표기)는 줄 수를 바꾸지 않는다 */
+    const sources = order.flatMap((at) => groups[at].map((_, index): LineSource => ({ from: lines[at], head: index === 0 })))
     // 빈칸 후보는 글의 줄 차례로(줄을 만든 차례는 시술·IA·메모 줄 차례와 다르다)
     const baseLines = base.split('\n')
     const holeAt = (hole: SiteHole) => {
@@ -1818,13 +2033,27 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     // 확인 표시 자리: [약 확인] → 놓을 줄이 없던 약 → [코드 확인]. 사유 문장은 그 뒤다
     const checks = [...plan.checks, ...unplacedChecks(v, plan), ...codeChecks(v, lines.some((line) => procOut.has(line)))]
     const pl = patientLines(v)
-    const body = formatLevels(base)
+    const body = TPL.levelTight === true ? tightLevels(formatLevels(base)) : formatLevels(base)
     if (String(TPL.sentence || '').trim()) {
-      return gapify([styleSides(sentenceMemo(v, body, [])), ...checks, ...pl].filter((x) => String(x).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n'))
+      const sentence = gapify([styleSides(sentenceMemo(v, body, [])), ...checks, ...pl].filter((x) => String(x).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n'))
+      // 문장 모드는 줄 정보가 없다(진료 전체로 본다, AC-9405.3)
+      noteFacts(v, sentence, null)
+      return sentence
     }
     const styled = [styleSides(body), ...checks].filter(Boolean).join('\n')
     const memo = pl.length ? `${styled}\n\n${pl.join('\n')}` : styled
-    return gapify(TPL.lineJoin === 'oneLine' ? oneLineMemo(memo) : memo)
+    const out = gapify(TPL.lineJoin === 'oneLine' ? oneLineMemo(memo) : memo)
+    // 확인 표시·사유·빈 줄은 출처가 없다. 한 줄 모드는 줄 정보가 없다(AC-9405.3)
+    const head = styled ? [...(body ? sources : []), ...checks.map(() => NO_SOURCE)] : [NO_SOURCE]
+    noteFacts(v, out, TPL.lineJoin === 'oneLine' ? null : pl.length ? [...head, NO_SOURCE, ...pl.map(() => NO_SOURCE)] : head)
+    return out
+  }
+  /** fullText의 부위 묶음 글. 그 묶음 줄의 부위 키는 묶음 부위다(목+어깨 묶음은 둘, design.md 3-3). 학습 부위가 아닌 묶음(부위 모름)은 줄 글의 부위로 둔다 */
+  function blockText(v: MemoVisit, m: MemoParts): string {
+    const out = memoTextForFull(v, m)
+    const rgs = (m.sub ? m.sub.map((x) => x.rg) : [m.rg]).filter((rg) => REGION_KEYS.has(rg))
+    if (rgs.length) for (const line of out.split('\n')) siteLine(line, rgs)
+    return out
   }
 
   /** 원본 fullText: 비트에 들어가는 글(AC-014.5). 분석하지 않은 Visit이면 그 진료만 분석한다(내원 간격은 analyzeMonth로만 계산된다) */
@@ -1835,6 +2064,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     FILL_VISIT = v
     const done = (out: string) => {
       lastSiteHoles = siteHoles.map((hole) => ({ code: hole.code, choices: [...hole.choices] }))
+      lastFacts = textFacts
+      lastFills = textFills
       return out
     }
     try {
@@ -1860,6 +2091,21 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   function siteChoices(visit: Visit | MemoVisit): SiteChoice[] {
     fullText(visit)
     return lastSiteHoles.map((hole) => ({ code: hole.code, choices: [...hole.choices] }))
+  }
+
+  /**
+   * 줄 정보(claim-memo-tune REQ-9405, design.md 3-3): 그 진료 fullText를 만들어 마지막 글의 빈 줄 아닌 줄마다 글 차례로 { 줄 글, 그 줄의 처방 코드(대문자), 부위 키 }.
+   * 문장 모드·한 줄 모드거나 줄을 따라가지 못하면 빈 목록(진료 전체로 본다). 메모 글은 바뀌지 않는다
+   */
+  function lineFacts(visit: Visit | MemoVisit): LineFact[] {
+    fullText(visit)
+    return lastFacts.map((fact) => ({ line: fact.line, codes: [...fact.codes], regions: [...fact.regions] }))
+  }
+
+  /** 지난 메모로 채운 연골주사 줄(REQ-9410, siteChoices와 같은 꼴): 그 진료 fullText를 만들어 마지막 글의 { 줄 글, 지난 메모 날짜, 채운 칸 } */
+  function prevFills(visit: Visit | MemoVisit): PrevFill[] {
+    fullText(visit)
+    return lastFills.map((fill) => ({ line: fill.line, date: fill.date, fields: [...fill.fields] }))
   }
 
   /** 원본 savedMemoMissing: 고친 메모에 없는 사유 문장을 돌려준다. 고친 메모는 건드리지 않는다(AC-014.4) */
@@ -1898,6 +2144,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     procKeys,
     tsHoleChoices,
     siteChoices,
+    lineFacts,
+    prevFills,
   }
 }
 
