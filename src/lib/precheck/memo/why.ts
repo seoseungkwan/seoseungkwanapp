@@ -52,8 +52,10 @@ export function fieldPlace(field: string): FieldPlace | null {
 
 /** 줄 출처: 학습 · 병원 문구 칸 · 모름 */
 export type WhySource = { kind: 'learn'; id: string; name: string } | { kind: 'field'; tab: PhraseTab; tabLabel: string; field: string; label: string } | { kind: 'none' }
-/** 메모 줄 하나의 출처와, 그 줄의 처방 코드·차트 줄(찾으면) */
-export type WhyLine = { line: string; source: WhySource; codes: string[]; chart: string | null }
+/** 지난 메모로 채운 줄 하나(엔진 prevFills, claim-memo-tune design.md 3-4): 그 줄 글·지난 메모 날짜(YYYY-MM-DD)·채운 칸(좌우·부위·회차) */
+export type WhyFill = { line: string; date: string; fields: readonly string[] }
+/** 메모 줄 하나의 출처와, 그 줄의 처방 코드·차트 줄(찾으면). filled는 지난 메모로 채운 줄에만 있다(claim-memo-tune AC-9410.5) */
+export type WhyLine = { line: string; source: WhySource; codes: string[]; chart: string | null; filled?: { date: string; fields: string[] } | null }
 
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const named = (line: string, name: string) => new RegExp(`(^|[^A-Za-z0-9가-힣])${escape(name)}(?![A-Za-z0-9가-힣])`, 'i').test(line)
@@ -63,9 +65,16 @@ const named = (line: string, name: string) => new RegExp(`(^|[^A-Za-z0-9가-힣]
  * 그 밖은 줄을 만드는 칸(TPL 글 칸 → 시술 이름별 → 부위별 → 그 진료 처방의 코드별 메모 문구)마다 틀을 만들어 줄 앞 표시를 뗀 줄 전체가 맞는 칸 가운데
  * 고정 글자가 가장 긴 칸, 같으면 앞 칸이다. 틀의 {항목}은 빈 값도 되는 아무 글(.*?)이고 고정 멘트 {항목}은 그 글, 빈칸은 \s*다.
  * 고정 글자가 없는 틀({시술}만)은 그 줄에 그 진료의 시술 이름이 있을 때만 맞는다. 못 찾으면 { kind: 'none' }.
- * codes = 그 진료 처방 가운데 이름(n·templateKey)이 줄에 든 코드, chart = 그 이름이 든 첫 차트 줄 → 줄과 같은 부위의 첫 차트 줄 → null
+ * codes = 그 진료 처방 가운데 이름(n·templateKey)이 줄에 든 코드, chart = 그 이름이 든 첫 차트 줄 → 줄과 같은 부위의 첫 차트 줄 → null.
+ * filled(지난 메모로 채운 줄)를 주면 같은 글 줄에 filled(날짜·채운 칸)를 붙인다. 채운 줄이 아니면 칸이 없다
  */
-export function explainLines(text: string, used: { id: string; name: string; line: string }[], visit: Pick<Visit, 'rx' | 'lines'>, phrases: Phrases): WhyLine[] {
+export function explainLines(
+  text: string,
+  used: { id: string; name: string; line: string }[],
+  visit: Pick<Visit, 'rx' | 'lines'>,
+  phrases: Phrases,
+  filled: readonly WhyFill[] = [],
+): WhyLine[] {
   const T = phrases.TPL
   const deleted = new Set(phrases.CODEMAP_DEL)
   const rowOf = (code: string): MemoCode | null => {
@@ -109,8 +118,10 @@ export function explainLines(text: string, used: { id: string; name: string; lin
       const names = codes.flatMap((code) => namesOf(rowOf(code)))
       const region = regionOf(body)
       const chart = visit.lines.find((row) => names.some((name) => named(row, name))) ?? (region ? visit.lines.find((row) => regionOf(row) === region) : undefined) ?? null
+      const fill = filled.find((row) => row.line.trim() === line.trim())
+      const fillPart = fill ? { filled: { date: fill.date, fields: [...fill.fields] } } : {}
       const learned = used.find((row) => row.line.trim() === line.trim())
-      if (learned) return { line, source: { kind: 'learn', id: learned.id, name: learned.name }, codes, chart }
+      if (learned) return { line, source: { kind: 'learn', id: learned.id, name: learned.name }, codes, chart, ...fillPart }
       let best: { field: string; count: number } | null = null
       for (const pattern of patterns) {
         if ((pattern.count === 0 && !procNamed) || !pattern.re.test(body)) continue
@@ -118,6 +129,6 @@ export function explainLines(text: string, used: { id: string; name: string; lin
       }
       const at = best ? fieldPlace(best.field) : null
       const source: WhySource = best && at ? { kind: 'field', tab: at.tab, tabLabel: at.tabLabel, field: best.field, label: at.label } : { kind: 'none' }
-      return { line, source, codes, chart }
+      return { line, source, codes, chart, ...fillPart }
     })
 }

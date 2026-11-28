@@ -1,9 +1,10 @@
+import { diffDays, isYmd } from '@/lib/analytics/dates'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
-import { LEARN_KINDS_MAX, LEARN_MAX, PHRASES_MAX_CHARS } from './phrases'
-import type { LearnKind, LearnRule, LearnWhen, Phrases, PhraseTemplates } from './types'
+import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
+import type { LearnKind, LearnRule, LearnWhen, LineFact, Phrases, PhraseTemplates } from './types'
 
-// 청구 메모 학습(specs/claim-learn design.md 2~5절). 순수 함수만 있다 [환자 자료 구역]
+// 청구 메모 학습(specs/claim-learn design.md 2~5절, specs/claim-memo-tune design.md 4절). 순수 함수만 있다 [환자 자료 구역]
 // 학습은 엔진 글(createMemoEngine().fullText) 위에 덧씌운다: 엔진은 바꾸지 않아 학습이 없으면 메모 글은 한 글자도 같다.
 // 줄 틀 = 엔진 줄의 좌우·레벨·부위 글자를 {좌우}·{레벨}·{부위}로 바꾼 것. 다음 진료의 엔진 줄이 틀과 줄 전체로 맞으면 그 줄에 학습을 쓴다
 
@@ -14,11 +15,15 @@ export type Slots = Partial<Record<SlotKey, string>>
 export type SlotWords = { side: string[]; site: string[]; mark: string }
 /** 학습 문장에 {} 없이 남은 그 칸 글자('글자 그대로' 안내, AC-9301.4) */
 export type LiteralSlot = { word: string; slot: SlotKey }
-/** 덧씌울 때 보는 그 진료의 값(Worker가 만든다). codes는 그 진료의 모든 처방 코드 */
-export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords }
+/**
+ * 덧씌울 때 보는 그 진료의 값(Worker가 만든다). codes는 그 진료의 모든 처방 코드.
+ * facts = 엔진 글의 빈 줄 아닌 줄마다 줄 정보(엔진 lineFacts, when.line 학습이 본다. 없거나 줄 수가 다르면 진료 전체로 본다, claim-memo-tune REQ-9405),
+ * today = 오늘(한국 날짜, 있으면 90일 쉬는 학습을 쓰지 않는다, REQ-9406)
+ */
+export type LearnContext = { codes: ReadonlySet<string>; regions: ReadonlySet<string>; chartText: string; doctors: readonly string[]; words: SlotWords; facts?: readonly LineFact[]; today?: string }
 /** 엔진 글과 고친 글의 줄 차이 하나. before = 엔진 글에서 그 자리 바로 앞 줄(없으면 '') */
 export type LineDiff = { kind: LearnKind; old: string; new: string; before: string }
-export type StyleField = 'sideStyle' | 'siteNames' | 'fixedPhrases' | 'levelSep'
+export type StyleField = 'sideStyle' | 'siteNames' | 'fixedPhrases' | 'levelSep' | 'levelTight'
 /** 모든 메모에 해당하는 모양 고침(AC-9303.1). label은 notes '전체에 적용'의 칸 이름, patch는 설정에 얹을 값 */
 export type StyleChange = { field: StyleField; label: string; from: string; to: string; patch: Partial<Phrases> }
 /** 보이는 메모 줄 하나(design.md 5-1절): 바탕 엔진 줄(학습이 더한 줄이면 null)과 그 줄을 만든 학습 번호(없으면 null) */
@@ -26,10 +31,16 @@ export type LineOrigin = { line: string; engine: string | null; rule: string | n
 /** 저절로 학습이 만든 학습: 번호·만든 날은 화면이 붙인다(saveLearned) */
 export type AutoRule = Omit<LearnRule, 'id' | 'made'>
 /**
- * 학습 창·저절로 학습의 줄 하나(design.md 5·5-1절). kind는 만들 학습의 할 일(학습이 더한 줄을 고치면 add), from·to·after는 학습 칸 값,
- * update는 같은 줄 틀·같은 조건으로 바꿀 학습 번호(새로 더하면 null), skip은 학습하지 않는 까닭(hole 빈칸 채움 · style 모양 고침 · personal 개인정보 · empty 줄 틀이 없거나 길이 넘침), style은 모양 고침
+ * 학습하지 않는 까닭(claim-memo-tune design.md 4-1, 이 차례로 처음 걸린 것): hole 빈칸 표시 줄 · space 빈칸 수만 다름 · style 모양 고침 · revert 학습 줄을 엔진 줄로 되돌림 ·
+ * value 값(좌우·레벨·부위)만 고침 · many 엔진 줄에 같은 칸 값이 둘 이상 · drug 그 진료 약 이름을 넣음 · personal 개인정보 · empty 줄 틀이 없거나 길이 넘침
  */
-export type LearnDraftLine = LineDiff & { from: string; to: string; after: string; update: string | null; skip: 'hole' | 'style' | 'personal' | 'empty' | null; style: StyleChange | null }
+export type LearnSkip = 'hole' | 'space' | 'style' | 'revert' | 'value' | 'many' | 'drug' | 'personal' | 'empty'
+/**
+ * 학습 창·저절로 학습의 줄 하나(design.md 5·5-1절). kind는 만들 학습의 할 일(학습이 더한 줄을 고치면 add), from·to·after는 학습 칸 값,
+ * skip은 학습하지 않는 까닭, style은 모양 고침, miss는 이 줄 고침으로 잇달아 고침이 느는 학습 번호(claim-memo-tune design.md 4-1, 없으면 null).
+ * update는 claim-memo-tune부터 늘 null이다(같은 줄 틀 학습 바꾸기는 저장 쪽 승격이 한다). 칸은 학습 창이 아직 읽어 남겨 둔다
+ */
+export type LearnDraftLine = LineDiff & { from: string; to: string; after: string; update: string | null; skip: LearnSkip | null; style: StyleChange | null; miss?: string | null }
 
 // ── 바뀌는 칸 글자 ─────────────
 
@@ -40,6 +51,11 @@ const PLAIN_SIDES: Record<string, string> = { rt: 'Rt', lt: 'Lt', both: 'both' }
 const styleOf = (tpl: PhraseTemplates) => (typeof tpl.sideStyle === 'string' && Object.hasOwn(SIDE_STYLES, tpl.sideStyle) ? tpl.sideStyle : null)
 const siteNamesOf = (tpl: PhraseTemplates): Readonly<Record<string, string>> => (tpl.siteNames && typeof tpl.siteNames === 'object' ? tpl.siteNames : SITE_FALLBACK)
 const fixedOf = (tpl: PhraseTemplates) => (Array.isArray(tpl.fixedPhrases) ? tpl.fixedPhrases : FIXED_FALLBACK)
+/** 부위 글자와 그 부위 키: 병원 부위 영어 표기(없으면 기본)·영어 부위 이름·한글 부위 이름. 한 글자 표기(L·C)는 뺀다 */
+const sitePairs = (tpl: PhraseTemplates): [string, string][] =>
+  [...Object.entries(siteNamesOf(tpl)), ...Object.entries(RG_EN), ...REGION.map(([key, ko]): [string, string] => [key, ko])]
+    .map(([key, word]): [string, string] => [key, String(word ?? '').trim()])
+    .filter(([, word]) => word.length >= 2)
 
 /**
  * 바뀌는 칸 글자(design.md 3절). 좌우 = Rt·Lt·both·우측·좌측·양측·Right·Left·Both + 병원 좌우 표기.
@@ -49,7 +65,7 @@ export function slotWords(phrases: Phrases): SlotWords {
   const tpl = phrases.TPL
   const style = styleOf(tpl)
   const side = [...new Set([...BASE_SIDES, ...(style ? Object.values(SIDE_STYLES[style]) : [])])]
-  const site = [...new Set([...Object.values(siteNamesOf(tpl)), ...Object.values(RG_EN), ...REGION.map(([, ko]) => ko)].map((word) => String(word ?? '').trim()).filter((word) => word.length >= 2))]
+  const site = [...new Set(sitePairs(tpl).map(([, word]) => word))]
   return { side, site, mark: (tpl.mark == null ? '◈' : String(tpl.mark)).trim() }
 }
 
@@ -148,15 +164,40 @@ export function whenCount(when: LearnWhen): number {
   return when.codes.length + when.regions.length + when.chartWords.length + when.withCodes.length + (when.doctors.length ? 1 : 0)
 }
 
-function whenMet(when: LearnWhen, ctx: LearnContext, codes: ReadonlySet<string>, chart: string): boolean {
-  const has = (code: string) => codes.has(code.toUpperCase())
+/**
+ * 켠 조건이 모두 맞는가(AC-9302.3). fact를 주면(when.line 학습, claim-memo-tune AC-9405.2) 처방 코드·부위는 그 줄의 줄 정보로 보고,
+ * 함께 한 시술·차트 말·원장님은 늘 진료 전체로 본다
+ */
+function whenMet(when: LearnWhen, ctx: LearnContext, codes: ReadonlySet<string>, chart: string, fact: LineFact | null = null): boolean {
+  const own = fact ? new Set(fact.codes.map((code) => code.toUpperCase())) : codes
+  const regions: ReadonlySet<string> = fact ? new Set(fact.regions) : ctx.regions
   return (
-    when.codes.every(has) &&
-    when.withCodes.every(has) &&
-    when.regions.every((region) => ctx.regions.has(region)) &&
+    when.codes.every((code) => own.has(code.toUpperCase())) &&
+    when.withCodes.every((code) => codes.has(code.toUpperCase())) &&
+    when.regions.every((region) => regions.has(region)) &&
     when.chartWords.every((word) => chart.includes(squash(word))) &&
     (!when.doctors.length || when.doctors.some((doctor) => ctx.doctors.includes(doctor)))
   )
+}
+
+/** 쉬는 날 수(REQ-9406): 마지막 쓴 날(없으면 만든 날)에서 이보다 많이 지나면 쉰다 */
+export const RESTING_DAYS = 90
+
+/** 쉬는 학습인가(claim-memo-tune AC-9406.4): 마지막 쓴 날(없으면 만든 날)이 오늘보다 90일 넘게 전. 날짜 모양이 아니면 쉬지 않는다 */
+export function resting(rule: Pick<LearnRule, 'made' | 'used'>, today: string): boolean {
+  const since = rule.used ?? rule.made
+  return isYmd(since) && isYmd(today) && diffDays(since, today) > RESTING_DAYS
+}
+
+/** 글 줄마다 줄 정보: 빈 줄 아닌 줄과 facts가 차례로 하나씩이고 그 줄 글이 같을 때만. 아니면 null(진료 전체로 본다, design.md 3-3·10절) */
+function factsOfLines(lines: readonly string[], facts: readonly LineFact[] | undefined): (LineFact | null)[] {
+  const out: (LineFact | null)[] = lines.map(() => null)
+  const filled = lines.flatMap((line, at) => (line.trim() ? [at] : []))
+  if (!facts?.length || facts.length !== filled.length) return out
+  filled.forEach((at, k) => {
+    if (facts[k].line.trim() === lines[at].trim()) out[at] = facts[k]
+  })
+  return out
 }
 
 type Live = { rule: LearnRule; index: number; count: number }
@@ -165,6 +206,7 @@ const ahead = (a: Live, b: Live) => a.count > b.count || (a.count === b.count &&
 
 /**
  * 엔진 글 위에 학습을 덧씌운다(AC-9302.1~.4). 켜져 있고 켠 조건이 모두 맞는 학습만 쓴다(켠 조건이 없는 학습은 쓰지 않는다).
+ * ctx.today가 있으면 90일 쉬는 학습도 쓰지 않는다(claim-memo-tune AC-9406.4). when.line 학습은 처방 코드·부위를 그 줄(더함은 앞 줄)의 줄 정보로 본다(AC-9405.2).
  * 줄마다 맞는 줄 바꿈·줄 뺌 가운데 하나, 줄 더함은 앞 줄 틀과 맞는 첫 엔진 줄 바로 뒤(없으면 끝, 같은 글 줄이 있으면 더하지 않음).
  * 한 줄 모드(lineJoin 'oneLine')는 글 전체가 한 줄이고 줄 바꿈만 쓴다. used = 쓰인 학습 번호(쓴 차례, 겹침 없음).
  * 다섯째 값 'origins'를 주면 보이는 줄마다 바탕 엔진 줄·쓴 학습(origins, design.md 5-1절)도 준다. 주지 않으면 지금처럼 {text, used}뿐이다
@@ -179,13 +221,20 @@ export function applyLearned(text: string, rules: readonly LearnRule[], ctx: Lea
 function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, lineJoin: string | undefined): { text: string; used: string[]; origins: LineOrigin[] } {
   const codes = new Set([...ctx.codes].map((code) => code.toUpperCase()))
   const chart = squash(ctx.chartText)
-  const live = rules.map((rule, index) => ({ rule, index, count: whenCount(rule.when) })).filter(({ rule, count }) => rule.on && count > 0 && whenMet(rule.when, ctx, codes, chart))
+  const today = ctx.today
+  // 줄 조건 학습(when.line)은 줄마다 보므로 여기서는 거르지 않는다
+  const live = rules
+    .map((rule, index) => ({ rule, index, count: whenCount(rule.when) }))
+    .filter(({ rule, count }) => rule.on && count > 0 && !(today && resting(rule, today)) && (rule.when.line || whenMet(rule.when, ctx, codes, chart)))
   const oneLine = lineJoin === 'oneLine'
   const lines = oneLine ? [text] : text.split('\n')
   const plain = (line: string): LineOrigin => ({ line, engine: line, rule: null })
   if (!live.length) return { text, used: [], origins: lines.map(plain) }
   const words = ctx.words
   const parts = lines.map((line) => splitMark(line, words.mark))
+  const factAt = oneLine ? lines.map(() => null) : factsOfLines(lines, ctx.facts)
+  /** 그 줄(at, null = 줄 없음)에서 조건이 맞는가: 줄 조건 학습만 그 줄 정보로 보고, 줄 정보가 없으면 진료 전체로 본다 */
+  const metAt = ({ rule }: Live, at: number | null) => !rule.when.line || whenMet(rule.when, ctx, codes, chart, at === null ? null : factAt[at])
   const swaps = live.filter(({ rule }) => rule.kind === 'replace' || (!oneLine && rule.kind === 'remove'))
   const adds = oneLine ? [] : live.filter(({ rule }) => rule.kind === 'add')
   const used: string[] = []
@@ -199,7 +248,7 @@ function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, l
     let best: { live: Live; slots: Slots } | null = null
     for (const entry of swaps) {
       const slots = matchPattern(entry.rule.from, body, words)
-      if (slots && (!best || ahead(entry, best.live))) best = { live: entry, slots }
+      if (slots && (!best || ahead(entry, best.live)) && metAt(entry, i)) best = { live: entry, slots }
     }
     if (!best) return [plain(line)]
     noteUsed(best.live.rule.id)
@@ -210,15 +259,21 @@ function overlay(text: string, rules: readonly LearnRule[], ctx: LearnContext, l
   const tails = lines.map((): LineOrigin[] => [])
   const end: LineOrigin[] = []
   const key = (line: string) => splitMark(line, words.mark).body.replace(/\s+/g, ' ')
-  for (const { rule } of adds) {
+  for (const entry of adds) {
+    const { rule } = entry
     let at = -1
     let slots: Slots = {}
+    let anchored = false
     if (rule.after.trim()) {
       for (let i = 0; i < parts.length && at < 0; i++) {
         const found = parts[i].body ? matchPattern(rule.after, parts[i].body, words) : null
-        if (found) [at, slots] = [i, found]
+        if (!found) continue
+        anchored = true
+        if (metAt(entry, i)) [at, slots] = [i, found]
       }
     }
+    // 앞 줄 틀과 맞는 줄이 있었지만 그 줄 조건이 안 맞으면 더하지 않는다. 앞 줄이 없으면 진료 전체로 보고 끝에 더한다
+    if (at < 0 && (anchored || !metAt(entry, null))) continue
     const line = fillTemplate(rule.to.trim(), slots)
     const mine = key(line)
     if (!mine || [...out.flat(), ...tails.flat(), ...end].some((other) => key(other.line) === mine)) continue
@@ -317,14 +372,16 @@ function sideChange(old: string, next: string, tpl: PhraseTemplates): StyleChang
   return null
 }
 
-/** 부위 영어 표기: 옛 줄의 표기 하나를 다른 글로 모두 바꾸면 새 줄이 되는가 */
+/** 부위 영어 표기: 옛 줄의 표기 하나를 다른 글로 모두 바꾸면 새 줄이 되는가. 다른 부위의 글자로 바꾼 것은 값 고침이다(claim-memo-tune AC-9404.1) */
 function siteChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | null {
   const names = siteNamesOf(tpl)
+  const pairs = sitePairs(tpl)
+  const otherSite = (word: string, key: string) => pairs.some(([at, site]) => site === word && at !== key) && !pairs.some(([at, site]) => site === word && at === key)
   for (const [key, value] of Object.entries(names)) {
     const from = String(value ?? '').trim()
     if (from.length < 2) continue
     const to = solve(old, next, new RegExp(wordsOf([from])))
-    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40)) return { field: 'siteNames', label: '부위 표기', from, to, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
+    if (to !== null && to !== from && to === to.trim() && oneLineText(to, 40) && !otherSite(to, key)) return { field: 'siteNames', label: '부위 표기', from, to, patch: { TPL: { ...tpl, siteNames: { ...names, [key]: to } } } }
   }
   return null
 }
@@ -388,8 +445,27 @@ function levelChange(old: string, next: string, tpl: PhraseTemplates): StyleChan
   return null
 }
 
+/** 척추 글자 뒤 빈칸(L 4·C 5): 엔진 tightLevels가 떼는 자리와 같은 모양(claim-memo-tune design.md 3-2) */
+const LOOSE_HEAD = /(?<![A-Za-z0-9])([CTL])[ \t]+(?=\d)/g
+/** 띄운 머리로 시작하는 레벨 목록(L 4,5,6) */
+const LOOSE_LEVEL = /(?<![A-Za-z0-9])[CTL][ \t]+\d+(?:[ \t]*[,/~-][ \t]*(?:[CTLS][ \t]*)?\d+)*/
+const tighten = (value: string) => value.replace(LOOSE_HEAD, '$1')
+
 /**
- * 바꾼 줄이 엔진 줄과 '알아보는 모양 고침' 하나만 다른가(design.md 5절): 좌우 표기 → 부위 영어 표기 → 고정 문구 → 레벨 사이 글자 차례로 보고 첫 것.
+ * 레벨 글자 띄어쓰기(claim-memo-tune AC-9402.3): 칸 끔에서 척추 글자 뒤 빈칸만 뺀 고침이면 켬을, 칸 켬에서 그 빈칸만 넣은 고침이면 끔을 묻는다.
+ * from·to는 옛 줄·새 줄의 첫 레벨 목록(L 4,5,6 → L4,5,6)
+ */
+function levelTightChange(old: string, next: string, tpl: PhraseTemplates): StyleChange | null {
+  const on = tpl.levelTight === true
+  const [loose, tight] = on ? [next, old] : [old, next]
+  const found = LOOSE_LEVEL.exec(loose)
+  if (!found || tighten(loose) !== tight) return null
+  const [from, to] = on ? [tighten(found[0]), found[0]] : [found[0], tighten(found[0])]
+  return { field: 'levelTight', label: '레벨 글자 띄어쓰기', from, to, patch: { TPL: { ...tpl, levelTight: !on } } }
+}
+
+/**
+ * 바꾼 줄이 엔진 줄과 '알아보는 모양 고침' 하나만 다른가(design.md 5절): 좌우 표기 → 부위 영어 표기 → 고정 문구 → 레벨 사이 글자 → 레벨 글자 띄어쓰기(claim-memo-tune) 차례로 보고 첫 것.
  * 그 설정 칸만 바꿔 옛 줄에 대 보면 새 줄과 한 글자도 같아야 한다. 아니면 null(묻지 않는다, AC-9303.3). 받은 설정은 고치지 않는다
  */
 export function styleChange(old: string, next: string, phrases: Phrases): StyleChange | null {
@@ -397,7 +473,7 @@ export function styleChange(old: string, next: string, phrases: Phrases): StyleC
   const b = next.trim()
   if (a === b) return null
   const tpl = phrases.TPL
-  return sideChange(a, b, tpl) ?? siteChange(a, b, tpl) ?? fixedChange(a, b, tpl) ?? levelChange(a, b, tpl)
+  return sideChange(a, b, tpl) ?? siteChange(a, b, tpl) ?? fixedChange(a, b, tpl) ?? levelChange(a, b, tpl) ?? levelTightChange(a, b, tpl)
 }
 
 // ── 저절로 학습(design.md 5-1절, AC-9301.1) ─────────────
@@ -409,8 +485,10 @@ const REGION_SHORT: Readonly<Record<string, string>> = { shoulder: '어깨', cer
 export const regionLabel = (key: string): string => REGION_SHORT[key] ?? key
 const NAME_MAX = 40
 const LINE_MAX = 300
-/** 빈칸 표시 [… 확인](AC-9301.1·AC-9307.1) */
+/** 빈칸 표시 [… 확인](AC-9301.1·AC-9307.1). 빈칸 수(holeCount)는 화면·Worker의 빈칸 단추와 같은 이 모양으로 센다 */
 const HOLE = /\[[^\]]*확인\]/
+/** 학습하지 않는 빈칸 표시 줄: [… 확인]과 [약 확인: 이름]·[코드 확인: 이름]처럼 확인 뒤에 글이 있는 것(엔진 unfinished와 같은 넓이, claim-memo-tune AC-9404.4) */
+const HOLE_LINE = /\[[^\]\n]*확인[^\]\n]*\]/
 
 /** 조건 이름(처음 학습 이름, AC-9304.1): 처방 코드 · 부위. 40자까지 */
 export function learnName(when: LearnWhen): string {
@@ -418,13 +496,15 @@ export function learnName(when: LearnWhen): string {
   return name.slice(0, NAME_MAX).trim() || '학습'
 }
 
-/** 두 조건이 같은가: 칸마다 같은 글 모음(차례·겹침 무시, 처방 코드는 대소문자 무시) */
+/** 두 조건이 같은가: 칸마다 같은 글 모음(차례·겹침 무시, 처방 코드는 대소문자 무시)이고 그 줄에서 보기(line)도 같다(claim-memo-tune AC-9405.2) */
 export function sameWhen(a: LearnWhen, b: LearnWhen): boolean {
   const same = (x: readonly string[], y: readonly string[], fold = false) => {
     const norm = (list: readonly string[]) => [...new Set(list.map((item) => (fold ? item.toUpperCase() : item)))].sort().join('\u0000')
     return norm(x) === norm(y)
   }
-  return same(a.codes, b.codes, true) && same(a.withCodes, b.withCodes, true) && same(a.regions, b.regions) && same(a.chartWords, b.chartWords) && same(a.doctors, b.doctors)
+  return (
+    same(a.codes, b.codes, true) && same(a.withCodes, b.withCodes, true) && same(a.regions, b.regions) && same(a.chartWords, b.chartWords) && same(a.doctors, b.doctors) && !a.line === !b.line
+  )
 }
 
 /** 줄의 바뀌는 칸 값: 줄 앞 표시를 뗀 몸에서 처음 나온 레벨·좌우·부위 글자(저절로 학습의 slotsOf) */
@@ -451,27 +531,51 @@ export type AutoLearnInput = {
   origins: readonly LineOrigin[]
   /** 사람이 고친 글 */
   edited: string
-  /** 그 진료의 조건: 처방 코드(시술 코드) + 부위, 나머지 칸은 비움 */
+  /** 그 진료의 조건: 처방 코드(시술 코드) + 부위, 나머지 칸은 비움. 줄 정보가 없는 줄의 조건이다 */
   when: LearnWhen
   /** 엔진 줄의 바뀌는 칸 값 */
   slotsOf(engineLine: string): Slots
   words: SlotWords
   phrases: Phrases
-  /** 지금 병원 문구의 학습(바꾸기를 찾는다) */
+  /** 지금 병원 문구의 학습(학습이 쓴 줄을 찾는다) */
   rules: readonly LearnRule[]
   /** 그 진료의 환자 이름·차트번호 */
   forbidden: readonly string[]
+  /** 엔진 글의 줄 정보(엔진 lineFacts, claim-memo-tune design.md 3-3). 없거나 비면 조건은 진료 전체(when)다 */
+  facts?: readonly LineFact[]
+  /** 그 진료 약 이름·표기(넣으면 학습하지 않는다, AC-9404.4) */
+  drugs?: readonly string[]
+  /** 보이던 글에 쓰인 학습 번호(덧씌우기의 used). 줄 뺌 학습이 뺀 줄을 다시 넣었는지 본다(AC-9406.1) */
+  used?: readonly string[]
 }
 
 /** 한 줄 학습 칸으로 쓸 수 있는 글인가(phrases.ts 검사와 같게: 줄바꿈·탭·제어문자 없이 300자까지) */
 const fitsLine = (value: string) => value.length <= LINE_MAX && !/[\u0000-\u001f]/.test(value)
+/** 빈칸 여럿을 하나로 모은 글(AC-9404.2) */
+const spaced = (value: string) => value.replace(/\s+/g, ' ').trim()
+
+/** 줄에 같은 칸(좌우·레벨·부위) 글자가 둘 이상인가(AC-9404.3): 틀은 칸마다 첫 값만 잡아 둘째 값이 글자 그대로 남는다 */
+function manySlots(line: string, words: SlotWords): boolean {
+  const seen = new Set<SlotKey>()
+  for (const found of splitMark(line, words.mark).body.matchAll(scanOf(words))) {
+    const kind = slotOf(found[1], found[2])
+    if (seen.has(kind)) return true
+    seen.add(kind)
+  }
+  return false
+}
+
+/** 줄 하나의 셈: 학습 창에 보이는 줄(line), 조건(줄 정보)을 찾을 바탕 엔진 줄(base, 없으면 ''), 사람이 한 줄 고침(diff) */
+type Draft = { line: LearnDraftLine; base: string; diff: LineDiff }
 
 /**
- * 보이던 글과 고친 글의 줄 차이마다 만들 학습(design.md 5-1절 규칙). autoLearn과 학습 창 재료(learnDraft)가 함께 쓴다.
+ * 보이던 글과 고친 글의 줄 차이마다 만들 학습(design.md 5-1절 규칙, claim-memo-tune design.md 4-1). autoLearn과 학습 창 재료(learnDraft)가 함께 쓴다.
  * 줄마다 origins로 바탕 엔진 줄을 찾는다: 바꿈·뺌의 from = 엔진 줄의 틀, 더함의 after = 앞 줄의 엔진 줄(또는 앞 줄)의 틀,
- * 문장 = 새 줄의 그 진료 값을 칸으로(더함은 앞 줄의 값). 학습이 쓴 줄을 고치면 같은 줄 틀·같은 조건의 그 학습을 바꾼다
+ * 문장 = 새 줄의 그 진료 값을 칸으로(더함은 앞 줄의 값). 학습하지 않는 까닭(skip)은 LearnSkip 차례로 처음 걸린 것이다.
+ * 학습이 쓴 줄을 값만이 아니게 바꾸거나 지우거나 엔진 줄로 되돌리면 miss = 그 학습(값·빈칸 수·모양·빈칸 채움·약 넣음은 세지 않는다),
+ * 쓰인 줄 뺌 학습이 뺀 줄을 다시 넣으면 miss = 그 학습. 그 줄 자체는 다른 줄처럼 후보가 될 수 있다
  */
-export function learnLines(input: AutoLearnInput): LearnDraftLine[] {
+function drafts(input: AutoLearnInput): Draft[] {
   const { words } = input
   const rows = input.origins.map((origin) => ({ origin, key: origin.line.trim() }))
   let cursor = 0
@@ -504,72 +608,121 @@ export function learnLines(input: AutoLearnInput): LearnDraftLine[] {
   }
   const ruleOf = (id: string | null) => (id ? (input.rules.find((rule) => rule.id === id) ?? null) : null)
   const baseOf = (origin: LineOrigin | null) => (origin ? (origin.engine ?? origin.line) : '')
+  const used = new Set(input.used ?? [])
+  const removers = input.rules.filter((rule) => rule.kind === 'remove' && used.has(rule.id))
+  const drugs = [...new Set((input.drugs ?? []).map((name) => squash(String(name ?? ''))).filter((name) => name.length >= 2))]
+  const newDrug = (old: string, next: string) => drugs.some((name) => squash(next).includes(name) && !squash(old).includes(name))
 
-  return diffLines(input.shown, input.edited).map((diff): LearnDraftLine => {
-    const line: LearnDraftLine = { ...diff, from: '', to: '', after: '', update: null, skip: null, style: null }
-    const skip = (why: NonNullable<LearnDraftLine['skip']>) => ({ ...line, skip: why })
+  return diffLines(input.shown, input.edited).map((diff): Draft => {
+    const line: LearnDraftLine = { ...diff, from: '', to: '', after: '', update: null, skip: null, style: null, miss: null }
+    let base = ''
+    const skip = (why: LearnSkip, patch: Partial<LearnDraftLine> = {}): Draft => ({ line: { ...line, skip: why, ...patch }, base, diff })
     if (diff.kind === 'add') {
-      const base = baseOf(anchorOf(diff.before))
+      base = baseOf(anchorOf(diff.before))
       line.after = base ? toPattern(base, words) : ''
       line.to = autoTemplate(diff.new, base ? input.slotsOf(base) : {}, words)
+      line.miss = removers.find((rule) => matchPattern(rule.from, diff.new, words))?.id ?? null
     } else {
       const origin = originOf(diff.old)
-      if (HOLE.test(diff.old)) return skip('hole')
-      if (diff.kind === 'replace') {
-        const style = styleChange(diff.old, diff.new, input.phrases)
-        if (style) return { ...line, skip: 'style', style }
-      }
       const rule = ruleOf(origin?.rule ?? null)
+      if (rule && diff.kind === 'remove') line.miss = rule.id
+      if (HOLE_LINE.test(diff.old)) return skip('hole')
+      if (diff.kind === 'replace') {
+        if (spaced(diff.old) === spaced(diff.new)) return skip('space')
+        // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
+        const style = styleChange(diff.old, diff.new, input.phrases)
+        if (style && !newDrug(diff.old, diff.new)) return skip('style', { style })
+        if (rule && origin?.engine != null && spaced(diff.new) === spaced(origin.engine)) return skip('revert', { miss: rule.id })
+        if (toPattern(diff.old, words) === toPattern(diff.new, words)) return skip('value')
+        if (rule) line.miss = rule.id
+      }
       if (origin?.engine != null) {
+        base = origin.engine
         line.from = toPattern(origin.engine, words)
-        if (diff.kind === 'replace') {
-          line.to = autoTemplate(splitMark(diff.new, words.mark).body, input.slotsOf(origin.engine), words)
-          if (rule && rule.kind === 'replace' && rule.from === line.from && sameWhen(rule.when, input.when)) line.update = rule.id
-        }
+        if (diff.kind === 'replace') line.to = autoTemplate(splitMark(diff.new, words.mark).body, input.slotsOf(origin.engine), words)
       } else if (diff.kind === 'replace' && rule?.kind === 'add') {
-        // 학습이 더한 줄을 고쳤다: 그 더함 학습의 문장(같은 조건이면 그 학습을 바꾼다)
+        // 학습이 더한 줄을 고쳤다: 그 더함 학습과 같은 앞 줄 틀의 더함(같은 조건이면 승격 때 그 학습 문장이 바뀐다)
         const previous = origin ? previousOf(origin) : null
-        Object.assign(line, { kind: 'add', after: rule.after, to: autoTemplate(diff.new, previous ? input.slotsOf(baseOf(previous)) : {}, words), update: sameWhen(rule.when, input.when) ? rule.id : null })
+        base = baseOf(previous)
+        Object.assign(line, { kind: 'add', after: rule.after, to: autoTemplate(diff.new, previous ? input.slotsOf(base) : {}, words) })
       } else {
         return skip('empty') // 바탕 엔진 줄이 없다: 만든 학습이 어느 진료에도 맞지 않는다
       }
     }
+    if (diff.kind === 'replace' && line.kind === 'replace' && manySlots(base, words)) return skip('many')
+    // 학습 줄에 약 이름만 넣은 것은 그 학습 탓이 아니라 잇달아 고침으로 세지 않는다(뺀 줄을 다시 넣은 것은 센다)
+    if (diff.kind !== 'remove' && newDrug(diff.old, diff.new)) return skip('drug', diff.kind === 'replace' ? { miss: null } : {})
     const fields = [line.from, line.to, line.after]
     if (fields.some((value) => personalHit(value, input.forbidden))) return skip('personal')
     const needs = line.kind === 'add' ? line.to.trim() : line.kind === 'remove' ? line.from.trim() : line.from.trim() && line.to.trim()
     if (!needs || !fields.every(fitsLine)) return skip('empty')
-    return line
+    return { line, base, diff }
   })
 }
 
+/** 학습 창·저절로 학습의 줄 차이마다 만들 학습(drafts의 줄) */
+export function learnLines(input: AutoLearnInput): LearnDraftLine[] {
+  return drafts(input).map((draft) => draft.line)
+}
+
+/** 후보·학습 조건(claim-memo-tune design.md 4-2): 바탕 엔진 줄의 줄 정보에 처방 코드·부위가 있으면 그것만(그 줄에서 본다), 없으면 진료 전체 */
+function lineWhen(base: string, input: AutoLearnInput): LearnWhen {
+  const fact = base ? input.facts?.find((row) => row.line.trim() === base.trim()) : undefined
+  const codes = [...new Set((fact?.codes ?? []).map((code) => code.toUpperCase()))]
+  const regions = [...new Set((fact?.regions ?? []).filter((key) => LEARN_REGIONS.includes(key)))]
+  if (codes.length || regions.length) return { codes, regions, chartWords: [], withCodes: [], doctors: [], line: true }
+  return { codes: [...input.when.codes], regions: [...input.when.regions], chartWords: [...input.when.chartWords], withCodes: [...input.when.withCodes], doctors: [...input.when.doctors] }
+}
+
+/** 띠 '줄 보기' 한 줄(AC-9408.1): 사람이 한 고침과 그 진료의 옛 줄·새 줄 글. 환자 글자가 있어 화면에만 둔다 */
+export type LearnLine = { kind: LearnKind; old: string; new: string }
 /**
- * 저절로 학습(design.md 5-1절, AC-9301.1·AC-9301.5·AC-9303.1). 보이던 글과 고친 글의 줄마다 learnLines로 학습을 만든다:
- * 빈칸을 채운 줄은 건너뛰고, 모양 고침은 style, 개인정보 줄은 세기만(personal), 학습이 쓴 줄을 고치면 update(남은 확인 3은 저장 함수가), 나머지는 add.
- * 조건이 하나도 없으면(시술 코드·부위 없음) 학습하지 않는다. 받은 값은 고치지 않는다
+ * 저절로 학습 결과(claim-memo-tune design.md 4-2). seen = 후보로 볼 줄 고침(번호·날짜 없음, 저장 쪽이 후보·승격을 정한다), misses = 잇달아 고침이 느는 학습(겹침 없음),
+ * style = 모양 고침 물음, personal = 개인정보라 학습하지 않은 줄 수, valueOnly = 값만·두 값·약 넣음으로 학습하지 않은 줄 수, lines = seen마다 띠 '줄 보기'.
+ * add·update는 지금 Worker·화면(claim-learn)이 읽는 옛 칸이다: add = seen과 같고 update는 늘 비었다. Worker·화면이 새 칸으로 옮기면 지운다
  */
-export function autoLearn(input: AutoLearnInput): { add: AutoRule[]; update: { id: string; to: string }[]; style: StyleChange[]; personal: number } {
-  const lines = learnLines(input)
+export type AutoLearn = { seen: AutoRule[]; misses: string[]; style: StyleChange[]; personal: number; valueOnly: number; lines: LearnLine[]; add: AutoRule[]; update: { id: string; to: string }[] }
+
+/**
+ * 저절로 학습(design.md 5-1절, AC-9301.1·AC-9301.5·AC-9303.1, claim-memo-tune design.md 4절). 보이던 글과 고친 글의 줄마다 drafts로 셈한다:
+ * 학습하지 않는 줄(빈칸·빈칸 수·모양·되돌림·값·두 값·약·개인정보·빈 틀)은 건너뛰고, 나머지는 줄 조건(없으면 진료 전체)의 후보(seen)다.
+ * 조건이 하나도 없는 줄은 후보가 아니다. 받은 값은 고치지 않는다
+ */
+export function autoLearn(input: AutoLearnInput): AutoLearn {
+  const rows = drafts(input)
   const style: StyleChange[] = []
-  for (const line of lines) {
-    if (line.style && !style.some((seen) => seen.field === line.style!.field && seen.from === line.style!.from && seen.to === line.style!.to)) style.push(line.style)
+  const misses: string[] = []
+  const seen: AutoRule[] = []
+  const lines: LearnLine[] = []
+  for (const { line, base, diff } of rows) {
+    if (line.style && !style.some((item) => item.field === line.style!.field && item.from === line.style!.from && item.to === line.style!.to)) style.push(line.style)
+    if (line.miss && !misses.includes(line.miss)) misses.push(line.miss)
+    if (line.skip) continue
+    const when = lineWhen(base, input)
+    if (whenCount(when) === 0) continue
+    if (seen.some((rule) => rule.kind === line.kind && rule.from === line.from && rule.after === line.after && rule.to === line.to && sameWhen(rule.when, when))) continue
+    seen.push({ name: learnName(when), kind: line.kind, from: line.from, to: line.to, after: line.after, when, on: true, left: 3 })
+    lines.push({ kind: diff.kind, old: diff.old, new: diff.new })
   }
-  const personal = lines.filter((line) => line.skip === 'personal').length
-  const add: AutoRule[] = []
-  const update = new Map<string, string>()
-  if (whenCount(input.when) > 0) {
-    const name = learnName(input.when)
-    for (const line of lines) {
-      if (line.skip) continue
-      if (line.update) {
-        update.set(line.update, line.to)
-        continue
-      }
-      if (add.some((rule) => rule.kind === line.kind && rule.from === line.from && rule.after === line.after && rule.to === line.to)) continue
-      const when: LearnWhen = { codes: [...input.when.codes], regions: [...input.when.regions], chartWords: [...input.when.chartWords], withCodes: [...input.when.withCodes], doctors: [...input.when.doctors] }
-      add.push({ name, kind: line.kind, from: line.from, to: line.to, after: line.after, when, on: true, left: 3 })
-    }
+  const personal = rows.filter(({ line }) => line.skip === 'personal').length
+  const valueOnly = rows.filter(({ line }) => line.skip === 'value' || line.skip === 'many' || line.skip === 'drug').length
+  return { seen, misses, style, personal, valueOnly, lines, add: [...seen], update: [] }
+}
+
+/**
+ * 끝낸 글에서 지킨 학습(claim-memo-tune design.md 4-4, AC-9407.2): 쓰인 학습(used, 겹침은 한 번) 가운데 바꿈·더함은 그 문장 틀(to)과 맞는 줄이 있으면,
+ * 뺌은 그 줄 틀(from)과 맞는 줄이 없으면 지킴이다. 틀로 맞추므로 값만 고친 줄도 지킴이다. 목록에 없는 번호는 뺀다
+ */
+export function keptLearned(input: { used: readonly string[]; rules: readonly LearnRule[]; text: string; words: SlotWords }): string[] {
+  const lines = input.text.split('\n').filter((line) => line.trim())
+  const hit = (pattern: string) => lines.some((line) => matchPattern(pattern, line, input.words) !== null)
+  const kept: string[] = []
+  for (const id of input.used) {
+    const rule = input.rules.find((item) => item.id === id)
+    if (!rule || kept.includes(id)) continue
+    if (rule.kind === 'remove' ? !hit(rule.from) : hit(rule.to)) kept.push(id)
   }
-  return { add, update: [...update].map(([id, to]) => ({ id, to })), style, personal }
+  return kept
 }
 
 /** 메모 글의 [… 확인] 빈칸 수(AC-9307.1) */
@@ -593,7 +746,12 @@ export function personalHit(text: string, forbidden: readonly string[]): boolean
   })
 }
 
-/** 저장하려는 병원 문구가 한도를 넘는가(AC-9304.3): 학습 300개 · 처음 학습 종류 2000개 · 설정 글자 200만 자. 서버의 크기 제약(pg_column_size)은 저장 실패로 알린다 */
+/** 저장하려는 병원 문구가 한도를 넘는가(AC-9304.3·AC-9403.5): 학습 300개 · 후보 100개 · 처음 학습 종류 2000개 · 설정 글자 200만 자. 서버의 크기 제약(pg_column_size)은 저장 실패로 알린다 */
 export function overLearnLimit(next: Phrases): boolean {
-  return (next.learned?.length ?? 0) > LEARN_MAX || (next.learnKinds?.length ?? 0) > LEARN_KINDS_MAX || JSON.stringify(next).length > PHRASES_MAX_CHARS
+  return (
+    (next.learned?.length ?? 0) > LEARN_MAX ||
+    (next.learnWait?.length ?? 0) > LEARN_WAIT_MAX ||
+    (next.learnKinds?.length ?? 0) > LEARN_KINDS_MAX ||
+    JSON.stringify(next).length > PHRASES_MAX_CHARS
+  )
 }
