@@ -57,6 +57,8 @@ export type PhraseTemplates = {
   lineJoin?: string
   guides?: string
   levelSep?: string
+  /** 레벨 글자를 숫자에 붙여 쓴다(`MBB L 4,5` → `MBB L4,5`, claim-memo-tune REQ-9402). 원본에 없는 칸이고 없으면 끔이다 */
+  levelTight?: boolean
   __labels?: Record<string, string>
   __catalog?: unknown
   __codeHistory?: unknown
@@ -120,10 +122,13 @@ export type LearnWhen = {
   withCodes: string[]
   /** 진료의 코드 */
   doctors: string[]
+  /** 처방 코드·부위를 그 줄의 줄 정보(LineFact)로 본다(claim-memo-tune REQ-9405). 칸이 없으면 진료 전체로 본다 */
+  line?: true
 }
 /**
  * 학습 하나(claim-learn design.md 2절 '학습 모양'). 환자 이름·차트번호·진료 날짜·차트 원문은 없다.
- * from·after는 엔진 줄에서 그 진료 값을 {좌우}·{레벨}·{부위}로 바꾼 줄 틀이고, to는 새 문장 틀이다
+ * from·after는 엔진 줄에서 그 진료 값을 {좌우}·{레벨}·{부위}로 바꾼 줄 틀이고, to는 새 문장 틀이다.
+ * used·miss·off는 claim-memo-tune(design.md 2절)이 더한 칸이고 없으면 옛 뜻이다(마지막 쓴 날 = 만든 날, 잇달아 고침 0, 꺼진 까닭 없음)
  */
 export type LearnRule = {
   /** 'l' + 소문자 16진수 8자 */
@@ -143,11 +148,36 @@ export type LearnRule = {
   left: number
   /** 만든 날 YYYY-MM-DD(한국 날짜) */
   made: string
+  /** 마지막 쓴 날 YYYY-MM-DD(한국 날짜, 저장한 날이지 진료 날이 아니다. REQ-9406) */
+  used?: string
+  /** 잇달아 고침 1(0은 칸 없음). 2가 되면 꺼지고 칸을 지운다(REQ-9406) */
+  miss?: 1
+  /** 잇달아 고침으로 꺼짐(on: false와 함께). 90일 쉼은 셈으로만 정하고 칸에 두지 않는다(REQ-9406) */
+  off?: 'edited'
+}
+/**
+ * 후보 하나(claim-memo-tune design.md 2절): 한 번 본 고침. 학습과 같은 모양에 처음 본 날만 있고 메모에 쓰지 않는다.
+ * 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글은 없다
+ */
+export type LearnWait = {
+  /** 'w' + 소문자 16진수 8자 */
+  id: string
+  /** 1~40자 */
+  name: string
+  kind: LearnKind
+  /** 칸 규칙은 학습(LearnRule)과 같다 */
+  from: string
+  to: string
+  after: string
+  when: LearnWhen
+  /** 처음 본 날 YYYY-MM-DD(한국 날짜, 저장한 날) */
+  made: string
 }
 
 /**
  * 병원 문구 값(claim_hospital_settings.phrases): 원본 설정 모양 + 시술별 약 + 메모 규칙 + 차트 줄임말(100줄까지, 없으면 빈 표)
  * + 학습(300개까지)과 처음 학습에서 확인한 종류 열쇠(2000개까지, 열쇠마다 120자까지, claim-learn design.md 2절)
+ * + 후보(100개까지, claim-memo-tune design.md 2절)
  */
 export type Phrases = {
   TPL: PhraseTemplates
@@ -158,6 +188,7 @@ export type Phrases = {
   chartWords?: ChartWord[]
   learned?: LearnRule[]
   learnKinds?: string[]
+  learnWait?: LearnWait[]
 }
 
 export type PhraseError = { path: string; message: string }
@@ -221,6 +252,11 @@ export type RxAddition = { name: string; rg: string | null; code: string; qty: n
 /** 내원 간격(원본 v.shortItv). prev는 YYYY-MM-DD */
 export type ShortInterval = { nm: string; code: string; d: number; prev: string; src: string; lim: number; steroid: boolean; exact: boolean }
 
+/** 메모 줄 하나의 줄 정보(claim-memo-tune design.md 3-3): 그 줄 글, 그 줄의 처방 코드(대문자), 부위 키(학습 부위 키만) */
+export type LineFact = { line: string; codes: string[]; regions: string[] }
+/** 같은 환자의 30일 안 가장 가까운 앞 비트 메모의 연골주사 줄에서 읽은 값(claim-memo-tune design.md 3-4). 읽지 못한 칸은 null */
+export type PrevCartilage = { date: string; side: '우측' | '좌측' | '양측' | null; site: string | null; round: number | null }
+
 /** 분석한 진료(원본 analyze·applyRx·computeIntervals 뒤의 v) */
 export type MemoVisit = Visit & {
   items: MemoItem[]
@@ -231,5 +267,7 @@ export type MemoVisit = Visit & {
   rxQty: QuantityMap | null
   rxNone: boolean
   shortItv: ShortInterval | null
+  /** 연골주사 지난 메모(claim-memo-tune REQ-9410). 이력이 없거나 찾지 못했으면 null 또는 칸 없음 */
+  prevCartilage?: PrevCartilage | null
 }
 

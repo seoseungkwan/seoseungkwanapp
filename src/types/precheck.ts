@@ -5,6 +5,7 @@ import type { ClaimDayCountRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
 import type { AutoRule, LearnDraftLine, SlotWords, StyleChange } from '@/lib/precheck/memo/learn'
+import type { LearnKind, LearnRule, LearnWait } from '@/lib/precheck/memo/types'
 
 /** 결과 등급(원본 grade) */
 export type Grade = '확인필요' | '알림' | '참고'
@@ -262,9 +263,18 @@ export type VisitMemo = {
   holeChoices?: HoleChoice[]
   /** 같은 차트번호·같은 날 진료 수(claim-learn AC-9309.1). 2 이상일 때만 칸이 있다 */
   sameDay?: number
+  /** 지난 메모로 채운 줄(claim-memo-tune AC-9410.5, 엔진 prevFills): 그 줄 글·지난 메모 날짜·채운 칸. 채운 줄이 있을 때만 칸이 있다 */
+  prevFill?: PrevFill[]
 }
-/** 빈칸 하나의 후보(AC-9307.2): hole = 빈칸 글('[좌우 확인]'·'[부위 확인]'…), choices = 후보 단추 글([좌우 확인]은 병원 좌우 표기 셋, [부위 확인]은 엔진 siteChoices의 그 줄 후보, 그 밖은 빈 목록) */
-export type HoleChoice = { hole: string; choices: string[] }
+/** 지난 메모로 채운 줄 하나(claim-memo-tune design.md 3-4·6-1) */
+export type PrevFill = { line: string; date: string; fields: ('좌우' | '부위' | '회차')[] }
+/**
+ * 빈칸 하나의 후보(AC-9307.2): hole = 빈칸 글('[좌우 확인]'·'[부위 확인]'…), choices = 후보 단추 글([좌우 확인]은 병원 좌우 표기 셋, [부위 확인]은 엔진 siteChoices의 그 줄 후보, 그 밖은 빈 목록).
+ * hints는 choices와 같은 차례의 꼬리표 글(화면 글 그대로, 없으면 null), drug는 [약 확인: 이름]일 때만 약 이름과 그날 시술(claim-memo-tune design.md 6-1·6-3). 두 칸 다 없어도 된다
+ */
+export type HoleChoice = { hole: string; choices: string[]; hints?: (string | null)[]; drug?: HoleDrug }
+/** [약 확인: 이름] 빈칸의 약 이름과 그날 시술(key = 시술 키, name = CODEMAP 이름) */
+export type HoleDrug = { name: string; procs: { key: string; name: string }[] }
 /** 메모에 쓰인 학습 하나(claim-learn AC-9302.6): 번호·이름·남은 확인 */
 export type LearnedTag = { id: string; name: string; left: number }
 /** 입력 묶음 줄. replaces는 지금 쥔 비트 메모이고 비교가 다름이 아니면 칸이 없다(AC-016.3·AC-037.1) */
@@ -350,8 +360,31 @@ export type HandStats = { need: number; learned: number; edited: number }
 
 // ── 청구 메모 학습(claim-learn design.md 5·5-1·6·7절). 학습 모양은 lib/precheck/memo/types.ts의 LearnRule ──────────
 
-/** 저절로 학습 결과(Worker → 화면, AC-9301.1). add는 번호·만든 날이 없는 학습(화면이 붙여 saveLearned), update는 바꿀 학습의 새 문장, style은 모양 고침 물음, personal은 개인정보라 학습하지 않은 줄 수 */
-export type LearnAutoMessage = { type: 'learnAuto'; visitKey: string; add: AutoRule[]; update: { id: string; to: string }[]; style: StyleChange[]; personal: number }
+/**
+ * 저절로 학습 결과(Worker → 화면, AC-9301.1). add는 번호·만든 날이 없는 학습(화면이 붙여 saveLearned), update는 바꿀 학습의 새 문장, style은 모양 고침 물음, personal은 개인정보라 학습하지 않은 줄 수.
+ * claim-memo-tune(design.md 6-1)이 더한 칸(없어도 된다): now = 처음 학습 [고치기]라 바로 학습, seen = 후보로 볼 줄 고침(번호·날짜 없음), misses = 잇달아 고침이 느는 학습 번호,
+ * sameVisit = 이 진료가 이미 만든 후보의 열쇠, valueOnly = 값만 고쳐 학습하지 않은 줄 수, lines = 띠 '줄 보기'(그 진료 글, 화면에만). add·update는 TASK-5가 다 옮긴 뒤 지운다
+ */
+export type LearnAutoMessage = {
+  type: 'learnAuto'
+  visitKey: string
+  add: AutoRule[]
+  update: { id: string; to: string }[]
+  style: StyleChange[]
+  personal: number
+  now?: boolean
+  seen?: AutoRule[]
+  misses?: string[]
+  sameVisit?: string[]
+  valueOnly?: number
+  lines?: LearnLineView[]
+}
+/** 학습 띠 '줄 보기' 한 줄(claim-memo-tune AC-9408.1): 할 일과 그 진료의 옛 줄·새 줄 글. 환자 글자가 있어 화면에만 둔다 */
+export type LearnLineView = { kind: LearnKind; old: string; new: string }
+/** [약 확인: 이름]의 [넣기]·[빼기](claim-memo-tune REQ-9413): 넣기·빼기 */
+export type DrugHoleUse = 'include' | 'exclude'
+/** [약 확인: 이름] 처리 뒤 '약 앞으로도' 물음 재료(claim-memo-tune design.md 6-1). procs는 그 약을 넣거나 뺀 시술(key = 시술 키, name = CODEMAP 이름) */
+export type DrugHoleAsk = { drug: string; use: DrugHoleUse; procs: { key: string; name: string }[] }
 /**
  * 학습 창 재료(Worker → 화면, AC-9301.2·AC-9301.3). diffs는 그 진료의 마지막 저절로 학습 줄 차이(없으면 지금 고친 글과 보이던 글).
  * codes는 그 진료 시술 코드, withCodes는 시술 아닌 처방 코드, regions는 부위 키, doctors는 진료의(모르면 빈 배열), forbidden은 그 진료의 환자 이름·차트번호(개인정보 거르기), words는 바뀌는 칸 글자.
@@ -446,7 +479,8 @@ export type PrecheckFromScreen =
   | { type: 'check'; check: number; load: number; visible: DateRange; settings: CheckSettings | null }
   | { type: 'excel'; check: number }
   | { type: 'memoView'; ask: number; selection: InputSelection }
-  | { type: 'editMemo'; visitKey: string; text: string }
+  /** via(claim-memo-tune, 없어도 된다): 'hole' = 빈칸 단추로 채운 고침(학습 셈 없음) · 'first' = 처음 학습 [고치기](바로 학습) */
+  | { type: 'editMemo'; visitKey: string; text: string; via?: 'hole' | 'first' }
   | { type: 'memoApprove'; visitKey: string; approved: boolean | 'append' }
   | { type: 'memoSaveRetry' }
   /** 우리 메모를 클립보드에 복사했다: 그 글이 지금 우리 메모와 같으면 완료로 둔다(AC-3104.1) */
@@ -460,6 +494,10 @@ export type PrecheckFromScreen =
   | { type: 'learnDraft'; visitKey: string }
   /** 처음 학습 종류를 묻는다(claim-learn AC-9305.1). 답은 firstLearn 하나 */
   | { type: 'firstLearn' }
+  /** [약 확인: 이름]의 [넣기]·[{시술}에 넣기]·[빼기](claim-memo-tune AC-9413.2·AC-9413.3): 이 메모만 그 약을 procs 시술에 넣거나(빼기는 그날 모든 시술에서 뺀다) 다시 만들어 저장한다. 답은 drugHole 하나 */
+  | { type: 'drugHole'; visitKey: string; drug: string; use: DrugHoleUse; procs: string[] }
+  /** 학습·후보만 바뀌었다(claim-memo-tune REQ-9409): 다음에 그리는 메모부터 이 목록을 쓴다. 답은 없다 */
+  | { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[] }
 
 /** Worker → 통로 포트: 도우미에 보낼 글자(design.md 6-1). 화면을 지나지 않는다. 결과는 포트로 {type: 'sent', ticket, ok, …} */
 export type PrecheckToPort = { type: 'send'; ticket: number; cmd: 'store.save' | 'bit.input'; payload: string }
@@ -490,8 +528,11 @@ export type PrecheckToScreen =
   | { type: 'inputDone'; run: number; ok: false; code: string }
   | { type: 'inputExcel'; ask: number; ok: true; bytes: ArrayBuffer; fileName: string }
   | { type: 'inputExcel'; ask: number; ok: false; code: ErrorCode }
-  // 청구 메모 학습(claim-learn). learnAuto는 editMemo 저장 뒤 학습할 것이 있을 때만, learnUsed는 학습이 쓰인 메모를 끝냈거나(done: 복사 완료·입력 완료) 고쳤을 때(edited)만 간다
+  // 청구 메모 학습(claim-learn). learnAuto는 editMemo 저장 뒤 학습할 것이 있을 때만, learnUsed는 학습이 쓰인 메모를 끝냈거나(done: 복사 완료·입력 완료) 고쳤을 때(edited)만 간다.
+  // claim-memo-tune(design.md 6-1): learnUsed는 끝냄 한 번의 지킨 학습이 된다. how는 지금 화면(useLearned → tickLearned)이 꼭 읽어 아직 꼭 있는 칸이고, TASK-5·7이 옮기면서 지운다.
+  // drugHole은 [약 확인: 이름] 처리 답이고 ask는 '약 앞으로도' 물음 재료다
   | LearnAutoMessage
   | LearnDraftMessage
   | { type: 'firstLearn'; total: number; kinds: FirstLearnKind[] }
   | { type: 'learnUsed'; ids: string[]; how: 'done' | 'edited' }
+  | { type: 'drugHole'; visitKey: string; ok: boolean; ask?: DrugHoleAsk }

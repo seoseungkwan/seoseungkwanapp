@@ -397,15 +397,25 @@ function validateChartWords(value: unknown): PhraseError[] {
 const TS_WORDS_MAX = 500
 
 /**
- * 건초내주사로 알아볼 차트 말(TPL.tsWords, 원본에 없는 칸. claim-learn design.md 2절): 500자까지의 글. 원본 검사가 모르는 칸이라
- * 원본 검사에 넘기는 TPL에서만 뺀다(돌려주는 값에는 남는다). 칸이 없으면 지난다
+ * 원본에 없는 TPL 칸: 건초내주사로 알아볼 차트 말(tsWords, 500자까지의 글. claim-learn design.md 2절)·
+ * 레벨 글자 붙여 쓰기(levelTight, 참거짓. claim-memo-tune design.md 2절)
  */
-function takeTsWords(original: Rec): PhraseError[] {
-  if (!plain(original.TPL) || !Object.hasOwn(original.TPL, 'tsWords')) return []
-  const { tsWords, ...TPL } = original.TPL
-  original.TPL = TPL
-  const bad = typeof tsWords !== 'string' || tsWords.length > TS_WORDS_MAX || hasControl(tsWords)
-  return bad ? [{ path: 'TPL.tsWords', message: `건초내주사로 알아볼 차트 말은 쉼표로 나눠 ${TS_WORDS_MAX}자까지 적어 주세요.` }] : []
+const OWN_TPL: { key: string; ok: (value: unknown) => boolean; message: string }[] = [
+  { key: 'tsWords', ok: (value) => typeof value === 'string' && value.length <= TS_WORDS_MAX && !hasControl(value), message: `건초내주사로 알아볼 차트 말은 쉼표로 나눠 ${TS_WORDS_MAX}자까지 적어 주세요.` },
+  { key: 'levelTight', ok: (value) => typeof value === 'boolean', message: '켜기·끄기 값을 확인해 주세요.' },
+]
+
+/** 원본 검사가 모르는 TPL 칸(OWN_TPL)을 원본 검사에 넘기는 TPL에서만 뺀다(돌려주는 값에는 남는다). 칸이 없으면 지난다 */
+function takeOwnTpl(original: Rec): PhraseError[] {
+  if (!plain(original.TPL)) return []
+  const errors: PhraseError[] = []
+  for (const { key, ok, message } of OWN_TPL) {
+    if (!Object.hasOwn(original.TPL as Rec, key)) continue
+    const { [key]: value, ...TPL } = original.TPL as Rec
+    original.TPL = TPL
+    if (!ok(value)) errors.push({ path: `TPL.${key}`, message })
+  }
+  return errors
 }
 
 // ── 학습(claim-learn design.md 2절 '학습 모양'). 원본에 없는 칸이다 ─────────────
@@ -418,9 +428,21 @@ export const LEARN_KIND_KEY_MAX = 120
 /** 설정 전체 글자 한도(원본 validate의 200만 자와 같은 수) */
 export const PHRASES_MAX_CHARS = 2000000
 
+/** 후보는 100개까지(claim-memo-tune AC-9403.5) */
+export const LEARN_WAIT_MAX = 100
+
 const LEARN_KEYS = ['id', 'name', 'kind', 'from', 'to', 'after', 'when', 'on', 'left', 'made']
+/** 학습에 claim-memo-tune이 더한 칸(없어도 된다): 마지막 쓴 날·잇달아 고침·꺼진 까닭 */
+const LEARN_MORE_KEYS = ['used', 'miss', 'off']
+/** 후보 칸: 학습 칸에서 켜짐·남은 확인을 뺀 것(made = 처음 본 날) */
+const WAIT_KEYS = ['id', 'name', 'kind', 'from', 'to', 'after', 'when', 'made']
 const WHEN_KEYS = ['codes', 'regions', 'chartWords', 'withCodes', 'doctors']
+/** 조건에 claim-memo-tune이 더한 칸(없어도 된다): 그 줄에서 본다 */
+const WHEN_MORE_KEYS = ['line']
 const LEARN_KINDS = ['replace', 'add', 'remove']
+/** 꼭 있는 칸(need)이 모두 있고, 그 밖의 칸은 더해도 되는 칸(more)뿐이다 */
+const shapeOk = (value: Record<string, unknown>, need: readonly string[], more: readonly string[] = []) =>
+  need.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => need.includes(key) || more.includes(key))
 /** 한 줄 글: 줄바꿈·탭·제어문자 없이 max자까지 */
 const oneLine = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max && !hasControl(value) && !/[\n\r\t]/.test(value)
 const ymd = (value: unknown) => {
@@ -430,8 +452,9 @@ const ymd = (value: unknown) => {
 }
 
 function validateWhen(value: unknown, path: string): PhraseError[] {
-  if (!plain(value) || Object.keys(value).length !== WHEN_KEYS.length || Object.keys(value).some((key) => !WHEN_KEYS.includes(key))) return [{ path, message: '학습 조건 형식을 확인해 주세요.' }]
+  if (!plain(value) || !shapeOk(value, WHEN_KEYS, WHEN_MORE_KEYS)) return [{ path, message: '학습 조건 형식을 확인해 주세요.' }]
   const errors: PhraseError[] = []
+  if (Object.hasOwn(value, 'line') && value.line !== true) errors.push({ path: `${path}.line`, message: '그 줄에서 보기 값을 확인해 주세요.' })
   const list = (key: string, ok: (item: unknown) => boolean, message: string, max = Infinity) => {
     const items = value[key]
     if (!Array.isArray(items) || items.length > max || !items.every(ok)) errors.push({ path: `${path}.${key}`, message })
@@ -446,22 +469,32 @@ function validateWhen(value: unknown, path: string): PhraseError[] {
   return errors
 }
 
-/** 학습 칸 검사: 300개까지, 칸은 학습 모양뿐(환자 값 칸이 끼면 거절, AC-9316.2), 번호 모양·겹침, 할 일마다 빈 칸 규칙, 남은 확인 0~3 정수. 칸이 없으면 지난다 */
-function validateLearned(value: unknown): PhraseError[] {
+/** 학습(learned)과 후보(learnWait) 목록의 다른 점: 칸 이름·개수 한도·번호 머리 글자·글. 그 밖의 칸 규칙은 같다(claim-memo-tune design.md 2절) */
+const LEARN_LISTS = {
+  learned: { need: LEARN_KEYS, more: LEARN_MORE_KEYS, max: LEARN_MAX, id: /^l[0-9a-f]{8}$/, what: '학습', made: '만든 날' },
+  learnWait: { need: WAIT_KEYS, more: [] as string[], max: LEARN_WAIT_MAX, id: /^w[0-9a-f]{8}$/, what: '후보', made: '처음 본 날' },
+} as const
+
+/**
+ * 학습·후보 칸 검사: 학습 300개·후보 100개까지, 칸은 그 모양뿐(환자 값 칸이 끼면 거절, AC-9316.2), 번호 모양·겹침, 할 일마다 빈 칸 규칙.
+ * 학습만: 켜짐·남은 확인 0~3 정수, 더한 칸(마지막 쓴 날·잇달아 고침 1·꺼진 까닭 'edited')은 없어도 된다. 칸이 없으면 지난다
+ */
+function validateLearnList(list: keyof typeof LEARN_LISTS, value: unknown): PhraseError[] {
+  const { need, more, max, id, what, made } = LEARN_LISTS[list]
   if (value === undefined) return []
-  if (!Array.isArray(value)) return [{ path: 'learned', message: '학습 목록 형식을 확인해 주세요.' }]
-  if (value.length > LEARN_MAX) return [{ path: 'learned', message: `학습은 ${LEARN_MAX}개까지 둘 수 있습니다.` }]
+  if (!Array.isArray(value)) return [{ path: list, message: `${what} 목록 형식을 확인해 주세요.` }]
+  if (value.length > max) return [{ path: list, message: `${what}${what === '학습' ? '은' : '는'} ${max}개까지 둘 수 있습니다.` }]
   const errors: PhraseError[] = []
   const seen = new Set<string>()
   value.forEach((row: unknown, index: number) => {
-    const path = `learned.${index}`
+    const path = `${list}.${index}`
     const err = (key: string, message: string) => errors.push({ path: `${path}.${key}`, message })
-    if (!plain(row) || Object.keys(row).length !== LEARN_KEYS.length || Object.keys(row).some((key) => !LEARN_KEYS.includes(key))) {
-      errors.push({ path, message: '학습 형식을 확인해 주세요.' })
+    if (!plain(row) || !shapeOk(row, need, more)) {
+      errors.push({ path, message: `${what} 형식을 확인해 주세요.` })
       return
     }
-    if (typeof row.id !== 'string' || !/^l[0-9a-f]{8}$/.test(row.id)) err('id', '학습 번호 형식을 확인해 주세요.')
-    else if (seen.has(row.id)) err('id', '같은 학습 번호가 이미 있습니다.')
+    if (typeof row.id !== 'string' || !id.test(row.id)) err('id', `${what} 번호 형식을 확인해 주세요.`)
+    else if (seen.has(row.id)) err('id', `같은 ${what} 번호가 이미 있습니다.`)
     else seen.add(row.id)
     if (!oneLine(row.name, 40) || !row.name.trim()) err('name', '학습 이름은 1~40자로 적어 주세요.')
     if (!LEARN_KINDS.includes(row.kind as string)) err('kind', '학습 할 일을 골라 주세요.')
@@ -480,9 +513,13 @@ function validateLearned(value: unknown): PhraseError[] {
       }
     }
     errors.push(...validateWhen(row.when, `${path}.when`))
+    if (!ymd(row.made)) err('made', `${made} 형식을 확인해 주세요.`)
+    if (list === 'learnWait') return
     if (typeof row.on !== 'boolean') err('on', '켜기·끄기 값을 확인해 주세요.')
     if (!Number.isInteger(row.left) || (row.left as number) < 0 || (row.left as number) > 3) err('left', '남은 확인은 0~3 사이의 정수로 적어 주세요.')
-    if (!ymd(row.made)) err('made', '만든 날 형식을 확인해 주세요.')
+    if (Object.hasOwn(row, 'used') && !ymd(row.used)) err('used', '마지막 쓴 날 형식을 확인해 주세요.')
+    if (Object.hasOwn(row, 'miss') && row.miss !== 1) err('miss', '잇달아 고친 수를 확인해 주세요.')
+    if (Object.hasOwn(row, 'off') && row.off !== 'edited') err('off', '꺼진 까닭을 확인해 주세요.')
   })
   return errors
 }
@@ -508,13 +545,13 @@ export function validatePhrases(input: unknown): PhraseCheck {
   } catch (error) {
     return { ok: false, errors: [{ path: '설정', message: (error as Error).message }] }
   }
-  const { procedureDrugs, memoRules, chartWords, learned, learnKinds, ...original } = migrated as Rec
-  const tsWordErrors = takeTsWords(original)
+  const { procedureDrugs, memoRules, chartWords, learned, learnKinds, learnWait, ...original } = migrated as Rec
+  const ownTplErrors = takeOwnTpl(original)
   const errors = validateOriginal(original)
   if (errors.length === 1 && errors[0].path === '설정' && errors[0].message === '설정 형식을 확인해 주세요.') return { ok: false, errors }
   errors.push(...validateDrugs(procedureDrugs), ...validateMemoRules(memoRules), ...validateChartWords(chartWords))
-  errors.push(...tsWordErrors)
-  errors.push(...validateLearned(learned), ...validateLearnKinds(learnKinds))
+  errors.push(...ownTplErrors)
+  errors.push(...validateLearnList('learned', learned), ...validateLearnKinds(learnKinds), ...validateLearnList('learnWait', learnWait))
   return errors.length ? { ok: false, errors } : { ok: true, value: migrated as Phrases }
 }
 
@@ -526,6 +563,7 @@ const labels: Record<string, string> = {
   itv: '주사 간격 사유', ia2: '2부위 시술 사유', icnb: 'ICNB', sideAuto: '좌우 자동 처리', sideKeep: '좌우 유지', sideQuantity: '수량 1.5 기준 시술', sideOmit: '항상 좌우 미표기', sideByCode: '코드별 좌우 표시',
   sideRuleVersion: '좌우 적용 규칙', rename: '표기 바꾸기', mark: '줄머리 기호', splitEach: '시술 줄 나누기', sideMode: '좌우 기본 표기', sideSpread: '앞에 적힌 좌우 적용', cartilageSideLang: '연골주사 좌우 표기',
   drugUnlistedOther: '목록에 없는 약·처치', lineJoin: '줄 나눔', sentence: '한 줄 문장 틀', guides: '가이드(투시) 문구(이전)', fixedPhrases: '고정 멘트', siteNames: '부위 영어 표기', levelSep: '레벨 구분 기호',
+  levelTight: '레벨 글자 붙여 쓰기',
   'drugNames.localAnesthetic': '국소마취제 약 이름', 'drugNames.steroid': '스테로이드 약 이름', 'drugNames.cartilage': '연골주사 약 이름', 'drugNames.injectionDrug': '주사약 약 이름',
 }
 

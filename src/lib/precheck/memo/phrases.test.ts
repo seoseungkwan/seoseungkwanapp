@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allowedTokens, defaultPhrases, diffPhrases, migratePhrases, ourClinicPhrases, validatePhrases, type Phrases } from './index'
+import { allowedTokens, defaultPhrases, diffPhrases, LEARN_WAIT_MAX, migratePhrases, ourClinicPhrases, validatePhrases, type Phrases } from './index'
 
 // 병원 문구 검사·기본값·차이. 원본 칸이 원본과 같은지는 golden.test.ts가 본다. 원본에 없는 약 칸(procedureDrugs)을 여기서 본다(design.md 19-3)
 
@@ -498,5 +498,215 @@ describe('AC-9304.3 learnKinds 검사', () => {
     const result = validatePhrases(withLearned([], { learnKinds: kinds }))
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.errors.map((e) => e.path)).toContain(path)
+  })
+})
+
+// ── claim-memo-tune TASK-1: 후보(learnWait)·학습 새 칸(used·miss·off·when.line)·TPL.levelTight 검사(specs/claim-memo-tune design.md 2절) ─────────────
+
+const waitRow = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'w0a1b2c3d',
+  name: 'LA358 · 허리',
+  kind: 'replace',
+  from: 'MBB {레벨} {좌우}',
+  to: 'MBB {레벨} {좌우} 시행함',
+  after: '',
+  when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [], line: true },
+  made: '2026-11-29',
+  ...patch,
+})
+const waitIds = (n: number) => Array.from({ length: n }, (_, i) => waitRow({ id: `w${i.toString(16).padStart(8, '0')}` }))
+const withWait = (learnWait: unknown) => ({ ...ourClinicPhrases(), learnWait }) as Phrases
+const withLevelTight = (levelTight: unknown) => {
+  const value = ourClinicPhrases()
+  ;(value.TPL as Record<string, unknown>).levelTight = levelTight
+  return value
+}
+
+describe('AC-9414.4 새 칸이 없는 옛 병원 문구', () => {
+  it('AC-9414.4: 후보·학습 새 칸·levelTight가 없는 옛 모양은 지금처럼 지나고 칸을 더하지 않는다', () => {
+    const rows = [learnRow(), learnRow({ id: 'l0000000f', kind: 'remove', to: '' })]
+    const result = validatePhrases(withLearned(rows, { learnKinds: ['LA358|lumbar'] }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.learned).toEqual(rows)
+    expect(Object.hasOwn(result.value, 'learnWait')).toBe(false)
+    expect(Object.hasOwn(result.value.TPL, 'levelTight')).toBe(false)
+    for (const rule of result.value.learned ?? []) {
+      for (const key of ['used', 'miss', 'off']) expect(Object.hasOwn(rule, key)).toBe(false)
+      expect(Object.hasOwn(rule.when, 'line')).toBe(false)
+    }
+  })
+
+  it('AC-9414.4: 우리 병원 기본값·기본 문구도 그대로 지난다', () => {
+    expect(validatePhrases(ourClinicPhrases()).ok).toBe(true)
+    expect(validatePhrases(defaultPhrases()).ok).toBe(true)
+  })
+})
+
+describe('AC-9414.4 학습 새 칸(used·miss·off·when.line) 검사', () => {
+  it.each([
+    ['마지막 쓴 날', [learnRow({ used: '2026-11-29' })]],
+    ['잇달아 고침 1', [learnRow({ miss: 1 })]],
+    ['잇달아 고침으로 꺼짐', [learnRow({ on: false, off: 'edited' })]],
+    ['그 줄에서 본다', [learnRow({ when: learnWhen({ line: true }) })]],
+    ['새 칸 모두', [learnRow({ used: '2026-11-29', miss: 1, when: learnWhen({ line: true }) }), learnRow({ id: 'l0000000f', on: false, off: 'edited', left: 0 })]],
+  ])('AC-9414.4: 받는 값: %s', (_name, rows) => {
+    const result = validatePhrases(withLearned(rows))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.learned).toEqual(rows)
+  })
+
+  it.each([
+    ['마지막 쓴 날 모양', [learnRow({ used: '2026/11/29' })], 'learned.0.used'],
+    ['없는 마지막 쓴 날', [learnRow({ used: '2026-02-30' })], 'learned.0.used'],
+    ['마지막 쓴 날이 숫자', [learnRow({ used: 20261129 })], 'learned.0.used'],
+    ['잇달아 고침 0', [learnRow({ miss: 0 })], 'learned.0.miss'],
+    ['잇달아 고침 2', [learnRow({ miss: 2 })], 'learned.0.miss'],
+    ['잇달아 고침 글자', [learnRow({ miss: '1' })], 'learned.0.miss'],
+    ['꺼진 까닭이 쉼', [learnRow({ on: false, off: 'resting' })], 'learned.0.off'],
+    ['꺼진 까닭이 참', [learnRow({ on: false, off: true })], 'learned.0.off'],
+    ['그 줄에서 본다가 거짓', [learnRow({ when: learnWhen({ line: false }) })], 'learned.0.when.line'],
+    ['그 줄에서 본다가 글자', [learnRow({ when: learnWhen({ line: 'yes' }) })], 'learned.0.when.line'],
+    ['그 줄에서 본다만 있고 켠 조건 없음', [learnRow({ when: learnWhen({ codes: [], regions: [], line: true }) })], 'learned.0.when'],
+  ])('AC-9414.4: 거절하는 값: %s', (_name, rows, path) => {
+    const result = validatePhrases(withLearned(rows))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.map((e) => e.path)).toContain(path)
+  })
+
+  it('AC-9414.4: 학습 모양 밖의 칸은 새 칸이 있어도 거절한다', () => {
+    const result = validatePhrases(withLearned([learnRow({ used: '2026-11-29', chart: 'LBP' })]))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.map((e) => e.path)).toContain('learned.0')
+  })
+})
+
+describe('AC-9403.5 후보(learnWait) 검사', () => {
+  it('AC-9403.5: 후보는 100개까지다(LEARN_WAIT_MAX)', () => {
+    expect(LEARN_WAIT_MAX).toBe(100)
+  })
+
+  it.each([
+    ['줄 바꿈', [waitRow()]],
+    ['줄 더함(앞 줄 틀 있음)', [waitRow({ kind: 'add', from: '', to: 'Sono guide 하에 시행', after: 'IA inject of joint- {좌우} {부위}' })]],
+    ['줄 더함(앞 줄 틀 없음)', [waitRow({ kind: 'add', from: '', to: 'Sono guide 하에 시행', after: '' })]],
+    ['줄 뺌', [waitRow({ kind: 'remove', to: '' })]],
+    ['진료 전체 조건(line 없음)', [waitRow({ when: learnWhen({}) })]],
+    ['300자 문장·40자 이름', [waitRow({ from: 'x'.repeat(300), to: 'y'.repeat(300), name: '이'.repeat(40) })]],
+    ['빈 목록', []],
+    ['100개', waitIds(100)],
+  ])('AC-9403.5: 받는 값: %s', (_name, rows) => {
+    const result = validatePhrases(withWait(rows))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.learnWait).toEqual(rows)
+  })
+
+  it('AC-9403.5: 학습과 후보가 함께 있어도 지난다', () => {
+    const value = withWait([waitRow()])
+    value.learned = [learnRow() as never]
+    const result = validatePhrases(value)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.value.learnWait).toEqual([waitRow()])
+      expect(result.value.learned).toEqual([learnRow()])
+    }
+  })
+
+  it.each([
+    ['배열이 아님', {}, 'learnWait'],
+    ['null', null, 'learnWait'],
+    ['101개', waitIds(101), 'learnWait'],
+    ['줄이 글자', ['x'], 'learnWait.0'],
+    ['칸이 빠짐', [withoutKey(waitRow(), 'made')], 'learnWait.0'],
+    ['학습 칸(켜짐)', [waitRow({ on: true })], 'learnWait.0'],
+    ['학습 칸(남은 확인)', [waitRow({ left: 3 })], 'learnWait.0'],
+    ['학습 칸(마지막 쓴 날)', [waitRow({ used: '2026-11-29' })], 'learnWait.0'],
+    ['번호 모양(학습 머리 글자)', [waitRow({ id: 'l0a1b2c3d' })], 'learnWait.0.id'],
+    ['번호 모양(대문자)', [waitRow({ id: 'w0A1B2C3D' })], 'learnWait.0.id'],
+    ['번호 모양(7자)', [waitRow({ id: 'w0a1b2c3' })], 'learnWait.0.id'],
+    ['번호 겹침', [waitRow(), waitRow({ name: '다른 이름' })], 'learnWait.1.id'],
+    ['빈 이름', [waitRow({ name: '' })], 'learnWait.0.name'],
+    ['41자 이름', [waitRow({ name: '이'.repeat(41) })], 'learnWait.0.name'],
+    ['모르는 할 일', [waitRow({ kind: 'move' })], 'learnWait.0.kind'],
+    ['줄 바꿈인데 틀 없음', [waitRow({ from: '' })], 'learnWait.0.from'],
+    ['줄 바꿈인데 앞 줄 틀', [waitRow({ after: 'x' })], 'learnWait.0.after'],
+    ['줄 뺌인데 문장 있음', [waitRow({ kind: 'remove' })], 'learnWait.0.to'],
+    ['줄 더함인데 틀 있음', [waitRow({ kind: 'add', after: '' })], 'learnWait.0.from'],
+    ['301자 문장', [waitRow({ to: 'y'.repeat(301) })], 'learnWait.0.to'],
+    ['줄바꿈 든 문장', [waitRow({ to: 'a\nb' })], 'learnWait.0.to'],
+    ['없는 처음 본 날', [waitRow({ made: '2026-02-30' })], 'learnWait.0.made'],
+    ['처음 본 날 모양', [waitRow({ made: '2026/11/29' })], 'learnWait.0.made'],
+    ['조건 칸 빠짐', [waitRow({ when: { codes: ['LA358'], regions: [], chartWords: [], withCodes: [] } })], 'learnWait.0.when'],
+    ['켠 조건 없음', [waitRow({ when: learnWhen({ codes: [], regions: [], line: true }) })], 'learnWait.0.when'],
+    ['소문자 처방 코드', [waitRow({ when: learnWhen({ codes: ['la358'] }) })], 'learnWait.0.when.codes'],
+    ['그 줄에서 본다가 거짓', [waitRow({ when: learnWhen({ line: false }) })], 'learnWait.0.when.line'],
+  ])('AC-9403.5: 거절하는 값: %s', (_name, rows, path) => {
+    const result = validatePhrases(withWait(rows))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.map((e) => e.path)).toContain(path)
+  })
+
+  it.each([
+    ['차트 원문', { chart: 'LBP 3일 전부터' }],
+    ['환자 이름', { patient: '홍길동' }],
+    ['차트번호', { chartNo: '12345' }],
+    ['내원번호', { visitKey: '2026-11-20|12345|1' }],
+    ['진료 날짜', { date: '2026-11-20' }],
+    ['메모 글', { memo: '◈MBB L4,5,6 Rt' }],
+  ])('AC-9403.5: 후보 모양 밖의 칸(%s)이 있으면 거절한다', (_name, extra) => {
+    const result = validatePhrases(withWait([waitRow(extra)]))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.map((e) => e.path)).toContain('learnWait.0')
+  })
+
+  it('AC-9403.5: 위험한 칸 이름을 거절한다', () => {
+    const row: unknown = JSON.parse(JSON.stringify(waitRow()).replace('{"id"', '{"__proto__":{},"id"'))
+    expect(validatePhrases(withWait([row])).ok).toBe(false)
+  })
+
+  it('AC-9403.5: learnWait가 있어도 원본 칸 검사 결과는 그대로다', () => {
+    const value = withWait([waitRow()])
+    value.TPL.main = '{없는말}'
+    expect(validatePhrases(value)).toEqual({ ok: false, errors: [{ path: 'TPL.main', message: '지원하지 않는 항목 {없는말}입니다. 이 항목의 삽입 버튼을 사용해 주세요.' }] })
+  })
+})
+
+describe('AC-9402.5 TPL.levelTight 검사·바뀐 것 보기 이름표', () => {
+  it.each([
+    ['켬', true],
+    ['끔', false],
+  ])('AC-9402.5: 받는 값: %s', (_name, on) => {
+    const result = validatePhrases(withLevelTight(on))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.TPL.levelTight).toBe(on)
+  })
+
+  it.each([
+    ['글자', 'true'],
+    ['숫자', 1],
+    ['null', null],
+  ])('AC-9402.5: 거절하는 값: %s', (_name, on) => {
+    expect(validatePhrases(withLevelTight(on))).toEqual({ ok: false, errors: [{ path: 'TPL.levelTight', message: '켜기·끄기 값을 확인해 주세요.' }] })
+  })
+
+  it('AC-9402.5: levelTight가 있어도 원본 칸 검사 결과는 그대로다', () => {
+    const value = withLevelTight(true)
+    value.TPL.main = '{없는말}'
+    expect(validatePhrases(value)).toEqual({ ok: false, errors: [{ path: 'TPL.main', message: '지원하지 않는 항목 {없는말}입니다. 이 항목의 삽입 버튼을 사용해 주세요.' }] })
+  })
+
+  it('AC-9402.5: tsWords와 levelTight가 함께 있어도 둘 다 돌려준다', () => {
+    const value = withLevelTight(true)
+    ;(value.TPL as Record<string, unknown>).tsWords = 'TS, TSI'
+    const result = validatePhrases(value)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.value.TPL.levelTight).toBe(true)
+      expect(result.value.TPL.tsWords).toBe('TS, TSI')
+    }
+  })
+
+  it("AC-9402.5: diffPhrases는 '레벨 글자 붙여 쓰기' 이름표로 보인다", () => {
+    expect(diffPhrases(ourClinicPhrases(), withLevelTight(true))).toEqual([{ path: 'TPL.levelTight', label: '레벨 글자 붙여 쓰기', before: '(없음)', after: 'true' }])
   })
 })

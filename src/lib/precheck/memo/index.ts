@@ -10,7 +10,7 @@ export { allowedTokens, defaultPhrases, diffPhrases, migratePhrases, neutralPhra
 export { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 export { explainLines, FIELD_PLACE, fieldPlace, PHRASE_TAB_LABELS, type FieldPlace, type PhraseTab, type WhyLine, type WhySource } from './why'
 export { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
-export { LEARN_KIND_KEY_MAX, LEARN_KINDS_MAX, LEARN_MAX, PHRASES_MAX_CHARS } from './phrases'
+export { LEARN_KIND_KEY_MAX, LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
 export {
   applyLearned, diffLines, fillTemplate, literalSlots, matchPattern, overLearnLimit, personalHit, slotWords, styleChange, toPattern, toSlot, whenCount,
   type LearnContext, type LineDiff, type LiteralSlot, type SlotKey, type Slots, type SlotWords, type StyleChange, type StyleField,
