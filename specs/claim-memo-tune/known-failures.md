@@ -12,3 +12,8 @@
 ## 고친 것까지 합친 판(08603c61) 다시 돌림
 
 47,490개 중 9개 실패(파일 4): 위 4개 + `helper/tests/sheet-core.dotnet.test.ts` 5개. 도우미는 바뀐 것이 없고, 그 파일만 혼자 다시 돌리면 6/6 통과(다른 시험과 dotnet을 함께 돌려 생긴 것, 알려진 것). tsc 0 · lint 오류 0(경고 18) · build 통과.
+
+## 11-29 오후 — 켜고 끄는 칸·바로 고치기·복사하면 다음 사람까지 합친 판
+
+- 2eec5f0d 전체(`--no-file-parallelism`): 47,637개 중 6개 실패(파일 4) = 위 landing 2 · e2e 2 + 파일 1 + `src/components/ui/classes.test.ts` 2(새 실패: MemoDetail React key `text-${at}`를 클래스 글자로 잡음 → 8e3484d4에서 `piece${at}`로 고침).
+- 8e3484d4 `src/components`·`src/lib`·`src/workers`·guardrails: 38,863개 중 4개 실패 = landing 2 + `src/lib/analytics/aggregate.test.ts` '10만 줄 1초' 2(PC가 바쁠 때, 알려진 것). classes.test 통과. tsc 0 · lint 오류 0 · build 통과.
