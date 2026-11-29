@@ -25,7 +25,7 @@ import {
   type LineFact,
   type Phrases,
 } from './index'
-import { autoLearn, holeCount, keptLearned, learnLines, lineSlots, resting, sameWhen, waitKey, type AutoLearnInput } from './learn'
+import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
 
 // 청구 메모 학습 순수 함수(specs/claim-learn design.md 2~5절). 학습은 엔진 글 위에 덧씌운다. 시험 글·코드·차트는 지어낸 값이다
 
@@ -745,5 +745,169 @@ describe('claim-memo-tune TASK-5 autoLearn 옛 칸 정리·빈칸 수·후보 �
     expect(waitKey({ ...base, to: '{좌우} {레벨} MBB 끝' })).not.toBe(waitKey(base))
     expect(waitKey({ ...base, kind: 'add' })).not.toBe(waitKey(base))
     expect(waitKey({ ...base, when: { ...VISIT_WHEN, doctors: ['D01'] } })).not.toBe(waitKey(base))
+  })
+})
+
+// ── claim-memo-tune 11절: 반대 증거·되돌림(specs/claim-memo-tune design.md 11-2) ─────────────
+
+const MBB2 = '◈MBB L4,5 Rt'
+const MBB2_FROM = 'MBB {레벨} {좌우}'
+const ANY_WHEN = (codes: string[], regions: string[] = []): LearnWhen => ({ codes, regions, chartWords: [], withCodes: [], doctors: [] })
+/** 줄 바꿈 후보 W(줄 틀 MBB {레벨} {좌우}, 조건 LA358 · 허리, 그 줄에서 봄) */
+const wait = (patch: Partial<LearnWait> = {}): LearnWait => ({
+  id: 'w00000001',
+  name: 'LA358 · 허리',
+  kind: 'replace',
+  from: MBB2_FROM,
+  to: '{레벨} MBB {좌우} 시행',
+  after: '',
+  when: LINE_WHEN(['LA358'], ['lumbar']),
+  made: '2026-11-20',
+  ...patch,
+})
+const MBB2_FACTS = [fact(MBB2, ['LA358'], ['lumbar']), fact(IA, ['KK090'], ['knee'])]
+const counter = (waits: LearnWait[], engine: string, text: string, c: Partial<LearnContext> = {}, lineJoin?: string) => counterWaits({ waits, engine, text, ctx: ctx(c), lineJoin })
+/** 엔진 글에 학습을 덧씌워 보이던 글의 출처·쓰인 학습을 만들고, 고친 글이 되돌린 학습을 셈한다 */
+const reverted = (engine: string, rules: LearnRule[], edited: string, o: { c?: Partial<LearnContext>; lineJoin?: string; used?: string[]; list?: LearnRule[] } = {}) => {
+  const context = ctx(o.c)
+  const shown = applyLearned(engine, rules, context, o.lineJoin, 'origins')
+  return revertedLearned({ engine, origins: shown.origins, used: o.used ?? shown.used, rules: o.list ?? rules, edited, ctx: context, lineJoin: o.lineJoin })
+}
+
+describe('REQ-9416 반대 증거(fromHits·counterWaits)', () => {
+  it('AC-9416.1: 줄 바꿈 후보의 줄 틀·조건과 맞는 엔진 줄이 끝낸 글에 그대로 있으면 그 후보 번호를 준다(줄마다 앞뒤 빈칸은 보지 않는다)', () => {
+    const engine = `${MBB2}\n${IA}`
+    expect(counter([wait()], engine, engine, { facts: MBB2_FACTS })).toEqual(['w00000001'])
+    expect(counter([wait()], engine, `  ${MBB2}  \n${IA}`, { facts: MBB2_FACTS })).toEqual(['w00000001'])
+    expect(counter([wait()], ` ${MBB2} \n${IA}`, `${MBB2}\n${IA}`, { facts: [fact(` ${MBB2} `, ['LA358'], ['lumbar']), fact(IA, ['KK090'], ['knee'])] })).toEqual(['w00000001'])
+  })
+
+  it('AC-9416.1: fromHits는 후보마다 잡은 엔진 줄(앞뒤 빈칸 뺀 글)을 주고, 한 줄을 여러 후보가 잡으면 모두에 세며, 잡은 줄이 없는 후보는 없다', () => {
+    const other = wait({ id: 'w00000002', to: '{레벨} MBB {좌우} 완료', when: ANY_WHEN(['LA358']) })
+    const none = wait({ id: 'w00000003', from: 'SSNB {좌우}' })
+    const engine = `  ${MBB2} \n${IA}\n◈MBB L5,S1 Lt`
+    const facts = [fact(MBB2, ['LA358'], ['lumbar']), fact(IA, ['KK090'], ['knee']), fact('◈MBB L5,S1 Lt', ['LA358'], ['lumbar'])]
+    expect(fromHits(engine, [wait(), none, other], ctx({ facts }), undefined)).toEqual(
+      new Map([
+        ['w00000001', [MBB2, '◈MBB L5,S1 Lt']],
+        ['w00000002', [MBB2, '◈MBB L5,S1 Lt']],
+      ]),
+    )
+  })
+
+  it('AC-9416.1: 줄 뺌 후보도 그 엔진 줄이 끝낸 글에 남으면 번호를 주고, 번호는 후보 목록 차례로 한 번씩이다', () => {
+    const gone = wait({ id: 'w00000002', kind: 'remove', from: 'PDNB', to: '', when: ANY_WHEN(['LA358']) })
+    const engine = `${MBB2}\n◈PDNB\n◈MBB L5,S1 Lt`
+    const facts = [fact(MBB2, ['LA358'], ['lumbar']), fact('◈PDNB', ['LA358'], ['lumbar']), fact('◈MBB L5,S1 Lt', ['LA358'], ['lumbar'])]
+    expect(counter([gone, wait()], engine, engine, { facts })).toEqual(['w00000002', 'w00000001'])
+    expect(counter([wait(), gone], engine, engine, { facts })).toEqual(['w00000001', 'w00000002'])
+    // 그 줄을 빼고 끝내면 뺌 후보는 반대 증거가 아니다
+    expect(counter([gone, wait()], engine, `${MBB2}\n◈MBB L5,S1 Lt`, { facts })).toEqual(['w00000001'])
+  })
+
+  it('AC-9416.2: 끝낸 글의 그 줄이 엔진 줄과 다르면(고쳤거나 학습이 덧씌움) 지우지 않는다', () => {
+    const engine = `${MBB2}\n${IA}`
+    expect(counter([wait()], engine, `◈L4,5 MBB Rt 시행\n${IA}`, { facts: MBB2_FACTS })).toEqual([])
+    expect(counter([wait()], engine, `◈MBB L4,5 Lt\n${IA}`, { facts: MBB2_FACTS })).toEqual([])
+    expect(counter([wait()], engine, IA, { facts: MBB2_FACTS })).toEqual([])
+    // 줄 틀과 맞는 엔진 줄이 없으면 끝낸 글에 그 모양 줄이 있어도 지우지 않는다
+    expect(counter([wait()], IA, `${IA}\n${MBB2}`, { facts: [fact(IA, ['KK090'], ['knee'])] })).toEqual([])
+  })
+
+  it('AC-9416.2: 후보 조건이 그 진료·그 줄에 맞지 않으면 지우지 않는다(when.line은 그 줄의 줄 정보로, 줄 정보가 없으면 진료 전체로 본다)', () => {
+    const engine = `${MBB2}\n${IA}`
+    expect(counter([wait({ when: ANY_WHEN(['KK999']) })], engine, engine)).toEqual([])
+    expect(counter([wait({ when: ANY_WHEN(['LA358'], ['knee']) })], engine, engine)).toEqual([])
+    // 그 줄의 줄 정보가 조건과 다르면 진료에 그 코드·부위가 있어도 지우지 않는다
+    expect(counter([wait()], engine, engine, { facts: [fact(MBB2, ['LA358'], ['cervical']), fact(IA, ['KK090'], ['knee'])] })).toEqual([])
+    expect(counter([wait()], engine, engine, { facts: [fact(MBB2, ['KK090'], ['lumbar']), fact(IA, ['KK090'], ['knee'])] })).toEqual([])
+    expect(counter([wait()], engine, engine, { facts: [] })).toEqual(['w00000001'])
+    expect(counter([wait({ when: ANY_WHEN(['LA358']) })], engine, engine, { facts: [fact(MBB2, ['KK090'], ['cervical']), fact(IA, ['KK090'], ['knee'])] })).toEqual(['w00000001'])
+    // 켠 조건이 없는 후보는 보지 않는다
+    expect(counter([wait({ when: ANY_WHEN([]) })], engine, engine)).toEqual([])
+  })
+
+  it('AC-9416.2: 줄 더함 후보와 줄 틀이 빈 후보는 보지 않는다', () => {
+    const engine = `${MBB2}\n${IA}`
+    const adds = [
+      wait({ id: 'w00000002', kind: 'add', from: '', after: MBB2_FROM, to: '◈Sono guide 하에 시행', when: ANY_WHEN(['LA358']) }),
+      wait({ id: 'w00000003', kind: 'add', from: MBB2_FROM, after: '', to: '◈Sono guide 하에 시행', when: ANY_WHEN(['LA358']) }),
+      wait({ id: 'w00000004', from: '', when: ANY_WHEN(['LA358']) }),
+    ]
+    expect(counter(adds, engine, engine)).toEqual([])
+    expect(fromHits(engine, adds, ctx(), undefined)).toEqual(new Map())
+  })
+
+  it('AC-9416.2: 한 줄 모드(oneLine)는 글 전체가 한 줄이라 글 안의 한 토막은 엔진 줄이 아니다', () => {
+    const engine = `${MBB2}\n${IA}`
+    expect(counter([wait()], engine, engine, {}, undefined)).toEqual(['w00000001'])
+    expect(counter([wait()], engine, engine, {}, 'oneLine')).toEqual([])
+    expect(counter([wait()], `${MBB2}, IA injection of - Rt knee`, `${MBB2}, IA injection of - Rt knee`, {}, 'oneLine')).toEqual([])
+    // 글 전체가 그 줄 틀과 맞으면 한 줄 모드에서도 반대 증거다
+    expect(counter([wait()], MBB2, MBB2, {}, 'oneLine')).toEqual(['w00000001'])
+  })
+
+  it('AC-9416.1: 받은 값(후보·줄 정보)을 고치지 않는다', () => {
+    const waits = [wait(), wait({ id: 'w00000002', kind: 'remove', from: 'PDNB', to: '', when: ANY_WHEN(['LA358']) })]
+    const facts = [fact(MBB2, ['LA358'], ['lumbar']), fact('◈PDNB', ['LA358'], ['lumbar'])]
+    const before = JSON.stringify({ waits, facts })
+    counter(waits, `${MBB2}\n◈PDNB`, `${MBB2}\n◈PDNB`, { facts })
+    expect(JSON.stringify({ waits, facts })).toBe(before)
+  })
+})
+
+describe('REQ-9416 되돌림(revertedLearned)', () => {
+  it('AC-9416.3: 줄 바꿈 학습이 쓴 줄을 엔진 줄로 되돌리면(엔진 줄 있음·학습 줄 없음) 그 학습 번호를 준다(앞뒤 빈칸은 보지 않는다)', () => {
+    const r = swapRule()
+    const engine = `${MBB}\n${IA}`
+    expect(reverted(engine, [r], engine)).toEqual([r.id])
+    expect(reverted(engine, [r], `  ${MBB} \n${IA}`)).toEqual([r.id])
+  })
+
+  it('AC-9416.3: 학습 줄을 다르게 고치거나 지우거나 값만 고치거나, 학습 줄이 남아 있으면 되돌림이 아니다', () => {
+    const r = swapRule()
+    const engine = `${MBB}\n${IA}`
+    expect(reverted(engine, [r], `${MBB_DONE}\n${IA}`)).toEqual([])
+    expect(reverted(engine, [r], `${MBB_DONE} (경과 관찰)\n${IA}`)).toEqual([])
+    expect(reverted(engine, [r], IA)).toEqual([])
+    expect(reverted(engine, [r], `◈Rt L3,4 MBB 완료\n${IA}`)).toEqual([])
+    expect(reverted(engine, [r], `${MBB}\n${MBB_DONE}\n${IA}`)).toEqual([])
+  })
+
+  it('AC-9416.3: 줄 뺌 학습이 뺀 엔진 줄이 다시 있으면 되돌림이고, 쓰이지 않은 줄 뺌 학습은 보지 않는다', () => {
+    const gone = rule({ id: 'l00000003', kind: 'remove', from: IA_FROM })
+    const engine = `${IA}\n${MBB}`
+    expect(reverted(engine, [gone], engine)).toEqual([gone.id])
+    expect(reverted(engine, [gone], `${MBB}\n  ${IA} `)).toEqual([gone.id])
+    expect(reverted(engine, [gone], MBB)).toEqual([])
+    expect(reverted(engine, [gone], `◈IA injection 시행 - Rt knee\n${MBB}`)).toEqual([])
+    expect(reverted(engine, [gone], engine, { used: [] })).toEqual([])
+  })
+
+  it('AC-9416.3: 줄 더함 학습이 더한 줄이 없으면 되돌림이다', () => {
+    const add = rule({ id: 'l00000002', kind: 'add', after: IA_FROM, to: '{좌우} {부위} 초음파 유도 하 시행' })
+    const engine = `${IA}\n${MBB}`
+    expect(reverted(engine, [add], engine)).toEqual([add.id])
+    expect(reverted(engine, [add], `${IA}\nRt knee 초음파 유도 하 시행함\n${MBB}`)).toEqual([add.id])
+    expect(reverted(engine, [add], `${IA}\n  Rt knee 초음파 유도 하 시행 \n${MBB}`)).toEqual([])
+  })
+
+  it('AC-9416.3: 번호는 쓰인 차례로 한 번씩이고 목록에 없는 학습은 뺀다', () => {
+    const r = swapRule()
+    const gone = rule({ id: 'l00000003', kind: 'remove', from: IA_FROM })
+    const engine = `${IA}\n${MBB}\n◈Rt L4,5 MBB 시행 (C-arm guide 하에)`
+    expect(applyLearned(engine, [r, gone], ctx(), undefined).used).toEqual([gone.id, r.id])
+    expect(reverted(engine, [r, gone], engine)).toEqual([gone.id, r.id])
+    expect(reverted(engine, [r, gone], engine, { list: [r] })).toEqual([r.id])
+  })
+
+  it('AC-9416.3: 받은 값(출처·쓰인 학습·학습 목록)을 고치지 않는다', () => {
+    const rules = [swapRule(), rule({ id: 'l00000003', kind: 'remove', from: IA_FROM }), rule({ id: 'l00000002', kind: 'add', after: IA_FROM, to: '{좌우} {부위} 초음파 유도 하 시행' })]
+    const engine = `${IA}\n${MBB}`
+    const context = ctx()
+    const shown = applyLearned(engine, rules, context, undefined, 'origins')
+    const before = JSON.stringify({ shown, rules })
+    revertedLearned({ engine, origins: shown.origins, used: shown.used, rules, edited: engine, ctx: context, lineJoin: undefined })
+    expect(JSON.stringify({ shown, rules })).toBe(before)
   })
 })

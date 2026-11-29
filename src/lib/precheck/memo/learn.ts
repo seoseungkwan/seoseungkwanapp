@@ -738,6 +738,94 @@ export function keptLearned(input: { used: readonly string[]; rules: readonly Le
   return kept
 }
 
+// ── 반대 증거·되돌림(claim-memo-tune design.md 11-2, REQ-9416) ─────────────
+
+/** 줄 틀을 볼 규칙: 학습(LearnRule)·후보(LearnWait) 모두 */
+type FromRule = Pick<LearnRule, 'id' | 'kind' | 'from' | 'when'>
+/** 글의 줄 모음: 줄마다 앞뒤 빈칸을 빼고 빈 줄은 뺀다 */
+const trimmedLines = (text: string) => new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))
+
+/**
+ * 엔진 글에서 규칙(후보·학습)의 줄 틀(from)·조건이 잡는 엔진 줄(앞뒤 빈칸 뺀 글, 규칙마다 글 차례로 한 번씩). 바꿈·뺌만 본다.
+ * 조건은 덧씌우기와 같다(when.line이면 처방 코드·부위를 그 줄의 줄 정보로, 줄 정보가 없으면 진료 전체로). 켠 조건이 없는 규칙·줄 틀이 빈 규칙·줄 더함은 뺀다.
+ * 한 줄을 여러 규칙이 잡으면 모두에 센다. 쉼·켜짐은 보지 않는다. 한 줄 모드(oneLine)는 글 전체가 한 줄이다. 잡은 줄이 없는 규칙은 없다(열쇠는 규칙 차례)
+ */
+export function fromHits(engine: string, rules: readonly FromRule[], ctx: LearnContext, lineJoin: string | undefined): Map<string, string[]> {
+  const hits = new Map<string, string[]>()
+  const live = rules.filter((rule) => rule.kind !== 'add' && rule.from && rule.when && whenCount(rule.when) > 0)
+  if (!live.length) return hits
+  const codes = new Set([...ctx.codes].map((code) => code.toUpperCase()))
+  const chart = squash(ctx.chartText)
+  const oneLine = lineJoin === 'oneLine'
+  const lines = oneLine ? [engine] : engine.split('\n')
+  const factAt = oneLine ? lines.map(() => null) : factsOfLines(lines, ctx.facts)
+  const bodies = lines.map((line) => splitMark(line, ctx.words.mark).body)
+  for (const rule of live) {
+    if (!rule.when.line && !whenMet(rule.when, ctx, codes, chart)) continue
+    const found: string[] = []
+    lines.forEach((line, i) => {
+      if (!bodies[i] || !matchPattern(rule.from, bodies[i], ctx.words)) return
+      if (rule.when.line && !whenMet(rule.when, ctx, codes, chart, factAt[i])) return
+      const key = line.trim()
+      if (!found.includes(key)) found.push(key)
+    })
+    if (found.length) hits.set(rule.id, found)
+  }
+  return hits
+}
+
+/**
+ * 반대 증거(AC-9416.1·AC-9416.2): 끝낸 글(text)의 줄 모음(앞뒤 빈칸 뺌)에 그 후보의 fromHits 엔진 줄이 하나라도 그대로 남은 바꿈·뺌 후보 번호(겹침 없음, 후보 목록 차례).
+ * 줄 더함 후보는 줄 틀이 없어 보지 않는다. 받은 값은 고치지 않는다
+ */
+export function counterWaits(input: { waits: readonly LearnWait[]; engine: string; text: string; ctx: LearnContext; lineJoin: string | undefined }): string[] {
+  const hits = fromHits(input.engine, input.waits, input.ctx, input.lineJoin)
+  if (!hits.size) return []
+  const done = trimmedLines(input.text)
+  const out: string[] = []
+  for (const wait of input.waits) {
+    if (!out.includes(wait.id) && hits.get(wait.id)?.some((line) => done.has(line))) out.push(wait.id)
+  }
+  return out
+}
+
+/**
+ * 되돌림(AC-9416.3): 보이던 글에 쓰인 학습 가운데 고친 글(edited)이 엔진 글로 돌아간 학습 번호(겹침 없음, 쓰인 차례). 줄은 앞뒤 빈칸을 빼고 견준다.
+ * origins(보이던 글의 줄 출처)에서 학습이 쓴 줄마다 — 바꿈: 엔진 줄 ≠ 학습 줄이고 엔진 줄은 고친 글에 있고 학습 줄은 없음 · 더함: 학습 줄이 고친 글에 없음.
+ * 뺌(used에 있는 것): 그 학습의 fromHits 엔진 줄이 하나라도 고친 글에 있음. 목록에 없는 학습은 뺀다. 받은 값은 고치지 않는다
+ */
+export function revertedLearned(input: {
+  engine: string
+  origins: readonly LineOrigin[]
+  used: readonly string[]
+  rules: readonly LearnRule[]
+  edited: string
+  ctx: LearnContext
+  lineJoin: string | undefined
+}): string[] {
+  const edited = trimmedLines(input.edited)
+  const ruleOf = (id: string | null) => (id ? input.rules.find((rule) => rule.id === id) : undefined)
+  const found = new Set<string>()
+  for (const origin of input.origins) {
+    const rule = ruleOf(origin.rule)
+    if (!rule) continue
+    const mine = origin.line.trim()
+    if (rule.kind === 'replace') {
+      const engine = (origin.engine ?? '').trim()
+      if (engine && engine !== mine && edited.has(engine) && !edited.has(mine)) found.add(rule.id)
+    } else if (rule.kind === 'add' && mine && !edited.has(mine)) found.add(rule.id)
+  }
+  const removers = input.used.flatMap((id) => {
+    const rule = ruleOf(id)
+    return rule?.kind === 'remove' ? [rule] : []
+  })
+  for (const [id, lines] of fromHits(input.engine, removers, input.ctx, input.lineJoin)) {
+    if (lines.some((line) => edited.has(line))) found.add(id)
+  }
+  // 쓰인 차례(used). used에 없는 번호(출처에만 있는 것)는 그 뒤에 찾은 차례로
+  return [...new Set([...input.used.filter((id) => found.has(id)), ...found])]
+}
+
 /** 메모 글의 빈칸 수([… 확인]·[약 확인: 이름], AC-9307.1·claim-memo-tune AC-9413.1) */
 export function holeCount(text: string): number {
   return text.match(new RegExp(HOLE.source, 'g'))?.length ?? 0
