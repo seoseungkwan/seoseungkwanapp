@@ -7,6 +7,7 @@ import { learnName, type AutoRule, type StyleChange } from '@/lib/precheck/memo/
 import {
   addLearnKinds,
   applyStyleChange,
+  dropLearnWaits,
   noteLearnDone,
   revertLearned,
   saveDrugChoice,
@@ -29,17 +30,23 @@ import type { DrugPick } from '../rows/MemoDetail'
 // 저장한 학습·후보는 서버 병원 문구의 learned·learnWait 칸뿐이다(환자 이름·차트번호·날짜·차트 원문은 그 모양에 없다).
 // 학습 쪽 저장(후보·학습·남은 확인) 뒤에는 다시 점검하지 않고 onLearning으로 새 학습 쪽을 넘긴다(위가 Worker에 learnRules, AC-9409.3).
 // 모양 고침 [모든 메모에]·약 [앞으로도]는 문구가 바뀌므로 onSaved로 위(ClaimScreen)가 다시 점검한다
+// 11-29 오후(claim-memo-tune design.md 11-6): learnAuto의 reverted(되돌림으로 끌 학습)는 saveLearnEdit에 싣고, autoOff(저절로 학습 끔)면 회색 띠(phase autoOff, [학습하기] = 학습 창).
+// learnUsed의 dropWaits(반대 증거로 지울 후보)는 dropLearnWaits로 한 번 쓰고, 끝냄 기록과 함께 끝난 뒤 onLearning을 한 번 부른다
 
 /** 모양 고침 물음 하나의 고름(AC-9303.2): 아직 · 모든 메모에 됨 · 이 학습만 됨 · 저장 못 함 · 이번만(레벨 글자 띄어쓰기, 아무것도 저장하지 않고 닫음, claim-memo-tune AC-9402.3) */
 export type StyleState = { change: StyleChange; state: 'ask' | 'all' | 'line' | 'failed' | 'skip' }
-/** 띠에 싣는 것: 개인정보라 학습하지 않은 줄 수 · 모양 고침 물음 · 줄 보기(그 진료 글, 화면에만) · 값만 고친 줄 수 · 잇달아 고침으로 끈 학습 이름 */
-export type BandNote = { personal: number; styles: StyleState[]; lines: LearnLineView[]; valueOnly: number; off: string[] }
 /**
- * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1). 그 진료(visitKey)의 상세에만 보인다.
- * saving 저장 중 · waiting 후보로 적음 · learned 학습함 · note 학습·후보는 없고 덧붙임만 · failed 저장 못 함 · once [이번만 고친 거예요] 됨 · saved 학습 창 [저장] 됨
+ * 띠에 싣는 것: 개인정보라 학습하지 않은 줄 수 · 모양 고침 물음 · 줄 보기(그 진료 글, 화면에만) · 값만 고친 줄 수 · 잇달아 고침으로 끈 학습 이름 ·
+ * 원래 글로 되돌려 끈 학습 이름(claim-memo-tune AC-9416.5, 저장 결과 reverted의 저장된 이름. 끈 것이 있을 때만 칸이 있다)
+ */
+export type BandNote = { personal: number; styles: StyleState[]; lines: LearnLineView[]; valueOnly: number; off: string[]; reverted?: string[] }
+/**
+ * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1·AC-9415.4·AC-9416.5). 그 진료(visitKey)의 상세에만 보인다.
+ * saving 저장 중 · waiting 후보로 적음 · learned 학습함 · autoOff 저절로 학습이 꺼져 학습할 줄을 학습하지 않음(회색 띠) · note 학습·후보는 없고 덧붙임만 ·
+ * failed 저장 못 함 · once [이번만 고친 거예요] 됨 · saved 학습 창 [저장] 됨
  */
 export type LearnBand =
-  | ({ visitKey: string; phase: 'saving' | 'waiting' | 'learned' | 'note' } & BandNote)
+  | ({ visitKey: string; phase: 'saving' | 'waiting' | 'learned' | 'autoOff' | 'note' } & BandNote)
   | ({ visitKey: string; phase: 'failed'; code: 'E-LEARN-SAVE' | 'E-LEARN-PERSONAL' } & BandNote)
   | { visitKey: string; phase: 'once' | 'saved' }
 export type LearnDialogState = { draft: LearnDraft; saving: boolean; error: 'E-LEARN-SAVE' | 'E-LEARN-PERSONAL' | null }
@@ -77,11 +84,28 @@ type Saved = { visitKey: string; added: string[]; before: LearnRule[] } & ({ how
 const sameStyle = (a: StyleChange, b: StyleChange) => a.field === b.field && a.from === b.from && a.to === b.to
 const EMPTY_NOTE: BandNote = { personal: 0, styles: [], lines: [], valueOnly: 0, off: [] }
 const noteOf = (band: LearnBand | null, visitKey: string): BandNote =>
-  band && band.visitKey === visitKey && 'styles' in band ? { personal: band.personal, styles: band.styles, lines: band.lines, valueOnly: band.valueOnly, off: band.off } : EMPTY_NOTE
+  band && band.visitKey === visitKey && 'styles' in band
+    ? { personal: band.personal, styles: band.styles, lines: band.lines, valueOnly: band.valueOnly, off: band.off, ...(band.reverted ? { reverted: band.reverted } : {}) }
+    : EMPTY_NOTE
 
-/** 새 learnAuto 칸(claim-memo-tune design.md 6-1). 옛 칸(add·update·how)은 읽지 않는다: 칸이 없으면 빈 값 */
-type AutoFields = { now?: boolean; seen?: AutoRule[]; misses?: string[]; sameVisit?: string[]; valueOnly?: number; lines?: LearnLineView[]; style?: StyleChange[]; personal?: number }
+/** 새 learnAuto 칸(claim-memo-tune design.md 6-1·11-4). 옛 칸(add·update·how)은 읽지 않는다: 칸이 없으면 빈 값 */
+type AutoFields = {
+  now?: boolean
+  seen?: AutoRule[]
+  misses?: string[]
+  sameVisit?: string[]
+  valueOnly?: number
+  lines?: LearnLineView[]
+  style?: StyleChange[]
+  personal?: number
+  reverted?: string[]
+  autoOff?: boolean
+}
+/** 고침 한 번의 저장 재료(saveLearnEdit). reverted는 끌 학습이 있을 때만 싣는다(칸이 없는 메시지는 지금 그대로) */
+type EditInput = { seen: AutoRule[]; misses: string[]; sameVisit: string[]; reverted?: string[] }
 const listOf = <T,>(value: readonly T[] | undefined): T[] => (Array.isArray(value) ? [...value] : [])
+/** 저장된 학습 번호 → 그 학습의 저장된 이름(모르는 번호는 뺀다) */
+const namesOf = (ids: readonly string[], rules: readonly LearnRule[]): string[] => ids.flatMap((id) => rules.filter((rule) => rule.id === id).map((rule) => rule.name))
 
 /**
  * 모양 고침 [모든 메모에](AC-9303.2): 그 설정 칸 하나만 저장한다. 서버 값을 다시 읽어 그 칸만 바꾸는 일은 학습 저장과 같은 줄에 서는 applyStyleChange가 한다
@@ -165,11 +189,12 @@ export function useLearned({
   }, [])
 
   /**
-   * 고침 한 번(claim-memo-tune AC-9403.1·AC-9403.2·AC-9406.3): 후보·승격·잇달아 고침을 saveLearnEdit 한 번으로 쓴다.
-   * 학습이 된 줄이 있으면 '저절로 학습', 후보로 볼 줄이 있으면 '후보', 아니면 덧붙임만. 끈 학습은 저장된 학습의 이름으로 띠에 싣는다
+   * 고침 한 번(claim-memo-tune AC-9403.1·AC-9403.2·AC-9406.3·AC-9415.5·AC-9416.4): 되돌림 끄기·잇달아 고침·후보·승격을 saveLearnEdit 한 번으로 쓴다.
+   * 학습이 된 줄이 있으면 '저절로 학습', 후보로 볼 줄이 있으면 '후보', 저절로 학습이 꺼져 학습하지 않았으면(autoOff) 회색 띠, 아니면 덧붙임만.
+   * 잇달아 고침·되돌림으로 끈 학습은 저장된 학습의 이름으로 띠에 싣는다(같은 고침에서 다시 학습이 된 것은 저장 결과에 없다)
    */
-  const runEdit = useCallback(async (visitKey: string, edit: { seen: AutoRule[]; misses: string[]; sameVisit: string[] }) => {
-    again.current = () => runEdit(visitKey, edit)
+  const runEdit = useCallback(async (visitKey: string, edit: EditInput, autoOff: boolean) => {
+    again.current = () => runEdit(visitKey, edit, autoOff)
     setBand((now) => ({ visitKey, phase: 'saving', ...noteOf(now, visitKey) }))
     const result = await saveLearnEdit(supabaseBrowser(), edit)
     if (!mounted.current) return
@@ -178,12 +203,13 @@ export function useLearned({
       return
     }
     const rules = Array.isArray(result.phrases.learned) ? result.phrases.learned : []
-    const off = result.off.flatMap((id) => rules.filter((rule) => rule.id === id).map((rule) => rule.name))
+    const off = namesOf(result.off, rules)
+    const reverted = namesOf(listOf(result.reverted), rules)
     const made = new Set(result.learned)
     saved.current = { visitKey, how: 'edit', undo: result.undo, added: result.undo.added, before: result.undo.rules.filter((rule) => made.has(rule.id)) }
     again.current = null
-    const phase = result.learned.length > 0 ? 'learned' : edit.seen.length > 0 ? 'waiting' : 'note'
-    setBand((now) => ({ visitKey, phase, ...noteOf(now, visitKey), off }))
+    const phase = result.learned.length > 0 ? 'learned' : edit.seen.length > 0 ? 'waiting' : autoOff ? 'autoOff' : 'note'
+    setBand((now) => ({ visitKey, phase, ...noteOf(now, visitKey), off, ...(reverted.length > 0 ? { reverted } : {}) }))
     onLearningRef.current?.(result.phrases)
   }, [])
 
@@ -219,12 +245,17 @@ export function useLearned({
     if (result.ok) onLearningRef.current?.(result.phrases)
   }, [])
 
-  /** 끝냄 기록(AC-9406.2·AC-9406.6·AC-9407.1): 지킨 학습을 한 번 쓴다. 쓸 것이 없으면 부르지 않고, 실패해도 메모 일을 막지 않는다(다음 끝냄에 다시) */
-  const noteDone = useCallback(async (ids: readonly string[]) => {
+  /**
+   * 끝냄 한 번(AC-9406.2·AC-9406.6·AC-9407.1·AC-9416.1): 지킨 학습은 noteLearnDone으로, 반대 증거로 지울 후보는 dropLearnWaits로 각각 한 번 쓴다.
+   * 쓸 것이 없으면 부르지 않고(지킨 학습이 모두 이미 오늘·0이거나 번호가 비면), 둘 다 끝난 뒤 하나라도 됐으면 onLearning(null) 한 번(AC-9409.3 길).
+   * 실패해도 메모 일을 막지 않는다(다음 끝냄에 다시)
+   */
+  const finishDone = useCallback(async (ids: readonly string[], drops: readonly string[]) => {
     const today = todayInKorea()
-    if (ids.length === 0 || allNoted(ids, learnedRef.current, today)) return
-    const result = await noteLearnDone(supabaseBrowser(), ids, today)
-    if (mounted.current && result === 'ok') onLearningRef.current?.(null)
+    const sb = supabaseBrowser()
+    const noted = ids.length > 0 && !allNoted(ids, learnedRef.current, today) ? await noteLearnDone(sb, ids, today) : null
+    const dropped = drops.length > 0 ? await dropLearnWaits(sb, drops) : null
+    if (mounted.current && (noted === 'ok' || dropped === 'ok')) onLearningRef.current?.(null)
   }, [])
 
   useEffect(
@@ -238,16 +269,19 @@ export function useLearned({
             const note: BandNote = { personal: fields.personal ?? 0, styles, lines: listOf(fields.lines), valueOnly: fields.valueOnly ?? 0, off: [] }
             const seen = listOf(fields.seen)
             const misses = listOf(fields.misses)
+            const reverted = listOf(fields.reverted)
+            const autoOff = fields.autoOff === true
             saved.current = null
             again.current = null
-            if (seen.length === 0 && misses.length === 0) {
-              setBand({ visitKey: data.visitKey, phase: 'note', ...note })
+            // 쓸 것(후보·학습·잇달아 고침·되돌림)이 없으면 저장하지 않는다. 끔으로 학습하지 않은 줄만 있으면 회색 띠(AC-9415.4), 아니면 덧붙임만
+            if (seen.length === 0 && misses.length === 0 && reverted.length === 0) {
+              setBand({ visitKey: data.visitKey, phase: autoOff ? 'autoOff' : 'note', ...note })
               return
             }
             setBand({ visitKey: data.visitKey, phase: 'saving', ...note })
-            // 바로 학습은 학습할 줄이 있을 때만: 없으면 빈 쓰기·거짓 '학습했어요' 대신 고침 한 번 길로 잇달아 고침을 쓴다(AC-9403.7)
+            // 바로 학습은 학습할 줄이 있을 때만: 없으면 빈 쓰기·거짓 '학습했어요' 대신 고침 한 번 길로 잇달아 고침·되돌림을 쓴다(AC-9403.7)
             if (fields.now === true && seen.length > 0) void runNow(data.visitKey, { add: seen })
-            else void runEdit(data.visitKey, { seen, misses, sameVisit: listOf(fields.sameVisit) })
+            else void runEdit(data.visitKey, { seen, misses, sameVisit: listOf(fields.sameVisit), ...(reverted.length > 0 ? { reverted } : {}) }, autoOff)
             return
           }
           case 'learnDraft': {
@@ -264,8 +298,8 @@ export function useLearned({
             return
           }
           case 'learnUsed':
-            // 끝냄 한 번의 지킨 학습(design.md 6-1). how 칸이 와도 보지 않는다
-            void noteDone(listOf(data.ids))
+            // 끝냄 한 번의 지킨 학습과 반대 증거로 지울 후보(design.md 6-1·11-4). how 칸이 와도 보지 않는다
+            void finishDone(listOf(data.ids), listOf(data.dropWaits))
             return
           case 'firstLearn':
             setFirst({ total: data.total, kinds: data.kinds })
@@ -282,7 +316,7 @@ export function useLearned({
             return
         }
       }),
-    [worker, runNow, runEdit, learnStyleLine, noteDone],
+    [worker, runNow, runEdit, learnStyleLine, finishDone],
   )
 
   /** [다시 저장](AC-9301.6) */
@@ -295,7 +329,7 @@ export function useLearned({
     if (last) await runOnce(last)
   }, [runOnce])
 
-  /** [조건 바꾸기](AC-9301.2): 그 진료의 학습 창 재료를 묻는다. 답이 오면 dialog가 생긴다 */
+  /** [조건 바꾸기](AC-9301.2)·회색 띠의 [학습하기](claim-memo-tune AC-9415.6): 그 진료의 학습 창 재료를 묻는다. 답이 오면 dialog가 생긴다 */
   const openDialog = useCallback(
     (visitKey: string) => {
       draftFor.current = visitKey
