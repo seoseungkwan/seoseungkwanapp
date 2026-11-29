@@ -4,7 +4,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { ds } from '@/components/ui/classes'
 import { LEARN_MAX, overLearnLimit, slotWords, type LearnRule, type LearnWait } from '@/lib/precheck/memo'
 import { resting } from '@/lib/precheck/memo/learn'
-import { ErrorList, errorsUnder, type TabProps } from './fields'
+import { CheckField, ErrorList, errorOf, errorsUnder, withRule, type TabProps } from './fields'
 import { LearnEditor } from './LearnEditor'
 import { LEARN_KIND_LABELS, learnAwake, learnWhenText, REMOVED_LINE } from './saveDiffRows'
 
@@ -15,6 +15,8 @@ import { LEARN_KIND_LABELS, learnAwake, learnWhenText, REMOVED_LINE } from './sa
 // claim-memo-tune(AC-9403.8·AC-9406.4·AC-9406.5, design.md 7-2절, 시안 ?s=learn): 마지막 쓴 날(M/d, 없으면 —), 꺼진 까닭(켜짐/꺼짐 단추 아래 노란 작은 글).
 // 90일 쉰 학습은 저장된 켜짐과 상관없이 [꺼짐]이다(시안 notes 7). 꺼진 학습을 켜면 꺼진 까닭·잇달아 고침을 지우고 마지막 쓴 날을 오늘로 둔다.
 // 후보가 있으면 표 아래 '한 번 더 보면 학습할 고침 ({n})' 묶음이고, 후보 [지우기]는 묻지 않고 draft에서 뺀다(시안 notes 8)
+// claim-memo-tune(AC-9415.2·AC-9416.5, design.md 11-6절, 시안 ?s=learntab2): 맨 위 칸 '고친 메모를 저절로 학습하기'(memoRules.autoLearn, 칸 없음 = 켬)와 도움말,
+// 꺼진 까닭 'reverted'(원래 글로 되돌려 꺼짐)
 
 const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
 const td = 'border-b border-line px-2 py-2 align-top first:pl-0 last:pr-0 text-ink'
@@ -29,9 +31,10 @@ const madeShown = (made: string) => {
   return month && day ? `${Number(month)}/${Number(day)}` : made
 }
 
-/** 꺼진 까닭(requirements.md '화면 글'): 잇달아 고침으로 꺼짐, 또는 켜져 있지만 90일 쉼. 사람이 끈 학습은 까닭이 없다 */
+/** 꺼진 까닭(requirements.md '화면 글'): 잇달아 고침으로 꺼짐, 원래 글로 되돌려 꺼짐, 또는 켜져 있지만 90일 쉼. 사람이 끈 학습은 까닭이 없다 */
 function offReason(rule: LearnRule, today: string): string | null {
   if (!rule.on && rule.off === 'edited') return '두 번 잇달아 고쳐져 꺼졌어요'
+  if (!rule.on && rule.off === 'reverted') return '원래 글로 되돌려 꺼졌어요'
   if (rule.on && resting(rule, today)) return '90일 동안 쓰이지 않아 꺼졌어요'
   return null
 }
@@ -157,6 +160,13 @@ export function LearnTab({ draft, errors, onChange, today, flashId = null, limit
 
   return (
     <div className="flex flex-col gap-3">
+      <CheckField
+        label="고친 메모를 저절로 학습하기"
+        help="끄면 고친 메모로 후보·학습을 새로 만들지 않아요. 이미 있는 학습은 그대로 쓰고, 학습 창·처음 학습으로 일부러 가르칠 수는 있어요."
+        checked={draft.memoRules?.autoLearn !== false}
+        error={errorOf(errors, 'memoRules.autoLearn')}
+        onChange={(on) => onChange(withRule(draft, 'autoLearn', on))}
+      />
       {over && <p className="rounded-control bg-warning-soft px-3 py-2 text-small text-warning">{`학습은 ${LEARN_MAX}개까지 둘 수 있어요. 쓰지 않는 학습을 지운 뒤 더해 주세요.`}</p>}
       {list.length === 0 ? (
         <p className="text-small text-ink-2">아직 학습이 없어요. 청구 메모를 고쳐 저장하면 저절로 학습해요. 청구 화면에서 [처음 학습]을 해 보세요.</p>

@@ -52,6 +52,21 @@ vi.mock('@/lib/supabase/browser', () => ({
   }),
 }))
 
+// 검사가 저절로 학습 칸(memoRules.autoLearn)을 틀렸다고 답하는 때(claim-memo-tune AC-9415.2). 화면은 그 칸에 참거짓만 넣으므로 이 시험에서만 검사 답을 바꾼다.
+// badAutoLearn이 꺼져 있으면 검사 그대로다
+const memoCheck = vi.hoisted(() => ({ badAutoLearn: false }))
+vi.mock('@/lib/precheck/memo', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/precheck/memo')>()
+  return {
+    ...real,
+    validatePhrases: (value: unknown) => {
+      const result = real.validatePhrases(value)
+      if (memoCheck.badAutoLearn && result.ok && result.value.memoRules?.autoLearn === false) return { ok: false as const, errors: [{ path: 'memoRules.autoLearn', message: '켜기·끄기 값을 확인해 주세요.' }] }
+      return result
+    },
+  }
+})
+
 // 처방코드 묶음이 읽는 통계 날별 처방(memo-settings design.md §3). 집계뿐이고 코드·이름은 가짜다
 const stats = vi.hoisted(() => ({ fail: false, rows: [] as unknown[], calls: 0 }))
 vi.mock('@/lib/storage/stats', () => ({
@@ -81,6 +96,7 @@ beforeEach(() => {
   db.inserts = []
   db.updates = []
   db.raceRow = null
+  memoCheck.badAutoLearn = false
   stats.fail = false
   stats.rows = []
   stats.calls = 0
@@ -949,5 +965,114 @@ describe('claim-memo-tune 학습 탭 저장', () => {
     await user.click(screen.getByRole('button', { name: '저장' }))
     expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
     expect(db.upserts).toEqual([])
+  })
+})
+
+// ── claim-memo-tune TASK-13: 학습 탭 '고친 메모를 저절로 학습하기' 칸 저장·되돌림 꺼진 까닭(design.md 11-6절, 시안 ?s=learntab2). 값은 지어낸 값이다 ─────────────
+describe('claim-memo-tune 저절로 학습 칸', () => {
+  const TODAY = todayInKorea()
+  const AUTO = '고친 메모를 저절로 학습하기'
+  const autoBox = () => screen.getByRole('checkbox', { name: AUTO }) as HTMLInputElement
+  const diffCells = (diff: HTMLElement) => within(within(diff).getByRole('table')).getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+  /** 원래 글로 되돌려 꺼진 학습(AC-9416.3) */
+  const REVERTED: LearnRule = {
+    ...RULE,
+    id: 'l0000aaa5',
+    name: 'KK090 · 무릎',
+    to: 'IA inject of joint - {좌우} {부위}',
+    when: { codes: ['KK090'], regions: ['knee'], chartWords: [], withCodes: [], doctors: [], line: true },
+    on: false,
+    off: 'reverted',
+    left: 0,
+    made: addDays(TODAY, -58),
+    used: addDays(TODAY, -8),
+  }
+
+  it("AC-9415.2: 학습 탭 맨 위 칸을 끄고 [저장]하면 바뀐 부분 표에 '저절로 학습 켬 끔' 줄이 보이고, memoRules.autoLearn: false만 바뀌어 저장된다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    expect(autoBox().checked).toBe(true)
+    await user.click(autoBox())
+    expect(autoBox().checked).toBe(false)
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([[], ['저절로 학습', '켬', '끔']])
+    expect(db.upserts).toEqual([])
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases()).toEqual({ ...ourClinicPhrases(), memoRules: { autoLearn: false } })
+    expect(autoBox().checked).toBe(false)
+  })
+
+  it('AC-9415.2: 끈 병원에서 다시 켜고 [저장]하면 끔 → 켬 줄이고 memoRules.autoLearn: true로 저장된다. 그사이 다른 PC가 정한 memoRules 칸은 남는다', async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: { ...ourClinicPhrases(), memoRules: { autoLearn: false } }, dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    expect(autoBox().checked).toBe(false)
+    await user.click(autoBox())
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([[], ['저절로 학습', '끔', '켬']])
+    db.row = { phrases: { ...ourClinicPhrases(), memoRules: { autoLearn: false, iaSide: true, order: { LA358: 2 } } }, dx_links: [] }
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().memoRules).toEqual({ autoLearn: true, iaSide: true, order: { LA358: 2 } })
+  })
+
+  it("AC-9415.2: 끄고 다시 켜면(칸 없음 = 켬) '바뀐 것이 없어요'이고 쓰지 않는다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    await user.click(autoBox())
+    await user.click(autoBox())
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
+    expect(db.upserts).toEqual([])
+  })
+
+  it('AC-9415.2: 그 칸의 틀린 값 오류는 학습 탭을 열어 그 칸 아래에 보인다(표기 규칙 탭이 아니다)', async () => {
+    const user = userEvent.setup()
+    memoCheck.badAutoLearn = true
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    await user.click(autoBox())
+    await openTab(user, '기본')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByRole('tab', { name: '학습' }).getAttribute('aria-selected')).toBe('true')
+    expect(autoBox().getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('켜기·끄기 값을 확인해 주세요.')).toBeTruthy()
+    expect(screen.getByText('틀린 칸이 1개 있어요. 칸 아래 글을 보고 고쳐 주세요.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '바뀐 부분' })).toBeNull()
+    expect(db.upserts).toEqual([])
+  })
+
+  it("AC-9416.5: 되돌림으로 꺼진 학습은 학습 탭에 '원래 글로 되돌려 꺼졌어요'가 보이고, [꺼짐]으로 켜고 [저장]하면 꺼진 까닭이 지워져 저장된다", async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: withLearned([REVERTED]), dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    expect(screen.getByText('원래 글로 되돌려 꺼졌어요')).toBeTruthy()
+    await user.click(screen.getByRole('switch', { name: '학습 1 켜기' }))
+    expect(screen.queryByText('원래 글로 되돌려 꺼졌어요')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([
+      [],
+      ['학습: KK090 · 무릎', '줄 바꿈 · 처방 KK090 · 부위 무릎 · IA inject of joint - {좌우} {부위} · 꺼짐', '줄 바꿈 · 처방 KK090 · 부위 무릎 · IA inject of joint - {좌우} {부위} · 켜짐'],
+    ])
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    const [saved] = savedPhrases().learned ?? []
+    const expected: LearnRule = { ...REVERTED, on: true, used: TODAY }
+    delete expected.off
+    expect(saved).toEqual(expected)
+    expect(Object.hasOwn(saved, 'off')).toBe(false)
   })
 })

@@ -361,3 +361,108 @@ describe("AC-9403.8 '후보' 묶음", () => {
     expect(within(rows[1]).getByText('학습 이름은 1~40자로 적어 주세요.')).toBeTruthy()
   })
 })
+
+// ── claim-memo-tune TASK-13: 저절로 학습 칸·되돌림 까닭(requirements.md '화면 글', design.md 11-6절, 시안 ?s=learntab2). 값은 지어낸 값이다 ─────────────
+
+const AUTO_LABEL = '고친 메모를 저절로 학습하기'
+const AUTO_HELP = '끄면 고친 메모로 후보·학습을 새로 만들지 않아요. 이미 있는 학습은 그대로 쓰고, 학습 창·처음 학습으로 일부러 가르칠 수는 있어요.'
+const OFF_REVERTED_TEXT = '원래 글로 되돌려 꺼졌어요'
+const NO_LEARN_TEXT = '아직 학습이 없어요. 청구 메모를 고쳐 저장하면 저절로 학습해요. 청구 화면에서 [처음 학습]을 해 보세요.'
+const autoBox = () => screen.getByRole('checkbox', { name: AUTO_LABEL }) as HTMLInputElement
+const helpOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')
+const precedes = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+const withAuto = (memoRules: Phrases['memoRules'], learned: LearnRule[] | undefined = TUNE_RULES, learnWait?: LearnWait[]): Phrases => ({
+  ...ourClinicPhrases(),
+  learned,
+  ...(memoRules ? { memoRules } : {}),
+  ...(learnWait ? { learnWait } : {}),
+})
+/** 원래 글로 되돌려 꺼진 학습(AC-9416.3): 잇달아 고침 1이 남아 있었다 */
+const REVERTED_OFF: LearnRule = { ...RULES[0], id: 'l0000aaa5', name: 'KK090 · 무릎', to: 'IA inject of joint - {좌우} {부위}', when: LINE_WHEN(['KK090'], ['knee']), on: false, off: 'reverted', left: 0, made: '2026-10-02', used: '2026-11-21' }
+
+describe('AC-9415.2 저절로 학습 칸', () => {
+  it("AC-9415.2: 맨 위(학습 표 위)에 칸 '고친 메모를 저절로 학습하기'가 있고, 그 아래 작은 글이 '화면 글' 그대로다", () => {
+    render(<Harness start={withAuto(undefined)} />)
+    const box = autoBox()
+    const help = helpOf(box)
+    expect(help?.textContent).toBe(AUTO_HELP)
+    expect(precedes(box, help!)).toBe(true)
+    expect(precedes(help!, table())).toBe(true)
+    expect(screen.getByText(AUTO_LABEL)).toBeTruthy()
+  })
+
+  it("AC-9415.2: 학습이 없을 때의 '학습 없음' 글과 한도 글보다도 위다", () => {
+    render(<Harness start={withRules(undefined)} />)
+    expect(precedes(autoBox(), screen.getByText(NO_LEARN_TEXT))).toBe(true)
+    cleanup()
+    render(<Harness start={withAuto(undefined)} limit />)
+    expect(precedes(autoBox(), screen.getByText(`학습은 ${LEARN_MAX}개까지 둘 수 있어요. 쓰지 않는 학습을 지운 뒤 더해 주세요.`))).toBe(true)
+  })
+
+  it.each([
+    ['칸 없음(memoRules 없음)이면 체크됨', undefined, true],
+    ['칸 없음(다른 memoRules 칸만 있음)이면 체크됨', { iaSide: true }, true],
+    ['true면 체크됨', { autoLearn: true }, true],
+    ['false면 빈 칸', { autoLearn: false }, false],
+  ] as [string, Phrases['memoRules'], boolean][])('AC-9415.2: memoRules.autoLearn이 %s', (_label, memoRules, checked) => {
+    render(<Harness start={withAuto(memoRules)} />)
+    expect(autoBox().checked).toBe(checked)
+  })
+
+  it('AC-9415.2: 칸을 끄면 draft의 memoRules.autoLearn이 false(다른 memoRules 칸 그대로)이고, 다시 켜면 true다. 학습·후보는 그대로다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withAuto({ iaSide: true, order: { KK090: 1 } }, TUNE_RULES, WAITS)} />)
+    await user.click(autoBox())
+    expect(autoBox().checked).toBe(false)
+    expect(latest.memoRules).toEqual({ iaSide: true, order: { KK090: 1 }, autoLearn: false })
+    expect(latest.learned).toEqual(TUNE_RULES)
+    expect(latest.learnWait).toEqual(WAITS)
+    await user.click(autoBox())
+    expect(autoBox().checked).toBe(true)
+    expect(latest.memoRules).toEqual({ iaSide: true, order: { KK090: 1 }, autoLearn: true })
+  })
+
+  it('AC-9415.2: memoRules가 없는 병원에서 끄면 memoRules가 그 칸 하나로 생긴다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withAuto(undefined)} />)
+    await user.click(autoBox())
+    expect(latest.memoRules).toEqual({ autoLearn: false })
+  })
+
+  it('AC-9415.2: 그 칸의 틀린 값 오류는 칸 아래에 보인다', () => {
+    render(<Harness start={withAuto(undefined)} errors={[{ path: 'memoRules.autoLearn', message: '켜기·끄기 값을 확인해 주세요.' }]} />)
+    const box = autoBox()
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    const error = screen.getByText('켜기·끄기 값을 확인해 주세요.')
+    expect(precedes(box, error)).toBe(true)
+    expect(precedes(error, table())).toBe(true)
+  })
+})
+
+describe('AC-9416.5 되돌림 꺼진 까닭', () => {
+  it("AC-9416.5: 원래 글로 되돌려 꺼진 학습은 [꺼짐] 아래에 '원래 글로 되돌려 꺼졌어요'가 있고, 다른 학습에는 없다", () => {
+    render(<Harness start={withAuto(undefined, [USED, REVERTED_OFF, EDITED_OFF])} />)
+    expect(switchOf(2).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(2).textContent).toBe('꺼짐')
+    const row = bodyRows()[1]
+    expect(within(row).getByText(OFF_REVERTED_TEXT)).toBeTruthy()
+    expect(precedes(within(row).getByRole('switch'), within(row).getByText(OFF_REVERTED_TEXT))).toBe(true)
+    expect(within(row).queryByText(OFF_EDITED_TEXT)).toBeNull()
+    expect(within(bodyRows()[0]).queryByText(OFF_REVERTED_TEXT)).toBeNull()
+    expect(within(bodyRows()[2]).queryByText(OFF_REVERTED_TEXT)).toBeNull()
+    expect(within(bodyRows()[2]).getByText(OFF_EDITED_TEXT)).toBeTruthy()
+  })
+
+  it('AC-9416.5: [꺼짐]을 눌러 켜면 꺼진 까닭이 지워지고(off·miss 지움) 마지막 쓴 날이 오늘이다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withAuto(undefined, [{ ...REVERTED_OFF, miss: 1 }])} />)
+    await user.click(switchOf(1))
+    const rule = latest.learned?.[0]
+    const expected: LearnRule = { ...REVERTED_OFF, on: true, used: TODAY }
+    delete expected.off
+    expect(rule).toEqual(expected)
+    expect(Object.hasOwn(rule!, 'off')).toBe(false)
+    expect(Object.hasOwn(rule!, 'miss')).toBe(false)
+    expect(screen.queryByText(OFF_REVERTED_TEXT)).toBeNull()
+  })
+})
