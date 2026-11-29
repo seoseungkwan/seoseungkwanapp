@@ -81,7 +81,7 @@ lineFacts(visit: Visit | MemoVisit): LineFact[]  // 마지막 fullText의 빈 �
 - `codes` = 그 줄 꼬리표 가운데 그 진료 처방 코드(대문자). 메모 글은 바뀌지 않는다.
 
 ### 3-4. 연골주사 지난 메모 (REQ-9410)
-- `analyzeMonth(month)`가 `month.history`(있으면, `jobs.ts:200`은 이미 ClaimMonth 전체를 넘긴다)를 받아 진료마다 `prevCartilage`를 둔다: 같은 차트번호(`history.get(visit.chart)`, `rules/run.ts:251`과 같은 열쇠)의 진료일 < 이번 날, 30일 안 날짜 가운데 **가장 가까운 날 하나**의 메모를 읽어
+- `analyzeMonth(month)`가 `month.history`(있으면, `jobs.ts:200`은 이미 ClaimMonth 전체를 넘긴다)를 받아 진료마다 `prevCartilage`를 둔다: 같은 차트번호(`history.get(visit.chart)`, `rules/run.ts:251`과 같은 열쇠)의 진료일 < 이번 날, 30일 안 날짜 가운데 **연골주사 줄이 있는 가장 가까운 날 하나**의 메모를 읽어(더 가까운 날 메모에 연골주사 줄이 없으면 건너뛴다, 11-29 검토 뒤 바꿈)
   - 연골주사 줄 = 병원 연골주사 틀(`TPL.ara`·CODEMAP `cartilageMemo`)을 틀 맞추기(`{좌우}`·`{부위}`·`{회차}`는 잡는 칸, 다른 칸은 `.*?`)로 맞는 첫 줄, 없으면 `(\d+)\s*회차`와 연골주사 말(`CARTILAGE_SITE_WORD`)이 함께 든 첫 줄.
   - 그 줄에서 회차 숫자·좌우(우측·좌측·양측·Rt·Lt·both)·부위 글을 읽는다. 연골주사 줄이 없으면 null.
 - `cartilageVars`·`cartilageText`(`:439-447`, `:1306-1326`)와 차트 아라간 줄(`:1444-1450`)에서 값이 `[좌우 확인]`·`[부위 확인]`·`[회차 확인]`일 때만 `prevCartilage`로 채운다(회차는 앞 회차+1, 좌우는 `cartilageSideLang` 표기). 채운 줄은 `siteHoles`처럼 `prevFills`에 `{ line, date, fields }`로 적는다.
