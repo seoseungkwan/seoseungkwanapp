@@ -307,3 +307,50 @@ describe('AC-9409.1·AC-9409.2 학습만 바뀐 것', () => {
     expect({ a, b }).toEqual(copy)
   })
 })
+
+// 저절로 학습 켜기·끄기(specs/claim-memo-tune REQ-9415 AC-9415.3, design.md 11-5): memoRules.autoLearn은 학습 쪽 칸이다.
+// settingsChanged는 보지 않고(뺀 뒤 memoRules가 비면 memoRules가 없는 것과 같다) learningChanged가 켬·끔(칸 없음 = true)으로 견준다
+describe('AC-9415.3 저절로 학습 켜기·끄기만 바뀐 것', () => {
+  const withRules = (memoRules?: Record<string, unknown>): SettingsBundle => {
+    const b = bundle()
+    b.phrases = { ...(b.phrases as object), ...(memoRules === undefined ? {} : { memoRules }) }
+    return b
+  }
+  const both = (fn: (a: SettingsBundle, b: SettingsBundle) => boolean, a: SettingsBundle, b: SettingsBundle) => [fn(a, b), fn(b, a)]
+
+  it.each<[string, Record<string, unknown> | undefined, Record<string, unknown>]>([
+    ['칸 없음(memoRules 없음) → 끔', undefined, { autoLearn: false }],
+    ['켬 → 끔', { autoLearn: true }, { autoLearn: false }],
+    ['다른 칸과 함께 칸 없음 → 끔', { iaSide: true, order: { LA358: 2 } }, { iaSide: true, order: { LA358: 2 }, autoLearn: false }],
+  ])('AC-9415.3: %s만 바뀌면 settingsChanged는 false(띠 없음), learningChanged는 true', (_name, used, fresh) => {
+    expect(both(settingsChanged, withRules(used), withRules(fresh))).toEqual([false, false])
+    expect(both(learningChanged, withRules(used), withRules(fresh))).toEqual([true, true])
+  })
+
+  it.each<[string, Record<string, unknown> | undefined, Record<string, unknown> | undefined]>([
+    ['memoRules 없음 ↔ 켬', undefined, { autoLearn: true }],
+    ['칸 없음 ↔ 켬(다른 칸 그대로)', { iaSide: true }, { iaSide: true, autoLearn: true }],
+    ['끔 ↔ 끔', { autoLearn: false }, { autoLearn: false }],
+  ])('AC-9415.3: 칸 없음과 true는 같은 것으로 본다: %s면 둘 다 false', (_name, a, b) => {
+    expect(both(settingsChanged, withRules(a), withRules(b))).toEqual([false, false])
+    expect(both(learningChanged, withRules(a), withRules(b))).toEqual([false, false])
+    expect(both(learningChanged, { ...bundle(), phrases: null }, withRules({ autoLearn: true }))).toEqual([false, false])
+  })
+
+  it.each<[string, Record<string, unknown> | undefined, Record<string, unknown> | undefined]>([
+    ['끔과 함께 다른 칸이 생김', { autoLearn: false }, { autoLearn: false, iaSide: true }],
+    ['다른 칸 값이 바뀜(켬·끔도 바뀜)', { iaSide: true }, { iaSide: false, autoLearn: false }],
+    ['다른 칸이 사라짐', { iaSide: true, autoLearn: false }, { autoLearn: false }],
+  ])('AC-9415.3: memoRules의 다른 칸이 바뀌면 지금처럼 settingsChanged는 true: %s', (_name, a, b) => {
+    expect(both(settingsChanged, withRules(a), withRules(b))).toEqual([true, true])
+  })
+
+  it('AC-9415.3: 받은 묶음(memoRules)을 고치지 않는다', () => {
+    const a = withRules({ autoLearn: false, iaSide: true })
+    const b = withRules({ autoLearn: false })
+    const copy = structuredClone({ a, b })
+    settingsChanged(a, b)
+    learningChanged(a, b)
+    expect({ a, b }).toEqual(copy)
+  })
+})

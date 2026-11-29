@@ -9,6 +9,7 @@ import {
   SettingsError,
   addLearnKinds,
   applyStyleChange,
+  dropLearnWaits,
   noteLearnDone,
   revertLearned,
   saveDrugChoice,
@@ -730,7 +731,7 @@ const waitRule = (patch: Partial<LearnWait> = {}): LearnWait => {
   return { id: 'w0000000a', name, kind, from, to, after, when, made: addDays(TODAY, -3), ...patch }
 }
 const withWaits = (learned: LearnRule[], learnWait: LearnWait[]): Phrases => ({ ...serverPhrases(learned), learnWait })
-const edit = (patch: Partial<{ seen: AutoRule[]; misses: string[]; sameVisit: string[] }> = {}) => ({ seen: [] as AutoRule[], misses: [] as string[], sameVisit: [] as string[], ...patch })
+const edit = (patch: Partial<{ seen: AutoRule[]; misses: string[]; sameVisit: string[]; reverted: string[] }> = {}) => ({ seen: [] as AutoRule[], misses: [] as string[], sameVisit: [] as string[], ...patch })
 /** 칸을 뺀 사본 */
 const without = <T extends object>(value: T, ...keys: string[]): Partial<T> => {
   const copy = { ...value } as Record<string, unknown>
@@ -1170,5 +1171,150 @@ describe('AC-9402.3 applyStyleChange: 레벨 글자 붙여 쓰기', () => {
     const off = scriptedSb([rowOf(lit), { data: null }])
     expect(await applyStyleChange(off.sb, tight(false))).toBe('ok')
     expect(written(off.sent)).toEqual({ ...lit, TPL: { ...lit.TPL, levelTight: false } })
+  })
+})
+
+// ── 저절로 학습 켜기·끄기와 더 안전한 학습 D(specs/claim-memo-tune design.md 11-5절, TASK-11) ──────────
+// 되돌림 끄기는 고침 한 번의 쓰기(saveLearnEdit) 안에서 맨 먼저 하고, 반대 증거 후보 지우기(dropLearnWaits)는 끝냄마다 따로 한 번 쓴다.
+// 학습 문장·코드는 지어낸 값이다. 서버로 가는 몸통은 phrases 한 칸이고, 학습·후보 칸은 design.md 2절 모양뿐이다
+
+describe('AC-9416.3 saveLearnEdit: 원래 글로 되돌리면 그 학습을 바로 끈다', () => {
+  it('AC-9416.3: reverted의 켜진 학습은 잇달아 고침을 기다리지 않고 바로 끈다(on 거짓·꺼진 까닭 reverted·잇달아 고침 칸 지움, 지우지 않음)', async () => {
+    const a = learnRule({ id: 'l000000aa', miss: 1, left: 2, used: addDays(TODAY, -4) })
+    const b = learnRule({ id: 'l000000bb', from: 'SNB', on: false, off: 'edited' })
+    const c = learnRule({ id: 'l000000cc', from: 'IA {부위}' })
+    const fresh = learnRule({ id: 'l000000dd', from: 'TPI {부위}' })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a, b, c, fresh])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ reverted: [a.id, a.id, b.id, fresh.id, 'l99999999'] }))
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update'])
+    expect(Object.keys(sent[1].body as object)).toEqual(['phrases'])
+    const next = written(sent)!
+    expect(next.learned).toEqual([{ ...without(a, 'miss'), on: false, off: 'reverted' }, b, c, { ...fresh, on: false, off: 'reverted' }])
+    expect(next.learned![0]).not.toHaveProperty('miss')
+    expect(validatePhrases(next).ok).toBe(true)
+    // 이미 꺼진 학습(b)·없는 번호는 세지 않는다. 겹친 번호는 한 번
+    expect(result).toEqual({ ok: true, phrases: next, waited: 0, learned: [], off: [], reverted: [a.id, fresh.id], undo: { rules: [a, fresh], added: [], waits: [], waitAdded: [] } })
+  })
+
+  it('AC-9416.3: 되돌릴 켜진 학습이 없으면(이미 꺼짐·없는 번호·빈 목록) 쓰지 않고 결과에 reverted 칸이 없다', async () => {
+    for (const reverted of [['l000000bb', 'l99999999'], []]) {
+      const { sb, sent } = scriptedSb([rowOf(serverPhrases([learnRule({ id: 'l000000bb', on: false, off: 'edited' })]))])
+      const result = await saveLearnEdit(sb, edit({ reverted }))
+      expect(writes(sent)).toEqual([])
+      expect(result).toMatchObject({ ok: true, waited: 0, learned: [], off: [] })
+      expect(result).not.toHaveProperty('reverted')
+    }
+  })
+
+  it('AC-9416.3: reverted 칸이 없는 고침(옛 모양)은 지금 그대로다(결과에 reverted 칸 없음)', async () => {
+    const a = learnRule({ id: 'l000000aa' })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
+    const result = await saveLearnEdit(sb, { seen: [], misses: [a.id], sameVisit: [] })
+    expect(written(sent)!.learned).toEqual([{ ...a, miss: 1 }])
+    expect(result).not.toHaveProperty('reverted')
+  })
+})
+
+describe('AC-9416.4 되돌림 끄기 → 잇달아 고침 → 후보·승격 차례(쓰기 한 번)', () => {
+  it('AC-9416.4: 되돌린 학습은 잇달아 고침에 들지 않는다(같은 번호가 misses에 있어도 꺼진 까닭은 reverted, off에 없음). 다른 학습의 잇달아 고침은 그대로 센다', async () => {
+    const a = learnRule({ id: 'l000000aa', miss: 1 })
+    const b = learnRule({ id: 'l000000bb', from: 'SNB', miss: 1 })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a, b])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ misses: [a.id, b.id], reverted: [a.id] }))
+    expect(written(sent)!.learned).toEqual([
+      { ...without(a, 'miss'), on: false, off: 'reverted' },
+      { ...without(b, 'miss'), on: false, off: 'edited' },
+    ])
+    expect(result).toMatchObject({ ok: true, off: [b.id], reverted: [a.id], undo: { rules: [a, b] } })
+  })
+
+  it('AC-9416.4: 되돌림과 다른 줄의 학습할 고침이 한 고침에 함께 있으면 한 번에 쓴다(되돌린 학습은 꺼지고 다른 줄은 후보)', async () => {
+    const a = learnRule({ id: 'l000000aa', from: 'IA {부위}' })
+    const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()], reverted: [a.id] }))
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update'])
+    const next = written(sent)!
+    expect(next.learned).toEqual([{ ...a, on: false, off: 'reverted' }])
+    expect(next.learnWait).toEqual([expect.objectContaining({ from: 'MBB {레벨} {좌우}', made: TODAY })])
+    expect(validatePhrases(next).ok).toBe(true)
+    expect(result).toMatchObject({ ok: true, waited: 1, learned: [], off: [], reverted: [a.id] })
+  })
+
+  it('AC-9416.4: 같은 고침이 되돌린 학습과 같은 자리(할 일·줄 틀·앞 줄 틀·조건)를 다시 가르쳐 승격하면 다시 켜지고(꺼진 까닭 지움) reverted에 들지 않는다', async () => {
+    const l = learnRule({ id: 'l000000aa', when: LINE_WHEN(), to: 'MBB {레벨} {좌우} 옛 문장', left: 1, used: addDays(TODAY, -2) })
+    const wait = waitRule()
+    const { sb, sent } = scriptedSb([rowOf(withWaits([l], [wait])), { data: null }])
+    const result = await saveLearnEdit(sb, edit({ seen: [seenRule()], reverted: [l.id] }))
+    const [rule] = written(sent)!.learned!
+    expect(rule).toEqual({ ...l, to: 'MBB {레벨} {좌우} 시행함', on: true, left: 3, used: TODAY })
+    expect(rule).not.toHaveProperty('off')
+    expect(written(sent)!.learnWait).toEqual([])
+    expect(result).toMatchObject({ ok: true, learned: [l.id], off: [], undo: { rules: [l], added: [], waits: [wait] } })
+    expect(result).not.toHaveProperty('reverted')
+  })
+
+  it('AC-9416.4·AC-9407.3: [이번만 고친 거예요](undoLearnEdit)는 되돌림 끄기도 고치기 전 값(켜짐·잇달아 고침·남은 확인·마지막 쓴 날)으로 돌린다', async () => {
+    const a = learnRule({ id: 'l000000aa', miss: 1, left: 2, used: addDays(TODAY, -4) })
+    const b = learnRule({ id: 'l000000bb', from: 'SNB' })
+    const first = scriptedSb([rowOf(serverPhrases([a, b])), { data: null }])
+    const saved = await saveLearnEdit(first.sb, edit({ seen: [seenRule()], reverted: [a.id] }))
+    if (!saved.ok) throw new Error('저장 실패')
+    expect(saved.reverted).toEqual([a.id])
+    const { sb, sent } = scriptedSb([rowOf(saved.phrases), { data: null }])
+    expect((await undoLearnEdit(sb, saved.undo)).ok).toBe(true)
+    expect(written(sent)!.learned).toEqual([a, b])
+    expect(written(sent)!.learnWait).toEqual([])
+  })
+})
+
+describe('AC-9416.1·AC-9416.2 dropLearnWaits: 반대 증거로 후보 지우기', () => {
+  it('AC-9416.1: 서버 값을 다시 읽어 그 번호의 후보만 지우고 phrases 한 칸만 쓴다(학습·다른 후보·다른 칸은 서버 값 그대로, 후보 모양 칸뿐)', async () => {
+    const drop = waitRule({ id: 'w0000000a' })
+    const other = waitRule({ id: 'w0000000b', from: 'SNB {좌우}' })
+    const last = waitRule({ id: 'w0000000c', from: 'IA {부위}', kind: 'remove', to: '' })
+    const server = withWaits([learnRule()], [drop, other, last])
+    const { sb, sent } = scriptedSb([rowOf(server), { data: null }])
+    expect(await dropLearnWaits(sb, [drop.id, drop.id, last.id])).toBe('ok')
+    expect(sent.map(({ op, columns, filters }) => ({ op, columns, filters }))).toEqual([
+      { op: 'select', columns: 'hospital_id, phrases', filters: [] },
+      { op: 'update', columns: undefined, filters: [['hospital_id', HOSPITAL_ID]] },
+    ])
+    expect(Object.keys(sent[1].body as object)).toEqual(['phrases'])
+    const next = written(sent)!
+    expect(next).toEqual({ ...server, learnWait: [other] })
+    for (const wait of next.learnWait!) expect(Object.keys(wait).sort()).toEqual(WAIT_KEYS)
+    expect(validatePhrases(next).ok).toBe(true)
+  })
+
+  it('AC-9416.2: 번호가 비면 읽지도 않는다. 서버에 그 번호의 후보가 없으면(후보 칸 없음·병원 문구 줄 없음 포함) 쓰지 않고 ok다', async () => {
+    const none = scriptedSb([])
+    expect(await dropLearnWaits(none.sb, [])).toBe('ok')
+    expect(none.sent).toEqual([])
+    for (const step of [rowOf(withWaits([learnRule()], [waitRule()])), rowOf(serverPhrases([learnRule()])), { data: null }]) {
+      const { sb, sent } = scriptedSb([step])
+      expect(await dropLearnWaits(sb, ['w99999999'])).toBe('ok')
+      expect(sent.map((s) => s.op)).toEqual(['select'])
+    }
+  })
+
+  it.each([
+    ['다시 읽기 실패', ['throw']],
+    ['다시 읽기 오류', [{ error: { message: SECRET_MESSAGE } }]],
+    ['쓰기 오류', [rowOf(withWaits([], [waitRule()])), { error: { message: SECRET_MESSAGE } }]],
+  ] as [string, Step[]][])('AC-9416.1: %s면 failed이고 던지지 않는다(메모 일은 막지 않는다)', async (_name, steps) => {
+    expect(await dropLearnWaits(scriptedSb(steps).sb, ['w0000000a'])).toBe('failed')
+  })
+
+  it('AC-9416.1·AC-9301.1: 학습 저장과 같은 줄에 서서 앞 것이 쓴 뒤에 다시 읽는다(서로 바꾼 칸을 덮지 않는다)', async () => {
+    const a = learnRule({ id: 'l000000aa' })
+    const wait = waitRule({ id: 'w0000000b', from: 'SNB {좌우}' })
+    const afterEdit = withWaits([{ ...a, miss: 1 }], [wait])
+    const { sb, sent } = scriptedSb([rowOf(withWaits([a], [wait])), { data: null }, rowOf(afterEdit), { data: null }])
+    const [saved, dropped] = await Promise.all([saveLearnEdit(sb, edit({ misses: [a.id] })), dropLearnWaits(sb, [wait.id])])
+    expect([saved.ok, dropped]).toEqual([true, 'ok'])
+    expect(sent.map((s) => s.op)).toEqual(['select', 'update', 'select', 'update'])
+    const last = (sent[3].body as { phrases: Phrases }).phrases
+    expect(last.learned).toEqual([{ ...a, miss: 1 }])
+    expect(last.learnWait).toEqual([])
   })
 })
