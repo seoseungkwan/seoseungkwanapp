@@ -589,7 +589,7 @@ const SITE_WORDS = (TPL.siteWords ?? []).map((row, index) => ({ index, codes: ne
 
 ### 14-6. 설정 화면 (`RulesTab.tsx`·`saveDiffRows.ts`·`HospitalPhrases.tsx`, 시안 `?s=sitewords` 승인 뒤)
 - 켜고 끄기: 'IA·건초내주사 줄에 좌우 넣기' 다음, 레벨 글자 칸 앞에 `CheckField`(이름·작은 글은 '화면 글', `checked = T.tsEach === true`, 오류 `TPL.tsEach`, `withTpl(draft, 'tsEach', on)`). 레벨 글자 칸이 맨 끝인 것은 그대로다(지금 시험 'AC-9402.5'가 본다).
-- 새 묶음 `SiteWords`(같은 파일, `SideByCode`와 같은 표 모양): '부위 영어 표기' 다음, '표기 바꾸기' 앞. `Group title="부위로 알아볼 차트 말" note={작은 글}`.
+- 새 묶음 `SiteWords`(같은 파일, `SideByCode`와 같은 표 모양): '부위 영어 표기' 다음, '표기 바꾸기' 앞. `Group title="부위로 알아볼 차트 말"`, 작은 글은 묶음 안 첫 줄 `<p className={ds.help}>`(제목 아래, requirements·시안과 같게).
   - 줄이 없으면 표를 그리지 않고 `+ 줄 더하기`만. 줄이 있으면 `ds.table.wrap` 안 표 `aria-label="부위로 알아볼 차트 말"`, 머리 `th` 넷 + 화면 읽기만의 `지우기`.
   - 칸: 처방코드 `<input>`(자리 글 `예 KK062`) · 차트 말 `<input>`(`예 FNB`) · 부위 `<select>`(`부위 고르기` 빈 값 + `REGIONS` 차례 `{ko} ({RG_EN[key]})`) · 메모에 쓸 글 `<input>`(자리 글 `비우면 {RG_EN[site]}`, 부위가 없으면 `비우면 부위 영어 이름`) · `지우기` 단추. 화면 읽기 이름은 '화면 글'의 `{n}번째 줄 …`.
   - 처방코드 칸: 고치는 동안 친 글을 그 칸 상태로 들고, 바꿀 때마다 `codes = 글.split(/[\s,]+/)`에서 빈 것을 빼고 대문자로. 칸 밖으로 나가면 `codes.join(', ')`로 다시 보인다(줄을 지워 차례가 바뀌어도 글이 섞이지 않게).
