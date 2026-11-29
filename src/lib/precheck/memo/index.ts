@@ -8,6 +8,8 @@ export * from './types'
 export { createMemoEngine, FIXED_FALLBACK, SITE_FALLBACK, TS_WORDS_FALLBACK, unfinished, type MemoEngine, type SiteChoice } from './engine'
 export { allowedTokens, defaultPhrases, diffPhrases, migratePhrases, neutralPhrases, ourClinicPhrases, validatePhrases } from './phrases'
 export { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
+/** 코드 부위 찾기가 쓰는 부위 영어 이름(설정 화면 부위로 알아볼 차트 말의 부위 고르기 글·자리 글, claim-memo-tune design.md 14-6) */
+export { RG_EN } from './chart'
 export { explainLines, FIELD_PLACE, fieldPlace, PHRASE_TAB_LABELS, type FieldPlace, type PhraseTab, type WhyLine, type WhySource } from './why'
 export { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
 export { LEARN_KIND_KEY_MAX, LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'

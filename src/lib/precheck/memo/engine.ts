@@ -1,7 +1,7 @@
 import type { ClaimMonth, History, PrevFill, RxLine, Visit } from '@/types/precheck'
 import {
   PCODE, REGION, RG_EN, RX_NONBEN, RX_PROC, SIDE_EN, SIDE_STYLES, SIDE_TOK, FINGER_RE,
-  cleanKo, codeSet, dayDiff, distSide, durOf, dxKo, expandAek, filterByRxOriginal, fxOf, imgKo, imgSrc, klOf, lineKindOf, normLine, reEsc, regionOf, segProcNames, sideKey, sideOf, splitProc, stripNonBen,
+  cleanKo, codeSet, dayDiff, distSide, durOf, dxKo, expandAek, filterByRxOriginal, fxOf, imgKo, imgSrc, klOf, lineKindOf, normLine, reEsc, regionOf, segProcNames, sideKey, sideOf, splitProc, stripNonBen, wordRe,
 } from './chart'
 import { defaultDictionary, dictionaryTerms, normalizeDictionary } from './dictionary'
 import { DEFAULT_INTERVAL_CODES, DEFAULT_INTERVAL_DAYS, DEFAULT_MAIN_CENTRAL_CODES, DEFAULT_TWO_SITE_RULES } from './engineDefaults'
@@ -1314,12 +1314,20 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
 
   const TS_RE = tsWordPattern(TPL.tsWords)
   /**
+   * 부위로 알아볼 차트 말(claim-memo-tune REQ-9420, design.md 14-4): 표 차례 그대로, index = 표의 몇째 줄. 처방코드는 대문자로 견주고 말은 wordRe(대소문자 없이)로 찾는다.
+   * 엔진은 validatePhrases를 지난 값만 받으므로 줄 모양을 다시 보지 않는다
+   */
+  const SITE_WORDS = (TPL.siteWords ?? []).map((row, index) => ({ index, codes: new Set(row.codes.map(upper)), re: new RegExp(wordRe(row.word), 'i'), site: row.site, text: row.text }))
+  /**
    * 부위를 고르는 시술 하나의 규칙(design.md 9-1절 표). words = (1) 차례로 볼 시술 말(prefer가 든 줄이 있으면 그 줄만 본다), dx = (2) 그 시술의 진단 코드,
    * only = 그 시술 부위로 읽는 부위, finger = 손가락을 말하는 줄은 손 부위이고 손 자리에 손가락 글을 쓴다, bare = 렌더가 {부위}의 좌우를 떼는 줄이라 모든 부위에서 뗀다
    */
   type SiteRule = { code: string; words: RegExp | null; prefer: RegExp | null; dx: RegExp | null; only: readonly string[] | null; finger: boolean; bare: boolean }
-  /** many = 쓴 부위(또는 빈칸) 자리가 둘 이상이라 수량 양측을 붙이지 않는 줄(AC-9319.7). rgs = 쓴 부위의 부위 키(빈칸이면 없음, 줄 정보 claim-memo-tune design.md 3-3) */
-  type SitePick = { text: string; choices: string[]; many: boolean; rgs: string[] }
+  /**
+   * many = 쓴 부위(또는 빈칸) 자리가 둘 이상이라 수량 양측을 붙이지 않는 줄(AC-9319.7). rgs = 쓴 부위의 부위 키(빈칸이면 없음, 줄 정보 claim-memo-tune design.md 3-3).
+   * parts = 모두 쓴 때 부위마다 { 부위 글, 부위 키 }(글 차례), 빈칸이면 없음(건초내주사 부위마다 한 줄, claim-memo-tune REQ-9420)
+   */
+  type SitePick = { text: string; choices: string[]; many: boolean; rgs: string[]; parts: { text: string; rg: string }[] }
   /** 빈칸이 난 줄의 후보와 그 줄(글의 줄 차례를 찾으려고) */
   type SiteHole = SiteChoice & { line: string }
   /** 부위 수 한도: 처방 수량, 없거나 1보다 작으면 1, 소수는 올린다(0.5→1·1.5→2·2.5→3·3→3, AC-9308.3·AC-9319.3) */
@@ -1336,7 +1344,9 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
    * 부위 하나 = (좌우, 부위)이고 both 또는 그 부위 조각에 우측·좌측이 함께 있으면 양측 = 둘, 좌우 모름은 하나로 센다. 센 수가 처방 수량(siteLimit) 이하면 모두 쓰고,
    * 많으면 수량만큼 [부위 확인]이고 choices = 그 차례 부위들이다. 어느 차례에도 없으면 [부위 확인], choices = []. 수량보다 많은 부위는 쓰지 않는다.
    * 좌우는 그 부위 조각의 좌우, 없으면 원본 siteOf처럼(sideAt) 붙이고, bare면 모든 부위에서 뗀다.
-   * 쓴 자리(부위 또는 [부위 확인])가 둘 이상이면 many이고, 그 줄은 수량 양측(both)을 붙이지 않는다(AC-9319.7)
+   * 쓴 자리(부위 또는 [부위 확인])가 둘 이상이면 many이고, 그 줄은 수량 양측(both)을 붙이지 않는다(AC-9319.7).
+   * 부위로 알아볼 차트 말(REQ-9420, design.md 14-4): 그 처방코드의 줄(받는 부위만)이 있으면 차트 줄 조각에서 엔진 부위 말의 부위에 줄 말의 부위를 더하고(빼지 않음),
+   * 부위 글은 그 부위로 맞은 줄 가운데 표에서 맨 위 줄의 글(비면 부위 영어 이름)이다. 줄이 없으면 지금 셈 그대로다
    */
   function pickSites(v: Pick<MemoVisit, 'items' | 'dx'>, rule: SiteRule, qty: unknown): SitePick {
     const items = v.items || []
@@ -1347,48 +1357,77 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const pool = hit.length ? hit : items
     const siteKey = (i: MemoItem) => (rule.finger && fingerOf(i) ? 'hand' : i.rg)
     const ok = (rg: string | null | undefined): rg is string => !!rg && REGION_KEYS.has(rg) && (!rule.only || rule.only.includes(rg))
-    /** 조각 하나의 부위: 손가락 말이면 손, 아니면 조각에 나온 부위 모두 → 줄에 나온 부위 모두 → 줄 부위(이웃 줄에서 물려받은 것) */
-    const partSites = (part: string, i: MemoItem) => {
-      if (rule.finger && FINGER_RE.some(([re]) => re.test(part))) return ['hand']
-      const own = regionsIn(part)
-      if (own.length) return own
-      if (rule.finger && fingerOf(i)) return ['hand']
-      const line = regionsIn(i.t)
-      return line.length ? line : i.rg ? [i.rg] : []
+    /** 이 처방코드의 부위로 알아볼 차트 말(받는 부위만, AC-9420.6·.8). 비면 아래 셈은 지금 그대로다 */
+    const rows = SITE_WORDS.filter((row) => row.codes.has(upper(rule.code)) && ok(row.site))
+    type Sites = { rgs: string[]; hits: number[] }
+    /**
+     * 글에 나온 부위 키와 맞은 줄 번호(design.md 14-4 2·3): 엔진 부위 말의 부위(regionsIn, 나온 자리. 덧씌우기 regionOf는 자리 0)에 맞은 줄의 부위(그 말이 나온 자리)를 더해
+     * 자리 차례로 놓고 같은 열쇠는 처음 것만 둔다. 줄이 없으면 regionsIn 그대로다
+     */
+    const regionsAt = (value: string): Sites => {
+      if (!rows.length) return { rgs: regionsIn(value), hits: [] }
+      const found = REGION.map(([key, , re]) => ({ key, at: value.search(re) })).filter(({ at }) => at >= 0)
+      const one = found.length ? null : regionOf(value)
+      if (one) found.push({ key: one, at: 0 })
+      const matched = rows.map((row) => ({ key: row.site, at: value.search(row.re), index: row.index })).filter(({ at }) => at >= 0)
+      const keys = [...found, ...matched].sort((a, b) => a.at - b.at).map(({ key }) => key)
+      return { rgs: [...new Set(keys)], hits: matched.map(({ index }) => index) }
     }
-    type Piece = { rgs: string[]; sd: string | null }
+    /** 조각 하나의 부위: 손가락 말이면 손, 아니면 조각에 나온 부위 모두 → 줄에 나온 부위 모두 → 줄 부위(이웃 줄에서 물려받은 것). 맞은 줄 번호는 부위를 읽은 글의 것 */
+    const partSites = (part: string, i: MemoItem): Sites => {
+      if (rule.finger && FINGER_RE.some(([re]) => re.test(part))) return { rgs: ['hand'], hits: [] }
+      const own = regionsAt(part)
+      if (own.rgs.length) return own
+      if (rule.finger && fingerOf(i)) return { rgs: ['hand'], hits: [] }
+      const line = regionsAt(i.t)
+      return line.rgs.length ? line : { rgs: i.rg ? [i.rg] : [], hits: [] }
+    }
+    /** hits = 그 조각에서 맞은 부위로 알아볼 차트 말 줄 번호(SITE_WORDS index). 진단 이름 차례·물려받은 부위·손가락은 없음 */
+    type Piece = { rgs: string[]; sd: string | null; hits: number[] }
     /** 줄들을 조각으로. word가 있으면 그 말이 든 조각만(든 조각이 없으면 줄 전체). 조각 좌우가 없으면 줄 좌우 */
     const piecesOf = (lines: MemoItem[], word: RegExp | null): Piece[] =>
       lines.flatMap((i) => {
         const parts = lineParts(i.t)
         const picked = word ? parts.filter((part) => word.test(part)) : parts
         const whole = sideOf(i.t)
-        return (picked.length ? picked : [i.t]).map((part) => ({ rgs: partSites(part, i).filter(ok), sd: sideOf(part) || whole }))
+        return (picked.length ? picked : [i.t]).map((part) => {
+          const sites = partSites(part, i)
+          return { rgs: sites.rgs.filter(ok), sd: sideOf(part) || whole, hits: sites.hits }
+        })
       })
     const tiers: (() => Piece[])[] = [
       () => piecesOf(hit, kw),
-      () => (rule.dx ? (v.dx || []).filter((row) => rule.dx!.test(text(row.c))).map((row) => ({ rgs: [regionOf(text(row.n))].filter(ok), sd: null })) : []),
+      () => (rule.dx ? (v.dx || []).filter((row) => rule.dx!.test(text(row.c))).map((row) => ({ rgs: [regionOf(text(row.n))].filter(ok), sd: null, hits: [] })) : []),
       () => piecesOf(items.filter((i) => i.k === 'dx' || i.k === 'proc'), null),
       () => piecesOf(items, null),
     ]
     let found: Piece[] = []
     for (const tier of tiers) if ((found = tier()).some((piece) => piece.rgs.length)) break
     const rgs = [...new Set(found.flatMap((piece) => piece.rgs))]
-    if (!rgs.length) return { text: MISS_SITE, choices: [], many: false, rgs: [] }
+    if (!rgs.length) return { text: MISS_SITE, choices: [], many: false, rgs: [], parts: [] }
     const finger = rule.finger ? (pool.concat(items).map(fingerOf).find(Boolean) ?? null) : null
     const sideFor = (rg: string) => {
       const sides = new Set(found.filter((piece) => piece.rgs.includes(rg)).map((piece) => piece.sd).filter((sd): sd is string => !!sd))
       if (sides.has('양측') || (sides.has('우측') && sides.has('좌측'))) return SIDE_EN['양측']
       return sides.size === 1 ? SIDE_EN[[...sides][0]] : sideAt(pool, items, kw, rg, siteKey)
     }
+    /** 부위 글을 정하는 줄(AC-9420.5): 고른 차례 조각에서 그 부위로 맞은 줄 가운데 표에서 맨 위 줄. 없으면 null */
+    const rowFor = (rg: string) => {
+      const hits = found.flatMap((piece) => piece.hits).filter((index) => SITE_WORDS[index].site === rg)
+      return hits.length ? SITE_WORDS[Math.min(...hits)] : null
+    }
     const units = rgs.map((rg) => {
       const side = sideFor(rg)
-      const site = [side, rg === 'hand' && finger ? finger : Object.hasOwn(RG_EN, rg) ? RG_EN[rg] : rg].filter(Boolean).join(' ')
-      return { label: rule.bare ? site.replace(new RegExp(`^\\s*${SIDE_WORD}\\s*`, 'i'), '') : site, count: side === SIDE_EN['양측'] ? 2 : 1 }
+      const row = rowFor(rg)
+      const name = rg === 'hand' && finger ? finger : row ? (row.text ?? RG_EN[rg]) : Object.hasOwn(RG_EN, rg) ? RG_EN[rg] : rg
+      const site = [side, name].filter(Boolean).join(' ')
+      return { rg, label: rule.bare ? site.replace(new RegExp(`^\\s*${SIDE_WORD}\\s*`, 'i'), '') : site, count: side === SIDE_EN['양측'] ? 2 : 1 }
     })
     const limit = siteLimit(qty)
-    if (units.reduce((sum, unit) => sum + unit.count, 0) <= limit) return { text: units.map((unit) => unit.label).join(', '), choices: [], many: units.length > 1, rgs }
-    return { text: Array<string>(limit).fill(MISS_SITE).join(', '), choices: units.map((unit) => unit.label), many: limit > 1, rgs: [] }
+    if (units.reduce((sum, unit) => sum + unit.count, 0) <= limit) {
+      return { text: units.map((unit) => unit.label).join(', '), choices: [], many: units.length > 1, rgs, parts: units.map((unit) => ({ text: unit.label, rg: unit.rg })) }
+    }
+    return { text: Array<string>(limit).fill(MISS_SITE).join(', '), choices: units.map((unit) => unit.label), many: limit > 1, rgs: [], parts: [] }
   }
   /** 이번 fullText 글에서 빈칸이 난 줄의 후보. 마지막 fullText의 것은 lastSiteHoles에 남는다 */
   let siteHoles: SiteHole[] = []
@@ -1763,11 +1802,22 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const empty = { 좌우: '', 부위: '', KLG: '', 검사: '', 기간: '', 진단: '', 영상: '' }
     return v.rxAdd
       .filter((a: RxAddition) => !((a.name === 'IA' || upper(a.code) === 'KK090') && hasIaLine))
-      .map((a) => {
+      .flatMap((a) => {
         const tags = codeTags(a.code)
         if (upper(a.code) === 'KK062' && TPL.ts) {
+          const tsTpl = TPL.ts
           const site = pickSites(v, tsRule(v, a), tsQty(v, a))
           const slot = slotDrugs(drugPlan(v), 'KK062')
+          // 건초내주사 부위마다 한 줄(claim-memo-tune REQ-9420, design.md 14-4): 켬이고 쓴 부위가 둘 이상이면 부위마다 한 줄(차트 차례).
+          // 줄마다 부위 글의 좌우가 방향 자리로 가고(AC-9401.2) 약 자리가 있으며, 부위가 여럿인 줄처럼(manySites) 수량 both를 붙이지 않는다. 빈칸이 없어 noteHole은 부르지 않는다
+          if (TPL.tsEach === true && site.parts.length > 1) {
+            return site.parts.map((part) => {
+              const each = renderQuantityProcedure(a.name, tsTpl, { 부위: part.text, 좌우: '', 약제: formatDrugs(slot) }, v.rxQty, fill, a.code, iaSide(), true)
+              placeSlot(each, tsTpl, slot)
+              siteLine(markOf() + each, [part.rg])
+              return procLine(markOf() + each, tags)
+            })
+          }
           const line = renderQuantityProcedure(a.name, TPL.ts, { 부위: site.text, 좌우: '', 약제: formatDrugs(slot) }, v.rxQty, fill, a.code, iaSide(), site.many)
           placeSlot(line, TPL.ts, slot)
           noteHole(line, a.code, site)

@@ -37,7 +37,8 @@ const CHDICT = {
 }
 
 const escRe = (s: unknown) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const wordRe = (w: string) => (/^[A-Za-z0-9 .\-/]+$/.test(w) ? `(?<![A-Za-z0-9])${escRe(w)}(?![A-Za-z0-9])` : escRe(w))
+/** 사전 낱말 정규식 조각: 영문·숫자·`.`·`-`·`/`·빈칸만인 말은 낱말로(앞뒤에 영문·숫자 없음), 한글이 든 말은 그대로. 부위로 알아볼 차트 말(engine SITE_WORDS)도 쓴다 */
+export const wordRe = (w: string) => (/^[A-Za-z0-9 .\-/]+$/.test(w) ? `(?<![A-Za-z0-9])${escRe(w)}(?![A-Za-z0-9])` : escRe(w))
 const splitWords = (s: string) => String(s || '').split(/[,，\n]/).map((x) => x.trim()).filter(Boolean)
 
 const REGION_SRC: [string, string, RegExp][] = [

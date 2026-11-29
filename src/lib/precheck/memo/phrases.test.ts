@@ -837,3 +837,204 @@ describe('AC-9415.1 AC-9416.6 Worker 메시지 새 칸(design.md 11-4, 있어도
     for (const message of [oldAuto, oldUsed]) for (const key of ['reverted', 'autoOff', 'dropWaits']) expect(Object.hasOwn(message, key)).toBe(false)
   })
 })
+
+// ── claim-memo-tune TASK-16: 부위로 알아볼 차트 말(TPL.siteWords)·건초내주사 부위마다 한 줄(TPL.tsEach) 검사·바뀐 것 보기 이름표(specs/claim-memo-tune design.md 14-3) ─────────────
+
+const withTpl = (patch: Record<string, unknown>) => {
+  const value = ourClinicPhrases()
+  Object.assign(value.TPL as Record<string, unknown>, patch)
+  return value
+}
+const siteRow = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({ codes: ['KK062'], word: 'FNB', site: 'knee', ...patch })
+const siteRows = (n: number) => Array.from({ length: n }, (_, i) => siteRow({ word: `W${i}` }))
+const rejects = (siteWords: unknown, path: string, message: string) => expect(validatePhrases(withTpl({ siteWords }))).toEqual({ ok: false, errors: [{ path, message }] })
+const FORM = '부위로 알아볼 차트 말 형식을 확인해 주세요.'
+const WORD_LONG = '차트 말은 앞뒤 빈칸 없이 한 줄로 30자까지 적어 주세요.'
+const TEXT_BAD = '메모에 쓸 글은 앞뒤 빈칸 없이 한 줄로 30자까지 적고 { }는 쓰지 마세요.'
+
+describe('AC-9420.11 TPL.siteWords 검사', () => {
+  it.each([
+    ['줄 하나', [siteRow()]],
+    ['코드 둘·글 있음', [siteRow(), siteRow({ codes: ['KK062', 'KK090'], word: 'SNB', text: '무릎' })]],
+    ['소문자 코드', [siteRow({ codes: ['kk062'] })]],
+    ['한글 말·글', [siteRow({ word: '오금', site: 'knee', text: 'knee SNB' })]],
+    ['30자 말·글', [siteRow({ word: 'a'.repeat(30), text: 'b'.repeat(30) })]],
+    ['같은 말·다른 코드', [siteRow(), siteRow({ codes: ['KK090'] })]],
+    ['같은 코드·다른 말', [siteRow(), siteRow({ word: 'SNB' })]],
+    ['빈 목록', []],
+    ['100줄', siteRows(100)],
+    ['열두 부위', ['shoulder', 'cervical', 'lumbar', 'knee', 'ankle', 'elbow', 'wrist', 'hand', 'hip', 'chest', 'foot', 'upper'].map((site, i) => siteRow({ site, word: `W${i}` }))],
+  ])('AC-9420.11: 받는 값(돌려주는 값에 그대로): %s', (_name, siteWords) => {
+    const result = validatePhrases(withTpl({ siteWords }))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.TPL.siteWords).toEqual(siteWords)
+  })
+
+  it('AC-9420.11: siteWords·tsEach가 없으면 지금처럼 지나고 칸을 더하지 않는다', () => {
+    const result = validatePhrases(ourClinicPhrases())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(Object.hasOwn(result.value.TPL, 'siteWords')).toBe(false)
+    expect(Object.hasOwn(result.value.TPL, 'tsEach')).toBe(false)
+  })
+
+  it.each([
+    ['빈 목록', []],
+    ['칸 없음', undefined],
+    ['목록 아님', 'KK062'],
+  ])('AC-9420.11: codes가 %s이면 TPL.siteWords.0.codes 처방코드를 적어 주세요', (_name, codes) => {
+    const row = codes === undefined ? { word: 'FNB', site: 'knee' } : siteRow({ codes })
+    rejects([row], 'TPL.siteWords.0.codes', '처방코드를 적어 주세요.')
+  })
+
+  it.each([
+    ['뒤 빈칸', ['KK062 ']],
+    ['앞 빈칸', [' KK062']],
+    ['빈 코드', ['KK062', '']],
+    ['숫자', [62]],
+    ['모르는 글자', ['KK@62']],
+    ['41자', ['K'.repeat(41)]],
+  ])('AC-9420.11: codes가 %s이면 TPL.siteWords.0.codes 처방코드 형식을 확인해 주세요(한 번)', (_name, codes) => {
+    rejects([siteRow({ codes })], 'TPL.siteWords.0.codes', '처방코드 형식을 확인해 주세요.')
+  })
+
+  it.each([
+    ['빈 글', ''],
+    ['칸 없음', undefined],
+    ['숫자', 1],
+  ])('AC-9420.11: word가 %s이면 TPL.siteWords.0.word 차트 말을 적어 주세요', (_name, word) => {
+    const row = word === undefined ? { codes: ['KK062'], site: 'knee' } : siteRow({ word })
+    rejects([row], 'TPL.siteWords.0.word', '차트 말을 적어 주세요.')
+  })
+
+  it.each([
+    ['앞 빈칸', ' FNB'],
+    ['뒤 빈칸', 'FNB '],
+    ['31자', 'a'.repeat(31)],
+    ['줄바꿈', 'F\nB'],
+    ['탭', 'F\tB'],
+    ['제어 글자', 'F\u0001B'],
+  ])('AC-9420.11: word가 %s이면 TPL.siteWords.0.word 30자 글', (_name, word) => {
+    rejects([siteRow({ word })], 'TPL.siteWords.0.word', WORD_LONG)
+  })
+
+  it.each([
+    ['12 부위 밖', 'leg'],
+    ['빈 값', ''],
+    ['칸 없음', undefined],
+    ['대문자', 'KNEE'],
+  ])('AC-9420.11: site가 %s이면 TPL.siteWords.0.site 부위를 골라 주세요', (_name, site) => {
+    const row = site === undefined ? { codes: ['KK062'], word: 'FNB' } : siteRow({ site })
+    rejects([row], 'TPL.siteWords.0.site', '부위를 골라 주세요.')
+  })
+
+  it.each([
+    ['{ } 든 글', '{부위} 무릎'],
+    ['} 하나', '무릎}'],
+    ['빈 글', ''],
+    ['앞 빈칸', ' 무릎'],
+    ['31자', 'a'.repeat(31)],
+    ['줄바꿈', '무\n릎'],
+    ['제어 글자', '무\u0001릎'],
+    ['null', null],
+  ])('AC-9420.11: text가 %s이면 TPL.siteWords.0.text 글', (_name, text) => {
+    rejects([siteRow({ text })], 'TPL.siteWords.0.text', TEXT_BAD)
+  })
+
+  it("AC-9420.11: 같은 처방코드(대소문자 무시)에 같은 차트 말(대소문자 무시)이 앞 줄에 있으면 뒤 줄 .word를 거절한다('KK062 · FNB' 다음 'KK062, KK090 · fnb')", () => {
+    rejects([siteRow(), siteRow({ codes: ['KK062', 'KK090'], word: 'fnb' })], 'TPL.siteWords.1.word', '같은 처방코드에 같은 차트 말이 이미 있어요: KK062 · fnb')
+    rejects([siteRow({ codes: ['kk090'] }), siteRow({ codes: ['KK062', 'KK090'], site: 'ankle' })], 'TPL.siteWords.1.word', '같은 처방코드에 같은 차트 말이 이미 있어요: KK090 · FNB')
+    rejects([siteRow(), siteRow({ word: 'SNB' }), siteRow({ word: 'Snb' })], 'TPL.siteWords.2.word', '같은 처방코드에 같은 차트 말이 이미 있어요: KK062 · Snb')
+  })
+
+  it('AC-9420.11: 101줄이면 TPL.siteWords 100줄 글이고 줄은 보지 않는다', () => {
+    rejects([...siteRows(100), siteRow({ site: 'leg' })], 'TPL.siteWords', '부위로 알아볼 차트 말은 100줄까지 적어 주세요.')
+  })
+
+  it.each([
+    ['글', 'FNB'],
+    ['객체', { codes: ['KK062'] }],
+    ['null', null],
+    ['숫자', 1],
+  ])('AC-9420.11: 목록이 아니면(%s) TPL.siteWords 형식 글', (_name, siteWords) => {
+    rejects(siteWords, 'TPL.siteWords', FORM)
+  })
+
+  it.each([
+    ['글', 'FNB'],
+    ['null', null],
+    ['목록', [siteRow()]],
+    ['모르는 칸 side', siteRow({ side: 'Rt' })],
+  ])('AC-9420.11: 줄이 객체가 아니거나 모르는 칸이 있으면(%s) TPL.siteWords.0 형식 글이고 그 줄은 더 보지 않는다', (_name, row) => {
+    rejects([row], 'TPL.siteWords.0', FORM)
+  })
+
+  it('AC-9420.11: 한 줄에 틀린 칸이 여럿이면 칸마다 오류를 돌려준다', () => {
+    expect(validatePhrases(withTpl({ siteWords: [siteRow(), { codes: [], word: '', site: 'leg', text: '' }] }))).toEqual({
+      ok: false,
+      errors: [
+        { path: 'TPL.siteWords.1.codes', message: '처방코드를 적어 주세요.' },
+        { path: 'TPL.siteWords.1.word', message: '차트 말을 적어 주세요.' },
+        { path: 'TPL.siteWords.1.site', message: '부위를 골라 주세요.' },
+        { path: 'TPL.siteWords.1.text', message: TEXT_BAD },
+      ],
+    })
+  })
+})
+
+describe('AC-9420.11 TPL.tsEach 검사', () => {
+  it.each([
+    ['켬', true],
+    ['끔', false],
+  ])('AC-9420.11: 받는 값: %s', (_name, tsEach) => {
+    const result = validatePhrases(withTpl({ tsEach }))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.TPL.tsEach).toBe(tsEach)
+  })
+
+  it.each([
+    ['글자', 'true'],
+    ['숫자', 1],
+    ['null', null],
+  ])('AC-9420.11: 거절하는 값: %s', (_name, tsEach) => {
+    expect(validatePhrases(withTpl({ tsEach }))).toEqual({ ok: false, errors: [{ path: 'TPL.tsEach', message: '켜기·끄기 값을 확인해 주세요.' }] })
+  })
+})
+
+describe('AC-9420.11 원본 칸 검사·다른 새 칸과 함께', () => {
+  it('AC-9420.11: 맞는 siteWords·tsEach가 있어도 원본 칸 검사 결과는 그대로다', () => {
+    const value = withTpl({ siteWords: [siteRow()], tsEach: true })
+    value.TPL.main = '{없는말}'
+    expect(validatePhrases(value)).toEqual({ ok: false, errors: [{ path: 'TPL.main', message: '지원하지 않는 항목 {없는말}입니다. 이 항목의 삽입 버튼을 사용해 주세요.' }] })
+  })
+
+  it('AC-9420.11: 틀린 siteWords·tsEach는 다른 원본 칸 오류와 함께 돌려준다', () => {
+    const value = withTpl({ siteWords: [siteRow({ site: 'leg' })], tsEach: 'yes' })
+    value.TPL.main = '{없는말}'
+    expect(validatePhrases(value)).toEqual({
+      ok: false,
+      errors: [
+        { path: 'TPL.main', message: '지원하지 않는 항목 {없는말}입니다. 이 항목의 삽입 버튼을 사용해 주세요.' },
+        { path: 'TPL.siteWords.0.site', message: '부위를 골라 주세요.' },
+        { path: 'TPL.tsEach', message: '켜기·끄기 값을 확인해 주세요.' },
+      ],
+    })
+  })
+
+  it('AC-9420.11: tsWords·levelTight·siteWords·tsEach가 함께 있어도 모두 돌려준다', () => {
+    const rows = [siteRow({ text: '무릎' })]
+    const result = validatePhrases(withTpl({ tsWords: 'TS, TSI', levelTight: true, siteWords: rows, tsEach: true }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.TPL.tsWords).toBe('TS, TSI')
+    expect(result.value.TPL.levelTight).toBe(true)
+    expect(result.value.TPL.siteWords).toEqual(rows)
+    expect(result.value.TPL.tsEach).toBe(true)
+  })
+
+  it("AC-9420.11: diffPhrases는 '부위로 알아볼 차트 말'·'건초내주사 부위마다 한 줄' 이름표로 보인다", () => {
+    const rows = [siteRow()]
+    expect(diffPhrases(ourClinicPhrases(), withTpl({ siteWords: rows }))).toEqual([{ path: 'TPL.siteWords', label: '부위로 알아볼 차트 말', before: '(없음)', after: JSON.stringify(rows) }])
+    expect(diffPhrases(ourClinicPhrases(), withTpl({ tsEach: true }))).toEqual([{ path: 'TPL.tsEach', label: '건초내주사 부위마다 한 줄', before: '(없음)', after: 'true' }])
+  })
+})

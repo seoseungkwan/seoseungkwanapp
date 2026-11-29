@@ -59,9 +59,25 @@ export type PhraseTemplates = {
   levelSep?: string
   /** 레벨 글자를 숫자에 붙여 쓴다(`MBB L 4,5` → `MBB L4,5`, claim-memo-tune REQ-9402). 원본에 없는 칸이고 없으면 끔이다 */
   levelTight?: boolean
+  /** 부위로 알아볼 차트 말(claim-memo-tune REQ-9420). 원본에 없는 칸이고 없거나 빈 목록이면 지금 그대로다 */
+  siteWords?: SiteWord[]
+  /** 건초내주사 부위가 둘 이상이면 부위마다 한 줄(claim-memo-tune REQ-9420). 원본에 없는 칸이고 없으면 끔이다 */
+  tsEach?: boolean
   __labels?: Record<string, string>
   __catalog?: unknown
   __codeHistory?: unknown
+}
+
+/** 부위로 알아볼 차트 말 한 줄(claim-memo-tune REQ-9420, design.md 14-2). 원본에 없는 칸이고 병원 설정 글뿐이다(환자 자료 없음) */
+export type SiteWord = {
+  /** 이 줄을 쓰는 처방코드(1개 이상. 화면은 대문자로 둔다, 엔진은 대소문자 없이 견준다) */
+  codes: string[]
+  /** 차트 말(1~30자). chart.ts wordRe 규칙으로 찾는다 */
+  word: string
+  /** 부위 열쇠(REGION 12개) */
+  site: string
+  /** 메모에 쓸 글(1~30자, `{`·`}` 없음). 없으면 부위 영어 이름(RG_EN) */
+  text?: string
 }
 
 /** 원본 CODEMAP 한 줄 */
