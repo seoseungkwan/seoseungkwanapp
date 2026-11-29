@@ -6,6 +6,7 @@
 <title>청구 메모 다듬기 시안</title>
 <!--
   spec claim-memo-tune 시안. ?s=band|holes|drug|why|learn|rules (없으면 목록)
+  11-29 오후 더함(REQ-9415·9416, 승인 대기): ?s=learnoff|reverted|learntab2
   색은 앱 토큰(src/app/globals.css :root)만 쓴다. 이름·차트번호·차트 글·처방은 모두 지어낸 값이다. 어디로도 보내지 않는다.
   화면 글은 requirements.md '화면 글'(= notes.md '화면 글')과 한 글자도 같다. PC 너비만 그린다.
   모양은 claim-learn 시안을 따르고, 메모 확인 ① 칸 너비는 지금 앱(MemoDetail: clamp(220px, 30%, 300px))과 같게 그렸다.
@@ -195,7 +196,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
 <!-- ───────── index ───────── -->
 <div class="state" data-s="index"><div class="page">
   <h2>시안 목록</h2>
-  <p class="cap">claim-memo-tune(REQ-9401~9414)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요.</p>
+  <p class="cap">claim-memo-tune(REQ-9401~9416)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요. 뒤 세 장(학습 꺼짐 띠·되돌림 끔·학습 켜기·끄기)은 11-29 오후에 더한 것이고 승인을 기다려요.</p>
   <div class="idx">
     <a href="?s=band"><b>메모 띠</b><span>고쳐 저장하면: ‘후보’ 띠 · ‘저절로 학습’ 띠 · 줄 보기 · 값만 고침 · 꺼짐 · 레벨 글자 띄어쓰기 물음</span><small>TASK-7 · REQ-9402·9403·9404·9406·9408·9409</small></a>
     <a href="?s=holes"><b>빈칸 단추</b><span>[부위 확인] 차례와 꼬리표(주상병 · 지난 메모) · [회차 확인] · [레벨 확인]</span><small>TASK-7 · REQ-9411·9412</small></a>
@@ -203,6 +204,9 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
     <a href="?s=why"><b>왜 이렇게?</b><span>연골주사 빈칸을 지난 메모로 채운 줄의 출처 ‘지난 메모(MM-DD)로 채움’</span><small>TASK-7 · REQ-9410</small></a>
     <a href="?s=learn"><b>설정 › 학습 탭</b><span>마지막 쓴 날 · 꺼진 까닭 · 다시 켜기 · ‘한 번 더 보면 학습할 고침’ 묶음 · 바뀐 부분</span><small>TASK-6 · REQ-9403·9406</small></a>
     <a href="?s=rules"><b>설정 › 표기 규칙</b><span>새 칸 ‘레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)’ · 바뀐 부분</span><small>TASK-6 · REQ-9402</small></a>
+    <a href="?s=learnoff"><b>저절로 학습 꺼짐 띠</b><span>꺼 둔 병원에서 고쳐 저장하면: 회색 띠 + [학습하기] · 꺼 두어도 나오는 띠 · 띠가 없는 때</span><small>TASK-12 · REQ-9415 · 승인 대기</small></a>
+    <a href="?s=reverted"><b>되돌리면 바로 끔</b><span>학습이 쓴 줄을 원래 글로 되돌리면 노란 ‘꺼짐’ 띠 · 줄 뺌·줄 더함 학습 · 반대 증거(띠 없음)</span><small>TASK-12 · REQ-9416 · 승인 대기</small></a>
+    <a href="?s=learntab2"><b>설정 › 학습 탭 (켜기·끄기)</b><span>맨 위 새 칸 ‘고친 메모를 저절로 학습하기’ · 꺼진 까닭 ‘원래 글로 되돌려 꺼졌어요’ · 바뀐 부분</span><small>TASK-13 · REQ-9415·9416 · 승인 대기</small></a>
   </div>
 </div></div>
 
@@ -583,9 +587,194 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
   </div>
 </div></div>
 
+<!-- ───────── learnoff (11-29 오후, REQ-9415, 승인 대기) ───────── -->
+<div class="state" data-s="learnoff"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0005" data-nm="김○○"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">김○○</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0005</span>
+        <span class="pos">입력할 사람 1 / 5</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- Rt knee (US guide)<br>◈K-L grade (3)/(2)</p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+          <div class="bands">
+            <div class="region" role="region" aria-label="저절로 학습">
+              <div class="lb gray"><p>저절로 학습이 꺼져 있어요. 이 고침을 학습하려면 [학습하기]를 눌러 주세요.</p><span class="sp"></span><button class="btn sm">학습하기</button></div>
+            </div>
+          </div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>3줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>Rt knee pain 2달, 계단 오를 때 심함</td></tr>
+            <tr><td class="k">영상</td><td>X-ray K-L 3/2</td></tr>
+            <tr><td class="k p">시술</td><td>Rt knee IA (US)</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>1줄 · 시술 1</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">설정 › 병원 문구 › 학습의 ‘고친 메모를 저절로 학습하기’를 끈 병원(우리 의원)에서, 엔진 글 ‘◈IA inject of joint- Rt knee’에 직원이 ‘(US guide)’를 붙여 고쳐 저장한 뒤예요. 고친 메모 글만 저장하고 후보·학습은 만들지 않아요. 회색 띠는 ‘후보’·‘저절로 학습’ 띠 자리에 나와요. [학습하기]는 [조건 바꾸기]와 같은 학습 창을 열고, 그 창에서 [저장]하면 후보를 거치지 않고 바로 학습이 돼요. 꺼 두었으니 줄 보기·‘값만 고침’·개인정보 글은 붙이지 않아요.</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 같은 자리(①칸 띠 자리)에 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">[학습하기] → 학습 창에서 [저장]을 누른 뒤</span>
+      <div class="region"><p class="lb ok">학습했어요. 처음 3번은 ‘확인 필요’로 보여 드려요.</p></div>
+      <span class="cap">학습 창 [저장] 뒤의 지금(claim-learn) 글 그대로예요. 처음 학습 [고치기]도 꺼 두었는지와 상관없이 바로 학습해요.</span>
+    </div>
+    <div class="ex"><span class="t">꺼 둔 병원에서 학습이 쓴 줄을 두 번 잇달아 고치면</span>
+      <div class="region">
+        <div class="lb gray"><p>저절로 학습이 꺼져 있어요. 이 고침을 학습하려면 [학습하기]를 눌러 주세요.</p><span class="sp"></span><button class="btn sm">학습하기</button></div>
+        <p class="lb warn">‘KK062 · 손목’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+      </div>
+      <span class="cap">꺼 두어도 이미 있는 학습은 쓰여요. 잇달아 고침·되돌림(?s=reverted)으로 끄는 것과 90일 쉼은 켰을 때와 같아요.</span>
+    </div>
+    <div class="ex"><span class="t">꺼 둔 병원에서 레벨 글자 빈칸만 고치면</span>
+      <div class="region">
+        <div class="lb blue"><p>이 고침은 모든 메모의 레벨 글자 띄어쓰기예요. 모든 메모에서 ‘L 4,5,6’을 ‘L4,5,6’로 바꿀까요?</p><span class="sp"></span><button class="btn sm pri">모든 메모에</button><button class="btn sm">이번만</button></div>
+      </div>
+      <span class="cap">학습할 줄이 없어 회색 띠는 없고, ‘전체에 적용’ 물음은 켰을 때와 같이 나와요.</span>
+    </div>
+    <div class="ex"><span class="t">꺼 둔 병원에서 값만 고치면 (Rt → Lt)</span>
+      <span class="cap">아무 띠도 나오지 않아요. 학습할 줄이 없고, 꺼 두었으니 ‘값만 고침’ 글도 붙이지 않아요. 빈칸 단추로 채운 고침도 같아요.</span>
+    </div>
+  </div>
+  <p class="cap">띠 차례: 회색 ‘저절로 학습 꺼짐’ → 꺼짐(잇달아 고침) → 꺼짐(되돌림) → ‘전체에 적용’ 물음. 해당하는 것만 나와요.</p>
+</div></div>
+
+<!-- ───────── reverted (11-29 오후, REQ-9416, 승인 대기) ───────── -->
+<div class="state" data-s="reverted"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0006" data-nm="김○○"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">김○○</span><span class="meta"><i>진료일</i> 11/24 (화) <i>|</i> <i>차트</i> 0006</span>
+        <span class="pos">입력할 사람 4 / 5</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button><button class="btn sm side">메모 고치기</button></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- Rt knee<br>◈K-L grade (2)/(2)</p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+          <div class="bands">
+            <div class="region" role="region" aria-label="저절로 학습">
+              <p class="lb warn">‘KK090 · 무릎’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+            </div>
+          </div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>3줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>Rt knee pain, 아침에 뻣뻣함</td></tr>
+            <tr><td class="k">영상</td><td>X-ray K-L 2/2</td></tr>
+            <tr><td class="k p">시술</td><td>Rt knee IA</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>1줄 · 시술 1</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">학습 ‘KK090 · 무릎’이 엔진 글 ‘◈IA inject of joint- Rt knee’를 ‘◈IA inject of joint - Rt knee’로 바꿔 보여 준 메모를, 직원이 엔진 글 그대로 되돌려 저장한 뒤예요. 잇달아 두 번을 기다리지 않고 바로 꺼요. 저절로 학습을 꺼 둔 병원도 같아요. 학습 탭에는 ‘원래 글로 되돌려 꺼졌어요’로 보여요(?s=learntab2). [이번만 고친 거예요]가 있는 띠와 함께 나왔다면, 그 단추는 이 끄기도 고치기 전으로 돌려요.</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 같은 자리(①칸 띠 자리)에 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">줄 뺌 학습이 뺀 줄을 다시 써 넣으면</span>
+      <div class="region"><p class="lb warn">‘KK062 · 손’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p></div>
+      <span class="cap">학습이 뺀 엔진 줄 ‘◈관절조영 시행’이 고친 글에 다시 있을 때예요.</span>
+    </div>
+    <div class="ex"><span class="t">줄 더함 학습이 더한 줄을 지우면</span>
+      <div class="region"><p class="lb warn">‘LA358 · 허리’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p></div>
+      <span class="cap">학습이 더한 ‘◈시술 후 30분 관찰함’이 고친 글에 없을 때예요.</span>
+    </div>
+    <div class="ex"><span class="t">되돌림과 다른 줄의 새 고침이 함께 (저절로 학습 켬)</span>
+      <div class="region">
+        <div class="lb blue"><p>고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.</p><span class="sp"></span><button class="btn sm">이번만 고친 거예요</button><button class="btn sm">조건 바꾸기</button></div>
+        <div class="lines"><p>더함: ◈시술 후 30분 관찰함</p></div>
+        <p class="lb warn">‘KK090 · 무릎’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+      </div>
+      <span class="cap">한 번 쓰기 안에서 되돌림 끄기를 먼저 하고 후보·학습을 그 뒤에 해요.</span>
+    </div>
+    <div class="ex"><span class="t">잇달아 고침과 되돌림으로 둘이 함께 꺼지면</span>
+      <div class="region">
+        <p class="lb warn">‘KK062 · 손목’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+        <p class="lb warn">‘KK090 · 무릎’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.</p>
+      </div>
+      <span class="cap">잇달아 고침 ‘꺼짐’ 다음에 되돌림 ‘꺼짐’이에요.</span>
+    </div>
+    <div class="ex"><span class="t">되돌림이 아닌 것</span>
+      <span class="cap">줄 바꿈 학습의 줄을 엔진 글이 아닌 다른 글로 고치거나 지운 것은 지금처럼 잇달아 고침이에요(두 번째에 꺼짐). 값만 고친 것(Rt → Lt)·빈칸 단추로 채운 것은 세지 않아요.</span>
+    </div>
+    <div class="ex"><span class="t">반대 증거로 후보를 지울 때 (저절로 학습 켬)</span>
+      <span class="cap">띠가 없어요. 후보가 고쳤을 엔진 줄을 다른 진료에서 직원이 그대로 둔 채 [복사(완료)]·[비트에 입력]으로 끝내면, 그 고침은 그 환자만의 것이었다고 보고 후보를 조용히 지워요. 학습 탭 ‘한 번 더 보면 학습할 고침’ 묶음에서 빠져요.</span>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── learntab2 (11-29 오후, REQ-9415·9416, 승인 대기) ───────── -->
+<div class="state" data-s="learntab2"><div class="page" style="background:var(--canvas)">
+  <div class="panel">
+    <div class="head"><h2>병원 문구</h2><p>청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+    <div class="tabs"><span>기본</span><span>시술별 문구와 약</span><span>처방코드</span><span>표기 규칙</span><span>사유 문장</span><span>차트 줄임말</span><span>메모 시험</span><span class="on">학습</span></div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="chk new"><label><input type="checkbox">고친 메모를 저절로 학습하기<span class="anno">새 칸</span></label><p class="help">끄면 고친 메모로 후보·학습을 새로 만들지 않아요. 이미 있는 학습은 그대로 쓰고, 학습 창·처음 학습으로 일부러 가르칠 수는 있어요.</p></div>
+      <p class="cap">새 칸은 학습 탭 맨 위예요. 칸이 없는(저장한 적 없는) 병원은 체크된 채(켬)로 보이고 지금처럼 학습해요. 위는 우리 의원이 끈 모습이에요.</p>
+      <div class="scroll">
+        <table class="dt" aria-label="학습 목록" style="min-width:1000px;table-layout:fixed"><colgroup><col style="width:112px"><col style="width:72px"><col style="width:190px"><col><col style="width:80px"><col style="width:72px"><col style="width:96px"><col style="width:214px"></colgroup>
+          <tr><th>이름</th><th>할 일</th><th>조건</th><th>문장</th><th>남은 확인</th><th>만든 날</th><th>마지막 쓴 날</th><th></th></tr>
+          <tr><td style="font-weight:500">LA358 · 허리</td><td class="nw">줄 바꿈</td><td>처방 LA358 · 부위 허리</td><td>MBB <span class="tok">{레벨}</span> <span class="tok">{좌우}</span> (C-arm guide)</td><td class="num">1</td><td class="nw num">11/12</td><td class="nw num">11/27</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle on"><i></i>켜짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div></div></td></tr>
+          <tr><td style="font-weight:500">KK090 · 무릎</td><td class="nw">줄 바꿈</td><td>처방 KK090 · 부위 무릎</td><td>IA inject of joint - <span class="tok">{좌우}</span> <span class="tok">{부위}</span></td><td class="num">0</td><td class="nw num">10/2</td><td class="nw num">11/21</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle"><i></i>꺼짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div><p class="offwhy">원래 글로 되돌려 꺼졌어요</p></div></td></tr>
+          <tr><td style="font-weight:500">KK062 · 손목</td><td class="nw">줄 바꿈</td><td>처방 KK062 · 부위 손목</td><td><span class="tok">{좌우}</span> <span class="tok">{부위}</span> 건초내주사 시행 (US guide)</td><td class="num">0</td><td class="nw num">10/20</td><td class="nw num">11/20</td>
+            <td><div class="acts"><div class="rowx"><span class="toggle"><i></i>꺼짐</span><button class="btn sm">고치기</button><button class="btn sm">지우기</button></div><p class="offwhy">두 번 잇달아 고쳐져 꺼졌어요</p></div></td></tr>
+        </table>
+      </div>
+      <p class="cap">‘원래 글로 되돌려 꺼졌어요’는 학습이 쓴 줄을 직원이 엔진 글로 되돌려 저장해 바로 꺼진 학습이에요(?s=reverted). [꺼짐]을 눌러 다시 켜면 까닭 글이 없어지고 마지막 쓴 날이 오늘이 돼요(다른 까닭과 같아요).</p>
+
+      <div class="waits">
+        <h3>한 번 더 보면 학습할 고침 (1)</h3>
+        <p class="help" style="font-size:13px;line-height:20px">다른 진료에서 똑같이 한 번 더 고치면 학습이 돼요. 쓰지 않을 것은 지워 주세요.</p>
+        <div class="scroll">
+          <table class="dt" aria-label="한 번 더 보면 학습할 고침" style="min-width:720px">
+            <tr><th>이름</th><th>할 일</th><th>문장</th><th>처음 본 날</th><th></th></tr>
+            <tr><td style="font-weight:500">KK090 · 어깨</td><td class="nw">줄 바꿈</td><td>IA inject of joint - <span class="tok">{좌우}</span> <span class="tok">{부위}</span> (US guide)</td><td class="nw num">11/26</td><td><button class="btn sm">지우기</button></td></tr>
+          </table>
+        </div>
+        <p class="cap">꺼 두어도 이미 있는 후보는 그대로 보여요(학습으로 바뀌지는 않아요). 지우거나, 처음 본 날이 90일 넘으면 저장할 때 지워져요.</p>
+      </div>
+    </div>
+
+    <section class="savediff" aria-label="바뀐 부분">
+      <h3>바뀐 부분을 확인해 주세요</h3>
+      <div class="scroll"><table class="dt" style="min-width:480px">
+        <tr><th style="width:30%">칸</th><th>전</th><th>후</th></tr>
+        <tr><td>저절로 학습</td><td style="color:var(--ink-2)">켬</td><td>끔</td></tr>
+      </table></div>
+      <div class="rowx"><button class="btn pri">이대로 저장</button><button class="btn">더 고치기</button></div>
+    </section>
+    <p class="cap" style="margin-top:-8px">새 칸을 끄고 [저장]을 누르면 나오는 ‘바뀐 부분’이에요. 학습 쪽 칸이라 다른 PC의 청구 화면을 ‘설정 바뀜’으로 막지 않고, 다음 고침부터 조용히 반영돼요.</p>
+    <div class="saverow"><button class="btn pri">저장</button></div>
+  </div>
+</div></div>
+
 </div></div>
 <script>
-const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙']]
+const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙'], ['learnoff', '학습 꺼짐 띠'], ['reverted', '되돌림 끔'], ['learntab2', '설정 › 학습 켜기·끄기']]
 const asked = new URLSearchParams(location.search).get('s')
 const cur = states.some(([k]) => k === asked) ? asked : 'index'
 const nav = document.getElementById('nav')
@@ -621,7 +810,9 @@ for (const box of document.querySelectorAll('.list[data-sel]')) {
     html += `<div class="ghead"><span>${esc(g.name)}</span><span>${g.rows.length}명</span></div>`
     g.rows.forEach((r, i) => {
       const tags = r.tags.map(([tone, t]) => `<span class="tag ${tone}">${esc(t)}</span>`).join('')
-      html += `<div class="item${r.k === box.dataset.sel ? ' sel' : ''}"><span class="no">${g.batch ? i + 1 : ''}</span><span class="who"><span class="nm">${esc(r.nm)}</span><span class="ch">${esc(r.d)}</span><span class="ch">${r.k}</span>${tags}</span></div>`
+      // data-nm: 고른 줄의 이름만 그 상태의 지어낸 이름(예 김○○)으로 바꿔 보인다
+      const nm = r.k === box.dataset.sel && box.dataset.nm ? box.dataset.nm : r.nm
+      html += `<div class="item${r.k === box.dataset.sel ? ' sel' : ''}"><span class="no">${g.batch ? i + 1 : ''}</span><span class="who"><span class="nm">${esc(nm)}</span><span class="ch">${esc(r.d)}</span><span class="ch">${r.k}</span>${tags}</span></div>`
     })
   }
   box.innerHTML = html

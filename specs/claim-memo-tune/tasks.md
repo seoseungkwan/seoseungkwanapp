@@ -70,3 +70,62 @@
 - Tests: src/components/claim/memo/useLearned.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/rows/WhyTable.test.tsx, src/components/claim/ClaimScreen.test.tsx, src/lib/storage/claimSettings.test.ts
 - TDD: required — **시안 ?s=band·holes·why 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 7-1절: `useLearned`가 새 `learnAuto`(`now`면 `saveLearned`, 아니면 `saveLearnEdit`)·[이번만](`undoLearnEdit`/`revertLearned`)·`learnUsed` → `noteLearnDone`(모두 오늘·0이면 부르지 않음)·학습 쪽 저장 뒤 `learnRules`(다시 점검 없음). `MemoPanel` 띠 글·약 앞으로도(`saveDrugChoice` 뒤 다시 점검, 실패 `E-SETTINGS-FAILED` [다시 저장])·처음 학습 고침 `via:'first'`·빈칸 단추 `via:'hole'`·왜 이렇게 `prevFill`. `rows/`는 네트워크·저장소 없이 그린다(꼬리표·[직접 쓰기]·약 단추는 위로 알림만). `ClaimScreen`은 `learningChanged`면 띠 없이 `learnRules`(design.md 5-4). 다 옮긴 뒤 `claimSettings.ts`의 `tickLearned`를 지운다(시험 함께). 예외: `useLearned.test.ts`·`MemoPanel.test.tsx`의 '저장하면 바로 학습 띠'·'edited → 3' 기대(claim-learn AC-9301.1·AC-9302.7)만 이 명세 AC로 바꾸고 이름을 tdd 기록에 적는다.
 - 차례: Phase 3 (TASK-5·6과 동시)
+
+## 11-29 오후 더함: 저절로 학습 켜기·끄기와 더 안전한 학습 D (REQ-9415·9416, design.md 11절)
+
+> TASK-1~7은 cfbd2b42까지 끝났다. 아래 TASK-8~13은 재승인 뒤에 한다. 바탕은 cfbd2b42다.
+> **할 순서**(ssk-work-style: TASK마다 일꾼 하나, 같은 Phase는 한꺼번에, 검토는 끝에 한 번). 같은 Phase의 TASK는 고치는 파일이 겹치지 않는다(따로 worktree).
+> - Phase 1 (일꾼 하나): TASK-8 — 칸과 메시지 모양(뒤 TASK가 모두 쓴다). 새 칸은 모두 있어도 되고 없어도 되는 칸이라 지금 코드가 그대로 돈다.
+> - Phase 2 (일꾼 둘, TASK-8을 합친 뒤): TASK-9 ∥ TASK-11 — 학습 순수 함수 / 저장·설정 바뀜.
+> - Phase 3 (일꾼 셋, Phase 2를 합친 뒤): TASK-10 ∥ TASK-12 ∥ TASK-13 — Worker / 청구 화면 / 설정 화면. **TASK-12·13은 시안 `?s=learnoff`·`reverted`·`learntab2` 승인 뒤**에 시작한다(TASK-10은 기다리지 않는다). 화면 TASK는 Worker 메시지를 TASK-8 타입대로 가짜 Worker로 시험한다.
+> - 끝: ssk-finish-check(전체 시험·lint·tsc·build, 하네스 화면 사진 1440). `helper/`·`extension/`·`supabase/migrations/`·`src/lib/bridge/`는 어느 TASK도 고치지 않는다(AC-9414.3).
+> - 배포 전(저장소 밖, 숫자만): design.md 11-7 흉내 확인. 판 D 기대 8-01 시작 8~10월 1,601건, 5-01 시작 6달 2,348건. 배포 뒤 우리 의원은 설정에서 '고친 메모를 저절로 학습하기'를 끈다(정한 기본값 17).
+> - 지금 시험 기대를 바꿔도 되는 것: 아래 TASK마다 적은 것뿐이다. 바꾸면 그 시험 이름을 tdd 기록에 적는다.
+
+## TASK-8: 칸과 메시지 모양 — 저절로 학습 칸·되돌림 까닭·새 메시지 칸
+- REQ: REQ-9415, REQ-9416
+- AC: AC-9415.1, AC-9415.2, AC-9416.6
+- Files: src/lib/precheck/memo/types.ts, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/phrases.test.ts, src/types/precheck.ts
+- Tests: src/lib/precheck/memo/phrases.test.ts
+- TDD: required — design.md 11-1·11-4절. `MemoRules.autoLearn?: boolean`, `LearnRule.off`에 'reverted'(둘 다 `types.ts`). `validatePhrases`: `RULE_FLAGS`에 'autoLearn'(참거짓만), 학습 `off`는 'edited'·'reverted'만. 이름표 `RULE_FLAG_LABELS.autoLearn` = '저절로 학습'(칸 없음 = 켬): `diffPhrases`가 `저절로 학습` 켬/끔 줄을 낸다(AC-9415.2는 이 이름표만). `src/types/precheck.ts`는 칸을 **더하기만** 한다(모두 있어도 되고 없어도 됨): `learnRules.autoLearn`, `LearnAutoMessage.reverted`·`autoOff`, `learnUsed.dropWaits`. 옛 모양(칸 없음)은 그대로 통과(AC-9414.4).
+- 차례: Phase 1
+
+## TASK-9: 학습 순수 함수 — 되돌림 찾기·반대 증거 맞추기
+- REQ: REQ-9416
+- AC: AC-9416.1, AC-9416.2, AC-9416.3
+- Files: src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts
+- Tests: src/lib/precheck/memo/learn.test.ts
+- TDD: required — design.md 11-2절. `fromHits`·`counterWaits`·`revertedLearned`(순수, 받은 값을 고치지 않는다). 되돌림 세 가지(바꿈: 엔진 줄 있음·학습 줄 없음 · 뺌: 뺀 엔진 줄 있음 · 더함: 더한 줄 없음)와 아닌 것(학습 줄을 다르게 고침·지움, 값만 고침), 반대 증거(줄 틀·조건 맞음 + 끝낸 글에 그 엔진 줄 그대로 → 번호, 앞뒤 빈칸 무시)와 아닌 것(줄이 다름·조건 안 맞음·`when.line` 줄 정보 안 맞음·줄 더함 후보·한 줄 모드)을 시험한다. `autoLearn`·`applyLearned`·`learnLines`의 지금 결과는 바꾸지 않는다(지금 시험 기대 그대로).
+- 차례: Phase 2 (TASK-11과 동시)
+
+## TASK-10: Worker — 켜기·끄기 따르기·되돌림 싣기·끝낼 때 반대 증거
+- REQ: REQ-9415, REQ-9416
+- AC: AC-9415.1, AC-9415.3, AC-9415.4, AC-9415.5, AC-9415.6, AC-9415.7, AC-9416.1, AC-9416.2, AC-9416.3
+- Files: src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/workers/precheck/learnJobs.ts, src/workers/precheck/learnJobs.test.ts
+- Tests: src/workers/precheck/jobs.test.ts, src/workers/precheck/learnJobs.test.ts
+- TDD: required — design.md 11-3절. `LearnSetup.autoLearn`, `learnRules`의 `autoLearn`(칸 없음 = 지움), `editMemo`: 끔이고 `via`가 없으면 `seen`·`lines`·`sameVisit` 비움·`valueOnly`·`personal` 0·`waitFrom`에 안 적음·`autoOff`, `via: 'first'`는 그대로 바로 학습, `via: 'hole'`은 되돌림도 안 봄, `reverted`는 켬·끔 모두. 끝냄(복사 완료·입력 완료)마다 켬이면 `counterWaits`를 모아 `learnUsed`의 `dropWaits`로 한 번. 새 칸은 있을 때만 싣는다(design.md 11-4). 예외: 지금 `learnJobs.test.ts`·`jobs.test.ts`에서 학습 줄을 엔진 줄로 되돌리는 장면의 `learnAuto` 기대에 `reverted` 칸이 더해지는 것만 바꾼다.
+- 차례: Phase 3 (TASK-12·13과 동시, 시안을 기다리지 않음)
+
+## TASK-11: 저장·설정 바뀜 — 되돌림 끄기·후보 지우기·저절로 학습 칸 가르기
+- REQ: REQ-9415, REQ-9416
+- AC: AC-9415.3, AC-9416.1, AC-9416.2, AC-9416.3, AC-9416.4, AC-9416.7
+- Files: src/lib/storage/claimSettings.ts, src/lib/storage/claimSettings.test.ts, src/lib/precheck/settingsChanged.ts, src/lib/precheck/settingsChanged.test.ts, src/guardrails.test.ts
+- Tests: src/lib/storage/claimSettings.test.ts, src/lib/precheck/settingsChanged.test.ts, src/guardrails.test.ts
+- TDD: required — design.md 11-5절. `saveLearnEdit`이 `reverted`를 받아 한 번 쓰기 안에서 되돌림 끄기(`off: 'reverted'`·`miss` 지움, 켜진 학습만) → 잇달아 고침 → 후보·승격 차례, 결과 `reverted`(다시 학습이 된 번호는 뺌, 비면 칸 없음), `undoLearnEdit`이 되돌림 끄기도 돌림. `dropLearnWaits`(번호가 비면 읽지 않음, 지울 것이 없으면 쓰지 않음, 학습·다른 후보 그대로). `phrasesView`가 `memoRules.autoLearn`을 빼고(빈 `memoRules`는 째로 뺌) `learningView`가 `autoLearn !== false`를 본다. `guardrails.test.ts`는 되돌림·후보 지우기 요청에 환자 값이 없는지 보는 시험만 더한다. 지금 시험 기대는 바꾸지 않는다(새 칸은 비면 없음).
+- 차례: Phase 2 (TASK-9와 동시)
+
+## TASK-12: 청구 화면 — 회색 띠와 [학습하기]·되돌림 '꺼짐' 띠·후보 지우기 잇기·저절로 학습 넘기기 (시안 승인 뒤)
+- REQ: REQ-9415, REQ-9416
+- AC: AC-9415.3, AC-9415.4, AC-9415.5, AC-9415.6, AC-9415.7, AC-9416.1, AC-9416.4, AC-9416.5
+- Files: src/components/claim/memo/useLearned.ts, src/components/claim/memo/useLearned.test.ts, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx
+- Tests: src/components/claim/memo/useLearned.test.ts, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/ClaimScreen.test.tsx
+- TDD: required — **시안 ?s=learnoff·reverted 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 11-6절: `useLearned`가 `learnAuto`의 `reverted`를 `saveLearnEdit`에 싣고, `autoOff`면 phase `'autoOff'`(회색 띠 + [학습하기] = [조건 바꾸기]와 같은 학습 창), 결과 `reverted` 이름으로 노란 '꺼짐(되돌림)' 글(잇달아 고침 '꺼짐' 다음), `learnUsed.dropWaits` → `dropLearnWaits`(비면 부르지 않음) 뒤 `onLearning`. `ClaimScreen`은 `withLearning`·`learnRules`에 `memoRules.autoLearn`(그 칸이 있을 때만). 지금 시험 기대는 바꾸지 않는다(새 칸이 없는 메시지는 지금처럼).
+- 차례: Phase 3 (TASK-10·13과 동시)
+
+## TASK-13: 설정 화면 — 학습 탭 '고친 메모를 저절로 학습하기' 칸·되돌림 까닭 (시안 승인 뒤)
+- REQ: REQ-9415, REQ-9416
+- AC: AC-9415.2, AC-9416.5
+- Files: src/components/settings/phrases/LearnTab.tsx, src/components/settings/phrases/LearnTab.test.tsx, src/components/settings/phrases/saveDiffRows.ts, src/components/settings/phrases/saveDiffRows.test.ts, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases.test.tsx
+- Tests: src/components/settings/phrases/LearnTab.test.tsx, src/components/settings/phrases/saveDiffRows.test.ts, src/components/settings/HospitalPhrases.test.tsx
+- TDD: required — **시안 ?s=learntab2 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 11-6절: 학습 탭 맨 위 `CheckField`(칸 없음·`true` = 체크, 바꾸면 `memoRules.autoLearn` `true`/`false`, 도움말 글), 꺼진 까닭 'reverted' → `원래 글로 되돌려 꺼졌어요`, SaveDiff `저절로 학습` 켬/끔 줄, `HospitalPhrases` `tabOf`가 `memoRules.autoLearn` 오류를 학습 탭으로. 저장은 지금 [저장] → 바뀐 부분 흐름 그대로(`merge.ts`는 칸마다 얹으므로 바꾸지 않는다).
+- 차례: Phase 3 (TASK-10·12와 동시)

@@ -1,6 +1,6 @@
 # 설계: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
 
-> 요구사항: `requirements.md` (REQ-9401~9414). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
+> 요구사항: `requirements.md` (REQ-9401~9416. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
 > **도우미·확장·서버 표는 바뀌지 않는다.** 지난 메모는 이미 Worker에 있다(9절).
 
 ## 1. 큰 그림
@@ -39,7 +39,7 @@ export type LearnRule = {
   /* claim-learn 칸 그대로 */ id; name; kind; from; to; after; when; on; left; made
   used?: string      // 마지막 쓴 날 YYYY-MM-DD (REQ-9406)
   miss?: 1           // 잇달아 고침(0은 칸 없음). 2가 되면 꺼지고 칸을 지운다
-  off?: 'edited'     // 잇달아 고침으로 꺼짐(on: false와 함께). 90일 쉼은 셈으로만 정한다(4-3)
+  off?: 'edited' | 'reverted' // 잇달아 고침으로 꺼짐 · 원래 글로 되돌려 꺼짐(11절, on: false와 함께). 90일 쉼은 셈으로만 정한다(4-3)
 }
 export type LearnWait = { id: string /* 'w' + 소문자 16진수 8자 */; name; kind; from; to; after; when: LearnWhen; made: string /* 처음 본 날 */ }
 // Phrases
@@ -53,7 +53,7 @@ export type PrevCartilage = { date: string; side: '우측' | '좌측' | '양측'
 ```
 
 - 후보·학습 모양은 위 칸뿐이다. 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글은 없다(`made`·`used`는 저장한 날, 진료 날이 아니다).
-- `validatePhrases`(`phrases.ts`): `learnWait` 100개·`id` 모양·겹침 거절·칸 한도는 학습과 같다(이름 40자, 틀 300자). `used`는 `MADE_DAY` 모양, `miss`는 1만, `off`는 'edited'만, `when.line`은 true만, `TPL.levelTight`는 참거짓만. 틀리면 지금처럼 거절한다.
+- `validatePhrases`(`phrases.ts`): `learnWait` 100개·`id` 모양·겹침 거절·칸 한도는 학습과 같다(이름 40자, 틀 300자). `used`는 `MADE_DAY` 모양, `miss`는 1만, `off`는 'edited'·'reverted'만(reverted는 11절), `when.line`은 true만, `TPL.levelTight`는 참거짓만. 틀리면 지금처럼 거절한다.
 - 옛 모양(새 칸 없음)은 그대로 받는다(AC-9414.4): `line` 없음 = 진료 전체 조건, `used` 없음 = `made`로 90일 셈, `miss`·`off` 없음 = 0·까닭 없음. 판 번호 칸은 두지 않는다(칸이 없으면 옛 뜻이라 충분).
 - 크기: 학습 300 + 후보 100. `overLearnLimit`(`learn.ts:597`)에 후보 수를 더한다. 서버 `pg_column_size` 한도는 지금처럼 저장 실패로 알린다.
 - 바뀐 것 보기 이름(`phrases.ts` 이름표): `TPL.levelTight` → '레벨 글자 붙여 쓰기'.
@@ -255,3 +255,94 @@ export function levelHoleChoices(chartLines: readonly string[]): string[] // 엔
 - 연골주사 회차는 97.6% 맞음(잰 값) → 틀리는 2.4%는 빈칸 없이 나간다. [왜 이렇게?]에 출처를 보여 확인할 수 있게 한다.
 - 학습 쪽 조용한 반영으로 보고 있던 메모가 다음 그리기에서 바뀔 수 있다. 새 학습은 처음 3번 '확인 필요'로 보이므로 받아들인다.
 - 배포: 웹만. 우리 의원은 배포 뒤 '레벨 글자 붙여 쓰기'를 켠다(iaSide는 이미 켬).
+
+## 11. 저절로 학습 켜기·끄기와 더 안전한 학습 D (REQ-9415·9416, 11-29 오후)
+
+> 까닭은 requirements.md 배경 '11-29 오후'와 정한 기본값 16~21. 바탕은 cfbd2b42(TASK-1~7을 합친 판). 도우미·확장·서버 표는 이번에도 바뀌지 않는다.
+
+### 11-1. 데이터 (`types.ts`·`phrases.ts`)
+```ts
+// src/lib/precheck/memo/types.ts
+export type MemoRules = { /* 지금 칸 */; autoLearn?: boolean } // 고친 메모를 저절로 학습(후보·승격). 없거나 true = 켬, false = 끔
+export type LearnRule = { /* 2절 칸 */; off?: 'edited' | 'reverted' } // reverted = 원래 글로 되돌려 꺼짐(AC-9416.3)
+```
+- `validatePhrases`: `RULE_FLAGS`에 'autoLearn'(참거짓만, 틀리면 `memoRules.autoLearn` '켜기·끄기 값을 확인해 주세요.'). 학습 `off`는 'edited'·'reverted'만.
+- 이름표: `RULE_FLAG_LABELS.autoLearn = { label: '저절로 학습', unset: true }` → `diffPhrases`가 `저절로 학습` 줄을 `켬`·`끔`으로 낸다(칸 없음 = 켬이라 없음 ↔ `true`는 줄이 없다).
+- 옛 병원 문구(칸 없음)는 켬이다. 새 서버 표 없음.
+
+### 11-2. 학습 순수 함수 (`learn.ts`)
+```ts
+/** 엔진 글에서 규칙(후보·학습)의 줄 틀(from)·조건이 잡는 엔진 줄(앞뒤 빈칸 뺀 글). 바꿈·뺌만 본다. 쉼은 보지 않는다 */
+export function fromHits(engine: string, rules: readonly Pick<LearnRule, 'id' | 'kind' | 'from' | 'when'>[], ctx: LearnContext, lineJoin: string | undefined): Map<string, string[]>
+/** 반대 증거(AC-9416.1·.2): 끝낸 글(text)에 fromHits 줄이 그대로 남은 바꿈·뺌 후보 번호(겹침 없음, 목록 차례) */
+export function counterWaits(input: { waits: readonly LearnWait[]; engine: string; text: string; ctx: LearnContext; lineJoin: string | undefined }): string[]
+/** 되돌림(AC-9416.3): 보이던 글에 쓰인 학습 가운데 고친 글(edited)이 엔진 글로 돌아간 학습 번호(겹침 없음, 쓰인 차례) */
+export function revertedLearned(input: { engine: string; origins: readonly LineOrigin[]; used: readonly string[]; rules: readonly LearnRule[]; edited: string; ctx: LearnContext; lineJoin: string | undefined }): string[]
+```
+- `fromHits`: 엔진 글 줄마다 `splitMark` 몸 글에 `matchPattern(rule.from, …)`, 조건은 `overlay`와 같은 `whenMet`(`when.line`이면 그 줄의 줄 정보 `ctx.facts`, 아니면 진료 전체). 켠 조건이 없는 규칙·`from`이 빈 규칙·줄 더함은 뺀다. 한 줄을 여러 규칙이 잡으면 모두에 센다(흉내 `rewrittenLines`가 규칙을 빼 가며 다시 돌려 모두 찾는 것과 같은 결과). 한 줄 모드(`oneLine`)는 글 전체가 한 줄이다.
+- `counterWaits`: 끝낸 글의 줄(앞뒤 빈칸 뺌, 빈 줄 뺌) 모음에 그 후보의 `fromHits` 줄이 하나라도 있으면 그 후보 번호. 줄 더함 후보는 `from`이 없어 보지 않는다.
+- `revertedLearned`: 고친 글의 줄 모음 E(앞뒤 빈칸 뺌). `origins`(보이던 글의 줄 출처 = `shownOrigins`)에서 학습이 쓴 줄마다 —
+  - 줄 바꿈 학습: 엔진 줄 ≠ 학습 줄이고, 엔진 줄 ∈ E, 학습 줄 ∉ E
+  - 줄 더함 학습: 학습 줄 ∉ E
+  - 줄 뺌 학습(`used`에 있는 것): 그 학습의 `fromHits` 줄 가운데 하나라도 ∈ E
+- 흉내(compare5 `revertedIds`)와 같은 규칙이다. 다만 흉내는 비트에 남은 마지막 글을 보고, 앱은 저장하는 고친 글을 본다.
+- `autoLearn`·`applyLearned`·`learnLines`는 바꾸지 않는다. 되돌린 줄은 지금처럼 `misses`에 들 수 있지만, 저장이 되돌림을 먼저 끄므로(11-5) 잇달아 고침으로는 세이지 않는다.
+
+### 11-3. Worker (`jobs.ts`·`learnJobs.ts`)
+- 켬·끔: `learnSetup`이 `autoLearn: phrases.memoRules?.autoLearn !== false`를 둔다(`LearnSetup`에 칸).
+- `learnRules`(`applyLearnRules`): `learned`·`learnWait`와 함께 `autoLearn`을 받는다. 참거짓이면 `memoRules.autoLearn`을 그 값으로, 칸이 없으면 `memoRules.autoLearn`을 지운다(지운 뒤 `memoRules`가 비면 `memoRules`도 지움). 그 뒤 지금처럼 `validatePhrases`와 캐시 버리기.
+- `editMemo`(`postLearnAuto`):
+  - `via: 'hole'`은 지금처럼 학습 셈이 없다(되돌림도 보지 않음, AC-9404.6).
+  - 아니면 지금처럼 `autoLearn`을 부르고, `revertedLearned`(그 진료 덧씌우기의 엔진 글, `shownOrigins(shown, learn)`, `learn.used`, `learnContext`)로 `reverted`를 셈한다.
+  - 끔이고 `via !== 'first'`면: `seen`·`lines`·`sameVisit`은 비우고 `valueOnly`·`personal`은 0이다. `waitFrom`에 적지 않는다. `autoOff` = 원래 `seen`이 하나 이상. `misses`·`reverted`·`style`은 켬과 같다.
+  - `via: 'first'`(처음 학습 [고치기])는 끔과 상관없이 지금처럼 바로 학습(`now` 참, `seen` 그대로)이다(AC-9415.6).
+  - 보낼 것(`seen`·`misses`·`reverted`·`style`·`personal`·`valueOnly`·`autoOff`)이 하나도 없으면 보내지 않는다.
+- 끝냄(`memoCopied`, 입력 완료): 지금 `keptNow`를 셈하는 그 자리에서, 켬이면 `counterWaits`(그 진료 엔진 글, 끝낸 글, 지금 병원 문구 `learnWait`, `learnContext`)도 셈한다. 덧씌우기가 있고 학습을 쓰는 진료(`eligible`)면 쓰인 학습이 없어도 본다(반대 증거는 학습이 안 쓰인 진료에서 가장 많이 나온다). 끝냄 한 번(묶음 입력 하나도)의 지킨 학습과 지울 후보를 각각 겹침 없이 모아 `learnUsed` 한 번으로 보낸다. 둘 다 비면 보내지 않는다. 끔이면 지울 후보를 셈하지 않는다.
+
+### 11-4. 메시지 (`src/types/precheck.ts`, 칸을 더하기만)
+```ts
+// 화면 → Worker
+| { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[]; autoLearn?: boolean } // 병원 문구에 그 칸이 있을 때만 싣는다
+// Worker → 화면
+LearnAutoMessage = { /* 6-1 칸 */; reverted?: string[]; autoOff?: boolean } // reverted는 비지 않을 때만, autoOff는 참일 때만 싣는다
+| { type: 'learnUsed'; ids: string[]; dropWaits?: string[] }                  // dropWaits는 비지 않을 때만
+```
+- 칸을 있을 때만 싣는 까닭: 지금 시험의 메시지 기대(`toEqual`)가 그대로 지나게. `autoOff` = 끔이라 학습할 수 있는 줄을 학습하지 않음 → 화면이 회색 띠를 그린다.
+
+### 11-5. 저장 (`claimSettings.ts`·`settingsChanged.ts`)
+```ts
+export type LearnEdit = { seen; misses; sameVisit; reverted?: readonly string[] }
+// LearnEditResult ok 에 더함: reverted?: string[] — 되돌림으로 끈 학습(같은 고침에서 다시 학습이 된 것은 뺌). 비면 칸 없음
+export async function dropLearnWaits(sb: SupabaseClient, ids: readonly string[]): Promise<'ok' | 'failed'>
+```
+- `saveLearnEdit` 차례(`changePhrases` 한 번 안): 0) `reverted`: 켜진 학습만 `on` 거짓 · `off: 'reverted'` · `miss` 지움(`touch`로 되돌릴 재료에 그 전 값) → 1) `misses`(이미 꺼진 학습은 지금처럼 세지 않으므로 되돌린 학습은 잇달아 고침에 들지 않는다) → 2) `seen` 후보·승격(5-1 그대로, 승격하면 `off`·`miss`를 지운다) → 3) 후보 정리. `off`(잇달아 고침)와 `reverted`는 같은 고침에서 다시 학습이 된 번호를 뺀다. `undoLearnEdit`은 지금처럼 `undo.rules`로 되돌린다(되돌림 끄기도 돌아감, AC-9416.4).
+- `dropLearnWaits`: 번호가 비면 읽지도 않는다. 서버 값을 다시 읽어(`changePhrases`) 그 번호의 후보만 지우고, 지울 것이 없으면 쓰지 않는다. 학습·다른 후보는 그대로. 실패는 'failed'(메모 일은 막지 않는다, `noteLearnDone`과 같음). 요청에는 남은 후보 목록(2절 모양)뿐이다.
+- `settingsChanged.ts`:
+  - `phrasesView`가 `memoRules.autoLearn`도 뺀다. 뺀 뒤 `memoRules`가 빈 칸이면 `memoRules`째 뺀다 → 처음으로 끈 병원(`memoRules`가 없던 병원)도 '설정 바뀜'이 아니다.
+  - `learningView`에 `memoRules.autoLearn !== false`(참거짓)를 더한다 → 칸 없음과 `true`는 같다.
+
+### 11-6. 화면
+- `useLearned.ts`:
+  - `learnAuto`에 `misses`·`reverted`가 있으면 지금 `runEdit`(= `saveLearnEdit`, `reverted` 실음). 없고 `autoOff`만이면 쓰지 않는다.
+  - 띠 상태에 phase `'autoOff'`(회색 '저절로 학습 꺼짐')를 더한다. 학습·후보가 없고 `autoOff`면 `'autoOff'`, 아니면 지금 차례(learned·waiting·note).
+  - `BandNote`에 `reverted: string[]`(되돌림으로 끈 학습 이름, 결과 `reverted`의 저장된 이름).
+  - `learnUsed`: `ids`는 지금 `noteDone`, `dropWaits`는 `dropLearnWaits`(비면 부르지 않음). 둘 다 끝난 뒤 `onLearning(null)` 한 번(AC-9409.3 길).
+- `MemoPanel.tsx` `LearnBandView`:
+  - phase `'autoOff'`: 회색 바탕(`LEARN_GRAY` 색 + `LEARN_BLUE`의 줄 배치) 글 + [학습하기](`ds.button.secondarySmall`). 누르면 [조건 바꾸기]와 같은 `onConditions`(`openDialog`).
+  - '꺼짐' 노란 글은 `off`(잇달아 고침) 다음 `reverted`(되돌림) 차례로.
+  - 띠 차례는 시안 notes '시안에서 정한 것 1'에서 맨 앞 '후보'·'저절로 학습' 자리에 회색 띠가 선다.
+- `ClaimScreen.tsx`: `withLearning`이 `memoRules.autoLearn`도 얹는다(그 칸만, `memoRules`의 다른 칸은 점검에 쓴 값 그대로). `takeLearning`의 `learnRules`에 `autoLearn`(있을 때만).
+- `phrases/LearnTab.tsx`: 맨 위에 `CheckField`(`고친 메모를 저절로 학습하기`, `checked` = `draft.memoRules?.autoLearn !== false`, 도움말 = 화면 글). 바꾸면 `draft.memoRules.autoLearn`을 `true`/`false`로 둔다. `offReason`에 'reverted' → `원래 글로 되돌려 꺼졌어요`.
+- `HospitalPhrases.tsx`: `tabOf`가 `memoRules.autoLearn`을 'learn'으로(나머지 `memoRules`는 지금처럼 'rules'). 얹기(`merge.ts` `withRuleChanges`)는 칸마다라 바꾸지 않는다.
+- `phrases/saveDiffRows.ts`: `memoRules` 줄은 `diffPhrases` 이름표 그대로(`저절로 학습` 켬/끔). 줄이 맞게 나오는지 시험을 더하고, 필요하면 차례만 맞춘다.
+
+### 11-7. 흉내 확인 (배포 전, 저장소 밖, 숫자만)
+- 구현 뒤 scratchpad `twoyear/compare5.cjs` 판 D를 새 코드(엔진 묶음을 새 판으로)로 다시 돌린다. 판 D 흉내는 되돌림을 따로 한 번 쓰고(`offLearnedNow`, 까닭 'edited') 앱은 `saveLearnEdit` 한 번 안에서 'reverted'로 쓰지만, 메모 결과는 같아야 한다.
+- 기대(같은 자료 2026-05~10·같은 우리 의원 설정, 판 D, '손 안 댐' 건수): **8-01부터 시작한 8~10월 1,601건**(55.9%), **5-01부터 시작한 6달 2,348건**. 거의 같아야 하고, 다르면 까닭을 찾아 알린 뒤 배포한다.
+- 끔(우리 의원)은 새 학습이 생기지 않으므로 '이미 있는 학습만 쓰는 판'이다. 이미 있는 학습이 없다면 학습 없음(8~10월 58.1%)과 같다.
+
+### 11-8. 결정과 위험
+- 되돌림 한 번에 끈다 → 한 환자만 원래 글이어도 좋은 학습이 꺼질 수 있다. 흉내에서 D(55.9%)가 B(50.9%)보다 나아 받아들인다. 학습 탭에서 다시 켤 수 있다.
+- 반대 증거는 띠 없이 조용히 지운다. 쓰기는 끝냄 한 번에 `noteLearnDone` 하나 + `dropLearnWaits` 하나까지(지울 것이 있을 때만) → 받아들임.
+- 끔에서 이미 있는 학습은 그대로 쓰인다(끄는 것은 새로 배우기뿐). 우리 의원은 끌 때 학습 목록을 함께 본다(정한 기본값 17).
+- 끔에서 회색 띠는 고칠 때마다 나온다(학습할 수 있는 줄이 있을 때만). 직원이 귀찮아하면 띠를 줄이는 것은 다음 일이다.
