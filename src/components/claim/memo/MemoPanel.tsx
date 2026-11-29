@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
@@ -9,9 +9,9 @@ import { diffDays } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { APPEND_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
-import { explainLines, matchPattern, neutralPhrases, slotWords, validatePhrases, type WhyLine } from '@/lib/precheck/memo'
+import { explainLines, matchPattern, neutralPhrases, slotWords, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
 import type { DateRange } from '@/types/dates'
-import type { HandStats, InputResultView, InputSelection, InputWhat, MemoScreenView, TargetRow } from '@/types/precheck'
+import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
 import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
@@ -29,7 +29,7 @@ import { InputResults } from './InputResults'
 import { canCopy, copyStatus, keepOrFirst, listGroups, neighbor, positionOf, showCounts } from './memoSplit'
 import { useFitHeight } from './useFitHeight'
 import { useMemoDrafts } from './useMemoDrafts'
-import { useLearned, type LearnBand } from './useLearned'
+import { useLearned, type DrugBand, type LearnBand } from './useLearned'
 import { useSplitKeys } from './useSplitKeys'
 
 // 3~5단계 메모 칸(REQ-018, memo-split 승인 시안 4): 위 도구 줄(요약 · [비트 메모 전체 불러오기] · [비트에 입력 (N명)] · 입력 방식 한 줄) + 두 칸(왼쪽 환자 목록 | 오른쪽 고른 환자 상세)
@@ -41,6 +41,8 @@ import { useSplitKeys } from './useSplitKeys'
 // [다시 불러오기](onReload)·[비트 PC 연결 확인]을 그 자리에 보이고, 받은 입력 결과는 그대로 둔다. 비트 메모를 읽는 동안은 onBitReading으로 위에 알린다(일하는 중)
 // claim-learn(시안 ?s=memo·learn·why·first·default): 고쳐 저장하면 [학습하기] 없이 저절로 학습 띠(useLearned가 저장, 된 뒤 onLearned로 다시 점검) · [조건 바꾸기] 학습 창 ·
 // 빈칸 후보 단추(고친 글과 같은 길) · [왜 이렇게?] 출처 표 · 도구 줄 [처음 학습]·손 간 정도 · 기본 문구 띠 · 설정 바뀜 띠가 떠 있으면 [복사(완료)]도 막음(AC-9314.1)
+// claim-memo-tune(시안 ?s=band·holes·drug·why): 띠는 '후보'·'저절로 학습' + 줄 보기·값만 고침·꺼짐, 학습 쪽 저장 뒤에는 다시 점검 대신 onLearning(위가 learnRules) ·
+// 빈칸 단추 고침은 editMemo via 'hole', 처음 학습 [고치기] 고침은 via 'first' · [약 확인]의 '약 앞으로도' 띠(약 [앞으로도]는 저장 뒤 다시 점검) · [왜 이렇게?]에 지난 메모로 채움(prevFill)
 
 export type InputStage = 'pick' | 'wait' | 'run' | 'result'
 
@@ -55,6 +57,11 @@ const LEARN_BLUE = 'flex flex-wrap items-center gap-2 rounded-control bg-accent-
 /** 학습 창 [저장] 뒤 알림(시안 ?s=errors의 band ok): 초록 성공 */
 const LEARN_SAVED = 'rounded-control bg-positive-soft px-3 py-1.5 text-small text-positive'
 const LEARNED_TEXT = '학습했어요. 다음에 같은 처방·부위면 이렇게 써요. 처음 3번은 ‘확인 필요’로 보여 드려요.'
+/** '후보' 띠(claim-memo-tune AC-9403.1) */
+const WAITING_TEXT = '고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.'
+/** 띠 덧붙임 줄: 회색(값만 고침·이번만) · 노란(개인정보·꺼짐) */
+const LEARN_GRAY = 'rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2'
+const LEARN_WARN = 'rounded-control bg-warning-soft px-3 py-1.5 text-small text-warning'
 /** 처음 학습 '한 달 불러오기'(AC-9305.4): 불러온 기간이 이 날 수보다 짧으면 */
 const MONTH_HINT_DAYS = 7
 /** 보일 사람이 없을 때 왼쪽 글(AC-3101.7). 조건 안내가 있으면 그 글이 먼저다 */
@@ -99,8 +106,13 @@ export type MemoPanelProps = {
   onBitReading?(reading: boolean): void
   /** 점검에 쓴 병원 문구([왜 이렇게?] 출처 찾기, claim-learn AC-9306.1). 없으면(줄 없음) 기본 문구로 본다 */
   phrases?: unknown
-  /** 학습·모양 고침을 저장했다(AC-9301.1). ClaimScreen이 새 설정으로 다시 점검한다 */
+  /** 문구가 바뀌는 저장(모양 고침 [모든 메모에]·약 [앞으로도], AC-9409.3). ClaimScreen이 새 설정으로 다시 점검한다 */
   onLearned?(): void
+  /**
+   * 학습 쪽 저장(후보·학습·남은 확인)이 됐다(claim-memo-tune AC-9409.3). 저장 뒤 서버 병원 문구, 모르면 null(다시 읽는다).
+   * ClaimScreen이 다시 점검하지 않고 Worker에 learnRules로 넘긴다. phrases가 바뀌면 이 칸이 메모를 다시 묻는다(learnRules는 답이 없다)
+   */
+  onLearning?(phrases: object | null): void
   /** 처음 학습 [지난 30일 불러오기](AC-9305.4). ClaimScreen이 오늘−29일~오늘을 불러온 뒤 openFirst로 처음 학습을 다시 연다 */
   onLoadMonth?(): void
   /** 이 칸을 열면서 처음 학습을 연다(한 달을 불러온 뒤, AC-9305.4) */
@@ -130,17 +142,46 @@ function whyLinesOf(row: TargetRow, phrases: unknown): WhyLine[] {
     return lines.filter((line) => matchPattern(rule.to, line, words) !== null).map((line) => ({ id: tag.id, name: tag.name, line }))
   })
   const visit = { rx: row.rxRows.map((item) => ({ code: item.code, name: item.name, qty: item.qty, benefit: item.benefit, pay: '' })), lines: row.chartLines.map((line) => line.text) }
-  return explainLines(row.text, used, visit, base)
+  return explainLines(row.text, used, visit, base, row.prevFill ?? [])
 }
 
-/** 저절로 학습 띠(AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6·AC-9303.1, notes '저절로 학습' 글 그대로). 상세의 메모 칸 아래에 선다 */
-function LearnBandView({ band, onOnce, onConditions, onRetry, onStyleAll, onStyleLine }: { band: LearnBand; onOnce(): void; onConditions(): void; onRetry(): void; onStyleAll(index: number): void; onStyleLine(index: number): void }) {
+/** 지금 아는 학습 목록(끝냄 기록 건너뛰기, AC-9406.6): 병원 문구의 learned 칸. 없거나 모양이 틀리면 빈 목록 */
+function learnedOf(phrases: unknown): LearnRule[] {
+  const learned = typeof phrases === 'object' && phrases !== null ? (phrases as { learned?: unknown }).learned : undefined
+  return Array.isArray(learned) ? (learned as LearnRule[]) : []
+}
+
+/** 줄 보기 한 줄(AC-9408.1, notes 글 그대로): 바꿈 '{옛 줄} → {새 줄}' · 더함 '더함: {새 줄}' · 뺌 '뺌: {옛 줄}' */
+const lineText = (line: LearnLineView) => (line.kind === 'add' ? `더함: ${line.new}` : line.kind === 'remove' ? `뺌: ${line.old}` : `${line.old} → ${line.new}`)
+
+/**
+ * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6·AC-9303.1, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1·AC-9402.3, notes 글 그대로). 상세의 메모 칸 아래에 선다.
+ * 차례(시안 ?s=band): '후보' 또는 '저절로 학습' → 줄 보기 → 값만 고침 → 개인정보 → 꺼짐 → '전체에 적용' 물음. 레벨 글자 띄어쓰기 물음의 둘째 단추는 [이번만]이다
+ */
+function LearnBandView({
+  band,
+  onOnce,
+  onConditions,
+  onRetry,
+  onStyleAll,
+  onStyleLine,
+  onStyleSkip,
+}: {
+  band: LearnBand
+  onOnce(): void
+  onConditions(): void
+  onRetry(): void
+  onStyleAll(index: number): void
+  onStyleLine(index: number): void
+  onStyleSkip(index: number): void
+}) {
   if (band.phase === 'saving') return null
+  const lead = band.phase === 'learned' ? LEARNED_TEXT : band.phase === 'waiting' ? WAITING_TEXT : null
   return (
     <div role="region" aria-label="저절로 학습" className="flex flex-col gap-1.5">
-      {band.phase === 'learned' && (
+      {lead && (
         <div className={LEARN_BLUE}>
-          <p>{LEARNED_TEXT}</p>
+          <p>{lead}</p>
           <span className="flex-1" />
           <button type="button" className={ds.button.secondarySmall} onClick={onOnce}>
             이번만 고친 거예요
@@ -150,7 +191,14 @@ function LearnBandView({ band, onOnce, onConditions, onRetry, onStyleAll, onStyl
           </button>
         </div>
       )}
-      {band.phase === 'once' && <p className="rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2">이번 고침만 저장했어요. 학습은 하지 않았어요.</p>}
+      {lead && 'lines' in band && band.lines.length > 0 && (
+        <div className="flex flex-col gap-0.5 px-1 text-caption text-ink-2">
+          {band.lines.map((line, index) => (
+            <p key={index}>{lineText(line)}</p>
+          ))}
+        </div>
+      )}
+      {band.phase === 'once' && <p className={LEARN_GRAY}>이번 고침만 저장했어요. 학습은 하지 않았어요.</p>}
       {band.phase === 'saved' && <p className={LEARN_SAVED}>학습했어요. 처음 3번은 ‘확인 필요’로 보여 드려요.</p>}
       {band.phase === 'failed' && (
         <div className="flex flex-col items-start gap-1.5">
@@ -160,7 +208,14 @@ function LearnBandView({ band, onOnce, onConditions, onRetry, onStyleAll, onStyl
           </button>
         </div>
       )}
-      {'personal' in band && band.personal > 0 && <p className="rounded-control bg-warning-soft px-3 py-1.5 text-small text-warning">{`전화번호·주민번호 같은 글이 있는 줄 ${band.personal}개는 학습하지 않았어요.`}</p>}
+      {'valueOnly' in band && band.valueOnly > 0 && <p className={LEARN_GRAY}>{`이 환자 값(좌우·부위·레벨·약)만 고친 줄 ${band.valueOnly}개는 학습하지 않았어요.`}</p>}
+      {'personal' in band && band.personal > 0 && <p className={LEARN_WARN}>{`전화번호·주민번호 같은 글이 있는 줄 ${band.personal}개는 학습하지 않았어요.`}</p>}
+      {'off' in band &&
+        band.off.map((name, index) => (
+          <p key={index} className={LEARN_WARN}>
+            {`‘${name}’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.`}
+          </p>
+        ))}
       {'styles' in band &&
         band.styles.map((item, index) =>
           item.state === 'ask' || item.state === 'failed' ? (
@@ -171,14 +226,55 @@ function LearnBandView({ band, onOnce, onConditions, onRetry, onStyleAll, onStyl
                 <button type="button" className={ds.button.primarySmall} onClick={() => onStyleAll(index)}>
                   모든 메모에
                 </button>
-                <button type="button" className={ds.button.secondarySmall} onClick={() => onStyleLine(index)}>
-                  이 학습만
-                </button>
+                {item.change.field === 'levelTight' ? (
+                  <button type="button" className={ds.button.secondarySmall} onClick={() => onStyleSkip(index)}>
+                    이번만
+                  </button>
+                ) : (
+                  <button type="button" className={ds.button.secondarySmall} onClick={() => onStyleLine(index)}>
+                    이 학습만
+                  </button>
+                )}
               </div>
               {item.state === 'failed' && <ErrorCard code="E-LEARN-SAVE" />}
             </div>
           ) : null,
         )}
+    </div>
+  )
+}
+
+/** '약 앞으로도' 물음(claim-memo-tune AC-9413.2·AC-9413.3, notes 글 그대로): 시술이 여럿이면 이름을 ' · '로 */
+function drugQuestion({ ask }: DrugBand): string {
+  const names = ask.procs.map((proc) => proc.name).join(' · ')
+  return ask.use === 'include' ? `앞으로도 ‘${names}’ 메모에 ‘${ask.drug}’ 약을 넣을까요?` : `앞으로도 ‘${names}’ 메모에서 ‘${ask.drug}’ 약을 뺄까요?`
+}
+
+/** '약 앞으로도' 띠(AC-9413.4, 시안 ?s=drug): 파란 물음 [앞으로도]·[이번만] → 초록 저장함 · 실패 E-SETTINGS-FAILED [다시 저장]. 학습 띠와 같은 자리에 선다 */
+function DrugBandView({ band, onAlways, onOnce }: { band: DrugBand; onAlways(): void; onOnce(): void }) {
+  return (
+    <div role="region" aria-label="약 앞으로도" className="flex flex-col gap-1.5">
+      {(band.phase === 'ask' || band.phase === 'saving') && (
+        <div className={LEARN_BLUE}>
+          <p>{drugQuestion(band)}</p>
+          <span className="flex-1" />
+          <button type="button" className={ds.button.primarySmall} disabled={band.phase === 'saving'} onClick={onAlways}>
+            앞으로도
+          </button>
+          <button type="button" className={ds.button.secondarySmall} disabled={band.phase === 'saving'} onClick={onOnce}>
+            이번만
+          </button>
+        </div>
+      )}
+      {band.phase === 'saved' && <p className={LEARN_SAVED}>시술별 약 설정에 저장했어요. 다음에 만드는 메모부터 바뀌어요.</p>}
+      {band.phase === 'failed' && (
+        <div className="flex flex-col items-start gap-1.5">
+          <ErrorCard code="E-SETTINGS-FAILED" />
+          <button type="button" className={ds.button.primarySmall} onClick={onAlways}>
+            다시 저장
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -228,7 +324,7 @@ export function MemoPanel(props: MemoPanelProps) {
 
 function Panel(props: MemoPanelProps) {
   const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
-  const { phrases, onLearned, onLoadMonth, openFirst = false, onFirstOpened } = props
+  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened } = props
   const kept = useRef(channel.keptMemo())
   const [selection, setSelection] = useState<InputSelection>(() => defaultSelection(visible, savedMode))
   const [view, setView] = useState<MemoScreenView | null>(null)
@@ -266,16 +362,28 @@ function Panel(props: MemoPanelProps) {
   const modeTouched = useRef(false)
   /** [뒤에 붙이기]는 도우미가 appends를 알 때만(APPEND_HELPER 이상, AC-6611.1). 판을 모르거나 읽을 수 없으면 옛 판으로 본다 */
   const canAppend = helperVersion !== undefined && compareVersions(helperVersion, APPEND_HELPER) >= 0
-  // 청구 메모 학습(claim-learn): 저장은 useLearned가 하고, 된 뒤 ClaimScreen이 다시 점검한다(onLearned)
+  // 청구 메모 학습(claim-learn·claim-memo-tune): 저장은 useLearned가 한다. 문구가 바뀌는 저장 뒤에는 ClaimScreen이 다시 점검하고(onLearned),
+  // 학습 쪽 저장 뒤에는 다시 점검 없이 Worker에 새 학습을 넘긴다(onLearning, AC-9409.3). [약 확인] 답이 오면 메모를 다시 묻는다
   const onLearnedRef = useRef(onLearned)
   onLearnedRef.current = onLearned
-  const learned = useLearned({ worker: channel.worker, onSaved: () => onLearnedRef.current?.() })
+  const onLearningRef = useRef(onLearning)
+  onLearningRef.current = onLearning
+  const knownLearned = useMemo(() => learnedOf(phrases), [phrases])
+  const learned = useLearned({
+    worker: channel.worker,
+    onSaved: () => onLearnedRef.current?.(),
+    onLearning: (saved: Phrases | null) => onLearningRef.current?.(saved),
+    onDrugHole: () => void refreshRef.current(),
+    learned: knownLearned,
+  })
   const [whyOpen, setWhyOpen] = useState(false)
   const [firstOpen, setFirstOpen] = useState(false)
   /** 이 칸을 연 뒤 [맞아요]로, 또는 [고치기]로 고쳐 저장해 확인한 처음 학습 종류(AC-9305.2) */
   const [confirmedKinds, setConfirmedKinds] = useState<ReadonlySet<string>>(() => new Set())
   /** [고치기]로 연 종류와 그 예시 진료(AC-9305.2): 그 진료의 고친 글을 보냈으면 sent, 그 저장이 되면(memoSave 성공) 확인함으로 적는다 */
   const fixingKind = useRef<{ key: string; visitKey: string; sent: boolean } | null>(null)
+  /** 빈칸 단추로 채운 진료(claim-memo-tune AC-9412.3·AC-9404.6): 그 고친 글은 editMemo via 'hole'로 보낸다(학습 셈 없음) */
+  const viaHole = useRef(new Set<string>())
   const { askFirst, confirmKinds } = learned
   /** 처음 학습 종류를 확인함으로: 종류 열쇠를 저장하고 이 칸에서도 확인한 것으로 센다(AC-9305.2·AC-9305.3) */
   const confirmKind = useCallback(
@@ -352,9 +460,10 @@ function Panel(props: MemoPanelProps) {
     }
   }, [])
 
+  // 새 학습을 Worker에 넘긴 뒤(phrases가 바뀜)에도 메모를 다시 묻는다: learnRules는 답이 없다(claim-memo-tune AC-9409.1)
   useEffect(() => {
     void refresh()
-  }, [refresh, selection, check])
+  }, [refresh, selection, check, phrases])
 
   useEffect(
     () =>
@@ -384,9 +493,12 @@ function Panel(props: MemoPanelProps) {
   }, [onProgress])
 
   const drafts = useMemoDrafts((visitKey, text) => {
-    channel.tell({ type: 'editMemo', visitKey, text })
+    // 빈칸 단추 고침은 학습 셈 없이(via hole), 처음 학습 [고치기]로 연 예시 진료의 첫 고침은 바로 학습(via first, claim-memo-tune AC-9403.7)
+    const fix = fixingKind.current
+    const via = viaHole.current.has(visitKey) ? 'hole' : fix?.visitKey === visitKey && !fix.sent ? 'first' : null
+    channel.tell({ type: 'editMemo', visitKey, text, ...(via ? { via } : {}) })
     // 처음 학습 [고치기]로 연 예시 진료의 고친 글을 보냈다(같은 글은 위에서 보내지 않는다): 그 저장이 되면 그 종류를 확인함으로 적는다(AC-9305.2)
-    if (fixingKind.current?.visitKey === visitKey) fixingKind.current.sent = true
+    if (fix?.visitKey === visitKey) fix.sent = true
     if (mounted.current) void refreshRef.current()
   })
   if (flushRef) flushRef.current = drafts.flushAll
@@ -680,25 +792,40 @@ function Panel(props: MemoPanelProps) {
         }}
         onHeldRetry={() => void start('held')}
         onFill={(text) => {
-          // 빈칸 후보 단추(AC-9307.3): [메모 고치기] 저장과 같은 길(고친 글)로 보낸다
+          // 빈칸 후보 단추(AC-9307.3·AC-9412.3): [메모 고치기] 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
           if (locked || text === before) return
+          viaHole.current.add(key)
           drafts.change(key, text)
           drafts.flush(key)
+          viaHole.current.delete(key)
+          setJustCopied(null)
+          if (row.done) setReopened(key)
+        }}
+        onDrug={(pick) => {
+          // [약 확인: 이름](AC-9413.2·AC-9413.3): 이 메모만 Worker가 다시 만들어 저장한다. 답이 오면 메모를 다시 묻고 '약 앞으로도'를 묻는다
+          if (locked) return
+          learned.drug(key, pick)
           setJustCopied(null)
           if (row.done) setReopened(key)
         }}
         onWhy={() => setWhyOpen((now) => !now)}
         why={whyOpen ? <WhyTable lines={whyLinesOf(row, phrases)} /> : undefined}
         learnBand={
-          learned.band && learned.band.visitKey === key ? (
-            <LearnBandView
-              band={learned.band}
-              onOnce={() => void learned.once()}
-              onConditions={() => learned.openDialog(key)}
-              onRetry={() => void learned.retry()}
-              onStyleAll={(index) => void learned.styleAll(index)}
-              onStyleLine={(index) => learned.styleLine(index)}
-            />
+          (learned.band && learned.band.visitKey === key) || (learned.drugBand && learned.drugBand.visitKey === key) ? (
+            <>
+              {learned.band && learned.band.visitKey === key && (
+                <LearnBandView
+                  band={learned.band}
+                  onOnce={() => void learned.once()}
+                  onConditions={() => learned.openDialog(key)}
+                  onRetry={() => void learned.retry()}
+                  onStyleAll={(index) => void learned.styleAll(index)}
+                  onStyleLine={(index) => learned.styleLine(index)}
+                  onStyleSkip={(index) => learned.styleSkip(index)}
+                />
+              )}
+              {learned.drugBand && learned.drugBand.visitKey === key && <DrugBandView band={learned.drugBand} onAlways={() => void learned.drugAlways()} onOnce={learned.drugOnce} />}
+            </>
           ) : undefined
         }
       />

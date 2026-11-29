@@ -5,14 +5,15 @@ import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { errorInfo } from '@/lib/errors'
-import { settingsChanged, type SettingsBundle } from '@/lib/precheck/settingsChanged'
+import type { LearnRule, LearnWait } from '@/lib/precheck/memo'
+import { learningChanged, settingsChanged, type SettingsBundle } from '@/lib/precheck/settingsChanged'
 import { readDayCounts, type ClaimDayCount } from '@/lib/storage/claimCounts'
 import { closeDays, readClosedDays, reopenDays } from '@/lib/storage/claimDayCloses'
 import { readHospitalSettings, readInputMode, readRuleSettings, saveInputMode, type SavedInputMode } from '@/lib/storage/claimSettings'
 import { readRuleUpdates } from '@/lib/storage/ruleChanges'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
-import type { CheckSettings } from '@/types/precheck'
+import type { CheckSettings, PrecheckFromScreen } from '@/types/precheck'
 import { ClaimError, ExcelError, SetupLink } from './ClaimError'
 import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
 import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
@@ -36,11 +37,31 @@ import { useCountsUpload } from './useCountsUpload'
 // claim-learn(REQ-9314·REQ-9315): 일하는 중(불러오기·비트 메모 읽기·입력)을 onWorking으로 위(ClaimEntry)에 알린다 — 그동안 도우미가 사라져도 연결 화면으로 옮기지 않고,
 // 이 화면이 그 자리에 E-HELPER-STOPPED 안내를 보인다. 그 안내의 [다시 불러오기]는 reconnect로 다시 붙은 뒤 불러온다(붙지 못하면 안내 그대로).
 // 앞 불러오기가 E-STORE-BROKEN으로 멈춘 달은 다음 불러오기가 성공하면 그 불러오기 동안 메모 단계 위에 달마다 띠로 보인다. 입력 결과의 [날짜 목록으로]는 날짜 칸으로 간다(목록을 다시 읽는다)
+// claim-memo-tune(REQ-9409, design.md 5-4): 다시 읽은 설정이 학습 쪽(학습·후보·처음 학습 종류)만 다르면 띠 없이 Worker에 learnRules를 보내고 '본 학습'을 그 값으로 둔다.
+// 이 PC의 학습 쪽 저장 뒤(MemoPanel onLearning)에도 다시 점검 대신 같은 길이다. 메모 칸에는 점검에 쓴 병원 문구에 본 학습을 얹은 값을 넘긴다
 // 날짜별 건수(REQ-019)는 Worker가 끝날 때마다 보내고 useCountsUpload가 올린다. 날짜 목록은 날짜 칸으로 돌아올 때·날짜 칸에서 창 초점이 올 때·건수를 올린 뒤에 다시 묻는다(AC-013.1): 그래야 오후에 온 환자가 보이고 [입력 안 된 날짜 모두]가 끝난 날을 건너뛴다. 불러오는 중·입력 중에는 묻지 않고, 묻지 못하면 보던 목록을 둔다. 고른 기간은 바꾸지 않는다
 
 const NO_TEMPLATES: SettingsBundle['templates'] = [] // 문자 문구는 TASK-25가 잇는다
 /** 견줄 묶음. 설정의 ruleUpdates(고시로 바뀐 규칙 판)도 그대로 실려 견준다(rule-auto AC-7813.2): 판 칸이 없는 옛 사본은 빈 목록으로 본다(settingsChanged) */
 const bundle = (settings: CheckSettings): SettingsBundle => ({ ...settings, templates: NO_TEMPLATES })
+
+/** 학습 쪽 칸(settingsChanged.ts의 learningChanged와 같은 셋) */
+const LEARNING_KEYS = ['learned', 'learnWait', 'learnKinds'] as const
+/** 점검에 쓴 병원 문구(base)에 from의 학습 쪽 칸만 얹는다(from에 없는 칸은 뺀다). 둘 다 없으면 null */
+function withLearning(base: object | null, from: object | null): object | null {
+  if (base === null && from === null) return null
+  const source = (from ?? {}) as Record<string, unknown>
+  const next: Record<string, unknown> = { ...(base ?? {}) }
+  for (const key of LEARNING_KEYS) {
+    if (Object.hasOwn(source, key)) next[key] = source[key]
+    else delete next[key]
+  }
+  return next
+}
+const listIn = <T,>(phrases: object | null, key: 'learned' | 'learnWait'): T[] => {
+  const value = phrases === null ? undefined : (phrases as Record<string, unknown>)[key]
+  return Array.isArray(value) ? (value as T[]) : []
+}
 
 /**
  * 서버 설정: 규칙 설정 · 병원 설정 · 고시로 바뀐 규칙 판(내 병원이 되돌린 것은 뺌, rule-auto AC-7813.1)을 같은 클라이언트로 함께 읽는다.
@@ -468,14 +489,56 @@ export function ClaimScreen({
     if (result?.owner) channel.keep({ result, period, page, stale: settingsStale, storeStuck, ...(brokenMonths.length > 0 ? { brokenMonths } : {}) })
   }, [channel, result, period, page, settingsStale, storeStuck, brokenMonths])
 
-  // 창 초점이 돌아오면, 그리고 탭을 옮겼다 돌아오면 한 번, 서버 설정을 다시 읽어 점검에 쓴 설정과 견준다(AC-013.6, design.md 6-5). 읽지 못하면 그대로 둔다
   const used = result?.used ?? null
+  // 본 학습(claim-memo-tune design.md 5-4): Worker가 지금 쓰는 학습 쪽을 얹은 병원 문구. 점검이 바뀌면(used) 그 점검의 문구로 돌아간다
+  const [learning, setLearning] = useState<{ used: CheckSettings; phrases: object | null } | null>(null)
+  const knownPhrases = used && learning?.used === used ? learning.phrases : (used?.phrases ?? null)
+  const knownRef = useRef(knownPhrases)
+  knownRef.current = knownPhrases
+  /** 학습 쪽이 본 학습과 다르면 Worker에 learnRules(학습·후보 목록)를 보내고 본 학습으로 둔다. 같으면 보내지 않는다(AC-9409.1·AC-9409.3) */
+  const takeLearning = useCallback(
+    (phrases: object | null) => {
+      if (!used) return
+      const next = withLearning(used.phrases, phrases)
+      if (!learningChanged(bundle({ ...used, phrases: knownRef.current }), bundle({ ...used, phrases: next }))) return
+      channel.worker.postMessage({ type: 'learnRules', learned: listIn<LearnRule>(next, 'learned'), learnWait: listIn<LearnWait>(next, 'learnWait') } satisfies PrecheckFromScreen, [])
+      knownRef.current = next
+      setLearning({ used, phrases: next })
+    },
+    [used, channel],
+  )
+  /** 다시 읽은 설정: 학습 쪽 말고 다르면 띠, 학습 쪽만 다르면 띠 없이 learnRules. 다르면 true */
+  const seeFresh = useCallback(
+    (fresh: CheckSettings): boolean => {
+      if (!used) return false
+      const changed = settingsChanged(bundle(used), bundle(fresh))
+      setSettingsStale(changed)
+      if (!changed) takeLearning(fresh.phrases)
+      return changed
+    },
+    [used, takeLearning],
+  )
+  /** 메모 칸의 학습 쪽 저장(AC-9409.3): 저장한 병원 문구를 받으면 그 학습 쪽, 모르면(끝냄 기록) 병원 문구를 다시 읽어 넘긴다. 읽지 못하면 그대로 둔다 */
+  const onLearning = useCallback(
+    (phrases: object | null) => {
+      if (phrases) {
+        takeLearning(phrases)
+        return
+      }
+      void readHospitalSettings(supabaseBrowser())
+        .then((hospital) => takeLearning(hospital?.phrases ?? null))
+        .catch(() => {})
+    },
+    [takeLearning],
+  )
+
+  // 창 초점이 돌아오면, 그리고 탭을 옮겼다 돌아오면 한 번, 서버 설정을 다시 읽어 점검에 쓴 설정과 견준다(AC-013.6, design.md 6-5). 읽지 못하면 그대로 둔다
   useEffect(() => {
     if (!used) return
     let alive = true
     const compare = () => {
       void readServerSettings().then((fresh) => {
-        if (alive && fresh) setSettingsStale(settingsChanged(bundle(used), bundle(fresh)))
+        if (alive && fresh) seeFresh(fresh)
       })
     }
     if (used === restoredUsed.current) compare()
@@ -484,19 +547,17 @@ export function ClaimScreen({
       alive = false
       window.removeEventListener('focus', compare)
     }
-  }, [used])
+  }, [used, seeFresh])
 
-  /** [비트에 입력] 직전(design.md 6-5): 서버 설정을 다시 읽어 다르면 띠를 띄운다. 읽지 못하면 띠는 그대로 둔다 */
+  /** [비트에 입력] 직전(design.md 6-5): 서버 설정을 다시 읽어 다르면 띠를 띄운다(학습 쪽만 다르면 learnRules 뒤 그대로 간다). 읽지 못하면 띠는 그대로 둔다 */
   const staleRef = useRef(settingsStale)
   staleRef.current = settingsStale
   const checkFresh = useCallback(async () => {
     const fresh = await readServerSettings()
     if (!used) return true
     if (!fresh) return !staleRef.current
-    const changed = settingsChanged(bundle(used), bundle(fresh))
-    setSettingsStale(changed)
-    return !changed
-  }, [used])
+    return !seeFresh(fresh)
+  }, [used, seeFresh])
   const onStoreStuck = useCallback(() => setStoreStuck(true), [])
 
   const showResult = page === 'result' && result !== null
@@ -648,8 +709,9 @@ export function ClaimScreen({
           savedMode={savedMode}
           onModeChange={onModeChange}
           helperVersion={helperVersion}
-          phrases={result.used?.phrases ?? null}
+          phrases={knownPhrases}
           onLearned={() => void recheck(result)}
+          onLearning={onLearning}
           onLoadMonth={() => {
             // 처음 학습은 한 달쯤 불러온 진료로(AC-9305.4): 오늘−29일~오늘을 지금 [자료 불러오기]로 불러온 뒤 처음 학습을 다시 연다
             const today = todayInKorea()
