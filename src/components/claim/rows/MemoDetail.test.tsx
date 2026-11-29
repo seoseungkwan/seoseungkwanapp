@@ -878,8 +878,8 @@ describe('claim-learn 메모 상세', () => {
   it('AC-9307.2: 빈칸 자리에 [좌우 확인]은 [Rt][Lt][both], [부위 확인]은 부위 단추와 [직접 쓰기]가 있다. 글은 그대로 보인다', () => {
     show({ group: 'mark', groupName: '확인 필요', row: holed(), status: 'mark' })
     expect(memoBox().textContent).toContain('가상 첫 줄')
-    expect(within(hole('빈칸 1 [좌우 확인]')).getAllByRole('button').map((item) => item.textContent)).toEqual(['Rt', 'Lt', 'both'])
-    expect(within(hole('빈칸 2 [부위 확인]')).getAllByRole('button').map((item) => item.textContent)).toEqual(['wrist', 'finger', '직접 쓰기'])
+    expect(within(hole('빈칸 1 [좌우 확인]')).getAllByRole('button').map((item) => item.textContent)).toEqual(['Rt', 'Lt', 'both', '빼기'])
+    expect(within(hole('빈칸 2 [부위 확인]')).getAllByRole('button').map((item) => item.textContent)).toEqual(['wrist', 'finger', '직접 쓰기', '빼기'])
     expect(hole('빈칸 1 [좌우 확인]').textContent).toContain('[좌우 확인]')
   })
 
@@ -997,7 +997,7 @@ describe('claim-memo-tune 빈칸 단추', () => {
   it('AC-9411.2: [부위 확인] 단추에 꼬리표(주상병 · 지난 메모(MM-DD), 둘이면 가운뎃점으로 둘 다)가 단추 안 작은 글로 있고 화면 읽기 이름은 {부위} ({꼬리표})다. 꼬리표 없는 단추는 그대로다', () => {
     shown(holed('◈IA inject of joint- [부위 확인]', [{ hole: '[부위 확인]', choices: ['knee', 'shoulder', 'elbow'], hints: ['주상병 · 지난 메모(11-05)', '지난 메모(11-12)', null] }]))
     const group = hole('빈칸 1 [부위 확인]')
-    expect(names(group)).toEqual(['knee (주상병 · 지난 메모(11-05))', 'shoulder (지난 메모(11-12))', 'elbow', '직접 쓰기'])
+    expect(names(group)).toEqual(['knee (주상병 · 지난 메모(11-05))', 'shoulder (지난 메모(11-12))', 'elbow', '직접 쓰기', '빼기'])
     const knee = within(group).getByRole('button', { name: 'knee (주상병 · 지난 메모(11-05))' })
     expect(knee.textContent).toBe('knee주상병 · 지난 메모(11-05)')
     const tag = within(knee).getByText('주상병 · 지난 메모(11-05)')
@@ -1014,12 +1014,12 @@ describe('claim-memo-tune 빈칸 단추', () => {
 
   it('AC-9411.3: 후보가 주상병 부위 하나뿐이면 그 단추(꼬리표 주상병)와 [직접 쓰기]가 있다', () => {
     shown(holed('◈[부위 확인] 건초내주사 시행', [{ hole: '[부위 확인]', choices: ['wrist'], hints: ['주상병'] }]))
-    expect(names(hole('빈칸 1 [부위 확인]'))).toEqual(['wrist (주상병)', '직접 쓰기'])
+    expect(names(hole('빈칸 1 [부위 확인]'))).toEqual(['wrist (주상병)', '직접 쓰기', '빼기'])
   })
 
   it('AC-9412.1: [회차 확인]은 맨 앞 다음 회차 단추(꼬리표 지난 메모(MM-DD) 다음)·1~5회차·끝에 [직접 쓰기]다', () => {
     shown(holed('◈우측 슬관절 강내 연골주사 [회차 확인]', [{ hole: '[회차 확인]', choices: ['3회차', '1회차', '2회차', '4회차', '5회차'], hints: ['지난 메모(10-15) 다음', null, null, null, null] }]))
-    expect(names(hole('빈칸 1 [회차 확인]'))).toEqual(['3회차 (지난 메모(10-15) 다음)', '1회차', '2회차', '4회차', '5회차', '직접 쓰기'])
+    expect(names(hole('빈칸 1 [회차 확인]'))).toEqual(['3회차 (지난 메모(10-15) 다음)', '1회차', '2회차', '4회차', '5회차', '직접 쓰기', '빼기'])
   })
 
   it('AC-9412.3: [회차 확인]·[레벨 확인] 단추를 누르면 그 빈칸 한 곳만 그 글로 바꾼 메모를 알리고, [직접 쓰기]는 메모 고치기 칸을 연다', async () => {
@@ -1040,15 +1040,15 @@ describe('claim-memo-tune 빈칸 단추', () => {
 
   it('AC-9412.2: [레벨 확인]은 읽은 레벨 단추(빈칸 자리에 들어갈 글 그대로)와 [직접 쓰기]이고, 읽은 레벨이 없으면 [직접 쓰기]뿐이다', () => {
     shown(holed('◈MBB [레벨 확인] Rt', [{ hole: '[레벨 확인]', choices: ['L4,5', 'L5,S1'] }]))
-    expect(names(hole('빈칸 1 [레벨 확인]'))).toEqual(['L4,5', 'L5,S1', '직접 쓰기'])
+    expect(names(hole('빈칸 1 [레벨 확인]'))).toEqual(['L4,5', 'L5,S1', '직접 쓰기', '빼기'])
     cleanup()
     shown(holed('◈MBB L[레벨 확인] Rt', [{ hole: '[레벨 확인]', choices: [] }]))
-    expect(names(hole('빈칸 1 [레벨 확인]'))).toEqual(['직접 쓰기'])
+    expect(names(hole('빈칸 1 [레벨 확인]'))).toEqual(['직접 쓰기', '빼기'])
   })
 
   it('AC-9412.2: [좌우 확인]에는 [직접 쓰기]가 없다(지금 그대로)', () => {
     shown(holed('◈[좌우 확인] 가상시술', [{ hole: '[좌우 확인]', choices: ['Rt', 'Lt', 'both'] }]))
-    expect(names(hole('빈칸 1 [좌우 확인]'))).toEqual(['Rt', 'Lt', 'both'])
+    expect(names(hole('빈칸 1 [좌우 확인]'))).toEqual(['Rt', 'Lt', 'both', '빼기'])
   })
 
   const DRUG_TEXT = '◈IA inject of joint- Rt shoulder\n[약 확인: dexa]'
@@ -1090,11 +1090,181 @@ describe('claim-memo-tune 빈칸 단추', () => {
 
   it('AC-9413.1·AC-9307.2: [약 확인: 이름] 빈칸이 후보 목록에 없으면(그 빈칸 재료가 없는 답) 그 자리는 표시만 있고 다른 빈칸의 단추는 그대로다. 다른 빈칸이 맞지 않으면 단추가 없다', () => {
     shown(holed('◈[좌우 확인] 가상시술\n[약 확인: dexa]', [{ hole: '[좌우 확인]', choices: ['Rt', 'Lt'] }]))
-    expect(names(hole('빈칸 1 [좌우 확인]'))).toEqual(['Rt', 'Lt'])
+    expect(names(hole('빈칸 1 [좌우 확인]'))).toEqual(['Rt', 'Lt', '빼기'])
     expect(hole('빈칸 2 [약 확인: dexa]').textContent).toBe('[약 확인: dexa]')
     cleanup()
     shown(holed('◈[좌우 확인] 가상시술\n[약 확인: dexa]', [{ hole: '[부위 확인]', choices: ['knee'] }]))
     expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+  })
+})
+
+// claim-memo-tune 11-29 오후(시안 ?s=holeremove, requirements.md '화면 글' 빈칸 [빼기], design.md 13절): 빈칸 묶음 맨 끝 [빼기].
+// 누르면 후보 단추와 같은 자리를 지우고 옆 빈칸 하나·기호뿐인 줄을 정리한 글을 위로 알린다(onFill). 새 글은 '빼기'뿐이다
+describe('claim-memo-tune 빈칸 [빼기] (REQ-9419)', () => {
+  const memoBox = () => screen.getByRole('group', { name: '우리 메모' })
+  const hole = (name: string) => within(memoBox()).getByRole('group', { name })
+  const names = (group: HTMLElement) => within(group).getAllByRole('button').map((item) => item.getAttribute('aria-label') ?? item.textContent)
+  const holed = (text: string, holeChoices: NonNullable<TargetRow['holeChoices']>) => row({ text, unfinished: true, holes: holeChoices.length, holeChoices, chip: null })
+  const shown = (target: TargetRow, over: Partial<Props> = {}) => show({ group: 'mark', groupName: '확인 필요', row: target, status: 'mark', onFill: vi.fn(), onDrug: vi.fn(), ...over })
+  const ROUND = ['3회차', '1회차', '2회차', '4회차', '5회차']
+  const SIDE = ['Rt', 'Lt', 'both']
+  /** 빈칸 하나뿐인 글에서 [빼기]를 눌러 알린 글 */
+  async function removed(text: string, hole: string, choices: string[], over: Partial<Props> = {}) {
+    const { on } = shown(holed(text, [{ hole, choices }]), over)
+    await userEvent.setup().click(within(screen.getByRole('group', { name: `빈칸 1 ${hole}` })).getByRole('button', { name: '빼기' }))
+    expect(on.onFill).toHaveBeenCalledTimes(1)
+    const sent = (on.onFill as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    cleanup()
+    return sent
+  }
+
+  it('AC-9419.1: 빈칸 묶음 맨 끝에 [빼기]가 하나 있다 — [회차 확인]·[레벨 확인]·[부위 확인]은 직접 쓰기 뒤, [좌우 확인]·그 밖의 [… 확인]은 마지막 후보 뒤, 읽은 레벨이 없는 [레벨 확인]은 직접 쓰기·빼기', () => {
+    shown(holed('◈우측 슬관절 강내 연골주사 [회차 확인]', [{ hole: '[회차 확인]', choices: ROUND, hints: ['지난 메모(10-15) 다음', null, null, null, null] }]))
+    expect(names(hole('빈칸 1 [회차 확인]'))).toEqual(['3회차 (지난 메모(10-15) 다음)', '1회차', '2회차', '4회차', '5회차', '직접 쓰기', '빼기'])
+    cleanup()
+    shown(
+      holed('◈[좌우 확인] 가상시술\n◈MBB [레벨 확인] Rt\n◈MBB L[레벨 확인] Lt\n◈[부위 확인] 건초내주사 시행\n◈가상 [수량 확인]', [
+        { hole: '[좌우 확인]', choices: SIDE },
+        { hole: '[레벨 확인]', choices: ['L4,5', 'L5,S1'] },
+        { hole: '[레벨 확인]', choices: [] },
+        { hole: '[부위 확인]', choices: ['wrist'], hints: ['주상병'] },
+        { hole: '[수량 확인]', choices: ['1', '2'] },
+      ]),
+    )
+    expect(names(hole('빈칸 1 [좌우 확인]'))).toEqual(['Rt', 'Lt', 'both', '빼기'])
+    expect(names(hole('빈칸 2 [레벨 확인]'))).toEqual(['L4,5', 'L5,S1', '직접 쓰기', '빼기'])
+    expect(names(hole('빈칸 3 [레벨 확인]'))).toEqual(['직접 쓰기', '빼기'])
+    expect(names(hole('빈칸 4 [부위 확인]'))).toEqual(['wrist (주상병)', '직접 쓰기', '빼기'])
+    expect(names(hole('빈칸 5 [수량 확인]'))).toEqual(['1', '2', '빼기'])
+    for (let index = 1; index <= 5; index += 1) {
+      const group = within(memoBox()).getAllByRole('group')[index - 1]
+      const buttons = within(group).getAllByRole('button')
+      expect(buttons.filter((item) => item.textContent === '빼기')).toHaveLength(1)
+      expect(group.lastElementChild).toBe(buttons.at(-1))
+    }
+  })
+
+  it('AC-9419.1: [약 확인: 이름]은 지금 그대로 [넣기]·[빼기]([{시술}에 넣기]·[빼기])이고 [빼기]를 하나 더 달지 않는다', () => {
+    shown(holed('◈IA inject of joint- Rt shoulder\n[약 확인: dexa]', [{ hole: '[약 확인: dexa]', choices: [], drug: { name: 'dexa', procs: [{ key: 'KK090', name: 'IA' }] } }]))
+    expect(names(hole('빈칸 1 [약 확인: dexa]'))).toEqual(['넣기', '빼기'])
+    cleanup()
+    shown(holed('◈IA inject of joint- Rt shoulder\n[약 확인: dexa]', [{ hole: '[약 확인: dexa]', choices: [], drug: { name: 'dexa', procs: [{ key: 'LA331', name: 'SSNB' }, { key: 'KK090', name: 'IA' }] } }]))
+    expect(names(hole('빈칸 1 [약 확인: dexa]'))).toEqual(['SSNB에 넣기', 'IA에 넣기', '빼기'])
+  })
+
+  it('AC-9419.1: 지금 단추가 없는 빈칸(후보가 글과 맞지 않음 · 사람이 고친 글의 [약 확인: 이름] · 후보도 직접 쓰기도 없는 빈칸)에는 [빼기]도 없다', () => {
+    shown(holed('◈Lt 가상시술\n◈[부위 확인] 가상주사', [{ hole: '[좌우 확인]', choices: SIDE }, { hole: '[부위 확인]', choices: ['wrist'] }]))
+    expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+    cleanup()
+    shown(holed('◈IA inject of joint- Rt shoulder\n[약 확인: dexa]', [{ hole: '[약 확인: dexa]', choices: [] }]))
+    expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+    cleanup()
+    shown(holed('◈[좌우 확인] 가상시술\n◈가상 [수량 확인]', [{ hole: '[좌우 확인]', choices: [] }, { hole: '[수량 확인]', choices: [] }]))
+    expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+    expect(hole('빈칸 1 [좌우 확인]').textContent).toBe('[좌우 확인]')
+  })
+
+  it('AC-9419.2·AC-9419.3: [빼기]는 빈칸 자리와 옆 빈칸 하나를 지운 글을 알린다 — 줄 끝은 앞 하나 · 양옆 빈칸은 뒤 하나 · 줄머리 기호 바로 뒤는 뒤 하나 · 그 밖은 그대로(틀의 척추 글자 L은 남음)', async () => {
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인]', '[회차 확인]', ROUND)).toBe('◈우측 슬관절 강내 연골주사')
+    expect(await removed('◈MBB [레벨 확인] Rt', '[레벨 확인]', ['L4,5'])).toBe('◈MBB Rt')
+    expect(await removed('◈MBB L[레벨 확인] Rt', '[레벨 확인]', ['4,5', '5,S1'])).toBe('◈MBB L Rt')
+    expect(await removed('◈[부위 확인] 건초내주사 시행', '[부위 확인]', ['wrist'])).toBe('◈건초내주사 시행')
+    expect(await removed('◈IA inject of joint- [부위 확인]', '[부위 확인]', ['knee'])).toBe('◈IA inject of joint-')
+    expect(await removed('◈[좌우 확인] 슬관절 강내 연골주사 3회차', '[좌우 확인]', SIDE)).toBe('◈슬관절 강내 연골주사 3회차')
+    expect(await removed('[좌우 확인] 가상시술', '[좌우 확인]', SIDE)).toBe('가상시술')
+    expect(await removed('◈MBB\t[레벨 확인]\tRt', '[레벨 확인]', ['L4,5'])).toBe('◈MBB\tRt')
+  })
+
+  it('AC-9419.2: [회차 확인] 단추 글이 모두 {n}회차이고 빈칸 바로 뒤(빈칸 0칸 이상 사이)에 회차가 남아 있으면 그 회차까지 지운다. 단추 글이 {n}이면 남은 틀 글(차·회차)은 그대로다', async () => {
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인]회차', '[회차 확인]', ROUND)).toBe('◈우측 슬관절 강내 연골주사')
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인] 회차', '[회차 확인]', ROUND)).toBe('◈우측 슬관절 강내 연골주사')
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인]회차 시행', '[회차 확인]', ROUND)).toBe('◈우측 슬관절 강내 연골주사 시행')
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인]차', '[회차 확인]', ['3', '1', '2'])).toBe('◈우측 슬관절 강내 연골주사 차')
+    expect(await removed('◈우측 슬관절 강내 연골주사 [회차 확인]회차', '[회차 확인]', ['3', '1', '2'])).toBe('◈우측 슬관절 강내 연골주사 회차')
+    expect(await removed('◈[회차 확인]회차', '[회차 확인]', [])).toBe('◈회차')
+  })
+
+  it('AC-9419.2: 후보 단추도 같은 자리를 바꾼다 — 사람이 고친 [회차 확인]회차에서 [3회차]는 3회차(3회차회차가 아님)이고 엔진 글의 후보 단추 글은 지금 그대로다', async () => {
+    const user = userEvent.setup()
+    const edited = shown(holed('◈우측 슬관절 강내 연골주사 [회차 확인]회차', [{ hole: '[회차 확인]', choices: ROUND, hints: ['지난 메모(10-15) 다음', null, null, null, null] }]))
+    await user.click(within(hole('빈칸 1 [회차 확인]')).getByRole('button', { name: '3회차 (지난 메모(10-15) 다음)' }))
+    expect(edited.on.onFill).toHaveBeenLastCalledWith('◈우측 슬관절 강내 연골주사 3회차')
+    await user.click(within(hole('빈칸 1 [회차 확인]')).getByRole('button', { name: '5회차' }))
+    expect(edited.on.onFill).toHaveBeenLastCalledWith('◈우측 슬관절 강내 연골주사 5회차')
+    cleanup()
+    const engine = shown(holed('◈우측 슬관절 강내 연골주사 [회차 확인]', [{ hole: '[회차 확인]', choices: ROUND }]))
+    await user.click(within(hole('빈칸 1 [회차 확인]')).getByRole('button', { name: '3회차' }))
+    expect(engine.on.onFill).toHaveBeenLastCalledWith('◈우측 슬관절 강내 연골주사 3회차')
+    cleanup()
+    const plain = shown(holed('◈우측 슬관절 강내 연골주사 [회차 확인]차', [{ hole: '[회차 확인]', choices: ['3', '1'] }]))
+    await user.click(within(hole('빈칸 1 [회차 확인]')).getByRole('button', { name: '3' }))
+    expect(plain.on.onFill).toHaveBeenLastCalledWith('◈우측 슬관절 강내 연골주사 3차')
+  })
+
+  it('AC-9419.3: 줄이 줄머리 기호뿐이면 그 줄과 줄바꿈 하나(뒤 줄바꿈, 마지막 줄이면 앞 줄바꿈)를 지우고, 메모가 그 줄 하나뿐이면 빈 글이다', async () => {
+    expect(await removed('◈MBB L4,5 Rt\n◈[좌우 확인]', '[좌우 확인]', SIDE)).toBe('◈MBB L4,5 Rt')
+    expect(await removed('◈[좌우 확인]\n◈MBB L4,5 Rt', '[좌우 확인]', SIDE)).toBe('◈MBB L4,5 Rt')
+    expect(await removed('◈첫 줄\n◈ [좌우 확인] \n◈셋째 줄', '[좌우 확인]', SIDE)).toBe('◈첫 줄\n◈셋째 줄')
+    expect(await removed('◈[좌우 확인]', '[좌우 확인]', SIDE)).toBe('')
+    expect(await removed('[좌우 확인]', '[좌우 확인]', SIDE)).toBe('')
+  })
+
+  it('AC-9419.3: 줄머리 기호는 넘겨받은 병원 기호(mark)다 — ●면 ●[좌우 확인] 줄도 같고, 넘겨받지 않으면 ◈다', async () => {
+    const dot = { mark: '●' } as Partial<Props>
+    expect(await removed('●MBB L4,5 Rt\n●[좌우 확인]', '[좌우 확인]', SIDE, dot)).toBe('●MBB L4,5 Rt')
+    expect(await removed('●[부위 확인] 건초내주사 시행', '[부위 확인]', ['wrist'], dot)).toBe('●건초내주사 시행')
+    expect(await removed('●MBB L4,5 Rt\n●[좌우 확인]', '[좌우 확인]', SIDE)).toBe('●MBB L4,5 Rt\n●')
+    expect(await removed('◈MBB L4,5 Rt\n◈[좌우 확인]', '[좌우 확인]', SIDE)).toBe('◈MBB L4,5 Rt')
+  })
+
+  it('AC-9419.2: 다른 빈칸·다른 줄의 글은 바뀌지 않는다(같은 빈칸 글이 둘이어도 누른 묶음의 것만)', async () => {
+    const user = userEvent.setup()
+    const { on } = shown(
+      holed('◈MBB L[레벨 확인] Rt\n◈우측 슬관절 강내 연골주사 [회차 확인]', [
+        { hole: '[레벨 확인]', choices: ['4,5', '5,S1'] },
+        { hole: '[회차 확인]', choices: ROUND },
+      ]),
+    )
+    await user.click(within(hole('빈칸 2 [회차 확인]')).getByRole('button', { name: '빼기' }))
+    expect(on.onFill).toHaveBeenLastCalledWith('◈MBB L[레벨 확인] Rt\n◈우측 슬관절 강내 연골주사')
+    await user.click(within(hole('빈칸 1 [레벨 확인]')).getByRole('button', { name: '빼기' }))
+    expect(on.onFill).toHaveBeenLastCalledWith('◈MBB L Rt\n◈우측 슬관절 강내 연골주사 [회차 확인]')
+    cleanup()
+    const two = shown(holed('◈[좌우 확인] 가상시술 가\n◈[좌우 확인] 가상시술 나', [{ hole: '[좌우 확인]', choices: SIDE }, { hole: '[좌우 확인]', choices: SIDE }]))
+    await user.click(within(hole('빈칸 2 [좌우 확인]')).getByRole('button', { name: '빼기' }))
+    expect(two.on.onFill).toHaveBeenLastCalledWith('◈[좌우 확인] 가상시술 가\n◈가상시술 나')
+    expect(two.on.onDrug).not.toHaveBeenCalled()
+  })
+
+  it('AC-9419.5: 입력 중(locked)이면 [빼기]도 다른 빈칸 단추처럼 없다', () => {
+    shown(holed('◈MBB [레벨 확인] Rt', [{ hole: '[레벨 확인]', choices: ['L4,5'] }]), { locked: true, status: 'locked' })
+    expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+    expect(within(memoBox()).queryByText('빼기')).toBeNull()
+  })
+
+  it('AC-9419.5: [빼기]를 누르거나 초점을 두고 Enter를 누르면 그 단추 일만 하고 고치는 칸을 열지 않는다', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ group: 'mark', groupName: '확인 필요', status: 'mark', onFill: vi.fn(), row: holed('◈MBB [레벨 확인] Rt', [{ hole: '[레벨 확인]', choices: ['L4,5'] }]) })
+    await user.click(within(hole('빈칸 1 [레벨 확인]')).getByRole('button', { name: '빼기' }))
+    expect(on.onFill).toHaveBeenCalledTimes(1)
+    within(hole('빈칸 1 [레벨 확인]')).getByRole('button', { name: '빼기' }).focus()
+    await user.keyboard('{Enter}')
+    expect(on.onFill).toHaveBeenCalledTimes(2)
+    expect(on.onFill).toHaveBeenLastCalledWith('◈MBB Rt')
+    expect(on.onEdit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('AC-9419.6: [빼기]의 화면 읽기 이름은 빼기 그대로(aria-label 없음)이고 모양은 다른 빈칸 단추와 같으며, 어느 빈칸인지는 묶음 이름 빈칸 {i} {빈칸 글}이 말한다', () => {
+    shown(holed('◈[부위 확인] 건초내주사 시행', [{ hole: '[부위 확인]', choices: ['wrist'] }]))
+    const group = hole('빈칸 1 [부위 확인]')
+    const remove = within(group).getByRole('button', { name: '빼기' })
+    expect(remove.getAttribute('aria-label')).toBeNull()
+    expect(remove.getAttribute('type')).toBe('button')
+    expect(remove.textContent).toBe('빼기')
+    expect(remove.className).toBe(within(group).getByRole('button', { name: '직접 쓰기' }).className)
+    expect(remove.className).toBe(within(group).getByRole('button', { name: 'wrist' }).className)
+    expect(remove.closest('[data-start]')).toBeNull()
   })
 })
 

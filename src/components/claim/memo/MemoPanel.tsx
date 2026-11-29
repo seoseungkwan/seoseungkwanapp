@@ -133,13 +133,24 @@ function handText(stats: HandStats | undefined): string | null {
   return `이 기간 메모 ${stats.need}건 · 학습이 쓴 메모 ${stats.learned}건 · 사람이 고친 메모 ${stats.edited}건 (${Math.round((stats.edited * 100) / stats.need)}%)`
 }
 
+/** 메모 엔진이 보는 병원 문구: 검사를 지나지 못하거나 없으면 기본 문구(엔진과 같다) */
+function phrasesBase(phrases: unknown): Phrases {
+  const checked = phrases === null || phrases === undefined ? null : validatePhrases(phrases)
+  return checked?.ok ? checked.value : neutralPhrases()
+}
+
+/** 줄머리 기호(claim-memo-tune AC-9419.3, design.md 13-4): 엔진 markOf와 같은 뜻 — 병원 문구 TPL.mark, 칸이 없으면 ◈ */
+function lineMarkOf(phrases: unknown): string {
+  const mark = phrasesBase(phrases).TPL.mark
+  return mark == null ? '◈' : String(mark)
+}
+
 /**
  * 메모 줄마다 출처(AC-9306.1, design.md 8절). 학습이 쓴 줄은 그 진료에 쓰인 학습(learned 꼬리표)의 문장 틀과 줄 전체가 맞는 줄이다.
  * 병원 문구가 검사를 지나지 못하거나 없으면 기본 문구로 본다(메모 엔진과 같다)
  */
 function whyLinesOf(row: TargetRow, phrases: unknown): WhyLine[] {
-  const checked = phrases === null || phrases === undefined ? null : validatePhrases(phrases)
-  const base = checked?.ok ? checked.value : neutralPhrases()
+  const base = phrasesBase(phrases)
   const words = slotWords(base)
   const rules = Array.isArray(base.learned) ? base.learned : []
   const lines = row.text.split('\n').filter((line) => line.trim())
@@ -396,6 +407,8 @@ function Panel(props: MemoPanelProps) {
   const onLearningRef = useRef(onLearning)
   onLearningRef.current = onLearning
   const knownLearned = useMemo(() => learnedOf(phrases), [phrases])
+  /** 빈칸 [빼기]가 기호뿐인 줄을 지울 때 보는 줄머리 기호(claim-memo-tune AC-9419.3) */
+  const lineMark = useMemo(() => lineMarkOf(phrases), [phrases])
   const learned = useLearned({
     worker: channel.worker,
     onSaved: () => onLearnedRef.current?.(),
@@ -859,8 +872,9 @@ function Panel(props: MemoPanelProps) {
           void refreshRef.current()
         }}
         onHeldRetry={() => void start('held')}
+        mark={lineMark}
         onFill={(text) => {
-          // 빈칸 후보 단추(AC-9307.3·AC-9412.3): 고치는 칸 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
+          // 빈칸 후보 단추(AC-9307.3·AC-9412.3)·빈칸 [빼기](AC-9419.4): 고치는 칸 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
           if (locked || text === before) return
           viaHole.current.add(key)
           drafts.change(key, text)

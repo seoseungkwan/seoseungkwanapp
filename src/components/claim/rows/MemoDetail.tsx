@@ -74,6 +74,11 @@ const HOLES = /\[[^\]]*확인\]|\[약 확인: [^\]\n]+\]/g
 const NARROW = /^\[[^\]]*확인\]$/
 /** [직접 쓰기]가 있는 빈칸(AC-9307.2·AC-9412.1·AC-9412.2) */
 const TYPE_HOLES: ReadonlySet<string> = new Set(['[부위 확인]', '[회차 확인]', '[레벨 확인]'])
+/** [회차 확인] 단추 글이 단위를 단 모양({n}회차)인지 · 빈칸 바로 뒤에 남은 단위(사람이 고친 글, claim-memo-tune AC-9419.2) */
+const ROUND_CHOICE = /^\d+회차$/
+const ROUND_TAIL = /^[ \t]*회차/
+/** 빈칸 정리에서 지우는 빈칸 한 글자(띄어쓰기·탭, AC-9419.3) */
+const isGap = (char: string | undefined) => char === ' ' || char === '\t'
 /** 우리 메모 칸 아래 줄(학습 노란 줄·하루 두 번 빨간 줄) */
 const band = 'rounded-control px-3 py-1.5 text-small'
 
@@ -93,6 +98,42 @@ function alignHoles(found: readonly string[], choices: readonly HoleChoice[]): (
     else out.push(null)
   }
   return next === choices.length ? out : null
+}
+
+/** 후보 단추·[빼기]가 바꾸는 자리 [start, end)(claim-memo-tune design.md 13-2). start는 빈칸 글 자리(HOLES 찾기 그대로) */
+type Span = { start: number; end: number }
+
+/**
+ * 빈칸 자리(AC-9419.2): 빈칸 글 한 곳. [회차 확인]이고 단추 글이 모두 {n}회차이며 빈칸 바로 뒤(빈칸 0칸 이상 사이)에 '회차'가 남아 있으면 그 '회차'까지다.
+ * 엔진 글은 틀의 단위가 빈칸 안에 접혀 있어 늘지 않는다(후보 단추 글이 지금과 같다). 늘어나는 것은 사람이 고친 글뿐이다(정한 기본값 31)
+ */
+function holeSpan(text: string, start: number, word: string, choices: readonly string[]): Span {
+  const end = start + word.length
+  if (word !== '[회차 확인]' || choices.length === 0 || !choices.every((choice) => ROUND_CHOICE.test(choice))) return { start, end }
+  const tail = ROUND_TAIL.exec(text.slice(end))
+  return { start, end: tail ? end + tail[0].length : end }
+}
+
+/**
+ * [빼기] 뒤 글(AC-9419.3, design.md 13-3): 빈칸 자리를 지우고 그 옆 빈칸 하나만 더 지운다 — 양옆이 빈칸이면 뒤 하나 · 줄 끝이면 앞 하나 · 줄 맨 앞(줄머리 기호 바로 뒤 포함)이면 뒤 하나.
+ * 그 뒤 그 줄이 비었거나 줄머리 기호와 빈칸뿐이면 그 줄과 줄바꿈 하나(뒤, 마지막 줄이면 앞)를 지운다. 다른 줄·다른 빈칸은 그대로다
+ */
+function withoutHole(text: string, { start, end }: Span, mark: string): string {
+  const sign = mark.trim()
+  const from = text.lastIndexOf('\n', start - 1) + 1
+  const newline = text.indexOf('\n', end)
+  const to = newline === -1 ? text.length : newline
+  let left = text.slice(from, start)
+  let right = text.slice(end, to)
+  const lead = left.trim() === '' || (sign !== '' && left.trim() === sign)
+  if (isGap(left.at(-1)) && isGap(right[0])) right = right.slice(1)
+  else if (right === '' && isGap(left.at(-1))) left = left.slice(0, -1)
+  else if (lead && isGap(right[0])) right = right.slice(1)
+  const line = left + right
+  const bare = line.trim() === '' || (sign !== '' && line.trim() === sign)
+  if (!bare) return text.slice(0, from) + line + text.slice(to)
+  if (newline !== -1) return text.slice(0, from) + text.slice(newline + 1)
+  return from > 0 ? text.slice(0, from - 1) : ''
 }
 
 /**
@@ -120,9 +161,10 @@ function DrugButtons({ drug, onDrug }: { drug: HoleDrug; onDrug(pick: DrugPick):
  * 우리 메모 글(AC-3105.3). 빈칸([… 확인]·[약 확인: 이름]) 자리는 '빈칸 {i} {글}' 묶음이고, 고칠 수 있고 후보가 지금 글의 빈칸과 차례·글이 맞으면 후보 단추가 있다(AC-9307.2).
  * 단추를 누르면 그 빈칸 한 곳만 그 글로 바꾼 메모를 알린다(AC-9307.3·AC-9412.3). 꼬리표가 있으면 단추 안 작은 글이고 화면 읽기 이름은 '{글} ({꼬리표})'다(AC-9411.2).
  * [부위 확인]·[회차 확인]·[레벨 확인]은 [직접 쓰기]로 그 빈칸 바로 앞에서 고치는 칸을 연다(claim-memo-tune AC-9417.3). [약 확인: 이름]은 약 재료가 있을 때만 [넣기]·[빼기]를 위로 알린다(AC-9413.1). 입력 중(locked)에는 단추가 없다.
+ * 빈칸 단추(후보 또는 [직접 쓰기])가 있는 묶음은 맨 끝에 [빼기]: 후보 단추와 같은 자리를 지우고 정리한 글을 같은 onFill로 알린다(AC-9419.1·AC-9419.2). 줄머리 기호는 mark다.
  * 메모 글 조각마다 data-start(그 조각이 메모 글에서 시작하는 자리)를 단다: 누른 곳을 글자 자리로 바꾸는 데 쓴다(design.md 12-2). 단추 글에는 없다
  */
-function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; canFill: boolean; onFill?(text: string): void; onType(at: number): void; onDrug?(pick: DrugPick): void }) {
+function MemoText({ row, canFill, mark, onFill, onType, onDrug }: { row: TargetRow; canFill: boolean; mark: string; onFill?(text: string): void; onType(at: number): void; onDrug?(pick: DrugPick): void }) {
   const text = row.text
   const found = [...text.matchAll(HOLES)]
   if (found.length === 0)
@@ -138,6 +180,9 @@ function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; ca
     const start = match.index
     const word = match[0]
     const entry = aligned?.[index] ?? null
+    const span = entry ? holeSpan(text, start, word, entry.choices) : null
+    // [약 확인: 이름]은 지금 [넣기]·[빼기] 그대로이고, 후보도 [직접 쓰기]도 없는 빈칸에는 [빼기]도 없다(AC-9419.1)
+    const removable = entry !== null && !entry.drug && (entry.choices.length > 0 || TYPE_HOLES.has(word))
     if (start > at)
       parts.push(
         <span key={`piece${at}`} data-start={at}>
@@ -148,10 +193,11 @@ function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; ca
       <span key={index} role="group" aria-label={`빈칸 ${index + 1} ${word}`} className={hole}>
         <span data-start={start}>{word}</span>
         {entry &&
+          span &&
           entry.choices.map((choice, place) => {
             const hint = entry.hints?.[place] ?? null
             return (
-              <button key={choice} type="button" className={holeButton} aria-label={hint ? `${choice} (${hint})` : undefined} onClick={() => onFill?.(text.slice(0, start) + choice + text.slice(start + word.length))}>
+              <button key={choice} type="button" className={holeButton} aria-label={hint ? `${choice} (${hint})` : undefined} onClick={() => onFill?.(text.slice(0, span.start) + choice + text.slice(span.end))}>
                 {choice}
                 {hint && <span className={holeHint}>{hint}</span>}
               </button>
@@ -163,6 +209,11 @@ function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; ca
           </button>
         )}
         {entry?.drug && onDrug && <DrugButtons drug={entry.drug} onDrug={onDrug} />}
+        {removable && span && (
+          <button type="button" className={holeButton} onClick={() => onFill?.(withoutHole(text, span, mark))}>
+            빼기
+          </button>
+        )}
       </span>,
     )
     at = start + word.length
@@ -396,8 +447,10 @@ export function MemoDetail(props: {
   /** true [이 메모로 바꾸기] · false [바꾸지 않기](붙이기도 푼다) · 'append' [뒤에 붙이기](AC-6611.1) */
   onApprove(approved: boolean | 'append'): void
   onHeldRetry(): void
-  /** 빈칸 후보 단추로 채운 글(claim-learn AC-9307.3). 화면이 고치는 칸 저장과 같은 길로 보낸다. 없으면 단추가 없다 */
+  /** 빈칸 후보 단추로 채운 글(claim-learn AC-9307.3)·빈칸 [빼기]로 지운 글(claim-memo-tune AC-9419.2). 화면이 고치는 칸 저장과 같은 길로 보낸다. 없으면 단추가 없다 */
   onFill?(text: string): void
+  /** 줄머리 기호(병원 문구 TPL.mark, 화면이 정한다). [빼기] 뒤 기호뿐인 줄을 지울 때 본다(AC-9419.3). 없으면 ◈ */
+  mark?: string
   /** [약 확인: 이름]의 [넣기]·[빼기](claim-memo-tune AC-9413.2·AC-9413.3). 화면이 Worker에 다시 만들게 한다. 없으면 약 단추가 없다 */
   onDrug?(pick: DrugPick): void
   /** [왜 이렇게?](AC-9306.1). 없으면 단추가 없다 */
@@ -409,7 +462,7 @@ export function MemoDetail(props: {
 }) {
   const { row, group, groupName, position, tableRow, canPrev, canNext, onPrev, onNext, status, copying, failed, copyDisabled, undoDisabled } = props
   const { editing, locked, reading, startBlocked, showUnsaved, heldCount, card, canAppend = false, onCopy, onUndone, onEdit, onEditDone, onApprove, onHeldRetry } = props
-  const { onFill, onDrug, onWhy, why, learnBand, copiedName = '' } = props
+  const { onFill, onDrug, onWhy, why, learnBand, copiedName = '', mark = '◈' } = props
   // 우리 메모가 있는 사람이면 고칠 수 있다. 글을 다 지워 '메모 없음'으로 간 사람도 다시 쓸 수 있다(AC-3105.2). 복사는 화면이 빈 글이면 막는다(canCopy)
   const editable = row.hasMemo
   // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 우리 메모가 있고 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7)
@@ -614,7 +667,7 @@ export function MemoDetail(props: {
                   }}
                 />
               ) : hasText ? (
-                <MemoText row={row} canFill={!locked} onFill={onFill} onType={openAt} onDrug={onDrug} />
+                <MemoText row={row} canFill={!locked} mark={mark} onFill={onFill} onType={openAt} onDrug={onDrug} />
               ) : (
                 <p className="text-small text-muted">우리 메모가 없어요.</p>
               )}

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { errorInfo } from '@/lib/errors'
+import { neutralPhrases } from '@/lib/precheck/memo'
 import type { ErrorCode } from '@/types/errors'
 import type { ClaimView, ClaimVisitView, InputResultView, MemoScreenView, MemoTableRow, PrecheckFromScreen, PrecheckToScreen, StuckView, TargetRow } from '@/types/precheck'
 import { claimChannel } from '../claimLoad'
@@ -2533,5 +2534,98 @@ describe('claim-memo-tune 복사하면 다음 사람 (REQ-9418)', () => {
     await waitFor(() => expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'a', text: '우리 메모 a' }]))
     await waitFor(() => expect(statusLine().textContent).toBe(COPIED))
     expect(shown()).toBe('가상환자a')
+  })
+})
+
+// claim-memo-tune 11-29 오후(시안 ?s=holeremove, design.md 13-4): 빈칸 [빼기]는 후보 단추와 같은 onFill 길이다. 줄머리 기호는 병원 문구(검사를 지난 것, 아니면 기본 문구)의 TPL.mark
+describe('claim-memo-tune 빈칸 [빼기] (REQ-9419)', () => {
+  const MARK = '!확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.'
+  const SIDE = ['Rt', 'Lt', 'both']
+  const holed = (key: string, text: string, holeChoices: NonNullable<TargetRow['holeChoices']>, over: Partial<TargetRow> = {}) =>
+    row(key, { text, unfinished: true, holes: holeChoices.length, holeChoices, chip: null, ...over })
+  /** 맨 앞 사람(보이는 사람)이 first인 입력할 사람 묶음 */
+  const firstOf = (...rows: TargetRow[]) => {
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [...rows, row('b')] }
+    return view
+  }
+  const removeIn = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(within(within(detail()).getByRole('group', { name })).getByRole('button', { name: '빼기' }))
+
+  it('AC-9419.4: [빼기]를 누르면 고친 글이 후보 단추와 같은 길(editMemo 한 번, via hole)로 가고 학습 저장은 없다. 다른 확인 표시가 없으면 Worker 답 전에 초록 단추가 눌러지고 mark 상태 줄이 사라진다', async () => {
+    const { user, worker } = await toMemo(firstOf(holed('m', '◈MBB L4,5 Rt\n◈[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])))
+    expect(shown()).toBe('가상환자m')
+    expect(copyButton().disabled).toBe(true)
+    expect(statusLine().textContent).toBe(MARK)
+    await removeIn(user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '◈MBB L4,5 Rt', via: 'hole' }]))
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    expect(ourMemo()).toBe('◈MBB L4,5 Rt')
+    expect(copyButton().disabled).toBe(false)
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+    expect(learnStore.saveLearned).not.toHaveBeenCalled()
+  })
+
+  it('AC-9419.4: 다른 확인 표시가 남았으면 mark 상태 줄과 막힌 초록 단추 그대로다', async () => {
+    const { user, worker } = await toMemo(
+      firstOf(
+        holed('m', '◈[좌우 확인] 가상시술\n◈[부위 확인] 가상주사', [
+          { hole: '[좌우 확인]', choices: SIDE },
+          { hole: '[부위 확인]', choices: ['wrist'] },
+        ]),
+      ),
+    )
+    await removeIn(user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '◈가상시술\n◈[부위 확인] 가상주사', via: 'hole' }]))
+    await settle()
+    expect(ourMemo()).toBe('◈가상시술\n◈[부위 확인] 가상주사')
+    expect(statusLine().textContent).toBe(MARK)
+    expect(copyButton().disabled).toBe(true)
+  })
+
+  it("AC-9419.3·AC-9419.4: 메모가 그 줄 하나뿐이면 빈 글이 가고 상태 줄은 지금처럼 none('우리 메모가 없어 복사할 게 없어요.')이다", async () => {
+    const { user, worker } = await toMemo(firstOf(holed('m', '◈[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])))
+    await removeIn(user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '', via: 'hole' }]))
+    await settle()
+    expect(statusLine().textContent).toBe('우리 메모가 없어 복사할 게 없어요.')
+    expect(within(memoBox()).getByText('우리 메모가 없어요.')).toBeTruthy()
+    expect(copyButton().disabled).toBe(true)
+  })
+
+  it('AC-9419.4: 완료한 사람이면 다른 빈칸 단추처럼 완료가 풀리고(reopened), 앞 사람 복사함 글은 지운다', async () => {
+    const done = holed('m', '◈MBB L4,5 Rt\n◈[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }], { done: true, compare: '다름', inBit: '◈가상 비트 글' })
+    const one = await toMemo(firstOf(done))
+    await removeIn(one.user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(one.worker.of('editMemo')).toHaveLength(1))
+    await settle()
+    expect(statusLine().textContent).toBe('!메모를 고쳐서 완료가 풀렸어요. 고친 메모를 다시 복사(완료)해 주세요.')
+    cleanup()
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [row('a'), holed('h', '◈MBB L4,5 Rt\n◈[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])] }
+    const two = await toMemo(view)
+    fakeClipboard()
+    await two.user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자h'))
+    await removeIn(two.user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(ourMemo()).toBe('◈MBB L4,5 Rt'))
+    await settle()
+    expect(copyButton().disabled).toBe(false)
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+  })
+
+  it('AC-9419.3·AC-9419.4: 병원 문구의 줄머리 기호(TPL.mark)가 ●이면 ●뿐인 줄을 지운 글이 간다. 병원 문구가 검사를 지나지 못하면 기본 문구의 ◈로 본다', async () => {
+    const base = neutralPhrases()
+    db.hospital = { phrases: { ...base, TPL: { ...base.TPL, mark: '●' } }, dx_links: [] }
+    const one = await toMemo(firstOf(holed('m', '●MBB L4,5 Rt\n●[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])))
+    await removeIn(one.user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(one.worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '●MBB L4,5 Rt', via: 'hole' }]))
+    cleanup()
+    db.hospital = { phrases: { TPL: { mark: '●' } }, dx_links: [] }
+    const two = await toMemo(firstOf(holed('m', '●MBB L4,5 Rt\n●[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])))
+    await removeIn(two.user, '빈칸 1 [좌우 확인]')
+    await waitFor(() => expect(two.worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '●MBB L4,5 Rt\n●', via: 'hole' }]))
   })
 })
