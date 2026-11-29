@@ -1176,6 +1176,70 @@ describe('AC-013.6 설정이 바뀌었을 때', () => {
   })
 })
 
+// claim-memo-tune REQ-9409(design.md 5-4): 학습·후보·남은 확인·처음 학습 종류만 바뀐 것은 '설정 바뀜'으로 막지 않고 Worker에 learnRules로 넘긴다
+describe('AC-9409.1 학습만 바뀌었을 때', () => {
+  const band = '설정이 바뀌었어요, 다시 점검하세요'
+  const focus = () => window.dispatchEvent(new Event('focus'))
+  const WHEN = { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }
+  const RULE = { id: 'l0000a001', name: 'LA358 · 허리', kind: 'replace', from: '가상 옛 줄', to: '가상 새 줄', after: '', when: WHEN, on: true, left: 3, made: '2026-10-28' }
+  const WAIT = { id: 'w0000a001', name: 'LA358 · 허리', kind: 'replace', from: '가상 옛 줄', to: '가상 다른 줄', after: '', when: WHEN, made: '2026-10-28' }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
+
+  it('AC-9409.1: 창 초점에 다시 읽은 병원 문구가 학습·후보만 다르면 띠 없이 새 학습·후보 목록을 learnRules로 Worker에 넘기고 다시 점검하지 않는다. 같은 값이면 다시 보내지 않는다', async () => {
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 1, learned: [RULE], learnWait: [WAIT], learnKinds: ['LA358|lumbar'] }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [RULE], learnWait: [WAIT] }]))
+    expect(screen.queryByText(band)).toBeNull()
+    expect(worker.of('check')).toHaveLength(1)
+    focus()
+    await settle()
+    expect(worker.of('learnRules')).toHaveLength(1)
+    expect(screen.queryByText(band)).toBeNull()
+  })
+
+  it('AC-9409.1: 학습이 다시 바뀌면(남은 확인만 줄어도) 또 넘기고, 빠지면 빈 목록을 넘긴다', async () => {
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 1, learned: [RULE] }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toHaveLength(1))
+    db.hospital = { phrases: { a: 1, learned: [{ ...RULE, left: 2 }] }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toHaveLength(2))
+    expect(worker.of('learnRules')[1]).toEqual({ type: 'learnRules', learned: [{ ...RULE, left: 2 }], learnWait: [] })
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toHaveLength(3))
+    expect(worker.of('learnRules')[2]).toEqual({ type: 'learnRules', learned: [], learnWait: [] })
+    expect(screen.queryByText(band)).toBeNull()
+  })
+
+  it('AC-9409.1: 학습 말고 다른 칸도 바뀌었으면 띠가 뜨고 learnRules는 보내지 않는다([다시 점검]이 새 학습까지 쓴다)', async () => {
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 2, learned: [RULE] }, dx_links: [] }
+    focus()
+    await screen.findByText(band)
+    expect(worker.of('learnRules')).toEqual([])
+  })
+
+  it('AC-9409.1: 다시 읽기가 실패하면 아무것도 보내지 않는다', async () => {
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.failSettings = true
+    focus()
+    await settle()
+    expect(worker.of('learnRules')).toEqual([])
+    expect(screen.queryByText(band)).toBeNull()
+  })
+})
+
 describe('AC-013.9 서버 설정을 읽지 못했을 때', () => {
   const COPY: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [] }, phrases: null, dxLinks: [] }
 
