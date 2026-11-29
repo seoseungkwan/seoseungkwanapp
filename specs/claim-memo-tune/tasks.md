@@ -176,3 +176,41 @@
     - `MemoDetail.test.tsx`: 'AC-9307.2: 빈칸 자리에 [좌우 확인]은 [Rt][Lt][both], [부위 확인]은 부위 단추와 [직접 쓰기]가 있다. 글은 그대로 보인다' · 'AC-9411.2: [부위 확인] 단추에 꼬리표(주상병 · 지난 메모(MM-DD), 둘이면 가운뎃점으로 둘 다)가 단추 안 작은 글로 있고 화면 읽기 이름은 {부위} ({꼬리표})다. 꼬리표 없는 단추는 그대로다' · 'AC-9411.3: 후보가 주상병 부위 하나뿐이면 그 단추(꼬리표 주상병)와 [직접 쓰기]가 있다' · 'AC-9412.1: [회차 확인]은 맨 앞 다음 회차 단추(꼬리표 지난 메모(MM-DD) 다음)·1~5회차·끝에 [직접 쓰기]다' · 'AC-9412.2: [레벨 확인]은 읽은 레벨 단추(빈칸 자리에 들어갈 글 그대로)와 [직접 쓰기]이고, 읽은 레벨이 없으면 [직접 쓰기]뿐이다'(두 기대 모두) · 'AC-9412.2: [좌우 확인]에는 [직접 쓰기]가 없다(지금 그대로)' · 'AC-9413.1·AC-9307.2: [약 확인: 이름] 빈칸이 후보 목록에 없으면(그 빈칸 재료가 없는 답) 그 자리는 표시만 있고 다른 빈칸의 단추는 그대로다. 다른 빈칸이 맞지 않으면 단추가 없다'(첫 기대 `['Rt', 'Lt']`만).
     - `MemoPanel.test.tsx`: 바꾸는 기대 없음(빈칸 단추는 묶음 안에서 이름으로 찾는다. 새 시험만 더함).
 - 차례: Phase 5 (TASK-14 뒤, 일꾼 하나)
+
+## 11-29 저녁 더함: 부위로 알아볼 차트 말 (REQ-9420, design.md 14절)
+
+> 원장 요청: 운영 메모 `◈both shoulder 건초내주사 시행(triam)`(차트 'Rt SSNB ANB 건초내주사'·'Rt FNB SNB 건초내주사')을 어깨 하나 + 무릎 하나로. "모든 곳은 원래 하던 대로 하고, 특정 코드만 내가 설정할 수 있게 해." 같은 배포에 넣는다.
+> **할 순서**: Phase 6 (TASK-15 뒤, 운영 5657b050 위). TASK-16 → TASK-17, TASK마다 일꾼 하나.
+> - TASK-16(엔진·검사·타입)은 명세 승인 뒤 바로 시작한다(화면이 없어 시안을 기다리지 않는다).
+> - TASK-17(설정 화면)은 **시안 `?s=sitewords` 승인**과 **TASK-16을 합친 뒤** 둘 다 된 다음 시작한다. 고치는 파일은 TASK-16과 겹치지 않지만, TASK-16이 만드는 타입(`SiteWord`·`TPL.siteWords`·`TPL.tsEach`)·`RG_EN` 내보내기·바뀐 것 보기 이름표(`phrases.ts` `labels`)를 쓰므로 동시에 하면 TASK-17 worktree에서 tsc가 깨진다. 시안 승인을 어차피 기다리므로 잃는 시간이 적다.
+> - 끝: ssk-finish-check(전체 시험·lint·tsc·build, 하네스 화면 사진 1440). Worker(`src/workers/`)·`holeChoices.ts`·`claimSettings.ts`·`settingsChanged.ts`·`phrases/merge.ts`·기본 문구(`defaults.json`·`ourClinic.json`·온보딩)·`helper/`·`extension/`·`supabase/migrations/`·`src/lib/bridge/`는 고치지 않는다(AC-9420.16).
+> - 지금 시험 기대를 바꿔도 되는 것: **없다**(AC-9420.17). 두 TASK 모두 새 시험만 더한다. 기대를 바꿔야 할 시험이 나오면 멈추고 알린다(명세를 다시 연다).
+> - 배포 뒤(원장 판단, 코드 일 아님): 표기 규칙에서 `KK062 · FNB → 무릎`(필요하면 `SNB`도)을 넣고 '건초내주사 부위마다 한 줄로 쓰기'를 켠다.
+
+## TASK-16: 엔진·검사 — 부위로 알아볼 차트 말·건초내주사 부위마다 한 줄
+- REQ: REQ-9420
+- AC: AC-9420.1, AC-9420.2, AC-9420.3, AC-9420.4, AC-9420.5, AC-9420.6, AC-9420.7, AC-9420.8, AC-9420.9, AC-9420.10, AC-9420.11, AC-9420.15, AC-9420.16, AC-9420.17
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/chart.ts, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/types.ts, src/lib/precheck/memo/index.ts, src/lib/precheck/memo/siteWords.test.ts, src/lib/precheck/memo/phrases.test.ts
+- Tests: src/lib/precheck/memo/siteWords.test.ts, src/lib/precheck/memo/phrases.test.ts, src/lib/precheck/memo/golden.test.ts, src/lib/precheck/memo/tsSites.test.ts, src/lib/precheck/memo/sideMarker.test.ts, src/lib/precheck/memo/lineFacts.test.ts, src/lib/precheck/memo/siteRules.test.ts, src/lib/precheck/memo/fullText.test.ts, src/lib/precheck/memo/ourClinic.test.ts
+- TDD: required — design.md 14-2~14-5. 예 문구·원장 차트는 requirements.md REQ-9420 머리 글 그대로(지어낸 진료).
+  - `types.ts`(14-2): `SiteWord`, `PhraseTemplates.siteWords`·`tsEach`.
+  - `phrases.ts`(14-3): `OWN_TPL` 항목을 `check`로 넓혀 `tsEach`(참거짓)·`siteWords`(`validateSiteWords`), 오류 글은 requirements.md '화면 글' 그대로, `labels`에 두 이름표.
+  - `chart.ts`: `wordRe` 내보내기(셈 그대로). `index.ts`: `RG_EN` 내보내기.
+  - `engine.ts`(14-4): `SITE_WORDS` 한 번, `pickSites` 안 `rows`(비면 지금 셈 그대로)·`regionsAt`(더하기만)·조각 `hits`·부위 글(맞은 첫 줄의 글 → 영어 이름)·`SitePick.parts`, `rxLines` KK062 `tsEach` 나누기(`flatMap`, 줄마다 `manySites` 참·`placeSlot`·`siteLine`·`procLine`). 다른 부르는 곳은 고치지 않는다.
+  - 시험에 넣을 것(`siteWords.test.ts`): AC-9420.1~.10의 예 모두 — 원장 차트 줄 없음(지금 글) · 줄 + tsEach 두 줄 · SNB 줄을 더해도 같음 · tsEach 끔 쉼표 한 줄 · tsEach만(나누지 않음) · 'Rt wrist TS'·'Lt knee TS' 두 줄 · [부위 확인] 줄은 안 나눔 · 'Rt FNB SNB' 한 줄 `knee`(두 줄 넣어도, 'Rt knee FNB SNB'여도, `knee SNB`·`knee knee` 없음) · 글 `무릎`·`knee SNB` · 맞은 첫 줄(위 줄 글 없음이면 `knee`, 'Rt SNB'면 아래 줄 글) · KK062 줄이 IA를 안 바꿈 · KK090 줄이 KK062를 안 바꿈 · 코드 둘인 줄 · 소문자 코드 · IA 줄·`{부위}` 코드 줄(지어낸 코드표 줄) · 'rt fnb'·'FNBX'·사전 말 · 진단 이름은 안 봄 · 받지 않는 부위(허리) · [부위 확인] 후보 `Rt shoulder`·`Rt knee`와 줄 없을 때 `Rt shoulder` · 후보 글 `Rt 무릎` · `lineFacts` 줄마다 · 코드 없는 부위(`prepareVisit`의 `items[].rg`·`memos[].rg`) 그대로. AC-9420.15: `settingsChanged`가 `TPL.siteWords`만·`TPL.tsEach`만 바뀐 묶음에 참이고 `learningChanged`는 거짓(`@/lib/precheck/settingsChanged`, 소스는 고치지 않음).
+  - 시험에 넣을 것(`phrases.test.ts`): AC-9420.11의 예 모두, 맞는 줄은 돌려주는 값에 그대로, 두 칸이 없으면 칸을 더하지 않음, 다른 원본 칸 오류와 함께 돌려줌, `diffPhrases` 줄 이름 `부위로 알아볼 차트 말`·`건초내주사 부위마다 한 줄`.
+  - 지금 시험(Tests 뒤 일곱: golden·tsSites·sideMarker·lineFacts·siteRules·fullText·ourClinic)은 돌려서 확인만 하고 기대를 바꾸지 않는다. 기대를 바꿔도 되는 시험: 없음(AC-9420.17). 끝에 `src/guardrails.test.ts`·lint·tsc(AC-9420.16).
+- 차례: Phase 6 (명세 승인 뒤 바로, 일꾼 하나)
+
+## TASK-17: 설정 화면 — 부위로 알아볼 차트 말 표·건초내주사 부위마다 한 줄 칸 (시안 승인 뒤)
+- REQ: REQ-9420
+- AC: AC-9420.12, AC-9420.13, AC-9420.14, AC-9420.17
+- Files: src/components/settings/phrases/RulesTab.tsx, src/components/settings/phrases/RulesTab.test.tsx, src/components/settings/phrases/saveDiffRows.ts, src/components/settings/phrases/saveDiffRows.test.ts, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases.test.tsx
+- Tests: src/components/settings/phrases/RulesTab.test.tsx, src/components/settings/phrases/saveDiffRows.test.ts, src/components/settings/HospitalPhrases.test.tsx
+- TDD: required — **시안 ?s=sitewords 승인 뒤, TASK-16을 합친 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 14-6.
+  - `RulesTab.tsx`: 켜고 끄기의 'IA·건초내주사 줄에 좌우 넣기' 다음(레벨 글자 칸은 맨 끝 그대로)에 `tsEach` `CheckField`, '부위 영어 표기' 다음에 `SiteWords` 묶음(줄 없으면 `+ 줄 더하기`만, 표·칸 넷·`지우기`, 처방코드 칸 나누기·대문자·친 글 그대로, 부위 고르기 `{ko} ({RG_EN})`, 자리 글, 글 비우면 `text` 칸 없음, 마지막 줄 지우면 칸 없음, 칸 아래·표 아래 오류).
+  - `saveDiffRows.ts`: `TPL.siteWords` 한 줄(값 모양 '화면 글')·`TPL.tsEach` 끔/켬, 보이는 값이 같으면 줄 없음.
+  - `HospitalPhrases.tsx`: `RULE_KEYS`에 `siteWords`·`tsEach`.
+  - 시험에 넣을 것: 새 칸 자리('IA·건초내주사 줄에 좌우 넣기' 다음, 레벨 글자 칸이 여전히 마지막)·작은 글·켜고 끄면 `tsEach` 참/거짓, 줄 없을 때 표 없이 `+ 줄 더하기`, 누르면 빈 줄, 칸 넷 고치기(`kk062, KK090` → `['KK062', 'KK090']`, 친 글 그대로), 부위 고르기 글 열두 개·차례·`부위 고르기`, 자리 글(`비우면 knee`·고르기 전 글), 글 비우면 `text` 칸 없음, `지우기`·마지막 줄이면 `TPL.siteWords` 칸 없음, 화면 읽기 이름 `{n}번째 줄 …`, 처방코드 빈 줄로 [저장] → 저장 안 함·표기 규칙 탭·칸 아래 `처방코드를 적어 주세요.`·`aria-invalid`, 표 전체 오류는 표 아래, 바뀐 부분 두 줄(`(없음)` → `KK062 · FNB → 무릎 / KK062 · SNB → 무릎 (무릎)`, `끔` → `켬`)·같으면 없음, [이대로 저장] 뒤 저장된 `TPL.siteWords`·`TPL.tsEach`.
+  - 지금 시험 기대를 바꾸지 않는다: 'AC-9402.5' 켜고 끄기 마지막 칸 시험·'부위 영어 표기' 칸 열두 개 시험·코드별 좌우 표 시험은 그대로 지나야 한다(새 칸을 맨 끝에 두지 않고, 줄이 없으면 표를 그리지 않는 까닭). 기대를 바꿔도 되는 시험: 없음(AC-9420.17).
+- 차례: Phase 6 (TASK-16을 합치고 시안 ?s=sitewords 승인 뒤, 일꾼 하나)

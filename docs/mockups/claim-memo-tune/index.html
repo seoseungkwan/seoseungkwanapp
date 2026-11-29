@@ -9,6 +9,7 @@
   11-29 오후 더함(REQ-9415·9416, 승인됨): ?s=learnoff|reverted|learntab2
   11-29 저녁 더함(REQ-9417·9418, 11-29 승인): ?s=directedit|directedit-open|copiednext
   11-29 오후 더함(REQ-9419, 11-29 승인): ?s=holeremove
+  11-29 저녁 더함(REQ-9420, 승인 대기): ?s=sitewords
   색은 앱 토큰(src/app/globals.css :root)만 쓴다. 이름·차트번호·차트 글·처방은 모두 지어낸 값이다. 어디로도 보내지 않는다.
   화면 글은 requirements.md '화면 글'(= notes.md '화면 글')과 한 글자도 같다. PC 너비만 그린다.
   모양은 claim-learn 시안을 따르고, 메모 확인 ① 칸 너비는 지금 앱(MemoDetail: clamp(220px, 30%, 300px))과 같게 그렸다.
@@ -196,6 +197,15 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
 .savediff { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--surface); }
 .saverow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .waits { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+/* 11-29 저녁(REQ-9420): 새 묶음 표시(시안 표시) · 칸 오류(지금 ds.fieldError처럼 칸 아래 빨간 작은 글) · 화면 읽기만 */
+.group.new { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.group > h3 .anno { margin-left: 6px; font-size: 11px; font-weight: 600; color: #fff; }
+.input.bad { border-color: var(--negative); }
+.ferr { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--negative); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.dt.sw td { vertical-align: top; }
+.dt.sw td .btn.sm { margin-top: 4px; }
+.memo.pre { white-space: pre-wrap; }
 
 /* 목록 */
 .idx { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -217,7 +227,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
 <!-- ───────── index ───────── -->
 <div class="state" data-s="index"><div class="page">
   <h2>시안 목록</h2>
-  <p class="cap">claim-memo-tune(REQ-9401~9419)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요. 학습 꺼짐 띠·되돌림 끔·학습 켜기·끄기 세 장은 11-29 오후에, 바로 고치기·고치는 칸·복사하면 다음 사람 세 장은 11-29 저녁에 더해 승인됐어요. 맨 뒤 한 장(빈칸 [빼기])은 그 뒤 11-29 오후에 더한 것이고 승인을 기다려요.</p>
+  <p class="cap">claim-memo-tune(REQ-9401~9420)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요. 학습 꺼짐 띠·되돌림 끔·학습 켜기·끄기 세 장은 11-29 오후에, 바로 고치기·고치는 칸·복사하면 다음 사람 세 장은 11-29 저녁에 더해 승인됐어요. 빈칸 [빼기] 한 장은 그 뒤 11-29 오후에 더해 승인됐어요. 맨 뒤 한 장(부위로 알아볼 차트 말)은 11-29 저녁에 더한 것이고 승인을 기다려요.</p>
   <div class="idx">
     <a href="?s=band"><b>메모 띠</b><span>고쳐 저장하면: ‘후보’ 띠 · ‘저절로 학습’ 띠 · 줄 보기 · 값만 고침 · 꺼짐 · 레벨 글자 띄어쓰기 물음</span><small>TASK-7 · REQ-9402·9403·9404·9406·9408·9409</small></a>
     <a href="?s=holes"><b>빈칸 단추</b><span>[부위 확인] 차례와 꼬리표(주상병 · 지난 메모) · [회차 확인] · [레벨 확인]</span><small>TASK-7 · REQ-9411·9412</small></a>
@@ -232,6 +242,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
     <a href="?s=directedit-open"><b>그 자리 고치는 칸</b><span>누른 자리에 글자 자리 · 고치는 중 상태 줄 · 고치는 중 [복사(완료)] · Esc</span><small>TASK-14 · REQ-9417</small></a>
     <a href="?s=copiednext"><b>복사하면 다음 사람</b><span>복사가 되면 다음 사람으로 · ‘{이름} 메모를 복사했고 완료했어요.’ · 마지막 사람 · 실패 · 확인 표시</span><small>TASK-14 · REQ-9418</small></a>
     <a href="?s=holeremove"><b>빈칸 [빼기]</b><span>빈칸 묶음 맨 끝 [빼기] · 누르면 그 빈칸과 옆 빈칸 하나를 지움 · 기호만 남은 줄은 줄째 · [약 확인]은 그대로</span><small>TASK-15 · REQ-9419</small></a>
+    <a href="?s=sitewords"><b>설정 › 부위로 알아볼 차트 말</b><span>표기 규칙 새 묶음(처방코드 · 차트 말 · 부위 · 메모에 쓸 글) · 새 칸 ‘건초내주사 부위마다 한 줄로 쓰기’ · 메모가 이렇게 바뀌어요 · 칸 오류 · 바뀐 부분</span><small>TASK-17 · REQ-9420 · 승인 대기</small></a>
   </div>
 </div></div>
 
@@ -1052,9 +1063,141 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
     </div>
   </div>
 </div></div>
+
+<!-- ───────── sitewords (11-29 저녁, REQ-9420, 승인 대기) ───────── -->
+<div class="state" data-s="sitewords"><div class="page" style="background:var(--canvas)">
+  <div class="panel">
+    <div class="head"><h2>병원 문구</h2><p>청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+    <div class="tabs"><span>기본</span><span>시술별 문구와 약</span><span>처방코드</span><span class="on">표기 규칙</span><span>사유 문장</span><span>차트 줄임말</span><span>메모 시험</span><span>학습</span></div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="g2">
+        <div class="field"><label>좌우 기본 표기</label><select class="input"><option>총투여량 1.5 이상만 both</option></select></div>
+        <div class="field"><label>앞에 한 번 적힌 좌우</label><select class="input"><option>뒤 시술 모두에 적용</option></select></div>
+      </div>
+      <section class="group" role="group" aria-label="켜고 끄기">
+        <h3>켜고 끄기</h3>
+        <div class="chk"><label><input type="checkbox" checked>경추 CPB 따로 쓰기</label></div>
+        <div class="chk"><label><input type="checkbox" checked>요추 SNB 따로 쓰기</label></div>
+        <div class="chk"><label><input type="checkbox" checked>시술 줄 나누기</label></div>
+        <div class="chk"><label><input type="checkbox" checked>무릎 세트(FNB·SNB + IA)면 IA 줄 생략</label></div>
+        <div class="chk"><label><input type="checkbox">무릎 세트 날에 트리암·덱사가 있으면 IA 줄 쓰기</label><p class="help">끄면 지금처럼 IA 줄을 생략하고 [약 확인]을 남겨요</p></div>
+        <div class="chk"><label><input type="checkbox" checked>IA·건초내주사 줄에 좌우 넣기</label><p class="help">켜면 IA injection of - <b>Rt</b> knee(triam)</p></div>
+        <div class="chk new"><label><input type="checkbox" checked>건초내주사 부위마다 한 줄로 쓰기<span class="anno">새 칸</span></label><p class="help">켜면 건초내주사 부위가 둘 이상일 때 부위마다 한 줄로 써요.</p></div>
+        <div class="chk"><label><input type="checkbox" checked>레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)</label></div>
+      </section>
+      <p class="cap" style="margin-top:-8px">새 칸은 ‘IA·건초내주사 줄에 좌우 넣기’ 바로 다음이에요(레벨 글자 칸은 맨 끝 그대로). 칸이 없는(저장한 적 없는) 병원은 꺼진 채로 보이고 메모는 지금과 같아요. 위는 막 켠 모습이에요.</p>
+      <section class="group" role="group" aria-label="코드별 좌우">
+        <h3>코드별 좌우</h3>
+        <div class="scroll"><table class="dt" style="max-width:560px">
+          <tr><th>코드</th><th>좌우</th><th></th></tr>
+          <tr><td>LA247</td><td><select class="input" style="width:200px"><option>좌우 안 씀</option></select></td><td><button class="btn sm">지우기</button></td></tr>
+        </table></div>
+        <div class="rowx" style="align-items:flex-end">
+          <div class="field" style="width:180px"><label>더할 코드</label><input class="input"></div>
+          <div class="field" style="width:200px"><label>더할 코드의 좌우</label><select class="input"><option>좌우 안 씀</option></select></div>
+          <button class="btn" style="height:36px">+ 코드 더하기</button>
+        </div>
+      </section>
+      <section class="group" role="group" aria-label="부위 영어 표기">
+        <h3>부위 영어 표기</h3>
+        <div class="g3">
+          <div class="field"><label>어깨</label><input class="input" value="shoulder"></div>
+          <div class="field"><label>목(경추)</label><input class="input" value="C"></div>
+          <div class="field"><label>허리(요추)</label><input class="input" value="L"></div>
+          <div class="field"><label>무릎</label><input class="input" value="knee"></div>
+          <div class="field"><label>발목</label><input class="input" value="ankle"></div>
+          <div class="field"><label>팔꿈치</label><input class="input" value="elbow"></div>
+          <div class="field"><label>손목</label><input class="input" value="wrist"></div>
+          <div class="field"><label>손</label><input class="input" value="hand"></div>
+          <div class="field"><label>고관절</label><input class="input" value="hip"></div>
+          <div class="field"><label>갈비뼈</label><input class="input" value="rib"></div>
+          <div class="field"><label>발</label><input class="input" value="foot"></div>
+          <div class="field"><label>팔(상지)</label><input class="input" value="upper extremity"></div>
+        </div>
+      </section>
+      <section class="group new" role="group" aria-label="부위로 알아볼 차트 말">
+        <h3>부위로 알아볼 차트 말<span class="anno">새 묶음</span></h3>
+        <p class="help" style="margin-top:-8px">적은 처방코드의 메모 줄 부위를 찾을 때만 써요. 차트에 이 말이 있으면 그 부위로 보고, 메모에는 부위 이름만 써요. 처방코드는 쉼표로 여럿 적을 수 있어요.</p>
+        <div class="scroll"><table class="dt sw" aria-label="부위로 알아볼 차트 말" style="min-width:760px">
+          <tr><th style="width:21%">처방코드</th><th style="width:21%">차트 말</th><th style="width:21%">부위</th><th>메모에 쓸 글</th><th style="width:64px"><span class="sr">지우기</span></th></tr>
+          <tr>
+            <td><input class="input" value="KK062" placeholder="예 KK062" aria-label="1번째 줄 처방코드"></td>
+            <td><input class="input" value="FNB" placeholder="예 FNB" aria-label="1번째 줄 차트 말"></td>
+            <td><select class="input" aria-label="1번째 줄 부위"><option>무릎 (knee)</option></select></td>
+            <td><input class="input" placeholder="비우면 knee" aria-label="1번째 줄 메모에 쓸 글"></td>
+            <td><button class="btn sm" aria-label="1번째 줄 지우기">지우기</button></td>
+          </tr>
+          <tr>
+            <td><input class="input" value="KK062" placeholder="예 KK062" aria-label="2번째 줄 처방코드"></td>
+            <td><input class="input" value="SNB" placeholder="예 FNB" aria-label="2번째 줄 차트 말"></td>
+            <td><select class="input" aria-label="2번째 줄 부위"><option>무릎 (knee)</option></select></td>
+            <td><input class="input" value="무릎" placeholder="비우면 knee" aria-label="2번째 줄 메모에 쓸 글"></td>
+            <td><button class="btn sm" aria-label="2번째 줄 지우기">지우기</button></td>
+          </tr>
+          <tr>
+            <td><input class="input bad" placeholder="예 KK062" aria-label="3번째 줄 처방코드" aria-invalid="true"><p class="ferr">처방코드를 적어 주세요.</p></td>
+            <td><input class="input" value="ACB" placeholder="예 FNB" aria-label="3번째 줄 차트 말"></td>
+            <td><select class="input" aria-label="3번째 줄 부위"><option>무릎 (knee)</option></select></td>
+            <td><input class="input" placeholder="비우면 knee" aria-label="3번째 줄 메모에 쓸 글"></td>
+            <td><button class="btn sm" aria-label="3번째 줄 지우기">지우기</button></td>
+          </tr>
+        </table></div>
+        <div><button class="btn" style="height:36px">+ 줄 더하기</button></div>
+      </section>
+      <p class="cap" style="margin-top:-8px">새 묶음은 ‘부위 영어 표기’ 다음이에요. 줄이 없는 처음 모습은 작은 글과 [+ 줄 더하기]뿐이고, 누르면 빈 줄이 표 끝에 생겨요. 부위 고르기는 ‘부위 고르기’ 다음 열두 부위를 ‘무릎 (knee)’처럼 영어 이름과 함께 보여요. 메모에 쓸 글을 비우면 괄호 안 영어 이름을 써요. 셋째 줄은 처방코드를 비운 채 [저장]을 누른 모습이에요(저장하지 않고 이 탭이 열려요). 처방코드가 있어야 그 처방 줄에만 써요.</p>
+      <div class="exrow">
+        <div class="ex" style="width:100%;max-width:676px">
+          <span class="t">(예) 메모가 이렇게 바뀌어요 — 위 1·2번째 줄 + 새 칸 켬</span>
+          <div class="ba">
+            <p><i>차트(지어낸 진료)</i><code>Rt SSNB ANB 건초내주사
+Rt FNB SNB 건초내주사
+MBB L4,5,S1 both</code></p>
+            <p><i>처방</i><code>KK062 수량 2 · LA358 · 트리암</code></p>
+          </div>
+          <div class="g2">
+            <div class="mbox"><b>지금</b><p class="memo">◈MBB L4,5,S1 both<br>◈both shoulder 건초내주사 시행(triam)</p></div>
+            <div class="mbox"><b>줄을 넣은 뒤</b><p class="memo">◈MBB L4,5,S1 both<br>◈Rt shoulder 건초내주사 시행(triam)<br>◈Rt knee 건초내주사 시행(triam)</p></div>
+          </div>
+          <span class="cap">둘째 차트 줄의 FNB·SNB는 메모에 옮기지 않고 부위 이름 <b>knee</b>만 써요(knee SNB가 아니에요). 한 차트 줄에 FNB·SNB가 함께 있으면 무릎 하나로 세고, 글은 표에서 위 줄(FNB, 글 비움)이 정해 knee예요. MBB 줄과 2부위 사유 문장은 그대로예요.</span>
+        </div>
+        <div class="ex"><span class="t">(예) 새 칸을 끄면</span>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈MBB L4,5,S1 both<br>◈Rt shoulder, knee 건초내주사 시행(triam)</p></div>
+          <span class="cap">같은 줄이라도 ‘건초내주사 부위마다 한 줄로 쓰기’가 꺼져 있으면 지금처럼 한 줄에 쉼표로 써요.</span>
+        </div>
+        <div class="ex"><span class="t">(예) 차트에 SNB만 있으면</span>
+          <div class="ba"><p><i>차트 · 처방</i><code>Rt SNB 건초내주사 · KK062 수량 1 · 트리암</code></p></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈Rt 무릎 건초내주사 시행(triam)</p></div>
+          <span class="cap">2번째 줄에 적은 글 ‘무릎’을 그대로 써요.</span>
+        </div>
+        <div class="ex"><span class="t">(예) 다른 처방은 그대로</span>
+          <div class="ba"><p><i>차트 · 처방</i><code>Rt FNB IA · KK090 수량 1</code></p></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈IA inject of joint- <span class="hole">[부위 확인] <button class="hb">직접 쓰기</button><button class="hb">빼기</button></span></p></div>
+          <span class="cap">줄의 처방코드가 KK062뿐이라 IA(KK090) 줄 부위 찾기에는 쓰지 않아요. MBB 같은 부위별 줄·진단 이름·진료 부위도 지금처럼 찾아요.</span>
+        </div>
+        <div class="ex"><span class="t">(예) 처방 수량보다 부위가 많으면</span>
+          <div class="ba"><p><i>처방</i><code>위 두 차트 줄 · KK062 수량 1 · 트리암</code></p></div>
+          <div class="mbox"><b>우리 메모</b><p class="memo">◈<span class="hole">[부위 확인] <button class="hb">Rt shoulder</button><button class="hb">Rt knee</button><button class="hb">직접 쓰기</button><button class="hb">빼기</button></span> 건초내주사 시행(triam)</p></div>
+          <span class="cap">줄을 넣기 전에는 ‘Rt shoulder’ 하나로 확실했던 줄이에요. 줄을 넣으면 무릎도 부위로 보여 단추로 골라요.</span>
+        </div>
+      </div>
+      <div class="field"><label>표기 바꾸기 <span class="help">(한 줄에 하나: 찾을 표기 &gt; 바꿀 표기)</span></label><textarea class="input" rows="2" style="height:auto;padding:8px 10px"></textarea></div>
+    </div>
+    <section class="savediff" aria-label="바뀐 부분">
+      <h3>바뀐 부분을 확인해 주세요</h3>
+      <div class="scroll"><table class="dt" style="min-width:480px">
+        <tr><th style="width:30%">칸</th><th>전</th><th>후</th></tr>
+        <tr><td>부위로 알아볼 차트 말</td><td style="color:var(--ink-2)">(없음)</td><td>KK062 · FNB → 무릎 / KK062 · SNB → 무릎 (무릎)</td></tr>
+        <tr><td>건초내주사 부위마다 한 줄</td><td style="color:var(--ink-2)">끔</td><td>켬</td></tr>
+      </table></div>
+      <div class="rowx"><button class="btn pri">이대로 저장</button><button class="btn">더 고치기</button></div>
+    </section>
+    <p class="cap" style="margin-top:-8px">(예) 셋째 줄을 지우고 [저장]을 누르면 나오는 ‘바뀐 부분’이에요. 저장하면 다른 PC 청구 화면에는 다른 문구를 바꿨을 때처럼 ‘설정 바뀜’ 띠가 떠요.</p>
+    <div class="saverow"><button class="btn pri">저장</button></div>
+  </div>
+</div></div>
 </div></div>
 <script>
-const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙'], ['learnoff', '학습 꺼짐 띠'], ['reverted', '되돌림 끔'], ['learntab2', '설정 › 학습 켜기·끄기'], ['directedit', '바로 고치기'], ['directedit-open', '고치는 칸'], ['copiednext', '복사하면 다음 사람'], ['holeremove', '빈칸 빼기']]
+const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙'], ['learnoff', '학습 꺼짐 띠'], ['reverted', '되돌림 끔'], ['learntab2', '설정 › 학습 켜기·끄기'], ['directedit', '바로 고치기'], ['directedit-open', '고치는 칸'], ['copiednext', '복사하면 다음 사람'], ['holeremove', '빈칸 빼기'], ['sitewords', '설정 › 부위 차트 말']]
 const asked = new URLSearchParams(location.search).get('s')
 const cur = states.some(([k]) => k === asked) ? asked : 'index'
 const nav = document.getElementById('nav')

@@ -1,6 +1,6 @@
 # 설계: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
 
-> 요구사항: `requirements.md` (REQ-9401~9419. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절, 11-29 저녁에 더한 REQ-9417·9418 우리 메모 바로 고치기·복사하면 다음 사람은 12절, 그 뒤 11-29 오후에 더한 REQ-9419 빈칸 [빼기]는 13절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
+> 요구사항: `requirements.md` (REQ-9401~9420. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절, 11-29 저녁에 더한 REQ-9417·9418 우리 메모 바로 고치기·복사하면 다음 사람은 12절, 그 뒤 11-29 오후에 더한 REQ-9419 빈칸 [빼기]는 13절, 11-29 저녁에 더한 REQ-9420 부위로 알아볼 차트 말은 14절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
 > **도우미·확장·서버 표는 바뀌지 않는다.** 지난 메모는 이미 Worker에 있다(9절).
 
 ## 1. 큰 그림
@@ -485,3 +485,126 @@ function withoutHole(text: string, span: { start: number; end: number }, mark: s
 - 학습: `via: 'hole'`이라 [빼기] 고침은 학습 셈이 없다(AC-9404.6). 같은 진료를 나중에 손으로 고쳐도, 지운 줄의 옛 줄에는 확인 표시가 있어 4-1 `hole`로 학습·후보가 되지 않는다.
 - 되돌리는 단추는 없다(정한 기본값 29). 잘못 누르면 고치는 칸에서 다시 쓴다.
 - 줄머리 기호를 `MemoPanel`이 넘기는 까닭: `rows/`는 병원 문구를 모르고, Worker의 빈칸 재료(`HoleChoice`)에 칸을 더하면 Worker·메시지·시험이 함께 바뀐다. prop 하나가 가장 작다.
+
+## 14. 부위로 알아볼 차트 말 (REQ-9420, 11-29 저녁)
+
+> 까닭은 requirements.md 배경 '11-29 저녁 원장 요청'과 정한 기본값 32~39. 바탕은 5657b050(TASK-15 뒤, 운영). **엔진의 코드 부위 찾기(`pickSites`)와 건초내주사 줄, 병원 문구 검사, 설정 표기 규칙 탭만 바뀐다.** Worker(`src/workers/`)·메시지·`holeChoices.ts`·저장(`claimSettings.ts`·`settingsChanged.ts`·`phrases/merge.ts`)·기본 문구·도우미·확장·서버 표는 그대로다. TASK-16(엔진·검사·타입) → TASK-17(설정 화면).
+
+### 14-1. 지금 코드 (확인한 자리, 5657b050)
+| 자리 | 지금 |
+|---|---|
+| `memo/chart.ts:43-62` `REGION_SRC`·`REGION` | 12 부위 말(정규식) + 차트 사전 `CHDICT.region` 덧말. 'SSNB'는 어깨 말이고 'FNB'·'SNB'·'ANB'는 부위 말이 아니다 |
+| `memo/chart.ts:40` `wordRe` | 영문·숫자·`.`·`-`·`/`·빈칸만인 말은 낱말로(앞뒤에 영문·숫자 없음), 한글이 든 말은 그대로. 내보내지 않는다 |
+| `memo/chart.ts:365` `RG_EN` | 코드 부위 찾기가 쓰는 부위 영어 이름(knee·shoulder·…·cervical → neck·upper → arm). `chart.ts`는 내보내지만 `index.ts`는 내보내지 않는다 |
+| `memo/engine.ts:65-70` `regionsIn` | 글에 나온 부위 열쇠 모두(글에 나온 차례). 엔진 말이 없으면 덧씌우기 `regionOf`(MBB 레벨 등)로 하나 |
+| `memo/engine.ts:1320-1322` `SiteRule`·`SitePick` | `SiteRule.code`가 늘 있다(부르는 곳 모두 처방코드를 넘김) |
+| `memo/engine.ts:1341-1392` `pickSites` | 차례 (1) 시술 말이 든 차트 줄(그 말이 든 조각) (2) 진단(`rule.dx`) 이름 `regionOf` (3) 진단·시술 차트 줄 (4) 모든 줄, 부위가 나온 첫 차례만. 조각 부위 `partSites` = 손가락 말 → `regionsIn(조각)` → 손가락 → `regionsIn(줄)` → `i.rg`. 부위 글 = `[좌우, 손가락 이름 또는 RG_EN[rg]]`(`siteNames`를 보지 않는다). 부위 수(both = 2)가 `siteLimit(qty)` 이하면 `, `로 잇고(부위 둘 이상이면 `many`), 많으면 수량만큼 `[부위 확인]` + `choices`(부위 글들) |
+| `engine.ts:1401` `tsRule` | KK062: 말 TS_RE·tsWords, 진단 `/^M65/`, 받는 부위 `IA_REGIONS`, 손가락 |
+| `engine.ts:1404` `tsHoleChoices`, `:2093` `siteChoices` | 건초내주사·모든 코드 부위 찾기의 [부위 확인] 후보(`siteHoles`) |
+| `engine.ts:1670` `iaRule`, `:1682` `araEtcLine`, `:1703` `iaLinesOf` | KK090(IA 줄·연골주사 날 일반 IA 줄), 받는 부위 `IA_REGIONS` |
+| `engine.ts:1731` `noteLines` | 코드표 메모 틀에 `{부위}`가 든 처방코드 줄(예 C8140010), `rule.code` = 그 코드, 받는 부위 제한 없음 |
+| `engine.ts:1768-1776` `rxLines` KK062 | `pickSites` → `renderQuantityProcedure(…, iaSide(), site.many)` 한 줄 → `placeSlot`·`noteHole`·`siteLine(줄, site.rgs)`·`procLine` |
+| `engine.ts:1603-1606` | '시술 줄 나누기'(TPL.splitEach)는 부위별 메모 줄의 시술만 나눈다. 건초내주사 줄은 나누지 않는다 |
+| `engine.ts:590` `siteName` | 부위별 메모 줄·KK062 아닌 처방 더함 줄 `{부위}`(`a.rg`)가 쓰는 `siteNames` |
+| `engine.ts:1674` `placeSlot` | 약 자리 Set에 넣기(같은 약을 두 번 넣어도 하나) |
+| `memo/phrases.ts:403-420` `OWN_TPL`·`takeOwnTpl` | 원본에 없는 TPL 칸(tsWords·levelTight)을 원본 검사 전에 떼고 칸마다 글 하나로 검사, 돌려주는 값에는 남긴다 |
+| `memo/phrases.ts:370-395` `validateChartWords` | 줄 목록 검사 본(100줄·칸마다 경로·겹침) |
+| `memo/phrases.ts:559` `labels` | `diffPhrases` 줄 이름표. 배열 칸은 칸 하나로 전·후 JSON |
+| `phrases/RulesTab.tsx:134-173` | 켜고 끄기(끝 levelTight) → 코드별 좌우 → 부위 영어 표기 → 표기 바꾸기 |
+| `phrases/RulesTab.test.tsx:105` | 'AC-9402.5' 시험이 켜고 끄기의 **마지막** 칸이 레벨 글자 칸인지 본다 → 새 칸은 맨 끝에 두지 않는다 |
+| `phrases/saveDiffRows.ts:229-258` | `tightShown`(칸 없음 = 끔), 칸 묶음마다 `once` |
+| `HospitalPhrases.tsx:68,74` `RULE_KEYS`·`tabOf` | 오류 경로 → 탭 |
+| `phrases/merge.ts:45`, `precheck/settingsChanged.ts:53` | TPL은 칸마다 합친다. TPL이 바뀌면 '설정 바뀜'(학습 칸만 뺀다) |
+| `workers/precheck/holeChoices.ts` `siteHoleChoices` | 후보 글을 `regionOf`로 부위 열쇠로 읽어 꼬리표를 붙인다 |
+
+- 흉내(저장소 밖, 지어낸 진료, requirements.md REQ-9420 머리의 예 문구): 원장 차트 → 차례 (1)에서 'Rt SSNB ANB 건초내주사'는 SSNB로 어깨, 'Rt FNB SNB 건초내주사'는 부위 없음 → 부위 어깨 하나(1 ≤ 수량 2) → `many` 거짓이라 수량 좌우 규칙이 both를 붙여 `◈both shoulder 건초내주사 시행(triam)`.
+- 그래서 고칠 곳은 `pickSites` 안이다. 부르는 곳이 모두 `rule.code`를 넘기므로 그 처방코드의 줄만 골라 쓸 수 있다. 코드 없이 부위를 보는 곳(14-5 표 아래쪽)은 `pickSites`를 거치지 않으므로 손대지 않으면 그대로다.
+
+### 14-2. 설정 모양 (`types.ts`)
+```ts
+/** 부위로 알아볼 차트 말 한 줄(claim-memo-tune REQ-9420). 원본에 없는 칸 */
+export type SiteWord = {
+  /** 이 줄을 쓰는 처방코드(1개 이상. 화면은 대문자로 둔다, 엔진은 대소문자 없이 견준다) */
+  codes: string[]
+  /** 차트 말(1~30자). chart.ts wordRe 규칙으로 찾는다 */
+  word: string
+  /** 부위 열쇠(REGION 12개) */
+  site: string
+  /** 메모에 쓸 글(1~30자, `{`·`}` 없음). 없으면 부위 영어 이름(RG_EN) */
+  text?: string
+}
+// PhraseTemplates에 더한다
+/** 부위로 알아볼 차트 말(REQ-9420). 없거나 빈 목록이면 지금 그대로 */
+siteWords?: SiteWord[]
+/** 건초내주사 부위가 둘 이상이면 부위마다 한 줄(REQ-9420). 없으면 끔 */
+tsEach?: boolean
+```
+- 서버 값은 지금처럼 `claim_hospital_settings.phrases` 안(새 표·새 열 없음). 기본 문구(`defaultPhrases`·`ourClinicPhrases`·`neutralPhrases`·`defaults.json`·`ourClinic.json`·온보딩)에는 넣지 않는다(모든 병원이 빈 채로 시작, 정한 기본값 38).
+- 줄은 병원 설정 글이고 환자 자료가 아니다.
+
+### 14-3. 검사 (`phrases.ts`)
+- `OWN_TPL` 항목을 `{ key, check(value): PhraseError[] }`로 넓힌다(지금 두 칸은 `ok`·`message`를 감싼 `check`, 글·경로 그대로). `takeOwnTpl`이 원본 검사 전에 떼고 돌려주는 값에는 남기는 것은 그대로다.
+- `tsEach`: levelTight와 같은 참거짓 칸(`TPL.tsEach` `켜기·끄기 값을 확인해 주세요.`).
+- `siteWords`: `validateSiteWords(value)`(`validateChartWords`와 같은 꼴). 글은 requirements.md '화면 글' 그대로.
+  1. 배열이 아니면 `TPL.siteWords` 형식 글, 100줄 넘으면 `TPL.siteWords` 100줄 글(줄은 보지 않는다).
+  2. 줄마다(`i`는 0부터): 객체가 아니거나 `codes`·`word`·`site`·`text` 밖 칸이 있으면 `TPL.siteWords.{i}` 형식 글이고 그 줄은 더 보지 않는다.
+  3. `codes`: 배열이 아니거나 비었으면 `.codes` `처방코드를 적어 주세요.`. 코드 가운데 하나라도 문자열이 아니거나 `validCode`(지금 처방코드 모양)가 아니거나 앞뒤 빈칸이 있으면 `.codes` `처방코드 형식을 확인해 주세요.`(한 번).
+  4. `word`: 문자열이 아니거나 빈 글이면 `차트 말을 적어 주세요.`, 30자 넘음·앞뒤 빈칸·제어 글자(`hasControl`)·줄바꿈·탭이면 30자 글.
+  5. `site`: `REGION` 열쇠가 아니면 `부위를 골라 주세요.`(받는 부위는 처방마다 달라 검사가 막지 않는다, 정한 기본값 34).
+  6. `text`: 칸이 있으면 문자열이고 1~30자, 앞뒤 빈칸·제어 글자·줄바꿈·`{`·`}`가 없어야 한다. 아니면 `.text` 글.
+  7. 겹침: (코드 대문자, 말 소문자) 짝을 줄 차례로 모은다. 앞 줄에 같은 짝이 있으면 그 줄 `.word`에 `같은 처방코드에 같은 차트 말이 이미 있어요: {코드} · {말}`(첫 겹친 코드 대문자, 말은 그 줄에 적힌 그대로) 하나.
+- `labels`에 `siteWords: '부위로 알아볼 차트 말'`, `tsEach: '건초내주사 부위마다 한 줄'`. `diffPhrases`는 고치지 않는다(바뀌면 칸 하나 `TPL.siteWords`로 전·후 JSON 줄을 낸다 → 화면 글은 saveDiffRows가 바꾼다, 14-6).
+- 엔진은 `validatePhrases`를 지난 값만 받는다(지금 그대로) → 엔진은 줄 모양을 다시 보지 않는다.
+
+### 14-4. 엔진 (`engine.ts`·`chart.ts`·`index.ts`)
+- `chart.ts`: `wordRe`를 내보낸다(셈은 그대로). `index.ts`: `RG_EN`을 내보낸다(설정 화면의 부위 고르기 글·자리 글, 14-6). `SiteWord`는 `export * from './types'`로 나간다.
+- `createMemoEngine` 안에서 한 번 만든다:
+```ts
+/** 부위로 알아볼 차트 말(REQ-9420): 표 차례 그대로, index = 표의 몇째 줄 */
+const SITE_WORDS = (TPL.siteWords ?? []).map((row, index) => ({ index, codes: new Set(row.codes.map(upper)), re: new RegExp(wordRe(row.word), 'i'), site: row.site, text: row.text }))
+```
+- `pickSites(v, rule, qty)`:
+  1. `rows = SITE_WORDS.filter((row) => row.codes.has(upper(rule.code)) && ok(row.site))`(`ok` = 지금의 부위 열쇠·받는 부위 검사). **`rows`가 비면 아래 2~4를 하지 않고 지금 셈 그대로다**(AC-9420.1·.6, 지금 시험 그대로).
+  2. 조각 부위: `partSites`의 `regionsIn(part)`·`regionsIn(i.t)`를 `regionsAt(value)`로 바꾼다. `regionsAt` = 지금 `regionsIn(value)`가 주는 열쇠(엔진 말이 나온 자리. 덧씌우기 `regionOf`로 나온 하나는 자리 0)에, `rows` 가운데 `row.re`가 맞는 줄의 `row.site`(그 말이 나온 자리)를 더해 자리 차례로 놓고 같은 열쇠는 처음 것만 둔다. 지금 부위를 빼지 않고 더하기만 한다. 손가락 규칙(손가락 말이면 손)은 그 앞에서 지금 그대로다. 찾는 글은 지금과 같은 `i.t`·조각(차트 줄임말·사전을 거친 글)이다.
+  3. 조각(`Piece`)에 그 조각에서 맞은 줄 번호(`hits: number[]`)를 싣는다(줄 부위로 물려받은 `i.rg`·손가락이면 빈 목록). 진단 이름 차례(2)는 줄을 보지 않는다(`hits` 빈 목록, AC-9420.8).
+  4. 부위 글: 부위 `rg`마다 `row` = 고른 차례(`found`) 조각들의 `hits` 가운데 `SITE_WORDS[hit].site === rg`인 가장 작은 번호의 줄. 글 = 손가락 손이면 손가락 이름(지금 그대로) → `row`가 있으면 `row.text ?? RG_EN[rg]` → 없으면 지금처럼 `RG_EN[rg] ?? rg`. 좌우(`sideFor`)·`bare`·셈(both = 2)·`siteLimit` 비교·`[부위 확인]`·`choices`(같은 부위 글)는 지금 그대로다. 같은 부위는 `rgs`가 이미 하나로 모은다(AC-9420.4).
+  5. `SitePick`에 `parts: { text: string; rg: string }[]`를 더한다: 모두 쓴 때는 부위마다(글 차례 = 지금 `units` 차례), `[부위 확인]`이면 빈 목록. 지금 부르는 곳은 이 칸을 보지 않는다.
+- `rxLines` KK062 갈래: `TPL.tsEach === true && site.parts.length > 1`이면 부위마다 한 줄이다: `renderQuantityProcedure(a.name, TPL.ts, { 부위: part.text, 좌우: '', 약제: formatDrugs(slot) }, v.rxQty, fill, a.code, iaSide(), true)`(`manySites` 참 → 수량 both가 붙지 않고, 부위 글의 좌우 하나는 방향 자리로, AC-9401.2), 줄마다 `placeSlot`·`siteLine(줄, [part.rg])`·`procLine(줄, tags)`. 그래서 `rxLines`의 `.map`을 `.flatMap`으로 바꿔 줄을 따로 낸다. 빈칸이 없으므로 `noteHole`은 부르지 않아도 같다. 그 밖(끔·부위 하나·`[부위 확인]`)은 지금 한 줄 그대로다.
+- 다른 부르는 곳(`tsHoleChoices`·`iaLinesOf`·`araEtcLine`·`noteLines`·`siteChoices`)은 고치지 않는다. `pickSites` 안에서 `rule.code`로 줄을 고르므로 저절로 그 처방 줄에만 쓰이고, 후보(`choices`)도 같은 부위 글이다(AC-9420.9).
+- 흉내 판(저장소 밖, `scratchpad/sitewords-exp`)은 4.에서 '글이 있는 첫 줄'을 골랐다. 명세는 '맞은 첫 줄'(그 줄 글이 비면 영어 이름)이다(AC-9420.5, 정한 기본값 37). 그 밖의 흉내 결과는 AC-9420.1~.10의 예와 같다.
+
+### 14-5. 줄을 쓰는 곳·안 쓰는 곳
+| 곳 | 줄 | 까닭 |
+|---|---|---|
+| 건초내주사 KK062 줄(`rxLines` → `pickSites(tsRule)`)과 [부위 확인] 후보(`tsHoleChoices`·`siteChoices`) | 씀(코드 KK062) | 그 처방의 부위 찾기 |
+| IA KK090 줄(`iaLinesOf`)·연골주사 날 일반 IA 줄(`araEtcLine`)과 후보 | 씀(코드 KK090, `iaRule.code`) | 같음 |
+| 틀에 `{부위}`가 든 코드표 처방 줄(`noteLines`, 예 천자 C8140010)과 후보 | 씀(그 코드) | 같음 |
+| 위 줄들의 줄 정보(`lineFacts` ← `siteLine`) | 쓴 부위를 따름 | 그 줄에 쓴 글과 맞게(정한 기본값 39) |
+| 차트 줄 부위 `items[].rg`·조각 부위(`analyze`·`splitProc`) | 안 씀 | 코드 없음 |
+| 부위별 메모 줄(MBB·SNB·CPB 등)·KK062 아닌 처방 더함 줄 `{부위}`(`a.rg`, `siteName`) | 안 씀 | 진료 부위로 만든다 |
+| 연골주사 줄 부위(`cartilageVars` → `siteOf`)·지난 연골주사(`prevCartilage`) | 안 씀 | 코드 부위 찾기가 아님 |
+| 진료 부위(`learnJobs.ts` `visitRegions`)·학습 조건의 진료 부위(`learnContext.regions`·`learnWhenOf`) | 안 씀 | 코드 없음 |
+| 진단 이름 차례(`pickSites` 차례 2)·주상병 부위(`mainRegions`)·지난 메모 부위(`memoLineRegions`)·후보 글 → 부위(`siteHoleChoices`의 `regionOf`) | 안 씀 | 차트 줄이 아님 / Worker 그대로 |
+| [왜 이렇게?](`why.ts`)·점검 규칙 | 안 씀 | 코드 부위 찾기가 아님 |
+
+### 14-6. 설정 화면 (`RulesTab.tsx`·`saveDiffRows.ts`·`HospitalPhrases.tsx`, 시안 `?s=sitewords` 승인 뒤)
+- 켜고 끄기: 'IA·건초내주사 줄에 좌우 넣기' 다음, 레벨 글자 칸 앞에 `CheckField`(이름·작은 글은 '화면 글', `checked = T.tsEach === true`, 오류 `TPL.tsEach`, `withTpl(draft, 'tsEach', on)`). 레벨 글자 칸이 맨 끝인 것은 그대로다(지금 시험 'AC-9402.5'가 본다).
+- 새 묶음 `SiteWords`(같은 파일, `SideByCode`와 같은 표 모양): '부위 영어 표기' 다음, '표기 바꾸기' 앞. `Group title="부위로 알아볼 차트 말" note={작은 글}`.
+  - 줄이 없으면 표를 그리지 않고 `+ 줄 더하기`만. 줄이 있으면 `ds.table.wrap` 안 표 `aria-label="부위로 알아볼 차트 말"`, 머리 `th` 넷 + 화면 읽기만의 `지우기`.
+  - 칸: 처방코드 `<input>`(자리 글 `예 KK062`) · 차트 말 `<input>`(`예 FNB`) · 부위 `<select>`(`부위 고르기` 빈 값 + `REGIONS` 차례 `{ko} ({RG_EN[key]})`) · 메모에 쓸 글 `<input>`(자리 글 `비우면 {RG_EN[site]}`, 부위가 없으면 `비우면 부위 영어 이름`) · `지우기` 단추. 화면 읽기 이름은 '화면 글'의 `{n}번째 줄 …`.
+  - 처방코드 칸: 고치는 동안 친 글을 그 칸 상태로 들고, 바꿀 때마다 `codes = 글.split(/[\s,]+/)`에서 빈 것을 빼고 대문자로. 칸 밖으로 나가면 `codes.join(', ')`로 다시 보인다(줄을 지워 차례가 바뀌어도 글이 섞이지 않게).
+  - 차트 말 칸은 친 글 그대로 `word`(앞뒤 빈칸은 검사가 막는다). 메모에 쓸 글 칸은 비면 `text` 칸을 지우고, 아니면 친 글 그대로.
+  - `+ 줄 더하기` → `[...rows, { codes: [], word: '', site: '' }]`. `지우기` → 그 줄만 빼고, 빈 목록이 되면 `TPL.siteWords` 칸을 지운다.
+  - 오류: 칸마다 `errorOf(errors, 'TPL.siteWords.{i}.codes|word|site|text')`를 칸 아래(`aria-invalid`), `TPL.siteWords`·`TPL.siteWords.{i}`는 표 아래 `ErrorList`.
+- `HospitalPhrases.tsx`: `RULE_KEYS`에 `'siteWords'`·`'tsEach'`(그 오류면 표기 규칙 탭이 열린다, AC-9420.13).
+- `saveDiffRows.ts`: `TPL.siteWords`(또는 그 아래 경로) → `once('siteWords', …)` 한 줄 `부위로 알아볼 차트 말`, 값은 '화면 글' 모양(`regionKo`로 한글 이름), 보이는 값이 같으면 줄 없음. `TPL.tsEach` → levelTight와 같은 갈래(`tightShown`, 이름표는 diffPhrases `labels`).
+- `merge.ts`·`settingsChanged.ts`는 고치지 않는다: TPL은 칸마다 합치고, TPL이 바뀌면 '설정 바뀜'이다(AC-9420.15, 시험만 TASK-16이 더한다).
+
+### 14-7. 결정과 위험
+- 두 줄은 새 칸(tsEach)일 때만이다(정한 기본값 32). 원장은 배포 뒤 줄을 넣고 이 칸도 켜야 원하는 두 줄이 나온다. 켜면 줄이 없는 진료도 부위가 둘이면 나뉜다('Rt wrist TS'·'Lt knee TS').
+- 글이 빈 줄의 이름은 `RG_EN`이다(정한 기본값 33). '부위 영어 표기'를 바꾼 병원(예 무릎을 `KNEE`)도 이 줄들에는 지금처럼 `knee`가 나온다. 바꾸고 싶으면 그 줄의 메모에 쓸 글을 적는다.
+- 줄을 더하면 [부위 확인]이 늘 수 있다(정한 기본값 35). 시안 `?s=sitewords` 예에 그 모습을 그려 승인 때 보인다.
+- 줄 정보가 쓴 부위를 따르므로(정한 기본값 39) 그 줄을 고친 학습·후보의 조건이 줄을 넣기 전과 다를 수 있다(어깨·무릎). 진료 전체 조건(옛 학습)은 그대로다.
+- 꼬리표: 엔진이 부위로 읽지 못하는 글(예 `FNB 쪽`)을 메모에 쓸 글로 적으면 [부위 확인] 후보에 꼬리표가 붙지 않는다. `holeChoices.ts`는 고치지 않는다(범위 밖).
+- 셈: 줄은 엔진마다 정규식을 한 번 만들고, 그 처방 줄이 없으면 지금과 같은 길이다. 100줄 × 그날 차트 줄 몇 개라 느려지지 않는다.
+- 개인정보: 새 칸은 병원 설정 글뿐이다. 차트 글·환자 정보는 서버로 가지 않는다(Worker·메시지 그대로).
