@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ourClinicPhrases, type Phrases } from '@/lib/precheck/memo'
-import { applyLearned, autoLearn, autoTemplate, slotWords, type LearnContext, type Slots } from '@/lib/precheck/memo/learn'
+import { applyLearned, autoLearn, autoTemplate, slotWords, waitKey, type LearnContext, type Slots } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWhen } from '@/lib/precheck/memo/types'
 import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson } from '@/types/precheck'
 import { createPrecheckJobs } from './jobs'
@@ -87,30 +87,37 @@ describe('AC-9301.1 autoLearn: 고친 줄마다 학습을 저절로 만든다', 
     const shown = applyLearned(options.shown ?? ENGINE, rules, CTX, undefined, 'origins')
     return autoLearn({ shown: shown.text, edited, origins: shown.origins, when: options.when ?? WHEN, slotsOf, words: WORDS, phrases: PHRASES, rules, forbidden: options.forbidden ?? ['가상환자01', '900001'] })
   }
-  const NONE = { add: [], update: [], style: [], personal: 0 }
+  const NONE = { seen: [], misses: [], style: [], personal: 0, valueOnly: 0, lines: [] }
 
-  it('AC-9301.1: 바꾼 줄은 줄 바꿈 학습이다: 줄 틀 = 엔진 줄의 틀, 문장 = 새 줄의 그 진료 값을 칸으로, 조건 = 처방 코드 + 부위, 켜짐·남은 확인 3·조건 이름', () => {
+  it('AC-9301.1·AC-9403.1: 바꾼 줄은 줄 바꿈 후보(seen)다: 줄 틀 = 엔진 줄의 틀, 문장 = 새 줄의 그 진료 값을 칸으로, 조건 = 처방 코드 + 부위, 켜짐·남은 확인 3·조건 이름', () => {
     expect(run('◈Rt MBB L4,5 시행 (C-arm guide 하에)\n◈SNB')).toEqual({
       ...NONE,
-      add: [{ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }],
+      seen: [{ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }],
+      lines: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: '◈Rt MBB L4,5 시행 (C-arm guide 하에)' }],
     })
   })
 
   it('AC-9301.1: 더한 줄은 줄 더함(앞 줄 틀 = 앞 엔진 줄의 틀), 뺀 줄은 줄 뺌이다', () => {
-    expect(run('◈Rt MBB L4,5\n◈C-arm guide 하에\n◈SNB').add).toEqual([{ kind: 'add', from: '', to: '◈C-arm guide 하에', after: '{좌우} MBB {레벨}', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }])
-    expect(run('◈Rt MBB L4,5').add).toEqual([{ kind: 'remove', from: 'SNB', to: '', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }])
+    expect(run('◈Rt MBB L4,5\n◈C-arm guide 하에\n◈SNB').seen).toEqual([{ kind: 'add', from: '', to: '◈C-arm guide 하에', after: '{좌우} MBB {레벨}', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }])
+    expect(run('◈Rt MBB L4,5').seen).toEqual([{ kind: 'remove', from: 'SNB', to: '', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }])
   })
 
-  it('AC-9301.1: 이미 학습이 쓴 줄을 다시 고치면 같은 줄 틀·같은 조건의 그 학습 문장을 바꾸고 새로 더하지 않는다', () => {
+  it('AC-9406.1·AC-9403.1: 이미 학습이 쓴 줄을 다시 고치면 그 학습의 잇달아 고침(misses)이고 고친 줄은 후보(seen)다(옛 add·update 칸 없음)', () => {
     const result = run('◈Rt MBB L4,5 시행함\n◈SNB', { rules: [rule({ to: '{좌우} MBB {레벨} 시행' })] })
-    expect(result).toEqual({ ...NONE, update: [{ id: R.id, to: '{좌우} MBB {레벨} 시행함' }] })
+    expect(result).toEqual({
+      ...NONE,
+      seen: [{ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행함', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }],
+      misses: [R.id],
+      lines: [{ kind: 'replace', old: '◈Rt MBB L4,5 시행', new: '◈Rt MBB L4,5 시행함' }],
+    })
+    expect(result).not.toHaveProperty('add')
+    expect(result).not.toHaveProperty('update')
   })
 
-  it('AC-9301.1: 쓴 학습의 조건이 이번 조건과 다르면 바꾸지 않고 새로 더한다', () => {
+  it('AC-9301.1: 쓴 학습의 조건이 이번 조건과 달라도 고친 줄은 이번 조건의 후보다', () => {
     const other = rule({ to: '{좌우} MBB {레벨} 시행', when: { ...WHEN, regions: [] } })
     const result = run('◈Rt MBB L4,5 시행함\n◈SNB', { rules: [other] })
-    expect(result.update).toEqual([])
-    expect(result.add).toEqual([expect.objectContaining({ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행함', when: WHEN })])
+    expect(result.seen).toEqual([expect.objectContaining({ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행함', when: WHEN })])
   })
 
   it('AC-9301.1: 옛 줄에 빈칸 표시([… 확인])가 있던 줄을 채운 고침은 학습하지 않는다', () => {
@@ -119,7 +126,7 @@ describe('AC-9301.1 autoLearn: 고친 줄마다 학습을 저절로 만든다', 
 
   it('AC-9301.1·AC-9303.1: 알아보는 모양 고침(좌우 표기)인 줄은 학습하지 않고 style에 넣는다', () => {
     const result = run('◈우측 MBB L4,5\n◈SNB')
-    expect(result.add).toEqual([])
+    expect(result.seen).toEqual([])
     expect(result.style).toEqual([expect.objectContaining({ field: 'sideStyle', from: 'Rt', to: '우측' })])
   })
 
@@ -135,9 +142,9 @@ describe('AC-9301.1 autoLearn: 고친 줄마다 학습을 저절로 만든다', 
   })
 
   it('AC-9301.5·AC-9316.2: 만든 학습에는 학습 모양 칸뿐이고 환자 값이 없다', () => {
-    const { add } = run('◈Rt MBB L4,5 시행\n◈SNB')
-    expect(Object.keys(add[0]).sort()).toEqual(['after', 'from', 'kind', 'left', 'name', 'on', 'to', 'when'])
-    expect(JSON.stringify(add)).not.toMatch(/가상환자|900001/)
+    const { seen } = run('◈Rt MBB L4,5 시행\n◈SNB')
+    expect(Object.keys(seen[0]).sort()).toEqual(['after', 'from', 'kind', 'left', 'name', 'on', 'to', 'when'])
+    expect(JSON.stringify(seen)).not.toMatch(/가상환자|900001/)
   })
 })
 
@@ -167,23 +174,30 @@ async function stream(made: Pick<Made, 'jobs'>, id: string, text: string) {
 const memosJson = (rows: MemoRowRaw[]) => JSON.stringify({ version: 1, period: DAY, truncated: false, invalidRows: 0, rows } satisfies ClaimMemosJson)
 const storeJson = (work: Partial<StoreMonthJson>) => JSON.stringify({ months: { '2026-10': { drafts: {}, done: {}, journal: {}, ...work } } } satisfies StoreLoadJson)
 
-async function ready(options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string } = {}): Promise<Made> {
+/** 시험의 오늘(한국 날짜). 학습 R(만든 날 2026-11-01)이 90일 쉼(AC-9406.4)에 걸리지 않게 날을 박아 둔다 */
+const TODAY = '2026-11-29'
+async function ready(options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string; today?: string } = {}): Promise<Made> {
   const posts: PrecheckToScreen[] = []
   const sent: PrecheckToPort[] = []
-  const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m) })
+  const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), today: () => options.today ?? TODAY })
   const made = { jobs, posts, sent, asks: 0 }
-  await jobs.fromScreen({ type: 'loadStart', load: 1 } satisfies PrecheckFromScreen)
-  await stream(made, 'month', options.month ?? MEMO_MONTH)
-  await jobs.fromScreen({ type: 'month', id: 'month', load: 1 } satisfies PrecheckFromScreen)
-  await stream(made, 'memos', memosJson([]))
-  await jobs.fromScreen({ type: 'loadPart', part: 'memos', id: 'memos', load: 1 } satisfies PrecheckFromScreen)
-  await stream(made, 'store', storeJson(options.store ?? {}))
-  await jobs.fromScreen({ type: 'loadPart', part: 'store', id: 'store', load: 1 } satisfies PrecheckFromScreen)
-  await jobs.fromScreen({ type: 'check', check: 1, load: 1, visible: DAY, settings: options.settings ?? SETTINGS } satisfies PrecheckFromScreen)
+  await loadAgain(made, 1, options)
+  return made
+}
+/** 같은 Worker로 [자료 불러오기]를 한 번 더(불러오기 번호 load) */
+async function loadAgain(made: Made, load: number, options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string } = {}) {
+  const { jobs, posts, sent } = made
+  await jobs.fromScreen({ type: 'loadStart', load } satisfies PrecheckFromScreen)
+  await stream(made, `month${load}`, options.month ?? MEMO_MONTH)
+  await jobs.fromScreen({ type: 'month', id: `month${load}`, load } satisfies PrecheckFromScreen)
+  await stream(made, `memos${load}`, memosJson([]))
+  await jobs.fromScreen({ type: 'loadPart', part: 'memos', id: `memos${load}`, load } satisfies PrecheckFromScreen)
+  await stream(made, `store${load}`, storeJson(options.store ?? {}))
+  await jobs.fromScreen({ type: 'loadPart', part: 'store', id: `store${load}`, load } satisfies PrecheckFromScreen)
+  await jobs.fromScreen({ type: 'check', check: load, load, visible: DAY, settings: options.settings ?? SETTINGS } satisfies PrecheckFromScreen)
   expect(posts.at(-1)).toMatchObject({ type: 'check', ok: true })
   posts.length = 0
   sent.length = 0
-  return made
 }
 const viewOf = async (made: Made): Promise<MemoScreenView> => {
   const ask = ++made.asks
@@ -195,7 +209,12 @@ const viewOf = async (made: Made): Promise<MemoScreenView> => {
 const rowOf = (view: MemoScreenView, key: string) => view.table.find((row) => row.key === key)!
 const targetOf = (view: MemoScreenView, key: string) => [...view.targets.batch, ...view.targets.left.flatMap((group) => group.rows)].find((row) => row.key === key)!
 const postsOf = <T extends PrecheckToScreen['type']>(made: Made, type: T) => made.posts.filter((m): m is Extract<PrecheckToScreen, { type: T }> => m.type === type)
-const edit = (made: Made, visitKey: string, text: string) => made.jobs.fromScreen({ type: 'editMemo', visitKey, text } satisfies PrecheckFromScreen)
+const edit = (made: Made, visitKey: string, text: string, via?: 'hole' | 'first') => made.jobs.fromScreen({ type: 'editMemo', visitKey, text, ...(via ? { via } : {}) } satisfies PrecheckFromScreen)
+/** 옛 learnAuto 칸(claim-learn useLearned가 아직 읽음): Worker는 늘 비워 보낸다. TASK-7이 새 칸으로 옮기면 타입과 함께 지운다 */
+const LEGACY = { add: [], update: [] }
+/** MBB 줄의 줄 조건(그 줄 처방 코드 + 부위, 그 줄에서 본다, AC-9405.1) */
+const LINE_WHEN: LearnWhen = { ...WHEN, line: true }
+const MBB_SEEN = { kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: LINE_WHEN, on: true, left: 3, name: 'LA358 · 허리' } as const
 const copied = (made: Made, visitKey: string, text: string) => made.jobs.fromScreen({ type: 'memoCopied', visitKey, text } satisfies PrecheckFromScreen)
 const LEARNED_TEXT = '◈Rt MBB L4,5 시행 (C-arm guide 하에)'
 
@@ -262,7 +281,7 @@ describe('AC-9302.1·AC-9302.6 Worker 덧씌우기: 메모 보기에 학습 글�
 })
 
 describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { timeout: 60_000 }, () => {
-  it('AC-9301.1: 고친 글을 저장(store.save)하고 바뀐 줄마다 만든 학습을 learnAuto로 보낸다', async () => {
+  it('AC-9301.1·AC-9403.1·AC-9405.1: 고친 글을 저장(store.save)하고 바뀐 줄마다 후보 재료(seen, 조건 = 그 줄 처방 코드 + 부위·그 줄에서 봄)와 띠 줄 보기(lines)를 learnAuto로 보낸다', async () => {
     const made = await ready()
     await viewOf(made)
     made.posts.length = 0
@@ -272,22 +291,42 @@ describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { 
       {
         type: 'learnAuto',
         visitKey: M73,
-        add: [{ kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: WHEN, on: true, left: 3, name: 'LA358 · 허리' }],
-        update: [],
+        ...LEGACY,
+        now: false,
+        seen: [MBB_SEEN],
+        misses: [],
+        sameVisit: [],
         style: [],
         personal: 0,
+        valueOnly: 0,
+        lines: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: LEARNED_TEXT }],
       },
     ])
-    expect(JSON.stringify(postsOf(made, 'learnAuto'))).not.toMatch(/가상환자|9\d{5}/)
+    // 띠 줄 보기(lines)는 화면에만 두는 그 진료 글이라 빼고 본다(저장 재료인 seen·misses·sameVisit에 환자 값이 없다)
+    expect(JSON.stringify(postsOf(made, 'learnAuto').map((m) => ({ ...m, lines: [] })))).not.toMatch(/가상환자|9\d{5}/)
   })
 
-  it('AC-9301.1: 학습이 쓴 줄을 다시 고치면 그 학습 바꾸기(update)이고, 그 진료에 쓰인 학습은 learnUsed edited로 알린다', async () => {
+  it('AC-9406.1·AC-9407.2: 학습이 쓴 줄을 다시 고치면 그 학습의 잇달아 고침(misses)이고 고친 줄은 후보(seen)다. 고칠 때 learnUsed는 보내지 않는다', async () => {
     const made = await ready({ settings: withLearned([R]) })
     expect(rowOf(await viewOf(made), M41).text).toBe(LEARNED_TEXT)
     made.posts.length = 0
     await edit(made, M41, '◈Rt MBB L4,5 시행')
-    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'edited' }])
-    expect(postsOf(made, 'learnAuto')).toEqual([{ type: 'learnAuto', visitKey: M41, add: [], update: [{ id: R.id, to: '{좌우} MBB {레벨} 시행' }], style: [], personal: 0 }])
+    expect(postsOf(made, 'learnUsed')).toEqual([])
+    expect(postsOf(made, 'learnAuto')).toEqual([
+      {
+        type: 'learnAuto',
+        visitKey: M41,
+        ...LEGACY,
+        now: false,
+        seen: [{ ...MBB_SEEN, to: '{좌우} MBB {레벨} 시행' }],
+        misses: [R.id],
+        sameVisit: [],
+        style: [],
+        personal: 0,
+        valueOnly: 0,
+        lines: [{ kind: 'replace', old: LEARNED_TEXT, new: '◈Rt MBB L4,5 시행' }],
+      },
+    ])
   })
 
   it('AC-9301.1: 빈칸만 채운 고침·앞뒤 빈칸만 다른 고침이면 learnAuto가 없다(고친 글은 그대로 저장)', async () => {
@@ -304,7 +343,7 @@ describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { 
     const made = await ready()
     await viewOf(made)
     await edit(made, M73, `◈Rt MBB L4,5\n◈보호자 ${['010', '1234', '5678'].join('-')}`)
-    expect(postsOf(made, 'learnAuto')).toEqual([{ type: 'learnAuto', visitKey: M73, add: [], update: [], style: [], personal: 1 }])
+    expect(postsOf(made, 'learnAuto')).toEqual([{ type: 'learnAuto', visitKey: M73, ...LEGACY, now: false, seen: [], misses: [], sameVisit: [], style: [], personal: 1, valueOnly: 0, lines: [] }])
   })
 })
 
@@ -329,7 +368,7 @@ describe('AC-9301.2 learnDraft: [조건 바꾸기]의 학습 창 재료', { time
       type: 'learnDraft',
       visitKey: M73,
       ok: true,
-      diffs: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: LEARNED_TEXT, before: '', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', update: null, skip: null, style: null }],
+      diffs: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: LEARNED_TEXT, before: '', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', update: null, skip: null, style: null, miss: null }],
       codes: ['LA358'],
       withCodes: [],
       regions: ['lumbar'],
@@ -368,7 +407,7 @@ describe('AC-9302.7 learnUsed: 학습이 쓰인 메모를 끝내면 done', { tim
     expect(postsOf(made, 'learnUsed')).toEqual([])
   })
 
-  it('AC-9302.7: 비트 입력이 완료로 끝난 진료마다 쓰인 학습을 한 번에 done으로 알린다(같은 학습은 진료 수만큼)', async () => {
+  it('AC-9302.7·AC-9407.1: 비트 입력이 완료로 끝난 진료들의 지킨 학습을 한 번에 done으로 알린다(같은 학습은 여러 명이어도 하나)', async () => {
     const made = await ready({ settings: withLearned([R]) })
     await viewOf(made)
     await made.jobs.fromScreen({ type: 'buildInputBatch', run: 1, what: 'selection', selection: SELECT } satisfies PrecheckFromScreen)
@@ -379,7 +418,172 @@ describe('AC-9302.7 learnUsed: 학습이 쓰인 메모를 끝내면 done', { tim
     made.posts.length = 0
     await made.jobs.fromPort({ type: 'sent', ticket: send.ticket, ok: true, id, count: 1 })
     expect(postsOf(made, 'inputDone')).toHaveLength(1)
-    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id, R.id], how: 'done' }])
+    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'done' }])
+  })
+})
+
+// ── claim-memo-tune TASK-5: 학습 잇기·같은 진료 가리기·끝낼 때 지킨 학습·학습 조용히 바꾸기(design.md 6-2) ──────────
+
+describe('AC-9403.3·AC-9403.7·AC-9404.6 editMemo via와 같은 진료 가리기', { timeout: 60_000 }, () => {
+  const autos = (made: Made) => postsOf(made, 'learnAuto')
+
+  it('AC-9403.3: 이 불러오기에서 진료 A가 만든 후보 열쇠를 A가 또 같은 고침으로 저장하면 sameVisit에 싣는다. 다른 진료의 같은 고침은 싣지 않는다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    await edit(made, M73, '◈Rt MBB L4,5')
+    await edit(made, M73, LEARNED_TEXT)
+    await edit(made, M41, LEARNED_TEXT)
+    const sent = autos(made)
+    expect(sent.map((m) => [m.visitKey, m.seen, m.sameVisit])).toEqual([
+      [M73, [MBB_SEEN], []],
+      [M73, [MBB_SEEN], [waitKey(MBB_SEEN)]],
+      [M41, [MBB_SEEN], []],
+    ])
+  })
+
+  it('AC-9403.3: 새 [자료 불러오기](loadStart)는 같은 진료 기록을 지운다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    await loadAgain(made, 2)
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    expect(autos(made).map((m) => m.sameVisit)).toEqual([[]])
+  })
+
+  it('AC-9403.7: 처음 학습 [고치기](via first)는 now 참이고 같은 진료 기록에 남기지 않는다(바로 학습이라 후보가 없다)', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT, 'first')
+    await edit(made, M73, '◈Rt MBB L4,5')
+    await edit(made, M73, LEARNED_TEXT)
+    expect(autos(made).map((m) => [m.now, m.seen?.length, m.sameVisit])).toEqual([
+      [true, 1, []],
+      [false, 1, []],
+    ])
+  })
+
+  it('AC-9404.6: 빈칸 단추로 채운 고침(via hole)은 저장만 하고 후보·학습·잇달아 고침을 셈하지 않는다', async () => {
+    const made = await ready({ settings: withLearned([R]) })
+    await viewOf(made)
+    made.sent.length = 0
+    await edit(made, M41, '◈Rt MBB L4,5 시행', 'hole')
+    await edit(made, M73, '◈Lt MBB L4,5 경과(가상)', 'hole')
+    expect(made.sent.filter((m) => m.cmd === 'store.save')).toHaveLength(2)
+    expect(autos(made)).toEqual([])
+    expect(postsOf(made, 'learnUsed')).toEqual([])
+    expect(rowOf(await viewOf(made), M41).text).toBe('◈Rt MBB L4,5 시행')
+  })
+})
+
+describe('AC-9406.1 잇달아 고침은 이 불러오기에서 같은 진료 한 번', { timeout: 60_000 }, () => {
+  it('AC-9406.1: 같은 진료가 같은 학습 줄을 또 고치면 misses에 다시 싣지 않고, 다른 진료의 고침은 싣는다', async () => {
+    const made = await ready({ settings: withLearned([R]) })
+    await viewOf(made)
+    await edit(made, M41, '◈Rt MBB L4,5 시행')
+    await edit(made, M41, LEARNED_TEXT)
+    await edit(made, M41, '◈Rt MBB L4,5 시행')
+    await edit(made, M73, '◈Rt MBB L4,5 시행')
+    expect(postsOf(made, 'learnAuto').map((m) => [m.visitKey, m.misses])).toEqual([
+      [M41, [R.id]],
+      [M41, []],
+      [M73, [R.id]],
+    ])
+  })
+})
+
+describe('AC-9406.2·AC-9407.2 끝낼 때 지킨 학습(learnUsed)', { timeout: 60_000 }, () => {
+  it('AC-9407.2: 학습 줄은 그대로 두고 다른 줄만 고쳐 저장하면 잇달아 고침이 없고, 그 메모를 [복사(완료)]로 끝내면 그 학습을 지킨 학습으로 보낸다', async () => {
+    const made = await ready({ settings: withLearned([R]) })
+    await viewOf(made)
+    const text = `${LEARNED_TEXT}\n◈경과 관찰(가상)`
+    await edit(made, M41, text)
+    expect(postsOf(made, 'learnAuto').map((m) => m.misses)).toEqual([[]])
+    expect(postsOf(made, 'learnUsed')).toEqual([])
+    await copied(made, M41, text)
+    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'done' }])
+  })
+
+  it('AC-9406.2: 학습 줄을 학습 문장과 다르게 고친 메모를 끝내면 지킨 학습이 없다', async () => {
+    const made = await ready({ settings: withLearned([R]) })
+    await viewOf(made)
+    await edit(made, M41, '◈Rt MBB L4,5 시행')
+    made.posts.length = 0
+    await copied(made, M41, '◈Rt MBB L4,5 시행')
+    expect(postsOf(made, 'learnUsed')).toEqual([])
+  })
+})
+
+describe('AC-9405.2·AC-9406.4 덧씌우기에 줄 정보와 오늘', { timeout: 60_000 }, () => {
+  /** m41(차트 900010)에 무릎 IA(KK090)를 더한다: 처방 LA358·KK090, 부위 허리·무릎 */
+  const TWO_LINES = monthWith((raw) => {
+    const base = raw.s83.find((row) => row['내원번호'] === M41)!
+    raw.s83.push({ ...base, 증상: 'Rt knee IA' })
+    const s47 = raw.s47 as Record<string, string>[]
+    s47.push({ 처방코드: 'KK090', 처방명칭: 'KK090', 차트번호: '900010', 처방일자: '20261012', 급여구분: '급여', 수량: '1' })
+    for (const row of raw.history) if (row.v === M41) row.c = ['LA358', 'KK090']
+    const counts = raw.counts as Record<string, number>
+    counts.s83 = raw.s83.length
+    counts.s47 = s47.length
+  })
+
+  it('AC-9405.2: 줄 조건 학습은 그 줄의 처방 코드·부위로 본다(같은 진료에 KK090·무릎이 있어도 MBB 줄에는 KK090 조건 학습을 쓰지 않는다)', async () => {
+    const onMbb = rule({ when: LINE_WHEN })
+    const onKnee = rule({ id: 'l0000a002', to: '{좌우} MBB {레벨} 무릎 조건(가상)', when: { codes: ['KK090'], regions: ['knee'], chartWords: [], withCodes: [], doctors: [], line: true } })
+    const right = rowOf(await viewOf(await ready({ settings: withLearned([onMbb]), month: TWO_LINES })), M41)
+    expect(right.text.split('\n')[0]).toBe(LEARNED_TEXT)
+    const wrong = rowOf(await viewOf(await ready({ settings: withLearned([onKnee]), month: TWO_LINES })), M41)
+    expect(wrong.text.split('\n')[0]).toBe('◈Rt MBB L4,5')
+    expect(wrong).not.toHaveProperty('learned')
+  })
+
+  it('AC-9405.1: 처방 LA358·KK090, 부위 허리·무릎인 진료에서 MBB 줄을 고치면 조건은 그 줄의 LA358 + 허리뿐이다', async () => {
+    const made = await ready({ month: TWO_LINES })
+    const engine = rowOf(await viewOf(made), M41).text
+    await edit(made, M41, engine.replace('◈Rt MBB L4,5', LEARNED_TEXT))
+    expect(postsOf(made, 'learnAuto').map((m) => m.seen)).toEqual([[MBB_SEEN]])
+  })
+
+  it('AC-9406.4: 마지막 쓴 날(없으면 만든 날)이 오늘보다 90일 넘게 전인 학습은 메모에 쓰지 않는다', async () => {
+    const old = rule({ made: '2026-08-01' })
+    expect(rowOf(await viewOf(await ready({ settings: withLearned([old]), today: '2026-10-30' })), M41).text).toBe(LEARNED_TEXT)
+    expect(rowOf(await viewOf(await ready({ settings: withLearned([old]), today: '2026-11-29' })), M41).text).toBe('◈Rt MBB L4,5')
+    expect(rowOf(await viewOf(await ready({ settings: withLearned([{ ...old, used: '2026-11-20' }]), today: '2026-11-29' })), M41).text).toBe(LEARNED_TEXT)
+  })
+})
+
+describe('AC-9409.1 learnRules: 학습·후보만 바뀌면 다시 점검하지 않고 다음 메모부터 쓴다', { timeout: 60_000 }, () => {
+  const rules = (made: Made, learned: LearnRule[]) => made.jobs.fromScreen({ type: 'learnRules', learned, learnWait: [] } satisfies PrecheckFromScreen)
+
+  it('AC-9409.1: 새 학습 목록을 받으면 다음 메모 보기부터 학습을 쓰고, 점검 답(check)은 다시 보내지 않는다', async () => {
+    const made = await ready()
+    expect(rowOf(await viewOf(made), M41).text).toBe('◈Rt MBB L4,5')
+    made.posts.length = 0
+    await rules(made, [R])
+    expect(postsOf(made, 'check')).toEqual([])
+    const view = await viewOf(made)
+    expect(rowOf(view, M41).text).toBe(LEARNED_TEXT)
+    expect(rowOf(view, M41).learned).toEqual([{ id: R.id, name: R.name, left: 3 }])
+    await rules(made, [])
+    expect(rowOf(await viewOf(made), M41).text).toBe('◈Rt MBB L4,5')
+  })
+
+  it('AC-9409.1: 완료한 진료는 그대로이고, 모양이 틀린 목록은 버린다', async () => {
+    const made = await ready({ store: { done: { [M73]: true } } })
+    await rules(made, [R])
+    const view = await viewOf(made)
+    expect(rowOf(view, M73).text).toBe('◈Rt MBB L4,5')
+    expect(rowOf(view, M41).text).toBe(LEARNED_TEXT)
+    await made.jobs.fromScreen({ type: 'learnRules', learned: [{ ...R, kind: 'nope' }], learnWait: [] } as unknown as PrecheckFromScreen)
+    expect(rowOf(await viewOf(made), M41).text).toBe(LEARNED_TEXT)
+  })
+
+  it('AC-9409.1: 점검 전(병원 문구 없음)이면 아무것도 하지 않는다', async () => {
+    const posts: PrecheckToScreen[] = []
+    const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables })
+    await jobs.fromScreen({ type: 'learnRules', learned: [R], learnWait: [] } satisfies PrecheckFromScreen)
+    expect(posts).toEqual([])
   })
 })
 
@@ -470,5 +674,170 @@ describe('AC-9318.1·AC-9318.2 handStats: 손 간 정도', { timeout: 60_000 }, 
     expect((await viewOf(made)).handStats).toEqual(before)
     await edit(made, M73, '◈Rt MBB L4,5 시행')
     expect((await viewOf(made)).handStats).toEqual({ need: before.need, learned: before.learned - 1, edited: 1 })
+  })
+})
+
+// ── claim-memo-tune TASK-5: 지난 메모로 채운 줄·빈칸 단추 재료·약 넣기·빼기(design.md 6-1·6-3·6-4) ──────────
+
+type Raw = { s83: Record<string, string>[]; history: Record<string, unknown>[] } & Record<string, unknown>
+const countsOf = (raw: Raw) => raw.counts as Record<string, number>
+/** 그 진료의 주상병 한 줄(가짜 상병) */
+const mainDx = (raw: Raw, visitKey: string, code: string, name: string) => {
+  const chart = raw.s83.find((row) => row['내원번호'] === visitKey)!['차트번호']
+  const s83d = raw.s83d as Record<string, string>[]
+  s83d.push({ 내원번호: visitKey, 차트번호: chart, 상병청구코드: code, 상병명칭: name, 주상병여부: '주상병', 산정특례기호: '', 과목코드: 'OS', 진단일자: '20261012' })
+  countsOf(raw).s83d = s83d.length
+}
+/** 그 차트의 지난 비트 메모 한 날(12개월 이력) */
+const pastMemo = (raw: Raw, chart: string, date: string, codes: string[], memo: string) => {
+  raw.history.push({ v: `h${raw.history.length}`, p: chart, d: date, c: codes, m: memo })
+  countsOf(raw).history = raw.history.length
+}
+/** m06(차트 900021)을 건초내주사(KK062) 1개와 세 부위 증상으로: [부위 확인] 후보 shoulder·knee·wrist(jobs.test.ts AC-9307.2와 같은 달) */
+const tsMonth = (raw: Raw) => {
+  const base = raw.s83.find((row) => row['내원번호'] === 'm06')!
+  raw.s83 = [...raw.s83.filter((row) => row['내원번호'] !== 'm06'), ...['Rt shoulder pain', 'Lt knee pain', 'Rt wrist pain'].map((증상) => ({ ...base, 증상 }))]
+  countsOf(raw).s83 = raw.s83.length
+  for (const row of raw.s47 as Record<string, string>[]) if (row['차트번호'] === '900021' && row['처방일자'] === '20261012') Object.assign(row, { 처방코드: 'KK062', 처방명칭: 'KK062', 수량: '1' })
+  for (const row of raw.history) if (row.v === 'm06') row.c = ['KK062']
+}
+const ARA_HOLE = '◈양측 슬관절 강내 연골주사 [회차 확인]'
+
+describe('AC-9410.5·AC-9410.6 지난 메모로 채운 줄(prevFill)', { timeout: 60_000 }, () => {
+  it('AC-9410.5: 30일 안 지난 메모로 연골주사 회차를 채운 진료는 메모 보기에 prevFill {줄 글, 날짜, 채운 칸}을 싣는다. 채우지 않은 진료는 칸이 없다', async () => {
+    const month = monthWith((raw) => pastMemo(raw, '900042', '2026-09-20', ['KK090', 'A49'], '◈양측 슬관절 강내 연골주사 2회차'))
+    const filled = rowOf(await viewOf(await ready({ month })), 'm21')
+    expect(filled.text).toBe('◈양측 슬관절 강내 연골주사 3회차')
+    expect(filled.prevFill).toEqual([{ line: '◈양측 슬관절 강내 연골주사 3회차', date: '2026-09-20', fields: ['회차'] }])
+    const plain = rowOf(await viewOf(await ready()), 'm21')
+    expect(plain.text).toBe(ARA_HOLE)
+    expect(plain).not.toHaveProperty('prevFill')
+  })
+
+  it('AC-9410.6: 지난 메모는 불러온 12개월 이력만 쓰고 도우미·서버로 아무것도 보내지 않으며, 화면에는 지난 메모 글 대신 날짜 꼬리표만 간다', async () => {
+    const month = monthWith((raw) => {
+      tsMonth(raw)
+      pastMemo(raw, '900021', '2026-09-20', ['KK062'], '◈Lt knee 건초내주사 시행 가상지난메모')
+    })
+    const made = await ready({ month })
+    const row = rowOf(await viewOf(made), 'm06')
+    expect(row.holeChoices?.[0].hints).toContain('지난 메모(09-20)')
+    expect(made.sent).toEqual([])
+    expect(JSON.stringify(made.posts)).not.toContain('가상지난메모')
+  })
+})
+
+describe('AC-9411.1~AC-9411.4 [부위 확인] 후보 차례와 꼬리표', { timeout: 60_000 }, () => {
+  it('AC-9411.1·AC-9411.2·AC-9411.4: 주상병 부위 → 같은 코드 60일 안 지난 메모 그 시술 줄 부위 → 나머지 차례이고 꼬리표가 붙는다. 메모 글은 [부위 확인] 그대로다', async () => {
+    const month = monthWith((raw) => {
+      tsMonth(raw)
+      // M65(건초염)가 아닌 주상병: 엔진 [부위 확인] 차례(design.md 9-1절)가 상병 부위를 읽지 않아 빈칸이 남는다
+      mainDx(raw, 'm06', 'M2533', '손목 관절통(가상)')
+      pastMemo(raw, '900021', '2026-09-20', ['KK062'], '◈Lt knee 건초내주사 시행')
+      pastMemo(raw, '900021', '2026-10-01', ['LA358'], '◈Rt shoulder MBB(가상)')
+    })
+    const row = rowOf(await viewOf(await ready({ month })), 'm06')
+    expect(row.text).toContain('[부위 확인]')
+    expect(row.holeChoices).toEqual([{ hole: '[부위 확인]', choices: ['wrist', 'knee', 'shoulder'], hints: ['주상병', '지난 메모(09-20)', null] }])
+  })
+
+  it('AC-9411.1: 주상병·지난 메모가 없으면 지금 차례 그대로이고 꼬리표 칸이 없다', async () => {
+    const row = rowOf(await viewOf(await ready({ month: monthWith(tsMonth) })), 'm06')
+    expect(row.holeChoices).toEqual([{ hole: '[부위 확인]', choices: ['shoulder', 'knee', 'wrist'] }])
+  })
+
+  it('AC-9411.3: 후보가 없던 [부위 확인]은 그 처방이 받는 주상병 부위 하나(꼬리표 주상병)를 준다. 받지 않는 부위면 후보가 없다', async () => {
+    const knee = rowOf(await viewOf(await ready({ month: monthWith((raw) => mainDx(raw, 'm53', 'M1706', '무릎의 원발성 관절증')) })), 'm53')
+    expect(knee.text).toBe('◈IA injection of - [부위 확인]')
+    expect(knee.holeChoices).toEqual([{ hole: '[부위 확인]', choices: ['knee'], hints: ['주상병'] }])
+    const back = rowOf(await viewOf(await ready({ month: monthWith((raw) => mainDx(raw, 'm53', 'M5456', '요통, 요추부(가상)')) })), 'm53')
+    expect(back.holeChoices).toEqual([{ hole: '[부위 확인]', choices: [] }])
+  })
+})
+
+describe('AC-9412.1·AC-9412.2 [회차 확인]·[레벨 확인] 단추', { timeout: 60_000 }, () => {
+  it('AC-9412.1: 60일 안 지난 메모의 연골주사 회차가 있으면 맨 앞에 다음 회차(꼬리표), 그 뒤 1~5회차. 틀이 {회차}회차라 단추 글에 회차가 붙는다', async () => {
+    const month = monthWith((raw) => pastMemo(raw, '900042', '2026-08-20', ['KK090', 'A49'], '◈양측 슬관절 강내 연골주사 2회차'))
+    const row = rowOf(await viewOf(await ready({ month })), 'm21')
+    expect(row.text).toBe(ARA_HOLE)
+    expect(row.holeChoices).toEqual([{ hole: '[회차 확인]', choices: ['3회차', '1회차', '2회차', '4회차', '5회차'], hints: ['지난 메모(08-20) 다음', null, null, null, null] }])
+    expect(rowOf(await viewOf(await ready()), 'm21').holeChoices).toEqual([{ hole: '[회차 확인]', choices: ['1회차', '2회차', '3회차', '4회차', '5회차'] }])
+  })
+
+  it('AC-9412.2: [레벨 확인]은 그날 차트 줄의 레벨을 빈칸 자리 모양으로 준다(틀에 척추 글자가 있으면 숫자 쪽만)', async () => {
+    const month = monthWith((raw) => {
+      const base = raw.s83.find((row) => row['내원번호'] === 'm58')!
+      raw.s83 = [...raw.s83.filter((row) => row['내원번호'] !== 'm58'), ...['MRI: C5-6, C6-7 HIVD', 'MBB pain Rt'].map((증상) => ({ ...base, 증상 }))]
+      countsOf(raw).s83 = raw.s83.length
+    })
+    const withTemplate = (main: string): CheckSettings => {
+      const phrases = ourClinicPhrases()
+      phrases.TPL = { ...phrases.TPL, main, mainCentral: main, mainPeripheral: main }
+      return { ...SETTINGS, phrases }
+    }
+    const loose = rowOf(await viewOf(await ready({ month, settings: withTemplate('{시술} {레벨} {좌우}') })), 'm58')
+    expect(loose.text).toContain('[레벨 확인]')
+    expect(loose.holeChoices).toEqual([{ hole: '[레벨 확인]', choices: ['C5-6', 'C6-7'] }])
+    const tight = rowOf(await viewOf(await ready({ month, settings: withTemplate('{시술} C{레벨} {좌우}') })), 'm58')
+    expect(tight.text).toContain('C[레벨 확인]')
+    expect(tight.holeChoices).toEqual([{ hole: '[레벨 확인]', choices: ['5-6', '6-7'] }])
+  })
+})
+
+describe('AC-9413.1~AC-9413.3 [약 확인] 넣기·빼기(drugHole)', { timeout: 60_000 }, () => {
+  const K03 = 'k03'
+  const K03_TEXT = '◈FNB\n◈SNB\n[약 확인: 트리암]'
+  const PROCS = [
+    { key: 'LA274', name: 'FNB' },
+    { key: 'LA272', name: 'SNB' },
+    { key: 'KK090', name: 'IA' },
+  ]
+  const DRAFTED = { drafts: { [K03]: `${K03_TEXT}\n◈사람이 더한 줄(가상)` } }
+  const drugHole = (made: Made, use: 'include' | 'exclude', procs: string[], drug = '트리암', visitKey = K03) => made.jobs.fromScreen({ type: 'drugHole', visitKey, drug, use, procs } satisfies PrecheckFromScreen)
+
+  it('AC-9413.1: 고치지 않은 메모의 [약 확인: 이름]은 빈칸이고 후보 칸에 약 이름과 그날 시술(코드·이름)이 있다. 사람이 고친 글이면 drug 칸이 없다', async () => {
+    const view = await viewOf(await ready())
+    expect(rowOf(view, K03).text).toBe(K03_TEXT)
+    expect(rowOf(view, K03).holes).toBe(1)
+    expect(rowOf(view, K03).holeChoices).toEqual([{ hole: '[약 확인: 트리암]', choices: [], drug: { name: '트리암', procs: PROCS } }])
+    const drafted = rowOf(await viewOf(await ready({ store: DRAFTED })), K03)
+    expect(drafted.holeChoices).toEqual([{ hole: '[약 확인: 트리암]', choices: [] }])
+  })
+
+  it('AC-9413.2: [FNB에 넣기]는 이 메모만 그 약을 FNB 줄 약 자리에 넣어 다시 만든 글로 저장하고(빈칸 단추와 같은 길) 약 앞으로도 물음 재료를 보낸다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await drugHole(made, 'include', ['LA274'])
+    expect(postsOf(made, 'drugHole')).toEqual([{ type: 'drugHole', visitKey: K03, ok: true, ask: { drug: '트리암', use: 'include', procs: [PROCS[0]] } }])
+    expect(made.sent.filter((m) => m.cmd === 'store.save')).toHaveLength(1)
+    expect(postsOf(made, 'learnAuto')).toEqual([])
+    const view = await viewOf(made)
+    expect(rowOf(view, K03).text).toBe('◈FNB(트리암)\n◈SNB')
+    expect(rowOf(view, K03)).not.toHaveProperty('holes')
+    // 다른 진료의 약 규칙은 바뀌지 않는다
+    expect(rowOf(view, 'm22').text).toBe('◈IA injection of - shoulder(triam)')
+  })
+
+  it('AC-9413.3: [빼기]는 이 메모만 그날 모든 시술에서 그 약을 빼고 다시 만든 글로 저장하고 물음 재료(빼기, 모든 시술)를 보낸다', async () => {
+    const made = await ready()
+    await viewOf(made)
+    await drugHole(made, 'exclude', [])
+    expect(postsOf(made, 'drugHole')).toEqual([{ type: 'drugHole', visitKey: K03, ok: true, ask: { drug: '트리암', use: 'exclude', procs: PROCS } }])
+    expect(rowOf(await viewOf(made), K03).text).toBe('◈FNB\n◈SNB')
+  })
+
+  it('AC-9413.1: 사람이 고친 글·없는 진료·그 글에 없는 약·시술이 여럿인데 고른 시술이 없는 넣기는 ok 거짓이고 저장하지 않는다', async () => {
+    const drafted = await ready({ store: DRAFTED })
+    await viewOf(drafted)
+    await drugHole(drafted, 'include', ['LA274'])
+    expect(postsOf(drafted, 'drugHole')).toEqual([{ type: 'drugHole', visitKey: K03, ok: false }])
+    const made = await ready()
+    await viewOf(made)
+    await drugHole(made, 'include', ['LA274'], '트리암', 'no-such-visit')
+    await drugHole(made, 'include', ['LA274'], '덱사')
+    await drugHole(made, 'include', [])
+    expect(postsOf(made, 'drugHole').map((m) => m.ok)).toEqual([false, false, false])
+    expect(made.sent.filter((m) => m.cmd === 'store.save')).toEqual([])
+    expect(rowOf(await viewOf(made), K03).text).toBe(K03_TEXT)
   })
 })

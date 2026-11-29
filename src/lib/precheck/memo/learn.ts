@@ -2,7 +2,7 @@ import { diffDays, isYmd } from '@/lib/analytics/dates'
 import { REGION, RG_EN, SIDE_STYLES, reEsc } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
 import { LEARN_KINDS_MAX, LEARN_MAX, LEARN_WAIT_MAX, PHRASES_MAX_CHARS } from './phrases'
-import type { LearnKind, LearnRule, LearnWhen, LineFact, Phrases, PhraseTemplates } from './types'
+import type { LearnKind, LearnRule, LearnWait, LearnWhen, LineFact, Phrases, PhraseTemplates } from './types'
 
 // 청구 메모 학습(specs/claim-learn design.md 2~5절, specs/claim-memo-tune design.md 4절). 순수 함수만 있다 [환자 자료 구역]
 // 학습은 엔진 글(createMemoEngine().fullText) 위에 덧씌운다: 엔진은 바꾸지 않아 학습이 없으면 메모 글은 한 글자도 같다.
@@ -485,8 +485,11 @@ const REGION_SHORT: Readonly<Record<string, string>> = { shoulder: '어깨', cer
 export const regionLabel = (key: string): string => REGION_SHORT[key] ?? key
 const NAME_MAX = 40
 const LINE_MAX = 300
-/** 빈칸 표시 [… 확인](AC-9301.1·AC-9307.1). 빈칸 수(holeCount)는 화면·Worker의 빈칸 단추와 같은 이 모양으로 센다 */
-const HOLE = /\[[^\]]*확인\]/
+/**
+ * 빈칸 표시 [… 확인](AC-9301.1·AC-9307.1)과 약 빈칸 [약 확인: 이름](claim-memo-tune AC-9413.1). 빈칸 수(holeCount)·Worker 빈칸 단추(holeChoices)·화면 빈칸 단추는
+ * 모두 이 모양으로 글 차례대로 센다. [코드 확인: 이름]은 단추가 없어 빈칸이 아니다
+ */
+export const HOLE = /\[[^\]]*확인\]|\[약 확인: [^\]\n]+\]/
 /** 학습하지 않는 빈칸 표시 줄: [… 확인]과 [약 확인: 이름]·[코드 확인: 이름]처럼 확인 뒤에 글이 있는 것(엔진 unfinished와 같은 넓이, claim-memo-tune AC-9404.4) */
 const HOLE_LINE = /\[[^\]\n]*확인[^\]\n]*\]/
 
@@ -505,6 +508,17 @@ export function sameWhen(a: LearnWhen, b: LearnWhen): boolean {
   return (
     same(a.codes, b.codes, true) && same(a.withCodes, b.withCodes, true) && same(a.regions, b.regions) && same(a.chartWords, b.chartWords) && same(a.doctors, b.doctors) && !a.line === !b.line
   )
+}
+
+/**
+ * 같은 고침 열쇠(claim-memo-tune AC-9403.2·AC-9403.3, design.md 5-1): 할 일·줄 틀·앞 줄 틀·조건 + 새 문장. 조건은 칸마다 같은 글 모음(차례·겹침 무시, 처방 코드는 대소문자 무시)과 그 줄에서 보는가.
+ * 저장 쪽 lib/storage/claimSettings.ts waitKey와 한 글자도 같은 셈이다(Worker는 lib/storage를 부를 수 없어 따로 둔다, guardrails.test.ts가 맞춘다). 같은 진료 가리기(sameVisit)가 이 열쇠다
+ */
+export function waitKey(rule: Pick<LearnWait, 'kind' | 'from' | 'after' | 'to' | 'when'>): string {
+  const when = rule.when
+  const set = (list: readonly string[], fold = false) => [...new Set(list.map((item) => (fold ? item.toUpperCase() : item)))].sort()
+  const whenKey = JSON.stringify([set(when.codes, true), set(when.withCodes, true), set(when.regions), set(when.chartWords), set(when.doctors), when.line === true])
+  return JSON.stringify([JSON.stringify([rule.kind, rule.from, rule.after, whenKey]), rule.to])
 }
 
 /** 줄의 바뀌는 칸 값: 줄 앞 표시를 뗀 몸에서 처음 나온 레벨·좌우·부위 글자(저절로 학습의 slotsOf) */
@@ -678,10 +692,9 @@ function lineWhen(base: string, input: AutoLearnInput): LearnWhen {
 export type LearnLine = { kind: LearnKind; old: string; new: string }
 /**
  * 저절로 학습 결과(claim-memo-tune design.md 4-2). seen = 후보로 볼 줄 고침(번호·날짜 없음, 저장 쪽이 후보·승격을 정한다), misses = 잇달아 고침이 느는 학습(겹침 없음),
- * style = 모양 고침 물음, personal = 개인정보라 학습하지 않은 줄 수, valueOnly = 값만·두 값·약 넣음으로 학습하지 않은 줄 수, lines = seen마다 띠 '줄 보기'.
- * add·update는 지금 Worker·화면(claim-learn)이 읽는 옛 칸이다: add = seen과 같고 update는 늘 비었다. Worker·화면이 새 칸으로 옮기면 지운다
+ * style = 모양 고침 물음, personal = 개인정보라 학습하지 않은 줄 수, valueOnly = 값만·두 값·약 넣음으로 학습하지 않은 줄 수, lines = seen마다 띠 '줄 보기'
  */
-export type AutoLearn = { seen: AutoRule[]; misses: string[]; style: StyleChange[]; personal: number; valueOnly: number; lines: LearnLine[]; add: AutoRule[]; update: { id: string; to: string }[] }
+export type AutoLearn = { seen: AutoRule[]; misses: string[]; style: StyleChange[]; personal: number; valueOnly: number; lines: LearnLine[] }
 
 /**
  * 저절로 학습(design.md 5-1절, AC-9301.1·AC-9301.5·AC-9303.1, claim-memo-tune design.md 4절). 보이던 글과 고친 글의 줄마다 drafts로 셈한다:
@@ -706,7 +719,7 @@ export function autoLearn(input: AutoLearnInput): AutoLearn {
   }
   const personal = rows.filter(({ line }) => line.skip === 'personal').length
   const valueOnly = rows.filter(({ line }) => line.skip === 'value' || line.skip === 'many' || line.skip === 'drug').length
-  return { seen, misses, style, personal, valueOnly, lines, add: [...seen], update: [] }
+  return { seen, misses, style, personal, valueOnly, lines }
 }
 
 /**
@@ -725,7 +738,7 @@ export function keptLearned(input: { used: readonly string[]; rules: readonly Le
   return kept
 }
 
-/** 메모 글의 [… 확인] 빈칸 수(AC-9307.1) */
+/** 메모 글의 빈칸 수([… 확인]·[약 확인: 이름], AC-9307.1·claim-memo-tune AC-9413.1) */
 export function holeCount(text: string): number {
   return text.match(new RegExp(HOLE.source, 'g'))?.length ?? 0
 }

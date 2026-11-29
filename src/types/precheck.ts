@@ -363,7 +363,8 @@ export type HandStats = { need: number; learned: number; edited: number }
 /**
  * 저절로 학습 결과(Worker → 화면, AC-9301.1). add는 번호·만든 날이 없는 학습(화면이 붙여 saveLearned), update는 바꿀 학습의 새 문장, style은 모양 고침 물음, personal은 개인정보라 학습하지 않은 줄 수.
  * claim-memo-tune(design.md 6-1)이 더한 칸(없어도 된다): now = 처음 학습 [고치기]라 바로 학습, seen = 후보로 볼 줄 고침(번호·날짜 없음), misses = 잇달아 고침이 느는 학습 번호,
- * sameVisit = 이 진료가 이미 만든 후보의 열쇠, valueOnly = 값만 고쳐 학습하지 않은 줄 수, lines = 띠 '줄 보기'(그 진료 글, 화면에만). add·update는 TASK-5가 다 옮긴 뒤 지운다
+ * sameVisit = 이 진료가 이미 만든 후보의 열쇠, valueOnly = 값만 고쳐 학습하지 않은 줄 수, lines = 띠 '줄 보기'(그 진료 글, 화면에만).
+ * TASK-5부터 Worker는 새 칸을 늘 채우고 add·update는 늘 빈 목록으로 보낸다(줄 고침은 seen으로만 온다). 지금 화면(useLearned)이 add·update를 꼭 읽어 꼭 있는 칸으로 두고, TASK-7이 새 칸으로 옮긴 뒤 지운다
  */
 export type LearnAutoMessage = {
   type: 'learnAuto'
@@ -529,7 +530,8 @@ export type PrecheckToScreen =
   | { type: 'inputExcel'; ask: number; ok: true; bytes: ArrayBuffer; fileName: string }
   | { type: 'inputExcel'; ask: number; ok: false; code: ErrorCode }
   // 청구 메모 학습(claim-learn). learnAuto는 editMemo 저장 뒤 학습할 것이 있을 때만, learnUsed는 학습이 쓰인 메모를 끝냈거나(done: 복사 완료·입력 완료) 고쳤을 때(edited)만 간다.
-  // claim-memo-tune(design.md 6-1): learnUsed는 끝냄 한 번의 지킨 학습이 된다. how는 지금 화면(useLearned → tickLearned)이 꼭 읽어 아직 꼭 있는 칸이고, TASK-5·7이 옮기면서 지운다.
+  // claim-memo-tune(design.md 6-1): TASK-5부터 learnUsed는 끝냄(복사 완료·입력 완료) 한 번의 지킨 학습(겹침 없음)이고 고칠 때는 보내지 않는다. how는 늘 'done'이다.
+  // how는 지금 화면(useLearned → tickLearned)이 꼭 읽어 아직 꼭 있는 칸이고, TASK-7이 옮긴 뒤 지운다.
   // drugHole은 [약 확인: 이름] 처리 답이고 ask는 '약 앞으로도' 물음 재료다
   | LearnAutoMessage
   | LearnDraftMessage

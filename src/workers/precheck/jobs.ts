@@ -1,11 +1,13 @@
-import { addDays, compareYmd, diffDays, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addDays, compareYmd, diffDays, isMonth, isYmd, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { dayCounts } from '@/lib/precheck/counts'
 import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
 import { dxContext, visitDxView } from '@/lib/precheck/dx/recommend'
 import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, reasonKind } from '@/lib/precheck/inputTargets'
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
-import { autoLearn, holeCount, type LineOrigin } from '@/lib/precheck/memo/learn'
+import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
+import { autoLearn, HOLE, holeCount, keptLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
+import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { runRules } from '@/lib/precheck/rules/engine'
@@ -13,9 +15,10 @@ import { PrecheckError, shapeClaimMonth } from '@/lib/precheck/shape'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
-import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice } from '@/types/precheck'
+import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import { createAssembler } from './assemble'
-import { draftLines, firstLearnKinds, forbiddenOf, learnEligible, learnedTags, learnInput, learnSetup, overlayVisit, usesLearning, visitCodes, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
+import { levelHoleChoices, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
+import { draftLines, firstLearnKinds, forbiddenOf, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, visitCodes, visitDrugs, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
@@ -27,10 +30,15 @@ const GRADE_ORDER: readonly Grade[] = ['확인필요', '알림', '참고']
 /** 메모 목록 열린 줄에 이름표가 붙는 증상 줄 종류(AC-2601.1)와 처방내역 차례(AC-2601.2) */
 const LINE_KINDS: ReadonlySet<string> = new Set<ChartLineKind>(['subj', 'exam', 'dx', 'img', 'proc', 'rx', 'plan'])
 const RX_ORDER: Record<RxRow['kind'], number> = { proc: 0, drug: 1, other: 2 }
-/** 메모 글의 빈칸(learn.ts holeCount와 같은 모양)과 후보가 있는 두 빈칸(claim-learn AC-9307.2) */
-const HOLES = /\[[^\]]*확인\]/g
+/** 메모 글의 빈칸(learn.ts holeCount와 같은 모양, [약 확인: 이름] 포함)과 단추가 있는 빈칸(claim-learn AC-9307.2·claim-memo-tune REQ-9411~9413) */
+const HOLES = new RegExp(HOLE.source, 'g')
 const MISS_SIDE = '[좌우 확인]'
 const MISS_SITE = '[부위 확인]'
+const MISS_ROUND = '[회차 확인]'
+const MISS_LEVEL = '[레벨 확인]'
+const DRUG_HOLE = /^\[약 확인: (.+)\]$/
+/** 받는 부위가 관절·손·발인 처방(AC-9411.3) */
+const JOINT_CODES: ReadonlySet<string> = new Set(['KK090', 'KK062'])
 /** 좌우 표기를 고르지 않았을 때의 좌우 글(엔진이 바꾸지 않는 글) */
 const PLAIN_SIDES: Readonly<Record<string, string>> = { rt: 'Rt', lt: 'Lt', both: 'both' }
 
@@ -170,7 +178,18 @@ function phraseCheckOf(phrases: unknown): { checked: PhraseCheck; fallback: bool
 }
 
 /** memoViewsOf의 곁 재료: 완료한 진료(학습을 쓰지 않음), 기본 문구로 만듦, 진료마다 덧씌우기 결과를 받을 곳(Worker 메모리) */
-type MemoExtra = { finished?: ReadonlySet<string>; fallback?: boolean; learnOut?: Map<string, VisitLearn>; setupOut?: (setup: LearnSetup) => void; engineOut?: (engine: MemoEngine) => void }
+type MemoExtra = {
+  finished?: ReadonlySet<string>
+  fallback?: boolean
+  learnOut?: Map<string, VisitLearn>
+  setupOut?: (setup: LearnSetup) => void
+  engineOut?: (engine: MemoEngine) => void
+  /** 오늘(한국 날짜): 90일 쉬는 학습을 쓰지 않는다(claim-memo-tune AC-9406.4) */
+  today?: string
+  /** 지난 메모로 채운 연골주사 줄(claim-memo-tune REQ-9410)을 받을 곳과 그 달의 연골주사 약 이름을 받을 곳 */
+  fillOut?: Map<string, PrevFill[]>
+  cartilageOut?: (names: string[]) => void
+}
 
 /** 약 역할 표와 처방 목록의 연골주사 약 이름(clinic-profile design.md 10·11절). 점검(runRules 넷째 값)과 메모(tables.roles·cartilageNames)가 같은 표를 쓴다 */
 type DrugTables = { roles: Map<string, DrugRole | 'none'>; cartilageNames: string[] }
@@ -195,15 +214,24 @@ function memoViewsOf(month: ClaimMonth, tables: Tables, checked: PhraseCheck, sa
   const setup = learnSetup(checked.value)
   extra.setupOut?.(setup)
   extra.engineOut?.(engine)
+  extra.cartilageOut?.(cartilageNames)
+  // 줄 조건 학습이 없으면 줄 정보를 셈하지 않는다(엔진 글을 진료마다 한 번 더 만들지 않게)
+  const lineRules = needsFacts(setup)
   return {
     memoBlocked: null,
     memos: engine.analyzeMonth(month).map((visit) => {
       // 증상 줄마다 메모 분석이 본 종류(AC-2601.1). 메모 목록의 열린 줄에 보인다
       kinds?.set(visit.key, visit.items.map((item) => item.k))
       const saved = savedMemos?.get(visit.key)
-      // 학습은 엔진 글 위에 덧씌운다(claim-learn design.md 4절). 쓰지 않는 진료도 셈은 해 둔다(학습 글로 완료했는지 알려고)
-      const learn = overlayVisit(visit, engine.fullText(visit), setup, learnEligible(visit, extra.finished))
+      // 학습은 엔진 글 위에 덧씌운다(claim-learn design.md 4절, claim-memo-tune 6-2: 줄 정보·오늘). 쓰지 않는 진료도 셈은 해 둔다(학습 글로 완료했는지 알려고)
+      const engineText = engine.fullText(visit)
+      const learn = overlayVisit(visit, engineText, setup, learnEligible(visit, extra.finished), { ...(lineRules ? { facts: engine.lineFacts(visit) } : {}), ...(extra.today ? { today: extra.today } : {}) })
       extra.learnOut?.set(visit.key, learn)
+      // 지난 메모로 채운 줄은 연골주사 지난 메모가 있는 진료만 셈한다(REQ-9410)
+      if (extra.fillOut && visit.prevCartilage) {
+        const fills = engine.prevFills(visit)
+        if (fills.length) extra.fillOut.set(visit.key, fills)
+      }
       const text = saved ?? (learn.eligible ? learn.text : learn.engine)
       return { visitKey: visit.key, text, edited: saved !== undefined, missing: engine.savedMemoMissing(saved, visit), hasMemo: visit.memos.length > 0, unfinished: unfinished(text) }
     }),
@@ -384,9 +412,12 @@ export function createPrecheckJobs(deps: {
   loadTables?: () => Promise<Outcome<Tables>>
   /** 통로 포트로 보낸다(도우미에 보낼 글자, 화면을 지나지 않는다). 포트가 없으면 보내지 않는다 */
   toPort?(message: PrecheckToPort): void
+  /** 오늘(한국 날짜, YYYY-MM-DD). 학습 90일 쉼(claim-memo-tune AC-9406.4)이 본다. 시험만 날을 박는다 */
+  today?: () => string
 }) {
   const assembler = createAssembler()
   const loadTables = deps.loadTables ?? defaultLoadTables
+  const today = deps.today ?? todayInKorea
   /**
    * 마지막으로 불러온 한 달 자료(점검·메모는 이것으로 한다). 화면의 loadStart·month로만 바뀐다.
    * 포트로 온 실패로는 비우지 않는다: 통로는 claim.memos·store.load·sam.latest·bit.input의 실패도 같은 abort로 보내고
@@ -424,6 +455,15 @@ export function createPrecheckJobs(deps: {
   let learnNow: LearnSetup | null = null
   /** 그 메모 보기를 만든 엔진(빈칸 후보 siteChoices, claim-learn AC-9307.2). 메모 보기와 함께 버린다 */
   let engineNow: MemoEngine | null = null
+  /** 메모 보기와 함께 만드는 지난 메모로 채운 줄(claim-memo-tune REQ-9410)과 그 달 연골주사 약 이름([회차 확인] 단추, AC-9412.1). 메모 보기와 함께 버린다 */
+  let fillCache: Map<string, PrevFill[]> = new Map()
+  let cartilageNow: string[] = []
+  /**
+   * 같은 진료 가리기(claim-memo-tune design.md 6-2, 이 불러오기 메모리). waitFrom: 보낸 후보 열쇠(waitKey) → 그 후보를 만든 진료(AC-9403.3).
+   * missFrom: 학습 번호 → 그 학습의 잇달아 고침을 보낸 진료들(같은 진료는 한 번, AC-9406.1). 새 loadStart가 지운다
+   */
+  const waitFrom = new Map<string, string>()
+  const missFrom = new Map<string, Set<string>>()
   /** 진료마다 마지막 저절로 학습의 보이던 글·고친 글(학습 창 [조건 바꾸기]의 줄 차이, AC-9301.2). 새 loadStart가 지운다 */
   const lastLearn = new Map<string, { shown: string; edited: string; origins: LineOrigin[] }>()
 
@@ -572,6 +612,8 @@ export function createPrecheckJobs(deps: {
       learnCache = new Map()
       learnNow = null
       engineNow = null
+      fillCache = new Map()
+      cartilageNow = []
       const { checked, fallback } = phraseCheckOf(memoContext.settings.phrases)
       viewsCache = memoViewsOf(current, memoContext.tables, checked, work.saved, kindsCache, undefined, {
         finished: finishedKeys(),
@@ -579,6 +621,9 @@ export function createPrecheckJobs(deps: {
         learnOut: learnCache,
         setupOut: (setup) => (learnNow = setup),
         engineOut: (engine) => (engineNow = engine),
+        today: today(),
+        fillOut: fillCache,
+        cartilageOut: (names) => (cartilageNow = names),
       })
     }
     return viewsCache
@@ -591,11 +636,16 @@ export function createPrecheckJobs(deps: {
     return keys
   }
 
-  /** 그 진료에 지금 쓰인 학습 번호(학습 글이 그대로 보일 때만, claim-learn AC-9302.7). 메모 보기를 먼저 만든다 */
-  function usedNow(key: string, shown: string | undefined, drafted = draftedKeys()): string[] {
+  /**
+   * 끝낸 글에서 지킨 학습(claim-memo-tune design.md 6-2·4-4, AC-9406.2·AC-9407.2): 그 진료에 덧씌운 학습(학습을 쓰는 진료일 때만) 가운데 끝낸 글에 그 틀이 남은 것.
+   * 사람이 고친 글이어도 본다. 메모 보기를 먼저 만든다
+   */
+  function keptNow(key: string, text: string | undefined): string[] {
     currentViews()
     const learn = learnCache.get(key)
-    return shown !== undefined && usesLearning(learn, shown, drafted.has(key)) ? [...learn.used] : []
+    const setup = learnNow
+    if (text === undefined || !learn?.eligible || !learn.used.length || !setup) return []
+    return keptLearned({ used: learn.used, rules: setup.rules, text, words: setup.words })
   }
 
   /** 증상 줄 종류는 메모 보기와 함께 만들고 함께 버린다(AC-2601.1) */
@@ -638,20 +688,32 @@ export function createPrecheckJobs(deps: {
     const tags = usesLearning(learn, row.text, drafted.has(row.key)) ? learnedTags(learn.used, learnNow?.rules ?? []) : []
     const holes = holeCount(row.text)
     const count = sameDay.get(`${visit.chart}|${visit.date}`) ?? 1
-    if (!tags.length && !holes && count < 2) return row
-    return { ...row, ...(tags.length ? { learned: tags } : {}), ...(holes ? { holes, holeChoices: holeChoicesOf(row.text, learn) } : {}), ...(count > 1 ? { sameDay: count } : {}) }
+    // 지난 메모로 채운 줄은 그 줄이 지금 글에 그대로 있을 때만 싣는다(claim-memo-tune AC-9410.5)
+    const shownLines = new Set(row.text.split('\n').map((line) => line.trim()))
+    const fills = (fillCache.get(row.key) ?? []).filter((fill) => shownLines.has(fill.line.trim()))
+    if (!tags.length && !holes && count < 2 && !fills.length) return row
+    return {
+      ...row,
+      ...(tags.length ? { learned: tags } : {}),
+      ...(holes ? { holes, holeChoices: holeChoicesOf(row.text, learn, visit, drafted.has(row.key)) } : {}),
+      ...(count > 1 ? { sameDay: count } : {}),
+      ...(fills.length ? { prevFill: fills } : {}),
+    }
   }
 
   /**
-   * 빈칸마다 후보 글(claim-learn AC-9307.2, design.md 10절). 글의 빈칸 차례로 holeCount와 같은 수다.
+   * 빈칸마다 단추 재료(claim-learn AC-9307.2, claim-memo-tune design.md 6-3). 글의 빈칸 차례로 holeCount와 같은 수다. 꼬리표(hints)는 하나라도 있을 때만 싣는다.
    * [좌우 확인] → 병원 좌우 표기 셋(표기를 고르지 않았으면 Rt·Lt·both). [부위 확인] → 엔진 siteChoices의 그 줄 후보: 엔진 글에서 [부위 확인]이 있는 줄과
-   * siteChoices가 줄 차례로 하나씩이라 수가 같을 때만 줄 글로 잇는다(엔진 글의 다른 [부위 확인]과 헷갈리지 않게). 못 이으면 그 진료 부위. 그 밖의 빈칸은 후보가 없다
+   * siteChoices가 줄 차례로 하나씩이라 수가 같을 때만 줄 글로 잇는다(엔진 글의 다른 [부위 확인]과 헷갈리지 않게). 못 이으면 그 진료 부위. 차례·꼬리표는 주상병·60일 안 지난 메모(REQ-9411).
+   * [회차 확인] → 지난 메모 다음 회차 + 1~5(REQ-9412.1). [레벨 확인] → 그날 차트 줄의 레벨(REQ-9412.2). [약 확인: 이름] → 고치지 않은 글이면 약 이름과 그날 시술(REQ-9413.1).
+   * 지난 메모는 불러온 12개월 이력만 보고 꼬리표의 날짜로만 화면에 간다(AC-9410.6)
    */
-  function holeChoicesOf(text: string, learn: VisitLearn | undefined): HoleChoice[] {
-    const style = learnNow?.phrases.TPL.sideStyle
+  function holeChoicesOf(text: string, learn: VisitLearn | undefined, visit: Visit, drafted: boolean): HoleChoice[] {
+    const setup = learnNow
+    const style = setup?.phrases.TPL.sideStyle
     const sides = typeof style === 'string' && Object.hasOwn(SIDE_STYLES, style) ? SIDE_STYLES[style] : PLAIN_SIDES
     const sideChoices = [sides.rt, sides.lt, sides.both]
-    const byLine = new Map<string, string[]>()
+    const byLine = new Map<string, SiteChoice>()
     let regions: string[] = []
     if (learn) {
       regions = visitRegions(learn.visit).map((key) => RG_EN[key] ?? key)
@@ -660,17 +722,70 @@ export function createPrecheckJobs(deps: {
         .map((line) => line.trim())
         .filter((line) => line.includes(MISS_SITE))
       const entries = engineNow?.siteChoices(learn.visit) ?? []
-      if (entries.length === holeLines.length) holeLines.forEach((line, at) => byLine.set(line, entries[at].choices))
+      if (entries.length === holeLines.length) holeLines.forEach((line, at) => byLine.set(line, entries[at]))
+    }
+    const history = current?.history
+    const main = mainRegions(visit.dx ?? [])
+    const withHints = (hole: string, made: { choices: string[]; hints: (string | null)[] }): HoleChoice =>
+      made.hints.some((hint) => hint !== null) ? { hole, choices: made.choices, hints: made.hints } : { hole, choices: made.choices }
+    const siteHole = (hole: string, line: string): HoleChoice => {
+      const entry = byLine.get(line)
+      const code = entry?.code
+      const info = code ? codeInfo(code) : null
+      const past = code && history ? prevMemoOf(history, visit.chart, visit.date, PREV_MEMO_DAYS, code) : null
+      const names = [info?.n, info?.displayName, info?.bitName].filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+      const joint = !!code && JOINT_CODES.has(String(info?.standardCode || code).toUpperCase())
+      return withHints(
+        hole,
+        siteHoleChoices({
+          choices: entry ? entry.choices : regions,
+          ...(code ? { code } : {}),
+          main,
+          prev: past ? { date: past.date, regions: memoLineRegions(past.memo, names) } : null,
+          siteName: (key) => RG_EN[key] ?? key,
+          only: joint ? IA_REGIONS : null,
+        }),
+      )
+    }
+    const roundHole = (hole: string): HoleChoice => {
+      const templates = [setup?.phrases.TPL.ara, ...Object.values(setup?.phrases.CODEMAP ?? {}).map((row) => row.cartilageMemo)]
+      const folded = templates.some((value) => typeof value === 'string' && /\{회차\}\s*회차/.test(value))
+      const past = history ? prevRoundOf(history, visit.chart, visit.date, PREV_MEMO_DAYS, cartilageNow) : null
+      return withHints(hole, roundHoleChoices(past, folded))
+    }
+    const drugHole = (hole: string, name: string): HoleChoice => {
+      if (drafted || !learn || !engineNow) return { hole, choices: [] }
+      return { hole, choices: [], drug: { name, procs: procsOf(learn.visit, engineNow) } }
     }
     return [...text.matchAll(HOLES)].map((found) => {
       const hole = found[0]
-      if (hole === MISS_SIDE) return { hole, choices: sideChoices }
-      if (hole !== MISS_SITE) return { hole, choices: [] }
       const start = text.lastIndexOf('\n', found.index) + 1
-      const end = text.indexOf('\n', found.index)
-      const line = text.slice(start, end < 0 ? undefined : end).trim()
-      return { hole, choices: [...(byLine.get(line) ?? regions)] }
+      if (hole === MISS_SIDE) return { hole, choices: sideChoices }
+      if (hole === MISS_SITE) {
+        const end = text.indexOf('\n', found.index)
+        return siteHole(hole, text.slice(start, end < 0 ? undefined : end).trim())
+      }
+      if (hole === MISS_ROUND) return roundHole(hole)
+      if (hole === MISS_LEVEL) {
+        // 빈칸 바로 앞에 척추 글자가 있으면 틀이 그 글자를 이미 쓴다(L[레벨 확인] → 숫자 쪽만)
+        const head = /(?<![A-Za-z0-9])([CTLS])$/i.exec(text.slice(start, found.index))?.[1] ?? null
+        return { hole, choices: levelHoleChoices(learn?.visit.lines ?? [], head) }
+      }
+      const drug = DRUG_HOLE.exec(hole)
+      return drug ? drugHole(hole, drug[1]) : { hole, choices: [] }
     })
+  }
+
+  /** 그날 시술(엔진 procKeys 차례, 약 넣기·빼기의 키)과 그 이름(코드 사전 n, 없으면 코드) */
+  function procsOf(visit: MemoVisit, engine: MemoEngine): { key: string; name: string }[] {
+    const names = new Map<string, string>()
+    for (const line of visit.rx) {
+      const info = codeInfo(line.code)
+      if (info?.k !== 'proc') continue
+      const key = String(info.standardCode || line.code).toUpperCase()
+      if (!names.has(key) && info.n) names.set(key, info.n)
+    }
+    return [...engine.procKeys(visit)].map((key) => ({ key, name: names.get(key) ?? key }))
   }
 
   /**
@@ -1156,10 +1271,9 @@ export function createPrecheckJobs(deps: {
     const end = assembled.ok ? readInputEnd(assembled.text) : null
     if (!end) return fail('E-CLAIM-PARTIAL')
     inputRun = null
-    // 완료로 끝난 사람의 쓰인 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5)
-    const drafted = draftedKeys()
+    // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1)
     const sentText = new Map(run.items.map((item) => [item.visitKey, item.memo]))
-    const used = end.results.filter((line) => line.result === '완료').flatMap((line) => usedNow(line.visitKey, sentText.get(line.visitKey), drafted))
+    const used = [...new Set(end.results.filter((line) => line.result === '완료').flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey))))]
     const result = applyInputResults(end, run)
     postDayCounts()
     deps.post({ type: 'inputDone', run: run.run, ok: true, result })
@@ -1178,7 +1292,7 @@ export function createPrecheckJobs(deps: {
     if (!visit || !memoContext || views.memoBlocked || !learn || !setup) return deps.post({ type: 'learnDraft', visitKey, ok: false })
     const shown = learn.eligible ? learn.text : learn.engine
     const last = lastLearn.get(visitKey) ?? { shown, edited: work.saved.get(visitKey) ?? shown, origins: null }
-    const diffs = draftLines(last.origins ? { ...learn, text: last.shown, origins: last.origins } : learn, last.shown, last.edited, setup)
+    const diffs = draftLines(last.origins ? { ...learn, text: last.shown, origins: last.origins } : learn, last.shown, last.edited, setup, { facts: engineNow?.lineFacts(learn.visit) ?? [], drugs: visitDrugs(visit, setup) })
     const { codes, withCodes } = visitCodes(visit, setup)
     deps.post({
       type: 'learnDraft',
@@ -1202,6 +1316,105 @@ export function createPrecheckJobs(deps: {
     if (views.memoBlocked || !setup) return deps.post({ type: 'firstLearn', total: 0, kinds: [] })
     const analyzed = new Map([...learnCache].map(([key, learn]) => [key, learn.visit]))
     deps.post({ type: 'firstLearn', ...firstLearnKinds(rows, analyzed, setup, finishedKeys()) })
+  }
+
+  /** 고친 글 저장(editMemo·빈칸 단추·약 넣기·빼기가 같은 길): 승인을 풀고, 완료한 사람이면 완료를 풀고, 달 칸 drafts에 두고 저장한다(AC-018.14·AC-2202.1) */
+  function saveEdit(visit: Visit, text: string) {
+    approved.delete(visit.key) // 우리 메모를 고치면 승인이 풀린다(AC-018.14)
+    // 완료한 사람을 고치면 완료가 풀리고 다음 입력에서 '메모 바꿈'으로 든다. 같은 store.save에 drafts와 함께 간다(AC-2202.1)
+    const release = finishedKeys().has(visit.key) || unsaved.get(visit.key)?.release === true
+    if (release) releaseDone(visit.key, visit.month)
+    work.saved.set(visit.key, text)
+    work.months.get(visit.month)?.drafts.set(visit.key, text)
+    unsaved.set(visit.key, release ? { text, month: visit.month, release: true } : { text, month: visit.month })
+    viewsCache = null
+    markMonth(visit.month)
+    saveMonth(visit.month)
+  }
+
+  /**
+   * 저절로 학습 셈과 learnAuto(claim-memo-tune design.md 6-2). 줄 정보·약 이름·쓰인 학습을 넘겨 autoLearn을 부른다.
+   * misses는 이 불러오기에서 같은 진료·같은 학습이면 한 번만(AC-9406.1). sameVisit = 이 진료가 이미 만든 후보 열쇠(AC-9403.3), now(처음 학습 [고치기])면 후보가 없어 적지 않는다(AC-9403.7).
+   * 보낼 것이 없으면 보내지 않는다. 옛 칸 add·update는 claim-learn 화면이 아직 읽어 늘 비워 보낸다(TASK-7이 옮기면 지운다)
+   */
+  function postLearnAuto(visit: Visit, learn: VisitLearn, setup: LearnSetup, engine: MemoEngine | null, shown: string, edited: string, now: boolean) {
+    const input = learnInput(learn, shown, edited, setup, { facts: engine?.lineFacts(learn.visit) ?? [], drugs: visitDrugs(visit, setup) })
+    lastLearn.set(visit.key, { shown: input.shown, edited, origins: [...input.origins] })
+    const auto = autoLearn(input)
+    const misses = auto.misses.filter((id) => {
+      const from = missFrom.get(id) ?? new Set<string>()
+      if (from.has(visit.key)) return false
+      missFrom.set(id, from.add(visit.key))
+      return true
+    })
+    const sameVisit: string[] = []
+    if (!now) {
+      for (const rule of auto.seen) {
+        const key = waitKey(rule)
+        const from = waitFrom.get(key)
+        if (from === visit.key) sameVisit.push(key)
+        else if (from === undefined) waitFrom.set(key, visit.key)
+      }
+    }
+    if (!auto.seen.length && !misses.length && !auto.style.length && !auto.personal && !auto.valueOnly) return
+    deps.post({ type: 'learnAuto', visitKey: visit.key, add: [], update: [], now, seen: auto.seen, misses, sameVisit, style: auto.style, personal: auto.personal, valueOnly: auto.valueOnly, lines: auto.lines })
+  }
+
+  /**
+   * [약 확인] [넣기]·[{시술}에 넣기]·[빼기](claim-memo-tune design.md 6-4, AC-9413.2·AC-9413.3): 고치지 않은 글만. 병원 문구를 복사해 그 약을 이 진료에서만
+   * 고른 시술에 넣기(나머지 시술은 빼기) 또는 모든 시술에서 빼기로 둔 엔진으로 글을 다시 만들고(학습 덧씌우기 포함), 그 빈칸이 사라지면 빈칸 단추와 같은 길로 저장한다.
+   * 병원 문구는 바꾸지 않는다([앞으로도]는 화면이 ask로 저장한다). 어떤 경우에도 답한다
+   */
+  function postDrugHole(visitKey: string, drug: string, use: DrugHoleUse, procs: readonly string[]) {
+    const fail = () => deps.post({ type: 'drugHole', visitKey, ok: false })
+    const visit = current?.visits.find((row) => row.key === visitKey)
+    const views = currentViews()
+    const shown = views.memos.find((memo) => memo.visitKey === visitKey)
+    const learn = learnCache.get(visitKey)
+    const setup = learnNow
+    const engine = engineNow
+    if (!current || !visit || !memoContext || views.memoBlocked || !shown || !learn || !setup || !engine || draftedKeys().has(visitKey)) return fail()
+    const hole = `[약 확인: ${drug}]`
+    if (!shown.text.includes(hole)) return fail()
+    const all = procsOf(learn.visit, engine)
+    const keys = all.map((proc) => proc.key)
+    const wanted = new Set(procs.map((code) => code.trim().toUpperCase()))
+    const picked = use === 'exclude' ? keys : wanted.size ? keys.filter((key) => wanted.has(key)) : keys.length === 1 ? keys : []
+    if (!picked.length) return fail()
+    const drugs: Record<string, Record<string, DrugChoice>> = Object.fromEntries(Object.entries(setup.phrases.procedureDrugs ?? {}).map(([proc, row]) => [proc, { ...row }]))
+    for (const key of keys) {
+      const before = drugs[key]?.[drug]
+      const choice: DrugChoice = use === 'include' && picked.includes(key) ? { use: 'include', place: before?.use === 'include' ? (before.place ?? 'afterProc') : 'afterProc', ...(before?.label ? { label: before.label } : {}) } : { use: 'exclude' }
+      drugs[key] = { ...(drugs[key] ?? {}), [drug]: choice }
+    }
+    const phrases: Phrases = { ...setup.phrases, procedureDrugs: drugs }
+    const { roles, cartilageNames } = drugTablesOf(current, memoContext.tables, phrases)
+    const once = createMemoEngine(phrases, { ...memoContext.tables, roles, cartilageNames })
+    const engineText = once.fullText(learn.visit)
+    const overlaid = overlayVisit(learn.visit, engineText, setup, learn.eligible, { ...(needsFacts(setup) ? { facts: once.lineFacts(learn.visit) } : {}), today: today() })
+    const text = learn.eligible ? overlaid.text : engineText
+    if (text === shown.text || text.includes(hole)) return fail()
+    saveEdit(visit, text)
+    deps.post({ type: 'drugHole', visitKey, ok: true, ask: { drug, use, procs: all.filter((proc) => picked.includes(proc.key)) } })
+  }
+
+  /**
+   * 학습·후보만 바뀐 설정(claim-memo-tune AC-9409.1·AC-9409.3): 다시 점검하지 않고 병원 문구의 learned·learnWait만 바꿔 메모 보기를 버린다(다음 memoView부터 쓴다).
+   * 모양이 틀리면 버린다. 완료했거나 비트 메모가 있는 진료는 학습을 쓰지 않아 그대로다(claim-learn AC-9302.5). 자동 메모 글이 달라진 승인은 푼다(AC-018.14)
+   */
+  function applyLearnRules(learned: unknown, learnWait: unknown) {
+    const phrases = memoContext?.settings.phrases
+    if (!memoContext || !current || !phrases || typeof phrases !== 'object') return
+    const next = { ...phrases, learned, learnWait }
+    if (!validatePhrases(next).ok) return
+    const textOf = () => new Map(currentViews().memos.map((memo) => [memo.visitKey, memo.text]))
+    const shownBefore = approved.size > 0 ? textOf() : null
+    memoContext = { ...memoContext, settings: { ...memoContext.settings, phrases: next } }
+    viewsCache = null
+    if (shownBefore) {
+      const shownNow = textOf()
+      for (const key of approved.keys()) if (shownNow.get(key) !== shownBefore.get(key)) approved.delete(key)
+    }
   }
 
   /** [엑셀로 저장](AC-018.15): 누를 때만 만든다 */
@@ -1290,6 +1503,8 @@ export function createPrecheckJobs(deps: {
         memoContext = null
         viewsCache = null
         lastLearn.clear()
+        waitFrom.clear() // 같은 진료 가리기는 이 불러오기 안에서만이다(claim-memo-tune AC-9403.3·AC-9406.1)
+        missFrom.clear()
         approved.clear()
         declined.clear()
         appended.clear() // 새 불러오기에서 저절로 붙이지 않는다(AC-6611.2)
@@ -1400,24 +1615,10 @@ export function createPrecheckJobs(deps: {
         // 저절로 학습의 재료는 고친 글을 적기 전에 잡는다: 보이던 글(엔진 + 학습)과 그 출처(claim-learn design.md 5-1절)
         const learn = learnCache.get(visit.key)
         const setup = learnNow
-        const usedBefore = usedNow(visit.key, shownMemo?.text)
-        approved.delete(visit.key) // 우리 메모를 고치면 승인이 풀린다(AC-018.14)
-        // 완료한 사람을 고치면 완료가 풀리고 다음 입력에서 '메모 바꿈'으로 든다. 같은 store.save에 drafts와 함께 간다(AC-2202.1)
-        const release = finishedKeys().has(visit.key) || unsaved.get(visit.key)?.release === true
-        if (release) releaseDone(visit.key, visit.month)
-        work.saved.set(visit.key, m.text)
-        work.months.get(visit.month)?.drafts.set(visit.key, m.text)
-        unsaved.set(visit.key, release ? { text: m.text, month: visit.month, release: true } : { text: m.text, month: visit.month })
-        viewsCache = null
-        markMonth(visit.month)
-        saveMonth(visit.month)
-        if (usedBefore.length) deps.post({ type: 'learnUsed', ids: usedBefore, how: 'edited' })
-        if (learn && setup && shownMemo?.hasMemo) {
-          const input = learnInput(learn, shownMemo.text, m.text, setup)
-          lastLearn.set(visit.key, { shown: input.shown, edited: m.text, origins: [...input.origins] })
-          const auto = autoLearn(input)
-          if (auto.add.length || auto.update.length || auto.style.length || auto.personal) deps.post({ type: 'learnAuto', visitKey: visit.key, ...auto })
-        }
+        const engine = engineNow
+        saveEdit(visit, m.text)
+        // 빈칸 단추로 채운 고침은 학습 셈이 없다(claim-memo-tune AC-9404.6). 처음 학습 [고치기]는 바로 학습(now, AC-9403.7)
+        if (m.via !== 'hole' && learn && setup && shownMemo?.hasMemo) postLearnAuto(visit, learn, setup, engine, shownMemo.text, m.text, m.via === 'first')
       } else if (m.type === 'memoCopied' && typeof m.visitKey === 'string' && typeof m.text === 'string') {
         // 화면이 우리 메모를 클립보드에 복사했다(AC-3104.1). 그 글이 지금 우리 메모일 때만 완료로 둔다: 다르면 엉뚱한 글이 완료로 언다.
         // 이미 완료면(다시 복사, 비교 '같음' 포함) 바꾸지 않고 보내지 않는다. 완료가 바뀌면 저장 뒤 날짜별 건수를 다시 보낸다(claim-learn AC-9312.1)
@@ -1426,7 +1627,8 @@ export function createPrecheckJobs(deps: {
         const memo = visit ? currentViews().memos.find((view) => view.visitKey === key) : undefined
         if (!visit || !memo || memo.text !== m.text || !memo.hasMemo || isBlankMemo(memo.text) || memo.unfinished || finishedKeys().has(key)) return
         if (memoRows().rows.find((row) => row.key === key)?.compare === '같음') return
-        const used = usedNow(key, memo.text)
+        // 끝낸 글의 지킨 학습(claim-memo-tune AC-9406.2·AC-9407.2): 고친 글이어도 학습 줄이 그대로면 지킴이다
+        const used = keptNow(key, memo.text)
         // 자동 입력이 '완료'로 끝난 사람과 같다(applyInputResults)
         work.done.add(key)
         work.released.delete(key)
@@ -1485,6 +1687,12 @@ export function createPrecheckJobs(deps: {
         postLearnDraft(m.visitKey)
       } else if (m.type === 'firstLearn') {
         postFirstLearn()
+      } else if (m.type === 'drugHole' && typeof m.visitKey === 'string') {
+        const procs = Array.isArray(m.procs) ? m.procs.filter((code): code is string => typeof code === 'string') : []
+        if (typeof m.drug === 'string' && (m.use === 'include' || m.use === 'exclude')) postDrugHole(m.visitKey, m.drug, m.use, procs)
+        else deps.post({ type: 'drugHole', visitKey: m.visitKey, ok: false })
+      } else if (m.type === 'learnRules') {
+        applyLearnRules(m.learned, m.learnWait)
       }
     },
 
