@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { allowedTokens, defaultPhrases, diffPhrases, LEARN_WAIT_MAX, migratePhrases, ourClinicPhrases, validatePhrases, type Phrases } from './index'
+import type { LearnAutoMessage, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
+import { allowedTokens, defaultPhrases, diffPhrases, LEARN_WAIT_MAX, migratePhrases, ourClinicPhrases, validatePhrases, type LearnRule, type MemoRules, type Phrases } from './index'
 
 // 병원 문구 검사·기본값·차이. 원본 칸이 원본과 같은지는 golden.test.ts가 본다. 원본에 없는 약 칸(procedureDrugs)을 여기서 본다(design.md 19-3)
 
@@ -708,5 +709,131 @@ describe('AC-9402.5 TPL.levelTight 검사·바뀐 것 보기 이름표', () => {
 
   it("AC-9402.5: diffPhrases는 '레벨 글자 붙여 쓰기' 이름표로 보인다", () => {
     expect(diffPhrases(ourClinicPhrases(), withLevelTight(true))).toEqual([{ path: 'TPL.levelTight', label: '레벨 글자 붙여 쓰기', before: '(없음)', after: 'true' }])
+  })
+})
+
+// ── claim-memo-tune TASK-8: 저절로 학습 칸(memoRules.autoLearn)·되돌림 까닭(off: 'reverted')·새 메시지 칸(specs/claim-memo-tune design.md 11-1·11-4절) ─────────────
+
+describe('AC-9415.1 memoRules.autoLearn 검사', () => {
+  it.each([
+    ['켬', true],
+    ['끔', false],
+  ])('AC-9415.1: 받는 값: %s', (_name, on) => {
+    const rules: MemoRules = { autoLearn: on }
+    const result = validatePhrases(withRules(rules))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.memoRules).toEqual({ autoLearn: on })
+  })
+
+  it('AC-9415.1: 다른 메모 규칙과 함께 있어도 모두 돌려준다', () => {
+    const rules: MemoRules = { iaSide: true, autoLearn: false, order: { KK090: 1 } }
+    const result = validatePhrases(withRules(rules))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.memoRules).toEqual(rules)
+  })
+
+  it.each([
+    ['글자', 'false'],
+    ['숫자', 0],
+    ['null', null],
+    ['배열', [true]],
+  ])("AC-9415.1: 참거짓이 아니면 그 칸에 '켜기·끄기 값을 확인해 주세요.'로 거절한다: %s", (_name, on) => {
+    expect(validatePhrases(withRules({ autoLearn: on }))).toEqual({ ok: false, errors: [{ path: 'memoRules.autoLearn', message: '켜기·끄기 값을 확인해 주세요.' }] })
+  })
+
+  it('AC-9415.1: autoLearn이 있어도 원본 칸 검사 결과는 그대로다', () => {
+    const value = withRules({ autoLearn: false })
+    value.TPL.main = '{없는말}'
+    expect(validatePhrases(value)).toEqual({ ok: false, errors: [{ path: 'TPL.main', message: '지원하지 않는 항목 {없는말}입니다. 이 항목의 삽입 버튼을 사용해 주세요.' }] })
+  })
+})
+
+describe('AC-9415.2 diffPhrases의 저절로 학습 이름표', () => {
+  it.each([
+    ['칸 없음 → 끔', {}, { autoLearn: false }, '켬', '끔'],
+    ['켬 → 끔', { autoLearn: true }, { autoLearn: false }, '켬', '끔'],
+    ['끔 → 다시 켬', { autoLearn: false }, { autoLearn: true }, '끔', '켬'],
+    ['끔 → 칸 없음', { autoLearn: false }, {}, '끔', '켬'],
+  ])("AC-9415.2: '저절로 학습' 줄이 켬·끔으로 보인다: %s", (_name, before, after, shownBefore, shownAfter) => {
+    expect(diffPhrases(withRules(before), withRules(after))).toEqual([{ path: 'memoRules.autoLearn', label: '저절로 학습', before: shownBefore, after: shownAfter }])
+  })
+
+  it('AC-9415.2: 메모 규칙이 없던 병원이 끄면 그 줄 하나만 나온다', () => {
+    expect(diffPhrases(ourClinicPhrases(), withRules({ autoLearn: false }))).toEqual([{ path: 'memoRules.autoLearn', label: '저절로 학습', before: '켬', after: '끔' }])
+  })
+
+  it('AC-9415.2: 칸 없음과 켬(true)은 같아 줄이 없다', () => {
+    expect(diffPhrases(ourClinicPhrases(), withRules({ autoLearn: true }))).toEqual([])
+    expect(diffPhrases(withRules({ autoLearn: true }), withRules({}))).toEqual([])
+  })
+})
+
+describe('AC-9416.6 학습 꺼진 까닭 reverted 검사', () => {
+  const reverted: LearnRule['off'] = 'reverted'
+
+  it.each([
+    ['원래 글로 되돌려 꺼짐', [learnRow({ on: false, off: reverted })]],
+    ['두 까닭이 함께', [learnRow({ on: false, off: 'edited' }), learnRow({ id: 'l0000000f', on: false, off: reverted, left: 0, used: '2026-11-29' })]],
+  ])('AC-9416.6: 받는 값: %s', (_name, rows) => {
+    const result = validatePhrases(withLearned(rows))
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.value.learned).toEqual(rows)
+  })
+
+  it.each([
+    ['쉼', 'resting'],
+    ['대문자', 'Reverted'],
+    ['빈 글', ''],
+    ['null', null],
+    ['배열', ['reverted']],
+  ])("AC-9416.6: 'edited'·'reverted' 밖의 꺼진 까닭은 지금처럼 거절한다: %s", (_name, off) => {
+    const result = validatePhrases(withLearned([learnRow({ on: false, off })]))
+    expect(result).toEqual({ ok: false, errors: [{ path: 'learned.0.off', message: '꺼진 까닭을 확인해 주세요.' }] })
+  })
+
+  it('AC-9416.6: 후보에는 꺼진 까닭 칸이 없다(되돌림이어도 거절)', () => {
+    const result = validatePhrases(withWait([waitRow({ off: reverted })]))
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.map((e) => e.path)).toContain('learnWait.0')
+  })
+})
+
+describe('AC-9414.4 저절로 학습 칸·되돌림 까닭이 없는 옛 병원 문구', () => {
+  it('AC-9414.4: memoRules·꺼진 까닭이 옛 모양이면 지금처럼 지나고 autoLearn 칸을 더하지 않는다', () => {
+    const value = withLearned([learnRow({ on: false, off: 'edited' })])
+    value.memoRules = { iaSide: true }
+    const result = validatePhrases(value)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.memoRules).toEqual({ iaSide: true })
+    expect(result.value.learned).toEqual([learnRow({ on: false, off: 'edited' })])
+  })
+
+  it('AC-9414.4: 메모 규칙이 없는 우리 병원 기본값·기본 문구에 autoLearn 칸이 생기지 않는다', () => {
+    for (const phrases of [ourClinicPhrases(), defaultPhrases()]) {
+      const result = validatePhrases(phrases)
+      expect(result.ok).toBe(true)
+      if (result.ok) expect(Object.hasOwn(result.value.memoRules ?? {}, 'autoLearn')).toBe(false)
+    }
+  })
+})
+
+describe('AC-9415.1 AC-9416.6 Worker 메시지 새 칸(design.md 11-4, 있어도 되고 없어도 됨)', () => {
+  it('AC-9415.1: learnRules는 autoLearn이 있어도 없어도 되는 모양이다', () => {
+    const withFlag = { type: 'learnRules', learned: [], learnWait: [], autoLearn: false } satisfies PrecheckFromScreen
+    const without = { type: 'learnRules', learned: [], learnWait: [] } satisfies PrecheckFromScreen
+    expect(withFlag.autoLearn).toBe(false)
+    expect(Object.hasOwn(without, 'autoLearn')).toBe(false)
+  })
+
+  it('AC-9416.6: learnAuto는 reverted·autoOff를, learnUsed는 dropWaits를 실을 수 있고 옛 모양도 그대로다', () => {
+    const auto = { type: 'learnAuto', visitKey: 'v', style: [], personal: 0, reverted: ['l0a1b2c3d'], autoOff: true } satisfies LearnAutoMessage
+    const oldAuto = { type: 'learnAuto', visitKey: 'v', style: [], personal: 0 } satisfies LearnAutoMessage
+    const used = { type: 'learnUsed', ids: [], dropWaits: ['w0a1b2c3d'] } satisfies PrecheckToScreen
+    const oldUsed = { type: 'learnUsed', ids: ['l0a1b2c3d'] } satisfies PrecheckToScreen
+    expect(auto.reverted).toEqual(['l0a1b2c3d'])
+    expect(auto.autoOff).toBe(true)
+    expect(used.dropWaits).toEqual(['w0a1b2c3d'])
+    for (const message of [oldAuto, oldUsed]) for (const key of ['reverted', 'autoOff', 'dropWaits']) expect(Object.hasOwn(message, key)).toBe(false)
   })
 })

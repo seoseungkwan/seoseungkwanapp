@@ -103,6 +103,8 @@ export type MemoRules = {
   kneeSetIaWithDrug?: boolean
   /** 코드(대문자) → 줄 순서 1~999. 번호 있는 코드의 줄이 먼저 온다(없으면 차트 순서, REQ-3005) */
   order?: Record<string, number>
+  /** 고친 메모를 저절로 학습한다(후보·승격, 없으면 true, claim-memo-tune REQ-9415). 끄면 새로 배우기만 멈추고 이미 있는 학습은 그대로 쓴다 */
+  autoLearn?: boolean
 }
 
 /** 차트 줄임말 한 줄(clinic-profile REQ-6612): 차트에 term으로 적으면 target으로 읽는다. 앞뒤 빈칸 없는 1~40자 */
@@ -152,8 +154,11 @@ export type LearnRule = {
   used?: string
   /** 잇달아 고침 1(0은 칸 없음). 2가 되면 꺼지고 칸을 지운다(REQ-9406) */
   miss?: 1
-  /** 잇달아 고침으로 꺼짐(on: false와 함께). 90일 쉼은 셈으로만 정하고 칸에 두지 않는다(REQ-9406) */
-  off?: 'edited'
+  /**
+   * 꺼진 까닭(on: false와 함께): 'edited' = 잇달아 고침으로 꺼짐(REQ-9406) · 'reverted' = 원래 글로 되돌려 꺼짐(REQ-9416).
+   * 90일 쉼은 셈으로만 정하고 칸에 두지 않는다
+   */
+  off?: 'edited' | 'reverted'
 }
 /**
  * 후보 하나(claim-memo-tune design.md 2절): 한 번 본 고침. 학습과 같은 모양에 처음 본 날만 있고 메모에 쓰지 않는다.
