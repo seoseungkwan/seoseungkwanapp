@@ -1277,7 +1277,7 @@ export function createPrecheckJobs(deps: {
     const result = applyInputResults(end, run)
     postDayCounts()
     deps.post({ type: 'inputDone', run: run.run, ok: true, result })
-    if (used.length) deps.post({ type: 'learnUsed', ids: used, how: 'done' })
+    if (used.length) deps.post({ type: 'learnUsed', ids: used })
   }
 
   /**
@@ -1357,7 +1357,7 @@ export function createPrecheckJobs(deps: {
       }
     }
     if (!auto.seen.length && !misses.length && !auto.style.length && !auto.personal && !auto.valueOnly) return
-    deps.post({ type: 'learnAuto', visitKey: visit.key, add: [], update: [], now, seen: auto.seen, misses, sameVisit, style: auto.style, personal: auto.personal, valueOnly: auto.valueOnly, lines: auto.lines })
+    deps.post({ type: 'learnAuto', visitKey: visit.key, now, seen: auto.seen, misses, sameVisit, style: auto.style, personal: auto.personal, valueOnly: auto.valueOnly, lines: auto.lines })
   }
 
   /**
@@ -1641,7 +1641,7 @@ export function createPrecheckJobs(deps: {
         markMonth(visit.month)
         saveMonth(visit.month)
         postDayCounts()
-        if (used.length) deps.post({ type: 'learnUsed', ids: used, how: 'done' })
+        if (used.length) deps.post({ type: 'learnUsed', ids: used })
       } else if (m.type === 'memoUndone' && typeof m.visitKey === 'string') {
         // [완료 풀기](AC-3104.2): 완료 표시로 된 완료만 고쳐 푼 것처럼 푼다. 비교 '같음'은 풀어도 다시 완료라 그대로다(AC-3104.3)
         const key = m.visitKey

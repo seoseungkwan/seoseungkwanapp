@@ -211,7 +211,6 @@ const targetOf = (view: MemoScreenView, key: string) => [...view.targets.batch, 
 const postsOf = <T extends PrecheckToScreen['type']>(made: Made, type: T) => made.posts.filter((m): m is Extract<PrecheckToScreen, { type: T }> => m.type === type)
 const edit = (made: Made, visitKey: string, text: string, via?: 'hole' | 'first') => made.jobs.fromScreen({ type: 'editMemo', visitKey, text, ...(via ? { via } : {}) } satisfies PrecheckFromScreen)
 /** 옛 learnAuto 칸(claim-learn useLearned가 아직 읽음): Worker는 늘 비워 보낸다. TASK-7이 새 칸으로 옮기면 타입과 함께 지운다 */
-const LEGACY = { add: [], update: [] }
 /** MBB 줄의 줄 조건(그 줄 처방 코드 + 부위, 그 줄에서 본다, AC-9405.1) */
 const LINE_WHEN: LearnWhen = { ...WHEN, line: true }
 const MBB_SEEN = { kind: 'replace', from: '{좌우} MBB {레벨}', to: '{좌우} MBB {레벨} 시행 (C-arm guide 하에)', after: '', when: LINE_WHEN, on: true, left: 3, name: 'LA358 · 허리' } as const
@@ -291,7 +290,7 @@ describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { 
       {
         type: 'learnAuto',
         visitKey: M73,
-        ...LEGACY,
+       
         now: false,
         seen: [MBB_SEEN],
         misses: [],
@@ -316,7 +315,7 @@ describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { 
       {
         type: 'learnAuto',
         visitKey: M41,
-        ...LEGACY,
+       
         now: false,
         seen: [{ ...MBB_SEEN, to: '{좌우} MBB {레벨} 시행' }],
         misses: [R.id],
@@ -343,7 +342,7 @@ describe('AC-9301.1 learnAuto: 고친 글을 저장한 뒤 저절로 학습', { 
     const made = await ready()
     await viewOf(made)
     await edit(made, M73, `◈Rt MBB L4,5\n◈보호자 ${['010', '1234', '5678'].join('-')}`)
-    expect(postsOf(made, 'learnAuto')).toEqual([{ type: 'learnAuto', visitKey: M73, ...LEGACY, now: false, seen: [], misses: [], sameVisit: [], style: [], personal: 1, valueOnly: 0, lines: [] }])
+    expect(postsOf(made, 'learnAuto')).toEqual([{ type: 'learnAuto', visitKey: M73, now: false, seen: [], misses: [], sameVisit: [], style: [], personal: 1, valueOnly: 0, lines: [] }])
   })
 })
 
@@ -401,7 +400,7 @@ describe('AC-9302.7 learnUsed: 학습이 쓰인 메모를 끝내면 done', { tim
     const made = await ready({ settings: withLearned([R]) })
     const view = await viewOf(made)
     await copied(made, M41, LEARNED_TEXT)
-    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'done' }])
+    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id] }])
     made.posts.length = 0
     await copied(made, M44, rowOf(view, M44).text)
     expect(postsOf(made, 'learnUsed')).toEqual([])
@@ -418,7 +417,7 @@ describe('AC-9302.7 learnUsed: 학습이 쓰인 메모를 끝내면 done', { tim
     made.posts.length = 0
     await made.jobs.fromPort({ type: 'sent', ticket: send.ticket, ok: true, id, count: 1 })
     expect(postsOf(made, 'inputDone')).toHaveLength(1)
-    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'done' }])
+    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id] }])
   })
 })
 
@@ -502,7 +501,7 @@ describe('AC-9406.2·AC-9407.2 끝낼 때 지킨 학습(learnUsed)', { timeout: 
     expect(postsOf(made, 'learnAuto').map((m) => m.misses)).toEqual([[]])
     expect(postsOf(made, 'learnUsed')).toEqual([])
     await copied(made, M41, text)
-    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id], how: 'done' }])
+    expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [R.id] }])
   })
 
   it('AC-9406.2: 학습 줄을 학습 문장과 다르게 고친 메모를 끝내면 지킨 학습이 없다', async () => {
