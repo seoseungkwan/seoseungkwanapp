@@ -109,6 +109,21 @@ const listOf = <T,>(value: readonly T[] | undefined): T[] => (Array.isArray(valu
 const namesOf = (ids: readonly string[], rules: readonly LearnRule[]): string[] => ids.flatMap((id) => rules.filter((rule) => rule.id === id).map((rule) => rule.name))
 /** 된 고침 한 번(saveLearnEdit)의 결과 */
 type EditDone = Extract<LearnEditResult, { ok: true }>
+const rulesIn = (phrases: Phrases): LearnRule[] => (Array.isArray(phrases.learned) ? phrases.learned : [])
+/** 고침 한 번이 끈 학습의 띠 이름(잇달아 고침 off·되돌림 reverted, 되돌림은 있을 때만). rules에서 꺼져 있는 것만(다시 켜진 것은 뺀다) */
+const offNote = (done: EditDone, rules: readonly LearnRule[]): { off: string[]; reverted?: string[] } => {
+  const stillOff = (ids: readonly string[]) => namesOf(ids.filter((id) => rules.some((rule) => rule.id === id && !rule.on)), rules)
+  const reverted = stillOff(listOf(done.reverted))
+  return { off: stillOff(done.off), ...(reverted.length > 0 ? { reverted } : {}) }
+}
+/** 띠 덧붙임의 꺼짐 이름을 새로 둔다(되돌림 이름은 새 값에 있을 때만: 앞 실패 띠의 이름이 남지 않게) */
+const withOffs = (note: BandNote, offs: { off: string[]; reverted?: string[] }): BandNote => ({
+  personal: note.personal,
+  styles: note.styles,
+  lines: note.lines,
+  valueOnly: note.valueOnly,
+  ...offs,
+})
 /**
  * 고침 한 번(되돌림·잇달아 고침)과 이어 한 바로 학습을 함께 되돌릴 재료(claim-memo-tune AC-9416.4): 손댄 학습은 먼저 손댄 때의 그 전 값, 더한 학습은 둘 다.
  * 바로 학습이 지운 같은 자리 후보는 지금 바로 학습처럼 되살리지 않는다
@@ -167,6 +182,11 @@ export function useLearned({
   const saved = useRef<Saved | null>(null)
   /** [다시 저장]이 다시 할 일(마지막 학습 쪽 저장 또는 되돌리기) */
   const again = useRef<(() => Promise<void>) | null>(null)
+  /**
+   * 고침 차례(learnAuto 하나마다 하나 늘린다). 저장은 학습 저장 줄에 차례로 서서 앞 고침의 두 번째 쓰기가 새 고침보다 늦게 끝날 수 있다:
+   * 그때 늦은 결과는 쓰기·onLearning만 하고 띠·되돌릴 재료·[다시 저장]은 새 고침 것을 두고 덮지 않는다
+   */
+  const turn = useRef(0)
   /** 학습 창 재료를 물은 진료 · 모양 고침 [이 학습만]으로 재료를 물은 진료와 그 물음 · [약 확인] 단추를 누른 진료 */
   const draftFor = useRef<string | null>(null)
   const styleFor = useRef<{ visitKey: string; change: StyleChange } | null>(null)
@@ -190,44 +210,46 @@ export function useLearned({
    * 같은 고침에 되돌림·잇달아 고침(edit)이 함께 오면 그것부터 saveLearnEdit(seen 없음)으로 쓰고 그 뒤 바로 학습한다(AC-9416.3, design.md 11-6).
    * 둘 다 학습 저장 줄에 차례로 서고 저마다 서버 값을 다시 읽어 쓰므로 어느 쓰기도 잃지 않는다. 끄기가 먼저라(saveLearnEdit 안 차례와 같음)
    * 바로 학습이 그 자리를 다시 가르치면 다시 켜지고 꺼짐 이름에 들지 않는다(AC-9416.4). 앞 것이 됐으면 [다시 저장]은 바로 학습만 다시 한다(잇달아 고침을 두 번 세지 않게).
-   * [이번만 고친 거예요]는 둘을 함께 되돌린다(joinUndo)
+   * [이번만 고친 거예요]는 둘을 함께 되돌린다(joinUndo).
+   * 앞 것이 됐으면 그사이 메모 칸이 닫히거나(Flow 단계를 옮김) 새 고침이 와도 바로 학습을 늘 쓴다(새 학습을 잃지 않게). 띠·되돌릴 재료·[다시 저장]은
+   * 메모 칸이 열려 있고 그 뒤 새 고침이 오지 않았을 때(live)만 바꾸고, 위(ClaimScreen)는 남아 있으니 onLearning은 늘 부른다
    */
   const runNow = useCallback(async (visitKey: string, change: LearnedChange, edit?: EditInput, done?: EditDone) => {
+    const mine = turn.current
+    const live = () => mounted.current && turn.current === mine
     again.current = () => runNow(visitKey, change, edit, done)
     setBand((now) => ({ visitKey, phase: 'saving', ...noteOf(now, visitKey) }))
     const sb = supabaseBrowser()
     let first = done
     if (edit && !first) {
       const result = await saveLearnEdit(sb, edit)
-      if (!mounted.current) return
       if (!result.ok) {
-        setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
+        if (live()) setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
         return
       }
       first = result
-      again.current = () => runNow(visitKey, change, edit, result)
+      if (live()) again.current = () => runNow(visitKey, change, edit, result)
     }
     const result = await saveLearned(sb, change)
-    if (!mounted.current) return
     if (!result.ok) {
-      setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
-      // 끈 것은 저장됐다: 다시 저장을 기다리지 않고 새 학습 쪽을 넘긴다(AC-9409.3)
-      if (first && !done) onLearningRef.current?.(first.phrases)
+      // 끈 것은 저장됐다: 실패 띠에도 끈 학습 이름을 싣고, 다시 저장을 기다리지 않고 위가 서버 값을 다시 읽게 한다(AC-9409.3).
+      // 앞 쓰기의 값은 그사이 끝난 다른 저장보다 옛것일 수 있어 넘기지 않는다
+      const offs = first ? offNote(first, rulesIn(first.phrases)) : null
+      if (live()) setBand((now) => ({ visitKey, phase: 'failed', ...(offs ? withOffs(noteOf(now, visitKey), offs) : noteOf(now, visitKey)), code: result.code }))
+      if (first && !done) onLearningRef.current?.(null)
       return
     }
-    again.current = null
-    if (!first) {
-      saved.current = { visitKey, how: 'now', added: result.added, before: result.before }
-      setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey) }))
-      onLearningRef.current?.(result.phrases)
-      return
+    if (live()) {
+      again.current = null
+      if (!first) {
+        saved.current = { visitKey, how: 'now', added: result.added, before: result.before }
+        setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey) }))
+      } else {
+        const offs = offNote(first, rulesIn(result.phrases))
+        saved.current = { visitKey, how: 'edit', undo: joinUndo(first.undo, result), added: result.added, before: result.before }
+        setBand((now) => ({ visitKey, phase: 'learned', ...withOffs(noteOf(now, visitKey), offs) }))
+      }
     }
-    const rules = Array.isArray(result.phrases.learned) ? result.phrases.learned : []
-    const stillOff = (ids: readonly string[]) => namesOf(ids.filter((id) => rules.some((rule) => rule.id === id && !rule.on)), rules)
-    const off = stillOff(first.off)
-    const reverted = stillOff(listOf(first.reverted))
-    saved.current = { visitKey, how: 'edit', undo: joinUndo(first.undo, result), added: result.added, before: result.before }
-    setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey), off, ...(reverted.length > 0 ? { reverted } : {}) }))
     onLearningRef.current?.(result.phrases)
   }, [])
 
@@ -237,22 +259,27 @@ export function useLearned({
    * 잇달아 고침·되돌림으로 끈 학습은 저장된 학습의 이름으로 띠에 싣는다(같은 고침에서 다시 학습이 된 것은 저장 결과에 없다)
    */
   const runEdit = useCallback(async (visitKey: string, edit: EditInput, autoOff: boolean) => {
+    const mine = turn.current
     again.current = () => runEdit(visitKey, edit, autoOff)
     setBand((now) => ({ visitKey, phase: 'saving', ...noteOf(now, visitKey) }))
     const result = await saveLearnEdit(supabaseBrowser(), edit)
     if (!mounted.current) return
+    // 그 뒤 새 고침이 왔으면 띠·되돌릴 재료·[다시 저장]은 새 고침 것을 두고 새 학습 쪽만 넘긴다
+    const live = turn.current === mine
     if (!result.ok) {
-      setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
+      if (live) setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
       return
     }
-    const rules = Array.isArray(result.phrases.learned) ? result.phrases.learned : []
-    const off = namesOf(result.off, rules)
-    const reverted = namesOf(listOf(result.reverted), rules)
-    const made = new Set(result.learned)
-    saved.current = { visitKey, how: 'edit', undo: result.undo, added: result.undo.added, before: result.undo.rules.filter((rule) => made.has(rule.id)) }
-    again.current = null
-    const phase = result.learned.length > 0 ? 'learned' : edit.seen.length > 0 ? 'waiting' : autoOff ? 'autoOff' : 'note'
-    setBand((now) => ({ visitKey, phase, ...noteOf(now, visitKey), off, ...(reverted.length > 0 ? { reverted } : {}) }))
+    if (live) {
+      const rules = rulesIn(result.phrases)
+      const off = namesOf(result.off, rules)
+      const reverted = namesOf(listOf(result.reverted), rules)
+      const made = new Set(result.learned)
+      saved.current = { visitKey, how: 'edit', undo: result.undo, added: result.undo.added, before: result.undo.rules.filter((rule) => made.has(rule.id)) }
+      again.current = null
+      const phase = result.learned.length > 0 ? 'learned' : edit.seen.length > 0 ? 'waiting' : autoOff ? 'autoOff' : 'note'
+      setBand((now) => ({ visitKey, phase, ...noteOf(now, visitKey), off, ...(reverted.length > 0 ? { reverted } : {}) }))
+    }
     onLearningRef.current?.(result.phrases)
   }, [])
 
@@ -314,6 +341,8 @@ export function useLearned({
             const misses = listOf(fields.misses)
             const reverted = listOf(fields.reverted)
             const autoOff = fields.autoOff === true
+            // 새 고침: 아직 끝나지 않은 앞 고침의 저장은 띠·되돌릴 재료·[다시 저장]을 덮지 않는다(쓰기는 모두 한다)
+            turn.current += 1
             saved.current = null
             again.current = null
             // 쓸 것(후보·학습·잇달아 고침·되돌림)이 없으면 저장하지 않는다. 끔으로 학습하지 않은 줄만 있으면 회색 띠(AC-9415.4), 아니면 덧붙임만
