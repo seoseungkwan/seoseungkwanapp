@@ -23,3 +23,9 @@
 - tsc·lint·build 모두 0. vitest(src/components·lib·workers·guardrails) 38,885 중 10 실패, 모두 이 PC 탓.
 - 랜딩 rules.test 2(`\` 경로)·aggregate.test 3(10만 줄 1초 — 영상·설명서 일꾼이 같이 돌아 PC가 바쁨): 원래 이 PC에서만 나는 것.
 - SheetSettings 2·RxPickerSection 1·runAnalysis 1·StatsScreen 1: 5초 넘김(같은 까닭). 이 기능은 그 파일들을 건드리지 않았고(592715b3과 차이 없음), 혼자 다시 돌리니 4파일 352개 모두 통과.
+
+## 11-29 밤 — 부위로 알아볼 차트 말(TASK-16·17)까지 합친 판
+
+- tsc·lint·build 모두 0. vitest(src/components·lib·workers·guardrails) 39,016 중 5 실패, 모두 이 PC 탓.
+- 랜딩 rules.test 2(윈도우 경로)·aggregate.test 2(10만 줄 1초, PC 바쁨): 원래 이 PC에서만 나는 것.
+- PatientsEntry 1(시간 넘김): 이 기능은 그 파일을 건드리지 않았고(5657b050과 차이 없음) 혼자 다시 돌리니 69개 모두 통과.
