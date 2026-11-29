@@ -994,12 +994,17 @@ describe('AC-9403.7 saveLearned: 바로 학습이면 같은 후보를 함께 지
       expect(taught).toMatchObject({ id: sleeping.id, to: 'MBB {레벨} {좌우} 새 문장', on: true, left: 3, used: today })
       expect(resting(taught, today)).toBe(false)
 
-      // 켜는 바꾸기(학습 창 [저장]·모양 고침 [이 학습만]이 기존 학습을 고칠 때)
-      const second = scriptedSb([rowOf(serverPhrases([sleeping])), { data: null }])
-      expect((await saveLearned(second.sb, { update: [{ id: sleeping.id, to: 'MBB {레벨} {좌우} 또 문장', on: true }] })).ok).toBe(true)
-      const [patched] = written(second.sent)!.learned!
-      expect(patched).toMatchObject({ id: sleeping.id, to: 'MBB {레벨} {좌우} 또 문장', on: true, used: today })
-      expect(resting(patched, today)).toBe(false)
+      // 되돌리기(학습 창 [저장]이 고르지 않은 학습을 바꾸기 전으로): 마지막 쓴 날도 바꾸기 전 값(없었으면 지움)이라 다시 쉰다(11-29 두 번째 검토)
+      const second = scriptedSb([rowOf(serverPhrases([taught])), { data: null }])
+      expect((await saveLearned(second.sb, { update: [{ ...sleeping, used: sleeping.used, off: sleeping.off, miss: sleeping.miss }] })).ok).toBe(true)
+      const [reverted] = written(second.sent)!.learned!
+      expect(reverted).toEqual(sleeping)
+      expect(resting(reverted, today)).toBe(true)
+
+      // 켜기만 하는 바꾸기는 마지막 쓴 날을 건드리지 않는다
+      const third = scriptedSb([rowOf(serverPhrases([sleeping])), { data: null }])
+      expect((await saveLearned(third.sb, { update: [{ id: sleeping.id, on: true }] })).ok).toBe(true)
+      expect('used' in written(third.sent)!.learned![0]).toBe(false)
     } finally {
       vi.useRealTimers()
     }

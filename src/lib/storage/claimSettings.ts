@@ -405,7 +405,12 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
         for (const key of ['name', 'kind', 'from', 'to', 'after', 'on'] as const) if (patch[key] !== undefined) Object.assign(rule, { [key]: patch[key] })
         if (patch.when !== undefined) rule.when = patch.when
         rule.left = typeof patch.left === 'number' ? patch.left : FRESH_LEFT
-        if (patch.on === true) rule.used = today
+        // 되돌리기 칸: patch에 칸이 있으면(값이 비었어도) 그 값으로, 비었으면 지운다(학습 창 [저장]이 고르지 않은 학습을 바꾸기 전으로, 11-29 두 번째 검토)
+        for (const key of ['used', 'off', 'miss'] as const) {
+          if (!(key in patch)) continue
+          if (patch[key] === undefined) delete rule[key]
+          else Object.assign(rule, { [key]: patch[key] })
+        }
         slots.add(slotKey(rule))
       }
       const kept = learned.filter((rule) => !remove.has(rule.id))

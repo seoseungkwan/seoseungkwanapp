@@ -330,7 +330,8 @@ export function useLearned({
         update.push({ ...rule, ...(kept === undefined ? {} : { name: kept }), id: base, left: 3 })
       }
     }
-    for (const old of last?.before ?? []) if (!rules.some((rule) => rule.update === old.id)) update.push(old)
+    // 되돌리기: 마지막 쓴 날·꺼진 까닭·잇달아 고침 칸을 늘 담아(없던 값이면 비운 칸) 바꾸기 전 그대로 돌린다(AC-9406.4)
+    for (const old of last?.before ?? []) if (!rules.some((rule) => rule.update === old.id)) update.push({ ...old, used: old.used, off: old.off, miss: old.miss })
     let result: LearnedResult | null = null
     if (added.length > 0 || add.length > 0 || update.length > 0) result = await saveLearned(supabaseBrowser(), { remove: added, add, update })
     let styled = true

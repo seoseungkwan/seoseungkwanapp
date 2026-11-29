@@ -244,6 +244,9 @@ describe('AC-9301.2·AC-9301.5 [조건 바꾸기]와 학습 창 저장', () => {
     await worker.emit(DRAFT)
     await act(async () => now().saveDialog({ rules: [{ ...AUTO, update: null }], styles: [] }))
     expect(store.saveLearned).toHaveBeenLastCalledWith({ fake: 'sb' }, { remove: ['l0000a001'], add: [AUTO], update: [OLD] })
+    // 되돌리기는 마지막 쓴 날·꺼진 까닭·잇달아 고침 칸을 늘 담아(없던 값이면 비운 칸) 바꾸기 전 그대로 돌린다(AC-9406.4, 11-29 두 번째 검토)
+    const sent = store.saveLearned.mock.lastCall![1] as { update: Record<string, unknown>[] }
+    expect(['used', 'off', 'miss'].every((key) => key in sent.update[0])).toBe(true)
   })
 
   it('AC-9301.5: 학습 창 [저장]으로 기존 학습을 고치면 그 학습의 지금 이름을 그대로 두고(조건 이름으로 덮지 않음), 새 학습만 조건 이름을 쓴다', async () => {
