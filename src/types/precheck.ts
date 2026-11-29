@@ -364,6 +364,7 @@ export type HandStats = { need: number; learned: number; edited: number }
  * 저절로 학습 결과(Worker → 화면, AC-9301.1). add는 번호·만든 날이 없는 학습(화면이 붙여 saveLearned), update는 바꿀 학습의 새 문장, style은 모양 고침 물음, personal은 개인정보라 학습하지 않은 줄 수.
  * claim-memo-tune(design.md 6-1)이 더한 칸(없어도 된다): now = 처음 학습 [고치기]라 바로 학습, seen = 후보로 볼 줄 고침(번호·날짜 없음), misses = 잇달아 고침이 느는 학습 번호,
  * sameVisit = 이 진료가 이미 만든 후보의 열쇠, valueOnly = 값만 고쳐 학습하지 않은 줄 수, lines = 띠 '줄 보기'(그 진료 글, 화면에만).
+ * 11-29 오후(design.md 11-4, 있을 때만 싣는다): reverted = 원래 글로 되돌려 끌 학습 번호(비지 않을 때만), autoOff = 저절로 학습이 꺼져 학습할 수 있는 줄을 학습하지 않음(참일 때만, 회색 띠).
  * 옛 칸 add·update는 TASK-7이 화면을 새 칸으로 옮긴 뒤 지웠다(줄 고침은 seen으로만 온다)
  */
 export type LearnAutoMessage = {
@@ -377,6 +378,8 @@ export type LearnAutoMessage = {
   sameVisit?: string[]
   valueOnly?: number
   lines?: LearnLineView[]
+  reverted?: string[]
+  autoOff?: boolean
 }
 /** 학습 띠 '줄 보기' 한 줄(claim-memo-tune AC-9408.1): 할 일과 그 진료의 옛 줄·새 줄 글. 환자 글자가 있어 화면에만 둔다 */
 export type LearnLineView = { kind: LearnKind; old: string; new: string }
@@ -495,8 +498,11 @@ export type PrecheckFromScreen =
   | { type: 'firstLearn' }
   /** [약 확인: 이름]의 [넣기]·[{시술}에 넣기]·[빼기](claim-memo-tune AC-9413.2·AC-9413.3): 이 메모만 그 약을 procs 시술에 넣거나(빼기는 그날 모든 시술에서 뺀다) 다시 만들어 저장한다. 답은 drugHole 하나 */
   | { type: 'drugHole'; visitKey: string; drug: string; use: DrugHoleUse; procs: string[] }
-  /** 학습·후보만 바뀌었다(claim-memo-tune REQ-9409): 다음에 그리는 메모부터 이 목록을 쓴다. 답은 없다 */
-  | { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[] }
+  /**
+   * 학습·후보만 바뀌었다(claim-memo-tune REQ-9409): 다음에 그리는 메모부터 이 목록을 쓴다. 답은 없다.
+   * autoLearn은 병원 문구의 memoRules.autoLearn이고 그 칸이 있을 때만 싣는다(REQ-9415, 없으면 켬)
+   */
+  | { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[]; autoLearn?: boolean }
 
 /** Worker → 통로 포트: 도우미에 보낼 글자(design.md 6-1). 화면을 지나지 않는다. 결과는 포트로 {type: 'sent', ticket, ok, …} */
 export type PrecheckToPort = { type: 'send'; ticket: number; cmd: 'store.save' | 'bit.input'; payload: string }
@@ -530,9 +536,10 @@ export type PrecheckToScreen =
   // 청구 메모 학습(claim-learn). learnAuto는 editMemo 저장 뒤 학습할 것이 있을 때만, learnUsed는 학습이 쓰인 메모를 끝냈거나(done: 복사 완료·입력 완료) 고쳤을 때(edited)만 간다.
   // claim-memo-tune(design.md 6-1): TASK-5부터 learnUsed는 끝냄(복사 완료·입력 완료) 한 번의 지킨 학습(겹침 없음)이고 고칠 때는 보내지 않는다. how는 늘 'done'이다.
   // 옛 칸 how는 TASK-7이 화면을 noteLearnDone으로 옮긴 뒤 지웠다.
+  // 11-29 오후(design.md 11-4): learnUsed의 dropWaits는 반대 증거로 지울 후보 번호이고 비지 않을 때만 싣는다(REQ-9416).
   // drugHole은 [약 확인: 이름] 처리 답이고 ask는 '약 앞으로도' 물음 재료다
   | LearnAutoMessage
   | LearnDraftMessage
   | { type: 'firstLearn'; total: number; kinds: FirstLearnKind[] }
-  | { type: 'learnUsed'; ids: string[] }
+  | { type: 'learnUsed'; ids: string[]; dropWaits?: string[] }
   | { type: 'drugHole'; visitKey: string; ok: boolean; ask?: DrugHoleAsk }

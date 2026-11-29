@@ -340,7 +340,7 @@ function validateDrugs(value: unknown): PhraseError[] {
   return errors
 }
 
-const RULE_FLAGS = ['singleOwnerDrug', 'iaSide', 'kneeSetIaWithDrug']
+const RULE_FLAGS = ['singleOwnerDrug', 'iaSide', 'kneeSetIaWithDrug', 'autoLearn']
 const RULE_KEYS = [...RULE_FLAGS, 'order']
 
 /** 메모 규칙 칸 검사(원본에 없는 칸. memo-settings design.md §1). 칸이 없으면 지난다 */
@@ -434,6 +434,8 @@ export const LEARN_WAIT_MAX = 100
 const LEARN_KEYS = ['id', 'name', 'kind', 'from', 'to', 'after', 'when', 'on', 'left', 'made']
 /** 학습에 claim-memo-tune이 더한 칸(없어도 된다): 마지막 쓴 날·잇달아 고침·꺼진 까닭 */
 const LEARN_MORE_KEYS = ['used', 'miss', 'off']
+/** 꺼진 까닭: 잇달아 고침(REQ-9406)·원래 글로 되돌림(REQ-9416) */
+const LEARN_OFF = ['edited', 'reverted']
 /** 후보 칸: 학습 칸에서 켜짐·남은 확인을 뺀 것(made = 처음 본 날) */
 const WAIT_KEYS = ['id', 'name', 'kind', 'from', 'to', 'after', 'when', 'made']
 const WHEN_KEYS = ['codes', 'regions', 'chartWords', 'withCodes', 'doctors']
@@ -477,7 +479,7 @@ const LEARN_LISTS = {
 
 /**
  * 학습·후보 칸 검사: 학습 300개·후보 100개까지, 칸은 그 모양뿐(환자 값 칸이 끼면 거절, AC-9316.2), 번호 모양·겹침, 할 일마다 빈 칸 규칙.
- * 학습만: 켜짐·남은 확인 0~3 정수, 더한 칸(마지막 쓴 날·잇달아 고침 1·꺼진 까닭 'edited')은 없어도 된다. 칸이 없으면 지난다
+ * 학습만: 켜짐·남은 확인 0~3 정수, 더한 칸(마지막 쓴 날·잇달아 고침 1·꺼진 까닭 'edited'·'reverted')은 없어도 된다. 칸이 없으면 지난다
  */
 function validateLearnList(list: keyof typeof LEARN_LISTS, value: unknown): PhraseError[] {
   const { need, more, max, id, what, made } = LEARN_LISTS[list]
@@ -519,7 +521,7 @@ function validateLearnList(list: keyof typeof LEARN_LISTS, value: unknown): Phra
     if (!Number.isInteger(row.left) || (row.left as number) < 0 || (row.left as number) > 3) err('left', '남은 확인은 0~3 사이의 정수로 적어 주세요.')
     if (Object.hasOwn(row, 'used') && !ymd(row.used)) err('used', '마지막 쓴 날 형식을 확인해 주세요.')
     if (Object.hasOwn(row, 'miss') && row.miss !== 1) err('miss', '잇달아 고친 수를 확인해 주세요.')
-    if (Object.hasOwn(row, 'off') && row.off !== 'edited') err('off', '꺼진 까닭을 확인해 주세요.')
+    if (Object.hasOwn(row, 'off') && !LEARN_OFF.includes(row.off as string)) err('off', '꺼진 까닭을 확인해 주세요.')
   })
   return errors
 }
@@ -574,6 +576,7 @@ const RULE_FLAG_LABELS: Record<string, { label: string; unset: boolean }> = {
   singleOwnerDrug: { label: '시술 2개 이상인 날 넣기 시술이 하나면 약 넣기', unset: true },
   iaSide: { label: 'IA·건초내주사 줄에 좌우 넣기', unset: false },
   kneeSetIaWithDrug: { label: '무릎 세트 날 약이 있으면 IA 줄 쓰기', unset: false },
+  autoLearn: { label: '저절로 학습', unset: true },
 }
 
 /** 메모 규칙 칸 한 줄(원본에 없는 칸이라 원본 diff 모양 밖이다). 보이는 값이 같으면(없음 ↔ 처음 값) 줄을 내지 않는다 */
