@@ -1,6 +1,6 @@
 # 설계: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
 
-> 요구사항: `requirements.md` (REQ-9401~9418. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절, 11-29 저녁에 더한 REQ-9417·9418 우리 메모 바로 고치기·복사하면 다음 사람은 12절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
+> 요구사항: `requirements.md` (REQ-9401~9419. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절, 11-29 저녁에 더한 REQ-9417·9418 우리 메모 바로 고치기·복사하면 다음 사람은 12절, 그 뒤 11-29 오후에 더한 REQ-9419 빈칸 [빼기]는 13절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
 > **도우미·확장·서버 표는 바뀌지 않는다.** 지난 메모는 이미 Worker에 있다(9절).
 
 ## 1. 큰 그림
@@ -424,3 +424,64 @@ export async function dropLearnWaits(sb: SupabaseClient, ids: readonly string[])
 - 마우스로 초록 단추를 누르면 옮긴 뒤 상세가 새로 그려져 초점이 문서로 간다. C·↑↓는 문서에 걸려 있어 그대로 된다(`useSplitKeys`).
 - 화면 읽기: 새 이름을 더하지 않으므로(원장 '새 글 없음') '눌러 고친다'는 말은 없다. Tab·Enter로 열 수 있고 고치는 칸 이름은 그대로다.
 - 마지막 사람: 보기 목록의 맨 끝이면 머문다. 묶음 끝이어도 다음 묶음이 있으면 그 첫 사람으로 간다([↓ 다음 사람]과 같음).
+
+## 13. 빈칸 [빼기] (REQ-9419, 11-29 오후)
+
+> 까닭은 requirements.md 배경 '11-29 오후 원장 요청'과 정한 기본값 27~31. 바탕은 56aa770e(TASK-14 뒤). **화면만 바뀐다**: Worker·메시지·저장·`holeChoices.ts`·`memoSplit.ts`·도우미·확장·서버 표는 그대로다. TASK-15 하나.
+
+### 13-1. 지금 코드 (확인한 자리, 56aa770e)
+| 자리 | 지금 |
+|---|---|
+| `rows/MemoDetail.tsx:73` `HOLES` | 빈칸 찾기 `/\[[^\]]*확인\]\|\[약 확인: [^\]\n]+\]/g`(learn.ts HOLE·Worker holeChoices의 차례와 같음) |
+| `rows/MemoDetail.tsx:87-96` `alignHoles` | 후보가 지금 글의 빈칸과 차례·글이 맞을 때만 빈칸마다 재료(`HoleChoice`), 아니면 null(단추 없음) |
+| `rows/MemoDetail.tsx:150-159` | 후보 단추 `onFill(text.slice(0, start) + choice + text.slice(start + word.length))` — 빈칸 글 한 곳만 바꾼다 |
+| `rows/MemoDetail.tsx:76,160-164` | `TYPE_HOLES`([부위 확인]·[회차 확인]·[레벨 확인])만 `직접 쓰기`. [좌우 확인]은 후보 셋뿐 |
+| `rows/MemoDetail.tsx:102-117` `DrugButtons` | [약 확인: 이름]의 [넣기]·[{시술}에 넣기]·[빼기](`onDrug`, Worker가 다시 만듦) |
+| `rows/MemoDetail.tsx:134` | `canFill`(= 입력 중 아님)이 거짓이면 `aligned`가 null → 입력 중에는 빈칸 단추를 그리지 않는다 |
+| `memo/MemoPanel.tsx:862-872` `onFill` | 입력 중·같은 글이면 안 함. `viaHole`에 넣고 `drafts.change`·`flush` → `editMemo` `via: 'hole'`, 잠깐 글 지움, 완료였으면 `reopened` |
+| `memo/MemoPanel.tsx:682,800` | 상세 `row.unfinished` = 고친 글이 Worker 글과 다르면 `unfinished(고친 글)` → 초록 단추 막힘·`mark`가 고친 글에 맞는다 |
+| `lib/precheck/memo/engine.ts:484` | `cartilageText`가 `[회차 확인]\s*회차` → `[회차 확인]`(틀 `{회차}회차`의 단위를 빈칸 안으로 접음) |
+| `workers/precheck/holeChoices.ts:121-122`, `jobs.ts:771-775` | 틀에 `{회차}회차`가 있으면(folded) [회차 확인] 단추 글 `{n}회차`, 아니면 `{n}` |
+| `lib/precheck/memo/engine.ts:587` `markOf` | 줄머리 기호 = `TPL.mark`, 칸이 없으면 `◈` |
+| `memo/MemoPanel.tsx:140-143` `whyLinesOf` | 병원 문구가 검사를 지나지 못하거나 없으면 `neutralPhrases()`로 본다(엔진과 같음) |
+
+- 그래서 지금 단위를 단 단추 글(`3회차`)이 바꾸는 자리도 빈칸 글 한 곳이다. 엔진 글에는 빈칸 뒤에 `회차`가 남지 않는다. 남는 것은 사람이 고친 글뿐이고, 그때 지금 후보 단추는 `3회차회차`를 만든다.
+- 빈칸 단추 목록을 통째로 기대하는 시험은 `rows/MemoDetail.test.tsx`뿐이다(`memo/MemoPanel.test.tsx`는 빈칸 묶음 안에서 이름으로 단추를 찾고, Worker 시험은 화면을 그리지 않는다. `src/`·`e2e/` 찾음).
+
+### 13-2. 빈칸 자리 (AC-9419.2)
+```ts
+// rows/MemoDetail.tsx 안의 순수 함수(네트워크·저장소 없음, 내보내지 않아도 된다)
+/** 후보 단추·[빼기]가 바꾸는 자리 [start, end). start = 빈칸 글 자리(MemoText의 HOLES 찾기 그대로) */
+function holeSpan(text: string, start: number, word: string, choices: readonly string[]): { start: number; end: number }
+/** [빼기] 뒤 글: 빈칸 자리를 지우고 옆 빈칸 하나·기호뿐인 줄을 정리한다(13-3) */
+function withoutHole(text: string, span: { start: number; end: number }, mark: string): string
+```
+- `end` = `start + word.length`. `word === '[회차 확인]'`이고 `choices`가 하나 이상이며 모두 `/^\d+회차$/`이고 `text.slice(end)`가 `/^[ \t]*회차/`로 시작하면 `end`를 그 `회차` 끝까지 늘린다. 그 밖은 늘리지 않는다.
+- 후보 단추도 `holeSpan`을 쓴다: `text.slice(0, span.start) + choice + text.slice(span.end)`. 엔진 글은 `end`가 늘지 않으므로 지금과 한 글자도 같다(지금 시험 그대로).
+- 찾기는 지금 `MemoText`의 `found`(`HOLES` matchAll)·`alignHoles` 그대로다. 새 찾기를 만들지 않는다.
+
+### 13-3. 빈칸 정리 (AC-9419.3)
+- 줄 = 빈칸 자리가 든 줄(`text.lastIndexOf('\n', start - 1) + 1`부터 `end` 뒤 첫 `\n` 앞까지). `L` = 줄 처음 ~ `start`, `R` = `end` ~ 줄 끝. 빈칸 = 띄어쓰기·탭 한 글자.
+- 빈칸 자리를 지운 뒤 더 지울 빈칸 하나(위에서부터 처음 맞는 것):
+  1. `L` 끝과 `R` 처음이 모두 빈칸 → `R` 처음 하나.
+  2. `R`이 비었고 `L` 끝이 빈칸 → `L` 끝 하나.
+  3. `L.trim()`이 비었거나 줄머리 기호와 같고(기호가 빈 글이 아닐 때), `R` 처음이 빈칸 → `R` 처음 하나.
+  4. 그 밖 → 지우지 않는다.
+- 그 뒤 그 줄(정리한 뒤)의 `trim()`이 비었거나 줄머리 기호와 같으면 그 줄을 지운다: 뒤에 `\n`이 있으면 줄 + 그 `\n`, 없고 앞에 있으면 앞 `\n` + 줄, 둘 다 없으면 빈 글.
+- 다른 줄·다른 빈칸은 건드리지 않는다. 글 전체 `trim`·빈칸 모으기는 하지 않는다.
+- 예는 AC-9419.3 그대로 시험한다(줄 끝 · 접힌 단위 · 남은 단위 · 양옆 빈칸 · 척추 글자 남음 · 줄머리 기호 뒤 · 기호뿐인 마지막 줄 · 기호뿐인 첫 줄(뒤 줄바꿈) · 한 줄뿐(빈 글) · 병원 기호 `●`).
+
+### 13-4. 그리기·잇기 (AC-9419.1·.4·.5·.6)
+- `MemoText`: `entry`가 있고 `entry.drug`가 없고 `entry.choices.length > 0 || TYPE_HOLES.has(word)`이면 `직접 쓰기`(있으면) 뒤에 `<button type="button" className={holeButton} onClick={() => onFill?.(withoutHole(text, holeSpan(text, start, word, entry.choices), mark))}>빼기</button>`. 이름은 글 그대로(`aria-label` 없음, 묶음 이름 `빈칸 {i} {빈칸 글}`이 어느 빈칸인지 말한다). [약 확인: 이름](`entry.drug`)은 지금 `DrugButtons` 그대로다.
+- 입력 중: `canFill`이 거짓이면 `aligned`가 null이라 [빼기]도 그리지 않는다(지금 그대로, AC-9419.5).
+- 칸 안 단추: 우리 메모 칸 `onClick`의 '단추 안이면 열지 않음'(12-2의 2.)이 [빼기]에도 그대로 걸린다. 칸 `onKeyDown`의 Enter는 `event.target === event.currentTarget`일 때만 열므로 [빼기]의 Enter는 단추 일이다. 단추 글은 `data-start` 조각 밖이다(12-2).
+- `MemoDetail` 새 prop `mark?: string`(줄머리 기호, 없으면 `◈`) → `MemoText`.
+- `MemoPanel`: `lineMarkOf(phrases)` = `whyLinesOf`와 같은 바탕(검사를 지난 병원 문구, 없거나 못 지나면 `neutralPhrases()`)의 `TPL.mark`, 칸이 없으면 `◈`(엔진 `markOf`와 같은 뜻). `useMemo`로 `phrases`마다 한 번 셈해 `<MemoDetail mark={…}>`에 넘긴다. `onFill`은 고치지 않는다: [빼기]도 후보 단추와 같은 `onFill`이다(`via: 'hole'`, 잠깐 글 지움, 완료였으면 `reopened`).
+- 확인 표시·초록 단추·상태 줄은 12-4 그대로 고친 글로 다시 본다(AC-9419.4). Worker 답이 오면 새 `holes`·`holeChoices`로 다시 그린다. 그 사이 남은 빈칸은 후보가 지금 글과 맞지 않아 단추가 잠깐 없다(AC-9307.2 '고친 글이 아직 오지 않음', 후보 단추를 누른 뒤와 같다).
+
+### 13-5. 결정과 위험
+- 틀 글이 남음: `◈MBB L[레벨 확인] Rt` → `◈MBB L Rt`, 틀 `{회차}차`면 `… 연골주사 차`. 후보 단추와 같은 자리만 지운다는 결정을 따른다(정한 기본값 27). 고치는 칸에서 지울 수 있다. 시안 `?s=holeremove`에 이 모습을 그려 승인 때 보인다.
+- 단위 `회차` 넓힘(13-2)은 사람이 고친 글에서만 뜻이 있다. 후보 단추도 같은 셈을 써서 그때 `3회차회차` 대신 `3회차`가 된다(정한 기본값 31). 엔진 글은 한 글자도 같다.
+- 학습: `via: 'hole'`이라 [빼기] 고침은 학습 셈이 없다(AC-9404.6). 같은 진료를 나중에 손으로 고쳐도, 지운 줄의 옛 줄에는 확인 표시가 있어 4-1 `hole`로 학습·후보가 되지 않는다.
+- 되돌리는 단추는 없다(정한 기본값 29). 잘못 누르면 고치는 칸에서 다시 쓴다.
+- 줄머리 기호를 `MemoPanel`이 넘기는 까닭: `rows/`는 병원 문구를 모르고, Worker의 빈칸 재료(`HoleChoice`)에 칸을 더하면 Worker·메시지·시험이 함께 바뀐다. prop 하나가 가장 작다.
