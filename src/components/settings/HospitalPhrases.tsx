@@ -39,6 +39,7 @@ import { ReadOnlyFields } from './ReadOnlyFields'
 // 쓸 때는 내가 고친·지운 학습만 그때 읽은 학습 목록에 얹는다(다른 PC가 더한 학습·센 남은 확인은 남는다). 학습이 한도를 넘으면 쓰지 않고 학습 묶음을 연다(AC-9304.3).
 // claim-memo-tune(design.md 7-2절): 고친 학습도 마지막 쓴 날·잇달아 고침은 그때 서버 값이고, 꺼져 보이던 학습을 켠 것만 내 값이다. 후보는 내가 지운 것만 지운다.
 // 바뀐 부분 표와 얹기는 오늘로 90일 쉼을 본다(쉬던 학습을 켜면 바뀐 것이다). 표기 규칙의 레벨 글자 붙여 쓰기(TPL.levelTight)는 다른 TPL 칸처럼 얹는다
+// 학습 묶음 맨 위의 저절로 학습 칸(memoRules.autoLearn, design.md 11-6절)은 다른 memoRules 칸처럼 칸마다 얹고, 그 칸의 오류는 학습 묶음에 보인다
 // 주소로 열기(AC-9306.2, open): 읽기가 끝나면 그 묶음을 열고, 칸(why.ts fieldPlace의 칸 이름과 같은 이름표)으로 내려가 2초 강조한다.
 // 학습이면 학습 묶음의 그 학습 줄, 칸을 못 찾거나 칸이 없으면 묶음으로만 내려간다. 주소 값은 SettingsPage의 phraseOpenOf가 정해진 키만 골라 준다
 // 학습의 글 칸(이름·줄 틀·새 문장·앞 줄 틀·차트에 쓴 말)에 전화·주민번호·메일 모양이 있으면(AC-9301.5) [저장]은 바뀐 부분 표로 가지 않고
@@ -81,6 +82,7 @@ function tabOf(path: string): Tab | null {
   }
   if (head === 'procedureDrugs' || path === 'memoRules.singleOwnerDrug') return 'proc'
   if (head === 'CODEMAP' || head === 'CODEMAP_DEL' || key === 'order') return 'codes'
+  if (path === 'memoRules.autoLearn') return 'learn' // 저절로 학습 칸은 학습 묶음 맨 위다(claim-memo-tune AC-9415.2)
   if (head === 'memoRules') return 'rules'
   if (head === 'chartWords') return 'words'
   if (head === 'learned' || head === 'learnWait') return 'learn'

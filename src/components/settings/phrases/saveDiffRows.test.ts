@@ -262,3 +262,43 @@ describe('AC-9406.4·AC-9406.5 다시 켠 학습 줄', () => {
     expect(rows([RESTING], [awake])).toEqual([])
   })
 })
+
+// ── claim-memo-tune TASK-13: 저절로 학습 줄(requirements.md '화면 글' 바뀐 것 보기 이름 `저절로 학습`, design.md 11-6절, 시안 ?s=learntab2) ─────────────
+describe("AC-9415.2 '저절로 학습' 줄", () => {
+  const rules = (before: Phrases['memoRules'], after: Phrases['memoRules']) =>
+    saveDiffRows({ ...our(), ...(before ? { memoRules: before } : {}) }, { ...our(), ...(after ? { memoRules: after } : {}) }).map(({ path, label, before, after }) => ({ path, label, before, after }))
+
+  it("AC-9415.2: 칸을 끄면 '저절로 학습' 줄이 켬 → 끔이고(칸 없음 = 켬), 다시 켜면 끔 → 켬이다", () => {
+    expect(rules(undefined, { autoLearn: false })).toEqual([{ path: 'memoRules.autoLearn', label: '저절로 학습', before: '켬', after: '끔' }])
+    expect(rules({ autoLearn: true }, { autoLearn: false })).toEqual([{ path: 'memoRules.autoLearn', label: '저절로 학습', before: '켬', after: '끔' }])
+    expect(rules({ autoLearn: false }, { autoLearn: true })).toEqual([{ path: 'memoRules.autoLearn', label: '저절로 학습', before: '끔', after: '켬' }])
+  })
+
+  it('AC-9415.2: 칸 없음 ↔ true는 같은 켬이라 줄이 없다', () => {
+    expect(rules(undefined, { autoLearn: true })).toEqual([])
+    expect(rules({ autoLearn: true }, undefined)).toEqual([])
+  })
+
+  it('AC-9415.2: 다른 memoRules 칸과 함께 바뀌면 칸마다 한 줄이고, 학습 줄과도 따로다', () => {
+    expect(rules({ order: { KK090: 1 } }, { order: { KK090: 1 }, autoLearn: false, iaSide: true })).toEqual([
+      { path: 'memoRules.autoLearn', label: '저절로 학습', before: '켬', after: '끔' },
+      { path: 'memoRules.iaSide', label: 'IA·건초내주사 줄에 좌우 넣기', before: '끔', after: '켬' },
+    ])
+    const RULE: LearnRule = {
+      id: 'l0000abcd',
+      name: 'LA358 · 허리',
+      kind: 'replace',
+      from: 'MBB {레벨} {좌우}',
+      to: 'MBB {레벨} {좌우} (C-arm guide)',
+      after: '',
+      when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [], line: true },
+      on: true,
+      left: 0,
+      made: '2026-11-12',
+    }
+    const labels = saveDiffRows({ ...our(), learned: [RULE] }, { ...our(), learned: [{ ...RULE, on: false }], memoRules: { autoLearn: false } }).map(({ label, before, after }) => [label, before, after])
+    expect(labels).toContainEqual(['저절로 학습', '켬', '끔'])
+    expect(labels).toContainEqual(['학습: LA358 · 허리', '줄 바꿈 · 처방 LA358 · 부위 허리 · MBB {레벨} {좌우} (C-arm guide) · 켜짐', '줄 바꿈 · 처방 LA358 · 부위 허리 · MBB {레벨} {좌우} (C-arm guide) · 꺼짐'])
+    expect(labels).toHaveLength(2)
+  })
+})
