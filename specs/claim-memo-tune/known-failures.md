@@ -8,3 +8,7 @@
 | `e2e/lib/envFile.test.ts`·`e2e/lib/session.test.ts` | 2 + 파일 1 | e2e 권한(알려진 것) |
 
 그 밖: tsc 0 · lint 오류 0(경고 18은 원래) · `npm run build` 통과. 도우미(helper/)는 바뀐 것이 없어 dotnet 시험은 돌리지 않았다.
+
+## 고친 것까지 합친 판(08603c61) 다시 돌림
+
+47,490개 중 9개 실패(파일 4): 위 4개 + `helper/tests/sheet-core.dotnet.test.ts` 5개. 도우미는 바뀐 것이 없고, 그 파일만 혼자 다시 돌리면 6/6 통과(다른 시험과 dotnet을 함께 돌려 생긴 것, 알려진 것). tsc 0 · lint 오류 0(경고 18) · build 통과.
