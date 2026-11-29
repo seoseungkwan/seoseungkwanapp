@@ -1076,18 +1076,20 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   // ── 연골주사 지난 메모(claim-memo-tune REQ-9410, design.md 3-4) ─────────────────
 
   /**
-   * 같은 차트번호(rules/run.ts와 같은 열쇠)의 이번 날 앞, 30일 안에서 메모가 있는 가장 가까운 날 하나의 메모를 읽는다.
-   * 그 메모에 연골주사 줄이 없으면 null이다(더 앞 날 것은 보지 않는다). 메모가 빈 날은 지난 메모로 치지 않는다
+   * 같은 차트번호(rules/run.ts와 같은 열쇠)의 이번 날 앞, 30일 안에서 연골주사 줄이 있는 가장 가까운 날 하나의 메모를 읽는다.
+   * 더 가까운 날 메모에 연골주사 줄이 없으면 건너뛰고 그 앞 날을 본다(11-29 검토 뒤 바꿈). 30일 안 어디에도 없으면 null. 메모가 빈 날은 지난 메모로 치지 않는다
    */
   function prevCartilageOf(history: History, v: Pick<Visit, 'chart' | 'date'>): PrevCartilage | null {
     const days = history.get(v.chart)
     if (!days) return null
-    let best: string | null = null
-    for (const [date, row] of days) {
-      if (date >= v.date || !text(row.memo).trim() || dayDiff(date, v.date) > PREV_CARTILAGE_DAYS) continue
-      if (best === null || date > best) best = date
+    const near = [...days]
+      .filter(([date, row]) => date < v.date && text(row.memo).trim() !== '' && dayDiff(date, v.date) <= PREV_CARTILAGE_DAYS)
+      .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+    for (const [date, row] of near) {
+      const found = readCartilage(text(row.memo), date)
+      if (found) return found
     }
-    return best === null ? null : readCartilage(text(days.get(best)!.memo), best)
+    return null
   }
   /** 병원 연골주사 틀(TPL.ara·코드별 cartilageMemo)을 지난 메모 줄 맞추기 식으로: {좌우}는 좌우 말(없어도 됨)·{부위}·{회차}는 잡는 칸, 다른 칸은 아무 글, 빈칸은 있어도 없어도 된다 */
   let cartilagePatternCache: { re: RegExp; slots: string[] }[] | null = null

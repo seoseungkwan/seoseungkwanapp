@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DxLine, History } from '@/types/precheck'
-import { cartilageRound, levelHoleChoices, mainRegions, memoLineRegions, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
+import { cartilageRound, levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 
 // 빈칸 단추 재료(specs/claim-memo-tune design.md 6-3, TASK-5). 순수 함수만 본다. 시험 글·날짜·차트는 지어낸 값이다
 
@@ -116,5 +116,17 @@ describe('AC-9412.2 levelHoleChoices: [레벨 확인] 단추', () => {
   it('AC-9412.2: 5개까지이고 읽은 레벨이 없으면 빈 목록이다(직접 쓰기뿐)', () => {
     expect(levelHoleChoices(['L1', 'L2', 'L3', 'L4', 'L5', 'S1'], null)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5'])
     expect(levelHoleChoices(['LBP', 'VAS 7/10', 'C-arm guide', 'Lt knee 3회'], null)).toEqual([])
+  })
+
+  it('AC-9412.2: 틀이 척추 글자와 빈칸 사이를 띄워도(L [레벨 확인]) 그 글자를 틀이 쓴 것으로 보아 숫자 쪽만 준다(L L4,5가 되지 않는다)', () => {
+    expect(levelHoleHead('◈MBB L')).toBe('L')
+    expect(levelHoleHead('◈MBB L ')).toBe('L')
+    expect(levelHoleHead('◈MBB C \t ')).toBe('C')
+    expect(levelHoleChoices(chart, levelHoleHead('◈MBB L '))).toEqual(['4-5', '5-S1', '4,5'])
+    // 척추 글자가 없거나 낱말의 끝 글자(Lt·MBB)면 빈칸이 척추 글자까지 맡는다
+    expect(levelHoleHead('◈MBB ')).toBeNull()
+    expect(levelHoleHead('◈SNB Lt ')).toBeNull()
+    expect(levelHoleHead('')).toBeNull()
+    expect(levelHoleChoices(chart, levelHoleHead('◈MBB '))).toEqual(['L4-5', 'L5-S1', 'L4,5'])
   })
 })

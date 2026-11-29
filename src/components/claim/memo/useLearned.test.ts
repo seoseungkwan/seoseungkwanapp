@@ -147,6 +147,16 @@ describe('claim-memo-tune AC-9403.1·AC-9403.2 후보와 학습', () => {
     expect(onLearning).toHaveBeenCalledWith(ourClinicPhrases())
     expect(onSaved).not.toHaveBeenCalled()
   })
+
+  it('AC-9403.7·AC-9404.7: now(처음 학습 [고치기])여도 학습할 줄(seen)이 없으면 빈 saveLearned를 부르지 않고 고침 한 번 길(saveLearnEdit)로 잇달아 고침을 쓴다. 띠는 학습했어요가 아니라 덧붙임(값만 고침 수)이다', async () => {
+    const { worker, onLearning, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ waited: 0, undo: { rules: [OLD], added: [], waits: [], waitAdded: [] } }))
+    await worker.emit(auto({ now: true, seen: [], misses: [OLD.id], valueOnly: 2 }))
+    expect(store.saveLearned).not.toHaveBeenCalled()
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [], misses: [OLD.id], sameVisit: [] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'note', ...NOTE, valueOnly: 2 }))
+    expect(onLearning).toHaveBeenCalledWith(ourClinicPhrases())
+  })
 })
 
 describe('AC-9403.4·AC-9407.3 [이번만 고친 거예요]', () => {

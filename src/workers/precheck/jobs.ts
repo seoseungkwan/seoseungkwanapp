@@ -17,7 +17,7 @@ import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
 import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import { createAssembler } from './assemble'
-import { levelHoleChoices, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
+import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
 import { draftLines, firstLearnKinds, forbiddenOf, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, visitCodes, visitDrugs, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 
@@ -767,9 +767,8 @@ export function createPrecheckJobs(deps: {
       }
       if (hole === MISS_ROUND) return roundHole(hole)
       if (hole === MISS_LEVEL) {
-        // 빈칸 바로 앞에 척추 글자가 있으면 틀이 그 글자를 이미 쓴다(L[레벨 확인] → 숫자 쪽만)
-        const head = /(?<![A-Za-z0-9])([CTLS])$/i.exec(text.slice(start, found.index))?.[1] ?? null
-        return { hole, choices: levelHoleChoices(learn?.visit.lines ?? [], head) }
+        // 빈칸 앞에 척추 글자가 있으면(사이가 빈칸뿐이어도) 틀이 그 글자를 이미 쓴다(L[레벨 확인]·L [레벨 확인] → 숫자 쪽만)
+        return { hole, choices: levelHoleChoices(learn?.visit.lines ?? [], levelHoleHead(text.slice(start, found.index))) }
       }
       const drug = DRUG_HOLE.exec(hole)
       return drug ? drugHole(hole, drug[1]) : { hole, choices: [] }

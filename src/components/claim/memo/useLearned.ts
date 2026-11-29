@@ -245,7 +245,8 @@ export function useLearned({
               return
             }
             setBand({ visitKey: data.visitKey, phase: 'saving', ...note })
-            if (fields.now === true) void runNow(data.visitKey, { add: seen })
+            // 바로 학습은 학습할 줄이 있을 때만: 없으면 빈 쓰기·거짓 '학습했어요' 대신 고침 한 번 길로 잇달아 고침을 쓴다(AC-9403.7)
+            if (fields.now === true && seen.length > 0) void runNow(data.visitKey, { add: seen })
             else void runEdit(data.visitKey, { seen, misses, sameVisit: listOf(fields.sameVisit) })
             return
           }

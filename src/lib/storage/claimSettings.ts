@@ -377,6 +377,7 @@ function relearn(rule: LearnRule, to: string): void {
 /**
  * 학습 저장(AC-9301.1·AC-9301.5·AC-9301.6·AC-9304.2): 서버 값을 다시 읽어 학습만 더하고·바꾸고·지운다.
  * 할 일·줄 틀·앞 줄 틀·조건이 같은 학습이 이미 있으면 더하지 않고 그 학습의 문장을 바꾼다(다시 켜고 꺼진 까닭·잇달아 고침을 지운다). 바꾼 학습은 남은 확인을 3으로 돌린다(주면 그 값).
+ * 다시 가르치거나(같은 자리 더하기) 켜는 바꾸기(on 참)는 마지막 쓴 날을 오늘로 둔다: 90일 쉬던 학습도 깨어난다(saveLearnEdit 승격과 같음, claim-memo-tune AC-9403.7).
  * 학습 창·처음 학습 [고치기]의 바로 학습이라, 더하거나 바꾼 학습과 같은 자리의 후보는 함께 지운다(claim-memo-tune AC-9403.7). 조건이 하나도 없는 더하기는 저장하지 않는다.
  * 개인정보 모양이 있으면 읽지도 쓰지도 않고 E-LEARN-PERSONAL, 한도·검사·네트워크 실패는 E-LEARN-SAVE
  */
@@ -386,6 +387,7 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
   const remove = new Set(change.remove ?? [])
   if (add.some(learnedPersonal) || update.some(learnedPersonal)) return { ok: false, code: LEARN_PERSONAL, limit: false }
   return oneAtATime(async () => {
+    const today = todayInKorea()
     let added: string[] = []
     let before: LearnRule[] = []
     const result = await changePhrases(sb, (phrases) => {
@@ -403,6 +405,7 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
         for (const key of ['name', 'kind', 'from', 'to', 'after', 'on'] as const) if (patch[key] !== undefined) Object.assign(rule, { [key]: patch[key] })
         if (patch.when !== undefined) rule.when = patch.when
         rule.left = typeof patch.left === 'number' ? patch.left : FRESH_LEFT
+        if (patch.on === true) rule.used = today
         slots.add(slotKey(rule))
       }
       const kept = learned.filter((rule) => !remove.has(rule.id))
@@ -414,11 +417,12 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
         if (same) {
           touch(same)
           relearn(same, item.to)
+          same.used = today
           continue
         }
         const id = item.id && LEARN_ID.test(item.id) && !taken.has(item.id) ? item.id : newId('l', taken)
         taken.add(id)
-        kept.push(freshRule(item, id, item.made && MADE_DAY.test(item.made) ? item.made : todayInKorea()))
+        kept.push(freshRule(item, id, item.made && MADE_DAY.test(item.made) ? item.made : today))
         added.push(id)
       }
       const next: Phrases = { ...phrases, learned: kept.map(ruleOf) }

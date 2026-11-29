@@ -135,6 +135,14 @@ export function roundHoleChoices(prev: { date: string; round: number } | null, f
 }
 
 /**
+ * [레벨 확인] 빈칸 앞 글(그 줄 처음부터 빈칸까지)에서 틀이 이미 쓴 척추 글자(AC-9412.2). 빈칸 바로 앞이거나 그 사이가 빈칸뿐이면(`L[레벨 확인]`·`L [레벨 확인]`) 그 글자,
+ * 없거나 낱말의 끝 글자(`Lt`·`MBB`)면 null(빈칸이 척추 글자까지 맡는다)
+ */
+export function levelHoleHead(before: string): string | null {
+  return /(?<![A-Za-z0-9])([CTLS])[ \t]*$/i.exec(before)?.[1] ?? null
+}
+
+/**
  * [레벨 확인] 단추(AC-9412.2): 그날 차트 줄의 레벨(척추 글자 붙은 것)을 나온 차례로 겹침 없이 5개까지. 빈칸 자리 모양 그대로다:
  * head(빈칸 바로 앞의 척추 글자, 틀에 이미 있음)가 있으면 그 글자의 레벨만 숫자 쪽('4,5'), 없으면 척추 글자까지('L4,5'). 빈칸·쉼표 둘레 빈칸은 뺀다
  */

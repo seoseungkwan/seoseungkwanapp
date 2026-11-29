@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SavedRuleSettings } from '@/types/precheck'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases, ourClinicPhrases, validatePhrases } from '@/lib/precheck/memo'
-import type { AutoRule, StyleChange } from '@/lib/precheck/memo/learn'
+import { resting, type AutoRule, type StyleChange } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWait, Phrases } from '@/lib/precheck/memo/types'
 import {
   SettingsError,
@@ -495,7 +495,8 @@ describe('AC-9301.5 saveLearned: 서버 값을 다시 읽어 학습 칸만 바�
     const a = learnRule({ id: 'l000000aa', left: 0 })
     const { sb, sent } = scriptedSb([rowOf(serverPhrases([a])), { data: null }])
     const result = await saveLearned(sb, { add: [draft({ to: 'MBB {레벨} {좌우} 시행함 (C-arm)' })] })
-    expect(written(sent)!.learned).toEqual([{ ...a, to: 'MBB {레벨} {좌우} 시행함 (C-arm)', left: 3 }])
+    // 다시 가르친 학습은 마지막 쓴 날이 오늘이다(claim-memo-tune AC-9403.7: 쉬던 학습도 깨어난다)
+    expect(written(sent)!.learned).toEqual([{ ...a, to: 'MBB {레벨} {좌우} 시행함 (C-arm)', left: 3, used: todayInKorea() }])
     expect(result).toMatchObject({ ok: true, added: [], before: [a] })
   })
 
@@ -973,8 +974,35 @@ describe('AC-9403.7 saveLearned: 바로 학습이면 같은 후보를 함께 지
     const { sb, sent } = scriptedSb([rowOf(serverPhrases([off])), { data: null }])
     await saveLearned(sb, { add: [seenRule({ to: 'MBB {레벨} {좌우} 새 문장' })] })
     const [rule] = written(sent)!.learned!
-    expect(rule).toEqual({ ...without(off, 'off'), to: 'MBB {레벨} {좌우} 새 문장', on: true, left: 3 })
+    expect(rule).toEqual({ ...without(off, 'off'), to: 'MBB {레벨} {좌우} 새 문장', on: true, left: 3, used: TODAY })
     expect(rule).not.toHaveProperty('off')
+  })
+
+  it('AC-9403.7: 쉬던 학습을 바로 학습하면 깨어난다(마지막 쓴 날 오늘, 학습 창·처음 학습 [고치기]·[이 학습만] 모두)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-29T03:00:00Z'))
+    try {
+      const today = '2026-11-29'
+      // 2026-08-01에 만들고 한 번도 안 쓴 학습: 90일 넘게 쉰다
+      const sleeping = learnRule({ id: 'l000000aa', when: LINE_WHEN(), made: '2026-08-01' })
+      expect(resting(sleeping, today)).toBe(true)
+
+      // 같은 자리 더하기(처음 학습 [고치기]·학습 창의 새 학습)
+      const first = scriptedSb([rowOf(serverPhrases([sleeping])), { data: null }])
+      expect((await saveLearned(first.sb, { add: [seenRule({ to: 'MBB {레벨} {좌우} 새 문장' })] })).ok).toBe(true)
+      const [taught] = written(first.sent)!.learned!
+      expect(taught).toMatchObject({ id: sleeping.id, to: 'MBB {레벨} {좌우} 새 문장', on: true, left: 3, used: today })
+      expect(resting(taught, today)).toBe(false)
+
+      // 켜는 바꾸기(학습 창 [저장]·모양 고침 [이 학습만]이 기존 학습을 고칠 때)
+      const second = scriptedSb([rowOf(serverPhrases([sleeping])), { data: null }])
+      expect((await saveLearned(second.sb, { update: [{ id: sleeping.id, to: 'MBB {레벨} {좌우} 또 문장', on: true }] })).ok).toBe(true)
+      const [patched] = written(second.sent)!.learned!
+      expect(patched).toMatchObject({ id: sleeping.id, to: 'MBB {레벨} {좌우} 또 문장', on: true, used: today })
+      expect(resting(patched, today)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

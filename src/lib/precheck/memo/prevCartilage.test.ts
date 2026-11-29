@@ -96,11 +96,25 @@ describe('REQ-9410 연골주사 — 지난 메모로 빈칸 채우기', () => {
     expect(unread.text).toBe('◈우측 슬관절 강내 연골주사 [회차 확인]')
   })
 
-  it('AC-9410.4: 30일 안에 여럿이면 가장 가까운 날 것 하나만 본다', () => {
+  it('AC-9410.4: 30일 안에 연골주사 줄이 있는 날이 여럿이면 가장 가까운 날 것 하나만 본다', () => {
     const lines = ['Rt knee OA', 'Rt knee 아라간']
     expect(run(lines, ARA, historyOf({ '2026-11-01': '◈우측 슬관절 강내 연골주사 1회차', '2026-11-13': '◈우측 슬관절 강내 연골주사 2회차' })).text).toBe('◈우측 슬관절 강내 연골주사 3회차')
-    // 가장 가까운 날 메모에 연골주사 줄이 없으면 그 앞 날 것을 보지 않는다
-    expect(run(lines, ARA, historyOf({ '2026-11-13': '◈우측 슬관절 강내 연골주사 2회차', '2026-11-18': '◈MBB L 4,5 Rt' })).text).toBe('◈우측 슬관절 강내 연골주사 [회차 확인]')
+  })
+
+  it('AC-9410.4: 더 가까운 날 메모에 연골주사 줄이 없으면 건너뛰고, 30일 안 그 앞 날의 연골주사 줄로 채운다', () => {
+    const lines = ['Rt knee OA', 'Rt knee 아라간']
+    const got = run(lines, ARA, historyOf({ '2026-11-01': '◈우측 슬관절 강내 연골주사 1회차', '2026-11-13': '◈우측 슬관절 강내 연골주사 2회차', '2026-11-18': '◈MBB L 4,5 Rt' }))
+    expect(got.text).toBe('◈우측 슬관절 강내 연골주사 3회차')
+    expect(got.prev).toEqual({ date: '2026-11-13', side: '우측', site: 'knee', round: 2 })
+    expect(got.fills).toEqual([{ line: '◈우측 슬관절 강내 연골주사 3회차', date: '2026-11-13', fields: ['회차'] }])
+  })
+
+  it('AC-9410.4: 30일 안 메모 어디에도 연골주사 줄이 없으면 지금처럼 빈칸이다(30일보다 전 연골주사 줄은 보지 않는다)', () => {
+    const lines = ['Rt knee OA', 'Rt knee 아라간']
+    const got = run(lines, ARA, historyOf({ '2026-10-10': '◈우측 슬관절 강내 연골주사 2회차', '2026-11-06': '◈SNB L5 Rt', '2026-11-18': '◈MBB L 4,5 Rt' }))
+    expect(got.text).toBe('◈우측 슬관절 강내 연골주사 [회차 확인]')
+    expect(got.prev).toBeNull()
+    expect(got.fills).toEqual([])
   })
 
   it('AC-9410.4: 메모가 빈 날·이번 날·뒤 날·다른 환자의 메모는 지난 메모로 보지 않는다', () => {
