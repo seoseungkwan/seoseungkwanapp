@@ -65,7 +65,8 @@ export const TABS: readonly { key: Tab; label: string }[] = [
 
 const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'drugWrap', 'drugUnit', 'drugQty']
 const PROC_KEYS = ['main', 'mainCentral', 'mainCentralCodes', 'mainPeripheral', 'cpb', 'snb', 'icnb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'byProc', 'byRegion', 'fixedPhrases']
-const RULE_KEYS = ['sideMode', 'sideSpread', 'splitCpb', 'splitSnb', 'splitEach', 'kneeSetSkipIa', 'rename', 'sideByCode', 'siteNames', 'levelTight']
+// siteWords·tsEach: 부위로 알아볼 차트 말·건초내주사 부위마다 한 줄(claim-memo-tune AC-9420.13)
+const RULE_KEYS = ['sideMode', 'sideSpread', 'splitCpb', 'splitSnb', 'splitEach', 'kneeSetSkipIa', 'rename', 'sideByCode', 'siteNames', 'levelTight', 'siteWords', 'tsEach']
 const REASON_KEYS = ['itv', 'ia2', 'intervalDays', 'intervalCodes', 'twoSiteRules', 'reasonPriority']
 /** 처음 질문 화면(spec clinic-profile design.md 16절) */
 const FIRST_RUN_HREF = '/settings/first-run'

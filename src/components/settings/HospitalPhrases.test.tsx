@@ -53,8 +53,8 @@ vi.mock('@/lib/supabase/browser', () => ({
 }))
 
 // 검사가 저절로 학습 칸(memoRules.autoLearn)을 틀렸다고 답하는 때(claim-memo-tune AC-9415.2). 화면은 그 칸에 참거짓만 넣으므로 이 시험에서만 검사 답을 바꾼다.
-// badAutoLearn이 꺼져 있으면 검사 그대로다
-const memoCheck = vi.hoisted(() => ({ badAutoLearn: false }))
+// badAutoLearn이 꺼져 있으면 검사 그대로다. badTsEach(claim-memo-tune AC-9420.13)도 같다: 켜면 TPL.tsEach가 참인 값을 그 칸 오류로 답한다
+const memoCheck = vi.hoisted(() => ({ badAutoLearn: false, badTsEach: false }))
 vi.mock('@/lib/precheck/memo', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/precheck/memo')>()
   return {
@@ -62,6 +62,7 @@ vi.mock('@/lib/precheck/memo', async (importOriginal) => {
     validatePhrases: (value: unknown) => {
       const result = real.validatePhrases(value)
       if (memoCheck.badAutoLearn && result.ok && result.value.memoRules?.autoLearn === false) return { ok: false as const, errors: [{ path: 'memoRules.autoLearn', message: '켜기·끄기 값을 확인해 주세요.' }] }
+      if (memoCheck.badTsEach && result.ok && result.value.TPL.tsEach === true) return { ok: false as const, errors: [{ path: 'TPL.tsEach', message: '켜기·끄기 값을 확인해 주세요.' }] }
       return result
     },
   }
@@ -97,6 +98,7 @@ beforeEach(() => {
   db.updates = []
   db.raceRow = null
   memoCheck.badAutoLearn = false
+  memoCheck.badTsEach = false
   stats.fail = false
   stats.rows = []
   stats.calls = 0
@@ -1074,5 +1076,102 @@ describe('claim-memo-tune 저절로 학습 칸', () => {
     delete expected.off
     expect(saved).toEqual(expected)
     expect(Object.hasOwn(saved, 'off')).toBe(false)
+  })
+})
+
+// ── claim-memo-tune TASK-17: 표기 규칙 '부위로 알아볼 차트 말'·'건초내주사 부위마다 한 줄로 쓰기' 저장(design.md 14-6, 시안 ?s=sitewords). 처방코드·차트 말은 지어낸 값이다 ─────────────
+describe('claim-memo-tune 부위로 알아볼 차트 말 저장', () => {
+  const TS_EACH = '건초내주사 부위마다 한 줄로 쓰기'
+  const diffCells = (diff: HTMLElement) => within(within(diff).getByRole('table')).getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+  /** 표 끝에 줄 하나를 더해 칸을 채운다(빈 칸은 건너뛴다) */
+  async function addRow(user: User, n: number, row: { codes?: string; word?: string; site?: string; text?: string }) {
+    await user.click(screen.getByRole('button', { name: '+ 줄 더하기' }))
+    if (row.codes) await user.type(screen.getByLabelText(`${n}번째 줄 처방코드`), row.codes)
+    if (row.word) await user.type(screen.getByLabelText(`${n}번째 줄 차트 말`), row.word)
+    if (row.site) await user.selectOptions(screen.getByLabelText(`${n}번째 줄 부위`), row.site)
+    if (row.text) await user.type(screen.getByLabelText(`${n}번째 줄 메모에 쓸 글`), row.text)
+  }
+
+  it("AC-9420.13: 처방코드가 빈 줄로 [저장]하면 저장하지 않고 표기 규칙 탭이 열려 그 칸 아래 '처방코드를 적어 주세요.'이고 칸은 aria-invalid다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    await addRow(user, 1, { word: 'ACB', site: 'knee' })
+    await openTab(user, '기본')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByRole('tab', { name: '표기 규칙' }).getAttribute('aria-selected')).toBe('true')
+    const codes = screen.getByLabelText('1번째 줄 처방코드')
+    expect(codes.getAttribute('aria-invalid')).toBe('true')
+    expect(within(codes.closest('td') as HTMLElement).getByText('처방코드를 적어 주세요.')).toBeTruthy()
+    expect(screen.getByText('틀린 칸이 1개 있어요. 칸 아래 글을 보고 고쳐 주세요.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '바뀐 부분' })).toBeNull()
+    expect(db.upserts).toEqual([])
+  })
+
+  it('AC-9420.13: 같은 처방코드에 같은 차트 말이면 저장하지 않고 뒤 줄 차트 말 칸 아래에 까닭을 보인다', async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    await addRow(user, 1, { codes: 'KK062', word: 'FNB', site: 'knee' })
+    await addRow(user, 2, { codes: 'KK062, KK090', word: 'fnb', site: 'knee' })
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const word = screen.getByLabelText('2번째 줄 차트 말')
+    expect(word.getAttribute('aria-invalid')).toBe('true')
+    expect(within(word.closest('td') as HTMLElement).getByText('같은 처방코드에 같은 차트 말이 이미 있어요: KK062 · fnb')).toBeTruthy()
+    expect(db.upserts).toEqual([])
+  })
+
+  it('AC-9420.13: TPL.tsEach 오류도 표기 규칙 탭을 열어 그 칸 아래에 보인다', async () => {
+    const user = userEvent.setup()
+    memoCheck.badTsEach = true
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    await user.click(screen.getByRole('checkbox', { name: TS_EACH }))
+    await openTab(user, '기본')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.getByRole('tab', { name: '표기 규칙' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('checkbox', { name: TS_EACH }).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('켜기·끄기 값을 확인해 주세요.')).toBeTruthy()
+    expect(db.upserts).toEqual([])
+  })
+
+  it("AC-9420.14: 줄 두 개를 더하고 tsEach를 켜고 [저장]하면 바뀐 부분 두 줄이 보이고, [이대로 저장] 뒤 TPL.siteWords·TPL.tsEach가 저장된다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    await user.click(screen.getByRole('checkbox', { name: TS_EACH }))
+    await addRow(user, 1, { codes: 'kk062', word: 'FNB', site: 'knee' })
+    await addRow(user, 2, { codes: 'KK062', word: 'SNB', site: 'knee', text: '무릎' })
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([[], ['부위로 알아볼 차트 말', '(없음)', 'KK062 · FNB → 무릎 / KK062 · SNB → 무릎 (무릎)'], ['건초내주사 부위마다 한 줄', '끔', '켬']])
+    expect(db.upserts).toEqual([])
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().TPL.siteWords).toEqual([
+      { codes: ['KK062'], word: 'FNB', site: 'knee' },
+      { codes: ['KK062'], word: 'SNB', site: 'knee', text: '무릎' },
+    ])
+    expect(savedPhrases().TPL.tsEach).toBe(true)
+    expect(savedPhrases()).toEqual({ ...ourClinicPhrases(), TPL: { ...ourClinicPhrases().TPL, siteWords: savedPhrases().TPL.siteWords, tsEach: true } })
+  })
+
+  it("AC-9420.14: 줄을 더했다가 지우고 tsEach를 켰다 끄면(칸 없음 ↔ 끔) '바뀐 것이 없어요'이고 쓰지 않는다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    const box = screen.getByRole('checkbox', { name: TS_EACH })
+    await user.click(box)
+    await user.click(box)
+    await addRow(user, 1, { codes: 'KK062', word: 'FNB', site: 'knee' })
+    await user.click(screen.getByRole('button', { name: '1번째 줄 지우기' }))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
+    expect(db.upserts).toEqual([])
   })
 })

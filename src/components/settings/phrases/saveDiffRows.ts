@@ -23,6 +23,7 @@ import { fixedOf, kindKo, PLACE_LABELS, regionKo, REGIONS, SITE_FALLBACK } from 
 // 코드 칸 이름표는 AC-3006.2가 diffPhrases에 두라고 했지만 골든 phrases-engine '코드 줄'이 원본 이름표를 보아 화면에서 바꾼다(조정자 합의). 순수 함수다.
 // 약 역할 깃발 셋은 '코드 · 역할' 한 줄로(clinic-profile AC-6608.5), 두 사유가 겹칠 때는 고르기 이름으로, 비운 코드 칸은 엔진 기본값으로 보인다(AC-6613.3)
 // claim-memo-tune(AC-9402.5·AC-9403.8·AC-9406.4): 레벨 글자 붙여 쓰기는 끔·켬(칸 없음 = 끔), 후보는 '후보: {이름}' 줄, 오늘을 주면 90일 쉰 학습은 꺼짐으로 보인다
+// claim-memo-tune(AC-9420.14): 부위로 알아볼 차트 말은 한 줄(줄마다 '{코드들} · {말} → {부위}'), 건초내주사 부위마다 한 줄은 끔·켬(칸 없음 = 끔)
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -225,8 +226,17 @@ function waitRows(before: readonly LearnWait[], after: readonly LearnWait[]): Ph
   }
   return [...after.flatMap((wait) => row(was.get(wait.id), wait)), ...before.filter((wait) => !now.has(wait.id)).flatMap((wait) => row(wait, undefined))]
 }
-/** 레벨 글자 붙여 쓰기(TPL.levelTight, AC-9402.5): 칸이 없으면 끔 */
+/** 레벨 글자 붙여 쓰기(TPL.levelTight, AC-9402.5)·건초내주사 부위마다 한 줄(TPL.tsEach, AC-9420.14): 칸이 없으면 끔 */
 const tightShown = (value: unknown) => (value === true ? '켬' : value === undefined || value === false ? '끔' : plainShown(value))
+
+/**
+ * 부위로 알아볼 차트 말(TPL.siteWords, claim-memo-tune AC-9420.14): 줄마다 '{처방코드들} · {차트 말} → {부위 한글 이름}', 메모에 쓸 글이 있으면 뒤에 ' ({글})',
+ * 줄 사이 ' / ', 줄이 없으면(칸 없음·빈 목록) (없음)
+ */
+function siteWordsShown(tpl: PhraseTemplates): string {
+  const rows = Array.isArray(tpl.siteWords) ? tpl.siteWords : []
+  return rows.map((row) => `${row.codes.join(', ')} · ${row.word} → ${regionKo(row.site)}${row.text === undefined ? '' : ` (${row.text})`}`).join(' / ') || '(없음)'
+}
 
 const BY_REGION = (key: string) => `부위별 문구 · ${regionKo(key)}`
 const BY_PROC = (key: string) => `시술 이름별 문구 · ${key}`
@@ -251,9 +261,15 @@ export function saveDiffRows(before: Phrases, after: Phrases, today?: string): P
     else if (path === 'TPL.byProc' || path.startsWith('TPL.byProc.')) once('byProc', () => mapRows('TPL.byProc', BY_PROC, before.TPL.byProc, after.TPL.byProc))
     else if (path === 'learned' || path.startsWith('learned.')) once('learned', () => learnRows(before.learned ?? [], after.learned ?? [], today))
     else if (path === 'learnWait' || path.startsWith('learnWait.')) once('learnWait', () => waitRows(before.learnWait ?? [], after.learnWait ?? []))
-    else if (path === 'TPL.reasonPriority' || path === 'TPL.levelTight') {
+    else if (path === 'TPL.siteWords' || path.startsWith('TPL.siteWords.')) {
+      // 보이는 값이 같으면(칸 없음 ↔ 빈 목록) 줄을 내지 않는다(AC-9420.14)
+      once('siteWords', () => {
+        const shown = { before: siteWordsShown(before.TPL), after: siteWordsShown(after.TPL) }
+        return shown.before === shown.after ? [] : [{ path: 'TPL.siteWords', label: '부위로 알아볼 차트 말', ...shown }]
+      })
+    } else if (path === 'TPL.reasonPriority' || path === 'TPL.levelTight' || path === 'TPL.tsEach') {
       // 보이는 값이 같으면(값 없음 ↔ 처음 값) 줄을 내지 않는다
-      const show = path === 'TPL.levelTight' ? tightShown : priorityShown
+      const show = path === 'TPL.reasonPriority' ? priorityShown : tightShown
       const shown = { before: show(tplOf(before.TPL, path)), after: show(tplOf(after.TPL, path)) }
       if (shown.before !== shown.after) out.push({ ...row, ...shown })
     } else if (Object.hasOwn(ENGINE_DEFAULTS, path)) {

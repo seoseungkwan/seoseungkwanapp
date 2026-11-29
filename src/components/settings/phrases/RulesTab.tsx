@@ -2,12 +2,15 @@
 
 import { useId, useState } from 'react'
 import { ds } from '@/components/ui/classes'
+import { RG_EN, type SiteWord } from '@/lib/precheck/memo'
 import { REGIONS, SITE_FALLBACK } from './constants'
 import { CheckField, ErrorList, errorOf, errorsUnder, Group, SelectField, TextField, withRule, withTpl, type TabProps } from './fields'
 
 // '표기 규칙' 묶음(memo-settings AC-3007.2, 시안 #rules): 좌우 기본 표기·앞 좌우 적용·켜고 끄기(원본 칸 + memoRules 두 칸)·코드별 좌우·부위 영어 표기 12칸·표기 바꾸기.
 // 켜기 칸의 처음 값은 지금 엔진 동작이다(splitCpb·splitSnb·kneeSetSkipIa는 칸이 없으면 켬, memoRules 두 칸은 없으면 끔)
 // 켜고 끄기 맨 끝 '레벨 글자를 숫자에 붙여 쓰기'(TPL.levelTight, claim-memo-tune AC-9402.5, 시안 ?s=rules)는 칸이 없으면 끔이고 풀이 글이 없다
+// claim-memo-tune AC-9420.12(시안 ?s=sitewords): 'IA·건초내주사 줄에 좌우 넣기' 다음 '건초내주사 부위마다 한 줄로 쓰기'(TPL.tsEach, 칸 없음 = 끔),
+// '부위 영어 표기' 다음 '부위로 알아볼 차트 말'(TPL.siteWords) 표. 레벨 글자 칸은 맨 끝 그대로다
 
 const SIDE_MODES = [
   { value: 'quantity', label: '총투여량 1.5 이상만 both' },
@@ -121,6 +124,136 @@ function SideByCode({ draft, errors, onChange }: TabProps) {
   )
 }
 
+const SITE_WORDS_TITLE = '부위로 알아볼 차트 말'
+const SITE_WORDS_NOTE = '적은 처방코드의 메모 줄 부위를 찾을 때만 써요. 차트에 이 말이 있으면 그 부위로 보고, 메모에는 부위 이름만 써요. 처방코드는 쉼표로 여럿 적을 수 있어요.'
+const tdTop = `${td} align-top`
+/** 줄 전체·표 전체 오류(TPL.siteWords·TPL.siteWords.{i})는 표 아래에 */
+const SITE_WORDS_WHOLE = /^TPL\.siteWords(?:\.\d+)?$/
+/** 처방코드 칸 글 → codes: 쉼표·빈칸으로 나누고 빈 것을 빼 대문자로(빈 칸 → []) */
+const codesOf = (text: string) => text.split(/[\s,]+/).filter(Boolean).map((code) => code.toUpperCase())
+
+/** '부위로 알아볼 차트 말' 표(claim-memo-tune AC-9420.12·AC-9420.13, design.md 14-6): 줄마다 처방코드·차트 말·부위·메모에 쓸 글을 그 자리에서 고친다 */
+function SiteWords({ draft, errors, onChange }: TabProps) {
+  const rows: readonly SiteWord[] = Array.isArray(draft.TPL.siteWords) ? draft.TPL.siteWords : []
+  // 처방코드 칸은 고치는 동안 친 글 그대로 보인다(칸 밖으로 나가면 codes를 다시 잇는다). 줄을 지워 차례가 바뀌어도 글이 섞이지 않게 초점이 있는 칸 하나만 든다
+  const [typing, setTyping] = useState<{ index: number; text: string } | null>(null)
+  function set(next: SiteWord[]) {
+    if (next.length > 0) {
+      onChange(withTpl(draft, 'siteWords', next))
+      return
+    }
+    const TPL = { ...draft.TPL }
+    delete TPL.siteWords // 마지막 줄을 빼면 칸을 없앤다
+    onChange({ ...draft, TPL })
+  }
+  const edit = (index: number, row: SiteWord) => set(rows.map((old, at) => (at === index ? row : old)))
+  function withText(row: SiteWord, text: string): SiteWord {
+    const next = { ...row }
+    if (text === '') delete next.text // 비우면 부위 영어 이름을 쓴다(text 칸 없음)
+    else next.text = text
+    return next
+  }
+  const fieldError = (index: number, field: keyof SiteWord) => errorOf(errors, `TPL.siteWords.${index}.${field}`)
+  const invalid = (message: string | undefined) => (message ? true : undefined)
+
+  return (
+    <Group title={SITE_WORDS_TITLE}>
+      <p className={ds.help}>{SITE_WORDS_NOTE}</p>
+      {rows.length > 0 && (
+        <div className={ds.table.wrap}>
+          <table aria-label={SITE_WORDS_TITLE} className={ds.table.table}>
+            <thead>
+              <tr>
+                <th className={th}>처방코드</th>
+                <th className={th}>차트 말</th>
+                <th className={th}>부위</th>
+                <th className={th}>메모에 쓸 글</th>
+                <th className={th}>
+                  <span className="sr-only">지우기</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, index) => {
+                const n = index + 1
+                const errs = { codes: fieldError(index, 'codes'), word: fieldError(index, 'word'), site: fieldError(index, 'site'), text: fieldError(index, 'text') }
+                const english = RG_EN[row.site]
+                return (
+                  <tr key={index}>
+                    <td className={tdTop}>
+                      <input
+                        aria-label={`${n}번째 줄 처방코드`}
+                        className={`${ds.input} min-w-30`}
+                        autoComplete="off"
+                        placeholder="예 KK062"
+                        value={typing?.index === index ? typing.text : row.codes.join(', ')}
+                        aria-invalid={invalid(errs.codes)}
+                        onFocus={() => setTyping({ index, text: row.codes.join(', ') })}
+                        onBlur={() => setTyping(null)}
+                        onChange={(event) => {
+                          setTyping({ index, text: event.target.value })
+                          edit(index, { ...row, codes: codesOf(event.target.value) })
+                        }}
+                      />
+                      {errs.codes && <p className={ds.fieldError}>{errs.codes}</p>}
+                    </td>
+                    <td className={tdTop}>
+                      <input
+                        aria-label={`${n}번째 줄 차트 말`}
+                        className={`${ds.input} min-w-30`}
+                        autoComplete="off"
+                        placeholder="예 FNB"
+                        value={row.word}
+                        aria-invalid={invalid(errs.word)}
+                        onChange={(event) => edit(index, { ...row, word: event.target.value })}
+                      />
+                      {errs.word && <p className={ds.fieldError}>{errs.word}</p>}
+                    </td>
+                    <td className={tdTop}>
+                      <select aria-label={`${n}번째 줄 부위`} className={`${ds.input} min-w-30`} value={row.site} aria-invalid={invalid(errs.site)} onChange={(event) => edit(index, { ...row, site: event.target.value })}>
+                        <option value="">부위 고르기</option>
+                        {REGIONS.map(({ key, ko }) => (
+                          <option key={key} value={key}>
+                            {`${ko} (${RG_EN[key]})`}
+                          </option>
+                        ))}
+                      </select>
+                      {errs.site && <p className={ds.fieldError}>{errs.site}</p>}
+                    </td>
+                    <td className={tdTop}>
+                      <input
+                        aria-label={`${n}번째 줄 메모에 쓸 글`}
+                        className={`${ds.input} min-w-30`}
+                        autoComplete="off"
+                        placeholder={english ? `비우면 ${english}` : '비우면 부위 영어 이름'}
+                        value={row.text ?? ''}
+                        aria-invalid={invalid(errs.text)}
+                        onChange={(event) => edit(index, withText(row, event.target.value))}
+                      />
+                      {errs.text && <p className={ds.fieldError}>{errs.text}</p>}
+                    </td>
+                    <td className={tdTop}>
+                      <button type="button" className={ds.button.secondarySmall} aria-label={`${n}번째 줄 지우기`} onClick={() => set(rows.filter((_, at) => at !== index))}>
+                        지우기
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div>
+        <button type="button" className={ds.button.secondary} onClick={() => set([...rows, { codes: [], word: '', site: '' }])}>
+          + 줄 더하기
+        </button>
+      </div>
+      <ErrorList errors={errors.filter((error) => SITE_WORDS_WHOLE.test(error.path))} />
+    </Group>
+  )
+}
+
 export function RulesTab({ draft, errors, onChange }: TabProps) {
   const T = draft.TPL
   const R = draft.memoRules ?? {}
@@ -154,6 +287,13 @@ export function RulesTab({ draft, errors, onChange }: TabProps) {
           error={errorOf(errors, 'memoRules.iaSide')}
           onChange={(on) => onChange(withRule(draft, 'iaSide', on))}
         />
+        <CheckField
+          label="건초내주사 부위마다 한 줄로 쓰기"
+          help="켜면 건초내주사 부위가 둘 이상일 때 부위마다 한 줄로 써요."
+          checked={T.tsEach === true}
+          error={errorOf(errors, 'TPL.tsEach')}
+          onChange={(on) => onChange(withTpl(draft, 'tsEach', on))}
+        />
         <CheckField label="레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)" checked={T.levelTight === true} error={errorOf(errors, 'TPL.levelTight')} onChange={(on) => onChange(withTpl(draft, 'levelTight', on))} />
         <ErrorList errors={errors.filter((error) => error.path === 'memoRules' || error.path === 'memoRules.singleOwnerDrug')} />
       </Group>
@@ -172,6 +312,7 @@ export function RulesTab({ draft, errors, onChange }: TabProps) {
         </div>
         <ErrorList errors={errors.filter((error) => error.path === 'TPL.siteNames')} />
       </Group>
+      <SiteWords draft={draft} errors={errors} onChange={onChange} />
       <TextField label="표기 바꾸기" hint="(한 줄에 하나: 찾을 표기 > 바꿀 표기)" rows={2} value={String(T.rename ?? '')} error={errorOf(errors, 'TPL.rename')} onChange={(value) => onChange(withTpl(draft, 'rename', value))} />
     </div>
   )

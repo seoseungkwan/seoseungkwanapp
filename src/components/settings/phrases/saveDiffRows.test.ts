@@ -302,3 +302,44 @@ describe("AC-9415.2 '저절로 학습' 줄", () => {
     expect(labels).toHaveLength(2)
   })
 })
+
+// ── claim-memo-tune TASK-17: 부위로 알아볼 차트 말·건초내주사 부위마다 한 줄 줄(requirements.md '화면 글' 바뀐 것 보기, design.md 14-6, 시안 ?s=sitewords). 처방코드·차트 말은 지어낸 값이다 ─────────────
+describe("AC-9420.14 '부위로 알아볼 차트 말'·'건초내주사 부위마다 한 줄' 줄", () => {
+  const FNB = { codes: ['KK062'], word: 'FNB', site: 'knee' }
+  const SNB = { codes: ['KK062'], word: 'SNB', site: 'knee', text: '무릎' }
+
+  it("AC-9420.14: 줄을 더하고 tsEach를 켜면 '부위로 알아볼 차트 말' (없음) → 'KK062 · FNB → 무릎 / KK062 · SNB → 무릎 (무릎)'과 '건초내주사 부위마다 한 줄' 끔 → 켬 두 줄이다", () => {
+    expect(
+      rowsOf((p) => {
+        p.TPL.siteWords = [FNB, SNB]
+        p.TPL.tsEach = true
+      }),
+    ).toEqual([
+      { label: '부위로 알아볼 차트 말', before: '(없음)', after: 'KK062 · FNB → 무릎 / KK062 · SNB → 무릎 (무릎)' },
+      { label: '건초내주사 부위마다 한 줄', before: '끔', after: '켬' },
+    ])
+  })
+
+  it('AC-9420.14: 처방코드가 여럿이면 쉼표·빈칸으로 잇고, 부위는 한글 이름이며, 줄을 모두 지우면 (없음)이다', () => {
+    const rows = [{ codes: ['KK062', 'KK090'], word: 'FNB', site: 'knee' }, { codes: ['X9001'], word: '경추', site: 'cervical', text: 'C-spine' }]
+    expect(rowsOf((p) => (p.TPL.siteWords = rows))).toEqual([{ label: '부위로 알아볼 차트 말', before: '(없음)', after: 'KK062, KK090 · FNB → 무릎 / X9001 · 경추 → 목(경추) (C-spine)' }])
+    const had = changed((p) => (p.TPL.siteWords = rows))
+    expect(saveDiffRows(had, our()).map(({ label, before, after }) => ({ label, before, after }))).toEqual([{ label: '부위로 알아볼 차트 말', before: 'KK062, KK090 · FNB → 무릎 / X9001 · 경추 → 목(경추) (C-spine)', after: '(없음)' }])
+    expect(saveDiffRows(had, changed((p) => (p.TPL.siteWords = [rows[1]]))).map(({ path, label, before, after }) => ({ path, label, before, after }))).toEqual([
+      { path: 'TPL.siteWords', label: '부위로 알아볼 차트 말', before: 'KK062, KK090 · FNB → 무릎 / X9001 · 경추 → 목(경추) (C-spine)', after: 'X9001 · 경추 → 목(경추) (C-spine)' },
+    ])
+  })
+
+  it('AC-9420.14: 보이는 값이 같으면 줄을 내지 않는다(칸 없음 ↔ 빈 목록, 칸 없음 ↔ 끔)', () => {
+    expect(rowsOf((p) => (p.TPL.siteWords = []))).toEqual([])
+    expect(rowsOf((p) => (p.TPL.tsEach = false))).toEqual([])
+    const had = changed((p) => (p.TPL.siteWords = [FNB]))
+    expect(saveDiffRows(had, changed((p) => (p.TPL.siteWords = [{ ...FNB }])))).toEqual([])
+  })
+
+  it("AC-9420.14: tsEach를 끄면 '건초내주사 부위마다 한 줄'이 켬 → 끔이다(false·칸 없음 모두)", () => {
+    const on = changed((p) => (p.TPL.tsEach = true))
+    expect(saveDiffRows(on, our()).map(({ label, before, after }) => ({ label, before, after }))).toEqual([{ label: '건초내주사 부위마다 한 줄', before: '켬', after: '끔' }])
+    expect(saveDiffRows(on, changed((p) => (p.TPL.tsEach = false))).map(({ label, before, after }) => ({ label, before, after }))).toEqual([{ label: '건초내주사 부위마다 한 줄', before: '켬', after: '끔' }])
+  })
+})
