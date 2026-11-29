@@ -191,6 +191,10 @@ const copyButton = () => within(detail()).getByRole('button', { name: /^(C 복�
 /** 단추 줄 맨 아래 상태 줄 */
 const statusLine = () => copyButton().parentElement!.lastElementChild as HTMLElement
 const ourMemo = () => within(detail()).getByRole('group', { name: '우리 메모' }).querySelector('p')?.textContent
+/** 오른쪽 상세의 우리 메모 칸 */
+const memoBox = () => within(detail()).getByRole('group', { name: '우리 메모' })
+/** 우리 메모 칸의 글을 한 번 눌러 그 자리에서 고친다(claim-memo-tune AC-9417.1, [메모 고치기] 단추 대신) */
+const openMemo = (user: ReturnType<typeof userEvent.setup>) => user.click(memoBox().querySelector('p') ?? memoBox())
 const pressKey = (init: { key: string; code?: string; repeat?: boolean }) => fireEvent.keyDown(document.body, init)
 const settle = () => act(async () => {})
 
@@ -416,14 +420,16 @@ describe('REQ-3101 두 칸 보기', () => {
     const { user } = await toMemo(live(memoView()))
     fakeClipboard()
     await user.click(within(list()).getByRole('button', { name: '미완료 2' }))
+    // 마지막 사람을 복사한다: 복사하면 다음 사람으로 가므로(claim-memo-tune AC-9418.1) 머무는 사람은 보이던 목록의 마지막뿐이다
+    await user.click(rowOf('가상환자b'))
     await user.click(copyButton())
-    await waitFor(() => expect(rowOf('가상환자a').textContent).toContain('완료'))
+    await waitFor(() => expect(rowOf('가상환자b').textContent).toContain('완료'))
     expect(rowNames()).toEqual(['가상환자a', '가상환자b'])
     expect(within(list()).getByRole('button', { name: '미완료 1' })).toBeTruthy()
-    expect(shown()).toBe('가상환자a')
-    pressKey({ key: 'ArrowDown' })
-    await waitFor(() => expect(shown()).toBe('가상환자b'))
-    expect(rowNames()).toEqual(['가상환자b'])
+    expect(shown()).toBe('가상환자b')
+    pressKey({ key: 'ArrowUp' })
+    await waitFor(() => expect(shown()).toBe('가상환자a'))
+    expect(rowNames()).toEqual(['가상환자a'])
   })
 
   it('AC-3101.8: 입력 방식을 고르면 누르기 전에 다시 물어 목록과 [비트에 입력 (N명)]이 바뀐다(처방코드별을 먼저 고른다)', async () => {
@@ -614,7 +620,7 @@ describe('REQ-3103 복사(완료)', () => {
   it('AC-3103.1: 고친 글이 있으면 그 글을 복사하고 같은 글을 memoCopied로 보낸다', async () => {
     const { user, worker } = await toMemo()
     const clip = fakeClipboard()
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     await user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), ' 더')
     await user.tab()
     await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'a', text: '우리 메모 a 더' }]))
@@ -626,13 +632,16 @@ describe('REQ-3103 복사(완료)', () => {
   it('AC-3103.2: 복사가 되면 Worker에 memoCopied(내원번호·글)를 보내고 메모 보기를 다시 받는다. 그 사람은 완료이고 단추는 [C 다시 복사]와 옆 [완료 풀기]이며 상태 줄은 복사했고 완료했어요다', async () => {
     const { user, worker } = await toMemo(live(memoView()))
     fakeClipboard()
+    // 보이던 목록의 마지막 사람이라 옮기지 않고 머문다(claim-memo-tune AC-9418.1)
+    await user.click(rowOf('가상환자b'))
     expect(within(detail()).queryByRole('button', { name: '완료 풀기' })).toBeNull()
     await user.click(copyButton())
     await waitFor(() => expect(copyButton().getAttribute('aria-label')).toBe('C 다시 복사'))
-    expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'a', text: '우리 메모 a' }])
+    expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'b', text: '우리 메모 b' }])
     const types = worker.posted.map((m) => m.type)
     expect(types.lastIndexOf('memoView')).toBeGreaterThan(types.indexOf('memoCopied'))
-    expect(rowOf('가상환자a').textContent).toContain('완료')
+    expect(shown()).toBe('가상환자b')
+    expect(rowOf('가상환자b').textContent).toContain('완료')
     expect(within(detail()).getByRole('button', { name: '완료 풀기' })).toBeTruthy()
     expect(statusLine().getAttribute('role')).toBe('status')
     expect(statusLine().textContent).toBe('복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.')
@@ -642,6 +651,10 @@ describe('REQ-3103 복사(완료)', () => {
     const { user, worker } = await toMemo(live(memoView()))
     fakeClipboard()
     await user.click(copyButton())
+    // 복사하면 다음 사람으로 간다(claim-memo-tune AC-9418.1): 앞 사람으로 돌아가서 푼다
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    await user.click(within(detail()).getByRole('button', { name: '↑ 앞 사람' }))
+    expect(shown()).toBe('가상환자a')
     const undo = await within(detail()).findByRole('button', { name: '완료 풀기' })
     await user.click(undo)
     expect(worker.of('memoUndone')).toEqual([{ type: 'memoUndone', visitKey: 'a' }])
@@ -758,15 +771,18 @@ describe('REQ-3103 복사(완료)', () => {
     const { user } = await toMemo(live(memoView()))
     fakeClipboard()
     await user.click(copyButton())
-    await waitFor(() => expect(statusLine().textContent).toBe('복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.'))
-    await user.click(within(detail()).getByRole('button', { name: '↓ 다음 사람' }))
-    expect(shown()).toBe('가상환자b')
-    // AC-4804.1: 기본(ready)이면 상태 줄이 없다('누르면 우리 메모가 복사되고…' 글 없음)
-    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
-    expect(detail().textContent).not.toContain('누르면 우리 메모가 복사되고')
+    // 복사하면 다음 사람으로 가고 그 사람의 상태 줄은 한 번만 보이는 앞 사람 복사함 글이다(claim-memo-tune AC-9418.1·AC-9418.3)
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    await waitFor(() => expect(statusLine().textContent).toBe('가상환자a 메모를 복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.'))
     await user.click(within(detail()).getByRole('button', { name: '↑ 앞 사람' }))
     expect(shown()).toBe('가상환자a')
     expect(statusLine().textContent).toBe('완료한 환자예요. 다시 복사해도 완료는 그대로예요.')
+    await user.click(within(detail()).getByRole('button', { name: '↓ 다음 사람' }))
+    expect(shown()).toBe('가상환자b')
+    // AC-4804.1: 기본(ready)이면 상태 줄이 없다('누르면 우리 메모가 복사되고…' 글 없음). 앞 사람 복사함 글은 다시 옮기면 지운다
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+    expect(detail().textContent).not.toContain('누르면 우리 메모가 복사되고')
+    expect(detail().textContent).not.toContain('메모를 복사했고 완료했어요')
   })
 
   it('AC-3103.7: 복사 실패는 다른 사람으로 옮겼다 돌아와도 그 사람에게 남는다', async () => {
@@ -808,10 +824,14 @@ describe('REQ-3104 완료와 [비트에 입력]', () => {
     const { user, worker } = await toMemo(live(memoView()))
     fakeClipboard()
     await user.click(copyButton())
-    await waitFor(() => expect(statusLine().textContent).toBe('복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.'))
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    // 복사하면 다음 사람으로 간다(claim-memo-tune AC-9418.1): 앞 사람으로 돌아가서 고친다
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    await user.click(within(detail()).getByRole('button', { name: '↑ 앞 사람' }))
+    await waitFor(() => expect(statusLine().textContent).toBe('완료한 환자예요. 다시 복사해도 완료는 그대로예요.'))
+    await openMemo(user)
     expect(statusLine().textContent).toBe('우리 메모를 고치는 중이에요. 칸 밖을 누르면 반영돼요.')
-    expect(copyButton().disabled).toBe(true)
+    // 고치는 동안 초록 단추는 막히지 않는다(AC-9417.5)
+    expect(copyButton().disabled).toBe(false)
     await user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), ' 더')
     await user.tab()
     await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'a', text: '우리 메모 a 더' }]))
@@ -826,8 +846,11 @@ describe('REQ-3104 완료와 [비트에 입력]', () => {
     const { user, worker } = await toMemo(live(memoView()))
     fakeClipboard()
     await user.click(copyButton())
+    // 복사하면 다음 사람으로 간다(claim-memo-tune AC-9418.1): 앞 사람으로 돌아가서 연다
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    await user.click(within(detail()).getByRole('button', { name: '↑ 앞 사람' }))
     await within(detail()).findByRole('button', { name: '완료 풀기' })
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     await user.tab()
     await settle()
     expect(worker.of('editMemo')).toEqual([])
@@ -837,9 +860,9 @@ describe('REQ-3104 완료와 [비트에 입력]', () => {
 })
 
 describe('REQ-3105 오른쪽 상세', () => {
-  it('AC-3105.4: [메모 고치기]를 누르면 고른 사람의 우리 메모 칸이 그 자리에서 고치는 칸(초점)이 되고 아래 증상·처방 표가 보인다. 칸 밖으로 다른 사람 줄을 누르면 반영되고 그 클릭도 먹힌다', async () => {
+  it('AC-3105.4: 우리 메모 칸을 누르면 고른 사람의 우리 메모 칸이 그 자리에서 고치는 칸(초점)이 되고 아래 증상·처방 표가 보인다. 칸 밖으로 다른 사람 줄을 누르면 반영되고 그 클릭도 먹힌다', async () => {
     const { user, worker } = await toMemo()
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     const box = screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' })
     expect(document.activeElement).toBe(box)
     expect(within(detail()).getByRole('group', { name: '우리 메모' }).contains(box)).toBe(true)
@@ -860,11 +883,12 @@ describe('REQ-3105 오른쪽 상세', () => {
     expect(shown()).toBe('가상환자e')
     expect(copyButton().disabled).toBe(true)
     expect(statusLine().textContent).toBe('우리 메모가 없어 복사할 게 없어요.')
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     const box = screen.getByRole('textbox', { name: '가상환자e 우리 메모 고치기' }) as HTMLTextAreaElement
     expect(document.activeElement).toBe(box)
     expect(box.value).toBe('')
-    expect(copyButton().disabled).toBe(true)
+    // 고치는 동안 초록 단추는 막히지 않는다: 누르면 고친 글로 본다(claim-memo-tune AC-9417.5)
+    expect(copyButton().disabled).toBe(false)
     await user.type(box, '다시 쓴 메모 e')
     await user.tab()
     await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'e', text: '다시 쓴 메모 e' }]))
@@ -877,12 +901,15 @@ describe('REQ-3105 오른쪽 상세', () => {
     view.targets = { ...view.targets, left: [{ reason: 'nomemo', rows: [row('e', { hasMemo: true, text: '', chip: null })] }] }
     const { user, worker } = await toMemo(live(view))
     await user.click(rowOf('가상환자e'))
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     await user.tab()
     await settle()
     expect(worker.of('editMemo')).toEqual([])
     expect(copyButton().disabled).toBe(true)
-    expect(within(detail()).getByRole('button', { name: '메모 고치기' })).toBeTruthy()
+    // 우리 메모 칸을 다시 누르면 다시 열린다(claim-memo-tune AC-9417.2)
+    expect(screen.queryByRole('textbox', { name: '가상환자e 우리 메모 고치기' })).toBeNull()
+    await openMemo(user)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '가상환자e 우리 메모 고치기' }))
   })
 
   it('AC-3105.6: 점검 결과의 [메모 확인에서 고치기]로 오면 그 사람이 골라지고 고치는 칸이 열려 초점이 있다', async () => {
@@ -946,7 +973,7 @@ describe('REQ-3107 지금 것은 그대로', () => {
 describe('AC-018.2 메모 고치기와 저장', () => {
   it('AC-018.2: 고치고 칸 밖을 누르면 Worker에 보내고, 저장 실패면 오류와 [다시 저장]을 보이며 고친 글을 그대로 둔다', async () => {
     const { user, worker } = await toMemo()
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     await user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), '더')
     await user.tab()
     await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'a', text: '우리 메모 a더' }]))
@@ -963,7 +990,7 @@ describe('AC-018.2 메모 고치기와 저장', () => {
     db.hospital = { phrases: {}, dx_links: [] }
     let current = memoView()
     const { user, worker } = await toMemo(() => current)
-    await user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(user)
     const box = screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' })
     await user.type(box, '더')
     await user.type(box, '{Backspace}')
@@ -1787,7 +1814,7 @@ describe('claim-learn 메모 단계', () => {
   /** 가상환자a의 메모를 고쳐 저장하고 Worker가 저절로 학습을 알린다 */
   async function editAndLearn(over: Record<string, unknown> = {}) {
     const made = await toMemo(live(memoView()))
-    await made.user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(made.user)
     await made.user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), '더')
     await made.user.tab()
     await waitFor(() => expect(made.worker.of('editMemo')).toHaveLength(1))
@@ -2040,7 +2067,7 @@ describe('claim-memo-tune 메모 단계', () => {
 
   async function editAndLearn(over: Record<string, unknown> = {}) {
     const made = await toMemo(live(memoView()))
-    await made.user.click(within(detail()).getByRole('button', { name: '메모 고치기' }))
+    await openMemo(made.user)
     await made.user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), '더')
     await made.user.tab()
     await waitFor(() => expect(made.worker.of('editMemo')).toHaveLength(1))
@@ -2285,5 +2312,226 @@ describe('claim-memo-tune 메모 단계', () => {
     await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [], learnWait: [] }]))
     expect(worker.of('check')).toHaveLength(1)
     expect(within(detail()).queryByRole('region', { name: '저절로 학습' })).toBeNull()
+  })
+})
+
+// ── claim-memo-tune TASK-14(시안 ?s=directedit·directedit-open·copiednext, requirements.md '화면 글' 그대로): 우리 메모 바로 고치기 · 복사하면 다음 사람 ──────────
+
+describe('claim-memo-tune 우리 메모 바로 고치기 (REQ-9417)', () => {
+  const editor = (name = 'a') => screen.getByRole('textbox', { name: `가상환자${name} 우리 메모 고치기` }) as HTMLTextAreaElement
+  const MARK = '!확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.'
+
+  it('AC-9417.1·AC-9417.3: 상세에 [메모 고치기] 단추가 없고, 우리 메모 칸 글을 한 번 누르면 그 자리에서 고치는 칸이 열려 초점이 있고 상태 줄은 고치는 중이다', async () => {
+    const { user } = await toMemo()
+    expect(within(detail()).queryByRole('button', { name: '메모 고치기' })).toBeNull()
+    await openMemo(user)
+    expect(document.activeElement).toBe(editor())
+    expect(memoBox().contains(editor())).toBe(true)
+    expect(statusLine().textContent).toBe('우리 메모를 고치는 중이에요. 칸 밖을 누르면 반영돼요.')
+  })
+
+  it('AC-9417.4·AC-9417.7: Esc를 누르면 고친 글을 반영하고(editMemo 하나) 사람은 그대로이며 초점은 우리 메모 칸이다. 그 칸에 초점이 있을 때 C는 지금처럼 복사다', async () => {
+    const { user, worker } = await toMemo(live(memoView()))
+    const clip = fakeClipboard()
+    await openMemo(user)
+    await user.type(editor(), ' 더')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'a', text: '우리 메모 a 더' }]))
+    expect(shown()).toBe('가상환자a')
+    expect(screen.queryByRole('textbox', { name: /우리 메모 고치기/ })).toBeNull()
+    expect(document.activeElement).toBe(memoBox())
+    await settle()
+    expect(worker.of('editMemo')).toHaveLength(1)
+    await user.keyboard('c')
+    await waitFor(() => expect(clip.writes).toEqual(['우리 메모 a 더']))
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+  })
+
+  it('AC-9417.4: 고치는 중 [↓ 다음 사람]을 누르면 먼저 반영하고 그 클릭도 먹혀 다음 사람으로 간다', async () => {
+    const { user, worker } = await toMemo()
+    await openMemo(user)
+    await user.type(editor(), '더')
+    await user.click(within(detail()).getByRole('button', { name: '↓ 다음 사람' }))
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'a', text: '우리 메모 a더' }]))
+    expect(shown()).toBe('가상환자b')
+    expect(screen.queryByRole('textbox', { name: /우리 메모 고치기/ })).toBeNull()
+  })
+
+  it('AC-9417.5·AC-9418.4: 고치는 칸이 열린 채 초록 [복사(완료)]를 한 번 누르면 고친 글을 반영하고 복사한 뒤 다음 사람으로 간다. Worker에는 editMemo 다음 memoCopied다', async () => {
+    const { user, worker } = await toMemo(live(memoView()))
+    const clip = fakeClipboard()
+    await openMemo(user)
+    expect(copyButton().disabled).toBe(false)
+    await user.type(editor(), ' 더')
+    await user.click(copyButton())
+    await waitFor(() => expect(clip.writes).toEqual(['우리 메모 a 더']))
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    expect(worker.posted.filter((m) => m.type === 'editMemo' || m.type === 'memoCopied')).toEqual([
+      { type: 'editMemo', visitKey: 'a', text: '우리 메모 a 더' },
+      { type: 'memoCopied', visitKey: 'a', text: '우리 메모 a 더' },
+    ])
+    await waitFor(() => expect(rowOf('가상환자a').textContent).toContain('완료'))
+    expect(statusLine().textContent).toBe('가상환자a 메모를 복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.')
+  })
+
+  it('AC-9417.5·AC-9418.4: 보이던 글에 확인 표시가 있어도 고치는 동안 초록 단추는 막히지 않는다. 고친 글에 표시가 남았으면 반영만 하고 복사·옮기지 않으며 상태 줄은 mark, 고친 글이 비었으면 none이다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [row('m', { text: '◈[부위 확인] 가상시술', unfinished: true, chip: null }), row('b')] }
+    const { user, worker } = await toMemo(view)
+    const clip = fakeClipboard()
+    expect(copyButton().disabled).toBe(true)
+    expect(statusLine().textContent).toBe(MARK)
+    await openMemo(user)
+    expect(copyButton().disabled).toBe(false)
+    await user.type(editor('m'), ' 더')
+    await user.click(copyButton())
+    await waitFor(() => expect(worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '◈[부위 확인] 가상시술 더' }]))
+    await settle()
+    expect(clip.writes).toEqual([])
+    expect(worker.of('memoCopied')).toEqual([])
+    expect(shown()).toBe('가상환자m')
+    expect(statusLine().textContent).toBe(MARK)
+    expect(copyButton().disabled).toBe(true)
+    await openMemo(user)
+    await user.clear(editor('m'))
+    await user.click(copyButton())
+    await waitFor(() => expect(worker.of('editMemo').at(-1)).toEqual({ type: 'editMemo', visitKey: 'm', text: '' }))
+    await settle()
+    expect(clip.writes).toEqual([])
+    expect(worker.of('memoCopied')).toEqual([])
+    expect(shown()).toBe('가상환자m')
+    expect(statusLine().textContent).toBe('우리 메모가 없어 복사할 게 없어요.')
+  })
+
+  it('AC-9417.5: 고친 글에서 확인 표시를 다 지우면 Worker 답 전에도 상태 줄·초록 단추가 고친 글을 따른다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [row('m', { text: '◈[부위 확인] 가상시술', unfinished: true, chip: null }), row('b')] }
+    const { user } = await toMemo(view)
+    await openMemo(user)
+    await user.clear(editor('m'))
+    await user.type(editor('m'), '◈knee 가상시술')
+    await user.tab()
+    await settle()
+    expect(copyButton().disabled).toBe(false)
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+  })
+})
+
+describe('claim-memo-tune 복사하면 다음 사람 (REQ-9418)', () => {
+  const NEXT = (name: string) => `${name} 메모를 복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.`
+  const COPIED = '복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.'
+
+  it('AC-9418.1·AC-9418.3: 초록 [C 복사(완료)]·[C 다시 복사]·C 키 모두 복사가 되면 [↓ 다음 사람]처럼 다음 사람으로 가고(묶음을 넘어서도) 새 사람의 상태 줄은 앞 사람 복사함 글이다. 마지막 사람이면 머물고 copied다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [row('a'), row('b', { done: true, compare: '다름', inBit: '◈가상 비트 글' })], left: [{ reason: 'unread', rows: [row('c', { chip: null }), row('d', { chip: null })] }] }
+    const { user, worker } = await toMemo(live(view))
+    const clip = fakeClipboard()
+    await user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자b'))
+    expect(statusLine().textContent).toBe(NEXT('가상환자a'))
+    expect(statusLine().getAttribute('role')).toBe('status')
+    expect(statusLine().getAttribute('class')).toContain('text-positive')
+    expect(copyButton().getAttribute('aria-label')).toBe('C 다시 복사')
+    await user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자c'))
+    expect(statusLine().textContent).toBe(NEXT('가상환자b'))
+    pressKey({ key: 'c', code: 'KeyC' })
+    await waitFor(() => expect(shown()).toBe('가상환자d'))
+    expect(statusLine().textContent).toBe(NEXT('가상환자c'))
+    pressKey({ key: 'c', code: 'KeyC' })
+    await waitFor(() => expect(statusLine().textContent).toBe(COPIED))
+    expect(shown()).toBe('가상환자d')
+    expect(clip.writes).toEqual(['우리 메모 a', '우리 메모 b', '우리 메모 c', '우리 메모 d'])
+    expect(worker.of('memoCopied').map((m) => m.visitKey)).toEqual(['a', 'b', 'c', 'd'])
+    expect(within(detail()).getByRole('button', { name: '완료 풀기' })).toBeTruthy()
+  })
+
+  it('AC-9418.1: 미완료 보기에서도 다음 사람은 누른 때 보이던 목록 차례로 정하고, 완료가 된 앞 사람은 옮긴 뒤 목록에서 빠진다', async () => {
+    const view = memoView()
+    view.targets = { ...view.targets, batch: [row('a'), row('b'), row('c')] }
+    const { user } = await toMemo(live(view))
+    fakeClipboard()
+    await user.click(within(list()).getByRole('button', { name: '미완료 3' }))
+    await user.click(rowOf('가상환자b'))
+    await user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자c'))
+    await waitFor(() => expect(rowNames()).toEqual(['가상환자a', '가상환자c']))
+    expect(statusLine().textContent).toBe(NEXT('가상환자b'))
+  })
+
+  it('AC-9418.2: 복사가 안 되면 옮기지 않고 그 사람에게 실패 상태 줄과 복사 못 함이다', async () => {
+    const { user, worker } = await toMemo(live(memoView()))
+    const clip = fakeClipboard()
+    clip.fail = true
+    await user.click(copyButton())
+    expect((await within(detail()).findByRole('alert')).textContent).toBe('복사하지 못했어요. 완료로 바뀌지 않았어요. 다시 눌러 주세요.')
+    expect(shown()).toBe('가상환자a')
+    expect(rowOf('가상환자a').textContent).toContain('복사 못 함')
+    expect(worker.of('memoCopied')).toEqual([])
+  })
+
+  it('AC-9418.3: 앞 사람 복사함 글은 그 사람의 고치는 칸을 열거나 [완료 풀기]·빈칸 단추를 누르면 지운다', async () => {
+    const first = memoView()
+    first.targets = { ...first.targets, batch: [row('a'), row('b', { done: true, compare: '다름', inBit: '◈가상 비트 글' })] }
+    const one = await toMemo(live(first))
+    fakeClipboard()
+    await one.user.click(copyButton())
+    await waitFor(() => expect(statusLine().textContent).toBe(NEXT('가상환자a')))
+    await openMemo(one.user)
+    expect(statusLine().textContent).toBe('우리 메모를 고치는 중이에요. 칸 밖을 누르면 반영돼요.')
+    await one.user.tab()
+    await settle()
+    expect(statusLine().textContent).toBe('완료한 환자예요. 다시 복사해도 완료는 그대로예요.')
+    cleanup()
+    const two = await toMemo(live(first))
+    fakeClipboard()
+    await two.user.click(copyButton())
+    await waitFor(() => expect(statusLine().textContent).toBe(NEXT('가상환자a')))
+    await two.user.click(within(detail()).getByRole('button', { name: '완료 풀기' }))
+    await waitFor(() => expect(copyButton().getAttribute('aria-label')).toBe('C 복사(완료)'))
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+    cleanup()
+    const holed = row('h', { text: '◈[좌우 확인] 가상시술 시행', unfinished: true, holes: 1, holeChoices: [{ hole: '[좌우 확인]', choices: ['Rt', 'Lt', 'both'] }], chip: null })
+    const third = memoView()
+    third.targets = { ...third.targets, batch: [row('a'), holed] }
+    const three = await toMemo(third)
+    fakeClipboard()
+    await three.user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자h'))
+    await three.user.click(within(within(detail()).getByRole('group', { name: '빈칸 1 [좌우 확인]' })).getByRole('button', { name: 'Rt' }))
+    await waitFor(() => expect(ourMemo()).toBe('◈Rt 가상시술 시행'))
+    expect(copyButton().parentElement!.querySelector('p')).toBeNull()
+  })
+
+  it('AC-9418.3: 새 사람에게 자기 상태(확인 표시·메모 없음)가 있으면 그 상태가 앞 사람 복사함 글보다 앞이다', async () => {
+    const marked = memoView()
+    marked.targets = { ...marked.targets, batch: [row('a')], left: [{ reason: 'mark', rows: [row('m', { unfinished: true, chip: null })] }] }
+    const one = await toMemo(live(marked))
+    fakeClipboard()
+    await one.user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자m'))
+    expect(statusLine().textContent).toBe('!확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.')
+    cleanup()
+    const empty = memoView()
+    empty.targets = { ...empty.targets, batch: [row('a')], left: [{ reason: 'nomemo', rows: [row('n', { hasMemo: false, text: '', chip: null })] }] }
+    const two = await toMemo(live(empty))
+    fakeClipboard()
+    await two.user.click(copyButton())
+    await waitFor(() => expect(shown()).toBe('가상환자n'))
+    expect(statusLine().textContent).toBe('우리 메모가 없어 복사할 게 없어요.')
+  })
+
+  it('AC-9418.5: 복사가 오래 걸리는 동안 다른 사람으로 옮겼다 돌아왔으면 복사가 되어도 다시 옮기지 않고 그 사람의 copied 상태 줄이다', async () => {
+    const { user, worker } = await toMemo(live(memoView()))
+    const clip = fakeClipboard()
+    clip.hold = true
+    await user.click(copyButton())
+    await user.click(rowOf('가상환자b'))
+    await user.click(rowOf('가상환자a'))
+    expect(shown()).toBe('가상환자a')
+    await act(async () => clip.held!.ok())
+    await waitFor(() => expect(worker.of('memoCopied')).toEqual([{ type: 'memoCopied', visitKey: 'a', text: '우리 메모 a' }]))
+    await waitFor(() => expect(statusLine().textContent).toBe(COPIED))
+    expect(shown()).toBe('가상환자a')
   })
 })

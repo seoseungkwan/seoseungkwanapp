@@ -166,6 +166,22 @@ describe('AC-3103.5~AC-3103.8 복사할 수 있나와 상태 줄', () => {
     expect(copyStatus({ ...base, row: row('a'), reopened: true, failed: true })).toBe('failed')
   })
 
+  it('AC-9418.3: 앞 사람 복사함(copiedNext)은 확인 표시·메모 없음보다 뒤이고 방금 복사함·완료·보통보다 앞이다. 입력이 없으면 지금 그대로다', () => {
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true })).toBe('copiedNext')
+    expect(copyStatus({ ...base, row: row('a', { done: true }), copiedNext: true })).toBe('copiedNext')
+    expect(copyStatus({ ...base, row: row('a', { done: true }), copiedNext: true, justCopied: true })).toBe('copiedNext')
+    expect(copyStatus({ ...base, row: row('a', { unfinished: true }), copiedNext: true })).toBe('mark')
+    expect(copyStatus({ ...base, row: row('a', { hasMemo: false, text: '' }), copiedNext: true })).toBe('none')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, reopened: true })).toBe('reopened')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, failed: true })).toBe('failed')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, stale: true })).toBe('stale')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, storeStuck: true })).toBe('stuck')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, locked: true })).toBe('locked')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: true, editing: true })).toBe('editing')
+    expect(copyStatus({ ...base, row: row('a'), copiedNext: false })).toBe('ready')
+    expect(copyStatus({ ...base, row: row('a', { done: true }), justCopied: true })).toBe('copied')
+  })
+
   it('AC-3103.6·AC-3103.8: 고치는 중 > 입력 중 > 저장 막힘이 다른 모든 것보다 앞이다', () => {
     const all = { row: row('a', { done: true, unfinished: true }), failed: true, reopened: true, justCopied: true }
     expect(copyStatus({ ...base, ...all, editing: true, locked: true, storeStuck: true })).toBe('editing')

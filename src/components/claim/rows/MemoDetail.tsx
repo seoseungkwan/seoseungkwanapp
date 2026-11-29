@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import type { ChartLine, ChartLineKind, DrugHoleUse, HoleChoice, HoleDrug, MemoTableRow, RxRow, TargetRow } from '@/types/precheck'
@@ -12,13 +12,18 @@ import { RowTags, type ListGroup } from './MemoList'
 // claim-learn(시안 ?s=memo·why): 우리 메모의 빈칸([… 확인]) 자리에 후보 단추(AC-9307.2·AC-9307.3) · 머리 [왜 이렇게?](출처 표는 화면이 그려 넘기고 증상·처방 칸 자리에 선다, AC-9306.1) ·
 // 메모 칸 아래 저절로 학습 띠(화면이 그려 넘김, AC-9301.1)·학습 노란 줄(AC-9302.6)·하루 두 번 빨간 줄(AC-9309.1) · 설정 바뀜 상태 줄(AC-9314.1)
 // claim-memo-tune(시안 ?s=holes·drug): 빈칸 단추 안 꼬리표(hints) · [회차 확인]·[레벨 확인]에도 [직접 쓰기] · [약 확인: 이름]의 [넣기]·[{시술}에 넣기]·[빼기](누르면 위로 알리기만 한다)
+// claim-memo-tune 11-29 저녁(시안 ?s=directedit·directedit-open·copiednext, design.md 12절): 고치는 칸을 여는 단추는 없고 우리 메모 칸을 누르면(Enter도) 누른 글자 자리에서 연다 ·
+// Esc는 반영하고 닫은 뒤 칸에 초점 · 고치는 중 초록 단추는 고친 글로 onCopy(text) · 복사가 되어 옮겨 온 사람의 '앞 사람 복사함' 상태 줄(copiedNext)
 
-/** 상태 줄 하나(AC-3103.2~AC-3103.8·AC-3104.6). 고르는 차례는 memoSplit.copyStatus가 정한다 */
-export type CopyStatus = 'editing' | 'failed' | 'failedAgain' | 'reopened' | 'mark' | 'none' | 'locked' | 'stuck' | 'stale' | 'copied' | 'done' | 'ready'
+/** 상태 줄 하나(AC-3103.2~AC-3103.8·AC-3104.6, claim-memo-tune AC-9418.3). 고르는 차례는 memoSplit.copyStatus가 정한다 */
+export type CopyStatus = 'editing' | 'failed' | 'failedAgain' | 'reopened' | 'mark' | 'none' | 'locked' | 'stuck' | 'stale' | 'copiedNext' | 'copied' | 'done' | 'ready'
 
 type Line = { tone: string; sign?: 'check' | 'x' | '!'; lead?: string; text: string; role?: 'alert' | 'status' }
-/** 기본(ready)은 상태 줄이 없다(claim-memo-fit AC-4804.1). 다른 상태의 글·색·기호는 그대로(AC-4804.2) */
-const STATUS: Record<Exclude<CopyStatus, 'ready'>, Line> = {
+/**
+ * 기본(ready)은 상태 줄이 없다(claim-memo-fit AC-4804.1). 다른 상태의 글·색·기호는 그대로(AC-4804.2).
+ * 앞 사람 복사함(copiedNext)만 복사한 사람 이름을 받는 줄이다(claim-memo-tune AC-9418.3, copied와 같은 모양)
+ */
+const STATUS: Record<Exclude<CopyStatus, 'ready' | 'copiedNext'>, Line> & { copiedNext(name: string): Line } = {
   editing: { tone: 'text-muted', text: '우리 메모를 고치는 중이에요. 칸 밖을 누르면 반영돼요.' },
   locked: { tone: 'text-muted', text: '입력 중에는 복사할 수 없어요.' },
   stuck: { tone: 'text-muted', text: '저장이 막혀 있는 동안에는 복사할 수 없어요.' },
@@ -27,8 +32,9 @@ const STATUS: Record<Exclude<CopyStatus, 'ready'>, Line> = {
   failed: { tone: 'text-negative', sign: 'x', lead: '복사하지 못했어요.', text: '완료로 바뀌지 않았어요. 다시 눌러 주세요.', role: 'alert' },
   failedAgain: { tone: 'text-negative', sign: 'x', lead: '다시 복사하지 못했어요.', text: '완료는 그대로예요. 다시 눌러 주세요.', role: 'alert' },
   reopened: { tone: 'text-warning', sign: '!', lead: '메모를 고쳐서 완료가 풀렸어요.', text: '고친 메모를 다시 복사(완료)해 주세요.' },
-  mark: { tone: 'text-warning', sign: '!', lead: '확인 표시가 남아 있어 복사할 수 없어요.', text: '[메모 고치기]로 표시를 지운 뒤 눌러 주세요.' },
+  mark: { tone: 'text-warning', sign: '!', lead: '확인 표시가 남아 있어 복사할 수 없어요.', text: '우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.' },
   none: { tone: 'text-muted', text: '우리 메모가 없어 복사할 게 없어요.' },
+  copiedNext: (name) => ({ tone: 'text-positive', sign: 'check', lead: `${name} 메모를 복사했고 완료했어요.`, text: '비트 메모 칸에 붙여 넣으세요.', role: 'status' }),
   copied: { tone: 'text-positive', sign: 'check', lead: '복사했고 완료했어요.', text: '비트 메모 칸에 붙여 넣으세요.', role: 'status' },
   done: { tone: 'text-positive', sign: 'check', lead: '완료한 환자예요.', text: '다시 복사해도 완료는 그대로예요.' },
 }
@@ -113,12 +119,18 @@ function DrugButtons({ drug, onDrug }: { drug: HoleDrug; onDrug(pick: DrugPick):
 /**
  * 우리 메모 글(AC-3105.3). 빈칸([… 확인]·[약 확인: 이름]) 자리는 '빈칸 {i} {글}' 묶음이고, 고칠 수 있고 후보가 지금 글의 빈칸과 차례·글이 맞으면 후보 단추가 있다(AC-9307.2).
  * 단추를 누르면 그 빈칸 한 곳만 그 글로 바꾼 메모를 알린다(AC-9307.3·AC-9412.3). 꼬리표가 있으면 단추 안 작은 글이고 화면 읽기 이름은 '{글} ({꼬리표})'다(AC-9411.2).
- * [부위 확인]·[회차 확인]·[레벨 확인]은 [직접 쓰기]로 고치는 칸을 연다. [약 확인: 이름]은 약 재료가 있을 때만 [넣기]·[빼기]를 위로 알린다(AC-9413.1). 입력 중(locked)에는 단추가 없다
+ * [부위 확인]·[회차 확인]·[레벨 확인]은 [직접 쓰기]로 그 빈칸 바로 앞에서 고치는 칸을 연다(claim-memo-tune AC-9417.3). [약 확인: 이름]은 약 재료가 있을 때만 [넣기]·[빼기]를 위로 알린다(AC-9413.1). 입력 중(locked)에는 단추가 없다.
+ * 메모 글 조각마다 data-start(그 조각이 메모 글에서 시작하는 자리)를 단다: 누른 곳을 글자 자리로 바꾸는 데 쓴다(design.md 12-2). 단추 글에는 없다
  */
-function MemoText({ row, canFill, onFill, onEdit, onDrug }: { row: TargetRow; canFill: boolean; onFill?(text: string): void; onEdit(): void; onDrug?(pick: DrugPick): void }) {
+function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; canFill: boolean; onFill?(text: string): void; onType(at: number): void; onDrug?(pick: DrugPick): void }) {
   const text = row.text
   const found = [...text.matchAll(HOLES)]
-  if (found.length === 0) return <p className="whitespace-pre-wrap break-words text-body text-ink">{text}</p>
+  if (found.length === 0)
+    return (
+      <p data-start={0} className="whitespace-pre-wrap break-words text-body text-ink">
+        {text}
+      </p>
+    )
   const aligned = canFill ? alignHoles(found.map((match) => match[0]), row.holeChoices ?? []) : null
   const parts: ReactNode[] = []
   let at = 0
@@ -126,10 +138,15 @@ function MemoText({ row, canFill, onFill, onEdit, onDrug }: { row: TargetRow; ca
     const start = match.index
     const word = match[0]
     const entry = aligned?.[index] ?? null
-    if (start > at) parts.push(text.slice(at, start))
+    if (start > at)
+      parts.push(
+        <span key={`text-${at}`} data-start={at}>
+          {text.slice(at, start)}
+        </span>,
+      )
     parts.push(
       <span key={index} role="group" aria-label={`빈칸 ${index + 1} ${word}`} className={hole}>
-        {word}
+        <span data-start={start}>{word}</span>
         {entry &&
           entry.choices.map((choice, place) => {
             const hint = entry.hints?.[place] ?? null
@@ -141,7 +158,7 @@ function MemoText({ row, canFill, onFill, onEdit, onDrug }: { row: TargetRow; ca
             )
           })}
         {entry && TYPE_HOLES.has(word) && (
-          <button type="button" className={holeButton} onClick={onEdit}>
+          <button type="button" className={holeButton} onClick={() => onType(start)}>
             직접 쓰기
           </button>
         )}
@@ -150,14 +167,48 @@ function MemoText({ row, canFill, onFill, onEdit, onDrug }: { row: TargetRow; ca
     )
     at = start + word.length
   })
-  if (at < text.length) parts.push(text.slice(at))
+  if (at < text.length)
+    parts.push(
+      <span key={`text-${at}`} data-start={at}>
+        {text.slice(at)}
+      </span>,
+    )
   return <p className="whitespace-pre-wrap break-words text-body text-ink">{parts}</p>
 }
 
-/** 단추 줄 맨 아래 상태 줄: 앞 기호(Icon x · ! · Icon check)와 첫 문장은 굵게(시안 .status) */
-function StatusLine({ status }: { status: CopyStatus }) {
+/** 브라우저의 글자 자리 함수(Chromium은 caretRangeFromPoint, 128부터 caretPositionFromPoint도). 없는 브라우저도 있어 둘 다 없을 수 있다고 본다 */
+type CaretDocument = Partial<Pick<Document, 'caretPositionFromPoint' | 'caretRangeFromPoint'>>
+
+/**
+ * 누른 곳(x, y)의 글자 자리(claim-memo-tune AC-9417.1, design.md 12-2): 그 글 마디의 부모가 칸 안의 [data-start]면 data-start + 마디 안 자리(0 ~ 글 길이).
+ * 칸 머리·글 없는 빈 곳·브라우저가 자리를 알려 주지 않으면 null(글 끝)이다
+ */
+function caretAt(box: HTMLElement, x: number, y: number, length: number): number | null {
+  const caret = document as CaretDocument
+  let node: Node | null = null
+  let offset = 0
+  const position = caret.caretPositionFromPoint?.(x, y)
+  if (position) {
+    node = position.offsetNode
+    offset = position.offset
+  } else {
+    const range = caret.caretRangeFromPoint?.(x, y)
+    if (range) {
+      node = range.startContainer
+      offset = range.startOffset
+    }
+  }
+  if (node === null || node.nodeType !== Node.TEXT_NODE) return null
+  const holder = node.parentElement
+  if (holder === null || !box.contains(holder) || !holder.hasAttribute('data-start')) return null
+  const at = Number(holder.getAttribute('data-start')) + offset
+  return Number.isFinite(at) ? Math.min(Math.max(at, 0), length) : null
+}
+
+/** 단추 줄 맨 아래 상태 줄: 앞 기호(Icon x · ! · Icon check)와 첫 문장은 굵게(시안 .status). 앞 사람 복사함은 복사한 사람 이름을 받는다 */
+function StatusLine({ status, name }: { status: CopyStatus; name: string }) {
   if (status === 'ready') return null
-  const { tone, sign, lead, text, role } = STATUS[status]
+  const { tone, sign, lead, text, role } = status === 'copiedNext' ? STATUS.copiedNext(name) : STATUS[status]
   return (
     <p role={role} className={`flex basis-full items-baseline gap-1.5 text-small ${tone}`}>
       {sign && <span className="inline-flex shrink-0 self-center font-semibold">{sign === '!' ? '!' : <Icon name={sign} size={14} />}</span>}
@@ -172,19 +223,37 @@ function StatusLine({ status }: { status: CopyStatus }) {
   )
 }
 
-/** 우리 메모를 그 자리에서 고치는 칸(AC-3105.4). 입력 중(locked)에는 읽기 전용이고 칸 밖을 눌러도 알리지 않는다(AC-2203.3 그대로) */
-function Editor({ row, locked, onDone }: { row: TargetRow; locked: boolean; onDone(text: string): void }) {
+/**
+ * 우리 메모를 그 자리에서 고치는 칸(AC-3105.4). 입력 중(locked)에는 읽기 전용이고 칸 밖을 눌러도·Esc를 눌러도 알리지 않는다(AC-2203.3 그대로).
+ * 처음 그릴 때 한 번 글자 자리(caret, 없으면 글 끝)에 둔 뒤 초점을 준다. 높이는 글 줄 수만큼(적어도 3줄). Esc는 칸 밖을 누른 것과 같이 알린다(claim-memo-tune AC-9417.1·AC-9417.4).
+ * 닫힘은 한 번만 알리는 것을 부르는 쪽(onDone)이 지킨다
+ */
+function Editor({ row, locked, caret, box, onDone, onEscape }: { row: TargetRow; locked: boolean; caret: RefObject<number | null>; box: RefObject<HTMLTextAreaElement | null>; onDone(text: string): void; onEscape(text: string): void }) {
+  useEffect(() => {
+    const element = box.current
+    if (element === null) return
+    const at = caret.current ?? element.value.length
+    caret.current = null
+    element.setSelectionRange(at, at)
+    element.focus()
+    // caret·box는 그대로인 ref라 처음 그릴 때 한 번만 돈다(design.md 12-3)
+  }, [box, caret])
   return (
     <textarea
+      ref={box}
       aria-label={`${row.name} 우리 메모 고치기`}
-      autoFocus
       defaultValue={row.text}
-      rows={3}
+      rows={Math.max(3, row.text.split('\n').length)}
       maxLength={32000}
       readOnly={locked}
       className={`min-h-19 w-full min-w-0 resize-y rounded-control border px-2 py-1.5 text-body focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-accent ${locked ? 'border-line bg-canvas text-ink-2' : 'border-accent bg-surface text-ink'}`}
       onBlur={(event) => {
         if (!locked) onDone(event.target.value)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || locked) return
+        event.preventDefault()
+        onEscape(event.currentTarget.value)
       }}
     />
   )
@@ -301,7 +370,7 @@ export function MemoDetail(props: {
   status: CopyStatus
   copying: boolean
   failed: boolean
-  /** 초록 단추를 막는다: 고치는 중·입력 중·저장 막힘·확인 표시·빈 메모·복사 중(화면이 정한다) */
+  /** 초록 단추를 막는다: 입력 중·저장 막힘·확인 표시·빈 메모·복사 중(화면이 정한다). 고치는 중에는 고친 글로 보므로 확인 표시·빈 메모로는 막지 않는다(claim-memo-tune AC-9417.5) */
   copyDisabled: boolean
   /** [완료 풀기]를 막는다: 입력 중·저장 막힘(화면이 정한다) */
   undoDisabled: boolean
@@ -315,14 +384,19 @@ export function MemoDetail(props: {
   card: ReactNode
   /** 연결된 도우미가 뒤에 붙이기를 안다(APPEND_HELPER 이상, clinic-profile AC-6611.1). 화면이 정한다. 없으면 거짓 */
   canAppend?: boolean
-  onCopy(): void
+  /** 초록 단추·C. 고치는 칸이 열린 채 누르면 고친 글을 싣는다(claim-memo-tune AC-9417.5). 고치는 중이 아니면 글 없이 부른다 */
+  onCopy(text?: string): void
   onUndone(): void
+  /** 우리 메모 칸을 눌렀다(Enter도): 고치는 칸을 연다(claim-memo-tune AC-9417.1) */
   onEdit(): void
+  /** 고치는 칸 밖을 눌렀다·Esc를 눌렀다(AC-9417.4). 한 번 열린 칸에 한 번만 온다 */
   onEditDone(text: string): void
+  /** 앞 사람 복사함(copiedNext) 상태 줄의 복사한 사람 이름(claim-memo-tune AC-9418.3) */
+  copiedName?: string
   /** true [이 메모로 바꾸기] · false [바꾸지 않기](붙이기도 푼다) · 'append' [뒤에 붙이기](AC-6611.1) */
   onApprove(approved: boolean | 'append'): void
   onHeldRetry(): void
-  /** 빈칸 후보 단추로 채운 글(claim-learn AC-9307.3). 화면이 [메모 고치기] 저장과 같은 길로 보낸다. 없으면 단추가 없다 */
+  /** 빈칸 후보 단추로 채운 글(claim-learn AC-9307.3). 화면이 고치는 칸 저장과 같은 길로 보낸다. 없으면 단추가 없다 */
   onFill?(text: string): void
   /** [약 확인: 이름]의 [넣기]·[빼기](claim-memo-tune AC-9413.2·AC-9413.3). 화면이 Worker에 다시 만들게 한다. 없으면 약 단추가 없다 */
   onDrug?(pick: DrugPick): void
@@ -335,9 +409,64 @@ export function MemoDetail(props: {
 }) {
   const { row, group, groupName, position, tableRow, canPrev, canNext, onPrev, onNext, status, copying, failed, copyDisabled, undoDisabled } = props
   const { editing, locked, reading, startBlocked, showUnsaved, heldCount, card, canAppend = false, onCopy, onUndone, onEdit, onEditDone, onApprove, onHeldRetry } = props
-  const { onFill, onDrug, onWhy, why, learnBand } = props
+  const { onFill, onDrug, onWhy, why, learnBand, copiedName = '' } = props
   // 우리 메모가 있는 사람이면 고칠 수 있다. 글을 다 지워 '메모 없음'으로 간 사람도 다시 쓸 수 있다(AC-3105.2). 복사는 화면이 빈 글이면 막는다(canCopy)
   const editable = row.hasMemo
+  // 우리 메모 칸을 눌러(Enter도) 열 수 있다: 우리 메모가 있고 입력 중이 아니고 고치는 중이 아닐 때(claim-memo-tune AC-9417.1·AC-9417.6·AC-9417.7)
+  const canOpen = editable && !locked && !editing
+  /** 고치는 칸을 열 글자 자리. null이면 글 끝. 고치는 칸이 처음 그릴 때 한 번 쓰고 비운다(design.md 12-3) */
+  const caret = useRef<number | null>(null)
+  const editor = useRef<HTMLTextAreaElement | null>(null)
+  const memoBox = useRef<HTMLDivElement | null>(null)
+  /** 열린 고치는 칸의 닫힘을 이미 알렸다(칸 밖 누름·Esc·고치는 중 복사 중 한 번만) */
+  const closed = useRef(false)
+  /** Esc로 닫았다: 닫힌 뒤 초점을 우리 메모 칸으로 돌린다(AC-9417.4) */
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (editing) {
+      closed.current = false
+      return
+    }
+    if (!refocus.current) return
+    refocus.current = false
+    memoBox.current?.focus()
+  }, [editing])
+  const finish = (text: string) => {
+    if (closed.current) return
+    closed.current = true
+    onEditDone(text)
+  }
+  const openAt = (at: number | null) => {
+    caret.current = at
+    onEdit()
+  }
+  /** 우리 메모 칸 누름(design.md 12-2): 칸 안 단추·끌어 고른 글이면 열지 않는다. 누른 곳의 글자 자리에서 연다 */
+  const openFromClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!canOpen) return
+    const box = event.currentTarget
+    const pressed = event.target instanceof Element ? event.target.closest('button') : null
+    if (pressed !== null && box.contains(pressed)) return
+    const chosen = window.getSelection()
+    if (chosen !== null && !chosen.isCollapsed && chosen.rangeCount > 0 && box.contains(chosen.getRangeAt(0).commonAncestorContainer)) return
+    openAt(caretAt(box, event.clientX, event.clientY, row.text.length))
+  }
+  /** 우리 메모 칸에 초점이 있을 때 Enter: 글 끝에서 연다. 그 Enter는 막아 새 줄이 들어가지 않는다(AC-9417.7) */
+  const openFromKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' || event.target !== event.currentTarget || event.nativeEvent.isComposing || !canOpen) return
+    event.preventDefault()
+    openAt(null)
+  }
+  /** 고치는 중 초록 단추: 고친 글로 복사한다. 칸 밖 누름(onEditDone)은 따로 알리지 않는다(AC-9417.5) */
+  const copyNow = () => {
+    const box = editor.current
+    if (editing && !locked && box !== null) {
+      if (closed.current) return
+      closed.current = true
+      onCopy(box.value)
+      return
+    }
+    onCopy()
+  }
   const label = copying ? '복사 중…' : row.done ? '다시 복사' : '복사(완료)'
   const journal = !row.done && tableRow?.lastJournal !== undefined ? JOURNAL_TEXT[tableRow.lastJournal] : undefined
   const hasText = row.text.trim() !== ''
@@ -396,7 +525,15 @@ export function MemoDetail(props: {
         {/* ① 칸: 단추 상자 + 메모. lg 이상은 이 칸만 따로 스크롤된다 */}
         <div className="flex flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:gap-2">
           <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 lg:gap-1.5">
-            <button type="button" aria-label={copying ? label : `C ${label}`} className={`${copyButton} lg:basis-full`} disabled={copyDisabled} onClick={onCopy}>
+            {/* 고치는 중에는 누를 때 고치는 칸 초점을 지킨다(칸 밖 누름으로 먼저 닫히지 않게, AC-9417.5) */}
+            <button
+              type="button"
+              aria-label={copying ? label : `C ${label}`}
+              className={`${copyButton} lg:basis-full`}
+              disabled={copyDisabled}
+              onMouseDown={editing ? (event) => event.preventDefault() : undefined}
+              onClick={copyNow}
+            >
               <kbd className={kbdOnGreen}>C</kbd>
               {label}
             </button>
@@ -407,11 +544,6 @@ export function MemoDetail(props: {
               </button>
             )}
             <span className="flex-1 lg:hidden" />
-            {editable && !editing && (
-              <button type="button" className={sideButton} disabled={locked} onClick={onEdit}>
-                메모 고치기
-              </button>
-            )}
             {group === 'batch' && row.chip === '메모 바꿈' && (
               <button type="button" className={sideButton} disabled={locked} onClick={() => onApprove(false)}>
                 바꾸지 않기
@@ -433,19 +565,38 @@ export function MemoDetail(props: {
                 다시 하기 ({heldCount}명)
               </button>
             )}
-            <StatusLine status={status} />
+            <StatusLine status={status} name={copiedName} />
           </div>
 
           {/* 같은 크기 두 칸: 한 줄에 우리 메모 | 비트 메모 카드, 그 아래 줄에 우리 메모 칸의 알림 글(AC-3105.3).
               lg 이상은 세로로 우리 메모 → 알림 글 → 비트 메모 카드(order)이고 두 칸이 남은 높이를 반씩 쓴다(AC-4803.3).
               아래에 띠가 있으면 반씩 나누지 않고 내용 높이대로 한 줄씩 쌓는다(lg:grid-cols-1): 띠가 두 칸을 덮지 않고 글도 칸 안에서 잘리지 않으며, 넘치면 ① 칸이 세로로 스크롤된다(claim-learn AC-9301.1) */}
           <div className={bands ? 'grid grid-cols-2 gap-x-3 gap-y-1 lg:grid-cols-1 lg:gap-2' : 'grid grid-cols-2 gap-x-3 gap-y-1 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-2'}>
-            <div role="group" aria-label="우리 메모" className="flex min-h-28 min-w-0 flex-col gap-1 rounded-control border border-line bg-canvas px-3 py-2 lg:-order-2 lg:min-h-24 lg:flex-1 lg:overflow-y-auto">
+            {/* 고치는 칸을 여는 단추는 없다: 이 칸을 누르면(Enter도) 그 자리에서 연다(claim-memo-tune AC-9417.1·AC-9417.3). 열 수 있을 때만 글 커서·옅은 올림 테두리·Tab 초점이 있다 */}
+            <div
+              ref={memoBox}
+              role="group"
+              aria-label="우리 메모"
+              tabIndex={canOpen ? 0 : undefined}
+              className={`flex min-h-28 min-w-0 flex-col gap-1 rounded-control border border-line bg-canvas px-3 py-2 lg:-order-2 lg:min-h-24 lg:flex-1 lg:overflow-y-auto${canOpen ? ` cursor-text hover:border-line-strong ${ds.focusRing}` : ''}`}
+              onClick={openFromClick}
+              onKeyDown={openFromKey}
+            >
               <b className="text-small font-semibold text-ink">우리 메모</b>
               {editing ? (
-                <Editor row={row} locked={locked} onDone={onEditDone} />
+                <Editor
+                  row={row}
+                  locked={locked}
+                  caret={caret}
+                  box={editor}
+                  onDone={finish}
+                  onEscape={(text) => {
+                    refocus.current = true
+                    finish(text)
+                  }}
+                />
               ) : hasText ? (
-                <MemoText row={row} canFill={!locked} onFill={onFill} onEdit={onEdit} onDrug={onDrug} />
+                <MemoText row={row} canFill={!locked} onFill={onFill} onType={openAt} onDrug={onDrug} />
               ) : (
                 <p className="text-small text-muted">우리 메모가 없어요.</p>
               )}

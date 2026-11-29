@@ -9,7 +9,7 @@ import { diffDays } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { APPEND_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
-import { explainLines, matchPattern, neutralPhrases, slotWords, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
+import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
 import { ClaimError, SetupLink } from '../ClaimError'
@@ -45,6 +45,8 @@ import { useSplitKeys } from './useSplitKeys'
 // 빈칸 단추 고침은 editMemo via 'hole', 처음 학습 [고치기] 고침은 via 'first' · [약 확인]의 '약 앞으로도' 띠(약 [앞으로도]는 저장 뒤 다시 점검) · [왜 이렇게?]에 지난 메모로 채움(prevFill)
 // claim-memo-tune 11-29 오후(시안 ?s=learnoff·reverted): 저절로 학습을 끈 병원은 '후보'·'저절로 학습' 자리에 회색 '저절로 학습 꺼짐' 띠 + [학습하기](= [조건 바꾸기]의 학습 창) ·
 // 원래 글로 되돌려 끈 학습은 잇달아 고침 '꺼짐' 다음에 노란 '꺼짐(되돌림)' 글
+// claim-memo-tune 11-29 저녁(시안 ?s=directedit·directedit-open·copiednext, REQ-9417·REQ-9418): 우리 메모 칸을 누르면 그 자리에서 고친다([메모 고치기] 없음) ·
+// 고치는 중 초록 단추는 고친 글을 반영한 뒤 그 글로 복사 · 복사가 되면 누른 때 보이던 목록의 다음 사람으로 가고 그 사람의 상태 줄에 '앞 사람 복사함'(copiedNote)을 한 번 보인다
 
 export type InputStage = 'pick' | 'wait' | 'run' | 'result'
 
@@ -369,6 +371,10 @@ function Panel(props: MemoPanelProps) {
   const [copying, setCopying] = useState<string | null>(null)
   const [justCopied, setJustCopied] = useState<string | null>(null)
   const [reopened, setReopened] = useState<string | null>(null)
+  /** 복사가 되어 옮겨 온 사람(key)과 복사한 사람 이름(claim-memo-tune AC-9418.3). 사람을 바꾸거나 그 사람을 고치면 지운다 */
+  const [copiedNote, setCopiedNote] = useState<{ key: string; name: string } | null>(null)
+  /** 사람을 바꾼 횟수: 복사하는 동안 사람이 옮겨졌으면 복사가 되어도 다시 옮기지 않는다(claim-memo-tune AC-9418.5) */
+  const moves = useRef(0)
   /** 사람이 처음 골랐나: 그때 한 번만 비트 메모를 저절로 읽는다(AC-3102.5) */
   const picked = useRef(false)
   const copyingRef = useRef(false)
@@ -622,9 +628,11 @@ function Panel(props: MemoPanelProps) {
   /** 잠깐 글(복사했고 완료했어요 · 완료가 풀렸어요)과 고치는 칸은 사람을 바꾸면 지운다. 복사 실패는 그 사람에게 남는다(AC-3103.7) */
   const choose = (key: string | null) => {
     if (key === shownKey) return
+    moves.current += 1
     setSelectedKey(key)
     setStayKey(key)
     setJustCopied(null)
+    setCopiedNote(null)
     setReopened(null)
     setEditing(null)
     learned.clearBand() // 다른 사람을 고르면 띠는 사라진다(학습은 남는다, design.md 5-1절)
@@ -637,6 +645,7 @@ function Panel(props: MemoPanelProps) {
       setSelectedKey(shownKey)
       setStayKey(shownKey)
       setJustCopied(null)
+      setCopiedNote(null)
       setReopened(null)
       setEditing(null)
     } else if (stayKey !== shownKey) setStayKey(shownKey)
@@ -669,16 +678,42 @@ function Panel(props: MemoPanelProps) {
   /** 우리 메모(고친 글이 있으면 그 글) */
   const textOf = (row: TargetRow) => drafts.valueOf(row.key, row.text)
 
+  /** 그 글의 확인 표시: Worker가 준 글 그대로면 Worker 값, 고친 글이면 그 글로 다시 본다(claim-memo-tune AC-9417.5, design.md 12-4) */
+  const marked = (row: TargetRow, text: string) => (text === row.text ? row.unfinished : unfinished(text))
+
+  /**
+   * 고친 글 반영(칸 밖 누름·Esc·고치는 중 복사, AC-3105.4·claim-memo-tune AC-9417.4·AC-9417.5): 칸을 닫고, 글이 바뀌었으면 Worker에 보낸다.
+   * 같은 글이면 보내지 않는다. 완료한 사람을 고치면 Worker가 완료를 푼다(AC-2202.1). 그 사람의 상태 줄이 알린다(AC-3104.6)
+   */
+  const reflect = (key: string, before: string, done: boolean, text: string) => {
+    setEditing(null)
+    if (text === before) return
+    drafts.change(key, text)
+    drafts.flush(key)
+    setJustCopied(null)
+    setCopiedNote(null)
+    if (done) setReopened(key)
+  }
+
   /**
    * 복사(완료)(AC-3103.1~AC-3103.4). 확인 창 없이 복사하고, 된 때만 Worker에 그 글을 보내 완료로 둔다. 안 되면 아무것도 보내지 않는다.
-   * 결과는 누른 사람에게 붙는다: 그새 다른 사람으로 옮겨도 그 사람의 완료·복사 못 함이다. 복사하는 동안은 또 누를 수 없다
+   * 결과는 누른 사람에게 붙는다: 그새 다른 사람으로 옮겨도 그 사람의 완료·복사 못 함이다. 복사하는 동안은 또 누를 수 없다.
+   * 고치는 칸이 열린 채 누르면(edited) 먼저 고친 글을 반영하고 그 글로 본다: 확인 표시가 남았거나 비었으면 반영만 하고 멈춘다(claim-memo-tune AC-9417.5·AC-9418.4).
+   * 복사가 되면 누른 때 보이던 목록의 다음 사람으로 간다. 그새 사람을 옮겼거나 마지막 사람이면 그 자리에 머문다(AC-9418.1·AC-9418.5)
    */
-  const copy = async () => {
+  const copy = async (edited?: string) => {
     const row = shownRow
-    if (row === null || copyingRef.current || locked || storeStuck || settingsStale || editing === row.key) return
+    if (row === null) return
     const key = row.key
-    const text = textOf(row)
-    if (!canCopy({ ...row, text })) return
+    let text = textOf(row)
+    if (edited !== undefined && editing === key && !locked) {
+      reflect(key, text, row.done, edited)
+      text = edited
+    } else if (editing === key) return
+    if (copyingRef.current || locked || storeStuck || settingsStale) return
+    if (!canCopy({ ...row, text, unfinished: marked(row, text) })) return
+    const next = neighbor(groups, key, 1)
+    const at = moves.current
     copyingRef.current = true
     setCopying(key)
     const ok = await copyText(text)
@@ -689,11 +724,15 @@ function Panel(props: MemoPanelProps) {
     }
     if (!mounted.current) return
     setCopying(null)
+    setCopiedNote((now) => (now?.key === key ? null : now))
     if (ok) {
       setFailed((now) => without(now, key))
       setReopened((now) => (now === key ? null : now))
-      if (shownRef.current === key) setJustCopied(key)
       void refreshRef.current()
+      if (moves.current === at && next !== null) {
+        pick(next)
+        setCopiedNote({ key: next, name: row.name })
+      } else if (shownRef.current === key) setJustCopied(key)
     } else {
       setFailed((now) => new Set(now).add(key))
       setJustCopied((now) => (now === key ? null : now))
@@ -756,7 +795,9 @@ function Panel(props: MemoPanelProps) {
   const detail = (() => {
     if (shownRow === null) return <p className="text-small text-muted">목록에 보여 줄 환자가 없어요.</p>
     const key = shownRow.key
-    const row: TargetRow = { ...shownRow, text: textOf(shownRow) }
+    const text = textOf(shownRow)
+    // 고친 글이 Worker 답보다 먼저면 확인 표시도 그 글로 본다(claim-memo-tune AC-9417.5)
+    const row: TargetRow = { ...shownRow, text, unfinished: marked(shownRow, text) }
     const place = positionOf(targets, key)
     const tableRow = view.table.find((item) => item.key === key)
     // 우리 메모가 있는 사람이면 글이 비어도 고치는 칸을 연다(AC-3105.2). 복사는 canCopy가 빈 글이면 막는다
@@ -774,10 +815,22 @@ function Panel(props: MemoPanelProps) {
         canNext={neighbor(groups, key, 1) !== null}
         onPrev={() => move(-1)}
         onNext={() => move(1)}
-        status={copyStatus({ row, editing: isEditing, failed: failed.has(key), reopened: reopened === key, justCopied: justCopied === key, locked, storeStuck, stale: settingsStale })}
+        status={copyStatus({
+          row,
+          editing: isEditing,
+          failed: failed.has(key),
+          reopened: reopened === key,
+          justCopied: justCopied === key,
+          locked,
+          storeStuck,
+          stale: settingsStale,
+          copiedNext: copiedNote?.key === key,
+        })}
+        copiedName={copiedNote?.key === key ? copiedNote.name : undefined}
         copying={copying === key}
         failed={failed.has(key)}
-        copyDisabled={isEditing || locked || storeStuck || settingsStale || copying !== null || !canCopy(row)}
+        // 고치는 중에는 고친 글로 보므로 확인 표시·빈 글로는 막지 않는다(claim-memo-tune AC-9417.5)
+        copyDisabled={locked || storeStuck || settingsStale || copying !== null || (!isEditing && !canCopy(row))}
         undoDisabled={locked || storeStuck}
         editing={isEditing}
         locked={locked}
@@ -787,39 +840,34 @@ function Panel(props: MemoPanelProps) {
         heldCount={targets.left.find((group) => group.reason === 'held')?.rows.length ?? 0}
         card={<BitMemoCard row={row} state={bit.state} afterEntry={tableRow?.afterEntry ?? false} locked={locked} />}
         canAppend={canAppend}
-        onCopy={() => void copy()}
+        onCopy={(edited) => void copy(edited)}
         onUndone={() => {
           if (locked || storeStuck) return
           channel.tell({ type: 'memoUndone', visitKey: key })
           setJustCopied(null)
+          setCopiedNote(null)
           void refreshRef.current()
         }}
         onEdit={() => {
           setEditing(key)
           setJustCopied(null)
+          setCopiedNote(null)
         }}
-        onEditDone={(text) => {
-          setEditing(null)
-          if (text === before) return // 같은 글이면 보내지 않는다(AC-3105.4)
-          drafts.change(key, text)
-          drafts.flush(key)
-          setJustCopied(null)
-          // 완료한 사람을 고치면 Worker가 완료를 푼다(AC-2202.1). 그 사람의 상태 줄이 알린다(AC-3104.6)
-          if (row.done) setReopened(key)
-        }}
+        onEditDone={(edited) => reflect(key, before, row.done, edited)}
         onApprove={(approved) => {
           channel.tell({ type: 'memoApprove', visitKey: key, approved })
           void refreshRef.current()
         }}
         onHeldRetry={() => void start('held')}
         onFill={(text) => {
-          // 빈칸 후보 단추(AC-9307.3·AC-9412.3): [메모 고치기] 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
+          // 빈칸 후보 단추(AC-9307.3·AC-9412.3): 고치는 칸 저장과 같은 길(고친 글)로 보내고 via 'hole'을 붙인다(학습 셈 없음, AC-9404.6)
           if (locked || text === before) return
           viaHole.current.add(key)
           drafts.change(key, text)
           drafts.flush(key)
           viaHole.current.delete(key)
           setJustCopied(null)
+          setCopiedNote(null)
           if (row.done) setReopened(key)
         }}
         onDrug={(pick) => {
@@ -827,6 +875,7 @@ function Panel(props: MemoPanelProps) {
           if (locked) return
           learned.drug(key, pick)
           setJustCopied(null)
+          setCopiedNote(null)
           if (row.done) setReopened(key)
         }}
         onWhy={() => setWhyOpen((now) => !now)}

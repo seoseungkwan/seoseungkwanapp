@@ -76,10 +76,31 @@ export function positionOf(targets: InputTargets, key: string): { id: ListGroup[
 export const canCopy = (row: TargetRow) => row.hasMemo && !isBlankMemo(row.text) && !row.unfinished
 
 /**
- * 상태 줄 하나(AC-3103.2·AC-3103.3·AC-3103.5~AC-3103.8·AC-3104.6).
- * 차례: 고치는 중 > 입력 중 > 저장 막힘 > 설정 바뀜(claim-learn AC-9314.1) > 복사 실패(완료였으면 다시 복사 실패) > 완료 풀림 > 메모 없음 > 확인 표시 > 방금 복사함(완료일 때) > 완료 > 보통
+ * 상태 줄 하나(AC-3103.2·AC-3103.3·AC-3103.5~AC-3103.8·AC-3104.6, claim-memo-tune AC-9418.3).
+ * 차례: 고치는 중 > 입력 중 > 저장 막힘 > 설정 바뀜(claim-learn AC-9314.1) > 복사 실패(완료였으면 다시 복사 실패) > 완료 풀림 > 메모 없음 > 확인 표시 >
+ * 앞 사람 복사함(복사가 되어 옮겨 온 사람, copiedNext) > 방금 복사함(완료일 때) > 완료 > 보통
  */
-export function copyStatus({ row, editing, failed, reopened, justCopied, locked, storeStuck, stale = false }: { row: TargetRow; editing: boolean; failed: boolean; reopened: boolean; justCopied: boolean; locked: boolean; storeStuck: boolean; stale?: boolean }): CopyStatus {
+export function copyStatus({
+  row,
+  editing,
+  failed,
+  reopened,
+  justCopied,
+  locked,
+  storeStuck,
+  stale = false,
+  copiedNext = false,
+}: {
+  row: TargetRow
+  editing: boolean
+  failed: boolean
+  reopened: boolean
+  justCopied: boolean
+  locked: boolean
+  storeStuck: boolean
+  stale?: boolean
+  copiedNext?: boolean
+}): CopyStatus {
   if (editing) return 'editing'
   if (locked) return 'locked'
   if (storeStuck) return 'stuck'
@@ -88,6 +109,7 @@ export function copyStatus({ row, editing, failed, reopened, justCopied, locked,
   if (reopened) return 'reopened'
   if (!row.hasMemo || isBlankMemo(row.text)) return 'none'
   if (row.unfinished) return 'mark'
+  if (copiedNext) return 'copiedNext'
   if (row.done) return justCopied ? 'copied' : 'done'
   return 'ready'
 }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@/components/common/Icon'
@@ -54,7 +55,7 @@ const tableRow = (over: Partial<MemoTableRow> = {}): MemoTableRow => ({
 })
 
 type Props = Parameters<typeof MemoDetail>[0]
-function show(over: Partial<Props> = {}) {
+function propsOf(over: Partial<Props> = {}) {
   const on = { onPrev: vi.fn(), onNext: vi.fn(), onCopy: vi.fn(), onUndone: vi.fn(), onEdit: vi.fn(), onEditDone: vi.fn(), onApprove: vi.fn(), onHeldRetry: vi.fn() }
   const props: Props = {
     row: row(),
@@ -83,8 +84,40 @@ function show(over: Partial<Props> = {}) {
     ...on,
     ...over,
   }
+  return { on: { ...on, ...over }, props }
+}
+function show(over: Partial<Props> = {}) {
+  const { on, props } = propsOf(over)
   const view = render(<MemoDetail {...props} />)
-  return { on: { ...on, ...over }, view, props }
+  return { on, view, props }
+}
+/** 화면(MemoPanel)처럼 고치는 중을 쥐는 감싸개: onEdit이면 열고, onEditDone·onCopy면 닫는다(claim-memo-tune REQ-9417) */
+function Live(props: Props) {
+  const [editing, setEditing] = useState(props.editing)
+  return (
+    <MemoDetail
+      {...props}
+      editing={editing}
+      status={editing ? 'editing' : props.status}
+      onEdit={() => {
+        props.onEdit()
+        setEditing(true)
+      }}
+      onEditDone={(text) => {
+        props.onEditDone(text)
+        setEditing(false)
+      }}
+      onCopy={(...text: [string?]) => {
+        props.onCopy(...text)
+        setEditing(false)
+      }}
+    />
+  )
+}
+function showLive(over: Partial<Props> = {}) {
+  const { on, props } = propsOf(over)
+  const view = render(<Live {...props} />)
+  return { on, view, props }
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 const copyButton = () => button(/복사/)
@@ -223,27 +256,33 @@ describe('AC-3105.2 단추 줄', () => {
     expect(screen.queryByRole('button', { name: '완료 풀기' })).toBeNull()
   })
 
-  it('AC-3105.2: 오른쪽 [메모 고치기]는 우리 메모가 있는 사람에게 있고 누르면 onEdit, 입력 중이면 막힌다. 메모가 없는 사람에게는 없다', async () => {
+  it('AC-3105.2·AC-9417.3: [메모 고치기] 단추는 없고, 우리 메모가 있는 사람은 우리 메모 칸을 누르면 onEdit이다. 입력 중이거나 메모가 없는 사람은 열리지 않는다', async () => {
+    const user = userEvent.setup()
+    const memo = () => screen.getByRole('group', { name: '우리 메모' })
     const { on } = show()
-    await userEvent.setup().click(button('메모 고치기'))
+    expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
+    await user.click(memo().querySelector('p')!)
     expect(on.onEdit).toHaveBeenCalledTimes(1)
     cleanup()
-    show({ locked: true, status: 'locked', copyDisabled: true })
-    expect(button('메모 고치기').disabled).toBe(true)
-    cleanup()
-    show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
+    const locked = show({ locked: true, status: 'locked', copyDisabled: true })
     expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
+    await user.click(memo().querySelector('p')!)
+    expect(locked.on.onEdit).not.toHaveBeenCalled()
+    cleanup()
+    const none = show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
+    expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
+    await user.click(memo())
+    expect(none.on.onEdit).not.toHaveBeenCalled()
   })
 
-  it("AC-3105.2: 글을 다 지워 '메모 없음'으로 간 사람(우리 메모는 있고 글이 빔)도 [메모 고치기]가 있어 다시 쓸 수 있다. 복사는 막힌 채다", async () => {
+  it("AC-3105.2·AC-9417.2: 글을 다 지워 '메모 없음'으로 간 사람(우리 메모는 있고 글이 빔)도 우리 메모 칸을 누르면 다시 쓸 수 있다. 복사는 막힌 채다", async () => {
     const user = userEvent.setup()
     const blank = { row: row({ hasMemo: true, text: '   \n ', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true } as const
     const { on } = show(blank)
     expect(copyButton().disabled).toBe(true)
     expect(screen.getByRole('group', { name: '우리 메모' }).textContent).toBe('우리 메모우리 메모가 없어요.')
-    const edit = button('메모 고치기')
-    expect(edit.disabled).toBe(false)
-    await user.click(edit)
+    expect(screen.queryByRole('button', { name: '메모 고치기' })).toBeNull()
+    await user.click(screen.getByText('우리 메모가 없어요.'))
     expect(on.onEdit).toHaveBeenCalledTimes(1)
     cleanup()
     // 고치는 칸이 열리고 쓴 글로 칸 밖에서 onEditDone을 부른다
@@ -261,7 +300,7 @@ describe('AC-3105.2 단추 줄', () => {
     const { on } = show({ row: changing })
     const keep = button('바꾸지 않기')
     expect(keep.disabled).toBe(false)
-    expect(button('메모 고치기').compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(copyButton().compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await userEvent.setup().click(keep)
     expect(on.onApprove).toHaveBeenCalledWith(false)
     cleanup()
@@ -318,7 +357,7 @@ describe('REQ-3103 상태 줄', () => {
     ['AC-3103.3', 'failed', '복사하지 못했어요. 완료로 바뀌지 않았어요. 다시 눌러 주세요.', 'text-negative', 'alert', 'x'],
     ['AC-3103.3', 'failedAgain', '다시 복사하지 못했어요. 완료는 그대로예요. 다시 눌러 주세요.', 'text-negative', 'alert', 'x'],
     ['AC-3104.6', 'reopened', '메모를 고쳐서 완료가 풀렸어요. 고친 메모를 다시 복사(완료)해 주세요.', 'text-warning', null, '!'],
-    ['AC-3103.5', 'mark', '확인 표시가 남아 있어 복사할 수 없어요. [메모 고치기]로 표시를 지운 뒤 눌러 주세요.', 'text-warning', null, '!'],
+    ['AC-3103.5', 'mark', '확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.', 'text-warning', null, '!'],
     ['AC-3103.5', 'none', '우리 메모가 없어 복사할 게 없어요.', 'text-muted', null, null],
     ['AC-3103.2', 'copied', '복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.', 'text-positive', 'status', 'check'],
     ['AC-3103.7', 'done', '완료한 환자예요. 다시 복사해도 완료는 그대로예요.', 'text-positive', null, 'check'],
@@ -354,8 +393,9 @@ describe('REQ-3103 상태 줄', () => {
   it("AC-4804.1: 상태가 ready(기본)면 단추 상자에 상태 줄이 없다('누르면 우리 메모가 복사되고…' 글 없음, AC-3103.7을 대신함)", () => {
     show({ status: 'ready' })
     expect(actionBar().querySelector('p')).toBeNull()
-    expect(statusLine().tagName).toBe('BUTTON')
-    expect(statusLine().textContent).toBe('메모 고치기')
+    // 단추 상자 마지막은 빈 칸이다([메모 고치기]가 없어졌다, claim-memo-tune AC-9417.3)
+    expect(statusLine().tagName).toBe('SPAN')
+    expect(statusLine().textContent).toBe('')
     expect(document.body.textContent).not.toContain('누르면 우리 메모가 복사되고')
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
@@ -650,7 +690,7 @@ describe('REQ-4803 lg 이상: 머리 한 줄 · 아래 세 칸', () => {
     has(copyButton(), 'lg:basis-full')
     const spacer = [...actionBar().children].find((element) => element.tagName === 'SPAN')!
     has(spacer, 'flex-1 lg:hidden')
-    for (const name of ['완료 풀기', '메모 고치기', '바꾸지 않기']) has(button(name), 'lg:flex-1')
+    for (const name of ['완료 풀기', '바꾸지 않기']) has(button(name), 'lg:flex-1')
     cleanup()
     show({ group: 'diff', groupName: '다른 메모 있음', row: row({ chip: null, compare: '다름', inBit: '◈가상 비트 글', declined: true }) })
     has(button('이 메모로 바꾸기'), 'lg:flex-1')
@@ -1055,5 +1095,256 @@ describe('claim-memo-tune 빈칸 단추', () => {
     cleanup()
     shown(holed('◈[좌우 확인] 가상시술\n[약 확인: dexa]', [{ hole: '[부위 확인]', choices: ['knee'] }]))
     expect(within(memoBox()).queryAllByRole('button')).toEqual([])
+  })
+})
+
+// claim-memo-tune 11-29 저녁(시안 ?s=directedit·directedit-open·copiednext, requirements.md '화면 글' 그대로): 우리 메모 바로 고치기 · 고치는 중 복사 · 앞 사람 복사함 상태 줄.
+// jsdom에는 글자 자리 함수가 없다: 가짜 document.caretPositionFromPoint로 누른 글 마디·자리를 돌려준다(design.md 12-2)
+describe('claim-memo-tune 우리 메모 바로 고치기 (REQ-9417)', () => {
+  const TEXT = '◈MBB L4,5 Rt\n◈가상 둘째 줄'
+  const memoBox = () => screen.getByRole('group', { name: '우리 메모' })
+  const editor = () => screen.getByRole('textbox', { name: '가상환자A 우리 메모 고치기' }) as HTMLTextAreaElement
+  const classes = (element: Element) => (element.getAttribute('class') ?? '').split(/\s+/)
+  const BASE = 'flex min-h-28 min-w-0 flex-col gap-1 rounded-control border border-line bg-canvas px-3 py-2 lg:-order-2 lg:min-h-24 lg:flex-1 lg:overflow-y-auto'
+  const OPEN = ['cursor-text', 'hover:border-line-strong', ...ds.focusRing.split(' ')]
+  const fakeCaret = (at: () => { node: Node; offset: number } | null) =>
+    Object.defineProperty(document, 'caretPositionFromPoint', {
+      configurable: true,
+      value: vi.fn(() => {
+        const got = at()
+        return got && { offsetNode: got.node, offset: got.offset }
+      }),
+    })
+  const HOLED = '◈가상 첫 줄\n◈[부위 확인] 가상주사 시행\n[약 확인: dexa]'
+  const holed = () =>
+    row({
+      text: HOLED,
+      unfinished: true,
+      holes: 2,
+      holeChoices: [
+        { hole: '[부위 확인]', choices: ['wrist'] },
+        { hole: '[약 확인: dexa]', choices: [], drug: { name: 'dexa', procs: [{ key: 'KK062', name: 'TS' }] } },
+      ],
+      chip: null,
+    })
+  const holedProps = () => ({ group: 'mark', groupName: '확인 필요', status: 'mark', onFill: vi.fn(), onDrug: vi.fn() }) as const
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'caretPositionFromPoint')
+    Reflect.deleteProperty(document, 'caretRangeFromPoint')
+    window.getSelection()?.removeAllRanges()
+  })
+
+  it('AC-9417.1: 우리 메모 글을 한 번 누르면 그 자리에서 고치는 칸(파란 테두리·이름·초점)이 열리고 글자 자리는 누른 곳이다', async () => {
+    const { on } = showLive({ row: row({ text: TEXT }) })
+    const text = memoBox().querySelector('p')!
+    expect(text.getAttribute('data-start')).toBe('0')
+    const at = TEXT.indexOf('L4,5') + 'L4,5'.length
+    fakeCaret(() => ({ node: text.firstChild!, offset: at }))
+    await userEvent.setup().click(text)
+    expect(on.onEdit).toHaveBeenCalledTimes(1)
+    const box = editor()
+    expect(memoBox().contains(box)).toBe(true)
+    expect(box.className).toContain('border-accent')
+    expect(box.value).toBe(TEXT)
+    expect(document.activeElement).toBe(box)
+    expect([box.selectionStart, box.selectionEnd]).toEqual([at, at])
+  })
+
+  it('AC-9417.1: 빈칸이 있는 글은 글 조각마다 data-start(그 조각이 메모 글에서 시작하는 자리)가 있고 단추 글에는 없다. 누른 조각의 자리로 연다', async () => {
+    showLive({ row: holed(), ...holedProps() })
+    const start = HOLED.indexOf('[부위 확인]')
+    const tail = start + '[부위 확인]'.length
+    const drug = HOLED.indexOf('[약 확인: dexa]')
+    expect([...memoBox().querySelectorAll('[data-start]')].map((element) => [element.getAttribute('data-start'), element.textContent])).toEqual([
+      ['0', '◈가상 첫 줄\n◈'],
+      [String(start), '[부위 확인]'],
+      [String(tail), ' 가상주사 시행\n'],
+      [String(drug), '[약 확인: dexa]'],
+    ])
+    for (const item of within(memoBox()).getAllByRole('button')) expect(item.closest('[data-start]')).toBeNull()
+    const piece = memoBox().querySelector(`[data-start="${tail}"]`)!
+    fakeCaret(() => ({ node: piece.firstChild!, offset: 3 }))
+    await userEvent.setup().click(piece)
+    expect(editor().selectionStart).toBe(tail + 3)
+  })
+
+  it('AC-9417.1: 누른 곳을 글자 자리로 바꿀 수 없으면(브라우저 함수 없음 · 자리를 알려 주지 않음 · 칸 머리 우리 메모) 글 끝이다. caretRangeFromPoint만 있는 브라우저도 누른 곳이다', async () => {
+    const user = userEvent.setup()
+    showLive({ row: row({ text: TEXT }) })
+    await user.click(memoBox().querySelector('p')!)
+    expect(editor().selectionStart).toBe(TEXT.length)
+    cleanup()
+    showLive({ row: row({ text: TEXT }) })
+    fakeCaret(() => null)
+    await user.click(memoBox().querySelector('p')!)
+    expect(editor().selectionStart).toBe(TEXT.length)
+    cleanup()
+    showLive({ row: row({ text: TEXT }) })
+    const head = within(memoBox()).getByText('우리 메모', { selector: 'b' })
+    fakeCaret(() => ({ node: head.firstChild!, offset: 2 }))
+    await user.click(head)
+    expect(editor().selectionStart).toBe(TEXT.length)
+    cleanup()
+    Reflect.deleteProperty(document, 'caretPositionFromPoint')
+    showLive({ row: row({ text: TEXT }) })
+    const text = memoBox().querySelector('p')!
+    Object.defineProperty(document, 'caretRangeFromPoint', { configurable: true, value: vi.fn(() => ({ startContainer: text.firstChild, startOffset: 4 })) })
+    await user.click(text)
+    expect(editor().selectionStart).toBe(4)
+  })
+
+  it('AC-9417.1: 고치는 칸 높이는 글 줄 수만큼이고 적어도 3줄이다', () => {
+    show({ editing: true, status: 'editing', copyDisabled: true, row: row({ text: '◈하나\n◈둘\n◈셋\n◈넷\n◈다섯' }) })
+    expect(editor().rows).toBe(5)
+    cleanup()
+    show({ editing: true, status: 'editing', copyDisabled: true })
+    expect(editor().rows).toBe(3)
+  })
+
+  it('AC-9417.1·AC-9417.3: 칸 안 단추(빈칸 후보·[넣기]·[빼기])는 그 단추 일만 하고 고치는 칸을 열지 않는다. [직접 쓰기]는 그 빈칸 바로 앞에서 연다(빈칸 글을 고르지 않는다)', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: holed(), ...holedProps() })
+    const hole = (name: string) => within(memoBox()).getByRole('group', { name })
+    await user.click(within(hole('빈칸 1 [부위 확인]')).getByRole('button', { name: 'wrist' }))
+    expect(on.onFill).toHaveBeenCalledTimes(1)
+    await user.click(within(hole('빈칸 2 [약 확인: dexa]')).getByRole('button', { name: '넣기' }))
+    await user.click(within(hole('빈칸 2 [약 확인: dexa]')).getByRole('button', { name: '빼기' }))
+    expect(on.onDrug).toHaveBeenCalledTimes(2)
+    expect(on.onEdit).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.click(within(hole('빈칸 1 [부위 확인]')).getByRole('button', { name: '직접 쓰기' }))
+    expect(on.onEdit).toHaveBeenCalledTimes(1)
+    const at = HOLED.indexOf('[부위 확인]')
+    expect([editor().selectionStart, editor().selectionEnd]).toEqual([at, at])
+  })
+
+  it('AC-9417.1: 글을 끌어 고른 채 손을 뗀 클릭(고른 글이 칸 안에 남음)이면 열지 않는다', () => {
+    const { on } = show({ row: row({ text: TEXT }) })
+    const text = memoBox().querySelector('p')!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    fireEvent.click(text)
+    expect(on.onEdit).not.toHaveBeenCalled()
+    window.getSelection()!.removeAllRanges()
+    fireEvent.click(text)
+    expect(on.onEdit).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9417.2: 우리 메모는 있고 글이 빈 사람은 칸을 누르면 빈 고치는 칸이 열린다. 우리 메모가 없는 사람은 열리지 않고 칸 모양도 지금 그대로다', async () => {
+    const user = userEvent.setup()
+    showLive({ row: row({ text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
+    await user.click(screen.getByText('우리 메모가 없어요.'))
+    expect(editor().value).toBe('')
+    expect(document.activeElement).toBe(editor())
+    cleanup()
+    const { on } = show({ row: row({ hasMemo: false, text: '', chip: null }), group: 'nomemo', groupName: '메모 없음', status: 'none', copyDisabled: true })
+    expect(memoBox().getAttribute('class')).toBe(BASE)
+    expect(memoBox().getAttribute('tabindex')).toBeNull()
+    await user.click(screen.getByText('우리 메모가 없어요.'))
+    fireEvent.keyDown(memoBox(), { key: 'Enter' })
+    expect(on.onEdit).not.toHaveBeenCalled()
+  })
+
+  it('AC-9417.6: 입력 중이면 우리 메모 칸을 누르거나 Enter를 눌러도 열리지 않고 글 커서·올림 테두리·Tab 초점이 없다', async () => {
+    const { on } = show({ row: row({ text: TEXT }), locked: true, status: 'locked', copyDisabled: true, undoDisabled: true })
+    expect(memoBox().getAttribute('class')).toBe(BASE)
+    expect(memoBox().getAttribute('tabindex')).toBeNull()
+    await userEvent.setup().click(memoBox().querySelector('p')!)
+    fireEvent.keyDown(memoBox(), { key: 'Enter' })
+    expect(on.onEdit).not.toHaveBeenCalled()
+  })
+
+  it('AC-9417.7·AC-9417.8: 고칠 수 있는 우리 메모 칸은 Tab으로 초점을 받고(초점 테두리) 글 커서·옅은 올림 테두리가 있으며, Enter를 누르면 글 끝에서 열린다(그 Enter로 새 줄이 들어가지 않는다)', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: row({ text: TEXT }) })
+    expect(classes(memoBox())).toEqual(expect.arrayContaining([...BASE.split(' '), ...OPEN]))
+    expect(memoBox().getAttribute('role')).toBe('group')
+    expect(memoBox().getAttribute('aria-label')).toBe('우리 메모')
+    copyButton().focus()
+    await user.tab()
+    expect(document.activeElement).toBe(memoBox())
+    await user.keyboard('{Enter}')
+    expect(on.onEdit).toHaveBeenCalledTimes(1)
+    expect(editor().value).toBe(TEXT)
+    expect(editor().selectionStart).toBe(TEXT.length)
+    expect(document.activeElement).toBe(editor())
+    // 고치는 중에는 칸이 Tab 초점·글 커서를 갖지 않는다(고치는 칸이 받는다)
+    expect(memoBox().getAttribute('tabindex')).toBeNull()
+    expect(classes(memoBox())).not.toContain('cursor-text')
+    cleanup()
+    const plain = show({ row: row({ text: TEXT }) })
+    expect(fireEvent.keyDown(memoBox(), { key: 'Enter' })).toBe(false)
+    expect(plain.on.onEdit).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9417.7: 칸 안 단추에 초점이 있을 때 Enter는 그 단추 일이고 고치는 칸을 열지 않는다', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: holed(), ...holedProps() })
+    within(memoBox()).getByRole('button', { name: 'wrist' }).focus()
+    await user.keyboard('{Enter}')
+    expect(on.onFill).toHaveBeenCalledTimes(1)
+    expect(on.onEdit).not.toHaveBeenCalled()
+  })
+
+  it('AC-9417.4: Esc를 누르면 칸을 닫고 칸 밖을 누른 것처럼 고친 글로 onEditDone을 한 번 부르며 초점은 우리 메모 칸으로 돌아온다', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: row({ text: TEXT }) })
+    await user.click(memoBox().querySelector('p')!)
+    await user.type(editor(), ' 더')
+    await user.keyboard('{Escape}')
+    expect(on.onEditDone).toHaveBeenCalledTimes(1)
+    expect(on.onEditDone).toHaveBeenCalledWith(`${TEXT} 더`)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(document.activeElement).toBe(memoBox())
+    await user.tab()
+    expect(on.onEditDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9417.4: 입력 중(읽기 전용) 고치는 칸에서는 Esc도 알리지 않는다', async () => {
+    const user = userEvent.setup()
+    const { on } = show({ editing: true, locked: true, status: 'locked', copyDisabled: true, undoDisabled: true })
+    await user.click(editor())
+    await user.keyboard('{Escape}')
+    await user.tab()
+    expect(on.onEditDone).not.toHaveBeenCalled()
+  })
+
+  it('AC-9417.5: 고치는 중 초록 [복사(완료)]는 누를 때 고치는 칸 초점을 지키고(mousedown 기본 동작 막음) 고친 글로 onCopy를 한 번 부른다. 칸 밖 누름(onEditDone)은 따로 오지 않는다. 고치는 중이 아니면 글 없이 부른다', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: row({ text: TEXT }) })
+    await user.click(memoBox().querySelector('p')!)
+    await user.type(editor(), ' 더')
+    expect(fireEvent.mouseDown(copyButton())).toBe(false)
+    expect(document.activeElement).toBe(editor())
+    await user.click(copyButton())
+    expect(on.onCopy).toHaveBeenCalledTimes(1)
+    expect(on.onCopy).toHaveBeenCalledWith(`${TEXT} 더`)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.tab()
+    expect(on.onEditDone).not.toHaveBeenCalled()
+    expect(fireEvent.mouseDown(copyButton())).toBe(true)
+    await user.click(copyButton())
+    expect(on.onCopy).toHaveBeenCalledTimes(2)
+    expect(on.onCopy).toHaveBeenLastCalledWith()
+  })
+
+  it('AC-9417.8: 확인 표시 상태 줄의 둘째 문장은 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.이고 [메모 고치기] 글은 화면에 없다', () => {
+    show({ row: holed(), ...holedProps() })
+    expect(statusLine().textContent).toBe('!확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.')
+    expect(document.body.textContent).not.toContain('메모 고치기')
+  })
+
+  it('AC-9418.3: 앞 사람 복사함(copiedNext) 상태 줄은 copied와 같은 모양(초록·✓·role=status·굵은 첫 문장)이고 첫 문장 앞에 복사한 사람 이름이 붙는다', () => {
+    show({ status: 'copiedNext', copiedName: '가상환자Z' })
+    const line = statusLine()
+    expect(line.tagName).toBe('P')
+    expect(line.textContent).toBe('가상환자Z 메모를 복사했고 완료했어요. 비트 메모 칸에 붙여 넣으세요.')
+    expect(line.className).toContain('text-positive')
+    expect(line.getAttribute('role')).toBe('status')
+    expect((line.firstElementChild as HTMLElement).innerHTML).toBe(markup('check', 14))
+    expect(line.querySelector('b')!.textContent).toBe('가상환자Z 메모를 복사했고 완료했어요.')
+    expect(screen.getByRole('status')).toBe(line)
   })
 })
