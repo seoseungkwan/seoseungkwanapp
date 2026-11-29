@@ -20,6 +20,7 @@ const store = vi.hoisted(() => ({
   saveLearnEdit: vi.fn(),
   undoLearnEdit: vi.fn(),
   noteLearnDone: vi.fn(),
+  dropLearnWaits: vi.fn(),
   saveDrugChoice: vi.fn(),
   addLearnKinds: vi.fn(),
   applyStyleChange: vi.fn(),
@@ -80,6 +81,7 @@ beforeEach(() => {
   store.saveLearnEdit.mockResolvedValue(edited())
   store.undoLearnEdit.mockResolvedValue(ok([], []))
   store.noteLearnDone.mockResolvedValue('ok')
+  store.dropLearnWaits.mockResolvedValue('ok')
   store.saveDrugChoice.mockResolvedValue('ok')
   store.addLearnKinds.mockResolvedValue('ok')
   store.applyStyleChange.mockResolvedValue('ok')
@@ -468,6 +470,116 @@ describe('AC-9413 약 넣기·빼기와 약 앞으로도', () => {
     await worker.emit({ type: 'drugHole', visitKey: 'v1', ok: true, ask: ASK })
     act(() => now().clearBand())
     expect(now().drugBand).toBeNull()
+  })
+})
+
+// 11-29 오후(claim-memo-tune REQ-9415·9416, design.md 11-6): 저절로 학습 끔의 회색 띠·되돌림 끄기·반대 증거로 후보 지우기. Worker 메시지는 TASK-8 모양(reverted·autoOff·dropWaits)으로 흉내 낸다
+describe('claim-memo-tune AC-9415 저절로 학습 끔과 AC-9416 되돌림·반대 증거', () => {
+  const REVERTED: LearnRule = { ...OLD, id: 'l0000a008', name: 'KK090 · 무릎', on: false, off: 'reverted' }
+  const usedWith = (ids: string[], dropWaits?: string[]): PrecheckToScreen => ({ type: 'learnUsed', ids, ...(dropWaits ? { dropWaits } : {}) }) as unknown as PrecheckToScreen
+
+  it('AC-9415.4: autoOff만 온 learnAuto(학습할 줄·잇달아 고침·되돌림 없음)는 저장하지 않고 띠가 회색 저절로 학습 꺼짐(autoOff)이다. 다시 점검·onLearning도 없다', async () => {
+    const { worker, onSaved, onLearning, now } = start()
+    await worker.emit(auto({ seen: [], autoOff: true }))
+    expect(store.saveLearnEdit).not.toHaveBeenCalled()
+    expect(store.saveLearned).not.toHaveBeenCalled()
+    expect(now().band).toEqual({ visitKey: 'v1', phase: 'autoOff', ...NOTE })
+    expect(onLearning).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('AC-9415.5·AC-9416.5: 끔이어도 잇달아 고침·되돌림은 saveLearnEdit 한 번(reverted 실음)으로 쓰고, 띠는 회색 autoOff에 잇달아 고침으로 끈 이름(off)과 되돌림으로 끈 이름(reverted, 저장된 학습 이름)이 실린다', async () => {
+    const { worker, onLearning, now } = start()
+    const phrases = { ...ourClinicPhrases(), learned: [{ ...OLD, name: 'KK062 · 손목', on: false, off: 'edited' as const }, REVERTED] }
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases, waited: 0, off: [OLD.id], reverted: [REVERTED.id] }))
+    await worker.emit(auto({ seen: [], autoOff: true, misses: [OLD.id], reverted: [REVERTED.id] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [], misses: [OLD.id], sameVisit: [], reverted: [REVERTED.id] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'autoOff', ...NOTE, off: ['KK062 · 손목'], reverted: ['KK090 · 무릎'] }))
+    expect(onLearning).toHaveBeenCalledWith(phrases)
+  })
+
+  it('AC-9416.5: 켬에서 되돌림만 있으면 saveLearnEdit(reverted)으로 끄고 띠는 덧붙임(note)에 되돌림 이름이다(회색 띠 없음)', async () => {
+    const { worker, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases: { ...ourClinicPhrases(), learned: [REVERTED] }, waited: 0, reverted: [REVERTED.id] }))
+    await worker.emit(auto({ seen: [], reverted: [REVERTED.id] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [], misses: [], sameVisit: [], reverted: [REVERTED.id] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'note', ...NOTE, reverted: ['KK090 · 무릎'] }))
+  })
+
+  it('AC-9416.4: 되돌림과 다른 줄의 후보가 함께면 한 번 쓰기(seen·reverted)이고 띠는 후보에 되돌림 이름이 붙는다. [이번만 고친 거예요]는 그 고침의 되돌릴 재료(되돌림 끄기 포함)로 undoLearnEdit이다', async () => {
+    const { worker, now } = start()
+    const undo = { rules: [{ ...REVERTED, on: true, off: undefined }], added: [], waits: [], waitAdded: ['w0000a001'] }
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases: { ...ourClinicPhrases(), learned: [REVERTED] }, reverted: [REVERTED.id], undo }))
+    await worker.emit(auto({ reverted: [REVERTED.id], lines: [LINE] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledTimes(1)
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [AUTO], misses: [], sameVisit: [], reverted: [REVERTED.id] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'waiting', ...NOTE, lines: [LINE], reverted: ['KK090 · 무릎'] }))
+    await act(async () => now().once())
+    expect(store.undoLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, undo)
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'once' }))
+  })
+
+  it('AC-9416.4: 같은 고침이 그 자리를 다시 가르쳐 승격해 저장 결과에 reverted가 없으면 꺼짐(되돌림) 이름이 띠에 없다', async () => {
+    const { worker, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ waited: 0, learned: [REVERTED.id] }))
+    await worker.emit(auto({ reverted: [REVERTED.id] }))
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'learned', ...NOTE }))
+    expect(now().band).not.toHaveProperty('reverted')
+  })
+
+  it('AC-9415.7: autoOff 칸이 없으면 회색 띠가 아니다: 모양 물음만이면 저장 없이 덧붙임, 잇달아 고침만이면 저장 뒤 덧붙임(note)이다', async () => {
+    const { worker, now } = start()
+    await worker.emit(auto({ seen: [], style: [LEVEL] }))
+    expect(now().band).toMatchObject({ phase: 'note' })
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ waited: 0 }))
+    await worker.emit(auto({ seen: [], misses: [OLD.id] }))
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'note', ...NOTE }))
+  })
+
+  it('AC-9415.6: 회색 띠의 [학습하기]는 [조건 바꾸기]와 같은 학습 창이고, 학습 창 [저장]은 후보를 거치지 않고 saveLearned로 바로 학습이다(잇달아 고침을 쓴 뒤여도 지울 학습 없음)', async () => {
+    const { worker, onLearning, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ waited: 0, undo: { rules: [OLD], added: [], waits: [], waitAdded: [] } }))
+    await worker.emit(auto({ seen: [], autoOff: true, misses: [OLD.id] }))
+    await waitFor(() => expect(now().band?.phase).toBe('autoOff'))
+    act(() => now().openDialog('v1'))
+    expect(worker.posted).toEqual([{ type: 'learnDraft', visitKey: 'v1' }])
+    await worker.emit(DRAFT)
+    expect(now().dialog).toEqual({ draft: DRAFT, saving: false, error: null })
+    await act(async () => now().saveDialog({ rules: [{ ...AUTO, update: null }], styles: [] }))
+    expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { remove: [], add: [AUTO], update: [] })
+    expect(store.saveLearnEdit).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'saved' }))
+    expect(onLearning).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-9416.1: learnUsed의 dropWaits는 dropLearnWaits로 한 번 쓰고(ids는 noteLearnDone), 둘 다 끝난 뒤 onLearning(null)이 한 번이다. 띠·다시 점검은 없다', async () => {
+    const { worker, onSaved, onLearning, now } = start()
+    await worker.emit(usedWith(['l0000a001'], ['w0000a001', 'w0000a002']))
+    expect(store.noteLearnDone).toHaveBeenCalledWith({ fake: 'sb' }, ['l0000a001'], todayInKorea())
+    await waitFor(() => expect(store.dropLearnWaits).toHaveBeenCalledWith({ fake: 'sb' }, ['w0000a001', 'w0000a002']))
+    await waitFor(() => expect(onLearning).toHaveBeenCalledWith(null))
+    await act(async () => {})
+    expect(onLearning).toHaveBeenCalledTimes(1)
+    expect(store.dropLearnWaits).toHaveBeenCalledTimes(1)
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(now().band).toBeNull()
+  })
+
+  it('AC-9416.1: ids가 비고 dropWaits만 있으면 noteLearnDone 없이 dropLearnWaits만 부른다. dropWaits가 없거나 비면 dropLearnWaits를 부르지 않고, 지우기가 실패하면 onLearning을 부르지 않는다', async () => {
+    const { worker, onLearning } = start()
+    await worker.emit(usedWith([], ['w0000a001']))
+    await waitFor(() => expect(store.dropLearnWaits).toHaveBeenCalledWith({ fake: 'sb' }, ['w0000a001']))
+    expect(store.noteLearnDone).not.toHaveBeenCalled()
+    await waitFor(() => expect(onLearning).toHaveBeenCalledTimes(1))
+    await worker.emit(usedWith(['l0000a001']))
+    await worker.emit(usedWith(['l0000a001'], []))
+    expect(store.dropLearnWaits).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onLearning).toHaveBeenCalledTimes(3))
+    store.dropLearnWaits.mockResolvedValueOnce('failed')
+    await worker.emit(usedWith([], ['w0000a002']))
+    await act(async () => {})
+    expect(store.dropLearnWaits).toHaveBeenCalledTimes(2)
+    expect(onLearning).toHaveBeenCalledTimes(3)
   })
 })
 

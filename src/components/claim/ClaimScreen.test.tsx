@@ -1238,6 +1238,55 @@ describe('AC-9409.1 학습만 바뀌었을 때', () => {
     expect(worker.of('learnRules')).toEqual([])
     expect(screen.queryByText(band)).toBeNull()
   })
+
+  // 11-29 오후(REQ-9415, design.md 11-6): 저절로 학습 켜기·끄기(memoRules.autoLearn)도 학습 쪽이다
+  it('AC-9415.3: 다른 PC가 memoRules.autoLearn만 끄면 띠 없이 learnRules에 autoLearn false를 학습·후보와 함께 넘기고 다시 점검하지 않는다. memoRules의 다른 칸은 점검에 쓴 값 그대로다', async () => {
+    db.hospital = { phrases: { a: 1, memoRules: { iaSide: true } }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 1, memoRules: { iaSide: true, autoLearn: false }, learned: [RULE] }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [RULE], learnWait: [], autoLearn: false }]))
+    expect(screen.queryByText(band)).toBeNull()
+    expect(worker.of('check')).toHaveLength(1)
+    focus()
+    await settle()
+    expect(worker.of('learnRules')).toHaveLength(1)
+  })
+
+  it('AC-9415.3: 칸 없음과 true는 같다: 끈 뒤 칸이 빠지면 autoLearn 칸 없는 learnRules(켬)를 넘기고, 그 뒤 true가 되어도 다시 보내지 않는다', async () => {
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 1, memoRules: { autoLearn: true } }, dx_links: [] }
+    focus()
+    await settle()
+    expect(worker.of('learnRules')).toEqual([])
+    db.hospital = { phrases: { a: 1, memoRules: { autoLearn: false } }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [], learnWait: [], autoLearn: false }]))
+    db.hospital = { phrases: { a: 1 }, dx_links: [] }
+    focus()
+    await waitFor(() => expect(worker.of('learnRules')).toHaveLength(2))
+    expect(worker.of('learnRules')[1]).toEqual({ type: 'learnRules', learned: [], learnWait: [] })
+    expect('autoLearn' in worker.of('learnRules')[1]).toBe(false)
+    db.hospital = { phrases: { a: 1, memoRules: { autoLearn: true } }, dx_links: [] }
+    focus()
+    await settle()
+    expect(worker.of('learnRules')).toHaveLength(2)
+    expect(screen.queryByText(band)).toBeNull()
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-9415.3: autoLearn과 함께 memoRules의 다른 칸도 바뀌면 지금처럼 띠가 뜨고 learnRules는 보내지 않는다', async () => {
+    db.hospital = { phrases: { a: 1, memoRules: { iaSide: false } }, dx_links: [] }
+    const worker = fakeWorker()
+    await toResult(worker)
+    db.hospital = { phrases: { a: 1, memoRules: { iaSide: true, autoLearn: false } }, dx_links: [] }
+    focus()
+    await screen.findByText(band)
+    expect(worker.of('learnRules')).toEqual([])
+  })
 })
 
 describe('AC-013.9 서버 설정을 읽지 못했을 때', () => {

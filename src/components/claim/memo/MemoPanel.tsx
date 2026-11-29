@@ -43,6 +43,8 @@ import { useSplitKeys } from './useSplitKeys'
 // 빈칸 후보 단추(고친 글과 같은 길) · [왜 이렇게?] 출처 표 · 도구 줄 [처음 학습]·손 간 정도 · 기본 문구 띠 · 설정 바뀜 띠가 떠 있으면 [복사(완료)]도 막음(AC-9314.1)
 // claim-memo-tune(시안 ?s=band·holes·drug·why): 띠는 '후보'·'저절로 학습' + 줄 보기·값만 고침·꺼짐, 학습 쪽 저장 뒤에는 다시 점검 대신 onLearning(위가 learnRules) ·
 // 빈칸 단추 고침은 editMemo via 'hole', 처음 학습 [고치기] 고침은 via 'first' · [약 확인]의 '약 앞으로도' 띠(약 [앞으로도]는 저장 뒤 다시 점검) · [왜 이렇게?]에 지난 메모로 채움(prevFill)
+// claim-memo-tune 11-29 오후(시안 ?s=learnoff·reverted): 저절로 학습을 끈 병원은 '후보'·'저절로 학습' 자리에 회색 '저절로 학습 꺼짐' 띠 + [학습하기](= [조건 바꾸기]의 학습 창) ·
+// 원래 글로 되돌려 끈 학습은 잇달아 고침 '꺼짐' 다음에 노란 '꺼짐(되돌림)' 글
 
 export type InputStage = 'pick' | 'wait' | 'run' | 'result'
 
@@ -61,6 +63,9 @@ const LEARNED_TEXT = '학습했어요. 다음에 같은 처방·부위면 이렇
 const WAITING_TEXT = '고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.'
 /** 띠 덧붙임 줄: 회색(값만 고침·이번만) · 노란(개인정보·꺼짐) */
 const LEARN_GRAY = 'rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2'
+/** '저절로 학습 꺼짐' 띠(claim-memo-tune AC-9415.4, notes 11): 바탕은 LEARN_GRAY 회색, 줄 배치는 LEARN_BLUE와 같다(글 + 오른쪽 단추) */
+const LEARN_GRAY_ROW = 'flex flex-wrap items-center gap-2 rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2'
+const AUTO_OFF_TEXT = '저절로 학습이 꺼져 있어요. 이 고침을 학습하려면 [학습하기]를 눌러 주세요.'
 const LEARN_WARN = 'rounded-control bg-warning-soft px-3 py-1.5 text-small text-warning'
 /** 처음 학습 '한 달 불러오기'(AC-9305.4): 불러온 기간이 이 날 수보다 짧으면 */
 const MONTH_HINT_DAYS = 7
@@ -155,8 +160,9 @@ function learnedOf(phrases: unknown): LearnRule[] {
 const lineText = (line: LearnLineView) => (line.kind === 'add' ? `더함: ${line.new}` : line.kind === 'remove' ? `뺌: ${line.old}` : `${line.old} → ${line.new}`)
 
 /**
- * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6·AC-9303.1, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1·AC-9402.3, notes 글 그대로). 상세의 메모 칸 아래에 선다.
- * 차례(시안 ?s=band): '후보' 또는 '저절로 학습' → 줄 보기 → 값만 고침 → 개인정보 → 꺼짐 → '전체에 적용' 물음. 레벨 글자 띄어쓰기 물음의 둘째 단추는 [이번만]이다
+ * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6·AC-9303.1, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1·AC-9402.3·AC-9415.4·AC-9415.6·AC-9416.5, notes 글 그대로). 상세의 메모 칸 아래에 선다.
+ * 차례(시안 ?s=band·learnoff·reverted): '후보' 또는 '저절로 학습'(끔이면 그 자리에 회색 '저절로 학습 꺼짐' + [학습하기]) → 줄 보기 → 값만 고침 → 개인정보 → 꺼짐(잇달아 고침) → 꺼짐(되돌림) → '전체에 적용' 물음.
+ * [학습하기]는 [조건 바꾸기]와 같은 학습 창을 연다. 레벨 글자 띄어쓰기 물음의 둘째 단추는 [이번만]이다
  */
 function LearnBandView({
   band,
@@ -191,6 +197,15 @@ function LearnBandView({
           </button>
         </div>
       )}
+      {band.phase === 'autoOff' && (
+        <div className={LEARN_GRAY_ROW}>
+          <p>{AUTO_OFF_TEXT}</p>
+          <span className="flex-1" />
+          <button type="button" className={ds.button.secondarySmall} onClick={onConditions}>
+            학습하기
+          </button>
+        </div>
+      )}
       {lead && 'lines' in band && band.lines.length > 0 && (
         <div className="flex flex-col gap-0.5 px-1 text-caption text-ink-2">
           {band.lines.map((line, index) => (
@@ -214,6 +229,12 @@ function LearnBandView({
         band.off.map((name, index) => (
           <p key={index} className={LEARN_WARN}>
             {`‘${name}’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.`}
+          </p>
+        ))}
+      {'off' in band &&
+        (band.reverted ?? []).map((name, index) => (
+          <p key={index} className={LEARN_WARN}>
+            {`‘${name}’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.`}
           </p>
         ))}
       {'styles' in band &&

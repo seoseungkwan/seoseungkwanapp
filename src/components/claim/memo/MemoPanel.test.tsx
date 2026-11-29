@@ -19,7 +19,7 @@ const db = vi.hoisted(() => ({ hospital: null as unknown, failSettings: false, r
 const memoAnswer = { fail: null as ErrorCode | null }
 
 /** 학습 저장 함수(claim-learn TASK-5)는 가짜다: 부른 값만 본다. 그 밖의 설정 읽기·쓰기는 진짜 함수가 아래 가짜 supabase를 쓴다 */
-const learnStore = vi.hoisted(() => ({ saveLearned: vi.fn(), revertLearned: vi.fn(), saveLearnEdit: vi.fn(), undoLearnEdit: vi.fn(), noteLearnDone: vi.fn(), saveDrugChoice: vi.fn(), applyStyleChange: vi.fn(), addLearnKinds: vi.fn() }))
+const learnStore = vi.hoisted(() => ({ saveLearned: vi.fn(), revertLearned: vi.fn(), saveLearnEdit: vi.fn(), undoLearnEdit: vi.fn(), noteLearnDone: vi.fn(), dropLearnWaits: vi.fn(), saveDrugChoice: vi.fn(), applyStyleChange: vi.fn(), addLearnKinds: vi.fn() }))
 vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/claimSettings')>()), ...learnStore }))
 
 vi.mock('@/lib/supabase/browser', () => ({
@@ -220,6 +220,7 @@ beforeEach(() => {
   learnStore.saveLearnEdit.mockResolvedValue({ ok: true, phrases: {}, waited: 1, learned: [], off: [], undo: { rules: [], added: [], waits: [], waitAdded: ['w0000a001'] } })
   learnStore.undoLearnEdit.mockResolvedValue({ ok: true, phrases: {}, added: [], before: [] })
   learnStore.noteLearnDone.mockResolvedValue('ok')
+  learnStore.dropLearnWaits.mockResolvedValue('ok')
   learnStore.saveDrugChoice.mockResolvedValue('ok')
   learnStore.applyStyleChange.mockResolvedValue('ok')
   learnStore.addLearnKinds.mockResolvedValue('ok')
@@ -2207,5 +2208,82 @@ describe('claim-memo-tune 메모 단계', () => {
     await user.click(within(detail()).getByRole('button', { name: '왜 이렇게?' }))
     const table = within(detail()).getByRole('region', { name: '이 메모가 이렇게 나온 까닭' })
     expect(within(table).getAllByText('지난 메모(11-19)로 채움: 좌우 · 회차')).toHaveLength(1)
+  })
+
+  // 11-29 오후(REQ-9415·9416, 시안 ?s=learnoff·reverted): 저절로 학습 끔의 회색 띠·되돌림 '꺼짐' 띠·반대 증거로 후보 지우기. Worker 메시지는 TASK-8 모양으로 흉내 낸다
+  const AUTO_OFF = '저절로 학습이 꺼져 있어요. 이 고침을 학습하려면 [학습하기]를 눌러 주세요.'
+  const offText = (name: string) => `‘${name}’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.`
+  const revertedText = (name: string) => `‘${name}’ 학습은 원래 글로 되돌려 고쳐서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.`
+  const classes = (element: Element | null) => (element?.getAttribute('class') ?? '').split(/\s+/)
+
+  it('AC-9415.4·AC-9415.6: 저절로 학습을 끈 병원에서 학습할 줄이 있는 고침이면 띠는 회색 저절로 학습 꺼짐 글과 [학습하기]뿐이고(후보·저절로 학습·줄 보기·[이번만 고친 거예요] 없음) 저장하지 않는다. [학습하기]는 학습 창을 열고 [저장]은 saveLearned로 바로 학습이다', async () => {
+    const { user, worker } = await editAndLearn({ seen: [], autoOff: true })
+    const lead = within(band()).getByText(AUTO_OFF)
+    expect(classes(lead.parentElement)).toEqual(expect.arrayContaining(['flex', 'items-center', 'bg-canvas', 'text-ink-2']))
+    expect(classes(lead.parentElement)).not.toContain('bg-accent-soft')
+    expect([...band().children].map((element) => element.textContent)).toEqual([`${AUTO_OFF}학습하기`])
+    expect(within(band()).queryByRole('button', { name: '이번만 고친 거예요' })).toBeNull()
+    expect(within(band()).queryByRole('button', { name: '조건 바꾸기' })).toBeNull()
+    expect(within(band()).queryByText(WAITING)).toBeNull()
+    expect(within(band()).queryByText(/학습했어요/)).toBeNull()
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+    expect(ourMemo()).toBe('우리 메모 a더')
+    await user.click(within(band()).getByRole('button', { name: '학습하기' }))
+    expect(worker.of('learnDraft')).toEqual([{ type: 'learnDraft', visitKey: 'a' }])
+    const diff = { kind: 'replace' as const, old: '우리 메모 a', new: '우리 메모 a더', before: '', from: '우리 메모 a', to: '우리 메모 a더', after: '', update: null, skip: null, style: null }
+    await act(async () => worker.emit({ type: 'learnDraft', visitKey: 'a', ok: true, diffs: [diff], codes: ['LA358'], withCodes: [], regions: ['lumbar'], doctors: [], forbidden: ['가상환자a', '9a'], words: { side: ['Rt'], site: ['knee'], mark: '◈' } }))
+    await user.click(within(screen.getByRole('dialog', { name: '학습 고치기 — 다음에도 이렇게 쓸까요?' })).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(learnStore.saveLearned).toHaveBeenCalledTimes(1)
+    const sent = learnStore.saveLearned.mock.lastCall![1] as { remove: string[]; add: unknown[]; update: unknown[] }
+    expect(sent.remove).toEqual([])
+    expect(sent.update).toEqual([])
+    expect(sent.add).toHaveLength(1)
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+    expect(within(band()).getByText('학습했어요. 처음 3번은 ‘확인 필요’로 보여 드려요.')).toBeTruthy()
+  })
+
+  it('AC-9415.5·AC-9416.5: 끔이어도 잇달아 고침·되돌림은 저장되고, 띠 차례는 회색 저절로 학습 꺼짐 → 꺼짐(잇달아 고침) → 꺼짐(되돌림)이며 둘 다 노란 띠다', async () => {
+    const learned = [{ ...RULE, id: 'l0000a009', name: 'KK062 · 손목', on: false, off: 'edited' }, { ...RULE, id: 'l0000a008', name: 'KK090 · 무릎', on: false, off: 'reverted' }]
+    learnStore.saveLearnEdit.mockResolvedValueOnce({ ok: true, phrases: { learned }, waited: 0, learned: [], off: ['l0000a009'], reverted: ['l0000a008'], undo: { rules: [], added: [], waits: [], waitAdded: [] } })
+    await editAndLearn({ seen: [], autoOff: true, misses: ['l0000a009'], reverted: ['l0000a008'] })
+    await within(band()).findByText(revertedText('KK090 · 무릎'))
+    expect(learnStore.saveLearnEdit).toHaveBeenCalledWith(expect.anything(), { seen: [], misses: ['l0000a009'], sameVisit: [], reverted: ['l0000a008'] })
+    expect([...band().children].map((element) => element.textContent)).toEqual([`${AUTO_OFF}학습하기`, offText('KK062 · 손목'), revertedText('KK090 · 무릎')])
+    expect(classes(within(band()).getByText(revertedText('KK090 · 무릎')))).toEqual(expect.arrayContaining(['bg-warning-soft', 'text-warning']))
+  })
+
+  it('AC-9416.4·AC-9416.5: 켬에서 되돌림과 다른 줄의 후보가 함께면 띠는 후보 → 줄 보기 → 꺼짐(되돌림)이고, [이번만 고친 거예요]는 되돌림 끄기까지 고치기 전으로 돌린다(undoLearnEdit). 회색 띠는 없다', async () => {
+    const undo = { rules: [{ ...RULE, id: 'l0000a008' }], added: [], waits: [], waitAdded: ['w0000a001'] }
+    learnStore.saveLearnEdit.mockResolvedValueOnce({ ok: true, phrases: { learned: [{ ...RULE, id: 'l0000a008', name: 'KK090 · 무릎', on: false, off: 'reverted' }] }, waited: 1, learned: [], off: [], reverted: ['l0000a008'], undo })
+    const { user } = await editAndLearn({ reverted: ['l0000a008'], lines: [LINES[1]] })
+    await within(band()).findByText(revertedText('KK090 · 무릎'))
+    expect(learnStore.saveLearnEdit).toHaveBeenCalledTimes(1)
+    expect(learnStore.saveLearnEdit).toHaveBeenCalledWith(expect.anything(), { seen: [AUTO], misses: [], sameVisit: [], reverted: ['l0000a008'] })
+    expect([...band().children].map((element) => element.textContent)).toEqual([`${WAITING}이번만 고친 거예요조건 바꾸기`, '더함: ◈가상 더한 줄', revertedText('KK090 · 무릎')])
+    expect(within(band()).queryByText(AUTO_OFF)).toBeNull()
+    await user.click(within(band()).getByRole('button', { name: '이번만 고친 거예요' }))
+    expect(learnStore.undoLearnEdit).toHaveBeenCalledWith(expect.anything(), undo)
+    await waitFor(() => expect(within(band()).getByText('이번 고침만 저장했어요. 학습은 하지 않았어요.')).toBeTruthy())
+    expect(ourMemo()).toBe('우리 메모 a더')
+  })
+
+  it('AC-9415.7: 끔이어도 학습할 줄이 없는 고침(autoOff 없음)이면 회색 띠가 없고, 레벨 글자 띄어쓰기 물음만 나온다', async () => {
+    const level = { field: 'levelTight' as const, label: '레벨 글자 띄어쓰기', from: 'L 4,5,6', to: 'L4,5,6', patch: { TPL: { levelTight: true } } }
+    await editAndLearn({ seen: [], style: [level] })
+    expect([...band().children].map((element) => element.textContent)).toEqual(['이 고침은 모든 메모의 레벨 글자 띄어쓰기예요. 모든 메모에서 ‘L 4,5,6’을 ‘L4,5,6’로 바꿀까요?모든 메모에이번만'])
+    expect(within(band()).queryByRole('button', { name: '학습하기' })).toBeNull()
+  })
+
+  it('AC-9416.1: 끝냄의 learnUsed에 지울 후보(dropWaits)가 있으면 dropLearnWaits로 한 번 지우고, 다시 점검하지 않고 서버 학습·후보를 다시 읽어 learnRules로 넘긴다. 띠는 없다', async () => {
+    db.hospital = { phrases: { learnWait: [WAIT] }, dx_links: [] }
+    const { worker } = await toMemo()
+    db.hospital = { phrases: {}, dx_links: [] }
+    await act(async () => worker.emit({ type: 'learnUsed', ids: [], dropWaits: ['w0000a001'] } as unknown as PrecheckToScreen))
+    expect(learnStore.dropLearnWaits).toHaveBeenCalledWith(expect.anything(), ['w0000a001'])
+    expect(learnStore.noteLearnDone).not.toHaveBeenCalled()
+    await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [], learnWait: [] }]))
+    expect(worker.of('check')).toHaveLength(1)
+    expect(within(detail()).queryByRole('region', { name: '저절로 학습' })).toBeNull()
   })
 })

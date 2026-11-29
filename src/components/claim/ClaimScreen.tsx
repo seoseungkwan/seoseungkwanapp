@@ -45,9 +45,13 @@ const NO_TEMPLATES: SettingsBundle['templates'] = [] // 문자 문구는 TASK-25
 /** 견줄 묶음. 설정의 ruleUpdates(고시로 바뀐 규칙 판)도 그대로 실려 견준다(rule-auto AC-7813.2): 판 칸이 없는 옛 사본은 빈 목록으로 본다(settingsChanged) */
 const bundle = (settings: CheckSettings): SettingsBundle => ({ ...settings, templates: NO_TEMPLATES })
 
-/** 학습 쪽 칸(settingsChanged.ts의 learningChanged와 같은 셋) */
+/** 학습 쪽 칸(settingsChanged.ts의 learningChanged와 같은 셋, 그리고 memoRules.autoLearn) */
 const LEARNING_KEYS = ['learned', 'learnWait', 'learnKinds'] as const
-/** 점검에 쓴 병원 문구(base)에 from의 학습 쪽 칸만 얹는다(from에 없는 칸은 뺀다). 둘 다 없으면 null */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/**
+ * 점검에 쓴 병원 문구(base)에 from의 학습 쪽 칸만 얹는다(from에 없는 칸은 뺀다). 둘 다 없으면 null.
+ * 저절로 학습 켜기·끄기(memoRules.autoLearn, claim-memo-tune AC-9415.3)도 그 칸만 얹는다: memoRules의 다른 칸은 점검에 쓴 값 그대로이고, 칸을 뺀 뒤 memoRules가 비면 memoRules째 뺀다(Worker learnRules와 같다)
+ */
 function withLearning(base: object | null, from: object | null): object | null {
   if (base === null && from === null) return null
   const source = (from ?? {}) as Record<string, unknown>
@@ -56,11 +60,21 @@ function withLearning(base: object | null, from: object | null): object | null {
     if (Object.hasOwn(source, key)) next[key] = source[key]
     else delete next[key]
   }
+  const rules: Record<string, unknown> = isRecord(next.memoRules) ? { ...next.memoRules } : {}
+  if (isRecord(source.memoRules) && Object.hasOwn(source.memoRules, 'autoLearn')) rules.autoLearn = source.memoRules.autoLearn
+  else delete rules.autoLearn
+  if (Object.keys(rules).length > 0) next.memoRules = rules
+  else if (isRecord(next.memoRules)) delete next.memoRules
   return next
 }
 const listIn = <T,>(phrases: object | null, key: 'learned' | 'learnWait'): T[] => {
   const value = phrases === null ? undefined : (phrases as Record<string, unknown>)[key]
   return Array.isArray(value) ? (value as T[]) : []
+}
+/** learnRules에 실을 저절로 학습 켜기·끄기(AC-9415.3): 병원 문구에 참거짓 칸이 있을 때만 그 값, 없으면 칸을 싣지 않는다(칸 없음 = 켬) */
+const autoLearnIn = (phrases: object | null): { autoLearn?: boolean } => {
+  const rules = phrases === null ? undefined : (phrases as Record<string, unknown>).memoRules
+  return isRecord(rules) && typeof rules.autoLearn === 'boolean' ? { autoLearn: rules.autoLearn } : {}
 }
 
 /**
@@ -495,13 +509,13 @@ export function ClaimScreen({
   const knownPhrases = used && learning?.used === used ? learning.phrases : (used?.phrases ?? null)
   const knownRef = useRef(knownPhrases)
   knownRef.current = knownPhrases
-  /** 학습 쪽이 본 학습과 다르면 Worker에 learnRules(학습·후보 목록)를 보내고 본 학습으로 둔다. 같으면 보내지 않는다(AC-9409.1·AC-9409.3) */
+  /** 학습 쪽이 본 학습과 다르면 Worker에 learnRules(학습·후보 목록, 저절로 학습 칸이 있으면 그 값)를 보내고 본 학습으로 둔다. 같으면 보내지 않는다(AC-9409.1·AC-9409.3·AC-9415.3) */
   const takeLearning = useCallback(
     (phrases: object | null) => {
       if (!used) return
       const next = withLearning(used.phrases, phrases)
       if (!learningChanged(bundle({ ...used, phrases: knownRef.current }), bundle({ ...used, phrases: next }))) return
-      channel.worker.postMessage({ type: 'learnRules', learned: listIn<LearnRule>(next, 'learned'), learnWait: listIn<LearnWait>(next, 'learnWait') } satisfies PrecheckFromScreen, [])
+      channel.worker.postMessage({ type: 'learnRules', learned: listIn<LearnRule>(next, 'learned'), learnWait: listIn<LearnWait>(next, 'learnWait'), ...autoLearnIn(next) } satisfies PrecheckFromScreen, [])
       knownRef.current = next
       setLearning({ used, phrases: next })
     },
