@@ -396,24 +396,79 @@ function validateChartWords(value: unknown): PhraseError[] {
 
 const TS_WORDS_MAX = 500
 
+const SITE_WORD_KEYS = ['codes', 'word', 'site', 'text']
+const SITE_WORD_MAX = 100
+const SITE_WORD_CHARS = 30
+const SITE_WORD_FORM = '부위로 알아볼 차트 말 형식을 확인해 주세요.'
+
+/**
+ * 부위로 알아볼 차트 말 칸 검사(TPL.siteWords, claim-memo-tune design.md 14-3. validateChartWords와 같은 꼴): 100줄까지, 줄마다 codes·word·site·text 칸만.
+ * 겹침은 (처방코드 대문자, 차트 말 소문자) 짝이 앞 줄에 있으면 그 줄 .word에 하나. 받는 부위는 처방마다 달라 막지 않는다
+ */
+function validateSiteWords(value: unknown): PhraseError[] {
+  const path = 'TPL.siteWords'
+  if (!Array.isArray(value)) return [{ path, message: SITE_WORD_FORM }]
+  if (value.length > SITE_WORD_MAX) return [{ path, message: `부위로 알아볼 차트 말은 ${SITE_WORD_MAX}줄까지 적어 주세요.` }]
+  const errors: PhraseError[] = []
+  const seen = new Set<string>()
+  /** 처방코드에는 | 가 없어 첫 | 가 짝을 가른다 */
+  const pairKey = (code: string, word: string) => `${code.toUpperCase()}|${word.toLowerCase()}`
+  value.forEach((row: unknown, index: number) => {
+    const at = `${path}.${index}`
+    if (!plain(row) || Object.keys(row).some((key) => !SITE_WORD_KEYS.includes(key))) {
+      errors.push({ path: at, message: SITE_WORD_FORM })
+      return
+    }
+    const { codes, word, site } = row
+    if (!Array.isArray(codes) || !codes.length) errors.push({ path: `${at}.codes`, message: '처방코드를 적어 주세요.' })
+    else if (!codes.every((code: unknown) => validCode(code))) errors.push({ path: `${at}.codes`, message: '처방코드 형식을 확인해 주세요.' })
+    const wordOk = typeof word === 'string' && !!word && oneLine(word, SITE_WORD_CHARS) && word === word.trim()
+    if (typeof word !== 'string' || !word) errors.push({ path: `${at}.word`, message: '차트 말을 적어 주세요.' })
+    else if (!wordOk) errors.push({ path: `${at}.word`, message: `차트 말은 앞뒤 빈칸 없이 한 줄로 ${SITE_WORD_CHARS}자까지 적어 주세요.` })
+    if (typeof site !== 'string' || !regions.includes(site)) errors.push({ path: `${at}.site`, message: '부위를 골라 주세요.' })
+    if (Object.hasOwn(row, 'text')) {
+      const cell = row.text
+      if (!oneLine(cell, SITE_WORD_CHARS) || !cell || cell !== cell.trim() || /[{}]/.test(cell)) {
+        errors.push({ path: `${at}.text`, message: `메모에 쓸 글은 앞뒤 빈칸 없이 한 줄로 ${SITE_WORD_CHARS}자까지 적고 { }는 쓰지 마세요.` })
+      }
+    }
+    if (!wordOk || typeof word !== 'string' || !Array.isArray(codes)) return
+    const listed = codes.filter((code: unknown): code is string => typeof code === 'string')
+    const twin = listed.find((code) => seen.has(pairKey(code, word)))
+    if (twin !== undefined) errors.push({ path: `${at}.word`, message: `같은 처방코드에 같은 차트 말이 이미 있어요: ${twin.toUpperCase()} · ${word}` })
+    for (const code of listed) seen.add(pairKey(code, word))
+  })
+  return errors
+}
+
+/** 참거짓 하나인 TPL 칸 검사 */
+const flagCheck = (key: string) => (value: unknown): PhraseError[] => (typeof value === 'boolean' ? [] : [{ path: `TPL.${key}`, message: '켜기·끄기 값을 확인해 주세요.' }])
+
 /**
  * 원본에 없는 TPL 칸: 건초내주사로 알아볼 차트 말(tsWords, 500자까지의 글. claim-learn design.md 2절)·
- * 레벨 글자 붙여 쓰기(levelTight, 참거짓. claim-memo-tune design.md 2절)
+ * 레벨 글자 붙여 쓰기(levelTight, 참거짓. claim-memo-tune design.md 2절)·
+ * 부위로 알아볼 차트 말(siteWords, 줄 목록)·건초내주사 부위마다 한 줄(tsEach, 참거짓. claim-memo-tune design.md 14-3)
  */
-const OWN_TPL: { key: string; ok: (value: unknown) => boolean; message: string }[] = [
-  { key: 'tsWords', ok: (value) => typeof value === 'string' && value.length <= TS_WORDS_MAX && !hasControl(value), message: `건초내주사로 알아볼 차트 말은 쉼표로 나눠 ${TS_WORDS_MAX}자까지 적어 주세요.` },
-  { key: 'levelTight', ok: (value) => typeof value === 'boolean', message: '켜기·끄기 값을 확인해 주세요.' },
+const OWN_TPL: { key: string; check: (value: unknown) => PhraseError[] }[] = [
+  {
+    key: 'tsWords',
+    check: (value) =>
+      typeof value === 'string' && value.length <= TS_WORDS_MAX && !hasControl(value) ? [] : [{ path: 'TPL.tsWords', message: `건초내주사로 알아볼 차트 말은 쉼표로 나눠 ${TS_WORDS_MAX}자까지 적어 주세요.` }],
+  },
+  { key: 'levelTight', check: flagCheck('levelTight') },
+  { key: 'siteWords', check: validateSiteWords },
+  { key: 'tsEach', check: flagCheck('tsEach') },
 ]
 
 /** 원본 검사가 모르는 TPL 칸(OWN_TPL)을 원본 검사에 넘기는 TPL에서만 뺀다(돌려주는 값에는 남는다). 칸이 없으면 지난다 */
 function takeOwnTpl(original: Rec): PhraseError[] {
   if (!plain(original.TPL)) return []
   const errors: PhraseError[] = []
-  for (const { key, ok, message } of OWN_TPL) {
+  for (const { key, check } of OWN_TPL) {
     if (!Object.hasOwn(original.TPL as Rec, key)) continue
     const { [key]: value, ...TPL } = original.TPL as Rec
     original.TPL = TPL
-    if (!ok(value)) errors.push({ path: `TPL.${key}`, message })
+    errors.push(...check(value))
   }
   return errors
 }
@@ -565,7 +620,7 @@ const labels: Record<string, string> = {
   itv: '주사 간격 사유', ia2: '2부위 시술 사유', icnb: 'ICNB', sideAuto: '좌우 자동 처리', sideKeep: '좌우 유지', sideQuantity: '수량 1.5 기준 시술', sideOmit: '항상 좌우 미표기', sideByCode: '코드별 좌우 표시',
   sideRuleVersion: '좌우 적용 규칙', rename: '표기 바꾸기', mark: '줄머리 기호', splitEach: '시술 줄 나누기', sideMode: '좌우 기본 표기', sideSpread: '앞에 적힌 좌우 적용', cartilageSideLang: '연골주사 좌우 표기',
   drugUnlistedOther: '목록에 없는 약·처치', lineJoin: '줄 나눔', sentence: '한 줄 문장 틀', guides: '가이드(투시) 문구(이전)', fixedPhrases: '고정 멘트', siteNames: '부위 영어 표기', levelSep: '레벨 구분 기호',
-  levelTight: '레벨 글자 붙여 쓰기',
+  levelTight: '레벨 글자 붙여 쓰기', siteWords: '부위로 알아볼 차트 말', tsEach: '건초내주사 부위마다 한 줄',
   'drugNames.localAnesthetic': '국소마취제 약 이름', 'drugNames.steroid': '스테로이드 약 이름', 'drugNames.cartilage': '연골주사 약 이름', 'drugNames.injectionDrug': '주사약 약 이름',
 }
 
