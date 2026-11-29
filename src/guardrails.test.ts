@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { ourClinicPhrases } from '@/lib/precheck/memo'
 import { waitKey as workerWaitKey, type AutoRule } from '@/lib/precheck/memo/learn'
-import { addLearnKinds, noteLearnDone, saveDrugChoice, saveLearnEdit, saveLearned, tickLearned, undoLearnEdit, waitKey } from '@/lib/storage/claimSettings'
+import { addLearnKinds, dropLearnWaits, noteLearnDone, saveDrugChoice, saveLearnEdit, saveLearned, tickLearned, undoLearnEdit, waitKey } from '@/lib/storage/claimSettings'
 import type { PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import { createPrecheckJobs } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
@@ -1657,6 +1657,57 @@ describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요�
     }
     const everything = requests.map((request) => `${request.url} ${request.body}`).join('\n')
     // 메모 글(고친 글 전체·엔진 글 전체)은 줄 틀로만 가고 글 그대로는 가지 않는다
+    const edited = `${row.text} 시행 (C-arm guide 하에)\n◈추가 문장(가상)`
+    expect(everything).not.toContain(JSON.stringify(edited).slice(1, -1))
+    if (row.text.includes('\n')) expect(everything).not.toContain(JSON.stringify(row.text).slice(1, -1))
+    expect(everything).not.toContain(visit.name)
+    expect(everything).not.toContain(visit.chart)
+    expect(everything).not.toContain(visit.key)
+    expect(everything).not.toContain(visit.date)
+    expect(everything).not.toContain(visit.date.replaceAll('-', ''))
+    expect(everything).not.toContain('가상환자')
+  })
+
+  // specs/claim-memo-tune AC-9416.7(design.md 11-5절, TASK-11): 되돌림 끄기(saveLearnEdit의 reverted)·후보 지우기(dropLearnWaits)도 진짜 Worker 고침 → 진짜 supabase-js 요청 몸통으로 본다
+  it('AC-9416.7: 되돌림 끄기(saveLearnEdit reverted)·후보 지우기(dropLearnWaits) 몸통에는 학습·후보 번호와 모양 칸뿐이고 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글이 없다', async () => {
+    const { auto, row, visit } = await learnedFromWorker()
+    const seen: AutoRule[] = auto.seen ?? []
+    expect(seen.length).toBeGreaterThan(0)
+
+    const { sb, requests } = fakeServer()
+    expect((await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })).ok).toBe(true)
+    const taught = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
+    const ids = taught.ok ? taught.learned : []
+    expect(ids.length).toBeGreaterThan(0)
+    const start = requests.length
+    // 되돌림 끄기: 화면은 학습 번호만 넘긴다
+    const off = await saveLearnEdit(sb, { seen: [], misses: [], sameVisit: [], reverted: ids })
+    expect(off.ok && off.reverted).toEqual(ids)
+    // 꺼진 학습 자리에 다시 후보가 생기고, 반대 증거로 그 후보를 지운다
+    const waited = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
+    const waitIds = waited.ok ? waited.undo.waitAdded : []
+    expect(waitIds.length).toBeGreaterThan(0)
+    expect(await dropLearnWaits(sb, waitIds)).toBe('ok')
+
+    const writes = requests.slice(start).filter((request) => request.method !== 'GET')
+    expect(writes).toHaveLength(3)
+    const bodies = writes.map((write) => JSON.parse(write.body) as Record<string, unknown>)
+    for (const body of bodies) {
+      expect(Object.keys(body)).toEqual(['phrases'])
+      const phrases = body.phrases as { learned?: Record<string, unknown>[]; learnWait?: Record<string, unknown>[] }
+      for (const rule of phrases.learned ?? []) expect(LEARN_RULE_KEYS.every((key) => key in rule) && Object.keys(rule).every((key) => [...LEARN_RULE_KEYS, ...LEARN_MORE_KEYS].includes(key))).toBe(true)
+      for (const wait of phrases.learnWait ?? []) expect(Object.keys(wait).sort()).toEqual(LEARN_WAIT_KEYS)
+      const learnText = JSON.stringify([phrases.learned ?? [], phrases.learnWait ?? []])
+      for (const line of visit.lines) expect(learnText).not.toContain(line)
+      for (const memo of visit.memosInBit) if (memo.trim()) expect(learnText).not.toContain(JSON.stringify(memo).slice(1, -1))
+    }
+    // 시험이 헛돌지 않게: 되돌린 학습은 꺼졌고(꺼진 까닭 reverted), 마지막 쓰기에서 그 후보가 빠졌다
+    const turned = ((bodies[0].phrases as { learned?: Record<string, unknown>[] }).learned ?? []).filter((rule) => ids.includes(String(rule.id)))
+    expect(turned.map((rule) => [rule.on, rule.off])).toEqual(ids.map(() => [false, 'reverted']))
+    const left = ((bodies[2].phrases as { learnWait?: Record<string, unknown>[] }).learnWait ?? []).map((wait) => String(wait.id))
+    for (const id of waitIds) expect(left).not.toContain(id)
+
+    const everything = requests.map((request) => `${request.url} ${request.body}`).join('\n')
     const edited = `${row.text} 시행 (C-arm guide 하에)\n◈추가 문장(가상)`
     expect(everything).not.toContain(JSON.stringify(edited).slice(1, -1))
     if (row.text.includes('\n')) expect(everything).not.toContain(JSON.stringify(row.text).slice(1, -1))
