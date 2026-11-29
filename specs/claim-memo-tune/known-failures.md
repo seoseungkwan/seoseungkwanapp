@@ -17,3 +17,9 @@
 
 - 2eec5f0d 전체(`--no-file-parallelism`): 47,637개 중 6개 실패(파일 4) = 위 landing 2 · e2e 2 + 파일 1 + `src/components/ui/classes.test.ts` 2(새 실패: MemoDetail React key `text-${at}`를 클래스 글자로 잡음 → 8e3484d4에서 `piece${at}`로 고침).
 - 8e3484d4 `src/components`·`src/lib`·`src/workers`·guardrails: 38,863개 중 4개 실패 = landing 2 + `src/lib/analytics/aggregate.test.ts` '10만 줄 1초' 2(PC가 바쁠 때, 알려진 것). classes.test 통과. tsc 0 · lint 오류 0 · build 통과.
+
+## 11-29 저녁 — 빈칸 [빼기](TASK-15)까지 합친 판 19943408
+
+- tsc·lint·build 모두 0. vitest(src/components·lib·workers·guardrails) 38,885 중 10 실패, 모두 이 PC 탓.
+- 랜딩 rules.test 2(`\` 경로)·aggregate.test 3(10만 줄 1초 — 영상·설명서 일꾼이 같이 돌아 PC가 바쁨): 원래 이 PC에서만 나는 것.
+- SheetSettings 2·RxPickerSection 1·runAnalysis 1·StatsScreen 1: 5초 넘김(같은 까닭). 이 기능은 그 파일들을 건드리지 않았고(592715b3과 차이 없음), 혼자 다시 돌리니 4파일 352개 모두 통과.
