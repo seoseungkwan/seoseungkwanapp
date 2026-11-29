@@ -6,7 +6,8 @@
 <title>청구 메모 다듬기 시안</title>
 <!--
   spec claim-memo-tune 시안. ?s=band|holes|drug|why|learn|rules (없으면 목록)
-  11-29 오후 더함(REQ-9415·9416, 승인 대기): ?s=learnoff|reverted|learntab2
+  11-29 오후 더함(REQ-9415·9416, 승인됨): ?s=learnoff|reverted|learntab2
+  11-29 저녁 더함(REQ-9417·9418, 승인 대기): ?s=directedit|directedit-open|copiednext
   색은 앱 토큰(src/app/globals.css :root)만 쓴다. 이름·차트번호·차트 글·처방은 모두 지어낸 값이다. 어디로도 보내지 않는다.
   화면 글은 requirements.md '화면 글'(= notes.md '화면 글')과 한 글자도 같다. PC 너비만 그린다.
   모양은 claim-learn 시안을 따르고, 메모 확인 ① 칸 너비는 지금 앱(MemoDetail: clamp(220px, 30%, 300px))과 같게 그렸다.
@@ -92,8 +93,21 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
 .copybox .side { flex: 1; }
 .status { flex-basis: 100%; display: flex; gap: 6px; align-items: baseline; font-size: 13px; line-height: 20px; }
 .status.warn { color: var(--warning); }
+.status.ok { color: var(--positive); }
+.status.err { color: var(--negative); }
+.status.mute { color: var(--muted); }
+.status svg { flex-shrink: 0; align-self: center; }
 .mbox { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--canvas); min-width: 0; min-height: 96px; }
 .mbox > b { font-size: 13px; font-weight: 600; color: var(--ink); }
+/* 11-29 저녁(REQ-9417): 고칠 수 있는 우리 메모 칸 — 올림(옅은 테두리·글 커서) · Tab 초점(ds.focusRing) · 그 자리 고치는 칸 */
+.mbox.hov { border-color: var(--line-strong); cursor: text; }
+.mbox.focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.editor { min-height: 78px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--accent); font-size: 14px; line-height: 22px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.caret { display: inline-block; width: 1.5px; height: 18px; margin: 0 -0.75px; background: var(--ink); vertical-align: -4px; }
+.click { position: relative; display: inline-block; width: 0; height: 22px; vertical-align: top; }
+.click .ibeam { position: absolute; left: -2px; top: 1px; }
+.click .pin { position: absolute; left: -12px; top: -23px; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.click .pin::after { content: ""; position: absolute; left: 12px; bottom: -4px; border: 4px solid transparent; border-bottom: 0; border-top-color: var(--accent); }
 .memo { font-size: 14px; line-height: 22px; color: var(--ink); }
 .hole { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 2px; padding: 1px 4px; border: 1px dashed var(--warning); border-radius: var(--r); background: var(--warning-soft); color: var(--warning); font-size: 12px; line-height: 16px; font-weight: 600; vertical-align: middle; }
 .hb { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--ink-2); }
@@ -196,7 +210,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
 <!-- ───────── index ───────── -->
 <div class="state" data-s="index"><div class="page">
   <h2>시안 목록</h2>
-  <p class="cap">claim-memo-tune(REQ-9401~9416)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요. 뒤 세 장(학습 꺼짐 띠·되돌림 끔·학습 켜기·끄기)은 11-29 오후에 더한 것이고 승인을 기다려요.</p>
+  <p class="cap">claim-memo-tune(REQ-9401~9416)에서 화면이 바뀌는 곳만 그렸어요. 좌우 고장 고침(REQ-9401)·줄 조건(REQ-9405)·남은 확인 세기(REQ-9407)는 화면이 바뀌지 않아 그림이 없어요. 학습 꺼짐 띠·되돌림 끔·학습 켜기·끄기 세 장은 11-29 오후에 더해 승인됐어요. 맨 뒤 세 장(바로 고치기·고치는 칸·복사하면 다음 사람)은 11-29 저녁에 더한 것이고 승인을 기다려요.</p>
   <div class="idx">
     <a href="?s=band"><b>메모 띠</b><span>고쳐 저장하면: ‘후보’ 띠 · ‘저절로 학습’ 띠 · 줄 보기 · 값만 고침 · 꺼짐 · 레벨 글자 띄어쓰기 물음</span><small>TASK-7 · REQ-9402·9403·9404·9406·9408·9409</small></a>
     <a href="?s=holes"><b>빈칸 단추</b><span>[부위 확인] 차례와 꼬리표(주상병 · 지난 메모) · [회차 확인] · [레벨 확인]</span><small>TASK-7 · REQ-9411·9412</small></a>
@@ -204,9 +218,12 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
     <a href="?s=why"><b>왜 이렇게?</b><span>연골주사 빈칸을 지난 메모로 채운 줄의 출처 ‘지난 메모(MM-DD)로 채움’</span><small>TASK-7 · REQ-9410</small></a>
     <a href="?s=learn"><b>설정 › 학습 탭</b><span>마지막 쓴 날 · 꺼진 까닭 · 다시 켜기 · ‘한 번 더 보면 학습할 고침’ 묶음 · 바뀐 부분</span><small>TASK-6 · REQ-9403·9406</small></a>
     <a href="?s=rules"><b>설정 › 표기 규칙</b><span>새 칸 ‘레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)’ · 바뀐 부분</span><small>TASK-6 · REQ-9402</small></a>
-    <a href="?s=learnoff"><b>저절로 학습 꺼짐 띠</b><span>꺼 둔 병원에서 고쳐 저장하면: 회색 띠 + [학습하기] · 꺼 두어도 나오는 띠 · 띠가 없는 때</span><small>TASK-12 · REQ-9415 · 승인 대기</small></a>
-    <a href="?s=reverted"><b>되돌리면 바로 끔</b><span>학습이 쓴 줄을 원래 글로 되돌리면 노란 ‘꺼짐’ 띠 · 줄 뺌·줄 더함 학습 · 반대 증거(띠 없음)</span><small>TASK-12 · REQ-9416 · 승인 대기</small></a>
-    <a href="?s=learntab2"><b>설정 › 학습 탭 (켜기·끄기)</b><span>맨 위 새 칸 ‘고친 메모를 저절로 학습하기’ · 꺼진 까닭 ‘원래 글로 되돌려 꺼졌어요’ · 바뀐 부분</span><small>TASK-13 · REQ-9415·9416 · 승인 대기</small></a>
+    <a href="?s=learnoff"><b>저절로 학습 꺼짐 띠</b><span>꺼 둔 병원에서 고쳐 저장하면: 회색 띠 + [학습하기] · 꺼 두어도 나오는 띠 · 띠가 없는 때</span><small>TASK-12 · REQ-9415</small></a>
+    <a href="?s=reverted"><b>되돌리면 바로 끔</b><span>학습이 쓴 줄을 원래 글로 되돌리면 노란 ‘꺼짐’ 띠 · 줄 뺌·줄 더함 학습 · 반대 증거(띠 없음)</span><small>TASK-12 · REQ-9416</small></a>
+    <a href="?s=learntab2"><b>설정 › 학습 탭 (켜기·끄기)</b><span>맨 위 새 칸 ‘고친 메모를 저절로 학습하기’ · 꺼진 까닭 ‘원래 글로 되돌려 꺼졌어요’ · 바뀐 부분</span><small>TASK-13 · REQ-9415·9416</small></a>
+    <a href="?s=directedit"><b>우리 메모 바로 고치기</b><span>[메모 고치기] 단추 없음 · 우리 메모 칸 올림 모양 · 누른 곳 · Tab 초점 · 빈 글 · 입력 중 · [직접 쓰기]</span><small>TASK-14 · REQ-9417 · 승인 대기</small></a>
+    <a href="?s=directedit-open"><b>그 자리 고치는 칸</b><span>누른 자리에 글자 자리 · 고치는 중 상태 줄 · 고치는 중 [복사(완료)] · Esc</span><small>TASK-14 · REQ-9417 · 승인 대기</small></a>
+    <a href="?s=copiednext"><b>복사하면 다음 사람</b><span>복사가 되면 다음 사람으로 · ‘{이름} 메모를 복사했고 완료했어요.’ · 마지막 사람 · 실패 · 확인 표시</span><small>TASK-14 · REQ-9418 · 승인 대기</small></a>
   </div>
 </div></div>
 
@@ -587,7 +604,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
   </div>
 </div></div>
 
-<!-- ───────── learnoff (11-29 오후, REQ-9415, 승인 대기) ───────── -->
+<!-- ───────── learnoff (11-29 오후, REQ-9415, 승인됨) ───────── -->
 <div class="state" data-s="learnoff"><div class="page">
   <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
   <div class="toolbar" data-toolbar></div>
@@ -652,7 +669,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
   <p class="cap">띠 차례: 회색 ‘저절로 학습 꺼짐’ → 꺼짐(잇달아 고침) → 꺼짐(되돌림) → ‘전체에 적용’ 물음. 해당하는 것만 나와요.</p>
 </div></div>
 
-<!-- ───────── reverted (11-29 오후, REQ-9416, 승인 대기) ───────── -->
+<!-- ───────── reverted (11-29 오후, REQ-9416, 승인됨) ───────── -->
 <div class="state" data-s="reverted"><div class="page">
   <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
   <div class="toolbar" data-toolbar></div>
@@ -725,7 +742,7 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
   </div>
 </div></div>
 
-<!-- ───────── learntab2 (11-29 오후, REQ-9415·9416, 승인 대기) ───────── -->
+<!-- ───────── learntab2 (11-29 오후, REQ-9415·9416, 승인됨) ───────── -->
 <div class="state" data-s="learntab2"><div class="page" style="background:var(--canvas)">
   <div class="panel">
     <div class="head"><h2>병원 문구</h2><p>청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
@@ -772,9 +789,192 @@ h3 { margin: 0; font-size: 14px; line-height: 22px; color: var(--ink); }
   </div>
 </div></div>
 
+
+<!-- ───────── directedit (11-29 저녁, REQ-9417, 승인 대기) ───────── -->
+<div class="state" data-s="directedit"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0002"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">이바다</span><span class="tag warn">빈칸 1</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0002</span>
+        <span class="pos">확인 필요 2 / 3</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+        <p class="why">메모에 확인 표시가 남아 있어요. 고치면 들어가요. 묻지 않기가 켜져 있어도 넣지 않아요.</p>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button>
+            <p class="status warn"><b>!</b><span><b>확인 표시가 남아 있어 복사할 수 없어요.</b> 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.</span></p></div>
+          <div class="mbox hov" role="group" aria-label="우리 메모"><b>우리 메모</b><p class="memo">◈MBB L4,5<span class="click"><svg class="ibeam" width="12" height="22" viewBox="0 0 12 22" aria-hidden="true"><path d="M2 1.5h3l1 1 1-1h3M6 2.5v17M2 20.5h3l1-1 1 1h3" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 1.5h3l1 1 1-1h3M6 2.5v17M2 20.5h3l1-1 1 1h3" fill="none" stroke="#fff" stroke-width="0.5" stroke-linecap="round"/></svg><span class="pin">누른 곳</span></span> Rt (C-arm guide)<br>◈IA inject of joint- <span class="hole" role="group" aria-label="빈칸 1 [부위 확인]">[부위 확인] <button class="hb" aria-label="knee (주상병)">knee<i class="hint">주상병</i></button><button class="hb">shoulder</button><button class="hb">직접 쓰기</button></span></p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>4줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>LBP, Rt buttock 방사통</td></tr>
+            <tr><td class="k">호소</td><td>Lt knee pain, Rt shoulder 통증</td></tr>
+            <tr><td class="k p">시술</td><td>Rt MBB L4,5 (C-arm), IA</td></tr>
+            <tr><td class="k">계획</td><td>2주 뒤 경과 관찰</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>2줄 · 시술 2</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>LA358</b></td><td>후지내측지신경차단술</td><td style="text-align:right">×2</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">확인 표시가 남은 사람의 우리 메모 칸에 마우스를 올린 모습이에요. 단추 상자에 [메모 고치기]가 없어요. 칸에 글 커서와 옅은 테두리가 보이고, 글을 한 번 누르면 그 자리에서 고치는 칸이 열려요. 글자 자리는 누른 곳이에요(그림의 ‘누른 곳’ = ‘L4,5’ 뒤, 다음 장 <b>?s=directedit-open</b>). 빈칸 단추(knee·shoulder·직접 쓰기)는 지금처럼 그 단추 일만 하고 고치는 칸을 열지 않아요. 상태 줄의 둘째 문장만 ‘우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.’로 바뀌어요.</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 같은 자리(①칸 우리 메모)에 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">Tab으로 우리 메모 칸에 왔을 때 (Enter로 열어요)</span>
+      <div class="mbox focus"><b>우리 메모</b><p class="memo">◈MBB L4,5 Rt (C-arm guide)<br>◈IA inject of joint- <span class="hole">[부위 확인] <button class="hb">knee<i class="hint">주상병</i></button><button class="hb">shoulder</button><button class="hb">직접 쓰기</button></span></p></div>
+      <span class="cap">초점 테두리가 생겨요. Enter를 누르면 글 끝에서 고치는 칸이 열려요(그 Enter로 새 줄은 안 들어가요). 칸 안 단추로 Tab을 더 가면 Enter는 그 단추 일이에요. 이 칸에 초점이 있을 때도 C·↑·↓는 지금처럼 돼요.</span>
+    </div>
+    <div class="ex"><span class="t">글을 다 지운 사람 (우리 메모는 있고 글이 빔)</span>
+      <div class="mbox hov"><b>우리 메모</b><p class="small" style="font-size:13px;line-height:20px">우리 메모가 없어요.</p></div>
+      <span class="cap">눌러도 빈 고치는 칸이 열려 다시 쓸 수 있어요. 우리 메모가 아예 없는 사람은 눌러도 안 열리고 테두리·글 커서도 없어요.</span>
+    </div>
+    <div class="ex"><span class="t">입력 중일 때</span>
+      <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button><p class="status mute">입력 중에는 복사할 수 없어요.</p></div>
+      <div class="mbox"><b>우리 메모</b><p class="memo">◈MBB L4,5 Rt (C-arm guide)<br>◈IA inject of joint- <span class="hole">[부위 확인]</span></p></div>
+      <span class="cap">눌러도 Enter를 눌러도 열리지 않아요(지금 막힌 [메모 고치기]와 같아요). 글 커서·테두리도 없어요.</span>
+    </div>
+    <div class="ex"><span class="t">[직접 쓰기]를 누르면</span>
+      <div class="mbox"><b>우리 메모</b><div class="editor">◈MBB L4,5 Rt (C-arm guide)
+◈IA inject of joint- <span class="caret"></span>[부위 확인]
+</div></div>
+      <span class="cap">그 빈칸 바로 앞에 글자 자리를 두고 열려요. 확인 표시 알림의 [먼저 고치기]·처음 학습 [고치기]·점검 결과에서 온 고치기는 글 끝이에요.</span>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── directedit-open (11-29 저녁, REQ-9417, 승인 대기) ───────── -->
+<div class="state" data-s="directedit-open"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar></div>
+  <div class="split">
+    <div class="list" data-sel="0002"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">이바다</span><span class="tag warn">빈칸 1</span><span class="meta"><i>진료일</i> 11/26 (목) <i>|</i> <i>차트</i> 0002</span>
+        <span class="pos">확인 필요 2 / 3</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+        <p class="why">메모에 확인 표시가 남아 있어요. 고치면 들어가요. 묻지 않기가 켜져 있어도 넣지 않아요.</p>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button>
+            <p class="status mute">우리 메모를 고치는 중이에요. 칸 밖을 누르면 반영돼요.</p></div>
+          <div class="mbox" role="group" aria-label="우리 메모"><b>우리 메모</b><div class="editor" role="textbox" aria-label="이바다 우리 메모 고치기">◈MBB L4,5<span class="caret"></span> Rt (C-arm guide)
+◈IA inject of joint- [부위 확인]
+</div></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>4줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>LBP, Rt buttock 방사통</td></tr>
+            <tr><td class="k">호소</td><td>Lt knee pain, Rt shoulder 통증</td></tr>
+            <tr><td class="k p">시술</td><td>Rt MBB L4,5 (C-arm), IA</td></tr>
+            <tr><td class="k">계획</td><td>2주 뒤 경과 관찰</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>2줄 · 시술 2</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>LA358</b></td><td>후지내측지신경차단술</td><td style="text-align:right">×2</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">앞 장에서 ‘L4,5’ 뒤를 누른 뒤예요. 우리 메모 칸이 그 자리에서 고치는 칸(지금과 같은 파란 테두리)이 되고 글자 자리는 누른 곳이에요. 칸 높이는 글 줄 수만큼(적어도 3줄)이라 누른 줄이 보여요. 상태 줄은 지금 ‘고치는 중’ 글 그대로예요. 초록 [복사(완료)]는 고치는 동안에도 눌러져요: 한 번 누르면 고친 글을 반영하고 복사해요(표시가 남았으면 반영만). 칸 밖을 누르면 지금처럼 반영되고, Esc도 반영하고 닫아요.</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 고치는 칸에서 이렇게 끝나요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">확인 표시가 남은 채 [복사(완료)]를 누르면</span>
+      <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button>
+        <p class="status warn"><b>!</b><span><b>확인 표시가 남아 있어 복사할 수 없어요.</b> 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.</span></p></div>
+      <div class="mbox hov"><b>우리 메모</b><p class="memo">◈MBB L4,5 Rt (C-arm)<br>◈IA inject of joint- <span class="hole">[부위 확인] <button class="hb">knee<i class="hint">주상병</i></button><button class="hb">shoulder</button><button class="hb">직접 쓰기</button></span></p></div>
+      <span class="cap">고친 글은 반영하고 복사는 하지 않아요. 사람도 그대로예요. 글을 다 지우고 누르면 반영만 하고 ‘우리 메모가 없어 복사할 게 없어요.’예요.</span>
+    </div>
+    <div class="ex"><span class="t">Esc를 누르면</span>
+      <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button></div>
+      <div class="mbox focus"><b>우리 메모</b><p class="memo">◈MBB L4,5 Rt (C-arm guide)<br>◈IA inject of joint- Lt knee</p></div>
+      <span class="cap">칸 밖을 누른 것과 같이 반영하고 닫혀요. 사람은 그대로이고 초점은 우리 메모 칸으로 돌아와 C를 누르면 바로 복사돼요.</span>
+    </div>
+    <div class="ex"><span class="t">표시를 다 지우고 [복사(완료)]를 누르면</span>
+      <span class="cap">한 번 누름에 반영 → 복사 → 다음 사람으로 가요(?s=copiednext). [↑ 앞 사람]·[↓ 다음 사람]·목록 줄을 눌러도 먼저 반영하고 그 사람으로 가요(지금과 같아요).</span>
+    </div>
+  </div>
+</div></div>
+
+<!-- ───────── copiednext (11-29 저녁, REQ-9418, 승인 대기) ───────── -->
+<div class="state" data-s="copiednext"><div class="page">
+  <div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+  <div class="toolbar" data-toolbar="4"></div>
+  <div class="split">
+    <div class="list" data-sel="0006" data-done="0009"></div>
+    <div class="detail">
+      <div class="dhead">
+        <span class="nm">한솔숲</span><span class="meta"><i>진료일</i> 11/24 (화) <i>|</i> <i>차트</i> 0006</span>
+        <span class="pos">입력할 사람 4 / 5</span>
+        <span class="rowx"><button class="btn sm">왜 이렇게?</button><button class="btn sm">↑ 앞 사람</button><button class="btn sm">↓ 다음 사람</button><span class="small">키보드 <span class="kbd">↑</span> <span class="kbd">↓</span></span></span>
+      </div>
+      <div class="cols">
+        <div class="c1">
+          <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button>
+            <p class="status ok" role="status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span><b>홍길동 메모를 복사했고 완료했어요.</b> 비트 메모 칸에 붙여 넣으세요.</span></p></div>
+          <div class="mbox hov" role="group" aria-label="우리 메모"><b>우리 메모</b><p class="memo">◈IA inject of joint- Rt shoulder(triam)<br>◈Rt shoulder 초음파 유도</p></div>
+          <div class="mbox"><div class="rowx"><b style="font-size:13px;color:var(--ink)">비트에 저장된 청구메모</b><span class="tag gray">비트에 없음</span></div><p class="small" style="font-size:13px;line-height:20px">비트에 저장된 청구메모가 없어요.</p></div>
+        </div>
+        <section class="sec"><h4>증상 · 차트 원문 <span>3줄</span></h4>
+          <table class="tbl"><colgroup><col style="width:44px"><col></colgroup>
+            <tr><td class="k">호소</td><td>Rt shoulder pain 3주, 밤에 심함</td></tr>
+            <tr><td class="k">영상</td><td>US: SASD bursitis</td></tr>
+            <tr><td class="k p">시술</td><td>Rt shoulder IA (US)</td></tr>
+          </table></section>
+        <section class="sec"><h4>처방내역 <span>2줄 · 시술 1</span></h4><div class="scroll">
+          <table class="tbl" style="min-width:320px"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:64px"><col style="width:56px"></colgroup>
+            <tr><th>종류</th><th>코드</th><th>처방명</th><th style="text-align:right">총투여량</th><th style="text-align:center">급여</th></tr>
+            <tr><td class="k p">시술</td><td><b>KK090</b></td><td>관절강내주사</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+            <tr><td class="k">약제</td><td><b>D0002</b></td><td>트리암시놀론</td><td style="text-align:right">×1</td><td style="text-align:center">급여</td></tr>
+          </table></div></section>
+      </div>
+    </div>
+  </div>
+  <p class="cap">입력할 사람 3번 ‘홍길동’에서 C(또는 초록 [복사(완료)])를 눌러 복사가 된 뒤예요. [↓ 다음 사람]을 누른 것처럼 다음 사람 ‘한솔숲’으로 왔고, 왼쪽 목록의 홍길동 줄은 ‘✓ 완료’예요. 상태 줄은 한 번만 ‘홍길동 메모를 복사했고 완료했어요.’를 보이고, 다른 사람으로 또 옮기거나 이 사람의 메모를 고치기 시작하면 지워져요. 여기서 C를 또 누르면 한솔숲을 복사하고 오별빛으로 가요.</p>
+
+  <h3 style="margin-top:4px">다른 경우 (예) — 복사 뒤 상태 줄이 이렇게 나와요</h3>
+  <div class="exrow">
+    <div class="ex"><span class="t">목록의 마지막 사람을 복사하면 (머물러요)</span>
+      <div class="copybox"><button class="btn go"><span class="kbd">C</span>다시 복사</button><button class="btn sm side">완료 풀기</button>
+        <p class="status ok" role="status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span><b>복사했고 완료했어요.</b> 비트 메모 칸에 붙여 넣으세요.</span></p></div>
+      <span class="cap">다음 사람이 없으면 지금처럼 그 사람에 머물러요. 묶음 끝이어도 아래 묶음이 있으면 그 첫 사람으로 가요([↓ 다음 사람]과 같아요).</span>
+    </div>
+    <div class="ex"><span class="t">복사하지 못하면 (옮기지 않아요)</span>
+      <div class="copybox"><button class="btn go"><span class="kbd">C</span>복사(완료)</button>
+        <p class="status err" role="alert"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg><span><b>복사하지 못했어요.</b> 완료로 바뀌지 않았어요. 다시 눌러 주세요.</span></p></div>
+      <span class="cap">그 사람에 그대로 있고, 목록 줄에 ‘복사 못 함’이 남아요(지금과 같아요).</span>
+    </div>
+    <div class="ex"><span class="t">다음 사람에게 확인 표시가 있으면</span>
+      <div class="copybox"><button class="btn go" disabled><span class="kbd">C</span>복사(완료)</button>
+        <p class="status warn"><b>!</b><span><b>확인 표시가 남아 있어 복사할 수 없어요.</b> 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.</span></p></div>
+      <span class="cap">새 사람 자기 상태(확인 표시·메모 없음·입력 중 등)가 ‘복사했고 완료했어요’보다 먼저예요.</span>
+    </div>
+    <div class="ex"><span class="t">복사가 오래 걸리는 사이 다른 사람으로 옮겼으면</span>
+      <span class="cap">복사가 끝나도 다시 옮기지 않아요. 완료·실패는 누른 사람에게 붙어요(지금과 같아요). 그 사이 옮겼다가 돌아왔어도 옮기지 않아요.</span>
+    </div>
+    <div class="ex"><span class="t">‘미완료’ 보기에서 복사하면</span>
+      <span class="cap">다음 사람은 누른 때 보이던 목록으로 정해요. 완료가 된 앞 사람이 그 뒤 목록에서 빠져도 차례가 흔들리지 않아요.</span>
+    </div>
+  </div>
+</div></div>
 </div></div>
 <script>
-const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙'], ['learnoff', '학습 꺼짐 띠'], ['reverted', '되돌림 끔'], ['learntab2', '설정 › 학습 켜기·끄기']]
+const states = [['index', '목록'], ['band', '메모 띠'], ['holes', '빈칸 단추'], ['drug', '약 확인'], ['why', '왜 이렇게?'], ['learn', '설정 › 학습'], ['rules', '설정 › 표기 규칙'], ['learnoff', '학습 꺼짐 띠'], ['reverted', '되돌림 끔'], ['learntab2', '설정 › 학습 켜기·끄기'], ['directedit', '바로 고치기'], ['directedit-open', '고치는 칸'], ['copiednext', '복사하면 다음 사람']]
 const asked = new URLSearchParams(location.search).get('s')
 const cur = states.some(([k]) => k === asked) ? asked : 'index'
 const nav = document.getElementById('nav')
@@ -805,11 +1005,15 @@ const LIST = [
 ]
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 for (const box of document.querySelectorAll('.list[data-sel]')) {
-  let html = '<div class="lview">보기 <span class="segb"><span class="on">전체 9</span><span>미완료 8</span><span>완료 1</span></span></div>'
+  // data-done: 그 상태에서 방금 복사해 완료가 된 줄(11-29 저녁 ?s=copiednext)
+  const tagsOf = (r) => (r.k === box.dataset.done ? [['ok', '✓ 완료']] : r.tags)
+  const all = LIST.flatMap((g) => g.rows)
+  const doneN = all.filter((r) => tagsOf(r).some(([tone]) => tone === 'ok')).length
+  let html = `<div class="lview">보기 <span class="segb"><span class="on">전체 ${all.length}</span><span>미완료 ${all.length - doneN}</span><span>완료 ${doneN}</span></span></div>`
   for (const g of LIST) {
     html += `<div class="ghead"><span>${esc(g.name)}</span><span>${g.rows.length}명</span></div>`
     g.rows.forEach((r, i) => {
-      const tags = r.tags.map(([tone, t]) => `<span class="tag ${tone}">${esc(t)}</span>`).join('')
+      const tags = tagsOf(r).map(([tone, t]) => `<span class="tag ${tone}">${esc(t)}</span>`).join('')
       // data-nm: 고른 줄의 이름만 그 상태의 지어낸 이름(예 김○○)으로 바꿔 보인다
       const nm = r.k === box.dataset.sel && box.dataset.nm ? box.dataset.nm : r.nm
       html += `<div class="item${r.k === box.dataset.sel ? ' sel' : ''}"><span class="no">${g.batch ? i + 1 : ''}</span><span class="who"><span class="nm">${esc(nm)}</span><span class="ch">${esc(r.d)}</span><span class="ch">${r.k}</span>${tags}</span></div>`
@@ -820,7 +1024,7 @@ for (const box of document.querySelectorAll('.list[data-sel]')) {
 for (const bar of document.querySelectorAll('[data-toolbar]')) {
   bar.innerHTML = '<span><b style="color:var(--ink)">11/23 (월) – 11/27 (금)</b> · 메모 필요 9명 · 입력할 사람 5명</span>' +
     '<span class="tag blue" style="height:24px;font-size:12px">이 기간 메모 9건 · 학습이 쓴 메모 1건 · 사람이 고친 메모 1건 (11%)</span>' +
-    '<span class="sp"></span><button class="btn">처음 학습</button><button class="btn">비트 메모 전체 불러오기</button><button class="btn go">비트에 입력 (5명)</button>'
+    '<span class="sp"></span><button class="btn">처음 학습</button><button class="btn">비트 메모 전체 불러오기</button><button class="btn go">비트에 입력 (' + (bar.dataset.toolbar || '5') + '명)</button>'
 }
 </script>
 </body>

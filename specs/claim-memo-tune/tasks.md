@@ -129,3 +129,27 @@
 - Tests: src/components/settings/phrases/LearnTab.test.tsx, src/components/settings/phrases/saveDiffRows.test.ts, src/components/settings/HospitalPhrases.test.tsx
 - TDD: required — **시안 ?s=learntab2 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 11-6절: 학습 탭 맨 위 `CheckField`(칸 없음·`true` = 체크, 바꾸면 `memoRules.autoLearn` `true`/`false`, 도움말 글), 꺼진 까닭 'reverted' → `원래 글로 되돌려 꺼졌어요`, SaveDiff `저절로 학습` 켬/끔 줄, `HospitalPhrases` `tabOf`가 `memoRules.autoLearn` 오류를 학습 탭으로. 저장은 지금 [저장] → 바뀐 부분 흐름 그대로(`merge.ts`는 칸마다 얹으므로 바꾸지 않는다).
 - 차례: Phase 3 (TASK-10·12와 동시)
+
+## 11-29 저녁 더함: 우리 메모 바로 고치기·복사하면 다음 사람 (REQ-9417·9418, design.md 12절)
+
+> 원장 요청 둘: "[메모 고치기]를 눌러야 메모를 수정할 수 있는데 그냥 바로 수정되게 해 줘." · "C가 복사잖아. C 누르면 자동으로 다음 사람으로 넘어가게 해."
+> **할 순서**: Phase 4 (일꾼 하나, Phase 3을 합친 뒤): TASK-14. TASK-12가 `MemoPanel.tsx`·`MemoPanel.test.tsx`를 고치므로 그 뒤에 한다. **시안 `?s=directedit`·`directedit-open`·`copiednext` 승인 뒤**에 시작한다.
+> - 끝: ssk-finish-check(전체 시험·lint·tsc·build, 하네스 화면 사진 1440). Worker·저장·`helper/`·`extension/`·`supabase/migrations/`·`src/lib/bridge/`·`useSplitKeys.ts`는 고치지 않는다.
+> - 지금 시험 기대를 바꿔도 되는 것: 아래 TASK-14에 이름을 적은 것뿐이다(AC-9417.9·AC-9418.6). 바꾸면 그 시험 이름을 tdd 기록에 적는다.
+
+## TASK-14: 청구 화면 — 우리 메모 바로 고치기·고치는 중에 복사·복사하면 다음 사람 (시안 승인 뒤)
+- REQ: REQ-9417, REQ-9418
+- AC: AC-9417.1, AC-9417.2, AC-9417.3, AC-9417.4, AC-9417.5, AC-9417.6, AC-9417.7, AC-9417.8, AC-9417.9, AC-9418.1, AC-9418.2, AC-9418.3, AC-9418.4, AC-9418.5, AC-9418.6
+- Files: src/components/claim/rows/MemoDetail.tsx, src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/memo/MemoPanel.tsx, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/memo/memoSplit.ts, src/components/claim/memo/memoSplit.test.ts
+- Tests: src/components/claim/rows/MemoDetail.test.tsx, src/components/claim/memo/MemoPanel.test.tsx, src/components/claim/memo/memoSplit.test.ts
+- TDD: required — **시안 ?s=directedit·directedit-open·copiednext 승인 뒤**, 글자는 requirements.md '화면 글' 그대로. design.md 12절.
+  - `MemoDetail`(12-2·12-3·12-4): [메모 고치기] 없앰, 글 조각 `data-start`, 우리 메모 칸 누름·Enter(`preventDefault`)로 `onEdit`(칸 안 단추·고른 글이면 안 염, `locked`·`!hasMemo`면 안 염), 글자 자리 ref(누른 곳 · `직접 쓰기` = 그 빈칸 앞 · 없으면 끝), `Editor`가 `setSelectionRange` 뒤 `focus`·`rows = max(3, 줄 수)`·Esc 반영 뒤 칸에 초점·닫힘 한 번만, 고칠 수 있을 때만 `tabIndex`·`cursor-text`·`hover:border-line-strong`·`ds.focusRing`, 고치는 중 초록 단추 `onMouseDown` `preventDefault` + `onCopy(고친 글)`, `STATUS.mark` 글, `CopyStatus` `'copiedNext'`와 prop `copiedName`.
+  - `MemoPanel`(12-4·12-5): `copy(edited?)` 차례(반영 → `unfinished`로 거르기 → 다음 사람·`moves` 잡기 → 복사 → 옮김/머묾), 고치는 중 `copyDisabled`, 고친 글의 `unfinished`를 상세 `row`에 싣기, `copiedNote`와 지우는 곳, `moves` ref.
+  - `memoSplit`(12-5): `copyStatus`의 `copiedNext` 입력·차례(확인 표시 다음, 방금 복사함·완료 앞). 지금 시험은 그 입력 없이 그대로 지난다.
+  - 시험에 넣을 것: 누른 자리 → 글자 자리(가짜 `document.caretPositionFromPoint`), 함수가 없으면 글 끝, 칸 안 단추·고른 글이면 안 열림, 빈 글 칸, `hasMemo` 거짓·입력 중이면 안 열림, `직접 쓰기` 자리, Tab 초점·Enter(새 줄 없음), 초점이 칸에 있을 때 C·↑·↓, Esc(반영·사람 그대로·칸에 초점·`editMemo` 하나), ↑↓ 단추·목록 줄 누름이 먼저 반영, 고치는 중 복사(`editMemo` → `memoCopied` 차례·한 번 누름·표시 남음이면 `mark`·빈 글이면 `none`·보이던 글에 표시가 있어도 단추가 안 막힘), 복사 되면 다음 사람(초록 단추·[C 다시 복사]·C 키, 묶음 넘음, 미완료 보기에서 완료가 빠져도 차례 그대로), 마지막 사람은 머물고 `copied`, 실패는 안 옮김, 새 사람 상태 줄 글·`role="status"`·다시 옮기면 지움·고치기·빈칸 단추·[완료 풀기]면 지움, 새 사람의 확인 표시·메모 없음이 이김, 오래 걸린 복사 중 옮겼으면(돌아왔어도) 안 옮김.
+  - 예외(AC-9417.9·AC-9418.6, 기대를 바꿔도 되는 시험은 이것뿐):
+    - `MemoDetail.test.tsx`: 'AC-3105.2: 오른쪽 [메모 고치기]는 우리 메모가 있는 사람에게 있고 누르면 onEdit, 입력 중이면 막힌다. 메모가 없는 사람에게는 없다' · "AC-3105.2: 글을 다 지워 '메모 없음'으로 간 사람(우리 메모는 있고 글이 빔)도 [메모 고치기]가 있어 다시 쓸 수 있다. 복사는 막힌 채다" · 'AC-3105.2: [바꾸지 않기]는 입력할 사람 가운데 메모 바꿈에만 있고 누르면 onApprove(false), 입력 중이면 막힌다'([메모 고치기] 뒤 차례 기대만) · '%s·AC-4804.2: 상태 %s의 상태 줄 글·색·역할은 그대로다'의 `mark` 줄 글 · "AC-4804.1: 상태가 ready(기본)면 단추 상자에 상태 줄이 없다('누르면 우리 메모가 복사되고…' 글 없음, AC-3103.7을 대신함)"(단추 상자 마지막이 [메모 고치기]라는 기대만) · 'AC-4803.4: 단추 상자는 lg에서 복사 단추가 한 줄을 다 쓰고, 빈 칸은 숨고, 그 밖의 단추는 아래 줄에 나눠 선다'(단추 이름 목록에서 [메모 고치기]만).
+    - `MemoPanel.test.tsx` — 여는 손만 [메모 고치기] 대신 우리 메모 칸 누르기로(기대값 그대로): 'AC-3103.1: 고친 글이 있으면 그 글을 복사하고 같은 글을 memoCopied로 보낸다' · 'AC-3105.4: [메모 고치기]를 누르면 고른 사람의 우리 메모 칸이 그 자리에서 고치는 칸(초점)이 되고 …'(이름의 '[메모 고치기]를 누르면'도 바꿈) · "AC-3105.2·AC-3105.4: 글을 다 지워 '메모 없음'으로 간 사람(우리 메모는 있고 글이 빔)도 [메모 고치기]로 고치는 칸이 열리고, …" · 'AC-018.2: 고치고 칸 밖을 누르면 Worker에 보내고, 저장 실패면 오류와 [다시 저장]을 보이며 고친 글을 그대로 둔다' · 'AC-014.11: 고쳤다 되돌린 글은 보내지 않고, [다시 점검]으로 자동 메모가 달라지면 새 글을 보인다' · 'AC-9315.1: 멈춤 안내의 [다시 불러오기]는 연결을 다시 맞춘 뒤(reconnect) 자료를 다시 불러온다' · "AC-9305.4: 불러온 기간이 7일보다 짧으면 '한 달 불러오기' 글과 [지난 30일 불러오기]가 있고, …".
+    - `MemoPanel.test.tsx` — 기대가 바뀜: 'AC-3105.2: 지운 글을 고치는 칸에서 빈 채로 나가면 보내지 않고 복사도 막힌 채다'(끝의 [메모 고치기]가 있다 → 다시 누르면 열린다) · 'AC-3103.2: 복사가 되면 Worker에 memoCopied(내원번호·글)를 보내고 메모 보기를 다시 받는다. …'(마지막 사람으로 두거나 옮김을 봄) · 'AC-3103.2·AC-4804.1: [완료 풀기]를 누르면 Worker에 memoUndone을 보내고 메모 보기를 다시 받아 완료가 풀린다(AC-3104.2). 상태 줄은 없어진다'(옮긴 뒤 돌아가서) · 'AC-3103.7·AC-4804.1: 다른 사람으로 옮기면 앞 사람의 잠깐 글(복사했고 완료했어요)은 지우고 …'(앞 사람 복사함 글로) · 'AC-3104.6: 완료한 사람의 메모를 고쳐 칸 밖을 누르면 완료가 풀리고, …'(복사 뒤 돌아가서, 고치는 중 초록 단추가 막힌다는 기대는 AC-9417.5로) · 'AC-3104.6: 글을 그대로 두고 칸 밖을 누르면 보내지 않고 완료도 상태 줄도 풀리지 않는다'(복사 뒤 돌아가서).
+    - `memoSplit.test.ts`: 바꾸는 기대 없음(새 시험만 더함).
+- 차례: Phase 4 (Phase 3 TASK-10·12·13을 합친 뒤, 일꾼 하나)

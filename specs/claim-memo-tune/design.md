@@ -1,6 +1,6 @@
 # 설계: 청구 메모 다듬기 — 좌우 고장·학습 안전장치·빈칸 손 줄이기 (claim-memo-tune)
 
-> 요구사항: `requirements.md` (REQ-9401~9416. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
+> 요구사항: `requirements.md` (REQ-9401~9418. 11-29 오후에 더한 REQ-9415·9416 저절로 학습 켜기·끄기와 더 안전한 학습(D)은 11절, 11-29 저녁에 더한 REQ-9417·9418 우리 메모 바로 고치기·복사하면 다음 사람은 12절). 바탕: 운영 판 592715b3(`feat-claim-learn` 끝, 도우미 0.15.0, 확장 0.5.0). 시안: `docs/mockups/claim-memo-tune/`(명세 승인 뒤 만든다, tasks.md '먼저 할 일').
 > **도우미·확장·서버 표는 바뀌지 않는다.** 지난 메모는 이미 Worker에 있다(9절).
 
 ## 1. 큰 그림
@@ -346,3 +346,81 @@ export async function dropLearnWaits(sb: SupabaseClient, ids: readonly string[])
 - 반대 증거는 띠 없이 조용히 지운다. 쓰기는 끝냄 한 번에 `noteLearnDone` 하나 + `dropLearnWaits` 하나까지(지울 것이 있을 때만) → 받아들임.
 - 끔에서 이미 있는 학습은 그대로 쓰인다(끄는 것은 새로 배우기뿐). 우리 의원은 끌 때 학습 목록을 함께 본다(정한 기본값 17).
 - 끔에서 회색 띠는 고칠 때마다 나온다(학습할 수 있는 줄이 있을 때만). 직원이 귀찮아하면 띠를 줄이는 것은 다음 일이다.
+
+## 12. 우리 메모 바로 고치기·복사하면 다음 사람 (REQ-9417·9418, 11-29 저녁)
+
+> 까닭은 requirements.md 배경 '11-29 저녁'과 정한 기본값 22~26. 바탕은 3b224a22. **화면만 바뀐다**: Worker 메시지·저장·도우미·확장·서버 표·`useSplitKeys`는 그대로다. TASK-14 하나.
+
+### 12-1. 지금 코드 (확인한 자리, 3b224a22)
+| 자리 | 지금 |
+|---|---|
+| `rows/MemoDetail.tsx:410-414` | [메모 고치기](`editable && !editing`, `disabled={locked}`) → `onEdit()`. 고치는 칸을 여는 곳은 이것과 `직접 쓰기`뿐 |
+| `rows/MemoDetail.tsx:443-451` | 우리 메모 칸(`role="group"` `aria-label="우리 메모"`): `editing`이면 `Editor`, 글이 있으면 `MemoText`, 없으면 `우리 메모가 없어요.` |
+| `rows/MemoDetail.tsx:118-155` | `MemoText`: 빈칸 아닌 글 조각은 맨 글자(string)로 `parts`에, 빈칸은 `span[role=group]` 안 글 + 단추. `직접 쓰기` → `onEdit()` |
+| `rows/MemoDetail.tsx:176-190` | `Editor`: `autoFocus`·`defaultValue`·`rows={3}`·`onBlur`만(Esc 없음, 글자 자리는 브라우저 기본) |
+| `rows/MemoDetail.tsx:30` | `STATUS.mark` 글 `[메모 고치기]로 표시를 지운 뒤 눌러 주세요.` |
+| `memo/MemoPanel.tsx:601-610` | `choose`: 잠깐 글(`justCopied`·`reopened`)·고치는 칸·학습 띠(`learned.clearBand`)를 지운다 |
+| `memo/MemoPanel.tsx:629-641` | `pick`(처음 한 번 비트 메모 읽기 + `choose`)·`move(step)` = `neighbor(groups, shownKey, step)` |
+| `memo/MemoPanel.tsx:655-680` | `copy()`: `editing === row.key`면 거절. 되면 `drafts.flush` → `memoCopied`, `shownRef.current === key`일 때만 `setJustCopied` |
+| `memo/MemoPanel.tsx:759` | `copyDisabled`에 `isEditing`·`!canCopy(row)` |
+| `memo/MemoPanel.tsx:776-788` | `onEdit`(`setEditing(key)`)·`onEditDone`(같은 글이면 안 보냄, 완료였으면 `reopened`) |
+| `memo/memoSplit.ts:76-93` | `canCopy`·`copyStatus`(차례: 고치는 중 > 입력 중 > 저장 막힘 > 설정 바뀜 > 복사 실패 > 완료 풀림 > 메모 없음 > 확인 표시 > 방금 복사함·완료 > 보통) |
+| `memo/useSplitKeys.ts:9` | `OWN_KEYS`(textarea 등)에서는 C·↑↓를 쓰지 않는다. 우리 메모 칸(div)은 들지 않는다 → 초점이 그 칸에 있어도 C·↑↓는 지금처럼 된다. Esc·Enter는 다루지 않는다 → **바꾸지 않는다** |
+
+- `[메모 고치기]`를 누르거나 기대하는 시험은 `rows/MemoDetail.test.tsx`·`memo/MemoPanel.test.tsx` 둘뿐이다(`src/`·`e2e/` 찾음). `memo/useMemoDrafts.test.ts`·`useMemoDrafts.ts`는 머리 설명 글에만 그 말이 있어 고치지 않는다.
+
+### 12-2. 누른 곳 → 글자 자리 (AC-9417.1·.2·.3)
+- `MemoText`가 메모 글 조각마다 `data-start`(그 조각이 `row.text`에서 시작하는 자리)를 단 `span`으로 그린다. 빈칸 없는 글은 `<p data-start="0">` 하나, 빈칸 묶음 안의 빈칸 글(`[부위 확인]`)도 `<span data-start={start}>`. 단추 글은 메모 글이 아니라 `data-start`가 없다. 글 조각 하나는 글 마디(Text) 하나다(`whitespace-pre-wrap`이라 줄바꿈도 그 마디 안).
+- 우리 메모 칸 `onClick(event)`:
+  1. 고칠 수 없으면(`!row.hasMemo` 또는 `locked`) 아무것도 안 한다.
+  2. `event.target`이 칸 안 `button` 안이면 그 단추 일이다(열지 않음).
+  3. `window.getSelection()`이 접히지 않았고(고른 글 있음) 그 고른 곳이 칸 안이면 열지 않는다.
+  4. 글자 자리: `document.caretPositionFromPoint?.(x, y)`(→ `offsetNode`·`offset`), 없으면 `document.caretRangeFromPoint?.(x, y)`(→ `startContainer`·`startOffset`). 그 마디가 글 마디이고 부모가 칸 안의 `[data-start]`면 `Number(data-start) + offset`(0~글 길이로 자름), 아니면 `null`(글 끝).
+  5. `caret.current = 그 자리` 뒤 `onEdit()`.
+- `직접 쓰기`: `caret.current = 그 빈칸 start` 뒤 `onEdit()`(정한 기본값 22).
+- 칸 `onKeyDown`: `Enter`이고 `event.target === event.currentTarget`(칸 안 단추가 아님)이고 조합 중이 아니고 고칠 수 있으면 `preventDefault()`(새 고치는 칸에 그 Enter가 새 줄로 들어가지 않게) → `caret.current = null` → `onEdit()`.
+- 칸 모양: 고칠 수 있고 고치는 중이 아닐 때만 `tabIndex={0}`·`cursor-text`·`hover:border-line-strong`·`ds.focusRing`. 그 밖(우리 메모 없음·입력 중·고치는 중)은 지금 class 그대로다(AC-9417.6). `role="group"`·`aria-label="우리 메모"`는 그대로(새 글 없음, AC-9417.8).
+- jsdom에는 두 글자 자리 함수가 없다 → 시험은 `document.caretPositionFromPoint`를 가짜로 두어(어느 글 마디·몇째 자리인지 돌려줌) 자리를 보고, 없앤 채로 글 끝을 본다.
+
+### 12-3. `editing` 상태와 고치는 칸 (AC-9417.3·.4)
+- `MemoPanel`의 `editing: string | null`(고치는 사람 열쇠)은 그대로 둔다. 여는 곳은 모두 지금처럼 `setEditing(key)`다: 우리 메모 칸·`직접 쓰기`(`onEdit`), [먼저 고치기], 처음 학습 [고치기], 점검 결과에서 옴(`focusKey`).
+- 글자 자리는 `MemoDetail` 안 `useRef<number | null>` 하나다(한 번 쓰고 지움). `MemoDetail`은 사람마다 `key={key}`로 새로 그려지므로 다른 사람에게 넘어가지 않는다. `MemoPanel`에서 여는 길은 자리를 주지 않으므로 글 끝이다. `onEdit()` 모양은 바꾸지 않는다.
+- `Editor`:
+  - 처음 그릴 때 한 번 `c = caret.current ?? value.length`로 `setSelectionRange(c, c)` 한 뒤 `focus()`하고 `caret.current = null`(이 차례라 글자 자리가 칸 안에 보이게 스크롤된다). `autoFocus`는 이것으로 바꾼다.
+  - `rows = max(3, 글 줄 수)`(정한 기본값 23). 나머지 class·이름은 그대로.
+  - 닫힘은 한 번만 알린다(`done` ref): Esc·초록 단추(12-4)가 먼저 알리면 뒤따르는 blur는 아무것도 하지 않는다 → 한 번 닫을 때 `editMemo` 많아야 하나.
+  - `onKeyDown` `Escape`(조합 중 아님): `preventDefault()` → `onEditDone(value)` → 칸이 닫힌 뒤 `MemoDetail`이 우리 메모 칸에 `focus()`(Esc로 닫았을 때만, ref 표시). 사람은 옮기지 않는다.
+  - 칸 밖 누름(blur)은 지금 그대로다. [↑ 앞 사람]·[↓ 다음 사람]·목록 줄은 mousedown에서 blur가 먼저 와서 반영 뒤 그 클릭이 먹힌다(지금과 같음, 시험으로 지킨다).
+  - 입력 중(`locked`)이면 지금처럼 읽기 전용이고 알리지 않는다.
+
+### 12-4. 고치는 중에 복사 (AC-9417.5·AC-9418.4)
+- `copyDisabled`: 고치는 중이면 `locked || storeStuck || settingsStale || copying !== null`만 본다(`isEditing`·`!canCopy(row)`는 보지 않는다 — 누를 때 고친 글로 본다). 고치는 중이 아니면 지금 그대로.
+- `MemoDetail` 초록 단추: 고치는 중이면 `onMouseDown`에서 `preventDefault()`(고치는 칸 초점을 지켜 blur가 먼저 닫지 않게 — 차례가 늘 같다), `onClick`에서 고치는 칸의 지금 글로 `onCopy(text)`. 고치는 중이 아니면 지금처럼 `onCopy()`. 키보드로 Tab을 눌러 단추로 오면 blur가 먼저 반영하고 닫으므로 보통 복사다.
+- `MemoPanel.copy(edited?: string)` 차례:
+  1. 지금 거절 조건(사람 없음·복사 중·입력 중·저장 막힘·설정 바뀜). `edited`가 없는데 그 사람을 고치는 중이면 지금처럼 거절한다.
+  2. `edited`가 있으면 `onEditDone`과 같은 반영: `setEditing(null)`, 보이던 글과 다르면 `drafts.change`·`drafts.flush`(→ `editMemo`), 완료였으면 `reopened`, `justCopied`·`copiedNote` 지움. 복사할 글 = `edited`.
+  3. `canCopy({ ...row, text, unfinished: unfinished(text) })`(`unfinished`는 `@/lib/precheck/memo`가 내보내는 엔진 함수)가 거짓이면 여기서 끝(옮기지 않음). 상태 줄은 아래 `row`로 `mark`·`none`이 된다.
+  4. 다음 사람을 정하고(12-5) `copyText(text)`. 된 때만 `drafts.flush`·`memoCopied`(지금 그대로). 그래서 Worker에는 `editMemo` → `memoCopied` 차례다(Worker `memoCopied`는 같은 글·표시 없음일 때만 완료하는 지금 검사 그대로, `jobs.ts:1627`).
+- 상세에 넘기는 `row`: 지금 `{ ...shownRow, text: textOf(shownRow) }`에 더해, 고친 글이 Worker 글(`shownRow.text`)과 다르면 `unfinished: unfinished(text)`. 같으면 Worker 값 그대로. Worker 답이 오기 전에도 상태 줄(`mark`)·초록 단추 막힘이 고친 글에 맞는다.
+
+### 12-5. 복사하면 다음 사람 (REQ-9418)
+- `moves`: `choose`가 사람을 바꿀 때마다 1 올리는 ref.
+- `copy()`가 `copyText`를 부르기 **전에** `next = neighbor(groups, key, 1)`(그 그리기의 보이던 목록, [↓ 다음 사람]과 같은 함수)과 `at = moves.current`를 잡는다.
+- 된 뒤(`ok`): 지금처럼 `memoCopied`·실패 표시 지우기·`refresh`. 그리고
+  - `moves.current === at`(복사하는 동안 사람을 바꾸지 않음)이고 `next !== null` → `pick(next)`([↓ 다음 사람]과 같은 길: 처음 한 번 비트 메모 읽기·잠깐 글·고치는 칸·띠 지우기·상세 맨 위) 뒤 `setCopiedNote({ key: next, name: row.name })`.
+  - `moves.current === at`이고 `next === null`(마지막 사람) → 지금처럼 `setJustCopied(key)`(`copied`).
+  - `moves.current !== at`(옮긴 적 있음) → 옮기지 않는다. 그 사람이 지금 보이면(`shownRef.current === key`) 지금처럼 `setJustCopied(key)`(AC-9418.5).
+- 안 됨: 지금 그대로(옮기지 않음, `failed`, AC-9418.2).
+- `copiedNote: { key: string; name: string } | null` 상태: `choose`가 `justCopied`와 함께 지우고, `onEdit`·`onFill`·`onDrug`·[완료 풀기]처럼 `setJustCopied(null)` 하는 곳도 함께 지운다(AC-9418.3).
+- `memoSplit.copyStatus`에 입력 `copiedNext?: boolean`(없으면 거짓 — 지금 시험 그대로)과 상태 `'copiedNext'`. 차례: 고치는 중 > 입력 중 > 저장 막힘 > 설정 바뀜 > 복사 실패 > 완료 풀림 > 메모 없음 > 확인 표시 > **앞 사람 복사함** > 방금 복사함·완료 > 보통. `MemoPanel`은 `copiedNote?.key === key`일 때 참을 넘긴다.
+- `MemoDetail`: `CopyStatus`에 `'copiedNext'`, 새 prop `copiedName?: string`. 그 상태 줄은 `copied`와 같은 모양(`text-positive`·Icon check·`role="status"`)에 굵은 글 = 복사한 사람 이름 + ` 메모를 복사했고 완료했어요.`, 뒤 글 = `비트 메모 칸에 붙여 넣으세요.`(화면 글). `STATUS` 표는 이름을 받는 줄 하나만 함수로 만든다.
+- 미완료 보기: 옮긴 다음에 메모 보기를 다시 받으므로, 완료가 되어 보기에서 빠지는 앞 사람은 다음 사람 고르기에 끼지 않는다(정한 차례는 누른 때 목록).
+- C를 잇달아 누르면 사람마다 복사 → 옮김이다(누른 채 반복은 지금처럼 무시, AC-3103.1).
+
+### 12-6. 결정과 위험
+- 학습 띠: 사람을 바꾸면 띠가 사라진다(`choose` → `learned.clearBand`, 5-1·7-1 그대로). 복사하면 옮기므로, 고치고 곧바로 복사하면(특히 AC-9417.5) 그 고침의 `learnAuto` 띠가 다음 사람을 보는 동안 오거나 옮길 때 지워져 볼 틈이 없다: 후보·'저절로 학습'의 [이번만 고친 거예요]·[조건 바꾸기], 회색 '저절로 학습 꺼짐' [학습하기], '꺼짐', '전체에 적용' 물음, '약 앞으로도' 물음. 학습·후보·잇달아 고침·되돌림 끄기 저장은 띠와 상관없이 된다. '전체에 적용' 물음은 다음에 같은 모양 고침을 할 때 다시 나온다. 칸 밖을 눌러 먼저 반영하면 띠를 본 뒤 C로 넘어갈 수 있다. → 받아들임(정한 기본값 26, 원장 확인).
+- 글자 자리 함수: Edge(Chromium)는 `caretRangeFromPoint`가 있고 128부터 `caretPositionFromPoint`도 있다. 둘 다 없으면 글 끝이라 고치기는 늘 된다.
+- 두 번 눌러 단어 고르기: 첫 누름에 열리므로 단어 고르기는 고치는 칸 안에서 된다. 끌어 고르기는 열지 않으니 글을 고른 채 복사(Ctrl+C)할 수 있다.
+- 마우스로 초록 단추를 누르면 옮긴 뒤 상세가 새로 그려져 초점이 문서로 간다. C·↑↓는 문서에 걸려 있어 그대로 된다(`useSplitKeys`).
+- 화면 읽기: 새 이름을 더하지 않으므로(원장 '새 글 없음') '눌러 고친다'는 말은 없다. Tab·Enter로 열 수 있고 고치는 칸 이름은 그대로다.
+- 마지막 사람: 보기 목록의 맨 끝이면 머문다. 묶음 끝이어도 다음 묶음이 있으면 그 첫 사람으로 간다([↓ 다음 사람]과 같음).
