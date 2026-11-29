@@ -7,7 +7,7 @@ import { WriteOnly } from '@/components/shell/viewing'
 import { useRxCatalog } from '@/components/stats/useRxCatalog'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { fieldPlace, neutralPhrases, overLearnLimit, personalHit, validatePhrases, type LearnRule, type PhraseDiffRow, type PhraseError, type Phrases, type PhraseTab } from '@/lib/precheck/memo'
+import { fieldPlace, neutralPhrases, overLearnLimit, personalHit, validatePhrases, type LearnRule, type LearnWait, type PhraseDiffRow, type PhraseError, type Phrases, type PhraseTab } from '@/lib/precheck/memo'
 import { readHospitalSettings, startHospitalSettings, writeHospitalSettings } from '@/lib/storage/claimSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { buildCodeRows } from './codeCatalog'
@@ -20,7 +20,7 @@ import { ProcTab } from './phrases/ProcTab'
 import { ReasonTab } from './phrases/ReasonTab'
 import { RulesTab } from './phrases/RulesTab'
 import { SaveDiff } from './phrases/SaveDiff'
-import { saveDiffRows } from './phrases/saveDiffRows'
+import { learnAwake, saveDiffRows } from './phrases/saveDiffRows'
 import { TryTab } from './phrases/TryTab'
 import { TRY_CHART, TRY_RX, type TryText } from './phrases/tryVisit'
 import { WordsTab } from './phrases/WordsTab'
@@ -37,6 +37,8 @@ import { ReadOnlyFields } from './ReadOnlyFields'
 // 고치는 묶음의 칸을 막는다(ReadOnlyFields, 처방코드 묶음은 그 안에서 표만). 묶음 단추·'메모 시험'(이 화면에서만 만들어 보는 글)은 그대로다
 // 묶음 '학습'(claim-learn AC-9304.1, '메모 시험' 뒤): 학습 목록을 draft에서 켜고 끄고 고치고 지운다. 저장은 같은 [저장] → 바뀐 부분 표이고,
 // 쓸 때는 내가 고친·지운 학습만 그때 읽은 학습 목록에 얹는다(다른 PC가 더한 학습·센 남은 확인은 남는다). 학습이 한도를 넘으면 쓰지 않고 학습 묶음을 연다(AC-9304.3).
+// claim-memo-tune(design.md 7-2절): 고친 학습도 마지막 쓴 날·잇달아 고침은 그때 서버 값이고, 꺼져 보이던 학습을 켠 것만 내 값이다. 후보는 내가 지운 것만 지운다.
+// 바뀐 부분 표와 얹기는 오늘로 90일 쉼을 본다(쉬던 학습을 켜면 바뀐 것이다). 표기 규칙의 레벨 글자 붙여 쓰기(TPL.levelTight)는 다른 TPL 칸처럼 얹는다
 // 주소로 열기(AC-9306.2, open): 읽기가 끝나면 그 묶음을 열고, 칸(why.ts fieldPlace의 칸 이름과 같은 이름표)으로 내려가 2초 강조한다.
 // 학습이면 학습 묶음의 그 학습 줄, 칸을 못 찾거나 칸이 없으면 묶음으로만 내려간다. 주소 값은 SettingsPage의 phraseOpenOf가 정해진 키만 골라 준다
 // 학습의 글 칸(이름·줄 틀·새 문장·앞 줄 틀·차트에 쓴 말)에 전화·주민번호·메일 모양이 있으면(AC-9301.5) [저장]은 바뀐 부분 표로 가지 않고
@@ -62,7 +64,7 @@ export const TABS: readonly { key: Tab; label: string }[] = [
 
 const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'drugWrap', 'drugUnit', 'drugQty']
 const PROC_KEYS = ['main', 'mainCentral', 'mainCentralCodes', 'mainPeripheral', 'cpb', 'snb', 'icnb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'byProc', 'byRegion', 'fixedPhrases']
-const RULE_KEYS = ['sideMode', 'sideSpread', 'splitCpb', 'splitSnb', 'splitEach', 'kneeSetSkipIa', 'rename', 'sideByCode', 'siteNames']
+const RULE_KEYS = ['sideMode', 'sideSpread', 'splitCpb', 'splitSnb', 'splitEach', 'kneeSetSkipIa', 'rename', 'sideByCode', 'siteNames', 'levelTight']
 const REASON_KEYS = ['itv', 'ia2', 'intervalDays', 'intervalCodes', 'twoSiteRules', 'reasonPriority']
 /** 처음 질문 화면(spec clinic-profile design.md 16절) */
 const FIRST_RUN_HREF = '/settings/first-run'
@@ -81,30 +83,58 @@ function tabOf(path: string): Tab | null {
   if (head === 'CODEMAP' || head === 'CODEMAP_DEL' || key === 'order') return 'codes'
   if (head === 'memoRules') return 'rules'
   if (head === 'chartWords') return 'words'
-  if (head === 'learned') return 'learn'
+  if (head === 'learned' || head === 'learnWait') return 'learn'
   return null
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameWords = (a: Phrases['chartWords'], b: Phrases['chartWords']) => same(a ?? [], b ?? [])
 
+/** 학습 칸 하나를 now 값으로: now에 없으면 칸을 지운다(검사는 칸이 있으면 모양을 본다) */
+function takeField<K extends 'used' | 'miss' | 'off'>(rule: LearnRule, key: K, from: LearnRule) {
+  if (from[key] === undefined) delete rule[key]
+  else rule[key] = from[key]
+}
+
 /**
- * 학습 목록: before → after로 내가 고친·지운·더한 학습만 now에 얹는다(학습 번호마다). 고친 학습의 남은 확인은 now 값(다른 PC·청구 화면이 센다).
+ * 내가 고친 학습 하나를 now에 얹은 값(claim-memo-tune design.md 7-2절): 남은 확인·마지막 쓴 날·잇달아 고침은 now 값(청구 화면이 센다).
+ * 꺼져 보이던 학습을 켠 것(다시 켬, 쉼 포함)만 내 마지막 쓴 날·잇달아 고침·꺼진 까닭을 쓴다. 그 밖에 꺼 둔 학습의 꺼진 까닭은 now 값, 켠 학습은 까닭이 없다
+ */
+function mineOver(nowRule: LearnRule, was: LearnRule, mine: LearnRule, today: string): LearnRule {
+  const next: LearnRule = { ...mine, left: nowRule.left }
+  if (!learnAwake(was, today) && learnAwake(mine, today)) return next
+  takeField(next, 'used', nowRule)
+  takeField(next, 'miss', nowRule)
+  if (next.on) delete next.off
+  else takeField(next, 'off', nowRule)
+  return next
+}
+
+/**
+ * 학습 목록: before → after로 내가 고친·지운·더한 학습만 now에 얹는다(학습 번호마다, 고친 학습은 mineOver).
  * 고치지 않은 학습과 그사이 다른 PC가 더한 학습은 now 그대로다. 고친 것이 없으면 now 그대로(칸이 없으면 없는 채로)
  */
-function withLearnedChanges(now: readonly LearnRule[] | undefined, before: readonly LearnRule[], after: readonly LearnRule[]): LearnRule[] | undefined {
+function withLearnedChanges(now: readonly LearnRule[] | undefined, before: readonly LearnRule[], after: readonly LearnRule[], today: string): LearnRule[] | undefined {
   if (same(before, after)) return now ? [...now] : undefined
   // 학습 번호 → 그때 읽은 학습. 내가 손대지 않은 학습(was에 없음 = 그사이 더한 학습, 또는 was와 같음)은 now 값 그대로 남는다
   const was = new Map(before.map((rule) => [rule.id, rule]))
   const will = new Map(after.map((rule) => [rule.id, rule]))
   const kept = (now ?? []).flatMap((rule): LearnRule[] => {
-    if (!was.has(rule.id)) return [rule]
+    const read = was.get(rule.id)
+    if (!read) return [rule]
     const mine = will.get(rule.id)
     if (!mine) return []
-    return same(was.get(rule.id), mine) ? [rule] : [{ ...mine, left: rule.left }]
+    return same(read, mine) ? [rule] : [mineOver(rule, read, mine, today)]
   })
   const added = after.filter((rule) => !was.has(rule.id) && !kept.some((other) => other.id === rule.id))
   return [...kept, ...added]
+}
+
+/** 후보 목록(AC-9403.8): 내가 지운 후보만 now에서 뺀다. 그사이 다른 PC가 더하거나 지운 후보는 now 그대로(칸이 없으면 없는 채로) */
+function withWaitChanges(now: readonly LearnWait[] | undefined, before: readonly LearnWait[], after: readonly LearnWait[]): LearnWait[] | undefined {
+  const gone = new Set(before.filter((wait) => !after.some((other) => other.id === wait.id)).map((wait) => wait.id))
+  if (gone.size === 0) return now ? [...now] : undefined
+  return (now ?? []).filter((wait) => !gone.has(wait.id))
 }
 
 /** 글 칸에 개인정보 모양(전화·주민번호·메일, AC-9301.5)이 든 첫 학습의 번호. 없으면 null */
@@ -113,14 +143,17 @@ function personalLearn(learned: readonly LearnRule[] | undefined): string | null
   return hit ? hit.id : null
 }
 
-/** withPhraseChanges(원래 칸만 얹는다)에 차트 줄임말 표·학습 목록을 더한다: before → after로 고쳤으면 내 표, 아니면 now의 표 그대로(다른 PC가 적은 줄이 남는다) */
-function withAllChanges(now: Phrases, before: Phrases, after: Phrases): Phrases {
+/** withPhraseChanges(원래 칸만 얹는다)에 차트 줄임말 표·학습 목록·후보 목록을 더한다: before → after로 고쳤으면 내 표, 아니면 now의 표 그대로(다른 PC가 적은 줄이 남는다) */
+function withAllChanges(now: Phrases, before: Phrases, after: Phrases, today: string): Phrases {
   const merged = withPhraseChanges(now, before, after)
   const withWords = sameWords(before.chartWords, after.chartWords) ? merged : { ...merged, chartWords: after.chartWords ?? [] }
-  const learned = withLearnedChanges(now.learned, before.learned ?? [], after.learned ?? [])
+  const learned = withLearnedChanges(now.learned, before.learned ?? [], after.learned ?? [], today)
+  const learnWait = withWaitChanges(now.learnWait, before.learnWait ?? [], after.learnWait ?? [])
   const result: Phrases = { ...withWords }
   if (learned === undefined) delete result.learned
   else result.learned = learned
+  if (learnWait === undefined) delete result.learnWait
+  else result.learnWait = learnWait
   return result
 }
 
@@ -326,7 +359,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
       return
     }
     setErrors([])
-    const rows = saveDiffRows(opened.current, checked.value)
+    const rows = saveDiffRows(opened.current, checked.value, today)
     if (rows.length === 0) setNothing(true)
     else setConfirm({ rows, value: draft })
   }
@@ -351,7 +384,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
         setLoad({ kind: 'blocked' }) // 그사이 줄이 없어졌거나 틀려졌다: 이 값으로 쓰면 막음이 풀린다(AC-018.18)
         return
       }
-      const candidate = withAllChanges(latest.value, opened.current, checked.value)
+      const candidate = withAllChanges(latest.value, opened.current, checked.value, today)
       if (overLearnLimit(candidate)) {
         setLimitHit(true)
         pickTab('learn')
@@ -366,7 +399,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
       opened.current = merged.value
       setSaved(merged.value)
       // 저장하는 동안 더 고친 것은 남긴다
-      setDraft((current) => (current ? withAllChanges(merged.value, sent, current) : current))
+      setDraft((current) => (current ? withAllChanges(merged.value, sent, current, today) : current))
       setSavedNote(true)
     } catch {
       setSaveFailed(true)
@@ -446,7 +479,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
                 {tab === 'rules' && <RulesTab draft={draft} errors={errors} onChange={update} />}
                 {tab === 'reason' && <ReasonTab draft={draft} errors={errors} onChange={update} />}
                 {tab === 'words' && <WordsTab draft={draft} errors={errors} onChange={update} />}
-                {tab === 'learn' && <LearnTab draft={draft} errors={errors} onChange={update} flashId={flashLearn} limit={limitHit} />}
+                {tab === 'learn' && <LearnTab draft={draft} errors={errors} onChange={update} today={today} flashId={flashLearn} limit={limitHit} />}
               </ReadOnlyFields>
             )}
             {tab === 'codes' && <CodesTab draft={draft} saved={saved ?? draft} errors={errors} onChange={update} days={catalog.days} state={catalog.state} today={today} onRetry={catalog.retry} />}

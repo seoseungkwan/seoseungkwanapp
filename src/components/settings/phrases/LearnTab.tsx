@@ -2,26 +2,47 @@
 
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { ds } from '@/components/ui/classes'
-import { LEARN_MAX, overLearnLimit, slotWords, type LearnRule } from '@/lib/precheck/memo'
+import { LEARN_MAX, overLearnLimit, slotWords, type LearnRule, type LearnWait } from '@/lib/precheck/memo'
+import { resting } from '@/lib/precheck/memo/learn'
 import { ErrorList, errorsUnder, type TabProps } from './fields'
 import { LearnEditor } from './LearnEditor'
-import { LEARN_KIND_LABELS, learnWhenText, REMOVED_LINE } from './saveDiffRows'
+import { LEARN_KIND_LABELS, learnAwake, learnWhenText, REMOVED_LINE } from './saveDiffRows'
 
 // 설정 › 병원 문구 › 학습 탭(claim-learn AC-9304.1~.3·AC-9306.2, design.md 12절, 시안 ?s=list, notes '설정 › 병원 문구 › 학습 탭').
-// 표: 이름 · 할 일 · 조건 · 문장 · 남은 확인 · 만든 날 · [켜짐/꺼짐]·[고치기]·[지우기]. draft만 고치고 저장은 아래 [저장] → 바뀐 부분 표 흐름이다.
+// 표: 이름 · 할 일 · 조건 · 문장 · 남은 확인 · 만든 날 · 마지막 쓴 날 · [켜짐/꺼짐]·[고치기]·[지우기]. draft만 고치고 저장은 아래 [저장] → 바뀐 부분 표 흐름이다.
 // [고치기]는 그 줄 아래에 학습 창과 같은 칸(LearnEditor — 이 탭에는 진료가 없어 칩은 그 학습의 조건 값뿐)을 연다. [지우기]는 묻고 지운다.
 // 주소로 학습을 열면(flashId) 그 줄로 내려가 2초 강조한다. 학습이 한도를 넘거나 저장이 한도로 막히면(limit) notes '한도' 글
+// claim-memo-tune(AC-9403.8·AC-9406.4·AC-9406.5, design.md 7-2절, 시안 ?s=learn): 마지막 쓴 날(M/d, 없으면 —), 꺼진 까닭(켜짐/꺼짐 단추 아래 노란 작은 글).
+// 90일 쉰 학습은 저장된 켜짐과 상관없이 [꺼짐]이다(시안 notes 7). 꺼진 학습을 켜면 꺼진 까닭·잇달아 고침을 지우고 마지막 쓴 날을 오늘로 둔다.
+// 후보가 있으면 표 아래 '한 번 더 보면 학습할 고침 ({n})' 묶음이고, 후보 [지우기]는 묻지 않고 draft에서 뺀다(시안 notes 8)
 
 const th = 'h-10 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0 last:pr-0'
 const td = 'border-b border-line px-2 py-2 align-top first:pl-0 last:pr-0 text-ink'
-const HEADS = ['이름', '할 일', '조건', '문장', '남은 확인', '만든 날']
+const HEADS = ['이름', '할 일', '조건', '문장', '남은 확인', '만든 날', '마지막 쓴 날']
+const WAIT_HEADS = ['이름', '할 일', '문장', '처음 본 날']
 /** 강조 시간(design.md 8절 '2초 강조') */
 const FLASH_MS = 2000
 
-/** 만든 날 'YYYY-MM-DD' → 'M/d'(시안 '11/28') */
+/** 날 'YYYY-MM-DD' → 'M/d'(시안 '11/28') */
 const madeShown = (made: string) => {
   const [, month, day] = made.split('-')
   return month && day ? `${Number(month)}/${Number(day)}` : made
+}
+
+/** 꺼진 까닭(requirements.md '화면 글'): 잇달아 고침으로 꺼짐, 또는 켜져 있지만 90일 쉼. 사람이 끈 학습은 까닭이 없다 */
+function offReason(rule: LearnRule, today: string): string | null {
+  if (!rule.on && rule.off === 'edited') return '두 번 잇달아 고쳐져 꺼졌어요'
+  if (rule.on && resting(rule, today)) return '90일 동안 쓰이지 않아 꺼졌어요'
+  return null
+}
+
+/** [켜짐/꺼짐]을 누른 학습: 켜져 보이면 끄기만, 꺼져 보이면 켜고 꺼진 까닭·잇달아 고침을 지우고 마지막 쓴 날을 오늘로(AC-9406.5) */
+function toggled(rule: LearnRule, today: string): LearnRule {
+  if (learnAwake(rule, today)) return { ...rule, on: false }
+  const next: LearnRule = { ...rule, on: true, used: today }
+  delete next.off
+  delete next.miss
+  return next
 }
 
 /** 학습 문장: 바뀌는 칸({좌우}·{레벨}·{부위})은 파란 조각으로(시안 .tok) */
@@ -53,8 +74,57 @@ function Toggle({ n, on, onToggle }: { n: number; on: boolean; onToggle(): void 
   )
 }
 
-export function LearnTab({ draft, errors, onChange, flashId = null, limit = false }: TabProps & { flashId?: string | null; limit?: boolean }) {
+/** '후보' 묶음(AC-9403.8, 시안 ?s=learn .waits): 제목·설명·표(이름·할 일·문장·처음 본 날·[지우기]). 후보가 없으면 그리지 않는다 */
+function WaitList({ waits, errors, onRemove }: { waits: readonly LearnWait[]; errors: TabProps['errors']; onRemove(id: string): void }) {
+  const titleId = useId()
+  if (waits.length === 0) return null
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-2 pt-1">
+      <h3 id={titleId} className="text-body font-semibold text-ink">{`한 번 더 보면 학습할 고침 (${waits.length})`}</h3>
+      <p className="text-small text-muted">다른 진료에서 똑같이 한 번 더 고치면 학습이 돼요. 쓰지 않을 것은 지워 주세요.</p>
+      <div className={ds.table.wrap}>
+        <table aria-label="한 번 더 보면 학습할 고침" className={ds.table.table}>
+          <thead>
+            <tr>
+              {WAIT_HEADS.map((head) => (
+                <th key={head} className={th}>
+                  {head}
+                </th>
+              ))}
+              <th className={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {waits.map((wait, index) => {
+              const rowErrors = errorsUnder(errors, `learnWait.${index}`)
+              return (
+                <tr key={wait.id}>
+                  <td className={`${td} font-medium`}>
+                    {wait.name}
+                    {rowErrors.length > 0 && <ErrorList errors={rowErrors} />}
+                  </td>
+                  <td className={`${td} whitespace-nowrap`}>{LEARN_KIND_LABELS[wait.kind] ?? wait.kind}</td>
+                  <td className={td}>{wait.kind === 'remove' ? <span className={ds.help}>{REMOVED_LINE}</span> : <Sentence text={wait.to} />}</td>
+                  <td className={`${td} whitespace-nowrap tabular-nums`}>{madeShown(wait.made)}</td>
+                  <td className={td}>
+                    <button type="button" className={ds.button.secondarySmall} aria-label={`후보 ${index + 1} 지우기`} onClick={() => onRemove(wait.id)}>
+                      지우기
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ErrorList errors={errors.filter((error) => error.path === 'learnWait')} />
+    </section>
+  )
+}
+
+export function LearnTab({ draft, errors, onChange, today, flashId = null, limit = false }: TabProps & { today: string; flashId?: string | null; limit?: boolean }) {
   const list = draft.learned ?? []
+  const waits = draft.learnWait ?? []
   const [editing, setEditing] = useState<string | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
   const [lit, setLit] = useState<string | null>(null)
@@ -108,6 +178,7 @@ export function LearnTab({ draft, errors, onChange, flashId = null, limit = fals
                 const n = index + 1
                 const open = editing === rule.id
                 const rowErrors = errorsUnder(errors, `learned.${index}`)
+                const reason = offReason(rule, today)
                 return (
                   <Fragment key={rule.id}>
                     <tr
@@ -125,15 +196,19 @@ export function LearnTab({ draft, errors, onChange, flashId = null, limit = fals
                       <td className={td}>{rule.kind === 'remove' ? <span className={ds.help}>{REMOVED_LINE}</span> : <Sentence text={rule.to} />}</td>
                       <td className={`${td} tabular-nums`}>{String(rule.left)}</td>
                       <td className={`${td} whitespace-nowrap tabular-nums`}>{madeShown(rule.made)}</td>
+                      <td className={`${td} whitespace-nowrap tabular-nums`}>{rule.used ? madeShown(rule.used) : '—'}</td>
                       <td className={td}>
-                        <div className="flex items-center gap-2 whitespace-nowrap">
-                          <Toggle n={n} on={rule.on} onToggle={() => edit({ ...rule, on: !rule.on })} />
-                          <button type="button" className={ds.button.secondarySmall} aria-label={`학습 ${n} 고치기`} aria-expanded={open} onClick={() => setEditing(open ? null : rule.id)}>
-                            고치기
-                          </button>
-                          <button type="button" className={ds.button.secondarySmall} aria-label={`학습 ${n} 지우기`} onClick={() => setAsking(rule.id)}>
-                            지우기
-                          </button>
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <Toggle n={n} on={learnAwake(rule, today)} onToggle={() => edit(toggled(rule, today))} />
+                            <button type="button" className={ds.button.secondarySmall} aria-label={`학습 ${n} 고치기`} aria-expanded={open} onClick={() => setEditing(open ? null : rule.id)}>
+                              고치기
+                            </button>
+                            <button type="button" className={ds.button.secondarySmall} aria-label={`학습 ${n} 지우기`} onClick={() => setAsking(rule.id)}>
+                              지우기
+                            </button>
+                          </div>
+                          {reason && <p className="text-caption text-warning">{reason}</p>}
                         </div>
                       </td>
                     </tr>
@@ -154,6 +229,7 @@ export function LearnTab({ draft, errors, onChange, flashId = null, limit = fals
         </div>
       )}
       <ErrorList errors={errors.filter((error) => error.path === 'learned')} />
+      <WaitList waits={waits} errors={errors} onRemove={(id) => onChange({ ...draft, learnWait: waits.filter((wait) => wait.id !== id) })} />
       {target && (
         <div role="group" aria-labelledby={askId} className="flex max-w-105 flex-col gap-2 rounded-control border border-line bg-surface px-4 py-3">
           <p id={askId} className="text-body font-semibold text-ink">{`‘${target.name}’ 학습을 지울까요?`}</p>

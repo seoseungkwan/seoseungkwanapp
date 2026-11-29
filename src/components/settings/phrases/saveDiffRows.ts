@@ -7,6 +7,7 @@ import {
   type DrugChoice,
   type LearnKind,
   type LearnRule,
+  type LearnWait,
   type LearnWhen,
   type MemoCode,
   type PhraseDiffRow,
@@ -14,12 +15,14 @@ import {
   type PhraseTemplates,
   type ProcedureDrugs,
 } from '@/lib/precheck/memo'
+import { resting } from '@/lib/precheck/memo/learn'
 import { fixedOf, kindKo, PLACE_LABELS, regionKo, REGIONS, SITE_FALLBACK } from './constants'
 
 // 저장 전 비교 표의 줄(memo-settings AC-3007.5). diffPhrases(원본 이름표·memoRules 이름표) 위에서
 // 코드 칸(CODEMAP.<코드>.<칸>)·지운 코드·시술별 약·부위 칸·고정 멘트를 쉬운 이름표로 바꾼다.
 // 코드 칸 이름표는 AC-3006.2가 diffPhrases에 두라고 했지만 골든 phrases-engine '코드 줄'이 원본 이름표를 보아 화면에서 바꾼다(조정자 합의). 순수 함수다.
 // 약 역할 깃발 셋은 '코드 · 역할' 한 줄로(clinic-profile AC-6608.5), 두 사유가 겹칠 때는 고르기 이름으로, 비운 코드 칸은 엔진 기본값으로 보인다(AC-6613.3)
+// claim-memo-tune(AC-9402.5·AC-9403.8·AC-9406.4): 레벨 글자 붙여 쓰기는 끔·켬(칸 없음 = 끔), 후보는 '후보: {이름}' 줄, 오늘을 주면 90일 쉰 학습은 꺼짐으로 보인다
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -187,29 +190,49 @@ export function learnWhenText(when: LearnWhen): string {
     .filter(Boolean)
     .join(' · ')
 }
-/** 비교 표의 학습 한 칸: 할 일 · 조건 · 문장 · 켜짐/꺼짐(이름이 바뀌면 앞에 이름). 남은 확인은 보이지 않는다(다른 PC가 세는 값) */
-function learnShown(rule: LearnRule | undefined, named: boolean): string {
+/**
+ * 학습이 메모에 쓰이는가(학습 탭 [켜짐/꺼짐]과 같은 값): 켜져 있고, 오늘을 주면 90일 쉬지 않은 것(claim-memo-tune AC-9406.4, 시안 notes 7).
+ * 오늘이 없으면 쉼을 보지 않는다(옛 부름 그대로)
+ */
+export const learnAwake = (rule: Pick<LearnRule, 'on' | 'made' | 'used'>, today?: string): boolean => rule.on && !(today && resting(rule, today))
+/** 학습·후보 한 칸의 앞 글: 할 일 · 조건 · 문장(시안 ?s=learn '바뀐 부분' 후보 줄과 같은 모양) */
+const ruleParts = (rule: LearnRule | LearnWait): string[] => [LEARN_KIND_LABELS[rule.kind] ?? rule.kind, learnWhenText(rule.when), rule.kind === 'remove' ? REMOVED_LINE : rule.to]
+/** 비교 표의 학습 한 칸: 할 일 · 조건 · 문장 · 켜짐/꺼짐(이름이 바뀌면 앞에 이름). 남은 확인·마지막 쓴 날·잇달아 고침은 보이지 않는다(청구 화면이 세는 값) */
+function learnShown(rule: LearnRule | undefined, named: boolean, today: string | undefined): string {
   if (!rule) return '(없음)'
-  const parts = [LEARN_KIND_LABELS[rule.kind] ?? rule.kind, learnWhenText(rule.when), rule.kind === 'remove' ? REMOVED_LINE : rule.to, rule.on ? '켜짐' : '꺼짐']
+  const parts = [...ruleParts(rule), learnAwake(rule, today) ? '켜짐' : '꺼짐']
   return (named ? [`이름 ${rule.name}`, ...parts] : parts).filter(Boolean).join(' · ')
 }
 /** 바뀐 학습마다 '학습: {이름}' 한 줄: 고친·더한 학습(고친 차례) 다음에 지운 학습. 보이는 글이 같으면 줄을 내지 않는다 */
-function learnRows(before: readonly LearnRule[], after: readonly LearnRule[]): PhraseDiffRow[] {
+function learnRows(before: readonly LearnRule[], after: readonly LearnRule[], today: string | undefined): PhraseDiffRow[] {
   const was = new Map(before.map((rule) => [rule.id, rule]))
   const now = new Set(after.map((rule) => rule.id))
   const row = (a: LearnRule | undefined, b: LearnRule | undefined): PhraseDiffRow[] => {
     const named = Boolean(a && b && a.name !== b.name)
-    const shown = { before: learnShown(a, named), after: learnShown(b, named) }
+    const shown = { before: learnShown(a, named, today), after: learnShown(b, named, today) }
     return shown.before === shown.after ? [] : [{ path: `learned.${(b ?? a)!.id}`, label: `학습: ${(b ?? a)!.name}`, ...shown }]
   }
   return [...after.flatMap((rule) => row(was.get(rule.id), rule)), ...before.filter((rule) => !now.has(rule.id)).flatMap((rule) => row(rule, undefined))]
 }
+/** 바뀐 후보마다 '후보: {이름}' 한 줄(AC-9403.8): 할 일 · 조건 · 문장(켜짐 없음)과 (없음). 더한 후보 다음에 지운 후보 */
+function waitRows(before: readonly LearnWait[], after: readonly LearnWait[]): PhraseDiffRow[] {
+  const was = new Map(before.map((wait) => [wait.id, wait]))
+  const now = new Set(after.map((wait) => wait.id))
+  const shown = (wait: LearnWait | undefined) => (wait ? ruleParts(wait).filter(Boolean).join(' · ') : '(없음)')
+  const row = (a: LearnWait | undefined, b: LearnWait | undefined): PhraseDiffRow[] => {
+    const text = { before: shown(a), after: shown(b) }
+    return text.before === text.after ? [] : [{ path: `learnWait.${(b ?? a)!.id}`, label: `후보: ${(b ?? a)!.name}`, ...text }]
+  }
+  return [...after.flatMap((wait) => row(was.get(wait.id), wait)), ...before.filter((wait) => !now.has(wait.id)).flatMap((wait) => row(wait, undefined))]
+}
+/** 레벨 글자 붙여 쓰기(TPL.levelTight, AC-9402.5): 칸이 없으면 끔 */
+const tightShown = (value: unknown) => (value === true ? '켬' : value === undefined || value === false ? '끔' : plainShown(value))
 
 const BY_REGION = (key: string) => `부위별 문구 · ${regionKo(key)}`
 const BY_PROC = (key: string) => `시술 이름별 문구 · ${key}`
 
-/** 비교 표 줄: 바뀐 칸마다 이름·전·후. 바뀐 것이 없으면 빈 목록이다 */
-export function saveDiffRows(before: Phrases, after: Phrases): PhraseDiffRow[] {
+/** 비교 표 줄: 바뀐 칸마다 이름·전·후. 바뀐 것이 없으면 빈 목록이다. 오늘(today)을 주면 학습의 켜짐/꺼짐에 90일 쉼을 본다(AC-9406.4) */
+export function saveDiffRows(before: Phrases, after: Phrases, today?: string): PhraseDiffRow[] {
   const out: PhraseDiffRow[] = []
   const done = new Set<string>()
   const once = (group: string, rows: () => PhraseDiffRow[]) => {
@@ -226,9 +249,12 @@ export function saveDiffRows(before: Phrases, after: Phrases): PhraseDiffRow[] {
     else if (path === 'TPL.fixedPhrases' || path.startsWith('TPL.fixedPhrases.')) once('fixed', () => (fixedShown(before.TPL) === fixedShown(after.TPL) ? [] : [{ path: 'TPL.fixedPhrases', label: '고정 멘트', before: fixedShown(before.TPL), after: fixedShown(after.TPL) }]))
     else if (path === 'TPL.byRegion' || path.startsWith('TPL.byRegion.')) once('byRegion', () => mapRows('TPL.byRegion', BY_REGION, before.TPL.byRegion, after.TPL.byRegion))
     else if (path === 'TPL.byProc' || path.startsWith('TPL.byProc.')) once('byProc', () => mapRows('TPL.byProc', BY_PROC, before.TPL.byProc, after.TPL.byProc))
-    else if (path === 'learned' || path.startsWith('learned.')) once('learned', () => learnRows(before.learned ?? [], after.learned ?? []))
-    else if (path === 'TPL.reasonPriority') {
-      const shown = { before: priorityShown(before.TPL.reasonPriority), after: priorityShown(after.TPL.reasonPriority) }
+    else if (path === 'learned' || path.startsWith('learned.')) once('learned', () => learnRows(before.learned ?? [], after.learned ?? [], today))
+    else if (path === 'learnWait' || path.startsWith('learnWait.')) once('learnWait', () => waitRows(before.learnWait ?? [], after.learnWait ?? []))
+    else if (path === 'TPL.reasonPriority' || path === 'TPL.levelTight') {
+      // 보이는 값이 같으면(값 없음 ↔ 처음 값) 줄을 내지 않는다
+      const show = path === 'TPL.levelTight' ? tightShown : priorityShown
+      const shown = { before: show(tplOf(before.TPL, path)), after: show(tplOf(after.TPL, path)) }
       if (shown.before !== shown.after) out.push({ ...row, ...shown })
     } else if (Object.hasOwn(ENGINE_DEFAULTS, path)) {
       const shown = (value: unknown) => (value === undefined ? `기본값: ${ENGINE_DEFAULTS[path]}` : plainShown(value))

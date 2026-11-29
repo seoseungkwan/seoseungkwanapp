@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LEARN_MAX, ourClinicPhrases, type LearnRule, type PhraseError, type Phrases } from '@/lib/precheck/memo'
+import { LEARN_MAX, ourClinicPhrases, type LearnRule, type LearnWait, type PhraseError, type Phrases } from '@/lib/precheck/memo'
 import { LearnTab } from './LearnTab'
 
 // 설정 › 병원 문구 › 학습 탭(claim-learn AC-9304.1~.3·AC-9306.2, 시안 ?s=list, notes '설정 › 병원 문구 › 학습 탭'). draft만 고친다(저장은 아래 [저장] → 바뀐 부분 표).
@@ -49,11 +49,13 @@ const RULES: LearnRule[] = [
 ]
 const withRules = (learned: LearnRule[] | undefined): Phrases => ({ ...ourClinicPhrases(), learned })
 
+/** 오늘(한국 날짜). 90일 쉼(claim-memo-tune AC-9406.4)을 셈하므로 시험은 날을 정해 준다 */
+const TODAY = '2026-11-29'
 let latest: Phrases
 function Harness({ start = withRules(RULES), errors = [], flashId, limit }: { start?: Phrases; errors?: PhraseError[]; flashId?: string | null; limit?: boolean }) {
   const [draft, setDraft] = useState(start)
   latest = draft
-  return <LearnTab draft={draft} errors={errors} onChange={setDraft} flashId={flashId} limit={limit} />
+  return <LearnTab draft={draft} errors={errors} onChange={setDraft} flashId={flashId} limit={limit} today={TODAY} />
 }
 const table = () => screen.getByRole('table', { name: '학습 목록' })
 const bodyRows = () => within(table()).getAllByRole('row').slice(1)
@@ -70,13 +72,13 @@ afterEach(() => {
 })
 
 describe('AC-9304.1 학습 목록', () => {
-  it('AC-9304.1: 표 머리는 이름·할 일·조건·문장·남은 확인·만든 날이고, 학습마다 그 값과 [켜짐/꺼짐]·[고치기]·[지우기]가 있다', () => {
+  it('AC-9304.1·AC-9406.5: 표 머리는 이름·할 일·조건·문장·남은 확인·만든 날·마지막 쓴 날이고, 학습마다 그 값과 [켜짐/꺼짐]·[고치기]·[지우기]가 있다', () => {
     render(<Harness />)
     expect(
       within(table())
         .getAllByRole('columnheader')
         .map((th) => th.textContent),
-    ).toEqual(['이름', '할 일', '조건', '문장', '남은 확인', '만든 날', ''])
+    ).toEqual(['이름', '할 일', '조건', '문장', '남은 확인', '만든 날', '마지막 쓴 날', ''])
     const [first, second, third] = bodyRows()
     expect(cells(first).slice(0, 6)).toEqual(['LA358 · 허리', '줄 바꿈', '처방 LA358 · 부위 허리', '{좌우} {레벨} 내측지 신경차단술(MBB) 시행, C-arm 유도 하', '2', '11/28'])
     expect(cells(second).slice(0, 6)).toEqual(['LA358 · 허리', '줄 더함', '처방 LA358 · 부위 허리', '시술 후 30분 관찰함', '0', '11/28'])
@@ -200,5 +202,162 @@ describe('AC-9306.2 주소로 학습 열기', () => {
   it('AC-9306.2: 없는 학습 번호면 내려가지 않는다', () => {
     render(<Harness flashId="l9999ffff" />)
     expect(scrolled).not.toHaveBeenCalled()
+  })
+})
+
+// ── claim-memo-tune TASK-6: 마지막 쓴 날·꺼진 까닭·다시 켜기·후보 묶음(requirements.md '화면 글', 시안 ?s=learn). 값은 지어낸 값이다 ─────────────
+
+const LINE_WHEN = (codes: string[], regions: string[]) => ({ codes, regions, chartWords: [], withCodes: [], doctors: [], line: true as const })
+/** 쓰인 학습: 마지막 쓴 날 11/27 */
+const USED: LearnRule = { ...RULES[0], id: 'l0000aaa1', to: 'MBB {레벨} {좌우} (C-arm guide)', when: LINE_WHEN(['LA358'], ['lumbar']), left: 1, made: '2026-11-12', used: '2026-11-27' }
+/** 두 번 잇달아 고쳐져 꺼진 학습 */
+const EDITED_OFF: LearnRule = { ...RULES[0], id: 'l0000aaa2', name: 'KK062 · 손목', to: '{좌우} {부위} 건초내주사 시행 (US guide)', when: LINE_WHEN(['KK062'], ['wrist']), on: false, off: 'edited', left: 0, made: '2026-10-20', used: '2026-11-20' }
+/** 90일 넘게 안 쓰인 학습(만든 날 8/14, 쓴 날 없음): 저장된 켜짐 값은 참이다 */
+const RESTING: LearnRule = { ...RULES[1], id: 'l0000aaa3', name: 'LA247 · 어깨', to: '시술 후 20분 관찰함', when: LINE_WHEN(['LA247'], ['shoulder']), on: true, left: 0, made: '2026-08-14' }
+/** 쓴 날이 꼭 90일 전(쉼 아님) */
+const NINETY: LearnRule = { ...RULES[0], id: 'l0000aaa4', name: 'KK090 · 무릎', on: true, left: 0, made: '2026-08-01', used: '2026-08-31' }
+const TUNE_RULES = [USED, EDITED_OFF, RESTING, NINETY]
+const WAITS: LearnWait[] = [
+  { id: 'w0000aaa1', name: 'KK090 · 어깨', kind: 'replace', from: 'IA inject of joint- {좌우} {부위}', to: 'IA inject of joint - {좌우} {부위} (US guide)', after: '', when: LINE_WHEN(['KK090'], ['shoulder']), made: '2026-11-26' },
+  { id: 'w0000aaa2', name: 'LA358 · 목', kind: 'add', from: '', to: '시술 후 30분 관찰함', after: 'MBB {레벨} {좌우}', when: LINE_WHEN(['LA358'], ['cervical']), made: '2026-11-24' },
+  { id: 'w0000aaa3', name: 'KK062 · 손', kind: 'remove', from: '{좌우} hand 건초내주사 시행', to: '', after: '', when: LINE_WHEN(['KK062'], ['hand']), made: '2026-11-18' },
+]
+const withTune = (learned: LearnRule[] | undefined, learnWait?: LearnWait[]): Phrases => ({ ...ourClinicPhrases(), learned, ...(learnWait ? { learnWait } : {}) })
+const switchOf = (n: number) => screen.getByRole('switch', { name: `학습 ${n} 켜기` })
+const OFF_EDITED_TEXT = '두 번 잇달아 고쳐져 꺼졌어요'
+const OFF_RESTING_TEXT = '90일 동안 쓰이지 않아 꺼졌어요'
+const WAIT_TITLE = (n: number) => `한 번 더 보면 학습할 고침 (${n})`
+const WAIT_HELP = '다른 진료에서 똑같이 한 번 더 고치면 학습이 돼요. 쓰지 않을 것은 지워 주세요.'
+const waitTable = () => screen.getByRole('table', { name: '한 번 더 보면 학습할 고침' })
+
+describe('AC-9406.5 마지막 쓴 날·꺼진 까닭', () => {
+  it("AC-9406.5: '마지막 쓴 날' 칸은 쓴 날을 M/d로, 쓴 날이 없으면 '—'로 보인다", () => {
+    render(<Harness start={withTune([USED, RULES[0]])} />)
+    const [used, never] = bodyRows()
+    expect(cells(used).slice(0, 7)).toEqual(['LA358 · 허리', '줄 바꿈', '처방 LA358 · 부위 허리', 'MBB {레벨} {좌우} (C-arm guide)', '1', '11/12', '11/27'])
+    expect(cells(never)[6]).toBe('—')
+  })
+
+  it("AC-9406.5: 두 번 잇달아 고쳐져 꺼진 학습은 [꺼짐] 아래에 '두 번 잇달아 고쳐져 꺼졌어요'가 있다", () => {
+    render(<Harness start={withTune(TUNE_RULES)} />)
+    expect(switchOf(2).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(2).textContent).toBe('꺼짐')
+    expect(within(bodyRows()[1]).getByText(OFF_EDITED_TEXT)).toBeTruthy()
+    expect(within(bodyRows()[0]).queryByText(OFF_EDITED_TEXT)).toBeNull()
+    expect(within(bodyRows()[0]).queryByText(OFF_RESTING_TEXT)).toBeNull()
+  })
+
+  it("AC-9406.4: 마지막 쓴 날(없으면 만든 날)이 오늘보다 90일 넘게 전이면 저장된 켜짐과 상관없이 [꺼짐]이고 '90일 동안 쓰이지 않아 꺼졌어요'가 있다. 꼭 90일이면 켜짐이다", () => {
+    render(<Harness start={withTune(TUNE_RULES)} />)
+    expect(switchOf(3).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(3).textContent).toBe('꺼짐')
+    expect(within(bodyRows()[2]).getByText(OFF_RESTING_TEXT)).toBeTruthy()
+    expect(cells(bodyRows()[2])[6]).toBe('—')
+    expect(switchOf(4).getAttribute('aria-checked')).toBe('true')
+    expect(within(bodyRows()[3]).queryByText(OFF_RESTING_TEXT)).toBeNull()
+  })
+
+  it('AC-9406.5: 사람이 끈 학습(꺼진 까닭 없음)은 까닭 글이 없다', () => {
+    render(<Harness />)
+    expect(switchOf(3).textContent).toBe('꺼짐')
+    expect(screen.queryByText(OFF_EDITED_TEXT)).toBeNull()
+    expect(screen.queryByText(OFF_RESTING_TEXT)).toBeNull()
+  })
+
+  it('AC-9406.5: 꺼진 학습의 [꺼짐]을 누르면 켜고, 꺼진 까닭·잇달아 고침을 지우고, 마지막 쓴 날이 오늘이 된다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withTune([USED, { ...EDITED_OFF, miss: 1 }])} />)
+    await user.click(switchOf(2))
+    const rule = latest.learned?.[1]
+    const expected: LearnRule = { ...EDITED_OFF, on: true, used: TODAY }
+    delete expected.off
+    expect(rule).toEqual(expected)
+    expect(Object.hasOwn(rule!, 'off')).toBe(false)
+    expect(Object.hasOwn(rule!, 'miss')).toBe(false)
+    expect(switchOf(2).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByText(OFF_EDITED_TEXT)).toBeNull()
+    expect(cells(bodyRows()[1])[6]).toBe('11/29')
+    expect(latest.learned?.[0]).toEqual(USED)
+  })
+
+  it('AC-9406.4·AC-9406.5: 90일 쉰 학습의 [꺼짐]을 누르면 마지막 쓴 날이 오늘이 되어 다시 켜진다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withTune(TUNE_RULES)} />)
+    await user.click(switchOf(3))
+    expect(latest.learned?.[2]).toEqual({ ...RESTING, on: true, used: TODAY })
+    expect(switchOf(3).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByText(OFF_RESTING_TEXT)).toBeNull()
+  })
+
+  it('AC-9406.5: 켜진 학습의 [켜짐]을 누르면 켜짐만 끄고 마지막 쓴 날·잇달아 고침은 그대로다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withTune([{ ...USED, miss: 1 }])} />)
+    await user.click(switchOf(1))
+    expect(latest.learned).toEqual([{ ...USED, miss: 1, on: false }])
+    expect(screen.queryByText(OFF_EDITED_TEXT)).toBeNull()
+  })
+
+  it('AC-9414.4: 새 칸(used·miss·off·when.line)이 없는 옛 학습은 지금처럼 켜짐이고 마지막 쓴 날은 —다', () => {
+    render(<Harness start={withTune([RULES[0]])} />)
+    expect(switchOf(1).getAttribute('aria-checked')).toBe('true')
+    expect(cells(bodyRows()[0])[6]).toBe('—')
+    expect(screen.queryByText(OFF_RESTING_TEXT)).toBeNull()
+  })
+})
+
+describe("AC-9403.8 '후보' 묶음", () => {
+  it("AC-9403.8: 후보가 있으면 학습 표 아래에 '한 번 더 보면 학습할 고침 (n)' 묶음(설명·이름·할 일·문장·처음 본 날·[지우기])이 있다", () => {
+    render(<Harness start={withTune(TUNE_RULES, WAITS)} />)
+    const title = screen.getByRole('heading', { name: WAIT_TITLE(3) })
+    expect(title.tagName).toBe('H3')
+    expect(screen.getByText(WAIT_HELP)).toBeTruthy()
+    expect(table().compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      within(waitTable())
+        .getAllByRole('columnheader')
+        .map((th) => th.textContent),
+    ).toEqual(['이름', '할 일', '문장', '처음 본 날', ''])
+    const rows = within(waitTable()).getAllByRole('row').slice(1)
+    expect(rows.map(cells)).toEqual([
+      ['KK090 · 어깨', '줄 바꿈', 'IA inject of joint - {좌우} {부위} (US guide)', '11/26', '지우기'],
+      ['LA358 · 목', '줄 더함', '시술 후 30분 관찰함', '11/24', '지우기'],
+      ['KK062 · 손', '줄 뺌', '(빼는 줄)', '11/18', '지우기'],
+    ])
+    rows.forEach((row, index) => expect(within(row).getByRole('button', { name: `후보 ${index + 1} 지우기` }).textContent).toBe('지우기'))
+  })
+
+  it('AC-9403.8: 후보 [지우기]는 묻지 않고 draft에서 그 후보만 빼고, 다 지우면 묶음이 없어진다', async () => {
+    const user = userEvent.setup()
+    render(<Harness start={withTune(TUNE_RULES, WAITS)} />)
+    await user.click(screen.getByRole('button', { name: '후보 2 지우기' }))
+    expect(screen.queryByText(/지울까요\?/)).toBeNull()
+    expect(latest.learnWait?.map((wait) => wait.id)).toEqual(['w0000aaa1', 'w0000aaa3'])
+    expect(latest.learned).toEqual(TUNE_RULES)
+    expect(screen.getByRole('heading', { name: WAIT_TITLE(2) })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '후보 2 지우기' }))
+    await user.click(screen.getByRole('button', { name: '후보 1 지우기' }))
+    expect(latest.learnWait).toEqual([])
+    expect(screen.queryByRole('heading', { name: /한 번 더 보면 학습할 고침/ })).toBeNull()
+    expect(screen.queryByRole('table', { name: '한 번 더 보면 학습할 고침' })).toBeNull()
+  })
+
+  it('AC-9403.8: 후보가 없으면(칸 없음·빈 목록) 묶음이 없다', () => {
+    render(<Harness start={withTune(TUNE_RULES)} />)
+    expect(screen.queryByText(WAIT_HELP)).toBeNull()
+    cleanup()
+    render(<Harness start={withTune(TUNE_RULES, [])} />)
+    expect(screen.queryByRole('heading', { name: /한 번 더 보면 학습할 고침/ })).toBeNull()
+  })
+
+  it("AC-9403.8: 학습이 없어도 후보가 있으면 '학습 없음' 글 아래에 후보 묶음이 있다", () => {
+    render(<Harness start={withTune(undefined, WAITS.slice(0, 1))} />)
+    expect(screen.getByText('아직 학습이 없어요. 청구 메모를 고쳐 저장하면 저절로 학습해요. 청구 화면에서 [처음 학습]을 해 보세요.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: WAIT_TITLE(1) })).toBeTruthy()
+  })
+
+  it('AC-9403.8: 검사에서 틀린 후보 칸은 그 후보 줄에 까닭이 보인다', () => {
+    render(<Harness start={withTune(TUNE_RULES, WAITS)} errors={[{ path: 'learnWait.1.name', message: '학습 이름은 1~40자로 적어 주세요.' }]} />)
+    const rows = within(waitTable()).getAllByRole('row').slice(1)
+    expect(within(rows[1]).getByText('학습 이름은 1~40자로 적어 주세요.')).toBeTruthy()
   })
 })

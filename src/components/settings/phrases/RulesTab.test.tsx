@@ -97,3 +97,41 @@ describe('AC-3007.2 표기 규칙', () => {
     expect(screen.getByText('켜기·끄기 값을 확인해 주세요.')).toBeTruthy()
   })
 })
+
+// ── claim-memo-tune TASK-6: 레벨 글자 붙여 쓰기 칸(requirements.md '화면 글', 시안 ?s=rules) ─────────────
+describe('AC-9402.5 레벨 글자 붙여 쓰기 칸', () => {
+  const LEVEL_TIGHT = '레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)'
+
+  it("AC-9402.5: 켜고 끄기 묶음 맨 끝에 '레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)' 칸이 있고, 칸이 없으면 꺼짐이며 풀이 글이 없다", () => {
+    render(<Harness />)
+    const boxes = within(screen.getByRole('group', { name: '켜고 끄기' })).getAllByRole('checkbox')
+    const box = boxes.at(-1) as HTMLInputElement
+    expect(box).toBe(screen.getByRole('checkbox', { name: LEVEL_TIGHT }))
+    expect(Object.hasOwn(ourClinicPhrases().TPL, 'levelTight')).toBe(false)
+    expect(box.checked).toBe(false)
+    expect(box.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('AC-9402.5: 누르면 TPL.levelTight를 켜고, 다시 누르면 끈다', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    const box = screen.getByRole('checkbox', { name: LEVEL_TIGHT }) as HTMLInputElement
+    await user.click(box)
+    expect(latest.TPL.levelTight).toBe(true)
+    expect(box.checked).toBe(true)
+    await user.click(box)
+    expect(latest.TPL.levelTight).toBe(false)
+    expect(box.checked).toBe(false)
+  })
+
+  it('AC-9402.5: TPL.levelTight가 켜져 있으면 켜진 칸으로 보이고, 틀린 값이면 그 칸 아래 글이 보인다', () => {
+    const on = ourClinicPhrases()
+    on.TPL.levelTight = true
+    render(<Harness start={on} />)
+    expect((screen.getByRole('checkbox', { name: LEVEL_TIGHT }) as HTMLInputElement).checked).toBe(true)
+    cleanup()
+    render(<RulesTab draft={ourClinicPhrases()} errors={[{ path: 'TPL.levelTight', message: '켜기·끄기 값을 확인해 주세요.' }]} onChange={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: LEVEL_TIGHT }).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByText('켜기·끄기 값을 확인해 주세요.')).toBeTruthy()
+  })
+})

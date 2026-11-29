@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
-import { neutralPhrases, ourClinicPhrases, type LearnRule } from '@/lib/precheck/memo'
+import { neutralPhrases, ourClinicPhrases, type LearnRule, type LearnWait } from '@/lib/precheck/memo'
 import type { DayPayload } from '@/types/payload'
 import { HospitalPhrases } from './HospitalPhrases'
 
@@ -644,7 +644,8 @@ const RULE: LearnRule = {
   when: { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] },
   on: true,
   left: 2,
-  made: '2026-11-28',
+  // 90일 쉼(claim-memo-tune AC-9406.4)을 셈하므로 만든 날은 오늘에 맞춘다(시험을 돌리는 날과 상관없이 쉬지 않는다)
+  made: addDays(todayInKorea(), -1),
 }
 const ADDED: LearnRule = { ...RULE, id: 'l0000abce', kind: 'add', from: '', to: '시술 후 30분 관찰함', after: '{좌우} {레벨} MBB 시행 (C-arm guide 하에)', left: 0 }
 /** 그사이 다른 PC가 더한 학습 */
@@ -807,5 +808,146 @@ describe('AC-9306.2 주소로 탭·칸 열기', () => {
     await screen.findByRole('tablist', { name: '병원 문구 묶음' })
     expect(selected('기본')).toBe(true)
     expect(scrolled).not.toHaveBeenCalled()
+  })
+})
+
+// ── claim-memo-tune TASK-6: 학습 탭 다시 켜기·후보 묶음·레벨 글자 붙여 쓰기 칸 저장(design.md 7-2절, 시안 ?s=learn·rules). 값은 지어낸 값이다 ─────────────
+describe('claim-memo-tune 학습 탭 저장', () => {
+  const TODAY = todayInKorea()
+  const LINE = (codes: string[], regions: string[]) => ({ codes, regions, chartWords: [], withCodes: [], doctors: [], line: true as const })
+  /** 두 번 잇달아 고쳐져 꺼진 학습 */
+  const OFF: LearnRule = { ...RULE, id: 'l0000aaa2', name: 'KK062 · 손목', to: '{좌우} {부위} 건초내주사 시행 (US guide)', when: LINE(['KK062'], ['wrist']), on: false, off: 'edited', left: 0, made: addDays(TODAY, -40), used: addDays(TODAY, -9) }
+  /** 켜져 있고 잇달아 고침 1인 학습 */
+  const ON: LearnRule = { ...RULE, id: 'l0000aaa1', when: LINE(['LA358'], ['lumbar']), left: 2, made: addDays(TODAY, -17), used: addDays(TODAY, -2), miss: 1 }
+  /** 마지막 쓴 날이 100일 전이라 쉬는 학습(저장된 켜짐은 참) */
+  const RESTING: LearnRule = { ...RULE, id: 'l0000aaa3', name: 'LA247 · 어깨', kind: 'add', from: '', to: '시술 후 20분 관찰함', after: '{좌우} shoulder SSNB', when: LINE(['LA247'], ['shoulder']), left: 0, made: addDays(TODAY, -120), used: addDays(TODAY, -100) }
+  const WAIT_A: LearnWait = { id: 'w0000aaa1', name: 'KK090 · 어깨', kind: 'replace', from: 'IA inject of joint- {좌우} {부위}', to: 'IA inject of joint - {좌우} {부위} (US guide)', after: '', when: LINE(['KK090'], ['shoulder']), made: addDays(TODAY, -3) }
+  const WAIT_B: LearnWait = { id: 'w0000aaa2', name: 'LA358 · 목', kind: 'add', from: '', to: '시술 후 30분 관찰함', after: 'MBB {레벨} {좌우}', when: LINE(['LA358'], ['cervical']), made: addDays(TODAY, -5) }
+  /** 그사이 다른 PC가 더한 후보 */
+  const WAIT_OTHER: LearnWait = { ...WAIT_A, id: 'w0000aaa3', name: 'KK062 · 손', when: LINE(['KK062'], ['hand']), made: TODAY }
+  const phrasesWith = (learned: LearnRule[], learnWait?: LearnWait[]) => ({ ...withLearned(learned), ...(learnWait ? { learnWait } : {}) })
+  const diffCells = (diff: HTMLElement) => within(within(diff).getByRole('table')).getAllByRole('row').map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent))
+  const savedLearned = () => savedPhrases().learned ?? []
+
+  it('AC-9406.5: 꺼진 학습을 [꺼짐]으로 켜고 [저장]하면 꺼짐 → 켜짐 줄이 보이고, 꺼진 까닭·잇달아 고침을 지우고 마지막 쓴 날이 오늘로 저장된다(남은 확인은 그때 서버 값)', async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: phrasesWith([OFF, ON]), dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    expect(screen.getByText('두 번 잇달아 고쳐져 꺼졌어요')).toBeTruthy()
+    await user.click(screen.getByRole('switch', { name: '학습 1 켜기' }))
+    expect(screen.queryByText('두 번 잇달아 고쳐져 꺼졌어요')).toBeNull()
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([
+      [],
+      ['학습: KK062 · 손목', '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 꺼짐', '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 켜짐'],
+    ])
+    db.row = { phrases: phrasesWith([{ ...OFF, left: 1 }, ON]), dx_links: [] }
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    const [saved, kept] = savedLearned()
+    const expected: LearnRule = { ...OFF, on: true, used: TODAY, left: 1 }
+    delete expected.off
+    expect(saved).toEqual(expected)
+    expect(Object.hasOwn(saved, 'off')).toBe(false)
+    expect(Object.hasOwn(saved, 'miss')).toBe(false)
+    expect(kept).toEqual(ON)
+  })
+
+  it('AC-9406.4·AC-9406.5: 90일 쉰 학습은 꺼짐과 90일 까닭이 보이고, [꺼짐]으로 켜고 [저장]하면 바뀐 것으로 보여 마지막 쓴 날 오늘로 저장된다', async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: phrasesWith([RESTING]), dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    const toggle = screen.getByRole('switch', { name: '학습 1 켜기' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('90일 동안 쓰이지 않아 꺼졌어요')).toBeTruthy()
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)[1]).toEqual(['학습: LA247 · 어깨', '줄 더함 · 처방 LA247 · 부위 어깨 · 시술 후 20분 관찰함 · 꺼짐', '줄 더함 · 처방 LA247 · 부위 어깨 · 시술 후 20분 관찰함 · 켜짐'])
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedLearned()).toEqual([{ ...RESTING, used: TODAY }])
+  })
+
+  it('design 7-2: 켜진 학습을 끄거나 고쳐 저장해도 남은 확인·마지막 쓴 날·잇달아 고침은 그때 서버 값(청구 화면이 셈)이다', async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: phrasesWith([ON]), dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    await user.click(screen.getByRole('switch', { name: '학습 1 켜기' }))
+    const server: LearnRule = { ...ON, left: 1, used: TODAY }
+    delete server.miss
+    db.row = { phrases: phrasesWith([server]), dx_links: [] }
+    await saveAndConfirm(user)
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    const [saved] = savedLearned()
+    expect(saved).toEqual({ ...server, on: false })
+    expect(Object.hasOwn(saved, 'miss')).toBe(false)
+  })
+
+  it("AC-9403.8: 후보 [지우기] 뒤 [저장]하면 '후보: {이름}' 줄이 보이고 그 후보만 지워진다(그사이 다른 PC가 더한 후보는 남는다)", async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: phrasesWith([ON], [WAIT_A, WAIT_B]), dx_links: [] }
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await openTab(user, '학습')
+    expect(screen.getByRole('heading', { name: '한 번 더 보면 학습할 고침 (2)' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '후보 2 지우기' }))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(diffCells(diff)).toEqual([[], ['후보: LA358 · 목', '줄 더함 · 처방 LA358 · 부위 목 · 시술 후 30분 관찰함', '(없음)']])
+    db.row = { phrases: phrasesWith([ON], [WAIT_A, WAIT_B, WAIT_OTHER]), dx_links: [] }
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().learnWait).toEqual([WAIT_A, WAIT_OTHER])
+    expect(savedLearned()).toEqual([ON])
+    await waitFor(() => expect(screen.getByRole('heading', { name: '한 번 더 보면 학습할 고침 (2)' })).toBeTruthy())
+    expect(screen.getByText('KK062 · 손')).toBeTruthy()
+  })
+
+  it('AC-9403.8: 후보를 고치지 않고 다른 칸만 저장하면 그사이 다른 PC가 더하거나 지운 후보가 그대로 남는다', async () => {
+    const user = userEvent.setup()
+    db.row = { phrases: phrasesWith([ON], [WAIT_A, WAIT_B]), dx_links: [] }
+    render(<HospitalPhrases />)
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    db.row = { phrases: phrasesWith([ON], [WAIT_B, WAIT_OTHER]), dx_links: [] }
+    await user.clear(mark)
+    await user.type(mark, '★')
+    await saveAndConfirm(user)
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().learnWait).toEqual([WAIT_B, WAIT_OTHER])
+  })
+
+  it("AC-9402.5: 표기 규칙에서 '레벨 글자를 숫자에 붙여 쓰기'를 켜고 [저장]하면 바뀐 부분 표에 '레벨 글자 붙여 쓰기 끔 켬' 줄이 보이고 TPL.levelTight로 저장된다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    await user.click(screen.getByRole('checkbox', { name: '레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)' }))
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(within(diff).getByRole('row', { name: '레벨 글자 붙여 쓰기 끔 켬' })).toBeTruthy()
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(savedPhrases().TPL.levelTight).toBe(true)
+  })
+
+  it("AC-9402.5: 켰다가 다시 끄면(칸 없음 = 끔) '바뀐 것이 없어요'이고 쓰지 않는다", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '표기 규칙')
+    const box = screen.getByRole('checkbox', { name: '레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)' })
+    await user.click(box)
+    await user.click(box)
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
+    expect(db.upserts).toEqual([])
   })
 })

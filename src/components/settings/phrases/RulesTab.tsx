@@ -7,6 +7,7 @@ import { CheckField, ErrorList, errorOf, errorsUnder, Group, SelectField, TextFi
 
 // '표기 규칙' 묶음(memo-settings AC-3007.2, 시안 #rules): 좌우 기본 표기·앞 좌우 적용·켜고 끄기(원본 칸 + memoRules 두 칸)·코드별 좌우·부위 영어 표기 12칸·표기 바꾸기.
 // 켜기 칸의 처음 값은 지금 엔진 동작이다(splitCpb·splitSnb·kneeSetSkipIa는 칸이 없으면 켬, memoRules 두 칸은 없으면 끔)
+// 켜고 끄기 맨 끝 '레벨 글자를 숫자에 붙여 쓰기'(TPL.levelTight, claim-memo-tune AC-9402.5, 시안 ?s=rules)는 칸이 없으면 끔이고 풀이 글이 없다
 
 const SIDE_MODES = [
   { value: 'quantity', label: '총투여량 1.5 이상만 both' },
@@ -153,6 +154,7 @@ export function RulesTab({ draft, errors, onChange }: TabProps) {
           error={errorOf(errors, 'memoRules.iaSide')}
           onChange={(on) => onChange(withRule(draft, 'iaSide', on))}
         />
+        <CheckField label="레벨 글자를 숫자에 붙여 쓰기 (L 4,5 → L4,5)" checked={T.levelTight === true} error={errorOf(errors, 'TPL.levelTight')} onChange={(on) => onChange(withTpl(draft, 'levelTight', on))} />
         <ErrorList errors={errors.filter((error) => error.path === 'memoRules' || error.path === 'memoRules.singleOwnerDrug')} />
       </Group>
       <SideByCode draft={draft} errors={errors} onChange={onChange} />

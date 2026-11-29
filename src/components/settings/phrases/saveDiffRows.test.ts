@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ourClinicPhrases, TS_WORDS_FALLBACK, type LearnRule, type Phrases } from '@/lib/precheck/memo'
+import { ourClinicPhrases, TS_WORDS_FALLBACK, type LearnRule, type LearnWait, type Phrases } from '@/lib/precheck/memo'
 import { saveDiffRows } from './saveDiffRows'
 
 // 저장 전 비교 표의 줄(memo-settings AC-3007.5, clinic-profile AC-6608.5·AC-6612.1·AC-6613.3). diffPhrases 위에 코드 칸·시술별 약·부위 칸·약 역할을 쉬운 이름표로 바꾼다(AC-3006.2: 골든이 diffPhrases의 코드 칸 이름표를 원본 그대로 보므로 화면에서 바꾼다)
@@ -175,5 +175,90 @@ describe('AC-9304.2 학습 줄', () => {
 describe('AC-9308.4 건초 말 줄', () => {
   it("AC-9308.4: '건초내주사로 알아볼 차트 말'은 비우면 지금 말(기본값)을 쓴다고 보인다", () => {
     expect(rowsOf((p) => (p.TPL.tsWords = `${TS_WORDS_FALLBACK}, TSI`))).toEqual([{ label: '건초내주사로 알아볼 차트 말', before: `기본값: ${TS_WORDS_FALLBACK}`, after: `${TS_WORDS_FALLBACK}, TSI` }])
+  })
+})
+
+// ── claim-memo-tune TASK-6: 레벨 글자 붙여 쓰기·후보·다시 켠 학습 줄(requirements.md '화면 글', 시안 ?s=learn·rules) ─────────────
+describe('AC-9402.5 레벨 글자 붙여 쓰기 줄', () => {
+  it("AC-9402.5: TPL.levelTight를 켜면 '레벨 글자 붙여 쓰기' 줄이 끔 → 켬이다(칸 없음 = 끔)", () => {
+    expect(rowsOf((p) => (p.TPL.levelTight = true))).toEqual([{ label: '레벨 글자 붙여 쓰기', before: '끔', after: '켬' }])
+    const on = changed((p) => (p.TPL.levelTight = true))
+    expect(saveDiffRows(on, our()).map(({ label, before, after }) => ({ label, before, after }))).toEqual([{ label: '레벨 글자 붙여 쓰기', before: '켬', after: '끔' }])
+    expect(saveDiffRows(on, changed((p) => (p.TPL.levelTight = false))).map(({ label, before, after }) => ({ label, before, after }))).toEqual([{ label: '레벨 글자 붙여 쓰기', before: '켬', after: '끔' }])
+  })
+
+  it('AC-9402.5: 칸 없음과 끔은 같은 끔이라 줄이 없다', () => {
+    expect(rowsOf((p) => (p.TPL.levelTight = false))).toEqual([])
+  })
+})
+
+describe("AC-9403.8 후보 줄 '후보: {이름}'", () => {
+  const WHEN = (codes: string[], regions: string[]) => ({ codes, regions, chartWords: [], withCodes: [], doctors: [], line: true as const })
+  const WAITS: LearnWait[] = [
+    { id: 'w0000aaa1', name: 'KK090 · 어깨', kind: 'replace', from: 'IA inject of joint- {좌우} {부위}', to: 'IA inject of joint - {좌우} {부위} (US guide)', after: '', when: WHEN(['KK090'], ['shoulder']), made: '2026-11-26' },
+    { id: 'w0000aaa2', name: 'LA358 · 목', kind: 'add', from: '', to: '시술 후 30분 관찰함', after: 'MBB {레벨} {좌우}', when: WHEN(['LA358'], ['cervical']), made: '2026-11-24' },
+    { id: 'w0000aaa3', name: 'KK062 · 손', kind: 'remove', from: '{좌우} hand 건초내주사 시행', to: '', after: '', when: WHEN(['KK062'], ['hand']), made: '2026-11-18' },
+  ]
+  const rows = (before: LearnWait[] | undefined, after: LearnWait[] | undefined) =>
+    saveDiffRows({ ...our(), ...(before ? { learnWait: before } : {}) }, { ...our(), ...(after ? { learnWait: after } : {}) }).map(({ label, before, after }) => ({ label, before, after }))
+
+  it("AC-9403.8: 지운 후보는 '후보: {이름}' 줄로 할 일 · 조건 · 문장(켜짐 없음)과 (없음)을 견준다", () => {
+    expect(rows(WAITS, [WAITS[1]])).toEqual([
+      { label: '후보: KK090 · 어깨', before: '줄 바꿈 · 처방 KK090 · 부위 어깨 · IA inject of joint - {좌우} {부위} (US guide)', after: '(없음)' },
+      { label: '후보: KK062 · 손', before: '줄 뺌 · 처방 KK062 · 부위 손 · (빼는 줄)', after: '(없음)' },
+    ])
+    expect(rows(WAITS, [])).toEqual([
+      { label: '후보: KK090 · 어깨', before: '줄 바꿈 · 처방 KK090 · 부위 어깨 · IA inject of joint - {좌우} {부위} (US guide)', after: '(없음)' },
+      { label: '후보: LA358 · 목', before: '줄 더함 · 처방 LA358 · 부위 목 · 시술 후 30분 관찰함', after: '(없음)' },
+      { label: '후보: KK062 · 손', before: '줄 뺌 · 처방 KK062 · 부위 손 · (빼는 줄)', after: '(없음)' },
+    ])
+  })
+
+  it('AC-9403.8: 더한 후보는 (없음)에서 견주고, 후보가 그대로거나 칸 없음 ↔ 빈 목록이면 줄이 없다', () => {
+    expect(rows(undefined, [WAITS[1]])).toEqual([{ label: '후보: LA358 · 목', before: '(없음)', after: '줄 더함 · 처방 LA358 · 부위 목 · 시술 후 30분 관찰함' }])
+    expect(rows(WAITS, WAITS)).toEqual([])
+    expect(rows(undefined, [])).toEqual([])
+  })
+})
+
+describe('AC-9406.4·AC-9406.5 다시 켠 학습 줄', () => {
+  const TODAY = '2026-11-29'
+  const BASE: LearnRule = {
+    id: 'l0000aaa2',
+    name: 'KK062 · 손목',
+    kind: 'replace',
+    from: '{좌우} {부위} 건초내주사 시행',
+    to: '{좌우} {부위} 건초내주사 시행 (US guide)',
+    after: '',
+    when: { codes: ['KK062'], regions: ['wrist'], chartWords: [], withCodes: [], doctors: [], line: true },
+    on: false,
+    off: 'edited',
+    left: 0,
+    made: '2026-10-20',
+    used: '2026-11-20',
+  }
+  const reOn: LearnRule = { ...BASE, on: true, used: TODAY }
+  delete reOn.off
+  const RESTING: LearnRule = { ...BASE, id: 'l0000aaa3', name: 'LA247 · 어깨', on: true, made: '2026-08-14' }
+  delete RESTING.off
+  delete RESTING.used
+  const rows = (before: LearnRule[], after: LearnRule[], today?: string) => saveDiffRows({ ...our(), learned: before }, { ...our(), learned: after }, today).map(({ label, before, after }) => ({ label, before, after }))
+
+  it("AC-9406.5: 꺼진 학습을 다시 켜면 '학습: {이름}' 줄이 꺼짐 → 켜짐이다(꺼진 까닭·마지막 쓴 날은 글에 없다)", () => {
+    expect(rows([BASE], [reOn], TODAY)).toEqual([
+      { label: '학습: KK062 · 손목', before: '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 꺼짐', after: '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 켜짐' },
+    ])
+  })
+
+  it('AC-9406.5: 마지막 쓴 날·잇달아 고침만 바뀌면(청구 화면이 셈) 줄이 없다', () => {
+    expect(rows([{ ...reOn, used: '2026-11-01' }], [{ ...reOn, miss: 1 }], TODAY)).toEqual([])
+  })
+
+  it('AC-9406.4: 오늘을 주면 90일 쉰 학습은 꺼짐으로 보여, 다시 켜 마지막 쓴 날이 오늘이 되면 꺼짐 → 켜짐 줄이 있다. 오늘이 없으면 쉼을 보지 않는다', () => {
+    const awake = { ...RESTING, used: TODAY }
+    expect(rows([RESTING], [awake], TODAY)).toEqual([
+      { label: '학습: LA247 · 어깨', before: '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 꺼짐', after: '줄 바꿈 · 처방 KK062 · 부위 손목 · {좌우} {부위} 건초내주사 시행 (US guide) · 켜짐' },
+    ])
+    expect(rows([RESTING], [awake])).toEqual([])
   })
 })
