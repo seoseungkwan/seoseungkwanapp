@@ -6,7 +6,7 @@ import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, r
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
-import { autoLearn, HOLE, holeCount, keptLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
+import { autoLearn, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
@@ -18,7 +18,7 @@ import type { Outcome } from '@/types/parse'
 import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import { createAssembler } from './assemble'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
-import { draftLines, firstLearnKinds, forbiddenOf, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, visitCodes, visitDrugs, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
+import { draftLines, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, visitCodes, visitDrugs, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
@@ -648,6 +648,27 @@ export function createPrecheckJobs(deps: {
     return keptLearned({ used: learn.used, rules: setup.rules, text, words: setup.words })
   }
 
+  /**
+   * 끝낸 글의 반대 증거(claim-memo-tune design.md 11-3, AC-9416.1·AC-9416.2): 저절로 학습 켬이고 학습을 쓰는 진료(eligible)면 쓰인 학습이 없어도,
+   * 병원 문구 후보 가운데 그 진료 엔진 글에서 줄 틀·조건(줄 정보)과 맞는 엔진 줄이 끝낸 글에 그대로(앞뒤 빈칸 무시) 남은 후보 번호. keptNow와 같은 때에 부른다
+   */
+  function counterNow(key: string, text: string | undefined): string[] {
+    currentViews()
+    const learn = learnCache.get(key)
+    const setup = learnNow
+    const waits = Array.isArray(setup?.phrases.learnWait) ? setup.phrases.learnWait : []
+    if (text === undefined || !learn?.eligible || !setup?.autoLearn || !waits.length) return []
+    const facts = waits.some((wait) => wait.when?.line) ? (engineNow?.lineFacts(learn.visit) ?? []) : []
+    return counterWaits({ waits, engine: learn.engine, text, ctx: learnContext(learn.visit, setup, { facts }), lineJoin: setup.lineJoin })
+  }
+
+  /** 끝냄 한 번(복사 완료 하나·묶음 입력 하나)의 learnUsed: 지킨 학습과 지울 후보를 각각 겹침 없이. 둘 다 비면 보내지 않는다(design.md 11-3·11-4) */
+  function postLearnUsed(used: readonly string[], drops: readonly string[]) {
+    const ids = [...new Set(used)]
+    const dropWaits = [...new Set(drops)]
+    if (ids.length || dropWaits.length) deps.post({ type: 'learnUsed', ids, ...(dropWaits.length ? { dropWaits } : {}) })
+  }
+
   /** 증상 줄 종류는 메모 보기와 함께 만들고 함께 버린다(AC-2601.1) */
   function lineKinds(): ReadonlyMap<string, readonly string[]> {
     currentViews()
@@ -1270,13 +1291,16 @@ export function createPrecheckJobs(deps: {
     const end = assembled.ok ? readInputEnd(assembled.text) : null
     if (!end) return fail('E-CLAIM-PARTIAL')
     inputRun = null
-    // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1)
+    // 완료로 끝난 사람의 지킨 학습은 결과를 적기 전에 본다: 적고 나면 완료라 학습 글을 다시 셈하지 않는다(AC-9302.5). 여러 명의 같은 학습은 하나다(claim-memo-tune AC-9407.1).
+    // 반대 증거로 지울 후보도 같은 때에 모은다(AC-9416.1)
     const sentText = new Map(run.items.map((item) => [item.visitKey, item.memo]))
-    const used = [...new Set(end.results.filter((line) => line.result === '완료').flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey))))]
+    const finished = end.results.filter((line) => line.result === '완료')
+    const used = finished.flatMap((line) => keptNow(line.visitKey, sentText.get(line.visitKey)))
+    const drops = finished.flatMap((line) => counterNow(line.visitKey, sentText.get(line.visitKey)))
     const result = applyInputResults(end, run)
     postDayCounts()
     deps.post({ type: 'inputDone', run: run.run, ok: true, result })
-    if (used.length) deps.post({ type: 'learnUsed', ids: used })
+    postLearnUsed(used, drops)
   }
 
   /**
@@ -1334,29 +1358,52 @@ export function createPrecheckJobs(deps: {
   /**
    * 저절로 학습 셈과 learnAuto(claim-memo-tune design.md 6-2). 줄 정보·약 이름·쓰인 학습을 넘겨 autoLearn을 부른다.
    * misses는 이 불러오기에서 같은 진료·같은 학습이면 한 번만(AC-9406.1). sameVisit = 이 진료가 이미 만든 후보 열쇠(AC-9403.3), now(처음 학습 [고치기])면 후보가 없어 적지 않는다(AC-9403.7).
-   * 보낼 것이 없으면 보내지 않는다. 옛 칸 add·update는 claim-learn 화면이 아직 읽어 늘 비워 보낸다(TASK-7이 옮기면 지운다)
+   * 보낼 것이 없으면 보내지 않는다.
+   * 11-29 오후(design.md 11-3·11-4): reverted = 보이던 글에 쓰인 학습 가운데 고친 글이 엔진 글로 돌아간 학습(켬·끔 모두, 비지 않을 때만 싣는다, AC-9416.3).
+   * 저절로 학습 끔(setup.autoLearn 거짓)이고 처음 학습 [고치기](now)가 아니면 후보 재료(seen·lines·sameVisit)를 비우고 valueOnly·personal은 0, 같은 진료 기록에 적지 않으며,
+   * 원래 seen이 있으면 autoOff(참일 때만 싣는다, AC-9415.4). misses·reverted·style은 켬과 같다(AC-9415.5)
    */
   function postLearnAuto(visit: Visit, learn: VisitLearn, setup: LearnSetup, engine: MemoEngine | null, shown: string, edited: string, now: boolean) {
-    const input = learnInput(learn, shown, edited, setup, { facts: engine?.lineFacts(learn.visit) ?? [], drugs: visitDrugs(visit, setup) })
+    const facts = engine?.lineFacts(learn.visit) ?? []
+    const input = learnInput(learn, shown, edited, setup, { facts, drugs: visitDrugs(visit, setup) })
     lastLearn.set(visit.key, { shown: input.shown, edited, origins: [...input.origins] })
     const auto = autoLearn(input)
+    const reverted = revertedLearned({ engine: learn.engine, origins: input.origins, used: input.used ?? [], rules: setup.rules, edited, ctx: learnContext(learn.visit, setup, { facts }), lineJoin: setup.lineJoin })
     const misses = auto.misses.filter((id) => {
       const from = missFrom.get(id) ?? new Set<string>()
       if (from.has(visit.key)) return false
       missFrom.set(id, from.add(visit.key))
       return true
     })
+    const learning = now || setup.autoLearn
+    const autoOff = !learning && auto.seen.length > 0
+    const seen = learning ? auto.seen : []
+    const personal = learning ? auto.personal : 0
+    const valueOnly = learning ? auto.valueOnly : 0
     const sameVisit: string[] = []
-    if (!now) {
-      for (const rule of auto.seen) {
+    if (!now && learning) {
+      for (const rule of seen) {
         const key = waitKey(rule)
         const from = waitFrom.get(key)
         if (from === visit.key) sameVisit.push(key)
         else if (from === undefined) waitFrom.set(key, visit.key)
       }
     }
-    if (!auto.seen.length && !misses.length && !auto.style.length && !auto.personal && !auto.valueOnly) return
-    deps.post({ type: 'learnAuto', visitKey: visit.key, now, seen: auto.seen, misses, sameVisit, style: auto.style, personal: auto.personal, valueOnly: auto.valueOnly, lines: auto.lines })
+    if (!seen.length && !misses.length && !reverted.length && !auto.style.length && !personal && !valueOnly && !autoOff) return
+    deps.post({
+      type: 'learnAuto',
+      visitKey: visit.key,
+      now,
+      seen,
+      misses,
+      sameVisit,
+      style: auto.style,
+      personal,
+      valueOnly,
+      lines: learning ? auto.lines : [],
+      ...(reverted.length ? { reverted } : {}),
+      ...(autoOff ? { autoOff: true } : {}),
+    })
   }
 
   /**
@@ -1399,12 +1446,18 @@ export function createPrecheckJobs(deps: {
 
   /**
    * 학습·후보만 바뀐 설정(claim-memo-tune AC-9409.1·AC-9409.3): 다시 점검하지 않고 병원 문구의 learned·learnWait만 바꿔 메모 보기를 버린다(다음 memoView부터 쓴다).
-   * 모양이 틀리면 버린다. 완료했거나 비트 메모가 있는 진료는 학습을 쓰지 않아 그대로다(claim-learn AC-9302.5). 자동 메모 글이 달라진 승인은 푼다(AC-018.14)
+   * 모양이 틀리면 버린다. 완료했거나 비트 메모가 있는 진료는 학습을 쓰지 않아 그대로다(claim-learn AC-9302.5). 자동 메모 글이 달라진 승인은 푼다(AC-018.14).
+   * 저절로 학습 칸(design.md 11-3, AC-9415.3): autoLearn이 오면 memoRules.autoLearn을 그 값으로, 없으면 지운다(지운 뒤 memoRules가 비면 memoRules째). memoRules의 다른 칸은 그대로다
    */
-  function applyLearnRules(learned: unknown, learnWait: unknown) {
+  function applyLearnRules(learned: unknown, learnWait: unknown, autoLearn: unknown) {
     const phrases = memoContext?.settings.phrases
     if (!memoContext || !current || !phrases || typeof phrases !== 'object') return
-    const next = { ...phrases, learned, learnWait }
+    const next: Rec = { ...phrases, learned, learnWait }
+    const memoRules: Rec = isRecord(next.memoRules) ? { ...next.memoRules } : {}
+    if (autoLearn === undefined) delete memoRules.autoLearn
+    else memoRules.autoLearn = autoLearn
+    if (Object.keys(memoRules).length) next.memoRules = memoRules
+    else delete next.memoRules
     if (!validatePhrases(next).ok) return
     const textOf = () => new Map(currentViews().memos.map((memo) => [memo.visitKey, memo.text]))
     const shownBefore = approved.size > 0 ? textOf() : null
@@ -1626,8 +1679,9 @@ export function createPrecheckJobs(deps: {
         const memo = visit ? currentViews().memos.find((view) => view.visitKey === key) : undefined
         if (!visit || !memo || memo.text !== m.text || !memo.hasMemo || isBlankMemo(memo.text) || memo.unfinished || finishedKeys().has(key)) return
         if (memoRows().rows.find((row) => row.key === key)?.compare === '같음') return
-        // 끝낸 글의 지킨 학습(claim-memo-tune AC-9406.2·AC-9407.2): 고친 글이어도 학습 줄이 그대로면 지킴이다
+        // 끝낸 글의 지킨 학습(claim-memo-tune AC-9406.2·AC-9407.2): 고친 글이어도 학습 줄이 그대로면 지킴이다. 반대 증거로 지울 후보도 완료로 두기 전에 본다(AC-9416.1)
         const used = keptNow(key, memo.text)
+        const drops = counterNow(key, memo.text)
         // 자동 입력이 '완료'로 끝난 사람과 같다(applyInputResults)
         work.done.add(key)
         work.released.delete(key)
@@ -1640,7 +1694,7 @@ export function createPrecheckJobs(deps: {
         markMonth(visit.month)
         saveMonth(visit.month)
         postDayCounts()
-        if (used.length) deps.post({ type: 'learnUsed', ids: used })
+        postLearnUsed(used, drops)
       } else if (m.type === 'memoUndone' && typeof m.visitKey === 'string') {
         // [완료 풀기](AC-3104.2): 완료 표시로 된 완료만 고쳐 푼 것처럼 푼다. 비교 '같음'은 풀어도 다시 완료라 그대로다(AC-3104.3)
         const key = m.visitKey
@@ -1691,7 +1745,7 @@ export function createPrecheckJobs(deps: {
         if (typeof m.drug === 'string' && (m.use === 'include' || m.use === 'exclude')) postDrugHole(m.visitKey, m.drug, m.use, procs)
         else deps.post({ type: 'drugHole', visitKey: m.visitKey, ok: false })
       } else if (m.type === 'learnRules') {
-        applyLearnRules(m.learned, m.learnWait)
+        applyLearnRules(m.learned, m.learnWait, m.autoLearn)
       }
     },
 
