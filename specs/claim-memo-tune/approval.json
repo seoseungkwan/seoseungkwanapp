@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-memo-tune",
-  "approved_at": "2026-11-29T03:58:13Z",
+  "approved_at": "2026-11-29T05:45:20Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "65304aac60bd28125374ac4a1a688a21be21ec4ec415fc3de3417841c1a4854f",
+  "spec_sha256": "8ae1544c813de028f3f5619699f6955a2373fce10e0e93451828f2efdc02d325",
   "scope": [
     "src/components/claim/ClaimScreen.test.tsx",
     "src/components/claim/ClaimScreen.tsx",
