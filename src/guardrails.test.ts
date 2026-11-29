@@ -8,8 +8,8 @@ import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { ourClinicPhrases } from '@/lib/precheck/memo'
-import type { AutoRule } from '@/lib/precheck/memo/learn'
-import { addLearnKinds, noteLearnDone, saveDrugChoice, saveLearnEdit, saveLearned, tickLearned, undoLearnEdit } from '@/lib/storage/claimSettings'
+import { waitKey as workerWaitKey, type AutoRule } from '@/lib/precheck/memo/learn'
+import { addLearnKinds, noteLearnDone, saveDrugChoice, saveLearnEdit, saveLearned, tickLearned, undoLearnEdit, waitKey } from '@/lib/storage/claimSettings'
 import type { PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import { createPrecheckJobs } from '@/workers/precheck/jobs'
 import { loadTables } from '@/workers/precheck/tables'
@@ -1589,10 +1589,12 @@ describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요�
     const { auto, row, visit } = await learnedFromWorker()
     // 시험이 헛돌지 않게: Worker가 진짜 환자 글자를 들고 있었고 학습이 만들어졌다
     expect(row.name.length).toBeGreaterThan(0)
-    expect(auto.add.length).toBeGreaterThan(0)
+    // claim-memo-tune TASK-5부터 줄 고침은 seen 칸으로 온다
+    const seen = auto.seen ?? []
+    expect(seen.length).toBeGreaterThan(0)
 
     const { sb, requests } = fakeServer()
-    const saved = await saveLearned(sb, { add: auto.add, update: auto.update })
+    const saved = await saveLearned(sb, { add: seen })
     expect(saved.ok).toBe(true)
     const ids = saved.ok ? saved.added : []
     expect(await tickLearned(sb, ids, 'done')).toBe('ok')
@@ -1620,10 +1622,11 @@ describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요�
   // specs/claim-memo-tune AC-9414.2(design.md 2절·5절, TASK-4): 후보·승격·잇달아 고침·되돌리기·끝냄 기록·약 고름도 진짜 Worker 고침 → 진짜 supabase-js 요청 몸통으로 본다
   it('AC-9414.2: 후보·승격·잇달아 고침(saveLearnEdit)·되돌리기(undoLearnEdit)·끝냄 기록(noteLearnDone)·약 고름(saveDrugChoice) 몸통에 환자 이름·차트번호·내원번호·진료 날짜·차트 원문·메모 글이 없다', async () => {
     const { auto, row, visit } = await learnedFromWorker()
-    // 줄 고침: 지금 Worker는 add 칸으로, claim-memo-tune TASK-5 뒤에는 seen 칸으로 보낸다
-    const message = auto as unknown as { seen?: AutoRule[]; add?: AutoRule[] }
-    const seen = message.seen?.length ? message.seen : (message.add ?? [])
+    // 줄 고침은 seen 칸으로 온다(claim-memo-tune TASK-5)
+    const seen: AutoRule[] = auto.seen ?? []
     expect(seen.length).toBeGreaterThan(0)
+    // Worker가 같은 진료 가리기에 쓰는 열쇠(learn.ts)와 저장 쪽 열쇠(claimSettings.ts)는 같은 글이다
+    for (const rule of seen) expect(workerWaitKey(rule)).toBe(waitKey(rule))
 
     const { sb, requests } = fakeServer()
     const once = await saveLearnEdit(sb, { seen, misses: [], sameVisit: [] })
@@ -1663,5 +1666,24 @@ describe('AC-9316.2 학습 저장·확인 수 바꿈·처음 학습 저장 요�
     expect(everything).not.toContain(visit.date)
     expect(everything).not.toContain(visit.date.replaceAll('-', ''))
     expect(everything).not.toContain('가상환자')
+  })
+})
+
+// ── claim-memo-tune TASK-5: Worker의 같은 고침 열쇠(learn.ts waitKey)는 저장 쪽(claimSettings.ts waitKey)과 같은 셈이다 ──────────
+// Worker는 lib/storage를 부를 수 없어(환자 자료 구역) 같은 셈을 learn.ts에 따로 둔다. 둘이 어긋나면 같은 진료 가리기(sameVisit)가 헛돈다
+describe('AC-9403.3 같은 고침 열쇠: Worker(learn.ts)와 저장(claimSettings.ts)이 같다', () => {
+  const when = (patch: Partial<AutoRule['when']> = {}): AutoRule['when'] => ({ codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [], ...patch })
+  const cases: Pick<AutoRule, 'kind' | 'from' | 'after' | 'to' | 'when'>[] = [
+    { kind: 'replace', from: '{좌우} MBB {레벨}', after: '', to: '{좌우} MBB {레벨} 시행', when: when() },
+    { kind: 'replace', from: '{좌우} MBB {레벨}', after: '', to: '{좌우} MBB {레벨} 시행', when: when({ codes: ['la358', 'KK090', 'LA358'], regions: ['knee', 'lumbar', 'knee'], line: true }) },
+    { kind: 'add', from: '', after: '{좌우} MBB {레벨}', to: '◈C-arm guide 하에', when: when({ withCodes: ['a21', 'A15'], chartWords: ['요통', '가상'], doctors: ['D02', 'D01'] }) },
+    { kind: 'remove', from: 'SNB', after: '', to: '', when: when({ codes: [] }) },
+    { kind: 'replace', from: '"따옴표" \\ 글', after: '', to: '줄\t탭(가상)', when: when({ chartWords: ['Rt', 'rt'] }) },
+  ]
+  it('AC-9403.3: 할 일·줄 틀·앞 줄 틀·조건(차례·겹침·대소문자)·그 줄에서 봄·새 문장이 어떻게 와도 두 열쇠가 한 글자도 같다', () => {
+    for (const rule of cases) expect(workerWaitKey(rule)).toBe(waitKey(rule))
+    // 서로 다른 고침은 다른 열쇠다(둘 다 같은 쪽으로 가른다)
+    const keys = cases.map((rule) => workerWaitKey(rule))
+    expect(new Set(keys).size).toBe(keys.length)
   })
 })

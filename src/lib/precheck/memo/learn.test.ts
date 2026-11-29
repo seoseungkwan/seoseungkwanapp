@@ -25,7 +25,7 @@ import {
   type LineFact,
   type Phrases,
 } from './index'
-import { autoLearn, keptLearned, learnLines, lineSlots, resting, sameWhen, type AutoLearnInput } from './learn'
+import { autoLearn, holeCount, keptLearned, learnLines, lineSlots, resting, sameWhen, waitKey, type AutoLearnInput } from './learn'
 
 // 청구 메모 학습 순수 함수(specs/claim-learn design.md 2~5절). 학습은 엔진 글 위에 덧씌운다. 시험 글·코드·차트는 지어낸 값이다
 
@@ -722,5 +722,28 @@ describe('AC-9402.3 AC-9402.4 레벨 글자 띄어쓰기(styleChange levelTight)
     expect(styleChange('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Lt', p)).toBeNull()
     expect(styleChange('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt 시행', p)).toBeNull()
     expect(auto('◈MBB L 4,5,6 Rt', '◈MBB L4,5,6 Rt 시행')).toMatchObject({ style: [], seen: [expect.objectContaining({ kind: 'replace', from: 'MBB {레벨} {좌우}' })] })
+  })
+})
+
+describe('claim-memo-tune TASK-5 autoLearn 옛 칸 정리·빈칸 수·후보 열쇠(waitKey)', () => {
+  it('AC-9403.1: autoLearn 결과는 새 칸(seen·misses·style·personal·valueOnly·lines)뿐이고 옛 add·update 칸이 없다', () => {
+    expect(Object.keys(auto(IA, '◈IA injection 시행 - Rt knee')).sort()).toEqual(['lines', 'misses', 'personal', 'seen', 'style', 'valueOnly'])
+  })
+
+  it('AC-9413.1: [약 확인: 이름]도 빈칸으로 센다([… 확인]과 함께, 글 차례). [코드 확인: 이름]은 빈칸이 아니다', () => {
+    expect(holeCount(`${IA}\n[약 확인: dexa]`)).toBe(1)
+    expect(holeCount('◈ICNB [좌우 확인] 3 level\n◈IA injection of - [부위 확인]\n[약 확인: 트리암]')).toBe(3)
+    expect(holeCount(`${IA}\n[코드 확인: KK999]`)).toBe(0)
+    expect(holeCount(IA)).toBe(0)
+  })
+
+  it('AC-9403.3: 같은 고침 열쇠는 할 일·줄 틀·앞 줄 틀·조건(차례·겹침·코드 대소문자 무시)·그 줄에서 봄·새 문장이 같을 때만 같다', () => {
+    const base = { kind: 'replace' as const, from: MBB_FROM, after: '', to: '{좌우} {레벨} MBB 완료', when: { ...VISIT_WHEN } }
+    const same = waitKey({ ...base, when: { ...VISIT_WHEN, codes: ['kk090', 'LA358', 'LA358'], regions: ['knee', 'lumbar'] } })
+    expect(same).toBe(waitKey(base))
+    expect(waitKey({ ...base, when: { ...VISIT_WHEN, line: true } })).not.toBe(waitKey(base))
+    expect(waitKey({ ...base, to: '{좌우} {레벨} MBB 끝' })).not.toBe(waitKey(base))
+    expect(waitKey({ ...base, kind: 'add' })).not.toBe(waitKey(base))
+    expect(waitKey({ ...base, when: { ...VISIT_WHEN, doctors: ['D01'] } })).not.toBe(waitKey(base))
   })
 })

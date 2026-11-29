@@ -1,5 +1,5 @@
 import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LineOrigin, type SlotWords } from '@/lib/precheck/memo/learn'
-import type { LearnRule, LearnWhen, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
+import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
 import type { FirstLearnKind, LearnedTag, Visit, VisitMemo } from '@/types/precheck'
 
 // 청구 메모 학습의 Worker 쪽 셈(specs/claim-learn design.md 4·5·5-1·7절) [환자 자료 구역]. 순수 함수만 있다: 메시지를 받고 보내는 것은 jobs.ts다.
@@ -64,17 +64,31 @@ export function learnWhenOf(visit: MemoVisit, setup: LearnSetup): LearnWhen {
   return { codes: visitCodes(visit, setup).codes, regions: visitRegions(visit), chartWords: [], withCodes: [], doctors: [] }
 }
 
-/** 덧씌울 때 보는 그 진료의 값(design.md 4절). codes는 그 진료의 모든 처방 코드 */
-export function learnContext(visit: MemoVisit, setup: LearnSetup): LearnContext {
-  return { codes: new Set(visit.rx.map((line) => line.code.toUpperCase())), regions: new Set(visitRegions(visit)), chartText: visit.lines.join('\n'), doctors: visit.doctors ?? [], words: setup.words }
+/** 덧씌우기에 더 넘기는 값(claim-memo-tune design.md 6-2): 엔진 글의 줄 정보(엔진 lineFacts)·오늘(한국 날짜) */
+export type OverlayExtra = { facts?: readonly LineFact[]; today?: string }
+
+/** 덧씌울 때 보는 그 진료의 값(design.md 4절). codes는 그 진료의 모든 처방 코드. 줄 정보·오늘은 있을 때만 싣는다(줄 조건 학습·90일 쉼, claim-memo-tune AC-9405.2·AC-9406.4) */
+export function learnContext(visit: MemoVisit, setup: LearnSetup, extra: OverlayExtra = {}): LearnContext {
+  return {
+    codes: new Set(visit.rx.map((line) => line.code.toUpperCase())),
+    regions: new Set(visitRegions(visit)),
+    chartText: visit.lines.join('\n'),
+    doctors: visit.doctors ?? [],
+    words: setup.words,
+    ...(extra.facts ? { facts: extra.facts } : {}),
+    ...(extra.today ? { today: extra.today } : {}),
+  }
 }
+
+/** 켜진 줄 조건 학습(when.line)이 있나: 없으면 덧씌우기에 줄 정보가 필요 없다(엔진 글을 한 번 더 만들지 않게) */
+export const needsFacts = (setup: LearnSetup) => setup.rules.some((rule) => rule.on && rule.when?.line === true)
 
 /** 학습을 메모 글에 쓰는 진료인가(AC-9302.5): 완료(복사·입력)하지 않았고 비트 메모가 없다 */
 export const learnEligible = (visit: Visit, finished: ReadonlySet<string> | undefined) => !finished?.has(visit.key) && !visit.memosInBit.some((memo) => memo.trim() !== '')
 
-/** 한 진료의 덧씌우기(design.md 4절). 학습이 없으면 엔진 글 그대로다 */
-export function overlayVisit(visit: MemoVisit, engine: string, setup: LearnSetup, eligible: boolean): VisitLearn {
-  const result = applyLearned(engine, setup.rules, learnContext(visit, setup), setup.lineJoin, 'origins')
+/** 한 진료의 덧씌우기(design.md 4절, claim-memo-tune 6-2: 줄 정보·오늘). 학습이 없으면 엔진 글 그대로다 */
+export function overlayVisit(visit: MemoVisit, engine: string, setup: LearnSetup, eligible: boolean, extra: OverlayExtra = {}): VisitLearn {
+  const result = applyLearned(engine, setup.rules, learnContext(visit, setup, extra), setup.lineJoin, 'origins')
   return { visit, engine, text: result.text, used: result.used, origins: result.origins, eligible }
 }
 
@@ -115,8 +129,30 @@ export function forbiddenOf(visit: Visit): string[] {
   return [...new Set([visit.name, visit.chart, visit.chart.replace(/^0+(?=\d)/, '')].map((value) => value.trim()).filter((value) => value.length >= 2))]
 }
 
-/** autoLearn·learnLines 재료 */
-export function learnInput(learn: VisitLearn, shown: string, edited: string, setup: LearnSetup): AutoLearnInput {
+/**
+ * 그 진료 약 이름·표기(claim-memo-tune AC-9404.4: 넣으면 학습하지 않는다). 처방의 약 줄(코드 사전 k drug)마다 사전 이름·보이는 이름·비트 이름·처방 이름과
+ * 그 약의 시술별 표기(procedureDrugs label). 겹침은 한 번
+ */
+export function visitDrugs(visit: Visit, setup: LearnSetup): string[] {
+  const names = new Set<string>()
+  const add = (value: unknown) => {
+    if (typeof value === 'string' && value.trim()) names.add(value.trim())
+  }
+  const drugs = setup.phrases.procedureDrugs ?? {}
+  for (const line of visit.rx) {
+    const info = setup.codeInfo(line.code)
+    if (info?.k !== 'drug') continue
+    ;[info.n, info.displayName, info.bitName, line.name].forEach(add)
+    for (const choices of Object.values(drugs)) if (info.n && Object.hasOwn(choices, info.n)) add(choices[info.n].label)
+  }
+  return [...names]
+}
+
+/** autoLearn·learnLines에 더 넘기는 값: 엔진 글 줄 정보와 그 진료 약 이름(claim-memo-tune design.md 4-1·4-2) */
+export type LearnInputExtra = { facts?: readonly LineFact[]; drugs?: readonly string[] }
+
+/** autoLearn·learnLines 재료. used = 보이던 글에 쓰인 학습(학습을 쓰는 진료일 때만, 줄 뺌 학습이 뺀 줄을 다시 넣었는지 본다) */
+export function learnInput(learn: VisitLearn, shown: string, edited: string, setup: LearnSetup, extra: LearnInputExtra = {}): AutoLearnInput {
   return {
     shown,
     origins: shownOrigins(shown, learn),
@@ -127,12 +163,15 @@ export function learnInput(learn: VisitLearn, shown: string, edited: string, set
     phrases: setup.phrases,
     rules: setup.rules,
     forbidden: forbiddenOf(learn.visit),
+    facts: extra.facts ?? [],
+    drugs: extra.drugs ?? [],
+    used: learn.eligible ? learn.used : [],
   }
 }
 
 /** 학습 창의 줄 차이(AC-9301.2): 저절로 학습과 같은 셈 */
-export function draftLines(learn: VisitLearn, shown: string, edited: string, setup: LearnSetup): LearnDraftLine[] {
-  return learnLines(learnInput(learn, shown, edited, setup))
+export function draftLines(learn: VisitLearn, shown: string, edited: string, setup: LearnSetup, extra: LearnInputExtra = {}): LearnDraftLine[] {
+  return learnLines(learnInput(learn, shown, edited, setup, extra))
 }
 
 /** 처음 학습 종류 열쇠(design.md 7절): 시술 코드(정렬) + '|' + 부위 키(정렬), 120자까지 */
