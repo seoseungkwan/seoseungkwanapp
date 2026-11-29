@@ -527,6 +527,65 @@ describe('claim-memo-tune AC-9415 저절로 학습 끔과 AC-9416 되돌림·반
     expect(now().band).not.toHaveProperty('reverted')
   })
 
+  // 처음 학습 [고치기](now): 학습할 줄과 함께 되돌림·잇달아 고침이 오면 둘 다 쓴다(11-29 검토 고침). 되돌림 끄기가 먼저라 바로 학습이 그 자리를 다시 가르치면 다시 켜진다(AC-9416.4)
+  const MISSED: LearnRule = { ...OLD, id: 'l0000a003', name: 'KK062 · 손목', on: false, off: 'edited' }
+  const firstAuto = () => auto({ now: true, misses: [MISSED.id, REVERTED.id], reverted: [REVERTED.id], lines: [LINE] })
+  const FIRST_EDIT = { seen: [], misses: [MISSED.id, REVERTED.id], sameVisit: [], reverted: [REVERTED.id] }
+  const EDIT_UNDO = { rules: [{ ...MISSED, on: true, off: undefined, miss: 1 as const }, { ...REVERTED, on: true, off: undefined }], added: [], waits: [], waitAdded: [] }
+  const offPhrases = { ...ourClinicPhrases(), learned: [MISSED, REVERTED] }
+
+  it('AC-9416.3: 처음 학습 [고치기](now)에 학습할 줄과 함께 되돌림·잇달아 고침이 오면 먼저 saveLearnEdit(seen 없음·misses·reverted)으로 끄고 그 뒤 saveLearned로 바로 학습한다. 띠는 저절로 학습에 꺼짐·꺼짐(되돌림) 이름이고 onLearning은 마지막 값으로 한 번이다', async () => {
+    const { worker, onSaved, onLearning, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases: offPhrases, waited: 0, off: [MISSED.id], reverted: [REVERTED.id], undo: EDIT_UNDO }))
+    const learnedPhrases = { ...offPhrases, learned: [MISSED, REVERTED, { ...AUTO, id: 'l0000a001', made: todayInKorea() }] }
+    store.saveLearned.mockResolvedValueOnce({ ok: true, phrases: learnedPhrases, added: ['l0000a001'], before: [] })
+    await worker.emit(firstAuto())
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'learned', ...NOTE, lines: [LINE], off: ['KK062 · 손목'], reverted: ['KK090 · 무릎'] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledTimes(1)
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, FIRST_EDIT)
+    expect(store.saveLearned).toHaveBeenCalledTimes(1)
+    expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { add: [AUTO] })
+    expect(store.saveLearnEdit.mock.invocationCallOrder[0]).toBeLessThan(store.saveLearned.mock.invocationCallOrder[0])
+    expect(onLearning).toHaveBeenCalledTimes(1)
+    expect(onLearning).toHaveBeenCalledWith(learnedPhrases)
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('AC-9416.3·AC-9416.4: 그 길에서 바로 학습이 같은 자리를 다시 가르쳐 다시 켠 학습은 꺼짐 이름에 없고, [이번만 고친 거예요]는 되돌림 끄기·잇달아 고침과 바로 학습을 함께 고치기 전으로 돌린다(undoLearnEdit 한 번)', async () => {
+    const { worker, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases: offPhrases, waited: 0, off: [MISSED.id], reverted: [REVERTED.id], undo: EDIT_UNDO }))
+    const relearned = { ...REVERTED, on: true, off: undefined, to: '새 문장' }
+    store.saveLearned.mockResolvedValueOnce({ ok: true, phrases: { ...offPhrases, learned: [MISSED, relearned] }, added: [], before: [REVERTED, OLD] })
+    await worker.emit(firstAuto())
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'learned', ...NOTE, lines: [LINE], off: ['KK062 · 손목'] }))
+    await act(async () => now().once())
+    expect(store.revertLearned).not.toHaveBeenCalled()
+    expect(store.undoLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { rules: [...EDIT_UNDO.rules, OLD], added: [], waits: [], waitAdded: [] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'once' }))
+  })
+
+  it('AC-9416.3: 그 길에서 바로 학습이 실패하면 띠가 실패이고 [다시 저장]은 바로 학습만 다시 한다(되돌림·잇달아 고침은 두 번 쓰지 않는다). 끈 것은 그사이 onLearning으로 넘긴다. 앞 것이 실패하면 바로 학습을 부르지 않는다', async () => {
+    const { worker, onLearning, now } = start()
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases: offPhrases, waited: 0, off: [MISSED.id], reverted: [REVERTED.id], undo: EDIT_UNDO }))
+    store.saveLearned.mockResolvedValueOnce({ ok: false, code: 'E-LEARN-SAVE', limit: false })
+    store.saveLearned.mockResolvedValueOnce({ ok: true, phrases: offPhrases, added: ['l0000a001'], before: [] })
+    await worker.emit(firstAuto())
+    await waitFor(() => expect(now().band).toMatchObject({ phase: 'failed', code: 'E-LEARN-SAVE' }))
+    expect(onLearning).toHaveBeenCalledWith(offPhrases)
+    await act(async () => now().retry())
+    expect(store.saveLearnEdit).toHaveBeenCalledTimes(1)
+    expect(store.saveLearned).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'learned', ...NOTE, lines: [LINE], off: ['KK062 · 손목'], reverted: ['KK090 · 무릎'] }))
+    cleanup()
+    store.saveLearnEdit.mockReset()
+    store.saveLearned.mockReset()
+    store.saveLearnEdit.mockResolvedValueOnce({ ok: false, code: 'E-LEARN-SAVE', limit: false })
+    const again = start()
+    await again.worker.emit(firstAuto())
+    await waitFor(() => expect(again.now().band).toMatchObject({ phase: 'failed', code: 'E-LEARN-SAVE' }))
+    expect(store.saveLearned).not.toHaveBeenCalled()
+  })
+
   it('AC-9415.7: autoOff 칸이 없으면 회색 띠가 아니다: 모양 물음만이면 저장 없이 덧붙임, 잇달아 고침만이면 저장 뒤 덧붙임(note)이다', async () => {
     const { worker, now } = start()
     await worker.emit(auto({ seen: [], style: [LEVEL] }))

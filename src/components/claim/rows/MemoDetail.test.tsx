@@ -1330,6 +1330,74 @@ describe('claim-memo-tune 우리 메모 바로 고치기 (REQ-9417)', () => {
     expect(on.onCopy).toHaveBeenLastCalledWith()
   })
 
+  it('AC-9417.4·AC-9417.1: 고치는 중 칸 머리 우리 메모나 칸 안 빈 곳을 누르면 그 누름의 blur가 한 번 반영하고 닫을 뿐, 이어 오는 click으로 고치는 칸이 다시 열리지 않는다. 닫힌 뒤 누르면 지금처럼 열린다', async () => {
+    const user = userEvent.setup()
+    const { on } = showLive({ row: row({ text: TEXT }) })
+    await user.click(memoBox().querySelector('p')!)
+    await user.type(editor(), ' 더')
+    await user.click(within(memoBox()).getByText('우리 메모', { selector: 'b' }))
+    expect(on.onEditDone).toHaveBeenCalledTimes(1)
+    expect(on.onEditDone).toHaveBeenCalledWith(`${TEXT} 더`)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(on.onEdit).toHaveBeenCalledTimes(1)
+    await user.click(memoBox().querySelector('p')!)
+    expect(on.onEdit).toHaveBeenCalledTimes(2)
+    expect(document.activeElement).toBe(editor())
+    await user.click(memoBox())
+    expect(on.onEditDone).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(on.onEdit).toHaveBeenCalledTimes(2)
+    await user.click(memoBox())
+    expect(on.onEdit).toHaveBeenCalledTimes(3)
+  })
+
+  it('AC-9417.5: 고치는 중 초록 단추를 눌렀는데 부르는 쪽이 반영하지 않고 돌아오면(칸이 열린 채) 고친 글을 잃지 않는다: 이어 칸 밖을 누르면 그 글로 onEditDone을 한 번 부른다', async () => {
+    const user = userEvent.setup()
+    const { on } = show({ editing: true, status: 'editing', row: row({ text: TEXT }) })
+    await user.type(editor(), ' 더')
+    await user.click(copyButton())
+    expect(on.onCopy).toHaveBeenCalledWith(`${TEXT} 더`)
+    expect(document.activeElement).toBe(editor())
+    await user.tab()
+    expect(on.onEditDone).toHaveBeenCalledTimes(1)
+    expect(on.onEditDone).toHaveBeenCalledWith(`${TEXT} 더`)
+  })
+
+  it('AC-9417.5: 부르는 쪽이 반영하는 동안 초점이 옮겨 가도(복사 예비 방법의 숨긴 글 칸) 그 blur는 onEditDone을 또 부르지 않는다(한 번 누름에 반영 하나)', async () => {
+    const user = userEvent.setup()
+    const { props, on } = propsOf({ row: row({ text: TEXT }) })
+    function Moving() {
+      const [editing, setEditing] = useState(true)
+      return (
+        <MemoDetail
+          {...props}
+          editing={editing}
+          status={editing ? 'editing' : 'ready'}
+          onEditDone={(text) => {
+            props.onEditDone(text)
+            setEditing(false)
+          }}
+          onCopy={(...text: [string?]) => {
+            props.onCopy(...text)
+            setEditing(false)
+            const spare = document.createElement('textarea')
+            document.body.append(spare)
+            spare.focus()
+            spare.remove()
+          }}
+        />
+      )
+    }
+    render(<Moving />)
+    await user.type(editor(), ' 더')
+    await user.click(copyButton())
+    expect(on.onCopy).toHaveBeenCalledTimes(1)
+    expect(on.onCopy).toHaveBeenCalledWith(`${TEXT} 더`)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.tab()
+    expect(on.onEditDone).not.toHaveBeenCalled()
+  })
+
   it('AC-9417.8: 확인 표시 상태 줄의 둘째 문장은 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.이고 [메모 고치기] 글은 화면에 없다', () => {
     show({ row: holed(), ...holedProps() })
     expect(statusLine().textContent).toBe('!확인 표시가 남아 있어 복사할 수 없어요. 우리 메모를 눌러 표시를 지운 뒤 눌러 주세요.')

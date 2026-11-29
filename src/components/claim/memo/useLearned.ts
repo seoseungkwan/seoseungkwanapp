@@ -17,6 +17,7 @@ import {
   type LearnedChange,
   type LearnedPatch,
   type LearnedResult,
+  type LearnEditResult,
   type LearnUndo,
 } from '@/lib/storage/claimSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
@@ -106,6 +107,18 @@ type EditInput = { seen: AutoRule[]; misses: string[]; sameVisit: string[]; reve
 const listOf = <T,>(value: readonly T[] | undefined): T[] => (Array.isArray(value) ? [...value] : [])
 /** 저장된 학습 번호 → 그 학습의 저장된 이름(모르는 번호는 뺀다) */
 const namesOf = (ids: readonly string[], rules: readonly LearnRule[]): string[] => ids.flatMap((id) => rules.filter((rule) => rule.id === id).map((rule) => rule.name))
+/** 된 고침 한 번(saveLearnEdit)의 결과 */
+type EditDone = Extract<LearnEditResult, { ok: true }>
+/**
+ * 고침 한 번(되돌림·잇달아 고침)과 이어 한 바로 학습을 함께 되돌릴 재료(claim-memo-tune AC-9416.4): 손댄 학습은 먼저 손댄 때의 그 전 값, 더한 학습은 둘 다.
+ * 바로 학습이 지운 같은 자리 후보는 지금 바로 학습처럼 되살리지 않는다
+ */
+const joinUndo = (undo: LearnUndo, now: { added: readonly string[]; before: readonly LearnRule[] }): LearnUndo => ({
+  rules: [...undo.rules, ...now.before.filter((rule) => !undo.rules.some((old) => old.id === rule.id) && !undo.added.includes(rule.id))],
+  added: [...undo.added, ...now.added],
+  waits: undo.waits,
+  waitAdded: undo.waitAdded,
+})
 
 /**
  * 모양 고침 [모든 메모에](AC-9303.2): 그 설정 칸 하나만 저장한다. 서버 값을 다시 읽어 그 칸만 바꾸는 일은 학습 저장과 같은 줄에 서는 applyStyleChange가 한다
@@ -172,19 +185,49 @@ export function useLearned({
   const setStyle = (visitKey: string, change: StyleChange, state: StyleState['state']) =>
     setBand((now) => (now && now.visitKey === visitKey && 'styles' in now ? { ...now, styles: now.styles.map((item) => (sameStyle(item.change, change) ? { ...item, state } : item)) } : now))
 
-  /** 바로 학습(처음 학습 [고치기], claim-memo-tune AC-9403.7): 후보 없이 saveLearned. 된 뒤 되돌리기 재료를 쥔다 */
-  const runNow = useCallback(async (visitKey: string, change: LearnedChange) => {
-    again.current = () => runNow(visitKey, change)
+  /**
+   * 바로 학습(처음 학습 [고치기], claim-memo-tune AC-9403.7): 후보 없이 saveLearned. 된 뒤 되돌리기 재료를 쥔다.
+   * 같은 고침에 되돌림·잇달아 고침(edit)이 함께 오면 그것부터 saveLearnEdit(seen 없음)으로 쓰고 그 뒤 바로 학습한다(AC-9416.3, design.md 11-6).
+   * 둘 다 학습 저장 줄에 차례로 서고 저마다 서버 값을 다시 읽어 쓰므로 어느 쓰기도 잃지 않는다. 끄기가 먼저라(saveLearnEdit 안 차례와 같음)
+   * 바로 학습이 그 자리를 다시 가르치면 다시 켜지고 꺼짐 이름에 들지 않는다(AC-9416.4). 앞 것이 됐으면 [다시 저장]은 바로 학습만 다시 한다(잇달아 고침을 두 번 세지 않게).
+   * [이번만 고친 거예요]는 둘을 함께 되돌린다(joinUndo)
+   */
+  const runNow = useCallback(async (visitKey: string, change: LearnedChange, edit?: EditInput, done?: EditDone) => {
+    again.current = () => runNow(visitKey, change, edit, done)
     setBand((now) => ({ visitKey, phase: 'saving', ...noteOf(now, visitKey) }))
-    const result = await saveLearned(supabaseBrowser(), change)
+    const sb = supabaseBrowser()
+    let first = done
+    if (edit && !first) {
+      const result = await saveLearnEdit(sb, edit)
+      if (!mounted.current) return
+      if (!result.ok) {
+        setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
+        return
+      }
+      first = result
+      again.current = () => runNow(visitKey, change, edit, result)
+    }
+    const result = await saveLearned(sb, change)
     if (!mounted.current) return
     if (!result.ok) {
       setBand((now) => ({ visitKey, phase: 'failed', ...noteOf(now, visitKey), code: result.code }))
+      // 끈 것은 저장됐다: 다시 저장을 기다리지 않고 새 학습 쪽을 넘긴다(AC-9409.3)
+      if (first && !done) onLearningRef.current?.(first.phrases)
       return
     }
-    saved.current = { visitKey, how: 'now', added: result.added, before: result.before }
     again.current = null
-    setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey) }))
+    if (!first) {
+      saved.current = { visitKey, how: 'now', added: result.added, before: result.before }
+      setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey) }))
+      onLearningRef.current?.(result.phrases)
+      return
+    }
+    const rules = Array.isArray(result.phrases.learned) ? result.phrases.learned : []
+    const stillOff = (ids: readonly string[]) => namesOf(ids.filter((id) => rules.some((rule) => rule.id === id && !rule.on)), rules)
+    const off = stillOff(first.off)
+    const reverted = stillOff(listOf(first.reverted))
+    saved.current = { visitKey, how: 'edit', undo: joinUndo(first.undo, result), added: result.added, before: result.before }
+    setBand((now) => ({ visitKey, phase: 'learned', ...noteOf(now, visitKey), off, ...(reverted.length > 0 ? { reverted } : {}) }))
     onLearningRef.current?.(result.phrases)
   }, [])
 
@@ -279,8 +322,10 @@ export function useLearned({
               return
             }
             setBand({ visitKey: data.visitKey, phase: 'saving', ...note })
-            // 바로 학습은 학습할 줄이 있을 때만: 없으면 빈 쓰기·거짓 '학습했어요' 대신 고침 한 번 길로 잇달아 고침·되돌림을 쓴다(AC-9403.7)
-            if (fields.now === true && seen.length > 0) void runNow(data.visitKey, { add: seen })
+            // 바로 학습은 학습할 줄이 있을 때만: 없으면 빈 쓰기·거짓 '학습했어요' 대신 고침 한 번 길로 잇달아 고침·되돌림을 쓴다(AC-9403.7).
+            // 바로 학습과 함께 온 잇달아 고침·되돌림도 버리지 않고 먼저 쓴다(AC-9416.3: 처음 학습 [고치기]로 고친 진료도 되돌린 학습은 바로 끈다)
+            const offs = misses.length > 0 || reverted.length > 0 ? { misses, ...(reverted.length > 0 ? { reverted } : {}) } : null
+            if (fields.now === true && seen.length > 0) void runNow(data.visitKey, { add: seen }, offs ? { seen: [], sameVisit: [], ...offs } : undefined)
             else void runEdit(data.visitKey, { seen, misses, sameVisit: listOf(fields.sameVisit), ...(reverted.length > 0 ? { reverted } : {}) }, autoOff)
             return
           }

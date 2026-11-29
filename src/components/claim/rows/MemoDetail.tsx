@@ -140,7 +140,7 @@ function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; ca
     const entry = aligned?.[index] ?? null
     if (start > at)
       parts.push(
-        <span key={`text-${at}`} data-start={at}>
+        <span key={`piece${at}`} data-start={at}>
           {text.slice(at, start)}
         </span>,
       )
@@ -169,7 +169,7 @@ function MemoText({ row, canFill, onFill, onType, onDrug }: { row: TargetRow; ca
   })
   if (at < text.length)
     parts.push(
-      <span key={`text-${at}`} data-start={at}>
+      <span key={`piece${at}`} data-start={at}>
         {text.slice(at)}
       </span>,
     )
@@ -422,6 +422,11 @@ export function MemoDetail(props: {
   const closed = useRef(false)
   /** Esc로 닫았다: 닫힌 뒤 초점을 우리 메모 칸으로 돌린다(AC-9417.4) */
   const refocus = useRef(false)
+  /**
+   * 이 칸 안 누름이 고치는 중에 시작됐다(칸 머리·빈 곳·고치는 칸): 그 mousedown의 blur가 반영하고 닫으므로, 이어 오는 click 한 번은 칸을 다시 열지 않는다(AC-9417.4).
+   * mousedown마다 새로 정하고 click이 한 번 쓰고 비운다
+   */
+  const pressedWhileEditing = useRef(false)
   useEffect(() => {
     if (editing) {
       closed.current = false
@@ -440,9 +445,11 @@ export function MemoDetail(props: {
     caret.current = at
     onEdit()
   }
-  /** 우리 메모 칸 누름(design.md 12-2): 칸 안 단추·끌어 고른 글이면 열지 않는다. 누른 곳의 글자 자리에서 연다 */
+  /** 우리 메모 칸 누름(design.md 12-2): 칸 안 단추·끌어 고른 글이면 열지 않는다. 고치는 중에 시작한 누름이면 열지 않는다. 누른 곳의 글자 자리에서 연다 */
   const openFromClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!canOpen) return
+    const fromEditing = pressedWhileEditing.current
+    pressedWhileEditing.current = false
+    if (fromEditing || !canOpen) return
     const box = event.currentTarget
     const pressed = event.target instanceof Element ? event.target.closest('button') : null
     if (pressed !== null && box.contains(pressed)) return
@@ -456,13 +463,21 @@ export function MemoDetail(props: {
     event.preventDefault()
     openAt(null)
   }
-  /** 고치는 중 초록 단추: 고친 글로 복사한다. 칸 밖 누름(onEditDone)은 따로 알리지 않는다(AC-9417.5) */
+  /**
+   * 고치는 중 초록 단추: 고친 글로 복사한다. 칸 밖 누름(onEditDone)은 따로 알리지 않는다(AC-9417.5).
+   * 닫힘 표시는 고친 글이 나가는 그 부름 동안만 둔다: 부르는 쪽이 반영하는 사이 초점이 옮겨 가도(복사 예비 방법) 그 blur는 같은 글을 또 보내지 않는다.
+   * 반영했으면 칸이 닫히며 지워지고(React는 그리는 동안 blur를 부르지 않는다), 반영하지 않고 돌아왔으면 칸이 열린 채라 다음 칸 밖 누름이 반영한다(고친 글을 잃지 않는다)
+   */
   const copyNow = () => {
     const box = editor.current
     if (editing && !locked && box !== null) {
       if (closed.current) return
       closed.current = true
-      onCopy(box.value)
+      try {
+        onCopy(box.value)
+      } finally {
+        closed.current = false
+      }
       return
     }
     onCopy()
@@ -579,6 +594,9 @@ export function MemoDetail(props: {
               aria-label="우리 메모"
               tabIndex={canOpen ? 0 : undefined}
               className={`flex min-h-28 min-w-0 flex-col gap-1 rounded-control border border-line bg-canvas px-3 py-2 lg:-order-2 lg:min-h-24 lg:flex-1 lg:overflow-y-auto${canOpen ? ` cursor-text hover:border-line-strong ${ds.focusRing}` : ''}`}
+              onMouseDown={() => {
+                pressedWhileEditing.current = editing
+              }}
               onClick={openFromClick}
               onKeyDown={openFromKey}
             >
