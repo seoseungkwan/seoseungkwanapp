@@ -5,8 +5,11 @@ import type { FirstLearnKind, LearnedTag, Visit, VisitMemo } from '@/types/prech
 // 청구 메모 학습의 Worker 쪽 셈(specs/claim-learn design.md 4·5·5-1·7절) [환자 자료 구역]. 순수 함수만 있다: 메시지를 받고 보내는 것은 jobs.ts다.
 // 학습은 엔진 글 위에 덧씌운다. 엔진 글·학습 글·출처는 진료마다 Worker 메모리에만 있다
 
-/** 그 병원 문구의 학습 재료: 학습 목록·바뀌는 칸 글자·줄 모드·코드 사전 찾기 */
-export type LearnSetup = { phrases: Phrases; rules: readonly LearnRule[]; words: SlotWords; lineJoin: string | undefined; codeInfo(code: string): MemoCode | null }
+/**
+ * 그 병원 문구의 학습 재료: 학습 목록·바뀌는 칸 글자·줄 모드·코드 사전 찾기.
+ * autoLearn = 고친 메모를 저절로 학습하나(memoRules.autoLearn, 칸이 없거나 true면 켬, claim-memo-tune REQ-9415)
+ */
+export type LearnSetup = { phrases: Phrases; rules: readonly LearnRule[]; words: SlotWords; lineJoin: string | undefined; autoLearn: boolean; codeInfo(code: string): MemoCode | null }
 /**
  * 한 진료의 덧씌우기 결과. engine = 엔진 글(fullText), text·used·origins = 학습을 덧씌운 글·쓴 학습·줄 출처(쓸 수 없는 진료도 셈은 해 둔다: 학습 글로 완료했는지 알려고),
  * eligible = 학습을 메모 글에 쓰는 진료인가(완료하지 않았고 비트 메모가 없다, AC-9302.5)
@@ -25,6 +28,7 @@ export function learnSetup(phrases: Phrases): LearnSetup {
     rules: Array.isArray(phrases.learned) ? phrases.learned : [],
     words: slotWords(phrases),
     lineJoin: phrases.TPL.lineJoin,
+    autoLearn: phrases.memoRules?.autoLearn !== false,
     // 원본 cm과 같은 찾기: 글자 그대로 → 대문자 → 소문자. 지운 코드는 없는 코드다
     codeInfo(code) {
       for (const key of [code, code.toUpperCase(), code.toLowerCase()]) if (Object.hasOwn(codemap, key) && !deleted.has(key)) return codemap[key]
