@@ -79,7 +79,8 @@ public static class ContactCommands
     /// contact.targets {kind, from, to}(REQ-605). 명령 표가 kind·날짜 모양·1,100일을 이미 검사했다. kind로 처리기를 나눈다(spec patients-bit-lists AC-2801.5):
     /// followup·injection → 31일·오늘 이하를 다시 보고 등록 병원 확인 → 83·47 표(ContactTargets.Build). 비트 로그인은 도우미가 켜진 동안 기억한다
     /// (등록 하나에 StatsLogin 하나, claim.month와 같은 방식). reservation → ReservationTargets.Build, lapsed → LapsedTargets.Build(기간을 다시 보고
-    /// 등록 병원 확인 → SQL 하나, 통계 화면·로그인 없음), sunap → SunapTargets.Build(수납일지 하루 장부, spec sunap-ilji),
+    /// 등록 병원 확인 → SQL 하나, 통계 화면·로그인 없음), lastvisit → LastVisitTargets.Build(리비짓 꼬리표용 마지막 내원 줄, 오늘 접수까지·한 번 온 분도,
+    /// 이름·전화 없음, spec revisit-sync REQ-9714), sunap → SunapTargets.Build(수납일지 하루 장부, spec sunap-ilji),
     /// calfind·calday → CalendarTargets.Find·Day(예약 탭 비트 찾기·접수와 비트 예약, spec clinic-calendar). 선택 칸 q는 calfind만 받는다(다른 kind에 오면 비트를 건드리지 않고 E-HELPER-BAD-MESSAGE).
     /// 모두 다 만든 JSON을 chunk … end로 보낸다. 막히면 오류 번호 하나로 error(Dispatcher).
     /// 명령 이름은 그대로라 크롬 확장은 다시 올리지 않는다(확장은 명령 이름만 본다).
@@ -105,6 +106,7 @@ public static class ContactCommands
         {
             ReservationTargets.Kind => ReservationTargets.Build(services, from, to),
             LapsedTargets.Kind => LapsedTargets.Build(services, from, to),
+            LastVisitTargets.Kind => LastVisitTargets.Build(services, from, to),
             SunapTargets.Kind => SunapTargets.Build(services, from, to),
             CalendarTargets.FindKind => CalendarTargets.Find(services, from, to, q),
             CalendarTargets.DayKind => CalendarTargets.Day(services, from, to),

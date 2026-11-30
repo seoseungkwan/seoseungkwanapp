@@ -14,6 +14,7 @@ namespace Precheck.Core.Contact;
 /// 의원 PC 확인(예약 대기 = WR, 오지 않은 예약 = CR)에서 왔다. 비트 칸이 이 의원에 정말 그대로인지는 첫 실행 때 비트 예약 화면과 견준다(design.md '위험').
 /// 모두 매개변수를 받는 SELECT 하나다. Bit/Sql.cs의 IsAllowed·ParametersOf가 이 목록도 보므로 ReadOnlyGuard를 지난다(청구 Sql.All에는 없다).
 /// 이름(PbsPatNam)·전화(PbsCelPhn·PbsPhnNum)만 읽고 주민번호·주소·메모(OcmRefCmt·RsvRefCmt)는 읽지 않는다(AC-2801.4).
+/// 리비짓 꼬리표용 마지막 내원 줄(LastVisitSql, spec revisit-sync REQ-9714)도 여기 둔다. 장기 미방문과 같은 꼴이고 이름·전화도 읽지 않는다.
 /// </summary>
 public static class ListSql
 {
@@ -86,6 +87,38 @@ LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId
 LEFT JOIN LastRx x ON x.PatientId=l.PatientId
 ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
+    /// <summary>
+    /// 마지막 내원 줄(spec revisit-sync AC-9714.1, 리비짓 꼬리표 판정용): 장기 미방문 SQL과 같은 꼴에서 날 수 2 이상 조건을 빼고 내일 0시(@until) 전 센 접수까지 센다
+    /// (한 번 온 분·오늘 온 분도). 마지막 내원일이 @from~@to(YYYYMMDD)인 환자만, 처방 하나에 한 줄(처방이 없으면 처방 칸이 빈 한 줄).
+    /// 칸: 차트번호·마지막 내원일·날 수·처방코드·처방 이름(그 날 쓰던 SeeMst 이름). 처방 조건·차례는 장기 미방문과 같다.
+    /// 이름·전화·주민번호(PbsInf)와 예약(RsvInf)은 읽지 않는다.
+    /// </summary>
+    public const string LastVisitSql = @"WITH AllVisits AS (
+ SELECT c.OcmNum VisitId,NULLIF(RTRIM(c.OcmChtNum),'') PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmAcpDtm VisitDtm
+ FROM dbo.OcmInf c
+ WHERE c.OcmAcpDtm<@until AND c.OcmPatTyp='O'
+   AND c.OcmComStt IN ('WN','HN','TN','PN') AND c.OcmRsuYon<>'O'
+   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)
+), Patients AS (
+ SELECT PatientId,MAX(VisitDay) LastDay,COUNT(DISTINCT VisitDay) Days
+ FROM AllVisits WHERE PatientId IS NOT NULL GROUP BY PatientId
+), LastVisits AS (
+ SELECT PatientId,LastDay,Days FROM Patients WHERE LastDay BETWEEN @from AND @to
+), LastRx AS (
+ SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq
+ FROM LastVisits l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
+ JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>''
+)
+SELECT l.PatientId,l.LastDay,l.Days,
+ UPPER(RTRIM(x.OdrCod)) RxCode,
+ (SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte
+  ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName
+FROM LastVisits l
+LEFT JOIN LastRx x ON x.PatientId=l.PatientId
+ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
+
     private static readonly SqlParam Hospital = new SqlParam("@hospital", SqlParamKind.VarChar, 32);
 
     private static readonly Dictionary<string, SqlParam[]> Allowed = new Dictionary<string, SqlParam[]>(StringComparer.Ordinal)
@@ -98,12 +131,19 @@ ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
         {
             new SqlParam("@from", SqlParamKind.Char, 8), new SqlParam("@to", SqlParamKind.Char, 8), new SqlParam("@today", SqlParamKind.Char, 12), Hospital,
         },
+        [LastVisitSql] = new[]
+        {
+            new SqlParam("@from", SqlParamKind.Char, 8), new SqlParam("@to", SqlParamKind.Char, 8), new SqlParam("@until", SqlParamKind.Char, 12), Hospital,
+        },
     };
 
-    /// <summary>명단 SQL 목록(이 클래스의 SQL 상수 전부).</summary>
-    public static IReadOnlyCollection<string> All => Allowed.Keys;
+    /// <summary>
+    /// 환자 탭 명단 SQL 목록(spec patients-bit-lists의 예약·장기 미방문 둘). 리비짓 마지막 내원 줄(LastVisitSql, spec revisit-sync)은 명단이 아니라
+    /// 이 목록에 넣지 않고 허용 목록(IsAllowed·ParametersOf)에만 든다.
+    /// </summary>
+    public static IReadOnlyCollection<string> All { get; } = new[] { ReservationsSql, LapsedSql };
 
-    /// <summary>글자가 명단 SQL과 똑같은가(대소문자·공백까지).</summary>
+    /// <summary>글자가 이 클래스의 SQL(명단 둘 · 마지막 내원 줄)과 똑같은가(대소문자·공백까지).</summary>
     public static bool IsAllowed(string? sql) => sql != null && Allowed.ContainsKey(sql);
 
     /// <summary>문장이 받는 매개변수 표. 목록 밖이면 BitException(E-BIT-READ-FAILED).</summary>
