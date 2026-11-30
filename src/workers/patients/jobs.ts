@@ -5,6 +5,8 @@ import { lapsedPaste, lapsedView } from '@/lib/patients/lapsed'
 import { ingestRecall, prepareRx, recallCompute, recallCopyLines, recallCoverage, recallPhones, recallSelect, recallStatus, validateHistory } from '@/lib/patients/recall'
 import type { RecallItem, RecallRule } from '@/lib/patients/recall'
 import { copyRows, countOn, firstPick, missed, missedPaste, missedRange, reservationPaste, upcoming } from '@/lib/patients/reservations'
+import type * as ExcelLib from '@/lib/patients/excel'
+import { REVISIT_COLUMNS, revisitMarkKey } from '@/lib/patients/revisit'
 import { PatientsSourceError } from '@/lib/patients/sourceError'
 import type {
   ChartVisit,
@@ -16,6 +18,8 @@ import type {
   LapsedData,
   LapsedListFilters,
   LapsedListView,
+  LapsedRow,
+  PatientsRange,
   PreparedSchedule,
   RecallFilters,
   RecallHistory,
@@ -25,6 +29,7 @@ import type {
   ReservationFilters,
   ReservationListView,
   ReservationPick,
+  ReservationRow,
   TargetsKind,
   UndecidedRow,
 } from '@/types/patients'
@@ -184,9 +189,14 @@ function reservationDayOf(key: string): string | null {
   return COMPACT_DAY.test(day) ? day : null
 }
 
+// '리비짓에 넣음' 표시 열쇠의 앞글자(v|{줄 열쇠}, spec patients-excel AC-9606.3)
+export const REVISIT_PREFIX = revisitMarkKey('')
+
 // F/U(f|)·정기 주사(r|): 보기 모양이 있는 종류는 그 보기 모양의 줄 열쇠에 있는 표시만 남긴다. 보기 모양이 없는 종류는 그대로.
 // 날짜로 지우지 않는다(연락한 환자가 '미연락'으로 돌아온다, AC-604.7).
-// 예약(s|)은 예약 날이 오늘−31일보다 앞이면 지운다(오늘을 모르면 그대로). 장기 미방문(l|)은 읽은 명단(lapsed)이 있으면 그 명단의 열쇠만 남긴다(AC-2806.4)
+// 예약(s|)은 예약 날이 오늘−31일보다 앞이면 지운다(오늘을 모르면 그대로). 장기 미방문(l|)은 읽은 명단(lapsed)이 있으면 그 명단의 열쇠만 남긴다(AC-2806.4).
+// 리비짓에 넣음(v|, AC-9606.8): 안쪽이 f|면 F/U 보기 모양의 줄·날짜 미정 줄에, r|면 정기 주사 보기 모양의 줄에 있어야 남는다.
+// 그 종류의 보기 모양이 없거나 안쪽이 f|·r|가 아니면 그대로
 export function pruneMarks(
   marks: Marks,
   views: { followup: FollowupView | null; recall: RecallView | null; lapsed?: Pick<LapsedData, 'rows'> | null },
@@ -196,6 +206,8 @@ export function pruneMarks(
   for (const row of views.followup?.rows ?? []) shown.add(row.key)
   for (const row of views.recall?.rows ?? []) shown.add(row.key)
   const lapsedKeys = views.lapsed ? new Set(views.lapsed.rows.map((row) => row.key)) : null
+  const followupKeys = views.followup ? new Set([...views.followup.rows, ...views.followup.undecided].map((row) => row.key)) : null
+  const recallKeys = views.recall ? new Set(views.recall.rows.map((row) => row.key)) : null
   const oldest = isYmd(today) ? addDays(today, -RESERVATION_MARK_DAYS).replace(/-/g, '') : null
   const kept = newTable()
   for (const key of Object.keys(marks)) {
@@ -208,15 +220,25 @@ export function pruneMarks(
       if (!lapsedKeys || lapsedKeys.has(key)) kept[key] = marks[key]
       continue
     }
+    if (key.startsWith(REVISIT_PREFIX)) {
+      const inner = key.slice(REVISIT_PREFIX.length)
+      const known = inner.startsWith('f|') ? followupKeys : inner.startsWith('r|') ? recallKeys : null
+      if (!known || known.has(inner)) kept[key] = marks[key]
+      continue
+    }
     const view = key.startsWith('f|') ? views.followup : key.startsWith('r|') ? views.recall : null
     if (!view || shown.has(key)) kept[key] = marks[key]
   }
   return kept
 }
 
-// 표시만 바뀌었을 때 보기 모양을 다시 만들지 않고 연락함 칸만 맞춘다
-export function withMarks<V extends { rows: readonly { key: string; contacted: boolean }[] }>(view: V, marks: Marks): V {
-  return { ...view, rows: view.rows.map((row) => ({ ...row, contacted: hasMark(marks, row.key) })) }
+const hasRevisit = (marks: Marks, key: string) => hasMark(marks, revisitMarkKey(key))
+
+// 표시만 바뀌었을 때 보기 모양을 다시 만들지 않고 연락함·리비짓에 넣음 칸만 맞춘다. 날짜 미정 줄(F/U)은 리비짓에 넣음만 있다
+export function withMarks<V extends { rows: readonly { key: string; contacted: boolean }[]; undecided?: readonly { key: string }[] }>(view: V, marks: Marks): V {
+  const rows = view.rows.map((row) => ({ ...row, contacted: hasMark(marks, row.key), revisit: hasRevisit(marks, row.key) }))
+  if (!view.undecided) return { ...view, rows }
+  return { ...view, rows, undecided: view.undecided.map((row) => ({ ...row, revisit: hasRevisit(marks, row.key) })) }
 }
 
 // ── F/U ─────────────────────────────────────────────────
@@ -249,19 +271,22 @@ export function buildFollowup(pieces: readonly TargetsTables[], marks: Marks, to
       tx: v.tx,
       evidence: v.next.evidence,
       contacted: hasMark(marks, key),
+      revisit: hasRevisit(marks, key),
     }
   })
-  const undecided = undecidedRows(latest).map(
-    (v): UndecidedRow => ({
-      key: markKey({ kind: 'f', visitNo: v.visitNo, chart: v.chart, next: '' }),
+  const undecided = undecidedRows(latest).map((v): UndecidedRow => {
+    const key = markKey({ kind: 'f', visitNo: v.visitNo, chart: v.chart, next: '' })
+    return {
+      key,
       chart: v.chart,
       name: v.name,
       phone: phoneOf(phones.map, v.chart),
       lastVisit: v.date,
       nextLabel: v.next.dateStr,
       evidence: v.next.evidence,
-    }),
-  )
+      revisit: hasRevisit(marks, key),
+    }
+  })
   return { read, base, rows, undecided, phoneLoaded: phones.loaded, marksLoaded: true }
 }
 
@@ -364,6 +389,7 @@ export function buildRecall(
       status: recallStatus(item, today),
       evidence: item.evidence,
       contacted: hasMark(marks, key),
+      revisit: hasRevisit(marks, key),
     }
   })
   return { rows, coverage: { ...recallCoverage(history, rules, today), trimmed } }
@@ -426,6 +452,81 @@ export function reservationsListView(data: ReservationData, today: string, f: Re
 export function lapsedListView(data: LapsedData, today: string, f: LapsedListFilters, marks: Marks | null): LapsedListView {
   const view = lapsedView(data, { bucket: f.bucket, rx: f.rx }, f.groups, marks ?? newTable(), today)
   return { ...view, copy: { list: lapsedPaste(view.rows), count: view.rows.filter((row) => row.phone).length }, marksLoaded: marks !== null }
+}
+
+// ── 엑셀로 받기(spec patients-excel AC-9601.3·9602.1) ─────
+// 파일 줄 = 그 고르기로 화면 표에 나오는 줄(filtered와 같은 함수, 장기 미방문은 '10명만 보기'와 상관없이 전부).
+// 예약·장기 미방문의 차트번호는 화면 줄에 없어 읽은 명단에서 줄 열쇠로 찾는다(AC-2802.7).
+// 바이트는 handler가 누를 때 불러온 lib/patients/excel로 만든다(xlsx를 Worker 첫 묶음에 넣지 않는다, AC-9608.2)
+
+export type ListExcelPick =
+  | { tool: 'followup'; rows: FollowupRow[]; span: PatientsRange }
+  | { tool: 'recall'; rows: RecallRow[]; span: PatientsRange }
+  | { tool: 'reservations'; rows: ReservationRow[]; span: string; charts: Readonly<Record<string, string>> }
+  | { tool: 'lapsed'; rows: LapsedRow[]; span: PatientsRange; charts: Readonly<Record<string, string>> }
+
+/** 파일 이름의 기간은 고른 기간 그대로(고르지 않은 끝은 빈 글이라 이름에 넣지 않는다) */
+export function followupExcel(view: FollowupView, f: FollowupFilters): ListExcelPick {
+  return { tool: 'followup', rows: filterFollowup(view, f).rows, span: { from: f.from ?? '', to: f.to ?? '' } }
+}
+
+export function recallExcel(view: RecallView, f: RecallFilters, today: string): ListExcelPick {
+  return { tool: 'recall', rows: filterRecall(view, f, today).rows, span: { from: f.from ?? '', to: f.to ?? '' } }
+}
+
+// 줄 열쇠 → 차트번호(원형 없는 표). 차트번호가 없는 예약은 빈 글
+function chartTable(entries: readonly { key: string; chart: string | null }[]): Record<string, string> {
+  const table = newTable()
+  for (const entry of entries) table[entry.key] = entry.chart ?? ''
+  return table
+}
+
+export function reservationsExcel(data: ReservationData, today: string, f: ReservationFilters, marks: Marks | null): ListExcelPick {
+  const view = reservationsListView(data, today, f, marks)
+  return { tool: 'reservations', rows: view.rows, span: view.day, charts: chartTable(data.rows) }
+}
+
+export function lapsedExcel(data: LapsedData, today: string, f: LapsedListFilters, marks: Marks | null): ListExcelPick {
+  const view = lapsedListView(data, today, f, marks)
+  return { tool: 'lapsed', rows: view.rows, span: view.range, charts: chartTable(data.rows) }
+}
+
+type SheetLib = Pick<typeof ExcelLib, 'followupSheet' | 'recallSheet' | 'reservationSheet' | 'lapsedSheet'>
+
+/** 고른 줄 → 시트 줄(첫 줄은 칸 이름) */
+export function listExcelSheet(pick: ListExcelPick, lib: SheetLib): ExcelLib.Cell[][] {
+  switch (pick.tool) {
+    case 'followup':
+      return lib.followupSheet(pick.rows)
+    case 'recall':
+      return lib.recallSheet(pick.rows)
+    case 'reservations': {
+      const { charts } = pick
+      return lib.reservationSheet(pick.rows, (key) => (Object.hasOwn(charts, key) ? charts[key] : ''))
+    }
+    case 'lapsed': {
+      const { charts } = pick
+      return lib.lapsedSheet(pick.rows, (key) => (Object.hasOwn(charts, key) ? charts[key] : ''))
+    }
+  }
+}
+
+// ── 리비짓 양식 파일 줄(AC-9606.2) ───────────────────────
+
+export const REVISIT_ROWS_MAX = 1000
+export const REVISIT_CELL_MAX = 100
+
+/** 화면이 보낸 줄: 1~1,000줄, 줄마다 10칸 글(REVISIT_COLUMNS 차례), 칸은 100자까지. 하나라도 틀리면 null(파일을 만들지 않는다) */
+export function readRevisitRows(x: unknown): string[][] | null {
+  if (!Array.isArray(x) || x.length === 0 || x.length > REVISIT_ROWS_MAX) return null
+  const rows: unknown[] = x
+  const ok = rows.every(
+    (row) =>
+      Array.isArray(row) &&
+      row.length === REVISIT_COLUMNS.length &&
+      (row as unknown[]).every((cell) => typeof cell === 'string' && cell.length <= REVISIT_CELL_MAX),
+  )
+  return ok ? (rows as string[][]).map((row) => [...row]) : null
 }
 
 // ── 건수 ────────────────────────────────────────────────

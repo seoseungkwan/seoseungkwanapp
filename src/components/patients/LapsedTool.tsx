@@ -7,6 +7,7 @@ import { bucketRange, countsText, LAPSED_BUCKETS, rangeText } from '@/lib/patien
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import type { FilteredLapsed, LapsedBucket, LapsedGroup, LapsedListFilters, LapsedRxPick } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
+import { ExcelButton } from './ExcelButton'
 import {
   ACTION_GROUP,
   ACTIONS,
@@ -31,6 +32,7 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // 화면은 거르지 않고 복사 글도 만들지 않는다. 고른 묶음·마지막 진료를 filter로 보내 Worker가 거른 줄·건수·복사 글을 받는다.
 // 마지막 진료 묶음은 통계 탭 '처방 추세' 묶음(stats_rx_groups)을 읽기만 해서 이름·코드를 filter에 싣는다(AC-2804.6). 못 읽으면 처방 이름으로만 보인다.
 // 환자 값(이름·전화·처방 이름)은 rows/LapsedRows가 props로만 그린다. 연락함 표시는 Worker → 도우미 저장(contact.marks, 열쇠 l|…)으로만 간다
+// [엑셀로 받기](spec patients-excel AC-9601)는 [명단 복사] 바로 옆이고, '10명만 보기'와 상관없이 그 고르기의 줄 전부를 Worker가 파일로 만든다
 
 const EMPTY = '이 기간에 마지막으로 오신 분이 없어요.'
 const NO_PHONES = '복사할 명단이 없어요. 모두 번호 없는 분이에요.'
@@ -131,6 +133,8 @@ export function LapsedTool({
           setWaiting(askedFilters.current > 0)
           return
         }
+        // excel 답은 [엑셀로 받기]가 받는다
+        if (message.type !== 'marked') return
         const on = settle(message)
         // 다시 오는 filtered 전까지 줄이 잠깐 되돌아 보이지 않게 한다
         if (on !== undefined && message.ok) setListed((prev) => prev && { ...prev, rows: prev.rows.map((row) => (row.key === message.key ? { ...row, contacted: on } : row)) })
@@ -223,6 +227,15 @@ export function LapsedTool({
             doneText={`복사했어요 · ${listed?.copy.count ?? 0}명`}
             // 줄은 있는데 복사 글이 비었으면 모두 번호 없는 분이다. 빈 글로 클립보드를 덮어쓰지 않는다
             unavailable={listText ? undefined : NO_PHONES}
+            onResult={setNotice}
+          />
+          <ExcelButton
+            tool="lapsed"
+            // 묶음을 읽기 전(filters 없음)에는 막혀 있어 이 값은 보내지 않는다
+            filters={filters ?? { bucket, rx, groups: null }}
+            disabled={waiting || rows.length === 0 || filters === null}
+            post={post}
+            listen={listen}
             onResult={setNotice}
           />
         </div>

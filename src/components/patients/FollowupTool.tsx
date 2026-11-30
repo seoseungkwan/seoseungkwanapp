@@ -6,17 +6,23 @@ import { addDays, isYmd } from '@/lib/analytics/dates'
 import { errorInfo, isErrorCode } from '@/lib/errors'
 import { DEFAULT_TEMPLATES, type TemplateKind } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
+import type { ClosedInfo } from '@/lib/patients/revisit'
 import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTemplates'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import type { FilteredFollowup, FollowupFilters, FollowupView, VisitKind } from '@/types/patients'
+import type { FilteredFollowup, FollowupFilters, FollowupView, RevisitReply, VisitKind } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
+import { ExcelButton, RevisitButton } from './ExcelButton'
 import { customRange, dayLabel, presetRange, rangeLabel, type PeriodPreset } from './periods'
+import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine, FollowupRows, UndecidedRows } from './rows/FollowupRows'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
+import type { RevisitSettings } from './useRevisitSettings'
 
 // F/U 명단 도구(AC-611.1~611.4, 목업 fuTool). 화면은 거르지 않고 복사 글도 만들지 않는다: 고른 값을 filter로 보내 Worker가 거른 줄·복사 글을 받는다.
 // 환자 값(이름·전화·차트번호)은 rows/FollowupRows가 props로만 그린다. 여기서는 그리지 않는다. 복사 글은 Worker가 준 그대로 클립보드로만 간다.
 // 연락 표시는 Worker → 도우미 저장으로만 간다(브라우저 저장소 없음). store.load는 부르지 않고, reload는 사용자가 [다시 불러오기]를 누를 때만 부른다(AC-604.8)
+// [엑셀로 받기]는 지금 고르기를 실어 Worker가 만든 파일을 받는다. '리비짓 사용'이 켜진 의원만 [리비짓 캘린더용 엑셀]과 그 칸(RevisitPanel)이 있다(spec patients-excel).
+// 칸은 단추 줄 아래·표 위에 늘 붙여 두고 펼침만 바꾼다(접어도 고친 값이 남는다, AC-9604.1). 칸은 도구 고르기가 아니라 보기 모양 전체에서 줄을 고른다
 
 const EMPTY = '이 기간에 오실 분이 없어요. 기간을 바꾸거나 ‘조건부 포함’ · ‘지난 예정 포함’을 켜 보세요.'
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
@@ -154,6 +160,7 @@ export function FollowupTool({
   listen,
   reload,
   head,
+  revisit,
 }: {
   view: FollowupView
   /** store.load 실패 번호: 연락 표시를 못 불러오면(marksLoaded 거짓) Worker가 views.codes.recall에 싣는다 */
@@ -168,6 +175,8 @@ export function FollowupTool({
   reload(): void
   /** 도구 머리. 오른쪽에 놓을 요약을 받는다 */
   head(summary: ReactNode): ReactNode
+  /** 리비짓 설정(useRevisitSettings)과 병원 정보의 휴진 정보. 없거나 '리비짓 사용'이 아니면 [리비짓 캘린더용 엑셀]이 없다 */
+  revisit?: { settings: RevisitSettings; closed: ClosedInfo }
 }) {
   // 이 명단을 읽은 날(이 흐름의 today). 읽는 사이 자정이 지나도 plan·build와 같은 날을 본다
   const today = view.read.to
@@ -194,6 +203,15 @@ export function FollowupTool({
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set())
   const [markErrors, setMarkErrors] = useState<ReadonlyMap<string, string>>(new Map())
   const [notice, setNotice] = useState<CopyNotice>(null)
+  const [revisitOpen, setRevisitOpen] = useState(false)
+  // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
+  const listenRevisit = useCallback(
+    (listener: (message: RevisitReply) => void) =>
+      listen((message) => {
+        if (message.type !== 'filtered') listener(message)
+      }),
+    [listen],
+  )
   const { templates, retry } = useTemplates(active)
 
   useEffect(
@@ -206,6 +224,8 @@ export function FollowupTool({
           setWaiting(askedFilters.current > 0)
           return
         }
+        // excel 답은 [엑셀로 받기]·리비짓 칸이 받는다. 리비짓 표시(v|)의 marked는 기다리는 열쇠가 아니라 아래에서 그냥 지나간다
+        if (message.type !== 'marked') return
         const on = sentMarks.current.get(message.key)
         if (on === undefined) return
         sentMarks.current.delete(message.key)
@@ -274,6 +294,8 @@ export function FollowupTool({
   const templateRows = templates.state === 'ready' ? (templates.rows.length ? templates.rows : DEFAULT_TEMPLATES) : []
   const template = templateRows.find((row) => row.kind === templateKind)
   const marksCode = storeCode ?? 'E-STORE-FAILED'
+  // 읽는 중·못 읽음은 단추를 그리지 않는다(AC-9603.2)
+  const revisitOn = revisit !== undefined && revisit.settings.state === 'ready' && revisit.settings.enabled
 
   return (
     <>
@@ -323,6 +345,10 @@ export function FollowupTool({
           <Check label="날짜 제목 줄 넣기" checked={withDate} onChange={setWithDate} />
         </div>
         <div className={ACTION_GROUP}>
+          <ExcelButton tool="followup" filters={filters} disabled={waiting || rows.length === 0} post={post} listen={listen} onResult={setNotice} />
+          {revisitOn && <RevisitButton open={revisitOpen} onToggle={() => setRevisitOpen((open) => !open)} />}
+        </div>
+        <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (
             <ErrorLine text={TEMPLATES_FAILED} code="E-PATIENTS-TEMPLATES-READ" onReload={retry} />
           ) : (
@@ -342,6 +368,23 @@ export function FollowupTool({
         </div>
       </div>
       <CopyNoticeLine notice={notice} />
+
+      {revisitOn && (
+        <RevisitPanel
+          tool="followup"
+          view={view}
+          today={today}
+          marksLoaded={view.marksLoaded}
+          marksCode={storeCode}
+          settings={revisit.settings}
+          closed={revisit.closed}
+          open={revisitOpen}
+          post={post}
+          listen={listenRevisit}
+          reload={reload}
+          onClose={() => setRevisitOpen(false)}
+        />
+      )}
 
       {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
       {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} />}

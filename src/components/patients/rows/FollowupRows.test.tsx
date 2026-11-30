@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ds } from '@/components/ui/classes'
 import type { FollowupRow, UndecidedRow } from '@/types/patients'
 import { ErrorLine, FollowupRows, UndecidedRows } from './FollowupRows'
 
@@ -255,5 +256,34 @@ describe('ErrorLine', () => {
     expect(screen.queryByRole('button')).toBeNull()
     rerender(<ErrorLine text="저장하지 못했어요." code="E-STORE-FAILED" onReload={() => {}} />)
     expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy()
+  })
+})
+
+describe('AC-9606.5 리비짓에 넣음 칩 (spec patients-excel)', () => {
+  const CHIP = '리비짓에 넣음'
+
+  it('AC-9606.5 revisit이 참인 줄은 PC 표 이름 옆에 초록 칩(ds.chip.positive) `리비짓에 넣음`이 있고, 거짓·없음이면 이름만이다', () => {
+    const t = draw([row({ key: 'a', name: '넣은분', revisit: true }), row({ key: 'b', name: '안넣은분', revisit: false }), row({ key: 'c', name: '모름분' })])
+    const [, done, notDone, unknown] = t.table.getAllByRole('row')
+    const nameCell = done!.querySelectorAll('td')[1]!
+    expect(nameCell.textContent).toBe(`넣은분${CHIP}`)
+    expect(within(nameCell).getByText(CHIP).className).toBe(ds.chip.positive)
+    expect(notDone!.querySelectorAll('td')[1]!.textContent).toBe('안넣은분')
+    expect(unknown!.querySelectorAll('td')[1]!.textContent).toBe('모름분')
+  })
+
+  it('AC-9606.5 휴대폰 줄 모양은 그대로다(칩 없음)', () => {
+    const t = draw([row({ revisit: true })])
+    expect(t.list.queryByText(CHIP)).toBeNull()
+  })
+
+  it('AC-9606.5 날짜 미정 표도 revisit이 참이면 이름 옆에 칩이 있고 휴대폰 줄에는 없다', () => {
+    const base: UndecidedRow = { key: 'f|2|200|', chart: '200', name: '미정분', phone: '010-0000-0002', lastVisit: '2026-10-29', nextLabel: '', evidence: '다시 오세요' }
+    render(<UndecidedRows rows={[base, { ...base, key: 'f|3|300|', name: '넣은미정분', revisit: true }]} />)
+    const table = within(screen.getByRole('table'))
+    const [, plain, done] = table.getAllByRole('row')
+    expect(plain!.querySelectorAll('td')[0]!.textContent).toBe('미정분')
+    expect(done!.querySelectorAll('td')[0]!.textContent).toBe(`넣은미정분${CHIP}`)
+    expect(within(screen.getByRole('list')).queryByText(CHIP)).toBeNull()
   })
 })

@@ -15,6 +15,14 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // 예약 문자 명단 도구(AC-2803.0~2803.9·2802.4, 시안 toolReservations). 가짜 Worker: filter는 진짜 reservationsListView로 답하고(화면은 거르지 않는다),
 // mark 답은 시험이 정한다. 오늘은 2026-11-06(금), 읽은 때는 한국 오후 6:20. 이름·전화·차트번호는 모두 지어낸 값이다
 
+// [엑셀로 받기]의 내려받기(spec patients-excel AC-9601.3). saveFile 자체는 saveFile.test.ts
+const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
+vi.mock('./saveFile', () => ({
+  saveFile: (bytes: ArrayBuffer, name: string) => {
+    saved.calls.push({ bytes, name })
+  },
+}))
+
 const sb = vi.hoisted(() => ({ result: { data: [] as unknown[] | null, error: null as unknown }, reads: 0 }))
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
@@ -167,6 +175,7 @@ const exactText = (text: string, scope: HTMLElement = document.body) =>
 beforeEach(() => {
   sb.result = { data: [TPL_INJECTION, TPL_RESERVATION_1, TPL_RESERVATION_2], error: null }
   sb.reads = 0
+  saved.calls = []
 })
 afterEach(cleanup)
 
@@ -631,5 +640,72 @@ describe('AC-2802.7 차트번호', () => {
     await user.click(listCopy())
     await user.click(past().getByRole('checkbox', { name: '아직 안 오신 분만' }))
     expect(container.innerHTML).not.toMatch(/C-\d{4}/)
+  })
+})
+
+// ── spec patients-excel TASK-7: [엑셀로 받기] ─────────────
+const excelButton = () => button('엑셀로 받기')
+const excels = (posted: ToolRequest[]) => posted.flatMap((m) => (m.type === 'excel' ? [m] : []))
+
+describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
+  it('AC-9601.1 [명단 복사] 묶음 다음 새 묶음에 [엑셀로 받기]가 있고 그다음 묶음이 [문구 복사]다. 지난 예약 · 안 오신 분 칸에는 없다', () => {
+    setup()
+    const copyGroup = listCopy().parentElement!
+    const excelGroup = excelButton().parentElement!
+    expect(copyGroup.nextElementSibling).toBe(excelGroup)
+    expect(excelGroup.nextElementSibling!.contains(button('문구 복사'))).toBe(true)
+    expect(within(excelGroup).getAllByRole('button').map((b) => b.textContent)).toEqual(['엑셀로 받기'])
+    expect(screen.getAllByRole('button', { name: '엑셀로 받기' })).toHaveLength(1)
+    expect(past().queryByRole('button', { name: '엑셀로 받기' })).toBeNull()
+  })
+
+  it('AC-9601.2 고르기 답을 기다리는 동안·줄이 없으면 aria-disabled이고 눌러도 보내지 않는다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+    t.hold(true)
+    await user.click(button('모레 · 0명'))
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    await user.click(excelButton())
+    expect(excels(t.posted)).toEqual([])
+    t.answerFor(t.lastFilter())
+    // 모레는 예약이 없다
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('AC-9601.3 누르면 지금 고르기를 실은 excel을 보내고 답을 받으면 내려받고 결과 줄에 `엑셀로 받았어요 · N명`이다(보냄 표시 전체 줄은 그대로)', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(screen.getByRole('checkbox', { name: '안 보낸 분만' }))
+    await user.click(excelButton())
+    const [sent] = excels(t.posted)
+    expect(sent).toEqual({ type: 'excel', ask: sent!.ask, tool: 'reservations', filters: t.lastFilter() })
+    expect(sent!.filters).toMatchObject({ day: TOMORROW, unsentOnly: false })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    const bytes = new Uint8Array([1]).buffer
+    t.send({ type: 'excel', ask: sent!.ask, tool: 'reservations', ok: true, bytes, fileName: '예약문자명단_2026-11-07.xlsx', count: 4 })
+    expect(saved.calls).toEqual([{ bytes, name: '예약문자명단_2026-11-07.xlsx' }])
+    expect(mainStatus().textContent).toBe('엑셀로 받았어요 · 4명')
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('AC-9601.4 못 만들면 내려받지 않고 결과 줄에 오류 번호이고 [명단 복사]는 그대로 쓴다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'reservations', ok: false, code: 'E-PATIENTS-EXCEL' })
+    expect(saved.calls).toEqual([])
+    expect(mainStatus().textContent).toBe('엑셀 파일을 만들지 못했어요. 다시 눌러 주세요. 오류 번호 E-PATIENTS-EXCEL')
+    await user.click(listCopy())
+    expect(mainStatus().textContent).toContain('복사했어요')
+  })
+
+  it('AC-9601.3 다른 도구의 excel 답은 받지 않는다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'lapsed', ok: true, bytes: new ArrayBuffer(1), fileName: 'x.xlsx', count: 1 })
+    expect(saved.calls).toEqual([])
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
   })
 })

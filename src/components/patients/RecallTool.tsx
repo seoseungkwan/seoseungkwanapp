@@ -6,19 +6,24 @@ import { ds } from '@/components/ui/classes'
 import { addDays, isYmd } from '@/lib/analytics/dates'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { defaultSendDate, fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
+import type { ClosedInfo } from '@/lib/patients/revisit'
 import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTemplates'
 import { supabaseBrowser } from '@/lib/supabase/browser'
-import type { FilteredRecall, RecallCoverage, RecallFilters, RecallView } from '@/types/patients'
+import type { FilteredRecall, RecallCoverage, RecallFilters, RecallView, RevisitReply } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
+import { ExcelButton, RevisitButton } from './ExcelButton'
 import { customRange, dayLabel } from './periods'
+import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { RecallRows } from './rows/RecallRows'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
+import type { RevisitSettings } from './useRevisitSettings'
 
 // 정기 주사 문자 명단 도구(AC-612.1~612.4, 목업 rcTool). FollowupTool과 같은 방식이다: 화면은 거르지 않고 복사 글도 만들지 않는다. 고른 값을 filter로 보내 Worker가 거른 줄·복사 글을 받는다.
 // 환자 값(이름·전화·차트번호)은 rows/RecallRows가 props로만 그린다. 여기서는 그리지 않는다. 복사 글은 Worker가 준 그대로 클립보드로만 가고 결과 줄에는 수만 보인다.
 // 연락 표시는 Worker → 도우미 저장으로만 간다(브라우저 저장소 없음). store.load는 부르지 않고, reload는 사용자가 [다시 불러오기]를 누를 때만 부른다(AC-604.8).
 // 고르기 칸·문구 읽기는 FollowupTool 안의 것과 같은 모양이다(그 파일을 고치는 TASK가 아니라 여기 따로 둔다)
+// [엑셀로 받기]·[리비짓 캘린더용 엑셀]과 그 칸은 F/U 명단과 같다(spec patients-excel). 정기 주사 보기 모양은 저장을 불러와야만 있어 넣음 표시는 늘 불러온 것이다
 
 const EMPTY = '이 기간에 주사 날짜가 다가온 분이 없어요. 기간을 넓혀 보세요.'
 const STORE_FAILED = '기록을 이 PC에 저장하지 못했어요. 명단은 그대로 볼 수 있어요.'
@@ -132,6 +137,7 @@ export function RecallTool({
   listen,
   reload,
   head,
+  revisit,
 }: {
   view: RecallView
   /** 기록 저장 실패 번호(views.codes.store). 명단은 그대로 보인다 */
@@ -148,6 +154,8 @@ export function RecallTool({
   reload(): void
   /** 도구 머리. 오른쪽에 놓을 요약을 받는다 */
   head(summary: ReactNode): ReactNode
+  /** 리비짓 설정(useRevisitSettings)과 병원 정보의 휴진 정보. 없거나 '리비짓 사용'이 아니면 [리비짓 캘린더용 엑셀]이 없다 */
+  revisit?: { settings: RevisitSettings; closed: ClosedInfo }
 }) {
   const fromField = useDayField(today)
   const toField = useDayField(addDays(today, 30))
@@ -165,6 +173,15 @@ export function RecallTool({
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set())
   const [markErrors, setMarkErrors] = useState<ReadonlyMap<string, string>>(new Map())
   const [notice, setNotice] = useState<CopyNotice>(null)
+  const [revisitOpen, setRevisitOpen] = useState(false)
+  // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
+  const listenRevisit = useCallback(
+    (listener: (message: RevisitReply) => void) =>
+      listen((message) => {
+        if (message.type !== 'filtered') listener(message)
+      }),
+    [listen],
+  )
   const { templates, retry } = useTemplates(active)
 
   useEffect(
@@ -177,6 +194,8 @@ export function RecallTool({
           setWaiting(askedFilters.current > 0)
           return
         }
+        // excel 답은 [엑셀로 받기]·리비짓 칸이 받는다. 리비짓 표시(v|)의 marked는 기다리는 열쇠가 아니라 아래에서 그냥 지나간다
+        if (message.type !== 'marked') return
         const on = sentMarks.current.get(message.key)
         if (on === undefined) return
         sentMarks.current.delete(message.key)
@@ -240,6 +259,8 @@ export function RecallTool({
   const templateRows = templates.state === 'ready' ? (templates.rows.length ? templates.rows : DEFAULT_TEMPLATES) : []
   const template = templateRows.find((row) => row.kind === 'injection')
   const sendDate = defaultSendDate(today)
+  // 읽는 중·못 읽음은 단추를 그리지 않는다(AC-9603.2)
+  const revisitOn = revisit !== undefined && revisit.settings.state === 'ready' && revisit.settings.enabled
 
   return (
     <>
@@ -286,6 +307,10 @@ export function RecallTool({
           />
         </div>
         <div className={ACTION_GROUP}>
+          <ExcelButton tool="recall" filters={filters} disabled={cannotCopy} post={post} listen={listen} onResult={setNotice} />
+          {revisitOn && <RevisitButton open={revisitOpen} onToggle={() => setRevisitOpen((open) => !open)} />}
+        </div>
+        <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (
             <ErrorLine text={TEMPLATES_FAILED} code="E-PATIENTS-TEMPLATES-READ" onReload={retry} />
           ) : (
@@ -303,6 +328,22 @@ export function RecallTool({
         </div>
       </div>
       <CopyNoticeLine notice={notice} />
+
+      {revisitOn && (
+        <RevisitPanel
+          tool="recall"
+          view={view}
+          today={today}
+          marksLoaded
+          settings={revisit.settings}
+          closed={revisit.closed}
+          open={revisitOpen}
+          post={post}
+          listen={listenRevisit}
+          reload={reload}
+          onClose={() => setRevisitOpen(false)}
+        />
+      )}
 
       {listed && <RecallRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} emptyText={EMPTY} />}
     </>

@@ -13,6 +13,7 @@ import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTempla
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredReservations, MissedSummary, ReservationFilters, ReservationPick } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
+import { ExcelButton } from './ExcelButton'
 import { dayLabel } from './periods'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { MissedRows, NoPhoneBox, ReservationRows } from './rows/ReservationRows'
@@ -24,6 +25,8 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // 환자 값(이름·전화)은 rows/ReservationRows가 props로만 그린다. 여기서는 그리지 않는다. 차트번호는 줄 열쇠 안에만 있다(AC-2802.7).
 // 보냄 표시는 Worker → 도우미 저장(contact.marks, 열쇠 s|…)으로만 간다. [다시 불러오기]는 이 도구만 다시 읽고(useBitList) 고른 것은 그대로다(AC-2802.4).
 // 고르기 칸·체크·머리 요약·표시 기다림은 장기 미방문 명단(LapsedTool)도 같이 쓴다(이 파일에서 내보낸다)
+// [엑셀로 받기](spec patients-excel AC-9601)는 [명단 복사] 묶음 다음 새 묶음이고 지금 고르기를 실어 Worker가 만든 파일을 받는다(차트번호는 Worker가 채운다).
+// '지난 예약 · 안 오신 분' 칸에는 없다
 
 const EMPTY = '이 날 예약하신 분이 없어요. 비트에 예약 대기를 채운 뒤 [다시 불러오기]를 눌러 주세요.'
 const MISSED_EMPTY = '이 기간에 안 오신 분이 없어요.'
@@ -308,6 +311,8 @@ export function ReservationTool({
           setWaiting(askedFilters.current > 0)
           return
         }
+        // excel 답은 [엑셀로 받기]가 받는다
+        if (message.type !== 'marked') return
         const on = settle(message)
         if (on === undefined) return
         // 다시 오는 filtered 전까지 줄이 잠깐 되돌아 보이지 않게 한다
@@ -375,6 +380,13 @@ export function ReservationTool({
   const missedText = missed?.copy.list ?? ''
   const range = missedRange(today, days)
   const note = !touched && pick.note && day === pick.day ? pick.note : null
+
+  // [엑셀로 받기] 결과도 같은 결과 줄에 둔다. [문구 복사]처럼 방금 복사한 명단의 [보냄으로 표시]는 지운다(결과 줄이 다른 일을 말한다)
+  const excelResult = useCallback((result: CopyNotice) => {
+    setNotice(result)
+    setCopied(null)
+    bulk.current = null
+  }, [])
 
   const markCopied = () => {
     const keys = begin(toMark, true)
@@ -466,6 +478,9 @@ export function ReservationTool({
           />
           <Check label="안 보낸 분만" checked={unsentOnly} onChange={setUnsentOnly} />
           <Check label="날짜 제목 줄 넣기" checked={withDate} onChange={setWithDate} />
+        </div>
+        <div className={ACTION_GROUP}>
+          <ExcelButton tool="reservations" filters={filters} disabled={waiting || !listedToday || rows.length === 0} post={post} listen={listen} onResult={excelResult} />
         </div>
         <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (

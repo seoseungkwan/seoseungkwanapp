@@ -10,6 +10,7 @@ import { addDeskMember, listDeskMembers, removeDeskMember } from '@/lib/storage/
 import { latestInstallFiles } from '@/lib/storage/installFiles'
 import { readRuleBadges } from '@/lib/storage/ruleChanges'
 import { readTabAccess, readTabOwner, saveTabAccess } from '@/lib/storage/tabAccess'
+import { loadRevisitSettings } from '@/lib/storage/revisitSettings'
 import { loadCashFloatSetting, saveCashFloatSetting } from '@/lib/storage/worklogSettings'
 import type { ClinicProfile } from '@/types/clinicProfile'
 import type { RuleSummary } from '@/types/precheck'
@@ -68,6 +69,11 @@ vi.mock('@/lib/storage/desk', async (importOriginal) => ({
   removeDeskMember: vi.fn(),
 }))
 vi.mock('@/lib/storage/tabAccess', () => ({ readTabOwner: vi.fn(), readTabAccess: vi.fn(), saveTabAccess: vi.fn() }))
+// '리비짓 캘린더' 칸(patients-excel AC-9603.3)의 읽기 흉내
+vi.mock('@/lib/storage/revisitSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/revisitSettings')>()),
+  loadRevisitSettings: vi.fn(),
+}))
 
 // 점검 규칙 목록은 Worker가 준다: 가짜 Worker는 ruleList에 정해 둔 답을 준다
 const rule = (id: string, title: string, domain: string, grade: RuleSummary['grade'], number: string): RuleSummary => ({
@@ -116,6 +122,7 @@ beforeEach(() => {
   vi.mocked(readRuleBadges).mockResolvedValue(new Map())
   vi.mocked(readHospitalSettings).mockResolvedValue({ phrases: neutralPhrases(), dxLinks: [['MM001', 'M5456', '가짜 상병', 0, 's']] })
   vi.mocked(loadCashFloatSetting).mockResolvedValue(300_000)
+  vi.mocked(loadRevisitSettings).mockResolvedValue({ enabled: false, defaults: null })
   vi.mocked(listDeskMembers).mockResolvedValue([{ id: 'd-1', email: DESK_EMAIL, addedAt: CREATED, signedInAt: CREATED }])
   vi.mocked(readTabOwner).mockResolvedValue(true)
   vi.mocked(readTabAccess).mockResolvedValue([])

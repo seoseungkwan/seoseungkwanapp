@@ -21,18 +21,32 @@ const sb = vi.hoisted(() => ({
   saveFails: false,
   // 있으면 이것이 끝날 때까지 건수 올리기의 답을 잡아 둔다
   hold: null as Promise<void> | null,
+  // 리비짓 설정 한 줄 읽기(revisit_settings, spec patients-excel). 처음은 줄 없음
+  revisit: { data: null, error: null } as { data: Record<string, unknown> | null; error: unknown },
+  revisitReads: 0,
+  revisitGate: null as Promise<void> | null,
+  tables: [] as string[],
 }))
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
     from: (table: string) => ({
-      select: () => ({
-        order: () => ({
-          order: async () => {
-            sb.reads += 1
-            return { data: [], error: null }
+      select: () => {
+        sb.tables.push(table)
+        return {
+          order: () => ({
+            order: async () => {
+              sb.reads += 1
+              return { data: [], error: null }
+            },
+          }),
+          maybeSingle: async () => {
+            if (table !== 'revisit_settings') return { data: null, error: null }
+            sb.revisitReads += 1
+            if (sb.revisitGate) await sb.revisitGate
+            return sb.revisit
           },
-        }),
-      }),
+        }
+      },
       upsert: async (body: unknown, options: unknown) => {
         sb.upserts.push({ table, body, options })
         await sb.hold
@@ -40,6 +54,14 @@ vi.mock('@/lib/supabase/browser', () => ({
       },
     }),
   }),
+}))
+
+// [엑셀로 받기]·[리비짓 양식으로 받기]의 내려받기(spec patients-excel). saveFile 자체는 saveFile.test.ts
+const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
+vi.mock('./saveFile', () => ({
+  saveFile: (bytes: ArrayBuffer, name: string) => {
+    saved.calls.push({ bytes, name })
+  },
 }))
 
 // 병원 정보(AC-6605.1). 시험마다 정한다. 처음은 불러오는 중(문구 글을 그대로 둔다). 병원 이름·번호는 지어낸 것이다
@@ -79,6 +101,11 @@ beforeEach(() => {
   sb.upserts = []
   sb.saveFails = false
   sb.hold = null
+  sb.revisit = { data: null, error: null }
+  sb.revisitReads = 0
+  sb.revisitGate = null
+  sb.tables = []
+  saved.calls = []
   vi.mocked(useClinicProfile).mockReset()
   vi.mocked(useClinicProfile).mockReturnValue(clinicView('loading'))
 })
@@ -1324,5 +1351,156 @@ describe('PatientsScreen: 비트 명단 두 도구 (AC-2802)', () => {
     const t = setup('reservations', { helperVersion: LIST_HELPER })
     await toTool(t)
     expect(t.container.innerHTML).not.toMatch(/C-1\b/)
+  })
+})
+
+describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients-excel TASK-7)', () => {
+  // 읽은 날 = R1.to = 2026-08-05(수). 08-10은 월요일이다. 이름·전화·차트번호는 지어낸 값이다
+  const NEXT = '2026-08-10'
+  const FU_ROW: FollowupRow = {
+    key: `f|1|C-7788|${NEXT}`,
+    chart: 'C-7788',
+    name: '가나다',
+    phone: '010-0000-7788',
+    lastVisit: '2026-07-20',
+    next: NEXT,
+    nextLabel: '8/10',
+    plan: '예정',
+    visitKind: 'F/U',
+    site: '',
+    tx: '',
+    evidence: '다음 주 월요일 재진',
+    contacted: false,
+  }
+  const RC_ROW: RecallRow = {
+    key: 'r|cartilage|C-8899|2026-08-12',
+    ruleId: 'cartilage',
+    label: '연골주사',
+    months: 6,
+    chart: 'C-8899',
+    name: '라마바',
+    phone: '010-0000-8899',
+    last: '2026-02-12',
+    due: '2026-08-12',
+    status: '7일 남음',
+    evidence: '연골주사 2차',
+    contacted: false,
+  }
+  const FU: FollowupView = { ...FOLLOWUP_VIEW, rows: [FU_ROW] }
+  const RC: RecallView = { rows: [RC_ROW], coverage: { records: 1, from: '2026-02-01', short: [], trimmed: 0 } }
+  const ON = { data: { enabled: true, defaults: { v: 1 } }, error: null }
+  const WARN = '일요일 · 쉬는 날 1명 — 그날 카톡이 가요. 날짜를 확인해 주세요'
+
+  const inSlot = (t: ReturnType<typeof setup>, tool: PatientsTool) => within(t.slot(tool)!)
+  const revisitIn = (t: ReturnType<typeof setup>, tool: PatientsTool) => inSlot(t, tool).queryByRole('button', { name: '리비짓 캘린더용 엑셀' })
+  const toBoth = async (t: ReturnType<typeof setup>, counts: ContactCount | null = null) => {
+    await t.toViews({ followup: FU, recall: RC, counts, codes: {} })
+    await t.reply({ type: 'filtered', tool: 'followup', rows: FU.rows, undecided: [], copy: { list: '가나다', listWithDate: '가나다' } })
+    await t.reply({ type: 'filtered', tool: 'recall', rows: RC.rows, copy: { list: '라마바', phones: '01000008899', missingPhones: 0 } })
+  }
+
+  it('AC-9603.1 리비짓 설정 줄이 없으면 F/U·정기 주사 모두 [엑셀로 받기]만 있고 [리비짓 캘린더용 엑셀]·칸이 없다', async () => {
+    const t = setup('followup')
+    await toBoth(t)
+    expect(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' })).toBeTruthy()
+    expect(revisitIn(t, 'followup')).toBeNull()
+    t.show('recall')
+    expect(inSlot(t, 'recall').getByRole('button', { name: '엑셀로 받기' })).toBeTruthy()
+    expect(revisitIn(t, 'recall')).toBeNull()
+    expect(t.container.textContent).not.toContain('리비짓 캘린더용 엑셀')
+  })
+
+  it('AC-9603.2 리비짓 사용이 켜진 의원이면 두 도구 모두 [엑셀로 받기] 뒤에 [리비짓 캘린더용 엑셀]이다. 설정은 환자 탭에 들어올 때 한 번 읽는다', async () => {
+    sb.revisit = ON
+    const t = setup('followup')
+    await toBoth(t)
+    expect(revisitIn(t, 'followup')!.previousElementSibling).toBe(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' }))
+    t.show('recall')
+    expect(revisitIn(t, 'recall')!.getAttribute('aria-expanded')).toBe('false')
+    t.show('reservations')
+    t.show('followup')
+    await flush()
+    expect(sb.revisitReads).toBe(1)
+    expect(sb.tables.filter((table) => table === 'revisit_settings')).toHaveLength(1)
+  })
+
+  it('AC-9603.2 설정을 읽는 중이면 단추가 없다', async () => {
+    sb.revisit = ON
+    sb.revisitGate = new Promise(() => {})
+    const t = setup('followup')
+    await toBoth(t)
+    expect(revisitIn(t, 'followup')).toBeNull()
+    expect(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' })).toBeTruthy()
+  })
+
+  it('AC-9603.2 설정을 못 읽으면 단추가 없고 오류 줄도 없다([엑셀로 받기]는 그대로)', async () => {
+    sb.revisit = { data: null, error: { message: 'permission denied (secret detail)' } }
+    const t = setup('followup')
+    await toBoth(t)
+    expect(revisitIn(t, 'followup')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(t.container.textContent).not.toContain('secret detail')
+    expect(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' })).toBeTruthy()
+  })
+
+  it.each([
+    ['ready·saved', 'ready' as const, true, true],
+    ['loading', 'loading' as const, true, false],
+    ['ready지만 줄 없음', 'ready' as const, false, false],
+  ])('AC-9605.3 휴진 정보는 병원 정보가 ready·saved일 때만 칸에 넘긴다: %s (state %s · saved %s → 노란 줄 %s)', async (_, state, saved_, warns) => {
+    const base = clinicView(state)
+    vi.mocked(useClinicProfile).mockReturnValue({ ...base, saved: saved_, profile: { ...base.profile, closedDates: [NEXT] } })
+    sb.revisit = ON
+    const user = userEvent.setup()
+    const t = setup('followup')
+    await toBoth(t)
+    await user.click(revisitIn(t, 'followup')!)
+    const region = within(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' }))
+    if (warns) expect(region.getByText(WARN)).toBeTruthy()
+    else expect(region.queryByText(WARN)).toBeNull()
+  })
+
+  it('AC-9601.3 [엑셀로 받기]는 Worker에 excel을 보내고, Worker 답(usePatientsWorker가 넘김)으로 내려받고 알림 줄에 `엑셀로 받았어요 · N명`이다', async () => {
+    const user = userEvent.setup()
+    const t = setup('followup')
+    await toBoth(t)
+    await user.click(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' }))
+    const sent = t.posted.filter((m) => m.type === 'excel')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ type: 'excel', tool: 'followup', filters: { kind: '', from: '2026-08-06', to: '2026-08-06', includeCond: false, includePast: false } })
+    const bytes = new Uint8Array([4]).buffer
+    await t.reply({ type: 'excel', ask: sent[0]!.ask as number, tool: 'followup', ok: true, bytes, fileName: 'F-U명단_2026-08-06_2026-08-06.xlsx', count: 1 })
+    expect(saved.calls).toEqual([{ bytes, name: 'F-U명단_2026-08-06_2026-08-06.xlsx' }])
+    expect(inSlot(t, 'followup').getByRole('status').textContent).toBe('엑셀로 받았어요 · 1명')
+  })
+
+  it('AC-9608.1 엑셀로 받기·리비짓 칸 고치기·받기·표시 동안 서버로 가는 것에 이름·전화·차트번호·예약일자가 없고 브라우저 저장소에 아무것도 두지 않는다', async () => {
+    sb.revisit = ON
+    const user = userEvent.setup()
+    const t = setup('followup')
+    await toBoth(t, { followup_left: 1, injection_left: 1 })
+    await flush()
+    await user.click(inSlot(t, 'followup').getByRole('button', { name: '엑셀로 받기' }))
+    const ask = t.posted.filter((m) => m.type === 'excel')[0]!.ask as number
+    await t.reply({ type: 'excel', ask, tool: 'followup', ok: true, bytes: new ArrayBuffer(1), fileName: 'F-U명단_2026-08-06_2026-08-06.xlsx', count: 1 })
+
+    await user.click(revisitIn(t, 'followup')!)
+    const region = within(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' }))
+    await user.type(region.getByRole('textbox', { name: '가나다 메모' }), '고친말')
+    await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
+    const asked = t.posted.filter((m) => m.type === 'revisit-excel')
+    expect(asked).toHaveLength(1)
+    await t.reply({ type: 'excel', ask: asked[0]!.ask as number, tool: 'revisit-followup', ok: true, bytes: new ArrayBuffer(2), fileName: '리비짓캘린더_FU_2026-08-05.xlsx', count: 1 })
+    const mark = t.posted.filter((m) => m.type === 'revisit-mark')
+    expect(mark).toEqual([{ type: 'revisit-mark', keys: [`v|${FU_ROW.key}`], on: true, today: R1.to }])
+    await t.reply({ type: 'marked', key: `v|${FU_ROW.key}`, ok: true, counts: { followup_left: 1, injection_left: 1 } })
+    await flush()
+
+    const sent = JSON.stringify(sb.upserts)
+    for (const value of [FU_ROW.name, FU_ROW.phone, '01000007788', FU_ROW.chart, NEXT, RC_ROW.name, RC_ROW.chart, '고친말']) expect(sent).not.toContain(value)
+    expect(sb.upserts.length).toBeGreaterThan(0)
+    expect(sb.upserts.every((upsert) => upsert.table === 'contact_counts')).toBe(true)
+    expect(window.localStorage.length).toBe(0)
+    expect(window.sessionStorage.length).toBe(0)
   })
 })
