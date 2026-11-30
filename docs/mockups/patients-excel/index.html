@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>환자 탭 엑셀로 받기 · 리비짓 캘린더용 엑셀 (시안)</title>
+<title>환자 탭 엑셀로 받기 · 리비짓 캘린더용 엑셀 (시안 2)</title>
 <!--
   specs/patients-excel 화면 시안. 모양 이름·색은 docs/mockups/patients-bit-lists 그대로(src/app/globals.css :root).
   사람 이름·전화·날짜는 모두 지어낸 예시. 오늘 = 2026-12-01(화). 어디로도 보내지 않는다.
@@ -248,18 +248,44 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .steps { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
 .steps li + li { margin-top: 2px; }
 .addrow td { padding-top: 10px; border-bottom: 0; }
+.et { table-layout: fixed; min-width: 1000px; }
+.et .w-st { width: 88px; } .et .w-nm { width: 76px; } .et .w-ph { width: 122px; } .et .w-rr { width: 112px; } .et .w-cn { width: 64px; }
+.et .w-dt { width: 116px; } .et .w-tm { width: 76px; } .et .w-it { width: 88px; } .et .w-dr { width: 72px; } .et .w-me { width: 100px; } .et .w-x { width: 36px; }
+.tb td.warn, .et td.warn { background: var(--warning-soft); }
+.tb td.bad, .et td.bad { background: var(--negative-soft); }
+.ui .ei.wn { border-color: var(--warning); }
+.ui .ei.bd { border-color: var(--negative); }
+.chip-r { background: var(--negative-soft); color: var(--negative); }
+.chip-g { background: var(--positive-soft); color: var(--positive); }
+.ev2 { max-width: 180px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.cellc { display: grid; gap: 4px; }
+.tbn { font-size: 12px; line-height: 16px; }
+.rv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 16px; }
+.rv-top .rng b { color: var(--ink); font-weight: 600; }
+.alert { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.alert span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.dot.y { background: var(--warning-soft); border: 1px solid var(--warning); }
+.dot.r { background: var(--negative-soft); border: 1px solid var(--negative); }
+.dot.b { background: var(--accent-soft); border: 1px solid var(--accent); }
+.undr { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.undr-t { font-size: 14px; line-height: 22px; font-weight: 600; }
+.ui .inp.d2 { height: 32px; width: 140px; font-size: 13px; }
+.rv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ext { font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
 <div class="doc">
-  <h1 class="doc-h">환자 탭 — 엑셀로 받기 · 리비짓 캘린더용 엑셀 (시안)<span class="tag">시안</span></h1>
-  <p class="doc-p">명단 복사가 있는 네 도구(F/U 명단 · 예약 문자 명단 · 정기 주사 문자 명단 · 장기 미방문 명단)에 [엑셀로 받기]가 생겨요. F/U 명단에는 [리비짓 캘린더용 엑셀]도 생겨요. 원장님이 차트에 쓴 다음 날짜를 리비짓 캘린더 양식(10칸)에 맞춰 넣고, 받기 전에 칸마다 고치거나 줄을 더할 수 있어요.</p>
-  <p class="doc-p">주황 점선이 새로 생기는 곳이에요. 이름 · 전화 · 날짜는 모두 지어낸 예시예요. 오늘을 2026년 12월 1일(화)로 놓고 그렸어요. 파일은 이 PC에만 내려받고, 웹앱이 리비짓으로 보내지는 않아요.</p>
+  <h1 class="doc-h">환자 탭 — 엑셀로 받기 · 리비짓 캘린더용 엑셀 (시안 2)<span class="tag">시안</span></h1>
+  <p class="doc-p">명단 복사가 있는 네 도구(F/U 명단 · 예약 문자 명단 · 정기 주사 문자 명단 · 장기 미방문 명단)에 [엑셀로 받기]가 생겨요. F/U 명단과 정기 주사 문자 명단에는 [리비짓 캘린더용 엑셀]도 생겨요. 리비짓 캘린더에 올리면 리비짓이 그 날짜에 맞춰 카톡을 보내요.</p>
+  <p class="doc-p">시안 2에서 더한 것: ① 아직 안 넣은 분만 저절로 ② 원장님이 쓴 말 같이 보기 ③ 일요일 · 쉬는 날 노란 표시와 [다음 진료일로] ④ 날짜 미정인 분 날짜 골라 넣기 ⑤ [리비짓 열기] ⑥ 휴대폰이 아닌 번호 빨간 표시. 주황 점선이 새로 생기는 곳이에요. 이름 · 전화 · 날짜는 모두 지어낸 예시이고, 오늘은 2026년 12월 1일(화)이에요. 파일은 이 PC에만 내려받고 웹앱이 리비짓으로 보내지 않아요.</p>
   <div class="ctl">
     <div class="ctl-r"><span class="ctl-k">상태</span>
       <button type="button" class="pick" data-st="fu" aria-pressed="true">F/U 명단</button>
       <button type="button" class="pick" data-st="revisit" aria-pressed="false">리비짓 캘린더용 열기</button>
-      <button type="button" class="pick" data-st="edited" aria-pressed="false">고치고 줄 더한 뒤</button>
+      <button type="button" class="pick" data-st="done" aria-pressed="false">받은 뒤</button>
+      <button type="button" class="pick" data-st="recall" aria-pressed="false">정기 주사 문자 명단</button>
       <button type="button" class="pick" data-st="lapsed" aria-pressed="false">장기 미방문 명단</button>
     </div>
   </div>
@@ -284,30 +310,45 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     copy: '<rect x="5.25" y="5.25" width="8" height="8" rx="1"/><path d="M10.75 5.25V3.75a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5"/>',
     down: '<path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.25h10.5"/>',
     plus: '<path d="M8 3v10M3 8h10"/>',
-    x: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>'
+    x: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
+    ext: '<path d="M9.5 2.75h3.75V6.5M13.25 2.75 7.5 8.5M11.5 9.5v3.25a.5.5 0 0 1-.5.5H3.25a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5H6.5"/>'
   };
   function ic(n, s) { s = s || 16; return '<svg class="ic" aria-hidden="true" width="' + s + '" height="' + s + '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + IC[n] + '</svg>'; }
 
+  /* 지어낸 예시. sent = 어제 리비짓 파일로 받은 분 */
   var FU = [
-    { name: '김하늘', phone: '010-0000-1101', chart: '1042', last: '2026-11-17', next: '2026-12-02', kind: '주사', ev: '2주 뒤 주사 예정' },
-    { name: '박서준', phone: '010-0000-1102', chart: '2213', last: '2026-11-24', next: '2026-12-02', kind: 'F/U', ev: '1주 후 F/U' },
+    { name: '김하늘', phone: '010-0000-1101', chart: '1042', last: '2026-11-17', next: '2026-12-02', kind: '주사', ev: '2주 뒤 주사 예정', sent: true },
+    { name: '박서준', phone: '010-0000-1102', chart: '2213', last: '2026-11-24', next: '2026-12-02', kind: 'F/U', ev: '1주 후 F/U', sent: true },
     { name: '이도윤', phone: '010-0000-1103', chart: '587', last: '2026-11-18', next: '2026-12-03', kind: 'F/U', ev: '12/3 내원' },
-    { name: '최유나', phone: '010-0000-1104', chart: '3120', last: '2026-11-05', next: '2026-12-03', kind: '주사', ev: '4주 후 연골주사' },
-    { name: '정민호', phone: '010-0000-1105', chart: '76', last: '2026-11-26', next: '2026-12-05', kind: 'F/U', ev: '다음 주 토요일 재진' }
+    { name: '최유나', phone: '010-0000-1104', chart: '3120', last: '2026-12-01', next: '2026-12-29', kind: '주사', ev: '4주 후 연골주사' },
+    { name: '정민호', phone: '02-000-1105', chart: '76', last: '2026-12-01', next: '2026-12-08', kind: 'F/U', ev: '다음 주 화요일 재진' },
+    { name: '한소율', phone: '010-0000-1106', chart: '1880', last: '2026-12-01', next: '2026-12-06', kind: 'F/U', ev: '5일 뒤 재진' }
+  ];
+  var UND = [
+    { name: '오지환', phone: '010-0000-1201', chart: '920', last: '2026-12-01', ev: '좋아지지 않으면 다시 오세요' },
+    { name: '서다인', phone: '010-0000-1202', chart: '2650', last: '2026-11-30', ev: '경과 보고 재진' }
+  ];
+  var RC = [
+    { name: '문지호', phone: '010-0000-3301', chart: '412', rule: '연골주사', months: 6, last: '2026-06-10', due: '2026-12-10', ev: '아라간 3회째' },
+    { name: '배수아', phone: '010-0000-3302', chart: '3305', rule: '비타민D 주사', months: 3, last: '2026-09-07', due: '2026-12-07', ev: '비타민D 근육주사' },
+    { name: '임채원', phone: '010-0000-3303', chart: '58', rule: '연골주사', months: 6, last: '2026-06-13', due: '2026-12-13', ev: '연골주사 1회' }
   ];
   var LAPSED = [
     { name: '한지우', phone: '010-0000-2201', last: '2026-05-12', gap: 203, ev: '무릎 통증' },
     { name: '오세훈', phone: '010-0000-2202', last: '2026-04-30', gap: 215, ev: '어깨 충격파' },
     { name: '윤하린', phone: '010-0000-2203', last: '2026-03-21', gap: 255, ev: '허리 물리치료' }
   ];
-  var DEF = { status: '예약 예정', itemInj: '주사', itemFu: '진료', time: '', doctor: '', memo: '' };
+  var DEF = { status: '예약 예정', itemInj: '주사', itemFu: '진료', itemRc: '', time: '', doctor: '', memo: '', url: 're-visit.kr/yangjibarunos/hospital/calendar' };
 
   var S = { st: 'fu' };
   try { var q = new URLSearchParams(location.search).get('s'); if (q) S.st = q; } catch (e) {}
 
+  function isMobile(p) { return /^01[016789]-?\d{3,4}-?\d{4}$/.test(p); }
+  function isOff(s) { return D(s).getUTCDay() === 0; }
+
   function toolRow(cur) {
     var T = [['followup', 'F/U 명단', 'cal'], ['reservations', '예약 문자 명단', 'cal'], ['recall', '정기 주사 문자 명단', 'clock'], ['lapsed', '장기 미방문 명단', 'user'], ['messages', '문자 문구', 'doc']];
-    return '<div class="tools">' + T.map(function (t) { return '<button type="button" class="tool"' + (t[0] === cur ? ' aria-current="page"' : '') + '>' + ic(t[2]) + t[1] + '</button>'; }).join('') + '</div>';
+    return '<div class="tools">' + T.map(function (t) { return '<button type="button" class="tool" data-tool="' + t[0] + '"' + (t[0] === cur ? ' aria-current="page"' : '') + '>' + ic(t[2]) + t[1] + '</button>'; }).join('') + '</div>';
   }
   function shell(inner, tool) {
     return '<div class="a-hdr"><span class="clinic">○○정형외과의원</span></div>' +
@@ -317,69 +358,113 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   function seg(opts, cur) { return '<span class="seg">' + opts.map(function (o) { return '<button type="button" aria-pressed="' + (o[0] === cur) + '">' + o[1] + '</button>'; }).join('') + '</span>'; }
   function ck(label, on) { return '<label class="ck"><span class="cbw"><input type="checkbox" class="cb"' + (on ? ' checked' : '') + '><svg class="cbm" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8.25 2.6 2.6 5.4-5.85"/></svg></span>' + label + '</label>'; }
   function btn(cls, icon, label, extra) { return '<button type="button" class="btn ' + cls + '"' + (extra || '') + '>' + (icon ? ic(icon) : '') + label + '</button>'; }
+  function sentChip(on) { return on ? '<span class="chip chip-g">리비짓에 넣음</span>' : ''; }
+
+  /* ---------- 리비짓 캘린더용 칸 (F/U · 정기 주사 같이 씀) ---------- */
+  function revisitPanel(kind) {
+    var done = S.st === 'done';
+    var d = DEF, fu = kind === 'fu';
+    var src = fu ? FU : RC;
+    var hidden = fu ? src.filter(function (x) { return x.sent; }).length : 0;
+    var rows = src.filter(function (x) { return !x.sent; }).map(function (x) {
+      return fu
+        ? { st: d.status, name: x.name, phone: x.phone.replace(/-/g, ''), raw: x.phone, rrn: '', chart: x.chart, date: x.next, time: d.time, item: x.kind === '주사' ? d.itemInj : d.itemFu, doctor: d.doctor, memo: d.memo, ev: x.ev }
+        : { st: d.status, name: x.name, phone: x.phone.replace(/-/g, ''), raw: x.phone, rrn: '', chart: x.chart, date: x.due, time: d.time, item: d.itemRc || x.rule, doctor: d.doctor, memo: d.memo, ev: x.ev };
+    });
+    if (done) rows = [];
+    var nOff = rows.filter(function (r) { return isOff(r.date); }).length;
+    var nBad = rows.filter(function (r) { return !isMobile(r.raw); }).length;
+
+    var h = '<section class="rv new" aria-labelledby="rv-t">';
+    h += '<div class="rv-h"><div><h3 class="rv-t" id="rv-t">리비짓 캘린더용 엑셀</h3><p class="rv-d">' + (fu ? '원장님이 차트에 쓴 다음 날짜' : '정기 주사 다음 예정일') + '로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.</p></div>' +
+      '<button type="button" class="tbtn">닫기</button></div>';
+
+    h += '<div class="rv-top"><span class="rng">넣을 날짜 <b>12월 2일 (수) ~ 12월 31일 (목)</b></span><button type="button" class="tbtn">바꾸기</button>' +
+      ck('아직 안 넣은 분만', true) + (hidden ? '<span class="rng">이미 넣은 ' + hidden + '명은 뺐어요</span>' : '') + '</div>';
+
+    if (done) {
+      h += '<div class="same">새로 넣을 분이 없어요. 방금 받은 ' + (fu ? 4 : 3) + '명은 ‘리비짓에 넣음’으로 표시했어요.<br><button type="button" class="tbtn" style="margin-top:8px">방금 받은 파일 다시 받기</button> · <button type="button" class="tbtn">넣음 표시 지우기</button></div>';
+    } else {
+      if (nOff || nBad) {
+        h += '<div class="alert">' + (nOff ? '<span><i class="dot y"></i>일요일 · 쉬는 날 ' + nOff + '명 — 그날 카톡이 가요. 날짜를 확인해 주세요</span>' : '') +
+          (nBad ? '<span><i class="dot r"></i>휴대폰이 아닌 번호 ' + nBad + '명 — 카톡이 못 가요</span>' : '') + '<span><i class="dot b"></i>직접 고친 칸</span></div>';
+      }
+      var C = [['st', '진료상태', 'w-st'], ['name', '이름', 'w-nm'], ['phone', '전화번호', 'w-ph'], ['rrn', '주민등록번호', 'w-rr'], ['chart', '차트번호', 'w-cn'], ['date', '예약일자', 'w-dt'], ['time', '예약시간', 'w-tm'], ['item', '진료항목', 'w-it'], ['doctor', '담당자', 'w-dr'], ['memo', '메모', 'w-me']];
+      h += '<div class="tbw" style="margin-top:12px"><table class="et"><thead><tr>' + C.map(function (c) { return '<th scope="col" class="' + c[2] + '">' + c[1] + '</th>'; }).join('') + '<th scope="col">' + (fu ? '원장님이 쓴 말' : '근거 문구') + ' <span class="na">(파일에 안 들어감)</span></th><th class="w-x"><span class="sr">빼기</span></th></tr></thead><tbody>';
+      rows.forEach(function (r) {
+        h += '<tr>' + C.map(function (c) {
+          var k = c[0], cls = '', td = '', extra = '';
+          if (k === 'date' && isOff(r.date)) { cls = ' wn'; td = ' warn'; extra = '<button type="button" class="tbtn tbn">다음 진료일로</button>'; }
+          if (k === 'phone' && !isMobile(r.raw)) { cls = ' bd'; td = ' bad'; extra = '<span class="tbn" style="color:var(--negative)">휴대폰 아님</span>'; }
+          var ph = k === 'rrn' ? '예: 900101-1******' : (k === 'time' ? '시간 미정' : '');
+          var inp = '<input class="ei' + cls + '" aria-label="' + esc(r.name + ' ' + c[1]) + '" value="' + esc(r[k]) + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '>';
+          return '<td class="' + c[2] + td + '">' + (extra ? '<div class="cellc">' + inp + extra + '</div>' : inp) + '</td>';
+        }).join('') + '<td class="ev2" title="' + esc(r.ev) + '">' + esc(r.ev) + '</td><td class="w-x"><button type="button" class="xb" aria-label="' + esc(r.name) + ' 줄 빼기">' + ic('x') + '</button></td></tr>';
+      });
+      h += '<tr class="addrow"><td colspan="12">' + btn('btn-sec btn-sm', 'plus', '줄 더하기') + '</td></tr>';
+      h += '</tbody></table></div>';
+
+      if (fu) {
+        h += '<div class="undr"><p class="undr-t">날짜 미정 ' + UND.length + '명</p><p class="rv-d">다시 오라고 적었지만 날짜가 없는 분이에요. 전화로 날짜를 잡았으면 날짜를 고르고 [넣기]를 누르세요.</p>';
+        h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 진료</th><th scope="col">원장님이 쓴 말</th><th scope="col">날짜</th><th></th></tr></thead><tbody>';
+        UND.forEach(function (x) { h += '<tr><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td class="ev">' + esc(x.ev) + '</td><td><input type="date" class="inp d2" aria-label="' + x.name + ' 날짜"></td><td>' + btn('btn-sec btn-sm', 'plus', '넣기') + '</td></tr>'; });
+        h += '</tbody></table></div></div>';
+      }
+
+      h += '<div class="rv-f"><p class="rv-n"><b>' + rows.length + '줄</b> · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요</p>' +
+        '<div class="rv-acts">' + btn('btn-pri', 'down', '리비짓 양식으로 받기') + '<a class="btn btn-sec" href="#" onclick="return false">' + ic('ext') + '리비짓 열기</a></div></div>';
+      h += '<ol class="steps"><li>1. [리비짓 양식으로 받기] → 파일(리비짓캘린더_' + (fu ? 'FU' : '정기주사') + '_2026-12-01.xlsx)이 받아져요.</li>' +
+        '<li>2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에 그 파일을 올려요. 리비짓이 그 날짜에 맞춰 카톡을 보내요.</li>' +
+        '<li>3. 주민등록번호는 웹앱이 읽지 않아 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.</li></ol>';
+    }
+
+    h += '<details class="dfl" style="margin-top:20px"' + (S.st === 'revisit' && fu ? ' open' : '') + '><summary class="dfl-t" style="cursor:pointer">처음 넣는 값 (이 병원 모든 PC가 같이 써요)</summary><div class="dfl-g">' +
+      '<label class="fld"><span class="fld-k">진료상태</span><input class="inp s" value="' + esc(d.status) + '"></label>' +
+      '<label class="fld"><span class="fld-k">진료항목 — F/U 구분이 주사</span><input class="inp s" value="' + esc(d.itemInj) + '"></label>' +
+      '<label class="fld"><span class="fld-k">진료항목 — F/U 구분이 F/U</span><input class="inp s" value="' + esc(d.itemFu) + '"></label>' +
+      '<label class="fld"><span class="fld-k">진료항목 — 정기 주사</span><input class="inp s" placeholder="주사 종류 이름" value="' + esc(d.itemRc) + '"></label>' +
+      '<label class="fld"><span class="fld-k">예약시간</span><input class="inp xs" placeholder="시간 미정" value="' + esc(d.time) + '"></label>' +
+      '<label class="fld"><span class="fld-k">담당자</span><input class="inp xs" placeholder="비움" value="' + esc(d.doctor) + '"></label>' +
+      '<label class="fld"><span class="fld-k">메모</span><input class="inp s" placeholder="비움" value="' + esc(d.memo) + '"></label>' +
+      '<label class="fld"><span class="fld-k">리비짓 주소 ([리비짓 열기])</span><input class="inp" style="height:36px;width:340px" value="' + esc(d.url) + '"></label>' +
+      '</div><div class="dfl-f">' + btn('btn-sec btn-sm', '', '저장') + '<span class="rng">쉬는 날은 예약 탭의 휴진일을 따라요 · 담당자는 리비짓에 등록된 이름 그대로</span></div></details>';
+    h += '</section>';
+    return h;
+  }
 
   /* ---------- F/U 명단 ---------- */
   function fuTool() {
-    var open = S.st === 'revisit' || S.st === 'edited';
+    var open = S.st === 'revisit' || S.st === 'done';
     var h = '<div class="sh"><div><h2 class="sh-t">F/U 명단</h2><p class="sh-d">다시 오시기로 한 날이 다가온 분이에요. 오시기 전날 문자로 알려 드려요.</p></div>' +
-      '<p class="sum"><span><b>' + FU.length + '명</b></span><span>12월 2일 (수) ~ 12월 8일 (화)</span></p></div>';
-    h += '<div class="flt"><div class="fg"><span class="fg-k">기간</span>' + seg([['tomorrow', '내일'], ['thisWeek', '이번 주'], ['nextWeek', '다음 주'], ['custom', '직접']], 'thisWeek') + '<span class="rng">12월 2일 (수) ~ 12월 8일 (화)</span></div>' +
+      '<p class="sum"><span><b>' + FU.length + '명</b></span><span>12월 2일 (수) ~ 12월 31일 (목)</span></p></div>';
+    h += '<div class="flt"><div class="fg"><span class="fg-k">기간</span>' + seg([['tomorrow', '내일'], ['thisWeek', '이번 주'], ['nextWeek', '다음 주'], ['custom', '직접']], 'custom') + '<span class="rng">12월 2일 (수) ~ 12월 31일 (목)</span></div>' +
       '<div class="fg">' + ck('조건부 포함', false) + ck('지난 예정 포함', false) + '</div>' +
-      '<div class="fg"><span class="fg-k">구분</span>' + seg([['all', '전체'], ['주사', '주사'], ['F/U', 'F/U']], 'all') + '</div></div>' +
-      '<p class="fhelp">조건부: ‘아프면 오세요’처럼 조건을 달아 둔 분 · 지난 예정: 날짜가 지났는데 아직 안 오신 분</p>';
+      '<div class="fg"><span class="fg-k">구분</span>' + seg([['all', '전체'], ['주사', '주사'], ['F/U', 'F/U']], 'all') + '</div></div>';
     h += '<div class="acts"><div class="ag">' + btn('btn-sec btn-sm', 'copy', '명단 복사') + ck('날짜 제목 줄 넣기', true) + '</div>' +
-      '<div class="ag new">' + btn('btn-sec btn-sm', 'down', '엑셀로 받기') + btn('btn-sec btn-sm', 'cal', '리비짓 캘린더용 엑셀', ' aria-expanded="' + open + '"') + '</div>' +
-      '<div class="ag">' + btn('btn-sec btn-sm', 'copy', '문구 복사') + seg([['injection', '주사 안내'], ['followup', '진료 안내']], 'followup') + '<span class="rng">문구 날짜 12월 2일 (수)</span></div></div>';
-    h += '<p class="note new" style="display:inline-block;padding:2px 6px">[엑셀로 받기]는 아래 표 그대로(이름 · 전화 · 차트번호 · 마지막 진료 · 다음 날짜 · 구분 · 근거 문구) 파일로 받아요. 파일 이름: F-U명단_2026-12-02_2026-12-08.xlsx</p>';
-    if (open) h += revisitPanel();
+      '<div class="ag new">' + btn('btn-sec btn-sm', 'down', '엑셀로 받기') + btn('btn-sec btn-sm', 'cal', '리비짓 캘린더용 엑셀', ' data-rv="1" aria-expanded="' + open + '"') + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'copy', '문구 복사') + seg([['injection', '주사 안내'], ['followup', '진료 안내']], 'followup') + '</div></div>';
+    if (open) h += revisitPanel('fu');
     h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">연락함</th><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 진료</th><th scope="col">다음 날짜</th><th scope="col">구분</th><th scope="col">근거 문구</th></tr></thead><tbody>';
     FU.forEach(function (x) {
-      h += '<tr><td>' + ck('', false) + '</td><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td>' + md(x.next) + '</td><td class="sub">' + x.kind + '</td><td class="ev">' + esc(x.ev) + '</td></tr>';
+      var sent = x.sent || S.st === 'done';
+      h += '<tr><td>' + ck('', false) + '</td><td><span class="cellf">' + x.name + (sent ? '<span class="new" style="display:inline-flex">' + sentChip(sent) + '</span>' : '') + '</span></td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td>' + md(x.next) + '</td><td class="sub">' + x.kind + '</td><td class="ev">' + esc(x.ev) + '</td></tr>';
     });
     h += '</tbody></table></div>';
     return h;
   }
 
-  function revisitPanel() {
-    var ed = S.st === 'edited';
-    var d = DEF;
-    var h = '<section class="rv new" aria-labelledby="rv-t">';
-    h += '<div class="rv-h"><div><h3 class="rv-t" id="rv-t">리비짓 캘린더용 엑셀</h3><p class="rv-d">위 표의 ' + FU.length + '명을 리비짓 캘린더 양식 10칸에 넣었어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 고친 내용은 이 화면에만 있고, 받은 뒤 다시 불러오면 처음 값으로 돌아가요.</p></div>' +
-      '<button type="button" class="tbtn">닫기</button></div>';
-    h += '<div class="dfl"><p class="dfl-t">처음 넣는 값 (이 병원 모든 PC가 같이 써요)</p><div class="dfl-g">' +
-      '<label class="fld"><span class="fld-k">진료상태</span><input class="inp s" value="' + esc(d.status) + '"></label>' +
-      '<label class="fld"><span class="fld-k">진료항목 — 구분이 주사면</span><input class="inp s" value="' + esc(d.itemInj) + '"></label>' +
-      '<label class="fld"><span class="fld-k">진료항목 — 구분이 F/U면</span><input class="inp s" value="' + esc(d.itemFu) + '"></label>' +
-      '<label class="fld"><span class="fld-k">예약시간</span><input class="inp xs" placeholder="비움" value="' + esc(d.time) + '"></label>' +
-      '<label class="fld"><span class="fld-k">담당자</span><input class="inp xs" placeholder="비움" value="' + esc(d.doctor) + '"></label>' +
-      '<label class="fld"><span class="fld-k">메모</span><input class="inp s" placeholder="비움" value="' + esc(d.memo) + '"></label>' +
-      '</div><div class="dfl-f">' + btn('btn-sec btn-sm', '', '저장') + (ed ? '<span class="saved">저장했어요 · 아래 줄 중 직접 고치지 않은 칸에 바로 들어가요</span>' : '<span class="rng">예약시간 예: 09:30 · 담당자는 리비짓에 등록된 이름 그대로</span>') + '</div></div>';
-
-    var rows = FU.map(function (x) {
-      return { st: d.status, name: x.name, phone: x.phone.replace(/-/g, ''), rrn: '', chart: x.chart, date: x.next, time: d.time, item: x.kind === '주사' ? d.itemInj : d.itemFu, doctor: d.doctor, memo: d.memo, ch: {} };
-    });
-    if (ed) {
-      rows[1].time = '10:00'; rows[1].ch.time = 1;
-      rows[1].doctor = '박원장'; rows[1].ch.doctor = 1;
-      rows[3].item = '연골주사'; rows[3].ch.item = 1;
-      rows[4].date = '2026-12-06'; rows[4].ch.date = 1;
-      rows.push({ st: d.status, name: '강예린', phone: '01000001199', rrn: '', chart: '4410', date: '2026-12-04', time: '14:00', item: '충격파 치료', doctor: '', memo: '전화로 잡음', ch: { name: 1, phone: 1, chart: 1, date: 1, time: 1, item: 1, memo: 1 }, added: 1 });
-    }
-    var C = [['st', '진료상태', 'w-st'], ['name', '이름', 'w-nm'], ['phone', '전화번호', 'w-ph'], ['rrn', '주민등록번호', 'w-rr'], ['chart', '차트번호', 'w-cn'], ['date', '예약일자', 'w-dt'], ['time', '예약시간', 'w-tm'], ['item', '진료항목', 'w-it'], ['doctor', '담당자', 'w-dr'], ['memo', '메모', 'w-me']];
-    h += '<div class="tbw" style="margin-top:16px"><table class="et"><thead><tr>' + C.map(function (c) { return '<th scope="col" class="' + c[2] + '">' + c[1] + '</th>'; }).join('') + '<th class="w-x"><span class="sr">빼기</span></th></tr></thead><tbody>';
-    rows.forEach(function (r) {
-      h += '<tr>' + C.map(function (c) {
-        var ph = c[0] === 'rrn' ? '예: 900101-1******' : '';
-        return '<td class="' + c[2] + '"><input class="ei' + (r.ch[c[0]] ? ' ch' : '') + '" aria-label="' + esc(r.name + ' ' + c[1]) + '" value="' + esc(r[c[0]]) + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '></td>';
-      }).join('') + '<td class="w-x"><button type="button" class="xb" aria-label="' + esc(r.name) + ' 줄 빼기">' + ic('x') + '</button></td></tr>';
-    });
-    h += '<tr class="addrow"><td colspan="11">' + btn('btn-sec btn-sm', 'plus', '줄 더하기') + '</td></tr>';
+  /* ---------- 정기 주사 문자 명단 ---------- */
+  function recallTool() {
+    var open = S.st === 'recall';
+    var h = '<div class="sh"><div><h2 class="sh-t">정기 주사 문자 명단</h2><p class="sh-d">연골주사 · 비타민D 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.</p></div><p class="sum"><span><b>' + RC.length + '명</b></span></p></div>';
+    h += '<div class="flt"><div class="fg"><span class="fg-k">다음 예정일</span><input type="date" class="inp dt" value="2026-12-01"><span class="rng">~</span><input type="date" class="inp dt" value="2026-12-31"></div><div class="fg">' + ck('지난 예정 포함', false) + '</div></div>';
+    h += '<div class="acts"><div class="ag">' + btn('btn-sec btn-sm', 'copy', '명단 복사') + btn('btn-sec btn-sm', 'copy', '번호 복사') + '</div>' +
+      '<div class="ag new">' + btn('btn-sec btn-sm', 'down', '엑셀로 받기') + btn('btn-sec btn-sm', 'cal', '리비짓 캘린더용 엑셀', ' aria-expanded="' + open + '"') + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'copy', '문구 복사') + '</div></div>';
+    if (open) h += revisitPanel('rc');
+    h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">연락함</th><th scope="col">종류</th><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 주사</th><th scope="col">다음 예정일</th><th scope="col">근거 문구</th></tr></thead><tbody>';
+    RC.forEach(function (x) { h += '<tr><td>' + ck('', false) + '</td><td>' + x.rule + ' <span class="na">' + x.months + '개월마다</span></td><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td>' + md(x.due) + '</td><td class="ev">' + esc(x.ev) + '</td></tr>'; });
     h += '</tbody></table></div>';
-    h += '<div class="rv-f"><p class="rv-n"><b>' + rows.length + '줄</b>' + (ed ? ' · 고친 칸 ' + 6 + '개 · 더한 줄 1개' : '') + ' · 파란 칸은 직접 고친 칸이에요</p>' +
-      btn('btn-pri', 'down', '리비짓 양식으로 받기') + '</div>';
-    h += '<ol class="steps"><li>1. 받은 파일(리비짓캘린더_2026-12-02_2026-12-08.xlsx)을 리비짓 캘린더 → 엑셀 업로드에 올려요.</li>' +
-      '<li>2. 주민등록번호는 웹앱이 읽지 않아 비어 있어요. 리비짓이 달라고 하면 그 칸에 직접 넣어 주세요.</li></ol>';
-    h += '</section>';
     return h;
   }
 
@@ -391,24 +476,29 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">연락함</th><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 진료</th><th scope="col">안 오신 날</th><th scope="col">근거 문구</th></tr></thead><tbody>';
     LAPSED.forEach(function (x) { h += '<tr><td>' + ck('', false) + '</td><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td class="sub">' + x.gap + '일</td><td class="ev">' + esc(x.ev) + '</td></tr>'; });
     h += '</tbody></table></div>';
-    h += '<p class="note">예약 문자 명단 · 정기 주사 문자 명단도 [명단 복사] 옆에 똑같이 [엑셀로 받기]가 생겨요. 파일에는 그 도구 표에 보이는 칸이 그대로 들어가요.</p>';
+    h += '<p class="note">[엑셀로 받기]는 그 도구 표 그대로(차트번호 칸을 더해) 파일로 받아요. 예약 문자 명단에도 똑같이 생겨요.</p>';
     return h;
   }
 
   function render() {
-    var lap = S.st === 'lapsed';
-    document.getElementById('url').innerHTML = 'n-medi.vercel.app/<b>patients</b>?tool=' + (lap ? 'lapsed' : 'followup');
-    document.getElementById('app').innerHTML = shell(lap ? lapsedTool() : fuTool(), lap ? 'lapsed' : 'followup');
+    var tool = S.st === 'lapsed' ? 'lapsed' : S.st === 'recall' || S.st === 'recall0' ? 'recall' : 'followup';
+    document.getElementById('url').innerHTML = 'n-medi.vercel.app/<b>patients</b>?tool=' + tool;
+    document.getElementById('app').innerHTML = shell(tool === 'lapsed' ? lapsedTool() : tool === 'recall' ? recallTool() : fuTool(), tool);
     Array.prototype.forEach.call(document.querySelectorAll('.pick[data-st]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-st') === S.st)); });
   }
   document.addEventListener('click', function (e) {
     var p = e.target.closest('.pick[data-st]');
     if (p) { S.st = p.getAttribute('data-st'); render(); return; }
     var b = e.target.closest('.btn');
-    if (b && /리비짓 캘린더용 엑셀/.test(b.textContent)) { S.st = S.st === 'fu' ? 'revisit' : 'fu'; render(); return; }
-    if (e.target.closest('.tbtn') && /닫기/.test(e.target.textContent)) { S.st = 'fu'; render(); return; }
+    if (b && /리비짓 캘린더용 엑셀/.test(b.textContent)) {
+      if (S.st === 'recall' || S.st === 'recall0') S.st = S.st === 'recall' ? 'recall0' : 'recall';
+      else S.st = S.st === 'fu' ? 'revisit' : 'fu';
+      render(); return;
+    }
+    if (b && /리비짓 양식으로 받기/.test(b.textContent) && S.st === 'revisit') { S.st = 'done'; render(); return; }
+    if (e.target.closest('.tbtn') && /닫기/.test(e.target.textContent)) { S.st = S.st === 'recall' ? 'recall0' : 'fu'; render(); return; }
     var t = e.target.closest('.tool');
-    if (t) { S.st = /장기/.test(t.textContent) ? 'lapsed' : 'fu'; render(); }
+    if (t) { var id = t.getAttribute('data-tool'); S.st = id === 'lapsed' ? 'lapsed' : id === 'recall' ? 'recall0' : 'fu'; render(); }
   });
   render();
 })();
