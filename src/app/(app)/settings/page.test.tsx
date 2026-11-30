@@ -47,6 +47,12 @@ vi.mock('@/lib/storage/tabAccess', async (importOriginal) => ({
   readTabAccess: tabs.read,
   saveTabAccess: tabs.save,
 }))
+// '리비짓 캘린더' 칸(patients-excel AC-9603.3)의 읽기는 흉내 낸다: 줄 없는 의원(꺼짐)
+const revisit = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('@/lib/storage/revisitSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/revisitSettings')>()),
+  loadRevisitSettings: revisit.load,
+}))
 
 const RULE: RuleSummary = {
   id: 'LA-01',
@@ -74,6 +80,7 @@ beforeEach(() => {
   tabs.owner.mockReset().mockResolvedValue(false)
   tabs.read.mockReset().mockResolvedValue(TAB_ACCESS_MENU.map((item) => ({ path: item.path, adminOnly: false })))
   tabs.save.mockReset().mockResolvedValue(undefined)
+  revisit.load.mockReset().mockResolvedValue({ enabled: false, defaults: null })
 })
 afterEach(() => {
   cleanup()
@@ -125,14 +132,28 @@ describe('/settings 페이지', () => {
     expect(await screen.findByText('신경차단술 12개월 횟수')).toBeTruthy()
   })
 
-  it("AC-6304.2: 맨 아래 칸은 '데스크 계정'이다(현금 시재 다음)", async () => {
+  // patients-excel AC-9603.3: 현금 시재와 데스크 계정 사이에 '리비짓 캘린더' 칸이 들어갔다(그 앞은 현금 시재 그대로)
+  it("AC-6304.2·AC-9603.3: 맨 아래 칸은 '데스크 계정'이다(현금 시재 · 리비짓 캘린더 다음)", async () => {
     render(await route())
     const titles = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent)
     expect(titles.at(-1)).toBe('데스크 계정')
-    expect(titles.at(-2)).toBe('현금 시재')
+    expect(titles.at(-2)).toBe('리비짓 캘린더')
+    expect(titles.at(-3)).toBe('현금 시재')
     await screen.findByRole('textbox', { name: '데스크 구글 메일' })
     expect(desk.list).toHaveBeenCalled()
     expect(desk.add).not.toHaveBeenCalled()
+  })
+
+  it("AC-9603.3: '현금 시재' 칸 다음, '데스크 계정' 칸 앞에 '리비짓 캘린더' 칸이 하나 있고 줄 없는 의원은 '리비짓 사용'이 꺼짐이다", async () => {
+    render(await route())
+    const box = (await screen.findByRole('checkbox', { name: '리비짓 사용' })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    const at = titles.indexOf('리비짓 캘린더')
+    expect(titles.filter((t) => t === '리비짓 캘린더')).toHaveLength(1)
+    expect(titles.slice(at - 1, at + 2)).toEqual(['현금 시재', '리비짓 캘린더', '데스크 계정'])
+    expect(within(screen.getByRole('region', { name: '리비짓 캘린더' })).getByRole('checkbox', { name: '리비짓 사용' })).toBe(box)
+    expect(revisit.load).toHaveBeenCalledTimes(1)
   })
 
   it("AC-7707.2: 주 관리자에게는 맨 아래 칸이 '관리자만 보는 탭'이다(데스크 계정 다음)", async () => {
