@@ -67,6 +67,14 @@
 - TDD: required — 단추 자리·묶음(시안 차례), 줄 없음·답 기다림이면 막힘, 누르면 그 도구 고르기를 실은 excel·같은 ask 답만·saveFile·알림 줄 두 가지, 리비짓 사용 꺼짐/읽는 중/실패면 [리비짓 캘린더용 엑셀] 없음·켜짐이면 있음과 aria-expanded·펼침 자리(단추 줄 아래·표 위), PatientsScreen이 설정·휴진 정보(병원 정보 ready·saved일 때만)를 넘김, usePatientsWorker가 excel 답을 듣는 쪽에 넘김, F/U·정기 주사 PC 표 이름 옆 `리비짓에 넣음` 칩(휴대폰 줄 그대로). 지금 도구 시험의 기대값은 그대로다
 - 차례: Phase 3 (TASK-4·TASK-5 뒤)
 
+## TASK-8: 새 칸 자리 때문에 바뀌는 지금 시험 · 저장 오류 글 (2026-12-01 더함)
+- REQ: REQ-9603, REQ-9607
+- AC: AC-9603.3, AC-9603.4, AC-9607.3
+- Files: src/components/settings/DeskAccounts.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/settings/InstallFilesCard.test.tsx, src/lib/errors.ts, src/lib/errors.test.ts
+- Tests: src/components/settings/DeskAccounts.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/settings/InstallFilesCard.test.tsx, src/lib/errors.test.ts
+- TDD: required — 설정 화면 칸 차례를 못 박은 지금 시험 셋(현금 시재 바로 다음 데스크 계정)은 AC-9603.3대로 `<CashFloatSetting />` → `<RevisitSetting />` → `<DeskAccounts />` 차례를 보게 고친다(InstallFilesCard 시험은 RevisitSetting 흉내 한 줄·칸 목록에 '리비짓 칸'). 시험 이름·다른 기대값은 그대로. `E-PATIENTS-SETTINGS-SAVE` 고치는 법 글을 design.md 3-4 새 글로 바꾸고, 그 글에 '고친 값은 그대로' 말이 없음을 시험한다
+- 차례: Phase 3 뒤 (TASK-6·TASK-7 뒤)
+
 ## Phase 4: 전체 검사·검토 (코드 작업 아님)
 - `npx tsc --noEmit` · `npm run lint`(울타리) · `npm test`(`src/guardrails.test.ts` 포함) · `npm run build`
 - 독립 검토는 맨 끝에 한 번(사용자 지시)

@@ -109,7 +109,7 @@ export async function saveRevisitDefaults(client, defaults: Record<string, strin
 - 실패는 `PatientsStorageError`(지금 `lib/storage/messageTemplates.ts`의 것)로 번호만 싣는다
 - 오류 번호 셋(`src/types/errors.ts`·`src/lib/errors.ts`, '병원' 낱말 없음)
   - `E-PATIENTS-SETTINGS-READ`: 리비짓 설정을 불러오지 못했어요 / 인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.
-  - `E-PATIENTS-SETTINGS-SAVE`: 리비짓 설정을 저장하지 못했어요 / 고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.
+  - `E-PATIENTS-SETTINGS-SAVE`: 리비짓 설정을 저장하지 못했어요 / 인터넷 연결을 확인하고 다시 해 주세요. (설정 탭 체크 상자는 앞 값으로 되돌리고, 처음 넣는 값은 칸에 남으므로 두 곳에 다 맞는 글만 둔다 — 2026-12-01 고침)
   - `E-PATIENTS-EXCEL`: 엑셀 파일을 만들지 못했어요 / 다시 눌러 주세요. 계속되면 [다시 불러오기]로 명단을 다시 읽어 주세요.
 
 ### 3-5. 화면
