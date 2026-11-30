@@ -15,6 +15,13 @@ import type { ToolReply, ToolRequest } from './usePatientsWorker'
 // 장기 미방문 명단 도구(AC-2804.2~2804.7·2802.4, 시안 toolLapsed). 가짜 Worker: filter는 진짜 lapsedListView로 답한다(화면은 거르지 않는다).
 // 처방 추세 묶음은 statsRxGroups로 읽기만 한다(가짜). 오늘은 2026-11-06(금). 이름·전화·차트번호·처방은 모두 지어낸 값이다
 vi.mock('@/lib/storage/statsRxGroups', () => ({ listStatsRxGroups: vi.fn() }))
+// [엑셀로 받기]의 내려받기(spec patients-excel AC-9601.3). saveFile 자체는 saveFile.test.ts
+const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
+vi.mock('./saveFile', () => ({
+  saveFile: (bytes: ArrayBuffer, name: string) => {
+    saved.calls.push({ bytes, name })
+  },
+}))
 const groupsRead = vi.mocked(listStatsRxGroups)
 
 const TODAY = '2026-11-06'
@@ -131,6 +138,7 @@ const select = () => screen.getByLabelText('마지막 진료') as HTMLSelectElem
 beforeEach(() => {
   groupsRead.mockReset()
   groupsRead.mockResolvedValue(GROUPS)
+  saved.calls = []
 })
 afterEach(cleanup)
 
@@ -345,5 +353,60 @@ describe('AC-2802.7 차트번호', () => {
     await flush()
     await user.click(button('명단 복사'))
     expect(container.innerHTML).not.toMatch(/L-\d{4}/)
+  })
+})
+
+// ── spec patients-excel TASK-7: [엑셀로 받기] ─────────────
+const excelButton = () => button('엑셀로 받기')
+const excels = (posted: ToolRequest[]) => posted.flatMap((m) => (m.type === 'excel' ? [m] : []))
+
+describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
+  it('AC-9601.1 [명단 복사] 바로 옆(같은 묶음)에 [엑셀로 받기]가 있다', async () => {
+    setup()
+    await flush()
+    expect(button('명단 복사').nextElementSibling).toBe(excelButton())
+    expect(screen.getAllByRole('button', { name: '엑셀로 받기' })).toHaveLength(1)
+  })
+
+  it('AC-9601.2 묶음을 읽기 전(고르기를 아직 안 보냄)·줄이 없으면 aria-disabled이고 눌러도 보내지 않는다', async () => {
+    let release = () => {}
+    groupsRead.mockReturnValue(new Promise((resolve) => (release = () => resolve(GROUPS))))
+    const { user } = setupUser()
+    const t = setup()
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    await user.click(excelButton())
+    expect(excels(t.posted)).toEqual([])
+    release()
+    await flush()
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+    await user.click(within(bucketGroup()).getByRole('button', { name: '6~12달' }))
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('AC-9601.3 누르면 지금 고르기(묶음·마지막 진료·처방 추세 묶음)를 실은 excel을 보내고 답을 받으면 내려받고 알림 줄에 `엑셀로 받았어요 · N명`이다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await flush()
+    await user.click(within(bucketGroup()).getByRole('button', { name: '3~6달' }))
+    await user.click(excelButton())
+    const [sent] = excels(t.posted)
+    expect(sent).toEqual({ type: 'excel', ask: sent!.ask, tool: 'lapsed', filters: t.lastFilter() })
+    expect(sent!.filters).toEqual({ bucket: '3-6', rx: { kind: 'all' }, groups: SENT_GROUPS })
+    const bytes = new Uint8Array([2]).buffer
+    t.send({ type: 'excel', ask: sent!.ask, tool: 'lapsed', ok: true, bytes, fileName: '장기미방문명단_2026-05-07_2026-08-06.xlsx', count: 1 })
+    expect(saved.calls).toEqual([{ bytes, name: '장기미방문명단_2026-05-07_2026-08-06.xlsx' }])
+    expect(status()).toBe('엑셀로 받았어요 · 1명')
+  })
+
+  it('AC-9601.4 못 만들면 내려받지 않고 알림 줄에 오류 번호이고 [명단 복사]는 그대로 쓴다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await flush()
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'lapsed', ok: false, code: 'E-PATIENTS-EXCEL' })
+    expect(saved.calls).toEqual([])
+    expect(status()).toBe('엑셀 파일을 만들지 못했어요. 다시 눌러 주세요. 오류 번호 E-PATIENTS-EXCEL')
+    await user.click(button('명단 복사'))
+    expect(status()).toContain('복사했어요')
   })
 })

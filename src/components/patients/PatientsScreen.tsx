@@ -9,6 +9,7 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
 import { clinicInfoOf } from '@/lib/patientMessages/fill'
+import type { ClosedInfo } from '@/lib/patients/revisit'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { BitListTool } from '@/types/patients'
 import { FollowupTool } from './FollowupTool'
@@ -19,6 +20,7 @@ import type { PatientsTool } from './tools'
 import { useBitList, type BitListState } from './useBitList'
 import { useCountsUpload } from './useCountsUpload'
 import { usePatientsWorker, type PatientsBridge, type PatientsWorkerApi, type PatientsWorkerHandle, type ReadProgress } from './usePatientsWorker'
+import { useRevisitSettings } from './useRevisitSettings'
 
 // 비트 PC의 환자 탭(AC-610, 목업 listHead·loadingView·errorView). 불러오는 중(진행)·오류·도구 자리를 그리고 도구 몸통을 자리(ToolSlot)에 넣는다(F/U는 TASK-11, 정기 주사는 TASK-12). 문자 문구 도구는 연결 상태와 상관없이 살아 있어야 해서 이 화면 밖(PatientsEntry)에 있다(AC-613.5).
 // 도구를 바꿔도 다시 읽지 않는다(이 컴포넌트는 도구가 바뀌어도 그대로 있고, 읽기는 usePatientsWorker 한 곳). 한 종류가 실패하면 그 도구만 오류다(AC-604.3).
@@ -27,6 +29,8 @@ import { usePatientsWorker, type PatientsBridge, type PatientsWorkerApi, type Pa
 // 비트 명단 두 도구(예약 문자 명단 · 장기 미방문 명단, spec patients-bit-lists)는 들어올 때 읽지 않고 처음 열 때 그 도구만 읽는다(useBitList, AC-2802.2).
 // 읽는 중·도우미 업데이트 안내·오류는 여기서 그리고, 다 읽은 뒤에는 다시 읽는 동안·실패한 뒤에도 도구를 숨겨 두기만 해 고른 것을 잃지 않는다(AC-2802.4)
 // 병원 정보(이름·전화·진료시간)는 여기서 한 번 읽어 명단 세 도구의 [문구 복사]에 넘긴다(AC-6605.1). 읽는 중·실패면 빈 정보라 문구 글이 그대로다
+// 리비짓 설정(spec patients-excel)도 들어올 때 여기서 한 번 읽어 F/U·정기 주사 도구에 넘긴다. 휴진 정보(요일 진료시간·휴진일)는 병원 정보 줄을
+// 읽었을 때(ready·saved)만 넘기고, 아니면 null이라 리비짓 칸은 일요일만 쉬는 날로 본다(design.md 3-5·5절)
 
 type ListTool = Exclude<PatientsTool, 'messages'>
 // 들어올 때 함께 읽는 두 도구(usePatientsWorker)
@@ -232,6 +236,12 @@ export function PatientsScreen({
   const upload = useCountsUpload(supabaseBrowser(), followup && recall ? load.counts : null)
   const clinicView = useClinicProfile()
   const clinic = useMemo(() => clinicInfoOf(clinicView), [clinicView])
+  const revisitSettings = useRevisitSettings()
+  const revisit = useMemo(() => {
+    const closed: ClosedInfo =
+      clinicView.state === 'ready' && clinicView.saved ? { hours: clinicView.profile.hours, closedDates: clinicView.profile.closedDates } : null
+    return { settings: revisitSettings, closed }
+  }, [clinicView, revisitSettings])
   return (
     <>
       {upload.error && <CountsFailedLine code={upload.error} onRetry={upload.retry} />}
@@ -247,6 +257,7 @@ export function PatientsScreen({
             listen={load.listen}
             reload={load.reload}
             head={(summary) => <ListHead tool="followup" right={summary} />}
+            revisit={revisit}
           />
         </ToolSlot>
       )}
@@ -263,6 +274,7 @@ export function PatientsScreen({
             listen={load.listen}
             reload={load.reload}
             head={(summary) => <ListHead tool="recall" right={summary} />}
+            revisit={revisit}
           />
         </ToolSlot>
       )}

@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { RecallRow } from '@/types/patients'
 import { dayLabel } from '../periods'
-import { CheckMark, ErrorLine } from './FollowupRows'
+import { CheckMark, ErrorLine, TableName } from './FollowupRows'
 
 // 정기 주사 환자 줄(AC-612.1, 목업 rcTool 표·휴대폰 줄, UI_GUIDE '표'). 이름·전화·근거 문구는 여기서만 그린다. 줄은 props로만 받고 밖으로 내보내지 않는다.
 // PC 표와 휴대폰 줄은 칸 차례가 달라 따로 그리고 폭으로 하나만 보인다(FollowupRows와 같다). 표시는 Worker 값 그대로다(눌러도 답이 오기 전에는 체크가 바뀌지 않는다)
@@ -115,7 +115,9 @@ export function RecallRows({
                     <td className={ds.table.td}>
                       {row.label} <span className="text-muted">{row.months}개월마다</span>
                     </td>
-                    <td className={ds.table.td}>{row.name}</td>
+                    <td className={ds.table.td}>
+                      <TableName name={row.name} revisit={row.revisit} />
+                    </td>
                     <td className={ds.table.tdSub}>
                       <Phone phone={row.phone} />
                     </td>

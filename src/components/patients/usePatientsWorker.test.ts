@@ -637,6 +637,56 @@ function stubWorker() {
 
 const handleOf = (worker: Worker | null) => worker as unknown as PatientsWorkerHandle
 
+describe('usePatientsWorker: 엑셀 길 (spec patients-excel TASK-7)', () => {
+  const EXCEL_DONE = {
+    type: 'excel' as const,
+    ask: 1,
+    tool: 'followup' as const,
+    ok: true as const,
+    bytes: new Uint8Array([1, 2]).buffer,
+    fileName: 'F-U명단_2026-11-03_2026-11-03.xlsx',
+    count: 2,
+  }
+  const EXCEL_FAILED = { type: 'excel' as const, ask: 2, tool: 'revisit-recall' as const, ok: false as const, code: 'E-PATIENTS-EXCEL' }
+
+  it('AC-9601.3 post는 excel·revisit-excel·revisit-mark를 그대로 Worker에 보낸다', () => {
+    const t = setup()
+    const excel = { type: 'excel' as const, ask: 1, tool: 'followup' as const, filters: { kind: '' as const, includeCond: false, includePast: false } }
+    const revisitExcel = { type: 'revisit-excel' as const, ask: 2, tool: 'recall' as const, today: TODAY, rows: [['예약 예정', '가상인', '01000000000', '', '1', '2026-11-03', '', '연골주사', '', '']] }
+    const revisitMark = { type: 'revisit-mark' as const, keys: ['v|r|cart|1|2026-11-03'], on: true, today: TODAY }
+    act(() => {
+      t.result.current.post(excel)
+      t.result.current.post(revisitExcel)
+      t.result.current.post(revisitMark)
+    })
+    expect(t.worker.posted.slice(-3)).toEqual([excel, revisitExcel, revisitMark])
+  })
+
+  it('AC-9601.3 listen은 excel 답(바이트 그대로)을 받는다. 그만 받기도 된다', async () => {
+    const t = setup()
+    const got: unknown[] = []
+    const stop = t.result.current.listen((message) => got.push(message))
+    await t.reply(EXCEL_DONE)
+    await t.reply(EXCEL_FAILED)
+    expect(got).toEqual([EXCEL_DONE, EXCEL_FAILED])
+    expect((got[0] as typeof EXCEL_DONE).bytes).toBe(EXCEL_DONE.bytes)
+    stop()
+    await t.reply(EXCEL_DONE)
+    expect(got).toHaveLength(2)
+  })
+
+  it('AC-9601.3 excel 답은 읽는 중에도 듣는 쪽에 가고 보기 모양·건수·읽는 중을 바꾸지 않는다', async () => {
+    const t = setup()
+    const got: unknown[] = []
+    t.result.current.listen((message) => got.push(message))
+    await t.reply(EXCEL_DONE)
+    expect(got).toEqual([EXCEL_DONE])
+    expect(t.result.current.status).toBe('loading')
+    expect(t.result.current.views).toBeNull()
+    expect(t.result.current.counts).toBeNull()
+  })
+})
+
 describe('usePatientsWorker: Worker 오류 (AC-610.6)', () => {
   const FAILED_VIEWS = { followup: null, recall: null, codes: { followup: 'E-ANALYZE-FAILED', recall: 'E-ANALYZE-FAILED' } }
   const expectFailed = (api: { status: string; views: unknown; counts: unknown }) => {

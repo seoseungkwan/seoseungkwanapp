@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, NO_CLINIC_INFO, type ClinicInfo } from '@/lib/patientMessages/fill'
+import { REVISIT_DEFAULTS, type ClosedInfo } from '@/lib/patients/revisit'
 import type { RecallCoverage, RecallFilters, RecallRow, RecallView } from '@/types/patients'
 import { filterRecall } from '@/workers/patients/jobs'
 import { RecallTool } from './RecallTool'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
+import type { RevisitSettings } from './useRevisitSettings'
 
 // 정기 주사 문자 명단 도구(AC-612.1~612.4, 목업 rcTool). 가짜 Worker: filter는 진짜 filterRecall로 답하고(화면은 거르지 않는다), mark 답은 시험이 정한다.
 // 이름·전화는 모두 지어낸 것이다
@@ -27,6 +29,14 @@ vi.mock('@/lib/supabase/browser', () => ({
       }),
     }),
   }),
+}))
+
+// [엑셀로 받기]·[리비짓 양식으로 받기]의 내려받기(spec patients-excel AC-9601.3). saveFile 자체는 saveFile.test.ts
+const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
+vi.mock('./saveFile', () => ({
+  saveFile: (bytes: ArrayBuffer, name: string) => {
+    saved.calls.push({ bytes, name })
+  },
 }))
 
 // 환자 줄 부품을 비워 도구 몸통에 환자 값이 남지 않는지 본다
@@ -85,7 +95,8 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-type SetupOptions = { view?: RecallView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo }
+type Revisit = { settings: RevisitSettings; closed: ClosedInfo }
+type SetupOptions = { view?: RecallView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo; revisit?: Revisit }
 
 function setup(options: SetupOptions = {}) {
   let view = options.view ?? VIEW
@@ -118,6 +129,7 @@ function setup(options: SetupOptions = {}) {
       listen={listen}
       reload={reload}
       head={(summary) => <div data-testid="head">{summary}</div>}
+      revisit={options.revisit}
     />
   )
   const utils = render(element(options.active ?? true))
@@ -166,6 +178,7 @@ beforeEach(() => {
   sb.reads = 0
   sb.gate = null
   stub.rows = false
+  saved.calls = []
 })
 
 afterEach(cleanup)
@@ -717,5 +730,136 @@ describe('AC-612.1 환자 값은 환자 줄 부품에서만', () => {
       expect(html).not.toContain(value)
     }
     expect(html).not.toContain('01011110')
+  })
+})
+
+// ── spec patients-excel TASK-7: [엑셀로 받기] · [리비짓 캘린더용 엑셀] ─────────────
+const revisitSettings = (over: Partial<RevisitSettings> = {}): RevisitSettings => ({
+  state: 'ready',
+  enabled: true,
+  defaults: REVISIT_DEFAULTS,
+  saveDefaults: vi.fn(async () => 'ok' as const),
+  ...over,
+})
+const REVISIT_ON: Revisit = { settings: revisitSettings(), closed: null }
+const excelButton = () => button('엑셀로 받기')
+const revisitButton = () => screen.queryByRole('button', { name: '리비짓 캘린더용 엑셀' })
+const panel = () => screen.queryByRole('region', { name: '리비짓 캘린더용 엑셀' })
+const excels = (posted: ToolRequest[]) => posted.flatMap((m) => (m.type === 'excel' ? [m] : []))
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
+  it('AC-9601.1 [명단 복사]·[번호 복사] 묶음 다음 새 묶음에 [엑셀로 받기]가 있고, 그다음 묶음이 [문구 복사]다', () => {
+    setup()
+    const copyGroup = button('명단 복사').parentElement!
+    expect(button('번호 복사').parentElement).toBe(copyGroup)
+    const excelGroup = excelButton().parentElement!
+    expect(copyGroup.nextElementSibling).toBe(excelGroup)
+    expect(excelGroup.nextElementSibling!.contains(button('문구 복사'))).toBe(true)
+    expect(within(excelGroup).getAllByRole('button').map((b) => b.textContent)).toEqual(['엑셀로 받기'])
+  })
+
+  it('AC-9601.2 줄이 없거나 고르기 답을 기다리는 동안 aria-disabled이고 눌러도 보내지 않는다', async () => {
+    const { user } = setupUser()
+    const t = setup({ manualFilter: true })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    await user.click(excelButton())
+    expect(excels(t.posted)).toEqual([])
+    t.send({ type: 'filtered', tool: 'recall', ...filterRecall(VIEW, t.lastFilter()!, TODAY) })
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+    cleanup()
+    setup({ view: { rows: [], coverage: COVERAGE } })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('AC-9601.3 누르면 지금 고르기를 실은 excel을 보내고, 답을 받으면 내려받고 알림 줄에 `엑셀로 받았어요 · N명`이다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(pastBox())
+    await user.click(excelButton())
+    const [sent] = excels(t.posted)
+    expect(sent).toEqual({ type: 'excel', ask: sent!.ask, tool: 'recall', filters: t.lastFilter() })
+    expect(sent!.filters).toEqual({ from: TODAY, to: IN_30, overdue: false })
+    const bytes = new Uint8Array([3]).buffer
+    t.send({ type: 'excel', ask: sent!.ask, tool: 'recall', ok: true, bytes, fileName: '정기주사명단_2026-11-04_2026-12-04.xlsx', count: 3 })
+    expect(saved.calls).toEqual([{ bytes, name: '정기주사명단_2026-11-04_2026-12-04.xlsx' }])
+    expect(status()).toBe('엑셀로 받았어요 · 3명')
+  })
+
+  it('AC-9601.4 못 만들면 내려받지 않고 알림 줄에 오류 번호이고 [번호 복사]는 그대로 쓴다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'recall', ok: false, code: 'E-PATIENTS-EXCEL' })
+    expect(saved.calls).toEqual([])
+    expect(status()).toBe('엑셀 파일을 만들지 못했어요. 다시 눌러 주세요. 오류 번호 E-PATIENTS-EXCEL')
+    await user.click(button('번호 복사'))
+    expect(status()).toContain('번호 3개를 복사했어요')
+  })
+})
+
+describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', () => {
+  it('AC-9603.1 리비짓 설정이 없거나 꺼짐·읽는 중·못 읽음이면 [리비짓 캘린더용 엑셀]·칸이 없고 [엑셀로 받기]는 있다', () => {
+    const cases: (Revisit | undefined)[] = [
+      undefined,
+      { settings: revisitSettings({ enabled: false }), closed: null },
+      { settings: revisitSettings({ state: 'loading', enabled: false }), closed: null },
+      { settings: revisitSettings({ state: 'failed', enabled: false }), closed: null },
+    ]
+    for (const revisit of cases) {
+      const t = setup({ revisit })
+      expect(revisitButton()).toBeNull()
+      expect(t.container.textContent).not.toContain('리비짓')
+      expect(excelButton()).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('AC-9603.2 켜져 있으면 [엑셀로 받기] 바로 뒤에 [리비짓 캘린더용 엑셀](aria-expanded 거짓)이고, 누르면 단추 줄 아래·표 위에 정기 주사 칸이 펼쳐진다', async () => {
+    const { user } = setupUser()
+    setup({ revisit: REVISIT_ON, storeCode: 'E-STORE-FAILED' })
+    expect(revisitButton()!.previousElementSibling).toBe(excelButton())
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
+    expect(panel()).toBeNull()
+    const table = screen.getByRole('table')
+    await user.click(revisitButton()!)
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('true')
+    const region = panel()!
+    expect(
+      within(region).getByText('정기 주사 다음 예정일로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'),
+    ).toBeTruthy()
+    expect(before(screen.getByRole('status'), region)).toBe(true)
+    expect(before(region, table)).toBe(true)
+    // 정기 주사 보기 모양은 저장을 불러와야만 있다(marksLoaded 참): 기록 저장 실패 번호가 있어도 '아직 안 넣은 분만'을 막지 않는다
+    expect(within(region).queryByText(/넣음 표시를 불러오지 못해/)).toBeNull()
+    await user.click(within(region).getByRole('button', { name: '닫기' }))
+    expect(panel()).toBeNull()
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('AC-9604.1 칸은 보기 모양 전체에서 다음 예정일이 오늘+1~+30인 줄을 고르고, [리비짓 양식으로 받기]는 도구 길로 revisit-excel(tool recall)·revisit-mark를 보낸다', async () => {
+    const { user } = setupUser()
+    const t = setup({ revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    const region = within(panel()!)
+    expect(region.getByText('2줄')).toBeTruthy()
+    expect(region.getByRole('textbox', { name: '이달분 이름' })).toBeTruthy()
+    expect(region.getByRole('textbox', { name: '번호없는분 이름' })).toBeTruthy()
+    await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
+    const asked = t.posted.flatMap((m) => (m.type === 'revisit-excel' ? [m] : []))
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ tool: 'recall', today: TODAY })
+    const bytes = new Uint8Array([5]).buffer
+    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-recall', ok: true, bytes, fileName: '리비짓캘린더_정기주사_2026-11-04.xlsx', count: 2 })
+    expect(saved.calls).toEqual([{ bytes, name: '리비짓캘린더_정기주사_2026-11-04.xlsx' }])
+    const marks = t.posted.flatMap((m) => (m.type === 'revisit-mark' ? [m] : []))
+    expect(marks).toHaveLength(1)
+    expect([...marks[0]!.keys].sort()).toEqual([ROWS[2]!, ROWS[3]!].map((r) => `v|${r.key}`).sort())
+  })
+
+  it('AC-9606.5 Worker가 준 줄의 revisit이 참이면 표 이름 옆에 `리비짓에 넣음` 칩이다', () => {
+    setup({ view: { rows: [row('오늘분', TODAY, '오늘', { revisit: true }), row('이달분', '2026-11-20', '16일 남음')], coverage: COVERAGE } })
+    expect(within(box('오늘분').closest('tr')!).getByText('리비짓에 넣음')).toBeTruthy()
+    expect(within(box('이달분').closest('tr')!).queryByText('리비짓에 넣음')).toBeNull()
   })
 })

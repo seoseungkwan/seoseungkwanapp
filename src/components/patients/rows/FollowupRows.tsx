@@ -55,6 +55,20 @@ export function CheckMark() {
 
 const Phone = ({ phone }: { phone: string }) => (phone ? <>{phone}</> : <span className="text-muted">번호 없음</span>)
 
+/**
+ * PC 표의 이름 칸. '리비짓에 넣음' 표시(Worker가 준 revisit)가 있으면 이름 옆에 초록 칩이다(spec patients-excel AC-9606.5, 시안 .cellf·chip-g).
+ * 휴대폰 줄에는 두지 않는다. 정기 주사 표(RecallRows)도 같이 쓴다
+ */
+export function TableName({ name, revisit }: { name: string; revisit?: boolean }) {
+  if (!revisit) return <>{name}</>
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {name}
+      <span className={ds.chip.positive}>리비짓에 넣음</span>
+    </span>
+  )
+}
+
 function NextChips({ row, today }: { row: FollowupRow; today: string }) {
   return (
     <>
@@ -154,7 +168,9 @@ export function FollowupRows({
                     <td className={CHECK_CELL}>
                       <TableMark {...markProps(row)} />
                     </td>
-                    <td className={ds.table.td}>{row.name}</td>
+                    <td className={ds.table.td}>
+                      <TableName name={row.name} revisit={row.revisit} />
+                    </td>
                     <td className={ds.table.tdSub}>
                       <Phone phone={row.phone} />
                     </td>
@@ -240,7 +256,9 @@ export function UndecidedRows({ rows }: { rows: readonly UndecidedRow[] }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.key} className={ds.table.row}>
-                <td className={ds.table.td}>{row.name}</td>
+                <td className={ds.table.td}>
+                  <TableName name={row.name} revisit={row.revisit} />
+                </td>
                 <td className={ds.table.tdSub}>
                   <Phone phone={row.phone} />
                 </td>

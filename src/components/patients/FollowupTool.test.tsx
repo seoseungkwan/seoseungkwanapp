@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorInfo } from '@/lib/errors'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, NO_CLINIC_INFO, type ClinicInfo } from '@/lib/patientMessages/fill'
+import { REVISIT_DEFAULTS, type ClosedInfo } from '@/lib/patients/revisit'
+import { DEFAULT_HOURS } from '@/types/clinicProfile'
 import type { FollowupFilters, FollowupRow, FollowupView } from '@/types/patients'
 import { filterFollowup } from '@/workers/patients/jobs'
 import { FollowupTool } from './FollowupTool'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
+import type { RevisitSettings } from './useRevisitSettings'
 
 // F/U 명단 도구(AC-611.1~611.4, 목업 fuTool). 가짜 Worker: filter는 진짜 filterFollowup으로 답하고(화면은 거르지 않는다), mark 답은 시험이 정한다.
 // 이름·전화는 모두 지어낸 것이다
@@ -28,6 +31,14 @@ vi.mock('@/lib/supabase/browser', () => ({
       }),
     }),
   }),
+}))
+
+// [엑셀로 받기]·[리비짓 양식으로 받기]의 내려받기(spec patients-excel AC-9601.3). saveFile 자체는 saveFile.test.ts
+const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
+vi.mock('./saveFile', () => ({
+  saveFile: (bytes: ArrayBuffer, name: string) => {
+    saved.calls.push({ bytes, name })
+  },
 }))
 
 // AC-611.5: 환자 줄 부품을 비워 도구 몸통에 환자 값이 남지 않는지 본다
@@ -89,7 +100,8 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-type SetupOptions = { view?: FollowupView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo }
+type Revisit = { settings: RevisitSettings; closed: ClosedInfo }
+type SetupOptions = { view?: FollowupView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo; revisit?: Revisit }
 
 function setup(options: SetupOptions = {}) {
   let view = options.view ?? VIEW
@@ -120,6 +132,7 @@ function setup(options: SetupOptions = {}) {
       listen={listen}
       reload={reload}
       head={(summary) => <div data-testid="head">{summary}</div>}
+      revisit={options.revisit}
     />
   )
   const utils = render(element(options.active ?? true))
@@ -167,6 +180,7 @@ beforeEach(() => {
   sb.reads = 0
   sb.gate = null
   stub.rows = false
+  saved.calls = []
 })
 
 afterEach(cleanup)
@@ -1015,5 +1029,214 @@ describe('AC-611.5 환자 값', () => {
     for (const value of [...ROWS, ...VIEW.undecided].flatMap((r) => [r.name, r.phone, r.chart, r.evidence])) {
       expect(html).not.toContain(value)
     }
+  })
+})
+
+// ── spec patients-excel TASK-7: [엑셀로 받기] · [리비짓 캘린더용 엑셀] ─────────────
+const revisitSettings = (over: Partial<RevisitSettings> = {}): RevisitSettings => ({
+  state: 'ready',
+  enabled: true,
+  defaults: REVISIT_DEFAULTS,
+  saveDefaults: vi.fn(async () => 'ok' as const),
+  ...over,
+})
+const REVISIT_ON: Revisit = { settings: revisitSettings(), closed: null }
+const excelButton = () => button('엑셀로 받기')
+const revisitButton = () => screen.queryByRole('button', { name: '리비짓 캘린더용 엑셀' })
+const panel = () => screen.queryByRole('region', { name: '리비짓 캘린더용 엑셀' })
+const excels = (posted: ToolRequest[]) => posted.flatMap((m) => (m.type === 'excel' ? [m] : []))
+// 리비짓 칸이 펼쳐지면 첫 표가 칸의 표라 연락함 상자로 F/U 표를 찾는다
+const fuTable = () => screen.getAllByRole('checkbox', { name: '내일분 연락함' })[0]!.closest('table')!
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
+  it('AC-9601.1 [명단 복사] 묶음 다음 새 묶음에 [엑셀로 받기]가 있고, 그다음 묶음이 [문구 복사]다. 리비짓 설정이 없어도 있다', () => {
+    setup()
+    const copyGroup = button('명단 복사').parentElement!
+    const excelGroup = excelButton().parentElement!
+    expect(excelGroup).not.toBe(copyGroup)
+    expect(copyGroup.nextElementSibling).toBe(excelGroup)
+    expect(excelGroup.nextElementSibling!.contains(button('문구 복사'))).toBe(true)
+    expect(within(excelGroup).getAllByRole('button').map((b) => b.textContent)).toEqual(['엑셀로 받기'])
+  })
+
+  it('AC-9601.2 줄이 없으면 aria-disabled이고 눌러도 Worker에 파일을 달라고 하지 않는다', async () => {
+    const { user } = setupUser()
+    const t = setup({ view: { ...VIEW, rows: [row('다음주분', '2026-11-10')] } })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    await user.click(excelButton())
+    expect(excels(t.posted)).toEqual([])
+  })
+
+  it('AC-9601.2 고르기를 바꾼 뒤 그 답(filtered)이 오기 전에는 aria-disabled이고, 답이 오면 풀린다', async () => {
+    const { user } = setupUser()
+    const t = setup({ manualFilter: true })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    t.send(t.filteredReply(t.lastFilter()!))
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+    await user.click(button('이번 주'))
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    await user.click(excelButton())
+    expect(excels(t.posted)).toEqual([])
+    t.send(t.filteredReply(t.lastFilter()!))
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('AC-9601.3 누르면 지금 고르기(바꾼 기간·구분)를 실은 excel을 보내고, 답을 받으면 내려받고 알림 줄에 `엑셀로 받았어요 · N명`이다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(button('이번 주'))
+    await user.click(group('구분').getByRole('button', { name: '주사' }))
+    await user.click(excelButton())
+    const [sent] = excels(t.posted)
+    expect(sent).toEqual({ type: 'excel', ask: sent!.ask, tool: 'followup', filters: t.lastFilter() })
+    expect(sent!.filters).toMatchObject({ kind: '주사', from: '2026-11-02', to: '2026-11-08' })
+    expect(excelButton().getAttribute('aria-disabled')).toBe('true')
+    const bytes = new Uint8Array([7]).buffer
+    t.send({ type: 'excel', ask: sent!.ask, tool: 'followup', ok: true, bytes, fileName: 'F-U명단_2026-11-02_2026-11-08.xlsx', count: 1 })
+    expect(saved.calls).toEqual([{ bytes, name: 'F-U명단_2026-11-02_2026-11-08.xlsx' }])
+    expect(status()).toBe('엑셀로 받았어요 · 1명')
+    expect(excelButton().getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('AC-9601.4 못 만들면 내려받지 않고 알림 줄에 오류 번호. [명단 복사]는 그대로 쓴다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'followup', ok: false, code: 'E-PATIENTS-EXCEL' })
+    expect(saved.calls).toEqual([])
+    expect(status()).toBe('엑셀 파일을 만들지 못했어요. 다시 눌러 주세요. 오류 번호 E-PATIENTS-EXCEL')
+    await user.click(button('명단 복사'))
+    expect(status()).toContain('복사했어요 · 2명')
+  })
+
+  it('AC-9601.3 excel 답이 와도 연락함 저장 기다림은 그대로이고 marked는 그 줄에 간다', async () => {
+    const { user } = setupUser()
+    const t = setup()
+    await user.click(box('내일분'))
+    await user.click(excelButton())
+    t.send({ type: 'excel', ask: excels(t.posted)[0]!.ask, tool: 'followup', ok: false, code: 'E-PATIENTS-EXCEL' })
+    expect(box('내일분').getAttribute('aria-busy')).toBe('true')
+    t.send({ type: 'marked', key: ROWS[0]!.key, ok: true, counts: null })
+    expect(box('내일분').checked).toBe(true)
+  })
+})
+
+describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', () => {
+  it('AC-9603.1 리비짓 설정이 없거나 꺼져 있으면 [리비짓 캘린더용 엑셀]·펼침 칸이 없고 [엑셀로 받기]는 있다', () => {
+    const t = setup()
+    expect(revisitButton()).toBeNull()
+    expect(t.container.textContent).not.toContain('리비짓 캘린더용 엑셀')
+    cleanup()
+    const off = setup({ revisit: { settings: revisitSettings({ enabled: false }), closed: null } })
+    expect(revisitButton()).toBeNull()
+    expect(off.container.textContent).not.toContain('리비짓 캘린더용 엑셀')
+    expect(excelButton()).toBeTruthy()
+  })
+
+  it('AC-9603.2 설정을 읽는 중·못 읽음이면 단추를 그리지 않고 오류 줄도 없다', () => {
+    for (const state of ['loading', 'failed'] as const) {
+      const t = setup({ revisit: { settings: revisitSettings({ state, enabled: false }), closed: null } })
+      expect(revisitButton()).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(t.container.textContent).not.toContain('리비짓')
+      expect(excelButton()).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('AC-9603.2 켜져 있으면 [엑셀로 받기] 바로 뒤(같은 묶음)에 [리비짓 캘린더용 엑셀]이 aria-expanded 거짓으로 있고 칸은 접혀 있다', () => {
+    setup({ revisit: REVISIT_ON })
+    expect(revisitButton()!.previousElementSibling).toBe(excelButton())
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
+    expect(panel()).toBeNull()
+  })
+
+  it('AC-9604.1 누르면 단추 줄 아래·표 위에 칸이 펼쳐지고(aria-expanded 참) 다시 누르거나 [닫기]를 누르면 접힌다', async () => {
+    const { user } = setupUser()
+    setup({ revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('true')
+    const region = panel()!
+    expect(within(region).getByRole('heading', { level: 3, name: '리비짓 캘린더용 엑셀' })).toBeTruthy()
+    expect(before(revisitButton()!, region)).toBe(true)
+    expect(before(screen.getByRole('status'), region)).toBe(true)
+    expect(before(region, fuTable())).toBe(true)
+
+    await user.click(revisitButton()!)
+    expect(panel()).toBeNull()
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
+
+    await user.click(revisitButton()!)
+    await user.click(within(panel()!).getByRole('button', { name: '닫기' }))
+    expect(panel()).toBeNull()
+    expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('AC-9604.1 칸은 도구 고르기와 따로 보기 모양 전체에서 줄을 고르고(오늘+1~+30, 조건부·지난 줄 뺌) 접었다 펴도 고친 값이 남는다', async () => {
+    const { user } = setupUser()
+    setup({ revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    const region = within(panel()!)
+    expect(region.getByText('4줄')).toBeTruthy()
+    for (const name of ['내일분', '내일주사', '이번주분', '다음주분']) expect(region.getByRole('textbox', { name: `${name} 이름` })).toBeTruthy()
+    expect(region.queryByRole('textbox', { name: '내일조건 이름' })).toBeNull()
+    expect(region.queryByRole('textbox', { name: '지난분 이름' })).toBeNull()
+    await user.type(region.getByRole('textbox', { name: '다음주분 메모' }), '전화함')
+
+    await user.click(revisitButton()!)
+    await user.click(revisitButton()!)
+    expect((within(panel()!).getByRole('textbox', { name: '다음주분 메모' }) as HTMLInputElement).value).toBe('전화함')
+  })
+
+  it('AC-9604.1 칸의 [리비짓 양식으로 받기]는 도구 길(post·listen)로 revisit-excel을 보내고, 답을 받으면 내려받고 명단 줄만 revisit-mark로 표시한다. 도구 알림 줄은 그대로다', async () => {
+    const { user } = setupUser()
+    const t = setup({ revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    await user.click(within(panel()!).getByRole('button', { name: '리비짓 양식으로 받기' }))
+    const asked = t.posted.flatMap((m) => (m.type === 'revisit-excel' ? [m] : []))
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ tool: 'followup', today: TODAY })
+    expect(asked[0]!.rows).toHaveLength(4)
+    const bytes = new Uint8Array([9]).buffer
+    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-followup', ok: true, bytes, fileName: '리비짓캘린더_FU_2026-11-04.xlsx', count: 4 })
+    expect(saved.calls).toEqual([{ bytes, name: '리비짓캘린더_FU_2026-11-04.xlsx' }])
+    const marks = t.posted.flatMap((m) => (m.type === 'revisit-mark' ? [m] : []))
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.on).toBe(true)
+    expect(marks[0]!.today).toBe(TODAY)
+    expect([...marks[0]!.keys].sort()).toEqual([ROWS[0]!, ROWS[1]!, ROWS[3]!, ROWS[4]!].map((r) => `v|${r.key}`).sort())
+    for (const key of marks[0]!.keys) t.send({ type: 'marked', key, ok: true, counts: null })
+    expect(status()).toBe('')
+    expect(screen.queryByText('연락함을 저장하지 못했어요. 다시 눌러 주세요.')).toBeNull()
+  })
+
+  it('AC-9604.9 연락 표시를 못 불러왔으면 칸에 storeCode 번호 줄이고 [다시 불러오기]는 도구의 reload다', async () => {
+    const { user } = setupUser()
+    const t = setup({ view: { ...VIEW, marksLoaded: false }, storeCode: 'E-STORE-BROKEN', revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    const region = within(panel()!)
+    expect(region.getByText('넣음 표시를 불러오지 못해 ‘아직 안 넣은 분만’을 쓸 수 없어요.')).toBeTruthy()
+    expect(region.getByText('오류 번호 E-STORE-BROKEN')).toBeTruthy()
+    await user.click(region.getByRole('button', { name: '다시 불러오기' }))
+    expect(t.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9604.1 넘겨받은 휴진 정보(closed)로 쉬는 날을 본다: 휴진일이면 노란 줄, 휴진 정보가 없으면 일요일만', async () => {
+    const { user } = setupUser()
+    const WARN = '일요일 · 쉬는 날 1명 — 그날 카톡이 가요. 날짜를 확인해 주세요'
+    setup({ revisit: REVISIT_ON })
+    await user.click(revisitButton()!)
+    expect(within(panel()!).queryByText(WARN)).toBeNull()
+    cleanup()
+    setup({ revisit: { settings: revisitSettings(), closed: { hours: [...DEFAULT_HOURS], closedDates: ['2026-11-07'] } } })
+    await user.click(revisitButton()!)
+    expect(within(panel()!).getByText(WARN)).toBeTruthy()
+  })
+
+  it('AC-9606.5 Worker가 준 줄의 revisit이 참이면 표 이름 옆에 `리비짓에 넣음` 칩이다', () => {
+    setup({ view: { ...VIEW, rows: [row('내일분', TOMORROW, { revisit: true }), row('내일주사', TOMORROW, { visitKind: '주사' })] } })
+    expect(within(box('내일분').closest('tr')!).getByText('리비짓에 넣음')).toBeTruthy()
+    expect(within(box('내일주사').closest('tr')!).queryByText('리비짓에 넣음')).toBeNull()
   })
 })
