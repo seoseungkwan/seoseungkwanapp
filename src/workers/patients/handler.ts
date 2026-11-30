@@ -25,23 +25,31 @@ import type {
 } from '@/types/patients'
 import { createAssembler, type AssembleResult } from './assemble'
 import {
+  REVISIT_PREFIX,
   buildFollowup,
   buildRecall,
   contactCounts,
   filterFollowup,
   filterRecall,
   fitStore,
+  followupExcel,
   followupPhones,
+  lapsedExcel,
   lapsedListView,
+  listExcelSheet,
   mergeRecall,
   pruneMarks,
+  readRevisitRows,
   readStoreReply,
   readTargets,
+  recallExcel,
+  reservationsExcel,
   reservationsHead,
   reservationsListView,
   setMark,
   storePayload,
   withMarks,
+  type ListExcelPick,
 } from './jobs'
 import { followupPlan, recallPlan } from './plan'
 
@@ -49,12 +57,17 @@ import { followupPlan, recallPlan } from './plan'
 // 화면으로 가는 것은 보기 모양·복사 글·건수·오류 번호뿐이다. 조각 글자와 store.save 글자는 포트로만 오간다(AC-604.4).
 // 오류 글은 싣지 않는다(번호만). 어떤 답이 틀려도 그 종류만 실패하고 Worker는 산다.
 // 비트 명단(예약 문자 명단 · 장기 미방문 명단, spec patients-bit-lists)은 도구를 처음 열 때 list로 따로 읽는다: F/U 읽기(plan·build·reload)를
-// 기다리지도 기다리게 하지도 않는다(AC-2802.2). 보냄·연락함 표시는 F/U와 같은 저장 줄·같은 contact.marks에 s|·l| 열쇠로 둔다(AC-2803.8·2804.5)
+// 기다리지도 기다리게 하지도 않는다(AC-2802.2). 보냄·연락함 표시는 F/U와 같은 저장 줄·같은 contact.marks에 s|·l| 열쇠로 둔다(AC-2803.8·2804.5).
+// 엑셀(spec patients-excel): [엑셀로 받기]·[리비짓 양식으로 받기]의 xlsx 바이트는 여기서만 만든다(누를 때 lib/patients/excel을 불러옴).
+// '리비짓에 넣음' 표시는 같은 저장 줄·같은 contact.marks에 v|줄 열쇠로 둔다(AC-9606.3). store.save 몸통 모양은 그대로다(AC-9608.3)
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const STORE_FAILED = 'E-STORE-FAILED'
 const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
 const REJECTED = 'E-BRIDGE-REJECTED'
+const EXCEL_FAILED = 'E-PATIENTS-EXCEL'
+// revisit-mark 한 번에 받는 열쇠 수(리비짓 양식 파일 줄 수와 같다)
+const MAX_REVISIT_KEYS = 1000
 // 포트의 end는 화면이 piece를 보내기 전에 이미 떠났다. 이만큼 안 오면 오지 않는 것으로 치고 그 종류를 끝낸다
 const TAKE_WAIT_MS = 60_000
 
@@ -79,6 +92,10 @@ const noop = () => {}
 const jobKeys = (job: Job): string[] => (job.kind === 'mark' ? [job.key] : job.kind === 'marks' ? job.keys : [])
 
 const BIT_LIST_TOOLS: readonly BitListTool[] = ['reservations', 'lapsed']
+const LIST_EXCEL_TOOLS: readonly ListExcelPick['tool'][] = ['followup', 'recall', 'reservations', 'lapsed']
+const isListExcelTool = (x: unknown): x is ListExcelPick['tool'] => LIST_EXCEL_TOOLS.some((tool) => tool === x)
+// 화면이 답을 짝짓는 번호
+const isAsk = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x)
 // 예약 보냄 s|차트번호|예약 시각, 장기 미방문 연락함 l|차트번호|마지막 내원일
 const LIST_PREFIX: Record<BitListTool, string> = { reservations: 's|', lapsed: 'l|' }
 const isListKey = (key: string) => BIT_LIST_TOOLS.some((tool) => key.startsWith(LIST_PREFIX[tool]))
@@ -564,8 +581,16 @@ export function createHandler(deps: { post(message: unknown): void }) {
   }
 
   // 지금 보기 모양에 있는 줄만 표시할 수 있다. 그 종류의 보기 모양이 없으면 표시는 그대로 두는 규칙이라 받는다.
-  // 비트 명단은 읽은 명단에 있는 줄만 받는다(못 읽었으면 거절)
+  // 비트 명단은 읽은 명단에 있는 줄만 받는다(못 읽었으면 거절).
+  // 리비짓에 넣음(v|)은 안쪽 열쇠가 지금 F/U 줄·날짜 미정 줄·정기 주사 줄에 있을 때만 받는다(보기 모양이 없으면 거절, AC-9606.4)
   function knownKey(key: string): boolean {
+    if (key.startsWith(REVISIT_PREFIX)) {
+      const inner = key.slice(REVISIT_PREFIX.length)
+      const followup = views.followup
+      if (inner.startsWith('f|')) return !!followup && (followup.rows.some((row) => row.key === inner) || followup.undecided.some((row) => row.key === inner))
+      if (inner.startsWith('r|')) return !!views.recall?.rows.some((row) => row.key === inner)
+      return false
+    }
     if (key.startsWith('s|')) return !!lists.reservations?.data.rows.some((row) => row.key === key)
     if (key.startsWith('l|')) return !!lists.lapsed?.data.rows.some((row) => row.key === key)
     const view = key.startsWith('f|') ? views.followup : key.startsWith('r|') ? views.recall : undefined
@@ -598,6 +623,77 @@ export function createHandler(deps: { post(message: unknown): void }) {
     pump()
   }
 
+  // '리비짓에 넣음'(AC-9606.3·9606.4·9606.6): v|줄 열쇠 여럿을 저장 한 번에 켜거나 끈다(on 참·거짓 같은 길). 하나라도 받을 수 없으면
+  // 모두 거절하고 열쇠마다 답한다. mark-many(on: true·s|·l|만, AC-2803.8)는 그대로 두고 새 메시지로 둔다.
+  // 저장이 되면 settle이 v|(비트 명단 열쇠 아님)를 보고 views를 다시 보낸다 → 보기 모양의 revisit이 바뀐다(AC-9606.5)
+  function onRevisitMark(m: Record<string, unknown>) {
+    const { keys, on, today: day } = m
+    if (!Array.isArray(keys)) return
+    const asked: unknown[] = keys
+    if (!asked.every((key): key is string => typeof key === 'string')) return
+    const unique = [...new Set(asked)]
+    const failAll = (code: string) => {
+      for (const key of unique) replyMark(key, false, code)
+    }
+    if (saveState !== 'loaded') return failAll(storeCode ?? STORE_FAILED)
+    if (!unique.length || unique.length > MAX_REVISIT_KEYS || typeof on !== 'boolean' || !isDay(day)) return failAll(REJECTED)
+    if (!unique.every((key) => key.startsWith(REVISIT_PREFIX) && knownKey(key))) return failAll(REJECTED)
+    queue.push({ kind: 'marks', keys: unique, on, today: day })
+    pump()
+  }
+
+  // ── 엑셀(spec patients-excel) ─────────────────────────
+
+  // 받은 때의 보기 모양·읽은 명단과 실어 온 고르기로 줄을 고른다(filtered와 같은 함수). 없으면 null
+  function excelPick(tool: ListExcelPick['tool'], filters: unknown): ListExcelPick | null {
+    if (tool === 'followup') return views.followup ? followupExcel(views.followup, followupFilters(filters)) : null
+    if (tool === 'recall') return views.recall && today ? recallExcel(views.recall, recallFilters(filters), today) : null
+    if (tool === 'reservations') {
+      const read = lists.reservations
+      return read ? reservationsExcel(read.data, read.day, reservationFilters(filters), loadedMarks()) : null
+    }
+    const read = lists.lapsed
+    return read ? lapsedExcel(read.data, read.day, lapsedFilters(filters), loadedMarks()) : null
+  }
+
+  // [엑셀로 받기](AC-9601.3·9601.4·9602.1): 줄은 받은 때 바로 고르고, xlsx는 그다음 불러 바이트를 만든다.
+  // F/U build·저장 줄을 기다리지 않는다. 보기 모양·명단이 없거나 만들다 던지면 E-PATIENTS-EXCEL(번호만)
+  function onExcel(m: Record<string, unknown>) {
+    const { ask, tool } = m
+    if (!isAsk(ask) || !isListExcelTool(tool)) return
+    const fail = () => post({ type: 'excel', ask, tool, ok: false, code: EXCEL_FAILED })
+    let pick: ListExcelPick | null
+    try {
+      pick = excelPick(tool, m.filters)
+    } catch {
+      return fail()
+    }
+    if (!pick) return fail()
+    const chosen = pick
+    void import('@/lib/patients/excel')
+      .then((lib) => {
+        const bytes = lib.buildListExcel(chosen.tool, listExcelSheet(chosen, lib))
+        post({ type: 'excel', ask, tool, ok: true, bytes, fileName: lib.listExcelName(chosen.tool, chosen.span), count: chosen.rows.length })
+      })
+      .catch(fail)
+  }
+
+  // [리비짓 양식으로 받기](AC-9606.1·9606.2): 화면이 고친 10칸 글로 Receptions 파일을 만든다. 줄 수·칸 수·칸 길이가 틀리면 E-PATIENTS-EXCEL
+  function onRevisitExcel(m: Record<string, unknown>) {
+    const { ask, tool, today: day } = m
+    if (!isAsk(ask) || (tool !== 'followup' && tool !== 'recall')) return
+    const replyTool = tool === 'followup' ? 'revisit-followup' : 'revisit-recall'
+    const fail = () => post({ type: 'excel', ask, tool: replyTool, ok: false, code: EXCEL_FAILED })
+    const rows = readRevisitRows(m.rows)
+    if (!rows || !isDay(day)) return fail()
+    void import('@/lib/patients/excel')
+      .then((lib) => {
+        const bytes = lib.buildRevisitExcel(rows)
+        post({ type: 'excel', ask, tool: replyTool, ok: true, bytes, fileName: lib.revisitExcelName(tool, day), count: rows.length })
+      })
+      .catch(fail)
+  }
+
   function route(message: unknown) {
     if (!isRecord(message)) return
     switch (message.type) {
@@ -623,6 +719,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onList(message)
       case 'mark-many':
         return onMarkMany(message)
+      case 'revisit-mark':
+        return onRevisitMark(message)
+      case 'excel':
+        return onExcel(message)
+      case 'revisit-excel':
+        return onRevisitExcel(message)
     }
   }
 

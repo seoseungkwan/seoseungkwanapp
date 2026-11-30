@@ -29,6 +29,7 @@ import {
   reservationsListView,
   setMark,
   storePayload,
+  withMarks,
 } from './jobs'
 
 // 보기 모양·건수·저장 글자(AC-604.3·604.5·604.6·604.7). 자료는 모두 가짜다(fixtures/patients/fake)
@@ -287,6 +288,7 @@ describe('buildFollowup', () => {
       tx: '',
       evidence: '1주 뒤 f/u',
       contacted: false,
+      revisit: false,
     })
     expect(byChart(view.rows, '900103').plan).toBe('조건부')
     expect(byChart(view.rows, '900105')).toMatchObject({ visitKind: '주사', site: '어깨', phone: '' })
@@ -302,6 +304,7 @@ describe('buildFollowup', () => {
         lastVisit: '2026-10-20',
         nextLabel: '미정',
         evidence: '추후 재내원',
+        revisit: false,
       },
     ])
   })
@@ -463,6 +466,7 @@ describe('buildRecall', () => {
       status: '오늘',
       evidence: '아라간 3차',
       contacted: false,
+      revisit: false,
     })
     expect(byChart(view.rows, '900202').status).toBe('지남 32일')
     expect(byChart(view.rows, '900203').status).toBe('1일 남음')
@@ -1118,6 +1122,106 @@ describe('fitStore · storePayload', () => {
     const store = setMark(readStore({}), '__proto__', true, TODAY)
     const text = storePayload(fitStore(store).store)
     expect(text).toContain('"__proto__":"2026-11-02"')
+  })
+})
+
+// ── 리비짓에 넣음 표시(spec patients-excel TASK-4) ─────
+// 표시 열쇠는 v|{줄 열쇠}다. 연락함(f|·r|)과 따로이고 휴대폰 남은 건수에 들어가지 않는다
+
+describe('리비짓에 넣음 표시 (AC-9606.5·AC-9606.8)', () => {
+  const v = (key: string) => `v|${key}`
+  const marksOf = (table: Record<string, string>) => Object.assign(noMarks(), table)
+  const FU_A = 'f|V0401|900101|2026-11-03'
+  const FU_B = 'f|V0402|900102|2026-11-03'
+  const UNDECIDED = 'f|V0201|900107|'
+  const RC_C = 'r|cartilage|900201|2026-11-02'
+
+  it('AC-9606.5 buildFollowup: 줄과 날짜 미정 줄의 revisit은 v|줄 열쇠 표시로 맞추고 연락함(f|)과 따로다', () => {
+    const view = followupView(marksOf({ [v(FU_A)]: TODAY, [v(UNDECIDED)]: TODAY, [FU_B]: TODAY }))
+    expect(view.rows.filter((r) => r.revisit).map((r) => r.chart)).toEqual(['900101'])
+    expect(view.rows.filter((r) => r.contacted).map((r) => r.chart)).toEqual(['900102'])
+    expect(view.rows.every((r) => r.revisit === true || r.revisit === false)).toBe(true)
+    expect(view.undecided.map((r) => r.revisit)).toEqual([true])
+    // 연락함 표시(f|)만으로는 리비짓에 넣음이 아니다
+    expect(byChart(view.rows, '900102').revisit).toBe(false)
+  })
+
+  it('AC-9606.5 buildFollowup: 표시가 없으면 줄·날짜 미정 줄 모두 revisit false', () => {
+    const view = followupView()
+    expect(view.rows.map((r) => r.revisit)).toEqual(view.rows.map(() => false))
+    expect(view.undecided.map((r) => r.revisit)).toEqual([false])
+  })
+
+  it('AC-9606.5 buildRecall: 정기 주사 줄의 revisit은 v|r| 표시로 맞추고 연락함(r|)과 따로다', () => {
+    const view = recallView(firstHistory(), marksOf({ [v(RC_C)]: TODAY, 'r|vitamin-d|900101|2026-11-02': TODAY }))
+    expect(view.rows.filter((r) => r.revisit).map((r) => r.key)).toEqual([RC_C])
+    expect(byChart(view.rows, '900201').contacted).toBe(false)
+    expect(view.rows.every((r) => r.revisit === true || r.revisit === false)).toBe(true)
+  })
+
+  it('AC-9606.5 withMarks: 표시만 바뀌면 줄의 contacted·revisit과 날짜 미정 줄의 revisit을 맞춘다', () => {
+    const before = followupView()
+    const after = withMarks(before, marksOf({ [v(FU_A)]: TODAY, [v(UNDECIDED)]: TODAY, [FU_B]: TODAY }))
+    expect(after.rows.filter((r) => r.revisit).map((r) => r.key)).toEqual([FU_A])
+    expect(after.rows.filter((r) => r.contacted).map((r) => r.key)).toEqual([FU_B])
+    expect(after.undecided.map((r) => r.revisit)).toEqual([true])
+    // 받은 보기 모양은 그대로
+    expect(before.rows.some((r) => r.revisit)).toBe(false)
+    expect(before.undecided[0].revisit).toBe(false)
+    // 표시를 끄면 다시 false
+    expect(withMarks(after, noMarks()).undecided.map((r) => r.revisit)).toEqual([false])
+    const recall = withMarks(recallView(), marksOf({ [v(RC_C)]: TODAY }))
+    expect(recall.rows.filter((r) => r.revisit).map((r) => r.key)).toEqual([RC_C])
+    expect('undecided' in recall).toBe(false)
+  })
+
+  it('AC-9606.8 contactCounts는 v| 표시를 세지 않는다(내일 F/U·오늘 정기 주사에 리비짓 표시가 있어도 그대로)', () => {
+    const marks = marksOf({ [v(FU_A)]: TODAY, [v(FU_B)]: TODAY, [v(RC_C)]: TODAY })
+    expect(contactCounts(followupView(marks), recallView(firstHistory(), marks), TODAY)).toEqual({ followup_left: 2, injection_left: 3 })
+  })
+
+  const keyF = 'f|V1|900001|2026-11-03'
+  const keyU = 'f|V2|900002|'
+  const keyR = 'r|vitamin-d|900001|2025-04-10'
+  const undecidedRow = { key: keyU, chart: '900002', name: '가상환자02', phone: '', lastVisit: '2026-10-20', nextLabel: '미정', evidence: '추후 재내원' }
+  const fu = { ...fuView([fuRow({ key: keyF })]), undecided: [undecidedRow] }
+  const rc = rcView([rcRow({ key: keyR, due: '2025-04-10' })])
+
+  it('AC-9606.8 pruneMarks: v|f|는 F/U 보기 모양이 있으면 줄이나 날짜 미정 줄에 있어야 남고, 없으면 그대로다', () => {
+    const marks = { [v(keyF)]: TODAY, [v(keyU)]: TODAY, [v('f|V0|900001|2026-10-01')]: TODAY, [v('f|V9|900009|')]: TODAY }
+    expect(pruneMarks(marks, { followup: fu, recall: rc }, TODAY)).toEqual({ [v(keyF)]: TODAY, [v(keyU)]: TODAY })
+    expect(pruneMarks(marks, { followup: null, recall: rc }, TODAY)).toEqual(marks)
+  })
+
+  it('AC-9606.8 pruneMarks: v|r|는 정기 주사 보기 모양이 있으면 그 줄에 있어야 남고, 없으면 그대로다(F/U 날짜 미정 열쇠와 섞이지 않는다)', () => {
+    const marks = { [v(keyR)]: TODAY, [v('r|vitamin-d|900001|2024-01-01')]: TODAY }
+    expect(pruneMarks(marks, { followup: fu, recall: rc }, TODAY)).toEqual({ [v(keyR)]: TODAY })
+    expect(pruneMarks(marks, { followup: fu, recall: null }, TODAY)).toEqual(marks)
+    // 정기 주사 줄 열쇠를 v|f|로 감싸도 F/U 줄이 아니면 지운다
+    expect(pruneMarks({ [v(keyR)]: TODAY, [`v|f|${keyR.slice(2)}`]: TODAY }, { followup: fu, recall: rc }, TODAY)).toEqual({ [v(keyR)]: TODAY })
+  })
+
+  it('AC-9606.8 pruneMarks: 안쪽이 f|·r|가 아닌 v| 열쇠는 그대로이고, v|가 섞여도 f|·r|·s|·l| 규칙은 그대로다', () => {
+    const others = { 'v|': TODAY, 'v|s|770001|202611030900': TODAY, 'v|x': TODAY }
+    expect(pruneMarks(others, { followup: fu, recall: rc }, TODAY)).toEqual(others)
+    const marks = {
+      [v(keyF)]: TODAY,
+      [keyF]: TODAY,
+      [keyR]: TODAY,
+      'f|V0|900001|2026-10-01': TODAY,
+      'r|vitamin-d|900001|2024-01-01': TODAY,
+      [keyU]: TODAY, // 날짜 미정 줄의 연락함 열쇠는 지금처럼 F/U 줄에만 맞춘다
+      's|770001|202001010900': '2019-12-31',
+      's|770002|202611030900': TODAY,
+      'l|880009|20250101': '2025-02-01',
+    }
+    expect(pruneMarks(marks, { followup: fu, recall: rc }, TODAY)).toEqual({
+      [v(keyF)]: TODAY,
+      [keyF]: TODAY,
+      [keyR]: TODAY,
+      's|770002|202611030900': TODAY,
+      'l|880009|20250101': '2025-02-01',
+    })
   })
 })
 
