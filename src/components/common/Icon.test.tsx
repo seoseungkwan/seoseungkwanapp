@@ -65,9 +65,9 @@ describe('AC-204.6 아이콘 Icon (REQ-204, 시안 parts.mjs의 I)', () => {
     for (const name of NAMES) expect(MOCK[name], name).toBeTruthy()
   })
 
-  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye를 더한 23개뿐이다', () => {
-    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye'])
-    expect(ICON_NAMES).toHaveLength(23)
+  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2·AC-9608.4: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye, eye 뒤에 download·plus·external을 더한 26개뿐이다', () => {
+    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye', 'download', 'plus', 'external'])
+    expect(ICON_NAMES).toHaveLength(26)
   })
 
   it.each(NAMES)('AC-204.6: %s는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', (name) => {
@@ -258,9 +258,9 @@ describe('AC-1507.3 아이콘 alert (worklog-memo-font REQ-1507, 시안 docs/moc
     expect(tagsOf(WARN_SVG?.[2] ?? '')).toEqual(['circle', 'path'])
   })
 
-  it('AC-1507.3: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye 하나뿐)', () => {
+  it('AC-1507.3·AC-9608.4: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye, patients-excel의 download·plus·external뿐)', () => {
     expect(ICON_NAMES.indexOf('alert')).toBe(ICON_NAMES.indexOf('reload') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye', 'download', 'plus', 'external'])
   })
 
   it('AC-1507.3: alert는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -327,9 +327,9 @@ describe('AC-8006.2·AC-8006.4·AC-8012.1 아이콘 eye (admin-view, 시안 docs
     expect(attrsOf(AV_SVG_TAG)).toMatchObject(SVG_ATTRS)
   })
 
-  it('AC-8006.2: eye는 ICON_NAMES 끝(alert 뒤)에 있다', () => {
-    expect(ICON_NAMES.at(-1)).toBe('eye')
-    expect(ICON_NAMES.at(-2)).toBe('alert')
+  it('AC-8006.2·AC-9608.4: eye는 alert 바로 뒤에 있다(그 뒤는 patients-excel의 download·plus·external)', () => {
+    expect(ICON_NAMES.indexOf('eye')).toBe(ICON_NAMES.indexOf('alert') + 1)
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('eye') + 1)).toEqual(['download', 'plus', 'external'])
   })
 
   it('AC-8006.2: eye는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -360,5 +360,61 @@ describe('AC-8006.2·AC-8006.4·AC-8012.1 아이콘 eye (admin-view, 시안 docs
     const head = src.slice(0, src.indexOf('export const ICON_NAMES'))
     expect(head).toContain('docs/mockups/admin-view/index.html')
     expect(head).toContain('I.eye')
+  })
+})
+
+// patients-excel(AC-9604.7·AC-9605.2·AC-9605.7·AC-9607.5): [리비짓 양식으로 받기]·[엑셀로 받기]의 내려받기, [줄 더하기]·[넣기]의 더하기, [리비짓 열기]의 새 창 그림.
+// 그림은 시안 docs/mockups/patients-excel/index.html의 IC.down·IC.plus·IC.ext 그대로다(시안 ic()도 Icon.tsx와 같은 16칸·선 1.5)
+const PXL = readFileSync(join(ROOT, 'docs/mockups/patients-excel/index.html'), 'utf8')
+const PXL_IC_BLOCK = PXL.slice(PXL.indexOf('var IC = {'), PXL.indexOf('\n  };', PXL.indexOf('var IC = {')))
+const PXL_IC: Record<string, string> = Object.fromEntries([...PXL_IC_BLOCK.matchAll(/^\s+(\w+): '([^']*)',?$/gm)].map((m) => [m[1], m[2]]))
+const PXL_SVG_TAG = PXL.match(/function ic\(n, s\) \{[^}]*?return '(<svg\b[^>]*>)/)?.[1]?.replace(/' \+ s \+ '/g, '16') ?? ''
+const PXL_NAMES = [
+  ['download', 'down'],
+  ['plus', 'plus'],
+  ['external', 'ext'],
+] as const
+
+describe('AC-9604.7·AC-9605.2·AC-9607.5 아이콘 셋 download·plus·external (patients-excel, 시안 docs/mockups/patients-excel/index.html의 IC)', () => {
+  it('AC-9604.7: 시안에서 IC.down·IC.plus·IC.ext 그림과 ic()의 svg 태그를 읽었다(시험 준비 확인)', () => {
+    for (const [, mock] of PXL_NAMES) expect(elementsOf(PXL_IC[mock] ?? '').length, mock).toBeGreaterThan(0)
+    expect(PXL_SVG_TAG).toMatch(/^<svg\b/)
+  })
+
+  it('AC-9604.7: 시안의 ic()도 viewBox 0 0 16 16·선 1.5·currentColor·aria-hidden이다(시안이 같은 규칙으로 그렸다)', () => {
+    expect(attrsOf(PXL_SVG_TAG)).toMatchObject(SVG_ATTRS)
+  })
+
+  it.each(PXL_NAMES)('AC-9604.7: %s는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', (name) => {
+    const html = draw(name)
+    expect(attrsOf(openTag(html))).toEqual({ ...SVG_ATTRS, width: '16', height: '16' })
+    expect(html.endsWith('</svg>')).toBe(true)
+  })
+
+  it.each(PXL_NAMES)('AC-9604.7·AC-9605.2·AC-9607.5: %s의 안쪽 그림은 시안 IC.%s와 같고, 안쪽 원소에 색·style·글자가 없다', (name, mock) => {
+    const inner = innerOf(draw(name))
+    expect(elementsOf(inner), name).toEqual(elementsOf(PXL_IC[mock] ?? ''))
+    expect(elementsOf(inner).length, name).toBeGreaterThan(0)
+    expect(inner, name).not.toMatch(/\b(?:fill|stroke|style|class)=/)
+    expect(inner.replace(/<[^>]*>/g, ''), `${name} 글자`).toBe('')
+  })
+
+  it.each(PXL_NAMES.map(([name]) => name).flatMap((name) => [12, 14, 16].map((size) => [name, size] as const)))(
+    'AC-9604.7: %s에 size=%i를 주면 너비·높이가 되고 viewBox·선 굵기는 그대로다',
+    (name, size) => {
+      const attrs = attrsOf(openTag(draw(name, { size })))
+      expect(attrs).toMatchObject({ width: String(size), height: String(size), viewBox: '0 0 16 16', 'stroke-width': '1.5' })
+    },
+  )
+
+  it('AC-9604.7: 다른 그림은 그대로다(시안 IC의 cal·clock·user·doc·copy는 지금 Icon.tsx 그림과 같다)', () => {
+    for (const name of ['cal', 'clock', 'user', 'doc', 'copy'] as const) expect(elementsOf(innerOf(draw(name))), name).toEqual(elementsOf(PXL_IC[name] ?? ''))
+  })
+
+  it('AC-9604.7: Icon.tsx 머리 주석이 그림 출처(docs/mockups/patients-excel/index.html의 IC)를 적는다', () => {
+    const src = readFileSync(join(ROOT, 'src/components/common/Icon.tsx'), 'utf8')
+    const head = src.slice(0, src.indexOf('export const ICON_NAMES'))
+    expect(head).toContain('docs/mockups/patients-excel/index.html')
+    expect(head).toContain('IC.down')
   })
 })
