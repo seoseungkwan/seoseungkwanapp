@@ -339,6 +339,19 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '비트에서 읽은 명단 자료에 맞지 않는 줄이 있어요',
     fix: '비트 통계 화면의 칸 설정을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
   },
+  // 환자 탭 엑셀로 받기 · 리비짓 캘린더용 엑셀(specs/patients-excel design.md 3-4)
+  'E-PATIENTS-SETTINGS-READ': {
+    what: '리비짓 설정을 불러오지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
+  'E-PATIENTS-SETTINGS-SAVE': {
+    what: '리비짓 설정을 저장하지 못했어요',
+    fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+  },
+  'E-PATIENTS-EXCEL': {
+    what: '엑셀 파일을 만들지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 [다시 불러오기]로 명단을 다시 읽어 주세요.',
+  },
   // 서식 탭 휴진 안내(specs/forms design.md 11절). E-AI-BUSY·E-AI-LIMIT·E-AI-FAILED는 위 문구를 그대로 쓴다
   'E-FORMS-PRIVATE': {
     what: '적은 글에 전화번호·주민번호·메일 주소 모양이 있어 보내지 않았어요',

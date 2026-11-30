@@ -83,6 +83,9 @@ const ALL_CODES = [
   'E-PATIENTS-COUNTS-READ',
   'E-PATIENTS-COUNTS-SAVE',
   'E-PATIENTS-SOURCE',
+  'E-PATIENTS-SETTINGS-READ',
+  'E-PATIENTS-SETTINGS-SAVE',
+  'E-PATIENTS-EXCEL',
   'E-FORMS-PRIVATE',
   'E-FORMS-NO-DATE',
   'E-FORMS-SAVE-FAILED',
@@ -544,8 +547,9 @@ describe('AC-609.5 환자 탭 오류 번호 문구', () => {
     })
   })
 
+  // patients-excel이 더한 셋(PATIENTS_EXCEL)은 아래에서 따로 본다(E-FORMS-BG-를 뺀 AC-3507.5와 같은 방법)
   it('AC-609.5: 이 명세가 더하는 E-PATIENTS- 번호는 이 다섯뿐이다(규칙 C3)', () => {
-    const added = Object.keys(ERRORS).filter((code) => code.startsWith('E-PATIENTS-'))
+    const added = Object.keys(ERRORS).filter((code) => code.startsWith('E-PATIENTS-') && !Object.hasOwn(PATIENTS_EXCEL, code))
     expect(added.sort()).toEqual([...PATIENTS_CODES].sort())
   })
 
@@ -555,6 +559,77 @@ describe('AC-609.5 환자 탭 오류 번호 문구', () => {
       expect(isErrorCode(code)).toBe(true)
     },
   )
+})
+
+// 환자 탭 엑셀로 받기 · 리비짓 캘린더용 엑셀(specs/patients-excel design.md 3-4)이 더한 번호. 글은 표 그대로다
+const PATIENTS_EXCEL = {
+  'E-PATIENTS-SETTINGS-READ': {
+    what: '리비짓 설정을 불러오지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
+  'E-PATIENTS-SETTINGS-SAVE': {
+    what: '리비짓 설정을 저장하지 못했어요',
+    fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+  },
+  'E-PATIENTS-EXCEL': {
+    what: '엑셀 파일을 만들지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 [다시 불러오기]로 명단을 다시 읽어 주세요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-9601.4·AC-9603.7·AC-9607.3 환자 탭 엑셀·리비짓 설정 오류 번호 셋', () => {
+  it.each(Object.keys(PATIENTS_EXCEL) as Array<keyof typeof PATIENTS_EXCEL>)(
+    'AC-9601.4·AC-9603.7·AC-9607.3: %s는 번호가 있고 무엇이·어떻게 고치나가 design.md 3-4 글 그대로다',
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(PATIENTS_EXCEL[code])
+    },
+  )
+
+  it('AC-9601.4: E-PATIENTS-EXCEL은 엑셀 파일을 만들지 못했다고 알리고 다시 누르라고 한다', () => {
+    expect(errorInfo('E-PATIENTS-EXCEL')).toEqual({
+      what: '엑셀 파일을 만들지 못했어요',
+      fix: '다시 눌러 주세요. 계속되면 [다시 불러오기]로 명단을 다시 읽어 주세요.',
+    })
+  })
+
+  it('AC-9603.7: E-PATIENTS-SETTINGS-READ는 [다시 불러오기]와 문의를 안내한다', () => {
+    expect(errorInfo('E-PATIENTS-SETTINGS-READ')).toEqual({
+      what: '리비짓 설정을 불러오지 못했어요',
+      fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+    })
+  })
+
+  it('AC-9607.3: E-PATIENTS-SETTINGS-SAVE는 고친 값이 그대로 있다고 알리고 다시 하라고 한다', () => {
+    expect(errorInfo('E-PATIENTS-SETTINGS-SAVE')).toEqual({
+      what: '리비짓 설정을 저장하지 못했어요',
+      fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+    })
+  })
+
+  it('AC-9601.4·AC-9603.7·AC-9607.3: 세 글에 "병원" 낱말이 없고 "니다."로 끝나는 문장이 없다', () => {
+    for (const code of Object.keys(PATIENTS_EXCEL) as Array<keyof typeof PATIENTS_EXCEL>) {
+      const { what, fix } = errorInfo(code)
+      expect(`${what} ${fix}`, code).not.toContain('병원')
+      expect(`${what} ${fix}`, code).not.toMatch(/니다\./)
+    }
+  })
+
+  it('AC-9601.4·AC-9603.7·AC-9607.3: 이 명세가 더하는 번호는 이 셋뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-PATIENTS-')).sort()).toEqual(
+      [...PATIENTS_CODES, ...Object.keys(PATIENTS_EXCEL)].sort(),
+    )
+    expect(Object.keys(PATIENTS_EXCEL)).toHaveLength(3)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-9601.4·AC-9603.7·AC-9607.3: 세 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(PATIENTS_EXCEL)) expect(union).toContain(`'${code}'`)
+  })
 })
 
 // 비트 PC 연결 화면과 환자 탭에 함께 뜨는 번호. 두 화면의 단추가 달라([다시 확인]·[다시 불러오기]) 단추 이름을 말하지 않는다
