@@ -22,3 +22,4 @@
 
 ## 승인
 - 승인: 2026-12-01, 시안 2(61b8a46c)를 보고 사용자 "진행해"
+- 설정 탭 리비짓 칸(‘리비짓 사용’ 스위치, tasks.md 먼저 할 일 1): 2026-12-01 revisit-sync 시안(feat-revisit-sync 6906cecb, `docs/mockups/revisit-sync`)으로 그려 사용자 "ㅇㅇ 만들어"로 승인 → TASK-6 시작 가능. 칸 제목은 이 기능에서는 명세대로 ‘리비짓 캘린더’, revisit-sync가 ‘리비짓’으로 바꿈
