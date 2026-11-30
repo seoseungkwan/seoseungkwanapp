@@ -48,6 +48,8 @@ export type ErrorCode =
   | 'E-WORKLOG-SAVE-FAILED' | 'E-WORKLOG-LOAD-FAILED' | 'E-WORKLOG-NOTE-PRIVATE'
   // 환자 탭(spec patients REQ-609). 이 명세는 E-PATIENTS-*만 더한다(규칙 C3)
   | 'E-PATIENTS-TEMPLATES-READ' | 'E-PATIENTS-TEMPLATES-SAVE' | 'E-PATIENTS-COUNTS-READ' | 'E-PATIENTS-COUNTS-SAVE' | 'E-PATIENTS-SOURCE'
+  // 환자 탭 엑셀로 받기 · 리비짓 캘린더용 엑셀(specs/patients-excel design.md 3-4): 리비짓 설정 읽기 · 저장 · 엑셀 파일 만들기 실패
+  | 'E-PATIENTS-SETTINGS-READ' | 'E-PATIENTS-SETTINGS-SAVE' | 'E-PATIENTS-EXCEL'
   // 비트 대시보드(spec bit-dashboard)
   | 'E-BIT-DATA-UNSURE' | 'E-BIT-IN-USE'
   // 서식 탭 휴진 안내(spec forms design.md 11절)
