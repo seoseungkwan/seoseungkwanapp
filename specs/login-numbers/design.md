@@ -34,7 +34,15 @@
 ## 색·글자
 - 색은 토큰만: 선·지금 달 막대 `accent`, 재진 `chart-3`, 지난 달 매출 막대 `chart-2`, 도넛 `cat-1`~`cat-5`, 칸 `accent` + 투명도, 증감 칩 `ds.chip.positive`·`ds.chip.negative`, 장 이름 칩 `ds.chip.accent`. svg 안 색은 `var(--…)`.
 - 글자: 작은 머리 caption muted, 제목 body semibold ink-2, 큰 숫자 display-m(32/40) bold, 단위 lead semibold ink-2, 아래 글 small muted, 그래프 글 caption.
-- 시안과 다르게 하는 점 둘(앱 글자 단계에 11px·15px이 없어서, 통계 화면 전용 st-15는 쓰지 않음): 그래프 글 11px → caption 12px, 단위 15px → lead 16px. 글자·차례·값은 같다.
+- 시안과 다르게 하는 점(글자·차례·값은 같다). 앱 글자·간격·모양 규칙 시험(AC-203.3·AC-407.1·AC-202.4 등)과 UI_GUIDE를 지키려고 가장 가까운 단계로 맞춘다:
+  - 글자: 그래프 글 11px → caption 12px, 단위 15px → lead 16px, 2장 숫자 28px → metric·그 단위 14px → body, 도넛 가운데 22px → title(20/28), 굵기 700 → semibold(600, 글꼴에 700 없음), 흐린 글자 faint → muted
+  - 간격: 10·14·5px → 허락된 가장 가까운 단계(장 안 여백·사이 12px, 막대 사이 12px, 범례 6px)
+  - 모양: 1장 선 아래 그라데이션 → 옅은 accent 면, 그림자 고리(1장 끝 점·5장 가장 붐비는 칸) → outline, 휴진 빗금 → svg 선 하나, 알약·작은 둥글기 → rounded-control/rounded-float, 막대 윗모서리·범례 네모는 각짐
+  - CSS 자리: 바뀜(transition)은 `@layer components`, 깜빡임(`ln-pulse`)과 `@keyframes`는 기존 `prefers-reduced-motion: no-preference` 블록 안(AC-202.4) → globals.test의 그 블록 확인(AC-4417.3·4)을 넓힌다
+  - 시간: 3장 비율 띠 0.8초(시안 0.9), 6장 평균선 0.35초(시안 0.4), 4장 범례 줄은 미끄러짐 없이 나타나기만
+  - 멈춤: 키보드 초점(:focus-visible)일 때만 멈추고 상자 안을 마우스로 누르면 풀린다(마우스로 [다음 장]을 누르고 빼면 다시 넘어감)
+  - 계산용 예시 값 둘을 더 둔다: 10월 재방문율 65.9%(→ `▲ 2.1%p`), 10월 주사 비중 21%(→ `3%p 늘었어요`)
+  - 지금이 아닌 진행 칸에는 `aria-current`를 붙이지 않는다
 - 상자 높이: 장 칸 376px 고정(시안), 1024px 폭에서도 넘치지 않는다(시안 사진 확인).
 
 ## 자동 로그아웃 없앰 (REQ-9806)
@@ -44,6 +52,9 @@
 - 주석만 고침: `worklogSession.ts`('IdleLogout의 /login 이동' → '로그아웃 뒤 /login 이동'), `frameReload.ts`('30분 자동 로그아웃 뒤' → '로그아웃 뒤'), `KstClock.tsx`(자동 로그아웃 '움직임' 줄 뺌).
 - 문서: `docs/ADR.md`에 ADR-058(결정: 자동 로그아웃 없음 · 이유: 사용자 결정 2026-12-02, 진료 중 자리를 비웠다 돌아오면 다시 로그인해야 해 불편 · 트레이드오프: 켜 둔 PC 앞에 누가 앉으면 웹앱 화면을 볼 수 있다 → 구글 로그인·관리자 승인·직접 [로그아웃]·윈도 화면 잠금에 맡긴다. ADR-052·053 등의 '30분 자동 로그아웃 그대로' 줄은 이 ADR로 바뀐다), `docs/ARCHITECTURE.md`(자동 로그아웃 줄 두 곳), `docs/UI_GUIDE.md`(ds.layer 쓰임 목록에서 '자동 로그아웃 1분 전 안내' 뺌).
 - 시험: 새 `src/lib/auth/noIdleLogout.test.ts`가 AC-9806.2·AC-9806.3(파일 없음·글자 없음·문서)을 본다.
+
+## 랜딩 개인정보 약속 글 (REQ-9807)
+- `src/components/landing/PrivacySection.tsx` 약속 넷째 줄의 title·desc 글자만 바꾼다(모양·차례 그대로). 시험은 `src/components/landing/bottom.test.tsx`의 약속 글 목록을 AC-9807.1로 고친다.
 
 ## 위험
 - jsdom에는 matchMedia·rAF 시간이 없다 → 시험에서 matchMedia를 흉내 내고, `vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'performance', 'setTimeout', 'Date'] })`로 시간을 민다.

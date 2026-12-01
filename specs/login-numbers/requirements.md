@@ -47,8 +47,12 @@
 - AC-9806.2: Given 소스, When 읽으면, Then 자동 로그아웃 시계(`src/lib/auth/idle.ts`)와 부품(`src/components/shell/IdleLogout.tsx`)이 없고, 시험 밖 `src/` 어디에도 `1분 뒤 자동으로 로그아웃돼요`·`startIdleLogout`·`IdleLogout` 글자가 없다
 - AC-9806.3: Given 문서, When 읽으면, Then `docs/ADR.md`에 `### ADR-058: 30분 자동 로그아웃을 없앤다`가 있고(결정·이유·트레이드오프), `docs/ARCHITECTURE.md`에 `30분 동안 움직임이 없으면 자동 로그아웃` 줄이 없다
 
+### REQ-9807: 랜딩 개인정보 약속 글을 자동 로그아웃 없음에 맞춤
+- AC-9807.1: Given 랜딩 개인정보 섹션(PrivacySection)의 약속 넷째 줄, When 그리면, Then 제목은 `승인한 사람만 들어와요`, 설명은 `구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 공용 PC에서는 다 쓰고 나서 로그아웃해 주세요.`이고, `30분 동안 움직임이 없으면 자동으로 로그아웃해요`·`공용 PC도 안심` 글자는 없다. 나머지 세 줄과 모양(클래스)은 그대로다
+
 ## 범위 밖
 - 랜딩 첫 화면의 DashboardPreview(그대로 둔다, `src/components/preview/` 바뀜 없음)
 - 왼쪽 로그인 폼·틀·로그인 페이지 파일(그대로)
 - 실제 의원 숫자 읽기(예시 숫자만), 1024px 미만 화면(지금처럼 오른쪽 숨김), 힉스필드 영상
 - 직접 누르는 [로그아웃](SignOutButton)과 로그인 세션 길이(Supabase 기본 그대로)
+- 옛 시안 파일(docs/mockups/b2b-redesign·landing·landing-v2·ui-90)의 자동 로그아웃 글 — 지난 기록이라 고치지 않는다

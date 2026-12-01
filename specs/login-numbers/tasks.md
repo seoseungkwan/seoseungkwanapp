@@ -42,3 +42,11 @@
 - Files: src/app/(app)/layout.tsx, src/app/(app)/layout.test.tsx, src/app/notFound.test.tsx, src/components/shell/IdleLogout.tsx, src/components/shell/IdleLogout.test.tsx, src/lib/auth/idle.ts, src/lib/auth/idle.test.ts, src/lib/auth/noIdleLogout.test.ts, src/components/ui/classes.test.ts, src/components/worklog/worklogSession.ts, src/components/gsheet/view/frameReload.ts, src/components/shell/KstClock.tsx, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md
 - Tests: src/app/(app)/layout.test.tsx, src/lib/auth/noIdleLogout.test.ts, src/components/ui/classes.test.ts
 - TDD: required
+
+## TASK-6: 랜딩 개인정보 약속 글 고침
+- Phase: 4
+- AC: AC-9807.1
+- REQ: REQ-9807
+- Files: src/components/landing/PrivacySection.tsx, src/components/landing/bottom.test.tsx
+- Tests: src/components/landing/bottom.test.tsx
+- TDD: required

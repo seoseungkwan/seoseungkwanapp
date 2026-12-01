@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "login-numbers",
-  "approved_at": "2026-12-01T21:37:49Z",
+  "approved_at": "2026-12-01T22:19:17Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "28b3d34e18c9aa45303195c797f86e126f278f5df0dd746266c135b4d33249c8",
+  "spec_sha256": "9b3c367ab8ad5b56818f7f1ab0cade062f4065adc060e9ff864c7681443cfc12",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -22,6 +22,8 @@
     "src/components/auth/numbers/data.test.ts",
     "src/components/auth/numbers/data.ts",
     "src/components/gsheet/view/frameReload.ts",
+    "src/components/landing/PrivacySection.tsx",
+    "src/components/landing/bottom.test.tsx",
     "src/components/shell/IdleLogout.test.tsx",
     "src/components/shell/IdleLogout.tsx",
     "src/components/shell/KstClock.tsx",
