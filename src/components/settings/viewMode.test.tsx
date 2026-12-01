@@ -69,7 +69,29 @@ vi.mock('@/lib/storage/desk', async (importOriginal) => ({
   removeDeskMember: vi.fn(),
 }))
 vi.mock('@/lib/storage/tabAccess', () => ({ readTabOwner: vi.fn(), readTabAccess: vi.fn(), saveTabAccess: vi.fn() }))
-// '리비짓 캘린더' 칸(patients-excel AC-9603.3)의 읽기 흉내
+// 켜졌을 때 '리비짓' 칸 안의 '리비짓 넣기'(revisit-sync RevisitSync) · 꼬리표 화면(RevisitTags) 흉내: 넣기는 보는 중 값(useReadOnly)을 적고
+// 받은 꼬리표 자리 함수를 지어낸 값(붙은 분 수 없음)으로 부른다. 꼬리표 화면은 받은 props를 적는다(저장 층 · 통로에 붙지 않음)
+const revisitParts = vi.hoisted(() => ({ tags: vi.fn() }))
+vi.mock('@/components/revisit/settings/RevisitSync', async () => {
+  const { createElement } = await import('react')
+  const { useReadOnly } = await import('@/components/shell/viewing')
+  type Props = { tags?: unknown }
+  function RevisitSync({ tags }: Props) {
+    const readOnly = useReadOnly()
+    const ctx = { rules: [], groups: [], counts: null, readOnly, onSaved: () => {}, countFor: async () => null }
+    return createElement('div', { 'data-testid': 'fake-revisit-sync', 'data-read-only': String(readOnly) }, typeof tags === 'function' ? tags(ctx) : null)
+  }
+  return { RevisitSync }
+})
+vi.mock('@/components/revisit/settings/tags/RevisitTags', async () => {
+  const { createElement } = await import('react')
+  function RevisitTags(props: Record<string, unknown>) {
+    revisitParts.tags(props)
+    return createElement('div', { 'data-testid': 'fake-revisit-tags' })
+  }
+  return { RevisitTags }
+})
+// '리비짓' 칸(patients-excel AC-9603.3 · revisit-sync AC-9701.1)의 읽기 흉내
 vi.mock('@/lib/storage/revisitSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/revisitSettings')>()),
   loadRevisitSettings: vi.fn(),
@@ -245,6 +267,19 @@ describe('AC-8011.3: 보는 중 설정', () => {
     expect(screen.queryByRole('button', { name: '기본 문구로 바로 시작' })).toBeNull()
   })
 
+  it("AC-9701.3·AC-8011.3: '리비짓 사용'이 켜진 의원을 보는 중이면 체크 상자는 막히고, 읽기만이 리비짓 넣기와 그 안 꼬리표 화면까지 간다", async () => {
+    vi.mocked(loadRevisitSettings).mockResolvedValue({ enabled: true, defaults: null })
+    await open(VIEWING)
+    const region = screen.getByRole('region', { name: '리비짓' })
+    const inner = await within(region).findByTestId('fake-revisit-sync')
+    expect((within(region).getByRole('checkbox', { name: '리비짓 사용' }) as HTMLInputElement).disabled).toBe(true)
+    expect(inner.getAttribute('data-read-only')).toBe('true')
+    expect(within(inner).getByTestId('fake-revisit-tags')).toBeTruthy()
+    expect(revisitParts.tags).toHaveBeenLastCalledWith(expect.objectContaining({ readOnly: true, counts: {} }))
+    expect(within(region).queryByText('켜면 아래에 ‘리비짓 넣기’도 생겨요')).toBeNull()
+    expect(enabledButtons().sort()).toEqual([...READ_BUTTONS].sort())
+  })
+
   it('AC-8011.3: 보는 중에는 저장 함수를 하나도 부르지 않는다', async () => {
     await open(VIEWING)
     fireEvent.keyDown(screen.getByRole('textbox', { name: '시재 금액' }), { key: 'Enter' })
@@ -271,5 +306,15 @@ describe('AC-8011.3: viewing={null}이면 지금과 같다', () => {
     expect(screen.getByRole('checkbox', { name: 'PT-02 켜기' }).matches(':disabled')).toBe(false)
     expect(document.querySelector('fieldset[disabled]')).toBeNull()
     expect(await screen.findByRole('region', { name: '관리자만 보는 탭' })).toBeTruthy()
+  })
+
+  it("AC-9701.3: '리비짓 사용'이 켜진 의원이면 체크 상자가 열려 있고 리비짓 넣기 · 꼬리표 화면은 읽기만이 아니다", async () => {
+    vi.mocked(loadRevisitSettings).mockResolvedValue({ enabled: true, defaults: null })
+    await open(null)
+    const region = screen.getByRole('region', { name: '리비짓' })
+    const inner = await within(region).findByTestId('fake-revisit-sync')
+    expect((within(region).getByRole('checkbox', { name: '리비짓 사용' }) as HTMLInputElement).disabled).toBe(false)
+    expect(inner.getAttribute('data-read-only')).toBe('false')
+    expect(revisitParts.tags).toHaveBeenLastCalledWith(expect.objectContaining({ readOnly: false }))
   })
 })
