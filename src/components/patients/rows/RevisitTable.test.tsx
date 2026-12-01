@@ -69,7 +69,11 @@ describe('RevisitTable 칸 머리·글 칸 (AC-9604.6·AC-9605.1)', () => {
     const t = draw([row()])
     const table = screen.getByRole('table')
     expect(table.className).toMatch(/\btable-fixed\b/)
-    expect(table.className).toMatch(/\bmin-w-250\b/)
+    expect(table.className).toMatch(/\bmin-w-270\b/)
+    // 차트번호 7자리 이상·주민등록번호 자리 글('예: 900101-1******')·'시간 미정'이 잘리지 않는 폭
+    const widths = Array.from(table.querySelectorAll('thead th')).map((th) => th.className)
+    expect(widths.some((c) => /\bw-24\b/.test(c))).toBe(true)
+    expect(widths.some((c) => /\bw-36\b/.test(c))).toBe(true)
     expect(table.parentElement!.className).toMatch(/\boverflow-x-auto\b/)
     expect(t.container.querySelector('[class*="max-md:hidden"]')).toBeNull()
   })
