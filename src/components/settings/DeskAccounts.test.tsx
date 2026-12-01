@@ -113,7 +113,7 @@ describe('AC-6304.2 설정 데스크 계정 칸 — 글·칸·목록', () => {
   it('AC-6304.2: 설정 화면은 현금 시재(CashFloatSetting) 바로 다음, 맨 아래에 이 칸을 둔다', () => {
     const page = readFileSync(join(process.cwd(), 'src/components/settings/SettingsPage.tsx'), 'utf8')
     expect(page).toMatch(/import \{ DeskAccounts \} from '\.\/DeskAccounts'/)
-    expect(page).toMatch(/<CashFloatSetting \/>\n\s*<DeskAccounts \/>\n/)
+    expect(page).toMatch(/<CashFloatSetting \/>\n\s*<RevisitSetting \/>\n\s*<DeskAccounts \/>\n/)
   })
 })
 

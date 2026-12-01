@@ -131,7 +131,7 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
     const page = readFileSync(join(process.cwd(), 'src/components/settings/SettingsPage.tsx'), 'utf8')
     expect(page).toMatch(/import \{ TabAccessSettings \} from '\.\/TabAccessSettings'/)
     expect(page).toMatch(/<DeskAccounts \/>\n\s*<TabAccessSettings \/>\n/)
-    expect(page).toMatch(/<CashFloatSetting \/>\n\s*<DeskAccounts \/>\n/)
+    expect(page).toMatch(/<CashFloatSetting \/>\n\s*<RevisitSetting \/>\n\s*<DeskAccounts \/>\n/)
   })
 })
 

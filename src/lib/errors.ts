@@ -346,7 +346,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   },
   'E-PATIENTS-SETTINGS-SAVE': {
     what: '리비짓 설정을 저장하지 못했어요',
-    fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+    fix: '인터넷 연결을 확인하고 다시 해 주세요.',
   },
   'E-PATIENTS-EXCEL': {
     what: '엑셀 파일을 만들지 못했어요',
