@@ -2,6 +2,7 @@
 import { isYmd } from '@/lib/analytics/dates'
 import { readFill, readLink, readMonths, readStatus } from '@/lib/gsheet/reply'
 import { readCatalog, readCode, readImport, readPing } from '@/lib/gsheet/settingsReply'
+import { readLink as readRevisitLink, readPing as readRevisitPing, readStatus as readRevisitStatus } from '@/lib/revisit/reply'
 import type { BitCheckStepName, CallCommand, CommandName, PatientCommand, PatientSendCommand, Reply } from '@/types/bridge'
 import commands from './commands.json'
 import { isRevenueDays } from './revenueResult'
@@ -159,7 +160,8 @@ function isClaimDates(d: Rec): boolean {
 
 /**
  * 숫자·상태 명령의 result.data가 명령마다 정해 둔 모양인가(AC-004.6).
- * 수납 명령(sheet.*, spec google-link design.md 9-2)은 그 답을 읽는 함수(lib/gsheet/reply·settingsReply — 정해 둔 열쇠 밖이 섞이거나 칸 꼴이 틀리면 null)로 본다
+ * 수납 명령(sheet.*, spec google-link design.md 9-2)은 그 답을 읽는 함수(lib/gsheet/reply·settingsReply — 정해 둔 열쇠 밖이 섞이거나 칸 꼴이 틀리면 null)로 본다.
+ * 리비짓 명령 셋(revisit.status·link·ping, spec revisit-sync AC-9715.3)은 lib/revisit/reply로 본다(정한 칸만 있는 숫자·참거짓·64자 이하 글자)
  */
 export function checkResult(cmd: CallCommand, data: unknown): boolean {
   if (!isRecord(data)) return false
@@ -188,6 +190,12 @@ export function checkResult(cmd: CallCommand, data: unknown): boolean {
       return readPing(data) !== null
     case 'sheet.catalog':
       return readCatalog(data) !== null
+    case 'revisit.status':
+      return readRevisitStatus(data) !== null
+    case 'revisit.link':
+      return readRevisitLink(data) !== null
+    case 'revisit.ping':
+      return readRevisitPing(data) !== null
   }
 }
 

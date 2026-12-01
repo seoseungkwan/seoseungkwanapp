@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.15.0'
+export const LATEST_HELPER = '0.16.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -48,6 +48,16 @@ export const CAL_PAST_HELPER = '0.14.0'
  * E-GSHEET-EXT 안내만 보인다(AC-8541.2). 다른 도구는 막지 않는다(MIN_EXTENSION은 그대로). extension/manifest.json version과 같다
  */
 export const SHEET_EXTENSION = '0.5.0'
+/**
+ * 리비짓 명령 revisit.status·link·ping·push와 contact.targets kind 'lastvisit'(spec revisit-sync design.md 3-9)을 아는 도우미. 이보다 낮으면
+ * 리비짓 넣기는 revisit.*를 부르지 않고 도우미 업데이트 안내만 보인다. 다른 도구는 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const REVISIT_HELPER = '0.16.0'
+/**
+ * revisit.*를 넘겨주는 크롬 확장(명령표를 빌드 때 묶어 넣어 목록 밖 명령은 E-BRIDGE-REJECTED). 이보다 낮으면 리비짓 넣기는 부르지 않고
+ * 확장 업데이트 안내만 보인다. 다른 도구는 막지 않는다(MIN_EXTENSION은 그대로). extension/manifest.json version과 같다
+ */
+export const REVISIT_EXTENSION = '0.6.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

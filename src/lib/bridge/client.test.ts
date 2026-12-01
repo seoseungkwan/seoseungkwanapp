@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import type { BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SheetCommand } from '@/types/bridge'
+import type { BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SendResult, SheetCommand } from '@/types/bridge'
 import { connectBridge } from './client'
 import { EXTENSION_ID } from './extensionId'
 import { BridgeError } from './protocol'
@@ -523,9 +523,10 @@ describe('AC-004.6 숫자·상태 명령의 답 모양 검사', () => {
     expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
   })
 
-  it('AC-004.6 sheet.* 부르기 타입은 SheetCommand를 받는다(타입 검사 — tsc)', () => {
+  // spec revisit-sync AC-9715.1: 숫자·상태 명령에 revisit.status·link·ping 셋이 더해진다(revisit.push는 call로 부를 수 없다)
+  it('AC-004.6·AC-9715.1 sheet.*·revisit.status·link·ping 부르기 타입은 SheetCommand와 리비짓 셋을 받는다(타입 검사 — tsc)', () => {
     expectTypeOf<Parameters<ReturnType<typeof connectBridge>['call']>[0]>().toEqualTypeOf<
-      'bit.check' | 'bit.register' | 'claim.dates' | 'revenue.days' | SheetCommand
+      'bit.check' | 'bit.register' | 'claim.dates' | 'revenue.days' | 'revisit.status' | 'revisit.link' | 'revisit.ping' | SheetCommand
     >()
   })
 
@@ -789,5 +790,131 @@ describe('AC-004.10 bit.input 진행 숫자', () => {
     t.port.reply({ v: 1, id: 'req-3', type: 'progress', done: 0, total: 1 })
     expect(await rejectCode(p2)).toBe('E-BRIDGE-BAD-REPLY')
     expect(seen).toEqual([])
+  })
+})
+
+// spec revisit-sync TASK-8(REQ-9715): 리비짓 명령 — status·ping·link는 result 하나(lib/revisit/reply로 검사), push는 Worker 보내기(조각 답)만
+describe('AC-9715.3 리비짓 명령: 답 모양과 부르는 길', () => {
+  const TAG = '0123456789abcdef'
+  const AT = '2026-12-01T08:47:00+09:00'
+  const STATUS = { v: 1, hasKey: true, hospital: 1234, pcTag: TAG, testedAt: AT }
+  const PING = { v: 1, ok: true, hospital: 1234, testedAt: AT }
+  const LINKED = { v: 1, saved: true, hospital: 1234, pcTag: TAG, testedAt: AT }
+  const PUSH_PAYLOAD = '{"v":1,"run":"open","from":"2026-11-30","to":"2026-11-30","dry":true,"tagNames":["F/U예정"],"tags":{"900001":[0]}}'
+
+  async function callRevisit(cmd: 'revisit.status' | 'revisit.ping' | 'revisit.link', data: unknown) {
+    const t = await ready()
+    const p = t.bridge.call(cmd, {})
+    t.port.reply({ v: 1, id: 'req-2', type: 'result', data })
+    return { t, p }
+  }
+
+  it.each([
+    ['revisit.status', STATUS],
+    ['revisit.status', { v: 1, hasKey: false, hospital: null, pcTag: null, testedAt: null }],
+    ['revisit.ping', PING],
+    ['revisit.link', LINKED],
+    ['revisit.link', { v: 1, saved: false }],
+  ] as const)('AC-9715.3 %s의 맞는 답 %j는 그대로 돌려주고 sink를 쓰지 않는다', async (cmd, data) => {
+    const { p, t } = await callRevisit(cmd, data)
+    await expect(p).resolves.toEqual(data)
+    expect(t.port.sent[1]).toEqual({ v: 1, id: 'req-2', cmd, args: {} })
+    expect(t.calls).toEqual([])
+  })
+
+  it.each([
+    ['revisit.status', { ...STATUS, secret: 'fake-secret' }],
+    ['revisit.status', { ...STATUS, name: '가상환자01' }],
+    ['revisit.status', { ...STATUS, pcTag: 'x'.repeat(65) }],
+    ['revisit.status', { ...STATUS, testedAt: 'x'.repeat(65) }],
+    ['revisit.ping', { ...PING, hospital: -1 }],
+    ['revisit.ping', { ...PING, chart: '900001' }],
+    ['revisit.link', { ...LINKED, clientId: 'fake-client' }],
+    ['revisit.link', { v: 1, saved: true }],
+    ['revisit.link', null],
+  ] as const)('AC-9715.3 %s의 틀린 답 %j는 E-BRIDGE-BAD-REPLY', async (cmd, data) => {
+    const { p, t } = await callRevisit(cmd, data)
+    expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.calls).toEqual([])
+  })
+
+  it('AC-9715.3 리비짓 숫자 명령에 chunk·progress가 오면 E-BRIDGE-BAD-REPLY이고 sink에 넘기지 않는다', async () => {
+    const { p, t } = await callRevisit('revisit.status', undefined)
+    expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
+    const p2 = t.bridge.call('revisit.ping', {})
+    t.port.reply({ v: 1, id: 'req-3', type: 'chunk', seq: 0, data: '{"name":"가상환자01"}' })
+    expect(await rejectCode(p2)).toBe('E-BRIDGE-BAD-REPLY')
+    const p3 = t.bridge.call('revisit.link', {})
+    t.port.reply({ v: 1, id: 'req-4', type: 'progress', done: 0, total: 1 })
+    expect(await rejectCode(p3)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.calls).toEqual([])
+  })
+
+  it('AC-9715.3 revisit.push는 call·stream으로 부를 수 없다(보내지 않고 E-BRIDGE-REJECTED), 리비짓 셋은 stream·send로 부를 수 없다', async () => {
+    const t = await ready()
+    const before = t.port.sent.length
+    const bridge = t.bridge as unknown as {
+      call(c: string, a: unknown): Promise<unknown>
+      stream(c: string, a: unknown): Promise<unknown>
+      send(c: string, p: unknown): Promise<unknown>
+    }
+    expect(await rejectCode(bridge.call('revisit.push', { payload: PUSH_PAYLOAD }))).toBe('E-BRIDGE-REJECTED')
+    expect(await rejectCode(bridge.stream('revisit.push', { payload: PUSH_PAYLOAD }))).toBe('E-BRIDGE-REJECTED')
+    expect(await rejectCode(bridge.send('revisit.push', { tags: {} }))).toBe('E-BRIDGE-REJECTED')
+    for (const cmd of ['revisit.status', 'revisit.link', 'revisit.ping']) {
+      expect(await rejectCode(bridge.stream(cmd, {})), cmd).toBe('E-BRIDGE-REJECTED')
+      expect(await rejectCode(bridge.send(cmd, '{}')), cmd).toBe('E-BRIDGE-REJECTED')
+    }
+    expect(t.port.sent.length).toBe(before)
+  })
+
+  it('AC-9715.3 send(revisit.push)는 Worker 글자를 풀지 않고 {payload}에 그대로 넣고, 조각 답을 sink로 넘겨 {id, count}로 끝난다', async () => {
+    const t = await ready()
+    const p = t.bridge.send('revisit.push', PUSH_PAYLOAD)
+    expect(t.port.last()).toEqual({ v: 1, id: 'req-2', cmd: 'revisit.push', args: { payload: PUSH_PAYLOAD } })
+    t.port.reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: '{"v":1,"dry":true,"picked":3,' })
+    t.port.reply({ v: 1, id: 'req-2', type: 'chunk', seq: 1, data: '"visit":2,"tagOnly":1,"batches":1}' })
+    t.port.reply({ v: 1, id: 'req-2', type: 'end', count: 2, bytes: 63, sha256: SHA })
+    await expect(p).resolves.toEqual({ id: 'req-2', count: 2 })
+    expect(t.calls).toEqual([
+      ['chunk', 'req-2', 0, '{"v":1,"dry":true,"picked":3,'],
+      ['chunk', 'req-2', 1, '"visit":2,"tagOnly":1,"batches":1}'],
+      ['end', 'req-2', 2, 63, SHA],
+    ])
+  })
+
+  it('AC-9715.3 revisit.push에 result가 오면 E-BRIDGE-BAD-REPLY이고 sink.abort(store.save 예외를 넓히지 않는다)', async () => {
+    const t = await ready()
+    const p = t.bridge.send('revisit.push', PUSH_PAYLOAD)
+    t.port.reply({ v: 1, id: 'req-2', type: 'result', data: { saved: true } })
+    expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.calls).toEqual([['abort', 'req-2', 'E-BRIDGE-BAD-REPLY']])
+  })
+
+  it('AC-9715.3 진행(progress) 답은 bit.input만: revisit.push에 progress가 오면 E-BRIDGE-BAD-REPLY, onProgress 없음, sink.abort', async () => {
+    const t = await ready()
+    const seen: unknown[] = []
+    t.bridge.onProgress((x) => seen.push(x))
+    const p = t.bridge.send('revisit.push', PUSH_PAYLOAD)
+    t.port.reply({ v: 1, id: 'req-2', type: 'progress', done: 0, total: 1 })
+    expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(seen).toEqual([])
+    expect(t.calls).toEqual([['abort', 'req-2', 'E-BRIDGE-BAD-REPLY']])
+  })
+
+  it('AC-9715.3 도우미가 리비짓 오류 번호를 주면 그 번호로 거절한다(revisit.push는 sink.abort도)', async () => {
+    const t = await ready()
+    const p1 = t.bridge.call('revisit.ping', {})
+    t.port.reply({ v: 1, id: 'req-2', type: 'error', code: 'E-REVISIT-KEY' })
+    expect(await rejectCode(p1)).toBe('E-REVISIT-KEY')
+    const p2 = t.bridge.send('revisit.push', PUSH_PAYLOAD)
+    t.port.reply({ v: 1, id: 'req-3', type: 'error', code: 'E-REVISIT-NOKEY' })
+    expect(await rejectCode(p2)).toBe('E-REVISIT-NOKEY')
+    expect(t.calls).toEqual([['abort', 'req-3', 'E-REVISIT-NOKEY']])
+  })
+
+  it('AC-9715.3 send 타입: revisit.push는 보내기 명령이고 결과는 {id, count}다(타입 검사 — tsc)', () => {
+    expectTypeOf<'revisit.push'>().toExtend<Parameters<ReturnType<typeof connectBridge>['send']>[0]>()
+    expectTypeOf<SendResult<'revisit.push'>>().toEqualTypeOf<{ id: string; count: number }>()
   })
 })

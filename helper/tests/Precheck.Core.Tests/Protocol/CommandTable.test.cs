@@ -55,13 +55,16 @@ public class CommandTableTests
     }
 
     // google-link AC-8511.1: 수납 명령 여덟(sheet.*, 모두 환자 자료 아님)을 더했다
-    [Fact(DisplayName = "AC-001.2 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개가 있고 환자 자료 여부가 맞다")]
+    // revisit-sync AC-9715.1: 리비짓 명령 넷(status·link·ping은 환자 자료 아님, push는 환자 자료 보내기)을 더했다
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개가 있고 환자 자료 여부가 맞다")]
     public void TableHasTwelveCommands()
     {
-        var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows" };
+        var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows",
+            "revisit.push" };
         var notPatient = new[] { "hello", "bit.check", "bit.register", "claim.dates",
             "revenue.days",
-            "sheet.status", "sheet.code", "sheet.link", "sheet.import", "sheet.ping", "sheet.catalog", "sheet.months", "sheet.fill" };
+            "sheet.status", "sheet.code", "sheet.link", "sheet.import", "sheet.ping", "sheet.catalog", "sheet.months", "sheet.fill",
+            "revisit.status", "revisit.link", "revisit.ping" };
 
         Assert.Equal(patient.Concat(notPatient).OrderBy(n => n, StringComparer.Ordinal),
             Table.Names.OrderBy(n => n, StringComparer.Ordinal));
@@ -71,11 +74,11 @@ public class CommandTableTests
         Assert.False(Table.IsPatient("nope"));
     }
 
-    [Fact(DisplayName = "AC-001.2 보내는 명령은 store.save·bit.input이고 args는 {payload} 하나다")]
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 보내는 명령은 store.save·bit.input·revisit.push 셋이고 args는 {payload} 하나다")]
     public void SendCommandsTakePayloadOnly()
     {
         var send = Table.Names.Where(Table.IsSend).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "bit.input", "store.save" }, send);
+        Assert.Equal(new[] { "bit.input", "revisit.push", "store.save" }, send);
 
         using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         foreach (var name in send)
@@ -232,7 +235,7 @@ public class CommandTableTests
         Assert.Equal(expected, Check("contact.targets", args));
     }
 
-    [Fact(DisplayName = "AC-2801.5 AC-4902.1 AC-5903.4 commands.json의 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday 일곱이고 명령 이름은 그대로, 칸은 kind·from·to + 선택 q다")]
+    [Fact(DisplayName = "AC-2801.5 AC-4902.1 AC-5903.4 AC-9715.1 commands.json의 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit 여덟이고 명령 이름은 그대로, 칸은 kind·from·to + 선택 q다")]
     public void ContactTargetsKindValues()
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
@@ -240,7 +243,7 @@ public class CommandTableTests
         var args = targets.GetProperty("args");
         Assert.Equal(new[] { "kind", "from", "to", "q" }, args.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal("enum", args.GetProperty("kind").GetProperty("type").GetString());
-        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday" }, args.GetProperty("kind").GetProperty("values").EnumerateArray().Select(v => v.GetString()).ToArray());
+        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit" }, args.GetProperty("kind").GetProperty("values").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.True(targets.GetProperty("patient").GetBoolean());
         Assert.Equal(1100, targets.GetProperty("maxDays").GetInt32());
         Assert.True(Table.Has("contact.targets"));
@@ -456,6 +459,150 @@ public class CommandTableTests
             memo: new string('메', 32000));
 
         Assert.Null(Check("bit.input", Payload(Items(item))));
+    }
+
+    // ---- revisit-sync AC-9715.1 리비짓 명령 넷 · contact.targets kind lastvisit --------------------------
+
+    private static string RevisitPayload(string run = "open", string? from = "2026-10-29", string? to = "2026-10-30", string dry = "false",
+        string tagNames = "[\"F/U예정\"]", string tags = "{\"900001\":[0]}", string v = "1", string extra = "") =>
+        "{\"v\":" + v + ",\"run\":\"" + run + "\""
+        + (from == null ? "" : ",\"from\":\"" + from + "\"")
+        + (to == null ? "" : ",\"to\":\"" + to + "\"")
+        + ",\"dry\":" + dry + ",\"tagNames\":" + tagNames + ",\"tags\":" + tags + extra + "}";
+
+    [Fact(DisplayName = "AC-9715.1 commands.json의 revisit.* 넷은 status·link·ping·push 차례로 sheet.fill 뒤(표 맨 끝)에 있고 design.md 3-9 글 그대로다(Revisit 시험이 쓰는 RevisitTable.Design과 같다)")]
+    public void RevisitCommandsMatchDesign()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
+        var commands = doc.RootElement.GetProperty("commands");
+        var names = commands.EnumerateObject().Select(p => p.Name).ToArray();
+        Assert.Equal(new[] { "revisit.status", "revisit.link", "revisit.ping", "revisit.push" }, names.Skip(names.Length - 4).ToArray());
+        Assert.Equal(Array.IndexOf(names, "sheet.fill") + 1, Array.IndexOf(names, "revisit.status"));
+
+        using var design = JsonDocument.Parse(Precheck.Core.Tests.Revisit.RevisitTable.Design);
+        Assert.Equal(new[] { "revisit.status", "revisit.link", "revisit.ping", "revisit.push" }, Json.Keys(design.RootElement));
+        foreach (var spec in design.RootElement.EnumerateObject())
+        {
+            Assert.Equal(JsonSerializer.Serialize(spec.Value), JsonSerializer.Serialize(commands.GetProperty(spec.Name)));
+        }
+    }
+
+    [Fact(DisplayName = "AC-9715.1 revisit.status·link·ping은 환자 자료 아님·보내기 아님, revisit.push는 환자 자료 보내기 명령이다(confirm은 link만, args는 payload 하나)")]
+    public void RevisitCommandKinds()
+    {
+        foreach (var name in new[] { "revisit.status", "revisit.link", "revisit.ping" })
+        {
+            Assert.True(Table.Has(name), name);
+            Assert.False(Table.IsPatient(name), name);
+            Assert.False(Table.IsSend(name), name);
+        }
+        Assert.True(Table.IsPatient("revisit.push"));
+        Assert.True(Table.IsSend("revisit.push"));
+
+        using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
+        var commands = doc.RootElement.GetProperty("commands");
+        var confirm = commands.EnumerateObject()
+            .Where(p => p.Name.StartsWith("revisit.", StringComparison.Ordinal) || p.Name.StartsWith("sheet.", StringComparison.Ordinal))
+            .Where(p => p.Value.TryGetProperty("confirm", out var c) && c.GetBoolean())
+            .Select(p => p.Name).ToArray();
+        Assert.Equal(new[] { "sheet.link", "revisit.link" }, confirm);
+        var fields = commands.GetProperty("revisit.push").GetProperty("args").GetProperty("payload").GetProperty("fields");
+        Assert.Equal(new[] { "v", "run", "from", "to", "dry", "tagNames", "tags" }, Json.Keys(fields));
+    }
+
+    [Theory(DisplayName = "AC-9715.1 revisit.status·link·ping은 빈 args만 받는다(열쇠·병원 번호 칸 없음)")]
+    [InlineData("revisit.status")]
+    [InlineData("revisit.link")]
+    [InlineData("revisit.ping")]
+    public void RevisitSmallCommandsTakeNoArgs(string cmd)
+    {
+        Assert.Null(Check(cmd, "{}"));
+        Assert.Equal("E-HELPER-BAD-MESSAGE", Check(cmd, "{\"clientId\":\"fake-client\"}"));
+        Assert.Equal("E-HELPER-BAD-MESSAGE", Check(cmd, "{\"secret\":\"fake-secret\"}"));
+        Assert.Equal("E-HELPER-BAD-MESSAGE", Check(cmd, "{\"hospital\":1234}"));
+    }
+
+    [Fact(DisplayName = "AC-9715.1 revisit.push payload를 풀어 안쪽 모양으로 검사하고 처리기에는 푼 값(v·run·from·to·dry·tagNames·tags)을 넘긴다")]
+    public void RevisitPushPayloadIsUnpacked()
+    {
+        var request = Requests.Make("revisit.push", Payload(RevisitPayload()));
+
+        Table.Validate(request);
+
+        Assert.Equal(new[] { "v", "run", "from", "to", "dry", "tagNames", "tags" }, Json.Keys(request.Args));
+        Assert.Equal("open", request.Args.GetProperty("run").GetString());
+        Assert.Equal("F/U예정", request.Args.GetProperty("tagNames")[0].GetString());
+        Assert.Equal(0, request.Args.GetProperty("tags").GetProperty("900001")[0].GetInt32());
+        Assert.False(request.Args.TryGetProperty("payload", out _));
+    }
+
+    public static TheoryData<string, string?> RevisitPushPayloads => new TheoryData<string, string?>
+    {
+        { RevisitPayload(), null },
+        { RevisitPayload(run: "first", from: "2025-12-01", to: "2026-11-30"), null },
+        { RevisitPayload(run: "evening"), null },
+        { RevisitPayload(run: "manual", from: null, to: null, dry: "true", tagNames: "[]", tags: "{}"), null },   // 기간 없음 · 꼬리표 없음(둘 다 있는지는 처리기가 본다)
+        { RevisitPayload(tagNames: "[\"가\",\"나\",\"다\",\"라\",\"마\",\"바\",\"사\",\"아\",\"자\",\"차\"]"), null },   // 10개
+        { RevisitPayload(tagNames: "[\"" + new string('가', 20) + "\"]"), null },   // 20자
+        { RevisitPayload(tags: "{\"900001\":[0],\"900002\":[]}"), null },   // 값 모양은 처리기가 본다(json of object)
+        { RevisitPayload(v: "2"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(v: "0"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(v: "\"1\""), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(run: "daily"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(run: "Open"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(from: "2026-02-29"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(to: "20261030"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(dry: "\"false\""), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(dry: "0"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tagNames: "[\"F/U 예정\"]"), "E-HELPER-BAD-MESSAGE" },   // 빈칸
+        { RevisitPayload(tagNames: "[\"\"]"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tagNames: "[\"" + new string('가', 21) + "\"]"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tagNames: "[\"가\",\"나\",\"다\",\"라\",\"마\",\"바\",\"사\",\"아\",\"자\",\"차\",\"카\"]"), "E-HELPER-BAD-MESSAGE" },   // 11개
+        { RevisitPayload(tagNames: "[1]"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tagNames: "\"F/U예정\""), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tags: "[]"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tags: "null"), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(tags: "\"900001\""), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(extra: ",\"name\":\"" + Fake.Name + "\""), "E-HELPER-BAD-MESSAGE" },
+        { RevisitPayload(extra: ",\"rrn\":\"900101-1\""), "E-HELPER-BAD-MESSAGE" },
+        { "{\"run\":\"open\",\"dry\":false,\"tagNames\":[],\"tags\":{}}", "E-HELPER-BAD-MESSAGE" },   // v 없음
+        { "{\"v\":1,\"dry\":false,\"tagNames\":[],\"tags\":{}}", "E-HELPER-BAD-MESSAGE" },   // run 없음
+        { "{\"v\":1,\"run\":\"open\",\"tagNames\":[],\"tags\":{}}", "E-HELPER-BAD-MESSAGE" },   // dry 없음
+        { "{\"v\":1,\"run\":\"open\",\"dry\":false,\"tags\":{}}", "E-HELPER-BAD-MESSAGE" },   // tagNames 없음
+        { "{\"v\":1,\"run\":\"open\",\"dry\":false,\"tagNames\":[]}", "E-HELPER-BAD-MESSAGE" },   // tags 없음
+    };
+
+    [Theory(DisplayName = "AC-9715.1 revisit.push 안쪽 칸: v는 1, run은 first·open·evening·manual, from?·to?는 날짜, dry는 참거짓, tagNames는 빈칸 없는 1~20자 0~10개, tags는 객체 — 모르는 칸·빠진 칸·틀린 종류는 E-HELPER-BAD-MESSAGE")]
+    [MemberData(nameof(RevisitPushPayloads))]
+    public void RevisitPushInnerShape(string inner, string? expected)
+    {
+        Assert.Equal(expected, Check("revisit.push", Payload(inner)));
+    }
+
+    [Theory(DisplayName = "AC-9715.1 revisit.push payload가 글자가 아니거나 풀리지 않거나 객체가 아니거나 다른 칸이 있으면 E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"payload\":{\"v\":1}}")]
+    [InlineData("{\"payload\":\"not json\"}")]
+    [InlineData("{\"payload\":\"[]\"}")]
+    [InlineData("{\"payload\":\"\"}")]
+    [InlineData("{}")]
+    [InlineData("{\"payload\":\"{}\",\"dry\":true}")]
+    public void RevisitPushBadPayload(string args)
+    {
+        Assert.Equal("E-HELPER-BAD-MESSAGE", Check("revisit.push", args));
+    }
+
+    [Theory(DisplayName = "AC-9715.1 contact.targets kind에 lastvisit을 더했다(1,100일 한도 그대로), 글자가 다르면 E-HELPER-BAD-MESSAGE")]
+    [InlineData("lastvisit", "2024-12-01", "2026-11-30", null)]
+    [InlineData("lastvisit", "2023-10-26", "2026-10-29", null)]                         // 1,100일
+    [InlineData("lastvisit", "2023-10-25", "2026-10-29", "E-HELPER-BAD-MESSAGE")]       // 1,101일
+    [InlineData("lastvisit", "2026-11-30", "2026-11-29", "E-HELPER-BAD-MESSAGE")]       // from > to
+    [InlineData("lastVisit", "2024-12-01", "2026-11-30", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("lastvisit ", "2024-12-01", "2026-11-30", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("last", "2024-12-01", "2026-11-30", "E-HELPER-BAD-MESSAGE")]
+    public void ContactTargetsLastVisitKind(string kind, string from, string to, string? expected)
+    {
+        var args = "{\"kind\":\"" + kind + "\",\"from\":\"" + from + "\",\"to\":\"" + to + "\"}";
+        Assert.Equal(expected, Check("contact.targets", args));
     }
 
     // ---- 칸 종류(작은 표로 시험) ---------------------------------------------------------------------

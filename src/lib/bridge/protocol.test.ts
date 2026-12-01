@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import commands from './commands.json'
 import { EXTENSION_ID } from './extensionId'
-import type { ArgsOf, CommandName, SheetCommand } from '@/types/bridge'
+import type { ArgsOf, CallCommand, CommandName, PatientSendCommand, ResultOf, SheetCommand } from '@/types/bridge'
+import type { RevisitLink, RevisitPing, RevisitStatus } from '@/types/revisit'
 import {
   BridgeError,
   COMMANDS,
@@ -13,9 +14,21 @@ import {
   checkResult,
   isErrorCode,
   isPatient,
+  isPatientCommand,
+  isSendCommand,
   isSmallCommand,
 } from './protocol'
-import { CAL_HELPER, CAL_PAST_HELPER, LATEST_HELPER, MIN_EXTENSION, MIN_HELPER, SHEET_EXTENSION, SHEET_HELPER } from './versions'
+import {
+  CAL_HELPER,
+  CAL_PAST_HELPER,
+  LATEST_HELPER,
+  MIN_EXTENSION,
+  MIN_HELPER,
+  REVISIT_EXTENSION,
+  REVISIT_HELPER,
+  SHEET_EXTENSION,
+  SHEET_HELPER,
+} from './versions'
 
 describe('AC-004.1 확장 ID는 commands.json 한 곳에서', () => {
   it('AC-004.1 EXTENSION_ID는 commands.json의 extensionId 그대로다', () => {
@@ -101,9 +114,15 @@ describe('AC-004.5·AC-004.6·AC-004.9 명령 표 읽기', () => {
 
   // spec patients-bit-lists: 새 명단 둘은 명령 이름을 더하지 않고 contact.targets의 kind 값만 더한다(크롬 확장은 명령 이름만 본다)
   // spec clinic-calendar: 예약 탭 비트 찾기·접수와 비트 예약도 kind 값(calfind·calday)과 선택 칸 q만 더한다(확장 새 판 없음)
-  it('AC-2801.5·AC-4902.1·AC-5903.4 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday이고 칸은 kind·from·to + 선택 q(글자 1~20), 명령 이름은 그대로(환자 자료 조각 명령)다', () => {
+  // spec revisit-sync AC-9715.1: 리비짓 꼬리표 판정용 마지막 내원 줄도 kind 값(lastvisit)만 더한다(다른 칸 그대로)
+  it('AC-2801.5·AC-4902.1·AC-5903.4·AC-9715.1 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit이고 칸은 kind·from·to + 선택 q(글자 1~20), 명령 이름은 그대로(환자 자료 조각 명령)다', () => {
     const targets = commands.commands['contact.targets']
-    expect(targets.args.kind).toEqual({ type: 'enum', values: ['followup', 'injection', 'lapsed', 'reservation', 'sunap', 'calfind', 'calday'] })
+    expect(targets.args.kind).toEqual({
+      type: 'enum',
+      values: ['followup', 'injection', 'lapsed', 'reservation', 'sunap', 'calfind', 'calday', 'lastvisit'],
+    })
+    const lastvisit: ArgsOf<'contact.targets'> = { kind: 'lastvisit', from: '2024-12-01', to: '2026-11-30' }
+    expect(Object.keys(lastvisit)).toEqual(['kind', 'from', 'to'])
     expect(Object.keys(targets.args)).toEqual(['kind', 'from', 'to', 'q'])
     expect((targets.args as Record<string, unknown>).q).toEqual({ type: 'string', min: 1, max: 20, optional: true })
     expect(targets.maxDays).toBe(1100)
@@ -119,10 +138,11 @@ describe('AC-004.5·AC-004.6·AC-004.9 명령 표 읽기', () => {
     expect(fields.sunap).toEqual({ type: 'json', of: 'object', optional: true })
   })
 
-  it('AC-004.9 보내는 명령은 store.save·bit.input 둘이다(표의 send:true)', () => {
+  // spec revisit-sync AC-9715.1: Worker가 만든 차트 → 꼬리표 표를 도우미에 주는 revisit.push가 셋째 보내기 명령이다
+  it('AC-004.9·AC-9715.1 보내는 명령은 store.save·bit.input·revisit.push 셋이다(표의 send:true)', () => {
     const send = Object.keys(table).filter((c) => table[c].send)
-    expect([...SEND_COMMANDS].sort()).toEqual(['bit.input', 'store.save'])
-    expect(send.sort()).toEqual(['bit.input', 'store.save'])
+    expect([...SEND_COMMANDS].sort()).toEqual(['bit.input', 'revisit.push', 'store.save'])
+    expect(send.sort()).toEqual(['bit.input', 'revisit.push', 'store.save'])
   })
 })
 
@@ -236,28 +256,203 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5 판 글자 — 도우미 0.15.0(수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.5.0', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2 판 글자 — 도우미 0.16.0(수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-005.16 AC-8511.1 AC-9317.5 LATEST_HELPER는 0.15.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.15.0')
+  it('AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 LATEST_HELPER는 0.16.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.16.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
     expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
   })
 
-  it('AC-8511.1 SHEET_EXTENSION은 0.5.0이고 extension/manifest.json version과 같다', () => {
+  it('AC-8511.1 AC-9715.2 SHEET_EXTENSION은 0.5.0 그대로이고 extension/manifest.json version(0.6.0 = REVISIT_EXTENSION)은 그보다 높다', () => {
     expect(SHEET_EXTENSION).toBe('0.5.0')
     const manifest = JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }
-    expect(manifest.version).toBe(SHEET_EXTENSION)
+    expect(manifest.version).toBe(REVISIT_EXTENSION)
+    expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-8541.2 MIN_HELPER·MIN_EXTENSION은 그대로(0.3.0·0.1.0) — 옛 도우미·확장 PC도 다른 도구는 막지 않는다, 예약 탭 비트 읽기 판(CAL_HELPER 0.10.0)도 그대로', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0 = LATEST_HELPER, REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+    expect(REVISIT_HELPER).toBe('0.16.0')
+    expect(REVISIT_HELPER).toBe(LATEST_HELPER)
+    expect(REVISIT_EXTENSION).toBe('0.6.0')
+    const manifest = JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }
+    expect(manifest.version).toBe('0.6.0')
+    expect(REVISIT_HELPER.localeCompare(SHEET_HELPER, undefined, { numeric: true })).toBeGreaterThan(0)
+  })
+
+  it('AC-8541.2 AC-9715.2 MIN_HELPER·MIN_EXTENSION은 그대로(0.3.0·0.1.0) — 옛 도우미·확장 PC도 다른 도구는 막지 않는다, 예약 탭 비트 읽기 판(CAL_HELPER 0.10.0)도 그대로', () => {
     expect(MIN_HELPER).toBe('0.3.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(CAL_HELPER).toBe('0.10.0')
     expect(SHEET_HELPER.localeCompare('0.13.2', undefined, { numeric: true })).toBeGreaterThan(0)
     expect(SHEET_EXTENSION.localeCompare('0.4.0', undefined, { numeric: true })).toBeGreaterThan(0)
+  })
+})
+
+// spec revisit-sync TASK-8(REQ-9715): 리비짓 명령 넷(design.md 3-9) — status·link·ping은 환자 자료 아님(result 하나), push는 보내기 명령(조각 답)
+describe('AC-9715.1 리비짓 명령 넷(revisit.*) — commands.json 모양', () => {
+  const REVISIT = ['revisit.status', 'revisit.link', 'revisit.ping', 'revisit.push'] as const
+  const SMALL = ['revisit.status', 'revisit.link', 'revisit.ping'] as const
+  type Spec = { patient: boolean; send?: boolean; confirm?: boolean; maxDays?: number; args: Record<string, unknown> }
+  const table = commands.commands as Record<string, Spec>
+
+  // design.md 3-9 글 그대로
+  const DESIGN: Record<(typeof REVISIT)[number], unknown> = {
+    'revisit.status': { patient: false, args: {} },
+    'revisit.link': { patient: false, confirm: true, args: {} },
+    'revisit.ping': { patient: false, args: {} },
+    'revisit.push': {
+      patient: true,
+      send: true,
+      args: {
+        payload: {
+          type: 'payload',
+          fields: {
+            v: { type: 'int', min: 1, max: 1 },
+            run: { type: 'enum', values: ['first', 'open', 'evening', 'manual'] },
+            from: { type: 'date', optional: true },
+            to: { type: 'date', optional: true },
+            dry: { type: 'bool' },
+            tagNames: { type: 'array', min: 0, max: 10, items: { type: 'string', min: 1, max: 20, pattern: '^\\S{1,20}$' } },
+            tags: { type: 'json', of: 'object' },
+          },
+        },
+      },
+    },
+  }
+
+  it('AC-9715.1 commands.json에 revisit.* 넷이 status·link·ping·push 차례로 sheet.fill 뒤(표 맨 끝)에 있고 design.md 3-9 글 그대로다', () => {
+    const names = Object.keys(table)
+    expect(names.filter((c) => c.startsWith('revisit.'))).toEqual([...REVISIT])
+    expect(names.slice(-4)).toEqual([...REVISIT])
+    expect(names.indexOf('revisit.status')).toBe(names.indexOf('sheet.fill') + 1)
+    for (const name of REVISIT) expect(table[name], name).toEqual(DESIGN[name])
+  })
+
+  it('AC-9715.1 status·link·ping은 patient:false·send 아님·인자 없음({})이고 웹은 숫자·상태 명령(call)으로 안다', () => {
+    for (const name of SMALL) {
+      expect(table[name].patient, name).toBe(false)
+      expect(table[name].send, name).toBeUndefined()
+      expect(table[name].maxDays, name).toBeUndefined()
+      expect(table[name].args, name).toEqual({})
+      expect(isPatient(name), name).toBe(false)
+      expect(isSmallCommand(name), name).toBe(true)
+      expect(SMALL_COMMANDS, name).toContain(name)
+      expect(PATIENT_COMMANDS, name).not.toContain(name)
+      expect(SEND_COMMANDS, name).not.toContain(name)
+    }
+  })
+
+  it('AC-9715.1 revisit.push는 patient:true·send:true·args {payload}이고 웹은 보내기 명령으로만 안다(call·stream 목록에 없음)', () => {
+    const push = table['revisit.push']
+    expect(push.patient).toBe(true)
+    expect(push.send).toBe(true)
+    expect(push).not.toHaveProperty('confirm')
+    expect(push).not.toHaveProperty('maxDays')
+    expect(Object.keys(push.args)).toEqual(['payload'])
+    expect(isPatient('revisit.push')).toBe(true)
+    expect(isSendCommand('revisit.push')).toBe(true)
+    expect(isSmallCommand('revisit.push')).toBe(false)
+    expect(isPatientCommand('revisit.push')).toBe(false)
+    expect(SEND_COMMANDS).toContain('revisit.push')
+    expect(SMALL_COMMANDS).not.toContain('revisit.push')
+    expect(PATIENT_COMMANDS).not.toContain('revisit.push')
+  })
+
+  it('AC-9715.1 confirm:true는 수납·리비짓 명령 가운데 sheet.link·revisit.link 둘이다(열쇠 창은 그 PC 도우미가 띄움)', () => {
+    const outside = Object.keys(table).filter((c) => c.startsWith('sheet.') || c.startsWith('revisit.'))
+    expect(outside.filter((c) => table[c].confirm === true)).toEqual(['sheet.link', 'revisit.link'])
+  })
+
+  it('AC-9715.1 revisit.push payload 칸 이름은 v·run·from·to·dry·tagNames·tags이고 열쇠·이름·전화·주민번호 칸은 리비짓 명령 어디에도 없다', () => {
+    const payload = table['revisit.push'].args.payload as { type: string; fields: Record<string, { optional?: boolean }> }
+    expect(payload.type).toBe('payload')
+    expect(Object.keys(payload.fields)).toEqual(['v', 'run', 'from', 'to', 'dry', 'tagNames', 'tags'])
+    expect(Object.keys(payload.fields).filter((k) => payload.fields[k].optional === true)).toEqual(['from', 'to'])
+    const text = JSON.stringify(REVISIT.map((c) => table[c]))
+    expect(text).not.toMatch(/clientId|secret|token|key"|name"|phone|rrn|chart"/i)
+  })
+
+  it('AC-9715.1 tagNames 글자 꼴 ^\\S{1,20}$: 빈칸 없는 1~20자만', () => {
+    const items = (table['revisit.push'].args.payload as { fields: { tagNames: { items: { pattern: string } } } }).fields.tagNames.items
+    const shape = new RegExp(items.pattern)
+    for (const ok of ['F/U예정', '장기미방문', '가', 'a'.repeat(20)]) expect(shape.test(ok), ok).toBe(true)
+    for (const bad of ['', 'F/U 예정', ' 가', '가 ', 'a'.repeat(21), '가\n']) expect(shape.test(bad), JSON.stringify(bad)).toBe(false)
+  })
+
+  it('AC-9715.1 types/bridge.ts: SmallCommand·CallCommand에 셋, PatientSendCommand에 revisit.push, ArgsOf는 빈 묶음이다(타입 검사 — tsc)', () => {
+    const small: readonly CallCommand[] = SMALL
+    const send: PatientSendCommand = 'revisit.push'
+    const asName: readonly CommandName[] = [...SMALL, send]
+    expect(asName).toHaveLength(4)
+    const empty: [ArgsOf<'revisit.status'>, ArgsOf<'revisit.link'>, ArgsOf<'revisit.ping'>] = [{}, {}, {}]
+    expect(empty).toEqual([{}, {}, {}])
+    expect(small).toEqual(['revisit.status', 'revisit.link', 'revisit.ping'])
+    expectTypeOf<ResultOf<'revisit.status'>>().toEqualTypeOf<RevisitStatus>()
+    expectTypeOf<ResultOf<'revisit.ping'>>().toEqualTypeOf<RevisitPing>()
+    expectTypeOf<ResultOf<'revisit.link'>>().toEqualTypeOf<RevisitLink>()
+    expectTypeOf<PatientSendCommand>().toEqualTypeOf<'store.save' | 'bit.input' | 'revisit.push'>()
+  })
+})
+
+// spec revisit-sync AC-9715.3: 통로가 revisit.status·ping·link 답을 lib/revisit/reply 읽기 함수로 본다(정한 칸 · 숫자 · 참거짓 · 64자 이하 글자만)
+describe('AC-9715.3 checkResult — revisit.status·ping·link 답 모양', () => {
+  const TAG = '0123456789abcdef'
+  const AT = '2026-12-01T08:47:00+09:00'
+  const STATUS = { v: 1, hasKey: true, hospital: 1234, pcTag: TAG, testedAt: AT }
+  const NO_KEY = { v: 1, hasKey: false, hospital: null, pcTag: null, testedAt: null }
+  const PING = { v: 1, ok: true, hospital: 1234, testedAt: AT }
+  const LINKED = { v: 1, saved: true, hospital: 1234, pcTag: TAG, testedAt: AT }
+  const CANCELED = { v: 1, saved: false }
+
+  it.each([
+    ['revisit.status', STATUS],
+    ['revisit.status', NO_KEY],
+    ['revisit.ping', PING],
+    ['revisit.link', LINKED],
+    ['revisit.link', CANCELED],
+  ] as const)('AC-9715.3 %s의 맞는 답 %j는 참이다', (cmd, data) => {
+    expect(checkResult(cmd, data)).toBe(true)
+  })
+
+  it.each([
+    ['revisit.status', { ...STATUS, secret: 'fake-secret' }],
+    ['revisit.status', { ...STATUS, clientId: 'fake-client' }],
+    ['revisit.status', { ...STATUS, name: '가상환자01' }],
+    ['revisit.status', { ...STATUS, v: 2 }],
+    ['revisit.status', { hasKey: true, hospital: 1234, pcTag: TAG, testedAt: AT }],
+    ['revisit.status', { ...STATUS, hasKey: 'yes' }],
+    ['revisit.status', { ...STATUS, hospital: 0 }],
+    ['revisit.status', { ...STATUS, hospital: 1.5 }],
+    ['revisit.status', { ...STATUS, hospital: '1234' }],
+    ['revisit.status', { ...STATUS, pcTag: 'NOT-A-TAG' }],
+    ['revisit.status', { ...STATUS, pcTag: TAG + '0' }],
+    ['revisit.status', { ...STATUS, testedAt: `${AT}${'0'.repeat(64)}` }],
+    ['revisit.status', { ...STATUS, testedAt: 'x'.repeat(65) }],
+    ['revisit.status', { ...STATUS, testedAt: '2026-12-01' }],
+    ['revisit.ping', { ...PING, ok: false }],
+    ['revisit.ping', { ...PING, message: '리비짓이 준 글' }],
+    ['revisit.ping', { ...PING, hospital: null }],
+    ['revisit.ping', { v: 1, ok: true, testedAt: AT }],
+    ['revisit.link', { ...CANCELED, hospital: 1234 }],
+    ['revisit.link', { ...LINKED, secret: 'fake-secret' }],
+    ['revisit.link', { ...LINKED, pcTag: null }],
+    ['revisit.link', { v: 1, saved: true }],
+    ['revisit.link', { v: 1, saved: 'false' }],
+    ['revisit.link', {}],
+    ['revisit.link', null],
+    ['revisit.status', []],
+  ] as const)('AC-9715.3 %s의 틀린 답 %j는 거짓(→ E-BRIDGE-BAD-REPLY)', (cmd, data) => {
+    expect(checkResult(cmd, data)).toBe(false)
+  })
+
+  it('AC-9715.3 명령마다 제 모양만 받는다(status 답을 ping·link로, ping 답을 status로 받지 않는다)', () => {
+    expect(checkResult('revisit.ping', STATUS)).toBe(false)
+    expect(checkResult('revisit.link', STATUS)).toBe(false)
+    expect(checkResult('revisit.status', PING)).toBe(false)
+    expect(checkResult('revisit.status', LINKED)).toBe(false)
   })
 })

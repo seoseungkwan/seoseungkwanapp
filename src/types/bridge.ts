@@ -1,14 +1,22 @@
 // 웹 ↔ 확장 ↔ 도우미 메시지 모양(design.md 4-2·6-1, REQ-004). 명령 이름은 src/lib/bridge/commands.json과 같다
 // (protocol.test.ts가 맞춰 본다)
 import type { RevenueDaysResult } from './revenue'
+import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
 
-/** 숫자·상태 명령: 답은 result 하나(모양을 검사해 돌려준다, AC-004.6). hello는 Bridge.hello()로만 부른다 */
+/**
+ * 숫자·상태 명령: 답은 result 하나(모양을 검사해 돌려준다, AC-004.6). hello는 Bridge.hello()로만 부른다.
+ * revisit.status·link·ping(spec revisit-sync design.md 3-9)은 환자 자료 아님 — 숫자·참거짓·짧은 글자만(lib/revisit/reply가 본다)
+ */
 export type SmallCommand = 'bit.check' | 'bit.register' | 'claim.dates'
   | 'revenue.days'
+  | 'revisit.status' | 'revisit.link' | 'revisit.ping'
 /** 환자 자료 명령: 답은 늘 chunk … end(통로는 풀지 않는다, AC-004.5) */
 export type PatientCommand = 'claim.month' | 'claim.memos' | 'store.load' | 'sam.latest' | 'contact.targets' | 'stats.rows'
-/** 보내는 명령: Worker가 만든 JSON 글자를 args.payload에 그대로(AC-004.9) */
-export type PatientSendCommand = 'store.save' | 'bit.input'
+/**
+ * 보내는 명령: Worker가 만든 JSON 글자를 args.payload에 그대로(AC-004.9). store.save만 답이 result {saved:true}이고
+ * bit.input·revisit.push(리비짓 넣기, Worker의 차트 → 꼬리표 표)는 조각(chunk … end)으로 답한다
+ */
+export type PatientSendCommand = 'store.save' | 'bit.input' | 'revisit.push'
 /**
  * 수납일지 구글 시트 명령(spec google-link design.md 9-2): 답은 result 하나(숫자·표시만, 모양은 lib/gsheet/reply.ts가 본다).
  * 모두 patient:false. 코드 주소·함께 쓸 메일 칸은 sheet.link에만 있다(그 PC 도우미 확인 창 [바꾸기]로만 바뀜, ADR-052)
@@ -39,7 +47,11 @@ export type ArgsMap = {
   'claim.memos': Period
   'store.load': { months?: string[]; settings?: boolean; contact?: boolean }
   'sam.latest': Empty
-  'contact.targets': Period & { kind: 'followup' | 'injection' | 'lapsed' | 'reservation' | 'sunap' | 'calfind' | 'calday'; q?: string }
+  // lastvisit: 리비짓 꼬리표 판정용 마지막 내원 줄(spec revisit-sync). types/patients.ts의 TargetsKind(환자 탭 조각 kind)는 그대로다
+  'contact.targets': Period & {
+    kind: 'followup' | 'injection' | 'lapsed' | 'reservation' | 'sunap' | 'calfind' | 'calday' | 'lastvisit'
+    q?: string
+  }
   'stats.rows': Period
   'revenue.days': Period
   'sheet.status': Empty
@@ -50,6 +62,10 @@ export type ArgsMap = {
   'sheet.catalog': { hospital?: string }
   'sheet.months': { settings: Record<string, unknown>; months: string[] }
   'sheet.fill': { day: string; mode: 'fillEmpty' | 'overwrite'; auto: boolean; settings: Record<string, unknown> }
+  // 리비짓 열쇠·병원 번호는 웹이 주지 않는다(그 PC 도우미 창에서만 넣음, ADR-057)
+  'revisit.status': Empty
+  'revisit.link': Empty
+  'revisit.ping': Empty
 }
 export type ArgsOf<C extends keyof ArgsMap> = ArgsMap[C]
 
@@ -70,6 +86,9 @@ export type ResultMap = {
   'bit.register': { registered: boolean }
   'claim.dates': { days: DayCount[] }
   'revenue.days': RevenueDaysResult
+  'revisit.status': RevisitStatus
+  'revisit.link': RevisitLink
+  'revisit.ping': RevisitPing
 } & Record<SheetCommand, SheetResult>
 export type ResultOf<C extends CallCommand> = ResultMap[C]
 

@@ -107,7 +107,7 @@
       "patient": true,
       "maxDays": 1100,
       "args": {
-        "kind": { "type": "enum", "values": ["followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday"] },
+        "kind": { "type": "enum", "values": ["followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit"] },
         "from": { "type": "date" },
         "to": { "type": "date" },
         "q": { "type": "string", "min": 1, "max": 20, "optional": true }
@@ -180,6 +180,37 @@
         "mode": { "type": "enum", "values": ["fillEmpty", "overwrite"] },
         "auto": { "type": "bool" },
         "settings": { "type": "json", "of": "object" }
+      }
+    },
+    "revisit.status": {
+      "patient": false,
+      "args": {}
+    },
+    "revisit.link": {
+      "patient": false,
+      "confirm": true,
+      "args": {}
+    },
+    "revisit.ping": {
+      "patient": false,
+      "args": {}
+    },
+    "revisit.push": {
+      "patient": true,
+      "send": true,
+      "args": {
+        "payload": {
+          "type": "payload",
+          "fields": {
+            "v": { "type": "int", "min": 1, "max": 1 },
+            "run": { "type": "enum", "values": ["first", "open", "evening", "manual"] },
+            "from": { "type": "date", "optional": true },
+            "to": { "type": "date", "optional": true },
+            "dry": { "type": "bool" },
+            "tagNames": { "type": "array", "min": 0, "max": 10, "items": { "type": "string", "min": 1, "max": 20, "pattern": "^\\S{1,20}$" } },
+            "tags": { "type": "json", "of": "object" }
+          }
+        }
       }
     }
   }
