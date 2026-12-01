@@ -93,6 +93,7 @@
 - AC-9711.6: Given 묶음, When 나누면, Then 500명 이하 · 몸통(`{"users":[…]}` UTF-8) 512,000바이트 이하가 되게 앞에서부터 담고, 넘치는 분은 남은 후보로 둔다
 - AC-9711.7: Given 리비짓이 묶음을 끝냄(`completed`), When 숫자를 셈, Then created·updated·duplicate는 리비짓 값, rejected = 도우미가 뺀 수 + `invalidCount` + `skippedCount`, same = max(0, 보낸 수 − created − updated − invalidCount − skippedCount)이고, 보낸 분 모두를 기록에 '보냄'(마지막 내원일 · 꼬리표 · 보낸 날)으로 적는다. 묶음이 `failed`이거나 상태를 못 받으면 기록에 적지 않는다(다음에 다시 후보)
 - AC-9711.8: Given 리비짓 병원 번호가 바뀐 열쇠를 저장, When 다음 부르기, Then 보낸 기록을 비우고 처음부터 고른다
+- AC-9711.9: Given 비트 `PbsInf.PbsChtNum`은 char(14) 오른쪽 맞춤(앞에 빈칸, 예 `'          1234'`)이고 후보 차트번호는 앞뒤 빈칸을 뗀 글(`'1234'`), When 사람 줄을 읽으면(`Charts`), Then 차트 칸과 `LTRIM(RTRIM(b.PbsChtNum)) IN (@c00…@c99)`로 견주어 앞 빈칸이 있는 차트도 찾는다(2026-12-01 실제 비트: 빈칸을 떼지 않으면 어제 온 86명 중 0명, 떼면 86명). 마지막 접수 잇기 `c.OcmChtNum=b.PbsChtNum`은 두 칸이 같은 꼴이라 그대로다
 
 ### REQ-9712: 도우미 — 리비짓 API 부르기
 - AC-9712.1: Given 저장된 열쇠, When 토큰이 필요하면, Then `POST https://api.re-visit.kr/v1/open-api/auth/token`(머리 `x-integration-client-id`·`x-integration-client-secret`, 몸통 없음)으로 받고 `data.accessToken`을 도우미 메모리에만 두어 받은 뒤 14분(답에 만료가 있으면 그보다 1분 앞)까지 다시 쓴다. 자원 API에서 401이면 토큰을 한 번 새로 받아 한 번만 다시 한다
@@ -114,7 +115,7 @@
 
 ### REQ-9715: 명령 표 · 판 0.16.0 / 0.6.0 · 웹 통로
 - AC-9715.1: Given `commands.json`, When 읽으면, Then `revisit.status`·`revisit.link`(`confirm: true`)·`revisit.ping`은 `patient: false`(인자 없음), `revisit.push`는 `patient: true`·`send: true`·args `{payload}`, `contact.targets` kind에 `lastvisit`이 더해진다. 칸 모양은 design.md 3-9 그대로다
-- AC-9715.2: Given 판, When 빌드하면, Then 도우미 `0.16.0`(`helper/Directory.Build.props`) · `LATEST_HELPER = '0.16.0'` · `REVISIT_HELPER = '0.16.0'` · 확장 `0.6.0`(`extension/manifest.json`) · `REVISIT_EXTENSION = '0.6.0'`이다. `MIN_HELPER`·`MIN_EXTENSION`은 그대로다
+- AC-9715.2: Given 판, When 빌드하면, Then 도우미 `0.16.1`(`helper/Directory.Build.props`, 0.16.0 + 차트번호 앞 빈칸 고침 AC-9711.9) · `LATEST_HELPER = '0.16.1'` · `REVISIT_HELPER = '0.16.0'`(리비짓 명령이 생긴 판, LATEST 이하) · 확장 `0.6.0`(`extension/manifest.json`) · `REVISIT_EXTENSION = '0.6.0'`이다. `MIN_HELPER`·`MIN_EXTENSION`은 그대로다
 - AC-9715.3: Given `revisit.status`·`revisit.ping`·`revisit.link` 답, When 웹 통로가 받으면, Then 정한 칸만 있는 숫자·참거짓·짧은 글자만 받고(모르는 칸 · 64자 넘는 글자 · 꼴 틀림 → `E-BRIDGE-BAD-REPLY`) `revisit.push`는 보내기 명령(Worker 포트 · 조각 답)으로만 부를 수 있다. 진행(progress) 답은 지금처럼 `bit.input`만이다
 
 ### REQ-9716: 서버 표 · 함수 (SQL)

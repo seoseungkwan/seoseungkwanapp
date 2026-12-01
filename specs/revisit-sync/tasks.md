@@ -157,6 +157,14 @@
 - TDD: required — design.md 3-6 묶음 사이 계획 다시 읽기(처음 1년 `firstPausedOn === today`·꺼짐·멈춤 오류면 지금 묶음 뒤 stopped 끝, 다시 읽기 실패는 이어 감), 9절 처음 1년 오류 멈춤·기다림 상자 글·[이어 넣기](manual)·띠 끝과 [멈추기]는 실제로 돌 때만, 3-8 ctx `onEditorClose`가 미리 세기 통로를 닫음·`RevisitSetting`이 넘김, 9절 카드 저장 중 aria-disabled. 줄 끝: `shell.test.tsx`·`tags.ts`·`reply.test.ts`·`revisitAuto.test.ts`를 LF로(내용은 그대로)
 - 차례: Phase 5 뒤 (마지막 검토 FIX)
 
+## TASK-19: 차트번호 앞 빈칸 고침 · 도우미 0.16.1
+- REQ: REQ-9711, REQ-9715
+- AC: AC-9711.9, AC-9715.2
+- Files: helper/src/Precheck.Core/Revisit/RevisitSql.cs, helper/tests/Precheck.Core.Tests/Revisit/RevisitPrivacy.test.cs, helper/tests/Precheck.Core.Tests/Bit/RevisitHelper.test.cs, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs
+- Tests: helper/tests/Precheck.Core.Tests/Revisit/RevisitPrivacy.test.cs, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts
+- TDD: required — `RevisitSql.ChartsSql`의 차트 칸 견주기가 `LTRIM(RTRIM(b.PbsChtNum)) IN (`이고 그냥 `b.PbsChtNum IN (`은 없다(SQL 글자 시험, 허용 목록·매개변수 100칸 그대로). 판 0.16.1: `Directory.Build.props`·`LATEST_HELPER`는 0.16.1, `REVISIT_HELPER`는 0.16.0 그대로(≤ LATEST), 확장 0.6.0 그대로 — 판 글자를 박아 둔 다른 기능 시험은 글자만 0.16.1로
+- 차례: TASK-18 뒤 (2026-12-01 첫 진짜 넣기에서 찾음). 고친 뒤 '못 보냄' 6,657명은 다음 날 처음 넣기 때 저절로 다시 읽힌다(AC-9711.1 하루 한 번 다시 읽기)
+
 ## Phase 6: 전체 검사·검토 (코드 작업 아님)
 - `npx tsc --noEmit` · `npm run lint`(환자 자료 구역 울타리) · `npm test`(`src/guardrails.test.ts`·도우미 dotnet 감싸개 포함) · `npm run build`
 - 독립 검토는 맨 끝에 한 번(사용자 지시). 특히 주민번호 앞 7자리 SQL·기록 줄·서버 몸통에 환자 값이 없는지

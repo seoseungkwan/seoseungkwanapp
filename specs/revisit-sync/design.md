@@ -168,7 +168,7 @@ export async function reportRevisitRun(a: { run; done; stopped; error; counts; t
 ```
 - `contact.targets` kind 값에 `"lastvisit"`를 더한다(다른 칸 그대로)
 - `types/bridge.ts`: `SmallCommand`에 셋, `PatientSendCommand = 'store.save' | 'bit.input' | 'revisit.push'`, `ResultMap`에 `RevisitStatus`·`RevisitPing`·`RevisitLink`, `ArgsMap['contact.targets']`의 kind에 `lastvisit`(`types/patients.ts`의 `TargetsKind`는 환자 탭 조각 kind라 그대로). `protocol.ts` `checkResult`는 `lib/revisit/reply`로 셋을 본다. `client.ts`의 보내기는 지금 그대로(store.save 말고는 조각 답 — `revisit.push`도 조각). 진행 답은 `bit.input`만(그대로)
-- `versions.ts`: `LATEST_HELPER = '0.16.0'`, 새 `REVISIT_HELPER = '0.16.0'`·`REVISIT_EXTENSION = '0.6.0'`(주석 형식은 `SHEET_*`와 같음)
+- `versions.ts`: `LATEST_HELPER = '0.16.1'`(0.16.0 + 차트번호 앞 빈칸 고침, TASK-19), 새 `REVISIT_HELPER = '0.16.0'`·`REVISIT_EXTENSION = '0.6.0'`(주석 형식은 `SHEET_*`와 같음)
 
 ### 3-10. 도우미 (TASK-3 Core · TASK-4 lastvisit · TASK-9 윈도우·잇기)
 - `helper/src/Precheck.Core/Revisit/`(netstandard2.0, 시험 가능한 논리): `RevisitUrls`(Base `https://api.re-visit.kr`, 경로 넷, `IsAllowed(uri)`), `RevisitSql`(`Visits`·`Charts`, 허용 목록·파라미터), `RevisitPayload`(payload 읽기·검사), `RevisitPick`(후보 고르기, 4-1), `RevisitFields`(칸 만들기 4-2: 주민번호 가리기·휴대폰 꼴·보험 맞춤·성별·생일·내원 시각), `RevisitBatch`(500명 · 512,000바이트), `RevisitApi`(토큰 · jobs · 상태 · 다시 하기 · 번호 정하기, `IRevisitTransport`·`IRevisitClock`·`IRevisitDelay`), `RevisitKeyStore`·`RevisitSentStore`(머리 + `IProtector`, 임시 → `File.Replace` .bak, 크기 한도), `RevisitPorts`(`IRevisitKeyWindow` — 창 결과 `{saved, clientId, secret, hospital, testedAt}`, 창 안 [연결 시험]은 `RevisitApi.Ping` 콜백), `RevisitCommands.Register(dispatcher, services)`(넷), `RevisitErrors`(번호 상수)
@@ -204,7 +204,7 @@ export async function reportRevisitRun(a: { run; done; stopped; error; counts; t
 
 ### 4-2. SQL (허용 목록, 읽기 전용)
 - `Visits`: `SELECT DISTINCT NULLIF(RTRIM(c.OcmChtNum),'') FROM dbo.OcmInf c WHERE c.OcmAcpDtm >= @from AND c.OcmAcpDtm < @toNext AND c.OcmPatTyp='O' AND c.OcmComStt IN ('WN','HN','TN','PN') AND c.OcmRsuYon<>'O' AND EXISTS(이 병원 DepMst, ListSql과 같은 조건)` (`@from`·`@toNext`는 `yyyyMMdd0000` Char 12)
-- `Charts`: 차트 100칸(`@c00`~`@c99`, 남는 칸 NULL)에 대해 `PbsChtNum`·`PbsPatNam`·`LEFT(PbsResNum,7)`·`PbsSexTyp`·`PbsBirDte`·`PbsCelPhn` + 그 차트의 마지막 센 접수 `OcmAcpDtm`·`OcmInsCod`(오늘 지금까지 포함, 같은 병원 조건). **`PbsResNum`은 `LEFT(…, 7)` 꼴로만** 나온다(시험이 SQL 글자를 본다). 주소·집 전화·메모 칸은 없다
+- `Charts`: 차트 100칸(`@c00`~`@c99`, 남는 칸 NULL)에 대해 `PbsChtNum`·`PbsPatNam`·`LEFT(PbsResNum,7)`·`PbsSexTyp`·`PbsBirDte`·`PbsCelPhn` + 그 차트의 마지막 센 접수 `OcmAcpDtm`·`OcmInsCod`(오늘 지금까지 포함, 같은 병원 조건). **`PbsResNum`은 `LEFT(…, 7)` 꼴로만** 나온다(시험이 SQL 글자를 본다). 주소·집 전화·메모 칸은 없다. 차트 칸과는 `WHERE LTRIM(RTRIM(b.PbsChtNum))<>'' AND LTRIM(RTRIM(b.PbsChtNum)) IN (…)`로 견준다 — 비트 `PbsChtNum`은 char(14) 오른쪽 맞춤(앞 빈칸)이고 후보는 앞뒤를 뗀 글이라, 그냥 `b.PbsChtNum IN (…)`이면 아무도 찾지 못한다(0.16.0 처음 1년 6,657명이 모두 '도우미가 뺌'이 된 까닭, AC-9711.9). 마지막 접수 잇기 `c.OcmChtNum=b.PbsChtNum`은 두 칸이 같은 꼴이라 그대로
 - 둘 다 `Bit/Sql.cs`의 허용 목록 사슬로만 돈다(TASK-9). 비트는 읽기만
 
 ### 4-3. 리비짓 칸
