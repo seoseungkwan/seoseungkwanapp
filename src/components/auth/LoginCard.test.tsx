@@ -8,6 +8,7 @@ import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { isBorderBox, nestedBoxes } from '@/testing/boxes'
 import { LoginAside } from './LoginAside'
+import { NumbersShow } from './numbers/NumbersShow'
 import { LoginCard } from './LoginCard'
 
 // 실제 Supabase에 붙지 않는다. 로그인 요청이 어떤 값으로 나가는지만 본다
@@ -179,19 +180,28 @@ describe('AC-204.7: 로그인 폼 — 상자 안 상자 없음', () => {
   })
 })
 
-describe('AC-214.3: LoginAside — 소개 문장 → 미리보기', () => {
-  it('AC-214.3·AC-419.2: "로그인하면 …"(small ink-2, 최대 480px) → <DashboardPreview /> 순서이고 사이 16px', () => {
+describe('AC-9801.1: LoginAside — 소개 문장 → 숫자 슬라이드쇼', () => {
+  it('AC-9801.1·AC-419.2: "로그인하면 …"(small ink-2, 최대 480px) → 슬라이드쇼(NumbersShow) 하나이고 사이 16px', () => {
     const { container } = render(<LoginAside />)
     const root = container.firstElementChild as HTMLElement
     expectClasses(root, 'flex', 'flex-col', 'gap-4')
     expect(root.children).toHaveLength(2)
-    const [intro, preview] = Array.from(root.children)
+    const [intro, show] = Array.from(root.children)
     expect(intro?.tagName).toBe('P')
     expect(intro?.textContent).toBe(INTRO)
     expectClasses(intro, 'text-small', 'text-ink-2', 'max-w-120')
-    const alone = render(<DashboardPreview />).container.firstElementChild
-    expect(alone).not.toBeNull()
-    expect(preview?.outerHTML).toBe(alone?.outerHTML)
+    const shows = screen.getAllByRole('region', { name: '숫자로 보는 우리 의원' })
+    expect(shows).toHaveLength(1)
+    expect(show).toBe(shows[0])
+  })
+
+  it('AC-9801.1: 서버 그림은 소개 문장 다음에 <NumbersShow />의 서버 그림 그대로이고, 대시보드 미리보기(DashboardPreview)는 없다', () => {
+    const aside = renderToStaticMarkup(<LoginAside />)
+    const show = renderToStaticMarkup(<NumbersShow />)
+    expect(aside.endsWith(`${show}</div>`)).toBe(true)
+    const before = aside.slice(0, aside.length - show.length - '</div>'.length)
+    expect(before).toMatch(new RegExp(`^<div class="[^"]*"><p class="[^"]*">${INTRO.replace(/[.]/g, '\\.')}</p>$`))
+    expect(aside).not.toContain(renderToStaticMarkup(<DashboardPreview />))
   })
 })
 
