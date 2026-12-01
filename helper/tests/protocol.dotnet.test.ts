@@ -67,6 +67,15 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
   it('AC-8511.1 명령 표의 sheet.* 여덟은 patient:false·send 아님·confirm은 sheet.link만이고, 도우미가 칸 모양을 처리기 전에 거른다', () => {
     expectAc('AC-8511.1')
   })
+
+  // spec revisit-sync: 리비짓 명령 넷(design.md 3-9)과 contact.targets kind lastvisit을 명령 표에 더한다
+  it('AC-9715.1 명령 표의 revisit.status·link(confirm)·ping은 patient:false·인자 없음, revisit.push는 patient·send·{payload}(v·run·from?·to?·dry·tagNames·tags)이고 kind에 lastvisit이 있다, 도우미가 칸 모양을 처리기 전에 거른다', () => {
+    expectAc('AC-9715.1')
+  })
+
+  it('AC-9715.3 revisit.push는 환자 자료 명령이라 result로 답하려 하면 내보내지 않고 E-BRIDGE-BAD-REPLY, chunk … end만 나간다(store.save 예외를 넓히지 않음). revisit.status·ping·link는 result로 답한다', () => {
+    expectAc('AC-9715.3')
+  })
 })
 
 // 감싸개 공용 잠금 폴더(runDotnet.ts): 잡은 프로세스가 죽었거나, pid 파일 없이 오래 남은 폴더는 버린다.

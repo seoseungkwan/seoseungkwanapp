@@ -155,6 +155,10 @@ public class DispatcherTests
     private static readonly string BitInputArgs = "{\"payload\":" + JsonSerializer.Serialize(
         "{\"items\":[{\"visitKey\":\"v-1\",\"chart\":\"900001\",\"name\":\"가상환자01\",\"date\":\"2026-10-01\",\"memo\":\"가짜 메모\"}]}") + "}";
 
+    /// <summary>revisit.push 요청 args(design.md 3-9 payload, 지어낸 차트번호·꼬리표).</summary>
+    private static readonly string RevisitPushArgs = "{\"payload\":" + JsonSerializer.Serialize(
+        "{\"v\":1,\"run\":\"open\",\"from\":\"2026-10-29\",\"to\":\"2026-10-30\",\"dry\":false,\"tagNames\":[\"F/U예정\"],\"tags\":{\"900001\":[0]}}") + "}";
+
     public static TheoryData<string, string> PatientRequests => new TheoryData<string, string>
     {
         { "claim.month", October },
@@ -164,6 +168,8 @@ public class DispatcherTests
         { "sam.latest", "{}" },
         { "contact.targets", "{\"kind\":\"followup\",\"from\":\"2026-07-01\",\"to\":\"2026-10-28\"}" },
         { "stats.rows", October },
+        // revisit-sync AC-9715.3: 리비짓 넣기도 환자 자료 보내기 명령이라 답은 조각뿐(store.save 예외를 넓히지 않는다)
+        { "revisit.push", RevisitPushArgs },
     };
 
     [Fact(DisplayName = "AC-001.5 result 막기 시험은 store.save를 뺀 환자 자료 명령을 모두 다룬다")]
@@ -208,6 +214,72 @@ public class DispatcherTests
         dispatcher.Handle(Encoding.UTF8.GetBytes(Requests.Envelope("bit.input", BitInputArgs, id: "bi-1")), replies);
 
         Assert.Equal(new[] { "progress", "chunk", "end" }, replies.Replies.Select(r => r.GetProperty("type").GetString()).ToArray());
+    }
+
+    // ---- revisit-sync AC-9715.3 리비짓 명령의 답 길 ----------------------------------------------------
+
+    [Fact(DisplayName = "AC-9715.3 revisit.push가 result로 답하려 하면(숫자뿐이어도) 내보내지 않고 E-BRIDGE-BAD-REPLY로 답한다(store.save 예외를 넓히지 않음)")]
+    public void RevisitPushCannotReplyWithResult()
+    {
+        var dispatcher = new Dispatcher(Table);
+        var continued = false;
+        dispatcher.Register("revisit.push", (request, sink) =>
+        {
+            sink.Send(Envelope.Result(request.Id, new { v = 1, dry = true, picked = 1, visit = 1, tagOnly = 0, batches = 1 }));
+            continued = true;
+        });
+
+        var reply = HandleOne(dispatcher, Requests.Envelope("revisit.push", RevisitPushArgs, id: "rp-1"));
+
+        AssertError(reply, "rp-1", "E-BRIDGE-BAD-REPLY");
+        Assert.False(continued);
+    }
+
+    [Fact(DisplayName = "AC-9715.3 revisit.push는 chunk … end를 그대로 내보내고, 처리기는 푼 payload를 받는다")]
+    public void RevisitPushSendsChunks()
+    {
+        var dispatcher = new Dispatcher(Table);
+        Request? seen = null;
+        dispatcher.Register("revisit.push", (request, sink) =>
+        {
+            seen = request;
+            Chunker.Send(sink, request.Id, "{\"v\":1,\"dry\":true,\"picked\":1,\"visit\":1,\"tagOnly\":0,\"batches\":1}");
+        });
+        var replies = new ListSink();
+
+        dispatcher.Handle(Encoding.UTF8.GetBytes(Requests.Envelope("revisit.push", RevisitPushArgs, id: "rp-2")), replies);
+
+        Assert.Equal(new[] { "chunk", "end" }, replies.Replies.Select(r => r.GetProperty("type").GetString()).ToArray());
+        Assert.NotNull(seen);
+        Assert.Equal("open", seen!.Args.GetProperty("run").GetString());
+        Assert.False(seen.Args.TryGetProperty("payload", out _));
+    }
+
+    [Theory(DisplayName = "AC-9715.3 revisit.status·link·ping은 환자 자료 아님: result로 답한다")]
+    [InlineData("revisit.status")]
+    [InlineData("revisit.link")]
+    [InlineData("revisit.ping")]
+    public void RevisitSmallCommandsReplyWithResult(string cmd)
+    {
+        var dispatcher = new Dispatcher(Table);
+        dispatcher.Register(cmd, (request, sink) => sink.Send(Envelope.Result(request.Id, new { v = 1, saved = false })));
+
+        var reply = HandleOne(dispatcher, Requests.Envelope(cmd, "{}", id: "rs-1"));
+
+        Assert.Equal("result", reply.GetProperty("type").GetString());
+        Assert.False(reply.GetProperty("data").GetProperty("saved").GetBoolean());
+    }
+
+    [Fact(DisplayName = "AC-9715.3 contact.targets {kind:'lastvisit'}도 환자 자료 명령이라 result로 답하려 하면 E-BRIDGE-BAD-REPLY")]
+    public void LastVisitCannotReplyWithResult()
+    {
+        var dispatcher = new Dispatcher(Table);
+        dispatcher.Register("contact.targets", (request, sink) => sink.Send(Envelope.Result(request.Id, new { chart = Fake.Chart })));
+
+        var reply = HandleOne(dispatcher, Requests.Envelope("contact.targets", "{\"kind\":\"lastvisit\",\"from\":\"2024-12-01\",\"to\":\"2026-11-30\"}", id: "lv-1"));
+
+        AssertError(reply, "lv-1", "E-BRIDGE-BAD-REPLY");
+        Assert.DoesNotContain(Fake.Chart, reply.GetRawText());
     }
 
     [Fact(DisplayName = "AC-001.5 store.save는 환자 자료 명령이지만 result {saved:true}로 답한다(AC-004.9 예외)")]

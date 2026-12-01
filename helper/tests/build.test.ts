@@ -423,13 +423,20 @@ describe('REQ-002 도우미 설치 파일 (helper/install/)', () => {
 describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코드 싣기)', () => {
   const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
 
-  it('AC-8511.1 AC-005.16 Directory.Build.props 판은 0.15.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.15.0')
+  it('AC-8511.1 AC-005.16 AC-9715.2 Directory.Build.props 판은 0.16.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.16.0')
   })
 
-  it('AC-9317.5 AC-9316.3 도우미 0.15.0을 내도 크롬 확장은 0.5.0 그대로다(extension/manifest.json)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.15.0')
-    expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.5.0')
+  // claim-learn 0.15.0은 확장을 올리지 않았다. revisit-sync 0.16.0은 명령 표에 리비짓 명령 넷을 더해 확장도 0.6.0으로 다시 묶는다
+  it('AC-9317.5 AC-9316.3 AC-9715.2 도우미 0.16.0과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 새 명령 표를 다시 묶음)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.16.0')
+    expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.6.0')
+  })
+
+  it('AC-9715.1 도우미가 싣는 명령 표(commands.json)에 revisit.* 넷과 contact.targets kind lastvisit이 있다(빌드 때 EmbeddedResource 그대로)', () => {
+    const table = JSON.parse(read(COMMANDS)) as { commands: Record<string, { args: Record<string, { values?: string[] }> }> }
+    expect(Object.keys(table.commands).filter((c) => c.startsWith('revisit.'))).toEqual(['revisit.status', 'revisit.link', 'revisit.ping', 'revisit.push'])
+    expect(table.commands['contact.targets'].args.kind.values).toContain('lastvisit')
   })
 
   it('AC-8511.2 Precheck.Core.csproj가 google-code/sheet/Code.gs를 LogicalName SheetCode.gs로 싣는다(명령 표 commands.json 싣기는 그대로)', () => {

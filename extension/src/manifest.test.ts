@@ -75,9 +75,10 @@ describe('AC-003.1 extension/manifest.json', () => {
     }
   })
 
-  // google-link AC-8511.1: 수납 명령 여덟(sheet.*)을 담은 새 명령표로 다시 묶어 0.5.0으로 올린다(주소는 그대로)
-  it('AC-6401.2 AC-8511.1: manifest.version은 0.5.0이다', () => {
-    expect(readJson(MANIFEST).version).toBe('0.5.0')
+  // google-link AC-8511.1: 수납 명령 여덟(sheet.*)을 담은 새 명령표로 다시 묶어 0.5.0으로 올렸다(주소는 그대로)
+  // revisit-sync AC-9715.2: 리비짓 명령 넷(revisit.*)을 담은 새 명령표로 다시 묶어 0.6.0으로 올린다(주소·권한·코드는 그대로)
+  it('AC-6401.2 AC-8511.1 AC-9715.2: manifest.version은 0.6.0이다', () => {
+    expect(readJson(MANIFEST).version).toBe('0.6.0')
   })
 
   it('key는 commands.json extensionKey이고, 그 key로 계산한 ID가 commands.json extensionId와 같다', () => {
@@ -196,6 +197,23 @@ describe('AC-003.8 npm run ext:build', { timeout: 120_000 }, () => {
     for (const cmd of sheet) {
       expect(relay.checkRequest({ v: commands.protocol, id: 's-1', cmd, args: {} }).ok, cmd).toBe(true)
     }
+  })
+
+  it('AC-9715.2 새로 묶은 dist(0.6.0)의 checkRequest는 리비짓 명령 revisit.* 넷을 거절하지 않고 dist/manifest.json version은 0.6.0이다', async () => {
+    const relay = (await import(pathToFileURL(path.join(DIST, 'relay.js')).href)) as {
+      checkRequest: (msg: unknown) => { ok: boolean }
+    }
+    const args: Record<string, Record<string, unknown>> = {
+      'revisit.status': {},
+      'revisit.link': {},
+      'revisit.ping': {},
+      'revisit.push': { payload: '{"v":1,"run":"manual","dry":true,"tagNames":[],"tags":{}}' },
+    }
+    for (const cmd of Object.keys(args)) {
+      expect(relay.checkRequest({ v: commands.protocol, id: 'r-1', cmd, args: args[cmd] }).ok, cmd).toBe(true)
+    }
+    expect(relay.checkRequest({ v: commands.protocol, id: 'r-1', cmd: 'revisit.key', args: {} }).ok).toBe(false)
+    expect(readJson(path.join(DIST, 'manifest.json')).version).toBe('0.6.0')
   })
 
   it('dist/background.js를 불러오면 chrome.runtime.onConnectExternal에 스스로 듣는 함수를 건다', async () => {

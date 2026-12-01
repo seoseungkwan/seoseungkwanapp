@@ -511,7 +511,10 @@ describe('AC-003.7 웹 연결이 끊길 때', () => {
     ['hello', () => req('hello')],
     ['claim.month', () => req('claim.month', { from: '2026-10-01', to: '2026-10-31' })],
     ['store.save', () => req('store.save', { payload: '{}' })],
-  ])('그 밖의 명령(%s) 중에 끊기면 도우미 연결도 바로 닫는다', (_name, make) => {
+    // revisit-sync AC-9715.3: 붙잡아 두는 것은 bit.input뿐이다(리비짓 넣기는 웹이 끊기면 도우미도 닫는다)
+    ['revisit.push', () => req('revisit.push', { payload: '{}' })],
+    ['revisit.link', () => req('revisit.link')],
+  ])('AC-9715.3 그 밖의 명령(%s) 중에 끊기면 도우미 연결도 바로 닫는다', (_name, make) => {
     const t = setup()
     const web = t.connectWeb()
     web.emit(make())

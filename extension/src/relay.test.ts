@@ -85,6 +85,35 @@ describe('AC-8511.1 수납 명령 sheet.* 여덟은 통과한다', () => {
   })
 })
 
+// spec revisit-sync TASK-8: 확장 코드는 그대로, 새 명령표(리비짓 명령 넷)로 다시 묶은 0.6.0이 revisit.*를 통과시킨다(칸 검사는 도우미가 한다)
+describe('AC-9715.1 리비짓 명령 revisit.* 넷은 통과한다', () => {
+  const REVISIT_ARGS: Record<string, Record<string, unknown>> = {
+    'revisit.status': {},
+    'revisit.link': {},
+    'revisit.ping': {},
+    'revisit.push': { payload: '{"v":1,"run":"open","from":"2026-11-30","to":"2026-11-30","dry":false,"tagNames":["F/U예정"],"tags":{"900001":[0]}}' },
+  }
+
+  it('AC-9715.1 명령 표에 revisit.* 넷이 status·link·ping·push 차례로 있다', () => {
+    expect(Object.keys(commands.commands).filter((c) => c.startsWith('revisit.'))).toEqual(Object.keys(REVISIT_ARGS))
+  })
+
+  it.each(Object.keys(REVISIT_ARGS))('AC-9715.1 %s 요청은 checkRequest를 지나고 봉투를 고치지 않는다', (cmd) => {
+    const msg = request({ cmd, args: REVISIT_ARGS[cmd] })
+    const before = structuredClone(msg)
+    const checked = checkRequest(msg)
+    expect(checked.ok).toBe(true)
+    if (checked.ok) expect(checked.req).toBe(msg)
+    expect(msg).toEqual(before)
+  })
+
+  it('AC-9715.1 비슷한 이름(revisit.key·revisit.Push·revisit)은 여전히 E-BRIDGE-REJECTED', () => {
+    for (const cmd of ['revisit.key', 'revisit.Push', 'revisit', 'revisit.push ']) {
+      expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
+    }
+  })
+})
+
 describe('AC-003.3 봉투 {v, id, cmd, args} 검사', () => {
   it.each(Object.keys(commands.commands))('명령 표의 %s 는 통과하고 같은 객체를 그대로 돌려준다', (cmd) => {
     const msg = request({ cmd, args: cmd === 'bit.input' ? { payload: '{"items":[]}' } : {} })
