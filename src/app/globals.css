@@ -504,10 +504,152 @@ body {
   }
 }
 
-/* 매출 요약 칸 바탕 강조: 칸이 250ms 동안 이 이름을 붙였다 뗀다(RevenueSummary). 움직임을 켠 기기에서만 보인다 */
+/* 로그인 숫자 슬라이드쇼 움직임 (login-numbers REQ-9805 AC-9805.3, design.md '움직임'). 값은 승인 시안 docs/mockups/login-numbers/index.html 그대로다.
+   부품(components/auth/numbers)은 ln-* 이름과 값(--h 막대 높이·--w 폭·--p 도넛 조각·--a 칸 진하기·--d 지연)만 붙이고 움직임은 이 CSS가 한다.
+   지금 장은 ln-on, 그래프 시작은 ln-go, 나가는 장은 ln-out이다. 아래 모션 줄이기 전역 끄기가 모두 끈다(여기는 !important를 쓰지 않는다).
+   layer 밖 선택자는 늘리지 않으려고 transition 규칙은 이 components layer에, 끝 점 깜빡임(animation·@keyframes)은 아래 움직임을 켠 기기 블록에 둔다 */
+@layer components {
+  /* 장이 바뀔 때: 오른쪽 28px·투명 → 제자리. 나가는 장은 왼쪽 28px로 빠지고, 그 움직임이 끝난 뒤 숨는다 */
+  .ln-slide {
+    opacity: 0;
+    translate: 28px 0;
+    visibility: hidden;
+    transition: opacity 450ms ease, translate 600ms cubic-bezier(.2, .7, .2, 1), visibility 0s linear 600ms;
+  }
+
+  .ln-slide.ln-on {
+    opacity: 1;
+    translate: 0;
+    visibility: visible;
+    transition: opacity 450ms ease 100ms, translate 600ms cubic-bezier(.2, .7, .2, 1) 100ms, visibility 0s;
+  }
+
+  .ln-slide.ln-out {
+    translate: -28px 0;
+  }
+
+  /* 1장 선 그래프: 왼쪽부터 펼친 뒤 끝 점과 글이 나타난다 */
+  .ln-line {
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path 1.5s cubic-bezier(.45, .05, .25, 1) .25s;
+  }
+
+  .ln-go .ln-line {
+    clip-path: inset(0 -2% 0 0);
+  }
+
+  .ln-dot {
+    opacity: 0;
+    scale: .4;
+    transition: opacity 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s, scale 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s;
+  }
+
+  .ln-go .ln-dot {
+    opacity: 1;
+    scale: 1;
+  }
+
+  /* 끝 점 둘레 고리(깜빡임은 아래 움직임을 켠 기기 블록) */
+  .ln-dot::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    opacity: 0;
+  }
+
+  .ln-tip {
+    opacity: 0;
+    transition: opacity 300ms 1.9s;
+  }
+
+  .ln-go .ln-tip {
+    opacity: 1;
+  }
+
+  /* 2·3장 막대 높이와 위 값 글 */
+  .ln-bar {
+    height: 0;
+    transition: height 800ms cubic-bezier(.2, .7, .2, 1) var(--d);
+  }
+
+  .ln-go .ln-bar {
+    height: var(--h);
+  }
+
+  .ln-val {
+    opacity: 0;
+    transition: opacity 300ms calc(var(--d) + .6s);
+  }
+
+  .ln-go .ln-val {
+    opacity: 1;
+  }
+
+  /* 3장 비율 띠·6장 가로 막대 폭 */
+  .ln-fill {
+    width: 0;
+    transition: width 800ms cubic-bezier(.2, .7, .2, 1) var(--d);
+  }
+
+  .ln-go .ln-fill {
+    width: var(--w);
+  }
+
+  /* 4장 도넛 조각(둘레 100) */
+  .ln-seg {
+    stroke-dasharray: 0 100;
+    transition: stroke-dasharray 700ms cubic-bezier(.3, .6, .3, 1) var(--d);
+  }
+
+  .ln-go .ln-seg {
+    stroke-dasharray: var(--p) 100;
+  }
+
+  /* 5장 요일·시간 칸: 물결처럼 켜진다 */
+  .ln-cell {
+    opacity: 0;
+    scale: .6;
+    transition: opacity 350ms var(--d), scale 350ms var(--d);
+  }
+
+  .ln-go .ln-cell {
+    opacity: var(--a);
+    scale: 1;
+  }
+
+  /* 범례 줄·평균선 */
+  .ln-fade {
+    opacity: 0;
+    transition: opacity 350ms var(--d);
+  }
+
+  .ln-go .ln-fade {
+    opacity: 1;
+  }
+}
+
+/* 움직임을 켠 기기에서만: 매출 요약 칸 바탕 강조(칸이 250ms 동안 이 이름을 붙였다 뗀다, RevenueSummary)와
+   로그인 숫자 슬라이드쇼 1장 끝 점 깜빡임(login-numbers AC-9805.3) */
 @media (prefers-reduced-motion: no-preference) {
   .st-flash {
     background-color: var(--accent-soft);
+  }
+
+  .ln-go .ln-dot::after {
+    animation: ln-pulse 1.8s ease-out 2.1s infinite;
+  }
+
+  @keyframes ln-pulse {
+    0% {
+      opacity: .6;
+      transform: scale(.6);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1.8);
+    }
   }
 }
 

@@ -49,10 +49,11 @@ const declsOf = (text: string, selector: string): Record<string, string> => {
 }
 
 // 비트 읽는 표시 둘 (bit-dashboard AC-601.17, design.md '결정'): 사용자 결정으로 이 둘만 @keyframes를 쓴다. 값은 시안 docs/mockups/bit-dashboard/css_extra.css.
-// first90(design.md 5-3, AC-4417.1·AC-4417.3)이 통계 화면 움직임 키프레임 셋(st-donut·st-rise·st-in)을 더했다. 그 밖의 키프레임은 없다
-describe('AC-601.17·AC-4417.1: 움직이는 것은 비트 읽는 표시 둘과 통계 화면 움직임뿐이다', () => {
-  it('AC-601.17·AC-4417.1·AC-4417.3: @keyframes는 정확히 bit-read-bar·bit-read-spin과 통계 화면 셋(st-donut·st-rise·st-in)이다', () => {
-    expect([...css().matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])).toEqual(['bit-read-bar', 'bit-read-spin', 'st-donut', 'st-rise', 'st-in'])
+// first90(design.md 5-3, AC-4417.1·AC-4417.3)이 통계 화면 움직임 키프레임 셋(st-donut·st-rise·st-in)을 더했다.
+// login-numbers(design.md '움직임', AC-9805.3)가 로그인 숫자 슬라이드쇼 끝 점 깜빡임(ln-pulse) 하나를 더했다. 그 밖의 키프레임은 없다
+describe('AC-601.17·AC-4417.1·AC-9805.3: 움직이는 것은 비트 읽는 표시 둘과 통계 화면 움직임, 로그인 숫자 슬라이드쇼뿐이다', () => {
+  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3: @keyframes는 정확히 bit-read-bar·bit-read-spin과 통계 화면 셋(st-donut·st-rise·st-in), 끝 점 깜빡임(ln-pulse)이다', () => {
+    expect([...css().matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1])).toEqual(['bit-read-bar', 'bit-read-spin', 'st-donut', 'st-rise', 'st-in', 'ln-pulse'])
   })
 
   // animation 선언 찾기: (속성, 값). 접두사 붙은 것도 같은 선언이다(landing/rules.test.ts의 BANNED_PROP과 같다)
@@ -67,7 +68,7 @@ describe('AC-601.17·AC-4417.1: 움직이는 것은 비트 읽는 표시 둘과 
     expect(props('.a { color: var(--ink); }')).toEqual([])
   })
 
-  it('AC-601.17·AC-4417.1·AC-4417.3: animation 선언은 두 표시의 것과 통계 화면 셋(도넛·빗금 막대·꼬리표)과 모션 줄이기 전체 끄기뿐이고, animation-* 낱개 선언이 없다', () => {
+  it('AC-601.17·AC-4417.1·AC-4417.3·AC-9805.3: animation 선언은 두 표시의 것과 통계 화면 셋(도넛·빗금 막대·꼬리표), 끝 점 깜빡임과 모션 줄이기 전체 끄기뿐이고, animation-* 낱개 선언이 없다', () => {
     const found = [...css().matchAll(ANIMATION_DECL)].map((m) => `${m[1]}: ${m[2].trim().replace(/\s+/g, ' ')}`)
     expect(found).toEqual([
       'animation: bit-read-bar 1.6s ease-in-out infinite',
@@ -75,6 +76,7 @@ describe('AC-601.17·AC-4417.1: 움직이는 것은 비트 읽는 표시 둘과 
       'animation: st-donut var(--st-t-first) ease-out',
       'animation: st-rise var(--st-t-toggle) ease-out',
       'animation: st-in var(--st-t-toggle) ease-out',
+      'animation: ln-pulse 1.8s ease-out 2.1s infinite',
       'animation: none !important',
     ])
   })
@@ -128,8 +130,32 @@ describe('AC-601.17·AC-4417.1: 움직이는 것은 비트 읽는 표시 둘과 
 // ── 통계 화면 움직임 (first90 REQ-4417, design.md 5-3·5-2, UI_GUIDE '통계 화면(first90)'). 움직임은 CSS만 한다 — 차트 부품은 이 이름을 붙이기만 한다.
 // 시간은 :root 토큰(--st-t-toggle 200ms · --st-t-period 300ms · --st-t-first 450ms, theme.test.ts가 값을 본다)을 가리킨다
 const ST_MOTION_RULES = ['.st-donut .seg', '.st-move-period', '.st-move-heat', '.st-move-toggle', '.st-rise', '.st-tag-in']
-// 바탕 강조(.st-flash)는 움직임을 켠 기기에서만 있다
-const noPreferenceBlocks = () => [...css().matchAll(/@media\s*\(\s*prefers-reduced-motion:\s*no-preference\s*\)\s*\{([\s\S]*?\})\s*\}/g)].map((m) => m[1])
+// 블록 안의 바로 아래 규칙들: [머리(선택자·@규칙), 몸통]. 중괄호 짝을 맞춘다(@keyframes처럼 안에 블록이 있어도 하나로 센다)
+const topRules = (body: string): Array<[string, string]> => {
+  const out: Array<[string, string]> = []
+  let depth = 0
+  let start = 0
+  let head = ''
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '{') {
+      if (depth === 0) {
+        head = body.slice(start, i).trim().replace(/\s+/g, ' ')
+        start = i + 1
+      }
+      depth++
+    } else if (body[i] === '}') {
+      depth--
+      if (depth === 0) {
+        out.push([head, body.slice(start, i)])
+        start = i + 1
+      }
+    } else if (body[i] === ';' && depth === 0) start = i + 1
+  }
+  return out
+}
+// 바탕 강조(.st-flash)와 로그인 숫자 슬라이드쇼의 끝 점 깜빡임(ln-pulse, AC-9805.3)은 움직임을 켠 기기에서만 있다
+const NO_PREFERENCE = '@media (prefers-reduced-motion: no-preference)'
+const noPreferenceBlocks = () => topRules(css()).filter(([head]) => head === NO_PREFERENCE).map(([, body]) => body)
 
 describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 이름(st-*)은 globals.css의 CSS만으로 움직인다', () => {
   it('AC-4417.1: 도넛 조각(.st-donut .seg)은 붙을 때 한 번 450ms 그려진다 — stroke-dasharray 0 → 제 길이(둘레 100), 되풀이·채움(fill-mode) 없음', () => {
@@ -164,13 +190,16 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
     expect(css().replace(/\s+/g, ' ')).toContain('@keyframes st-in { from { opacity: 0; } to { opacity: 1; } }')
   })
 
-  it('AC-4417.3·AC-4417.4: 매출 요약 칸 바탕 강조(.st-flash)는 옅은 파랑(--accent-soft)이고, 움직임을 켠 기기(no-preference) 블록 하나 안에만 있다', () => {
+  it('AC-4417.3·AC-4417.4·AC-9805.3: 매출 요약 칸 바탕 강조(.st-flash)는 옅은 파랑(--accent-soft)이고, 움직임을 켠 기기(no-preference) 블록 하나 안에만 있다', () => {
     const blocks = noPreferenceBlocks()
     expect(blocks).toHaveLength(1)
     expect(declsOf(blocks[0]!, '.st-flash')).toEqual({ 'background-color': 'var(--accent-soft)' })
-    // 블록 안에는 .st-flash 하나뿐이고, 블록 밖에는 .st-flash 규칙이 없다
-    expect([...blocks[0]!.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim())).toEqual(['.st-flash'])
-    const outside = css().replace(/@media\s*\(\s*prefers-reduced-motion:\s*no-preference\s*\)\s*\{[\s\S]*?\}\s*\}/g, '')
+    // 블록 안에는 .st-flash와 로그인 숫자 슬라이드쇼 끝 점 깜빡임 둘(규칙·@keyframes, AC-9805.3)뿐이고, 블록 밖에는 .st-flash 규칙이 없다
+    expect(topRules(blocks[0]!).map(([head]) => head)).toEqual(['.st-flash', '.ln-go .ln-dot::after', '@keyframes ln-pulse'])
+    const outside = topRules(css())
+      .filter(([head]) => head !== NO_PREFERENCE)
+      .map(([head, body]) => `${head}{${body}}`)
+      .join('\n')
     expect(outside).not.toContain('.st-flash')
   })
 
@@ -189,6 +218,104 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
   it('AC-4417.4: 통계 화면 움직임 이름은 정한 일곱(st-move-period·st-move-heat·st-move-toggle·st-donut·st-rise·st-tag-in·st-flash)뿐이다', () => {
     const names = new Set([...css().matchAll(/\.(st-[\w-]+)/g)].map((m) => m[1]))
     expect([...names].sort()).toEqual(['st-donut', 'st-flash', 'st-move-heat', 'st-move-period', 'st-move-toggle', 'st-rise', 'st-tag-in'])
+  })
+})
+
+// ── 로그인 숫자 슬라이드쇼 움직임 (login-numbers REQ-9805 AC-9805.3, design.md '움직임'). 값은 승인 시안 docs/mockups/login-numbers/index.html 그대로다.
+// 부품은 ln-* 이름과 값(--h·--w·--p·--a·--d)만 붙이고 움직임은 이 CSS가 한다. 지금 장(ln-on)에 ln-go가 붙으면 그래프가 끝 모습으로 간다.
+// 자리: layer 밖 선택자 목록과 'layer 안에는 @keyframes·animation 없음'(theme.test AC-202.4)을 그대로 두려고,
+// transition 규칙은 @layer components 한 블록에, 끝 점 깜빡임(animation·@keyframes ln-pulse)은 움직임을 켠 기기(no-preference) 블록에 둔다
+const BEZIER = 'cubic-bezier(.2, .7, .2, 1)'
+const LN_RULES: Array<[string, Record<string, string>]> = [
+  // 장이 바뀔 때: 오른쪽 28px·투명 → 제자리(ln-on), 나가는 장은 왼쪽 28px(ln-out). 숨김(visibility)은 나가는 움직임이 끝난 뒤
+  ['.ln-slide', { opacity: '0', translate: '28px 0', visibility: 'hidden', transition: `opacity 450ms ease, translate 600ms ${BEZIER}, visibility 0s linear 600ms` }],
+  ['.ln-slide.ln-on', { opacity: '1', translate: '0', visibility: 'visible', transition: `opacity 450ms ease 100ms, translate 600ms ${BEZIER} 100ms, visibility 0s` }],
+  ['.ln-slide.ln-out', { translate: '-28px 0' }],
+  // 1장 선 그래프: 왼쪽부터 펼치기(clip-path) 1.5s, 지연 .25s → 끝 점(1.7s 뒤)·글(1.9s 뒤)
+  ['.ln-line', { 'clip-path': 'inset(0 100% 0 0)', transition: 'clip-path 1.5s cubic-bezier(.45, .05, .25, 1) .25s' }],
+  ['.ln-go .ln-line', { 'clip-path': 'inset(0 -2% 0 0)' }],
+  ['.ln-dot', { opacity: '0', scale: '.4', transition: 'opacity 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s, scale 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s' }],
+  ['.ln-go .ln-dot', { opacity: '1', scale: '1' }],
+  ['.ln-dot::after', { content: "''", position: 'absolute', inset: '-6px', border: '2px solid var(--accent)', 'border-radius': '50%', opacity: '0' }],
+  ['.ln-tip', { opacity: '0', transition: 'opacity 300ms 1.9s' }],
+  ['.ln-go .ln-tip', { opacity: '1' }],
+  // 2·3장 막대 높이(--h)와 위 값 글, 3·6장 비율 띠·가로 막대 폭(--w), 4장 도넛 조각(--p), 5장 칸 켜짐(--a), 범례 줄·평균선 나타남. 지연은 --d
+  ['.ln-bar', { height: '0', transition: `height 800ms ${BEZIER} var(--d)` }],
+  ['.ln-go .ln-bar', { height: 'var(--h)' }],
+  ['.ln-val', { opacity: '0', transition: 'opacity 300ms calc(var(--d) + .6s)' }],
+  ['.ln-go .ln-val', { opacity: '1' }],
+  ['.ln-fill', { width: '0', transition: `width 800ms ${BEZIER} var(--d)` }],
+  ['.ln-go .ln-fill', { width: 'var(--w)' }],
+  ['.ln-seg', { 'stroke-dasharray': '0 100', transition: 'stroke-dasharray 700ms cubic-bezier(.3, .6, .3, 1) var(--d)' }],
+  ['.ln-go .ln-seg', { 'stroke-dasharray': 'var(--p) 100' }],
+  ['.ln-cell', { opacity: '0', scale: '.6', transition: 'opacity 350ms var(--d), scale 350ms var(--d)' }],
+  ['.ln-go .ln-cell', { opacity: 'var(--a)', scale: '1' }],
+  ['.ln-fade', { opacity: '0', transition: 'opacity 350ms var(--d)' }],
+  ['.ln-go .ln-fade', { opacity: '1' }],
+]
+const LN_PULSE_RULE = '.ln-go .ln-dot::after'
+const LN_PULSE = 'ln-pulse 1.8s ease-out 2.1s infinite'
+// 선언 '속성: 값'(값의 공백은 하나로)
+const declsIn = (body: string): Record<string, string> =>
+  Object.fromEntries(
+    body
+      .split(';')
+      .map((decl) => decl.trim())
+      .filter(Boolean)
+      .map((decl) => {
+        const colon = decl.indexOf(':')
+        return [decl.slice(0, colon).trim(), decl.slice(colon + 1).trim().replace(/\s+/g, ' ')]
+      }),
+  )
+// 파일 안 모든 규칙(블록 안 블록까지)과 그 규칙을 감싼 @머리들
+type Placed = { head: string; body: string; at: string[] }
+const allRules = (body: string, at: string[] = []): Placed[] =>
+  topRules(body).flatMap(([head, inner]) => (head.startsWith('@') ? [{ head, body: inner, at }, ...allRules(inner, [...at, head])] : [{ head, body: inner, at }]))
+const lnRules = () => allRules(css()).filter((r) => /\.ln-/.test(r.head))
+
+describe('AC-9805.3: 로그인 숫자 슬라이드쇼 움직임(ln-*)은 globals.css의 CSS만으로 움직인다', () => {
+  it('AC-9805.3: ln-* 규칙은 들어오기·선 펼치기·끝 점·막대 높이·가로 막대 폭·도넛 조각·칸 켜짐·나타남의 transition과 끝 점 깜빡임뿐이고, 값은 시안 그대로다', () => {
+    expect(lnRules().map((r) => r.head)).toEqual([...LN_RULES.map(([selector]) => selector), LN_PULSE_RULE])
+    for (const [selector, decls] of LN_RULES) {
+      const found = lnRules().filter((r) => r.head === selector)
+      expect(found, selector).toHaveLength(1)
+      expect(declsIn(found[0]!.body), selector).toEqual(decls)
+    }
+  })
+
+  it('AC-9805.3: 끝 점 깜빡임은 @keyframes ln-pulse 하나(0% 60%·0.6배 → 100% 0·1.8배)이고, 지금 장(ln-go)의 끝 점에만 2.1s 뒤부터 1.8s마다 되풀이한다', () => {
+    expect(css().replace(/\s+/g, ' ')).toContain('@keyframes ln-pulse { 0% { opacity: .6; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.8); } }')
+    const pulse = lnRules().filter((r) => r.head === LN_PULSE_RULE)
+    expect(pulse).toHaveLength(1)
+    expect(declsIn(pulse[0]!.body)).toEqual({ animation: LN_PULSE })
+  })
+
+  it('AC-9805.3: transition 규칙은 @layer components 한 블록 안에, 끝 점 깜빡임(규칙·@keyframes)은 움직임을 켠 기기(no-preference) 블록 안에 있다', () => {
+    const transitions = lnRules().filter((r) => r.head !== LN_PULSE_RULE)
+    expect(new Set(transitions.map((r) => r.at.join(' > ')))).toEqual(new Set(['@layer components']))
+    expect(topRules(css()).filter(([head]) => head === '@layer components')).toHaveLength(1)
+    expect(lnRules().find((r) => r.head === LN_PULSE_RULE)?.at).toEqual([NO_PREFERENCE])
+    expect(allRules(css()).find((r) => r.head === '@keyframes ln-pulse')?.at).toEqual([NO_PREFERENCE])
+    // components 블록에는 ln-* 규칙만 있다
+    const components = topRules(css()).find(([head]) => head === '@layer components')?.[1] ?? ''
+    expect(topRules(components).map(([head]) => head)).toEqual(LN_RULES.map(([selector]) => selector))
+  })
+
+  it('AC-9805.3: ln-* 규칙에 !important가 없어 모션 줄이기 전역 끄기(animation·transition: none !important)가 모두 멈춘다', () => {
+    expect(motionBlock()).toMatch(/\*\s*,\s*\*::before\s*,\s*\*::after\s*\{\s*animation:\s*none\s*!important;\s*transition:\s*none\s*!important/)
+    expect(lnRules().length).toBeGreaterThan(0)
+    for (const rule of lnRules()) expect(rule.body, rule.head).not.toContain('!important')
+    const keyframes = allRules(css()).find((r) => r.head === '@keyframes ln-pulse')
+    expect(keyframes?.body).not.toContain('!important')
+  })
+
+  it('AC-9805.3: ln-* 이름은 정한 열셋(장 넷·그래프 아홉)뿐이고, 값은 --h·--w·--p·--a·--d만 받는다', () => {
+    const names = new Set([...css().matchAll(/\.(ln-[\w-]+)/g)].map((m) => m[1]))
+    expect([...names].sort()).toEqual(
+      ['ln-slide', 'ln-on', 'ln-out', 'ln-go', 'ln-line', 'ln-dot', 'ln-tip', 'ln-bar', 'ln-val', 'ln-fill', 'ln-seg', 'ln-cell', 'ln-fade'].sort(),
+    )
+    const vars = new Set(lnRules().flatMap((r) => [...r.body.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1])))
+    expect([...vars].sort()).toEqual(['--a', '--accent', '--d', '--h', '--p', '--w'])
   })
 })
 
