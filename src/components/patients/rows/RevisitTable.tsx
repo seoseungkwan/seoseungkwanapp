@@ -39,7 +39,7 @@ const WIDTH: Record<RevisitColumn, string> = {
 const PLACEHOLDER: Partial<Record<RevisitColumn, string>> = { 주민등록번호: '예: 900101-1******', 예약시간: '시간 미정' }
 const CELL_MAX = 100
 
-const TABLE_WRAP = `${ds.table.wrap} mt-3`
+const TABLE_WRAP = `${ds.table.wrap} relative mt-3`
 const TABLE = 'w-full min-w-270 table-fixed border-collapse text-small'
 const TH = 'h-9 whitespace-nowrap border-b border-line px-1.5 text-left font-medium text-muted first:pl-0'
 const TD = 'whitespace-nowrap border-b border-line p-1.5 align-middle first:pl-0'

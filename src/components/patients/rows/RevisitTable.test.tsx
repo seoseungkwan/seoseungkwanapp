@@ -75,6 +75,8 @@ describe('RevisitTable 칸 머리·글 칸 (AC-9604.6·AC-9605.1)', () => {
     expect(widths.some((c) => /\bw-24\b/.test(c))).toBe(true)
     expect(widths.some((c) => /\bw-36\b/.test(c))).toBe(true)
     expect(table.parentElement!.className).toMatch(/\boverflow-x-auto\b/)
+    // 칸 안 sr-only 이름표(absolute)가 감싸개 밖 페이지를 넓히지 않게 감싸개가 기준 상자다
+    expect(table.parentElement!.className).toMatch(/\brelative\b/)
     expect(t.container.querySelector('[class*="max-md:hidden"]')).toBeNull()
   })
 
