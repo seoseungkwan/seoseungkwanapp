@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 시안 · 숫자로 보는 우리 의원</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<!--
+  시안: 지금 로그인 화면(왼쪽 그대로) + 오른쪽 '대시보드 미리보기'를 '숫자로 보는 우리 의원' 슬라이드쇼로 바꿈. PC 1024px 이상.
+  숫자는 모두 예시(가상). 색·글자 크기는 앱 토큰(globals.css) 그대로.
+  ?s=1~6    → 그 장(슬라이드) 끝 모습만, 넘어가지 않음(사진용)
+  ?play=1~6 → 그 장부터 재생
+  (없음)    → 1장부터 6.5초마다 다음 장, 끝나면 1장으로 돌아감. 마우스를 올리면 멈춤, [멈추기]·[‹][›]·위 칸으로 고름
+-->
+<style>
+:root{
+  --canvas:#F7F8FA; --surface:#FFFFFF; --line:#E5E7EB; --line-strong:#D1D5DB; --faint:#9CA3AF; --muted:#6B7280;
+  --ink-2:#374151; --ink:#111827; --accent:#2563EB; --accent-strong:#1D4ED8; --accent-soft:#EAF1FE;
+  --positive:#15803D; --positive-soft:#ECF7EF; --negative:#C2410C; --negative-soft:#FDF0EA;
+  --chart-1:#DBE7FD; --chart-2:#B4CDFA; --chart-3:#8DB0F4; --chart-4:#2563EB; --chart-5:#1D4ED8;
+  --cat-1:#2563EB; --cat-2:#0F766E; --cat-3:#B45309; --cat-4:#6D28D9; --cat-5:#6B7280;
+  --r:4px; --rf:8px;
+  --font:'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--font);color:var(--ink);background:var(--surface);-webkit-font-smoothing:antialiased;font-size:14px;line-height:22px}
+button{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+
+/* ── 틀: 지금 로그인과 같음(1024 이상 반반, 왼쪽 400 칸) ── */
+.page{min-height:100dvh}
+.left-inner{margin:0 auto;display:flex;min-height:100dvh;flex-direction:column;padding:0 16px}
+header{display:flex;align-items:center;height:56px}
+.logo{display:inline-flex;height:44px;min-width:44px;align-items:center}
+main{padding:32px 0}
+.tagline{font-size:12px;line-height:16px;color:var(--muted);display:none;margin:0}
+aside{display:none}
+@media (min-width:1024px){
+  .page{display:grid;grid-template-columns:1fr 1fr}
+  .left-inner{max-width:400px;padding:32px 0}
+  header{height:auto}
+  main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0}
+  .tagline{display:block}
+  aside{display:flex;align-items:center;justify-content:center;background:var(--canvas);border-left:1px solid var(--line);padding:32px 24px}
+}
+
+/* ── 왼쪽(지금 LoginCard 그대로) ── */
+h1{margin:0;font-size:28px;line-height:36px;font-weight:600}
+.desc{margin:8px 0 0;color:var(--ink-2)}
+.g-btn{margin-top:24px;width:100%;height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line-strong);background:var(--surface);border-radius:var(--r);font-size:14px;font-weight:600;cursor:pointer}
+.g-btn:hover{background:var(--canvas)}
+.note{margin-top:24px;padding-top:24px;border-top:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.note p{margin:0;font-size:13px;line-height:20px}
+.note .t{font-weight:600}
+.note .d{color:var(--muted)}
+.approve{margin:16px 0 0;font-size:13px;line-height:20px;color:var(--muted)}
+
+/* ── 오른쪽: 숫자로 보는 우리 의원 ── */
+.wrap{width:100%;max-width:560px;display:flex;flex-direction:column;gap:16px}
+.intro{margin:0;max-width:480px;font-size:13px;line-height:20px;color:var(--ink-2)}
+.show{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.show-h{height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;border-bottom:1px solid var(--line)}
+.show-h .t{display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;font-weight:600;min-width:0;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px;border-radius:999px;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.chip.acc{background:var(--accent-soft);color:var(--accent-strong)}
+.chip.up{background:var(--positive-soft);color:var(--positive)}
+.chip.down{background:var(--negative-soft);color:var(--negative)}
+
+.segs{display:flex;gap:4px;padding:10px 16px 0}
+.seg{all:unset;cursor:pointer;flex:1;height:14px;display:flex;align-items:center}
+.seg:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:2px}
+.seg i{display:block;width:100%;height:3px;border-radius:999px;background:var(--line);overflow:hidden;position:relative}
+.seg i b{position:absolute;inset:0 auto 0 0;width:0;background:var(--accent);border-radius:999px}
+.seg.done i b{width:100%;background:var(--chart-3)}
+
+.view{position:relative;height:376px}
+.slide{position:absolute;inset:0;padding:10px 16px 12px;display:flex;flex-direction:column;gap:14px;opacity:0;visibility:hidden;transform:translateX(28px);transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1),visibility 0s linear .6s}
+.slide.on{opacity:1;visibility:visible;transform:none;transition:opacity .45s ease .1s,transform .6s cubic-bezier(.2,.7,.2,1) .1s,visibility 0s}
+.slide.out{transform:translateX(-28px)}
+.sh .eb{margin:0;font-size:12px;line-height:16px;color:var(--muted)}
+.sh .st{margin:2px 0 0;font-size:14px;line-height:22px;font-weight:600;color:var(--ink-2)}
+.big{display:flex;align-items:baseline;gap:6px;margin-top:2px;flex-wrap:wrap}
+.big b{font-size:32px;line-height:40px;font-weight:700;letter-spacing:-0.02em}
+.big .u{font-size:15px;font-weight:600;color:var(--ink-2)}
+.big .chip{align-self:center;margin-left:4px}
+.sh .cmp{margin:2px 0 0;font-size:13px;line-height:20px;color:var(--muted)}
+.duo{display:flex;gap:24px;margin-top:4px}
+.duo .k{display:block;font-size:12px;line-height:16px;color:var(--muted)}
+.duo .v{display:flex;align-items:baseline;gap:4px}
+.duo .v b{font-size:28px;line-height:36px;font-weight:700;letter-spacing:-0.02em}
+.duo .v .u{font-size:14px;font-weight:600;color:var(--ink-2)}
+.duo .v .chip{align-self:center;margin-left:4px}
+.chart{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+.static .slide, .static .slide *, .static .slide *::after{transition:none!important;animation:none!important}
+
+/* 1장: 선 그래프 */
+.lc{flex:1;display:flex;flex-direction:column;min-height:0}
+.plot{position:relative;flex:1;margin-left:40px}
+.gl{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
+.gl span{position:absolute;right:calc(100% + 8px);top:-8px;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;clip-path:inset(0 100% 0 0);transition:clip-path 1.5s cubic-bezier(.45,.05,.25,1) .25s}
+.go .plot svg{clip-path:inset(0 -2% 0 0)}
+.plot .ln{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.dot{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:999px;background:var(--accent);border:2px solid #fff;box-shadow:0 0 0 1px var(--accent);opacity:0;transform:scale(.4);transition:all .35s cubic-bezier(.3,1.6,.5,1) 1.7s}
+.go .dot{opacity:1;transform:none}
+.dot::after{content:"";position:absolute;inset:-6px;border-radius:999px;border:2px solid var(--accent);opacity:0}
+.go .dot::after{animation:pulse 1.8s ease-out 2.1s infinite}
+@keyframes pulse{0%{opacity:.6;transform:scale(.6)}100%{opacity:0;transform:scale(1.8)}}
+.tip{position:absolute;transform:translate(-100%,-150%);background:var(--ink);color:#fff;font-size:12px;line-height:16px;font-weight:600;padding:4px 8px;border-radius:var(--r);white-space:nowrap;opacity:0;transition:opacity .3s 1.9s}
+.go .tip{opacity:1}
+.xl{display:flex;justify-content:space-between;margin:8px 0 0 40px;font-size:11px;line-height:16px;color:var(--faint)}
+.xl span:last-child{color:var(--accent);font-weight:700}
+
+/* 막대(2·3장) */
+.cols{flex:1;display:flex;align-items:flex-end;gap:14px;padding:0 4px;border-bottom:1px solid var(--line-strong);min-height:0}
+.col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0}
+.col .tv{font-size:11px;line-height:14px;color:var(--muted);opacity:0;transition:opacity .3s calc(var(--d) + .6s);white-space:nowrap}
+.col.now .tv{color:var(--ink);font-weight:700}
+.go .col .tv{opacity:1}
+.stk{width:100%;max-width:40px;height:0;display:flex;flex-direction:column;border-radius:3px 3px 0 0;overflow:hidden;transition:height .8s cubic-bezier(.2,.7,.2,1) var(--d)}
+.go .stk{height:var(--h)}
+.stk .nw{background:var(--accent);flex:none}
+.stk .rt{background:var(--chart-3);flex:1}
+.stk.rev{background:var(--chart-2)}
+.col.now .stk.rev{background:var(--accent)}
+.cl{display:flex;gap:14px;padding:6px 4px 0}
+.cl span{flex:1;text-align:center;font-size:11px;line-height:16px;color:var(--faint)}
+.cl span.now{color:var(--accent);font-weight:700}
+.legend{display:flex;gap:12px;font-size:12px;line-height:16px;color:var(--muted);margin-bottom:8px}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:0}
+.split{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.split .sb{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--line)}
+.split .sb i{display:block;width:0;transition:width .9s cubic-bezier(.2,.7,.2,1) 1.1s}
+.go .split .sb i{width:var(--w)}
+.split .sl{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:var(--muted)}
+.split .sl b{color:var(--ink);font-weight:600;margin-left:4px}
+
+/* 4장: 도넛 */
+.dn{flex:1;display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;align-items:center}
+.ring{position:relative;width:180px;height:180px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:18}
+.ring .bg{stroke:var(--canvas)}
+.ring .sg{stroke-dasharray:0 100;transition:stroke-dasharray .7s cubic-bezier(.3,.6,.3,1) var(--d)}
+.go .ring .sg{stroke-dasharray:var(--p) 100}
+.ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .mid b{font-size:22px;line-height:28px;font-weight:700}
+.ring .mid span{font-size:12px;line-height:16px;color:var(--muted)}
+.lg{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lg div{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:20px;opacity:0;transform:translateX(8px);transition:all .35s var(--d)}
+.go .lg div{opacity:1;transform:none}
+.lg i{width:10px;height:10px;border-radius:2px}
+.lg .p{font-weight:700;text-align:right}
+.lg .c{color:var(--muted);font-size:12px;text-align:right;min-width:52px}
+
+/* 5장: 요일·시간 칸 */
+.hm{flex:1;display:grid;grid-template-columns:28px repeat(9,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:4px;min-height:0}
+.hm .hh{font-size:11px;line-height:16px;color:var(--faint);text-align:center;align-self:end}
+.hm .dd{font-size:12px;line-height:16px;color:var(--muted);align-self:center}
+.hm .c{border-radius:3px;background:var(--accent);opacity:0;transform:scale(.6);transition:opacity .35s var(--d),transform .35s var(--d);position:relative}
+.go .hm .c{opacity:var(--a);transform:none}
+.hm .c.off{background:repeating-linear-gradient(135deg,var(--line) 0 3px,transparent 3px 7px);border:1px solid var(--line)}
+.go .hm .c.off{opacity:1}
+.hm .c.max{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink);transition:opacity .35s var(--d),transform .35s var(--d),box-shadow .3s 1.2s}
+.hm-k{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:8px;font-size:11px;line-height:16px;color:var(--faint)}
+.hm-k i{display:inline-block;width:14px;height:10px;border-radius:2px;background:var(--accent)}
+
+/* 6장: 가로 막대 */
+.hb{flex:1;display:flex;flex-direction:column;justify-content:center}
+.hbi{display:flex;flex-direction:column;gap:12px;position:relative;padding-top:8px}
+.hb .row{display:grid;grid-template-columns:72px minmax(0,1fr) 44px;gap:12px;align-items:center;font-size:13px;line-height:20px}
+.hb .row .n{color:var(--ink-2)}
+.hb .row .tr{height:22px;border-radius:3px;background:var(--canvas);position:relative}
+.hb .row .tr i{position:absolute;inset:0 auto 0 0;width:0;border-radius:3px;background:var(--chart-3);transition:width .8s cubic-bezier(.2,.7,.2,1) var(--d)}
+.hb .row.top .tr i{background:var(--accent)}
+.go .hb .row .tr i{width:var(--w)}
+.hb .row .p{font-weight:700;text-align:right}
+.avg{position:absolute;top:2px;bottom:-6px;border-left:1.5px dashed var(--ink-2);opacity:0;transition:opacity .4s 1.3s}
+.go .avg{opacity:1}
+.avg span{position:absolute;top:-18px;left:0;transform:translateX(-50%);font-size:11px;line-height:16px;color:var(--ink-2);font-weight:600;white-space:nowrap}
+
+.show-f{height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 0 16px;border-top:1px solid var(--line)}
+.show-f .pg{font-size:12px;line-height:16px;color:var(--muted)}
+.show-f .pg b{color:var(--ink);font-weight:600;margin-left:6px}
+.nav{display:flex;gap:2px}
+.ib{all:unset;cursor:pointer;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--r);color:var(--ink-2)}
+.ib:hover{background:var(--canvas)}
+.ib[hidden]{display:none}
+.ib:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+@media (prefers-reduced-motion:reduce){
+  .slide,.slide *,.slide *::after{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div>
+    <div class="left-inner">
+      <header>
+        <a class="logo" href="#" aria-label="처음 화면으로 가기">
+          <svg aria-hidden="true" width="28" height="28" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg>
+        </a>
+      </header>
+      <main>
+        <section aria-labelledby="login-title">
+          <h1 id="login-title">로그인</h1>
+          <p class="desc">구글 계정으로 로그인해요. 처음이면 가입 신청으로 이어져요.</p>
+          <button type="button" class="g-btn">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.380 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.180l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.140.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+            <span>구글로 시작하기</span>
+          </button>
+          <div class="note">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-top:2px;flex:none"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <div>
+              <p class="t">환자 개인정보는 병원 PC 밖으로 나가지 않아요</p>
+              <p class="d">환자 파일은 이 브라우저 안에서만 읽고, 서버에는 집계 숫자만 저장해요.</p>
+            </div>
+          </div>
+          <p class="approve">처음 가입하면 관리자가 승인한 뒤부터 쓸 수 있어요.</p>
+        </section>
+      </main>
+      <p class="tagline">통증 의원 관리자를 위한 AI 업무 도구</p>
+    </div>
+  </div>
+
+  <aside aria-label="미리보기">
+    <div class="wrap">
+      <p class="intro">로그인하면 청구 사전점검과 우리 의원의 오늘 숫자를 한곳에서 이어서 봐요.</p>
+
+      <div class="show" id="show" role="region" aria-roledescription="슬라이드쇼" aria-label="숫자로 보는 우리 의원">
+        <div class="show-h">
+          <span class="t">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg>
+            숫자로 보는 우리 의원
+          </span>
+          <span class="chip acc">예시 숫자</span>
+        </div>
+        <div class="segs" id="segs"></div>
+
+        <div class="view" id="view" aria-live="off">
+
+          <!-- 1장: 내원 환자 -->
+          <section class="slide" aria-roledescription="장" aria-label="1 / 6 내원 환자">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 10월과 비교</p>
+              <p class="st">내원 환자</p>
+              <div class="big"><b class="num" data-to="1284">0</b><span class="u">명</span><span class="chip up">▲ 7.3%</span></div>
+              <p class="cmp">10월 1,197명보다 87명 더 왔어요</p>
+            </div>
+            <div class="chart"><div class="lc" id="lc"></div></div>
+          </section>
+
+          <!-- 2장: 신환·재진 -->
+          <section class="slide" aria-roledescription="장" aria-label="2 / 6 신환과 재진">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 10월과 비교</p>
+              <p class="st">신환과 재진</p>
+              <div class="duo">
+                <div><span class="k">신환</span><span class="v"><b class="num" data-to="96">0</b><span class="u">명</span><span class="chip down">▼ 4.0%</span></span></div>
+                <div><span class="k">재진</span><span class="v"><b class="num" data-to="1188">0</b><span class="u">명</span><span class="chip up">▲ 8.3%</span></span></div>
+              </div>
+            </div>
+            <div class="chart">
+              <div class="legend"><span><i style="background:var(--accent)"></i>신환</span><span><i style="background:var(--chart-3)"></i>재진</span></div>
+              <div class="cols" id="nr"></div>
+              <div class="cl" id="nr-l"></div>
+            </div>
+          </section>
+
+          <!-- 3장: 매출 -->
+          <section class="slide" aria-roledescription="장" aria-label="3 / 6 매출">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 10월과 비교</p>
+              <p class="st">매출</p>
+              <div class="big"><b class="num" data-to="8420">0</b><span class="u">만 원</span><span class="chip up">▲ 5.1%</span></div>
+              <p class="cmp">10월 8,011만 원보다 409만 원 늘었어요</p>
+            </div>
+            <div class="chart">
+              <div class="cols" id="rv"></div>
+              <div class="cl" id="rv-l"></div>
+              <div class="split">
+                <div class="sb"><i style="--w:70.5%;background:var(--accent)"></i><i style="--w:29.5%;background:var(--chart-3)"></i></div>
+                <div class="sl"><span>급여<b class="num">5,940만 원</b></span><span>비급여<b class="num">2,480만 원</b></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4장: 처방 비중 -->
+          <section class="slide" aria-roledescription="장" aria-label="4 / 6 처방 비중">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 처방 3,912건</p>
+              <p class="st">처방 비중</p>
+              <div class="big"><b class="num" data-to="41">0</b><span class="u">%</span><span class="chip acc">물리치료</span></div>
+              <p class="cmp">물리치료가 가장 많고, 주사는 10월보다 3%p 늘었어요</p>
+            </div>
+            <div class="chart"><div class="dn" id="dn"></div></div>
+          </section>
+
+          <!-- 5장: 붐비는 시간 -->
+          <section class="slide" aria-roledescription="장" aria-label="5 / 6 붐비는 시간">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 요일·시간별 평균</p>
+              <p class="st">붐비는 시간</p>
+              <div class="big"><b>월요일 오전 10시</b></div>
+              <p class="cmp">한 시간에 평균 14명이 와요</p>
+            </div>
+            <div class="chart">
+              <div class="hm" id="hm"></div>
+              <div class="hm-k"><span>적음</span><i style="opacity:.15"></i><i style="opacity:.45"></i><i style="opacity:.75"></i><i></i><span>많음</span></div>
+            </div>
+          </section>
+
+          <!-- 6장: 재방문 -->
+          <section class="slide" aria-roledescription="장" aria-label="6 / 6 재방문">
+            <div class="sh">
+              <p class="eb">2026년 11월 · 10월과 비교</p>
+              <p class="st">한 달 안에 다시 온 환자</p>
+              <div class="big"><b class="num" data-to="68">0</b><span class="u">%</span><span class="chip up">▲ 2.1%p</span></div>
+              <p class="cmp">도수치료 환자가 가장 많이 다시 와요</p>
+            </div>
+            <div class="chart"><div class="hb" id="hb"></div></div>
+          </section>
+        </div>
+
+        <div class="show-f">
+          <span class="pg num" id="pg">1 / 6<b>내원 환자</b></span>
+          <span class="nav">
+            <button type="button" class="ib" id="prev" aria-label="앞 장"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+            <button type="button" class="ib" id="pause" aria-label="멈추기"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path id="pause-ic" d="M9 6v12M15 6v12"/></svg></button>
+            <button type="button" class="ib" id="next" aria-label="다음 장"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+          </span>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s)
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+  const fmt = (n) => n.toLocaleString('ko-KR')
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const NAMES = ['내원 환자', '신환과 재진', '매출', '처방 비중', '붐비는 시간', '재방문']
+  const DUR = 6500
+
+  // ── 1장: 12달 내원 환자 선 그래프(예시) ──
+  const MONTHS = ['12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월']
+  const VISITS = [1052, 1018, 1096, 1143, 1121, 1160, 1102, 1165, 1140, 1188, 1197, 1284]
+  {
+    const lo = 900, hi = 1350, X = (i) => 1 + (i / (VISITS.length - 1)) * 98, Y = (v) => 96 - ((v - lo) / (hi - lo)) * 88
+    const pts = VISITS.map((v, i) => `${X(i).toFixed(2)},${Y(v).toFixed(2)}`)
+    const grid = [1000, 1150, 1300].map((g) => `<div class="gl" style="top:${Y(g)}%"><span class="num">${fmt(g)}</span></div>`).join('')
+    const last = VISITS.length - 1
+    $('#lc').innerHTML = `<div class="plot">${grid}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2563EB" stop-opacity=".22"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></linearGradient></defs>
+        <path d="M${pts[0]} L${pts.join(' L')} L${X(last)},100 L${X(0)},100 Z" fill="url(#ga)"/>
+        <path class="ln" d="M${pts.join(' L')}" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span class="dot" style="left:${X(last)}%;top:${Y(VISITS[last])}%"></span>
+      <span class="tip num" style="left:${X(last)}%;top:${Y(VISITS[last])}%">11월 ${fmt(VISITS[last])}명</span>
+    </div><div class="xl">${MONTHS.map((m) => `<span>${m}</span>`).join('')}</div>`
+  }
+
+  // ── 2장: 6달 신환·재진 쌓은 막대 ──
+  const M6 = ['6월', '7월', '8월', '9월', '10월', '11월']
+  const NEW = [88, 94, 91, 97, 100, 96], TOT = [1102, 1165, 1140, 1188, 1197, 1284]
+  $('#nr').innerHTML = TOT.map((t, i) => `<div class="col${i === 5 ? ' now' : ''}" style="--d:${i * 0.09}s"><span class="tv num">${fmt(t)}</span>
+    <div class="stk" style="--h:${(t / 1400) * 88}%"><i class="nw" style="height:${(NEW[i] / t) * 100}%"></i><i class="rt"></i></div></div>`).join('')
+  $('#nr-l').innerHTML = M6.map((m, i) => `<span class="${i === 5 ? 'now' : ''}">${m}</span>`).join('')
+
+  // ── 3장: 6달 매출 막대(만 원) ──
+  const REV = [7650, 7980, 7720, 8150, 8011, 8420]
+  $('#rv').innerHTML = REV.map((v, i) => `<div class="col${i === 5 ? ' now' : ''}" style="--d:${i * 0.09}s"><span class="tv num">${fmt(v)}</span>
+    <div class="stk rev" style="--h:${(v / 9000) * 88}%"></div></div>`).join('')
+  $('#rv-l').innerHTML = M6.map((m, i) => `<span class="${i === 5 ? 'now' : ''}">${m}</span>`).join('')
+
+  // ── 4장: 처방 비중 도넛 ──
+  const RX = [['물리치료', 41, 1604, 'var(--cat-1)'], ['주사', 24, 939, 'var(--cat-2)'], ['체외충격파', 15, 587, 'var(--cat-3)'], ['도수치료', 12, 469, 'var(--cat-4)'], ['기타', 8, 313, 'var(--cat-5)']]
+  {
+    let acc = 0
+    const segs = RX.map(([, p, , c], i) => { const s = `<circle class="sg" cx="60" cy="60" r="48" pathLength="100" style="stroke:${c};stroke-dashoffset:${-acc};--p:${p - 0.6};--d:${0.15 + i * 0.22}s"/>`; acc += p; return s }).join('')
+    $('#dn').innerHTML = `<div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="bg" cx="60" cy="60" r="48"/>${segs}</svg>
+      <div class="mid"><b class="num" data-to="3912">0</b><span>처방 건수</span></div></div>
+      <div class="lg">${RX.map(([n, p, c, col], i) => `<div style="--d:${0.3 + i * 0.12}s"><i style="background:${col}"></i><span>${n}</span><span class="p num">${p}%</span><span class="c num">${fmt(c)}건</span></div>`).join('')}</div>`
+  }
+
+  // ── 5장: 요일 × 시간 붐빔 ──
+  {
+    const H = [9, 10, 11, 12, 13, 14, 15, 16, 17], D = ['월', '화', '수', '목', '금', '토']
+    const base = [10, 14, 12, 7, 3, 9, 10, 9, 7], k = [1, 0.86, 0.8, 0.83, 0.9, 0.95]
+    let html = '<span></span>' + H.map((h) => `<span class="hh num">${h}시</span>`).join('')
+    D.forEach((d, r) => {
+      html += `<span class="dd">${d}</span>`
+      H.forEach((h, c) => {
+        const delay = (c * 0.06 + r * 0.04).toFixed(2)
+        if (d === '토' && h >= 13) { html += `<span class="c off" style="--d:${delay}s" title="휴진"></span>`; return }
+        const v = base[c] * k[r], a = (0.12 + (v / 14) * 0.88).toFixed(2), isMax = r === 0 && h === 10
+        html += `<span class="c${isMax ? ' max' : ''}" style="--a:${a};--d:${delay}s"></span>`
+      })
+    })
+    $('#hm').innerHTML = html
+  }
+
+  // ── 6장: 처방 묶음별 재방문 ──
+  const RB = [['도수치료', 81], ['물리치료', 72], ['주사', 64], ['체외충격파', 58]]
+  $('#hb').innerHTML = '<div class="hbi" id="hbi">' + RB.map(([n, p], i) => `<div class="row${i === 0 ? ' top' : ''}"><span class="n">${n}</span><span class="tr"><i style="--w:${p}%;--d:${0.15 + i * 0.12}s"></i></span><span class="p num">${p}%</span></div>`).join('')
+    + `<div class="avg" id="avg"><span>의원 평균 68%</span></div></div>`
+  // 평균선 위치: 막대 칸(.tr)의 68% 지점
+  function placeAvg() { const tr = $('#hb .tr'), hb = $('#hbi'); if (!tr) return; const a = tr.getBoundingClientRect(), b = hb.getBoundingClientRect(); $('#avg').style.left = `${a.left - b.left + a.width * 0.68}px` }
+
+  // ── 슬라이드쇼 ──
+  const show = $('#show'), slides = $$('.slide'), N = slides.length, pg = $('#pg')
+  $('#segs').innerHTML = NAMES.map((n, i) => `<button type="button" class="seg" aria-label="${i + 1}장: ${n}"><i><b></b></i></button>`).join('')
+  const segs = $$('.seg')
+  let cur = -1, elapsed = 0, last = 0, manual = false, hover = false, auto = true
+
+  function countUp(el, to) {
+    const t0 = performance.now(), ms = 1100
+    const f = (now) => { const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3); el.textContent = fmt(Math.round(to * e)); if (k < 1 && el.isConnected && el.closest('.slide').classList.contains('on')) requestAnimationFrame(f); else el.textContent = fmt(to) }
+    requestAnimationFrame(f)
+  }
+  function go(i, instant) {
+    i = (i + N) % N
+    if (cur >= 0 && cur !== i) { const o = slides[cur]; o.classList.remove('on', 'go'); o.classList.add('out') }
+    const s = slides[i]
+    s.classList.remove('out', 'go'); s.classList.add('on'); s.offsetWidth
+    s.classList.add('go')
+    $$('.num[data-to]', s).forEach((el) => { if (instant) el.textContent = fmt(+el.dataset.to); else { el.textContent = '0'; countUp(el, +el.dataset.to) } })
+    cur = i; elapsed = 0
+    segs.forEach((b, k) => { b.classList.toggle('done', k < i); b.querySelector('b').style.width = k < i ? '100%' : '0'; b.setAttribute('aria-current', String(k === i)) })
+    pg.innerHTML = `${i + 1} / ${N}<b>${NAMES[i]}</b>`
+    if (i === 5) requestAnimationFrame(placeAvg)
+    // 나간 장은 잠시 뒤 오른쪽 출발 자리로 되돌린다
+    setTimeout(() => slides.forEach((x, k) => { if (k !== cur) x.classList.remove('out') }), 650)
+  }
+  function setPaused(v) {
+    manual = v
+    $('#pause').setAttribute('aria-label', v ? '다시 재생' : '멈추기')
+    $('#pause-ic').setAttribute('d', v ? 'M8 5l11 7-11 7z' : 'M9 6v12M15 6v12')
+  }
+  function tick(now) {
+    const dt = now - (last || now); last = now
+    if (auto && !manual && !hover && !document.hidden) {
+      elapsed += dt
+      if (cur >= 0) segs[cur].querySelector('b').style.width = `${Math.min(100, (elapsed / DUR) * 100)}%`
+      if (elapsed >= DUR) go(cur + 1)
+    }
+    requestAnimationFrame(tick)
+  }
+
+  $('#prev').addEventListener('click', () => go(cur - 1, reduce))
+  $('#next').addEventListener('click', () => go(cur + 1, reduce))
+  $('#pause').addEventListener('click', () => setPaused(!manual))
+  segs.forEach((b, k) => b.addEventListener('click', () => go(k, reduce)))
+  show.addEventListener('mouseenter', () => { hover = true })
+  show.addEventListener('mouseleave', () => { hover = false })
+  show.addEventListener('focusin', () => { hover = true })
+  show.addEventListener('focusout', () => { hover = false })
+  addEventListener('resize', () => { if (cur === 5) placeAvg() })
+
+  const q = new URLSearchParams(location.search)
+  const qi = (k) => Math.min(N, Math.max(1, +q.get(k) || 1)) - 1
+  if (q.has('s')) { auto = false; show.classList.add('static'); go(qi('s'), true); $('#pause').hidden = true }
+  else if (reduce) { auto = false; show.classList.add('static'); go(0, true); $('#pause').hidden = true }
+  else go(q.has('play') ? qi('play') : 0)
+  requestAnimationFrame(tick)
+})()
+</script>
+</body>
+</html>
