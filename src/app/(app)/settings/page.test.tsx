@@ -47,12 +47,21 @@ vi.mock('@/lib/storage/tabAccess', async (importOriginal) => ({
   readTabAccess: tabs.read,
   saveTabAccess: tabs.save,
 }))
-// '리비짓 캘린더' 칸(patients-excel AC-9603.3)의 읽기는 흉내 낸다: 줄 없는 의원(꺼짐)
+// '리비짓' 칸(patients-excel AC-9603.3 · revisit-sync AC-9701.1)의 읽기는 흉내 낸다: 줄 없는 의원(꺼짐)
 const revisit = vi.hoisted(() => ({ load: vi.fn() }))
 vi.mock('@/lib/storage/revisitSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/revisitSettings')>()),
   loadRevisitSettings: revisit.load,
 }))
+// 켜졌을 때 그 아래 '리비짓 넣기'(revisit-sync RevisitSync)와 꼬리표 화면(RevisitTags)은 흉내 — 빈 상자만 그린다(저장 층 · 통로에 붙지 않음)
+vi.mock('@/components/revisit/settings/RevisitSync', async () => {
+  const { createElement } = await import('react')
+  return { RevisitSync: () => createElement('div', { 'data-testid': 'fake-revisit-sync' }) }
+})
+vi.mock('@/components/revisit/settings/tags/RevisitTags', async () => {
+  const { createElement } = await import('react')
+  return { RevisitTags: () => createElement('div', { 'data-testid': 'fake-revisit-tags' }) }
+})
 
 const RULE: RuleSummary = {
   id: 'LA-01',
@@ -132,28 +141,48 @@ describe('/settings 페이지', () => {
     expect(await screen.findByText('신경차단술 12개월 횟수')).toBeTruthy()
   })
 
-  // patients-excel AC-9603.3: 현금 시재와 데스크 계정 사이에 '리비짓 캘린더' 칸이 들어갔다(그 앞은 현금 시재 그대로)
-  it("AC-6304.2·AC-9603.3: 맨 아래 칸은 '데스크 계정'이다(현금 시재 · 리비짓 캘린더 다음)", async () => {
+  // patients-excel AC-9603.3: 현금 시재와 데스크 계정 사이에 '리비짓' 칸이 들어갔다(그 앞은 현금 시재 그대로). 제목은 revisit-sync AC-9701.1이 '리비짓'으로 바꿈
+  it("AC-6304.2·AC-9603.3·AC-9701.1: 맨 아래 칸은 '데스크 계정'이다(현금 시재 · 리비짓 다음)", async () => {
     render(await route())
     const titles = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent)
     expect(titles.at(-1)).toBe('데스크 계정')
-    expect(titles.at(-2)).toBe('리비짓 캘린더')
+    expect(titles.at(-2)).toBe('리비짓')
     expect(titles.at(-3)).toBe('현금 시재')
     await screen.findByRole('textbox', { name: '데스크 구글 메일' })
     expect(desk.list).toHaveBeenCalled()
     expect(desk.add).not.toHaveBeenCalled()
   })
 
-  it("AC-9603.3: '현금 시재' 칸 다음, '데스크 계정' 칸 앞에 '리비짓 캘린더' 칸이 하나 있고 줄 없는 의원은 '리비짓 사용'이 꺼짐이다", async () => {
+  it("AC-9603.3·AC-9701.1: '현금 시재' 칸 다음, '데스크 계정' 칸 앞에 '리비짓' 칸이 하나 있고 줄 없는 의원은 '리비짓 사용'이 꺼짐이다", async () => {
     render(await route())
     const box = (await screen.findByRole('checkbox', { name: '리비짓 사용' })) as HTMLInputElement
     expect(box.checked).toBe(false)
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
-    const at = titles.indexOf('리비짓 캘린더')
-    expect(titles.filter((t) => t === '리비짓 캘린더')).toHaveLength(1)
-    expect(titles.slice(at - 1, at + 2)).toEqual(['현금 시재', '리비짓 캘린더', '데스크 계정'])
-    expect(within(screen.getByRole('region', { name: '리비짓 캘린더' })).getByRole('checkbox', { name: '리비짓 사용' })).toBe(box)
+    const at = titles.indexOf('리비짓')
+    expect(titles.filter((t) => t === '리비짓')).toHaveLength(1)
+    expect(titles.slice(at - 1, at + 2)).toEqual(['현금 시재', '리비짓', '데스크 계정'])
+    expect(within(screen.getByRole('region', { name: '리비짓' })).getByRole('checkbox', { name: '리비짓 사용' })).toBe(box)
     expect(revisit.load).toHaveBeenCalledTimes(1)
+  })
+
+  it("AC-9701.1·AC-9701.2: 설정 화면의 '리비짓' 칸 — 옛 제목 '리비짓 캘린더'가 없고, 꺼진 의원은 설명 끝 문장 아래 흐린 상자만 있다(리비짓 넣기 없음)", async () => {
+    render(await route())
+    await screen.findByRole('checkbox', { name: '리비짓 사용' })
+    const region = screen.getByRole('region', { name: '리비짓' })
+    expect(screen.queryByRole('heading', { name: '리비짓 캘린더' })).toBeNull()
+    expect(within(region).getByText('켜면 환자 탭 F/U 명단 · 정기 주사 문자 명단에 [리비짓 캘린더용 엑셀]이 생겨요. 이 병원 모든 PC가 같이 써요. 켜면 아래 ‘리비짓 넣기’도 열려요.')).toBeTruthy()
+    expect(within(region).getByText('켜면 아래에 ‘리비짓 넣기’도 생겨요')).toBeTruthy()
+    expect(within(region).getByText('준비물 — 리비짓 원장 계정에서 만든 열쇠(Client ID · Client Secret)와, 그 열쇠에 이 의원 인터넷 주소(IP)를 등록하는 일.')).toBeTruthy()
+    expect(screen.queryByTestId('fake-revisit-sync')).toBeNull()
+  })
+
+  it("AC-9701.3: '리비짓 사용'이 켜진 의원이면 '리비짓' 칸 안에 흐린 상자 대신 리비짓 넣기가 있다", async () => {
+    revisit.load.mockResolvedValue({ enabled: true, defaults: null })
+    render(await route())
+    const region = await screen.findByRole('region', { name: '리비짓' })
+    expect(await within(region).findByTestId('fake-revisit-sync')).toBeTruthy()
+    expect(within(region).queryByText('켜면 아래에 ‘리비짓 넣기’도 생겨요')).toBeNull()
+    expect(screen.getAllByTestId('fake-revisit-sync')).toHaveLength(1)
   })
 
   it("AC-7707.2: 주 관리자에게는 맨 아래 칸이 '관리자만 보는 탭'이다(데스크 계정 다음)", async () => {
