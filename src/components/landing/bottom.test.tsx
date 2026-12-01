@@ -249,20 +249,20 @@ describe('AC-210.2: 개인정보 섹션의 짜임', () => {
     }
   })
 
-  it('AC-210.2·AC-421.7: 약속 <dl>은 div(.rule) 4개 — dt(.ruleTitle) + dd(.ruleDesc)이고 시안 PRIV_RULES 그대로다(줄바꿈 태그·span 없음)', () => {
+  it('AC-210.2·AC-421.7·AC-9807.1: 약속 <dl>은 div(.rule) 4개 — dt(.ruleTitle) + dd(.ruleDesc)이고 시안 PRIV_RULES 그대로(넷째 줄만 자동 로그아웃 없음에 맞춘 글)다(줄바꿈 태그·span 없음)', () => {
     expect(rules).toHaveLength(4)
     expect((dlIn ?? '').replace(RULE, ''), 'div(dt + dd) 밖의 다른 원소가 없다').toBe('')
     expect(rules.map((m) => m[3])).toEqual([
       '필요한 칸만 읽어요',
       '주민번호가 보이면 멈춰요',
       'AI에는 합계 숫자만',
-      '승인한 사람만, 공용 PC도 안심',
+      '승인한 사람만 들어와요',
     ])
     expect(rules.map((m) => textOf(m[5]))).toEqual([
       '계산에 쓰는 칸을 정해 두고 그 칸만 읽어요. 차트번호는 계산하는 동안 메모리 안에서만 써요.',
       "'-' 없이 붙여 쓴 13자리까지 잡아서, 섞여 있으면 계산하지 않고 알려 줘요.",
       '통계·매출 합계와 인건비 총액만 보내요. 직원 이름·개인별 급여도 보내지 않아요.',
-      '구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 30분 동안 움직임이 없으면 자동으로 로그아웃해요.',
+      '구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 공용 PC에서는 다 쓰고 나서 로그아웃해 주세요.',
     ])
     for (const [, row, dt, , dd] of rules) {
       expect(classesOf(row)).toContain(privStyles.rule)
