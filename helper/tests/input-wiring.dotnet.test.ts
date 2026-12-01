@@ -121,12 +121,13 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
   // 0.14.1 = 0.14.0 + TASK-46·47 + 병원이 여럿이면 등록 때 고르기 창(precheck TASK-48). 새 명령·새 칸 없음, MIN은 그대로 0.3.0
   // 0.15.0 = 0.14.1 + claim.month 진료의 칸·다시 등록 때 전 병원 저장 파일 보관(claim-learn TASK-2). 새 명령 없음, MIN은 그대로 0.3.0
   // 0.16.0 = 0.15.0 + 리비짓 명령 넷(revisit.*)·contact.targets kind lastvisit(revisit-sync TASK-8). MIN은 그대로 0.3.0
-  it('AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2 릴리스: 도우미 Version과 웹 LATEST_HELPER·REVISIT_HELPER가 같은 판 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
+  // 0.16.1 = 0.16.0 + 리비짓 사람 줄 차트번호 앞 빈칸 고침(revisit-sync TASK-19). REVISIT_HELPER는 0.16.0 그대로
+  it('AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.16.1, REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
     const props = readFileSync(path.join(ROOT, 'helper', 'Directory.Build.props'), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.16.0')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.16.1')
     const versions = readFileSync(path.join(ROOT, 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
     expect(versions).toContain("MIN_HELPER = '0.3.0'")
-    expect(versions).toContain("LATEST_HELPER = '0.16.0'")
+    expect(versions).toContain("LATEST_HELPER = '0.16.1'")
     expect(versions).toContain("REVISIT_HELPER = '0.16.0'")
   })
 

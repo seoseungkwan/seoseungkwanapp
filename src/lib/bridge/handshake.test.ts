@@ -104,9 +104,10 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.14.1 = 0.14.0 + precheck TASK-46·47(병원 범위 여럿 처음 등록·매출 읽기 빠르게) + 병원이 여럿이면 등록 때 고르기 창(precheck TASK-48). 새 명령·새 칸 없음
   // 도우미 0.15.0 = 0.14.1 + claim.month 진료의 칸(visitDoctors·doctors)·다시 등록 때 전 병원 저장 파일 보관(claim-learn TASK-2). 새 명령 없음, MIN·다른 최소 판은 그대로
   // 도우미 0.16.0 = 0.15.0 + 리비짓 명령 넷(revisit.status·link·ping·push)·contact.targets kind lastvisit(revisit-sync TASK-8). MIN·다른 최소 판은 그대로
-  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2 지금 값은 도우미 최소 0.3.0·최신 0.16.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  // 도우미 0.16.1 = 0.16.0 + 리비짓 사람 줄 읽기의 차트번호 앞 빈칸 고침(revisit-sync TASK-19). 새 명령·새 칸 없음
+  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2 지금 값은 도우미 최소 0.3.0·최신 0.16.1, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.16.0')
+    expect(LATEST_HELPER).toBe('0.16.1')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -117,9 +118,9 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-9317.5·AC-9715.2 도우미 0.16.0: LATEST_HELPER는 0.16.0 = REVISIT_HELPER이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.16.0')
-    expect(REVISIT_HELPER).toBe(LATEST_HELPER)
+  it('AC-9317.5·AC-9715.2 도우미 0.16.1: LATEST_HELPER는 0.16.1(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.16.1')
+    expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
     expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)

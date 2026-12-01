@@ -41,6 +41,18 @@ public class RevisitPrivacyTests
         Assert.Contains("PbsCelPhn", RevisitSql.ChartsSql);
     }
 
+    [Fact(DisplayName = "AC-9711.9 Charts는 비트 차트번호(char 14 오른쪽 맞춤, 앞 빈칸)를 LTRIM(RTRIM())으로 떼어 차트 칸과 견준다 — 그냥 b.PbsChtNum IN (…)·빈 차트 RTRIM만 거르기는 없다, 마지막 접수 잇기 c.OcmChtNum=b.PbsChtNum은 그대로")]
+    public void ChartsMatchTrimmedChartNumbers()
+    {
+        var sql = RevisitSql.ChartsSql;
+        Assert.Single(Regex.Matches(sql, @"LTRIM\(RTRIM\(b\.PbsChtNum\)\) IN \("));
+        Assert.Contains("WHERE LTRIM(RTRIM(b.PbsChtNum))<>'' AND LTRIM(RTRIM(b.PbsChtNum)) IN (", sql);
+        Assert.DoesNotMatch(@"(?<!LTRIM\(RTRIM\()b\.PbsChtNum\)? IN \(", sql);
+        Assert.DoesNotContain("WHERE RTRIM(b.PbsChtNum)<>''", sql);
+        Assert.Contains("c.OcmChtNum=b.PbsChtNum", sql);
+        Assert.Equal(RevisitSql.ChartSlots + 2, RevisitSql.ParametersOf(sql).Count);
+    }
+
     [Fact(DisplayName = "AC-9711.4 RevisitSql 허용 목록: SELECT 하나·쓰기 낱말 없음·정해 둔 매개변수(글자·길이)만, 다른 글자는 E-BIT-READ-FAILED")]
     public void SqlAllowList()
     {

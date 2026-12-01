@@ -43,7 +43,7 @@ public static class RevisitSql
         + "OUTER APPLY (SELECT TOP 1 c.OcmAcpDtm,c.OcmInsCod FROM dbo.OcmInf c\n"
         + " WHERE c.OcmChtNum=b.PbsChtNum AND c.OcmAcpDtm<@until AND " + Counted + "\n"
         + " ORDER BY c.OcmAcpDtm DESC) v\n"
-        + "WHERE RTRIM(b.PbsChtNum)<>'' AND b.PbsChtNum IN (";
+        + "WHERE LTRIM(RTRIM(b.PbsChtNum))<>'' AND LTRIM(RTRIM(b.PbsChtNum)) IN (";
 
     /// <summary>
     /// [차트번호, 이름, 주민번호 앞 7자리, 성별, 생일, 휴대폰, 마지막 센 접수 시각, 그 접수 보험]. 차트 100칸(@c00~@c99)의 사람 줄,
