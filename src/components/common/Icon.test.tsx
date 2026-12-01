@@ -65,9 +65,9 @@ describe('AC-204.6 아이콘 Icon (REQ-204, 시안 parts.mjs의 I)', () => {
     for (const name of NAMES) expect(MOCK[name], name).toBeTruthy()
   })
 
-  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2·AC-9608.4: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye, eye 뒤에 download·plus·external을 더한 26개뿐이다', () => {
-    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye', 'download', 'plus', 'external'])
-    expect(ICON_NAMES).toHaveLength(26)
+  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2·AC-9608.4·AC-9703.1·AC-9704.4: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye, eye 뒤에 download·plus·external, 그 뒤에 key·box를 더한 28개뿐이다', () => {
+    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye', 'download', 'plus', 'external', 'key', 'box'])
+    expect(ICON_NAMES).toHaveLength(28)
   })
 
   it.each(NAMES)('AC-204.6: %s는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', (name) => {
@@ -258,9 +258,9 @@ describe('AC-1507.3 아이콘 alert (worklog-memo-font REQ-1507, 시안 docs/moc
     expect(tagsOf(WARN_SVG?.[2] ?? '')).toEqual(['circle', 'path'])
   })
 
-  it('AC-1507.3·AC-9608.4: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye, patients-excel의 download·plus·external뿐)', () => {
+  it('AC-1507.3·AC-9608.4·AC-9703.1: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye, patients-excel의 download·plus·external, revisit-sync의 key·box뿐)', () => {
     expect(ICON_NAMES.indexOf('alert')).toBe(ICON_NAMES.indexOf('reload') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye', 'download', 'plus', 'external'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye', 'download', 'plus', 'external', 'key', 'box'])
   })
 
   it('AC-1507.3: alert는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -327,9 +327,9 @@ describe('AC-8006.2·AC-8006.4·AC-8012.1 아이콘 eye (admin-view, 시안 docs
     expect(attrsOf(AV_SVG_TAG)).toMatchObject(SVG_ATTRS)
   })
 
-  it('AC-8006.2·AC-9608.4: eye는 alert 바로 뒤에 있다(그 뒤는 patients-excel의 download·plus·external)', () => {
+  it('AC-8006.2·AC-9608.4·AC-9703.1: eye는 alert 바로 뒤에 있다(그 뒤는 patients-excel의 download·plus·external, revisit-sync의 key·box)', () => {
     expect(ICON_NAMES.indexOf('eye')).toBe(ICON_NAMES.indexOf('alert') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('eye') + 1)).toEqual(['download', 'plus', 'external'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('eye') + 1)).toEqual(['download', 'plus', 'external', 'key', 'box'])
   })
 
   it('AC-8006.2: eye는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -416,5 +416,64 @@ describe('AC-9604.7·AC-9605.2·AC-9607.5 아이콘 셋 download·plus·external
     const head = src.slice(0, src.indexOf('export const ICON_NAMES'))
     expect(head).toContain('docs/mockups/patients-excel/index.html')
     expect(head).toContain('IC.down')
+  })
+})
+
+// revisit-sync(AC-9703.1 · AC-9704.4 · AC-9704.6): [열쇠 넣기] · [열쇠 바꾸기] · [열쇠 다시 넣기]의 열쇠, [자료실 열기]의 상자 그림.
+// 그림은 시안 docs/mockups/revisit-sync/index.html의 IC.key · IC.box 그대로다(시안 ic()도 Icon.tsx와 같은 16칸 · 선 1.5). 다른 그림은 그대로다
+const RVS = readFileSync(join(ROOT, 'docs/mockups/revisit-sync/index.html'), 'utf8')
+const RVS_IC_BLOCK = RVS.slice(RVS.indexOf('var IC = {'), RVS.indexOf('\n  };', RVS.indexOf('var IC = {')))
+const RVS_IC: Record<string, string> = Object.fromEntries([...RVS_IC_BLOCK.matchAll(/^\s+(\w+): '([^']*)',?$/gm)].map((m) => [m[1], m[2]]))
+const RVS_SVG_TAG = RVS.match(/function ic\(k, s\) \{[^}]*?return '(<svg\b[^>]*>)/)?.[1]?.replace(/' \+ s \+ '/g, '16') ?? ''
+const RVS_NAMES = ['key', 'box'] as const
+
+describe('AC-9703.1 · AC-9704.4 아이콘 둘 key · box (revisit-sync, 시안 docs/mockups/revisit-sync/index.html의 IC)', () => {
+  it('AC-9703.1: 시안에서 IC.key · IC.box 그림과 ic()의 svg 태그를 읽었다(시험 준비 확인)', () => {
+    for (const name of RVS_NAMES) expect(elementsOf(RVS_IC[name] ?? '').length, name).toBeGreaterThan(0)
+    expect(RVS_SVG_TAG).toMatch(/^<svg\b/)
+  })
+
+  it('AC-9703.1: 시안의 ic()도 viewBox 0 0 16 16 · 선 1.5 · currentColor · aria-hidden이다(시안이 같은 규칙으로 그렸다)', () => {
+    expect(attrsOf(RVS_SVG_TAG)).toMatchObject(SVG_ATTRS)
+  })
+
+  it('AC-9703.1 · AC-9704.4: key · box는 external 바로 뒤에 이 차례로 있다(맨 끝)', () => {
+    expect(ICON_NAMES.indexOf('key')).toBe(ICON_NAMES.indexOf('external') + 1)
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('external') + 1)).toEqual(['key', 'box'])
+  })
+
+  it.each(RVS_NAMES)('AC-9703.1 · AC-9704.4: %s는 aria-hidden · viewBox 0 0 16 16 · fill none · stroke currentColor · 선 1.5이고 기본 16×16이다', (name) => {
+    const html = draw(name)
+    expect(attrsOf(openTag(html))).toEqual({ ...SVG_ATTRS, width: '16', height: '16' })
+    expect(html.endsWith('</svg>')).toBe(true)
+  })
+
+  it.each(RVS_NAMES)('AC-9703.1 · AC-9704.4: %s의 안쪽 그림은 시안 IC와 같고, 안쪽 원소에 색 · style · 글자가 없다', (name) => {
+    const inner = innerOf(draw(name))
+    expect(elementsOf(inner), name).toEqual(elementsOf(RVS_IC[name] ?? ''))
+    expect(elementsOf(inner).length, name).toBeGreaterThan(0)
+    expect(inner, name).not.toMatch(/\b(?:fill|stroke|style|class)=/)
+    expect(inner.replace(/<[^>]*>/g, ''), `${name} 글자`).toBe('')
+  })
+
+  it.each(RVS_NAMES.flatMap((name) => [12, 14, 16].map((size) => [name, size] as const)))(
+    'AC-9703.1: %s에 size=%i를 주면 너비 · 높이가 되고 viewBox · 선 굵기는 그대로다',
+    (name, size) => {
+      const attrs = attrsOf(openTag(draw(name, { size })))
+      expect(attrs).toMatchObject({ width: String(size), height: String(size), viewBox: '0 0 16 16', 'stroke-width': '1.5' })
+    },
+  )
+
+  it('AC-9703.1: 다른 그림은 그대로다(시안 IC의 plus · ext는 지금 Icon.tsx의 plus · external과 같다)', () => {
+    expect(elementsOf(innerOf(draw('plus')))).toEqual(elementsOf(RVS_IC.plus ?? ''))
+    expect(elementsOf(innerOf(draw('external')))).toEqual(elementsOf(RVS_IC.ext ?? ''))
+  })
+
+  it('AC-9703.1: Icon.tsx 머리 주석이 그림 출처(docs/mockups/revisit-sync/index.html의 IC.key · IC.box)를 적는다', () => {
+    const src = readFileSync(join(ROOT, 'src/components/common/Icon.tsx'), 'utf8')
+    const head = src.slice(0, src.indexOf('export const ICON_NAMES'))
+    expect(head).toContain('docs/mockups/revisit-sync/index.html')
+    expect(head).toContain('IC.key')
+    expect(head).toContain('IC.box')
   })
 })

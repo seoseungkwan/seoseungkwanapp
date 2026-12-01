@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 // alert는 docs/mockups/worklog/memo-font.html의 ICON_WARN을 info와 같은 원(반지름 6)에 맞춘 것(worklog-memo-font AC-1507.3, 업무일지 잘림 안내).
 // eye는 docs/mockups/admin-view/index.html의 I.eye 그대로(admin-view, 보는 의원 단추·맨 위 띠·승인 목록 이름).
 // download·plus·external은 docs/mockups/patients-excel/index.html의 IC.down·IC.plus·IC.ext 그대로(patients-excel, [엑셀로 받기]·[줄 더하기]·[리비짓 열기]).
+// key·box는 docs/mockups/revisit-sync/index.html의 IC.key·IC.box 그대로(revisit-sync, [열쇠 넣기]·[열쇠 바꾸기]·[열쇠 다시 넣기]·[자료실 열기]).
 // 늘 꾸밈이다(aria-hidden). 아이콘만 있는 단추는 단추에 aria-label을 준다. 색은 글자색을 따른다(currentColor) → 놓는 자리가 text-* 토큰 클래스로 정한다.
 // 크기는 size(12·14·16)가 너비·높이이고 viewBox·선 굵기 1.5는 그대로다. 서버에서 그대로 그린다(훅 없음)
 
@@ -42,6 +43,9 @@ export const ICON_NAMES = [
   'download',
   'plus',
   'external',
+  // revisit-sync AC-9703.1·AC-9704.4·AC-9704.6: 열쇠 넣기·자료실 열기. 그림은 시안 docs/mockups/revisit-sync/index.html의 IC.key·IC.box 그대로다
+  'key',
+  'box',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]
@@ -157,6 +161,18 @@ const SHAPES: Record<IconName, ReactNode> = {
   download: <path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.25h10.5" />,
   plus: <path d="M8 3v10M3 8h10" />,
   external: <path d="M9.5 2.75h3.75V6.5M13.25 2.75 7.5 8.5M11.5 9.5v3.25a.5.5 0 0 1-.5.5H3.25a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5H6.5" />,
+  key: (
+    <>
+      <circle cx="5.25" cy="10.75" r="2.75" />
+      <path d="m7.25 8.75 6-6M11.25 4.75l1.5 1.5M9.75 6.25l1.25 1.25" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="M2.25 5 8 2.25 13.75 5v6L8 13.75 2.25 11z" />
+      <path d="M2.25 5 8 7.75 13.75 5M8 7.75v6" />
+    </>
+  ),
 }
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {
