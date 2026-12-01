@@ -7,7 +7,7 @@ import { isUnder } from '@/components/shell/menu'
 // location.replace(지금 주소)로 한 번 새로 불러온다. 고리를 막는 표시 하나를 sessionStorage에 둔다:
 //   표시가 있으면 부르지 않는다 · 저장소가 막히면(읽기·쓰기가 던짐) 부르지 않는다(그때 틀이 막히면 20초 뒤 err-frame 안내) ·
 //   표시는 location.replace를 부르기 **전에** 적는다 · /sunap에서 연 문서는 표시를 지운다(다음에 다른 문서를 거쳐 와도 다시 한 번 —
-//   30분 자동 로그아웃 뒤 다시 로그인한 데스크)
+//   로그아웃 뒤 다시 로그인한 데스크)
 // 항목이 없거나 주소를 읽지 못하면 부르지 않는다. 표시 값에는 주소·병원 같은 것을 넣지 않는다('1')
 
 export const RELOAD_MARK = 'ssk-sunap-frame-reload'

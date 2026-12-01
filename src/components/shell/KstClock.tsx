@@ -10,7 +10,6 @@ const thisMinute = () => new Date(Math.floor(Date.now() / MINUTE) * MINUTE)
 // 위쪽 띠 오른쪽 한국 시각 (AC-008.6). 서버·브라우저 모두 kstNow를 그리고, 분이 바뀔 때마다 새로 그린다.
 // 서버와 브라우저가 분 경계에서 다를 수 있어 이 <time> 하나만 suppressHydrationWarning(design.md '한국 시각').
 // suppressHydrationWarning이면 React는 서버 글자를 그대로 두고 고치지 않는다 → 붙은 뒤 <time>을 새로 만들어(key) 브라우저 시각을 바로 보인다.
-// 시각이 바뀌는 것은 자동 로그아웃의 '움직임'이 아니다(이벤트를 내지 않는다).
 // small muted 글자(AC-218.1). 폰(768px 미만)에서는 숨긴다(AC-008.7)
 export function KstClock() {
   const [now, setNow] = useState(thisMinute)

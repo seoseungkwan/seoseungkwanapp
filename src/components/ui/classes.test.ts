@@ -1413,7 +1413,6 @@ describe('AC-221.2: 규칙 시험은 검사 목록 없이 앱 화면 전체를 �
     expect(ruleFiles()).toEqual(
       expect.arrayContaining([
         'src/components/auth/SignOutButton.tsx',
-        'src/components/shell/IdleLogout.tsx',
         'src/components/shell/menu.ts',
         'src/components/common/LogoMark.tsx',
         'src/components/admin/applications.ts',

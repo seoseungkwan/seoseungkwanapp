@@ -34,7 +34,6 @@ vi.mock('next/font/local', () => ({ default: () => ({ className: '', variable: '
 // 앱 틀 레이아웃의 탭 이름 틀만 본다 → 읽기(currentMe)와 앱 틀 부품은 흉내 낸다(앱 틀 자체는 shell 시험이 본다)
 vi.mock('./(app)/currentMe.server', () => ({ currentMe: vi.fn() }))
 vi.mock('@/components/shell/AppShell', () => ({ AppShell: ({ children }: { children: unknown }) => children }))
-vi.mock('@/components/shell/IdleLogout', () => ({ IdleLogout: () => null }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut: vi.fn() } }) }))
 
 const ROOT = process.cwd()

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { isValidElement } from 'react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '@/components/shell/AppShell'
 import { guardPage } from '@/lib/auth/guard.server'
@@ -12,7 +13,7 @@ import type { TabAccessRow } from '@/components/shell/menu'
 import { currentMe, currentView } from './currentMe.server'
 import AppLayout, { generateMetadata } from './layout'
 
-// 앱 화면 틀((app) 레이아웃): 그리기 전에 guard가 병원 상태를 보고, 승인된 사람만 AppShell + IdleLogout 안에 페이지를 그린다
+// 앱 화면 틀((app) 레이아웃): 그리기 전에 guard가 병원 상태를 보고, 승인된 사람만 AppShell 안에 페이지를 그린다(자동 로그아웃 없음, login-numbers REQ-9806)
 // (design.md '앱 틀'·'데이터 흐름'). 읽기(readMe)만 흉내 내고, guard·gate(어디로 보낼지)는 진짜를 쓴다
 
 vi.mock('@/lib/auth/hospital.server', async (importOriginal) => ({
@@ -57,8 +58,6 @@ const { redirect, pathname, router } = vi.hoisted(() => ({
 }))
 vi.mock('next/navigation', () => ({ redirect, usePathname: pathname, useRouter: () => router }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { signOut: vi.fn() } }) }))
-// 자동 로그아웃 자체는 IdleLogout.test.tsx가 본다. 여기서는 앱 화면에 하나 붙는지만
-vi.mock('@/components/shell/IdleLogout', () => ({ IdleLogout: () => <span data-testid="idle-logout" /> }))
 
 const read = vi.mocked(readMe)
 const readView = vi.mocked(readAdminView)
@@ -140,9 +139,35 @@ describe('(app) 레이아웃', () => {
     }
   })
 
-  it('AC-010.1: 앱 화면마다 자동 로그아웃(IdleLogout)을 하나 붙인다', async () => {
-    render(await AppLayout({ children: page }))
-    expect(screen.getAllByTestId('idle-logout')).toHaveLength(1)
+  // 자동 로그아웃 없앰 (login-numbers REQ-9806, 2026-12-02 사용자 결정). 직접 누르는 [로그아웃]은 계정 메뉴에 그대로다
+  it('AC-9806.1: 앱 화면 틀은 자동 로그아웃(IdleLogout)을 붙이지 않고 AppShell 하나만 돌려준다 — 원장·데스크 모두, 넘기는 값은 그대로', async () => {
+    const desk: Me = { email: 'desk@example.com', hospital: null, isAdmin: false, desk: { hospitalId: 'h1', hospitalName: '가나 정형외과의원' } }
+    const cases = [
+      ['원장', me('approved'), { hospitalName: '가나 정형외과의원', email: 'manager@example.com', isAdmin: false, desk: false }],
+      ['데스크', desk, { hospitalName: '가나 정형외과의원', email: 'desk@example.com', isAdmin: false, desk: true }],
+    ] as const
+    for (const [who, user, props] of cases) {
+      read.mockResolvedValue(user)
+      const tree = await AppLayout({ children: page })
+      // 뿌리가 AppShell 자체다 — 옆에 붙는 형제(옛 <IdleLogout />)를 묶는 조각이 아니다
+      expect(isValidElement(tree), who).toBe(true)
+      expect(tree.type, who).toBe(AppShell)
+      expect(tree.props, who).toEqual({ ...props, hiddenTabs: [], viewing: null, children: page })
+    }
+  })
+
+  it('AC-9806.1: 앱 화면을 29분 넘게 그대로 두어도 1분 전 안내(alert)·자동 로그아웃 글이 뜨지 않는다', async () => {
+    const tree = await AppLayout({ children: page })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      render(tree)
+      await act(() => vi.advanceTimersByTimeAsync(29 * 60_000 + 1_000))
+      expect(screen.queryByRole('alert')).toBeNull()
+      const text = document.body.textContent ?? ''
+      for (const old of ['자동으로 로그아웃', '계속 쓰기', '다시 30분']) expect(text, old).not.toContain(old)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('AC-002.2: 로그인했고 병원 줄이 없으면(/login → /dashboard로 온 사람 포함) /signup으로 보내고 그리지 않는다', async () => {
@@ -249,7 +274,6 @@ describe('(app) 레이아웃 — 데스크 (desk-feedback AC-6305.3)', () => {
     const nav = screen.getByRole('navigation', { name: '메뉴' })
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
-    expect(screen.getAllByTestId('idle-logout')).toHaveLength(1)
   })
 
   it('AC-6305.3: 데스크가 로그인 뒤 첫 주소(/dashboard)에 오면 레이아웃은 보내지 않고 앱 틀의 DeskGate가 /sunap으로 바꾼다(그동안 본문은 비어 있다)', async () => {
