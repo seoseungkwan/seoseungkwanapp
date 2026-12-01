@@ -76,3 +76,22 @@ describe('AC-9806.3: 문서가 자동 로그아웃 없앰을 적는다', () => {
     expect(doc).toContain('ADR-058')
   })
 })
+
+describe('AC-9806.4: 맨 위 계획과 UI 기준도 자동 로그아웃 없앰에 맞춘다', () => {
+  it('AC-9806.4: plan.md §6 보안에 `30분 동안 움직임이 없으면 자동 로그아웃`이 없고 ADR-058을 가리키며, 구글 계정 표시 줄은 남는다', () => {
+    const plan = read('plan.md')
+    const security = plan.slice(plan.indexOf('## 6. 보안'), plan.indexOf('## 7.'))
+    expect(security).toContain('## 6. 보안')
+    expect(plan).not.toContain('30분 동안 움직임이 없으면 자동 로그아웃')
+    expect(security).toContain('ADR-058')
+    expect(security).toContain('화면 위쪽 띠에 로그인한 구글 계정을 표시한다')
+  })
+
+  it("AC-9806.4: docs/UI_GUIDE.md에서 '떠 있는 층'을 적은 줄에 `1분 전 안내`가 없다", () => {
+    const lines = read('docs/UI_GUIDE.md')
+      .split('\n')
+      .filter((line) => line.includes('떠 있는 층'))
+    expect(lines.length).toBeGreaterThanOrEqual(3)
+    expect(lines.filter((line) => line.includes('1분 전 안내'))).toEqual([])
+  })
+})
