@@ -287,6 +287,15 @@ const mockupLanding = async () => {
   host.innerHTML = mod.landingPC() + mod.landingPhone()
   return (host.textContent ?? '').replace(/\s+/g, ' ')
 }
+// 자동 로그아웃 없앰(login-numbers AC-9807.1·AC-9807.2): 넷째 약속 줄의 옛 두 글 → 새 글. 옛 ui-90 시안 파일은 지난 기록이라 고치지 않고 견줄 때만 바꿔 넣는다
+const PRIVACY_NOW: ReadonlyArray<readonly [string, string]> = [
+  ['승인한 사람만, 공용 PC도 안심', '승인한 사람만 들어와요'],
+  [
+    '구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 30분 동안 움직임이 없으면 자동으로 로그아웃해요.',
+    '구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 공용 PC에서는 다 쓰고 나서 로그아웃해 주세요.',
+  ],
+]
+const mockupLandingNow = async () => PRIVACY_NOW.reduce((text, [old, next]) => text.split(old).join(next), await mockupLanding())
 // 페이지의 글자 조각(글자 마디 하나씩). 미리보기(자기 시험이 따로 본다)와 로고 링크의 화면 읽기 글자 "맨 위로"는 뺀다
 const pagePieces = () => {
   const preview = doc.querySelector(`section#top .${heroStyles.shot}`)
@@ -301,9 +310,19 @@ const pagePieces = () => {
   return pieces
 }
 
-describe('AC-421.3~AC-421.7: 랜딩 글자는 시안 소스 글자 그대로다', () => {
-  it('AC-421.3~AC-421.7: 페이지의 글자 조각은 모두 시안 landingPC·landingPhone 글자 안에 있다(nw() 감싸개·태그 빼고, 미리보기·"맨 위로" 빼고)', async () => {
+describe('AC-421.3~AC-421.7·AC-9807.2: 랜딩 글자는 시안 소스 글자 그대로다(넷째 약속 줄만 login-numbers 글)', () => {
+  it('AC-9807.2: 시안 글자에서 넷째 약속 줄의 옛 두 글만 새 글로 바꿔 넣는다(옛 글은 시안에 꼭 있다, 옛 시안 파일은 그대로)', async () => {
     const mock = await mockupLanding()
+    for (const [old] of PRIVACY_NOW) expect(mock, old).toContain(old)
+    const now = await mockupLandingNow()
+    for (const [old, next] of PRIVACY_NOW) {
+      expect(now, old).not.toContain(old)
+      expect(now, next).toContain(next)
+    }
+  })
+
+  it('AC-421.3~AC-421.7·AC-9807.2: 페이지의 글자 조각은 모두 시안 landingPC·landingPhone 글자(넷째 약속 줄만 바꿔 넣음) 안에 있다(nw() 감싸개·태그 빼고, 미리보기·"맨 위로" 빼고)', async () => {
+    const mock = await mockupLandingNow()
     expect(mock).toContain('매일 하던 일을 한곳에 모아요')
     const pieces = pagePieces()
     expect(pieces.length, '읽은 조각 수').toBeGreaterThan(80)
