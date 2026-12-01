@@ -97,5 +97,8 @@ export type ErrorCode =
   | 'E-UIS-KIND' | 'E-UIS-PERIOD' | 'E-UIS-ONE-DAY' | 'E-UIS-DATE' | 'E-UIS-FUTURE' | 'E-UIS-FILTER'
   | 'E-UIS-COLUMN' | 'E-UIS-ROW' | 'E-UIS-TOTAL' | 'E-UIS-TWICE' | 'E-UIS-TOO-MANY' | 'E-UIS-TOO-BIG'
   | 'E-UIS-UNREADABLE' | 'E-UIS-SAVE-FAILED' | 'E-UIS-READ-FAILED'
+  // 리비짓 넣기(specs/revisit-sync design.md 3-11): 열쇠 · 인터넷 주소 · 리비짓 번호 · 바쁨 · 닿지 못함 · 늦음 · 끝내지 못함 · 열쇠 없음 · 설정 읽기 · 설정 저장 · 꼬리표 판정
+  | 'E-REVISIT-KEY' | 'E-REVISIT-IP' | 'E-REVISIT-HOSPITAL' | 'E-REVISIT-BUSY' | 'E-REVISIT-NET' | 'E-REVISIT-TIMEOUT'
+  | 'E-REVISIT-FAILED' | 'E-REVISIT-NOKEY' | 'E-REVISIT-READ' | 'E-REVISIT-SAVE' | 'E-REVISIT-TAGS'
 
 export type ErrorInfo = { what: string; fix: string }

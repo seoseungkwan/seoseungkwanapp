@@ -200,6 +200,17 @@ const ALL_CODES = [
   'E-UIS-UNREADABLE',
   'E-UIS-SAVE-FAILED',
   'E-UIS-READ-FAILED',
+  'E-REVISIT-KEY',
+  'E-REVISIT-IP',
+  'E-REVISIT-HOSPITAL',
+  'E-REVISIT-BUSY',
+  'E-REVISIT-NET',
+  'E-REVISIT-TIMEOUT',
+  'E-REVISIT-FAILED',
+  'E-REVISIT-NOKEY',
+  'E-REVISIT-READ',
+  'E-REVISIT-SAVE',
+  'E-REVISIT-TAGS',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2060,5 +2071,94 @@ describe('AC-9301.5·AC-9301.6·AC-9315.1 청구 메모 학습·도우미 멈춤
       expect(union).toContain(`'${code}'`)
       expect(isErrorCode(code), code).toBe(true)
     }
+  })
+})
+
+// 리비짓 넣기 오류 번호(specs/revisit-sync design.md 3-11 표, TASK-6). 글은 그 표 글자 그대로다(무엇이는 끝 마침표 없음, 어떻게 고치나는 있음)
+const REVISIT = {
+  'E-REVISIT-KEY': {
+    what: '리비짓이 열쇠를 받지 않았어요',
+    fix: '리비짓 원장 계정의 Open API 화면에서 열쇠가 있는지 보고, 비트 PC에서 [열쇠 다시 넣기]로 새 열쇠를 넣어 주세요.',
+  },
+  'E-REVISIT-IP': {
+    what: '리비짓이 이 의원 인터넷 주소(IP)를 막았어요',
+    fix: '리비짓 원장 계정의 Open API 화면 › 허용 IP에 이 의원 인터넷 주소를 더한 뒤 [연결 시험]을 눌러 주세요.',
+  },
+  'E-REVISIT-HOSPITAL': {
+    what: '리비짓이 이 열쇠로 넣는 것을 막았어요',
+    fix: '열쇠에서 읽은 리비짓 번호가 이 의원 것인지 보고 [열쇠 바꾸기]에서 번호를 고친 뒤 [연결 시험]을 눌러 주세요.',
+  },
+  'E-REVISIT-BUSY': {
+    what: '리비짓이 지금 바빠요',
+    fix: '잠시 뒤 다시 넣어 주세요. 저절로 넣기는 다음 차례에 이어서 해요.',
+  },
+  'E-REVISIT-NET': {
+    what: '리비짓에 닿지 못했어요',
+    fix: '비트 PC의 인터넷 연결을 보고 잠시 뒤 다시 넣어 주세요. 멈춘 날부터 이어 넣어요.',
+  },
+  'E-REVISIT-TIMEOUT': {
+    what: '리비짓이 답을 늦게 줬어요',
+    fix: '넣은 분은 리비짓이 마저 처리해요. 다음 넣기 때 빠진 분을 다시 넣어요.',
+  },
+  'E-REVISIT-FAILED': {
+    what: '리비짓이 넣기를 끝내지 못했어요',
+    fix: '잠시 뒤 다시 넣어 주세요. 되풀이되면 리비짓에 이 번호를 알려 주세요.',
+  },
+  'E-REVISIT-NOKEY': {
+    what: '이 PC에 리비짓 열쇠가 없어요',
+    fix: '설정 → 리비짓 → 리비짓 넣기에서 [열쇠 넣기]를 눌러 이 PC에 열쇠를 넣어 주세요.',
+  },
+  'E-REVISIT-READ': {
+    what: '리비짓 넣기 설정을 읽지 못했어요',
+    fix: '인터넷 연결을 보고 [다시 불러오기]를 눌러 주세요.',
+  },
+  'E-REVISIT-SAVE': {
+    what: '리비짓 넣기 설정을 저장하지 못했어요',
+    fix: '바꾼 값은 화면에 남아 있어요. 잠시 뒤 다시 저장해 주세요.',
+  },
+  'E-REVISIT-TAGS': {
+    what: '비트에서 꼬리표 조건을 보지 못했어요',
+    fix: '비트가 켜져 있는지 보고 다시 넣어 주세요. 이번에는 아무도 넣지 않았어요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-9717.1 리비짓 넣기 오류 번호 열하나', () => {
+  it.each(Object.keys(REVISIT) as Array<keyof typeof REVISIT>)(
+    'AC-9717.1: %s는 번호가 있고 무엇이·어떻게 고치나가 design.md 3-11 표 글자 그대로다',
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(REVISIT[code])
+    },
+  )
+
+  it('AC-9717.1: 열하나 글에 "병원" 낱말이 없고 "니다."로 끝나는 문장이 없다', () => {
+    for (const code of Object.keys(REVISIT) as Array<keyof typeof REVISIT>) {
+      const { what, fix } = errorInfo(code)
+      expect(`${what} ${fix}`, code).not.toContain('병원')
+      expect(`${what} ${fix}`, code).not.toMatch(/니다\./)
+    }
+  })
+
+  it('AC-9717.1: 이 명세가 더하는 E-REVISIT- 번호는 표의 열하나뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-REVISIT-')).sort()).toEqual(Object.keys(REVISIT).sort())
+    expect(Object.keys(REVISIT)).toHaveLength(11)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  it('AC-9717.1: patients-excel이 더한 E-PATIENTS- 번호와 글은 그대로다(리비짓 설정 읽기·저장 번호를 바꾸지 않는다)', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-PATIENTS-')).sort()).toEqual(
+      [...PATIENTS_CODES, ...Object.keys(PATIENTS_EXCEL)].sort(),
+    )
+    for (const code of Object.keys(PATIENTS_EXCEL) as Array<keyof typeof PATIENTS_EXCEL>) {
+      expect(errorInfo(code), code).toEqual(PATIENTS_EXCEL[code])
+    }
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-9717.1: 열하나 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(REVISIT)) expect(union).toContain(`'${code}'`)
   })
 })
