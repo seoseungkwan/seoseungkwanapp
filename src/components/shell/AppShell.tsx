@@ -3,6 +3,7 @@ import { AutoUpload } from '@/components/autoUpload/AutoUpload'
 import { LogoMark } from '@/components/common/LogoMark'
 import { GcalSync } from '@/components/gcal/GcalSync'
 import { GoogleSheetAuto } from '@/components/gsheet/auto/GoogleSheetAuto'
+import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
 import { AccountMenu } from './AccountMenu'
 import { DeskGate } from './DeskGate'
 import { KstClock } from './KstClock'
@@ -46,6 +47,7 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // 관리자(데스크 아님)는 머리 시계 왼쪽에 '보는 의원' 단추(ViewPicker)가 있다
 // 저절로 올리기(admin-view REQ-8021): AutoUpload를 늘 그린다(아무것도 그리지 않고, 보는 중·보기 쿠키면 아무 일도 하지 않는다)
 // 구글 잇기(spec google-link AC-8540.1): 그 옆에 수납 저절로 넣기(GoogleSheetAuto)·예약 맞춤(GcalSync)도 늘 그린다 — 둘 다 아무것도 그리지 않고 보는 중이면 쉰다
+// 리비짓 저절로 넣기(spec revisit-sync AC-9710.1): 그 다음에 RevisitAuto도 늘 그린다 — 아무것도 그리지 않고 보는 중이면 쉰다(원장·데스크 둘 다 돈다)
 // 열린 창 이름(claim-learn AC-9313.5): OpenTabsAnswer도 늘 그린다 — 아무것도 그리지 않고, 다른 창이 물으면 지금 화면의 메뉴 이름만 답한다(비트 연결이 다른 창에 있다는 안내가 어느 창인지 보인다)
 export function AppShell({
   hospitalName,
@@ -88,6 +90,7 @@ export function AppShell({
       <AutoUpload />
       <GoogleSheetAuto />
       <GcalSync />
+      <RevisitAuto />
       <OpenTabsAnswer />
       <div className="sticky top-0 z-10 print:hidden">
         {viewing && <ViewBand viewing={viewing} />}

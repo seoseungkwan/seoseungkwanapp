@@ -38,6 +38,9 @@ vi.mock('@/lib/storage/notices', () => ({ NOTICES_CHANGED: 'notices:changed', un
 const { sheetAuto, gcalSync } = vi.hoisted(() => ({ sheetAuto: vi.fn((_props?: object): null => null), gcalSync: vi.fn((_props?: object): null => null) }))
 vi.mock('@/components/gsheet/auto/GoogleSheetAuto', () => ({ GoogleSheetAuto: sheetAuto }))
 vi.mock('@/components/gcal/GcalSync', () => ({ GcalSync: gcalSync }))
+// 리비짓 저절로 넣기(revisit-sync AC-9710.1)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 RevisitAuto 시험이 본다)
+const { revisitAuto } = vi.hoisted(() => ({ revisitAuto: vi.fn<(props?: object) => null>(() => null) }))
+vi.mock('@/components/revisit/auto/RevisitAuto', () => ({ RevisitAuto: revisitAuto }))
 
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 // 공통 아이콘 그림(svg 안쪽 글자)
@@ -2555,5 +2558,44 @@ describe('AC-9313.5 앱 틀이 다른 창의 물음에 지금 화면 이름으�
     expect(mine).toHaveLength(1)
     unmount()
     expect(mine[0].closed).toBe(true)
+  })
+})
+
+// ── revisit-sync REQ-9710: 앱 틀에 리비짓 저절로 넣기 잇기 ─────────────────────────────
+describe('앱 틀 잇기 (revisit-sync AC-9710.1)', () => {
+  const SHELL_SOURCE = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
+  const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+
+  it('AC-9710.1: AppShell 소스에 <RevisitAuto />가 한 줄 있고, 지금 셋(<AutoUpload />·<GoogleSheetAuto />·<GcalSync />) 바로 다음이다', () => {
+    expect(SHELL_SOURCE.match(/<RevisitAuto \/>/g)).toHaveLength(1)
+    expect(SHELL_SOURCE).toContain("import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'")
+    const lines = SHELL_SOURCE.split('\n').map((line) => line.trim())
+    const at = lines.indexOf('<AutoUpload />')
+    expect(at).toBeGreaterThan(-1)
+    expect(lines.slice(at, at + 4)).toEqual(['<AutoUpload />', '<GoogleSheetAuto />', '<GcalSync />', '<RevisitAuto />'])
+  })
+
+  it.each([
+    ['원장', {}],
+    ['데스크', { desk: true }],
+    ['보는 중(관리자)', { isAdmin: true, viewing: VIEWING }],
+  ] as const)('AC-9710.1: %s 앱 틀이 어느 탭이든 <RevisitAuto />를 props 없이 그리고, 그 부품은 아무것도 그리지 않는다(보는 중이면 부품이 스스로 쉰다)', (_, extra) => {
+    for (const path of ['/dashboard', '/patients', '/settings']) {
+      revisitAuto.mockClear()
+      sheetAuto.mockClear()
+      gcalSync.mockClear()
+      pathname.mockReturnValue(path)
+      const { unmount } = render(
+        <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} {...extra}>
+          <p>본문</p>
+        </AppShell>,
+      )
+      expect(revisitAuto, path).toHaveBeenCalled()
+      expect(revisitAuto.mock.calls.every(([props]) => Object.keys((props ?? {}) as object).length === 0)).toBe(true)
+      // 지금 둘도 그대로 그린다
+      expect(sheetAuto, path).toHaveBeenCalled()
+      expect(gcalSync, path).toHaveBeenCalled()
+      unmount()
+    }
   })
 })
