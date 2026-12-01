@@ -408,6 +408,19 @@ describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', (
     expect(current()).toBe(1)
   })
 
+  it('AC-9804.4: 손가락으로 톡 친 뒤 따라오는 mouseenter로는 멈추지 않는다(마우스만 멈춤)', () => {
+    render(<NumbersShow />)
+    tick(3000)
+    fireEvent.pointerDown(region(), { pointerType: 'touch' })
+    fireEvent.mouseEnter(region())
+    tick(3700)
+    expect(current()).toBe(1)
+    fireEvent.pointerDown(region(), { pointerType: 'mouse' })
+    fireEvent.mouseEnter(region())
+    tick(20000)
+    expect(current()).toBe(1)
+  })
+
   // 키보드(Tab)로 옮긴 초점 — jsdom도 Tab 키 다음의 초점만 :focus-visible로 본다
   const tabTo = (el: HTMLElement) =>
     act(() => {

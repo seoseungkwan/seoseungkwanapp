@@ -70,6 +70,7 @@ type Run = {
   last: number | null
   paused: boolean
   hover: boolean
+  touch: boolean // 마지막 누름이 손가락 → 뒤따르는 mouseenter는 마우스가 아니다
   focus: boolean
   reduce: boolean
   frame: number // ln-go를 붙일 다음 프레임
@@ -83,7 +84,7 @@ export function NumbersShow() {
   const [reduce, setReduce] = useState(false)
   const view = useRef<HTMLDivElement>(null)
   const fills = useRef<Array<HTMLSpanElement | null>>([])
-  const run = useRef<Run>({ cur: 0, elapsed: 0, last: null, paused: false, hover: false, focus: false, reduce: false, frame: 0, count: 0, out: undefined })
+  const run = useRef<Run>({ cur: 0, elapsed: 0, last: null, paused: false, hover: false, touch: false, focus: false, reduce: false, frame: 0, count: 0, out: undefined })
 
   const countUp = useCallback((slide: HTMLElement) => {
     const r = run.current
@@ -202,13 +203,14 @@ export function NumbersShow() {
       aria-label="숫자로 보는 우리 의원"
       className="min-w-0 overflow-clip rounded-control border border-line bg-surface"
       onMouseEnter={() => {
-        run.current.hover = true
+        if (!run.current.touch) run.current.hover = true
       }}
       onMouseLeave={() => {
         run.current.hover = false
       }}
-      onPointerDown={() => {
+      onPointerDown={(e) => {
         run.current.focus = false
+        run.current.touch = e.pointerType === 'touch'
       }}
       onFocus={onFocus}
       onBlur={onBlur}
