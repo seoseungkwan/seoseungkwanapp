@@ -24,7 +24,8 @@ import type {
 // 조각 → lastvisit → tags) → 미리 세기(dry) → 묶음마다 push · 더하기 보고 → 끝 보고.
 // 환자 자료 구역 밖이다: 비트 조각은 통로 포트로 Worker에 바로 가고, 차트 → 꼬리표 표와 보낼 글자는 Worker · 도우미 사이에만 있다.
 // 여기에 오는 것은 스트림 id · 숫자 · 참거짓 · 오류 번호뿐이다(AC-9719.2). 서버에는 숫자 · 날짜 · 오류 번호 · pc_tag만 보낸다.
-// Worker 답에는 id가 없어 하나 보내고 그 답을 받은 뒤 다음을 보낸다. 어디서 실패해도 던지지 않고, 연 Worker · 통로는 끝에 닫는다
+// Worker 답에는 id가 없어 하나 보내고 그 답을 받은 뒤 다음을 보낸다. 어디서 실패해도 던지지 않고, 연 Worker · 통로는 끝에 닫는다.
+// 묶음 사이마다 계획을 다시 읽는다 — 다른 탭 · 창의 [멈추기]는 서버 기록만 닫으므로 넣던 쪽은 여기서 알고 멈춘다(3-6)
 
 /** 한 묶음에 담는 가장 많은 분(도우미 RevisitBatch.MaxUsers) */
 export const BATCH_USERS = 500
@@ -305,6 +306,21 @@ function addCounts(total: RevisitCounts, r: RevisitPushReply): void {
 
 type Halt = 'stop' | 'yield'
 
+/**
+ * 묶음 사이 계획 다시 읽기(design.md 3-6): 꺼짐(계획 없음 · 리비짓 꺼짐 · 넣는 PC 없음) · 멈춤 오류, 처음 1년이면 오늘 멈춤
+ * (다른 탭 · 창에서 누른 [멈추기])이면 참. 다시 읽기가 안 되면 거짓(그대로 이어 간다)
+ */
+async function planSaysStop(deps: RunDeps, kind: RevisitRunKind): Promise<boolean> {
+  let next: RevisitPlan | null
+  try {
+    next = await deps.loadPlan()
+  } catch {
+    return false
+  }
+  if (next === null || !next.enabled || next.pcTag === null || next.stopError !== null) return true
+  return kind === 'first' && next.firstPausedOn === next.today
+}
+
 /** 한 번 돈다. 무엇이 실패해도 던지지 않는다 */
 export async function runRevisit(deps: RunDeps, req: RunRequest): Promise<RunOutcome> {
   let plan: RevisitPlan | null
@@ -498,6 +514,8 @@ async function claimed(
     if (!reply.more) return end({ error: null, stopped: false, counts })
     const h = halt()
     if (h !== null) return onHalt(h, counts)
+    // 다른 탭 · 창에서 멈췄거나 꺼졌으면 지금 묶음 숫자로 stopped 끝 보고(서버가 이미 닫은 기록이면 무시된다)
+    if (await planSaysStop(deps, req.kind)) return end({ error: null, stopped: true, counts })
     try {
       await deps.report({ run, done: false, stopped: false, error: null, counts })
     } catch {

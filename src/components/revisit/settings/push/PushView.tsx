@@ -51,15 +51,16 @@ export function PushView({ sync }: { sync: RevisitSyncApi }) {
   }
 
   if (plan === null) return null
-  const first = firstViewOf(plan, runs, local)
+  const first = firstViewOf(plan, runs, local, sync.now)
   const firstDone = first.state === 'done'
+  // 띠 끝 ' · 처음 1년 넣는 중'과 [멈추기]는 처음 1년이 실제로 돌 때만(9절)
+  const firstRunning = first.state === 'running'
   const last = lastOkRun(runs)
-  const liveFirst = runs.some((r) => r.kind === 'first' && r.finishedAt === null)
   // [멈추기]: 이 화면이 넣는 처음 1년이면 언제든(멈추는 중 말고), 뒤에서 도는 처음 1년이면 다른 일이 없을 때
-  const canStop = side === 'this' && !readOnly && (local?.kind === 'first' ? !local.stopping : busy === null && liveFirst)
+  const canStop = side === 'this' && !readOnly && (local?.kind === 'first' ? !local.stopping : busy === null && firstRunning)
   return (
     <>
-      <StatusBand plan={plan} side={side} firstRunning={first.state === 'running'} actionsOn={actionsOn} onPing={sync.ping} onLink={sync.link} />
+      <StatusBand plan={plan} side={side} firstRunning={firstRunning} actionsOn={actionsOn} onPing={sync.ping} onLink={sync.link} />
       {busy === 'link' && (
         <p>
           <Waiting>{LINK_WAIT}</Waiting>

@@ -12,7 +12,8 @@ import { ActButton } from './bits'
 
 // '언제 · 무엇을 넣나요' 카드(spec revisit-sync AC-9707.1 · AC-9707.2 · AC-9707.3 · 9절, 시안 whenCard()).
 // 세 체크 상자 · 저녁 시각은 [저장]을 눌러야 들어간다(네 값만). 시각은 HH:MM(00:00~23:59)만, 아니면 [저장]이 aria-disabled.
-// 저장이 안 되면 바꾼 값을 두고 오류 줄 E-REVISIT-SAVE, [취소]는 저장된 값으로. 보는 중이면 모두 aria-disabled이고 바뀌지 않는다
+// 저장이 안 되면 바꾼 값을 두고 오류 줄 E-REVISIT-SAVE, [취소]는 저장된 값으로. 보는 중이면 모두 aria-disabled이고 바뀌지 않는다.
+// 저장하는 동안에도 체크 상자 · 시각 칸 · 단추가 aria-disabled이고 바뀌지 않는다(저장 중 바꾼 값이 버려지지 않게, 9절)
 
 const FIELDS = ['이름', '휴대폰 번호', '주민번호 앞 7자리 (900101-1******)', '성별', '생일', '차트번호', '마지막 내원일', '보험 종류', '꼬리표'] as const
 
@@ -60,10 +61,11 @@ export function WhenCard(props: { plan: RevisitPlan; open: boolean; readOnly: bo
   const [failed, setFailed] = useState(false)
   const v = draft ?? saved
   const timeOk = isEveningTime(v.eveningAt)
-  const canSave = !readOnly && !saving && timeOk
+  const locked = readOnly || saving
+  const canSave = !locked && timeOk
 
   const change = (patch: Partial<RevisitSchedule>) => {
-    if (readOnly || saving) return
+    if (locked) return
     setDraft({ ...v, ...patch })
     setDone(false)
   }
@@ -82,7 +84,7 @@ export function WhenCard(props: { plan: RevisitPlan; open: boolean; readOnly: bo
     }
   }
   const cancel = () => {
-    if (readOnly || saving) return
+    if (locked) return
     setDraft(null)
     setFailed(false)
     setDone(false)
@@ -99,17 +101,17 @@ export function WhenCard(props: { plan: RevisitPlan; open: boolean; readOnly: bo
       </summary>
       <Row name="저절로 넣기">
         <div className={LINE}>
-          <Check label="켜기" checked={v.autoOn} locked={readOnly} onChange={(on) => change({ autoOn: on })} />
+          <Check label="켜기" checked={v.autoOn} locked={locked} onChange={(on) => change({ autoOn: on })} />
         </div>
         <span className={HINT}>비트 PC에서 웹앱이 열려 있을 때만 넣어요. 화면에는 아무것도 뜨지 않아요.</span>
       </Row>
       <Row name="넣는 때">
         <div className={LINE}>
-          <Check label="그날 처음 웹앱을 열 때" checked={v.firstOpenOn} locked={readOnly} onChange={(on) => change({ firstOpenOn: on })} />
+          <Check label="그날 처음 웹앱을 열 때" checked={v.firstOpenOn} locked={locked} onChange={(on) => change({ firstOpenOn: on })} />
           <span className={HINT}>지난번 넣은 다음 날부터 어제까지 온 분</span>
         </div>
         <div className={LINE}>
-          <Check label="저녁" checked={v.eveningOn} locked={readOnly} onChange={(on) => change({ eveningOn: on })} />
+          <Check label="저녁" checked={v.eveningOn} locked={locked} onChange={(on) => change({ eveningOn: on })} />
           <span className="w-20">
             <input
               type="text"
@@ -118,8 +120,8 @@ export function WhenCard(props: { plan: RevisitPlan; open: boolean; readOnly: bo
               aria-label="저녁 넣기 시각"
               className={ds.input}
               value={v.eveningAt}
-              readOnly={readOnly}
-              aria-disabled={readOnly || undefined}
+              readOnly={locked}
+              aria-disabled={locked || undefined}
               aria-invalid={timeOk ? undefined : true}
               onChange={(event) => change({ eveningAt: event.target.value })}
             />
@@ -156,7 +158,7 @@ export function WhenCard(props: { plan: RevisitPlan; open: boolean; readOnly: bo
       </Row>
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3.5">
         <ActButton on={canSave} onPress={() => void save()} className={ds.button.primarySmall} label="저장" />
-        <ActButton on={!readOnly && !saving} onPress={cancel} className={ds.button.secondarySmall} label="취소" />
+        <ActButton on={!locked} onPress={cancel} className={ds.button.secondarySmall} label="취소" />
         <span className={HINT}>바꾼 것은 [저장]을 눌러야 들어가요</span>
         {done && <span className="text-small font-medium text-positive">저장했어요</span>}
       </div>

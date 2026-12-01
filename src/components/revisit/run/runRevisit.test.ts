@@ -574,6 +574,66 @@ describe('runRevisit — 멈추기 · 비키기', () => {
     expect(out).toEqual({ state: 'yielded', run: RUN })
   })
 
+  // 다른 탭 · 창의 [멈추기]는 서버 기록만 닫는다 — 넣던 쪽은 묶음 사이에 계획을 다시 읽어 안다(design.md 3-6)
+  const RUNNING_FIRST = { firstState: 'running' as const, firstFrom: '2025-12-02', firstTo: T, firstFinishedAt: null }
+  const PER = { picked: 500, created: 300, updated: 150, same: 30, noPhone: 15, rejected: 5, duplicate: 2, tagOnly: 50, batches: 1 }
+  const threeBatches = () => [dry(1200, 1100, 100, 3), batch({ left: 700, more: true }), batch({ left: 200, more: true }), batch({ picked: 200, left: 0 })]
+
+  it('AC-9706.3: 처음 1년 — 묶음 사이에 다시 읽은 계획이 오늘 멈춤(다른 탭 · 창의 [멈추기])이면 지금 묶음 뒤 stopped로 끝 보고하고 다음 묶음을 보내지 않는다', async () => {
+    const s = setup({ pushes: threeBatches() })
+    s.deps.loadPlan.mockResolvedValueOnce(plan(RUNNING_FIRST)).mockResolvedValue(plan({ ...RUNNING_FIRST, firstPausedOn: T }))
+    const out = await runRevisit(s.deps, { kind: 'first', manual: false })
+    expect(pushMessages(s.posted).map((m) => m.dry)).toEqual([true, false])
+    expect(s.deps.loadPlan).toHaveBeenCalledTimes(2)
+    expect(s.reports).toHaveLength(2)
+    expect(s.reports.at(-1)).toEqual({ run: RUN, done: true, stopped: true, error: null, counts: PER, tagCounts: { [ID_FU]: 120, [ID_LP]: 45 } })
+    expect(out).toMatchObject({ state: 'done', run: RUN, stopped: true, error: null })
+    closedOnce(s)
+  })
+
+  it('AC-9706.3: 처음 1년 — 멈춘 날이 오늘이 아니면(어제 멈춘 것을 이어 넣는 중) 다시 읽어도 끝까지 넣는다', async () => {
+    const s = setup({ pushes: threeBatches() })
+    s.deps.loadPlan.mockResolvedValue(plan({ ...RUNNING_FIRST, firstPausedOn: '2026-11-30' }))
+    const out = await runRevisit(s.deps, { kind: 'first', manual: true })
+    expect(pushMessages(s.posted)).toHaveLength(4)
+    expect(s.deps.loadPlan).toHaveBeenCalledTimes(3)
+    expect(out).toMatchObject({ state: 'done', stopped: false, error: null })
+  })
+
+  it.each<[string, RevisitPlan | null]>([
+    ['리비짓 꺼짐', plan({ ...RUNNING_FIRST, enabled: false })],
+    ['넣는 PC 없음', plan({ ...RUNNING_FIRST, pcTag: null })],
+    ['계획 없음', null],
+    ['멈춤 오류', plan({ ...RUNNING_FIRST, stopError: 'E-REVISIT-KEY' })],
+  ])('AC-9706.3: 묶음 사이에 다시 읽은 계획이 %s이면 지금 묶음 뒤 stopped로 끝 보고(처음 1년 · 날마다 넣기 같다)', async (_name, next) => {
+    for (const kind of ['first', 'evening'] as const) {
+      const s = setup({ pushes: threeBatches() })
+      s.deps.loadPlan.mockResolvedValueOnce(plan(kind === 'first' ? RUNNING_FIRST : {})).mockResolvedValue(next)
+      const out = await runRevisit(s.deps, { kind, manual: false })
+      expect(pushMessages(s.posted), kind).toHaveLength(2)
+      expect(s.reports.at(-1), kind).toMatchObject({ done: true, stopped: true, error: null, counts: PER })
+      expect(out, kind).toMatchObject({ state: 'done', stopped: true, error: null })
+    }
+  })
+
+  it('AC-9706.3: 날마다 넣기는 처음 1년 멈춘 날을 보지 않는다', async () => {
+    const s = setup({ pushes: threeBatches() })
+    s.deps.loadPlan.mockResolvedValue(plan({ firstPausedOn: T }))
+    const out = await runRevisit(s.deps, { kind: 'evening', manual: false })
+    expect(pushMessages(s.posted)).toHaveLength(4)
+    expect(out).toMatchObject({ state: 'done', stopped: false, error: null })
+  })
+
+  it('AC-9706.3: 묶음 사이 계획 다시 읽기가 실패하면 그대로 이어 간다', async () => {
+    const s = setup({ pushes: threeBatches() })
+    s.deps.loadPlan.mockResolvedValueOnce(plan(RUNNING_FIRST)).mockRejectedValue(new RevisitStorageError('E-REVISIT-READ'))
+    const out = await runRevisit(s.deps, { kind: 'first', manual: false })
+    expect(pushMessages(s.posted)).toHaveLength(4)
+    expect(s.deps.loadPlan).toHaveBeenCalledTimes(3)
+    expect(s.reports.at(-1)).toMatchObject({ done: true, stopped: false, error: null })
+    expect(out).toMatchObject({ state: 'done', stopped: false, error: null })
+  })
+
   it('AC-9706.4: 오래 걸리면 1분마다 빈 숫자로 소식을 보고하고 끝나면 그친다', async () => {
     vi.useFakeTimers()
     const held: { reply: ((r: RevisitWorkerMessage) => void) | null } = { reply: null }

@@ -459,16 +459,25 @@ describe('AC-9701.3 켜짐이면 리비짓 넣기', () => {
     expect(screen.getAllByTestId('fake-revisit-sync')).toHaveLength(1)
   })
 
-  it('AC-9701.3: 리비짓 넣기의 꼬리표 자리는 RevisitTags이고 받은 값을 그대로 넘긴다 — 붙은 분 수가 아직 없으면(null) 빈 표(줄마다 —)', async () => {
+  it('AC-9701.3 · AC-9702.3: 리비짓 넣기의 꼬리표 자리는 RevisitTags이고 받은 값(편집기 닫힘 onEditorClose 포함)을 그대로 넘긴다 — 붙은 분 수가 아직 없으면(null) 빈 표(줄마다 —)', async () => {
     store.load.mockResolvedValue(ON)
     await ready()
     const { tags } = lastSyncProps()
     expect(typeof tags).toBe('function')
     const make = tags as (ctx: RevisitTagsContext) => ReactNode
-    const ctx: RevisitTagsContext = { rules: TAGS, groups: GROUPS, counts: null, readOnly: true, onSaved: vi.fn(), countFor: vi.fn(async () => null) }
+    const ctx: RevisitTagsContext = {
+      rules: TAGS,
+      groups: GROUPS,
+      counts: null,
+      readOnly: true,
+      onSaved: vi.fn(),
+      countFor: vi.fn(async () => null),
+      onEditorClose: vi.fn(),
+    }
     const none = make(ctx) as ReactElement<Record<string, unknown>>
     expect(none.type).toBe(RevisitTags)
     expect(none.props).toEqual({ ...ctx, counts: {} })
+    expect(none.props.onEditorClose).toBe(ctx.onEditorClose)
     const some = { ...ctx, counts: { [FU.id]: 42 }, readOnly: false }
     expect((make(some) as ReactElement<Record<string, unknown>>).props).toEqual(some)
   })
@@ -522,6 +531,19 @@ describe('AC-9701.3 · AC-9702.3 진짜 리비짓 넣기 · 꼬리표 잇기', (
       ['정기주사', '—'],
       ['장기미방문', '—'],
     ])
+  })
+
+  it('AC-9702.3: 꼬리표 편집기를 열면 미리 세기 통로를 열고, [취소]로 닫으면 그 통로를 닫는다(저녁 저절로 넣기 · 다른 탭이 바빠지지 않게)', async () => {
+    const preview = { count: vi.fn(async () => 7), close: vi.fn() }
+    pre.openRevisitPreview.mockReturnValue(preview)
+    const user = await realOn()
+    await user.click(screen.getByRole('button', { name: '꼬리표 3' }))
+    await user.click(screen.getAllByRole('button', { name: '고치기' })[0]!)
+    await waitFor(() => expect(preview.count).toHaveBeenCalled())
+    expect(preview.close).not.toHaveBeenCalled()
+    await user.click(within(screen.getByRole('group', { name: '‘F/U’ 고치기' })).getByRole('button', { name: '취소' }))
+    expect(preview.close).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '꼬리표 3' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('AC-9701.3·AC-8011.3: 보는 중이면 체크 상자는 막히고, 리비짓 넣기 · 꼬리표의 단추 · 스위치 · 입력 칸이 모두 aria-disabled — 저장 · 도우미 부르기 없음', async () => {

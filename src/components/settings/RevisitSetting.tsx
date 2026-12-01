@@ -16,6 +16,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 // 읽기는 효과에서만 한다. 줄이 없으면 꺼짐이고, 읽기 실패는 꺼짐으로 바꾸지 않고 E-PATIENTS-SETTINGS-READ 카드 + [다시 불러오기]다.
 // 상자를 바꾸면 바로 저장한다: 저장하는 동안 상자는 aria-disabled(초점은 그대로), 되면 '저장했어요', 못 하면 앞 값으로 되돌리고 E-PATIENTS-SETTINGS-SAVE 카드.
 // 읽은 뒤 꺼짐이면 설명 아래 흐린 상자(RevisitOffBox, AC-9701.2), 켜짐이면 그 자리에 '리비짓 넣기'(RevisitSync, 꼬리표 자리는 RevisitTags, AC-9701.3)다.
+// 꼬리표 자리에는 받은 ctx를 그대로 넘긴다 — onEditorClose(편집기가 닫히면 미리 세기 통로를 닫음, AC-9702.3) 포함, counts가 null이면 빈 표.
 // 상자를 누르면 저장을 기다리지 않고 바로 바뀌고, 저장이 실패해 되돌아가면 함께 되돌아간다. 읽는 중 · 읽기 실패면 둘 다 없다.
 // 보는 중(admin-view AC-8011.3, 관리자가 다른 의원을 읽기만)에는 상자가 막혀(disabled) 값만 보이고, 같은 보기 값(useReadOnly)으로 '리비짓 넣기' · 꼬리표도 읽기만이다
 

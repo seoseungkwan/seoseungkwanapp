@@ -132,13 +132,17 @@ describe('lastOkRun · failedAfter · tagCountsOf — 마지막 넣기 (AC-9705.
 })
 
 describe('firstViewOf — 처음 1년 상자 · 끝 줄 (AC-9706.2 · AC-9706.3 · AC-9706.5 · 9절)', () => {
+  // 화면이 기록을 읽은 때(소식이 3분 안에 왔는지 견준다)
+  const NOW = new Date('2026-12-01T14:13:00+09:00')
+  const RUNNING = { firstState: 'running' as const, firstFrom: '2025-12-02', firstTo: T, firstFinishedAt: null }
+
   it('AC-9706.5: 처음 1년이 끝났으면 끝 줄 — 끝난 때는 서버 first_finished_at, 숫자는 끝난 처음 1년 기록', () => {
     const first = run({ kind: 'first', from: '2025-11-29', to: '2026-11-28', counts: { ...ZERO, created: 5961, noPhone: 250, rejected: 3 } })
-    expect(firstViewOf(plan(), [run(), first], null)).toEqual({ state: 'done', finishedAt: '2026-11-28T13:10:00+09:00', counts: first.counts })
+    expect(firstViewOf(plan(), [run(), first], null, NOW)).toEqual({ state: 'done', finishedAt: '2026-11-28T13:10:00+09:00', counts: first.counts })
   })
 
   it('AC-9706.5: 처음 1년 기록이 최근 기록 밖이면 숫자 없이(counts null) 끝난 때만', () => {
-    expect(firstViewOf(plan(), [run()], null)).toEqual({ state: 'done', finishedAt: '2026-11-28T13:10:00+09:00', counts: null })
+    expect(firstViewOf(plan(), [run()], null, NOW)).toEqual({ state: 'done', finishedAt: '2026-11-28T13:10:00+09:00', counts: null })
   })
 
   it('AC-9706.2: 넣는 중이면 기간은 서버 first_from ~ first_to, 숫자는 가장 새 처음 1년 기록(보낸 수 · 미리 센 수 · 묶음 · 시작한 때)', () => {
@@ -147,13 +151,14 @@ describe('firstViewOf — 처음 1년 상자 · 끝 줄 (AC-9706.2 · AC-9706.3 
       from: '2025-12-02',
       to: T,
       startedAt: '2026-12-01T14:02:00+09:00',
+      beatAt: '2026-12-01T14:12:00+09:00',
       finishedAt: null,
       planned: 6214,
       batchesTotal: 13,
       batchesDone: 5,
       counts: { ...ZERO, picked: 2500, created: 2431, noPhone: 66, rejected: 3 },
     })
-    const view = firstViewOf(plan({ firstState: 'running', firstFrom: '2025-12-02', firstTo: T, firstFinishedAt: null }), [first], null)
+    const view = firstViewOf(plan(RUNNING), [first], null, NOW)
     expect(view).toEqual({
       state: 'running',
       from: '2025-12-02',
@@ -164,25 +169,56 @@ describe('firstViewOf — 처음 1년 상자 · 끝 줄 (AC-9706.2 · AC-9706.3 
     })
   })
 
-  it('AC-9706.1: 아직 잡지 않아 서버 기간이 없으면 T − 1년 + 1일 ~ T, 숫자 없음. 이 화면이 막 시작했으면 읽는 중', () => {
+  it('AC-9706.1 · AC-9706.2: 아직 잡지 않아 서버 기간이 없으면 T − 1년 + 1일 ~ T, 숫자 없음 — 돌지 않으면 기다림, 이 화면이 막 시작했으면 읽는 중', () => {
     const p = plan({ firstState: 'none', firstFrom: null, firstTo: null, firstFinishedAt: null, throughDay: null })
     const local: LocalRun = { kind: 'first', startedAt: '2026-12-01T14:00:00+09:00', progress: null, stopping: false }
-    expect(firstViewOf(p, [], null)).toEqual({ state: 'running', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false })
-    expect(firstViewOf(p, [], local)).toMatchObject({ state: 'running', numbers: null, reading: true })
+    expect(firstViewOf(p, [], null, NOW)).toEqual({ state: 'waiting', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false })
+    expect(firstViewOf(p, [], local, NOW)).toMatchObject({ state: 'running', numbers: null, reading: true })
   })
 
   it('AC-9706.3 · 9절: 멈춘 날이 있고 이 화면이 넣는 중이 아니면 멈춤이다. 이 화면이 [멈추기]를 눌렀으면 멈추는 중(stopping)', () => {
     const first = run({ kind: 'first', from: '2025-12-02', to: T, finishedAt: '2026-12-01T14:30:00+09:00', stopped: true, planned: 6214, batchesTotal: 13, batchesDone: 6 })
-    const p = plan({ firstState: 'running', firstFrom: '2025-12-02', firstTo: T, firstPausedOn: T, firstFinishedAt: null })
-    expect(firstViewOf(p, [first], null)).toMatchObject({ state: 'paused', numbers: { batchesDone: 6 } })
+    const p = plan({ ...RUNNING, firstPausedOn: T })
+    expect(firstViewOf(p, [first], null, NOW)).toMatchObject({ state: 'paused', numbers: { batchesDone: 6 } })
     const local: LocalRun = { kind: 'first', startedAt: '2026-12-01T14:40:00+09:00', progress: null, stopping: true }
-    expect(firstViewOf(p, [first], local)).toMatchObject({ state: 'running', stopping: true })
+    expect(firstViewOf(p, [first], local, NOW)).toMatchObject({ state: 'running', stopping: true })
   })
 
-  it('AC-9706.2: 오류로 끝난 처음 1년 기록의 숫자는 상자에 쓰지 않는다(다음 잡기가 새 줄)', () => {
-    const failed = run({ kind: 'first', from: '2025-12-02', to: T, error: 'E-REVISIT-NET', planned: 6214 })
-    const p = plan({ firstState: 'running', firstFrom: '2025-12-02', firstTo: T, firstFinishedAt: null })
-    expect(firstViewOf(p, [failed], null)).toMatchObject({ state: 'running', numbers: null })
+  it('AC-9706.2 · 9절: 돌지 않는데 마지막 처음 1년 기록이 오류로 끝났으면 오류 멈춤(그 번호) — 오류 줄의 숫자는 상자에 쓰지 않는다(다음 잡기가 새 줄)', () => {
+    const failed = run({ kind: 'first', from: '2025-12-02', to: T, finishedAt: '2026-12-01T14:05:00+09:00', error: 'E-REVISIT-NET', planned: 6214 })
+    expect(firstViewOf(plan(RUNNING), [failed], null, NOW)).toEqual({
+      state: 'failed',
+      code: 'E-REVISIT-NET',
+      from: '2025-12-02',
+      to: T,
+      numbers: null,
+      reading: false,
+      stopping: false,
+    })
+  })
+
+  it('AC-9706.2 · 9절: 오류 줄보다 새 처음 1년 기록이 있으면(다시 잡음) 오류 멈춤이 아니다', () => {
+    const failed = run({ kind: 'first', from: '2025-12-02', to: T, finishedAt: '2026-12-01T14:05:00+09:00', error: 'E-REVISIT-NET' })
+    const again = run({ kind: 'first', from: '2025-12-02', to: T, startedAt: '2026-12-01T14:11:00+09:00', beatAt: '2026-12-01T14:12:30+09:00', finishedAt: null, planned: 6214, batchesTotal: 13, batchesDone: 0 })
+    expect(firstViewOf(plan(RUNNING), [again, failed], null, NOW)).toMatchObject({ state: 'running', numbers: { planned: 6214 } })
+  })
+
+  it('AC-9706.2 · 9절: 한 번도 시작하지 못했으면(열쇠 저장 바로 뒤 잡기가 바빴음 · 처음 1년 기록 없음) 기다림', () => {
+    const p = plan({ firstState: 'none', firstFrom: null, firstTo: null, firstFinishedAt: null })
+    expect(firstViewOf(p, [run({ kind: 'manual', error: 'E-REVISIT-NET' })], null, NOW)).toMatchObject({ state: 'waiting', numbers: null })
+  })
+
+  it('AC-9706.2: 끝나지 않은 처음 1년 기록은 소식이 3분 안에 왔을 때만 넣는 중이다(다른 탭 · 다른 PC). 끊겼으면 기다림(숫자는 그 기록)', () => {
+    const live = (beatAt: string) =>
+      run({ kind: 'first', from: '2025-12-02', to: T, startedAt: '2026-12-01T13:40:00+09:00', beatAt, finishedAt: null, planned: 6214, batchesTotal: 13, batchesDone: 4 })
+    expect(firstViewOf(plan(RUNNING), [live('2026-12-01T14:10:30+09:00')], null, NOW)).toMatchObject({ state: 'running' })
+    expect(firstViewOf(plan(RUNNING), [live('2026-12-01T14:09:59+09:00')], null, NOW)).toMatchObject({ state: 'waiting', numbers: { batchesDone: 4 } })
+  })
+
+  it('AC-9706.3: 이 화면이 넣는 중이면 마지막 기록이 오류여도 넣는 중이다', () => {
+    const failed = run({ kind: 'first', from: '2025-12-02', to: T, error: 'E-REVISIT-NET' })
+    const local: LocalRun = { kind: 'first', startedAt: '2026-12-01T14:12:00+09:00', progress: null, stopping: false }
+    expect(firstViewOf(plan(RUNNING), [failed], local, NOW)).toMatchObject({ state: 'running', reading: true })
   })
 })
 

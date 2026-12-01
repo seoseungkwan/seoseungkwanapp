@@ -261,6 +261,13 @@ describe('열쇠 차례 — KeySteps (AC-9703.1 · AC-9703.2 · AC-9703.4)', () 
     expect(text(container)).toContain('비트 도우미가 있는 이 PC에서만 할 수 있어요')
   })
 
+  it('AC-9703.1: "열쇠 만들기" 단추 모양 글(kbd)은 고정폭이 아니라 앱 글꼴(font-sans)이다', () => {
+    const { container } = render(<KeySteps canLink waiting={false} onLink={noop} />)
+    const kbd = container.querySelector('kbd')!
+    expect(kbd.className.split(' ')).toContain('font-sans')
+    expect(kbd.className).not.toMatch(/font-mono/)
+  })
+
   it('AC-9703.1: [열쇠 넣기]는 열쇠 그림이고 누르면 부른다', async () => {
     const onLink = vi.fn()
     render(<KeySteps canLink waiting={false} onLink={onLink} />)
@@ -414,6 +421,75 @@ describe('처음 1년 — FirstBlock (AC-9706.2 · AC-9706.3 · AC-9706.5 · 9�
     expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
     expect(onResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9706.2 · AC-9706.3 · 9절: 오류로 멈춤 — 제목 처음 1년 넣기 멈춤 · 넣지 못했어요 — 까닭 (번호) 글 · [이어 넣기] · [멈추기] 없음', async () => {
+    const onResume = vi.fn()
+    const { container } = render(
+      <FirstBlock
+        view={{ state: 'failed', code: 'E-REVISIT-NET', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false }}
+        now={NOW}
+        canStop
+        canResume
+        onStop={noop}
+        onResume={onResume}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: '처음 1년 넣기 멈춤' })).toBeTruthy()
+    expect(text(container)).toBe('처음 1년 넣기 멈춤 넣지 못했어요 — 리비짓에 닿지 못함 (E-REVISIT-NET). [이어 넣기]를 누르거나 30분 뒤 저절로 이어 넣어요. 이어 넣기')
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
+    expect(onResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9706.2 · 9절: 오류 멈춤의 그 밖 번호는 까닭 "오류"', () => {
+    const { container } = render(
+      <FirstBlock
+        view={{ state: 'failed', code: 'E-BRIDGE-REJECTED', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false }}
+        now={NOW}
+        canStop={false}
+        canResume
+        onStop={noop}
+        onResume={noop}
+      />,
+    )
+    expect(text(container)).toContain('넣지 못했어요 — 오류 (E-BRIDGE-REJECTED). [이어 넣기]를 누르거나 30분 뒤 저절로 이어 넣어요.')
+  })
+
+  it('AC-9706.2 · 9절: 한 번도 시작하지 못함 — 제목 처음 1년 넣기 기다림 · 글 · [이어 넣기](넣는 PC가 아니면 aria-disabled) · [멈추기] 없음', async () => {
+    const onResume = vi.fn()
+    const { container, rerender } = render(
+      <FirstBlock view={{ state: 'waiting', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false }} now={NOW} canStop canResume onStop={noop} onResume={onResume} />,
+    )
+    expect(screen.getByRole('heading', { name: '처음 1년 넣기 기다림' })).toBeTruthy()
+    expect(text(container)).toBe('처음 1년 넣기 기다림 잠시 뒤 저절로 시작해요. 바로 하려면 [이어 넣기]를 눌러 주세요. 이어 넣기')
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
+    expect(onResume).toHaveBeenCalledTimes(1)
+    rerender(
+      <FirstBlock
+        view={{ state: 'waiting', from: '2025-12-02', to: T, numbers: null, reading: false, stopping: false }}
+        now={NOW}
+        canStop={false}
+        canResume={false}
+        onStop={noop}
+        onResume={onResume}
+      />,
+    )
+    const resume = screen.getByRole('button', { name: '이어 넣기' })
+    expect(resume.getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(resume)
+    expect(onResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9706.2: 기다림인데 앞서 넣던 숫자가 있으면(소식이 끊긴 기록) 막대 · 묶음 수를 두고 남은 시간은 없다', () => {
+    const { container } = render(
+      <FirstBlock view={{ state: 'waiting', from: '2025-12-02', to: T, numbers, reading: false, stopping: false }} now={NOW} canStop={false} canResume onStop={noop} onResume={noop} />,
+    )
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2500')
+    expect(text(container)).toContain('묶음 5 / 13')
+    expect(text(container)).not.toContain('남은 시간')
   })
 
   it('AC-9706.5: 끝 — 상자 대신 한 줄 "처음 1년 넣기 끝"(체크 그림) · 때(요일, 굵게) · 보냄 (새로 · 뺀 분)', () => {
@@ -582,6 +658,26 @@ describe("'언제 · 무엇을 넣나요' — WhenCard (AC-9707.1 · AC-9707.2 �
     finish(true)
     expect(await screen.findByText('저장했어요')).toBeTruthy()
     expect(text(container)).not.toContain('E-REVISIT-SAVE')
+  })
+
+  it('AC-9707.2 · 9절: 저장하는 동안 체크 상자 셋 · 시각 칸 · [저장]이 aria-disabled이고, 그동안 바꿔도 바뀌지 않는다', async () => {
+    let finish!: (ok: boolean) => void
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)))
+    render(<WhenCard plan={plan()} open readOnly={false} onSave={onSave} />)
+    const boxes = ['켜기', '그날 처음 웹앱을 열 때', '저녁'].map((name) => screen.getByRole('checkbox', { name }) as HTMLInputElement)
+    const time = screen.getByRole('textbox', { name: '저녁 넣기 시각' }) as HTMLInputElement
+    for (const el of [...boxes, time]) expect(el.getAttribute('aria-disabled')).toBeNull()
+    await userEvent.click(boxes[2]!)
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    for (const el of [...boxes, time, screen.getByRole('button', { name: '저장' })]) expect(el.getAttribute('aria-disabled')).toBe('true')
+    await userEvent.click(boxes[0]!)
+    await userEvent.type(time, '1')
+    expect(boxes.map((b) => b.checked)).toEqual([true, true, false])
+    expect(time.value).toBe('19:30')
+    finish(true)
+    expect(await screen.findByText('저장했어요')).toBeTruthy()
+    for (const el of [...boxes, time]) expect(el.getAttribute('aria-disabled')).toBeNull()
+    expect(onSave).toHaveBeenCalledTimes(1)
   })
 
   it('AC-9707.3: 저장이 안 되면 바꾼 값을 두고 오류 줄 E-REVISIT-SAVE', async () => {

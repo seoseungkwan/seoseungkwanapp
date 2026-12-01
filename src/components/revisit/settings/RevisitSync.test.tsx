@@ -215,6 +215,29 @@ describe('머리 · 안 메뉴 (AC-9702.1 · AC-9702.3)', () => {
     await userEvent.click(screen.getByRole('button', { name: '넣기' }))
     expect(preview.close).toHaveBeenCalled()
   })
+
+  it('AC-9702.3: 꼬리표 편집기가 닫히면(ctx.onEditorClose) 미리 세기를 닫고 차례를 놓는다 — 다음 편집기는 새로 연다', async () => {
+    const turns: { release: ReturnType<typeof vi.fn> }[] = []
+    lanes.takeScreenTurn.mockImplementation(() => {
+      const turn = { ready: Promise.resolve(), release: vi.fn() }
+      turns.push(turn)
+      return turn
+    })
+    const preview = { count: vi.fn(async () => 7), close: vi.fn() }
+    pre.openRevisitPreview.mockReturnValue(preview)
+    let ctx!: RevisitTagsContext
+    await show({ tags: (c) => ((ctx = c), null) })
+    await userEvent.click(screen.getByRole('button', { name: '꼬리표 3' }))
+    expect(typeof ctx.onEditorClose).toBe('function')
+    await ctx.countFor({ id: null } as never)
+    const opened = turns.at(-1)!
+    ctx.onEditorClose()
+    expect(preview.close).toHaveBeenCalledTimes(1)
+    expect(opened.release).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '꼬리표 3' }).getAttribute('aria-pressed')).toBe('true')
+    await ctx.countFor({ id: null } as never)
+    expect(pre.openRevisitPreview).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('읽기 실패 (9절)', () => {
@@ -361,6 +384,8 @@ describe('?s=first — 처음 1년 넣는 중 (AC-9706.2 · AC-9705.2 · AC-9705
         from: '2025-12-02',
         to: T,
         startedAt: '2026-12-01T14:02:00+09:00',
+        // 다른 탭 · 다른 PC가 넣는 중 — 방금 소식이 왔다
+        beatAt: new Date().toISOString(),
         finishedAt: null,
         planned: 6214,
         batchesTotal: 13,
@@ -390,6 +415,70 @@ describe('?s=first — 처음 1년 넣는 중 (AC-9706.2 · AC-9705.2 · AC-9705
     expect(screen.getByRole('heading', { name: '처음 1년 넣기 멈춤' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
     await waitFor(() => expect(runner.runRevisit).toHaveBeenCalledWith(expect.anything(), { kind: 'first', manual: true }))
+  })
+})
+
+describe('처음 1년이 돌지 않을 때 — 오류 멈춤 · 기다림 (AC-9706.2 · AC-9706.3 · 9절)', () => {
+  const RUNNING = { firstState: 'running' as const, firstFrom: '2025-12-02', firstTo: T, firstFinishedAt: null, throughDay: null }
+  const band = (container: HTMLElement) => text(container.querySelector('[data-band]'))
+
+  it('AC-9706.2 · AC-9706.3 · 9절: 마지막 처음 1년이 오류(멈춤 셋 밖)로 끝나면 띠 끝 · [멈추기] 없이 오류 멈춤 상자 + [이어 넣기](first, manual)', async () => {
+    store.loadRevisitPlan.mockResolvedValue(plan(RUNNING))
+    store.listRevisitRuns.mockResolvedValue([
+      run({ kind: 'first', from: '2025-12-02', to: T, startedAt: '2026-12-01T14:02:00+09:00', finishedAt: '2026-12-01T14:09:00+09:00', error: 'E-REVISIT-NET', planned: 6214 }),
+    ])
+    const { container } = await show()
+    expect(band(container)).toMatch(/^연결됨 리비짓 병원 번호 123/)
+    expect(band(container)).not.toContain('처음 1년 넣는 중')
+    expect(screen.getByRole('heading', { name: '처음 1년 넣기 멈춤' })).toBeTruthy()
+    expect(text(container)).toContain('넣지 못했어요 — 리비짓에 닿지 못함 (E-REVISIT-NET). [이어 넣기]를 누르거나 30분 뒤 저절로 이어 넣어요.')
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
+    await waitFor(() => expect(runner.runRevisit).toHaveBeenCalledWith(expect.anything(), { kind: 'first', manual: true }))
+  })
+
+  it('AC-9706.2 · 9절: 열쇠 저장 바로 뒤 잡기가 바빠 한 번도 시작하지 못했으면(first none) 기다림 상자 + [이어 넣기]', async () => {
+    store.loadRevisitPlan.mockResolvedValue(plan({ firstState: 'none', firstFrom: null, firstTo: null, firstFinishedAt: null, throughDay: null }))
+    store.listRevisitRuns.mockResolvedValue([])
+    const { container } = await show()
+    expect(band(container)).not.toContain('처음 1년 넣는 중')
+    expect(screen.getByRole('heading', { name: '처음 1년 넣기 기다림' })).toBeTruthy()
+    expect(text(container)).toContain('잠시 뒤 저절로 시작해요. 바로 하려면 [이어 넣기]를 눌러 주세요.')
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '이어 넣기' }))
+    await waitFor(() => expect(runner.runRevisit).toHaveBeenCalledWith(expect.anything(), { kind: 'first', manual: true }))
+  })
+
+  it('AC-9706.2 · AC-9704.7: 넣는 PC가 아니면 [이어 넣기]는 aria-disabled', async () => {
+    replies['revisit.status'] = { ...STATUS, pcTag: OTHER }
+    store.loadRevisitPlan.mockResolvedValue(plan({ firstState: 'none', firstFrom: null, firstTo: null, firstFinishedAt: null, throughDay: null }))
+    store.listRevisitRuns.mockResolvedValue([])
+    await show()
+    expect(screen.getByRole('button', { name: '이어 넣기' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('AC-9706.2: 끝나지 않은 처음 1년 기록이라도 소식이 3분 넘게 끊겼으면 넣는 중이 아니다 — 띠 끝 · [멈추기] 없이 기다림(숫자는 그대로)', async () => {
+    store.loadRevisitPlan.mockResolvedValue(plan(RUNNING))
+    store.listRevisitRuns.mockResolvedValue([
+      run({
+        kind: 'first',
+        from: '2025-12-02',
+        to: T,
+        startedAt: '2026-12-01T14:02:00+09:00',
+        beatAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+        finishedAt: null,
+        planned: 6214,
+        batchesTotal: 13,
+        batchesDone: 5,
+        counts: { ...ZERO, picked: 2500, created: 2431, noPhone: 66, rejected: 3 },
+      }),
+    ])
+    const { container } = await show()
+    expect(band(container)).not.toContain('처음 1년 넣는 중')
+    expect(screen.getByRole('heading', { name: '처음 1년 넣기 기다림' })).toBeTruthy()
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2500')
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
+    expect(screen.getByRole('button', { name: '이어 넣기' }).getAttribute('aria-disabled')).not.toBe('true')
   })
 })
 

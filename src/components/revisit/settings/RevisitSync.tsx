@@ -10,7 +10,8 @@ import { useRevisitSync } from './useRevisitSync'
 
 // 설정 탭 '리비짓' 칸 안의 '리비짓 넣기'(spec revisit-sync REQ-9702~9707, design.md 3-8, TASK-15).
 // 머리(작은 제목 · 설명) + 안 메뉴(넣기 · 꼬리표 N). 넣기 = PushView, 꼬리표 = tags 자리(TASK-14 화면을 TASK-16이 넣는다).
-// 고른 쪽은 이 화면에만 남는다(새로 들어오면 넣기, AC-9702.3). 넣기로 돌아오면 꼬리표 편집기 미리 세기를 닫는다(통로를 놓음)
+// 고른 쪽은 이 화면에만 남는다(새로 들어오면 넣기, AC-9702.3). 꼬리표 편집기가 닫히거나(onEditorClose) 넣기로 돌아오면 미리 세기를 닫는다
+// (통로를 놓음 — 쥔 채 두면 저녁 저절로 넣기 · 다른 탭의 도우미 부르기가 바쁨이 된다)
 
 /** 꼬리표 화면이 받는 것(design.md 3-8 RevisitTags props) */
 export type RevisitTagsContext = {
@@ -23,6 +24,8 @@ export type RevisitTagsContext = {
   onSaved: () => void
   /** 편집기 '지금 이 조건에 맞는 분 n명'. 못 세면 null */
   countFor: (rule: RevisitTagDraft) => Promise<number | null>
+  /** 편집기가 닫혔다 — 미리 세기 통로를 닫는다(다음 편집기는 countFor가 새로 연다) */
+  onEditorClose: () => void
 }
 
 export type RevisitSyncProps = { tags?: ReactNode | ((ctx: RevisitTagsContext) => ReactNode) }
@@ -66,6 +69,7 @@ export function RevisitSync({ tags }: RevisitSyncProps) {
       readOnly: sync.readOnly,
       onSaved: () => void sync.reload(),
       countFor: sync.countFor,
+      onEditorClose: sync.closePreview,
     })
   } else {
     body = tags ?? null

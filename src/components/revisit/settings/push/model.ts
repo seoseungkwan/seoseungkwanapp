@@ -27,10 +27,18 @@ export type RunLine = { kind: 'done'; at: string; counts: RevisitCounts } | { ki
 
 /** 처음 1년 상자 숫자(서버 기록) */
 export type FirstNumbers = { planned: number; sent: number; batchesDone: number; batchesTotal: number; startedAt: string; counts: RevisitCounts }
-/** 처음 1년 상자 · 끝 줄 */
+type FirstBox = { from: string; to: string; numbers: FirstNumbers | null; reading: boolean; stopping: boolean }
+/**
+ * 처음 1년 상자 · 끝 줄. running = 실제로 넣는 중(이 화면 넣기 · 3분 안에 소식이 온 끝나지 않은 기록) · paused = 멈춘 날 있음 ·
+ * failed = 돌지 않고 마지막 처음 1년 기록이 오류로 끝남(code) · waiting = 돌지 않고 한 번도 시작하지 못함(또는 소식이 끊긴 기록)
+ */
 export type FirstView =
   | { state: 'done'; finishedAt: string | null; counts: RevisitCounts | null }
-  | { state: 'running' | 'paused'; from: string; to: string; numbers: FirstNumbers | null; reading: boolean; stopping: boolean }
+  | ({ state: 'running' | 'paused' | 'waiting' } & FirstBox)
+  | ({ state: 'failed'; code: string } & FirstBox)
+
+/** 끝나지 않은 기록의 소식이 이보다 오래면 넣는 중이 아니다(서버 잡기와 같은 3분) */
+export const LIVE_BEAT_MS = 3 * 60_000
 
 export function layoutOf(plan: RevisitPlan | null, pc: PcInfo): Layout {
   if (plan !== null && plan.pcTag !== null) return 'linked'
@@ -61,8 +69,8 @@ export function tagCountsOf(runs: readonly RevisitRun[]): Record<string, number>
   return lastOkRun(runs)?.tagCounts ?? null
 }
 
-/** 처음 1년 상자 · 끝 줄(AC-9706.2 · AC-9706.3 · AC-9706.5 · 9절) */
-export function firstViewOf(plan: RevisitPlan, runs: readonly RevisitRun[], local: LocalRun | null): FirstView {
+/** 처음 1년 상자 · 끝 줄(AC-9706.2 · AC-9706.3 · AC-9706.5 · 9절). now = 기록을 읽은 때(소식이 3분 안에 왔는지 견준다) */
+export function firstViewOf(plan: RevisitPlan, runs: readonly RevisitRun[], local: LocalRun | null, now: Date): FirstView {
   if (plan.firstState === 'done') {
     const record = runs.find((r) => r.kind === 'first' && finishedOk(r) && !r.stopped)
     return { state: 'done', finishedAt: plan.firstFinishedAt, counts: record?.counts ?? null }
@@ -84,8 +92,16 @@ export function firstViewOf(plan: RevisitPlan, runs: readonly RevisitRun[], loca
         }
       : null
   const mine = local?.kind === 'first' ? local : null
-  const state = mine === null && plan.firstPausedOn !== null ? 'paused' : 'running'
-  return { state, from, to, numbers, reading: mine !== null && numbers === null, stopping: mine?.stopping ?? false }
+  const box: FirstBox = { from, to, numbers, reading: mine !== null && numbers === null, stopping: mine?.stopping ?? false }
+  if (mine !== null) return { state: 'running', ...box }
+  if (plan.firstPausedOn !== null) return { state: 'paused', ...box }
+  // 다른 탭 · 다른 PC가 넣는 중: 끝나지 않았고 3분 안에 소식이 온 처음 1년 기록
+  const live = runs.some((r) => r.kind === 'first' && r.finishedAt === null && now.getTime() - Date.parse(r.beatAt) < LIVE_BEAT_MS)
+  if (live) return { state: 'running', ...box }
+  // 지금 돌지 않는다(9절): 마지막 처음 1년 기록이 오류로 끝났으면 오류 멈춤, 아니면 기다림(저절로 · [이어 넣기])
+  const last = runs.find((r) => r.kind === 'first')
+  if (last !== undefined && last.finishedAt !== null && last.error !== null) return { state: 'failed', code: last.error, ...box }
+  return { state: 'waiting', ...box }
 }
 
 const NOW_HINT = {

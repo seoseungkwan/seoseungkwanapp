@@ -14,7 +14,8 @@ const NO_OFF = `${NO} border-line-strong bg-canvas text-ink-2`
 const TITLE = 'text-body font-semibold text-ink'
 const LEAD = 'text-small text-muted'
 const B = 'font-semibold text-ink-2'
-const KBD = 'inline-block whitespace-nowrap rounded-control border border-b-2 border-line-strong bg-surface px-1 text-caption text-ink'
+// kbd는 브라우저 기본이 고정폭 글꼴이라 한글이 띄엄띄엄 보인다 — 앱 글꼴(font-sans)로 그린다
+const KBD = 'inline-block whitespace-nowrap rounded-control border border-b-2 border-line-strong bg-surface px-1 font-sans text-caption text-ink'
 
 function Step({ no, current, title, children }: { no: number; current: boolean; title: string; children: ReactNode }) {
   return (
