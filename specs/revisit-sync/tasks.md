@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다(TASK-8만 명령 표·판이 도우미·웹·확장에 함께 걸려 있어 한 TASK로 묶었다 — 하나만 바꾸면 세 쪽 시험이 깨진다).
 >
-> **할 순서**: 먼저 할 일 → Phase 1(TASK-1 문서 · TASK-2 웹 순수 계산 · TASK-3 도우미 Core 리비짓 · TASK-4 도우미 lastvisit, 파일이 겹치지 않아 지금 바로 동시에) → **patients-excel 코드가 이 갈래(feat-revisit-sync)에 합쳐진 뒤** Phase 2(TASK-5 DB · TASK-6 오류 번호 · TASK-7 꼬리표 판정 · TASK-8 명령 표·판, 동시에) → Phase 3(TASK-9 도우미 창·잇기 · TASK-10 저장 층 · TASK-11 Worker · TASK-12 넣기 차례, 동시에) → Phase 4(TASK-13 저절로 넣기 · TASK-14 꼬리표 화면 · TASK-15 넣기 화면, 동시에) → Phase 5(TASK-16 설정 칸 잇기) → Phase 6(전체 검사·검토 한 번).
+> **할 순서**: 먼저 할 일 → Phase 1(TASK-1 문서 · TASK-2 웹 순수 계산 · TASK-3 도우미 Core 리비짓 · TASK-4 도우미 lastvisit, 파일이 겹치지 않아 지금 바로 동시에) → **patients-excel 코드가 이 갈래(feat-revisit-sync)에 합쳐진 뒤** Phase 2(TASK-5 DB · TASK-6 오류 번호 · TASK-7 꼬리표 판정 · TASK-8 명령 표·판, 동시에) → Phase 3(TASK-9 도우미 창·잇기 · TASK-10 저장 층 · TASK-11 Worker · TASK-12 넣기 차례, 동시에) → Phase 4(TASK-13 저절로 넣기 · TASK-14 꼬리표 화면 · TASK-15 넣기 화면, 동시에) → Phase 5(TASK-16 설정 칸 잇기 · TASK-17 판 뒤따라 고치기) → Phase 6(전체 검사·검토 한 번).
 > 시험 자료(이름·전화·주민번호·차트번호·날짜·열쇠·병원 번호)는 모두 지어낸 값이다. 실제 비트·리비짓에 붙지 않는다(가짜 통로·가짜 HTTP). 화면은 PC 모양만 만든다(휴대폰 전용 모양 없음).
 
 ## 먼저 할 일 (코드 작업 아님)
@@ -112,7 +112,7 @@
 ## TASK-13: 저절로 넣기 `RevisitAuto` · 앱 틀
 - REQ: REQ-9710
 - AC: AC-9710.1, AC-9710.3, AC-9710.5, AC-9710.6
-- Files: src/components/revisit/auto/RevisitAuto.tsx, src/components/revisit/auto/RevisitAuto.test.tsx, src/components/revisit/auto/revisitAuto.ts, src/components/revisit/auto/revisitAuto.test.ts, src/components/shell/AppShell.tsx, src/components/shell/shell.test.tsx
+- Files: src/components/revisit/auto/RevisitAuto.tsx, src/components/revisit/auto/RevisitAuto.test.tsx, src/components/revisit/auto/revisitAuto.test.ts, src/components/shell/AppShell.tsx, src/components/shell/shell.test.tsx
 - Tests: src/components/revisit/auto/revisitAuto.test.ts, src/components/revisit/auto/RevisitAuto.test.tsx, src/components/shell/shell.test.tsx
 - TDD: required — `sheetAuto.ts`·`AutoUpload` 본보기: 15초 뒤·30초마다, 보는 중 쉼, 계획 꺼짐·넣는 PC 없음·저절로 꺼짐·멈춤 오류·할 일 없음이면 통로 안 건드림, enterBackground 못 잡으면 다음 차례, 넣는 PC 아님·옛 판이면 10분 다시 묻지 않음, locks ifAvailable, runRevisit 부르기(manual 거짓), 멈추면 새 일 없음·닫음, 화면에 아무것도 그리지 않음, 던지지 않음. AppShell은 `GcalSync` 옆에 `<RevisitAuto />` 한 줄(지금 셋은 그대로)
 - 차례: Phase 4 (TASK-10·TASK-11·TASK-12 뒤)
@@ -138,8 +138,16 @@
 - AC: AC-9701.1, AC-9701.2, AC-9701.3, AC-9702.3
 - Files: src/components/settings/RevisitSetting.tsx, src/components/settings/RevisitSetting.test.tsx, src/app/(app)/settings/page.test.tsx, src/components/settings/viewMode.test.tsx
 - Tests: src/components/settings/RevisitSetting.test.tsx, src/app/(app)/settings/page.test.tsx, src/components/settings/viewMode.test.tsx
-- TDD: required — 제목 `리비짓`·설명 끝 문장(patients-excel AC-9603.3 기대 글만 이 글로 바꿈, 저장·오류·보는 중 시험은 그대로), 꺼짐 흐린 상자 다섯 줄, 켜짐이면 `<RevisitSync tags={<RevisitTags …/>} />`·흐린 상자 없음, 보는 중 읽기만이 안까지 감. 지금 설정 화면 시험은 새 부품 흉내만 더한다
+- TDD: required — 제목 `리비짓`·설명 끝 문장(patients-excel AC-9603.3 기대 글만 이 글로 바꿈, 저장·오류·보는 중 시험은 그대로), 꺼짐 흐린 상자 다섯 줄, 켜짐이면 `<RevisitSync tags={(ctx) => <RevisitTags {...ctx} />} />`·흐린 상자 없음, 보는 중 읽기만이 안까지 감. 지금 설정 화면 시험은 새 부품 흉내만 더한다
 - 차례: Phase 5 (TASK-14·TASK-15 뒤)
+
+## TASK-17: 도우미 판 0.16.0 · 명령 25개 뒤따라 고치기 (다른 기능 C# 시험)
+- REQ: REQ-9715
+- AC: AC-9715.2
+- Files: helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs
+- Tests: helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs
+- TDD: exempt — 동작 코드 없이 시험 기대 값만 고친다. TASK-8이 판을 0.16.0으로 올리고 명령을 25개(revisit 넷)·`contact.targets` kind에 `lastvisit`을 더해, 다른 기능 시험이 못 박은 판 글자 `"0.15.0"`·명령 수 21·명령 목록이 어긋났다. 그 기대 값만 새 값으로 바꾸고 다른 단언은 그대로 둔다. `dotnet test helper/tests/Precheck.Core.Tests -f net10.0` 실패 0
+- 차례: Phase 5 (TASK-8 뒤, TASK-16과 함께)
 
 ## Phase 6: 전체 검사·검토 (코드 작업 아님)
 - `npx tsc --noEmit` · `npm run lint`(환자 자료 구역 울타리) · `npm test`(`src/guardrails.test.ts`·도우미 dotnet 감싸개 포함) · `npm run build`
