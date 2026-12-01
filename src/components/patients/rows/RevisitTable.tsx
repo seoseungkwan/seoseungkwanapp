@@ -22,24 +22,25 @@ export type RevisitTableRow = {
   notMobile: boolean
 }
 
-// 칸 폭(시안 .et .w-*): 88·76·122·112·64·116·76·88·72·100, 근거 문구는 남는 폭, × 36
+// 칸 폭: 80·76·122·144·96·116·84·88·72·88, 근거 문구는 남는 폭, × 36
+// (시안 폭에서 차트번호 7자리 이상·주민등록번호 자리 글·'시간 미정'이 잘려 넓힘 — 2026-12-01 화면 사진)
 const WIDTH: Record<RevisitColumn, string> = {
-  진료상태: 'w-22',
+  진료상태: 'w-20',
   이름: 'w-19',
   전화번호: 'w-30.5',
-  주민등록번호: 'w-28',
-  차트번호: 'w-16',
+  주민등록번호: 'w-36',
+  차트번호: 'w-24',
   예약일자: 'w-29',
-  예약시간: 'w-19',
+  예약시간: 'w-21',
   진료항목: 'w-22',
   담당자: 'w-18',
-  메모: 'w-25',
+  메모: 'w-22',
 }
 const PLACEHOLDER: Partial<Record<RevisitColumn, string>> = { 주민등록번호: '예: 900101-1******', 예약시간: '시간 미정' }
 const CELL_MAX = 100
 
-const TABLE_WRAP = `${ds.table.wrap} mt-3`
-const TABLE = 'w-full min-w-250 table-fixed border-collapse text-small'
+const TABLE_WRAP = `${ds.table.wrap} relative mt-3`
+const TABLE = 'w-full min-w-270 table-fixed border-collapse text-small'
 const TH = 'h-9 whitespace-nowrap border-b border-line px-1.5 text-left font-medium text-muted first:pl-0'
 const TD = 'whitespace-nowrap border-b border-line p-1.5 align-middle first:pl-0'
 const NOTE_CELL = `${TD} truncate text-caption text-muted`
