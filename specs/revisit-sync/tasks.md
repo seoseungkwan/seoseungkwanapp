@@ -149,6 +149,14 @@
 - TDD: exempt — 동작 코드 없이 시험 기대 값만 고친다. TASK-8이 판을 0.16.0으로 올리고 명령을 25개(revisit 넷)·`contact.targets` kind에 `lastvisit`을 더해, 다른 기능 시험이 못 박은 판 글자 `"0.15.0"`·명령 수 21·명령 목록이 어긋났다. 그 기대 값만 새 값으로 바꾸고 다른 단언은 그대로 둔다. `dotnet test helper/tests/Precheck.Core.Tests -f net10.0` 실패 0
 - 차례: Phase 5 (TASK-8 뒤, TASK-16과 함께)
 
+## TASK-18: 마지막 검토 고침 (처음 1년 오류 멈춤 상자 · 다른 탭 [멈추기] · 미리 세기 통로 닫기 · 카드 저장 중 막기 · 줄 끝 LF)
+- REQ: REQ-9706, REQ-9707, REQ-9702
+- AC: AC-9706.2, AC-9706.3, AC-9707.2, AC-9702.3
+- Files: src/components/revisit/run/runRevisit.ts, src/components/revisit/run/runRevisit.test.ts, src/components/revisit/settings/RevisitSync.tsx, src/components/revisit/settings/RevisitSync.test.tsx, src/components/revisit/settings/useRevisitSync.ts, src/components/revisit/settings/useRevisitSync.test.ts, src/components/revisit/settings/push/**, src/components/settings/RevisitSetting.tsx, src/components/settings/RevisitSetting.test.tsx, src/components/shell/shell.test.tsx, src/lib/revisit/tags.ts, src/lib/revisit/reply.test.ts, src/components/revisit/auto/revisitAuto.test.ts
+- Tests: src/components/revisit/run/runRevisit.test.ts, src/components/revisit/settings/RevisitSync.test.tsx, src/components/revisit/settings/useRevisitSync.test.ts, src/components/revisit/settings/push/**, src/components/settings/RevisitSetting.test.tsx
+- TDD: required — design.md 3-6 묶음 사이 계획 다시 읽기(처음 1년 `firstPausedOn === today`·꺼짐·멈춤 오류면 지금 묶음 뒤 stopped 끝, 다시 읽기 실패는 이어 감), 9절 처음 1년 오류 멈춤·기다림 상자 글·[이어 넣기](manual)·띠 끝과 [멈추기]는 실제로 돌 때만, 3-8 ctx `onEditorClose`가 미리 세기 통로를 닫음·`RevisitSetting`이 넘김, 9절 카드 저장 중 aria-disabled. 줄 끝: `shell.test.tsx`·`tags.ts`·`reply.test.ts`·`revisitAuto.test.ts`를 LF로(내용은 그대로)
+- 차례: Phase 5 뒤 (마지막 검토 FIX)
+
 ## Phase 6: 전체 검사·검토 (코드 작업 아님)
 - `npx tsc --noEmit` · `npm run lint`(환자 자료 구역 울타리) · `npm test`(`src/guardrails.test.ts`·도우미 dotnet 감싸개 포함) · `npm run build`
 - 독립 검토는 맨 끝에 한 번(사용자 지시). 특히 주민번호 앞 7자리 SQL·기록 줄·서버 몸통에 환자 값이 없는지
