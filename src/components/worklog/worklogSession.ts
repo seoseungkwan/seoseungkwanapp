@@ -47,7 +47,7 @@ export function startWorklogSession(): () => void {
     data: { subscription },
   } = supabaseBrowser().auth.onAuthStateChange((event) => {
     if (event !== 'SIGNED_OUT') return
-    // 떠나기 확인을 먼저 뗀다: 남아 있으면 IdleLogout의 /login 이동이 막혀 공용 PC 화면에 일지가 남는다(AC-010.12)
+    // 떠나기 확인을 먼저 뗀다: 남아 있으면 로그아웃 뒤 /login 이동이 막혀 공용 PC 화면에 일지가 남는다(AC-010.12)
     stop()
     control.dispose()
     for (const listener of [...signedOutListeners]) listener()

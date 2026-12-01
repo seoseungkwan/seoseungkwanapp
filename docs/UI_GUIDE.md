@@ -243,7 +243,7 @@
 - `ds.panel`: `surface`, 1px line, `rounded-control`, 그림자 없음
   - `ds.panelHead`: 좌우 20px, 위 16px(휴대폰 16·12). 제목 `ds.panelTitle` subtitle 600 ink, 보조 글 small muted
   - `ds.panelBody`: 좌우 20px, 위 16px, 아래 20px(휴대폰 16·8·16)
-- `ds.layer`(떠 있는 층: 계정 메뉴·확인 창·자동 로그아웃 1분 전 안내): `surface`, 1px line, `rounded-float`, `shadow-float`
+- `ds.layer`(떠 있는 층: 계정 메뉴·확인 창): `surface`, 1px line, `rounded-float`, `shadow-float`
 - 대시보드(1안 오늘 브리핑)는 패널 상자 없이 흰 바탕 위에서 선으로 나눈다(아래 '대시보드'). 패널 묶음(`panel`·`panelHead`·`panelTitle`·`panelBody`·`count`)과 표의 `tdNum`·`check`, `button.primarySmall`은 대시보드에서 쓰지 않는다. 준비 중 화면도 바깥 상자가 없다(아래 '빈 상태'). `ds.panel` 틀은 앱 안 없는 주소 화면이 쓴다(아래 '오류 카드·확인 창')
   - 비트 PC 연결 화면(`/claim/setup`의 준비 순서·이 PC·이렇게 지켜요)이 패널 묶음과 `button.primarySmall`을 쓴다(`specs/precheck` REQ-034)
 - 카드 모양은 없다. 인증 화면·랜딩 목록은 상자 없이 선과 여백으로 나눈다

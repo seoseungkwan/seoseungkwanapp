@@ -57,7 +57,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 - [환자 구역] 네 곳과 `lib/patients`(환자 탭 계산)는 `eslint.config.mjs`가 네트워크·console·브라우저 저장소·React/Next/supabase/auth/storage import를 막는다. 시험 파일도 같다
 - 의사랑 엑셀 읽기 `lib/parsers/uisarang/`·`workers/uisarang.worker.ts`도 환자 구역이다(위 울타리 그대로). 아래쪽 표의 차트번호·이름·주민번호·전화·주소는 Worker 안에서 나이 띠로만 바뀌고, 파일 이름도 Worker·서버로 가지 않는다 (ADR-056, specs/uisarang-upload)
 - (예정, 청구 사전점검 ADR-016·020·021) `lib/bridge`(비트 자료 통로)·`lib/precheck`(청구 계산)도 환자 구역이다. 환자 줄을 그리는 `components/claim/rows`·`components/patients/rows`(환자 줄 울타리)는 네트워크·저장소·console·supabase를 못 쓴다. 저장소 밖에 `extension/`(크롬 확장)·`helper/`(윈도우 도우미, C#)·`.github/workflows/helper.yml`이 생긴다 — `specs/precheck/design.md` 3절
-- `lib/supabase/`(연결), `lib/auth/`(문지기·가입·관리자·자동 로그아웃), `components/{auth,shell,dashboard,admin,common}/`, `supabase/migrations/`(SQL 편집기에 붙여 넣음) — `specs/auth/design.md`
+- `lib/supabase/`(연결), `lib/auth/`(문지기·가입·관리자), `components/{auth,shell,dashboard,admin,common}/`, `supabase/migrations/`(SQL 편집기에 붙여 넣음) — `specs/auth/design.md`
 - 화면 컴포넌트 폴더: `src/components/<화면>/`. 페이지(`app/`)는 섹션을 놓기만 한다
 - 서식(휴진 안내): `components/forms/`(화면·안내문 SVG) · `lib/forms/`(순수 함수) · `lib/storage/formNotices.ts`(저장) · `public/poster/`(테마 그림·글꼴) · `app/api/ai/forms/`(AI 정리, ADR-028) — `specs/forms/design.md` 1절. 서식 두 폴더는 환자 자료 구역·브라우저 저장소를 쓰지 않는다(`src/lib/forms/rules.test.ts`)
 - 서식(환자 안내문): 같은 두 폴더 · `lib/storage/formGuides.ts`(저장, `form_guides`) · `app/api/ai/forms/guide/`(AI 정리, 그 아래 `picture/`는 AI 그림, ADR-028 덧붙임) — `specs/forms-guide/design.md` 1절. 휴진 안내 표·경로(`form_notices`·`app/api/ai/forms/route.ts`)는 그대로다
@@ -208,7 +208,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 - 관리자는 여럿일 수 있다. 관리자가 가입 승인 화면에서 승인된 원장 계정을 관리자로 정하고 뺀다(권한은 모두 같음, 자기 자신·주 관리자는 못 뺌, ADR-041). 주 관리자는 설정에서 관리자만 보는 탭을 고르고, 앱 틀이 관리자가 아닌 계정의 메뉴에서 빼고 주소를 대시보드로 돌린다(ADR-042)
 - 관리자는 다른 승인된 의원 화면을 읽기만 하며 볼 수 있다(ADR-046): 관리자 탭에서 의원을 고르면 `start_admin_view`가 본 기록 한 줄과 보기 열쇠를 주고, 브라우저가 열쇠를 세션 쿠키 `ssk_view`에 두어 요청 머리 `x-ssk-view`로 보낸다. RLS가 그 의원 줄만 주고 쓰기를 모두 막는다(예약·환자·청구 표는 안 보임). 앱 틀은 보기 쿠키가 있을 때만 `my_admin_view()`(보는 의원 id·이름)를 읽는다(쓰지 않음)
 - AI 경로도 '승인된 사용자'인지 다시 확인한다
-- 30분 동안 움직임이 없으면 자동 로그아웃. 화면 위쪽 띠에 로그인한 구글 계정을 보인다
+- 자동 로그아웃은 없다. 로그아웃은 사용자가 [로그아웃]을 직접 누른다(ADR-058). 화면 위쪽 띠에 로그인한 구글 계정을 보인다
 
 ## 상태 관리
 - 브라우저 저장소에는 폴더 핸들만 둔다 (§5). 환자 구역은 브라우저 저장소를 쓰지 않는다
