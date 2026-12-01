@@ -28,6 +28,7 @@ vi.mock('./RuleSettings', () => ({ RuleSettings: () => <section aria-label="처�
 vi.mock('./HospitalPhrases', () => ({ HospitalPhrases: () => <section aria-label="병원 문구 칸" /> }))
 vi.mock('./DxLinks', () => ({ DxLinks: () => <section aria-label="상병 연결표 칸" /> }))
 vi.mock('./CashFloatSetting', () => ({ CashFloatSetting: () => <section aria-label="시재금 칸" /> }))
+vi.mock('./RevisitSetting', () => ({ RevisitSetting: () => <section aria-label="리비짓 칸" /> }))
 vi.mock('./DeskAccounts', () => ({ DeskAccounts: () => <section aria-label="데스크 계정 칸" /> }))
 
 const TITLE = '설치 파일'
@@ -131,6 +132,7 @@ describe('AC-8109.1 설정 탭의 설치 파일 작은 칸', () => {
       '병원 문구 칸',
       '상병 연결표 칸',
       '시재금 칸',
+      '리비짓 칸',
       '데스크 계정 칸',
     ])
     expect(sections[1]).toBe(install)

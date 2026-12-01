@@ -569,7 +569,7 @@ const PATIENTS_EXCEL = {
   },
   'E-PATIENTS-SETTINGS-SAVE': {
     what: '리비짓 설정을 저장하지 못했어요',
-    fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+    fix: '인터넷 연결을 확인하고 다시 해 주세요.',
   },
   'E-PATIENTS-EXCEL': {
     what: '엑셀 파일을 만들지 못했어요',
@@ -601,11 +601,12 @@ describe('AC-9601.4·AC-9603.7·AC-9607.3 환자 탭 엑셀·리비짓 설정 �
     })
   })
 
-  it('AC-9607.3: E-PATIENTS-SETTINGS-SAVE는 고친 값이 그대로 있다고 알리고 다시 하라고 한다', () => {
+  it('AC-9607.3·AC-9603.4: E-PATIENTS-SETTINGS-SAVE는 다시 하라고만 한다(체크 상자는 되돌리고 처음 넣는 값은 남으므로 "고친 값은 그대로" 말이 없다)', () => {
     expect(errorInfo('E-PATIENTS-SETTINGS-SAVE')).toEqual({
       what: '리비짓 설정을 저장하지 못했어요',
-      fix: '고친 값은 그대로 있어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+      fix: '인터넷 연결을 확인하고 다시 해 주세요.',
     })
+    expect(errorInfo('E-PATIENTS-SETTINGS-SAVE').fix).not.toContain('그대로')
   })
 
   it('AC-9601.4·AC-9603.7·AC-9607.3: 세 글에 "병원" 낱말이 없고 "니다."로 끝나는 문장이 없다', () => {
