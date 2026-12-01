@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "revisit-sync",
-  "approved_at": "2026-12-01T02:14:00Z",
+  "approved_at": "2026-12-01T02:44:19Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "85a37cc9e03f6c5ee1a5c18bb502163d56408447830f0fc02d86fafb36836119",
+  "spec_sha256": "ba1b2e6976a550316de279eb980b2f120bddfc27d8b3a00fdab0dd8a8219dab1",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
