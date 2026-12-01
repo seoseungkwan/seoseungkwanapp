@@ -13,6 +13,7 @@
 
 ### REQ-9801: 로그인 오른쪽 = 소개 문장 → 숫자 슬라이드쇼
 - AC-9801.1: Given 로그인 오른쪽 칸(LoginAside), When 그리면, Then 소개 문장 `로그인하면 청구 사전점검과 우리 의원의 오늘 숫자를 한곳에서 이어서 봐요.`(small ink-2, 최대 480px) 다음에 슬라이드쇼(NumbersShow) 하나가 있고 사이는 16px이며, 대시보드 미리보기(DashboardPreview)는 없다
+- AC-9801.2: Given `docs/UI_GUIDE.md`, When 읽으면, Then `### 로그인 숫자 슬라이드쇼` 절이 있어 `src/components/auth/numbers`·`ln-*`·`ln-pulse`·모션 줄이기를 적고, 인증 화면 두 칸 설명은 `LoginAside`(소개 한 줄 + `NumbersShow`)이며, '하지 마라'와 '움직임'의 `@keyframes` 목록에 `ln-pulse`가 있다
 
 ### REQ-9802: 슬라이드쇼 머리 · 진행 칸 · 아래 줄
 - AC-9802.1: Given 슬라이드쇼, When 그리면, Then 상자(surface·1px line·4px)는 `role="region"`·`aria-roledescription="슬라이드쇼"`·`aria-label="숫자로 보는 우리 의원"`이고, 맨 위 줄에 로고(18px)와 `숫자로 보는 우리 의원`(small semibold), 오른쪽에 `예시 숫자` 칩(ds.chip.accent)이 있다
@@ -46,9 +47,11 @@
 - AC-9806.1: Given 승인된 원장·데스크의 앱 화면 틀((app) 레이아웃), When 그리면, Then 자동 로그아웃 부품(IdleLogout)을 붙이지 않고 AppShell만 그린다
 - AC-9806.2: Given 소스, When 읽으면, Then 자동 로그아웃 시계(`src/lib/auth/idle.ts`)와 부품(`src/components/shell/IdleLogout.tsx`)이 없고, 시험 밖 `src/` 어디에도 `1분 뒤 자동으로 로그아웃돼요`·`startIdleLogout`·`IdleLogout` 글자가 없다
 - AC-9806.3: Given 문서, When 읽으면, Then `docs/ADR.md`에 `### ADR-058: 30분 자동 로그아웃을 없앤다`가 있고(결정·이유·트레이드오프), `docs/ARCHITECTURE.md`에 `30분 동안 움직임이 없으면 자동 로그아웃` 줄이 없다
+- AC-9806.4: Given 맨 위 계획 `plan.md`와 `docs/UI_GUIDE.md`, When 읽으면, Then plan.md §6 보안에 `30분 동안 움직임이 없으면 자동 로그아웃`이 없고 ADR-058을 가리키며, UI_GUIDE에서 '떠 있는 층'을 적은 줄에 `1분 전 안내`가 없다
 
 ### REQ-9807: 랜딩 개인정보 약속 글을 자동 로그아웃 없음에 맞춤
 - AC-9807.1: Given 랜딩 개인정보 섹션(PrivacySection)의 약속 넷째 줄, When 그리면, Then 제목은 `승인한 사람만 들어와요`, 설명은 `구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 공용 PC에서는 다 쓰고 나서 로그아웃해 주세요.`이고, `30분 동안 움직임이 없으면 자동으로 로그아웃해요`·`공용 PC도 안심` 글자는 없다. 나머지 세 줄과 모양(클래스)은 그대로다
+- AC-9807.2: Given 랜딩 글자를 시안 글자와 견주는 시험(page.test AC-421.3~AC-421.7), When 견주면, Then 시안 글자에서 넷째 약속 줄의 옛 두 글만 AC-9807.1 글로 바꿔 넣고 견주며(옛 시안 파일은 고치지 않음) 다른 글자는 그대로 시안 안에 있어야 한다
 
 ## 범위 밖
 - 랜딩 첫 화면의 DashboardPreview(그대로 둔다, `src/components/preview/` 바뀜 없음)

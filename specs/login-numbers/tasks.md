@@ -37,16 +37,24 @@
 
 ## TASK-5: 자동 로그아웃 없앰
 - Phase: 1
-- AC: AC-9806.1, AC-9806.2, AC-9806.3
+- AC: AC-9806.1, AC-9806.2, AC-9806.3, AC-9806.4
 - REQ: REQ-9806
-- Files: src/app/(app)/layout.tsx, src/app/(app)/layout.test.tsx, src/app/notFound.test.tsx, src/components/shell/IdleLogout.tsx, src/components/shell/IdleLogout.test.tsx, src/lib/auth/idle.ts, src/lib/auth/idle.test.ts, src/lib/auth/noIdleLogout.test.ts, src/components/ui/classes.test.ts, src/components/worklog/worklogSession.ts, src/components/gsheet/view/frameReload.ts, src/components/shell/KstClock.tsx, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md
+- Files: src/app/(app)/layout.tsx, src/app/(app)/layout.test.tsx, src/app/notFound.test.tsx, src/components/shell/IdleLogout.tsx, src/components/shell/IdleLogout.test.tsx, src/lib/auth/idle.ts, src/lib/auth/idle.test.ts, src/lib/auth/noIdleLogout.test.ts, src/components/ui/classes.test.ts, src/components/worklog/worklogSession.ts, src/components/gsheet/view/frameReload.ts, src/components/shell/KstClock.tsx, docs/ADR.md, docs/ARCHITECTURE.md, docs/UI_GUIDE.md, plan.md
 - Tests: src/app/(app)/layout.test.tsx, src/lib/auth/noIdleLogout.test.ts, src/components/ui/classes.test.ts
 - TDD: required
 
 ## TASK-6: 랜딩 개인정보 약속 글 고침
 - Phase: 4
-- AC: AC-9807.1
+- AC: AC-9807.1, AC-9807.2
 - REQ: REQ-9807
-- Files: src/components/landing/PrivacySection.tsx, src/components/landing/bottom.test.tsx
-- Tests: src/components/landing/bottom.test.tsx
+- Files: src/components/landing/PrivacySection.tsx, src/components/landing/bottom.test.tsx, src/app/page.test.tsx
+- Tests: src/components/landing/bottom.test.tsx, src/app/page.test.tsx
 - TDD: required
+
+## TASK-7: UI_GUIDE에 로그인 숫자 슬라이드쇼 적기
+- Phase: 4
+- AC: AC-9801.2
+- REQ: REQ-9801
+- Files: docs/UI_GUIDE.md, src/components/auth/numbers/guide.test.ts
+- Tests: src/components/auth/numbers/guide.test.ts
+- TDD: exempt (문서만 고침 — 글은 검토 지적 뒤 먼저 고쳤고, 시험은 그 글을 지킨다)

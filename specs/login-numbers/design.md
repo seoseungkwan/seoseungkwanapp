@@ -40,7 +40,7 @@
   - 모양: 1장 선 아래 그라데이션 → 옅은 accent 면, 그림자 고리(1장 끝 점·5장 가장 붐비는 칸) → outline, 휴진 빗금 → svg 선 하나, 알약·작은 둥글기 → rounded-control/rounded-float, 막대 윗모서리·범례 네모는 각짐
   - CSS 자리: 바뀜(transition)은 `@layer components`, 깜빡임(`ln-pulse`)과 `@keyframes`는 기존 `prefers-reduced-motion: no-preference` 블록 안(AC-202.4) → globals.test의 그 블록 확인(AC-4417.3·4)을 넓힌다
   - 시간: 3장 비율 띠 0.8초(시안 0.9), 6장 평균선 0.35초(시안 0.4), 4장 범례 줄은 미끄러짐 없이 나타나기만
-  - 멈춤: 키보드 초점(:focus-visible)일 때만 멈추고 상자 안을 마우스로 누르면 풀린다(마우스로 [다음 장]을 누르고 빼면 다시 넘어감)
+  - 멈춤: 키보드 초점(:focus-visible)일 때만 멈추고 상자 안을 마우스로 누르면 풀린다(마우스로 [다음 장]을 누르고 빼면 다시 넘어감). 손가락으로 톡 친 뒤 따라오는 mouseenter로는 멈추지 않는다(마지막 pointerdown이 touch면 무시)
   - 계산용 예시 값 둘을 더 둔다: 10월 재방문율 65.9%(→ `▲ 2.1%p`), 10월 주사 비중 21%(→ `3%p 늘었어요`)
   - 지금이 아닌 진행 칸에는 `aria-current`를 붙이지 않는다
 - 상자 높이: 장 칸 376px 고정(시안), 1024px 폭에서도 넘치지 않는다(시안 사진 확인).
@@ -50,11 +50,16 @@
 - 지운다: `src/components/shell/IdleLogout.tsx`·`IdleLogout.test.tsx`, `src/lib/auth/idle.ts`·`idle.test.ts`.
 - 시험 고침: `layout.test.tsx` AC-010.1 시험 → AC-9806.1(붙이지 않음, 흉내 줄 지움), `notFound.test.tsx`의 IdleLogout 흉내 줄 지움, `classes.test.ts` AC-221.2 검사 목록에서 IdleLogout.tsx 줄 뺌.
 - 주석만 고침: `worklogSession.ts`('IdleLogout의 /login 이동' → '로그아웃 뒤 /login 이동'), `frameReload.ts`('30분 자동 로그아웃 뒤' → '로그아웃 뒤'), `KstClock.tsx`(자동 로그아웃 '움직임' 줄 뺌).
-- 문서: `docs/ADR.md`에 ADR-058(결정: 자동 로그아웃 없음 · 이유: 사용자 결정 2026-12-02, 진료 중 자리를 비웠다 돌아오면 다시 로그인해야 해 불편 · 트레이드오프: 켜 둔 PC 앞에 누가 앉으면 웹앱 화면을 볼 수 있다 → 구글 로그인·관리자 승인·직접 [로그아웃]·윈도 화면 잠금에 맡긴다. ADR-052·053 등의 '30분 자동 로그아웃 그대로' 줄은 이 ADR로 바뀐다), `docs/ARCHITECTURE.md`(자동 로그아웃 줄 두 곳), `docs/UI_GUIDE.md`(ds.layer 쓰임 목록에서 '자동 로그아웃 1분 전 안내' 뺌).
-- 시험: 새 `src/lib/auth/noIdleLogout.test.ts`가 AC-9806.2·AC-9806.3(파일 없음·글자 없음·문서)을 본다.
+- 문서: `docs/ADR.md`에 ADR-058(결정: 자동 로그아웃 없음 · 이유: 사용자 결정 2026-12-02, 진료 중 자리를 비웠다 돌아오면 다시 로그인해야 해 불편 · 트레이드오프: 켜 둔 PC 앞에 누가 앉으면 웹앱 화면을 볼 수 있다 → 구글 로그인·관리자 승인·직접 [로그아웃]·윈도 화면 잠금에 맡긴다. ADR-030·035의 '30분 자동 로그아웃 그대로' 줄은 이 ADR로 바뀐다), `docs/ARCHITECTURE.md`(자동 로그아웃 줄 두 곳), `docs/UI_GUIDE.md`(ds.layer 쓰임 목록에서 '자동 로그아웃 1분 전 안내' 뺌).
+- `plan.md` §6 보안 4번: 자동 로그아웃 줄을 'ADR-058로 없앰(사용자 2026-12-02) · 자리를 비울 때는 [로그아웃]이나 윈도 화면 잠금'으로 바꾼다. 구글 계정 표시·2단계 인증 줄은 그대로. `docs/UI_GUIDE.md`의 떠 있는 층 목록 세 곳(그림자·rounded-float·ds.layer)에서 '1분 전 안내'를 뺀다(맨 위 'ui-90이 대체하는 옛 기준' 기록 줄은 지난 기록이라 그대로).
+- 시험: 새 `src/lib/auth/noIdleLogout.test.ts`가 AC-9806.2·AC-9806.3·AC-9806.4(파일 없음·글자 없음·문서)를 본다.
 
 ## 랜딩 개인정보 약속 글 (REQ-9807)
 - `src/components/landing/PrivacySection.tsx` 약속 넷째 줄의 title·desc 글자만 바꾼다(모양·차례 그대로). 시험은 `src/components/landing/bottom.test.tsx`의 약속 글 목록을 AC-9807.1로 고친다.
+- `src/app/page.test.tsx`의 시안 글자(`mockupLanding()`)에서 옛 제목 `승인한 사람만, 공용 PC도 안심`·옛 설명 `구글 로그인 뒤 관리자가 승인한 계정만 들어와요. 30분 동안 움직임이 없으면 자동으로 로그아웃해요.`를 새 두 글로 바꿔 넣고 견준다(바꿔 넣을 옛 글이 시안에 꼭 있어야 한다는 확인도 함께). 시험 이름에 AC-9807.2.
+
+## 문서 (AC-9801.2)
+- `docs/UI_GUIDE.md`: '움직임' 아래 `### 로그인 숫자 슬라이드쇼 (예외, 사용자 2026-12-02, specs/login-numbers)` 절, '하지 마라'·'움직임'의 `@keyframes` 목록에 `ln-pulse`, 미리보기 절(DashboardPreview는 랜딩만)과 인증 화면 두 칸 설명(`LoginAside` = 소개 한 줄 + `NumbersShow`)을 고친다. 시험은 `src/components/auth/numbers/guide.test.ts`.
 
 ## 위험
 - jsdom에는 matchMedia·rAF 시간이 없다 → 시험에서 matchMedia를 흉내 내고, `vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'performance', 'setTimeout', 'Date'] })`로 시간을 민다.
