@@ -1,0 +1,12 @@
+{
+  "status": "approved",
+  "feature": "stats-save-batch",
+  "approved_at": "2026-12-02T09:16:23Z",
+  "approved_via": "auto",
+  "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
+  "spec_sha256": "fc4768728eb62284bd42d87a9048936973187d62a2f2dced93c6d0fde744cc22",
+  "scope": [
+    "src/lib/storage/stats.test.ts",
+    "src/lib/storage/stats.ts"
+  ]
+}
