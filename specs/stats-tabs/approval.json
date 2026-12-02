@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-tabs",
-  "approved_at": "2026-12-02T11:15:55Z",
+  "approved_at": "2026-12-02T13:37:27Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "2096314bb5da7f4a97716e3370e20bd499469dbe9fdb9d15cc694104c815c639",
+  "spec_sha256": "9da40938de6e9be72a063efd597222c5ff8998eb651b126b87487799246a357d",
   "scope": [
     "e2e/fu-rate-privacy.spec.ts",
     "e2e/rx-picker-privacy.spec.ts",
@@ -69,6 +69,7 @@
     "src/components/stats/viewMode.test.tsx",
     "src/components/sunap/DoctorTable.test.tsx",
     "src/components/sunap/DoctorTable.tsx",
-    "src/components/uisarang/placement.test.tsx"
+    "src/components/uisarang/placement.test.tsx",
+    "src/lib/storage/stats.test.ts"
   ]
 }
