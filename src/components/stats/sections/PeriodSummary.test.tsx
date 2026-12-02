@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
 import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import type { StatsPick } from '@/components/stats/periodPick'
+import { SUMMARY_JUMPS } from '@/components/stats/tabs/statsTabs'
 import { rangeOf, statsRange, type StatsInput, type StatsPeriod } from '@/components/stats/view'
 import { nestedBoxes } from '@/testing/boxes'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
@@ -257,13 +258,13 @@ describe('AC-513.1·AC-513.2·AC-4403.1·AC-4403.2·AC-4403.3: 환자 요약 숫
     expect(screen.queryByText('비교 기간보다')).toBeNull()
   })
 
-  it('AC-4403.3·AC-6907.1: first90이 없는 날이 있으면 90일초진은 "확인 불가" + 옛 도우미 글(증감 없음), 재진은 "90일초진 포함"이고 아래에 안내 글(굵은 글 `90일초진은 새 도우미(0.7.0)가 있어야 보여요.`)과 "새 도우미 내려받기" 링크가 있다', () => {
+  it('AC-4403.3·AC-6907.1·AC-9110.1: first90이 없는 날이 있으면 90일초진은 "확인 불가" + 옛 도우미 글(증감 없음), 재진은 "90일초진 포함"이고 아래에 안내 글(굵은 글 `90일초진은 새 도우미(0.7.0)가 있어야 보여요.` + [이 기간 불러오기] 글)과 "새 도우미 내려받기" 링크가 있다', () => {
     render(<PeriodSummary input={inputOf(UP, WHOLE)} saved />)
     expect(cellText('90일초진')).toBe('90일초진확인 불가예전 도우미(0.6.0)는 90일초진을 따로 세지 못해요. 지금은 재진에 들어 있어요.')
     expect(cellText('재진')).toBe('재진90일초진 포함108건▲ 10건 (+10.2%) 늘어남')
     const note = screen.getByRole('note')
     expect(note.textContent).toBe(
-      '90일초진은 새 도우미(0.7.0)가 있어야 보여요. 비트 PC 연결 화면에서 새 도우미를 받아 깐 뒤 [비트에서 불러오기]를 다시 누르면 보여요.새 도우미 내려받기',
+      '90일초진은 새 도우미(0.7.0)가 있어야 보여요. 비트 PC 연결 화면에서 새 도우미를 받아 깐 뒤 [이 기간 불러오기]를 다시 누르면 보여요.새 도우미 내려받기',
     )
     expect(within(note).getByText('90일초진은 새 도우미(0.7.0)가 있어야 보여요.').tagName).toBe('STRONG')
     expect(note.textContent).not.toContain('참고 금액')
@@ -345,6 +346,67 @@ describe('AC-513.4: 기간 요약 빈 상태', () => {
     render(<PeriodSummary input={inputOf([day('2026-01-05', 3)], WHOLE)} saved />)
     expect(screen.getByText('자료 없음').parentElement!.textContent).toBe('자료 없음 · 불러온 숫자에 이 기간 자료가 없어요.')
     expect(screen.queryByText('0명')).toBeNull()
+  })
+})
+
+// ── stats-tabs AC-9107.1·9107.2: 환자 요약 칸 넷은 누르면 환자 탭으로 간다. onJump를 줄 때만이다(통계 화면이 잇는다, TASK-12) ──
+describe('AC-9107.1·AC-9107.2·AC-9107.4: 환자 요약 칸 → 환자 탭', () => {
+  const KNOWN = [day90('2026-09-21', 10, 20, 70), day90('2026-11-02', 12, 18, 80)]
+  const UP = [day('2026-09-21', 100), day('2026-11-02', 110)]
+  const GO = '환자 탭에서 보기'
+  const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+  const gridOf = () => screen.getByText('하루 평균 내원').closest('.grid')!
+  const classes = (el: Element) => el.className.split(' ').filter(Boolean)
+
+  it('AC-9107.1: onJump를 주면 칸 넷마다 칸 전체를 덮는 단추(이름 `{칸 이름} {값}{단위}, 환자 탭에서 보기`)와 `›`가 하나씩 있다', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={vi.fn()} />)
+    expect(names()).toEqual([`하루 평균 내원 110건, ${GO}`, `신환 12명, ${GO}`, `90일초진 18건, ${GO}`, `재진 80건, ${GO}`])
+    for (const cell of [...gridOf().children] as HTMLElement[]) {
+      expect(within(cell).getAllByRole('button')).toHaveLength(1)
+      expect(within(cell).getByText('›')).toBeTruthy()
+      expect(within(cell).getByText(GO)).toBeTruthy()
+    }
+  })
+
+  it('AC-9107.2·AC-9107.4: 칸을 누르면 onJump(SUMMARY_JUMPS.patients) = 환자 탭(카드 안 탭 없음)을 한 번씩 부르고, 예약·전환으로 가는 칸은 없다', () => {
+    const onJump = vi.fn()
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={onJump} />)
+    for (const button of screen.getAllByRole('button')) fireEvent.click(button)
+    expect(onJump.mock.calls).toEqual([[SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients]])
+    expect(SUMMARY_JUMPS.patients).toEqual({ tab: 'patients' })
+  })
+
+  it('AC-9107.1: 확인 불가 칸은 그 글, 값이 없는 칸은 `–`가 이름의 값 자리다(의사랑 90일초진 포함)', () => {
+    render(<PeriodSummary input={inputOf(UP, WHOLE)} saved onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `90일초진 확인 불가, ${GO}` })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '새 도우미 내려받기' })).toBeTruthy()
+    cleanup()
+    render(<PeriodSummary input={inputOf([day('2026-11-02', 30)], [{ from: '2026-11-02', to: '2026-11-12' }], '12m')} saved onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `한 달 평균 내원 –, ${GO}` })).toBeTruthy()
+    cleanup()
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved uis onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `90일초진 –, ${GO}` })).toBeTruthy()
+  })
+
+  it('AC-9107.1: 칸은 안쪽 여백이 있고 칸 사이 세로 선은 칸 틈에 그려 올린 바탕이 선에 닿지 않는다(시안 .scell)', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={vi.fn()} />)
+    expect(classes(gridOf())).toEqual(expect.arrayContaining(['grid', 'grid-cols-4', 'gap-x-2']))
+    const cells = ([...gridOf().children] as HTMLElement[]).map(classes)
+    for (const cell of cells) {
+      expect(cell).toEqual(expect.arrayContaining(['px-4', 'pt-2', 'pb-3', 'relative', 'hover:bg-st-canvas']))
+      expect(cell).not.toContain('border-l')
+    }
+    expect(cells[0]).not.toContain('before:bg-st-line')
+    for (const cell of cells.slice(1)) expect(cell).toEqual(expect.arrayContaining(['before:absolute', 'before:inset-y-2', 'before:-left-1.25', 'before:w-px', 'before:bg-st-line']))
+  })
+
+  it('AC-9107.1: onJump를 주지 않으면 단추·`›`가 없고, 저장된 숫자가 없어 칸이 없으면 onJump를 줘도 단추가 없다', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText('›')).toBeNull()
+    cleanup()
+    render(<PeriodSummary input={inputOf([], [])} saved={false} onJump={vi.fn()} />)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
 
