@@ -218,7 +218,8 @@ public static class StatsRows
         return new StatsRowsResult(summary, days, patientDays, CodeNames(catalog, rows), rows);
     }
 
-    private static bool IsUsableCode(string? code) => !string.IsNullOrWhiteSpace(code) && code!.Length <= MaxCodeLength;
+    /// <summary>답에 싣는 처방코드: 비지 않았고(NULL·공백뿐 아님) 40자 이하. 처방 양 줄(StatsExtra)도 같은 규칙이다.</summary>
+    internal static bool IsUsableCode(string? code) => !string.IsNullOrWhiteSpace(code) && code!.Length <= MaxCodeLength;
 
     /// <summary>첫 내원일 칸: 앞뒤 공백을 없앤 글자, 없거나 비면 null.</summary>
     private static string? FirstDay(object? value)
@@ -380,16 +381,40 @@ public sealed class StatsPatientPay
     public long Amount { get; }
 }
 
-/// <summary>비트 전용 세 칸 자료 전부(stats.rows v3의 visits·people·doctors·doctorDays)와 v5의 환자·날 금액 pays.</summary>
+/// <summary>
+/// 처방 양 줄 [차트번호, 진료일 YYYYMMDD, 처방코드, 양](spec room-rx AC-9902.1). 환자·진료일·처방코드마다 한 줄,
+/// 양 = Σ(OdrDay × (원외 S면 OdrQty 아니면 OdrDtrQty))을 소수 셋째 자리에서 반올림한 값(끝 0 없음).
+/// </summary>
+public sealed class StatsDoseLine
+{
+    public StatsDoseLine(string chart, string day, string code, decimal qty)
+    {
+        Chart = chart;
+        Day = day;
+        Code = code;
+        Qty = qty;
+    }
+
+    public string Chart { get; }
+
+    public string Day { get; }
+
+    public string Code { get; }
+
+    public decimal Qty { get; }
+}
+
+/// <summary>비트 전용 세 칸 자료 전부(stats.rows v3의 visits·people·doctors·doctorDays)와 v5의 환자·날 금액 pays, v6의 처방 양 줄 doses.</summary>
 public sealed class StatsExtraResult
 {
-    public StatsExtraResult(IReadOnlyList<StatsVisitLine> visits, IReadOnlyList<StatsPerson> people, IReadOnlyList<StatsDoctor> doctors, IReadOnlyList<StatsDoctorDay> doctorDays, IReadOnlyList<StatsPatientPay> pays)
+    public StatsExtraResult(IReadOnlyList<StatsVisitLine> visits, IReadOnlyList<StatsPerson> people, IReadOnlyList<StatsDoctor> doctors, IReadOnlyList<StatsDoctorDay> doctorDays, IReadOnlyList<StatsPatientPay> pays, IReadOnlyList<StatsDoseLine> doses)
     {
         Visits = visits ?? throw new ArgumentNullException(nameof(visits));
         People = people ?? throw new ArgumentNullException(nameof(people));
         Doctors = doctors ?? throw new ArgumentNullException(nameof(doctors));
         DoctorDays = doctorDays ?? throw new ArgumentNullException(nameof(doctorDays));
         Pays = pays ?? throw new ArgumentNullException(nameof(pays));
+        Doses = doses ?? throw new ArgumentNullException(nameof(doses));
     }
 
     public IReadOnlyList<StatsVisitLine> Visits { get; }
@@ -401,11 +426,13 @@ public sealed class StatsExtraResult
     public IReadOnlyList<StatsDoctorDay> DoctorDays { get; }
 
     public IReadOnlyList<StatsPatientPay> Pays { get; }
+
+    public IReadOnlyList<StatsDoseLine> Doses { get; }
 }
 
 /// <summary>
 /// 비트 전용 세 칸 자료 읽기(REQ-2701). 등록 확인을 마친 세션으로 접수 줄 → 사람 줄 → 달마다 날·원장님 금액(정상수납 → 미수입금) → 원장님 이름
-/// → 달마다 환자·날 금액(정상수납 → 미수입금, spec stats-insights AC-6106.1) 차례로 읽는다.
+/// → 달마다 환자·날 금액(정상수납 → 미수입금, spec stats-insights AC-6106.1) → 처방 양 줄(spec room-rx AC-9902.1) 차례로 읽는다.
 /// SQL은 StatsSql.Sections 문장만 ReadOnlyGuard로, 시간 제한은 지금 통계 자료 SQL과 같은 150초다.
 /// 하나라도 막히면 BitException(번호만)으로 멈춘다: 반쪽 자료를 돌려주지 않는다. 값 모양이 틀리면 E-BIT-READ-FAILED다.
 /// 환자 표에서는 차트번호·생년월일·주소만 읽고, 주소는 앞부분(AddressHead)만 남긴다.
@@ -484,8 +511,42 @@ public static class StatsExtra
         foreach (var day in doctorDays) codes.Add(day.Doctor);
         var doctors = DoctorNames(db, codes);
 
-        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액은 맨 끝에 읽는다
-        return new StatsExtraResult(visits, people, doctors, doctorDays, PatientPays(db, hospitalScope, first, last));
+        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액, 그 뒤 처방 양 줄은 맨 끝에 읽는다
+        var pays = PatientPays(db, hospitalScope, first, last);
+        return new StatsExtraResult(visits, people, doctors, doctorDays, pays, Doses(db, visitArgs));
+    }
+
+    /// <summary>
+    /// 처방 양 줄(spec room-rx AC-9902.1): 접수 줄과 같은 매개변수·150초로 한 번 읽는다. 줄 수가 StatsRows.MaxRows를 넘으면 E-STATS-TOO-BIG(건너뛰기 전 줄 수).
+    /// 차트번호가 비었으면 환자가 없어 빼고, 처방코드가 비었거나 40자를 넘으면 진료 줄(StatsRows)처럼 뺀다. 글자는 앞뒤 공백만 뺀다.
+    /// 진료일이 없거나 양이 숫자가 아니면(decimal에 안 들어가도) E-BIT-READ-FAILED. 양은 DB NULL이면 0이고 소수 셋째 자리에서 반올림한다(Quantity).
+    /// </summary>
+    private static List<StatsDoseLine> Doses(IBitDb db, Dictionary<string, object?> visitArgs)
+    {
+        var rows = ReadOnlyGuard.Query(db, StatsSql.DoseRowsSql, visitArgs, StatsSql.DataTimeout);
+        if (rows.Count > StatsRows.MaxRows) throw new BitException(StatsErrors.TooBig);
+        var doses = new List<StatsDoseLine>(rows.Count);
+        foreach (var row in rows)
+        {
+            var chart = OrNull(Text(StatsRows.Cell(row, 0)));
+            var day = Text(StatsRows.Cell(row, 1)) ?? throw new BitException(BitErrors.ReadFailed);
+            var code = Text(StatsRows.Cell(row, 2));
+            var qty = Quantity(StatsRows.Cell(row, 3));
+            if (chart == null || !StatsRows.IsUsableCode(code)) continue;
+            doses.Add(new StatsDoseLine(chart, day, code!, qty));
+        }
+        return doses;
+    }
+
+    /// <summary>
+    /// 양 칸: DB NULL은 0. 소수 셋째 자리에서 반올림하고(.5는 0에서 먼 쪽, 은행 반올림 아님) 끝 0을 뺀다(2.500 → 2.5, 2.000 → 2).
+    /// 숫자로 읽을 수 없으면 E-BIT-READ-FAILED(값을 예외 글에 싣지 않는다).
+    /// </summary>
+    private static decimal Quantity(object? value)
+    {
+        var rounded = Math.Round(Amount(value), 3, MidpointRounding.AwayFromZero);
+        if (rounded == 0m) return 0m;
+        return decimal.Parse(rounded.ToString("0.###", CultureInfo.InvariantCulture), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
     }
 
     /// <summary>

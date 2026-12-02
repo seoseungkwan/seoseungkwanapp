@@ -127,3 +127,17 @@ describe('REQ-6106 도우미 0.11.0이 stats.rows 답 v5에 환자·날 금액 �
     expectAc('AC-6106.6')
   })
 })
+
+describe('REQ-9902 도우미 0.17.0이 stats.rows 답 v6에 환자·날·처방 코드마다 양을 보낸다 (spec room-rx, C# Precheck.Core.Tests.Stats)', () => {
+  it('AC-9902.1 새 SQL DoseRowsSql은 진료 줄과 같은 조건으로 환자·진료일·대문자 처방 코드마다 양 = Σ(OdrDay × (OdrOutLab=S면 OdrQty 아니면 OdrDtrQty), 빈 칸 0)이고 매개변수를 받는 SELECT 하나로 Sql.IsAllowed를 지나며 150초 제한이다', () => {
+    expectAc('AC-9902.1')
+  })
+
+  it('AC-9902.2 답 v는 6이고 v5 열쇠·값은 그대로, 맨 끝 열쇠 doses는 [차트번호, 진료일, 처방 코드, 양(소수 셋째 자리 반올림 숫자)] 줄들이다', () => {
+    expectAc('AC-9902.2')
+  })
+
+  it('AC-9902.3 도우미 판은 0.17.0이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
+    expectAc('AC-9902.3')
+  })
+})
