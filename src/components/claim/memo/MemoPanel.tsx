@@ -280,12 +280,13 @@ function LearnBandView({
 
 /**
  * 처음 학습 [이걸로]로 학습한 진료의 띠(first-learn-bit AC-9923.3): 학습 띠가 그 진료 것이고 저장 중·학습함·덧붙임만·저장 못 함일 때만 넘긴다.
- * 그 밖(후보·꺼짐·이번만 등)이나 다른 진료의 띠는 넘기지 않는다
+ * 2판(AC-9922.7): 끈 학습 이름(잇달아 고침·되돌림)·모양 고침 물음도 싣는다(없으면 빈 배열). 그 밖(후보·꺼짐·이번만 등)이나 다른 진료의 띠는 넘기지 않는다
  */
 function firstUseOf(band: LearnBand | null, visitKey: string | null): FirstUseBand | null {
-  if (!band || visitKey === null || band.visitKey !== visitKey) return null
-  if (band.phase === 'failed') return { phase: 'failed', code: band.code, personal: band.personal, valueOnly: band.valueOnly }
-  if (band.phase === 'saving' || band.phase === 'learned' || band.phase === 'note') return { phase: band.phase, personal: band.personal, valueOnly: band.valueOnly }
+  if (!band || visitKey === null || band.visitKey !== visitKey || !('styles' in band)) return null
+  const note = { personal: band.personal, valueOnly: band.valueOnly, off: band.off ?? [], reverted: band.reverted ?? [], styles: band.styles ?? [] }
+  if (band.phase === 'failed') return { phase: 'failed', code: band.code, ...note }
+  if (band.phase === 'saving' || band.phase === 'learned' || band.phase === 'note') return { phase: band.phase, ...note }
   return null
 }
 
@@ -446,11 +447,20 @@ function Panel(props: MemoPanelProps) {
     },
     [confirmKinds],
   )
-  /** [처음 학습](AC-9305.1): Worker에 종류를 묻고 처음 학습 칸을 연다 */
+  /** [처음 학습](AC-9305.1): Worker에 종류를 묻고 처음 학습 칸을 연다. 다시 열면 지난 [이걸로] 결과 띠는 넘기지 않는다(first-learn-bit AC-9923.6) */
   const openFirstLearn = useCallback(() => {
+    usedVisit.current = null
     askFirst()
     setFirstOpen(true)
   }, [askFirst])
+  // 처음 학습 칸이 열린 채 병원 문구(학습)가 바뀌면 종류를 다시 묻는다(first-learn-bit AC-9923.7): 모양의 same·보이는 글이 새 학습에 맞게.
+  // 앞 문구를 쥐고 바뀌었을 때만 부른다(여는 때의 묻기와 겹치지 않게). 닫혀 있는 동안 바뀐 것은 쥐기만 한다. 확인·건너뛴 종류는 칸이 쥐고 있어 그대로다
+  const askedPhrases = useRef(phrases)
+  useEffect(() => {
+    if (askedPhrases.current === phrases) return
+    askedPhrases.current = phrases
+    if (firstOpen) askFirst()
+  }, [phrases, firstOpen, askFirst])
   // 한 달을 불러온 뒤 처음 학습을 다시 연다(AC-9305.4)
   const firstAsked = useRef(false)
   useEffect(() => {
@@ -1069,6 +1079,8 @@ function Panel(props: MemoPanelProps) {
                 setEditing(kind.example.visitKey)
               }}
               onStop={() => {
+                // [그만]: 칸을 닫고 [이걸로] 결과 띠도 넘기지 않는다(first-learn-bit AC-9923.6)
+                usedVisit.current = null
                 setFirstOpen(false)
                 learned.closeFirst()
               }}
@@ -1089,6 +1101,11 @@ function Panel(props: MemoPanelProps) {
               }}
               used={firstUseOf(learned.band, usedVisit.current)}
               onRetry={() => void learned.retry()}
+              // 물음 단추는 메모 칸 학습 띠의 그 단추와 같다(first-learn-bit AC-9923.3). 입력 중이면 [이걸로]를 막는다(AC-9923.5)
+              onStyleAll={(index) => void learned.styleAll(index)}
+              onStyleLine={(index) => learned.styleLine(index)}
+              onStyleSkip={(index) => learned.styleSkip(index)}
+              locked={locked}
             />
           )}
           {/* 두 칸(AC-3101.1): lg(64rem) 이상 나란히(왼쪽 272px, claim-memo-fit AC-4802.1)이고 잰 높이(없으면 class의 예전 높이), 좁으면 위아래(목록 화면 높이 40%까지). 각자 스크롤된다 */}
