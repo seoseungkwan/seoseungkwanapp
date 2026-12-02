@@ -49,7 +49,7 @@ export function stampOf(at: string): string // "11월 13일 18:42"(한국 시간
 - `BitNote`는 이 모듈의 `{ title: string; text: string; load: boolean }`이다(TASK-1이 TASK-6을 기다리지 않게). `doctorsTab`은 지금 `bitState`의 note(`{title,text}`)에 `load = needsLoad(bit)`를 붙인다(글은 `bitState`가 정해서 TASK-6이 글을 바꾸면 따라온다).
 - 날 수 셈은 `lib/analytics/dates.ts`(`eachDay`·`compareYmd`)만 쓴다.
 
-### 2. 탭 줄 `src/components/stats/tabs/StatsTabs.tsx` (TASK-2)
+### 2. 탭 줄 `src/components/stats/tabs/StatsTabBar.tsx` (TASK-2)
 ```tsx
 export type TabItem = { id: string; name: string; dot: boolean }
 export const tabDomId = (id: string) => `stats-tab-${id}`
@@ -166,6 +166,7 @@ StatsScreen ─ useStatsData(choice) ─▶ input · covered · latest · saved 
 - **원장님별 예약·전환 표는 깨끗이 옮김**: 필요한 값(`bit`의 `sunapDoctors`, `sunap.groups`)이 모두 `StatsSections`에 있다.
 - **`SourcePicker`는 Phase 3에서 정리**: Phase 1·2 동안 화면이 깨지지 않게 새 부품(`LoadControls`)을 따로 만들고 옛것은 잇는 TASK가 지운다.
 - **`StatsToc`는 남김**: 관리자 비교 시험(`CompareStats.test.tsx` AC-8016.4)이 `TOC_LINKS`를 카드 목록으로 쓴다. 원장님별을 그 목록에 넣으면 비교 화면이 바뀌므로 새 목록(`STATS_TABS`)을 따로 둔다.
+- **탭 줄 파일 이름 `StatsTabBar.tsx`**: 처음 이름 `StatsTabs.tsx`는 같은 폴더의 `statsTabs.ts`와 대소문자만 달라, 대소문자를 가리지 않는 윈도우에서 `./StatsTabs`가 `statsTabs.ts`로 풀려 시험이 깨졌다(2026-12-02 Phase 1 합친 뒤). 그래서 탭 줄 파일과 그 시험의 이름만 바꾼다. 내보내는 이름(`StatsTabBar` · `StatsTabPanel` …)은 그대로다.
 - **작업 세 단계**: 빈 자리 부품을 쓰는 칸이 여럿이라 한 단계로 나누면 파일이 겹치거나 부품이 없는 채로 일해야 한다. 1단계 = 서로 모르는 새 부품·순수 규칙, 2단계 = 칸 파일(서로 겹치지 않음), 3단계 = 화면 잇기.
 
 ## 기본값 (명세 검토에서 정함)

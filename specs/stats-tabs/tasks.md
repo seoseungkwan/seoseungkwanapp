@@ -17,8 +17,8 @@
 ## TASK-2: 탭 줄 부품 · 카드 제목 초점
 - REQ: REQ-9101, REQ-9102, REQ-9108
 - AC: AC-9101.1, AC-9101.2, AC-9101.3, AC-9101.5, AC-9101.6, AC-9102.4, AC-9108.2
-- Files: src/components/stats/tabs/StatsTabs.tsx, src/components/stats/tabs/StatsTabs.test.tsx, src/components/stats/sections/parts.tsx, src/components/stats/sections/parts.test.tsx
-- Tests: src/components/stats/tabs/StatsTabs.test.tsx, src/components/stats/sections/parts.test.tsx
+- Files: src/components/stats/tabs/StatsTabBar.tsx, src/components/stats/tabs/StatsTabBar.test.tsx, src/components/stats/sections/parts.tsx, src/components/stats/sections/parts.test.tsx
+- Tests: src/components/stats/tabs/StatsTabBar.test.tsx, src/components/stats/sections/parts.test.tsx
 - TDD: required — nav·tablist 이름 `통계 나눠 보기`, tab/tabpanel 이음(`aria-controls`·`aria-labelledby`), 누르면 `onSelect`·aria-selected·tabindex·패널 `hidden`, ← → Home End(돌기)·다른 키 무시, 점 있는 탭의 `title`·숨은 글 `, 비트에서 불러오면 보이는 칸이 있어요`·오른쪽 풀이(점 없으면 없음), 붙는 클래스(`sticky top-25.5`·보는 중 `top-36.75`·`z-9`·`bg-st-canvas`), 내려간 채 고르면 `scrollTo`(위면 안 부름, jsdom에서 getBoundingClientRect·getComputedStyle 흉내), 주소·저장소 안 건드림. parts: `StatsCard` h2 `tabindex="-1"`·`focus:outline-none`, 지금 `TOC_SCROLL` 시험 그대로
 
 ## TASK-3: 상태 한 줄 부품
