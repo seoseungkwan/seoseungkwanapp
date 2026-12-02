@@ -24,11 +24,13 @@ namespace Precheck.Core.Stats;
 ///   patientDays[[차트번호, 진료일, 접수 건수, 첫 내원일|null, 90일초진 접수 수, 신환 표시 접수 수]].
 /// 도우미 0.11.0의 v5(spec stats-insights AC-6106.1)는 doctorDays 뒤 마지막에 열쇠 하나를 더한다(v는 그대로 5):
 ///   pays[[차트번호, 수납일, 총진료비(원 단위 정수, 음수일 수 있음)]].
+/// v6(spec room-rx AC-9902.2, 도우미 0.17.0)은 v5 열쇠를 같은 차례·같은 값으로 쓴 뒤 pays 뒤 맨 끝에 열쇠 하나를 더한다:
+///   doses[[차트번호, 진료일, 처방 코드, 양(소수 셋째 자리까지 반올림한 숫자)]]. 진료 줄 rows에 있는 (차트번호, 진료일)의 줄만 싣는다.
 /// 줄은 객체보다 작은 배열이다. 다 만든 글자를 Chunker가 나눠 보낸다.
 /// </summary>
 public static class StatsPayload
 {
-    public const int Version = 5;
+    public const int Version = 6;
 
     public static string Build(string from, string to, StatsRowsResult rows, StatsReportResult report, StatsExtraResult extra)
     {
@@ -110,10 +112,34 @@ public static class StatsPayload
             writer.WriteEndObject();
 
             WriteExtra(writer, extra);
+            WriteDoses(writer, rows.Rows, extra.Doses);
 
             writer.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// v6 열쇠 doses(spec room-rx AC-9902.2): 처방 양 줄을 읽은 차례 그대로. 진료 줄 rows와 양 줄은 따로 도는 SQL이라 그 사이에 처방이 더해지면
+    /// 진료 줄에 없는 (차트번호, 진료일)의 양 줄이 올 수 있다. 웹은 그런 줄이 하나라도 있으면 답 전체를 거절하므로 진료 줄에 있는 쌍의 줄만 싣는다.
+    /// </summary>
+    private static void WriteDoses(Utf8JsonWriter writer, IReadOnlyList<StatsVisitRow> visitRows, IReadOnlyList<StatsDoseLine> doses)
+    {
+        var pairs = new HashSet<(string? Chart, string? Day)>();
+        foreach (var row in visitRows) pairs.Add((row.Chart, row.Day));
+
+        writer.WriteStartArray("doses");
+        foreach (var dose in doses)
+        {
+            if (!pairs.Contains((dose.Chart, dose.Day))) continue;
+            writer.WriteStartArray();
+            writer.WriteStringValue(dose.Chart);
+            writer.WriteStringValue(dose.Day);
+            writer.WriteStringValue(dose.Code);
+            writer.WriteNumberValue(dose.Qty);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
     }
 
     /// <summary>v3 열쇠 넷(AC-2701.1·2701.3·2701.4·2701.5). 차트번호·이름 글은 v2와 같이 WriteText(없으면 null).</summary>

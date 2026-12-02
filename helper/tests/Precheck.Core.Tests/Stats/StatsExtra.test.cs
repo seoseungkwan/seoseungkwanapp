@@ -45,6 +45,7 @@ internal static class StatsExtraFake
         });
         db.Answer(StatsPayFake.NormalSql, args => new[] { new object?[] { StatsFake.Chart(1) + " ", (string?)args["@day"], 30000m } });
         db.Answer(StatsPayFake.ReceivableSql, args => new[] { new object?[] { StatsFake.Chart(2), (string?)args["@day"], 2000m } });
+        db.Answer(StatsDoseFake.Sql, _ => StatsDoseFake.Default());
     }
 
     /// <summary>접수 줄 n개(모두 같은 가짜 값). 큰 자료 시험용.</summary>
@@ -83,6 +84,51 @@ internal static class StatsPayFake
     {
         var text = sql.Replace(RowStart, RowStartByPatientDay);
         return text.Substring(0, text.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)) + Tail;
+    }
+}
+
+/// <summary>
+/// 처방 양 줄 SQL(spec room-rx AC-9902.1)의 글과 기본 가짜 답. 글은 진료 줄 SQL(VisitRowsSql)과 같은 Visits 글 뒤에 Doses 묶음을 이은 것이다
+/// (원본 사본·진료 줄 조건과의 대조는 StatsSql.test.cs). 기본 답은 진료 줄(StatsFake.Clinic)과 같은 환자·날·코드이고
+/// SQL Server SUM(decimal(18,3) × decimal(8,3))처럼 소수 여섯 자리 decimal이다. 다섯째 칸에 가짜 이름·전화를 일부러 넣는다(싣지 않아야 한다).
+/// </summary>
+internal static class StatsDoseFake
+{
+    private static readonly string Visits = StatsSql.VisitRowsSql.Substring(0, StatsSql.VisitRowsSql.IndexOf(", Orders AS (", StringComparison.Ordinal));
+
+    public static readonly string Sql = Visits + @", Doses AS (
+ SELECT v.PatientId,v.VisitDay,UPPER(RTRIM(o.OdrCod)) Code,
+  SUM(CAST(ISNULL(o.OdrDay,0) AS decimal(18,3))*ISNULL(CASE WHEN o.OdrOutLab='S' THEN o.OdrQty ELSE o.OdrDtrQty END,0)) Qty
+ FROM PeriodVisits v JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ WHERE v.PatientId IS NOT NULL AND o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99'
+ GROUP BY v.PatientId,v.VisitDay,UPPER(RTRIM(o.OdrCod))
+)
+SELECT PatientId,VisitDay,Code,Qty FROM Doses ORDER BY PatientId,VisitDay,Code";
+
+    public static IEnumerable<object?[]> Default() => new[]
+    {
+        new object?[] { StatsFake.Chart(1), "20260901", "ESWT1", 1.000000m, Fake.Name },
+        new object?[] { StatsFake.Chart(1), "20260901", "MM042", 2.500000m, Fake.Phone },
+        new object?[] { StatsFake.Chart(2) + " ", "20260902", "MM042", 0.333333m, null },
+        new object?[] { StatsFake.Chart(3), "20260903", "NOCAT1", 30.000000m, null },
+        new object?[] { StatsFake.Chart(3), "20260903", "XR01", 1.000000m, null },
+    };
+
+    /// <summary>기본 답을 JSON doses 표로(차트번호 앞뒤 빈칸 뺌, 양은 끝 0 없는 숫자 글).</summary>
+    public static readonly string[][] DefaultTable =
+    {
+        new[] { StatsFake.Chart(1), "20260901", "ESWT1", "1" },
+        new[] { StatsFake.Chart(1), "20260901", "MM042", "2.5" },
+        new[] { StatsFake.Chart(2), "20260902", "MM042", "0.333" },
+        new[] { StatsFake.Chart(3), "20260903", "NOCAT1", "30" },
+        new[] { StatsFake.Chart(3), "20260903", "XR01", "1" },
+    };
+
+    /// <summary>양 줄 n개(모두 같은 가짜 값). 큰 자료 시험용.</summary>
+    public static IEnumerable<object?[]> Many(int n)
+    {
+        var row = new object?[] { StatsFake.Chart(1), "20260901", "MM042", 1m };
+        for (var i = 0; i < n; i++) yield return row;
     }
 }
 
@@ -566,8 +612,9 @@ public class StatsExtraReadTests
         Assert.Equal(windows, Windows(db, StatsPayFake.NormalSql, "@day", "@nextDay"));
         Assert.Equal(windows, Windows(db, StatsPayFake.ReceivableSql, "@day", "@nextDay"));
         var sqls = db.Sqls.ToList();
+        // 그 뒤 맨 끝은 처방 양 줄 한 번(spec room-rx AC-9902.1)
         Assert.Equal(
-            Enumerable.Range(0, windows.Length).SelectMany(_ => new[] { StatsPayFake.NormalSql, StatsPayFake.ReceivableSql }),
+            Enumerable.Range(0, windows.Length).SelectMany(_ => new[] { StatsPayFake.NormalSql, StatsPayFake.ReceivableSql }).Append(StatsDoseFake.Sql),
             sqls.Skip(sqls.LastIndexOf(StatsSql.DoctorNamesSql) + 1));
         var pays = db.Calls.Where(c => c.Sql == StatsPayFake.NormalSql || c.Sql == StatsPayFake.ReceivableSql).ToArray();
         Assert.All(pays, call =>
@@ -591,6 +638,7 @@ public class StatsExtraReadTests
         Assert.Equal(new[]
         {
             StatsSql.VisitLinesSql, StatsSql.PeopleSql, StatsSql.DoctorMoneyNormalSql, StatsSql.DoctorMoneyReceivableSql, StatsPayFake.NormalSql, StatsPayFake.ReceivableSql,
+            StatsDoseFake.Sql,
         }, db.Sqls);
     }
 
@@ -650,15 +698,68 @@ public class StatsExtraReadTests
         Assert.Equal(700_000, Read(db).Pays.Count);
     }
 
+    // ---- AC-9902.1 처방 양 줄(spec room-rx) -----------------------------------------------------------
+
+    [Fact(DisplayName = "AC-9902.1 처방 양 줄은 지금 통계 진료 줄과 같은 기간·병원 매개변수(@from·@to Char(12), 끝은 다음 날 0시)로 맨 끝에 한 번, 관문을 지나 150초 제한으로 읽는다")]
+    public void DoseParameters()
+    {
+        var db = Db();
+        Read(db, "2026-09-01", "2026-12-31");
+
+        var call = Assert.Single(db.Calls, c => c.Sql == StatsDoseFake.Sql);
+        Assert.Equal(new Dictionary<string, object?>
+        {
+            ["@from"] = "202609010000", ["@to"] = "202701010000", ["@hospital"] = Synthetic.Scope,
+        }.OrderBy(p => p.Key), call.Args.OrderBy(p => p.Key));
+        Assert.Equal(TimeSpan.FromSeconds(150), call.Timeout);
+        Assert.Equal(StatsDoseFake.Sql, db.Sqls.Last());
+        ReadOnlyGuard.Require(call.Sql, call.Args);
+        Assert.True(Sql.IsAllowed(call.Sql));
+    }
+
+    [Fact(DisplayName = "AC-9902.1 처방 양 줄이 700,000줄이면 다 읽고(한도 안) 700,001줄이면 다른 줄과 같은 E-STATS-TOO-BIG(번호뿐)이다")]
+    public void DoseRowLimit()
+    {
+        var fits = Db();
+        fits.Answer(StatsDoseFake.Sql, _ => StatsDoseFake.Many(StatsRows.MaxRows));
+        Read(fits);
+
+        var db = Db();
+        db.Answer(StatsDoseFake.Sql, _ => StatsDoseFake.Many(StatsRows.MaxRows + 1));
+        var error = Assert.Throws<BitException>(() => Read(db));
+        Assert.Equal("E-STATS-TOO-BIG", error.Code);
+        Assert.Equal("E-STATS-TOO-BIG", error.Message);
+    }
+
+    public static IEnumerable<object[]> MalformedDoses() => new[]
+    {
+        new object[] { new object?[] { StatsFake.Chart(1), "20260901", "MM042", "x" } },          // 숫자가 아님
+        new object[] { new object?[] { StatsFake.Chart(1), "20260901", "MM042" } },               // 칸 모자람
+        new object[] { new object?[] { StatsFake.Chart(1), null, "MM042", 1m } },                 // 진료일 없음
+        new object[] { new object?[] { StatsFake.Chart(1), "20260901", "MM042", double.MaxValue } }, // decimal에 안 들어감
+        new object[] { new object?[] { StatsFake.Chart(1), "20260901", "MM042", double.NaN } },
+    };
+
+    [Theory(DisplayName = "AC-9902.1 처방 양 줄 값 모양이 틀리면(숫자가 아님·칸이 모자람·진료일 없음·decimal에 안 들어감) 도우미를 멈추지 않고 번호뿐인 E-BIT-READ-FAILED다")]
+    [MemberData(nameof(MalformedDoses))]
+    public void MalformedDose(object?[] row)
+    {
+        var db = Db();
+        db.Answer(StatsDoseFake.Sql, _ => new[] { row });
+        var error = Assert.Throws<BitException>(() => Read(db));
+        Assert.Equal("E-BIT-READ-FAILED", error.Code);
+        Assert.Equal("E-BIT-READ-FAILED", error.Message);
+    }
+
     // ---- AC-2701.6 읽는 차례·시간 제한 ------------------------------------------------------------
 
     private static readonly string[] Order =
     {
         StatsSql.VisitLinesSql, StatsSql.PeopleSql, StatsSql.DoctorMoneyNormalSql, StatsSql.DoctorMoneyReceivableSql, StatsSql.DoctorNamesSql,
-        StatsPayFake.NormalSql, StatsPayFake.ReceivableSql,
+        StatsPayFake.NormalSql, StatsPayFake.ReceivableSql, StatsDoseFake.Sql,
     };
 
-    [Fact(DisplayName = "AC-2701.6 AC-6106.1 새 읽기는 접수 줄 → 사람 줄 → 달마다 금액 둘 → 원장님 이름 → 달마다 환자·날 금액 둘 차례이고 모두 관문을 지나 150초 제한으로 돈다")]
+    [Fact(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 새 읽기는 접수 줄 → 사람 줄 → 달마다 금액 둘 → 원장님 이름 → 달마다 환자·날 금액 둘 → 처방 양 줄 차례이고 모두 관문을 지나 150초 제한으로 돈다")]
     public void ReadOrderAndTimeout()
     {
         var db = Db();
@@ -672,9 +773,9 @@ public class StatsExtraReadTests
         });
     }
 
-    public static IEnumerable<object[]> EachSql() => Enumerable.Range(0, 7).Select(i => new object[] { i });
+    public static IEnumerable<object[]> EachSql() => Enumerable.Range(0, 8).Select(i => new object[] { i });
 
-    [Theory(DisplayName = "AC-2701.6 AC-6106.1 새 읽기 SQL 하나라도 실패하면(환자·날 금액 둘 포함) 반쪽 자료 없이 그 번호로 멈춘다")]
+    [Theory(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 새 읽기 SQL 하나라도 실패하면(환자·날 금액 둘·처방 양 줄 포함) 반쪽 자료 없이 그 번호로 멈춘다")]
     [MemberData(nameof(EachSql))]
     public void AnySqlFails(int index)
     {
@@ -713,7 +814,7 @@ public class StatsExtraPayloadTests
     private static readonly string[] SectionOrder =
     {
         StatsSql.VisitLinesSql, StatsSql.PeopleSql, StatsSql.DoctorMoneyNormalSql, StatsSql.DoctorMoneyReceivableSql, StatsSql.DoctorNamesSql,
-        StatsPayFake.NormalSql, StatsPayFake.ReceivableSql,
+        StatsPayFake.NormalSql, StatsPayFake.ReceivableSql, StatsDoseFake.Sql,
     };
 
     private static string Reply(Rig rig) => StatsRowsTests.Assemble(StatsRowsTests.Handle(rig, September));
@@ -722,30 +823,31 @@ public class StatsExtraPayloadTests
 
     private static string[][] Table(JsonElement array) => array.EnumerateArray().Select(Strings).ToArray();
 
-    [Fact(DisplayName = "AC-2701.1 AC-4401.1 AC-6201.1 AC-6106.1 stats.rows 답은 v 5(v3 열쇠 그대로, patientDays만 여섯 칸)이고 v2 열쇠 뒤에 visits·people·doctors·doctorDays·pays를 이 차례로 싣는다")]
+    [Fact(DisplayName = "AC-2701.1 AC-4401.1 AC-6201.1 AC-6106.1 AC-9902.2 stats.rows 답은 v 6(v5 열쇠 그대로, patientDays는 여섯 칸)이고 v2 열쇠 뒤에 visits·people·doctors·doctorDays·pays·doses를 이 차례로 싣는다")]
     public void VersionAndKeys()
     {
         using var rig = StatsFake.Clinic();
         var root = Json.Parse(Reply(rig));
 
-        Assert.Equal(5, root.GetProperty("v").GetInt32());
-        Assert.Equal(5, StatsPayload.Version);
-        Assert.Equal(V2Keys.Concat(new[] { "visits", "people", "doctors", "doctorDays", "pays" }), Json.Keys(root));
+        Assert.Equal(6, root.GetProperty("v").GetInt32());
+        Assert.Equal(6, StatsPayload.Version);
+        Assert.Equal(V2Keys.Concat(new[] { "visits", "people", "doctors", "doctorDays", "pays", "doses" }), Json.Keys(root));
         Assert.Equal(1, rig.Session.Disposed);
     }
 
     // ---- AC-6106.1 환자·날 금액 줄 pays(spec stats-insights) -----------------------------------------
 
-    [Fact(DisplayName = "AC-6106.1 stats.rows 답 v는 5 그대로이고 doctorDays 바로 뒤 마지막 열쇠 pays에 환자·날 금액 줄을 더한다, 그 밖의 열쇠·값은 그대로다")]
+    [Fact(DisplayName = "AC-6106.1 AC-9902.2 pays는 doctorDays 바로 뒤에 환자·날 금액 줄을 싣고, 그 뒤 맨 끝 열쇠는 v6의 doses다(v 6), 그 밖의 열쇠·값은 그대로다")]
     public void PaysIsLastKeyOfV5()
     {
         using var rig = StatsFake.Clinic();
         var root = Json.Parse(Reply(rig));
 
-        Assert.Equal(5, root.GetProperty("v").GetInt32());
+        Assert.Equal(6, root.GetProperty("v").GetInt32());
         var keys = Json.Keys(root).ToArray();
-        Assert.Equal("pays", keys[keys.Length - 1]);
-        Assert.Equal("doctorDays", keys[keys.Length - 2]);
+        Assert.Equal("doses", keys[keys.Length - 1]);
+        Assert.Equal("pays", keys[keys.Length - 2]);
+        Assert.Equal("doctorDays", keys[keys.Length - 3]);
         Assert.Equal(new[] { new[] { "20260901", "D001", "50000" }, new[] { "20260901", "D002", "1000" } }, Table(root.GetProperty("doctorDays")));
     }
 
@@ -825,8 +927,161 @@ public class StatsExtraPayloadTests
         Assert.Equal(0, pays.GetArrayLength());
     }
 
-    [Fact(DisplayName = "AC-6106.1 AC-6912.6 도우미 판은 0.16.1이다(웹 LATEST_HELPER 0.16.1·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
-    public void HelperVersionIsZeroEleven() => Assert.Equal("0.16.1", HelperVersion.Value);
+    [Fact(DisplayName = "AC-6106.1 AC-6912.6 도우미 판은 0.17.0이다(웹 LATEST_HELPER 0.17.0·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
+    public void HelperVersionIsZeroEleven() => Assert.Equal("0.17.0", HelperVersion.Value);
+
+    [Fact(DisplayName = "AC-9902.3 도우미 판은 0.17.0이고 그 판의 stats.rows 답은 v6이다(웹 LATEST_HELPER가 같은 판·MIN_HELPER 0.3.0 그대로인지는 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)")]
+    public void HelperVersionIsZeroSeventeen()
+    {
+        Assert.Equal("0.17.0", HelperVersion.Value);
+        Assert.Equal(6, StatsPayload.Version);
+    }
+
+    // ---- AC-9902.1·AC-9902.2 처방 양 줄 doses(spec room-rx) --------------------------------------------
+
+    private static JsonElement Doses(Rig rig) => Json.Parse(Reply(rig)).GetProperty("doses");
+
+    [Fact(DisplayName = "AC-9902.1 AC-9902.2 doses 줄은 네 칸 [차트번호, 진료일 YYYYMMDD, 처방 코드, 양(JSON 숫자)]이고 환자·진료일·처방 코드마다 SQL 차례 그대로다(차트번호 앞뒤 빈칸 뺌, DB가 더 준 칸은 싣지 않음)")]
+    public void DosesJson()
+    {
+        using var rig = StatsFake.Clinic();
+        var json = Reply(rig);
+        var doses = Json.Parse(json).GetProperty("doses");
+
+        Assert.Equal(StatsDoseFake.DefaultTable, Table(doses));
+        Assert.All(doses.EnumerateArray(), dose =>
+        {
+            Assert.Equal(4, dose.GetArrayLength());
+            Assert.Equal(JsonValueKind.String, dose[0].ValueKind);
+            Assert.Equal(JsonValueKind.String, dose[1].ValueKind);
+            Assert.Equal(JsonValueKind.String, dose[2].ValueKind);
+            Assert.Equal(JsonValueKind.Number, dose[3].ValueKind);
+        });
+        Assert.DoesNotContain(Fake.Name, json);
+        Assert.DoesNotContain(Fake.Phone, json);
+    }
+
+    [Fact(DisplayName = "AC-9902.2 양은 소수 셋째 자리에서 반올림한(.5는 0에서 먼 쪽) JSON 숫자이고 끝 0은 쓰지 않는다")]
+    public void DoseQuantityIsRoundedToThreeDecimals()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => new[]
+        {
+            new object?[] { StatsFake.Chart(1), "20260901", "A1", 1.234500m },     // 반 → 위로(은행 반올림이면 1.234)
+            new object?[] { StatsFake.Chart(1), "20260901", "A2", 1.234499m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A3", 2.000400m },     // 셋째 자리 아래만 → 2
+            new object?[] { StatsFake.Chart(1), "20260901", "A4", 0.000500m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A5", 0.000499m },     // 0
+            new object?[] { StatsFake.Chart(1), "20260901", "A6", 1234567.891500m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A7", 10m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A8", 3L },            // decimal이 아닌 숫자도 읽는다
+            new object?[] { StatsFake.Chart(1), "20260901", "A9", 0.25 },
+        });
+        var doses = Doses(rig);
+
+        Assert.Equal(new[] { "1.235", "1.234", "2", "0.001", "0", "1234567.892", "10", "3", "0.25" },
+            doses.EnumerateArray().Select(dose => dose[3].GetRawText()).ToArray());
+        Assert.Equal(1.235m, doses[0][3].GetDecimal());
+    }
+
+    [Fact(DisplayName = "AC-9902.1 양 칸이 DB NULL이면 0이다(SQL도 빈 OdrDay·OdrQty·OdrDtrQty를 0으로 센다)")]
+    public void NullQuantityIsZero()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => new[] { new object?[] { StatsFake.Chart(1), "20260901", "MM042", null } });
+        var dose = Assert.Single(Doses(rig).EnumerateArray());
+
+        Assert.Equal(JsonValueKind.Number, dose[3].ValueKind);
+        Assert.Equal("0", dose[3].GetRawText());
+    }
+
+    [Fact(DisplayName = "AC-9902.1 차트번호가 비었거나 공백뿐이거나 없는 양 줄, 처방 코드가 비었거나 40자를 넘는 양 줄(진료 줄 rows와 같은 규칙)은 싣지 않는다")]
+    public void DosesWithoutChartOrUsableCodeAreSkipped()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => new[]
+        {
+            new object?[] { "   ", "20260901", "MM042", 1m },
+            new object?[] { "", "20260901", "MM042", 1m },
+            new object?[] { null, "20260901", "MM042", 1m },
+            new object?[] { StatsFake.Chart(1), "20260901", "  ", 1m },
+            new object?[] { StatsFake.Chart(1), "20260901", null, 1m },
+            new object?[] { StatsFake.Chart(1), "20260901", new string('C', 41), 1m },
+            new object?[] { StatsFake.Chart(1), "20260901", new string('C', 40), 2m },
+            new object?[] { StatsFake.Chart(1), "20260901", " MM042 ", 3m },
+        });
+
+        Assert.Equal(new[]
+        {
+            new[] { StatsFake.Chart(1), "20260901", new string('C', 40), "2" },
+            new[] { StatsFake.Chart(1), "20260901", "MM042", "3" },
+        }, Table(Doses(rig)));
+    }
+
+    [Fact(DisplayName = "AC-9902.2 진료 줄(rows)에 없는 (차트번호, 진료일)의 양 줄은 싣지 않는다(두 SQL 사이에 처방이 더해져도 웹이 답 전체를 모양 오류로 거절하지 않게)")]
+    public void DosesOutsideRowPairsAreDropped()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => new[]
+        {
+            new object?[] { StatsFake.Chart(1), "20260901", "MM042", 1m },
+            new object?[] { StatsFake.Chart(1), "20260902", "MM042", 1m },   // 진료 줄에 없는 날
+            new object?[] { StatsFake.Chart(4), "20260901", "MM042", 1m },   // 진료 줄에 없는 환자
+            new object?[] { StatsFake.Chart(2), "20260902", "NEW01", 4m },   // 진료 줄에 있는 환자·날이면 코드는 달라도 싣는다
+        });
+
+        Assert.Equal(new[]
+        {
+            new[] { StatsFake.Chart(1), "20260901", "MM042", "1" },
+            new[] { StatsFake.Chart(2), "20260902", "NEW01", "4" },
+        }, Table(Doses(rig)));
+    }
+
+    [Fact(DisplayName = "AC-9902.2 양 줄이 하나도 없으면 doses는 빈 배열이다")]
+    public void NoDosesIsEmptyArray()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => StatsExtraFake.None());
+        var doses = Doses(rig);
+
+        Assert.Equal(JsonValueKind.Array, doses.ValueKind);
+        Assert.Equal(0, doses.GetArrayLength());
+    }
+
+    /// <summary>답 글에서 v 값과 맨 끝 doses 열쇠만 뺀 글(v5 열쇠·값 전부). doses가 맨 끝 열쇠가 아니면 실패한다.</summary>
+    private static string WithoutVersionAndDoses(string json)
+    {
+        const string head = "{\"v\":6";
+        Assert.StartsWith(head + ",\"from\":", json, StringComparison.Ordinal);
+        var at = json.LastIndexOf(",\"doses\":[", StringComparison.Ordinal);
+        Assert.True(at > 0, "doses 열쇠가 없다");
+        // 남은 글은 doses 열쇠 하나뿐인 객체다(doses가 맨 끝 열쇠)
+        Assert.Equal(new[] { "doses" }, Json.Keys(Json.Parse("{" + json.Substring(at + 1))));
+        return json.Substring(head.Length, at - head.Length);
+    }
+
+    [Fact(DisplayName = "AC-9902.2 v5 열쇠와 값은 양 줄과 상관없이 그대로다: 양 줄이 있든 없든 답 글에서 v와 doses를 뺀 나머지는 글자까지 같다")]
+    public void V5KeysAndValuesAreUnchanged()
+    {
+        using var withDoses = StatsFake.Clinic();
+        using var noDoses = StatsFake.Clinic();
+        noDoses.Session.Answer(StatsDoseFake.Sql, _ => StatsExtraFake.None());
+        var a = Reply(withDoses);
+        var b = Reply(noDoses);
+
+        Assert.NotEqual(a, b);
+        Assert.Equal(WithoutVersionAndDoses(b), WithoutVersionAndDoses(a));
+        Assert.EndsWith(",\"doses\":[]}", b, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "AC-9902.1 처방 양 줄이 700,000줄을 넘으면 다른 줄과 같이 E-STATS-TOO-BIG만 보낸다(chunk 없음)")]
+    public void TooManyDoses()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => StatsDoseFake.Many(StatsRows.MaxRows + 1));
+        StatsRowsTests.AssertOnlyError(StatsRowsTests.Handle(rig, September), "E-STATS-TOO-BIG");
+        Assert.Equal(1, rig.Session.Disposed);
+    }
 
     [Fact(DisplayName = "AC-2701.1 visits 줄은 다섯 칸 [차트번호|null, 진료일, 접수 시각|null, 보험 이름|null, 진료의 코드|null]이고 빈 칸은 JSON null이다")]
     public void VisitsJson()
@@ -952,9 +1207,9 @@ public class StatsExtraPayloadTests
         Assert.Equal(1, rig.Session.Disposed);
     }
 
-    public static IEnumerable<object[]> EachSql() => Enumerable.Range(0, 7).Select(i => new object[] { i });
+    public static IEnumerable<object[]> EachSql() => Enumerable.Range(0, 8).Select(i => new object[] { i });
 
-    [Theory(DisplayName = "AC-2701.1 AC-6106.1 새 자료 SQL이 하나라도 실패하면(환자·날 금액 둘 포함) 반쪽 자료 없이 E-BIT-READ-FAILED만 보낸다")]
+    [Theory(DisplayName = "AC-2701.1 AC-6106.1 AC-9902.1 새 자료 SQL이 하나라도 실패하면(환자·날 금액 둘·처방 양 줄 포함) 반쪽 자료 없이 E-BIT-READ-FAILED만 보낸다")]
     [MemberData(nameof(EachSql))]
     public void AnySectionSqlFails(int index)
     {

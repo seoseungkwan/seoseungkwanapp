@@ -17,7 +17,8 @@ namespace Precheck.Core.Stats;
 /// 매출 RevenueSql.Patients와 글자가 같다. 시험은 사본에 이 한 칸 바꿈(NewMarkPatients)을 더해 견준다.
 /// PatientDaysSql만 원본에 없는 새 문장이다(Visits 글은 위 예외 말고 원본 그대로, 뒤의 SELECT만 새로 씀, AC-503.5).
 /// 모두 매개변수를 받는 SELECT 하나다. Bit/Sql.cs의 IsAllowed·ParametersOf가 이 목록도 보므로 ReadOnlyGuard를 지난다.
-/// 청구 목록 Sql.All에는 넣지 않는다. 비트 전용 세 칸(stats-bit-sections) 새 문장 다섯은 All이 아니라 Sections 목록에 있다.
+/// 청구 목록 Sql.All에는 넣지 않는다. 비트 전용 세 칸(stats-bit-sections) 새 문장 다섯, 환자·날 금액 둘(stats-insights),
+/// 처방 양 줄 하나(room-rx DoseRowsSql)는 All이 아니라 Sections 목록에 있다.
 /// </summary>
 public static class StatsSql
 {
@@ -391,6 +392,20 @@ SELECT p.PatientId,b.PbsBirDte,b.PbsDtlAdr
 FROM Patients p LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=p.PatientId
 ORDER BY p.PatientId";
 
+    /// <summary>
+    /// 처방 양 줄 [차트번호, 진료일, 처방코드(대문자), 양](spec room-rx AC-9902.1). 원본에 없는 새 문장이다: Visits 글 뒤에 진료 줄(VisitRowsSql)의
+    /// Orders와 같은 잇기·조건으로 환자·진료일·대문자 처방 코드마다 묶은 양 = Σ(OdrDay × (OdrOutLab='S'이면 OdrQty 아니면 OdrDtrQty))을 이었다.
+    /// 양 칸은 매출 처방 금액(RevenueSql.CodeAmounts)과 같은 칸이고 빈 칸은 0으로 센다. 처방 코드 거르기·첫 내원 잇기·해시 힌트는 없다.
+    /// </summary>
+    public const string DoseRowsSql = Visits + @", Doses AS (
+ SELECT v.PatientId,v.VisitDay,UPPER(RTRIM(o.OdrCod)) Code,
+  SUM(CAST(ISNULL(o.OdrDay,0) AS decimal(18,3))*ISNULL(CASE WHEN o.OdrOutLab='S' THEN o.OdrQty ELSE o.OdrDtrQty END,0)) Qty
+ FROM PeriodVisits v JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ WHERE v.PatientId IS NOT NULL AND o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99'
+ GROUP BY v.PatientId,v.VisitDay,UPPER(RTRIM(o.OdrCod))
+)
+SELECT PatientId,VisitDay,Code,Qty FROM Doses ORDER BY PatientId,VisitDay,Code";
+
     /// <summary>원장님 이름 SQL의 코드 자리 수(@d0~@d49). 코드가 더 많으면 나눠 부른다.</summary>
     public const int DoctorCodeSlots = 50;
 
@@ -504,12 +519,15 @@ ORDER BY Code,u.UidExpDte";
         [DoctorMoneyReceivableSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
         [PatientPayNormalSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
         [PatientPayReceivableSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
+        [DoseRowsSql] = VisitParams,
     };
 
     /// <summary>지금 통계 SQL 목록(stats.rows v2까지의 문장, 원본 사본과 견주는 것들). 비트 전용 세 칸 문장은 Sections.</summary>
     public static IReadOnlyCollection<string> All => Allowed.Keys;
 
-    /// <summary>비트 전용 세 칸 문장 목록(REQ-2701)과 환자·날 금액 둘(spec stats-insights AC-6106.1). All과 겹치지 않는다.</summary>
+    /// <summary>
+    /// 비트 전용 세 칸 문장 목록(REQ-2701)과 환자·날 금액 둘(spec stats-insights AC-6106.1), 처방 양 줄(spec room-rx AC-9902.1). All과 겹치지 않는다.
+    /// </summary>
     public static IReadOnlyCollection<string> Sections => SectionsAllowed.Keys;
 
     /// <summary>글자가 통계 SQL(All 또는 Sections)과 똑같은가(대소문자·공백까지).</summary>
