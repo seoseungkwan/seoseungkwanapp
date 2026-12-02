@@ -10,78 +10,76 @@ import {
   checkRevisitDefaults,
   isMobile,
   isOffDay,
-  nextOpenDay,
   REVISIT_COLUMNS,
   revisitCells,
+  revisitDay,
+  revisitExcelName,
   revisitMarkKey,
   revisitProblems,
-  revisitRange,
   revisitRow,
   revisitSource,
   undecidedRevisitRow,
   type ClosedInfo,
   type RevisitColumn,
   type RevisitDefaults,
-  type RevisitRange,
 } from '@/lib/patients/revisit'
 import type { FollowupView, RecallView, RevisitPick, RevisitReply, RevisitRequest, RevisitRow } from '@/types/patients'
-import { customRange, rangeLabel } from './periods'
+import { dayLabel } from './periods'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { RevisitTable, type RevisitTableRow } from './rows/RevisitTable'
 import { RevisitUndecidedRows } from './rows/RevisitUndecided'
 import { saveFile } from './saveFile'
 import type { RevisitSettings } from './useRevisitSettings'
 
-// 리비짓 캘린더용 칸(spec patients-excel REQ-9604~9607, 시안 revisitPanel ?s=revisit·?s=done·?s=recall). F/U 명단·정기 주사 문자 명단이 같이 쓴다.
-// 도구가 이미 가진 보기 모양(차트번호 포함)에서 lib/patients/revisit로 줄을 골라 처음 넣는 값으로 10칸을 채운다.
-// 고친 값·더한 줄·뺀 줄·날짜 미정에서 넣은 줄은 이 칸의 React 상태(화면 메모리)에만 있다. 서버·브라우저 저장소·도우미로 가지 않는다(AC-9605.2).
-// [리비짓 양식으로 받기] → 10칸 글을 Worker로(revisit-excel) → 받은 바이트를 그 PC에 내려받기(saveFile) → 명단에서 온 줄만 v| 표시(revisit-mark).
+// 리비짓 캘린더용 칸(spec revisit-day REQ-8602~8604, 바탕 patients-excel REQ-9604~9607, 시안 docs/mockups/revisit-day). F/U 명단·정기 주사 문자 명단이 같이 쓴다.
+// 넣을 날짜는 하루(처음은 내일)다. 리비짓 '엑셀 업로드(날짜 지정)' 양식에 날짜 칸이 없어 파일 하나 = 하루치다.
+// 도구가 이미 가진 보기 모양(차트번호 포함)에서 lib/patients/revisit로 그날 줄을 골라 처음 넣는 값으로 양식 7칸을 채운다.
+// 고친 값·더한 줄·뺀 줄·날짜 미정에서 넣은 줄은 이 칸의 React 상태(화면 메모리)에만 있고, 넣을 날짜를 바꾸면 모두 지운다(AC-8602.3).
+// 서버·브라우저 저장소·도우미로 가지 않는다(AC-9605.2).
+// [리비짓 양식으로 받기] → 7칸 글과 넣을 날짜를 Worker로(revisit-excel) → 받은 바이트를 그 PC에 내려받기(saveFile) → 명단에서 온 줄만 v| 표시(revisit-mark).
 // 환자 값은 rows/RevisitTable·rows/RevisitUndecided가 그린다(환자 줄 울타리). 여기서는 줄 수만 글로 쓴다.
 // 처음 넣는 값 저장은 settings.saveDefaults(revisit_settings.defaults 칸 하나)로만 간다
 
-const FU_DESC = '원장님이 차트에 쓴 다음 날짜로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
-const RC_DESC = '정기 주사 다음 예정일로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
-const PROBLEM = '이름 · 예약일자(2026-12-02처럼) · 예약시간(14:30처럼)을 확인해 주세요.'
+const FU_DESC = '원장님이 차트에 쓴 다음 날짜가 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
+const RC_DESC = '정기 주사 다음 예정일이 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
+const PROBLEM = '환자명 · 예약시간(14:30처럼)을 확인해 주세요.'
 const MARKS_BLOCKED = '넣음 표시를 불러오지 못해 ‘아직 안 넣은 분만’을 쓸 수 없어요.'
 const MARK_FAILED = '‘리비짓에 넣음’ 표시를 저장하지 못했어요. 다음에 또 나올 수 있어요.'
 const EXCEL_FAILED = '엑셀 파일을 만들지 못했어요. 다시 눌러 주세요.'
 const EMPTY = '새로 넣을 분이 없어요.'
 const DEFAULTS_TITLE = '처음 넣는 값 (이 병원 모든 PC가 같이 써요)'
-const DEFAULTS_NOTE = '쉬는 날은 예약 탭의 휴진일을 따라요 · 담당자는 리비짓에 등록된 이름 그대로'
+const DEFAULTS_NOTE = '진료항목은 리비짓에 저장된 이름 그대로(여럿이면 쉼표로) · 담당자는 리비짓에 등록된 이름 한 명 · 쉬는 날은 예약 탭의 휴진일을 따라요'
 const SAVED = '저장했어요'
 const EXCEL_CODE = 'E-PATIENTS-EXCEL'
 const STORE_CODE = 'E-STORE-FAILED'
 
-// [저장] 거절 까닭 한 줄(design.md 8절 '기본값')
+// [저장] 거절 까닭 한 줄(revisit-day design.md 7절)
 const REASON: Record<NonNullable<ReturnType<typeof checkRevisitDefaults>>, string> = {
-  status: '진료상태를 적어 주세요(30자까지).',
-  length: '진료항목·담당자는 30자, 메모는 100자까지예요.',
+  length: '진료항목·담당자는 30자까지예요.',
   time: '예약시간은 14:30처럼 적거나 비워 두세요.',
   url: '리비짓 주소는 re-visit.kr 주소만 넣을 수 있어요.',
   private: '전화번호·주민번호·메일 모양은 처음 넣는 값에 넣을 수 없어요.',
 }
 
-// 처음 넣는 값 여덟 칸(시안 .dfl): 칸 · 이름 · 폭 · 자리 글
+// 처음 넣는 값 여섯 칸(시안 .dfl, AC-8604.1): 칸 · 이름 · 폭 · 자리 글
 const FIELDS: readonly (readonly [keyof RevisitDefaults, string, string, string?])[] = [
-  ['status', '진료상태', 'w-35'],
   ['itemInjection', '진료항목 — F/U 구분이 주사', 'w-35'],
   ['itemFollowup', '진료항목 — F/U 구분이 F/U', 'w-35'],
   ['itemRecall', '진료항목 — 정기 주사', 'w-35', '주사 종류 이름'],
   ['time', '예약시간', 'w-26', '시간 미정'],
   ['staff', '담당자', 'w-26', '비움'],
-  ['memo', '메모', 'w-35', '비움'],
   ['url', '리비짓 주소 ([리비짓 열기])', 'w-85'],
 ]
 
 const TEXT_BUTTON = `inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
 const FIELD_INPUT = `h-9 min-w-0 rounded-control border border-line-strong bg-surface px-3 text-body text-ink placeholder:text-muted ${ds.focusRing}`
-const DATE_INPUT = `h-9 w-40 rounded-control border border-line-strong bg-surface px-3 text-small text-ink ${ds.focusRing}`
+const DATE_INPUT = `h-8 w-35 rounded-control border border-line-strong bg-surface px-2 text-small text-ink ${ds.focusRing}`
 const MUTED = 'text-small text-muted'
 
 type Source = { tool: 'followup'; view: Pick<FollowupView, 'rows' | 'undecided'> } | { tool: 'recall'; view: Pick<RecallView, 'rows'> }
 
 export type RevisitPanelProps = Source & {
-  /** 이 명단을 읽은 날. 넣을 날짜(T+1~T+30)·파일 이름·표시한 날의 기준 */
+  /** 이 명단을 읽은 날. 처음 넣을 날짜(다음 날)·표시한 날의 기준 */
   today: string
   /** 연락 표시 저장을 불러왔는가(F/U marksLoaded, 정기 주사는 늘 참). 거짓이면 '아직 안 넣은 분만'을 못 쓰고 넣음 표시도 하지 않는다(AC-9604.9) */
   marksLoaded: boolean
@@ -103,16 +101,14 @@ export type RevisitPanelProps = Source & {
 }
 
 /** [줄 더하기] 줄 또는 날짜 미정에서 [넣기]한 줄(id = 날짜 미정 줄 열쇠) */
-type Extra = { kind: 'blank'; id: string } | { kind: 'undecided'; id: string; day: string }
+type Extra = { kind: 'blank' | 'undecided'; id: string }
 /** 방금 받은 파일. keys = 표시한(할) v| 열쇠, count = 파일 줄 수, marked = 표시가 됐다 */
 type JustSaved = { bytes: ArrayBuffer; fileName: string; keys: string[]; count: number; marked: boolean }
 type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'reason'; text: string } | { kind: 'error'; code: string }
 
-function pickOf(source: Source, range: RevisitRange, unsentOnly: boolean): RevisitPick {
-  return source.tool === 'followup' ? revisitSource('followup', source.view, range, unsentOnly) : revisitSource('recall', source.view, range, unsentOnly)
+function pickOf(source: Source, day: string, unsentOnly: boolean): RevisitPick {
+  return source.tool === 'followup' ? revisitSource('followup', source.view, day, unsentOnly) : revisitSource('recall', source.view, day, unsentOnly)
 }
-
-const fileNameOf = (tool: Source['tool'], today: string) => `리비짓캘린더_${tool === 'followup' ? 'FU' : '정기주사'}_${today}.xlsx`
 
 /** 오류 번호의 errors.ts 글(무엇이 · 어떻게). 모르는 번호면 null */
 function errorText(code: string): string | null {
@@ -121,8 +117,11 @@ function errorText(code: string): string | null {
   return `${what}. ${fix}`
 }
 
-/** 날짜 칸: 칸에 보이는 글자와 쓰는 날짜(크롬이 연도를 치는 동안 내는 0002-… 값은 쓰지 않는다, FollowupTool과 같다) */
-function useDayField(initial: string) {
+/**
+ * 날짜 칸: 칸에 보이는 글자와 쓰는 날짜(크롬이 연도를 치는 동안 내는 0002-… 값은 쓰지 않는다, FollowupTool과 같다).
+ * 쓰는 날짜가 바뀔 때만 onDay를 부른다
+ */
+function useDayField(initial: string, onDay: () => void) {
   const [text, setText] = useState(initial)
   const [valid, setValid] = useState(initial)
   return {
@@ -130,7 +129,10 @@ function useDayField(initial: string) {
     valid,
     change(next: string) {
       setText(next)
-      if (isYmd(next)) setValid(next)
+      if (isYmd(next) && next !== valid) {
+        setValid(next)
+        onDay()
+      }
     },
     settle: () => setText(valid),
   }
@@ -168,9 +170,8 @@ function Check({ label, checked, disabled, onChange }: { label: string; checked:
   )
 }
 
-// 알림 줄의 색 점(시안 .dot): 노랑 = 쉬는 날 · 빨강 = 휴대폰 아님 · 파랑 = 직접 고친 칸
+// 알림 줄의 색 점(시안 .dot): 빨강 = 휴대폰 아님 · 파랑 = 직접 고친 칸
 const DOT = {
-  warn: 'inline-block size-2.5 shrink-0 rounded-control border border-warning bg-warning-soft',
   bad: 'inline-block size-2.5 shrink-0 rounded-control border border-negative bg-negative-soft',
   changed: 'inline-block size-2.5 shrink-0 rounded-control border border-accent bg-accent-soft',
 } as const
@@ -200,20 +201,22 @@ export function RevisitPanel(props: RevisitPanelProps) {
   const titleId = useId()
   const d = settings.defaults
 
-  // 넣을 날짜(도구 위 고르기와 따로, AC-9604.3)
-  const first = revisitRange(today)
-  const fromField = useDayField(first.from)
-  const toField = useDayField(first.to)
-  const range: RevisitRange = { from: fromField.valid, to: toField.valid }
-  const [editingRange, setEditingRange] = useState(false)
-  const [unsentWanted, setUnsentWanted] = useState(true)
-  const unsentOnly = marksLoaded && unsentWanted
-
   // 화면 메모리에만 있는 고침(AC-9605.2): 줄 id → 고친 칸, 뺀 명단 줄, 더한 줄·날짜 미정에서 넣은 줄(넣은 차례)
   const [edits, setEdits] = useState<ReadonlyMap<string, Partial<Record<RevisitColumn, string>>>>(new Map())
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
   const [extras, setExtras] = useState<readonly Extra[]>([])
   const added = useRef(0)
+
+  // 넣을 날짜 하루(도구 위 고르기와 따로, AC-8602.1). 바꾸면 고친 값·뺀 줄·더한 줄·넣은 줄을 지운다(다른 날 파일에 섞이지 않게, AC-8602.3)
+  const dayField = useDayField(revisitDay(today), () => {
+    setEdits(new Map())
+    setRemoved(new Set())
+    setExtras([])
+  })
+  const day = dayField.valid
+  const [editingDay, setEditingDay] = useState(false)
+  const [unsentWanted, setUnsentWanted] = useState(true)
+  const unsentOnly = marksLoaded && unsentWanted
 
   const [file, setFile] = useState<JustSaved | null>(null)
   const [asking, setAsking] = useState(false)
@@ -239,17 +242,17 @@ export function RevisitPanel(props: RevisitPanelProps) {
   // 저장해 바뀐 값(https를 붙인 주소 등)을 칸에 다시 채운다. 저장 실패면 값이 그대로라 고친 글이 남는다
   useEffect(() => setDraft(d), [d])
 
-  // ── 줄 만들기(AC-9604.4·9604.5·9605.2·9605.7) ─────────────
-  const pick = pickOf(props, range, unsentOnly)
+  // ── 줄 만들기(AC-8602.2·8603.2·8603.6·9605.2) ─────────────
+  const pick = pickOf(props, day, unsentOnly)
   // 날짜 미정에서 넣은 줄은 '아직 안 넣은 분만'과 상관없이 찾는다(넣은 뒤 표시가 바뀌어도 줄이 사라지지 않게)
-  const allUndecided = props.tool === 'followup' ? revisitSource('followup', props.view, range, false).undecided : []
+  const allUndecided = props.tool === 'followup' ? revisitSource('followup', props.view, day, false).undecided : []
   const insertedKeys = new Set(extras.flatMap((x) => (x.kind === 'undecided' ? [x.id] : [])))
   const base: RevisitRow[] = [
     ...pick.rows.filter((source) => !removed.has(source.key)).map((source) => revisitRow(source, d, tool)),
     ...extras.flatMap((x): RevisitRow[] => {
       if (x.kind === 'blank') return [blankRevisitRow(x.id, d)]
       const u = allUndecided.find((one) => one.key === x.id)
-      return u ? [undecidedRevisitRow(u, x.day, d)] : []
+      return u ? [undecidedRevisitRow(u, d)] : []
     }),
   ]
   // 고친 칸만 덮는다: 고치지 않은 칸은 처음 넣는 값이 바뀌면 새 값을 따른다(AC-9607.4)
@@ -262,13 +265,13 @@ export function RevisitPanel(props: RevisitPanelProps) {
     note: row.note,
     changed: REVISIT_COLUMNS.filter((column) => row.cells[column] !== row.initial[column]),
     problems: revisitProblems(row.cells),
-    offDay: isOffDay(row.cells.예약일자.trim(), closed),
     notMobile: !isMobile(row.cells.전화번호),
   }))
-  const offCount = tableRows.filter((row) => row.offDay).length
+  const offDay = isOffDay(day, closed)
   const badPhoneCount = tableRows.filter((row) => row.notMobile).length
   const hasProblem = tableRows.some((row) => row.problems.length > 0)
   const blocked = hasProblem || asking || rows.length === 0
+  const fileName = revisitExcelName(tool, day)
 
   // ── 고치기 ─────────────────────────────────────────────
   function edit(id: string, column: RevisitColumn, value: string) {
@@ -284,12 +287,6 @@ export function RevisitPanel(props: RevisitPanelProps) {
       else next.delete(id)
       return next
     })
-  }
-
-  function moveToOpenDay(id: string) {
-    const row = rows.find((one) => one.id === id)
-    const day = row ? nextOpenDay(row.cells.예약일자.trim(), closed) : null
-    if (day) edit(id, '예약일자', day)
   }
 
   function remove(id: string) {
@@ -310,12 +307,12 @@ export function RevisitPanel(props: RevisitPanelProps) {
     setExtras((prev) => [...prev, { kind: 'blank', id }])
   }
 
-  function insertUndecided(key: string, day: string) {
+  function insertUndecided(key: string) {
     if (insertedKeys.has(key)) return
-    setExtras((prev) => [...prev, { kind: 'undecided', id: key, day }])
+    setExtras((prev) => [...prev, { kind: 'undecided', id: key }])
   }
 
-  // ── 받기·표시(AC-9606.1·9606.3·9606.6·9606.7) ─────────────
+  // ── 받기·표시(AC-8603.7·9606.3·9606.6·9606.7) ─────────────
   const sendMarks = useCallback(
     (keys: string[], on: boolean) => {
       for (const key of keys) pendingMarks.current.set(key, on)
@@ -337,7 +334,7 @@ export function RevisitPanel(props: RevisitPanelProps) {
     setAsking(true)
     setExcelError(null)
     setMarkError(null)
-    post({ type: 'revisit-excel', ask, tool, today, rows: rows.map((row) => revisitCells(row)) })
+    post({ type: 'revisit-excel', ask, tool, day, rows: rows.map((row) => revisitCells(row)) })
   }
 
   useEffect(
@@ -390,7 +387,7 @@ export function RevisitPanel(props: RevisitPanelProps) {
     sendMarks(file.keys, false)
   }
 
-  // ── 처음 넣는 값(AC-9607.1·9607.3) ─────────────────────────
+  // ── 처음 넣는 값(AC-8604.1~8604.3·9607.3) ─────────────────────────
   function changeDraft(key: keyof RevisitDefaults, text: string) {
     setDraft((prev) => ({ ...prev, [key]: text }))
     setSaveState((prev) => (prev.kind === 'saving' ? prev : { kind: 'idle' }))
@@ -423,7 +420,7 @@ export function RevisitPanel(props: RevisitPanelProps) {
       )}
     </>
   )
-  const undecidedSection = props.tool === 'followup' && undecided.length > 0 && <RevisitUndecidedRows rows={undecided} onInsert={insertUndecided} />
+  const undecidedSection = props.tool === 'followup' && undecided.length > 0 && <RevisitUndecidedRows rows={undecided} day={day} onInsert={insertUndecided} />
   const saveErrorText = saveState.kind === 'error' ? (errorText(saveState.code) ?? '') : ''
 
   return (
@@ -441,22 +438,23 @@ export function RevisitPanel(props: RevisitPanelProps) {
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className={MUTED}>
-          넣을 날짜 <b className="font-semibold text-ink">{rangeLabel(customRange(range.from, range.to))}</b>
-        </span>
-        <button type="button" aria-expanded={editingRange} className={TEXT_BUTTON} onClick={() => setEditingRange((now) => !now)}>
-          바꾸기
-        </button>
-        {editingRange && (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <DayInput label="시작 날짜" field={fromField} />
-            <span className={MUTED}>~</span>
-            <DayInput label="끝 날짜" field={toField} />
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span className={MUTED}>
+            넣을 날짜 <b className="font-semibold text-ink">{dayLabel(day)}</b>
           </span>
-        )}
+          <button type="button" aria-expanded={editingDay} className={TEXT_BUTTON} onClick={() => setEditingDay((now) => !now)}>
+            바꾸기
+          </button>
+          {editingDay && <DayInput label="넣을 날짜" field={dayField} />}
+        </span>
         <Check label="아직 안 넣은 분만" checked={unsentOnly} disabled={!marksLoaded} onChange={setUnsentWanted} />
         {pick.hidden > 0 && <span className={MUTED}>이미 넣은 {pick.hidden}명은 뺐어요</span>}
       </div>
+      {offDay && (
+        <p className="mt-3 max-w-190 rounded-control bg-warning-soft px-4 py-2.5 text-small text-ink-2">
+          <b className="font-semibold text-warning">쉬는 날이에요</b> {dayLabel(day)}은 병원 쉬는 날이에요. 리비짓이 그날 카톡을 보내요. 날짜를 확인해 주세요.
+        </p>
+      )}
       {!marksLoaded && (
         <div className="mt-2">
           <ErrorLine text={MARKS_BLOCKED} code={marksCode ?? STORE_CODE} onReload={reload} />
@@ -465,34 +463,19 @@ export function RevisitPanel(props: RevisitPanelProps) {
 
       {rows.length > 0 ? (
         <>
-          {(offCount > 0 || badPhoneCount > 0) && (
+          {badPhoneCount > 0 && (
             <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-small text-ink-2">
-              {offCount > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Dot tone="warn" />
-                  일요일 · 쉬는 날 {offCount}명 — 그날 카톡이 가요. 날짜를 확인해 주세요
-                </span>
-              )}
-              {badPhoneCount > 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Dot tone="bad" />
-                  휴대폰이 아닌 번호 {badPhoneCount}명 — 카톡이 못 가요
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1.5">
+                <Dot tone="bad" />
+                휴대폰이 아닌 번호 {badPhoneCount}명 — 카톡이 못 가요
+              </span>
               <span className="inline-flex items-center gap-1.5">
                 <Dot tone="changed" />
                 직접 고친 칸
               </span>
             </p>
           )}
-          <RevisitTable
-            rows={tableRows}
-            noteHead={tool === 'followup' ? '원장님이 쓴 말' : '근거 문구'}
-            onEdit={edit}
-            onNextOpen={moveToOpenDay}
-            onRemove={remove}
-            onAdd={addBlank}
-          />
+          <RevisitTable rows={tableRows} noteHead={tool === 'followup' ? '원장님이 쓴 말' : '근거 문구'} onEdit={edit} onRemove={remove} onAdd={addBlank} />
           {undecidedSection}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <p className={MUTED}>
@@ -509,9 +492,11 @@ export function RevisitPanel(props: RevisitPanelProps) {
           {hasProblem && <p className="mt-2 text-small font-medium text-negative">{PROBLEM}</p>}
           {errors}
           <ol className="mt-3 list-none text-small text-ink-2">
-            <li>1. [리비짓 양식으로 받기] → 파일({fileNameOf(tool, today)})이 받아져요.</li>
-            <li className="mt-0.5">2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에 그 파일을 올려요. 리비짓이 그 날짜에 맞춰 카톡을 보내요.</li>
-            <li className="mt-0.5">3. 주민등록번호는 웹앱이 읽지 않아 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.</li>
+            <li>1. [리비짓 양식으로 받기] → 파일({fileName})이 받아져요. 리비짓 양식과 칸 · 서식이 같아 고치지 않고 올리면 돼요.</li>
+            <li className="mt-0.5">
+              2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에서 날짜를 <b className="font-semibold text-ink">{dayLabel(day)}</b>로 고르고 그 파일을 올려요.
+            </li>
+            <li className="mt-0.5">3. 주민등록번호는 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.</li>
           </ol>
         </>
       ) : (

@@ -1173,39 +1173,43 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('AC-9604.1 칸은 도구 고르기와 따로 보기 모양 전체에서 줄을 고르고(오늘+1~+30, 조건부·지난 줄 뺌) 접었다 펴도 고친 값이 남는다', async () => {
+  it('AC-8602.1·AC-9604.1 칸은 도구 고르기와 따로 보기 모양 전체에서 넣을 날짜(내일) 하루의 줄을 고르고(조건부·다른 날 줄 뺌) 접었다 펴도 고친 값이 남는다', async () => {
     const { user } = setupUser()
     setup({ revisit: REVISIT_ON })
     await user.click(revisitButton()!)
     const region = within(panel()!)
-    expect(region.getByText('4줄')).toBeTruthy()
-    for (const name of ['내일분', '내일주사', '이번주분', '다음주분']) expect(region.getByRole('textbox', { name: `${name} 이름` })).toBeTruthy()
-    expect(region.queryByRole('textbox', { name: '내일조건 이름' })).toBeNull()
-    expect(region.queryByRole('textbox', { name: '지난분 이름' })).toBeNull()
-    await user.type(region.getByRole('textbox', { name: '다음주분 메모' }), '전화함')
+    expect(region.getByText(/^넣을 날짜/).textContent).toBe('넣을 날짜 11월 5일 (목)')
+    expect(region.getByText('2줄')).toBeTruthy()
+    for (const name of ['내일분', '내일주사']) expect(region.getByRole('textbox', { name: `${name} 환자명` })).toBeTruthy()
+    for (const name of ['내일조건', '이번주분', '다음주분', '지난분']) expect(region.queryByRole('textbox', { name: `${name} 환자명` })).toBeNull()
+    await user.type(region.getByRole('textbox', { name: '내일분 담당자' }), '김원장')
 
     await user.click(revisitButton()!)
     await user.click(revisitButton()!)
-    expect((within(panel()!).getByRole('textbox', { name: '다음주분 메모' }) as HTMLInputElement).value).toBe('전화함')
+    expect((within(panel()!).getByRole('textbox', { name: '내일분 담당자' }) as HTMLInputElement).value).toBe('김원장')
   })
 
-  it('AC-9604.1 칸의 [리비짓 양식으로 받기]는 도구 길(post·listen)로 revisit-excel을 보내고, 답을 받으면 내려받고 명단 줄만 revisit-mark로 표시한다. 도구 알림 줄은 그대로다', async () => {
+  it('AC-8603.7·AC-9604.1 칸의 [리비짓 양식으로 받기]는 도구 길(post·listen)로 revisit-excel(day = 넣을 날짜, 7칸)을 보내고, 답을 받으면 내려받고 명단 줄만 revisit-mark로 표시한다. 도구 알림 줄은 그대로다', async () => {
     const { user } = setupUser()
     const t = setup({ revisit: REVISIT_ON })
     await user.click(revisitButton()!)
     await user.click(within(panel()!).getByRole('button', { name: '리비짓 양식으로 받기' }))
     const asked = t.posted.flatMap((m) => (m.type === 'revisit-excel' ? [m] : []))
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toMatchObject({ tool: 'followup', today: TODAY })
-    expect(asked[0]!.rows).toHaveLength(4)
+    expect(asked[0]).toMatchObject({ tool: 'followup', day: TOMORROW })
+    expect(asked[0]).not.toHaveProperty('today')
+    expect(asked[0]!.rows).toEqual([
+      ['내일분', '0100000내일분', '', 'c-내일분', '', '진료', ''],
+      ['내일주사', '0100000내일주사', '', 'c-내일주사', '', '주사', ''],
+    ])
     const bytes = new Uint8Array([9]).buffer
-    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-followup', ok: true, bytes, fileName: '리비짓캘린더_FU_2026-11-04.xlsx', count: 4 })
-    expect(saved.calls).toEqual([{ bytes, name: '리비짓캘린더_FU_2026-11-04.xlsx' }])
+    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-followup', ok: true, bytes, fileName: '리비짓_FU_2026-11-05.xlsx', count: 2 })
+    expect(saved.calls).toEqual([{ bytes, name: '리비짓_FU_2026-11-05.xlsx' }])
     const marks = t.posted.flatMap((m) => (m.type === 'revisit-mark' ? [m] : []))
     expect(marks).toHaveLength(1)
     expect(marks[0]!.on).toBe(true)
     expect(marks[0]!.today).toBe(TODAY)
-    expect([...marks[0]!.keys].sort()).toEqual([ROWS[0]!, ROWS[1]!, ROWS[3]!, ROWS[4]!].map((r) => `v|${r.key}`).sort())
+    expect([...marks[0]!.keys].sort()).toEqual([ROWS[0]!, ROWS[1]!].map((r) => `v|${r.key}`).sort())
     for (const key of marks[0]!.keys) t.send({ type: 'marked', key, ok: true, counts: null })
     expect(status()).toBe('')
     expect(screen.queryByText('연락함을 저장하지 못했어요. 다시 눌러 주세요.')).toBeNull()
@@ -1222,16 +1226,17 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(t.reload).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-9604.1 넘겨받은 휴진 정보(closed)로 쉬는 날을 본다: 휴진일이면 노란 줄, 휴진 정보가 없으면 일요일만', async () => {
+  it('AC-8602.4·AC-9604.1 넘겨받은 휴진 정보(closed)로 넣을 날짜가 쉬는 날인지 본다: 휴진일이면 노란 줄, 휴진 정보가 없으면 일요일만', async () => {
     const { user } = setupUser()
-    const WARN = '일요일 · 쉬는 날 1명 — 그날 카톡이 가요. 날짜를 확인해 주세요'
+    const OFF = '쉬는 날이에요 11월 5일 (목)은 병원 쉬는 날이에요. 리비짓이 그날 카톡을 보내요. 날짜를 확인해 주세요.'
     setup({ revisit: REVISIT_ON })
     await user.click(revisitButton()!)
-    expect(within(panel()!).queryByText(WARN)).toBeNull()
+    expect(within(panel()!).queryByText('쉬는 날이에요')).toBeNull()
     cleanup()
-    setup({ revisit: { settings: revisitSettings(), closed: { hours: [...DEFAULT_HOURS], closedDates: ['2026-11-07'] } } })
+    setup({ revisit: { settings: revisitSettings(), closed: { hours: [...DEFAULT_HOURS], closedDates: [TOMORROW] } } })
     await user.click(revisitButton()!)
-    expect(within(panel()!).getByText(WARN)).toBeTruthy()
+    expect(within(panel()!).getByText('쉬는 날이에요').parentElement!.textContent).toBe(OFF)
+    expect(within(panel()!).queryByText(/일요일 · 쉬는 날/)).toBeNull()
   })
 
   it('AC-9606.5 Worker가 준 줄의 revisit이 참이면 표 이름 옆에 `리비짓에 넣음` 칩이다', () => {

@@ -649,10 +649,10 @@ describe('usePatientsWorker: 엑셀 길 (spec patients-excel TASK-7)', () => {
   }
   const EXCEL_FAILED = { type: 'excel' as const, ask: 2, tool: 'revisit-recall' as const, ok: false as const, code: 'E-PATIENTS-EXCEL' }
 
-  it('AC-9601.3 post는 excel·revisit-excel·revisit-mark를 그대로 Worker에 보낸다', () => {
+  it('AC-9601.3·AC-8603.7 post는 excel·revisit-excel(넣을 날짜 day, 줄마다 7칸)·revisit-mark를 그대로 Worker에 보낸다', () => {
     const t = setup()
     const excel = { type: 'excel' as const, ask: 1, tool: 'followup' as const, filters: { kind: '' as const, includeCond: false, includePast: false } }
-    const revisitExcel = { type: 'revisit-excel' as const, ask: 2, tool: 'recall' as const, today: TODAY, rows: [['예약 예정', '가상인', '01000000000', '', '1', '2026-11-03', '', '연골주사', '', '']] }
+    const revisitExcel = { type: 'revisit-excel' as const, ask: 2, tool: 'recall' as const, day: addDays(TODAY, 1), rows: [['가상인', '01000000000', '', '1', '', '연골주사', '']] }
     const revisitMark = { type: 'revisit-mark' as const, keys: ['v|r|cart|1|2026-11-03'], on: true, today: TODAY }
     act(() => {
       t.result.current.post(excel)

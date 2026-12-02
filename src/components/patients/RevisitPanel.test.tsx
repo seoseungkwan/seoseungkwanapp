@@ -8,9 +8,10 @@ import type { FollowupRow, FollowupView, RecallRow, RecallView, RevisitReply, Re
 import { RevisitPanel } from './RevisitPanel'
 import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 
-// 리비짓 캘린더용 칸(spec patients-excel REQ-9604~9607, 시안 ?s=revisit·?s=done·?s=recall). F/U 명단·정기 주사 문자 명단이 같이 쓴다.
+// 리비짓 캘린더용 칸(spec revisit-day REQ-8602~8604, 바탕 patients-excel REQ-9604~9607, 시안 docs/mockups/revisit-day ?s=open·pick·off·done·recall).
+// F/U 명단·정기 주사 문자 명단이 같이 쓴다. 넣을 날짜는 하루(처음은 내일)이고 표는 리비짓 '엑셀 업로드(날짜 지정)' 양식 7칸이다.
 // 가짜 Worker: 시험이 답(excel·marked)을 직접 보낸다. 내려받기는 saveFile 흉내로 본다(saveFile 자체는 saveFile.test.ts).
-// 이름·전화·차트번호·날짜는 모두 지어낸 값이다. 오늘 = 2026-12-01(화)
+// 이름·전화·차트번호·날짜는 모두 지어낸 값이다. 오늘 = 2026-12-01(화), 넣을 날짜 = 2026-12-02(수), 12-06은 일요일
 
 const saved = vi.hoisted(() => ({ calls: [] as { bytes: ArrayBuffer; name: string }[] }))
 vi.mock('./saveFile', () => ({
@@ -42,13 +43,23 @@ vi.mock('@/lib/supabase/browser', () => ({
 }))
 
 const TODAY = '2026-12-01'
-const FU_FILE = '리비짓캘린더_FU_2026-12-01.xlsx'
-const FU_DESC = '원장님이 차트에 쓴 다음 날짜로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
-const RC_DESC = '정기 주사 다음 예정일로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
-const PROBLEM = '이름 · 예약일자(2026-12-02처럼) · 예약시간(14:30처럼)을 확인해 주세요.'
+const DAY = '2026-12-02'
+const SUNDAY = '2026-12-06'
+const FU_FILE = '리비짓_FU_2026-12-02.xlsx'
+const FU_DESC = '원장님이 차트에 쓴 다음 날짜가 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
+const RC_DESC = '정기 주사 다음 예정일이 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
+const PROBLEM = '환자명 · 예약시간(14:30처럼)을 확인해 주세요.'
 const MARKS_BLOCKED = '넣음 표시를 불러오지 못해 ‘아직 안 넣은 분만’을 쓸 수 없어요.'
 const MARK_FAILED = '‘리비짓에 넣음’ 표시를 저장하지 못했어요. 다음에 또 나올 수 있어요.'
 const EXCEL_FAILED = '엑셀 파일을 만들지 못했어요. 다시 눌러 주세요.'
+const DEFAULTS_NOTE = '진료항목은 리비짓에 저장된 이름 그대로(여럿이면 쉼표로) · 담당자는 리비짓에 등록된 이름 한 명 · 쉬는 날은 예약 탭의 휴진일을 따라요'
+const offText = (label: string) => `쉬는 날이에요 ${label}은 병원 쉬는 날이에요. 리비짓이 그날 카톡을 보내요. 날짜를 확인해 주세요.`
+const undecidedText = (label: string) => `다시 오라고 적었지만 날짜가 없는 분이에요. 전화로 ${label}에 오시기로 했으면 [넣기]를 누르세요.`
+const steps = (file: string, label: string) => [
+  `1. [리비짓 양식으로 받기] → 파일(${file})이 받아져요. 리비짓 양식과 칸 · 서식이 같아 고치지 않고 올리면 돼요.`,
+  `2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에서 날짜를 ${label}로 고르고 그 파일을 올려요.`,
+  '3. 주민등록번호는 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.',
+]
 
 const fu = (key: string, chart: string, name: string, phone: string, next: string, over: Partial<FollowupRow> = {}): FollowupRow => ({
   key,
@@ -69,14 +80,15 @@ const fu = (key: string, chart: string, name: string, phone: string, next: strin
 })
 
 const FU_ROWS: FollowupRow[] = [
-  fu('f|1|1042|2026-12-02', '1042', '김하늘', '010-0000-1101', '2026-12-02', { visitKind: '주사', evidence: '2주 뒤 주사 예정', revisit: true }),
-  fu('f|2|2213|2026-12-02', '2213', '박서준', '010-0000-1102', '2026-12-02', { evidence: '1주 후 F/U', revisit: true }),
-  fu('f|3|587|2026-12-03', '587', '이도윤', '010-0000-1103', '2026-12-03', { evidence: '12/3 내원' }),
-  fu('f|4|3120|2026-12-29', '3120', '최유나', '010-0000-1104', '2026-12-29', { visitKind: '주사', evidence: '4주 후 연골주사' }),
-  fu('f|5|0076|2026-12-08', '0076', '정민호', '02-000-1105', '2026-12-08', { evidence: '다음 주 화요일 재진' }),
-  fu('f|6|1880|2026-12-06', '1880', '한소율', '010-0000-1106', '2026-12-06', { evidence: '5일 뒤 재진' }),
-  fu('f|7|77|2026-12-04', '77', '조건분', '010-0000-1107', '2026-12-04', { plan: '조건부' }),
-  fu('f|8|88|2027-01-05', '88', '먼분', '010-0000-1108', '2027-01-05'),
+  fu('f|1|1042|2026-12-02', '1042', '김하늘', '010-0000-1101', DAY, { visitKind: '주사', evidence: '2주 뒤 주사 예정', revisit: true }),
+  fu('f|2|2213|2026-12-02', '2213', '박서준', '010-0000-1102', DAY, { evidence: '1주 후 F/U' }),
+  fu('f|3|587|2026-12-02', '587', '이도윤', '010-0000-1103', DAY, { evidence: '12/2 내원' }),
+  fu('f|4|3120|2026-12-02', '3120', '최유나', '010-0000-1104', DAY, { visitKind: '주사', evidence: '4주 후 연골주사' }),
+  fu('f|5|0076|2026-12-02', '0076', '정민호', '02-000-1105', DAY, { evidence: '다음 주 수요일 재진' }),
+  fu('f|6|1880|2026-12-06', '1880', '한소율', '010-0000-1106', SUNDAY, { evidence: '5일 뒤 재진' }),
+  fu('f|7|77|2026-12-02', '77', '조건분', '010-0000-1107', DAY, { plan: '조건부' }),
+  // 다른 날에 넣은 줄: 고르지도 세지도 않는다
+  fu('f|8|88|2026-12-03', '88', '먼분', '010-0000-1108', '2026-12-03', { revisit: true }),
 ]
 const und = (key: string, chart: string, name: string, phone: string, over: Partial<UndecidedRow> = {}): UndecidedRow => ({
   key,
@@ -91,9 +103,9 @@ const und = (key: string, chart: string, name: string, phone: string, over: Part
 })
 const UNDECIDED: UndecidedRow[] = [und('f|9|920|', '920', '오지환', '010-0000-1201', { evidence: '좋아지지 않으면 다시 오세요' }), und('f|10|2650|', '2650', '서다인', '010-0000-1202')]
 const FU_VIEW: Pick<FollowupView, 'rows' | 'undecided'> = { rows: FU_ROWS, undecided: UNDECIDED }
-// 표에 나오는 차례(예약일자 → 이름, 아직 안 넣은 분만)
-const FU_ORDER = ['이도윤', '한소율', '정민호', '최유나']
-const FU_KEYS = ['f|3|587|2026-12-03', 'f|6|1880|2026-12-06', 'f|5|0076|2026-12-08', 'f|4|3120|2026-12-29']
+// 표에 나오는 차례(넣을 날짜 하루, 이름 차례, 아직 안 넣은 분만)
+const FU_ORDER = ['박서준', '이도윤', '정민호', '최유나']
+const FU_KEYS = ['f|2|2213|2026-12-02', 'f|3|587|2026-12-02', 'f|5|0076|2026-12-02', 'f|4|3120|2026-12-02']
 
 const rc = (key: string, label: string, chart: string, name: string, phone: string, due: string, evidence: string): RecallRow => ({
   key,
@@ -112,8 +124,8 @@ const rc = (key: string, label: string, chart: string, name: string, phone: stri
 })
 const RC_VIEW: Pick<RecallView, 'rows'> = {
   rows: [
-    rc('r|cart|412|2026-12-10', '연골주사', '412', '문지호', '010-0000-3301', '2026-12-10', '아라간 3회째'),
-    rc('r|vitd|3305|2026-12-07', '비타민D 주사', '3305', '배수아', '010-0000-3302', '2026-12-07', '비타민D 근육주사'),
+    rc('r|vitd|3305|2026-12-02', '비타민D 주사', '3305', '배수아', '010-0000-3302', DAY, '비타민D 근육주사'),
+    rc('r|cart|412|2026-12-02', '연골주사', '412', '문지호', '010-0000-3301', DAY, '아라간 3회째'),
     rc('r|cart|58|2026-12-13', '연골주사', '58', '임채원', '010-0000-3303', '2026-12-13', '연골주사 1회'),
   ],
 }
@@ -122,6 +134,7 @@ type PanelProps = Parameters<typeof RevisitPanel>[0]
 type Options = {
   tool?: 'followup' | 'recall'
   view?: PanelProps['view']
+  today?: string
   marksLoaded?: boolean
   marksCode?: string
   defaults?: RevisitDefaults
@@ -159,7 +172,7 @@ function setup(options: Options = {}) {
   }
   const element = () => {
     const common = {
-      today: TODAY,
+      today: options.today ?? TODAY,
       marksLoaded: options.marksLoaded ?? true,
       marksCode: options.marksCode,
       settings: { defaults: state.defaults, saveDefaults },
@@ -186,34 +199,56 @@ function setup(options: Options = {}) {
   }
   return { ...view, posted, send, reload, onClose, saveDefaults, redraw, user: userEvent.setup() }
 }
+type Setup = ReturnType<typeof setup>
 
 const panel = () => within(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' }))
 const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
 const value = (name: string) => box(name).value
-/** 표의 이름 칸 값들(위에서 아래로) */
+/** 표의 환자명 칸 값들(위에서 아래로) */
 const names = () =>
   screen
     .queryAllByRole('textbox')
-    .filter((input) => / 이름$/.test(input.getAttribute('aria-label') ?? ''))
+    .filter((input) => / 환자명$/.test(input.getAttribute('aria-label') ?? ''))
     .map((input) => (input as HTMLInputElement).value)
 const download = () => screen.getByRole('button', { name: '리비짓 양식으로 받기' })
 const unsentBox = () => screen.getByRole('checkbox', { name: '아직 안 넣은 분만' }) as HTMLInputElement
 const edit = (name: string, text: string) => fireEvent.change(box(name), { target: { value: text } })
 const bytes = () => new Uint8Array([80, 75, 3, 4]).buffer
+const dayButton = () => screen.getByRole('button', { name: '바꾸기' })
+const dayInput = () => screen.getByLabelText('넣을 날짜') as HTMLInputElement
+/** [바꾸기]를 펴고(접혀 있으면) 넣을 날짜 칸을 고친다 */
+async function changeDay(t: Setup, day: string) {
+  if (dayButton().getAttribute('aria-expanded') !== 'true') await t.user.click(dayButton())
+  fireEvent.change(dayInput(), { target: { value: day } })
+}
+/** 날짜 미정 목록에서 그 분의 [넣기] */
+const insert = (t: Setup, name: string) => t.user.click(within(panel().getByText(name).closest('tr')!).getByRole('button', { name: '넣기' }))
+const offBold = () => panel().queryByText('쉬는 날이에요')
+/** `넣을 날짜 {날짜}` 줄(날짜 칸 이름표 label도 같은 글이라 span으로 찾는다) */
+const dateLine = () => panel().getByText(/^넣을 날짜/, { selector: 'span' })
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
-describe('RevisitPanel 열기·글 (AC-9604.1·AC-9604.2·AC-9604.3)', () => {
-  it('AC-9604.2: F/U 칸은 제목·설명·넣을 날짜(T+1~T+30)·[바꾸기]·`아직 안 넣은 분만`(켜짐)이다', () => {
+describe('RevisitPanel 열기·넣을 날짜 (AC-8602.1·AC-8603.3·AC-9604.1)', () => {
+  it('AC-8602.1·AC-8603.3: F/U 칸은 제목·설명·`넣을 날짜 {내일}`(날짜 굵게)·[바꾸기](접힘)·`아직 안 넣은 분만`(켜짐)이다', () => {
     setup()
     const p = panel()
     expect(p.getByRole('heading', { level: 3, name: '리비짓 캘린더용 엑셀' })).toBeTruthy()
     expect(p.getByText(FU_DESC)).toBeTruthy()
-    expect(p.getByText('12월 2일 (수) ~ 12월 31일 (목)').parentElement!.textContent).toBe('넣을 날짜 12월 2일 (수) ~ 12월 31일 (목)')
-    expect(p.getByRole('button', { name: '바꾸기' })).toBeTruthy()
+    const line = dateLine()
+    expect(line.textContent).toBe('넣을 날짜 12월 2일 (수)')
+    expect(within(line).getByText('12월 2일 (수)').tagName).toBe('B')
+    expect(dayButton().getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByLabelText('넣을 날짜')).toBeNull()
     expect(unsentBox().checked).toBe(true)
     expect(p.getByRole('button', { name: '닫기' })).toBeTruthy()
   })
 
-  it('AC-9604.2: 정기 주사 칸의 설명은 `정기 주사 다음 예정일로 …`이다', () => {
+  it('AC-8602.1: 넣을 날짜는 오늘 다음 날 하루다(연말이면 다음 해 1월 1일)', () => {
+    setup({ today: '2026-12-31', view: { rows: [], undecided: [] } })
+    expect(dateLine().textContent).toBe('넣을 날짜 1월 1일 (금)')
+  })
+
+  it('AC-8603.3: 정기 주사 칸의 설명은 `정기 주사 다음 예정일이 고른 날인 분으로 …`이다', () => {
     setup({ tool: 'recall' })
     expect(panel().getByText(RC_DESC)).toBeTruthy()
   })
@@ -226,132 +261,217 @@ describe('RevisitPanel 열기·글 (AC-9604.1·AC-9604.2·AC-9604.3)', () => {
 
   it('AC-9604.1: 접어도(open 거짓) 칸은 숨기만 하고 고친 값은 남는다', () => {
     const t = setup()
-    edit('이도윤 메모', '전화 먼저')
+    edit('이도윤 진료항목', '도수치료')
     t.redraw({ open: false })
     expect(t.container.querySelector('section')!.hidden).toBe(true)
     expect(screen.queryByRole('region', { name: '리비짓 캘린더용 엑셀' })).toBeNull()
     t.redraw({ open: true })
-    expect(value('이도윤 메모')).toBe('전화 먼저')
+    expect(value('이도윤 진료항목')).toBe('도수치료')
   })
 
-  it('AC-9604.3: [바꾸기]를 누르면 시작 날짜·끝 날짜 칸이 나오고 고친 기간으로 줄을 다시 만든다. 도구 고르기는 건드리지 않는다', async () => {
+  it('AC-8602.1: [바꾸기]를 누르면(aria-expanded) 날짜 칸 하나(`넣을 날짜`)가 나오고 고친 날로 줄을 다시 만든다. 도구 고르기는 건드리지 않는다', async () => {
     const t = setup()
-    await t.user.click(screen.getByRole('button', { name: '바꾸기' }))
-    const from = screen.getByLabelText('시작 날짜') as HTMLInputElement
-    const to = screen.getByLabelText('끝 날짜') as HTMLInputElement
-    expect([from.type, from.value, to.type, to.value]).toEqual(['date', '2026-12-02', 'date', '2026-12-31'])
-    fireEvent.change(to, { target: { value: '2026-12-06' } })
-    expect(names()).toEqual(['이도윤', '한소율'])
-    expect(panel().getByText('12월 2일 (수) ~ 12월 6일 (일)')).toBeTruthy()
+    await t.user.click(dayButton())
+    expect(dayButton().getAttribute('aria-expanded')).toBe('true')
+    expect([dayInput().type, dayInput().value]).toEqual(['date', DAY])
+    expect(panel().getAllByLabelText(/날짜$/).filter((el) => el.tagName === 'INPUT')).toHaveLength(1)
+    fireEvent.change(dayInput(), { target: { value: SUNDAY } })
+    expect(names()).toEqual(['한소율'])
+    expect(dateLine().textContent).toBe('넣을 날짜 12월 6일 (일)')
     expect(t.posted).toEqual([])
   })
 
-  it('AC-9604.3: 끝이 시작보다 앞이면 시작 하루다', async () => {
+  it('AC-8602.1: 날짜가 아닌 값(지운 칸)이면 넣을 날짜를 바꾸지 않는다', async () => {
     const t = setup()
-    await t.user.click(unsentBox())
-    await t.user.click(screen.getByRole('button', { name: '바꾸기' }))
-    fireEvent.change(screen.getByLabelText('끝 날짜'), { target: { value: '2026-11-25' } })
-    expect(names()).toEqual(['김하늘', '박서준'])
+    edit('이도윤 진료항목', '도수')
+    await changeDay(t, '')
+    expect(names()).toEqual(FU_ORDER)
+    expect(value('이도윤 진료항목')).toBe('도수')
+    expect(dateLine().textContent).toBe('넣을 날짜 12월 2일 (수)')
   })
 })
 
-describe('RevisitPanel 줄 고르기·채우기 (AC-9604.4·AC-9604.5·AC-9604.6)', () => {
-  it('AC-9604.4: F/U는 예정이고 넣을 날짜 안인 줄을 예약일자 → 이름 차례로, 넣음 표시가 있는 줄은 빼고 `이미 넣은 N명은 뺐어요`다', () => {
+describe('RevisitPanel 날짜를 바꾸면 고침을 지움 (AC-8602.3)', () => {
+  it('AC-8602.3: 넣을 날짜를 바꾸면 고친 값·뺀 줄·더한 줄·날짜 미정에서 넣은 줄을 모두 지운다(다른 날 파일에 섞이지 않게)', async () => {
+    const t = setup()
+    edit('이도윤 진료항목', '도수')
+    await t.user.click(screen.getByRole('button', { name: '정민호 줄 빼기' }))
+    await t.user.click(screen.getByRole('button', { name: '줄 더하기' }))
+    await insert(t, '오지환')
+    expect(names()).toEqual(['박서준', '이도윤', '최유나', '', '오지환'])
+    expect(panel().getByText('날짜 미정 1명')).toBeTruthy()
+
+    await changeDay(t, SUNDAY)
+    expect(names()).toEqual(['한소율'])
+    expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
+
+    fireEvent.change(dayInput(), { target: { value: DAY } })
+    expect(names()).toEqual(FU_ORDER)
+    expect(value('이도윤 진료항목')).toBe('진료')
+    expect(box('이도윤 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
+  })
+
+  it('AC-8602.3: 넣을 날짜를 바꿔도 방금 받은 파일([방금 받은 파일 다시 받기]·[넣음 표시 지우기])은 그대로다', async () => {
+    const t = setup()
+    await t.user.click(download())
+    const file = bytes()
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: file, fileName: FU_FILE, count: 4 })
+    for (const key of FU_KEYS) await t.send({ type: 'marked', key: `v|${key}`, ok: true, counts: null })
+    // 12-03에는 넣은 줄(먼분)뿐이라 고를 줄이 없다
+    await changeDay(t, '2026-12-03')
+    expect(names()).toEqual([])
+    await t.user.click(screen.getByRole('button', { name: '방금 받은 파일 다시 받기' }))
+    expect(saved.calls).toEqual([
+      { bytes: file, name: FU_FILE },
+      { bytes: file, name: FU_FILE },
+    ])
+    await t.user.click(screen.getByRole('button', { name: '넣음 표시 지우기' }))
+    expect(t.posted.at(-1)).toEqual({ type: 'revisit-mark', keys: FU_KEYS.map((key) => `v|${key}`), on: false, today: TODAY })
+  })
+})
+
+describe('RevisitPanel 쉬는 날 (AC-8602.4)', () => {
+  it('AC-8602.4: 넣을 날짜가 일요일이면(병원 정보 없음 → 일요일만) 날짜 줄 아래 노란 줄 하나이고, 쉬는 날이 아니면 없다', async () => {
+    const t = setup()
+    expect(offBold()).toBeNull()
+    await changeDay(t, SUNDAY)
+    const bold = offBold()!
+    expect(bold.tagName).toBe('B')
+    expect(bold.className).toMatch(/\btext-warning\b/)
+    const line = bold.parentElement!
+    expect(line.textContent).toBe(offText('12월 6일 (일)'))
+    expect(line.className).toMatch(/\bbg-warning-soft\b/)
+    expect(line.className).toMatch(/\brounded-control\b/)
+    expect(before(dateLine(), line)).toBe(true)
+    expect(before(line, panel().getAllByRole('table')[0]!)).toBe(true)
+    expect(panel().getAllByText('쉬는 날이에요')).toHaveLength(1)
+  })
+
+  it('AC-8602.4: 줄마다의 노란 칸·[다음 진료일로]는 없다', async () => {
+    const t = setup()
+    await changeDay(t, SUNDAY)
+    expect(panel().queryByRole('button', { name: '다음 진료일로' })).toBeNull()
+    expect(panel().getAllByRole('table')[0]!.innerHTML).not.toMatch(/warning/)
+    expect(panel().queryByText(/일요일 · 쉬는 날/)).toBeNull()
+  })
+
+  it('AC-8602.4: 병원 정보의 휴진일이면 평일도 노란 줄이고, 휴진일이 아닌 평일은 없다', () => {
+    setup({ closed: { hours: [...DEFAULT_HOURS], closedDates: [DAY] } })
+    expect(offBold()!.parentElement!.textContent).toBe(offText('12월 2일 (수)'))
+    cleanup()
+    setup({ closed: { hours: [...DEFAULT_HOURS], closedDates: ['2026-12-03'] } })
+    expect(offBold()).toBeNull()
+  })
+
+  it('AC-8602.4: 병원 정보의 휴진 요일(진료시간 없음)도 쉬는 날이다', () => {
+    const hours = [...DEFAULT_HOURS]
+    hours[2] = null // 수요일
+    setup({ closed: { hours, closedDates: [] } })
+    expect(offBold()!.parentElement!.textContent).toBe(offText('12월 2일 (수)'))
+  })
+
+  it('AC-8602.4: 고를 줄이 없어도 쉬는 날이면 노란 줄이다', () => {
+    setup({ view: { rows: [], undecided: [] }, closed: { hours: [...DEFAULT_HOURS], closedDates: [DAY] } })
+    expect(panel().getByText('새로 넣을 분이 없어요.')).toBeTruthy()
+    expect(offBold()).toBeTruthy()
+  })
+})
+
+describe('RevisitPanel 줄 고르기·채우기 (AC-8603.1·AC-8603.2·AC-9604.4)', () => {
+  it('AC-9604.4: F/U는 예정이고 다음 날짜가 넣을 날짜인 줄을 이름 차례로, 넣음 표시가 있는 줄은 빼고 `이미 넣은 N명은 뺐어요`다(다른 날 줄은 세지 않는다)', () => {
     setup()
     expect(names()).toEqual(FU_ORDER)
-    expect(panel().getByText('이미 넣은 2명은 뺐어요')).toBeTruthy()
+    expect(panel().getByText('이미 넣은 1명은 뺐어요')).toBeTruthy()
   })
 
   it('AC-9604.4: `아직 안 넣은 분만`을 끄면 넣은 줄도 나오고 뺀 수 글이 없다', async () => {
     const t = setup()
     await t.user.click(unsentBox())
     expect(unsentBox().checked).toBe(false)
-    expect(names()).toEqual(['김하늘', '박서준', ...FU_ORDER])
+    expect(names()).toEqual(['김하늘', ...FU_ORDER])
     expect(panel().queryByText(/이미 넣은/)).toBeNull()
   })
 
-  it('AC-9604.4·AC-9604.5: 정기 주사는 다음 예정일이 넣을 날짜 안인 줄이고 진료항목은 주사 종류 이름이다', () => {
+  it('AC-8603.2: 정기 주사는 다음 예정일이 넣을 날짜인 줄이고 진료항목은 주사 종류 이름이다', () => {
     setup({ tool: 'recall' })
-    expect(names()).toEqual(['배수아', '문지호', '임채원'])
+    expect(names()).toEqual(['문지호', '배수아'])
     expect(value('배수아 진료항목')).toBe('비타민D 주사')
-    expect(value('배수아 예약일자')).toBe('2026-12-07')
     expect(value('배수아 전화번호')).toBe('01000003302')
     expect(value('배수아 차트번호')).toBe('3305')
   })
 
-  it('AC-9604.5: F/U 10칸은 처음 넣는 값·이름·숫자만 전화·빈 주민등록번호·차트번호·다음 날짜·구분별 진료항목이다', () => {
-    setup()
-    const cellsOf = (name: string) => ['진료상태', '이름', '전화번호', '주민등록번호', '차트번호', '예약일자', '예약시간', '진료항목', '담당자', '메모'].map((c) => value(`${name} ${c}`))
-    expect(cellsOf('이도윤')).toEqual(['예약 예정', '이도윤', '01000001103', '', '587', '2026-12-03', '', '진료', '', ''])
-    expect(cellsOf('최유나')).toEqual(['예약 예정', '최유나', '01000001104', '', '3120', '2026-12-29', '', '주사', '', ''])
+  it('AC-8603.2: 정기 주사 처음 넣는 값이 있으면 진료항목은 그 값이다', () => {
+    setup({ tool: 'recall', defaults: { ...REVISIT_DEFAULTS, itemRecall: '정기 주사' } })
+    expect(value('배수아 진료항목')).toBe('정기 주사')
+  })
+
+  it('AC-8603.2: F/U 7칸은 환자명·숫자만 전화·빈 주민등록번호·차트번호·처음 넣는 예약시간·구분별 진료항목·처음 넣는 담당자다', () => {
+    setup({ defaults: { ...REVISIT_DEFAULTS, time: '09:30', staff: '김원장' } })
+    const cellsOf = (name: string) => ['환자명', '전화번호', '주민등록번호', '차트번호', '예약시간', '진료항목', '담당자'].map((c) => value(`${name} ${c}`))
+    expect(cellsOf('이도윤')).toEqual(['이도윤', '01000001103', '', '587', '09:30', '진료', '김원장'])
+    expect(cellsOf('최유나')).toEqual(['최유나', '01000001104', '', '3120', '09:30', '주사', '김원장'])
     expect(value('정민호 차트번호')).toBe('0076')
   })
 
-  it('AC-9604.6: F/U 표 마지막 글 칸은 `원장님이 쓴 말 (파일에 안 들어감)`이고 그 줄의 근거 문구를 보인다', () => {
+  it('AC-8603.1: 표 칸은 7칸 · 원장님이 쓴 말 (파일에 안 들어감) · 빼기이고 진료상태·예약일자·메모 칸은 없다', () => {
     setup()
-    const p = panel()
-    expect(p.getByRole('columnheader', { name: '원장님이 쓴 말 (파일에 안 들어감)' })).toBeTruthy()
-    const note = p.getByText('12/3 내원')
-    expect(note.closest('tr')!.contains(box('이도윤 이름'))).toBe(true)
+    const table = within(panel().getAllByRole('table')[0]!)
+    expect(table.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      '환자명',
+      '전화번호',
+      '주민등록번호',
+      '차트번호',
+      '예약시간',
+      '진료항목',
+      '담당자',
+      '원장님이 쓴 말 (파일에 안 들어감)',
+      '빼기',
+    ])
+    expect(screen.queryByRole('textbox', { name: '이도윤 메모' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '이도윤 예약일자' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '이도윤 진료상태' })).toBeNull()
+    expect(['주민등록번호', '예약시간', '담당자'].map((c) => box(`이도윤 ${c}`).placeholder)).toEqual(['비움', '시간 미정', '비움'])
+    const note = panel().getByText('12/2 내원')
+    expect(note.closest('tr')!.contains(box('이도윤 환자명'))).toBe(true)
   })
 
-  it('AC-9604.6: 정기 주사 표 마지막 글 칸은 `근거 문구 (파일에 안 들어감)`이다', () => {
+  it('AC-8603.1: 정기 주사 표 마지막 글 칸은 `근거 문구 (파일에 안 들어감)`이다', () => {
     setup({ tool: 'recall' })
     expect(panel().getByRole('columnheader', { name: '근거 문구 (파일에 안 들어감)' })).toBeTruthy()
     expect(panel().getByText('아라간 3회째')).toBeTruthy()
   })
 })
 
-describe('RevisitPanel 칸 고치기·줄 더하기·빼기 (AC-9605.1·AC-9605.2)', () => {
+describe('RevisitPanel 칸 고치기·줄 더하기·빼기 (AC-9605.1·AC-9605.2·AC-8603.2)', () => {
   it('AC-9605.1: 고친 칸은 파란 칸이고 처음 값으로 되돌리면 보통이다', () => {
     setup()
     edit('이도윤 진료항목', '도수치료')
     expect(value('이도윤 진료항목')).toBe('도수치료')
     expect(box('이도윤 진료항목').className).toMatch(/\bbg-accent-soft\b/)
-    expect(box('한소율 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
+    expect(box('박서준 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
     edit('이도윤 진료항목', '진료')
     expect(box('이도윤 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
   })
 
-  it('AC-9605.2: [줄 더하기]는 맨 아래에 진료상태·예약시간·담당자·메모만 처음 넣는 값인 새 줄을 만든다', async () => {
-    const t = setup({ defaults: { ...REVISIT_DEFAULTS, status: '예약 확정', time: '09:00', staff: '김원장', memo: '메모1' } })
+  it('AC-8603.2: [줄 더하기]는 맨 아래에 예약시간·담당자만 처음 넣는 값인 새 줄을 만든다', async () => {
+    const t = setup({ defaults: { ...REVISIT_DEFAULTS, time: '09:00', staff: '김원장' } })
     await t.user.click(screen.getByRole('button', { name: '줄 더하기' }))
     expect(names()).toEqual([...FU_ORDER, ''])
-    const cells = ['진료상태', '이름', '전화번호', '주민등록번호', '차트번호', '예약일자', '예약시간', '진료항목', '담당자', '메모'].map((c) => value(`새 줄 ${c}`))
-    expect(cells).toEqual(['예약 확정', '', '', '', '', '', '09:00', '', '김원장', '메모1'])
+    const cells = ['환자명', '전화번호', '주민등록번호', '차트번호', '예약시간', '진료항목', '담당자'].map((c) => value(`새 줄 ${c}`))
+    expect(cells).toEqual(['', '', '', '', '09:00', '', '김원장'])
   })
 
-  it('AC-9605.2: ×(`{이름} 줄 빼기`)는 그 줄을 표에서 뺀다', async () => {
+  it('AC-9605.2: ×(`{환자명} 줄 빼기`)는 그 줄을 표에서 뺀다', async () => {
     const t = setup()
     await t.user.click(screen.getByRole('button', { name: '이도윤 줄 빼기' }))
-    expect(names()).toEqual(['한소율', '정민호', '최유나'])
+    expect(names()).toEqual(['박서준', '정민호', '최유나'])
     await t.user.click(screen.getByRole('button', { name: '줄 더하기' }))
     await t.user.click(screen.getByRole('button', { name: '새 줄 줄 빼기' }))
-    expect(names()).toEqual(['한소율', '정민호', '최유나'])
+    expect(names()).toEqual(['박서준', '정민호', '최유나'])
   })
 })
 
-const CLOSED: ClosedInfo = { hours: [...DEFAULT_HOURS], closedDates: ['2026-12-07'] }
-
-describe('RevisitPanel 쉬는 날·휴대폰 아님·알림 줄 (AC-9605.3·AC-9605.4·AC-9605.5)', () => {
-  it('AC-9605.3: 일요일 예약일자는 노란 칸이고 [다음 진료일로]는 다음 날(월)로 바꾼다(병원 정보 없음 → 일요일만)', async () => {
-    const t = setup()
-    expect(box('한소율 예약일자').closest('td')!.className).toMatch(/\bbg-warning-soft\b/)
-    expect(box('이도윤 예약일자').closest('td')!.className).not.toMatch(/\bbg-warning-soft\b/)
-    await t.user.click(within(box('한소율 예약일자').closest('td')!).getByRole('button', { name: '다음 진료일로' }))
-    expect(value('한소율 예약일자')).toBe('2026-12-07')
-    expect(box('한소율 예약일자').closest('td')!.className).not.toMatch(/\bbg-warning-soft\b/)
-    expect(box('한소율 예약일자').className).toMatch(/\bbg-accent-soft\b/)
-  })
-
-  it('AC-9605.3: 병원 정보의 휴진일도 노란 칸이고 [다음 진료일로]는 휴진일을 건너뛴다', async () => {
-    const t = setup({ closed: CLOSED })
-    edit('이도윤 예약일자', '2026-12-07')
-    expect(box('이도윤 예약일자').closest('td')!.className).toMatch(/\bbg-warning-soft\b/)
-    await t.user.click(within(box('한소율 예약일자').closest('td')!).getByRole('button', { name: '다음 진료일로' }))
-    expect(value('한소율 예약일자')).toBe('2026-12-08')
-  })
-
+describe('RevisitPanel 휴대폰 아님·알림 줄 (AC-9605.4·AC-9605.5·AC-8602.4)', () => {
   it('AC-9605.4: 휴대폰이 아닌 번호는 빨간 칸·`휴대폰 아님`이고 고치면 다시 본다', () => {
     setup()
     const cell = () => box('정민호 전화번호').closest('td')!
@@ -363,133 +483,142 @@ describe('RevisitPanel 쉬는 날·휴대폰 아님·알림 줄 (AC-9605.3·AC-9
     expect(within(box('이도윤 전화번호').closest('td')!).getByText('휴대폰 아님')).toBeTruthy()
   })
 
-  it('AC-9605.5: 표 위 한 줄에 쉬는 날 N명 · 휴대폰이 아닌 번호 N명 · 직접 고친 칸 설명이다', () => {
+  it('AC-9605.5·AC-8602.4: 표 위 알림 줄은 휴대폰이 아닌 번호 N명 · 직접 고친 칸 설명뿐이다(쉬는 날 줄 수 없음)', () => {
     setup()
     const line = panel().getByText('직접 고친 칸').closest('p, div')!
-    expect(line.textContent).toBe('일요일 · 쉬는 날 1명 — 그날 카톡이 가요. 날짜를 확인해 주세요휴대폰이 아닌 번호 1명 — 카톡이 못 가요직접 고친 칸')
+    expect(line.textContent).toBe('휴대폰이 아닌 번호 1명 — 카톡이 못 가요직접 고친 칸')
     const table = panel().getAllByRole('table')[0]!
-    expect(line.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(before(line, table)).toBe(true)
   })
 
-  it('AC-9605.5: 하나만 있으면 그것만, 둘 다 0이면 줄이 없다', () => {
-    setup()
+  it('AC-9605.5: 휴대폰이 아닌 번호가 없으면 알림 줄이 없다(일요일이어도)', async () => {
+    const t = setup()
     edit('정민호 전화번호', '01012345678')
     expect(panel().queryByText(/휴대폰이 아닌 번호/)).toBeNull()
-    expect(panel().getByText(/일요일 · 쉬는 날 1명/)).toBeTruthy()
-    edit('한소율 예약일자', '2026-12-07')
-    expect(panel().queryByText(/일요일 · 쉬는 날/)).toBeNull()
+    expect(panel().queryByText('직접 고친 칸')).toBeNull()
+    await changeDay(t, SUNDAY)
     expect(panel().queryByText('직접 고친 칸')).toBeNull()
   })
 })
 
-describe('RevisitPanel 칸 문제 (AC-9605.6)', () => {
-  it('AC-9605.6: 이름이 비면 빨간 칸이고 [리비짓 양식으로 받기]가 막히며 표 아래 확인 글이다. 눌러도 보내지 않는다', async () => {
+describe('RevisitPanel 칸 문제 (AC-8603.4)', () => {
+  it('AC-8603.4: 환자명이 비면 빨간 칸이고 [리비짓 양식으로 받기]가 막히며 표 아래 확인 글이다. 눌러도 보내지 않는다', async () => {
     const t = setup()
     expect(download().getAttribute('aria-disabled')).toBeNull()
     expect(panel().queryByText(PROBLEM)).toBeNull()
-    edit('이도윤 이름', '')
-    const nameBox = screen.getAllByRole('textbox', { name: '새 줄 이름' })[0]!
+    edit('이도윤 환자명', '')
+    const nameBox = screen.getAllByRole('textbox', { name: '새 줄 환자명' })[0]!
     expect(nameBox.getAttribute('aria-invalid')).toBe('true')
     expect(download().getAttribute('aria-disabled')).toBe('true')
-    expect(panel().getByText(PROBLEM)).toBeTruthy()
+    const problem = panel().getByText(PROBLEM)
+    expect(before(panel().getAllByRole('table')[0]!, problem)).toBe(true)
     await t.user.click(download())
     expect(t.posted).toEqual([])
   })
 
-  it('AC-9605.6: 예약일자가 날짜가 아니거나 예약시간이 HH:MM이 아니면 막히고, 고치면 풀린다', () => {
+  it.each(['9:00', '24:00', '14시', '1430'])('AC-8603.4: 예약시간이 HH:MM이 아니면(%s) 빨간 칸이고 막히며, 고치거나 비우면 풀린다', (bad) => {
     setup()
-    edit('한소율 예약일자', '12월 6일')
-    expect(download().getAttribute('aria-disabled')).toBe('true')
-    edit('한소율 예약일자', '2026-12-09')
-    edit('정민호 예약시간', '9:00')
+    edit('정민호 예약시간', bad)
     expect(box('정민호 예약시간').getAttribute('aria-invalid')).toBe('true')
     expect(download().getAttribute('aria-disabled')).toBe('true')
+    expect(panel().getByText(PROBLEM)).toBeTruthy()
     edit('정민호 예약시간', '09:00')
     expect(download().getAttribute('aria-disabled')).toBeNull()
     expect(panel().queryByText(PROBLEM)).toBeNull()
+    edit('정민호 예약시간', '')
+    expect(download().getAttribute('aria-disabled')).toBeNull()
   })
 })
 
-describe('RevisitPanel 날짜 미정 (AC-9605.7)', () => {
-  it('AC-9605.7: F/U 칸에는 날짜 미정 목록이 있고 [넣기]하면 큰 표 맨 아래 줄로 들어가며 목록에서 빠진다', async () => {
+describe('RevisitPanel 날짜 미정 (AC-8603.6)', () => {
+  it('AC-8603.6: F/U 칸의 날짜 미정 목록은 넣을 날짜를 넣은 설명·날짜 칸 없는 표이고, [넣기]하면 진료항목 F/U 값으로 큰 표 끝에 들어가며 목록에서 빠진다', async () => {
     const t = setup()
     expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('오지환 날짜'), { target: { value: '2026-12-09' } })
-    await t.user.click(within(screen.getByLabelText('오지환 날짜').closest('tr')!).getByRole('button', { name: '넣기' }))
+    expect(panel().getByText(undecidedText('12월 2일 (수)'))).toBeTruthy()
+    expect(screen.queryByLabelText('오지환 날짜')).toBeNull()
+    await insert(t, '오지환')
     expect(names()).toEqual([...FU_ORDER, '오지환'])
-    expect(value('오지환 예약일자')).toBe('2026-12-09')
     expect(value('오지환 진료항목')).toBe('진료')
     expect(value('오지환 전화번호')).toBe('01000001201')
     expect(value('오지환 차트번호')).toBe('920')
+    expect(value('오지환 주민등록번호')).toBe('')
     expect(panel().getByText('날짜 미정 1명')).toBeTruthy()
-    expect(screen.queryByLabelText('오지환 날짜')).toBeNull()
+    expect(panel().queryByRole('button', { name: '넣기' })).not.toBeNull()
   })
 
-  it('AC-9605.7: 넣은 줄을 ×로 빼면 목록으로 돌아온다', async () => {
+  it('AC-8603.6: 넣을 날짜를 바꾸면 설명의 날짜도 바뀐다', async () => {
     const t = setup()
-    fireEvent.change(screen.getByLabelText('서다인 날짜'), { target: { value: '2026-12-10' } })
-    await t.user.click(within(screen.getByLabelText('서다인 날짜').closest('tr')!).getByRole('button', { name: '넣기' }))
+    await changeDay(t, SUNDAY)
+    expect(panel().getByText(undecidedText('12월 6일 (일)'))).toBeTruthy()
+  })
+
+  it('AC-8603.6: 넣은 줄을 ×로 빼면 목록으로 돌아온다', async () => {
+    const t = setup()
+    await insert(t, '서다인')
     await t.user.click(screen.getByRole('button', { name: '서다인 줄 빼기' }))
     expect(names()).toEqual(FU_ORDER)
     expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
-    expect(screen.getByLabelText('서다인 날짜')).toBeTruthy()
   })
 
-  it('AC-9605.7: `아직 안 넣은 분만`이 켜져 있으면 넣음 표시가 있는 사람은 목록에 없다', async () => {
+  it('AC-8603.6: `아직 안 넣은 분만`이 켜져 있으면 넣음 표시가 있는 사람은 목록에 없고 뺀 수에 센다', async () => {
     const t = setup({ view: { rows: FU_ROWS, undecided: [...UNDECIDED, und('f|11|11|', '11', '넣은분', '010-0000-1203', { revisit: true })] } })
     expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
-    expect(screen.queryByLabelText('넣은분 날짜')).toBeNull()
-    expect(panel().getByText('이미 넣은 3명은 뺐어요')).toBeTruthy()
+    expect(panel().queryByText('넣은분')).toBeNull()
+    expect(panel().getByText('이미 넣은 2명은 뺐어요')).toBeTruthy()
     await t.user.click(unsentBox())
     expect(panel().getByText('날짜 미정 3명')).toBeTruthy()
   })
 
-  it('AC-9605.7: 정기 주사 칸에는 날짜 미정 칸이 없다', () => {
+  it('AC-8603.6: 정기 주사 칸에는 날짜 미정 칸이 없다', () => {
     setup({ tool: 'recall' })
     expect(panel().queryByText(/날짜 미정/)).toBeNull()
   })
 })
 
-describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606.5·AC-9606.6·AC-9606.7)', () => {
-  it('AC-9604.7: 표 아래는 `N줄 · 예약시간이 빈 칸은 …` · [리비짓 양식으로 받기] · [리비짓 열기]와 차례 글 셋이다(F/U 파일 이름)', () => {
+describe('RevisitPanel 표 아래·받기·표시 (AC-8603.5·AC-8603.7·AC-9604.7·AC-9606.3·AC-9606.5·AC-9606.6·AC-9606.7)', () => {
+  it('AC-8603.5: 표 아래는 `N줄 · 예약시간이 빈 칸은 …` · [리비짓 양식으로 받기] · [리비짓 열기]와 차례 글 셋이다(파일 이름·날짜 굵게)', () => {
     setup()
     const p = panel()
     expect(p.getByText('4줄').parentElement!.textContent).toBe('4줄 · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요')
     expect(p.getByText('4줄').tagName).toBe('B')
     expect(download()).toBeTruthy()
     expect(p.getByText('리비짓 열기')).toBeTruthy()
-    expect(p.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      `1. [리비짓 양식으로 받기] → 파일(${FU_FILE})이 받아져요.`,
-      '2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에 그 파일을 올려요. 리비짓이 그 날짜에 맞춰 카톡을 보내요.',
-      '3. 주민등록번호는 웹앱이 읽지 않아 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.',
-    ])
+    const items = p.getAllByRole('listitem')
+    expect(items.map((li) => li.textContent)).toEqual(steps(FU_FILE, '12월 2일 (수)'))
+    expect(within(items[1]!).getByText('12월 2일 (수)').tagName).toBe('B')
   })
 
-  it('AC-9604.7: 정기 주사 파일 이름은 리비짓캘린더_정기주사_{오늘}.xlsx이다', () => {
+  it('AC-8603.5: 정기 주사 파일 이름은 리비짓_정기주사_{넣을 날짜}.xlsx이다', () => {
     setup({ tool: 'recall' })
-    expect(panel().getAllByRole('listitem')[0]!.textContent).toBe('1. [리비짓 양식으로 받기] → 파일(리비짓캘린더_정기주사_2026-12-01.xlsx)이 받아져요.')
-    expect(panel().getByText('3줄')).toBeTruthy()
+    expect(panel().getAllByRole('listitem')[0]!.textContent).toBe(steps('리비짓_정기주사_2026-12-02.xlsx', '')[0])
+    expect(panel().getByText('2줄')).toBeTruthy()
   })
 
-  it('AC-9606.3: 받기는 줄마다 10칸 글을 Worker에 보내고, 답을 받으면 내려받은 뒤 명단에서 온 줄만 v| 표시를 보낸다([줄 더하기] 줄은 표시하지 않는다)', async () => {
+  it('AC-8603.5: 넣을 날짜를 바꾸면 파일 이름과 리비짓에서 고를 날짜도 그 날이다', async () => {
     const t = setup()
-    edit('이도윤 메모', '전화 먼저')
+    await changeDay(t, SUNDAY)
+    expect(panel().getAllByRole('listitem').map((li) => li.textContent)).toEqual(steps('리비짓_FU_2026-12-06.xlsx', '12월 6일 (일)'))
+  })
+
+  it('AC-8603.7: 받기는 {type:revisit-excel, ask, tool, day, rows: 줄마다 7칸 글}을 Worker에 보내고, 답을 받으면 내려받은 뒤 명단에서 온 줄만 v| 표시를 보낸다', async () => {
+    const t = setup()
+    edit('이도윤 진료항목', '도수')
     await t.user.click(screen.getByRole('button', { name: '줄 더하기' }))
-    edit('새 줄 이름', '추가분')
-    edit('추가분 예약일자', '2026-12-10')
+    edit('새 줄 환자명', '추가분')
+    edit('추가분 예약시간', '10:30')
     await t.user.click(download())
     expect(t.posted).toEqual([
       {
         type: 'revisit-excel',
         ask: 1,
         tool: 'followup',
-        today: TODAY,
+        day: DAY,
         rows: [
-          ['예약 예정', '이도윤', '01000001103', '', '587', '2026-12-03', '', '진료', '', '전화 먼저'],
-          ['예약 예정', '한소율', '01000001106', '', '1880', '2026-12-06', '', '진료', '', ''],
-          ['예약 예정', '정민호', '020001105', '', '0076', '2026-12-08', '', '진료', '', ''],
-          ['예약 예정', '최유나', '01000001104', '', '3120', '2026-12-29', '', '주사', '', ''],
-          ['예약 예정', '추가분', '', '', '', '2026-12-10', '', '', '', ''],
+          ['박서준', '01000001102', '', '2213', '', '진료', ''],
+          ['이도윤', '01000001103', '', '587', '', '도수', ''],
+          ['정민호', '020001105', '', '0076', '', '진료', ''],
+          ['최유나', '01000001104', '', '3120', '', '주사', ''],
+          ['추가분', '', '', '', '10:30', '', ''],
         ],
       },
     ])
@@ -503,15 +632,22 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606
     expect(saved.calls).toEqual([{ bytes: file, name: FU_FILE }])
     expect(t.posted[1]).toEqual({ type: 'revisit-mark', keys: FU_KEYS.map((key) => `v|${key}`), on: true, today: TODAY })
     // 받은 뒤 고친 값·더한 줄은 지운다(표는 처음 채운 값으로)
-    expect(value('이도윤 메모')).toBe('')
+    expect(value('이도윤 진료항목')).toBe('진료')
     expect(names()).toEqual(FU_ORDER)
   })
 
-  it('AC-9606.3: 날짜 미정에서 넣은 줄도 표시한다(v|f|…| 열쇠)', async () => {
-    const t = setup()
-    fireEvent.change(screen.getByLabelText('오지환 날짜'), { target: { value: '2026-12-09' } })
-    await t.user.click(within(screen.getByLabelText('오지환 날짜').closest('tr')!).getByRole('button', { name: '넣기' }))
+  it('AC-8603.7: 넣을 날짜를 바꾸면 보내는 day도 그 날이다(정기 주사 tool recall)', async () => {
+    const t = setup({ tool: 'recall' })
+    await changeDay(t, '2026-12-13')
     await t.user.click(download())
+    expect(t.posted).toEqual([{ type: 'revisit-excel', ask: 1, tool: 'recall', day: '2026-12-13', rows: [['임채원', '01000003303', '', '58', '', '연골주사', '']] }])
+  })
+
+  it('AC-8603.7: 날짜 미정에서 넣은 줄도 표시한다(v|f|…| 열쇠)', async () => {
+    const t = setup()
+    await insert(t, '오지환')
+    await t.user.click(download())
+    expect((t.posted[0] as Extract<RevisitRequest, { type: 'revisit-excel' }>).rows.at(-1)).toEqual(['오지환', '01000001201', '', '920', '', '진료', ''])
     await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 5 })
     expect(t.posted[1]).toMatchObject({ type: 'revisit-mark', keys: [...FU_KEYS.map((key) => `v|${key}`), 'v|f|9|920|'], on: true })
   })
@@ -522,7 +658,7 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606
     await t.send({ type: 'excel', ask: 1, tool: 'followup', ok: true, bytes: bytes(), fileName: 'F-U명단_x.xlsx', count: 3 })
     await t.send({ type: 'excel', ask: 7, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 3 })
     await t.send({ type: 'excel', ask: 1, tool: 'revisit-recall', ok: true, bytes: bytes(), fileName: 'x.xlsx', count: 3 })
-    await t.send({ type: 'marked', key: 'f|3|587|2026-12-03', ok: false, code: 'E-STORE-FAILED', counts: null })
+    await t.send({ type: 'marked', key: 'f|3|587|2026-12-02', ok: false, code: 'E-STORE-FAILED', counts: null })
     expect(saved.calls).toEqual([])
     expect(t.posted).toHaveLength(1)
     expect(panel().queryByText(MARK_FAILED)).toBeNull()
@@ -540,7 +676,7 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606
     expect(names()).toEqual([])
     expect(panel().getByText(/^새로 넣을 분이 없어요\./).textContent).toBe('새로 넣을 분이 없어요. 방금 받은 4명은 ‘리비짓에 넣음’으로 표시했어요.')
     expect(panel().queryByRole('button', { name: '리비짓 양식으로 받기' })).toBeNull()
-    expect(panel().getByText('이미 넣은 6명은 뺐어요')).toBeTruthy()
+    expect(panel().getByText('이미 넣은 5명은 뺐어요')).toBeTruthy()
     // 날짜 미정 칸은 사람이 있으면 그대로다
     expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
 
@@ -562,11 +698,11 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606
   it('AC-9606.5: `아직 안 넣은 분만`을 끈 채 받으면 표는 남고 처음 채운 값으로 돌아간다', async () => {
     const t = setup()
     await t.user.click(unsentBox())
-    edit('이도윤 진료상태', '예약 확정')
+    edit('이도윤 진료항목', '도수')
     await t.user.click(download())
-    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 6 })
-    expect(value('이도윤 진료상태')).toBe('예약 예정')
-    expect(names()).toEqual(['김하늘', '박서준', ...FU_ORDER])
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 5 })
+    expect(value('이도윤 진료항목')).toBe('진료')
+    expect(names()).toEqual(['김하늘', ...FU_ORDER])
     expect(panel().queryByText(/새로 넣을 분이 없어요/)).toBeNull()
   })
 
@@ -583,17 +719,17 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-9604.7·AC-9606.3·AC-9606
 
   it('AC-9606.7: Worker가 파일을 못 만들면 내려받지도 표시하지도 않고 오류 줄이다. 고친 값은 남는다', async () => {
     const t = setup()
-    edit('이도윤 메모', '전화 먼저')
+    edit('이도윤 진료항목', '도수')
     await t.user.click(download())
     await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: false, code: 'E-PATIENTS-EXCEL' })
     expect(saved.calls).toEqual([])
     expect(t.posted).toHaveLength(1)
     expect(panel().getByText(EXCEL_FAILED).closest('p')!.textContent).toContain('오류 번호 E-PATIENTS-EXCEL')
-    expect(value('이도윤 메모')).toBe('전화 먼저')
+    expect(value('이도윤 진료항목')).toBe('도수')
     // 다시 누를 수 있다
     expect(download().getAttribute('aria-disabled')).toBeNull()
     await t.user.click(download())
-    expect(t.posted[1]).toMatchObject({ type: 'revisit-excel', ask: 2 })
+    expect(t.posted[1]).toMatchObject({ type: 'revisit-excel', ask: 2, day: DAY })
   })
 
   it('AC-9604.8: 고를 줄이 없으면 표·표 아래 대신 빈 상자 `새로 넣을 분이 없어요.`이고, F/U 날짜 미정은 그대로 그린다', () => {
@@ -613,7 +749,7 @@ describe('RevisitPanel 넣음 표시를 못 불러옴 (AC-9604.9)', () => {
     expect(unsentBox().getAttribute('aria-disabled')).toBe('true')
     await t.user.click(unsentBox())
     expect(unsentBox().checked).toBe(false)
-    expect(names()).toEqual(['김하늘', '박서준', ...FU_ORDER])
+    expect(names()).toEqual(['김하늘', ...FU_ORDER])
     const line = panel().getByText(MARKS_BLOCKED).closest('p')!
     expect(line.textContent).toContain('오류 번호 E-STORE-BROKEN')
     await t.user.click(within(line).getByRole('button', { name: '다시 불러오기' }))
@@ -628,52 +764,67 @@ describe('RevisitPanel 넣음 표시를 못 불러옴 (AC-9604.9)', () => {
   it('AC-9604.9: 파일은 받을 수 있고 넣음 표시는 하지 않는다', async () => {
     const t = setup({ marksLoaded: false })
     await t.user.click(download())
-    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 6 })
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 5 })
     expect(saved.calls).toHaveLength(1)
     expect(t.posted.map((m) => m.type)).toEqual(['revisit-excel'])
   })
 })
 
-describe('RevisitPanel 처음 넣는 값 (AC-9607.1·AC-9607.3·AC-9607.4)', () => {
+const SIX_LABELS = ['진료항목 — F/U 구분이 주사', '진료항목 — F/U 구분이 F/U', '진료항목 — 정기 주사', '예약시간', '담당자', '리비짓 주소 ([리비짓 열기])']
+const SIX_KEYS = ['itemFollowup', 'itemInjection', 'itemRecall', 'staff', 'time', 'url']
+
+describe('RevisitPanel 처음 넣는 값 (AC-8604.1·AC-8604.2·AC-8604.3·AC-9607.3·AC-9607.4)', () => {
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement
 
-  it('AC-9607.1: 접힌 `처음 넣는 값 (이 병원 모든 PC가 같이 써요)` 안에 여덟 칸·[저장]·안내 글이 있다', () => {
+  it('AC-8604.1: 접힌 `처음 넣는 값 (이 병원 모든 PC가 같이 써요)` 안에 여섯 칸·[저장]·[저장] 옆 안내 글이 있다. 진료상태·메모 칸은 없다', () => {
     setup()
     const summary = panel().getByText('처음 넣는 값 (이 병원 모든 PC가 같이 써요)')
     expect(summary.tagName).toBe('SUMMARY')
-    expect((summary.closest('details') as HTMLDetailsElement).open).toBe(false)
-    const labels = ['진료상태', '진료항목 — F/U 구분이 주사', '진료항목 — F/U 구분이 F/U', '진료항목 — 정기 주사', '예약시간', '담당자', '메모', '리비짓 주소 ([리비짓 열기])']
-    expect(labels.map((label) => field(label).value)).toEqual(['예약 예정', '주사', '진료', '', '', '', '', ''])
-    expect(['진료항목 — 정기 주사', '예약시간', '담당자', '메모'].map((label) => field(label).placeholder)).toEqual(['주사 종류 이름', '시간 미정', '비움', '비움'])
-    const details = within(summary.closest('details')!)
-    expect(details.getByRole('button', { name: '저장' })).toBeTruthy()
-    expect(details.getByText('쉬는 날은 예약 탭의 휴진일을 따라요 · 담당자는 리비짓에 등록된 이름 그대로')).toBeTruthy()
+    const detailsEl = summary.closest('details') as HTMLDetailsElement
+    expect(detailsEl.open).toBe(false)
+    const details = within(detailsEl)
+    expect(SIX_LABELS.map((label) => field(label).value)).toEqual(['주사', '진료', '', '', '', ''])
+    expect(details.getAllByRole('textbox')).toHaveLength(6)
+    expect(details.getAllByRole('textbox').map((input) => input.closest('label')!.firstElementChild!.textContent)).toEqual(SIX_LABELS)
+    expect(['진료항목 — 정기 주사', '예약시간', '담당자'].map((label) => field(label).placeholder)).toEqual(['주사 종류 이름', '시간 미정', '비움'])
+    expect(details.queryByLabelText('진료상태')).toBeNull()
+    expect(details.queryByLabelText('메모')).toBeNull()
+    const note = details.getByText(DEFAULTS_NOTE)
+    expect(note.parentElement!.contains(details.getByRole('button', { name: '저장' }))).toBe(true)
   })
 
-  it('AC-9607.1: 정기 주사 칸도 같은 여덟 칸이다', () => {
+  it('AC-8604.1: 정기 주사 칸도 같은 여섯 칸이다', () => {
     setup({ tool: 'recall' })
-    for (const label of ['진료상태', '진료항목 — F/U 구분이 주사', '진료항목 — F/U 구분이 F/U', '진료항목 — 정기 주사', '예약시간', '담당자', '메모', '리비짓 주소 ([리비짓 열기])']) {
-      expect(field(label), label).toBeTruthy()
-    }
+    for (const label of SIX_LABELS) expect(field(label), label).toBeTruthy()
+    expect(screen.queryByLabelText('진료상태')).toBeNull()
   })
 
-  it('AC-9607.3: 맞는 값이면 저장하고 `저장했어요`다', async () => {
+  it('AC-8604.2·AC-9607.3: 맞는 값이면 여섯 칸만 저장하고 `저장했어요`다', async () => {
     const t = setup()
-    fireEvent.change(field('진료상태'), { target: { value: '예약 확정' } })
+    fireEvent.change(field('담당자'), { target: { value: '김원장' } })
     fireEvent.change(field('리비짓 주소 ([리비짓 열기])'), { target: { value: 're-visit.kr/abc/hospital/calendar' } })
     await t.user.click(screen.getByRole('button', { name: '저장' }))
-    expect(t.saveDefaults).toHaveBeenCalledWith({ ...REVISIT_DEFAULTS, status: '예약 확정', url: 're-visit.kr/abc/hospital/calendar' })
+    expect(t.saveDefaults).toHaveBeenCalledWith({ ...REVISIT_DEFAULTS, staff: '김원장', url: 're-visit.kr/abc/hospital/calendar' })
+    const sent = vi.mocked(t.saveDefaults).mock.calls[0]![0]
+    expect(Object.keys(sent).sort()).toEqual(SIX_KEYS)
     expect(await panel().findByText('저장했어요')).toBeTruthy()
   })
 
+  it('AC-8604.3: 진료상태 까닭은 없다 — 진료항목을 비워도 저장한다', async () => {
+    const t = setup()
+    fireEvent.change(field('진료항목 — F/U 구분이 F/U'), { target: { value: '' } })
+    await t.user.click(screen.getByRole('button', { name: '저장' }))
+    expect(t.saveDefaults).toHaveBeenCalledWith({ ...REVISIT_DEFAULTS, itemFollowup: '' })
+  })
+
   it.each([
-    ['진료상태', '', '진료상태를 적어 주세요(30자까지).'],
-    ['담당자', '가'.repeat(31), '진료항목·담당자는 30자, 메모는 100자까지예요.'],
-    ['메모', '가'.repeat(101), '진료항목·담당자는 30자, 메모는 100자까지예요.'],
+    ['담당자', '가'.repeat(31), '진료항목·담당자는 30자까지예요.'],
+    ['진료항목 — F/U 구분이 주사', '가'.repeat(31), '진료항목·담당자는 30자까지예요.'],
+    ['진료항목 — 정기 주사', '가'.repeat(31), '진료항목·담당자는 30자까지예요.'],
     ['예약시간', '9시', '예약시간은 14:30처럼 적거나 비워 두세요.'],
     ['리비짓 주소 ([리비짓 열기])', 'https://evil.example.com/x', '리비짓 주소는 re-visit.kr 주소만 넣을 수 있어요.'],
-    ['메모', '010-1234-5678', '전화번호·주민번호·메일 모양은 처음 넣는 값에 넣을 수 없어요.'],
-  ])('AC-9607.3: %s = %s 이면 저장하지 않고 까닭 한 줄이다', async (label, text, reason) => {
+    ['담당자', '010-1234-5678', '전화번호·주민번호·메일 모양은 처음 넣는 값에 넣을 수 없어요.'],
+  ])('AC-8604.3: %s = %s 이면 저장하지 않고 까닭 한 줄이다', async (label, text, reason) => {
     const t = setup()
     fireEvent.change(field(label), { target: { value: text } })
     await t.user.click(screen.getByRole('button', { name: '저장' }))
@@ -695,13 +846,13 @@ describe('RevisitPanel 처음 넣는 값 (AC-9607.1·AC-9607.3·AC-9607.4)', () 
   it('AC-9607.4: 처음 넣는 값이 바뀌면 직접 고치지 않은 칸만 새 값을 따르고 고친 칸은 그대로다', () => {
     const t = setup()
     edit('이도윤 진료항목', '도수')
-    t.redraw({ defaults: { ...REVISIT_DEFAULTS, status: '예약 확정', itemFollowup: '재진', time: '10:00' } })
-    expect(value('이도윤 진료상태')).toBe('예약 확정')
+    t.redraw({ defaults: { ...REVISIT_DEFAULTS, itemFollowup: '재진', time: '10:00', staff: '김원장' } })
     expect(value('이도윤 예약시간')).toBe('10:00')
+    expect(value('이도윤 담당자')).toBe('김원장')
     expect(value('이도윤 진료항목')).toBe('도수')
-    expect(value('한소율 진료항목')).toBe('재진')
+    expect(value('박서준 진료항목')).toBe('재진')
     expect(box('이도윤 진료항목').className).toMatch(/\bbg-accent-soft\b/)
-    expect(box('한소율 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
+    expect(box('박서준 진료항목').className).not.toMatch(/\bbg-accent-soft\b/)
   })
 
   it('AC-9607.4: 저장해 바뀐 값이 칸에 다시 채워진다(https를 붙인 주소)', () => {
@@ -735,16 +886,17 @@ describe('RevisitPanel [리비짓 열기] (AC-9607.5)', () => {
   })
 })
 
-// ── 울타리(AC-9608.1·AC-9605.2): 진짜 useRevisitSettings + Supabase 흉내로 처음부터 끝까지 해 보고 나간 것을 본다 ──
+// ── 울타리(AC-9608.1·AC-9605.2·AC-8604.2): 진짜 useRevisitSettings + Supabase 흉내로 처음부터 끝까지 해 보고 나간 것을 본다 ──
 function WithSettings(props: Omit<Extract<PanelProps, { tool: 'followup' }>, 'settings'>) {
   const settings = useRevisitSettings()
   if (settings.state !== 'ready') return null
   return <RevisitPanel {...props} settings={settings} />
 }
 
-describe('RevisitPanel 울타리 (AC-9608.1·AC-9605.2)', () => {
-  it('AC-9608.1·AC-9605.2: 고치기·더하기·받기·표시·처음 넣는 값 저장을 다 해도 서버·브라우저 저장소로 환자 값이 가지 않는다', async () => {
-    sb.row = { enabled: true, defaults: { v: 1 } }
+describe('RevisitPanel 울타리 (AC-9608.1·AC-9605.2·AC-8604.2)', () => {
+  it('AC-9608.1·AC-9605.2·AC-8604.2: 고치기·더하기·날짜 바꾸기·받기·표시·처음 넣는 값 저장을 다 해도 서버·브라우저 저장소로 환자 값이 가지 않고, 저장은 여섯 칸 + v뿐이다', async () => {
+    // 옛 칸(status·memo)이 남은 저장 값: 읽을 때 버리고 저장할 때 보내지 않는다
+    sb.row = { enabled: true, defaults: { v: 1, status: '예약 확정', memo: '옛 메모' } }
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
@@ -768,10 +920,13 @@ describe('RevisitPanel 울타리 (AC-9608.1·AC-9605.2)', () => {
     )
     const user = userEvent.setup()
     await screen.findByRole('region', { name: '리비짓 캘린더용 엑셀' })
-    edit('이도윤 메모', '전화 먼저')
+    await user.click(dayButton())
+    fireEvent.change(dayInput(), { target: { value: SUNDAY } })
+    fireEvent.change(dayInput(), { target: { value: DAY } })
+    edit('이도윤 진료항목', '전화 먼저')
     await user.click(screen.getByRole('button', { name: '줄 더하기' }))
-    edit('새 줄 이름', '추가분')
-    edit('추가분 예약일자', '2026-12-10')
+    edit('새 줄 환자명', '추가분')
+    edit('추가분 예약시간', '10:30')
     await user.click(screen.getByRole('button', { name: '최유나 줄 빼기' }))
     fireEvent.change(screen.getByLabelText('담당자'), { target: { value: '김원장' } })
     await user.click(screen.getByRole('button', { name: '저장' }))
@@ -784,12 +939,13 @@ describe('RevisitPanel 울타리 (AC-9608.1·AC-9605.2)', () => {
     const upserts = sb.calls.filter((call) => (call as unknown[])[0] === 'upsert')
     expect(upserts).toEqual([['upsert', { defaults: { v: 1, ...REVISIT_DEFAULTS, staff: '김원장' } }, { onConflict: 'hospital_id' }]])
     const sent = JSON.stringify(sb.calls)
-    for (const secret of ['이도윤', '한소율', '정민호', '최유나', '추가분', '오지환', '010', '0000', '1103', '587', '0076', '3120', '2026-12-03', '전화 먼저']) {
+    for (const secret of ['이도윤', '박서준', '정민호', '최유나', '한소율', '추가분', '오지환', '010', '0000', '1103', '587', '0076', '3120', '전화 먼저', 'status', 'memo', '옛 메모']) {
       expect(sent, secret).not.toContain(secret)
     }
     expect(setItem).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
     // 도우미로 가는 것은 Worker를 거치는 두 메시지뿐이다(고친 값 저장 같은 다른 메시지가 없다)
     expect(posted.map((m) => m.type)).toEqual(['revisit-excel', 'revisit-mark'])
+    expect(posted[0]).toMatchObject({ day: DAY })
   })
 })
