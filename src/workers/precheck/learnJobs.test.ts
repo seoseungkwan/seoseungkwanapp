@@ -4,10 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ourClinicPhrases, type Phrases } from '@/lib/precheck/memo'
 import { applyLearned, autoLearn, autoTemplate, slotWords, waitKey, type LearnContext, type Slots } from '@/lib/precheck/memo/learn'
-import type { LearnRule, LearnWait, LearnWhen } from '@/lib/precheck/memo/types'
-import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson } from '@/types/precheck'
+import type { LearnRule, LearnWait, LearnWhen, MemoVisit } from '@/lib/precheck/memo/types'
+import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson, VisitMemo } from '@/types/precheck'
 import { createPrecheckJobs } from './jobs'
-import { learnSetup } from './learnJobs'
+import { firstLearnKinds, learnSetup } from './learnJobs'
 import { loadTables } from './tables'
 
 // 청구 메모 학습의 Worker 쪽(specs/claim-learn design.md 4·5·5-1·5-2·6·7·10절, TASK-5). 학습 함수(learn.ts)의 origins·autoTemplate·autoLearn과
@@ -177,7 +177,7 @@ const storeJson = (work: Partial<StoreMonthJson>) => JSON.stringify({ months: { 
 
 /** 시험의 오늘(한국 날짜). 학습 R(만든 날 2026-11-01)이 90일 쉼(AC-9406.4)에 걸리지 않게 날을 박아 둔다 */
 const TODAY = '2026-11-29'
-async function ready(options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string; today?: string } = {}): Promise<Made> {
+async function ready(options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string; today?: string; memos?: MemoRowRaw[] } = {}): Promise<Made> {
   const posts: PrecheckToScreen[] = []
   const sent: PrecheckToPort[] = []
   const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m), today: () => options.today ?? TODAY })
@@ -186,12 +186,12 @@ async function ready(options: { settings?: CheckSettings; store?: Partial<StoreM
   return made
 }
 /** 같은 Worker로 [자료 불러오기]를 한 번 더(불러오기 번호 load) */
-async function loadAgain(made: Made, load: number, options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string } = {}) {
+async function loadAgain(made: Made, load: number, options: { settings?: CheckSettings; store?: Partial<StoreMonthJson>; month?: string; memos?: MemoRowRaw[] } = {}) {
   const { jobs, posts, sent } = made
   await jobs.fromScreen({ type: 'loadStart', load } satisfies PrecheckFromScreen)
   await stream(made, `month${load}`, options.month ?? MEMO_MONTH)
   await jobs.fromScreen({ type: 'month', id: `month${load}`, load } satisfies PrecheckFromScreen)
-  await stream(made, `memos${load}`, memosJson([]))
+  await stream(made, `memos${load}`, memosJson(options.memos ?? []))
   await jobs.fromScreen({ type: 'loadPart', part: 'memos', id: `memos${load}`, load } satisfies PrecheckFromScreen)
   await stream(made, `store${load}`, storeJson(options.store ?? {}))
   await jobs.fromScreen({ type: 'loadPart', part: 'store', id: `store${load}`, load } satisfies PrecheckFromScreen)
@@ -614,6 +614,7 @@ describe('AC-9305.1 firstLearn: 처음 학습 종류', { timeout: 60_000 }, () =
       count: expect.any(Number),
       done: false,
       example: { visitKey: M41, chart: ['요추 통증', '우측 MBB L4,5'], rx: [{ code: 'LA358', name: 'LA358', qty: 1 }], memo: '◈Rt MBB L4,5' },
+      bit: { shapes: [], other: 0, none: expect.any(Number), ours: 0 },
     })
     expect(answer.kinds[0].count).toBeGreaterThanOrEqual(7)
     const both = answer.kinds.find((kind) => kind.key === 'LA272+LA358|lumbar')
@@ -633,6 +634,182 @@ describe('AC-9305.1 firstLearn: 처음 학습 종류', { timeout: 60_000 }, () =
     const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables })
     await jobs.fromScreen({ type: 'firstLearn' } satisfies PrecheckFromScreen)
     expect(posts).toEqual([{ type: 'firstLearn', total: 0, kinds: [] }])
+  })
+})
+
+// ── first-learn-bit: 종류마다 비트 메모 모양(REQ-9921). 메모 글·진료 열쇠는 지어낸 값이다 ─────────────
+
+/** 허리 MBB 진료 하나(종류 열쇠 LA358|lumbar). firstLearnKinds가 보는 칸만 채운다 */
+const MBB_VISIT = { lines: ['요추 통증'], rx: [{ code: 'LA358', name: 'LA358', qty: 1 }], memos: [{ rg: 'lumbar' }] } as unknown as MemoVisit
+const BIT_SETUP = learnSetup(PHRASES)
+/** 메모가 필요한 진료 줄: 기본은 비교 다름 + 직원 메모(inBit) */
+const bitRow = (key: string, inBit: string | undefined, patch: Partial<VisitMemo> = {}): VisitMemo => ({
+  key,
+  date: '2026-10-12',
+  text: '◈Rt MBB L4,5',
+  hasMemo: true,
+  unfinished: true,
+  compare: inBit === undefined ? '비트에 없음' : '다름',
+  ...(inBit === undefined ? {} : { inBit }),
+  ...patch,
+})
+/** 한 종류(허리 MBB)만 나오는 firstLearnKinds */
+const kindOf = (rows: VisitMemo[], finished: string[] = []) => {
+  const { kinds } = firstLearnKinds(rows, new Map(rows.map((row) => [row.key, MBB_VISIT])), BIT_SETUP, new Set(finished))
+  expect(kinds).toHaveLength(1)
+  return kinds[0]
+}
+const bitSum = (bit: { shapes: { count: number }[]; other: number; none: number; ours: number }) => bit.shapes.reduce((sum, shape) => sum + shape.count, 0) + bit.other + bit.none + bit.ours
+
+describe('AC-9921.1 비트 메모 가르기: 이 앱이 넣은 메모·비트 메모 없음·직원 메모', () => {
+  it('AC-9921.1: 비교 같음 + 입력 기록 done이거나 완료한 진료는 ours, inBit 없음·빈칸뿐은 none, 나머지(같음인 직원 글·다름 + done 포함)는 직원 메모다', () => {
+    const kind = kindOf(
+      [
+        bitRow('a1', '◈Rt MBB L4,5', { compare: '같음', lastJournal: 'done' }),
+        bitRow('a2', '◈Rt MBB L4,5', { compare: '같음' }),
+        bitRow('a3', undefined),
+        bitRow('a4', undefined, { compare: '조회 못함' }),
+        bitRow('a5', '  \n \r\n'),
+        bitRow('a6', '◈Lt MBB L3,4 직원 확인', { compare: '같음', lastJournal: 'writing', text: '◈Lt MBB L3,4 직원 확인' }),
+        bitRow('a7', '◈Rt MBB L5,S1 직원 확인', { lastJournal: 'done' }),
+      ],
+      ['a2'],
+    )
+    expect(kind.bit).toEqual({ shapes: [{ visitKey: 'a6', text: '◈Lt MBB L3,4 직원 확인', count: 2, here: false, same: true }], other: 0, none: 3, ours: 2 })
+  })
+})
+
+describe('AC-9921.2 모양 열쇠: 줄마다 학습 틀(좌우·레벨·부위만 칸)', () => {
+  it('AC-9921.2: 좌우·레벨만 다르고 앞뒤 빈칸·빈 줄·\\r만 다른 메모는 한 모양이다', () => {
+    const kind = kindOf([
+      bitRow('b1', '◈Rt MBB L4,5\n◈시술 후 안정'),
+      bitRow('b2', '  ◈Lt MBB L3,4  \r\n\r\n◈시술 후 안정\n'),
+      bitRow('b3', '◈Both MBB L5,S1\n   \n◈시술 후 안정'),
+    ])
+    expect(kind.bit?.shapes).toHaveLength(1)
+    expect(kind.bit?.shapes[0]).toMatchObject({ visitKey: 'b1', count: 3 })
+  })
+
+  it('AC-9921.2: 약 양만 다른 메모는 다른 모양이다(약 양은 칸이 아니다)', () => {
+    const kind = kindOf([bitRow('c1', '◈Rt MBB L4,5 리도카인 1앰플'), bitRow('c2', '◈Rt MBB L4,5 리도카인 2앰플'), bitRow('c3', '◈Lt MBB L3,4 리도카인 1앰플')])
+    expect(kind.bit?.shapes.map((shape) => [shape.visitKey, shape.count])).toEqual([
+      ['c1', 2],
+      ['c2', 1],
+    ])
+  })
+
+  it('AC-9921.2: 줄 차례가 다르면 다른 모양이다(줄바꿈으로 이은 글)', () => {
+    const kind = kindOf([bitRow('d1', '◈Rt MBB L4,5\n◈시술 후 안정'), bitRow('d2', '◈시술 후 안정\n◈Rt MBB L4,5')])
+    expect(kind.bit?.shapes.map((shape) => shape.count)).toEqual([1, 1])
+  })
+})
+
+describe('AC-9921.3 모양 차례: 진료 수 → 예시 진료 → 가장 늦은 진료일 → 열쇠', () => {
+  it('AC-9921.3: 진료 수 많은 차례로 3개까지 shapes이고 나머지 모양의 진료 수 합이 other다', () => {
+    const rows = [
+      bitRow('e0', undefined),
+      ...['e1', 'e2', 'e3'].map((key) => bitRow(key, '◈Rt MBB L4,5 마')),
+      ...['e4', 'e5'].map((key) => bitRow(key, '◈Lt MBB L3,4 라')),
+      bitRow('e6', '◈Rt MBB L4,5 가'),
+      bitRow('e7', '◈Rt MBB L4,5 나'),
+      bitRow('e8', '◈Rt MBB L4,5 다'),
+    ]
+    const kind = kindOf(rows)
+    expect(kind.bit?.shapes.map((shape) => [shape.visitKey, shape.count])).toEqual([
+      ['e1', 3],
+      ['e4', 2],
+      ['e6', 1],
+    ])
+    expect(kind.bit?.other).toBe(2)
+    expect(kind.bit?.none).toBe(1)
+  })
+
+  it('AC-9921.3: 진료 수가 같으면 예시 진료가 든 모양이 먼저다(더 늦은 날·앞 열쇠보다)', () => {
+    const kind = kindOf([
+      bitRow('f1', '◈Rt MBB L4,5 나', { date: '2026-10-01' }),
+      bitRow('f2', '◈Lt MBB L3,4 나', { date: '2026-10-01' }),
+      bitRow('f3', '◈Rt MBB L4,5 가', { date: '2026-10-20' }),
+      bitRow('f4', '◈Rt MBB L4,5 가', { date: '2026-10-20' }),
+    ])
+    expect(kind.example.visitKey).toBe('f1')
+    expect(kind.bit?.shapes.map((shape) => [shape.visitKey, shape.here])).toEqual([
+      ['f1', true],
+      ['f3', false],
+    ])
+  })
+
+  it('AC-9921.3: 그다음은 모양 안 가장 늦은 진료일이 늦은 모양 먼저, 같으면 열쇠 글자 차례다', () => {
+    const kind = kindOf([
+      bitRow('g0', undefined),
+      bitRow('g1', '◈Rt MBB L4,5 나', { date: '2026-10-01' }),
+      bitRow('g2', '◈Rt MBB L4,5 나', { date: '2026-10-30' }),
+      bitRow('g3', '◈Rt MBB L4,5 가', { date: '2026-10-15' }),
+      bitRow('g4', '◈Rt MBB L4,5 가', { date: '2026-10-20' }),
+      bitRow('g5', '◈Rt MBB L4,5 라', { date: '2026-10-09' }),
+      bitRow('g6', '◈Rt MBB L4,5 다', { date: '2026-10-09' }),
+    ])
+    expect(kind.bit?.shapes.map((shape) => shape.visitKey)).toEqual(['g2', 'g4', 'g6'])
+    expect(kind.bit?.other).toBe(1)
+  })
+})
+
+describe('AC-9921.4 보일 진료: 예시 진료 아니면 가장 늦은 진료', () => {
+  it('AC-9921.4: 예시 진료가 그 모양이면 예시 진료이고 text는 그 inBit 그대로, here 참, same은 그 진료 비교', () => {
+    const kind = kindOf([bitRow('h1', '  ◈Rt MBB L4,5\n\n', { date: '2026-10-01' }), bitRow('h2', '◈Lt MBB L3,4', { date: '2026-10-30', compare: '같음' })])
+    expect(kind.bit?.shapes).toEqual([{ visitKey: 'h1', text: '  ◈Rt MBB L4,5\n\n', count: 2, here: true, same: false }])
+  })
+
+  it('AC-9921.4: 예시 진료는 완료하지 않은 진료가 먼저라 완료한 첫 줄은 예시가 아니다', () => {
+    const kind = kindOf([bitRow('i1', '◈Rt MBB L4,5', { date: '2026-10-30' }), bitRow('i2', '◈Lt MBB L3,4', { date: '2026-10-01' })], ['i1'])
+    expect(kind.example.visitKey).toBe('i2')
+    expect(kind.bit?.shapes).toEqual([{ visitKey: 'i2', text: '◈Lt MBB L3,4', count: 2, here: true, same: false }])
+  })
+
+  it('AC-9921.4: 예시 진료가 그 모양이 아니면 진료일이 가장 늦은 진료(같으면 진료 열쇠 차례)이고 here 거짓', () => {
+    const kind = kindOf([
+      bitRow('j0', undefined),
+      bitRow('j3', '◈Rt MBB L4,5', { date: '2026-10-20' }),
+      bitRow('j1', '◈Lt MBB L4,5', { date: '2026-10-20', compare: '같음', text: '◈Lt MBB L4,5' }),
+      bitRow('j2', '◈Both MBB L3,4', { date: '2026-10-05' }),
+    ])
+    expect(kind.example.visitKey).toBe('j0')
+    expect(kind.bit?.shapes).toEqual([{ visitKey: 'j1', text: '◈Lt MBB L4,5', count: 3, here: false, same: true }])
+  })
+})
+
+describe('AC-9921.5 종류의 bit: 합 = 진료 수, 다른 칸은 그대로', { timeout: 60_000 }, () => {
+  it('AC-9921.5: 모양 진료 수 합 + other + none + ours = 그 종류 진료 수', () => {
+    const rows = [
+      bitRow('k1', '◈Rt MBB L4,5', { compare: '같음', lastJournal: 'done' }),
+      bitRow('k2', undefined),
+      ...['가', '나', '다', '라', '마'].flatMap((word, index) => Array.from({ length: index + 1 }, (_, n) => bitRow(`k${word}${n}`, `◈Rt MBB L4,5 ${word}`))),
+    ]
+    const kind = kindOf(rows)
+    expect(kind.count).toBe(rows.length)
+    expect(kind.bit?.shapes.map((shape) => shape.count)).toEqual([5, 4, 3])
+    expect(kind.bit).toMatchObject({ other: 3, none: 1, ours: 1 })
+    expect(bitSum(kind.bit!)).toBe(kind.count)
+  })
+
+  it('AC-9921.5: Worker 답의 종류마다 bit이 있고 합이 진료 수이며, 열쇠·이름·진료 수·예시·차례는 비트 메모가 없을 때와 같다', async () => {
+    const chartOf = (key: string) => (JSON.parse(MEMO_MONTH) as { s83: Record<string, string>[] }).s83.find((row) => row['내원번호'] === key)!['차트번호']
+    const bitMemo = (key: string, m: string): MemoRowRaw => ({ v: key, p: chartOf(key), d: DAY.from, m })
+    const store = { journal: { [M41]: 'done' } }
+    const ask = async (made: Made) => {
+      await viewOf(made)
+      made.posts.length = 0
+      await made.jobs.fromScreen({ type: 'firstLearn' } satisfies PrecheckFromScreen)
+      const answers = postsOf(made, 'firstLearn')
+      expect(answers).toHaveLength(1)
+      return answers[0]
+    }
+    const plain = await ask(await ready({ store }))
+    const answer = await ask(await ready({ store, memos: [bitMemo(M41, '◈Rt MBB L4,5'), bitMemo(M72, '◈Rt MBB L3,4 직원 확인'), bitMemo(M73, '◈Lt MBB L5,S1 직원 확인')] }))
+    const withoutBit = (kinds: typeof answer.kinds) => kinds.map(({ key, name, count, done, example }) => ({ key, name, count, done, example }))
+    expect(withoutBit(answer.kinds)).toEqual(withoutBit(plain.kinds))
+    for (const kind of answer.kinds) expect(bitSum(kind.bit!)).toBe(kind.count)
+    const mbb = answer.kinds.find((kind) => kind.key === 'LA358|lumbar')!
+    expect(mbb.bit).toEqual({ shapes: [{ visitKey: M72, text: '◈Rt MBB L3,4 직원 확인', count: 2, here: false, same: false }], other: 0, none: mbb.count - 3, ours: 1 })
   })
 })
 
