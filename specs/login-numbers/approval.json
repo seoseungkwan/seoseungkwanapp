@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "login-numbers",
-  "approved_at": "2026-12-01T22:38:45Z",
+  "approved_at": "2026-12-02T13:30:24Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "d72a45ae254236603ce216760e989e628973422fcb921ee9c19e19937868939a",
+  "spec_sha256": "88acbf44a5b0c46db1ebdd83e3dfe76be5e06789be6624617dc2e1e288cde8d7",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -16,6 +16,8 @@
     "src/app/globals.test.ts",
     "src/app/notFound.test.tsx",
     "src/app/page.test.tsx",
+    "src/components/auth/AuthFrame.test.tsx",
+    "src/components/auth/AuthFrame.tsx",
     "src/components/auth/LoginAside.tsx",
     "src/components/auth/LoginCard.test.tsx",
     "src/components/auth/numbers/NumbersShow.test.tsx",

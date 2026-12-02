@@ -504,7 +504,8 @@ body {
   }
 }
 
-/* 로그인 숫자 슬라이드쇼 움직임 (login-numbers REQ-9805 AC-9805.3, design.md '움직임'). 값은 승인 시안 docs/mockups/login-numbers/index.html 그대로다.
+/* 로그인 숫자 슬라이드쇼 움직임 (login-numbers REQ-9805 AC-9805.3, design.md '움직임'). 짜임은 승인 시안 docs/mockups/login-numbers/index.html,
+   시간은 2판(AC-9805.4, 사용자 "너무 느리고")으로 약 0.6배다 — 부품이 주는 지연 --d도 여기서 calc(var(--d) * .6)으로 줄인다.
    부품(components/auth/numbers)은 ln-* 이름과 값(--h 막대 높이·--w 폭·--p 도넛 조각·--a 칸 진하기·--d 지연)만 붙이고 움직임은 이 CSS가 한다.
    지금 장은 ln-on, 그래프 시작은 ln-go, 나가는 장은 ln-out이다. 아래 모션 줄이기 전역 끄기가 모두 끈다(여기는 !important를 쓰지 않는다).
    layer 밖 선택자는 늘리지 않으려고 transition 규칙은 이 components layer에, 끝 점 깜빡임(animation·@keyframes)은 아래 움직임을 켠 기기 블록에 둔다 */
@@ -514,14 +515,14 @@ body {
     opacity: 0;
     translate: 28px 0;
     visibility: hidden;
-    transition: opacity 450ms ease, translate 600ms cubic-bezier(.2, .7, .2, 1), visibility 0s linear 600ms;
+    transition: opacity 300ms ease, translate 400ms cubic-bezier(.2, .7, .2, 1), visibility 0s linear 400ms;
   }
 
   .ln-slide.ln-on {
     opacity: 1;
     translate: 0;
     visibility: visible;
-    transition: opacity 450ms ease 100ms, translate 600ms cubic-bezier(.2, .7, .2, 1) 100ms, visibility 0s;
+    transition: opacity 300ms ease 60ms, translate 400ms cubic-bezier(.2, .7, .2, 1) 60ms, visibility 0s;
   }
 
   .ln-slide.ln-out {
@@ -531,7 +532,7 @@ body {
   /* 1장 선 그래프: 왼쪽부터 펼친 뒤 끝 점과 글이 나타난다 */
   .ln-line {
     clip-path: inset(0 100% 0 0);
-    transition: clip-path 1.5s cubic-bezier(.45, .05, .25, 1) .25s;
+    transition: clip-path .9s cubic-bezier(.45, .05, .25, 1) .15s;
   }
 
   .ln-go .ln-line {
@@ -541,7 +542,7 @@ body {
   .ln-dot {
     opacity: 0;
     scale: .4;
-    transition: opacity 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s, scale 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s;
+    transition: opacity 250ms cubic-bezier(.3, 1.6, .5, 1) 1s, scale 250ms cubic-bezier(.3, 1.6, .5, 1) 1s;
   }
 
   .ln-go .ln-dot {
@@ -561,7 +562,7 @@ body {
 
   .ln-tip {
     opacity: 0;
-    transition: opacity 300ms 1.9s;
+    transition: opacity 200ms 1.15s;
   }
 
   .ln-go .ln-tip {
@@ -571,7 +572,7 @@ body {
   /* 2·3장 막대 높이와 위 값 글 */
   .ln-bar {
     height: 0;
-    transition: height 800ms cubic-bezier(.2, .7, .2, 1) var(--d);
+    transition: height 500ms cubic-bezier(.2, .7, .2, 1) calc(var(--d) * .6);
   }
 
   .ln-go .ln-bar {
@@ -580,7 +581,7 @@ body {
 
   .ln-val {
     opacity: 0;
-    transition: opacity 300ms calc(var(--d) + .6s);
+    transition: opacity 200ms calc(var(--d) * .6 + .35s);
   }
 
   .ln-go .ln-val {
@@ -590,7 +591,7 @@ body {
   /* 3장 비율 띠·6장 가로 막대 폭 */
   .ln-fill {
     width: 0;
-    transition: width 800ms cubic-bezier(.2, .7, .2, 1) var(--d);
+    transition: width 500ms cubic-bezier(.2, .7, .2, 1) calc(var(--d) * .6);
   }
 
   .ln-go .ln-fill {
@@ -600,7 +601,7 @@ body {
   /* 4장 도넛 조각(둘레 100) */
   .ln-seg {
     stroke-dasharray: 0 100;
-    transition: stroke-dasharray 700ms cubic-bezier(.3, .6, .3, 1) var(--d);
+    transition: stroke-dasharray 450ms cubic-bezier(.3, .6, .3, 1) calc(var(--d) * .6);
   }
 
   .ln-go .ln-seg {
@@ -611,7 +612,7 @@ body {
   .ln-cell {
     opacity: 0;
     scale: .6;
-    transition: opacity 350ms var(--d), scale 350ms var(--d);
+    transition: opacity 250ms calc(var(--d) * .6), scale 250ms calc(var(--d) * .6);
   }
 
   .ln-go .ln-cell {
@@ -622,11 +623,43 @@ body {
   /* 범례 줄·평균선 */
   .ln-fade {
     opacity: 0;
-    transition: opacity 350ms var(--d);
+    transition: opacity 250ms calc(var(--d) * .6);
   }
 
   .ln-go .ln-fade {
     opacity: 1;
+  }
+
+  /* 2판 큰 화면 키우기(AC-9801.3, 사용자 "크기가 작아"): 로그인 오른쪽 560px 칸(AuthFrame)을 화면 크기에 따라 통째로 키운다.
+     zoom은 차지하는 자리까지 커져 넘치지 않는다. 높이 조건은 1920×1080 모니터 브라우저(보이는 높이 약 940)에서 1.5배, 낮은 노트북에서는 한 단계 작게 */
+  @media (min-width: 1280px) and (min-height: 700px) {
+    .ln-zoom {
+      zoom: 1.05;
+    }
+  }
+
+  @media (min-width: 1440px) and (min-height: 760px) {
+    .ln-zoom {
+      zoom: 1.2;
+    }
+  }
+
+  @media (min-width: 1600px) and (min-height: 820px) {
+    .ln-zoom {
+      zoom: 1.3;
+    }
+  }
+
+  @media (min-width: 1800px) and (min-height: 900px) {
+    .ln-zoom {
+      zoom: 1.5;
+    }
+  }
+
+  @media (min-width: 2200px) and (min-height: 1100px) {
+    .ln-zoom {
+      zoom: 1.8;
+    }
   }
 }
 
@@ -638,7 +671,7 @@ body {
   }
 
   .ln-go .ln-dot::after {
-    animation: ln-pulse 1.8s ease-out 2.1s infinite;
+    animation: ln-pulse 1.4s ease-out 1.3s infinite;
   }
 
   @keyframes ln-pulse {

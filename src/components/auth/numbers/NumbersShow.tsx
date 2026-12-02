@@ -8,8 +8,8 @@ import { Slides } from './Slides'
 
 // 로그인 오른쪽 '숫자로 보는 우리 의원' 슬라이드쇼 (login-numbers REQ-9802·REQ-9804·REQ-9805, design.md '상태와 시간').
 // 짜임은 승인 시안 docs/mockups/login-numbers/index.html: 상자(surface·1px line·4px) 안에 머리 줄(로고 18 · 이름 · "예시 숫자" 칩) →
-// 진행 칸 여섯 → 장(376px) → 아래 줄("n / 6 이름" · [앞 장] [멈추기] [다음 장]). 숫자는 모두 예시이고 실제 자료를 읽지 않는다.
-// 서버 그림은 1장 끝 모습이다(Slides). 브라우저에서 모션 줄이기가 아니면 첫 프레임에 1장을 다시 들여 움직이고, 6.5초마다 다음 장으로 간다.
+// 장(376px) → 아래 줄("n / 6 이름" · [앞 장] [멈추기] [다음 장]). 2판: 머리 아래 진행 칸을 뺐다(AC-9802.2). 숫자는 모두 예시이고 실제 자료를 읽지 않는다.
+// 서버 그림은 1장 끝 모습이다(Slides). 브라우저에서 모션 줄이기가 아니면 첫 프레임에 1장을 다시 들여 움직이고, 4초(2판)마다 다음 장으로 간다.
 // 흐른 시간은 requestAnimationFrame으로 더한다 — [멈추기]·마우스 올림·상자 안 키보드 초점·가려진 탭이면 더하지 않는다(벗어나면 남은 시간부터).
 // 장 바꾸기(go)는 장 묶음의 이름(ln-on·ln-go·ln-out)·inert·큰 숫자 글을 직접 바꾼다. 장 묶음은 처음 한 번만 그려 React가 되돌리지 않는다.
 // 움직임은 globals.css의 ln-* 규칙이 하고, 모션 줄이기면 저절로 넘어가지 않고 [멈추기]가 없으며 숫자는 처음부터 끝 값이다
@@ -83,7 +83,6 @@ export function NumbersShow() {
   const [paused, setPaused] = useState(false)
   const [reduce, setReduce] = useState(false)
   const view = useRef<HTMLDivElement>(null)
-  const fills = useRef<Array<HTMLSpanElement | null>>([])
   const run = useRef<Run>({ cur: 0, elapsed: 0, last: null, paused: false, hover: false, touch: false, focus: false, reduce: false, frame: 0, count: 0, out: undefined })
 
   const countUp = useCallback((slide: HTMLElement) => {
@@ -133,7 +132,6 @@ export function NumbersShow() {
       }
       r.cur = i
       r.elapsed = 0
-      for (const fill of fills.current) if (fill) fill.style.width = ''
       clearTimeout(r.out)
       r.out = setTimeout(() => slides.forEach((s, k) => k !== run.current.cur && s.classList.remove('ln-out')), OUT_MS)
       setCur(i)
@@ -154,7 +152,7 @@ export function NumbersShow() {
     }
   }, [go])
 
-  // 흐른 시간: 멈춤·올림·초점·가려진 탭이 아니면 프레임 사이 시간을 더하고 지금 진행 칸을 채운다
+  // 흐른 시간: 멈춤·올림·초점·가려진 탭이 아니면 프레임 사이 시간을 더한다(2판: 진행 칸 없음, AC-9802.2)
   useEffect(() => {
     if (reduce) return
     const r = run.current
@@ -165,8 +163,6 @@ export function NumbersShow() {
       r.last = now
       if (!r.paused && !r.hover && !r.focus && !document.hidden) {
         r.elapsed += dt
-        const fill = fills.current[r.cur]
-        if (fill) fill.style.width = `${Math.min(100, (r.elapsed / SLIDE_MS) * 100)}%`
         if (r.elapsed >= SLIDE_MS) go(r.cur + 1)
       }
       id = requestAnimationFrame(frame)
@@ -221,28 +217,6 @@ export function NumbersShow() {
           숫자로 보는 우리 의원
         </span>
         <span className={ds.chip.accent}>예시 숫자</span>
-      </div>
-
-      <div className="flex h-6 items-end gap-1 px-4">
-        {SLIDE_NAMES.map((name, i) => (
-          <button
-            key={name}
-            type="button"
-            aria-label={`${i + 1}장: ${name}`}
-            aria-current={i === cur ? 'true' : undefined}
-            onClick={() => go(i)}
-            className="flex h-3.5 min-w-0 flex-1 cursor-pointer items-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-          >
-            <span className="relative block h-0.75 w-full overflow-clip rounded-control bg-line">
-              <span
-                ref={(el) => {
-                  fills.current[i] = el
-                }}
-                className={`absolute inset-y-0 left-0 rounded-control ${i < cur ? 'w-full bg-chart-3' : 'w-0 bg-accent'}`}
-              />
-            </span>
-          </button>
-        ))}
       </div>
 
       <div ref={view} aria-live="off" className="relative h-94">

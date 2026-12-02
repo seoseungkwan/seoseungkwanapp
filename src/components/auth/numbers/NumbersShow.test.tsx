@@ -53,9 +53,11 @@ const region = () => screen.getByRole('region', { name: '숫자로 보는 우리
 const slides = (root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>('section[aria-roledescription="장"]')]
 // 지금 장(ln-on)의 차례. 없으면 -1
 const current = () => slides().findIndex((s) => s.classList.contains('ln-on'))
-const segs = () => NAMES.map((name, i) => screen.getByRole('button', { name: `${i + 1}장: ${name}` }))
-const fillOf = (seg: HTMLElement) => seg.firstElementChild!.firstElementChild as HTMLElement
-const widthOf = (el: HTMLElement) => Number.parseFloat(el.style.width || '0')
+// [다음 장]을 눌러 n장(1~6)으로 간다(2판: 진행 칸이 없다, AC-9802.2)
+const goTo = (n: number) => {
+  for (let k = 0; k < 6 && current() !== n - 1; k++) fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
+  expect(current()).toBe(n - 1)
+}
 const numbers = (slide: HTMLElement) => [...slide.querySelectorAll<HTMLElement>('[data-to]')].map((el) => el.textContent)
 const status = () => screen.getByText((_, el) => el?.tagName === 'SPAN' && /^\d \/ 6$/.test([...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')))
 
@@ -105,22 +107,21 @@ describe('AC-9802.1: 상자와 머리 줄', () => {
   })
 })
 
-describe('AC-9802.2: 진행 칸', () => {
-  it('AC-9802.2: 머리 아래 진행 칸 단추 6개가 이 이름·차례이고, 지금 장(1장)의 칸만 aria-current="true"다', () => {
+describe('AC-9802.2: 진행 칸 없음(2판)', () => {
+  it('AC-9802.2: 머리 바로 다음이 장 칸이고, 진행 칸(n장: 이름 단추·남은 시간 칸)이 없다', () => {
     render(<NumbersShow />)
-    const all = segs()
     const head = region().firstElementChild as HTMLElement
-    for (let i = 1; i < all.length; i++) expect(isBefore(all[i - 1]!, all[i]!)).toBe(true)
-    expect(isBefore(head, all[0]!)).toBe(true)
-    expect(isBefore(all[5]!, slides()[0]!)).toBe(true)
-    expect(all.map((b) => b.getAttribute('aria-current'))).toEqual(['true', null, null, null, null, null])
-    for (const b of all) expect(b.getAttribute('type')).toBe('button')
+    expect(head.nextElementSibling).toBe(slides()[0]!.parentElement)
+    NAMES.forEach((name, i) => expect(screen.queryByRole('button', { name: `${i + 1}장: ${name}` })).toBeNull())
+    expect(region().querySelector('[aria-current]')).toBeNull()
+    expect(within(region()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['앞 장', '멈추기', '다음 장'])
   })
 
-  it('AC-9802.2: 장이 바뀌면 aria-current도 그 칸으로 간다', () => {
+  it('AC-9802.2: 장이 바뀌어도 지금 장은 아래 줄 "n / 6 이름"으로만 알린다', () => {
     render(<NumbersShow />)
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
-    expect(segs().map((b) => b.getAttribute('aria-current'))).toEqual([null, 'true', null, null, null, null])
+    expect(status().textContent).toBe('2 / 6신환과 재진')
+    expect(region().querySelector('[aria-current]')).toBeNull()
   })
 })
 
@@ -257,7 +258,7 @@ describe('AC-9803.3: 장·그림의 화면 읽기', () => {
   it('AC-9803.3: 지금 장이 아닌 장은 inert이고, 장이 바뀌면 따라 바뀐다', () => {
     render(<NumbersShow />)
     expect(slides().map((s) => s.hasAttribute('inert'))).toEqual([false, true, true, true, true, true])
-    fireEvent.click(screen.getByRole('button', { name: '4장: 처방 비중' }))
+    goTo(4)
     expect(slides().map((s) => s.hasAttribute('inert'))).toEqual([true, true, true, false, true, true])
   })
 
@@ -274,64 +275,42 @@ describe('AC-9803.3: 장·그림의 화면 읽기', () => {
     ])
     for (const s of all) expect(tokens(s)).toContain('ln-slide')
     expect(numbers(all[0]!)).toEqual(['1,284'])
-    expect(root.querySelector('[aria-current="true"]')?.getAttribute('aria-label')).toBe('1장: 내원 환자')
+    expect(root.querySelector('[aria-current]')).toBeNull() // 2판: 진행 칸 없음(AC-9802.2)
   })
 })
 
 describe('AC-9804.1: 저절로 넘어가기', () => {
-  it('AC-9804.1: 화면이 뜨면 1장이고 6.5초 뒤 2장이다', () => {
+  it('AC-9804.1: 화면이 뜨면 1장이고 4초 뒤 2장이다', () => {
     render(<NumbersShow />)
     expect(asked).toContain(REDUCE)
     expect(current()).toBe(0)
-    tick(6400)
+    tick(3900)
     expect(current()).toBe(0)
     tick(200)
     expect(current()).toBe(1)
   })
 
-  it('AC-9804.1: 6.5초마다 다음 장으로 가고 6장 다음은 1장이다', () => {
+  it('AC-9804.1: 4초마다 다음 장으로 가고 6장 다음은 1장이다', () => {
     render(<NumbersShow />)
-    tick(6600)
+    tick(4100)
     const seen = [current()]
     for (let i = 0; i < 5; i++) {
-      tick(6550)
+      tick(4050)
       seen.push(current())
     }
     expect(seen).toEqual([1, 2, 3, 4, 5, 0])
   })
-
-  it('AC-9804.1: 지금 장 진행 칸은 시간만큼 차고, 지난 장 칸은 다 찬 모양이다', () => {
-    render(<NumbersShow />)
-    tick(3250)
-    const half = widthOf(fillOf(segs()[0]!))
-    expect(half).toBeGreaterThan(45)
-    expect(half).toBeLessThan(55)
-    hasAll(fillOf(segs()[0]!), 'bg-accent')
-    tick(3400)
-    expect(current()).toBe(1)
-    const done = fillOf(segs()[0]!)
-    hasAll(done, 'w-full bg-chart-3')
-    expect(done.style.width).toBe('')
-    tick(1625)
-    const quarter = widthOf(fillOf(segs()[1]!))
-    expect(quarter).toBeGreaterThan(20)
-    expect(quarter).toBeLessThan(30)
-    for (const later of segs().slice(2)) {
-      hasAll(fillOf(later), 'w-0')
-      expect(fillOf(later).style.width).toBe('')
-    }
-  })
 })
 
 describe('AC-9804.2: 단추로 넘기기', () => {
-  it('AC-9804.2: [다음 장]은 다음 장으로 가고 6.5초를 처음부터 다시 센다', () => {
+  it('AC-9804.2: [다음 장]은 다음 장으로 가고 4초를 처음부터 다시 센다', () => {
     render(<NumbersShow />)
-    tick(5000)
+    tick(3000)
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
     expect(current()).toBe(1)
-    tick(5000)
+    tick(3000)
     expect(current()).toBe(1)
-    tick(1600)
+    tick(1100)
     expect(current()).toBe(2)
   })
 
@@ -346,47 +325,47 @@ describe('AC-9804.2: 단추로 넘기기', () => {
 
   it('AC-9804.2: 6장에서 [다음 장]은 1장이다', () => {
     render(<NumbersShow />)
-    fireEvent.click(screen.getByRole('button', { name: '6장: 재방문' }))
+    goTo(6)
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
     expect(current()).toBe(0)
   })
 
-  it('AC-9804.2: 진행 칸을 누르면 그 장으로 가고 6.5초를 처음부터 다시 센다', () => {
+  it('AC-9804.2: [앞 장]도 그 장으로 가고 4초를 처음부터 다시 센다', () => {
     render(<NumbersShow />)
-    tick(4000)
-    fireEvent.click(screen.getByRole('button', { name: '4장: 처방 비중' }))
-    expect(current()).toBe(3)
-    expect(status().textContent).toBe('4 / 6처방 비중')
-    tick(6000)
-    expect(current()).toBe(3)
-    tick(600)
-    expect(current()).toBe(4)
+    tick(3000)
+    fireEvent.click(screen.getByRole('button', { name: '앞 장' }))
+    expect(current()).toBe(5)
+    expect(status().textContent).toBe('6 / 6재방문')
+    tick(3000)
+    expect(current()).toBe(5)
+    tick(1100)
+    expect(current()).toBe(0)
   })
 })
 
 describe('AC-9804.3: 멈추기', () => {
   it('AC-9804.3: [멈추기]를 누르면 넘어가지 않고 이름이 "다시 재생"이 되며, 다시 누르면 "멈추기"로 돌아와 남은 시간부터 이어서 넘어간다', () => {
     render(<NumbersShow />)
-    tick(3000)
+    tick(2000)
     fireEvent.click(screen.getByRole('button', { name: '멈추기' }))
     expect(screen.getByRole('button', { name: '다시 재생' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull()
-    const stopped = widthOf(fillOf(segs()[0]!))
     tick(20000)
     expect(current()).toBe(0)
-    expect(widthOf(fillOf(segs()[0]!))).toBe(stopped)
     fireEvent.click(screen.getByRole('button', { name: '다시 재생' }))
     expect(screen.getByRole('button', { name: '멈추기' })).toBeTruthy()
-    tick(3400)
+    tick(1900)
     expect(current()).toBe(0)
-    tick(300)
+    tick(200)
     expect(current()).toBe(1)
   })
 
-  it('AC-9804.3: 멈춘 동안에도 [다음 장]·진행 칸으로 넘길 수 있고, 멈춤은 그대로다', () => {
+  it('AC-9804.3: 멈춘 동안에도 [다음 장]·[앞 장]으로 넘길 수 있고, 멈춤은 그대로다', () => {
     render(<NumbersShow />)
     fireEvent.click(screen.getByRole('button', { name: '멈추기' }))
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
+    fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
+    fireEvent.click(screen.getByRole('button', { name: '앞 장' }))
     expect(current()).toBe(1)
     tick(20000)
     expect(current()).toBe(1)
@@ -397,23 +376,23 @@ describe('AC-9804.3: 멈추기', () => {
 describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', () => {
   it('AC-9804.4: 마우스가 상자 위에 있으면 넘어가지 않고, 벗어나면 남은 시간부터 이어 간다', () => {
     render(<NumbersShow />)
-    tick(3000)
+    tick(2000)
     fireEvent.mouseEnter(region())
     tick(20000)
     expect(current()).toBe(0)
     fireEvent.mouseLeave(region())
-    tick(3400)
+    tick(1900)
     expect(current()).toBe(0)
-    tick(300)
+    tick(200)
     expect(current()).toBe(1)
   })
 
   it('AC-9804.4: 손가락으로 톡 친 뒤 따라오는 mouseenter로는 멈추지 않는다(마우스만 멈춤)', () => {
     render(<NumbersShow />)
-    tick(3000)
+    tick(2000)
     fireEvent.pointerDown(region(), { pointerType: 'touch' })
     fireEvent.mouseEnter(region())
-    tick(3700)
+    tick(2200)
     expect(current()).toBe(1)
     fireEvent.pointerDown(region(), { pointerType: 'mouse' })
     fireEvent.mouseEnter(region())
@@ -431,16 +410,16 @@ describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', (
 
   it('AC-9804.4: 상자 안에 키보드 초점이 있으면 넘어가지 않고(안에서 옮겨도), 나가면 남은 시간부터 이어 간다', () => {
     render(<NumbersShow />)
-    tick(3000)
+    tick(2000)
     tabTo(screen.getByRole('button', { name: '앞 장' }))
     tick(10000)
-    tabTo(screen.getByRole('button', { name: '1장: 내원 환자' }))
+    tabTo(screen.getByRole('button', { name: '다음 장' }))
     tick(10000)
     expect(current()).toBe(0)
-    act(() => screen.getByRole('button', { name: '1장: 내원 환자' }).blur())
-    tick(3400)
+    act(() => screen.getByRole('button', { name: '다음 장' }).blur())
+    tick(1900)
     expect(current()).toBe(0)
-    tick(300)
+    tick(200)
     expect(current()).toBe(1)
   })
 
@@ -457,13 +436,13 @@ describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', (
     expect(current()).toBe(1)
     fireEvent.mouseLeave(region())
     expect(document.activeElement).toBe(next)
-    tick(6600)
+    tick(4100)
     expect(current()).toBe(2)
   })
 
   it('AC-9804.4: 브라우저 탭이 가려지면 넘어가지 않고, 다시 보이면 남은 시간부터 이어 간다', () => {
     render(<NumbersShow />)
-    tick(3000)
+    tick(2000)
     let hidden = true
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
     act(() => {
@@ -475,9 +454,9 @@ describe('AC-9804.4: 마우스·키보드 초점·가려진 탭이면 멈춤', (
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'))
     })
-    tick(3400)
+    tick(1900)
     expect(current()).toBe(0)
-    tick(300)
+    tick(200)
     expect(current()).toBe(1)
   })
 })
@@ -492,17 +471,16 @@ describe('AC-9804.5: 모션 줄이기 기기', () => {
     tick(40000)
     expect(current()).toBe(0)
     expect(numbers(slides()[0]!)).toEqual(['1,284'])
-    expect(widthOf(fillOf(segs()[0]!))).toBe(0)
   })
 
-  it('AC-9804.5: [앞 장]·[다음 장]·진행 칸으로만 넘기고, 넘긴 장은 곧바로 끝 모습(ln-go·끝 숫자)이다', () => {
+  it('AC-9804.5: [앞 장]·[다음 장]으로만 넘기고, 넘긴 장은 곧바로 끝 모습(ln-go·끝 숫자)이다', () => {
     lessMotion = true
     render(<NumbersShow />)
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
     expect(current()).toBe(1)
     expect(tokens(slides()[1]!)).toEqual(expect.arrayContaining(['ln-on', 'ln-go']))
     expect(numbers(slides()[1]!)).toEqual(['96', '1,188'])
-    fireEvent.click(screen.getByRole('button', { name: '4장: 처방 비중' }))
+    goTo(4)
     expect(numbers(slides()[3]!)).toEqual(['41', '3,912'])
     fireEvent.click(screen.getByRole('button', { name: '앞 장' }))
     expect(current()).toBe(2)
@@ -513,14 +491,14 @@ describe('AC-9804.5: 모션 줄이기 기기', () => {
 })
 
 describe('AC-9805.1: 숫자 올리기', () => {
-  it('AC-9805.1: 화면이 뜨면 1장 큰 숫자가 0에서 1.1초 동안 올라가 끝에서 정확히 1,284다', () => {
+  it('AC-9805.1: 화면이 뜨면 1장 큰 숫자가 0에서 0.7초 동안 올라가 끝에서 정확히 1,284다', () => {
     render(<NumbersShow />)
     expect(numbers(slides()[0]!)).toEqual(['0'])
-    tick(550)
+    tick(350)
     const mid = Number(numbers(slides()[0]!)[0]!.replace(/,/g, ''))
     expect(mid).toBeGreaterThan(0)
     expect(mid).toBeLessThan(1284)
-    tick(600)
+    tick(400)
     expect(numbers(slides()[0]!)).toEqual(['1,284'])
     tick(3000)
     expect(numbers(slides()[0]!)).toEqual(['1,284'])
@@ -528,18 +506,18 @@ describe('AC-9805.1: 숫자 올리기', () => {
 
   it('AC-9805.1: 장이 바뀌면 그 장의 큰 숫자와 4장 도넛 가운데 숫자도 0부터 올라 끝 값에서 멈춘다', () => {
     render(<NumbersShow />)
-    fireEvent.click(screen.getByRole('button', { name: '2장: 신환과 재진' }))
+    goTo(2)
     expect(numbers(slides()[1]!)).toEqual(['0', '0'])
-    tick(1200)
+    tick(800)
     expect(numbers(slides()[1]!)).toEqual(['96', '1,188'])
-    fireEvent.click(screen.getByRole('button', { name: '4장: 처방 비중' }))
+    goTo(4)
     expect(numbers(slides()[3]!)).toEqual(['0', '0'])
-    tick(400)
+    tick(250)
     const [share, total] = numbers(slides()[3]!).map((t) => Number(t!.replace(/,/g, '')))
     expect(share).toBeGreaterThan(0)
     expect(total).toBeGreaterThan(0)
     expect(total).toBeLessThan(3912)
-    tick(800)
+    tick(550)
     expect(numbers(slides()[3]!)).toEqual(['41', '3,912'])
   })
 
@@ -560,7 +538,7 @@ describe('AC-9805.2: 움직임은 이름(ln-*)과 값만, CSS가 한다', () => 
     expect(tokens(slides()[0]!)).toContain('ln-go')
   })
 
-  it('AC-9805.2: 장이 바뀌면 새 장은 ln-on 다음 한 프레임 뒤 ln-go, 앞 장은 ln-out(0.65초 뒤 뗌)이다', () => {
+  it('AC-9805.2·AC-9805.4: 장이 바뀌면 새 장은 ln-on 다음 한 프레임 뒤 ln-go, 앞 장은 ln-out(0.45초 뒤 뗌)이다', () => {
     render(<NumbersShow />)
     tick(20)
     fireEvent.click(screen.getByRole('button', { name: '다음 장' }))
@@ -572,7 +550,9 @@ describe('AC-9805.2: 움직임은 이름(ln-*)과 값만, CSS가 한다', () => 
     expect(tokens(one!)).not.toContain('ln-go')
     tick(20)
     expect(tokens(two!)).toContain('ln-go')
-    tick(700)
+    tick(400)
+    expect(tokens(one!)).toContain('ln-out')
+    tick(80)
     expect(tokens(one!)).not.toContain('ln-out')
     expect(tokens(two!)).toEqual(expect.arrayContaining(['ln-on', 'ln-go']))
   })

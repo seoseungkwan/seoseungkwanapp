@@ -58,3 +58,11 @@
 - Files: docs/UI_GUIDE.md, src/components/auth/numbers/guide.test.ts
 - Tests: src/components/auth/numbers/guide.test.ts
 - TDD: exempt (문서만 고침 — 글은 검토 지적 뒤 먼저 고쳤고, 시험은 그 글을 지킨다)
+
+## TASK-8: 2판 — 더 빠르게, 큰 화면에서 크게
+- Phase: 5
+- AC: AC-9801.2, AC-9801.3, AC-9802.2, AC-9804.1, AC-9804.2, AC-9804.5, AC-9805.1, AC-9805.3, AC-9805.4
+- REQ: REQ-9801, REQ-9802, REQ-9804, REQ-9805
+- Files: src/components/auth/numbers/NumbersShow.tsx, src/components/auth/numbers/data.ts, src/components/auth/numbers/data.test.ts, src/components/auth/numbers/NumbersShow.test.tsx, src/app/globals.css, src/app/globals.test.ts, src/components/auth/AuthFrame.tsx, src/components/auth/AuthFrame.test.tsx, docs/UI_GUIDE.md, src/components/auth/numbers/guide.test.ts
+- Tests: src/components/auth/numbers/data.test.ts, src/components/auth/numbers/NumbersShow.test.tsx, src/app/globals.test.ts, src/components/auth/AuthFrame.test.tsx, src/components/auth/numbers/guide.test.ts
+- TDD: required — 시간 값을 박은 시험(6.5초·1.1초·0.65초, ln-* transition 값)은 2판 값으로 고친다. 진행 칸 시험(AC-9802.2·AC-9804.1 채움·AC-9804.2·AC-9804.5 칸 누름)은 '진행 칸 없음'과 [앞 장]·[다음 장]으로 고친다. NumbersShow.tsx는 진행 칸 줄과 채움(fills) 코드만 뺀다. Slides.tsx는 고치지 않는다(시간은 data.ts 상수, 지연은 CSS)

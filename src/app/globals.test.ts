@@ -76,7 +76,7 @@ describe('AC-601.17·AC-4417.1·AC-9805.3: 움직이는 것은 비트 읽는 표
       'animation: st-donut var(--st-t-first) ease-out',
       'animation: st-rise var(--st-t-toggle) ease-out',
       'animation: st-in var(--st-t-toggle) ease-out',
-      'animation: ln-pulse 1.8s ease-out 2.1s infinite',
+      'animation: ln-pulse 1.4s ease-out 1.3s infinite',
       'animation: none !important',
     ])
   })
@@ -225,36 +225,45 @@ describe('AC-4417.1·AC-4417.2·AC-4417.3·AC-4417.4: 통계 화면 움직임 �
 // 부품은 ln-* 이름과 값(--h·--w·--p·--a·--d)만 붙이고 움직임은 이 CSS가 한다. 지금 장(ln-on)에 ln-go가 붙으면 그래프가 끝 모습으로 간다.
 // 자리: layer 밖 선택자 목록과 'layer 안에는 @keyframes·animation 없음'(theme.test AC-202.4)을 그대로 두려고,
 // transition 규칙은 @layer components 한 블록에, 끝 점 깜빡임(animation·@keyframes ln-pulse)은 움직임을 켠 기기(no-preference) 블록에 둔다
+// 2판(AC-9805.4): 시간은 약 0.6배, 부품이 주는 지연 --d도 CSS에서 0.6배로 줄인다
 const BEZIER = 'cubic-bezier(.2, .7, .2, 1)'
 const LN_RULES: Array<[string, Record<string, string>]> = [
   // 장이 바뀔 때: 오른쪽 28px·투명 → 제자리(ln-on), 나가는 장은 왼쪽 28px(ln-out). 숨김(visibility)은 나가는 움직임이 끝난 뒤
-  ['.ln-slide', { opacity: '0', translate: '28px 0', visibility: 'hidden', transition: `opacity 450ms ease, translate 600ms ${BEZIER}, visibility 0s linear 600ms` }],
-  ['.ln-slide.ln-on', { opacity: '1', translate: '0', visibility: 'visible', transition: `opacity 450ms ease 100ms, translate 600ms ${BEZIER} 100ms, visibility 0s` }],
+  ['.ln-slide', { opacity: '0', translate: '28px 0', visibility: 'hidden', transition: `opacity 300ms ease, translate 400ms ${BEZIER}, visibility 0s linear 400ms` }],
+  ['.ln-slide.ln-on', { opacity: '1', translate: '0', visibility: 'visible', transition: `opacity 300ms ease 60ms, translate 400ms ${BEZIER} 60ms, visibility 0s` }],
   ['.ln-slide.ln-out', { translate: '-28px 0' }],
-  // 1장 선 그래프: 왼쪽부터 펼치기(clip-path) 1.5s, 지연 .25s → 끝 점(1.7s 뒤)·글(1.9s 뒤)
-  ['.ln-line', { 'clip-path': 'inset(0 100% 0 0)', transition: 'clip-path 1.5s cubic-bezier(.45, .05, .25, 1) .25s' }],
+  // 1장 선 그래프: 왼쪽부터 펼치기(clip-path) .9s, 지연 .15s → 끝 점(1s 뒤)·글(1.15s 뒤)
+  ['.ln-line', { 'clip-path': 'inset(0 100% 0 0)', transition: 'clip-path .9s cubic-bezier(.45, .05, .25, 1) .15s' }],
   ['.ln-go .ln-line', { 'clip-path': 'inset(0 -2% 0 0)' }],
-  ['.ln-dot', { opacity: '0', scale: '.4', transition: 'opacity 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s, scale 350ms cubic-bezier(.3, 1.6, .5, 1) 1.7s' }],
+  ['.ln-dot', { opacity: '0', scale: '.4', transition: 'opacity 250ms cubic-bezier(.3, 1.6, .5, 1) 1s, scale 250ms cubic-bezier(.3, 1.6, .5, 1) 1s' }],
   ['.ln-go .ln-dot', { opacity: '1', scale: '1' }],
   ['.ln-dot::after', { content: "''", position: 'absolute', inset: '-6px', border: '2px solid var(--accent)', 'border-radius': '50%', opacity: '0' }],
-  ['.ln-tip', { opacity: '0', transition: 'opacity 300ms 1.9s' }],
+  ['.ln-tip', { opacity: '0', transition: 'opacity 200ms 1.15s' }],
   ['.ln-go .ln-tip', { opacity: '1' }],
   // 2·3장 막대 높이(--h)와 위 값 글, 3·6장 비율 띠·가로 막대 폭(--w), 4장 도넛 조각(--p), 5장 칸 켜짐(--a), 범례 줄·평균선 나타남. 지연은 --d
-  ['.ln-bar', { height: '0', transition: `height 800ms ${BEZIER} var(--d)` }],
+  ['.ln-bar', { height: '0', transition: `height 500ms ${BEZIER} calc(var(--d) * .6)` }],
   ['.ln-go .ln-bar', { height: 'var(--h)' }],
-  ['.ln-val', { opacity: '0', transition: 'opacity 300ms calc(var(--d) + .6s)' }],
+  ['.ln-val', { opacity: '0', transition: 'opacity 200ms calc(var(--d) * .6 + .35s)' }],
   ['.ln-go .ln-val', { opacity: '1' }],
-  ['.ln-fill', { width: '0', transition: `width 800ms ${BEZIER} var(--d)` }],
+  ['.ln-fill', { width: '0', transition: `width 500ms ${BEZIER} calc(var(--d) * .6)` }],
   ['.ln-go .ln-fill', { width: 'var(--w)' }],
-  ['.ln-seg', { 'stroke-dasharray': '0 100', transition: 'stroke-dasharray 700ms cubic-bezier(.3, .6, .3, 1) var(--d)' }],
+  ['.ln-seg', { 'stroke-dasharray': '0 100', transition: 'stroke-dasharray 450ms cubic-bezier(.3, .6, .3, 1) calc(var(--d) * .6)' }],
   ['.ln-go .ln-seg', { 'stroke-dasharray': 'var(--p) 100' }],
-  ['.ln-cell', { opacity: '0', scale: '.6', transition: 'opacity 350ms var(--d), scale 350ms var(--d)' }],
+  ['.ln-cell', { opacity: '0', scale: '.6', transition: 'opacity 250ms calc(var(--d) * .6), scale 250ms calc(var(--d) * .6)' }],
   ['.ln-go .ln-cell', { opacity: 'var(--a)', scale: '1' }],
-  ['.ln-fade', { opacity: '0', transition: 'opacity 350ms var(--d)' }],
+  ['.ln-fade', { opacity: '0', transition: 'opacity 250ms calc(var(--d) * .6)' }],
   ['.ln-go .ln-fade', { opacity: '1' }],
 ]
 const LN_PULSE_RULE = '.ln-go .ln-dot::after'
-const LN_PULSE = 'ln-pulse 1.8s ease-out 2.1s infinite'
+const LN_PULSE = 'ln-pulse 1.4s ease-out 1.3s infinite'
+// 2판 큰 화면 키우기(AC-9801.3): @layer components 안 폭·높이 @media 다섯, 그 안 .ln-zoom 하나씩
+const LN_ZOOM: Array<[string, number, number, string]> = [
+  ['@media (min-width: 1280px) and (min-height: 700px)', 1280, 700, '1.05'],
+  ['@media (min-width: 1440px) and (min-height: 760px)', 1440, 760, '1.2'],
+  ['@media (min-width: 1600px) and (min-height: 820px)', 1600, 820, '1.3'],
+  ['@media (min-width: 1800px) and (min-height: 900px)', 1800, 900, '1.5'],
+  ['@media (min-width: 2200px) and (min-height: 1100px)', 2200, 1100, '1.8'],
+]
 // 선언 '속성: 값'(값의 공백은 하나로)
 const declsIn = (body: string): Record<string, string> =>
   Object.fromEntries(
@@ -271,10 +280,11 @@ const declsIn = (body: string): Record<string, string> =>
 type Placed = { head: string; body: string; at: string[] }
 const allRules = (body: string, at: string[] = []): Placed[] =>
   topRules(body).flatMap(([head, inner]) => (head.startsWith('@') ? [{ head, body: inner, at }, ...allRules(inner, [...at, head])] : [{ head, body: inner, at }]))
-const lnRules = () => allRules(css()).filter((r) => /\.ln-/.test(r.head))
+const lnRules = () => allRules(css()).filter((r) => /\.ln-/.test(r.head) && r.head !== '.ln-zoom')
+const zoomRules = () => allRules(css()).filter((r) => r.head === '.ln-zoom')
 
 describe('AC-9805.3: 로그인 숫자 슬라이드쇼 움직임(ln-*)은 globals.css의 CSS만으로 움직인다', () => {
-  it('AC-9805.3: ln-* 규칙은 들어오기·선 펼치기·끝 점·막대 높이·가로 막대 폭·도넛 조각·칸 켜짐·나타남의 transition과 끝 점 깜빡임뿐이고, 값은 시안 그대로다', () => {
+  it('AC-9805.3·AC-9805.4: ln-* 움직임 규칙은 들어오기·선 펼치기·끝 점·막대 높이·가로 막대 폭·도넛 조각·칸 켜짐·나타남의 transition과 끝 점 깜빡임뿐이고, 값은 2판 빠르기다', () => {
     expect(lnRules().map((r) => r.head)).toEqual([...LN_RULES.map(([selector]) => selector), LN_PULSE_RULE])
     for (const [selector, decls] of LN_RULES) {
       const found = lnRules().filter((r) => r.head === selector)
@@ -283,7 +293,7 @@ describe('AC-9805.3: 로그인 숫자 슬라이드쇼 움직임(ln-*)은 globals
     }
   })
 
-  it('AC-9805.3: 끝 점 깜빡임은 @keyframes ln-pulse 하나(0% 60%·0.6배 → 100% 0·1.8배)이고, 지금 장(ln-go)의 끝 점에만 2.1s 뒤부터 1.8s마다 되풀이한다', () => {
+  it('AC-9805.3·AC-9805.4: 끝 점 깜빡임은 @keyframes ln-pulse 하나(0% 60%·0.6배 → 100% 0·1.8배)이고, 지금 장(ln-go)의 끝 점에만 1.3s 뒤부터 1.4s마다 되풀이한다', () => {
     expect(css().replace(/\s+/g, ' ')).toContain('@keyframes ln-pulse { 0% { opacity: .6; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.8); } }')
     const pulse = lnRules().filter((r) => r.head === LN_PULSE_RULE)
     expect(pulse).toHaveLength(1)
@@ -296,26 +306,43 @@ describe('AC-9805.3: 로그인 숫자 슬라이드쇼 움직임(ln-*)은 globals
     expect(topRules(css()).filter(([head]) => head === '@layer components')).toHaveLength(1)
     expect(lnRules().find((r) => r.head === LN_PULSE_RULE)?.at).toEqual([NO_PREFERENCE])
     expect(allRules(css()).find((r) => r.head === '@keyframes ln-pulse')?.at).toEqual([NO_PREFERENCE])
-    // components 블록에는 ln-* 규칙만 있다
+    // components 블록에는 ln-* 규칙과 2판 큰 화면 키우기 @media 다섯(AC-9801.3)만 있다
     const components = topRules(css()).find(([head]) => head === '@layer components')?.[1] ?? ''
-    expect(topRules(components).map(([head]) => head)).toEqual(LN_RULES.map(([selector]) => selector))
+    expect(topRules(components).map(([head]) => head)).toEqual([...LN_RULES.map(([selector]) => selector), ...LN_ZOOM.map(([media]) => media)])
   })
 
   it('AC-9805.3: ln-* 규칙에 !important가 없어 모션 줄이기 전역 끄기(animation·transition: none !important)가 모두 멈춘다', () => {
     expect(motionBlock()).toMatch(/\*\s*,\s*\*::before\s*,\s*\*::after\s*\{\s*animation:\s*none\s*!important;\s*transition:\s*none\s*!important/)
     expect(lnRules().length).toBeGreaterThan(0)
-    for (const rule of lnRules()) expect(rule.body, rule.head).not.toContain('!important')
+    for (const rule of [...lnRules(), ...zoomRules()]) expect(rule.body, rule.head).not.toContain('!important')
     const keyframes = allRules(css()).find((r) => r.head === '@keyframes ln-pulse')
     expect(keyframes?.body).not.toContain('!important')
   })
 
-  it('AC-9805.3: ln-* 이름은 정한 열셋(장 넷·그래프 아홉)뿐이고, 값은 --h·--w·--p·--a·--d만 받는다', () => {
+  it('AC-9805.3·AC-9801.3: ln-* 이름은 정한 열셋(장 넷·그래프 아홉)과 2판 큰 화면 키우기(ln-zoom)뿐이고, 값은 --h·--w·--p·--a·--d만 받는다', () => {
     const names = new Set([...css().matchAll(/\.(ln-[\w-]+)/g)].map((m) => m[1]))
     expect([...names].sort()).toEqual(
-      ['ln-slide', 'ln-on', 'ln-out', 'ln-go', 'ln-line', 'ln-dot', 'ln-tip', 'ln-bar', 'ln-val', 'ln-fill', 'ln-seg', 'ln-cell', 'ln-fade'].sort(),
+      ['ln-slide', 'ln-on', 'ln-out', 'ln-go', 'ln-line', 'ln-dot', 'ln-tip', 'ln-bar', 'ln-val', 'ln-fill', 'ln-seg', 'ln-cell', 'ln-fade', 'ln-zoom'].sort(),
     )
     const vars = new Set(lnRules().flatMap((r) => [...r.body.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1])))
     expect([...vars].sort()).toEqual(['--a', '--accent', '--d', '--h', '--p', '--w'])
+  })
+})
+
+describe('AC-9801.3: (2판) 큰 화면에서 로그인 오른쪽 칸 내용을 통째로 키운다(.ln-zoom)', () => {
+  it('AC-9801.3: .ln-zoom은 @layer components 안 폭·높이 @media 다섯에만 있고, 차례로 zoom 1.05·1.2·1.3·1.5·1.8뿐이다', () => {
+    expect(zoomRules().map((r) => [r.at, declsIn(r.body)])).toEqual(LN_ZOOM.map(([media, , , zoom]) => [['@layer components', media], { zoom }]))
+  })
+
+  it('AC-9801.3: 어느 단계에서도 넘치지 않는다 — 560px 칸 × 배율이 오른쪽 칸 폭(화면 절반 − 좌우 48px) 안, 내용 높이 약 530px × 배율 + 위아래 64px이 화면 높이 안', () => {
+    for (const [media, width, height, zoom] of LN_ZOOM) {
+      const z = Number(zoom)
+      expect(560 * z, media).toBeLessThanOrEqual(width / 2 - 48)
+      expect(530 * z + 64, media).toBeLessThanOrEqual(height)
+    }
+    // 배율은 화면이 클수록 커진다
+    const zs = LN_ZOOM.map(([, , , zoom]) => Number(zoom))
+    expect([...zs].sort((a, b) => a - b)).toEqual(zs)
   })
 })
 
