@@ -1,0 +1,17 @@
+{
+  "status": "approved",
+  "feature": "first-learn-bit",
+  "approved_at": "2026-12-02T07:12:58Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "9bfecf9c324c121bb56fe722bdf7009ab6d1943976fb30da88faea7efd151e0a",
+  "scope": [
+    "src/components/claim/memo/MemoPanel.test.tsx",
+    "src/components/claim/memo/MemoPanel.tsx",
+    "src/components/claim/rows/FirstLearn.test.tsx",
+    "src/components/claim/rows/FirstLearn.tsx",
+    "src/types/precheck.ts",
+    "src/workers/precheck/learnJobs.test.ts",
+    "src/workers/precheck/learnJobs.ts"
+  ]
+}
