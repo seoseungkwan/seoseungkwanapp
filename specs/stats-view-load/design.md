@@ -14,9 +14,11 @@ export function planLoad(today, range, span): LoadPlan {
   return span === 'view' && isPastView(today, range, normal) ? pastPlan(today, range) : normal
 }
 
-// AC-8901.1: 조각 둘 이상 · current.to 달 말일 < 오늘 · (가) current.to < parts[0].save.from
+// AC-8901.1: 조각 둘 이상 · current.to 달 말일 < 오늘 · (가) current.to < parts[0].save.from 이고 keepLevel(past) ≥ keepLevel(normal)
 //            또는 (나) normal keepAt read가 지금 보는 범위를 못 담고 past keepAt read는 담음
 function isPastView(today, range, normal, past): boolean
+// 담는 정도: keepAt read가 비교 범위(readSpan)를 담으면 2, 지금 보는 범위만 담으면 1, 아니면 0(holds와 같이 끝은 오늘까지)
+function keepLevel(today, range, plan): 0 | 1 | 2
 
 function pastPlan(today, range): LoadPlan {
   const whole = { from: range.load.from, to: lastOf(monthOf(range.current.to)) }
@@ -38,7 +40,7 @@ function pastPlan(today, range): LoadPlan {
 - 매출은 지금처럼 `syncRevenue(plan.whole, closeToday)`(좁힌 whole). `closeToday`는 첫 조각에 가지만 지난 기간 read 끝은 오늘보다 앞이라(오늘에 잘린 경우 빼고) Worker의 끝난 마지막 날이 read 끝이 되어 값에 영향이 없다
 
 ## 3. 결정과 맞바꿈
-- **(가) 오래된 기간**: 지금 계획에서도 그 기간의 모든 달은 옛 조각이라 after30이 null이다 → 좁혀도 잃는 after30이 없다. dropoff는 read 끝을 석 달 뒤로 두어 지금 계획보다 더 남는다(지금 계획은 조각 경계 앞 두 달을 잃는다)
+- **(가) 오래된 기간**: 지금 계획에서도 그 기간의 모든 달은 옛 조각이라 after30이 null이다 → 좁혀도 잃는 after30이 없다. dropoff는 read 끝을 석 달 뒤로 두어 지금 계획보다 더 남는다(지금 계획은 조각 경계 앞 두 달을 잃는다). 다만 Worker 메모리에 남는 조각(keepAt)이 담는 범위는 지금 계획이 더 넓을 수 있다(해 고르기는 지난 기간 계획에서 늘 21달 조각 둘로 나뉘어 비교 범위 24달을 못 담는다). 그래서 담는 정도가 지금 계획보다 낮으면 지금 계획을 쓴다 — 좁혀 읽기 때문에 지금 보이는 칸이 사라지지 않게(2026-12-02 최종 검토)
 - **(나) 걸친 기간**: 지금 계획은 어느 조각도 그 기간을 다 담지 못해 비트 전용 칸(원장님별·환자 구성·시간대·원장님별 진료)이 다 읽어도 안 보인다. 좁혀서 지난 기간 계획의 keepAt 조각이 그 기간을 다 담을 때만 바꾼다(그러면 보인다). 대신 그 기간 가운데 가장 새 조각 첫날 뒤 달의 after30이 null로 저장된다(지금 계획이면 숫자). 자동 올리기는 after30을 보지 않아 다시 채우지 않는다(`lib/autoUpload/plan.ts` todoMonths). '최근 2년'(또는 그 달을 지금 계획으로 읽는 기간) 불러오기로만 다시 숫자가 된다 → 사용자에게 알린다. 담지 못하는 긴 직접 날짜는 지금 계획 그대로다
 - **21달 조각**: 24달이면 read가 31 + 731 + 92 = 854일로 800일을 넘는다
 - **끝난 상자 없음**: 지난 기간 계획의 끝난 상자 글('…부터 어느 달·해든 볼 수 있어요')이 사실과 달라지고 새 글을 만들지 않으려고, 조각 하나일 때처럼 그리지 않는다
