@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 탭 — 원장님별 진료 (시안 2)</title>
+<title>통계 탭 — 원장님별 진료 (시안 3)</title>
 <!--
   specs/room-rx 화면 시안 2판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
   1판(2026-12-02 "좋아") 뒤 사용자: 진료실 대신 진료의별로 · "다 비교할수 있게, 어느부분에서 어떤처방에서 어떻게차이나는지 세부적으로" · "총투여량도" · "막대 그래프 차트로 비교할수있게".
@@ -124,8 +124,8 @@ button, select { font: inherit; color: inherit; }
 <body>
 <div class="page">
   <header class="wrap head">
-    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 2</span></h1>
-    <p>원장님이 여럿인 병원에서 원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 받은 뒤 다시 온 환자</b>, <b>묶음·처방 코드별 비교(총투여량 포함)</b>를 막대 그래프로 견줘 봐요. '진료 운영' 칸의 '원장님별' 다음에 붙어요(점선). 비트 PC에서 [비트에서 불러오기]를 한 화면에서만 보여요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
+    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 3</span></h1>
+    <p>원장님이 여럿인 병원에서 원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U(방문 기준·주사 기준: 다시 온 간격, 1회·2회·3회 환자)</b>, <b>묶음·처방 코드별 비교(총투여량 포함)</b>를 막대 그래프로 견줘 봐요. '진료 운영' 칸의 '원장님별' 다음에 붙어요(점선). 비트 PC에서 [비트에서 불러오기]를 한 화면에서만 보여요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
     <div class="bar">
       상태
       <span class="seg" role="group" aria-label="상태">
@@ -148,7 +148,7 @@ button, select { font: inherit; color: inherit; }
     <section class="sec new" aria-labelledby="rr-h">
       <div class="sh">
         <h3 id="rr-h">원장님별 진료</h3>
-        <span class="desc">원장님마다 함께 받은 치료 · 다시 온 환자 · 처방 비교</span>
+        <span class="desc">원장님마다 함께 받은 치료 · F/U · 처방 비교</span>
         <span class="act"><a class="tbtn" id="edit" href="#rx">묶음 고치기</a></span>
       </div>
       <div id="body"></div>
@@ -209,7 +209,7 @@ function bars(vals, max, wideText = false) {
   return `<div class="bars">${vals.map((v, i) => {
     const p = pctNum(v.a, v.b);
     const w = p === null || max === 0 ? 0 : Math.round((p / max) * 10000) / 100;
-    return `<div class="b${v.b < 10 ? ' faint' : ''}"><span class="track"><span class="fill" style="width:${w}%;background:${COLORS[i]}"></span></span><span class="v"><b>${pct(v.a, v.b)}</b> · ${num(v.a)}건${v.extra ?? ''}</span></div>`;
+    return `<div class="b${v.b < 10 ? ' faint' : ''}"><span class="track"><span class="fill" style="width:${w}%;background:${COLORS[i]}"></span></span><span class="v"><b>${pct(v.a, v.b)}</b> · ${num(v.a)}${v.unit ?? '건'}${v.extra ?? ''}</span></div>`;
   }).join('')}</div>`;
 }
 const diffOf = (vals) => { const ps = vals.map((v) => pctNum(v.a, v.b)).filter((x) => x !== null); return ps.length < 2 ? null : Math.floor((Math.max(...ps) - Math.min(...ps)) * 10) / 10; };
@@ -236,28 +236,42 @@ function mixPart() {
   </div>`;
 }
 
+// 몇 번 왔나: 기간 안 기준 묶음 받은 환자(명)를 기간 안 횟수로. sum = 횟수 합(평균용)
+const TIMES = {
+  any:  { '김원장': { n: 290, t: [110, 78, 44, 58], sum: 700 }, '이원장': { n: 210, t: [109, 53, 23, 25], sum: 400 } },
+  same: { '김원장': { n: 290, t: [150, 70, 40, 30], sum: 560 }, '이원장': { n: 210, t: [140, 40, 18, 12], sum: 330 } },
+};
 function fuPart() {
-  const F = FU[fu];
+  const F = FU[fu], T = TIMES[fu];
   const cats = [['7일 안', 'd7'], ['14일 안', 'd14'], ['30일 안', 'd30']].map(([name, k]) => ({ name, vals: DOCS.map((d) => ({ a: F[d][k], b: F[d].n })) }));
   cats.push({ name: '30일 안에 안 옴', vals: DOCS.map((d) => ({ a: F[d].n - F[d].d30, b: F[d].n })) });
   const max = Math.max(...cats.flatMap((c) => c.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
+  const tcats = ['1회', '2회', '3회', '4회 이상'].map((name, i) => ({ name: name + ' 환자', vals: DOCS.map((d) => ({ a: T[d].t[i], b: T[d].n, unit: '명' })) }));
+  const tmax = Math.max(...tcats.flatMap((c) => c.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
   const avg = (f) => f.d30 === 0 ? '–' : (Math.floor((f.days * 10) / f.d30) / 10).toFixed(1) + '일';
-  const head = `<tr><th scope="col">원장님</th><th scope="col">센 ${base}</th><th scope="col">7일 안</th><th scope="col">14일 안</th><th scope="col">30일 안</th><th scope="col">30일 안에 안 옴</th><th scope="col">평균 며칠 만에</th></tr>`;
-  const row = (name, f, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${num(f.n)}건</td>${['d7', 'd14', 'd30'].map((k) => `<td>${pct(f[k], f.n)}<small>${num(f[k])}건</small></td>`).join('')}<td>${pct(f.n - f.d30, f.n)}<small>${num(f.n - f.d30)}건</small></td><td>${avg(f)}</td></tr>`;
-  const T = ['n', 'd7', 'd14', 'd30', 'days'].reduce((o, k) => ({ ...o, [k]: DOCS.reduce((s, d) => s + F[d][k], 0) }), {});
+  const tavg = (t) => t.n === 0 ? '–' : (Math.floor((t.sum * 10) / t.n) / 10).toFixed(1) + '회';
+  const unitName = fu === 'any' ? '방문' : base;
+  const head = `<tr><th scope="col">원장님</th><th scope="col">센 ${base}</th><th scope="col">7일 안</th><th scope="col">14일 안</th><th scope="col">30일 안</th><th scope="col">30일 안에 안 옴</th><th scope="col">평균 F/U 주기</th><th scope="col">${base} 환자</th><th scope="col">1회</th><th scope="col">2회</th><th scope="col">3회</th><th scope="col">4회 이상</th><th scope="col">평균 횟수</th></tr>`;
+  const row = (name, f, t, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${num(f.n)}건</td>${['d7', 'd14', 'd30'].map((k) => `<td>${pct(f[k], f.n)}<small>${num(f[k])}건</small></td>`).join('')}<td>${pct(f.n - f.d30, f.n)}<small>${num(f.n - f.d30)}건</small></td><td>${avg(f)}</td><td>${num(t.n)}명</td>${t.t.map((x) => `<td>${pct(x, t.n)}<small>${num(x)}명</small></td>`).join('')}<td>${tavg(t)}</td></tr>`;
+  const FT = ['n', 'd7', 'd14', 'd30', 'days'].reduce((o, k) => ({ ...o, [k]: DOCS.reduce((s, d) => s + F[d][k], 0) }), {});
+  const TT = { n: DOCS.reduce((s, d) => s + T[d].n, 0), t: [0, 1, 2, 3].map((i) => DOCS.reduce((s, d) => s + T[d].t[i], 0)), sum: DOCS.reduce((s, d) => s + T[d].sum, 0) };
   return `<div class="part">
-    <div class="ph"><h4>${base} 받은 뒤 다시 온 환자</h4>
-      <span class="ctl">다시 온 것
-        <span class="seg" role="group" aria-label="무엇을 다시 온 것으로 볼까">
-          <button type="button" data-fu="any" aria-pressed="${fu === 'any'}">어떤 진료로든</button>
-          <button type="button" data-fu="same" aria-pressed="${fu === 'same'}">${base} 다시 받음</button>
+    <div class="ph"><h4>${base} 환자 F/U</h4>
+      <span class="ctl">세는 것
+        <span class="seg" role="group" aria-label="무엇으로 셀까">
+          <button type="button" data-fu="any" aria-pressed="${fu === 'any'}">방문 기준</button>
+          <button type="button" data-fu="same" aria-pressed="${fu === 'same'}">${base} 기준</button>
         </span></span></div>
     ${legend()}
+    <p class="note" style="margin-top:12px;font-weight:600;color:var(--ink)">다시 온 간격 <span style="font-weight:400;color:var(--muted)">· ${base} 받은 뒤 다음 ${unitName}까지</span></p>
     <div class="gbars">${cats.map((c) => `<div class="grow"><span class="lb">${c.name}</span>${bars(c.vals, max)}${diffCell(diffOf(c.vals))}</div>`).join('')}</div>
-    <p class="avg">평균 며칠 만에: ${DOCS.map((d) => `${d} <b>${avg(F[d])}</b>`).join(' · ')}</p>
+    <p class="avg">평균 F/U 주기: ${DOCS.map((d) => `${d} <b>${avg(F[d])}</b>`).join(' · ')}</p>
+    <p class="note" style="margin-top:20px;font-weight:600;color:var(--ink)">몇 번 왔나 <span style="font-weight:400;color:var(--muted)">· 기간 안 ${unitName} 횟수, ${base} 받은 환자</span></p>
+    <div class="gbars">${tcats.map((c) => `<div class="grow"><span class="lb">${c.name}</span>${bars(c.vals, tmax)}${diffCell(diffOf(c.vals))}</div>`).join('')}</div>
+    <p class="avg">평균 횟수: ${DOCS.map((d) => `${d} <b>${tavg(T[d])}</b>`).join(' · ')}</p>
     ${toggle('fu', '숫자 표 보기')}
-    <div class="tw" ${open.fu ? '' : 'hidden'}><table class="nt"><caption class="sr">원장님마다 ${base} 받은 뒤 다시 온 환자</caption><thead>${head}</thead><tbody>${DOCS.map((d) => row(d, F[d])).join('')}${row('전체', T, 'sum')}</tbody></table></div>
-    <p class="note">${base} 받은 다음 날부터 셉니다. 30일이 다 지나지 않은 날은 아직 셀 수 없어 빼요. 평균은 30일 안에 다시 온 경우만이에요. 10건이 안 되는 칸은 흐리게 보여요.</p>
+    <div class="tw" ${open.fu ? '' : 'hidden'}><table class="nt"><caption class="sr">원장님마다 ${base} 환자 F/U</caption><thead>${head}</thead><tbody>${DOCS.map((d) => row(d, F[d], T[d])).join('')}${row('전체', FT, TT, 'sum')}</tbody></table></div>
+    <p class="note">${fu === 'any' ? '방문 기준은 무슨 진료로든 다시 온 날을 셉니다.' : `${base} 기준은 ${base}를 다시 받은 날만 셉니다.`} 간격은 ${base} 받은 다음 날부터 세고, 30일이 다 지나지 않은 날은 아직 셀 수 없어 빼요. 평균 F/U 주기는 30일 안에 다시 온 경우만이에요. 몇 번 왔나는 고른 기간 안 횟수이고, 원장님은 그 환자가 기간 안 처음 ${base} 받은 날의 원장님이에요. 10건이 안 되는 칸은 흐리게 보여요.</p>
   </div>`;
 }
 
