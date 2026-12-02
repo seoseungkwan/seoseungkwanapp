@@ -28,6 +28,7 @@
 SELECT PatientId,VisitDay,Code,Qty FROM Doses ORDER BY PatientId,VisitDay,Code
 ```
   - 2026-12-02 실제 DB 읽기 전용 확인: `OdrQty`·`OdrDtrQty` decimal(8,3), `OdrDay` smallint, 하루 처방 코드별 합이 예상 모양.
+- 보내기 전 거르기(AC-9902.2): 같은 답 `rows`에 (차트, 날)이 없는 줄(두 SQL 사이에 오늘 처방이 더해짐), 차트·코드가 `rows` 규칙에 안 맞는 줄, 양 합 < 0인 줄(반납 등)은 뺀다. 웹은 그대로 엄하게 검사한다.
 - `StatsExtra`(StatsRows.cs)가 읽어 `StatsDoseLine(chart, day, code, qty)` 목록으로 두고, `StatsPayload.Version = 6`, `pays` 뒤 맨 끝에 `doses` 배열(`[차트, YYYYMMDD, 코드, 양]`, 양은 소수 셋째 자리 반올림 숫자).
 - 판 번호 0.16.1 → 0.17.0: `helper/Directory.Build.props`, `versions.ts` `LATEST_HELPER`, 판 번호를 박은 시험(`grep -rn "0.16.1" helper/tests src/lib/bridge`: build.test.ts·input-wiring.dotnet.test.ts·handshake.test.ts·C# 시험 다섯 파일).
 - **올리는 차례**: 옛 웹은 v6 답을 `E-BRIDGE-BAD-REPLY`로 거절한다. 웹 배포를 먼저(또는 같은 날) 하고 그 뒤에 의원 PC에 0.17.0을 깐다. 새 웹은 v2~v6을 모두 받는다. 표 SQL은 웹 배포 전에 사용자가 붙인다.
@@ -109,6 +110,7 @@ export type DoctorRxView =
 8. 요일 칸: 시안은 월~토 고정, 실제는 진료 건이 있는 요일만.
 9. 숫자 표 보기: 시안 3판에 있던 [숫자 표 보기]는 5판부터 없다(값 글이 늘 보임).
 10. 종류 이름: 코드에서는 신환 줄을 'fresh'라 부른다(화면 글자와 상관없음).
+11. 만들며 정한 것(TASK-5): `sections/` 아래는 `lib/storage`를 못 부르므로(AC-513.9 시험) `useDoctorLines(store)`가 저장 함수를 인자로 받고 StatsScreen이 넘긴다. 처방 이름 목록(`rxCatalog`)은 StatsSections가 만든다. 막대 모서리는 토큰 `rounded-control`(4px), 색 칸 건수 글은 `text-caption`(12px) — 2px·11px 토큰이 없어서. 화면 이름은 그 답을 셀 때 보낸 줄로 붙인다(줄을 더하고 새 답이 올 때까지 옛 답 그대로).
 
 ## 시험
 - `doctorRx.test.ts`: 원장님 고르기(같은 날 둘 → 작은 코드, 없음 → 미지정, p = -1 뺌), 원장님 차례, 기간 끝 날 포함, 칸 셋(요일·달·빈 달), 대소문자·빼는 처방, 두 묶음 함께 → 두 칸, only, 30일 창(d+30 = end 셈, d+31 waiting), 7·14·30 경계, 방문/기준 차이, 횟수(1·2·3·4 이상, 첫 기준 날 원장님), 신환 줄(모든·코드 하나·묶음, cohort 창), 비교 건수·코드·0줄 뺌, 양 합·반올림·양 없음 null, 한 분 → one, 결과에 차트·날짜·진료의 코드 없음.
