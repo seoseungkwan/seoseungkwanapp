@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-view-load",
-  "approved_at": "2026-12-02T08:55:16Z",
+  "approved_at": "2026-12-02T09:48:24Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "ac81686da10a35e9bc333f468029b817314595b46100edc27a056a9ebdba3907",
+  "spec_sha256": "0153e55dfb0834c573d51101bfef4a9cd65c89ac16cce7d09d531b00f2d7e4e5",
   "scope": [
     "src/components/stats/StatsScreen.test.tsx",
     "src/components/stats/StatsScreen.tsx",
