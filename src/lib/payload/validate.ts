@@ -1,5 +1,6 @@
 import { compareYmd, isMonth, isYmd, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp, Totals } from '@/types/analysis'
+import type { NewDoctorLine } from '@/types/db'
 import {
   AGAIN_WINDOWS,
   type AgainCounts,
@@ -49,6 +50,10 @@ const REGION_KEYS = ['name', 'patients']
 const AGAIN_KEYS = ['ready', 'rx']
 const AGAIN_RX_KEYS = ['code', 'starts', 'back', 'more']
 const RX_PICK_KEYS = ['code', 'name']
+// 통계 '원장님별 진료' 만든 줄(room-rx REQ-9904): 표 stats_doctor_lines 칸 제약과 같은 한도
+const DOCTOR_LINE_KEYS = ['kind', 'name', 'codes']
+const MAX_LINE_NAME = 40
+const MAX_LINE_CODES = 30
 // 통계 합계 저장(admin-view REQ-8018): 날 줄 sunap(Block 전환 아홉 칸) · 달 줄 dropoff(몇 번까지 받나)
 const SUNAP_KEYS = ['visits', 'first_n', 'd90_n', 'ret_n', 'block_n', 'pt_n', 'first_block', 'd90_block', 'ret_block'] as const
 const DROPOFF_KEYS = ['asOf', 'lines']
@@ -346,6 +351,31 @@ export function validateRxPick(value: unknown): RxPick | null {
   const { code, name } = o
   if (!isCode(code) || !isText(name) || CONTROL.test(code) || CONTROL.test(name)) return null
   return { code, name }
+}
+
+/**
+ * 통계 '원장님별 진료' 만든 줄 하나(room-rx AC-9904.3, 표 stats_doctor_lines에 넣기 전·읽은 뒤).
+ * 열쇠 셋(kind·name·codes), 종류 fresh·dose, 이름 1~40자(표 char_length처럼 글자 수로 셈)·제어 문자·연락처 모양 없음,
+ * 받은 코드 1~30개 — 코드마다 대문자로 바꾼 뒤 isCode(1~100자, 연락처 모양 아님)·제어 문자 없음, 겹친 코드는 처음 자리에 한 번만.
+ * 이름은 붙여 쓴 13자리를 보지 않는다 — '하나씩 더하기'의 이름은 코드라 13자리 의약품 표준코드일 수 있다
+ */
+export function validateDoctorLine(value: unknown): NewDoctorLine | null {
+  const o = exactly(value, DOCTOR_LINE_KEYS)
+  if (o === null) return null
+  const { kind, name, codes } = o
+  if (kind !== 'fresh' && kind !== 'dose') return null
+  if (typeof name !== 'string' || CONTROL.test(name) || hasContact(name)) return null
+  const length = [...name].length
+  if (length < 1 || length > MAX_LINE_NAME) return null
+  if (!Array.isArray(codes) || codes.length < 1 || codes.length > MAX_LINE_CODES) return null
+  const kept: string[] = []
+  for (const code of codes) {
+    if (typeof code !== 'string') return null
+    const upper = code.toUpperCase()
+    if (!isCode(upper) || CONTROL.test(upper)) return null
+    if (!kept.includes(upper)) kept.push(upper)
+  }
+  return { kind, name, codes: kept }
 }
 
 // ── 통계 비트 세 칸 달 합계(sections, spec stats-bit-ai AC-2902.2·AC-2903.2) ──
