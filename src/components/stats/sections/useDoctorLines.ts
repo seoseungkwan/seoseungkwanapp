@@ -60,8 +60,10 @@ export function useDoctorLines(store: DoctorLineStore): DoctorLinesView {
     setBusy(true)
     setError(null)
     let failed: DoctorLinesError | null = null
+    let worked = false // 일(저장·지우기)이 됐나. 다시 읽기만 실패해도 true — 고른 코드를 비워 같은 줄을 두 번 넣지 않게
     try {
       await work()
+      worked = true
     } catch (problem) {
       failed = { code: codeOf(problem, SAVE_FAILED), kind }
     }
@@ -80,7 +82,7 @@ export function useDoctorLines(store: DoctorLineStore): DoctorLinesView {
       setBusy(false)
       setError(failed)
     }
-    return failed === null
+    return worked
   }, [store])
 
   useEffect(() => {

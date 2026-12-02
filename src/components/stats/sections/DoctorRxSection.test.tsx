@@ -216,6 +216,8 @@ describe('AC-9905.1: 칸 머리', () => {
     expect(section().textContent).toContain(DESC)
     const link = within(section()).getByRole('link', { name: '묶음 고치기' })
     expect(link.getAttribute('href')).toBe('#stats-rx')
+    // 시안 .tbtn: 밑줄은 올렸을 때만(브라우저 기본 링크 밑줄 없음)
+    expect([...link.classList].filter((name) => /(^|:)(no-)?underline$/.test(name)).sort()).toEqual(['hover:underline', 'no-underline'])
   })
 
   it('AC-9905.1: 진료 운영 카드 안이면 제목은 h3이고 다섯 부분 제목은 h4다', () => {
@@ -292,6 +294,10 @@ describe('AC-9905.3: 막대 그림(기간 합계)', () => {
       { who: '이원장', width: '61.54%', tone: 'bg-cat-2', text: '40.0% · 2건', faint: true },
     ])
     expect(diffOf(rowNamed(mix, '+ 도수치료'))).toBe('차이 15.0%p')
+    // 흐린 줄은 굵은 첫 값도 흐리다(시안 .b.faint .v b). 굵은 값 줄 높이는 값 글(12px 줄)과 같은 16px
+    const leads = [...childWith(rowNamed(mix, '+ 도수치료'), 'data-bars')!.children].map((bar) => bar.querySelector('[data-value] b')!)
+    for (const lead of leads) expect([...lead.classList]).toEqual(expect.arrayContaining(['text-small/4', 'in-data-faint:text-st-muted']))
+    expect(leads[1]!.closest('[data-faint]')).not.toBeNull()
     expect(barsOf(rowNamed(mix, '주사만')).map((bar) => [bar.width, bar.text])).toEqual([
       ['100%', '65.0% · 26건'],
       ['92.31%', '60.0% · 3건'],

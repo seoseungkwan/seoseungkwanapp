@@ -68,7 +68,8 @@ const BAR = 'grid grid-cols-[64px_minmax(0,1fr)_132px] items-center gap-x-2'
 const DIFF = 'whitespace-nowrap text-right text-small text-st-ink-2'
 
 // 값 글의 첫 값(굵게)
-export const Lead = ({ children }: { children: ReactNode }) => <b className="text-small font-semibold text-st-ink">{children}</b>
+// 굵은 첫 값: 줄 높이는 값 글(text-caption 16px)과 같게, 흐린 줄(data-faint 안)에서는 흐리게(시안 .b.faint .v b)
+export const Lead = ({ children }: { children: ReactNode }) => <b className="text-small/4 font-semibold text-st-ink in-data-faint:text-st-muted">{children}</b>
 
 // 줄 이름 + 작은 덧글
 export function LineName({ label, sub, code = false }: { label: string; sub?: string | null; code?: boolean }) {

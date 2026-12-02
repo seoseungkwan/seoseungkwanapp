@@ -58,7 +58,7 @@ const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일']
 const SEG_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
 const SEG_BUTTON =
   'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small whitespace-nowrap first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const TEXT_BUTTON = `inline-flex cursor-pointer items-center rounded-control text-small font-medium whitespace-nowrap text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
+const TEXT_BUTTON = `inline-flex cursor-pointer items-center rounded-control text-small font-medium whitespace-nowrap text-accent no-underline underline-offset-3 transition hover:underline ${ds.focusRing}`
 const SELECT = `h-8 min-w-32 cursor-pointer rounded-control border border-line-strong bg-surface px-1.5 text-small text-ink transition hover:border-muted ${ds.focusRing}`
 const TOOLS = 'mt-3 grid gap-2 rounded-control bg-canvas px-4 py-3'
 const TOOL_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small text-st-muted'

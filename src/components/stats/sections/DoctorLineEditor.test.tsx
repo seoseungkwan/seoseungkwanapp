@@ -311,6 +311,20 @@ describe('AC-9905.10: useDoctorLines — 바로 저장하고 다시 센다', () 
     await waitFor(() => expect(result.current.error).toEqual({ code: 'E-STATS-LINE-SAVE-FAILED', kind: 'fresh' }))
   })
 
+  it('AC-9905.10: 저장은 됐는데 다시 읽기만 실패하면 true(고른 코드를 비워 같은 줄을 두 번 넣지 않음)이고 읽기 실패 번호가 보인다', async () => {
+    const { result } = renderHook(() => useDoctorLines(STORE))
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    vi.mocked(readDoctorLines).mockRejectedValue(new DoctorLineStoreError('E-STATS-LINE-READ-FAILED'))
+    let ok: boolean | undefined
+    await act(async () => {
+      ok = await result.current.add([{ kind: 'dose', name: 'IVF1', codes: ['IVF1'] }])
+    })
+    expect(addDoctorLine).toHaveBeenCalledTimes(1)
+    expect(ok).toBe(true)
+    expect(result.current.state).toBe('read-failed')
+    expect(result.current.error).toEqual({ code: 'E-STATS-LINE-READ-FAILED', kind: null })
+  })
+
   it('AC-9905.10: 읽기 실패는 두 상자 모두의 번호이고, [다시 읽기]로 읽으면 사라진다', async () => {
     vi.mocked(readDoctorLines).mockRejectedValue(new DoctorLineStoreError('E-STATS-LINE-READ-FAILED'))
     const { result } = renderHook(() => useDoctorLines(STORE))
