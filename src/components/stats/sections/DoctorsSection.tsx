@@ -9,12 +9,13 @@ import { HowCounted } from './HowCounted'
 import { BitNoteSection, bitState, type BitSectionsShown } from './PatientMixSection'
 import { Section } from './parts'
 
-// 원장님별 (stats-bit-sections AC-2706.1·AC-2706.4·AC-2705.5·AC-2707.2, first90 REQ-4414 AC-4414.4, bit-total AC-6907.2,
+// 원장님별 환자·매출 (stats-bit-sections AC-2706.1·AC-2706.4·AC-2705.5·AC-2707.2, first90 REQ-4414 AC-4414.4, bit-total AC-6907.2, stats-tabs AC-9103.2,
 // 시안 docs/mockups/first90/redesign.html .s-tbl·.s-docs). 숫자는 Worker가 센 그대로 글자로만 바꾼다(N명·N건·N원, 비중은 doctorShareText).
+// 원장님별 탭 카드('원장님별') 안 첫 칸이라 제목이 카드 제목과 겹치지 않게 '원장님별 환자·매출'이다(표 이름·복사 글은 그대로).
 // 768px 이상은 표(내원·매출 16px 굵게, 끝 줄 합계), 768px 미만은 원장님마다 카드(이름·매출 크게 + 다섯 칸, 합계 카드도 같다).
 // 원장님이 한 분 이하면 표 대신 한 줄이다. 설명은 "어떻게 세나요?" 안이다(칸 맨 끝 '확인 필요한 날…' 줄은 bit-total AC-6907.2로 없앴다)
 
-const TITLE = '원장님별'
+const TITLE = '원장님별 환자·매출'
 const DESC = '원장님마다 환자·신환·내원·매출'
 const SINGLE = '원장님이 한 분이라 나누어 볼 것이 없어요.'
 const FOOT =

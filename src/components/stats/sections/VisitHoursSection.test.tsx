@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { statsRange } from '@/components/stats/view'
 import { VISIT_HOURS } from '@/lib/analytics/visitHours'
 import type { BitSectionsView, PatientMix, VisitHours } from '@/types/stats'
 import { DEFAULT_HOURS, type DayHours } from '@/types/clinicProfile'
+import { BitLoadContext } from './BitEmpty'
 import { StatsCard } from './parts'
 import type { BitSectionsShown } from './PatientMixSection'
 import { VisitHoursSection } from './VisitHoursSection'
@@ -358,32 +359,69 @@ describe('AC-4414.3: 768px 미만 요일 단추 · 시간 가로 막대 · [전�
   })
 })
 
-describe('AC-2706.5·AC-2706.6 숫자가 없을 때', () => {
-  it.each<[string, BitSectionsShown, string]>([
-    ['이 기기에서 불러오지 않음', null, '비트 PC에서 불러오면 보여요 · 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'],
-    ['불러온 범위 밖(none)', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요 · 이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.'],
+// ── stats-tabs: 숫자가 없을 때 빈 자리 상자 (REQ-9104 AC-9104.2·AC-9104.3, REQ-9110 AC-9110.1) ──
+// 글은 환자 구성 칸과 같은 bitState 갈래이고, 단추는 통계 화면이 BitLoadContext로 줄 때만 있다
+const box = () => section().querySelector<HTMLElement>('[data-bit-empty]')
+const boxTexts = () => [...box()!.querySelectorAll('p')].map((p) => p.textContent)
+const drawWithLoad = (view: BitSectionsShown, onLoad = vi.fn()) => {
+  render(
+    <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+      <VisitHoursSection view={view} range={R30} className="col-span-12" />
+    </BitLoadContext.Provider>,
+  )
+  return onLoad
+}
+const NO_VISITS_VIEW = ready(HOURS, { ...MIX, total: { people: 0, visits: 0 } })
+
+describe('AC-9104.2·AC-9104.3·AC-9110.1 숫자가 없을 때 — 빈 자리 상자', () => {
+  it.each<[string, BitSectionsShown, string[]]>([
+    ['이 기기에서 불러오지 않음(null)', null, ['비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.']],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }, ['이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.']],
     [
       '옛 도우미(old-helper)',
       { kind: 'old-helper' },
-      '도우미를 업데이트하면 보여요 · 새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
+      ['도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.'],
     ],
-  ])('AC-2706.5: %s → 제목만 두고 안내 한 줄이며 [자세히]·표가 없다', (_name, view, text) => {
+    ['접수 없음', NO_VISITS_VIEW, ['자료 없음', '이 기간에 불러온 접수가 없어요.']],
+  ])('AC-9104.3: %s → 시간대별 접수는 제목 아래 빈 자리 상자 하나이고 [자세히]·표가 없다', (_name, view, texts) => {
     draw(view)
-    expect(section().querySelector('p')!.textContent).toBe(text)
+    expect(section().querySelectorAll('[data-bit-empty]')).toHaveLength(1)
+    expect(boxTexts()).toEqual(texts)
     expect(section().textContent).not.toContain('요일·시간마다')
+    expect(section().textContent).not.toContain('비트에서 불러오기')
     expect(within(section()).queryByRole('button')).toBeNull()
     expect(within(section()).queryByRole('table')).toBeNull()
   })
 
-  it('AC-2706.6: 고른 기간에 접수가 하나도 없으면 "이 기간에 불러온 접수가 없어요."다', () => {
-    draw(ready(HOURS, { ...MIX, total: { people: 0, visits: 0 } }))
-    expect(section().querySelector('p')!.textContent).toBe('자료 없음 · 이 기간에 불러온 접수가 없어요.')
-    expect(within(section()).queryByRole('table')).toBeNull()
+  it.each<[string, BitSectionsShown]>([
+    ['이 기기에서 불러오지 않음(null)', null],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }],
+  ])('AC-9104.2·AC-9104.3: %s · 문맥 있음 → [이 기간 불러오기]를 누르면 onLoad를 한 번 부른다', (_name, view) => {
+    const onLoad = drawWithLoad(view)
+    fireEvent.click(within(box()!).getByRole('button', { name: '이 기간 불러오기' }))
+    expect(onLoad).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-2706.1: 이 기간 답을 기다리는 동안은 제목·설명만이다', () => {
-    draw('waiting')
+  it.each<[string, BitSectionsShown]>([
+    ['옛 도우미(old-helper)', { kind: 'old-helper' }],
+    ['접수 없음', NO_VISITS_VIEW],
+  ])('AC-9104.2: %s → 문맥이 있어도 단추가 없다', (_name, view) => {
+    drawWithLoad(view)
+    expect(box()).not.toBeNull()
+    expect(within(section()).queryByRole('button')).toBeNull()
+  })
+
+  it('AC-9104.1: 진료 운영 카드 안에서는 h3 제목 아래 상자이고 놓는 자리 클래스는 칸이 받는다', () => {
+    render(inCard(null))
+    const sub = screen.getByRole('heading', { level: 3, name: '시간대별 접수' }).closest('section')!
+    expect(sub.querySelector('[data-bit-empty]')).not.toBeNull()
+    expect(tokens(sub)).toContain(BASIS)
+  })
+
+  it('AC-2706.1: 이 기간 답을 기다리는 동안은 제목·설명만이다(상자 없음)', () => {
+    drawWithLoad('waiting')
     expect(section().textContent).toBe('시간대별 접수요일·시간마다 하루 평균 접수 · 최근 30일')
+    expect(box()).toBeNull()
   })
 })
 

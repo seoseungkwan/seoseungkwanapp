@@ -5,12 +5,14 @@ import { statsRange } from '@/components/stats/view'
 import { formatDoctors } from '@/lib/analytics/doctorStats'
 import { VISIT_HOURS } from '@/lib/analytics/visitHours'
 import type { BitSectionsView, DoctorRow, DoctorsView, DoctorTable, PatientMix } from '@/types/stats'
+import { BitLoadContext } from './BitEmpty'
 import { DoctorsSection } from './DoctorsSection'
 import { StatsCard } from './parts'
 import type { BitSectionsShown } from './PatientMixSection'
 
-// 원장님별 칸 (stats-bit-sections AC-2706.1·AC-2706.4·AC-2706.5·AC-2706.6·AC-2705.5·AC-2705.6·AC-2707.2, first90 REQ-4414 AC-4414.4, bit-total AC-6907.2,
-// 시안 docs/mockups/first90/redesign.html .s-tbl·.s-docs). 이름·숫자는 모두 시험 안에서 지은 가짜다
+// 원장님별 환자·매출 칸 (stats-bit-sections AC-2706.1·AC-2706.4·AC-2706.6·AC-2705.5·AC-2705.6·AC-2707.2, first90 REQ-4414 AC-4414.4, bit-total AC-6907.2,
+// stats-tabs AC-9103.2·AC-9103.5·AC-9104.2·AC-9104.3, 시안 docs/mockups/first90/redesign.html .s-tbl·.s-docs · docs/mockups/stats-tabs '원장님별 탭').
+// 이름·숫자는 모두 시험 안에서 지은 가짜다
 
 const HOSPITAL = '튼튼의원'
 const TODAY = '2026-11-13'
@@ -39,7 +41,8 @@ const HOURS = { hours: [...VISIT_HOURS], rows: [], unknown: 0, peak: null }
 const ready = (doctors: DoctorsView = TABLE, mix: PatientMix = MIX): BitSectionsView => ({ kind: 'ready', mix: { all: mix, new: mix }, hours: HOURS, doctors })
 
 const draw = (view: BitSectionsShown) => render(<DoctorsSection view={view} range={R30} hospitalName={HOSPITAL} className="col-span-12" />)
-const section = () => screen.getByRole('heading', { level: 2, name: '원장님별' }).closest('section')!
+const TITLE = '원장님별 환자·매출'
+const section = () => screen.getByRole('heading', { level: 2, name: TITLE }).closest('section')!
 const table = () => screen.getByRole('table', { name: '원장님별 환자·신환·매출' })
 const bodyRows = () => within(table()).getAllByRole('row').slice(1)
 const texts = (tr: HTMLElement) => within(tr).getAllByRole('cell').map((td) => td.textContent)
@@ -53,8 +56,9 @@ const cardOf = (li: HTMLElement) => ({
   head: [...li.firstElementChild!.children].map((el) => el.textContent),
   cells: [...li.querySelectorAll('dl > div')].map((div) => [div.querySelector('dt')!.textContent, div.querySelector('dd')!.textContent]),
 })
+// 원장님별 탭의 카드(stats-tabs AC-9103.1). 카드 제목과 칸 제목이 달라 칸 머리(h3)가 그대로 있다
 const inCard = (view: BitSectionsShown) => (
-  <StatsCard id="stats-ops" title="진료 운영" desc="언제 붐비는지 · 원장님마다">
+  <StatsCard id="stats-doctors" title="원장님별" desc="원장님이 두 분 이상일 때 나눠 봐요 · 원장님은 접수할 때 정한 진료의">
     <DoctorsSection view={view} range={R30} hospitalName={HOSPITAL} />
   </StatsCard>
 )
@@ -66,16 +70,19 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, 'clipboard')
 })
 
-describe('AC-2706.4·AC-4414.4 원장님별 칸', () => {
-  it('AC-4414.4: 진료 운영 카드 안에서는 h3 "원장님별" + 옆 글 "원장님마다 환자·신환·내원·매출"이고 윗줄 아래 전체 폭이다', () => {
+describe('AC-2706.4·AC-4414.4·AC-9103.2 원장님별 환자·매출 칸', () => {
+  it('AC-9103.2·AC-4414.4: 원장님별 카드 안에서는 h3 "원장님별 환자·매출" + 옆 글 "원장님마다 환자·신환·내원·매출"이고 카드 머리와 합쳐지지 않으며 전체 폭이다', () => {
     render(inCard(ready()))
-    const heading = screen.getByRole('heading', { level: 3, name: '원장님별' })
-    expect(screen.getByText(DESC)).toBeTruthy()
+    const heading = screen.getByRole('heading', { level: 3, name: TITLE })
+    expect(heading.closest('section')!.textContent).toContain(DESC)
+    expect(screen.getByRole('heading', { level: 2, name: '원장님별' })).toBeTruthy()
     expect(tokens(heading.closest('section')!).filter((t) => t.includes('basis-'))).toEqual([])
   })
 
-  it('AC-2706.1·AC-4414.4: h2 "원장님별" + 옆 설명 "원장님마다 환자·신환·내원·매출"이고 칸 폭은 놓는 쪽이 준다', () => {
+  it('AC-9103.2·AC-2706.1·AC-4414.4: h2 "원장님별 환자·매출" + 옆 설명 "원장님마다 환자·신환·내원·매출"이고 칸 폭은 놓는 쪽이 준다', () => {
     draw(ready())
+    expect(section().querySelector('h2')!.textContent).toBe(TITLE)
+    expect(screen.queryByRole('heading', { name: '원장님별' })).toBeNull()
     expect(screen.getByText(DESC)).toBeTruthy()
     expect(screen.queryByText(/최근 30일/)).toBeNull()
     expect(section().className.split(' ')).toContain('col-span-12')
@@ -232,7 +239,12 @@ describe('AC-2706.4·AC-4414.4 원장님별 칸', () => {
     expect(screen.queryByText(/확인 필요한 날\(환불 등\)/)).toBeNull()
   })
 
-  it('AC-2707.2: [표 복사]는 formatDoctors(병원 이름, 기간 글자, 표) 글이고 복사되면 "복사했어요"다', async () => {
+  it('AC-9103.2·AC-2706.4: 표 이름(caption)은 지금 그대로 "원장님별 환자·신환·매출"이다', () => {
+    draw(ready())
+    expect(table().querySelector('caption')!.textContent).toBe('원장님별 환자·신환·매출')
+  })
+
+  it('AC-9103.2·AC-2707.2: [표 복사]는 formatDoctors(병원 이름, 기간 글자, 표) 글(지금 그대로)이고 복사되면 "복사했어요"다', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     draw(ready())
@@ -243,7 +255,7 @@ describe('AC-2706.4·AC-4414.4 원장님별 칸', () => {
     expect(screen.getAllByText('복사했어요').length).toBeGreaterThan(0)
   })
 
-  it('AC-2705.5·AC-4414.4: 원장님이 한 분이면 표·카드·[표 복사]·아래 글 대신 한 줄 안내이고 옆 글은 같다', () => {
+  it('AC-9103.5·AC-2705.5·AC-4414.4: 원장님이 한 분이면 표·카드·[표 복사]·아래 글 대신 한 줄 안내(지금 글 그대로)이고 옆 글은 같다', () => {
     draw(ready({ kind: 'single' }))
     expect(screen.getByText('원장님이 한 분이라 나누어 볼 것이 없어요.')).toBeTruthy()
     expect(screen.getByText(DESC)).toBeTruthy()
@@ -299,31 +311,60 @@ describe('AC-4004.2 ⑧·AC-4005.1: 원장님별 표 아래 줄과 접는 설명
   })
 })
 
-describe('AC-2706.5·AC-2706.6 숫자가 없을 때', () => {
-  it.each<[string, BitSectionsShown, string]>([
-    ['이 기기에서 불러오지 않음', null, '비트 PC에서 불러오면 보여요 · 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'],
-    ['불러온 범위 밖(none)', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요 · 이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.'],
+// ── stats-tabs: 숫자가 없을 때 빈 자리 상자 (REQ-9104 AC-9104.2·AC-9104.3, REQ-9110 AC-9110.1) ──
+const box = () => section().querySelector<HTMLElement>('[data-bit-empty]')
+const boxTexts = () => [...box()!.querySelectorAll('p')].map((p) => p.textContent)
+const drawWithLoad = (view: BitSectionsShown, onLoad = vi.fn()) => {
+  render(
+    <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+      <DoctorsSection view={view} range={R30} hospitalName={HOSPITAL} className="col-span-12" />
+    </BitLoadContext.Provider>,
+  )
+  return onLoad
+}
+const NO_VISITS_VIEW = ready(TABLE, { ...MIX, total: { people: 0, visits: 0 } })
+
+describe('AC-9104.2·AC-9104.3·AC-9110.1 숫자가 없을 때 — 빈 자리 상자', () => {
+  it.each<[string, BitSectionsShown, string[]]>([
+    ['이 기기에서 불러오지 않음(null)', null, ['비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.']],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }, ['이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.']],
     [
       '옛 도우미(old-helper)',
       { kind: 'old-helper' },
-      '도우미를 업데이트하면 보여요 · 새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
+      ['도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.'],
     ],
-  ])('AC-2706.5: %s → 제목만 두고 안내 한 줄이다', (_name, view, text) => {
+    ['접수 없음(매출만 있어도)', NO_VISITS_VIEW, ['자료 없음', '이 기간에 불러온 접수가 없어요.']],
+  ])('AC-9104.2·AC-9104.3: %s → 제목 "원장님별 환자·매출" 아래 빈 자리 상자 하나이고 표가 없다', (_name, view, texts) => {
     draw(view)
-    expect(section().querySelector('p')!.textContent).toBe(text)
+    expect(section().querySelectorAll('[data-bit-empty]')).toHaveLength(1)
+    expect(boxTexts()).toEqual(texts)
     expect(section().textContent).not.toContain('원장님마다')
+    expect(section().textContent).not.toContain('비트에서 불러오기')
     expect(within(section()).queryByRole('table')).toBeNull()
     expect(within(section()).queryByRole('button')).toBeNull()
   })
 
-  it('AC-2706.6: 고른 기간에 접수가 하나도 없으면 "이 기간에 불러온 접수가 없어요."다(매출만 있어도)', () => {
-    draw(ready(TABLE, { ...MIX, total: { people: 0, visits: 0 } }))
-    expect(section().querySelector('p')!.textContent).toBe('자료 없음 · 이 기간에 불러온 접수가 없어요.')
-    expect(within(section()).queryByRole('table')).toBeNull()
+  it.each<[string, BitSectionsShown]>([
+    ['이 기기에서 불러오지 않음(null)', null],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }],
+  ])('AC-9104.2: %s · 문맥 있음 → [이 기간 불러오기]를 누르면 onLoad를 한 번 부른다', (_name, view) => {
+    const onLoad = drawWithLoad(view)
+    fireEvent.click(within(box()!).getByRole('button', { name: '이 기간 불러오기' }))
+    expect(onLoad).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-2706.1·AC-4414.4: 이 기간 답을 기다리는 동안은 제목·설명만이다', () => {
-    draw('waiting')
-    expect(section().textContent).toBe('원장님별원장님마다 환자·신환·내원·매출')
+  it.each<[string, BitSectionsShown]>([
+    ['옛 도우미(old-helper)', { kind: 'old-helper' }],
+    ['접수 없음', NO_VISITS_VIEW],
+  ])('AC-9104.2: %s → 문맥이 있어도 단추가 없다', (_name, view) => {
+    drawWithLoad(view)
+    expect(box()).not.toBeNull()
+    expect(within(section()).queryByRole('button')).toBeNull()
+  })
+
+  it('AC-2706.1·AC-4414.4: 이 기간 답을 기다리는 동안은 제목·설명만이다(상자 없음)', () => {
+    drawWithLoad('waiting')
+    expect(section().textContent).toBe('원장님별 환자·매출원장님마다 환자·신환·내원·매출')
+    expect(box()).toBeNull()
   })
 })
