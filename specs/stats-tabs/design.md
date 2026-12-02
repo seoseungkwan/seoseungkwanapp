@@ -58,7 +58,7 @@ export function StatsTabBar(props: { tabs: readonly TabItem[]; current: string; 
 export function StatsTabPanel(props: { id: string; current: string; children: ReactNode }): JSX.Element
 ```
 - `StatsTabBar` = 높이 0 자리표(원래 위끝) + `nav`(이름 `통계 나눠 보기`, 모양은 지금 `StatsToc` NAV 클래스 그대로) + `role="tablist"`. 탭은 `button role="tab"`, 로빙 tabindex, ← → Home End(돌기), 점 있는 탭은 `title`·숨은 글, 점이 하나라도 있으면 오른쪽 풀이.
-- 고를 때(누름·키) `onSelect` 뒤 AC-9101.6: `y = 자리표.top + scrollY − parseFloat(getComputedStyle(nav).top)`, `scrollY > y`면 `scrollTo({ top: y })`.
+- 고를 때(누름·키) `onSelect` 뒤 AC-9101.6: `y = 자리표.top + scrollY + parseFloat(getComputedStyle(nav).marginTop) − parseFloat(getComputedStyle(nav).top)`, `scrollY > y`면 `scrollTo({ top: y })`. 자리표는 `nav` 위 여백(`mt-5` = 20px, 좁은 화면 `mt-4`) 바깥 위에 있어서 여백을 더한다(시안 `anchor + 20 − 102`).
 - 순수 모듈을 import하지 않는다(타입은 `TabItem` 구조로 맞음).
 - `sections/parts.tsx`: `StatsCard` 제목 h2에 `tabIndex={-1}` + `focus:outline-none`(AC-9102.4). `TOC_SCROLL`은 탭 줄 높이가 띠와 같아(위아래 8 + 36 + 선 1) 그대로다.
 
@@ -103,6 +103,7 @@ export function WorkingLine(props: { job: StatsJob | null; progress: string | nu
 - 연결 안내(`Message` · `ConnectionStopped` · NO_BIT_LINE 새 글)는 `LoadControls.tsx`에 새로 둔다. 지금 `SourcePicker.tsx`는 Phase 3까지 그대로 두어 화면이 깨지지 않게 하고, TASK-12가 `SourcePicker` 부품·옛 글을 지우고 파일 읽기(`readFiles` · `fileCovered` · 타입)만 남긴다.
 - `closeToday`는 화면 상태로 올린다(빈 자리 단추도 같은 값을 쓰려고).
 - 판: `div`(`id` = `aria-controls`), 밖 `mousedown`·Esc로 닫힘, Esc면 단추로 초점. 열었는지는 부품 상태에만.
+- 파일 칸: `<input type="file" multiple hidden accept=".xlsx,.xls,.csv">`(지금 `SourcePicker`와 같은 모양) 하나를 `LoadControls`가 판 **밖**에 늘 그린다. 판이 닫혀 있어도 DOM에 있고(연결 상태와 상관없이, `LoadControls`가 그려지는 동안 늘 하나), 판 안 [파일 고르기]는 그 input의 `click()`만 부른다. 그래서 E2E의 `page.locator('input[type="file"]').setInputFiles(…)`는 판을 열지 않고 그대로 된다. 통계 화면에 `input[type="file"]`는 이것 하나다(의사랑·보는 중은 `LoadControls`가 없다).
 - `PeriodPicker`에 `caption?: boolean`(기본 true). false면 이름 `기간 골라 보기` 글과 그 바깥 `role="group"`을 그리지 않는다(통계만 false, 대시보드 그대로).
 
 ### 6. 칸 부품 바뀜 (Phase 2)
@@ -122,23 +123,29 @@ export function WorkingLine(props: { job: StatsJob | null; progress: string | nu
 | `sections/PeriodSummary.tsx` · `RevenueSummary.tsx` | `onJump?(jump: TabJump): void` → 칸 `go`. HELPER_REST 새 글 | 10 |
 | `sections/AlertsSection.tsx` | 늘 칸(읽는 중 제목만 · `null` → 새 한 줄 + 풀이), `onJump?` 주면 줄이 단추(`alertJump`) | 10 |
 | `sections/HolidaySection.tsx` | 읽는 중 제목만 · `null` → 새 한 줄 | 11 |
-| `sections/ReportSection.tsx` | 보고 문장 BIT_ONLY 안내 → `BitEmpty`(금액 글, 의사랑은 지금 `UisNote`), `MonthlyReportSection` 달 없음 → 새 한 줄 | 11 |
+| `sections/ReportSection.tsx` | 보고 문장 BIT_ONLY 안내 → `BitEmpty`(금액 글, 의사랑은 지금 `UisNote`), `pastView?: boolean`(기본 false) 참이면 그 상자 설명이 AC-9104.2 (마) 글이고 `load={false}`(단추 없음), `MonthlyReportSection` 달 없음 → 새 한 줄 | 11 |
 
 ### 7. 화면 잇기 (Phase 3, TASK-12)
 `StatsScreen.tsx`
 - 상태 더함: `tab: StatsTabId`(처음 `'summary'`, 기억 안 함) · `closeToday`(LoadControls에서 올림) · `loadedAt: string | null`(keep 조각이 올 때 `clockOf(new Date())`) · `innerPick: { name; seq } | null` · `focusSeq`(요약 링크 뒤 제목 초점).
 - `loadable = state === 'ready' && !useReadOnly() && !uis`. `BitLoadContext` 값 = loadable ? `{ onLoad: () => loadFromBit(closeToday, 'view'), busy: job !== null, loading: job === 'bit' }` : null.
 - `jump(j)`: `setTab(j.tab)`, `j.inner`면 `setInnerPick({ name: j.inner, seq: +1 })`, 그린 뒤(effect) `#{CARD_IDS[tab]}` 제목 h2 `focus({ preventScroll: true })` + 카드 `scrollIntoView({ block: 'start' })`.
-- 그리는 차례(AC-9105.10): `PeriodCard`(load = `<WriteOnly>` 안 `LoadControls`·`LoadHints`, 의사랑·보는 중 없음) → 의사랑 올리기 칸 → `WorkingLine` → `LoadRunBox` → `RevenueFailBox` → 오류 카드들 → `IncompleteCard` → `StatusLine`(items = `savedItem` + 비트 의원·보는 중 아님이면 `bitItem`) → 첫 안내 → `StatsTabBar`(tabs = `STATS_TABS` + 주지 않은 카드 빼기, dot = `t.bitDot && showDots(bit, loadable)`) → `{waiting && <StatsWaiting/>}` → `<div hidden={!showSections}><StatsSections … /></div>`.
+- 그리는 차례(AC-9105.10): `PeriodCard`(load = `<WriteOnly>` 안 `LoadControls`·`LoadHints`, 의사랑·보는 중 없음) → 의사랑 올리기 칸 → `WorkingLine` → `LoadRunBox` → `RevenueFailBox` → 오류 카드들 → `IncompleteCard` → `StatusLine`(items = `savedItem` + 비트 의원·보는 중 아님이면 `bitItem`) → 첫 안내 → `StatsTabBar`(`showSections || waiting`일 때만. tabs = `STATS_TABS` + 주지 않은 카드 빼기, dot = `t.bitDot && showDots(bit, loadable)`) → `{waiting && <StatsWaiting tab={tab} range={range} lastDay={lastDay} />}` → `<div hidden={!showSections}><StatsSections … /></div>`.
 - 지우는 것: `SourcePicker` 부품 쓰기 · `SourceSummary`·`sourceLine`·`coverClause` · 빠른 단추·`RangeText`(→ PeriodCard) · `StatsToc` 쓰기.
 
 `sections/StatsSections.tsx`
-- props 더함: `tab: StatsTabId` · `onJump(j: TabJump): void`. 카드들을 `StatsTabPanel`로 탭마다 감싼다(차례·내용 AC-9102.1). 카드 id는 `CARD_IDS`(지금 `TOC_LINKS` id와 같음 + `stats-doctors`).
+- props 더함: `tab: StatsTabId` · `onJump(j: TabJump): void` · `loadable: boolean`(이 기기에서 불러올 수 있음, StatsScreen의 `loadable` 그대로). 카드들을 `StatsTabPanel`로 탭마다 감싼다(차례·내용 AC-9102.1). 카드 id는 `CARD_IDS`(지금 `TOC_LINKS` id와 같음 + `stats-doctors`).
 - 요약: `AlertsSection`을 늘(넓은 하루를 주면) 첫 카드로, `onJump` 넘김. `alertsShown`·`SectionAnchor`/`NoAnchor` 갈래는 없앤다.
 - 진료 운영: `DoctorsSection`·`DoctorRxSection`을 빼고 옆 글 `언제 붐비는지`. 의사랑 줄은 두 칸.
 - 원장님별 카드: `doctorsTab(bitShown)` → note면 `BitEmpty`, waiting이면 비움, single이면 한 줄, ready면 `DoctorsSection` → `SunapDoctors` → `DoctorRxSection(onEditGroups = () => onJump({ tab: 'rx', inner: '묶음별 추세' }))`. 의사랑이면 `UisNoteSection title="원장님별"`(옆 글 없음).
 - 예약·전환: `SunapSection onDoctors={() => onJump({ tab: 'doctors' })}`.
 - 처방 탭 점: `RxSection` 탭 `처방별 신환·재진`·`몇 번까지 받나`에 `dot = showDots(bit, loadable)`(loadable은 props로 받음).
+- 보고: `ReportSection pastView={loadable && planLoad(today, input.range, 'view').past}`(AC-9104.2 (마), `today = todayOf(input.range)`).
+- 기다리는 자리를 탭마다로 바꾼다:
+  ```tsx
+  export function StatsWaiting({ tab, range, lastDay }: { tab: StatsTabId; range: StatsRange; lastDay: string }): JSX.Element
+  ```
+  탭마다 AC-9101.8 카드(제목 · 옆 글 · `WaitingLine`)만 `STACK`으로 그린다. 카드에 id·`role="tabpanel"`이 없다. 병원 정보·`uis`를 받지 않는다(보고 카드는 `reportTitle()` 기본 호칭, 옆 글은 비트 의원 글).
 - `SourcePicker.tsx`는 파일 읽기만 남기고, `StatsToc.tsx`는 그대로 둔다(관리자 비교 시험이 `TOC_LINKS`를 쓴다. 통계 화면은 더 쓰지 않음).
 
 ## 데이터 흐름
@@ -160,6 +167,14 @@ StatsScreen ─ useStatsData(choice) ─▶ input · covered · latest · saved 
 - **`SourcePicker`는 Phase 3에서 정리**: Phase 1·2 동안 화면이 깨지지 않게 새 부품(`LoadControls`)을 따로 만들고 옛것은 잇는 TASK가 지운다.
 - **`StatsToc`는 남김**: 관리자 비교 시험(`CompareStats.test.tsx` AC-8016.4)이 `TOC_LINKS`를 카드 목록으로 쓴다. 원장님별을 그 목록에 넣으면 비교 화면이 바뀌므로 새 목록(`STATS_TABS`)을 따로 둔다.
 - **작업 세 단계**: 빈 자리 부품을 쓰는 칸이 여럿이라 한 단계로 나누면 파일이 겹치거나 부품이 없는 채로 일해야 한다. 1단계 = 서로 모르는 새 부품·순수 규칙, 2단계 = 칸 파일(서로 겹치지 않음), 3단계 = 화면 잇기.
+
+## 기본값 (명세 검토에서 정함)
+1. **알림 줄 단추 이름의 `{알림 글}`** = `alert.text` 그대로(줄에 보이는 이름 + 뒷글). 기간 글 `alert.range`는 넣지 않는다. 시안의 `신환 이번 주 38명, 환자 탭에서 보기`는 줄인 예시였고, 실제 이름은 `신환 · 이번 주 38명, 지난 4주 평균 30명보다 27% 많아요, 환자 탭에서 보기` 모양이다(AC-9107.3).
+2. **지난 기간을 볼 때 보고 문장 상자**: 지난 기간 계획으로 불러오면 보고 문장 숫자를 바꾸지 않으므로(stats-view-load AC-8902.2) 단추를 두면 눌러도 상자가 그대로 남는다. 그래서 그때(이 기기에서 불러올 수 있고 `planLoad(today, range, 'view').past`)는 단추 없이 설명만 바꾼다(AC-9104.2 (마)). 다른 불러오기(최근 기간으로 따로 읽기)는 만들지 않는다. 다른 빈 자리 상자는 지난 기간에도 단추가 있다(그 칸 숫자는 지난 기간 계획으로도 채워진다).
+3. **기다리는 자리**: 고른 탭의 카드만, 그 탭이 다 그려졌을 때의 카드 제목으로 그린다(AC-9101.8). 요약은 넷(평소와 다른 것 · 환자 요약 · 매출 요약 · 이번 달 목표)을 늘 그린다(받은 카드가 없을 수 있는 시험 화면도 기다리는 동안은 넷).
+4. **파일 칸**: 숨은 `input[type="file"]`은 판이 닫혀도 DOM에 있다(§5).
+5. **탭 줄 붙는 자리 식**: `nav` 위 여백을 더한다(§2, 시안 `anchor + 20 − 102`).
+- 시안에 없는 새 화면 글은 AC-9104.2 (마) 한 줄 `지난 기간을 볼 때는 불러와도 보고 문장이 바뀌지 않아요. 최근 기간을 골라 불러오면 보여요.`뿐이다.
 
 ## 위험 / 미해결 질문
 - `StatsScreen.test.tsx`(3,400줄대)·`viewMode.test.tsx`·`UisStats.test.tsx`·`uisarang/placement.test.tsx`의 띠·[불러오기 설정]·[비트에서 불러오기] 시험을 새 모양으로 옮겨야 한다(TASK-12). 뜻은 지키고 찾는 이름만 바꾼다.
