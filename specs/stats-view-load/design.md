@@ -1,51 +1,53 @@
-# 설계: 통계 '지금 보는 기간' — 오래된 기간은 그 앞뒤만 읽기 (stats-view-load)
+# 설계: 통계 '지금 보는 기간' — 오래된 기간·걸친 기간은 그 앞뒤만 읽기 (stats-view-load)
 
-> 바탕: `specs/stats-load-range/design.md`. 순수 모듈 `loadPlan.ts`의 계획만 좁히고, 화면은 두 줄만 바뀐다. 저장 모양·Worker·도우미·서버는 그대로다.
+> 바탕: `specs/stats-load-range/design.md`. 순수 모듈 `loadPlan.ts`의 계획만 좁히고, 화면은 세 곳만 바뀐다. 저장 모양·Worker·도우미·서버는 그대로다.
 
 ## 1. `src/components/stats/loadPlan.ts`
 ```ts
 export type LoadPlan = { span: LoadSpan; whole: DateRange; parts: LoadPart[]; keepAt: number; past: boolean }
 
+const PAST_PART_MONTHS = 21 // 지난 기간 조각. read = 31 + 21달(641일 이하) + 석 달(92일 이하) ≤ 764일
+const WATCH_MONTHS = 3      // dropoff가 지켜보는 석 달(partSave watched와 같다)
+
 export function planLoad(today, range, span): LoadPlan {
-  // 지금 계획을 먼저 만들고
-  const whole = { from: first === null ? range.load.from : earlier(range.load.from, first), to: today }
-  const parts = partsOf(whole, today)
-  // 'view' · 조각 둘 이상 · current.to < parts[0].save.from 이면 지난 기간 계획
-  if (span === 'view' && parts.length > 1 && compareYmd(range.current.to, parts[0].save.from) < 0) return pastPlan(today, range)
-  return { span, whole, parts, keepAt: keepIndex(today, range, parts), past: false }
+  const normal = normalPlan(today, range, span)            // 지금 규칙 그대로(past: false)
+  return span === 'view' && isPastView(today, range, normal) ? pastPlan(today, range) : normal
 }
+
+// AC-8901.1: 조각 둘 이상 · current.to 달 말일 < 오늘 · (가) current.to < parts[0].save.from 또는 (나) keepAt read가 지금 보는 범위를 못 담음
+function isPastView(today, range, normal): boolean
 
 function pastPlan(today, range): LoadPlan {
   const whole = { from: range.load.from, to: lastOf(monthOf(range.current.to)) }
-  const readTo = earlier(addDays(whole.to, NEIGHBOR_DAYS), today)
-  const parts = diffDays(whole.from, readTo) + 1 <= MAX_READ_DAYS ? [{ save: whole, read: { from: whole.from, to: readTo } }] : splitParts(whole, readTo)
+  const readEnd = (saveTo: string) => earlier(lastOf(addMonths(monthOf(saveTo), WATCH_MONTHS)), today)
+  const single = diffDays(whole.from, readEnd(whole.to)) + 1 <= MAX_READ_DAYS
+  const parts = single ? [{ save: whole, read: { from: whole.from, to: readEnd(whole.to) } }] : pastParts(whole, readEnd)
   return { span: 'view', whole, parts, keepAt: keepIndex(today, range, parts), past: true }
 }
-
-function splitParts(whole: DateRange, newestReadTo = whole.to): LoadPart[]   // 가장 새 조각 read 끝만 newestReadTo, 나머지 그대로
-export function savedEnd(plan: LoadPlan, today: string, closeToday: boolean): string   // past면 whole.to, 아니면 lastDayOf(today, closeToday)
-export function doneText(plan, savedTo)   // past면 둘째 줄 `이제 위쪽 기간 고르기에서 ${monthsLabel(plan.whole)}을 볼 수 있어요.`
+// pastParts: whole 끝 달부터 21달씩 새것부터. read 첫날 = 가장 옛 조각이면 save 첫날, 아니면 save 첫날 − NEIGHBOR_DAYS(31)
 ```
-- 읽는 끝 31일: 지금 옛 조각과 같은 이웃 여유다. 지금 보는 기간의 끝 근처 날도 30일 창(신환 재방문 뒤 30일)을 다 담는다
-- save 끝은 늘 달 말일이다(달 줄은 달마다 덮어쓰므로 반쪽 달로 덮지 않는다, stats-load-range 규칙 그대로)
-- `loadHint`·`timeText`·`stoppedText`·`progressText`·`partSave`는 바뀌지 않는다(whole·parts를 그대로 쓴다)
-- `monthsLabel(whole)`은 늘 '월'로 끝나 조사는 '을'이다
+- read 끝 = save 끝 달 + 석 달 말일: `partSave`의 `watched`(그 달 + 석 달 말일 ≤ read 끝)가 save 안의 모든 달에 맞아 dropoff가 남는다. 30일 창(after30·once)도 다 담는다
+- `splitParts`·`keepIndex`·`partSave`·`loadHint`·`timeText`·`stoppedText`·`progressText`·`doneText`는 바뀌지 않는다(whole·parts를 그대로 쓴다)
 
 ## 2. `src/components/stats/StatsScreen.tsx`
 - `readParts`: `if (i === 0 && !plan.past) setReport(...)` — 지난 기간 계획은 보고 문장을 건드리지 않는다
-- `loadFromBit`: `readParts(plan, 0, closeToday, savedEnd(plan, today, closeToday))`. 매출은 지금처럼 `syncRevenue(plan.whole, closeToday)`(좁힌 whole)
-- `closeToday`는 지금처럼 첫 조각에 간다. 지난 기간 계획의 read 끝은 오늘보다 앞이라 Worker의 끝난 마지막 날(`earlier(to, …)`)이 read 끝이 되어 값에 영향이 없다
+- `readParts` 끝: `setRun({ plan, … })`는 `!plan.past || 멈춤`일 때만(지난 기간 계획은 끝난 상자를 그리지 않는다. 멈춤 상자는 그대로)
+- 확인 필요 상자: `Incomplete`(bit)에 `past: boolean`을 싣고(`setIncomplete({ kind: 'bit', checks, past: plan.past })`) `IncompleteCard`가 past면 `처방별 신환·재진은 방금 불러온 숫자예요.`, 아니면 지금 글
+- 매출은 지금처럼 `syncRevenue(plan.whole, closeToday)`(좁힌 whole). `closeToday`는 첫 조각에 가지만 지난 기간 read 끝은 오늘보다 앞이라(오늘에 잘린 경우 빼고) Worker의 끝난 마지막 날이 read 끝이 되어 값에 영향이 없다
 
 ## 3. 결정과 맞바꿈
-- **조건을 '나눠 읽기 + 가장 새 조각 밖'으로 좁힘**: 800일 이하로 오늘까지 한 번에 읽히는 기간(예: 2024년 12월을 2026년 12월에 봄)은 오늘까지 읽어야 after30이 숫자로 남는다. 가장 새 조각과 겹치는 기간도 그 부분 after30이 숫자다. 그래서 그런 경우는 지금 그대로 둔다 → 사용자에게 말한 "잃는 숫자 없음"이 그대로 맞다
-- **dropoff**: 좁힌 read는 save 끝 뒤 31일만 더 읽어 마지막 두세 달의 dropoff(석 달 지켜본 값)가 빠진다. 지금 '전체 기간' 나눠 읽기의 옛 조각도 같다(stats-load-range 기본값). 관리자 비교 숫자뿐이고 자동 올리기가 다시 채운다
+- **(가) 오래된 기간**: 지금 계획에서도 그 기간의 모든 달은 옛 조각이라 after30이 null이다 → 좁혀도 잃는 after30이 없다. dropoff는 read 끝을 석 달 뒤로 두어 지금 계획보다 더 남는다(지금 계획은 조각 경계 앞 두 달을 잃는다)
+- **(나) 걸친 기간**: 지금 계획은 어느 조각도 그 기간을 다 담지 못해 비트 전용 칸(원장님별·환자 구성·시간대·원장님별 진료)이 다 읽어도 안 보인다. 좁히면 보인다. 대신 그 기간 가운데 가장 새 조각 첫날 뒤 달의 after30이 null로 저장된다(지금 계획이면 숫자). 그 달들은 최근 24달이라 자동 올리기를 켠 의원은 자동으로, 아니면 '최근 2년' 불러오기로 다시 숫자가 된다 → 사용자에게 알린다
+- **21달 조각**: 24달이면 read가 31 + 731 + 92 = 854일로 800일을 넘는다
+- **끝난 상자 없음**: 지난 기간 계획의 끝난 상자 글('…부터 어느 달·해든 볼 수 있어요')이 사실과 달라지고 새 글을 만들지 않으려고, 조각 하나일 때처럼 그리지 않는다
 - **보고 문장**: 보고 숫자는 read 끝날 기준이라 지난 기간 읽기에서는 쓰지 않는다
 
 ## 4. 위험
-- 전에 오늘까지 한 번에 읽어 after30을 숫자로 저장한 달을 이 읽기가 null로 덮을 수 있다. 그런 달은 지금 계획으로도 옛 조각이라 null로 덮인다(stats-load-range 기본값 169줄과 같은 결정)
+- (나)의 after30 null 덮기(3절). 오래된 달은 지금도 같은 결정(stats-load-range design 169줄)
+- 조건이 셋이라 헷갈릴 수 있다 → 시험이 예마다(가·나·지금 그대로) 묶는다
 
 ## 5. 문서 줄
 - 없음
 
 ## 6. 기본값
-- 새 화면 글은 AC-8902.3 둘째 줄 하나뿐이다(조각 둘 이상인 지난 기간 읽기 — 5년 직접 날짜 같은 긴 기간에서만 보인다). 시안은 따로 만들지 않고 지금 끝난 상자(docs/mockups/stats-load-range #result) 모양 그대로 글만 바꾼다
+- 새 화면 글은 AC-8902.3 한 줄(지금 글에서 '과 보고 문장'을 뺀 것)뿐이다. 사용자 "시안 없이 진행"(2026-12-02)
