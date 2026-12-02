@@ -255,6 +255,50 @@ describe('AC-4411.3: 큰 카드 StatsCard', () => {
     expect(section.textContent).toBe('가짜 카드카드 내용')
   })
 
+  it('AC-9102.4: 카드 제목 h2는 tabindex="-1"이라 코드로 초점을 받을 수 있고(Tab 차례에는 들지 않음) 초점 고리를 그리지 않는다(focus:outline-none)', () => {
+    render(
+      <>
+        <button type="button">앞 단추</button>
+        <StatsCard id="stats-fake" title="가짜 카드" desc="가짜 카드 글">
+          <p>카드 내용</p>
+        </StatsCard>
+      </>,
+    )
+    const h2 = screen.getByRole('heading', { level: 2, name: '가짜 카드' })
+    expect(h2.getAttribute('tabindex')).toBe('-1')
+    expect(h2.tabIndex).toBe(-1)
+    expect(classesOf(h2)).toContain('focus:outline-none')
+    expect(classesOf(h2).filter((t) => t.startsWith('focus:') || t.startsWith('focus-visible:'))).toEqual(['focus:outline-none'])
+    h2.focus()
+    expect(document.activeElement).toBe(h2)
+    // Tab 차례(tabindex ≥ 0 또는 기본 초점 요소)에는 앞 단추뿐이다
+    const tabbable = [...document.body.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter((el) => el.tabIndex >= 0)
+    expect(tabbable.map((el) => el.textContent)).toEqual(['앞 단추'])
+  })
+
+  it('AC-9102.4: id를 주지 않은 카드(기다리는 자리)도 제목 h2 모양이 같다(tabindex="-1" · focus:outline-none)', () => {
+    render(
+      <StatsCard title="가짜 카드">
+        <p>카드 내용</p>
+      </StatsCard>,
+    )
+    const h2 = screen.getByRole('heading', { level: 2, name: '가짜 카드' })
+    expect(h2.getAttribute('tabindex')).toBe('-1')
+    expect(classesOf(h2)).toContain('focus:outline-none')
+  })
+
+  it('AC-9102.4: 카드(id 있음)는 탭 줄에 가리지 않는 scroll-margin(지금 TOC_SCROLL 값 그대로)을 가진다 — 탭 줄 높이가 띠와 같다(위아래 8 + 탭 36 + 선 1 = 53px → 102 + 53 + 9 = 164px)', () => {
+    render(
+      <StatsCard id="stats-doctors" title="가짜 카드">
+        <p>카드 내용</p>
+      </StatsCard>,
+    )
+    const section = document.getElementById('stats-doctors')!
+    expect(classesOf(section)).toEqual(expect.arrayContaining(tocTokens()))
+    expect(tocTokens()).toEqual(['scroll-mt-41', 'max-md:scroll-mt-40', 'group-has-[[data-view-band]]/app:scroll-mt-52.25'])
+    expect(41 * 4).toBe(102 + (8 + 36 + 8 + 1) + 9)
+  })
+
   it('AC-4411.3: 카드는 네 변 테두리 상자가 아니다 — 안에 테두리 칸이 있어도 상자 안 상자가 없다', () => {
     const { container } = render(
       <StatsCard title="가짜 카드">

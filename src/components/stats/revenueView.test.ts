@@ -825,14 +825,17 @@ describe('AC-4105.5 치료별 매출', () => {
     expect(failed).toMatchObject({ state: 'read-failed', lead: null, rows: [], notice: null, lines: ['처방별 추세 묶음을 읽지 못했어요'] })
   })
 
-  it('AC-4105.5 셀 날이 하나도 없으면 `자료 없음 · 새 도우미로 …` 한 줄, 도우미 예전 판 표시면 두 줄이다', () => {
+  // stats-tabs AC-9110.1: 글 안 단추 이름은 [이 기간 불러오기](나머지 글자 그대로)
+  it('AC-4105.5·AC-9110.1 셀 날이 하나도 없으면 `자료 없음 · 새 도우미로 [이 기간 불러오기]를 …` 한 줄, 도우미 예전 판 표시면 두 줄이다', () => {
+    const treatNone = '자료 없음 · 새 도우미로 [이 기간 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'
     const days = mockupDays().map((row) => ({ ...row, dayCodes: false }))
     const none = ready(inputOf({ days, groups })).treatments
-    expect(none).toMatchObject({ state: 'none', lead: null, rows: [], notice: null, lines: ['자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'] })
+    expect(none).toMatchObject({ state: 'none', lead: null, rows: [], notice: null, lines: [treatNone] })
     expect(ready(inputOf({ days, groups, noDayCodes: true })).treatments.lines).toEqual([
-      '자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.',
+      treatNone,
       '치료별 매출은 날마다 나눠 저장한 날부터 볼 수 있어요. 지금 도우미는 달 합계만 읽어요.',
     ])
+    expect(none.lines.join('')).not.toContain('[비트에서 불러오기]')
   })
 
   it('AC-4105.5 금액·건수가 모두 0인 묶음만 있으면 셀 줄이 없어 `자료 없음` 줄이다', () => {
@@ -846,7 +849,7 @@ describe('AC-4105.5 치료별 매출', () => {
 const TREND_HOW = [
   '매출은 수납한 날(회계일)의 총진료비예요. 총진료비 = 공단부담 + 본인부담 + 비급여 + 기타이고, 그날 정상 수납한 것과 미수금으로 들어온 것을 더해요.',
   '환불·변경수납·예치금이 있거나 수납 연결이 겹친 날도 다른 날과 같은 기준으로 매출에 넣어요. 도우미 0.13.0 전에 불러온 그런 날은 그날 수납한 줄의 총진료비(원장님별 표와 같은 기준, 환불은 빼기)를 넣고, 급여·비급여·기타로는 나누지 못해요.',
-  '막대 칸은 환자 수 추이와 같아요: 최근 7일·30일·90일은 하루씩, 최근 12개월은 한 달씩, 기간 골라 보기는 고른 단위(일별·주별·월별)예요.',
+  '막대 칸은 환자 수 추이와 같아요: 최근 7일·30일·90일은 하루씩, 최근 12개월은 한 달씩, [일별]·[주별]·[월별]로 고르면 고른 단위예요.',
 ]
 const perVisitHowOf = (honorific: string) => [
   `매출을 그 기간의 접수 건수로 나눠요. 같은 분이 다섯 번 오면 다섯 건으로 세요. ${honorific} 보고 문장의 건당진료비와 같은 식이고, 원 아래는 버려요.`,
@@ -863,7 +866,7 @@ describe('AC-4105.1·AC-6905.3 탭 설명 넷 · 매출 추이 첫 줄 · 건당
     ])
   })
 
-  it('AC-6905.1·AC-6905.3 매출 추이 첫 줄(꼬리표 없음)과 [어떻게 세나요?] 세 문단', () => {
+  it('AC-6905.1·AC-6905.3·AC-9110.3 매출 추이 첫 줄(꼬리표 없음)과 [어떻게 세나요?] 세 문단(셋째 문단은 없어진 기간 골라 보기 대신 [일별]·[주별]·[월별])', () => {
     const { trend } = ready(inputOf())
     expect(trend.lead).toEqual({ text: '이 기간 매출', amount: '1억 3,759만 원', rest: '· 지난 30일 1억 3,200만 원' })
     expect(trend.how).toEqual(TREND_HOW)

@@ -511,12 +511,12 @@ export function listExcelSheet(pick: ListExcelPick, lib: SheetLib): ExcelLib.Cel
   }
 }
 
-// ── 리비짓 양식 파일 줄(AC-9606.2) ───────────────────────
+// ── 리비짓 양식 파일 줄(AC-9606.2 · spec revisit-day AC-8605.1·8605.2) ───────────────────────
 
 export const REVISIT_ROWS_MAX = 1000
 export const REVISIT_CELL_MAX = 100
 
-/** 화면이 보낸 줄: 1~1,000줄, 줄마다 10칸 글(REVISIT_COLUMNS 차례), 칸은 100자까지. 하나라도 틀리면 null(파일을 만들지 않는다) */
+/** 화면이 보낸 줄: 1~1,000줄, 줄마다 7칸 글(REVISIT_COLUMNS 차례: 환자명~담당자), 칸은 100자까지. 하나라도 틀리면 null(파일을 만들지 않는다) */
 export function readRevisitRows(x: unknown): string[][] | null {
   if (!Array.isArray(x) || x.length === 0 || x.length > REVISIT_ROWS_MAX) return null
   const rows: unknown[] = x

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
 import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import type { StatsPick } from '@/components/stats/periodPick'
+import { SUMMARY_JUMPS, type StatsTabId } from '@/components/stats/tabs/statsTabs'
 import { rangeOf, statsRange, type StatsInput, type StatsPeriod } from '@/components/stats/view'
 import { nestedBoxes } from '@/testing/boxes'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
@@ -76,11 +77,18 @@ const GROUPS: StatsRxGroupsView = {
 
 afterEach(cleanup)
 
+// 통계 탭(stats-tabs TASK-12): StatsSections는 고른 탭 하나만 보이고 나머지 탭 패널은 hidden이다(role로 찾지 못한다).
+// 이 파일은 불러오기를 하지 않는 기기로 그린다
+const TABS = { onJump: () => undefined, loadable: false } as const
+const TAB_IDS: readonly StatsTabId[] = ['summary', 'patients', 'revenue', 'sunap', 'calendar', 'rx', 'ops', 'doctors', 'report']
+// 카드 id(stats-*) 자리만 센다(탭 패널 id stats-panel-*는 빼고 센다)
+const cardIds = (root: ParentNode) => [...root.querySelectorAll('[id^="stats-"]')].filter((el) => !el.id.startsWith('stats-panel-'))
+
 const cellText = (name: string) => screen.getByText(name).closest('.grid-cols-4 > div')!.textContent
 
 describe('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 섹션 차례', () => {
   // first90 AC-4411.1: 요약 자리 → 큰 카드(환자 · 매출 · 처방 · 진료 운영 · 보고). 처방 세 칸은 처방 카드 + 탭 셋이다(stats-pc-ux AC-4003.1).
-  // 카드 안 작은 칸(h3) 이름은 각 칸 시험이 본다. 매출 카드는 revenue를, 비트 칸은 bit를 줄 때만 있다
+  // 카드 안 작은 칸(h3) 이름은 각 칸 시험이 본다. 매출 카드는 revenue를, 비트 칸·원장님별 카드(stats-tabs AC-9102.2)는 bit를 줄 때만 있다
   const PLACES = [
     ['stats-summary', '환자 요약'],
     ['stats-patients', '환자'],
@@ -88,15 +96,26 @@ describe('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 섹션 차례', (
     ['stats-ops', '진료 운영'],
     ['stats-report', '원장님 보고 문장'],
   ]
+  // bit를 주면(null 포함) 진료 운영 탭 다음에 원장님별 탭 카드가 있다(stats-tabs AC-9102.1·9103.1)
+  const WITH_BIT = [...PLACES.slice(0, 4), ['stats-doctors', '원장님별'], PLACES[4]]
   const titleOf = (el: Element) => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent ?? null
   const places = () => [...document.querySelectorAll('section[id^="stats-"]')].map((el) => [el.id, titleOf(el)])
-  const draw = (saved: boolean) =>
+  const draw = (saved: boolean, tab: StatsTabId = 'summary') =>
     render(
-      <StatsSections input={inputOf(saved ? [day('2026-11-02', 10)] : [], saved ? WHOLE : [])} saved={saved} split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} />,
+      <StatsSections
+        input={inputOf(saved ? [day('2026-11-02', 10)] : [], saved ? WHOLE : [])}
+        saved={saved}
+        split={null}
+        hospitalName="튼튼의원"
+        report={null}
+        groups={GROUPS}
+        tab={tab}
+        {...TABS}
+      />,
     )
 
   it('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 요약 → 카드 넷이 승인본 차례다. 처방 추세 · 처방별 추세 · 처방별 신환·재진 · 처방 골라 보기는 제목이 아니다', () => {
-    draw(true)
+    draw(true, 'rx')
     expect(places()).toEqual(PLACES)
     expect(screen.queryByRole('heading', { name: '처방 추세' })).toBeNull()
     for (const name of ['처방별 추세', '처방별 신환·재진', '처방 골라 보기']) expect(screen.queryByRole('heading', { name, hidden: true }), name).toBeNull()
@@ -118,23 +137,23 @@ describe('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 섹션 차례', (
   })
 
   it('AC-1201.1·AC-3708.7·AC-4411.3: 처방 카드 머리 줄에 승인본 옆 글이 있고 [묶음 고치기]는 처방 카드 안에 있다(group-exclude AC-3708.7 글자)', () => {
-    draw(true)
+    draw(true, 'rx')
     const rx = document.getElementById('stats-rx')!
     const head = document.getElementById(rx.getAttribute('aria-labelledby')!)!.parentElement!
     expect(within(head).getAllByText('만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건').length).toBeGreaterThan(0)
     expect(within(rx).getByRole('button', { name: '묶음 고치기' })).toBeTruthy()
   })
 
-  it('AC-4002.6·AC-4411.2: 바로가기 자리 section마다 id와 띠에 가리지 않는 scroll-margin이 있고, 안쪽(탭 안 칸 포함)에는 id가 없다', () => {
+  it('AC-4002.6·AC-4411.2·AC-9102.4: 탭 첫 카드 section마다 id와 탭 줄에 가리지 않는 scroll-margin이 있고, 안쪽(탭 안 칸 포함)에는 id가 없다', () => {
     const { container } = render(
-      <StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} />,
+      <StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} tab="summary" {...TABS} />,
     )
-    expect(places()).toEqual(PLACES)
-    for (const [id] of PLACES) {
+    expect(places()).toEqual(WITH_BIT)
+    for (const [id] of WITH_BIT) {
       expect(document.getElementById(id)!.tagName, id).toBe('SECTION')
       expect(document.getElementById(id)!.className.split(' '), id).toEqual(expect.arrayContaining(['scroll-mt-41', 'max-md:scroll-mt-40']))
     }
-    expect(container.querySelectorAll('[id^="stats-"]')).toHaveLength(PLACES.length)
+    expect(cardIds(container)).toHaveLength(WITH_BIT.length)
     // 탭 안 칸(묶음별 추세 · 처방별 신환·재진 · 처방 골라 보기)은 제목 칸이 아니다(숨은 패널 포함)
     const rx = container.querySelector<HTMLElement>('#stats-rx')!
     const titles = within(rx).queryAllByRole('heading', { hidden: true }).map((h) => h.textContent)
@@ -144,20 +163,23 @@ describe('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 섹션 차례', (
   // stats-revenue: 매출 값(useStatsRevenue 값 + 마지막 끝난 날)을 주면 `매출` 카드가 환자 카드 다음 · 처방 카드 앞에 있고 환자 요약 바로 다음에 매출 요약 카드가 있다(first90 AC-4408.2, 옛 기간 요약 둘째 줄).
   // 주지 않으면 매출 카드가 없다(위 시험)
   const REVENUE_READY = { state: 'ready' as const, days: [], codes: [], monthCodes: [], noDayCodes: false, lastDay: '2026-11-12', onReread: () => undefined }
-  const WITH_REVENUE = [PLACES[0], PLACES[1], ['stats-revenue', '매출'], ...PLACES.slice(2)]
-  const drawWithRevenue = (revenue: Omit<typeof REVENUE_READY, 'state'> & { state: 'reading' | 'ready' | 'read-failed' } = REVENUE_READY) =>
+  const WITH_REVENUE = [WITH_BIT[0], WITH_BIT[1], ['stats-revenue', '매출'], ...WITH_BIT.slice(2)]
+  const drawWithRevenue = (revenue: Omit<typeof REVENUE_READY, 'state'> & { state: 'reading' | 'ready' | 'read-failed' } = REVENUE_READY, tab: StatsTabId = 'summary') =>
     render(
-      <StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} revenue={revenue} />,
+      <StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} revenue={revenue} tab={tab} {...TABS} />,
     )
+  // 매출 카드(매출 탭). 숨은 패널이어도 글은 읽는다
+  const revenueCard = () => document.getElementById('stats-revenue')!
   // 매출 요약(first90 AC-4408.2): 환자 요약 바로 다음 큰 카드(바로가기 자리는 환자 요약과 같은 stats-summary 한 자리)
   const revenueSummary = () => screen.queryByRole('heading', { level: 2, name: '매출 요약' })?.closest('section') ?? null
-  const revenueSummaryCells = () => [...revenueSummary()!.querySelector('.grid')!.children].map((cell) => cell.textContent)
+  // 칸마다 덮는 단추의 갈 곳 글 '매출 탭에서 보기' · '›'(stats-tabs AC-9107.1, 모양은 SummaryCell 시험이 본다)는 빼고 본다
+  const revenueSummaryCells = () => [...revenueSummary()!.querySelector('.grid')!.children].map((cell) => (cell.textContent ?? '').replace('매출 탭에서 보기›', ''))
 
   it('AC-4109.1·AC-4107.1·AC-4411.1: 매출 값을 주면 `매출` 카드가 환자 카드 다음 · 처방 카드 앞(바로가기 자리 id stats-revenue)이다', () => {
     const { container } = drawWithRevenue()
     expect(places()).toEqual(WITH_REVENUE)
     expect(document.getElementById('stats-revenue')!.className.split(' ')).toEqual(expect.arrayContaining(['scroll-mt-41', 'max-md:scroll-mt-40']))
-    expect(container.querySelectorAll('[id^="stats-"]')).toHaveLength(WITH_REVENUE.length)
+    expect(cardIds(container)).toHaveLength(WITH_REVENUE.length)
   })
 
   it('AC-4109.1·AC-4106.3·AC-6904.1·AC-6904.4: 매출 값을 주면 환자 요약 바로 다음에 매출 요약(칸 둘)이 있고, 주지 않으면 매출 카드·매출 요약이 없다', () => {
@@ -165,22 +187,22 @@ describe('AC-513.1·AC-801.1·AC-1201.1·AC-4003.1·AC-4411.1: 섹션 차례', (
     expect(document.getElementById('stats-summary')!.nextElementSibling).toBe(revenueSummary())
     expect(revenueSummary()!.id).toBe('')
     expect(revenueSummaryCells()).toEqual(['총매출–자료 없음', '건당 진료비–자료 없음'])
-    expect(screen.getByRole('heading', { level: 2, name: '매출' }).closest('section')!.textContent).toBe('매출자료 없음 · 불러오면 이 기간의 매출이 하루씩 막대로 그려져요.')
+    expect(revenueCard().textContent).toBe('매출자료 없음 · 불러오면 이 기간의 매출이 하루씩 막대로 그려져요.')
     cleanup()
 
-    render(<StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} />)
-    expect(places()).toEqual(PLACES)
+    render(<StatsSections input={inputOf([day('2026-11-02', 10)], WHOLE)} saved split={null} hospitalName="튼튼의원" report={null} groups={GROUPS} bit={null} tab="summary" {...TABS} />)
+    expect(places()).toEqual(WITH_BIT)
     expect(revenueSummary()).toBeNull()
   })
 
   it('AC-4107.1·AC-4106.3·AC-6904.4: 매출을 읽는 중이면 매출 요약 두 칸과 매출 칸이 `불러오는 중`이고, 읽기 실패면 매출 칸 [다시 읽기]가 매출만 다시 읽는다', () => {
     drawWithRevenue({ ...REVENUE_READY, state: 'reading' })
     expect(revenueSummaryCells()).toEqual(['총매출–불러오는 중', '건당 진료비–불러오는 중'])
-    expect(screen.getByRole('heading', { level: 2, name: '매출' }).closest('section')!.textContent).toBe('매출불러오는 중')
+    expect(revenueCard().textContent).toBe('매출불러오는 중')
     cleanup()
 
     const onReread = vi.fn()
-    drawWithRevenue({ ...REVENUE_READY, state: 'read-failed', onReread })
+    drawWithRevenue({ ...REVENUE_READY, state: 'read-failed', onReread }, 'revenue')
     const section = screen.getByRole('heading', { level: 2, name: '매출' }).closest('section')!
     expect(within(section).getByRole('alert').textContent).toContain('E-STATS-READ-FAILED')
     fireEvent.click(within(section).getByRole('button', { name: '다시 읽기' }))
@@ -257,13 +279,13 @@ describe('AC-513.1·AC-513.2·AC-4403.1·AC-4403.2·AC-4403.3: 환자 요약 숫
     expect(screen.queryByText('비교 기간보다')).toBeNull()
   })
 
-  it('AC-4403.3·AC-6907.1: first90이 없는 날이 있으면 90일초진은 "확인 불가" + 옛 도우미 글(증감 없음), 재진은 "90일초진 포함"이고 아래에 안내 글(굵은 글 `90일초진은 새 도우미(0.7.0)가 있어야 보여요.`)과 "새 도우미 내려받기" 링크가 있다', () => {
+  it('AC-4403.3·AC-6907.1·AC-9110.1: first90이 없는 날이 있으면 90일초진은 "확인 불가" + 옛 도우미 글(증감 없음), 재진은 "90일초진 포함"이고 아래에 안내 글(굵은 글 `90일초진은 새 도우미(0.7.0)가 있어야 보여요.` + [이 기간 불러오기] 글)과 "새 도우미 내려받기" 링크가 있다', () => {
     render(<PeriodSummary input={inputOf(UP, WHOLE)} saved />)
     expect(cellText('90일초진')).toBe('90일초진확인 불가예전 도우미(0.6.0)는 90일초진을 따로 세지 못해요. 지금은 재진에 들어 있어요.')
     expect(cellText('재진')).toBe('재진90일초진 포함108건▲ 10건 (+10.2%) 늘어남')
     const note = screen.getByRole('note')
     expect(note.textContent).toBe(
-      '90일초진은 새 도우미(0.7.0)가 있어야 보여요. 비트 PC 연결 화면에서 새 도우미를 받아 깐 뒤 [비트에서 불러오기]를 다시 누르면 보여요.새 도우미 내려받기',
+      '90일초진은 새 도우미(0.7.0)가 있어야 보여요. 비트 PC 연결 화면에서 새 도우미를 받아 깐 뒤 [이 기간 불러오기]를 다시 누르면 보여요.새 도우미 내려받기',
     )
     expect(within(note).getByText('90일초진은 새 도우미(0.7.0)가 있어야 보여요.').tagName).toBe('STRONG')
     expect(note.textContent).not.toContain('참고 금액')
@@ -345,6 +367,67 @@ describe('AC-513.4: 기간 요약 빈 상태', () => {
     render(<PeriodSummary input={inputOf([day('2026-01-05', 3)], WHOLE)} saved />)
     expect(screen.getByText('자료 없음').parentElement!.textContent).toBe('자료 없음 · 불러온 숫자에 이 기간 자료가 없어요.')
     expect(screen.queryByText('0명')).toBeNull()
+  })
+})
+
+// ── stats-tabs AC-9107.1·9107.2: 환자 요약 칸 넷은 누르면 환자 탭으로 간다. onJump를 줄 때만이다(통계 화면이 잇는다, TASK-12) ──
+describe('AC-9107.1·AC-9107.2·AC-9107.4: 환자 요약 칸 → 환자 탭', () => {
+  const KNOWN = [day90('2026-09-21', 10, 20, 70), day90('2026-11-02', 12, 18, 80)]
+  const UP = [day('2026-09-21', 100), day('2026-11-02', 110)]
+  const GO = '환자 탭에서 보기'
+  const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+  const gridOf = () => screen.getByText('하루 평균 내원').closest('.grid')!
+  const classes = (el: Element) => el.className.split(' ').filter(Boolean)
+
+  it('AC-9107.1: onJump를 주면 칸 넷마다 칸 전체를 덮는 단추(이름 `{칸 이름} {값}{단위}, 환자 탭에서 보기`)와 `›`가 하나씩 있다', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={vi.fn()} />)
+    expect(names()).toEqual([`하루 평균 내원 110건, ${GO}`, `신환 12명, ${GO}`, `90일초진 18건, ${GO}`, `재진 80건, ${GO}`])
+    for (const cell of [...gridOf().children] as HTMLElement[]) {
+      expect(within(cell).getAllByRole('button')).toHaveLength(1)
+      expect(within(cell).getByText('›')).toBeTruthy()
+      expect(within(cell).getByText(GO)).toBeTruthy()
+    }
+  })
+
+  it('AC-9107.2·AC-9107.4: 칸을 누르면 onJump(SUMMARY_JUMPS.patients) = 환자 탭(카드 안 탭 없음)을 한 번씩 부르고, 예약·전환으로 가는 칸은 없다', () => {
+    const onJump = vi.fn()
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={onJump} />)
+    for (const button of screen.getAllByRole('button')) fireEvent.click(button)
+    expect(onJump.mock.calls).toEqual([[SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients], [SUMMARY_JUMPS.patients]])
+    expect(SUMMARY_JUMPS.patients).toEqual({ tab: 'patients' })
+  })
+
+  it('AC-9107.1: 확인 불가 칸은 그 글, 값이 없는 칸은 `–`가 이름의 값 자리다(의사랑 90일초진 포함)', () => {
+    render(<PeriodSummary input={inputOf(UP, WHOLE)} saved onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `90일초진 확인 불가, ${GO}` })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '새 도우미 내려받기' })).toBeTruthy()
+    cleanup()
+    render(<PeriodSummary input={inputOf([day('2026-11-02', 30)], [{ from: '2026-11-02', to: '2026-11-12' }], '12m')} saved onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `한 달 평균 내원 –, ${GO}` })).toBeTruthy()
+    cleanup()
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved uis onJump={vi.fn()} />)
+    expect(screen.getByRole('button', { name: `90일초진 –, ${GO}` })).toBeTruthy()
+  })
+
+  it('AC-9107.1: 칸은 안쪽 여백이 있고 칸 사이 세로 선은 칸 틈에 그려 올린 바탕이 선에 닿지 않는다(시안 .scell)', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved onJump={vi.fn()} />)
+    expect(classes(gridOf())).toEqual(expect.arrayContaining(['grid', 'grid-cols-4', 'gap-x-2']))
+    const cells = ([...gridOf().children] as HTMLElement[]).map(classes)
+    for (const cell of cells) {
+      expect(cell).toEqual(expect.arrayContaining(['px-4', 'pt-2', 'pb-3', 'relative', 'hover:bg-st-canvas']))
+      expect(cell).not.toContain('border-l')
+    }
+    expect(cells[0]).not.toContain('before:bg-st-line')
+    for (const cell of cells.slice(1)) expect(cell).toEqual(expect.arrayContaining(['before:absolute', 'before:inset-y-2', 'before:-left-1.25', 'before:w-px', 'before:bg-st-line']))
+  })
+
+  it('AC-9107.1: onJump를 주지 않으면 단추·`›`가 없고, 저장된 숫자가 없어 칸이 없으면 onJump를 줘도 단추가 없다', () => {
+    render(<PeriodSummary input={inputOf(KNOWN, WHOLE)} saved />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText('›')).toBeNull()
+    cleanup()
+    render(<PeriodSummary input={inputOf([], [])} saved={false} onJump={vi.fn()} />)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 })
 
@@ -473,27 +556,54 @@ describe('AC-513.9: 섹션 소스 규칙', () => {
       loadedAt: '18:42',
       closedToday: false,
     }
-    const { container } = render(
-      <StatsSections input={inputOf([withRx('2026-09-21', 100), withRx('2026-11-02', 110)], WHOLE)} saved split={split} hospitalName="튼튼의원" report={report} groups={GROUPS} />,
+    const sections = (tab: StatsTabId) => (
+      <StatsSections
+        input={inputOf([withRx('2026-09-21', 100), withRx('2026-11-02', 110)], WHOLE)}
+        saved
+        split={split}
+        hospitalName="튼튼의원"
+        report={report}
+        groups={GROUPS}
+        tab={tab}
+        {...TABS}
+      />
     )
+    // 고른 탭 하나만 보이므로(stats-tabs AC-9101.2) 탭을 하나씩 골라 그 탭 안 단추를 누르고 센다. 고른 탭을 바꿔도 펼친 칸은 그대로다
+    const { container, rerender } = render(sections('rx'))
+    const eachTab = (fn: () => void) => {
+      for (const tab of TAB_IDS) {
+        rerender(sections(tab))
+        fn()
+      }
+    }
     // 묶음 줄을 먼저 열어야 그 안의 [숫자로 보기]까지 함께 열린다
     fireEvent.click(screen.getByRole('button', { name: /가짜 묶음/ }))
-    for (const button of screen.getAllByRole('button', { name: '자세히' })) fireEvent.click(button)
+    eachTab(() => {
+      for (const button of screen.queryAllByRole('button', { name: '자세히' })) fireEvent.click(button)
+    })
+    rerender(sections('rx'))
     fireEvent.click(screen.getByRole('button', { name: '숫자로 보기' }))
-    expect(screen.queryByRole('button', { name: '자세히' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '숫자로 보기' })).toBeNull()
-    expect(screen.getAllByRole('button', { name: '접기' })).toHaveLength(4) // 추이 · 재방문율 · 치료별 칸 · 요일별
-    expect(screen.getByRole('list', { name: '첫 재방문까지 날수' })).toBeTruthy()
+    let folds = 0
+    eachTab(() => {
+      expect(screen.queryByRole('button', { name: '자세히' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '숫자로 보기' })).toBeNull()
+      folds += screen.queryAllByRole('button', { name: '접기' }).length
+    })
+    expect(folds).toBe(4) // 추이 · 재방문율 · 치료별 칸 · 요일별
+    expect(screen.getByRole('list', { name: '첫 재방문까지 날수', hidden: true })).toBeTruthy()
+    rerender(sections('rx'))
     expect(screen.getByRole('table', { name: '가짜 묶음 일별 건수' })).toBeTruthy()
     // 처방별 신환·재진은 처방 칸 둘째 탭이다(고르지 않은 패널은 hidden, stats-pc-ux AC-4003.2)
     fireEvent.click(screen.getByRole('tab', { name: '처방별 신환·재진' }))
     expect(screen.getByRole('table', { name: '처방별 신환·재진 (명)' })).toBeTruthy()
     expect(screen.getByText('고생하셨습니다 !!')).toBeTruthy()
-    expect(within(container).getAllByRole('heading', { level: 2 })).toHaveLength(5) // 처방 카드 안 RxSection이 제 h2 '처방'을 더는 그리지 않는다(TASK-8, AC-4413.1)
+    // 처방 카드 안 RxSection이 제 h2 '처방'을 더는 그리지 않는다(TASK-8, AC-4413.1). 숨은 탭 패널의 카드 제목까지 센다
+    expect(within(container).getAllByRole('heading', { level: 2, hidden: true })).toHaveLength(5)
     expect(nestedBoxes(container)).toEqual([])
     fireEvent.click(screen.getByRole('tab', { name: '처방 골라 보기' }))
     expect(nestedBoxes(container)).toEqual([])
     // 보고를 확정할 수 없는 벌의 칸도 본다
+    rerender(sections('report'))
     fireEvent.click(screen.getByRole('button', { name: '어제 일일보고' }))
     expect(screen.getByText('이 기간은 보고를 확정할 수 없어요')).toBeTruthy()
     expect(nestedBoxes(container)).toEqual([])
@@ -586,6 +696,8 @@ describe('AC-6904.1·AC-6904.2·AC-6905.1: 매출 요약·매출 카드에 스�
         groups={GROUPS}
         bit={null}
         revenue={{ state: 'ready', days, codes: [], monthCodes: [], noDayCodes: false, lastDay: '2026-11-12', onReread: () => undefined }}
+        tab="summary"
+        {...TABS}
       />,
     )
   const revenueSummary = () => screen.getByRole('heading', { level: 2, name: '매출 요약' }).closest('section')!
@@ -595,7 +707,7 @@ describe('AC-6904.1·AC-6904.2·AC-6905.1: 매출 요약·매출 카드에 스�
     expect(screen.queryByRole('switch')).toBeNull()
     expect(within(revenueSummary()).getByText('130만')).toBeTruthy()
     expect(within(revenueSummary()).queryByText('참고 포함')).toBeNull()
-    const card = screen.getByRole('heading', { level: 2, name: '매출' }).closest('section')!
+    const card = document.getElementById('stats-revenue')! // 매출 탭 카드(숨은 패널이어도 글은 읽는다)
     expect(revenueSummary().textContent).not.toMatch(/참고 금액|참고 포함|확인 필요/)
     expect(card.textContent).not.toMatch(/참고 금액|참고 포함|확인 필요/)
   })

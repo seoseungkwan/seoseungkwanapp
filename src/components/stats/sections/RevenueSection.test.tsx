@@ -11,6 +11,7 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 import { rangeOf } from '@/components/stats/view'
 import type { BitSectionsView, PeriodValue } from '@/types/stats'
 import { nestedBoxes } from '@/testing/boxes'
+import { BitLoadContext } from './BitEmpty'
 import type { BitSectionsShown } from './PatientMixSection'
 import { SectionAnchor, StatsCard, TOC_SCROLL } from './parts'
 import { RevenueSection } from './RevenueSection'
@@ -27,7 +28,7 @@ const NOTE = '휴진한 날은 칸이 없어요.'
 const TREND_HOW = [
   '매출은 수납한 날(회계일)의 총진료비예요. 총진료비 = 공단부담 + 본인부담 + 비급여 + 기타이고, 그날 정상 수납한 것과 미수금으로 들어온 것을 더해요.',
   '환불·변경수납·예치금이 있거나 수납 연결이 겹친 날도 다른 날과 같은 기준으로 매출에 넣어요. 도우미 0.13.0 전에 불러온 그런 날은 그날 수납한 줄의 총진료비(원장님별 표와 같은 기준, 환불은 빼기)를 넣고, 급여·비급여·기타로는 나누지 못해요.',
-  '막대 칸은 환자 수 추이와 같아요: 최근 7일·30일·90일은 하루씩, 최근 12개월은 한 달씩, 기간 골라 보기는 고른 단위(일별·주별·월별)예요.',
+  '막대 칸은 환자 수 추이와 같아요: 최근 7일·30일·90일은 하루씩, 최근 12개월은 한 달씩, [일별]·[주별]·[월별]로 고르면 고른 단위예요.',
 ]
 const SPLIT_HOW = [
   '매출은 총진료비예요. 급여(요양비용총액)는 공단이 내는 몫과 환자가 내는 몫(본인부담)을 더한 금액, 비급여는 환자가 모두 내는 금액, 기타는 100/100 미만 항목과 전액 본인부담 금액이에요. 셋을 더하면 매출이에요.',
@@ -155,7 +156,10 @@ const ready = (over: Partial<Omit<Ready, 'kind'>> = {}): Ready => ({ kind: 'read
 
 const TAB_NAMES = ['매출 추이', '급여·비급여·기타', '치료별 매출', '건당 진료비']
 const OLD_HELPER_LEAD = '도우미가 예전 판이라 치료별 매출은 읽지 못했어요.'
-const OLD_HELPER_TEXT = `${OLD_HELPER_LEAD} 매출 추이·급여·비급여·기타·건당 진료비는 그대로예요. 설정 탭에서 새 도우미를 받아 깐 뒤 [비트에서 불러오기]를 다시 누르면 채워져요.`
+// stats-tabs AC-9110.1: 글 안 단추 이름은 [이 기간 불러오기](나머지 글자 그대로)
+const OLD_HELPER_TEXT = `${OLD_HELPER_LEAD} 매출 추이·급여·비급여·기타·건당 진료비는 그대로예요. 설정 탭에서 새 도우미를 받아 깐 뒤 [이 기간 불러오기]를 다시 누르면 채워져요.`
+// 치료별 매출 셀 날 없음 첫 줄(revenueView TREAT_NONE, stats-tabs AC-9110.1). 여기서는 넘김 값으로 손으로 넣는다
+const TREAT_NONE = '자료 없음 · 새 도우미로 [이 기간 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'
 
 const draw = (tabs: RevenueTabs | 'reading' | 'read-failed' = ready(), { noDayCodes = false, onReread = () => undefined } = {}) =>
   render(<RevenueSection tabs={tabs} noDayCodes={noDayCodes} onReread={onReread} className="col-span-12" />)
@@ -425,7 +429,7 @@ describe('AC-4107.5: 치료별 매출 탭', () => {
   })
 
   it('AC-4107.5: 셀 날이 없으면 `자료 없음`(굵게) · 글 한 줄이다', () => {
-    const line = '자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'
+    const line = TREAT_NONE
     draw(ready({ treatments: { ...TREATMENTS, state: 'none', lead: null, rows: [], lines: [line] } }))
     pick('치료별 매출')
     expect(shown().textContent).toBe(line)
@@ -488,13 +492,14 @@ describe('AC-4107.7: 보는 기간에 저장된 매출이 없음', () => {
 })
 
 describe('AC-4107.8: 도우미 예전 판 표시', () => {
-  it('AC-4107.8: 제목과 탭 사이 노란 줄(role="note") — 굵은 앞말 + 글 + [설정에서 새 도우미 받기](/settings 링크)', () => {
+  it('AC-4107.8·AC-9110.1: 제목과 탭 사이 노란 줄(role="note") — 굵은 앞말 + 글([이 기간 불러오기]) + [설정에서 새 도우미 받기](/settings 링크)', () => {
     draw(ready(), { noDayCodes: true })
     const note = screen.getByRole('note')
     expect(head().nextElementSibling).toBe(note)
     expect(note.nextElementSibling).toBe(screen.getByRole('tablist', { name: '매출 보기' }))
     expect(classesOf(note)).toContain('bg-warning-soft')
     expect(note.querySelector('p')!.textContent).toBe(OLD_HELPER_TEXT)
+    expect(note.textContent).not.toContain('[비트에서 불러오기]')
     expect(within(note).getByText(OLD_HELPER_LEAD).tagName).toBe('STRONG')
     const link = within(note).getByRole('link', { name: '설정에서 새 도우미 받기' })
     expect(link.getAttribute('href')).toBe('/settings')
@@ -508,10 +513,7 @@ describe('AC-4107.8: 도우미 예전 판 표시', () => {
   })
 
   it('AC-4107.8: 치료별 매출 탭에 셀 날이 없으면 `자료 없음` 줄과 달 합계 안내 줄 두 줄이다', () => {
-    const lines = [
-      '자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.',
-      '치료별 매출은 날마다 나눠 저장한 날부터 볼 수 있어요. 지금 도우미는 달 합계만 읽어요.',
-    ]
+    const lines = [TREAT_NONE, '치료별 매출은 날마다 나눠 저장한 날부터 볼 수 있어요. 지금 도우미는 달 합계만 읽어요.']
     draw(ready({ treatments: { ...TREATMENTS, state: 'none', lead: null, rows: [], lines } }), { noDayCodes: true })
     pick('치료별 매출')
     const paragraphs = [...shown().querySelectorAll(':scope > p')]
@@ -773,13 +775,57 @@ describe('AC-7202.3: 매출 칸 다섯째 탭 `신환 1명당`(비트 칸 보기
   })
 
   it.each<[string, BitSectionsShown, string]>([
-    ['불러오지 않은 기기', null, '비트에서 불러오면 볼 수 있어요'],
     ['금액 줄이 없는 답(옛 도우미)', bitReady(), '도우미를 0.11.0으로 올리면 볼 수 있어요'],
     ['대상 없음', bitReady({ ...VALUE, n: 0, average: 0, times: 0, perVisit: 0, lines: [] }), '아직 셀 환자가 없어요'],
-  ])('AC-7202.2: %s이면 탭 안에 안내 한 줄이다', (_name, view, text) => {
+  ])('AC-7202.2·AC-9104.3: %s이면 탭 안에 안내 한 줄이다(그대로, 상자 아님)', (_name, view, text) => {
     drawBit(view)
     pick('신환 1명당')
     expect(shown().textContent).toBe(text)
+    expect(shown().querySelector('[data-bit-empty]')).toBeNull()
+  })
+
+  // stats-tabs AC-9104.2 (가)·(나): 지금 한 줄 `비트에서 불러오면 볼 수 있어요` 대신 빈 자리 상자
+  const HERE_TITLE = '비트 PC에서 불러오면 보여요'
+  const HERE_TEXT = '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+  const NOT_LOADED_TITLE = '이 기간은 아직 불러오지 않았어요'
+  const NOT_LOADED_TEXT = '[이 기간 불러오기]를 누르면 보여요.'
+  const DOT_TEXT = '비트에서 불러오면 보이는 칸이 있어요'
+  const drawLoadable = (view: BitSectionsShown, onLoad: () => void = vi.fn()) =>
+    render(
+      <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+        <RevenueSection tabs={ready()} noDayCodes={false} onReread={() => undefined} bit={{ view, range: NOVEMBER }} groups={[GROUP]} />
+      </BitLoadContext.Provider>,
+    )
+
+  it.each<[string, BitSectionsShown, string, string]>([
+    ['불러오지 않은 기기(null)', null, HERE_TITLE, HERE_TEXT],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }, NOT_LOADED_TITLE, NOT_LOADED_TEXT],
+  ])('AC-9104.2·AC-9104.3: %s이면 탭 안에 빈 자리 상자(제목 · 설명)이고 `비트에서 불러오면 볼 수 있어요` 한 줄이 없다', (_name, view, title, text) => {
+    drawBit(view)
+    pick('신환 1명당')
+    const found = shown().querySelector<HTMLElement>('[data-bit-empty]')
+    expect(found).not.toBeNull()
+    expect(within(found!).getByText(title)).toBeTruthy()
+    expect(within(found!).getByText(text)).toBeTruthy()
+    expect(shown().textContent).toBe(`${title}${text}`)
+    expect(screen.queryByText('비트에서 불러오면 볼 수 있어요')).toBeNull()
+  })
+
+  it('AC-9104.2·AC-9104.4: 문맥이 있으면 탭 안 상자에 [이 기간 불러오기]가 있고 누르면 그 일을 한 번 부른다', () => {
+    const onLoad = vi.fn()
+    drawLoadable({ kind: 'none' }, onLoad)
+    pick('신환 1명당')
+    fireEvent.click(within(shown()).getByRole('button', { name: '이 기간 불러오기' }))
+    expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9108.3: 이 기기에서 불러올 수 있고 이 기간 답이 없어도 매출 카드 안 탭 `신환 1명당`에는 점·숨은 글·풍선이 없다', () => {
+    drawLoadable(null)
+    const tab = screen.getByRole('tab', { name: '신환 1명당' })
+    expect(tab.textContent).toBe('신환 1명당')
+    expect(tab.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(tab.getAttribute('title')).toBeNull()
+    for (const each of tabs()) expect(each.textContent, each.textContent ?? '').not.toContain(DOT_TEXT)
   })
 
   it('AC-7202.3: bit를 주지 않으면 탭 넷 그대로이고, 매출 칸이 읽는 중·읽기 실패·자료 없음이면 탭이 없다(지금 모양 그대로)', () => {

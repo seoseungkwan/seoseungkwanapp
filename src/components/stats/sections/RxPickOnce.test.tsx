@@ -16,7 +16,8 @@ const WHOLE: DateRange[] = [{ from: '2024-12-01', to: '2026-11-13' }]
 const TITLE = '신환이 그 처방을 받은 횟수'
 const DESC = '첫 내원일에 이 처방을 받은 신환이, 그 날을 비트에서 불러온 때까지 이 처방을 몇 날 받았는지 달마다 봐요'
 const FOOT = '집계 중 = 이번 달과 지난달. 1회는 각 날을 불러온 때까지 받은 처방으로 세요. 그 뒤에 다시 받으러 온 신환은 그 날을 다시 불러와야 2회 이상으로 옮겨져서, 오래된 달도 다시 불러오면 바뀔 수 있어요. 막대 안 숫자는 실제 인원이에요.'
-const MISSING = "이 기간 일부 날은 1회 신환을 끝까지 세지 못해 비웠어요. 1회를 세기 전에 저장했거나, 2년보다 긴 기간을 나눠 불러온 옛 날이에요. 최근 2년 안의 날은 [비트에서 불러오기]에서 '최근 2년'으로 다시 불러오면 보여요."
+// stats-tabs AC-9110.1: '[비트에서 불러오기]에서 '최근 2년'으로'만 '[더 불러오기]에서 '최근 2년 불러오기'로'
+const MISSING = "이 기간 일부 날은 1회 신환을 끝까지 세지 못해 비웠어요. 1회를 세기 전에 저장했거나, 2년보다 긴 기간을 나눠 불러온 옛 날이에요. 최근 2년 안의 날은 [더 불러오기]에서 '최근 2년 불러오기'로 다시 불러오면 보여요."
 const SHOCK: RxLine = { code: 'SW01', name: '체외충격파' }
 const MANUAL: RxLine = { code: 'MT30', name: '도수치료 30분' }
 
@@ -225,7 +226,7 @@ describe('AC-4410.3: 집계 중', () => {
 describe('AC-4410.4: once가 없는 날', () => {
   const OLD = [day('2026-10-20', [[SHOCK, 2]]), day('2026-11-03', [[SHOCK, 3, 1]])]
 
-  it('AC-4410.4: 그 달 줄은 막대가 없고 "신환 {n}명 · 1회 –", 합계는 "합계 · 신환 {n}명 · 1회 –"이며 아래에 안내 글이 있다', () => {
+  it('AC-4410.4·AC-9110.1: 그 달 줄은 막대가 없고 "신환 {n}명 · 1회 –", 합계는 "합계 · 신환 {n}명 · 1회 –"이며 아래에 안내 글(새 글)이 있다', () => {
     draw([SHOCK], inputOf(OLD))
     const oct = rowOf('2026년 10월 (15일부터)')
     expect(barOf(oct)).toBeNull()
@@ -233,6 +234,14 @@ describe('AC-4410.4: once가 없는 날', () => {
     expect(barOf(rowOf('11월 (13일까지)'))).not.toBeNull()
     expect(within(section()).getByText('합계 · 신환 5명 · 1회 –')).toBeTruthy()
     expect(within(section()).getByText(MISSING)).toBeTruthy()
+  })
+
+  it("AC-9110.1: 안내 글은 [더 불러오기]의 '최근 2년 불러오기'를 말하고 옛 단추 이름 [비트에서 불러오기]가 없다", () => {
+    draw([SHOCK], inputOf(OLD))
+    const note = within(section()).getByText(/^이 기간 일부 날은/)
+    expect(note.textContent).toBe(MISSING)
+    expect(note.textContent).toContain("[더 불러오기]에서 '최근 2년 불러오기'로")
+    expect(section().textContent).not.toContain('[비트에서 불러오기]')
   })
 
   it('AC-4410.4: 모두 셌으면 안내 글이 없다', () => {

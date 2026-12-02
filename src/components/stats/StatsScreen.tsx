@@ -1,41 +1,49 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
-import { useViewing, WriteOnly } from '@/components/shell/viewing'
+import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { addDays, compareYmd, monthRange, todayInKorea } from '@/lib/analytics/dates'
+import { compareYmd } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
+import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
-import { PERIOD_BUTTON, PERIOD_GROUP, PERIOD_OFF, PERIOD_ON, PeriodPicker } from './PeriodPicker'
-import { dayNumber, longDate, monthNumber, PERIOD_NAME } from './sections/parts'
+import { PeriodCard } from './PeriodCard'
+import { BitLoadContext, type BitLoad } from './sections/BitEmpty'
+import { longDate } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
+import { InnerPickContext } from './sections/RxSection'
 import { StatsSections, StatsWaiting } from './sections/StatsSections'
 import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
-import { readFiles, SourcePicker, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
+import { readFiles, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
+import { StatsTabBar } from './tabs/StatsTabBar'
+import { bitItem, CARD_IDS, coverOf, savedItem, showDots, stampOf, tabsFor, type StatsTabId, type TabJump } from './tabs/statsTabs'
+import { StatusLine } from './tabs/StatusLine'
 import { useStatsCalendar } from './useStatsCalendar'
-import { useStatsData, type SavedLatest, type StatsData } from './useStatsData'
+import { useStatsData, type SavedLatest } from './useStatsData'
 import { useStatsGoals } from './useStatsGoals'
-import { StatsToc } from './StatsToc'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
 import { useStatsRxGroups } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
-import { DEFAULT_STATS_PERIOD, rangeOf, type CompareRange, type StatsPeriod, type StatsRange } from './view'
+import { DEFAULT_STATS_PERIOD, rangeOf, type StatsRange } from './view'
 import { useViewSums } from './viewSums'
 
 // 통계 화면 (stats REQ-514, 시안 docs/mockups/stats/notes.md §2·§3). 숫자·처방 이름·보고 글은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
+// 탭 나눠 보기(stats-tabs REQ-9101 ~ 9111, design.md §7, 시안 docs/mockups/stats-tabs): 기간 카드(PeriodCard: 기간 고르기 + 불러오기 칸) → 읽는 중 줄 → 상자·오류 카드 →
+// 상태 한 줄(StatusLine) → 첫 안내 → 탭 줄(StatsTabBar) → 고른 탭 패널. 고른 탭·카드 안 탭 고르기(innerPick)는 화면 상태에만 두고 기억하지 않는다(AC-9101.4).
+// 비트 전용 빈 자리 단추(BitEmpty)는 BitLoadContext로 기간 카드 [이 기간 불러오기]와 같은 일(loadFromBit(closeToday, 'view'))을 받는다(AC-9104.4)
 // 처방별 신환·재진과 보고 문장은 이 화면에서 비트로 불러온 뒤에만 있다(서버에 저장하지 않는다).
 // 기간은 빠른 단추 넷 또는 기간 골라 보기(stats-period REQ-1703)다. 고른 것은 상태에만 두고(처음은 최근 30일) range = rangeOf(today, choice, todayDone)
 // 처방별 추세 묶음 훅은 여기서 한 번 부른다: 불러오기(묶음으로 셈)와 칸(보기·고치기)이 같은 묶음을 쓴다(treatment-trend design.md '잇기')
@@ -44,27 +52,16 @@ import { useViewSums } from './viewSums'
 // 알림·휴일·목표(stats-insights design.md '자료 흐름'): useWideDays가 오늘 앞 12달 저장된 하루 숫자를 기간 고르기와 따로 읽고(저장에 성공하거나 [다시 읽기]를 누르면
 // data.revision이 늘어 다시 읽는다), useStatsGoals가 이번 달 목표와 오늘 앞 56일 하루 매출을 읽는다. 하나가 실패해도 그 칸만 오류 카드다.
 // 목표 칸·월간 보고서는 data.revision과 비트 매출 읽기(sync)가 끝난 횟수가 늘 때마다 다시 읽는다: 매출은 통계 저장 뒤에 저장되므로 그 뒤 읽어야 새 총액이다(AC-6102.6·AC-6108.5)
-// 매출(stats-revenue REQ-4108, design.md '화면 잇기'): 저장된 매출은 열 때 읽어 기간 요약 둘째 줄·매출 칸에 그린다(useStatsRevenue). 비트 매출은 [비트에서 불러오기]가
+// 매출(stats-revenue REQ-4108, design.md '화면 잇기'): 저장된 매출은 열 때 읽어 기간 요약 둘째 줄·매출 칸에 그린다(useStatsRevenue). 비트 매출은 [이 기간 불러오기]가
 // 통계 조각을 모두 저장한 뒤에만 같은 일 안에서 통계가 쥔 같은 비트 연결(useStatsWorker.revenueDays)로 읽는다. 열기만 해서는 비트에서 읽지 않는다
 
-const PERIODS: StatsPeriod[] = ['7d', '30d', '90d', '12m']
-const SOURCE_NAME = { bit: '비트 PC', file: '파일', uisarang: '의사랑 엑셀' } as const
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7). 시안에 없다
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
-
-// 빠른 단추 묶음 위의 이름(시안 BEpX6zDbmmBmvBhZqCKmno '빠르게 보기'). 단추 모양은 PeriodPicker.tsx의 것을 쓴다
-const QUICK_CAPTION = '빠르게 보기'
-const UNIT_NAME = { day: '일별', week: '주별', month: '월별' } as const
 
 const NO_DAYS: readonly DayPayload[] = []
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
-// updated_at → "11월 13일 18:42"(한국 시간)
-function stampOf(at: string): string {
-  const date = new Date(at)
-  return `${longDate(todayInKorea(date))} ${clockOf(date)}`
-}
 
 // 처방별 표는 불러온 끝(오늘)을 넘겨 묻지 않는다. '12m'의 끝은 달 말일이라 자르지 않으면 그 달 마지막 날 말고는 { kind: 'none' }이다(AC-509.4)
 function splitSpan(range: StatsRange): DateRange {
@@ -82,8 +79,9 @@ const DOCTOR_LINE_STORE: DoctorLineStore = { read: () => readDoctorLines(), add:
 // lines = 이 답을 센 만든 줄(원장님별 진료의 줄 번호 → 이름, room-rx AC-9905.7·AC-9905.9)
 type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; lines: DoctorLines; view: BitSectionsView | null; error: ErrorCode | null }
 
-// 저장하지 않은 불러오기의 안내. 비트는 확인 건수와 "처방별·보고는 방금 불러온 숫자", 파일은 건수만이다
-type Incomplete = { kind: 'bit'; checks: StatsChecks } | ({ kind: 'file' } & FileIncomplete)
+// 저장하지 않은 불러오기의 안내. 비트는 확인 건수와 "처방별·보고는 방금 불러온 숫자", 파일은 건수만이다.
+// past = 지난 기간 계획(stats-view-load AC-8902.3): 보고 문장을 바꾸지 않았으므로 "처방별만 방금 불러온 숫자"다
+type Incomplete = { kind: 'bit'; checks: StatsChecks; past: boolean } | ({ kind: 'file' } & FileIncomplete)
 
 function incompleteLine(note: Incomplete): string {
   if (note.kind === 'bit') {
@@ -100,7 +98,8 @@ function incompleteLine(note: Incomplete): string {
 }
 
 function IncompleteCard({ note, latest }: { note: Incomplete; latest: SavedLatest }) {
-  const parts = [latest && `아래 그래프는 전에 저장한 숫자(${stampOf(latest.at)} 저장)예요.`, note.kind === 'bit' && '처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.'].filter(Boolean)
+  const fresh = note.kind === 'bit' && (note.past ? '처방별 신환·재진은 방금 불러온 숫자예요.' : '처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.')
+  const parts = [latest && `아래 그래프는 전에 저장한 숫자(${stampOf(latest.at)} 저장)예요.`, fresh].filter(Boolean)
   return (
     <div role="status" className="mt-4 flex items-start gap-2 rounded-control bg-warning-soft px-4 py-3">
       <Icon name="stop" className="mt-0.5 shrink-0 text-warning" />
@@ -173,68 +172,6 @@ function ErrorWithAction({ code, action, note }: { code: ErrorCode; action: Reac
   )
 }
 
-// 기간 글 뒤. 빠른 단추는 지금 글(' (어제까지)'·' (11월은 13일까지)'), 고른 기간은 ' · 일별'이고 끝나지 않은 달·해는 ' (어제까지)'(오늘 끝이면 ' (오늘까지)') (AC-1703.4)
-function rangeSuffix(range: StatsRange, choice: StatsChoice, todayDone: boolean): string {
-  const today = range.load.to
-  if (typeof choice === 'string') return range.grain === 'month' ? ` (${monthNumber(today)}월은 ${dayNumber(today)}일까지)` : ' (어제까지)'
-  const unit = UNIT_NAME[choice.kind === 'year' ? 'month' : choice.unit]
-  const end = choice.kind === 'month' ? monthRange(choice.month).to : choice.kind === 'year' ? `${choice.year}-12-31` : range.current.to
-  return range.current.to === end ? ` · ${unit}` : ` · ${unit} (${todayDone ? '오늘까지' : '어제까지'})`
-}
-
-// 비교 글. 빠른 단추·해는 하나, 달·직접 날짜는 바로 전 · 작년 같은 기간 둘이다
-const compareText = (range: StatsRange) =>
-  [range.previous, ...(range.lastYear === null ? [] : [range.lastYear])].map((span: CompareRange) => `${span.label} (${span.why})`).join(' · ')
-
-function RangeText({ range, choice, todayDone }: { range: StatsRange; choice: StatsChoice; todayDone: boolean }) {
-  return (
-    <div className="mt-3 text-small text-muted">
-      <p>
-        <span className="font-semibold text-ink">{range.label}</span>
-        {rangeSuffix(range, choice, todayDone)}
-      </p>
-      <p>비교: {compareText(range)}</p>
-    </div>
-  )
-}
-
-// 덮은 기간 끝 글. 불러오기 띠 한 줄에 들게 '… 끝난 날로 저장했어요'를 '…까지'로 줄였다(stats-pc-ux AC-4001.6, 시안 notes.md '새 글')
-function coverClause(to: string | undefined, today: string): string {
-  if (to === undefined) return ''
-  if (to === today) return ` · 오늘(${longDate(to)})까지`
-  if (to === addDays(today, -1)) return ` · 어제(${longDate(to)})까지`
-  return ` · ${longDate(to)}까지`
-}
-
-// 출처 줄 글: 앞은 ink-2, 뒤는 muted. latest가 null이면(시각을 못 읽는 브라우저) 출처 줄만 없다
-function sourceLine(data: StatsData, today: string, notSaved: boolean): { main: string; rest: string } | null {
-  const { unsaved, saved, latest, coveredTo, justSaved } = data
-  if (unsaved !== null) return { main: `자료: ${SOURCE_NAME[unsaved]} · 방금 불러옴`, rest: ' · 아직 저장하지 못했어요' }
-  if (!saved) return { main: '자료: ', rest: '아직 저장된 숫자가 없어요' }
-  if (latest === null) return null
-  const main = `자료: ${SOURCE_NAME[latest.source]} · ${stampOf(latest.at)} 저장`
-  if (notSaved) return { main, rest: ' · 방금 불러온 숫자는 저장하지 않았어요' }
-  // 고른 기간은 읽은 덮은 기간을 잘라 쓰므로 자르기 전 끝(coveredTo)으로 적는다(AC-1706.5)
-  return { main: justSaved ? `${main} · 방금` : main, rest: coverClause(coveredTo ?? undefined, today) }
-}
-
-// 불러오기 띠 왼쪽 자료 글(stats-pc-ux AC-4001.6). 기간 글 아래 따로 있던 자료 줄을 옮겼다. 파일 자료 안내는 그 아래 줄
-function SourceSummary({ data, today, notSaved }: { data: StatsData; today: string; notSaved: boolean }) {
-  const line = sourceLine(data, today, notSaved)
-  if (line === null && !data.fromFile) return null
-  return (
-    <div className="text-small text-ink-2">
-      {line !== null && (
-        <p>
-          {line.main}
-          <span className="text-muted">{line.rest}</span>
-        </p>
-      )}
-      {data.fromFile && <p>{FILE_NOTE}</p>}
-    </div>
-  )
-}
-
 // 의사랑 의원(uisarang-upload AC-8812.1, design.md §10-3)의 올리기 칸 모양: 저장된 숫자가 있으면 접은 모양, 없으면 펼친 모양
 type UisUploadLook = 'open' | 'folded'
 type UisUploadSlot = (look: UisUploadLook) => ReactNode
@@ -296,6 +233,17 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [revenueRun, setRevenueRun] = useState<{ whole: DateRange; closeToday: boolean } | null>(null)
   const [revenueHidden, setRevenueHidden] = useState<RevenueFailure | null>(null)
   const working = useRef(false)
+  // 기간 카드 '오늘 진료 끝'(처음 꺼짐). 빈 자리 단추도 같은 값으로 불러온다(AC-9104.4·9105.3)
+  const [closeToday, setCloseToday] = useState(false)
+  // 이 창에서 마지막으로 비트를 불러온 시각(진료 줄을 Worker에 남긴 조각이 온 때, 상태 한 줄 '비트 자료' 칸 AC-9106.4 (가))
+  const [loadedAt, setLoadedAt] = useState<string | null>(null)
+  // 고른 탭(처음 요약, AC-9101.4) · 카드 안 탭 고르기(seq가 늘면 그 이름 탭을 고른다) · 제목 초점을 옮길 탭(jump마다 새 값)
+  const [tab, setTab] = useState<StatsTabId>('summary')
+  const [innerPick, setInnerPick] = useState<{ name: string; seq: number } | null>(null)
+  const [focusTo, setFocusTo] = useState<{ tab: StatsTabId } | null>(null)
+  const readOnly = useReadOnly()
+  // 이 기기에서 비트를 불러올 수 있음(AC-9104.5·9108.1): 연결 ready · 보는 중 아님 · 의사랑 아님
+  const loadable = state === 'ready' && !readOnly && !uis
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous
@@ -375,6 +323,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 묶음은 누를 때 한 번 서버에서 다시 읽어 모든 조각이 같이 쓴다(AC-1205.7). 비트 요청은 그것을 기다리지 않는다.
   // forLoad는 거절하지 않고 5초 안에 늘 풀린다(실패·한도 넘김이면 화면의 묶음).
   // 첫 조각의 읽기 실패(runJob의 오류 카드)·확인 필요·저장 실패는 지금과 같고, 둘째부터는 다음 조각을 읽지 않고 멈춤 상자다.
+  // 지난 기간 계획(stats-view-load REQ-8902)은 보고 문장을 바꾸지 않고(읽은 끝날의 숫자라 오늘 보고가 아니다) 다 끝나도 끝난 상자가 없다(멈춤 상자는 그대로).
   // 모든 조각을 저장했을 때만 참이다(그때만 매출을 읽는다, stats-revenue AC-4108.4)
   async function readParts(plan: LoadPlan, start: number, closeToday: boolean, savedTo: string): Promise<boolean> {
     const groupDefs = groups.forLoad()
@@ -396,12 +345,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           if (i === 0) throw error
           return stop(i, `(오류 번호 ${errorCodeOf(error)})`)
         }
-        // 보고 문장은 오늘에 끝나는 첫 조각의 숫자다. 처방별·세 칸은 keepAt 조각을 읽은 뒤 한 번 묻는다
-        if (i === 0) setReport({ numbers: view.report, loadedAt: clockOf(new Date()), closedToday: closeToday })
-        if (i === plan.keepAt) setLoads((n) => n + 1)
+        // 보고 문장은 오늘에 끝나는 첫 조각의 숫자다(지난 기간 계획은 바꾸지 않는다). 처방별·세 칸은 keepAt 조각을 읽은 뒤 한 번 묻는다
+        if (i === 0 && !plan.past) setReport({ numbers: view.report, loadedAt: clockOf(new Date()), closedToday: closeToday })
+        if (i === plan.keepAt) {
+          setLoads((n) => n + 1)
+          setLoadedAt(clockOf(new Date()))
+        }
         if (view.quality !== 'valid' || view.months === null || view.days === null) {
-          if (i > 0) return stop(i, incompleteLine({ kind: 'bit', checks: view.checks }))
-          setIncomplete({ kind: 'bit', checks: view.checks })
+          const note: Incomplete = { kind: 'bit', checks: view.checks, past: plan.past }
+          if (i > 0) return stop(i, incompleteLine(note))
+          setIncomplete(note)
           return false
         }
         // 이 조각이 저장할 달·날·세 칸 합계·덮은 기간만(partSave). 조각이 하나면 Worker 값 그대로다(세 칸 합계 검사·크기는 saveStats, AC-2902.2)
@@ -409,7 +362,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         setSavedUnread(saved)
         if (!saved) return i === 0 ? false : stop(i, '(오류 번호 E-STATS-SAVE-FAILED)')
       }
-      setRun({ plan, done: plan.parts.length, savedTo, closeToday, stop: null })
+      if (!plan.past) setRun({ plan, done: plan.parts.length, savedTo, closeToday, stop: null })
       return true
     } finally {
       setPartAt(null)
@@ -463,6 +416,21 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       setSavedUnread(await data.retrySave())
     })
 
+  // 요약 칸 · 알림 줄 · 예약·전환 안내 · [묶음 고치기](AC-9107.2·9102.3·9103.7): 그 탭을 고르고, 카드 안 탭 이름이 있으면 그 탭도 고른 뒤 첫 카드 제목에 초점
+  const jump = useCallback((to: TabJump) => {
+    setTab(to.tab)
+    const inner = to.inner
+    if (inner !== undefined) setInnerPick((pick) => ({ name: inner, seq: (pick?.seq ?? 0) + 1 }))
+    setFocusTo({ tab: to.tab })
+  }, [])
+  // 그린 뒤(새 탭 패널이 보인 뒤) 제목에 초점을 옮기고 카드를 탭 줄 바로 아래로 올린다(카드 scroll-margin = TOC_SCROLL). 초점으로는 움직이지 않는다
+  useEffect(() => {
+    if (focusTo === null) return
+    const card = document.getElementById(CARD_IDS[focusTo.tab])
+    card?.querySelector('h2')?.focus({ preventScroll: true })
+    card?.scrollIntoView?.({ block: 'start' })
+  }, [focusTo])
+
   const { reading, readFailed, input, saved, unsaved, saving } = data
   // 읽기에 성공하면(어느 기간이든) "저장했어요"는 할 일을 다했다. 뒤의 읽기 실패에 돌아오지 않는다(AC-514.11)
   if (savedUnread && !reading && !readFailed) setSavedUnread(false)
@@ -481,41 +449,68 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const revenueLine = revenue.progress === null ? null : revenueProgressText(revenue.progress.done, revenue.progress.total)
   const partLine = partAt === null ? null : progressText(partAt.plan, partAt.at)
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
-  const summary = showSections && (!readFailed || unsaved !== null) ? <SourceSummary data={data} today={today} notSaved={incomplete !== null} /> : null
+  // 상태 한 줄(AC-9106.1): 칸을 그리고 그릴 숫자가 있을 때만(지금 띠 왼쪽 자료 글이 보이던 때). 의사랑·보는 중은 '저장된 숫자' 칸만(AC-9106.5)
+  const statusShown = showSections && (!readFailed || unsaved !== null)
+  const statusItems =
+    !statusShown || input === null
+      ? []
+      : [
+          savedItem({
+            cover: coverOf(range, input.covered, lastDay, saved),
+            latest: data.latest,
+            justSaved: data.justSaved,
+            unsaved: unsaved !== null,
+            notSaved: incomplete !== null,
+            canLoad: loadable,
+          }),
+          ...(uis || readOnly ? [] : [bitItem({ bit, loading: job === 'bit', bridge: state, loadedAt })]),
+        ]
+  // 빈 자리 단추(AC-9104.4): 이 기기에서 불러올 수 있을 때만. 기간 카드 [이 기간 불러오기]와 같은 일이고 일이 있는 동안 막힌다
+  const bitLoad: BitLoad = loadable ? { onLoad: () => loadFromBit(closeToday, 'view'), busy: job !== null, loading: job === 'bit' } : null
+  // 탭 줄(AC-9101.1·9108.1): 통계 화면은 매출·예약·전환·예약 카드를 늘 주므로 아홉 탭. 점은 이 기기에서 불러올 수 있고 이 기간 비트 답이 없을 때
+  const dots = showDots(bit, loadable)
+  const tabs = tabsFor({ revenue: true, sunap: true, calendar: true }).map((item) => ({ id: item.id, name: item.name, dot: item.bitDot && dots }))
 
   // 통계 바탕(first90 AC-4411.1, design.md 5-5 '화면 바탕'): 맨 바깥 표시 하나만 둔다. 회색은 globals.css의 #main:has(이 표시)가
   // 앱 본문 전체(넓은 화면 양옆까지)에 칠하고 인쇄는 흰 바탕이다. 음수 여백으로 덮지 않고 앱 틀(AppShell)은 고치지 않는다
   return (
     <div data-st-canvas="">
       <h1 className="text-title font-semibold text-ink">통계</h1>
-      {/* 다른 의원을 보는 중(admin-view AC-8008.1)이면 불러오기 상자 전체·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만) */}
-      {/* 끊김 카드는 끊겨 있는 동안만 참이라 [다시 확인]을 누를 때 지운다(AC-514.12) */}
+      {/* 기간 카드(AC-9105.1): 불러오기 칸·끌어다 놓기는 비트 의원이고 보는 중이 아닐 때만(AC-9111.1·9111.3). 안내 줄은 연결이 ready일 때만(AC-9105.4·9105.7) */}
+      <PeriodCard
+        choice={choice}
+        onChoose={setChoice}
+        range={range}
+        lastDay={lastDay}
+        todayDone={todayDone}
+        load={
+          uis || readOnly ? undefined : (
+            <LoadControls
+              state={state}
+              helloError={helloError}
+              today={today}
+              range={range}
+              job={job}
+              closeToday={closeToday}
+              onCloseToday={setCloseToday}
+              onLoad={(span) => loadFromBit(closeToday, span)}
+              onFiles={takeFiles}
+              onRetry={() => {
+                setActionError((c) => (c === 'E-BRIDGE-DISCONNECTED' ? null : c))
+                retry()
+              }}
+            />
+          )
+        }
+        hints={uis || readOnly || state !== 'ready' ? undefined : <LoadHints today={today} range={range} closeToday={closeToday} />}
+        onFiles={uis || readOnly ? undefined : takeFiles}
+      />
+      {/* 다른 의원을 보는 중(admin-view AC-8008.1)이면 올리기 칸·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만) */}
       <WriteOnly>
-        {uis ? (
-          // 의사랑 의원: 자료 줄(출처 이름 '의사랑 엑셀') 다음 올리기 칸 자리. 비트 '불러오기' 길은 그리지 않는다
-          <>
-            {summary !== null && <div className="mt-3">{summary}</div>}
-            {uisUploadSlot(canFold ? 'folded' : 'open')}
-          </>
-        ) : (
-          <SourcePicker
-            state={state}
-            helloError={helloError}
-            today={today}
-            range={range}
-            job={job}
-            progress={job === 'bit' ? (revenueLine ?? partLine) : null}
-            onRetry={() => {
-              setActionError((c) => (c === 'E-BRIDGE-DISCONNECTED' ? null : c))
-              retry()
-            }}
-            onLoad={loadFromBit}
-            onFiles={takeFiles}
-            canFold={canFold}
-            summary={summary}
-          />
-        )}
-        {/* [이어서 불러오기]는 일이 없고 비트 PC 연결이 'ready'일 때만 누를 수 있다(AC-3303.9·AC-3303.10). 개인정보 줄은 불러오기 상자 펼칠 칸 안이다(AC-4001.1) */}
+        {/* 의사랑 의원: 기간 카드 바로 아래 올리기 칸(저장된 숫자가 있으면 접음, AC-9111.1) */}
+        {uis && uisUploadSlot(canFold ? 'folded' : 'open')}
+        <WorkingLine job={job} progress={job === 'bit' ? (revenueLine ?? partLine) : null} />
+        {/* [이어서 불러오기]는 일이 없고 비트 PC 연결이 'ready'일 때만 누를 수 있다(AC-3303.9·AC-3303.10) */}
         {run !== null && run.plan.parts.length > 1 && <LoadRunBox run={run} busy={job !== null || state !== 'ready'} onResume={resumeLoad} />}
         {/* 매출만 실패 상자(stats-revenue AC-4108.5): 나눠 읽기 상자 다음. [매출만 다시 읽기]도 일이 없고 비트 PC 연결이 'ready'일 때만 누를 수 있다 */}
         {revenueFailure !== null && revenueRun !== null && <RevenueFailBox failure={revenueFailure} busy={job !== null || state !== 'ready'} onRetry={rereadRevenue} />}
@@ -562,67 +557,55 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       )}
       {/* 저장하지 못한 숫자를 얹어 그리는 동안 아래 그래프는 "전에 저장한 숫자"가 아니다 */}
       {incomplete !== null && <IncompleteCard note={incomplete} latest={unsaved === null ? data.latest : null} />}
+      <StatusLine items={statusItems} fileNote={statusShown && data.fromFile ? FILE_NOTE : null} />
       {showSections && !readFailed && !saved && (
         <div className="mt-6">
           <p className="text-title font-semibold text-ink">{uis ? UIS_EMPTY_TITLE : '아직 저장된 통계가 없어요'}</p>
           <p className="mt-1 max-w-160 text-body text-ink-2">
-            {uis ? UIS_EMPTY_BODY : '비트 PC에서 [비트에서 불러오기]를 누르거나, 비트에서 내보낸 파일을 넣으면 숫자가 채워져요. 한 번 저장하면 휴대폰에서도 볼 수 있어요.'}
+            {uis ? UIS_EMPTY_BODY : '비트 PC에서 [이 기간 불러오기]를 누르거나, 비트에서 내보낸 파일을 넣으면 숫자가 채워져요. 한 번 저장하면 휴대폰에서도 볼 수 있어요.'}
           </p>
         </div>
       )}
 
-      <div className="mt-6 border-t border-line-strong pt-4">
-        <div className="flex flex-wrap items-end gap-x-8 gap-y-4 max-md:flex-col max-md:items-stretch">
-          {/* 이름은 단추 위 한 줄(넓은 화면은 줄을 다 쓰고 단추가 다음 줄), 휴대폰은 둘이 세로로 쌓여 전체 폭이다 */}
-          <div className="flex flex-wrap max-md:flex-col max-md:items-stretch">
-            <p className="mb-1.5 w-full text-caption text-muted">
-              {QUICK_CAPTION}
-            </p>
-            <div role="group" aria-label="기간" className={PERIOD_GROUP}>
-              {PERIODS.map((item) => (
-                <button key={item} type="button" aria-pressed={item === choice} onClick={() => setChoice(item)} className={`${PERIOD_BUTTON} ${item === choice ? PERIOD_ON : PERIOD_OFF}`}>
-                  {PERIOD_NAME[item]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <PeriodPicker choice={choice} lastDay={lastDay} todayDone={todayDone} onChoose={setChoice} />
-        </div>
-        <RangeText range={range} choice={choice} todayDone={todayDone} />
-      </div>
-
-      {/* 바로가기 띠(first90 AC-4411.2·stats-pc-ux AC-4002.1): 칸을 그릴 때만, 기간 줄 바로 다음. 이 바깥 div의 바로 아래 자식이어야 끝까지 붙는다(작은 div 안이면 그 div가 끝날 때 떨어진다) */}
-      {showSections && <StatsToc />}
-      {waiting && <StatsWaiting range={range} lastDay={lastDay} />}
+      {/* 탭 줄(AC-9101.1·9101.8): 칸을 그리거나 기다리는 동안. 이 바깥 div의 바로 아래 자식이어야 끝까지 붙는다(작은 div 안이면 그 div가 끝날 때 떨어진다) */}
+      {(showSections || waiting) && <StatsTabBar tabs={tabs} current={tab} onSelect={(id) => setTab(id as StatsTabId)} />}
+      {waiting && <StatsWaiting tab={tab} range={range} lastDay={lastDay} />}
       {/* 읽는 동안에도 내려놓지 않는다: 기간을 바꿔도 열어 둔 [자세히]·처방 줄이 열린 채 새 숫자로 그려진다(시안 §5) */}
       {drawn !== null && (
         <div hidden={!showSections}>
-          <StatsSections
-            input={drawn}
-            saved={drawnSaved}
-            split={shownSums?.split ?? answered?.view ?? null}
-            report={report}
-            hospitalName={hospitalName}
-            groups={groups}
-            revision={data.revision}
-            bit={bit}
-            doctorLines={{ lines: doctorLines, asked: bitAnswered?.lines ?? null }}
-            revenue={{
-              state: revenue.state,
-              days: revenue.days,
-              codes: revenue.codes,
-              monthCodes: revenue.monthCodes,
-              noDayCodes: revenue.noDayCodes,
-              lastDay,
-              onReread: revenue.reread,
-            }}
-            sunap={{ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }}
-            calendar={calendar}
-            wide={wide}
-            goals={goals}
-            salesRevision={salesRevision}
-            sums={shownSums}
-          />
+          <BitLoadContext.Provider value={bitLoad}>
+            <InnerPickContext.Provider value={innerPick}>
+              <StatsSections
+                input={drawn}
+                saved={drawnSaved}
+                split={shownSums?.split ?? answered?.view ?? null}
+                report={report}
+                hospitalName={hospitalName}
+                groups={groups}
+                revision={data.revision}
+                bit={bit}
+                doctorLines={{ lines: doctorLines, asked: bitAnswered?.lines ?? null }}
+                revenue={{
+                  state: revenue.state,
+                  days: revenue.days,
+                  codes: revenue.codes,
+                  monthCodes: revenue.monthCodes,
+                  noDayCodes: revenue.noDayCodes,
+                  lastDay,
+                  onReread: revenue.reread,
+                }}
+                sunap={{ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }}
+                calendar={calendar}
+                wide={wide}
+                goals={goals}
+                salesRevision={salesRevision}
+                sums={shownSums}
+                tab={tab}
+                onJump={jump}
+                loadable={loadable}
+              />
+            </InnerPickContext.Provider>
+          </BitLoadContext.Provider>
         </div>
       )}
     </div>

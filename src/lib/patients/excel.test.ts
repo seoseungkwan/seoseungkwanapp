@@ -1,18 +1,12 @@
+import { readFileSync } from 'node:fs'
 import * as XLSX from 'xlsx'
 import { describe, expect, it } from 'vitest'
 import type { FollowupRow, LapsedRow, RecallRow, ReservationRow } from '@/types/patients'
-import {
-  buildListExcel,
-  buildRevisitExcel,
-  followupSheet,
-  lapsedSheet,
-  listExcelName,
-  recallSheet,
-  reservationSheet,
-  revisitExcelName,
-} from './excel'
+import * as excelLib from './excel'
+import { buildListExcel, followupSheet, lapsedSheet, listExcelName, recallSheet, reservationSheet } from './excel'
 
-// 환자 탭 엑셀 파일(spec patients-excel REQ-9602·REQ-9606). 이름·전화·차트번호·날짜는 모두 지어낸 값이다.
+// 환자 탭 엑셀 파일(spec patients-excel REQ-9602). 이름·전화·차트번호·날짜는 모두 지어낸 값이다.
+// 리비짓 양식 파일은 revisitExcel.ts 한 곳이다(spec revisit-day REQ-8601, 시험은 revisitExcel.test.ts).
 // 파일은 다시 읽어(XLSX.read) 칸 종류·서식을 본다: 글자 칸은 t 's' · 서식 '@', 숫자 칸만 t 'n'
 
 const fuRow = (over: Partial<FollowupRow>): FollowupRow => ({
@@ -192,71 +186,12 @@ describe('AC-9602.6 글자 칸과 @ 서식 · 파일 이름에는 날짜만', ()
   })
 })
 
-const HEAD = ['진료상태', '이름', '전화번호', '주민등록번호', '차트번호', '예약일자', '예약시간', '진료항목', '담당자', '메모']
-
-describe('AC-9606.1 리비짓 양식 파일', () => {
-  it('AC-9606.1: 시트 Receptions 하나 · 첫 줄 10칸 차례 그대로 · 줄마다 10칸', () => {
-    const bytes = buildRevisitExcel([
-      ['예약 예정', '김하늘', '01000001101', '', '1042', '2026-12-02', '09:40', '주사', '김원장', '카톡'],
-      ['예약 예정', '박서준', '01000001102', '900101-1******', '2213', '2026-12-03', '', '진료', '', ''],
-    ])
-    const { book, rows } = readBack(bytes)
-    expect(book.SheetNames).toEqual(['Receptions'])
-    expect(rows('Receptions')).toEqual([
-      HEAD,
-      ['예약 예정', '김하늘', '01000001101', '', '1042', '2026-12-02', '09:40', '주사', '김원장', '카톡'],
-      ['예약 예정', '박서준', '01000001102', '900101-1******', '2213', '2026-12-03', '', '진료', '', ''],
-    ])
-  })
-
-  it('AC-9606.1: 파일 이름 리비짓캘린더_FU_{오늘}.xlsx · 리비짓캘린더_정기주사_{오늘}.xlsx', () => {
-    expect(revisitExcelName('followup', '2026-12-01')).toBe('리비짓캘린더_FU_2026-12-01.xlsx')
-    expect(revisitExcelName('recall', '2026-12-01')).toBe('리비짓캘린더_정기주사_2026-12-01.xlsx')
-    expect(revisitExcelName('recall', '김하늘')).toBe('리비짓캘린더_정기주사.xlsx')
-  })
-
-  it('AC-9606.1: 줄이 10칸 글이 아니면 만들지 않는다', () => {
-    expect(() => buildRevisitExcel([['예약 예정', '김하늘']])).toThrow()
-    expect(() => buildRevisitExcel([[1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as unknown as string[]])).toThrow()
-  })
-})
-
-describe('AC-9606.2 리비짓 파일 칸: 앞뒤 빈칸 뺌 · 전화 줄표 뺌 · 모두 글자 칸 @ · 빈 값은 칸 없음', () => {
-  const bytes = buildRevisitExcel([[' 예약 예정 ', ' 김하늘', '010-0000 1101', '', '0042', '2026-12-02', '', '=1+1', '', '+메모']])
-  const { sheet } = readBack(bytes)
-  const ws = sheet('Receptions')
-
-  it('AC-9606.2: 값은 앞뒤 빈칸을 빼고 전화번호는 줄표·빈칸을 뺀 글', () => {
-    expect(ws.A2.v).toBe('예약 예정')
-    expect(ws.B2.v).toBe('김하늘')
-    expect(ws.C2.v).toBe('01000001101')
-  })
-
-  it('AC-9606.2: 모든 값은 글자 칸 · 서식 @ · 앞자리 0 · 날짜는 글 · =로 시작해도 수식 아님', () => {
-    for (const ref of ['A1', 'J1', 'A2', 'B2', 'C2', 'E2', 'F2', 'H2', 'J2']) {
-      expect(ws[ref].t, ref).toBe('s')
-      expect(ws[ref].z, ref).toBe('@')
-      expect(ws[ref].f, ref).toBeUndefined()
-    }
-    expect(ws.C2.v).toBe('01000001101')
-    expect(ws.E2.v).toBe('0042')
-    expect(ws.F2.v).toBe('2026-12-02')
-    expect(ws.H2.v).toBe('=1+1')
-    expect(ws.J2.v).toBe('+메모')
-  })
-
-  it('AC-9606.2: 빈 값(빈칸만 있는 값 포함)은 칸을 두지 않는다 — 예약시간 빈칸 = 시간 미정', () => {
-    expect(ws.D2).toBeUndefined()
-    expect(ws.G2).toBeUndefined()
-    expect(ws.I2).toBeUndefined()
-    const blank = readBack(buildRevisitExcel([['예약 예정', '가', '01000000001', '   ', '1', '2026-12-02', ' ', '진료', '', '']])).sheet('Receptions')
-    expect(blank.D2).toBeUndefined()
-    expect(blank.G2).toBeUndefined()
-    expect(blank['!ref']).toBe('A1:J2')
-  })
-
-  it('AC-9606.2: 예약시간은 14:30 글', () => {
-    const timed = readBack(buildRevisitExcel([['예약 예정', '가', '01000000001', '', '1', '2026-12-02', '14:30', '진료', '', '']])).sheet('Receptions')
-    expect(timed.G2).toMatchObject({ t: 's', v: '14:30', z: '@' })
+describe('AC-8601.1 리비짓 양식 파일은 revisitExcel.ts 한 곳', () => {
+  it('AC-8601.1: excel.ts에는 옛 Receptions 리비짓 파일(buildRevisitExcel·revisitExcelName)이 없다', () => {
+    expect(Object.keys(excelLib)).not.toContain('buildRevisitExcel')
+    expect(Object.keys(excelLib)).not.toContain('revisitExcelName')
+    const source = readFileSync(new URL('./excel.ts', import.meta.url), 'utf8')
+    expect(source).not.toMatch(/['"]\.\/revisit['"]/)
+    expect(source).not.toContain('Receptions')
   })
 })

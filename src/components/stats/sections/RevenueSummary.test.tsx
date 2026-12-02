@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { revenueCells, type RevenueCell } from '@/components/stats/revenueView'
+import { SUMMARY_JUMPS } from '@/components/stats/tabs/statsTabs'
 import { nestedBoxes } from '@/testing/boxes'
 import { RevenueSummary } from './RevenueSummary'
 
@@ -93,5 +94,57 @@ describe('AC-6904.1 매출 요약 칸 둘', () => {
   it('AC-6904.1 소스에 스위치·강조 셈이 없다', () => {
     const source = readFileSync(join(process.cwd(), 'src/components/stats/sections/RevenueSummary.tsx'), 'utf8')
     expect(source).not.toMatch(/RoughSwitch|RevenueMode|RoughInfo|st-flash|useState|useEffect|setTimeout/)
+  })
+})
+
+// stats-tabs AC-9107.1·9107.2: onJump를 주면 칸 둘이 누르면 매출 탭으로 가는 단추다 — 총매출 → 카드 안 탭 '매출 추이', 건당 진료비 → '건당 진료비'
+describe('AC-9107.1·AC-9107.2·AC-9107.4 매출 요약 칸 → 매출 탭', () => {
+  const GO = '매출 탭에서 보기'
+  const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+
+  it('AC-9107.1 칸마다 칸 전체를 덮는 단추(이름 `{칸 이름} {값}{단위}, 매출 탭에서 보기`)와 `›`가 하나씩 있다', () => {
+    render(<RevenueSummary cells={CELLS} onJump={vi.fn()} />)
+    expect(names()).toEqual([`총매출 1억 3,759만원, ${GO}`, `건당 진료비 57,139원, ${GO}`])
+    for (const el of cellsOf()) {
+      expect(within(el).getAllByRole('button')).toHaveLength(1)
+      expect(within(el).getByText('›')).toBeTruthy()
+      expect(within(el).getByText(GO)).toBeTruthy()
+    }
+  })
+
+  it('AC-9107.2·AC-9107.4 총매출 → onJump(SUMMARY_JUMPS.total = 매출 · 매출 추이), 건당 진료비 → onJump(SUMMARY_JUMPS.perVisit = 매출 · 건당 진료비)이고 예약·전환으로 가지 않는다', () => {
+    const onJump = vi.fn()
+    render(<RevenueSummary cells={CELLS} onJump={onJump} />)
+    fireEvent.click(screen.getByRole('button', { name: `총매출 1억 3,759만원, ${GO}` }))
+    expect(onJump).toHaveBeenLastCalledWith(SUMMARY_JUMPS.total)
+    fireEvent.click(screen.getByRole('button', { name: `건당 진료비 57,139원, ${GO}` }))
+    expect(onJump).toHaveBeenLastCalledWith(SUMMARY_JUMPS.perVisit)
+    expect(onJump).toHaveBeenCalledTimes(2)
+    expect(SUMMARY_JUMPS.total).toEqual({ tab: 'revenue', inner: '매출 추이' })
+    expect(SUMMARY_JUMPS.perVisit).toEqual({ tab: 'revenue', inner: '건당 진료비' })
+  })
+
+  it.each<[string, 'reading' | 'read-failed']>([
+    ['읽는 중', 'reading'],
+    ['읽기 실패', 'read-failed'],
+  ])('AC-9107.1 매출을 %s이면 값 자리는 `–`이고 단위를 붙이지 않는다', (_name, state) => {
+    render(<RevenueSummary cells={revenueCells(state)} onJump={vi.fn()} />)
+    expect(names()).toEqual([`총매출 –, ${GO}`, `건당 진료비 –, ${GO}`])
+  })
+
+  it('AC-9107.1 칸 비율 3 : 2는 그대로이고, 칸은 안쪽 여백이 있으며 사이 세로 선은 칸 틈에 그린다(시안 .scell)', () => {
+    render(<RevenueSummary cells={CELLS} onJump={vi.fn()} />)
+    expect(classes(grid())).toEqual(expect.arrayContaining(['grid', 'grid-cols-5', 'gap-x-2']))
+    const [total, perVisit] = cellsOf()
+    expect(classes(total!)).toEqual(expect.arrayContaining(['col-span-3', 'px-4', 'pt-2', 'pb-3', 'relative', 'hover:bg-st-canvas']))
+    expect(classes(total!)).not.toContain('before:bg-st-line')
+    expect(classes(perVisit!)).toEqual(expect.arrayContaining(['col-span-2', 'px-4', 'pt-2', 'pb-3', 'before:absolute', 'before:inset-y-2', 'before:-left-1.25', 'before:w-px', 'before:bg-st-line']))
+    expect(classes(perVisit!)).not.toContain('border-l')
+  })
+
+  it('AC-9107.1 onJump를 주지 않으면 단추·`›`가 없다(지금 그대로)', () => {
+    draw(CELLS)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText('›')).toBeNull()
   })
 })

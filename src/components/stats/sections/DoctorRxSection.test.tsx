@@ -6,6 +6,7 @@ import type { RxLine } from '@/components/stats/view'
 import type { SavedDoctorLine } from '@/types/db'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, DoctorLines, DoctorRxBase, DoctorRxView, FreshWindow, PatientMix, Per, RxInterval, RxTimes, Split, VisitHours } from '@/types/stats'
+import { BitLoadContext } from './BitEmpty'
 import { DoctorRxSection } from './DoctorRxSection'
 import { StatsCard } from './parts'
 import type { BitSectionsShown } from './PatientMixSection'
@@ -18,11 +19,13 @@ afterEach(cleanup)
 
 const TITLE = '원장님별 진료'
 const DESC = '원장님마다 함께 받은 치료 · F/U · 신환 재방문 · 처방 비교 · 총투여량'
-const FOOT = "원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요."
+// stats-tabs AC-9103.7: 원장님별 탭 안 칸 이름 '원장님별 환자·매출'을 가리킨다
+const FOOT = "원장님은 접수할 때 정한 진료의예요('원장님별 환자·매출' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요."
+const OLD_FOOT = "원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요."
 const WEEK_NOTE = ' 요일별은 그 날짜의 요일로 나눠 셉니다.'
 const MONTH_NOTE = ' 월별은 그 날짜가 든 달로 나눠 셉니다. 기간 첫 달·끝 달은 기간 안 날만이에요.'
 const PICK_ONE = '견줄 원장님을 한 분 이상 골라 주세요.'
-const PERIOD_NOTE = '기간은 위 기간 단추를 따라요. [기간 고르기]로 직접 정할 수 있어요.'
+const PERIOD_NOTE = '기간은 위 보는 기간을 따라요. [직접 날짜]로 날짜를 골라 정할 수도 있어요.'
 
 const GROUPS: StatsRxGroup[] = [
   { id: 'g1', name: '도수치료', codes: ['MT20', 'MT30'], sortOrder: 0 },
@@ -159,9 +162,9 @@ const bit = (doctorRx?: DoctorRxView, mix: PatientMix = MIX): BitSectionsView =>
   ...(doctorRx === undefined ? {} : { doctorRx }),
 })
 
-type DrawOptions = { groups?: readonly StatsRxGroup[]; lines?: DoctorLinesView; asked?: DoctorLines | null }
-const element = (view: BitSectionsShown, { groups = GROUPS, lines = linesView(), asked }: DrawOptions = {}) => (
-  <DoctorRxSection view={view} groups={groups} catalog={CATALOG} lines={lines} asked={asked} rxId="stats-rx" />
+type DrawOptions = { groups?: readonly StatsRxGroup[]; lines?: DoctorLinesView; asked?: DoctorLines | null; onEditGroups?: () => void }
+const element = (view: BitSectionsShown, { groups = GROUPS, lines = linesView(), asked, onEditGroups }: DrawOptions = {}) => (
+  <DoctorRxSection view={view} groups={groups} catalog={CATALOG} lines={lines} asked={asked} rxId="stats-rx" onEditGroups={onEditGroups} />
 )
 const draw = (view: BitSectionsShown, options: DrawOptions = {}) => render(element(view, options))
 const drawReady = (view: DoctorRxView = makeView(), options: DrawOptions = {}) => draw(bit(view), options)
@@ -227,6 +230,44 @@ describe('AC-9905.1: 칸 머리', () => {
   })
 })
 
+// ── stats-tabs: [묶음 고치기]가 처방 탭 '묶음별 추세'로 (AC-9103.7) ──
+// 통계 화면(원장님별 탭)은 onEditGroups를 준다: 누르면 처방 탭 + 카드 안 탭 '묶음별 추세' + 처방 카드 제목 초점(그 일은 화면이 한다).
+// 주지 않으면 지금 링크 그대로다(위 AC-9905.1)
+describe('AC-9103.7: [묶음 고치기] 글자 단추', () => {
+  const editButton = () => within(section()).getByRole('button', { name: '묶음 고치기' })
+
+  it('AC-9103.7: onEditGroups를 주면 [묶음 고치기]는 링크가 아니라 글자 단추이고 누르면 onEditGroups를 한 번 부른다(주소 #로 건너뛰지 않음)', () => {
+    const onEditGroups = vi.fn()
+    drawReady(makeView(), { onEditGroups })
+    expect(within(section()).queryByRole('link', { name: '묶음 고치기' })).toBeNull()
+    const button = editButton()
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.getAttribute('type')).toBe('button')
+    expect(button.hasAttribute('href')).toBe(false)
+    fireEvent.click(button)
+    expect(onEditGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9103.7: 단추 모양은 지금 링크와 같은 글자 단추다(밑줄은 올렸을 때만)', () => {
+    drawReady(makeView(), { onEditGroups: vi.fn() })
+    expect([...editButton().classList].filter((name) => /(^|:)(no-)?underline$/.test(name)).sort()).toEqual(['hover:underline', 'no-underline'])
+  })
+
+  it('AC-9103.7: 처방 묶음이 없다는 안내(doctorRx 없음)일 때도 [묶음 고치기]는 같은 단추다', () => {
+    const onEditGroups = vi.fn()
+    draw(bit(), { onEditGroups })
+    expect(within(section()).getByText('처방 묶음이 없어요')).toBeTruthy()
+    fireEvent.click(editButton())
+    expect(onEditGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it("AC-9103.7: 칸 아래 글은 `원장님은 접수할 때 정한 진료의예요('원장님별 환자·매출' 칸과 같아요). …`이고 옛 글은 없다", () => {
+    drawReady(makeView(), { onEditGroups: vi.fn() })
+    expect(screen.getByText(FOOT)).toBeTruthy()
+    expect(screen.queryByText(OLD_FOOT)).toBeNull()
+  })
+})
+
 describe('AC-9905.2: 위 고르기 상자', () => {
   it('AC-9905.2: 견줄 원장님 단추는 원장님마다 색 네모·이름·진료 건이고 처음엔 모두 눌렸으며, 둘 이상이면 [모두]가 있다', () => {
     drawReady()
@@ -273,7 +314,7 @@ describe('AC-9905.2: 위 고르기 상자', () => {
     expect(pressed('견줄 원장님')).toEqual(['박원장 120건', '최원장 80건'])
   })
 
-  it('AC-9905.2: 나눠 보기 단추 묶음은 [기간 합계](처음) [요일별] [월별]이고 옆에 기간 안내 글이다', () => {
+  it('AC-9905.2·AC-9110.3: 나눠 보기 단추 묶음은 [기간 합계](처음) [요일별] [월별]이고 옆에 기간 안내 글이다(없어진 [기간 고르기] 대신 [직접 날짜])', () => {
     drawReady()
     const group = screen.getByRole('group', { name: '나눠 보기' })
     expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['기간 합계', '요일별', '월별'])
@@ -626,8 +667,8 @@ describe('AC-9905.11: 숫자 모양', () => {
   })
 })
 
-describe('AC-9905.12: 맨 끝 글', () => {
-  it('AC-9905.12: 칸 맨 끝에 원장님·묶음 안내 글이 있다', () => {
+describe('AC-9905.12·AC-9103.7: 맨 끝 글', () => {
+  it('AC-9905.12·AC-9103.7: 칸 맨 끝에 원장님·묶음 안내 글(새 칸 이름 `원장님별 환자·매출`)이 있다', () => {
     drawReady()
     const foot = screen.getByText(FOOT)
     const all = [...section().querySelectorAll('p')]
@@ -636,16 +677,34 @@ describe('AC-9905.12: 맨 끝 글', () => {
 })
 
 describe('AC-9905.13: 상태', () => {
-  it.each<[string, BitSectionsShown, string]>([
-    ['불러오지 않음', null, '비트 PC에서 불러오면 보여요'],
-    ['이 기간 안 불러옴', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요'],
-    ['옛 도우미', { kind: 'old-helper' }, '도우미를 업데이트하면 보여요'],
-    ['접수 없음', bit(makeView(), { ...MIX, total: { people: 0, visits: 0 } }), '자료 없음'],
-  ])('AC-9905.13: %s이면 원장님별과 같은 안내이고 `묶음 고치기`가 없다', (_name, view, title) => {
-    draw(view)
-    expect(within(section()).getByText(title)).toBeTruthy()
+  it.each<[string, BitSectionsShown, string[]]>([
+    ['불러오지 않음', null, ['비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.']],
+    ['이 기간 안 불러옴', { kind: 'none' }, ['이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.']],
+    ['옛 도우미', { kind: 'old-helper' }, ['도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.']],
+    ['접수 없음', bit(makeView(), { ...MIX, total: { people: 0, visits: 0 } }), ['자료 없음', '이 기간에 불러온 접수가 없어요.']],
+  ])('AC-9905.13·AC-9104.2·AC-9104.3: %s이면 원장님별 환자·매출과 같은 빈 자리 상자이고 `묶음 고치기`가 없다', (_name, view, texts) => {
+    draw(view, { onEditGroups: vi.fn() })
+    const box = section().querySelector('[data-bit-empty]')!
+    expect([...box.querySelectorAll('p')].map((p) => p.textContent)).toEqual(texts)
     expect(within(section()).queryByRole('link', { name: '묶음 고치기' })).toBeNull()
+    expect(within(section()).queryByRole('button', { name: '묶음 고치기' })).toBeNull()
     expect(screen.queryAllByRole('heading', { level: 4 })).toEqual([])
+  })
+
+  it.each<[string, BitSectionsShown, boolean]>([
+    ['불러오지 않음', null, true],
+    ['이 기간 안 불러옴', { kind: 'none' }, true],
+    ['옛 도우미', { kind: 'old-helper' }, false],
+    ['접수 없음', bit(makeView(), { ...MIX, total: { people: 0, visits: 0 } }), false],
+  ])('AC-9104.2: %s · 문맥 있음 → 상자 단추 [이 기간 불러오기]는 안 불러옴 · 이 기간 없음에만 있고 누르면 onLoad', (_name, view, shown) => {
+    const onLoad = vi.fn()
+    render(<BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>{element(view)}</BitLoadContext.Provider>)
+    const load = within(section()).queryByRole('button', { name: '이 기간 불러오기' })
+    expect(load !== null).toBe(shown)
+    if (load) {
+      fireEvent.click(load)
+      expect(onLoad).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('AC-9905.13: 답을 기다리는 동안은 제목·설명만이다', () => {
@@ -662,7 +721,7 @@ describe('AC-9905.13: 상태', () => {
     expect(within(section()).getByRole('link', { name: '묶음 고치기' })).toBeTruthy()
   })
 
-  it('AC-9905.13: 원장님이 한 분이면 나누어 볼 것이 없다는 한 줄이다', () => {
+  it('AC-9905.13·AC-9103.5: 원장님이 한 분이면 나누어 볼 것이 없다는 한 줄(지금 글 그대로)이다', () => {
     draw(bit({ kind: 'one' }))
     expect(within(section()).getByText('원장님이 한 분이라 나누어 볼 것이 없어요.')).toBeTruthy()
     expect(screen.queryByRole('group', { name: '견줄 원장님' })).toBeNull()

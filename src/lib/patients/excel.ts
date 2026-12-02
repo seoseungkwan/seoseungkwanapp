@@ -1,9 +1,8 @@
 import * as XLSX from 'xlsx'
 import { isYmd } from '@/lib/analytics/dates'
 import type { ExcelTool, FollowupRow, LapsedRow, RecallRow, ReservationRow } from '@/types/patients'
-import { REVISIT_COLUMNS, phoneDigits } from './revisit'
 
-// 환자 탭 엑셀 파일(spec patients-excel REQ-9602·REQ-9606) [환자 자료 구역]. Worker 안에서 만들어 바이트만 화면에 넘기고,
+// 환자 탭 엑셀 파일(spec patients-excel REQ-9602) [환자 자료 구역]. Worker 안에서 만들어 바이트만 화면에 넘기고,
 // 화면이 그 PC에 내려받는다. 서버로 보내지 않는다(청구 lib/precheck/excel.ts와 같은 길).
 // 글자 칸은 { t: 's', z: '@' }로 직접 넣는다: 앞자리 0이 남고 =·+로 시작하는 글도 수식이 되지 않으며, 엑셀에서 고쳐도 숫자로 바뀌지 않는다.
 // 숫자 칸(장기 미방문 안 오신 날·내원 횟수)만 t: 'n'. 빈 값은 칸을 두지 않는다. 파일 이름에는 날짜만 넣는다(환자 값 없음, AC-9602.6)
@@ -110,29 +109,4 @@ const fileName = (prefix: string, days: readonly string[]) => [prefix, ...days.f
 /** F-U명단_{시작}_{끝} · 예약문자명단_{고른 날} · 정기주사명단_{시작}_{끝} · 장기미방문명단_{시작}_{끝} */
 export function listExcelName(tool: ListExcelTool, span: { from: string; to: string } | string): string {
   return fileName(FILE_PREFIX[tool], typeof span === 'string' ? [span] : [span.from, span.to])
-}
-
-// ── 리비짓 양식 파일(AC-9606.1·9606.2) ─────────────────────
-
-const PHONE_COLUMN = REVISIT_COLUMNS.indexOf('전화번호')
-
-/**
- * 시트 Receptions 하나, 첫 줄 10칸(REVISIT_COLUMNS 차례), 줄마다 10칸 글. 값은 앞뒤 빈칸을 빼고 전화번호는 줄표·빈칸을 뺀다.
- * 모든 값은 글자 칸(@), 빈 값은 칸을 두지 않는다(예약시간 빈칸 = 리비짓 '시간 미정'). 줄이 10칸 글이 아니면 던진다
- */
-export function buildRevisitExcel(rows: readonly (readonly string[])[]): ArrayBuffer {
-  for (const row of rows) {
-    if (row.length !== REVISIT_COLUMNS.length || !row.every((value) => typeof value === 'string')) throw new RangeError('리비짓 줄은 10칸 글이어야 한다')
-  }
-  const ws = sheetOf([REVISIT_COLUMNS, ...rows], (value, c) => {
-    const text = String(value).trim()
-    const clean = c === PHONE_COLUMN ? phoneDigits(text) : text
-    return clean === '' ? null : textCell(clean)
-  })
-  return write('Receptions', ws)
-}
-
-/** 리비짓캘린더_FU_{오늘}.xlsx · 리비짓캘린더_정기주사_{오늘}.xlsx */
-export function revisitExcelName(tool: 'followup' | 'recall', today: string): string {
-  return fileName(`리비짓캘린더_${tool === 'followup' ? 'FU' : '정기주사'}`, [today])
 }

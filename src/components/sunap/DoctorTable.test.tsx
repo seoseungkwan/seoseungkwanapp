@@ -99,6 +99,21 @@ describe('AC-5001.5 DoctorTable — 제목·hint·머리·줄마다 수와 비�
   })
 })
 
+// ── 표 제목(spec stats-tabs AC-9103.3): 통계 원장님별 탭은 '원장님별 예약·전환', 수납일지 하루 화면은 '원장님별' 그대로 ─────────
+describe('AC-9103.3 DoctorTable 제목(title)', () => {
+  it('AC-9103.3: title을 주면 그 제목으로 표·hint·풀이를 그리고, 안 주면 제목은 "원장님별"(수납일지 하루 화면 그대로)이다', () => {
+    const { unmount } = render(<DoctorTable data={DATA} hint={HINT} title="원장님별 예약·전환" />)
+    const panel = within(screen.getByRole('region', { name: '원장님별 예약·전환' }))
+    expect(panel.getByRole('heading', { name: '원장님별 예약·전환' })).toBeTruthy()
+    expect(panel.getByText(HINT)).toBeTruthy()
+    expect(panel.getAllByRole('row')).toHaveLength(5)
+    expect(panel.getByText('신환·90일초진·Block·물리치료 % = 그 원장님 내원 중')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: '원장님별' })).toBeNull()
+    unmount()
+    expect(show().getByRole('heading', { name: '원장님별' })).toBeTruthy()
+  })
+})
+
 // ── '초진' 글을 '신환'으로(spec sunap-new-label REQ-5601). '90일초진'은 그대로 ─────────
 describe("AC-5601.2 원장님별 표의 '초진'은 '신환'", () => {
   it('AC-5601.2: 머리는 원장님·내원·신환·90일초진·Block·물리치료·신환+Block·90일+Block·재진+Block이다', () => {

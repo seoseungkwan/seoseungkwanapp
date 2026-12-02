@@ -296,10 +296,11 @@ test.describe('같은 처방 재방문 개인정보(실제 Supabase)', () => {
     ])
     expect(days.ok(), '날 숫자 저장').toBe(true)
     expect(coverage.ok(), '덮은 기간 저장').toBe(true)
-    // 불러오기 띠의 자료 글이 방금 저장한 숫자로 바뀐다(stats-pc-ux AC-4001.6: 끝 글이 '…까지'로 짧아져 '저장했어요'가 없다)
-    await expect(page.getByText(/저장 · 방금/).first()).toBeVisible(SLOW)
+    // 상태 한 줄 '저장된 숫자' 칸 뒷글이 방금 저장한 숫자로 바뀐다(stats-tabs AC-9106.3: ' · 마지막 저장 {시각} · {출처} · 방금')
+    await expect(page.getByText(/마지막 저장 .+ · 방금$/).first()).toBeVisible(SLOW)
 
-    // 처방 골라 보기(같은 처방 재방문 포함)는 처방 칸 셋째 탭이다(stats-pc-ux AC-4003.2): 고르지 않은 탭 안은 숨어 있어 먼저 고른다
+    // 처방 골라 보기(같은 처방 재방문 포함)는 위 탭 '처방'(stats-tabs AC-9102.1) 처방 칸 셋째 탭이다(stats-pc-ux AC-4003.2): 고르지 않은 탭 안은 숨어 있어 먼저 고른다
+    await page.getByRole('tab', { name: '처방', exact: true }).click()
     await page.getByRole('tab', { name: '처방 골라 보기', exact: true }).click()
 
     // 처방 하나를 고른다. 고르기 전에는 날 수 단추가 없다(AC-1307.2)
@@ -367,7 +368,8 @@ test.describe('같은 처방 재방문 개인정보(실제 Supabase)', () => {
     // 새 페이지로 다시 열면 고른 날 수가 남지 않고 7일 안이다(AC-1309.2)
     const again = await context.newPage()
     await again.goto('/stats')
-    // 다시 열면 처방 칸은 첫 탭이다(stats-pc-ux AC-4003.7)
+    // 다시 열면 위 탭은 요약(stats-tabs AC-9101.4)이고 처방 칸은 첫 탭이다(stats-pc-ux AC-4003.7)
+    await again.getByRole('tab', { name: '처방', exact: true }).click()
     await again.getByRole('tab', { name: '처방 골라 보기', exact: true }).click()
     await expect(winGroup(again)).toBeVisible(SLOW)
     await expect(winButton(again, '7일 안')).toHaveAttribute('aria-pressed', 'true')

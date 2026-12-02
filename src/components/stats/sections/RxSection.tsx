@@ -11,8 +11,14 @@ import { HEADING, NoAnchor, SECTION, SECTION_HEAD, SectionPanelContext, TOC_SCRO
 // 매출 칸도 이 부품을 쓴다(stats-revenue design.md '칸 부품'): title·label은 주지 않으면 지금 글자, notice(도우미 예전 판 노란 줄)는 머리 줄과 탭 줄 사이
 // 큰 카드 안(first90 AC-4413.1, design.md 5-5): 카드 제목과 같은 제목이면 제 section·h2를 그리지 않고, 고른 탭의 설명·단추 자리를 카드 머리 줄 안에 둔다.
 // 그때 카드가 옆 글을 가졌으면(처방 카드) 탭 설명은 카드 머리에 보내지 않고 그 패널 맨 위 한 줄로 그린다(useTabDesc). 카드 밖·다른 제목 카드 안은 지금 그대로다
+// stats-tabs(design.md §6): dot을 준 탭은 이름 뒤 작은 주황 점 + 숨은 글(AC-9108.3, 시안 .itab .dot). 밖(통계 화면)에서 카드 안 탭을 고를 때는
+// InnerPickContext로 이름과 차례 번호(seq)를 주고, seq가 바뀌면 이름이 같은 탭을 고른다(AC-9107.2 · 9103.7). 처음 그릴 때 이미 있던 값으로는 고르지 않는다(AC-9101.4)
 
-export type RxTab = { name: string; panel: ReactNode }
+// dot = 탭 이름 뒤 점(비트에서 불러오면 보이는 칸, 주는 쪽이 정한다)
+export type RxTab = { name: string; panel: ReactNode; dot?: boolean }
+
+// 밖에서 카드 안 탭 고르기: name = 탭 이름, seq = 고를 때마다 바뀌는 번호. null(기본) = 지금 그대로
+export const InnerPickContext = createContext<{ name: string; seq: number } | null>(null)
 
 const TITLE = '처방'
 const TABLIST_LABEL = '처방 보기'
@@ -27,6 +33,9 @@ const TAB_IDLE = `${TAB_BASE} font-medium text-ink-2 transition hover:text-ink`
 const TAB_ON = `${TAB_BASE} font-semibold text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent`
 // 굵기가 바뀌어도 탭 폭이 흔들리지 않게 지금 탭(600) 글자 폭을 보이지 않는 ::after로 미리 잡는다(앱 탭 줄과 같은 방법)
 const TAB_LABEL = 'inline-flex flex-col items-center after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]'
+// 이름 뒤 점(7px 주황, 이름과 사이 6px). 카드 안 탭은 밝은 바탕이라 고른 탭도 같은 색이다(통계 탭 줄 점과 같은 크기·색)
+const DOT = 'ml-1.5 size-1.75 shrink-0 rounded-full bg-warning'
+const DOT_TEXT = '비트에서 불러오면 보이는 칸이 있어요'
 // 카드 안 첫 줄(안내 줄 또는 탭 줄)은 위 여백이 없다(카드 몸통 위 여백이 대신한다). 카드 머리 줄 안 자리는 휴대폰에서 오른쪽 단추 칸을 줄 전체 폭으로 편다
 const IN_CARD = 'min-w-0 [&>:first-child]:mt-0'
 const CARD_SLOT = 'contents max-md:[&>.ml-auto]:w-full'
@@ -62,6 +71,14 @@ export function RxSection({
   const headingId = useId()
   const base = useId()
   const [selected, setSelected] = useState(0)
+  // 밖에서 고르기: 본 차례 번호가 바뀌면 이름이 같은 탭을 고른다(없는 이름이면 그대로). 처음 값은 본 것으로 둔다
+  const pick = useContext(InnerPickContext)
+  const [seenSeq, setSeenSeq] = useState(pick?.seq ?? null)
+  if (pick !== null && pick.seq !== seenSeq) {
+    setSeenSeq(pick.seq)
+    const at = tabs.findIndex((tab) => tab.name === pick.name)
+    if (at >= 0 && at !== selected) setSelected(at)
+  }
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const tabId = (i: number) => `${base}-tab-${i}`
@@ -102,6 +119,12 @@ export function RxSection({
               <span data-label={tab.name} className={TAB_LABEL}>
                 {tab.name}
               </span>
+              {tab.dot && (
+                <>
+                  <span aria-hidden="true" className={DOT} />
+                  <span className="sr-only">, {DOT_TEXT}</span>
+                </>
+              )}
             </button>
           )
         })}

@@ -1355,8 +1355,9 @@ describe('PatientsScreen: 비트 명단 두 도구 (AC-2802)', () => {
 })
 
 describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients-excel TASK-7)', () => {
-  // 읽은 날 = R1.to = 2026-08-05(수). 08-10은 월요일이다. 이름·전화·차트번호는 지어낸 값이다
-  const NEXT = '2026-08-10'
+  // 읽은 날 = R1.to = 2026-08-05(수). 리비짓 칸의 넣을 날짜는 내일 08-06(목) 하루다. 이름·전화·차트번호는 지어낸 값이다
+  const NEXT = '2026-08-06'
+  const OFF = '쉬는 날이에요 8월 6일 (목)은 병원 쉬는 날이에요. 리비짓이 그날 카톡을 보내요. 날짜를 확인해 주세요.'
   const FU_ROW: FollowupRow = {
     key: `f|1|C-7788|${NEXT}`,
     chart: 'C-7788',
@@ -1364,12 +1365,12 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     phone: '010-0000-7788',
     lastVisit: '2026-07-20',
     next: NEXT,
-    nextLabel: '8/10',
+    nextLabel: '8/6',
     plan: '예정',
     visitKind: 'F/U',
     site: '',
     tx: '',
-    evidence: '다음 주 월요일 재진',
+    evidence: '내일 재진',
     contacted: false,
   }
   const RC_ROW: RecallRow = {
@@ -1389,7 +1390,6 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
   const FU: FollowupView = { ...FOLLOWUP_VIEW, rows: [FU_ROW] }
   const RC: RecallView = { rows: [RC_ROW], coverage: { records: 1, from: '2026-02-01', short: [], trimmed: 0 } }
   const ON = { data: { enabled: true, defaults: { v: 1 } }, error: null }
-  const WARN = '일요일 · 쉬는 날 1명 — 그날 카톡이 가요. 날짜를 확인해 주세요'
 
   const inSlot = (t: ReturnType<typeof setup>, tool: PatientsTool) => within(t.slot(tool)!)
   const revisitIn = (t: ReturnType<typeof setup>, tool: PatientsTool) => inSlot(t, tool).queryByRole('button', { name: '리비짓 캘린더용 엑셀' })
@@ -1447,7 +1447,7 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     ['ready·saved', 'ready' as const, true, true],
     ['loading', 'loading' as const, true, false],
     ['ready지만 줄 없음', 'ready' as const, false, false],
-  ])('AC-9605.3 휴진 정보는 병원 정보가 ready·saved일 때만 칸에 넘긴다: %s (state %s · saved %s → 노란 줄 %s)', async (_, state, saved_, warns) => {
+  ])('AC-8602.4·AC-9605.3 휴진 정보는 병원 정보가 ready·saved일 때만 칸에 넘긴다: %s (state %s · saved %s → 넣을 날짜 노란 줄 %s)', async (_, state, saved_, warns) => {
     const base = clinicView(state)
     vi.mocked(useClinicProfile).mockReturnValue({ ...base, saved: saved_, profile: { ...base.profile, closedDates: [NEXT] } })
     sb.revisit = ON
@@ -1456,8 +1456,8 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     await toBoth(t)
     await user.click(revisitIn(t, 'followup')!)
     const region = within(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' }))
-    if (warns) expect(region.getByText(WARN)).toBeTruthy()
-    else expect(region.queryByText(WARN)).toBeNull()
+    if (warns) expect(region.getByText('쉬는 날이에요').parentElement!.textContent).toBe(OFF)
+    else expect(region.queryByText('쉬는 날이에요')).toBeNull()
   })
 
   it('AC-9601.3 [엑셀로 받기]는 Worker에 excel을 보내고, Worker 답(usePatientsWorker가 넘김)으로 내려받고 알림 줄에 `엑셀로 받았어요 · N명`이다', async () => {
@@ -1474,7 +1474,7 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     expect(inSlot(t, 'followup').getByRole('status').textContent).toBe('엑셀로 받았어요 · 1명')
   })
 
-  it('AC-9608.1 엑셀로 받기·리비짓 칸 고치기·받기·표시 동안 서버로 가는 것에 이름·전화·차트번호·예약일자가 없고 브라우저 저장소에 아무것도 두지 않는다', async () => {
+  it('AC-9608.1·AC-8603.7 엑셀로 받기·리비짓 칸 고치기·받기·표시 동안 서버로 가는 것에 이름·전화·차트번호·넣을 날짜가 없고 브라우저 저장소에 아무것도 두지 않는다', async () => {
     sb.revisit = ON
     const user = userEvent.setup()
     const t = setup('followup')
@@ -1486,11 +1486,12 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
 
     await user.click(revisitIn(t, 'followup')!)
     const region = within(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' }))
-    await user.type(region.getByRole('textbox', { name: '가나다 메모' }), '고친말')
+    await user.type(region.getByRole('textbox', { name: '가나다 담당자' }), '고친말')
     await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
     const asked = t.posted.filter((m) => m.type === 'revisit-excel')
     expect(asked).toHaveLength(1)
-    await t.reply({ type: 'excel', ask: asked[0]!.ask as number, tool: 'revisit-followup', ok: true, bytes: new ArrayBuffer(2), fileName: '리비짓캘린더_FU_2026-08-05.xlsx', count: 1 })
+    expect(asked[0]).toMatchObject({ tool: 'followup', day: NEXT, rows: [['가나다', '01000007788', '', 'C-7788', '', '진료', '고친말']] })
+    await t.reply({ type: 'excel', ask: asked[0]!.ask as number, tool: 'revisit-followup', ok: true, bytes: new ArrayBuffer(2), fileName: '리비짓_FU_2026-08-06.xlsx', count: 1 })
     const mark = t.posted.filter((m) => m.type === 'revisit-mark')
     expect(mark).toEqual([{ type: 'revisit-mark', keys: [`v|${FU_ROW.key}`], on: true, today: R1.to }])
     await t.reply({ type: 'marked', key: `v|${FU_ROW.key}`, ok: true, counts: { followup_left: 1, injection_left: 1 } })

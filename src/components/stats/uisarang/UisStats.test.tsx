@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { MonthlyReportSection } from '@/components/stats/sections/ReportSection'
 import { StatsSections, type StatsRevenueShown } from '@/components/stats/sections/StatsSections'
 import { StatsScreen } from '@/components/stats/StatsScreen'
+import type { StatsTabId } from '@/components/stats/tabs/statsTabs'
 import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import { statsRange, type StatsInput } from '@/components/stats/view'
 import { eachDay } from '@/lib/analytics/dates'
@@ -166,8 +168,27 @@ const profileView = (emr: EmrKind, state: ClinicProfileView['state'] = 'ready'):
   reload: () => undefined,
 })
 
-const drawSections = () =>
-  render(
+// 통계 탭(stats-tabs TASK-12): 고른 탭 하나만 보이고 나머지 탭 패널은 hidden이다(role로 찾지 못한다).
+// 틀을 고른 탭 상태와 함께 그리고, card(id)가 그 카드의 탭을 고른다(통계 화면의 탭 줄 대신)
+const TAB_OF: Record<string, StatsTabId> = {
+  'stats-summary': 'summary',
+  'stats-patients': 'patients',
+  'stats-revenue': 'revenue',
+  'stats-sunap': 'sunap',
+  'stats-calendar': 'calendar',
+  'stats-rx': 'rx',
+  'stats-ops': 'ops',
+  'stats-doctors': 'doctors',
+  'stats-report': 'report',
+}
+const shownTab: { tab: StatsTabId; pick: ((tab: StatsTabId) => void) | null } = { tab: 'summary', pick: null }
+function TabbedSections() {
+  const [tab, setTab] = useState<StatsTabId>('summary')
+  useEffect(() => {
+    shownTab.tab = tab
+    shownTab.pick = setTab
+  }, [tab])
+  return (
     <StatsSections
       input={INPUT}
       saved
@@ -180,9 +201,24 @@ const drawSections = () =>
       revenue={REVENUE}
       sunap={{ closed: [], groups: 'chosen', onReread: () => undefined }}
       wide={{ state: 'reading', days: [], retry: vi.fn() }}
-    />,
+      tab={tab}
+      onJump={(jump) => setTab(jump.tab)}
+      loadable={false}
+    />
   )
-const card = (id: string) => document.getElementById(id)!
+}
+const drawSections = () => render(<TabbedSections />)
+function card(id: string) {
+  const tab = TAB_OF[id]
+  const pick = shownTab.pick
+  if (tab !== undefined && tab !== shownTab.tab && pick !== null) act(() => pick(tab))
+  return document.getElementById(id)!
+}
+// 환자 요약 카드(요약 탭). 요약 자리 id(stats-summary)는 맨 위 '평소와 다른 것' 카드가 갖는다(stats-tabs AC-9109.1)
+const summaryCard = () => {
+  card('stats-summary')
+  return screen.getByRole('heading', { level: 2, name: '환자 요약' }).closest('section')!
+}
 const headOf = (id: string) => document.getElementById(card(id).getAttribute('aria-labelledby')!)!.parentElement!
 const textsIn = (element: HTMLElement) => [...element.querySelectorAll('p')].map((p) => p.textContent)
 const note = (why: string) => `${NA} · ${why}`
@@ -206,7 +242,11 @@ beforeEach(() => {
   vi.mocked(MonthlyReportSection).mockClear()
 })
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  shownTab.tab = 'summary'
+  shownTab.pick = null
+})
 
 describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-8812.8)', () => {
   beforeEach(() => {
@@ -215,14 +255,14 @@ describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-88
 
   it('AC-8812.2: 환자 요약 90일초진 칸은 – + 의사랑 엑셀로는 셀 수 없어요이고 확인 불가·도우미 안내 줄이 없다', () => {
     drawSections()
-    const summary = card('stats-summary')
+    const summary = summaryCard()
     const cell = within(summary).getByText('90일초진').closest('div')!
     expect(textsIn(cell)).toEqual(['90일초진', '–', NA])
     expect(summary.textContent).not.toContain('확인 불가')
     expect(summary.textContent).not.toContain(HELPER_90)
   })
 
-  it('AC-8812.2·AC-8818.1: 환자 카드 내원 구성은 도넛·범례가 있고 옛 도우미 안내가 없다 — 통계 틀 어디에도 없다', () => {
+  it('AC-8812.2·AC-8818.1·AC-9111.2: 환자 카드 내원 구성은 도넛·범례가 있고 옛 도우미 안내가 없다 — 통계 틀 어디에도 없다', () => {
     drawSections()
     const mix = sub(card('stats-patients'), '내원 구성')
     expect(within(mix).getByRole('list', { name: '내원 구성' })).toBeTruthy()
@@ -231,31 +271,36 @@ describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-88
     expect(document.body.textContent).not.toContain(MIX_OLD_NOTE)
   })
 
-  it('AC-8812.2: 환자 카드 신환 재방문율 · 예약·전환 Block 전환 · 진료 운영 시간대별 접수·원장님별 자리에 그 안내가 있다', () => {
+  it('AC-8812.2·AC-9103.8·AC-9111.2: 환자 카드 신환 재방문율 · 예약·전환 Block 전환 · 진료 운영 시간대별 접수 · 원장님별 탭 카드 자리에 그 안내가 있다', () => {
     drawSections()
     expect(textsIn(sub(card('stats-patients'), '신환 재방문율'))).toEqual([note(WHY.revisit)])
     const block = sub(card('stats-sunap'), 'Block 전환')
     expect(textsIn(block)).toEqual([note(WHY.block)])
     expect(block.textContent).not.toContain('비트에서 바로')
     expect(textsIn(sub(card('stats-ops'), '시간대별 접수'))).toEqual([note(WHY.hours)])
-    expect(textsIn(sub(card('stats-ops'), '원장님별'))).toEqual([note(WHY.doctors)])
+    // 원장님별은 원장님별 탭 카드 안 안내 칸 하나이고(카드 제목과 같은 제목 칸이라 h2 하나) 카드 옆 글이 없다(stats-tabs AC-9103.8). 진료 운영 카드에는 없다
+    expect(textsIn(card('stats-doctors'))).toEqual([note(WHY.doctors)])
+    expect(within(card('stats-doctors')).getAllByRole('heading').map((h) => h.textContent)).toEqual(['원장님별'])
+    expect(headOf('stats-doctors').textContent).toBe('원장님별')
+    expect(within(card('stats-ops')).queryByRole('heading', { level: 3, name: '원장님별' })).toBeNull()
     // 요일별·휴일은 그대로, 신환 예약률·90일 예약률도 그대로다
     expect(within(card('stats-ops')).getByRole('heading', { level: 3, name: '요일별 내원' })).toBeTruthy()
     expect(within(card('stats-sunap')).getByRole('heading', { level: 3, name: '신환 예약률' })).toBeTruthy()
     expect(within(card('stats-sunap')).getByRole('heading', { level: 3, name: '90일 예약률' })).toBeTruthy()
   })
 
-  it('AC-8812.2: 진료 운영 윗줄은 요일별 · 시간대별 · 원장님별 세 칸이 한 줄이다(폰 폭 클래스 없음)', () => {
+  it('AC-8812.2·AC-9103.8: 진료 운영 윗줄은 요일별 · 시간대별 두 칸이 한 줄이다(폰 폭 클래스 없음)', () => {
     drawSections()
     const hours = sub(card('stats-ops'), '시간대별 접수')
     const row = hours.parentElement!
-    expect([...row.children].map((child) => child.querySelector('h3')?.textContent)).toEqual(['요일별 내원', '시간대별 접수', '원장님별'])
+    expect([...row.children].map((child) => child.querySelector('h3')?.textContent)).toEqual(['요일별 내원', '시간대별 접수'])
     expect(row.className).toContain('flex')
     expect(row.className).not.toMatch(/max-md:|flex-col/)
   })
 
-  it('AC-8812.3: 환자 카드의 비트 환자 구성 자리에 의사랑 환자 구성 표가 있고, 지금 기간으로 처방·나이대 줄을 읽는다', async () => {
+  it('AC-8812.3·AC-9111.2: 환자 카드의 비트 환자 구성 자리에 의사랑 환자 구성 표가 있고, 지금 기간으로 처방·나이대 줄을 읽는다', async () => {
     drawSections()
+    card('stats-patients') // 환자 탭을 고른다
     await waitFor(() => expect(within(card('stats-patients')).getByRole('table', { name: '나이대별 내원·신환' })).toBeTruthy())
     expect(within(card('stats-patients')).getByText('내원한 날마다 센 수 · 아래쪽 표를 올린 날 6일')).toBeTruthy()
     expect(textsIn(card('stats-patients'))).toContain(note(WHY.mix))
@@ -265,7 +310,7 @@ describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-88
     ])
   })
 
-  it('AC-8812.4·AC-8812.2: 처방 카드 옆 글은 의사랑 글이고 탭 넷, 처방별 신환·재진 · 몇 번까지 받나는 안내다', async () => {
+  it('AC-8812.4·AC-8812.2·AC-9111.2: 처방 카드 옆 글은 의사랑 글이고 탭 넷, 처방별 신환·재진 · 몇 번까지 받나는 안내다', async () => {
     drawSections()
     expect(headOf('stats-rx').textContent).toContain(UIS_RX_DESC)
     expect(headOf('stats-rx').textContent).not.toContain(BIT_RX_DESC)
@@ -275,7 +320,7 @@ describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-88
     await waitFor(() => expect(within(tabPanel('stats-rx', '묶음별 처방량')).getByRole('table', { name: '묶음별 처방량' })).toBeTruthy())
   })
 
-  it('AC-8812.8: 매출 카드는 탭 넷(신환 1명당 없음)이고 치료별 매출 탭만 안내, 옛 도우미 안내는 없다', () => {
+  it('AC-8812.8·AC-8812.2·AC-9111.2: 매출 카드는 탭 넷(신환 1명당 없음)이고 치료별 매출 탭만 안내, 옛 도우미 안내는 없다', () => {
     drawSections()
     expect(tabNames('stats-revenue')).toEqual(['매출 추이', '급여·비급여·기타', '치료별 매출', '건당 진료비'])
     expect(card('stats-revenue').textContent).not.toContain(OLD_HELPER)
@@ -297,11 +342,14 @@ describe('통계 틀 · 의사랑 의원 (AC-8812.2·AC-8812.3·AC-8812.4·AC-88
     for (const [props] of vi.mocked(MonthlyReportSection).mock.calls) expect(props.uis).toBe(true)
   })
 
-  it('AC-8812.2: 새로 그린 의사랑 칸에 폰 폭 클래스가 없다(PC 화면만)', async () => {
+  it('AC-8812.2·AC-9111.2: 새로 그린 의사랑 칸에 폰 폭 클래스가 없다(PC 화면만)', async () => {
     drawSections()
+    card('stats-patients') // 환자 탭을 고른다
     await waitFor(() => expect(screen.getByRole('table', { name: '나이대별 내원·신환' })).toBeTruthy())
     for (const name of ['신환 재방문율', '환자 구성']) expect(sub(card('stats-patients'), name).outerHTML).not.toMatch(/max-md:|max-sm:/)
-    for (const name of ['시간대별 접수', '원장님별']) expect(sub(card('stats-ops'), name).outerHTML).not.toMatch(/max-md:|max-sm:/)
+    expect(sub(card('stats-ops'), '시간대별 접수').outerHTML).not.toMatch(/max-md:|max-sm:/)
+    // 원장님별 안내 칸은 카드 제목과 같은 제목 칸이라 카드 머리 줄 아래 몸통이 그 칸이다(카드 틀 StatsCard의 클래스는 보지 않는다)
+    expect(card('stats-doctors').lastElementChild!.innerHTML).not.toMatch(/max-md:|max-sm:/)
   })
 })
 
@@ -321,8 +369,8 @@ describe('통계 틀 · 비트 의원은 지금 그대로 (AC-8812.9)', () => {
     expect(tabNames('stats-revenue')).toEqual(['매출 추이', '급여·비급여·기타', '치료별 매출', '건당 진료비', '신환 1명당'])
     expect(card('stats-revenue').textContent).toContain(OLD_HELPER)
     expect(within(card('stats-patients')).queryByRole('table', { name: '나이대별 내원·신환' })).toBeNull()
-    expect(card('stats-summary').textContent).toContain('확인 불가')
-    expect(card('stats-summary').textContent).toContain(HELPER_90)
+    expect(summaryCard().textContent).toContain('확인 불가')
+    expect(summaryCard().textContent).toContain(HELPER_90)
     for (const [props] of vi.mocked(MonthlyReportSection).mock.calls) expect(props.uis).toBe(false)
   })
 })
@@ -362,27 +410,35 @@ const shown = () =>
     expect(screen.queryByRole('heading', { name: '환자 요약', level: 2 })).toBeTruthy()
     expect(screen.queryByText('불러오는 중')).toBeNull()
   })
-const pickerShown = () => screen.queryByRole('button', { name: '불러오기 설정' }) !== null || document.querySelector('input[type="file"]') !== null
+// 비트·파일 불러오기 칸(stats-tabs AC-9105.3·9105.5: 기간 카드 [더 불러오기] · 파일 칸)이 있는지
+const pickerShown = () => screen.queryByRole('button', { name: '더 불러오기' }) !== null || document.querySelector('input[type="file"]') !== null
+// 상태 한 줄 칸 하나의 글(굵은 이름 + 글 + 뒷글, stats-tabs AC-9106.1)
+const statusItem = (name: string) => screen.queryByText(name, { selector: 'b' })?.parentElement?.textContent ?? null
 
 describe('통계 화면 · 의사랑 의원 (AC-8812.1)', () => {
   beforeEach(() => {
     clinic.view = profileView('uisarang')
   })
 
-  it('AC-8812.1: 자료 줄 출처 이름은 의사랑 엑셀이고 비트·파일 고르기 칸(불러오기 설정·파일 칸)이 없다', async () => {
+  it('AC-8812.1·AC-9111.1: 상태 한 줄 저장된 숫자 칸 출처 이름은 의사랑 엑셀이고, 비트 자료 칸 · 비트·파일 고르기 칸([더 불러오기]·파일 칸)이 없다', async () => {
     screenReads(true)
     drawScreen()
     await shown()
-    await waitFor(() => expect(screen.getByText(/^자료: 의사랑 엑셀 · .+ 저장/)).toBeTruthy())
+    await waitFor(() => expect(statusItem('저장된 숫자')).toMatch(/ · 마지막 저장 .+ · 의사랑 엑셀$/))
+    expect(statusItem('비트 자료')).toBeNull()
     expect(pickerShown()).toBe(false)
-    expect(screen.queryByRole('button', { name: '비트에서 불러오기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
+    // 탭 줄은 아홉 그대로이고 점이 없다(AC-9111.1)
+    expect(within(screen.getByRole('tablist', { name: '통계 나눠 보기' })).getAllByRole('tab')).toHaveLength(9)
+    expect(screen.queryByText('비트에서 불러오면 보이는 칸')).toBeNull()
     expect(document.body.textContent).not.toContain('아직 올린 의사랑 엑셀이 없어요')
   })
 
-  it('AC-8812.2·AC-8818.1: 저장된 의사랑 숫자로 그린 통계 탭 전체에 내원 구성 옛 도우미 안내가 없다', async () => {
+  it('AC-8812.2·AC-8818.1·AC-9111.2: 저장된 의사랑 숫자로 그린 통계 탭 전체에 내원 구성 옛 도우미 안내가 없다', async () => {
     screenReads(true)
     drawScreen()
     await shown()
+    fireEvent.click(screen.getByRole('tab', { name: '환자' })) // 내원 구성은 환자 탭 카드 안이다
     await waitFor(() => expect(screen.getByRole('list', { name: '내원 구성' })).toBeTruthy())
     expect(document.body.textContent).not.toContain(MIX_OLD_NOTE)
   })
@@ -395,6 +451,50 @@ describe('통계 화면 · 의사랑 의원 (AC-8812.1)', () => {
     expect(screen.getByText('위 칸에 의사랑 통계 엑셀을 넣으면 숫자가 채워져요.')).toBeTruthy()
     expect(document.body.textContent).not.toContain('아직 저장된 통계가 없어요')
     expect(pickerShown()).toBe(false)
+  })
+})
+
+// ── stats-tabs AC-9109.4: 의사랑 의원도 늘 자리를 지키는 세 카드는 AC-9109.1 ~ 9109.3 규칙 그대로다(글은 requirements.md 그대로) ──
+const ALERTS = '평소와 다른 것'
+const NO_WEEK = '이번 주는 아직 견줄 수 있는 날이 없어요.'
+const ALERT_NOTE = '이번 주(월~어제)를 지난 4주의 같은 요일과 견줘요. 15% 넘게 달라지고 평소 수가 10 이상일 때만 보여요.'
+const HOLIDAY = '휴일에 따라'
+const NO_HOLIDAY = '최근 12달에 저장된 진료한 날이 없어서 견줄 수 없어요.'
+const MONTHLY = '월간 보고서'
+const NO_MONTHS = '최근 12달에 저장된 달이 없어서 만들 보고서가 없어요.'
+
+describe('통계 · 의사랑 의원 늘 자리를 지키는 카드 (AC-9109.4)', () => {
+  beforeEach(() => {
+    clinic.view = profileView('uisarang')
+  })
+
+  it('AC-9109.4·AC-9109.1·AC-9109.2·AC-9109.3: 넓은 하루를 읽는 중이면 요약 첫 카드 "평소와 다른 것" · "휴일에 따라" · "월간 보고서"는 자리를 지키고 제목만이다', () => {
+    drawSections() // 틀은 넓은 하루를 읽는 중이다
+    const first = document.getElementById('stats-panel-summary')!.querySelector('section')!
+    expect(first).toBe(card('stats-summary'))
+    expect(first.textContent).toBe(ALERTS)
+    expect(within(card('stats-ops')).getByRole('region', { name: HOLIDAY }).textContent).toBe(HOLIDAY)
+    expect(within(card('stats-report')).getByRole('region', { name: MONTHLY }).textContent).toBe(MONTHLY)
+  })
+
+  it('AC-9109.4·AC-9109.1·AC-9109.2·AC-9109.3: 통계 화면에서 넓은 하루에 저장된 날이 없으면 요약 첫 카드 "평소와 다른 것"(까닭 한 줄 + 세는 법) · 진료 운영 "휴일에 따라" · 보고 "월간 보고서"(달 고르기·[인쇄] 없음)가 자리를 지키고 까닭 한 줄이다', async () => {
+    screenReads(true) // 넓은 하루(오늘 12달 전 같은 날 ~ 어제) 읽기는 빈 줄이다
+    drawScreen()
+    await shown()
+    const first = document.getElementById('stats-panel-summary')!.querySelector('section')!
+    expect(first.id).toBe('stats-summary')
+    await waitFor(() => expect(first.textContent).toBe(`${ALERTS}${NO_WEEK}${ALERT_NOTE}`))
+    expect(within(first).queryByRole('list')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: '진료 운영' }))
+    const holiday = screen.getByRole('region', { name: HOLIDAY })
+    expect(holiday.textContent).toBe(`${HOLIDAY}${NO_HOLIDAY}`)
+    expect(within(holiday).queryByRole('table')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: '보고' }))
+    const monthly = screen.getByRole('region', { name: MONTHLY })
+    expect(monthly.textContent).toBe(`${MONTHLY}${NO_MONTHS}`)
+    expect(within(monthly).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(monthly).queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(document.querySelector('[data-print-report]')).toBeNull()
   })
 })
 

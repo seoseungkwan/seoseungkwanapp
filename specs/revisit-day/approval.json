@@ -1,0 +1,33 @@
+{
+  "status": "approved",
+  "feature": "revisit-day",
+  "approved_at": "2026-12-02T08:37:53Z",
+  "approved_via": "auto",
+  "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
+  "spec_sha256": "30fabc53b9d439a400b5d68ab4608fcad3922805c069f5a18de190fcb4d7b15f",
+  "scope": [
+    "src/components/patients/FollowupTool.test.tsx",
+    "src/components/patients/PatientsScreen.test.tsx",
+    "src/components/patients/RecallTool.test.tsx",
+    "src/components/patients/RevisitPanel.test.tsx",
+    "src/components/patients/RevisitPanel.tsx",
+    "src/components/patients/rows/RevisitTable.test.tsx",
+    "src/components/patients/rows/RevisitTable.tsx",
+    "src/components/patients/rows/RevisitUndecided.test.tsx",
+    "src/components/patients/rows/RevisitUndecided.tsx",
+    "src/components/patients/usePatientsWorker.test.ts",
+    "src/components/patients/useRevisitSettings.test.ts",
+    "src/components/patients/useRevisitSettings.ts",
+    "src/lib/patients/excel.test.ts",
+    "src/lib/patients/excel.ts",
+    "src/lib/patients/revisit.test.ts",
+    "src/lib/patients/revisit.ts",
+    "src/lib/patients/revisitExcel.test.ts",
+    "src/lib/patients/revisitExcel.ts",
+    "src/types/patients.ts",
+    "src/workers/patients/handler.test.ts",
+    "src/workers/patients/handler.ts",
+    "src/workers/patients/jobs.test.ts",
+    "src/workers/patients/jobs.ts"
+  ]
+}

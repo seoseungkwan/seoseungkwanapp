@@ -11,11 +11,15 @@ import { Note, Section } from './parts'
 // 휴일에 따라 (stats-insights REQ-6107 AC-6107.3, 시안 docs/mockups/stats-insights ⑦ — 사용자 결정 '휴일만': 날씨 줄 없음 · 진료 운영 칸).
 // 최근 12달 저장된 하루 내원 수로 평소 · 연휴 전날 · 연휴 다음 날을 같은 요일끼리 견준 표(lib/analytics/holidayEffect)를 그대로 그린다.
 // 평소 줄의 평소보다는 '—', 날 수가 5보다 적은 줄은 그 자리에 '아직 적어요'(흐림). 적으면 빨강·많으면 초록이고 부호(−·+)로도 읽힌다.
-// 넓은 하루를 읽는 중이거나 저장된 날이 없으면 칸을 그리지 않는다. 읽기에 실패하면 오류 카드 + [다시 읽기].
+// 칸은 늘 자리를 지킨다(stats-tabs AC-9109.2, 시안 notes.md §8): 넓은 하루를 읽는 중이면 제목만, 최근 12달에 저장된 진료한 날이 없으면(holidayEffect null) 이유 한 줄.
+// 읽기에 실패하면 오류 카드 + [다시 읽기].
 // 병원 휴진일(clinic-profile AC-6606.2)은 통계 틀이 병원 정보에서 읽어 closedDates로 넘기고, 셈(holidayEffect)이 공휴일과 함께 본다
 
 const TITLE = '휴일에 따라'
 const NOTE = '최근 12달, 같은 요일끼리 견줘요. 공휴일은 2025~2027년 것이 들어 있어요.'
+const NO_DAYS = '최근 12달에 저장된 진료한 날이 없어서 견줄 수 없어요.'
+// 이유 한 줄(시안 .why1: 위 12px · 15px/24px · 통계 진회색)
+const WHY = 'mt-3 text-st-15 leading-6 text-st-ink-2'
 const RETRY = '다시 읽기'
 const FEW = '아직 적어요'
 const FEW_DAYS = 5
@@ -55,7 +59,14 @@ export function HolidaySection({ today, wide, closedDates = NO_CLOSED }: { today
       </Section>
     )
   }
-  if (rows === null) return null
+  if (wide.state === 'reading') return <Section title={TITLE}>{null}</Section>
+  if (rows === null) {
+    return (
+      <Section title={TITLE}>
+        <p className={WHY}>{NO_DAYS}</p>
+      </Section>
+    )
+  }
   return (
     <Section title={TITLE}>
       <div className="mt-1 max-w-160 overflow-x-auto">

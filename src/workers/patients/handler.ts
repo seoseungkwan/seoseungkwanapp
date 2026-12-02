@@ -3,6 +3,7 @@ import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
 import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS } from '@/lib/patients/recall'
 import { readReservations, reservationRange } from '@/lib/patients/reservations'
+import { revisitExcelName } from '@/lib/patients/revisit'
 import { PatientsSourceError } from '@/lib/patients/sourceError'
 import type {
   BitListTool,
@@ -58,7 +59,7 @@ import { followupPlan, recallPlan } from './plan'
 // 오류 글은 싣지 않는다(번호만). 어떤 답이 틀려도 그 종류만 실패하고 Worker는 산다.
 // 비트 명단(예약 문자 명단 · 장기 미방문 명단, spec patients-bit-lists)은 도구를 처음 열 때 list로 따로 읽는다: F/U 읽기(plan·build·reload)를
 // 기다리지도 기다리게 하지도 않는다(AC-2802.2). 보냄·연락함 표시는 F/U와 같은 저장 줄·같은 contact.marks에 s|·l| 열쇠로 둔다(AC-2803.8·2804.5).
-// 엑셀(spec patients-excel): [엑셀로 받기]·[리비짓 양식으로 받기]의 xlsx 바이트는 여기서만 만든다(누를 때 lib/patients/excel을 불러옴).
+// 엑셀(spec patients-excel·revisit-day): [엑셀로 받기]·[리비짓 양식으로 받기]의 xlsx 바이트는 여기서만 만든다(누를 때 lib/patients/excel·revisitExcel을 불러옴).
 // '리비짓에 넣음' 표시는 같은 저장 줄·같은 contact.marks에 v|줄 열쇠로 둔다(AC-9606.3). store.save 몸통 모양은 그대로다(AC-9608.3)
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
@@ -678,18 +679,19 @@ export function createHandler(deps: { post(message: unknown): void }) {
       .catch(fail)
   }
 
-  // [리비짓 양식으로 받기](AC-9606.1·9606.2): 화면이 고친 10칸 글로 Receptions 파일을 만든다. 줄 수·칸 수·칸 길이가 틀리면 E-PATIENTS-EXCEL
+  // [리비짓 양식으로 받기](spec revisit-day AC-8605.1·8605.2): 화면이 고친 7칸 글로 넣을 날짜 하루치 리비짓 양식 파일을 만든다.
+  // 줄 수·칸 수·칸 길이가 틀리거나 day가 날짜가 아니거나 만들기가 던지면(예약시간 틀림 등) E-PATIENTS-EXCEL(번호만)
   function onRevisitExcel(m: Record<string, unknown>) {
-    const { ask, tool, today: day } = m
+    const { ask, tool, day } = m
     if (!isAsk(ask) || (tool !== 'followup' && tool !== 'recall')) return
     const replyTool = tool === 'followup' ? 'revisit-followup' : 'revisit-recall'
     const fail = () => post({ type: 'excel', ask, tool: replyTool, ok: false, code: EXCEL_FAILED })
     const rows = readRevisitRows(m.rows)
     if (!rows || !isDay(day)) return fail()
-    void import('@/lib/patients/excel')
+    void import('@/lib/patients/revisitExcel')
       .then((lib) => {
         const bytes = lib.buildRevisitExcel(rows)
-        post({ type: 'excel', ask, tool: replyTool, ok: true, bytes, fileName: lib.revisitExcelName(tool, day), count: rows.length })
+        post({ type: 'excel', ask, tool: replyTool, ok: true, bytes, fileName: revisitExcelName(tool, day), count: rows.length })
       })
       .catch(fail)
   }

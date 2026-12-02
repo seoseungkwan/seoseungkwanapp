@@ -5,8 +5,9 @@ import { statsRange } from '@/components/stats/view'
 import { formatPatientMix, mixBar } from '@/lib/analytics/patientMix'
 import { VISIT_HOURS } from '@/lib/analytics/visitHours'
 import type { BitSectionsView, MixRow, MixRowKind, PatientMix } from '@/types/stats'
+import { BitLoadContext } from './BitEmpty'
 import { StatsCard } from './parts'
-import { PatientMixSection, type BitSectionsShown } from './PatientMixSection'
+import { bitState, NO_VISITS, PatientMixSection, type BitSectionsShown } from './PatientMixSection'
 
 // 환자 구성 칸 (stats-bit-sections AC-2706.1·AC-2706.2·AC-2706.5·AC-2706.6·AC-2703.9·AC-2707.1, first90 REQ-4412 AC-4412.4,
 // 시안 docs/mockups/first90/redesign.html '환자 구성'). 이름·숫자는 모두 시험 안에서 지은 가짜다
@@ -403,34 +404,92 @@ describe('AC-2707.1 [표 복사]', () => {
   })
 })
 
-describe('AC-2706.5·AC-2706.6 숫자가 없을 때', () => {
-  it.each<[string, BitSectionsShown, string]>([
-    ['이 기기에서 불러오지 않음', null, '비트 PC에서 불러오면 보여요 · 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'],
-    ['불러온 범위 밖(none)', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요 · 이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.'],
-    [
-      '옛 도우미(old-helper)',
-      { kind: 'old-helper' },
-      '도우미를 업데이트하면 보여요 · 새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
-    ],
-  ])('AC-2706.5: %s → 제목만 두고 안내 한 줄(EmptyNote)이다', (_name, view, text) => {
+// ── stats-tabs: 숫자가 없을 때 빈 자리 상자 (REQ-9104 AC-9104.2·AC-9104.3, REQ-9110 AC-9110.1) ──
+// 상자 글은 bitState가 정하고(note.load = 단추를 둘 갈래), 단추는 통계 화면이 BitLoadContext로 줄 때만 있다
+const NOT_HERE_BOX = ['비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.']
+const NOT_LOADED_BOX = ['이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.']
+const OLD_HELPER_BOX = ['도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.']
+const NO_VISITS_BOX = ['자료 없음', '이 기간에 불러온 접수가 없어요.']
+const emptyMix = (mix: PatientMix): PatientMix => ({ ...mix, total: { people: 0, visits: 0 } })
+const NO_VISITS_VIEW = ready(emptyMix(ALL), emptyMix(NEW))
+const box = () => section().querySelector<HTMLElement>('[data-bit-empty]')
+const boxTexts = () => [...box()!.querySelectorAll('p')].map((p) => p.textContent)
+const drawWithLoad = (view: BitSectionsShown, onLoad = vi.fn()) => {
+  render(
+    <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+      <PatientMixSection view={view} range={R30} hospitalName={HOSPITAL} className="col-span-12" />
+    </BitLoadContext.Provider>,
+  )
+  return onLoad
+}
+
+describe('AC-9104.2·AC-9104.3·AC-9110.1 숫자가 없을 때 — 빈 자리 상자', () => {
+  it.each<[string, BitSectionsShown, string[]]>([
+    ['이 기기에서 불러오지 않음(null)', null, NOT_HERE_BOX],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }, NOT_LOADED_BOX],
+    ['옛 도우미(old-helper)', { kind: 'old-helper' }, OLD_HELPER_BOX],
+    ['접수 없음', NO_VISITS_VIEW, NO_VISITS_BOX],
+  ])('AC-9104.2·AC-9104.3: %s → 제목 아래 빈 자리 상자 하나(굵은 제목 · 설명 한 줄)이고 목록·탭이 없다', (_name, view, texts) => {
     draw(view)
     const body = section()
-    expect(body.querySelector('p')!.textContent).toBe(text)
+    expect(body.querySelectorAll('[data-bit-empty]')).toHaveLength(1)
+    expect(boxTexts()).toEqual(texts)
     expect(body.textContent).not.toContain('어떤 분들이 오시는지')
-    expect(within(body).queryByRole('button')).toBeNull()
     expect(within(body).queryByRole('list')).toBeNull()
     expect(within(body).queryByRole('tablist')).toBeNull()
+    // 문맥이 없으면(이 기기에서 불러올 수 없음) 단추가 없다
+    expect(within(body).queryByRole('button')).toBeNull()
   })
 
-  it('AC-2706.6: 고른 기간에 접수가 하나도 없으면 "이 기간에 불러온 접수가 없어요."다', () => {
-    const empty = (mix: PatientMix): PatientMix => ({ ...mix, total: { people: 0, visits: 0 } })
-    draw(ready(empty(ALL), empty(NEW)))
-    expect(section().querySelector('p')!.textContent).toBe('자료 없음 · 이 기간에 불러온 접수가 없어요.')
+  it('AC-9110.1: 이 기간 없음(none) 설명은 `[이 기간 불러오기]를 누르면 보여요.`이고 옛 [비트에서 불러오기] 글은 없다', () => {
+    draw({ kind: 'none' })
+    expect(boxTexts()[1]).toBe('[이 기간 불러오기]를 누르면 보여요.')
+    expect(section().textContent).not.toContain('비트에서 불러오기')
+  })
+
+  it.each<[string, BitSectionsShown]>([
+    ['이 기기에서 불러오지 않음(null)', null],
+    ['불러왔지만 이 기간 없음(none)', { kind: 'none' }],
+  ])('AC-9104.2·AC-9104.3: %s · 문맥 있음 → 상자 안 [이 기간 불러오기]를 누르면 onLoad를 한 번 부른다', (_name, view) => {
+    const onLoad = drawWithLoad(view)
+    const button = within(box()!).getByRole('button', { name: '이 기간 불러오기' })
+    fireEvent.click(button)
+    expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, BitSectionsShown]>([
+    ['옛 도우미(old-helper)', { kind: 'old-helper' }],
+    ['접수 없음', NO_VISITS_VIEW],
+  ])('AC-9104.2: %s → 문맥이 있어도 상자에 단추가 없다', (_name, view) => {
+    drawWithLoad(view)
+    expect(box()).not.toBeNull()
     expect(within(section()).queryByRole('button')).toBeNull()
   })
 
-  it('AC-2706.1·AC-4412.4: 이 기간 답을 기다리는 동안은 제목·설명만이다(지금 안내 그대로)', () => {
-    draw('waiting')
+  it('AC-2706.1·AC-4412.4: 이 기간 답을 기다리는 동안은 제목·설명만이다(상자 없음, 지금 안내 그대로)', () => {
+    drawWithLoad('waiting')
     expect(section().textContent).toBe('환자 구성어떤 분들이 오시는지 · 최근 30일')
+    expect(box()).toBeNull()
+  })
+})
+
+describe('AC-9104.2·AC-9110.1 bitState 안내 글', () => {
+  const noteOf = (view: BitSectionsShown) => {
+    const state = bitState(view)
+    if (state.kind !== 'note') throw new Error('안내 갈래가 아니에요')
+    return state.note
+  }
+
+  it('AC-9104.2: 안 불러옴(null) · 이 기간 없음(none)만 load가 참이고 옛 도우미 · 접수 없음은 거짓이다', () => {
+    expect(noteOf(null)).toEqual({ title: NOT_HERE_BOX[0], text: NOT_HERE_BOX[1], load: true })
+    expect(noteOf({ kind: 'none' })).toEqual({ title: NOT_LOADED_BOX[0], text: NOT_LOADED_BOX[1], load: true })
+    expect(noteOf({ kind: 'old-helper' })).toEqual({ title: OLD_HELPER_BOX[0], text: OLD_HELPER_BOX[1], load: false })
+    expect(noteOf(NO_VISITS_VIEW)).toEqual({ title: NO_VISITS_BOX[0], text: NO_VISITS_BOX[1], load: false })
+    expect(NO_VISITS).toEqual({ title: NO_VISITS_BOX[0], text: NO_VISITS_BOX[1], load: false })
+  })
+
+  it('AC-9104.2: 기다리는 중 · 답 있음은 안내 갈래가 아니다', () => {
+    expect(bitState('waiting')).toEqual({ kind: 'waiting' })
+    expect(bitState(ready()).kind).toBe('ready')
   })
 })

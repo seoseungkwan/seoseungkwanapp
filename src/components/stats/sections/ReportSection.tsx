@@ -17,12 +17,13 @@ import type { ClinicReportMode, ClinicReportNumbers, ClinicReportResult } from '
 import type { Goal } from '@/types/goals'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsLoaded } from '@/types/stats'
+import { BitEmpty } from './BitEmpty'
 import type { StatsCalendarShown } from './CalendarSection'
 import { CopyButton } from './CopyButton'
 import type { GoalRead } from './GoalSection'
 import { HowCounted } from './HowCounted'
 import type { BitSectionsShown } from './PatientMixSection'
-import { EmptyNote, longDate, monthNumber, Section, weekdayName } from './parts'
+import { longDate, monthNumber, Section, weekdayName } from './parts'
 
 // 원장님 보고 문장 (stats REQ-513 AC-513.6·513.8, 시안 notes.md §3). 글은 formatClinicReport가 정하고(TASK-10) 여기서는 글자로만 그린다.
 // report null = 비트 PC에서 불러온 자료가 없음. 벌은 차례가 아니라 기간으로 찾는다. 고르기 상태는 화면 안에만 둔다.
@@ -57,6 +58,8 @@ export const reportTitle = (honorific: Honorific = DEFAULT_HONORIFIC) => `${hono
 const DESC = '비트 PC에서 불러온 숫자로 만든 보고 글'
 const BIT_ONLY = '비트 PC에서 불러오면 보여요'
 const BIT_REASON = '금액은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+// 지난 기간을 볼 때(stats-tabs AC-9104.2 (마)): 지난 기간 계획으로 불러오면 보고 숫자를 바꾸지 않아(stats-view-load AC-8902.2) 단추 대신 이유 글
+const PAST_REASON = '지난 기간을 볼 때는 불러와도 보고 문장이 바뀌지 않아요. 최근 기간을 골라 불러오면 보여요.'
 const PICK_NAME = '고른 기간 보고'
 
 // 고르기 묶음 모양은 대시보드 기간 단추와 같다(시안 .seg). 휴대폰은 2칸 × 2줄
@@ -160,8 +163,8 @@ function bitReport(key: BitKey, report: ReportData, hospitalName: string, today:
   return { key, numbers, result, shown, place }
 }
 
-// 비트에서 불러온 숫자의 보고(옛 넷)
-function BitBody({ bit, report, today }: { bit: Bit; report: ReportData; today: string }) {
+// 비트에서 불러온 숫자의 보고(옛 넷). 숫자가 없는 벌(날이 바뀜 · 미래 날)은 빈 자리 상자다(stats-tabs AC-9104.3)
+function BitBody({ bit, report, today, pastView }: { bit: Bit; report: ReportData; today: string; pastView: boolean }) {
   const { key, numbers, result, shown, place } = bit
   return (
     <>
@@ -182,7 +185,7 @@ function BitBody({ bit, report, today }: { bit: Bit; report: ReportData; today: 
         </HowCounted>
       )}
       {result !== null && 'error' in result && result.error === 'unconfirmed' && <Unconfirmable place={place} reason={result.reason} />}
-      {(numbers === null || (result !== null && 'error' in result && result.error === 'future-date')) && <EmptyNote title={BIT_ONLY}>{BIT_REASON}</EmptyNote>}
+      {(numbers === null || (result !== null && 'error' in result && result.error === 'future-date')) && <BitOnlyBox pastView={pastView} />}
       {shown === null && <Actions copyText={null} />}
     </>
   )
@@ -206,6 +209,8 @@ function PickBody({ pick }: { pick: PickReport }) {
 }
 
 // uis = 의사랑 의원(uisarang-upload AC-8812.2): 비트 보고 자리('비트 PC에서 불러오면 보여요')가 셀 수 없음 안내다. [고른 기간 보고]는 그대로
+// pastView = 이 기기에서 불러올 수 있고 지금 보는 기간이 지난 기간 계획(통계 틀이 `loadable && planLoad(today, range, 'view').past`로 넘김, stats-tabs AC-9104.2 (마)).
+// 참이면 비트 보고 자리 상자의 설명이 지난 기간 글이고 단추가 없다. 주지 않으면 거짓(금액 글 + 문맥이 있으면 단추)
 type Props = {
   report: ReportData | null
   hospitalName: string
@@ -215,12 +220,17 @@ type Props = {
   className?: string
   honorific?: Honorific
   uis?: boolean
+  pastView?: boolean
 }
 
-// 비트 보고 자리(오늘 일일보고 등 비트 글): 비트 의원은 '비트 PC에서 불러오면 보여요', 의사랑 의원은 셀 수 없음 안내
-const BitOnlyNote = ({ uis }: { uis: boolean }) => (uis ? <UisNote>{UIS_WHY.report}</UisNote> : <EmptyNote title={BIT_ONLY}>{BIT_REASON}</EmptyNote>)
+// 비트 보고 자리 빈 자리 상자(stats-tabs REQ-9104): 제목 '비트 PC에서 불러오면 보여요' · 금액 글. 단추는 BitEmpty가 문맥(BitLoadContext)으로 정한다
+const BitOnlyBox = ({ pastView }: { pastView: boolean }) =>
+  pastView ? <BitEmpty title={BIT_ONLY} text={PAST_REASON} load={false} /> : <BitEmpty title={BIT_ONLY} text={BIT_REASON} />
 
-export function ReportSection({ report, hospitalName, today, saved, pick = null, className, honorific, uis = false }: Props) {
+// 비트 보고 자리(오늘 일일보고 등 비트 글): 비트 의원은 빈 자리 상자, 의사랑 의원은 지금 셀 수 없음 안내(단추 없음)
+const BitOnlyNote = ({ uis, pastView }: { uis: boolean; pastView: boolean }) => (uis ? <UisNote>{UIS_WHY.report}</UisNote> : <BitOnlyBox pastView={pastView} />)
+
+export function ReportSection({ report, hospitalName, today, saved, pick = null, className, honorific, uis = false, pastView = false }: Props) {
   const title = reportTitle(honorific)
   const [chosen, setKey] = useState<PickKey>(pick === null ? 'today' : 'pick')
   // 고른 기간 보고가 없어지면(빠른 단추로 돌아옴) 오늘 일일보고다. 화면은 들어오고 나갈 때 이 칸을 다시 그린다
@@ -228,7 +238,7 @@ export function ReportSection({ report, hospitalName, today, saved, pick = null,
   if (report === null && pick === null) {
     return (
       <Section title={title} desc={saved ? DESC : undefined} className={className}>
-        <BitOnlyNote uis={uis} />
+        <BitOnlyNote uis={uis} pastView={pastView} />
       </Section>
     )
   }
@@ -255,11 +265,11 @@ export function ReportSection({ report, hospitalName, today, saved, pick = null,
       {key === 'pick' && pick !== null && <PickBody pick={pick} />}
       {key !== 'pick' && report === null && (
         <>
-          <BitOnlyNote uis={uis} />
+          <BitOnlyNote uis={uis} pastView={pastView} />
           <Actions copyText={null} />
         </>
       )}
-      {bit !== null && report !== null && <BitBody bit={bit} report={report} today={today} />}
+      {bit !== null && report !== null && <BitBody bit={bit} report={report} today={today} pastView={pastView} />}
       <p className="mt-3 flex items-start gap-1.5 text-caption text-muted">
         <Icon name="shield" size={14} className="mt-px shrink-0 text-positive" />
         <span>보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요.</span>
@@ -273,12 +283,16 @@ export function ReportSection({ report, hospitalName, today, saved, pick = null,
 // 내원·신환·묶음 숫자는 넓은 하루 읽기(wide), 매출·목표는 고른 달마다 useReportReads가 읽는다(이번 달 목표는 요약 칸 목표 훅 값 goal).
 // 예약·빈자리는 예약 칸 값(calendar), 몇 번까지 받나·1명당 매출은 비트 칸 답(bit)이다. 셈은 reportData(순수), 그림은 MonthlyReport.
 // [인쇄]는 window.print — 인쇄에는 종이만 나오고(MonthlyReport의 인쇄 규칙) 달 고르기·[인쇄]·오류 카드는 종이 밖이라 나오지 않는다.
-// 넓은 읽기가 읽는 중이면 제목뿐, 실패면 오류 카드 + [다시 읽기], 저장된 달이 없으면 칸이 없다. 고른 달은 이 칸의 React 상태뿐이다.
+// 칸은 늘 자리를 지킨다(stats-tabs AC-9109.3): 넓은 읽기가 읽는 중이면 제목뿐, 실패면 오류 카드 + [다시 읽기], 저장된 달이 없으면 이유 한 줄(달 고르기·[인쇄] 없음).
+// 몇 번까지 받나·1명당 매출은 비트를 안 불러오면 지금처럼 빠진다 — 인쇄 종이라 빈 자리 상자·단추를 그리지 않는다(AC-9104.6). 고른 달은 이 칸의 React 상태뿐이다.
 // 의사랑 의원(uisarang-upload REQ-8817, uis): useReportReads가 고른 달 처방·나이대 줄·덮은 날도 읽고, 못 읽으면 같은 자리에 E-UIS-READ-FAILED 카드 + [다시 읽기]다
 
 const MONTHLY_TITLE = '월간 보고서'
 const PRINT = '인쇄'
 const RETRY = '다시 읽기'
+const NO_MONTHS = '최근 12달에 저장된 달이 없어서 만들 보고서가 없어요.'
+// 이유 한 줄(시안 .why1: 위 12px · 15px/24px · 통계 진회색). 휴일에 따라 칸과 같은 모양이다
+const WHY = 'mt-3 text-st-15 leading-6 text-st-ink-2'
 // 달 단추(예약 빈자리 시행자 고르기와 같은 모양). 넘치면 다음 줄, 휴대폰 44px
 const MONTH_PICK = `h-8 cursor-pointer rounded-control border px-3 text-small whitespace-nowrap max-md:h-11 ${ds.focusRing}`
 const MONTH_ON = 'border-st-ink bg-surface font-semibold text-st-ink'
@@ -333,7 +347,13 @@ export function MonthlyReportSection({ today, hospitalName, wide, groups, calend
       </Section>
     )
   }
-  if (month === null) return null
+  if (month === null) {
+    return (
+      <Section title={MONTHLY_TITLE}>
+        <p className={WHY}>{NO_MONTHS}</p>
+      </Section>
+    )
+  }
 
   const goalShown = given ?? reads.goal
   const data = monthlyReport({

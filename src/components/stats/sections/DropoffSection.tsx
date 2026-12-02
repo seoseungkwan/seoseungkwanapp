@@ -7,6 +7,7 @@ import { groupKey } from '@/components/stats/treatmentView'
 import type { SavedDropoffLine } from '@/components/stats/viewSums'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { DropoffLine } from '@/types/stats'
+import { BitEmpty } from './BitEmpty'
 import type { BitSectionsShown } from './PatientMixSection'
 import { Section } from './parts'
 import { useTabDesc } from './RxSection'
@@ -16,10 +17,19 @@ import { useTabDesc } from './RxSection'
 // 지금 묶음에 없는 열쇠(불러온 뒤 묶음을 바꿈)는 그리지 않는다. 묶음 고르기는 대상이 많은 순(같으면 Worker 차례 = 묶음 차례), 고른 것은 React 상태뿐이다.
 // 비율은 모두 반올림 정수 %(명세 AC-6103.2·AC-6103.3), 평균은 소수 1자리.
 // 다른 의원을 보는 중(admin-view AC-8025.1)이면 줄은 저장 합계(saved, viewSums — 고른 달들을 묶음마다 더한 수)이고, 평균은 다시 셀 수 없어 '–'다
+// stats-tabs AC-9104.2·9104.3: 저장 합계 없이 비트 답이 없으면 빈 자리 상자(BitEmpty)다 — 안 불러옴(null) · 이 기간 없음(none)은 단추를 둘 수 있고
+// (통계 화면이 문맥으로 줄 때만), 옛 도우미는 단추가 없다. 글은 이 파일 상수다(bitState 글을 빌리지 않는다, design.md §6)
 
 const TITLE = '몇 번까지 받나'
 const DESC = '신환이 그 치료를 몇 번까지 받고 그만 오는지 봐요'
-const NOT_HERE = '비트에서 불러오면 볼 수 있어요'
+type Empty = { title: string; text: string; load: boolean }
+const NOT_HERE: Empty = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.', load: true }
+const NOT_LOADED: Empty = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.', load: true }
+const OLD_HELPER: Empty = {
+  title: '도우미를 업데이트하면 보여요',
+  text: '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
+  load: false,
+}
 const NOBODY = '아직 셀 환자가 없어요'
 const COMPARE = '치료별로 견주기'
 const FOOT = '마지막으로 받은 뒤 30일 넘게 안 오면 끝난 것으로 봐요. 아직 다니는 중인 환자는 뺐어요.'
@@ -67,6 +77,14 @@ function namesOf(groups: readonly StatsRxGroup[]): Map<string, string> {
     if (!names.has(key)) names.set(key, group.name)
   }
   return names
+}
+
+// 비트 답이 없을 때 상자 글(답이 있으면 null)
+function emptyOf(view: Exclude<BitSectionsShown, 'waiting'>): Empty | null {
+  if (view === null) return NOT_HERE
+  if (view.kind === 'none') return NOT_LOADED
+  if (view.kind === 'old-helper') return OLD_HELPER
+  return null
 }
 
 // 그릴 줄: 저장 합계를 받으면 그것, 아니면 Worker 답의 줄
@@ -179,11 +197,12 @@ export function DropoffSection({ view, groups, saved }: Props) {
       </Section>
     )
   }
-  if (saved === undefined && (view === null || view === 'waiting' || view.kind !== 'ready')) {
+  const empty = saved === undefined && view !== 'waiting' ? emptyOf(view) : null
+  if (empty !== null) {
     return (
       <Section title={TITLE} desc={head}>
         {lead}
-        <p className={LINE}>{NOT_HERE}</p>
+        <BitEmpty title={empty.title} text={empty.text} load={empty.load} />
       </Section>
     )
   }

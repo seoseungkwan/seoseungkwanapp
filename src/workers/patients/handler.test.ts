@@ -2505,73 +2505,91 @@ describe('엑셀로 받기: 네 도구 (AC-9601.3·AC-9601.4·AC-9602.1)', () =>
   })
 })
 
-describe('리비짓 양식 파일 (AC-9606.1·AC-9606.2)', () => {
-  const ROW_1 = ['예약 예정', '가상환자01', '010-0000-0101', '', '0900101', '2026-11-03', '14:30', '진료', '', '']
-  const ROW_2 = ['예약 예정', ' 가상환자21 ', '010 0000 0201', '', '900201', '2026-11-04', '', '=1+1', '가상직원', '']
+describe('리비짓 양식 파일 (AC-8605.1·AC-8605.2·AC-9606.1·AC-9606.2)', () => {
+  // 화면이 보낸 줄마다 7칸 글(REVISIT_COLUMNS 차례)과 넣을 날짜 하루(day). 값은 모두 지어낸 것이다
+  const DAY = '2026-11-03'
+  const ROW_1 = ['가상환자01', '010-0000-0101', '', '0900101', '14:30', '진료', '']
+  const ROW_2 = [' 가상환자21 ', '010 0000 0201', '', '900201', '', '=1+1', '가상직원']
+  const A_TO_G = (row: unknown[]) => row.slice(0, REVISIT_COLUMNS.length)
 
-  it('AC-9606.1 AC-9606.2 화면이 보낸 10칸 글로 Receptions 시트 하나를 만들고 ask·tool(revisit-followup)·줄 수·파일 이름으로 답한다', async () => {
+  it('AC-8605.1 AC-9606.1 화면이 보낸 7칸 글로 리비짓 양식(Sheet1·머리·예시 줄·환자 줄)을 만들고 ask·tool(revisit-followup)·줄 수·리비짓_FU_{넣을 날짜}.xlsx로 답한다', async () => {
     const h = harness()
-    const reply = await askExcel(h, { type: 'revisit-excel', ask: 4, tool: 'followup', today: TODAY, rows: [ROW_1, ROW_2] })
-    expect(reply).toMatchObject({ type: 'excel', ask: 4, tool: 'revisit-followup', ok: true, fileName: '리비짓캘린더_FU_2026-11-02.xlsx', count: 2 })
+    const reply = await askExcel(h, { type: 'revisit-excel', ask: 4, tool: 'followup', day: DAY, rows: [ROW_1, ROW_2] })
+    expect(reply).toMatchObject({ type: 'excel', ask: 4, tool: 'revisit-followup', ok: true, fileName: '리비짓_FU_2026-11-03.xlsx', count: 2 })
     const file = fileOf(reply)
-    expect(file.names).toEqual(['Receptions'])
-    expect(file.rows).toEqual([
-      [...REVISIT_COLUMNS],
-      ['예약 예정', '가상환자01', '01000000101', '', '0900101', '2026-11-03', '14:30', '진료', '', ''],
-      ['예약 예정', '가상환자21', '01000000201', '', '900201', '2026-11-04', '', '=1+1', '가상직원', ''],
+    expect(file.names).toEqual(['Sheet1'])
+    // 예약시간(E)은 시간 칸이라 sheet_to_json이 날짜로 바꾼다 → E는 칸 값으로 따로 본다
+    const E = REVISIT_COLUMNS.indexOf('예약시간')
+    expect(file.rows.slice(0, 4).map((row) => A_TO_G(row).filter((_, c) => c !== E))).toEqual([
+      REVISIT_COLUMNS.filter((_, c) => c !== E),
+      ['홍길동', '000-0000-0000', '930710-1', '0001', '일반 진료, 건강검진', '홍길동'],
+      ['가상환자01', '01000000101', '', '0900101', '진료', ''],
+      ['가상환자21', '01000000201', '', '900201', '=1+1', '가상직원'],
     ])
-    expect(file.sheet.E2).toMatchObject({ t: 's', v: '0900101', z: '@' })
-    expect(file.sheet.G3).toBeUndefined()
-    expect(file.sheet.H3.f).toBeUndefined()
+    expect(file.sheet.E1).toMatchObject({ t: 's', v: '예약시간' })
+    expect(file.sheet.E2).toMatchObject({ t: 'n', v: 0.625, z: 'h:mm' })
+    expect(file.sheet.E3).toMatchObject({ t: 'n', v: 870 / 1440, z: 'h:mm' })
+    expect(file.sheet.E4?.v).toBeUndefined()
+    expect(file.sheet.D3).toMatchObject({ t: 's', v: '0900101', z: '@' })
+    expect(file.sheet.F4.f).toBeUndefined()
+    expect(file.sheet.H3.v).toBe('안내사항')
   })
 
-  it('AC-9606.1 정기 주사는 tool revisit-recall · 리비짓캘린더_정기주사_{오늘}.xlsx', async () => {
+  it('AC-8605.1 AC-9606.1 정기 주사는 tool revisit-recall · 리비짓_정기주사_{넣을 날짜}.xlsx', async () => {
     const h = harness()
-    const reply = await askExcel(h, { type: 'revisit-excel', ask: 1, tool: 'recall', today: TODAY, rows: [ROW_1] })
-    expect(reply).toMatchObject({ type: 'excel', ask: 1, tool: 'revisit-recall', ok: true, fileName: '리비짓캘린더_정기주사_2026-11-02.xlsx', count: 1 })
+    const reply = await askExcel(h, { type: 'revisit-excel', ask: 1, tool: 'recall', day: DAY, rows: [ROW_1] })
+    expect(reply).toMatchObject({ type: 'excel', ask: 1, tool: 'revisit-recall', ok: true, fileName: '리비짓_정기주사_2026-11-03.xlsx', count: 1 })
+    expect(fileOf(reply).names).toEqual(['Sheet1'])
   })
 
-  it('AC-9606.2 칸은 100자까지, 줄은 1,000개까지 받는다', async () => {
+  it('AC-8605.1 AC-9606.2 칸은 100자까지, 줄은 1,000개까지 받는다', async () => {
     const h = harness()
-    const long = ['예약 예정', '가'.repeat(100), '', '', '', '2026-11-03', '', '', '', '']
-    expect(await askExcel(h, { type: 'revisit-excel', ask: 1, tool: 'followup', today: TODAY, rows: [long] })).toMatchObject({ ok: true, count: 1 })
-    const reply = await askExcel(h, { type: 'revisit-excel', ask: 2, tool: 'followup', today: TODAY, rows: Array.from({ length: 1000 }, () => ROW_1) })
+    const long = ['가'.repeat(100), '', '', '', '', '', '']
+    expect(await askExcel(h, { type: 'revisit-excel', ask: 1, tool: 'followup', day: DAY, rows: [long] })).toMatchObject({ ok: true, count: 1 })
+    const reply = await askExcel(h, { type: 'revisit-excel', ask: 2, tool: 'followup', day: DAY, rows: Array.from({ length: 1000 }, () => ROW_1) })
     expect(reply).toMatchObject({ ok: true, count: 1000 })
   })
 
-  it('AC-9606.2 줄이 없거나 1,000개를 넘거나 10칸 글이 아니거나 칸이 100자를 넘으면 파일을 만들지 않고 E-PATIENTS-EXCEL', async () => {
+  it('AC-8605.2 AC-9606.2 줄이 없거나 1,000개를 넘거나 7칸 글이 아니거나(옛 10칸 포함) 칸이 100자를 넘거나 예약시간이 틀려 만들기가 던지면 파일을 만들지 않고 E-PATIENTS-EXCEL', async () => {
     const h = harness()
+    const OLD_ROW = ['예약 예정', '가상환자01', '010-0000-0101', '', '0900101', '2026-11-03', '14:30', '진료', '', '']
     const bad: unknown[] = [
       [],
       Array.from({ length: 1001 }, () => ROW_1),
-      [ROW_1.slice(0, 9)],
+      [OLD_ROW],
+      [ROW_1.slice(0, 6)],
       [[...ROW_1, '']],
-      [[...ROW_1.slice(0, 9), 1]],
-      [[...ROW_1.slice(0, 9), null]],
-      [['예약 예정', '가'.repeat(101), '', '', '', '2026-11-03', '', '', '', '']],
+      [[...ROW_1.slice(0, 6), 1]],
+      [[...ROW_1.slice(0, 6), null]],
+      [['가'.repeat(101), '', '', '', '', '', '']],
       [ROW_1, 'x'],
       'rows',
       null,
+      // 줄 모양은 맞지만 예약시간이 빈칸·HH:MM이 아니다(buildRevisitExcel이 던짐)
+      [['가상환자01', '', '', '', '25:00', '', '']],
+      [ROW_1, ['가상환자21', '', '', '', '오후 2시', '', '']],
     ]
     for (const [index, rows] of bad.entries()) {
-      const reply = await askExcel(h, { type: 'revisit-excel', ask: index, tool: 'followup', today: TODAY, rows })
+      const reply = await askExcel(h, { type: 'revisit-excel', ask: index, tool: 'followup', day: DAY, rows })
       expect(reply, `사례 ${index}`).toEqual({ type: 'excel', ask: index, tool: 'revisit-followup', ok: false, code: 'E-PATIENTS-EXCEL' })
     }
-    // 오늘이 날짜가 아니면 파일 이름을 못 정한다
-    expect(await askExcel(h, { type: 'revisit-excel', ask: 99, tool: 'recall', today: '오늘', rows: [ROW_1] })).toEqual({
-      type: 'excel',
-      ask: 99,
-      tool: 'revisit-recall',
-      ok: false,
-      code: 'E-PATIENTS-EXCEL',
-    })
     for (const m of h.all('excel')) expectCodesOnly(m)
   })
 
-  it('AC-9606.2 ask가 숫자가 아니거나 도구가 F/U·정기 주사가 아니면 답하지 않는다', async () => {
+  it('AC-8605.2 넣을 날짜(day)가 YYYY-MM-DD 날짜가 아니거나 없으면(옛 today만 보냄) 파일을 만들지 않고 E-PATIENTS-EXCEL', async () => {
     const h = harness()
-    h.handler.onScreen({ type: 'revisit-excel', ask: 'x', tool: 'followup', today: TODAY, rows: [ROW_1] })
-    h.handler.onScreen({ type: 'revisit-excel', ask: 1, tool: 'lapsed', today: TODAY, rows: [ROW_1] })
+    const days: Record<string, unknown>[] = [{ day: '내일' }, { day: '2026-13-01' }, { day: '2026-11-3' }, { day: 20261103 }, { day: null }, {}, { today: DAY }]
+    for (const [index, day] of days.entries()) {
+      const reply = await askExcel(h, { type: 'revisit-excel', ask: 50 + index, tool: 'recall', ...day, rows: [ROW_1] })
+      expect(reply, `사례 ${index}`).toEqual({ type: 'excel', ask: 50 + index, tool: 'revisit-recall', ok: false, code: 'E-PATIENTS-EXCEL' })
+    }
+    for (const m of h.all('excel')) expectCodesOnly(m)
+  })
+
+  it('AC-8605.2 ask가 숫자가 아니거나 도구가 F/U·정기 주사가 아니면 답하지 않는다', async () => {
+    const h = harness()
+    h.handler.onScreen({ type: 'revisit-excel', ask: 'x', tool: 'followup', day: DAY, rows: [ROW_1] })
+    h.handler.onScreen({ type: 'revisit-excel', ask: 1, tool: 'lapsed', day: DAY, rows: [ROW_1] })
     await settle()
     expect(h.all('excel')).toHaveLength(0)
   })
@@ -2734,13 +2752,13 @@ describe('리비짓에 넣음 표시 revisit-mark (AC-9606.3·AC-9606.4·AC-9606
     expect(h.sent).toHaveLength(saves)
   })
 
-  it('AC-9606.3 화면으로 가는 메시지에는 보낼 글자·조각이 없다(엑셀 답은 바이트·파일 이름·줄 수뿐)', async () => {
+  it('AC-9606.3 AC-8605.1 화면으로 가는 메시지에는 보낼 글자·조각이 없다(엑셀 답은 바이트·파일 이름·줄 수뿐)', async () => {
     const h = harness()
     await h.open()
     h.handler.onScreen({ type: 'revisit-mark', keys: KEYS, on: true, today: TODAY })
     h.sentOk(1)
     await askExcel(h, { type: 'excel', ask: 1, tool: 'followup', filters: FU_FILTERS })
-    await askExcel(h, { type: 'revisit-excel', ask: 2, tool: 'followup', today: TODAY, rows: [['예약 예정', '가상환자01', '', '', '', '2026-11-03', '', '', '', '']] })
+    await askExcel(h, { type: 'revisit-excel', ask: 2, tool: 'followup', day: '2026-11-03', rows: [['가상환자01', '', '', '', '', '', '']] })
     expectNoRawText(h.posted)
     for (const m of h.all('excel')) expect(Object.keys(m).sort()).toEqual(['ask', 'bytes', 'count', 'fileName', 'ok', 'tool', 'type'])
   })

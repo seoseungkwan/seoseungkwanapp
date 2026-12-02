@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REVISIT_DEFAULTS, type RevisitDefaults } from '@/lib/patients/revisit'
 import { useRevisitSettings } from './useRevisitSettings'
 
-// 리비짓 설정 훅(spec patients-excel design.md 3-5). 환자 탭에 들어올 때 revisit_settings 한 줄을 한 번 읽어 React 상태에만 둔다.
-// 가짜 Supabase는 받은 요청을 모두 적어 둔다: 처음 넣는 값 저장은 defaults 칸 하나만 보내고 병원 id·환자 값은 보내지 않는다
+// 리비짓 설정 훅(spec patients-excel design.md 3-5, revisit-day AC-8604.2). 환자 탭에 들어올 때 revisit_settings 한 줄을 한 번 읽어 React 상태에만 둔다.
+// 가짜 Supabase는 받은 요청을 모두 적어 둔다: 처음 넣는 값 저장은 defaults 칸 하나(여섯 칸 + v)만 보내고 병원 id·환자 값은 보내지 않는다
 
 const sb = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
@@ -56,9 +56,10 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-const MINE: RevisitDefaults = { status: '예약 확정', itemInjection: '주사 치료', itemFollowup: '재진', itemRecall: '', time: '09:30', staff: '김원장', memo: '리비짓 메모', url: 'https://re-visit.kr/x/hospital/calendar' }
+const MINE: RevisitDefaults = { itemInjection: '주사 치료', itemFollowup: '재진', itemRecall: '', time: '09:30', staff: '김원장', url: 'https://re-visit.kr/x/hospital/calendar' }
+const SIX = ['itemFollowup', 'itemInjection', 'itemRecall', 'staff', 'time', 'url']
 
-describe('useRevisitSettings 읽기 (AC-9603.2·AC-9607.2)', () => {
+describe('useRevisitSettings 읽기 (AC-9603.2·AC-9607.2·AC-8604.2)', () => {
   it('AC-9603.2: 처음에는 loading이고 꺼짐·기본값이다. 들어올 때 한 번 읽는다', async () => {
     const { result, rerender } = renderHook(() => useRevisitSettings())
     expect(result.current.state).toBe('loading')
@@ -79,12 +80,20 @@ describe('useRevisitSettings 읽기 (AC-9603.2·AC-9607.2)', () => {
   })
 
   it('AC-9603.2·AC-9607.2: 줄이 있으면 enabled 그대로, defaults는 칸마다 읽어 틀린 칸만 기본값이다', async () => {
-    sb.row = { enabled: true, defaults: { v: 1, ...MINE, status: '', memo: 3, url: 'https://evil.example.com' } }
+    sb.row = { enabled: true, defaults: { v: 1, ...MINE, itemRecall: 3, url: 'https://evil.example.com' } }
     const { result } = renderHook(() => useRevisitSettings())
     await flush()
     expect(result.current.state).toBe('ready')
     expect(result.current.enabled).toBe(true)
-    expect(result.current.defaults).toEqual({ ...MINE, status: '예약 예정', memo: '', url: '' })
+    expect(result.current.defaults).toEqual({ ...MINE, itemRecall: '', url: '' })
+  })
+
+  it('AC-8604.2: 저장된 값에 옛 칸(status·memo)이 있으면 버리고 나머지 여섯 칸만 읽는다', async () => {
+    sb.row = { enabled: true, defaults: { v: 1, ...MINE, status: '예약 확정', memo: '옛 메모' } }
+    const { result } = renderHook(() => useRevisitSettings())
+    await flush()
+    expect(result.current.defaults).toEqual(MINE)
+    expect(Object.keys(result.current.defaults).sort()).toEqual(SIX)
   })
 
   it('AC-9603.2: 읽기 실패면 failed · 꺼짐 · 기본값이다(실패를 켜짐으로 보지 않는다)', async () => {
@@ -115,8 +124,8 @@ describe('useRevisitSettings 읽기 (AC-9603.2·AC-9607.2)', () => {
   })
 })
 
-describe('useRevisitSettings 처음 넣는 값 저장 (AC-9607.3·AC-9607.4·AC-9608.1)', () => {
-  it('AC-9607.3·AC-9608.1: defaults 칸 하나만 upsert하고(v 1, hospital_id·updated_at·enabled 없음) 됐으면 ok, 새 값이 defaults가 된다', async () => {
+describe('useRevisitSettings 처음 넣는 값 저장 (AC-9607.3·AC-9607.4·AC-9608.1·AC-8604.2)', () => {
+  it('AC-9607.3·AC-9608.1·AC-8604.2: defaults 칸 하나만 upsert하고(v 1 + 여섯 칸, hospital_id·updated_at·enabled 없음) 됐으면 ok, 새 값이 defaults가 된다', async () => {
     sb.row = { enabled: true, defaults: { v: 1 } }
     const { result } = renderHook(() => useRevisitSettings())
     await flush()
@@ -131,14 +140,27 @@ describe('useRevisitSettings 처음 넣는 값 저장 (AC-9607.3·AC-9607.4·AC-
     expect(sb.reads).toBe(1)
   })
 
+  it('AC-8604.2: 넘긴 값에 옛 칸(status·memo)이 섞여 있어도 [저장]은 여섯 칸 + v만 보낸다', async () => {
+    const { result } = renderHook(() => useRevisitSettings())
+    await flush()
+    const old = { ...MINE, status: '예약 확정', memo: '옛 메모' } as RevisitDefaults
+    await act(async () => {
+      await result.current.saveDefaults(old)
+    })
+    const sent = (sb.upserts[0]?.body as { defaults: Record<string, unknown> }).defaults
+    expect(sent).toEqual({ v: 1, ...MINE })
+    expect(Object.keys(sent).sort()).toEqual([...SIX, 'v'].sort())
+    expect(Object.keys(result.current.defaults).sort()).toEqual(SIX)
+  })
+
   it('AC-9607.3: 앞뒤 빈칸은 빼고, 리비짓 주소에 https://가 없으면 붙여 저장한다', async () => {
     const { result } = renderHook(() => useRevisitSettings())
     await flush()
     await act(async () => {
-      await result.current.saveDefaults({ ...REVISIT_DEFAULTS, status: '  예약 확정 ', staff: ' 김원장', url: 're-visit.kr/abc/hospital/calendar' })
+      await result.current.saveDefaults({ ...REVISIT_DEFAULTS, itemFollowup: '  재진 ', staff: ' 김원장', url: 're-visit.kr/abc/hospital/calendar' })
     })
     const sent = (sb.upserts[0]?.body as { defaults: Record<string, unknown> }).defaults
-    expect(sent).toMatchObject({ status: '예약 확정', staff: '김원장', url: 'https://re-visit.kr/abc/hospital/calendar' })
+    expect(sent).toMatchObject({ itemFollowup: '재진', staff: '김원장', url: 'https://re-visit.kr/abc/hospital/calendar' })
     expect(result.current.defaults.url).toBe('https://re-visit.kr/abc/hospital/calendar')
   })
 
