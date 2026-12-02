@@ -5,7 +5,8 @@ import type { DoctorBreakdown, SunapRates } from '@/types/sunap'
 import { PanelHead, TABLE, TD, TD_INK, TF, TF_NUM, TH, TH_NUM } from './rows/parts'
 
 // 원장님별 표 (spec sunap-doctors AC-5001.5, 시안 docs/mockups/sunap-ilji/index.html doctorPanel).
-// 수납일지 하루 화면(장부 아래)과 통계 '예약·전환' 칸이 같이 쓴다. 원장님 이름과 수만 받는다(환자 정보 없음).
+// 수납일지 하루 화면(장부 아래)과 통계 원장님별 탭의 '원장님별 예약·전환' 칸(stats-tabs AC-9103.3)이 같이 쓴다. 원장님 이름과 수만 받는다(환자 정보 없음).
+// 제목(title)은 주지 않으면 '원장님별'(수납일지 하루 화면)이다.
 // 칸마다 수 옆에 작은 비율(sunapPct, 분모가 0이면 '–'): 신환·90일초진·Block·물리치료 = 내원 중, 신환+Block = 신환 중,
 // 90일+Block = 90일초진 중, 재진+Block = Block 중. 가로 스크롤 안 최소 너비 860px, 끝 줄 합계, 아래 설명 한 줄(시안 그대로)
 
@@ -50,11 +51,11 @@ function Line({ label, rates, total }: { label: string; rates: SunapRates; total
   )
 }
 
-export function DoctorTable({ data, hint }: { data: DoctorBreakdown; hint: string }) {
+export function DoctorTable({ data, hint, title = TITLE }: { data: DoctorBreakdown; hint: string; title?: string }) {
   const titleId = useId()
   return (
     <section aria-labelledby={titleId} className="min-w-0 rounded-control border border-line bg-surface">
-      <PanelHead id={titleId} title={TITLE} hint={hint} />
+      <PanelHead id={titleId} title={title} hint={hint} />
       <div className="overflow-x-auto">
         <table className={`${TABLE} min-w-215`}>
           <thead>
