@@ -6,7 +6,7 @@ import type { ConsumptionRow } from '@/types/consumption'
 import { AGAIN_WINDOWS, type AgainWindow, type DayAgainPayload, type DayPayload, type MonthPayload, type MonthSections, type RevisitPayload } from '@/types/payload'
 import { toDayPayloads } from './toDayPayloads'
 import { toMonthPayload } from './toMonthPayload'
-import { hasPrivateShape, validateDayPayload, validateMonthPayload, validateMonthSections, validateRxPick } from './validate'
+import { hasPrivateShape, validateDayPayload, validateDoctorLine, validateMonthPayload, validateMonthSections, validateRxPick } from './validate'
 
 // 주민번호 모양은 소스에 통째로 쓰지 않는다(검문소가 막는다) — 조각을 이어 만든다
 const idLike = () => ['900101', '1234567'].join('-')
@@ -1389,5 +1389,118 @@ describe('AC-8018.4 달 줄 dropoff: 없는 옛 줄은 지금 그대로, 있으�
 
   it('AC-8018.4: 날 줄에는 dropoff를 받지 않는다(정해진 열쇠 밖)', () => {
     expect(validateDayPayload({ ...goodDay(), dropoff: monthDropoff() })).toBeNull()
+  })
+})
+
+// ── 통계 '원장님별 진료' 만든 줄(room-rx REQ-9904) ──────────────────────
+// 줄 이름·처방 코드는 모두 지어낸 것이다
+describe('AC-9904.3 validateDoctorLine', () => {
+  const line = () => ({ kind: 'fresh', name: '주사', codes: ['AA154', 'BB200'] })
+  const codesOf = (n: number) => Array.from({ length: n }, (_, at) => `RX${at}`)
+
+  it('AC-9904.3: 열쇠 셋(kind·name·codes)이면 같은 값의 새 객체를 돌려준다(코드 목록도 새 배열)', () => {
+    const value = line()
+    const checked = validateDoctorLine(value)
+    expect(checked).toEqual(value)
+    expect(checked).not.toBe(value)
+    expect(checked?.codes).not.toBe(value.codes)
+    expect(Object.keys(checked ?? {}).sort()).toEqual(['codes', 'kind', 'name'])
+  })
+
+  it('AC-9904.3: 종류는 fresh·dose 둘 중 하나만 받는다', () => {
+    expect(validateDoctorLine({ ...line(), kind: 'dose' })).toEqual({ ...line(), kind: 'dose' })
+    for (const kind of ['FRESH', 'Dose', 'all', '', null, 1, undefined]) expect(validateDoctorLine({ ...line(), kind }), String(kind)).toBeNull()
+  })
+
+  it('AC-9904.3: 이름은 1~40자를 받는다(표 char_length처럼 글자 수로 센다)', () => {
+    expect(validateDoctorLine({ ...line(), name: '주' })?.name).toBe('주')
+    expect(validateDoctorLine({ ...line(), name: long(40) })?.name).toBe(long(40))
+    expect(validateDoctorLine({ ...line(), name: '😀'.repeat(40) })?.name).toBe('😀'.repeat(40))
+    expect(validateDoctorLine({ ...line(), name: '' })).toBeNull()
+    expect(validateDoctorLine({ ...line(), name: long(41) })).toBeNull()
+    expect(validateDoctorLine({ ...line(), name: '😀'.repeat(41) })).toBeNull()
+    expect(validateDoctorLine({ ...line(), name: 40 })).toBeNull()
+    expect(validateDoctorLine({ ...line(), name: null })).toBeNull()
+  })
+
+  it.each([
+    ['줄바꿈', '\n'],
+    ['탭', '\t'],
+    ['캐리지 리턴', '\r'],
+    ['NUL', '\u0000'],
+    ['단위 구분', '\u001f'],
+    ['DEL', '\u007f'],
+    ['C1 제어', '\u0085'],
+    ['줄 나눔', ' '],
+    ['문단 나눔', ' '],
+  ])('AC-9904.3: 이름이나 코드에 제어 문자(%s)가 있으면 거부한다', (_, char) => {
+    expect(validateDoctorLine({ ...line(), name: `주${char}사` })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: ['AA154', `BB${char}200`] })).toBeNull()
+  })
+
+  it.each([
+    ['전화(붙임표)', '010-1234-5678'],
+    ['전화(붙여 씀)', '01012345678'],
+    ['주민번호', idLike()],
+    ['메일', 'fake@example.com'],
+  ])('AC-9904.3: 이름이나 코드가 %s 모양이면 거부한다', (_, text) => {
+    expect(validateDoctorLine({ ...line(), name: text })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: [text] })).toBeNull()
+  })
+
+  it('AC-9904.3: 13자리 의약품 표준코드는 코드로도, 하나씩 더한 줄 이름(이름 = 코드)으로도 받는다', () => {
+    const code = ['880612', '1012345'].join('')
+    expect(validateDoctorLine({ kind: 'dose', name: code, codes: [code] })).toEqual({ kind: 'dose', name: code, codes: [code] })
+  })
+
+  it('AC-9904.3: 코드는 1~30개를 받는다(빈 목록·31개·목록 아님은 거부)', () => {
+    expect(validateDoctorLine({ ...line(), codes: ['AA154'] })?.codes).toEqual(['AA154'])
+    expect(validateDoctorLine({ ...line(), codes: codesOf(30) })?.codes).toEqual(codesOf(30))
+    expect(validateDoctorLine({ ...line(), codes: [] })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: codesOf(31) })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: 'AA154' })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: null })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: { 0: 'AA154' } })).toBeNull()
+  })
+
+  it('AC-9904.3: 코드마다 1~100자 글자다(빈 글자·101자·글자 아닌 값·빈 자리는 거부)', () => {
+    expect(validateDoctorLine({ ...line(), codes: ['X'.repeat(100)] })?.codes).toEqual(['X'.repeat(100)])
+    expect(validateDoctorLine({ ...line(), codes: ['X'.repeat(101)] })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: ['AA154', ''] })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: ['AA154', 154] })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: ['AA154', null] })).toBeNull()
+    expect(validateDoctorLine({ ...line(), codes: ['AA154', , 'BB200'] })).toBeNull() // 빈 자리(성긴 배열)
+  })
+
+  it('AC-9904.3: 코드는 대문자로 바꾸고, 겹친 코드(대소문자만 다른 것 포함)는 처음 자리에 한 번만 둔다', () => {
+    expect(validateDoctorLine({ ...line(), codes: ['aa154', 'BB200', 'AA154', 'Aa154', 'bb200', 'cc300'] })?.codes).toEqual(['AA154', 'BB200', 'CC300'])
+    expect(validateDoctorLine({ ...line(), codes: ['mm010'] })?.codes).toEqual(['MM010'])
+  })
+
+  it('AC-9904.3: 받은 코드가 31개면 겹쳐서 30개 아래로 줄어도 거부한다(받은 목록 1~30개)', () => {
+    expect(validateDoctorLine({ ...line(), codes: [...codesOf(30), 'RX0'] })).toBeNull()
+  })
+
+  it('AC-9904.3: 대문자로 바꾸어 100자를 넘는 코드는 거부한다', () => {
+    expect(validateDoctorLine({ ...line(), codes: ['ß'.repeat(60)] })).toBeNull()
+  })
+
+  it('AC-9904.3: 다른 열쇠가 더 있거나 열쇠가 모자라면 거부한다', () => {
+    expect(validateDoctorLine({ ...line(), hospital_id: 'fake-hospital' })).toBeNull()
+    expect(validateDoctorLine({ ...line(), id: '20000000-0000-4000-8000-000000000001' })).toBeNull()
+    expect(validateDoctorLine({ ...line(), line_order: 1 })).toBeNull()
+    expect(validateDoctorLine({ kind: 'fresh', name: '주사' })).toBeNull()
+    expect(validateDoctorLine({ kind: 'fresh', codes: ['AA154'] })).toBeNull()
+    expect(validateDoctorLine({ name: '주사', codes: ['AA154'] })).toBeNull()
+  })
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['글자', 'AA154'],
+    ['숫자', 154],
+    ['배열', [line()]],
+  ])('AC-9904.3: %s은(는) 거부한다', (_, value) => {
+    expect(validateDoctorLine(value)).toBeNull()
   })
 })

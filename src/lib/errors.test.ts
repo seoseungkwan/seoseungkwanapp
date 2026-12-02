@@ -60,6 +60,8 @@ const ALL_CODES = [
   'E-STATS-GROUP-READ-FAILED',
   'E-STATS-GROUP-SAVE-FAILED',
   'E-STATS-GOAL-SAVE-FAILED',
+  'E-STATS-LINE-READ-FAILED',
+  'E-STATS-LINE-SAVE-FAILED',
   'E-RULES-LOAD-FAILED',
   'E-SETTINGS-FAILED',
   'E-MEMO-NO-SETTINGS',
@@ -2160,5 +2162,40 @@ describe('AC-9717.1 리비짓 넣기 오류 번호 열하나', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(REVISIT)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// spec room-rx REQ-9904: 통계 '원장님별 진료' 만든 줄 읽기·저장(lib/storage/doctorLines.ts)의 번호 둘
+const DOCTOR_LINES = {
+  'E-STATS-LINE-READ-FAILED': {
+    what: '만든 줄을 읽지 못했어요',
+    fix: '[다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+  'E-STATS-LINE-SAVE-FAILED': {
+    what: '만든 줄을 저장하지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-9904.4 만든 줄 오류 번호 둘', () => {
+  it.each(Object.keys(DOCTOR_LINES) as Array<keyof typeof DOCTOR_LINES>)(
+    'AC-9904.4: %s는 번호가 있고 무엇이·어떻게 고치나가 명세 글자 그대로다',
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(DOCTOR_LINES[code])
+    },
+  )
+
+  it('AC-9904.4: 이 명세가 더하는 E-STATS-LINE- 번호는 이 둘뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-STATS-LINE-')).sort()).toEqual(Object.keys(DOCTOR_LINES).sort())
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-9904.4: 두 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(DOCTOR_LINES)) expect(union).toContain(`'${code}'`)
   })
 })

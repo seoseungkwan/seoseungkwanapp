@@ -61,6 +61,23 @@ export type StatsRxPickRow = {
   pick_order: number // DB가 매기는 고른 차례
 }
 
+// 통계 '원장님별 진료' 만든 줄(spec room-rx REQ-9904). 기준은 supabase/migrations/20261202100000_stats_doctor_lines.sql
+export type StatsDoctorLineRow = {
+  hospital_id: string
+  id: string // uuid, DB가 정한다
+  kind: 'fresh' | 'dose' // fresh = 신환 재방문 줄, dose = 총투여량 줄
+  name: string // 1~40자, 제어 문자 없음
+  codes: string[] // 1~30개, 빈 글자·null·제어 문자 없음. 코드마다 100자·대문자로 한 번은 앱 검사(validateDoctorLine)
+  line_order: number // DB가 매기는 만든 차례
+  created_at: string
+}
+
+/** 읽은 만든 줄(lib/storage/doctorLines.ts readDoctorLines). 빼기는 id로 한다 */
+export type SavedDoctorLine = { id: string; kind: 'fresh' | 'dose'; name: string; codes: string[] }
+
+/** 더할 만든 줄(addDoctorLine·validateDoctorLine). id·차례는 DB가 정한다 */
+export type NewDoctorLine = Omit<SavedDoctorLine, 'id'>
+
 // 청구 설정 표(precheck design.md 8-1). hospital_id·updated_at·id는 DB가 정한다(읽기만, 보내지 않는다)
 export type ClaimRuleSettingRow = {
   hospital_id: string
