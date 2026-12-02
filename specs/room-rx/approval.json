@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "room-rx",
-  "approved_at": "2026-12-02T03:13:59Z",
+  "approved_at": "2026-12-02T04:31:17Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "6edcd1d9931cbf78a981afea6147cfb1d2e052c9010a3e61a567646844b9eecb",
+  "spec_sha256": "fcdb14dab51bce13eaae019e6be8efa703728283f2b87b99b2e55426a4510926",
   "scope": [
     "docs/UI_GUIDE.md",
     "helper/Directory.Build.props",
@@ -36,6 +36,7 @@
     "src/lib/analytics/doctorRx.test.ts",
     "src/lib/analytics/doctorRx.ts",
     "src/lib/bridge/handshake.test.ts",
+    "src/lib/bridge/protocol.test.ts",
     "src/lib/bridge/versions.ts",
     "src/lib/errors.test.ts",
     "src/lib/errors.ts",
