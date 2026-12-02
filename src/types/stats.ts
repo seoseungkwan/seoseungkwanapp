@@ -104,6 +104,55 @@ export type MonthValue = PatientValue & { month: string; to: string }
 // 고른 기간 그대로 센 신환 1명당 매출(pv-month AC-7201.1). from·to = 묻기의 고른 기간(센 기간 그대로)
 export type PeriodValue = PatientValue & { from: string; to: string }
 
+// ── 원장님별 진료(spec room-rx REQ-9901) ─────────────────────────────
+// 병원이 처방 코드로 만든 줄(신환 재방문 fresh · 총투여량 dose). 이름·코드만, 환자 칸 없음(저장은 stats_doctor_lines)
+export type DoctorLine = { name: string; codes: string[] }
+export type DoctorLines = { fresh: DoctorLine[]; dose: DoctorLine[] }
+// 도우미 v6 양 줄(Worker 메모리에만). p = 메모리 환자 번호, d = YYYY-MM-DD, code = 대문자 처방 코드, qty = Σ 투여량 × 일수(소수 셋째 자리까지)
+export type DoseLine = { p: number; d: string; code: string; qty: number }
+// 원장님마다 한 칸(DoctorRxView.doctors 차례)
+export type Per = number[]
+// 칸 셋: sum = 기간 전체, week = 월~일 일곱 칸(0 = 월 … 6 = 일), month = 기간에 걸친 달마다(YYYY-MM, 빈 달도)
+export type Split<T> = { sum: T; week: T[]; month: { key: string; value: T }[] }
+// 다시 온 간격: counted = 센 기준 날(d + 30 ≤ 불러온 끝 날), d7·d14·d30 = 간격 ≤ 7·14·30일, days = 30일 안 간격의 합
+export type RxInterval = { counted: Per; d7: Per; d14: Per; d30: Per; days: Per }
+// 몇 번 왔나(기간 합만): patients = 환자 수, times = 1·2·3·4회 이상 환자 수, sum = 횟수 합
+export type RxTimes = { patients: Per; times: [Per, Per, Per, Per]; sum: Per }
+// 기준 묶음 하나: key = 기준 묶음 열쇠, with = 함께 본 묶음 열쇠(불러온 차례, 기준 뺌, withCounts와 같은 차례),
+// only = 다른 묶음이 하나도 안 맞은 기준 날, waiting = 30일이 다 지나지 않아 간격을 못 센 기준 날 수(기간 합, 원장님 모두)
+export type DoctorRxBase = {
+  key: string
+  with: string[]
+  base: Split<Per>
+  withCounts: Split<Per>[]
+  only: Split<Per>
+  interval: { visit: Split<RxInterval>; base: Split<RxInterval> }
+  waiting: number
+  times: { visit: RxTimes; base: RxTimes }
+}
+// 신환 재방문 창 하나: cohort = d + N ≤ 불러온 끝 날인 신환 날, within = 그중 d 다음 날부터 d + N일 안에 다시 온 수
+export type FreshWindow = { cohort: Split<Per>; within: Split<Per> }
+// line: null = 모든 신환, 숫자 = DoctorLines.fresh 줄 차례
+export type FreshRow = { line: number | null; d7: FreshWindow; d14: FreshWindow; d30: FreshWindow }
+// 처방별 비교: counts = 묶음이 맞은 진료 건, codes = 기간 합에서 묶음 넣는 처방 코드(대문자)마다 건수(합이 0인 코드는 없음)
+export type CompareGroup = { key: string; counts: Split<Per>; codes: { code: string; counts: Per }[] }
+// 총투여량: line = DoctorLines.dose 줄 차례, n = 줄이 맞은 진료 건, q = 그 진료 건의 줄 코드 양 합(소수 셋째 자리, 양 자료가 없으면 null)
+export type DoseRow = { line: number; n: Split<Per>; q: Split<(number | null)[]> }
+// one = 기간 안 접수 줄의 진료의 코드가 하나 이하. ready의 doctors = 원장님 이름(진료 건 많은 차례), visits = 진료 건(처방별 비교의 분모).
+// 차트번호·환자 번호·환자별 날짜·진료의 코드는 없다(AC-9901.12)
+export type DoctorRxView =
+  | { kind: 'one' }
+  | {
+      kind: 'ready'
+      doctors: string[]
+      visits: Split<Per>
+      bases: DoctorRxBase[]
+      fresh: FreshRow[]
+      compare: CompareGroup[]
+      dose: DoseRow[]
+      hasDose: boolean
+    }
+
 // 고른 기간의 세 칸 보기(AC-2702.1·AC-2702.3). none = 불러온 적 없음·고른 기간이 불러온 범위 밖, old-helper = 옛 도우미(v2) 답.
 // mix는 [전체]·[신환] 둘 다, 동네는 [구·시]·[동] 둘 다 싣는다: 단추를 눌러도 Worker에 다시 묻지 않는다.
 // sunap = 통계 '예약·전환'의 Block 전환 수(spec sunap-ilji AC-4906.3, 숫자 아홉 칸). 묻기에 묶음 정의(sunap)가 있었을 때만 있다.
@@ -112,7 +161,8 @@ export type PeriodValue = PatientValue & { from: string; to: string }
 // 불러올 때 묶음을 실었을 때만 있다(없으면 열쇠가 없다).
 // values = 신환 1명당 매출을 달마다(bit-total AC-6911.1·AC-6911.3). 고른 기간과 상관없이 불러온 범위 전체에서 1일이 든 달마다 한 줄(옛 → 새 차례).
 // 답에 환자·날 금액 줄(도우미 0.11.0의 v5 pays)이 있었을 때만 있다(없으면 열쇠가 없다 — 화면은 '도우미를 0.11.0으로 올리면 볼 수 있어요').
-// period = 신환 1명당 매출을 묻기의 고른 기간 그대로(pv-month AC-7201.2, 통계 탭이 쓴다). values와 같은 때만 있다
+// period = 신환 1명당 매출을 묻기의 고른 기간 그대로(pv-month AC-7201.2, 통계 탭이 쓴다). values와 같은 때만 있다.
+// doctorRx = 원장님별 진료(spec room-rx AC-9903.3). 불러온 메모리에 묶음이 하나 이상일 때만 있다(없으면 열쇠가 없다)
 export type BitSectionsView =
   | { kind: 'none' }
   | { kind: 'old-helper' }
@@ -126,6 +176,7 @@ export type BitSectionsView =
       dropoff?: DropoffLine[]
       values?: MonthValue[]
       period?: PeriodValue
+      doctorRx?: DoctorRxView
     }
 
 // 수납일지 설정에서 고른 Block·물리치료 묶음의 정의(열쇠·코드·빼는 처방·조건만, 이름은 안 감). 둘 다 골랐을 때만 화면이 싣는다(AC-4906.3)
@@ -149,8 +200,17 @@ export type StatsLoadRequest = {
 // split의 streamId는 통로 요청이 아니라 requestSplit이 정한 일 번호다. 답을 가려 받는 쓰임은 같다
 export type StatsSplitRequest = { type: 'split'; streamId: string; from: string; to: string }
 // 세 칸 보기 묻기. streamId는 requestSections가 정한 일 번호다. previous = 견줄 기간(지금 통계 탭의 range.previous, from·to만). 없으면 null(AC-2703.9).
-// sunap = Block·물리치료 묶음 정의(있으면 답에 sunapRates를 함께 싣는다, sunap-ilji AC-4906.3). 없으면 열쇠가 없다(지금 모양 그대로)
-export type StatsSectionsRequest = { type: 'sections'; streamId: string; from: string; to: string; previous: DateRange | null; sunap?: StatsSunapGroups }
+// sunap = Block·물리치료 묶음 정의(있으면 답에 sunapRates를 함께 싣는다, sunap-ilji AC-4906.3). 없으면 열쇠가 없다(지금 모양 그대로).
+// lines = 병원이 만든 줄(이름·코드만, room-rx AC-9903.2). 없거나 null이면 빈 줄로 센다
+export type StatsSectionsRequest = {
+  type: 'sections'
+  streamId: string
+  from: string
+  to: string
+  previous: DateRange | null
+  sunap?: StatsSunapGroups
+  lines?: DoctorLines | null
+}
 export type StatsWorkerRequest = { type: 'bridge-port' } | StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest
 
 // Worker → 화면. streamId는 화면이 준 요청 id를 돌려주는 것이다: 시간이 지나 포기한 앞 일의 늦은 답을 다음 일의 답으로 받지 않으려고.
