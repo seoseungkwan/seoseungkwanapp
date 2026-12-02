@@ -1,6 +1,6 @@
-import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LineOrigin, type SlotWords } from '@/lib/precheck/memo/learn'
+import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LineOrigin, type SlotWords } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
-import type { FirstLearnKind, LearnedTag, Visit, VisitMemo } from '@/types/precheck'
+import type { FirstLearnBit, FirstLearnKind, LearnedTag, Visit, VisitMemo } from '@/types/precheck'
 
 // 청구 메모 학습의 Worker 쪽 셈(specs/claim-learn design.md 4·5·5-1·7절) [환자 자료 구역]. 순수 함수만 있다: 메시지를 받고 보내는 것은 jobs.ts다.
 // 학습은 엔진 글 위에 덧씌운다. 엔진 글·학습 글·출처는 진료마다 Worker 메모리에만 있다
@@ -19,6 +19,8 @@ export type VisitLearn = { visit: MemoVisit; engine: string; text: string; used:
 /** 학습 조건 처방 코드 모양(phrases.ts validCode와 같은 글자·길이, 대문자) */
 const CODE_SHAPE = /^[\p{L}\p{N} ._+*(),/-]{1,40}$/u
 const KIND_KEY_MAX = 120
+/** 처음 학습 종류마다 보일 비트 메모 모양 수(first-learn-bit AC-9921.3) */
+const FIRST_BIT_SHAPES = 3
 
 export function learnSetup(phrases: Phrases): LearnSetup {
   const deleted = new Set(phrases.CODEMAP_DEL ?? [])
@@ -215,8 +217,54 @@ export function firstLearnKinds(rows: readonly VisitMemo[], visitOf: ReadonlyMap
       count: group.rows.length,
       done: known.has(key),
       example: { visitKey: sample.key, chart: [...visit.lines], rx: visit.rx.map((line) => ({ code: line.code, name: line.name, qty: line.qty })), memo: sample.text },
+      bit: firstLearnBit(group.rows, sample.key, setup.words, finished),
     }
   })
   kinds.sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
   return { total, kinds }
+}
+
+/** 비트 메모 모양 열쇠(first-learn-bit AC-9921.2): 줄마다 앞뒤 빈칸을 떼고 빈 줄은 빼고 학습 틀로 바꿔 줄바꿈으로 잇는다 */
+function memoShape(text: string, words: SlotWords): string {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => toPattern(line, words))
+    .join('\n')
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * 처음 학습 한 종류의 비트 메모(first-learn-bit AC-9921.1·AC-9921.3·AC-9921.4·AC-9921.5).
+ * 비교 같음이고 입력 기록 마지막이 done이거나 완료한 진료 = 이 앱이 넣은 메모, inBit이 없거나 빈칸뿐 = 비트 메모 없음, 나머지 = 직원 메모(모양으로 묶는다).
+ * 모양 차례: 진료 수 많은 차례 → 예시 진료가 든 모양 → 가장 늦은 진료일 → 열쇠 글자. 보일 진료는 예시 진료, 아니면 진료일이 가장 늦은(같으면 진료 열쇠 차례) 진료
+ */
+function firstLearnBit(rows: readonly VisitMemo[], sampleKey: string, words: SlotWords, finished: ReadonlySet<string>): FirstLearnBit {
+  const shapes = new Map<string, VisitMemo[]>()
+  let none = 0
+  let ours = 0
+  for (const row of rows) {
+    if (row.compare === '같음' && (row.lastJournal === 'done' || finished.has(row.key))) ours++
+    else if (row.inBit === undefined || row.inBit.trim() === '') none++
+    else {
+      const key = memoShape(row.inBit, words)
+      const group = shapes.get(key) ?? []
+      group.push(row)
+      shapes.set(key, group)
+    }
+  }
+  const ranked = [...shapes].map(([key, group]) => {
+    const latest = group.reduce((best, row) => (row.date > best.date || (row.date === best.date && row.key < best.key) ? row : best))
+    const shown = group.find((row) => row.key === sampleKey) ?? latest
+    return { key, count: group.length, here: shown.key === sampleKey, latest: latest.date, shown }
+  })
+  ranked.sort((a, b) => b.count - a.count || Number(b.here) - Number(a.here) || byText(b.latest, a.latest) || byText(a.key, b.key))
+  return {
+    shapes: ranked.slice(0, FIRST_BIT_SHAPES).map(({ count, here, shown }) => ({ visitKey: shown.key, text: shown.inBit ?? '', count, here, same: shown.compare === '같음' })),
+    other: ranked.slice(FIRST_BIT_SHAPES).reduce((sum, shape) => sum + shape.count, 0),
+    none,
+    ours,
+  }
 }
