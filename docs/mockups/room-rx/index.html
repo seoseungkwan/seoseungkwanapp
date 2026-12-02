@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 탭 — 원장님별 진료 (시안 5)</title>
+<title>통계 탭 — 원장님별 진료 (시안 6)</title>
 <!--
   specs/room-rx 화면 시안 5판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
   사용자 결정 차례: 진료의별(진료실 아님) · 막대 그래프 · 처방별 비교 · F/U 방문/주사 기준 1·2·3회 환자 · 총투여량은 고른 처방만(병원마다 저장)
+  · 6판(2026-12-02 "각 원장별 신환 재방문 … 어떤처방들어간 신환 재방문율 … 그처방은 내가 정하고"): 셋째 부분 '신환 재방문'(모든 신환 + 고른 처방 받은 신환, [7일 안][14일 안][30일 안]).
+  · 요일별·월별 색 칸은 그 표의 가장 작은 값~가장 큰 값을 다섯 단계로 나눈다(값이 비슷해도 차이가 보이게).
   · 5판(2026-12-02 "원장님이 10명인곳도 … 요일별 월별 로도 … 기간도 내가 정해서도"): 견줄 원장님 고르기, 막대마다 원장님 이름, [기간 합계][요일별][월별] 나눠 보기(원장님 × 요일/달 색 칸 표).
   기간은 통계 탭 위 기간 단추(최근 7일·최근 30일·지난달·기간 고르기)를 따른다.
   막대는 HTML(div % 폭), 원장님 색은 cat-1~cat-5 차례로 돌려 쓰고 이름을 막대 옆에 적는다. 색 칸은 시간대별 접수와 같은 단계(st-h0~h5 자리).
@@ -110,6 +112,7 @@ h5.mini span { font-weight: 400; color: var(--muted); }
 /* 요일별·월별 색 칸 표 */
 .hblock { margin-top: 12px; }
 .hblock h5 { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.hblock h5 small { font-size: var(--fs-caption); font-weight: 400; color: var(--muted); margin-left: 6px; }
 .hw { overflow-x: auto; }
 .heat { border-collapse: separate; border-spacing: 3px; min-width: 100%; }
 .heat th { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 500; color: var(--muted); padding: 4px 6px; white-space: nowrap; text-align: center; }
@@ -130,8 +133,8 @@ h5.mini span { font-weight: 400; color: var(--muted); }
 <body>
 <div class="page">
   <header class="wrap head">
-    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 5</span></h1>
-    <p>원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U</b>, <b>처방별 비교</b>, <b>고른 처방 총투여량</b>을 막대로 견줘요. 위에서 <b>견줄 원장님</b>을 고르고(10명까지 확인), <b>[기간 합계][요일별][월별]</b>로 나눠 봐요. 기간은 통계 탭 위 기간 단추를 따르고 [기간 고르기]로 직접 정해요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
+    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 6</span></h1>
+    <p>원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U</b>, <b>신환 재방문(고른 처방 받은 신환 포함)</b>, <b>처방별 비교</b>, <b>고른 처방 총투여량</b>을 막대로 견줘요. 위에서 <b>견줄 원장님</b>을 고르고(10명까지 확인), <b>[기간 합계][요일별][월별]</b>로 나눠 봐요. 기간은 통계 탭 위 기간 단추를 따르고 [기간 고르기]로 직접 정해요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
     <div class="bar">
       상태
       <span class="seg" role="group" aria-label="상태">
@@ -162,7 +165,7 @@ h5.mini span { font-weight: 400; color: var(--muted); }
     <section class="sec new" aria-labelledby="rr-h">
       <div class="sh">
         <h3 id="rr-h">원장님별 진료</h3>
-        <span class="desc">원장님마다 함께 받은 치료 · F/U · 처방 비교 · 총투여량</span>
+        <span class="desc">원장님마다 함께 받은 치료 · F/U · 신환 재방문 · 처방 비교 · 총투여량</span>
         <span class="act"><a class="tbtn" id="edit" href="#rx">묶음 고치기</a></span>
       </div>
       <div id="body"></div>
@@ -188,6 +191,9 @@ let base = '주사';
 let shown = null; // 견줄 원장님(이름 집합). null = 처음 값(진료 건 많은 다섯 분)
 let picks = ['INJA', 'INJB', 'IVF1'];
 let find = '';
+let newPicks = ['INJA', 'MT20'];
+let newFind = '';
+let win = 30;
 const openCmp = new Set();
 
 const docs = () => (st === 'ten' ? NAMES10 : NAMES10.slice(0, 2));
@@ -205,6 +211,7 @@ function val(kind, cat, d, bk) {
   if (kind === 'mix') { const b = baseDays; const p = cat === 'only' ? 0.3 + 0.25 * rnd(cat, d, bk) : 0.04 + 0.3 * rnd(cat, d, bk, base); return { a: Math.round(b * p), b }; }
   if (kind === 'fu') { const n = Math.round(baseDays * 0.8); const steps = { d7: .3, d14: .5, d30: .7 }; const p = cat === 'miss' ? 0.15 + 0.25 * rnd('m', d, bk, fu) : steps[cat] * (0.8 + 0.4 * rnd(cat, d, bk, fu)); return { a: Math.round(n * Math.min(p, 0.98)), b: n }; }
   if (kind === 'times') { const n = Math.round(baseDays * 0.7); const p = [0.45, 0.25, 0.14, 0.16][cat] * (0.8 + 0.4 * rnd('t', cat, d, fu)); return { a: Math.round(n * p), b: n, unit: '명' }; }
+  if (kind === 'new') { const n = Math.round(v * (cat === 'all' ? 0.12 : 0.035 + 0.03 * rnd('nn', cat)) * (win === 7 ? 1.05 : win === 14 ? 1 : 0.92)); const p = (cat === 'all' ? 0.3 : 0.2 + 0.35 * rnd('np', cat, d)) * (win === 7 ? 0.55 : win === 14 ? 0.8 : 1) * (0.85 + 0.3 * rnd('nr', cat, d, bk, win)); return { a: Math.round(n * p), b: n, unit: `/${num(n)}명` }; }
   if (kind === 'cmp') { const b = Math.round(v); return { a: Math.round(b * (0.05 + 0.3 * rnd('c', cat, d, bk))), b }; }
   if (kind === 'code') { const b = Math.round(v); return { a: Math.round(b * (0.02 + 0.18 * rnd('k', cat, d, bk))), b }; }
 }
@@ -214,6 +221,7 @@ const num = (n) => n.toLocaleString('ko-KR');
 const qty = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
 const chev = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const diffOf = (vs) => { const ps = vs.map((v) => pctNum(v.a, v.b)).filter((x) => x !== null); return ps.length < 2 ? null : Math.floor((Math.max(...ps) - Math.min(...ps)) * 10) / 10; };
+const levelOf = (vals) => { const xs = vals.filter((x) => x !== null && x > 0); const lo = Math.min(...xs), hi = Math.max(...xs); return (x) => (x === null || x === 0 ? 0 : hi === lo ? 3 : 1 + Math.min(4, Math.floor(((x - lo) / (hi - lo)) * 5))); };
 const diffCell = (d) => `<span class="diff">${d === null ? '–' : `차이 <b>${d.toFixed(1)}%p</b>`}</span>`;
 
 // 기간 합계: 막대 / 요일별·월별: 원장님 × 요일(달) 색 칸 표
@@ -222,8 +230,7 @@ function chart(kind, cats, labelOf) {
   if (by !== 'sum') {
     return cats.map((cat) => {
       const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => val(kind, cat, d, bk)) }));
-      const max = Math.max(...rows.flatMap((r) => r.cells.map((c) => pctNum(c.a, c.b) ?? 0)));
-      const lvl = (p) => (p === null || p === 0 ? 0 : Math.min(5, Math.ceil((p / max) * 5)));
+      const lvl = levelOf(rows.flatMap((r) => r.cells.map((c) => pctNum(c.a, c.b))));
       return `<div class="hblock"><h5>${labelOf(cat)}</h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(pctNum(c.a, c.b))}">${pct(c.a, c.b)}<small>${num(c.a)}${c.unit ?? '건'}</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
     }).join('');
   }
@@ -309,6 +316,21 @@ function cmpPart() {
 const CATALOG = [
   { c: 'INJA', name: '주사약 A' }, { c: 'INJB', name: '주사약 B' }, { c: 'IVF1', name: '수액 A' }, { c: 'IVF2', name: '수액 B' }, { c: 'A15', name: '주사약 C' }, { c: 'MT20', name: '도수치료 20분' },
 ];
+function newPart() {
+  const chosen = newPicks.map((c) => CATALOG.find((x) => x.c === c)).filter(Boolean);
+  const hits = newFind === '' ? [] : CATALOG.filter((x) => !newPicks.includes(x.c) && (x.c.toLowerCase().includes(newFind.toLowerCase()) || x.name.includes(newFind))).slice(0, 6);
+  const label = (c) => (c === 'all' ? '모든 신환' : `${c} 받은 신환<small>${CATALOG.find((x) => x.c === c).name}</small>`);
+  return `<div class="part">
+    <div class="ph"><h4>신환 재방문<span class="sub">처음 온 환자가 온 다음 날부터 그 날수 안에 다시 온 비율</span></h4>
+      <span class="ctl">날수 <span class="seg" role="group" aria-label="며칠 안">${[7, 14, 30].map((w) => `<button type="button" data-win="${w}" aria-pressed="${win === w}">${w}일 안</button>`).join('')}</span></span></div>
+    <div class="ctl" style="margin-top:8px"><label>처방 받은 신환 더하기 <input class="find" id="find2" value="${newFind}" placeholder="코드나 이름"></label>
+      ${hits.map((x) => `<button type="button" class="tbtn" data-npick="${x.c}">+ ${x.c} ${x.name}</button>`).join('')}
+      ${chosen.map((x) => `<button type="button" class="tbtn" data-nunpick="${x.c}">${x.c} 빼기</button>`).join('')}</div>
+    ${chart('new', ['all', ...chosen.map((x) => x.c)], label)}
+    <p class="note">신환은 우리 병원에 처음 온 환자이고, 원장님은 그 첫날의 원장님이에요. '{처방} 받은 신환'은 첫날 그 처방을 받은 신환이에요. 다시 온 것은 무슨 진료로든 다시 접수한 날이에요. 온 뒤 ${win}일이 다 지난 신환만 세요(12/36명 = 다시 온 신환/센 신환). 고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. ${byNote()}</p>
+  </div>`;
+}
+
 function dosePart() {
   const nodose = st === 'nodose';
   const ds = shownDocs();
@@ -320,9 +342,8 @@ function dosePart() {
   else if (nodose) body = '<p class="empty"><b>도우미를 올리면 총투여량이 보여요</b></p><p class="note">지금 도우미는 처방 양을 보내지 않아요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>';
   else if (by !== 'sum') body = chosen.map((x) => {
     const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => amount(x, d, bk)) }));
-    const max = Math.max(...rows.flatMap((r) => r.cells.map((c) => c.q)));
-    const lvl = (v) => (v === 0 ? 0 : Math.min(5, Math.ceil((v / max) * 5)));
-    return `<div class="hblock"><h5>${x.c} <span style="font-weight:400;color:var(--muted)">${x.name}</span></h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(c.q)}">${qty(c.q)}<small>${num(c.n)}건</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+    const lvl = levelOf(rows.flatMap((r) => r.cells.map((c) => c.q)));
+    return `<div class="hblock"><h5>${x.c}<small>${x.name}</small></h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(c.q)}">${qty(c.q)}<small>${num(c.n)}건</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
   }).join('');
   else body = `<div class="gbars">${chosen.map((x) => {
     const vs = ds.map((d) => ({ d, ...amount(x, d, null) }));
@@ -353,7 +374,7 @@ function render() {
   if (st === 'nogroup') return note('처방 묶음이 없어요', "'묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요.");
   if (shown !== null && [...shown].some((d) => !docs().includes(d))) shown = null;
   const few = shownDocs().length === 0;
-  body.innerHTML = tools() + (few ? '<p class="empty">견줄 원장님을 한 분 이상 골라 주세요.</p>' : mixPart() + fuPart() + cmpPart() + dosePart()) +
+  body.innerHTML = tools() + (few ? '<p class="empty">견줄 원장님을 한 분 이상 골라 주세요.</p>' : mixPart() + fuPart() + newPart() + cmpPart() + dosePart()) +
     `<p class="note" style="margin-top:16px">원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요.</p>`;
   const $ = (sel, fn) => body.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => fn(b)));
   const sel = document.getElementById('base'); if (sel) sel.addEventListener('change', (e) => { base = e.target.value; render(); });
@@ -362,6 +383,10 @@ function render() {
   $('[data-by]', (b) => { by = b.dataset.by; render(); });
   $('[data-fu]', (b) => { fu = b.dataset.fu; render(); });
   $('[data-cmp]', (b) => { const g = b.dataset.cmp; openCmp.has(g) ? openCmp.delete(g) : openCmp.add(g); render(); });
+  $('[data-win]', (b) => { win = Number(b.dataset.win); render(); });
+  $('[data-npick]', (b) => { newPicks = [...newPicks, b.dataset.npick]; newFind = ''; render(); });
+  $('[data-nunpick]', (b) => { newPicks = newPicks.filter((c) => c !== b.dataset.nunpick); render(); });
+  const f2 = document.getElementById('find2'); if (f2) f2.addEventListener('input', (e) => { newFind = e.target.value; render(); const n = document.getElementById('find2'); n.focus(); n.setSelectionRange(newFind.length, newFind.length); });
   $('[data-pick]', (b) => { picks = [...picks, b.dataset.pick]; find = ''; render(); });
   $('[data-unpick]', (b) => { picks = picks.filter((c) => c !== b.dataset.unpick); render(); });
   const fi = document.getElementById('find'); if (fi) fi.addEventListener('input', (e) => { find = e.target.value; render(); const n = document.getElementById('find'); n.focus(); n.setSelectionRange(find.length, find.length); });
