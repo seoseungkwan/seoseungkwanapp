@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-tabs",
-  "approved_at": "2026-12-02T10:52:45Z",
+  "approved_at": "2026-12-02T11:15:55Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "ad346c319c60895add38ba35c85c6bd3c287b6bb386fe9053581923d04f53236",
+  "spec_sha256": "2096314bb5da7f4a97716e3370e20bd499469dbe9fdb9d15cc694104c815c639",
   "scope": [
     "e2e/fu-rate-privacy.spec.ts",
     "e2e/rx-picker-privacy.spec.ts",
@@ -59,8 +59,8 @@
     "src/components/stats/sections/VisitHoursSection.test.tsx",
     "src/components/stats/sections/parts.test.tsx",
     "src/components/stats/sections/parts.tsx",
-    "src/components/stats/tabs/StatsTabs.test.tsx",
-    "src/components/stats/tabs/StatsTabs.tsx",
+    "src/components/stats/tabs/StatsTabBar.test.tsx",
+    "src/components/stats/tabs/StatsTabBar.tsx",
     "src/components/stats/tabs/StatusLine.test.tsx",
     "src/components/stats/tabs/StatusLine.tsx",
     "src/components/stats/tabs/statsTabs.test.ts",
