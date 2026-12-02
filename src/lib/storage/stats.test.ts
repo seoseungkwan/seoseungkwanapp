@@ -1233,7 +1233,7 @@ describe('AC-8018.4 DB 제약: 새 열쇠가 있는 줄도 옛 줄도 stats_days
   )
 })
 
-// 데스크 계정 올리기(admin-view REQ-8024 AC-8024.6): saveStats(입력, { desk: true })는 같은 검사·크기 줄이기·200줄 묶음 뒤
+// 데스크 계정 올리기(admin-view REQ-8024 AC-8024.6): saveStats(입력, { desk: true })는 같은 검사·크기 줄이기·묶음 규칙(200줄·1,000,000바이트 이하, AC-8701.2) 뒤
 // 표 대신 정의자 함수 셋(desk_upsert_stats_months·desk_upsert_stats_days·desk_add_stats_coverage)을 부른다. 출처는 비트만(DB가 'bit'로 넣는다)
 describe('AC-8024.6 saveStats(입력, { desk: true })', () => {
   type RpcCall = { fn: string; args: Record<string, unknown> }
@@ -1451,5 +1451,153 @@ describe('AC-8808.7 통계 출처 uisarang', () => {
   it("AC-8808.7: 표 줄 모양 출처 칸(types/db.ts StatsSourceColumn)도 셋이다", () => {
     const db = readFileSync(fileURLToPath(new URL('../../types/db.ts', import.meta.url)), 'utf8')
     expect(db).toContain("export type StatsSourceColumn = 'bit' | 'file' | 'uisarang'")
+  })
+})
+
+// stats-save-batch REQ-8701: 한 요청 = 200줄 이하이면서 보내는 줄들의 JSON 바이트 합 1,000,000 이하.
+// 200줄 묶음 한 번이 3MB를 넘어 Supabase 문장 시간 제한(8초)에 걸렸다(2026-12-02). 바이트는 표가 재는 jsonb 글자(빈칸 있음)가 아니라 보내는 JSON이다
+describe('AC-8701 저장 묶음은 200줄 이하이면서 1,000,000바이트 이하', () => {
+  const LIMIT = 1_000_000
+  const sent = (row: unknown) => utf8Bytes(JSON.stringify(row))
+  const sum = (rows: readonly unknown[]) => rows.reduce<number>((total, row) => total + sent(row), 0)
+  const daysFrom = (count: number) => eachDay({ from: '2025-01-01', to: addDays('2025-01-01', count - 1) })
+  // 날짜 글자 길이가 같아 크기는 그대로다
+  const bigDays = (count: number, bytes = 30_000) => {
+    const base = dayOfBytes(bytes)
+    return daysFrom(count).map((day) => ({ ...base, day }))
+  }
+
+  // 묶음마다 1 ~ 200줄, 둘 이상이면 합이 상한 이하. 마지막을 뺀 묶음은 다음 줄을 더하면 200줄이나 상한을 넘는다(앞에서부터 채움)
+  function expectFilled(batches: readonly (readonly unknown[])[]) {
+    expect(batches.length).toBeGreaterThan(0)
+    batches.forEach((batch, i) => {
+      expect(batch.length).toBeGreaterThan(0)
+      expect(batch.length).toBeLessThanOrEqual(200)
+      if (batch.length > 1) expect(sum(batch)).toBeLessThanOrEqual(LIMIT)
+      const next = batches[i + 1]
+      if (next !== undefined) expect(batch.length === 200 || sum(batch) + sent(next[0]) > LIMIT).toBe(true)
+    })
+  }
+
+  function rpcClient(fail: (fn: string, nth: number) => boolean = () => false) {
+    const rpcs: { fn: string; args: Record<string, unknown> }[] = []
+    const client = {
+      from(table: string): never {
+        throw new Error(`데스크는 표를 바로 쓰지 않는다: ${table}`)
+      },
+      rpc(fn: string, args: Record<string, unknown>) {
+        return {
+          then(ok: (value: unknown) => unknown, no: (reason: unknown) => unknown) {
+            return Promise.resolve()
+              .then(() => {
+                rpcs.push({ fn, args })
+                const nth = rpcs.filter((call) => call.fn === fn).length
+                return fail(fn, nth) ? { data: null, error: { message: RAW } } : { data: null, error: null }
+              })
+              .then(ok, no)
+          },
+        }
+      },
+    }
+    return { client: client as unknown as SupabaseLike, rpcs }
+  }
+  const rowsOf = (rpcs: { fn: string; args: Record<string, unknown> }[], fn: string) =>
+    rpcs.filter((call) => call.fn === fn).map((call) => call.args.p_rows as Stored[])
+
+  it('AC-8701.1 큰 날 줄 100개는 1,000,000바이트 이하 묶음 여럿으로 차례대로 나눠 보낸다', async () => {
+    const { client, calls } = fakeClient()
+    const days = bigDays(100)
+    const result = await saveStats(saveInput({ days, months: [] }), { client })
+
+    const batches = writesTo(calls, 'stats_days').map((c) => c.rows)
+    expect(batches.length).toBeGreaterThan(1)
+    expectFilled(batches)
+    expect(batches.flat().map((row) => row.day)).toEqual(days.map((d) => d.day))
+    expect(calls.at(-1)?.table).toBe('stats_coverage')
+    expect(result).toEqual({ saved: 100 })
+  })
+
+  it('AC-8701.1 큰 달 줄(세 칸 합계 포함)도 같은 규칙으로 나눠 보내고, 잴 때 sections도 센다', async () => {
+    const { client, calls } = fakeClient()
+    const base = monthOfBytes(60_000)
+    const months = Array.from({ length: 30 }, (_, i) => ({ ...base, month: addMonths('2020-01', i) }))
+    const sections = months.map((m) => sectionsFor(m.month))
+    await saveStats(saveInput({ months, days: [], sections }), { client })
+
+    const batches = writesTo(calls, 'stats_months').map((c) => c.rows)
+    expect(batches.length).toBeGreaterThan(1)
+    expect(batches.flat().every((row) => row.sections !== null)).toBe(true)
+    expectFilled(batches)
+    expect(batches.flat().map((row) => row.month)).toEqual(months.map((m) => m.month))
+  })
+
+  it('AC-8701.1 혼자 1,000,000바이트를 넘는 달 줄(표 한도 안)은 그 줄만 든 묶음이고 앞뒤 줄은 다른 묶음이다', async () => {
+    const { client, calls } = fakeClient()
+    const big = { ...monthOfBytes(1_048_576, '가'), month: '2026-08' }
+    const months = [monthPayload('2026-07'), big, monthPayload('2026-09')]
+    await saveStats(saveInput({ months, days: [] }), { client })
+
+    const batches = writesTo(calls, 'stats_months').map((c) => c.rows)
+    expect(batches.map((batch) => batch.map((row) => row.month))).toEqual([['2026-07'], ['2026-08'], ['2026-09']])
+    expect(sent(batches[1][0])).toBeGreaterThan(LIMIT)
+  })
+
+  it('AC-8701.1 작은 줄은 지금처럼 200줄씩이다(450일 → 200·200·50)', async () => {
+    const { client, calls } = fakeClient()
+    const days = daysFrom(450).map((day) => dayPayload(day))
+    await saveStats(saveInput({ days }), { client })
+    expect(writesTo(calls, 'stats_days').map((c) => c.rows.length)).toEqual([200, 200, 50])
+  })
+
+  it('AC-8701.2 데스크 길도 p_rows마다 같은 규칙이고 줄 차례·개수가 그대로다', async () => {
+    const { client, rpcs } = rpcClient()
+    const days = bigDays(100)
+    await saveStats(saveInput({ days, months: [] }), { client: client as never, desk: true })
+
+    const batches = rowsOf(rpcs, 'desk_upsert_stats_days')
+    expect(batches.length).toBeGreaterThan(1)
+    expect(batches.flat().every((row) => !('source' in row))).toBe(true)
+    expectFilled(batches)
+    expect(batches.flat().map((row) => row.day)).toEqual(days.map((d) => d.day))
+  })
+
+  it('AC-8701.2 데스크 길은 source 없이 보내는 줄로 잰다(합이 딱 1,000,000이면 한 묶음)', async () => {
+    const deskRow = (payload: DayPayload) => ({ day: payload.day, partial: payload.partial, payload: validateDayPayload(payload) })
+    const unit = bigDays(1, 28_000)[0]
+    const count = Math.floor((LIMIT - 20_000) / sent(deskRow(unit)))
+    const list = daysFrom(count + 2)
+    const head = list.slice(0, count).map((day) => ({ ...unit, day }))
+    const need = LIMIT - sum(head.map(deskRow))
+    // 보내는 바이트가 need가 되도록 크기를 맞춘다(처방 줄 수가 바뀌면 몇 번 더 맞춘다)
+    let target = need
+    let fill = { ...dayOfBytes(target), day: list[count] }
+    for (let step = 0; step < 10 && sent(deskRow(fill)) !== need; step += 1) {
+      target += need - sent(deskRow(fill))
+      fill = { ...dayOfBytes(target), day: list[count] }
+    }
+    expect(sent(deskRow(fill))).toBe(need)
+    const days = [...head, fill, dayPayload(list[count + 1])]
+
+    const { client, rpcs } = rpcClient()
+    await saveStats(saveInput({ days, months: [] }), { client: client as never, desk: true })
+    const batches = rowsOf(rpcs, 'desk_upsert_stats_days')
+    expect(batches.map((batch) => batch.length)).toEqual([count + 1, 1])
+    expect(sum(batches[0])).toBe(LIMIT)
+  })
+
+  it('AC-8701.3 큰 날 줄 묶음 가운데가 실패하면 뒤 묶음·덮은 기간은 보내지 않고 E-STATS-SAVE-FAILED다', async () => {
+    let batches = 0
+    const { client, calls } = fakeClient({
+      fail: (c) => {
+        if (c.table !== 'stats_days') return null
+        batches += 1
+        return batches === 2 ? 'error' : null
+      },
+    })
+    const error = await failure(saveStats(saveInput({ days: bigDays(100), months: [] }), { client }))
+
+    expect(error.code).toBe('E-STATS-SAVE-FAILED')
+    expect(writesTo(calls, 'stats_days')).toHaveLength(2)
+    expect(writesTo(calls, 'stats_coverage')).toEqual([])
   })
 })

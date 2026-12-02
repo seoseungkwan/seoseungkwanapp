@@ -34,6 +34,8 @@ export class StorageError extends Error {
 }
 
 const BATCH_ROWS = 200
+// 한 요청에 든 줄들의 JSON 바이트 합 상한(stats-save-batch AC-8701.1). 200줄 묶음 한 번이 3MB를 넘어 Supabase 문장 시간 제한(8초)에 걸렸다(2026-12-02)
+const MAX_BATCH_BYTES = 1_000_000
 const PAGE_ROWS = 1000 // Supabase가 한 번에 주는 줄 수 기본값. 넘는 줄은 알리지 않고 잘라 주므로 쪽으로 나눠 다 읽는다
 const MAX_COVERED_SPAN = 800 // stats_coverage 제약(to_day - from_day < 800)과 같다. 양 끝을 합쳐 800일까지
 const MAX_MONTH_BYTES = 1_048_576 // stats_months 제약(octet_length(payload::text) <= 1048576)과 같다
@@ -88,14 +90,38 @@ function coverageRow(covered: DateRange | null, source: StatsSource) {
   return { from_day: from, to_day: to, source }
 }
 
+const UTF8 = new TextEncoder()
+// 보내는 줄 하나의 JSON 바이트. 표가 재는 jsonb 글자(tableBytes, 빈칸 있음)가 아니라 서버가 받는 글자 양이다
+const sentBytes = (row: object): number => UTF8.encode(JSON.stringify(row)).length
+
+// 차례대로 앞에서부터 채운다. 다음 줄을 더하면 BATCH_ROWS나 MAX_BATCH_BYTES를 넘을 때만 새 묶음을 연다.
+// 줄 하나가 혼자 넘으면 그 줄만 든 묶음이다(빈 묶음은 만들지 않는다)
+function batchesOf<T extends object>(rows: readonly T[]): T[][] {
+  const batches: T[][] = []
+  let batch: T[] = []
+  let bytes = 0
+  for (const row of rows) {
+    const size = sentBytes(row)
+    if (batch.length > 0 && (batch.length >= BATCH_ROWS || bytes + size > MAX_BATCH_BYTES)) {
+      batches.push(batch)
+      batch = []
+      bytes = 0
+    }
+    batch.push(row)
+    bytes += size
+  }
+  if (batch.length > 0) batches.push(batch)
+  return batches
+}
+
 async function upsertInBatches(client: SupabaseLike, table: string, onConflict: string, rows: readonly object[]): Promise<void> {
-  for (let at = 0; at < rows.length; at += BATCH_ROWS) {
-    const { error } = await client.from(table).upsert(rows.slice(at, at + BATCH_ROWS), { onConflict })
+  for (const batch of batchesOf(rows)) {
+    const { error } = await client.from(table).upsert(batch, { onConflict })
     if (error) throw error
   }
 }
 
-// 데스크 길: 같은 200줄 묶음을 정의자 함수 하나에 p_rows로(병원·출처 'bit'는 DB가 정한다). 답은 없다
+// 데스크 길: 같은 규칙의 묶음(보내는 줄 = source 없는 줄로 잰다)을 정의자 함수 하나에 p_rows로(병원·출처 'bit'는 DB가 정한다). 답은 없다
 async function deskRpc(client: SaveClient, fn: string, args: Record<string, unknown>): Promise<void> {
   if (typeof client.rpc !== 'function') throw new Error('rpc 없음')
   const { error } = await client.rpc(fn, args)
@@ -103,7 +129,7 @@ async function deskRpc(client: SaveClient, fn: string, args: Record<string, unkn
 }
 
 async function deskInBatches(client: SaveClient, fn: string, rows: readonly object[]): Promise<void> {
-  for (let at = 0; at < rows.length; at += BATCH_ROWS) await deskRpc(client, fn, { p_rows: rows.slice(at, at + BATCH_ROWS) })
+  for (const batch of batchesOf(rows)) await deskRpc(client, fn, { p_rows: batch })
 }
 
 // 달 줄 → 같은 달의 세 칸 합계(spec stats-bit-ai AC-2902.2). 검사(validateMonthSections)를 넘고 달·partial이 그 줄과 같고
