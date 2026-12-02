@@ -1,0 +1,12 @@
+{
+  "status": "approved",
+  "feature": "revisit-top",
+  "approved_at": "2026-12-02T19:32:49Z",
+  "approved_via": "auto",
+  "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
+  "spec_sha256": "aaf17be10fe16ffe632280b7a0c54173f751ce9b510354d0f8c913124eaf3700",
+  "scope": [
+    "src/components/patients/RevisitPanel.test.tsx",
+    "src/components/patients/RevisitPanel.tsx"
+  ]
+}
