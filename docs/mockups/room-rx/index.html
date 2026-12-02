@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 탭 — 원장님별 진료 (시안 6)</title>
+<title>통계 탭 — 원장님별 진료 (시안 7)</title>
 <!--
   specs/room-rx 화면 시안 5판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
   사용자 결정 차례: 진료의별(진료실 아님) · 막대 그래프 · 처방별 비교 · F/U 방문/주사 기준 1·2·3회 환자 · 총투여량은 고른 처방만(병원마다 저장)
+  · 7판(2026-12-02 "코드는 내가 정하고 묶거나 하나로 볼수있게해"): 신환 재방문·총투여량 줄은 병원이 코드를 골라 만든다 — [한 줄로 묶어 더하기](이름 정함) 또는 [하나씩 더하기]. '묶음별 추세' 묶음은 쓰지 않는다.
   · 6판(2026-12-02 "각 원장별 신환 재방문 … 어떤처방들어간 신환 재방문율 … 그처방은 내가 정하고"): 셋째 부분 '신환 재방문'(모든 신환 + 고른 처방 받은 신환, [7일 안][14일 안][30일 안]).
   · 요일별·월별 색 칸은 그 표의 가장 작은 값~가장 큰 값을 다섯 단계로 나눈다(값이 비슷해도 차이가 보이게).
   · 5판(2026-12-02 "원장님이 10명인곳도 … 요일별 월별 로도 … 기간도 내가 정해서도"): 견줄 원장님 고르기, 막대마다 원장님 이름, [기간 합계][요일별][월별] 나눠 보기(원장님 × 요일/달 색 칸 표).
@@ -133,7 +134,7 @@ h5.mini span { font-weight: 400; color: var(--muted); }
 <body>
 <div class="page">
   <header class="wrap head">
-    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 6</span></h1>
+    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 7</span></h1>
     <p>원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U</b>, <b>신환 재방문(고른 처방 받은 신환 포함)</b>, <b>처방별 비교</b>, <b>고른 처방 총투여량</b>을 막대로 견줘요. 위에서 <b>견줄 원장님</b>을 고르고(10명까지 확인), <b>[기간 합계][요일별][월별]</b>로 나눠 봐요. 기간은 통계 탭 위 기간 단추를 따르고 [기간 고르기]로 직접 정해요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
     <div class="bar">
       상태
@@ -189,10 +190,6 @@ let by = q.get('by') || 'sum';
 let fu = 'visit';
 let base = '주사';
 let shown = null; // 견줄 원장님(이름 집합). null = 처음 값(진료 건 많은 다섯 분)
-let picks = ['INJA', 'INJB', 'IVF1'];
-let find = '';
-let newPicks = ['g:주사', 'MT20'];   // 'g:' = 묶음, 아니면 처방 코드. 처음엔 이름에 '주사'가 든 묶음
-let newFind = '';
 let win = 30;
 const openCmp = new Set();
 
@@ -211,7 +208,7 @@ function val(kind, cat, d, bk) {
   if (kind === 'mix') { const b = baseDays; const p = cat === 'only' ? 0.3 + 0.25 * rnd(cat, d, bk) : 0.04 + 0.3 * rnd(cat, d, bk, base); return { a: Math.round(b * p), b }; }
   if (kind === 'fu') { const n = Math.round(baseDays * 0.8); const steps = { d7: .3, d14: .5, d30: .7 }; const p = cat === 'miss' ? 0.15 + 0.25 * rnd('m', d, bk, fu) : steps[cat] * (0.8 + 0.4 * rnd(cat, d, bk, fu)); return { a: Math.round(n * Math.min(p, 0.98)), b: n }; }
   if (kind === 'times') { const n = Math.round(baseDays * 0.7); const p = [0.45, 0.25, 0.14, 0.16][cat] * (0.8 + 0.4 * rnd('t', cat, d, fu)); return { a: Math.round(n * p), b: n, unit: '명' }; }
-  if (kind === 'new') { const n = Math.round(v * (cat === 'all' ? 0.12 : 0.035 + 0.03 * rnd('nn', cat)) * (win === 7 ? 1.05 : win === 14 ? 1 : 0.92)); const p = (cat === 'all' ? 0.3 : cat === 'g:주사' ? 0.16 + 0.08 * rnd('np', cat, d) : 0.2 + 0.35 * rnd('np', cat, d)) * (win === 7 ? 0.55 : win === 14 ? 0.8 : 1) * (0.85 + 0.3 * rnd('nr', cat, d, bk, win)); return { a: Math.round(n * p), b: n, unit: `/${num(n)}명` }; }
+  if (kind === 'new') { const n = Math.round(v * (cat === 'all' ? 0.12 : 0.035 + 0.03 * rnd('nn', cat)) * (win === 7 ? 1.05 : win === 14 ? 1 : 0.92)); const p = (cat === 'all' ? 0.3 : cat.includes('주사') ? 0.16 + 0.08 * rnd('np', cat, d) : 0.2 + 0.35 * rnd('np', cat, d)) * (win === 7 ? 0.55 : win === 14 ? 0.8 : 1) * (0.85 + 0.3 * rnd('nr', cat, d, bk, win)); return { a: Math.round(n * p), b: n, unit: `/${num(n)}명` }; }
   if (kind === 'cmp') { const b = Math.round(v); return { a: Math.round(b * (0.05 + 0.3 * rnd('c', cat, d, bk))), b }; }
   if (kind === 'code') { const b = Math.round(v); return { a: Math.round(b * (0.02 + 0.18 * rnd('k', cat, d, bk))), b }; }
 }
@@ -314,55 +311,74 @@ function cmpPart() {
 }
 
 const CATALOG = [
-  { c: 'INJA', name: '주사약 A' }, { c: 'INJB', name: '주사약 B' }, { c: 'IVF1', name: '수액 A' }, { c: 'IVF2', name: '수액 B' }, { c: 'A15', name: '주사약 C' }, { c: 'MT20', name: '도수치료 20분' },
+  { c: 'INJA', name: '주사약 A' }, { c: 'INJB', name: '주사약 B' }, { c: 'A15', name: '주사약 C' }, { c: 'IVF1', name: '수액 A' }, { c: 'IVF2', name: '수액 B' }, { c: 'MT20', name: '도수치료 20분' }, { c: 'MT30', name: '도수치료 30분' },
 ];
+// 병원이 정한 줄(이 병원 계정에 저장). 코드 하나 = 그 코드만, 여럿 = 묶은 줄(그중 하나라도)
+const lines = {
+  new: [{ name: '주사', codes: ['INJA', 'INJB', 'A15'] }, { name: 'MT20', codes: ['MT20'] }],
+  dose: [{ name: 'INJA', codes: ['INJA'] }, { name: 'INJB', codes: ['INJB'] }, { name: '수액', codes: ['IVF1', 'IVF2'] }],
+};
+const draft = { new: { codes: [], name: '', find: '' }, dose: { codes: [], name: '', find: '' } };
+const nameOf = (c) => CATALOG.find((x) => x.c === c)?.name ?? '';
+const lineSub = (l) => (l.codes.length === 1 ? nameOf(l.codes[0]) : `묶음 · ${l.codes.join('·')}`);
+const lineOf = (kind, cat) => lines[kind].find((l) => 'L:' + l.name === cat);
+
+// 줄 만들기: 코드를 찾아 고르고 [한 줄로 묶어 더하기] 또는 [하나씩 더하기]
+function lineEditor(kind) {
+  const d = draft[kind];
+  const f = d.find.toLowerCase();
+  const hits = f === '' ? [] : CATALOG.filter((x) => !d.codes.includes(x.c) && (x.c.toLowerCase().includes(f) || x.name.includes(d.find))).slice(0, 6);
+  return `<div class="tools" style="margin-top:8px">
+    <div class="trow"><span class="tl">줄 만들기</span>
+      <label>코드 찾기 <input class="find" id="f-${kind}" value="${d.find}" placeholder="코드나 이름"></label>
+      ${hits.map((x) => `<button type="button" class="tbtn" data-add="${kind}|${x.c}">+ ${x.c} ${x.name}</button>`).join('')}</div>
+    ${d.codes.length ? `<div class="trow"><span class="tl">고른 코드</span>${d.codes.map((c) => `<button type="button" class="chip" data-drop="${kind}|${c}" aria-label="${c} 빼기">${c} ×</button>`).join('')}
+      ${d.codes.length > 1 ? `<label>묶은 줄 이름 <input class="find" style="width:130px" id="n-${kind}" value="${d.name}" placeholder="예: 주사"></label>
+      <button type="button" class="chip" data-bundle="${kind}">한 줄로 묶어 더하기</button>
+      <button type="button" class="chip" data-each="${kind}">하나씩 더하기</button>` : `<button type="button" class="chip" data-each="${kind}">줄로 더하기</button>`}</div>` : ''}
+    <div class="trow"><span class="tl">지금 줄</span>${lines[kind].length ? lines[kind].map((l, i) => `<span class="chip" style="cursor:default">${l.name}${l.codes.length > 1 ? ` <span style="color:var(--muted)">${l.codes.join('·')}</span>` : ''}<button type="button" class="tbtn" data-rm="${kind}|${i}" aria-label="${l.name} 빼기">빼기</button></span>`).join('') : '<span>아직 없어요. 위에서 코드를 찾아 더해 주세요.</span>'}</div>
+  </div>`;
+}
+
 function newPart() {
-  const ITEMS = [...GROUPS.map((g) => ({ c: 'g:' + g, show: g, name: '묶음' })), ...CATALOG.map((x) => ({ c: x.c, show: x.c, name: x.name }))];
-  const chosen = newPicks.map((c) => ITEMS.find((x) => x.c === c)).filter(Boolean);
-  const f = newFind.toLowerCase();
-  const hits = f === '' ? [] : ITEMS.filter((x) => !newPicks.includes(x.c) && (x.show.toLowerCase().includes(f) || x.name.includes(newFind))).slice(0, 6);
-  const label = (c) => { if (c === 'all') return '모든 신환'; const x = ITEMS.find((i) => i.c === c); return `${x.show} 받은 신환<small>${x.name}</small>`; };
+  const cats = ['all', ...lines.new.map((l) => 'L:' + l.name)];
+  const label = (c) => { if (c === 'all') return '모든 신환'; const l = lineOf('new', c); return `${l.name} 받은 신환<small>${lineSub(l)}</small>`; };
   return `<div class="part">
     <div class="ph"><h4>신환 재방문<span class="sub">처음 온 환자가 온 다음 날부터 그 날수 안에 다시 온 비율</span></h4>
       <span class="ctl">날수 <span class="seg" role="group" aria-label="며칠 안">${[7, 14, 30].map((w) => `<button type="button" data-win="${w}" aria-pressed="${win === w}">${w}일 안</button>`).join('')}</span></span></div>
-    <div class="ctl" style="margin-top:8px"><label>처방 받은 신환 더하기 <input class="find" id="find2" value="${newFind}" placeholder="묶음·코드·이름"></label>
-      ${hits.map((x) => `<button type="button" class="tbtn" data-npick="${x.c}">+ ${x.show} ${x.name}</button>`).join('')}
-      ${chosen.map((x) => `<button type="button" class="tbtn" data-nunpick="${x.c}">${x.show} 빼기</button>`).join('')}</div>
-    ${chart('new', ['all', ...chosen.map((x) => x.c)], label)}
-    <p class="note">신환은 우리 병원에 처음 온 환자이고, 원장님은 그 첫날의 원장님이에요. '주사 받은 신환'처럼 묶음을 고르면 첫날 그 묶음 처방 중 하나라도 받은 신환, 처방 코드를 고르면 첫날 그 처방을 받은 신환이에요. 그냥 신환과 견주면 그 처방 뒤에 덜 오는지 보여요. 다시 온 것은 무슨 진료로든 다시 접수한 날이에요. 온 뒤 ${win}일이 다 지난 신환만 세요(12/36명 = 다시 온 신환/센 신환). 고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. ${byNote()}</p>
+    ${lineEditor('new')}
+    ${chart('new', cats, label)}
+    <p class="note">신환은 우리 병원에 처음 온 환자이고, 원장님은 그 첫날의 원장님이에요. 코드 하나인 줄은 첫날 그 코드를 받은 신환, 묶은 줄은 첫날 그 코드 중 하나라도 받은 신환이에요. '모든 신환'과 견주면 그 처방 뒤에 덜 오는지 보여요. 다시 온 것은 무슨 진료로든 다시 접수한 날이에요. 온 뒤 ${win}일이 다 지난 신환만 세요(12/36명 = 다시 온 신환/센 신환). 만든 줄은 이 병원 계정에 저장돼 다음에도 그대로예요. ${byNote()}</p>
   </div>`;
 }
 
 function dosePart() {
   const nodose = st === 'nodose';
   const ds = shownDocs();
-  const chosen = picks.map((c) => CATALOG.find((x) => x.c === c)).filter(Boolean);
-  const hits = find === '' ? [] : CATALOG.filter((x) => !picks.includes(x.c) && (x.c.toLowerCase().includes(find.toLowerCase()) || x.name.includes(find))).slice(0, 6);
-  const amount = (x, d, bk) => { const n = Math.round(visits(d) * share(bk) * (0.03 + 0.2 * rnd('dn', x.c, d, bk))); return { n, q: Math.round(n * (1 + 2 * rnd('dq', x.c, d)) * 10) / 10 }; };
+  const ls = lines.dose;
+  const amount = (l, d, bk) => { const n = Math.round(visits(d) * share(bk) * (0.03 + 0.2 * rnd('dn', l.name, d, bk)) * l.codes.length); return { n, q: Math.round(n * (1 + 2 * rnd('dq', l.name, d)) * 10) / 10 }; };
   let body;
-  if (chosen.length === 0) body = '<p class="empty">총투여량을 볼 처방을 찾아 더해 주세요.</p>';
+  if (ls.length === 0) body = '';
   else if (nodose) body = '<p class="empty"><b>도우미를 올리면 총투여량이 보여요</b></p><p class="note">지금 도우미는 처방 양을 보내지 않아요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>';
-  else if (by !== 'sum') body = chosen.map((x) => {
-    const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => amount(x, d, bk)) }));
+  else if (by !== 'sum') body = ls.map((l) => {
+    const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => amount(l, d, bk)) }));
     const lvl = levelOf(rows.flatMap((r) => r.cells.map((c) => c.q)));
-    return `<div class="hblock"><h5>${x.c}<small>${x.name}</small></h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(c.q)}">${qty(c.q)}<small>${num(c.n)}건</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+    return `<div class="hblock"><h5>${l.name}<small>${lineSub(l)}</small></h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(c.q)}">${qty(c.q)}<small>${num(c.n)}건</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
   }).join('');
-  else body = `<div class="gbars">${chosen.map((x) => {
-    const vs = ds.map((d) => ({ d, ...amount(x, d, null) }));
+  else body = `<div class="gbars">${ls.map((l) => {
+    const vs = ds.map((d) => ({ d, ...amount(l, d, null) }));
     const max = Math.max(...vs.map((v) => v.q));
-    return `<div class="grow"><span class="lb">${x.c}<small>${x.name}</small></span><div class="bars">${vs.map((v) => {
+    return `<div class="grow"><span class="lb">${l.name}<small>${lineSub(l)}</small></span><div class="bars">${vs.map((v) => {
       const w = max === 0 ? 0 : Math.round((v.q / max) * 10000) / 100;
       const per = v.n === 0 ? '–' : qty(Math.floor((v.q * 100) / v.n) / 100);
       return `<div class="b"><span class="who">${v.d}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${w}%;background:${colorOf(v.d)}"></span></span><span class="v"><b>${qty(v.q)}</b> · ${num(v.n)}건 · 1건당 ${per}</span></div>`;
-    }).join('')}</div><span class="diff"><button type="button" class="tbtn" data-unpick="${x.c}" aria-label="${x.c} 빼기">빼기</button></span></div>`;
+    }).join('')}</div><span class="diff"></span></div>`;
   }).join('')}</div>`;
   return `<div class="part">
     <div class="ph"><h4>총투여량<span class="sub">고른 처방 · 투여량 × 일수의 합</span></h4></div>
-    <div class="ctl" style="margin-top:8px"><label>총투여량 볼 처방 찾기 <input class="find" id="find" value="${find}" placeholder="코드나 이름"></label>
-      ${hits.map((x) => `<button type="button" class="tbtn" data-pick="${x.c}">+ ${x.c} ${x.name}</button>`).join('')}
-      ${by !== 'sum' ? chosen.map((x) => `<button type="button" class="tbtn" data-unpick="${x.c}">${x.c} 빼기</button>`).join('') : ''}</div>
+    ${lineEditor('dose')}
     ${body}
-    <p class="note">고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. 처방마다 단위가 달라 처방끼리는 더하지 않고, 막대는 처방마다 가장 큰 원장님을 끝으로 그려요. ${byNote()}</p>
+    <p class="note">만든 줄은 이 병원 계정에 저장돼 다음에도 그대로예요. 묶은 줄은 그 코드들의 양을 그대로 더하니 단위가 같은 처방끼리 묶어 주세요. 줄끼리는 더하지 않고, 막대는 줄마다 가장 큰 원장님을 끝으로 그려요. ${byNote()}</p>
   </div>`;
 }
 
@@ -386,12 +402,16 @@ function render() {
   $('[data-fu]', (b) => { fu = b.dataset.fu; render(); });
   $('[data-cmp]', (b) => { const g = b.dataset.cmp; openCmp.has(g) ? openCmp.delete(g) : openCmp.add(g); render(); });
   $('[data-win]', (b) => { win = Number(b.dataset.win); render(); });
-  $('[data-npick]', (b) => { newPicks = [...newPicks, b.dataset.npick]; newFind = ''; render(); });
-  $('[data-nunpick]', (b) => { newPicks = newPicks.filter((c) => c !== b.dataset.nunpick); render(); });
-  const f2 = document.getElementById('find2'); if (f2) f2.addEventListener('input', (e) => { newFind = e.target.value; render(); const n = document.getElementById('find2'); n.focus(); n.setSelectionRange(newFind.length, newFind.length); });
-  $('[data-pick]', (b) => { picks = [...picks, b.dataset.pick]; find = ''; render(); });
-  $('[data-unpick]', (b) => { picks = picks.filter((c) => c !== b.dataset.unpick); render(); });
-  const fi = document.getElementById('find'); if (fi) fi.addEventListener('input', (e) => { find = e.target.value; render(); const n = document.getElementById('find'); n.focus(); n.setSelectionRange(find.length, find.length); });
+  const kv = (v) => v.split('|');
+  $('[data-add]', (b) => { const [k, c] = kv(b.dataset.add); draft[k].codes.push(c); draft[k].find = ''; render(); });
+  $('[data-drop]', (b) => { const [k, c] = kv(b.dataset.drop); draft[k].codes = draft[k].codes.filter((x) => x !== c); render(); });
+  $('[data-bundle]', (b) => { const k = b.dataset.bundle; const d = draft[k]; lines[k].push({ name: d.name.trim() || d.codes.join('·'), codes: [...d.codes] }); draft[k] = { codes: [], name: '', find: '' }; render(); });
+  $('[data-each]', (b) => { const k = b.dataset.each; draft[k].codes.forEach((c) => lines[k].push({ name: c, codes: [c] })); draft[k] = { codes: [], name: '', find: '' }; render(); });
+  $('[data-rm]', (b) => { const [k, i] = kv(b.dataset.rm); lines[k].splice(Number(i), 1); render(); });
+  for (const k of ['new', 'dose']) {
+    const fi = document.getElementById('f-' + k); if (fi) fi.addEventListener('input', (e) => { draft[k].find = e.target.value; render(); const n = document.getElementById('f-' + k); n.focus(); n.setSelectionRange(draft[k].find.length, draft[k].find.length); });
+    const ni = document.getElementById('n-' + k); if (ni) ni.addEventListener('input', (e) => { draft[k].name = e.target.value; });
+  }
 }
 
 document.querySelectorAll('[data-st]').forEach((b) => {
