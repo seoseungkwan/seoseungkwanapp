@@ -2,7 +2,7 @@
 
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 시험 숫자·이름은 모두 지어낸 값(원장 A · 원장 B)이다. SQL·도우미·확장 변경 없음.
-> 할 순서(일꾼 병렬): **Phase 1**(TASK-1 ~ 5, 서로 다른 새 파일 · 서로 import 없음) → **Phase 2**(TASK-6 ~ 11, Phase 1 부품을 쓰는 칸 파일, 서로 파일이 겹치지 않음) → **Phase 3**(TASK-12, 화면 잇기 하나) → 전체 검사·검토 한 번.
+> 할 순서(일꾼 병렬): **Phase 1**(TASK-1 ~ 5, 서로 다른 새 파일 · 서로 import 없음) → **Phase 2**(TASK-6 ~ 11, Phase 1 부품을 쓰는 칸 파일, 서로 파일이 겹치지 않음) → **Phase 3**(TASK-12, 화면 잇기 하나) → 전체 검사·검토 한 번 → **Phase 4**(TASK-13, 화면 사진에서 찾은 글 두 줄).
 > 같은 Phase 안 TASK끼리는 Files가 겹치지 않는다. Phase 3은 Phase 1의 `SourcePicker.tsx` 정리를 함께 한다(Phase 1·2는 그 파일을 건드리지 않는다). `<StatsSections>`를 바로 그리는 `PeriodSummary.test.tsx`(TASK-10) · `ReportSection.test.tsx`(TASK-11)는 Phase 3의 TASK-12도 고친다(다른 Phase라 겹치지 않음).
 
 ## Phase 1

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-tabs",
-  "approved_at": "2026-12-02T13:37:27Z",
+  "approved_at": "2026-12-02T13:51:18Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "9da40938de6e9be72a063efd597222c5ff8998eb651b126b87487799246a357d",
+  "spec_sha256": "922f1fb942883886ba2cadfb853fc53f04209c954536bca2952fedd40b78ebb2",
   "scope": [
     "e2e/fu-rate-privacy.spec.ts",
     "e2e/rx-picker-privacy.spec.ts",
