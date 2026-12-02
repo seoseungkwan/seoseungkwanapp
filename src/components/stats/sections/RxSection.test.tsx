@@ -7,7 +7,7 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, PatientMix } from '@/types/stats'
 import { DropoffSection } from './DropoffSection'
 import { Section, SectionAnchor, StatsCard, TOC_SCROLL } from './parts'
-import { RxSection, useTabDesc, type RxTab } from './RxSection'
+import { InnerPickContext, RxSection, useTabDesc, type RxTab } from './RxSection'
 
 // 처방 탭 칸 (stats-pc-ux TASK-1, design.md 'sections/RxSection.tsx', 시안 notes.md §4). 탭 안 칸은 시험 안의 작은 가짜 칸이다(이름·글은 지어낸 값)
 
@@ -488,11 +488,128 @@ describe('AC-6103.2·AC-6103.5: 처방 칸 탭 `몇 번까지 받나`', () => {
     expect(head().textContent).toBe('처방가짜 카드 설명')
   })
 
-  it('AC-6103.5: 비트에서 불러오지 않은 기기면 그 탭은 `비트에서 불러오면 볼 수 있어요`뿐이고 숫자가 없다', () => {
+  it('AC-6103.5·AC-9104.3: 비트에서 불러오지 않은 기기면 그 탭은 빈 자리 상자(`비트 PC에서 불러오면 보여요`)뿐이고 옛 한 줄·숫자가 없다', () => {
     draw(withDropoff(null))
     fireEvent.click(tabNamed(DROP_TAB))
     const panel = panelOf(tabNamed(DROP_TAB))
-    expect(within(panel).getByText('비트에서 불러오면 볼 수 있어요')).toBeTruthy()
+    const box = panel.querySelector('[data-bit-empty]')!
+    expect(box).not.toBeNull()
+    expect(within(box as HTMLElement).getByText('비트 PC에서 불러오면 보여요')).toBeTruthy()
+    expect(within(box as HTMLElement).getByText('진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.')).toBeTruthy()
+    expect(within(panel).queryByText('비트에서 불러오면 볼 수 있어요')).toBeNull()
     expect(panel.textContent).not.toMatch(/\d/)
+  })
+})
+
+// ── stats-tabs: 카드 안 탭 점(REQ-9108 AC-9108.3) · 밖에서 카드 안 탭 고르기(InnerPickContext, AC-9107.2, design.md §6) ─────────────────
+describe('AC-9108.3: 카드 안 탭 이름 점', () => {
+  const DOT_TEXT = '비트에서 불러오면 보이는 칸이 있어요'
+  const DOT_TABS: RxTab[] = [
+    { name: '묶음별 추세', panel: <CounterTab name="첫째" /> },
+    { name: '처방별 신환·재진', panel: <CounterTab name="둘째" />, dot: true },
+    { name: '처방 골라 보기', panel: <CounterTab name="셋째" />, dot: false },
+    { name: '몇 번까지 받나', panel: <CounterTab name="넷째" />, dot: true },
+  ]
+  const dotOf = (tab: HTMLElement) => tab.querySelector('[aria-hidden="true"]')
+  const srOf = (tab: HTMLElement) => tab.querySelector('.sr-only')
+
+  it('AC-9108.3: dot을 준 탭만 이름 뒤에 작은 주황 점(aria-hidden · 7px · 동그라미)과 숨은 글 `, 비트에서 불러오면 보이는 칸이 있어요`가 있다', () => {
+    draw(DOT_TABS)
+    for (const name of ['처방별 신환·재진', '몇 번까지 받나']) {
+      const tab = screen.getByRole('tab', { name: `${name}, ${DOT_TEXT}` })
+      const dot = dotOf(tab)!
+      expect(dot).not.toBeNull()
+      expect(dot.textContent).toBe('')
+      expect(classesOf(dot)).toEqual(expect.arrayContaining(['size-1.75', 'shrink-0', 'rounded-full', 'bg-warning']))
+      const sr = srOf(tab)!
+      expect(sr.textContent).toBe(`, ${DOT_TEXT}`)
+      // 이름 → 점 → 숨은 글 차례
+      const name0 = within(tab).getByText(name)
+      expect(name0.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(dot.compareDocumentPosition(sr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    for (const name of ['묶음별 추세', '처방 골라 보기']) {
+      const tab = screen.getByRole('tab', { name })
+      expect(dotOf(tab)).toBeNull()
+      expect(srOf(tab)).toBeNull()
+    }
+  })
+
+  it('AC-9108.3: 고른 탭이어도 점·숨은 글은 그대로(카드 안 탭은 밝은 바탕이라 같은 주황)이고 탭 차례·고르기·패널은 지금 그대로다', () => {
+    draw(DOT_TABS)
+    const tab = screen.getByRole('tab', { name: `처방별 신환·재진, ${DOT_TEXT}` })
+    fireEvent.click(tab)
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    expect(classesOf(dotOf(tab)!)).toContain('bg-warning')
+    expect(srOf(tab)!.textContent).toBe(`, ${DOT_TEXT}`)
+    expect(tabs().map((t) => panelOf(t).hidden)).toEqual([true, false, true, true])
+    expect(within(screen.getByRole('tabpanel')).getByText('둘째 내용')).toBeTruthy()
+  })
+
+  it('AC-9108.3: dot을 주지 않으면(매출 칸 · 불러온 뒤) 점·숨은 글이 하나도 없다', () => {
+    const { container } = draw()
+    expect(container.querySelectorAll('[role="tab"] [aria-hidden="true"]')).toHaveLength(0)
+    expect(container.querySelectorAll('.sr-only')).toHaveLength(0)
+    expect(container.textContent).not.toContain(DOT_TEXT)
+  })
+})
+
+describe('AC-9107.2: 밖에서 카드 안 탭 고르기(InnerPickContext)', () => {
+  type Pick = { name: string; seq: number } | null
+  const picked = (pick: Pick, list: readonly RxTab[] = TABS) => (
+    <InnerPickContext.Provider value={pick}>
+      <RxSection tabs={list} />
+    </InnerPickContext.Provider>
+  )
+  const selected = () => tabs().map((t) => t.getAttribute('aria-selected'))
+
+  it('AC-9107.2: seq가 바뀌면 이름이 같은 탭이 골라지고 그 패널만 보인다. 초점은 탭으로 옮기지 않는다', () => {
+    const { rerender } = render(picked(null))
+    expect(selected()).toEqual(['true', 'false', 'false'])
+    rerender(picked({ name: '처방 골라 보기', seq: 1 }))
+    expect(selected()).toEqual(['false', 'false', 'true'])
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, -1, 0])
+    expect(tabs().map((t) => panelOf(t).hidden)).toEqual([true, true, false])
+    expect(tabs()).not.toContain(document.activeElement)
+  })
+
+  it('AC-9107.2: 같은 seq로 다시 그려도 그대로라 그 뒤 사용자가 고른 탭이 남고, seq가 다시 바뀌면 또 그 이름 탭을 고른다', () => {
+    const { rerender } = render(picked(null))
+    rerender(picked({ name: '처방별 신환·재진', seq: 1 }))
+    fireEvent.click(tabNamed('묶음별 추세'))
+    rerender(picked({ name: '처방별 신환·재진', seq: 1 }))
+    expect(selected()).toEqual(['true', 'false', 'false'])
+    rerender(picked({ name: '처방별 신환·재진', seq: 2 }))
+    expect(selected()).toEqual(['false', 'true', 'false'])
+  })
+
+  it('AC-9107.2: 이 칸에 없는 이름이면 seq가 바뀌어도 고른 탭이 그대로다(다른 카드 안 탭 이름)', () => {
+    const { rerender } = render(picked(null))
+    fireEvent.click(tabNamed('처방별 신환·재진'))
+    rerender(picked({ name: '건당 진료비', seq: 1 }))
+    expect(selected()).toEqual(['false', 'true', 'false'])
+  })
+
+  it('AC-9107.2·AC-9101.4: 처음 그릴 때 이미 있던 값으로는 고르지 않는다(카드 안 탭은 처음에 첫 탭)', () => {
+    render(picked({ name: '처방 골라 보기', seq: 3 }))
+    expect(selected()).toEqual(['true', 'false', 'false'])
+  })
+
+  it('AC-9107.2: 밖에서 골라도 칸 안 상태(센 수)는 남고, 점 있는 탭도 이름으로 고른다', () => {
+    const list: RxTab[] = [TABS[0]!, { ...TABS[1]!, dot: true }, TABS[2]!]
+    const { rerender } = render(picked(null, list))
+    fireEvent.click(screen.getByRole('button', { name: '첫째 하나 더' }))
+    rerender(picked({ name: '처방별 신환·재진', seq: 1 }, list))
+    expect(selected()).toEqual(['false', 'true', 'false'])
+    rerender(picked({ name: '묶음별 추세', seq: 2 }, list))
+    expect(selected()).toEqual(['true', 'false', 'false'])
+    expect(screen.getByText('첫째 센 수 1')).toBeTruthy()
+  })
+
+  it('AC-9107.2: 문맥이 없으면 지금 그대로다(처음 첫 탭, 누름으로만 바뀜)', () => {
+    draw()
+    expect(selected()).toEqual(['true', 'false', 'false'])
+    fireEvent.click(tabNamed('처방 골라 보기'))
+    expect(selected()).toEqual(['false', 'false', 'true'])
   })
 })

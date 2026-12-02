@@ -6,6 +6,7 @@ import { InlineBar } from '@/components/charts/InlineBar'
 import { ds } from '@/components/ui/classes'
 import { formatRxVisitSplit } from '@/lib/analytics/rxVisitSplit'
 import type { RxSplitLine, RxSplitView } from '@/types/stats'
+import { BitEmpty } from './BitEmpty'
 import { CopyButton } from './CopyButton'
 import { EmptyNote, Note, Section } from './parts'
 import { useTabDesc } from './RxSection'
@@ -14,13 +15,15 @@ import { useTabDesc } from './RxSection'
 // [표 복사]는 병원 이름을 넣은 formatRxVisitSplit 글이다. view.text는 쓰지 않는다(Worker에는 병원 이름이 가지 않아 첫 줄이 빈 줄이다, AC-505.7)
 // first90 AC-4413.3: 묶음별 추세와 같은 가로 막대 순위 줄이다(처방 · 막대 · 합계 · 신환 · 재진). 숫자·10개 접기·[표 복사]는 그대로이고,
 // 화면 읽기에는 지금처럼 표(role=table, 이름 '처방별 신환·재진 (명)')로 읽힌다. 막대 폭 = 합계 ÷ 가장 큰 합계(접은 줄 포함), 기간을 바꾸면 움직인다(AC-4417.2)
+// stats-tabs AC-9104.2·9104.3: 이 기기에서 안 불러옴(null) · 이 기간 없음(none)은 빈 자리 상자(BitEmpty)다. 단추는 통계 화면이 문맥으로 줄 때만.
+// 글은 이 파일 상수다(bitState 글을 빌리지 않는다, design.md §6)
 
 const TITLE = '처방별 신환·재진'
 const DESC = '처방마다 서로 다른 환자 수'
 const BIT_ONLY = '비트 PC에서 불러오면 보여요'
 const BIT_REASON = '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
 const NOT_LOADED = '이 기간은 아직 불러오지 않았어요'
-const NOT_LOADED_HOW = '이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.'
+const NOT_LOADED_HOW = '[이 기간 불러오기]를 누르면 보여요.'
 const NO_LINES = '이 기간에 불러온 진료 줄이 없어요.'
 const SHOWN = 10
 
@@ -85,14 +88,14 @@ export function RxSplitSection({ view, hospitalName, saved, name = null, classNa
     return (
       <Section title={TITLE} desc={saved ? head : undefined} className={className}>
         {saved && lead}
-        <EmptyNote title={BIT_ONLY}>{BIT_REASON}</EmptyNote>
+        <BitEmpty title={BIT_ONLY} text={BIT_REASON} />
       </Section>
     )
   }
   if (view.kind === 'none') {
     return (
       <Section title={TITLE} className={className}>
-        <EmptyNote title={NOT_LOADED}>{NOT_LOADED_HOW}</EmptyNote>
+        <BitEmpty title={NOT_LOADED} text={NOT_LOADED_HOW} />
       </Section>
     )
   }

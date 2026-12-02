@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, DropoffLine, PatientMix, VisitHours } from '@/types/stats'
+import { BitLoadContext } from './BitEmpty'
 import { DropoffSection } from './DropoffSection'
 import type { BitSectionsShown } from './PatientMixSection'
 
@@ -63,23 +64,70 @@ const funnelRows = () => within(funnel()).getAllByRole('listitem')
 const cells = () => [...section().querySelectorAll('[data-kpi]')].map((cell) => cell.textContent)
 
 describe('AC-6103.5: 비트에서 불러오지 않은 기기 · 셀 환자가 없을 때', () => {
-  it.each<[string, BitSectionsShown]>([
-    ['불러오지 않음(null)', null],
-    ['고른 기간을 불러오지 않음(none)', { kind: 'none' }],
-    ['옛 도우미(old-helper)', { kind: 'old-helper' }],
-  ])('AC-6103.5: %s이면 `비트에서 불러오면 볼 수 있어요`만 보이고 숫자가 없다', (_name, view) => {
+  // stats-tabs AC-9104.2·9104.3: 옛 한 줄 `비트에서 불러오면 볼 수 있어요` 대신 빈 자리 상자. 글은 requirements.md 그대로
+  const BOXES: [string, BitSectionsShown, string, string, boolean][] = [
+    ['불러오지 않음(null) = (가)', null, '비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.', true],
+    ['고른 기간을 불러오지 않음(none) = (나)', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.', true],
+    [
+      '옛 도우미(old-helper) = (다)',
+      { kind: 'old-helper' },
+      '도우미를 업데이트하면 보여요',
+      '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
+      false,
+    ],
+  ]
+  const boxOf = () => section().querySelector<HTMLElement>('[data-bit-empty]')
+
+  it.each(BOXES)('AC-6103.5·AC-9104.3·AC-9104.2: %s이면 빈 자리 상자에 그 제목·설명이고 옛 한 줄·숫자·묶음 고르기가 없다', (_name, view, title, text) => {
     draw(view)
-    expect(within(section()).getByText(NOT_HERE)).toBeTruthy()
+    const box = boxOf()!
+    expect(box).not.toBeNull()
+    expect([...box.querySelectorAll('p')].map((p) => p.textContent)).toEqual([title, text])
+    expect(screen.queryByText(NOT_HERE)).toBeNull()
     expect(section().textContent).not.toMatch(/\d/)
     expect(screen.queryByRole('group', { name: '치료 묶음' })).toBeNull()
     expect(screen.queryByText(NOBODY)).toBeNull()
   })
 
-  it('AC-6103.5: 답을 기다리는 동안은 안내·숫자 없이 제목·설명만이다', () => {
+  it.each(BOXES)('AC-9104.3·AC-9104.2: %s · 불러올 수 있는 기기(문맥 있음)면 (가)·(나)만 [이 기간 불러오기]가 onLoad를 부르고 (다)는 단추가 없다', (_name, view, _title, _text, hasButton) => {
+    const onLoad = vi.fn()
+    render(
+      <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+        <DropoffSection view={view} groups={GROUPS} />
+      </BitLoadContext.Provider>,
+    )
+    const button = within(boxOf()!).queryByRole('button', { name: '이 기간 불러오기' })
+    if (!hasButton) {
+      expect(button).toBeNull()
+      expect(within(section()).queryAllByRole('button')).toEqual([])
+      return
+    }
+    fireEvent.click(button!)
+    expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9104.3: 불러올 수 없는 기기(문맥 없음)면 (가)·(나) 상자에도 단추가 없다', () => {
+    draw(null)
+    expect(within(section()).queryAllByRole('button')).toEqual([])
+    cleanup()
+    draw({ kind: 'none' })
+    expect(within(section()).queryAllByRole('button')).toEqual([])
+  })
+
+  it('AC-6103.5: 답을 기다리는 동안은 안내·상자·숫자 없이 제목·설명만이다', () => {
     draw('waiting')
     expect(screen.queryByText(NOT_HERE)).toBeNull()
     expect(screen.queryByText(NOBODY)).toBeNull()
+    expect(boxOf()).toBeNull()
     expect(section().textContent).not.toMatch(/\d/)
+  })
+
+  it('AC-9104.3: 보는 중 저장 합계(saved)를 주면 비트 답이 없어도(null) 상자 없이 지금 숫자다', () => {
+    const { group, n, atLeast, ten, once, drop } = MANUAL
+    render(<DropoffSection view={null} groups={GROUPS} saved={[{ group, n, atLeast, ten, once, drop, average: null }]} />)
+    expect(boxOf()).toBeNull()
+    expect(chips().map((b) => b.textContent)).toEqual(['도수'])
+    expect(cells()).toEqual(['29%1회만 받고 끝난 환자 (214명 중 62명)', '–한 사람이 받은 횟수 평균', '1회 → 2회가장 많이 빠지는 곳'])
   })
 
   it.each<[string, DropoffLine[] | undefined, readonly StatsRxGroup[]]>([
