@@ -283,6 +283,38 @@ describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
   })
 })
 
+// stats-tabs AC-9109.4: 다른 의원 보는 중에도 늘 자리를 지키는 세 카드는 AC-9109.1 ~ 9109.3 규칙 그대로다(글은 requirements.md 그대로).
+// 넓은 하루(오늘 12달 전 같은 날 ~ 어제) 읽기는 SAVED에 그 범위가 없어 저장된 날이 없는 빈 줄이다
+describe('통계: 보는 중 늘 자리를 지키는 카드 (AC-9109.4)', () => {
+  const ALERTS = '평소와 다른 것'
+  const NO_WEEK = '이번 주는 아직 견줄 수 있는 날이 없어요.'
+  const ALERT_NOTE = '이번 주(월~어제)를 지난 4주의 같은 요일과 견줘요. 15% 넘게 달라지고 평소 수가 10 이상일 때만 보여요.'
+  const HOLIDAY = '휴일에 따라'
+  const NO_HOLIDAY = '최근 12달에 저장된 진료한 날이 없어서 견줄 수 없어요.'
+  const MONTHLY = '월간 보고서'
+  const NO_MONTHS = '최근 12달에 저장된 달이 없어서 만들 보고서가 없어요.'
+
+  it('AC-9109.4·AC-9109.1·AC-9109.2·AC-9109.3: 넓은 하루에 저장된 날이 없어도 요약 첫 카드 "평소와 다른 것"(까닭 한 줄 + 세는 법) · 진료 운영 "휴일에 따라" · 보고 "월간 보고서"(달 고르기·[인쇄] 없음)가 자리를 지키고 까닭 한 줄이다', async () => {
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    // 요약 탭(처음 고른 탭)의 첫 카드
+    const first = document.getElementById('stats-panel-summary')!.querySelector('section')!
+    expect(first.id).toBe('stats-summary')
+    await waitFor(() => expect(first.textContent).toBe(`${ALERTS}${NO_WEEK}${ALERT_NOTE}`))
+    expect(within(first).queryByRole('list')).toBeNull()
+    const holiday = within(card('stats-ops')).getByRole('region', { name: HOLIDAY })
+    expect(holiday.textContent).toBe(`${HOLIDAY}${NO_HOLIDAY}`)
+    expect(within(holiday).queryByRole('table')).toBeNull()
+    const monthly = within(card('stats-report')).getByRole('region', { name: MONTHLY })
+    expect(monthly.textContent).toBe(`${MONTHLY}${NO_MONTHS}`)
+    expect(within(monthly).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(monthly).queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(document.querySelector('[data-print-report]')).toBeNull()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+})
+
 describe('통계: 보는 중 예약 칸 (AC-8008.2)', () => {
   it("AC-8008.2: 예약 숫자는 readAdminRows('calendar_counts', [보는 의원], 12달 첫날, 오늘)로 읽고 calendar_appts 읽기(listCalendarCounts·listCalendarSlots·listAllDay)는 부르지 않는다", async () => {
     countedChrome()

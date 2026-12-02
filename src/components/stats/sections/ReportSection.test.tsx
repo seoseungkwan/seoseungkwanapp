@@ -403,6 +403,65 @@ describe('AC-6908.5: financeUnconfirmed 벌(0.13.0 전 도우미)', () => {
   })
 })
 
+// stats-tabs REQ-9110 AC-9110.2: [비트에서 불러오기] → [이 기간 불러오기] 이름 바꾸기는 통계 화면 글만이다. 보고 글(lib/clinicReport/reportText.ts, 대시보드도 씀)은 그대로다.
+// 이 기기에서 불러올 수 있는 통계 화면(문맥 있음)에서 불러온 뒤 보이는 글 줄 · 안내 줄을 reportText 글자 그대로 손으로 적어 견준다(formatClinicReport를 답으로 쓰지 않는다)
+describe('AC-9110.2: 보고 글(reportText)은 그대로다', () => {
+  // numbers(TODAY, { financeUnconfirmed: true })의 오늘 일일보고 글(0.13.0 전 도우미가 금액을 세지 않은 벌, 금액 줄은 '–')
+  const LINES = [
+    HOSPITAL,
+    '2026년 11월 13일 금요일',
+    '',
+    '총환                  120명',
+    '신환                  20명',
+    '재진                  100명',
+    '총진료비        –',
+    '조합청구액      –',
+    '입금액 (현금)         –',
+    '       (카드)         –',
+    '       (계좌이체)     –',
+    '비급여          –',
+    '',
+    '도수                10명',
+    '씨암블락              3명',
+    '크라이오              1명',
+    '쏘노                2명',
+    '충격파               5명',
+    '',
+    '건당진료비      –',
+    '',
+    '신환 내원경로',
+    '소개                  0명',
+    '간판                  0명',
+    '인터넷                0명',
+    '기타                  0명',
+    '',
+    '고생하셨습니다 !!',
+  ]
+  const NOTES = [
+    '총환은 내원 건수 기준이며, 건당진료비는 총진료비 ÷ 총환에서 원 미만을 버립니다.',
+    '입금액은 비트 원본 수납 구분에 따라 현금·카드·계좌이체를 각각 집계하며 서로 합산하거나 재분류하지 않습니다.',
+    '신환 내원경로의 0은 요청에 따른 고정값이며 실제 유입 집계가 아닙니다.',
+    '치료 인원은 치료별 당일 환자 중복을 제외한 값입니다.',
+    '이 기간은 환불·변경수납·예치금 또는 연결 중복이 있어 지금 도우미가 금액을 세지 않았습니다(–). 도우미를 0.13.0으로 올린 뒤 [비트에서 불러오기]를 다시 하면 채워집니다.',
+  ]
+
+  it('AC-9110.2: 불러온 보고 글 줄 · 안내 줄은 reportText 글자 그대로이고, 금액을 세지 않은 벌의 안내는 reportText의 [비트에서 불러오기]를 그대로 쓴다([이 기간 불러오기]로 바꾸지 않음)', () => {
+    render(
+      <BitLoadContext.Provider value={{ onLoad: vi.fn(), busy: false, loading: false }}>
+        <ReportSection report={data({ daily: [numbers(TODAY, { financeUnconfirmed: true }), DAILY[1]!] })} hospitalName={HOSPITAL} today={TODAY} saved />
+      </BitLoadContext.Provider>,
+    )
+    expect(shownLines()).toEqual(LINES)
+    const how = screen.getByRole('button', { name: '어떻게 세나요?' })
+    fireEvent.click(how)
+    const body = document.getElementById(how.getAttribute('aria-controls')!)!
+    expect(Array.from(body.querySelectorAll('li')).map((li) => li.lastElementChild!.textContent)).toEqual(NOTES)
+    const section = screen.getByRole('heading', { level: 2, name: '원장님 보고 문장' }).closest('section')!
+    expect(section.textContent).toContain('[비트에서 불러오기]를 다시 하면 채워집니다.')
+    expect(section.textContent).not.toContain('이 기간 불러오기')
+  })
+})
+
 describe('AC-513.6: ok: false 벌', () => {
   const BAD: ClinicReportNumbers = { ok: false, period: '2026-11-12', reason: '가짜 사유 글' }
 
