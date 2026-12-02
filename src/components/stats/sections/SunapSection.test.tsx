@@ -8,12 +8,14 @@ import type { SunapDay } from '@/lib/storage/sunap'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, PatientMix } from '@/types/stats'
 import { SUNAP_TOTAL_KEYS, type DoctorBreakdown, type SunapRates, type SunapTotals } from '@/types/sunap'
+import { BitEmpty, BitLoadContext, type BitLoad } from './BitEmpty'
 import { StatsCard } from './parts'
 import type { BitSectionsShown } from './PatientMixSection'
-import { SunapSection, type SunapClosed, type SunapGroupsState } from './SunapSection'
+import { SunapDoctors, SunapSection, type SunapClosed, type SunapGroupsState } from './SunapSection'
 
 // 통계 '예약·전환' 칸 (spec sunap-ilji REQ-4906 AC-4906.2·AC-4906.3, 시안 docs/mockups/sunap-ilji/index.html ?s=stats).
-// 글은 시안 그대로이고 원장님별 표는 뺐다(design.md '시안과 다른 곳'). 숫자는 시안의 지어낸 숫자다
+// 글은 시안 그대로이고 원장님별 표는 뺐다(design.md '시안과 다른 곳'). 숫자는 시안의 지어낸 숫자다.
+// stats-tabs TASK-9: Block 전환 빈 자리 작은 상자(AC-9104.3) · 세 칸 아래 원장님별 표 대신 안내 줄(AC-9102.3) · 원장님별 탭의 원장님별 예약·전환 칸(SunapDoctors, AC-9103.3·9103.4)
 
 const TODAY = '2026-11-16'
 const ZERO = Object.fromEntries(SUNAP_TOTAL_KEYS.map((key) => [key, 0])) as SunapTotals
@@ -50,11 +52,32 @@ const BLOCK = 'Block 전환'
 const NO_CLOSED = '수납일지를 마감한 날이 없어요'
 const NO_GROUPS = '수납일지 설정에서 Block·물리치료 묶음을 고르면 보여요'
 
-type Drawn = { closed?: SunapClosed; groups?: SunapGroupsState; bit?: BitSectionsShown; worked?: readonly string[]; onReread?: () => void }
-function draw({ closed = CLOSED, groups = 'chosen', bit = ready(RATES), worked = DATES, onReread = () => undefined }: Drawn = {}) {
+type Drawn = {
+  closed?: SunapClosed
+  groups?: SunapGroupsState
+  bit?: BitSectionsShown
+  worked?: readonly string[]
+  onReread?: () => void
+  saved?: SunapRates
+  uis?: boolean
+  onDoctors?: () => void
+  load?: BitLoad // 빈 자리 단추 문맥(통계 화면이 주는 BitLoadContext). null = 이 기기에서 불러올 수 없음
+}
+function draw({ closed = CLOSED, groups = 'chosen', bit = ready(RATES), worked = DATES, onReread = () => undefined, saved, uis, onDoctors, load = null }: Drawn = {}) {
   return render(
-    <StatsCard id="stats-sunap" title="예약·전환">
-      <SunapSection closed={closed} groups={groups} bit={bit} worked={worked} onReread={onReread} />
+    <BitLoadContext.Provider value={load}>
+      <StatsCard id="stats-sunap" title="예약·전환">
+        <SunapSection closed={closed} groups={groups} bit={bit} worked={worked} onReread={onReread} saved={saved} uis={uis} onDoctors={onDoctors} />
+      </StatsCard>
+    </BitLoadContext.Provider>,
+  )
+}
+// 원장님별 탭의 카드 '원장님별' 안 원장님별 예약·전환 칸(stats-tabs AC-9103.3·9103.4)
+const DOCTORS_TITLE = '원장님별 예약·전환'
+function drawDoctors(groups: SunapGroupsState, bit: BitSectionsShown) {
+  return render(
+    <StatsCard id="stats-doctors" title="원장님별">
+      <SunapDoctors groups={groups} bit={bit} />
     </StatsCard>,
   )
 }
@@ -180,6 +203,83 @@ describe('AC-4906.3 Block 전환(비트에서 바로 · 기간 전체)', () => {
   })
 })
 
+describe('AC-9104.3 Block 전환 빈 자리(작은 상자, stats-tabs)', () => {
+  const LOAD = '이 기간 불러오기'
+  const box = () => cell(BLOCK).querySelector<HTMLElement>('[data-bit-empty]')
+  const withLoad = (onLoad: () => void = () => undefined): BitLoad => ({ onLoad, busy: false, loading: false })
+  // BitEmpty compact가 그리는 작은 상자 모양(단추가 글 아래). 칸 파일은 글과 단추 여부만 정한다
+  function compactClass() {
+    const { container, unmount } = render(<BitEmpty compact title="제목" text="설명" />, { container: document.createElement('div') })
+    const name = container.firstElementChild!.getAttribute('class')
+    unmount()
+    return name
+  }
+
+  it('AC-9104.3: 이 기기에서 안 불러옴(null) · 이 기간 없음(none)이면 Block 전환 칸 안이 작은 빈 자리 상자이고, [이 기간 불러오기]는 문맥의 onLoad를 한 번 부른다', () => {
+    const compact = compactClass()
+    const cases: [BitSectionsShown, string][] = [
+      [null, '비트 PC에서 불러오면 보여요'],
+      [{ kind: 'none' }, '이 기간은 아직 불러오지 않았어요'],
+    ]
+    for (const [bit, title] of cases) {
+      const onLoad = vi.fn()
+      const { unmount } = draw({ bit, load: withLoad(onLoad) })
+      const found = box()
+      if (found === null) throw new Error('빈 자리 상자가 없다')
+      expect(found.getAttribute('class')).toBe(compact)
+      expect(within(found).getByText(title)).toBeTruthy()
+      expect(rowsOf(BLOCK)).toEqual([])
+      fireEvent.click(within(found).getByRole('button', { name: LOAD }))
+      expect(onLoad).toHaveBeenCalledTimes(1)
+      unmount()
+    }
+  })
+
+  it('AC-9104.3: 옛 도우미 · 접수 없음(자료 없음)은 같은 작은 상자에 지금 글이고 문맥이 있어도 단추가 없다', () => {
+    const cases: [BitSectionsShown, string][] = [
+      [{ kind: 'old-helper' }, '도우미를 업데이트하면 보여요'],
+      [ready(RATES, 0), '자료 없음'],
+    ]
+    for (const [bit, title] of cases) {
+      const { unmount } = draw({ bit, load: withLoad() })
+      const found = box()
+      if (found === null) throw new Error('빈 자리 상자가 없다')
+      expect(within(found).getByText(title)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+      unmount()
+    }
+  })
+
+  it('AC-9104.3: 이 기기에서 불러올 수 없으면(문맥 없음) 상자는 있고 단추가 없다', () => {
+    draw({ bit: null })
+    expect(box()).not.toBeNull()
+    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+  })
+
+  it('AC-9104.3: 묶음을 안 골랐으면 지금 한 줄이고, 답이 있거나 기다리는 중이면 상자가 없다', () => {
+    const cases: [SunapGroupsState, BitSectionsShown][] = [
+      ['none', null],
+      ['none', { kind: 'none' }],
+      ['chosen', ready(RATES)],
+      ['chosen', ready()],
+      ['chosen', 'waiting'],
+    ]
+    for (const [groups, bit] of cases) {
+      const { unmount } = draw({ groups, bit, load: withLoad() })
+      expect(box()).toBeNull()
+      expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+      if (groups === 'none') expect(within(cell(BLOCK)).getByText(NO_GROUPS)).toBeTruthy()
+      unmount()
+    }
+  })
+
+  it('AC-9104.3: 다른 의원 보는 중 저장 합계로 그리면 비트 답이 없어도 지금 그대로 숫자다(상자 없음)', () => {
+    draw({ bit: null, saved: RATES })
+    expect(box()).toBeNull()
+    expect(rowsOf(BLOCK)[0]).toEqual(['신환+Block', '58/131', '44.3%'])
+  })
+})
+
 describe('AC-4906.2·AC-4906.3 읽는 중 · 읽기 실패', () => {
   it('AC-4906.2: 마감한 날·설정을 읽는 동안은 세 칸 모두 제목·옆 글만이고 "불러오는 중"·오류가 없다', () => {
     draw({ closed: 'reading', groups: 'reading' })
@@ -263,50 +363,117 @@ describe('AC-4906.2·AC-4906.3 셈 도우미(sunapView)', () => {
   })
 })
 
-describe('AC-5004.2 원장님별 표(세 칸 아래, 비트에서 바로)', () => {
-  const panel = () => screen.queryByRole('region', { name: '원장님별' })
+describe('AC-9102.3 예약·전환 카드: 원장님별 표 대신 안내 한 줄(stats-tabs)', () => {
+  const MOVED = '원장님마다 나눈 표는 원장님별 탭에 있어요.'
+  const GO = '원장님별 탭에서 보기'
 
-  it('AC-5004.2: 답에 sunapDoctors가 있으면 세 칸 아래·[어떻게 세나요?] 위에 원장님별 표와 hint가 있다', () => {
-    draw({ bit: ready(RATES, 1388, DOCTORS) })
-    const table = panel()
-    if (table === null) throw new Error('원장님별 표가 없다')
+  it('AC-9102.3: 답에 sunapDoctors가 있어도 세 칸 아래에 원장님별 표가 없다(원장님별 탭으로 옮김)', () => {
+    draw({ bit: ready(RATES, 1388, DOCTORS), onDoctors: () => undefined })
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByRole('region', { name: '원장님별' })).toBeNull()
+    for (const name of ['김가상', '이가상']) expect(document.body.textContent, name).not.toContain(name)
+    // 세 칸 글은 그대로다
+    expect(rowsOf(BLOCK)[0]).toEqual(['신환+Block', '58/131', '44.3%'])
+  })
+
+  it('AC-9102.3: onDoctors를 주면 세 칸 아래·[어떻게 세나요?] 위에 안내 한 줄 뒤 글자 단추 [원장님별 탭에서 보기]이고, 누르면 onDoctors를 한 번 부른다', () => {
+    const onDoctors = vi.fn()
+    draw({ bit: ready(RATES, 1388, DOCTORS), onDoctors })
+    const line = screen.getByText(MOVED)
+    expect(line.textContent).toBe(`${MOVED} ${GO}`)
+    const button = within(line).getByRole('button', { name: GO })
+    expect(button.getAttribute('type')).toBe('button')
+    // 세 칸 묶음 바로 다음(세 칸 안이 아님), [어떻게 세나요?] 위
+    const grid = cell(RSV_FIRST).parentElement!
+    expect(grid.contains(line)).toBe(false)
+    expect(grid.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const how = screen.getByRole('button', { name: '어떻게 세나요?' })
+    expect(line.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(onDoctors).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(onDoctors).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-9102.3: 줄은 비트 답 · 묶음 설정과 상관없이 있다(안 불러옴 · 묶음 안 고름 · 읽기 실패)', () => {
+    const cases: Drawn[] = [{ bit: null }, { groups: 'none' }, { closed: 'failed', groups: 'failed' }]
+    for (const drawn of cases) {
+      const { unmount } = draw({ ...drawn, onDoctors: () => undefined })
+      expect(screen.getByRole('button', { name: GO })).toBeTruthy()
+      unmount()
+    }
+  })
+
+  it('AC-9102.3: onDoctors를 주지 않거나 의사랑 의원이면 줄이 없다', () => {
+    const cases: Drawn[] = [{}, { uis: true, onDoctors: () => undefined }]
+    for (const drawn of cases) {
+      const { unmount } = draw({ bit: ready(RATES, 1388, DOCTORS), ...drawn })
+      expect(screen.queryByText(MOVED)).toBeNull()
+      expect(screen.queryByRole('button', { name: GO })).toBeNull()
+      unmount()
+    }
+  })
+})
+
+describe('AC-9103.3·AC-9103.4 원장님별 탭의 원장님별 예약·전환 칸(SunapDoctors, stats-tabs)', () => {
+  const region = () => screen.queryByRole('region', { name: DOCTORS_TITLE })
+
+  it('AC-9103.3: 묶음을 골랐고 답에 sunapDoctors가 있으면 제목 "원장님별 예약·전환" 표이고 옆 글·칸·합계·풀이 두 줄은 지금 그대로다', () => {
+    drawDoctors('chosen', ready(RATES, 1388, DOCTORS))
+    const table = region()
+    if (table === null) throw new Error('원장님별 예약·전환 표가 없다')
+    expect(within(table).getByRole('heading', { name: DOCTORS_TITLE })).toBeTruthy()
     expect(within(table).getByText(DOCTOR_HINT)).toBeTruthy()
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      '원장님',
+      '내원',
+      '신환',
+      '90일초진',
+      'Block',
+      '물리치료',
+      '신환+Block',
+      '90일+Block',
+      '재진+Block',
+    ])
     const names = within(table)
       .getAllByRole('row')
       .slice(1)
       .map((row) => row.firstElementChild?.textContent)
     expect(names).toEqual(['김가상', '이가상', '합계'])
     expect(within(table).getAllByRole('row').at(-1)?.textContent).toContain('1,388명')
-    // 세 칸 묶음 바로 다음, 세 칸 안이 아니다
-    const grid = cell(RSV_FIRST).parentElement!
-    expect(grid.contains(table)).toBe(false)
-    expect(grid.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const how = screen.getByRole('button', { name: '어떻게 세나요?' })
-    expect(table.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // 세 칸 글은 그대로다
-    expect(rowsOf(BLOCK)[0]).toEqual(['신환+Block', '58/131', '44.3%'])
+    expect(table.textContent).toContain('신환·90일초진·Block·물리치료 % = 그 원장님 내원 중')
+    expect(table.textContent).toContain('신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)')
   })
 
-  it('AC-5004.2: sunapDoctors가 null(원장님 한 분 이하)이거나 없으면 표가 없다', () => {
-    for (const bit of [ready(RATES, 1388, null), ready(RATES)]) {
-      const { unmount } = draw({ bit })
-      expect(panel()).toBeNull()
+  it('AC-9103.4: 묶음 설정이 none이면 칸 제목 아래 "수납일지 설정에서 Block·물리치료 묶음을 고르면 보여요" 한 줄이고 표가 없다', () => {
+    for (const bit of [ready(RATES), ready(RATES, 1388, DOCTORS)]) {
+      const { unmount } = drawDoctors('none', bit)
+      const found = region()
+      if (found === null) throw new Error('원장님별 예약·전환 칸이 없다')
+      const heading = within(found).getByRole('heading', { name: DOCTORS_TITLE })
+      const line = within(found).getByText(NO_GROUPS)
+      expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(screen.queryByRole('table')).toBeNull()
-      expect(document.body.textContent).not.toContain('원장님별')
       unmount()
     }
   })
 
-  it('AC-5004.2: 빈 상태 갈래는 그대로다 — 묶음 설정이 없거나 읽는 중·실패, 접수가 없으면 답에 표가 있어도 그리지 않는다', () => {
+  it('AC-9103.4: 묶음을 읽는 중·실패이거나 답에 sunapDoctors가 없으면(undefined·null) 칸을 그리지 않는다(비트 답이 없거나 접수가 없어도)', () => {
     const cases: [SunapGroupsState, BitSectionsShown][] = [
-      ['none', ready(RATES, 1388, DOCTORS)],
       ['reading', ready(RATES, 1388, DOCTORS)],
       ['failed', ready(RATES, 1388, DOCTORS)],
+      ['chosen', ready(RATES)],
+      ['chosen', ready(RATES, 1388, null)],
       ['chosen', ready(RATES, 0, DOCTORS)],
+      ['chosen', null],
+      ['chosen', 'waiting'],
+      ['chosen', { kind: 'none' }],
+      ['chosen', { kind: 'old-helper' }],
     ]
     for (const [groups, bit] of cases) {
-      const { unmount } = draw({ groups, bit })
-      expect(panel()).toBeNull()
+      const { container, unmount } = drawDoctors(groups, bit)
+      expect(region()).toBeNull()
+      // 카드 안(머리 줄 다음 몸)이 비어 있다
+      expect(container.querySelector('section')!.lastElementChild!.childElementCount).toBe(0)
       unmount()
     }
   })
@@ -344,6 +511,9 @@ describe("AC-5601.3 통계 탭 수납일지 칸의 '초진'은 '신환'", () => 
 
   it('AC-5601.3: [어떻게 세나요?] Block 줄은 신환으로 쓰고, 원장님별 표까지 90일초진이 아닌 초진 글자가 없다', () => {
     draw({ bit: ready(RATES, 1388, DOCTORS) })
+    // 원장님별 표는 원장님별 탭(SunapDoctors)으로 옮겼다(stats-tabs AC-9103.3)
+    drawDoctors('chosen', ready(RATES, 1388, DOCTORS))
+    expect(screen.getByRole('region', { name: DOCTORS_TITLE })).toBeTruthy()
     const button = screen.getByRole('button', { name: '어떻게 세나요?' })
     const body = document.getElementById(button.getAttribute('aria-controls')!)!
     expect(body.textContent).toContain('신환+Block % = 신환 중 · 90일+Block % = 90일초진 중 · 재진+Block % = Block 받은 사람 중(엑셀과 같음)')

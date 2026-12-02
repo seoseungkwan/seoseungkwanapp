@@ -5,10 +5,12 @@ import { formatCount } from '@/components/charts/format'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { DoctorTable } from '@/components/sunap/DoctorTable'
 import { sunapPct } from '@/components/stats/sunapView'
+import { goText, needsLoad } from '@/components/stats/tabs/statsTabs'
 import { UIS_WHY } from '@/components/stats/uisarang/texts'
 import { UisNote } from '@/components/stats/uisarang/UisNote'
 import { ds } from '@/components/ui/classes'
 import type { SunapRates, SunapTotals } from '@/types/sunap'
+import { BitEmpty } from './BitEmpty'
 import { HowCounted } from './HowCounted'
 import { bitState, NO_VISITS, type BitSectionsShown } from './PatientMixSection'
 import { EmptyNote, Note, Section } from './parts'
@@ -16,7 +18,9 @@ import { EmptyNote, Note, Section } from './parts'
 // 통계 '예약·전환' 칸 (spec sunap-ilji REQ-4906 AC-4906.2·AC-4906.3, 시안 docs/mockups/sunap-ilji/index.html ?s=stats).
 // 큰 카드 '예약·전환'(StatsSections) 안의 칸 셋: 신환 예약률 · 90일 예약률(수납일지 마감한 날의 합) · Block 전환(비트에서 바로 센 기간 전체).
 // 넓은 화면은 세 열, 휴대폰은 한 열이다. 글은 시안 그대로이고 시안 꼬리표 '새 칸'은 없다(design.md '시안과 다른 곳').
-// 세 칸 아래 원장님별 표(spec sunap-doctors AC-5004.2)는 답에 sunapDoctors가 있을 때만(원장님 두 분 이상) 보인다.
+// 원장님별 표(spec sunap-doctors AC-5004.2)는 원장님별 탭의 '원장님별 예약·전환' 칸(SunapDoctors)으로 옮겼고, 세 칸 아래에는 그리로 가는 안내 한 줄만 있다
+// (stats-tabs AC-9102.3·9103.3·9103.4, 시안 docs/mockups/stats-tabs/index.html panelSunap·panelDoctors).
+// Block 전환 칸의 비트 답 없음은 작은 빈 자리 상자다(stats-tabs AC-9104.3, BitEmpty compact).
 // 비율은 sunapView(sunapPct)가 만들고 분모가 0이면 '–'다. 숫자는 props로만 받는다(저장소·Worker는 StatsScreen이 잇는다).
 // 예약 줄 이름·[어떻게 세나요?] 첫 줄(spec sunap-kinds AC-5503.8)은 종류 이름을 늘어놓지 않는다: 달 중간에 설정을 바꾸면 마감한 날마다 기준이 다르다
 
@@ -30,13 +34,14 @@ export type SunapGroupsState = 'reading' | 'failed' | 'none' | 'chosen'
 export type StatsSunapShown = { closed: SunapClosed; groups: SunapGroupsState; onReread(): void }
 
 type Props = StatsSunapShown & {
-  bit: BitSectionsShown // 세 칸 답. sunapRates는 답의 sunap, 원장님별 표는 sunapDoctors에 있다(묶음을 실어 물었을 때만)
+  bit: BitSectionsShown // 세 칸 답. sunapRates는 답의 sunap이다(묶음을 실어 물었을 때만). 원장님별 표(sunapDoctors)는 SunapDoctors가 그린다
   worked: readonly string[] // 진료한 날(기간 안 저장된 날 숫자에서 환자가 있는 날). 비면 모른다
-  // 보는 중 저장 합계(admin-view AC-8025.1, viewSums): 고른 기간 날 줄 sunap 아홉 칸의 합. 주면 Block 전환 칸은 bit 대신 이것으로 그린다
-  // (원장님별 표는 저장하지 않아 없다). 주지 않으면 지금과 같다
+  // 보는 중 저장 합계(admin-view AC-8025.1, viewSums): 고른 기간 날 줄 sunap 아홉 칸의 합. 주면 Block 전환 칸은 bit 대신 이것으로 그린다. 주지 않으면 지금과 같다
   saved?: SunapRates
-  // 의사랑 의원(uisarang-upload AC-8812.2): Block 전환 칸은 셀 수 없음 안내(옆 글 없음)이고 원장님별 표가 없다. 두 예약률 칸은 그대로
+  // 의사랑 의원(uisarang-upload AC-8812.2): Block 전환 칸은 셀 수 없음 안내(옆 글 없음)이고 원장님별 탭 안내 줄이 없다. 두 예약률 칸은 그대로
   uis?: boolean
+  // 원장님별 탭으로 가기(stats-tabs AC-9102.3). 주면(의사랑 아님) 세 칸 아래 안내 한 줄 + 글자 단추 [원장님별 탭에서 보기]가 이것을 부른다. 안 주면 줄이 없다
+  onDoctors?(): void
 }
 
 const RSV_FIRST = '신환 예약률'
@@ -44,7 +49,9 @@ const RSV_D90 = '90일 예약률'
 const RSV_DESC = '수납일지 마감한 날만'
 const BLOCK = 'Block 전환'
 const BLOCK_DESC = '비트에서 바로 · 기간 전체'
+const DOCTOR_TITLE = '원장님별 예약·전환'
 const DOCTOR_HINT = '비트에서 바로 · 수납일지에서 고친 체크는 안 들어가요'
+const DOCTORS_MOVED = '원장님마다 나눈 표는 원장님별 탭에 있어요.'
 const RESERVED = '예약률 ○ 종류 예약'
 const NO_CLOSED = '수납일지를 마감한 날이 없어요'
 const NO_GROUPS = '수납일지 설정에서 Block·물리치료 묶음을 고르면 보여요'
@@ -68,6 +75,9 @@ const LIST = 'grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1 text-smal
 const LIST_TOP = `mt-3 ${LIST}`
 const LIST_BELOW = `mt-1.5 border-t border-st-line pt-1.5 ${LIST}`
 const LINE = 'mt-3 text-body text-ink-2'
+// 세 칸 아래 원장님별 탭 안내 줄(시안 panelSunap .note): 카드 안 칸 사이처럼 위 선 하나로 나누고 작은 흐린 글 + 작은 굵은 글자 단추(.tlink)
+const MOVED_LINE = 'mt-6 border-t border-st-line pt-5 text-small text-muted'
+const MOVED_BUTTON = `${ds.textButton.replace('text-body font-medium ', 'text-small font-semibold ')} align-baseline`
 
 type Row = { label: ReactNode; middle?: string; value?: string; sub?: boolean; warn?: boolean }
 
@@ -174,31 +184,44 @@ function BlockRows({ rates }: { rates: SunapRates }) {
 }
 
 // Block 전환 칸의 안쪽. 설정을 읽는 중·실패는 비움, 묶음을 안 골랐으면 한 줄(비트 답보다 먼저),
-// 그다음은 세 칸과 같은 빈 상태 갈래(bitState). 답에 sunap이 없으면(묶음을 실어 물은 답을 기다림) 비움.
-// 저장 합계(saved)를 받으면 bit 대신 그것이다: 접수가 없으면 세 칸과 같은 '자료 없음', 아니면 같은 줄
+// 그다음은 세 칸과 같은 빈 상태 갈래(bitState): 비트 답이 없으면 작은 빈 자리 상자(stats-tabs AC-9104.3)이고,
+// 상자 단추는 이 기기에서 안 불러옴(null)·이 기간 없음(none)일 때만(needsLoad. 옛 도우미·접수 없음은 글만). 답에 sunap이 없으면(묶음을 실어 물은 답을 기다림) 비움.
+// 저장 합계(saved)를 받으면 bit 대신 그것이다(지금 그대로): 접수가 없으면 세 칸과 같은 '자료 없음', 아니면 같은 줄
 function BlockBody({ groups, bit, saved }: { groups: SunapGroupsState; bit: BitSectionsShown; saved?: SunapRates }) {
   if (groups === 'reading' || groups === 'failed') return null
   if (groups === 'none') return <p className={LINE}>{NO_GROUPS}</p>
   if (saved !== undefined) return saved.visits === 0 ? <EmptyNote title={NO_VISITS.title}>{NO_VISITS.text}</EmptyNote> : <BlockRows rates={saved} />
   const state = bitState(bit)
   if (state.kind === 'waiting') return null
-  if (state.kind === 'note') return <EmptyNote title={state.note.title}>{state.note.text}</EmptyNote>
+  if (state.kind === 'note') return <BitEmpty compact title={state.note.title} text={state.note.text} load={needsLoad(bit)} />
   return state.sunap === undefined ? null : <BlockRows rates={state.sunap} />
 }
 
-// 세 칸 아래 원장님별 표. Block 전환 칸과 같은 갈래로 묶음을 골랐고 접수가 있는 답일 때만, 원장님이 한 분 이하(null)·열쇠 없음이면 없다
-function DoctorBody({ groups, bit }: { groups: SunapGroupsState; bit: BitSectionsShown }) {
+/**
+ * 원장님별 탭 카드 '원장님별' 안의 '원장님별 예약·전환' 칸(stats-tabs AC-9103.3·9103.4).
+ * 묶음 설정이 none이면 칸 제목 아래 묶음 고름 한 줄, 묶음을 골랐고 접수가 있는 답에 sunapDoctors가 있으면 표(제목 '원장님별 예약·전환'),
+ * 그 밖(묶음 읽는 중·실패 — 오류 카드는 예약·전환 탭에 · 답 없음 · sunapDoctors undefined·null = 원장님 한 분 이하)은 그리지 않는다
+ */
+export function SunapDoctors({ groups, bit }: { groups: SunapGroupsState; bit: BitSectionsShown }) {
+  if (groups === 'none') {
+    return (
+      <Section title={DOCTOR_TITLE}>
+        <p className={LINE}>{NO_GROUPS}</p>
+      </Section>
+    )
+  }
   if (groups !== 'chosen') return null
   const state = bitState(bit)
   if (state.kind !== 'ready' || !state.sunapDoctors) return null
+  // 감싼 div: 카드 안 칸 사이 선·여백(StatsCard)이 표 테두리 안쪽에 들지 않게
   return (
-    <div className="mt-4">
-      <DoctorTable data={state.sunapDoctors} hint={DOCTOR_HINT} />
+    <div className="min-w-0">
+      <DoctorTable title={DOCTOR_TITLE} data={state.sunapDoctors} hint={DOCTOR_HINT} />
     </div>
   )
 }
 
-export function SunapSection({ closed, groups, bit, worked, onReread, saved, uis = false }: Props) {
+export function SunapSection({ closed, groups, bit, worked, onReread, saved, uis = false, onDoctors }: Props) {
   const sums = closed === 'reading' || closed === 'failed' ? 'blank' : closed.length === 0 ? 'empty' : sumClosed(closed)
   const failed = closed === 'failed' || groups === 'failed'
   return (
@@ -214,7 +237,14 @@ export function SunapSection({ closed, groups, bit, worked, onReread, saved, uis
           {uis ? <UisNote>{UIS_WHY.block}</UisNote> : <BlockBody groups={groups} bit={bit} saved={saved} />}
         </Section>
       </div>
-      {!uis && <DoctorBody groups={groups} bit={bit} />}
+      {!uis && onDoctors && (
+        <p className={MOVED_LINE}>
+          {DOCTORS_MOVED}{' '}
+          <button type="button" onClick={onDoctors} className={MOVED_BUTTON}>
+            {goText('doctors')}
+          </button>
+        </p>
+      )}
       {failed && (
         // 오류 카드 + 카드 밖 [다시 읽기](매출 칸 읽기 실패와 같은 모양)
         <div className="mt-4">
