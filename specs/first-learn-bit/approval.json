@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "first-learn-bit",
-  "approved_at": "2026-12-02T07:12:58Z",
+  "approved_at": "2026-12-02T08:10:54Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "9bfecf9c324c121bb56fe722bdf7009ab6d1943976fb30da88faea7efd151e0a",
+  "spec_sha256": "51e810cf9c023df530836844098c41ebb963073fe51ab261a4885c1154dba08c",
   "scope": [
     "src/components/claim/memo/MemoPanel.test.tsx",
     "src/components/claim/memo/MemoPanel.tsx",
