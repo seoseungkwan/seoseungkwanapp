@@ -13,6 +13,8 @@ import { StatsCard } from './parts'
 
 const TODAY = '2026-11-18'
 const NOTE = '최근 12달, 같은 요일끼리 견줘요. 공휴일은 2025~2027년 것이 들어 있어요.'
+// stats-tabs AC-9109.2 이유 한 줄(requirements.md 글 그대로)
+const NONE_LINE = '최근 12달에 저장된 진료한 날이 없어서 견줄 수 없어요.'
 const HOLIDAY = new Set(HOLIDAYS)
 
 function day(ymd: string, patients: number): DayPayload {
@@ -41,9 +43,9 @@ const CHUSEOK = openDays('2026-09-14', '2026-10-02', () => 100)
 
 const wide = (days: readonly DayPayload[], state: WideDays['state'] = 'ready', retry = vi.fn()): WideDays => ({ state, days, retry })
 const section = (w: WideDays) => <HolidaySection today={TODAY} wide={w} />
-// 진료 운영 카드 안에 놓는다(TASK-7이 잇는 자리)
+// 진료 운영 카드 안에 놓는다(TASK-7이 잇는 자리, 옆 글은 stats-tabs AC-9102.2)
 const inCard = (w: WideDays) => (
-  <StatsCard id="stats-ops" title="진료 운영" desc="언제 붐비는지 · 원장님마다">
+  <StatsCard id="stats-ops" title="진료 운영" desc="언제 붐비는지">
     {section(w)}
   </StatsCard>
 )
@@ -98,22 +100,46 @@ describe('AC-6107.3 휴일에 따라 칸', () => {
     expect(screen.getByText(NOTE)).toBeTruthy()
   })
 
-  it('AC-6107.3: 저장된 날이 없으면(최근 12달에 연 날 없음) 칸을 그리지 않는다', () => {
-    expect(render(section(wide([]))).container.innerHTML).toBe('')
-    cleanup()
-    expect(render(section(wide([day('2024-05-02', 100)]))).container.innerHTML).toBe('')
+  // stats-tabs REQ-9109 AC-9109.2: 칸은 늘 자리를 지킨다(지금 '칸을 그리지 않음' 두 경우가 바뀜, 시안 ?s=summary-quiet · notes.md §8)
+  it('AC-9109.2: 최근 12달에 저장된 진료한 날이 없으면(holidayEffect null) 칸은 있고 제목 아래 이유 한 줄이며 표·풀이가 없다', () => {
+    // 저장된 날 없음 · 12달 밖의 날만 · 12달 안이지만 내원 0인 날만
+    for (const days of [[], [day('2024-05-02', 100)], [day('2026-11-02', 0)]]) {
+      render(inCard(wide(days)))
+      expect(screen.getByRole('heading', { level: 3, name: '휴일에 따라' })).toBeTruthy()
+      const line = screen.getByText(NONE_LINE)
+      expect(line.tagName).toBe('P')
+      expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(['mt-3', 'text-st-15', 'leading-6', 'text-st-ink-2']))
+      expect(screen.queryByRole('table')).toBeNull()
+      expect(screen.queryByText(NOTE)).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      cleanup()
+    }
   })
 
-  it('AC-6107.3: 넓은 하루를 읽는 중이면 칸을 그리지 않는다', () => {
-    expect(render(section(wide(SPRING, 'reading'))).container.innerHTML).toBe('')
+  it('AC-9109.2: 넓은 하루를 읽는 중이면 칸은 있고 제목만이며 안은 비어 있다(따로 읽는 중 글 없음)', () => {
+    render(inCard(wide(SPRING, 'reading')))
+    const region = screen.getByRole('region', { name: '휴일에 따라' })
+    const heading = within(region).getByRole('heading', { level: 3, name: '휴일에 따라' })
+    expect(Array.from(region.children)).toEqual([heading.parentElement])
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByText(NONE_LINE)).toBeNull()
+    expect(screen.queryByText(NOTE)).toBeNull()
   })
 
-  it('AC-6107.3: 읽기에 실패하면 제목 아래 오류 카드와 [다시 읽기]가 보이고 누르면 retry를 부른다', () => {
+  it('AC-9109.2: 저장된 날이 있으면 이유 한 줄 없이 지금 표와 풀이다', () => {
+    render(inCard(wide(SPRING)))
+    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.getByText(NOTE)).toBeTruthy()
+    expect(screen.queryByText(NONE_LINE)).toBeNull()
+  })
+
+  it('AC-6107.3·AC-9109.2: 읽기에 실패하면 제목 아래 오류 카드와 [다시 읽기]가 보이고 누르면 retry를 부른다(지금 그대로)', () => {
     const retry = vi.fn()
     render(inCard(wide([], 'failed', retry)))
     expect(screen.getByRole('heading', { level: 3, name: '휴일에 따라' })).toBeTruthy()
     expect(within(screen.getByRole('alert')).getByText('저장된 통계를 읽지 못했어요')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.queryByText(NONE_LINE)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '다시 읽기' }))
     expect(retry).toHaveBeenCalledTimes(1)
   })
