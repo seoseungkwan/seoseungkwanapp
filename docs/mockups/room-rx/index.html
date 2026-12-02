@@ -191,7 +191,7 @@ let base = '주사';
 let shown = null; // 견줄 원장님(이름 집합). null = 처음 값(진료 건 많은 다섯 분)
 let picks = ['INJA', 'INJB', 'IVF1'];
 let find = '';
-let newPicks = ['INJA', 'MT20'];
+let newPicks = ['g:주사', 'MT20'];   // 'g:' = 묶음, 아니면 처방 코드. 처음엔 이름에 '주사'가 든 묶음
 let newFind = '';
 let win = 30;
 const openCmp = new Set();
@@ -211,7 +211,7 @@ function val(kind, cat, d, bk) {
   if (kind === 'mix') { const b = baseDays; const p = cat === 'only' ? 0.3 + 0.25 * rnd(cat, d, bk) : 0.04 + 0.3 * rnd(cat, d, bk, base); return { a: Math.round(b * p), b }; }
   if (kind === 'fu') { const n = Math.round(baseDays * 0.8); const steps = { d7: .3, d14: .5, d30: .7 }; const p = cat === 'miss' ? 0.15 + 0.25 * rnd('m', d, bk, fu) : steps[cat] * (0.8 + 0.4 * rnd(cat, d, bk, fu)); return { a: Math.round(n * Math.min(p, 0.98)), b: n }; }
   if (kind === 'times') { const n = Math.round(baseDays * 0.7); const p = [0.45, 0.25, 0.14, 0.16][cat] * (0.8 + 0.4 * rnd('t', cat, d, fu)); return { a: Math.round(n * p), b: n, unit: '명' }; }
-  if (kind === 'new') { const n = Math.round(v * (cat === 'all' ? 0.12 : 0.035 + 0.03 * rnd('nn', cat)) * (win === 7 ? 1.05 : win === 14 ? 1 : 0.92)); const p = (cat === 'all' ? 0.3 : 0.2 + 0.35 * rnd('np', cat, d)) * (win === 7 ? 0.55 : win === 14 ? 0.8 : 1) * (0.85 + 0.3 * rnd('nr', cat, d, bk, win)); return { a: Math.round(n * p), b: n, unit: `/${num(n)}명` }; }
+  if (kind === 'new') { const n = Math.round(v * (cat === 'all' ? 0.12 : 0.035 + 0.03 * rnd('nn', cat)) * (win === 7 ? 1.05 : win === 14 ? 1 : 0.92)); const p = (cat === 'all' ? 0.3 : cat === 'g:주사' ? 0.16 + 0.08 * rnd('np', cat, d) : 0.2 + 0.35 * rnd('np', cat, d)) * (win === 7 ? 0.55 : win === 14 ? 0.8 : 1) * (0.85 + 0.3 * rnd('nr', cat, d, bk, win)); return { a: Math.round(n * p), b: n, unit: `/${num(n)}명` }; }
   if (kind === 'cmp') { const b = Math.round(v); return { a: Math.round(b * (0.05 + 0.3 * rnd('c', cat, d, bk))), b }; }
   if (kind === 'code') { const b = Math.round(v); return { a: Math.round(b * (0.02 + 0.18 * rnd('k', cat, d, bk))), b }; }
 }
@@ -317,17 +317,19 @@ const CATALOG = [
   { c: 'INJA', name: '주사약 A' }, { c: 'INJB', name: '주사약 B' }, { c: 'IVF1', name: '수액 A' }, { c: 'IVF2', name: '수액 B' }, { c: 'A15', name: '주사약 C' }, { c: 'MT20', name: '도수치료 20분' },
 ];
 function newPart() {
-  const chosen = newPicks.map((c) => CATALOG.find((x) => x.c === c)).filter(Boolean);
-  const hits = newFind === '' ? [] : CATALOG.filter((x) => !newPicks.includes(x.c) && (x.c.toLowerCase().includes(newFind.toLowerCase()) || x.name.includes(newFind))).slice(0, 6);
-  const label = (c) => (c === 'all' ? '모든 신환' : `${c} 받은 신환<small>${CATALOG.find((x) => x.c === c).name}</small>`);
+  const ITEMS = [...GROUPS.map((g) => ({ c: 'g:' + g, show: g, name: '묶음' })), ...CATALOG.map((x) => ({ c: x.c, show: x.c, name: x.name }))];
+  const chosen = newPicks.map((c) => ITEMS.find((x) => x.c === c)).filter(Boolean);
+  const f = newFind.toLowerCase();
+  const hits = f === '' ? [] : ITEMS.filter((x) => !newPicks.includes(x.c) && (x.show.toLowerCase().includes(f) || x.name.includes(newFind))).slice(0, 6);
+  const label = (c) => { if (c === 'all') return '모든 신환'; const x = ITEMS.find((i) => i.c === c); return `${x.show} 받은 신환<small>${x.name}</small>`; };
   return `<div class="part">
     <div class="ph"><h4>신환 재방문<span class="sub">처음 온 환자가 온 다음 날부터 그 날수 안에 다시 온 비율</span></h4>
       <span class="ctl">날수 <span class="seg" role="group" aria-label="며칠 안">${[7, 14, 30].map((w) => `<button type="button" data-win="${w}" aria-pressed="${win === w}">${w}일 안</button>`).join('')}</span></span></div>
-    <div class="ctl" style="margin-top:8px"><label>처방 받은 신환 더하기 <input class="find" id="find2" value="${newFind}" placeholder="코드나 이름"></label>
-      ${hits.map((x) => `<button type="button" class="tbtn" data-npick="${x.c}">+ ${x.c} ${x.name}</button>`).join('')}
-      ${chosen.map((x) => `<button type="button" class="tbtn" data-nunpick="${x.c}">${x.c} 빼기</button>`).join('')}</div>
+    <div class="ctl" style="margin-top:8px"><label>처방 받은 신환 더하기 <input class="find" id="find2" value="${newFind}" placeholder="묶음·코드·이름"></label>
+      ${hits.map((x) => `<button type="button" class="tbtn" data-npick="${x.c}">+ ${x.show} ${x.name}</button>`).join('')}
+      ${chosen.map((x) => `<button type="button" class="tbtn" data-nunpick="${x.c}">${x.show} 빼기</button>`).join('')}</div>
     ${chart('new', ['all', ...chosen.map((x) => x.c)], label)}
-    <p class="note">신환은 우리 병원에 처음 온 환자이고, 원장님은 그 첫날의 원장님이에요. '{처방} 받은 신환'은 첫날 그 처방을 받은 신환이에요. 다시 온 것은 무슨 진료로든 다시 접수한 날이에요. 온 뒤 ${win}일이 다 지난 신환만 세요(12/36명 = 다시 온 신환/센 신환). 고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. ${byNote()}</p>
+    <p class="note">신환은 우리 병원에 처음 온 환자이고, 원장님은 그 첫날의 원장님이에요. '주사 받은 신환'처럼 묶음을 고르면 첫날 그 묶음 처방 중 하나라도 받은 신환, 처방 코드를 고르면 첫날 그 처방을 받은 신환이에요. 그냥 신환과 견주면 그 처방 뒤에 덜 오는지 보여요. 다시 온 것은 무슨 진료로든 다시 접수한 날이에요. 온 뒤 ${win}일이 다 지난 신환만 세요(12/36명 = 다시 온 신환/센 신환). 고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. ${byNote()}</p>
   </div>`;
 }
 
