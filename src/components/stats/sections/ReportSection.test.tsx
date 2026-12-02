@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps, ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StatsTabId } from '@/components/stats/tabs/statsTabs'
 import { groupKey } from '@/components/stats/treatmentView'
 import { UIS_NA, UIS_WHY } from '@/components/stats/uisarang/texts'
 import type { WideDays } from '@/components/stats/useWideDays'
@@ -1015,19 +1016,23 @@ describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinic
   const WIDE_DAYS = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-09', '2026-11-10', '2026-11-12'].map((ymd) =>
     holidayDay(ymd, 90),
   )
-  const drawStats = () =>
-    render(
-      <StatsSections
-        input={{ days: [], covered: [], range: statsRange(TODAY, '30d') }}
-        saved={false}
-        split={null}
-        report={null}
-        hospitalName={HOSPITAL}
-        groups={GROUPS}
-        bit={BIT}
-        wide={{ state: 'ready', days: WIDE_DAYS, retry: vi.fn() }}
-      />,
-    )
+  // 고른 탭 하나만 보인다(stats-tabs AC-9101.2): 보고 카드는 보고 탭, 시간대별 접수 · 휴일에 따라는 진료 운영 탭
+  const statsEl = (tab: StatsTabId) => (
+    <StatsSections
+      input={{ days: [], covered: [], range: statsRange(TODAY, '30d') }}
+      saved={false}
+      split={null}
+      report={null}
+      hospitalName={HOSPITAL}
+      groups={GROUPS}
+      bit={BIT}
+      wide={{ state: 'ready', days: WIDE_DAYS, retry: vi.fn() }}
+      tab={tab}
+      onJump={() => undefined}
+      loadable={false}
+    />
+  )
+  const drawStats = (tab: StatsTabId = 'report') => render(statsEl(tab))
   const reportCard = () => document.getElementById('stats-report')!
   const holidayCells = () =>
     within(screen.getByRole('table', { name: '휴일에 따라 하루 평균 내원' }))
@@ -1056,14 +1061,14 @@ describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinic
 
   it('AC-6606.1: 저장된 진료시간으로 시간대별 접수를 접고 휴진 요일 줄을 뺀다', () => {
     clinic.view = profileView()
-    drawStats()
+    drawStats('ops')
     expect(hoursHead()).toEqual(['9시', '10시', '11시', '12시', '13시', '14시', '15시', '16시', '17시'])
     expect(screen.getByText('9시~17시, 그 밖의 접수는 맨 앞·맨 뒤 칸에 더했어요')).toBeTruthy()
   })
 
   it('AC-6606.2: 병원 휴진일을 휴일에 따라 칸에 넘긴다', () => {
     clinic.view = profileView({ closedDates: ['2026-11-11'] })
-    drawStats()
+    drawStats('ops')
     expect(holidayCells()).toEqual(['7일', '1일', '1일'])
   })
 
@@ -1073,8 +1078,9 @@ describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinic
     ['병원 정보 줄 없음', profileView({ saved: false })],
   ])('AC-6606.1·AC-6606.3: %s이면 지금처럼 원장님 · 8시~20시 칸이다', (_name, view) => {
     clinic.view = view
-    drawStats()
+    const { rerender } = drawStats()
     expect(within(reportCard()).getByRole('heading', { level: 2, name: '원장님 보고 문장' })).toBeTruthy()
+    rerender(statsEl('ops'))
     expect(hoursHead()).toEqual(VISIT_HOURS.map((hour) => `${hour}시`))
   })
 })

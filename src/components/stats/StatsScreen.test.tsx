@@ -152,15 +152,15 @@ const R30 = statsRange(TODAY, '30d')
 const R12 = statsRange(TODAY, '12m')
 const SHA = '0'.repeat(64)
 const HELLO = { helperVersion: MIN_HELPER, protocol: 1, extensionVersion: '0.1.0', extensionProtocol: 1 }
-const LOAD = '비트에서 불러오기'
+const LOAD = '이 기간 불러오기' // 기간 카드 주 단추(stats-tabs AC-9105.3, 옛 [비트에서 불러오기])
+const MORE = '더 불러오기' // 기간 카드 [더 불러오기] 판(AC-9105.5)
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.'
-const SETTINGS = '불러오기 설정' // 불러오기 띠의 접는 단추(stats-pc-ux AC-4001.1)
 const PRIVACY_LINE = '환자 개인정보는 의원 PC 밖으로 나가지 않아요. 서버에는 숫자만 저장해요.'
 const BIT_AT = { at: '2026-11-13T09:42:00Z', source: 'bit' as const } // 18:42
 const FILE_AT = { at: '2026-11-12T09:30:00Z', source: 'file' as const } // 11월 12일 18:30
 // 처방 카드의 탭(stats-pc-ux AC-4003.1). 넷째 '몇 번까지 받나'는 비트 칸이다(stats-insights AC-6103.2, 통계 화면은 늘 bit를 준다)
 const RX_TABS = ['묶음별 추세', '처방별 신환·재진', '처방 골라 보기', '몇 번까지 받나'] as const
-// 큰 카드 일곱(first90 AC-4411.1·AC-4411.3, 예약·전환은 sunap-ilji AC-4906.1, 예약은 clinic-calendar AC-5907.3): [바로가기 자리 id, 카드 h2]. 카드 안 작은 칸(h3)의 이름·글은 각 칸 시험이 본다
+// 탭마다 첫 카드(stats-tabs AC-9102.1, 옛 first90 AC-4411.1 큰 카드 차례): [카드 id, 카드 h2]. 카드 안 작은 칸(h3)의 이름·글은 각 칸 시험이 본다
 const CARDS = [
   ['stats-patients', '환자'],
   ['stats-revenue', '매출'],
@@ -168,25 +168,16 @@ const CARDS = [
   ['stats-calendar', '예약'],
   ['stats-rx', '처방'],
   ['stats-ops', '진료 운영'],
+  ['stats-doctors', '원장님별'],
   ['stats-report', '원장님 보고 문장'],
 ] as const
-// 그린 화면의 바로가기 자리 차례: 요약 자리(환자 요약 카드, stats-summary) → 카드 여섯(AC-4411.1). 매출 요약 카드는 요약 자리 안이라 id가 없다(first90 AC-4408.2)
-const PLACES = [['stats-summary', '환자 요약'], ...CARDS]
-// 읽는 동안의 기다리는 자리: 같은 차례의 제목(h2) 여덟(환자 요약 · 매출 요약 · 카드 여섯)이고 자리마다 "불러오는 중" 한 줄, 바로가기 id는 없다
-const WAITING_TITLES = ['환자 요약', '매출 요약', ...CARDS.map(([, title]) => title)]
-// 바로가기 띠 링크 열과 그 자리 id(AC-4411.2)
-const TOC = [
-  ['요약', 'stats-summary'],
-  ['환자', 'stats-patients'],
-  ['매출', 'stats-revenue'],
-  ['예약·전환', 'stats-sunap'],
-  ['예약', 'stats-calendar'],
-  ['처방', 'stats-rx'],
-  ['진료 운영', 'stats-ops'],
-  ['보고', 'stats-report'],
-] as const
-const TOC_NAME = '통계 바로가기'
-// 이 기기에서 불러오기 전 "비트 PC에서 불러오면 보여요" 칸: 처방별 신환·재진 · 보고 문장 + 비트 전용 세 칸(AC-2706.5) + 원장님별 진료(room-rx AC-9905.13)
+// 그린 화면의 카드 자리 차례(탭 차례): 요약 자리는 늘 '평소와 다른 것' 카드다(AC-9109.1) → 탭마다 첫 카드. 환자 요약·매출 요약·이번 달 목표 카드는 요약 탭 안이라 id가 없다
+const PLACES = [['stats-summary', '평소와 다른 것'], ...CARDS]
+// 읽는 동안의 기다리는 자리: 고른 탭(처음 요약)의 카드 넷이고(AC-9101.8) 자리마다 "불러오는 중" 한 줄, 카드 id는 없다
+const WAITING_TITLES = ['평소와 다른 것', '환자 요약', '매출 요약', '이번 달 목표']
+// 이 기기에서 불러오기 전 "비트 PC에서 불러오면 보여요" 빈 자리(stats-tabs AC-9104.3): 환자 구성 · 시간대별 접수 · 원장님별 탭 하나 ·
+// 처방별 신환·재진 · 몇 번까지 받나 · 보고 문장 = 여섯(옛 원장님별 · 원장님별 진료 둘이 원장님별 탭 하나가 되고 몇 번까지 받나가 더해짐).
+// 신환 1명당은 저장된 매출이 있어 매출 탭이 있을 때만, Block 전환은 수납일지 묶음을 고른 때만 더해진다
 const BIT_ONLY_COUNT = 6
 // 서버에 저장된 처방별 추세 묶음 하나(지어낸 이름·코드)와 Worker로 가는 그 정의(열쇠·코드만)
 const SAVED_GROUP: RxGroup = { id: 'g0', name: '가짜 묶음', codes: ['A100'], sortOrder: 0 }
@@ -366,30 +357,99 @@ const SAVED_NOW = { [R30.current.from]: read([day('2026-11-01', 10), day('2026-1
 
 const draw = () => render(<StatsScreen hospitalName={HOSPITAL} today={TODAY} />)
 const pageText = () => document.body.textContent ?? ''
-const heading = (name: string) => screen.queryByRole('heading', { name, level: 2 })
+// 카드 제목(h2) → 그 카드가 든 탭(stats-tabs AC-9102.1). 탭 줄이 있으면 그 탭을 먼저 고른다(고르지 않은 탭 패널은 hidden이라 role로 찾지 못한다)
+const TAB_OF_TITLE: Record<string, string> = {
+  '평소와 다른 것': '요약',
+  '환자 요약': '요약',
+  '매출 요약': '요약',
+  '이번 달 목표': '요약',
+  환자: '환자',
+  매출: '매출',
+  '예약·전환': '예약·전환',
+  예약: '예약',
+  처방: '처방',
+  '진료 운영': '진료 운영',
+  원장님별: '원장님별',
+  '원장님 보고 문장': '보고',
+}
+function heading(name: string) {
+  const tab = TAB_OF_TITLE[name]
+  if (tab !== undefined && tabBar() !== null) showTab(tab)
+  return screen.queryByRole('heading', { name, level: 2 })
+}
 const sectionOf = (name: string) => heading(name)!.closest('section')!
-// 바로가기 자리(요약 칸·카드 section). 그린 화면에만 id가 있다(기다리는 자리에는 없다)
-const card = (id: string) => document.getElementById(id)!
+// ── 통계 탭(stats-tabs TASK-12). 고르지 않은 탭 패널은 hidden이라 role로 찾지 못한다: 카드 안을 role로 보기 전에 그 탭을 고른다 ──
+const TABS_NAME = '통계 나눠 보기'
+const DOT_SR = ', 비트에서 불러오면 보이는 칸이 있어요' // 점 있는 탭 이름 뒤 숨은 글(AC-9108.2)
+const TAB_NAMES = ['요약', '환자', '매출', '예약·전환', '예약', '처방', '진료 운영', '원장님별', '보고'] as const
+// 카드 id(탭 첫 카드, statsTabs CARD_IDS) → 그 카드가 든 탭 이름
+const TAB_OF: Record<string, (typeof TAB_NAMES)[number]> = {
+  'stats-summary': '요약',
+  'stats-patients': '환자',
+  'stats-revenue': '매출',
+  'stats-sunap': '예약·전환',
+  'stats-calendar': '예약',
+  'stats-rx': '처방',
+  'stats-ops': '진료 운영',
+  'stats-doctors': '원장님별',
+  'stats-report': '보고',
+}
+// 탭 이름(점이 있으면 숨은 글이 붙는다)
+const named = (name: string) => (accessible: string) => accessible === name || accessible === `${name}${DOT_SR}`
+const tabBar = () => screen.queryByRole('tablist', { name: TABS_NAME })
+const topTab = (name: string) => within(tabBar()!).getByRole('tab', { name: named(name) })
+const tabText = (tab: Element) => (tab.textContent ?? '').replace(DOT_SR, '')
+const topTabNames = () => within(tabBar()!).getAllByRole('tab').map(tabText)
+const selectedTab = () => {
+  const on = within(tabBar()!).getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')
+  return on === undefined ? null : tabText(on)
+}
+// 점 있는 탭 이름(AC-9108.1·9108.3). 점은 aria-hidden이고 이름 뒤 숨은 글이 붙는다
+const dottedIn = (list: Element) => within(list as HTMLElement).queryAllByRole('tab').filter((tab) => (tab.textContent ?? '').endsWith(DOT_SR)).map(tabText)
+const dottedTabs = () => dottedIn(tabBar()!)
+function showTab(name: string) {
+  const tab = topTab(name)
+  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
+}
+// 탭 패널(그린 화면만, 숨어도 DOM에 있다)
+const panelOf = (id: string) => document.getElementById(`stats-panel-${id}`)!
+const h2sIn = (el: Element) => [...el.querySelectorAll('h2')].map((node) => node.textContent)
+const h3sIn = (el: Element) => [...el.querySelectorAll('h3')].map((node) => node.textContent)
+// 바로가기 자리(카드 section). 그린 화면에만 id가 있다(기다리는 자리에는 없다). 탭 줄이 있으면 그 카드가 든 탭을 먼저 고른다
+const card = (id: string) => {
+  const tab = TAB_OF[id]
+  if (tab !== undefined && tabBar() !== null) showTab(tab)
+  return document.getElementById(id)!
+}
+// 기간 카드(AC-9105.1)와 그 안의 [이 기간 불러오기]. 빈 자리 상자 단추도 이름이 같아 기간 카드 안에서 찾는다
+const periodCard = () => screen.getByRole('region', { name: '보는 기간과 불러오기' })
+const loadButton = () => within(periodCard()).getByRole('button', { name: LOAD })
+const queryLoadButton = () => within(periodCard()).queryByRole('button', { name: LOAD })
+// 상태 한 줄 칸(AC-9106.1): 굵은 이름 + 글 + 흐린 뒷글
+const statusItem = (name: string) => screen.queryByText(name, { selector: 'b' })?.parentElement?.textContent ?? null
 // 자리 제목 = section의 aria-labelledby가 가리키는 h2
 const titleOf = (el: Element) => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent ?? null
 // 카드 머리 줄(h2 + 옆 글 + 오른쪽 자리)
 const cardHead = (id: string) => document.getElementById(card(id).getAttribute('aria-labelledby')!)!.parentElement!
-// 보이는 바로가기 자리 차례 [id, 제목]. 숨은 칸 묶음(hidden) 안은 세지 않는다
+// 그린 카드 자리 차례 [id, 제목](탭 패널을 가로질러 탭 차례). 숨은 탭 패널 안은 세고, 기다리는 동안 숨은 칸 묶음(hidden, 탭 패널 아님) 안은 세지 않는다
 const placesShown = () =>
-  [...document.querySelectorAll('section[id^="stats-"]')].filter((el) => el.closest('[hidden]') === null).map((el) => [el.id, titleOf(el)])
+  [...document.querySelectorAll('section[id^="stats-"]')].filter((el) => el.closest('[hidden]:not([role="tabpanel"])') === null).map((el) => [el.id, titleOf(el)])
 // 기다리는 자리(id 없음)는 h2로 찾는다
 const waitingCard = (title: string) => heading(title)!.closest('section')!
 // 처방 카드의 탭을 고르고(이미 골랐으면 그대로) 보이는 패널을 돌려준다. 고르지 않은 패널은 hidden이라 role로 찾지 못한다(stats-pc-ux AC-4003.2)
+// 처방 탭을 먼저 고른다(stats-tabs). 카드 안 탭 이름 뒤에도 점 숨은 글이 붙을 수 있다(AC-9108.3)
 function rxPanel(name: (typeof RX_TABS)[number]) {
-  const tab = within(card('stats-rx')).getByRole('tab', { name })
+  const tab = within(card('stats-rx')).getByRole('tab', { name: named(name) })
   if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
   return within(card('stats-rx')).getByRole('tabpanel')
 }
-// 기다리는 칸에도 같은 제목이 있어 "불러오는 중"이 없어질 때까지 본다
+// 그린 화면(숨은 칸 묶음이 아닌 탭 패널)이 보이고 기다리는 자리 "불러오는 중"이 없어질 때까지 본다.
+// 상태 한 줄 '비트 자료' 칸의 '불러오는 중'(굵은 이름 옆 글, AC-9106.4)은 기다리는 자리가 아니다
+const waitingTexts = () => screen.queryAllByText('불러오는 중').filter((el) => el.querySelector(':scope > b') === null)
 const sectionsShown = () =>
   waitFor(() => {
-    expect(heading('환자 요약')).toBeTruthy()
-    expect(screen.queryByText('불러오는 중')).toBeNull()
+    expect(screen.queryAllByRole('tabpanel').some((el) => el.id.startsWith('stats-panel-'))).toBe(true)
+    expect(waitingTexts()).toEqual([])
   })
 const periodButtons = () => within(screen.getByRole('group', { name: '기간' })).getAllByRole('button')
 const pressPeriod = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: '기간' })).getByRole('button', { name }))
@@ -419,14 +479,15 @@ async function drawReady() {
 }
 
 function pressLoad(port: FakePort, chunks?: string[]) {
-  fireEvent.click(screen.getByRole('button', { name: LOAD }))
+  fireEvent.click(loadButton())
   return finishStream(port, chunks)
 }
 
 const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement
-// 저장된 숫자가 있는 화면은 불러오기 상자가 접힌 채다(stats-pc-ux AC-4001.4). 펼칠 칸 안 단추를 role로 찾기 전에 펼친다(이미 펼쳤으면 그대로)
-function openSettings() {
-  const toggle = screen.getByRole('button', { name: SETTINGS })
+// [더 불러오기] 판(AC-9105.5): 넓은 불러오기 셋 · [파일 고르기]는 판 안이다. 판 안 단추를 role로 찾기 전에 연다(이미 열었으면 그대로)
+const moreButton = () => within(periodCard()).getByRole('button', { name: MORE })
+function openMore() {
+  const toggle = moreButton()
   if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
 }
 const fakeFile = (name = '가짜환자이름.xlsx') => new File(['가짜'], name)
@@ -471,7 +532,30 @@ function handWorker(first: StatsLoaded = LOADED) {
   }
 }
 
-const loadIsFree = () => waitFor(() => expect(screen.getByRole('button', { name: LOAD }).getAttribute('aria-disabled')).toBeNull())
+const loadIsFree = () => waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+const findLoadButton = () => within(periodCard()).findByRole('button', { name: LOAD })
+// 보고 탭의 보고 고르기 묶음(stats-tabs AC-9102.1: 보고 카드는 보고 탭). 탭 줄이 있으면 보고 탭을 먼저 고른다
+function reportGroup() {
+  if (tabBar() !== null) showTab('보고')
+  return screen.getByRole('group', { name: '보고 고르기' })
+}
+function queryReportGroup() {
+  if (tabBar() !== null) showTab('보고')
+  return screen.queryByRole('group', { name: '보고 고르기' })
+}
+// 불러올 기간 하나로 불러오기를 누른다(stats-tabs AC-9105.3·9105.6): 지금 보는 기간 = 기간 카드 [이 기간 불러오기],
+// 최근 1년·최근 2년·전체 기간 = [더 불러오기] 판 항목(누르자마자 그 기간을 불러온다)
+const VIEW_SPAN = '지금 보는 기간'
+function pressSpan(name: string) {
+  if (name === VIEW_SPAN) {
+    fireEvent.click(loadButton())
+    return
+  }
+  openMore()
+  fireEvent.click(within(periodCard()).getByRole('button', { name: `${name} 불러오기` }))
+}
+// 판 항목 셋(AC-9105.5)
+const SPAN_ITEMS = ['최근 1년 불러오기', '최근 2년 불러오기', '전체 기간 불러오기']
 const flush = () => act(async () => {})
 
 // 불러와 첫 처방별 답까지 받은 상태
@@ -572,12 +656,14 @@ describe('AC-514.1 첫 그림', () => {
 
   it('AC-514.1 저장된 숫자가 하나도 없으면 맨 위 안내와 빈 섹션이고, 처방별·보고는 비트 PC 안내다', async () => {
     answers({})
+    vi.mocked(readCoverage).mockResolvedValue([]) // 저장된 숫자가 없으면 덮은 기간도 없다
     draw()
     expect(await screen.findByText('아직 저장된 통계가 없어요')).toBeTruthy()
-    expect(screen.getByText('비트 PC에서 [비트에서 불러오기]를 누르거나, 비트에서 내보낸 파일을 넣으면 숫자가 채워져요. 한 번 저장하면 휴대폰에서도 볼 수 있어요.')).toBeTruthy()
+    expect(screen.getByText('비트 PC에서 [이 기간 불러오기]를 누르거나, 비트에서 내보낸 파일을 넣으면 숫자가 채워져요. 한 번 저장하면 휴대폰에서도 볼 수 있어요.')).toBeTruthy()
     expect(pageText()).toContain('숫자를 불러오면 이 기간의 평균 환자 수와 신환·재진이 보여요.')
     expect(screen.getAllByText('비트 PC에서 불러오면 보여요')).toHaveLength(BIT_ONLY_COUNT)
-    expect(pageText()).toContain('자료: 아직 저장된 숫자가 없어요')
+    // 상태 한 줄 저장된 숫자 칸(stats-tabs AC-9106.2, 옛 '자료: 아직 저장된 숫자가 없어요'). 이 기기는 불러올 수 없어 뒷글이 없다(AC-9106.3)
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자아직 없어요')
   })
 
   it('AC-513.4 저장된 숫자는 있는데 고른 기간에 자료가 없으면 맨 위 안내 없이 notes §4 글이다', async () => {
@@ -651,13 +737,15 @@ describe('AC-514.2 기간 단추', () => {
     answers({ ...SAVED_NOW, [R90.current.from]: read([day('2026-11-01', 10), day('2026-11-02', 10)], { latest: BIT_AT }) })
     draw()
     await sectionsShown()
+    showTab('환자') // [자세히]는 환자 탭 카드 안이다(stats-tabs AC-9102.1)
     const opened = () => screen.getAllByRole('button', { name: '접기' })
     fireEvent.click(screen.getAllByRole('button', { name: '자세히' })[0]!)
     expect(opened()).toHaveLength(1)
 
     pressPeriod('최근 90일')
-    // 보이는 기다리는 칸 열이 모두 "불러오는 중"이다. 숨은 칸 묶음 안의 매출 읽는 중 글(기간 요약 둘째 줄·매출 칸)은 세지 않는다(stats-revenue AC-4111.1)
-    expect(screen.getAllByText('불러오는 중').filter((node) => node.closest('[hidden]') === null)).toHaveLength(WAITING_TITLES.length)
+    // 보이는 기다리는 칸은 고른 탭(환자)의 카드 하나이고 "불러오는 중"이다(stats-tabs AC-9101.8). 숨은 칸 묶음 안의 매출 읽는 중 글은 세지 않는다(stats-revenue AC-4111.1)
+    expect(selectedTab()).toBe('환자')
+    expect(screen.getAllByText('불러오는 중').filter((node) => node.closest('[hidden]') === null)).toHaveLength(1)
     await sectionsShown()
     expect(screen.queryByText('불러오는 중')).toBeNull()
     expect(opened()).toHaveLength(1)
@@ -669,7 +757,7 @@ describe('AC-514.3 비트에서 불러오기', () => {
     const { port, fake } = await drawReady()
     const reads = vi.mocked(readDays).mock.calls.length
 
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     const busy = screen.getByRole('button', { name: '불러오는 중' })
     expect(busy.getAttribute('aria-disabled')).toBe('true')
     expect(pageText()).toContain('비트 PC에서 읽는 중이에요.')
@@ -691,7 +779,7 @@ describe('AC-514.3 비트에서 불러오기', () => {
     })
     expect(saveStats).toHaveBeenCalledWith({ months: LOADED.months, days: LOADED.days, covered: LOADED.covered, source: 'bit' })
     await waitFor(() => expect(vi.mocked(readDays).mock.calls.length).toBeGreaterThan(reads))
-    await waitFor(() => expect(screen.getByRole('button', { name: LOAD }).getAttribute('aria-disabled')).toBeNull())
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
   })
 
   it('AC-514.3 끝나면 처방별 신환·재진과 보고 문장이 생긴다', async () => {
@@ -701,7 +789,7 @@ describe('AC-514.3 비트에서 불러오기', () => {
     expect(await screen.findByText('가짜처방')).toBeTruthy()
     await sectionsShown()
     expect(screen.queryByText('비트 PC에서 불러오면 보여요')).toBeNull()
-    expect(screen.getByRole('group', { name: '보고 고르기' })).toBeTruthy()
+    expect(reportGroup()).toBeTruthy()
     expect(pageText()).toContain(HOSPITAL)
     expect(pageText()).toMatch(/\d\d:\d\d까지 불러온 숫자예요\(오늘은 진료 중\)/)
   })
@@ -724,19 +812,19 @@ describe('AC-514.3 비트에서 불러오기', () => {
 
     answers({ [R30.current.from]: read([day('2026-11-01')], { latest: BIT_AT, fromFile: false }) })
     pressLoad(port)
-    // 다시 읽는 동안에는 출처 줄이 통째로 없으니 다시 읽은 출처 줄을 먼저 기다린다
-    await waitFor(() => expect(pageText()).toContain('자료: 비트 PC · 11월 13일 18:42 저장 · 방금'))
+    // 다시 읽는 동안에는 상태 한 줄이 통째로 없으니 다시 읽은 저장된 숫자 칸을 먼저 기다린다(stats-tabs AC-9106.3)
+    await waitFor(() => expect(statusItem('저장된 숫자')).toContain('마지막 저장 11월 13일 18:42 · 비트 PC · 방금'))
     expect(screen.queryByText(FILE_NOTE)).toBeNull()
   })
 
   it('AC-514.3 통로가 번호로 실패하면 오류 카드이고 저장하지 않으며 단추가 풀린다', async () => {
     const { port } = await drawReady()
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-STATS-TOO-BIG' }))
     const card = await screen.findByRole('alert')
     expect(card.textContent).toContain('오류 번호 E-STATS-TOO-BIG')
     expect(saveStats).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: LOAD }).getAttribute('aria-disabled')).toBeNull()
+    expect(loadButton().getAttribute('aria-disabled')).toBeNull()
   })
 
   it('AC-514.3 처방별 계산이 실패하면 오류 카드이고 내용을 옮기지 않는다', async () => {
@@ -797,15 +885,15 @@ describe('AC-514.3 비트에서 불러오기', () => {
     sayHello(port)
     await sectionsShown()
     pressLoad(port)
-    await waitFor(() => expect(pageText()).toContain('18:42 저장 · 방금'))
-    await waitFor(() => expect(screen.getByRole('button', { name: LOAD }).getAttribute('aria-disabled')).toBeNull())
+    await waitFor(() => expect(pageText()).toContain('18:42 · 비트 PC · 방금'))
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
 
     view = INCOMPLETE
     pressLoad(port)
     await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
     await sectionsShown() // 출처 줄은 처방별 답까지 받은 뒤 보인다
-    expect(pageText()).toContain('18:42 저장 · 방금 불러온 숫자는 저장하지 않았어요')
-    expect(pageText()).not.toContain('저장 · 방금 · 방금')
+    expect(pageText()).toContain('18:42 · 비트 PC · 방금 불러온 숫자는 저장하지 않았어요')
+    expect(pageText()).not.toContain('비트 PC · 방금 · 방금')
   })
 })
 
@@ -857,14 +945,14 @@ describe('AC-514.4 파일 길', () => {
     expect(card.textContent).toContain('오류 번호 E-ANALYZE-TIMEOUT')
   })
 
-  it('AC-514.4·AC-4001.2 파일을 읽는 동안 불러오기·파일 고르기가 막히고, 끝나면 풀린다([불러오기 설정]을 펼쳐 본다)', async () => {
+  it('AC-514.4·AC-9105.8 파일을 읽는 동안 불러오기·파일 고르기가 막히고, 끝나면 풀린다([더 불러오기]를 펼쳐 본다)', async () => {
     let finish: (answer: Awaited<ReturnType<typeof runAnalysis>>) => void = () => {}
     vi.mocked(runAnalysis).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     vi.mocked(toMonthPayload).mockReturnValue([])
     vi.mocked(toDayPayloads).mockReturnValue([])
     draw()
     await sectionsShown()
-    openSettings()
+    openMore()
     fireEvent.change(fileInput(), { target: { files: [fakeFile()] } })
     const button = screen.getByRole('button', { name: '파일 고르기' })
     expect(button.getAttribute('aria-disabled')).toBe('true')
@@ -876,12 +964,12 @@ describe('AC-514.4 파일 길', () => {
 })
 
 describe('AC-514.5 연결 상태', () => {
-  it('AC-514.5·AC-4001.5·AC-4403.1 확장이 없는 곳은 [불러오기 설정]을 펼치면 안내와 파일 길이고, 저장된 숫자만 보인다', async () => {
+  it('AC-514.5·AC-9105.7·AC-4403.1 확장이 없는 곳은 기간 카드에 안내가 있고 [더 불러오기]를 펼치면 파일 길이며, 저장된 숫자만 보인다', async () => {
     draw()
     await sectionsShown()
     expect(screen.getByText('비트 PC의 크롬에서 불러올 수 있어요')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
-    openSettings()
+    expect(queryLoadButton()).toBeNull()
+    openMore()
     expect(screen.getByRole('button', { name: '파일 고르기' })).toBeTruthy()
     expect(pageText()).toContain('하루 평균 내원')
     expect(screen.getAllByText('비트 PC에서 불러오면 보여요')).toHaveLength(BIT_ONLY_COUNT)
@@ -896,11 +984,11 @@ describe('AC-514.5 연결 상태', () => {
     expect(screen.getByRole('link', { name: '비트 PC 연결' }).getAttribute('href')).toBe('/claim/setup')
   })
 
-  it('AC-514.5·AC-4001.1 안심 줄은 하나이고 [불러오기 설정] 펼칠 칸 안에 늘 있다', async () => {
+  it('AC-514.5·AC-9105.5 안심 줄은 하나이고 [더 불러오기] 판 안에 늘 있다', async () => {
     draw()
     await sectionsShown()
     expect(screen.getAllByText(PRIVACY_LINE)).toHaveLength(1)
-    const panel = document.getElementById(screen.getByRole('button', { name: SETTINGS }).getAttribute('aria-controls') ?? '')
+    const panel = document.getElementById(moreButton().getAttribute('aria-controls') ?? '')
     expect(panel?.contains(screen.getByText(PRIVACY_LINE))).toBe(true)
   })
 })
@@ -917,7 +1005,7 @@ describe('AC-514.6 저장 실패·확인 필요', () => {
     expect(card.textContent).toContain('오류 번호 E-STATS-SAVE-FAILED')
     expect(pageText()).toContain('방금 불러온 숫자는 화면에 그대로 있어요.')
     await sectionsShown() // 출처 줄은 처방별 답까지 받은 뒤 보인다
-    expect(pageText()).toContain('자료: 비트 PC · 방금 불러옴 · 아직 저장하지 못했어요')
+    expect(statusItem('저장된 숫자')).toMatch(/ · 방금 불러온 숫자는 아직 저장하지 못했어요$/)
     // 저장된 10·10명에 방금 만든 77명을 합친 하루 평균
     await waitFor(() => expect(pageText()).toContain('32건'))
     expect(vi.mocked(readDays).mock.calls.length).toBe(reads)
@@ -944,7 +1032,7 @@ describe('AC-514.6 저장 실패·확인 필요', () => {
     expect(saveStats).not.toHaveBeenCalled()
     expect(pageText()).toContain('차트번호 없는 내원 3건 · 중복 내원 1건 · 첫 내원을 못 찾은 환자 2명이 있어요. 비트에서 이 기록을 고친 뒤 다시 불러와 주세요.')
     expect(pageText()).toContain('아래 그래프는 전에 저장한 숫자(11월 12일 18:30 저장)예요. 처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.')
-    expect(pageText()).toContain('자료: 비트 PC · 11월 12일 18:30 저장 · 방금 불러온 숫자는 저장하지 않았어요')
+    expect(statusItem('저장된 숫자')).toContain('마지막 저장 11월 12일 18:30 · 비트 PC · 방금 불러온 숫자는 저장하지 않았어요')
     expect(await screen.findByText('가짜처방')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull()
   })
@@ -996,7 +1084,7 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     fakeWorker()
     draw()
     sayHello(port)
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
     await screen.findByRole('alert')
     expect(heading('환자 요약')).toBeNull()
 
@@ -1008,9 +1096,9 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     expect(cards.some((text) => text.includes('오류 번호 E-STATS-READ-FAILED'))).toBe(true)
     expect(cards.some((text) => text.includes('오류 번호 E-STATS-SAVE-FAILED'))).toBe(true)
     expect(pageText()).toContain('77명')
-    expect(pageText()).toContain('자료: 비트 PC · 방금 불러옴 · 아직 저장하지 못했어요')
+    expect(statusItem('저장된 숫자')).toMatch(/ · 방금 불러온 숫자는 아직 저장하지 못했어요$/)
     expect(await screen.findByText('가짜처방')).toBeTruthy()
-    expect(screen.getByRole('group', { name: '보고 고르기' })).toBeTruthy()
+    expect(reportGroup()).toBeTruthy()
     expect(pageText()).not.toContain('아직 저장된 통계가 없어요')
   })
 
@@ -1041,20 +1129,20 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     fakeWorker(INCOMPLETE)
     draw()
     sayHello(port)
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
     await screen.findByRole('alert')
 
     pressLoad(port)
     await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
     await sectionsShown()
     expect(await screen.findByText('가짜처방')).toBeTruthy()
-    expect(screen.getByRole('group', { name: '보고 고르기' })).toBeTruthy()
+    expect(reportGroup()).toBeTruthy()
     expect(pageText()).toContain('오류 번호 E-STATS-READ-FAILED')
     expect(pageText()).toContain('처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.')
     expect(pageText()).not.toContain('전에 저장한 숫자')
     expect(pageText()).not.toContain('아직 저장된 통계가 없어요')
     expect(pageText()).not.toContain('불러온 숫자에 이 기간 자료가 없어요.') // 못 읽었을 뿐 없다고 하지 않는다
-    expect(pageText()).not.toContain('자료:')
+    expect(statusItem('저장된 숫자')).toBeNull()
   })
 
   it('AC-514.6·AC-4403.1 확인 필요 뒤 기간을 바꾼 읽기가 실패하면 앞 기간 숫자 없이 처방별·보고만 지금 기간으로 그린다', async () => {
@@ -1072,13 +1160,13 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     pressPeriod('최근 90일')
     await waitFor(() => expect(pageText()).toContain('오류 번호 E-STATS-READ-FAILED'))
     await sectionsShown()
-    expect(pageText()).not.toContain('진료한 날') // 앞 기간 숫자의 기간 요약이 없다
+    expect(pageText()).not.toMatch(/진료한 날 \d+일/) // 앞 기간 숫자의 기간 요약이 없다(휴일에 따라 까닭 글 '저장된 진료한 날이 없어서'와 다르다)
     expect(pageText()).not.toContain('기간 합계')
     expect(pageText()).not.toContain('전에 저장한 숫자')
-    expect(pageText()).not.toContain('자료:') // 앞 기간의 출처를 지금 기간 출처처럼 보이지 않는다
+    expect(statusItem('저장된 숫자')).toBeNull() // 앞 기간의 출처를 지금 기간 출처처럼 보이지 않는다(상태 한 줄 없음, AC-9106.1)
     expect(pageText()).not.toContain('불러온 숫자에 이 기간 자료가 없어요.')
     expect(screen.getByText('가짜처방')).toBeTruthy()
-    expect(screen.getByRole('group', { name: '보고 고르기' })).toBeTruthy()
+    expect(reportGroup()).toBeTruthy()
   })
 
   it('AC-514.1·AC-4001.4·AC-4403.1 파일 확인 필요는 방금 불러온 처방별·보고가 없어 읽기가 실패하면 섹션을 그리지 않는다(읽기 실패는 접힌 채라 펼쳐 본다)', async () => {
@@ -1090,7 +1178,7 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     await screen.findByRole('alert')
     fireEvent.change(fileInput(), { target: { files: [fakeFile()] } })
     await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
-    openSettings()
+    openMore()
     await waitFor(() => expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBeNull())
     expect(heading('환자 요약')).toBeNull()
   })
@@ -1109,13 +1197,13 @@ describe('AC-514.6 읽기가 실패해도 방금 불러온 숫자는 보인다',
     expect(screen.queryByText('불러오는 중')).toBeNull()
     await hand.answerSplit(0, '가짜처방하나')
     expect(heading('환자 요약')).toBeNull()
-    expect(screen.queryByRole('group', { name: '보고 고르기' })).toBeNull()
+    expect(queryReportGroup()).toBeNull()
 
     answers(SAVED_NOW)
     fireEvent.click(screen.getByRole('button', { name: '다시 읽기' }))
     await sectionsShown()
     expect(screen.getByText('가짜처방하나')).toBeTruthy()
-    expect(screen.getByRole('group', { name: '보고 고르기' })).toBeTruthy()
+    expect(reportGroup()).toBeTruthy()
     expect(hand.splits).toHaveLength(1)
   })
 
@@ -1217,7 +1305,7 @@ describe('AC-514.2 처방별 답은 그 기간·그 불러오기의 것만 쓴�
 describe('AC-514.6 일은 한 번에 하나', () => {
   it('AC-514.6 불러오는 동안 [다시 저장]은 막히고 눌러도 보내지 않는다', async () => {
     const { port } = await saveFailedOnce()
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
 
     const retry = screen.getByRole('button', { name: '다시 저장' })
     expect(retry.getAttribute('aria-disabled')).toBe('true')
@@ -1236,12 +1324,12 @@ describe('AC-514.6 일은 한 번에 하나', () => {
     vi.mocked(saveStats).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
     fireEvent.click(screen.getByRole('button', { name: '다시 저장' }))
 
-    const load = screen.getByRole('button', { name: LOAD })
+    const load = loadButton()
     expect(load.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(load)
     expect(port.sent.filter((message) => message.cmd === 'stats.rows')).toHaveLength(1)
 
-    openSettings()
+    openMore()
     expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBe('true')
     fireEvent.change(fileInput(), { target: { files: [fakeFile()] } })
     expect(runAnalysis).not.toHaveBeenCalled()
@@ -1336,7 +1424,7 @@ describe('AC-514.6 일은 한 번에 하나', () => {
     await loadIsFree()
 
     // 불러오기를 시작하면 파일 실패·확인 필요가 바로 사라진다
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     expect(screen.queryByText('가짜나쁜파일.xlsx')).toBeNull()
     expect(screen.queryByText('일부 기록을 확인하지 못해 저장하지 않았어요')).toBeNull()
     expect(pageText()).not.toContain('오류 번호 E-PARSE-EMPTY')
@@ -1345,33 +1433,33 @@ describe('AC-514.6 일은 한 번에 하나', () => {
     act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-STATS-TOO-BIG' }))
     await waitFor(() => expect(pageText()).toContain('오류 번호 E-STATS-TOO-BIG'))
     await loadIsFree()
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     expect(pageText()).not.toContain('오류 번호 E-STATS-TOO-BIG')
   })
 })
 
 describe('AC-514.7 출처 줄과 파일 안내', () => {
-  it('AC-514.7·AC-4001.6 비트 출처 줄: 가장 최근 시각(한국 시간)과 덮은 끝(짧은 끝 글)', async () => {
+  it('AC-514.7·AC-9106.2·AC-9106.3 비트 출처: 저장된 숫자 칸에 덮은 정도 · 가장 최근 시각(한국 시간) · 출처', async () => {
     draw()
     await sectionsShown()
-    expect(pageText()).toContain('자료: 비트 PC · 11월 13일 18:42 저장 · 어제(11월 12일)까지')
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
     expect(pageText()).not.toContain('끝난 날로 저장했어요')
   })
 
-  it('AC-514.7·AC-4001.6 파일 출처 줄', async () => {
+  it('AC-514.7·AC-9106.2·AC-9106.3 파일 출처(덮은 끝이 기간 끝 앞이면 일부만)', async () => {
     answers({ [R30.current.from]: read([day('2026-11-01')], { latest: FILE_AT, fromFile: true }) })
     vi.mocked(readCoverage).mockResolvedValue([{ from: '2026-09-01', to: '2026-11-05' }])
     draw()
     await sectionsShown()
-    expect(pageText()).toContain('자료: 파일 · 11월 12일 18:30 저장 · 11월 5일까지')
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 일부만 있어요(30일 가운데 23일) · 마지막 저장 11월 12일 18:30 · 파일')
     expect(pageText()).not.toContain('끝난 날로 저장했어요')
   })
 
-  it('AC-514.8·AC-4001.6 오늘까지 덮었으면 오늘로 적는다', async () => {
+  it('AC-514.8·AC-9106.2 오늘까지 덮었으면(오늘 진료 끝으로 저장) 이 기간 모두 있다', async () => {
     vi.mocked(readCoverage).mockResolvedValue([{ from: '2026-09-01', to: TODAY }])
     draw()
     await sectionsShown()
-    expect(pageText()).toContain('18:42 저장 · 오늘(11월 13일)까지')
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
     expect(pageText()).not.toContain('끝난 날로 저장했어요')
   })
 
@@ -1379,7 +1467,7 @@ describe('AC-514.7 출처 줄과 파일 안내', () => {
     answers({ [R30.current.from]: read([day('2026-11-01')], { latest: BIT_AT, fromFile: true }) })
     draw()
     expect(await screen.findByText(FILE_NOTE)).toBeTruthy()
-    expect(pageText()).toContain('자료: 비트 PC')
+    expect(statusItem('저장된 숫자')).toContain(' · 비트 PC')
   })
 
   it('AC-514.7 읽은 줄이 모두 비트이면(fromFile false) 보이지 않는다', async () => {
@@ -1405,14 +1493,15 @@ describe('AC-514.7 출처 줄과 파일 안내', () => {
     expect(screen.queryByText(FILE_NOTE)).toBeNull()
     fireEvent.change(fileInput(), { target: { files: [fakeFile()] } })
     expect(await screen.findByText(FILE_NOTE)).toBeTruthy()
-    expect(pageText()).toContain('자료: 파일 · 방금 불러옴 · 아직 저장하지 못했어요')
+    expect(statusItem('저장된 숫자')).toMatch(/ · 방금 불러온 숫자는 아직 저장하지 못했어요$/)
   })
 
-  it('AC-514.7 latest가 null이면 출처 줄만 숨기고, fromFile이 참이면 문장은 보인다', async () => {
+  it('AC-514.7·AC-9106.3 latest가 null이면 마지막 저장 글만 없고, fromFile이 참이면 문장은 보인다', async () => {
     answers({ [R30.current.from]: read([day('2026-11-01')], { latest: null, fromFile: true }) })
     draw()
     expect(await screen.findByText(FILE_NOTE)).toBeTruthy()
-    expect(pageText()).not.toContain('자료:')
+    await sectionsShown()
+    expect(statusItem('저장된 숫자')).not.toContain('마지막 저장')
     expect(pageText()).not.toContain('아직 저장된 통계가 없어요')
   })
 })
@@ -1420,7 +1509,6 @@ describe('AC-514.7 출처 줄과 파일 안내', () => {
 describe('AC-514.8 오늘 진료 끝', () => {
   it('AC-514.8·AC-4001.3 켜고 불러오면 closeToday true로 가고 보고 날짜 줄에 진료 중이 없다', async () => {
     const { port, fake } = await drawReady()
-    openSettings()
     fireEvent.click(screen.getByRole('checkbox', { name: '오늘 진료 끝' }))
     pressLoad(port)
     await waitFor(() => expect(fake.sent.find((message) => message.type === 'load')).toMatchObject({ closeToday: true }))
@@ -1467,14 +1555,14 @@ describe('AC-514.9 화면 상태는 메모리에만', () => {
 })
 
 describe('AC-514.10 폭별 배치', () => {
-  it('AC-514.10 768px 미만에서 기간 단추는 44px·같은 폭이고 머리는 세로로 쌓인다', async () => {
+  it('AC-514.10·AC-9105.1 768px 미만에서 기간 단추는 44px·같은 폭이다(기간 카드 첫 줄은 PC 화면 그대로 · 넘치면 다음 줄)', async () => {
     draw()
     await sectionsShown()
     const group = screen.getByRole('group', { name: '기간' })
     expect(group.className).toContain('max-md:grid-cols-4')
     expect(group.className).toContain('max-md:w-full')
     for (const button of periodButtons()) expect(button.className).toContain('max-md:h-11')
-    expect(group.parentElement?.className).toContain('max-md:flex-col')
+    expect(group.parentElement?.className).toContain('flex-wrap')
   })
 
   it('AC-514.10·AC-801.2·AC-4411.1·AC-4408.2 기다리는 자리는 그린 화면과 같은 차례의 요약 + 카드 다섯이고, 카드는 나란히 놓지 않고 한 줄씩 쌓는다', () => {
@@ -1647,7 +1735,7 @@ describe('AC-514.11 저장했는데 읽지 못했을 때의 안내', () => {
     const { port } = await savedButReadFailed()
     noteShown()
 
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     noNote()
 
     act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-STATS-TOO-BIG' }))
@@ -1695,7 +1783,7 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
   // 불러오기를 눌러 답 없이 20분을 보낸다. 이 동안만 시계가 가짜다(findBy·waitFor는 진짜 시계로 돈다)
   async function stallLoad() {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     await act(async () => {
       await vi.advanceTimersByTimeAsync(LIMIT_MS)
     })
@@ -1708,8 +1796,9 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
 
     expect(hasCard()).toBe(true)
     expect(screen.getByRole('button', { name: '다시 확인' })).toBeTruthy()
+    openMore()
     expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBeNull()
-    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+    expect(queryLoadButton()).toBeNull()
     expect(saveStats).not.toHaveBeenCalled()
   })
 
@@ -1721,10 +1810,10 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
     pressRetry()
     expect(hasCard()).toBe(false)
     expect(pageText()).not.toContain(CARD)
-    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+    expect(queryLoadButton()).toBeNull()
 
     sayHello(port)
-    expect(await screen.findByRole('button', { name: LOAD })).toBeTruthy()
+    expect(await findLoadButton()).toBeTruthy()
     expect(hasCard()).toBe(false)
   })
 
@@ -1734,7 +1823,7 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
     expect(hasCard()).toBe(true)
     pressRetry()
     sayHello(port)
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
 
     act(() => port.fireDisconnect())
 
@@ -1749,7 +1838,7 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
     expect(hasCard()).toBe(true)
     pressRetry()
     sayHello(port) // 가짜 크롬은 다시 붙어도 같은 포트를 준다
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
     expect(hasCard()).toBe(false) // 지금부터 보이는 카드는 앞 일의 것이 아니다
 
     await stallLoad()
@@ -1780,7 +1869,7 @@ describe('AC-514.12 답 없이 멈춘 불러오기', () => {
 
     pressRetry()
     sayHello(port)
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
 
     expect(screen.getByText('가짜처방하나')).toBeTruthy()
     expect(hand.splits).toHaveLength(1)
@@ -2061,7 +2150,7 @@ describe('AC-1205.7 불러올 때 묶음을 서버에서 다시 읽어 센다 (t
     let answer: (rows: RxGroup[]) => void = () => undefined
     vi.mocked(listStatsRxGroups).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
 
-    fireEvent.click(screen.getByRole('button', { name: LOAD }))
+    fireEvent.click(loadButton())
     expect(listStatsRxGroups).toHaveBeenCalledTimes(2)
     const request = finishStream(port) // 다시 읽기 답을 기다리지 않고 stats.rows가 이미 나갔다
     await flush()
@@ -2107,7 +2196,7 @@ describe('AC-1205.7 불러올 때 묶음을 서버에서 다시 읽어 센다 (t
     fireEvent.change(fileInput(), { target: { files: [fakeFile()] } })
     await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
     expect(vi.mocked(runAnalysis).mock.calls[0]![1]).toEqual({ today: TODAY, groups: defsOf(SAVED_GROUP) })
-    openSettings()
+    openMore()
     await waitFor(() => expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBeNull())
   })
 })
@@ -2116,8 +2205,8 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
   const unitGroup = () => screen.getAllByRole('group', { name: '보는 단위' })[0]!
   const pressUnit = (name: '일별' | '주별' | '월별') => fireEvent.click(within(unitGroup()).getByRole('button', { name }))
   const unitPressed = () => within(unitGroup()).getAllByRole('button').map((button) => button.getAttribute('aria-pressed'))
-  const customButton = () => within(screen.getByRole('group', { name: '기간 골라 보기' })).getByRole('button', { name: /^직접 날짜/ })
-  const reportButtons = () => within(screen.getByRole('group', { name: '보고 고르기' })).getAllByRole('button')
+  const customButton = () => within(screen.getByRole('group', { name: '보는 기간' })).getByRole('button', { name: /^직접 날짜/ })
+  const reportButtons = () => within(reportGroup()).getAllByRole('button')
   const KEY = groupKey(SAVED_GROUP.codes)
   const withGroup = (row: DayPayload, patients: number): DayPayload => ({ ...row, groups: [{ id: KEY, patients, newPatients: 1, returning: patients - 1 }] })
   // 10월: 하루 평균 42명(40·44명)·신환 4명·재진 80명, 9월: 39명, 작년 10월: 덮지 않음(자료 없음). 묶음 31건씩
@@ -2126,11 +2215,13 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
     '2026-09-01': read([withGroup(day('2026-09-10', 39), 20)], { latest: BIT_AT }),
   }
 
-  it('AC-1703.1·AC-1708.1 처음 열면 [최근 30일]만 눌려 있고 [일별][주별][월별]·[직접 날짜]는 안 눌려 있으며 글은 지금과 같다', async () => {
+  it('AC-1703.1·AC-1708.1·AC-9105.1 처음 열면 [최근 30일]만 눌려 있고 [일별][주별][월별]·[직접 날짜]는 안 눌려 있으며 글은 지금과 같다', async () => {
     draw()
     await sectionsShown()
-    expect(screen.getByText('빠르게 보기')).toBeTruthy()
-    expect(screen.getByRole('group', { name: '기간 골라 보기' })).toBeTruthy()
+    // 기간 카드 첫 줄(stats-tabs AC-9105.1): 이름 '보는 기간' 묶음 안에 빠른 단추와 기간 골라 보기. '빠르게 보기' 글 · '기간 골라 보기' 이름은 없다
+    expect(screen.getByRole('group', { name: '보는 기간' })).toBeTruthy()
+    expect(screen.queryByText('빠르게 보기')).toBeNull()
+    expect(screen.queryByRole('group', { name: '기간 골라 보기' })).toBeNull()
     expect(periodButtons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false'])
     expect(unitPressed()).toEqual(['false', 'false', 'false'])
     expect(customButton().getAttribute('aria-pressed')).toBe('false')
@@ -2251,7 +2342,7 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
     expect(within(rxPanel('처방별 신환·재진')).getAllByText('가짜처방').length).toBeGreaterThan(0)
   })
 
-  it('AC-1706.5·AC-4001.6 고른 기간의 출처 줄은 자르지 않은 덮은 기간의 끝(data.coveredTo)으로 쓴다', async () => {
+  it('AC-1706.5·AC-9106.2 고른 기간의 저장된 숫자 칸은 고른 기간을 덮은 정도이고 자른 덮은 끝 글이 없다', async () => {
     vi.mocked(readCoverage).mockResolvedValue([{ from: '2025-01-01', to: '2026-11-12' }])
     answers({ ...SAVED_NOW, ...OCTOBER })
     draw()
@@ -2259,7 +2350,8 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
     pressUnit('일별')
     await sectionsShown()
     expect(pageText()).toContain('2026년 10월 1일 – 31일 · 일별')
-    expect(pageText()).toContain('자료: 비트 PC · 11월 13일 18:42 저장 · 어제(11월 12일)까지')
+    // 고른 기간(10월)을 저장된 덮은 기간으로 센다(stats-tabs AC-9106.2). 덮은 끝을 기간 끝으로 자른 글은 없다
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
     expect(pageText()).not.toContain('10월 31일까지')
   })
 
@@ -2267,7 +2359,7 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
     answers({ ...SAVED_NOW, ...OCTOBER })
     draw()
     await sectionsShown()
-    expect(screen.queryByRole('group', { name: '보고 고르기' })).toBeNull()
+    expect(queryReportGroup()).toBeNull()
     pressUnit('일별')
     await sectionsShown()
     await waitFor(() => expect(reportButtons().map((button) => button.textContent)).toEqual(['고른 기간 보고', '오늘 일일보고', '어제 일일보고', '이번 달 월말보고', '지난달 월말보고']))
@@ -2281,7 +2373,7 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
 
     pressPeriod('최근 30일')
     await sectionsShown()
-    expect(screen.queryByRole('group', { name: '보고 고르기' })).toBeNull()
+    expect(queryReportGroup()).toBeNull()
     expect(screen.getAllByText('비트 PC에서 불러오면 보여요')).toHaveLength(BIT_ONLY_COUNT)
   })
 
@@ -2290,14 +2382,14 @@ describe('통계 화면에 기간 고르기 잇기 (stats-period TASK-8)', () =>
     pressLoad(port)
     await screen.findByText('가짜처방')
     expect(reportButtons().map((button) => button.textContent)).toEqual(['오늘 일일보고', '어제 일일보고', '이번 달 월말보고', '지난달 월말보고'])
-    fireEvent.click(within(screen.getByRole('group', { name: '보고 고르기' })).getByRole('button', { name: '어제 일일보고' }))
+    fireEvent.click(within(reportGroup()).getByRole('button', { name: '어제 일일보고' }))
 
     pressUnit('일별')
     await sectionsShown()
     await waitFor(() => expect(reportButtons()[0]!.textContent).toBe('고른 기간 보고'))
     expect(reportButtons().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false'])
 
-    fireEvent.click(within(screen.getByRole('group', { name: '보고 고르기' })).getByRole('button', { name: '지난달 월말보고' }))
+    fireEvent.click(within(reportGroup()).getByRole('button', { name: '지난달 월말보고' }))
     pressPeriod('최근 7일')
     await sectionsShown()
     await waitFor(() => expect(reportButtons()).toHaveLength(4))
@@ -2394,15 +2486,16 @@ async function loadedWithBit(answer: (message: StatsSectionsRequest) => StatsWor
 }
 
 describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘긴다', () => {
-  // 환자 구성은 환자 카드, 시간대별 접수·원장님별은 진료 운영 카드 안 작은 칸이다(first90 AC-4411.1). 작은 칸 이름·글은 각 칸 시험이 본다
+  // 환자 구성은 환자 카드, 시간대별 접수는 진료 운영 카드 안 작은 칸, 원장님별은 원장님별 탭 카드다(stats-tabs AC-9102.2·9103.1). 작은 칸 이름·글은 각 칸 시험이 본다
   const BIT_NOTE = '비트 PC에서 불러오면 보여요'
   const countIn = (id: string, text: string) => (card(id).textContent ?? '').split(text).length - 1
 
-  it('AC-2706.1·AC-2706.5·AC-4411.1 비트 전용 칸은 환자 카드·진료 운영 카드 안에 있고, 이 기기에서 불러오기 전에는 Worker에 묻지 않고 비트 PC 안내다', async () => {
+  it('AC-2706.1·AC-2706.5·AC-4411.1·AC-9103.6 비트 전용 칸은 환자 카드·진료 운영 카드·원장님별 카드 안에 있고, 이 기기에서 불러오기 전에는 Worker에 묻지 않고 비트 PC 안내다', async () => {
     const { fake } = await drawReady()
     expect(countIn('stats-patients', BIT_NOTE)).toBe(1)
-    // 시간대별 접수 · 원장님별 · 원장님별 진료(room-rx AC-9905.13)
-    expect(countIn('stats-ops', BIT_NOTE)).toBe(3)
+    // 진료 운영은 시간대별 접수 하나, 원장님별 탭은 칸 셋 대신 빈 자리 하나(stats-tabs AC-9103.6)
+    expect(countIn('stats-ops', BIT_NOTE)).toBe(1)
+    expect(countIn('stats-doctors', BIT_NOTE)).toBe(1)
     pressPeriod('최근 90일')
     await sectionsShown()
     expect(sectionsSent(fake.sent)).toEqual([])
@@ -2419,10 +2512,11 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
     expect(sectionsSent(fake.sent)).toEqual([
       { type: 'sections', streamId: expect.any(String), from: R30.current.from, to: R30.current.to, previous: { from: R30.previous.from, to: R30.previous.to }, lines: { fresh: [], dose: [] } },
     ])
-    await waitFor(() => expect(card('stats-ops').textContent).toContain('나가짜원장'))
+    await waitFor(() => expect(card('stats-doctors').textContent).toContain('나가짜원장'))
     expect(card('stats-patients').textContent).toContain('30대')
     expect(countIn('stats-patients', BIT_NOTE)).toBe(0)
     expect(countIn('stats-ops', BIT_NOTE)).toBe(0)
+    expect(countIn('stats-doctors', BIT_NOTE)).toBe(0)
   })
 
   it('AC-2706.1 기간을 바꾸면 다시 묻고 다시 불러오지 않는다. 12개월의 끝은 불러온 끝(오늘)에서 자른다', async () => {
@@ -2434,35 +2528,38 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
     expect(sectionsSent(fake.sent)).toHaveLength(2)
     expect(port.sent.filter((message) => message.cmd === 'stats.rows')).toHaveLength(1)
     await waitFor(() => expect(within(cardHead('stats-patients')).getByText(/^최근 12개월 · /)).toBeTruthy())
-    await waitFor(() => expect(card('stats-ops').textContent).toContain('나가짜원장'))
+    await waitFor(() => expect(card('stats-doctors').textContent).toContain('나가짜원장'))
   })
 
   it.each<[string, BitSectionsView, string]>([
     ['none', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요'],
     ['old-helper', { kind: 'old-helper' }, '도우미를 업데이트하면 보여요'],
-  ])('AC-2706.5 Worker가 %s로 답하면 세 칸 모두 그 안내다', async (_name, view, title) => {
+  ])('AC-2706.5·AC-9103.6 Worker가 %s로 답하면 세 칸 모두 그 안내다(원장님별 탭은 빈 자리 하나)', async (_name, view, title) => {
     await loadedWithBit((message) => ({ type: 'sections-result', streamId: message.streamId, view }))
     await waitFor(() => expect(countIn('stats-patients', title)).toBe(1))
-    expect(countIn('stats-ops', title)).toBe(3)
+    expect(countIn('stats-ops', title)).toBe(1)
+    expect(countIn('stats-doctors', title)).toBe(1)
   })
 
   it('AC-2706.1 세 칸 답을 기다리는 동안 다른 칸은 그대로 그리고 세 칸은 숫자·안내 없이 제목·설명만이다', async () => {
     await loadedWithBit(() => null)
     expect(screen.getByText('가짜처방')).toBeTruthy()
     expect(card('stats-patients').textContent).not.toContain('30대')
-    expect(card('stats-ops').textContent).not.toContain('나가짜원장')
+    expect(card('stats-doctors').textContent).not.toContain('나가짜원장')
     expect(countIn('stats-patients', BIT_NOTE)).toBe(0)
     expect(countIn('stats-ops', BIT_NOTE)).toBe(0)
+    expect(countIn('stats-doctors', BIT_NOTE)).toBe(0)
   })
 
   it('AC-2706.1 세 칸 답이 실패하면 오류 카드 하나(번호만)이고 세 칸은 숫자 없이 비트 PC 안내다', async () => {
     await loadedWithBit((message) => ({ type: 'failed', streamId: message.streamId, code: 'E-ANALYZE-FAILED' }))
     await waitFor(() => expect(screen.getAllByRole('alert').filter((card) => card.textContent?.includes('오류 번호 E-ANALYZE-FAILED'))).toHaveLength(1))
     expect(countIn('stats-patients', BIT_NOTE)).toBe(1)
-    expect(countIn('stats-ops', BIT_NOTE)).toBe(3)
+    expect(countIn('stats-ops', BIT_NOTE)).toBe(1)
+    expect(countIn('stats-doctors', BIT_NOTE)).toBe(1)
   })
 
-  it('AC-9905.1·AC-9903.2 만든 줄은 이름·코드만 세 칸 묻기에 싣고, 줄을 다 읽어 줄이 바뀌면 다시 묻는다. 새 칸은 원장님별 바로 다음이다', async () => {
+  it('AC-9905.1·AC-9903.2·AC-9103.1 만든 줄은 이름·코드만 세 칸 묻기에 싣고, 줄을 다 읽어 줄이 바뀌면 다시 묻는다. 새 칸은 원장님별 탭 카드의 끝(환자·매출 → 예약·전환 다음)이다', async () => {
     const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
     let give: (lines: Awaited<ReturnType<typeof readDoctorLines>>) => void = () => undefined
     vi.mocked(readDoctorLines).mockImplementation(() => new Promise((resolve) => (give = resolve)))
@@ -2480,8 +2577,9 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
       fresh: [{ name: '가짜 주사', codes: ['INJA', 'INJB'] }],
       dose: [{ name: 'INJA', codes: ['INJA'] }],
     })
-    const doctors = within(card('stats-ops')).getByRole('heading', { name: '원장님별', level: 3 }).closest('section')!
-    expect(doctors.nextElementSibling).toBe(within(card('stats-ops')).getByRole('heading', { name: '원장님별 진료', level: 3 }).closest('section'))
+    expect(h3sIn(card('stats-doctors'))).toEqual(['원장님별 환자·매출', '원장님별 예약·전환', '원장님별 진료'])
+    const doctors = within(card('stats-doctors')).getByRole('heading', { name: '원장님별 예약·전환', level: 3 }).closest('section')!
+    expect(doctors.nextElementSibling).toBe(within(card('stats-doctors')).getByRole('heading', { name: '원장님별 진료', level: 3 }).closest('section'))
   })
 })
 
@@ -2596,14 +2694,17 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
   const rowsSent = (port: FakePort) => port.sent.filter((message) => message.cmd === 'stats.rows')
   const loadsSent = (sent: StatsWorkerRequest[]) => sent.filter((message): message is StatsLoadRequest => message.type === 'load')
   const splitsSent = (sent: StatsWorkerRequest[]) => sent.filter((message) => message.type === 'split')
-  // 불러올 기간·오늘 진료 끝은 [불러오기 설정] 펼칠 칸 안이다(stats-pc-ux AC-4001.1). [비트에서 불러오기]는 띠에 있다
+  // 불러올 기간(stats-tabs AC-9105.3·9105.6): 옛 '불러올 기간' 고르기 + [비트에서 불러오기]를 pickSpan(고른 이름을 둠) + pressStart(그 기간 단추를 누름)로 쓴다.
+  // 지금 보는 기간 = 기간 카드 [이 기간 불러오기], 넓은 기간 = [더 불러오기] 판 항목. 오늘 진료 끝은 기간 카드 둘째 줄 체크다
+  let span = VIEW_SPAN
+  beforeEach(() => {
+    span = VIEW_SPAN
+  })
   const pickSpan = (name: string) => {
-    openSettings()
-    fireEvent.click(within(screen.getByRole('group', { name: '불러올 기간' })).getByRole('button', { name }))
+    span = name
   }
-  const pressStart = () => fireEvent.click(screen.getByRole('button', { name: LOAD }))
+  const pressStart = () => pressSpan(span)
   const closeToday = () => {
-    openSettings()
     fireEvent.click(screen.getByRole('checkbox', { name: '오늘 진료 끝' }))
   }
   const reportText = () => heading('원장님 보고 문장')!.closest('section')!.textContent ?? ''
@@ -2646,7 +2747,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(vi.mocked(saveStats).mock.calls[0]![0]).toStrictEqual({ months: LOADED.months, days: LOADED.days, covered: LOADED.covered, source: 'bit' })
     await loadIsFree()
     await sectionsShown()
-    await waitFor(() => expect(pageText()).toContain('18:42 저장 · 방금'))
+    await waitFor(() => expect(pageText()).toContain('18:42 · 비트 PC · 방금'))
     expect(rowsSent(port)).toHaveLength(1)
     expect(pageText()).not.toContain('을 저장했어요.')
     expect(screen.queryByRole('button', { name: RESUME })).toBeNull()
@@ -2658,7 +2759,8 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
   ])('AC-3303.1 %s도 한 번에 읽는 길이면 요청 하나 · keep 칸 없음 · 끝난 상자 없음', async (name, from) => {
     const { port, fake } = await drawReady()
     pickSpan(name)
-    const request = pressLoad(port)
+    pressStart()
+    const request = finishStream(port)
     expect(request.args).toEqual({ from, to: TODAY })
     await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
     await loadIsFree()
@@ -2759,13 +2861,13 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(await screen.findByText('가짜처방')).toBeTruthy()
     await sectionsShown()
     // 고른 기간이면 보고 칸은 [고른 기간 보고]가 먼저다(AC-1707.1). 불러온 보고 문장은 [오늘 일일보고]에 있다
-    fireEvent.click(within(screen.getByRole('group', { name: '보고 고르기' })).getByRole('button', { name: '오늘 일일보고' }))
+    fireEvent.click(within(reportGroup()).getByRole('button', { name: '오늘 일일보고' }))
     expect(reportText()).toContain('120명')
     expect(reportText()).not.toContain('4,321')
     expect(boxOf('2023년 1월 1일 – 2026년 11월 12일을 저장했어요.').textContent).toContain('이제 위쪽 기간 고르기에서 2023년부터 어느 달·해든 볼 수 있어요.')
   })
 
-  it('AC-3303.4 나눠 읽는 동안 읽는 중 줄은 (k/N · 그 조각의 달)이고, 다 끝날 때까지 불러오기·파일·불러올 기간 단추가 막힌다', async () => {
+  it('AC-3303.4·AC-9105.8 나눠 읽는 동안 읽는 중 줄은 (k/N · 그 조각의 달)이고, 다 끝날 때까지 불러오기·파일·판 항목 단추가 막힌다', async () => {
     const { port } = await readyWith()
     pickSpan(ALL)
     pressStart()
@@ -2773,16 +2875,17 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
       await waitFor(() => expect(rowsSent(port)).toHaveLength(k + 1))
       expect(pageText()).toContain(progress(k + 1, 4, months))
       expect(pageText()).not.toContain('기간이 길면 1분쯤 걸려요.')
-      expect(screen.getByRole('button', { name: '불러오는 중' }).getAttribute('aria-disabled')).toBe('true')
+      expect(within(periodCard()).getByRole('button', { name: '불러오는 중' }).getAttribute('aria-disabled')).toBe('true')
+      openMore()
       expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBe('true')
-      for (const button of within(screen.getByRole('group', { name: '불러올 기간' })).getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(true)
+      for (const name of SPAN_ITEMS) expect(within(periodCard()).getByRole('button', { name }).getAttribute('aria-disabled'), name).toBe('true')
       finishStream(port)
     }
     await loadIsFree()
     expect(pageText()).not.toContain('비트 PC에서 읽는 중이에요')
   })
 
-  it('AC-3303.5·AC-4001.7 넷을 다 저장하면 불러오기 상자(개인정보 안내 줄이 든 펼칠 칸 포함) 바로 아래 상자(role=status)에 저장한 날짜(해를 넘으면 양 끝에 해)와 볼 수 있는 해가 있다', async () => {
+  it('AC-3303.5·AC-9105.10 넷을 다 저장하면 기간 카드(개인정보 안내 줄이 든 [더 불러오기] 판 포함) 아래 상자(role=status)에 저장한 날짜(해를 넘으면 양 끝에 해)와 볼 수 있는 해가 있다', async () => {
     const { port } = await readyWith()
     pickSpan(ALL)
     pressStart()
@@ -2792,7 +2895,8 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(box.textContent).toBe(DONE.join(''))
     expect(first.className).toContain('font-semibold')
     expect(screen.getByText(DONE[1]!).className).toContain('text-small')
-    expect(screen.getByRole('button', { name: '파일 고르기' }).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(periodCard().compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(periodCard().contains(box)).toBe(false)
     expect(screen.getByText(PRIVACY).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('button', { name: RESUME })).toBeNull()
     await loadIsFree()
@@ -3005,6 +3109,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     act(() => port.fireDisconnect())
     const STOPPED = '4번 가운데 2번째까지 저장하고 멈췄어요.'
     await waitFor(() => boxOf(STOPPED))
+    openMore() // [파일 고르기]는 [더 불러오기] 판 안이다(stats-tabs AC-9105.5)
     await waitFor(() => expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBeNull())
     const loadsBefore = loadsSent(fake.sent).length
     const boxText = boxOf(STOPPED).textContent
@@ -3028,7 +3133,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
 
     // 'ready'가 되면 풀리고, 누르면 넷째 요청이 셋째 조각의 read다
     sayHello(port)
-    await screen.findByRole('button', { name: LOAD })
+    await findLoadButton()
     await waitFor(() => expect(screen.getByRole('button', { name: RESUME }).getAttribute('aria-disabled')).toBeNull())
     expect(boxOf(STOPPED).textContent).toBe(boxText)
     fireEvent.click(screen.getByRole('button', { name: RESUME }))
@@ -3088,9 +3193,9 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     await sectionsShown()
     expect(pageText()).not.toContain('저장하고 멈췄어요')
     expect(screen.queryByRole('button', { name: RESUME })).toBeNull()
-    expect(screen.getByRole('button', { name: SETTINGS }).getAttribute('aria-expanded')).toBe('false')
-    openSettings()
-    expect(within(screen.getByRole('group', { name: '불러올 기간' })).getByRole('button', { name: '지금 보는 기간' }).getAttribute('aria-pressed')).toBe('true')
+    // [더 불러오기] 판은 닫힌 채이고 주 단추는 지금 보는 기간 [이 기간 불러오기]다(stats-tabs AC-9105.3·9105.5)
+    expect(moreButton().getAttribute('aria-expanded')).toBe('false')
+    expect(loadButton()).toBeTruthy()
   })
 
   // ── 지난 기간을 읽을 때의 화면 (stats-view-load TASK-2, REQ-8902) ──
@@ -3111,7 +3216,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     const revenueSent = (port: FakePort) => port.sent.filter((message) => message.cmd === 'revenue.days')
     // 고른 기간이면 보고 칸은 [고른 기간 보고]가 먼저다(AC-1707.1). 비트에서 불러온 보고 문장 자리는 [오늘 일일보고]다
     const dailyReportText = () => {
-      fireEvent.click(within(screen.getByRole('group', { name: '보고 고르기' })).getByRole('button', { name: '오늘 일일보고' }))
+      fireEvent.click(within(reportGroup()).getByRole('button', { name: '오늘 일일보고' }))
       return reportText()
     }
 
@@ -3228,164 +3333,169 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
   })
 })
 
-// ── 불러오기 띠 · 자료 글 · 접힘 (stats-pc-ux REQ-4001 TASK-4, 시안 docs/mockups/stats-pc-ux notes.md §1, design.md 'StatsScreen.tsx 바뀜') ──
-describe('REQ-4001 stats-pc-ux: 불러오기 띠 · 자료 글 · 접힘', () => {
-  const settings = () => screen.getByRole('button', { name: SETTINGS })
-  const foldPanel = () => document.getElementById(settings().getAttribute('aria-controls') ?? '') as HTMLElement
-  const band = () => foldPanel().previousElementSibling as HTMLElement
-  const expanded = () => settings().getAttribute('aria-expanded')
-  // 띠 왼쪽 자료 글(앞 글 + 뒤 muted span). 화면에 '자료:'로 시작하는 줄은 이것 하나뿐이다(기간 글 아래 따로 있던 자료 줄이 없다)
-  const sourceLine = () => {
-    const lines = screen.getAllByText(/^자료:/)
-    expect(lines).toHaveLength(1)
-    return lines[0]!
-  }
+// ── 불러오기 띠 · 자료 글 · 접힘 (stats-pc-ux REQ-4001) → 기간 카드 · 상태 한 줄 · [더 불러오기] 판 (stats-tabs REQ-9105·REQ-9106, TASK-12) ──
+// 한 줄 띠·[불러오기 설정] 접힘·띠 왼쪽 '자료: …' 글은 없어졌다(AC-9105.10). 같은 자리의 뜻(자료 글 · 펼친 칸 · 고른 기간으로 읽기 · 기억하지 않음)을 새 모양으로 본다
+describe('REQ-4001 → REQ-9105·REQ-9106: 기간 카드 · 상태 한 줄 · [더 불러오기] 판', () => {
+  const statusLine = () => screen.getByText('저장된 숫자', { selector: 'b' }).closest('p')!.parentElement!.parentElement!
+  const panel = () => document.getElementById(moreButton().getAttribute('aria-controls') ?? '') as HTMLElement
+  const expanded = () => moreButton().getAttribute('aria-expanded')
 
-  it('AC-4001.6: 띠 왼쪽 자료 글은 지금 자료 줄과 같은 글·색(앞 ink-2, 뒤 muted)이되 끝 글이 ` · 어제(…)까지`로 짧고 `끝난 날로 저장했어요`가 없다', async () => {
+  it('AC-4001.6·AC-9106.1·AC-9106.3: 상태 한 줄 저장된 숫자 칸은 굵은 이름 + 글 + 흐린 뒷글(마지막 저장 · 출처)이고 기간 카드 바로 아래이며 `끝난 날로 저장했어요`가 없다', async () => {
     draw()
     await sectionsShown()
-    const line = sourceLine()
-    expect(band().contains(line)).toBe(true)
-    expect(line.textContent).toBe('자료: 비트 PC · 11월 13일 18:42 저장 · 어제(11월 12일)까지')
-    const rest = line.querySelector('span')
-    expect(rest?.textContent).toBe(' · 어제(11월 12일)까지')
-    expect(rest?.className).toContain('text-muted')
-    expect(line.closest('.text-ink-2')).toBeTruthy()
-    expect(line.compareDocumentPosition(settings()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
+    const name = screen.getByText('저장된 숫자', { selector: 'b' })
+    const rest = name.parentElement!.querySelector('span')
+    expect(rest?.textContent).toBe(' · 마지막 저장 11월 13일 18:42 · 비트 PC')
+    expect(rest?.className).toContain('text-st-muted')
+    expect(periodCard().nextElementSibling).toBe(statusLine())
     expect(pageText()).not.toContain('끝난 날로 저장했어요')
+    expect(pageText()).not.toContain('자료: ')
   })
 
-  it('AC-4001.6: 오늘 진료 끝으로 덮었으면 ` · 오늘(11월 13일)까지`, 어제가 아닌 날이면 ` · 11월 5일까지`다', async () => {
+  it('AC-4001.6·AC-9106.2: 오늘까지 덮었으면 이 기간 모두, 기간 끝보다 앞에서 끝나면 일부만(날 수)이다', async () => {
     vi.mocked(readCoverage).mockResolvedValue([{ from: '2026-09-01', to: TODAY }])
     const first = draw()
     await sectionsShown()
-    expect(sourceLine().textContent).toBe('자료: 비트 PC · 11월 13일 18:42 저장 · 오늘(11월 13일)까지')
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
     first.unmount()
 
     vi.mocked(readCoverage).mockResolvedValue([{ from: '2026-09-01', to: '2026-11-05' }])
     draw()
     await sectionsShown()
-    expect(sourceLine().textContent).toBe('자료: 비트 PC · 11월 13일 18:42 저장 · 11월 5일까지')
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 일부만 있어요(30일 가운데 23일) · 마지막 저장 11월 13일 18:42 · 비트 PC')
   })
 
-  it('AC-4001.6: 방금 불러와 저장하면 띠 글에도 ` · 방금`이 같은 규칙으로 붙는다', async () => {
+  it('AC-4001.6·AC-9106.3: 방금 불러와 저장하면 저장된 숫자 칸 끝에 ` · 방금`이 붙는다', async () => {
     const { port } = await drawReady()
     pressLoad(port)
-    await waitFor(() => expect(pageText()).toContain('자료: 비트 PC · 11월 13일 18:42 저장 · 방금 · 어제(11월 12일)까지'))
+    await waitFor(() => expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC · 방금'))
     await sectionsShown()
-    expect(band().contains(sourceLine())).toBe(true)
+    expect(periodCard().nextElementSibling).toBe(statusLine())
   })
 
-  it('AC-4001.6: 파일 자료 안내 글은 띠 안 자료 글 바로 아래 줄이고, 기간 줄 뒤에는 자료 글이 없다', async () => {
+  it('AC-4001.6·AC-9106.5: 파일 자료 안내 글은 상태 한 줄 바로 아래 줄이고, 기간 카드 뒤에 자료 글이 따로 없다', async () => {
     answers({ [R30.current.from]: read([day('2026-11-01')], { latest: FILE_AT, fromFile: true }) })
     draw()
     const note = await screen.findByText(FILE_NOTE)
     await sectionsShown()
-    expect(band().contains(note)).toBe(true)
-    expect(note.previousElementSibling).toBe(sourceLine())
-    expect(sourceLine().compareDocumentPosition(screen.getByRole('group', { name: '기간' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(statusLine().contains(note)).toBe(true)
+    expect(note.previousElementSibling?.contains(screen.getByText('저장된 숫자', { selector: 'b' }))).toBe(true)
+    expect(periodCard().compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it("AC-4001.4: 저장된 숫자를 다 읽었는데 없으면('아직 저장된 통계가 없어요') 펼친 채 시작하고 자료 글은 `자료: 아직 저장된 숫자가 없어요`다", async () => {
+  it('AC-4001.4·AC-9106.3: 저장된 숫자가 없으면 저장된 숫자 칸은 `아직 없어요 · [이 기간 불러오기]를 누르면 채워져요`이고 기간 카드에 [이 기간 불러오기]가 있으며 판은 닫힌 채다', async () => {
     answers({})
+    vi.mocked(readCoverage).mockResolvedValue([]) // 저장된 숫자가 없으면 덮은 기간도 없다
+    const port = fakeChrome()
     draw()
+    sayHello(port)
     await screen.findByText('아직 저장된 통계가 없어요')
-    expect(expanded()).toBe('true')
-    expect(foldPanel().hidden).toBe(false)
-    expect(sourceLine().textContent).toBe('자료: 아직 저장된 숫자가 없어요')
-    expect(screen.getByRole('button', { name: '파일 고르기' })).toBeTruthy()
-  })
-
-  it('AC-4001.4: 저장된 숫자가 있으면 접힌 채이고 띠에 [비트에서 불러오기]가 있다', async () => {
-    await drawReady()
+    await sectionsShown()
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자아직 없어요 · [이 기간 불러오기]를 누르면 채워져요')
+    expect(loadButton()).toBeTruthy()
     expect(expanded()).toBe('false')
-    expect(foldPanel().hidden).toBe(true)
-    expect(band().contains(screen.getByRole('button', { name: LOAD }))).toBe(true)
-    expect(screen.queryByRole('button', { name: '파일 고르기' })).toBeNull()
+    expect(panel().hidden).toBe(true)
   })
 
-  it('AC-4001.4: 저장된 숫자를 읽는 동안은 접힌 채이고 자료 글이 없다', () => {
+  it('AC-4001.4·AC-9105.3: 저장된 숫자가 있으면 기간 카드 둘째 줄에 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기]가 차례로 있고 [파일 고르기]는 판 안이다', async () => {
+    await drawReady()
+    const check = screen.getByRole('checkbox', { name: '오늘 진료 끝' })
+    expect(periodCard().contains(check)).toBe(true)
+    expect(check.compareDocumentPosition(loadButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(loadButton().compareDocumentPosition(moreButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(expanded()).toBe('false')
+    expect(screen.queryByRole('button', { name: '파일 고르기' })).toBeNull()
+    openMore()
+    expect(panel().contains(screen.getByRole('button', { name: '파일 고르기' }))).toBe(true)
+  })
+
+  it('AC-4001.4·AC-9106.1: 저장된 숫자를 읽는 동안은 상태 한 줄이 없고 기간 카드는 있다', () => {
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     draw()
-    expect(expanded()).toBe('false')
+    expect(periodCard()).toBeTruthy()
+    expect(statusItem('저장된 숫자')).toBeNull()
     expect(pageText()).not.toContain('자료:')
   })
 
-  it('AC-4001.4: 읽기 실패는 접힌 채다', async () => {
+  it('AC-4001.4·AC-9106.1: 읽기 실패에는 상태 한 줄이 없고 판은 닫힌 채다', async () => {
     vi.mocked(readDays).mockRejectedValueOnce(new Error('가짜 실패'))
     draw()
     await screen.findByRole('alert')
+    expect(statusItem('저장된 숫자')).toBeNull()
     expect(expanded()).toBe('false')
-    expect(foldPanel().hidden).toBe(true)
+    expect(panel().hidden).toBe(true)
   })
 
-  it('AC-4001.4: 펼친 채 시작해 [불러오기 설정]을 누르지 않았으면 불러와 저장된 숫자가 생길 때 저절로 접힌다', async () => {
+  it('AC-4001.4·AC-9110.1: 저장된 숫자가 없는 화면에서 불러와 저장된 숫자가 생기면 첫 안내가 없어지고 저장된 숫자 칸이 ` · 방금`이다', async () => {
     answers({})
     const port = fakeChrome()
     draw()
     sayHello(port)
     await screen.findByText('아직 저장된 통계가 없어요')
-    expect(expanded()).toBe('true')
 
     answers(SAVED_NOW)
     pressLoad(port)
     await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(pageText()).toContain('18:42 저장 · 방금'))
+    await waitFor(() => expect(pageText()).toContain('18:42 · 비트 PC · 방금'))
     expect(pageText()).not.toContain('아직 저장된 통계가 없어요')
-    expect(expanded()).toBe('false')
-    expect(foldPanel().hidden).toBe(true)
   })
 
-  it('AC-4001.4: 사용자가 [불러오기 설정]을 눌러 펼쳐 두었으면 저장된 뒤에도 펼친 채다', async () => {
+  it('AC-4001.4·AC-9105.5: [더 불러오기]를 눌러 펼쳐 둔 판은 불러와 저장된 뒤에도 펼친 채다(다시 누르거나 밖을 누르거나 Esc로만 닫힌다)', async () => {
     answers({})
     const port = fakeChrome()
     draw()
     sayHello(port)
     await screen.findByText('아직 저장된 통계가 없어요')
-    fireEvent.click(settings())
-    fireEvent.click(settings())
+    fireEvent.click(moreButton())
+    fireEvent.click(moreButton())
+    fireEvent.click(moreButton())
     expect(expanded()).toBe('true')
 
     answers(SAVED_NOW)
-    pressLoad(port)
-    await waitFor(() => expect(pageText()).toContain('18:42 저장 · 방금'))
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toContain('18:42 · 비트 PC · 방금'))
     expect(expanded()).toBe('true')
   })
 
-  it('AC-4001.4: 저장된 숫자가 없는 화면은 기간을 바꿔 다시 읽는 동안에도 펼친 채다(접혔다 펼쳐지며 깜박이지 않는다)', async () => {
+  it('AC-4001.4·AC-9105.1: 저장된 숫자가 없는 화면은 기간을 바꿔 다시 읽는 동안에도 기간 카드가 그대로다(깜박이지 않는다)', async () => {
     answers({})
     draw()
     await screen.findByText('아직 저장된 통계가 없어요')
+    const before = periodCard()
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     pressPeriod('최근 90일')
     expect(screen.getAllByText('불러오는 중').length).toBeGreaterThan(0)
-    expect(expanded()).toBe('true')
+    expect(periodCard()).toBe(before)
   })
 
-  it('AC-4001.5: 저장된 숫자가 있어도 도우미가 없으면 펼친 채다', async () => {
+  it('AC-4001.5·AC-9105.7: 저장된 숫자가 있어도 도우미가 없으면 기간 카드 [이 기간 불러오기] 자리에 안내와 [비트 PC 연결]이 있다', async () => {
     const port = fakeChrome()
     draw()
     act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-HELPER-MISSING' }))
     await sectionsShown()
-    expect(expanded()).toBe('true')
-    expect(screen.getByRole('link', { name: '비트 PC 연결' })).toBeTruthy()
+    expect(within(periodCard()).getByRole('link', { name: '비트 PC 연결' })).toBeTruthy()
+    expect(queryLoadButton()).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: '오늘 진료 끝' })).toBeNull()
   })
 
-  it('AC-4001.3: 펼쳐 고른 불러올 기간은 접은 뒤 띠의 [비트에서 불러오기]로 그대로 읽는다', async () => {
+  it('AC-4001.3·AC-9105.6: [더 불러오기] 판의 항목은 누르자마자 그 기간으로 읽고 판이 닫힌다', async () => {
     const { port } = await drawReady()
-    fireEvent.click(settings())
-    fireEvent.click(within(screen.getByRole('group', { name: '불러올 기간' })).getByRole('button', { name: '최근 1년' }))
-    fireEvent.click(settings())
-    expect(foldPanel().hidden).toBe(true)
-    const request = pressLoad(port)
+    openMore()
+    fireEvent.click(within(periodCard()).getByRole('button', { name: '최근 1년 불러오기' }))
+    expect(expanded()).toBe('false')
+    expect(panel().hidden).toBe(true)
+    const request = finishStream(port)
     expect(request.args).toEqual(planLoad(TODAY, R30, '1y').parts[0]!.read)
+    await loadIsFree()
   })
 
-  it('AC-4001.8: 펼쳐 둔 화면을 다시 열면 접힌 채이고 브라우저 저장소에 쓰지 않는다', async () => {
+  it('AC-4001.8·AC-9105.5: 펼쳐 둔 화면을 다시 열면 판이 닫힌 채이고 브라우저 저장소에 쓰지 않는다', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const first = draw()
     await sectionsShown()
-    fireEvent.click(settings())
+    fireEvent.click(moreButton())
     expect(expanded()).toBe('true')
     first.unmount()
 
@@ -3397,8 +3507,9 @@ describe('REQ-4001 stats-pc-ux: 불러오기 띠 · 자료 글 · 접힘', () =>
 })
 
 // ── 화면 잇기: 목차 띠 · 처방 탭 · 칸 차례 (stats-pc-ux REQ-4002·REQ-4003 TASK-6, 시안 docs/mockups/stats-pc-ux notes.md §3·§4, design.md 'StatsScreen.tsx 바뀜'·'StatsSections.tsx 바뀜') ──
-describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
-  const toc = () => screen.queryByRole('navigation', { name: TOC_NAME })
+describe('REQ-4002·REQ-4003·REQ-4411 → REQ-9101: 탭 줄 · 처방 탭', () => {
+  // 바로가기 띠(stats-pc-ux REQ-4002)는 탭 줄(stats-tabs REQ-9101)이 되었다. 같은 자리·모양이고 링크 대신 탭이다
+  const toc = () => screen.queryByRole('navigation', { name: TABS_NAME })
   const tabsOf = () => within(card('stats-rx')).getAllByRole('tab')
   const selectedTab = () => tabsOf().find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent
   const editButton = () => screen.queryByRole('button', { name: '묶음 고치기' })
@@ -3422,7 +3533,7 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
     expect(screen.getAllByText('불러오는 중')).toHaveLength(WAITING_TITLES.length)
   })
 
-  it('AC-4411.2·AC-4002.1·AC-4002.6·AC-4403.1: 바로가기 띠는 기간 줄 바로 다음이고 화면 바깥 div의 바로 아래 자식이며, 링크 여섯의 href가 그 자리 section의 id다', async () => {
+  it('AC-4411.2·AC-4002.6·AC-9101.1·AC-9105.10: 탭 줄은 기간 카드·상태 한 줄 다음이고 화면 바깥 div의 바로 아래 자식이며, 탭 아홉이 차례로 그 패널을 가리키고 패널 첫 카드가 그 자리 section이다', async () => {
     draw()
     await sectionsShown()
     const nav = toc()!
@@ -3430,48 +3541,46 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
     // 붙는 띠는 화면 바깥 div의 자식이어야 끝까지 붙는다(design.md 'StatsScreen.tsx 바뀜')
     const outer = screen.getByRole('heading', { name: '통계', level: 1 }).parentElement!
     expect(nav.parentElement).toBe(outer)
-    // 기간 줄 = 빠르게 보기 · 기간 골라 보기 · 기간 글 · 비교 글을 담은 div(비교 글 p > 기간 글 div > 기간 줄)
-    const periodLine = screen.getByText(/^비교: /).parentElement!.parentElement!
-    expect(periodLine.contains(screen.getByRole('group', { name: '기간' }))).toBe(true)
-    expect(periodLine.contains(screen.getByRole('group', { name: '기간 골라 보기' }))).toBe(true)
-    expect(periodLine.parentElement).toBe(outer)
-    expect(nav.previousElementSibling).toBe(periodLine)
+    expect(periodCard().parentElement).toBe(outer)
+    expect(periodCard().compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('저장된 숫자', { selector: 'b' }).compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(nav.compareDocumentPosition(sectionOf('환자 요약')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    const links = within(nav).getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(TOC.map(([name]) => name))
-    TOC.forEach(([name, id], i) => {
-      expect(links[i]!.getAttribute('href'), name).toBe(`#${id}`)
+    const tabs = within(nav).getAllByRole('tab')
+    expect(tabs.map(tabText)).toEqual([...TAB_NAMES])
+    expect(within(nav).queryAllByRole('link')).toEqual([])
+    tabs.forEach((tab, i) => {
+      const [id, title] = PLACES[i]!
+      const panel = document.getElementById(tab.getAttribute('aria-controls') ?? '')!
       const target = document.getElementById(id)
-      expect(target?.tagName, name).toBe('SECTION')
-      expect(titleOf(target!), name).toBe(PLACES[i]![1])
-      expect(target!.className, name).toContain('scroll-mt-41') // 목차 띠에 가리지 않는 scroll-margin(AC-4002.6)
+      expect(target?.tagName, id).toBe('SECTION')
+      expect(panel.contains(target), id).toBe(true)
+      expect(titleOf(target!), id).toBe(title)
+      expect(target!.className, id).toContain('scroll-mt-41') // 탭 줄에 가리지 않는 scroll-margin(AC-9102.4)
     })
-    // 겹친 id가 없다: 칸 안쪽(탭 안 칸 포함)에는 목차 id가 없다
-    expect(document.querySelectorAll('[id^="stats-"]')).toHaveLength(TOC.length)
+    // 겹친 id가 없다: 칸 안쪽(탭 안 칸 포함)에는 카드 id가 없다(탭 · 패널 id는 따로 센다)
+    const ids = [...document.querySelectorAll('[id^="stats-"]')].map((el) => el.id)
+    expect(ids.filter((id) => !id.startsWith('stats-tab-') && !id.startsWith('stats-panel-'))).toHaveLength(PLACES.length)
+    expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it('AC-4411.2·AC-4002.1: 바로가기 링크를 누르면 그 카드 section으로 옮긴다', async () => {
-    const moved: Element[] = []
-    const scrollIntoView = vi.fn(function (this: Element) {
-      moved.push(this)
-    })
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scrollIntoView })
-    try {
-      draw()
-      await sectionsShown()
-      fireEvent.click(within(toc()!).getByRole('link', { name: '처방' }))
-      fireEvent.click(within(toc()!).getByRole('link', { name: '진료 운영' }))
-      expect(moved).toEqual([card('stats-rx'), card('stats-ops')])
-    } finally {
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
-    }
+  it('AC-4411.2·AC-9101.2: 탭을 누르면 그 탭 첫 카드 section이 보인다(다른 탭 카드는 숨는다)', async () => {
+    draw()
+    await sectionsShown()
+    const hidden = (id: string) => document.getElementById(id)!.closest('[hidden]') !== null
+    fireEvent.click(topTab('처방'))
+    expect(hidden('stats-rx')).toBe(false)
+    expect(hidden('stats-ops')).toBe(true)
+    fireEvent.click(topTab('진료 운영'))
+    expect(hidden('stats-ops')).toBe(false)
+    expect(hidden('stats-rx')).toBe(true)
+    expect(window.location.hash).toBe('')
   })
 
-  it('AC-4002.1·AC-4002.6·AC-4408.2: 읽는 동안·읽기 실패에는 목차 띠가 없고, 불러오는 중 칸에는 id가 없다', async () => {
+  it('AC-4002.6·AC-4408.2·AC-9101.8: 읽는 동안에도 탭 줄은 있고 불러오는 중 칸에는 id가 없으며, 읽기 실패에는 탭 줄이 없다', async () => {
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     const first = draw()
-    expect(toc()).toBeNull()
+    expect(toc()).toBeTruthy()
     for (const title of WAITING_TITLES) expect(waitingCard(title).id, title).toBe('')
     first.unmount()
 
@@ -3483,7 +3592,7 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     pressPeriod('최근 90일')
     expect(screen.getAllByText('불러오는 중').length).toBeGreaterThan(0)
-    expect(toc()).toBeNull()
+    expect(toc()).toBeTruthy()
     for (const title of WAITING_TITLES) expect(waitingCard(title).id, title).toBe('')
     second.unmount()
 
@@ -3493,18 +3602,18 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
     expect(toc()).toBeNull()
   })
 
-  it('AC-4002.1: 저장된 숫자가 없는 화면도 칸을 그리므로 목차 띠가 있다', async () => {
+  it('AC-4002.1·AC-9101.1: 저장된 숫자가 없는 화면도 칸을 그리므로 탭 줄이 있다', async () => {
     answers({})
     draw()
     await screen.findByText('아직 저장된 통계가 없어요')
-    expect(within(toc()!).getAllByRole('link')).toHaveLength(TOC.length)
+    expect(within(toc()!).getAllByRole('tab')).toHaveLength(TAB_NAMES.length)
   })
 
-  it('AC-4002.1(기본값 14)·AC-4403.1: 목차 띠 아래 첫 칸(기간 요약)의 위 여백만 줄인다(24px · 휴대폰 20px)', async () => {
+  it('AC-4002.1(기본값 14)·AC-4403.1: 탭 줄 아래 첫 칸(요약 탭은 평소와 다른 것)의 위 여백만 줄인다(24px · 휴대폰 20px)', async () => {
     draw()
     await sectionsShown()
     const grid = sectionOf('환자 요약').parentElement!
-    expect(grid.firstElementChild).toBe(sectionOf('환자 요약'))
+    expect(grid.firstElementChild).toBe(sectionOf('평소와 다른 것'))
     expect(grid.className.split(' ')).toEqual(expect.arrayContaining(['[&>:first-child]:mt-6', 'max-md:[&>:first-child]:mt-5']))
   })
 
@@ -3527,11 +3636,11 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
     expect(within(rxPanel('처방 골라 보기')).getByRole('combobox', { name: '처방 찾기' })).toBeTruthy()
   })
 
-  it('AC-6103.5: 넷째 탭 몇 번까지 받나는 이 기기에서 불러오기 전이면 `비트에서 불러오면 볼 수 있어요`뿐이고 숫자가 없다', async () => {
+  it('AC-6103.5·AC-9104.3: 넷째 탭 몇 번까지 받나는 이 기기에서 불러오기 전이면 빈 자리 `비트 PC에서 불러오면 보여요`뿐이고 숫자가 없다', async () => {
     draw()
     await sectionsShown()
     const panel = rxPanel('몇 번까지 받나')
-    expect(within(panel).getByText('비트에서 불러오면 볼 수 있어요')).toBeTruthy()
+    expect(within(panel).getByText('비트 PC에서 불러오면 보여요')).toBeTruthy()
     expect(panel.textContent).not.toMatch(/\d/)
   })
 
@@ -3574,6 +3683,7 @@ describe('REQ-4002·REQ-4003·REQ-4411: 바로가기 띠 · 처방 탭', () => {
   it('AC-4003.6: [묶음 고치기]를 누르면 첫 탭 맨 위 h3 `묶음별 추세 · 묶음 고치기`에 초점이 가고 [묶음 고치기]가 없으며, [그만두기]면 [묶음 고치기]로 초점이 돌아온다', async () => {
     draw()
     await sectionsShown()
+    showTab('처방') // [묶음 고치기]는 처방 탭 카드 안이다(stats-tabs AC-9102.1)
     await waitFor(() => expect(editButton()?.getAttribute('aria-disabled')).toBeNull())
     fireEvent.click(editButton()!)
     const title = await screen.findByRole('heading', { name: '묶음별 추세 · 묶음 고치기', level: 3 })
@@ -3635,18 +3745,22 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
   const rowsSent = (port: FakePort) => port.sent.filter((message) => message.cmd === 'stats.rows')
   // 매출 요약 칸 = 매출 요약 카드 안 격자(first90 AC-4408.2, bit-total AC-6904.1)
   const revenueRow = () => (heading('매출 요약')?.closest('section')?.querySelector('.grid') ?? undefined) as HTMLElement | undefined
-  const revenueCellsText = () => [...(revenueRow()?.children ?? [])].map((cell) => cell.textContent)
+  // 칸마다 덮는 단추의 갈 곳 글 '매출 탭에서 보기' · '›'(stats-tabs AC-9107.1, 모양은 SummaryCell 시험이 본다)는 빼고 본다
+  const revenueCellsText = () => [...(revenueRow()?.children ?? [])].map((cell) => (cell.textContent ?? '').replace('매출 탭에서 보기›', ''))
   const failBox = () => (screen.queryByText(FAIL_TITLE)?.closest('[role="status"]') ?? null) as HTMLElement | null
   const wholeReads = (whole: DateRange) => revenueStore.loadDays.mock.calls.filter(([range]) => range.from === whole.from && range.to === whole.to).length
+  // 불러올 기간(stats-tabs AC-9105.3·9105.6): pickSpan은 고른 이름을 두고 pressStart가 그 기간 단추(기간 카드 · [더 불러오기] 판 항목)를 누른다
+  let span = VIEW_SPAN
+  beforeEach(() => {
+    span = VIEW_SPAN
+  })
   const pickSpan = (name: string) => {
-    openSettings()
-    fireEvent.click(within(screen.getByRole('group', { name: '불러올 기간' })).getByRole('button', { name }))
+    span = name
   }
   const closeToday = () => {
-    openSettings()
     fireEvent.click(screen.getByRole('checkbox', { name: '오늘 진료 끝' }))
   }
-  const pressStart = () => fireEvent.click(screen.getByRole('button', { name: LOAD }))
+  const pressStart = () => pressSpan(span)
   const failRowsReply = (port: FakePort) => act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-STATS-TOO-BIG' }))
   async function finishPart(port: FakePort, k: number) {
     await waitFor(() => expect(rowsSent(port)).toHaveLength(k))
@@ -3673,8 +3787,9 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     const first = draw()
     expect(screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)).toEqual(WAITING_TITLES)
-    expect(WAITING_TITLES.slice(2, 7)).toEqual(['환자', '매출', '예약·전환', '예약', '처방'])
     expect(screen.getAllByText('불러오는 중')).toHaveLength(WAITING_TITLES.length)
+    // 매출 탭을 고르면 그 탭의 기다리는 카드다(stats-tabs AC-9101.8). 탭 줄 차례는 환자 → 매출 → 예약·전환
+    expect(topTabNames().slice(1, 4)).toEqual(['환자', '매출', '예약·전환'])
     expect(waitingCard('매출').id).toBe('')
     first.unmount()
 
@@ -3685,13 +3800,12 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     expect(placesShown().slice(1, 6).map(([id]) => id)).toEqual(['stats-patients', 'stats-revenue', 'stats-sunap', 'stats-calendar', 'stats-rx'])
   })
 
-  it('AC-4109.1·AC-4411.2·AC-4906.1·AC-5907.3: 바로가기 링크는 여덟이고 `매출` 링크 href는 #stats-revenue = 매출 카드 section id다', async () => {
+  it('AC-4109.1·AC-4411.2·AC-4906.1·AC-5907.3·AC-9101.1: 탭은 아홉이고 `매출` 탭의 패널에 매출 카드 section(#stats-revenue)이 있다', async () => {
     draw()
     await sectionsShown()
-    const links = within(screen.getByRole('navigation', { name: TOC_NAME })).getAllByRole('link')
-    expect(links.map((link) => link.textContent)).toEqual(['요약', '환자', '매출', '예약·전환', '예약', '처방', '진료 운영', '보고'])
-    const revenueLink = within(screen.getByRole('navigation', { name: TOC_NAME })).getByRole('link', { name: '매출' })
-    expect(revenueLink.getAttribute('href')).toBe('#stats-revenue')
+    expect(topTabNames()).toEqual(['요약', '환자', '매출', '예약·전환', '예약', '처방', '진료 운영', '원장님별', '보고'])
+    const revenueTab = topTab('매출')
+    expect(document.getElementById(revenueTab.getAttribute('aria-controls')!)!.contains(document.getElementById('stats-revenue'))).toBe(true)
     expect(card('stats-revenue').tagName).toBe('SECTION')
     expect(titleOf(card('stats-revenue'))).toBe('매출')
   })
@@ -3760,8 +3874,8 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     await waitFor(() => expect(revenueSent(port)).toHaveLength(1))
     expect(pageText()).toContain(READING_LINE)
     expect(revenueProgressText(1, 1)).toBe(READING_LINE)
-    expect(screen.getByRole('button', { name: '불러오는 중' }).getAttribute('aria-disabled')).toBe('true')
-    openSettings()
+    expect(within(periodCard()).getByRole('button', { name: '불러오는 중' }).getAttribute('aria-disabled')).toBe('true')
+    openMore()
     expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBe('true')
 
     act(() => port.reply({ v: 1, id: revenueSent(port)[0]!.id, type: 'result', data: revenueAnswer({ from: YESTERDAY, to: YESTERDAY }) }))
@@ -3839,7 +3953,7 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     expect(await screen.findByText(DONE_TODAY)).toBeTruthy()
   })
 
-  it('AC-4108.5: 매출 덩어리가 실패하면 띠 바로 아래 상자에 시안 글과 [매출만 다시 읽기]가 있고 오류 카드는 없다(통계는 저장됐다)', async () => {
+  it('AC-4108.5·AC-9105.10: 매출 덩어리가 실패하면 기간 카드 아래 상자에 시안 글과 [매출만 다시 읽기]가 있고 오류 카드는 없다(통계는 저장됐다)', async () => {
     const { port } = await ready()
     port.revenueReply = () => ({ type: 'error', code: 'E-BIT-READ-FAILED' })
     pressLoad(port)
@@ -3849,9 +3963,10 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     expect(screen.getByText(FAIL_TITLE).className.split(' ')).toEqual(expect.arrayContaining(['font-semibold', 'text-warning']))
     expect(box.className.split(' ')).toEqual(expect.arrayContaining(['bg-warning-soft', 'rounded-control']))
     expect(within(box).getByRole('button', { name: RETRY })).toBeTruthy()
-    // 띠 바로 아래: 불러오기 상자(개인정보 줄이 든 펼칠 칸) 다음, 기간 단추 앞
+    // 기간 카드 아래(stats-tabs AC-9105.10): 기간 카드(개인정보 줄이 든 판 포함) 다음, 탭 줄 앞
+    expect(periodCard().compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByText(PRIVACY_LINE).compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(box.compareDocumentPosition(screen.getByRole('group', { name: '기간' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(box.compareDocumentPosition(screen.getByRole('navigation', { name: TABS_NAME })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryAllByRole('alert').filter((card) => card.textContent?.includes('E-BIT-READ-FAILED'))).toEqual([])
     await loadIsFree()
     expect(saveStats).toHaveBeenCalledTimes(1)
@@ -3948,7 +4063,7 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     expect(Object.keys(vi.mocked(saveStats).mock.calls[0]![0]).sort()).toEqual(['covered', 'days', 'months', 'source'])
   })
 
-  it('AC-6106.4·AC-6106.5: 매출 카드의 다섯째 탭 `신환 1명당`은 이 기기에서 불러오기 전이면 `비트에서 불러오면 볼 수 있어요`뿐이고 금액이 없다', async () => {
+  it('AC-6106.4·AC-6106.5·AC-9104.3: 매출 카드의 다섯째 탭 `신환 1명당`은 이 기기에서 불러오기 전이면 빈 자리 상자(제목 · 설명)뿐이고 금액이 없다', async () => {
     revenueDb.set('2026-11-02', { ...workDay('2026-11-02'), dayCodes: true })
     draw()
     await sectionsShown()
@@ -3957,7 +4072,9 @@ describe('stats-revenue: 매출 카드 · 바로가기 여섯 · 불러오기 �
     expect(revenueTabs.map((tab) => tab.textContent)).toEqual(['매출 추이', '급여·비급여·기타', '치료별 매출', '건당 진료비', '신환 1명당'])
     fireEvent.click(within(card('stats-revenue')).getByRole('tab', { name: '신환 1명당' }))
     const panel = within(card('stats-revenue')).getByRole('tabpanel')
-    expect(panel.textContent).toBe('비트에서 불러오면 볼 수 있어요')
+    // 이 기기는 비트 PC 연결이 없어(불러올 수 없음) 상자에 단추가 없다(AC-9104.5)
+    expect(panel.textContent).toBe('비트 PC에서 불러오면 보여요진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.')
+    expect(within(panel).queryByRole('button')).toBeNull()
   })
 })
 
@@ -3979,7 +4096,8 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
   const CARD_DESCS = [
     ['stats-patients', '최근 30일 · 10월 14일 – 11월 12일'],
     ['stats-rx', '만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건'],
-    ['stats-ops', '언제 붐비는지 · 원장님마다'],
+    ['stats-ops', '언제 붐비는지'],
+    ['stats-doctors', '원장님이 두 분 이상일 때 나눠 봐요 · 원장님은 접수할 때 정한 진료의'],
     ['stats-report', '비트 PC에서 불러온 숫자로 만든 보고 글 · 환자 이름은 쓰지 않아요'],
   ] as const
   const GROUPS_VIEW: StatsRxGroupsView = {
@@ -4022,16 +4140,15 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
     }
   })
 
-  it('AC-4411.3: 칸 하나 · 같은 제목인 카드(매출 · 보고)는 제목이 한 번이다', async () => {
+  it('AC-4411.3·AC-9109.3: 칸 하나 · 같은 제목인 카드(매출 · 보고)는 제목이 한 번이다. 보고 카드는 월간 보고서 칸(h3)이 늘 함께 있다', async () => {
     draw()
     await sectionsShown()
-    for (const id of ['stats-revenue', 'stats-report']) {
-      expect(within(card(id)).getAllByRole('heading').map((node) => node.textContent), id).toEqual([titleOf(card(id))])
-    }
+    expect(within(card('stats-revenue')).getAllByRole('heading').map((node) => node.textContent)).toEqual([titleOf(card('stats-revenue'))])
+    expect(within(card('stats-report')).getAllByRole('heading').map((node) => node.textContent)).toEqual([titleOf(card('stats-report')), '월간 보고서'])
   })
 
-  // room-rx AC-9905.1이 '원장님별 아래 다른 칸 없음'을 대신한다: 원장님별 → 원장님별 진료(둘 다 전체 폭) 차례이고 그 아래 칸이 없다(휴일에 따라는 저장된 날이 있을 때만)
-  it('AC-4411.1·AC-9905.1: 진료 운영 카드는 요일별 · 시간대별이 1200px 이상 한 줄(30% · 70%)이고 좁으면 쌓이며, 그 아래 원장님별 → 원장님별 진료가 전체 폭이다', async () => {
+  // 원장님별 칸은 원장님별 탭으로 옮겼다(stats-tabs AC-9102.2): 진료 운영 카드는 요일별 · 시간대별 줄 → 휴일에 따라(늘, AC-9109.2)이고 그 아래 칸이 없다
+  it('AC-4411.1·AC-9102.2·AC-9109.2: 진료 운영 카드는 요일별 · 시간대별이 1200px 이상 한 줄(30% · 70%)이고 좁으면 쌓이며, 그 아래 휴일에 따라가 전체 폭이다(원장님별 칸 없음)', async () => {
     draw()
     await sectionsShown()
     const row = [...card('stats-ops').querySelectorAll('*')].find((el) => tokens(el).includes('min-[1200px]:flex-row'))!
@@ -4041,11 +4158,11 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
     expect(tokens(row.children[1]!)).toContain('min-[1200px]:basis-7/10')
     const below = row.nextElementSibling as HTMLElement
     expect(below.parentElement).toBe(row.parentElement)
-    expect(within(below).getByRole('heading', { level: 3 }).textContent).toBe('원장님별')
-    const rx = below.nextElementSibling as HTMLElement
-    expect(within(rx).getAllByRole('heading', { level: 3 })[0]!.textContent).toBe('원장님별 진료')
-    for (const place of [below, rx]) expect(tokens(place).filter((t) => t.includes('basis-'))).toEqual([])
-    expect(rx.nextElementSibling ?? null).toBeNull()
+    expect(within(below).getByRole('heading', { level: 3 }).textContent).toBe('휴일에 따라')
+    expect(tokens(below).filter((t) => t.includes('basis-'))).toEqual([])
+    expect(below.nextElementSibling ?? null).toBeNull()
+    expect(within(card('stats-ops')).queryByRole('heading', { name: '원장님별', level: 3 })).toBeNull()
+    expect(within(card('stats-ops')).queryByRole('heading', { name: '원장님별 진료', level: 3 })).toBeNull()
   })
 
   it('AC-4411.1: 화면 바깥 div 하나에 data-st-canvas 표시가 있고(바탕은 globals.css #main:has([data-st-canvas])가 칠한다) 음수 여백·바탕 클래스로 덮지 않는다', async () => {
@@ -4059,19 +4176,27 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
     for (const [id] of CARDS) expect(tokens(card(id)), id).toContain('bg-surface')
   })
 
-  it('AC-4411.4: [자세히]·비트 PC 안내 글은 카드(바로가기 자리) 안에 그대로 있다', async () => {
+  it('AC-4411.4·AC-9104.1: [자세히]·비트 PC 빈 자리 글은 카드(제목 h2가 이름인 section) 안에 그대로 있다', async () => {
     draw()
     await sectionsShown()
-    const details = screen.getAllByRole('button', { name: '자세히' })
+    const details = screen.getAllByRole('button', { name: '자세히', hidden: true }) // 고르지 않은 탭 패널 안 것까지
     expect(details.length).toBeGreaterThan(0)
     const notes = screen.getAllByText('비트 PC에서 불러오면 보여요')
     expect(notes).toHaveLength(BIT_ONLY_COUNT)
-    for (const node of [...details, ...notes]) expect(node.closest('section[id^="stats-"]'), node.textContent!).not.toBeNull()
+    const cardOf = (node: Element) => {
+      let at = node.closest('section[aria-labelledby]')
+      while (at !== null && document.getElementById(at.getAttribute('aria-labelledby')!)?.tagName !== 'H2') at = at.parentElement?.closest('section[aria-labelledby]') ?? null
+      return at
+    }
+    for (const node of [...details, ...notes]) expect(cardOf(node), node.textContent!).not.toBeNull()
   })
 
-  it('AC-4411.1·AC-4411.2: 매출을 주지 않으면 매출 카드가 없고 나머지 차례는 그대로다', () => {
+  it('AC-4411.1·AC-4411.2·AC-9101.9: 매출을 주지 않으면 매출 카드·매출 탭 패널이 없고 나머지 차례는 그대로다', () => {
     render(
       <StatsSections
+        tab="summary"
+        onJump={() => undefined}
+        loadable={false}
         input={{ days: [], covered: [], range: R30 }}
         saved={false}
         split={null}
@@ -4083,8 +4208,11 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
         calendar={{ rows: [], today: TODAY, onReread: () => undefined }}
       />,
     )
-    expect(placesShown()).toEqual(PLACES.filter(([id]) => id !== 'stats-revenue'))
+    // '평소와 다른 것'을 주지 않은(wide 없음) 틀이라 요약 자리는 환자 요약 카드다
+    expect(placesShown()).toEqual([['stats-summary', '환자 요약'], ...CARDS.filter(([id]) => id !== 'stats-revenue')])
     expect(document.getElementById('stats-revenue')).toBeNull()
+    expect(document.getElementById('stats-panel-revenue')).toBeNull()
+    expect(document.getElementById('stats-panel-sunap')).not.toBeNull()
   })
 })
 
@@ -4113,16 +4241,15 @@ describe('REQ-4906 sunap-ilji: 예약·전환 카드', () => {
     view: message.sunap === undefined ? BIT_READY : { ...BIT_READY, sunap: RATES },
   })
 
-  it('AC-4906.1 바로가기 띠의 "매출" 다음이 "예약·전환"(#stats-sunap)이고 그 자리는 h2 "예약·전환" 카드다. 비트 PC가 아니어도 카드가 있다', async () => {
+  it('AC-4906.1·AC-9101.1 탭 줄의 "매출" 다음이 "예약·전환"이고 그 패널의 카드(#stats-sunap)는 h2 "예약·전환"이다. 비트 PC가 아니어도 카드가 있다', async () => {
     draw()
     await sectionsShown()
-    const links = within(screen.getByRole('navigation', { name: TOC_NAME })).getAllByRole('link')
-    const at = links.findIndex((link) => link.textContent === '매출')
-    expect(links[at + 1]!.textContent).toBe('예약·전환')
-    expect(links[at + 1]!.getAttribute('href')).toBe('#stats-sunap')
+    const names = topTabNames()
+    expect(names[names.indexOf('매출') + 1]).toBe('예약·전환')
+    expect(panelOf('sunap').contains(card(SUNAP_CARD))).toBe(true)
     expect(titleOf(card(SUNAP_CARD))).toBe('예약·전환')
-    expect(card(SUNAP_CARD).previousElementSibling).toBe(card('stats-revenue'))
-    expect(card(SUNAP_CARD).nextElementSibling).toBe(card('stats-calendar'))
+    expect(panelOf('sunap').previousElementSibling).toBe(panelOf('revenue'))
+    expect(panelOf('sunap').nextElementSibling).toBe(panelOf('calendar'))
   })
 
   it('AC-4906.2 열면 고른 기간(첫날 ~ 기간 끝과 오늘 가운데 이른 날)의 마감한 날을 읽어 합으로 예약률을 그리고, 기간을 바꾸면 다시 읽는다', async () => {
@@ -4237,16 +4364,15 @@ describe('REQ-5907 clinic-calendar: 예약 카드', () => {
       .map((tr) => cellsOf(tr).slice(0, 2))
   }
 
-  it('AC-5907.3 바로가기 띠의 "예약·전환" 다음이 "예약"(#stats-calendar)이고 그 자리는 h2 "예약" 카드다(예약·전환 카드와 처방 카드 사이). 비트 PC가 아니어도 카드가 있다', async () => {
+  it('AC-5907.3·AC-9101.1 탭 줄의 "예약·전환" 다음이 "예약"이고 그 패널의 카드(#stats-calendar)는 h2 "예약"이다(예약·전환 탭과 처방 탭 사이). 비트 PC가 아니어도 카드가 있다', async () => {
     draw()
     await sectionsShown()
-    const links = within(screen.getByRole('navigation', { name: TOC_NAME })).getAllByRole('link')
-    const at = links.findIndex((link) => link.textContent === '예약·전환')
-    expect(links[at + 1]!.textContent).toBe('예약')
-    expect(links[at + 1]!.getAttribute('href')).toBe('#stats-calendar')
+    const names = topTabNames()
+    expect(names[names.indexOf('예약·전환') + 1]).toBe('예약')
+    expect(panelOf('calendar').contains(card(CAL_CARD))).toBe(true)
     expect(titleOf(card(CAL_CARD))).toBe('예약')
-    expect(card(CAL_CARD).previousElementSibling).toBe(card('stats-sunap'))
-    expect(card(CAL_CARD).nextElementSibling).toBe(card('stats-rx'))
+    expect(panelOf('calendar').previousElementSibling).toBe(panelOf('sunap'))
+    expect(panelOf('calendar').nextElementSibling).toBe(panelOf('rx'))
     await waitFor(() => expect(within(cardHead(CAL_CARD)).getByText(CALENDAR_DESC)).toBeTruthy())
   })
 
@@ -4323,7 +4449,6 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
   const ALERT_NOTE = '이번 주(월~어제)를 지난 4주의 같은 요일과 견줘요. 15% 넘게 달라지고 평소 수가 10 이상일 때만 보여요.'
   const HOLIDAY_NOTE = '최근 12달, 같은 요일끼리 견줘요. 공휴일은 2025~2027년 것이 들어 있어요.'
   const NO_GOAL_LINE = '이번 달 목표를 적어 두면 달성률을 보여 줘요'
-  const CARD_TITLES = CARDS.map(([, title]) => title)
   // 9월 1일 ~ 어제 월~토(추석·개천절·대체공휴일·한글날은 쉼) 내원 100명, 이번 주(11월 9일 월 ~ 12일 목)만 50명
   const CLOSED = new Set(['2026-09-24', '2026-09-25', '2026-09-26', '2026-10-03', '2026-10-05', '2026-10-09'])
   const OPEN_ROWS = eachDay({ from: '2026-09-01', to: YESTERDAY })
@@ -4334,10 +4459,11 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
 
   const wideCalls = () => vi.mocked(readDays).mock.calls.filter(([range]) => range.from === WIDE.from && range.to === WIDE.to).length
   const shownTitles = () => screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)
+  // 줄마다 [표시, 글, 기간]. 줄을 덮는 단추(stats-tabs AC-9107.3, 이름·모양은 AlertsSection 시험이 본다)는 빼고 본다
   const alertRows = () =>
     within(card('stats-summary'))
       .getAllByRole('listitem')
-      .map((li) => [...li.children].map((el) => el.textContent))
+      .map((li) => [...li.children].filter((el) => el.tagName !== 'BUTTON').map((el) => el.textContent))
   const goalCard = () => sectionOf(GOAL)
   const linesOf = (group: HTMLElement) => [...group.querySelectorAll('p')].map((p) => p.textContent)
   // 넓은 하루 읽기의 답(나머지 읽기는 SAVED_NOW). state.fails가 참이면 넓은 하루만 거절한다
@@ -4352,7 +4478,7 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     return state
   }
 
-  it('AC-6101.5: 요약 자리 맨 위가 "평소와 다른 것" 카드(바로가기 요약 자리)이고, 넓은 하루로 센 알림 줄과 안내 글이 보인다. 차례는 평소와 다른 것 → 환자 요약 → 매출 요약 → 이번 달 목표 → 카드 일곱', async () => {
+  it('AC-6101.5·AC-9109.1: 요약 탭 맨 위가 "평소와 다른 것" 카드(요약 자리)이고, 넓은 하루로 센 알림 줄과 안내 글이 보인다. 차례는 평소와 다른 것 → 환자 요약 → 매출 요약 → 이번 달 목표 → 탭마다 카드', async () => {
     wideAnswers(OPEN_ROWS)
     draw()
     await sectionsShown()
@@ -4362,7 +4488,7 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     // 카드 제목이 칸 제목이라 h2 하나뿐이다(h3 '평소와 다른 것' 없음)
     expect(within(card('stats-summary')).getAllByRole('heading').map((node) => node.textContent)).toEqual([ALERTS])
     expect(placesShown()).toEqual([['stats-summary', ALERTS], ...CARDS])
-    expect(shownTitles()).toEqual([ALERTS, '환자 요약', '매출 요약', GOAL, ...CARD_TITLES])
+    expect(shownTitles()).toEqual([ALERTS, '환자 요약', '매출 요약', GOAL])
     expect(sectionOf('환자 요약').id).toBe('')
   })
 
@@ -4380,15 +4506,17 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     expect(wideCalls()).toBe(1)
   })
 
-  it('AC-6101.5·AC-6107.3: 넓은 하루에 저장된 날이 없으면 "평소와 다른 것" 카드와 "휴일에 따라" 칸이 없고, 요약 자리는 환자 요약 카드 그대로다', async () => {
+  it('AC-6101.5·AC-6107.3·AC-9109.1·AC-9109.2: 넓은 하루에 저장된 날이 없어도 "평소와 다른 것" 카드와 "휴일에 따라" 칸은 자리를 지키고 그 까닭 한 줄이다', async () => {
     draw()
     await sectionsShown()
     await waitFor(() => expect(wideCalls()).toBe(1))
     await flush()
-    expect(heading(ALERTS)).toBeNull()
-    expect(within(card('stats-ops')).queryByRole('heading', { name: HOLIDAY })).toBeNull()
+    expect(within(sectionOf(ALERTS)).getByText('이번 주는 아직 견줄 수 있는 날이 없어요.')).toBeTruthy()
+    expect(within(card('stats-ops')).getByRole('heading', { name: HOLIDAY })).toBeTruthy()
+    expect(card('stats-ops').textContent).toContain('최근 12달에 저장된 진료한 날이 없어서 견줄 수 없어요.')
     expect(placesShown()).toEqual(PLACES)
-    expect(shownTitles()).toEqual(['환자 요약', '매출 요약', GOAL, ...CARD_TITLES])
+    showTab('요약')
+    expect(shownTitles()).toEqual([ALERTS, '환자 요약', '매출 요약', GOAL])
   })
 
   it('AC-6101.5: 넓은 하루를 읽지 못하면 맨 위 카드에 오류 카드와 [다시 읽기]이고, 누르면 넓은 하루만 다시 읽어 알림 줄을 그린다. 저장에 성공하면 넓은 하루를 다시 읽는다', async () => {
@@ -4420,7 +4548,7 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     await sectionsShown()
     await waitFor(() => expect(within(goalCard()).getByText(NO_GOAL_LINE)).toBeTruthy())
     expect(goalCard().previousElementSibling).toBe(sectionOf('매출 요약'))
-    expect(goalCard().nextElementSibling).toBe(card('stats-patients'))
+    expect(goalCard().nextElementSibling).toBeNull() // 요약 탭의 마지막 카드(stats-tabs AC-9102.1)
     expect(within(goalCard()).getAllByRole('heading').map((node) => node.textContent)).toEqual([GOAL])
     expect(loadGoal).toHaveBeenCalledWith(expect.anything(), '2026-11')
 
@@ -4495,17 +4623,18 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     expect(wideCalls()).toBe(2)
   })
 
-  // room-rx AC-9905.1이 '휴일에 따라 바로 앞 = 원장님별'을 대신한다: 원장님별 → 원장님별 진료 → 휴일에 따라
-  it('AC-6107.3·AC-9905.1: 진료 운영 카드 맨 끝(원장님별 → 원장님별 진료 다음)에 h3 "휴일에 따라" 표(평소 · 연휴 전날 · 연휴 다음 날)와 안내 글이 보인다', async () => {
+  // 원장님별 칸은 원장님별 탭으로 옮겼다(stats-tabs AC-9102.2): 요일별 · 시간대별 줄 → 휴일에 따라
+  it('AC-6107.3·AC-9102.2: 진료 운영 카드 맨 끝(요일별 · 시간대별 줄 다음)에 h3 "휴일에 따라" 표(평소 · 연휴 전날 · 연휴 다음 날)와 안내 글이 보인다', async () => {
     wideAnswers(OPEN_ROWS)
     draw()
     await sectionsShown()
     const ops = within(card('stats-ops'))
     const part = (await ops.findByRole('heading', { name: HOLIDAY, level: 3 })).closest('section')!
     expect(part.parentElement!.lastElementChild).toBe(part)
-    const doctorRx = ops.getByRole('heading', { name: '원장님별 진료', level: 3 }).closest('section')!
-    expect(part.previousElementSibling).toBe(doctorRx)
-    expect(doctorRx.previousElementSibling).toBe(ops.getByRole('heading', { name: '원장님별', level: 3 }).closest('section'))
+    const row = part.previousElementSibling!
+    expect(row.contains(ops.getByRole('heading', { name: '요일별 내원', level: 3 }))).toBe(true)
+    expect(row.contains(ops.getByRole('heading', { name: '시간대별 접수', level: 3 }))).toBe(true)
+    expect(row.previousElementSibling ?? null).toBeNull()
     const rows = within(part)
       .getAllByRole('row')
       .map((tr) => [...tr.children].map((cell) => cell.textContent))
@@ -4547,7 +4676,7 @@ describe('stats-insights TASK-8: 보고 카드 월간 보고서', () => {
     expect(within(card('stats-report')).getAllByRole('heading', { level: 2 }).map((node) => node.textContent)).toEqual(['원장님 보고 문장'])
   })
 
-  it('AC-6108.1: [인쇄]는 window.print()를 부르고, 인쇄 표시(data-print-report)는 그 보고서 종이 하나뿐이며 바로가기 띠·다른 카드·단추는 종이 밖이다', async () => {
+  it('AC-6108.1: [인쇄]는 window.print()를 부르고, 인쇄 표시(data-print-report)는 그 보고서 종이 하나뿐이며 탭 줄·다른 카드·단추는 종이 밖이다', async () => {
     const print = vi.fn()
     window.print = print
     wideRows(ROWS)
@@ -4561,16 +4690,20 @@ describe('stats-insights TASK-8: 보고 카드 월간 보고서', () => {
     const paper = papers[0]!
     expect(card('stats-report').contains(paper)).toBe(true)
     for (const id of ['stats-summary', 'stats-patients', 'stats-rx', 'stats-ops']) expect(paper.contains(card(id))).toBe(false)
-    expect(paper.contains(screen.getByRole('navigation', { name: TOC_NAME }))).toBe(false)
+    expect(paper.contains(screen.getByRole('navigation', { name: TABS_NAME }))).toBe(false)
     expect(paper.querySelectorAll('button')).toHaveLength(0)
   })
 
-  it('AC-6108.1: 최근 12달에 저장된 날이 없으면 월간 보고서 칸이 없고 보고 카드는 원장님 보고 문장뿐이다', async () => {
+  it('AC-6108.1·AC-9109.3: 최근 12달에 저장된 날이 없으면 월간 보고서 칸은 그 까닭 한 줄이고 달 고르기·[인쇄]·종이가 없다', async () => {
     wideRows([])
     draw()
     await sectionsShown()
     await waitFor(() => expect(wideCallsOf(WIDE)).toBeGreaterThan(0))
-    expect(monthly()).toBeNull()
+    await waitFor(() => expect(monthly()).toBeTruthy())
+    const part = monthly()!.closest('section')!
+    await waitFor(() => expect(part.textContent).toContain('최근 12달에 저장된 달이 없어서 만들 보고서가 없어요.'))
+    expect(within(part).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(part).queryByRole('button', { name: '인쇄' })).toBeNull()
     expect(document.querySelector('[data-print-report]')).toBeNull()
   })
 
@@ -4733,7 +4866,7 @@ describe('의사랑 의원 · 올리기 칸 저장 뒤 다시 읽기 (AC-8810.9)
       expect(revenueStore.loadDays).toHaveBeenCalled()
     })
     const box = screen.getByRole('region', { name: BOX })
-    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+    expect(queryLoadButton()).toBeNull()
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30))
     })
@@ -4757,5 +4890,344 @@ describe('의사랑 의원 · 올리기 칸 저장 뒤 다시 읽기 (AC-8810.9)
     })
     expect(saveUisPlan).toHaveBeenCalledTimes(1)
     expect(runUisarang).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ── 통계 탭 나눠 보기 화면 잇기 (stats-tabs TASK-12, design.md §7, 시안 docs/mockups/stats-tabs). 숫자·이름은 지어낸 것이다 ──
+describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장님별 카드', () => {
+  // [패널 id, 탭 이름, 카드 h2 차례](AC-9102.1)
+  const PANELS: [string, string, string[]][] = [
+    ['summary', '요약', ['평소와 다른 것', '환자 요약', '매출 요약', '이번 달 목표']],
+    ['patients', '환자', ['환자']],
+    ['revenue', '매출', ['매출']],
+    ['sunap', '예약·전환', ['예약·전환']],
+    ['calendar', '예약', ['예약']],
+    ['rx', '처방', ['처방']],
+    ['ops', '진료 운영', ['진료 운영']],
+    ['doctors', '원장님별', ['원장님별']],
+    ['report', '보고', ['원장님 보고 문장']],
+  ]
+  const DOCTORS_DESC = '원장님이 두 분 이상일 때 나눠 봐요 · 원장님은 접수할 때 정한 진료의'
+  const BIT_NOTE = '비트 PC에서 불러오면 보여요'
+  const NOT_HERE_TEXT = '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+  const SINGLE = '이 기간은 원장님이 한 분이라 나누어 볼 것이 없어요.'
+  const UNLOCK = '원장님별·시간대별 접수·환자 구성·몇 번까지 받나 등은'
+  const DOTS = ['환자', '처방', '진료 운영', '원장님별']
+  const MONEY = '금액은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+  const PAST_REASON = '지난 기간을 볼 때는 불러와도 보고 문장이 바뀌지 않아요. 최근 기간을 골라 불러오면 보여요.'
+  const shownH2s = () => screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)
+  const boxesIn = (el: Element) => [...el.querySelectorAll('[data-bit-empty]')] as HTMLElement[]
+  const answerWith =
+    (view: BitSectionsView) =>
+    (message: StatsSectionsRequest): StatsWorkerMessage => ({ type: 'sections-result', streamId: message.streamId, view })
+  // 코드로 옮기는 스크롤(카드 scrollIntoView)을 본다. jsdom에는 없어서 시험마다 붙이고 뗀다
+  let scroll = vi.fn()
+  beforeEach(() => {
+    scroll = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scroll, configurable: true, writable: true })
+  })
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView
+  })
+
+  it('AC-9101.1·AC-9101.4·AC-9102.1·AC-9102.2·AC-9109.1·AC-9105.10 탭 줄(nav·tablist 「통계 나눠 보기」) 아홉이 차례로 있고 처음은 요약이며, 탭마다 패널(aria-controls ↔ aria-labelledby)에 카드가 나뉘어 있다', async () => {
+    draw()
+    await sectionsShown()
+    const nav = screen.getByRole('navigation', { name: TABS_NAME })
+    expect(within(nav).getByRole('tablist', { name: TABS_NAME })).toBe(tabBar())
+    expect(topTabNames()).toEqual([...TAB_NAMES])
+    expect(selectedTab()).toBe('요약')
+    for (const [id, name, cards] of PANELS) {
+      const tab = topTab(name)
+      const panel = document.getElementById(tab.getAttribute('aria-controls') ?? '')
+      expect(panel, name).toBe(panelOf(id))
+      expect(panel!.getAttribute('role')).toBe('tabpanel')
+      expect(panel!.getAttribute('aria-labelledby')).toBe(tab.id)
+      expect(panel!.hidden, name).toBe(name !== '요약')
+      expect(h2sIn(panel!), name).toEqual(cards)
+    }
+    // 요약 첫 카드는 늘 '평소와 다른 것'(AC-9109.1) · 진료 운영은 옆 글 '언제 붐비는지'이고 원장님 칸이 없다(AC-9102.2) · 보고는 월간 보고서가 늘 있다
+    expect(shownH2s()[0]).toBe('평소와 다른 것')
+    expect(within(panelOf('ops')).getByText('언제 붐비는지')).toBeTruthy()
+    expect(h3sIn(panelOf('ops'))).toEqual(['요일별 내원', '시간대별 접수', '휴일에 따라'])
+    expect(h3sIn(panelOf('report'))).toContain('월간 보고서')
+    expect(panelOf('doctors').textContent).toContain(DOCTORS_DESC)
+    // 바로가기 띠 · [불러오기 설정] · 불러올 기간 묶음 · 자료 줄이 없다
+    expect(screen.queryByRole('navigation', { name: '통계 바로가기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '불러오기 설정' })).toBeNull()
+    expect(screen.queryByRole('group', { name: '불러올 기간' })).toBeNull()
+    expect(pageText()).not.toContain('자료: ')
+    // 고른 탭은 주소·브라우저 저장소에 두지 않는다
+    expect(window.location.hash).toBe('')
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0)
+  })
+
+  it('AC-9101.2·AC-9101.7 탭을 누르면 그 탭만 골라지고(aria-selected·tabindex) 그 패널만 보이며, 탭을 오가거나 기간을 바꿔도 고른 탭·카드 안 탭이 그대로다', async () => {
+    draw()
+    await sectionsShown()
+    fireEvent.click(topTab('처방'))
+    for (const tab of within(tabBar()!).getAllByRole('tab')) {
+      const on = tabText(tab) === '처방'
+      expect(tab.getAttribute('aria-selected'), tabText(tab)).toBe(String(on))
+      expect(tab.getAttribute('tabindex'), tabText(tab)).toBe(on ? '0' : '-1')
+    }
+    for (const [id] of PANELS) expect(panelOf(id).hidden, id).toBe(id !== 'rx')
+    expect(shownH2s()).toEqual(['처방'])
+    const picker = () => within(panelOf('rx')).getByRole('tab', { name: named('처방 골라 보기') })
+    fireEvent.click(picker())
+    showTab('요약')
+    expect(panelOf('rx').hidden).toBe(true)
+    showTab('처방')
+    expect(picker().getAttribute('aria-selected')).toBe('true')
+    pressPeriod('최근 90일')
+    await sectionsShown()
+    expect(selectedTab()).toBe('처방')
+    expect(picker().getAttribute('aria-selected')).toBe('true')
+    expect(window.location.hash).toBe('')
+  })
+
+  it('AC-9101.8 저장된 숫자를 읽는 동안 탭 줄은 있고 바로 아래 고른 탭의 기다리는 카드만(tabpanel 아님) 있으며, 다른 탭을 고르면 그 탭의 기다리는 카드다', () => {
+    vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
+    draw()
+    expect(selectedTab()).toBe('요약')
+    expect(shownH2s()).toEqual(['평소와 다른 것', '환자 요약', '매출 요약', '이번 달 목표'])
+    expect(waitingTexts()).toHaveLength(4)
+    expect(screen.queryAllByRole('tabpanel')).toEqual([])
+    expect(statusItem('저장된 숫자')).toBeNull()
+    const waits: [string, string, string | null][] = [
+      ['환자', '환자', null],
+      ['매출', '매출', null],
+      ['예약·전환', '예약·전환', null],
+      ['예약', '예약', null],
+      ['처방', '처방', '만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건'],
+      ['진료 운영', '진료 운영', '언제 붐비는지'],
+      ['원장님별', '원장님별', DOCTORS_DESC],
+      ['보고', '원장님 보고 문장', '비트 PC에서 불러온 숫자로 만든 보고 글 · 환자 이름은 쓰지 않아요'],
+    ]
+    for (const [name, title, desc] of waits) {
+      fireEvent.click(topTab(name))
+      expect(shownH2s(), name).toEqual([title])
+      expect(waitingTexts(), name).toHaveLength(1)
+      if (desc !== null) expect(waitingCard(title).textContent, name).toContain(desc)
+      // 탭 줄 바로 아래다
+      expect(screen.getByRole('navigation', { name: TABS_NAME }).nextElementSibling?.contains(waitingCard(title)), name).toBe(true)
+    }
+    expect(screen.queryAllByRole('tabpanel')).toEqual([])
+  })
+
+  it('AC-9101.8·AC-9106.1 칸을 그릴 수 없는 읽기 실패에는 탭 줄도 상태 한 줄도 없고 기간 카드는 있다', async () => {
+    vi.mocked(readDays).mockRejectedValueOnce(new Error('가짜 실패'))
+    draw()
+    await screen.findByRole('alert')
+    expect(tabBar()).toBeNull()
+    expect(statusItem('저장된 숫자')).toBeNull()
+    expect(periodCard()).toBeTruthy()
+  })
+
+  it('AC-9105.10·AC-9110.1·AC-9106.2 차례는 기간 카드 → 상태 한 줄 → 첫 안내(새 글) → 탭 줄 → 패널이다', async () => {
+    answers({})
+    vi.mocked(readCoverage).mockResolvedValue([])
+    draw()
+    const notice = await screen.findByText('아직 저장된 통계가 없어요')
+    await sectionsShown()
+    const body = screen.getByText('비트 PC에서 [이 기간 불러오기]를 누르거나, 비트에서 내보낸 파일을 넣으면 숫자가 채워져요. 한 번 저장하면 휴대폰에서도 볼 수 있어요.')
+    const order = [periodCard(), screen.getByText('저장된 숫자', { selector: 'b' }), notice, body, screen.getByRole('navigation', { name: TABS_NAME }), panelOf('summary')]
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy()
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자아직 없어요')
+    expect(pageText()).not.toContain('[비트에서 불러오기]')
+  })
+
+  it('AC-9106.1·AC-9106.3·AC-9106.4 상태 한 줄은 저장된 숫자(덮은 기간 · 마지막 저장 · 출처) · 비트 자료(이 창에서 안 불러옴 → 불러온 시각) 두 칸이다', async () => {
+    const port = fakeChrome()
+    bitWorker(answerWith(BIT_READY))
+    draw()
+    sayHello(port)
+    await sectionsShown()
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC')
+    expect(statusItem('비트 자료')).toBe(`비트 자료이 창에서 아직 불러오지 않았어요 · ${UNLOCK} 불러오면 보여요`)
+    pressLoad(port)
+    await screen.findByText('가짜처방')
+    await sectionsShown()
+    await waitFor(() => expect(statusItem('비트 자료')).toMatch(/^비트 자료이 창에 불러왔어요 · 오늘 \d{2}:\d{2}$/))
+    expect(statusItem('저장된 숫자')).toBe('저장된 숫자이 기간 모두 있어요 · 마지막 저장 11월 13일 18:42 · 비트 PC · 방금')
+  })
+
+  it('AC-9106.4·AC-9108.4·AC-9104.5 확장이 없는 기기는 비트 자료 칸이 「이 기기에서는 불러올 수 없어요」이고 점·빈 자리 단추·보고 문장 단추가 없다', async () => {
+    draw()
+    await sectionsShown()
+    expect(statusItem('비트 자료')).toBe(`비트 자료이 기기에서는 불러올 수 없어요 · ${UNLOCK} 비트 PC에서 볼 수 있어요`)
+    expect(dottedTabs()).toEqual([])
+    expect(screen.queryByText('비트에서 불러오면 보이는 칸')).toBeNull()
+    expect(queryLoadButton()).toBeNull()
+    showTab('환자')
+    expect(boxesIn(panelOf('patients'))).toHaveLength(1)
+    expect(within(panelOf('patients')).getByText(BIT_NOTE)).toBeTruthy()
+    expect(within(panelOf('patients')).queryByRole('button', { name: LOAD })).toBeNull()
+    showTab('보고')
+    const [box] = boxesIn(panelOf('report'))
+    expect(box!.textContent).toContain(MONEY)
+    expect(within(box!).queryByRole('button')).toBeNull()
+  })
+
+  it('AC-9108.1·AC-9108.2·AC-9108.3 이 기기에서 불러올 수 있고 비트 답이 없으면 환자·처방·진료 운영·원장님별 탭과 처방 카드 안 두 탭에만 점이 있다', async () => {
+    revenueDb.set('2026-11-02', { ...workDay('2026-11-02'), dayCodes: true })
+    await drawReady()
+    expect(dottedTabs()).toEqual(DOTS)
+    expect(topTab('환자').getAttribute('title')).toBe('비트에서 불러오면 보이는 칸이 있어요')
+    expect(topTab('매출').getAttribute('title')).toBeNull()
+    expect(screen.getByText('비트에서 불러오면 보이는 칸')).toBeTruthy()
+    showTab('처방')
+    expect(dottedIn(panelOf('rx'))).toEqual(['처방별 신환·재진', '몇 번까지 받나'])
+    showTab('매출')
+    expect(within(panelOf('revenue')).getAllByRole('tab').map(tabText)).toContain('신환 1명당')
+    expect(dottedIn(panelOf('revenue'))).toEqual([])
+  })
+
+  it('AC-9108.4 이 기간 답이 오면 점·풀이가 없고, 기간을 바꿔 이 기간 답이 없으면(none) 다시 생긴다', async () => {
+    await loadedWithBit((message) => answerWith(message.from === R30.current.from ? BIT_READY : { kind: 'none' })(message))
+    await waitFor(() => expect(dottedTabs()).toEqual([]))
+    expect(screen.queryByText('비트에서 불러오면 보이는 칸')).toBeNull()
+    pressPeriod('최근 7일')
+    await sectionsShown()
+    await waitFor(() => expect(dottedTabs()).toEqual(DOTS))
+    expect(statusItem('비트 자료')).toBe(`비트 자료이 기간은 아직 불러오지 않았어요 · ${UNLOCK} 이 기간을 불러오면 보여요`)
+  })
+
+  it('AC-9104.4·AC-9105.3·AC-9105.6·AC-9105.8 빈 자리 단추는 기간 카드 [이 기간 불러오기]와 같은 일(지금 보는 기간 · 오늘 진료 끝 체크 값)이고 일 중에는 모두 막히며 끝나도 고른 탭이 그대로다. 판 항목은 누르자마자 그 기간이다', async () => {
+    const { port, fake } = await drawReady()
+    fireEvent.click(screen.getByRole('checkbox', { name: '오늘 진료 끝' }))
+    showTab('환자')
+    fireEvent.click(within(panelOf('patients')).getByRole('button', { name: LOAD }))
+    const busy = within(panelOf('patients')).getByRole('button', { name: '불러오는 중' })
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    expect(within(periodCard()).getByRole('button', { name: '불러오는 중' }).getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(busy)
+    expect(port.sent.filter((message) => message.cmd === 'stats.rows')).toHaveLength(1)
+    const request = finishStream(port)
+    expect(request.args).toEqual(planLoad(TODAY, R30, 'view').parts[0]!.read)
+    await waitFor(() => expect(fake.sent.find((message) => message.type === 'load')).toMatchObject({ closeToday: true }))
+    await loadIsFree()
+    expect(selectedTab()).toBe('환자')
+    expect(within(panelOf('patients')).queryByRole('button', { name: '불러오는 중' })).toBeNull()
+
+    openMore()
+    fireEvent.click(within(periodCard()).getByRole('button', { name: '최근 1년 불러오기' }))
+    expect(moreButton().getAttribute('aria-expanded')).toBe('false')
+    const wide = finishStream(port)
+    expect(wide.args).toEqual(planLoad(TODAY, R30, '1y').parts[0]!.read)
+    await loadIsFree()
+    expect(selectedTab()).toBe('환자')
+  })
+
+  it('AC-9107.2 요약 칸을 누르면 그 탭이 골라지고 첫 카드 제목에 초점이 가며 카드가 탭 줄 아래로 오고, 매출 칸은 카드 안 탭(매출 추이 · 건당 진료비)도 고른다', async () => {
+    revenueDb.set('2026-11-02', { ...workDay('2026-11-02'), dayCodes: true })
+    draw()
+    await sectionsShown()
+    fireEvent.click(screen.getByRole('button', { name: /^하루 평균 내원 .*, 환자 탭에서 보기$/ }))
+    expect(selectedTab()).toBe('환자')
+    const patients = document.getElementById('stats-patients')!
+    expect(document.activeElement).toBe(patients.querySelector('h2'))
+    expect(scroll.mock.contexts.at(-1)).toBe(patients)
+    expect(scroll).toHaveBeenLastCalledWith({ block: 'start' })
+
+    const revenue = document.getElementById('stats-revenue')!
+    const innerTab = (name: string) => within(revenue).getByRole('tab', { name })
+    showTab('요약')
+    fireEvent.click(screen.getByRole('button', { name: /^총매출 .*, 매출 탭에서 보기$/ }))
+    expect(selectedTab()).toBe('매출')
+    expect(document.activeElement).toBe(revenue.querySelector('h2'))
+    expect(scroll.mock.contexts.at(-1)).toBe(revenue)
+    expect(innerTab('매출 추이').getAttribute('aria-selected')).toBe('true')
+    showTab('요약')
+    fireEvent.click(screen.getByRole('button', { name: /^건당 진료비 .*, 매출 탭에서 보기$/ }))
+    expect(innerTab('건당 진료비').getAttribute('aria-selected')).toBe('true')
+    showTab('요약')
+    fireEvent.click(screen.getByRole('button', { name: /^총매출 .*, 매출 탭에서 보기$/ }))
+    expect(innerTab('매출 추이').getAttribute('aria-selected')).toBe('true')
+    expect(window.location.hash).toBe('')
+  })
+
+  it('AC-9102.3·AC-9103.1·AC-9103.4·AC-9103.7 예약·전환 안내 줄은 원장님별 탭으로, 원장님별 카드는 환자·매출 → 예약·전환 → 진료 차례이고 [묶음 고치기]는 처방 탭 묶음별 추세로 간다', async () => {
+    await loadedWithBit(answerWith(BIT_READY))
+    showTab('예약·전환')
+    const sunap = panelOf('sunap')
+    expect(sunap.textContent).toContain('원장님마다 나눈 표는 원장님별 탭에 있어요.')
+    expect(h3sIn(sunap)).not.toContain('원장님별')
+    fireEvent.click(within(sunap).getByRole('button', { name: '원장님별 탭에서 보기' }))
+    expect(selectedTab()).toBe('원장님별')
+    const doctors = document.getElementById('stats-doctors')!
+    expect(document.activeElement).toBe(doctors.querySelector('h2'))
+    expect(scroll.mock.contexts.at(-1)).toBe(doctors)
+    await waitFor(() => expect(h3sIn(doctors)).toEqual(['원장님별 환자·매출', '원장님별 예약·전환', '원장님별 진료']))
+    expect(doctors.textContent).toContain(DOCTORS_DESC)
+    expect(doctors.textContent).toContain('수납일지 설정에서 Block·물리치료 묶음을 고르면 보여요')
+    expect(doctors.textContent).toContain('나가짜원장')
+
+    showTab('처방')
+    fireEvent.click(within(panelOf('rx')).getByRole('tab', { name: named('처방 골라 보기') }))
+    showTab('원장님별')
+    fireEvent.click(within(doctors).getByRole('button', { name: '묶음 고치기' }))
+    expect(selectedTab()).toBe('처방')
+    expect(within(panelOf('rx')).getByRole('tab', { name: named('묶음별 추세') }).getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(document.getElementById('stats-rx')!.querySelector('h2'))
+    expect(window.location.hash).toBe('')
+  })
+
+  it('AC-9103.6·AC-9104.3 이 기기에서 안 불러왔으면 원장님별 카드 안에 빈 자리 하나(단추 있음)뿐이다', async () => {
+    await drawReady()
+    const doctors = card('stats-doctors')
+    expect(h2sIn(doctors)).toEqual(['원장님별'])
+    expect(h3sIn(doctors)).toEqual([])
+    const boxes = boxesIn(doctors)
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.textContent).toContain(BIT_NOTE)
+    expect(boxes[0]!.textContent).toContain(NOT_HERE_TEXT)
+    expect(within(boxes[0]!).getByRole('button', { name: LOAD })).toBeTruthy()
+  })
+
+  it('AC-9103.6 답을 기다리는 동안 원장님별 카드는 제목·옆 글만이다', async () => {
+    await loadedWithBit(() => null)
+    expect(card('stats-doctors').textContent).toBe(`원장님별${DOCTORS_DESC}`)
+  })
+
+  it('AC-9103.5 원장님이 한 분이면 칸 셋 대신 한 줄이다', async () => {
+    await loadedWithBit(answerWith({ ...(BIT_READY as Extract<BitSectionsView, { kind: 'ready' }>), doctors: { kind: 'single' } }))
+    const doctors = card('stats-doctors')
+    await waitFor(() => expect(doctors.textContent).toContain(SINGLE))
+    expect(h3sIn(doctors)).toEqual([])
+    expect(boxesIn(doctors)).toEqual([])
+  })
+
+  it.each<[string, BitSectionsView, string, boolean]>([
+    ['none', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요', true],
+    ['old-helper', { kind: 'old-helper' }, '도우미를 업데이트하면 보여요', false],
+  ])('AC-9103.6·AC-9104.2 답이 %s면 원장님별 카드 안에 그 글 빈 자리 하나다(단추는 이 기간 없음만)', async (_name, view, title, button) => {
+    await loadedWithBit(answerWith(view))
+    const doctors = card('stats-doctors')
+    await waitFor(() => expect(boxesIn(doctors)).toHaveLength(1))
+    expect(boxesIn(doctors)[0]!.textContent).toContain(title)
+    expect(within(boxesIn(doctors)[0]!).queryByRole('button', { name: LOAD }) !== null).toBe(button)
+    expect(h3sIn(doctors)).toEqual([])
+  })
+
+  it('AC-9104.2 (마) 보고 문장 상자: 최근 기간은 금액 글 + 단추, 지난 기간 계획이면 같은 제목에 이유 글이고 단추가 없다', async () => {
+    await drawReady()
+    showTab('보고')
+    const box = () => boxesIn(panelOf('report'))[0]!
+    expect(box().textContent).toContain(BIT_NOTE)
+    expect(box().textContent).toContain(MONEY)
+    expect(within(box()).getByRole('button', { name: LOAD })).toBeTruthy()
+    // 2023년(월별) = 지난 기간 계획(stats-view-load AC-8901.3)
+    fireEvent.click(within(screen.getAllByRole('group', { name: '보는 단위' })[0]!).getByRole('button', { name: '월별' }))
+    await sectionsShown()
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(screen.getByRole('button', { name: '이전 해' }))
+      await sectionsShown()
+    }
+    expect(pageText()).toContain('2023년 1월 1일 – 12월 31일 · 월별')
+    fireEvent.click(within(reportGroup()).getByRole('button', { name: '오늘 일일보고' }))
+    expect(box().textContent).toContain(BIT_NOTE)
+    expect(box().textContent).toContain(PAST_REASON)
+    expect(within(box()).queryByRole('button')).toBeNull()
   })
 })

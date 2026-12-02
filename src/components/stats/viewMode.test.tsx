@@ -113,15 +113,38 @@ const draw = (viewing: Viewing | null) =>
     </ViewingProvider>,
   )
 const pageText = () => document.body.textContent ?? ''
-const card = (id: string) => document.getElementById(id)!
+// 통계 탭 줄(stats-tabs AC-9101.1). 카드는 그 카드가 든 탭을 먼저 고른다(고르지 않은 탭 패널은 hidden이라 role로 찾지 못한다)
+const TABS_NAME = '통계 나눠 보기'
+const TAB_OF: Record<string, string> = {
+  'stats-patients': '환자',
+  'stats-revenue': '매출',
+  'stats-sunap': '예약·전환',
+  'stats-calendar': '예약',
+  'stats-rx': '처방',
+  'stats-ops': '진료 운영',
+  'stats-doctors': '원장님별',
+  'stats-report': '보고',
+}
+// 탭 이름 뒤에는 점 숨은 글이 붙을 수 있다(AC-9108.2)
+const tabNamed = (name: string) => (accessible: string) => accessible === name || accessible.startsWith(`${name}, `)
+function card(id: string) {
+  const name = TAB_OF[id]
+  const bar = screen.queryByRole('tablist', { name: TABS_NAME })
+  if (name !== undefined && bar !== null) {
+    const tab = within(bar).getByRole('tab', { name: tabNamed(name) })
+    if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
+  }
+  return document.getElementById(id)!
+}
+// 칸을 다 그림: 요약 탭 '환자 요약' 카드가 있고(다른 탭을 고른 채면 숨은 패널 안이다) 기다리는 칸이 없다
 const sectionsShown = () =>
   waitFor(() => {
-    expect(screen.queryByRole('heading', { name: '환자 요약', level: 2 })).toBeTruthy()
+    expect(screen.queryByText('환자 요약', { selector: 'h2' })).toBeTruthy()
     expect(screen.queryByText('불러오는 중')).toBeNull()
   })
 const calendarShown = () => waitFor(() => expect(within(card('stats-calendar')).queryByText(/나눠 보기$/)).toBeTruthy())
 function rxPanel(name: string) {
-  const tab = within(card('stats-rx')).getByRole('tab', { name })
+  const tab = within(card('stats-rx')).getByRole('tab', { name: tabNamed(name) })
   if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
   return within(card('stats-rx')).getByRole('tabpanel')
 }
@@ -167,12 +190,14 @@ afterEach(() => {
 })
 
 describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
-  it('AC-8008.1: 불러오기 상자 전체(비트에서 불러오기·파일·불러오기 설정·개인정보 줄)가 없고, chrome.runtime을 건드리지 않으며 Worker도 만들지 않는다', async () => {
+  it('AC-8008.1·AC-9111.3: 기간 카드는 있고 불러오기 칸 전체(이 기간 불러오기·더 불러오기·파일·개인정보 줄)가 없으며, chrome.runtime을 건드리지 않고 Worker도 만들지 않는다', async () => {
     const chrome = countedChrome()
     draw(VIEWING)
     await sectionsShown()
-    expect(button('비트에서 불러오기')).toBeNull()
-    expect(button('불러오기 설정')).toBeNull()
+    expect(screen.getByRole('region', { name: '보는 기간과 불러오기' })).toBeTruthy()
+    expect(button('이 기간 불러오기')).toBeNull()
+    expect(button('더 불러오기')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: '오늘 진료 끝' })).toBeNull()
     expect(document.querySelector('input[type="file"]')).toBeNull()
     expect(pageText()).not.toContain('환자 개인정보는 의원 PC 밖으로 나가지 않아요')
     expect(button('이어서 불러오기')).toBeNull()
@@ -183,13 +208,13 @@ describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
     expect(createStatsWorker).not.toHaveBeenCalled()
   })
 
-  it('AC-8008.1: 저장 숫자 카드·기간 단추·바로가기·탭은 그대로이고, 기간을 바꾸면 저장 숫자만 다시 읽는다', async () => {
+  it('AC-8008.1·AC-9111.3: 저장 숫자 카드·기간 단추·탭 줄·카드 안 탭은 그대로이고, 기간을 바꾸면 저장 숫자만 다시 읽는다', async () => {
     countedChrome()
     draw(VIEWING)
     await sectionsShown()
     expect(screen.getByRole('heading', { name: '통계', level: 1 })).toBeTruthy()
     expect(within(screen.getByRole('group', { name: '기간' })).getAllByRole('button').length).toBeGreaterThan(1)
-    expect(screen.getByRole('navigation', { name: '통계 바로가기' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: TABS_NAME })).toBeTruthy()
     expect(within(card('stats-rx')).getAllByRole('tab').length).toBeGreaterThan(1)
     const before = vi.mocked(readDays).mock.calls.length
     fireEvent.click(within(screen.getByRole('group', { name: '기간' })).getByRole('button', { name: '최근 7일' }))
@@ -198,11 +223,11 @@ describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-8008.1: 바로가기 띠는 보는 중 띠(data-view-band)가 있으면 그만큼 내려 147px에 붙는다(없으면 지금처럼 102px)', async () => {
+  it('AC-8008.1·AC-9101.5: 탭 줄은 보는 중 띠(data-view-band)가 있으면 그만큼 내려 147px에 붙는다(없으면 지금처럼 102px)', async () => {
     countedChrome()
     draw(VIEWING)
     await sectionsShown()
-    const nav = screen.getByRole('navigation', { name: '통계 바로가기' })
+    const nav = screen.getByRole('navigation', { name: TABS_NAME })
     const tokens = (nav.getAttribute('class') ?? '').split(/\s+/)
     expect(tokens).toEqual(expect.arrayContaining(['sticky', 'top-25.5', 'group-has-[[data-view-band]]/app:top-36.75']))
   })
@@ -328,7 +353,8 @@ describe('통계: 보는 중 비트 전용 칸은 저장 합계로 (AC-8025.1·A
   const RATES: SunapRates = { visits: 10, first_n: 2, d90_n: 1, ret_n: 7, block_n: 3, pt_n: 6, first_block: 1, d90_block: 0, ret_block: 2 }
   const withSunap = (row: DayPayload): DayPayload => ({ ...row, sunap: { ...RATES } })
   const NOT_HERE = '비트 PC에서 불러오면 보여요'
-  const DROPOFF_NOT_HERE = '비트에서 불러오면 볼 수 있어요'
+  // 몇 번까지 받나도 안 불러옴이면 같은 빈 자리 제목이다(stats-tabs AC-9104.3, 옛 한 줄 '비트에서 불러오면 볼 수 있어요'는 없어짐)
+  const DROPOFF_NOT_HERE = NOT_HERE
   const KEY = groupKey(SAVED_GROUP.codes)
   // 날 줄 둘씩: 최근 30일(11월 1·2일), 10월(5·6일). 덮은 기간 9월 1일 ~ 11월 12일(beforeEach)
   const DAYS_30 = [withSunap(day('2026-11-01')), withSunap(day('2026-11-02'))]
@@ -398,7 +424,7 @@ describe('통계: 보는 중 비트 전용 칸은 저장 합계로 (AC-8025.1·A
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-8025.2: 환자 구성·시간대별 접수·원장님별은 저장 합계에 없는 숫자(건수·요일×시간 칸·원장님별 내원)를 써서 보는 중에도 지금처럼 안내 글이다', async () => {
+  it('AC-8025.2·AC-9103.6: 환자 구성·시간대별 접수·원장님별은 저장 합계에 없는 숫자(건수·요일×시간 칸·원장님별 내원)를 써서 보는 중에도 지금처럼 안내 글이다(원장님별은 원장님별 탭 카드)', async () => {
     countedChrome()
     serve()
     draw(VIEWING)
@@ -410,7 +436,9 @@ describe('통계: 보는 중 비트 전용 칸은 저장 합계로 (AC-8025.1·A
     const titled = (id: string, title: string) => within(within(card(id)).getByRole('heading', { name: title }).closest('section')!)
     expect(titled('stats-patients', '환자 구성').getByText(NOT_HERE)).toBeTruthy()
     expect(titled('stats-ops', '시간대별 접수').getByText(NOT_HERE)).toBeTruthy()
-    expect(titled('stats-ops', '원장님별').getByText(NOT_HERE)).toBeTruthy()
+    expect(within(card('stats-doctors')).getByText(NOT_HERE)).toBeTruthy()
+    // 보는 중은 빈 자리 단추가 없다(AC-9111.3)
+    expect(within(card('stats-doctors')).queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
   })
 
   it('AC-8025.2: 고른 기간 날 줄 하나라도 sunap이 없으면 Block 전환은 안내 글이고, 그달 줄에 dropoff가 없으면 몇 번까지 받나만 안내 글이다', async () => {
@@ -470,11 +498,11 @@ describe('통계: 보는 중 비트 전용 칸은 저장 합계로 (AC-8025.1·A
 })
 
 describe('통계: viewing={null}이면 지금과 같다 (AC-8008.1·AC-8008.2)', () => {
-  it('AC-8008.1·AC-8008.2: 불러오기 상자·[목표 고치기]·[묶음 고치기]·처방 찾기 칸이 있고, 예약은 listCalendarCounts·listCalendarSlots로 읽어 다시 예약·예약 빈자리를 그리며, 이름은 내 의원이다', async () => {
+  it('AC-8008.1·AC-8008.2: 불러오기 칸([더 불러오기]·파일 칸)·[목표 고치기]·[묶음 고치기]·처방 찾기 칸이 있고, 예약은 listCalendarCounts·listCalendarSlots로 읽어 다시 예약·예약 빈자리를 그리며, 이름은 내 의원이다', async () => {
     const chrome = countedChrome()
     draw(null)
     await sectionsShown()
-    expect(button('불러오기 설정')).toBeTruthy()
+    expect(button('더 불러오기')).toBeTruthy()
     expect(document.querySelector('input[type="file"]')).toBeTruthy()
     expect(chrome.touched()).toBeGreaterThan(0)
     await waitFor(() => expect(button('목표 고치기')).toBeTruthy())
