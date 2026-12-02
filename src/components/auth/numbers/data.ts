@@ -4,12 +4,12 @@
 
 export const SLIDE_NAMES = ['내원 환자', '신환과 재진', '매출', '처방 비중', '붐비는 시간', '재방문'] as const
 
-/** 한 장을 보여 주는 시간(ms) */
-export const SLIDE_MS = 6500
-/** 큰 숫자가 0에서 끝 값까지 올라가는 시간(ms) */
-export const COUNT_MS = 1100
-/** 나간 장의 ln-out을 떼는 때(ms) — 왼쪽으로 빠지는 움직임(600ms)이 끝난 뒤 */
-export const OUT_MS = 650
+/** 한 장을 보여 주는 시간(ms). 2판(AC-9805.4): 6.5초 → 4초 */
+export const SLIDE_MS = 4000
+/** 큰 숫자가 0에서 끝 값까지 올라가는 시간(ms). 2판: 1.1초 → 0.7초 */
+export const COUNT_MS = 700
+/** 나간 장의 ln-out을 떼는 때(ms) — 왼쪽으로 빠지는 움직임(2판 400ms)이 끝난 뒤 */
+export const OUT_MS = 450
 
 /** 세 자리마다 쉼표 */
 export const fmt = (n: number) => n.toLocaleString('ko-KR')

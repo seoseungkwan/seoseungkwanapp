@@ -53,7 +53,7 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
       </div>
       {/* 1024px 미만은 숨는다(display: none → 화면 읽기에서도 빠진다). 좁은 1024 폭에서도 넘치지 않게 좌우 24px */}
       <aside aria-label="미리보기" className="items-center justify-center border-l border-line bg-canvas px-6 py-8 max-lg:hidden lg:flex">
-        <div className="w-full max-w-140">{aside}</div>
+        <div className="ln-zoom w-full max-w-140">{aside}</div>
       </aside>
     </div>
   )

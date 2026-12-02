@@ -147,6 +147,8 @@ describe('AC-213.2: 두 칸(aside — 로그인)', () => {
     expect(tagsOf(aside)).toEqual(['div'])
     const inner = aside.firstElementChild
     expectClasses(inner, 'w-full', 'max-w-140')
+    // 2판(login-numbers AC-9801.3): 큰 화면에서 이 칸을 통째로 키운다(globals.css .ln-zoom)
+    expectClasses(inner, 'ln-zoom')
     expect(inner?.textContent).toBe('미리보기 내용')
     // aside 내용은 main 밖, 본문은 aside 밖
     expect(main.contains(aside)).toBe(false)

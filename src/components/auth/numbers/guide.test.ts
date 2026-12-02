@@ -22,6 +22,15 @@ describe('AC-9801.2: UI_GUIDE에 로그인 숫자 슬라이드쇼', () => {
     for (const word of ['src/components/auth/numbers', '`ln-*`', 'ln-pulse', '모션 줄이기']) expect(part, word).toContain(word)
   })
 
+  it('AC-9801.2·AC-9805.4: (2판) 슬라이드쇼 절은 4초마다·0.7초·진행 칸 없음·큰 화면 키우기(`.ln-zoom`)를 적고, 옛 6.5초·1.1초는 없다', () => {
+    const motion = section('## 움직임')
+    const part = motion.slice(motion.indexOf('### 로그인 숫자 슬라이드쇼'))
+    const end = part.indexOf('\n### ', 1)
+    const body = end < 0 ? part : part.slice(0, end)
+    for (const word of ['4초마다', '0.7초', '진행 칸', '`.ln-zoom`']) expect(body, word).toContain(word)
+    for (const word of ['6.5초', '1.1초']) expect(body, word).not.toContain(word)
+  })
+
   it('AC-9801.2: 인증 화면 두 칸 설명은 `LoginAside`(소개 한 줄 + `NumbersShow`)다', () => {
     const auth = section('## 인증 화면')
     expect(auth).toContain('`LoginAside`(소개 한 줄 + `NumbersShow`)')
