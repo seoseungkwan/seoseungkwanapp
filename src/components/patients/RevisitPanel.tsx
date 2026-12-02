@@ -437,18 +437,30 @@ export function RevisitPanel(props: RevisitPanelProps) {
         </button>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className="inline-flex flex-wrap items-center gap-2">
-          <span className={MUTED}>
-            넣을 날짜 <b className="font-semibold text-ink">{dayLabel(day)}</b>
+      {/* 넣을 날짜 줄: 왼쪽 고르기 + 오른쪽 끝 받기 단추 둘(줄 있을 때만, 좁으면 다음 줄 오른쪽, revisit-top AC-9201.1) */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className={MUTED}>
+              넣을 날짜 <b className="font-semibold text-ink">{dayLabel(day)}</b>
+            </span>
+            <button type="button" aria-expanded={editingDay} className={TEXT_BUTTON} onClick={() => setEditingDay((now) => !now)}>
+              바꾸기
+            </button>
+            {editingDay && <DayInput label="넣을 날짜" field={dayField} />}
           </span>
-          <button type="button" aria-expanded={editingDay} className={TEXT_BUTTON} onClick={() => setEditingDay((now) => !now)}>
-            바꾸기
-          </button>
-          {editingDay && <DayInput label="넣을 날짜" field={dayField} />}
-        </span>
-        <Check label="아직 안 넣은 분만" checked={unsentOnly} disabled={!marksLoaded} onChange={setUnsentWanted} />
-        {pick.hidden > 0 && <span className={MUTED}>이미 넣은 {pick.hidden}명은 뺐어요</span>}
+          <Check label="아직 안 넣은 분만" checked={unsentOnly} disabled={!marksLoaded} onChange={setUnsentWanted} />
+          {pick.hidden > 0 && <span className={MUTED}>이미 넣은 {pick.hidden}명은 뺐어요</span>}
+        </div>
+        {rows.length > 0 && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button type="button" aria-disabled={blocked ? true : undefined} aria-busy={asking ? true : undefined} className={ds.button.primary} onClick={requestFile}>
+              <Icon name="download" />
+              리비짓 양식으로 받기
+            </button>
+            <OpenRevisit url={d.url} />
+          </div>
+        )}
       </div>
       {offDay && (
         <p className="mt-3 max-w-190 rounded-control bg-warning-soft px-4 py-2.5 text-small text-ink-2">
@@ -463,6 +475,18 @@ export function RevisitPanel(props: RevisitPanelProps) {
 
       {rows.length > 0 ? (
         <>
+          <p className={`mt-3 ${MUTED}`}>
+            <b className="font-semibold text-ink">{rows.length}줄</b> · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요
+          </p>
+          {hasProblem && <p className="mt-2 text-small font-medium text-negative">{PROBLEM}</p>}
+          {errors}
+          <ol className="mt-2 list-none text-small text-ink-2">
+            <li>1. [리비짓 양식으로 받기] → 파일({fileName})이 받아져요. 리비짓 양식과 칸 · 서식이 같아 고치지 않고 올리면 돼요.</li>
+            <li className="mt-0.5">
+              2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에서 날짜를 <b className="font-semibold text-ink">{dayLabel(day)}</b>로 고르고 그 파일을 올려요.
+            </li>
+            <li className="mt-0.5">3. 주민등록번호는 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.</li>
+          </ol>
           {badPhoneCount > 0 && (
             <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-small text-ink-2">
               <span className="inline-flex items-center gap-1.5">
@@ -477,27 +501,6 @@ export function RevisitPanel(props: RevisitPanelProps) {
           )}
           <RevisitTable rows={tableRows} noteHead={tool === 'followup' ? '원장님이 쓴 말' : '근거 문구'} onEdit={edit} onRemove={remove} onAdd={addBlank} />
           {undecidedSection}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <p className={MUTED}>
-              <b className="font-semibold text-ink">{rows.length}줄</b> · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" aria-disabled={blocked ? true : undefined} aria-busy={asking ? true : undefined} className={ds.button.primary} onClick={requestFile}>
-                <Icon name="download" />
-                리비짓 양식으로 받기
-              </button>
-              <OpenRevisit url={d.url} />
-            </div>
-          </div>
-          {hasProblem && <p className="mt-2 text-small font-medium text-negative">{PROBLEM}</p>}
-          {errors}
-          <ol className="mt-3 list-none text-small text-ink-2">
-            <li>1. [리비짓 양식으로 받기] → 파일({fileName})이 받아져요. 리비짓 양식과 칸 · 서식이 같아 고치지 않고 올리면 돼요.</li>
-            <li className="mt-0.5">
-              2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에서 날짜를 <b className="font-semibold text-ink">{dayLabel(day)}</b>로 고르고 그 파일을 올려요.
-            </li>
-            <li className="mt-0.5">3. 주민등록번호는 비어 있어요. 리비짓이 달라고 하면 직접 넣어 주세요.</li>
-          </ol>
         </>
       ) : (
         <>

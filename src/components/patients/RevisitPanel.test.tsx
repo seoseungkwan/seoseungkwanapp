@@ -227,6 +227,12 @@ const offBold = () => panel().queryByText('쉬는 날이에요')
 /** `넣을 날짜 {날짜}` 줄(날짜 칸 이름표 label도 같은 글이라 span으로 찾는다) */
 const dateLine = () => panel().getByText(/^넣을 날짜/, { selector: 'span' })
 const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+/** a와 b를 둘 다 담는 가장 가까운 요소(줄 묶음) */
+const shared = (a: Element, b: Element) => {
+  let node: Element | null = a
+  while (node && !node.contains(b)) node = node.parentElement
+  return node!
+}
 
 describe('RevisitPanel 열기·넣을 날짜 (AC-8602.1·AC-8603.3·AC-9604.1)', () => {
   it('AC-8602.1·AC-8603.3: F/U 칸은 제목·설명·`넣을 날짜 {내일}`(날짜 굵게)·[바꾸기](접힘)·`아직 안 넣은 분만`(켜짐)이다', () => {
@@ -502,7 +508,7 @@ describe('RevisitPanel 휴대폰 아님·알림 줄 (AC-9605.4·AC-9605.5·AC-86
 })
 
 describe('RevisitPanel 칸 문제 (AC-8603.4)', () => {
-  it('AC-8603.4: 환자명이 비면 빨간 칸이고 [리비짓 양식으로 받기]가 막히며 표 아래 확인 글이다. 눌러도 보내지 않는다', async () => {
+  it('AC-8603.4·AC-9201.2: 환자명이 비면 빨간 칸이고 [리비짓 양식으로 받기]가 막히며 표 위에 확인 글이다. 눌러도 보내지 않는다', async () => {
     const t = setup()
     expect(download().getAttribute('aria-disabled')).toBeNull()
     expect(panel().queryByText(PROBLEM)).toBeNull()
@@ -511,7 +517,7 @@ describe('RevisitPanel 칸 문제 (AC-8603.4)', () => {
     expect(nameBox.getAttribute('aria-invalid')).toBe('true')
     expect(download().getAttribute('aria-disabled')).toBe('true')
     const problem = panel().getByText(PROBLEM)
-    expect(before(panel().getAllByRole('table')[0]!, problem)).toBe(true)
+    expect(before(problem, panel().getAllByRole('table')[0]!)).toBe(true)
     await t.user.click(download())
     expect(t.posted).toEqual([])
   })
@@ -575,8 +581,8 @@ describe('RevisitPanel 날짜 미정 (AC-8603.6)', () => {
   })
 })
 
-describe('RevisitPanel 표 아래·받기·표시 (AC-8603.5·AC-8603.7·AC-9604.7·AC-9606.3·AC-9606.5·AC-9606.6·AC-9606.7)', () => {
-  it('AC-8603.5: 표 아래는 `N줄 · 예약시간이 빈 칸은 …` · [리비짓 양식으로 받기] · [리비짓 열기]와 차례 글 셋이다(파일 이름·날짜 굵게)', () => {
+describe('RevisitPanel 표 위 줄·받기·표시 (AC-8603.5·AC-8603.7·AC-9604.7·AC-9606.3·AC-9606.5·AC-9606.6·AC-9606.7)', () => {
+  it('AC-8603.5: 표 위 줄은 `N줄 · 예약시간이 빈 칸은 …` · [리비짓 양식으로 받기] · [리비짓 열기]와 차례 글 셋이다(파일 이름·날짜 굵게)', () => {
     setup()
     const p = panel()
     expect(p.getByText('4줄').parentElement!.textContent).toBe('4줄 · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요')
@@ -706,7 +712,7 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-8603.5·AC-8603.7·AC-9604
     expect(panel().queryByText(/새로 넣을 분이 없어요/)).toBeNull()
   })
 
-  it('AC-9606.7: 표시 저장이 실패하면 표 아래에 다음에 또 나올 수 있다는 줄과 오류 번호다(파일은 받았다)', async () => {
+  it('AC-9606.7: 표시 저장이 실패하면 표 위에 다음에 또 나올 수 있다는 줄과 오류 번호다(파일은 받았다)', async () => {
     const t = setup()
     await t.user.click(download())
     await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 4 })
@@ -739,6 +745,92 @@ describe('RevisitPanel 표 아래·받기·표시 (AC-8603.5·AC-8603.7·AC-9604
     expect(screen.queryByText(/예약시간이 빈 칸은/)).toBeNull()
     expect(names()).toEqual([])
     expect(panel().getByText('날짜 미정 2명')).toBeTruthy()
+  })
+})
+
+describe('RevisitPanel 받기 단추 자리 (AC-9201.1·AC-9201.2·AC-9201.3·AC-9201.4)', () => {
+  it('AC-9201.1: 두 단추는 넣을 날짜 줄 묶음 끝에 있고, 그 뒤 N줄 글 → 차례 글 셋 → 휴대폰 아닌 번호 줄 → 표 → 날짜 미정 차례다. 받기 단추는 하나뿐이다', () => {
+    setup()
+    const p = panel()
+    const date = dateLine()
+    const get = download()
+    const open = p.getByText('리비짓 열기')
+    const hidden = p.getByText('이미 넣은 1명은 뺐어요')
+    const row = shared(date, get)
+    const count = p.getByText('4줄').closest('p')!
+    for (const node of [dayButton(), unsentBox(), hidden, open]) expect(row.contains(node)).toBe(true)
+    expect(row.contains(count)).toBe(false)
+    const inRow = [date, dayButton(), unsentBox(), hidden, get, open]
+    for (let i = 1; i < inRow.length; i++) expect(before(inRow[i - 1]!, inRow[i]!)).toBe(true)
+    const items = p.getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    const legend = p.getByText('직접 고친 칸').closest('p')!
+    const table = p.getAllByRole('table')[0]!
+    const undecided = p.getByText('날짜 미정 2명')
+    const chain = [row, count, items[0]!, items[2]!, legend, table, undecided]
+    for (let i = 1; i < chain.length; i++) expect(before(chain[i - 1]!, chain[i]!)).toBe(true)
+    expect(screen.getAllByRole('button', { name: '리비짓 양식으로 받기' })).toHaveLength(1)
+    expect(before(undecided, count)).toBe(false)
+  })
+
+  it('AC-9201.2: 받기 실패 줄은 N줄 글 뒤 · 차례 글 앞이고 표보다 앞이다', async () => {
+    const t = setup()
+    await t.user.click(download())
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: false, code: 'E-PATIENTS-EXCEL' })
+    const p = panel()
+    const failed = p.getByText(EXCEL_FAILED).closest('p')!
+    const count = p.getByText('4줄').closest('p')!
+    const table = p.getAllByRole('table')[0]!
+    expect(before(count, failed)).toBe(true)
+    expect(before(failed, p.getAllByRole('listitem')[0]!)).toBe(true)
+    expect(before(failed, table)).toBe(true)
+  })
+
+  it('AC-9201.2: 표시 저장 실패 줄과 확인 글도 N줄 글 뒤 · 차례 글 앞 · 표 앞이다', async () => {
+    const t = setup()
+    await t.user.click(download())
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: true, bytes: bytes(), fileName: FU_FILE, count: 4 })
+    await t.send({ type: 'marked', key: `v|${FU_KEYS[0]}`, ok: true, counts: null })
+    for (const key of FU_KEYS.slice(1)) await t.send({ type: 'marked', key: `v|${key}`, ok: false, code: 'E-STORE-FAILED', counts: null })
+    const p = panel()
+    const failed = p.getByText(MARK_FAILED).closest('p')!
+    const count = p.getByText(/^\d+줄$/).closest('p')!
+    expect(before(count, failed)).toBe(true)
+    expect(before(failed, p.getAllByRole('listitem')[0]!)).toBe(true)
+    expect(before(failed, p.getAllByRole('table')[0]!)).toBe(true)
+    edit(`${names()[0]} 환자명`, '')
+    const problem = p.getByText(PROBLEM)
+    expect(before(count, problem)).toBe(true)
+    expect(before(problem, p.getAllByRole('listitem')[0]!)).toBe(true)
+  })
+
+  it('AC-9201.3: 쉬는 날 줄과 넣음 표시 못 불러옴 줄은 넣을 날짜 줄 묶음 바로 뒤, N줄 글 앞이다', async () => {
+    const t = setup({ marksLoaded: false })
+    await changeDay(t, SUNDAY)
+    const p = panel()
+    const row = shared(dateLine(), download())
+    const off = p.getByText('쉬는 날이에요').closest('p')!
+    const blocked = p.getByText(MARKS_BLOCKED).closest('p')!
+    const count = p.getByText(/^\d+줄$/).closest('p')!
+    expect(row.contains(off) || row.contains(blocked)).toBe(false)
+    expect(before(row, off)).toBe(true)
+    expect(before(off, blocked)).toBe(true)
+    expect(before(blocked, count)).toBe(true)
+  })
+
+  it('AC-9201.4: 고른 줄이 없으면 두 단추가 칸 어디에도 없고, 빈 상자 → 날짜 미정 → 받기 실패 줄 차례 그대로다', async () => {
+    const t = setup()
+    await t.user.click(download())
+    await t.send({ type: 'excel', ask: 1, tool: 'revisit-followup', ok: false, code: 'E-PATIENTS-EXCEL' })
+    t.redraw({ view: { rows: [], undecided: UNDECIDED } })
+    const p = panel()
+    expect(screen.queryByRole('button', { name: '리비짓 양식으로 받기' })).toBeNull()
+    expect(p.queryByText('리비짓 열기')).toBeNull()
+    const empty = p.getByText('새로 넣을 분이 없어요.')
+    const undecided = p.getByText('날짜 미정 2명')
+    const failed = p.getByText(EXCEL_FAILED).closest('p')!
+    expect(before(empty, undecided)).toBe(true)
+    expect(before(undecided, failed)).toBe(true)
   })
 })
 
