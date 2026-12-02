@@ -2417,7 +2417,7 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
   it('AC-2706.1 불러오면 고른 기간과 견줄 기간(range.previous)으로 묻고 답을 세 칸에 넘긴다', async () => {
     const { fake } = await loadedWithBit((message) => ({ type: 'sections-result', streamId: message.streamId, view: BIT_READY }))
     expect(sectionsSent(fake.sent)).toEqual([
-      { type: 'sections', streamId: expect.any(String), from: R30.current.from, to: R30.current.to, previous: { from: R30.previous.from, to: R30.previous.to } },
+      { type: 'sections', streamId: expect.any(String), from: R30.current.from, to: R30.current.to, previous: { from: R30.previous.from, to: R30.previous.to }, lines: { fresh: [], dose: [] } },
     ])
     await waitFor(() => expect(card('stats-ops').textContent).toContain('나가짜원장'))
     expect(card('stats-patients').textContent).toContain('30대')
@@ -4046,6 +4046,7 @@ describe('REQ-4906 sunap-ilji: 예약·전환 카드', () => {
       to: R30.current.to,
       previous: { from: R30.previous.from, to: R30.previous.to },
       sunap: { block: defsOf(SAVED_GROUP)[0], pt: defsOf(PT_GROUP)[0] },
+      lines: { fresh: [], dose: [] }, // room-rx AC-9903.2: 만든 줄(이름·코드)도 함께 간다
     })
     expect(JSON.stringify(asked)).not.toContain('가짜 물리치료')
     expect(rowsIn('Block 전환')).toEqual([
