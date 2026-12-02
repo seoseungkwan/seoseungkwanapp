@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatsToc } from '../StatsToc'
-import { StatsTabBar, StatsTabPanel, panelDomId, tabDomId, type TabItem } from './StatsTabs'
+import { StatsTabBar, StatsTabPanel, panelDomId, tabDomId, type TabItem } from './StatsTabBar'
 
 // 탭 줄 부품 (stats-tabs TASK-2, design.md §2, 시안 docs/mockups/stats-tabs/index.html .stabs).
 // 탭 목록·점 규칙은 순수 모듈(TASK-1)이 정하고, 이 부품은 받은 목록을 그린다. 이름은 AC-9101.1 차례 그대로 쓰고 점 자리는 시험 안에서 정한다.
@@ -184,7 +184,7 @@ describe('AC-9101.2: 탭 누름 — aria-selected·로빙 tabindex·패널 hidde
   })
 
   it('AC-9101.2: 소스에 주소·저장소·네트워크 쓰기가 없고 순수 규칙 모듈(statsTabs)을 import하지 않는다', () => {
-    const text = readFileSync(join(process.cwd(), 'src/components/stats/tabs/StatsTabs.tsx'), 'utf8')
+    const text = readFileSync(join(process.cwd(), 'src/components/stats/tabs/StatsTabBar.tsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|\s)\/\/.*$/gm, '$1')
     for (const word of ['localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'history.', 'location.', 'useSearchParams', 'useRouter', 'fetch(', './statsTabs']) {
