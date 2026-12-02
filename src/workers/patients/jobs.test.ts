@@ -22,6 +22,9 @@ import {
   markKey,
   mergeRecall,
   pruneMarks,
+  REVISIT_CELL_MAX,
+  REVISIT_ROWS_MAX,
+  readRevisitRows,
   readStore,
   readStoreReply,
   readTargets,
@@ -1222,6 +1225,40 @@ describe('리비짓에 넣음 표시 (AC-9606.5·AC-9606.8)', () => {
       's|770002|202611030900': TODAY,
       'l|880009|20250101': '2025-02-01',
     })
+  })
+})
+
+describe('리비짓 양식 파일 줄 readRevisitRows (AC-8605.1·AC-8605.2)', () => {
+  // 화면이 보낸 7칸 글(환자명·전화번호·주민등록번호·차트번호·예약시간·진료항목·담당자). 값은 모두 지어낸 것이다
+  const ROW = ['가상환자01', '010-0000-0101', '', '0900101', '14:30', '진료', '']
+  const OLD_ROW = ['예약 예정', '가상환자01', '010-0000-0101', '', '0900101', '2026-11-03', '14:30', '진료', '', '']
+
+  it('AC-8605.1: 줄마다 7칸 글이고 1~1,000줄·칸 100자까지면 그 값 그대로(새 배열) 돌려준다', () => {
+    expect(REVISIT_ROWS_MAX).toBe(1000)
+    expect(REVISIT_CELL_MAX).toBe(100)
+    const rows = [ROW, ['가'.repeat(100), '', '', '', '', '', '']]
+    const read = readRevisitRows(rows)
+    expect(read).toEqual(rows)
+    expect(read?.[0]).not.toBe(ROW)
+    expect(readRevisitRows(Array.from({ length: 1000 }, () => ROW))).toHaveLength(1000)
+  })
+
+  it('AC-8605.2: 옛 10칸·6칸·8칸 줄, 글 아닌 칸, 101자 칸, 0줄·1,001줄, 배열 아님은 null', () => {
+    const bad: unknown[] = [
+      [OLD_ROW],
+      [ROW.slice(0, 6)],
+      [[...ROW, '']],
+      [[...ROW.slice(0, 6), 1]],
+      [[...ROW.slice(0, 6), null]],
+      [['가'.repeat(101), '', '', '', '', '', '']],
+      [],
+      Array.from({ length: 1001 }, () => ROW),
+      [ROW, 'x'],
+      'rows',
+      null,
+      undefined,
+    ]
+    for (const [index, rows] of bad.entries()) expect(readRevisitRows(rows), `사례 ${index}`).toBeNull()
   })
 })
 
