@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps, ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
+import { UIS_NA, UIS_WHY } from '@/components/stats/uisarang/texts'
 import type { WideDays } from '@/components/stats/useWideDays'
 import { formatClinicReport } from '@/lib/clinicReport/reportText'
 import { loadGoal } from '@/lib/storage/goals'
@@ -13,6 +15,7 @@ import type { Goal } from '@/types/goals'
 import type { DayPayload } from '@/types/payload'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SavedRevenueDay } from '@/types/revenue'
+import { BitLoadContext } from './BitEmpty'
 import type { StatsCalendarShown } from './CalendarSection'
 import type { GoalRead } from './GoalSection'
 import { StatsCard } from './parts'
@@ -449,29 +452,96 @@ describe('AC-513.6: [복사]', () => {
   })
 })
 
-describe('AC-513.8: 비트 PC에서 불러온 자료가 없을 때', () => {
-  const REASON = '비트 PC에서 불러오면 보여요 · 금액은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+// stats-tabs REQ-9104: 보고 문장 숫자가 없는 자리는 한 줄 안내 대신 빈 자리 상자(BitEmpty)다. 단추는 통계 화면이 주는 문맥(BitLoadContext)이 있을 때만이고
+// 지난 기간을 볼 때(pastView, 통계 틀이 `loadable && planLoad(today, range, 'view').past`로 넘김)는 이유 글 · 단추 없음(AC-9104.2 (마)). onLoad는 가짜 함수다
+describe('AC-513.8·AC-9104.2·AC-9104.3: 비트 PC에서 불러온 자료가 없을 때 보고 문장 빈 자리', () => {
+  const TITLE = '비트 PC에서 불러오면 보여요'
+  const MONEY = '금액은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+  const PAST = '지난 기간을 볼 때는 불러와도 보고 문장이 바뀌지 않아요. 최근 기간을 골라 불러오면 보여요.'
+  const LOAD = '이 기간 불러오기'
+  const boxes = () => Array.from(document.querySelectorAll<HTMLElement>('[data-bit-empty]'))
+  const box = () => {
+    expect(boxes()).toHaveLength(1)
+    return boxes()[0]!
+  }
+  const wordsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('p')).map((p) => p.textContent)
+  const withLoad = (ui: ReactElement, onLoad = vi.fn()) => <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>{ui}</BitLoadContext.Provider>
+  const section = (over: Partial<ComponentProps<typeof ReportSection>> = {}) => <ReportSection report={null} hospitalName={HOSPITAL} today={TODAY} saved {...over} />
 
-  it('AC-513.8: "비트 PC에서 불러오면 보여요" + 한 줄 이유이고 고르기·[복사]가 없다', () => {
-    draw(null)
-    expect(screen.getByText('비트 PC에서 불러오면 보여요').parentElement!.textContent).toBe(REASON)
+  it('AC-9104.2 (라)·AC-513.8: 비트 자료가 없으면 h2·옆 설명 아래 빈 자리 상자(제목 + 금액 설명)이고, 문맥이 없으면 고르기·[복사]·단추가 없다', () => {
+    render(section())
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
+    expect(screen.queryByText(`${TITLE} · ${MONEY}`)).toBeNull()
     expect(screen.queryByRole('group')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText('비트 PC에서 불러온 숫자로 만든 보고 글')).toBeTruthy()
   })
 
-  it('AC-513.8: 저장된 숫자가 하나도 없으면 h2와 안내뿐이다(옆 설명 없음)', () => {
-    draw(null, false)
-    expect(screen.getByText('비트 PC에서 불러오면 보여요').parentElement!.textContent).toBe(REASON)
+  it('AC-9104.2·AC-9104.4: 문맥이 있으면 상자 안에 [이 기간 불러오기]가 있고 누르면 기간 카드와 같은 일(onLoad)을 한 번 부른다', () => {
+    const onLoad = vi.fn()
+    render(withLoad(section(), onLoad))
+    fireEvent.click(within(box()).getByRole('button', { name: LOAD }))
+    expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-513.8: 저장된 숫자가 하나도 없으면 h2와 상자뿐이다(옆 설명 없음)', () => {
+    render(section({ saved: false }))
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
     expect(screen.queryByText('비트 PC에서 불러온 숫자로 만든 보고 글')).toBeNull()
   })
 
-  it('AC-513.8: 고른 벌이 없으면(불러온 뒤 날이 바뀜) 글 자리에 같은 안내이고 [복사]가 막힌다', () => {
-    draw(data({ daily: [numbers('2026-11-12')] }))
-    expect(screen.getByText('비트 PC에서 불러오면 보여요').parentElement!.textContent).toBe(REASON)
+  it('AC-9104.3·AC-513.8: 불러왔지만 고른 벌 숫자가 없으면(불러온 뒤 날이 바뀜) 글 자리에 같은 상자 · 단추이고 [복사]가 막힌다. 숫자 있는 벌은 상자가 없다', () => {
+    render(withLoad(section({ report: data({ daily: [numbers('2026-11-12')] }) })))
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
+    expect(within(box()).getByRole('button', { name: LOAD })).toBeTruthy()
     expect(screen.getByRole('button', { name: '복사' }).getAttribute('aria-disabled')).toBe('true')
     pick('어제 일일보고')
     expect(screen.getByText('고생하셨습니다 !!')).toBeTruthy()
+    expect(boxes()).toHaveLength(0)
+  })
+
+  it('AC-9104.3: 월말보고도 숫자가 없으면 같은 상자다', () => {
+    render(withLoad(section({ report: data({ monthly: [MONTHLY[1]!] }) })))
+    pick('이번 달 월말보고')
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
+    pick('지난달 월말보고')
+    expect(boxes()).toHaveLength(0)
+  })
+
+  it('AC-9104.3·AC-1707.4: [고른 기간 보고]가 있으면 처음은 상자가 없고, 비트 자료 없이 옛 넷을 고르면 같은 상자 · 단추다', () => {
+    render(withLoad(section({ pick: { label: '2026년 10월 1일 – 31일', text: '가짜 보고 글' } })))
+    expect(boxes()).toHaveLength(0)
+    pick('오늘 일일보고')
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
+    expect(within(box()).getByRole('button', { name: LOAD })).toBeTruthy()
+  })
+
+  it('AC-9104.2 (마): pastView면 제목은 그대로이고 설명이 지난 기간 글이며, 문맥이 있어도 단추가 없다', () => {
+    const onLoad = vi.fn()
+    render(withLoad(section({ pastView: true }), onLoad))
+    expect(wordsOf(box())).toEqual([TITLE, PAST])
+    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+    expect(screen.queryByText(MONEY)).toBeNull()
+    cleanup()
+    // 불러온 뒤 숫자가 없는 벌(옛 넷 글 자리)도 같다
+    render(withLoad(section({ pastView: true, report: data({ daily: [numbers('2026-11-12')] }) }), onLoad))
+    expect(wordsOf(box())).toEqual([TITLE, PAST])
+    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
+    expect(onLoad).not.toHaveBeenCalled()
+  })
+
+  it('AC-9104.2 (마): pastView를 주지 않거나 거짓이면 금액 설명 + 단추다', () => {
+    render(withLoad(section({ pastView: false })))
+    expect(wordsOf(box())).toEqual([TITLE, MONEY])
+    expect(within(box()).getByRole('button', { name: LOAD })).toBeTruthy()
+  })
+
+  it('AC-9104.5·AC-8812.2: 의사랑 의원(uis)은 상자 대신 지금 셀 수 없음 안내이고, 문맥이 있어도 단추가 없다', () => {
+    render(withLoad(section({ uis: true })))
+    expect(boxes()).toHaveLength(0)
+    expect(screen.getByText(UIS_NA).parentElement!.textContent).toBe(`${UIS_NA} · ${UIS_WHY.report}`)
+    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(screen.queryByRole('button', { name: LOAD })).toBeNull()
   })
 })
 
@@ -542,7 +612,9 @@ describe('AC-1707.1·AC-1707.3·AC-1707.4: [고른 기간 보고]', () => {
 
 // ── 월간 보고서 (stats-insights REQ-6108 AC-6108.1~AC-6108.3, 시안 docs/mockups/stats-insights ⑧) ─────────────
 // 오늘 2026-11-13 → 고를 수 있는 달 = 2025-12 ~ 2026-11. 저장된 날: 11월·10월·9월·2025년 12월. 숫자·이름·차트번호는 지어낸 가짜다
-describe('AC-6108.1·AC-6108.2·AC-6108.3: 월간 보고서 칸', () => {
+describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고서 칸', () => {
+  // stats-tabs AC-9109.3 이유 한 줄(requirements.md 글 그대로)
+  const MONTHLY_NONE = '최근 12달에 저장된 달이 없어서 만들 보고서가 없어요.'
   const G_DOSU: StatsRxGroup = { id: 'g1', name: '도수', codes: ['MM01'], sortOrder: 0 }
   const DOSU = groupKey(G_DOSU.codes, G_DOSU)
   const day = (ymd: string, patients: number, newPatients: number): DayPayload => ({
@@ -714,11 +786,14 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3: 월간 보고서 칸', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('AC-6108.1: 넓은 하루 읽기가 읽는 중이면 제목뿐이고, 실패면 오류 카드 + [다시 읽기](넓은 읽기를 다시)다', () => {
+  it('AC-6108.1·AC-9109.3: 넓은 하루 읽기가 읽는 중이면 제목뿐이고(이유 한 줄 없음), 실패면 오류 카드 + [다시 읽기](넓은 읽기를 다시)다', () => {
     drawMonthly({ wide: wideOf({ state: 'reading', days: [] }) })
-    expect(screen.getByRole('heading', { level: 3, name: '월간 보고서' })).toBeTruthy()
+    const region = screen.getByRole('region', { name: '월간 보고서' })
+    const heading = within(region).getByRole('heading', { level: 3, name: '월간 보고서' })
+    expect(Array.from(region.children)).toEqual([heading.parentElement])
     expect(screen.queryByRole('group', { name: '달' })).toBeNull()
     expect(screen.queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(screen.queryByText(MONTHLY_NONE)).toBeNull()
     cleanup()
     const retry = vi.fn()
     drawMonthly({ wide: wideOf({ state: 'failed', days: [], retry }) })
@@ -726,17 +801,36 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3: 월간 보고서 칸', () => {
     fireEvent.click(screen.getByRole('button', { name: '다시 읽기' }))
     expect(retry).toHaveBeenCalledTimes(1)
     expect(paperEl()).toBeNull()
+    expect(screen.queryByText(MONTHLY_NONE)).toBeNull()
   })
 
-  it('AC-6108.1: 최근 12달에 저장된 달이 하나도 없으면 칸을 그리지 않는다', () => {
-    drawMonthly({ wide: wideOf({ days: [day('2025-11-20', 300, 10)] }) })
-    expect(screen.queryByRole('heading', { name: '월간 보고서' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '인쇄' })).toBeNull()
+  // stats-tabs REQ-9109 AC-9109.3: 칸은 늘 자리를 지킨다(지금 '칸을 그리지 않음'이 바뀜, 시안 ?s=report-quiet · notes.md §8)
+  it('AC-9109.3: 이번 달 포함 최근 12달에 저장된 날이 든 달이 없으면 칸은 있고 제목 아래 이유 한 줄이며 달 고르기·[인쇄]·종이가 없다', () => {
+    for (const days of [[day('2025-11-20', 300, 10)], []]) {
+      drawMonthly({ wide: wideOf({ days }) })
+      expect(screen.getByRole('heading', { level: 3, name: '월간 보고서' })).toBeTruthy()
+      const line = screen.getByText(MONTHLY_NONE)
+      expect(line.tagName).toBe('P')
+      expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(['mt-3', 'text-st-15', 'leading-6', 'text-st-ink-2']))
+      expect(screen.queryByRole('group', { name: '달' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '인쇄' })).toBeNull()
+      expect(paperEl()).toBeNull()
+      cleanup()
+    }
   })
 
-  it('AC-6108.3: 비트에서 안 불러온 기기는 몇 번까지 받나·신환 1명당 매출 칸이 제목까지 없고, 차트번호는 화면 어디에도 없다', async () => {
-    const { container } = drawMonthly()
+  it('AC-9109.3: 저장된 달이 있으면 이유 한 줄 없이 지금 그대로(달 고르기 · [인쇄] · 종이)다', () => {
+    drawMonthly()
+    expect(screen.queryByText(MONTHLY_NONE)).toBeNull()
+    expect(monthGroup()).toBeTruthy()
+    expect(paperEl()).not.toBeNull()
+  })
+
+  it('AC-9104.6·AC-6108.3: 비트에서 안 불러온 기기는 몇 번까지 받나·신환 1명당 매출 칸이 제목까지 없고(빈 자리 상자·단추도 없음), 차트번호는 화면 어디에도 없다', async () => {
+    const { container } = render(<BitLoadContext.Provider value={{ onLoad: vi.fn(), busy: false, loading: false }}>{monthlyEl()}</BitLoadContext.Provider>)
     await waitFor(() => expect(screen.getByText('110,000,000원')).toBeTruthy())
+    expect(container.querySelector('[data-bit-empty]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
     const titles = within(paperEl())
       .getAllByRole('heading', { level: 5 })
       .map((h) => h.textContent)
