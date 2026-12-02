@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통계 탭 나눠 보기 시안</title>
+<!--
+  통계 탭(/stats) 나눠 보기(stats-tabs) 시안. 한 파일(글꼴만 src/app/fonts/ Pretendard를 상대 경로로 불러옴).
+  바꾸는 것: 기간 고르기 하나로 + [이 기간 불러오기] · 상태 한 줄 · 바로가기 띠 → 진짜 탭 · 탭 이름 점 · 비트 전용 칸 빈 자리 · 요약에서 누르면 그 탭으로.
+  ?s=summary(기본) · summary-loaded · more · patients-empty · rx · ops-empty · ops-loaded. 자세한 것은 notes.md
+  색·글자는 앱 토큰(src/app/globals.css :root, 통계 탭은 --st-*)만 쓴다. 숫자·이름은 모두 지어낸 값이다(원장 A·원장 B, 샘플정형외과의원).
+  오늘은 2026-12-02 (수) 15:20으로 고정. 어디로도 보내지 않는다. PC 화면만(폰 모양 없음).
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+/* 앱 토큰(src/app/globals.css :root) */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  /* 통계 탭 토큰 */
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1; --st-line-2: #CBD3DF;
+  --st-f90: #0D9488; --st-ret: #6B89BF; --st-ref: #B7791F;
+  --st-h0: #F1F4F8; --st-h1: #DCE8FC; --st-h2: #B5CEF8; --st-h3: #7FA9F1; --st-h4: #3F7BE6; --st-h5: #1D4ED8;
+  --st-r: 14px; --st-r-sm: 8px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  --elev: 0 1px 2px rgb(17 24 39 / 6%), 0 6px 16px rgb(17 24 39 / 10%);
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+svg { flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mdesc { font-size: 13px; line-height: 20px; color: var(--muted); }
+.seglinks { display: flex; flex-wrap: wrap; gap: 4px; }
+.seglinks a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seglinks a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+/* 시안 표시(만들지 않음): 새로 생기거나 바뀌는 자리 */
+.mark-new { outline: 2px dashed #F59E0B; outline-offset: 4px; }
+.mark-tag { display: inline-block; padding: 1px 7px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.same { color: var(--faint); font-size: 12px; font-weight: 400; }
+
+/* 앱 틀 (머리줄 56 + 선 1 + 탭 44 + 선 1 = 102px, 붙음) */
+.apphead { position: sticky; top: 0; z-index: 10; }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; background: var(--surface); }
+.navbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.nav-in { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 24px; }
+.nav-in > :first-child { margin-left: -12px; }
+.nav-in a { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.nav-in a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.nav-in a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+main { background: var(--st-canvas); }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; min-width: 0; }
+.wrap h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+
+/* 단추 · 칩 (components/ui/classes.ts 모양) */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; }
+.btn:hover:not([aria-disabled="true"]) { background: var(--canvas); }
+.btn[aria-disabled="true"] { opacity: .6; cursor: progress; }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.btn.primary:hover:not([aria-disabled="true"]) { background: var(--accent-strong); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; border-radius: var(--r); }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.chev { transition: transform .15s; }
+[aria-expanded="true"] > .chev { transform: rotate(180deg); }
+.seg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.seg button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { background: var(--canvas); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+
+/* 1. 기간 상자: 보는 기간 하나 + [이 기간 불러오기] (새로) */
+.pbox { position: relative; margin-top: 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); padding: 16px 24px; }
+.p-cap { font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 6px; }
+.p-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vsep { width: 1px; height: 24px; background: var(--line); margin: 0 8px; }
+.step { display: inline-flex; flex: none; height: 32px; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.step button { width: 32px; border: 0; background: none; color: var(--ink-2); display: flex; align-items: center; justify-content: center; }
+.step span { min-width: 120px; display: flex; align-items: center; justify-content: center; padding: 0 8px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.custom { height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.p-row2 { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.p-range { font-size: 13px; line-height: 20px; color: var(--muted); min-width: 0; }
+.p-range b { font-weight: 600; color: var(--ink); }
+.p-load { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.chk { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 500; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.chk input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.chk input:checked { border-color: var(--accent); background: var(--accent); }
+.chk input:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); }
+.more-wrap { position: relative; }
+.p-hint { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--st-line); display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.p-hint svg { margin-top: 2px; color: var(--muted); }
+.working { margin-top: 12px; display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.working svg { color: var(--accent); }
+/* [더 불러오기 ▾] 판 */
+.menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-float); box-shadow: var(--elev); padding: 6px; }
+.mitem { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r); background: none; text-align: left; }
+.mitem:hover { background: var(--canvas); }
+.mitem b { font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink); }
+.mitem span { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.mdiv { height: 1px; margin: 6px 6px; background: var(--line); }
+.mfile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.mfoot { display: grid; gap: 6px; padding: 6px 12px 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.mfoot p { display: flex; align-items: flex-start; gap: 6px; }
+.mfoot svg { margin-top: 2px; }
+
+/* 2. 상태 한 줄 (새로) */
+.status { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px 32px; font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.st-item { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.st-item svg { margin-top: 2px; }
+.st-item b { margin-right: 6px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.st-item .m { color: var(--st-muted); }
+.tone-ok { color: var(--positive); }
+.tone-part { color: var(--warning); }
+.tone-no { color: var(--st-muted); }
+
+/* 3. 탭 줄 (바로가기 띠와 같은 모양·같은 붙음, 이제 진짜 탭) */
+.stabs-anchor { height: 0; }
+.stabs { position: sticky; top: 102px; z-index: 9; margin: 20px -24px 0; padding: 8px 24px; display: flex; align-items: center; gap: 16px; background: var(--st-canvas); border-bottom: 1px solid var(--st-line); }
+.stabs-in { display: flex; flex: 1 1 auto; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.stab { height: 36px; padding: 0 16px; display: inline-flex; flex: none; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: none; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink-2); white-space: nowrap; }
+.stab:hover { background: var(--st-line); }
+.stab:focus-visible { outline-offset: -2px; }
+.stab[aria-selected="true"] { background: var(--st-ink); color: #fff; }
+.dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--warning); }
+.stab[aria-selected="true"] .dot { background: #F6C177; }
+.dot-legend { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--st-muted); white-space: nowrap; }
+
+/* 카드 (parts.tsx StatsCard) */
+.panel { margin-top: 24px; display: grid; gap: 16px; }
+.card { min-width: 0; border-radius: var(--st-r); background: var(--surface); padding: 20px 24px; box-shadow: var(--st-card-shadow); scroll-margin-top: 164px; }
+.card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.card-h h2 { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--st-ink); }
+.card-h h2:focus { outline: none; }
+.card-h .d { font-size: 13px; color: var(--st-muted); }
+.card-h .r { margin-left: auto; }
+.card-b { margin-top: 16px; }
+.card-b > * + * { margin-top: 24px; border-top: 1px solid var(--st-line); padding-top: 20px; }
+.sub { min-width: 0; }
+.sub-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 24px; }
+.sub-h h3 { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--st-ink); }
+.sub-h .d { font-size: 13px; color: var(--st-muted); }
+.note { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.enote { margin-top: 12px; font-size: 14px; line-height: 22px; color: var(--ink-2); }
+.enote b { font-weight: 600; color: var(--ink); }
+.trim { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--faint); }
+
+/* 4. 비트 전용 칸 빈 자리 (새로) */
+.ph { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 124px; padding: 20px 24px; border: 1px dashed var(--st-line-2); border-radius: var(--st-r-sm); background: var(--st-canvas); }
+.ph-ic { width: 40px; height: 40px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); color: var(--st-muted); }
+.ph-t { flex: 1 1 260px; min-width: 0; }
+.ph-t b { display: block; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.ph-t p { font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.ph.compact { min-height: 0; padding: 14px 16px; gap: 10px 12px; }
+.ph.compact .ph-ic { display: none; }
+
+/* 5. 요약에서 누르면 그 탭으로 (새로) */
+.lk { position: relative; display: block; border-radius: var(--st-r-sm); color: inherit; text-decoration: none; cursor: pointer; }
+.lk:hover, .lk.demo-hover { background: var(--st-canvas); }
+.lk:focus-visible, .lk.demo-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.go { position: absolute; top: 8px; right: 10px; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--faint); }
+.go span { opacity: 0; }
+.lk:hover .go, .lk:focus-visible .go, .lk.demo-hover .go, .lk.demo-focus .go { color: var(--accent); }
+.lk:hover .go span, .lk:focus-visible .go span, .lk.demo-hover .go span, .lk.demo-focus .go span { opacity: 1; }
+
+/* 요약 칸 */
+.sumcells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 8px; }
+.sumcells.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; }
+.scell { min-width: 0; padding: 10px 16px 12px; }
+.sumcells > .scell + .scell::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 1px; background: var(--st-line); }
+.scell .l { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--st-ink-2); }
+.scell .v { margin-top: 2px; font-size: 28px; line-height: 36px; font-weight: 600; color: var(--st-ink); }
+.scell .v small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); }
+.scell .n { font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.dl { margin-top: 4px; font-size: 13px; line-height: 20px; font-weight: 600; }
+.up { color: var(--positive); } .down { color: var(--negative); } .flat { color: var(--st-ink-2); }
+.alerts { display: grid; gap: 6px; margin-top: 4px; }
+.arow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 120px 8px 12px; border: 1px solid var(--st-line); font-size: 15px; line-height: 24px; color: var(--st-ink-2); }
+.arow i { width: 16px; font-style: normal; font-weight: 700; }
+.arow .rg { margin-left: auto; font-size: 13px; color: var(--st-muted); white-space: nowrap; }
+.arow .go { top: 12px; }
+.goals { display: grid; gap: 12px; margin-top: 4px; max-width: 760px; }
+.goal-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 14px; }
+.goal-top b { font-weight: 600; color: var(--st-ink); }
+.goal-top span { color: var(--st-ink-2); }
+.track { position: relative; height: 10px; margin-top: 4px; border-radius: 999px; background: var(--st-h0); }
+.track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
+.track em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--st-ink); }
+
+/* 막대 · 표 · 열지도 */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.bars { margin-top: 12px; height: 150px; display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid var(--st-line-2); }
+.bars > div { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.bars i { display: block; }
+.bars > div > i:first-child { border-radius: 2px 2px 0 0; }
+.bars-x { display: flex; gap: 4px; margin-top: 4px; }
+.bars-x span { flex: 1; min-width: 0; text-align: center; font-size: 11px; line-height: 14px; color: var(--st-muted); white-space: nowrap; overflow: visible; }
+.wk { margin-top: 12px; height: 140px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: end; border-bottom: 1px solid var(--st-line-2); }
+.wk div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 12px; color: var(--st-ink-2); }
+.wk i { display: block; width: 100%; max-width: 48px; background: var(--accent); border-radius: 2px 2px 0 0; margin-top: 4px; }
+.wk-x { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 4px; font-size: 12px; color: var(--st-muted); text-align: center; }
+.opsrow { display: flex; flex-direction: column; gap: 24px; }
+@media (min-width: 1200px) { .opsrow { flex-direction: row; gap: 32px; } .opsrow > :first-child { flex: 0 0 30%; } .opsrow > :last-child { flex: 1 1 0; } }
+.opsrow > * { min-width: 0; }
+.heat { margin-top: 12px; display: grid; grid-template-columns: 28px repeat(10, minmax(0, 1fr)); gap: 3px; font-size: 12px; line-height: 16px; }
+.heat div { height: 28px; border-radius: 3px; display: grid; place-items: center; color: var(--st-ink); }
+.heat .h { height: 18px; color: var(--st-muted); }
+.heat .y { color: var(--st-ink-2); justify-items: start; }
+.heat .l0 { background: var(--st-h0); } .heat .l1 { background: var(--st-h1); } .heat .l2 { background: var(--st-h2); }
+.heat .l3 { background: var(--st-h3); } .heat .l4 { background: var(--st-h4); color: #fff; } .heat .l5 { background: var(--st-h5); color: #fff; }
+.heat .off { background: transparent; color: var(--faint); }
+.tbw { margin-top: 12px; min-width: 0; overflow-x: auto; }
+.tb { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tb th { height: 34px; padding: 0 12px; border-bottom: 1px solid var(--st-line); text-align: right; font-weight: 500; color: var(--st-muted); white-space: nowrap; }
+.tb td { height: 38px; padding: 0 12px; border-bottom: 1px solid var(--st-line); text-align: right; white-space: nowrap; color: var(--st-ink); }
+.tb th:first-child, .tb td:first-child { padding-left: 0; text-align: left; }
+.tb td.key { font-weight: 600; }
+.tb tr.sum td { font-weight: 600; border-top: 1px solid var(--st-line-2); border-bottom: 0; }
+.mix { margin-top: 8px; columns: 2; column-gap: 48px; border-top: 1px solid var(--line); }
+.mrow { display: grid; grid-template-columns: 84px minmax(24px, 1fr) 56px 92px 44px; gap: 6px; align-items: center; min-height: 34px; border-bottom: 1px solid var(--line); font-size: 13px; break-inside: avoid; }
+.mrow i { display: block; height: 8px; border-radius: 2px; background: var(--st-h4); }
+.mrow .r { text-align: right; }
+.fun { margin-top: 12px; display: grid; grid-template-columns: 72px minmax(0, 1fr) 120px; gap: 8px 12px; align-items: center; max-width: 760px; font-size: 13px; }
+.fun i { display: block; height: 18px; border-radius: 3px; background: var(--st-h4); }
+.fun .r { text-align: right; color: var(--st-ink-2); }
+.chips { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-b { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 13px; font-weight: 500; color: var(--st-ink-2); }
+.chip-b[aria-pressed="true"] { border-color: var(--st-ink); color: var(--st-ink); font-weight: 600; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; }
+.three > * { min-width: 0; }
+.big { margin-top: 8px; font-size: 32px; line-height: 40px; font-weight: 600; color: var(--st-ink); }
+.textbox { margin-top: 12px; padding: 12px 16px; border-radius: var(--st-r-sm); background: var(--st-canvas); white-space: pre-wrap; color: var(--st-ink); }
+.search { margin-top: 12px; display: flex; align-items: center; gap: 8px; height: 36px; max-width: 420px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--muted); }
+
+/* 카드 안 탭(RxSection·매출 칸 탭 모양) */
+.itabs { margin-top: 8px; display: flex; gap: 24px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.itab { position: relative; height: 40px; padding: 0 2px; display: inline-flex; flex: none; align-items: center; gap: 6px; border: 0; background: none; font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.itab:hover { color: var(--ink); }
+.itab:focus-visible { outline-offset: -2px; }
+.itab[aria-selected="true"] { font-weight: 600; color: var(--ink); }
+.itab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+.card-b > .note.tight { margin-top: 8px; border-top: 0; padding-top: 0; }
+.lead { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--st-muted); }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <div><b>통계 탭 나눠 보기 시안</b> <span class="mdesc">· 오늘 2026-12-02 (수) 15:20 · 최근 30일 · 숫자·이름은 지어낸 값</span></div>
+  <nav class="seglinks" aria-label="시안 상태" id="stateLinks"></nav>
+  <p class="mdesc">노란 점선 = 새로 생기거나 바뀌는 자리. 탭 · 카드 안 탭 · [이 기간 불러오기](빈 자리 단추도) · [더 불러오기] · 오늘 진료 끝 · 요약 칸은 눌러 볼 수 있어요. <span id="stateNote"></span></p>
+</div></div>
+
+<div class="apphead">
+  <div class="top"><div class="top-in">
+    <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"></rect><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"></path></svg><span>샘플정형외과의원</span></div>
+    <div class="top-r"><span>2026년 12월 2일 (수) 15:20 (KST)</span><span class="acct">demo@example.com</span></div>
+  </div></div>
+  <nav class="navbar" aria-label="메뉴"><div class="nav-in">
+    <a href="#">대시보드</a><a href="#" aria-current="page">통계</a><a href="#">청구</a><a href="#">환자</a><a href="#">매출</a><a href="#">더보기</a>
+  </div></nav>
+</div>
+
+<main><div class="wrap">
+  <h1>통계</h1>
+
+  <!-- 1. 기간 상자: 보는 기간 하나 + 불러오기 (빠르게 보기 · 기간 골라 보기 · 불러오기 띠를 합침) -->
+  <section class="pbox mark-new" id="pbox" aria-label="보는 기간과 불러오기">
+    <p class="p-cap" id="pcap">보는 기간</p>
+    <div class="p-choose" role="group" aria-labelledby="pcap">
+      <div class="seg" role="group" aria-label="기간">
+        <button type="button" aria-pressed="false">최근 7일</button><button type="button" aria-pressed="true">최근 30일</button><button type="button" aria-pressed="false">최근 90일</button><button type="button" aria-pressed="false">최근 12개월</button>
+      </div>
+      <span class="vsep" aria-hidden="true"></span>
+      <div class="seg" role="group" aria-label="보는 단위">
+        <button type="button" aria-pressed="false">일별</button><button type="button" aria-pressed="false">주별</button><button type="button" aria-pressed="false">월별</button>
+      </div>
+      <div class="step" role="group" aria-label="기간 옮기기">
+        <button type="button" aria-label="이전 달"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.75 4.75-3.25 3.25 3.25 3.25"/></svg></button>
+        <span>2026년 11월</span>
+        <button type="button" aria-label="다음 달"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.25 4.75 3.25 3.25-3.25 3.25"/></svg></button>
+      </div>
+      <button type="button" class="custom"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="3.25" width="11.5" height="10.5" rx="1"/><path d="M2.25 6.5h11.5M5.5 1.75v3M10.5 1.75v3"/></svg>직접 날짜</button>
+    </div>
+    <div class="p-row2">
+      <div class="p-range">
+        <p><b>11월 2일 – 12월 1일</b> (어제까지)</p>
+        <p>비교: 10월 3일 – 11월 1일 (지난 30일)</p>
+      </div>
+      <div class="p-load">
+        <label class="chk"><input type="checkbox" id="closeToday">오늘 진료 끝</label>
+        <button type="button" class="btn primary" data-load="top" id="loadTop"></button>
+        <div class="more-wrap">
+          <button type="button" class="tbtn" id="moreBtn" aria-expanded="false" aria-controls="moreMenu"><span>더 불러오기</span><svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.75 6.25 3.25 3.25 3.25-3.25"/></svg></button>
+          <div class="menu" id="moreMenu" hidden>
+            <button type="button" class="mitem" data-load="1y"><b>최근 1년 불러오기</b><span>1월 1일 – 12월 2일(1년)의 환자·처방·매출을 함께 읽어요. 30초쯤 걸려요.</span></button>
+            <button type="button" class="mitem" data-load="2y"><b>최근 2년 불러오기</b><span>2025년 1월 1일 – 2026년 12월 2일(2년)의 환자·처방·매출을 함께 읽어요. 1분쯤 걸려요.</span></button>
+            <button type="button" class="mitem" data-load="all"><b>전체 기간 불러오기</b><span>2020년 1월 1일 – 2026년 12월 2일의 환자·처방·매출을 2년씩 4번에 나눠 읽어요. 4분쯤 걸려요. 한 번 저장한 달은 남으니 처음 한 번만 하면 돼요.</span></button>
+            <div class="mdiv"></div>
+            <div class="mfile"><button type="button" class="btn sm"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.25V2.75M5 5.5l3-2.75 3 2.75M2.75 10.5v2.75h10.5V10.5"/></svg>파일 고르기</button><span>또는 비트에서 내보낸 파일을 여기에 끌어다 놓아요</span></div>
+            <div class="mdiv"></div>
+            <div class="mfoot">
+              <p>매출은 이 가운데 아직 가져오지 않은 날만 읽어요. 처음 한 번은 한 달에 10초쯤 더 걸려요.</p>
+              <p><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="tone-ok"><path d="M8 1.75 3 3.6v3.9c0 3 2.1 5.5 5 6.75 2.9-1.25 5-3.75 5-6.75V3.6L8 1.75z"/><path d="m5.9 8 1.5 1.5 2.8-2.9"/></svg><span>환자 개인정보는 의원 PC 밖으로 나가지 않아요. 서버에는 숫자만 저장해요.</span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="p-hint">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1"/><path d="M5.5 13.75h5M8 11.25v2.5"/></svg>
+      <div><p>지금 보는 기간(최근 30일)과 비교할 지난 30일이 든 10월 1일 – 12월 2일의 환자·처방·매출을 함께 읽어요. 빨리 끝나요.</p><p id="closeHint"></p></div>
+    </div>
+  </section>
+  <p class="working" id="working" hidden><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.75V8l2.25 1.5"/></svg><span>비트 PC에서 읽는 중이에요. 기간이 길면 1분쯤 걸려요.</span></p>
+
+  <!-- 2. 상태 한 줄 -->
+  <div class="status mark-new" id="status"></div>
+
+  <!-- 3. 탭 줄 -->
+  <div class="stabs-anchor" id="stabsAnchor"></div>
+  <nav class="stabs mark-new" aria-label="통계 나눠 보기">
+    <div class="stabs-in" role="tablist" aria-label="통계 나눠 보기" id="tablist"></div>
+    <span class="dot-legend" id="dotLegend"><span class="dot" aria-hidden="true"></span>비트에서 불러오면 보이는 칸</span>
+  </nav>
+
+  <div id="panels"></div>
+</div></main>
+
+<script>
+// ── 상태 ─────────────────────────────────────────────
+const STATES = {
+  'summary': { tab: 'summary', bit: false, cover: 'all', note: '요약 탭 · 이 창에서 아직 비트를 불러오지 않음. 신환 칸 = 마우스를 올린 모습, 총매출 칸 = 키보드로 온 모습.' },
+  'summary-loaded': { tab: 'summary', bit: true, cover: 'all', note: '요약 탭 · [이 기간 불러오기]를 누른 뒤(점 없음, 상태 줄 바뀜).' },
+  'more': { tab: 'summary', bit: false, cover: 'all', menu: true, note: '[더 불러오기 ▾]를 연 모습.' },
+  'patients-empty': { tab: 'patients', bit: false, cover: 'part', note: '환자 탭 · 저장된 숫자가 이 기간 일부만(11월 24일까지) · 비트 안 불러옴: 환자 구성 빈 자리.' },
+  'rx': { tab: 'rx', bit: false, cover: 'all', rxTab: 'dropoff', note: '처방 탭 · 넷째 탭 몇 번까지 받나를 고른 채(빈 자리). 카드 안 탭도 눌러 볼 수 있어요.' },
+  'ops-empty': { tab: 'ops', bit: false, cover: 'all', note: '진료 운영 탭 · 불러오기 전: 빈 자리 셋(시간대별 접수 · 원장님별 · 원장님별 진료).' },
+  'ops-loaded': { tab: 'ops', bit: true, cover: 'all', note: '진료 운영 탭 · 불러온 뒤: 원장님별 표에 원장 A · 원장 B.' },
+}
+const sKey = new URLSearchParams(location.search).get('s') || 'summary'
+const S = STATES[sKey] ? sKey : 'summary'
+const st = STATES[S]
+let bit = st.bit
+let loading = false
+let tab = st.tab
+const inner = { rx: st.rxTab || 'trend', rev: 'trend', mixWho: 'all' }
+
+// ── 글자 (notes.md '새 글'과 같다) ─────────────────────
+const T = {
+  load: '이 기간 불러오기',
+  loading: '불러오는 중',
+  closeOff: '꺼 두면 오늘(12월 2일)은 진료 중이라, 어제까지만 끝난 날로 저장해요.',
+  closeOn: '켜고 불러오면 오늘(12월 2일) 숫자도 끝난 날로 저장해요. 진료가 다 끝난 뒤에 켜 주세요.',
+  saved: '저장된 숫자',
+  bitName: '비트 자료',
+  unlock: '원장님별·시간대별 접수·환자 구성·몇 번까지 받나 등은 불러오면 보여요',
+  dotSr: '비트에서 불러오면 보이는 칸이 있어요',
+  phTitle: '비트 PC에서 불러오면 보여요',
+  phText: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.',
+  phMoney: '금액은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.',
+  go: (name) => `${name} 탭에서 보기`,
+}
+const TABS = [
+  { id: 'summary', name: '요약' },
+  { id: 'patients', name: '환자', dot: true },
+  { id: 'revenue', name: '매출' },
+  { id: 'sunap', name: '예약·전환' },
+  { id: 'cal', name: '예약' },
+  { id: 'rx', name: '처방', dot: true },
+  { id: 'ops', name: '진료 운영', dot: true },
+  { id: 'report', name: '보고' },
+]
+const tabName = (id) => TABS.find((t) => t.id === id).name
+
+// ── 아이콘 ─────────────────────────────────────────────
+const SVG = (d, size = 16, cls = '') => `<svg aria-hidden="true" class="${cls}" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`
+const IC = {
+  monitor: '<rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1"/><path d="M5.5 13.75h5M8 11.25v2.5"/>',
+  ok: '<circle cx="8" cy="8" r="6.25"/><path d="m5.4 8.2 1.8 1.8 3.4-3.7"/>',
+  part: '<circle cx="8" cy="8" r="6.25"/><path d="M8 1.75v12.5a6.25 6.25 0 0 0 0-12.5z" fill="currentColor" stroke="none"/>',
+  no: '<circle cx="8" cy="8" r="6.25" stroke-dasharray="2.6 2.2"/>',
+  next: '<path d="m6.25 4.75 3.25 3.25-3.25 3.25"/>',
+}
+
+// ── 합성 숫자 ─────────────────────────────────────────
+// 11월 2일(월) ~ 12월 1일(화) 30일. 일요일 휴진
+const DAYS = []
+for (let i = 0; i < 30; i++) {
+  const d = new Date(2026, 10, 2 + i)
+  const wd = d.getDay()
+  const wave = Math.round(Math.sin(i * 1.7) * 7 + Math.cos(i * 0.9) * 5)
+  const base = wd === 0 ? 0 : wd === 6 ? 56 : wd === 1 ? 118 : 98
+  const total = base === 0 ? 0 : base + wave
+  const nw = base === 0 ? 0 : Math.round(total * 0.09 + (i % 3))
+  const f90 = base === 0 ? 0 : Math.round(total * 0.12)
+  DAYS.push({ m: d.getMonth() + 1, d: d.getDate(), wd, total, nw, f90, ret: total - nw - f90, saved: i < 23 })
+}
+const WD = ['일', '월', '화', '수', '목', '금', '토']
+
+// ── 그리는 함수 ───────────────────────────────────────
+const placeholder = ({ title = T.phTitle, text = T.phText, compact = false } = {}) => `
+  <div class="ph${compact ? ' compact' : ''}">
+    <span class="ph-ic">${SVG(IC.monitor, 20)}</span>
+    <div class="ph-t"><b>${title}</b><p>${text}</p></div>
+    <button type="button" class="btn${compact ? ' sm' : ''}" data-load="ph" ${loading ? 'aria-disabled="true"' : ''}>${SVG(IC.monitor)}${loading ? T.loading : T.load}</button>
+  </div>`
+
+const card = ({ id, title, desc = '', right = '', body, mark = '' }) => `
+  <section class="card${mark}" id="${id}" aria-labelledby="${id}-h">
+    <div class="card-h"><h2 id="${id}-h" tabindex="-1">${title}</h2>${desc ? `<span class="d">${desc}</span>` : ''}${right ? `<span class="r">${right}</span>` : ''}</div>
+    <div class="card-b">${body}</div>
+  </section>`
+
+const sub = ({ title, desc = '', body, cls = '' }) => `
+  <section class="sub ${cls}"><div class="sub-h"><h3>${title}</h3>${desc ? `<span class="d">${desc}</span>` : ''}</div>${body}</section>`
+
+const innerTabs = (group, list, current) => `
+  <div class="itabs" role="tablist" aria-label="${group === 'rx' ? '처방 보기' : '매출 보기'}">${list.map((t) => `
+    <button type="button" role="tab" class="itab" data-itab="${group}:${t.id}" aria-selected="${t.id === current}" tabindex="${t.id === current ? 0 : -1}">${t.name}${t.bit && !bit ? `<span class="dot" aria-hidden="true"></span><span class="sr-only">, ${T.dotSr}</span>` : ''}</button>`).join('')}
+  </div>`
+
+const stackBars = (days, keys, scale) => `
+  <div class="bars" role="img" aria-label="일별 내원 막대">${days.map((x) => {
+    if (x.total === 0 || (keys.cover === 'part' && !x.saved)) return '<div></div>'
+    return `<div>${keys.list.map(([k, color]) => `<i style="height:${(x[k] / scale) * 100}%;background:${color}"></i>`).join('')}</div>`
+  }).join('')}</div>
+  <div class="bars-x">${days.map((x, i) => `<span>${i % 7 === 0 ? `${x.m}/${x.d}` : ''}</span>`).join('')}</div>`
+
+// 요약 칸 하나. go = 누르면 갈 탭(+ 카드 안 탭)
+const sumCell = ({ label, value, unit, sub: subText = '', delta, dir, go, inner: innerTab = '', demo = '' }) => `
+  <a href="#" class="scell lk${demo}" data-go="${go}" data-inner="${innerTab}" aria-label="${label} ${value}${unit}, ${T.go(tabName(go))}">
+    <p class="l">${label}</p>
+    <p class="v">${value}<small>${unit}</small></p>
+    ${subText ? `<p class="n">${subText}</p>` : ''}
+    <p class="dl ${dir}">${delta}</p>
+    <span class="go"><span>${T.go(tabName(go))}</span>${SVG(IC.next, 14)}</span>
+  </a>`
+
+function panelSummary() {
+  const demo = S === 'summary'
+  const alerts = card({ id: 'c-alerts', title: '평소와 다른 것', mark: ' mark-new', body: `
+    <ul class="alerts">
+      <li><a href="#" class="arow lk" data-go="patients" aria-label="신환 이번 주 38명, ${T.go('환자')}"><i class="up">▲</i><span>신환 · 이번 주 38명, 지난 4주 평균 31명보다 23% 많아요</span><span class="rg">11월 30일 – 12월 1일</span><span class="go"><span>${T.go('환자')}</span>${SVG(IC.next, 14)}</span></a></li>
+      <li><a href="#" class="arow lk" data-go="rx" data-inner="trend" aria-label="도수치료 이번 주 41건, ${T.go('처방')}"><i class="down">▼</i><span>도수치료 · 이번 주 41건, 지난 4주 평균 52건보다 21% 적어요</span><span class="rg">11월 30일 – 12월 1일</span><span class="go"><span>${T.go('처방')}</span>${SVG(IC.next, 14)}</span></a></li>
+      <li><a href="#" class="arow lk" data-go="cal" aria-label="물리치료 예약 안 옴, ${T.go('예약')}"><i style="color:var(--warning)">!</i><span>물리치료 예약 안 옴 · 이번 주 18%, 지난 4주 평균 9%보다 높아요</span><span class="rg">11월 30일 – 12월 1일</span><span class="go"><span>${T.go('예약')}</span>${SVG(IC.next, 14)}</span></a></li>
+    </ul>
+    <p class="note tight">이번 주(월~어제)를 지난 4주의 같은 요일과 견줘요. 15% 넘게 달라지고 평소 수가 10 이상일 때만 보여요.</p>` })
+  const patients = card({ id: 'c-sum', title: '환자 요약', desc: '접수 기준 · 같은 분이 여러 번 오면 여러 건 · 증감은 지난 30일과 비교', mark: ' mark-new',
+    right: demo ? '<span class="mark-tag">시안 표시: 신환 = 마우스를 올린 모습 · 총매출 = 키보드로 온 모습</span>' : '',
+    body: `<div class="sumcells">
+      ${sumCell({ label: '하루 평균 내원', value: '96', unit: '명', sub: '진료한 날 25일 평균', delta: '▲ 4.3%', dir: 'up', go: 'patients' })}
+      ${sumCell({ label: '신환', value: '212', unit: '명', delta: '▲ 6.0%', dir: 'up', go: 'patients', demo: demo ? ' demo-hover' : '' })}
+      ${sumCell({ label: '90일초진', value: '287', unit: '명', delta: '▲ 2.1%', dir: 'flat', go: 'patients' })}
+      ${sumCell({ label: '재진', value: '1,906', unit: '명', delta: '▼ 0.8%', dir: 'flat', go: 'patients' })}
+    </div>` })
+  const revenue = card({ id: 'c-revsum', title: '매출 요약', desc: '총진료비 · 수납한 날 기준', mark: ' mark-new', body: `<div class="sumcells two">
+      ${sumCell({ label: '총매출', value: '1억 2,480만', unit: '원', delta: '▲ 3.1%', dir: 'up', go: 'revenue', inner: 'trend', demo: demo ? ' demo-focus' : '' })}
+      ${sumCell({ label: '건당 진료비', value: '5만 1,892', unit: '원', delta: '▼ 1.2%', dir: 'down', go: 'revenue', inner: 'pervisit' })}
+    </div>` })
+  const goal = (name, now, goalText, pct, today) => `<div><div class="goal-top"><b>${name}</b><span>${now} / ${goalText} · ${pct}%</span></div><div class="track"><i style="width:${pct}%"></i><em style="left:${today}%"></em></div></div>`
+  const goals = card({ id: 'c-goal', title: '이번 달 목표', right: '<button type="button" class="btn sm">목표 고치기</button>', body: `<div class="goals">
+      ${goal('내원', '98명', '2,300명', 4, 3)}${goal('신환', '9명', '200명', 5, 3)}${goal('매출', '512만 원', '1억 2,000만 원', 4, 3)}
+    </div><p class="note tight">세로줄은 이번 달이 지나간 만큼이에요. 월말 예상은 지금까지에 남은 날마다 지난 8주 같은 요일의 하루 평균을 더해요. <span class="same">(누르지 않음 · 지금 그대로)</span></p>` })
+  return alerts + patients + revenue + goals
+}
+
+function panelPatients() {
+  const scale = 150
+  const cover = st.cover
+  const trend = sub({ title: '일별 내원', body: `
+    <div class="legend"><span><i style="background:var(--accent)"></i>신환</span><span><i style="background:var(--st-f90)"></i>90일초진</span><span><i style="background:var(--st-ret)"></i>재진</span></div>
+    ${stackBars(DAYS, { cover, list: [['nw', 'var(--accent)'], ['f90', 'var(--st-f90)'], ['ret', 'var(--st-ret)']] }, scale)}
+    <p class="note">${cover === 'part' ? '휴진한 날과 아직 불러오지 않은 날은 칸이 없어요.' : '휴진한 날은 칸이 없어요.'} 막대를 누르면 그날 숫자가 나와요.</p>` })
+  const revisit = sub({ title: '신환 재방문율', desc: '처음 온 환자가 온 다음 날부터 그 날수 안에 다시 온 비율', body: `
+    <div class="three" style="margin-top:8px;max-width:720px"><div><p class="l" style="font-size:13px;color:var(--st-ink-2)">7일 안</p><p class="big">24.1%</p></div><div><p class="l" style="font-size:13px;color:var(--st-ink-2)">14일 안</p><p class="big">33.0%</p></div><div><p class="l" style="font-size:13px;color:var(--st-ink-2)">30일 안</p><p class="big">41.5%</p></div></div>
+    <p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>` })
+  const AGES = [['0–9세', 21, 24], ['10–19세', 64, 81], ['20–29세', 142, 171], ['30–39세', 188, 236], ['40–49세', 251, 322], ['50–59세', 334, 431], ['60–69세', 412, 566], ['70–79세', 318, 433], ['80세 이상', 180, 141]]
+  const mixBody = bit ? `
+    <div class="chips" style="margin-top:8px"><div class="seg"><button type="button" aria-pressed="true">전체</button><button type="button" aria-pressed="false">신환</button></div></div>
+    <div class="itabs"><button class="itab" aria-selected="true">연령대</button><button class="itab" aria-selected="false">보험</button><button class="itab" aria-selected="false">동네</button></div>
+    <div class="mix">${AGES.map(([n, p, v]) => `<div class="mrow"><span>${n}</span><i style="width:${(p / 412) * 100}%"></i><span class="r">${p}명</span><span class="r">${v}건 · ${((p / 1910) * 100).toFixed(1)}%</span><span class="r up">▲ 3%</span></div>`).join('')}</div>
+    <p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+    : placeholder()
+  const mix = sub({ title: '환자 구성', desc: '어떤 분들이 오시는지', body: mixBody, cls: bit ? '' : 'mark-new' })
+  return card({ id: 'c-patients', title: '환자', desc: '최근 30일 · 11월 2일 – 12월 1일', body: trend + revisit + mix })
+}
+
+function panelRevenue() {
+  const list = [
+    { id: 'trend', name: '매출 추이' }, { id: 'split', name: '급여·비급여·기타' }, { id: 'treat', name: '치료별 매출' },
+    { id: 'pervisit', name: '건당 진료비' }, { id: 'pv', name: '신환 1명당', bit: true },
+  ]
+  const cur = inner.rev
+  let body
+  if (cur === 'trend' || cur === 'pervisit') {
+    const per = cur === 'pervisit'
+    body = `<div class="sumcells two" style="margin-top:12px"><div class="scell" style="padding-left:0"><p class="l">${per ? '건당 진료비' : '총매출'}</p><p class="v">${per ? '5만 1,892' : '1억 2,480만'}<small>원</small></p><p class="dl ${per ? 'down' : 'up'}">${per ? '▼ 1.2%' : '▲ 3.1%'}</p></div></div>
+      ${stackBars(DAYS, { cover: 'all', list: [['total', 'var(--accent)']] }, 150)}
+      <p class="note">휴진한 날은 칸이 없어요.</p><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+  } else if (cur === 'pv') {
+    body = bit
+      ? `<p class="lead">고른 기간 신환이 그 기간에 낸 진료비를 받은 치료별로 봐요</p><div class="tbw"><table class="tb"><thead><tr><th>치료</th><th>신환 1명당</th><th>받은 신환</th></tr></thead><tbody><tr><td>도수치료</td><td class="key">21만 4,000원</td><td>41명</td></tr><tr><td>체외충격파</td><td class="key">16만 8,000원</td><td>14명</td></tr><tr><td>물리치료</td><td class="key">4만 2,000원</td><td>151명</td></tr></tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+      : `<p class="lead">고른 기간 신환이 그 기간에 낸 진료비를 받은 치료별로 봐요</p>${placeholder()}<p class="note"><span class="mark-tag">물어볼 것</span> 이 자리도 같은 빈 자리로 바꿀까요? 지금은 '비트에서 불러오면 볼 수 있어요' 한 줄이에요.</p>`
+  } else {
+    body = '<p class="enote">(지금 그대로 · 시안에서는 비움)</p>'
+  }
+  return card({ id: 'c-revenue', title: '매출', body: `<div class="sub">${innerTabs('rev', list, cur)}${body}</div>` })
+}
+
+function panelSunap() {
+  const block = bit
+    ? '<p class="big">31.5%</p><p class="note">물리치료로 온 신환 54명 가운데 17명</p>'
+    : placeholder({ compact: true })
+  const doctors = bit
+    ? `<div class="tbw"><table class="tb"><thead><tr><th>원장님</th><th>신환 예약률</th><th>Block 전환</th></tr></thead><tbody><tr><td>원장 A</td><td>64.0%</td><td>33.3%</td></tr><tr><td>원장 B</td><td>59.8%</td><td>28.6%</td></tr></tbody></table></div>`
+    : placeholder()
+  return card({ id: 'c-sunap', title: '예약·전환', body: `
+    <div class="three">
+      ${sub({ title: '신환 예약률', desc: '수납일지 마감한 날만', body: '<p class="big">62.4%</p>' })}
+      ${sub({ title: '90일 예약률', desc: '수납일지 마감한 날만', body: '<p class="big">48.0%</p>' })}
+      ${sub({ title: 'Block 전환', desc: '비트에서 바로 · 기간 전체', body: block })}
+    </div>
+    ${sub({ title: '원장님별', desc: '비트에서 바로 · 수납일지에서 고친 체크는 안 들어가요', body: doctors + (bit ? '' : '<p class="note"><span class="mark-tag">물어볼 것</span> Block 전환 · 원장님별도 같은 빈 자리로 바꿀까요? 지금은 \'비트 PC에서 불러오면 보여요 · …\' 한 줄이에요.</p>') })}` })
+}
+
+function panelCal() {
+  const months = [41, 44, 52, 49, 55, 58, 61, 57, 63, 66, 70, 12]
+  return card({ id: 'c-cal', title: '예약', desc: '최근 12개월 · 예약 탭에 넣은 예약으로 세요(비트에서 불러오지 않아도 돼요)', body:
+    sub({ title: '월별 예약 수', desc: '취소 포함 · 지운 예약 빼고', body: `
+      <div class="bars" style="height:120px">${months.map((v) => `<div><i style="height:${(v / 72) * 100}%;background:var(--st-ret)"></i></div>`).join('')}</div>
+      <div class="bars-x">${months.map((_, i) => `<span>${i + 1}월</span>`).join('')}</div>
+      <p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>` }) })
+}
+
+function panelRx() {
+  const list = [
+    { id: 'trend', name: '묶음별 추세' }, { id: 'split', name: '처방별 신환·재진', bit: true },
+    { id: 'pick', name: '처방 골라 보기' }, { id: 'dropoff', name: '몇 번까지 받나', bit: true },
+  ]
+  const cur = inner.rx
+  let body
+  if (cur === 'trend') {
+    const rows = [['물리치료', '1,702건', '70.8%', '151', '1,551', '▲ 3.0%', 'up'], ['도수치료', '816건', '33.9%', '41', '775', '▲ 5.1%', 'up'], ['체외충격파', '284건', '11.8%', '14', '270', '▼ 2.4%', 'down'], ['관절강 내 주사', '241건', '10.0%', '22', '219', '▲ 8.9%', 'up'], ['신경차단술', '118건', '4.9%', '9', '109', '▼ 1.7%', 'down']]
+    body = `<div class="tbw"><table class="tb"><thead><tr><th>묶음</th><th>건수</th><th>총환자 대비</th><th>신환</th><th>재진</th><th>지난 30일보다</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="key">${r[0]}</td><td class="key">${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td class="${r[6]}">${r[5]}</td></tr>`).join('')}</tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+  } else if (cur === 'split') {
+    body = bit
+      ? `<div class="tbw"><table class="tb"><thead><tr><th>처방</th><th>신환</th><th>재진</th><th>합계</th></tr></thead><tbody><tr><td>도수치료(30분)</td><td>38명</td><td>402명</td><td class="key">440명</td></tr><tr><td>체외충격파</td><td>14명</td><td>171명</td><td class="key">185명</td></tr><tr><td>관절강 내 주사</td><td>22명</td><td>160명</td><td class="key">182명</td></tr></tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+      : `<p class="lead">처방마다 서로 다른 환자 수</p>${placeholder()}<p class="note"><span class="mark-tag">물어볼 것</span> 이 탭도 같은 빈 자리로 바꿀까요? 지금은 '비트 PC에서 불러오면 보여요 · …' 한 줄이에요.</p>`
+  } else if (cur === 'pick') {
+    body = `<p class="lead">고른 처방만 건수와 신환율·재진율, 같은 처방 재방문을 봐요</p><div class="search">처방 찾기</div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+  } else {
+    const lead = '<p class="lead">신환이 그 치료를 몇 번까지 받고 그만 오는지 봐요</p>'
+    body = bit
+      ? `${lead}<div class="chips"><button type="button" class="chip-b" aria-pressed="true">도수치료</button><button type="button" class="chip-b" aria-pressed="false">체외충격파</button><button type="button" class="chip-b" aria-pressed="false">관절강 내 주사</button></div>
+        <div class="fun">${[['1회', 100, '41명'], ['2회', 71, '29명 · 71%'], ['3회', 49, '20명 · 49%'], ['4회', 34, '14명 · 34%'], ['5회 이상', 22, '9명 · 22%']].map(([n, p, t]) => `<span>${n}</span><i style="width:${p}%"></i><span class="r">${t}</span>`).join('')}</div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>`
+      : `${lead}<div class="mark-new" style="outline-offset:2px">${placeholder()}</div>`
+  }
+  return card({ id: 'c-rx', title: '처방', desc: '만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건', body: `<div class="sub">${innerTabs('rx', list, cur)}${body}</div>` })
+}
+
+function panelOps() {
+  const wkVals = [118, 101, 97, 95, 99, 58]
+  const weekday = sub({ title: '요일별 내원', desc: '하루 평균 · 요일마다', body: `
+    <div class="wk">${wkVals.map((v) => `<div>${v}<i style="height:${(v / 120) * 100}%"></i></div>`).join('')}</div>
+    <div class="wk-x">${['월', '화', '수', '목', '금', '토'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <p class="note">휴진한 날은 칸이 없어요.</p>` })
+  const H = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+  const HEAT = [[5, 5, 4, 3, 0, 3, 3, 2, 2, 1], [4, 4, 3, 2, 0, 3, 2, 2, 2, 1], [4, 4, 3, 2, 0, 2, 2, 2, 1, 1], [4, 3, 3, 2, 0, 2, 2, 2, 1, 1], [4, 4, 3, 2, 0, 3, 2, 2, 2, 1], [5, 4, 3, 2, -1, -1, -1, -1, -1, -1]]
+  const NUM = [[18, 17, 13, 9, 0, 10, 9, 7, 6, 3], [14, 13, 10, 7, 0, 9, 8, 6, 6, 2], [13, 13, 10, 7, 0, 8, 7, 6, 5, 2], [13, 12, 10, 7, 0, 8, 7, 6, 5, 2], [14, 13, 10, 7, 0, 9, 8, 7, 6, 2], [19, 15, 11, 8]]
+  const hours = sub({ title: '시간대별 접수', desc: '요일·시간마다 하루 평균 접수', cls: bit ? '' : 'mark-new', body: bit ? `
+    <div class="heat"><div class="h"></div>${H.map((h) => `<div class="h">${h}시</div>`).join('')}
+    ${HEAT.map((row, r) => `<div class="y">${['월', '화', '수', '목', '금', '토'][r]}</div>${row.map((l, c) => l < 0 ? '<div class="off">–</div>' : `<div class="l${l}">${NUM[r][c] || ''}</div>`).join('')}`).join('')}</div>
+    <div class="legend"><span>적음</span>${[0, 1, 2, 3, 4, 5].map((l) => `<i style="background:var(--st-h${l})"></i>`).join('')}<span>많음</span></div>` : placeholder() })
+  const doctors = sub({ title: '원장님별', desc: '원장님마다 환자·신환·내원·매출', cls: bit ? '' : 'mark-new', body: bit ? `
+    <div class="tbw"><table class="tb"><thead><tr><th>원장님</th><th>실환자</th><th>신환</th><th>내원</th><th>매출</th><th>건당 진료비</th><th>비중</th></tr></thead><tbody>
+      <tr><td class="key">원장 A</td><td>1,142명</td><td>131명</td><td class="key">1,486건</td><td class="key">7,712만 원</td><td>5만 1,898원</td><td>61.8%</td></tr>
+      <tr><td class="key">원장 B</td><td>768명</td><td>81명</td><td class="key">919건</td><td class="key">4,768만 원</td><td>5만 1,882원</td><td>38.2%</td></tr>
+      <tr class="sum"><td>합계</td><td>1,910명</td><td>212명</td><td>2,405건</td><td>1억 2,480만 원</td><td>5만 1,892원</td><td>100%</td></tr>
+    </tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>` : placeholder() })
+  const docRx = sub({ title: '원장님별 진료', desc: '원장님마다 함께 받은 치료 · F/U · 신환 재방문 · 처방 비교 · 총투여량', cls: bit ? '' : 'mark-new', body: bit ? `
+    <div class="tbw"><table class="tb" style="max-width:640px"><thead><tr><th>처방별 비교 · 진료 100건 중 몇 건</th><th>원장 A</th><th>원장 B</th></tr></thead><tbody>
+      <tr><td>도수치료</td><td>31.2</td><td class="key">44.8</td></tr><tr><td>체외충격파</td><td>9.1</td><td class="key">16.3</td></tr><tr><td>관절강 내 주사</td><td class="key">13.4</td><td>7.9</td></tr><tr><td>신경차단술</td><td class="key">6.2</td><td>2.1</td></tr>
+    </tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 처방별 비교만 줄여 그림)</p>` : placeholder() })
+  const holiday = sub({ title: '휴일에 따라', body: `
+    <div class="tbw"><table class="tb" style="max-width:520px"><thead><tr><th>날</th><th>하루 평균 내원</th><th>날 수</th></tr></thead><tbody><tr><td>휴일 다음 날</td><td class="key">121명</td><td>9일</td></tr><tr><td>휴일 앞날</td><td class="key">88명</td><td>8일</td></tr><tr><td>보통 날</td><td class="key">97명</td><td>212일</td></tr></tbody></table></div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>` })
+  return card({ id: 'c-ops', title: '진료 운영', desc: '언제 붐비는지 · 원장님마다', body: `<div class="opsrow">${weekday}${hours}</div>${doctors}${docRx}${holiday}` })
+}
+
+function panelReport() {
+  const seg = '<div class="chips" style="margin-top:0"><div class="seg"><button type="button" aria-pressed="true">오늘 일일보고</button><button type="button" aria-pressed="false">어제 일일보고</button><button type="button" aria-pressed="false">이번 달 월말보고</button><button type="button" aria-pressed="false">지난달 월말보고</button></div></div>'
+  const text = bit
+    ? '<div class="textbox">12월 2일(수) 일일보고\n오늘 내원 98명(신환 9명·90일초진 12명·재진 77명)입니다.\n총진료비 512만 원, 건당 진료비 5만 2,245원입니다.</div><p class="trim">(지금 그대로 · 시안에서는 줄여 그림)</p>'
+    : `${placeholder({ text: T.phMoney })}<p class="note"><span class="mark-tag">물어볼 것</span> 보고 문장도 같은 빈 자리로 바꿀까요? 지금은 '비트 PC에서 불러오면 보여요 · 금액은 …' 한 줄이에요.</p>`
+  const monthly = sub({ title: '월간 보고서', body: `<div class="chips"><button type="button" class="chip-b" aria-pressed="true">11월</button><button type="button" class="chip-b" aria-pressed="false">10월</button><button type="button" class="chip-b" aria-pressed="false">9월</button><button type="button" class="btn sm" style="margin-left:8px">인쇄</button></div><p class="trim">(지금 그대로 · 시안에서는 비움)</p>` })
+  return card({ id: 'c-report', title: '원장님 보고 문장', desc: '비트 PC에서 불러온 숫자로 만든 보고 글 · 환자 이름은 쓰지 않아요', body: `<div class="sub">${seg}${text}</div>${monthly}` })
+}
+
+const PANELS = { summary: panelSummary, patients: panelPatients, revenue: panelRevenue, sunap: panelSunap, cal: panelCal, rx: panelRx, ops: panelOps, report: panelReport }
+
+// ── 화면 잇기 ─────────────────────────────────────────
+function renderStatus() {
+  const savedPart = st.cover === 'part'
+    ? `<span class="st-item">${SVG(IC.part, 16, 'tone-part')}<span><b>${T.saved}</b>이 기간 일부만 있어요(30일 가운데 23일)<span class="m"> · 마지막 저장 11월 25일 09:05 · 비트 PC</span></span></span>`
+    : `<span class="st-item">${SVG(IC.ok, 16, 'tone-ok')}<span><b>${T.saved}</b>이 기간 모두 있어요<span class="m"> · 마지막 저장 12월 2일 08:55 · 비트 PC</span></span></span>`
+  let bitPart
+  if (loading) bitPart = `<span class="st-item">${SVG(IC.no, 16, 'tone-no')}<span><b>${T.bitName}</b>${T.loading}</span></span>`
+  else if (bit) bitPart = `<span class="st-item">${SVG(IC.ok, 16, 'tone-ok')}<span><b>${T.bitName}</b>이 창에 불러왔어요<span class="m"> · 오늘 15:20</span></span></span>`
+  else bitPart = `<span class="st-item">${SVG(IC.no, 16, 'tone-no')}<span><b>${T.bitName}</b>이 창에서 아직 불러오지 않았어요<span class="m"> · ${T.unlock}</span></span></span>`
+  document.getElementById('status').innerHTML = savedPart + bitPart
+}
+
+function renderTabs() {
+  document.getElementById('tablist').innerHTML = TABS.map((t) => `
+    <button type="button" role="tab" class="stab" id="t-${t.id}" data-tab="${t.id}" aria-controls="p-${t.id}" aria-selected="${t.id === tab}" tabindex="${t.id === tab ? 0 : -1}"${t.dot && !bit ? ` title="${T.dotSr}"` : ''}>${t.name}${t.dot && !bit ? `<span class="dot" aria-hidden="true"></span><span class="sr-only">, ${T.dotSr}</span>` : ''}</button>`).join('')
+  document.getElementById('dotLegend').hidden = bit
+}
+
+function renderPanels() {
+  document.getElementById('panels').innerHTML = TABS.map((t) => `
+    <div role="tabpanel" class="panel" id="p-${t.id}" aria-labelledby="t-${t.id}" ${t.id === tab ? '' : 'hidden'}>${PANELS[t.id]()}</div>`).join('')
+}
+
+function renderLoad() {
+  const top = document.getElementById('loadTop')
+  top.innerHTML = `${SVG(IC.monitor)}${loading ? T.loading : T.load}`
+  if (loading) top.setAttribute('aria-disabled', 'true')
+  else top.removeAttribute('aria-disabled')
+  document.getElementById('working').hidden = !loading
+  document.getElementById('closeHint').textContent = document.getElementById('closeToday').checked ? T.closeOn : T.closeOff
+}
+
+function renderAll() { renderStatus(); renderTabs(); renderPanels(); renderLoad() }
+
+// 탭을 바꾸면 내려가 있던 쪽을 탭 줄이 붙는 자리로 올린다(새 탭의 맨 위가 보이게)
+function scrollToTabs() {
+  const anchor = document.getElementById('stabsAnchor').getBoundingClientRect().top + window.scrollY
+  const y = anchor + 20 - 102
+  if (window.scrollY > y) window.scrollTo({ top: y })
+}
+
+function selectTab(id, { focusTab = false } = {}) {
+  tab = id
+  renderTabs()
+  for (const t of TABS) document.getElementById(`p-${t.id}`).hidden = t.id !== id
+  scrollToTabs()
+  if (focusTab) document.getElementById(`t-${id}`).focus()
+}
+
+function doLoad() {
+  if (loading || bit) return
+  loading = true
+  document.getElementById('moreMenu').hidden = true
+  document.getElementById('moreBtn').setAttribute('aria-expanded', 'false')
+  renderAll()
+  setTimeout(() => { loading = false; bit = true; renderAll() }, 900)
+}
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-tab],[data-go],[data-load],[data-itab],#moreBtn')
+  if (!el) return
+  if (el.id === 'moreBtn') {
+    const menu = document.getElementById('moreMenu')
+    menu.hidden = !menu.hidden
+    el.setAttribute('aria-expanded', String(!menu.hidden))
+    return
+  }
+  event.preventDefault()
+  if (el.dataset.tab) return selectTab(el.dataset.tab)
+  if (el.dataset.load) return doLoad()
+  if (el.dataset.itab) {
+    const [group, id] = el.dataset.itab.split(':')
+    inner[group] = id
+    const p = document.getElementById(`p-${tab}`)
+    p.innerHTML = PANELS[tab]()
+    p.querySelector(`[data-itab="${group}:${id}"]`).focus()
+    return
+  }
+  if (el.dataset.go) {
+    const target = el.dataset.go
+    if (el.dataset.inner) {
+      if (target === 'rx') inner.rx = el.dataset.inner
+      if (target === 'revenue') inner.rev = el.dataset.inner
+      document.getElementById(`p-${target}`).innerHTML = PANELS[target]()
+    }
+    selectTab(target)
+    const c = document.querySelector(`#p-${target} .card`)
+    c.scrollIntoView({ block: 'start' })
+    c.querySelector('h2').focus({ preventScroll: true })
+  }
+})
+
+// 탭 줄 키보드: ← → Home End (고르면 바로 바뀐다)
+document.addEventListener('keydown', (event) => {
+  const el = event.target
+  if (!(el instanceof HTMLElement)) return
+  const isMain = el.matches('.stab')
+  const isInner = el.matches('.itab[data-itab]')
+  if (!isMain && !isInner) return
+  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  event.preventDefault()
+  const list = [...el.parentElement.querySelectorAll(isMain ? '.stab' : '.itab')]
+  const i = list.indexOf(el)
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length
+  if (isMain) selectTab(list[next].dataset.tab, { focusTab: true })
+  else list[next].click()
+})
+
+document.getElementById('closeToday').addEventListener('change', renderLoad)
+
+// [더 불러오기] 판: 밖을 누르거나 Esc면 닫는다
+function closeMore(focusButton) {
+  const menu = document.getElementById('moreMenu')
+  if (menu.hidden) return
+  menu.hidden = true
+  document.getElementById('moreBtn').setAttribute('aria-expanded', 'false')
+  if (focusButton) document.getElementById('moreBtn').focus()
+}
+document.addEventListener('mousedown', (event) => { if (!event.target.closest('.more-wrap')) closeMore(false) })
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMore(true) })
+
+// 시안 머리
+document.getElementById('stateLinks').innerHTML = Object.keys(STATES).map((k) => `<a href="?s=${k}" aria-current="${k === S}">${k}</a>`).join('')
+document.getElementById('stateNote').textContent = st.note
+
+renderAll()
+if (st.menu) {
+  document.getElementById('moreMenu').hidden = false
+  document.getElementById('moreBtn').setAttribute('aria-expanded', 'true')
+}
+</script>
+</body>
+</html>
