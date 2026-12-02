@@ -40,7 +40,8 @@ export const SECTION_HEAD = 'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1
 export const HEADING = 'text-title font-semibold text-ink'
 // 바로가기 띠에 가리지 않는 scroll-margin(stats-pc-ux AC-4002.6, first90 AC-4411.2): 머리줄 + 띠 + 9px(시안 .s-card scroll-margin 164).
 // 넓은 화면 102 + 53(위아래 8 + 링크 36 + 아래 선 1) + 9 = 164px, 휴대폰 94 + 57(위아래 6 + 링크 44 + 선 1) + 9 = 160px.
-// 다른 의원 보는 중 띠(admin-view, AppShell group/app 안 data-view-band 45px)가 있으면 바로가기 띠가 45px 내려 붙으므로(StatsToc top-36.75) 카드도 164 + 45 = 209px
+// 다른 의원 보는 중 띠(admin-view, AppShell group/app 안 data-view-band 45px)가 있으면 바로가기 띠가 45px 내려 붙으므로(StatsToc top-36.75) 카드도 164 + 45 = 209px.
+// 통계 탭 줄(stats-tabs StatsTabBar)도 높이·붙는 자리가 띠와 같아 이 값 그대로 쓴다(AC-9102.4)
 export const TOC_SCROLL = 'scroll-mt-41 max-md:scroll-mt-40 group-has-[[data-view-band]]/app:scroll-mt-52.25'
 // 코드로 초점을 옮기는 제목(headingRef): Tab 차례에는 들지 않고, 붙는 머리줄·목차 띠에 가리지 않게 TOC_SCROLL, 코드로 옮긴 초점이라 고리는 그리지 않는다
 const FOCUS_HEADING = `${HEADING} ${TOC_SCROLL} focus:outline-none`
@@ -66,7 +67,8 @@ export const SectionPanelContext = createContext<SectionPanel | null>(null)
 // 카드 안 칸 사이는 얇은 선(border-st-line) 하나뿐이고 첫 칸 위에는 선이 없다
 const CARD = 'min-w-0 rounded-st bg-surface px-6 py-5 shadow-st-card max-md:px-4 max-md:py-4'
 const CARD_HEAD = 'flex flex-wrap items-baseline gap-x-3 gap-y-1'
-const CARD_HEADING = 'text-st-18 leading-7 font-semibold text-st-ink'
+// 카드 제목은 코드로 초점을 받는다(stats-tabs AC-9102.4: 요약 칸 · 원장님별 안내 · [묶음 고치기]가 탭을 바꾼 뒤 옮김). Tab 차례에는 들지 않고 고리는 그리지 않는다
+const CARD_HEADING = 'text-st-18 leading-7 font-semibold text-st-ink focus:outline-none'
 const CARD_DESC = 'text-small text-st-muted'
 const CARD_BODY = 'mt-4 max-md:mt-3 [&>*+*]:mt-6 [&>*+*]:border-t [&>*+*]:border-st-line [&>*+*]:pt-5'
 // 카드 안 작은 칸 제목(h3, 시안 .s-sub h3 15px)
@@ -99,7 +101,7 @@ export function StatsCard({ id, title, desc, action, children }: { id?: string; 
   return (
     <section id={id} aria-labelledby={headingId} className={id ? `${CARD} ${TOC_SCROLL}` : CARD}>
       <div className={CARD_HEAD}>
-        <h2 id={headingId} className={CARD_HEADING}>
+        <h2 id={headingId} tabIndex={-1} className={CARD_HEADING}>
           {title}
         </h2>
         {desc && <span className={CARD_DESC}>{desc}</span>}
