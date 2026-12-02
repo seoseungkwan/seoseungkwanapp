@@ -21,17 +21,20 @@ function Harness({
   todayDone,
   onChoose,
   align,
+  caption,
 }: {
   initial: StatsChoice
   lastDay: string
   todayDone: boolean
   onChoose: (c: StatsChoice) => void
   align?: 'start' | 'end'
+  caption?: boolean
 }) {
   const [choice, setChoice] = useState<StatsChoice>(initial)
   return (
     <PeriodPicker
       {...(align === undefined ? {} : { align })}
+      {...(caption === undefined ? {} : { caption })}
       choice={choice}
       lastDay={lastDay}
       todayDone={todayDone}
@@ -43,9 +46,11 @@ function Harness({
   )
 }
 
-function draw(initial: StatsChoice = '30d', over: { lastDay?: string; todayDone?: boolean; align?: 'start' | 'end' } = {}) {
+function draw(initial: StatsChoice = '30d', over: { lastDay?: string; todayDone?: boolean; align?: 'start' | 'end'; caption?: boolean } = {}) {
   const onChoose = vi.fn()
-  const view = render(<Harness initial={initial} lastDay={over.lastDay ?? LAST_DAY} todayDone={over.todayDone ?? false} onChoose={onChoose} align={over.align} />)
+  const view = render(
+    <Harness initial={initial} lastDay={over.lastDay ?? LAST_DAY} todayDone={over.todayDone ?? false} onChoose={onChoose} align={over.align} caption={over.caption} />,
+  )
   return { ...view, onChoose }
 }
 
@@ -640,5 +645,46 @@ describe('AC-2703.3: 기간 고르기 판 맞춤 — 기본 왼쪽(통계 탭), 
     expect([PERIOD_BUTTON, PERIOD_ON, PERIOD_OFF]).toEqual([ds.segment.button, ds.segment.on, ds.segment.off])
     draw()
     expect(classesOf(unitGroup()).sort()).toEqual(sorted(`${ds.segment.group} max-md:grid-cols-3`))
+  })
+})
+
+// ── stats-tabs REQ-9105 AC-9105.1: 통계 기간 카드는 위 이름 '기간 골라 보기' 없이 그린다(caption={false}). 대시보드는 지금 그대로(기본 true)
+describe("AC-9105.1: caption={false}면 '기간 골라 보기' 이름 글과 그 바깥 group이 없다 — 기본은 지금 그대로(대시보드)", () => {
+  it("AC-9105.1: caption={false}면 '기간 골라 보기' 글도, 그 이름의 group도 없고 [일별][주별][월별]·◀ ▶·[직접 날짜]는 그대로다", () => {
+    const { container } = draw('30d', { caption: false })
+    expect(screen.queryByText('기간 골라 보기')).toBeNull()
+    expect(screen.queryByRole('group', { name: '기간 골라 보기' })).toBeNull()
+    expect(within(unitGroup()).getAllByRole('button').map((button) => button.textContent)).toEqual(['일별', '주별', '월별'])
+    expect(stepText()).toBe('2026년 10월')
+    expect(customButton().textContent).toBe('직접 날짜')
+    // 맨 바깥은 이름 없는 판 기준 상자(relative)다: role·aria-labelledby가 없다
+    const root = container.firstElementChild as HTMLElement
+    expect(root.getAttribute('role')).toBeNull()
+    expect(root.getAttribute('aria-labelledby')).toBeNull()
+    expect(classesOf(root)).toContain('relative')
+    expect(root.contains(unitGroup())).toBe(true)
+  })
+
+  it('AC-9105.1: caption={false}여도 고르기 움직임은 그대로다 — [일별]은 지난달 일별, 직접 날짜 판은 부품 아래 떠서(relative 기준) 고른다', () => {
+    const { onChoose } = draw('30d', { caption: false })
+    fireEvent.click(unitButton('일별'))
+    expect(onChoose).toHaveBeenLastCalledWith({ kind: 'month', unit: 'day', month: '2026-10' })
+    fireEvent.click(customButton())
+    expect(classesOf(dialog().parentElement)).toContain('relative')
+    setDates('2026-10-03', '2026-11-01')
+    fireEvent.click(applyButton())
+    expect(onChoose).toHaveBeenLastCalledWith({ kind: 'custom', unit: 'day', from: '2026-10-03', to: '2026-11-01' })
+    expect(queryDialog()).toBeNull()
+  })
+
+  it("AC-9105.1: caption을 주지 않거나 true면 지금처럼 '기간 골라 보기' 글이 이름인 group이 맨 바깥이다(대시보드 그대로)", () => {
+    for (const caption of [undefined, true]) {
+      const { container, unmount } = draw('30d', caption === undefined ? {} : { caption })
+      const group = screen.getByRole('group', { name: '기간 골라 보기' })
+      expect(container.firstElementChild).toBe(group)
+      expect(screen.getByText('기간 골라 보기').tagName).toBe('P')
+      expect(group.contains(unitGroup())).toBe(true)
+      unmount()
+    }
   })
 })

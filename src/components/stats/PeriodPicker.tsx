@@ -11,6 +11,7 @@ import { statsRange } from './view'
 // 기간 고르기 부품 (stats-period REQ-1702·REQ-1703, design.md 'PeriodPicker.tsx', 승인 시안 BEpX6zDbmmBmvBhZqCKmno).
 // 빠른 단추 넷은 통계 화면이 그리고, 이 부품은 그 옆 '기간 골라 보기'다: [일별][주별][월별] · ◀ 2026년 10월 ▶ · [직접 날짜] + 직접 날짜 판.
 // props만 받는다(고른 것은 저장하지 않는다). 판의 고치던 날짜·단위만 이 부품 안 상태다.
+// 통계 기간 카드(stats-tabs AC-9105.1)는 caption={false}로 위 이름과 그 group 없이 그린다(대시보드는 기본 그대로)
 // 휴대폰(768px 미만)은 한 줄씩 전체 폭·44px이고 판은 단추 바로 아래 문서 흐름 안이다(AC-1703.5)
 
 // 기간 단추 모양은 ds.segment 하나다(대시보드 추이 빠른 단추와 같다, dashboard-ux AC-2707.4). 휴대폰은 넷이 같은 폭 44px.
@@ -56,6 +57,8 @@ type Props = {
   onChoose: (choice: StatsChoice) => void
   /** 직접 날짜 판을 맞출 끝(768px 이상). 기본 start(왼쪽 끝) */
   align?: 'start' | 'end'
+  /** 위 이름 '기간 골라 보기'와 그 이름의 바깥 group. 기본 true(대시보드). 통계 기간 카드는 false(stats-tabs AC-9105.1) */
+  caption?: boolean
 }
 
 type StepPick = Extract<StatsPick, { kind: 'month' | 'year' }>
@@ -90,7 +93,7 @@ function unitPick(choice: StatsChoice, unit: PickUnit, lastDay: string): StatsPi
   return choice.year === lastDay.slice(0, 4) ? defaultPick(unit, lastDay) : { kind: 'month', unit, month: `${choice.year}-12` }
 }
 
-export function PeriodPicker({ choice, lastDay, todayDone, onChoose, align = 'start' }: Props) {
+export function PeriodPicker({ choice, lastDay, todayDone, onChoose, align = 'start', caption = true }: Props) {
   const today = todayDone ? lastDay : addDays(lastDay, 1)
   const captionId = useId()
   const panelId = useId()
@@ -166,11 +169,14 @@ export function PeriodPicker({ choice, lastDay, todayDone, onChoose, align = 'st
     closePanel()
   }
 
+  // 이름 없이 그릴 때(통계 기간 카드)도 판 기준(relative) 상자는 남긴다. 이름은 카드의 '보는 기간' 줄이 준다
   return (
-    <div role="group" aria-labelledby={captionId} className="relative max-md:w-full">
-      <p id={captionId} className="mb-1.5 text-caption text-muted">
-        기간 골라 보기
-      </p>
+    <div {...(caption ? { role: 'group', 'aria-labelledby': captionId } : {})} className="relative max-md:w-full">
+      {caption && (
+        <p id={captionId} className="mb-1.5 text-caption text-muted">
+          기간 골라 보기
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2 max-md:flex-col max-md:items-stretch">
         <div role="group" aria-label="보는 단위" className={UNIT_GROUP}>
           {UNITS.map(({ unit, name }) => (
