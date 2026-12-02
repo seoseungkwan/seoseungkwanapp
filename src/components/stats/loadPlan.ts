@@ -91,8 +91,8 @@ function keepIndex(today: string, range: StatsRange, parts: readonly LoadPart[])
   return current < 0 ? 0 : current
 }
 
-// 지금 계획(stats-load-range 규칙 그대로): whole 끝 = 오늘, 24달 조각
-function normalPlan(today: string, range: StatsRange, span: LoadSpan): LoadPlan {
+// 지금 계획(stats-load-range 규칙 그대로): whole 끝 = 오늘, 24달 조각. 시험이 지난 기간 계획과 담는 정도를 견주려고 내보낸다
+export function normalPlan(today: string, range: StatsRange, span: LoadSpan): LoadPlan {
   const first = spanFirst(today, span)
   const whole = { from: first === null ? range.load.from : earlier(range.load.from, first), to: today }
   const parts = diffDays(whole.from, whole.to) + 1 <= MAX_READ_DAYS ? [{ save: whole, read: whole }] : splitParts(whole)
@@ -114,12 +114,25 @@ function pastPlan(today: string, range: StatsRange): LoadPlan {
 // keepAt 조각의 read가 지금 보는 범위(range.current, 끝은 오늘까지)를 다 담는지
 const keepsCurrent = (today: string, range: StatsRange, plan: LoadPlan) => holds(plan.parts[plan.keepAt]!.read, range.current.from, range.current.to, today)
 
+// 담는 정도(AC-8901.1 용어): keepAt read가 바로 전 기간 첫날 ~ 지금 보는 기간 끝(Worker sectionsJob이 견주는 범위)을 담으면 2,
+// 지금 보는 범위만 담으면 1, 아니면 0(끝은 오늘까지만 본다). Worker 메모리의 그 조각만큼 비트 전용 칸과 그 비교 칸이 보인다
+function keepLevel(today: string, range: StatsRange, plan: LoadPlan): 0 | 1 | 2 {
+  const read = plan.parts[plan.keepAt]!.read
+  if (holds(read, range.previous.from, range.current.to, today)) return 2
+  return holds(read, range.current.from, range.current.to, today) ? 1 : 0
+}
+
 // AC-8901.1: 지금 보는 기간 · 지금 계획의 조각 둘 이상 · 지금 보는 기간 끝 달의 말일 < 오늘이고,
-// (가) 지금 보는 기간 끝 < 가장 새 조각 첫날 또는 (나) 지금 계획의 keepAt read는 지금 보는 범위를 못 담고 지난 기간 계획의 keepAt read는 담을 때 지난 기간 계획
+// (가) 지금 보는 기간 끝 < 가장 새 조각 첫날이고 지난 기간 계획의 담는 정도 ≥ 지금 계획의 담는 정도
+// 또는 (나) 지금 계획의 keepAt read는 지금 보는 범위를 못 담고 지난 기간 계획의 keepAt read는 담을 때 지난 기간 계획
 export function planLoad(today: string, range: StatsRange, span: LoadSpan): LoadPlan {
   const normal = normalPlan(today, range, span)
   if (span !== 'view' || normal.parts.length < 2 || compareYmd(lastOf(monthOf(range.current.to)), today) >= 0) return normal
-  if (compareYmd(range.current.to, normal.parts[0]!.save.from) < 0) return pastPlan(today, range)
+  if (compareYmd(range.current.to, normal.parts[0]!.save.from) < 0) {
+    // 좁혀 읽어 지금 보이는 비트 전용 칸·비교 칸이 사라지면 지금 계획(2026-12-02 최종 검토)
+    const past = pastPlan(today, range)
+    return keepLevel(today, range, past) >= keepLevel(today, range, normal) ? past : normal
+  }
   if (keepsCurrent(today, range, normal)) return normal
   const past = pastPlan(today, range)
   return keepsCurrent(today, range, past) ? past : normal
