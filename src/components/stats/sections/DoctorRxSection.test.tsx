@@ -25,7 +25,7 @@ const OLD_FOOT = "원장님은 접수할 때 정한 진료의예요('원장님�
 const WEEK_NOTE = ' 요일별은 그 날짜의 요일로 나눠 셉니다.'
 const MONTH_NOTE = ' 월별은 그 날짜가 든 달로 나눠 셉니다. 기간 첫 달·끝 달은 기간 안 날만이에요.'
 const PICK_ONE = '견줄 원장님을 한 분 이상 골라 주세요.'
-const PERIOD_NOTE = '기간은 위 기간 단추를 따라요. [기간 고르기]로 직접 정할 수 있어요.'
+const PERIOD_NOTE = '기간은 위 보는 기간을 따라요. [직접 날짜]로 날짜를 골라 정할 수도 있어요.'
 
 const GROUPS: StatsRxGroup[] = [
   { id: 'g1', name: '도수치료', codes: ['MT20', 'MT30'], sortOrder: 0 },
@@ -314,7 +314,7 @@ describe('AC-9905.2: 위 고르기 상자', () => {
     expect(pressed('견줄 원장님')).toEqual(['박원장 120건', '최원장 80건'])
   })
 
-  it('AC-9905.2: 나눠 보기 단추 묶음은 [기간 합계](처음) [요일별] [월별]이고 옆에 기간 안내 글이다', () => {
+  it('AC-9905.2·AC-9110.3: 나눠 보기 단추 묶음은 [기간 합계](처음) [요일별] [월별]이고 옆에 기간 안내 글이다(없어진 [기간 고르기] 대신 [직접 날짜])', () => {
     drawReady()
     const group = screen.getByRole('group', { name: '나눠 보기' })
     expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['기간 합계', '요일별', '월별'])
