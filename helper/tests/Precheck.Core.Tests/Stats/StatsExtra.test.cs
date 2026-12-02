@@ -1018,6 +1018,27 @@ public class StatsExtraPayloadTests
         }, Table(Doses(rig)));
     }
 
+    [Fact(DisplayName = "AC-9902.2 양 합이 0보다 작은 줄(반납 등)은 싣지 않고, 0과 0보다 큰 줄은 싣는다(웹은 0 미만 양이 하나라도 있으면 답 전체를 거절하므로)")]
+    public void NegativeDosesAreDropped()
+    {
+        using var rig = StatsFake.Clinic();
+        rig.Session.Answer(StatsDoseFake.Sql, _ => new[]
+        {
+            new object?[] { StatsFake.Chart(1), "20260901", "A1", -1m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A2", -0.0004m },   // 소수 셋째 자리로 반올림하면 0 → 0으로 싣는다(웹은 0을 받음)
+            new object?[] { StatsFake.Chart(1), "20260901", "A3", 0m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A4", 2.5m },
+            new object?[] { StatsFake.Chart(1), "20260901", "A5", -3L },
+        });
+
+        Assert.Equal(new[]
+        {
+            new[] { StatsFake.Chart(1), "20260901", "A2", "0" },
+            new[] { StatsFake.Chart(1), "20260901", "A3", "0" },
+            new[] { StatsFake.Chart(1), "20260901", "A4", "2.5" },
+        }, Table(Doses(rig)));
+    }
+
     [Fact(DisplayName = "AC-9902.2 진료 줄(rows)에 없는 (차트번호, 진료일)의 양 줄은 싣지 않는다(두 SQL 사이에 처방이 더해져도 웹이 답 전체를 모양 오류로 거절하지 않게)")]
     public void DosesOutsideRowPairsAreDropped()
     {

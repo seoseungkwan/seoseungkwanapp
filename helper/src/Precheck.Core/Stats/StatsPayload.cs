@@ -132,6 +132,7 @@ public static class StatsPayload
         foreach (var dose in doses)
         {
             if (!pairs.Contains((dose.Chart, dose.Day))) continue;
+            if (dose.Qty < 0m) continue; // 양 합이 0보다 작은 줄(반납 등)은 싣지 않는다(AC-9902.2) — 웹은 0 미만 양이 있으면 답 전체를 거절한다
             writer.WriteStartArray();
             writer.WriteStringValue(dose.Chart);
             writer.WriteStringValue(dose.Day);
