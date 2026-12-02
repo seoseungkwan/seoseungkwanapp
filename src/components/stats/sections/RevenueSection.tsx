@@ -32,15 +32,16 @@ import { RxSection } from './RxSection'
 // stats-insights(REQ-6106 AC-6106.4·AC-6106.5) → pv-month(AC-7202.3): bit(비트 칸 보기와 통계 기간 한 묶음)를 주면 탭 넷 뒤에 다섯째 탭 '신환 1명당'(PatientValueSection)을 더한다.
 //   기간 없이 비트 칸만 줄 수 없게 { view, range }로 묶는다(칸이 고른 기간 이름을 쓴다)
 //   비트 칸이라 bit를 줄 때만이고, 탭이 있는 때(매출이 읽혔고 자료가 있음)만이다 — 읽는 중·읽기 실패·자료 없음 칸은 지금 모양 그대로다
+// stats-tabs(AC-9108.3): '신환 1명당' 탭 이름에는 비트 점이 없다(처방 카드 안 탭만 점) — 이 칸의 탭에는 dot을 주지 않는다
 
 const TITLE = '매출'
 const TABLIST_LABEL = '매출 보기'
 const EMPTY = '불러오면 이 기간의 매출이 하루씩 막대로 그려져요.'
 const READING = '불러오는 중'
 const RETRY = '다시 읽기'
-// 도우미 예전 판 노란 줄(AC-4107.8, 기본값 9·15)
+// 도우미 예전 판 노란 줄(AC-4107.8, 기본값 9·15). 글 안 단추 이름은 기간 카드의 [이 기간 불러오기](stats-tabs AC-9110.1)
 const OLD_HELPER_LEAD = '도우미가 예전 판이라 치료별 매출은 읽지 못했어요.'
-const OLD_HELPER_REST = ' 매출 추이·급여·비급여·기타·건당 진료비는 그대로예요. 설정 탭에서 새 도우미를 받아 깐 뒤 [비트에서 불러오기]를 다시 누르면 채워져요.'
+const OLD_HELPER_REST = ' 매출 추이·급여·비급여·기타·건당 진료비는 그대로예요. 설정 탭에서 새 도우미를 받아 깐 뒤 [이 기간 불러오기]를 다시 누르면 채워져요.'
 const OLD_HELPER_LINK = '설정에서 새 도우미 받기'
 const SETTINGS_HREF = '/settings'
 // 치료별 매출의 '셀 날 없음' 첫 줄(revenueView): 앞말 '자료 없음'은 굵게(빈 상태 한 줄과 같은 모양)

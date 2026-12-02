@@ -825,14 +825,17 @@ describe('AC-4105.5 치료별 매출', () => {
     expect(failed).toMatchObject({ state: 'read-failed', lead: null, rows: [], notice: null, lines: ['처방별 추세 묶음을 읽지 못했어요'] })
   })
 
-  it('AC-4105.5 셀 날이 하나도 없으면 `자료 없음 · 새 도우미로 …` 한 줄, 도우미 예전 판 표시면 두 줄이다', () => {
+  // stats-tabs AC-9110.1: 글 안 단추 이름은 [이 기간 불러오기](나머지 글자 그대로)
+  it('AC-4105.5·AC-9110.1 셀 날이 하나도 없으면 `자료 없음 · 새 도우미로 [이 기간 불러오기]를 …` 한 줄, 도우미 예전 판 표시면 두 줄이다', () => {
+    const treatNone = '자료 없음 · 새 도우미로 [이 기간 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'
     const days = mockupDays().map((row) => ({ ...row, dayCodes: false }))
     const none = ready(inputOf({ days, groups })).treatments
-    expect(none).toMatchObject({ state: 'none', lead: null, rows: [], notice: null, lines: ['자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.'] })
+    expect(none).toMatchObject({ state: 'none', lead: null, rows: [], notice: null, lines: [treatNone] })
     expect(ready(inputOf({ days, groups, noDayCodes: true })).treatments.lines).toEqual([
-      '자료 없음 · 새 도우미로 [비트에서 불러오기]를 하면 이 기간의 치료별 매출이 채워져요.',
+      treatNone,
       '치료별 매출은 날마다 나눠 저장한 날부터 볼 수 있어요. 지금 도우미는 달 합계만 읽어요.',
     ])
+    expect(none.lines.join('')).not.toContain('[비트에서 불러오기]')
   })
 
   it('AC-4105.5 금액·건수가 모두 0인 묶음만 있으면 셀 줄이 없어 `자료 없음` 줄이다', () => {

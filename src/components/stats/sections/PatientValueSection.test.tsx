@@ -1,22 +1,31 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
 import { rangeOf, type StatsRange } from '@/components/stats/view'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, MonthValue, PatientMix, PatientValueLine, PeriodValue, VisitHours } from '@/types/stats'
+import { BitLoadContext } from './BitEmpty'
 import type { BitSectionsShown } from './PatientMixSection'
 import { PatientValueSection } from './PatientValueSection'
 
 // 신환 1명당 매출 칸 = 고른 기간 그대로 (pv-month REQ-7202, bit-total AC-6911.4를 대신함, 시안 docs/mockups/bit-total/index.html ⑤ 배치 그대로). 매출 칸 다섯째 탭이다.
 // 묶음 이름·코드·숫자는 모두 시험 안에서 지은 가짜다. Worker 답의 받은 치료는 묶음 열쇠(groupKey)뿐이고 이름은 화면이 붙인다.
 // 칸은 Worker가 고른 기간으로 센 period를 그리고, 이름은 통계 기간(range)에서 온다
+// stats-tabs(REQ-9104 AC-9104.2·AC-9104.3): 안 불러옴(null) · 이 기간 없음(none)은 지금 한 줄 대신 빈 자리 상자(BitEmpty)다. 단추는 통계 화면이 주는 문맥이 있을 때만
 
 afterEach(cleanup)
 
 const TITLE = '신환 1명당 매출'
 const DESC = '고른 기간 신환이 그 기간에 낸 진료비를 받은 치료별로 봐요'
+// 지금까지의 한 줄(stats-tabs AC-9104.3에서 없어짐)
 const NOT_HERE = '비트에서 불러오면 볼 수 있어요'
+// 빈 자리 상자 글(stats-tabs AC-9104.2 (가) 이 기기에서 안 불러옴 · (나) 불러왔지만 이 기간 없음)
+const HERE_TITLE = '비트 PC에서 불러오면 보여요'
+const HERE_TEXT = '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+const NOT_LOADED_TITLE = '이 기간은 아직 불러오지 않았어요'
+const NOT_LOADED_TEXT = '[이 기간 불러오기]를 누르면 보여요.'
+const LOAD = '이 기간 불러오기'
 const OLD_HELPER = '도우미를 0.11.0으로 올리면 볼 수 있어요'
 const NOBODY = '아직 셀 환자가 없어요'
 const NO_FIRST_DAY = '그 달 1일부터 불러오면 볼 수 있어요'
@@ -66,6 +75,14 @@ const last = (value: Partial<PeriodValue>) => ready({ ...VALUE, ...value }, [OCT
 
 const draw = (view: BitSectionsShown, groups: readonly StatsRxGroup[] = GROUPS, range: StatsRange = NOVEMBER) =>
   render(<PatientValueSection view={view} groups={groups} range={range} />)
+// 이 기기에서 불러올 수 있는 통계 화면처럼 빈 자리 단추 문맥을 준다(stats-tabs AC-9104.4)
+const drawLoadable = (view: BitSectionsShown, onLoad: () => void = vi.fn()) =>
+  render(
+    <BitLoadContext.Provider value={{ onLoad, busy: false, loading: false }}>
+      <PatientValueSection view={view} groups={GROUPS} range={NOVEMBER} />
+    </BitLoadContext.Provider>,
+  )
+const box = () => section().querySelector<HTMLElement>('[data-bit-empty]')
 const section = () => screen.getByRole('heading', { level: 2, name: TITLE }).closest('section')!
 // 머리 줄(제목 '신환 1명당 매출'·설명) 아래 내용 글자. 제목에 '1'이 있어 숫자 검사는 이것으로 한다
 const body = () => [...section().children].slice(1).map((el) => el.textContent).join('')
@@ -74,17 +91,67 @@ const list = () => screen.getByRole('list', { name: '받은 치료별' })
 const rows = () => within(list()).getAllByRole('listitem')
 const bars = () => rows().map((row) => row.querySelector<HTMLElement>('[data-bar]')!)
 
-describe('AC-7202.2: 기다림 · 불러오지 않은 기기 · 옛 도우미 · 셀 환자가 없을 때', () => {
-  it.each<[string, BitSectionsShown]>([
-    ['불러오지 않음(null)', null],
-    ['고른 기간을 불러오지 않음(none)', { kind: 'none' }],
-  ])('AC-7202.2: %s이면 `비트에서 불러오면 볼 수 있어요`만 보이고 숫자가 없다(그대로)', (_name, view) => {
+describe('AC-9104.2·AC-9104.3: 안 불러옴 · 이 기간 없음은 빈 자리 상자(지금 한 줄 `비트에서 불러오면 볼 수 있어요` 없음)', () => {
+  it.each<[string, BitSectionsShown, string, string]>([
+    ['(가) 이 기기에서 안 불러옴(null)', null, HERE_TITLE, HERE_TEXT],
+    ['(나) 불러왔지만 이 기간 없음(none)', { kind: 'none' }, NOT_LOADED_TITLE, NOT_LOADED_TEXT],
+  ])('AC-9104.2·AC-9104.3: %s이면 제목·설명 바로 아래 상자 하나(제목 · 설명)이고 숫자·옛 한 줄이 없다', (_name, view, title, text) => {
     draw(view)
-    expect(within(section()).getByText(NOT_HERE)).toBeTruthy()
-    expect(body()).toBe(NOT_HERE)
+    const found = box()
+    expect(found).not.toBeNull()
+    expect(section().children[1]).toBe(found)
+    expect(within(found!).getByText(title)).toBeTruthy()
+    expect(within(found!).getByText(text)).toBeTruthy()
+    expect(body()).toBe(`${title}${text}`)
+    expect(screen.queryByText(NOT_HERE)).toBeNull()
     expect(screen.queryByText(OLD_HELPER)).toBeNull()
     expect(screen.queryByText(NOBODY)).toBeNull()
+    expect(section().querySelectorAll('[data-kpi]')).toHaveLength(0)
   })
+
+  it.each<[string, BitSectionsShown]>([
+    ['(가) null', null],
+    ['(나) none', { kind: 'none' }],
+  ])('AC-9104.2·AC-9104.5: %s 상자 — 문맥이 없으면(불러올 수 없는 기기) 단추가 없다', (_name, view) => {
+    draw(view)
+    expect(within(box()!).queryByRole('button')).toBeNull()
+  })
+
+  it.each<[string, BitSectionsShown]>([
+    ['(가) null', null],
+    ['(나) none', { kind: 'none' }],
+  ])('AC-9104.2·AC-9104.4: %s 상자 — 문맥이 있으면 [이 기간 불러오기]가 있고 누르면 그 일을 한 번 부른다', (_name, view) => {
+    const onLoad = vi.fn()
+    drawLoadable(view, onLoad)
+    const button = within(box()!).getByRole('button', { name: LOAD })
+    fireEvent.click(button)
+    expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, BitSectionsShown, string]>([
+    ['금액 줄이 없는 답(옛 도우미)', ready(), OLD_HELPER],
+    ['v2 답(old-helper)', { kind: 'old-helper' }, OLD_HELPER],
+    ['셀 환자 없음', ready(NOBODY_VALUE, [OCTOBER]), NOBODY],
+  ])('AC-9104.3: %s이면 문맥이 있어도 상자·단추 없이 지금 한 줄 그대로다', (_name, view, text) => {
+    drawLoadable(view)
+    expect(box()).toBeNull()
+    expect(body()).toBe(text)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it.each<[string, BitSectionsShown]>([
+    ['답을 기다림', 'waiting'],
+    ['숫자 있음', ready(VALUE, [OCTOBER])],
+  ])('AC-9104.3: %s이면 문맥이 있어도 상자·단추가 없다', (_name, view) => {
+    drawLoadable(view)
+    expect(box()).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText(HERE_TITLE)).toBeNull()
+    expect(screen.queryByText(NOT_LOADED_TITLE)).toBeNull()
+  })
+})
+
+describe('AC-7202.2: 기다림 · 옛 도우미 · 셀 환자가 없을 때', () => {
 
   it.each<[string, BitSectionsShown]>([
     ['금액 줄이 없는 답(period 열쇠 없음)', ready()],
