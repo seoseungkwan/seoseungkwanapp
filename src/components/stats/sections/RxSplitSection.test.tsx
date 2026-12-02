@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nestedBoxes } from '@/testing/boxes'
 import { formatRxVisitSplit, rxVisitHeadline } from '@/lib/analytics/rxVisitSplit'
 import type { RxSplit, RxSplitLine, RxSplitView } from '@/types/stats'
+import { BitLoadContext, type BitLoad } from './BitEmpty'
 import { StatsCard } from './parts'
 import { RxSection } from './RxSection'
 import { RxSplitSection } from './RxSplitSection'
@@ -23,6 +24,11 @@ function view(n: number): RxSplitView {
 }
 const draw = (v: RxSplitView | null, saved = true) => render(<RxSplitSection view={v} hospitalName={HOSPITAL} saved={saved} />)
 const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+const boxOf = (container: HTMLElement) => {
+  const box = container.querySelector<HTMLElement>('[data-bit-empty]')
+  expect(box).not.toBeNull()
+  return box!
+}
 
 const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 afterEach(() => {
@@ -77,10 +83,13 @@ describe('AC-513.7: 처방별 신환·재진 표', () => {
     expect((writeText.mock.calls[0] as unknown as [string])[0].split('\n')[0]).toBe(HOSPITAL)
   })
 
-  it('AC-513.7·AC-513.14: { kind: \'none\' }이면 표·단추 없이 새 글 전체가 글자 그대로다', () => {
-    draw({ kind: 'none' })
+  it('AC-513.7·AC-9104.2·AC-9110.1: { kind: \'none\' }이면 표 없이 빈 자리 상자 (나) 제목·설명이 글자 그대로이고, 불러올 수 없는 기기(문맥 없음)면 단추가 없다', () => {
+    const { container } = draw({ kind: 'none' })
     expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.getByText('이 기간은 아직 불러오지 않았어요').parentElement!.textContent).toBe('이 기간은 아직 불러오지 않았어요 · 이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.')
+    const box = boxOf(container)
+    expect(within(box).getByText('이 기간은 아직 불러오지 않았어요')).toBeTruthy()
+    expect(within(box).getByText('[이 기간 불러오기]를 누르면 보여요.')).toBeTruthy()
+    expect(container.textContent).not.toContain('비트에서 불러오기')
     expect(screen.queryByText('자료 없음')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
   })
@@ -100,20 +109,69 @@ describe('AC-513.7: 처방별 신환·재진 표', () => {
 })
 
 describe('AC-513.8: 비트 PC에서 불러온 자료가 없을 때', () => {
-  const REASON = '비트 PC에서 불러오면 보여요 · 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
+  const NOT_HERE = '비트 PC에서 불러오면 보여요'
+  const REASON = '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'
 
-  it('AC-513.8: "비트 PC에서 불러오면 보여요" + 한 줄 이유이고 표·단추가 없다', () => {
-    draw(null)
-    expect(screen.getByText('비트 PC에서 불러오면 보여요').parentElement!.textContent).toBe(REASON)
+  it('AC-513.8·AC-9104.2: 빈 자리 상자 (가) "비트 PC에서 불러오면 보여요" + 이유이고, 불러올 수 없는 기기(문맥 없음)면 표·단추가 없다', () => {
+    const { container } = draw(null)
+    const box = boxOf(container)
+    expect([...box.querySelectorAll('p')].map((p) => p.textContent)).toEqual([NOT_HERE, REASON])
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText('처방마다 서로 다른 환자 수')).toBeTruthy()
   })
 
-  it('AC-513.8: 저장된 숫자가 하나도 없으면 시안처럼 h2와 안내뿐이다(옆 설명 없음)', () => {
-    draw(null, false)
-    expect(screen.getByText('비트 PC에서 불러오면 보여요').parentElement!.textContent).toBe(REASON)
+  it('AC-513.8·AC-9104.2: 저장된 숫자가 하나도 없으면 시안처럼 h2와 상자뿐이다(옆 설명 없음)', () => {
+    const { container } = draw(null, false)
+    expect(within(boxOf(container)).getByText(NOT_HERE)).toBeTruthy()
     expect(screen.queryByText('처방마다 서로 다른 환자 수')).toBeNull()
+  })
+})
+
+// ── stats-tabs: 처방별 신환·재진의 빈 자리(REQ-9104 AC-9104.2·9104.3, 시안 docs/mockups/stats-tabs ?s=rx 처방별 신환·재진 탭) ─────────────────
+describe('AC-9104.3: 처방별 신환·재진 빈 자리 상자와 단추', () => {
+  const withLoad = (load: BitLoad, v: RxSplitView | null) =>
+    render(
+      <BitLoadContext.Provider value={load}>
+        <RxSplitSection view={v} hospitalName={HOSPITAL} saved />
+      </BitLoadContext.Provider>,
+    )
+
+  it.each<[string, RxSplitView | null, string, string]>([
+    ['이 기기에서 안 불러옴(null) = (가)', null, '비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.'],
+    ['불러왔지만 이 기간 없음(none) = (나)', { kind: 'none' }, '이 기간은 아직 불러오지 않았어요', '[이 기간 불러오기]를 누르면 보여요.'],
+  ])('AC-9104.3·AC-9104.2: %s이면 상자에 그 글과 [이 기간 불러오기]가 있고 누르면 onLoad를 한 번 부른다', (_name, v, title, text) => {
+    const onLoad = vi.fn()
+    const { container } = withLoad({ onLoad, busy: false, loading: false }, v)
+    const box = boxOf(container)
+    expect([...box.querySelectorAll('p')].map((p) => p.textContent)).toEqual([title, text])
+    fireEvent.click(within(box).getByRole('button', { name: '이 기간 불러오기' }))
+    expect(onLoad).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('AC-9104.3: 처방 줄이 0개인 답(접수는 불러옴)은 상자가 아니고 지금 한 줄이며 단추가 없다', () => {
+    const { container } = withLoad({ onLoad: vi.fn(), busy: false, loading: false }, view(0))
+    expect(container.querySelector('[data-bit-empty]')).toBeNull()
+    expect(screen.getByText('자료 없음').parentElement!.textContent).toBe('자료 없음 · 이 기간에 불러온 진료 줄이 없어요.')
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('AC-9104.3: 답이 있으면(저장 합계로 그린 답 포함) 상자 없이 지금 표다', () => {
+    const { container } = withLoad({ onLoad: vi.fn(), busy: false, loading: false }, view(3))
+    expect(container.querySelector('[data-bit-empty]')).toBeNull()
+    expect(screen.getByRole('table', { name: '처방별 신환·재진 (명)' })).toBeTruthy()
+  })
+
+  it('AC-9104.3: 처방 카드(옆 글 있음) 안이면 패널 맨 위 설명 한 줄 다음에 상자다(제목·옆 글 아래 자리)', () => {
+    render(
+      <StatsCard title="처방" desc="가짜 카드 설명">
+        <RxSection tabs={[{ name: '처방별 신환·재진', panel: <RxSplitSection view={null} hospitalName={HOSPITAL} saved /> }]} />
+      </StatsCard>,
+    )
+    const panel = screen.getByRole('tabpanel')
+    expect(panel.firstElementChild!.textContent).toBe('처방마다 서로 다른 환자 수')
+    expect(panel.firstElementChild!.nextElementSibling!.hasAttribute('data-bit-empty')).toBe(true)
   })
 })
 
