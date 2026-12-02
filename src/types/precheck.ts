@@ -395,8 +395,15 @@ export type DrugHoleAsk = { drug: string; use: DrugHoleUse; procs: { key: string
 export type LearnDraftMessage =
   | { type: 'learnDraft'; visitKey: string; ok: true; diffs: LearnDraftLine[]; codes: string[]; withCodes: string[]; regions: string[]; doctors: { code: string; name: string | null }[]; forbidden: string[]; words: SlotWords }
   | { type: 'learnDraft'; visitKey: string; ok: false }
-/** 처음 학습 종류 하나(AC-9305.1). key = 시술 코드 묶음 + '|' + 부위 키(120자까지), example은 예시 진료(차트 줄·처방·지금 메모, 환자 글자가 있다) */
-export type FirstLearnKind = { key: string; name: string; count: number; done: boolean; example: { visitKey: string; chart: string[]; rx: { code: string; name: string; qty: number | null }[]; memo: string } }
+/** 처음 학습 종류의 비트 메모 모양 하나(first-learn-bit AC-9921.4). text는 보일 진료의 비트 메모 글(환자 글자가 있다), here = 예시 진료인가, same = 그 진료 비교가 '같음'인가 */
+export type FirstLearnShape = { visitKey: string; text: string; count: number; here: boolean; same: boolean }
+/** 처음 학습 종류의 비트 메모(AC-9921.5): 많이 쓴 모양 3개까지 · 그 밖 모양 진료 수 · 비트 메모 없음 · 이 앱이 넣은 메모 */
+export type FirstLearnBit = { shapes: FirstLearnShape[]; other: number; none: number; ours: number }
+/**
+ * 처음 학습 종류 하나(AC-9305.1). key = 시술 코드 묶음 + '|' + 부위 키(120자까지), example은 예시 진료(차트 줄·처방·지금 메모, 환자 글자가 있다).
+ * bit은 그 종류 진료의 비트 메모 모양(first-learn-bit AC-9921.5). 새 Worker는 늘 싣고, 옛 답이면 칸이 없다
+ */
+export type FirstLearnKind = { key: string; name: string; count: number; done: boolean; example: { visitKey: string; chart: string[]; rx: { code: string; name: string; qty: number | null }[]; memo: string }; bit?: FirstLearnBit }
 /** 입력을 시작하는 단추: [비트에 입력]·[빼고 N명 입력] · '지난번 건너뜀'의 [다시 하기] · 결과의 [다시 하기] · [이어서 하기] · [이어서 입력] · [직접 확인했어요] */
 export type InputWhat = 'selection' | 'held' | 'retry' | 'resume' | 'continueStuck' | 'byHand'
 /** 결과 한 줄. 자료에 없는 진료는 name·chart가 null이다(자리 채움 값을 보이지 않는다, AC-018.15·AC-018.16). retry는 [다시 하기]에 드는 사람 */

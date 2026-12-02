@@ -15,7 +15,7 @@ import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineVi
 import { ClaimError, SetupLink } from '../ClaimError'
 import { runInputExcel, whileWorking, type ClaimChannel, type ClaimStream, type MemoViewAnswer } from '../claimLoad'
 import { BitMemoCard } from '../rows/BitMemoCard'
-import { FirstLearn } from '../rows/FirstLearn'
+import { FirstLearn, type FirstUseBand } from '../rows/FirstLearn'
 import { LearnDialog, styleQuestion } from '../rows/LearnDialog'
 import { MemoDetail } from '../rows/MemoDetail'
 import { MemoList, type Show } from '../rows/MemoList'
@@ -278,6 +278,18 @@ function LearnBandView({
   )
 }
 
+/**
+ * 처음 학습 [이걸로]로 학습한 진료의 띠(first-learn-bit AC-9923.3): 학습 띠가 그 진료 것이고 저장 중·학습함·덧붙임만·저장 못 함일 때만 넘긴다.
+ * 2판(AC-9922.7): 끈 학습 이름(잇달아 고침·되돌림)·모양 고침 물음도 싣는다(없으면 빈 배열). 그 밖(후보·꺼짐·이번만 등)이나 다른 진료의 띠는 넘기지 않는다
+ */
+function firstUseOf(band: LearnBand | null, visitKey: string | null): FirstUseBand | null {
+  if (!band || visitKey === null || band.visitKey !== visitKey || !('styles' in band)) return null
+  const note = { personal: band.personal, valueOnly: band.valueOnly, off: band.off ?? [], reverted: band.reverted ?? [], styles: band.styles ?? [] }
+  if (band.phase === 'failed') return { phase: 'failed', code: band.code, ...note }
+  if (band.phase === 'saving' || band.phase === 'learned' || band.phase === 'note') return { phase: band.phase, ...note }
+  return null
+}
+
 /** '약 앞으로도' 물음(claim-memo-tune AC-9413.2·AC-9413.3, notes 글 그대로): 시술이 여럿이면 이름을 ' · '로 */
 function drugQuestion({ ask }: DrugBand): string {
   const names = ask.procs.map((proc) => proc.name).join(' · ')
@@ -422,6 +434,8 @@ function Panel(props: MemoPanelProps) {
   const [confirmedKinds, setConfirmedKinds] = useState<ReadonlySet<string>>(() => new Set())
   /** [고치기]로 연 종류와 그 예시 진료(AC-9305.2): 그 진료의 고친 글을 보냈으면 sent, 그 저장이 되면(memoSave 성공) 확인함으로 적는다 */
   const fixingKind = useRef<{ key: string; visitKey: string; sent: boolean } | null>(null)
+  /** 처음 학습 [이걸로]로 비트 메모를 보낸 진료(first-learn-bit AC-9923.3): 그 진료의 학습 띠만 처음 학습 칸에 넘긴다 */
+  const usedVisit = useRef<string | null>(null)
   /** 빈칸 단추로 채운 진료(claim-memo-tune AC-9412.3·AC-9404.6): 그 고친 글은 editMemo via 'hole'로 보낸다(학습 셈 없음) */
   const viaHole = useRef(new Set<string>())
   const { askFirst, confirmKinds } = learned
@@ -433,11 +447,20 @@ function Panel(props: MemoPanelProps) {
     },
     [confirmKinds],
   )
-  /** [처음 학습](AC-9305.1): Worker에 종류를 묻고 처음 학습 칸을 연다 */
+  /** [처음 학습](AC-9305.1): Worker에 종류를 묻고 처음 학습 칸을 연다. 다시 열면 지난 [이걸로] 결과 띠는 넘기지 않는다(first-learn-bit AC-9923.6) */
   const openFirstLearn = useCallback(() => {
+    usedVisit.current = null
     askFirst()
     setFirstOpen(true)
   }, [askFirst])
+  // 처음 학습 칸이 열린 채 병원 문구(학습)가 바뀌면 종류를 다시 묻는다(first-learn-bit AC-9923.7): 모양의 same·보이는 글이 새 학습에 맞게.
+  // 앞 문구를 쥐고 바뀌었을 때만 부른다(여는 때의 묻기와 겹치지 않게). 닫혀 있는 동안 바뀐 것은 쥐기만 한다. 확인·건너뛴 종류는 칸이 쥐고 있어 그대로다
+  const askedPhrases = useRef(phrases)
+  useEffect(() => {
+    if (askedPhrases.current === phrases) return
+    askedPhrases.current = phrases
+    if (firstOpen) askFirst()
+  }, [phrases, firstOpen, askFirst])
   // 한 달을 불러온 뒤 처음 학습을 다시 연다(AC-9305.4)
   const firstAsked = useRef(false)
   useEffect(() => {
@@ -1056,10 +1079,33 @@ function Panel(props: MemoPanelProps) {
                 setEditing(kind.example.visitKey)
               }}
               onStop={() => {
+                // [그만]: 칸을 닫고 [이걸로] 결과 띠도 넘기지 않는다(first-learn-bit AC-9923.6)
+                usedVisit.current = null
                 setFirstOpen(false)
                 learned.closeFirst()
               }}
               onLoadMonth={() => onLoadMonth?.()}
+              onUse={(kind, shape) => {
+                // [이걸로](first-learn-bit AC-9923.1·AC-9923.2): 지금 메모와 같은 모양이면 [맞아요]와 같다(보낼 글이 없다).
+                // 아니면 그 진료의 메모를 비트 메모로 [고치기] 한 것과 같은 바로 학습(via first, AC-9403.7)이다. 칸은 닫지 않고,
+                // 그 저장이 되면(memoSave 성공) 위 onSave가 이 종류를 확인함으로 적는다. 비트 메모 글은 Worker로만 간다(AC-9923.4)
+                if (shape.same) {
+                  confirmKind(kind.key)
+                  return
+                }
+                if (locked) return
+                fixingKind.current = { key: kind.key, visitKey: shape.visitKey, sent: true }
+                usedVisit.current = shape.visitKey
+                channel.tell({ type: 'editMemo', visitKey: shape.visitKey, text: shape.text, via: 'first' })
+                void refreshRef.current()
+              }}
+              used={firstUseOf(learned.band, usedVisit.current)}
+              onRetry={() => void learned.retry()}
+              // 물음 단추는 메모 칸 학습 띠의 그 단추와 같다(first-learn-bit AC-9923.3). 입력 중이면 [이걸로]를 막는다(AC-9923.5)
+              onStyleAll={(index) => void learned.styleAll(index)}
+              onStyleLine={(index) => learned.styleLine(index)}
+              onStyleSkip={(index) => learned.styleSkip(index)}
+              locked={locked}
             />
           )}
           {/* 두 칸(AC-3101.1): lg(64rem) 이상 나란히(왼쪽 272px, claim-memo-fit AC-4802.1)이고 잰 높이(없으면 class의 예전 높이), 좁으면 위아래(목록 화면 높이 40%까지). 각자 스크롤된다 */}
