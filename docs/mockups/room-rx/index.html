@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 탭 — 원장님별 진료 (시안 3)</title>
+<title>통계 탭 — 원장님별 진료 (시안 4)</title>
 <!--
   specs/room-rx 화면 시안 2판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
   1판(2026-12-02 "좋아") 뒤 사용자: 진료실 대신 진료의별로 · "다 비교할수 있게, 어느부분에서 어떤처방에서 어떻게차이나는지 세부적으로" · "총투여량도" · "막대 그래프 차트로 비교할수있게".
@@ -124,8 +124,8 @@ button, select { font: inherit; color: inherit; }
 <body>
 <div class="page">
   <header class="wrap head">
-    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 3</span></h1>
-    <p>원장님이 여럿인 병원에서 원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U(방문 기준·주사 기준: 다시 온 간격, 1회·2회·3회 환자)</b>, <b>묶음·처방 코드별 비교(총투여량 포함)</b>를 막대 그래프로 견줘 봐요. '진료 운영' 칸의 '원장님별' 다음에 붙어요(점선). 비트 PC에서 [비트에서 불러오기]를 한 화면에서만 보여요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
+    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 4</span></h1>
+    <p>원장님이 여럿인 병원에서 원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U(방문 기준·주사 기준: 다시 온 간격, 1회·2회·3회 환자)</b>, <b>묶음·처방 코드별 비교</b>, <b>직접 고른 처방의 총투여량</b>를 막대 그래프로 견줘 봐요. '진료 운영' 칸의 '원장님별' 다음에 붙어요(점선). 비트 PC에서 [비트에서 불러오기]를 한 화면에서만 보여요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
     <div class="bar">
       상태
       <span class="seg" role="group" aria-label="상태">
@@ -148,7 +148,7 @@ button, select { font: inherit; color: inherit; }
     <section class="sec new" aria-labelledby="rr-h">
       <div class="sh">
         <h3 id="rr-h">원장님별 진료</h3>
-        <span class="desc">원장님마다 함께 받은 치료 · F/U · 처방 비교</span>
+        <span class="desc">원장님마다 함께 받은 치료 · F/U · 처방 비교 · 총투여량</span>
         <span class="act"><a class="tbtn" id="edit" href="#rx">묶음 고치기</a></span>
       </div>
       <div id="body"></div>
@@ -276,7 +276,6 @@ function fuPart() {
 }
 
 function cmpPart() {
-  const nodose = st === 'nodose';
   const groups = CMP.map((g) => ({ ...g, vals: DOCS.map((d) => ({ a: g.n[d], b: VISITS[d] })) })).map((g) => ({ ...g, diff: diffOf(g.vals) }))
     .sort((a, b) => (b.diff ?? -1) - (a.diff ?? -1));
   const max = Math.max(...groups.flatMap((g) => g.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
@@ -286,7 +285,7 @@ function cmpPart() {
   const codeRows = (g) => {
     const cmax = Math.max(...g.codes.flatMap((c) => DOCS.map((d) => pctNum(c.n[d], VISITS[d]) ?? 0)));
     return `<div class="codes">${g.codes.map((c) => {
-      const vals = DOCS.map((d) => ({ a: c.n[d], b: VISITS[d], extra: ` · 총투여량 ${nodose ? '–' : num(c.q[d])}` }));
+      const vals = DOCS.map((d) => ({ a: c.n[d], b: VISITS[d] }));
       return `<div class="grow"><span class="lb">${c.c}<small>${c.name}</small></span>${bars(vals, cmax)}${diffCell(diffOf(vals))}</div>`;
     }).join('')}</div>`;
   };
@@ -299,7 +298,44 @@ function cmpPart() {
       const isOpen = open.cmp.has(g.g);
       return `<div class="grow${isOpen ? ' open' : ''}"><button type="button" class="lb" data-cmp="${g.g}" aria-expanded="${isOpen}">${chev}<span>${g.g}<small>처방 ${g.codes.length}개</small></span></button>${bars(g.vals, max)}${diffCell(g.diff)}${isOpen ? codeRows(g) : ''}</div>`;
     }).join('')}</div>
-    <p class="note">진료 건 = 그 원장님이 본 환자·날이에요. 묶음 줄을 누르면 그 안 처방 코드별로 펼쳐져요. 총투여량(투여량 × 일수)은 처방마다 단위가 달라 코드 줄에만 보여요.${nodose ? ' <b>도우미를 올리면 총투여량도 보여요.</b>' : ''}</p>
+    <p class="note">진료 건 = 그 원장님이 본 환자·날이에요. 묶음 줄을 누르면 그 안 처방 코드별로 펼쳐져요.</p>
+  </div>`;
+}
+
+// 총투여량: 고른 처방(병원마다 저장). 모든 코드의 원장님별 건수·양(지어낸 예)
+const CATALOG = [
+  { c: 'INJA', name: '주사약 A', n: { '김원장': 300, '이원장': 150 }, q: { '김원장': 600, '이원장': 450 } },
+  { c: 'INJB', name: '주사약 B', n: { '김원장': 112, '이원장': 118 }, q: { '김원장': 112, '이원장': 236 } },
+  { c: 'IVF1', name: '수액 A', n: { '김원장': 60, '이원장': 100 }, q: { '김원장': 60, '이원장': 100 } },
+  { c: 'IVF2', name: '수액 B', n: { '김원장': 25, '이원장': 60 }, q: { '김원장': 25, '이원장': 60 } },
+  { c: 'A15', name: '주사약 C', n: { '김원장': 40, '이원장': 22 }, q: { '김원장': 8, '이원장': 4.4 } },
+  { c: 'MT20', name: '도수치료 20분', n: { '김원장': 180, '이원장': 90 }, q: { '김원장': 180, '이원장': 90 } },
+];
+let picks = ['INJA', 'INJB', 'IVF1'];
+let find = '';
+const qty = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
+function dosePart() {
+  const nodose = st === 'nodose';
+  const chosen = picks.map((c) => CATALOG.find((x) => x.c === c)).filter(Boolean);
+  const hits = find === '' ? [] : CATALOG.filter((x) => !picks.includes(x.c) && (x.c.toLowerCase().includes(find.toLowerCase()) || x.name.includes(find))).slice(0, 6);
+  const rows = chosen.map((x) => {
+    const max = Math.max(...DOCS.map((d) => x.q[d]));
+    return `<div class="grow"><span class="lb">${x.c}<small>${x.name}</small></span><div class="bars">${DOCS.map((d, i) => {
+      const w = max === 0 ? 0 : Math.round((x.q[d] / max) * 10000) / 100;
+      const per = x.n[d] === 0 ? '–' : qty(Math.floor((x.q[d] * 100) / x.n[d]) / 100);
+      return `<div class="b"><span class="track"><span class="fill" style="width:${w}%;background:${COLORS[i]}"></span></span><span class="v"><b>${qty(x.q[d])}</b> · ${num(x.n[d])}건 · 1건당 ${per}</span></div>`;
+    }).join('')}</div><span class="diff"><button type="button" class="tbtn" data-unpick="${x.c}" aria-label="${x.c} 빼기">빼기</button></span></div>`;
+  }).join('');
+  return `<div class="part">
+    <div class="ph"><h4>총투여량<span class="sub">고른 처방 · 투여량 × 일수의 합</span></h4></div>
+    <div class="ctl" style="margin-top:8px">
+      <label>총투여량 볼 처방 찾기 <input id="find" value="${find}" placeholder="코드나 이름" style="height:30px;width:220px;padding:0 10px;border:1px solid var(--line-strong);border-radius:4px;font-size:13px;color:var(--ink)"></label>
+      ${hits.map((x) => `<button type="button" class="tbtn" data-pick="${x.c}">+ ${x.c} ${x.name}</button>`).join('')}
+    </div>
+    ${chosen.length === 0 ? '<p class="empty">총투여량을 볼 처방을 찾아 더해 주세요.</p>' : nodose
+      ? '<p class="empty"><b>도우미를 올리면 총투여량이 보여요</b></p><p class="note">지금 도우미는 처방 양을 보내지 않아요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>'
+      : `${legend()}<div class="gbars">${rows}</div>`}
+    <p class="note">고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. 처방마다 단위가 달라 처방끼리는 더하지 않고, 막대는 처방마다 가장 큰 원장님을 끝으로 그려요.</p>
   </div>`;
 }
 
@@ -311,11 +347,14 @@ function render() {
   if (st === 'update') return note('도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.');
   if (st === 'oneroom') { body.innerHTML = `<p class="empty">원장님이 한 분이라 나누어 볼 것이 없어요.</p>`; return; }
   if (st === 'nogroup') return note('처방 묶음이 없어요', "'묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요.");
-  body.innerHTML = mixPart() + fuPart() + cmpPart() +
+  body.innerHTML = mixPart() + fuPart() + cmpPart() + dosePart() +
     `<p class="note" style="margin-top:16px">원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요.</p>`;
   document.getElementById('base').addEventListener('change', (e) => { base = e.target.value; render(); });
   body.querySelectorAll('[data-fu]').forEach((b) => b.addEventListener('click', () => { fu = b.dataset.fu; render(); }));
   body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { open[b.dataset.open] = !open[b.dataset.open]; render(); }));
+  const fi = document.getElementById('find'); if (fi) fi.addEventListener('input', (e) => { find = e.target.value; render(); const n = document.getElementById('find'); n.focus(); n.setSelectionRange(find.length, find.length); });
+  body.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { picks = [...picks, b.dataset.pick]; find = ''; render(); }));
+  body.querySelectorAll('[data-unpick]').forEach((b) => b.addEventListener('click', () => { picks = picks.filter((c) => c !== b.dataset.unpick); render(); }));
   body.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', () => { const g = b.dataset.cmp; open.cmp.has(g) ? open.cmp.delete(g) : open.cmp.add(g); render(); }));
 }
 
