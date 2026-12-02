@@ -14,8 +14,9 @@ export function planLoad(today, range, span): LoadPlan {
   return span === 'view' && isPastView(today, range, normal) ? pastPlan(today, range) : normal
 }
 
-// AC-8901.1: 조각 둘 이상 · current.to 달 말일 < 오늘 · (가) current.to < parts[0].save.from 또는 (나) keepAt read가 지금 보는 범위를 못 담음
-function isPastView(today, range, normal): boolean
+// AC-8901.1: 조각 둘 이상 · current.to 달 말일 < 오늘 · (가) current.to < parts[0].save.from
+//            또는 (나) normal keepAt read가 지금 보는 범위를 못 담고 past keepAt read는 담음
+function isPastView(today, range, normal, past): boolean
 
 function pastPlan(today, range): LoadPlan {
   const whole = { from: range.load.from, to: lastOf(monthOf(range.current.to)) }
@@ -27,7 +28,8 @@ function pastPlan(today, range): LoadPlan {
 // pastParts: whole 끝 달부터 21달씩 새것부터. read 첫날 = 가장 옛 조각이면 save 첫날, 아니면 save 첫날 − NEIGHBOR_DAYS(31)
 ```
 - read 끝 = save 끝 달 + 석 달 말일: `partSave`의 `watched`(그 달 + 석 달 말일 ≤ read 끝)가 save 안의 모든 달에 맞아 dropoff가 남는다. 30일 창(after30·once)도 다 담는다
-- `splitParts`·`keepIndex`·`partSave`·`loadHint`·`timeText`·`stoppedText`·`progressText`·`doneText`는 바뀌지 않는다(whole·parts를 그대로 쓴다)
+- `loadHint`: 조각 둘 이상의 글 `의 환자·처방·매출을 2년씩 ${n}번에 나눠 읽어요.`에서 `plan.past`면 `2년씩 `을 뺀다(사용자 "시안 없이 진행")
+- `splitParts`·`keepIndex`·`partSave`·`timeText`·`stoppedText`·`progressText`·`doneText`는 바뀌지 않는다(whole·parts를 그대로 쓴다)
 
 ## 2. `src/components/stats/StatsScreen.tsx`
 - `readParts`: `if (i === 0 && !plan.past) setReport(...)` — 지난 기간 계획은 보고 문장을 건드리지 않는다
@@ -37,7 +39,7 @@ function pastPlan(today, range): LoadPlan {
 
 ## 3. 결정과 맞바꿈
 - **(가) 오래된 기간**: 지금 계획에서도 그 기간의 모든 달은 옛 조각이라 after30이 null이다 → 좁혀도 잃는 after30이 없다. dropoff는 read 끝을 석 달 뒤로 두어 지금 계획보다 더 남는다(지금 계획은 조각 경계 앞 두 달을 잃는다)
-- **(나) 걸친 기간**: 지금 계획은 어느 조각도 그 기간을 다 담지 못해 비트 전용 칸(원장님별·환자 구성·시간대·원장님별 진료)이 다 읽어도 안 보인다. 좁히면 보인다. 대신 그 기간 가운데 가장 새 조각 첫날 뒤 달의 after30이 null로 저장된다(지금 계획이면 숫자). 그 달들은 최근 24달이라 자동 올리기를 켠 의원은 자동으로, 아니면 '최근 2년' 불러오기로 다시 숫자가 된다 → 사용자에게 알린다
+- **(나) 걸친 기간**: 지금 계획은 어느 조각도 그 기간을 다 담지 못해 비트 전용 칸(원장님별·환자 구성·시간대·원장님별 진료)이 다 읽어도 안 보인다. 좁혀서 지난 기간 계획의 keepAt 조각이 그 기간을 다 담을 때만 바꾼다(그러면 보인다). 대신 그 기간 가운데 가장 새 조각 첫날 뒤 달의 after30이 null로 저장된다(지금 계획이면 숫자). 자동 올리기는 after30을 보지 않아 다시 채우지 않는다(`lib/autoUpload/plan.ts` todoMonths). '최근 2년'(또는 그 달을 지금 계획으로 읽는 기간) 불러오기로만 다시 숫자가 된다 → 사용자에게 알린다. 담지 못하는 긴 직접 날짜는 지금 계획 그대로다
 - **21달 조각**: 24달이면 read가 31 + 731 + 92 = 854일로 800일을 넘는다
 - **끝난 상자 없음**: 지난 기간 계획의 끝난 상자 글('…부터 어느 달·해든 볼 수 있어요')이 사실과 달라지고 새 글을 만들지 않으려고, 조각 하나일 때처럼 그리지 않는다
 - **보고 문장**: 보고 숫자는 read 끝날 기준이라 지난 기간 읽기에서는 쓰지 않는다
@@ -50,4 +52,4 @@ function pastPlan(today, range): LoadPlan {
 - 없음
 
 ## 6. 기본값
-- 새 화면 글은 AC-8902.3 한 줄(지금 글에서 '과 보고 문장'을 뺀 것)뿐이다. 사용자 "시안 없이 진행"(2026-12-02)
+- 새 화면 글은 둘이다. AC-8902.3 한 줄(지금 글에서 '과 보고 문장'을 뺀 것)과 AC-8901.6 나눠 읽는 지난 기간 안내 줄(지금 글에서 '2년씩 '을 뺀 것). 둘 다 사용자 "시안 없이 진행"(2026-12-02)
