@@ -10,6 +10,7 @@ import {
   type RxSplitDayTotals,
   type RxSplitTotals,
 } from '@/lib/analytics/rxVisitSplit'
+import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
 import { patientMix } from '@/lib/analytics/patientMix'
@@ -28,6 +29,8 @@ import type { ConsumptionRow } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
 import type {
   BitSectionsView,
+  DoctorLines,
+  DoseLine,
   DropoffLine,
   MonthValue,
   RxSplitLine,
@@ -47,6 +50,7 @@ import {
   isRecord,
   parseStatsRows,
   toConsumptionRows,
+  toDoseLines,
   toFirstVisits,
   toPatientDays,
   toPatientPays,
@@ -77,8 +81,10 @@ export type StatsMemory = {
 // first = 환자 → 첫 내원일(v5면 가장 이른 신환 날, v2면 비어 있다).
 // patientDays·consumption = 통계 '예약·전환' Block 전환(spec sunap-ilji AC-4906.3)이 세는 접수 줄(환자·날)과 진료 줄. aggregate에 넣은 것과 같은 배열이다.
 // groups = 이 load가 실은 묶음 정의(열쇠·코드만). 몇 번까지 받나(stats-insights AC-6103.1)가 메모리 전체를 이것으로 센다.
-// pays = 도우미 0.11.0의 v5 답의 환자·날 금액(stats-insights AC-6106.2, 금액 줄이 없는 답이면 null). 신환 1명당 매출(그 달 신환, bit-total AC-6911.1)만 쓰고
-// Worker 밖으로 나가지 않는다
+// pays = 도우미 0.11.0의 v5 답·v6 답의 환자·날 금액(stats-insights AC-6106.2, 금액 줄이 없는 답이면 null). 신환 1명당 매출(그 달 신환, bit-total AC-6911.1)만 쓰고
+// Worker 밖으로 나가지 않는다.
+// doses = 도우미 0.17.0의 v6 답의 환자·날·코드 양(room-rx AC-9903.1, 환자 번호·YYYY-MM-DD, v2~v5 답이면 null). 원장님별 진료(doctorRx)의 총투여량만 쓰고
+// Worker 밖으로 나가지 않는다. 진료 줄과 같은 BitMemory에 있어 같은 때 남고 같은 때 바뀐다(keep 규칙 그대로)
 export type BitMemory = {
   v: StatsRowsData['v']
   range: DateRange
@@ -88,9 +94,13 @@ export type BitMemory = {
   consumption: readonly ConsumptionRow[]
   groups: readonly RxGroupDef[]
   pays: readonly ValuePay[] | null
+  doses: readonly DoseLine[] | null
 }
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
+
+// 묻기에 만든 줄이 없을 때(room-rx AC-9903.2). doctorRx는 줄을 바꾸지 않는다
+const NO_LINES: DoctorLines = { fresh: [], dose: [] }
 
 // 몇 번까지 받나는 고른 기간과 상관없어 메모리(BitMemory)마다 한 번만 센다. 다음 load가 메모리를 바꾸면 새로 센다
 const dropoffs = new WeakMap<BitMemory, DropoffLine[]>()
@@ -167,8 +177,8 @@ export function loadJob(
     days: days === null ? null : fillGroupCounts(days, groups.map((group) => group.id)),
     report: data.report,
   }
-  // v5 답이면 날 합계의 신환은 도우미 날 숫자(VisitDaysSql) 대신 그날 신환 날인 접수 줄 수다(AC-6202.4). v2~v4는 도우미 숫자 그대로
-  const newOn = data.v === 5 ? newLinesByDay(patientDays) : null
+  // v5·v6 답이면 날 합계의 신환은 도우미 날 숫자(VisitDaysSql) 대신 그날 신환 날인 접수 줄 수다(AC-6202.4). v2~v4는 도우미 숫자 그대로
+  const newOn = data.v >= 5 ? newLinesByDay(patientDays) : null
   const memory: StatsMemory = {
     range: { from, to },
     rows: toVisitRows(data, ids),
@@ -190,6 +200,7 @@ export function loadJob(
     consumption,
     groups,
     pays: toPatientPays(data, ids),
+    doses: toDoseLines(data, ids),
   }
   // v3 답이면 달 줄마다 같은 달의 세 칸 합계를 싣는다(묶음 이름과 수만, spec stats-bit-ai AC-2901.1). 달 줄이 없으면(incomplete) null.
   // v2 답이면 열쇠를 두지 않는다(AC-2901.6) — 화면 값이 지금과 글자 그대로 같다
@@ -274,10 +285,12 @@ export function splitJob(memory: StatsMemory | null, { from, to }: { from: strin
 // 첫 내원일은 세 칸과 같은 first(toFirstVisits)라 v5 답이면 신환 날을 따른다(spec new-mark). 묶음이 없으면 열쇠가 없다.
 // 답에 금액 줄(도우미 0.11.0의 v5 pays)이 있었으면 신환 1명당 매출을 달마다(values) 싣는다(bit-total AC-6911.3): 고른 기간과 상관없이 불러온 범위 전체,
 // 대상은 그 달 신환 표시가 있는 환자, 묶음은 dropoff와 같고 묶음이 없어도 센다(받은 치료는 모두 진료만). 금액 줄이 없으면 열쇠가 없다.
-// 같은 때 묻기의 고른 기간(from~to) 그대로 센 신환 1명당 매출(period)도 싣는다(pv-month AC-7201.2, 통계 탭 '신환 1명당'이 쓴다)
+// 같은 때 묻기의 고른 기간(from~to) 그대로 센 신환 1명당 매출(period)도 싣는다(pv-month AC-7201.2, 통계 탭 '신환 1명당'이 쓴다).
+// 불러올 때 묶음을 실었으면 원장님별 진료(doctorRx)도 싣는다(room-rx AC-9903.3): 고른 기간, 끝 날 = 불러온 끝, 메모리의 진료 줄·접수 줄·접수 날·원장님·묶음·양
+// (v6 답만, 아니면 null)과 묻기에 실린 만든 줄(없거나 null이면 빈 줄). 묶음이 없으면 열쇠가 없다. 결과에는 원장님 이름·묶음 열쇠·처방 코드·달·숫자만 있다
 export function sectionsJob(
   bit: BitMemory | null,
-  request: { from: string; to: string; previous?: DateRange | null; sunap?: StatsSunapGroups },
+  request: { from: string; to: string; previous?: DateRange | null; sunap?: StatsSunapGroups; lines?: DoctorLines | null },
 ): BitSectionsView {
   const { from, to } = request
   if (bit === null || !isInside(bit.range, { from, to })) return { kind: 'none' }
@@ -299,7 +312,21 @@ export function sectionsJob(
     hours: visitHours(extra.visits, from, to),
     doctors: doctorStats({ from, to, visits: extra.visits, first, doctors: extra.doctors, doctorDays: extra.doctorDays }),
   }
-  if (bit.groups.length > 0) view.dropoff = dropoffOf(bit)
+  if (bit.groups.length > 0) {
+    view.dropoff = dropoffOf(bit)
+    view.doctorRx = doctorRx({
+      from,
+      to,
+      end: bit.range.to,
+      rows: bit.consumption,
+      visits: extra.visits,
+      days: bit.patientDays,
+      doctors: extra.doctors,
+      groups: bit.groups,
+      doses: bit.doses,
+      lines: request.lines ?? NO_LINES,
+    })
+  }
   if (bit.pays !== null) {
     view.values = valuesOf(bit, bit.pays)
     // 고른 기간 그대로(pv-month AC-7201.2): 기간마다 새로 센다(메모리 한 번 훑기)

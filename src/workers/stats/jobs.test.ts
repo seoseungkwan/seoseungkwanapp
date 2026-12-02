@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { Totals } from '@/types/analysis'
+import { doctorRx } from '@/lib/analytics/doctorRx'
 import type {
   BitSectionsView,
+  DoctorLines,
   RxSplitView,
   StatsLoaded,
   StatsLoadRequest,
@@ -14,7 +16,7 @@ import type {
 } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
 import { requestLoad, requestSections, type WorkerLike } from '../statsClient'
-import { createStatsHost, loadJob, sectionsJob, splitJob } from './jobs'
+import { createStatsHost, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
 
 const TODAY = '2026-11-01'
 const YESTERDAY = '2026-10-31'
@@ -2482,5 +2484,235 @@ describe('AC-8018.5 새 열쇠에는 차트번호·생년월일·주소·접수 
       expect(valuesIn(added).every((value) => value === TODAY || value === SUM_HEAT.id || value === SUM_BLOOD.id)).toBe(true)
       for (const day of view.days ?? []) expect(Object.values(day.sunap!).every((value) => Number.isSafeInteger(value))).toBe(true)
     }
+  })
+})
+
+// ── 원장님별 진료(room-rx REQ-9903): 도우미 0.17.0의 v6 답 = v5 답 + pays + 맨 끝 doses[[차트번호, 진료일, 처방 코드, 양]] ──
+// 위 V3_EXTRA 접수 줄: 김가상(D9001) = 1번 9/1·3번 9/2·5번 9/3·1번 10/5, 이가상(D9002) = 2번 9/1·4번 9/2·6번 11/1.
+// 양: 1번 9/1 MM042 1.5 · 3번 9/2 B4001 2 · 1번 10/5 MM042 0.25 · 2번 9/1 MM042 3. 양·금액·묶음 열쇠·줄 이름은 모두 지어낸 값이다
+const RX_PAYS = [[CHARTS[0], '20260901', 35_000]]
+const RX_DOSES = [
+  [CHARTS[0], '20260901', 'MM042', 1.5],
+  [CHARTS[2], '20260902', 'B4001', 2],
+  [CHARTS[0], '20261005', 'MM042', 0.25],
+  [CHARTS[1], '20260901', 'MM042', 3],
+]
+const v6Json = (over: Record<string, unknown> = {}) => v5Json({ v: 6, pays: RX_PAYS, doses: RX_DOSES, ...over })
+const RX_HEAT = { id: 't00000000000000e1', codes: ['MM042'] }
+const RX_BLOOD = { id: 't00000000000000e2', codes: ['B4001'] }
+const RX_OPTS = { ...OPTS, groups: [RX_HEAT, RX_BLOOD] }
+const RX_LINES: DoctorLines = {
+  fresh: [{ name: '열치료 신환', codes: ['MM042'] }],
+  dose: [
+    { name: '열치료 양', codes: ['MM042'] },
+    { name: '혈액 양', codes: ['B4001'] },
+  ],
+}
+const NO_LINES: DoctorLines = { fresh: [], dose: [] }
+
+// 같은 메모리로 셈 함수를 바로 부른 값(AC-9903.3의 기대값)
+function directRx(bit: BitMemory, span: { from: string; to: string }, lines: DoctorLines) {
+  return doctorRx({
+    from: span.from,
+    to: span.to,
+    end: bit.range.to,
+    rows: bit.consumption,
+    visits: bit.extra!.visits,
+    days: bit.patientDays,
+    doctors: bit.extra!.doctors,
+    groups: bit.groups,
+    doses: bit.doses,
+    lines,
+  })
+}
+
+function rxIn(view: BitSectionsView) {
+  const rx = readyIn(view).doctorRx
+  if (rx?.kind !== 'ready') throw new Error('원장님별 진료가 없다')
+  return rx
+}
+
+describe('AC-9903.1 loadJob: v6 답의 양 줄은 Worker 메모리(BitMemory.doses)에만 환자 번호로 남는다', () => {
+  it('AC-9903.1: v6 답이면 bit.v = 6이고 doses는 진료 줄과 같은 환자 번호·YYYY-MM-DD·코드·양이다. 차트번호 글자가 없다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    expect(bit.v).toBe(6)
+    const [one, two, three] = bit.consumption.map((row) => row.patient)
+    expect(bit.doses).toEqual([
+      { p: one, d: '2026-09-01', code: 'MM042', qty: 1.5 },
+      { p: three, d: '2026-09-02', code: 'B4001', qty: 2 },
+      { p: one, d: '2026-10-05', code: 'MM042', qty: 0.25 },
+      { p: two, d: '2026-09-01', code: 'MM042', qty: 3 },
+    ])
+    const json = JSON.stringify(bit.doses)
+    for (const id of CHARTS) expect(json).not.toContain(id)
+  })
+
+  it('AC-9903.1: 화면에 가는 loaded 답은 pays 있는 v5 답과 같다(양 줄은 실리지 않는다)', () => {
+    const { view } = loadJob(v6Json(), RX_OPTS)
+    expect(view).toEqual(loadJob(v5Json({ pays: RX_PAYS }), RX_OPTS).view)
+    expect(keysIn(view)).not.toContain('doses')
+  })
+
+  it('AC-9903.1: v2~v5 답이면 doses = null이다', () => {
+    for (const text of [helperJson(), v3Json(), v4Json(), v5Json(), v5Json({ pays: RX_PAYS })]) {
+      expect(loadJob(text, RX_OPTS).bit.doses).toBeNull()
+    }
+  })
+
+  it('AC-9903.1: 양 줄은 진료 줄과 같은 때 남고 바뀐다(keep: false는 그대로, 실패한 불러오기도 그대로, 새 불러오기는 바꾼다)', async () => {
+    const { host, sent } = hostUnderTest()
+    const loadText = async (id: string, text: string, over: Partial<StatsLoadRequest> = {}) => {
+      bridgeMessages(id, text).forEach((m) => host.fromBridge(m))
+      await host.load(loadRequest(id, { groups: RX_OPTS.groups, ...over }))
+    }
+    const ask = (id: string) => host.sections({ ...sectionsRequest(id, WHOLE), lines: RX_LINES })
+    await loadText('s1', v6Json())
+    ask('b1')
+    await loadText('s2', v5Json({ pays: RX_PAYS }), { keep: false })
+    ask('b2')
+    await loadText('s3', v6Json({ doses: [[CHARTS[0], '20260901', 'MM042', -1]] }))
+    ask('b3')
+    await loadText('s4', v5Json({ pays: RX_PAYS }))
+    ask('b4')
+    expect(sent.map((m) => m.type)).toEqual(['loaded', 'sections-result', 'loaded', 'sections-result', 'failed', 'sections-result', 'loaded', 'sections-result'])
+    const views = sent.flatMap((m) => (m.type === 'sections-result' ? [m.view] : []))
+    expect(rxIn(views[0]!).hasDose).toBe(true)
+    expect(views[1]).toEqual(views[0])
+    expect(views[2]).toEqual(views[0])
+    expect(rxIn(views[3]!).hasDose).toBe(false)
+    expect(rxIn(views[3]!).dose.every((row) => row.q.sum.every((q) => q === null))).toBe(true)
+  })
+})
+
+describe('AC-9903.3 sectionsJob: 불러온 묶음이 있고 v3 이상 답이면 ready 보기에 doctorRx', () => {
+  it('AC-9903.3: doctorRx = 고른 기간·불러온 끝 날·메모리의 진료 줄·접수 줄·접수 날·원장님 이름·묶음·양·물은 줄로 센 doctorRx 결과다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    for (const span of [WHOLE, OCTOBER_ON, SEPTEMBER, { from: '2026-09-02', to: '2026-09-02' }]) {
+      expect(readyIn(sectionsJob(bit, { ...span, lines: RX_LINES })).doctorRx).toEqual(directRx(bit, span, RX_LINES))
+    }
+    // 손으로 센 값: 김가상 4건 · 이가상 3건. 열치료 양 = 김가상 1.5 + 0.25, 이가상 3 · 혈액 양 = 김가상 2
+    const rx = rxIn(sectionsJob(bit, { ...WHOLE, lines: RX_LINES }))
+    expect(rx.doctors).toEqual(['김가상', '이가상'])
+    expect(rx.hasDose).toBe(true)
+    expect(rx.dose.map((row) => [row.line, row.n.sum, row.q.sum])).toEqual([
+      [0, [3, 3], [1.75, 3]],
+      [1, [1, 0], [2, 0]],
+    ])
+    expect(rx.fresh.map((row) => row.line)).toEqual([null, 0])
+    expect(rx.bases.map((base) => base.key)).toEqual([RX_HEAT.id, RX_BLOOD.id])
+  })
+
+  it('AC-9903.3: v3·v4·v5 답(양 없음)도 묶음이 있으면 doctorRx가 있고 양은 없다(hasDose false)', () => {
+    for (const text of [v3Json(), v4Json(), v5Json(), v5Json({ pays: RX_PAYS })]) {
+      const { bit } = loadJob(text, RX_OPTS)
+      const view = readyIn(sectionsJob(bit, { ...WHOLE, lines: RX_LINES }))
+      expect(view.doctorRx).toEqual(directRx(bit, WHOLE, RX_LINES))
+      expect(rxIn(view).hasDose).toBe(false)
+    }
+  })
+
+  it('AC-9903.3: 줄을 주지 않거나 null이면 빈 줄로 센다(신환 줄은 모든 신환 하나, 총투여량 줄 없음)', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const expected = directRx(bit, WHOLE, NO_LINES)
+    expect(readyIn(sectionsJob(bit, WHOLE)).doctorRx).toEqual(expected)
+    expect(readyIn(sectionsJob(bit, { ...WHOLE, lines: null })).doctorRx).toEqual(expected)
+    expect(readyIn(sectionsJob(bit, { ...WHOLE, lines: NO_LINES })).doctorRx).toEqual(expected)
+    expect(rxIn(sectionsJob(bit, WHOLE)).fresh.map((row) => row.line)).toEqual([null])
+    expect(rxIn(sectionsJob(bit, WHOLE)).dose).toEqual([])
+  })
+
+  it('AC-9903.3: 그 기간 원장님이 한 분이면 doctorRx는 one이다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    expect(readyIn(sectionsJob(bit, { from: '2026-09-03', to: '2026-10-31', lines: RX_LINES })).doctorRx).toEqual({ kind: 'one' })
+  })
+
+  it('AC-9903.3: 묶음 없이 불러왔으면 doctorRx 열쇠가 없다(줄을 물어도). v2 답은 old-helper, 불러온 적 없음·범위 밖은 none 그대로다', () => {
+    for (const opts of [OPTS, { ...OPTS, groups: [] }]) {
+      expect('doctorRx' in readyIn(sectionsJob(loadJob(v6Json(), opts).bit, { ...WHOLE, lines: RX_LINES }))).toBe(false)
+    }
+    expect(sectionsJob(loadJob(helperJson(), RX_OPTS).bit, { ...WHOLE, lines: RX_LINES })).toEqual({ kind: 'old-helper' })
+    expect(sectionsJob(null, { ...WHOLE, lines: RX_LINES })).toEqual({ kind: 'none' })
+    expect(sectionsJob(loadJob(v6Json(), RX_OPTS).bit, { from: '2026-08-31', to: TODAY, lines: RX_LINES })).toEqual({ kind: 'none' })
+  })
+
+  it('AC-9903.3: 지금 열쇠의 값은 바뀌지 않는다 — doctorRx를 빼면 v6 답 + 줄과 pays 있는 v5 답(줄 없음)의 보기가 같고, 묶음 없는 보기와도 dropoff·doctorRx 말고 같다', () => {
+    const v6 = loadJob(v6Json(), RX_OPTS).bit
+    const v5 = loadJob(v5Json({ pays: RX_PAYS }), RX_OPTS).bit
+    const plain = loadJob(v6Json(), OPTS).bit
+    const without = (view: BitSectionsView, ...keys: string[]) => {
+      const rest: Record<string, unknown> = { ...readyIn(view) }
+      for (const key of keys) delete rest[key]
+      return rest
+    }
+    for (const span of [WHOLE, { ...OCTOBER_ON, previous: SEPTEMBER }]) {
+      for (const sunap of [undefined, SUM_SUNAP]) {
+        const asked = { ...span, ...(sunap ? { sunap } : {}) }
+        const withLines = sectionsJob(v6, { ...asked, lines: RX_LINES })
+        expect(without(withLines, 'doctorRx')).toEqual(without(sectionsJob(v5, asked), 'doctorRx'))
+        expect(without(withLines, 'doctorRx', 'dropoff', 'values', 'period')).toEqual(
+          without(sectionsJob(plain, asked), 'dropoff', 'values', 'period'),
+        )
+        expect(Object.keys(readyIn(withLines))).toContain('doctorRx')
+      }
+    }
+  })
+})
+
+describe('AC-9903.2·AC-9903.4 Worker 일: 만든 줄을 실어 물으면 sections-result에 doctorRx가 실리고 환자 자료가 없다', () => {
+  it('AC-9903.2: 화면 입구 requestSections → (구조화 복제) → Worker 입구로 이어도 같은 숫자다(줄은 이름·코드만 간다)', async () => {
+    const received: StatsSectionsRequest[] = []
+    const worker = {
+      onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
+      onerror: null,
+      onmessageerror: null,
+      postMessage: (request: StatsSectionsRequest) => {
+        const copy = structuredClone(request)
+        received.push(copy)
+        host.sections(copy)
+      },
+    }
+    const host = createStatsHost((message) => {
+      queueMicrotask(() => worker.onmessage?.({ data: structuredClone(message) } as MessageEvent<StatsWorkerMessage>))
+    })
+    bridgeMessages('s1', v6Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1', { groups: RX_OPTS.groups }))
+    const saved = {
+      fresh: RX_LINES.fresh.map((line) => ({ ...line, id: 'u-fake-fresh', kind: 'fresh' })),
+      dose: RX_LINES.dose.map((line, i) => ({ ...line, id: `u-fake-dose-${i}`, kind: 'dose' })),
+    }
+    const view = await requestSections(worker as unknown as WorkerLike, { ...WHOLE, lines: saved })
+    expect(received.at(-1)?.lines).toEqual(RX_LINES)
+    expect(JSON.stringify(received)).not.toContain('u-fake')
+    expect(readyIn(view).doctorRx).toEqual(directRx(loadJob(v6Json(), RX_OPTS).bit, WHOLE, RX_LINES))
+  })
+
+  it('AC-9903.4: doctorRx가 실린 sections-result를 JSON으로 펴도 차트번호·생년월일·주소·접수 시각·진료의 코드·양 줄이 없다', async () => {
+    const { host, sent } = hostUnderTest()
+    bridgeMessages('s1', v6Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1', { groups: RX_OPTS.groups }))
+    sent.length = 0
+    host.sections({ ...sectionsRequest('b1', WHOLE), lines: RX_LINES })
+    host.sections({ ...sectionsRequest('b2', { ...OCTOBER_ON, previous: SEPTEMBER }), lines: RX_LINES })
+    expect(sent.map((m) => m.type)).toEqual(['sections-result', 'sections-result'])
+    const rxs = sent.map((m) => (m.type === 'sections-result' ? rxIn(m.view) : null))
+    const json = JSON.stringify(sent)
+    for (const id of CHARTS) expect(json).not.toContain(id)
+    for (const [, birth, area] of PEOPLE) {
+      if (birth !== null) {
+        expect(json).not.toContain(birth)
+        expect(json).not.toContain(dashedDay(birth))
+      }
+      if (area !== null) expect(json).not.toContain(area)
+    }
+    for (const code of DOCTOR_CODES) expect(json).not.toContain(code)
+    for (const time of RECEIPT_TIMES) expect(json).not.toContain(`"${time}"`)
+    for (const key of [...SECTIONS_FORBIDDEN_KEYS, 'doses', 'qty', 'pays', 'patient', 'patientId', 'chartNo', 'memory']) {
+      expect(keysIn(sent)).not.toContain(key)
+    }
+    // 지금 보기의 hours·doctors에는 표 줄 열쇠 rows가 있다. doctorRx에는 진료 줄(rows)·접수 줄(visits 배열이 아닌 숫자 칸만)이 없다
+    for (const key of ['rows', 'consumption', 'patientDays', 'lines']) expect(keysIn(rxs)).not.toContain(key)
+    // doctorRx의 글자는 원장님 이름·묶음 열쇠·처방 코드·달(YYYY-MM)과 'ready'뿐이다(환자별 날짜·줄 이름 없음)
+    const allowed = new Set(['ready', '김가상', '이가상', RX_HEAT.id, RX_BLOOD.id, 'MM042', 'B4001'])
+    expect(valuesIn(rxs).filter((text) => !allowed.has(text) && !/^\d{4}-\d{2}$/.test(text))).toEqual([])
   })
 })

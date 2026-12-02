@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   BitSectionsView,
+  DoctorLines,
   PatientMix,
   RxSplitView,
   StatsLoaded,
@@ -658,5 +659,59 @@ describe('AC-8018.4 requestLoad — Block·물리치료 묶음 정의는 열쇠�
     void requestLoad(fake.like, { ...REQ, groups, keep: false, sunap })
     expect(fake.sent).toEqual([{ ...NOW, groups, keep: false, sunap }])
     fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+})
+
+// 원장님별 진료(room-rx AC-9903.2): 세 칸 보기 묻기에 병원이 만든 줄(신환 재방문 fresh · 총투여량 dose)을 이름·코드만 실어 보낸다.
+// 줄 이름·코드·저장 id는 모두 지어낸 값이다
+describe('AC-9903.2 requestSections — 만든 줄은 이름·코드만 lines로 간다', () => {
+  const SAVED = {
+    fresh: [{ id: 'u-fake-1', kind: 'fresh', name: '열치료 신환', codes: ['MM042'] }],
+    dose: [
+      { id: 'u-fake-2', kind: 'dose', name: '주사 양', codes: ['ZZ001', 'ZZ002'], lineOrder: 3 },
+      { id: 'u-fake-3', kind: 'dose', name: 'ZZ003', codes: ['ZZ003'] },
+    ],
+    hospitalId: 'u-fake-hospital',
+  }
+  const CLEAN: DoctorLines = {
+    fresh: [{ name: '열치료 신환', codes: ['MM042'] }],
+    dose: [
+      { name: '주사 양', codes: ['ZZ001', 'ZZ002'] },
+      { name: 'ZZ003', codes: ['ZZ003'] },
+    ],
+  }
+
+  it('AC-9903.2: 줄을 주면 { fresh, dose } 줄마다 이름·코드만 새로 만들어 싣는다(저장 id·종류·차례 등 다른 칸은 안 감)', () => {
+    const fake = fakeWorker()
+    void requestSections(fake.like, { ...RANGE, lines: SAVED as unknown as DoctorLines })
+    expect(fake.sent).toEqual([{ type: 'sections', streamId: sectionsIdOf(fake), ...RANGE, previous: null, lines: CLEAN }])
+    const sent = fake.sent[0] as StatsSectionsRequest
+    expect(sent.lines?.fresh).not.toBe(SAVED.fresh)
+    expect(sent.lines?.dose[0]).not.toBe(SAVED.dose[0])
+    expect(sent.lines?.dose[0]?.codes).not.toBe(SAVED.dose[0]!.codes)
+    expect(JSON.stringify(fake.sent)).not.toContain('u-fake')
+  })
+
+  it.each([
+    ['lines: null', { lines: null }],
+    ['lines 없음', {}],
+  ])('AC-9903.2: %s이면 lines 칸이 없다(지금 메시지 모양 그대로, Worker가 빈 줄로 센다)', (_name, over) => {
+    const fake = fakeWorker()
+    void requestSections(fake.like, { ...RANGE, ...over })
+    expect(fake.sent).toEqual([{ type: 'sections', streamId: sectionsIdOf(fake), ...RANGE, previous: null }])
+    expect('lines' in (fake.sent[0] as Record<string, unknown>)).toBe(false)
+  })
+
+  it('AC-9903.2: 빈 줄도 그대로 싣는다', () => {
+    const fake = fakeWorker()
+    void requestSections(fake.like, { ...RANGE, lines: { fresh: [], dose: [] } })
+    expect(fake.sent).toEqual([{ type: 'sections', streamId: sectionsIdOf(fake), ...RANGE, previous: null, lines: { fresh: [], dose: [] } }])
+  })
+
+  it('AC-9903.2: 견줄 기간·Block 묶음과 함께 주어도 각 칸은 지금 규칙 그대로다', () => {
+    const fake = fakeWorker()
+    const sunap = { block: { id: 't00000000000000a1', codes: ['MM042'] }, pt: { id: 't00000000000000a2', codes: ['B4001'] } }
+    void requestSections(fake.like, { ...RANGE, previous: PREVIOUS, sunap, lines: CLEAN })
+    expect(fake.sent).toEqual([{ type: 'sections', streamId: sectionsIdOf(fake), ...RANGE, previous: PREVIOUS, sunap, lines: CLEAN }])
   })
 })
