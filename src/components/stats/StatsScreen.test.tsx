@@ -3092,6 +3092,140 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     openSettings()
     expect(within(screen.getByRole('group', { name: '불러올 기간' })).getByRole('button', { name: '지금 보는 기간' }).getAttribute('aria-pressed')).toBe('true')
   })
+
+  // ── 지난 기간을 읽을 때의 화면 (stats-view-load TASK-2, REQ-8902) ──
+  // 오늘 2026-11-13 · 2023년(월별) + 지금 보는 기간 = 지난 기간 계획 조각 둘(stats-view-load AC-8901.3, loadPlan.ts pastPlan):
+  // save [2022-04-01 ~ 2023-12-31] [2022-01-01 ~ 2022-03-31] · read [2022-03-01 ~ 2024-03-31] [2022-01-01 ~ 2022-06-30] · keepAt 0 · whole 2022-01-01 ~ 2023-12-31
+  describe('REQ-8902 stats-view-load: 지난 기간을 읽을 때의 화면', () => {
+    const PAST_READS: DateRange[] = [
+      { from: '2022-03-01', to: '2024-03-31' },
+      { from: '2022-01-01', to: '2022-06-30' },
+    ]
+    const PAST_WHOLE: DateRange = { from: '2022-01-01', to: '2023-12-31' }
+    const STOPPED = '2번 가운데 1번째까지 저장하고 멈췄어요.'
+    const BIT_ONLY = '비트 PC에서 불러오면 보여요' // 보고 문장이 없을 때 [오늘 일일보고] 자리
+    const PAST_NOTE = '처방별 신환·재진은 방금 불러온 숫자예요.'
+    const NOW_NOTE = '처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.'
+    // 가장 새 조각이 아닌 조각(지난 기간 조각은 모두)의 날 줄은 after30이 null이다(AC-8901.5)
+    const unsure = (ymd: string) => ({ ...day(ymd), revisit: { ...day(ymd).revisit, after30: null } })
+    const revenueSent = (port: FakePort) => port.sent.filter((message) => message.cmd === 'revenue.days')
+    // 고른 기간이면 보고 칸은 [고른 기간 보고]가 먼저다(AC-1707.1). 비트에서 불러온 보고 문장 자리는 [오늘 일일보고]다
+    const dailyReportText = () => {
+      fireEvent.click(within(screen.getByRole('group', { name: '보고 고르기' })).getByRole('button', { name: '오늘 일일보고' }))
+      return reportText()
+    }
+
+    // 2023년(월별)을 고른다: 월별(올해) → 이전 해 세 번
+    async function pickYear2023() {
+      fireEvent.click(within(screen.getAllByRole('group', { name: '보는 단위' })[0]!).getByRole('button', { name: '월별' }))
+      await sectionsShown()
+      for (let i = 0; i < 3; i++) {
+        fireEvent.click(screen.getByRole('button', { name: '이전 해' }))
+        await sectionsShown()
+      }
+      expect(pageText()).toContain('2023년 1월 1일 – 12월 31일 · 월별')
+    }
+
+    it('AC-8902.1·AC-8902.2·AC-8902.4 2023년(월별)을 누르면 stats.rows 둘은 조각의 read, 저장 둘은 partSave(after30 null), keep은 첫 조각만, 매출은 좁힌 whole 안의 빈 날만 읽고, 보고 문장 칸은 그대로이며 다 끝나도 끝난 상자가 없다', async () => {
+      revenueSavedTo = null // 저장된 매출이 없어 좁힌 whole의 모든 날이 빈 날이다
+      const { port, fake } = await readyWith()
+      await pickYear2023()
+      expect(dailyReportText()).toContain(BIT_ONLY)
+      closeToday()
+      pressStart()
+      await waitFor(() => expect(rowsSent(port)).toHaveLength(1))
+      expect(pageText()).toContain(progress(1, 2, '2022년 4월 – 2023년 12월'))
+      const first = finishStream(port)
+      expect(first.args).toEqual(PAST_READS[0])
+      const second = await finishPart(port, 2)
+      expect(second.args).toEqual(PAST_READS[1])
+      await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(2))
+      await loadIsFree()
+
+      expect(rowsSent(port)).toHaveLength(2)
+      const ids = [first.id, second.id]
+      expect(loadsSent(fake.sent)).toEqual(
+        PAST_READS.map((read, k) => ({ type: 'load', streamId: ids[k], ...read, today: TODAY, closeToday: k === 0, groups: defsOf(SAVED_GROUP), ...(k === 0 ? {} : { keep: false }) })),
+      )
+      expect(vi.mocked(saveStats).mock.calls.map(([input]) => input)).toStrictEqual([
+        { months: [], days: [unsure('2022-04-10')], covered: { from: '2022-04-01', to: '2023-12-31' }, source: 'bit' },
+        { months: [], days: [unsure('2022-01-01'), unsure('2022-02-10')], covered: { from: '2022-01-01', to: '2022-03-31' }, source: 'bit' },
+      ])
+      // 처방별 신환·재진은 keepAt(첫) 조각을 읽은 뒤 2023년으로 묻는다
+      await waitFor(() => expect(splitsSent(fake.sent)).toHaveLength(1))
+      expect(splitsSent(fake.sent)[0]).toMatchObject({ from: '2023-01-01', to: '2023-12-31' })
+      // 매출은 좁힌 whole(2022-01-01 ~ 2023-12-31)의 빈 날만, 새것부터 읽는다(오늘 앞 날은 묻지 않는다)
+      const asked = revenueSent(port).map((message) => message.args as DateRange)
+      expect(asked.length).toBeGreaterThan(0)
+      expect(asked[0]!.to).toBe(PAST_WHOLE.to)
+      expect(asked.at(-1)!.from).toBe(PAST_WHOLE.from)
+      expect(asked.every(({ from, to }) => compareYmd(from, PAST_WHOLE.from) >= 0 && compareYmd(to, PAST_WHOLE.to) <= 0)).toBe(true)
+      expect(asked.reduce((sum, range) => sum + eachDay(range).length, 0)).toBe(eachDay(PAST_WHOLE).length)
+      // 보고 문장 칸은 누르기 전 그대로다(지난 기간 첫 조각의 보고 숫자 120명을 쓰지 않는다)
+      await sectionsShown()
+      expect(dailyReportText()).toContain(BIT_ONLY)
+      expect(reportText()).not.toContain('120명')
+      // 끝난 상자·[이어서 불러오기]가 없다
+      expect(pageText()).not.toContain('을 저장했어요.')
+      expect(screen.queryByRole('button', { name: RESUME })).toBeNull()
+    })
+
+    it('AC-8902.4 둘째 조각에서 멈추면 지금처럼 멈춘 상자와 [이어서 불러오기]가 있고, 이어서 다 읽어도 끝난 상자는 없다', async () => {
+      const { port } = await readyWith()
+      await pickYear2023()
+      pressStart()
+      await finishPart(port, 1)
+      await waitFor(() => expect(rowsSent(port)).toHaveLength(2))
+      failRows(port)
+
+      const box = await waitFor(() => boxOf(STOPPED))
+      expect(box.textContent).toContain('2022년 4월 – 2023년 12월은 저장됐어요. 남은 2022년 1월 – 2022년 3월은 [이어서 불러오기]로 읽어요. (오류 번호 E-STATS-TOO-BIG)')
+      expect(within(box).getByRole('button', { name: RESUME })).toBeTruthy()
+      await loadIsFree()
+      expect(saveStats).toHaveBeenCalledTimes(1)
+      expect(cardsWith('E-STATS-TOO-BIG')).toEqual([])
+
+      fireEvent.click(screen.getByRole('button', { name: RESUME }))
+      expect((await finishPart(port, 3)).args).toEqual(PAST_READS[1])
+      await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(2))
+      await loadIsFree()
+      await flush()
+      expect(pageText()).not.toContain('저장하고 멈췄어요')
+      expect(pageText()).not.toContain('을 저장했어요.')
+      expect(screen.queryByRole('button', { name: RESUME })).toBeNull()
+    })
+
+    it('AC-8902.3·AC-8902.2 첫 조각이 확인 필요면 확인 필요 상자의 둘째 글은 줄인 글이고, 보고 문장 칸은 그대로이며 둘째 조각을 읽지 않는다', async () => {
+      const { port } = await readyWith((nth, message) => (nth === 0 ? incompleteOf(message, nth) : null))
+      await pickYear2023()
+      pressStart()
+      await finishPart(port, 1)
+      await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
+      expect(pageText()).toContain(PAST_NOTE)
+      expect(pageText()).not.toContain(NOW_NOTE)
+      expect(pageText()).toContain('차트번호 없는 내원 2건이 있어요. 비트에서 이 기록을 고친 뒤 다시 불러와 주세요.')
+      await loadIsFree()
+      await flush()
+      expect(rowsSent(port)).toHaveLength(1)
+      expect(saveStats).not.toHaveBeenCalled()
+      expect(pageText()).not.toContain('저장하고 멈췄어요')
+      await sectionsShown()
+      expect(dailyReportText()).toContain(BIT_ONLY)
+      expect(reportText()).not.toContain('120명')
+    })
+
+    it('AC-8902.3·AC-8902.2 지금 계획(최근 30일)의 첫 조각이 확인 필요면 둘째 글은 지금 글 그대로이고 보고 문장은 방금 불러온 숫자다', async () => {
+      const { port } = await readyWith((nth, message) => (nth === 0 ? incompleteOf(message, nth) : null))
+      pressStart()
+      await finishPart(port, 1)
+      await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
+      expect(pageText()).toContain(NOW_NOTE)
+      expect(pageText()).not.toContain(PAST_NOTE)
+      await loadIsFree()
+      await sectionsShown()
+      expect(reportText()).toContain('120명')
+    })
+  })
 })
 
 // ── 불러오기 띠 · 자료 글 · 접힘 (stats-pc-ux REQ-4001 TASK-4, 시안 docs/mockups/stats-pc-ux notes.md §1, design.md 'StatsScreen.tsx 바뀜') ──
