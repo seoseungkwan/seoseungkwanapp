@@ -1443,8 +1443,9 @@ describe('AC-8808.7 통계 출처 uisarang', () => {
     expect(await readCoverage(RANGE, { client })).toEqual([{ from: '2026-09-01', to: '2026-09-10' }])
   })
 
+  // stats-tabs: SOURCE_NAME은 상태 한 줄 글 규칙(tabs/statsTabs.ts)으로 옮겨졌다(design 결정)
   it("AC-8808.7: 출처 이름 표(통계 탭 SOURCE_NAME)에 uisarang: '의사랑 엑셀'이 있다", () => {
-    const screen = readFileSync(fileURLToPath(new URL('../../components/stats/StatsScreen.tsx', import.meta.url)), 'utf8')
+    const screen = readFileSync(fileURLToPath(new URL('../../components/stats/tabs/statsTabs.ts', import.meta.url)), 'utf8')
     expect(screen).toMatch(/const SOURCE_NAME = \{[^}]*uisarang: '의사랑 엑셀'[^}]*\} as const/)
   })
 
