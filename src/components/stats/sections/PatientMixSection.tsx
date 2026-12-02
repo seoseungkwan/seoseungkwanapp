@@ -5,32 +5,36 @@ import { formatCount } from '@/components/charts/format'
 import type { StatsRange } from '@/components/stats/view'
 import { formatPatientMix, mixBar, mixDelta, mixShareText, type MixUnit, type MixWho } from '@/lib/analytics/patientMix'
 import type { BitSectionsView, MixRow, PatientMix } from '@/types/stats'
+import { BitEmpty } from './BitEmpty'
 import { CopyButton } from './CopyButton'
 import { HowCounted } from './HowCounted'
-import { EmptyNote, longDate, Section } from './parts'
+import { longDate, Section } from './parts'
 
 // 환자 구성 (stats-bit-sections AC-2706.1·AC-2706.2·AC-2703.9·AC-2707.1, first90 REQ-4412 AC-4412.4, 시안 docs/mockups/first90/redesign.html '환자 구성').
 // 머리 줄 = 제목 · 옆 글(명·건 뜻과 사람 수) · [전체][신환]. 그 아래 탭 셋(연령대 · 보험 · 동네, 처음 연령대)이고 동네 탭 안에 [구·시][동]이다.
 // 줄은 1100px 이상에서 두 열로 위에서 아래로 채운다(CSS 다단). 줄 아래 글이 견줄 기간이다.
 // [전체][신환]·[구·시][동]·탭은 화면 안에서만 바꾼다: Worker가 모두 실어 보내 다시 묻지 않는다. 글자·비율·증감은 patientMix.ts 함수가 만든다.
-// 세 칸(환자 구성·시간대별 접수·원장님별)이 같이 쓰는 빈 상태 갈래(bitState)도 여기 둔다
+// 비트 전용 칸(환자 구성·시간대별 접수·원장님별 환자·매출·원장님별 진료)이 같이 쓰는 빈 상태 갈래(bitState)도 여기 둔다
 
 // null = 이 기기에서 불러오지 않음 · 'waiting' = 이 기간 답을 기다림(제목·설명만) · 그 밖 = Worker 답
 export type BitSectionsShown = BitSectionsView | null | 'waiting'
 type Ready = Extract<BitSectionsView, { kind: 'ready' }>
-type Note = { title: string; text: string }
+// 빈 자리 상자 글(stats-tabs AC-9104.2). load = 상자에 [이 기간 불러오기]를 둘 갈래(안 불러옴 · 이 기간 없음만).
+// 이 기기에서 불러올 수 있는지는 상자(BitEmpty)가 문맥으로 본다
+export type BitNote = { title: string; text: string; load: boolean }
 
-const NOT_HERE: Note = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' }
-const NOT_LOADED: Note = { title: '이 기간은 아직 불러오지 않았어요', text: '이 기간을 고른 채 [비트에서 불러오기]를 누르면 보여요.' }
-const OLD_HELPER: Note = {
+const NOT_HERE: BitNote = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.', load: true }
+const NOT_LOADED: BitNote = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.', load: true }
+const OLD_HELPER: BitNote = {
   title: '도우미를 업데이트하면 보여요',
   text: '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.',
+  load: false,
 }
 // 보는 중 저장 합계(admin-view REQ-8025)로 그리는 Block 전환 칸도 접수가 하나도 없으면 같은 안내다(SunapSection)
-export const NO_VISITS: Note = { title: '자료 없음', text: '이 기간에 불러온 접수가 없어요.' }
+export const NO_VISITS: BitNote = { title: '자료 없음', text: '이 기간에 불러온 접수가 없어요.', load: false }
 
-// 세 칸 공통 갈래(AC-2706.5·AC-2706.6). note면 제목만 두고 안내 한 줄, 접수가 하나도 없으면 세 칸 모두 같은 안내다
-export function bitState(view: BitSectionsShown): { kind: 'waiting' } | { kind: 'note'; note: Note } | Ready {
+// 비트 전용 칸 공통 갈래(AC-2706.6, stats-tabs AC-9104.2). note면 제목 아래 빈 자리 상자, 접수가 하나도 없으면 모든 칸이 같은 안내다
+export function bitState(view: BitSectionsShown): { kind: 'waiting' } | { kind: 'note'; note: BitNote } | Ready {
   if (view === 'waiting') return { kind: 'waiting' }
   if (view === null) return { kind: 'note', note: NOT_HERE }
   if (view.kind === 'none') return { kind: 'note', note: NOT_LOADED }
@@ -39,11 +43,12 @@ export function bitState(view: BitSectionsShown): { kind: 'waiting' } | { kind: 
   return view
 }
 
-// 빈 상태 칸: 제목 + 안내 한 줄(지금 EmptyNote 모양)
-export function BitNoteSection({ title, note, className }: { title: string; note: Note; className?: string }) {
+// 빈 상태 칸(stats-tabs AC-9104.1·9104.3): 제목(옆 글 없음, 지금 자리 그대로) + 빈 자리 상자.
+// 상자 단추는 안 불러옴·이 기간 없음(note.load)이고 통계 화면이 BitLoadContext를 줄 때만 있다
+export function BitNoteSection({ title, note, className }: { title: string; note: BitNote; className?: string }) {
   return (
     <Section title={title} className={className}>
-      <EmptyNote title={note.title}>{note.text}</EmptyNote>
+      <BitEmpty title={note.title} text={note.text} load={note.load} />
     </Section>
   )
 }

@@ -33,14 +33,14 @@ import { BitNoteSection, bitState, type BitSectionsShown } from './PatientMixSec
 import { EmptyNote, Note, Section } from './parts'
 import type { DoctorLineKind, DoctorLinesView } from './useDoctorLines'
 
-// 원장님별 진료 (spec room-rx REQ-9905, design.md '화면', 시안 docs/mockups/room-rx/index.html 7판).
-// 진료 운영 카드 안 '원장님별' 다음 칸. 위 고르기 상자(견줄 원장님 · 나눠 보기) 아래 다섯 부분(h4):
+// 원장님별 진료 (spec room-rx REQ-9905, design.md '화면', 시안 docs/mockups/room-rx/index.html 7판, stats-tabs AC-9103.7).
+// 원장님별 탭 카드 안 '원장님별 환자·매출' · '원장님별 예약·전환' 다음 칸. 위 고르기 상자(견줄 원장님 · 나눠 보기) 아래 다섯 부분(h4):
 // 함께 받은 치료 · 기준 묶음 환자 F/U · 신환 재방문 · 처방별 비교 · 총투여량. 숫자는 Worker가 센 그대로 글자로만 바꾼다.
 // 묶음 열쇠(groupKey) → 이름은 지금 묶음으로 붙이고(이름 없는 열쇠는 숨김), 줄 번호 → 줄 이름은 이 보기를 센 줄(asked)로 붙인다
 
 const TITLE = '원장님별 진료'
 const DESC = '원장님마다 함께 받은 치료 · F/U · 신환 재방문 · 처방 비교 · 총투여량'
-const FOOT = "원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요."
+const FOOT = "원장님은 접수할 때 정한 진료의예요('원장님별 환자·매출' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요."
 const NO_GROUPS_TITLE = '처방 묶음이 없어요'
 const NO_GROUPS = "'묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
 const ONE = '원장님이 한 분이라 나누어 볼 것이 없어요.'
@@ -81,11 +81,13 @@ type Props = {
   catalog: readonly RxLine[] // 처방 코드·이름(rxCatalog) — 덧글·찾기 목록
   lines: DoctorLinesView // 만든 줄(useDoctorLines)
   asked?: DoctorLines | null // 이 보기를 센 줄(줄 번호 → 이름). 없으면 lines.asked
-  rxId: string // '처방' 칸 자리(묶음 고치기 링크)
+  rxId: string // '처방' 칸 자리(묶음 고치기 링크, onEditGroups가 없을 때)
+  // 주면 [묶음 고치기]가 이것을 부르는 글자 단추다(통계 화면: 처방 탭 '묶음별 추세'를 고르고 처방 카드 제목에 초점, AC-9103.7). 없으면 #rxId 링크
+  onEditGroups?(): void
   className?: string
 }
 
-export function DoctorRxSection({ view, groups, catalog, lines, asked, rxId, className }: Props) {
+export function DoctorRxSection({ view, groups, catalog, lines, asked, rxId, onEditGroups, className }: Props) {
   const state = bitState(view)
   if (state.kind === 'note') return <BitNoteSection title={TITLE} note={state.note} className={className} />
   if (state.kind === 'waiting') {
@@ -95,7 +97,11 @@ export function DoctorRxSection({ view, groups, catalog, lines, asked, rxId, cla
       </Section>
     )
   }
-  const action = (
+  const action = onEditGroups ? (
+    <button type="button" className={TEXT_BUTTON} onClick={() => onEditGroups()}>
+      묶음 고치기
+    </button>
+  ) : (
     <a href={`#${rxId}`} className={TEXT_BUTTON}>
       묶음 고치기
     </a>
