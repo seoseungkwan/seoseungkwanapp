@@ -51,6 +51,7 @@ vi.mock('./rows/RecallRows', async (importOriginal) => {
 })
 
 const TODAY = '2026-11-04' // 수요일
+const TOMORROW = '2026-11-05'
 const TOMORROW_LABEL = '11월 5일 (목)'
 const IN_30 = '2026-12-04'
 const EMPTY = '이 기간에 주사 날짜가 다가온 분이 없어요. 기간을 넓혀 보세요.'
@@ -826,7 +827,7 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(revisitButton()!.getAttribute('aria-expanded')).toBe('true')
     const region = panel()!
     expect(
-      within(region).getByText('정기 주사 다음 예정일로 리비짓 캘린더 양식 10칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'),
+      within(region).getByText('정기 주사 다음 예정일이 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'),
     ).toBeTruthy()
     expect(before(screen.getByRole('status'), region)).toBe(true)
     expect(before(region, table)).toBe(true)
@@ -837,24 +838,32 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('AC-9604.1 칸은 보기 모양 전체에서 다음 예정일이 오늘+1~+30인 줄을 고르고, [리비짓 양식으로 받기]는 도구 길로 revisit-excel(tool recall)·revisit-mark를 보낸다', async () => {
+  it('AC-8602.1·AC-8603.7 칸은 보기 모양 전체에서 다음 예정일이 넣을 날짜(내일)인 줄을 고르고, [리비짓 양식으로 받기]는 도구 길로 revisit-excel(tool recall, day, 7칸)·revisit-mark를 보낸다', async () => {
     const { user } = setupUser()
-    const t = setup({ revisit: REVISIT_ON })
+    // 넣을 날짜(내일 11-05)가 다음 예정일인 두 분을 더한 보기 모양. 다른 날 줄(오늘·이달·먼 날)은 고르지 않는다
+    const tomorrowRows = [row('내일분', TOMORROW, '1일 남음', { phone: '010-1111-0006' }), row('내일번호없음', TOMORROW, '1일 남음', { phone: '' })]
+    const t = setup({ revisit: REVISIT_ON, view: { rows: [...ROWS, ...tomorrowRows], coverage: COVERAGE } })
     await user.click(revisitButton()!)
     const region = within(panel()!)
+    expect(region.getByText(/^넣을 날짜/).textContent).toBe(`넣을 날짜 ${TOMORROW_LABEL}`)
     expect(region.getByText('2줄')).toBeTruthy()
-    expect(region.getByRole('textbox', { name: '이달분 이름' })).toBeTruthy()
-    expect(region.getByRole('textbox', { name: '번호없는분 이름' })).toBeTruthy()
+    expect(region.getByRole('textbox', { name: '내일분 환자명' })).toBeTruthy()
+    expect(region.getByRole('textbox', { name: '내일번호없음 환자명' })).toBeTruthy()
+    expect(region.queryByRole('textbox', { name: '이달분 환자명' })).toBeNull()
     await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
     const asked = t.posted.flatMap((m) => (m.type === 'revisit-excel' ? [m] : []))
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toMatchObject({ tool: 'recall', today: TODAY })
+    expect(asked[0]).toMatchObject({ tool: 'recall', day: TOMORROW })
+    expect(asked[0]!.rows).toEqual([
+      ['내일번호없음', '', '', 'c-내일번호없음', '', '연골주사', ''],
+      ['내일분', '01011110006', '', 'c-내일분', '', '연골주사', ''],
+    ])
     const bytes = new Uint8Array([5]).buffer
-    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-recall', ok: true, bytes, fileName: '리비짓캘린더_정기주사_2026-11-04.xlsx', count: 2 })
-    expect(saved.calls).toEqual([{ bytes, name: '리비짓캘린더_정기주사_2026-11-04.xlsx' }])
+    t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-recall', ok: true, bytes, fileName: '리비짓_정기주사_2026-11-05.xlsx', count: 2 })
+    expect(saved.calls).toEqual([{ bytes, name: '리비짓_정기주사_2026-11-05.xlsx' }])
     const marks = t.posted.flatMap((m) => (m.type === 'revisit-mark' ? [m] : []))
     expect(marks).toHaveLength(1)
-    expect([...marks[0]!.keys].sort()).toEqual([ROWS[2]!, ROWS[3]!].map((r) => `v|${r.key}`).sort())
+    expect([...marks[0]!.keys].sort()).toEqual(tomorrowRows.map((r) => `v|${r.key}`).sort())
   })
 
   it('AC-9606.5 Worker가 준 줄의 revisit이 참이면 표 이름 옆에 `리비짓에 넣음` 칩이다', () => {

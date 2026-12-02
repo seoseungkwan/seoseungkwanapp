@@ -9,7 +9,8 @@ import type { ErrorCode } from '@/types/errors'
 
 // 리비짓 설정(spec patients-excel design.md 3-5): 환자 탭에 들어올 때 revisit_settings 한 줄을 한 번 읽어 React 상태에만 둔다(브라우저 저장소 없음).
 // 읽는 중·못 읽음이면 enabled 거짓이다(실패를 켜짐으로 보지 않는다, AC-9603.2). defaults는 칸마다 읽어 틀린 칸만 기본값이다(AC-9607.2).
-// 처음 넣는 값 저장은 defaults 칸 하나만 보낸다(리비짓 사용 값은 설정 탭이 따로 저장한다, AC-9603.7). 환자 값은 여기 오지 않는다
+// 처음 넣는 값 저장은 defaults 칸 하나만 보낸다(리비짓 사용 값은 설정 탭이 따로 저장한다, AC-9603.7). 환자 값은 여기 오지 않는다.
+// 처음 넣는 값은 여섯 칸이다(spec revisit-day AC-8604.2): 읽기·저장 모두 readRevisitDefaults로 걸러 옛 칸(status·memo)을 버리고 여섯 칸 + v만 보낸다
 
 export type RevisitSettingsState = 'loading' | 'ready' | 'failed'
 
@@ -19,7 +20,7 @@ export type RevisitSettings = {
   enabled: boolean
   /** 처음 넣는 값. 줄 없음·읽는 중·못 읽음은 기본값 */
   defaults: RevisitDefaults
-  /** 처음 넣는 값 저장(앞뒤 빈칸을 빼고 리비짓 주소에 https://를 붙인다). 검사(checkRevisitDefaults)는 부르는 쪽이 먼저 한다 */
+  /** 처음 넣는 값 저장(여섯 칸만, 앞뒤 빈칸을 빼고 리비짓 주소에 https://를 붙인다). 검사(checkRevisitDefaults)는 부르는 쪽이 먼저 한다 */
   saveDefaults(d: RevisitDefaults): Promise<'ok' | ErrorCode>
 }
 
