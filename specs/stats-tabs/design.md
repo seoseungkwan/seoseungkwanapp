@@ -167,6 +167,7 @@ StatsScreen ─ useStatsData(choice) ─▶ input · covered · latest · saved 
 - **`SourcePicker`는 Phase 3에서 정리**: Phase 1·2 동안 화면이 깨지지 않게 새 부품(`LoadControls`)을 따로 만들고 옛것은 잇는 TASK가 지운다.
 - **`StatsToc`는 남김**: 관리자 비교 시험(`CompareStats.test.tsx` AC-8016.4)이 `TOC_LINKS`를 카드 목록으로 쓴다. 원장님별을 그 목록에 넣으면 비교 화면이 바뀌므로 새 목록(`STATS_TABS`)을 따로 둔다.
 - **탭 줄 파일 이름 `StatsTabBar.tsx`**: 처음 이름 `StatsTabs.tsx`는 같은 폴더의 `statsTabs.ts`와 대소문자만 달라, 대소문자를 가리지 않는 윈도우에서 `./StatsTabs`가 `statsTabs.ts`로 풀려 시험이 깨졌다(2026-12-02 Phase 1 합친 뒤). 그래서 탭 줄 파일과 그 시험의 이름만 바꾼다. 내보내는 이름(`StatsTabBar` · `StatsTabPanel` …)은 그대로다.
+- **출처 이름 표 `SOURCE_NAME`은 `tabs/statsTabs.ts`로 옮김**: 상태 한 줄 글(`savedItem`)이 쓰므로 순수 규칙 모듈에 둔다. 이 표의 자리를 글자로 읽는 옛 시험 `src/lib/storage/stats.test.ts`(uisarang-upload AC-8808.7)는 뜻(`uisarang: '의사랑 엑셀'`) 그대로 읽는 파일만 `statsTabs.ts`로 바꾼다(TASK-12, 2026-12-02 마지막 전체 시험에서 찾음).
 - **작업 세 단계**: 빈 자리 부품을 쓰는 칸이 여럿이라 한 단계로 나누면 파일이 겹치거나 부품이 없는 채로 일해야 한다. 1단계 = 서로 모르는 새 부품·순수 규칙, 2단계 = 칸 파일(서로 겹치지 않음), 3단계 = 화면 잇기.
 
 ## 기본값 (명세 검토에서 정함)
