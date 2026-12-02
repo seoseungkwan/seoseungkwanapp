@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 탭 — 원장님별 진료 (시안 4)</title>
+<title>통계 탭 — 원장님별 진료 (시안 5)</title>
 <!--
-  specs/room-rx 화면 시안 2판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
-  1판(2026-12-02 "좋아") 뒤 사용자: 진료실 대신 진료의별로 · "다 비교할수 있게, 어느부분에서 어떤처방에서 어떻게차이나는지 세부적으로" · "총투여량도" · "막대 그래프 차트로 비교할수있게".
-  막대는 HTML(div % 폭), 원장님 색은 cat-1~cat-5 차례(UI_GUIDE). 색·글자 크기는 앱 토큰 값.
+  specs/room-rx 화면 시안 5판 (한 파일). 통계 탭 '진료 운영' 칸의 '원장님별' 다음에 칸 하나가 더해진다.
+  사용자 결정 차례: 진료의별(진료실 아님) · 막대 그래프 · 처방별 비교 · F/U 방문/주사 기준 1·2·3회 환자 · 총투여량은 고른 처방만(병원마다 저장)
+  · 5판(2026-12-02 "원장님이 10명인곳도 … 요일별 월별 로도 … 기간도 내가 정해서도"): 견줄 원장님 고르기, 막대마다 원장님 이름, [기간 합계][요일별][월별] 나눠 보기(원장님 × 요일/달 색 칸 표).
+  기간은 통계 탭 위 기간 단추(최근 7일·최근 30일·지난달·기간 고르기)를 따른다.
+  막대는 HTML(div % 폭), 원장님 색은 cat-1~cat-5 차례로 돌려 쓰고 이름을 막대 옆에 적는다. 색 칸은 시간대별 접수와 같은 단계(st-h0~h5 자리).
   원장님 이름·처방 코드·숫자는 모두 지어낸 예시다. 어디로도 보내지 않는다. 바깥 글꼴·그림·주소를 부르지 않는다.
-  상태는 ?s=loaded|nodose|nobit|update|oneroom|nogroup
+  상태는 ?s=loaded|ten|nodose|nobit|update|oneroom|nogroup, 나눠 보기는 ?by=sum|week|month
 -->
 <style>
 :root {
   --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
   --muted: #6B7280; --ink-2: #374151; --ink: #111827;
   --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
-  --chart-prev: #9CA3AF;
+  --chart-1: #DBE7FD; --chart-2: #B4CDFA; --chart-3: #8DB0F4; --chart-4: #2563EB; --chart-5: #1D4ED8;
   --cat-1: #2563EB; --cat-2: #0F766E; --cat-3: #B45309; --cat-4: #6D28D9; --cat-5: #6B7280;
   --fs-caption: 12px; --lh-caption: 16px; --fs-small: 13px; --lh-small: 20px; --fs-body: 14px; --lh-body: 22px;
   --fs-subtitle: 16px; --lh-subtitle: 24px; --fs-title: 20px; --lh-title: 28px;
@@ -26,9 +28,9 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--fs-body)/var(--lh-body) var(--font-ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
-h1, h2, h3, h4, p, ul, li { margin: 0; padding: 0; }
+h1, h2, h3, h4, h5, p, ul, li { margin: 0; padding: 0; }
 ul { list-style: none; }
-button, select { font: inherit; color: inherit; }
+button, select, input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -36,15 +38,15 @@ button, select { font: inherit; color: inherit; }
 .wrap { width: 100%; max-width: 1180px; margin: 0 auto; }
 .head h1 { font-size: 22px; line-height: 30px; font-weight: 600; margin-bottom: 4px; }
 .tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); font-size: 12px; line-height: 18px; font-weight: 600; vertical-align: middle; }
-.head p { color: var(--ink-2); max-width: 92ch; }
+.head p { color: var(--ink-2); max-width: 94ch; }
 .bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .bar .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 
 .frame { margin: 0 auto; width: 100%; max-width: 1180px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 24px 24px 40px; }
 .card-h { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }
-.card-d { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--muted); }
+.period { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.range { font-size: var(--fs-small); color: var(--muted); }
 .existing { margin-top: 16px; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: var(--r-control); background: var(--canvas); color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
-.range { margin-top: 4px; font-size: var(--fs-small); color: var(--muted); }
 
 .seg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
 .seg button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: none; cursor: pointer; font-size: var(--fs-small); font-weight: 500; color: var(--ink-2); white-space: nowrap; }
@@ -61,75 +63,80 @@ button, select { font: inherit; color: inherit; }
 .empty { margin-top: 12px; color: var(--ink-2); }
 .empty b { font-weight: 600; color: var(--ink); }
 .note { margin-top: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--muted); }
-.tbtn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; border: 0; background: none; padding: 0; color: var(--accent); font-weight: 500; cursor: pointer; font-size: var(--fs-small); text-decoration: none; }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; border: 0; background: none; padding: 0; color: var(--accent); font-weight: 500; cursor: pointer; font-size: var(--fs-small); text-decoration: none; }
 .tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
-.tbtn svg { transition: transform .15s; }
-.tbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* 위 고르기 줄 */
+.tools { margin-top: 12px; padding: 12px 16px; background: var(--canvas); border-radius: var(--r-control); display: grid; gap: 10px; }
+.trow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--muted); }
+.trow > .tl { min-width: 84px; color: var(--ink-2); font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); cursor: pointer; font-size: var(--fs-small); color: var(--ink-2); }
+.chip i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.chip[aria-pressed="false"] { color: var(--muted); background: transparent; border-style: dashed; }
+.chip[aria-pressed="false"] i { opacity: .25; }
 
 .part { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.part:first-of-type { border-top: 0; padding-top: 0; }
 .ph { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; }
 .ph h4 { font-size: var(--fs-subtitle); line-height: var(--lh-subtitle); font-weight: 600; }
 .ph .sub { font-size: var(--fs-small); color: var(--muted); font-weight: 400; margin-left: 8px; }
 .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--muted); }
 .pick { height: 30px; padding: 0 28px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%236B7280' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 8px center; appearance: none; font-size: var(--fs-small); color: var(--ink); cursor: pointer; }
+h5.mini { margin-top: 16px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--ink); }
+h5.mini span { font-weight: 400; color: var(--muted); }
 
-/* 범례 */
-.legend { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-2); }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
-.legend i { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
-
-/* 묶은 가로 막대 */
+/* 막대: 줄마다 원장님 이름 */
 .gbars { margin-top: 8px; border-top: 1px solid var(--line); }
-.grow { display: grid; grid-template-columns: 168px minmax(0, 1fr) 96px; gap: 4px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.grow { display: grid; grid-template-columns: 160px minmax(0, 1fr) 96px; gap: 4px 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .grow .lb { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--ink); }
 .grow .lb small { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-caption); line-height: var(--lh-caption); }
-.bars { display: grid; gap: 4px; }
-.b { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: 8px; align-items: center; }
+.bars { display: grid; gap: 3px; }
+.b { display: grid; grid-template-columns: 64px minmax(0, 1fr) 132px; gap: 8px; align-items: center; }
+.b .who { font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .b .track { height: 10px; border-radius: 2px; background: var(--canvas); overflow: hidden; }
 .b .fill { display: block; height: 100%; border-radius: 2px; }
 .b .v { font-size: var(--fs-caption); line-height: var(--lh-caption); color: var(--ink-2); white-space: nowrap; }
 .b .v b { font-weight: 600; color: var(--ink); font-size: var(--fs-small); }
-.b.faint .v, .b.faint .v b { color: var(--muted); }
+.b.faint .v, .b.faint .v b, .b.faint .who { color: var(--muted); }
 .diff { text-align: right; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-2); white-space: nowrap; }
 .diff b { font-weight: 600; color: var(--ink); }
-.grow.open { background: var(--canvas); }
 .grow button.lb { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: flex; align-items: flex-start; gap: 6px; }
-.grow button.lb:hover span { color: var(--accent); }
 .grow button.lb svg { flex: none; margin-top: 4px; transition: transform .15s; color: var(--muted); }
 .grow button.lb[aria-expanded="true"] svg { transform: rotate(90deg); }
 .codes { grid-column: 1 / -1; margin: 4px 0 0 22px; border-left: 2px solid var(--line); padding-left: 12px; }
-.codes .grow { grid-template-columns: 146px minmax(0, 1fr) 96px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.codes .grow { grid-template-columns: 138px minmax(0, 1fr) 96px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .codes .grow:last-child { border-bottom: 0; }
 .codes .grow .lb { font-weight: 500; }
-.codes .b { grid-template-columns: minmax(0, 1fr) 196px; }
+
+/* 요일별·월별 색 칸 표 */
+.hblock { margin-top: 12px; }
+.hblock h5 { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.hw { overflow-x: auto; }
+.heat { border-collapse: separate; border-spacing: 3px; min-width: 100%; }
+.heat th { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 500; color: var(--muted); padding: 4px 6px; white-space: nowrap; text-align: center; }
+.heat tbody th { text-align: left; color: var(--ink-2); font-size: var(--fs-small); width: 84px; }
+.heat td { height: 34px; min-width: 64px; text-align: center; border-radius: 3px; font-size: var(--fs-small); color: var(--ink); white-space: nowrap; }
+.heat td small { display: block; font-size: 11px; line-height: 12px; color: inherit; opacity: .8; }
+.heat td.l0 { background: var(--surface); color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); }
+.heat td.l1 { background: var(--chart-1); } .heat td.l2 { background: var(--chart-2); } .heat td.l3 { background: var(--chart-3); }
+.heat td.l4 { background: var(--chart-4); color: #fff; } .heat td.l5 { background: var(--chart-5); color: #fff; font-weight: 600; }
 
 .summary { margin-top: 12px; display: grid; gap: 4px; padding: 12px 16px; background: var(--canvas); border-radius: var(--r-control); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-2); }
 .summary b { color: var(--ink); font-weight: 600; }
 .avg { margin-top: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--ink-2); }
 .avg b { font-weight: 600; color: var(--ink); }
-
-/* 숫자 표 */
-.tw { margin-top: 8px; overflow-x: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.nt { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
-.nt th { height: 34px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500; color: var(--muted); white-space: nowrap; }
-.nt td { height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
-.nt th:first-child, .nt td:first-child { text-align: left; padding-left: 0; }
-.nt tr:last-child td { border-bottom: 0; }
-.nt tr.sum td { border-top: 1px solid var(--line-strong); font-weight: 600; }
-.nt td small { color: var(--muted); margin-left: 4px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.find { height: 30px; width: 220px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 4px; font-size: 13px; color: var(--ink); }
 </style>
 </head>
 <body>
 <div class="page">
   <header class="wrap head">
-    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 4</span></h1>
-    <p>원장님이 여럿인 병원에서 원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U(방문 기준·주사 기준: 다시 온 간격, 1회·2회·3회 환자)</b>, <b>묶음·처방 코드별 비교</b>, <b>직접 고른 처방의 총투여량</b>를 막대 그래프로 견줘 봐요. '진료 운영' 칸의 '원장님별' 다음에 붙어요(점선). 비트 PC에서 [비트에서 불러오기]를 한 화면에서만 보여요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
+    <h1>통계 탭 — 원장님별 진료 <span class="tag">시안 5</span></h1>
+    <p>원장님마다 <b>주사 받은 날 함께 받은 치료</b>, <b>주사 환자 F/U</b>, <b>처방별 비교</b>, <b>고른 처방 총투여량</b>을 막대로 견줘요. 위에서 <b>견줄 원장님</b>을 고르고(10명까지 확인), <b>[기간 합계][요일별][월별]</b>로 나눠 봐요. 기간은 통계 탭 위 기간 단추를 따르고 [기간 고르기]로 직접 정해요. 이름·코드·숫자는 모두 지어낸 예시예요.</p>
     <div class="bar">
       상태
       <span class="seg" role="group" aria-label="상태">
-        <button type="button" data-st="loaded">불러온 뒤</button>
+        <button type="button" data-st="loaded">원장님 둘</button>
+        <button type="button" data-st="ten">원장님 열</button>
         <button type="button" data-st="nodose">총투여량 없는 도우미</button>
         <button type="button" data-st="nobit">비트 자료 없음</button>
         <button type="button" data-st="update">옛 도우미</button>
@@ -140,10 +147,17 @@ button, select { font: inherit; color: inherit; }
   </header>
 
   <main class="frame" aria-label="통계 화면(시안)">
-    <h2 class="card-h">진료 운영</h2>
-    <p class="card-d">요일·시간·원장님별로 진료를 봐요</p>
-    <p class="range">기간: 2026년 10월 1일 ~ 10월 31일(지난달)</p>
-    <div class="existing">… 요일별 · 시간대별 접수 · 원장님별(지금 그대로) …</div>
+    <h2 class="card-h">통계</h2>
+    <div class="period">
+      <span class="seg" role="group" aria-label="기간">
+        <button type="button" aria-pressed="false">최근 7일</button>
+        <button type="button" aria-pressed="false">최근 30일</button>
+        <button type="button" aria-pressed="false">지난달</button>
+        <button type="button" aria-pressed="true">기간 고르기</button>
+      </span>
+      <span class="range">2026년 8월 1일 ~ 10월 31일 (직접 고른 기간)</span>
+    </div>
+    <div class="existing">… 위 칸들 · 진료 운영(요일별 · 시간대별 접수 · 원장님별, 지금 그대로) …</div>
 
     <section class="sec new" aria-labelledby="rr-h">
       <div class="sh">
@@ -158,184 +172,174 @@ button, select { font: inherit; color: inherit; }
 </div>
 
 <script>
-// ---------- 지어낸 예시 ----------
-const DOCS = ['김원장', '이원장'];
+// ---------- 지어낸 예시 (씨앗 고정 난수) ----------
+const NAMES10 = ['김원장', '이원장', '박원장', '최원장', '정원장', '강원장', '조원장', '윤원장', '장원장', '임원장'];
 const COLORS = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)'];
 const GROUPS = ['주사', '도수치료', '체외충격파', '수액', 'C-arm 주사', '초음파'];
-// 기준 '주사' 날(건)과 함께 받은 날(건). 다른 기준을 고르면 같은 숫자를 예로 쓴다(시안)
-const MIX = {
-  '김원장': { base: 412, with: { '도수치료': 74, '체외충격파': 103, '수액': 25, 'C-arm 주사': 30, '초음파': 88 }, only: 190 },
-  '이원장': { base: 268, with: { '도수치료': 83, '체외충격파': 32, '수액': 40, 'C-arm 주사': 12, '초음파': 41 }, only: 101 },
-};
-const FU = {
-  any:  { '김원장': { n: 412, d7: 169, d14: 260, d30: 330, days: 2772 }, '이원장': { n: 268, d7: 78, d14: 126, d30: 177, days: 2053 } },
-  same: { '김원장': { n: 412, d7: 120, d14: 222, d30: 280, days: 2856 }, '이원장': { n: 268, d7: 52, d14: 96, d30: 139, days: 1821 } },
-};
-// 처방별 비교: 원장님 진료 건(환자·날), 묶음 받은 날, 코드별 받은 날·총투여량
-const VISITS = { '김원장': 1420, '이원장': 1050 };
-const CMP = [
-  { g: '도수치료', n: { '김원장': 250, '이원장': 330 }, codes: [
-    { c: 'MT20', name: '도수치료 20분', n: { '김원장': 180, '이원장': 90 }, q: { '김원장': 180, '이원장': 90 } },
-    { c: 'MT30', name: '도수치료 30분', n: { '김원장': 70, '이원장': 240 }, q: { '김원장': 70, '이원장': 240 } } ] },
-  { g: '체외충격파', n: { '김원장': 360, '이원장': 130 }, codes: [
-    { c: 'ESWT7', name: '체외충격파 7', n: { '김원장': 220, '이원장': 60 }, q: { '김원장': 220, '이원장': 60 } },
-    { c: 'ESWT12', name: '체외충격파 12', n: { '김원장': 140, '이원장': 70 }, q: { '김원장': 140, '이원장': 70 } } ] },
-  { g: '수액', n: { '김원장': 85, '이원장': 160 }, codes: [
-    { c: 'IVF1', name: '수액 A', n: { '김원장': 60, '이원장': 100 }, q: { '김원장': 60, '이원장': 100 } },
-    { c: 'IVF2', name: '수액 B', n: { '김원장': 25, '이원장': 60 }, q: { '김원장': 25, '이원장': 60 } } ] },
-  { g: '주사', n: { '김원장': 412, '이원장': 268 }, codes: [
-    { c: 'INJA', name: '주사약 A', n: { '김원장': 300, '이원장': 150 }, q: { '김원장': 600, '이원장': 450 } },
-    { c: 'INJB', name: '주사약 B', n: { '김원장': 112, '이원장': 118 }, q: { '김원장': 112, '이원장': 236 } } ] },
-  { g: '초음파', n: { '김원장': 300, '이원장': 210 }, codes: [
-    { c: 'SONO1', name: '초음파', n: { '김원장': 300, '이원장': 210 }, q: { '김원장': 300, '이원장': 210 } } ] },
-  { g: 'C-arm 주사', n: { '김원장': 140, '이원장': 98 }, codes: [
-    { c: 'CARM1', name: 'C-arm 주사', n: { '김원장': 140, '이원장': 98 }, q: { '김원장': 140, '이원장': 98 } } ] },
-];
+const WEEK = ['월', '화', '수', '목', '금', '토'];
+const MONTHS = ['8월', '9월', '10월'];
+function rnd(...k) { let h = 2166136261; for (const c of k.join('|')) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; }
 
 const q = new URLSearchParams(location.search);
 let st = q.get('s') || 'loaded';
-let fu = 'any';
+let by = q.get('by') || 'sum';
+let fu = 'visit';
 let base = '주사';
-const open = { mix: false, fu: false, cmp: new Set(['도수치료']) };
+let shown = null; // 견줄 원장님(이름 집합). null = 처음 값(진료 건 많은 다섯 분)
+let picks = ['INJA', 'INJB', 'IVF1'];
+let find = '';
+const openCmp = new Set();
 
+const docs = () => (st === 'ten' ? NAMES10 : NAMES10.slice(0, 2));
+const visits = (d) => 1400 - docs().indexOf(d) * 95;                     // 진료 건(원장님 차례 = 진료 건 많은 차례)
+const FIRST = 5;
+const shownSet = () => shown ?? new Set(docs().slice(0, FIRST));
+const shownDocs = () => docs().filter((d) => shownSet().has(d));
+const colorOf = (d) => COLORS[docs().indexOf(d) % 5];   // 여섯째부터 색이 돌아오므로 막대마다 이름을 적는다
+const buckets = () => (by === 'week' ? WEEK : by === 'month' ? MONTHS : [null]);
+const share = (bk) => (bk === null ? 1 : by === 'week' ? 1 / 6 : 1 / 3);
+// 값 하나: {a, b}. kind = 분모 이름, cat = 줄 이름
+function val(kind, cat, d, bk) {
+  const v = visits(d) * share(bk) * (0.9 + 0.2 * rnd('v', d, bk));
+  const baseDays = Math.round(v * (0.22 + 0.12 * rnd('base', d, base)));
+  if (kind === 'mix') { const b = baseDays; const p = cat === 'only' ? 0.3 + 0.25 * rnd(cat, d, bk) : 0.04 + 0.3 * rnd(cat, d, bk, base); return { a: Math.round(b * p), b }; }
+  if (kind === 'fu') { const n = Math.round(baseDays * 0.8); const steps = { d7: .3, d14: .5, d30: .7 }; const p = cat === 'miss' ? 0.15 + 0.25 * rnd('m', d, bk, fu) : steps[cat] * (0.8 + 0.4 * rnd(cat, d, bk, fu)); return { a: Math.round(n * Math.min(p, 0.98)), b: n }; }
+  if (kind === 'times') { const n = Math.round(baseDays * 0.7); const p = [0.45, 0.25, 0.14, 0.16][cat] * (0.8 + 0.4 * rnd('t', cat, d, fu)); return { a: Math.round(n * p), b: n, unit: '명' }; }
+  if (kind === 'cmp') { const b = Math.round(v); return { a: Math.round(b * (0.05 + 0.3 * rnd('c', cat, d, bk))), b }; }
+  if (kind === 'code') { const b = Math.round(v); return { a: Math.round(b * (0.02 + 0.18 * rnd('k', cat, d, bk))), b }; }
+}
 const pctNum = (a, b) => b === 0 ? null : Math.floor((a * 1000) / b) / 10;
 const pct = (a, b) => { const v = pctNum(a, b); return v === null ? '–' : v.toFixed(1) + '%'; };
 const num = (n) => n.toLocaleString('ko-KR');
+const qty = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
 const chev = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-const down = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-const legend = () => `<p class="legend" aria-hidden="true">${DOCS.map((d, i) => `<span><i style="background:${COLORS[i]}"></i>${d}</span>`).join('')}</p>`;
-// 원장님마다 막대 한 줄. vals = [{a, b, extra}] 원장님 차례, max = 이 그림의 가장 큰 비율
-function bars(vals, max, wideText = false) {
-  return `<div class="bars">${vals.map((v, i) => {
+const diffOf = (vs) => { const ps = vs.map((v) => pctNum(v.a, v.b)).filter((x) => x !== null); return ps.length < 2 ? null : Math.floor((Math.max(...ps) - Math.min(...ps)) * 10) / 10; };
+const diffCell = (d) => `<span class="diff">${d === null ? '–' : `차이 <b>${d.toFixed(1)}%p</b>`}</span>`;
+
+// 기간 합계: 막대 / 요일별·월별: 원장님 × 요일(달) 색 칸 표
+function chart(kind, cats, labelOf) {
+  const ds = shownDocs();
+  if (by !== 'sum') {
+    return cats.map((cat) => {
+      const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => val(kind, cat, d, bk)) }));
+      const max = Math.max(...rows.flatMap((r) => r.cells.map((c) => pctNum(c.a, c.b) ?? 0)));
+      const lvl = (p) => (p === null || p === 0 ? 0 : Math.min(5, Math.ceil((p / max) * 5)));
+      return `<div class="hblock"><h5>${labelOf(cat)}</h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(pctNum(c.a, c.b))}">${pct(c.a, c.b)}<small>${num(c.a)}${c.unit ?? '건'}</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+    }).join('');
+  }
+  const all = cats.map((cat) => ({ cat, vs: ds.map((d) => ({ d, ...val(kind, cat, d, null) })) }));
+  const max = Math.max(...all.flatMap((c) => c.vs.map((v) => pctNum(v.a, v.b) ?? 0)));
+  return `<div class="gbars">${all.map(({ cat, vs }) => `<div class="grow"><span class="lb">${labelOf(cat)}</span>${bars(vs, max)}${diffCell(diffOf(vs))}</div>`).join('')}</div>`;
+}
+function bars(vs, max, extra) {
+  return `<div class="bars">${vs.map((v) => {
     const p = pctNum(v.a, v.b);
     const w = p === null || max === 0 ? 0 : Math.round((p / max) * 10000) / 100;
-    return `<div class="b${v.b < 10 ? ' faint' : ''}"><span class="track"><span class="fill" style="width:${w}%;background:${COLORS[i]}"></span></span><span class="v"><b>${pct(v.a, v.b)}</b> · ${num(v.a)}${v.unit ?? '건'}${v.extra ?? ''}</span></div>`;
+    return `<div class="b${v.b < 10 ? ' faint' : ''}"><span class="who">${v.d}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${w}%;background:${colorOf(v.d)}"></span></span><span class="v"><b>${pct(v.a, v.b)}</b> · ${num(v.a)}${v.unit ?? '건'}${extra ? extra(v) : ''}</span></div>`;
   }).join('')}</div>`;
 }
-const diffOf = (vals) => { const ps = vals.map((v) => pctNum(v.a, v.b)).filter((x) => x !== null); return ps.length < 2 ? null : Math.floor((Math.max(...ps) - Math.min(...ps)) * 10) / 10; };
-const diffCell = (d) => `<span class="diff">${d === null ? '–' : `차이 <b>${d.toFixed(1)}%p</b>`}</span>`;
-function toggle(id, label) { return `<p style="margin-top:8px"><button type="button" class="tbtn" data-open="${id}" aria-expanded="${open[id]}">${label} ${down}</button></p>`; }
+const byNote = () => by === 'week' ? '요일별은 그 날짜의 요일로 나눠 셉니다.' : by === 'month' ? '월별은 그 날짜가 든 달로 나눠 셉니다. 기간 첫 달·끝 달은 기간 안 날만이에요.' : '';
 
-function mixPart() {
-  const others = GROUPS.filter((g) => g !== base);
-  const cats = [...others.map((g) => ({ name: '+ ' + g, vals: DOCS.map((d) => ({ a: MIX[d].with[g] ?? 0, b: MIX[d].base })) })),
-    { name: base + '만', vals: DOCS.map((d) => ({ a: MIX[d].only, b: MIX[d].base })) }];
-  const max = Math.max(...cats.flatMap((c) => c.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
-  const head = `<tr><th scope="col">원장님</th><th scope="col">${base} 받은 날</th>${others.map((g) => `<th scope="col">+ ${g}</th>`).join('')}<th scope="col">${base}만</th></tr>`;
-  const rows = DOCS.map((d) => `<tr><td>${d}</td><td>${num(MIX[d].base)}건</td>${others.map((g) => `<td>${pct(MIX[d].with[g] ?? 0, MIX[d].base)}<small>${num(MIX[d].with[g] ?? 0)}건</small></td>`).join('')}<td>${pct(MIX[d].only, MIX[d].base)}<small>${num(MIX[d].only)}건</small></td></tr>`).join('');
-  const tb = DOCS.reduce((s, d) => s + MIX[d].base, 0);
-  const total = `<tr class="sum"><td>전체</td><td>${num(tb)}건</td>${others.map((g) => { const a = DOCS.reduce((s, d) => s + (MIX[d].with[g] ?? 0), 0); return `<td>${pct(a, tb)}<small>${num(a)}건</small></td>`; }).join('')}<td>${pct(DOCS.reduce((s, d) => s + MIX[d].only, 0), tb)}<small>${num(DOCS.reduce((s, d) => s + MIX[d].only, 0))}건</small></td></tr>`;
-  return `<div class="part">
-    <div class="ph"><h4>${base} 받은 날 함께 받은 치료</h4>
-      <label class="ctl">기준 묶음 <select class="pick" id="base">${GROUPS.map((g) => `<option${g === base ? ' selected' : ''}>${g}</option>`).join('')}</select></label></div>
-    ${legend()}
-    <div class="gbars">${cats.map((c) => `<div class="grow"><span class="lb">${c.name}</span>${bars(c.vals, max)}${diffCell(diffOf(c.vals))}</div>`).join('')}</div>
-    ${toggle('mix', '숫자 표 보기')}
-    <div class="tw" ${open.mix ? '' : 'hidden'}><table class="nt"><caption class="sr">원장님마다 ${base} 받은 날 함께 받은 치료</caption><thead>${head}</thead><tbody>${rows}${total}</tbody></table></div>
-    <p class="note">${base} 받은 날, 같은 날 함께 받은 묶음의 비율이에요. 한 날에 둘 이상 받으면 칸마다 세서, 더하면 100%가 넘을 수 있어요. '${base}만'은 그날 ${others.join('·')} 없이 받은 날이에요.</p>
+function tools() {
+  return `<div class="tools">
+    <div class="trow"><span class="tl">견줄 원장님</span>${docs().map((d) => `<button type="button" class="chip" data-doc="${d}" aria-pressed="${shownSet().has(d)}"><i style="background:${colorOf(d)}"></i>${d} <span style="color:var(--muted)">${num(visits(d))}건</span></button>`).join('')}
+      ${docs().length > 1 ? '<button type="button" class="tbtn" data-docall>모두</button>' : ''}</div>
+    ${docs().length > FIRST ? `<p style="margin:-4px 0 0 96px;font-size:12px;line-height:16px;color:var(--muted)">원장님이 ${docs().length}분이라 진료 건 많은 ${FIRST}분을 먼저 보여요. 눌러서 더하거나 뺄 수 있어요.</p>` : ''}
+    <div class="trow"><span class="tl">나눠 보기</span><span class="seg" role="group" aria-label="나눠 보기">${[['sum', '기간 합계'], ['week', '요일별'], ['month', '월별']].map(([k, t]) => `<button type="button" data-by="${k}" aria-pressed="${by === k}">${t}</button>`).join('')}</span>
+      <span>기간은 위 기간 단추를 따라요. [기간 고르기]로 직접 정할 수 있어요.</span></div>
   </div>`;
 }
 
-// 몇 번 왔나: 기간 안 기준 묶음 받은 환자(명)를 기간 안 횟수로. sum = 횟수 합(평균용)
-const TIMES = {
-  any:  { '김원장': { n: 290, t: [110, 78, 44, 58], sum: 700 }, '이원장': { n: 210, t: [109, 53, 23, 25], sum: 400 } },
-  same: { '김원장': { n: 290, t: [150, 70, 40, 30], sum: 560 }, '이원장': { n: 210, t: [140, 40, 18, 12], sum: 330 } },
-};
+function mixPart() {
+  const others = GROUPS.filter((g) => g !== base);
+  return `<div class="part">
+    <div class="ph"><h4>${base} 받은 날 함께 받은 치료</h4>
+      <label class="ctl">기준 묶음 <select class="pick" id="base">${GROUPS.map((g) => `<option${g === base ? ' selected' : ''}>${g}</option>`).join('')}</select></label></div>
+    ${chart('mix', [...others, 'only'], (c) => (c === 'only' ? `${base}만` : `+ ${c}`))}
+    <p class="note">${base} 받은 날, 같은 날 함께 받은 묶음의 비율이에요. 한 날에 둘 이상 받으면 칸마다 세서, 더하면 100%가 넘을 수 있어요. '${base}만'은 그날 ${others.join('·')} 없이 받은 날이에요. ${byNote()}</p>
+  </div>`;
+}
+
 function fuPart() {
-  const F = FU[fu], T = TIMES[fu];
-  const cats = [['7일 안', 'd7'], ['14일 안', 'd14'], ['30일 안', 'd30']].map(([name, k]) => ({ name, vals: DOCS.map((d) => ({ a: F[d][k], b: F[d].n })) }));
-  cats.push({ name: '30일 안에 안 옴', vals: DOCS.map((d) => ({ a: F[d].n - F[d].d30, b: F[d].n })) });
-  const max = Math.max(...cats.flatMap((c) => c.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
-  const tcats = ['1회', '2회', '3회', '4회 이상'].map((name, i) => ({ name: name + ' 환자', vals: DOCS.map((d) => ({ a: T[d].t[i], b: T[d].n, unit: '명' })) }));
-  const tmax = Math.max(...tcats.flatMap((c) => c.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
-  const avg = (f) => f.d30 === 0 ? '–' : (Math.floor((f.days * 10) / f.d30) / 10).toFixed(1) + '일';
-  const tavg = (t) => t.n === 0 ? '–' : (Math.floor((t.sum * 10) / t.n) / 10).toFixed(1) + '회';
-  const unitName = fu === 'any' ? '방문' : base;
-  const head = `<tr><th scope="col">원장님</th><th scope="col">센 ${base}</th><th scope="col">7일 안</th><th scope="col">14일 안</th><th scope="col">30일 안</th><th scope="col">30일 안에 안 옴</th><th scope="col">평균 F/U 주기</th><th scope="col">${base} 환자</th><th scope="col">1회</th><th scope="col">2회</th><th scope="col">3회</th><th scope="col">4회 이상</th><th scope="col">평균 횟수</th></tr>`;
-  const row = (name, f, t, cls = '') => `<tr class="${cls}"><td>${name}</td><td>${num(f.n)}건</td>${['d7', 'd14', 'd30'].map((k) => `<td>${pct(f[k], f.n)}<small>${num(f[k])}건</small></td>`).join('')}<td>${pct(f.n - f.d30, f.n)}<small>${num(f.n - f.d30)}건</small></td><td>${avg(f)}</td><td>${num(t.n)}명</td>${t.t.map((x) => `<td>${pct(x, t.n)}<small>${num(x)}명</small></td>`).join('')}<td>${tavg(t)}</td></tr>`;
-  const FT = ['n', 'd7', 'd14', 'd30', 'days'].reduce((o, k) => ({ ...o, [k]: DOCS.reduce((s, d) => s + F[d][k], 0) }), {});
-  const TT = { n: DOCS.reduce((s, d) => s + T[d].n, 0), t: [0, 1, 2, 3].map((i) => DOCS.reduce((s, d) => s + T[d].t[i], 0)), sum: DOCS.reduce((s, d) => s + T[d].sum, 0) };
+  const unitName = fu === 'visit' ? '방문' : base;
+  const avg = (d) => (7 + 6 * rnd('avg', d, fu)).toFixed(1) + '일';
+  const tavg = (d) => (1.5 + 1.2 * rnd('tavg', d, fu)).toFixed(1) + '회';
   return `<div class="part">
     <div class="ph"><h4>${base} 환자 F/U</h4>
-      <span class="ctl">세는 것
-        <span class="seg" role="group" aria-label="무엇으로 셀까">
-          <button type="button" data-fu="any" aria-pressed="${fu === 'any'}">방문 기준</button>
-          <button type="button" data-fu="same" aria-pressed="${fu === 'same'}">${base} 기준</button>
-        </span></span></div>
-    ${legend()}
-    <p class="note" style="margin-top:12px;font-weight:600;color:var(--ink)">다시 온 간격 <span style="font-weight:400;color:var(--muted)">· ${base} 받은 뒤 다음 ${unitName}까지</span></p>
-    <div class="gbars">${cats.map((c) => `<div class="grow"><span class="lb">${c.name}</span>${bars(c.vals, max)}${diffCell(diffOf(c.vals))}</div>`).join('')}</div>
-    <p class="avg">평균 F/U 주기: ${DOCS.map((d) => `${d} <b>${avg(F[d])}</b>`).join(' · ')}</p>
-    <p class="note" style="margin-top:20px;font-weight:600;color:var(--ink)">몇 번 왔나 <span style="font-weight:400;color:var(--muted)">· 기간 안 ${unitName} 횟수, ${base} 받은 환자</span></p>
-    <div class="gbars">${tcats.map((c) => `<div class="grow"><span class="lb">${c.name}</span>${bars(c.vals, tmax)}${diffCell(diffOf(c.vals))}</div>`).join('')}</div>
-    <p class="avg">평균 횟수: ${DOCS.map((d) => `${d} <b>${tavg(T[d])}</b>`).join(' · ')}</p>
-    ${toggle('fu', '숫자 표 보기')}
-    <div class="tw" ${open.fu ? '' : 'hidden'}><table class="nt"><caption class="sr">원장님마다 ${base} 환자 F/U</caption><thead>${head}</thead><tbody>${DOCS.map((d) => row(d, F[d], T[d])).join('')}${row('전체', FT, TT, 'sum')}</tbody></table></div>
-    <p class="note">${fu === 'any' ? '방문 기준은 무슨 진료로든 다시 온 날을 셉니다.' : `${base} 기준은 ${base}를 다시 받은 날만 셉니다.`} 간격은 ${base} 받은 다음 날부터 세고, 30일이 다 지나지 않은 날은 아직 셀 수 없어 빼요. 평균 F/U 주기는 30일 안에 다시 온 경우만이에요. 몇 번 왔나는 고른 기간 안 횟수이고, 원장님은 그 환자가 기간 안 처음 ${base} 받은 날의 원장님이에요. 10건이 안 되는 칸은 흐리게 보여요.</p>
+      <span class="ctl">세는 것 <span class="seg" role="group" aria-label="무엇으로 셀까">
+        <button type="button" data-fu="visit" aria-pressed="${fu === 'visit'}">방문 기준</button>
+        <button type="button" data-fu="base" aria-pressed="${fu === 'base'}">${base} 기준</button></span></span></div>
+    <h5 class="mini">다시 온 간격 <span>· ${base} 받은 뒤 다음 ${unitName}까지</span></h5>
+    ${chart('fu', ['d7', 'd14', 'd30', 'miss'], (c) => ({ d7: '7일 안', d14: '14일 안', d30: '30일 안', miss: '30일 안에 안 옴' })[c])}
+    ${by === 'sum' ? `<p class="avg">평균 F/U 주기: ${shownDocs().map((d) => `${d} <b>${avg(d)}</b>`).join(' · ')}</p>` : ''}
+    <h5 class="mini">몇 번 왔나 <span>· 기간 안 ${unitName} 횟수, ${base} 받은 환자</span></h5>
+    ${by === 'sum' ? chart('times', [0, 1, 2, 3], (c) => ['1회 환자', '2회 환자', '3회 환자', '4회 이상 환자'][c]) + `<p class="avg">평균 횟수: ${shownDocs().map((d) => `${d} <b>${tavg(d)}</b>`).join(' · ')}</p>`
+      : '<p class="note">몇 번 왔나는 기간 합계로만 봐요(한 환자가 여러 요일·달에 걸쳐 와서).</p>'}
+    <p class="note">${fu === 'visit' ? '방문 기준은 무슨 진료로든 다시 온 날을 셉니다.' : `${base} 기준은 ${base} 다시 받은 날만 셉니다.`} 간격은 ${base} 받은 다음 날부터 세고, 30일이 다 지나지 않은 날은 아직 셀 수 없어 빼요. 평균 F/U 주기는 30일 안에 다시 온 경우만이에요. 몇 번 왔나는 고른 기간 안 횟수이고, 원장님은 그 환자가 기간 안 처음 ${base} 받은 날의 원장님이에요. 10건이 안 되는 칸은 흐리게 보여요. ${byNote()}</p>
   </div>`;
 }
 
 function cmpPart() {
-  const groups = CMP.map((g) => ({ ...g, vals: DOCS.map((d) => ({ a: g.n[d], b: VISITS[d] })) })).map((g) => ({ ...g, diff: diffOf(g.vals) }))
-    .sort((a, b) => (b.diff ?? -1) - (a.diff ?? -1));
-  const max = Math.max(...groups.flatMap((g) => g.vals.map((v) => pctNum(v.a, v.b) ?? 0)));
+  const ds = shownDocs();
+  const codesOf = (g) => ({ '도수치료': ['MT20', 'MT30'], '체외충격파': ['ESWT7', 'ESWT12'], '수액': ['IVF1', 'IVF2'], '주사': ['INJA', 'INJB'], '초음파': ['SONO1'], 'C-arm 주사': ['CARM1'] })[g];
+  if (by !== 'sum') {
+    return `<div class="part"><div class="ph"><h4>처방별 비교<span class="sub">진료 100건 중 몇 건</span></h4></div>
+      ${chart('cmp', GROUPS, (g) => g)}
+      <p class="note">진료 건 = 그 원장님이 본 환자·날이에요. 처방 코드별은 기간 합계에서 묶음을 펼쳐 봐요. ${byNote()}</p></div>`;
+  }
+  const groups = GROUPS.map((g) => { const vs = ds.map((d) => ({ d, ...val('cmp', g, d, null) })); return { g, vs, diff: diffOf(vs) }; }).sort((a, b) => (b.diff ?? -1) - (a.diff ?? -1));
+  if (openCmp.size === 0) openCmp.add(groups[0].g);
+  const max = Math.max(...groups.flatMap((g) => g.vs.map((v) => pctNum(v.a, v.b) ?? 0)));
   const top = groups.filter((g) => (g.diff ?? 0) >= 1).slice(0, 3);
-  const line = (g) => { const order = DOCS.map((d, i) => ({ d, p: pctNum(g.vals[i].a, g.vals[i].b) })).sort((a, b) => b.p - a.p);
-    return `<p><b>${g.g}</b> — ${order.map((o) => `${o.d} ${o.p.toFixed(1)}%`).join(', ')} (${g.diff.toFixed(1)}%p 차이)</p>`; };
-  const codeRows = (g) => {
-    const cmax = Math.max(...g.codes.flatMap((c) => DOCS.map((d) => pctNum(c.n[d], VISITS[d]) ?? 0)));
-    return `<div class="codes">${g.codes.map((c) => {
-      const vals = DOCS.map((d) => ({ a: c.n[d], b: VISITS[d] }));
-      return `<div class="grow"><span class="lb">${c.c}<small>${c.name}</small></span>${bars(vals, cmax)}${diffCell(diffOf(vals))}</div>`;
-    }).join('')}</div>`;
-  };
+  const line = (g) => { const o = [...g.vs].sort((a, b) => pctNum(b.a, b.b) - pctNum(a.a, a.b)); const hi = o[0], lo = o[o.length - 1];
+    return `<p><b>${g.g}</b> — 가장 많은 ${hi.d} ${pct(hi.a, hi.b)}, 가장 적은 ${lo.d} ${pct(lo.a, lo.b)} (${g.diff.toFixed(1)}%p 차이)</p>`; };
   return `<div class="part">
     <div class="ph"><h4>처방별 비교<span class="sub">진료 100건 중 몇 건 · 차이 큰 차례</span></h4></div>
     <div class="summary" aria-label="차이가 큰 곳">${top.map(line).join('')}</div>
-    ${legend()}
-    <p class="note" style="margin-top:4px">진료 건: ${DOCS.map((d) => `${d} ${num(VISITS[d])}건`).join(' · ')}</p>
     <div class="gbars">${groups.map((g) => {
-      const isOpen = open.cmp.has(g.g);
-      return `<div class="grow${isOpen ? ' open' : ''}"><button type="button" class="lb" data-cmp="${g.g}" aria-expanded="${isOpen}">${chev}<span>${g.g}<small>처방 ${g.codes.length}개</small></span></button>${bars(g.vals, max)}${diffCell(g.diff)}${isOpen ? codeRows(g) : ''}</div>`;
+      const isOpen = openCmp.has(g.g);
+      const codes = isOpen ? `<div class="codes">${codesOf(g.g).map((c) => { const vs = ds.map((d) => ({ d, ...val('code', c, d, null) })); const m = Math.max(...vs.map((v) => pctNum(v.a, v.b) ?? 0));
+        return `<div class="grow"><span class="lb">${c}</span>${bars(vs, m)}${diffCell(diffOf(vs))}</div>`; }).join('')}</div>` : '';
+      return `<div class="grow"><button type="button" class="lb" data-cmp="${g.g}" aria-expanded="${isOpen}">${chev}<span>${g.g}<small>처방 ${codesOf(g.g).length}개</small></span></button>${bars(g.vs, max)}${diffCell(g.diff)}${codes}</div>`;
     }).join('')}</div>
     <p class="note">진료 건 = 그 원장님이 본 환자·날이에요. 묶음 줄을 누르면 그 안 처방 코드별로 펼쳐져요.</p>
   </div>`;
 }
 
-// 총투여량: 고른 처방(병원마다 저장). 모든 코드의 원장님별 건수·양(지어낸 예)
 const CATALOG = [
-  { c: 'INJA', name: '주사약 A', n: { '김원장': 300, '이원장': 150 }, q: { '김원장': 600, '이원장': 450 } },
-  { c: 'INJB', name: '주사약 B', n: { '김원장': 112, '이원장': 118 }, q: { '김원장': 112, '이원장': 236 } },
-  { c: 'IVF1', name: '수액 A', n: { '김원장': 60, '이원장': 100 }, q: { '김원장': 60, '이원장': 100 } },
-  { c: 'IVF2', name: '수액 B', n: { '김원장': 25, '이원장': 60 }, q: { '김원장': 25, '이원장': 60 } },
-  { c: 'A15', name: '주사약 C', n: { '김원장': 40, '이원장': 22 }, q: { '김원장': 8, '이원장': 4.4 } },
-  { c: 'MT20', name: '도수치료 20분', n: { '김원장': 180, '이원장': 90 }, q: { '김원장': 180, '이원장': 90 } },
+  { c: 'INJA', name: '주사약 A' }, { c: 'INJB', name: '주사약 B' }, { c: 'IVF1', name: '수액 A' }, { c: 'IVF2', name: '수액 B' }, { c: 'A15', name: '주사약 C' }, { c: 'MT20', name: '도수치료 20분' },
 ];
-let picks = ['INJA', 'INJB', 'IVF1'];
-let find = '';
-const qty = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
 function dosePart() {
   const nodose = st === 'nodose';
+  const ds = shownDocs();
   const chosen = picks.map((c) => CATALOG.find((x) => x.c === c)).filter(Boolean);
   const hits = find === '' ? [] : CATALOG.filter((x) => !picks.includes(x.c) && (x.c.toLowerCase().includes(find.toLowerCase()) || x.name.includes(find))).slice(0, 6);
-  const rows = chosen.map((x) => {
-    const max = Math.max(...DOCS.map((d) => x.q[d]));
-    return `<div class="grow"><span class="lb">${x.c}<small>${x.name}</small></span><div class="bars">${DOCS.map((d, i) => {
-      const w = max === 0 ? 0 : Math.round((x.q[d] / max) * 10000) / 100;
-      const per = x.n[d] === 0 ? '–' : qty(Math.floor((x.q[d] * 100) / x.n[d]) / 100);
-      return `<div class="b"><span class="track"><span class="fill" style="width:${w}%;background:${COLORS[i]}"></span></span><span class="v"><b>${qty(x.q[d])}</b> · ${num(x.n[d])}건 · 1건당 ${per}</span></div>`;
-    }).join('')}</div><span class="diff"><button type="button" class="tbtn" data-unpick="${x.c}" aria-label="${x.c} 빼기">빼기</button></span></div>`;
+  const amount = (x, d, bk) => { const n = Math.round(visits(d) * share(bk) * (0.03 + 0.2 * rnd('dn', x.c, d, bk))); return { n, q: Math.round(n * (1 + 2 * rnd('dq', x.c, d)) * 10) / 10 }; };
+  let body;
+  if (chosen.length === 0) body = '<p class="empty">총투여량을 볼 처방을 찾아 더해 주세요.</p>';
+  else if (nodose) body = '<p class="empty"><b>도우미를 올리면 총투여량이 보여요</b></p><p class="note">지금 도우미는 처방 양을 보내지 않아요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>';
+  else if (by !== 'sum') body = chosen.map((x) => {
+    const rows = ds.map((d) => ({ d, cells: buckets().map((bk) => amount(x, d, bk)) }));
+    const max = Math.max(...rows.flatMap((r) => r.cells.map((c) => c.q)));
+    const lvl = (v) => (v === 0 ? 0 : Math.min(5, Math.ceil((v / max) * 5)));
+    return `<div class="hblock"><h5>${x.c} <span style="font-weight:400;color:var(--muted)">${x.name}</span></h5><div class="hw"><table class="heat"><thead><tr><th></th>${buckets().map((b) => `<th scope="col">${b}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th scope="row">${r.d}</th>${r.cells.map((c) => `<td class="l${lvl(c.q)}">${qty(c.q)}<small>${num(c.n)}건</small></td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
   }).join('');
+  else body = `<div class="gbars">${chosen.map((x) => {
+    const vs = ds.map((d) => ({ d, ...amount(x, d, null) }));
+    const max = Math.max(...vs.map((v) => v.q));
+    return `<div class="grow"><span class="lb">${x.c}<small>${x.name}</small></span><div class="bars">${vs.map((v) => {
+      const w = max === 0 ? 0 : Math.round((v.q / max) * 10000) / 100;
+      const per = v.n === 0 ? '–' : qty(Math.floor((v.q * 100) / v.n) / 100);
+      return `<div class="b"><span class="who">${v.d}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${w}%;background:${colorOf(v.d)}"></span></span><span class="v"><b>${qty(v.q)}</b> · ${num(v.n)}건 · 1건당 ${per}</span></div>`;
+    }).join('')}</div><span class="diff"><button type="button" class="tbtn" data-unpick="${x.c}" aria-label="${x.c} 빼기">빼기</button></span></div>`;
+  }).join('')}</div>`;
   return `<div class="part">
     <div class="ph"><h4>총투여량<span class="sub">고른 처방 · 투여량 × 일수의 합</span></h4></div>
-    <div class="ctl" style="margin-top:8px">
-      <label>총투여량 볼 처방 찾기 <input id="find" value="${find}" placeholder="코드나 이름" style="height:30px;width:220px;padding:0 10px;border:1px solid var(--line-strong);border-radius:4px;font-size:13px;color:var(--ink)"></label>
+    <div class="ctl" style="margin-top:8px"><label>총투여량 볼 처방 찾기 <input class="find" id="find" value="${find}" placeholder="코드나 이름"></label>
       ${hits.map((x) => `<button type="button" class="tbtn" data-pick="${x.c}">+ ${x.c} ${x.name}</button>`).join('')}
-    </div>
-    ${chosen.length === 0 ? '<p class="empty">총투여량을 볼 처방을 찾아 더해 주세요.</p>' : nodose
-      ? '<p class="empty"><b>도우미를 올리면 총투여량이 보여요</b></p><p class="note">지금 도우미는 처방 양을 보내지 않아요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>'
-      : `${legend()}<div class="gbars">${rows}</div>`}
-    <p class="note">고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. 처방마다 단위가 달라 처방끼리는 더하지 않고, 막대는 처방마다 가장 큰 원장님을 끝으로 그려요.</p>
+      ${by !== 'sum' ? chosen.map((x) => `<button type="button" class="tbtn" data-unpick="${x.c}">${x.c} 빼기</button>`).join('') : ''}</div>
+    ${body}
+    <p class="note">고른 처방은 이 병원 계정에 저장돼 다음에도 그대로예요. 처방마다 단위가 달라 처방끼리는 더하지 않고, 막대는 처방마다 가장 큰 원장님을 끝으로 그려요. ${byNote()}</p>
   </div>`;
 }
 
@@ -347,24 +351,25 @@ function render() {
   if (st === 'update') return note('도우미를 업데이트하면 보여요', '새 도우미가 나이·보험·동네·접수 시각·원장님을 함께 읽어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.');
   if (st === 'oneroom') { body.innerHTML = `<p class="empty">원장님이 한 분이라 나누어 볼 것이 없어요.</p>`; return; }
   if (st === 'nogroup') return note('처방 묶음이 없어요', "'묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요.");
-  body.innerHTML = mixPart() + fuPart() + cmpPart() + dosePart() +
+  if (shown !== null && [...shown].some((d) => !docs().includes(d))) shown = null;
+  const few = shownDocs().length === 0;
+  body.innerHTML = tools() + (few ? '<p class="empty">견줄 원장님을 한 분 이상 골라 주세요.</p>' : mixPart() + fuPart() + cmpPart() + dosePart()) +
     `<p class="note" style="margin-top:16px">원장님은 접수할 때 정한 진료의예요('원장님별' 칸과 같아요). 묶음은 '묶음별 추세'의 묶음을 함께 써요. 묶음을 고친 뒤에는 다시 불러와야 맞게 나와요.</p>`;
-  document.getElementById('base').addEventListener('change', (e) => { base = e.target.value; render(); });
-  body.querySelectorAll('[data-fu]').forEach((b) => b.addEventListener('click', () => { fu = b.dataset.fu; render(); }));
-  body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { open[b.dataset.open] = !open[b.dataset.open]; render(); }));
+  const $ = (sel, fn) => body.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => fn(b)));
+  const sel = document.getElementById('base'); if (sel) sel.addEventListener('change', (e) => { base = e.target.value; render(); });
+  $('[data-doc]', (b) => { const s = new Set(shownSet()); s.has(b.dataset.doc) ? s.delete(b.dataset.doc) : s.add(b.dataset.doc); shown = s; render(); });
+  $('[data-docall]', () => { shown = new Set(docs()); render(); });
+  $('[data-by]', (b) => { by = b.dataset.by; render(); });
+  $('[data-fu]', (b) => { fu = b.dataset.fu; render(); });
+  $('[data-cmp]', (b) => { const g = b.dataset.cmp; openCmp.has(g) ? openCmp.delete(g) : openCmp.add(g); render(); });
+  $('[data-pick]', (b) => { picks = [...picks, b.dataset.pick]; find = ''; render(); });
+  $('[data-unpick]', (b) => { picks = picks.filter((c) => c !== b.dataset.unpick); render(); });
   const fi = document.getElementById('find'); if (fi) fi.addEventListener('input', (e) => { find = e.target.value; render(); const n = document.getElementById('find'); n.focus(); n.setSelectionRange(find.length, find.length); });
-  body.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { picks = [...picks, b.dataset.pick]; find = ''; render(); }));
-  body.querySelectorAll('[data-unpick]').forEach((b) => b.addEventListener('click', () => { picks = picks.filter((c) => c !== b.dataset.unpick); render(); }));
-  body.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', () => { const g = b.dataset.cmp; open.cmp.has(g) ? open.cmp.delete(g) : open.cmp.add(g); render(); }));
 }
 
 document.querySelectorAll('[data-st]').forEach((b) => {
   b.setAttribute('aria-pressed', String(b.dataset.st === st));
-  b.addEventListener('click', () => {
-    st = b.dataset.st;
-    document.querySelectorAll('[data-st]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    render();
-  });
+  b.addEventListener('click', () => { st = b.dataset.st; shown = null; document.querySelectorAll('[data-st]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); render(); });
 });
 render();
 </script>
