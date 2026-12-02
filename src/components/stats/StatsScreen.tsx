@@ -82,8 +82,9 @@ const DOCTOR_LINE_STORE: DoctorLineStore = { read: () => readDoctorLines(), add:
 // lines = 이 답을 센 만든 줄(원장님별 진료의 줄 번호 → 이름, room-rx AC-9905.7·AC-9905.9)
 type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; lines: DoctorLines; view: BitSectionsView | null; error: ErrorCode | null }
 
-// 저장하지 않은 불러오기의 안내. 비트는 확인 건수와 "처방별·보고는 방금 불러온 숫자", 파일은 건수만이다
-type Incomplete = { kind: 'bit'; checks: StatsChecks } | ({ kind: 'file' } & FileIncomplete)
+// 저장하지 않은 불러오기의 안내. 비트는 확인 건수와 "처방별·보고는 방금 불러온 숫자", 파일은 건수만이다.
+// past = 지난 기간 계획(stats-view-load AC-8902.3): 보고 문장을 바꾸지 않았으므로 "처방별만 방금 불러온 숫자"다
+type Incomplete = { kind: 'bit'; checks: StatsChecks; past: boolean } | ({ kind: 'file' } & FileIncomplete)
 
 function incompleteLine(note: Incomplete): string {
   if (note.kind === 'bit') {
@@ -100,7 +101,8 @@ function incompleteLine(note: Incomplete): string {
 }
 
 function IncompleteCard({ note, latest }: { note: Incomplete; latest: SavedLatest }) {
-  const parts = [latest && `아래 그래프는 전에 저장한 숫자(${stampOf(latest.at)} 저장)예요.`, note.kind === 'bit' && '처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.'].filter(Boolean)
+  const fresh = note.kind === 'bit' && (note.past ? '처방별 신환·재진은 방금 불러온 숫자예요.' : '처방별 신환·재진과 보고 문장은 방금 불러온 숫자예요.')
+  const parts = [latest && `아래 그래프는 전에 저장한 숫자(${stampOf(latest.at)} 저장)예요.`, fresh].filter(Boolean)
   return (
     <div role="status" className="mt-4 flex items-start gap-2 rounded-control bg-warning-soft px-4 py-3">
       <Icon name="stop" className="mt-0.5 shrink-0 text-warning" />
@@ -375,6 +377,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 묶음은 누를 때 한 번 서버에서 다시 읽어 모든 조각이 같이 쓴다(AC-1205.7). 비트 요청은 그것을 기다리지 않는다.
   // forLoad는 거절하지 않고 5초 안에 늘 풀린다(실패·한도 넘김이면 화면의 묶음).
   // 첫 조각의 읽기 실패(runJob의 오류 카드)·확인 필요·저장 실패는 지금과 같고, 둘째부터는 다음 조각을 읽지 않고 멈춤 상자다.
+  // 지난 기간 계획(stats-view-load REQ-8902)은 보고 문장을 바꾸지 않고(읽은 끝날의 숫자라 오늘 보고가 아니다) 다 끝나도 끝난 상자가 없다(멈춤 상자는 그대로).
   // 모든 조각을 저장했을 때만 참이다(그때만 매출을 읽는다, stats-revenue AC-4108.4)
   async function readParts(plan: LoadPlan, start: number, closeToday: boolean, savedTo: string): Promise<boolean> {
     const groupDefs = groups.forLoad()
@@ -396,12 +399,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           if (i === 0) throw error
           return stop(i, `(오류 번호 ${errorCodeOf(error)})`)
         }
-        // 보고 문장은 오늘에 끝나는 첫 조각의 숫자다. 처방별·세 칸은 keepAt 조각을 읽은 뒤 한 번 묻는다
-        if (i === 0) setReport({ numbers: view.report, loadedAt: clockOf(new Date()), closedToday: closeToday })
+        // 보고 문장은 오늘에 끝나는 첫 조각의 숫자다(지난 기간 계획은 바꾸지 않는다). 처방별·세 칸은 keepAt 조각을 읽은 뒤 한 번 묻는다
+        if (i === 0 && !plan.past) setReport({ numbers: view.report, loadedAt: clockOf(new Date()), closedToday: closeToday })
         if (i === plan.keepAt) setLoads((n) => n + 1)
         if (view.quality !== 'valid' || view.months === null || view.days === null) {
-          if (i > 0) return stop(i, incompleteLine({ kind: 'bit', checks: view.checks }))
-          setIncomplete({ kind: 'bit', checks: view.checks })
+          const note: Incomplete = { kind: 'bit', checks: view.checks, past: plan.past }
+          if (i > 0) return stop(i, incompleteLine(note))
+          setIncomplete(note)
           return false
         }
         // 이 조각이 저장할 달·날·세 칸 합계·덮은 기간만(partSave). 조각이 하나면 Worker 값 그대로다(세 칸 합계 검사·크기는 saveStats, AC-2902.2)
@@ -409,7 +413,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         setSavedUnread(saved)
         if (!saved) return i === 0 ? false : stop(i, '(오류 번호 E-STATS-SAVE-FAILED)')
       }
-      setRun({ plan, done: plan.parts.length, savedTo, closeToday, stop: null })
+      if (!plan.past) setRun({ plan, done: plan.parts.length, savedTo, closeToday, stop: null })
       return true
     } finally {
       setPartAt(null)
