@@ -8,6 +8,7 @@ import { groupKey } from '@/components/stats/treatmentView'
 import type { StatsRange } from '@/components/stats/view'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { PatientValueLine, PeriodValue } from '@/types/stats'
+import { BitEmpty } from './BitEmpty'
 import type { BitSectionsShown } from './PatientMixSection'
 import { Section } from './parts'
 import { useTabDesc } from './RxSection'
@@ -17,10 +18,15 @@ import { useTabDesc } from './RxSection'
 // 받은 치료 이름은 지금 묶음의 열쇠(groupKey)로 찾아 붙인다.
 // 지금 묶음에 없는 열쇠가 든 줄(불러온 뒤 묶음을 바꿈)은 그리지 않는다. 줄 차례는 Worker가 준 그대로다(평균이 작은 순, '그 밖'은 맨 끝).
 // 금액은 시안처럼 만 원 아래까지 쓴다("41만 2,000원"). 환자별 금액은 Worker 밖으로 나오지 않는다(이 칸은 1명당 숫자만 받는다)
+// stats-tabs(REQ-9104 AC-9104.2·AC-9104.3, 시안 docs/mockups/stats-tabs/index.html .ph): 이 기기에서 안 불러옴(null) · 이 기간 없음(none)은 빈 자리 상자(BitEmpty)다.
+//   단추는 통계 화면이 BitLoadContext를 줄 때만(BitEmpty가 정한다). 옛 도우미 · 셀 환자 없음은 지금 한 줄 그대로다.
+//   상자 글은 이 파일 상수로 둔다(bitState 글을 빌리지 않는다, design.md §6)
 
 const TITLE = '신환 1명당 매출'
 const DESC = '고른 기간 신환이 그 기간에 낸 진료비를 받은 치료별로 봐요'
-const NOT_HERE = '비트에서 불러오면 볼 수 있어요'
+// 빈 자리 상자 (가) 이 기기에서 안 불러옴 · (나) 불러왔지만 이 기간 없음 (AC-9104.2)
+const NOT_HERE = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' }
+const NOT_LOADED = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' }
 const OLD_HELPER = '도우미를 0.11.0으로 올리면 볼 수 있어요'
 const NOBODY = '아직 셀 환자가 없어요'
 const BY_CARE = '받은 치료별'
@@ -154,8 +160,18 @@ export function PatientValueSection({ view, groups, range }: { view: BitSections
       </Section>
     )
   }
+  // 비트 답이 없음: 빈 자리 상자(제목·설명 바로 아래)
+  if (view === null || view.kind === 'none') {
+    const empty = view === null ? NOT_HERE : NOT_LOADED
+    return (
+      <Section title={TITLE} desc={head}>
+        {lead}
+        <BitEmpty title={empty.title} text={empty.text} />
+      </Section>
+    )
+  }
   // 고른 기간 숫자(period)가 없는 답: 옛 도우미(v2 답·0.11.0 전 v3~v5 답, 금액 줄 없음)
-  const note = view === null || view.kind === 'none' ? NOT_HERE : value === undefined ? OLD_HELPER : value.n === 0 ? NOBODY : null
+  const note = value === undefined ? OLD_HELPER : value.n === 0 ? NOBODY : null
   if (note !== null || value === undefined) {
     return (
       <Section title={TITLE} desc={head}>
