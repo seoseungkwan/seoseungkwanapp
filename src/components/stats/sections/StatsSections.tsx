@@ -2,9 +2,11 @@ import { useMemo } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
 import { pickReportText, type ReportRx } from '@/components/stats/periodPick'
+import { rxCatalog } from '@/components/stats/rxPickView'
 import { revenueCells, revenueTabs, type RevenueInput } from '@/components/stats/revenueView'
 import { TOC_LINKS } from '@/components/stats/StatsToc'
 import { treatmentRows } from '@/components/stats/treatmentView'
+import { isSavableLine } from '@/components/stats/useRxCatalog'
 import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import type { WideDays } from '@/components/stats/useWideDays'
 import { sunapSpan, workedDays } from '@/components/stats/sunapView'
@@ -20,9 +22,10 @@ import { addDays } from '@/lib/analytics/dates'
 import type { CalCountRow } from '@/types/calendar'
 import type { RevenueCodeTotal, RevenueMonthCode, SavedRevenueDay } from '@/types/revenue'
 import type { RxGroup } from '@/types/rxGroups'
-import type { RxSplitView } from '@/types/stats'
+import type { DoctorLines, RxSplitView } from '@/types/stats'
 import { AlertsSection } from './AlertsSection'
 import { CalendarSection, type StatsCalendarShown } from './CalendarSection'
+import { DoctorRxSection } from './DoctorRxSection'
 import { DoctorsSection } from './DoctorsSection'
 import { DropoffSection } from './DropoffSection'
 import { GoalSection, type StatsGoalsShown } from './GoalSection'
@@ -40,6 +43,7 @@ import { RxSplitSection } from './RxSplitSection'
 import { SunapSection, type StatsSunapShown } from './SunapSection'
 import { cardRangeText, NoAnchor, SectionAnchor, StatsCard, todayOf } from './parts'
 import { TreatmentTrendSection } from './TreatmentTrendSection'
+import type { DoctorLinesView } from './useDoctorLines'
 import { VisitHoursSection } from './VisitHoursSection'
 import { WeekdaySection } from './WeekdaySection'
 
@@ -142,6 +146,9 @@ type Props = {
   // 다른 의원을 보는 중 저장 합계(admin-view AC-8025.1, viewSums). Block 전환·몇 번까지 받나는 값이 있으면 bit 대신 이것으로 그린다
   // (처방별 신환·재진은 통계 화면이 split으로 넘긴다). null 칸·주지 않음이면 지금과 같다
   sums?: ViewSums
+  // 원장님별 진료 만든 줄(room-rx REQ-9905): lines = useDoctorLines 값, asked = 지금 보기를 센 줄(줄 번호 → 이름, 답이 없으면 null).
+  // 주지 않으면 '원장님별 진료' 칸이 없다
+  doctorLines?: { lines: DoctorLinesView; asked: DoctorLines | null }
 }
 
 // 마지막 끝난 날: 통계 화면은 매출 값에 오늘 진료 끝을 반영한 날을 준다. 매출을 주지 않으면 어제다
@@ -154,7 +161,7 @@ function alertsShown(today: string, wide: Pick<WideDays, 'state' | 'days'>, cal:
   return wide.state === 'ready' && buildAlerts({ today, days: wide.days, cal }) !== null
 }
 
-export function StatsSections({ input, saved, split, report, hospitalName, groups, revision = 0, bit, revenue, sunap, calendar, wide, goals, salesRevision = revision, sums }: Props) {
+export function StatsSections({ input, saved, split, report, hospitalName, groups, revision = 0, bit, revenue, sunap, calendar, wide, goals, salesRevision = revision, sums, doctorLines }: Props) {
   const pick = useMemo(() => pickReport(input, groups.groups), [input, groups.groups])
   const clinic = useClinicProfile()
   const honorific = clinic.profile.honorific
@@ -163,6 +170,9 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
   const uis = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
   // 비트 전용 칸 값: 의사랑 의원이면 주지 않은 것과 같다(칸·탭이 없다)
   const bitShown = uis ? undefined : bit
+  // 원장님별 진료의 처방 이름·찾기 목록(room-rx AC-9905.14): 지금 화면 일 숫자의 처방 목록. 칸이 없으면 세지 않는다
+  const rxShown = bitShown !== undefined && doctorLines !== undefined
+  const catalog = useMemo(() => (rxShown ? rxCatalog(input.days, [], isSavableLine) : []), [rxShown, input.days])
   const periods = useUisPeriods(uis ? input.range.current : null, revision) ?? UIS_READING
   // 예약·전환의 '진료한 날': 마감한 날을 읽는 기간과 같은 기간의 저장된 날 숫자에서 센다
   const worked = useMemo(() => workedDays(input.days, sunapSpan(input.range)), [input.days, input.range])
@@ -283,6 +293,10 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
           </div>
         )}
         {bitShown !== undefined && <DoctorsSection view={bitShown} range={input.range} hospitalName={hospitalName} />}
+        {/* 원장님별 진료(room-rx AC-9905.1): 원장님별 바로 다음, 같은 조건, 전체 폭 */}
+        {bitShown !== undefined && doctorLines !== undefined && (
+          <DoctorRxSection view={bitShown} groups={groups.groups} catalog={catalog} lines={doctorLines.lines} asked={doctorLines.asked} rxId={RX_ID!} />
+        )}
         {wide !== undefined && <HolidaySection today={today} wide={wide} closedDates={closedDates} />}
       </StatsCard>
       {/* 고르기에 들어오고 나갈 때 다시 그린다: [고른 기간 보고]가 처음 눌리고, 나가면 [오늘 일일보고]다 */}

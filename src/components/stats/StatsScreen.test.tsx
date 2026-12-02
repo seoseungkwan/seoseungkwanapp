@@ -8,6 +8,7 @@ import { MIN_HELPER } from '@/lib/bridge/versions'
 import { listCalendarCounts, loadCalendarSettings } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
+import { readDoctorLines } from '@/lib/storage/doctorLines'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
@@ -112,6 +113,37 @@ vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
   }
 })
 vi.mock('@/lib/storage/uisarang', () => ({ saveUisPlan: vi.fn(), readUisHave: vi.fn(), readUisPeriods: vi.fn() }))
+// 원장님별 진료 만든 줄 저장 가짜(room-rx TASK-5). 기본은 만든 줄 없음(beforeEach). 오류 꼴(DoctorLineStoreError)은 진짜다
+vi.mock('@/lib/storage/doctorLines', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/doctorLines')>()),
+  readDoctorLines: vi.fn(),
+  addDoctorLine: vi.fn(),
+  removeDoctorLine: vi.fn(),
+}))
+// 세 칸 묻기에 화면이 실은 값을 본다(room-rx AC-9903.2). 진짜 useStatsWorker를 그대로 돌리고 sections만 받은 인자를 적어 넘긴다.
+// 감싼 함수는 진짜 sections 하나에 하나라(WeakMap) 그리기마다 새 함수가 되지 않는다(묻기 effect가 되풀이되지 않는다)
+const sectionsAsked = vi.hoisted(() => ({ calls: [] as unknown[] }))
+vi.mock('./useStatsWorker', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./useStatsWorker')>()
+  type Sections = ReturnType<typeof real.useStatsWorker>['sections']
+  const wrapped = new WeakMap<Sections, Sections>()
+  return {
+    ...real,
+    useStatsWorker: () => {
+      const view = real.useStatsWorker()
+      let sections = wrapped.get(view.sections)
+      if (sections === undefined) {
+        const inner = view.sections
+        sections = (request) => {
+          sectionsAsked.calls.push(request)
+          return inner(request)
+        }
+        wrapped.set(inner, sections)
+      }
+      return { ...view, sections }
+    },
+  }
+})
 vi.mock('@/workers/runUisarang', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/runUisarang')>()), runUisarang: vi.fn() }))
 
 const TODAY = '2026-11-13' // 금요일
@@ -154,8 +186,8 @@ const TOC = [
   ['보고', 'stats-report'],
 ] as const
 const TOC_NAME = '통계 바로가기'
-// 이 기기에서 불러오기 전 "비트 PC에서 불러오면 보여요" 칸: 처방별 신환·재진 · 보고 문장 + 비트 전용 세 칸(AC-2706.5)
-const BIT_ONLY_COUNT = 5
+// 이 기기에서 불러오기 전 "비트 PC에서 불러오면 보여요" 칸: 처방별 신환·재진 · 보고 문장 + 비트 전용 세 칸(AC-2706.5) + 원장님별 진료(room-rx AC-9905.13)
+const BIT_ONLY_COUNT = 6
 // 서버에 저장된 처방별 추세 묶음 하나(지어낸 이름·코드)와 Worker로 가는 그 정의(열쇠·코드만)
 const SAVED_GROUP: RxGroup = { id: 'g0', name: '가짜 묶음', codes: ['A100'], sortOrder: 0 }
 const defsOf = (group: RxGroup) => [{ id: groupKey(group.codes), codes: group.codes }]
@@ -481,6 +513,9 @@ beforeEach(() => {
   vi.mocked(saveStatsRxGroups).mockImplementation(async (after) => after.map((group, i) => ({ ...group, id: group.id ?? `saved${i}` })))
   answers(SAVED_NOW)
   vi.mocked(readRxPicks).mockResolvedValue([])
+  vi.mocked(readDoctorLines).mockReset()
+  vi.mocked(readDoctorLines).mockResolvedValue([])
+  sectionsAsked.calls.length = 0
   vi.mocked(loadSunapSettings).mockReset()
   vi.mocked(listSunapDays).mockReset()
   vi.mocked(loadSunapSettings).mockResolvedValue({ blockGroup: null, ptGroup: null, kinds: DEFAULT_RSV_KINDS })
@@ -2366,7 +2401,8 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
   it('AC-2706.1·AC-2706.5·AC-4411.1 비트 전용 칸은 환자 카드·진료 운영 카드 안에 있고, 이 기기에서 불러오기 전에는 Worker에 묻지 않고 비트 PC 안내다', async () => {
     const { fake } = await drawReady()
     expect(countIn('stats-patients', BIT_NOTE)).toBe(1)
-    expect(countIn('stats-ops', BIT_NOTE)).toBe(2)
+    // 시간대별 접수 · 원장님별 · 원장님별 진료(room-rx AC-9905.13)
+    expect(countIn('stats-ops', BIT_NOTE)).toBe(3)
     pressPeriod('최근 90일')
     await sectionsShown()
     expect(sectionsSent(fake.sent)).toEqual([])
@@ -2407,7 +2443,7 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
   ])('AC-2706.5 Worker가 %s로 답하면 세 칸 모두 그 안내다', async (_name, view, title) => {
     await loadedWithBit((message) => ({ type: 'sections-result', streamId: message.streamId, view }))
     await waitFor(() => expect(countIn('stats-patients', title)).toBe(1))
-    expect(countIn('stats-ops', title)).toBe(2)
+    expect(countIn('stats-ops', title)).toBe(3)
   })
 
   it('AC-2706.1 세 칸 답을 기다리는 동안 다른 칸은 그대로 그리고 세 칸은 숫자·안내 없이 제목·설명만이다', async () => {
@@ -2423,7 +2459,29 @@ describe('AC-2706.1 stats-bit-sections: 통계 화면이 세 칸을 묻고 넘�
     await loadedWithBit((message) => ({ type: 'failed', streamId: message.streamId, code: 'E-ANALYZE-FAILED' }))
     await waitFor(() => expect(screen.getAllByRole('alert').filter((card) => card.textContent?.includes('오류 번호 E-ANALYZE-FAILED'))).toHaveLength(1))
     expect(countIn('stats-patients', BIT_NOTE)).toBe(1)
-    expect(countIn('stats-ops', BIT_NOTE)).toBe(2)
+    expect(countIn('stats-ops', BIT_NOTE)).toBe(3)
+  })
+
+  it('AC-9905.1·AC-9903.2 만든 줄은 이름·코드만 세 칸 묻기에 싣고, 줄을 다 읽어 줄이 바뀌면 다시 묻는다. 새 칸은 원장님별 바로 다음이다', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    let give: (lines: Awaited<ReturnType<typeof readDoctorLines>>) => void = () => undefined
+    vi.mocked(readDoctorLines).mockImplementation(() => new Promise((resolve) => (give = resolve)))
+    await loadedWithBit((message) => ({ type: 'sections-result', streamId: message.streamId, view: BIT_READY }))
+    await waitFor(() => expect(sectionsAsked.calls).toHaveLength(1))
+    expect(sectionsAsked.calls[0]).toMatchObject({ from: R30.current.from, to: R30.current.to, lines: { fresh: [], dose: [] } })
+    await act(async () =>
+      give([
+        { id: id(1), kind: 'fresh', name: '가짜 주사', codes: ['INJA', 'INJB'] },
+        { id: id(2), kind: 'dose', name: 'INJA', codes: ['INJA'] },
+      ]),
+    )
+    await waitFor(() => expect(sectionsAsked.calls).toHaveLength(2))
+    expect((sectionsAsked.calls[1] as { lines: unknown }).lines).toEqual({
+      fresh: [{ name: '가짜 주사', codes: ['INJA', 'INJB'] }],
+      dose: [{ name: 'INJA', codes: ['INJA'] }],
+    })
+    const doctors = within(card('stats-ops')).getByRole('heading', { name: '원장님별', level: 3 }).closest('section')!
+    expect(doctors.nextElementSibling).toBe(within(card('stats-ops')).getByRole('heading', { name: '원장님별 진료', level: 3 }).closest('section'))
   })
 })
 
@@ -3838,7 +3896,8 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
     }
   })
 
-  it('AC-4411.1: 진료 운영 카드는 요일별 · 시간대별이 1200px 이상 한 줄(30% · 70%)이고 좁으면 쌓이며, 원장님별은 그 아래 전체 폭이다', async () => {
+  // room-rx AC-9905.1이 '원장님별 아래 다른 칸 없음'을 대신한다: 원장님별 → 원장님별 진료(둘 다 전체 폭) 차례이고 그 아래 칸이 없다(휴일에 따라는 저장된 날이 있을 때만)
+  it('AC-4411.1·AC-9905.1: 진료 운영 카드는 요일별 · 시간대별이 1200px 이상 한 줄(30% · 70%)이고 좁으면 쌓이며, 그 아래 원장님별 → 원장님별 진료가 전체 폭이다', async () => {
     draw()
     await sectionsShown()
     const row = [...card('stats-ops').querySelectorAll('*')].find((el) => tokens(el).includes('min-[1200px]:flex-row'))!
@@ -3846,10 +3905,13 @@ describe('REQ-4411 first90: 큰 카드 · 바탕', () => {
     expect(row.children).toHaveLength(2)
     expect(tokens(row.children[0]!)).toContain('min-[1200px]:basis-3/10')
     expect(tokens(row.children[1]!)).toContain('min-[1200px]:basis-7/10')
-    const below = row.nextElementSibling!
+    const below = row.nextElementSibling as HTMLElement
     expect(below.parentElement).toBe(row.parentElement)
-    expect(tokens(below).filter((t) => t.includes('basis-'))).toEqual([])
-    expect(row.nextElementSibling?.nextElementSibling ?? null).toBeNull()
+    expect(within(below).getByRole('heading', { level: 3 }).textContent).toBe('원장님별')
+    const rx = below.nextElementSibling as HTMLElement
+    expect(within(rx).getAllByRole('heading', { level: 3 })[0]!.textContent).toBe('원장님별 진료')
+    for (const place of [below, rx]) expect(tokens(place).filter((t) => t.includes('basis-'))).toEqual([])
+    expect(rx.nextElementSibling ?? null).toBeNull()
   })
 
   it('AC-4411.1: 화면 바깥 div 하나에 data-st-canvas 표시가 있고(바탕은 globals.css #main:has([data-st-canvas])가 칠한다) 음수 여백·바탕 클래스로 덮지 않는다', async () => {
@@ -4298,14 +4360,17 @@ describe('stats-insights TASK-7: 요약 자리 알림·목표 · 진료 운영 �
     expect(wideCalls()).toBe(2)
   })
 
-  it('AC-6107.3: 진료 운영 카드 맨 끝(원장님별 다음)에 h3 "휴일에 따라" 표(평소 · 연휴 전날 · 연휴 다음 날)와 안내 글이 보인다', async () => {
+  // room-rx AC-9905.1이 '휴일에 따라 바로 앞 = 원장님별'을 대신한다: 원장님별 → 원장님별 진료 → 휴일에 따라
+  it('AC-6107.3·AC-9905.1: 진료 운영 카드 맨 끝(원장님별 → 원장님별 진료 다음)에 h3 "휴일에 따라" 표(평소 · 연휴 전날 · 연휴 다음 날)와 안내 글이 보인다', async () => {
     wideAnswers(OPEN_ROWS)
     draw()
     await sectionsShown()
     const ops = within(card('stats-ops'))
     const part = (await ops.findByRole('heading', { name: HOLIDAY, level: 3 })).closest('section')!
     expect(part.parentElement!.lastElementChild).toBe(part)
-    expect(part.previousElementSibling).toBe(ops.getByRole('heading', { name: '원장님별', level: 3 }).closest('section'))
+    const doctorRx = ops.getByRole('heading', { name: '원장님별 진료', level: 3 }).closest('section')!
+    expect(part.previousElementSibling).toBe(doctorRx)
+    expect(doctorRx.previousElementSibling).toBe(ops.getByRole('heading', { name: '원장님별', level: 3 }).closest('section'))
     const rows = within(part)
       .getAllByRole('row')
       .map((tr) => [...tr.children].map((cell) => cell.textContent))

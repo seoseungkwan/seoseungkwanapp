@@ -9,16 +9,18 @@ import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
 import { addDays, compareYmd, monthRange, todayInKorea } from '@/lib/analytics/dates'
+import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { DayPayload } from '@/types/payload'
-import type { BitSectionsView, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
+import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PERIOD_BUTTON, PERIOD_GROUP, PERIOD_OFF, PERIOD_ON, PeriodPicker } from './PeriodPicker'
 import { dayNumber, longDate, monthNumber, PERIOD_NAME } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
 import { StatsSections, StatsWaiting } from './sections/StatsSections'
+import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
 import { readFiles, SourcePicker, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest, type StatsData } from './useStatsData'
@@ -74,7 +76,11 @@ function splitSpan(range: StatsRange): DateRange {
 // 실패도 답이다(view null + 번호). 답이 오기 전까지 화면은 "불러오는 중"이다
 type SplitAnswer = DateRange & { loads: number; view: RxSplitView | null; error: ErrorCode | null }
 // 비트 전용 세 칸 답(stats-bit-sections). 처방별 답처럼 어느 불러오기·어느 기간·어느 견줄 기간의 답인지 함께 둔다
-type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; view: BitSectionsView | null; error: ErrorCode | null }
+// 원장님별 진료 만든 줄 저장 함수 셋(room-rx REQ-9904). 섹션 폴더는 저장소를 직접 부르지 않아 화면이 넘긴다(AC-513.9)
+const DOCTOR_LINE_STORE: DoctorLineStore = { read: () => readDoctorLines(), add: (line) => addDoctorLine(line), remove: (id) => removeDoctorLine(id) }
+
+// lines = 이 답을 센 만든 줄(원장님별 진료의 줄 번호 → 이름, room-rx AC-9905.7·AC-9905.9)
+type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; lines: DoctorLines; view: BitSectionsView | null; error: ErrorCode | null }
 
 // 저장하지 않은 불러오기의 안내. 비트는 확인 건수와 "처방별·보고는 방금 불러온 숫자", 파일은 건수만이다
 type Incomplete = { kind: 'bit'; checks: StatsChecks } | ({ kind: 'file' } & FileIncomplete)
@@ -248,6 +254,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const groups = useStatsRxGroups(data.input?.days ?? NO_DAYS)
   const sunap = useStatsSunap(range, groups)
   const sunapDefs = sunap.defs
+  // 원장님별 진료 만든 줄(room-rx REQ-9905): 한 번 부르고, 이름·코드만 세 칸 묻기에 싣는다. 줄 내용이 같으면 같은 값이라 다시 묻지 않는다
+  const doctorLines = useDoctorLines(DOCTOR_LINE_STORE)
+  const linesAsked = doctorLines.asked
   const calendar = useStatsCalendar(today)
   const wide = useWideDays(today, data.revision)
   const [revenueSyncs, setRevenueSyncs] = useState(0) // 비트 매출 읽기(sync)가 끝난 횟수(AC-6102.6)
@@ -292,12 +301,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const { from: prevFrom, to: prevTo } = range.previous
   // 세 칸(환자 구성·시간대별 접수·원장님별)도 처방별과 같은 때(불러오기 횟수·기간·견줄 기간이 바뀔 때) 묻는다. 끝은 처방별처럼 불러온 끝에서 자른다.
   // 견줄 기간은 range.previous 그대로다(Worker가 범위 안일 때만 센다). 처방별 묻기보다 먼저 둔다: 같은 때 묻는 처방별이 마지막 요청으로 남는다.
-  // 수납일지 묶음 정의가 있으면 함께 실어 같은 기간 Block 전환 수(sunap)를 받는다. 설정·묶음이 나중에 오거나 바뀌면 다시 묻는다(sunap-ilji AC-4906.3)
+  // 수납일지 묶음 정의가 있으면 함께 실어 같은 기간 Block 전환 수(sunap)를 받는다. 설정·묶음이 나중에 오거나 바뀌면 다시 묻는다(sunap-ilji AC-4906.3).
+  // 만든 줄(이름·코드)도 싣는다: 줄을 더하거나 빼면 다시 묻고, 답이 올 때까지는 앞 답을 그대로 그린다(room-rx AC-9903.2·AC-9905.10)
   useEffect(() => {
     if (loads === 0) return
     let current = true
-    const asked = { loads, from: splitFrom, to: splitTo, prevFrom, prevTo }
-    sections({ from: splitFrom, to: splitTo, previous: { from: prevFrom, to: prevTo }, sunap: sunapDefs }).then(
+    const asked = { loads, from: splitFrom, to: splitTo, prevFrom, prevTo, lines: linesAsked }
+    sections({ from: splitFrom, to: splitTo, previous: { from: prevFrom, to: prevTo }, sunap: sunapDefs, lines: linesAsked }).then(
       (view) => {
         if (current) setBitAnswer({ ...asked, view, error: null })
       },
@@ -308,7 +318,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     return () => {
       current = false
     }
-  }, [loads, sections, splitFrom, splitTo, prevFrom, prevTo, sunapDefs])
+  }, [loads, sections, splitFrom, splitTo, prevFrom, prevTo, sunapDefs, linesAsked])
   const bitAnswered =
     bitAnswer !== null && bitAnswer.loads === loads && bitAnswer.from === splitFrom && bitAnswer.to === splitTo && bitAnswer.prevFrom === prevFrom && bitAnswer.prevTo === prevTo
       ? bitAnswer
@@ -596,6 +606,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             groups={groups}
             revision={data.revision}
             bit={bit}
+            doctorLines={{ lines: doctorLines, asked: bitAnswered?.lines ?? null }}
             revenue={{
               state: revenue.state,
               days: revenue.days,
