@@ -192,14 +192,14 @@ export type LapsedRow = {
 // counts는 고른 마지막 진료 기준 묶음마다 사람 수, range는 고른 묶음의 기간, groupNames는 고른 기간 줄에 나온 묶음 이름(묶음 차례)
 export type LapsedView = { rows: LapsedRow[]; counts: Record<LapsedBucket, number>; range: { from: string; to: string }; groupNames: string[] }
 
-// ── 리비짓 캘린더용 줄(lib/patients/revisit.ts, spec patients-excel design.md 3-2) ─────────────
+// ── 리비짓 캘린더용 줄(lib/patients/revisit.ts, spec revisit-day design.md 2-1, 바탕 patients-excel) ─────────────
 // 화면 메모리에만 있다(서버·브라우저 저장소·도우미에 가지 않는다, AC-9605.2)
 
-// F/U 줄(visitKind 있음) · 정기 주사 줄(visitKind null, label = 주사 종류 이름). date는 예약일자로 넣을 날, note는 원장님이 쓴 말·근거 문구
+// F/U 줄(visitKind 있음) · 정기 주사 줄(visitKind null, label = 주사 종류 이름). date는 고르기에만 쓰고 칸에는 넣지 않는다, note는 원장님이 쓴 말·근거 문구
 export type RevisitSource = { key: string; name: string; phone: string; chart: string; date: string; visitKind: VisitKind | null; label: string; note: string }
-// F/U 날짜 미정 줄(AC-9605.7). key는 날짜 미정 줄 열쇠(f|내원번호|차트번호|)
+// F/U 날짜 미정 줄(AC-8603.6). key는 날짜 미정 줄 열쇠(f|내원번호|차트번호|)
 export type RevisitUndecided = { key: string; name: string; phone: string; chart: string; lastVisit: string; note: string }
-// hidden = '아직 안 넣은 분만'으로 뺀 사람 수(넣을 날짜 안의 줄 + 날짜 미정 줄)
+// hidden = '아직 안 넣은 분만'으로 뺀 사람 수(넣을 날짜 그날 줄 + 날짜 미정 줄, AC-8602.2)
 export type RevisitPick = { rows: RevisitSource[]; undecided: RevisitUndecided[]; hidden: number }
 // key는 명단에서 온 줄의 줄 열쇠(더한 줄은 null), initial은 처음 채운 값(파란 칸 판단), note는 파일에 안 들어가는 글
 export type RevisitRow = { id: string; key: string | null; cells: Record<RevisitColumn, string>; initial: Record<RevisitColumn, string>; note: string }
@@ -275,8 +275,8 @@ export type PatientsScreenMessage =
   | { type: 'excel'; ask: number; tool: 'recall'; filters: RecallFilters }
   | { type: 'excel'; ask: number; tool: 'reservations'; filters: ReservationFilters }
   | { type: 'excel'; ask: number; tool: 'lapsed'; filters: LapsedListFilters }
-  // [리비짓 양식으로 받기](AC-9606.1): 줄마다 10칸 글(REVISIT_COLUMNS 차례)
-  | { type: 'revisit-excel'; ask: number; tool: 'followup' | 'recall'; today: string; rows: string[][] }
+  // [리비짓 양식으로 받기](spec revisit-day AC-8603.7): 넣을 날짜 day(YYYY-MM-DD) 하루, 줄마다 7칸 글(REVISIT_COLUMNS 차례)
+  | { type: 'revisit-excel'; ask: number; tool: 'followup' | 'recall'; day: string; rows: string[][] }
   // '리비짓에 넣음' 표시(AC-9606.3·9606.6): v|줄 열쇠만. 답은 열쇠마다 marked
   | { type: 'revisit-mark'; keys: string[]; on: boolean; today: string }
 
