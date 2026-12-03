@@ -1,0 +1,33 @@
+{
+  "status": "approved",
+  "feature": "inj-week",
+  "approved_at": "2026-12-03T04:25:53Z",
+  "approved_via": "auto",
+  "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
+  "spec_sha256": "957f65f5e16cfba2ed2ea2340b92ff3f7022eb2bc1b590c258bce5d23412d18f",
+  "scope": [
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/report/InjWeekPaper.test.tsx",
+    "src/components/stats/report/InjWeekPaper.tsx",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/InjWeekSection.tsx",
+    "src/components/stats/report/MonthlyReport.test.tsx",
+    "src/components/stats/report/MonthlyReport.tsx",
+    "src/components/stats/report/injWeekText.test.ts",
+    "src/components/stats/report/injWeekText.ts",
+    "src/components/stats/sections/StatsSections.tsx",
+    "src/components/stats/useStatsWorker.test.ts",
+    "src/components/stats/useStatsWorker.ts",
+    "src/lib/analytics/doctorRx.ts",
+    "src/lib/analytics/injWeek.test.ts",
+    "src/lib/analytics/injWeek.ts",
+    "src/types/injWeek.ts",
+    "src/types/stats.ts",
+    "src/workers/stats.worker.ts",
+    "src/workers/stats/jobs.test.ts",
+    "src/workers/stats/jobs.ts",
+    "src/workers/statsClient.test.ts",
+    "src/workers/statsClient.ts"
+  ]
+}
