@@ -30,9 +30,9 @@ const LINK: GcalLink = {
 
 const wire = (e: GEvent) => ({ ...e })
 
-function rig(events: GEvent[] = EVENTS, fail: GcalCallError | null = null) {
+function rig(events: GEvent[] = EVENTS, fail: GcalCallError | null = null, link: GcalLink = LINK) {
   const now = () => new Date(NOW_ISO)
-  const mem = createMemoryStore({ now, link: LINK, parts: { staff: STAFF, kinds: KINDS, people: PEOPLE } })
+  const mem = createMemoryStore({ now, link, parts: { staff: STAFF, kinds: KINDS, people: PEOPLE } })
   const calls: { action: string; body: Record<string, unknown> }[] = []
   let failNext = fail
   const call: GcalCaller = async (_link, action, body = {}) => {
@@ -99,7 +99,7 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
     await ready()
     const band = document.querySelector('[data-nostaff-band]')
     expect(parts(band?.querySelector('[data-band-text]'))).toBe(
-      "시행자 글이 없는 예약 · 지난 1년 3개(충격파 2개 등)는 시행자 없이 가져와요 — 고쳐야 할 것에 넣지 않아요. 앞으로의 예약 1개(도수)는 아래 표에서 하나씩 시행자를 골라요. '시행자 글이 없는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파).",
+      "시행자 글이 없는 예약 · 지난 1년 3개(충격파 2개 등)는 시행자 없이 가져와요 — 고쳐야 할 것에 넣지 않아요. 앞으로의 예약 1개(도수)는 아래 표에서 하나씩 시행자를 골라요. '시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.",
     )
     fireEvent.click(within(band as HTMLElement).getByRole('button', { name: '고쳐야 할 것만 보기' }))
     expect(screen.getByRole('button', { name: '고쳐야 할 것 7' }).getAttribute('aria-pressed')).toBe('true')
@@ -300,5 +300,28 @@ describe('AC-8530.4 [가져오기]', () => {
     await ready()
     expect(card('future')).toBe('앞으로 4,200개 예약 4,200 · 하루 종일 0 가져온 뒤 양쪽으로 맞춰요')
     expect(document.querySelectorAll('tr[data-row]').length).toBeLessThan(40)
+  })
+})
+
+// gcal-nostaff REQ-9503: 종류 안내 줄(파란 띠 둘째 줄)은 명세 AC-9503.3 글자 그대로. {이름들}은 정한 종류 차례대로 쉼표로 잇고, 없으면 '없음'
+describe('AC-9503.3 파란 띠 종류 안내 줄', () => {
+  const kindsLine = () => flat(document.querySelectorAll('[data-nostaff-band] [data-band-text] > p')[1])
+
+  it("AC-9503.3: 정한 종류가 있으면 '시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.", async () => {
+    setup()
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
+  })
+
+  it('AC-9503.3: 여러 종류는 정한 차례대로 쉼표로 잇는다', async () => {
+    setup({}, (n) => n, rig(EVENTS, null, { ...LINK, look: { ...LOOK, noStaffKinds: ['shock', 'inj'] } }))
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파, 주사). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
+  })
+
+  it("AC-9503.3: 정한 종류가 없으면 {이름들} = '없음'", async () => {
+    setup({}, (n) => n, rig(EVENTS, null, { ...LINK, look: { ...LOOK, noStaffKinds: [] } }))
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 없음). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
   })
 })
