@@ -265,10 +265,10 @@ describe('AC-7202.1: 고른 기간 — 설명 · 칸 위 줄 · 세 칸 · 받�
     expect(rows().map((row) => row.textContent)).toEqual(['도수 + 충격파 + 물리치료100만 원 · 5명', '그 밖25만 원 · 40명'])
   })
 
-  it('AC-7202.1: 막대 폭 = 평균 ÷ (그 밖이 아닌 줄 가운데 가장 큰 평균)이고, 그 밖 막대는 흐린 색, 막대는 화면 읽기에서 숨긴다', () => {
+  it('AC-5702.2: 막대 폭 = 평균 ÷ (그 밖을 포함한 모든 줄 가운데 가장 큰 평균)이고, 그 밖 막대는 흐린 색, 막대는 화면 읽기에서 숨긴다', () => {
     draw(last({ lines: [...LINES, line(null, 120, 1_200_000)] }))
-    // 68,000 ÷ 902,000 = 7.54% · 142,000 → 15.74% · 388,000 → 43.02% · 618,000 → 68.51% · 그 밖은 100에서 자른다
-    expect(bars().map((bar) => bar.style.width)).toEqual(['7.54%', '15.74%', '43.02%', '68.51%', '100%', '100%'])
+    // 그 밖 1,200,000이 가장 크다: 68,000 → 5.67% · 142,000 → 11.83% · 388,000 → 32.33% · 618,000 → 51.5% · 902,000 → 75.17% · 그 밖 100%
+    expect(bars().map((bar) => bar.style.width)).toEqual(['5.67%', '11.83%', '32.33%', '51.5%', '75.17%', '100%'])
     expect(bars().slice(0, 5).every((bar) => bar.className.split(/\s+/).includes('bg-cat-2'))).toBe(true)
     expect(bars()[5]!.className.split(/\s+/)).toContain('bg-line-strong')
     for (const bar of bars()) expect(bar.closest('[aria-hidden="true"]')).not.toBeNull()

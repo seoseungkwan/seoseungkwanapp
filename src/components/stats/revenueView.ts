@@ -589,7 +589,7 @@ function treatmentsTab(ctx: Ctx): TreatmentsTab {
     .filter((row) => isWorkDay(row) && !row.dayCodes && !oldMonths.has(monthOf(row.date)))
     .map((row) => row.date)
   const whole = totals.reduce((n, item) => n + item.amount, 0)
-  const max = Math.max(0, ...totals.filter((item) => !item.rest).map((item) => item.amount))
+  const max = Math.max(0, ...totals.map((item) => item.amount)) // 막대 끝값 = 그 밖 처방까지 모든 줄의 가장 큰 금액(bar-scale AC-5702.3)
   const unknown = (item: (typeof totals)[number]) => item.missing && item.amount === 0 // 금액을 모르는 코드뿐이면 0원이 아니다
   return {
     ...empty,

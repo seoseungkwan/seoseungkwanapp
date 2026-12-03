@@ -844,6 +844,20 @@ describe('AC-4105.5 치료별 매출', () => {
   })
 })
 
+describe('AC-5702.3 치료별 매출 막대 끝값', () => {
+  it('AC-5702.3 그 밖 처방이 가장 크면 막대 끝값은 그 밖 처방 금액이다(그 밖 100, 다른 줄은 그 금액에 견줘 소수 둘째 자리까지 버림)', () => {
+    const groups: StatsRxGroup[] = [group('도수치료', ['도수'], 0), group('물리치료', ['MM101'], 1)]
+    const codes = [total('도수', 300, 37_680_000), total('MM101', 1_000, 10_200_000), total('AA100', 80, 51_000_000)]
+    const { treatments } = ready(inputOf({ codes, groups }))
+    // 3,768만 ÷ 5,100만 = 73.882…% → 73.88 · 1,020만 ÷ 5,100만 = 20% · 그 밖 5,100만 → 100
+    expect(treatments.rows.map((row) => [row.name, row.amount, row.width, row.rest])).toEqual([
+      ['도수치료', '3,768만 원', 73.88, false],
+      ['물리치료', '1,020만 원', 20, false],
+      ['그 밖 처방', '5,100만 원', 100, true],
+    ])
+  })
+})
+
 // ── 탭 설명·글 ───────────────────────────────────────────
 
 const TREND_HOW = [

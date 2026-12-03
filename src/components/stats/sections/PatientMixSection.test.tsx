@@ -213,6 +213,24 @@ describe('AC-2706.1·AC-2706.2·AC-4412.4 환자 구성 칸', () => {
     expect((itemOf('보험', '차상위').children[1]!.firstElementChild as HTMLElement).style.width).toBe(`${mixBar(ALL.insurance[1]!, ALL.insurance)}%`)
   })
 
+  it('AC-5702.1: 그 밖·없음·동 없는 주소 줄이 가장 크면 그 줄 막대가 100%이고 다른 줄은 그 줄에 견준다(연령대·동네 [구·시]·[동])', () => {
+    const people = 100
+    const big: PatientMix = {
+      ...ALL,
+      total: { people, visits: 120 },
+      age: [row('30대', 20, 22, people), row('40대', 10, 11, people), row('생년월일 없음', 40, 44, people, null, 'none')],
+      city: [row('영통구', 30, 35, people), row('그 밖 23곳', 60, 70, people, null, 'rest'), row('주소 없음', 12, 13, people, null, 'none')],
+      town: [row('매탄동', 15, 16, people), row('그 밖 9곳', 25, 30, people, null, 'rest'), row('동 없는 주소', 50, 55, people, null, 'noTown'), row('주소 없음', 10, 12, people, null, 'none')],
+    }
+    const widthOf = (list: string, label: string) => (itemOf(list, label).children[1]!.firstElementChild as HTMLElement).style.width
+    draw(ready(big))
+    expect(['30대', '40대', '생년월일 없음'].map((label) => widthOf('연령대', label))).toEqual(['50%', '25%', '100%'])
+    openTab('동네')
+    expect(['영통구', '그 밖 23곳', '주소 없음'].map((label) => widthOf('동네', label))).toEqual(['50%', '100%', '20%'])
+    press('동네 단위', '동')
+    expect(['매탄동', '그 밖 9곳', '동 없는 주소', '주소 없음'].map((label) => widthOf('동네', label))).toEqual(['30%', '50%', '100%', '20%'])
+  })
+
   it('AC-4417.2: 막대 폭은 기간을 바꾸면 300ms 바뀐다(st-move-period)', () => {
     draw(ready())
     expect(itemOf('보험', '건강보험').children[1]!.firstElementChild!.className).toContain('st-move-period')

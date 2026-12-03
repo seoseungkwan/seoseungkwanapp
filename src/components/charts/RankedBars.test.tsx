@@ -21,7 +21,7 @@ const byName = (name: string) => REGIONS.find((r) => r.name === name)!
 // 받은 순서를 섞는다: rest가 앞·가운데에 있고, '주소 없음'(22)이 '그 밖 동네'(164)보다 먼저 온다
 const SHUFFLED = ['주소 없음', '남산동', '동림동', '그 밖 동네', '중앙동', '서부동', '신정동'].map(byName)
 const RANKED = ['중앙동', '신정동', '남산동', '서부동', '동림동', '그 밖 동네', '주소 없음']
-const MAX = 168 // rest 아닌 최대 값
+const MAX = 168 // rest까지 모든 값의 최대 값(rest 164보다 큼)
 const TOTAL = 714 // 전체 합(rest 포함)
 
 const pct = (v: number, max: number) => Number(((v / max) * 100).toFixed(2))
@@ -145,7 +145,7 @@ describe('AC-205.6: RankedBars 줄 — 이름 · 막대(aria-hidden, 10px, accen
     })
   })
 
-  it('AC-205.6: 막대 폭 = 값/rest 아닌 최대 값(168) % — Number(v.toFixed(2))', () => {
+  it('AC-205.6·AC-5702.4: 막대 폭 = 값/rest까지 모든 값의 최대 값(168) % — Number(v.toFixed(2))', () => {
     const rows = rowsOf(ranked())
     expect(rows.map(widthOf)).toEqual(RANKED.map((name) => `width:${pct(byName(name).value, MAX)}%`))
     // 손으로 적은 값: 168 → 100, 131 → 77.98, 22 → 13.1(끝 0 없음), rest 164 → 97.62
@@ -155,12 +155,19 @@ describe('AC-205.6: RankedBars 줄 — 이름 · 막대(aria-hidden, 10px, accen
     expect(widthOf(rows[6]!)).toBe('width:13.1%')
   })
 
-  it('AC-205.6: rest 값이 rest 아닌 최대 값보다 크면 막대는 100%에서 자른다', () => {
+  it('AC-5702.4: rest 값이 가장 크면 끝값은 rest까지 모든 값의 최대 값이다(rest 100%, 다른 줄은 그 값에 견줌)', () => {
     const items: RankedItem[] = [
       { name: '가동', value: 40 },
+      { name: '주소 없음', value: 25, rest: true },
+      { name: '나동', value: 30 },
       { name: '그 밖', value: 100, rest: true },
     ]
-    expect(rowsOf(ranked({ items })).map(widthOf)).toEqual(['width:100%', 'width:100%'])
+    // 차례: 가동 · 나동 · 주소 없음 · 그 밖 → 40 → 40% · 30 → 30% · 25 → 25% · 100 → 100%
+    expect(rowsOf(ranked({ items })).map(widthOf)).toEqual(['width:40%', 'width:30%', 'width:25%', 'width:100%'])
+  })
+
+  it('AC-5702.4: rest 한 줄뿐이어도 그 값이 끝값이다', () => {
+    expect(rowsOf(ranked({ items: [{ name: '그 밖', value: 7, rest: true }] })).map(widthOf)).toEqual(['width:100%'])
   })
 
   it('AC-205.6: 값 "168명"은 small 600 ink 고정폭 숫자다(단위는 unit)', () => {
@@ -193,14 +200,14 @@ describe('AC-205.6: RankedBars 줄 — 이름 · 막대(aria-hidden, 10px, accen
     expect(partsOf(rowsOf(root)[0]!)).toEqual(['중앙동', '168명'])
   })
 
-  it('AC-205.6: 최대 값이 0이면 막대 폭은 모두 0%다(rest에 값이 있어도)', () => {
+  it('AC-5702.4: rest 아닌 값이 모두 0이고 rest에 값이 있으면 rest가 끝값이라 rest 막대만 100%다(몫은 그대로)', () => {
     const items: RankedItem[] = [
       { name: '가동', value: 0 },
       { name: '나동', value: 0 },
       { name: '그 밖', value: 5, rest: true },
     ]
     const root = ranked({ items, showShare: true })
-    expect(rowsOf(root).map(widthOf)).toEqual(['width:0%', 'width:0%', 'width:0%'])
+    expect(rowsOf(root).map(widthOf)).toEqual(['width:0%', 'width:0%', 'width:100%'])
     expect(rowsOf(root).map(partsOf)).toEqual([
       ['가동', '0명', '0.0%'],
       ['나동', '0명', '0.0%'],
