@@ -12,13 +12,15 @@ import type { RevisitSettings } from './useRevisitSettings'
 
 // 구글 예약 명단 도구 몸통(spec revisit-gcal REQ-9002·9004.5·9005, design.md 5·6절, 시안 gcalTool).
 // 넣을 날짜(처음은 내일)를 갖고 useGcalDay로 구글 받기 + 그날 예약 줄 읽기를 한 뒤, Worker에 gcal-list로 묻는다.
-// 묻는 때: F/U 읽기가 끝났고(이 도구는 F/U 보기 모양이 있을 때만 생긴다) 장기 미방문 읽기가 한 번 끝난 뒤(AC-9004.5). 그 뒤 장기 미방문을 다시 읽어도 기다리지 않는다.
+// 묻는 때: F/U 읽기가 끝났고(이 도구는 F/U 보기 모양이 있을 때만 생긴다) 넣을 날짜의 예약 줄을 읽으면 바로(AC-9004.5 2판) — 장기 미방문 읽기는 기다리지 않는다(의원 PC에서 몇 분 걸림).
+// 장기 미방문이 나중에 끝나면 Worker가 같은 ask로 다시 보내 번호가 채워진다. 그동안 받은 줄을 그리면 머리 아래 번호 찾는 중 줄(AC-9005.10).
 // 읽은 예약 줄이 넣을 날짜의 것일 때만, 그리고 읽을 때마다(예약 줄이 바뀔 때마다) 새 ask로 묻는다. 답(gcal-view)은 마지막 ask만 쓴다 — Worker가 같은 ask로 다시 보낸 줄도 쓴다(AC-9007.5).
 // 머리 오른쪽은 받은 때 글(또는 잇지 않음 글)과 [다시 받기], 머리 아래는 받기 실패 줄(번호)이다. 리비짓 칸(RevisitPanel tool 'gcal')은 늘 펼쳐져 있다.
 // 환자 값은 그리지 않는다: 줄은 RevisitPanel → rows/RevisitTable이 그린다. 서버·Worker의 오류 글은 보이지 않는다(번호만)
 
 const NOT_LINKED = '구글 캘린더와 잇지 않아 예약 탭 예약으로 만들었어요'
 const PULL_FAILED = '구글에서 새로 받지 못해 예약 탭에 있는 예약으로 만들었어요.'
+const SEARCHING = '오래 안 오신 분의 번호를 비트에서 더 찾고 있어요(몇 분 걸릴 수 있어요). 찾으면 빨간 칸이 저절로 채워져요.'
 
 const TEXT_BUTTON = `inline-flex cursor-pointer items-center whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline aria-disabled:cursor-default aria-disabled:text-muted aria-disabled:no-underline ${ds.focusRing}`
 
@@ -40,7 +42,7 @@ export function GcalTool({
   followup: FollowupView
   /** 이 명단을 읽은 날(F/U 읽은 날). 처음 넣을 날짜는 다음 날 */
   today: string
-  /** 장기 미방문 읽기가 끝났다(다 읽음·실패·도우미가 낮음). 한 번 참이 되면 그 뒤로는 보지 않는다 */
+  /** 장기 미방문 읽기가 끝났다(다 읽음·실패·도우미가 낮음). 거짓이면 받은 줄 위에 번호 찾는 중 줄을 둔다(묻기는 기다리지 않는다) */
   lapsedSettled: boolean
   /** 넣음 표시를 못 불러온 번호(views.codes.recall) */
   storeCode?: string
@@ -56,10 +58,6 @@ export function GcalTool({
   const [day, setDay] = useState(() => revisitDay(today))
   const gcal = useGcalDay(day)
 
-  // 장기 미방문을 한 번 기다렸으면 그 뒤로는 기다리지 않는다
-  const [settled, setSettled] = useState(lapsedSettled)
-  if (lapsedSettled && !settled) setSettled(true)
-
   const lastAsk = useRef(0)
   const [asked, setAsked] = useState(0)
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -68,12 +66,12 @@ export function GcalTool({
   const readDay = gcal.day
   // 넣을 날짜의 예약 줄을 새로 읽을 때마다 새 ask로 묻는다
   useEffect(() => {
-    if (!settled || phase !== 'ready' || readDay !== day || appts === null) return
+    if (phase !== 'ready' || readDay !== day || appts === null) return
     lastAsk.current += 1
     const ask = lastAsk.current
     setAsked(ask)
     post({ type: 'gcal-list', ask, day, appts })
-  }, [settled, phase, readDay, day, appts, post])
+  }, [phase, readDay, day, appts, post])
 
   useEffect(
     () =>
@@ -94,7 +92,7 @@ export function GcalTool({
   )
 
   const answered = answer !== null && asked > 0 && answer.ask === asked ? answer : null
-  // 예약 줄 읽기 실패 > 읽는 중(받기·읽기·장기 미방문 기다림·Worker 답 기다림, AC-9005.9) > Worker 거절 > 받은 줄
+  // 예약 줄 읽기 실패 > 읽는 중(받기·읽기·Worker 답 기다림, AC-9005.9) > Worker 거절 > 받은 줄
   const state: GcalPanelState =
     phase === 'failed' ? 'failed' : phase !== 'ready' || readDay !== day || answered === null ? 'loading' : answered.view === null ? 'failed' : 'ready'
   const view = answered?.view ?? null
@@ -125,6 +123,11 @@ export function GcalTool({
           <Icon name="stop" size={14} className="shrink-0 text-negative" />
           <span>{PULL_FAILED}</span>
           <span className="text-caption text-ink-2">오류 번호 {gcal.pullCode}</span>
+        </p>
+      )}
+      {state === 'ready' && !lapsedSettled && (
+        <p role="status" className="mt-3 text-small text-muted">
+          {SEARCHING}
         </p>
       )}
       <RevisitPanel
