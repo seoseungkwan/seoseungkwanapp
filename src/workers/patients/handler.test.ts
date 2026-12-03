@@ -5,15 +5,26 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { REVISIT_COLUMNS } from '@/lib/patients/revisit'
-import type { ExcelMessage, PatientsWorkerMessage, RecallRecord } from '@/types/patients'
+import { REVISIT_COLUMNS, REVISIT_RRN } from '@/lib/patients/revisit'
+import type { ExcelMessage, PatientsWorkerMessage, RecallRecord, RevisitGcalAppt, RevisitGcalRow, RevisitGcalView } from '@/types/patients'
 import type { StoreFile, TargetsFile, TargetsReply } from '../../../fixtures/patients/make-fake-patients'
 import { RECALL_DEFAULTS } from '@/lib/patients/recall'
 import { createHandler } from './handler'
 import { MAX_STORE_BYTES, mergeRecall } from './jobs'
 
 // 계산이 번호 없는 오류를 던지는 사례(원본의 TypeError 같은 것)를 짚으려고 켤 수 있게 감싼다. 평소에는 진짜 계산이다
-const boom = vi.hoisted(() => ({ followup: false, recall: false }))
+const boom = vi.hoisted(() => ({ followup: false, recall: false, gcal: false }))
+// 구글 예약 명단 줄 만들기도 같은 까닭으로 감싼다(spec revisit-gcal AC-9007.1 '만들다 던지면')
+vi.mock('@/lib/patients/revisitGcal', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/patients/revisitGcal')>()
+  return {
+    ...real,
+    buildGcalView: (...args: Parameters<typeof real.buildGcalView>) => {
+      if (boom.gcal) throw new TypeError('가상환자01 010-0000-0101')
+      return real.buildGcalView(...args)
+    },
+  }
+})
 vi.mock('./jobs', async (importOriginal) => {
   const real = await importOriginal<typeof import('./jobs')>()
   return {
@@ -2761,5 +2772,454 @@ describe('리비짓에 넣음 표시 revisit-mark (AC-9606.3·AC-9606.4·AC-9606
     await askExcel(h, { type: 'revisit-excel', ask: 2, tool: 'followup', day: '2026-11-03', rows: [['가상환자01', '', '', '', '', '', '']] })
     expectNoRawText(h.posted)
     for (const m of h.all('excel')) expect(Object.keys(m).sort()).toEqual(['ask', 'bytes', 'count', 'fileName', 'ok', 'tool', 'type'])
+  })
+})
+
+// ── 구글 예약 명단(spec revisit-gcal TASK-2) ─────────────────────────────
+// 예약 탭 하루 예약(8칸) → 한 분 한 줄 + 전화번호(Worker가 이미 가진 비트 자료) + F/U 겹침 + v|g| 표시.
+// 이름·전화·차트번호·날짜·예약 id는 모두 지어낸 값이다. 오늘(TODAY)은 2026-11-02, 넣을 날짜는 다음 날 2026-11-03이다
+
+const GCAL_DAY = '2026-11-03'
+const gAppt = (over: Partial<RevisitGcalAppt> & Pick<RevisitGcalAppt, 'id'>): RevisitGcalAppt => ({
+  start: 600,
+  len: 30,
+  name: '가상예약자',
+  chart: null,
+  kindName: '진료',
+  staffMark: null,
+  cancelled: false,
+  ...over,
+})
+const APPTS: RevisitGcalAppt[] = [
+  gAppt({ id: 'g-01', start: 540, name: '가상환자01', chart: '900101', kindName: '도수' }), // F/U 전화표 · 같은 날 F/U 예정
+  gAppt({ id: 'g-02', start: 570, len: 20, name: '가상환자01', chart: '900101', kindName: '충격파', staffMark: '김' }), // 같은 분
+  gAppt({ id: 'g-03', start: 600, name: '가상환자03', chart: '900103' }), // F/U 전화표 · F/U 조건부
+  gAppt({ id: 'g-04', start: 630, name: '가상환자21', chart: '900201', kindName: '주사' }), // 정기 주사 기록에만 번호
+  gAppt({ id: 'g-05', start: 660, name: '가상예약01', chart: '770001' }), // 예약 문자 명단에만 번호
+  gAppt({ id: 'g-06', start: 690, name: '가상미방01', chart: '880001' }), // 장기 미방문 명단에만 번호
+  gAppt({ id: 'g-07', start: 720, name: '가상신환', chart: null, kindName: '상담' }), // 차트번호 없음
+  gAppt({ id: 'g-08', start: 750, name: '가상환자02', chart: '900102', kindName: '도수', cancelled: true }), // 취소
+]
+const G1 = 'v|g|20261103|900101'
+const G7 = 'v|g|20261103|#g-07'
+const GCAL_CHARTS = ['900101', '900103', '900201', '770001', '880001', '']
+
+function gcalList(h: Harness, ask: unknown, appts: unknown = APPTS, day: unknown = GCAL_DAY) {
+  h.handler.onScreen({ type: 'gcal-list', ask, day, appts })
+}
+
+// 마지막 gcal-view의 보기 모양(ok가 아니면 던진다)
+function gcalView(h: Harness): RevisitGcalView {
+  const reply = h.last('gcal-view')
+  if (!reply.ok) throw new Error(`gcal-view 실패: ${reply.code}`)
+  return reply.view
+}
+const gcalRowOf = (h: Harness, chart: string): RevisitGcalRow => {
+  const row = gcalView(h).rows.find((r) => r.chart === chart)
+  if (!row) throw new Error('줄 없음')
+  return row
+}
+const gcalPhones = (h: Harness) => GCAL_CHARTS.map((chart) => gcalRowOf(h, chart).phone)
+const tailTypes = (h: Harness, n: number) => h.posted.slice(-n).map((m) => m.type)
+
+describe('구글 예약 명단 gcal-list → gcal-view (AC-9007.1·AC-9004.1·AC-9004.3·AC-9004.4)', () => {
+  afterEach(() => {
+    boom.gcal = false
+  })
+
+  it('AC-9007.1 AC-9004.1 AC-9004.3 AC-9004.4 ask·day·줄(한 분 한 줄·전화번호·fu·revisit)·취소 수·marksLoaded로 답한다', async () => {
+    const h = harness()
+    await h.open()
+    await list(h, 'reservations', RESERVATIONS)
+    await list(h, 'lapsed', LAPSED)
+    gcalList(h, 3)
+    expect(h.last('gcal-view')).toEqual({
+      type: 'gcal-view',
+      ask: 3,
+      ok: true,
+      view: {
+        day: GCAL_DAY,
+        cancelled: 1,
+        marksLoaded: true,
+        rows: [
+          { key: 'g|20261103|900101', name: '가상환자01', chart: '900101', phone: '01000000101', time: '09:00', items: '도수, 충격파', note: '09:00 도수 30분 · 09:30 충격파 20분 (김)', fu: true, revisit: false },
+          { key: 'g|20261103|900103', name: '가상환자03', chart: '900103', phone: '01000000103', time: '10:00', items: '진료', note: '10:00 진료 30분', fu: false, revisit: false },
+          { key: 'g|20261103|900201', name: '가상환자21', chart: '900201', phone: '01000000201', time: '10:30', items: '주사', note: '10:30 주사 30분', fu: false, revisit: false },
+          { key: 'g|20261103|770001', name: '가상예약01', chart: '770001', phone: '01000007701', time: '11:00', items: '진료', note: '11:00 진료 30분', fu: false, revisit: false },
+          { key: 'g|20261103|880001', name: '가상미방01', chart: '880001', phone: '01000008801', time: '11:30', items: '진료', note: '11:30 진료 30분', fu: false, revisit: false },
+          { key: 'g|20261103|#g-07', name: '가상신환', chart: '', phone: '', time: '12:00', items: '상담', note: '12:00 상담 30분', fu: false, revisit: false },
+        ],
+      },
+    })
+    // 화면으로 가는 메시지에 보낼 글자·조각이 없다
+    expectNoRawText(h.posted)
+  })
+
+  it('AC-9004.1 네 자료 차례(F/U 전화표 → 예약 명단 → 장기 미방문 → 정기 주사 기록): 앞 자료가 먼저, 앞 자료에 휴대폰이 없으면 뒤 휴대폰, 휴대폰이 없으면 처음 번호', async () => {
+    const h = harness()
+    await h.open()
+    await list(h, 'reservations', {
+      ...RESERVATIONS,
+      rows: [
+        ['900101', '가상환자01', '010-0000-7799', '202611031100', 'WR', null, 0, null], // F/U 전화표가 먼저
+        ['900201', '가상환자21', '010-0000-7721', '202611031000', 'WR', null, 0, null], // 정기 주사 기록보다 먼저
+        ['880001', '가상미방01', '02-1234-0001', '202611030900', 'WR', null, 0, null], // 휴대폰 아님 → 장기 미방문 휴대폰
+        ['990001', '가상예약99', '031-000-0099', '202611031200', 'WR', null, 0, null], // 어디에도 휴대폰이 없음
+      ],
+    })
+    await list(h, 'lapsed', LAPSED)
+    const appts = ['900101', '900201', '880001', '990001', '900105'].map((chart, i) => gAppt({ id: `p-${i}`, start: 540 + i * 30, name: `가상번호${i}`, chart }))
+    gcalList(h, 1, appts)
+    const phoneOf = (chart: string) => gcalRowOf(h, chart).phone
+    expect(phoneOf('900101')).toBe('01000000101')
+    expect(phoneOf('900201')).toBe('01000007721')
+    expect(phoneOf('880001')).toBe('01000008801')
+    expect(phoneOf('990001')).toBe('0310000099')
+    // 네 자료 어디에도 번호가 없으면 빈 글(AC-9004.2)
+    expect(phoneOf('900105')).toBe('')
+  })
+
+  it('AC-9004.3 넣을 날짜의 F/U 예정 줄과 차트번호가 같으면(앞자리 0도) fu 참, 조건부·다른 날·F/U 보기 모양 없음은 거짓', async () => {
+    const h = harness()
+    h.plan()
+    await h.stored(FIRST)
+    const appts = [
+      gAppt({ id: 'f-1', start: 540, name: '가상환자01', chart: '900101' }),
+      gAppt({ id: 'f-2', start: 570, name: '가상환자02', chart: '0900102' }),
+      gAppt({ id: 'f-3', start: 600, name: '가상환자03', chart: '900103' }),
+      gAppt({ id: 'f-4', start: 630, name: '가상환자08', chart: '900108' }),
+    ]
+    const fuOf = () => gcalView(h).rows.map((r) => [r.chart, r.fu])
+    gcalList(h, 1, appts)
+    expect(fuOf()).toEqual([
+      ['900101', false],
+      ['0900102', false],
+      ['900103', false],
+      ['900108', false],
+    ])
+    await h.pieces(FOLLOWUP.pieces)
+    await h.pieces(INJECTION.pieces)
+    await h.build()
+    h.sentOk(0)
+    expect(fuOf()).toEqual([
+      ['900101', true],
+      ['0900102', true],
+      ['900103', false],
+      ['900108', false],
+    ])
+    gcalList(h, 2, appts, '2026-11-04')
+    expect(fuOf()).toEqual([
+      ['900101', false],
+      ['0900102', false],
+      ['900103', false],
+      ['900108', true],
+    ])
+  })
+
+  it('AC-9004.4 저장한 v|{줄 열쇠} 표시가 있으면 revisit 참(차트번호 없는 줄은 #예약 id 열쇠)', async () => {
+    const h = harness()
+    await h.open({ ...EMPTY_STORE, marks: { [G1]: '2026-11-02', [G7]: '2026-11-02', 'v|g|20261104|900103': '2026-11-02' } })
+    gcalList(h, 1)
+    const view = gcalView(h)
+    expect(view.marksLoaded).toBe(true)
+    expect(view.rows.filter((r) => r.revisit).map((r) => r.key)).toEqual(['g|20261103|900101', 'g|20261103|#g-07'])
+  })
+
+  it('AC-9004.4 저장을 못 불러왔으면 revisit은 모두 거짓이고 marksLoaded 거짓이다', async () => {
+    const h = harness()
+    h.plan()
+    await h.storedAbort('E-STORE-BROKEN')
+    gcalList(h, 1)
+    const view = gcalView(h)
+    expect(view.marksLoaded).toBe(false)
+    expect(view.rows.some((r) => r.revisit)).toBe(false)
+    expect(view.rows).toHaveLength(6)
+  })
+
+  it('AC-9007.1 ask가 정수가 아니면 답하지 않는다(day·appts가 틀려도)', async () => {
+    const h = harness()
+    for (const ask of ['1', 1.5, null, undefined, Number.NaN, Number.POSITIVE_INFINITY, { n: 1 }]) {
+      gcalList(h, ask)
+      gcalList(h, ask, 'x', '내일')
+    }
+    h.handler.onScreen({ type: 'gcal-list' })
+    await settle()
+    expect(h.all('gcal-view')).toHaveLength(0)
+  })
+
+  it('AC-9007.1 day가 YYYY-MM-DD가 아니거나 appts 모양이 틀리면 {ok:false, code:E-BRIDGE-REJECTED}로 답한다(2,000줄까지는 받는다)', () => {
+    const h = harness()
+    const first = APPTS[0]
+    const bad: { day?: unknown; appts?: unknown }[] = [
+      { day: '2026-11-3' },
+      { day: '내일' },
+      { day: 20261103 },
+      { day: null },
+      { day: '2026-02-30' },
+      { day: undefined },
+      { appts: 'x' },
+      { appts: null },
+      { appts: {} },
+      { appts: undefined },
+      { appts: Array.from({ length: 2001 }, (_, i) => gAppt({ id: `n-${i}`, chart: String(100000 + i) })) },
+      { appts: [{ ...first, id: '' }] },
+      { appts: [{ ...first, id: 'x'.repeat(65) }] },
+      { appts: [{ ...first, start: 1440 }] },
+      { appts: [{ ...first, start: -1 }] },
+      { appts: [{ ...first, len: 1441 }] },
+      { appts: [{ ...first, name: '가'.repeat(101) }] },
+      { appts: [{ ...first, chart: '9'.repeat(21) }] },
+      { appts: [{ ...first, staffMark: '김'.repeat(11) }] },
+      { appts: [{ ...first, cancelled: 'no' }] },
+      { appts: [first, 'x'] },
+    ]
+    for (const [index, over] of bad.entries()) {
+      h.handler.onScreen({ type: 'gcal-list', ask: index, day: GCAL_DAY, appts: APPTS, ...over })
+      expect(h.last('gcal-view'), `사례 ${index}`).toEqual({ type: 'gcal-view', ask: index, ok: false, code: 'E-BRIDGE-REJECTED' })
+      expectCodesOnly(h.last('gcal-view'))
+    }
+    gcalList(h, 99, Array.from({ length: 2000 }, (_, i) => gAppt({ id: `n-${i}`, start: i % 1440, chart: String(100000 + i) })))
+    expect(h.last('gcal-view')).toMatchObject({ ask: 99, ok: true })
+    expect(gcalView(h).rows).toHaveLength(2000)
+  })
+
+  it('AC-9007.1 줄을 만들다 던지면 E-BRIDGE-BAD-REPLY(번호만)이고 Worker는 그대로 산다', async () => {
+    const h = harness()
+    await h.open()
+    boom.gcal = true
+    gcalList(h, 1)
+    expect(h.last('gcal-view')).toEqual({ type: 'gcal-view', ask: 1, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    expectCodesOnly(h.last('gcal-view'))
+    boom.gcal = false
+    gcalList(h, 2)
+    expect(h.last('gcal-view')).toMatchObject({ ask: 2, ok: true })
+  })
+
+  it('AC-9007.1 F/U build·저장 줄을 기다리지 않고 바로 답한다', async () => {
+    const h = harness()
+    await h.open()
+    // 저장 답을 기다리는 표시 하나 + 아직 안 온 조각을 기다리는 build
+    h.handler.onScreen({ type: 'mark', key: KEY_A, on: true, today: TODAY })
+    const p = FOLLOWUP.pieces[0]
+    h.handler.onScreen({ type: 'piece', id: 'slow', kind: p.kind, from: p.from, to: p.to })
+    h.handler.onScreen({ type: 'build', today: TODAY })
+    const views = h.all('views').length
+    gcalList(h, 9)
+    expect(h.all('gcal-view')).toHaveLength(1)
+    expect(h.last('gcal-view')).toMatchObject({ type: 'gcal-view', ask: 9, ok: true })
+    expect(h.all('views')).toHaveLength(views)
+    expect(h.all('marked')).toHaveLength(0)
+    // 조각이 오면 build가 끝나고 views 뒤에 같은 ask가 다시 온다
+    h.deliver('slow', p)
+    await until(() => h.all('views').length > views, 'views')
+    expect(tailTypes(h, 2)).toEqual(['views', 'gcal-view'])
+    expect(h.last('gcal-view')).toMatchObject({ ask: 9, ok: true })
+  })
+})
+
+describe('구글 예약 명단 다시 보내기 (AC-9007.5)', () => {
+  it('AC-9007.5 AC-9004.1 F/U build·비트 명단 읽기(list-view)가 끝날 때마다 마지막 gcal-list로 같은 ask의 새 줄을 뒤이어 보낸다', async () => {
+    const h = harness()
+    h.plan()
+    await h.stored(FIRST)
+    gcalList(h, 7)
+    expect(gcalPhones(h)).toEqual(['', '', '', '', '', ''])
+    expect(gcalRowOf(h, '900101').fu).toBe(false)
+
+    await h.pieces(FOLLOWUP.pieces)
+    await h.pieces(INJECTION.pieces)
+    await h.build()
+    h.sentOk(0)
+    expect(tailTypes(h, 2)).toEqual(['views', 'gcal-view'])
+    expect(h.last('gcal-view').ask).toBe(7)
+    expect(gcalPhones(h)).toEqual(['01000000101', '01000000103', '01000000201', '', '', ''])
+    expect(gcalRowOf(h, '900101').fu).toBe(true)
+
+    await list(h, 'reservations', RESERVATIONS)
+    expect(tailTypes(h, 2)).toEqual(['list-view', 'gcal-view'])
+    expect(gcalPhones(h)).toEqual(['01000000101', '01000000103', '01000000201', '01000007701', '', ''])
+
+    await list(h, 'lapsed', LAPSED)
+    expect(tailTypes(h, 2)).toEqual(['list-view', 'gcal-view'])
+    expect(gcalPhones(h)).toEqual(['01000000101', '01000000103', '01000000201', '01000007701', '01000008801', ''])
+
+    // 다시 읽다 실패하면 그 명단을 버리므로 그 번호도 빠진다
+    await list(h, 'lapsed', { ...LAPSED, v: 2 })
+    expect(tailTypes(h, 2)).toEqual(['list-view', 'gcal-view'])
+    expect(gcalRowOf(h, '880001').phone).toBe('')
+    expect(h.all('gcal-view').every((m) => m.ask === 7)).toBe(true)
+  })
+
+  it('AC-9007.5 AC-9007.3 이 Worker가 만든 v|g| 열쇠를 저장하면 views 뒤이어 같은 ask의 줄이 revisit 참으로 온다', async () => {
+    const h = harness()
+    await h.open()
+    gcalList(h, 4)
+    const saves = h.sent.length
+    h.handler.onScreen({ type: 'revisit-mark', keys: [G1, G7], on: true, today: TODAY })
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved(saves).contact.marks).toEqual({ [G1]: TODAY, [G7]: TODAY })
+    h.sentOk(saves)
+    expect(h.all('marked').map((m) => [m.key, m.ok])).toEqual([
+      [G1, true],
+      [G7, true],
+    ])
+    expect(tailTypes(h, 2)).toEqual(['views', 'gcal-view'])
+    expect(h.last('gcal-view').ask).toBe(4)
+    expect(gcalView(h).rows.filter((r) => r.revisit).map((r) => r.key)).toEqual(['g|20261103|900101', 'g|20261103|#g-07'])
+    expectNoRawText(h.posted)
+    const screen = JSON.stringify(h.posted)
+    for (const save of h.sent) expect(screen.includes(save.payload)).toBe(false)
+  })
+
+  it('AC-9007.5 AC-9004.4 저장을 다시 읽으면(못 읽음·읽음) 같은 ask의 줄이 새 marksLoaded·revisit으로 온다', async () => {
+    const h = harness()
+    await h.open({ ...EMPTY_STORE, marks: { [G1]: '2026-11-02' } })
+    gcalList(h, 2)
+    expect(gcalRowOf(h, '900101').revisit).toBe(true)
+
+    h.handler.onScreen({ type: 'reload' })
+    await h.storedAbort('E-STORE-BROKEN')
+    expect(tailTypes(h, 2)).toEqual(['stored', 'gcal-view'])
+    expect(h.last('gcal-view').ask).toBe(2)
+    expect(gcalView(h).marksLoaded).toBe(false)
+    expect(gcalView(h).rows.some((r) => r.revisit)).toBe(false)
+
+    await h.stored({ ...EMPTY_STORE, marks: { [G7]: '2026-11-02' } })
+    expect(tailTypes(h, 2)).toEqual(['stored', 'gcal-view'])
+    expect(gcalView(h).marksLoaded).toBe(true)
+    expect(gcalView(h).rows.filter((r) => r.revisit).map((r) => r.key)).toEqual(['g|20261103|#g-07'])
+  })
+
+  it('AC-9007.5 새 gcal-list가 오면 앞 것은 버린다: 다시 보낼 때는 마지막 ask뿐이고, gcal-list 전·거절된 gcal-list 뒤에는 보내지 않는다', async () => {
+    const h = harness()
+    await h.open()
+    await list(h, 'lapsed', LAPSED)
+    h.handler.onScreen({ type: 'mark', key: KEY_A, on: true, today: TODAY })
+    h.sentOk(1)
+    expect(h.all('gcal-view')).toHaveLength(0)
+
+    gcalList(h, 1)
+    gcalList(h, 2, APPTS, '2026-11-04')
+    const before = h.all('gcal-view').length
+    await h.build()
+    const again = h.all('gcal-view').slice(before)
+    expect(again.map((m) => m.ask)).toEqual([2])
+    expect(gcalView(h).day).toBe('2026-11-04')
+
+    gcalList(h, 3, 'x')
+    expect(h.last('gcal-view')).toEqual({ type: 'gcal-view', ask: 3, ok: false, code: 'E-BRIDGE-REJECTED' })
+    const count = h.all('gcal-view').length
+    await h.build()
+    await list(h, 'lapsed', LAPSED)
+    await settle()
+    expect(h.all('gcal-view')).toHaveLength(count)
+  })
+})
+
+describe('구글 예약 명단 v|g| 표시 revisit-mark (AC-9007.3)', () => {
+  it('AC-9007.3 넣을 날짜를 바꾼 뒤에도 앞 날짜 줄의 v|g| 표시를 끄고 켤 수 있다(켜기·끄기 같은 길)', async () => {
+    const h = harness()
+    await h.open({ ...EMPTY_STORE, marks: { [G1]: '2026-11-02' } })
+    gcalList(h, 1)
+    gcalList(h, 2, [gAppt({ id: 'g-31', start: 540, name: '가상환자08', chart: '900108' })], '2026-11-04')
+    expect(gcalView(h).rows.map((r) => [r.key, r.fu])).toEqual([['g|20261104|900108', true]])
+
+    let saves = h.sent.length
+    h.handler.onScreen({ type: 'revisit-mark', keys: [G1], on: false, today: TODAY })
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved(saves).contact.marks).toEqual({})
+    h.sentOk(saves)
+    expect(h.last('marked')).toMatchObject({ key: G1, ok: true })
+
+    saves = h.sent.length
+    h.handler.onScreen({ type: 'revisit-mark', keys: [G1, 'v|g|20261104|900108'], on: true, today: TODAY })
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved(saves).contact.marks).toEqual({ [G1]: TODAY, 'v|g|20261104|900108': TODAY })
+    h.sentOk(saves)
+    expect(h.all('marked').slice(-2).map((m) => [m.key, m.ok])).toEqual([
+      [G1, true],
+      ['v|g|20261104|900108', true],
+    ])
+    // 다시 보낼 때는 마지막 gcal-list(11월 4일)다
+    expect(h.last('gcal-view').ask).toBe(2)
+    expect(gcalView(h).rows[0].revisit).toBe(true)
+  })
+
+  it('AC-9007.3 이 Worker가 만든 적 없는 v|g| 열쇠가 하나라도 있으면 모두 E-BRIDGE-REJECTED이고 저장하지 않는다', async () => {
+    const h = harness()
+    await h.open()
+    const saves = h.sent.length
+    // gcal-list 전에는 v|g|를 받지 않는다
+    h.handler.onScreen({ type: 'revisit-mark', keys: [G1], on: true, today: TODAY })
+    expect(h.last('marked')).toMatchObject({ key: G1, ok: false, code: 'E-BRIDGE-REJECTED' })
+
+    gcalList(h, 1)
+    for (const bad of [
+      'v|g|20261103|999999', // 없는 차트
+      'v|g|20261104|900101', // 만들지 않은 날
+      'v|g|20261103|900102', // 취소한 예약(줄 없음)
+      'v|g|20261103|#g-08',
+      'v|g|20261103|#g-01', // 차트번호가 있는 줄은 #예약 id 열쇠가 아니다
+      'v|g|',
+      'g|20261103|900101', // v|가 없음
+      `v|${G1}`,
+    ]) {
+      for (const on of [true, false]) {
+        const replies = h.all('marked').length
+        h.handler.onScreen({ type: 'revisit-mark', keys: [G1, bad], on, today: TODAY })
+        const answered = h.all('marked').slice(replies)
+        expect(answered.map((m) => m.key), bad).toEqual([G1, bad])
+        for (const m of answered) expect(m).toMatchObject({ ok: false, code: 'E-BRIDGE-REJECTED' })
+      }
+    }
+    // 거절된 gcal-list의 줄 열쇠는 만들지 않는다
+    gcalList(h, 2, [gAppt({ id: 'g-x', chart: '123456', start: 1440 })])
+    h.handler.onScreen({ type: 'revisit-mark', keys: ['v|g|20261103|123456'], on: true, today: TODAY })
+    expect(h.last('marked')).toMatchObject({ key: 'v|g|20261103|123456', ok: false, code: 'E-BRIDGE-REJECTED' })
+    expect(h.sent).toHaveLength(saves)
+  })
+})
+
+describe('구글 예약 명단 리비짓 양식 파일 (AC-9007.2)', () => {
+  const ROW_1 = ['가상환자01', '01000000101', REVISIT_RRN, '900101', '09:00', '도수, 충격파', '']
+  const ROW_2 = ['가상신환', '010-0000-0999', REVISIT_RRN, '', '12:00', '상담', '가상직원']
+
+  it('AC-9007.2 tool gcal: 7칸 글로 리비짓 양식(Sheet1)을 만들고 tool revisit-gcal · 리비짓_예약_{day}.xlsx · 줄 수로 답한다', async () => {
+    const h = harness()
+    const reply = await askExcel(h, { type: 'revisit-excel', ask: 6, tool: 'gcal', day: GCAL_DAY, rows: [ROW_1, ROW_2] })
+    expect(reply).toMatchObject({ type: 'excel', ask: 6, tool: 'revisit-gcal', ok: true, fileName: '리비짓_예약_2026-11-03.xlsx', count: 2 })
+    expect(Object.keys(reply).sort()).toEqual(['ask', 'bytes', 'count', 'fileName', 'ok', 'tool', 'type'])
+    const file = fileOf(reply)
+    expect(file.names).toEqual(['Sheet1'])
+    const E = REVISIT_COLUMNS.indexOf('예약시간')
+    expect(file.rows.slice(2, 4).map((row) => row.slice(0, REVISIT_COLUMNS.length).filter((_, c) => c !== E))).toEqual([
+      ['가상환자01', '01000000101', '930710-1', '900101', '도수, 충격파', ''],
+      ['가상신환', '01000000999', '930710-1', '', '상담', '가상직원'],
+    ])
+    expect(file.sheet.E3).toMatchObject({ t: 'n', v: 540 / 1440, z: 'h:mm' })
+    expect(file.sheet.E4).toMatchObject({ t: 'n', v: 720 / 1440, z: 'h:mm' })
+  })
+
+  it('AC-9007.2 줄·칸·예약시간·날짜가 틀리면 파일을 만들지 않고 tool revisit-gcal · E-PATIENTS-EXCEL', async () => {
+    const h = harness()
+    const cases: Record<string, unknown>[] = [
+      { rows: [] },
+      { rows: Array.from({ length: 1001 }, () => ROW_1) },
+      { rows: [ROW_1.slice(0, 6)] },
+      { rows: [['가'.repeat(101), '', '', '', '', '', '']] },
+      { rows: [['가상환자01', '', '', '', '25:00', '', '']] },
+      { rows: 'rows' },
+      { day: '2026-11-3' },
+      { day: '내일' },
+      { day: null },
+    ]
+    for (const [index, over] of cases.entries()) {
+      const reply = await askExcel(h, { type: 'revisit-excel', ask: index, tool: 'gcal', day: GCAL_DAY, rows: [ROW_1], ...over })
+      expect(reply, `사례 ${index}`).toEqual({ type: 'excel', ask: index, tool: 'revisit-gcal', ok: false, code: 'E-PATIENTS-EXCEL' })
+      expectCodesOnly(reply)
+    }
+    // F/U·정기 주사 파일은 그대로다
+    expect(await askExcel(h, { type: 'revisit-excel', ask: 20, tool: 'followup', day: GCAL_DAY, rows: [ROW_1] })).toMatchObject({ tool: 'revisit-followup', fileName: '리비짓_FU_2026-11-03.xlsx' })
+    expect(await askExcel(h, { type: 'revisit-excel', ask: 21, tool: 'recall', day: GCAL_DAY, rows: [ROW_1] })).toMatchObject({ tool: 'revisit-recall', fileName: '리비짓_정기주사_2026-11-03.xlsx' })
   })
 })

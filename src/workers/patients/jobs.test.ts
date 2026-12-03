@@ -875,6 +875,72 @@ describe('pruneMarks: 예약·장기 미방문 표시 (AC-2806.4)', () => {
   })
 })
 
+// 구글 예약 명단 '리비짓에 넣음' 표시 v|g|{YYYYMMDD}|{차트번호 또는 #예약 id}(spec revisit-gcal). 값은 모두 지어낸 것이다
+describe('pruneMarks: 구글 예약 명단 v|g| 표시 (AC-9007.4)', () => {
+  const none = { followup: null, recall: null }
+
+  it('AC-9007.4 v|g| 열쇠는 그 날이 오늘−31일보다 앞이면 지우고 그날부터는 남긴다(차트번호 없는 #예약 id 열쇠도 같다)', () => {
+    const marks = {
+      'v|g|20261001|900101': '2026-09-30', // 10월 1일 < 오늘−31일(10월 2일)
+      'v|g|20261002|900102': '2026-10-01', // 그날
+      'v|g|20261103|900103': BIT_TODAY,
+      'v|g|20250101|#gcal-old': '2024-12-31',
+      'v|g|20261001|#gcal-01': '2026-09-30',
+      'v|g|20261102|#gcal-02': BIT_TODAY,
+    }
+    expect(pruneMarks(marks, none, BIT_TODAY)).toEqual({
+      'v|g|20261002|900102': '2026-10-01',
+      'v|g|20261103|900103': BIT_TODAY,
+      'v|g|20261102|#gcal-02': BIT_TODAY,
+    })
+  })
+
+  it('AC-9007.4 날짜 모양이 아니면(줄표 있는 날짜·없는 날·글자·빈칸) 지우지 않는다', () => {
+    const marks = {
+      'v|g|2026-10-01|900101': '2026-09-30',
+      'v|g|20260231|900102': '2026-02-01', // 2월 31일은 없는 날
+      'v|g|2026101|900103': '2026-01-01',
+      'v|g|abc|900104': '2026-01-01',
+      'v|g||900105': '2026-01-01',
+      'v|g|': '2026-01-01',
+    }
+    expect(pruneMarks(marks, none, BIT_TODAY)).toEqual(marks)
+  })
+
+  it('AC-9007.4 오늘을 모르면(빈 글·날짜 아님) v|g| 열쇠를 날짜로 지우지 않는다', () => {
+    const marks = { 'v|g|20200101|900101': '2019-12-31', 'v|g|20200101|#gcal-01': '2019-12-31' }
+    expect(pruneMarks(marks, none, '')).toEqual(marks)
+    expect(pruneMarks(marks, none, '어제')).toEqual(marks)
+  })
+
+  it('AC-9007.4 v|f|·v|r|·s|·l| 규칙은 그대로다(v|g|가 섞여도), F/U·정기 주사 보기 모양이 있어도 v|g|는 날짜로만 본다', () => {
+    const keyF = 'f|V1|900001|2026-11-03'
+    const keyR = 'r|vitamin-d|900001|2025-04-10'
+    const views = { followup: fuView([fuRow({ key: keyF })]), recall: rcView([rcRow({ key: keyR, due: '2025-04-10' })]), lapsed: LAP }
+    const marks = {
+      [`v|${keyF}`]: BIT_TODAY,
+      'v|f|V0|900001|2026-10-01': BIT_TODAY,
+      [`v|${keyR}`]: BIT_TODAY,
+      'v|r|vitamin-d|900001|2024-01-01': BIT_TODAY,
+      's|770001|202610010900': '2026-09-30',
+      [S1]: BIT_TODAY,
+      [L1]: BIT_TODAY,
+      'l|880009|20260901': '2026-10-01',
+      'v|x|other': BIT_TODAY,
+      'v|g|20261001|900101': '2026-09-30',
+      'v|g|20261103|900102': BIT_TODAY,
+    }
+    expect(pruneMarks(marks, views, BIT_TODAY)).toEqual({
+      [`v|${keyF}`]: BIT_TODAY,
+      [`v|${keyR}`]: BIT_TODAY,
+      [S1]: BIT_TODAY,
+      [L1]: BIT_TODAY,
+      'v|x|other': BIT_TODAY,
+      'v|g|20261103|900102': BIT_TODAY,
+    })
+  })
+})
+
 describe('예약 문자 명단 보기 모양 (AC-2802.2·AC-2802.7·AC-2803.8)', () => {
   const filters = (over: Partial<ReservationFilters> = {}): ReservationFilters => ({
     day: '2026-11-03',

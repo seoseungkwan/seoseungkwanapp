@@ -4,6 +4,7 @@ import { LAPSED_BUCKETS, lapsedRange, readLapsed } from '@/lib/patients/lapsed'
 import { RECALL_DEFAULTS } from '@/lib/patients/recall'
 import { readReservations, reservationRange } from '@/lib/patients/reservations'
 import { revisitExcelName } from '@/lib/patients/revisit'
+import { buildGcalView, gcalFuCharts, gcalPhoneBook, readGcalAppts } from '@/lib/patients/revisitGcal'
 import { PatientsSourceError } from '@/lib/patients/sourceError'
 import type {
   BitListTool,
@@ -21,6 +22,7 @@ import type {
   RecallView,
   ReservationData,
   ReservationFilters,
+  RevisitGcalAppt,
   ViewCodes,
   ViewReasons,
 } from '@/types/patients'
@@ -61,6 +63,8 @@ import { followupPlan, recallPlan } from './plan'
 // 기다리지도 기다리게 하지도 않는다(AC-2802.2). 보냄·연락함 표시는 F/U와 같은 저장 줄·같은 contact.marks에 s|·l| 열쇠로 둔다(AC-2803.8·2804.5).
 // 엑셀(spec patients-excel·revisit-day): [엑셀로 받기]·[리비짓 양식으로 받기]의 xlsx 바이트는 여기서만 만든다(누를 때 lib/patients/excel·revisitExcel을 불러옴).
 // '리비짓에 넣음' 표시는 같은 저장 줄·같은 contact.marks에 v|줄 열쇠로 둔다(AC-9606.3). store.save 몸통 모양은 그대로다(AC-9608.3)
+// 구글 예약 명단(spec revisit-gcal): 화면이 보낸 하루 예약(gcal-list)을 이 Worker가 이미 가진 비트 자료(F/U 전화표·예약·장기 미방문·정기 주사 기록)로
+// 한 분 한 줄 + 전화번호로 만들어 gcal-view로 답한다. views·list-view·stored를 보낼 때마다 마지막 gcal-list로 다시 보낸다(AC-9007.5)
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const STORE_FAILED = 'E-STORE-FAILED'
@@ -100,6 +104,9 @@ const isAsk = (x: unknown): x is number => typeof x === 'number' && Number.isSaf
 // 예약 보냄 s|차트번호|예약 시각, 장기 미방문 연락함 l|차트번호|마지막 내원일
 const LIST_PREFIX: Record<BitListTool, string> = { reservations: 's|', lapsed: 'l|' }
 const isListKey = (key: string) => BIT_LIST_TOOLS.some((tool) => key.startsWith(LIST_PREFIX[tool]))
+// [리비짓 양식으로 받기]의 도구 → 답 도구(spec revisit-day · revisit-gcal AC-9007.2)
+const REVISIT_REPLY_TOOL = { followup: 'revisit-followup', recall: 'revisit-recall', gcal: 'revisit-gcal' } as const
+const isRevisitTool = (x: unknown): x is keyof typeof REVISIT_REPLY_TOOL => x === 'followup' || x === 'recall' || x === 'gcal'
 
 // 번호가 있는 오류는 그 번호, 나머지는 글(환자 값이 섞일 수 있다)을 버리고 기본 번호
 function codeOf(error: unknown, fallback = BAD_REPLY): string {
@@ -207,6 +214,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
   // 도구마다 화면이 마지막으로 보낸 고르기. 표시가 바뀌면(저장·불러오기) 이것으로 다시 보낸다
   const listFilters: { reservations: ReservationFilters | null; lapsed: LapsedListFilters | null } = { reservations: null, lapsed: null }
 
+  // 구글 예약 명단(AC-9007.1·9007.3·9007.5). followupPhoneTable: 마지막 build의 F/U 전화표(전화번호 찾기 ①).
+  // lastGcal: 마지막으로 받은 gcal-list(새 gcal-list가 오면 버린다). gcalKeys: 이 Worker가 gcal-view로 만든 적 있는 줄 열쇠(v|g| 표시를 받는 조건)
+  let followupPhoneTable: Record<string, string> = Object.create(null)
+  let lastGcal: { ask: number; day: string; appts: RevisitGcalAppt[] } | null = null
+  const gcalKeys = new Set<string>()
+
   // 진행 중인 take. build는 이것들이 끝난 뒤에 만든다
   const working = new Set<Promise<unknown>>()
   const track = (job: Promise<unknown>) => {
@@ -231,7 +244,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   const counts = () =>
     saveState === 'loaded' && today && views.followup?.marksLoaded && views.recall ? contactCounts(views.followup, views.recall, today) : null
 
-  const postViews = () =>
+  // views 뒤에 마지막 gcal-list의 줄을 새 값으로 다시 보낸다(AC-9007.5)
+  const postViews = () => {
     post({
       type: 'views',
       followup: views.followup,
@@ -240,6 +254,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
       codes: { ...codes },
       ...(Object.keys(reasons).length ? { reasons: { ...reasons } } : {}),
     })
+    postGcal()
+  }
 
   const replyMark = (key: string, ok: boolean, code?: string) => post({ type: 'marked', key, ok, ...(ok ? {} : { code }), counts: counts() })
 
@@ -268,6 +284,41 @@ export function createHandler(deps: { post(message: unknown): void }) {
   }
 
   const postLists = () => BIT_LIST_TOOLS.forEach(postList)
+
+  // ── 구글 예약 명단(spec revisit-gcal AC-9007.1·9007.5) ──
+
+  // 마지막 gcal-list로 줄을 만들어 그 ask로 답한다. 전화번호는 메모리에 있는 비트 자료로만 찾는다
+  // (① F/U 전화표 ② 예약 명단 ③ 장기 미방문 ④ 정기 주사 기록 — 저장 상태와 상관없이 메모리에 있는 것, AC-9004.1).
+  // 표시는 저장을 불러왔을 때만 본다(AC-9004.4). 만든 줄 열쇠는 v|g| 표시를 받으려고 모은다(AC-9007.3). 만들다 던지면 번호만
+  function postGcal() {
+    if (!lastGcal) return
+    const { ask, day, appts } = lastGcal
+    try {
+      const phoneOf = gcalPhoneBook({
+        followup: followupPhoneTable,
+        reservations: lists.reservations?.data.rows ?? [],
+        lapsed: lists.lapsed?.data.rows ?? [],
+        recall: store?.recall.records ?? [],
+      })
+      const view = buildGcalView({ day, appts, phoneOf, fu: gcalFuCharts(views.followup, day), marks: loadedMarks() })
+      for (const row of view.rows) gcalKeys.add(row.key)
+      post({ type: 'gcal-view', ask, ok: true, view })
+    } catch {
+      post({ type: 'gcal-view', ask, ok: false, code: BAD_REPLY })
+    }
+  }
+
+  // 구글 예약 명단 줄 묻기(AC-9007.1). ask가 정수가 아니면 답하지 않는다. 새 gcal-list가 오면 앞 것은 버린다(거절돼도, AC-9007.5).
+  // F/U build·저장 줄을 기다리지 않고 메모리 값으로 바로 만든다(늦게 바뀌면 다시 보내기가 고친다)
+  function onGcalList(m: Record<string, unknown>) {
+    const { ask, day } = m
+    if (!isAsk(ask)) return
+    lastGcal = null
+    const appts = readGcalAppts(m.appts)
+    if (!isDay(day) || !appts) return post({ type: 'gcal-view', ask, ok: false, code: REJECTED })
+    lastGcal = { ask, day, appts }
+    postGcal()
+  }
 
   // 저장 줄에서 지울 표시를 가릴 오늘. F/U 읽기 전이면 비트 명단을 읽은 날
   const markDay = () => today ?? lists.reservations?.day ?? lists.lapsed?.day ?? ''
@@ -354,12 +405,14 @@ export function createHandler(deps: { post(message: unknown): void }) {
     failQueued(STORE_FAILED)
   }
 
-  // 저장을 불러오거나 못 불러오면 비트 명단의 표시(보냄·연락함·막힘)가 바뀌므로 마지막 고르기로 다시 보낸다
+  // 저장을 불러오거나 못 불러오면 비트 명단의 표시(보냄·연락함·막힘)가 바뀌므로 마지막 고르기로 다시 보낸다.
+  // 구글 예약 명단의 리비짓에 넣음 표시·marksLoaded도 바뀌므로 함께 다시 보낸다(AC-9007.5)
   function failLoad(code: string) {
     saveState = 'failed'
     storeCode = code
     post({ type: 'stored', ok: false, code, recall: [] })
     postLists()
+    postGcal()
   }
 
   function onStored(m: Record<string, unknown>) {
@@ -379,6 +432,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
           views = { followup: null, recall: null }
           post({ type: 'stored', ok: true, recall: planned.recall ?? [] })
           postLists()
+          postGcal()
         } catch (error) {
           failLoad(codeOf(error))
         }
@@ -503,6 +557,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     codes = { ...pieceCodes }
     reasons = {}
     const followup = makeFollowup(day)
+    followupPhoneTable = followup.phones
     views = { followup: followup.view, recall: makeRecall(day, followup.phones) }
     if (saveState === 'loaded' && historyDirty) {
       // 줄에 넣고, 그 저장의 답이 온 뒤 views를 보낸다
@@ -535,10 +590,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const tool = m.tool === 'reservations' || m.tool === 'lapsed' ? m.tool : null
     if (!tool) return
     const asked = ++listAsked[tool]
+    // 읽은 명단(전화번호 찾기 ②·③)이 바뀌었으니 list-view 뒤에 구글 예약 명단 줄을 다시 보낸다(AC-9007.5)
     const fail = (code: string) => {
       if (asked !== listAsked[tool]) return
       lists[tool] = null
       post({ type: 'list-view', tool, ok: false, code })
+      postGcal()
     }
     const { id, today: day } = m
     // 스트림이 거절되면 화면은 id 없이 받은 번호를 알린다(번호 모양일 때만 믿는다)
@@ -558,8 +615,9 @@ export function createHandler(deps: { post(message: unknown): void }) {
           post({ type: 'list-view', tool, ok: true, readAt: Date.now(), total: data.rows.length })
         }
       } catch (error) {
-        fail(codeOf(error))
+        return fail(codeOf(error))
       }
+      postGcal()
     })
   }
 
@@ -590,6 +648,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
       const followup = views.followup
       if (inner.startsWith('f|')) return !!followup && (followup.rows.some((row) => row.key === inner) || followup.undecided.some((row) => row.key === inner))
       if (inner.startsWith('r|')) return !!views.recall?.rows.some((row) => row.key === inner)
+      // 구글 예약 명단 줄(AC-9007.3): 이 Worker가 gcal-view로 만든 적 있는 열쇠만(넣을 날짜를 바꾼 뒤 앞 날 열쇠도)
+      if (inner.startsWith('g|')) return gcalKeys.has(inner)
       return false
     }
     if (key.startsWith('s|')) return !!lists.reservations?.data.rows.some((row) => row.key === key)
@@ -680,11 +740,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
   }
 
   // [리비짓 양식으로 받기](spec revisit-day AC-8605.1·8605.2): 화면이 고친 7칸 글로 넣을 날짜 하루치 리비짓 양식 파일을 만든다.
-  // 줄 수·칸 수·칸 길이가 틀리거나 day가 날짜가 아니거나 만들기가 던지면(예약시간 틀림 등) E-PATIENTS-EXCEL(번호만)
+  // 줄 수·칸 수·칸 길이가 틀리거나 day가 날짜가 아니거나 만들기가 던지면(예약시간 틀림 등) E-PATIENTS-EXCEL(번호만).
+  // 구글 예약 명단(tool 'gcal')은 답 tool 'revisit-gcal' · 리비짓_예약_{day}.xlsx(spec revisit-gcal AC-9007.2)
   function onRevisitExcel(m: Record<string, unknown>) {
     const { ask, tool, day } = m
-    if (!isAsk(ask) || (tool !== 'followup' && tool !== 'recall')) return
-    const replyTool = tool === 'followup' ? 'revisit-followup' : 'revisit-recall'
+    if (!isAsk(ask) || !isRevisitTool(tool)) return
+    const replyTool = REVISIT_REPLY_TOOL[tool]
     const fail = () => post({ type: 'excel', ask, tool: replyTool, ok: false, code: EXCEL_FAILED })
     const rows = readRevisitRows(m.rows)
     if (!rows || !isDay(day)) return fail()
@@ -727,6 +788,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onExcel(message)
       case 'revisit-excel':
         return onRevisitExcel(message)
+      case 'gcal-list':
+        return onGcalList(message)
     }
   }
 

@@ -192,11 +192,18 @@ function reservationDayOf(key: string): string | null {
 // '리비짓에 넣음' 표시 열쇠의 앞글자(v|{줄 열쇠}, spec patients-excel AC-9606.3)
 export const REVISIT_PREFIX = revisitMarkKey('')
 
+// 구글 예약 명단 줄 열쇠 g|{YYYYMMDD}|…의 날(spec revisit-gcal AC-9007.4). 있는 날짜 모양이 아니면 null
+function gcalDayOf(inner: string): string | null {
+  const day = inner.split('|')[1] ?? ''
+  return COMPACT_DAY.test(day) && isYmd(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`) ? day : null
+}
+
 // F/U(f|)·정기 주사(r|): 보기 모양이 있는 종류는 그 보기 모양의 줄 열쇠에 있는 표시만 남긴다. 보기 모양이 없는 종류는 그대로.
 // 날짜로 지우지 않는다(연락한 환자가 '미연락'으로 돌아온다, AC-604.7).
 // 예약(s|)은 예약 날이 오늘−31일보다 앞이면 지운다(오늘을 모르면 그대로). 장기 미방문(l|)은 읽은 명단(lapsed)이 있으면 그 명단의 열쇠만 남긴다(AC-2806.4).
 // 리비짓에 넣음(v|, AC-9606.8): 안쪽이 f|면 F/U 보기 모양의 줄·날짜 미정 줄에, r|면 정기 주사 보기 모양의 줄에 있어야 남는다.
-// 그 종류의 보기 모양이 없거나 안쪽이 f|·r|가 아니면 그대로
+// 안쪽이 g|(구글 예약 명단, spec revisit-gcal AC-9007.4)면 그 예약 날이 오늘−31일보다 앞일 때만 지운다(날짜 모양이 아니거나 오늘을 모르면 그대로).
+// 그 종류의 보기 모양이 없거나 안쪽이 f|·r|·g|가 아니면 그대로
 export function pruneMarks(
   marks: Marks,
   views: { followup: FollowupView | null; recall: RecallView | null; lapsed?: Pick<LapsedData, 'rows'> | null },
@@ -222,6 +229,11 @@ export function pruneMarks(
     }
     if (key.startsWith(REVISIT_PREFIX)) {
       const inner = key.slice(REVISIT_PREFIX.length)
+      if (inner.startsWith('g|')) {
+        const day = gcalDayOf(inner)
+        if (!oldest || !day || day >= oldest) kept[key] = marks[key]
+        continue
+      }
       const known = inner.startsWith('f|') ? followupKeys : inner.startsWith('r|') ? recallKeys : null
       if (!known || known.has(inner)) kept[key] = marks[key]
       continue
