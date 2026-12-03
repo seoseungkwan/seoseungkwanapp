@@ -13,10 +13,16 @@ import type { PatientsTool } from './tools'
 
 // 환자 탭 입구(AC-610.2·610.3·610.4·613.5, 목업 toolBody). 연결 상태로 도구 자리를 고른다(ClaimEntry와 같은 갈래). 가짜 통로·가짜 Worker·가짜 Supabase
 vi.mock('@/components/claim/useBridge', () => ({ useBridge: vi.fn() }))
-const sb = vi.hoisted(() => ({ reads: 0 }))
+// 리비짓 설정 한 줄(revisit_settings, spec revisit-gcal AC-9001.2)도 이 가짜가 준다. 처음은 줄 없음(리비짓 사용 꺼짐)
+const sb = vi.hoisted(() => ({
+  reads: 0,
+  revisit: { data: null, error: null } as { data: Record<string, unknown> | null; error: unknown },
+  revisitReads: 0,
+  revisitGate: null as Promise<void> | null,
+}))
 vi.mock('@/lib/supabase/browser', () => ({
   supabaseBrowser: () => ({
-    from: () => ({
+    from: (table: string) => ({
       select: () => ({
         order: () => ({
           order: async () => {
@@ -24,6 +30,12 @@ vi.mock('@/lib/supabase/browser', () => ({
             return { data: [{ id: 'a', kind: 'injection', name: '주사 알림', body: '주사 글\n<<DATE>>', sort_order: 0 }], error: null }
           },
         }),
+        maybeSingle: async () => {
+          if (table !== 'revisit_settings') return { data: null, error: null }
+          sb.revisitReads += 1
+          if (sb.revisitGate) await sb.revisitGate
+          return sb.revisit
+        },
       }),
     }),
   }),
@@ -99,6 +111,9 @@ const currentTool = () =>
 beforeEach(() => {
   made.length = 0
   sb.reads = 0
+  sb.revisit = { data: null, error: null }
+  sb.revisitReads = 0
+  sb.revisitGate = null
   bridge.mockReset()
   retry.mockClear()
   call.mockClear()
@@ -472,6 +487,10 @@ describe('PatientsEntry: Worker 오류 (AC-610.6)', () => {
     const user = userEvent.setup()
     withState('ready')
     const { rerender } = render(<PatientsEntry tool="followup" />)
+    // 입구의 리비짓 설정 읽기(spec revisit-gcal AC-9001.2)가 끝나 다시 그려진 뒤에 누른다(누르는 사이 연결 중으로 다시 그려져 카드가 사라지지 않게)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
     made[0]!.fire('error')
     expectCard()
 
@@ -696,5 +715,144 @@ describe('PatientsEntry: 문자 문구 도구 (AC-613.5)', () => {
     await flush()
     expect(screen.queryByText('비트에서 F/U 명단을 읽는 중이에요')).toBeNull()
     expect(heading2('문자 문구')).not.toBeNull()
+  })
+})
+
+describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.4)', () => {
+  const ON = { data: { enabled: true, defaults: { v: 1 } }, error: null }
+  const GCAL_TITLE = '구글 예약 명단'
+  const GCAL_DESC = '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.'
+  const FU_LOADING = '비트에서 F/U 명단을 읽는 중이에요'
+  const SIX = [
+    ['F/U 명단', '/patients?tool=followup'],
+    ['예약 문자 명단', '/patients?tool=reservations'],
+    ['구글 예약 명단', '/patients?tool=gcal'],
+    ['정기 주사 문자 명단', '/patients?tool=recall'],
+    ['장기 미방문 명단', '/patients?tool=lapsed'],
+    ['문자 문구', '/patients?tool=messages'],
+  ]
+  const FIVE = SIX.filter(([label]) => label !== GCAL_TITLE)
+  const toolNav = () => within(screen.getByRole('navigation', { name: '환자 도구' }))
+  const links = () =>
+    toolNav()
+      .getAllByRole('link')
+      .map((a) => [a.textContent, a.getAttribute('href')])
+  const flush = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+  it.each<BridgeState>(['ready', 'connecting', 'no-extension', 'no-helper', 'busy'])(
+    'AC-9001.1: 리비짓 사용이 켜진 의원이면 상태 %s에서도 도구 줄이 여섯이고 구글 예약 명단(/patients?tool=gcal, 달력 그림)은 예약 문자 명단 뒤다',
+    async (state) => {
+      sb.revisit = ON
+      withState(state)
+      render(<PatientsEntry tool="followup" />)
+      await flush()
+      expect(links()).toEqual(SIX)
+      // 그림은 F/U 명단(달력)과 같은 모양이다
+      const svg = (name: string) => toolNav().getByRole('link', { name }).querySelector('svg')?.innerHTML
+      expect(svg(GCAL_TITLE)).toBeTruthy()
+      expect(svg(GCAL_TITLE)).toBe(svg('F/U 명단'))
+    },
+  )
+
+  it.each<[string, () => void]>([
+    ['줄 없음', () => {}],
+    ['리비짓 사용 꺼짐', () => void (sb.revisit = { data: { enabled: false, defaults: null }, error: null })],
+    ['못 읽음(데스크처럼 못 읽는 계정 포함)', () => void (sb.revisit = { data: null, error: { message: 'permission denied (secret detail)' } })],
+    [
+      '읽는 중',
+      () => {
+        sb.revisit = ON
+        sb.revisitGate = new Promise(() => {})
+      },
+    ],
+  ])('AC-9001.1: 리비짓 설정이 %s이면 구글 예약 명단이 없고 다섯 도구 그대로다', async (_name, arrange) => {
+    arrange()
+    withState('ready')
+    render(<PatientsEntry tool="followup" />)
+    await flush()
+    expect(links()).toEqual(FIVE)
+    expect(document.body.textContent).not.toContain('secret detail')
+  })
+
+  it.each<BridgeState>(['ready', 'connecting'])('AC-9001.2: 상태 %s에서 ?tool=gcal인데 켜져 있지 않으면 F/U 명단을 고른 것처럼 그린다(aria-current·몸통 모두)', async (state) => {
+    withState(state)
+    render(<PatientsEntry tool="gcal" />)
+    await flush()
+    expect(currentTool()).toEqual(['F/U 명단'])
+    expect(heading2('F/U 명단')).toBeTruthy()
+    expect(heading2(GCAL_TITLE)).toBeNull()
+    if (state === 'ready') expect(screen.getByRole('status').textContent).toContain(FU_LOADING)
+  })
+
+  it('AC-9001.2: 설정을 읽는 동안은 F/U 명단이고, 읽어서 켜져 있으면 구글 예약 명단으로 바뀐다', async () => {
+    let open!: () => void
+    sb.revisit = ON
+    sb.revisitGate = new Promise((resolve) => (open = resolve))
+    withState('connecting')
+    render(<PatientsEntry tool="gcal" />)
+    await flush()
+    expect(currentTool()).toEqual(['F/U 명단'])
+    expect(heading2('F/U 명단')).toBeTruthy()
+    open()
+    await flush()
+    expect(currentTool()).toEqual([GCAL_TITLE])
+    expect(heading2(GCAL_TITLE)).toBeTruthy()
+    expect(heading2('F/U 명단')).toBeNull()
+  })
+
+  it('AC-9001.2: 리비짓 설정은 환자 탭에 들어올 때 한 번만 읽는다(도구를 오가도, 연결 상태가 바뀌어도)', async () => {
+    sb.revisit = ON
+    withState('connecting')
+    const { rerender } = render(<PatientsEntry tool="followup" />)
+    await flush()
+    withState('ready')
+    for (const tool of ['gcal', 'recall', 'messages', 'reservations', 'gcal', 'followup'] as const) {
+      rerender(<PatientsEntry tool={tool} />)
+      await flush()
+    }
+    expect(sb.revisitReads).toBe(1)
+    expect(currentTool()).toEqual(['F/U 명단'])
+  })
+
+  it('AC-9001.3: 연결 확인 중이면 구글 예약 명단도 도구 머리(제목·설명)와 연결 확인 중 글이다', async () => {
+    sb.revisit = ON
+    withState('connecting')
+    render(<PatientsEntry tool="gcal" />)
+    await flush()
+    expect(currentTool()).toEqual([GCAL_TITLE])
+    expect(heading2(GCAL_TITLE)).toBeTruthy()
+    expect(screen.getByText(GCAL_DESC)).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('비트 PC 연결을 확인하는 중이에요')
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it.each<[BridgeState, string]>([
+    ['no-helper', CONNECT_TITLE],
+    ['update-helper', CONNECT_TITLE],
+    ['disconnected', CONNECT_TITLE],
+    ['busy', BUSY_TITLE],
+    ['no-extension', COUNTS_TITLE],
+  ])('AC-9001.3: 비트 PC에 잇지 못한 상태 %s이면 다른 명단 도구와 같은 화면이다', async (state, title) => {
+    sb.revisit = ON
+    withState(state)
+    render(<PatientsEntry tool="gcal" />)
+    await flush()
+    expect(currentTool()).toEqual([GCAL_TITLE])
+    expect(heading2(title)).toBeTruthy()
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it('AC-9001.4: 연결되면 구글 예약 명단 머리 아래 F/U 명단 읽는 중 줄이다', async () => {
+    sb.revisit = ON
+    withState('ready')
+    render(<PatientsEntry tool="gcal" />)
+    await flush()
+    expect(heading2(GCAL_TITLE)).toBeTruthy()
+    expect(screen.getByText(GCAL_DESC)).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain(FU_LOADING)
+    expect(heading2('F/U 명단')).toBeNull()
   })
 })

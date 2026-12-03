@@ -13,12 +13,15 @@ import { ConnectingView, PatientsScreen, ToolSlot } from './PatientsScreen'
 import { ToolRow } from './ToolRow'
 import { PATIENTS_TOOLS, toolHref, type PatientsTool } from './tools'
 import { usePatientsWorkerObject } from './usePatientsWorker'
+import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 
 // /patients 입구(REQ-610, 목업 page·toolBody·connectView·busyView). 맨 위 도구 단추 줄 아래에 연결 상태로 도구 자리를 고른다(ClaimEntry와 같은 갈래).
 // - 확장 없는 곳·휴대폰: 명단 도구 → 건수만
 // - 도우미 없음·업데이트·끊김(연결 중에 hello가 번호로 끝난 경우 포함): 명단 도구 → 비트 PC 연결 안내
 // - 다른 창 작업 중: 안내 + [건수만 보기](그 자리에서 건수). 글은 환자 탭 전용이다(docs/mockups/patients/README.md)
 // - 연결됨: PatientsScreen
+// 리비짓 설정(revisit_settings 한 줄)은 여기서 들어올 때 한 번 읽어 도구 줄과 명단 도구(PatientsScreen)가 같은 값을 쓴다(spec revisit-gcal AC-9001.2).
+// '리비짓 사용'이 켜진 의원(읽음·enabled)만 도구 줄에 구글 예약 명단이 있고, 아니면(읽는 중·못 읽음·줄 없음) ?tool=gcal도 F/U 명단으로 그린다(AC-9001.1·9001.2).
 // 문자 문구 도구는 환자 정보가 없어 어느 상태에서나 자기 자리다(AC-613.5). 그래서 이 연결 갈래 밖에 하나만 둔다: 고치는 동안 연결 상태가 바뀌거나 다른 도구로 갔다 와도
 // 다시 만들어지지 않아 고친 글을 잃지 않는다. 처음 열 때 만들고(열지 않으면 문구를 읽지 않는다) 그 뒤로는 숨기기만 한다
 
@@ -38,6 +41,8 @@ const REASON_OF: Partial<Record<BridgeState, Reason>> = {
 }
 
 const TOOL_ITEMS = PATIENTS_TOOLS.map(({ id, label, icon }) => ({ id, label, icon, href: toolHref(id) }))
+// '리비짓 사용'이 켜지지 않은 의원의 도구 줄(구글 예약 명단 없음)
+const TOOL_ITEMS_NO_GCAL = TOOL_ITEMS.filter((item) => item.id !== 'gcal')
 
 function ConnectFirst({ reason }: { reason: Reason }) {
   return (
@@ -94,12 +99,12 @@ function BusyNotice({ onRetry, onCountsOnly }: { onRetry(): void; onCountsOnly()
  * Worker가 생긴 뒤에 그린다: useBridge는 처음부터 같은 Worker로 붙는다(Worker 오류가 없으면 한 번).
  * Worker 오류 뒤 [다시 불러오기]로 새 Worker가 오면 useBridge가 새 통로 포트로 다시 붙고(연결 중 → ready), ready에서 명단 자리를 새로 그린다(AC-610.6)
  */
-function Connected({ tool, worker }: { tool: PatientsTool; worker: Worker }) {
+function Connected({ tool, worker, revisitSettings }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings }) {
   const { state, hello, helloError, retry, stream } = useBridge({ worker })
   const [countsOnly, setCountsOnly] = useState(false)
 
   // 비트 명단 두 도구는 hello의 도우미 버전으로 읽을 수 있는지 본다(AC-2802.5)
-  if (state === 'ready') return <PatientsScreen tool={tool} bridge={{ stream }} worker={worker} helperVersion={hello?.helperVersion} />
+  if (state === 'ready') return <PatientsScreen tool={tool} bridge={{ stream }} worker={worker} helperVersion={hello?.helperVersion} revisitSettings={revisitSettings} />
   if (tool === 'messages') return null
   if (state === 'no-extension') return <CountsOnly />
   if (state === 'busy') {
@@ -128,18 +133,22 @@ function Connected({ tool, worker }: { tool: PatientsTool; worker: Worker }) {
   return <ConnectingView tool={tool} />
 }
 
-export function PatientsEntry({ tool }: { tool: PatientsTool }) {
+export function PatientsEntry({ tool: asked }: { tool: PatientsTool }) {
   const worker = usePatientsWorkerObject()
+  const revisitSettings = useRevisitSettings()
+  const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
+  // 켜져 있지 않으면 ?tool=gcal도 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
+  const tool: PatientsTool = asked === 'gcal' && !gcalOn ? 'followup' : asked
   const [messagesOpened, setMessagesOpened] = useState(tool === 'messages')
   if (tool === 'messages' && !messagesOpened) setMessagesOpened(true)
   return (
     <div>
       <h1 className="text-title font-semibold text-ink">환자</h1>
       <div className="mt-3">
-        <ToolRow label="환자 도구" items={TOOL_ITEMS} current={tool} />
+        <ToolRow label="환자 도구" items={gcalOn ? TOOL_ITEMS : TOOL_ITEMS_NO_GCAL} current={tool} />
       </div>
       <div className="mt-6 max-md:mt-4">
-        {worker ? <Connected tool={tool} worker={worker} /> : tool !== 'messages' && <ConnectingView tool={tool} />}
+        {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} /> : tool !== 'messages' && <ConnectingView tool={tool} />}
         {messagesOpened && (
           <ToolSlot tool="messages" hidden={tool !== 'messages'}>
             <MessagesTool today={todayInKorea()} active={tool === 'messages'} />

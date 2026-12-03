@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -13,6 +13,7 @@ import type { ClosedInfo } from '@/lib/patients/revisit'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { BitListTool } from '@/types/patients'
 import { FollowupTool } from './FollowupTool'
+import { GcalTool } from './GcalTool'
 import { LapsedTool } from './LapsedTool'
 import { RecallTool } from './RecallTool'
 import { ReservationTool } from './ReservationTool'
@@ -20,7 +21,7 @@ import type { PatientsTool } from './tools'
 import { useBitList, type BitListState } from './useBitList'
 import { useCountsUpload } from './useCountsUpload'
 import { usePatientsWorker, type PatientsBridge, type PatientsWorkerApi, type PatientsWorkerHandle, type ReadProgress } from './usePatientsWorker'
-import { useRevisitSettings } from './useRevisitSettings'
+import type { RevisitSettings } from './useRevisitSettings'
 
 // 비트 PC의 환자 탭(AC-610, 목업 listHead·loadingView·errorView). 불러오는 중(진행)·오류·도구 자리를 그리고 도구 몸통을 자리(ToolSlot)에 넣는다(F/U는 TASK-11, 정기 주사는 TASK-12). 문자 문구 도구는 연결 상태와 상관없이 살아 있어야 해서 이 화면 밖(PatientsEntry)에 있다(AC-613.5).
 // 도구를 바꿔도 다시 읽지 않는다(이 컴포넌트는 도구가 바뀌어도 그대로 있고, 읽기는 usePatientsWorker 한 곳). 한 종류가 실패하면 그 도구만 오류다(AC-604.3).
@@ -29,8 +30,10 @@ import { useRevisitSettings } from './useRevisitSettings'
 // 비트 명단 두 도구(예약 문자 명단 · 장기 미방문 명단, spec patients-bit-lists)는 들어올 때 읽지 않고 처음 열 때 그 도구만 읽는다(useBitList, AC-2802.2).
 // 읽는 중·도우미 업데이트 안내·오류는 여기서 그리고, 다 읽은 뒤에는 다시 읽는 동안·실패한 뒤에도 도구를 숨겨 두기만 해 고른 것을 잃지 않는다(AC-2802.4)
 // 병원 정보(이름·전화·진료시간)는 여기서 한 번 읽어 명단 세 도구의 [문구 복사]에 넘긴다(AC-6605.1). 읽는 중·실패면 빈 정보라 문구 글이 그대로다
-// 리비짓 설정(spec patients-excel)도 들어올 때 여기서 한 번 읽어 F/U·정기 주사 도구에 넘긴다. 휴진 정보(요일 진료시간·휴진일)는 병원 정보 줄을
+// 리비짓 설정(spec patients-excel)은 입구(PatientsEntry)가 들어올 때 한 번 읽어 넘긴다(도구 줄도 같은 값을 쓴다, spec revisit-gcal AC-9001.2). 휴진 정보(요일 진료시간·휴진일)는 병원 정보 줄을
 // 읽었을 때(ready·saved)만 넘기고, 아니면 null이라 리비짓 칸은 일요일만 쉬는 날로 본다(design.md 3-5·5절)
+// 구글 예약 명단(spec revisit-gcal)은 '리비짓 사용'이 켜진 의원만이고, 처음 열 때 만들어 그 뒤로는 숨기기만 한다(넣을 날짜·고친 값이 남는다, AC-9001.5).
+// 전화번호를 F/U 읽기에서 찾으므로 F/U를 읽는 동안·실패면 그 머리로 F/U 읽는 중 줄·오류 카드를 그린다(AC-9001.4). 처음 열면 장기 미방문 읽기도 함께 시작한다(useBitList)
 
 type ListTool = Exclude<PatientsTool, 'messages'>
 // 들어올 때 함께 읽는 두 도구(usePatientsWorker)
@@ -39,6 +42,7 @@ type EntryTool = 'followup' | 'recall'
 const LIST_HEAD: Record<ListTool, { title: string; desc: string }> = {
   followup: { title: 'F/U 명단', desc: '다시 오시기로 한 날이 다가온 분이에요. 오시기 전날 문자로 알려 드려요.' },
   reservations: { title: '예약 문자 명단', desc: '비트 예약 대기에 올라간 분이에요. 오시기 전날 문자로 알려 드려요.' },
+  gcal: { title: '구글 예약 명단', desc: '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.' },
   recall: { title: '정기 주사 문자 명단', desc: '연골주사 · 비타민D 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.' },
   lapsed: { title: '장기 미방문 명단', desc: '두 번 이상 오셨는데 한동안 안 오신 분이에요. 전화나 문자로 안부를 여쭤 보세요.' },
 }
@@ -96,11 +100,12 @@ export function ConnectingView({ tool }: { tool: ListTool }) {
   )
 }
 
-function LoadingView({ tool, progress }: { tool: EntryTool; progress: ReadProgress }) {
+/** 읽는 중 줄. head는 머리 도구(구글 예약 명단은 F/U 읽는 중 줄을 자기 머리 아래 그린다) */
+function LoadingView({ tool, head = tool, progress }: { tool: EntryTool; head?: ListTool; progress: ReadProgress }) {
   const { title, unit, note } = LIST_LOADING[tool]
   return (
     <>
-      <ListHead tool={tool} />
+      <ListHead tool={head} />
       <div role="status" className={loadingBox}>
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-subtitle font-semibold text-ink">
           <span>{title}</span>
@@ -206,8 +211,15 @@ function CountsFailedLine({ code, onRetry }: { code: string; onRetry(): void }) 
   )
 }
 
-// 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구는 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다
+// 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구는 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다.
+// 구글 예약 명단은 F/U 읽기를 기다린다: 머리는 구글 예약 명단, 진행·번호는 F/U(AC-9001.4)
 function ToolState({ tool, load }: { tool: PatientsTool; load: PatientsWorkerApi }) {
+  if (tool === 'gcal') {
+    if (load.status === 'loading') return <LoadingView tool="followup" head="gcal" progress={load.progress.followup} />
+    const code = load.views?.codes.followup
+    if (code) return <ErrorView tool="gcal" code={code} reason={load.views?.reasons?.followup} onReload={load.reload} />
+    return <ToolSlot tool="gcal" />
+  }
   if (tool !== 'followup' && tool !== 'recall') return null
   if (load.status === 'loading') return <LoadingView tool={tool} progress={load.progress[tool]} />
   const code = load.views?.codes[tool]
@@ -220,12 +232,15 @@ export function PatientsScreen({
   bridge,
   worker,
   helperVersion,
+  revisitSettings,
 }: {
   tool: PatientsTool
   bridge: PatientsBridge
   worker: PatientsWorkerHandle
   /** hello의 도우미 버전. 비트 명단 두 도구가 읽을 수 있는지 본다(AC-2802.5) */
   helperVersion?: string
+  /** 입구가 한 번 읽은 리비짓 설정(useRevisitSettings). 도구 줄·명단 도구가 같은 값을 쓴다 */
+  revisitSettings: RevisitSettings
 }) {
   const load = usePatientsWorker(bridge, worker)
   const bits = useBitList({ stream: bridge.stream, worker, tool, helperVersion, renew: load.reload })
@@ -236,12 +251,18 @@ export function PatientsScreen({
   const upload = useCountsUpload(supabaseBrowser(), followup && recall ? load.counts : null)
   const clinicView = useClinicProfile()
   const clinic = useMemo(() => clinicInfoOf(clinicView), [clinicView])
-  const revisitSettings = useRevisitSettings()
   const revisit = useMemo(() => {
     const closed: ClosedInfo =
       clinicView.state === 'ready' && clinicView.saved ? { hours: clinicView.profile.hours, closedDates: clinicView.profile.closedDates } : null
     return { settings: revisitSettings, closed }
   }, [clinicView, revisitSettings])
+  // 구글 예약 명단: '리비짓 사용'이 켜진 의원만. 처음 열 때 만들고 그 뒤로는 숨기기만 한다
+  const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
+  const [gcalOpened, setGcalOpened] = useState(tool === 'gcal')
+  if (tool === 'gcal' && !gcalOpened) setGcalOpened(true)
+  const gcalShown = gcalOn && gcalOpened && followup !== null
+  // 장기 미방문 읽기가 끝났다(다 읽음·실패·도우미가 낮음). GcalTool은 한 번만 기다린다(AC-9004.5)
+  const lapsedSettled = lapsed.phase === 'ready' || lapsed.phase === 'failed' || lapsed.phase === 'old-helper'
   return (
     <>
       {upload.error && <CountsFailedLine code={upload.error} onRetry={upload.retry} />}
@@ -308,10 +329,25 @@ export function PatientsScreen({
           />
         </ToolSlot>
       )}
+      {gcalShown && (
+        <ToolSlot tool="gcal" hidden={tool !== 'gcal'}>
+          <GcalTool
+            followup={followup}
+            today={followup.read.to}
+            lapsedSettled={lapsedSettled}
+            storeCode={views?.codes.recall}
+            post={load.post}
+            listen={load.listen}
+            reload={load.reload}
+            head={(right) => <ListHead tool="gcal" right={right} />}
+            revisit={revisit}
+          />
+        </ToolSlot>
+      )}
       {(tool === 'reservations' || tool === 'lapsed') && bits[tool].phase !== 'ready' && (
         <BitState tool={tool} state={bits[tool]} onReload={() => bits.reload(tool)} />
       )}
-      {!(followup && tool === 'followup') && !(recall && tool === 'recall') && <ToolState tool={tool} load={load} />}
+      {!(followup && tool === 'followup') && !(recall && tool === 'recall') && !(gcalShown && tool === 'gcal') && <ToolState tool={tool} load={load} />}
     </>
   )
 }

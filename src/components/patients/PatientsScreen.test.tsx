@@ -1,18 +1,24 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { LIST_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
+import { syncNow } from '@/lib/gcal/loop'
+import { resetGcalStatus, setGcalStatus } from '@/lib/gcal/status'
 import { readReservations } from '@/lib/patients/reservations'
+import { listAppts } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
-import type { ContactCount, FollowupRow, FollowupView, PatientsWorkerMessage, RecallRow, RecallView, ReservationFilters, ViewReasons } from '@/types/patients'
+import type { CalAppt } from '@/types/calendar'
+import type { ContactCount, FollowupRow, FollowupView, PatientsWorkerMessage, RecallRow, RecallView, ReservationFilters, RevisitGcalView, ViewReasons } from '@/types/patients'
 import { reservationsHead, reservationsListView } from '@/workers/patients/jobs'
 import { PatientsScreen } from './PatientsScreen'
 import type { PatientsTool } from './tools'
 import type { PatientsBridge, PatientsWorkerHandle } from './usePatientsWorker'
+import { useRevisitSettings } from './useRevisitSettings'
 
 // 비트 PC 환자 탭 틀(AC-610, 목업 loadingView·errorView). 불러오는 중·오류·도구 자리를 그리고, 도구 자리에 FollowupTool(AC-611)·RecallTool(AC-612)이 들어간다. 문자 문구 도구는 연결 상태와 상관없이 살아 있어야 해서 이 화면 밖(PatientsEntry)에 있다(AC-613.5)
 const sb = vi.hoisted(() => ({
@@ -64,6 +70,10 @@ vi.mock('./saveFile', () => ({
   },
 }))
 
+// 구글 예약 명단(spec revisit-gcal)의 맞춤 한 번(syncNow)과 그날 예약 줄 읽기(listAppts)는 흉내다. 맞춤 상태(lib/gcal/status)는 메모리 저장이라 진짜를 쓴다
+vi.mock('@/lib/gcal/loop', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/gcal/loop')>()), syncNow: vi.fn() }))
+vi.mock('@/lib/storage/calendar', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/calendar')>()), listAppts: vi.fn() }))
+
 // 병원 정보(AC-6605.1). 시험마다 정한다. 처음은 불러오는 중(문구 글을 그대로 둔다). 병원 이름·번호는 지어낸 것이다
 vi.mock('@/components/clinic/useClinicProfile', () => ({ useClinicProfile: vi.fn() }))
 const CLINIC_NAME = '튼튼정형외과'
@@ -108,8 +118,17 @@ beforeEach(() => {
   saved.calls = []
   vi.mocked(useClinicProfile).mockReset()
   vi.mocked(useClinicProfile).mockReturnValue(clinicView('loading'))
+  vi.mocked(syncNow).mockReset()
+  vi.mocked(listAppts).mockReset()
+  vi.mocked(listAppts).mockResolvedValue([])
 })
 afterEach(cleanup)
+
+/** 리비짓 설정은 입구(PatientsEntry)가 한 번 읽어 넘긴다. 시험도 같은 훅으로 한 번 읽어 넘긴다(spec revisit-gcal AC-9001.2) */
+function Screen(props: Omit<ComponentProps<typeof PatientsScreen>, 'revisitSettings'>) {
+  const revisitSettings = useRevisitSettings()
+  return <PatientsScreen {...props} revisitSettings={revisitSettings} />
+}
 
 const R1 = { from: '2026-07-06', to: '2026-08-05' }
 const R2 = { from: '2026-08-06', to: '2026-09-05' }
@@ -146,7 +165,7 @@ function setup(tool: PatientsTool, options: { helperVersion?: string } = {}) {
     removeEventListener: (type, listener) => void of(type).delete(listener),
   }
   const bridge = { stream: stream as unknown as PatientsBridge['stream'] }
-  const view = render(<PatientsScreen tool={tool} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
+  const view = render(<Screen tool={tool} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
   const fire = async (event: Event) => {
     act(() => {
       for (const listener of [...of(event.type)]) listener(event)
@@ -167,7 +186,7 @@ function setup(tool: PatientsTool, options: { helperVersion?: string } = {}) {
     await reply({ type: 'plan', followup: [], recall: [] })
     await reply({ type: 'views', ...message })
   }
-  const show = (next: PatientsTool) => view.rerender(<PatientsScreen tool={next} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
+  const show = (next: PatientsTool) => view.rerender(<Screen tool={next} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
   const slot = (name: PatientsTool) => view.container.querySelector<HTMLElement>(`[data-tool-slot="${name}"]`)
   const storeLoads = () => stream.mock.calls.filter(([cmd]) => cmd === 'store.load').length
   return { ...view, stream, streams, posted, reply, emitError, emitMessageError, answer, toViews, show, slot, storeLoads }
@@ -1501,6 +1520,224 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     for (const value of [FU_ROW.name, FU_ROW.phone, '01000007788', FU_ROW.chart, NEXT, RC_ROW.name, RC_ROW.chart, '고친말']) expect(sent).not.toContain(value)
     expect(sb.upserts.length).toBeGreaterThan(0)
     expect(sb.upserts.every((upsert) => upsert.table === 'contact_counts')).toBe(true)
+    expect(window.localStorage.length).toBe(0)
+    expect(window.sessionStorage.length).toBe(0)
+  })
+})
+
+describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () => {
+  // 읽은 날 = R1.to = 2026-08-05(수). 넣을 날짜는 내일 08-06(목). 이름·차트번호·예약은 지어낸 값이다
+  const DAY = '2026-08-06'
+  const DAY2 = '2026-08-07'
+  const AT = '2026-08-05T05:05:00Z' // 한국 8월 5일 14:05
+  const ON = { data: { enabled: true, defaults: { v: 1 } }, error: null }
+  const GCAL_TITLE = '구글 예약 명단'
+  const GCAL_DESC = '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.'
+  const GC_LOADING = '예약을 불러오는 중이에요'
+
+  function appt(over: Partial<CalAppt> = {}): CalAppt {
+    return {
+      id: 'ap-1',
+      day: DAY,
+      start: 600,
+      len: 50,
+      name: '가상하나',
+      chart: '5001',
+      staffId: 'st-1',
+      staffName: '김치료',
+      staffMark: '김',
+      kindId: 'dosu',
+      kindName: '도수',
+      memo: '지어낸 메모',
+      status: 'auto',
+      auto: null,
+      origDay: null,
+      origStart: null,
+      gEventId: 'sskabcdef01',
+      gUpdated: '2026-08-01T00:00:00Z',
+      gTitle: '가상하나 도수 김',
+      gColor: null,
+      colorFrom: 'app',
+      gKeepTitle: false,
+      gMoved: false,
+      gGone: false,
+      gWait: null,
+      gWaitAt: null,
+      gNote: null,
+      gFrom: 'pull',
+      gHow: null,
+      createdAt: '2026-08-01T00:00:00Z',
+      ...over,
+    }
+  }
+  const SLIM = { id: 'ap-1', start: 600, len: 50, name: '가상하나', chart: '5001', kindName: '도수', staffMark: '김', cancelled: false }
+  const gview = (day: string, name = '가상하나'): RevisitGcalView => ({
+    day,
+    rows: [{ key: `g|${day.replace(/-/g, '')}|5001`, name, chart: '5001', phone: '010-0000-5001', time: '10:00', items: '도수', note: '10:00 도수 50분 (김)', fu: false, revisit: false }],
+    cancelled: 0,
+    marksLoaded: true,
+  })
+
+  const gcalLists = (t: ReturnType<typeof setup>) => t.posted.filter((m) => m.type === 'gcal-list')
+  const lapsedReads = (t: ReturnType<typeof setup>) => t.streams.filter((s) => s.cmd === 'contact.targets' && s.args.kind === 'lapsed')
+  const inGcal = (t: ReturnType<typeof setup>) => within(t.slot('gcal')!)
+  const toViews = (t: ReturnType<typeof setup>) => t.toViews({ followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: null, codes: {} })
+  const names = (t: ReturnType<typeof setup>) =>
+    inGcal(t)
+      .queryAllByRole('textbox')
+      .filter((input) => / 환자명$/.test(input.getAttribute('aria-label') ?? ''))
+      .map((input) => (input as HTMLInputElement).value)
+  /** 마지막 gcal-list에 Worker가 답한다 */
+  const answerGcal = (t: ReturnType<typeof setup>, view: RevisitGcalView) => t.reply({ type: 'gcal-view', ask: gcalLists(t).at(-1)!.ask as number, ok: true, view })
+
+  beforeEach(() => {
+    sb.revisit = ON
+    setGcalStatus({ linked: true, lastOkAt: null })
+    vi.mocked(syncNow).mockResolvedValue({ ok: true, changed: 0, sent: 0, at: AT })
+    vi.mocked(listAppts).mockResolvedValue([appt(), appt({ id: 'ap-0', name: '', chart: null, status: 'cancel', start: 540 })])
+  })
+  afterEach(() => {
+    resetGcalStatus()
+  })
+
+  it('AC-9001.5: 처음 열기 전에는 구글에서 받지도 예약 줄을 읽지도 gcal-list를 보내지도 장기 미방문을 읽지도 않는다', async () => {
+    const t = setup('followup', { helperVersion: LIST_HELPER })
+    await toViews(t)
+    t.show('recall')
+    t.show('reservations')
+    await flush()
+    expect(syncNow).not.toHaveBeenCalled()
+    expect(listAppts).not.toHaveBeenCalled()
+    expect(gcalLists(t)).toEqual([])
+    expect(lapsedReads(t)).toEqual([])
+    expect(t.slot('gcal')).toBeNull()
+  })
+
+  it('AC-9001.4·AC-9001.3: F/U 명단을 읽는 중이면 구글 예약 명단 머리(제목·설명) 아래 F/U 읽는 중 줄(진행 n/m)이고, 받기·읽기는 아직 없다', async () => {
+    const t = setup('gcal')
+    await flush()
+    expect(screen.getByRole('heading', { level: 2, name: GCAL_TITLE })).toBeTruthy()
+    expect(screen.getByText(GCAL_DESC)).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: 'F/U 명단' })).toBeNull()
+    const status = screen.getByRole('status')
+    expect(status.textContent).toContain(FU_LOADING)
+    expect(status.textContent).toContain('최근 30일을 읽어요. 다 읽을 때까지 이 창을 열어 두세요.')
+    await t.answer('store-1')
+    await t.reply({ type: 'stored', ok: true, recall: [] })
+    await t.reply({ type: 'plan', followup: [R1, R2], recall: [] })
+    expect(screen.getByRole('status').textContent).toContain('1/2')
+    expect(t.slot('gcal')).toBeNull()
+    expect(syncNow).not.toHaveBeenCalled()
+    expect(listAppts).not.toHaveBeenCalled()
+  })
+
+  it('AC-9001.4: F/U 읽기가 오류 번호로 끝나면 구글 예약 명단 머리 아래 같은 번호의 오류 카드 + [다시 불러오기]다', async () => {
+    const user = userEvent.setup()
+    const t = setup('gcal')
+    await t.toViews({ followup: null, recall: RECALL_VIEW, counts: null, codes: { followup: 'E-BIT-READ-FAILED' } })
+    expect(screen.getByRole('heading', { level: 2, name: GCAL_TITLE })).toBeTruthy()
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain(errorInfo('E-BIT-READ-FAILED').what)
+    expect(alert.textContent).toContain('오류 번호 E-BIT-READ-FAILED')
+    expect(t.slot('gcal')).toBeNull()
+    expect(syncNow).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(t.posted.some((m) => m.type === 'reload')).toBe(true)
+  })
+
+  it('AC-9001.5·AC-9002.1·AC-9002.7: 처음 열면 받기 한 번 뒤 넣을 날짜 하루를 읽고, 장기 미방문 읽기를 함께 시작해 그 읽기가 끝난 뒤 8칸 예약 줄로 Worker에 묻는다', async () => {
+    const t = setup('followup', { helperVersion: LIST_HELPER })
+    await toViews(t)
+    t.show('gcal')
+    await flush()
+    expect(syncNow).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(listAppts).mock.calls.map(([, from, to]) => [from, to])).toEqual([[DAY, DAY]])
+    expect(lapsedReads(t)).toHaveLength(1)
+    expect(t.slot('gcal')!.hidden).toBe(false)
+    expect(inGcal(t).getByRole('heading', { level: 2, name: GCAL_TITLE })).toBeTruthy()
+    expect(inGcal(t).getByText('8월 5일 (수) 14:05에 구글에서 받았어요')).toBeTruthy()
+    // 장기 미방문을 기다리는 동안은 묻지 않고 칸 몸통은 읽는 중이다
+    expect(gcalLists(t)).toEqual([])
+    expect(inGcal(t).getByRole('status').textContent).toBe(GC_LOADING)
+    lapsedReads(t)[0]!.ok('l1')
+    await flush()
+    await t.reply({ type: 'list-view', tool: 'lapsed', ok: true, readAt: Date.now(), total: 3 })
+    expect(gcalLists(t)).toEqual([{ type: 'gcal-list', ask: expect.any(Number), day: DAY, appts: [SLIM, { ...SLIM, id: 'ap-0', name: '', chart: null, start: 540, cancelled: true }] }])
+    expect(JSON.stringify(gcalLists(t))).not.toMatch(/지어낸 메모|김치료|sskabcdef01|가상하나 도수 김/)
+    await answerGcal(t, gview(DAY))
+    expect(names(t)).toEqual(['가상하나'])
+    // 장기 미방문 자리는 숨긴 채 생긴다
+    expect(t.slot('lapsed')?.hidden ?? true).toBe(true)
+  })
+
+  it('AC-9004.5: 도우미가 낮으면(장기 미방문을 못 읽음) 기다리지 않고 바로 묻는다', async () => {
+    const t = setup('followup')
+    await toViews(t)
+    t.show('gcal')
+    await flush()
+    expect(lapsedReads(t)).toEqual([])
+    expect(gcalLists(t)).toHaveLength(1)
+  })
+
+  it('AC-9001.5: 다른 도구로 갔다 오면 넣을 날짜·고친 값이 그대로이고(숨기기만) 다시 받지도 읽지도 않는다', async () => {
+    const user = userEvent.setup()
+    const t = setup('followup')
+    await toViews(t)
+    t.show('gcal')
+    await flush()
+    await answerGcal(t, gview(DAY))
+    // 넣을 날짜를 바꾸면 구글은 다시 부르지 않고 그날만 읽는다
+    vi.mocked(listAppts).mockResolvedValue([appt({ day: DAY2 })])
+    await user.click(inGcal(t).getByRole('button', { name: '바꾸기' }))
+    fireEvent.change(inGcal(t).getByLabelText('넣을 날짜'), { target: { value: DAY2 } })
+    await flush()
+    expect(vi.mocked(listAppts).mock.calls.map(([, from]) => from)).toEqual([DAY, DAY2])
+    expect(syncNow).toHaveBeenCalledTimes(1)
+    expect(gcalLists(t).at(-1)).toMatchObject({ day: DAY2 })
+    await answerGcal(t, gview(DAY2))
+    fireEvent.change(inGcal(t).getByRole('textbox', { name: '가상하나 담당자' }), { target: { value: '고친말' } })
+    await user.click(inGcal(t).getByRole('button', { name: '줄 더하기' }))
+
+    t.show('followup')
+    await flush()
+    expect(t.slot('gcal')!.hidden).toBe(true)
+    expect(t.slot('followup')!.hidden).toBe(false)
+    t.show('messages')
+    t.show('gcal')
+    await flush()
+    expect(t.slot('gcal')!.hidden).toBe(false)
+    expect((inGcal(t).getByRole('textbox', { name: '가상하나 담당자' }) as HTMLInputElement).value).toBe('고친말')
+    expect(inGcal(t).getByText(/^넣을 날짜/, { selector: 'span' }).textContent).toContain('8월 7일 (금)')
+    expect(names(t)).toEqual(['가상하나', ''])
+    expect(syncNow).toHaveBeenCalledTimes(1)
+    expect(listAppts).toHaveBeenCalledTimes(2)
+    expect(t.storeLoads()).toBe(1)
+  })
+
+  it('AC-9007.7: 열기·받기·고치기·받기·표시 동안 Supabase에는 쓰기가 없고(읽기는 리비짓 설정뿐) 브라우저 저장소에 아무것도 두지 않는다', async () => {
+    const user = userEvent.setup()
+    const t = setup('followup')
+    await toViews(t)
+    t.show('gcal')
+    await flush()
+    await answerGcal(t, gview(DAY))
+    fireEvent.change(inGcal(t).getByRole('textbox', { name: '가상하나 담당자' }), { target: { value: '고친말' } })
+    await user.click(inGcal(t).getByRole('button', { name: '리비짓 양식으로 받기' }))
+    const asked = t.posted.filter((m) => m.type === 'revisit-excel')
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatchObject({ tool: 'gcal', day: DAY, rows: [['가상하나', '01000005001', '930710-1', '5001', '10:00', '도수', '고친말']] })
+    const bytes = new ArrayBuffer(3)
+    await t.reply({ type: 'excel', ask: asked[0]!.ask as number, tool: 'revisit-gcal', ok: true, bytes, fileName: `리비짓_예약_${DAY}.xlsx`, count: 1 })
+    expect(saved.calls).toEqual([{ bytes, name: `리비짓_예약_${DAY}.xlsx` }])
+    const key = `v|g|${DAY.replace(/-/g, '')}|5001`
+    expect(t.posted.filter((m) => m.type === 'revisit-mark')).toEqual([{ type: 'revisit-mark', keys: [key], on: true, today: R1.to }])
+    await t.reply({ type: 'marked', key, ok: true, counts: null })
+    // Worker가 표시 뒤 같은 ask로 다시 보낸 줄('리비짓에 넣음')
+    await answerGcal(t, { ...gview(DAY), rows: gview(DAY).rows.map((row) => ({ ...row, revisit: true })) })
+    await flush()
+
+    expect(sb.upserts).toEqual([])
+    expect(new Set(sb.tables.filter((table) => table !== 'message_templates'))).toEqual(new Set(['revisit_settings']))
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
   })

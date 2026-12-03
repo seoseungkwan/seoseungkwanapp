@@ -1,0 +1,147 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
+import { revisitDay, type ClosedInfo } from '@/lib/patients/revisit'
+import type { FollowupView, RevisitGcalView, RevisitReply } from '@/types/patients'
+import { RevisitPanel, type GcalPanelState } from './RevisitPanel'
+import { pulledText, useGcalDay } from './useGcalDay'
+import type { ToolReply, ToolRequest } from './usePatientsWorker'
+import type { RevisitSettings } from './useRevisitSettings'
+
+// 구글 예약 명단 도구 몸통(spec revisit-gcal REQ-9002·9004.5·9005, design.md 5·6절, 시안 gcalTool).
+// 넣을 날짜(처음은 내일)를 갖고 useGcalDay로 구글 받기 + 그날 예약 줄 읽기를 한 뒤, Worker에 gcal-list로 묻는다.
+// 묻는 때: F/U 읽기가 끝났고(이 도구는 F/U 보기 모양이 있을 때만 생긴다) 장기 미방문 읽기가 한 번 끝난 뒤(AC-9004.5). 그 뒤 장기 미방문을 다시 읽어도 기다리지 않는다.
+// 읽은 예약 줄이 넣을 날짜의 것일 때만, 그리고 읽을 때마다(예약 줄이 바뀔 때마다) 새 ask로 묻는다. 답(gcal-view)은 마지막 ask만 쓴다 — Worker가 같은 ask로 다시 보낸 줄도 쓴다(AC-9007.5).
+// 머리 오른쪽은 받은 때 글(또는 잇지 않음 글)과 [다시 받기], 머리 아래는 받기 실패 줄(번호)이다. 리비짓 칸(RevisitPanel tool 'gcal')은 늘 펼쳐져 있다.
+// 환자 값은 그리지 않는다: 줄은 RevisitPanel → rows/RevisitTable이 그린다. 서버·Worker의 오류 글은 보이지 않는다(번호만)
+
+const NOT_LINKED = '구글 캘린더와 잇지 않아 예약 탭 예약으로 만들었어요'
+const PULL_FAILED = '구글에서 새로 받지 못해 예약 탭에 있는 예약으로 만들었어요.'
+
+const TEXT_BUTTON = `inline-flex cursor-pointer items-center whitespace-nowrap rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline aria-disabled:cursor-default aria-disabled:text-muted aria-disabled:no-underline ${ds.focusRing}`
+
+/** 마지막으로 물은 ask의 답. view null = Worker가 거절함 */
+type Answer = { ask: number; view: RevisitGcalView | null }
+
+export function GcalTool({
+  followup,
+  today,
+  lapsedSettled,
+  storeCode,
+  post,
+  listen,
+  reload,
+  head,
+  revisit,
+}: {
+  /** F/U 보기 모양. 넣음 표시를 불러왔는지(Worker 답 전)와 그 번호에 쓴다 */
+  followup: FollowupView
+  /** 이 명단을 읽은 날(F/U 읽은 날). 처음 넣을 날짜는 다음 날 */
+  today: string
+  /** 장기 미방문 읽기가 끝났다(다 읽음·실패·도우미가 낮음). 한 번 참이 되면 그 뒤로는 보지 않는다 */
+  lapsedSettled: boolean
+  /** 넣음 표시를 못 불러온 번호(views.codes.recall) */
+  storeCode?: string
+  post(message: ToolRequest): void
+  listen(listener: (message: ToolReply) => void): () => void
+  /** 넣음 표시를 못 불러왔을 때의 [다시 불러오기] */
+  reload(): void
+  /** 도구 머리. 오른쪽에 놓을 것을 받는다 */
+  head(right: ReactNode): ReactNode
+  /** 리비짓 설정(처음 넣는 값)과 병원 정보의 휴진 정보 */
+  revisit: { settings: RevisitSettings; closed: ClosedInfo }
+}) {
+  const [day, setDay] = useState(() => revisitDay(today))
+  const gcal = useGcalDay(day)
+
+  // 장기 미방문을 한 번 기다렸으면 그 뒤로는 기다리지 않는다
+  const [settled, setSettled] = useState(lapsedSettled)
+  if (lapsedSettled && !settled) setSettled(true)
+
+  const lastAsk = useRef(0)
+  const [asked, setAsked] = useState(0)
+  const [answer, setAnswer] = useState<Answer | null>(null)
+
+  const { phase, appts } = gcal
+  const readDay = gcal.day
+  // 넣을 날짜의 예약 줄을 새로 읽을 때마다 새 ask로 묻는다
+  useEffect(() => {
+    if (!settled || phase !== 'ready' || readDay !== day || appts === null) return
+    lastAsk.current += 1
+    const ask = lastAsk.current
+    setAsked(ask)
+    post({ type: 'gcal-list', ask, day, appts })
+  }, [settled, phase, readDay, day, appts, post])
+
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'gcal-view' || message.ask !== lastAsk.current) return
+        setAnswer({ ask: message.ask, view: message.ok ? message.view : null })
+      }),
+    [listen],
+  )
+
+  // 리비짓 칸은 excel·marked 답만 본다
+  const listenRevisit = useCallback(
+    (listener: (message: RevisitReply) => void) =>
+      listen((message) => {
+        if (message.type !== 'filtered') listener(message)
+      }),
+    [listen],
+  )
+
+  const answered = answer !== null && asked > 0 && answer.ask === asked ? answer : null
+  // 예약 줄 읽기 실패 > 읽는 중(받기·읽기·장기 미방문 기다림·Worker 답 기다림, AC-9005.9) > Worker 거절 > 받은 줄
+  const state: GcalPanelState =
+    phase === 'failed' ? 'failed' : phase !== 'ready' || readDay !== day || answered === null ? 'loading' : answered.view === null ? 'failed' : 'ready'
+  const view = answered?.view ?? null
+
+  const pulledLine = gcal.linked ? (gcal.pulledAt ? pulledText(gcal.pulledAt) : '') : NOT_LINKED
+  const right = (
+    <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap text-small text-muted">
+      {pulledLine && <span>{pulledLine}</span>}
+      <button
+        type="button"
+        className={TEXT_BUTTON}
+        aria-disabled={gcal.pulling ? true : undefined}
+        aria-busy={gcal.pulling ? true : undefined}
+        onClick={() => {
+          if (!gcal.pulling) gcal.retry()
+        }}
+      >
+        다시 받기
+      </button>
+    </p>
+  )
+
+  return (
+    <>
+      {head(right)}
+      {gcal.pullCode !== null && (
+        <p role="alert" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2">
+          <Icon name="stop" size={14} className="shrink-0 text-negative" />
+          <span>{PULL_FAILED}</span>
+          <span className="text-caption text-ink-2">오류 번호 {gcal.pullCode}</span>
+        </p>
+      )}
+      <RevisitPanel
+        tool="gcal"
+        view={view}
+        state={state}
+        onRetry={gcal.retry}
+        onDayChange={setDay}
+        today={today}
+        marksLoaded={view?.marksLoaded ?? followup.marksLoaded}
+        marksCode={storeCode}
+        settings={revisit.settings}
+        closed={revisit.closed}
+        post={post}
+        listen={listenRevisit}
+        reload={reload}
+      />
+    </>
+  )
+}

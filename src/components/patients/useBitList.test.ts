@@ -290,6 +290,52 @@ describe('읽기 실패 (AC-2802.6)', () => {
   })
 })
 
+describe('구글 예약 명단을 열면 장기 미방문을 함께 읽는다 (spec revisit-gcal AC-9001.5)', () => {
+  it('AC-9001.5: 구글 예약 명단을 처음 열면 장기 미방문만 한 번 읽는다(예약 명단은 읽지 않는다)', () => {
+    const t = setup({ tool: 'followup' })
+    t.open('gcal')
+    expect(t.targets()).toEqual([LAPSED_ARGS])
+    expect(t.result.current.lapsed.phase).toBe('reading')
+    expect(t.result.current.reservations.phase).toBe('idle')
+  })
+
+  it('AC-9001.5: 그 뒤 장기 미방문 명단 도구를 열어도·구글 예약 명단으로 돌아와도 다시 읽지 않는다', async () => {
+    const t = setup({ tool: 'gcal' })
+    t.open('lapsed')
+    t.open('gcal')
+    expect(t.targets()).toEqual([LAPSED_ARGS])
+    t.bridge.calls[0]!.ok('l1')
+    await flush()
+    expect(t.lists()).toEqual([{ type: 'list', tool: 'lapsed', today: TODAY, id: 'l1' }])
+    t.emit(okLapsed(12))
+    expect(t.result.current.lapsed).toEqual({ phase: 'ready', ready: { today: TODAY, readAt: NOW, total: 12 } })
+    t.open('lapsed')
+    t.open('gcal')
+    expect(t.targets()).toEqual([LAPSED_ARGS])
+  })
+
+  it('AC-9001.5: 장기 미방문을 이미 읽었으면 구글 예약 명단을 열어도 다시 읽지 않는다', () => {
+    const t = setup({ tool: 'lapsed' })
+    t.open('gcal')
+    expect(t.targets()).toEqual([LAPSED_ARGS])
+  })
+
+  it('AC-9001.5: StrictMode에서도 한 번만 읽는다', async () => {
+    const t = setup({ tool: 'gcal', strict: true })
+    expect(t.targets()).toEqual([LAPSED_ARGS])
+    t.bridge.calls[0]!.ok('l1')
+    await flush()
+    expect(t.lists()).toHaveLength(1)
+  })
+
+  it('AC-9001.5·AC-9004.5: 도우미가 낮으면 읽지 않고 장기 미방문은 old-helper다', () => {
+    const t = setup({ tool: 'gcal', helperVersion: '0.0.1' })
+    expect(t.targets()).toEqual([])
+    expect(t.result.current.lapsed.phase).toBe('old-helper')
+    expect(t.posted).toEqual([])
+  })
+})
+
 describe('보냄 표시 (AC-2803.8)', () => {
   it('AC-2803.8: markMany는 mark-many(열쇠·켬·오늘)를 Worker에 바로 보낸다', () => {
     const t = setup({ tool: 'reservations' })

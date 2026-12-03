@@ -155,11 +155,13 @@ export function useBitList({
     }
   }, [])
 
-  // 처음 열 때 한 번(StrictMode에서 effect가 다시 돌아도 started가 막는다)
+  // 처음 열 때 한 번(StrictMode에서 effect가 다시 돌아도 started가 막는다).
+  // 구글 예약 명단을 열면 전화번호를 찾을 자료로 장기 미방문을 함께 읽는다(spec revisit-gcal AC-9001.5) — 같은 started라 장기 미방문 도구를 나중에 열어도 다시 읽지 않는다
   useEffect(() => {
-    if (!isBitTool(tool) || oldHelper || brokenRef.current || started.current[tool]) return
-    started.current[tool] = true
-    read(tool)
+    const target = isBitTool(tool) ? tool : tool === 'gcal' ? 'lapsed' : null
+    if (target === null || oldHelper || brokenRef.current || started.current[target]) return
+    started.current[target] = true
+    read(target)
   }, [oldHelper, read, tool])
 
   const reload = useCallback(
