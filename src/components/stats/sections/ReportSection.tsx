@@ -6,6 +6,7 @@ import { Icon } from '@/components/common/Icon'
 import { MonthlyReport } from '@/components/stats/report/MonthlyReport'
 import { firstReportMonth, monthlyReport, reportMonths, type ReportCalendar } from '@/components/stats/report/reportData'
 import { useReportReads } from '@/components/stats/report/useReportReads'
+import { savedReportNote } from '@/components/stats/snapshot/viewTexts'
 import { UIS_WHY } from '@/components/stats/uisarang/texts'
 import { UisNote } from '@/components/stats/uisarang/UisNote'
 import { wideSpan, type WideDays } from '@/components/stats/useWideDays'
@@ -32,11 +33,16 @@ import { longDate, monthNumber, Section, weekdayName } from './parts'
 // 보고 카드(first90 REQ-4415, 시안 redesign.html .s-rep): 글은 처음 네 줄만 보이고, 그 아래 [전체 보기]·[접기]와 [복사]가 있다. [복사]는 늘 글 전체다.
 // 네 줄 셈은 글의 줄바꿈으로 나눈 줄 수(빈 줄도 한 줄)다. 네 줄 이하면 [전체 보기]도 줄 수 제한도 없다(AC-4415.2). 흐림 덧칠·움직임은 없다(design.md 5-2·5-3)
 // 제목의 받는 사람은 병원 호칭이다(clinic-profile AC-6606.3, 통계 틀이 병원 정보에서 읽어 넘김, 주지 않으면 '원장님'). 보고 글(formatClinicReport)은 그대로다
+// 보는 의원 저장한 보고(stats-snapshot REQ-4205, design.md §4 '보고'): report.saved가 있으면 그 병원 비트 PC가 저장한 숫자 벌이다. 보고 칸의 오늘은 저장한 날(saved.day)이고
+// '오늘 일일보고'와 숫자가 없는 단추를 빼며 처음은 '어제 일일보고'([고른 기간 보고]가 있으면 그것)다. '이번 달 월말보고' 날짜 줄은 그 달 1일 – 자료 끝 날,
+// 보고 글 아래(· 글 칸 다음)에 저장 안내 한 줄(시안 .repnote)이다. 단추 글은 지금 그대로다(requirements.md '시안과 다른 곳')
 
 export type ReportData = {
   numbers: StatsLoaded['report']
   loadedAt: string // 불러온 시각 '18:42'
   closedToday: boolean // "오늘 진료 끝"을 켜고 불러옴
+  // 보는 의원 저장한 보고(AC-4205.1·AC-4205.2). stamp = 저장 시각 글 '12월 3일 08:52', day = 저장한 날(자료 끝 날 + 1일), asOf = 자료 끝 날
+  saved?: { stamp: string; day: string; asOf: string }
 }
 
 // 고른 기간 보고. label = 고른 기간 글(range.label), text = pickReportText 글(null = current 자료가 없어 만들 수 없음)
@@ -85,6 +91,7 @@ function dateLine(key: BitKey, today: string, report: ReportData): string {
   if (key === 'today') return `${weekdayDate(today)} · ${report.loadedAt}까지 불러온 숫자예요${report.closedToday ? '' : '(오늘은 진료 중)'}`
   if (key === 'yesterday') return weekdayDate(period)
   const { from, to } = monthRange(period)
+  if (key === 'month' && report.saved !== undefined) return `${longDate(from)} – ${longDate(report.saved.asOf)}`
   if (key === 'month') return `${longDate(from)} – ${longDate(today)} · 오늘까지 불러온 숫자예요`
   return `${longDate(from)} – ${longDate(to)}`
 }
@@ -153,10 +160,17 @@ function Unconfirmable({ place, reason }: { place: string; reason: string }) {
 
 type Bit = { key: BitKey; numbers: ClinicReportNumbers | null; result: ClinicReportResult | null; shown: Shown | null; place: string }
 
+// 그 단추의 숫자 벌(기간으로 찾는다). 없으면 null
+function numbersOf(key: BitKey, report: ReportData, today: string): ClinicReportNumbers | null {
+  const pick = PICKS.find((item) => item.key === key)!
+  const period = periodOf(key, today)
+  return report.numbers[pick.mode].find((set) => set.period === period) ?? null
+}
+
 function bitReport(key: BitKey, report: ReportData, hospitalName: string, today: string): Bit {
   const pick = PICKS.find((item) => item.key === key)!
   const period = periodOf(key, today)
-  const numbers = report.numbers[pick.mode].find((set) => set.period === period) ?? null
+  const numbers = numbersOf(key, report, today)
   const result = numbers === null ? null : formatClinicReport({ mode: pick.mode, numbers, hospitalName }, today)
   const shown = result !== null && 'text' in result ? shownOf(result) : null
   const place = pick.mode === 'daily' ? longDate(period) : `${monthNumber(`${period}-01`)}월`
@@ -187,6 +201,7 @@ function BitBody({ bit, report, today, pastView }: { bit: Bit; report: ReportDat
       {result !== null && 'error' in result && result.error === 'unconfirmed' && <Unconfirmable place={place} reason={result.reason} />}
       {(numbers === null || (result !== null && 'error' in result && result.error === 'future-date')) && <BitOnlyBox pastView={pastView} />}
       {shown === null && <Actions copyText={null} />}
+      {report.saved !== undefined && <p className="mt-2 text-small text-muted">{savedReportNote(report.saved.stamp)}</p>}
     </>
   )
 }
@@ -230,11 +245,18 @@ const BitOnlyBox = ({ pastView }: { pastView: boolean }) =>
 // 비트 보고 자리(오늘 일일보고 등 비트 글): 비트 의원은 빈 자리 상자, 의사랑 의원은 지금 셀 수 없음 안내(단추 없음)
 const BitOnlyNote = ({ uis, pastView }: { uis: boolean; pastView: boolean }) => (uis ? <UisNote>{UIS_WHY.report}</UisNote> : <BitOnlyBox pastView={pastView} />)
 
-export function ReportSection({ report, hospitalName, today, saved, pick = null, className, honorific, uis = false, pastView = false }: Props) {
+export function ReportSection({ report, hospitalName, today: todayGiven, saved, pick = null, className, honorific, uis = false, pastView = false }: Props) {
   const title = reportTitle(honorific)
   const [chosen, setKey] = useState<PickKey>(pick === null ? 'today' : 'pick')
-  // 고른 기간 보고가 없어지면(빠른 단추로 돌아옴) 오늘 일일보고다. 화면은 들어오고 나갈 때 이 칸을 다시 그린다
-  const key: PickKey = chosen === 'pick' && pick === null ? 'today' : chosen
+  // 저장한 보고면 보고 칸의 오늘은 저장한 날이다(AC-4205.1)
+  const stored = report?.saved
+  const today = stored?.day ?? todayGiven
+  // 저장한 보고는 '오늘 일일보고'와 숫자가 없는 단추를 뺀다(AC-4205.1). 그 밖은 옛 넷 그대로
+  const picks = stored === undefined || report === null ? PICKS : PICKS.filter((item) => item.key !== 'today' && numbersOf(item.key, report, today) !== null)
+  const buttons: { key: PickKey; name: string }[] = [...(pick === null ? [] : [{ key: 'pick' as const, name: PICK_NAME }]), ...picks]
+  // 고른 단추가 없어지면(고른 기간 보고가 없어짐 · 저장한 보고가 옴) 처음 것이다: 고른 기간 보고, 없으면 오늘 일일보고(저장한 보고는 맨 앞 = 어제 일일보고)
+  const first: PickKey = stored === undefined ? (pick === null ? 'today' : 'pick') : (buttons[0]?.key ?? 'yesterday')
+  const key: PickKey = buttons.some((item) => item.key === chosen) ? chosen : first
   if (report === null && pick === null) {
     return (
       <Section title={title} desc={saved ? DESC : undefined} className={className}>
@@ -242,7 +264,6 @@ export function ReportSection({ report, hospitalName, today, saved, pick = null,
       </Section>
     )
   }
-  const buttons: { key: PickKey; name: string }[] = [...(pick === null ? [] : [{ key: 'pick' as const, name: PICK_NAME }]), ...PICKS]
   const bit = key === 'pick' || report === null ? null : bitReport(key, report, hospitalName, today)
   // 고르기 묶음 줄은 지금 그대로다(AC-4415.1). [복사]는 글 아래 줄로 옮겼다
   return (

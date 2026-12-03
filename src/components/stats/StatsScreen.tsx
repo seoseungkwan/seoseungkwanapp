@@ -8,7 +8,7 @@ import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
+import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
@@ -22,15 +22,17 @@ import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PeriodCard } from './PeriodCard'
 import { collectInjPages, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
-import { BitLoadContext, type BitLoad } from './sections/BitEmpty'
+import { BitLoadContext, SnapshotBoxContext, type BitLoad } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
 import { InnerPickContext } from './sections/RxSection'
 import { StatsSections, StatsWaiting } from './sections/StatsSections'
 import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
+import { SnapshotCheckCard } from './snapshot/SnapshotCheckCard'
+import { keyOfChoice } from './snapshot/spans'
 import { readFiles, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
 import { StatsTabBar } from './tabs/StatsTabBar'
-import { bitItem, CARD_IDS, coverOf, savedItem, showDots, stampOf, tabsFor, type StatsTabId, type TabJump } from './tabs/statsTabs'
+import { bitItem, CARD_IDS, coverOf, savedItem, showDots, snapshotBox, snapshotItem, snapshotItemState, stampOf, tabsFor, type StatsTabId, type TabJump } from './tabs/statsTabs'
 import { StatusLine } from './tabs/StatusLine'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
@@ -40,6 +42,7 @@ import { useStatsRxGroups } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
 import { useInjGroupPick } from './useInjGroupPick'
 import { useSavedInjWeek } from './useSavedInjWeek'
+import { useSavedSnapshot } from './useSavedSnapshot'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
@@ -50,7 +53,9 @@ import { useViewSums } from './viewSums'
 // 탭 나눠 보기(stats-tabs REQ-9101 ~ 9111, design.md §7, 시안 docs/mockups/stats-tabs): 기간 카드(PeriodCard: 기간 고르기 + 불러오기 칸) → 읽는 중 줄 → 상자·오류 카드 →
 // 상태 한 줄(StatusLine) → 첫 안내 → 탭 줄(StatsTabBar) → 고른 탭 패널. 고른 탭·카드 안 탭 고르기(innerPick)는 화면 상태에만 두고 기억하지 않는다(AC-9101.4).
 // 비트 전용 빈 자리 단추(BitEmpty)는 BitLoadContext로 기간 카드 [이 기간 불러오기]와 같은 일(loadFromBit(closeToday, 'view'))을 받는다(AC-9104.4)
-// 처방별 신환·재진과 보고 문장은 이 화면에서 비트로 불러온 뒤에만 있다(서버에 저장하지 않는다).
+// 처방별 신환·재진과 보고 문장은 이 화면에서 비트로 불러온 뒤에만 있다(이 화면은 서버에 저장하지 않는다). 다만 관리자 보는 중(비트 의원, 이 창에서 안 불러옴)이면
+// 그 병원 비트 PC의 저절로 올리기가 저장한 통째 저장본(stats-snapshot REQ-4204·REQ-4205, design.md §4)을 읽어 비트 칸 · 처방별 신환·재진 · 원장님별 진료 실은 줄 ·
+// 보고 문장을 그 병원 화면과 같이 그리고, 상태 한 줄 '비트 자료' 칸 · 확인 필요 경고 카드 · 빈 자리 상자 글(SnapshotBoxContext)을 그 저장본 상태로 정한다. 읽기만 한다
 // 기간은 빠른 단추 넷 또는 기간 골라 보기(stats-period REQ-1703)다. 고른 것은 상태에만 두고(처음은 최근 30일) range = rangeOf(today, choice, todayDone)
 // 처방별 추세 묶음 훅은 여기서 한 번 부른다: 불러오기(묶음으로 셈)와 칸(보기·고치기)이 같은 묶음을 쓴다(treatment-trend design.md '잇기')
 // 예약·전환(sunap-ilji REQ-4906): 마감한 날·수납일지 Block·물리치료 묶음은 useStatsSunap이 읽고, 묶음 정의는 세 칸 묻기에 실어 Block 전환 수를 함께 받는다
@@ -257,6 +262,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const readOnly = useReadOnly()
   // 이 기기에서 비트를 불러올 수 있음(AC-9104.5·9108.1): 연결 ready · 보는 중 아님 · 의사랑 아님
   const loadable = state === 'ready' && !readOnly && !uis
+  // 통째 저장본(stats-snapshot AC-4204.1): 보는 중 · 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때만 고른 기간의 열쇠와 'all'을 읽는다.
+  // 그 밖(그 병원 화면 · 의사랑 · 불러옴)은 'off'라 아래 넣기가 모두 지금 그대로다(AC-4204.6)
+  const want = useMemo(() => keyOfChoice(choice, today), [choice, today])
+  const snap = useSavedSnapshot(readOnly && !uis && loads === 0 && clinic.state === 'ready', want, today)
+  const snapReady = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
   // 주차별 주사치료 현황 저장본(inj-save AC-8205.1): 이 탭에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고 의사랑이 아니며 [보고] 탭일 때 읽는다
   // (병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
   const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && tab === 'report')
@@ -300,8 +310,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     bitAnswer !== null && bitAnswer.loads === loads && bitAnswer.from === splitFrom && bitAnswer.to === splitTo && bitAnswer.prevFrom === prevFrom && bitAnswer.prevTo === prevTo
       ? bitAnswer
       : null
-  // 이 기기에서 불러오지 않았으면 null, 이 기간 답을 기다리는 동안은 'waiting'(세 칸만 제목·설명. 다른 칸은 기다리지 않는다)
-  const bit = loads === 0 ? null : bitAnswered === null ? 'waiting' : bitAnswered.view
+  // 이 기기에서 불러오지 않았으면 null, 이 기간 답을 기다리는 동안은 'waiting'(세 칸만 제목·설명. 다른 칸은 기다리지 않는다).
+  // 보는 중 통째 저장본(AC-4204.2): 다 읽었고 그 열쇠가 있으면 저장본 섹션 값, 읽는 중이면 'waiting'
+  const bit = loads > 0 ? (bitAnswered === null ? 'waiting' : bitAnswered.view) : snapReady !== null ? snapReady.bit : snap.kind === 'reading' ? 'waiting' : null
 
   useEffect(() => {
     if (loads === 0) return
@@ -320,6 +331,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     }
   }, [loads, split, splitFrom, splitTo])
   const answered = splitAnswer !== null && splitAnswer.loads === loads && splitAnswer.from === splitFrom && splitAnswer.to === splitTo ? splitAnswer : null
+  // 보고 칸 값: 보는 중 통째 저장본의 보고 숫자가 있으면 그것(AC-4205.1, 저장한 날 = 자료 끝 날 + 1일), 아니면 이 창에서 불러온 보고
+  const shownReport: ReportData | null =
+    snap.kind === 'done' && snap.report !== null
+      ? {
+          numbers: snap.report.numbers,
+          loadedAt: clockOf(new Date(snap.report.updatedAt)),
+          closedToday: false,
+          saved: { stamp: stampOf(snap.report.updatedAt), day: addDays(snap.report.asOf, 1), asOf: snap.report.asOf },
+        }
+      : report
 
   // 일은 한 번에 하나다: 불러오기·파일·[다시 저장]이 겹치면 늦게 끝난 저장이 더 새 숫자를 덮을 수 있다.
   // 불러오기·파일은 앞 일의 안내를 지우고 시작한다. [다시 저장]은 하던 저장을 잇는 것이라 안내를 그대로 둔다.
@@ -499,8 +520,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const revenueLine = revenue.progress === null ? null : revenueProgressText(revenue.progress.done, revenue.progress.total)
   const partLine = partAt === null ? null : progressText(partAt.plan, partAt.at)
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
-  // 상태 한 줄(AC-9106.1): 칸을 그리고 그릴 숫자가 있을 때만(지금 띠 왼쪽 자료 글이 보이던 때). 의사랑·보는 중은 '저장된 숫자' 칸만(AC-9106.5)
+  // 상태 한 줄(AC-9106.1): 칸을 그리고 그릴 숫자가 있을 때만(지금 띠 왼쪽 자료 글이 보이던 때). 의사랑은 '저장된 숫자' 칸만(AC-9106.5),
+  // 보는 중은 그 뒤에 통째 저장본 '비트 자료' 칸(stats-snapshot AC-4204.3)
   const statusShown = showSections && (!readFailed || unsaved !== null)
+  const snapItem = snapshotItemState(snap)
+  const snapshotItems = snapItem === null ? [] : [snapshotItem(snapItem)]
   const statusItems =
     !statusShown || input === null
       ? []
@@ -513,10 +537,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             notSaved: incomplete !== null,
             canLoad: loadable,
           }),
-          ...(uis || readOnly ? [] : [bitItem({ bit, loading: job === 'bit', bridge: state, loadedAt })]),
+          // 보는 중은 통째 저장본 '비트 자료' 칸(AC-4204.3, 읽는 중·꺼짐이면 없음)
+          ...(uis ? [] : readOnly ? snapshotItems : [bitItem({ bit, loading: job === 'bit', bridge: state, loadedAt })]),
         ]
   // 빈 자리 단추(AC-9104.4): 이 기기에서 불러올 수 있을 때만. 기간 카드 [이 기간 불러오기]와 같은 일이고 일이 있는 동안 막힌다
   const bitLoad: BitLoad = loadable ? { onLoad: () => loadFromBit(closeToday, 'view'), busy: job !== null, loading: job === 'bit' } : null
+  // 보는 중 빈 자리 상자 글(AC-4204.4): 저장본 상태와 고른 탭([보고]는 report 줄 기준)으로. 저장본이 꺼짐(보는 중 아님 · 불러옴)이면 null(지금 그대로)
+  const snapBox = snapshotBox(snap, tab)
   // 탭 줄(AC-9101.1·9108.1): 통계 화면은 매출·예약·전환·예약 카드를 늘 주므로 아홉 탭. 점은 이 기기에서 불러올 수 있고 이 기간 비트 답이 없을 때
   const dots = showDots(bit, loadable)
   const tabs = tabsFor({ revenue: true, sunap: true, calendar: true }).map((item) => ({ id: item.id, name: item.name, dot: item.bitDot && dots }))
@@ -608,6 +635,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       {/* 저장하지 못한 숫자를 얹어 그리는 동안 아래 그래프는 "전에 저장한 숫자"가 아니다 */}
       {incomplete !== null && <IncompleteCard note={incomplete} latest={unsaved === null ? data.latest : null} />}
       <StatusLine items={statusItems} fileNote={statusShown && data.fromFile ? FILE_NOTE : null} />
+      {/* 보는 중 통째 저장본에 확인 필요 건수가 있으면 상태 한 줄 아래 · 탭 줄 위 경고 카드(AC-4204.5) */}
+      {snapReady !== null && <SnapshotCheckCard checks={snapReady.checks} />}
       {showSections && !readFailed && !saved && (
         <div className="mt-6">
           <p className="text-title font-semibold text-ink">{uis ? UIS_EMPTY_TITLE : '아직 저장된 통계가 없어요'}</p>
@@ -624,39 +653,43 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       {drawn !== null && (
         <div hidden={!showSections}>
           <BitLoadContext.Provider value={bitLoad}>
-            <InnerPickContext.Provider value={innerPick}>
-              <StatsSections
-                input={drawn}
-                saved={drawnSaved}
-                split={shownSums?.split ?? answered?.view ?? null}
-                report={report}
-                hospitalName={hospitalName}
-                groups={groups}
-                revision={data.revision}
-                bit={bit}
-                doctorLines={{ lines: doctorLines, asked: bitAnswered?.lines ?? null }}
-                revenue={{
-                  state: revenue.state,
-                  days: revenue.days,
-                  codes: revenue.codes,
-                  monthCodes: revenue.monthCodes,
-                  noDayCodes: revenue.noDayCodes,
-                  lastDay,
-                  onReread: revenue.reread,
-                }}
-                sunap={{ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }}
-                calendar={calendar}
-                wide={wide}
-                goals={goals}
-                salesRevision={salesRevision}
-                sums={shownSums}
-                tab={tab}
-                onJump={jump}
-                loadable={loadable}
-                // 주차별 주사치료 현황(inj-week design.md §6 · inj-save AC-8205.1): 이 기기에서 비트로 불러왔으면 살아 있는 숫자, 아니면 저장본
-                injWeek={injCard}
-              />
-            </InnerPickContext.Provider>
+            <SnapshotBoxContext.Provider value={snapBox}>
+              <InnerPickContext.Provider value={innerPick}>
+                <StatsSections
+                  input={drawn}
+                  saved={drawnSaved}
+                  // 보는 중 통째 저장본이 있으면 그 처방별 신환·재진(없으면 지금처럼 저장된 숫자 합, AC-4204.2)
+                  split={snapReady?.split ?? shownSums?.split ?? answered?.view ?? null}
+                  report={shownReport}
+                  hospitalName={hospitalName}
+                  groups={groups}
+                  revision={data.revision}
+                  bit={bit}
+                  doctorLines={{ lines: doctorLines, asked: loads === 0 && snapReady !== null ? snapReady.lines : (bitAnswered?.lines ?? null) }}
+                  revenue={{
+                    state: revenue.state,
+                    days: revenue.days,
+                    codes: revenue.codes,
+                    monthCodes: revenue.monthCodes,
+                    noDayCodes: revenue.noDayCodes,
+                    lastDay,
+                    onReread: revenue.reread,
+                  }}
+                  sunap={{ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }}
+                  calendar={calendar}
+                  wide={wide}
+                  goals={goals}
+                  salesRevision={salesRevision}
+                  // 통째 저장본으로 그릴 때는 저장된 숫자 합을 넘기지 않는다(AC-4204.2)
+                  sums={snapReady !== null ? undefined : shownSums}
+                  tab={tab}
+                  onJump={jump}
+                  loadable={loadable}
+                  // 주차별 주사치료 현황(inj-week design.md §6 · inj-save AC-8205.1): 이 기기에서 비트로 불러왔으면 살아 있는 숫자, 아니면 저장본
+                  injWeek={injCard}
+                />
+              </InnerPickContext.Provider>
+            </SnapshotBoxContext.Provider>
           </BitLoadContext.Provider>
         </div>
       )}
