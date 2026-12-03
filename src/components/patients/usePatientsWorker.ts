@@ -52,10 +52,10 @@ function screenReasons(x: unknown): ViewReasons | undefined {
   if (isPatientsSourceReason(recall)) reasons.recall = recall
   return Object.keys(reasons).length ? reasons : undefined
 }
-/** 도구가 Worker에 보내는 것(TASK-11~). 엑셀(excel)·리비짓 칸(revisit-excel·revisit-mark)은 spec patients-excel */
-export type ToolRequest = Extract<PatientsScreenMessage, { type: 'filter' | 'mark' | 'excel' | 'revisit-excel' | 'revisit-mark' }>
-/** 도구가 Worker에게 받는 것(TASK-11~). excel 답은 [엑셀로 받기]·리비짓 칸이 같은 tool·ask만 받는다 */
-export type ToolReply = Extract<PatientsWorkerMessage, { type: 'filtered' | 'marked' | 'excel' }>
+/** 도구가 Worker에 보내는 것(TASK-11~). 엑셀(excel)·리비짓 칸(revisit-excel·revisit-mark)은 spec patients-excel, 구글 예약 명단(gcal-list)은 spec revisit-gcal */
+export type ToolRequest = Extract<PatientsScreenMessage, { type: 'filter' | 'mark' | 'excel' | 'revisit-excel' | 'revisit-mark' | 'gcal-list' }>
+/** 도구가 Worker에게 받는 것(TASK-11~). excel 답은 [엑셀로 받기]·리비짓 칸이 같은 tool·ask만, gcal-view는 구글 예약 명단이 마지막 ask만 받는다 */
+export type ToolReply = Extract<PatientsWorkerMessage, { type: 'filtered' | 'marked' | 'excel' | 'gcal-view' }>
 
 export type PatientsWorkerApi = {
   status: 'loading' | 'done'
@@ -250,9 +250,11 @@ export function usePatientsWorker(bridge: PatientsBridge, worker: PatientsWorker
           setLoaded((prev) => ({ ...prev, counts: message.counts }))
           for (const listener of [...listeners.current]) listener(message)
           return
-        // 엑셀 답은 보기 모양·건수와 상관없다(읽는 중에도 그대로 넘긴다). 바이트는 그 PC에 내려받을 뿐 여기 두지 않는다
+        // 엑셀 답은 보기 모양·건수와 상관없다(읽는 중에도 그대로 넘긴다). 바이트는 그 PC에 내려받을 뿐 여기 두지 않는다.
+        // 구글 예약 명단 줄(gcal-view, spec revisit-gcal AC-9007.6)도 보기 모양·건수를 건드리지 않고 그대로 넘긴다
         case 'filtered':
         case 'excel':
+        case 'gcal-view':
           for (const listener of [...listeners.current]) listener(message)
           return
       }
