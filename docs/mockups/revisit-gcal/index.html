@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>구글 예약 리비짓 엑셀 (시안)</title>
+<!--
+  specs/revisit-day 화면 시안. 모양 이름·색은 docs/mockups/patients-excel 그대로(src/app/globals.css :root).
+  사람 이름·전화·날짜는 모두 지어낸 예시. 오늘 = 2026-12-02(수). 어디로도 보내지 않는다.
+-->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3;
+  --r-control: 4px; --r-float: 8px;
+  --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  --ls-heading: -0.01em;
+  --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --tag-bg: #FEF3C7; --tag-fg: #92400E; --page: #E9ECF1;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 14px/22px var(--font-ui); word-break: keep-all; overflow-wrap: break-word; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol, li { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 시안 쪽 (앱 밖) ---------- */
+.doc { max-width: 1228px; margin: 0 auto; padding: 24px 24px 64px; }
+.doc-h { font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: var(--ls-heading); }
+.tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); font-size: 12px; line-height: 18px; font-weight: 600; vertical-align: middle; }
+.doc-p { margin-top: 8px; color: var(--ink-2); max-width: 80ch; }
+.ctl { margin-top: 16px; display: grid; gap: 8px; }
+.ctl-r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ctl-k { width: 40px; flex: none; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--muted); }
+.pick { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.pick[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: #fff; }
+
+/* 앱 틀 */
+.frame { margin: 20px auto 0; width: 100%; max-width: 1180px; border: 1px solid var(--line-strong); border-radius: var(--r-float); overflow: hidden; background: var(--surface); transition: max-width .2s; }
+.frame.ph { max-width: 390px; }
+.bw-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+.bw-url { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-control); font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw-url b { color: var(--ink); font-weight: 600; }
+
+/* ---------- 앱 화면 ---------- */
+.ui { background: var(--surface); color: var(--ink); text-align: left; }
+.ui button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+.ic { flex: none; display: block; }
+.a-hdr { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.is-ph .a-hdr { height: 48px; padding: 0 16px; }
+.clinic { font-size: 16px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+.is-ph .clinic { font-size: 14px; }
+.a-tabs { display: flex; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.a-tabs::-webkit-scrollbar { display: none; }
+.a-tab { position: relative; display: flex; align-items: center; padding: 0 12px; font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.a-tab.on { color: var(--ink); font-weight: 600; }
+.a-tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.main { padding: 24px 24px 48px; }
+.is-ph .main { padding: 16px 16px 32px; }
+.pg-h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+
+/* 도구 단추 줄 */
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.is-ph .tools { flex-wrap: nowrap; overflow-x: auto; margin: 12px -16px 0; padding: 4px 16px; scrollbar-width: none; }
+.is-ph .tools::-webkit-scrollbar { display: none; }
+.ui .tool { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 14px; line-height: 22px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.ui .tool .ic { color: var(--ink-2); }
+.ui .tool:hover { background: var(--canvas); }
+.ui .tool[aria-current=page] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.ui .tool[aria-current=page] .ic { color: var(--accent); }
+.is-ph .tool { height: 44px; }
+.new { outline: 2px dashed #F59E0B; outline-offset: 3px; border-radius: 6px; }
+.tbody { margin-top: 24px; }
+.is-ph .tbody { margin-top: 16px; }
+.tbody.new { outline-offset: 8px; }
+
+/* 단추 · 칩 · 입력 */
+.ui .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; }
+.ui .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.is-ph .btn, .is-ph .btn-sm { height: 44px; }
+.ui .btn-pri { background: var(--accent); color: var(--surface); }
+.ui .btn-pri:not([aria-disabled=true]):hover { background: var(--accent-strong); }
+.ui .btn-sec { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.ui .btn-sec:not([aria-disabled=true]):hover { background: var(--canvas); }
+.ui .btn-sec .ic { color: var(--ink-2); }
+.ui .btn[aria-disabled=true] { opacity: .4; cursor: not-allowed; }
+.ui .tbtn { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--accent); text-underline-offset: 3px; white-space: nowrap; }
+.ui .tbtn:hover { text-decoration: underline; }
+.is-ph .tbtn { min-height: 44px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.chip-n { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip-a { background: var(--accent-soft); color: var(--accent-strong); }
+.chip-w { background: var(--warning-soft); color: var(--warning); }
+.ui .inp { height: 44px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 14px; line-height: 22px; color: var(--ink); }
+.ui textarea.inp { height: auto; padding: 8px 12px; resize: vertical; }
+.ui .inp.dt { width: 160px; height: 36px; }
+.is-ph .inp.dt { width: 100%; height: 44px; }
+.cbw { position: relative; display: inline-flex; width: 16px; height: 16px; flex: none; }
+.ui .cb { -webkit-appearance: none; appearance: none; margin: 0; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); cursor: pointer; }
+.ui .cb:checked { border-color: var(--accent); background: var(--accent); }
+.cbm { position: absolute; inset: 0; display: none; color: var(--surface); pointer-events: none; }
+.cb:checked + .cbm { display: block; }
+.ck { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.is-ph .ck { min-height: 44px; }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); overflow: hidden; }
+.ui .seg button { height: 30px; padding: 0 12px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); }
+.ui .seg button + button { border-left: 1px solid var(--line-strong); }
+.ui .seg button:hover { background: var(--canvas); }
+.ui .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.ui .seg button:focus-visible { outline-offset: -2px; }
+.is-ph .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
+.ui.is-ph .seg button { height: 44px; padding: 0 6px; text-align: center; }
+
+/* 도구 머리 · 고르기 · 단추 줄 (FollowupTool과 같은 값) */
+.sh { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.sh-t { font-size: 16px; line-height: 24px; font-weight: 600; }
+.sh-d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); max-width: 52em; }
+.sum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px; font-size: 13px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+.sum b { color: var(--ink); font-weight: 600; }
+.flt { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.fg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.fg-k { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.rng { font-size: 13px; line-height: 20px; color: var(--muted); }
+.fhelp { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.is-ph .flt { display: grid; gap: 12px; }
+.is-ph .fg { display: grid; gap: 6px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 16px; }
+.ag { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.is-ph .acts { display: grid; gap: 12px; }
+.is-ph .ag { display: grid; gap: 4px; }
+.is-ph .ag .btn { width: 100%; }
+.cst { min-height: 20px; margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.okt { display: inline-flex; align-items: center; gap: 4px; color: var(--positive); font-weight: 500; }
+
+/* 표 (ds.table) · 휴대폰 줄 */
+.tbw { min-width: 0; overflow-x: auto; margin-top: 12px; }
+.is-ph .tbw { display: none; }
+.tbw.narrow { max-width: 720px; }
+.tb { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tb th { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.tb td { height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; color: var(--ink); }
+.tb th:first-child, .tb td:first-child { padding-left: 20px; }
+.tb th:last-child, .tb td:last-child { padding-right: 20px; }
+.tb tbody tr:hover { background: var(--canvas); }
+.tb td.sub { color: var(--ink-2); }
+.tb td.num { text-align: right; } .tb th.num { text-align: right; }
+.tb td.empty { height: 48px; color: var(--muted); white-space: normal; }
+.na { color: var(--muted); }
+.came { color: var(--positive); font-weight: 500; }
+.pl { margin-top: 12px; border-top: 1px solid var(--line); }
+.is-pc .pl { display: none; }
+.pl > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pl > li.empty { padding: 16px 0; color: var(--muted); }
+.pl-1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pl-n { font-weight: 600; }
+.pl-2 { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.pl-3 { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.more { margin-top: 8px; }
+.note { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--muted); max-width: 60em; }
+.und { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); }
+.und-t { font-size: 16px; line-height: 24px; font-weight: 600; }
+.ratio { margin-top: 12px; font-size: 14px; line-height: 22px; color: var(--ink-2); }
+.ratio b { color: var(--ink); font-weight: 600; }
+.counts { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* 불러오는 중 · 도우미 업데이트 */
+.ld { margin-top: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
+.ld-t { font-size: 16px; line-height: 24px; font-weight: 600; }
+.ld-s { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.notice { display: flex; gap: 8px; max-width: 720px; margin-top: 16px; padding: 12px 16px; border-radius: var(--r-control); background: var(--accent-soft); color: var(--ink); }
+.notice .ic { margin-top: 3px; color: var(--accent-strong); }
+.notice b { font-weight: 600; }
+.notice p + p { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.after { margin-top: 12px; }
+.same { margin-top: 16px; padding: 32px 20px; border: 1px dashed var(--line-strong); border-radius: var(--r-control); background: var(--canvas); color: var(--muted); text-align: center; }
+
+/* 문자 문구 (짧게) */
+.mhelp { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--muted); max-width: 52em; }
+.mg { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; margin-top: 16px; }
+.m-l { grid-column: 1 / 8; min-width: 0; }
+.m-r { grid-column: 9 / 13; min-width: 0; }
+.is-ph .mg { grid-template-columns: 1fr; row-gap: 32px; }
+.is-ph .m-l, .is-ph .m-r { grid-column: 1; }
+.mlist { border-top: 1px solid var(--line); }
+.mlist > li { display: grid; gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.mlist > li.new { outline-offset: -2px; padding: 16px 8px; }
+.m-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.m-no { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--muted); }
+.lab { display: block; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.help { font-size: 12px; line-height: 16px; color: var(--muted); margin-top: 6px; }
+.m-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
+.is-ph .m-add { display: grid; }
+.prev { margin-top: 6px; padding: 16px; border-radius: var(--r-control); background: var(--canvas); white-space: pre-wrap; color: var(--ink); }
+.ph-mark { background: var(--warning-soft); color: var(--warning); }
+
+/* 보냄 · 연락함 표시 (FollowupRows TableMark · PhoneMark와 같은 모양) */
+.cst { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.tb th.mkc, .tb td.mkc { width: 96px; padding-right: 4px; }
+.mk { display: inline-flex; align-items: center; gap: 8px; }
+.mk-w { font-size: 13px; line-height: 20px; color: var(--ink-2); white-space: nowrap; }
+.pm { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 8px; cursor: pointer; }
+.pl-1.has-pm { margin: -8px 0 -4px; min-height: 44px; }
+.pl-1 .l { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.warnbox { max-width: 720px; margin-top: 12px; padding: 12px 16px; border-radius: var(--r-control); background: var(--warning-soft); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.warnbox b { font-weight: 600; color: var(--warning); }
+.warnbox p + p { margin-top: 2px; }
+.ui .inp.sel { width: 160px; height: 36px; padding: 0 8px; }
+.is-ph .inp.sel { width: 100%; height: 44px; }
+.ui .btn[aria-disabled=true] .ic { color: inherit; }
+.is-ph .sum, .is-ph .sum span { white-space: normal; }
+/* ---------- 이번 시안에 더한 모양 ---------- */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tb td.ev { max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.cellf { display: inline-flex; align-items: center; gap: 6px; }
+.rv { margin-top: 24px; padding: 20px 20px 24px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); }
+.rv-h { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.rv-t { font-size: 16px; line-height: 24px; font-weight: 600; }
+.rv-d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--muted); max-width: 60em; }
+.dfl { margin-top: 16px; padding: 16px; border-radius: var(--r-control); background: var(--canvas); }
+.dfl-t { font-size: 13px; line-height: 20px; font-weight: 600; }
+.dfl-g { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin-top: 10px; }
+.fld { display: grid; gap: 4px; }
+.fld-k { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-2); }
+.ui .inp.s { height: 36px; width: 140px; }
+.ui .inp.xs { height: 36px; width: 104px; }
+.dfl-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.saved { font-size: 13px; line-height: 20px; color: var(--positive); font-weight: 500; }
+.et { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.et th { height: 36px; padding: 0 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.et td { padding: 6px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+.et th:first-child, .et td:first-child { padding-left: 0; }
+.ui .ei { height: 32px; width: 100%; min-width: 0; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; line-height: 20px; color: var(--ink); }
+.ui .ei.ch { border-color: var(--accent); background: var(--accent-soft); }
+.ui .ei::placeholder { color: var(--faint); }
+.w-st { width: 96px; } .w-nm { width: 84px; } .w-ph { width: 128px; } .w-rr { width: 128px; } .w-cn { width: 76px; }
+.w-dt { width: 120px; } .w-tm { width: 76px; } .w-it { width: 96px; } .w-dr { width: 84px; } .w-me { width: 160px; } .w-x { width: 40px; }
+.ui .xb { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-control); color: var(--muted); }
+.ui .xb:hover { background: var(--canvas); color: var(--negative); }
+.rv-f { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-top: 16px; }
+.rv-n { font-size: 13px; line-height: 20px; color: var(--muted); }
+.rv-n b { color: var(--ink); font-weight: 600; }
+.steps { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.steps li + li { margin-top: 2px; }
+.addrow td { padding-top: 10px; border-bottom: 0; }
+.et { table-layout: fixed; min-width: 1000px; }
+.et .w-st { width: 88px; } .et .w-nm { width: 76px; } .et .w-ph { width: 122px; } .et .w-rr { width: 112px; } .et .w-cn { width: 64px; }
+.et .w-dt { width: 116px; } .et .w-tm { width: 76px; } .et .w-it { width: 88px; } .et .w-dr { width: 72px; } .et .w-me { width: 100px; } .et .w-x { width: 36px; }
+.tb td.warn, .et td.warn { background: var(--warning-soft); }
+.tb td.bad, .et td.bad { background: var(--negative-soft); }
+.ui .ei.wn { border-color: var(--warning); }
+.ui .ei.bd { border-color: var(--negative); }
+.chip-r { background: var(--negative-soft); color: var(--negative); }
+.chip-g { background: var(--positive-soft); color: var(--positive); }
+.chip-w { background: var(--warning-soft); color: var(--warning); }
+.ev2 { max-width: 180px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.cellc { display: grid; gap: 4px; }
+.tbn { font-size: 12px; line-height: 16px; }
+.rv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 16px; }
+.rv-top .rng b { color: var(--ink); font-weight: 600; }
+.alert { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.alert span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.dot.y { background: var(--warning-soft); border: 1px solid var(--warning); }
+.dot.r { background: var(--negative-soft); border: 1px solid var(--negative); }
+.dot.b { background: var(--accent-soft); border: 1px solid var(--accent); }
+.undr { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.undr-t { font-size: 14px; line-height: 22px; font-weight: 600; }
+.ui .inp.d2 { height: 32px; width: 140px; font-size: 13px; }
+.rv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ext { font-size: 12px; color: var(--muted); }
+/* ---------- revisit-day 시안에 더한 모양 ---------- */
+.dayw { display: inline-flex; align-items: center; gap: 8px; }
+.offline { display: flex; align-items: center; gap: 8px; max-width: 760px; margin-top: 12px; padding: 10px 14px; border-radius: var(--r-control); background: var(--warning-soft); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.offline b { color: var(--warning); font-weight: 600; }
+.et7 { table-layout: fixed; min-width: 860px; }
+.et7 .w-nm { width: 92px; } .et7 .w-ph { width: 128px; } .et7 .w-rr { width: 112px; } .et7 .w-cn { width: 76px; }
+.et7 .w-tm { width: 84px; } .et7 .w-it { width: 112px; } .et7 .w-dr { width: 84px; } .et7 .w-x { width: 36px; }
+/* 받은 파일 미리 보기 (엑셀 모양) */
+.xl-wrap { margin-top: 32px; }
+.xl-h { font-size: 16px; line-height: 24px; font-weight: 600; }
+.xl-d { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--ink-2); max-width: 80ch; }
+.xl { margin-top: 12px; overflow-x: auto; background: #fff; border: 1px solid var(--line-strong); border-radius: var(--r-control); }
+.xl table { border-collapse: collapse; font: 400 13px/18px 'Malgun Gothic', var(--font-ui); color: #000; }
+.xl th.rh, .xl th.ch { background: #F3F4F6; color: #6B7280; font-weight: 400; font-size: 11px; border: 1px solid #E5E7EB; padding: 0 4px; text-align: center; }
+.xl th.rh { width: 28px; }
+.xl td { height: 22px; border: 1px solid #EEF0F3; padding: 0 4px; white-space: nowrap; }
+.xl td.hd { background: #F7CAAC; font-weight: 700; text-align: center; border-top: 1px solid #AAAAAA; }
+.xl td.c { text-align: center; border: 1px solid #AAAAAA; }
+.xl td.ex { color: #000; }
+.xl td.note { white-space: pre-line; vertical-align: top; background: #F7CAAC; font-size: 12px; line-height: 17px; min-width: 300px; padding: 4px 6px; border: 1px solid #AAAAAA; }
+.xl .w1 { width: 106px; } .xl .w2 { width: 110px; } .xl .w3 { width: 110px; } .xl .w4 { width: 64px; } .xl .w5 { width: 64px; } .xl .w6 { width: 101px; } .xl .w7 { width: 64px; }
+.cmp { margin-top: 16px; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.cmp th, .cmp td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.cmp th { background: var(--canvas); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1 class="doc-h">환자 탭 — 구글 예약도 리비짓 엑셀로 · 주민등록번호 930710-1<span class="tag">시안</span></h1>
+  <p class="doc-p">사용자 요청 두 가지예요. ① 예약 탭(구글 캘린더)에 있는 예약도 리비짓 엑셀 업로드 양식 파일로 받기 ② 리비짓 파일의 주민등록번호 칸에 실제 번호 대신 리비짓 양식 예시 <b>930710-1</b>이 저절로 들어가기(리비짓은 주민등록번호가 꼭 있어야 받아요).</p>
+  <p class="doc-p">주황 점선이 바뀌는 곳이에요. 이름 · 전화 · 시간은 모두 지어낸 예시이고, 오늘은 2026년 12월 2일(수)이에요. 파일은 이 PC에만 내려받고 웹앱이 리비짓으로 보내지 않아요(리비짓은 예약을 프로그램으로 받는 길이 없어 엑셀 업로드뿐이에요).</p>
+  <table class="cmp">
+    <tr><th></th><th>지금</th><th>바꾼 뒤</th></tr>
+    <tr><th>구글 예약</th><td>리비짓 파일 없음</td><td>환자 탭에 <b>구글 예약 명단</b>을 더해요. 넣을 날짜 하루(처음은 내일)의 예약 탭 예약으로 같은 리비짓 양식 파일(리비짓_예약_날짜.xlsx)을 만들어요</td></tr>
+    <tr><th>한 분 여러 예약</th><td>—</td><td>같은 날 한 분이 도수 · 충격파처럼 여러 개면 <b>한 줄</b>로 합쳐요(가장 이른 시간, 진료항목은 쉼표로). 리비짓 카톡이 한 번만 가요</td></tr>
+    <tr><th>전화번호</th><td>—</td><td>구글 예약에는 전화가 없어 <b>차트번호로 비트에서 찾아</b> 채워요. 못 찾으면(신환 · 차트번호 없음) 빨간 칸 — 고치거나 빼야 받을 수 있어요</td></tr>
+    <tr><th>F/U와 겹침</th><td>—</td><td>같은 날 F/U 명단에도 있는 분은 <b>F/U에도 있음</b> 표시. 두 파일에 다 넣으면 카톡이 두 번 가니 한쪽에서 빼세요</td></tr>
+    <tr><th>주민등록번호</th><td>빈칸(직접 넣음)</td><td>모든 리비짓 파일(F/U · 정기 주사 · 구글 예약)에 <b>930710-1</b>. 비트의 실제 주민번호는 읽지 않아요. 칸을 눌러 고칠 수는 있어요</td></tr>
+    <tr><th>확인 글</th><td>환자명 · 예약시간</td><td>전화번호가 빈 줄도 막아요(리비짓 필수 칸) — 세 명단 모두</td></tr>
+  </table>
+  <div class="ctl">
+    <div class="ctl-r"><span class="ctl-k">상태</span>
+      <button type="button" class="pick" data-st="gcal" aria-pressed="true">구글 예약 명단</button>
+      <button type="button" class="pick" data-st="gbad" aria-pressed="false">번호 못 찾은 분 있음</button>
+      <button type="button" class="pick" data-st="gdone" aria-pressed="false">받은 뒤</button>
+      <button type="button" class="pick" data-st="open" aria-pressed="false">F/U 명단 (주민번호 채움)</button>
+      <button type="button" class="pick" data-st="recall" aria-pressed="false">정기 주사 문자 명단</button>
+    </div>
+  </div>
+  <div class="frame" id="frame">
+    <div class="bw-bar"><span class="bw-url" id="url"></span></div>
+    <div class="ui is-pc" id="app"></div>
+  </div>
+
+  <div class="xl-wrap">
+    <h2 class="xl-h">받은 파일을 엑셀로 열면 <span class="tag">바뀜</span></h2>
+    <p class="xl-d" id="xld"></p>
+    <div class="xl" id="xl"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+  function D(s) { var p = s.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+  function md(s) { var d = D(s); return (d.getUTCMonth() + 1) + '월 ' + d.getUTCDate() + '일 (' + WD[d.getUTCDay()] + ')'; }
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  var IC = {
+    cal: '<rect x="2.25" y="3.25" width="11.5" height="10.5" rx="1"/><path d="M2.25 6.5h11.5M5.5 1.75v3M10.5 1.75v3"/>',
+    clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',
+    user: '<circle cx="8" cy="5.5" r="2.75"/><path d="M2.75 14c.6-2.5 2.7-3.9 5.25-3.9s4.65 1.4 5.25 3.9"/>',
+    doc: '<path d="M4 1.75h5.25L12 4.5v9.75H4z"/><path d="M9.25 1.75V4.5H12M6 8h4M6 10.75h4"/>',
+    copy: '<rect x="5.25" y="5.25" width="8" height="8" rx="1"/><path d="M10.75 5.25V3.75a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5"/>',
+    down: '<path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.25h10.5"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    x: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
+    ext: '<path d="M9.5 2.75h3.75V6.5M13.25 2.75 7.5 8.5M11.5 9.5v3.25a.5.5 0 0 1-.5.5H3.25a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5H6.5"/>'
+  };
+  function ic(n, s) { s = s || 16; return '<svg class="ic" aria-hidden="true" width="' + s + '" height="' + s + '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + IC[n] + '</svg>'; }
+
+  /* 지어낸 예시. sent = 어제 리비짓 파일로 받은 분 */
+  var FU = [
+    { name: '김하늘', phone: '010-0000-1101', chart: '1042', last: '2026-11-26', next: '2026-12-03', kind: '주사', ev: '1주 뒤 2차 주사', sent: true },
+    { name: '박서준', phone: '010-0000-1102', chart: '2213', last: '2026-11-30', next: '2026-12-03', kind: '주사', ev: '목요일 3차 주사' },
+    { name: '이도윤', phone: '010-0000-1103', chart: '0587', last: '2026-11-26', next: '2026-12-03', kind: 'F/U', ev: '1주 뒤 ESWT 후 f/u' },
+    { name: '정민호', phone: '02-000-1105', chart: '76', last: '2026-11-30', next: '2026-12-03', kind: 'F/U', ev: '목요일 재진' },
+    { name: '최유나', phone: '010-0000-1104', chart: '3120', last: '2026-12-01', next: '2026-12-08', kind: '주사', ev: '다음 주 화요일 주사' },
+    { name: '한소율', phone: '010-0000-1106', chart: '1880', last: '2026-12-01', next: '2026-12-06', kind: 'F/U', ev: '5일 뒤 재진' }
+  ];
+  var UND = [
+    { name: '오지환', phone: '010-0000-1201', last: '2026-12-01', ev: '좋아지지 않으면 다시 오세요' },
+    { name: '서다인', phone: '010-0000-1202', last: '2026-11-30', ev: '경과 보고 재진' }
+  ];
+  var RC = [
+    { name: '문지호', phone: '010-0000-3301', chart: '412', rule: '연골주사', months: 6, last: '2026-06-03', due: '2026-12-03', ev: '아라간 3회째' },
+    { name: '배수아', phone: '010-0000-3302', chart: '3305', rule: '비타민D 주사', months: 3, last: '2026-09-03', due: '2026-12-03', ev: '비타민D 근육주사' }
+  ];
+  /* 지어낸 구글 예약(예약 탭). chart 없음 = 신환. cancel = 취소한 예약 */
+  var GC = [
+    { chart: '1042', name: '김하늘', time: '10:00', kind: '도수', title: '10:00 도수 50 (김)' },
+    { chart: '1042', name: '김하늘', time: '10:30', kind: '충격파', title: '10:30 충격파 (4000타)' },
+    { chart: '2213', name: '박서준', time: '11:00', kind: '충격파', title: '11:00 충격파 (3천)' },
+    { chart: '2541', name: '윤채원', time: '14:30', kind: '도수', title: '14:30 도수 30 (이)' },
+    { chart: '', name: '강민재', time: '15:00', kind: '도수', title: '15:00 도수 30 (김) — 신환', bad: true },
+    { chart: '1675', name: '송지아', time: '16:00', kind: '충격파', title: '16:00 충격파', cancel: true },
+    { chart: '3388', name: '임태오', time: '17:30', kind: '도수', title: '17:30 도수 50 (박)' }
+  ];
+  var PH = { '1042': '010-0000-1101', '2213': '010-0000-1102', '2541': '010-0000-2541', '3388': '010-0000-3388' };
+  var RRN = '930710-1';
+  var DEF = { itemInj: '주사 치료', itemFu: '일반 진료', itemRc: '', time: '', doctor: '', url: 're-visit.kr/yangjibarunos/hospital/calendar' };
+
+  var S = { st: 'gcal' };
+  try { var q = new URLSearchParams(location.search).get('s'); if (q) S.st = q; } catch (e) {}
+  function day() { return '2026-12-03'; }
+
+  function isMobile(p) { return /^01[016789]-?\d{3,4}-?\d{4}$/.test(p); }
+
+  function toolRow(cur) {
+    var T = [['followup', 'F/U 명단', 'cal'], ['reservations', '예약 문자 명단', 'cal'], ['gcal', '구글 예약 명단', 'cal'], ['recall', '정기 주사 문자 명단', 'clock'], ['lapsed', '장기 미방문 명단', 'user'], ['messages', '문자 문구', 'doc']];
+    return '<div class="tools">' + T.map(function (t) { return '<button type="button" class="tool" data-tool="' + t[0] + '"' + (t[0] === cur ? ' aria-current="page"' : '') + (t[0] === 'gcal' ? ' style="outline:2px dashed var(--warning);outline-offset:2px"' : '') + '>' + ic(t[2]) + t[1] + '</button>'; }).join('') + '</div>';
+  }
+  function shell(inner, tool) {
+    return '<div class="a-hdr"><span class="clinic">○○정형외과의원</span></div>' +
+      '<div class="a-tabs"><span class="a-tab">대시보드</span><span class="a-tab">통계</span><span class="a-tab">청구</span><span class="a-tab on">환자</span><span class="a-tab">업무일지</span><span class="a-tab">수납일지</span><span class="a-tab">예약</span></div>' +
+      '<div class="main"><h1 class="pg-h1">환자</h1>' + toolRow(tool) + '<div class="tbody">' + inner + '</div></div>';
+  }
+  function seg(opts, cur) { return '<span class="seg">' + opts.map(function (o) { return '<button type="button" aria-pressed="' + (o[0] === cur) + '">' + o[1] + '</button>'; }).join('') + '</span>'; }
+  function ck(label, on) { return '<label class="ck"><span class="cbw"><input type="checkbox" class="cb"' + (on ? ' checked' : '') + '><svg class="cbm" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8.25 2.6 2.6 5.4-5.85"/></svg></span>' + label + '</label>'; }
+  function btn(cls, icon, label, extra) { return '<button type="button" class="btn ' + cls + '"' + (extra || '') + '>' + (icon ? ic(icon) : '') + label + '</button>'; }
+  function sentChip(on) { return on ? '<span class="chip chip-g">리비짓에 넣음</span>' : ''; }
+
+  /* ---------- 리비짓 캘린더용 칸 (F/U · 정기 주사 · 구글 예약 같이 씀) ---------- */
+  function gcalRows(dd) {
+    var by = {}, order = [];
+    GC.forEach(function (x) {
+      if (x.cancel) return;
+      if (x.bad && S.st !== 'gbad') return;
+      var k = x.chart || ('n|' + x.name);
+      if (!by[k]) { by[k] = { name: x.name, chart: x.chart, time: x.time, items: [], titles: [], raw: PH[x.chart] || '' }; order.push(k); }
+      var r = by[k];
+      if (x.time < r.time) r.time = x.time;
+      if (r.items.indexOf(x.kind) < 0) r.items.push(x.kind);
+      r.titles.push(x.title);
+    });
+    var fuCharts = FU.filter(function (f) { return f.next === dd; }).map(function (f) { return f.chart; });
+    return order.map(function (k) {
+      var r = by[k];
+      return { name: r.name, phone: r.raw.replace(/-/g, ''), raw: r.raw, rrn: RRN, chart: r.chart, time: r.time, item: r.items.join(', '), doctor: DEF.doctor, ev: r.titles.join(' · '), fu: fuCharts.indexOf(r.chart) >= 0 };
+    });
+  }
+  function revisitPanel(kind) {
+    var gc = kind === 'gc', fu = kind === 'fu';
+    var done = S.st === 'done' || S.st === 'gdone';
+    var d = DEF, dd = day();
+    var rows, hidden = 0;
+    if (gc) {
+      rows = gcalRows(dd);
+    } else {
+      var src = fu ? FU : RC;
+      var onDay = src.filter(function (x) { return (fu ? x.next : x.due) === dd; });
+      hidden = onDay.filter(function (x) { return x.sent; }).length;
+      rows = onDay.filter(function (x) { return !x.sent; }).map(function (x) {
+        return { name: x.name, phone: x.phone.replace(/-/g, ''), raw: x.phone, rrn: RRN, chart: x.chart, time: d.time, item: fu ? (x.kind === '주사' ? d.itemInj : d.itemFu) : (d.itemRc || x.rule), doctor: d.doctor, ev: x.ev };
+      });
+    }
+    if (done) rows = [];
+    var nBad = rows.filter(function (r) { return r.raw && !isMobile(r.raw); }).length;
+    var nNo = rows.filter(function (r) { return !r.raw; }).length;
+    var nCancel = gc ? GC.filter(function (x) { return x.cancel; }).length : 0;
+    var fileName = '리비짓_' + (gc ? '예약' : (fu ? 'FU' : '정기주사')) + '_' + dd + '.xlsx';
+
+    var h = '<section class="rv' + (gc ? ' new' : '') + '" aria-labelledby="rv-t">';
+    var desc = gc
+      ? '예약 탭(구글 캘린더)의 고른 날 예약으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 한 분이 여러 개 예약했으면 한 줄로 합쳤어요(가장 이른 시간, 진료항목은 쉼표로). 전화번호는 차트번호로 비트에서 찾았어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.'
+      : (fu ? '원장님이 차트에 쓴 다음 날짜' : '정기 주사 다음 예정일') + '가 고른 날인 분으로 리비짓 엑셀 업로드 양식 7칸을 채웠어요. 칸을 눌러 고치고, 빠진 분은 [줄 더하기]로 넣으세요. 받은 분은 ‘리비짓에 넣음’으로 표시돼 다음에는 빠져요.';
+    h += '<div class="rv-h"><div><h3 class="rv-t" id="rv-t">리비짓 캘린더용 엑셀</h3><p class="rv-d' + (gc ? ' new' : '') + '">' + desc + '</p></div>' +
+      (gc ? '' : '<button type="button" class="tbtn">닫기</button>') + '</div>';
+
+    var acts = rows.length ? '<span class="rv-acts" style="margin-left:auto">' + btn('btn-pri', 'down', '리비짓 양식으로 받기', (nNo ? ' aria-disabled="true"' : '')) + '<a class="btn btn-sec" href="#" onclick="return false">' + ic('ext') + '리비짓 열기</a></span>' : '';
+    h += '<div class="rv-top"><span class="dayw"><span class="rng">넣을 날짜 <b>' + md(dd) + '</b></span><button type="button" class="tbtn" aria-expanded="false">바꾸기</button></span>' +
+      ck('아직 안 넣은 분만', true) + (hidden ? '<span class="rng">이미 넣은 ' + hidden + '명은 뺐어요</span>' : '') +
+      (nCancel ? '<span class="rng new">취소한 예약 ' + nCancel + '건은 뺐어요</span>' : '') + acts + '</div>';
+
+    if (done) {
+      h += '<div class="same">새로 넣을 분이 없어요. 방금 받은 ' + (gc ? '5' : '3') + '명은 ‘리비짓에 넣음’으로 표시했어요.<br><button type="button" class="tbtn" style="margin-top:8px">방금 받은 파일 다시 받기</button> · <button type="button" class="tbtn">넣음 표시 지우기</button></div>';
+    } else if (!rows.length) {
+      h += '<div class="same">새로 넣을 분이 없어요.<br><button type="button" class="btn btn-sec btn-sm" style="margin-top:8px">' + ic('plus') + '줄 더하기</button></div>';
+    } else {
+      h += '<p class="rv-n" style="margin-top:12px"><b>' + rows.length + '줄</b> · 예약시간이 빈 칸은 리비짓에 ‘시간 미정’으로 들어가요</p>';
+      if (nNo) h += '<p class="new" style="margin-top:8px;font-size:13px;line-height:20px;color:var(--negative)">환자명 · 전화번호 · 예약시간(14:30처럼)을 확인해 주세요.</p>';
+      h += '<ol class="steps"><li>1. [리비짓 양식으로 받기] → 파일(' + fileName + ')이 받아져요. 리비짓 양식과 칸 · 서식이 같아 고치지 않고 올리면 돼요.</li>' +
+        '<li>2. [리비짓 열기] → 리비짓 캘린더 → 엑셀 업로드에서 날짜를 <b>' + md(dd) + '</b>로 고르고 그 파일을 올려요.</li>' +
+        '<li class="new">3. 주민등록번호 칸에는 리비짓 양식 예시 930710-1이 들어가요(실제 번호가 아니에요).</li></ol>';
+      if (nBad || nNo || gc) {
+        h += '<div class="alert">' + (nBad ? '<span><i class="dot r"></i>휴대폰이 아닌 번호 ' + nBad + '명 — 카톡이 못 가요</span>' : '') +
+          (nNo ? '<span class="new"><i class="dot r"></i>비트에서 번호를 못 찾은 분 ' + nNo + '명 — 번호를 넣거나 빼 주세요</span>' : '') +
+          (gc ? '<span class="new"><span class="chip chip-w">F/U에도 있음</span> 같은 날 F/U 명단에도 있는 분 — 한쪽에서 빼면 카톡이 한 번만 가요</span>' : '') +
+          '<span><i class="dot b"></i>직접 고친 칸</span></div>';
+      }
+      var C = [['name', '환자명', 'w-nm'], ['phone', '전화번호', 'w-ph'], ['rrn', '주민등록번호', 'w-rr'], ['chart', '차트번호', 'w-cn'], ['time', '예약시간', 'w-tm'], ['item', '진료항목', 'w-it'], ['doctor', '담당자', 'w-dr']];
+      var evHead = gc ? '구글 예약' : (fu ? '원장님이 쓴 말' : '근거 문구');
+      h += '<div class="tbw" style="margin-top:12px"><table class="et et7"><thead><tr>' + C.map(function (c) { return '<th scope="col" class="' + c[2] + '">' + c[1] + '</th>'; }).join('') + '<th scope="col">' + evHead + ' <span class="na">(파일에 안 들어감)</span></th><th class="w-x"><span class="sr">빼기</span></th></tr></thead><tbody>';
+      rows.forEach(function (r) {
+        h += '<tr>' + C.map(function (c) {
+          var k = c[0], cls = '', td = '', extra = '';
+          if (k === 'phone' && !r.raw) { cls = ' bd'; td = ' bad'; extra = '<span class="tbn new" style="color:var(--negative)">번호 못 찾음</span>'; }
+          else if (k === 'phone' && !isMobile(r.raw)) { cls = ' bd'; td = ' bad'; extra = '<span class="tbn" style="color:var(--negative)">휴대폰 아님</span>'; }
+          if (k === 'name' && r.fu) extra = '<span class="chip chip-w new" style="justify-self:start">F/U에도 있음</span>';
+          var ph = k === 'time' ? '시간 미정' : (k === 'doctor' ? '비움' : (k === 'chart' && gc ? '신환' : ''));
+          var inp = '<input class="ei' + cls + (k === 'rrn' ? ' new' : '') + '" aria-label="' + esc(r.name + ' ' + c[1]) + '" value="' + esc(r[k]) + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '>';
+          return '<td class="' + c[2] + td + '">' + (extra ? '<div class="cellc">' + inp + extra + '</div>' : inp) + '</td>';
+        }).join('') + '<td class="ev2" title="' + esc(r.ev) + '">' + esc(r.ev) + '</td><td class="w-x"><button type="button" class="xb" aria-label="' + esc(r.name) + ' 줄 빼기">' + ic('x') + '</button></td></tr>';
+      });
+      h += '<tr class="addrow"><td colspan="9">' + btn('btn-sec btn-sm', 'plus', '줄 더하기') + '</td></tr>';
+      h += '</tbody></table></div>';
+
+      if (fu) {
+        h += '<div class="undr"><p class="undr-t">날짜 미정 ' + UND.length + '명</p><p class="rv-d">다시 오라고 적었지만 날짜가 없는 분이에요. 전화로 ' + md(dd) + '에 오시기로 했으면 [넣기]를 누르세요.</p>';
+        h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 진료</th><th scope="col">원장님이 쓴 말</th><th></th></tr></thead><tbody>';
+        UND.forEach(function (x) { h += '<tr><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td class="ev">' + esc(x.ev) + '</td><td>' + btn('btn-sec btn-sm', 'plus', '넣기') + '</td></tr>'; });
+        h += '</tbody></table></div></div>';
+      }
+    }
+
+    h += '<details class="dfl" style="margin-top:20px"><summary class="dfl-t" style="cursor:pointer">처음 넣는 값 (이 병원 모든 PC가 같이 써요)</summary><div class="dfl-g">' +
+      '<label class="fld"><span class="fld-k">진료항목 — F/U 구분이 주사</span><input class="inp s" value="' + esc(d.itemInj) + '"></label>' +
+      '<label class="fld"><span class="fld-k">진료항목 — F/U 구분이 F/U</span><input class="inp s" value="' + esc(d.itemFu) + '"></label>' +
+      '<label class="fld"><span class="fld-k">진료항목 — 정기 주사</span><input class="inp s" placeholder="주사 종류 이름" value="' + esc(d.itemRc) + '"></label>' +
+      '<label class="fld"><span class="fld-k">예약시간</span><input class="inp xs" placeholder="시간 미정" value="' + esc(d.time) + '"></label>' +
+      '<label class="fld"><span class="fld-k">담당자</span><input class="inp xs" placeholder="비움" value="' + esc(d.doctor) + '"></label>' +
+      '<label class="fld"><span class="fld-k">리비짓 주소 ([리비짓 열기])</span><input class="inp" style="height:36px;width:340px" value="' + esc(d.url) + '"></label>' +
+      '</div><div class="dfl-f">' + btn('btn-sec btn-sm', '', '저장') + '<span class="rng">진료항목은 리비짓에 저장된 이름 그대로(여럿이면 쉼표로) · 담당자는 리비짓에 등록된 이름 한 명 · 쉬는 날은 예약 탭의 휴진일을 따라요' + (gc ? '<span class="new"> · 구글 예약의 진료항목은 예약 탭 종류 이름이에요</span>' : '') + '</span></div></details>';
+    h += '</section>';
+    return h;
+  }
+
+  /* ---------- 구글 예약 명단 (새로) ---------- */
+  function gcalTool() {
+    var h = '<div class="sh new"><div><h2 class="sh-t">구글 예약 명단</h2><p class="sh-d">예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.</p></div>' +
+      '<p class="sum"><span>12월 2일 (수) 14:05에 구글에서 받았어요</span><button type="button" class="tbtn">다시 받기</button></p></div>';
+    h += revisitPanel('gc');
+    return h;
+  }
+
+  /* ---------- F/U 명단 ---------- */
+  function fuTool() {
+    var h = '<div class="sh"><div><h2 class="sh-t">F/U 명단</h2><p class="sh-d">다시 오시기로 한 날이 다가온 분이에요. 오시기 전날 문자로 알려 드려요.</p></div>' +
+      '<p class="sum"><span><b>' + FU.length + '명</b></span><span>12월 3일 (목) ~ 12월 31일 (목)</span></p></div>';
+    h += '<div class="flt"><div class="fg"><span class="fg-k">기간</span>' + seg([['tomorrow', '내일'], ['thisWeek', '이번 주'], ['nextWeek', '다음 주'], ['custom', '직접']], 'custom') + '<span class="rng">12월 3일 (목) ~ 12월 31일 (목)</span></div>' +
+      '<div class="fg">' + ck('조건부 포함', false) + ck('지난 예정 포함', false) + '</div>' +
+      '<div class="fg"><span class="fg-k">구분</span>' + seg([['all', '전체'], ['주사', '주사'], ['F/U', 'F/U']], 'all') + '</div></div>';
+    h += '<div class="acts"><div class="ag">' + btn('btn-sec btn-sm', 'copy', '명단 복사') + ck('날짜 제목 줄 넣기', true) + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'down', '엑셀로 받기') + btn('btn-sec btn-sm', 'cal', '리비짓 캘린더용 엑셀', ' aria-expanded="true"') + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'copy', '문구 복사') + seg([['injection', '주사 안내'], ['followup', '진료 안내']], 'followup') + '</div></div>';
+    h += revisitPanel('fu');
+    h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">연락함</th><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 진료</th><th scope="col">다음 날짜</th><th scope="col">구분</th><th scope="col">근거 문구</th></tr></thead><tbody>';
+    FU.forEach(function (x) {
+      var sent = x.sent || (S.st === 'done' && x.next === '2026-12-03');
+      h += '<tr><td>' + ck('', false) + '</td><td><span class="cellf">' + x.name + sentChip(sent) + '</span></td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td>' + md(x.next) + '</td><td class="sub">' + x.kind + '</td><td class="ev">' + esc(x.ev) + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    return h;
+  }
+
+  /* ---------- 정기 주사 문자 명단 ---------- */
+  function recallTool() {
+    var h = '<div class="sh"><div><h2 class="sh-t">정기 주사 문자 명단</h2><p class="sh-d">연골주사 · 비타민D 주사처럼 때마다 맞는 주사의 다음 날짜가 다가온 분이에요.</p></div><p class="sum"><span><b>' + RC.length + '명</b></span></p></div>';
+    h += '<div class="flt"><div class="fg"><span class="fg-k">다음 예정일</span><input type="date" class="inp dt" value="2026-12-02"><span class="rng">~</span><input type="date" class="inp dt" value="2026-12-31"></div><div class="fg">' + ck('지난 예정 포함', false) + '</div></div>';
+    h += '<div class="acts"><div class="ag">' + btn('btn-sec btn-sm', 'copy', '명단 복사') + btn('btn-sec btn-sm', 'copy', '번호 복사') + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'down', '엑셀로 받기') + btn('btn-sec btn-sm', 'cal', '리비짓 캘린더용 엑셀', ' aria-expanded="true"') + '</div>' +
+      '<div class="ag">' + btn('btn-sec btn-sm', 'copy', '문구 복사') + '</div></div>';
+    h += revisitPanel('rc');
+    h += '<div class="tbw"><table class="tb"><thead><tr><th scope="col">연락함</th><th scope="col">종류</th><th scope="col">이름</th><th scope="col">전화</th><th scope="col">마지막 주사</th><th scope="col">다음 예정일</th><th scope="col">근거 문구</th></tr></thead><tbody>';
+    RC.forEach(function (x) { h += '<tr><td>' + ck('', false) + '</td><td>' + x.rule + ' <span class="na">' + x.months + '개월마다</span></td><td>' + x.name + '</td><td class="sub">' + x.phone + '</td><td class="sub">' + md(x.last) + '</td><td>' + md(x.due) + '</td><td class="ev">' + esc(x.ev) + '</td></tr>'; });
+    h += '</tbody></table></div>';
+    return h;
+  }
+
+  /* ---------- 받은 파일 미리 보기 (엑셀 모양) ---------- */
+  var NOTE = '1. 이 템플릿에서는 환자명, 전화번호, 주민등록번호가 필수 입력 항목입니다.\n2. 전화번호는 숫자만 입력(예: 01012345678)하거나, 대시(-)를 포함한 형식(예: 010-1234-5678)으로 입력할 수 있습니다.\n3. 주민등록번호는 앞 6자리와 뒷자리 첫 1자리를 입력해야 하며, …\n4. 차트번호는 선택 입력 항목이며, …\n5. 예약시간은 선택 입력 항목으로, …\n6. 진료항목은 선택 입력 항목으로, …\n7. 담당자는 선택 입력 항목으로, …';
+  function excel(gc) {
+    var cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    var body = gc
+      ? [['', '김하늘', '01000001101', RRN, '1042', '10:00', '도수, 충격파', ''], ['', '박서준', '01000001102', RRN, '2213', '11:00', '충격파', ''], ['', '윤채원', '01000002541', RRN, '2541', '14:30', '도수', '']]
+      : [['', '박서준', '01000001102', RRN, '2213', '', '주사 치료', ''], ['', '이도윤', '01000001103', RRN, '0587', '', '일반 진료', ''], ['', '정민호', '020001105', RRN, '76', '', '일반 진료', '']];
+    var rows = [
+      ['hd', '환자명', '전화번호', '주민등록번호', '차트번호', '예약시간', '진료항목', '담당자'],
+      ['ex', '홍길동', '000-0000-0000', '930710-1', '0001', '15:00', '일반 진료, 건강검진', '홍길동']
+    ].concat(body);
+    var h = '<table><thead><tr><th class="rh"></th>' + cols.map(function (c, i) { return '<th class="ch' + (i < 7 ? ' w' + (i + 1) : '') + '">' + c + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      h += '<tr><th class="rh">' + (i + 1) + '</th>';
+      for (var c = 1; c <= 7; c++) h += '<td class="' + (r[0] === 'hd' ? 'hd' : 'c') + '"' + (c === 3 && i >= 2 ? ' style="background:#FFF4E5"' : '') + '>' + esc(r[c]) + '</td>';
+      if (i === 0 || i === 1) h += '<td></td>';
+      if (i === 2) h += '<td class="hd" style="text-align:left">안내사항</td>';
+      if (i === 3) h += '<td class="note" rowspan="2">' + esc(NOTE) + '</td>';
+      h += '</tr>';
+    });
+    return h + '</tbody></table>';
+  }
+
+  function render() {
+    var gc = S.st === 'gcal' || S.st === 'gbad' || S.st === 'gdone';
+    var tool = gc ? 'gcal' : (S.st === 'recall' ? 'recall' : 'followup');
+    document.getElementById('url').innerHTML = 'seoseungkwanapp.vercel.app/<b>patients</b>?tool=' + tool;
+    document.getElementById('app').innerHTML = shell(gc ? gcalTool() : (tool === 'recall' ? recallTool() : fuTool()), tool);
+    document.getElementById('xl').innerHTML = excel(gc);
+    document.getElementById('xld').innerHTML = '파일 이름 <b>' + (gc ? '리비짓_예약_2026-12-03.xlsx' : '리비짓_FU_2026-12-03.xlsx') + '</b>. 1번째 줄 칸 이름, 2번째 줄 양식 예시(홍길동), 3번째 줄부터 환자예요. <b>주민등록번호는 모두 930710-1</b>(색칠한 칸)이에요.' + (gc ? ' 김하늘 님은 도수 · 충격파 두 예약을 한 줄로 합쳤어요.' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('.pick[data-st]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-st') === S.st)); });
+  }
+  document.addEventListener('click', function (e) {
+    var p = e.target.closest('.pick[data-st]');
+    if (p) { S.st = p.getAttribute('data-st'); render(); return; }
+    var b = e.target.closest('.btn');
+    if (b && /리비짓 양식으로 받기/.test(b.textContent)) { if (b.getAttribute('aria-disabled') === 'true') return; S.st = S.st === 'gcal' ? 'gdone' : 'done'; render(); return; }
+    var t = e.target.closest('.tbtn');
+    var tl = e.target.closest('.tool');
+    if (tl) { var id = tl.getAttribute('data-tool'); S.st = id === 'recall' ? 'recall' : (id === 'gcal' ? 'gcal' : 'open'); render(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>
