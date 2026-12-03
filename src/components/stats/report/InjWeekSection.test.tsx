@@ -4,9 +4,9 @@ import type { ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
-import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjWeekSection } from './InjWeekSection'
 
@@ -885,5 +885,164 @@ describe('AC-1901.1: 카드 글자', () => {
     const box = within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE }).parentElement!
     expect(within(box).getByText(NO_GROUP_TEXT)).toBeTruthy()
     expect(within(box).getByRole('button', { name: '묶음 고치기' })).toBeTruthy()
+  })
+})
+
+// ── AC-1901.4(treat-week TASK-10, 합친 뒤): 묶음 이름에 '주사'가 없으면 카드 + 진짜 종이(injPaper · InjWeekPaper) 그린 글 전체에 '주사'가 없다 ──
+// 종이 칸이 다 그려지게 원장님 둘 · 앞 달 · 신환 행방 · 진료비 · 1회 신환을 채운 장, 집계 중 달, 1회 신환·진료비가 없는 옛 장을 함께 그린다
+describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
+  const SHOCK = group('체외충격파', ['S100'], 3)
+  // 처방이 빈 묶음(이름에도 '주사' 없음): 목록에서 빠진다
+  const BARE = group('빈 묶음', [], 4)
+  const PLAIN = [DOSU, BLOCK, SHOCK]
+  const DOSU_KEY = groupKey(DOSU.codes, DOSU)
+  const BLOCK_KEY = groupKey(BLOCK.codes, BLOCK)
+
+  // once는 줄 때만(옛 장에는 없다). 원장님 k(1·2)의 주차 칸 = rich(k), 병원 합 = 원장님 합의 합
+  const rich = (n: number, once: boolean): InjCell => ({
+    days: n,
+    fresh: 10 * n,
+    freshInj: 8 * n,
+    again: 50 * n,
+    againInj: 30 * n,
+    amount: 1_000_000 * n,
+    ...(once ? { once: 3 * n } : {}),
+  })
+  function richMonth(month: string, { to = monthRange(month).to, once = true }: { to?: string; once?: boolean } = {}): InjWeekMonth {
+    const weeks = spansOf(month, to)
+    const loaded = weeks.filter((w) => w.loaded).length
+    const doctors = ['김하늘 원장', '박바다 원장'].map((name, k) => ({ name, weeks: weeks.map((w) => (w.loaded ? rich(k + 1, once) : null)), total: rich((k + 1) * loaded, once) }))
+    return { month, from: `${month}-01`, to, last: monthRange(month).to, weeks, doctors, total: rich(3 * loaded, once) }
+  }
+  const FATES: InjFate[] = [
+    { name: '김하늘 원장', cohort: 40, same: 23, other: 3, none: 14, waiting: 5 },
+    { name: '박바다 원장', cohort: 20, same: 5, other: 1, none: 14, waiting: 0 },
+  ]
+  const FEES: InjFee[] = [
+    { name: '김하늘 원장', inj: { n: 500, amount: 40_000_000 }, plain: { n: 200, amount: 9_000_500 } },
+    { name: '박바다 원장', inj: { n: 100, amount: 6_000_000 }, plain: { n: 50, amount: 3_250_000 } },
+  ]
+  // 9월 = 1회 신환을 세기 전 옛 장 · 옛 도우미(진료비 없음), 10월 = 다 채운 장, 11월 = 14일까지(집계 중)
+  const richPage = (month: string): InjWeekPage => {
+    const old = month === '2026-09'
+    const to = month === '2026-11' ? '2026-11-14' : undefined
+    return {
+      month: richMonth(month, { to, once: !old }),
+      previous: richMonth(addMonths(month, -1), { once: !old }),
+      fates: FATES,
+      fees: old ? null : FEES,
+    }
+  }
+  const richWorker = () =>
+    vi.fn<Ask>(async ({ months }) => {
+      const asked = months.length === 0 ? ['2026-11'] : months
+      return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map(richPage) }
+    })
+  const richRow = (month: string, grp: string, name: string): InjWeekSaved => ({
+    month,
+    grp,
+    group: name,
+    savedAt: '2026-11-14T22:52:07Z',
+    page: richPage(month),
+  })
+  // 도수: 9·10·11월, 신경차단: 10·11월. 체외충격파는 저장 안 됨
+  const ROWS = [
+    richRow('2026-09', DOSU_KEY, '도수'),
+    richRow('2026-10', DOSU_KEY, '도수'),
+    richRow('2026-10', BLOCK_KEY, '신경차단'),
+    richRow('2026-11', DOSU_KEY, '도수'),
+    richRow('2026-11', BLOCK_KEY, '신경차단'),
+  ]
+  const savedView = (rows: InjWeekSaved[], who: InjWeekSavedView['who'], chosen: string | null = null): InjWeekSavedView => ({ who, state: { kind: 'ready', rows }, chosen })
+  const drawSaved = (saved: InjWeekSavedView, groups: readonly StatsRxGroup[] = PLAIN) => draw({ ask: richWorker(), loads: 0, loadedOn: '', groups, saved })
+
+  // 그린 글 전체 = 카드 textContent + 글을 단 속성(aria-label · title · placeholder · alt)
+  const drawnText = () => {
+    const root = part()
+    const attrs = [...root.querySelectorAll('*')].flatMap((el) => ['aria-label', 'title', 'placeholder', 'alt'].map((name) => el.getAttribute(name) ?? ''))
+    return [root.textContent ?? '', ...attrs].join('\n')
+  }
+  const noJusa = () => {
+    const text = drawnText()
+    expect(text).toContain(TITLE)
+    expect(text).not.toContain('주사')
+  }
+  // 다 채운 장·집계 중 장·옛 장 여섯 장이 다 그려졌는지(1장 표 · 2장 1회 신환 칸 · 진료비 칸까지)
+  const sixPapers = async () => {
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    const text = part().textContent ?? ''
+    for (const piece of ['1회 신환 환자', '치료한 날 vs 안 한 날', '신환치료율', '(집계 중)', '이 종이를 저장할 때는 1회 신환을 세지 않았어요.']) expect(text).toContain(piece)
+  }
+
+  it("AC-1901.4: 비트 불러옴 — 종이 여섯 장(다 채운 장 · 집계 중 · 옛 장)과 고르기 줄·직접 덧붙일 말에 '주사'가 없다", async () => {
+    draw({ ask: richWorker(), groups: PLAIN })
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    expect(valueName()).toBe('도수')
+    await sixPapers()
+    fireEvent.change(memo()!, { target: { value: '재진 상담 문구 다시 정하기' } })
+    noJusa()
+  })
+
+  it("AC-1901.4: 비트 불러옴 — 묶음 없음 상자(묶음 없음 · Worker no-group)와 기간 밖 상자에 '주사'가 없다", async () => {
+    draw({ groups: [BARE] })
+    await shown()
+    expect(within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE })).toBeTruthy()
+    noJusa()
+    cleanup()
+    draw({ ask: vi.fn<Ask>(async () => ({ kind: 'no-group' })), groups: PLAIN })
+    await shown()
+    await waitFor(() => expect(within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE })).toBeTruthy())
+    noJusa()
+    cleanup()
+    draw({ ask: worker({ range: { from: '2026-11-05', to: '2026-11-20' }, available: [], fallback: null }), groups: PLAIN })
+    await shown()
+    await waitFor(() => expect(within(part()).getByRole('heading', { name: '11월은 불러온 기간 밖이에요' })).toBeTruthy())
+    noJusa()
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 저장본 — 종이 여섯 장과 고르기 줄·안내 한 줄에 '주사'가 없고, 다른 묶음을 골라도 없다", async (who) => {
+    drawSaved(savedView(ROWS, who))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    expect(valueName()).toBe('도수')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    await sixPapers()
+    expect(within(part()).getByText(/저장한 숫자예요/)).toBeTruthy()
+    noJusa()
+    chooseGroup('신경차단')
+    await waitFor(() => expect(papers()).toHaveLength(4))
+    expect(papers().map(paperGroup)).toEqual(Array(4).fill('신경차단'))
+    noJusa()
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 저장본은 있는데 처방이 든 묶음이 없으면 묶음 없음 상자에 '주사'가 없다", async (who) => {
+    drawSaved(savedView(ROWS, who), [BARE])
+    await shown()
+    expect(within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE })).toBeTruthy()
+    noJusa()
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 저장본이 하나도 없으면 저장 없음 상자에 '주사'가 없다", async (who) => {
+    drawSaved(savedView([], who, BLOCK.id))
+    await shown()
+    expect(within(part()).getByRole('heading', { level: 4, name: '아직 저장된 치료 현황이 없어요' })).toBeTruthy()
+    noJusa()
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 아직 저장 안 된 묶음이면 그 상자에 '주사'가 없다", async (who) => {
+    drawSaved(savedView(ROWS, who, SHOCK.id))
+    await shown()
+    await waitFor(() => expect(within(part()).getByRole('heading', { level: 4, name: "'체외충격파' 묶음은 아직 저장되지 않았어요" })).toBeTruthy())
+    noJusa()
+  })
+
+  it("AC-1901.4: 저장본 읽기 실패 카드에도 '주사'가 없다", async () => {
+    drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, chosen: null })
+    await shown()
+    expect(within(part()).getByRole('alert')).toBeTruthy()
+    noJusa()
   })
 })

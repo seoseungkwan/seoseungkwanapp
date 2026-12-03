@@ -5394,7 +5394,7 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
 
 // ── 주차별 주사치료 현황(inj-week TASK-5, design.md §6): 보고 카드 맨 아래 칸 · 묻기 잇기. 숫자·이름은 지어낸 것이다 ──
 describe('inj-week TASK-5: 보고 카드 주차별 주사치료 현황 잇기', () => {
-  const INJ = '주차별 주사치료 현황'
+  const INJ = '주차별 치료 현황'
   const injCell = (n: number): InjCell => ({ days: n, fresh: 10 * n, freshInj: 5 * n, again: 40 * n, againInj: 20 * n, amount: 900_000 * n })
   // 2026년 10월: 1일이 목요일 → 주차 10/1~3 · 4~10 · 11~17 · 18~24 · 25~31
   const OCT_WEEKS = [
