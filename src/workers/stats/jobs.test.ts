@@ -2784,7 +2784,7 @@ const injRequest = (streamId: string, months: string[] = [], group = RX_HEAT.id)
   months,
   group,
 })
-const ZERO_CELL = { days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0 }
+const ZERO_CELL = { days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0, once: 0 }
 // 불러온 범위만 바꾼 메모리(나눠 읽기로 남은 조각처럼). 진료 줄·접수 줄은 그대로다
 const withRange = (bit: BitMemory, from: string, to: string): BitMemory => ({ ...bit, range: { from, to } })
 
@@ -2812,13 +2812,14 @@ describe('AC-8401.1 injWeekJob: 묻은 달마다 그 달을 센 장', () => {
       { from: '2026-09-27', to: '2026-09-30', loaded: true },
     ])
     // 김가상 = 1번 9/1 신환 주사 · 3번 9/2 신환(혈액만) · 5번 9/3 재진 주사, 이가상 = 2번 9/1 재진 주사 · 4번 9/2 신환 주사
-    const kim = { days: 3, fresh: 2, freshInj: 1, again: 1, againInj: 1, amount: 120_000 }
-    const lee = { days: 2, fresh: 1, freshInj: 1, again: 1, againInj: 1, amount: 80_000 }
+    // 1회 신환(treat-week AC-1903.1): 1번 9/1은 다음 주사가 10/5(다음 달), 4번 9/2는 다시 안 옴 → 둘 다 once 1
+    const kim = { days: 3, fresh: 2, freshInj: 1, again: 1, againInj: 1, amount: 120_000, once: 1 }
+    const lee = { days: 2, fresh: 1, freshInj: 1, again: 1, againInj: 1, amount: 80_000, once: 1 }
     expect(september.doctors).toEqual([
       { name: '김가상', weeks: [kim, ZERO_CELL, ZERO_CELL, ZERO_CELL, ZERO_CELL], total: kim },
       { name: '이가상', weeks: [lee, ZERO_CELL, ZERO_CELL, ZERO_CELL, ZERO_CELL], total: lee },
     ])
-    expect(september.total).toEqual({ days: 3, fresh: 3, freshInj: 2, again: 2, againInj: 2, amount: 200_000 })
+    expect(september.total).toEqual({ days: 3, fresh: 3, freshInj: 2, again: 2, againInj: 2, amount: 200_000, once: 2 })
     // 고른 묶음으로 센다: 혈액 묶음이면 주사는 3번 9/2(김가상 신환)뿐이다
     const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
     expect(blood!.month.doctors.map(({ name, total }) => [name, total.freshInj, total.againInj])).toEqual([
@@ -2891,6 +2892,79 @@ describe('AC-8401.7 injWeekJob: 고를 수 있는 달·불러온 범위·기본 
         available: [],
         pages: [],
       })
+    }
+  })
+})
+
+// ── 1회 신환(treat-week REQ-1903): Worker가 장을 셀 때 칸마다 once를 같이 센다 ──
+// 위 v6 답에 두 날을 더한다: 1번이 9/15 이가상에게 MM042를 다시 받음, 4번이 9/20 B4001만 받음(지어낸 값)
+const ONCE_ROWS = [...ROWS, [CHARTS[0], '20260915', 'MM042', '20260901'], [CHARTS[3], '20260920', 'B4001', '20260902']]
+const ONCE_VISITS = [...V3_EXTRA.visits, [CHARTS[0], '20260915', '1010', '건강보험', 'D9002'], [CHARTS[3], '20260920', '1120', '차상위 1종', 'D9002']]
+// 접수 날 줄(v5 꼴: 차트번호·날·접수 수·첫 내원일·90일초진·신환 표시)도 두 날을 더한다 — 둘 다 재진
+const ONCE_DAYS = [...V5_LINES, [CHARTS[0], '20260915', 1, '20260901', 0, 0], [CHARTS[3], '20260920', 1, '20260902', 0, 0]]
+const onceJson = () => v6Json({ rows: ONCE_ROWS, visits: ONCE_VISITS, patientDays: ONCE_DAYS })
+
+// 장(그 달 + 앞 달)의 모든 칸
+const injCellsOf = (month: InjWeekMonth) => [
+  ...month.doctors.flatMap((row) => [...row.weeks.flatMap((c) => (c === null ? [] : [c])), row.total]),
+  month.total,
+]
+
+describe('AC-1903.1·AC-1903.2·AC-1903.3 injWeekJob: 칸마다 1회 신환(once)', () => {
+  it('AC-1903.1: 그 달 안 다음 날에 그 묶음을 다시 받은 신환은 1회가 아니다(다시 받은 날의 원장님은 보지 않음), 다른 처방으로만 온 신환은 1회다', () => {
+    const { bit } = loadJob(onceJson(), RX_OPTS)
+    const [heat] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
+    const september = heat!.month
+    const kim = september.doctors.find((row) => row.name === '김가상')!
+    const lee = september.doctors.find((row) => row.name === '이가상')!
+    // 김가상 1번 9/1 신환 주사 → 9/15 다시(이가상) → 1회 아님. 이가상 4번 9/2 신환 주사 → 9/20 혈액만 → 1회
+    expect([kim.total.freshInj, kim.total.once]).toEqual([1, 0])
+    expect([lee.total.freshInj, lee.total.once]).toEqual([1, 1])
+    expect(kim.weeks.map((c) => c?.once)).toEqual([0, 0, 0, 0, 0])
+    expect(lee.weeks.map((c) => c?.once)).toEqual([1, 0, 0, 0, 0])
+    expect(september.total.once).toBe(1)
+    // 혈액 묶음이면 3번 9/2 신환 혈액은 다시 안 받아 1회(4번 9/20 혈액은 재진). 이가상이 환자·날 넷으로 앞 줄이다
+    const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
+    expect(blood!.month.doctors.map(({ name, total }) => [name, total.freshInj, total.once])).toEqual([
+      ['이가상', 0, 0],
+      ['김가상', 1, 1],
+    ])
+  })
+
+  it('AC-1903.2: 말일까지 불러오지 않은 9월(9/10까지)은 그 뒤 다시 받음을 모른다 — 1번 9/1도 1회로 센다', () => {
+    const { bit } = loadJob(onceJson(), RX_OPTS)
+    const part = withRange(bit, FROM, '2026-09-10')
+    const [page] = injReady(injWeekJob(part, { months: ['2026-09'], group: RX_HEAT.id })).pages
+    expect([page!.month.to, page!.month.last]).toEqual(['2026-09-10', '2026-09-30'])
+    expect(page!.month.doctors.map(({ name, total }) => [name, total.freshInj, total.once])).toEqual([
+      ['김가상', 1, 1],
+      ['이가상', 1, 1],
+    ])
+  })
+
+  it('AC-1903.2: 앞 달 장(previous)도 같은 셈으로 once가 있다(10월 장의 앞 달 = 9월 장)', () => {
+    const { bit } = loadJob(onceJson(), RX_OPTS)
+    const [october] = injReady(injWeekJob(bit, { months: ['2026-10'], group: RX_HEAT.id })).pages
+    const [september] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
+    expect(october!.previous).toEqual(september!.month)
+    expect(october!.previous!.total.once).toBe(1)
+    expect(injCellsOf(october!.previous!).every((c) => typeof c.once === 'number')).toBe(true)
+  })
+
+  it('AC-1903.3: 모든 장·앞 달의 모든 칸에서 0 ≤ once ≤ freshInj, 병원 합 once = 원장님 합 once의 합', () => {
+    for (const text of [v6Json(), onceJson()]) {
+      const { bit } = loadJob(text, RX_OPTS)
+      for (const group of [RX_HEAT, RX_BLOOD]) {
+        const { pages } = injReady(injWeekJob(bit, { months: ['2026-09', '2026-10', '2026-11'], group: group.id }))
+        for (const month of pages.flatMap((page) => (page.previous === null ? [page.month] : [page.month, page.previous]))) {
+          for (const c of injCellsOf(month)) {
+            expect(Number.isSafeInteger(c.once)).toBe(true)
+            expect(c.once).toBeGreaterThanOrEqual(0)
+            expect(c.once).toBeLessThanOrEqual(c.freshInj)
+          }
+          expect(month.total.once).toBe(month.doctors.reduce((sum, row) => sum + row.total.once!, 0))
+        }
+      }
     }
   })
 })

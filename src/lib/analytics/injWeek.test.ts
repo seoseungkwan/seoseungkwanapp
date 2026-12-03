@@ -33,7 +33,8 @@ function input(over: Partial<InjWeekInput>): InjWeekInput {
   return { range: FULL, month: MONTH, rows: [], visits: [], days: [], doctors: DOCTORS, doctorDays: [], group: INJ, ...over }
 }
 
-const cell = (over: Partial<InjCell> = {}): InjCell => ({ days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0, ...over })
+// once = 1회 신환(treat-week AC-1903.1). injWeekMonth는 칸마다 늘 once를 싣는다
+const cell = (over: Partial<InjCell> = {}): InjCell => ({ days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0, once: 0, ...over })
 
 function rowOf(view: InjWeekMonth, name: string) {
   const row = view.doctors.find((doctor) => doctor.name === name)
@@ -68,19 +69,20 @@ describe('AC-8401.2 원장님 칸의 신환·재진·주사·진료일수', () =
     )
     expect(view.doctors.map((row) => row.name)).toEqual(['가원장', '나원장'])
     const da = rowOf(view, '가원장')
-    expect(da.total).toEqual(cell({ days: 3, fresh: 1, freshInj: 1, again: 3, againInj: 2 }))
+    // 신환 주사 7301(11/3)·7307(11/12)은 그 달 안에 다시 주사를 받지 않아 1회 신환이다(once 1)
+    expect(da.total).toEqual(cell({ days: 3, fresh: 1, freshInj: 1, again: 3, againInj: 2, once: 1 }))
     expect(da.weeks).toEqual([
-      cell({ days: 2, fresh: 1, freshInj: 1, again: 2, againInj: 1 }),
+      cell({ days: 2, fresh: 1, freshInj: 1, again: 2, againInj: 1, once: 1 }),
       cell({ days: 1, again: 1, againInj: 1 }),
       cell(),
       cell(),
       cell(),
     ])
     const db = rowOf(view, '나원장')
-    expect(db.total).toEqual(cell({ days: 2, fresh: 2, freshInj: 1, again: 1 }))
-    expect(db.weeks).toEqual([cell(), cell({ days: 2, fresh: 2, freshInj: 1, again: 1 }), cell(), cell(), cell()])
+    expect(db.total).toEqual(cell({ days: 2, fresh: 2, freshInj: 1, again: 1, once: 1 }))
+    expect(db.weeks).toEqual([cell(), cell({ days: 2, fresh: 2, freshInj: 1, again: 1, once: 1 }), cell(), cell(), cell()])
     // 병원 진료일수는 어느 원장님이든 환자·날이 있는 날(3 + 2가 아니라 11/3·4·10·12 넷), 나머지는 원장님 칸의 합
-    expect(view.total).toEqual(cell({ days: 4, fresh: 3, freshInj: 2, again: 4, againInj: 2 }))
+    expect(view.total).toEqual(cell({ days: 4, fresh: 3, freshInj: 2, again: 4, againInj: 2, once: 2 }))
   })
 
   it('AC-8401.2: 원장님은 그날 접수 줄의 null 아닌 가장 작은 진료의 코드, 접수 줄이 없거나 진료의가 없으면 진료의 미지정', () => {
@@ -249,6 +251,144 @@ describe('AC-8401.5 원장님 차례와 답 모양', () => {
     expect(view.doctors.map((row) => row.name).sort()).toEqual(['DC', 'DZ', '가원장'])
     const text = JSON.stringify(view)
     for (const secret of ['7371', '7372', 'INJ', 'g-inj', '"DA"']) expect(text).not.toContain(secret)
+  })
+})
+
+// ── 1회 신환(treat-week REQ-1903): 신환 치료 환자·날 가운데 그날 다음 날부터 그 달 안 불러온 날까지 그 묶음을 다시 받지 않은 것 ──
+// 주차·원장님은 신환 치료 날의 것이다. 다시 받은 날의 원장님은 보지 않는다
+const freshAndOnce = (cells: readonly (InjCell | null)[]) => cells.map((c) => (c === null ? null : [c.freshInj, c.once]))
+
+// 모든 칸(주차 칸·원장님 합·병원 합)
+const allCells = (view: InjWeekMonth): InjCell[] => [
+  ...view.doctors.flatMap((row) => [...row.weeks.filter((c): c is InjCell => c !== null), row.total]),
+  view.total,
+]
+
+// 1회 신환을 가르는 여러 경우(11월, 다 불러옴)
+const ONCE_CASES: Seen[] = [
+  [7401, '2026-11-03', 'DA', 'INJ1'], // 신환 주사 → 11/17 다시 주사(나원장) → 1회 아님
+  [7401, '2026-11-17', 'DB', 'INJ2'],
+  [7402, '2026-11-04', 'DA', 'INJ1'], // 신환 주사 → 11/20 다른 처방으로만 옴 → 1회
+  [7402, '2026-11-20', 'DA', 'MAN1'],
+  [7403, '2026-11-05', 'DB', 'INJ1'], // 신환 주사 → 11/25 빼는 처방과 함께라 묶음 아님 → 1회
+  [7403, '2026-11-25', 'DB', 'INJ1', 'XOUT'],
+  [7404, '2026-11-10', 'DB', 'INJ2'], // 신환 주사 → 다음 달 12/2에 다시 주사 → 그 달 안에는 없으니 1회
+  [7404, '2026-12-02', 'DB', 'INJ1'],
+  [7405, '2026-11-11', 'DA', 'MAN1'], // 신환인데 주사 안 함 → 신환 치료 아님(11/18 주사는 재진 주사)
+  [7405, '2026-11-18', 'DA', 'INJ1'],
+  [7406, '2026-11-12', 'DA', 'INJ1'], // 같은 날 두 번 받아도 하루 → 1회
+  [7406, '2026-11-12', 'DA', 'INJ2'],
+  [7407, '2026-10-28', 'DA', 'INJ1'], // 앞 달 주사는 보지 않는다 → 11/13 신환 주사는 1회
+  [7407, '2026-11-13', 'DA', 'INJ1'],
+]
+const ONCE_FRESH = [
+  fresh(7401, '2026-11-03'),
+  fresh(7402, '2026-11-04'),
+  fresh(7403, '2026-11-05'),
+  fresh(7404, '2026-11-10'),
+  fresh(7405, '2026-11-11'),
+  fresh(7406, '2026-11-12'),
+  fresh(7407, '2026-11-13'),
+]
+
+describe('AC-1903.1 칸마다 once = 그 칸 신환 치료 가운데 1회 신환 수', () => {
+  it('AC-1903.1: 그 달 안 다음 날에 그 묶음을 다시 받으면 1회 아님, 다른 처방·빼는 처방·다음 달·앞 달 주사는 상관없다', () => {
+    const view = injWeekMonth(input({ ...clinic(ONCE_CASES), days: ONCE_FRESH }))
+    const da = rowOf(view, '가원장')
+    const db = rowOf(view, '나원장')
+    // 가원장: 1주차 7401(다시 받음)·7402(1회), 2주차 7406·7407(1회). 3주차는 재진뿐
+    expect(freshAndOnce(da.weeks)).toEqual([[2, 1], [2, 2], [0, 0], [0, 0], [0, 0]])
+    expect([da.total.freshInj, da.total.once]).toEqual([4, 3])
+    // 나원장: 1주차 7403·2주차 7404 모두 1회. 7401이 다시 받은 11/17(3주차, 나원장)은 once에 들지 않는다
+    expect(freshAndOnce(db.weeks)).toEqual([[1, 1], [1, 1], [0, 0], [0, 0], [0, 0]])
+    expect(db.weeks[2]).toEqual(cell({ days: 1, again: 1, againInj: 1 }))
+    expect([db.total.freshInj, db.total.once]).toEqual([2, 2])
+    expect([view.total.freshInj, view.total.once]).toEqual([6, 5])
+  })
+
+  it('AC-1903.1: 고른 묶음으로 가른다 — 다른 묶음(INJ2만)으로 세면 INJ1 다시 받음은 상관없다', () => {
+    const only2: RxGroupDef = { id: 'g-two', codes: ['INJ2'] }
+    const view = injWeekMonth(
+      input({
+        group: only2,
+        ...clinic([
+          [7431, '2026-11-02', 'DA', 'INJ2'], // 신환 INJ2 → 11/9 INJ1만 → INJ2 묶음으로는 1회
+          [7431, '2026-11-09', 'DA', 'INJ1'],
+          [7432, '2026-11-03', 'DA', 'INJ2'], // 신환 INJ2 → 11/24 INJ2 다시 → 1회 아님
+          [7432, '2026-11-24', 'DB', 'INJ2'],
+        ]),
+        days: [fresh(7431, '2026-11-02'), fresh(7432, '2026-11-03')],
+      }),
+    )
+    expect(rowOf(view, '가원장').total).toEqual(cell({ days: 3, fresh: 2, freshInj: 2, again: 1, once: 1 }))
+    expect(rowOf(view, '나원장').total).toEqual(cell({ days: 1, again: 1, againInj: 1 }))
+    expect(view.total.once).toBe(1)
+  })
+})
+
+describe('AC-1903.2 집계 중인 달은 불러온 날까지만 본다', () => {
+  const CASES: Seen[] = [
+    [7411, '2026-11-03', 'DA', 'INJ1'], // 11/10 다시 받음(불러온 범위 안) → 1회 아님
+    [7411, '2026-11-10', 'DA', 'INJ1'],
+    [7412, '2026-11-05', 'DA', 'INJ1'], // 11/20 다시 받음(불러온 끝 11/18 뒤) → 아직 모름 → 1회로 센다
+    [7412, '2026-11-20', 'DA', 'INJ1'],
+    [7413, '2026-11-16', 'DB', 'INJ2'], // 불러온 끝 날 11/18에 다시 받음 → 1회 아님
+    [7413, '2026-11-18', 'DB', 'INJ2'],
+  ]
+  const DAYS = [fresh(7411, '2026-11-03'), fresh(7412, '2026-11-05'), fresh(7413, '2026-11-16')]
+
+  it('AC-1903.2: 11/18까지 불러온 11월 — 불러온 끝 날 뒤 다시 받음은 보지 않고, 끝 날까지의 다시 받음은 본다', () => {
+    const view = injWeekMonth(input({ range: { from: '2026-10-01', to: '2026-11-18' }, ...clinic(CASES), days: DAYS }))
+    expect([view.to, view.last]).toEqual(['2026-11-18', '2026-11-30'])
+    expect(freshAndOnce(rowOf(view, '가원장').weeks)).toEqual([[2, 1], [0, 0], [0, 0], null, null])
+    expect(freshAndOnce(rowOf(view, '나원장').weeks)).toEqual([[0, 0], [0, 0], [1, 0], null, null])
+    expect([view.total.freshInj, view.total.once]).toEqual([3, 1])
+  })
+
+  it('AC-1903.2: 같은 자료를 말일까지 불러오면 11/20 다시 받음도 보여 1회 신환이 없다(말일 뒤에 굳음)', () => {
+    const view = injWeekMonth(input({ ...clinic(CASES), days: DAYS }))
+    expect([rowOf(view, '가원장').total.once, rowOf(view, '나원장').total.once, view.total.once]).toEqual([0, 0, 0])
+    expect(view.total.freshInj).toBe(3)
+  })
+})
+
+describe('AC-1903.3 0 ≤ once ≤ freshInj · 병원 합 = 원장님 합의 합 · 신환 날마다 따로', () => {
+  it('AC-1903.3: 같은 환자가 그 달 신환 치료 날이 둘이면 날마다 따로 센다 — 앞 날은 뒤 날에 다시 받아 1회 아님, 뒤 날은 1회', () => {
+    const view = injWeekMonth(
+      input({
+        ...clinic([
+          [7421, '2026-11-03', 'DA', 'INJ1'],
+          [7421, '2026-11-17', 'DB', 'INJ1'],
+        ]),
+        days: [fresh(7421, '2026-11-03'), fresh(7421, '2026-11-17')],
+      }),
+    )
+    expect(freshAndOnce(rowOf(view, '가원장').weeks)).toEqual([[1, 0], [0, 0], [0, 0], [0, 0], [0, 0]])
+    expect(freshAndOnce(rowOf(view, '나원장').weeks)).toEqual([[0, 0], [0, 0], [1, 1], [0, 0], [0, 0]])
+    expect([view.total.freshInj, view.total.once]).toEqual([2, 1])
+  })
+
+  it('AC-1903.3: 모든 칸에서 once는 0 이상 freshInj 이하 정수이고, 원장님 합 = 주차 칸의 합, 병원 합 = 원장님 합의 합(진료비만 있는 진료의는 0)', () => {
+    for (const range of [FULL, { from: '2026-11-04', to: '2026-11-19' }]) {
+      const view = injWeekMonth(
+        input({
+          range,
+          ...clinic(ONCE_CASES),
+          days: ONCE_FRESH,
+          doctorDays: [paid('2026-11-06', 'DC', 700)],
+        }),
+      )
+      for (const c of allCells(view)) {
+        expect(Number.isSafeInteger(c.once)).toBe(true)
+        expect(c.once).toBeGreaterThanOrEqual(0)
+        expect(c.once).toBeLessThanOrEqual(c.freshInj)
+      }
+      for (const row of view.doctors) {
+        expect(row.total.once).toBe(row.weeks.reduce((sum, c) => sum + (c?.once ?? 0), 0))
+      }
+      expect(view.total.once).toBe(view.doctors.reduce((sum, row) => sum + row.total.once!, 0))
+      expect(rowOf(view, 'DC').total).toEqual(cell({ amount: 700 }))
+    }
   })
 })
 
