@@ -21,11 +21,11 @@
 ```ts
 /**
  * 한 칸(주차·원장님 합·병원 합). once = 1회 신환 — 신환 치료(freshInj) 가운데 그날 다음 날부터 그 달 안 불러온 날까지
- * 그 묶음을 다시 받지 않은 환자·날 수(treat-week AC-1103.1). 1회 신환을 세기 전 옛 저장본에는 없다
+ * 그 묶음을 다시 받지 않은 환자·날 수(treat-week AC-1903.1). 1회 신환을 세기 전 옛 저장본에는 없다
  */
 export type InjCell = { days: number; fresh: number; freshInj: number; again: number; againInj: number; amount: number; once?: number }
 
-// InjWeekPick 형은 지운다(카드 고르기는 보기만 바꾸고 서버에 쓰지 않는다 — treat-week REQ-1107)
+// InjWeekPick 형은 지운다(카드 고르기는 보기만 바꾸고 서버에 쓰지 않는다 — treat-week REQ-1907)
 /** 저장본 카드 입력. chosen = 처음 보일 묶음 id(관리자가 전에 고른 묶음, auto_upload_plans.inj_group). 없으면 null과 같다 */
 export type InjWeekSavedView = {
   who: 'admin' | 'clinic'
@@ -61,7 +61,7 @@ export function useInjGroupPick(enabled: boolean, scope: string): { chosen: stri
 `InjWeekSection` prop은 바뀌지 않는다(`saved?: InjWeekSavedView` 안의 `chosen`으로 받는다). `injPaper(page, ctx)` 모양도 그대로다(돌려주는 `InjPaperView`에 칸이 더해질 뿐).
 
 ## 1. DB `supabase/migrations/20261204100000_stats_inj_weeks_grp.sql` (TASK-1)
-머리 주석: 무엇·왜(treat-week REQ-1102, ADR-062 — 묶음마다 저장, 사용자 2026-12-04 "내가 원하는 치료를 그렇게 볼수있게") · 실행(SQL Editor, 사용자 OK 뒤에만) · 먼저(20261203100000_stats_inj_weeks.sql과 그 앞 모두) · 두 번 붙여도 그대로(열쇠는 다를 때만 바꾸고, 함수는 같은 글로 바꿔 쓰고, 권한은 거두고 다시 줌, 있던 줄·저장 시각 그대로) · 관문(이 파일과 사이트 올리기를 붙여서 한다 — 사이에는 옛 사이트의 `onConflict 'hospital_id,month'` 또는 새 사이트의 `'hospital_id,month,grp'`가 42P10으로 조용히 실패해 저장만 하루 늦고, 읽기·다른 기능은 그대로) · 환자 자료 없음(칸 그대로).
+머리 주석: 무엇·왜(treat-week REQ-1902, ADR-064 — 묶음마다 저장, 사용자 2026-12-04 "내가 원하는 치료를 그렇게 볼수있게") · 실행(SQL Editor, 사용자 OK 뒤에만) · 먼저(20261203100000_stats_inj_weeks.sql과 그 앞 모두) · 두 번 붙여도 그대로(열쇠는 다를 때만 바꾸고, 함수는 같은 글로 바꿔 쓰고, 권한은 거두고 다시 줌, 있던 줄·저장 시각 그대로) · 관문(이 파일과 사이트 올리기를 붙여서 한다 — 사이에는 옛 사이트의 `onConflict 'hospital_id,month'` 또는 새 사이트의 `'hospital_id,month,grp'`가 42P10으로 조용히 실패해 저장만 하루 늦고, 읽기·다른 기능은 그대로) · 환자 자료 없음(칸 그대로).
 ```sql
 -- ① 열쇠: (hospital_id, month) → (hospital_id, month, grp). 이미 그 모양이면 그대로(두 번 붙여도 다시 만들지 않음)
 do $$
@@ -146,11 +146,11 @@ grant execute on function public.desk_upsert_inj_weeks(jsonb) to authenticated;
 - `injCellOf`만: `exactly(value, INJ_CELL_KEYS, ['once'])`, `once`가 있으면 `isCount(once) && once <= freshInj`가 아니면 null, 결과 칸에는 있을 때만 `once`를 넣는다. 파일의 다른 곳(날 payload 등 — rx-once-doctor가 고침)은 건드리지 않는다. 새 시험은 새 파일 `validate.injOnce.test.ts`.
 
 ## 4. 종이 (TASK-4, `injWeekText.ts` · `InjWeekPaper.tsx`)
-- 글자 바꿈은 REQ-1101 표 그대로. `ROOM_COLUMNS` 상수 → `roomColumns(partial)`(열넷). `FOOT2` 상수 → 묶음 이름을 받는 함수.
+- 글자 바꿈은 REQ-1901 표 그대로. `ROOM_COLUMNS` 상수 → `roomColumns(partial)`(열넷). `FOOT2` 상수 → 묶음 이름을 받는 함수.
 - 셈: `onceRate = (c) => (c.once === undefined ? null : rate(c.once, c.freshInj))`. `pct(null)` = `–`, `pp(null, …)` = `–`라 옛 장은 저절로 `–`다. 1회 신환 수 칸은 `c.once === undefined ? '–' : formatCount(c.once)`.
-- 요약 칸 셋째(AC-1104.1): 집계 중이면 `{ label: '병원 1회 신환율 (집계 중)', value, delta: { text: '– (이번 달은 말일 뒤에 굳어요)', dir: null } }`, 아니면 `pp(now, before, false)`.
+- 요약 칸 셋째(AC-1904.1): 집계 중이면 `{ label: '병원 1회 신환율 (집계 중)', value, delta: { text: '– (이번 달은 말일 뒤에 굳어요)', dir: null } }`, 아니면 `pp(now, before, false)`.
 - 표 주차 줄 새 칸: `{ text: 수 }`, `rateTd(onceRate(cell), cell.freshInj < INJ_THIN || partial)`. 총합 줄: `{ text: 수 }`, `{ text: pct(onceRate(t)) }`.
-- 총평 병원 줄(AC-1104.3): `[ \`병원: 신환치료율 ${pct} \`, pp(신환), \` · 1회 신환율 ${pct(once)}${partial ? '(집계 중)' : ' '}\`, ...(partial ? [] : [pp(once, 앞 달 once)]), \` · 재진치료율 ${pct} \`, … ]`.
+- 총평 병원 줄(AC-1904.3): `[ \`병원: 신환치료율 ${pct} \`, pp(신환), \` · 1회 신환율 ${pct(once)}${partial ? '(집계 중)' : ' '}\`, ...(partial ? [] : [pp(once, 앞 달 once)]), \` · 재진치료율 ${pct} \`, … ]`.
 - 2장 새 형:
 ```ts
 /** 2장 1회 신환 환자 한 줄: 쌓은 막대 둘(1회 · 다시 받음, 폭 0~1, 8% 이상인 칸만 글) · 큰 1회 신환율 · 명수 줄 */
@@ -167,22 +167,24 @@ export type InjOnceRow = {
   줄 = `m.doctors` 차례(원장님 합 칸), 폭 = 수 ÷ 신환 치료(0이면 0), 글 % = `sharePct`, 큰 글 = `pct(onceRate(t))`, 병원 = `pct(onceRate(m.total))`. `m.total.once === undefined`이면 rows `[]`·empty = 옛 저장본 글, `m.doctors.length === 0`이면 empty = `이달 신환이 없어요.`.
 - `InjWeekPaper.tsx`: 요약 격자 `grid-cols-6` → `grid-cols-7`. 새 `Once` 칸은 `Fate`와 같은 줄 모양(`grid-cols-[110px_1fr_96px]`, `Who`, 큰 글, 명수 줄), 1회 조각 = `DOT[color]` + 흰 글, 다시 받음 조각 = 새 글자 그대로 목록 `SOFT = ['bg-cat-1/28', … 'bg-cat-5/28']` + `text-st-ink-2`(시안 `color-mix(… 28%, white)`과 같은 색 — 종이 바탕이 흰색). `InjComparePaper`에서 `Fate` 다음·`Fee` 앞.
 
+- (검토 보탬) 저장본 검사(TASK-3): `once`는 한 장 안의 모든 칸(주차 칸·원장님 합·병원 합)에 **다 있거나 다 없어야** 한다. 섞이면 그 장을 거절한다(막대 폭이 NaN이 되지 않게). 종이 글은 `m.total.once === undefined`면 1회 칸을 모두 '–'로 그린다.
+
 ## 5. 저장소·묶음 목록 (TASK-5)
 - `lib/storage/injWeeks.ts`: 원장 upsert `onConflict: 'hospital_id,month,grp'`. `readInjWeeks`는 `.order('month').order('grp')`(쪽 나눠 읽기가 같은 달 여러 줄에서 흔들리지 않게). `readInjWeekMarks` 원장 길도 `.order('grp')`를 더한다. 주석의 '13줄'·'달 줄' 글을 묶음 수에 맞게 고친다.
 - `injWeekSaved.ts`: `otherInjGroups` 더함(공유 약속). `injGroupChoice`·`saveInjGroup`·`defaultInjGroup`·`collectInjPages`·`saveRowsOf`·`TAB_SAVE_MONTHS`는 그대로.
 
 ## 6. 카드 (TASK-6, `InjWeekSection.tsx`)
-- 글: `TITLE`·`LEAD`·`EMPTY_TITLE`·`NO_GROUP_TEXT`·label `치료 묶음`(REQ-1101). 새 글: `UNSAVED_TITLE(name)` = `'${name}' 묶음은 아직 저장되지 않았어요`, `UNSAVED_TEXT: Record<Who, string>`(AC-1107.3), `SAVED_NO_GROUP_TEXT`(AC-1107.5). 지움: `SAVED_GROUP`·`PICK_TITLE`·`pendingText`·`PICK_FAILED*`·`PENDING`·`PICK_FAIL`·`SAVED_KEY`, `pick`·`choosing`·`pickFailed` 상태.
+- 글: `TITLE`·`LEAD`·`EMPTY_TITLE`·`NO_GROUP_TEXT`·label `치료 묶음`(REQ-1901). 새 글: `UNSAVED_TITLE(name)` = `'${name}' 묶음은 아직 저장되지 않았어요`, `UNSAVED_TEXT: Record<Who, string>`(AC-1907.3), `SAVED_NO_GROUP_TEXT`(AC-1907.5). 지움: `SAVED_GROUP`·`PICK_TITLE`·`pendingText`·`PICK_FAILED*`·`PENDING`·`PICK_FAIL`·`SAVED_KEY`, `pick`·`choosing`·`pickFailed` 상태.
 - 묶음: `choices = groups.filter(codes.length > 0)`(지금과 같음). 처음 묶음 = 비트 불러옴은 지금 `defaultInjGroup` 길, 저장본은 `injGroupChoice(choices, saved.chosen ?? null)`. `chosen = choices.find(rowKey === picked) ?? 처음 묶음`, `key = chosen ? groupKey(chosen.codes, chosen) : null` — 저장본도 이 열쇠를 묻기 열쇠로 쓴다.
 - 저장본: `groupRows = rows.filter((row) => row.grp === key)`(memo), `fromSaved = savedAsk(groupRows)`, `version` = groupRows의 `달@저장 시각`. `pickedRow`·`ctxOf`·안내 한 줄의 달 목록은 **groupRows에서만** 찾는다(같은 달에 다른 묶음 줄이 있다).
-- 묶음을 바꾸면(저장본): 고른 달이 groupRows 달에 없으면 고른 달을 null로 두어 달 목록 없이 묻는다(savedAsk 기본 달, AC-1107.2). 비트 불러옴은 지금처럼 달 그대로.
-- 그리는 차례(저장본): 읽기 실패 → 오류 카드(지금) · 줄 0 → 저장 없음(관리자만 칸 하나 고르기 줄, AC-1107.4) · choices 0 → AC-1107.5 · groupRows 0 → AC-1107.3 · 그 밖 → 지금 고르기 줄 + 종이(칸만 누를 수 있게).
+- 묶음을 바꾸면(저장본): 고른 달이 groupRows 달에 없으면 고른 달을 null로 두어 달 목록 없이 묻는다(savedAsk 기본 달, AC-1907.2). 비트 불러옴은 지금처럼 달 그대로.
+- 그리는 차례(저장본): 읽기 실패 → 오류 카드(지금) · 줄 0 → 저장 없음(관리자만 칸 하나 고르기 줄, AC-1907.4) · choices 0 → AC-1907.5 · groupRows 0 → AC-1907.3 · 그 밖 → 지금 고르기 줄 + 종이(칸만 누를 수 있게).
 - `InjWeekSection.test.tsx`의 inj-save AC-8205.3(누를 수 없는 묶음 칸·`저장할 때 쓴 묶음이에요`)·inj-group AC-8304.1~8304.4(`pick`·'다음 저장부터'·실패 줄) 시험은 이 명세 AC로 바꾼다(지우거나 고쳐 씀). 저장본 시험 자료는 줄마다 grp가 있고, 묶음 목록(`groups` prop)에 그 grp와 같은 열쇠의 묶음을 넣는다.
 
 ## 7. 통계 화면 (TASK-7)
 - `useInjGroupPick(enabled, scope)`: 공유 약속. 지금 파일을 고쳐 쓴다(choose·`saveInjGroupChoice`·`hospitalId`·`groups` 인자 없앰). 차례 번호로 늦은 답을 버리는 지금 꼴 그대로.
-- StatsScreen: `const injPick = useInjGroupPick(savedInj !== null, viewing?.hospitalId ?? '')`. 카드 입력(저장본 길): `injPick === 'off' || injPick === 'reading' || groupsReading`이면 undefined, 아니면 `saved: { who: injWho, state: savedInj, chosen: injPick.chosen }`(관리자·그 병원 같음). `saveTabInjWeeks`는 바꾸지 않는다(AC-1108.3은 시험만 더함).
-- 시험: `StatsScreen.test.tsx`의 `INJ` 상수 → `'주차별 치료 현황'`, 저장본 카드 시험의 고른 묶음 읽기 흉내. `viewMode.test.tsx`의 `toEqual(saved)`에서 `pick` → `chosen`(그 병원 길도 `chosen: null`), AC-8304.5 시험은 AC-1108.2로 고쳐 씀. `useInjGroupPick.test.ts`는 새 모양으로 고쳐 씀.
+- StatsScreen: `const injPick = useInjGroupPick(savedInj !== null, viewing?.hospitalId ?? '')`. 카드 입력(저장본 길): `injPick === 'off' || injPick === 'reading' || groupsReading`이면 undefined, 아니면 `saved: { who: injWho, state: savedInj, chosen: injPick.chosen }`(관리자·그 병원 같음). `saveTabInjWeeks`는 바꾸지 않는다(AC-1908.3은 시험만 더함).
+- 시험: `StatsScreen.test.tsx`의 `INJ` 상수 → `'주차별 치료 현황'`, 저장본 카드 시험의 고른 묶음 읽기 흉내. `viewMode.test.tsx`의 `toEqual(saved)`에서 `pick` → `chosen`(그 병원 길도 `chosen: null`), AC-8304.5 시험은 AC-1908.2로 고쳐 씀. `useInjGroupPick.test.ts`는 새 모양으로 고쳐 씀.
 
 ## 8. 저절로 올리기 (TASK-8)
 - `plan.ts` `injTask(inj, yesterday)`: M(지금과 같음) · 열쇠 목록 `unique([inj.key, ...(inj.others ?? [])])` · 표시 Map 열쇠 `${month}|${grp}` · 할 달 = 표시가 없거나 `compareYmd(loadedTo, earlier(말일, 어제)) < 0` · jobs가 비면 null. 놓는 자리·firstToday 조건은 그대로.
@@ -202,7 +204,7 @@ for (const job of task.jobs) {
 - 시험: `plan.test.ts`의 inj-week 할 일 기대값(`INJ_TASK` 등)에 `jobs`, `runUpload.test.ts`의 `uploadGroupsOf` 정확 비교에 `injOthers`, inj-week 실행 시험의 묻기·저장 모양. `AutoUpload.test.tsx`는 깨지는 것만 고친다(묶음 하나면 jobs 하나라 지금 기대와 같다).
 
 ## 9. 문서 (TASK-9)
-- `docs/ADR.md`: ADR-062 새로(맥락·결정·이유·대안·트레이드오프), ADR-059 끝 `**바뀜(ADR-062)**: 장은 묶음마다 — 열쇠 (hospital_id, month, grp), 저절로 올리기가 처방 든 묶음마다 최근 3달(ADR-059 대안의 '묶음 전부 저장'을 이제 고름), 칸에 1회 신환 수`, ADR-060 끝 `**바뀜(ADR-062)**: 고른 묶음은 저장본 카드의 처음 묶음·저절로 올리기 맨 앞·통계 탭 13달 묶음이다. 카드 고르기는 보기만 바꾸고 고른 묶음을 바꾸지 않는다(화면에서 바꾸는 곳 없음)`.
+- `docs/ADR.md`: ADR-064 새로(맥락·결정·이유·대안·트레이드오프), ADR-059 끝 `**바뀜(ADR-064)**: 장은 묶음마다 — 열쇠 (hospital_id, month, grp), 저절로 올리기가 처방 든 묶음마다 최근 3달(ADR-059 대안의 '묶음 전부 저장'을 이제 고름), 칸에 1회 신환 수`, ADR-060 끝 `**바뀜(ADR-064)**: 고른 묶음은 저장본 카드의 처음 묶음·저절로 올리기 맨 앞·통계 탭 13달 묶음이다. 카드 고르기는 보기만 바꾸고 고른 묶음을 바꾸지 않는다(화면에서 바꾸는 곳 없음)`.
 - `docs/UI_GUIDE.md` 575줄의 `'주차별 주사치료 현황' 종이` → `'주차별 치료 현황' 종이`.
 
 ## 결정과 트레이드오프
