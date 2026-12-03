@@ -18,8 +18,8 @@ const rank = (items: RankedItem[]) => [
 ]
 
 export function RankedBars({ title, unit, items, showShare = false }: Props) {
-  // 막대 폭은 rest 아닌 최대 값 대비(최대가 0이면 percentOf가 모두 0%). 몫은 rest까지 더한 전체 합 대비
-  const max = Math.max(0, ...items.filter((item) => !item.rest).map((item) => item.value))
+  // 막대 폭은 rest까지 모든 값의 최대 값 대비(최대가 0이면 percentOf가 모두 0%, bar-scale AC-5702.4). 몫은 rest까지 더한 전체 합 대비
+  const max = Math.max(0, ...items.map((item) => item.value))
   const total = items.reduce((sum, item) => sum + item.value, 0)
 
   return (

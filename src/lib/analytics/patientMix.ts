@@ -281,10 +281,9 @@ export function mixShareText(share: number): string {
   return `${Math.round(percent + EPSILON)}%`
 }
 
-// 막대 길이(0~100): 그 묶음의 가장 큰 보통 줄 명에 견준다. 그 밖·없음 줄은 기준이 되지 않고 100에서 자른다(시안 그대로)
+// 막대 길이(0~100): 그 묶음에 보이는 모든 줄(그 밖·동 없는 주소·없음 포함)의 가장 큰 명에 견준다(bar-scale AC-5702.1)
 export function mixBar(row: MixRow, rows: readonly MixRow[]): number {
-  const largest = (list: readonly MixRow[]) => list.reduce((max, one) => Math.max(max, one.people), 0)
-  const max = largest(rows.filter((one) => one.kind === 'row')) || largest(rows)
+  const max = rows.reduce((largest, one) => Math.max(largest, one.people), 0)
   if (max === 0) return 0
   return Number(Math.min(100, (row.people / max) * 100).toFixed(2))
 }
