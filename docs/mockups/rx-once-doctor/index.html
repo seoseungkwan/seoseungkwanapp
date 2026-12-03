@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>원장님별 1회 신환 환자 — 시안 1판</title>
+<title>원장님별 1회 신환 환자 — 시안 2판</title>
 <style>
 :root {
   --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
@@ -57,6 +57,10 @@ button { font: inherit; color: inherit; }
 .note { margin-top: 8px; font-size: var(--fs-small); color: var(--muted); }
 .empty { margin-top: 12px; padding: 14px 16px; border-radius: var(--r-control); background: var(--canvas); color: var(--ink-2); font-size: var(--fs-small); }
 .anno { margin-top: 10px; font-size: 12px; color: #92400E; }
+.admin-pick { margin-top: 10px; display: grid; gap: 4px; outline: 2px dashed #F59E0B; outline-offset: 4px; border-radius: 4px; width: fit-content; }
+.admin-pick label { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--ink-2); font-weight: 600; }
+.admin-pick select { height: 32px; min-width: 220px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); padding: 0 6px; font-size: var(--fs-small); color: var(--ink); font-weight: 400; }
+.viewing { margin: 0 auto; width: 100%; max-width: 1180px; padding: 8px 14px; border-radius: 6px; background: #1E2A44; color: #fff; font-size: 13px; }
 
 /* 환자 탭 카드 안 새 칸: 원장님별(기간 합계) */
 .sub { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -78,10 +82,11 @@ button { font: inherit; color: inherit; }
 <body>
 <div class="page">
   <header class="head wrap">
-    <h1>원장님별 1회 신환 환자<span class="tag">시안 1판</span></h1>
-    <p>어제 만든 <b>1회 신환 환자</b>를 원장님마다 나눠 봐요. 신환은 <b>첫 내원일에 진료한 원장님</b>(접수할 때 정한 진료의) 몫으로 세요. 두 군데에 보여요: ① 환자 탭 '1회 신환 환자' 카드 아래 <b>원장님별</b> 칸(기간 합계) ② 원장님별 탭 맨 아래 새 카드 <b>원장님별 1회 신환 환자</b>(달마다). 처방 단추는 둘 다 같아요. 원장님이 한 분이면 나누지 않아요. 숫자는 모두 가짜예요. <b>노란 점선</b>이 새로 생기는 곳이에요.</p>
+    <h1>원장님별 1회 신환 환자<span class="tag">시안 2판</span></h1>
+    <p>어제 만든 <b>1회 신환 환자</b>를 원장님마다 나눠 봐요. 신환은 <b>첫 내원일에 진료한 원장님</b>(접수할 때 정한 진료의) 몫으로 세요. 두 군데에 보여요: ① 환자 탭 '1회 신환 환자' 카드 아래 <b>원장님별</b> 칸(기간 합계) ② 원장님별 탭 맨 아래 새 카드 <b>원장님별 1회 신환 환자</b>(달마다). 처방 단추는 둘 다 같아요. 원장님이 한 분이면 나누지 않아요. <b>2판</b>: 관리자가 다른 병원을 볼 때는 두 카드 모두 <b>다른 처방 보기</b> 칸에서 그 병원이 고르지 않은 처방도 아무거나 골라 볼 수 있어요(관리자 화면에서만, 그 병원 고르기는 그대로). 숫자는 모두 가짜예요. <b>노란 점선</b>이 새로 생기는 곳이에요.</p>
     <nav class="states" id="states"></nav>
   </header>
+  <div id="viewing"></div>
   <div class="wrap"><nav class="tabs" id="tabs"></nav></div>
   <div id="main" class="wrap" style="display:grid;gap:16px"></div>
 </div>
@@ -92,9 +97,11 @@ const STATES = [
   ['pt', '① 환자 탭 · 고른 처방 합쳐서'], ['pt-rx', '① 환자 탭 · 충격파만'],
   ['dr', '② 원장님별 탭 · 고른 처방 합쳐서'], ['dr-rx', '② 원장님별 탭 · 충격파만'],
   ['missing', '② 못 센 날 있음'], ['old', '② 원장님 몫을 세기 전 날'], ['one', '원장님 한 분'],
+  ['admin', '관리자 · ① 다른 처방 보기'], ['admin-dr', '관리자 · ② 다른 처방 보기'], ['admin-nopick', '관리자 · 그 병원이 고른 처방 없음'],
 ]
+const ADMIN = S.startsWith('admin')
 document.getElementById('states').innerHTML = STATES.map(([k, n]) => `<a href="?s=${k}"${k === S ? ' aria-current="true"' : ''}>${n}</a>`).join('')
-const onDoctorsTab = S.startsWith('dr') || S === 'missing' || S === 'old'
+const onDoctorsTab = S.startsWith('dr') || S === 'missing' || S === 'old' || S === 'admin-dr'
 const TABS = ['요약', '환자', '매출', '예약·전환', '예약', '처방', '진료 운영', '원장님별', '보고']
 document.getElementById('tabs').innerHTML = TABS.map((t) => `<span${(onDoctorsTab ? t === '원장님별' : t === '환자') ? ' aria-current="true"' : ''}>${t}</span>`).join('')
 
@@ -113,8 +120,12 @@ const DR_FOOT = '집계 중 = 이번 달(말일이 지나야 숫자가 굳어요
 const MISSING = '이 기간 일부 날은 그 달 말일까지 다시 왔는지를 세기 전에 저장돼 비웠어요. 그 달을 다시 불러오면 보여요.'
 const OLD = '원장님 몫을 세기 전에 저장한 날이 있는 달은 비웠어요. 그 달을 다시 불러오면 보여요.'
 const SINGLE = '원장님이 한 분이라 나누어 볼 것이 없어요.'
-const picks = ['충격파', '도수치료', 'C-arm 주사', '초음파 주사']
-const chosen = S.endsWith('-rx') ? '충격파' : ALL
+const ADMIN_PICK = '다른 처방 보기'
+const ADMIN_PICK_EMPTY = '처방 고르기'
+const ADMIN_PICK_NOTE = '관리자 화면에서만 보여요. 그 병원의 처방 고르기는 바뀌지 않아요.'
+const OTHERS = [['견인치료', 52], ['경피신경자극', 47], ['핫팩', 44], ['체외충격파(고강도)', 12]]
+const picks = S === 'admin-nopick' ? [] : ['충격파', '도수치료', 'C-arm 주사', '초음파 주사']
+const chosen = S.endsWith('-rx') ? '충격파' : ADMIN ? '견인치료' : ALL
 const merged = chosen === ALL
 
 const DOCS = ['김원장', '박원장', '진료의 미지정']
@@ -123,6 +134,7 @@ const MONTHS = [['9월 4일~', false], ['10월', false], ['11월', false], ['12�
 const DATA = {
   [ALL]: [[[34, 9], [23, 11], [1, 0]], [[45, 11], [33, 13], [1, 0]], [[44, 10], [31, 12], [1, 0]], [[6, 5], [4, 4], [0, 0]]],
   충격파: [[[18, 6], [13, 8], [0, 0]], [[25, 8], [19, 11], [0, 0]], [[24, 7], [18, 10], [0, 0]], [[4, 4], [2, 2], [0, 0]]],
+  견인치료: [[[9, 4], [5, 3], [0, 0]], [[12, 5], [7, 4], [1, 1]], [[10, 4], [6, 2], [0, 0]], [[1, 1], [1, 1], [0, 0]]],
 }
 const grid = DATA[chosen].map((m) => m.map((c) => [...c]))
 if (S === 'missing' || S === 'old') for (const c of grid[0]) c[1] = null
@@ -139,7 +151,8 @@ const onceCell = (a, n, counting) => {
   if (a === null || n === null) return '<span class="cell"><span class="track"></span><span class="v">–</span></span>'
   return `<span class="cell">${bar(a, n, counting)}<span class="v"><b>${a}명</b> · ${pctText(pct(a, n))}</span></span>`
 }
-const picksHtml = () => `<p class="desc">${PICK_NOTE}</p><div class="picks" role="group" aria-label="처방">${[ALL, ...picks].map((p) => `<button aria-pressed="${p === chosen}">${p}</button>`).join('')}</div>`
+const adminSel = () => `<div class="admin-pick"><label>${ADMIN_PICK} <select aria-label="${ADMIN_PICK}"><option value="">${ADMIN_PICK_EMPTY}</option>${OTHERS.map(([n, c]) => `<option${n === chosen ? ' selected' : ''}>${n} · 신환 ${c}명</option>`).join('')}</select></label><p class="desc">${ADMIN_PICK_NOTE}</p></div>`
+const picksHtml = () => (picks.length ? `<p class="desc">${PICK_NOTE}</p><div class="picks" role="group" aria-label="처방">${[ALL, ...picks].map((p) => `<button aria-pressed="${p === chosen}">${p}</button>`).join('')}</div>` : '') + (ADMIN ? adminSel() : '')
 const rxName = merged ? '고른 처방' : '그 처방'
 const one = S === 'one'
 
@@ -199,6 +212,7 @@ function doctorsCard() {
   return `<section class="card"><h2>원장님별</h2><p class="crumb">최근 90일(9월 4일 ~ 12월 2일)</p><div class="old">… 기존 칸(원장님별 환자·매출 · 예약·전환 · 원장님별 진료)은 그대로예요 …</div></section><section class="card new">${h}</section>`
 }
 
+if (ADMIN) document.getElementById('viewing').innerHTML = '<p class="viewing">관리자 › 보는 의원: 샘플정형외과 (읽기만)</p>'
 document.getElementById('main').innerHTML = onDoctorsTab || one ? (one ? patientsCard() + doctorsCard() : doctorsCard()) : patientsCard()
 </script>
 </body>
