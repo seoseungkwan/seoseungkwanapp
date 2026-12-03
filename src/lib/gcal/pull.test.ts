@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { offEventId } from '@/lib/calendar/goff'
 import { DEFAULT_CAL_SETTINGS, type CalAllDay } from '@/types/calendar'
-import { DEFAULT_GCAL_LOOK, DEFAULT_GCAL_RULES, type GcalLink } from '@/types/gcal'
+import { DEFAULT_GCAL_LOOK, DEFAULT_GCAL_RULES, type GcalFix, type GcalLink } from '@/types/gcal'
 import { CAL_ID, CAL_NAME, gError, HOSPITAL, load, NOW, TEST_KEY } from '../../../google-code/test/fakeCalendar'
 import { readReply } from './client'
 import { createMemoryStore, type GcalCaller, type GcalDeps, type GcalParts, type GcalStore } from './deps'
@@ -787,5 +787,172 @@ describe('AC-8554.5 받기 뒤 이 고침 전 메모의 빈 색 채우기(fillMe
     await expect(mem.store.applyMemo(memo.id, { memo: '학회', gColor: 'pink' as never }, '2026-11-26T02:00:00.000Z', null)).rejects.toThrow('메모리 DB')
     const kept = await mem.store.applyMemo(memo.id, { memo: '학회', gColor: 'tomato' }, '2026-11-26T02:00:00.000Z', null)
     expect(kept).toMatchObject({ id: memo.id, gColor: 'tomato', gWaitAt: null })
+  })
+})
+
+describe('AC-9502 받기 끝에 남은 고쳐야 할 것 저절로 넣기(gcal-nostaff REQ-9502)', () => {
+  const OLD = '2026-11-20T00:00:00.000Z' // 이은 날 전에 고친 구글 일정(받기 changes에 들지 않는다)
+  const SHOCK = '5521 최시안 (4000타)'
+  const EMPTY: GcalFix['guess'] = { chart: null, name: null, kindId: null, kindHow: null, staffId: null, staffHow: null, memo: null, word: null }
+  let seq = 0
+
+  /** 저장된 고쳐야 할 것 한 줄(옛 까닭 그대로) */
+  function seedFix(r: ReturnType<typeof rig>, over: Partial<GcalFix> & Pick<GcalFix, 'gEventId' | 'day' | 'gTitle'>): GcalFix {
+    const fix: GcalFix = {
+      id: `f9502000-${String(++seq).padStart(4, '0')}-0000-4000-8000-000000000000`,
+      start: 600,
+      len: 15,
+      allDay: false,
+      gColor: null,
+      reason: 'no-staff',
+      guess: EMPTY,
+      state: 'open',
+      gUpdated: OLD,
+      ...over,
+    }
+    r.mem.db.fixes.push(structuredClone(fix))
+    return fix
+  }
+  /** 옛 까닭(no-staff)으로 남은 앞으로의 충격파 — 시행자 표시 없음, 세이지 */
+  const shockFix = (r: ReturnType<typeof rig>, id = 'evshock01', start = 600, title = SHOCK) =>
+    seedFix(r, { gEventId: id, day: '2026-11-28', start, len: 15, gColor: 'sage', gTitle: title, guess: { ...EMPTY, chart: '5521', name: '최시안', kindId: 'shock', kindHow: 'title' } })
+  /** 구글 부르기를 action별로 센다 */
+  function counted(r: ReturnType<typeof rig>) {
+    const actions: string[] = []
+    const deps: GcalDeps = {
+      ...r.deps,
+      call: async (l, action, body) => {
+        actions.push(action)
+        return r.call(l, action, body)
+      },
+    }
+    return { deps, actions }
+  }
+  const fns = (r: ReturnType<typeof rig>) => r.mem.calls.map((c) => c.fn)
+
+  it('AC-9502.1: 열린 시간 고쳐야 할 것이 지금 설정으로 예약이 되면(옛 까닭 no-staff 충격파·이은 날 전 줄도) 받기 끝에 [예약표에 넣기]와 같은 줄로 넣고 그 줄을 지운다 — 구글은 부르지 않고 넣은 수는 changed에', async () => {
+    const r = rig() // look.noStaffKinds = ['shock']
+    r.app.store.timed('evshock01', '2026-11-28T10:00', '2026-11-28T10:15', { summary: SHOCK, colorId: '2', updated: OLD })
+    shockFix(r)
+    seedFix(r, { gEventId: 'evpast001', day: '2026-11-20', start: 540, len: 30, gTitle: '8456 윤모의 도수 30분', reason: 'no-staff-color' })
+    const { deps, actions } = counted(r)
+
+    expect(await pullOnce(deps)).toMatchObject({ ok: true, changed: 2 })
+    expect(r.mem.db.fixes).toEqual([])
+    expect(r.mem.db.appts.find((a) => a.gEventId === 'evshock01')).toMatchObject({
+      day: '2026-11-28',
+      start: 600,
+      len: 15,
+      chart: '5521',
+      name: '최시안',
+      kindId: 'shock',
+      kindName: '충격파',
+      staffId: null,
+      staffName: null,
+      staffMark: null,
+      memo: '4000타',
+      status: 'auto',
+      gTitle: SHOCK,
+      gColor: 'sage',
+      gUpdated: OLD,
+      colorFrom: 'google',
+      gKeepTitle: true,
+      gFrom: 'pull',
+      gWait: null,
+      gHow: { staff: 'none', kind: 'title' },
+    })
+    expect(r.mem.db.appts.find((a) => a.gEventId === 'evpast001')).toMatchObject({
+      day: '2026-11-20',
+      start: 540,
+      len: 30,
+      chart: '8456',
+      name: '윤모의',
+      kindId: 'dosu',
+      staffId: null,
+      gTitle: '8456 윤모의 도수 30분',
+      colorFrom: 'google',
+      gKeepTitle: true,
+      gFrom: 'pull',
+      gHow: { staff: 'none' },
+    })
+    expect(r.mem.db.appts).toHaveLength(2)
+    // 받기 성공(markOk) 뒤에 넣고, 구글은 받기(changes) 말고 부르지 않는다
+    expect(fns(r).indexOf('insertAppts')).toBeGreaterThan(fns(r).indexOf('markOk'))
+    expect(actions.length).toBeGreaterThan(0)
+    expect(actions.every((a) => a === 'changes')).toBe(true)
+    expect(r.app.store.writes()).toEqual([])
+
+    // 다음 받기는 넣을 것이 없다
+    r.app.env.nowMs += 2 * 60_000
+    expect(await pullOnce(deps)).toMatchObject({ ok: true, changed: 0 })
+    expect(r.mem.db.appts).toHaveLength(2)
+  })
+
+  it("AC-9502.2: '가져오지 않기'(skip) 줄·하루 종일 줄·다시 알아봐도 아직 고쳐야 할 것인 줄은 넣지도 지우지도 않는다", async () => {
+    const r = rig()
+    seedFix(r, { gEventId: 'evskip001', day: '2026-11-28', gColor: 'sage', gTitle: SHOCK, state: 'skip' })
+    seedFix(r, { gEventId: 'evallday1', day: '2026-11-29', start: 0, len: 1440, allDay: true, gTitle: '학회', reason: 'not-appt' })
+    seedFix(r, { gEventId: 'evnostaf1', day: '2026-11-28', start: 660, len: 30, gTitle: '8456 윤모의 도수 30분', reason: 'no-staff-color' })
+    seedFix(r, { gEventId: 'evbadmrk1', day: '2026-11-28', start: 720, len: 30, gColor: 'lavender', gTitle: '2214 서보기 도수 30분 (민)', reason: 'bad-mark' })
+    seedFix(r, { gEventId: 'evmeet001', day: '2026-11-28', start: 780, len: 60, gTitle: '원장님 회의', reason: 'not-appt' })
+    const before = structuredClone(r.mem.db.fixes)
+
+    expect(await pullOnce(r.deps)).toMatchObject({ ok: true, changed: 0 })
+    expect(r.mem.db.fixes).toEqual(before)
+    expect(r.mem.db.appts).toEqual([])
+    expect(fns(r)).not.toContain('insertAppts')
+    expect(fns(r)).not.toContain('deleteFix')
+    expect(r.mem.calls.filter((c) => c.fn === 'listFixes').map((c) => c.args)).toEqual([['open']]) // 열린 줄만 읽는다
+  })
+
+  it('AC-9502.3: 넣기가 개인정보 모양으로 막혀 보낸 줄이 0이면 그 고쳐야 할 줄은 지우지 않는다', async () => {
+    const r = rig()
+    const fix = shockFix(r)
+    const tried: number[] = []
+    const store: GcalStore = {
+      ...r.mem.store,
+      insertAppts: async (rows) => {
+        tried.push(rows.length)
+        return { sent: 0, blocked: rows.length }
+      },
+    }
+    expect(await pullOnce({ ...r.deps, store })).toMatchObject({ ok: true, changed: 0 })
+    expect(tried).toEqual([1])
+    expect(r.mem.db.fixes).toEqual([fix])
+    expect(fns(r)).not.toContain('deleteFix')
+  })
+
+  it.each(['listFixes', 'insertAppts', 'deleteFix'] as const)('AC-9502.4: %s가 던져도 받기 결과는 ok: true이고 다음 받기에 다시 한다', async (fn) => {
+    const r = rig()
+    shockFix(r)
+    const boom = async () => {
+      throw new Error('저장 실패')
+    }
+    const store: GcalStore = { ...r.mem.store, [fn]: boom }
+    expect(await pullOnce({ ...r.deps, store })).toMatchObject({ ok: true })
+    expect(r.mem.db.state.failCode).toBeNull()
+    expect(r.mem.db.state.lastOkAt).not.toBeNull()
+    expect(r.mem.db.fixes).toHaveLength(1)
+    expect(r.mem.db.appts).toHaveLength(fn === 'deleteFix' ? 1 : 0)
+
+    r.app.env.nowMs += 2 * 60_000
+    expect(await pullOnce(r.deps)).toMatchObject({ ok: true, changed: 1 })
+    expect(r.mem.db.fixes).toEqual([])
+    expect(r.mem.db.appts.map((a) => a.gEventId)).toEqual(['evshock01'])
+  })
+
+  it('AC-9502.4: 한 줄의 넣기가 던져도 다른 줄은 넣고 지운다', async () => {
+    const r = rig()
+    shockFix(r, 'evshock01', 600)
+    shockFix(r, 'evshock02', 630, '6402 윤모의')
+    const real = r.mem.store.insertAppts
+    const store: GcalStore = {
+      ...r.mem.store,
+      insertAppts: (rows) => (rows.some((x) => x.gEventId === 'evshock01') ? Promise.reject(new Error('막힘')) : real(rows)),
+    }
+    expect(await pullOnce({ ...r.deps, store })).toMatchObject({ ok: true, changed: 1 })
+    expect(r.mem.db.fixes.map((f) => f.gEventId)).toEqual(['evshock01'])
+    expect(r.mem.db.appts.map((a) => a.gEventId)).toEqual(['evshock02'])
+    expect(r.mem.db.appts[0]).toMatchObject({ name: '윤모의', kindId: 'shock', staffId: null, gColor: 'sage' })
   })
 })

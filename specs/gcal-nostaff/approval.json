@@ -1,0 +1,27 @@
+{
+  "status": "approved",
+  "feature": "gcal-nostaff",
+  "approved_at": "2026-12-03T01:56:22Z",
+  "approved_via": "auto",
+  "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
+  "spec_sha256": "1e8608dbf724c2cd9bcadcc35078e4757395933f300ecb3b6e384c5c79675c55",
+  "scope": [
+    "src/components/calendar/CalendarScreen.test.tsx",
+    "src/components/calendar/gcal/FixPanel.test.tsx",
+    "src/components/gcalSettings/colors/StaffKinds.test.tsx",
+    "src/components/gcalSettings/colors/kindExamples.test.ts",
+    "src/components/gcalSettings/colors/labels.ts",
+    "src/components/gcalSettings/import/ImportPreview.test.tsx",
+    "src/components/gcalSettings/import/labels.ts",
+    "src/components/gcalSettings/import/rows/ImportRows.test.tsx",
+    "src/components/gcalSettings/import/testData.ts",
+    "src/lib/calendar/gsync.test.ts",
+    "src/lib/calendar/gsync.ts",
+    "src/lib/calendar/gtitle.test.ts",
+    "src/lib/calendar/gtitle.ts",
+    "src/lib/gcal/importRead.test.ts",
+    "src/lib/gcal/pull.test.ts",
+    "src/lib/gcal/pull.ts",
+    "src/lib/gcal/reread.test.ts"
+  ]
+}

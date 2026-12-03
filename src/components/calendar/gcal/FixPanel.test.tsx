@@ -24,7 +24,8 @@ const CTX: ParseCtx = {
     { id: 'jang', name: '원장님', mark: '장', color: 'blueberry' },
   ],
   kinds: DEFAULT_CAL_SETTINGS.kinds,
-  look: { ...DEFAULT_GCAL_LOOK },
+  // 시행자 안 보는 종류 없음 — 시행자 글 없는 앞으로의 충격파(F1)도 시행자를 골라야 하는 고쳐야 할 것이다(gcal-nostaff)
+  look: { ...DEFAULT_GCAL_LOOK, noStaffKinds: [] },
   people: [],
   arrival: 'off',
   linkedOn: '2026-11-23',
@@ -42,7 +43,7 @@ const F1: GcalFix = {
   allDay: false,
   gColor: 'sage',
   gTitle: '6402 윤모의 (4000타)',
-  reason: 'no-staff',
+  reason: 'no-staff-color',
   guess: { ...NO_GUESS, chart: '6402', name: '윤모의', kindId: 'shock', kindHow: 'title', memo: '4000타' },
   state: 'open',
   gUpdated: '2026-11-26T05:31:00.000Z',
@@ -100,7 +101,7 @@ describe('AC-8534.2 판 글 (notes-calendar fix)', () => {
     expect(one.querySelector('[data-swatch="sage"]')).not.toBeNull()
     expect(text(one.querySelector('[data-fix-title]'))).toBe('6402 윤모의 (4000타)')
     expect(text(one.querySelector('[data-fix-when]'))).toBe('11/26 (목) 16:00–16:15 · 15분')
-    expect(text(one.querySelector('[data-fix-why]'))).toBe('시행자 글이 없어요. 충격파는 그때그때 하는 사람이 달라 색으로는 몰라요')
+    expect(text(one.querySelector('[data-fix-why]'))).toBe('시행자 글이 없고, 이 색으로는 시행자 한 사람을 고를 수 없어요')
     expect(text(one.querySelector('[data-fix-got]'))).toBe('알아본 것: 차트번호 6402 · 이름 윤모의 · 종류 충격파 · 메모 4000타 · 구글에서 14:31에 들어옴')
 
     const two = item('f2')

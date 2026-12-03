@@ -101,7 +101,7 @@ describe('AC-8520.1 parseGoogleEvent — design.md 13절 알아보기 예 표', 
   it.each([
     // [제목, 색, 때, 차트, 이름, 종류, 어디서, 시행자, 어디서, 메모, 결과]
     ['1234 홍길동 도수 30분 (호)', null, FUTURE, '1234', '홍길동', 'dosu', 'title', 'ho', 'title', '', 'appt'],
-    ['5521 최시안 (4000타)', 'sage', FUTURE, '5521', '최시안', 'shock', 'title', null, null, '4000타', 'no-staff'],
+    ['5521 최시안 (4000타)', 'sage', FUTURE, '5521', '최시안', 'shock', 'title', null, 'none', '4000타', 'appt'], // gcal-nostaff AC-9501.1
     ['5521 최시안 (4000타)', 'sage', PAST, '5521', '최시안', 'shock', 'title', null, 'none', '4000타', 'appt'],
     ['6230 정샘플', 'flamingo', FUTURE, '6230', '정샘플', 'dosu', 'setting', 'hyun', 'color', '', 'appt'],
     ['8456 윤모의 도수 30분', null, FUTURE, '8456', '윤모의', 'dosu', 'title', null, null, '', 'no-staff-color'],
@@ -219,12 +219,11 @@ describe('AC-8520.3 parseGoogleEvent — 시행자 글이 없을 때', () => {
     expect(view(parse('6230 정샘플 도수', { color: 'flamingo' }, twins))).toMatchObject({ staff: null, result: 'no-staff-color' })
   })
 
-  it("AC-8520.3: '시행자 글이 없는 종류'는 색으로 짐작하지 않는다 — 앞으로는 no-staff, 지난 예약은 시행자 없이", () => {
+  it("AC-8520.3: '시행자 안 보는 종류'는 색으로 짐작하지 않는다 — 앞으로도 지난 예약도 시행자 없이(gcal-nostaff AC-9501.1)", () => {
     // 종류 글 없음 + 세이지 = 충격파 고정 색 → 충격파(색). 세이지를 시행자도 쓰더라도 짐작하지 않는다
     const sageStaff: ParseCtx = { ...CTX, staff: STAFF.map((s) => (s.id === 'hyun' ? { ...s, color: 'sage' as const } : s)) }
     const fut = parse('6402 윤모의', { color: 'sage' }, sageStaff)
-    expect(view(fut)).toMatchObject({ kind: 'shock', kindBy: 'color', staff: null, result: 'no-staff' })
-    expect(fut.type === 'fix' && fixReasonText(fut.fix)).toBe('시행자 글이 없어요. 충격파는 그때그때 하는 사람이 달라 색으로는 몰라요')
+    expect(view(fut)).toMatchObject({ kind: 'shock', kindBy: 'color', staff: null, staffBy: 'none', result: 'appt' })
     expect(view(parse('6402 윤모의', { color: 'sage', day: PAST }, sageStaff))).toMatchObject({ kind: 'shock', staff: null, staffBy: 'none', result: 'appt' })
   })
 
@@ -278,8 +277,15 @@ describe('AC-8520.4 parseGoogleEvent — 시작·길이는 구글 시각으로',
 })
 
 describe('AC-8520.5 fixReasonText·fixChoices — notes-calendar 고쳐야 할 까닭 일곱 글과 고르기', () => {
+  // gcal-nostaff 뒤로 '시행자 안 보는 종류'는 고쳐야 할 것이 되지 않는다 — 시행자를 고르는 충격파 예는 목록을 비운 설정으로 만든다
+  const NOLIST: ParseCtx = { ...CTX, look: { ...LOOK, noStaffKinds: [] } }
+
+  it("AC-8520.5: 옛 줄의 까닭 no-staff 글(DB에 남은 줄) — '시행자 글이 없어요. 충격파는 …'", () => {
+    const p = parse('5521 최시안 (4000타)', { color: 'sage' }, NOLIST)
+    expect(p.type === 'fix' && fixReasonText({ ...p.fix, reason: 'no-staff' })).toBe('시행자 글이 없어요. 충격파는 그때그때 하는 사람이 달라 색으로는 몰라요')
+  })
+
   it.each([
-    ['5521 최시안 (4000타)', { color: 'sage' as const }, '시행자 글이 없어요. 충격파는 그때그때 하는 사람이 달라 색으로는 몰라요'],
     ['8456 윤모의 도수 30분', {}, '시행자 글이 없고, 색도 캘린더 기본 색이에요'],
     ['2214 서보기 도수 30분 (민)', { color: 'lavender' as const }, "'민'은 시행자 표시에 없어요"],
     ['4471 배가상 체외 30분 (현)', { color: 'flamingo' as const }, "'체외'를 종류로 알아보지 못했어요 (고르면 '체외'는 메모로 남아요)"],
@@ -303,8 +309,8 @@ describe('AC-8520.5 fixReasonText·fixChoices — notes-calendar 고쳐야 할 �
     const q = parse('2214 서보기 도수 30분 (오)')
     expect(q.type === 'fix' && fixReasonText(q.fix)).toBe("'오'는 시행자 표시에 없어요")
     const kinds = KINDS.map((k) => (k.id === 'shock' ? { ...k, name: '체외충격', words: ['체외충격', '타'] } : k))
-    const r = parse('5521 최시안 (4000타)', { color: 'sage' }, { ...CTX, kinds })
-    expect(r.type === 'fix' && fixReasonText(r.fix)).toBe('시행자 글이 없어요. 체외충격은 그때그때 하는 사람이 달라 색으로는 몰라요')
+    const r = parse('5521 최시안 (4000타)', { color: 'sage' }, { ...NOLIST, kinds })
+    expect(r.type === 'fix' && fixReasonText({ ...r.fix, reason: 'no-staff' })).toBe('시행자 글이 없어요. 체외충격은 그때그때 하는 사람이 달라 색으로는 몰라요')
   })
 
   const labels = (p: GParsed, ctx: ParseCtx = CTX) => (p.type === 'fix' ? fixChoices(p.fix, ctx, 'x').map((c) => c.label) : [])
@@ -316,7 +322,7 @@ describe('AC-8520.5 fixReasonText·fixChoices — notes-calendar 고쳐야 할 �
   })
 
   it('AC-8520.5: 고르기 — 시행자는 ({표시}) {이름}, 종류는 종류 이름', () => {
-    expect(labels(parse('5521 최시안 (4000타)', { color: 'sage' }))).toEqual(['(호) 정호연', '(원) 박지원', '(현) 이수현', '(장) 원장님', SKIP])
+    expect(labels(parse('5521 최시안 (4000타)', { color: 'sage' }, NOLIST))).toEqual(['(호) 정호연', '(원) 박지원', '(현) 이수현', '(장) 원장님', SKIP])
     expect(labels(parse('1185 곽모의 체외충격 (현)'))).toEqual(['도수', '자보도수', '충격파', '주사', '진료', SKIP])
   })
 
@@ -338,7 +344,7 @@ describe('AC-8520.5 fixReasonText·fixChoices — notes-calendar 고쳐야 할 �
   it('AC-8520.5: 고르기 열쇠는 고른 것을 가리킨다', () => {
     const p = parse('8820 안모의 도수 (호)', { from: '09:00', to: '21:00' })
     expect(p.type === 'fix' ? fixChoices(p.fix, CTX, 'x').map((c) => c.key) : []).toEqual(['len:30', 'len:50', 'skip'])
-    const q = parse('5521 최시안 (4000타)', { color: 'sage' })
+    const q = parse('5521 최시안 (4000타)', { color: 'sage' }, NOLIST)
     expect(q.type === 'fix' ? fixChoices(q.fix, CTX, 'x')[0].key : '').toBe('staff:ho')
   })
 })
@@ -501,10 +507,9 @@ describe("AC-8543.1 parseGoogleEvent — '이 병원 꼴' 종류 알아서 고�
 })
 
 describe('AC-8543.2 parseGoogleEvent — 기본 종류는 결과 그대로 · {숫자}천 = 충격파', () => {
-  it('AC-8543.2: 8034 문보기(3천 (세이지, 앞으로) → 충격파(제목)·메모 3000타·시행자를 골라야 하는 고쳐야 할 것', () => {
+  it('AC-8543.2: 8034 문보기(3천 (세이지, 앞으로) → 충격파(제목)·메모 3000타·시행자 없는 예약(gcal-nostaff AC-9501.1)', () => {
     const p = parse('8034 문보기(3천', { color: 'sage' })
-    expect(view(p)).toEqual({ chart: '8034', name: '문보기', kind: 'shock', kindBy: 'title', staff: null, staffBy: null, memo: '3000타', result: 'no-staff' })
-    expect(p.type === 'fix' && p.fix.guess.needs).toEqual(['staff'])
+    expect(view(p)).toEqual({ chart: '8034', name: '문보기', kind: 'shock', kindBy: 'title', staff: null, staffBy: 'none', memo: '3000타', result: 'appt' })
   })
 
   it('AC-8543.2: 4618 표예시(3천5백 (세이지, 앞으로) → 충격파(색)·메모 3천5백', () => {
@@ -514,9 +519,9 @@ describe('AC-8543.2 parseGoogleEvent — 기본 종류는 결과 그대로 · {�
       kind: 'shock',
       kindBy: 'color',
       staff: null,
-      staffBy: null,
+      staffBy: 'none',
       memo: '3천5백',
-      result: 'no-staff',
+      result: 'appt',
     })
   })
 })
@@ -698,5 +703,34 @@ describe('AC-8553.2 fixReasonText — no-staff-color는 일정 색이 있으면 
     const p = parse('6230 정샘플 도수', { color: 'flamingo' }, twins)
     expect(p.type === 'fix' && p.fix.reason).toBe('no-staff-color')
     expect(p.type === 'fix' && fixReasonText(p.fix)).toBe('시행자 글이 없고, 이 색으로는 시행자 한 사람을 고를 수 없어요')
+  })
+})
+
+// ── gcal-nostaff (REQ-9501): '시행자 안 보는 종류'(noStaffKinds)는 앞으로의 예약도 시행자 없이 넣는다 ─────────────
+describe('REQ-9501 parseGoogleEvent — 시행자 안 보는 종류', () => {
+  it('AC-9501.1: 목록에 든 종류(충격파)는 시행자 글이 없어도 앞으로의 예약이 시행자 없는 예약이다', () => {
+    const p = parse('5521 최시안 (4000타)', { color: 'sage' })
+    expect(view(p)).toEqual({ chart: '5521', name: '최시안', kind: 'shock', kindBy: 'title', staff: null, staffBy: 'none', memo: '4000타', result: 'appt' })
+    expect(p.type === 'appt' && [p.appt.staffName, p.appt.staffMark]).toEqual([null, null])
+  })
+
+  it('AC-9501.1: 색으로 시행자를 짐작하지 않는 것은 그대로다(세이지를 시행자도 써도 시행자 없음)', () => {
+    const sageStaff: ParseCtx = { ...CTX, staff: STAFF.map((s) => (s.id === 'hyun' ? { ...s, color: 'sage' as const } : s)) }
+    expect(view(parse('6402 윤모의', { color: 'sage' }, sageStaff))).toMatchObject({ kind: 'shock', kindBy: 'color', staff: null, staffBy: 'none', result: 'appt' })
+  })
+
+  it('AC-9501.2: 목록에 없는 종류는 시행자를 본다 — 앞으로는 no-staff-color, 지난 예약은 시행자 없이', () => {
+    expect(view(parse('8456 윤모의 도수 30분'))).toMatchObject({ kind: 'dosu', staff: null, result: 'no-staff-color' })
+    expect(view(parse('8456 윤모의 도수 30분', { day: PAST }))).toMatchObject({ kind: 'dosu', staff: null, staffBy: 'none', result: 'appt' })
+    // 목록을 비우면 충격파도 시행자를 본다
+    const none: ParseCtx = { ...CTX, look: { ...LOOK, noStaffKinds: [] } }
+    expect(view(parse('5521 최시안 (4000타)', { color: 'sage' }, none))).toMatchObject({ kind: 'shock', staff: null, result: 'no-staff-color' })
+  })
+
+  it('AC-9501.3: 목록에 든 종류라도 아는 시행자 표시는 그 사람, 모르는 표시는 앞으로 bad-mark', () => {
+    expect(view(parse('5521 최시안 충격파 15분 (현) 4000타', { color: 'sage' }))).toMatchObject({ kind: 'shock', staff: 'hyun', staffBy: 'title', result: 'appt' })
+    const p = parse('5521 최시안 충격파 15분 (민)', { color: 'sage' })
+    expect(view(p)).toMatchObject({ kind: 'shock', staff: null, result: 'bad-mark' })
+    expect(p.type === 'fix' && p.fix.guess.bad).toBe('민')
   })
 })

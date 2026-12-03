@@ -13,6 +13,9 @@ import { ImportRows, type ImportRowsProps } from './ImportRows'
 
 afterEach(cleanup)
 
+// 시행자 안 보는 종류 없음 — 시행자 글 없는 앞으로의 충격파(evfut02)도 시행자를 고르는 노란 칸이다(gcal-nostaff). 표 시험은 이 설정으로 알아본다
+const ROW_CTX = { ...CTX, look: { ...CTX.look, noStaffKinds: [] } }
+
 // jsdom은 칸 높이를 재지 못한다(clientHeight 0 → 부품은 표 칸 560px로 셈한다). 자료 19줄을 모두 보려는 시험은 표 칸이 큰 화면을 흉내 낸다
 function tallView(px = 4000) {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -37,7 +40,7 @@ function rowOf(ev: GEvent, known = false): ImportRow {
     allDay: ev.allDay,
     day,
     past: day < TODAY,
-    parsed: parseGoogleEvent(ev, CTX),
+    parsed: parseGoogleEvent(ev, ROW_CTX),
     known,
     event: ev,
   }
@@ -52,7 +55,7 @@ function setup(over: Partial<ImportRowsProps> = {}) {
   const props: ImportRowsProps = {
     rows: ROWS,
     today: TODAY,
-    ctx: CTX,
+    ctx: ROW_CTX,
     picks,
     stateOf: (row) => importRowState(row, picks),
     onPick,
@@ -120,7 +123,7 @@ describe('AC-8530.1 표 머리·날짜 줄·상태·꼬리표', () => {
   it('AC-8530.1: 고쳐야 할 까닭은 제목 아래 작은 글(notes-calendar 글 그대로)이고 상태는 ! 고쳐야 함', () => {
     setup()
     const why = (key: string) => line(key).querySelector('[data-why]')?.textContent
-    expect(why('evfut02')).toBe('시행자 글이 없어요. 충격파는 그때그때 하는 사람이 달라 색으로는 몰라요')
+    expect(why('evfut02')).toBe('시행자 글이 없고, 이 색으로는 시행자 한 사람을 고를 수 없어요')
     expect(why('evfut04')).toBe('시행자 글이 없고, 색도 캘린더 기본 색이에요')
     expect(why('evfut06')).toBe("'민'은 시행자 표시에 없어요")
     expect(why('evfut07')).toBe("'체외'를 종류로 알아보지 못했어요 (고르면 '체외'는 메모로 남아요)")
@@ -175,7 +178,7 @@ describe('AC-8530.1 표 머리·날짜 줄·상태·꼬리표', () => {
     const both = selects('evfut13')
     expect(both.map((s) => s.closest('td')?.getAttribute('data-need'))).toEqual(['len', 'staff'])
     expect(line('evfut13').querySelector('[data-why]')?.textContent).toBe('구글 시간이 09:00–21:00 (12시간)이에요. 예약 칸은 4시간까지예요')
-    expect(cells('evfut13').slice(6, 9)).toEqual(['6402', '윤모의', '충격파'])
+    expect(cells('evfut13').slice(6, 9)).toEqual(['6402', '윤모의', '도수'])
   })
 
   it('AC-8530.1: 이미 웹앱에 있는 일정(짝 있음)은 알아봄이고 고르기가 없다', () => {

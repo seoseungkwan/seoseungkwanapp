@@ -30,9 +30,9 @@ const LINK: GcalLink = {
 
 const wire = (e: GEvent) => ({ ...e })
 
-function rig(events: GEvent[] = EVENTS, fail: GcalCallError | null = null) {
+function rig(events: GEvent[] = EVENTS, fail: GcalCallError | null = null, link: GcalLink = LINK) {
   const now = () => new Date(NOW_ISO)
-  const mem = createMemoryStore({ now, link: LINK, parts: { staff: STAFF, kinds: KINDS, people: PEOPLE } })
+  const mem = createMemoryStore({ now, link, parts: { staff: STAFF, kinds: KINDS, people: PEOPLE } })
   const calls: { action: string; body: Record<string, unknown> }[] = []
   let failNext = fail
   const call: GcalCaller = async (_link, action, body = {}) => {
@@ -88,8 +88,9 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
     await ready()
     expect(card('past')).toBe('지난 1년 6개 예약 6 · 하루 종일 0 한 번만 옮겨 와요 · 도착은 비트 PC가 채움')
     expect(card('future')).toBe('앞으로 13개 예약 9 · 하루 종일 4 가져온 뒤 양쪽으로 맞춰요')
-    expect(card('known')).toBe('알아봄 11개 그대로 가져와요 구글 색·설정으로 알아본 1개 포함')
-    expect(card('fix')).toBe('고쳐야 함 8개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
+    // 시행자 글 없는 앞으로의 충격파(evfut02)는 시행자 안 보는 종류라 알아봄(gcal-nostaff)
+    expect(card('known')).toBe('알아봄 12개 그대로 가져와요 구글 색·설정으로 알아본 1개 포함')
+    expect(card('fix')).toBe('고쳐야 함 7개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
     expect(card('skip')).toBe('가져오지 않음 0개 구글에만 남아요')
   })
 
@@ -98,12 +99,12 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
     await ready()
     const band = document.querySelector('[data-nostaff-band]')
     expect(parts(band?.querySelector('[data-band-text]'))).toBe(
-      "시행자 글이 없는 예약 · 지난 1년 3개(충격파 2개 등)는 시행자 없이 가져와요 — 고쳐야 할 것에 넣지 않아요. 앞으로의 예약 2개(충격파, 도수)는 아래 표에서 하나씩 시행자를 골라요. '시행자 글이 없는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파).",
+      "시행자 글이 없는 예약 · 지난 1년 3개(충격파 2개 등)는 시행자 없이 가져와요 — 고쳐야 할 것에 넣지 않아요. 앞으로의 예약 1개(도수)는 아래 표에서 하나씩 시행자를 골라요. '시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.",
     )
     fireEvent.click(within(band as HTMLElement).getByRole('button', { name: '고쳐야 할 것만 보기' }))
-    expect(screen.getByRole('button', { name: '고쳐야 할 것 8' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '고쳐야 할 것 7' }).getAttribute('aria-pressed')).toBe('true')
     const shown = [...document.querySelectorAll('tr[data-row]')].map((tr) => tr.getAttribute('data-row'))
-    expect(shown.sort()).toEqual(['evfut02', 'evfut04', 'evfut05', 'evfut06', 'evfut07', 'evfut08', 'evfut11', 'evfut13'])
+    expect(shown.sort()).toEqual(['evfut04', 'evfut05', 'evfut06', 'evfut07', 'evfut08', 'evfut11', 'evfut13'])
   })
 
   it("AC-8530.1: 거르기 넷(기본 '앞으로')과 '어디서 알아봤나' 안내", async () => {
@@ -113,7 +114,7 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
     expect(within(filters).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
       ['앞으로 13', 'true'],
       ['지난 1년 6', 'false'],
-      ['고쳐야 할 것 8', 'false'],
+      ['고쳐야 할 것 7', 'false'],
       ['하루 종일 4', 'false'],
     ])
     expect(parts(document.querySelector('[data-legend]'))).toBe('어디서 알아봤나 표시 없음 = 제목 글 구글 색 일정 색 설정 종류 글이 없는 예약 고름 여기서 고름')
@@ -132,7 +133,7 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
       "길이는 구글 일정의 시작·끝 시각으로 정해요(제목의 '50분' 같은 글은 보지 않아요). 시작은 5분 단위로 받아요(09:15처럼). 여러 날 하루 종일 일정은 날마다 따로 넣어요. 괄호 안 글은 메모로 넣어요. 취소 색(토마토) 일정은 '취소'로, 변경 색(흑연) 일정은 '변경' 표시를 붙여 가져와요.",
     )
     expect(bar()).toBe(
-      "가져오면 알아본 11개(지난 1년 + 앞으로)를 웹앱에 넣어요. 지난 1년은 한 번만 옮기고, 앞으로의 예약은 그때부터 2분마다 양쪽으로 맞춰요. 지난 예약의 도착은 비트 PC가 그날 비트 접수를 보고 최근 날부터 채워요. 고쳐야 할 8개는 가져오지 않고 예약 탭 '고쳐야 할 구글 예약'에 남겨요(나중에 골라도 돼요).",
+      "가져오면 알아본 12개(지난 1년 + 앞으로)를 웹앱에 넣어요. 지난 1년은 한 번만 옮기고, 앞으로의 예약은 그때부터 2분마다 양쪽으로 맞춰요. 지난 예약의 도착은 비트 PC가 그날 비트 접수를 보고 최근 날부터 채워요. 고쳐야 할 7개는 가져오지 않고 예약 탭 '고쳐야 할 구글 예약'에 남겨요(나중에 골라도 돼요).",
     )
     // '… 아래로 {n}개 더 있어요'는 시안 전용 글이라 없다(design.md 2절 표 14)
     expect(document.body.textContent).not.toContain('더 있어요')
@@ -157,7 +158,7 @@ describe('AC-8530.1 처음 가져오기 미리 보기 화면 글', () => {
   it('AC-8530.1: 데스크는 보기만 — 고르기·[가져오기]가 막힌다', async () => {
     setup({}, (n) => <RoleProvider desk>{n}</RoleProvider>)
     await ready()
-    expect([...line('evfut02')!.querySelectorAll('select')].every((s) => s.disabled)).toBe(true)
+    expect([...line('evfut04')!.querySelectorAll('select')].every((s) => s.disabled)).toBe(true)
     expect((screen.getByRole('button', { name: '가져오기' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
@@ -190,18 +191,18 @@ describe('AC-8530.3 노란 칸 고르기 · 가져오지 않기 · 되돌리기'
   it("AC-8530.3: 노란 칸을 고르면 '✓ 고름'이 되고 알아봄·고쳐야 함·아래 띠 숫자가 바뀐다", async () => {
     setup()
     await ready()
-    pick('evfut02', 0, 'staff:won')
-    expect(flat(line('evfut02')!.querySelector('td'))).toBe('✓ 고름')
-    expect(card('known')).toBe('알아봄 12개 그대로 가져와요 구글 색·설정으로 알아본 1개 포함')
-    expect(card('fix')).toBe('고쳐야 함 7개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
-    expect(bar()).toContain('가져오면 알아본 12개(지난 1년 + 앞으로)를 웹앱에 넣어요.')
-    expect(bar()).toContain('고쳐야 할 7개는 가져오지 않고')
+    pick('evfut04', 0, 'staff:won')
+    expect(flat(line('evfut04')!.querySelector('td'))).toBe('✓ 고름')
+    expect(card('known')).toBe('알아봄 13개 그대로 가져와요 구글 색·설정으로 알아본 1개 포함')
+    expect(card('fix')).toBe('고쳐야 함 6개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
+    expect(bar()).toContain('가져오면 알아본 13개(지난 1년 + 앞으로)를 웹앱에 넣어요.')
+    expect(bar()).toContain('고쳐야 할 6개는 가져오지 않고')
     // 고를 거리가 둘인 줄은 둘 다 골라야 고름
     pick('evfut13', 0, 'len:30')
     expect(flat(line('evfut13')!.querySelector('td'))).toBe('! 고쳐야 함')
     pick('evfut13', 1, 'staff:ho')
     expect(flat(line('evfut13')!.querySelector('td'))).toBe('✓ 고름')
-    expect(card('fix')).toBe('고쳐야 함 6개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
+    expect(card('fix')).toBe('고쳐야 함 5개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
   })
 
   it("AC-8530.3: '가져오지 않기'를 고르면 '구글에만 두고 웹앱은 건드리지 않아요'이고 아래 띠에 '가져오지 않기로 한 {n}개는 구글에만 둬요.'가 더해지며, 되돌리기가 된다", async () => {
@@ -211,7 +212,7 @@ describe('AC-8530.3 노란 칸 고르기 · 가져오지 않기 · 되돌리기'
     expect(flat(line('evfut05')!.querySelector('td'))).toBe('가져오지 않음')
     expect(flat(line('evfut05')!.querySelector('[data-skip]'))).toBe('구글에만 두고 웹앱은 건드리지 않아요')
     expect(card('skip')).toBe('가져오지 않음 1개 구글에만 남아요')
-    expect(card('fix')).toBe('고쳐야 함 7개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
+    expect(card('fix')).toBe('고쳐야 함 6개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
     expect(bar().endsWith("(나중에 골라도 돼요). 가져오지 않기로 한 1개는 구글에만 둬요.")).toBe(true)
     // 되돌리기: '고르기'로 돌리면 다시 고쳐야 함
     pick('evfut05', 0, '')
@@ -219,21 +220,21 @@ describe('AC-8530.3 노란 칸 고르기 · 가져오지 않기 · 되돌리기'
     expect(card('skip')).toBe('가져오지 않음 0개 구글에만 남아요')
     expect(bar()).not.toContain('가져오지 않기로 한')
     // 고른 값도 '고르기'로 되돌린다
-    pick('evfut02', 0, 'staff:won')
-    pick('evfut02', 0, '')
-    expect(flat(line('evfut02')!.querySelector('td'))).toBe('! 고쳐야 함')
-    expect(card('fix')).toBe('고쳐야 함 8개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
+    pick('evfut04', 0, 'staff:won')
+    pick('evfut04', 0, '')
+    expect(flat(line('evfut04')!.querySelector('td'))).toBe('! 고쳐야 함')
+    expect(card('fix')).toBe('고쳐야 함 7개 노란 칸에서 골라요 안 골라도 가져오기는 돼요')
   })
 
   it('AC-8530.3: 고쳐야 할 것만 보기에서 고른 줄도 그 자리에 남는다(거르기 숫자는 처음 숫자 그대로)', async () => {
     setup()
     await ready()
-    fireEvent.click(screen.getByRole('button', { name: '고쳐야 할 것 8' }))
-    pick('evfut02', 0, 'staff:hyun')
+    fireEvent.click(screen.getByRole('button', { name: '고쳐야 할 것 7' }))
+    pick('evfut04', 0, 'staff:hyun')
     pick('evfut05', 0, 'skip')
-    expect(line('evfut02')).not.toBeNull()
+    expect(line('evfut04')).not.toBeNull()
     expect(line('evfut05')).not.toBeNull()
-    expect(screen.getByRole('button', { name: '고쳐야 할 것 8' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '고쳐야 할 것 7' }).getAttribute('aria-pressed')).toBe('true')
   })
 })
 
@@ -241,21 +242,23 @@ describe('AC-8530.4 [가져오기]', () => {
   it('AC-8530.4: 누르면 고른 것과 함께 가져오고 알림이 notes-calendar 글 그대로다', async () => {
     const { mem, onDone } = setup()
     await ready()
-    pick('evfut02', 0, 'staff:won')
+    pick('evfut04', 0, 'staff:won')
     pick('evfut05', 0, 'skip')
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '가져오기' }))
     })
-    const text = '가져왔어요. 12개를 넣었어요 · 고쳐야 할 6개는 예약 탭에 남겼어요. 이제 2분마다 맞추고, 지난 예약 도착은 비트 PC가 채워요.'
+    const text = '가져왔어요. 13개를 넣었어요 · 고쳐야 할 5개는 예약 탭에 남겼어요. 이제 2분마다 맞추고, 지난 예약 도착은 비트 PC가 채워요.'
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(text))
     // 적기는 lib/gcal/importRead applyImport — 고른 시행자로 넣고, 가져오지 않기는 넣지 않는다
-    const shock = mem.db.appts.find((a) => a.gEventId === 'evfut02')
-    expect(shock).toMatchObject({ staffId: 'won', staffName: '박지원', staffMark: '원', gFrom: 'import' })
+    const picked = mem.db.appts.find((a) => a.gEventId === 'evfut04')
+    expect(picked).toMatchObject({ staffId: 'won', staffName: '박지원', staffMark: '원', gFrom: 'import' })
+    // 시행자 글 없는 앞으로의 충격파는 시행자 없이 넣는다(gcal-nostaff)
+    expect(mem.db.appts.find((a) => a.gEventId === 'evfut02')).toMatchObject({ kindId: 'shock', staffId: null, gFrom: 'import' })
     expect(mem.db.appts.some((a) => a.gEventId === 'evfut05')).toBe(false)
-    expect(mem.db.fixes.map((f) => f.gEventId).sort()).toEqual(['evfut04', 'evfut06', 'evfut07', 'evfut08', 'evfut11', 'evfut13'])
+    expect(mem.db.fixes.map((f) => f.gEventId).sort()).toEqual(['evfut06', 'evfut07', 'evfut08', 'evfut11', 'evfut13'])
     expect(mem.db.link.linkedOn).toBe('2026-11-23')
     expect(onDone).toHaveBeenCalledTimes(1)
-    expect(onDone.mock.calls[0]![0]).toMatchObject({ notice: text, result: { ok: true, fixes: 6, skipped: 1 } })
+    expect(onDone.mock.calls[0]![0]).toMatchObject({ notice: text, result: { ok: true, fixes: 5, skipped: 1 } })
     // 한 번 가져온 뒤에는 다시 누를 수 없다
     expect((screen.getByRole('button', { name: '가져오기' }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -297,5 +300,28 @@ describe('AC-8530.4 [가져오기]', () => {
     await ready()
     expect(card('future')).toBe('앞으로 4,200개 예약 4,200 · 하루 종일 0 가져온 뒤 양쪽으로 맞춰요')
     expect(document.querySelectorAll('tr[data-row]').length).toBeLessThan(40)
+  })
+})
+
+// gcal-nostaff REQ-9503: 종류 안내 줄(파란 띠 둘째 줄)은 명세 AC-9503.3 글자 그대로. {이름들}은 정한 종류 차례대로 쉼표로 잇고, 없으면 '없음'
+describe('AC-9503.3 파란 띠 종류 안내 줄', () => {
+  const kindsLine = () => flat(document.querySelectorAll('[data-nostaff-band] [data-band-text] > p')[1])
+
+  it("AC-9503.3: 정한 종류가 있으면 '시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.", async () => {
+    setup()
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
+  })
+
+  it('AC-9503.3: 여러 종류는 정한 차례대로 쉼표로 잇는다', async () => {
+    setup({}, (n) => n, rig(EVENTS, null, { ...LINK, look: { ...LOOK, noStaffKinds: ['shock', 'inj'] } }))
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 충격파, 주사). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
+  })
+
+  it("AC-9503.3: 정한 종류가 없으면 {이름들} = '없음'", async () => {
+    setup({}, (n) => n, rig(EVENTS, null, { ...LINK, look: { ...LOOK, noStaffKinds: [] } }))
+    await ready()
+    expect(kindsLine()).toBe("'시행자 안 보는 종류'는 ② 시행자·종류에서 정해요(지금: 없음). 이 종류는 앞으로의 예약도 시행자 없이 가져와요.")
   })
 })

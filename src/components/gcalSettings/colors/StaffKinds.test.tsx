@@ -13,7 +13,7 @@ import { StaffKinds, type StaffKindsDeps, type StaffKindsLink } from './StaffKin
 
 // 설정 › 구글 캘린더 › 시행자·종류 (spec google-link REQ-8529 AC-8529.1·AC-8529.2, REQ-8521 AC-8521.4 · design.md 2절 표 9 · 시안 calendar.html ?s=colors).
 // 글은 notes-calendar `colors` 그대로 적어 견준다(labels.ts 상수가 아니라). 시안 설정: (호) 정호연 라벤더 · (원) 박지원 바나나 · (현) 이수현 플라밍고 · (장) 원장님 블루베리,
-// 충격파 세이지 고정, 도수·자보도수·주사·진료는 시행자 색 따름, 휴무 줄 포도, 취소 토마토, 변경 흑연, 시행자 글이 없는 종류 = 충격파. 데스크 김예시·정예시는 예약에 안 보임.
+// 충격파 세이지 고정, 도수·자보도수·주사·진료는 시행자 색 따름, 휴무 줄 포도, 취소 토마토, 변경 흑연, 시행자 안 보는 종류 = 충격파(gcal-nostaff에서 이름을 바꿈). 데스크 김예시·정예시는 예약에 안 보임.
 // 저장: 시행자 → 병원 정보(saveProfile) · 종류 → 예약 설정(saveKinds) · 취소·변경 색·글 없을 때·제목 꼴 → 구글 연결(saveLook) →
 // 이은 병원이면 colorChangeTargets가 고른 예약(구글에 아직 보낼 것이 없는 것만)에 g_wait='color'(markColor) → pushWaiting(TASK-12, AC-8526.6)
 
@@ -229,7 +229,7 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
     expect(within(screen.getByRole('group', { name: '구글 색 고르기' })).getAllByRole('button')).toHaveLength(11)
   })
 
-  it("AC-8529.1: '구글 제목에 글이 없을 때' — 종류 글·시행자 글·시행자 글이 없는 종류·휴무 줄·그 밖의 하루 종일", () => {
+  it("AC-8529.1: '구글 제목에 글이 없을 때' — 종류 글·시행자 글·시행자 안 보는 종류·휴무 줄·그 밖의 하루 종일", () => {
     draw()
     const box = card('구글 제목에 글이 없을 때')
     expect(within(box).getByText('종류 글이 없는 예약')).toBeTruthy()
@@ -242,13 +242,11 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
     expect(within(box).getByText('시행자 글이 없는 예약')).toBeTruthy()
     expect(within(box).getByText('예: 8456 윤모의 도수 30분')).toBeTruthy()
     expect((within(box).getByRole('checkbox', { name: '일정 색이 한 사람의 시행자 색이면 그 사람으로 봐요' }) as HTMLInputElement).checked).toBe(true)
-    expect(
-      within(box).getByText("색으로도 모르면 지난 1년 예약은 시행자 없이 가져오고, 앞으로의 예약은 '고쳐야 할 구글 예약'으로 남아요. 예: 분홍(플라밍고) 6230 정샘플 → (현) 이수현."),
-    ).toBeTruthy()
+    // 설명 글은 gcal-nostaff AC-9503.2 시험이 견준다
 
-    expect(within(box).getByText('시행자 글이 없는 종류')).toBeTruthy()
+    expect(within(box).getByText('시행자 안 보는 종류')).toBeTruthy()
     expect(within(box).getByText('예: 5521 최시안 (4000타)')).toBeTruthy()
-    const pills = within(box).getByRole('group', { name: '시행자 글이 없는 종류' })
+    const pills = within(box).getByRole('group', { name: '시행자 안 보는 종류' })
     expect(within(pills).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
       ['도수', 'false'],
       ['자보도수', 'false'],
@@ -256,11 +254,7 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
       ['주사', 'false'],
       ['진료', 'false'],
     ])
-    expect(
-      within(box).getByText(
-        '구글 제목에 시행자 글을 안 적는 게 보통인 종류예요. 일정 색으로 시행자를 짐작하지 않아요(색이 종류 색이라서). 지난 1년 예약은 시행자 없이 가져오고, 앞으로의 예약(처음 가져오기·새로 들어온 것)은 하나씩 시행자를 골라요.',
-      ),
-    ).toBeTruthy()
+    // 설명 글은 gcal-nostaff AC-9503.1 시험이 견준다
 
     expect(within(box).getByText('하루 종일 휴무 줄')).toBeTruthy()
     expect(within(box).getByText("지금 구글 보라 'off' 줄")).toBeTruthy()
@@ -346,6 +340,42 @@ describe('AC-8529.1: 시행자·종류 화면 글 — notes-calendar colors 그�
   })
 })
 
+// gcal-nostaff REQ-9503: '시행자 글이 없는 종류' → '시행자 안 보는 종류'(지난·앞으로 모두 시행자 없이 그냥 넣음). 글은 명세 AC 글자 그대로
+describe("AC-9503.1·AC-9503.2: '구글 제목에 글이 없을 때' 글 — 시행자 안 보는 종류", () => {
+  it("AC-9503.1: 종류 고르기 줄 이름·고르기 묶음 이름은 '시행자 안 보는 종류'이고 그 아래 설명이 명세 글 그대로, 예 글·누름 단추는 그대로", () => {
+    draw()
+    const box = card('구글 제목에 글이 없을 때')
+    expect(within(box).queryByText('시행자 글이 없는 종류')).toBeNull()
+    const row = within(box).getByText('시행자 안 보는 종류').parentElement as HTMLElement
+    expect(within(row).getByText('예: 5521 최시안 (4000타)')).toBeTruthy()
+    const pills = within(row).getByRole('group', { name: '시행자 안 보는 종류' })
+    expect(within(pills).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['도수', 'false'],
+      ['자보도수', 'false'],
+      ['충격파', 'true'],
+      ['주사', 'false'],
+      ['진료', 'false'],
+    ])
+    expect(
+      within(row).getByText(
+        '고른 종류는 구글 제목에 시행자 글이 없으면 시행자 없이 그냥 넣어요(지난 예약·앞으로의 예약 모두). 일정 색으로 시행자를 짐작하지 않아요(색이 종류 색이라서). 고르지 않은 종류는 시행자를 봐요.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it("AC-9503.2: '시행자 글이 없는 예약' 줄 설명 — 앞으로의 예약은 고쳐야 할 것, '시행자 안 보는 종류'는 그냥 넣음", () => {
+    draw()
+    const box = card('구글 제목에 글이 없을 때')
+    const row = within(box).getByText('시행자 글이 없는 예약').parentElement as HTMLElement
+    expect(within(row).getByText('예: 8456 윤모의 도수 30분')).toBeTruthy()
+    expect(
+      within(row).getByText(
+        "색으로도 모르면 지난 1년 예약은 시행자 없이 가져오고, 앞으로의 예약은 '고쳐야 할 구글 예약'으로 남아요('시행자 안 보는 종류'는 그냥 넣어요). 예: 분홍(플라밍고) 6230 정샘플 → (현) 이수현.",
+      ),
+    ).toBeTruthy()
+  })
+})
+
 describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () => {
   it('AC-8529.1: 시행자 색 단추 → 색판(11색)에서 고르면 단추·줄 끝 글·구글 모양·미리 보기가 바뀌고 색판이 닫힌다', () => {
     draw()
@@ -402,7 +432,7 @@ describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () =
     expect(within(preview()).getByText('↑ 날짜·시간을 옮긴 예약 (귤)')).toBeTruthy()
   })
 
-  it('AC-8529.1: 종류 ▲▼·지우기·더하기(하나는 남긴다), 시행자 글이 없는 종류 누름 단추', () => {
+  it('AC-8529.1: 종류 ▲▼·지우기·더하기(하나는 남긴다), 시행자 안 보는 종류 누름 단추', () => {
     draw()
     expect((screen.getByRole('button', { name: '1번째 종류 위로' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: '5번째 종류 아래로' }) as HTMLButtonElement).disabled).toBe(true)
@@ -413,7 +443,7 @@ describe('AC-8529.1: 고치기 — 색판·미리 보기가 따라 바뀜', () =
     fireEvent.click(screen.getByRole('button', { name: '종류 더하기' }))
     expect(kindNames()).toEqual(['도수', '충격파', '자보도수', '주사', ''])
     expect(colorButton('종류 구글 색').textContent).toBe('시행자 색 따름▼')
-    const pills = screen.getByRole('group', { name: '시행자 글이 없는 종류' })
+    const pills = screen.getByRole('group', { name: '시행자 안 보는 종류' })
     fireEvent.click(within(pills).getByRole('button', { name: '주사' }))
     expect(within(pills).getByRole('button', { name: '주사' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(within(pills).getByRole('button', { name: '충격파' }))
@@ -479,7 +509,7 @@ describe('AC-8529.2: 저장', () => {
     pick('취소 색', '바질')
     fireEvent.change(screen.getByRole('combobox', { name: '종류 글이 없는 예약' }), { target: { value: 'fix' } })
     fireEvent.click(screen.getByRole('checkbox', { name: '일정 색이 한 사람의 시행자 색이면 그 사람으로 봐요' }))
-    fireEvent.click(within(screen.getByRole('group', { name: '시행자 글이 없는 종류' })).getByRole('button', { name: '주사' }))
+    fireEvent.click(within(screen.getByRole('group', { name: '시행자 안 보는 종류' })).getByRole('button', { name: '주사' }))
     type(screen.getByRole('textbox', { name: '휴무 줄 끝 글' }), '휴무')
     fireEvent.click(screen.getByRole('checkbox', { name: '길이를 넣어요 (30분)' }))
     fireEvent.click(screen.getByRole('button', { name: '저장하고 가져오기 미리 보기 →' }))
@@ -535,10 +565,10 @@ describe('AC-8529.2: 저장', () => {
     expect(deps.saveLook).not.toHaveBeenCalled()
   })
 
-  it('AC-8529.2: 새 종류의 알아볼 글이 비면 자기 이름 하나, 지운 종류는 시행자 글이 없는 종류·종류 글이 없는 예약에서도 빠진다', async () => {
+  it('AC-8529.2: 새 종류의 알아볼 글이 비면 자기 이름 하나, 지운 종류는 시행자 안 보는 종류·종류 글이 없는 예약에서도 빠진다', async () => {
     const { deps, calls } = draw()
     fireEvent.click(screen.getAllByRole('button', { name: '지우기' })[0]!) // 도수(= 종류 글이 없는 예약의 종류)
-    fireEvent.click(screen.getAllByRole('button', { name: '지우기' })[1]!) // 충격파(= 시행자 글이 없는 종류)
+    fireEvent.click(screen.getAllByRole('button', { name: '지우기' })[1]!) // 충격파(= 시행자 안 보는 종류)
     expect((screen.getByRole('combobox', { name: '종류 글이 없는 예약' }) as HTMLSelectElement).value).toBe('jabo')
     fireEvent.click(screen.getByRole('button', { name: '종류 더하기' }))
     type(screen.getAllByRole('textbox', { name: '종류 이름' })[3]!, ' 체외충격 ')
