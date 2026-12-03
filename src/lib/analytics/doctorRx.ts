@@ -49,8 +49,8 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const round3 = (n: number) => Math.round(n * 1000 + EPSILON) / 1000
 
 // 환자 한 명의 하루(접수 줄 또는 진료 줄이 있는 날). doc = 그날 접수 줄의 null 아닌 가장 작은 진료의 코드(AC-9901.1),
-// codes = 그날 처방 코드(대문자), groups = 묶음마다 맞았나(불러온 차례, 같은 열쇠는 앞 것만)
-type Seen = { p: number; d: string; doc: string | null; codes: Set<string>; groups: boolean[] }
+// codes = 그날 처방 코드(대문자), groups = 묶음마다 맞았나(불러온 차례, 같은 열쇠는 앞 것만). 주차별 주사(inj-week)도 함께 쓴다
+export type Seen ={ p: number; d: string; doc: string | null; codes: Set<string>; groups: boolean[] }
 // 기간 안 하루 + 원장님 차례 번호
 type Counted = Seen & { i: number }
 
@@ -104,7 +104,7 @@ function lineTest(line: DoctorLine): (codes: ReadonlySet<string>) => boolean {
 }
 
 // 접수 줄·진료 줄 → 환자·날마다 하루(p = -1은 쓰지 않는다)
-function seenDays(input: DoctorRxInput, defs: readonly RxGroupDef[]): Map<string, Seen> {
+export function seenDays(input: Pick<DoctorRxInput, 'visits' | 'rows'>, defs: readonly RxGroupDef[]): Map<string, Seen> {
   const seen = new Map<string, Seen>()
   const dayOf = (p: number, d: string) => {
     const key = dayKey(p, d)
