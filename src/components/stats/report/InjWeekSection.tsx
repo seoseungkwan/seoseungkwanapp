@@ -7,12 +7,13 @@ import { groupKey, rowKey } from '@/components/stats/treatmentView'
 import { errorCodeOf } from '@/components/stats/useStatsWorker'
 import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
+import { errorInfo } from '@/lib/errors'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekPage, InjWeekSavedView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
-import { defaultInjGroup, savedAsk } from './injWeekSaved'
+import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
 import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
 
 // 주차별 주사치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판).
@@ -27,6 +28,9 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } f
 // 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1): saved가 있으면 묻기 = savedAsk(읽은 저장본)이고 Worker 묻기·loads·loadedOn·groups는 쓰지 않는다.
 // 달은 저장된 달만, 주사 묶음은 고른 달 저장본의 묶음 이름 하나(누를 수 없음), 고르기 줄 끝 안내 한 줄은 저장 시각 글, 종이 머리는 '… 저장'이다.
 // 묶음 없음·기간 밖 상자와 [묶음 고치기]는 없다. 저장본이 없으면 고르기 줄 없이 상자, 읽기 실패면 고르기 줄 없이 오류 카드다
+// 관리자 보는 의원 '주사 묶음' 고르기(spec inj-group REQ-8304, design.md §3, 시안 docs/mockups/inj-group 시안 1): saved.who 'admin'이고 saved.pick이 있을 때만
+// 칸을 누를 수 있다(목록 = id 있고 처방 든 묶음, 값 = injGroupChoice). 바꾸면 잠시 잠그고 pick.choose(id) — 거짓이면 앞 값 + 실패 줄. 종이·달·인쇄는 저장본 그대로이고,
+// 값 묶음 열쇠가 고른 달 저장본 grp와 다르면(저장본이 없으면 고른 묶음이 있으면) 안내 한 줄 다음에 '다음 저장부터' 줄이다. 저장본이 없어도 칸 하나만 있는 고르기 줄을 그린다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -51,6 +55,11 @@ const SAVED_DESC: Readonly<Record<Who, string>> = {
   clinic: `${LEAD}비트 PC가 저장한 달만 고를 수 있어요.`,
 }
 const SAVED_GROUP = '저장할 때 쓴 묶음이에요'
+// 관리자 보는 의원 묶음 고르기(inj-group AC-8304.1~8304.3)
+const PICK_TITLE = '고르면 다음 저장부터 그 묶음으로 세어요'
+const pendingText = (name: string) => `다음 저장부터 '${name}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`
+const PICK_FAILED_CODE = 'E-INJ-GROUP-SAVE-FAILED'
+const PICK_FAILED = `${errorInfo(PICK_FAILED_CODE).what}. ${errorInfo(PICK_FAILED_CODE).fix}. 오류 번호 ${PICK_FAILED_CODE}`
 const EMPTY_TITLE = '아직 저장된 주사치료 현황이 없어요'
 const EMPTY_TEXT: Readonly<Record<Who, string>> = {
   admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
@@ -83,6 +92,9 @@ const MONTH_BUTTON = `h-8 w-8 cursor-pointer text-st-ink-2 hover:bg-canvas aria-
 const MONTH_NAME = 'border-x border-line-strong px-3 leading-8 font-semibold text-st-ink'
 const SELECT = `h-8 min-w-32 cursor-pointer rounded-control border border-line-strong bg-surface px-1.5 text-small text-ink transition hover:border-muted disabled:cursor-default disabled:text-st-muted ${ds.focusRing}`
 const RANGE = 'text-caption text-st-muted'
+// 고르기 줄 끝 한 줄(시안 .pending): 줄 폭 전체
+const PENDING = 'basis-full text-caption text-accent-strong'
+const PICK_FAIL = 'basis-full text-caption text-negative'
 // 상자 둘(시안 .box): 테두리 + 옅은 바탕. 안에 상자가 없다
 const BOX = 'mt-4 rounded-control border border-line-strong bg-st-canvas px-5 py-4'
 const BOX_TITLE = 'text-st-15 leading-6 font-semibold text-st-ink'
@@ -151,6 +163,9 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [note, setNote] = useState('')
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
+  // 묶음 고르기(AC-8304.2): 고르는 중인 묶음 id · 마지막 고르기 실패
+  const [choosing, setChoosing] = useState<string | null>(null)
+  const [pickFailed, setPickFailed] = useState(false)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
   const answered = useRef<string | null>(null)
   const papersBox = useRef<HTMLDivElement>(null)
@@ -205,6 +220,61 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   }, [asking, version, key, monthsKey, groupName])
 
   const desc = saved === undefined ? DESC : SAVED_DESC[saved.who]
+  // 고른 달 저장본(안내 한 줄·묶음 이름·다음 저장 줄)
+  const pickedRow = rows?.find((row) => row.month === month) ?? null
+  // 관리자 보는 의원 묶음 고르기(AC-8304.1): 목록 = id 있고 처방 든 묶음, 값 = 보이는 고른 묶음(고르는 중이면 방금 고른 id)의 저장 묶음
+  const pick = saved?.who === 'admin' ? saved.pick : undefined
+  const pickChoices = (pick?.groups ?? []).filter((group): group is StatsRxGroup & { id: string } => group.id !== null && group.codes.length > 0)
+  const shownChosen = choosing ?? pick?.chosen ?? null
+  const pickValue = injGroupChoice(pickChoices, shownChosen)
+  // 다음 저장 줄(AC-8304.3·8304.4): 저장본이 있으면 값 묶음 열쇠 ≠ 고른 달 grp, 없으면 고른 묶음이 있을 때
+  const pendingName =
+    pick === undefined || pickValue === null
+      ? null
+      : rows !== null && rows.length > 0
+        ? pickedRow !== null && groupKey(pickValue.codes, pickValue) !== pickedRow.grp
+          ? pickValue.name
+          : null
+        : shownChosen !== null
+          ? pickValue.name
+          : null
+  const choose = (id: string) => {
+    if (pick === undefined || choosing !== null) return
+    setChoosing(id)
+    setPickFailed(false)
+    void pick
+      .choose(id)
+      .catch(() => false)
+      .then((ok) => {
+        setChoosing(null)
+        setPickFailed(!ok)
+      })
+  }
+  const pickSelect =
+    pickValue === null ? (
+      <select disabled className={SELECT}>
+        <option>{NO_GROUPS}</option>
+      </select>
+    ) : (
+      <select value={pickValue.id ?? ''} title={PICK_TITLE} disabled={choosing !== null} onChange={(e) => choose(e.target.value)} className={SELECT}>
+        {pickChoices.map((group) => (
+          <option key={group.id} value={group.id}>
+            {group.name}
+          </option>
+        ))}
+      </select>
+    )
+  const pickLines = (
+    <>
+      {pendingName !== null && <span className={PENDING}>{pendingText(pendingName)}</span>}
+      {pick !== undefined && pickFailed && (
+        <span role="status" className={PICK_FAIL}>
+          {PICK_FAILED}
+        </span>
+      )}
+    </>
+  )
+
   // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드
   if (saved !== undefined && state?.kind === 'failed') {
     return (
@@ -216,11 +286,20 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
       </Section>
     )
   }
-  // 저장본 없음(AC-8205.6): 고르기 줄 없이 상자
+  // 저장본 없음(AC-8205.6): 고르기 줄 없이 상자. 관리자 묶음 고르기가 있으면 '주사 묶음' 칸 하나뿐인 고르기 줄 + 상자(AC-8304.4)
   if (saved !== undefined && rows !== null && rows.length === 0) {
     return (
       <Section title={TITLE}>
         <p className="mt-1 text-small text-st-muted">{desc}</p>
+        {pick !== undefined && (
+          <div className={TOOLS}>
+            <label className={TOOL}>
+              주사 묶음
+              {pickSelect}
+            </label>
+            {pickLines}
+          </div>
+        )}
         <div className={BOX}>
           <h4 className={BOX_TITLE}>{EMPTY_TITLE}</h4>
           <p className={BOX_TEXT}>{EMPTY_TEXT[saved.who]}</p>
@@ -241,8 +320,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const prev = month === null || info === null ? null : ([...info.available].reverse().find((m) => m < month) ?? null)
   const next = month === null || info === null ? null : (info.available.find((m) => m > month) ?? null)
   const ctx: InjPaperContext = { hospitalName, groupName: shown?.kind === 'ready' ? shown.groupName : groupName, loadedOn, note }
-  // 고른 달 저장본(안내 한 줄·묶음 이름) · 장마다 그 달 저장본의 묶음 이름·저장 시각(AC-8205.5)
-  const pickedRow = rows?.find((row) => row.month === month) ?? null
+  // 장마다 그 달 저장본의 묶음 이름·저장 시각(AC-8205.5)
   const ctxOf = (page: InjWeekPage): InjPaperContext => {
     const row = rows?.find((r) => r.month === page.month.month)
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
@@ -278,7 +356,9 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
         )}
         <label className={TOOL}>
           주사 묶음
-          {saved !== undefined ? (
+          {pick !== undefined ? (
+            pickSelect
+          ) : saved !== undefined ? (
             <select disabled title={SAVED_GROUP} className={SELECT}>
               <option>{pickedRow?.group ?? ''}</option>
             </select>
@@ -326,6 +406,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
           ? rows !== null &&
             pickedRow !== null && <span className={RANGE}>{savedNote(saved.who, savedClock(pickedRow.savedAt), savedMonths(rows.map((row) => row.month)))}</span>
           : info !== null && <span className={RANGE}>{`고를 수 있는 달: 비트로 불러온 기간(${dotted(info.range.from)} ~ ${dotted(info.range.to)}) 안`}</span>}
+        {pickLines}
       </div>
       {noGroup ? (
         <div className={BOX}>

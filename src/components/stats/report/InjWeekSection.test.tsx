@@ -6,11 +6,12 @@ import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekPick, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjWeekSection } from './InjWeekSection'
 
 // 주차별 주사치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404 · AC-8405.5, design.md §6, 시안 docs/mockups/inj-week 3판).
+// 저장본 카드(spec inj-save REQ-8205)와 관리자 보는 의원 '주사 묶음' 고르기(spec inj-group REQ-8304, 시안 docs/mockups/inj-group 시안 1).
 // 종이 안 글자·모양은 InjWeekPaper 시험이 본다. 여기서는 카드 · 고르기 줄 · 종이 장수 · 종이 아래 글 · 상자 · 인쇄 · 다시 묻기만 본다.
 // 이름·숫자는 모두 시험 안에서 지은 가짜다
 
@@ -451,9 +452,11 @@ describe('REQ-8205: 저장본 카드', () => {
   const ADMIN_EMPTY = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
   const CLINIC_EMPTY = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
 
-  // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO)
-  const savedRow = (month: string, savedAt: string, { to, group = '주사' }: { to?: string; group?: string } = {}): InjWeekSaved => ({
+  // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO), grp = 저장할 때 쓴 묶음 열쇠(기본은 지금 묶음 누구와도 다른 옛 열쇠)
+  const OLD_KEY = 't0123456789abcdef'
+  const savedRow = (month: string, savedAt: string, { to, group = '주사', grp = OLD_KEY }: { to?: string; group?: string; grp?: string } = {}): InjWeekSaved => ({
     month,
+    grp,
     group,
     savedAt,
     page: { month: fakeMonth(month, to), previous: null, ...MORE },
@@ -461,7 +464,7 @@ describe('REQ-8205: 저장본 카드', () => {
   // 9월·10월은 말일까지, 11월은 14일까지 저장(기본 달 = 말일까지 저장한 가장 새 달 = 10월)
   const SEP = savedRow('2026-09', '2026-10-01T00:10:00+00:00')
   const OCT = savedRow('2026-10', '2026-11-14T22:52:07.123+00:00')
-  const NOV = savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14', group: '관절 주사' })
+  const NOV = savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14', group: '관절 주사', grp: groupKey(JUSA.codes, JUSA) })
   const ROWS = [SEP, OCT, NOV]
   const view = (rows: InjWeekSaved[], who: InjWeekSavedView['who'] = 'admin'): InjWeekSavedView => ({ who, state: { kind: 'ready', rows } })
   // Worker 묻기는 다른 달을 답한다 — 저장본 카드가 이것을 쓰면 시험이 깨진다
@@ -635,5 +638,179 @@ describe('REQ-8205: 저장본 카드', () => {
     expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
     expect(papers()).toHaveLength(0)
     expect(props.ask).not.toHaveBeenCalled()
+  })
+  describe('REQ-8304: 관리자 보는 의원 카드의 주사 묶음 고르기', () => {
+    const PICK_TITLE = '고르면 다음 저장부터 그 묶음으로 세어요'
+    const FAILED_LINE = '저장할 주사 묶음을 바꾸지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요. 오류 번호 E-INJ-GROUP-SAVE-FAILED'
+    const ADMIN_NOTE_OCT = '그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월'
+    const pendingLine = (name: string) => `다음 저장부터 '${name}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`
+    // 목록에서 빠지는 묶음: 아직 저장 안 함(id 없음) · 처방이 빔
+    const UNSAVED: StatsRxGroup = { id: null, name: '새 주사', codes: ['X100'], sortOrder: 3 }
+    const EMPTY = group('빈 주사', [], 4)
+    const pickOf = (over: Partial<InjWeekPick> = {}): InjWeekPick => ({ groups: [...GROUPS, UNSAVED, EMPTY], chosen: null, choose: vi.fn(async () => true), ...over })
+    const viewPick = (rows: InjWeekSaved[], pick: InjWeekPick, who: InjWeekSavedView['who'] = 'admin'): InjWeekSavedView => ({ who, state: { kind: 'ready', rows }, pick })
+    const optionNames = () => [...groupSelect().options].map((o) => o.textContent)
+    const valueName = () => groupSelect().selectedOptions[0]?.textContent
+    const pending = () => within(part()).queryByText(/^다음 저장부터 '/)
+    const failedLine = () => within(part()).queryByRole('status')
+    const atOctober = async () => {
+      await shown()
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+      await waitFor(() => expect(papers()).toHaveLength(2))
+    }
+    // 결과를 시험이 정하는 choose
+    function deferredChoose() {
+      let settle: (ok: boolean) => void = () => undefined
+      const choose = vi.fn<InjWeekPick['choose']>(() => new Promise<boolean>((resolve) => (settle = resolve)))
+      return { choose, settle: (ok: boolean) => settle(ok) }
+    }
+
+    it("AC-8304.1: 칸은 누를 수 있고 title은 '고르면 다음 저장부터 그 묶음으로 세어요', 목록은 id 있고 처방 든 묶음(묶음 차례)이며 고른 묶음이 없으면 값은 기본 규칙 묶음이다", async () => {
+      drawSaved(viewPick(ROWS, pickOf()))
+      await atOctober()
+      expect(groupSelect().disabled).toBe(false)
+      expect(groupSelect().getAttribute('title')).toBe(PICK_TITLE)
+      expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
+      expect(valueName()).toBe('관절 주사')
+    })
+
+    it('AC-8304.1: 고른 묶음 id가 목록에 있으면 그 묶음이 값이고, 목록에 없으면(지워짐·저장 안 함·처방 빔) 기본 규칙 묶음이다', async () => {
+      const { rerender } = drawSaved(viewPick(ROWS, pickOf({ chosen: BLOCK.id })))
+      await atOctober()
+      expect(valueName()).toBe('신경차단')
+      for (const chosen of ['g-지운 묶음', EMPTY.id]) {
+        rerender({ saved: viewPick(ROWS, pickOf({ chosen })) })
+        await waitFor(() => expect(valueName()).toBe('관절 주사'))
+      }
+    })
+
+    it('AC-8304.1: 목록이 비면 누를 수 없는 묶음 없음 하나이고 다음 저장 줄이 없으며 종이는 그대로다', async () => {
+      drawSaved(viewPick(ROWS, pickOf({ groups: [UNSAVED, EMPTY], chosen: EMPTY.id })))
+      await atOctober()
+      expect(groupSelect().disabled).toBe(true)
+      expect(optionNames()).toEqual(['묶음 없음'])
+      expect(pending()).toBeNull()
+      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+    })
+
+    it('AC-8304.1: 그 병원 화면(pick이 와도)은 잠긴 저장 묶음 칸이고, 읽기 실패 카드에는 칸이 없다', async () => {
+      drawSaved(viewPick(ROWS, pickOf(), 'clinic'))
+      await atOctober()
+      expect(groupSelect().disabled).toBe(true)
+      expect(groupSelect().getAttribute('title')).toBe('저장할 때 쓴 묶음이에요')
+      expect(optionNames()).toEqual(['주사'])
+      expect(pending()).toBeNull()
+      cleanup()
+      drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, pick: pickOf() })
+      await shown()
+      expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-STATS-READ-FAILED')
+      expect(within(part()).queryByRole('combobox')).toBeNull()
+    })
+
+    it('AC-8304.2: 다른 묶음을 고르면 칸을 잠시 잠그고 choose(id)를 부르며, 참이면 그 묶음이 값이고 종이·달·인쇄는 그대로다', async () => {
+      const { choose, settle } = deferredChoose()
+      const pick = pickOf({ choose })
+      const { rerender } = drawSaved(viewPick(ROWS, pick))
+      await atOctober()
+      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
+      expect(choose).toHaveBeenCalledTimes(1)
+      expect(choose).toHaveBeenCalledWith(BLOCK.id)
+      await waitFor(() => expect(groupSelect().disabled).toBe(true))
+      expect(valueName()).toBe('신경차단')
+      // 성공이면 통계 화면이 새 chosen을 내린 뒤 참을 준다
+      rerender({ saved: viewPick(ROWS, { ...pick, chosen: BLOCK.id }) })
+      await act(async () => settle(true))
+      await waitFor(() => expect(groupSelect().disabled).toBe(false))
+      expect(valueName()).toBe('신경차단')
+      expect(failedLine()).toBeNull()
+      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
+      expect(papers()).toHaveLength(2)
+      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+      expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
+    })
+
+    it('AC-8304.2: 거짓이면 앞 값으로 돌아가고 고르기 줄 끝(안내 한 줄 다음, 줄 폭 전체)에 실패 줄(role=status, negative 글)이 다음 고르기까지 보인다', async () => {
+      const choose = vi.fn<InjWeekPick['choose']>().mockResolvedValueOnce(false).mockResolvedValue(true)
+      drawSaved(viewPick(ROWS, pickOf({ choose })))
+      await atOctober()
+      fireEvent.change(groupSelect(), { target: { value: DOSU.id } })
+      const line = await waitFor(() => {
+        const found = failedLine()
+        expect(found).not.toBeNull()
+        return found!
+      })
+      expect(line.textContent).toBe(FAILED_LINE)
+      for (const c of ['basis-full', 'text-caption', 'text-negative']) expect(line.classList.contains(c), c).toBe(true)
+      expect(line.parentElement!.lastElementChild).toBe(line)
+      const note = within(part()).getByText(ADMIN_NOTE_OCT)
+      expect(note.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(valueName()).toBe('관절 주사')
+      expect(groupSelect().disabled).toBe(false)
+      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
+      expect(papers()).toHaveLength(2)
+      expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
+      // 다음 고르기에서 지운다
+      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
+      expect(failedLine()).toBeNull()
+      expect(choose).toHaveBeenLastCalledWith(BLOCK.id)
+      await waitFor(() => expect(groupSelect().disabled).toBe(false))
+      expect(failedLine()).toBeNull()
+    })
+
+    it("AC-8304.3: 값 묶음 열쇠가 고른 달 저장본 grp와 다르면 안내 한 줄 다음에 다음 저장 줄(줄 폭 전체·caption·accent-strong)이고, 같으면 없으며 종이는 저장본 그대로다", async () => {
+      const { rerender } = drawSaved(viewPick(ROWS, pickOf()))
+      await atOctober()
+      // 10월 저장본은 옛 열쇠 · 값 묶음은 관절 주사
+      const line = within(part()).getByText(pendingLine('관절 주사'))
+      expect(line.previousElementSibling?.textContent).toBe(ADMIN_NOTE_OCT)
+      for (const c of ['basis-full', 'text-caption', 'text-accent-strong']) expect(line.classList.contains(c), c).toBe(true)
+      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+      // 11월 저장본은 관절 주사 열쇠 — 같으면 없다
+      fireEvent.click(nextButton())
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+      expect(pending()).toBeNull()
+      // 다른 묶음을 고르면 그 이름으로 보인다
+      rerender({ saved: viewPick(ROWS, pickOf({ chosen: BLOCK.id })) })
+      await waitFor(() => expect(within(part()).getByText(pendingLine('신경차단'))).toBeTruthy())
+      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 관절 주사')).toBeTruthy()
+    })
+
+    it('AC-8304.4: 저장본이 없으면 고르기 줄은 주사 묶음 칸 하나이고 고른 묶음이 있으면 다음 저장 줄, 그 아래 저장 없음 상자는 그대로다', async () => {
+      drawSaved(viewPick([], pickOf({ chosen: BLOCK.id })))
+      await shown()
+      expect(groupSelect().disabled).toBe(false)
+      expect(groupSelect().getAttribute('title')).toBe(PICK_TITLE)
+      expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
+      expect(valueName()).toBe('신경차단')
+      expect(within(part()).getAllByRole('combobox')).toHaveLength(1)
+      expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
+      expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
+      expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
+      expect(memo()).toBeNull()
+      expect(papers()).toHaveLength(0)
+      const line = within(part()).getByText(pendingLine('신경차단'))
+      const box = within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE }).parentElement!
+      expect(within(box).getByText(ADMIN_EMPTY)).toBeTruthy()
+      expect(groupSelect().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(line.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('AC-8304.4: 저장본이 없고 고른 묶음이 없으면 다음 저장 줄이 없고, 고르기 실패는 같은 실패 줄이다 · 그 병원 화면은 고르기 줄이 없다', async () => {
+      const choose = vi.fn<InjWeekPick['choose']>(async () => false)
+      drawSaved(viewPick([], pickOf({ choose })))
+      await shown()
+      expect(valueName()).toBe('관절 주사')
+      expect(pending()).toBeNull()
+      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
+      await waitFor(() => expect(failedLine()?.textContent).toBe(FAILED_LINE))
+      expect(choose).toHaveBeenCalledWith(BLOCK.id)
+      expect(valueName()).toBe('관절 주사')
+      cleanup()
+      drawSaved(viewPick([], pickOf({ chosen: BLOCK.id }), 'clinic'))
+      await shown()
+      expect(within(part()).queryByRole('combobox')).toBeNull()
+      expect(pending()).toBeNull()
+      expect(within(part()).getByText(CLINIC_EMPTY)).toBeTruthy()
+    })
   })
 })
