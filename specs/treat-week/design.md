@@ -184,7 +184,7 @@ export type InjOnceRow = {
 ## 7. 통계 화면 (TASK-7)
 - `useInjGroupPick(enabled, scope)`: 공유 약속. 지금 파일을 고쳐 쓴다(choose·`saveInjGroupChoice`·`hospitalId`·`groups` 인자 없앰). 차례 번호로 늦은 답을 버리는 지금 꼴 그대로.
 - StatsScreen: `const injPick = useInjGroupPick(savedInj !== null, viewing?.hospitalId ?? '')`. 카드 입력(저장본 길): `injPick === 'off' || injPick === 'reading' || groupsReading`이면 undefined, 아니면 `saved: { who: injWho, state: savedInj, chosen: injPick.chosen }`(관리자·그 병원 같음). `saveTabInjWeeks`는 바꾸지 않는다(AC-1908.3은 시험만 더함).
-- 시험: `StatsScreen.test.tsx`의 `INJ` 상수 → `'주차별 치료 현황'`, 저장본 카드 시험의 고른 묶음 읽기 흉내. `viewMode.test.tsx`의 `toEqual(saved)`에서 `pick` → `chosen`(그 병원 길도 `chosen: null`), AC-8304.5 시험은 AC-1908.2로 고쳐 씀. `useInjGroupPick.test.ts`는 새 모양으로 고쳐 씀.
+- 시험: `StatsScreen.test.tsx`의 `INJ` 상수는 TASK-7에서 그대로 두고 합친 뒤 TASK-10이 `'주차별 치료 현황'`으로 바꾼다. 저장본 카드 시험의 고른 묶음 읽기 흉내. `viewMode.test.tsx`의 `toEqual(saved)`에서 `pick` → `chosen`(그 병원 길도 `chosen: null`), AC-8304.5 시험은 AC-1908.2로 고쳐 씀. `useInjGroupPick.test.ts`는 새 모양으로 고쳐 씀.
 
 ## 8. 저절로 올리기 (TASK-8)
 - `plan.ts` `injTask(inj, yesterday)`: M(지금과 같음) · 열쇠 목록 `unique([inj.key, ...(inj.others ?? [])])` · 표시 Map 열쇠 `${month}|${grp}` · 할 달 = 표시가 없거나 `compareYmd(loadedTo, earlier(말일, 어제)) < 0` · jobs가 비면 null. 놓는 자리·firstToday 조건은 그대로.
