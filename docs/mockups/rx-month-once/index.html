@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>그 달 안에 다시 왔나 — 시안 3판</title>
+<title>1회 신환 환자 — 시안 4판</title>
 <style>
 :root {
   --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
@@ -47,7 +47,7 @@ button { font: inherit; color: inherit; }
 .legend { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-small); color: var(--ink-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .grid { margin-top: 8px; }
-.row { display: grid; grid-template-columns: 150px 96px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0 20px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 150px 96px minmax(0, 1fr); align-items: center; gap: 0 20px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .row.h { color: var(--muted); font-size: var(--fs-caption); font-weight: 600; padding: 4px 0; }
 .mon { font-size: var(--fs-small); color: var(--ink-2); }
 .pill { margin-left: 6px; border-radius: 999px; background: var(--line); padding: 1px 6px; font-size: var(--fs-caption); font-weight: 600; color: var(--ink-2); }
@@ -69,8 +69,8 @@ button { font: inherit; color: inherit; }
 <body>
 <div class="page">
   <header class="head wrap">
-    <h1>그 달 안에 다시 왔나<span class="tag">시안 3판 · 통계 › 환자 탭</span></h1>
-    <p>첫 내원일에 고른 처방을 받은 신환이 그 달 말일까지 다시 왔는지, 두 가지 뜻을 나란히 봐요. 고른 처방을 <b>합쳐서</b>도, <b>하나씩</b>도 볼 수 있어요. <b>파랑</b> = 어떤 진료로도 다시 안 옴, <b>초록</b> = 그 처방은 다시 안 받음(다른 진료로는 왔을 수 있음). 막대는 그 달 그 처방 신환 중 비율(0~100%)이에요. 숫자는 모두 가짜예요. <b>노란 점선</b>이 새로 생기는 곳이에요.</p>
+    <h1>1회 신환 환자<span class="tag">시안 4판 · 통계 › 환자 탭</span></h1>
+    <p><b>1회 신환 환자</b> = 첫 내원일에 그 처방을 받은 신환 가운데 그 달 말일까지 그 처방을 다시 안 받은 신환이에요(다른 진료로 다시 온 것은 상관없어요). 고른 처방을 <b>합쳐서</b>도, <b>하나씩</b>도 볼 수 있어요. 막대는 그 달 그 처방 신환 중 비율(0~100%)이에요. 숫자는 모두 가짜예요. <b>노란 점선</b>이 새로 생기는 곳이에요.</p>
     <nav class="states" id="states"></nav>
   </header>
 
@@ -91,14 +91,13 @@ const STATES = [['ready', '고른 처방 합쳐서'], ['rx', '충격파만'], ['
 document.getElementById('states').innerHTML = STATES.map(([k, n]) => `<a href="?s=${k}"${k === S ? ' aria-current="true"' : ''}>${n}</a>`).join('')
 
 const ALL = '고른 처방 합쳐서'
-const TITLE = '그 달 안에 다시 왔나'
-const DESC = '첫 내원일에 이 처방을 받은 신환이 그 달 말일까지 다시 왔는지 달마다 봐요'
-const DESC_ALL = '첫 내원일에 고른 처방 중 하나라도 받은 신환이 그 달 말일까지 다시 왔는지 달마다 봐요. 여러 처방을 받은 신환도 한 번만 세요'
-const FOOT = '그 달 다시 안 옴 = 첫 내원일 뒤 그 달 말일까지 어떤 진료로도 다시 안 온 신환. 그 처방 다시 안 받음 = 다른 진료로는 왔어도 그 달에 그 처방은 다시 안 받은 신환. 집계 중 = 이번 달(말일이 지나야 숫자가 굳어요). 막대는 그 달 신환 중 비율이에요.'
-const FOOT_ALL = '그 달 다시 안 옴 = 첫 내원일 뒤 그 달 말일까지 어떤 진료로도 다시 안 온 신환. 고른 처방 다시 안 받음 = 다른 진료로는 왔어도 그 달에 고른 처방은 하나도 다시 안 받은 신환. 집계 중 = 이번 달(말일이 지나야 숫자가 굳어요). 막대는 그 달 신환 중 비율이에요.'
-const MISSING = '이 기간 일부 날은 그 달 말일까지 다시 왔는지를 세기 전에 저장돼 비웠어요. 그 달을 다시 불러오면 보여요.'
-const NO_PICK = '처방 탭 › 처방 골라 보기에서 처방을 고르면 여기서 볼 수 있어요.'
+const TITLE = '1회 신환 환자'
+const DESC = '첫 내원일에 이 처방을 받은 신환 가운데 그 달 말일까지 이 처방을 다시 안 받은 신환을 달마다 봐요. 다른 진료로 다시 온 것은 상관없어요'
+const DESC_ALL = '첫 내원일에 고른 처방 중 하나라도 받은 신환 가운데 그 달 말일까지 고른 처방을 하나도 다시 안 받은 신환을 달마다 봐요. 다른 진료로 다시 온 것은 상관없고, 여러 처방을 받은 신환도 한 번만 세요'
 const PICK_NOTE = '처방은 처방 탭 › 처방 골라 보기에서 고른 것이에요.'
+const NO_PICK = '처방 탭 › 처방 골라 보기에서 처방을 고르면 여기서 볼 수 있어요.'
+const FOOT = '집계 중 = 이번 달(말일이 지나야 숫자가 굳어요). 막대는 그 달 신환 중 1회 신환 환자 비율이에요.'
+const MISSING = '이 기간 일부 날은 그 달 말일까지 다시 왔는지를 세기 전에 저장돼 비웠어요. 그 달을 다시 불러오면 보여요.'
 const SET_CHANGED = '처방 고르기를 바꾼 뒤 아직 다시 불러오지 않은 날은 합쳐 본 숫자를 비웠어요. 이 기간을 다시 불러오면 보여요.'
 const picks = ['충격파', '도수치료', 'C-arm 주사', '초음파 주사']
 const chosen = S === 'rx' || S === 'zero' || S === 'missing' ? '충격파' : S === 'other' ? '도수치료' : ALL
@@ -107,19 +106,19 @@ const merged = chosen === ALL
 const pct = (a, n) => (n === 0 ? null : (a / n) * 100)
 const pctText = (p) => (p === null ? '–' : p.toFixed(1) + '%')
 const DATA = {
-  [ALL]: [['9월', '4일~', 58, 13, 20, false], ['10월', null, 79, 15, 24, false], ['11월', null, 76, 14, 22, false], ['12월', '~2일', 10, 8, 9, true]],
-  충격파: [['9월', '4일~', 31, 8, 14, false], ['10월', null, 44, 10, 19, false], ['11월', null, 42, 9, 17, false], ['12월', '~2일', 6, 5, 6, true]],
-  도수치료: [['9월', '4일~', 25, 3, 6, false], ['10월', null, 38, 4, 9, false], ['11월', null, 35, 5, 8, false], ['12월', '~2일', 4, 3, 4, true]],
+  [ALL]: [['9월', '4일~', 58, 20, false], ['10월', null, 79, 24, false], ['11월', null, 76, 22, false], ['12월', '~2일', 10, 9, true]],
+  충격파: [['9월', '4일~', 31, 14, false], ['10월', null, 44, 19, false], ['11월', null, 42, 17, false], ['12월', '~2일', 6, 6, true]],
+  도수치료: [['9월', '4일~', 25, 6, false], ['10월', null, 38, 9, false], ['11월', null, 35, 8, false], ['12월', '~2일', 4, 4, true]],
 }
 let rows = DATA[chosen].map((r) => [...r])
-if (S === 'zero') rows[0] = ['9월', '4일~', 0, 0, 0, false]
-if (S === 'missing' || S === 'setchanged') rows[0] = ['9월', '4일~', rows[0][2], null, null, false]
+if (S === 'zero') rows[0] = ['9월', '4일~', 0, 0, false]
+if (S === 'missing' || S === 'setchanged') rows[0] = ['9월', '4일~', rows[0][2], null, false]
 
-const cell = (cls, v, n) => {
+const cell = (v, n) => {
   if (n === 0) return '<span class="cell"><span class="v">–</span></span>'
   if (v === null) return '<span class="cell"><span class="track"></span><span class="v">–</span></span>'
   const p = pct(v, n)
-  return `<span class="cell"><span class="track"><span class="fill ${cls}" style="width:${p}%;display:block"></span></span><span class="v"><b>${v}명</b> · ${pctText(p)}</span></span>`
+  return `<span class="cell"><span class="track"><span class="fill a" style="width:${p}%;display:block"></span></span><span class="v"><b>${v}명</b> · ${pctText(p)}</span></span>`
 }
 
 const rxName = merged ? '고른 처방' : '그 처방'
@@ -131,19 +130,16 @@ if (S === 'none') {
 } else {
   html += `<p class="desc">${PICK_NOTE}</p>`
   html += `<div class="picks" role="group" aria-label="처방">${[ALL, ...picks].map((p) => `<button aria-pressed="${p === chosen}">${p}</button>`).join('')}</div>`
-  html += `<ul class="legend"><li><i style="background:var(--accent)"></i>그 달 다시 안 옴</li><li><i style="background:var(--teal)"></i>${rxName} 다시 안 받음</li></ul>`
-  html += `<div class="grid"><div class="row h"><span>달</span><span class="n">${rxName} 신환</span><span>그 달 다시 안 옴</span><span>${rxName} 다시 안 받음</span></div>`
-  for (const [m, sub, n, a, b, counting] of rows) {
-    html += `<div class="row${counting ? ' counting' : ''}"><span class="mon">${sub ? m + ' ' + sub : m}${counting ? '<span class="pill">집계 중</span>' : ''}</span><span class="n">${n === 0 ? '신환 0명' : n + '명'}</span>${cell('a', a, n)}${cell('b', b, n)}</div>`
+  html += `<div class="grid"><div class="row h"><span>달</span><span class="n">${rxName} 신환</span><span>1회 신환 환자</span></div>`
+  for (const [m, sub, n, a, counting] of rows) {
+    html += `<div class="row${counting ? ' counting' : ''}"><span class="mon">${sub ? m + ' ' + sub : m}${counting ? '<span class="pill">집계 중</span>' : ''}</span><span class="n">${n === 0 ? '신환 0명' : n + '명'}</span>${cell(a, n)}</div>`
   }
   html += '</div>'
   const gap = rows.some((r) => r[2] > 0 && r[3] === null)
   const N = rows.reduce((s, r) => s + r[2], 0)
-  const A = rows.reduce((s, r) => s + (r[3] ?? 0), 0), B = rows.reduce((s, r) => s + (r[4] ?? 0), 0)
-  html += gap
-    ? `<p class="total">합계 · 신환 ${N}명 · 그 달 다시 안 옴 – · ${rxName} 다시 안 받음 –</p>`
-    : `<p class="total">합계 · 신환 ${N}명 중 그 달 다시 안 옴 ${A}명(${pctText(pct(A, N))}) · ${rxName} 다시 안 받음 ${B}명(${pctText(pct(B, N))})</p>`
-  html += `<p class="note">${merged ? FOOT_ALL : FOOT}</p>`
+  const A = rows.reduce((s, r) => s + (r[3] ?? 0), 0)
+  html += gap ? `<p class="total">합계 · 신환 ${N}명 · 1회 신환 환자 –</p>` : `<p class="total">합계 · 신환 ${N}명 중 1회 신환 환자 ${A}명(${pctText(pct(A, N))})</p>`
+  html += `<p class="note">${FOOT}</p>`
   if (S === 'missing') html += `<p class="note">${MISSING}</p>`
   if (S === 'setchanged') html += `<p class="note">${SET_CHANGED}</p>`
   html += '<p class="anno">(시안 설명) 환자 탭의 환자 카드 아래 새 카드예요. 맨 앞 [고른 처방 합쳐서]는 처방 고르기에서 고른 처방 전부를 한데 묶어 봐요(처음 열면 이것). 뒤 단추는 처방 하나씩이에요. 다른 병원을 관리자 화면에서 볼 때도 그 병원이 고른 처방으로 똑같이 보여요. 서버에는 숫자만 저장해요.</p>'
