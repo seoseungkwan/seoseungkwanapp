@@ -4,6 +4,8 @@ import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analy
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { Totals } from '@/types/analysis'
 import { doctorRx } from '@/lib/analytics/doctorRx'
+import { injWeekMonth } from '@/lib/analytics/injWeek'
+import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -15,8 +17,8 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
-import { requestLoad, requestSections, type WorkerLike } from '../statsClient'
-import { createStatsHost, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
+import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
+import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
 
 const TODAY = '2026-11-01'
 const YESTERDAY = '2026-10-31'
@@ -2714,5 +2716,293 @@ describe('AC-9903.2·AC-9903.4 Worker 일: 만든 줄을 실어 물으면 sectio
     // doctorRx의 글자는 원장님 이름·묶음 열쇠·처방 코드·달(YYYY-MM)과 'ready'뿐이다(환자별 날짜·줄 이름 없음)
     const allowed = new Set(['ready', '김가상', '이가상', RX_HEAT.id, RX_BLOOD.id, 'MM042', 'B4001'])
     expect(valuesIn(rxs).filter((text) => !allowed.has(text) && !/^\d{4}-\d{2}$/.test(text))).toEqual([])
+  })
+})
+
+// ── 주차별 주사치료 현황(inj-week REQ-8401): 화면이 달 목록·묶음 열쇠로 물으면 Worker 메모리로 달마다 한 장을 센다 ──
+// 불러온 범위 = 9/1 ~ 11/1 → 고를 수 있는 달 9·10·11월(11월은 1일만), 기본 달 = 다 든 마지막 달 10월. 주사 묶음은 위 RX_HEAT(MM042)·RX_BLOOD(B4001).
+// v5·v6 신환 날 = 1번 9/1 · 3번 9/2 · 4번 9/2 · 6번 11/1. 2026-09-01은 화요일이다. 숫자는 모두 지어낸 값이다
+
+// 같은 메모리로 셈 함수를 바로 부른 달 한 장(AC-8401.1·AC-8401.6의 기대값)
+function directInj(bit: BitMemory, month: string, group = RX_HEAT) {
+  return injWeekMonth({
+    range: bit.range,
+    month,
+    rows: bit.consumption,
+    visits: bit.extra!.visits,
+    days: bit.patientDays,
+    doctors: bit.extra!.doctors,
+    doctorDays: bit.extra!.doctorDays,
+    group,
+  })
+}
+
+function injReady(view: InjWeekView) {
+  if (view.kind !== 'ready') throw new Error('주차별 주사치료 현황이 없다')
+  return view
+}
+
+const injRequest = (streamId: string, months: string[] = [], group = RX_HEAT.id): StatsInjWeekRequest => ({
+  type: 'inj-week',
+  streamId,
+  months,
+  group,
+})
+const ZERO_CELL = { days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0 }
+// 불러온 범위만 바꾼 메모리(나눠 읽기로 남은 조각처럼). 진료 줄·접수 줄은 그대로다
+const withRange = (bit: BitMemory, from: string, to: string): BitMemory => ({ ...bit, range: { from, to } })
+
+describe('AC-8401.1 injWeekJob: 묻은 달마다 그 달을 센 장', () => {
+  it('AC-8401.1: v3 이상 답 + 불러온 묶음이면 ready이고, 묻은 달마다 메모리의 진료 줄·접수 줄·접수 날·원장님·진료비 날 줄·불러온 범위·고른 묶음으로 센 장이 있다', () => {
+    for (const text of [v3Json(), v4Json(), v5Json(), v6Json()]) {
+      const { bit } = loadJob(text, RX_OPTS)
+      for (const group of [RX_HEAT, RX_BLOOD]) {
+        const view = injReady(injWeekJob(bit, { months: ['2026-10'], group: group.id }))
+        expect(view.pages.map((page) => page.month)).toEqual([directInj(bit, '2026-10', group)])
+      }
+    }
+  })
+
+  it('AC-8401.1: 장에는 주차 칸(시작·끝 날, 불러왔나)·원장님마다 주차별 칸과 달 합·병원 합이 있다(손으로 센 9월, v6 답)', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const [heat] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
+    const september = heat!.month
+    expect(september).toMatchObject({ month: '2026-09', from: '2026-09-01', to: '2026-09-30', last: '2026-09-30' })
+    expect(september.weeks).toEqual([
+      { from: '2026-09-01', to: '2026-09-05', loaded: true },
+      { from: '2026-09-06', to: '2026-09-12', loaded: true },
+      { from: '2026-09-13', to: '2026-09-19', loaded: true },
+      { from: '2026-09-20', to: '2026-09-26', loaded: true },
+      { from: '2026-09-27', to: '2026-09-30', loaded: true },
+    ])
+    // 김가상 = 1번 9/1 신환 주사 · 3번 9/2 신환(혈액만) · 5번 9/3 재진 주사, 이가상 = 2번 9/1 재진 주사 · 4번 9/2 신환 주사
+    const kim = { days: 3, fresh: 2, freshInj: 1, again: 1, againInj: 1, amount: 120_000 }
+    const lee = { days: 2, fresh: 1, freshInj: 1, again: 1, againInj: 1, amount: 80_000 }
+    expect(september.doctors).toEqual([
+      { name: '김가상', weeks: [kim, ZERO_CELL, ZERO_CELL, ZERO_CELL, ZERO_CELL], total: kim },
+      { name: '이가상', weeks: [lee, ZERO_CELL, ZERO_CELL, ZERO_CELL, ZERO_CELL], total: lee },
+    ])
+    expect(september.total).toEqual({ days: 3, fresh: 3, freshInj: 2, again: 2, againInj: 2, amount: 200_000 })
+    // 고른 묶음으로 센다: 혈액 묶음이면 주사는 3번 9/2(김가상 신환)뿐이다
+    const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
+    expect(blood!.month.doctors.map(({ name, total }) => [name, total.freshInj, total.againInj])).toEqual([
+      ['김가상', 1, 0],
+      ['이가상', 0, 0],
+    ])
+  })
+})
+
+describe('AC-8401.6 injWeekJob: 앞 달이 불러온 범위 안에 다 들면 previous', () => {
+  it('AC-8401.6: 10월의 앞 달 9월·11월의 앞 달 10월은 범위 안이라 같은 모양으로 싣고, 9월의 앞 달 8월은 범위 밖이라 null이다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const view = injReady(injWeekJob(bit, { months: ['2026-09', '2026-10', '2026-11'], group: RX_HEAT.id }))
+    expect(view.pages).toEqual([
+      { month: directInj(bit, '2026-09'), previous: null },
+      { month: directInj(bit, '2026-10'), previous: directInj(bit, '2026-09') },
+      { month: directInj(bit, '2026-11'), previous: directInj(bit, '2026-10') },
+    ])
+  })
+
+  it('AC-8401.6: 앞 달을 하루라도 덜 불러왔으면(9/2부터) previous: null이다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const late = withRange(bit, '2026-09-02', TODAY)
+    expect(injReady(injWeekJob(late, { months: ['2026-10'], group: RX_HEAT.id })).pages).toEqual([
+      { month: directInj(late, '2026-10'), previous: null },
+    ])
+  })
+})
+
+describe('AC-8401.7 injWeekJob: 고를 수 있는 달·불러온 범위·기본 달', () => {
+  it('AC-8401.7: 보기에 available(1일이 불러온 범위 안인 달, 오래된 차례)과 range(불러온 범위)를 싣는다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const view = injReady(injWeekJob(bit, { months: ['2026-10'], group: RX_HEAT.id }))
+    expect(view.range).toEqual({ from: FROM, to: TODAY })
+    expect(view.available).toEqual(['2026-09', '2026-10', '2026-11'])
+    const late = injReady(injWeekJob(withRange(bit, '2026-09-02', TODAY), { months: [], group: RX_HEAT.id }))
+    expect(late.range).toEqual({ from: '2026-09-02', to: TODAY })
+    expect(late.available).toEqual(['2026-10', '2026-11'])
+  })
+
+  it('AC-8401.7: 달 목록이 비면 기본 달 하나(범위 안에 다 든 마지막 달 10월)로 센다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    expect(injReady(injWeekJob(bit, { months: [], group: RX_HEAT.id })).pages).toEqual([
+      { month: directInj(bit, '2026-10'), previous: directInj(bit, '2026-09') },
+    ])
+  })
+
+  it('AC-8401.7: 범위 안에 다 든 달이 없으면 기본 달은 available의 마지막 달이다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const part = withRange(bit, '2026-10-01', '2026-10-20')
+    const view = injReady(injWeekJob(part, { months: [], group: RX_HEAT.id }))
+    expect(view.available).toEqual(['2026-10'])
+    expect(view.pages).toEqual([{ month: directInj(part, '2026-10'), previous: null }])
+    expect(view.pages[0]!.month.to).toBe('2026-10-20')
+  })
+
+  it('AC-8401.7: available에 없는 달(범위 밖·1일을 못 불러온 달·달 모양이 아닌 글자)은 장을 만들지 않는다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const view = injReady(injWeekJob(bit, { months: ['2026-08', '2026-09', 'x', '2026-11', '2026-12'], group: RX_HEAT.id }))
+    expect(view.pages.map((page) => page.month.month)).toEqual(['2026-09', '2026-11'])
+    const late = withRange(bit, '2026-09-02', TODAY)
+    expect(injReady(injWeekJob(late, { months: ['2026-09'], group: RX_HEAT.id })).pages).toEqual([])
+  })
+
+  it('AC-8401.7: available이 비면(1일부터 든 달이 없음) 달 목록이 있든 없든 장 없이 답한다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const none = withRange(bit, '2026-10-02', '2026-10-31')
+    for (const months of [[], ['2026-10']]) {
+      expect(injWeekJob(none, { months, group: RX_HEAT.id })).toEqual({
+        kind: 'ready',
+        range: { from: '2026-10-02', to: '2026-10-31' },
+        available: [],
+        pages: [],
+      })
+    }
+  })
+})
+
+describe('AC-8401.8 injWeekJob: 메모리 없음·옛 판·묶음 없음', () => {
+  it('AC-8401.8: 불러온 적이 없으면 none', () => {
+    expect(injWeekJob(null, { months: ['2026-10'], group: RX_HEAT.id })).toEqual({ kind: 'none' })
+    expect(injWeekJob(null, { months: [], group: 'x' })).toEqual({ kind: 'none' })
+  })
+
+  it('AC-8401.8: 옛 판(extra 없는 v2 답)이면 묶음이 있어도 old-helper', () => {
+    const { bit } = loadJob(helperJson(), RX_OPTS)
+    expect(injWeekJob(bit, { months: ['2026-10'], group: RX_HEAT.id })).toEqual({ kind: 'old-helper' })
+    expect(injWeekJob(bit, { months: [], group: 'x' })).toEqual({ kind: 'old-helper' })
+  })
+
+  it('AC-8401.8: 고른 묶음 열쇠가 불러온 묶음에 없으면 no-group(묶음 없이 불러왔어도)', () => {
+    expect(injWeekJob(loadJob(v6Json(), RX_OPTS).bit, { months: ['2026-10'], group: 't00000000000000ff' })).toEqual({ kind: 'no-group' })
+    expect(injWeekJob(loadJob(v6Json(), RX_OPTS).bit, { months: [], group: '' })).toEqual({ kind: 'no-group' })
+    for (const opts of [OPTS, { ...OPTS, groups: [] }]) {
+      expect(injWeekJob(loadJob(v6Json(), opts).bit, { months: ['2026-10'], group: RX_HEAT.id })).toEqual({ kind: 'no-group' })
+    }
+  })
+})
+
+describe('AC-8401.1·AC-8401.8 Worker 일: inj-week', () => {
+  async function loadedWith(id: string, text: string, over: Partial<StatsLoadRequest> = {}) {
+    const hosted = hostUnderTest()
+    bridgeMessages(id, text).forEach((m) => hosted.host.fromBridge(m))
+    await hosted.host.load(loadRequest(id, over))
+    hosted.sent.length = 0
+    return hosted
+  }
+
+  it('AC-8401.8: 불러오기 전이면 none을 받은 번호로 돌려준다', () => {
+    const { host, sent } = hostUnderTest()
+    host.injWeek(injRequest('i1', ['2026-10']))
+    expect(sent).toEqual([{ type: 'inj-week-result', streamId: 'i1', view: { kind: 'none' } }])
+  })
+
+  it('AC-8401.8: v2 답을 불러온 뒤면 old-helper, 묶음 없이 불러온 뒤면 no-group', async () => {
+    const old = await loadedWith('s1', helperJson(), { groups: RX_OPTS.groups })
+    old.host.injWeek(injRequest('i1'))
+    expect(old.sent).toEqual([{ type: 'inj-week-result', streamId: 'i1', view: { kind: 'old-helper' } }])
+    const plain = await loadedWith('s2', v6Json())
+    plain.host.injWeek(injRequest('i2'))
+    expect(plain.sent).toEqual([{ type: 'inj-week-result', streamId: 'i2', view: { kind: 'no-group' } }])
+  })
+
+  it('AC-8401.1: 묶음을 실어 불러온 뒤면 inj-week-result에 받은 번호와 injWeekJob 보기를 보낸다. 메모리를 바꾸지 않아 또 물어도 같다', async () => {
+    const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
+    host.injWeek(injRequest('i1', ['2026-10']))
+    host.injWeek(injRequest('i2', ['2026-09', '2026-10'], RX_BLOOD.id))
+    host.injWeek(injRequest('i3', ['2026-10']))
+    expect(sent.map((m) => [m.type, m.streamId])).toEqual([
+      ['inj-week-result', 'i1'],
+      ['inj-week-result', 'i2'],
+      ['inj-week-result', 'i3'],
+    ])
+    const views = sent.map((m) => (m.type === 'inj-week-result' ? m.view : null))
+    const bit = loadJob(v6Json(), RX_OPTS).bit
+    expect(views[0]).toEqual(injWeekJob(bit, { months: ['2026-10'], group: RX_HEAT.id }))
+    expect(views[1]).toEqual(injWeekJob(bit, { months: ['2026-09', '2026-10'], group: RX_BLOOD.id }))
+    expect(views[2]).toEqual(views[0])
+    expect(injReady(views[0]!).pages).toHaveLength(1)
+  })
+
+  it('AC-8401.8: 계산이 터져도 번호만 보낸다(예외 내용 없음)', async () => {
+    const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
+    const leak = `차트 ${chart(1)}`
+    const broken = {
+      type: 'inj-week',
+      streamId: 'i1',
+      group: RX_HEAT.id,
+      get months(): string[] {
+        throw new Error(leak)
+      },
+    } as StatsInjWeekRequest
+    host.injWeek(broken)
+    expect(sent).toEqual([{ type: 'failed', streamId: 'i1', code: 'E-ANALYZE-FAILED' }])
+  })
+
+  it('AC-8401.1: inj-week-result를 JSON으로 펴도 차트번호·생년월일·주소·접수 시각·진료의 코드·환자 칸이 없다(원장님 이름·달·날짜 칸·숫자만)', async () => {
+    const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
+    host.injWeek(injRequest('i1', ['2026-09', '2026-10', '2026-11']))
+    host.injWeek(injRequest('i2'))
+    expect(sent.map((m) => m.type)).toEqual(['inj-week-result', 'inj-week-result'])
+    const json = JSON.stringify(sent)
+    for (const id of CHARTS) expect(json).not.toContain(id)
+    for (const [, birth, area] of PEOPLE) {
+      if (birth !== null) {
+        expect(json).not.toContain(birth)
+        expect(json).not.toContain(dashedDay(birth))
+      }
+      if (area !== null) expect(json).not.toContain(area)
+    }
+    for (const code of [...DOCTOR_CODES, 'MM042', 'B4001']) expect(json).not.toContain(code)
+    for (const time of RECEIPT_TIMES) expect(json).not.toContain(`"${time}"`)
+    for (const key of [...SECTIONS_FORBIDDEN_KEYS, 'patient', 'patientId', 'chartNo', 'rows', 'consumption', 'visits', 'pays', 'doses', 'memory']) {
+      expect(keysIn(sent)).not.toContain(key)
+    }
+    const allowed = new Set(['inj-week-result', 'i1', 'i2', 'ready', '김가상', '이가상'])
+    expect(valuesIn(sent).filter((text) => !allowed.has(text) && !/^\d{4}-\d{2}(-\d{2})?$/.test(text))).toEqual([])
+  })
+
+  it('AC-8401.1: 화면 입구 requestInjWeek → (구조화 복제) → Worker 입구로 이어도 같은 보기다(달 글자·묶음 열쇠만 간다)', async () => {
+    const received: StatsInjWeekRequest[] = []
+    const worker = {
+      onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
+      onerror: null,
+      onmessageerror: null,
+      postMessage: (request: StatsInjWeekRequest) => {
+        const copy = structuredClone(request)
+        received.push(copy)
+        host.injWeek(copy)
+      },
+    }
+    const host = createStatsHost((message) => {
+      queueMicrotask(() => worker.onmessage?.({ data: structuredClone(message) } as MessageEvent<StatsWorkerMessage>))
+    })
+    bridgeMessages('s1', v6Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1', { groups: RX_OPTS.groups }))
+    const asked = { months: ['2026-10', '2026-11'], group: RX_HEAT.id, name: '가짜 주사 묶음', codes: ['MM042'] }
+    const view = await requestInjWeek(worker as unknown as WorkerLike, asked)
+    expect(received).toHaveLength(1)
+    expect(received[0]).toEqual({ type: 'inj-week', streamId: received[0]!.streamId, months: ['2026-10', '2026-11'], group: RX_HEAT.id })
+    expect(JSON.stringify(received)).not.toContain('가짜')
+    expect(view).toEqual(injWeekJob(loadJob(v6Json(), RX_OPTS).bit, { months: ['2026-10', '2026-11'], group: RX_HEAT.id }))
+  })
+})
+
+describe('AC-8401.1 stats.worker.ts: inj-week를 일에 잇는다', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('AC-8401.1: 화면의 inj-week → inj-week-result', SLOW, async () => {
+    const posted: StatsWorkerMessage[] = []
+    const scope = {
+      onmessage: null as ((event: { data: unknown; ports: readonly MessagePort[] }) => void) | null,
+      postMessage: (message: StatsWorkerMessage) => posted.push(message),
+    }
+    vi.stubGlobal('self', scope)
+    await import('../stats.worker')
+    scope.onmessage?.({ data: injRequest('i1', ['2026-10']), ports: [] })
+    expect(posted).toEqual([{ type: 'inj-week-result', streamId: 'i1', view: { kind: 'none' } }])
   })
 })
