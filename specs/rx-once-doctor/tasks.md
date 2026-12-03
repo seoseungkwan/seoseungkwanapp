@@ -9,6 +9,7 @@
 - 먼저(코드 작업 아님): 명세 검토 → 승인(`/sdd approve rx-once-doctor` 또는 자동 승인).
 - Phase 1 (병렬 4, 파일이 겹치지 않음): TASK-1 Worker 셈 ‖ TASK-2 저장 모양·검사·열쇠 ‖ TASK-3 화면 숫자·두 카드 ‖ TASK-4 보는 중 처방 골라 보기
 - Phase 2 (Phase 1을 모두 합친 뒤, 기능 폴더에서): TASK-5 보는 중 통계 화면 시험
+- Phase 3 (두 기능을 합친 갈래 feat-stats-1204에서, 화면 확인 고침): TASK-6 ④ 안내 줄 글자색
 - 마지막(코드 작업 아님): 다 합친 뒤 전체 시험·lint·build 한 번, 합성 자료 화면 찍기, 검토 한 번.
 
 ## 공유 약속 지키기
@@ -77,3 +78,13 @@
   - 이유: 합친 기능 폴더에서 시험만 고친다. 구현(TASK-4)이 이미 들어 있어 RED 단계가 없다.
   - 'AC-8008.1: 처방 카드 묶음별 추세에 [묶음 고치기]가 없고, 처방 골라 보기는 고른 처방 표만 있고 넣기·빼기·비우기가 없다' 시험을 둘로 나눈다: [묶음 고치기] 없음(AC-8008.1 그대로)과 처방 골라 보기(AC-2308.2·2308.3·2308.5 — 글 칸·④ 안내 줄이 있고, 칩 [빼기]를 눌러도 WRITES를 부르지 않으며, '1회 신환 환자' 카드의 고른 처방 단추는 그대로).
 - 차례: Phase 2
+
+## TASK-6: 화면 확인 고침 — ④ 안내 줄을 ③과 같은 옅은 글자로
+- REQ: REQ-2308
+- AC: AC-2308.2
+- Files: src/components/stats/sections/RxPickerSection.tsx, src/components/stats/sections/RxPickerSection.test.tsx
+- Tests: src/components/stats/sections/RxPickerSection.test.tsx
+- TDD: required
+- 비고: design.md 4절 고친 줄 그대로. 지금 시험의 `toContain('text-ink-2')`를 `text-st-muted`로 바꿔 RED를 본 뒤 클래스를 고친다(글자는 그대로).
+- 차례: Phase 3
+
