@@ -125,7 +125,7 @@ create table if not exists public.stats_inj_weeks (
     jsonb_typeof(page) = 'object'
     and page -> 'v' = '1'::jsonb
     and page #> '{month,month}' = to_jsonb(month)
-    and page #>> '{month,to}' = loaded_to::text
+    and page #>> '{month,to}' = to_char(loaded_to, 'YYYY-MM-DD')
     and octet_length(page::text) <= 65536
   ) is true)
 );
@@ -170,24 +170,24 @@ create trigger stats_inj_weeks_keep_fuller before update on public.stats_inj_wee
 - `readInjWeeks`(AC-8202.3): `select('month, grp, loaded_to, page, updated_at').order('month')`(stats.ts `readAllPages`로 쪽 나눔). 몸 검사 + 줄과 달·끝 날 맞음 → `{ month, group: body.group, savedAt: updated_at, page: { month, previous, fates, fees } }`.
 - `readInjWeekMarks`(AC-8202.4): 원장 `select('month, grp, loaded_to').gte('month', monthOf(from)).lte('month', monthOf(to))`, 데스크 rpc. 줄 모양 검사(달·해시·날짜 모양) 실패 → 던짐.
 - `defaultInjGroup`(AC-8202.5): `groups.filter(codes.length > 0)` 가운데 `name.includes('주사')` 첫 것 ?? 첫 것 → `{ key: groupKey(g.codes, g), name: g.name }`. 지금 InjWeekSection의 `defaultGroup`과 같은 규칙(TASK-3이 이것으로 바꾼다).
-- `collectInjPages`(AC-8202.6): newest → `ask({ months: [], group })`가 ready면 `available.slice(-N).reverse()`를 한 달씩. months → 그대로 한 달씩. 묻기마다 앞에서 `alive?.() === false`면 `[]`.
+- `collectInjPages`(AC-8202.6): newest → `ask({ months: [], group })`가 ready면 `available.slice(-N).reverse()`를 한 달씩. months → 그대로 한 달씩. 묻기마다 앞과 답을 받은 뒤 `alive?.() === false`면 그 답을 쓰지 않고 `[]`.
 - `savedAsk`(AC-8202.7): 달 차례 rows로 답한다. 기본 달 = `page.month.to === page.month.last`인 가장 새 달 ?? 가장 새 달. rows가 비면 `{ kind: 'none' }`(카드는 rows 0이면 묻지 않는다).
 
 ## 3. 통계 탭 (TASK-4)
-- 모으기(AC-8203.1~3): `readParts`에서 `i === plan.keepAt`일 때 지금 setLoads 옆에서 `injSeq.current += 1`(ref). 그 조각 `data.save`가 참이면 `void saveTabInjWeeks(injSeq.current)`(await 없음):
+- 모으기(AC-8203.1~3): `readParts`에서 `i === plan.keepAt`인 조각의 Worker load를 **보내기 전에** `injSeq.current += 1`(ref)하고 그 값을 `seq`로 잡는다. 그 조각 `data.save`가 참이면 `void saveTabInjWeeks(seq)`(await 없음):
   `defaultInjGroup(groups.groups)` 없으면 끝 → `collectInjPages(injWeek, g.key, { newest: TAB_SAVE_MONTHS }, () => injSeq.current === seq)` → 장이 있으면 `saveInjWeeks(saveRowsOf(pages, g))` → 모든 실패 `.catch(() => {})`. 확인 필요·저장 실패 조각은 여기까지 오지 않는다(지금 return 길).
-- 읽기(AC-8205.1): `useSavedInjWeek(loads === 0 && !uis && tab === 'report')`. 거짓→참이 될 때마다 `readInjWeeks()` 한 번, 실패는 `{ kind: 'failed', code: errorCodeOf(e) }`. who = `useViewing() !== null ? 'admin' : 'clinic'`.
+- 읽기(AC-8205.1): `useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && tab === 'report')`(병원 정보 읽는 중에는 의사랑인지 몰라 읽지 않음). 거짓→참이 될 때마다 `readInjWeeks()` 한 번, 실패는 `{ kind: 'failed', code: errorCodeOf(e) }`. who = `useViewing() !== null ? 'admin' : 'clinic'`.
 - 카드 입력: `loads > 0 && loadedOn !== null` → `{ ask: injWeek, loads, loadedOn }`(지금 그대로) · 아니면 읽은 state가 있으면 `{ ask: injWeek, loads: 0, loadedOn: '', saved: { who, state } }` · 아니면 undefined(카드 없음). 값은 `InjWeekCardInput` 형 변수로 만들어 넘긴다.
 
 ## 4. 저장본 카드 (TASK-3)
-- `saved`가 있으면: ask = `useMemo(() => savedAsk(rows))`, 지금 묻기 effect·달 ◀▶·최근 3달·종이·인쇄를 그대로 쓴다. 묶음 고르기는 `<select disabled title="저장할 때 쓴 묶음이에요">` 옵션 하나(고른 달 저장본 `group`). `noGroup`·`outside` 상자와 [묶음 고치기]는 그리지 않는다.
+- `saved`가 있으면: ask = `useMemo(() => savedAsk(rows))`, 지금 묻기 effect·달 ◀▶·최근 3달·종이·인쇄를 그대로 쓴다. 묶음 고르기는 `<select disabled title="저장할 때 쓴 묶음이에요">` 옵션 하나(고른 달 저장본 `group`). `noGroup`·`outside` 상자와 [묶음 고치기]는 그리지 않는다. 저장본 모드는 `groups`를 보지 않는다 — 묶음 열쇠는 상수(`'saved'`)이고 `noGroup`은 늘 거짓이다(묶음이 없는 의원도 저장본을 그린다).
 - 글(시안 그대로): 설명 꼬리 · 안내 한 줄(RANGE 자리) · 저장 없음 상자 — AC-8205.2·8205.4·8205.6. 시각 글 셋은 `injWeekText.ts`에 순수 함수로: `savedStamp(iso) → 'YYYY-MM-DD HH:mm'` · `savedClock(iso) → 'M월 D일 HH:mm'` · `savedMonths(months) → '2026년 9월 ~ 11월'`(해 다르면 양쪽 해, 한 달이면 하나). 한국 시각은 `Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23' })` 부품으로 짠다.
 - 종이 머리(AC-8205.5): `InjPaperContext`에 `savedAt?: string`('YYYY-MM-DD HH:mm')을 더하고 있으면 `right[1]` = `${savedAt} 저장`, 없으면 지금 `${loadedOn} 불러옴`. 장마다 그 달 저장본의 savedAt을 넣는다(최근 3달이면 장마다 다를 수 있음).
 - 읽기 실패(AC-8205.7): 제목·설명 + ErrorCard, 고르기 줄 없음.
 
 ## 5. 저절로 올리기 (TASK-5)
 - 표시 읽기: `readAll`의 `Promise.all`에 `access.readInjMarks(first(Y달 − 2), fill.to).catch(() => null)`을 더한다(실패해도 다른 읽기·할 일은 그대로, AC-8204.2). `uploadGroupsOf`에 `inj: defaultInjGroup(rows)`.
-- 할 일(AC-8204.1): `uploadPlan`이 지금 목록을 sort한 **뒤** 끝에 붙인다. Y = `fill.to`, M = [Y달−2, Y달−1, Y달], read = { from: (Y달−3)-01, to: Y }. due = M 가운데 하나라도 (표시 없음 ∨ grp ≠ key ∨ loadedTo < min(말일, Y)).
+- 할 일(AC-8204.1): `uploadPlan`이 지금 목록을 sort한 **뒤** 끝에 붙인다. Y = `fill.to`, M = [Y달−2, Y달−1, Y달], read = { from: (Y달−3)-01, to: Y }. due = 그날 처음(`throughDay === null || throughDay < Y`) ∧ M 가운데 하나라도 (표시 없음 ∨ grp ≠ key ∨ loadedTo < min(말일, Y)). 시험: 같은 날 두 번째 열기(throughDay = Y)에 표시가 옛것이어도 inj-week 할 일이 없고, 다른 할 일도 없으면 `readAll`이 null.
 - 돌기(AC-8204.4·8204.5): 지금 `for (const task of tasks)` 안 새 가지. `guard(bridge.stream('stats.rows', task.read))` → `guard(requestLoad(worker, { streamId, from, to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }))` → quality가 valid가 아니면 `TaskError('E-BIT-DATA-UNSURE')` → `collectInjPages((req) => guard(requestInjWeek(worker, req)), groups.inj.key, { months: task.months })` → 장이 있으면 `access.saveInjWeeks(saveRowsOf(pages, groups.inj))`. 오류는 지금 catch(`codeOf` · `CHUNK_ONLY`) 그대로.
 - `AutoUpload.tsx`: OWNER `readInjMarks: (from, to) => readInjWeekMarks(from, to)` · `saveInjWeeks: (rows) => saveInjWeeks(rows)`, DESK는 둘 다 `{ desk: true }`.
 
@@ -201,7 +201,8 @@ create trigger stats_inj_weeks_keep_fuller before update on public.stats_inj_wee
 
 ## 위험 / 미해결 질문
 - 관문: SQL을 먼저 붙인다. 안 붙인 동안 — 통계 탭 저장 실패는 조용히 버리고, 저절로 올리기는 표시 읽기 실패로 inj-week 할 일만 없고(AC-8204.2), 저장본 카드는 읽기 실패 오류 카드다.
-- 옛 도우미(extra 없음)는 Worker가 old-helper라 저장되지 않고, 저절로 올리기는 열 때마다 120일을 다시 읽는다(그 의원 도우미를 올리면 사라짐).
+- 옛 도우미(extra 없음)·검사 탈락·저장 실패면 저장되지 않고, 저절로 올리기는 그날 처음 열 때 한 번만 120일을 다시 읽는다(AC-8204.3, 그 의원 도우미를 올리면 사라짐).
+- 저절로 올리기 표시는 previous·fees가 있는지 보지 않는다. 통계 탭 13달 저장의 가장 오래된 달(앞 달 없이 저장)은 세 달 창을 벗어나면 그대로 남는다(전월 대비 칸만 비고 숫자는 맞음).
 - 원장님별 신환 행방·진료비가 몇 명 단위로 작을 수 있다 — 지금 달 줄 sections.doctors처럼 원장님 이름·합계만이고 환자는 없다.
 - 데스크 세션이 그 병원 저장본을 쓸 수 있다(ADR-049와 같은 '위험', 읽기는 못 함).
 - 시험 영향: `StatsScreen.test.tsx`(storage 흉내 더함)·`viewMode.test.tsx`(보는 중 [보고] 탭이 저장본을 읽음 — `@/lib/storage/injWeeks` 흉내), `plan.test.ts`·`runUpload.test.ts`·`AutoUpload.test.tsx`(access·groups 새 칸), `InjWeekSection.test.tsx`·`injWeekText.test.ts`.
