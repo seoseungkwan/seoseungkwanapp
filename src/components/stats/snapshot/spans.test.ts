@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import type { StatsChoice } from '@/components/stats/periodPick'
+import { rangeOf, statsRange } from '@/components/stats/view'
+import { keyOfChoice, snapshotJobs } from './spans'
+
+// 통째 저장 열쇠마다 센 기간(spec stats-snapshot AC-4202.2). 통계 화면과 같은 기간 함수(statsRange·rangeOf)를 쓰는지 본다. 오늘은 지어낸 날이다
+
+const TODAY = '2026-12-03'
+const month = (m: string) => ({ kind: 'month', unit: 'day', month: m }) as const
+
+describe('AC-4202.2 snapshotJobs — 매일 일', () => {
+  it('AC-4202.2 매일 일은 이번 달 m, q90d, q30d, q7d 열쇠이고 기간은 통계 화면과 같다', () => {
+    const jobs = snapshotJobs(TODAY, 'day')
+    expect(jobs.map((job) => job.key)).toEqual(['m12', 'q90d', 'q30d', 'q7d'])
+    expect(jobs.find((job) => job.key === 'q7d')!.range).toEqual(statsRange(TODAY, '7d'))
+    expect(jobs.find((job) => job.key === 'q30d')!.range).toEqual(statsRange(TODAY, '30d'))
+    expect(jobs.find((job) => job.key === 'q90d')!.range).toEqual(statsRange(TODAY, '90d'))
+    expect(jobs.find((job) => job.key === 'm12')!.range).toEqual(rangeOf(TODAY, month('2026-12'), false))
+  })
+
+  it('AC-4202.2 span = 지금 기간 첫날 ~ min(끝 날, 어제), 견줄 기간 그대로', () => {
+    const spans = Object.fromEntries(snapshotJobs(TODAY, 'day').map((job) => [job.key, job.span]))
+    expect(spans).toEqual({
+      q7d: { from: '2026-11-26', to: '2026-12-02', prevFrom: '2026-11-19', prevTo: '2026-11-25' },
+      q30d: { from: '2026-11-03', to: '2026-12-02', prevFrom: '2026-10-04', prevTo: '2026-11-02' },
+      q90d: { from: '2026-09-04', to: '2026-12-02', prevFrom: '2026-06-06', prevTo: '2026-09-03' },
+      m12: { from: '2026-12-01', to: '2026-12-02', prevFrom: '2026-11-01', prevTo: '2026-11-02' },
+    })
+  })
+
+  it('AC-4202.2 오늘이 1일이면 이번 달 열쇠가 없다', () => {
+    expect(snapshotJobs('2026-12-01', 'day').map((job) => job.key)).toEqual(['q90d', 'q30d', 'q7d'])
+  })
+})
+
+describe('AC-4202.2 snapshotJobs — 달마다 일', () => {
+  it('AC-4202.2 달마다 일은 고리 달 가운데 지난 11달(옛 달부터)과 q12m이다', () => {
+    const jobs = snapshotJobs(TODAY, 'month')
+    expect(jobs.map((job) => job.key)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'q12m'])
+    expect(jobs.find((job) => job.key === 'm11')!.range).toEqual(rangeOf(TODAY, month('2026-11'), false))
+    expect(jobs.find((job) => job.key === 'q12m')!.range).toEqual(statsRange(TODAY, '12m'))
+  })
+
+  it('AC-4202.2 지난 달은 한 달 다 차고, q12m은 지난달 말일에서 끝난다(이번 달 날 없음)', () => {
+    const spans = Object.fromEntries(snapshotJobs(TODAY, 'month').map((job) => [job.key, job.span]))
+    expect(spans.m01).toEqual({ from: '2026-01-01', to: '2026-01-31', prevFrom: '2025-12-01', prevTo: '2025-12-31' })
+    expect(spans.m11).toEqual({ from: '2026-11-01', to: '2026-11-30', prevFrom: '2026-10-01', prevTo: '2026-10-31' })
+    expect(spans.q12m).toEqual({ from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-12-31' })
+  })
+
+  it('AC-4202.2 달마다 일은 1일에도 지난 11달이다', () => {
+    const jobs = snapshotJobs('2027-01-01', 'month')
+    expect(jobs.map((job) => job.key)).toEqual(['m02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12', 'q12m'])
+    expect(jobs[0]!.span.from).toBe('2026-02-01')
+    expect(jobs[10]!.span).toEqual({ from: '2026-12-01', to: '2026-12-31', prevFrom: '2026-11-01', prevTo: '2026-11-30' })
+    expect(jobs[11]!.span.to).toBe('2026-12-31')
+  })
+})
+
+describe('AC-4202.2 keyOfChoice', () => {
+  it("AC-4202.2 빠른 단추 '7d'·'30d'·'90d'·'12m' → q7d·q30d·q90d·q12m(month null)", () => {
+    const quick: [StatsChoice, string][] = [
+      ['7d', 'q7d'],
+      ['30d', 'q30d'],
+      ['90d', 'q90d'],
+      ['12m', 'q12m'],
+    ]
+    for (const [choice, key] of quick) expect(keyOfChoice(choice, TODAY)).toEqual({ kind: 'key', key, month: null })
+  })
+
+  it('AC-4202.2 고리 안 달 고르기 → 그 m 열쇠와 그 달(일별·주별 같음)', () => {
+    expect(keyOfChoice(month('2026-11'), TODAY)).toEqual({ kind: 'key', key: 'm11', month: '2026-11' })
+    expect(keyOfChoice(month('2026-12'), TODAY)).toEqual({ kind: 'key', key: 'm12', month: '2026-12' })
+    expect(keyOfChoice(month('2026-01'), TODAY)).toEqual({ kind: 'key', key: 'm01', month: '2026-01' })
+    expect(keyOfChoice({ kind: 'month', unit: 'week', month: '2026-05' }, TODAY)).toEqual({ kind: 'key', key: 'm05', month: '2026-05' })
+  })
+
+  it('AC-4202.2 고리보다 옛 달 → old', () => {
+    expect(keyOfChoice(month('2025-12'), TODAY)).toEqual({ kind: 'old' })
+    expect(keyOfChoice(month('2020-01'), TODAY)).toEqual({ kind: 'old' })
+  })
+
+  it('AC-4202.2 해 고르기·직접 날짜 → custom', () => {
+    expect(keyOfChoice({ kind: 'year', year: '2026' }, TODAY)).toEqual({ kind: 'custom' })
+    expect(keyOfChoice({ kind: 'custom', unit: 'day', from: '2026-11-01', to: '2026-11-30' }, TODAY)).toEqual({ kind: 'custom' })
+  })
+})

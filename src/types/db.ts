@@ -81,6 +81,19 @@ export type NewDoctorLine = Omit<SavedDoctorLine, 'id'>
 // 주사치료 현황 저장본(spec inj-save REQ-8201). 기준은 supabase/migrations/20261203100000_stats_inj_weeks.sql
 export type StatsInjWeekRow = { hospital_id: string; month: string; grp: string; loaded_to: string; page: unknown; updated_at: string }
 
+// 통계 통째 저장본(spec stats-snapshot REQ-4201). 기준은 supabase/migrations/20261204000000_stats_snapshots.sql.
+// 열쇠 = (hospital_id, period_key, part). body는 읽은 뒤 validateSnapshotRow로 검사한다
+export type StatsSnapshotRow = {
+  hospital_id: string
+  period_key: string // q7d·q30d·q90d·q12m·m01~m12·all
+  part: string // bit·split·rx(q*·m*) · wide·report(all)
+  as_of: string // 자료 끝 날 YYYY-MM-DD
+  span: { from: string; to: string; prevFrom: string | null; prevTo: string | null }
+  sig: string // s + 16진 16자
+  body: Record<string, unknown>
+  updated_at: string
+}
+
 // 청구 설정 표(precheck design.md 8-1). hospital_id·updated_at·id는 DB가 정한다(읽기만, 보내지 않는다)
 export type ClaimRuleSettingRow = {
   hospital_id: string
