@@ -6,11 +6,27 @@ import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/type
 import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
 import { INJ_BADGE, INJ_KPI_LEAD, injPaper, lineText, type InjPaperView, type InjTd } from './injWeekText'
 
-// 주차별 주사치료 현황 종이 두 장 그림 (spec inj-week REQ-8403 · REQ-8405, design.md §6, 시안 docs/mockups/inj-week 3판 .paper).
+// 주차별 치료 현황 종이 두 장 그림 (spec inj-week REQ-8403 · REQ-8405, treat-week REQ-1901 · REQ-1904 · REQ-1905, 시안 docs/mockups/treat-week 2판 .paper).
 // 글자·숫자는 injPaper가 만든 보기 그대로인지, 색·막대·그래프·쪽 번호를 어떻게 입히는지만 본다(글자 셈은 injWeekText 시험).
 // 이름·숫자는 모두 시험 안에서 지은 가짜다. 2026년 11월: 1일이 일요일 → 주차 11/1~7 · 8~14 · 15~21 · 22~28 · 29~30
 
-const c = (days: number, fresh: number, freshInj: number, again: number, againInj: number, amount: number): InjCell => ({ days, fresh, freshInj, again, againInj, amount })
+/** once(1회 신환)는 줄 때만 칸에 싣는다(옛 저장본에는 없다) */
+const c = (days: number, fresh: number, freshInj: number, again: number, againInj: number, amount: number, once?: number): InjCell => ({
+  days,
+  fresh,
+  freshInj,
+  again,
+  againInj,
+  amount,
+  ...(once === undefined ? {} : { once }),
+})
+const bare = (cell: InjCell): InjCell => c(cell.days, cell.fresh, cell.freshInj, cell.again, cell.againInj, cell.amount)
+/** 1회 신환을 세기 전 옛 장: 모든 칸에서 once를 뺀다 */
+const oldMonth = (m: InjWeekMonth): InjWeekMonth => ({
+  ...m,
+  doctors: m.doctors.map((d) => ({ ...d, weeks: d.weeks.map((w) => (w === null ? null : bare(w))), total: bare(d.total) })),
+  total: bare(m.total),
+})
 const NOV_WEEKS = [
   { from: '2026-11-01', to: '2026-11-07', loaded: true },
   { from: '2026-11-08', to: '2026-11-14', loaded: true },
@@ -18,18 +34,24 @@ const NOV_WEEKS = [
   { from: '2026-11-22', to: '2026-11-28', loaded: true },
   { from: '2026-11-29', to: '2026-11-30', loaded: true },
 ]
-// 김하늘: 1주차 신환 12 중 9(75%) · 2주차 신환 8(흐림) · 4주차 재진 9(흐림) · 5주차 신환 0(분모 0)
+// 김하늘: 1주차 신환 12 중 9(75%) · 2주차 신환 8(흐림) · 4주차 재진 9(흐림) · 5주차 신환 0(분모 0). 1회 신환 3/9(흐림) · 2/8 · 6/12 · 5/7 · 0/0 → 16/36
 const KIM = {
   name: '김하늘 원장',
-  weeks: [c(5, 12, 9, 200, 160, 10_000_000), c(6, 8, 8, 240, 180, 12_000_000), c(6, 15, 12, 240, 180, 12_345_679), c(6, 10, 7, 9, 3, 5_000_000), c(2, 0, 0, 60, 30, 3_000_000)],
-  total: c(25, 45, 36, 749, 553, 42_345_679),
+  weeks: [
+    c(5, 12, 9, 200, 160, 10_000_000, 3),
+    c(6, 8, 8, 240, 180, 12_000_000, 2),
+    c(6, 15, 12, 240, 180, 12_345_679, 6),
+    c(6, 10, 7, 9, 3, 5_000_000, 5),
+    c(2, 0, 0, 60, 30, 3_000_000, 0),
+  ],
+  total: c(25, 45, 36, 749, 553, 42_345_679, 16),
 }
 const PARK = {
   name: '박바다 원장',
-  weeks: [c(5, 3, 2, 20, 10, 2_000_000), c(6, 4, 3, 30, 15, 3_000_000), c(6, 5, 4, 40, 30, 4_000_000), c(6, 6, 5, 50, 40, 5_000_000), c(2, 2, 1, 10, 5, 1_000_000)],
-  total: c(25, 20, 15, 150, 100, 15_000_000),
+  weeks: [c(5, 3, 2, 20, 10, 2_000_000, 1), c(6, 4, 3, 30, 15, 3_000_000, 3), c(6, 5, 4, 40, 30, 4_000_000, 2), c(6, 6, 5, 50, 40, 5_000_000, 0), c(2, 2, 1, 10, 5, 1_000_000, 1)],
+  total: c(25, 20, 15, 150, 100, 15_000_000, 7),
 }
-const NOV: InjWeekMonth = { month: '2026-11', from: '2026-11-01', to: '2026-11-30', last: '2026-11-30', weeks: NOV_WEEKS, doctors: [KIM, PARK], total: c(26, 65, 51, 899, 653, 57_345_679) }
+const NOV: InjWeekMonth = { month: '2026-11', from: '2026-11-01', to: '2026-11-30', last: '2026-11-30', weeks: NOV_WEEKS, doctors: [KIM, PARK], total: c(26, 65, 51, 899, 653, 57_345_679, 23) }
 const OCT: InjWeekMonth = {
   month: '2026-10',
   from: '2026-10-01',
@@ -37,13 +59,13 @@ const OCT: InjWeekMonth = {
   last: '2026-10-31',
   weeks: [],
   doctors: [
-    { name: '박바다 원장', weeks: [], total: c(25, 20, 16, 150, 105, 10_000_000) },
-    { name: '김하늘 원장', weeks: [], total: c(25, 40, 28, 750, 525, 40_000_000) },
+    { name: '박바다 원장', weeks: [], total: c(25, 20, 16, 150, 105, 10_000_000, 8) },
+    { name: '김하늘 원장', weeks: [], total: c(25, 40, 28, 750, 525, 40_000_000, 10) },
   ],
-  total: c(30, 60, 45, 900, 630, 50_000_000),
+  total: c(30, 60, 45, 900, 630, 50_000_000, 18),
 }
-// 앞 달이 더 높음: 신환주사율·재진주사율·일평균 ▼, 하루 재진 ▲
-const OCT_HIGH: InjWeekMonth = { ...OCT, total: c(30, 60, 55, 900, 800, 90_000_000) }
+// 앞 달이 더 높음: 신환치료율·재진치료율·1회 신환율·일평균 ▼, 하루 재진 ▲
+const OCT_HIGH: InjWeekMonth = { ...OCT, total: c(30, 60, 55, 900, 800, 90_000_000, 30) }
 // 11월 14일까지만 불러옴: 3~5주차는 불러오지 않음
 const PARTIAL: InjWeekMonth = {
   ...NOV,
@@ -56,13 +78,14 @@ const FATES: InjFate[] = [
   { name: '김하늘 원장', cohort: 40, same: 23, other: 3, none: 14, waiting: 5 },
   { name: '박바다 원장', cohort: 20, same: 5, other: 1, none: 14, waiting: 0 },
 ]
-// 평균 80,000 · 45,002 · 60,000 · 65,000 → 김하늘 +34,998원(주사한 날이 더), 박바다 −5,000원(안 한 날이 더)
+// 평균 80,000 · 45,002 · 60,000 · 65,000 → 김하늘 +34,998원(치료한 날이 더), 박바다 −5,000원(안 한 날이 더)
 const FEES: InjFee[] = [
   { name: '김하늘 원장', inj: { n: 500, amount: 40_000_000 }, plain: { n: 200, amount: 9_000_500 } },
   { name: '박바다 원장', inj: { n: 100, amount: 6_000_000 }, plain: { n: 50, amount: 3_250_000 } },
 ]
 const page = (month: InjWeekMonth, previous: InjWeekMonth | null, more: Partial<Pick<InjWeekPage, 'fates' | 'fees'>> = {}): InjWeekPage => ({ month, previous, fates: FATES, fees: FEES, ...more })
-const CTX = { hospitalName: '샘플정형외과', groupName: '주사', loadedOn: '2026-12-03', note: '' }
+// 묶음 이름에 '주사'가 없다(AC-1901.4)
+const CTX = { hospitalName: '샘플정형외과', groupName: '도수', loadedOn: '2026-12-03', note: '' }
 const viewOf = (p: InjWeekPage = page(NOV, OCT), note = '') => injPaper(p, { ...CTX, note })
 
 const drawFirst = (view: InjPaperView = viewOf()) => render(<InjWeekPaper view={view} />).container.querySelector('article')!
@@ -77,17 +100,17 @@ const CAT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5']
 afterEach(cleanup)
 
 describe('AC-8403.1: 1장 머리 띠 · 쪽 번호', () => {
-  it('AC-8403.1: 종이는 인쇄 표시 article이고 머리는 단색 남색 띠(흰 글, 그라데이션 없음)에 제목 h4 · 꼬리표 넷(흰색 옅은 바탕 둥근 끝)이다', () => {
+  it('AC-1901.2 · AC-8403.1: 종이는 인쇄 표시 article이고 머리는 단색 남색 띠(흰 글, 그라데이션 없음)에 제목 h4 · 꼬리표 넷(흰색 옅은 바탕 둥근 끝)이다', () => {
     const view = viewOf()
     const paper = drawFirst(view)
     expect(paper.hasAttribute('data-print-inj')).toBe(true)
-    expect(paper.getAttribute('aria-label')).toBe('2026년 11월 주차별 주사치료 현황')
+    expect(paper.getAttribute('aria-label')).toBe('2026년 11월 주차별 치료 현황')
     const band = one(paper, 'band')
     expect(classes(band)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
     expect(band.outerHTML).not.toMatch(/bg-linear|bg-gradient|from-|via-|gradient/)
-    expect(within(band).getByRole('heading', { level: 4 }).textContent).toBe('2026년 11월 주차별 주사치료 현황')
+    expect(within(band).getByRole('heading', { level: 4 }).textContent).toBe('2026년 11월 주차별 치료 현황')
     const chips = parts(band, 'chip')
-    expect(chips.map((chip) => chip.textContent)).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명 통합', '주사 묶음: 주사'])
+    expect(chips.map((chip) => chip.textContent)).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명 통합', '치료 묶음: 도수'])
     for (const chip of chips) expect(classes(chip)).toEqual(expect.arrayContaining(['rounded-full', 'bg-surface/15']))
   })
 
@@ -128,11 +151,15 @@ describe('AC-8403.5: 총평 줄 점', () => {
   })
 })
 
-describe('AC-8403.2: 요약 칸 여섯', () => {
-  it('AC-8403.2: 칸마다 이름 · 값 · 전월 대비 글 + 둥근 꼬리표이고, 왼쪽에 accent 세로 줄이 있다(네 변 테두리 없음)', () => {
+describe('AC-1904.5 · AC-8403.2: 요약 칸 일곱', () => {
+  it('AC-1904.5 · AC-1904.1 · AC-8403.2: 칸 일곱이 한 줄(일곱 칸 격자)이고 칸마다 이름 · 값 · 전월 대비 글 + 둥근 꼬리표, 왼쪽에 accent 세로 줄이 있다(네 변 테두리 없음)', () => {
     const view = viewOf()
     const kpis = parts(drawFirst(view), 'kpi')
-    expect(kpis).toHaveLength(6)
+    expect(kpis).toHaveLength(7)
+    const grid = kpis[0]!.parentElement!
+    expect(classes(grid)).toEqual(expect.arrayContaining(['grid', 'grid-cols-7']))
+    expect(classes(grid)).not.toContain('grid-cols-6')
+    expect([...grid.children]).toEqual(kpis)
     kpis.forEach((kpi, i) => {
       const k = view.kpis[i]!
       expect(one(kpi, 'kpi-label').textContent).toBe(k.label)
@@ -142,14 +169,25 @@ describe('AC-8403.2: 요약 칸 여섯', () => {
       expect(classes(one(kpi, 'kpi-bar'))).toContain('bg-accent')
       expect(classes(kpi)).not.toContain('border')
     })
-    expect(kpis.map((kpi) => one(kpi, 'kpi-label').textContent)).toEqual(['병원 신환주사율', '병원 재진주사율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
+    expect(kpis.map((kpi) => one(kpi, 'kpi-label').textContent)).toEqual(['병원 신환치료율', '병원 재진치료율', '병원 1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
+    expect(one(kpis[2]!, 'kpi-value').textContent).toBe('45.1%')
+    expect(one(kpis[2]!, 'kpi-delta').textContent).toBe('전월 대비 ▲ 5.1%p')
+    expect(classes(one(kpis[2]!, 'pill'))).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
+  })
+
+  it('AC-1904.1 · AC-1904.5: 집계 중이면 셋째 칸 이름 병원 1회 신환율 (집계 중) · 대비 – (이번 달은 말일 뒤에 굳어요)(회색 꼬리표)', () => {
+    const third = parts(drawFirst(viewOf(page(PARTIAL, OCT))), 'kpi')[2]!
+    expect(one(third, 'kpi-label').textContent).toBe('병원 1회 신환율 (집계 중)')
+    expect(one(third, 'kpi-delta').textContent).toBe('전월 대비 – (이번 달은 말일 뒤에 굳어요)')
+    expect(classes(one(third, 'pill'))).toEqual(expect.arrayContaining(['bg-st-line', 'text-cat-5']))
   })
 
   it('AC-8403.2: ▲ = st-up-soft 바탕 · st-up 글(빨강), ▼ = accent-soft 바탕 · accent-strong 글(파랑), 그 밖(– · ＝) = st-line 바탕 · cat-5 글', () => {
     const view = viewOf(page(NOV, OCT_HIGH))
     const pills = parts(drawFirst(view), 'kpi').map((kpi) => one(kpi, 'pill'))
-    expect(view.kpis.map((k) => k.delta.dir)).toEqual(['down', 'down', 'up', 'down', 'down', 'down'])
-    expect(classes(pills[2]!)).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
+    expect(view.kpis.map((k) => k.delta.dir)).toEqual(['down', 'down', 'down', 'up', 'down', 'down', 'down'])
+    expect(classes(pills[3]!)).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
+    expect(classes(pills[2]!)).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
     expect(classes(pills[0]!)).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
     expect(classes(pills[0]!)).not.toContain('text-cat-3')
     cleanup()
@@ -162,7 +200,7 @@ describe('AC-8403.2: 요약 칸 여섯', () => {
 })
 
 describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
-  it('AC-8403.3: 원장님마다 머리 = 색 점(줄 차례 cat) + 굵은 이름 + · M월 글(h5)과 오른쪽 두 값(값 600), 표 머리 열둘(accent-soft 바탕)', () => {
+  it('AC-1904.5 · AC-1904.2 · AC-8403.3: 원장님마다 머리 = 색 점(줄 차례 cat) + 굵은 이름 + · M월 글(h5)과 오른쪽 두 값(값 600), 표 머리 열넷(accent-soft 바탕)', () => {
     const view = viewOf()
     const rooms = parts(drawFirst(view), 'room')
     expect(rooms).toHaveLength(2)
@@ -173,18 +211,21 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
       expect(parts(room, 'stat').map((s) => s.textContent)).toEqual(r.stats.map((s) => `${s.label} ${s.value}`))
       for (const stat of parts(room, 'stat')) expect(classes(stat.querySelector('em')!)).toContain('font-semibold')
       const heads = [...room.querySelectorAll('th')]
+      expect(heads).toHaveLength(14)
       expect(heads.map((th) => th.textContent)).toEqual([...r.columns])
+      expect(heads.map((th) => th.textContent)).toEqual(['구분', '진료일수', '신환', '신환 치료', '신환치료율', '신환 전주 대비', '1회 신환', '1회 신환율', '재진', '재진 치료', '재진치료율', '재진 전주 대비', '총 진료비', '일평균 진료비'])
       for (const th of heads) expect(classes(th)).toContain('bg-accent-soft')
     })
     expect(view.rooms.map((r) => r.color)).toEqual([0, 1])
   })
 
-  it('AC-8403.3: 주차 줄 · 총합 줄 칸 글은 보기 그대로이고, 짝수 줄 st-canvas 줄무늬 · 총합 줄 accent-soft 바탕과 위 선 · 대비는 방향 색이다', () => {
+  it('AC-1904.5 · AC-8403.3: 주차 줄 · 총합 줄 칸 글(열넷)은 보기 그대로이고, 짝수 줄 st-canvas 줄무늬 · 총합 줄 accent-soft 바탕과 위 선 · 대비는 방향 색이다', () => {
     const view = viewOf()
     const room = parts(drawFirst(view), 'room')[0]!
     const rows = [...room.querySelectorAll('tbody tr')]
     const r = view.rooms[0]!
     expect(rows.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))).toEqual(r.rows.map((row) => (row.kind === 'wait' ? [row.label, row.text] : row.cells.map(tdText))))
+    for (const tr of rows) expect(tr.querySelectorAll('td')).toHaveLength(14)
     for (const tr of rows.slice(0, -1)) expect(classes(tr)).toContain('even:bg-st-canvas')
     const total = rows.at(-1)!
     for (const td of total.querySelectorAll('td')) expect(classes(td)).toEqual(expect.arrayContaining(['bg-accent-soft', 'border-t', 'font-semibold']))
@@ -195,21 +236,21 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     expect(lastMonth.querySelector('span')!.textContent).toBe('(▲ 10.0%p)')
   })
 
-  it('AC-8403.3: 불러오지 않은 주차는 머리 칸 + 아직 불러오지 않았어요 한 칸이다', () => {
+  it('AC-1904.2 · AC-8403.3: 불러오지 않은 주차는 머리 칸 + 열세 칸을 잇는 아직 불러오지 않았어요 한 칸이다', () => {
     const room = parts(drawFirst(viewOf(page(PARTIAL, OCT))), 'room')[0]!
     const wait = [...room.querySelectorAll('tbody tr')][2]!
     const cells = [...wait.querySelectorAll('td')]
     expect(cells.map((td) => td.textContent)).toEqual(['3주차 (11/15~11/21)', '아직 불러오지 않았어요'])
-    expect(cells[1]!.getAttribute('colspan')).toBe('11')
+    expect(cells[1]!.getAttribute('colspan')).toBe('13')
     expect(classes(cells[1]!)).toContain('text-left') // 시안 3판: 머리 칸 바로 옆에서 시작
   })
 
-  it('AC-8403.4: 주사율 칸 안 글 뒤에 원장님 색 막대(폭 = 주사율), 흐린 칸은 흐린 글씨 · 더 옅은 막대, – 이면 막대 없음', () => {
+  it('AC-1904.5 · AC-8403.4: 치료율 칸 안 글 뒤에 원장님 색 막대(폭 = 치료율), 흐린 칸은 흐린 글씨 · 더 옅은 막대, – 이면 막대 없음', () => {
     const view = viewOf()
     const rooms = parts(drawFirst(view), 'room')
     const rowsOf = (i: number) => [...rooms[i]!.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')])
     const kim = rowsOf(0)
-    // 1주차 신환주사율 9/12 = 75.0%
+    // 1주차 신환치료율 9/12 = 75.0%
     const first = kim[0]![4]!
     const bar = first.querySelector('[data-bar]') as HTMLElement
     expect(bar.style.width).toBe('75%')
@@ -223,10 +264,48 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     // 5주차 신환 0: – · 막대 없음
     expect(kim[4]![4]!.textContent).toBe('–')
     expect(kim[4]![4]!.querySelector('[data-bar]')).toBeNull()
-    // 박바다는 둘째 색
-    expect(classes(rowsOf(1)[0]![8]!.querySelector('[data-bar]')!)).toContain('bg-cat-2')
+    // 박바다는 둘째 색(재진치료율 칸)
+    expect(classes(rowsOf(1)[0]![10]!.querySelector('[data-bar]')!)).toContain('bg-cat-2')
     // 총합 줄은 막대 없음
     expect(kim.at(-1)!.some((td) => td.querySelector('[data-bar]') !== null)).toBe(false)
+  })
+
+  it('AC-1904.5 · AC-1904.2: 1회 신환율 칸도 치료율 칸과 같은 꼴 — 원장님 색 막대(폭 = 율), 신환 치료 10건보다 적으면 흐림, 총합 줄은 막대 없음', () => {
+    const view = viewOf()
+    const rooms = parts(drawFirst(view), 'room')
+    const rowsOf = (i: number) => [...rooms[i]!.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')])
+    const kim = rowsOf(0)
+    // 1주차 1회 신환 3/9 = 33.3%(신환 치료 9 → 흐림)
+    const thin = kim[0]![7]!
+    expect(thin.textContent).toBe('33.3%')
+    expect(kim[0]![6]!.textContent).toBe('3')
+    expect((thin.querySelector('[data-bar]') as HTMLElement).style.width).toBe('33.33%')
+    expect(classes(thin)).toEqual(expect.arrayContaining(['font-normal', 'text-st-muted']))
+    expect(classes(thin.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-cat-1', 'opacity-5']))
+    // 3주차 6/12 = 50.0%(굵게 · 옅은 막대 15)
+    const bold = kim[2]![7]!
+    expect(bold.textContent).toBe('50.0%')
+    expect(classes(bold)).toContain('font-semibold')
+    expect((bold.querySelector('[data-bar]') as HTMLElement).style.width).toBe('50%')
+    expect(classes(bold.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-cat-1', 'opacity-15']))
+    // 5주차 신환 치료 0: – · 막대 없음
+    expect(kim[4]![7]!.textContent).toBe('–')
+    expect(kim[4]![7]!.querySelector('[data-bar]')).toBeNull()
+    // 박바다 막대는 둘째 색
+    expect(classes(rowsOf(1)[0]![7]!.querySelector('[data-bar]')!)).toContain('bg-cat-2')
+    // 총합 줄: 수 · 율 글만
+    expect([kim.at(-1)![6]!.textContent, kim.at(-1)![7]!.textContent]).toEqual(['16', '44.4%'])
+    // 한 주차 줄의 막대는 율 칸 셋
+    expect(kim[0]!.filter((td) => td.querySelector('[data-bar]') !== null)).toHaveLength(3)
+  })
+
+  it('AC-1904.2: 옛 저장본(once 없음)은 1회 신환 두 칸 모두 – · 막대 없음', () => {
+    const room = parts(drawFirst(viewOf(page(oldMonth(NOV), oldMonth(OCT)))), 'room')[0]!
+    const rows = [...room.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')])
+    for (const row of rows) {
+      expect([row[6]!.textContent, row[7]!.textContent]).toEqual(['–', '–'])
+      expect(row[7]!.querySelector('[data-bar]')).toBeNull()
+    }
   })
 })
 
@@ -284,7 +363,7 @@ describe('AC-8403.7: 그래프 넷', () => {
       const texts = [...svg.querySelectorAll('text')].map((t) => t.textContent)
       expect(texts).toEqual([...view.charts[i]!.ticks, '1주', '2주', '3주', '4주', '5주'])
     })
-    expect(parts(paper, 'chart').map((chart) => chart.querySelector('svg')!.getAttribute('aria-label'))).toEqual(['신환주사율 추이', '재진주사율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
+    expect(parts(paper, 'chart').map((chart) => chart.querySelector('svg')!.getAttribute('aria-label'))).toEqual(['신환치료율 추이', '재진치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
   })
 
   it('AC-8403.7: 앞 셋은 원장님마다 선(원장님 색) + 흰 속 점, 값이 없는 주는 점이 없다', () => {
@@ -294,7 +373,7 @@ describe('AC-8403.7: 그래프 넷', () => {
     expect(lines).toHaveLength(2)
     expect(classes(lines[0]!)).toContain('stroke-cat-1')
     expect(classes(lines[1]!)).toContain('stroke-cat-2')
-    // 김하늘 신환주사율: 5주차 분모 0 → 점 넷, 박바다 점 다섯
+    // 김하늘 신환치료율: 5주차 분모 0 → 점 넷, 박바다 점 다섯
     const dots = [...svg.querySelectorAll('circle')]
     expect(dots).toHaveLength(9)
     for (const dot of dots) expect(classes(dot)).toContain('fill-surface')
@@ -397,7 +476,7 @@ describe('AC-5703.3: 주차별 총 진료비 막대는 주차 칸 가운데에 �
       expect(weekXs(svg)).toEqual(line)
       expect(svg.querySelectorAll('rect')).toHaveLength(0)
     }
-    // 신환주사율: 김하늘 점 넷(5주차 분모 0) 뒤 박바다 점 다섯
+    // 신환치료율: 김하늘 점 넷(5주차 분모 0) 뒤 박바다 점 다섯
     const dots = [...parts(paper, 'chart')[0]!.querySelectorAll('circle')]
     expect(dots.slice(4).map((dot) => num(dot, 'cx'))).toEqual(line)
   })
@@ -412,7 +491,7 @@ describe('AC-8405.1: 2장 머리 띠 · 쪽 번호', () => {
     const band = one(paper, 'band')
     expect(classes(band)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
     expect(within(band).getByRole('heading', { level: 4 }).textContent).toBe('2026년 11월 원장님 비교')
-    expect(parts(band, 'chip').map((chip) => chip.textContent)).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명', '주사 묶음: 주사'])
+    expect(parts(band, 'chip').map((chip) => chip.textContent)).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명', '치료 묶음: 도수'])
     expect(one(paper, 'band-right').textContent).toBe(`${INJ_BADGE}통계 보고서 · 비트 숫자로 저절로 계산2026-12-03 불러옴`)
     const foot = one(paper, 'foot')
     expect(foot.children[0]!.textContent).toBe(view.compare.foot)
@@ -493,12 +572,12 @@ describe('AC-8405.3: 신환이 다시 왔나', () => {
   })
 })
 
-describe('AC-8405.4: 주사한 날 vs 안 한 날', () => {
-  it('AC-8405.4: 원장님마다 막대 두 줄(주사한 날 = 원장님 색 · 안 한 날 = 같은 색 옅게, 글 N,NNN원 · N건, 폭) · 오른쪽 차이 꼬리표(방향 색) · 안내', () => {
+describe('AC-1901.3 · AC-8405.4: 치료한 날 vs 안 한 날', () => {
+  it('AC-1901.3 · AC-8405.4: 원장님마다 막대 두 줄(치료한 날 = 원장님 색 · 안 한 날 = 같은 색 옅게, 글 N,NNN원 · N건, 폭) · 오른쪽 차이 꼬리표(방향 색) · 안내', () => {
     const view = viewOf()
     const fee = one(drawSecond(view), 'fee')
     const f = view.compare.fee
-    expect(within(fee).getByRole('heading', { level: 5 }).textContent).toBe('주사한 날 vs 안 한 날 · 11월 1회 진료비')
+    expect(within(fee).getByRole('heading', { level: 5 }).textContent).toBe('치료한 날 vs 안 한 날 · 11월 1회 진료비')
     const rows = parts(fee, 'fee-row')
     expect(rows).toHaveLength(2)
     rows.forEach((row, i) => {
@@ -515,7 +594,8 @@ describe('AC-8405.4: 주사한 날 vs 안 한 날', () => {
       expect(one(row, 'diff').textContent).toBe(`${r.diff.text}${r.diff.note ?? ''}`)
     })
     expect(classes(one(rows[0]!, 'pill'))).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
-    expect(one(rows[0]!, 'diff').textContent).toBe('+34,998원주사한 날이 더')
+    expect(one(rows[0]!, 'diff').textContent).toBe('+34,998원치료한 날이 더')
+    expect(one(rows[1]!, 'diff').textContent).toBe('−5,000원안 한 날이 더')
     expect(classes(one(rows[1]!, 'pill'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
     expect(within(fee).getByText(f.note!)).toBeTruthy()
   })
@@ -525,7 +605,7 @@ describe('AC-8405.4: 주사한 날 vs 안 한 날', () => {
     const row = one(drawSecond(viewOf(page(NOV, OCT, { fees }))), 'fee-row')
     const fill = parts(row, 'fee-bar')[0]!.querySelector('[data-bar]') as HTMLElement
     expect(fill.style.width).toBe('0%')
-    expect(parts(row, 'fee-bar')[0]!.textContent).toBe('주사한 날–')
+    expect(parts(row, 'fee-bar')[0]!.textContent).toBe('치료한 날–')
     expect(one(row, 'diff').textContent).toBe('–')
     expect(classes(one(row, 'pill'))).toEqual(expect.arrayContaining(['bg-st-line', 'text-cat-5']))
   })
@@ -537,5 +617,99 @@ describe('AC-8405.4: 주사한 날 vs 안 한 날', () => {
     const fee = one(drawSecond(viewOf(page(NOV, OCT, { fees }))), 'fee')
     expect(parts(fee, 'fee-row')).toEqual([])
     expect(within(fee).getByText(text)).toBeTruthy()
+  })
+})
+
+describe('AC-1905.1 · AC-1905.5: 2장 1회 신환 환자', () => {
+  const NOTE = '1회 신환율이 높을수록 첫날 치료 뒤 그 치료로 다시 오지 않은 신환이 많아요. 다른 진료로 다시 온 것은 상관없어요.'
+
+  it('AC-1905.1: 칸 차례는 원장님 나란히 → 신환이 다시 왔나 → 1회 신환 환자 → 치료한 날 vs 안 한 날이고, 제목 h5 = 1회 신환 환자 + 작은 글', () => {
+    const paper = drawSecond()
+    const sections = [...paper.querySelectorAll('section[data-part]')].map((el) => el.getAttribute('data-part'))
+    expect(sections).toEqual(['side', 'fate', 'once', 'fee'])
+    const once = one(paper, 'once')
+    expect(once.tagName.toLowerCase()).toBe('section')
+    expect(once.getAttribute('aria-label')).toBe('1회 신환 환자')
+    expect(within(once).getByRole('heading', { level: 5 }).textContent).toBe("1회 신환 환자 · 11월 '도수' 받은 신환 중, 그 달 말일까지 다시 안 받음")
+    cleanup()
+    const partial = one(drawSecond(viewOf(page(PARTIAL, OCT))), 'once')
+    expect(within(partial).getByRole('heading', { level: 5 }).textContent).toBe("1회 신환 환자 · 11월 '도수' 받은 신환 중, 그 달 말일까지 다시 안 받음 · 집계 중")
+  })
+
+  it('AC-1905.5 · AC-1905.2: 원장님마다 신환이 다시 왔나와 같은 줄 모양(이름 110px · 막대 · 큰 글 96px) — 1회 조각 = 원장님 색 흰 글, 다시 받음 조각 = 원장님 색 28% 진한 글, 큰 1회 신환율 · 명수 줄', () => {
+    const view = viewOf()
+    const once = one(drawSecond(view), 'once')
+    const o = view.compare.once
+    const rows = parts(once, 'once-row')
+    expect(rows).toHaveLength(2)
+    const soft = ['bg-cat-1/28', 'bg-cat-2/28']
+    rows.forEach((row, i) => {
+      const r = o.rows[i]!
+      expect(classes(row)).toEqual(expect.arrayContaining(['grid', 'grid-cols-[110px_1fr_96px]']))
+      expect(one(row, 'who').textContent).toBe(r.name)
+      expect(classes(one(one(row, 'who'), 'dot'))).toContain(CAT[r.color])
+      const [first, again] = [one(row, 'once'), one(row, 'again')]
+      expect(first.style.width).toBe(percent(r.parts[0]!.width))
+      expect(again.style.width).toBe(percent(r.parts[1]!.width))
+      expect(first.textContent).toBe(r.parts[0]!.label ?? '')
+      expect(again.textContent).toBe(r.parts[1]!.label ?? '')
+      expect(classes(first)).toEqual(expect.arrayContaining([CAT[r.color], 'text-surface']))
+      expect(classes(again)).toEqual(expect.arrayContaining([soft[i], 'text-st-ink-2']))
+      expect(one(row, 'big').textContent).toBe(`${r.big}${r.bigLabel}`)
+      expect(one(row, 'once-note').textContent).toBe(r.note)
+    })
+    expect(one(rows[0]!, 'once').textContent).toBe('1회 44%')
+    expect(one(rows[0]!, 'again').textContent).toBe('다시 받음 56%')
+    expect(one(rows[0]!, 'big').textContent).toBe('44.4%1회 신환율')
+    expect(one(rows[0]!, 'once-note').textContent).toBe("'도수' 받은 신환 36명 · 1회 16명 · 그 달 안에 다시 받음 20명 · 병원 45.1%")
+    // 두 조각 폭 합 = 100%
+    for (const row of rows) expect(parseFloat(one(row, 'once').style.width) + parseFloat(one(row, 'again').style.width)).toBeCloseTo(100, 1)
+  })
+
+  it('AC-1905.5 · AC-1905.3: 칸 이름표(같은 원장님·다른 원장님·안 옴 같은 줄)는 없고, 줄 아래 작은 글이 늘 있다', () => {
+    const once = one(drawSecond(), 'once')
+    expect(parts(once, 'key')).toEqual([])
+    expect(once.textContent).not.toContain('같은 원장님')
+    expect(within(once).getByText(NOTE)).toBeTruthy()
+  })
+
+  it.each<[string, InjWeekPage, string]>([
+    ['원장님 줄이 없음', page({ ...NOV, doctors: [], total: c(0, 0, 0, 0, 0, 0, 0) }, OCT, { fates: [], fees: [] }), '이달 신환이 없어요.'],
+    ['옛 저장본(once 없음)', page(oldMonth(NOV), OCT), '이 종이를 저장할 때는 1회 신환을 세지 않았어요. 다음 저장부터 보여요.'],
+  ])('AC-1905.3: %s이면 줄 대신 그 글이고 아래 작은 글은 그대로다', (_name, p, text) => {
+    const once = one(drawSecond(viewOf(p)), 'once')
+    expect(parts(once, 'once-row')).toEqual([])
+    expect(within(once).getByText(text)).toBeTruthy()
+    expect(within(once).getByText(NOTE)).toBeTruthy()
+  })
+
+  it('AC-1905.5: 2장 안에 상자 안 상자가 없고 목록에 글머리 점이 없다', () => {
+    const paper = drawSecond()
+    expect(nestedBoxes(paper)).toEqual([])
+    for (const ul of one(paper, 'once').querySelectorAll('ul')) expect(classes(ul)).toContain('list-none')
+  })
+
+  it('AC-1905.4: 2장 아래 계산 글은 보기 그대로(묶음 이름 넣음)이고 쪽 번호 2 / 2', () => {
+    const view = viewOf()
+    const foot = one(drawSecond(view), 'foot')
+    expect(foot.children[0]!.textContent).toBe(view.compare.foot)
+    expect(view.compare.foot).toContain("1회 신환율 = 그 달 '도수' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람의 비율")
+  })
+})
+
+describe("AC-1901.4: 묶음 이름에 '주사'가 없으면 그린 종이 두 장 어디에도 '주사'가 없다", () => {
+  it.each<[string, InjWeekPage]>([
+    ['다 불러온 달', page(NOV, OCT)],
+    ['집계 중', page(PARTIAL, OCT)],
+    ['원장님 한 분 · 앞 달 없음', page(ONE, null, { fates: [FATES[0]!], fees: [FEES[0]!] })],
+    ['옛 저장본 · 옛 도우미', page(oldMonth(NOV), oldMonth(OCT), { fees: null })],
+  ])('AC-1901.4: %s', (_name, p) => {
+    const view = injPaper(p, { ...CTX, note: '메모', savedAt: '2026-11-15 07:52' })
+    const first = drawFirst(view)
+    const second = drawSecond(view)
+    for (const paper of [first, second]) {
+      expect(paper.textContent).not.toContain('주사')
+      expect(paper.outerHTML).not.toContain('주사')
+    }
   })
 })
