@@ -398,7 +398,7 @@ function page2(md, prev) {
 // ── 화면 ──
 document.getElementById('crumb').textContent = ADMIN ? '관리자 › 보는 의원: 샘플정형외과 › 통계 › 보고' : '통계 › 보고 (비트 없는 PC)'
 document.getElementById('above').textContent = ADMIN ? '보는 의원 띠 · 보고 문장 · 월간 보고서 (지금 그대로, 읽기만)' : '보고 문장 · 월간 보고서 (지금 그대로)'
-document.getElementById('subTail').textContent = '그 병원 비트 PC가 저장한 달만 고를 수 있어요.'
+document.getElementById('subTail').textContent = ADMIN ? '그 병원 비트 PC가 저장한 달만 고를 수 있어요.' : '비트 PC가 저장한 달만 고를 수 있어요.'
 const month = S === 'partial' ? 11 : 10
 const docCount = 2
 const loadedTo = (m) => (m === 11 ? 14 : undefined)
