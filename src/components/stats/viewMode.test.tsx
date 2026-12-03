@@ -3,14 +3,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { readAdminRows } from '@/lib/storage/adminRows'
+import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { listAllDay, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
+import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { addRxPick, clearRxPicks, readRxPicks, removeRxPick } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { listSunapDays, loadSunapSettings } from '@/lib/storage/sunap'
 import type { ChromeRuntimeLike } from '@/types/bridge'
 import { DEFAULT_CAL_SETTINGS, type CalCountRow } from '@/types/calendar'
+import type { InjWeekCardInput } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
 import type { RxGroup } from '@/types/rxGroups'
 import { DEFAULT_RSV_KINDS, type SunapRates } from '@/types/sunap'
@@ -40,6 +43,20 @@ vi.mock('@/lib/storage/sunap', async (importOriginal) => ({
 vi.mock('@/lib/storage/calendar', () => ({ listCalendarCounts: vi.fn(), loadCalendarSettings: vi.fn(), listCalendarSlots: vi.fn(), listAllDay: vi.fn() }))
 vi.mock('@/lib/storage/adminRows', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/adminRows')>()), readAdminRows: vi.fn() }))
 vi.mock('@/lib/storage/goals', () => ({ loadGoal: vi.fn(), saveGoal: vi.fn() }))
+// 주사치료 현황 저장본(inj-save TASK-4): [보고] 탭이 저장본을 읽는다. 저장소는 가짜다(기본은 저장본 없음, beforeEach)
+vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeeks: vi.fn(), saveInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
+// 병원 정보 훅은 진짜를 그대로 돌리고(가짜 Supabase라 읽기 실패 — 지금 시험 그대로), 시험이 clinicOverride.view를 주면 그 값을 돌려준다
+const clinicOverride = vi.hoisted(() => ({ view: null as unknown }))
+vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/components/clinic/useClinicProfile')>()
+  return {
+    ...real,
+    useClinicProfile: (options?: { logo?: boolean }) => {
+      const view = real.useClinicProfile(options)
+      return clinicOverride.view === null ? view : (clinicOverride.view as typeof view)
+    },
+  }
+})
 // 통계 화면이 칸에 넘기는 의원 이름을 보려고 진짜 StatsSections를 그대로 감싼다(하는 일은 바뀌지 않는다)
 vi.mock('./sections/StatsSections', async (importOriginal) => {
   const real = await importOriginal<typeof import('./sections/StatsSections')>()
@@ -182,11 +199,15 @@ beforeEach(() => {
   revenueStore.codeTotals.mockResolvedValue([])
   revenueStore.monthCodes.mockResolvedValue([])
   vi.mocked(StatsSections).mockClear()
+  vi.mocked(readInjWeeks).mockReset()
+  vi.mocked(readInjWeeks).mockResolvedValue([])
+  vi.mocked(saveInjWeeks).mockReset()
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  clinicOverride.view = null
 })
 
 describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
@@ -548,6 +569,50 @@ describe('통계: viewing={null}이면 지금과 같다 (AC-8008.1·AC-8008.2)',
     expect([...staffHead()].map((th) => th.textContent)).toContain('다시 예약')
     await waitFor(() => expect(card('stats-calendar').textContent).toContain('예약 빈자리'))
     expect(new Set(vi.mocked(StatsSections).mock.calls.map(([props]) => props.hospitalName))).toEqual(new Set([MINE]))
+    await act(async () => {})
+  })
+})
+
+// 주사치료 현황 저장본 카드 입력(inj-save AC-8205.1): 보는 중이면 보는 의원 저장본(RLS가 보는 의원 줄만 준다)을 관리자 글로, 아니면 그 병원 글로 넘긴다.
+// 저장본 줄은 지어낸 값이다
+describe('통계: 보는 중 [보고] 탭 주차별 주사치료 현황 저장본 (AC-8205.1)', () => {
+  const BIT_VIEW = {
+    state: 'ready' as const,
+    profile: defaultProfile(),
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  const lastCard = () => vi.mocked(StatsSections).mock.calls.at(-1)![0].injWeek as InjWeekCardInput | undefined
+  const showReport = () => card('stats-report')
+
+  // 저장본 카드가 Worker에 묻지 않는 것은 카드(InjWeekSection, TASK-3)의 일이라 여기서는 통로·저장만 본다
+  it('AC-8205.1: 보는 중 [보고] 탭을 열면 저장본을 한 번 읽어 관리자 글(who admin)로 넘기고, chrome.runtime·저장은 쓰지 않는다', async () => {
+    clinicOverride.view = BIT_VIEW
+    const chrome = countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    expect(readInjWeeks).not.toHaveBeenCalled()
+    showReport()
+    await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+    expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'admin', state: { kind: 'ready', rows: [] } } })
+    expect(readInjWeeks).toHaveBeenCalledTimes(1)
+    expect(saveInjWeeks).not.toHaveBeenCalled()
+    expect(chrome.touched()).toBe(0)
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('AC-8205.1: viewing={null}이면 같은 저장본을 그 병원 글(who clinic)로 넘긴다', async () => {
+    clinicOverride.view = BIT_VIEW
+    countedChrome()
+    draw(null)
+    await sectionsShown()
+    showReport()
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'ready', rows: [] } }))
+    expect(readInjWeeks).toHaveBeenCalledTimes(1)
     await act(async () => {})
   })
 })
