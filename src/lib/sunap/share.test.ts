@@ -226,6 +226,35 @@ describe('AC-1102.3 mergeShared: 서버 칸 합치기', () => {
     expect(got.changed).toBe(false)
   })
 
+  it('AC-1102.3: (가) unsent에 있어도 서버 값이 이 PC가 보낼 값(shareValue)과 같으면 받은 칸으로 치고 unsent에서 뺀다 — 그 뒤 다른 PC의 나중 값을 막지 않는다', () => {
+    const local = frozen<SunapLocalDay>({
+      edits: { '10231': { cash: 5000, note: PHONE_NOTE }, '10877': { pt: false } },
+      unsent: { '10231': ['cash', 'card', 'note'], '10877': ['pt'] },
+    })
+    const got = mergeShared(
+      local,
+      server([cell('10231', 'cash', 5000), cell('10231', 'card', null), cell('10231', 'note', null), cell('10877', 'pt', true)]),
+      BIT,
+    )
+    // 같은 값(지운 칸 = null · 개인정보 모양 비고 = null 포함)은 이미 받은 칸, 다른 값(pt)은 아직 안 보낸 칸이라 지킨다
+    expect(got).toEqual({
+      local: { edits: { '10231': { cash: 5000, note: PHONE_NOTE }, '10877': { pt: false } }, unsent: { '10877': ['pt'] } },
+      changed: true,
+      taken: 0,
+      needFixed: false,
+    })
+    // 다음 받기: 다른 PC가 나중에 7000으로 고쳤으면 그 값을 받는다(이 PC 옛 값으로 덮지 않음)
+    const later = mergeShared(got.local, server([cell('10231', 'cash', 7000), cell('10231', 'note', null), cell('10877', 'pt', true)]), BIT)
+    expect(later.local).toEqual({ edits: { '10231': { cash: 7000, note: PHONE_NOTE }, '10877': { pt: false } }, unsent: { '10877': ['pt'] } })
+    expect(later.taken).toBe(1)
+  })
+
+  it('AC-1102.3: (가) unsent 칸이 모두 서버 값과 같으면 unsent 열쇠를 뺀다', () => {
+    const local = frozen<SunapLocalDay>({ edits: { '10231': { cash: 5000 } }, unsent: { '10231': ['cash'] }, late: false })
+    const got = mergeShared(local, server([cell('10231', 'cash', 5000)]), BIT)
+    expect(got).toEqual({ local: { edits: { '10231': { cash: 5000 } }, late: false }, changed: true, taken: 0, needFixed: false })
+  })
+
   it('AC-1102.3: (다) 서버 값이 null이면 이 PC 칸을 지운다. 차트 칸이 모두 없어지면 차트 열쇠, 고친 차트가 없으면 edits를 뺀다', () => {
     const local = frozen<SunapLocalDay>({ edits: { '10231': { cash: 5000 }, '10877': { pt: false } }, late: false })
     const got = mergeShared(local, server([cell('10231', 'cash', null), cell('10877', 'pt', null)]), BIT)

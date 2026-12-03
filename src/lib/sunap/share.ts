@@ -102,7 +102,7 @@ function sameFixed(a: SunapFixedDay['fixed'] | undefined, b: SunapFixedDay['fixe
 
 /**
  * 서버의 그날 → 이 PC 값에 합친다(AC-1102.3·AC-1102.4). 차례:
- * ① 서버 칸마다 (가) unsent에 있는 칸은 그대로 (나) 비고 칸이 서버 null이고 이 PC 비고가 개인정보 모양이면 그대로
+ * ① 서버 칸마다 (가) unsent에 있는 칸은 그대로(서버 값이 보낼 값 shareValue와 같으면 이미 닿은 칸이라 unsent에서만 뺀다) (나) 비고 칸이 서버 null이고 이 PC 비고가 개인정보 모양이면 그대로
  *    (다) 서버 null이면 이 PC 칸을 지움 (라) 값이면 이 PC 칸을 그 값으로. 장부 차트의 금액·Block·물리치료가 비트 값과 같아지면 지운다(applyEdit와 같은 규칙).
  *    빈 차트 열쇠·빈 edits는 뺀다. 장부에 없는 차트의 칸도 둔다(다시 불러오면 보인다)
  * ② 이 PC 값 칸 중 서버에 같은 (차트, 칸) 줄이 아예 없는 칸 → unsent(이 기능 전에 고친 칸·끊긴 동안 고친 칸을 올린다)
@@ -118,13 +118,20 @@ export function mergeShared(
   // 바꿀 차트만 새 객체로 바꿔 넣는다(받은 edits는 그대로)
   const edits = new Map<string, SunapEdit>(Object.entries(local.edits ?? {}))
   const rows = new Map<string, Set<SunapEditField>>()
+  // unsent에 있지만 서버가 이미 이 PC가 보낼 값을 가진 칸(받음 답을 잃었을 때): 받은 칸으로 치고 unsent에서 뺀다
+  const delivered = new Map<string, Set<SunapEditField>>()
   let editsChanged = false
   let taken = 0
 
   // ① 서버 칸
   for (const { chart, field, value } of server.cells) {
     rows.set(chart, (rows.get(chart) ?? new Set()).add(field))
-    if (own(waiting, chart)?.includes(field)) continue
+    if (own(waiting, chart)?.includes(field)) {
+      // (가) 아직 안 보낸 칸은 지킨다. 다만 서버 값이 보낼 값과 같으면 이미 닿은 것이다 — unsent에 남기면 그 뒤 다른 PC의 나중 값을 막고,
+      // 다시 열 때 옛 값을 또 보내 그 값을 덮는다
+      if (shareValue(field, edits.get(chart)?.[field]).value === value) delivered.set(chart, (delivered.get(chart) ?? new Set()).add(field))
+      continue
+    }
     const edit = edits.get(chart) ?? {}
     const was = edit[field]
     if (value === null && field === 'note' && typeof was === 'string' && privacyProblem(was)) continue
@@ -141,9 +148,15 @@ export function mergeShared(
     if (next !== undefined && base !== undefined) taken++
   }
 
-  // ② 서버에 줄이 없는 이 PC 값 칸
-  const unsent = new Map<string, Unsent[string]>(Object.entries(waiting))
+  // ② 이미 닿은 칸을 빼고(다 빠진 차트 열쇠·빈 unsent는 뺌), 서버에 줄이 없는 이 PC 값 칸을 더한다
+  const unsent = new Map<string, Unsent[string]>()
   let unsentChanged = false
+  for (const [chart, fields] of Object.entries(waiting)) {
+    const done = delivered.get(chart)
+    const left = done === undefined ? fields : fields.filter((field) => !done.has(field))
+    if (left !== fields) unsentChanged = true
+    if (left === fields || left.length > 0) unsent.set(chart, left)
+  }
   for (const [chart, edit] of edits) {
     const seen = rows.get(chart)
     const missing = SHARE_FIELDS.filter((field) => edit[field] !== undefined && !seen?.has(field))
@@ -166,7 +179,10 @@ export function mergeShared(
     if (edits.size > 0) next.edits = Object.fromEntries(edits)
     else delete next.edits
   }
-  if (unsentChanged) next.unsent = Object.fromEntries(unsent)
+  if (unsentChanged) {
+    if (unsent.size > 0) next.unsent = Object.fromEntries(unsent)
+    else delete next.unsent
+  }
   if (server.closedAt === null) delete next.closedAt
   else next.closedAt = server.closedAt
   if (server.fixed !== null && fixedChanged) {

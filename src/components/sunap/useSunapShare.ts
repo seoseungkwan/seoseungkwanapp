@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { loadSunapDay, type SunapDay } from '@/lib/storage/sunap'
-import { listSunapShare, saveSunapCells, saveSunapFixed } from '@/lib/storage/sunapShare'
+import { listSunapShare, saveSunapCells, saveSunapFixed, type SunapShareRead } from '@/lib/storage/sunapShare'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { savedTimeText } from '@/lib/worklog/days'
 import type { SunapFixedDay, SunapShareCell } from '@/types/sunap'
@@ -15,6 +15,9 @@ import type { SunapWorkerApi } from './useSunapWorker'
 //   이 차례라야 다른 PC의 마감·풀기를 받을 때 '이 PC에는 마감으로 적혔지만 …' 띠가 잠깐도 뜨지 않는다.
 // 받는 때: 그 날 장부가 다 불러와질 때마다(첫 받기 → others) · 30초마다(가려진 창·받는 중·hold면 건너뜀) · 다시 보이면 바로 · save()·sync() 안.
 // 세대: hold(마감·풀기 중)가 켜지면 하나 는다. 배경 받기는 답이 왔을 때 세대가 다르거나 hold면 합치지 않는다(sync·save의 받기는 늘 합친다).
+// 보낸 차례(sentRound): 보내기가 시작할 때와 받음(shareDone)을 Worker에 넘길 때 하나씩 는다. 배경 받기(첫 받기·30초)는 읽기 전에 적어 두고,
+//   읽는 사이 바뀌었으면 그 답을 합치지 않고 한 번 더 읽는다(또 바뀌면 다음 받기를 기다린다). 보내기 전에 읽은 옛 서버 값을 받음 뒤에 합치면
+//   unsent가 이미 빠져 방금 보낸 칸이 다음 받기까지 옛 값으로 되돌아가기 때문이다. 받기 전에 시작해 읽는 사이 끝난 보내기도 받음에서 센다.
 // 보내기: outbox(칸·고정값이 있을 때)를 받으면 1초 안에 그때의 가장 새 칸을 saveSunapCells(+고정값 saveSunapFixed) → shareDone(그 날, 보낸 칸).
 //   한 번에 하나씩, 보내는 중에 온 outbox는 끝난 뒤 보낸다. 고정값은 보낼 때까지 쥔다. 날을 바꿔도 앞 날 보내기는 끝까지 보낸다.
 //   실패하면 다시 보내지 않고 기다린다: 다음 받기·합치기 뒤 Worker가 아직 안 보낸 칸(unsent)을 outbox로 다시 준다(design.md 2절 기본값 5).
@@ -22,6 +25,8 @@ import type { SunapWorkerApi } from './useSunapWorker'
 
 export const SHARE_SEND_MS = 1_000
 export const SHARE_POLL_MS = 30_000
+/** 배경 받기가 보내기와 겹쳤을 때 다시 읽기까지 합친 읽기 수 */
+const PULL_READS = 2
 export const SHARE_SAVED_TEXT = '저장했어요. 병원의 다른 비트 PC에서도 보여요.'
 export const SHARE_PRIVATE_TEXT = '비고에 전화번호·주민번호 같은 글자가 있어 그 비고는 이 PC에만 저장했어요.'
 
@@ -80,6 +85,7 @@ function makeShare(setState: Dispatch<SetStateAction<DayState>>, latest: { curre
   let saving = false
   let handledAt: Date | null = null
   let round = 0
+  let sentRound = 0
 
   // 그 날 상태 바꾸기. 지금 날이 아닌 날의 결과는 지금 날 상태를 바꾸지 않는다
   function patch(day: string, change: (prev: DayState) => Partial<DayState>) {
@@ -101,10 +107,12 @@ function makeShare(setState: Dispatch<SetStateAction<DayState>>, latest: { curre
 
   // 칸 보내기 한 번: 칸 → 고정값 → shareDone. quiet = [저장]이 부름(개인정보 비고 알림 대신 저장 알림)
   async function send(day: string, box: Box, quiet: boolean): Promise<boolean> {
+    sentRound++
     try {
       const client = supabaseBrowser()
       const { savedAt, blocked } = await saveSunapCells(client, day, box.cells)
       if (box.fixed !== null) await saveSunapFixed(client, day, box.fixed)
+      sentRound++
       latest.current.api.shareDone(day, box.cells)
       patch(day, (prev) => ({ failed: false, savedAt: later(prev.savedAt, savedAt) }))
       if (!quiet && box.held + blocked > 0) latest.current.say(SHARE_PRIVATE_TEXT)
@@ -166,9 +174,17 @@ function makeShare(setState: Dispatch<SetStateAction<DayState>>, latest: { curre
     pulling++
     try {
       const client = supabaseBrowser()
-      const [read, closed] = await Promise.all([listSunapShare(client, day), loadSunapDay(client, day)])
-      // 날이 바뀌었거나, 배경 받기인데 마감·풀기가 앞섰거나 뒤에 시작한 받기가 이미 합쳤으면 버린다
-      if (!live() || (background && (hold || seq < mergedSeq))) return null
+      let got: [SunapShareRead, SunapDay | null] | null = null
+      for (let reads = 1; got === null; reads++) {
+        const sent = sentRound
+        const answer = await Promise.all([listSunapShare(client, day), loadSunapDay(client, day)])
+        // 날이 바뀌었거나, 배경 받기인데 마감·풀기가 앞섰거나 뒤에 시작한 받기가 이미 합쳤으면 버린다
+        if (!live() || (background && (hold || seq < mergedSeq))) return null
+        // 배경 받기는 읽는 사이 이 PC가 보냈으면(보낸 차례 바뀜) 옛 답일 수 있어 다시 읽는다
+        if (!background || sent === sentRound) got = answer
+        else if (reads >= PULL_READS) return null
+      }
+      const [read, closed] = got
       mergedSeq = Math.max(mergedSeq, seq)
       if (closed !== null) latest.current.onServerDay(closed)
       const result = await latest.current.api.merge({ day, cells: read.cells, closedAt: closed?.closedAt ?? null, fixed: read.fixed })
@@ -234,7 +250,12 @@ function makeShare(setState: Dispatch<SetStateAction<DayState>>, latest: { curre
       const taken = await pull(day, 'sync')
       return sent && taken !== null
     },
-    // 화면을 떠날 때: 기다리던 칸은 바로 보낸다(못 보내도 Worker PC 저장의 unsent에 남는다)
+    // 화면을 떠날 때: 기다리던 칸은 바로 보낸다(못 보내도 Worker PC 저장의 unsent에 남는다).
+    // 남은 좁은 한계: 화면을 떠나면 Worker(useSunapWorkerObject terminate)와 통로 포트(useBridge close)가 함께 닫혀, 여기서·떠나기 직전에 보낸 칸의
+    //   받음(shareDone)이 PC 저장에 닿지 못한다 — 서버는 그 값을 받았는데 그 PC unsent에는 남는다. Worker만 늦게 끝내도 PC 저장은 그 포트로만 가므로 고칠 수 없다.
+    //   다시 열 때 서버 값이 이 PC 값과 같으면 받은 칸으로 치고 빼지만(mergeShared), 칸을 고친 뒤 보내기가 끝나기 전(약 1초)에 화면을 떠났고
+    //   그날을 다시 열기 전에 다른 PC가 같은 칸을 고쳤을 때만, 다시 연 이 PC가 옛 값을 또 보내 그 값을 덮는다.
+    //   (화면 안에서 날을 바꾼 때는 Worker가 받음을 쥐었다가 그날을 다시 불러올 때 빼므로 이 일이 없다)
     stop() {
       if (timer !== null) void drain()
     },

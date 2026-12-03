@@ -1,7 +1,7 @@
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
 import { buildLedger, closeLocal, dayTotals, ledgerDoctors, reopenLocal } from '@/lib/sunap/ledger'
 import { ackShared, mergeShared, outboxCells, withUnsent, type ShareServer } from '@/lib/sunap/share'
-import type { LedgerRow, LedgerSettings, SunapLocalDay, SunapReply, SunapShareCell } from '@/types/sunap'
+import { SHARE_CELLS_MAX, type LedgerRow, type LedgerSettings, type SunapLocalDay, type SunapReply, type SunapShareCell } from '@/types/sunap'
 import { createAssembler, type AssembleResult } from '../patients/assemble'
 import type { SunapLedgerView, SunapOp, SunapPatch, SunapWorkerMessage } from './messages'
 import {
@@ -28,11 +28,15 @@ import {
 // 조각 글자와 store.save 글자는 통로 포트로만 오간다(AC-4904.4).
 // PC 저장은 한 번에 하나만 보내고, 됐다는 답(sent ok)이 온 뒤에만 메모리에 넣고 장부를 다시 보낸다. 실패하면 PC 저장도 메모리도 그 전 그대로다.
 // 모든 일(edit·close·reopen·merge·share-done·share-all)은 한 줄에서 차례대로 한다. merge·share-done은 바뀌었을 때만 저장하고, share-all은 저장하지 않는다
+// 지금 날이 아닐 때 온 share-done(서버가 받은 칸)은 메모리에 쥐었다가 그 날을 다시 불러올 때 뺀다(아래 lateAcks)
 
 const STORE_FAILED = 'E-STORE-FAILED'
 const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
 // 포트의 end는 화면이 load를 보내기 전에 이미 떠났다. 이만큼 안 오면 오지 않는 것으로 친다
 const TAKE_WAIT_MS = 60_000
+// 받은 칸을 쥐어 둘 날 수(장부를 여는 날 수 LEDGER_DAYS와 같다). 넘으면 오래 쥔 날부터 버린다
+const LATE_DAYS_MAX = 62
+const YMD = /^\d{4}-\d{2}-\d{2}$/
 
 type Port = { postMessage(message: unknown): void }
 type Rec = Record<string, unknown>
@@ -53,7 +57,8 @@ type Job =
   | { op: 'close'; now: Date }
   | { op: 'reopen' }
   | { op: 'merge'; ask: number; server: ShareServer }
-  | { op: 'share-done'; cells: SunapShareCell[] }
+  // opened = 불러올 때 쥐어 둔 받은 칸을 빼는 일(저장 뒤·실패 뒤에도 그날 outbox를 보낸다)
+  | { op: 'share-done'; day: string; cells: SunapShareCell[]; opened?: true }
   | { op: 'share-all'; ask: number }
 type SaveJob = Exclude<Job, { op: 'share-all' }>
 // 일 하나를 한 그날 새 값. taken·needFixed는 merge만(mergeShared 결과)
@@ -80,6 +85,24 @@ export function createHandler(deps: { post(message: unknown): void }) {
   let queue: Job[] = []
   let flight: Flight | null = null
   let tickets = 0
+  // 날 → (차트·칸 → 서버가 받은 칸). 그 날을 보고 있지 않을 때 온 share-done이다(날을 바꾼 사이·다시 불러오는 사이).
+  // 여기서 버리면 그 칸이 PC 저장 unsent에 남아, 그날을 다시 열 때 옛 값을 또 보내 그 사이 다른 PC가 고친 나중 값을 덮는다.
+  // 같은 칸은 나중 것이 이긴다(한 날 보내기는 한 번에 하나씩, 보낸 차례대로 온다). 메모리에만 둔다(Worker가 끝나면 사라진다)
+  const lateAcks = new Map<string, Map<string, SunapShareCell>>()
+
+  function keepLate(day: string, cells: readonly SunapShareCell[]) {
+    const kept = lateAcks.get(day) ?? new Map<string, SunapShareCell>()
+    for (const cell of cells) {
+      const key = JSON.stringify([cell.chart, cell.field])
+      if (kept.has(key) || kept.size < SHARE_CELLS_MAX) kept.set(key, cell)
+    }
+    lateAcks.delete(day)
+    lateAcks.set(day, kept)
+    for (const old of lateAcks.keys()) {
+      if (lateAcks.size <= LATE_DAYS_MAX) break
+      lateAcks.delete(old)
+    }
+  }
 
   function takeInTime(id: string): Promise<AssembleResult> {
     return new Promise((resolve) => {
@@ -117,10 +140,15 @@ export function createHandler(deps: { post(message: unknown): void }) {
     epoch++
     const asked = epoch
     session = null
-    // 앞 날에 하려던 일은 보내지 않는다(그 날 장부를 이제 들고 있지 않다). merge·share-all은 ask를 실어 화면 약속을 푼다
+    // 앞 날에 하려던 일은 보내지 않는다(그 날 장부를 이제 들고 있지 않다). merge·share-all은 ask를 실어 화면 약속을 푼다.
+    // 받은 칸(share-done)은 그 날에 쥔다: 저장 답을 못 받았거나 줄에서 빠져도 그 날을 다시 불러올 때 뺀다(같은 칸을 두 번 빼도 그대로다)
     const dropped = queue
     queue = []
-    for (const job of dropped) failJob(job, REJECTED)
+    if (flight?.job.op === 'share-done') keepLate(flight.job.day, flight.job.cells)
+    for (const job of dropped) {
+      if (job.op === 'share-done') keepLate(job.day, job.cells)
+      failJob(job, REJECTED)
+    }
 
     const refs = [readStreamRef(m.targets), readStreamRef(m.store)]
     // 표가 맞으면 나머지가 틀려도 그 답을 가져가 메모리에서 지운다
@@ -152,6 +180,14 @@ export function createHandler(deps: { post(message: unknown): void }) {
           local,
         }
         postLedger(session)
+        // 이 날을 보고 있지 않을 때 서버가 받은 칸: unsent에서 빼 저장한 뒤 outbox를 보낸다(옛 값을 다시 보내지 않게)
+        const late = [...(lateAcks.get(ask.day)?.values() ?? [])]
+        if (late.length > 0 && ackShared(local, late) !== local) {
+          queue.push({ op: 'share-done', day: ask.day, cells: late, opened: true })
+          pump()
+          return
+        }
+        lateAcks.delete(ask.day)
         // 장부 바로 뒤에 아직 서버가 받지 않은 칸(spec sunap-share AC-1104.2)
         postOutbox(session, null, false, false)
       } catch (error) {
@@ -197,11 +233,15 @@ export function createHandler(deps: { post(message: unknown): void }) {
   }
 
   function onShareDone(m: Rec) {
-    // 지금 날이 아니면 버린다: 그 날 unsent는 PC에 남아 다음에 그날을 열 때 다시 보낸다
-    if (!session || m.day !== session.day) return
     const cells = readShareCells(m.cells)
+    const { day } = m
+    if (!session || day !== session.day) {
+      // 지금 날이 아니면(다른 날·불러오는 중) 답하지 않고 쥔다: 그 날을 다시 불러올 때 PC 값을 읽은 바로 뒤에 뺀다
+      if (cells && typeof day === 'string' && YMD.test(day)) keepLate(day, cells)
+      return
+    }
     if (!cells) return postError('share-done', REJECTED)
-    queue.push({ op: 'share-done', cells })
+    queue.push({ op: 'share-done', day: session.day, cells })
     pump()
   }
 
@@ -236,7 +276,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
   // 일을 마친 뒤(저장 답이 왔거나 바뀐 것이 없어 저장하지 않았을 때) 화면에 보낸다
   function answer(current: Session, job: SaveJob, step: Step, saved: boolean) {
     if (job.op === 'share-done') {
-      if (saved) postOutbox(current, null, false, false)
+      if (job.opened) lateAcks.delete(current.day)
+      if (saved || job.opened) postOutbox(current, null, false, false)
       return
     }
     if (saved) {
@@ -299,8 +340,11 @@ export function createHandler(deps: { post(message: unknown): void }) {
     const done = flight
     if (!done) return
     flight = null
-    if (!ok) failJob(done.job, code)
-    else if (session && session.epoch === done.epoch) {
+    if (!ok) {
+      failJob(done.job, code)
+      // 불러올 때 받은 칸 빼기를 저장하지 못했다: 그날 outbox는 그래도 보낸다(쥔 칸은 남아 다음에 그날을 열 때 다시 뺀다)
+      if (done.job.op === 'share-done' && done.job.opened && session?.epoch === done.epoch) postOutbox(session, null, false, false)
+    } else if (session && session.epoch === done.epoch) {
       session = { ...session, local: done.step.local, stored: done.stored }
       try {
         answer(session, done.job, done.step, true)

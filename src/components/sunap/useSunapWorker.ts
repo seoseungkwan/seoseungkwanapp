@@ -77,6 +77,7 @@ export function useSunapWorkerObject(): Worker | null {
   useEffect(() => {
     const created = new Worker(new URL('@/workers/sunap.worker.ts', import.meta.url), { type: 'module' })
     setWorker(created)
+    // 끝낸 뒤 온 받음(share-done)은 버려진다 — 그 한계는 useSunapShare stop() 주석
     return () => created.terminate()
   }, [])
   return worker

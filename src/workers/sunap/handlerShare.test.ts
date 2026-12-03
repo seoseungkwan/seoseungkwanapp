@@ -106,9 +106,9 @@ function harness() {
     })
   }
 
-  const loadMessage = (targets: SunapStreamRef, store: SunapStreamRef) => ({
+  const loadMessage = (targets: SunapStreamRef, store: SunapStreamRef, day = DAY) => ({
     type: 'load',
-    day: DAY,
+    day,
     kinds: DEFAULT_RSV_KINDS,
     blockDef: BLOCK,
     ptDef: PT,
@@ -117,13 +117,14 @@ function harness() {
   })
 
   // 화면 흐름: 두 스트림이 끝난 뒤 그 id를 load에 실어 보낸다. 답(ledger·outbox 또는 error)을 기다려 그 뒤에 온 메시지를 돌려준다
-  async function load(options: { reply?: unknown; month?: unknown } = {}) {
+  async function load(options: { reply?: unknown; month?: unknown; day?: string } = {}) {
+    const day = options.day ?? DAY
     const targets = newId()
     const store = newId()
-    deliver(targets, options.reply ?? REPLY)
+    deliver(targets, options.reply ?? { ...REPLY, day })
     deliver(store, monthFile(options.month ?? {}))
     const before = posted.length
-    handler.onScreen(loadMessage({ id: targets }, { id: store }))
+    handler.onScreen(loadMessage({ id: targets }, { id: store }, day))
     await until(() => posted.length > before, 'load 답')
     await settle()
     return posted.slice(before)
@@ -539,6 +540,92 @@ describe('AC-1104.4 share-done: 서버가 받은 칸을 unsent에서 뺀다', ()
     expect(h.last('outbox').cells).toContainEqual(cell('10232', 'pt', false))
     await h.screen({ type: 'edit', chart: '10233', patch: { cash: 4 } })
     expect(h.saved().sunap[DAY]?.unsent).toEqual({ '10231': ['cash', 'note'], '10232': ['pt'], '10233': ['cash'] })
+  })
+})
+
+describe('AC-1104.4 다른 날·다시 불러오기 사이에 온 share-done: 그 날을 다시 불러올 때 뺀다', () => {
+  // PC A: 그날 현금 6000으로 고침 → 1초 안에 앞 날로 옮김 → 그 사이 서버가 6000을 받고 share-done(그날)이 옴(PC 저장 unsent에는 아직 현금)
+  async function movedAway() {
+    const h = harness()
+    await h.load()
+    await h.screen({ type: 'edit', chart: '10232', patch: { cash: 6000 } })
+    await h.ack()
+    expect(h.last('outbox')).toEqual(outbox([cell('10232', 'cash', 6000)]))
+    const pc = h.saved().sunap
+    expect(pc[DAY]?.unsent).toEqual({ '10232': ['cash'] })
+    await h.load({ day: OTHER_DAY, month: pc })
+    const saves = h.sent.length
+    const at = h.mark()
+    await h.screen({ type: 'share-done', day: DAY, cells: [cell('10232', 'cash', 6000)] })
+    // 지금 날이 아니므로 답도 저장도 없다
+    expect(h.sent).toHaveLength(saves)
+    expect(h.since(at)).toEqual([])
+    return { h, pc }
+  }
+
+  it('AC-1104.4: 다른 날에 온 share-done은 쥐었다가 그 날을 다시 불러오면 unsent에서 빼 저장하고, 그 뒤 outbox에 옛 값을 다시 싣지 않는다', async () => {
+    const { h, pc } = await movedAway()
+    const saves = h.sent.length
+    const at = h.mark()
+    const out = await h.load({ month: pc })
+    // 장부는 바로, outbox는 받은 칸을 뺀 저장 답 뒤에
+    expect(out.map((message) => message.type)).toEqual(['ledger'])
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved().sunap).toEqual({ [DAY]: { edits: { '10232': { cash: 6000 } } } })
+    await h.ack()
+    expect(h.since(at).map((message) => message.type)).toEqual(['ledger', 'outbox'])
+    expect(h.last('outbox')).toEqual(outbox([]))
+    // 한 번 뺐으면 다시 쥐지 않는다: 같은 PC 저장으로 또 열어도 저장 없이 빈 outbox
+    const again = await h.load({ month: h.saved().sunap })
+    expect(again.map((message) => message.type)).toEqual(['ledger', 'outbox'])
+    expect(again[1]).toEqual(outbox([]))
+    expect(h.sent).toHaveLength(saves + 1)
+  })
+
+  it('AC-1104.4·AC-1104.3: 그 사이 다른 PC B가 서버 값을 7000으로 고쳤으면 다시 연 A는 7000을 받고, 옛 6000을 다시 보내지 않는다', async () => {
+    const { h, pc } = await movedAway()
+    const from = h.all('outbox').length
+    await h.load({ month: pc })
+    await h.ack()
+    await h.screen(merge({ ask: 9, cells: [cell('10232', 'cash', 7000)] }))
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10232': { cash: 7000 } } })
+    await h.ack()
+    expect(h.last('merged')).toEqual({ type: 'merged', ask: 9, day: DAY, taken: 1 })
+    expect(h.last('ledger').rows.find((row) => row.chart === '10232')).toMatchObject({ cash: 7000 })
+    // 다시 연 뒤 어느 outbox에도 A의 옛 값(6000)이 없다 → 서버는 B의 7000 그대로
+    const sentCells = h.all('outbox').slice(from).flatMap((box) => box.cells)
+    expect(sentCells).toEqual([])
+  })
+
+  it('AC-1104.4·AC-1104.2: 다시 불러올 때 받은 칸 빼기 저장이 실패하면 오류 번호 뒤에 그날 outbox를 그대로 보내고, 다음 불러오기 때 다시 뺀다', async () => {
+    const { h, pc } = await movedAway()
+    const at = h.mark()
+    await h.load({ month: pc })
+    await h.ack(false, 'E-STORE-FAILED')
+    expect(h.since(at).slice(1)).toEqual([{ type: 'error', op: 'share-done', code: 'E-STORE-FAILED' }, outbox([cell('10232', 'cash', 6000)])])
+    const saves = h.sent.length
+    await h.load({ month: pc })
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved().sunap).toEqual({ [DAY]: { edits: { '10232': { cash: 6000 } } } })
+  })
+
+  it('AC-1104.4: 같은 날을 다시 불러와 줄에서 빠진 share-done도 그 불러오기 때 뺀다', async () => {
+    const h = harness()
+    await h.load()
+    await h.screen({ type: 'edit', chart: '10232', patch: { cash: 6000 } })
+    await h.ack()
+    const pc = h.saved().sunap
+    // 다른 칸 저장 답을 기다리는 사이 share-done이 줄에 서고, 그때 [비트에서 다시 불러오기]
+    await h.screen({ type: 'edit', chart: '10231', patch: { note: '가' } })
+    await h.screen({ type: 'share-done', day: DAY, cells: [cell('10232', 'cash', 6000)] })
+    const ledgers = h.all('ledger').length
+    await h.load({ month: pc })
+    await until(() => h.all('ledger').length > ledgers, '다시 불러온 장부')
+    // 앞 날 저장 답(옛 흐름)이 온 뒤 받은 칸을 뺀 그날 값을 저장한다
+    await h.ack()
+    expect(h.saved().sunap).toEqual({ [DAY]: { edits: { '10232': { cash: 6000 } } } })
+    await h.ack()
+    expect(h.last('outbox')).toEqual(outbox([]))
   })
 })
 

@@ -285,6 +285,91 @@ describe('AC-1105.3·AC-1107.4 장부를 보는 동안 30초마다 받기', () =
   })
 })
 
+describe('AC-1105.3·AC-1105.2 배경 받기(첫 받기·30초)와 이 PC 보내기가 겹칠 때', () => {
+  // 보내기 전에 읽은 옛 서버 값을 받음(shareDone) 뒤에 합치면 방금 보낸 칸이 다음 받기까지 옛 값으로 되돌아간다
+  const OLD: SunapShareRead = { cells: CELLS, fixed: null, savedAt: '2026-11-16T09:47:00.000Z' }
+  const NEW: SunapShareRead = { cells: CELLS2, fixed: null, savedAt: SENT.savedAt }
+  const mergedCells = (api: FakeApi) => api.merge.mock.calls.map(([input]) => input.cells)
+
+  it('AC-1105.3: 30초 받기가 읽는 사이 보내기가 시작해 끝나면 그 옛 답은 합치지 않고, 다시 읽어 합친다', async () => {
+    const api = makeApi()
+    const { send } = setup({ api })
+    await settle()
+    const stale = deferred<SunapShareRead>()
+    vi.mocked(listSunapShare).mockReturnValueOnce(stale.promise).mockResolvedValueOnce(NEW)
+    await advance(SHARE_POLL_MS)
+    expect(listSunapShare).toHaveBeenCalledTimes(2)
+    send({ day: DAY, cells: CELLS2, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    expect(api.shareDone).toHaveBeenCalledWith(DAY, CELLS2)
+    stale.resolve(OLD)
+    await settle()
+    expect(listSunapShare).toHaveBeenCalledTimes(3)
+    expect(mergedCells(api)).toEqual([[], CELLS2])
+  })
+
+  it('AC-1105.3: 받기 전에 시작한 보내기의 받음이 읽는 사이에 와도 그 옛 답은 합치지 않는다', async () => {
+    const api = makeApi()
+    const { send } = setup({ api })
+    await settle()
+    const sending = deferred<{ savedAt: string | null; blocked: number }>()
+    vi.mocked(saveSunapCells).mockReturnValueOnce(sending.promise)
+    send({ day: DAY, cells: CELLS2, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    expect(saveSunapCells).toHaveBeenCalledTimes(1)
+    const stale = deferred<SunapShareRead>()
+    vi.mocked(listSunapShare).mockReturnValueOnce(stale.promise).mockResolvedValueOnce(NEW)
+    await advance(SHARE_POLL_MS - SHARE_SEND_MS)
+    expect(listSunapShare).toHaveBeenCalledTimes(2)
+    sending.resolve(SENT)
+    await settle()
+    expect(api.shareDone).toHaveBeenCalledWith(DAY, CELLS2)
+    stale.resolve(OLD)
+    await settle()
+    expect(mergedCells(api)).toEqual([[], CELLS2])
+  })
+
+  it('AC-1105.3: 다시 읽는 사이에도 보내기가 끝나면 그 받기는 합치지 않고 다음 30초 받기를 기다린다', async () => {
+    const api = makeApi()
+    const { send } = setup({ api })
+    await settle()
+    const first = deferred<SunapShareRead>()
+    const second = deferred<SunapShareRead>()
+    vi.mocked(listSunapShare).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    await advance(SHARE_POLL_MS)
+    send({ day: DAY, cells: CELLS2, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    first.resolve(OLD)
+    await settle()
+    expect(listSunapShare).toHaveBeenCalledTimes(3)
+    send({ day: DAY, cells: CELLS, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    expect(api.shareDone).toHaveBeenCalledTimes(2)
+    second.resolve(OLD)
+    await settle()
+    expect(listSunapShare).toHaveBeenCalledTimes(3)
+    expect(mergedCells(api)).toEqual([[]])
+    await advance(SHARE_POLL_MS)
+    expect(mergedCells(api)).toEqual([[], []])
+  })
+
+  it('AC-1105.2: 첫 받기도 읽는 사이 보내기가 끝나면 옛 답을 버리고 다시 읽어 합치며, others는 그 답의 taken이다', async () => {
+    const first = deferred<SunapShareRead>()
+    vi.mocked(listSunapShare).mockReturnValueOnce(first.promise).mockResolvedValueOnce(NEW)
+    const api = makeApi()
+    api.merge.mockResolvedValue({ taken: 1 })
+    const { hook, send } = setup({ api })
+    await settle()
+    send({ day: DAY, cells: CELLS2, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    expect(api.shareDone).toHaveBeenCalledTimes(1)
+    first.resolve(OLD)
+    await settle()
+    expect(mergedCells(api)).toEqual([CELLS2])
+    expect(hook.result.current.others).toBe(1)
+  })
+})
+
 describe('AC-1105.4 고친 칸 보내기', () => {
   it('AC-1105.4: 칸이 있는 outbox를 받으면 1초 안에 saveSunapCells로 보내고, 되면 shareDone(그 날, 보낸 칸)', async () => {
     const api = makeApi()
@@ -685,6 +770,32 @@ describe('AC-1105.8 마감 전 맞추기 sync()', () => {
     expect(result).toBe(true)
     expect(onServerDay).toHaveBeenCalledWith(CLOSED)
     expect(api.merge).toHaveBeenCalledWith({ day: DAY, cells: CELLS, closedAt: CLOSED.closedAt, fixed: FIXED })
+  })
+
+  it('AC-1105.8: sync()의 받기는 읽는 사이 보내기가 끝나도 버리지 않고 합친다(지금 그대로)', async () => {
+    const api = makeApi()
+    const { hook, send } = setup({ api })
+    await settle()
+    api.merge.mockClear()
+    const reading = deferred<SunapShareRead>()
+    vi.mocked(listSunapShare).mockReturnValueOnce(reading.promise)
+    let syncing!: Promise<boolean>
+    act(() => {
+      syncing = hook.result.current.sync()
+    })
+    await settle()
+    send({ day: DAY, cells: CELLS, fixed: null, held: 0 })
+    await advance(SHARE_SEND_MS)
+    expect(api.shareDone).toHaveBeenCalledTimes(1)
+    reading.resolve({ cells: CELLS2, fixed: null, savedAt: null })
+    let result!: boolean
+    await act(async () => {
+      result = await syncing
+    })
+    expect(result).toBe(true)
+    expect(listSunapShare).toHaveBeenCalledTimes(2)
+    expect(api.merge).toHaveBeenCalledTimes(1)
+    expect(api.merge).toHaveBeenCalledWith({ day: DAY, cells: CELLS2, closedAt: null, fixed: null })
   })
 
   it('AC-1105.8: 보내기·받기·합치기 중 하나라도 실패하면 거짓', async () => {
