@@ -93,6 +93,7 @@ vi.mock('@/lib/bridge/workerSink', () => ({ connectScreenBridge }))
 vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad, requestInjWeek }))
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks, saveInjWeeks, readInjWeeks: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice, saveInjGroupChoice: vi.fn() }))
+vi.mock('@/lib/storage/snapshots', () => ({ readSnapshotMarks: vi.fn(() => Promise.reject(new Error('표 없음'))), readSnapshots: vi.fn(), saveSnapshots: vi.fn() })) // 통째 저장 일은 빠짐(AutoUpload.snapshot.test.tsx가 봄)
 
 const KEY = '33333333-3333-4333-8333-333333333333'
 // 비트 답(가짜): 읽은 기간의 끝 날 줄과 10월 달 줄 하나. 숫자는 저장 검사를 지나는 가장 작은 값이다
