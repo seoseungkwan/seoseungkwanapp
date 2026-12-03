@@ -33,9 +33,10 @@ import { DoctorsSection } from './DoctorsSection'
 import { DropoffSection } from './DropoffSection'
 import { GoalSection, type StatsGoalsShown } from './GoalSection'
 import { HolidaySection } from './HolidaySection'
-import { PatientMixSection, type BitSectionsShown } from './PatientMixSection'
+import { bitState, PatientMixSection, type BitSectionsShown } from './PatientMixSection'
 import { PatientTrendSection } from './PatientTrendSection'
 import { PeriodSummary } from './PeriodSummary'
+import { OnceDoctorsSection } from './OnceDoctorsSection'
 import { MonthlyReportSection, ReportSection, reportTitle, type PickReport, type ReportData } from './ReportSection'
 import { RevenueSection } from './RevenueSection'
 import { RevenueSummary } from './RevenueSummary'
@@ -65,7 +66,9 @@ import { WeekdaySection } from './WeekdaySection'
 //   처방: 처방 칸 + 탭 셋(+ bit를 받으면 '몇 번까지 받나'). 이 기기에서 불러올 수 있고 비트 답이 없으면 비트 탭 둘에 점(AC-9108.3)
 //   진료 운영: 요일별 · 시간대별(비트)은 1200px 이상 한 줄 30% · 70% · 그 아래 '휴일에 따라'(wide를 받으면 늘, AC-9109.2). 원장님 칸은 원장님별 탭으로 옮겼다(AC-9102.2)
 //   원장님별: 카드 하나에 원장님별 환자·매출 → 원장님별 예약·전환 → 원장님별 진료(AC-9103.1). 비트 답이 없으면 빈 자리 하나, 기다리면 비움, 원장님 한 분이면 한 줄
-//     (doctorsTab, AC-9103.5·9103.6). 의사랑 의원은 셀 수 없음 안내(AC-9103.8). bit를 받거나 의사랑 의원일 때만
+//     (doctorsTab, AC-9103.5·9103.6). 의사랑 의원은 셀 수 없음 안내(AC-9103.8). bit를 받거나 의사랑 의원일 때만.
+//     칸 셋이면 그 카드 다음에 '원장님별 1회 신환 환자' 카드(rx-once-doctor AC-2306.1). 원장님별 탭이 열릴 때 고른 처방을 읽는다(active)
+//   원장님 차례(rx-once-doctor AC-2304.5): 비트 칸 원장님별 환자·매출 표 줄 차례를 1회 신환 두 카드에 준다(표가 없거나 한 분이면 [])
 //   보고: 원장님 보고 문장 · 월간 보고서(wide를 받으면 늘, AC-9109.3). 인쇄([인쇄])에는 그 보고서 종이만 나온다
 //     그 아래 주차별 주사치료 현황(inj-week AC-8402.1): injWeek를 받고 의사랑 의원이 아닐 때만. [묶음 고치기]는 처방 탭 묶음별 추세로 옮긴다.
 //     injWeek.saved가 있으면 저장본 카드다(inj-save AC-8205.1). 살아 있는 카드와 저장본 카드가 바뀌면 카드 상태를 새로 시작한다(key)
@@ -116,6 +119,7 @@ const OPS_ROW = 'flex min-w-0 flex-col gap-6 min-[1200px]:flex-row min-[1200px]:
 const UIS_OPS_ROW = 'flex min-w-0 gap-8'
 const UIS_OPS_CELL = 'flex-1'
 const UIS_READING: UisPeriodsView = { state: 'reading' }
+const NO_ORDER: readonly string[] = []
 
 /** 매출 칸에 넘기는 값: 통계 매출 훅(useStatsRevenue)의 읽은 숫자·상태 + 마지막 끝난 날 + [다시 읽기](저장된 매출만) */
 export type StatsRevenueShown = {
@@ -262,6 +266,13 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
   // 보고 문장 빈 자리의 지난 기간 글(AC-9104.2 (마)): 이 기기에서 불러올 수 있고 지금 보는 기간을 불러오면 지난 기간 계획일 때
   const pastView = useMemo(() => loadable && planLoad(today, input.range, 'view').past, [loadable, today, input.range])
   const doctorsShown = uis || bitShown !== undefined
+  // 원장님별 1회 신환(rx-once-doctor): 원장님 칸 차례 · 원장님별 탭 새 카드는 칸 셋일 때만
+  const doctorOrder = useMemo(() => {
+    if (bitShown === undefined) return NO_ORDER
+    const state = bitState(bitShown)
+    return state.kind === 'ready' && state.doctors.kind === 'table' ? state.doctors.rows.map((row) => row.label) : NO_ORDER
+  }, [bitShown])
+  const onceDoctors = !uis && bitShown !== undefined && doctorsTab(bitShown).kind === 'ready'
   const summary = <PeriodSummary input={input} saved={saved} uis={uis} onJump={onJump} />
   return (
     <div>
@@ -302,7 +313,7 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
             <UisNote>{UIS_WHY.block}</UisNote>
           </StatsCard>
         ) : (
-          <RxMonthOnceSection input={input} active={tab === 'patients'} />
+          <RxMonthOnceSection input={input} active={tab === 'patients'} order={doctorOrder} />
         )}
       </Panel>
       {revenue !== undefined && tabs !== null && (
@@ -397,6 +408,7 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
               />
             )}
           </StatsCard>
+          {onceDoctors && <OnceDoctorsSection input={input} order={doctorOrder} active={tab === 'doctors'} />}
         </Panel>
       )}
       <Panel id="report" tab={tab}>
