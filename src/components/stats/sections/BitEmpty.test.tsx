@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import { BitEmpty, BitLoadContext, type BitLoad } from './BitEmpty'
+import { BitEmpty, BitLoadContext, SnapshotBoxContext, type BitLoad, type SnapshotBox } from './BitEmpty'
 
 // 비트 전용 칸의 빈 자리 상자 (stats-tabs REQ-9104, design.md §4, 시안 docs/mockups/stats-tabs/index.html .ph).
 // 상자는 받은 제목·설명을 그대로 그리고, 단추는 문맥(BitLoadContext)이 있고 load가 거짓이 아닐 때만 그린다.
@@ -230,5 +230,67 @@ describe('AC-9104.4: 단추를 누르면 기간 카드 [이 기간 불러오기]
     ])
     fireEvent.click(buttons[1]!)
     expect(onLoad).toHaveBeenCalledTimes(1)
+  })
+})
+
+// 보는 의원 저장본 상자(stats-snapshot REQ-4204 AC-4204.4, design.md §4 '빈 상자'): 통계 화면이 SnapshotBoxContext로 갈래 글을 주면
+// 칸이 넘긴 제목·설명 대신 그 글을 그리고 단추가 없다. 'reading'이면 아무것도 그리지 않고, null(기본)이면 지금 그대로다. 글은 requirements.md 그대로
+describe('AC-4204.4: 저장본 빈 상자 문맥(SnapshotBoxContext)', () => {
+  const NONE = { title: '아직 저장된 비트 숫자가 없어요', text: '그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요.' }
+  const FAIL = { title: '저장된 비트 숫자를 읽지 못했어요', text: '인터넷 연결을 확인하고 다시 열어 주세요. 오류 번호 E-STATS-READ-FAILED' }
+  const withBox = (box: SnapshotBox | null, children: ReactNode) => <SnapshotBoxContext.Provider value={box}>{children}</SnapshotBoxContext.Provider>
+
+  it('AC-4204.4: 상자 값이면 칸이 넘긴 글 대신 그 제목·설명이고, 불러오기 문맥이 있어도 단추가 없다(모양은 그대로)', () => {
+    const onLoad = vi.fn()
+    const { container } = render(withLoad(ready(onLoad), withBox(NONE, <BitEmpty {...NOT_HERE} />)))
+    const box = boxOf(container)
+    expect(box.textContent).toBe(`${NONE.title}${NONE.text}`)
+    expect(screen.queryByText(NOT_HERE.title)).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(box.querySelector('.rounded-full')).not.toBeNull()
+    expect(classes(screen.getByText(NONE.title))).toEqual(expect.arrayContaining(['text-body', 'font-semibold', 'text-st-ink']))
+    expect(classes(screen.getByText(NONE.text))).toEqual(expect.arrayContaining(['text-small', 'text-st-ink-2']))
+    expect(onLoad).not.toHaveBeenCalled()
+  })
+
+  it('AC-4204.4: 작은 상자(compact)·load={false} 상자도 글만 바뀌고 단추가 없다', () => {
+    const { container } = render(
+      withLoad(
+        ready(),
+        withBox(
+          FAIL,
+          <>
+            <BitEmpty {...NOT_LOADED} compact />
+            <BitEmpty {...OLD_HELPER} load={false} />
+          </>,
+        ),
+      ),
+    )
+    const boxes = [...container.querySelectorAll('[data-bit-empty]')]
+    expect(boxes.map((box) => box.textContent)).toEqual([`${FAIL.title}${FAIL.text}`, `${FAIL.title}${FAIL.text}`])
+    expect(classes(boxes[0]!)).toContain('flex-col')
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it("AC-4204.4: 'reading'(저장본을 읽는 중)이면 상자를 그리지 않는다", () => {
+    const { container } = render(withLoad(ready(), withBox('reading', <BitEmpty {...NOT_HERE} />)))
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('AC-4204.4·AC-4204.6: 문맥 값이 null이거나 문맥이 없으면 지금 그대로(받은 글 · 문맥이 있으면 단추)다', () => {
+    const { container, unmount } = render(withLoad(ready(), withBox(null, <BitEmpty {...NOT_HERE} />)))
+    expect(boxOf(container).textContent).toBe(`${NOT_HERE.title}${NOT_HERE.text}${LOAD}`)
+    unmount()
+    let seen: SnapshotBox | null | undefined
+    const Probe = () => (
+      <SnapshotBoxContext.Consumer>
+        {(value) => {
+          seen = value
+          return null
+        }}
+      </SnapshotBoxContext.Consumer>
+    )
+    render(<Probe />)
+    expect(seen).toBeNull()
   })
 })

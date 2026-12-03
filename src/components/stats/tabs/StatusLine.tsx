@@ -26,7 +26,8 @@ const SHAPES: Record<StatusLineItem['tone'], ReactNode> = {
 }
 const TONE = { ok: 'text-positive', part: 'text-warning', none: 'text-st-muted' } as const
 
-function ToneIcon({ tone }: { tone: StatusLineItem['tone'] }) {
+// 보는 의원 확인 필요 경고 카드(stats-snapshot AC-4204.5)도 이 그림(part)을 쓴다
+export function ToneIcon({ tone }: { tone: StatusLineItem['tone'] }) {
   return (
     <svg
       aria-hidden="true"

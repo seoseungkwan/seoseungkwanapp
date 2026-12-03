@@ -2,7 +2,11 @@ import { compareYmd, eachDay, todayInKorea } from '@/lib/analytics/dates'
 import type { Alert } from '@/lib/analytics/alerts'
 import type { BridgeState } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
+import type { SnapshotBox } from '../sections/BitEmpty'
+import { longDate } from '../sections/parts'
 import { bitState, type BitSectionsShown } from '../sections/PatientMixSection'
+import { savedMain, savedRest, SNAP_BOX, SNAP_ITEM_TEXT, STALE_REST } from '../snapshot/viewTexts'
+import type { SavedSnapshotState } from '../useSavedSnapshot'
 import type { SavedLatest } from '../useStatsData'
 import type { StatsRange } from '../view'
 
@@ -174,4 +178,42 @@ export function bitItem(a: { bit: BitSectionsShown; loading: boolean; bridge: Br
   if (bit.kind === 'none') return item('none', '이 기간은 아직 불러오지 않았어요', ` · ${BIT_SECTIONS} 이 기간을 불러오면 보여요`)
   if (bit.kind === 'old-helper') return item('none', '도우미를 업데이트하면 보여요')
   return item('ok', '이 창에 불러왔어요', a.loadedAt === null ? '' : ` · 오늘 ${a.loadedAt}`)
+}
+
+// ── 보는 의원 통째 저장본 (stats-snapshot REQ-4204, design.md §4) ─────────────────
+
+// '비트 자료' 칸 상태: ok·stale = 그 열쇠 저장본이 있음(저장 시각 updatedAt · 자료 끝 날 asOf), none·custom·old = 저장본 갈래, fail = 읽기 실패
+export type SnapshotItemState = { kind: 'ok' | 'stale'; updatedAt: string; asOf: string } | { kind: 'none' | 'custom' | 'old' | 'fail' }
+
+// 보는 중 '비트 자료' 칸(AC-4204.3). ready는 초록 ✓, 오래됨은 주황 반달, 나머지는 회색 점선이다
+export function snapshotItem(state: SnapshotItemState): StatusItem {
+  if (state.kind === 'ok' || state.kind === 'stale') {
+    const rest = savedRest(longDate(state.asOf))
+    return {
+      tone: state.kind === 'ok' ? 'ok' : 'part',
+      name: BIT_NAME,
+      main: savedMain(stampOf(state.updatedAt)),
+      rest: state.kind === 'ok' ? rest : rest + STALE_REST,
+    }
+  }
+  return { tone: 'none', name: BIT_NAME, ...SNAP_ITEM_TEXT[state.kind] }
+}
+
+// 저장본 읽기 상태 → '비트 자료' 칸 상태. 꺼짐·읽는 중이면 칸이 없다(null)
+export function snapshotItemState(snap: SavedSnapshotState): SnapshotItemState | null {
+  if (snap.kind === 'off' || snap.kind === 'reading') return null
+  if (snap.kind === 'fail') return { kind: 'fail' }
+  const { key } = snap
+  if (key.kind !== 'ready') return { kind: key.kind }
+  return { kind: key.stale ? 'stale' : 'ok', updatedAt: key.updatedAt, asOf: key.asOf }
+}
+
+// 비트 전용 칸 빈 자리 상자(AC-4204.4, SnapshotBoxContext 값). 꺼짐이면 null(지금 그대로), 읽는 중이면 'reading'(상자 없음), 실패면 실패 상자.
+// [보고] 탭은 report 줄 기준(있으면 null, 없으면 none 상자), 다른 탭은 고른 열쇠 기준(ready면 null)이다
+export function snapshotBox(snap: SavedSnapshotState, tab: StatsTabId): SnapshotBox | null {
+  if (snap.kind === 'off') return null
+  if (snap.kind === 'reading') return 'reading'
+  if (snap.kind === 'fail') return SNAP_BOX.fail
+  if (tab === 'report') return snap.report === null ? SNAP_BOX.none : null
+  return snap.key.kind === 'ready' ? null : SNAP_BOX[snap.key.kind]
 }
