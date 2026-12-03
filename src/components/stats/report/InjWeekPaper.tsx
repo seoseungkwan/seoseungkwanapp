@@ -34,11 +34,11 @@ const LINE = ['stroke-cat-1', 'stroke-cat-2', 'stroke-cat-3', 'stroke-cat-4', 's
 const FILL = ['fill-cat-1', 'fill-cat-2', 'fill-cat-3', 'fill-cat-4', 'fill-cat-5'] as const
 const pick = <T,>(list: readonly T[], k: number) => list[((k % list.length) + list.length) % list.length]!
 
-// 대비 방향 색: 오름 accent-strong, 내림 cat-3, 같음·견줄 수 없음 회색
+// 대비 방향 색: 오름 빨강(st-up), 내림 파랑(accent-strong), 같음·견줄 수 없음 회색 — 2026-12-03 사용자 '상승 빨간'
 type Tone = 'up' | 'down' | 'flat'
 const toneOf = (dir: InjDir | undefined): Tone => (dir === 'up' ? 'up' : dir === 'down' ? 'down' : 'flat')
-const TONE_TEXT: Record<Tone, string> = { up: 'text-accent-strong', down: 'text-cat-3', flat: 'text-st-muted' }
-const TONE_PILL: Record<Tone, string> = { up: 'bg-accent-soft text-accent-strong', down: 'bg-cat-3/10 text-cat-3', flat: 'bg-st-line text-cat-5' }
+const TONE_TEXT: Record<Tone, string> = { up: 'text-st-up', down: 'text-accent-strong', flat: 'text-st-muted' }
+const TONE_PILL: Record<Tone, string> = { up: 'bg-st-up-soft text-st-up', down: 'bg-accent-soft text-accent-strong', flat: 'bg-st-line text-cat-5' }
 // 2장 신환 행방 쌓은 막대 세 칸(같은 원장님 · 다른 원장님 · 안 옴)
 const FATE_BG = ['bg-cat-1', 'bg-map-other-ring', 'bg-st-line-2'] as const
 const FATE_PART: Record<InjFateRow['parts'][number]['kind'], string> = {

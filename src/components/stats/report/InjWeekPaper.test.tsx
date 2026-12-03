@@ -145,12 +145,13 @@ describe('AC-8403.2: 요약 칸 여섯', () => {
     expect(kpis.map((kpi) => one(kpi, 'kpi-label').textContent)).toEqual(['병원 신환주사율', '병원 재진주사율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
   })
 
-  it('AC-8403.2: ▲ = accent-soft 바탕 · accent-strong 글, ▼ = cat-3 글 · 그 옅은 바탕, 그 밖(– · ＝) = st-line 바탕 · cat-5 글', () => {
+  it('AC-8403.2: ▲ = st-up-soft 바탕 · st-up 글(빨강), ▼ = accent-soft 바탕 · accent-strong 글(파랑), 그 밖(– · ＝) = st-line 바탕 · cat-5 글', () => {
     const view = viewOf(page(NOV, OCT_HIGH))
     const pills = parts(drawFirst(view), 'kpi').map((kpi) => one(kpi, 'pill'))
     expect(view.kpis.map((k) => k.delta.dir)).toEqual(['down', 'down', 'up', 'down', 'down', 'down'])
-    expect(classes(pills[2]!)).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
-    expect(classes(pills[0]!)).toEqual(expect.arrayContaining(['bg-cat-3/10', 'text-cat-3']))
+    expect(classes(pills[2]!)).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
+    expect(classes(pills[0]!)).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
+    expect(classes(pills[0]!)).not.toContain('text-cat-3')
     cleanup()
     const none = parts(drawFirst(viewOf(page(NOV, null))), 'kpi').map((kpi) => one(kpi, 'pill'))
     for (const pill of none) {
@@ -190,7 +191,7 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     // 총합 줄 신환 전월 대비: 전월 (▲ 5.0%p) — '전월 '은 색 밖, 대비 글만 색
     const lastMonth = total.querySelectorAll('td')[5]!
     expect(lastMonth.textContent).toBe('전월 (▲ 10.0%p)')
-    expect(classes(lastMonth.querySelector('span')!)).toContain('text-accent-strong')
+    expect(classes(lastMonth.querySelector('span')!)).toContain('text-st-up')
     expect(lastMonth.querySelector('span')!.textContent).toBe('(▲ 10.0%p)')
   })
 
@@ -239,7 +240,7 @@ describe('AC-8403.5: 총평', () => {
     expect(within(review).getAllByRole('listitem').map((li) => li.textContent)).toEqual(view.review.lines.map(lineText))
     expect(view.review.lines).toHaveLength(3)
     const up = [...review.querySelectorAll('li span')].find((s) => s.textContent?.startsWith('(▲'))!
-    expect(classes(up)).toContain('text-accent-strong')
+    expect(classes(up)).toContain('text-st-up')
     expect(one(review, 'mine').textContent).toBe('직접 쓴 말: 재진 상담 문구 다시 정하기')
   })
 
@@ -357,7 +358,7 @@ describe('AC-8405.2: 원장님 나란히', () => {
     })
     // 김하늘 신환 45 / 65 = 69%
     expect((rows[0]!.querySelectorAll('td')[1]!.querySelector('[data-bar]') as HTMLElement).style.width).toBe('69%')
-    expect(classes(rows[0]!.querySelectorAll('td')[6]!.querySelector('span')!)).toContain('text-accent-strong')
+    expect(classes(rows[0]!.querySelectorAll('td')[6]!.querySelector('span')!)).toContain('text-st-up')
   })
 
   it('AC-8405.2: 원장님이 한 분이면 표가 없다', () => {
@@ -427,9 +428,9 @@ describe('AC-8405.4: 주사한 날 vs 안 한 날', () => {
       })
       expect(one(row, 'diff').textContent).toBe(`${r.diff.text}${r.diff.note ?? ''}`)
     })
-    expect(classes(one(rows[0]!, 'pill'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
+    expect(classes(one(rows[0]!, 'pill'))).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
     expect(one(rows[0]!, 'diff').textContent).toBe('+34,998원주사한 날이 더')
-    expect(classes(one(rows[1]!, 'pill'))).toEqual(expect.arrayContaining(['bg-cat-3/10', 'text-cat-3']))
+    expect(classes(one(rows[1]!, 'pill'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong']))
     expect(within(fee).getByText(f.note!)).toBeTruthy()
   })
 

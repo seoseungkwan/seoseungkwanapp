@@ -728,6 +728,7 @@ const ST_COLORS = [
   'st-canvas', 'st-ink', 'st-ink-2', 'st-muted', 'st-line', 'st-line-2',
   'st-f90', 'st-ret', 'st-ref', 'st-ref-2', 'st-warn-ink',
   'st-h0', 'st-h1', 'st-h2', 'st-h3', 'st-h4', 'st-h5',
+  'st-up', 'st-up-soft', // inj-week AC-8403.2 오름 빨강(주사치료 현황 종이 ▲)
 ]
 const ST_TEXT_SIZES = ['15', '17', '18', '22', '34', '40']
 // 움직임 이름 일곱(globals.css가 정의한다, design.md 5-3)

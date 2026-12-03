@@ -112,6 +112,8 @@
   --color-st-h3: var(--st-h3);
   --color-st-h4: var(--st-h4);
   --color-st-h5: var(--st-h5);
+  --color-st-up: var(--st-up);
+  --color-st-up-soft: var(--st-up-soft);
   --radius-st: var(--st-r);
   --radius-st-sm: var(--st-r-sm);
   --shadow-st-card: var(--st-card-shadow);
@@ -297,6 +299,9 @@
   --st-h3: #7FA9F1;
   --st-h4: #3F7BE6;
   --st-h5: #1D4ED8;
+  /* 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 사용자 '상승 빨간'). 내림(▼)은 accent. 다른 통계 칸은 positive/negative 그대로 */
+  --st-up: #C81E1E;
+  --st-up-soft: #FDECEC;
   --st-r: 14px;
   --st-r-sm: 8px;
   --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);

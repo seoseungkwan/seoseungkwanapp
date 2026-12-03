@@ -571,6 +571,7 @@
   - 바탕·글자·선: `--st-canvas` #F4F6F9 · `--st-ink` #172B4D · `--st-ink-2` #3B4A63 · `--st-muted` #5B6B82 · `--st-line` #E5EAF1 · `--st-line-2` #CBD3DF
   - 계열: 신환은 지금 `--accent`, 90일초진 `--st-f90` #0D9488, 재진 `--st-ret` #6B89BF, 참고 금액 `--st-ref` #B7791F · `--st-ref-2` #E9C98F, 주의 글자 `--st-warn-ink` #975A16. 옅은 노랑은 지금 `--warning-soft`
   - 시간대 칸 여섯 단계: `--st-h0` #F1F4F8 · `--st-h1` #DCE8FC · `--st-h2` #B5CEF8 · `--st-h3` #7FA9F1 · `--st-h4` #3F7BE6 · `--st-h5` #1D4ED8
+  - 주사치료 현황 종이 오름: `--st-up` #C81E1E · `--st-up-soft` #FDECEC — 보고 탭 '주차별 주사치료 현황' 종이(InjWeekPaper)의 ▲에만 쓴다(그 종이의 ▼은 `--accent-strong`·`--accent-soft`). 한국식 오름 빨강·내림 파랑(2026-12-03 사용자). 다른 통계 칸의 늘어남·줄어듦은 `positive`·`negative` 그대로
   - 모서리·그림자: `--st-r` 14px(768px 미만 12px) · `--st-r-sm` 8px · `--st-card-shadow` `0 1px 2px rgb(23 43 77 / 0.04)`
   - 글자 크기: `--fs-st-15`·`17`·`18`·`22`·`34`·`40`(768px 미만 34 → 28, 40 → 34). 줄 높이 토큰은 없다 — `text-st-*`는 크기만 주므로 쓰는 곳이 `leading-*`을 함께 준다
   - 움직임 시간: `--st-t-toggle` 200ms · `--st-t-period` 300ms · `--st-t-first` 450ms(아래 움직임 규칙만 쓴다)
@@ -579,7 +580,7 @@
   - 화면 폭 경계 넷: `min-[1100px]:` · `min-[1200px]:` · `max-[1200px]:` · `max-[380px]:`. 다른 경계(`min-[900px]:`·`min-[1280px]:`·`xl:` …)는 그대로 잡는다. Tailwind 4의 `max-[Npx]:`는 `width < N`이라 `max-[1200px]:`는 1200px 미만, `max-[380px]:`는 380px 미만이다(`min-[1200px]:`와 겹치지 않는다)
   - 모서리·그림자: `rounded-st`(카드) · `rounded-st-sm`(작은 칸) · `rounded-full`(스위치·꼬리표·바로가기 링크만) · `shadow-st-card`(카드만)
   - 글자 크기: `text-st-15`·`text-st-17`·`text-st-18`·`text-st-22`·`text-st-34`·`text-st-40`
-  - 색: 위 st 색 17개의 `text-st-*`·`bg-st-*`·`border-st-*`(투명도 `/N` 포함). `fill-`·`stroke-`·`ring-`·`outline-` 같은 다른 쓰임은 잡는다 — svg는 `currentColor` + `text-st-*`로 칠한다
+  - 색: 위 st 색 19개의 `text-st-*`·`bg-st-*`·`border-st-*`(투명도 `/N` 포함). `fill-`·`stroke-`·`ring-`·`outline-` 같은 다른 쓰임은 잡는다 — svg는 `currentColor` + `text-st-*`로 칠한다
   - 움직임 이름 일곱(아래)
 - **그대로 금지**(예외 파일에서도): 600 넘는 굵기(`font-bold`·`font-[700]` …)와 300 이하 굵기, 그라데이션(`bg-linear-*`·`from-*` …, 빗금은 svg), `animate-*`, `transition-*`·`duration-*`(200 밖)·`ease-*`·`delay-*`, 지어낸 숫자, 어두운 화면(다크 모드)
 - **움직임**(`globals.css`, CSS만). 차트·통계 칸은 이름만 붙인다. 모션 줄이기 기기에서는 전역 끄기가 모두 끄고, 바탕 강조는 아예 없다. 탭·펼치기·단추 묶음은 움직이지 않는다
