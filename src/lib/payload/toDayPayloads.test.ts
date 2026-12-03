@@ -3,6 +3,7 @@ import { aggregate } from '@/lib/analytics/aggregate'
 import { buildSummary } from '@/lib/analytics/compare'
 import { bucketState } from '@/lib/analytics/coverage'
 import { addDays } from '@/lib/analytics/dates'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import type { PatientDay, RxGroupDef, Totals } from '@/types/analysis'
 import type { AnalysisResult } from '@/types/analyze'
 import type { ConsumptionRow } from '@/types/consumption'
@@ -603,6 +604,158 @@ describe('AC-4302.1 toDayPayloads 둘째 인자: monthOnceTo · 처방 줄 month
     const payload = dayOf(toDayPayloads(result, { lastDone: '2026-10-24', pickKey: PICK_KEY })!, '2026-09-02')
     payload.rx[0].monthOnce = 99
     payload.pickOnce!.once = 99
+    expect(result).toEqual(before)
+  })
+})
+
+// ── 원장님 몫(rx-once-doctor REQ-2302 AC-2302.1): 날 칸 처방 줄 onceDoctors · pickOnce.doctors는 Worker 셈(TASK-1)이 채운다.
+// 여기서는 그 칸을 손으로 붙여 옮기는 규칙만 본다. 원장님 이름·숫자는 모두 지어낸 값이다
+type DoctorCell = { rx: Record<string, unknown[]>; pick?: unknown[] }
+
+// mixedOnce()의 날 칸마다 처방 줄 onceDoctors(코드 → 목록)와 pickOnce.doctors를 붙인다. 적지 않은 날·처방은 그대로 둔다
+function withDoctors(result: AnalysisResult, cells: Record<string, DoctorCell>): AnalysisResult {
+  return {
+    ...result,
+    aggregates: {
+      ...result.aggregates,
+      day: result.aggregates.day.map((bucket) => {
+        const cell = cells[bucket.key]
+        if (cell === undefined) return bucket
+        return {
+          ...bucket,
+          rx: bucket.rx.map((x) => (x.code in cell.rx ? { ...x, onceDoctors: cell.rx[x.code] } : x)),
+          ...(cell.pick === undefined || bucket.pickOnce === undefined ? {} : { pickOnce: { ...bucket.pickOnce, doctors: cell.pick } }),
+        }
+      }),
+    },
+  } as AnalysisResult
+}
+
+const doctor = (name: string, newPatients: number, once: number) => ({ name, newPatients, once })
+// mixedDay 9/2: D1001 신환 1명 monthOnce 0 · MM101 신환 1명 monthOnce 1 · pickOnce 1·0. 9/5: D1001 신환 0명
+const MIXED_DOCTORS: Record<string, DoctorCell> = {
+  '2026-09-02': { rx: { D1001: [doctor('김원장', 1, 0)], MM101: [doctor('이원장', 1, 1)] }, pick: [doctor('김원장', 1, 0)] },
+}
+const mixedDoctors = () => withDoctors(mixedOnce(), MIXED_DOCTORS)
+const SAVE = { lastDone: '2026-10-24', pickKey: PICK_KEY }
+const doctorsOf = (payload: DayPayload) => payload.rx.map((x) => [x.code, 'onceDoctors' in x ? x.onceDoctors : '없음'])
+const phoneLike = () => ['010', '1234', '5678'].join('-')
+
+describe('AC-2302.1 toDayPayloads: 처방 줄 onceDoctors · pickOnce.doctors를 옮긴다', () => {
+  it('AC-2302.1: monthOnce를 싣는 처방 줄에 onceDoctors를, pickOnce에 doctors를 옮긴다(같은 수)', () => {
+    const first = dayOf(toDayPayloads(mixedDoctors(), SAVE)!, '2026-09-02')
+    expect(first.rx).toEqual([
+      { code: 'D1001', name: '가짜정 10mg', type: '약품', patients: 3, newPatients: 1, returning: 1, once: 0, monthOnce: 0, onceDoctors: [doctor('김원장', 1, 0)] },
+      { code: 'MM101', name: '가짜 도수 10분', type: '행위', patients: 2, newPatients: 1, returning: 1, once: 1, monthOnce: 1, onceDoctors: [doctor('이원장', 1, 1)] },
+    ])
+    expect(first.pickOnce).toStrictEqual({ key: PICK_KEY, newPatients: 1, once: 0, doctors: [doctor('김원장', 1, 0)] })
+  })
+
+  it('AC-2302.1: 옮긴 목록·항목은 새 배열·새 객체이고 name·newPatients·once만 싣는다(다른 칸 없음)', () => {
+    const tainted = withDoctors(mixedOnce(), {
+      '2026-09-02': {
+        rx: { D1001: [{ ...doctor('김원장', 1, 0), patientIds: [1], doc: 'D01' }], MM101: [doctor('이원장', 1, 1)] },
+        pick: [{ ...doctor('김원장', 1, 0), chartNo: 'C-0001' }],
+      },
+    })
+    const cellLine = tainted.aggregates.day[0].rx.find((x) => x.code === 'D1001')!
+    const first = dayOf(toDayPayloads(tainted, SAVE)!, '2026-09-02')
+    expect(first.rx[0].onceDoctors).toStrictEqual([doctor('김원장', 1, 0)])
+    expect(first.pickOnce!.doctors).toStrictEqual([doctor('김원장', 1, 0)])
+    expect(first.rx[0].onceDoctors).not.toBe(cellLine.onceDoctors)
+    expect(first.rx[0].onceDoctors![0]).not.toBe(cellLine.onceDoctors![0])
+    const json = JSON.stringify(first)
+    for (const text of ['patientIds', 'chartNo', 'C-0001', '"doc"', 'D01']) expect(json).not.toContain(text)
+  })
+
+  it('AC-2302.1: 이름이 isText(이름, true)를 지나지 못하면(개인정보 모양·빈 글·101자) "진료의 미지정"으로 바꾸고 같은 이름 항목을 합친다, 이름 글자 차례', () => {
+    // 9/2 D1001 신환 5명(환자 1·2는 9/20에 또 받아 once 3 · monthOnce 3). 칸 목록은 일부러 차례를 섞는다
+    const rows = [
+      ...[1, 2, 3, 4, 5].map((patient) => row({ patient, firstVisit: true })),
+      row({ patient: 1, date: '2026-09-20' }),
+      row({ patient: 2, date: '2026-09-20' }),
+    ]
+    const result = withDoctors(withMonthOnce(analyze(rows), { '2026-09-02': { rx: { D1001: 3 }, pick: { newPatients: 5, once: 3 } } }), {
+      '2026-09-02': {
+        rx: { D1001: [doctor(NO_DOCTOR, 1, 0), doctor('이원장', 1, 1), doctor(phoneLike(), 1, 1), doctor('', 1, 0), doctor('가'.repeat(101), 1, 1)] },
+        pick: [doctor('이원장', 1, 1), doctor(phoneLike(), 2, 1), doctor('김원장', 1, 1), doctor(NO_DOCTOR, 1, 0)],
+      },
+    })
+    const payload = dayOf(toDayPayloads(result, SAVE)!, '2026-09-02')
+    expect(payload.rx[0].onceDoctors).toStrictEqual([doctor('이원장', 1, 1), doctor(NO_DOCTOR, 4, 2)])
+    expect(payload.pickOnce!.doctors).toStrictEqual([doctor('김원장', 1, 1), doctor('이원장', 1, 1), doctor(NO_DOCTOR, 3, 1)])
+    expect(JSON.stringify(payload)).not.toContain(phoneLike())
+    expect(validateDayPayload(JSON.parse(JSON.stringify(payload)))).toStrictEqual(payload)
+  })
+
+  it('AC-2302.1: 100자 이름은 그대로 둔다(101자부터 바꾼다)', () => {
+    const name = '가'.repeat(100)
+    const result = withDoctors(mixedOnce(), { '2026-09-02': { rx: { D1001: [doctor(name, 1, 0)] }, pick: [doctor(name, 1, 0)] } })
+    const payload = dayOf(toDayPayloads(result, SAVE)!, '2026-09-02')
+    expect(payload.rx[0].onceDoctors).toStrictEqual([doctor(name, 1, 0)])
+    expect(payload.pickOnce!.doctors).toStrictEqual([doctor(name, 1, 0)])
+  })
+
+  it('AC-2302.1: 칸에 onceDoctors·pickOnce.doctors가 없으면 열쇠가 없다(monthOnce·pickOnce 두 수는 지금 그대로)', () => {
+    const partial = withDoctors(mixedOnce(), { '2026-09-02': { rx: { MM101: [doctor('이원장', 1, 1)] } } })
+    const first = dayOf(toDayPayloads(partial, SAVE)!, '2026-09-02')
+    expect(doctorsOf(first)).toEqual([
+      ['D1001', '없음'],
+      ['MM101', [doctor('이원장', 1, 1)]],
+    ])
+    expect(first.rx[0].monthOnce).toBe(0)
+    expect(first.pickOnce).toStrictEqual({ key: PICK_KEY, newPatients: 1, once: 0 })
+    expect('doctors' in first.pickOnce!).toBe(false)
+  })
+
+  it('AC-2302.1: monthOnce를 싣지 않는 줄(신환 0명 · 칸에 monthOnce 없음)에는 칸에 있어도 onceDoctors가 없다', () => {
+    const result = withDoctors(withMonthOnce(analyze(mixedDay()), { '2026-09-02': { rx: { MM101: 1 } }, '2026-09-05': { rx: { D1001: 0 } } }), {
+      '2026-09-02': { rx: { D1001: [doctor('김원장', 1, 0)], MM101: [doctor('이원장', 1, 1)] } },
+      '2026-09-05': { rx: { D1001: [] } },
+    })
+    const payloads = toDayPayloads(result, SAVE)!
+    expect(doctorsOf(dayOf(payloads, '2026-09-02'))).toEqual([
+      ['D1001', '없음'],
+      ['MM101', [doctor('이원장', 1, 1)]],
+    ])
+    expect(doctorsOf(dayOf(payloads, '2026-09-05'))).toEqual([['D1001', '없음']])
+  })
+
+  it('AC-2302.1: pickKey가 null이면 pickOnce(doctors 포함)가 없고 처방 줄 onceDoctors는 둔다', () => {
+    const first = dayOf(toDayPayloads(mixedDoctors(), { lastDone: '2026-10-24', pickKey: null })!, '2026-09-02')
+    expect('pickOnce' in first).toBe(false)
+    expect(doctorsOf(first)).toEqual([
+      ['D1001', [doctor('김원장', 1, 0)]],
+      ['MM101', [doctor('이원장', 1, 1)]],
+    ])
+  })
+
+  it('AC-2302.1: 둘째 인자가 없으면 지금 그대로다(onceDoctors·doctors 열쇠 없음)', () => {
+    const json = JSON.stringify(toDayPayloads(mixedDoctors()))
+    expect(json).toBe(JSON.stringify(toDayPayloads(analyze(mixedDay()))))
+    for (const text of ['onceDoctors', 'doctors', '김원장']) expect(json).not.toContain(text)
+  })
+
+  it('AC-2302.1: monthOnceTo가 그날 − 1일보다 앞이 되는 날 줄에는 onceDoctors·doctors도 없다', () => {
+    const result = withDoctors(mixedOnce(), { ...MIXED_DOCTORS, '2026-09-05': { rx: { D1001: [] }, pick: [] } })
+    const second = dayOf(toDayPayloads(result, { lastDone: '2026-09-03', pickKey: PICK_KEY })!, '2026-09-05')
+    expect(JSON.stringify(second)).not.toContain('octors')
+  })
+
+  it('AC-2302.1·AC-2302.2: 만든 날 줄은 모두 저장 검사(validateDayPayload)를 지나 그대로 돌아온다', () => {
+    for (const lastDone of ['2026-09-01', '2026-09-03', '2026-09-30', '2026-10-24']) {
+      for (const pickKey of [PICK_KEY, null]) {
+        for (const p of toDayPayloads(mixedDoctors(), { lastDone, pickKey })!) expect(validateDayPayload(JSON.parse(JSON.stringify(p)))).toStrictEqual(p)
+      }
+    }
+  })
+
+  it('AC-2302.1: 넣은 결과를 바꾸지 않는다', () => {
+    const result = mixedDoctors()
+    const before = structuredClone(result)
+    const payload = dayOf(toDayPayloads(result, SAVE)!, '2026-09-02')
+    payload.rx[0].onceDoctors![0].once = 99
+    payload.pickOnce!.doctors![0].name = '바꾼 이름'
     expect(result).toEqual(before)
   })
 })

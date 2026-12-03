@@ -1295,6 +1295,151 @@ describe('AC-4302.3 saveStats 하루 줄 크기와 처방 줄 monthOnce', () => 
   })
 })
 
+// 원장님 몫(rx-once-doctor AC-2302.4): 64KB를 넘으면 처방 줄 onceDoctors → again → 처방 줄 monthOnce·pickOnce.doctors 차례로 뺀다.
+// 지금 있는 again보다 새 칸(처방 줄 onceDoctors)을 먼저 버린다. 처방 코드·열쇠·원장님 이름·숫자는 모두 지어낸 값이다(이름에 콤마·콜론 없음)
+describe('AC-2302.4 saveStats 하루 줄 크기와 원장님 몫', () => {
+  const LIMIT = 65_536
+  const PICK_KEY = 't0123456789abcdef'
+  const DOCTOR = { name: '김원장', newPatients: 1, once: 1 }
+  const pickOnce = (doctors = true) => ({ key: PICK_KEY, newPatients: 1, once: 1, ...(doctors ? { doctors: [{ ...DOCTOR }] } : {}) })
+  const againLine = (code: string): DayAgainPayload['rx'][number] => ({ code, starts: 1, back: [1, 1, 1], more: [1, 2, 3] })
+
+  const withoutAgain = (payload: DayPayload): DayPayload => {
+    const rest = { ...payload }
+    delete rest.again
+    return rest
+  }
+  const withoutOnceDoctors = (payload: DayPayload): DayPayload => ({
+    ...payload,
+    rx: payload.rx.map((line) => {
+      const copy = { ...line }
+      delete copy.onceDoctors
+      return copy
+    }),
+  })
+  // 처방 줄 monthOnce·onceDoctors와 pickOnce.doctors를 뺀 줄(pickOnce 열쇠·두 수·monthOnceTo는 남김)
+  const withoutMonthOnce = (payload: DayPayload): DayPayload => ({
+    ...payload,
+    rx: payload.rx.map((line) => {
+      const copy = { ...line }
+      delete copy.monthOnce
+      delete copy.onceDoctors
+      return copy
+    }),
+    pickOnce: { key: payload.pickOnce!.key, newPatients: payload.pickOnce!.newPatients, once: payload.pickOnce!.once },
+  })
+  const count = (payload: unknown, key: 'monthOnce' | 'onceDoctors') => (payload as DayPayload).rx.filter((line) => key in line).length
+
+  // 표 기준 정확히 baseBytes인 날(지어낸 코드 C0000 …, 처방마다 신환 1명, monthOnce 1, monthOnceTo·pickOnce(doctors 있음))에
+  // 앞 처방 doctorRows개의 onceDoctors와(again이면) 앞 처방 셋의 again을 더한다. 더한 칸 크기는 처방 줄 수와 상관없다
+  function doctorDay(baseBytes: number, doctorRows: number, again: boolean, monthOnce = true): DayPayload {
+    const base = sized(baseBytes, 'a', (names) =>
+      dayPayload('2026-09-30', {
+        rx: names.map((name, i) => ({ ...rxRow(i, name), patients: 1, newPatients: 1, ...(monthOnce ? { monthOnce: 1 } : {}) })),
+        monthOnceTo: '2026-09-30',
+        pickOnce: pickOnce(monthOnce),
+      }),
+    )
+    const rx = base.rx.map((line, i) => (i < doctorRows ? { ...line, monthOnce: 1, onceDoctors: [{ ...DOCTOR }] } : line))
+    const day = { ...base, rx, pickOnce: pickOnce() }
+    return again ? { ...day, again: { ready: [true, true, true], rx: rx.slice(0, 3).map((line) => againLine(line.code)) } } : day
+  }
+
+  // 모든 칸까지 표 기준 정확히 target바이트인 날
+  function doctorDayOfBytes(target: number, doctorRows: number, again: boolean): DayPayload {
+    const probe = doctorDay(10_000, doctorRows, again)
+    const day = doctorDay(target - (tableBytes(probe) - 10_000), doctorRows, again)
+    expect(tableBytes(day)).toBe(target)
+    return day
+  }
+
+  async function sentDay(day: DayPayload): Promise<DayPayload> {
+    const { client, calls } = fakeClient()
+    await saveStats(saveInput({ days: [day] }), { client })
+    return writesTo(calls, 'stats_days')[0].rows[0].payload as DayPayload
+  }
+
+  it('AC-2302.4: 크기 안의 날은 처방 줄 onceDoctors·pickOnce.doctors·again을 모두 그대로 보낸다(표 기준 정확히 한도인 날)', async () => {
+    const fits = doctorDayOfBytes(LIMIT, 3, true)
+    const sent = await sentDay(fits)
+    expect(sent).toEqual(validateDayPayload(fits))
+    expect(count(sent, 'onceDoctors')).toBe(3)
+    expect(sent.again).toBeDefined()
+    expect(sent.pickOnce!.doctors).toEqual([DOCTOR])
+    expect(tableBytes(sent)).toBe(LIMIT)
+  })
+
+  it('AC-2302.4: 처방 줄 onceDoctors만 빼면 맞는 날은 onceDoctors만 빼고 again·pickOnce.doctors·처방 줄 monthOnce는 남긴다', async () => {
+    const big = doctorDayOfBytes(LIMIT + 1, 3, true)
+    expect(tableBytes(withoutOnceDoctors(big))).toBeLessThanOrEqual(LIMIT)
+    const sent = await sentDay(big)
+    expect(sent).toEqual(validateDayPayload(withoutOnceDoctors(big)))
+    expect(count(sent, 'onceDoctors')).toBe(0)
+    expect(count(sent, 'monthOnce')).toBe(big.rx.length)
+    expect(sent.again).toEqual(big.again)
+    expect(sent.pickOnce).toEqual(pickOnce())
+    expect(validateDayPayload(sent)).toEqual(sent)
+    expect(count(big, 'onceDoctors')).toBe(3) // 넣은 값은 고치지 않는다
+  })
+
+  it('AC-2302.4: onceDoctors를 빼도 넘고 again까지 빼면 맞는 날은 둘을 빼고 처방 줄 monthOnce·pickOnce.doctors는 남긴다', async () => {
+    const big = doctorDay(LIMIT, 3, true) // onceDoctors·again을 빼면 정확히 한도
+    expect(tableBytes(withoutOnceDoctors(big))).toBeGreaterThan(LIMIT)
+    const sent = await sentDay(big)
+    expect(sent).toEqual(validateDayPayload(withoutAgain(withoutOnceDoctors(big))))
+    expect(sent).not.toHaveProperty('again')
+    expect(count(sent, 'onceDoctors')).toBe(0)
+    expect(count(sent, 'monthOnce')).toBe(big.rx.length)
+    expect(sent.pickOnce).toEqual(pickOnce())
+    expect(tableBytes(sent)).toBe(LIMIT)
+    expect(validateDayPayload(sent)).toEqual(sent)
+  })
+
+  it('AC-2302.4: again까지 빼도 넘는 날은 처방 줄 monthOnce·pickOnce.doctors도 빼고 pickOnce 열쇠·두 수·monthOnceTo는 남긴다', async () => {
+    const big = doctorDay(LIMIT + 1, 3, true)
+    expect(tableBytes(withoutAgain(withoutOnceDoctors(big)))).toBe(LIMIT + 1)
+    const sent = await sentDay(big)
+    expect(sent).toEqual(validateDayPayload(withoutMonthOnce(withoutAgain(big))))
+    expect(sent).not.toHaveProperty('again')
+    expect(count(sent, 'onceDoctors')).toBe(0)
+    expect(count(sent, 'monthOnce')).toBe(0)
+    expect(sent.monthOnceTo).toBe('2026-09-30')
+    expect(sent.pickOnce).toStrictEqual({ key: PICK_KEY, newPatients: 1, once: 1 })
+    expect(validateDayPayload(sent)).toEqual(sent)
+    expect(big.pickOnce!.doctors).toEqual([DOCTOR]) // 넣은 값은 고치지 않는다
+  })
+
+  it('AC-2302.4: again이 없는 날도 처방 줄 onceDoctors를 먼저 빼고, 그래도 넘으면 처방 줄 monthOnce·pickOnce.doctors를 뺀다', async () => {
+    const first = doctorDayOfBytes(LIMIT + 1, 3, false)
+    const sentFirst = await sentDay(first)
+    expect(sentFirst).toEqual(validateDayPayload(withoutOnceDoctors(first)))
+    expect(sentFirst.pickOnce).toEqual(pickOnce())
+    const second = doctorDay(LIMIT + 1, 3, false)
+    const sentSecond = await sentDay(second)
+    expect(sentSecond).toEqual(validateDayPayload(withoutMonthOnce(second)))
+    expect(sentSecond.pickOnce).toStrictEqual({ key: PICK_KEY, newPatients: 1, once: 1 })
+  })
+
+  it('AC-2302.4: 모두 빼도 한도를 넘는 날이 있으면 지금처럼 아무것도 보내지 않고 E-STATS-SAVE-FAILED다', async () => {
+    // 처방 줄 monthOnce 없이 LIMIT + 1바이트인 날에 앞 세 줄 monthOnce·onceDoctors, pickOnce.doctors, again을 더한다
+    const tooBig = doctorDay(LIMIT + 1, 3, true, false)
+    expect(tableBytes(withoutMonthOnce(withoutAgain(tooBig)))).toBe(LIMIT + 1)
+    const { client, calls } = fakeClient()
+    const error = await failure(saveStats(saveInput({ days: [dayPayload('2026-09-29'), tooBig] }), { client }))
+    expect(error.code).toBe('E-STATS-SAVE-FAILED')
+    expect(calls).toEqual([])
+  })
+
+  it('AC-2302.4: 데스크 길도 같은 줄이기를 쓴다', async () => {
+    const big = doctorDayOfBytes(LIMIT + 1, 3, true)
+    const rpc = vi.fn(async () => ({ data: null, error: null }))
+    const { client } = fakeClient()
+    await saveStats(saveInput({ days: [big], months: [], covered: null }), { client: { ...client, rpc } as unknown as SupabaseLike, desk: true })
+    const dayCall = rpc.mock.calls.find((call) => (call as unknown[])[0] === 'desk_upsert_stats_days') as unknown as [string, { p_rows: Stored[] }]
+    expect(dayCall[1].p_rows[0].payload).toEqual(validateDayPayload(withoutOnceDoctors(big)))
+  })
+})
+
 // 진짜 Postgres(PGlite, WASM)에 인증 → 통계 → 달 세 칸 마이그레이션을 그대로 돌려 표의 check 제약이 새 열쇠 줄을 받는지 본다(실제 Supabase에는 붙지 않는다)
 describe('AC-8018.4 DB 제약: 새 열쇠가 있는 줄도 옛 줄도 stats_days·stats_months가 받는다(DB 바꿈 없음)', () => {
   const migration = (name: string) => readFileSync(fileURLToPath(new URL(`../../../supabase/migrations/${name}`, import.meta.url)), 'utf-8')

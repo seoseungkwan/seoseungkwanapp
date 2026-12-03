@@ -2,7 +2,7 @@ import { addDays, addMonths, compareYmd, isMonth, isYmd, monthOf, monthRange } f
 import type { FollowUp, Totals } from '@/types/analysis'
 import type { NewDoctorLine } from '@/types/db'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
-import type { PickOnce } from '@/types/monthOnce'
+import type { OnceDoctor, PickOnce } from '@/types/monthOnce'
 import {
   AGAIN_WINDOWS,
   type AgainCounts,
@@ -148,7 +148,7 @@ function rxOf(value: unknown, withFollowup: boolean, optional: readonly string[]
 // 날 처방 줄. once(1회 신환)는 선택 칸이고 0 이상 그 줄 신환 이하 정수다(spec first90 AC-4409.2).
 // 없으면(이 기능 전에 저장한 날) 돌려주는 줄에도 없다. undefined는 없는 것과 같다
 function dayRxOf(value: unknown): DayPayload['rx'][number] | null {
-  const rx = rxOf(value, false, ['once', 'monthOnce'])
+  const rx = rxOf(value, false, ['once', 'monthOnce', 'onceDoctors'])
   if (rx === null) return null
   const { once } = value as Fields
   if (once === undefined) return rxMonthOnceOf(rx, value)
@@ -327,21 +327,48 @@ const PICK_KEY = /^t[0-9a-f]{16}$/
 const PICK_ONCE_KEYS = ['key', 'newPatients', 'once']
 
 // 날 처방 줄 monthOnce: 선택 칸, 0 이상 그 줄 신환 이하 정수이고 그 줄에 once가 있으면 once 이상이다(그 달 말일까지 또 안 받은 수 ≥ 끝까지 또 안 받은 수).
-// 없으면 돌려주는 줄에도 없다. undefined는 없는 것과 같다
+// 없으면 돌려주는 줄에도 없다. undefined는 없는 것과 같다.
+// onceDoctors(원장님 몫, spec rx-once-doctor AC-2302.2)는 monthOnce가 있는 줄에만 받고, 합이 그 줄 newPatients·monthOnce와 같아야 한다
 function rxMonthOnceOf(line: DayPayload['rx'][number], value: unknown): DayPayload['rx'][number] | null {
-  const { monthOnce } = value as Fields
-  if (monthOnce === undefined) return line
+  const { monthOnce, onceDoctors } = value as Fields
+  if (monthOnce === undefined) return onceDoctors === undefined ? line : null
   if (!isCount(monthOnce) || monthOnce > line.newPatients || (line.once !== undefined && line.once > monthOnce)) return null
-  return { ...line, monthOnce }
+  if (onceDoctors === undefined) return { ...line, monthOnce }
+  const doctors = onceDoctorsOf(onceDoctors, line.newPatients, monthOnce)
+  return doctors === null ? null : { ...line, monthOnce, onceDoctors: doctors }
 }
 
-// 날 줄 pickOnce: 열쇠가 정확히 셋, key는 묶음 열쇠 모양, 두 수는 0 이상 정수이고 once ≤ newPatients ≤ 그날 처방 줄 신환 합(한 사람 한 번이라 합보다 클 수 없다)
+// 날 줄 pickOnce: 열쇠가 정확히 셋(+ 선택 doctors), key는 묶음 열쇠 모양, 두 수는 0 이상 정수이고 once ≤ newPatients ≤ 그날 처방 줄 신환 합(한 사람 한 번이라 합보다 클 수 없다).
+// doctors(원장님 몫, spec rx-once-doctor AC-2302.2)는 합이 newPatients·once와 같아야 한다. 없으면 돌려주는 값에도 없다
 function pickOnceOf(value: unknown, rxNewPatients: number): PickOnce | null {
-  const o = exactly(value, PICK_ONCE_KEYS)
+  const o = exactly(value, PICK_ONCE_KEYS, ['doctors'])
   if (o === null) return null
   const { key, newPatients, once } = o
   if (typeof key !== 'string' || !PICK_KEY.test(key) || !isCount(newPatients) || !isCount(once)) return null
-  return once <= newPatients && newPatients <= rxNewPatients ? { key, newPatients, once } : null
+  if (once > newPatients || newPatients > rxNewPatients) return null
+  if (o.doctors === undefined) return { key, newPatients, once }
+  const doctors = onceDoctorsOf(o.doctors, newPatients, once)
+  return doctors === null ? null : { key, newPatients, once, doctors }
+}
+
+// ── 원장님 몫(spec rx-once-doctor AC-2302.2·AC-2302.3): 처방 줄 onceDoctors · pickOnce.doctors ──
+const ONCE_DOCTOR_KEYS = ['name', 'newPatients', 'once']
+
+// 항목: 열쇠가 정확히 셋, 이름은 isText(이름, true)(빈 글·개인정보 모양·101자 이상 거부), 수는 정수이고 1 ≤ newPatients, 0 ≤ once ≤ newPatients
+function onceDoctorOf(value: unknown): OnceDoctor | null {
+  const o = exactly(value, ONCE_DOCTOR_KEYS)
+  if (o === null) return null
+  const { name, newPatients, once } = o
+  if (!isText(name, true) || !isCount(newPatients) || !isCount(once)) return null
+  return newPatients >= 1 && once <= newPatients ? { name, newPatients, once } : null
+}
+
+// 목록: 배열·100개까지·이름 겹침 없음, newPatients 합 = newPatients, once 합 = once(그래서 빈 목록은 신환 0일 때만 맞다). 새 배열·새 객체로 돌려준다
+function onceDoctorsOf(value: unknown, newPatients: number, once: number): OnceDoctor[] | null {
+  const doctors = listOf(value, MAX_DOCTORS, onceDoctorOf)
+  if (doctors === null || new Set(doctors.map((doctor) => doctor.name)).size !== doctors.length) return null
+  const sumOf = (pick: (doctor: OnceDoctor) => number) => doctors.reduce((total, doctor) => total + pick(doctor), 0)
+  return sumOf((doctor) => doctor.newPatients) === newPatients && sumOf((doctor) => doctor.once) === once ? doctors : null
 }
 
 // 날 줄 monthOnceTo·pickOnce. monthOnceTo는 그날 − 1일 ~ 그 달 말일의 날짜이고, 처방 줄 monthOnce나 pickOnce가 있으면 꼭 있어야 한다.

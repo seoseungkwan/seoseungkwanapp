@@ -1431,6 +1431,152 @@ describe('AC-4302.2 날 줄 monthOnceTo·pickOnce·처방 줄 monthOnce: 없으�
   })
 })
 
+// ── 원장님 몫(rx-once-doctor REQ-2302 AC-2302.2·AC-2302.3): 처방 줄 onceDoctors · pickOnce.doctors ──
+// monthOnceDay(): 처방 643503420 신환 3명·monthOnce 2, pickOnce 2·1. 원장님 이름·숫자는 모두 지어낸 값이다
+const NO_DOCTOR_NAME = '진료의 미지정'
+const oneDoctor = (name: string, newPatients: number, once: number) => ({ name, newPatients, once })
+const RX_DOCTORS = [oneDoctor('김원장', 2, 1), oneDoctor(NO_DOCTOR_NAME, 1, 1)] // 합 3·2 = 그 줄 newPatients·monthOnce
+const PICK_DOCTORS = [oneDoctor('김원장', 1, 0), oneDoctor('이원장', 1, 1)] // 합 2·1 = pickOnce
+const phoneName = () => ['010', '1234', '5678'].join('-')
+
+// 처방 줄 onceDoctors(REMOVE면 없음)와 pickOnce.doctors(REMOVE면 없음)를 붙인 날 줄
+function doctorsDay(rxDoctors: unknown = RX_DOCTORS, pickDoctors: unknown = PICK_DOCTORS): DayPayload {
+  const base = monthOnceDay()
+  const rx0 = rxDoctors === REMOVE ? base.rx[0] : { ...base.rx[0], onceDoctors: rxDoctors }
+  const pickOnce = pickDoctors === REMOVE ? base.pickOnce : { ...base.pickOnce, doctors: pickDoctors }
+  return { ...base, rx: [rx0, base.rx[1]], pickOnce } as DayPayload
+}
+
+// 처방 줄 하나(신환 n명·monthOnce 0)와 pickOnce(신환 n명·0)에 같은 목록을 붙인 날 줄 — 목록 수 한도를 본다
+function crowdDay(n: number, doctors: unknown[]): unknown {
+  const base = goodDay()
+  return {
+    ...base,
+    rx: [{ ...base.rx[0], patients: n, newPatients: n, returning: 0, monthOnce: 0, onceDoctors: doctors }],
+    monthOnceTo: '2026-09-30',
+    pickOnce: { key: PICK, newPatients: n, once: 0, doctors },
+  }
+}
+const crowd = (n: number) => Array.from({ length: n }, (_, i) => oneDoctor(`가짜원장${i}`, 1, 0))
+
+describe('AC-2302.2 날 줄 원장님 몫: 없으면 지금 그대로, 있으면 검사한 새 객체로 담는다', () => {
+  it('AC-2302.2: 두 칸이 없는 줄은 지금처럼 받고 돌려준 값에 열쇠가 없다. undefined는 없는 것과 같다', () => {
+    expect(validateDayPayload(monthOnceDay())).toStrictEqual(monthOnceDay())
+    const checked = validateDayPayload(doctorsDay(REMOVE, REMOVE))!
+    expect('doctors' in checked.pickOnce!).toBe(false)
+    for (const line of checked.rx) expect('onceDoctors' in line).toBe(false)
+    const base = monthOnceDay()
+    const blank = { ...base, rx: [{ ...base.rx[0], onceDoctors: undefined }, base.rx[1]], pickOnce: { ...base.pickOnce, doctors: undefined } }
+    expect(validateDayPayload(blank)).toStrictEqual(monthOnceDay())
+  })
+
+  it.each<[string, unknown, unknown]>([
+    ['처방 줄 onceDoctors만', RX_DOCTORS, REMOVE],
+    ['pickOnce.doctors만', REMOVE, PICK_DOCTORS],
+    ['둘 다', RX_DOCTORS, PICK_DOCTORS],
+    ['진료의 미지정 하나뿐', [oneDoctor(NO_DOCTOR_NAME, 3, 2)], [oneDoctor(NO_DOCTOR_NAME, 2, 1)]],
+    ['원장님 셋(once 0 항목 포함)', [oneDoctor('가원장', 1, 0), oneDoctor('나원장', 1, 1), oneDoctor('다원장', 1, 1)], [oneDoctor('가원장', 2, 1)]],
+    ['100자 이름', [oneDoctor('가'.repeat(100), 3, 2)], PICK_DOCTORS],
+  ])('AC-2302.2: 받는다: %s — 같은 내용으로 담고 저장했다 읽어도(JSON) 그대로다', (_name, rxDoctors, pickDoctors) => {
+    const payload = JSON.parse(JSON.stringify(doctorsDay(rxDoctors, pickDoctors)))
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+  })
+
+  it('AC-2302.2: 빈 목록 []은 목표 신환 수가 0일 때만 받는다(신환 0명 줄의 monthOnce 0 · pickOnce 0·0)', () => {
+    const base = doctorsDay()
+    const payload = { ...base, rx: [base.rx[0], { ...base.rx[1], monthOnce: 0, onceDoctors: [] }], pickOnce: { key: PICK, newPatients: 0, once: 0, doctors: [] } }
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+  })
+
+  it('AC-2302.2: 목록 100개까지 받는다', () => {
+    const payload = crowdDay(100, crowd(100))
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+  })
+
+  it('AC-2302.2: again·sunap·once와 함께 있어도 받는다', () => {
+    const sunap = { visits: 10, first_n: 3, d90_n: 2, ret_n: 5, block_n: 4, pt_n: 6, first_block: 1, d90_block: 1, ret_block: 2 }
+    const all = { ...doctorsDay(), again: goodAgain(), sunap }
+    expect(validateDayPayload(all)).toStrictEqual(all)
+  })
+
+  it('AC-2302.2: 돌려주는 값은 아는 열쇠만 새로 만든다 — 고쳐도 넣은 값은 그대로', () => {
+    const input = doctorsDay()
+    const output = validateDayPayload(input)!
+    expect(Object.keys(output.rx[0]).sort()).toEqual(['code', 'monthOnce', 'name', 'newPatients', 'once', 'onceDoctors', 'patients', 'returning', 'type'])
+    expect(Object.keys(output.pickOnce!).sort()).toEqual(['doctors', 'key', 'newPatients', 'once'])
+    for (const item of [...output.rx[0].onceDoctors!, ...output.pickOnce!.doctors!]) expect(Object.keys(item).sort()).toEqual(['name', 'newPatients', 'once'])
+    expect(output.rx[0].onceDoctors).not.toBe(input.rx[0].onceDoctors)
+    expect(output.rx[0].onceDoctors![0]).not.toBe(input.rx[0].onceDoctors![0])
+    expect(output.pickOnce!.doctors).not.toBe(input.pickOnce!.doctors)
+    expect(output.pickOnce!.doctors![0]).not.toBe(input.pickOnce!.doctors![0])
+    output.rx[0].onceDoctors![0].once = 99
+    output.pickOnce!.doctors![0].name = '바꾼 이름'
+    expect(input).toStrictEqual(doctorsDay())
+  })
+
+  it('AC-2302.2: 달 줄 처방 줄에는 onceDoctors를 받지 않는다(정해진 열쇠 밖)', () => {
+    expect(validateMonthPayload(edited(['rx', 0, 'onceDoctors'], RX_DOCTORS))).toBeNull()
+  })
+})
+
+// 처방 줄(합 3·2)과 pickOnce(합 2·1) 두 자리에 같은 틀린 목록을 넣어 본다
+const badDoctorLists: [string, (target: { newPatients: number; once: number }) => unknown][] = [
+  ['null', () => null],
+  ['객체(배열 아님)', ({ newPatients, once }) => ({ name: '김원장', newPatients, once })],
+  ['글자', () => '김원장'],
+  ['항목 null', ({ newPatients, once }) => [oneDoctor('김원장', newPatients, once), null]],
+  ['항목 배열', ({ newPatients, once }) => [['김원장', newPatients, once]]],
+  ['열쇠 더(환자 번호)', ({ newPatients, once }) => [{ ...oneDoctor('김원장', newPatients, once), patients: [1, 2] }]],
+  ['열쇠 더(진료의 코드)', ({ newPatients, once }) => [{ ...oneDoctor('김원장', newPatients, once), doc: 'D01' }]],
+  ['열쇠 덜(once 없음)', ({ newPatients }) => [{ name: '김원장', newPatients }]],
+  ['열쇠 덜(name 없음)', ({ newPatients, once }) => [{ newPatients, once }]],
+  ['newPatients 합이 다름(적음)', ({ newPatients, once }) => [oneDoctor('김원장', newPatients - 1, Math.min(once, newPatients - 1))]],
+  ['newPatients 합이 다름(많음)', ({ newPatients, once }) => [oneDoctor('김원장', newPatients + 1, once)]],
+  ['once 합이 다름', ({ newPatients, once }) => [oneDoctor('김원장', newPatients, once - 1)]],
+  ['빈 목록(목표 신환 수가 0이 아님)', () => []],
+  ['이름 빈 글', ({ newPatients, once }) => [oneDoctor('', newPatients, once)]],
+  ['이름 개인정보 모양(전화)', ({ newPatients, once }) => [oneDoctor(phoneName(), newPatients, once)]],
+  ['이름 개인정보 모양(주민번호)', ({ newPatients, once }) => [oneDoctor(idLike(), newPatients, once)]],
+  ['이름 101자', ({ newPatients, once }) => [oneDoctor('가'.repeat(101), newPatients, once)]],
+  ['이름 숫자', ({ newPatients, once }) => [{ name: 7, newPatients, once }]],
+  ['이름 겹침', ({ newPatients, once }) => [oneDoctor('김원장', newPatients - 1, once - 1), oneDoctor('김원장', 1, 1)]],
+  ['newPatients 소수', ({ newPatients, once }) => [oneDoctor('김원장', newPatients - 0.5, once), oneDoctor('이원장', 0.5, 0)]],
+  ['once 음수', ({ newPatients, once }) => [oneDoctor('김원장', newPatients - 1, once + 1), oneDoctor('이원장', 1, -1)]],
+  ['newPatients 0 항목', ({ newPatients, once }) => [oneDoctor('김원장', newPatients, once), oneDoctor('이원장', 0, 0)]],
+  ['once > newPatients 항목', ({ newPatients, once }) => [oneDoctor('김원장', newPatients - 1, once - 2 < 0 ? 0 : once - 2), oneDoctor('이원장', 1, 2)]],
+  ['once 글자', ({ newPatients }) => [{ name: '김원장', newPatients, once: '1' }]],
+]
+
+describe('AC-2302.3 원장님 몫 규칙을 하나라도 어긴 날 줄은 null', () => {
+  it.each(badDoctorLists)('AC-2302.3: null: 처방 줄 onceDoctors %s', (_name, make) => {
+    expect(validateDayPayload(doctorsDay(make({ newPatients: 3, once: 2 }), PICK_DOCTORS))).toBeNull()
+  })
+
+  it.each(badDoctorLists)('AC-2302.3: null: pickOnce.doctors %s', (_name, make) => {
+    expect(validateDayPayload(doctorsDay(RX_DOCTORS, make({ newPatients: 2, once: 1 })))).toBeNull()
+  })
+
+  it('AC-2302.3: null: 목록 101개(처방 줄 · pickOnce 각각)', () => {
+    const over = crowd(101)
+    const payload = crowdDay(101, over) as { rx: Record<string, unknown>[]; pickOnce: Record<string, unknown> }
+    expect(validateDayPayload(payload)).toBeNull()
+    expect(validateDayPayload({ ...payload, rx: [{ ...payload.rx[0], onceDoctors: undefined }] })).toBeNull()
+    expect(validateDayPayload({ ...payload, pickOnce: { ...payload.pickOnce, doctors: undefined } })).toBeNull()
+    expect(validateDayPayload({ ...payload, rx: [{ ...payload.rx[0], onceDoctors: undefined }], pickOnce: { ...payload.pickOnce, doctors: undefined } })).not.toBeNull()
+  })
+
+  it('AC-2302.3: null: monthOnce가 없는 처방 줄의 onceDoctors(신환 0명 줄 []도)', () => {
+    expect(validateDayPayload(monthOnceDay({}, { monthOnce: undefined, onceDoctors: RX_DOCTORS }))).toBeNull()
+    const base = doctorsDay()
+    expect(validateDayPayload({ ...base, rx: [base.rx[0], { ...base.rx[1], onceDoctors: [] }] })).toBeNull()
+  })
+
+  it('AC-2302.3: null: monthOnceTo 없는 날 줄의 onceDoctors', () => {
+    const base = goodDay()
+    expect(validateDayPayload({ ...base, rx: [{ ...base.rx[0], onceDoctors: RX_DOCTORS }, base.rx[1]] })).toBeNull()
+  })
+})
+
 // ── 통계 합계 저장(admin-view REQ-8018): 날 줄 sunap(그날 Block 전환 아홉 칸) · 달 줄 dropoff(첫 진료가 그달인 신환의 몇 번까지 받나).
 // 둘 다 있어도 되고 없어도 되는 열쇠다(schemaVersion 2 그대로). 숫자는 모두 지어낸 값이다
 const DAY_SUNAP = { visits: 10, first_n: 3, d90_n: 2, ret_n: 5, block_n: 4, pt_n: 6, first_block: 1, d90_block: 1, ret_block: 2 }
