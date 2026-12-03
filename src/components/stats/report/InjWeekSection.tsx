@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Section } from '@/components/stats/sections/parts'
 import { groupKey, rowKey } from '@/components/stats/treatmentView'
@@ -9,10 +9,11 @@ import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
-import type { InjWeekPage, InjWeekView } from '@/types/injWeek'
+import type { InjWeekAskFn, InjWeekPage, InjWeekSavedView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
-import { injPaper } from './injWeekText'
+import { defaultInjGroup, savedAsk } from './injWeekSaved'
+import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
 
 // 주차별 주사치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판).
 // 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 주사 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장) → 종이 아래 글.
@@ -23,8 +24,11 @@ import { injPaper } from './injWeekText'
 // [인쇄]는 <html data-print-mode="inj-week">를 둔 채 window.print()를 부르고 afterprint에서 지운다. 아래 인쇄 규칙은 그 표시가 있을 때만 종이(data-print-inj)만
 // 이름 있는 쪽(@page inj-week, A4 가로)으로 종이마다 새 쪽에 낸다(AC-8404.1). 월간 보고서 인쇄 규칙은 그 표시가 있으면 비킨다(MonthlyReport, AC-8404.2).
 // 규칙 글자에는 HTML로 바뀌는 글자(<·>·&)를 쓰지 않는다
+// 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1): saved가 있으면 묻기 = savedAsk(읽은 저장본)이고 Worker 묻기·loads·loadedOn·groups는 쓰지 않는다.
+// 달은 저장된 달만, 주사 묶음은 고른 달 저장본의 묶음 이름 하나(누를 수 없음), 고르기 줄 끝 안내 한 줄은 저장 시각 글, 종이 머리는 '… 저장'이다.
+// 묶음 없음·기간 밖 상자와 [묶음 고치기]는 없다. 저장본이 없으면 고르기 줄 없이 상자, 읽기 실패면 고르기 줄 없이 오류 카드다
 
-export type InjWeekAsk = (request: { months: readonly string[]; group: string }) => Promise<InjWeekView>
+export type InjWeekAsk = InjWeekAskFn
 
 const PRINT_MODE = 'inj-week'
 const MODE = `html[data-print-mode="${PRINT_MODE}"]`
@@ -38,7 +42,24 @@ const PRINT_CSS = [
 ].join(' ')
 
 const TITLE = '주차별 주사치료 현황'
-const DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
+const LEAD = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. '
+const DESC = `${LEAD}비트로 불러온 기간 안의 달만 고를 수 있어요.`
+// 저장본 카드 글(inj-save AC-8205.2·8205.4·8205.6): 보는 중(관리자) · 그 병원
+type Who = InjWeekSavedView['who']
+const SAVED_DESC: Readonly<Record<Who, string>> = {
+  admin: `${LEAD}그 병원 비트 PC가 저장한 달만 고를 수 있어요.`,
+  clinic: `${LEAD}비트 PC가 저장한 달만 고를 수 있어요.`,
+}
+const SAVED_GROUP = '저장할 때 쓴 묶음이에요'
+const EMPTY_TITLE = '아직 저장된 주사치료 현황이 없어요'
+const EMPTY_TEXT: Readonly<Record<Who, string>> = {
+  admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
+  clinic: '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
+}
+const savedNote = (who: Who, clock: string, months: string) =>
+  who === 'admin' ? `그 병원 비트 PC에서 ${clock}에 저장한 숫자예요 · 저장된 달: ${months}` : `비트 PC에서 ${clock}에 저장한 숫자예요 · 이 PC에서 비트를 불러오면 새 숫자로 바뀌어요`
+// 저장본 묻기의 묶음 열쇠: savedAsk는 묶음을 보지 않는다
+const SAVED_KEY = 'saved'
 const NO_GROUPS = '묶음 없음'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_PLACEHOLDER = '예: 재진 상담 문구 다시 정하기'
@@ -101,7 +122,8 @@ type Shown = { kind: 'hidden' } | { kind: 'no-group' } | { kind: 'failed'; code:
 const monthName = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 const monthNo = (month: string) => Number(month.slice(5, 7))
 const dotted = (ymd: string) => ymd.replaceAll('-', '.')
-const requestKey = (loads: number, group: string, months: readonly string[]) => `${loads}|${group}|${months.join(',')}`
+// version = 불러온 횟수(Worker) 또는 저장본 달·시각 목록(저장본) — 바뀌면 같은 달도 다시 묻는다
+const requestKey = (version: string, group: string, months: readonly string[]) => `${version}|${group}|${months.join(',')}`
 
 // 묻는 달(AC-8402.3): 이 달만 = 고른 달, 최근 3달 = 그 앞 두 달 가운데 available에 있는 달(오래된 차례) + 고른 달.
 // 고른 달은 늘 묻는다 — available에서 빠졌으면 Worker가 장 없이 새 available을 답하고 화면은 기간 밖 상자다(AC-8402.6)
@@ -111,9 +133,6 @@ function askedMonths(month: string, span: Span, available: readonly string[] | n
   return [...before, month]
 }
 
-// 처음 고른 묶음(AC-8402.2): 이름에 '주사'가 든 첫 묶음, 없으면 첫 묶음. 처방이 든 묶음만(불러오기가 센 묶음, groupDefs와 같음)
-const defaultGroup = (choices: readonly StatsRxGroup[]) => choices.find((group) => group.name.includes('주사')) ?? choices[0]
-
 type Props = {
   ask: InjWeekAsk
   loads: number // 비트에서 불러온 횟수(새로 불러오면 는다)
@@ -121,9 +140,10 @@ type Props = {
   hospitalName: string
   groups: readonly StatsRxGroup[] // 처방별 추세 묶음
   onEditGroups(): void // [묶음 고치기]: 처방 탭 '묶음별 추세'의 묶음 고치기로
+  saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205)
 }
 
-export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups }: Props) {
+export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved }: Props) {
   const ids = { month: useId(), span: useId(), memo: useId() }
   const [month, setMonth] = useState<string | null>(null)
   const [span, setSpan] = useState<Span>('one')
@@ -135,9 +155,20 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const answered = useRef<string | null>(null)
   const papersBox = useRef<HTMLDivElement>(null)
 
+  const state = saved?.state
+  const rows = state?.kind === 'ready' ? state.rows : null
+  // 저장본 묻기는 읽은 줄이 바뀔 때만 새로 만든다
+  const fromSaved = useMemo(() => (rows === null ? null : savedAsk(rows)), [rows])
+  const asking = fromSaved ?? ask
+  const version = rows === null ? String(loads) : rows.map((row) => `${row.month}@${row.savedAt}`).join(',')
+
+  // 처음 고른 묶음(AC-8402.2) = defaultInjGroup(처방이 든 묶음 가운데 이름에 '주사'가 든 첫 묶음, 없으면 첫 묶음)
   const choices = groups.filter((group) => group.codes.length > 0)
-  const chosen = choices.find((group) => rowKey(group) === picked) ?? defaultGroup(choices)
-  const key = chosen === undefined ? null : groupKey(chosen.codes, chosen)
+  const preset = defaultInjGroup(choices)
+  const fallback = preset === null ? undefined : choices.find((group) => group.name === preset.name && groupKey(group.codes, group) === preset.key)
+  const chosen = choices.find((group) => rowKey(group) === picked) ?? fallback
+  // 저장본 모드는 묶음을 보지 않는다(열쇠는 상수). 읽기 실패·저장본 없음이면 묻지 않는다
+  const key = saved !== undefined ? (rows !== null && rows.length > 0 ? SAVED_KEY : null) : chosen === undefined ? null : groupKey(chosen.codes, chosen)
   const groupName = chosen?.name ?? ''
   const months = month === null ? [] : askedMonths(month, span, info?.available ?? null)
   const monthsKey = months.join(',')
@@ -145,45 +176,77 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   useEffect(() => {
     if (key === null) return
     const asked = monthsKey === '' ? [] : monthsKey.split(',')
-    if (answered.current === requestKey(loads, key, asked)) return
+    if (answered.current === requestKey(version, key, asked)) return
     let current = true
-    ask({ months: asked, group: key }).then(
+    asking({ months: asked, group: key }).then(
       (view) => {
         if (!current) return
         if (view.kind !== 'ready') {
-          answered.current = requestKey(loads, key, asked)
+          answered.current = requestKey(version, key, asked)
           setShown(view.kind === 'no-group' ? { kind: 'no-group' } : { kind: 'hidden' })
           return
         }
         // 달 목록 없이 물었으면 Worker 기본 달(받은 장의 달, available이 비면 불러온 범위 첫 날의 달)을 고른 달로 둔다
         const first = view.pages[0]?.month.month ?? monthOf(view.range.from)
-        answered.current = requestKey(loads, key, asked.length > 0 ? asked : [first])
+        answered.current = requestKey(version, key, asked.length > 0 ? asked : [first])
         if (asked.length === 0) setMonth((m) => m ?? first)
         setInfo({ range: view.range, available: view.available })
         setShown({ kind: 'ready', pages: view.pages, groupName })
       },
       (error: unknown) => {
         if (!current) return
-        answered.current = requestKey(loads, key, asked)
+        answered.current = requestKey(version, key, asked)
         setShown({ kind: 'failed', code: errorCodeOf(error) })
       },
     )
     return () => {
       current = false
     }
-  }, [ask, loads, key, monthsKey, groupName])
+  }, [asking, version, key, monthsKey, groupName])
+
+  const desc = saved === undefined ? DESC : SAVED_DESC[saved.who]
+  // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드
+  if (saved !== undefined && state?.kind === 'failed') {
+    return (
+      <Section title={TITLE}>
+        <p className="mt-1 text-small text-st-muted">{desc}</p>
+        <div className="mt-4">
+          <ErrorCard code={state.code} />
+        </div>
+      </Section>
+    )
+  }
+  // 저장본 없음(AC-8205.6): 고르기 줄 없이 상자
+  if (saved !== undefined && rows !== null && rows.length === 0) {
+    return (
+      <Section title={TITLE}>
+        <p className="mt-1 text-small text-st-muted">{desc}</p>
+        <div className={BOX}>
+          <h4 className={BOX_TITLE}>{EMPTY_TITLE}</h4>
+          <p className={BOX_TEXT}>{EMPTY_TEXT[saved.who]}</p>
+        </div>
+      </Section>
+    )
+  }
 
   // 첫 답을 기다리는 동안과 none·old-helper는 칸이 없다(묶음이 없으면 묻지 않고 상자)
   if (key !== null && (shown === null || shown.kind === 'hidden')) return null
 
-  const noGroup = key === null || shown?.kind === 'no-group'
+  // 저장본 모드에는 묶음 없음·기간 밖 상자가 없다(AC-8205.3)
+  const noGroup = saved === undefined && (key === null || shown?.kind === 'no-group')
   const failed = !noGroup && shown?.kind === 'failed' ? shown.code : null
-  const outside = !noGroup && failed === null && month !== null && info !== null && !info.available.includes(month)
+  const outside = saved === undefined && !noGroup && failed === null && month !== null && info !== null && !info.available.includes(month)
   const pages = !noGroup && failed === null && !outside && shown?.kind === 'ready' ? shown.pages : []
   const printable = pages.length > 0
   const prev = month === null || info === null ? null : ([...info.available].reverse().find((m) => m < month) ?? null)
   const next = month === null || info === null ? null : (info.available.find((m) => m > month) ?? null)
-  const ctx = { hospitalName, groupName: shown?.kind === 'ready' ? shown.groupName : groupName, loadedOn, note }
+  const ctx: InjPaperContext = { hospitalName, groupName: shown?.kind === 'ready' ? shown.groupName : groupName, loadedOn, note }
+  // 고른 달 저장본(안내 한 줄·묶음 이름) · 장마다 그 달 저장본의 묶음 이름·저장 시각(AC-8205.5)
+  const pickedRow = rows?.find((row) => row.month === month) ?? null
+  const ctxOf = (page: InjWeekPage): InjPaperContext => {
+    const row = rows?.find((r) => r.month === page.month.month)
+    return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
+  }
 
   const print = () => {
     if (!printable) return
@@ -197,7 +260,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   return (
     <Section title={TITLE}>
       <style>{PRINT_CSS}</style>
-      <p className="mt-1 text-small text-st-muted">{DESC}</p>
+      <p className="mt-1 text-small text-st-muted">{desc}</p>
       <div className={TOOLS}>
         {month !== null && (
           <span className={TOOL}>
@@ -215,7 +278,11 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
         )}
         <label className={TOOL}>
           주사 묶음
-          {chosen === undefined ? (
+          {saved !== undefined ? (
+            <select disabled title={SAVED_GROUP} className={SELECT}>
+              <option>{pickedRow?.group ?? ''}</option>
+            </select>
+          ) : chosen === undefined ? (
             <select disabled className={SELECT}>
               <option>{NO_GROUPS}</option>
             </select>
@@ -255,7 +322,10 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
         <button type="button" aria-disabled={!printable || undefined} onClick={print} className={ds.button.primarySmall}>
           인쇄
         </button>
-        {info !== null && <span className={RANGE}>{`고를 수 있는 달: 비트로 불러온 기간(${dotted(info.range.from)} ~ ${dotted(info.range.to)}) 안`}</span>}
+        {saved !== undefined
+          ? rows !== null &&
+            pickedRow !== null && <span className={RANGE}>{savedNote(saved.who, savedClock(pickedRow.savedAt), savedMonths(rows.map((row) => row.month)))}</span>
+          : info !== null && <span className={RANGE}>{`고를 수 있는 달: 비트로 불러온 기간(${dotted(info.range.from)} ~ ${dotted(info.range.to)}) 안`}</span>}
       </div>
       {noGroup ? (
         <div className={BOX}>
@@ -289,7 +359,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             <div className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
                 {pages.map((page) => {
-                  const view = injPaper(page, ctx)
+                  const view = injPaper(page, ctxOf(page))
                   return (
                     <Fragment key={page.month.month}>
                       <InjWeekPaper view={view} />

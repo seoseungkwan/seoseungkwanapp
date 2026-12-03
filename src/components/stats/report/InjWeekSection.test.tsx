@@ -6,7 +6,7 @@ import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjWeekSection } from './InjWeekSection'
 
@@ -439,5 +439,201 @@ describe('AC-8404.1: 인쇄', () => {
     expect(document.querySelectorAll(paperRule)).toHaveLength(0)
     document.documentElement.dataset.printMode = 'inj-week'
     expect([...document.querySelectorAll(paperRule)]).toEqual(papers())
+  })
+})
+
+// ── 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1) ──
+// 저장본 묻기는 savedAsk(공유 약속)다. 여기서는 카드 글 · 고르기 줄 · 종이 머리 · 상자 · 오류 카드만 본다
+describe('REQ-8205: 저장본 카드', () => {
+  const ADMIN_DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 그 병원 비트 PC가 저장한 달만 고를 수 있어요.'
+  const CLINIC_DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 비트 PC가 저장한 달만 고를 수 있어요.'
+  const EMPTY_TITLE = '아직 저장된 주사치료 현황이 없어요'
+  const ADMIN_EMPTY = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
+  const CLINIC_EMPTY = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
+
+  // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO)
+  const savedRow = (month: string, savedAt: string, { to, group = '주사' }: { to?: string; group?: string } = {}): InjWeekSaved => ({
+    month,
+    group,
+    savedAt,
+    page: { month: fakeMonth(month, to), previous: null, ...MORE },
+  })
+  // 9월·10월은 말일까지, 11월은 14일까지 저장(기본 달 = 말일까지 저장한 가장 새 달 = 10월)
+  const SEP = savedRow('2026-09', '2026-10-01T00:10:00+00:00')
+  const OCT = savedRow('2026-10', '2026-11-14T22:52:07.123+00:00')
+  const NOV = savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14', group: '관절 주사' })
+  const ROWS = [SEP, OCT, NOV]
+  const view = (rows: InjWeekSaved[], who: InjWeekSavedView['who'] = 'admin'): InjWeekSavedView => ({ who, state: { kind: 'ready', rows } })
+  // Worker 묻기는 다른 달을 답한다 — 저장본 카드가 이것을 쓰면 시험이 깨진다
+  const elsewhere = () => worker({ range: { from: '2026-01-01', to: '2026-03-31' }, available: ['2026-01', '2026-02', '2026-03'], fallback: '2026-03' })
+  const drawSaved = (saved: InjWeekSavedView, over: Partial<Props> = {}) => draw({ ask: elsewhere(), loads: 0, loadedOn: '', saved, ...over })
+  const paperRight = (paper: Element) => paper.querySelector('[data-part="band-right"]')!.textContent ?? ''
+
+  it('AC-8205.2: 보는 중(관리자)이면 제목 · 관리자 설명이고 Worker 묻기는 쓰지 않는다', async () => {
+    const { props } = drawSaved(view(ROWS, 'admin'))
+    await shown()
+    expect(within(part()).getByText(ADMIN_DESC)).toBeTruthy()
+    expect(within(part()).queryByText(DESC)).toBeNull()
+    await waitFor(() => expect(papers()).toHaveLength(2))
+    expect(props.ask).not.toHaveBeenCalled()
+  })
+
+  it('AC-8205.2: 그 병원이면 그 병원 설명이다', async () => {
+    drawSaved(view(ROWS, 'clinic'))
+    await shown()
+    expect(within(part()).getByText(CLINIC_DESC)).toBeTruthy()
+    expect(within(part()).queryByText(ADMIN_DESC)).toBeNull()
+  })
+
+  it('AC-8205.3: 처음 달은 말일까지 저장한 가장 새 달이고 ◀▶는 저장된 달 사이만 간다', async () => {
+    drawSaved(view(ROWS))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    expect(prevButton().getAttribute('aria-disabled')).not.toBe('true')
+    expect(nextButton().getAttribute('aria-disabled')).not.toBe('true')
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    expect(nextButton().getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(prevButton())
+    fireEvent.click(prevButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
+    expect(prevButton().getAttribute('aria-disabled')).toBe('true')
+    await waitFor(() => expect(papers()).toHaveLength(2))
+  })
+
+  it("AC-8205.3: 말일까지 저장한 달이 없으면 처음 달은 가장 새 달이다", async () => {
+    drawSaved(view([savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14' })]))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    expect(prevButton().getAttribute('aria-disabled')).toBe('true')
+    expect(nextButton().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it("AC-8205.3: 주사 묶음 고르기는 누를 수 없고 고른 달 저장본의 묶음 이름 하나이며 title은 '저장할 때 쓴 묶음이에요'다", async () => {
+    drawSaved(view(ROWS))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    expect(groupSelect().disabled).toBe(true)
+    expect(groupSelect().getAttribute('title')).toBe('저장할 때 쓴 묶음이에요')
+    expect([...groupSelect().options].map((o) => o.textContent)).toEqual(['주사'])
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    expect([...groupSelect().options].map((o) => o.textContent)).toEqual(['관절 주사'])
+  })
+
+  it('AC-8205.3: 처방 묶음이 없어도 저장본을 그리고 [묶음 고치기]·묶음 없음 상자·기간 밖 상자·고를 수 있는 달 글이 없다', async () => {
+    drawSaved(view(ROWS), { groups: [] })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(2))
+    expect(within(part()).queryByRole('heading', { name: NO_GROUP_TITLE })).toBeNull()
+    expect(within(part()).queryByRole('button', { name: '묶음 고치기' })).toBeNull()
+    expect(within(part()).queryByText('묶음 없음')).toBeNull()
+    expect(within(part()).queryByText(/불러온 기간 밖이에요/)).toBeNull()
+    expect(within(part()).queryByText(/고를 수 있는 달/)).toBeNull()
+  })
+
+  it('AC-8205.3: [최근 3달]은 고른 달과 그 앞 두 달 가운데 저장된 달이고 [인쇄]는 inj-week 그대로다', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+    drawSaved(view(ROWS))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    expect(spanButton('이 달만').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(4))
+    expect(within(part()).getByText(TWO_CAPTION)).toBeTruthy()
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(within(part()).getByText(THREE_CAPTION)).toBeTruthy()
+    expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
+    fireEvent.click(printButton())
+    expect(print).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.dataset.printMode).toBe('inj-week')
+  })
+
+  it('AC-8205.4: 관리자 안내 한 줄은 고른 달 저장 시각(한국 시각)과 저장된 달 범위이고, 달을 바꾸면 그 달 시각이다', async () => {
+    drawSaved(view(ROWS, 'admin'))
+    await shown()
+    await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월')).toBeTruthy())
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 11월 15일 00:30에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월')).toBeTruthy())
+  })
+
+  it('AC-8205.4: 그 병원 안내 한 줄은 저장 시각과 다시 불러오기 글이다', async () => {
+    drawSaved(view(ROWS, 'clinic'))
+    await shown()
+    await waitFor(() => expect(within(part()).getByText('비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 이 PC에서 비트를 불러오면 새 숫자로 바뀌어요')).toBeTruthy())
+    expect(within(part()).queryByText(/저장된 달:/)).toBeNull()
+  })
+
+  it('AC-8205.4: 저장된 달이 해를 넘으면 양쪽 해, 한 달이면 하나다', async () => {
+    drawSaved(view([savedRow('2025-12', '2026-01-02T01:00:00Z'), savedRow('2026-01', '2026-02-01T23:15:00Z'), savedRow('2026-02', '2026-03-01T00:00:00Z')]))
+    await shown()
+    await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 3월 1일 09:00에 저장한 숫자예요 · 저장된 달: 2025년 12월 ~ 2026년 2월')).toBeTruthy())
+    cleanup()
+    drawSaved(view([SEP]))
+    await shown()
+    await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 10월 1일 09:10에 저장한 숫자예요 · 저장된 달: 2026년 9월')).toBeTruthy())
+  })
+
+  it("AC-8205.5: 종이 두 장 모두 머리 오른쪽 둘째 줄이 '{YYYY-MM-DD HH:mm} 저장'이고 묶음 꼬리표는 저장본 묶음 이름이다", async () => {
+    drawSaved(view(ROWS))
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(2))
+    for (const paper of papers()) {
+      expect(paperRight(paper)).toContain('2026-11-15 07:52 저장')
+      expect(paperRight(paper)).not.toContain('불러옴')
+      expect(within(paper as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+    }
+  })
+
+  it('AC-8205.5: 최근 3달이면 장마다 그 달 저장본의 시각·묶음 이름이고, 직접 덧붙일 말 칸·종이 아래 글은 그대로다', async () => {
+    drawSaved(view(ROWS))
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    fireEvent.click(nextButton())
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(papers().map(paperRight).map((text) => text.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} 저장/)?.[0])).toEqual([
+      '2026-10-01 09:10 저장',
+      '2026-10-01 09:10 저장',
+      '2026-11-15 07:52 저장',
+      '2026-11-15 07:52 저장',
+      '2026-11-15 00:30 저장',
+      '2026-11-15 00:30 저장',
+    ])
+    expect(within(papers()[4] as HTMLElement).getByText('주사 묶음: 관절 주사')).toBeTruthy()
+    expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+    expect(memo()).not.toBeNull()
+    expect(within(part()).getByText(MEMO_HINT)).toBeTruthy()
+    fireEvent.change(memo()!, { target: { value: '재진 상담 문구 다시 정하기' } })
+    expect(within(papers()[0] as HTMLElement).getByText('직접 쓴 말: 재진 상담 문구 다시 정하기')).toBeTruthy()
+  })
+
+  it.each<[InjWeekSavedView['who'], string]>([
+    ['admin', ADMIN_EMPTY],
+    ['clinic', CLINIC_EMPTY],
+  ])('AC-8205.6: 저장본이 없으면(%s) 고르기 줄 없이 상자이고 직접 덧붙일 말 칸·[인쇄]·종이가 없다', async (who, text) => {
+    drawSaved(view([], who))
+    await shown()
+    const box = within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE }).parentElement!
+    expect(within(box).getByText(text)).toBeTruthy()
+    expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(part()).queryByRole('combobox')).toBeNull()
+    expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
+    expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(memo()).toBeNull()
+    expect(papers()).toHaveLength(0)
+  })
+
+  it('AC-8205.7: 저장본 읽기에 실패하면 고르기 줄 없이 제목·설명 아래 E-STATS-READ-FAILED 오류 카드다', async () => {
+    const { props } = drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' } })
+    await shown()
+    expect(within(part()).getByText(ADMIN_DESC)).toBeTruthy()
+    expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-STATS-READ-FAILED')
+    expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(part()).queryByRole('combobox')).toBeNull()
+    expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(papers()).toHaveLength(0)
+    expect(props.ask).not.toHaveBeenCalled()
   })
 })

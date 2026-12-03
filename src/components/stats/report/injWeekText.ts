@@ -7,6 +7,7 @@ import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSpan }
 // 화면(InjWeekPaper)은 글자를 그대로 놓고 대비 방향에 색만, 막대는 폭(0~1)만 입힌다. 원장님 색 = color(장의 원장님 줄에서 그 이름이 처음 나온 차례, cat-1~).
 // 금액은 원 미만 버림(N,NNN원), 주사율·하루 재진·대비는 소수 한 자리(시안 toFixed), 몫은 반올림 %.
 // 원장님 전월 대비는 앞 달의 같은 이름 줄과 견준다(시안은 순번). 나눌 수가 0이면 그 값과 대비는 '–'.
+// 저장본 종이(spec inj-save AC-8205.4·8205.5): 머리 오른쪽 '… 저장'(ctx.savedAt)과 저장 시각·저장된 달 글(savedStamp·savedClock·savedMonths, 한국 시각).
 
 /** 그 주 신환(또는 재진)이 이보다 적으면 그 주사율은 흐리고 전주 대비를 뺀다(AC-8403.4) */
 export const INJ_THIN = 10
@@ -73,7 +74,8 @@ export type InjPaperView = {
   foot: string
   compare: InjComparePaper
 }
-export type InjPaperContext = { hospitalName: string; groupName: string; loadedOn: string; note: string }
+/** savedAt = 저장본 종이의 저장 시각('YYYY-MM-DD HH:mm', 한국 시각). 있으면 머리 오른쪽 둘째 줄이 '… 저장'(inj-save AC-8205.5), 없으면 '{loadedOn} 불러옴' */
+export type InjPaperContext = { hospitalName: string; groupName: string; loadedOn: string; note: string; savedAt?: string }
 
 const DASH = '–'
 const NONE: InjDelta = { text: DASH, dir: null }
@@ -145,6 +147,35 @@ const dotted = (ymd: string) => ymd.replaceAll('-', '.')
 const weekLabel = (span: InjWeekSpan, k: number) => `${k + 1}주차 (${monthNo(span.from)}/${dayNo(span.from)}~${monthNo(span.to)}/${dayNo(span.to)})`
 const yearMonth = (m: InjWeekMonth) => `${m.month.slice(0, 4)}년 ${monthNo(`${m.month}-01`)}월`
 
+// ── 저장본 시각·달 글(inj-save AC-8205.4·8205.5) ─────────────
+// updated_at(ISO)을 한국 시각 부품으로 나눈다(시는 00~23 두 자리)
+const SEOUL = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+function seoulParts(iso: string) {
+  const parts = new Map(SEOUL.formatToParts(new Date(iso)).map((part) => [part.type, part.value]))
+  const at = (type: Intl.DateTimeFormatPartTypes) => parts.get(type) ?? ''
+  return { year: at('year'), month: at('month'), day: at('day'), hour: at('hour'), minute: at('minute') }
+}
+/** 종이 머리 저장 시각: 'YYYY-MM-DD HH:mm'(한국 시각) */
+export function savedStamp(iso: string): string {
+  const t = seoulParts(iso)
+  return `${t.year}-${t.month}-${t.day} ${t.hour}:${t.minute}`
+}
+/** 안내 한 줄 저장 시각: 'M월 D일 HH:mm'(한국 시각) */
+export function savedClock(iso: string): string {
+  const t = seoulParts(iso)
+  return `${Number(t.month)}월 ${Number(t.day)}일 ${t.hour}:${t.minute}`
+}
+/** 저장된 달 범위: 같은 해 '2026년 9월 ~ 11월' · 해가 다르면 '2025년 12월 ~ 2026년 2월' · 한 달이면 '2026년 9월' */
+export function savedMonths(months: readonly string[]): string {
+  const sorted = [...months].sort()
+  const first = sorted[0]
+  const last = sorted.at(-1)
+  if (first === undefined || last === undefined) return ''
+  const name = (month: string, withYear: boolean) => `${withYear ? `${Number(month.slice(0, 4))}년 ` : ''}${Number(month.slice(5, 7))}월`
+  if (first === last) return name(first, true)
+  return `${name(first, true)} ~ ${name(last, first.slice(0, 4) !== last.slice(0, 4))}`
+}
+
 // ── 칸 셈 ────────────────────────────────────────────────
 
 const freshRate = (c: InjCell) => rate(c.freshInj, c.fresh)
@@ -208,7 +239,7 @@ function band(title: string, m: InjWeekMonth, ctx: InjPaperContext, merged: bool
       `원장님 ${n}명${merged && n > 1 ? ' 통합' : ''}`,
       `주사 묶음: ${ctx.groupName}`,
     ],
-    right: [RIGHT_LEAD, `${ctx.loadedOn} 불러옴`],
+    right: [RIGHT_LEAD, ctx.savedAt === undefined ? `${ctx.loadedOn} 불러옴` : `${ctx.savedAt} 저장`],
   }
 }
 
