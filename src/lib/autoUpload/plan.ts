@@ -3,13 +3,15 @@ import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analy
 import { planRevenue, savedMark } from '@/lib/revenue/sync'
 import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
+import type { InjWeekMark } from '@/types/injWeek'
 import type { RevenueDaysResult } from '@/types/revenue'
 import { fillRange } from './range'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각').
 // 순수 함수만(네트워크·저장소 없음, 환자 자료 구역 밖). 받는 것은 저장된 날의 표시(날짜·참거짓)뿐이고 돌려주는 것은 기간뿐이다.
 // 매출은 통계 탭과 같은 planRevenue·savedMark, 통계는 '할 달'을 골라 새 조각 하나(최근 24달) + 옛 조각(12달 이하씩)으로 묶는다.
-// 일 차례는 끝날이 늦은 것부터(같으면 매출 먼저) — 그래서 어제가 든 매출 덩어리와 어제까지 저장하는 새 조각이 맨 앞이다
+// 일 차례는 끝날이 늦은 것부터(같으면 매출 먼저) — 그래서 어제가 든 매출 덩어리와 어제까지 저장하는 새 조각이 맨 앞이다.
+// 주사치료 현황(spec inj-save REQ-8204 AC-8204.1)은 그날 처음 열 때만, 최근 세 달 저장 표시(묶음 열쇠·끝 날)가 모자라면 늘 마지막에 한 번 둔다
 
 /** 새 조각이 맡는 최근 달 수(이번 달 포함) */
 export const RECENT_MONTHS = 24
@@ -19,9 +21,11 @@ export const OLD_PART_MONTHS = 12
 const WATCH_MONTHS = 3
 /** 저장 첫날 앞으로 더 읽는 날(통계 탭 loadPlan과 같은 이웃 여유) */
 const NEIGHBOR_DAYS = 31
+/** 주사치료 현황을 저장하는 최근 달 수(어제의 달 포함) */
+const INJ_MONTHS = 3
 
 export type UploadPart = { save: DateRange; read: DateRange }
-export type UploadTask = { kind: 'revenue'; range: DateRange } | { kind: 'stats'; part: UploadPart }
+export type UploadTask = { kind: 'revenue'; range: DateRange } | { kind: 'stats'; part: UploadPart } | { kind: 'inj-week'; months: string[]; read: DateRange }
 export type UploadProgress = { through: string | null; filledFrom: string | null }
 export type PlanInput = {
   today: string
@@ -36,10 +40,14 @@ export type PlanInput = {
   groups: { rx: boolean; sunap: boolean } | null
   /** 도우미 판(savedMark). 모르면 null */
   helperVersion: string | null | undefined
+  /** 기본 주사 묶음 열쇠와 최근 세 달 저장 표시. null·없음 = 묶음이 없거나 표시를 읽지 못함 → 주사치료 현황 일 없음 */
+  inj?: { key: string; marks: readonly InjWeekMark[] } | null
 }
 
+type BitTask = Exclude<UploadTask, { kind: 'inj-week' }>
+
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
-const endOf = (task: UploadTask) => (task.kind === 'revenue' ? task.range.to : task.part.save.to)
+const endOf = (task: BitTask) => (task.kind === 'revenue' ? task.range.to : task.part.save.to)
 
 /** 매출 날마다 다 저장됐는지(savedMark — 도우미 판에 따라 확인 필요한 날은 거짓) */
 export function revenueSaved(sales: readonly SavedSalesMark[], helperVersion: string | null | undefined): Map<string, boolean> {
@@ -82,11 +90,11 @@ function todoMonths(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
   return todo
 }
 
-function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, fill: DateRange): UploadTask[] {
+function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, fill: DateRange): BitTask[] {
   const yesterday = fill.to
   const recentFrom = addMonths(monthOf(input.today), -(RECENT_MONTHS - 1))
   const todo = todoMonths(input, groups, fill)
-  const tasks: UploadTask[] = []
+  const tasks: BitTask[] = []
   // 새 조각: 최근 할 달 가운데 가장 이른 달 1일 ~ 어제(읽기 끝 = 저장 끝 — 확실한 조각)
   const firstRecent = todo.find((month) => month >= recentFrom)
   if (firstRecent !== undefined) {
@@ -109,6 +117,18 @@ function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
   return tasks
 }
 
+/** 주사치료 현황 할 일: 세 달 M = [Y의 달 − 2, − 1, Y의 달] 가운데 표시가 없거나 묶음 열쇠가 다르거나 끝 날 < min(말일, Y)인 달이 있으면 하나 */
+function injTask(inj: { key: string; marks: readonly InjWeekMark[] }, yesterday: string): UploadTask | null {
+  const last = monthOf(yesterday)
+  const months = Array.from({ length: INJ_MONTHS }, (_, i) => addMonths(last, i - (INJ_MONTHS - 1)))
+  const marks = new Map(inj.marks.map((mark) => [mark.month, mark]))
+  const due = months.some((month) => {
+    const mark = marks.get(month)
+    return mark === undefined || mark.grp !== inj.key || compareYmd(mark.loadedTo, earlier(monthRange(month).to, yesterday)) < 0
+  })
+  return due ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday } } : null
+}
+
 /** 할 일 목록. 할 일이 없으면 빈 목록 */
 export function uploadPlan(input: PlanInput): UploadTask[] {
   const fill = fillRange(input.today, input.months)
@@ -117,10 +137,13 @@ export function uploadPlan(input: PlanInput): UploadTask[] {
   // planRevenue는 어제를 늘 다시 읽는다. 그날 두 번째 열기부터는 다 저장된 어제를 빼고 셈한다
   const firstToday = input.throughDay === null || compareYmd(input.throughDay, yesterday) < 0
   const whole = firstToday || saved.get(yesterday) !== true ? fill : { from: fill.from, to: addDays(yesterday, -1) }
-  const tasks: UploadTask[] = planRevenue(whole, input.today, false, saved).map((range) => ({ kind: 'revenue', range }))
+  const tasks: BitTask[] = planRevenue(whole, input.today, false, saved).map((range) => ({ kind: 'revenue', range }))
   if (input.groups !== null) tasks.push(...statsTasks(input, input.groups, fill))
   // 끝날이 늦은 것부터. sort는 안정적이라 같은 끝날이면 앞에 넣은 매출이 먼저다
-  return tasks.sort((a, b) => compareYmd(endOf(b), endOf(a)))
+  const sorted = tasks.sort((a, b) => compareYmd(endOf(b), endOf(a)))
+  // 주사치료 현황은 그날 처음 열 때만, 정렬한 뒤 늘 마지막(5분 한도에 먼저 빠지고 표시가 그대로라 다음 날 다시 한다)
+  const inj = firstToday && input.inj ? injTask(input.inj, yesterday) : null
+  return inj === null ? sorted : [...sorted, inj]
 }
 
 /** 채울 기간 안 매출(revenue 참)·통계(덮음)가 둘 다 저장된 날로 through_day·filled_from(AC-8021.9) */
