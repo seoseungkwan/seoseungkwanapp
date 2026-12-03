@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "rx-once-doctor",
-  "approved_at": "2026-12-03T22:45:31Z",
+  "approved_at": "2026-12-03T23:41:56Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "034f584d57ccf0b6d8197d67fe0123fe9db6cc0ed24d8c87ecbcd35fba260e79",
+  "spec_sha256": "3627dd3b02febbb351a70619b125930cf716d0df003da54a57d2112deabbd313",
   "scope": [
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/stats/StatsScreen.test.tsx",
