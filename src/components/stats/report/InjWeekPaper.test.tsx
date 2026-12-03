@@ -200,6 +200,7 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     const cells = [...wait.querySelectorAll('td')]
     expect(cells.map((td) => td.textContent)).toEqual(['3주차 (11/15~11/21)', '아직 불러오지 않았어요'])
     expect(cells[1]!.getAttribute('colspan')).toBe('11')
+    expect(classes(cells[1]!)).toContain('text-left') // 시안 3판: 머리 칸 바로 옆에서 시작
   })
 
   it('AC-8403.4: 주사율 칸 안 글 뒤에 원장님 색 막대(폭 = 주사율), 흐린 칸은 흐린 글씨 · 더 옅은 막대, – 이면 막대 없음', () => {

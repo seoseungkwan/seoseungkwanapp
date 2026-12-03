@@ -161,7 +161,7 @@ function RoomRow({ row, color, span }: { row: InjRow; color: number; span: numbe
     return (
       <tr className="even:bg-st-canvas">
         <td className={ROOM_CELL}>{row.label}</td>
-        <td colSpan={span} className="px-1.5 py-0.5 text-center text-st-muted">
+        <td colSpan={span} className="px-1.5 py-0.5 text-left text-st-muted">
           {row.text}
         </td>
       </tr>
