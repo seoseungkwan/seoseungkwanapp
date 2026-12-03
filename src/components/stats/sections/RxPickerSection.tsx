@@ -164,7 +164,7 @@ export function RxPickerSection({ input, saved, hospitalName, revision, classNam
         onOpen={catalog.open}
         onRetryCatalog={catalog.retry}
       />
-      {readOnly && <p className="mt-2 text-small text-ink-2">{VIEW_NOTE}</p>}
+      {readOnly && <p className="mt-2 text-small text-st-muted">{VIEW_NOTE}</p>}
       {state === 'reading' && (
         <p role="status" className="mt-3 flex items-center gap-1.5 text-body text-muted">
           <Icon name="clock" size={14} className="shrink-0" />

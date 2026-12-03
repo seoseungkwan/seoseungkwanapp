@@ -1140,7 +1140,7 @@ describe('AC-2308: 보는 중 처방 골라 보기', () => {
     expect(note.tagName).toBe('P')
     expect(note.textContent).toBe(NOTE)
     expect(note.className).toContain('text-small')
-    expect(note.className).toContain('text-ink-2')
+    expect(note.className).toContain('text-st-muted')
     // 찾기 칸(글 칸 묶음 → 칩 줄) 바로 다음이다
     expect(note.previousElementSibling!.contains(clearButton)).toBe(true)
     expect(note.previousElementSibling!.previousElementSibling!.contains(box())).toBe(true)
