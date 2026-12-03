@@ -360,4 +360,5 @@ export type PatientsWorkerMessage =
 
 // 리비짓 칸(RevisitPanel)이 쓰는 좁은 형: usePatientsWorker의 ToolRequest를 기다리지 않게 둔다
 export type RevisitRequest = Extract<PatientsScreenMessage, { type: 'revisit-excel' | 'revisit-mark' }>
-export type RevisitReply = ExcelMessage | Extract<PatientsWorkerMessage, { type: 'marked' }>
+// gcal-view도 들어온다(F/U·정기 주사 도구가 filtered 아닌 답을 넘김) — 리비짓 칸은 excel·marked만 보고 나머지는 지나친다
+export type RevisitReply = ExcelMessage | Extract<PatientsWorkerMessage, { type: 'marked' | 'gcal-view' }>
