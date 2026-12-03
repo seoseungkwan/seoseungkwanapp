@@ -1,29 +1,26 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { readInjGroupChoice, saveInjGroupChoice } from '@/lib/storage/injGroup'
-import type { InjWeekPick } from '@/types/injWeek'
-import type { StatsRxGroup } from '@/types/rxGroups'
+import { useEffect, useMemo, useState } from 'react'
+import { readInjGroupChoice } from '@/lib/storage/injGroup'
 
-// 관리자 보는 의원 저장본 카드의 저장 묶음 고르기 (inj-group REQ-8304 AC-8304.5, design.md §4).
-// 켜졌고 보는 의원 id가 있을 때마다(켜진 채 처음 그릴 때·보는 의원이 바뀔 때 포함) readInjGroupChoice()를 한 번 부르고, 읽는 동안 'reading'이다.
-// 읽기 실패는 고른 묶음 없음(null)으로 넘긴다. 꺼진 뒤·다시 켜진 뒤에 온 앞 답은 버린다.
-// choose(id) = saveInjGroupChoice(보는 의원 id, id): 성공이면 chosen = id로 바꾸고 참, 실패면 거짓(던지지 않음).
-// 돌려주는 { groups, chosen, choose }는 값이 같으면 같은 객체다(카드 입력 memo가 그릴 때마다 바뀌지 않게)
+// 저장본 카드의 처음 묶음 읽기 (treat-week REQ-1908 AC-1908.1, design.md §7 '공유 약속').
+// 켜질 때마다·scope(보는 의원 id, 아니면 빈 글)가 바뀔 때마다 readInjGroupChoice()를 한 번 부르고, 읽는 동안 'reading'이다.
+// 읽기 실패는 고른 묶음 없음(null)으로 넘긴다. 꺼진 뒤·다시 켜진 뒤·scope가 바뀐 뒤에 온 앞 답은 버린다.
+// 고르기(저장) 함수는 없다 — 카드 고르기는 보기만 바꾸고 서버에 쓰지 않는다(treat-week REQ-1907).
+// 돌려주는 { chosen }은 값이 같으면 같은 객체다(카드 입력 memo가 그릴 때마다 바뀌지 않게)
 
 type Held = { round: number; chosen: string | null }
 
-/** null = 꺼짐(또는 보는 의원 id 없음), 'reading' = 고른 묶음을 읽는 중 */
-export function useInjGroupPick(enabled: boolean, hospitalId: string | null, groups: readonly StatsRxGroup[]): InjWeekPick | 'reading' | null {
-  const on = enabled && hospitalId !== null
-  // 켜진 차례: 그리는 중에 켜짐·보는 의원이 바뀐 것을 보고 켜질 때마다 차례를 올린다(그 차례의 답만 쓴다)
-  const [turn, setTurn] = useState(() => ({ on, hospitalId, round: on ? 1 : 0 }))
-  if (turn.on !== on || turn.hospitalId !== hospitalId) setTurn({ on, hospitalId, round: on ? turn.round + 1 : turn.round })
+/** 'off' = 꺼짐, 'reading' = 고른 묶음을 읽는 중, { chosen } = 읽음(실패면 null). scope가 바뀌면 다시 읽는다 */
+export function useInjGroupPick(enabled: boolean, scope: string): { chosen: string | null } | 'reading' | 'off' {
+  // 읽는 차례: 그리는 중에 켜짐·scope가 바뀐 것을 보고 켜져 있으면 차례를 올린다(그 차례의 답만 쓴다)
+  const [turn, setTurn] = useState(() => ({ enabled, scope, round: enabled ? 1 : 0 }))
+  if (turn.enabled !== enabled || turn.scope !== scope) setTurn({ enabled, scope, round: enabled ? turn.round + 1 : turn.round })
   const { round } = turn
   const [held, setHeld] = useState<Held | null>(null)
 
   useEffect(() => {
-    if (!on) return
+    if (!enabled) return
     let current = true
     readInjGroupChoice().then(
       (chosen) => {
@@ -36,25 +33,11 @@ export function useInjGroupPick(enabled: boolean, hospitalId: string | null, gro
     return () => {
       current = false
     }
-  }, [on, round])
+  }, [enabled, round])
 
-  const choose = useCallback(
-    async (id: string): Promise<boolean> => {
-      if (hospitalId === null) return false
-      try {
-        await saveInjGroupChoice(hospitalId, id)
-      } catch {
-        return false
-      }
-      setHeld((before) => (before !== null && before.round === round ? { round, chosen: id } : before))
-      return true
-    },
-    [hospitalId, round],
-  )
-
-  const ready = on && held !== null && held.round === round
+  const ready = enabled && held !== null && held.round === round
   const chosen = ready ? held.chosen : null
-  const pick = useMemo((): InjWeekPick => ({ groups, chosen, choose }), [groups, chosen, choose])
-  if (!on) return null
-  return ready ? pick : 'reading'
+  const answer = useMemo(() => ({ chosen }), [chosen])
+  if (!enabled) return 'off'
+  return ready ? answer : 'reading'
 }

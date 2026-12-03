@@ -9,7 +9,7 @@ import { listCalendarCounts, loadCalendarSettings } from '@/lib/storage/calendar
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
-import { readInjGroupChoice } from '@/lib/storage/injGroup'
+import { readInjGroupChoice, saveInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
@@ -5900,6 +5900,87 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
   })
 
+  // 처방이 든 묶음이 여럿이어도 통계 탭 불러오기 저장은 저장 묶음 하나뿐(treat-week AC-1908.3) — 다른 묶음은 저절로 올리기가 최근 3달을 둔다
+  describe('저장 묶음 하나만 모으기 (treat-week AC-1908.3)', () => {
+    const BLOCK_GROUP: RxGroup = { id: 'g2', name: '가짜 블록 묶음', codes: ['B100'], sortOrder: 2 }
+
+    it('AC-1908.3: 처방이 든 묶음이 둘 이상이어도 저장 묶음 하나로만 가장 새 13달을 모아 한 번 저장하고, 다른 묶음은 묻지도 저장하지도 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([SAVED_GROUP, INJ_GROUP, BLOCK_GROUP])
+      const asked = realCollectLogged()
+      await loaded(() => savingWorker(answerAll))
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([KEY, { newest: 13 }])
+      expect(asked).toHaveLength(1)
+      expect(asked[0]!.map((request) => request.group)).toEqual([KEY, KEY, KEY, KEY])
+      for (const other of [SAVED_GROUP, BLOCK_GROUP]) expect(asked.flat().some((request) => request.group === groupKey(other.codes))).toBe(false)
+      expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(saveInjWeeks).mock.calls[0]![0].map((row) => [row.grp, row.page.group])).toEqual([
+        [KEY, INJ_GROUP.name],
+        [KEY, INJ_GROUP.name],
+        [KEY, INJ_GROUP.name],
+      ])
+    })
+  })
+
+  // 저장본 카드의 처음 묶음(treat-week AC-1908.2): 그 병원 화면도 저장본 · 고른 묶음 · 처방 묶음을 다 읽은 뒤 chosen을 함께 넘긴다
+  describe('그 병원 저장본 카드의 처음 묶음 (treat-week AC-1908.2)', () => {
+    beforeEach(() => {
+      vi.mocked(saveInjGroupChoice).mockReset()
+    })
+
+    it('AC-1908.2: 그 병원 [보고] 탭은 저장본을 읽은 뒤 고른 묶음을 인자 없이 한 번 읽고, 다 읽을 때까지 카드 입력이 없으며, 다 읽으면 saved = { who, state, chosen }을 넘긴다(고르기 저장 없음)', async () => {
+      clinicOverride.view = BIT_VIEW
+      vi.mocked(readInjWeeks).mockResolvedValue([SAVED_ROW])
+      const answer = deferred<string | null>()
+      vi.mocked(readInjGroupChoice).mockReturnValue(answer.promise)
+      draw()
+      await sectionsShown()
+      await flush()
+      expect(readInjGroupChoice).not.toHaveBeenCalled()
+      showTab('보고')
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      expect(readInjGroupChoice).toHaveBeenCalledWith()
+      await flush()
+      expect(lastCard()).toBeUndefined()
+      await act(async () => answer.resolve(INJ_GROUP.id))
+      await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+      expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] }, chosen: INJ_GROUP.id } })
+      await flush()
+      expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+      expect(saveInjGroupChoice).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it('AC-1908.2: 그 병원 처방 묶음을 읽는 동안은 저장본·고른 묶음을 다 읽었어도 카드 입력이 없다', async () => {
+      clinicOverride.view = BIT_VIEW
+      vi.mocked(readInjWeeks).mockResolvedValue([SAVED_ROW])
+      const groupsAnswer = deferred<RxGroup[]>()
+      vi.mocked(listStatsRxGroups).mockReturnValue(groupsAnswer.promise)
+      draw()
+      await waitFor(() => expect(screen.queryAllByRole('tabpanel').some((el) => el.id.startsWith('stats-panel-'))).toBe(true))
+      showTab('보고')
+      await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(lastCard()).toBeUndefined()
+      await act(async () => groupsAnswer.resolve([SAVED_GROUP, INJ_GROUP]))
+      await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] }, chosen: null }))
+    })
+
+    it('AC-1908.2: 고른 묶음 읽기가 실패해도 chosen null로 카드 입력을 넘기고 오류 카드가 없다', async () => {
+      clinicOverride.view = BIT_VIEW
+      vi.mocked(readInjWeeks).mockResolvedValue([SAVED_ROW])
+      vi.mocked(readInjGroupChoice).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+      draw()
+      await sectionsShown()
+      showTab('보고')
+      await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] }, chosen: null }))
+      expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('비트 없는 탭의 저장본 읽기 (AC-8205.1)', () => {
     it('AC-8205.1: 불러오기 전 [보고] 탭을 열면 저장본을 한 번 읽고, 읽는 동안은 카드 입력이 없으며, 다 읽으면 그 병원 저장본 카드 입력이다', async () => {
       clinicOverride.view = BIT_VIEW
@@ -5916,7 +5997,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       expect(lastCard()).toBeUndefined()
       await act(async () => answer.resolve([SAVED_ROW]))
       await waitFor(() => expect(lastCard()?.saved).toBeDefined())
-      expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] } } })
+      expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] }, chosen: null } })
       await flush()
       expect(readInjWeeks).toHaveBeenCalledTimes(1)
       expect(readInjWeeks).toHaveBeenCalledWith()
@@ -5927,7 +6008,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       draw()
       await sectionsShown()
       showTab('보고')
-      await waitFor(() => expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [] } } }))
+      await waitFor(() => expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [] }, chosen: null } }))
     })
 
     it('AC-8205.1: 저장본 읽기에 실패하면 실패 상태(E-STATS-READ-FAILED)를 넘긴다', async () => {
@@ -5936,7 +6017,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       draw()
       await sectionsShown()
       showTab('보고')
-      await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' } }))
+      await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, chosen: null }))
     })
 
     it('AC-8205.1: 병원 정보를 읽는 중이면 [보고] 탭이어도 읽지 않고, 다 읽으면 그때 한 번 읽는다', async () => {
