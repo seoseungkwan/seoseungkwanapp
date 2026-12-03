@@ -13,7 +13,7 @@ import {
 } from '@/types/sunap'
 import { SunapStorageError } from './sunap'
 
-// 수납일지 함께 보기 서버 저장 (spec sunap-share REQ-1103, design.md 6절). 브라우저 → Supabase, 권한은 RLS가 막는다(ADR-004·ADR-061).
+// 수납일지 함께 보기 서버 저장 (spec sunap-share REQ-1103, design.md 6절). 브라우저 → Supabase, 권한은 RLS가 막는다(ADR-004·ADR-062).
 // 표: 고친 칸 하나마다 한 줄 sunap_edits · 처음 마감 때 굳힌 그날 한 줄 sunap_fixed (migration 20261203300000_sunap_share.sql).
 // 보내는 것은 차트번호·칸 이름·고친 값, 그리고 고정값(차트번호 → 예약 종류)·늦은 마감뿐이다(이름·시각·구분·처방코드 없음).
 // 보내는 몸통은 정해 둔 열쇠를 골라 새로 만든다({ ...받은 값 } 금지). hospital_id·updated_at은 DB가 정하고 어느 병원 줄인지는 RLS가 고른다.

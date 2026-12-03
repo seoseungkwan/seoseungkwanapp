@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-// 수납일지 고친 칸 함께 보기 DB(spec sunap-share REQ-1101, design.md 3절, ADR-061): 고친 칸 하나마다 한 줄 sunap_edits ·
+// 수납일지 고친 칸 함께 보기 DB(spec sunap-share REQ-1101, design.md 3절, ADR-062): 고친 칸 하나마다 한 줄 sunap_edits ·
 // 처음 마감 때 굳힌 그날 한 줄 sunap_fixed · 트리거 함수 둘(sunap_share_touch·sunap_share_prune).
 // googleLink.rls.test.ts·sunap.rls.test.ts와 같은 방법: 진짜 Postgres(PGlite, WASM)에서 운영자가 SQL Editor에 붙일 migration 파일을
 // **이 파일보다 앞 모든 migration**(파일 이름 차례) → 이 파일 → 이 파일 그대로 돌린다. 실제 Supabase에는 붙지 않는다.
@@ -416,7 +416,7 @@ describe('AC-1101.1 파일 · 사슬 · 두 번 실행 · 표 모양', SLOW, () 
       'sunap_share_touch',
       'sunap_share_prune',
       'REQ-1101',
-      'ADR-061',
+      'ADR-062',
       '운영자가 Supabase 관리 화면 → SQL Editor에 이 파일 전체를 붙여 한 번 실행한다',
       '20261118100000_desk_accounts.sql',
       '20261124000000_admin_view.sql',

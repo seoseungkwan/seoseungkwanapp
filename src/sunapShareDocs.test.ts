@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // 수납일지 고친 칸 함께 보기 문서 시험 (specs/sunap-share REQ-1108 AC-1108.1~3, tasks.md TASK-1, design.md 11·12절).
-// 문서를 글자로 읽는다(src/revisitDocs.test.ts와 같은 틀). ADR-061 글·CLAUDE.md 예외 줄·ARCHITECTURE 두 줄은 design.md에서
-// 그대로 읽어 견준다(옮겨 적기 실수를 잡으려고). 운영 갈래에는 ADR-059·060이 있으므로 '앞 번호 목록'을 고정하지 않고
-// '061 앞 제목은 번호가 작고(오름차순) 뒤 제목은 크다'로 본다
+// 문서를 글자로 읽는다(src/revisitDocs.test.ts와 같은 틀). ADR-062 글·CLAUDE.md 예외 줄·ARCHITECTURE 두 줄은 design.md에서
+// 그대로 읽어 견준다(옮겨 적기 실수를 잡으려고). 운영 갈래에는 ADR-059·060·061이 있으므로 '앞 번호 목록'을 고정하지 않고
+// '062 앞 제목은 번호가 작고(오름차순) 뒤 제목은 크다'로 본다
 const ROOT = process.cwd()
 // 줄바꿈이 CRLF로 받아져도 같은 글로 본다
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
@@ -32,9 +32,9 @@ function sectionStarting(doc: string, start: string): string {
 // 절 안 n번째(0부터) ``` 묶음의 글(앞뒤 줄바꿈 뺌). 없으면 ''
 const codeBlock = (body: string, n: number) => (body.split('```')[2 * n + 1] ?? '').replace(/^\n/, '').trimEnd()
 
-// design.md 11절(ADR-061 글 · CLAUDE.md 예외 줄)
-const design11 = () => sectionStarting(read(DESIGN), '11. ADR-061 글')
-// 11절 첫 묶음 = docs/ADR.md 맨 끝에 붙는 ADR-061 글
+// design.md 11절(ADR-062 글 · CLAUDE.md 예외 줄)
+const design11 = () => sectionStarting(read(DESIGN), '11. ADR-062 글')
+// 11절 첫 묶음 = docs/ADR.md 맨 끝에 붙는 ADR-062 글
 const designAdr = () => codeBlock(design11(), 0)
 // 11절 둘째 묶음 = CLAUDE.md 예외 줄 하나
 const designClaudeLine = () => codeBlock(design11(), 1)
@@ -42,14 +42,14 @@ const designClaudeLine = () => codeBlock(design11(), 1)
 const designDbRows = () => codeBlock(sectionStarting(read(DESIGN), '12. ARCHITECTURE DB 표'), 0).split('\n')
 
 // design.md 11절 제목 그대로
-const TITLE_061 =
+const TITLE_062 =
   '수납일지 고친 칸 함께 보기 — 장부에서 고친 칸을 차트번호와 함께 서버에 둬 그 의원의 다른 비트 PC가 합쳐 본다 (환자 개인정보 예외 · 이름은 두지 않음)'
-// ADR-061 본문 머리(차례 그대로, 줄 앞)
+// ADR-062 본문 머리(차례 그대로, 줄 앞)
 const ADR_LABELS = ['- 맥락: ', '- 결정: ', '- 대안: ', '- 결과: '] as const
 // tasks.md TASK-1·requirements 핵심 낱말
 const KEY_WORDS = ['sunap_edits', 'sunap_fixed', '차트번호', '90일', 'Worker'] as const
 
-// 이 TASK 전(이 갈래) docs/ADR.md 제목 번호(023·027·050은 원래 없다). 운영 갈래의 059·060이 끼어도 차례는 그대로다
+// 이 TASK 전(이 갈래) docs/ADR.md 제목 번호(023·027·050은 원래 없다). 운영 갈래의 059·060·061이 끼어도 차례는 그대로다
 const ADR_NUMBERS_BEFORE = [
   '001', '002', '003', '004', '005', '006', '007', '008', '009', '010',
   '011', '012', '013', '014', '015', '016', '017', '018', '019', '020',
@@ -62,7 +62,7 @@ const ADR_NUMBERS_BEFORE = [
 const ADR058_LAST =
   '**트레이드오프**: 켜 둔 PC 앞에 누가 앉으면 웹앱 화면(예약 이름·차트번호, 주소록 비밀번호·계좌 등)을 볼 수 있다. 막는 것은 구글 로그인·관리자 승인·직접 [로그아웃]·윈도 화면 잠금(Win+L)에 맡긴다'
 
-const CLAUDE_061_START = '- 예외 (ADR-061): 수납일지 고친 칸 함께 보기(`specs/sunap-share`)만 — '
+const CLAUDE_062_START = '- 예외 (ADR-062): 수납일지 고친 칸 함께 보기(`specs/sunap-share`)만 — '
 const CLAUDE_057_START = '- 예외 (ADR-057): '
 // 이 TASK 전 CLAUDE.md 예외 줄(':' 앞까지, 차례 그대로)
 const EXCEPTIONS_BEFORE = [
@@ -83,71 +83,71 @@ const SETTINGS_ROW_START = '| `sunap_settings` | '
 const EDITS_ROW_START = '| `sunap_edits` | '
 const FIXED_ROW_START = '| `sunap_fixed` | '
 
-describe('AC-1108.1: docs/ADR.md ADR-061', () => {
+describe('AC-1108.1: docs/ADR.md ADR-062', () => {
   const doc = () => read('docs/ADR.md')
 
-  it('AC-1108.1: design 11절 찾기 자체가 맞다 — 첫 묶음은 ADR-061 제목 하나와 맥락·결정·대안·결과 네 줄이고, 둘째 묶음은 예외 줄 하나다', () => {
+  it('AC-1108.1: design 11절 찾기 자체가 맞다 — 첫 묶음은 ADR-062 제목 하나와 맥락·결정·대안·결과 네 줄이고, 둘째 묶음은 예외 줄 하나다', () => {
     const body = designAdr()
     expect(body).not.toBe('')
     const lines = body.split('\n')
-    expect(lines[0]).toBe(`### ADR-061: ${TITLE_061}`)
+    expect(lines[0]).toBe(`### ADR-062: ${TITLE_062}`)
     expect(titles(body)).toHaveLength(1)
     expect(lines.slice(1).map((line) => ADR_LABELS.find((label) => line.startsWith(label)))).toEqual([...ADR_LABELS])
     const claude = designClaudeLine()
     expect(claude.split('\n')).toHaveLength(1)
-    expect(claude.startsWith(CLAUDE_061_START)).toBe(true)
+    expect(claude.startsWith(CLAUDE_062_START)).toBe(true)
   })
 
-  it('AC-1108.1: ADR-061 제목이 문서 전체에서 한 번 있고 design 11절 제목 그대로다', () => {
-    const found = titles(doc()).filter(([no]) => no === '061')
+  it('AC-1108.1: ADR-062 제목이 문서 전체에서 한 번 있고 design 11절 제목 그대로다', () => {
+    const found = titles(doc()).filter(([no]) => no === '062')
     expect(found).toHaveLength(1)
-    expect(found[0]![1]).toBe(TITLE_061)
+    expect(found[0]![1]).toBe(TITLE_062)
   })
 
-  it('AC-1108.1: ADR-061 절(제목·맥락·결정·대안·결과)은 design 11절 글 그대로다', () => {
-    const body = adrSection(doc(), '061')
+  it('AC-1108.1: ADR-062 절(제목·맥락·결정·대안·결과)은 design 11절 글 그대로다', () => {
+    const body = adrSection(doc(), '062')
     expect(body).not.toBe('')
     expect(body.trimEnd()).toBe(designAdr())
   })
 
-  it('AC-1108.1: ADR-061 앞 제목은 모두 번호가 더 작고(오름차순, 이 갈래의 앞 번호가 차례 그대로 다 있음) 뒤 제목은 모두 더 크다', () => {
+  it('AC-1108.1: ADR-062 앞 제목은 모두 번호가 더 작고(오름차순, 이 갈래의 앞 번호가 차례 그대로 다 있음) 뒤 제목은 모두 더 크다', () => {
     const numbers = titles(doc()).map(([no]) => no)
-    const at061 = numbers.indexOf('061')
-    expect(at061).toBeGreaterThan(-1)
-    const earlier = numbers.slice(0, at061)
-    for (const no of earlier) expect(Number(no), no).toBeLessThan(61)
+    const at062 = numbers.indexOf('062')
+    expect(at062).toBeGreaterThan(-1)
+    const earlier = numbers.slice(0, at062)
+    for (const no of earlier) expect(Number(no), no).toBeLessThan(62)
     expect([...earlier].sort()).toEqual(earlier)
-    // 059·060(운영 갈래)이 끼어도 이 갈래의 앞 번호는 빠짐없이 차례 그대로다
+    // 059·060·061(운영 갈래)이 끼어도 이 갈래의 앞 번호는 빠짐없이 차례 그대로다
     expect(earlier.filter((no) => ADR_NUMBERS_BEFORE.includes(no))).toEqual(ADR_NUMBERS_BEFORE)
-    for (const no of numbers.slice(at061 + 1)) expect(Number(no), no).toBeGreaterThan(61)
+    for (const no of numbers.slice(at062 + 1)) expect(Number(no), no).toBeGreaterThan(62)
   })
 
-  it('AC-1108.1: ADR-061은 바로 앞 ADR 절(빈 줄 하나로 끝남) 바로 뒤에 붙고, 맨 끝이면 문서 끝이 그 절 끝이다', () => {
+  it('AC-1108.1: ADR-062은 바로 앞 ADR 절(빈 줄 하나로 끝남) 바로 뒤에 붙고, 맨 끝이면 문서 끝이 그 절 끝이다', () => {
     const numbers = titles(doc()).map(([no]) => no)
-    const at061 = numbers.indexOf('061')
-    expect(at061).toBeGreaterThan(0)
-    const prev = adrSection(doc(), numbers[at061 - 1]!)
+    const at062 = numbers.indexOf('062')
+    expect(at062).toBeGreaterThan(0)
+    const prev = adrSection(doc(), numbers[at062 - 1]!)
     expect(prev.endsWith('\n\n')).toBe(true)
-    expect(doc().slice(doc().indexOf(prev) + prev.length).startsWith('### ADR-061: ')).toBe(true)
-    if (at061 === numbers.length - 1) expect(doc().endsWith(adrSection(doc(), '061'))).toBe(true)
+    expect(doc().slice(doc().indexOf(prev) + prev.length).startsWith('### ADR-062: ')).toBe(true)
+    if (at062 === numbers.length - 1) expect(doc().endsWith(adrSection(doc(), '062'))).toBe(true)
   })
 
-  it('AC-1108.1: 앞 ADR 글은 그대로다 — ADR-058은 지금 마지막 문장으로 끝나고 ADR-061 글을 담지 않는다', () => {
+  it('AC-1108.1: 앞 ADR 글은 그대로다 — ADR-058은 지금 마지막 문장으로 끝나고 ADR-062 글을 담지 않는다', () => {
     const at058 = adrSection(doc(), '058')
     expect(at058).not.toBe('')
     expect(at058.trimEnd().endsWith(ADR058_LAST)).toBe(true)
-    expect(at058).not.toContain('ADR-061')
-    // ADR-061을 적은 제목은 061 하나뿐이다(앞 ADR이 061을 가리키지 않는다)
-    const before061 = doc().slice(0, doc().indexOf('### ADR-061: '))
-    expect(before061).not.toContain('ADR-061')
+    expect(at058).not.toContain('ADR-062')
+    // ADR-062을 적은 제목은 062 하나뿐이다(앞 ADR이 062을 가리키지 않는다)
+    const before062 = doc().slice(0, doc().indexOf('### ADR-062: '))
+    expect(before062).not.toContain('ADR-062')
   })
 
-  it.each(KEY_WORDS)('AC-1108.1: ADR-061 글에 핵심 낱말 %s가 있다', (word) => {
-    expect(adrSection(doc(), '061')).toContain(word)
+  it.each(KEY_WORDS)('AC-1108.1: ADR-062 글에 핵심 낱말 %s가 있다', (word) => {
+    expect(adrSection(doc(), '062')).toContain(word)
   })
 })
 
-describe('AC-1108.2: CLAUDE.md 아키텍처 규칙의 예외 (ADR-061) 줄', () => {
+describe('AC-1108.2: CLAUDE.md 아키텍처 규칙의 예외 (ADR-062) 줄', () => {
   const lines = () => read('CLAUDE.md').split('\n')
 
   it("AC-1108.2: '예외 (ADR-057)' 줄 바로 아래에 design 11절 예외 줄이 글자 그대로 있다", () => {
@@ -156,23 +156,23 @@ describe('AC-1108.2: CLAUDE.md 아키텍처 규칙의 예외 (ADR-061) 줄', () 
     expect(lines()[at057 + 1]).toBe(designClaudeLine())
   })
 
-  it('AC-1108.2: 새 줄은 아키텍처 규칙 절 안에 있고, ADR-061을 적은 줄은 CLAUDE.md 전체에서 그 하나뿐이다', () => {
+  it('AC-1108.2: 새 줄은 아키텍처 규칙 절 안에 있고, ADR-062을 적은 줄은 CLAUDE.md 전체에서 그 하나뿐이다', () => {
     const line = designClaudeLine()
     const rules = sectionStarting(read('CLAUDE.md'), '아키텍처 규칙')
     expect(rules).not.toBe('')
     expect(rules.split('\n')).toContain(line)
-    expect(lines().filter((l) => l.includes('ADR-061'))).toEqual([line])
+    expect(lines().filter((l) => l.includes('ADR-062'))).toEqual([line])
   })
 
   it.each(['sunap_edits', 'sunap_fixed', '차트번호', '90일', 'Worker'])('AC-1108.2: 새 줄에 핵심 낱말 %s가 있다', (word) => {
-    expect(lines().find((l) => l.startsWith('- 예외 (ADR-061): '))).toContain(word)
+    expect(lines().find((l) => l.startsWith('- 예외 (ADR-062): '))).toContain(word)
   })
 
   it('AC-1108.2: 예외 줄은 지금 열한 줄 그대로(차례 그대로)에 새 줄 하나만 맨 끝에 더해진다', () => {
     const heads = lines()
       .filter((line) => line.startsWith('- 예외 ('))
       .map((line) => line.slice(0, line.indexOf(':')))
-    expect(heads).toEqual([...EXCEPTIONS_BEFORE, '- 예외 (ADR-061)'])
+    expect(heads).toEqual([...EXCEPTIONS_BEFORE, '- 예외 (ADR-062)'])
   })
 
   it('AC-1108.2: CRITICAL 줄은 열하나 그대로이고 새 줄은 CRITICAL이 아니다', () => {

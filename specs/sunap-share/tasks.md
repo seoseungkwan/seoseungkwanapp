@@ -7,7 +7,7 @@
 >
 > | Phase | TASK | 하는 일 |
 > |---|---|---|
-> | 1 | TASK-1 | 표 둘 migration · RLS 시험 · ADR-061 · CLAUDE.md 예외 줄 · ARCHITECTURE 두 줄 |
+> | 1 | TASK-1 | 표 둘 migration · RLS 시험 · ADR-062 · CLAUDE.md 예외 줄 · ARCHITECTURE 두 줄 |
 > | 1 | TASK-2 | `types/sunap.ts` 모양 · `lib/sunap/share.ts` 규칙 · 울타리 증명 |
 > | 2 | TASK-3 | `lib/storage/sunapShare.ts` 읽기·보내기 |
 > | 2 | TASK-4 | Worker merge·share-done·share-all·outbox·unsent |
@@ -18,12 +18,12 @@
 > - 도우미·크롬 확장·명령 표(`src/lib/bridge/commands.json`)·`eslint.config.mjs`는 바꾸지 않는다.
 > - **사용자 단계**: 배포 전 `supabase/migrations/20261203300000_sunap_share.sql`을 Supabase SQL Editor에 붙여 넣기(관문, design.md 15절). 일꾼은 SQL을 실행하지 않는다.
 
-## TASK-1: 표 둘 migration · RLS 시험 · ADR-061 · CLAUDE.md 예외 줄 · ARCHITECTURE 두 줄
+## TASK-1: 표 둘 migration · RLS 시험 · ADR-062 · CLAUDE.md 예외 줄 · ARCHITECTURE 두 줄
 - REQ: REQ-1101, REQ-1108
 - AC: AC-1101.1, AC-1101.2, AC-1101.3, AC-1101.4, AC-1101.5, AC-1101.6, AC-1108.1, AC-1108.2, AC-1108.3
 - Files: supabase/migrations/20261203300000_sunap_share.sql, supabase/sunapShare.rls.test.ts, docs/ADR.md, CLAUDE.md, docs/ARCHITECTURE.md, src/sunapShareDocs.test.ts, src/revisitDocs.test.ts, src/googleLinkDocs.test.ts
 - Tests: supabase/sunapShare.rls.test.ts, src/sunapShareDocs.test.ts, src/revisitDocs.test.ts, src/googleLinkDocs.test.ts
-- TDD: required — design.md 3절 글 그대로의 SQL. RLS 시험은 `supabase/googleLink.rls.test.ts`처럼 앞 migration 모두(`name < FILE_NAME`)를 PGlite로 돌린 뒤 이 파일을 두 번 돌린다: 표·칸·기본값·RLS 켬·anon 권한 없음·`public`/`anon`/`authenticated` 실행 권한 없는 함수 둘, 원장·데스크 내 병원 읽기·넣기·upsert 고치기(두 표 onConflict), 데스크가 넣은 줄 hospital_id = 그 병원, 다른 병원·승인 대기·거절·병원 없음·anon 0줄·42501, 지우기 42501(두 표), 칸 제약 23514(칸 이름·금액 −1·100000000·1.5·`"1000"`·Block `"true"`·예약 `unknown`·`kabc`·비고 빈 글·101자·차트 빈 글·21자·제어 문자·fixed 배열·60,001바이트), 칸마다 null 됨, `updated_at` 넣을 때·upsert 고칠 때 새로·보내면 42501, `hospital_id` 보내면 42501, 90일 지우기(한국 오늘−91일 줄 지움·−90일 남음·다른 병원 남음·두 표 함께·`sunap_fixed`에 넣어도), 관리자 보는 중 두 표 0줄·넣기 거부·안 보는 중 그대로. 문서 시험은 `src/revisitDocs.test.ts` 틀로 design.md 11절 두 묶음·12절 한 묶음을 읽어 견준다(ADR-061 한 번·061 앞 번호는 작고 뒤는 큼·앞 ADR 글 그대로, `- 예외 (ADR-057)` 바로 다음 줄, `sunap_settings` 줄 바로 다음 두 줄). `src/revisitDocs.test.ts`·`src/googleLinkDocs.test.ts`는 예외 머리 목록 끝에 `'- 예외 (ADR-061)'`만 더한다(`src/b2b-merge.test.ts` ADR 차례 시험은 고치지 않고 그대로 지나야 한다). **실제 Supabase에 붙여 넣지 않는다**
+- TDD: required — design.md 3절 글 그대로의 SQL. RLS 시험은 `supabase/googleLink.rls.test.ts`처럼 앞 migration 모두(`name < FILE_NAME`)를 PGlite로 돌린 뒤 이 파일을 두 번 돌린다: 표·칸·기본값·RLS 켬·anon 권한 없음·`public`/`anon`/`authenticated` 실행 권한 없는 함수 둘, 원장·데스크 내 병원 읽기·넣기·upsert 고치기(두 표 onConflict), 데스크가 넣은 줄 hospital_id = 그 병원, 다른 병원·승인 대기·거절·병원 없음·anon 0줄·42501, 지우기 42501(두 표), 칸 제약 23514(칸 이름·금액 −1·100000000·1.5·`"1000"`·Block `"true"`·예약 `unknown`·`kabc`·비고 빈 글·101자·차트 빈 글·21자·제어 문자·fixed 배열·60,001바이트), 칸마다 null 됨, `updated_at` 넣을 때·upsert 고칠 때 새로·보내면 42501, `hospital_id` 보내면 42501, 90일 지우기(한국 오늘−91일 줄 지움·−90일 남음·다른 병원 남음·두 표 함께·`sunap_fixed`에 넣어도), 관리자 보는 중 두 표 0줄·넣기 거부·안 보는 중 그대로. 문서 시험은 `src/revisitDocs.test.ts` 틀로 design.md 11절 두 묶음·12절 한 묶음을 읽어 견준다(ADR-062 한 번·062 앞 번호는 작고 뒤는 큼·앞 ADR 글 그대로, `- 예외 (ADR-057)` 바로 다음 줄, `sunap_settings` 줄 바로 다음 두 줄). `src/revisitDocs.test.ts`·`src/googleLinkDocs.test.ts`는 예외 머리 목록 끝에 `'- 예외 (ADR-062)'`만 더한다(`src/b2b-merge.test.ts` ADR 차례 시험은 고치지 않고 그대로 지나야 한다). **실제 Supabase에 붙여 넣지 않는다**
 - 차례: Phase 1
 
 ## TASK-2: 모양 `types/sunap.ts` · 함께 보기 규칙 `lib/sunap/share.ts` · 울타리 증명 (환자 자료 구역)
