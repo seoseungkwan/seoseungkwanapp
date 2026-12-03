@@ -7,17 +7,16 @@ import { groupKey, rowKey } from '@/components/stats/treatmentView'
 import { errorCodeOf } from '@/components/stats/useStatsWorker'
 import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
-import { errorInfo } from '@/lib/errors'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
-import type { InjWeekAskFn, InjWeekPage, InjWeekSavedView } from '@/types/injWeek'
+import type { InjWeekAskFn, InjWeekPage, InjWeekSaved, InjWeekSavedView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
 import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
 
-// 주차별 주사치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판).
-// 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 주사 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장) → 종이 아래 글.
+// 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판 · 글자 '치료'는 treat-week REQ-1901, 시안 docs/mockups/treat-week 2판).
+// 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 치료 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장) → 종이 아래 글.
 // 숫자는 통계 Worker가 이미 불러온 비트 자료로 센다(ask = useStatsWorker.injWeek). Worker로는 달 글자와 묶음 열쇠만 가고, 직접 쓴 말은 어디에도 보내거나 두지 않는다.
 // 처음은 달 목록 없이 물어 Worker 기본 달을 받고 그 달을 고른 달로 둔다. 고른 달·묶음·[이 달만/최근 3달]·직접 쓴 말은 이 칸의 React 상태뿐이다.
 // 새로 불러오면(loads가 바뀜) 같은 달·묶음으로 다시 묻고, 묻는 동안은 앞 종이를 그대로 둔다(AC-8402.7). 실패하면 종이 자리에 오류 카드다.
@@ -25,12 +24,12 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } f
 // [인쇄]는 <html data-print-mode="inj-week">를 둔 채 window.print()를 부르고 afterprint에서 지운다. 아래 인쇄 규칙은 그 표시가 있을 때만 종이(data-print-inj)만
 // 이름 있는 쪽(@page inj-week, A4 가로)으로 종이마다 새 쪽에 낸다(AC-8404.1). 월간 보고서 인쇄 규칙은 그 표시가 있으면 비킨다(MonthlyReport, AC-8404.2).
 // 규칙 글자에는 HTML로 바뀌는 글자(<·>·&)를 쓰지 않는다
-// 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1): saved가 있으면 묻기 = savedAsk(읽은 저장본)이고 Worker 묻기·loads·loadedOn·groups는 쓰지 않는다.
-// 달은 저장된 달만, 주사 묶음은 고른 달 저장본의 묶음 이름 하나(누를 수 없음), 고르기 줄 끝 안내 한 줄은 저장 시각 글, 종이 머리는 '… 저장'이다.
-// 묶음 없음·기간 밖 상자와 [묶음 고치기]는 없다. 저장본이 없으면 고르기 줄 없이 상자, 읽기 실패면 고르기 줄 없이 오류 카드다
-// 관리자 보는 의원 '주사 묶음' 고르기(spec inj-group REQ-8304, design.md §3, 시안 docs/mockups/inj-group 시안 1): saved.who 'admin'이고 saved.pick이 있을 때만
-// 칸을 누를 수 있다(목록 = id 있고 처방 든 묶음, 값 = injGroupChoice). 바꾸면 잠시 잠그고 pick.choose(id) — 거짓이면 앞 값 + 실패 줄. 종이·달·인쇄는 저장본 그대로이고,
-// 값 묶음 열쇠가 고른 달 저장본 grp와 다르면(저장본이 없으면 고른 묶음이 있으면) 안내 한 줄 다음에 '다음 저장부터' 줄이다. 저장본이 없어도 칸 하나만 있는 고르기 줄을 그린다
+// 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1): saved가 있으면 묻기 = savedAsk(고른 묶음 열쇠의 저장본 줄만)이고 Worker 묻기·loads·loadedOn은 쓰지 않는다.
+// 달은 그 묶음이 저장된 달만, 고르기 줄 끝 안내 한 줄은 그 묶음 줄의 저장 시각 글, 종이 머리는 '… 저장'이다. 비트 묶음 없음·기간 밖 상자와 [묶음 고치기]는 없다
+// 저장본 아무 묶음 고르기(spec treat-week REQ-1907, design.md §6, 시안 docs/mockups/treat-week 2판): '치료 묶음' 칸 = 처방이 든 묶음(묶음 차례), 처음 값 =
+// injGroupChoice(목록, saved.chosen). 고르면 그 자리에서 그 묶음 줄만으로 다시 그리고 서버에는 아무것도 쓰지 않는다. 고른 달이 그 묶음에 없으면 그 묶음의 기본 달이다.
+// 그리는 차례: 읽기 실패 → 오류 카드 · 저장본 0 → 저장 없음 상자(관리자만 칸 하나 고르기 줄) · 처방 든 묶음 0 → 묶음 없음 칸 + 상자 ·
+// 고른 묶음 줄 0 → 칸 하나 + 아직 저장 안 된 묶음 상자 · 그 밖 → 고르기 줄 + 종이. 저장본 상태가 바뀌어도 고르기 칸은 같은 자리에 남는다(고르는 중 포커스 유지)
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -45,8 +44,8 @@ const PRINT_CSS = [
   '}',
 ].join(' ')
 
-const TITLE = '주차별 주사치료 현황'
-const LEAD = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. '
+const TITLE = '주차별 치료 현황'
+const LEAD = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. '
 const DESC = `${LEAD}비트로 불러온 기간 안의 달만 고를 수 있어요.`
 // 저장본 카드 글(inj-save AC-8205.2·8205.4·8205.6): 보는 중(관리자) · 그 병원
 type Who = InjWeekSavedView['who']
@@ -54,27 +53,28 @@ const SAVED_DESC: Readonly<Record<Who, string>> = {
   admin: `${LEAD}그 병원 비트 PC가 저장한 달만 고를 수 있어요.`,
   clinic: `${LEAD}비트 PC가 저장한 달만 고를 수 있어요.`,
 }
-const SAVED_GROUP = '저장할 때 쓴 묶음이에요'
-// 관리자 보는 의원 묶음 고르기(inj-group AC-8304.1~8304.3)
-const PICK_TITLE = '고르면 다음 저장부터 그 묶음으로 세어요'
-const pendingText = (name: string) => `다음 저장부터 '${name}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`
-const PICK_FAILED_CODE = 'E-INJ-GROUP-SAVE-FAILED'
-const PICK_FAILED = `${errorInfo(PICK_FAILED_CODE).what}. ${errorInfo(PICK_FAILED_CODE).fix}. 오류 번호 ${PICK_FAILED_CODE}`
-const EMPTY_TITLE = '아직 저장된 주사치료 현황이 없어요'
+const GROUP_LABEL = '치료 묶음'
+const EMPTY_TITLE = '아직 저장된 치료 현황이 없어요'
 const EMPTY_TEXT: Readonly<Record<Who, string>> = {
   admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
   clinic: '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
 }
 const savedNote = (who: Who, clock: string, months: string) =>
   who === 'admin' ? `그 병원 비트 PC에서 ${clock}에 저장한 숫자예요 · 저장된 달: ${months}` : `비트 PC에서 ${clock}에 저장한 숫자예요 · 이 PC에서 비트를 불러오면 새 숫자로 바뀌어요`
-// 저장본 묻기의 묶음 열쇠: savedAsk는 묶음을 보지 않는다
-const SAVED_KEY = 'saved'
+// 고른 묶음 열쇠의 저장본 줄이 없을 때(treat-week AC-1907.3)
+const UNSAVED_TITLE = (name: string) => `'${name}' 묶음은 아직 저장되지 않았어요`
+const UNSAVED_TEXT: Readonly<Record<Who, string>> = {
+  admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.',
+  clinic: '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.',
+}
 const NO_GROUPS = '묶음 없음'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_PLACEHOLDER = '예: 재진 상담 문구 다시 정하기'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
-const NO_GROUP_TEXT = "'주사'로 볼 처방 묶음이 있어야 주사율을 셀 수 있어요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 주사 묶음을 만들고 다시 불러오면 보여요."
+const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
+// 저장본은 있는데 처방이 든 묶음이 없을 때(treat-week AC-1907.5): [묶음 고치기] 없음
+const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
 const EDIT_GROUPS = '묶음 고치기'
 // 종이 아래 글(AC-8402.3): 달 수로 고른다(한 달 두 장)
 const CAPTIONS: Readonly<Record<number, string>> = {
@@ -92,9 +92,6 @@ const MONTH_BUTTON = `h-8 w-8 cursor-pointer text-st-ink-2 hover:bg-canvas aria-
 const MONTH_NAME = 'border-x border-line-strong px-3 leading-8 font-semibold text-st-ink'
 const SELECT = `h-8 min-w-32 cursor-pointer rounded-control border border-line-strong bg-surface px-1.5 text-small text-ink transition hover:border-muted disabled:cursor-default disabled:text-st-muted ${ds.focusRing}`
 const RANGE = 'text-caption text-st-muted'
-// 고르기 줄 끝 한 줄(시안 .pending): 줄 폭 전체
-const PENDING = 'basis-full text-caption text-accent-strong'
-const PICK_FAIL = 'basis-full text-caption text-negative'
 // 상자 둘(시안 .box): 테두리 + 옅은 바탕. 안에 상자가 없다
 const BOX = 'mt-4 rounded-control border border-line-strong bg-st-canvas px-5 py-4'
 const BOX_TITLE = 'text-st-15 leading-6 font-semibold text-st-ink'
@@ -128,8 +125,12 @@ function fitPapers(box: HTMLElement | null): void {
 const CAPTION = 'text-caption text-st-muted'
 
 type Span = 'one' | 'three'
-// 마지막 답에서 그리는 것. hidden = none·old-helper(칸 없음)
-type Shown = { kind: 'hidden' } | { kind: 'no-group' } | { kind: 'failed'; code: ErrorCode } | { kind: 'ready'; pages: InjWeekPage[]; groupName: string }
+// 마지막 답에서 그리는 것. hidden = none·old-helper(칸 없음). rows = 그 답을 낸 저장본 줄(그 묶음만, 비트 불러옴은 null)
+type Shown =
+  | { kind: 'hidden' }
+  | { kind: 'no-group' }
+  | { kind: 'failed'; code: ErrorCode }
+  | { kind: 'ready'; pages: InjWeekPage[]; groupName: string; rows: readonly InjWeekSaved[] | null }
 
 const monthName = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -152,7 +153,7 @@ type Props = {
   hospitalName: string
   groups: readonly StatsRxGroup[] // 처방별 추세 묶음
   onEditGroups(): void // [묶음 고치기]: 처방 탭 '묶음별 추세'의 묶음 고치기로
-  saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205)
+  saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205 · treat-week REQ-1907)
 }
 
 export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved }: Props) {
@@ -163,116 +164,94 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [note, setNote] = useState('')
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
-  // 묶음 고르기(AC-8304.2): 고르는 중인 묶음 id · 마지막 고르기 실패
-  const [choosing, setChoosing] = useState<string | null>(null)
-  const [pickFailed, setPickFailed] = useState(false)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
   const answered = useRef<string | null>(null)
   const papersBox = useRef<HTMLDivElement>(null)
 
   const state = saved?.state
   const rows = state?.kind === 'ready' ? state.rows : null
-  // 저장본 묻기는 읽은 줄이 바뀔 때만 새로 만든다
-  const fromSaved = useMemo(() => (rows === null ? null : savedAsk(rows)), [rows])
-  const asking = fromSaved ?? ask
-  const version = rows === null ? String(loads) : rows.map((row) => `${row.month}@${row.savedAt}`).join(',')
 
-  // 처음 고른 묶음(AC-8402.2) = defaultInjGroup(처방이 든 묶음 가운데 이름에 '주사'가 든 첫 묶음, 없으면 첫 묶음)
+  // 묶음 목록 = 처방이 든 묶음(묶음 차례). 처음 묶음: 비트 불러옴은 defaultInjGroup(AC-8402.2 — 이름에 '주사'가 든 첫 묶음, 없으면 첫 묶음),
+  // 저장본은 injGroupChoice(목록, saved.chosen)(treat-week AC-1907.1 — 관리자가 전에 고른 묶음, 없으면 같은 기본 규칙)
   const choices = groups.filter((group) => group.codes.length > 0)
   const preset = defaultInjGroup(choices)
-  const fallback = preset === null ? undefined : choices.find((group) => group.name === preset.name && groupKey(group.codes, group) === preset.key)
+  const fallback =
+    saved !== undefined
+      ? (injGroupChoice(choices, saved.chosen ?? null) ?? undefined)
+      : preset === null
+        ? undefined
+        : choices.find((group) => group.name === preset.name && groupKey(group.codes, group) === preset.key)
   const chosen = choices.find((group) => rowKey(group) === picked) ?? fallback
-  // 저장본 모드는 묶음을 보지 않는다(열쇠는 상수). 읽기 실패·저장본 없음이면 묻지 않는다
-  const key = saved !== undefined ? (rows !== null && rows.length > 0 ? SAVED_KEY : null) : chosen === undefined ? null : groupKey(chosen.codes, chosen)
+  const key = chosen === undefined ? null : groupKey(chosen.codes, chosen)
   const groupName = chosen?.name ?? ''
+  // 저장본은 고른 묶음 열쇠의 줄만 본다 — 같은 달에 다른 묶음 줄이 있다(AC-1907.2). 묻기는 그 줄이 바뀔 때만 새로 만든다
+  const groupRows = useMemo(() => (rows === null ? null : rows.filter((row) => row.grp === key)), [rows, key])
+  const fromSaved = useMemo(() => (groupRows === null ? null : savedAsk(groupRows)), [groupRows])
+  const asking = fromSaved ?? ask
+  const version = groupRows === null ? String(loads) : groupRows.map((row) => `${row.month}@${row.savedAt}`).join(',')
+  // 묻는 열쇠: 저장본은 고른 묶음 줄이 있을 때만 묻는다(읽기 실패·저장본 없음·처방 든 묶음 없음·아직 저장 안 된 묶음이면 묻지 않음)
+  const askKey = saved === undefined || (groupRows !== null && groupRows.length > 0) ? key : null
   const months = month === null ? [] : askedMonths(month, span, info?.available ?? null)
   const monthsKey = months.join(',')
 
   useEffect(() => {
-    if (key === null) return
+    if (askKey === null) return
     const asked = monthsKey === '' ? [] : monthsKey.split(',')
-    if (answered.current === requestKey(version, key, asked)) return
+    if (answered.current === requestKey(version, askKey, asked)) return
     let current = true
-    asking({ months: asked, group: key }).then(
+    asking({ months: asked, group: askKey }).then(
       (view) => {
         if (!current) return
         if (view.kind !== 'ready') {
-          answered.current = requestKey(version, key, asked)
+          answered.current = requestKey(version, askKey, asked)
           setShown(view.kind === 'no-group' ? { kind: 'no-group' } : { kind: 'hidden' })
           return
         }
         // 달 목록 없이 물었으면 Worker 기본 달(받은 장의 달, available이 비면 불러온 범위 첫 날의 달)을 고른 달로 둔다
         const first = view.pages[0]?.month.month ?? monthOf(view.range.from)
-        answered.current = requestKey(version, key, asked.length > 0 ? asked : [first])
+        answered.current = requestKey(version, askKey, asked.length > 0 ? asked : [first])
         if (asked.length === 0) setMonth((m) => m ?? first)
         setInfo({ range: view.range, available: view.available })
-        setShown({ kind: 'ready', pages: view.pages, groupName })
+        setShown({ kind: 'ready', pages: view.pages, groupName, rows: groupRows })
       },
       (error: unknown) => {
         if (!current) return
-        answered.current = requestKey(version, key, asked)
+        answered.current = requestKey(version, askKey, asked)
         setShown({ kind: 'failed', code: errorCodeOf(error) })
       },
     )
     return () => {
       current = false
     }
-  }, [asking, version, key, monthsKey, groupName])
+  }, [asking, version, askKey, monthsKey, groupName, groupRows])
 
-  const desc = saved === undefined ? DESC : SAVED_DESC[saved.who]
-  // 고른 달 저장본(안내 한 줄·묶음 이름·다음 저장 줄)
-  const pickedRow = rows?.find((row) => row.month === month) ?? null
-  // 관리자 보는 의원 묶음 고르기(AC-8304.1): 목록 = id 있고 처방 든 묶음, 값 = 보이는 고른 묶음(고르는 중이면 방금 고른 id)의 저장 묶음
-  const pick = saved?.who === 'admin' ? saved.pick : undefined
-  const pickChoices = (pick?.groups ?? []).filter((group): group is StatsRxGroup & { id: string } => group.id !== null && group.codes.length > 0)
-  const shownChosen = choosing ?? pick?.chosen ?? null
-  const pickValue = injGroupChoice(pickChoices, shownChosen)
-  // 다음 저장 줄(AC-8304.3·8304.4): 저장본이 있으면 값 묶음 열쇠 ≠ 고른 달 grp, 없으면 고른 묶음이 있을 때
-  const pendingName =
-    pick === undefined || pickValue === null
-      ? null
-      : rows !== null && rows.length > 0
-        ? pickedRow !== null && groupKey(pickValue.codes, pickValue) !== pickedRow.grp
-          ? pickValue.name
-          : null
-        : shownChosen !== null
-          ? pickValue.name
-          : null
-  const choose = (id: string) => {
-    if (pick === undefined || choosing !== null) return
-    setChoosing(id)
-    setPickFailed(false)
-    void pick
-      .choose(id)
-      .catch(() => false)
-      .then((ok) => {
-        setChoosing(null)
-        setPickFailed(!ok)
-      })
+  // 묶음 고르기: 저장본은 고른 달이 새 묶음 줄에 없으면 달을 비워 그 묶음의 기본 달을 묻는다(AC-1907.2). 비트 불러옴은 달 그대로
+  const pickGroup = (id: string) => {
+    setPicked(id)
+    if (rows === null || month === null) return
+    const next = choices.find((group) => rowKey(group) === id)
+    const nextKey = next === undefined ? null : groupKey(next.codes, next)
+    if (!rows.some((row) => row.grp === nextKey && row.month === month)) setMonth(null)
   }
-  const pickSelect =
-    pickValue === null ? (
-      <select disabled className={SELECT}>
-        <option>{NO_GROUPS}</option>
-      </select>
-    ) : (
-      <select value={pickValue.id ?? ''} title={PICK_TITLE} disabled={choosing !== null} onChange={(e) => choose(e.target.value)} className={SELECT}>
-        {pickChoices.map((group) => (
-          <option key={group.id} value={group.id}>
-            {group.name}
-          </option>
-        ))}
-      </select>
-    )
-  const pickLines = (
-    <>
-      {pendingName !== null && <span className={PENDING}>{pendingText(pendingName)}</span>}
-      {pick !== undefined && pickFailed && (
-        <span role="status" className={PICK_FAIL}>
-          {PICK_FAILED}
-        </span>
+  const desc = saved === undefined ? DESC : SAVED_DESC[saved.who]
+  // 치료 묶음 칸: 처방이 든 묶음이 없으면 누를 수 없는 '묶음 없음' 하나
+  const groupField = (
+    <label className={TOOL}>
+      {GROUP_LABEL}
+      {chosen === undefined ? (
+        <select disabled className={SELECT}>
+          <option>{NO_GROUPS}</option>
+        </select>
+      ) : (
+        <select value={rowKey(chosen)} onChange={(e) => pickGroup(e.target.value)} className={SELECT}>
+          {choices.map((group) => (
+            <option key={rowKey(group)} value={rowKey(group)}>
+              {group.name}
+            </option>
+          ))}
+        </select>
       )}
-    </>
+    </label>
   )
 
   // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드
@@ -286,20 +265,12 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
       </Section>
     )
   }
-  // 저장본 없음(AC-8205.6): 고르기 줄 없이 상자. 관리자 묶음 고르기가 있으면 '주사 묶음' 칸 하나뿐인 고르기 줄 + 상자(AC-8304.4)
+  // 저장본 없음(AC-8205.6 · treat-week AC-1907.4): 상자. 관리자는 그 위에 '치료 묶음' 칸 하나뿐인 고르기 줄, 그 병원은 고르기 줄 없음
   if (saved !== undefined && rows !== null && rows.length === 0) {
     return (
       <Section title={TITLE}>
         <p className="mt-1 text-small text-st-muted">{desc}</p>
-        {pick !== undefined && (
-          <div className={TOOLS}>
-            <label className={TOOL}>
-              주사 묶음
-              {pickSelect}
-            </label>
-            {pickLines}
-          </div>
-        )}
+        {saved.who === 'admin' && <div className={TOOLS}>{groupField}</div>}
         <div className={BOX}>
           <h4 className={BOX_TITLE}>{EMPTY_TITLE}</h4>
           <p className={BOX_TEXT}>{EMPTY_TEXT[saved.who]}</p>
@@ -308,23 +279,29 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     )
   }
 
-  // 첫 답을 기다리는 동안과 none·old-helper는 칸이 없다(묶음이 없으면 묻지 않고 상자)
-  if (key !== null && (shown === null || shown.kind === 'hidden')) return null
+  // 비트 불러옴: 첫 답을 기다리는 동안과 none·old-helper는 칸이 없다(묶음이 없으면 묻지 않고 상자).
+  // 저장본은 답을 기다리는 동안에도 고르기 줄을 그린다(묶음을 바꿔도 칸이 그대로 남게)
+  if (askKey !== null && (shown?.kind === 'hidden' || (shown === null && saved === undefined))) return null
 
-  // 저장본 모드에는 묶음 없음·기간 밖 상자가 없다(AC-8205.3)
+  // 저장본 상자(treat-week AC-1907.5 · 1907.3): 처방이 든 묶음이 없음 · 고른 묶음 줄이 없음. 이때 고르기 줄은 '치료 묶음' 칸 하나다
+  const savedBox = groupRows === null ? null : chosen === undefined ? 'no-group' : groupRows.length === 0 ? 'unsaved' : null
+  const full = savedBox === null
+  // 저장본 모드에는 비트 묶음 없음·기간 밖 상자가 없다(AC-8205.3)
   const noGroup = saved === undefined && (key === null || shown?.kind === 'no-group')
-  const failed = !noGroup && shown?.kind === 'failed' ? shown.code : null
+  const failed = full && !noGroup && shown?.kind === 'failed' ? shown.code : null
   const outside = saved === undefined && !noGroup && failed === null && month !== null && info !== null && !info.available.includes(month)
-  const pages = !noGroup && failed === null && !outside && shown?.kind === 'ready' ? shown.pages : []
+  const pages = full && !noGroup && failed === null && !outside && shown?.kind === 'ready' ? shown.pages : []
   const printable = pages.length > 0
   const prev = month === null || info === null ? null : ([...info.available].reverse().find((m) => m < month) ?? null)
   const next = month === null || info === null ? null : (info.available.find((m) => m > month) ?? null)
   const ctx: InjPaperContext = { hospitalName, groupName: shown?.kind === 'ready' ? shown.groupName : groupName, loadedOn, note }
-  // 장마다 그 달 저장본의 묶음 이름·저장 시각(AC-8205.5)
+  // 장마다 그 장을 답한 저장본 줄(그 묶음 · 그 달)의 묶음 이름·저장 시각(AC-8205.5 · AC-1907.2)
   const ctxOf = (page: InjWeekPage): InjPaperContext => {
-    const row = rows?.find((r) => r.month === page.month.month)
+    const row = shown?.kind === 'ready' ? shown.rows?.find((r) => r.month === page.month.month) : undefined
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
   }
+  // 고른 달 저장본(안내 한 줄): 고른 묶음 줄에서만 찾는다
+  const pickedRow = groupRows?.find((row) => row.month === month) ?? null
 
   const print = () => {
     if (!printable) return
@@ -340,7 +317,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
       <style>{PRINT_CSS}</style>
       <p className="mt-1 text-small text-st-muted">{desc}</p>
       <div className={TOOLS}>
-        {month !== null && (
+        {full && month !== null && (
           <span className={TOOL}>
             <span id={ids.month}>달</span>
             <span role="group" aria-labelledby={ids.month} className={MONTH}>
@@ -354,61 +331,53 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             </span>
           </span>
         )}
-        <label className={TOOL}>
-          주사 묶음
-          {pick !== undefined ? (
-            pickSelect
-          ) : saved !== undefined ? (
-            <select disabled title={SAVED_GROUP} className={SELECT}>
-              <option>{pickedRow?.group ?? ''}</option>
-            </select>
-          ) : chosen === undefined ? (
-            <select disabled className={SELECT}>
-              <option>{NO_GROUPS}</option>
-            </select>
-          ) : (
-            <select value={rowKey(chosen)} onChange={(e) => setPicked(e.target.value)} className={SELECT}>
-              {choices.map((group) => (
-                <option key={rowKey(group)} value={rowKey(group)}>
-                  {group.name}
-                </option>
+        {groupField}
+        {full && (
+          <span className={TOOL}>
+            <span id={ids.span}>인쇄할 달</span>
+            <span role="group" aria-labelledby={ids.span} className={ds.segment.group}>
+              {(
+                [
+                  ['one', '이 달만'],
+                  ['three', '최근 3달'],
+                ] as const
+              ).map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={span === value}
+                  onClick={() => {
+                    setSpan(value)
+                  }}
+                  className={`${ds.segment.button} ${span === value ? ds.segment.on : ds.segment.off}`}
+                >
+                  {name}
+                </button>
               ))}
-            </select>
-          )}
-        </label>
-        <span className={TOOL}>
-          <span id={ids.span}>인쇄할 달</span>
-          <span role="group" aria-labelledby={ids.span} className={ds.segment.group}>
-            {(
-              [
-                ['one', '이 달만'],
-                ['three', '최근 3달'],
-              ] as const
-            ).map(([value, name]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={span === value}
-                onClick={() => {
-                  setSpan(value)
-                }}
-                className={`${ds.segment.button} ${span === value ? ds.segment.on : ds.segment.off}`}
-              >
-                {name}
-              </button>
-            ))}
+            </span>
           </span>
-        </span>
-        <button type="button" aria-disabled={!printable || undefined} onClick={print} className={ds.button.primarySmall}>
-          인쇄
-        </button>
+        )}
+        {full && (
+          <button type="button" aria-disabled={!printable || undefined} onClick={print} className={ds.button.primarySmall}>
+            인쇄
+          </button>
+        )}
         {saved !== undefined
-          ? rows !== null &&
-            pickedRow !== null && <span className={RANGE}>{savedNote(saved.who, savedClock(pickedRow.savedAt), savedMonths(rows.map((row) => row.month)))}</span>
+          ? groupRows !== null &&
+            pickedRow !== null && <span className={RANGE}>{savedNote(saved.who, savedClock(pickedRow.savedAt), savedMonths(groupRows.map((row) => row.month)))}</span>
           : info !== null && <span className={RANGE}>{`고를 수 있는 달: 비트로 불러온 기간(${dotted(info.range.from)} ~ ${dotted(info.range.to)}) 안`}</span>}
-        {pickLines}
       </div>
-      {noGroup ? (
+      {savedBox === 'no-group' ? (
+        <div className={BOX}>
+          <h4 className={BOX_TITLE}>{NO_GROUP_TITLE}</h4>
+          <p className={BOX_TEXT}>{SAVED_NO_GROUP_TEXT}</p>
+        </div>
+      ) : savedBox === 'unsaved' && saved !== undefined ? (
+        <div className={BOX}>
+          <h4 className={BOX_TITLE}>{UNSAVED_TITLE(groupName)}</h4>
+          <p className={BOX_TEXT}>{UNSAVED_TEXT[saved.who]}</p>
+        </div>
+      ) : noGroup ? (
         <div className={BOX}>
           <h4 className={BOX_TITLE}>{NO_GROUP_TITLE}</h4>
           <p className={BOX_TEXT}>{NO_GROUP_TEXT}</p>
