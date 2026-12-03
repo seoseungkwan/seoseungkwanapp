@@ -6,13 +6,17 @@ import { SAME_AS_BEFORE, type MonthlyReportData, type ReportBar, type ReportBloc
 // 아래 인쇄 규칙(서식 화면의 @page처럼 이 부품이 붙어 있을 때만)이 종이·그 안·종이를 품은 바깥 틀 밖을 모두 가리고(다른 칸·단추·앱 틀)
 // 바깥 틀의 여백·테두리·바탕을 없앤다. 규칙 글자에는 HTML로 바뀌는 글자(<·>·&)를 쓰지 않는다.
 // 인쇄 쪽 폭(A4 − 여백 ≈ 700px)은 휴대폰 경계(768px)보다 좁아 max-md:가 인쇄에도 걸리므로 종이 안은 화면 폭 접두사를 쓰지 않는다
+// 같은 탭의 주차별 주사치료 현황 인쇄 때는 비킨다(inj-week AC-8404.2): 그 [인쇄]가 <html data-print-mode="inj-week">를 두는 동안
+// 아래 감추기·바깥 틀·종이 규칙 셋은 걸리지 않고(월간 보고서 종이도 그쪽 규칙으로 숨음), 쪽 크기는 그쪽 이름 있는 쪽(@page inj-week, A4 가로)이 정한다.
+// @page에는 선택자를 붙일 수 없어 기본 쪽(A4 세로)은 그대로 둔다. 표시가 없으면 지금처럼 월간 보고서만 A4 세로로 나온다
+const SKIP_INJ_WEEK = 'html:not([data-print-mode="inj-week"])'
 
 const PRINT_CSS = [
   '@media print {',
   '@page { size: A4 portrait; margin: 12mm; }',
-  'body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }',
-  'body:has([data-print-report]) :has([data-print-report]) { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; gap: 0; max-width: none; min-height: 0; }',
-  '[data-print-report] { margin: 0; padding: 0; border: 0; max-width: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
+  `${SKIP_INJ_WEEK} body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }`,
+  `${SKIP_INJ_WEEK} body:has([data-print-report]) :has([data-print-report]) { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; gap: 0; max-width: none; min-height: 0; }`,
+  `${SKIP_INJ_WEEK} [data-print-report] { margin: 0; padding: 0; border: 0; max-width: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }`,
   '}',
 ].join(' ')
 
