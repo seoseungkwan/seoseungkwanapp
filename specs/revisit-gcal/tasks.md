@@ -47,5 +47,13 @@
 - TDD: required — tools: 여섯 도구 차례·gcal 아이콘 cal·`?tool=gcal`. PatientsEntry: 리비짓 켜짐 → 도구 줄 여섯(예약 문자 명단 뒤), 꺼짐·읽는 중·못 읽음 → 다섯, `?tool=gcal` + 꺼짐 → F/U가 aria-current·F/U 몸통, 켜짐 → gcal, revisit_settings 읽기 한 번(도구를 오가도), 연결 확인 중 머리 gcal. PatientsScreen: `revisitSettings` prop(시험 harness가 훅으로 넘김 — 지금 한 번 읽기 시험 그대로), gcal 처음 열기 전에는 받기·읽기·gcal-list 없음, F/U 읽는 중 → gcal 머리 + F/U 읽는 중 줄, F/U 오류 → gcal 머리 오류 카드, 다 읽으면 GcalTool 자리·다른 도구로 갔다 와도 넣을 날짜·고친 값 남음, 받기·고치기·받기·표시 동안 Supabase 쓰기 없음·브라우저 저장소 빔. GcalTool(useGcalDay 흉내): 머리 오른쪽 글 셋(받음·실패 마지막 때·잇지 않음)·[다시 받기] busy, 받기 실패 줄 글·번호, 장기 미방문 settled 전에는 gcal-list 없음·settled(ready·failed·old-helper) 뒤 한 번, 그 뒤 장기 미방문 다시 읽기는 기다리지 않음, day 바꿈 → 새 ask, 마지막 ask 답만, 예약 읽기 실패·Worker 거절 → 실패 상자 → [다시 불러오기] = retry. useBitList: 도구 gcal → 장기 미방문 한 번 읽기(contact.targets lapsed)·그 뒤 장기 미방문 도구를 열어도 다시 읽지 않음·도우미 낮으면 old-helper·예약 명단은 읽지 않음
 - 차례: Phase 3
 
+## TASK-6: 2판 — 장기 미방문을 기다리지 않기 · 번호 찾는 중 줄
+- REQ: REQ-9004, REQ-9005
+- AC: AC-9004.5, AC-9005.9, AC-9005.10
+- Files: src/components/patients/GcalTool.tsx, src/components/patients/GcalTool.test.tsx, src/components/patients/PatientsScreen.tsx, src/components/patients/PatientsScreen.test.tsx
+- Tests: src/components/patients/GcalTool.test.tsx, src/components/patients/PatientsScreen.test.tsx
+- TDD: required — 장기 미방문이 안 끝나도 예약 줄을 읽으면 gcal-list를 보냄·표가 나옴, 장기 미방문 안 끝남이면 머리 아래 번호 찾는 중 줄(role=status, 받기 실패 줄 뒤), 끝나면(다 읽음·실패·도우미 낮음) 없음, 같은 ask 다시 받은 답으로 번호가 채워지고 고친 칸은 그대로, 이 줄이 있어도 받기 단추는 막히지 않음, 읽는 중·실패 몸통일 때는 줄 없음
+- 차례: Phase 5(운영에서 나온 고침, 2026-12-03)
+
 ## Phase 4: 전체 검사·검토 한 번 (코드 작업 아님)
 - `npx tsc --noEmit -p .` · `npm run lint` · `npm run build` · `npx vitest run --no-file-parallelism`(기준 커밋 f02e3449와 견줌) · 독립 검토 한 번 · 하네스로 PC 너비 화면 사진(합성 자료: 구글 예약 명단 줄 있음·번호 못 찾음·F/U에도 있음·읽는 중, F/U 칸 930710-1) · 합성 자료로 만든 `리비짓_예약_{날짜}.xlsx`를 엑셀 모양으로 확인(주민등록번호 칸 930710-1, 합친 줄 `도수, 충격파`)
