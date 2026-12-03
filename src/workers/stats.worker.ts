@@ -24,5 +24,7 @@ scope.onmessage = (event) => {
     host.split(message)
   } else if (message.type === 'sections') {
     host.sections(message)
+  } else if (message.type === 'inj-week') {
+    host.injWeek(message)
   }
 }

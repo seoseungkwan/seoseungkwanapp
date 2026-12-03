@@ -10,6 +10,7 @@ import { createStatsWorker } from '@/workers/statsClient'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
+import type { InjWeekView } from '@/types/injWeek'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { BitSectionsView, RxSplitView, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
@@ -890,5 +891,59 @@ describe('AC-8018.4 load의 sunap', () => {
     const { message, streamId } = await loadMessage(over)
     expect(message).toEqual({ ...NOW, streamId })
     expect('sunap' in message!).toBe(false)
+  })
+})
+
+// 주차별 주사치료 현황(inj-week AC-8401.1): [보고] 탭 카드가 달 목록·묶음 열쇠로 묻는다. 답은 원장님 이름·달·숫자뿐이다. 묶음 열쇠·이름은 지어낸 값이다
+describe('AC-8401.1 주차별 주사치료 현황 묻기', () => {
+  const ASKED = { months: ['2026-09', '2026-10'], group: 't00000000000000e1' }
+
+  it('AC-8401.1 injWeek는 달 목록·묶음 열쇠만 Worker로 보내고 받은 보기를 돌려준다', async () => {
+    const { fake, view } = drawReady()
+    let answer: InjWeekView | null = null
+    const extra = { ...ASKED, name: '가짜 주사 묶음', codes: ['MM042'] }
+    act(() => {
+      void view.result.current.injWeek(extra).then((result) => (answer = result))
+    })
+    const message = fake.sent.at(-1)
+    expect(message).toMatchObject({ type: 'inj-week', ...ASKED })
+    expect(Object.keys(message!).sort()).toEqual(['group', 'months', 'streamId', 'type'])
+    expect(JSON.stringify(message)).not.toContain('가짜')
+    fake.reply({ type: 'inj-week-result', streamId: (message as { streamId: string }).streamId, view: { kind: 'no-group' } })
+    await waitFor(() => expect(answer).toEqual({ kind: 'no-group' }))
+  })
+
+  it('AC-8401.1 불러오기·세 칸·주차별이 통로 포트를 받은 그 Worker 하나를 쓴다', async () => {
+    const { fake, view } = drawReady()
+    act(() => {
+      void view.result.current.sections(RANGE).catch(() => undefined)
+      void view.result.current.injWeek(ASKED).catch(() => undefined)
+    })
+    expect(fake.sent.map((message) => message.type)).toEqual(['bridge-port', 'sections', 'inj-week'])
+    expect(createStatsWorker).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-8401.8 Worker를 못 만들어도 주차별 묻기가 오류 번호로 끝난다', async () => {
+    const chrome = fakeChrome()
+    vi.mocked(createStatsWorker).mockImplementation(() => {
+      throw new Error('가짜 내용')
+    })
+    const view = renderHook(() => useStatsWorker())
+    const port = chrome.port()
+    act(() => port.reply({ v: 1, id: port.last().id, type: 'result', data: HELLO }))
+    await waitFor(() => expect(view.result.current.state).toBe('ready'))
+    const failure: unknown = await view.result.current.injWeek(ASKED).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(errorCodeOf(failure)).toBe('E-ANALYZE-FAILED')
+    view.unmount()
+  })
+
+  it('AC-8401.1 injWeek는 다시 그려도 같은 함수다(화면 effect가 달·묶음이 바뀔 때만 다시 묻게)', () => {
+    const { view } = drawReady()
+    const first = view.result.current.injWeek
+    view.rerender()
+    expect(view.result.current.injWeek).toBe(first)
   })
 })

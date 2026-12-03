@@ -1,6 +1,6 @@
 import { aggregate } from '@/lib/analytics/aggregate'
 import { buildSummary } from '@/lib/analytics/compare'
-import { addDays, compareYmd, isYmd } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, isYmd, monthRange } from '@/lib/analytics/dates'
 import {
   ANY_CODE,
   formatRxVisitSplit,
@@ -13,6 +13,7 @@ import {
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
+import { injWeekMonth, injWeekMonths } from '@/lib/analytics/injWeek'
 import { patientMix } from '@/lib/analytics/patientMix'
 import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patientValue'
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
@@ -27,6 +28,7 @@ import type { PatientDay, RxGroupDef } from '@/types/analysis'
 import type { AnalysisResult } from '@/types/analyze'
 import type { ConsumptionRow } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
+import type { InjWeekPage, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -342,6 +344,39 @@ export function sectionsJob(
   }
 }
 
+// 주차별 주사치료 현황(inj-week AC-8401.1·AC-8401.6~8401.8). 메모리가 없으면 none, v2 답(extra 없음)이면 old-helper, 고른 묶음 열쇠가 불러온 묶음에 없으면 no-group.
+// 아니면 고를 수 있는 달(1일이 불러온 범위 안인 달)·불러온 범위와 함께, 묻은 달(비면 기본 달 하나, 기본 달도 없으면 없음) 가운데 고를 수 있는 달마다 한 장을 싣는다.
+// 장 = 그 달(메모리의 진료 줄·접수 줄·접수 날·원장님·진료비 날 줄·고른 묶음으로 센 injWeekMonth) + 앞 달(불러온 범위 안에 다 들 때만, 아니면 null).
+// 결과에는 원장님 이름·달·날짜 칸·숫자만 있다(AC-8401.5)
+export function injWeekJob(bit: BitMemory | null, request: { months: readonly string[]; group: string }): InjWeekView {
+  if (bit === null) return { kind: 'none' }
+  const { extra, range } = bit
+  if (extra === null) return { kind: 'old-helper' }
+  const group = bit.groups.find((def) => def.id === request.group)
+  if (group === undefined) return { kind: 'no-group' }
+
+  const countMonth = (month: string) =>
+    injWeekMonth({
+      range,
+      month,
+      rows: bit.consumption,
+      visits: extra.visits,
+      days: bit.patientDays,
+      doctors: extra.doctors,
+      doctorDays: extra.doctorDays,
+      group,
+    })
+  const { available, fallback } = injWeekMonths(range)
+  const asked = request.months.length > 0 ? request.months : fallback === null ? [] : [fallback]
+  const pages: InjWeekPage[] = asked
+    .filter((month) => available.includes(month))
+    .map((month) => {
+      const before = addMonths(month, -1)
+      return { month: countMonth(month), previous: isInside(range, monthRange(before)) ? countMonth(before) : null }
+    })
+  return { kind: 'ready', range: { from: range.from, to: range.to }, available, pages }
+}
+
 // 화면에는 원장님 이름과 수만 보낸다: 진료의 코드는 비운다(stats-bit-sections AC-2702.4, 화면 표는 이름만 쓴다).
 // 이름이 없는 진료의는 label이 이미 코드다(AC-2705.3과 같음)
 function withoutCodes(table: DoctorBreakdown | null): DoctorBreakdown | null {
@@ -368,6 +403,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
   load(request: StatsLoadRequest): Promise<void>
   split(request: StatsSplitRequest): void
   sections(request: StatsSectionsRequest): void
+  injWeek(request: StatsInjWeekRequest): void
   memory(): StatsMemory | null
 } {
   const assembler = createAssembler()
@@ -436,6 +472,18 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
       let reply: StatsWorkerMessage
       try {
         reply = { type: 'sections-result', streamId: request.streamId, view: sectionsJob(bit, request) }
+      } catch {
+        // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
+        reply = { type: 'failed', streamId: request.streamId, code: 'E-ANALYZE-FAILED' }
+      }
+      send(reply)
+    },
+
+    // 주차별 주사치료 현황(inj-week AC-8401.1·AC-8401.8). 메모리를 바꾸지 않는다
+    injWeek(request) {
+      let reply: StatsWorkerMessage
+      try {
+        reply = { type: 'inj-week-result', streamId: request.streamId, view: injWeekJob(bit, request) }
       } catch {
         // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
         reply = { type: 'failed', streamId: request.streamId, code: 'E-ANALYZE-FAILED' }
