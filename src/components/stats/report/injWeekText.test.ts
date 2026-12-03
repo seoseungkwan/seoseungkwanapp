@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import { INJ_BADGE, INJ_KPI_LEAD, INJ_THIN, injPaper, lineText, type InjRow, type InjTd } from './injWeekText'
+import { INJ_BADGE, INJ_KPI_LEAD, INJ_THIN, injPaper, lineText, savedClock, savedMonths, savedStamp, type InjRow, type InjTd } from './injWeekText'
 
 // 주차별 주사치료 현황 종이 글자 (spec inj-week REQ-8403 AC-8403.1~AC-8403.8 · REQ-8405 AC-8405.1~AC-8405.4, design.md §5). 이름·숫자는 모두 시험 안에서 지은 가짜다.
 // 2026년 11월: 1일이 일요일 → 주차 11/1~7 · 8~14 · 15~21 · 22~28 · 29~30
@@ -556,5 +556,53 @@ describe('injPaper — 2장 원장님 비교(compare)', () => {
     const none = injPaper(page(NOV, OCT, { fees: [] }), CTX).compare.fee
     expect(none.rows).toEqual([])
     expect(none.empty).toBe('이달 셀 날이 없어요.')
+  })
+})
+
+// ── 저장본(spec inj-save REQ-8205, design.md §4): 저장 시각 글 · 저장된 달 범위 · 종이 머리 '… 저장' ──
+describe('저장본 글 — savedStamp · savedClock · savedMonths', () => {
+  it('AC-8205.5: savedStamp는 updated_at(ISO)을 한국 시각 YYYY-MM-DD HH:mm으로 쓴다(시는 00~23 두 자리)', () => {
+    expect(savedStamp('2026-11-14T22:52:07.123456+00:00')).toBe('2026-11-15 07:52')
+    expect(savedStamp('2026-11-30T15:05:59Z')).toBe('2026-12-01 00:05')
+    expect(savedStamp('2026-09-02T09:03:00+09:00')).toBe('2026-09-02 09:03')
+    expect(savedStamp('2026-12-31T14:59:00Z')).toBe('2026-12-31 23:59')
+  })
+
+  it('AC-8205.4: savedClock은 한국 시각 M월 D일 HH:mm이다(달·날은 앞 0 없음, 시·분은 두 자리)', () => {
+    expect(savedClock('2026-11-14T22:52:07.123456+00:00')).toBe('11월 15일 07:52')
+    expect(savedClock('2026-11-14T15:30:00Z')).toBe('11월 15일 00:30')
+    expect(savedClock('2026-09-02T09:03:00+09:00')).toBe('9월 2일 09:03')
+    expect(savedClock('2026-12-31T14:59:00Z')).toBe('12월 31일 23:59')
+  })
+
+  it('AC-8205.4: savedMonths는 저장된 첫 달 ~ 마지막 달 — 같은 해면 2026년 9월 ~ 11월, 해가 다르면 양쪽 해, 한 달이면 하나', () => {
+    expect(savedMonths(['2026-09', '2026-10', '2026-11'])).toBe('2026년 9월 ~ 11월')
+    expect(savedMonths(['2026-09', '2026-11'])).toBe('2026년 9월 ~ 11월')
+    expect(savedMonths(['2025-12', '2026-01', '2026-02'])).toBe('2025년 12월 ~ 2026년 2월')
+    expect(savedMonths(['2026-09'])).toBe('2026년 9월')
+  })
+})
+
+describe('injPaper — 저장본 종이 머리', () => {
+  it("AC-8205.5: savedAt을 주면 두 장 모두 머리 오른쪽 둘째 줄이 '{YYYY-MM-DD HH:mm} 저장'이고 나머지 머리는 그대로다", () => {
+    const view = injPaper(PAGE, { ...CTX, loadedOn: '', savedAt: '2026-11-15 07:52' })
+    expect(view.band).toEqual({
+      title: '2026년 11월 주차별 주사치료 현황',
+      chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명 통합', '주사 묶음: 주사'],
+      right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-11-15 07:52 저장'],
+    })
+    expect(view.compare.band.right).toEqual(['통계 보고서 · 비트 숫자로 저절로 계산', '2026-11-15 07:52 저장'])
+  })
+
+  it("AC-8205.5: 덜 저장한 달도 꼬리표 '(N일까지)'와 'M월은 N일까지 불러온 숫자예요.'는 그대로다", () => {
+    const view = injPaper(page(PARTIAL, OCT), { ...CTX, loadedOn: '', savedAt: '2026-11-15 00:30' })
+    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.11.30 (14일까지)')
+    expect(view.band.right[1]).toBe('2026-11-15 00:30 저장')
+    expect(view.review.lines.map(lineText)).toContain('11월은 14일까지 불러온 숫자예요.')
+  })
+
+  it("AC-8205.5: savedAt이 없으면 지금 그대로 '{loadedOn} 불러옴'이다", () => {
+    expect(injPaper(PAGE, CTX).band.right[1]).toBe('2026-12-03 불러옴')
+    expect(injPaper(PAGE, { ...CTX, savedAt: undefined }).compare.band.right[1]).toBe('2026-12-03 불러옴')
   })
 })
