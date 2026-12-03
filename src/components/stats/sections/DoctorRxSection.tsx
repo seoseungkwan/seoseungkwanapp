@@ -167,19 +167,18 @@ type RateLine = {
 
 const countOf = (line: RateLine, ratio: Ratio) => (line.count ? line.count(ratio) : countText(ratio.a))
 
-// 비율 그림: 기간 합계면 막대(폭 = 값 ÷ 그림의 가장 큰 값), 요일별·월별이면 줄마다 색 칸 표
+// 비율 그림: 기간 합계면 막대(폭 = 그 줄 비율 %, 끝 = 100%, bar-scale AC-5701.1), 요일별·월별이면 줄마다 색 칸 표
 function RateFigure({ lines, ctx }: { lines: readonly RateLine[]; ctx: Ctx }) {
   if (ctx.by !== 'sum') return <>{lines.map((line) => <RateHeat key={line.id} line={line} ctx={ctx} />)}</>
   const [sum] = ctx.buckets
   const rows = lines.map((line) => ({ line, ratios: ctx.shown.map((doctor) => line.ratio(sum!, doctor)) }))
-  const max = Math.max(0, ...rows.flatMap((row) => row.ratios.map((ratio) => permille(ratio) ?? 0)))
   return (
     <BarList>
       {rows.map(({ line, ratios }) => (
         <BarRow
           key={line.id}
           head={<LineName label={line.label} sub={line.sub} />}
-          bars={rateBars(line, ratios, max, ctx)}
+          bars={rateBars(line, ratios, ctx)}
           diff={spread(ratios.map(permille))}
         />
       ))}
@@ -187,14 +186,16 @@ function RateFigure({ lines, ctx }: { lines: readonly RateLine[]; ctx: Ctx }) {
   )
 }
 
-function rateBars(line: RateLine, ratios: readonly Ratio[], max: number, ctx: Ctx): Bar[] {
+// 원장님 막대: 폭 = 그 줄 비율 %(천분율 ÷ 10 = 값 글과 같은 수, 0~100에서 자름). 그림·줄 안 가장 큰 값으로 나누지 않아
+// 같은 %는 어느 그림·묶음 줄·코드 줄에서든 같은 길이다(bar-scale AC-5701.1·AC-5701.2). 분모 0이면 폭 0
+function rateBars(line: RateLine, ratios: readonly Ratio[], ctx: Ctx): Bar[] {
   return ratios.map((ratio, i) => {
     const doctor = ctx.shown[i]!
     const p = permille(ratio)
     return {
       who: ctx.doctors[doctor]!,
       tone: catOf(doctor),
-      width: percentOf(p ?? 0, max),
+      width: percentOf(p ?? 0, 1000),
       value: (
         <>
           <Lead>{rateText(p)}</Lead> · {countOf(line, ratio)}
@@ -620,7 +621,6 @@ function ComparePart({ ctx, names, rxNames }: { ctx: Ctx; names: ReadonlyMap<str
       return { line, order, group: groups[order]!.group, ratios, diff: spread(ratios.map(permille)) }
     })
     .sort((a, b) => (b.diff ?? -1) - (a.diff ?? -1) || a.order - b.order)
-  const max = Math.max(0, ...rows.flatMap((row) => row.ratios.map((ratio) => permille(ratio) ?? 0)))
   const open = opened ?? new Set(rows.slice(0, 1).map((row) => row.line.id))
   const flip = (key: string) => {
     const next = new Set(open)
@@ -653,21 +653,20 @@ function ComparePart({ ctx, names, rxNames }: { ctx: Ctx; names: ReadonlyMap<str
                   <LineName label={line.label} sub={`처방 ${group.codes.length}개`} />
                 </button>
               }
-              bars={rateBars(line, ratios, max, ctx)}
+              bars={rateBars(line, ratios, ctx)}
               diff={diff}
             >
               {isOpen && (
                 <CodeList>
                   {codes.map(({ code }) => {
                     const codeLine: RateLine = { id: code.code, label: code.code, ratio: (bucket, doctor) => ({ a: at(code.counts, doctor), b: at(bucket.pick(view.visits), doctor) }) }
-                    const codeRatios = ctx.shown.map((doctor) => codeLine.ratio(sum!, doctor))
-                    const codeMax = Math.max(0, ...codeRatios.map((ratio) => permille(ratio) ?? 0)) // 코드 줄은 줄마다 가장 큰 값이 끝(시안 7판)
+                    const codeRatios = ctx.shown.map((doctor) => codeLine.ratio(sum!, doctor)) // 코드 줄도 묶음 줄과 같은 끝 100%(bar-scale AC-5701.2)
                     return (
                       <BarRow
                         key={code.code}
                         kind="code"
                         head={<LineName label={code.code} sub={rxNames.get(codeKey(code.code)) ?? null} code />}
-                        bars={rateBars(codeLine, codeRatios, codeMax, ctx)}
+                        bars={rateBars(codeLine, codeRatios, ctx)}
                         diff={spread(codeRatios.map(permille))}
                       />
                     )
