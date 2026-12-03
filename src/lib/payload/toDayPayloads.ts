@@ -1,5 +1,5 @@
 import { bucketState } from '@/lib/analytics/coverage'
-import { addDays } from '@/lib/analytics/dates'
+import { addDays, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { BucketRef, BucketStats, Summary } from '@/types/analysis'
 import type { AnalysisResult } from '@/types/analyze'
 import { AGAIN_WINDOWS, type AgainCounts, type DayAgainPayload, type DayPayload } from '@/types/payload'
@@ -8,15 +8,21 @@ import { compareText, revisitPayload, totalsPayload } from './toMonthPayload'
 // 분석 결과 → 병원 계정에 저장할 일 숫자(폰에서 '어제'를 보려고). 줄이 있는 날마다 하나, 날짜 오름차순.
 // 정해진 열쇠만 골라 새로 만든다. 동네(하루 칸은 작다)와 F/U(하루는 늘 1회)는 싣지 않는다.
 // 같은 처방 재방문(again)은 처방별 몇 명·몇 번뿐이다(환자 번호·날짜 목록 없음, fu-rate).
-// 합계의 first90(90일초진)과 처방 줄의 once(1회 신환)는 칸에 있을 때만 옮긴다(spec first90 AC-4402.4·AC-4409.2)
+// 합계의 first90(90일초진)과 처방 줄의 once(1회 신환)는 칸에 있을 때만 옮긴다(spec first90 AC-4402.4·AC-4409.2).
+// 그 달 1회 신환(spec rx-month-once AC-4302.1)은 둘째 인자가 있을 때만 싣는다: lastDone = 불러온 자료에서 끝난 마지막 날,
+// pickKey = 고른 처방 묶음 열쇠(null = 고른 처방 없음·못 읽음). 둘째 인자가 없으면(파일 길) 지금과 같다
+type MonthOnceSave = { lastDone: string; pickKey: string | null }
 
 // 집계 오류가 섞인 묶음(quality !== 'valid')이면 null — 멀쩡한 날만 골라 저장하지도 않는다
-export function toDayPayloads(result: AnalysisResult): DayPayload[] | null {
+export function toDayPayloads(result: AnalysisResult, monthOnce?: MonthOnceSave): DayPayload[] | null {
   if (result.quality !== 'valid') return null
   const refOf = new Map(result.summary.series.day.map((ref) => [ref.key, ref]))
   return [...result.aggregates.day]
     .sort((a, b) => compareText(a.key, b.key))
-    .map((bucket) => toPayload(bucket, refOf.get(bucket.key), result.summary))
+    .map((bucket) => {
+      const payload = toPayload(bucket, refOf.get(bucket.key), result.summary)
+      return monthOnce === undefined ? payload : withMonthOnce(payload, bucket, monthOnce)
+    })
 }
 
 // 같은 처방 재방문의 창 N이 숫자가 되나: 신환 재방문 within7/14/30(요약의 revisitView)과 같은 규칙으로
@@ -53,6 +59,23 @@ function rxPayload({ code, name, type, patients, newPatients, returning, once }:
   const line: DayRx = { code, name, type, patients, newPatients, returning }
   if (once !== undefined) line.once = once
   return line
+}
+
+// 셈 끝 날 = earlier(lastDone, 그 달 말일). 그날 − 1일보다 앞이면(정상 흐름에는 없음) 세 칸 모두 두지 않는다.
+// 처방 줄 monthOnce는 신환이 있는 줄에만(0인 줄은 날 줄 크기를 아끼려고 열쇠 없음), pickOnce는 pickKey가 글자이고 칸에 있을 때만.
+// 처방 줄은 이미 코드 순으로 새로 만든 것이라 코드로 칸 줄을 찾는다. 환자 번호는 옮기지 않는다
+function withMonthOnce(payload: DayPayload, bucket: BucketStats, { lastDone, pickKey }: MonthOnceSave): DayPayload {
+  const day = payload.day
+  const end = monthRange(monthOf(day)).to
+  const monthOnceTo = compareYmd(lastDone, end) <= 0 ? lastDone : end
+  if (compareYmd(monthOnceTo, addDays(day, -1)) < 0) return payload
+  const counted = new Map(bucket.rx.map((x) => [x.code, x.monthOnce]))
+  const rx = payload.rx.map((line) => {
+    const monthOnce = counted.get(line.code)
+    return line.newPatients > 0 && monthOnce !== undefined ? { ...line, monthOnce } : line
+  })
+  const pick = pickKey !== null && bucket.pickOnce !== undefined ? { pickOnce: { key: pickKey, newPatients: bucket.pickOnce.newPatients, once: bucket.pickOnce.once } } : {}
+  return { ...payload, rx, monthOnceTo, ...pick }
 }
 
 function toPayload(bucket: BucketStats, ref: BucketRef | undefined, summary: Summary): DayPayload {

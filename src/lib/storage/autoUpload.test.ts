@@ -172,7 +172,7 @@ describe('readSavedSalesDays(): sales_days 네 칸을 1,000줄씩', () => {
 })
 
 describe('readStatsMarks(): 통계 날 줄·달 줄 표시만 1,000줄씩', () => {
-  it('AC-8020.3: 날 줄은 day·partial·payload->sunap(있는지만), 달 줄은 month·partial·payload->dropoff->>asOf만 고르고 합계 몸통은 주지 않는다', async () => {
+  it('AC-8020.3·AC-4304.1: 날 줄은 day·partial·payload->sunap(있는지만)·셈 끝 날·고른 처방 열쇠, 달 줄은 month·partial·payload->dropoff->>asOf만 고르고 합계 몸통은 주지 않는다', async () => {
     const days = fakeTable('stats_days', [
       page([
         { day: '2026-09-01', partial: false, sunap: { blocks: 3 } },
@@ -188,9 +188,9 @@ describe('readStatsMarks(): 통계 날 줄·달 줄 표시만 1,000줄씩', () =
     ])
     await expect(readStatsMarks('2026-09-01', '2026-11-23')).resolves.toEqual({
       days: [
-        { day: '2026-09-01', partial: false, hasSunap: true },
-        { day: '2026-09-02', partial: false, hasSunap: false },
-        { day: '2026-11-23', partial: true, hasSunap: false },
+        { day: '2026-09-01', partial: false, hasSunap: true, onceTo: null, pickKey: null },
+        { day: '2026-09-02', partial: false, hasSunap: false, onceTo: null, pickKey: null },
+        { day: '2026-11-23', partial: true, hasSunap: false, onceTo: null, pickKey: null },
       ],
       months: [
         { month: '2026-09', partial: false, dropoffAsOf: '2026-11-23' },
@@ -199,7 +199,7 @@ describe('readStatsMarks(): 통계 날 줄·달 줄 표시만 1,000줄씩', () =
     })
     expect(from.mock.calls.map(([table]) => table).sort()).toEqual(['stats_days', 'stats_months'])
     expect(days).toEqual([
-      ['select', 'day, partial, sunap:payload->sunap'],
+      ['select', 'day, partial, sunap:payload->sunap, onceTo:payload->>monthOnceTo, pickKey:payload->pickOnce->>key'],
       ['gte', 'day', '2026-09-01'],
       ['lte', 'day', '2026-11-23'],
       ['order', 'day'],
@@ -225,6 +225,35 @@ describe('readStatsMarks(): 통계 날 줄·달 줄 표시만 1,000줄씩', () =
     fakeTable('stats_months', [page([])])
     expect((await readStatsMarks('2016-11-01', '2026-11-23')).days).toHaveLength(total)
     expect(rangesOf(log)).toEqual(ranges)
+  })
+
+  // 1회 신환 셈 끝 날(payload monthOnceTo)·고른 처방 열쇠(payload pickOnce.key) 두 칸(spec rx-month-once AC-4304.1). 값은 지어낸 것이다
+  it.each<[string, Record<string, unknown>, { onceTo: string | null; pickKey: string | null }]>([
+    ['둘 다 있음', { onceTo: '2026-09-30', pickKey: 't0123456789abcdef' }, { onceTo: '2026-09-30', pickKey: 't0123456789abcdef' }],
+    ['둘 다 null(그 칸이 없는 날 줄)', { onceTo: null, pickKey: null }, { onceTo: null, pickKey: null }],
+    ['열쇠가 아예 없음', {}, { onceTo: null, pickKey: null }],
+    ['셈 끝 날만 있음', { onceTo: '2026-09-15', pickKey: null }, { onceTo: '2026-09-15', pickKey: null }],
+    ['날짜 모양이 아닌 글자', { onceTo: '2026/09/30', pickKey: 't0123456789abcdef' }, { onceTo: null, pickKey: 't0123456789abcdef' }],
+    ['없는 날짜', { onceTo: '2026-02-30', pickKey: null }, { onceTo: null, pickKey: null }],
+    ['글자가 아닌 값', { onceTo: 20260930, pickKey: 12 }, { onceTo: null, pickKey: null }],
+  ])('AC-4304.1: 날 표시에 onceTo·pickKey를 더한다 — %s', async (_label, cells, expected) => {
+    fakeTable('stats_days', [page([{ day: '2026-09-01', partial: false, sunap: null, ...cells }])])
+    fakeTable('stats_months', [page([])])
+    const { days } = await readStatsMarks('2026-09-01', '2026-11-23')
+    expect(days).toEqual([{ day: '2026-09-01', partial: false, hasSunap: false, ...expected }])
+    expect(Object.keys(days[0]!).sort()).toEqual(['day', 'hasSunap', 'onceTo', 'partial', 'pickKey'])
+  })
+
+  it('AC-4304.1: 두 칸 모양이 틀려도 그 날 표시는 null로 받고 읽기는 막지 않는다(날·partial이 틀리면 지금처럼 막음)', async () => {
+    fakeTable('stats_days', [page([{ day: '2026-09-01', partial: false, sunap: null, onceTo: 'soon', pickKey: ['t'] }])])
+    fakeTable('stats_months', [page([])])
+    await expect(readStatsMarks('2026-09-01', '2026-11-23')).resolves.toEqual({
+      days: [{ day: '2026-09-01', partial: false, hasSunap: false, onceTo: null, pickKey: null }],
+      months: [],
+    })
+    fakeTable('stats_days', [page([{ day: '2026-09-01', sunap: null, onceTo: '2026-09-30', pickKey: null }])])
+    fakeTable('stats_months', [page([])])
+    await caught(() => readStatsMarks('2026-09-01', '2026-11-23'))
   })
 
   it('AC-8020.3: 달 줄도 1,000줄이 차면 다음 쪽을 읽는다', async () => {

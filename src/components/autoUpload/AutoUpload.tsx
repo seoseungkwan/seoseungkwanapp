@@ -3,13 +3,17 @@
 import { useEffect } from 'react'
 import { enterBackground, waitBackground } from '@/components/claim/bitLane'
 import { useReadOnly } from '@/components/shell/viewing'
+import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { connectScreenBridge } from '@/lib/bridge/workerSink'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
+import { readDoctorLines } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeekMarks, saveInjWeeks } from '@/lib/storage/injWeeks'
+import { readRxPicks } from '@/lib/storage/rxPicks'
 import { createRevenueStore } from '@/lib/storage/revenue'
+import { readSnapshotMarks, saveSnapshots } from '@/lib/storage/snapshots'
 import { readCoverage, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { loadSunapSettings } from '@/lib/storage/sunap'
@@ -29,7 +33,8 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 
 export const START_DELAY_MS = 15_000
 
-// 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6)
+// 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6),
+// 통계 통째 저장 표시·저장도 표, 만든 줄은 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6)
 const OWNER: UploadAccess = {
   readPlan: readMyUploadPlan,
   claim: claimUpload,
@@ -41,9 +46,13 @@ const OWNER: UploadAccess = {
   saveStats: (input) => saveStats(input),
   readInjMarks: (from, to) => readInjWeekMarks(from, to),
   saveInjWeeks: (rows) => saveInjWeeks(rows),
+  readSnapshotMarks: () => readSnapshotMarks(),
+  readDoctorLines: () => readDoctorLines(),
+  saveSnapshots: (rows) => saveSnapshots(rows),
 }
 
-// 데스크 길: 정의자 함수만(데스크는 매출·통계·주사치료 현황 값을 읽지 못하고 표에 바로 쓰지 않는다, REQ-8024·AC-8204.6)
+// 데스크 길: 정의자 함수만(데스크는 매출·통계·주사치료 현황 값을 읽지 못하고 표에 바로 쓰지 않는다, REQ-8024·AC-8204.6).
+// 통계 통째 저장도 정의자 함수 둘(표시·쓰기), 만든 줄만 데스크 읽기 정책으로 표를 읽는다(spec stats-snapshot AC-4201.6·AC-4203.6)
 const DESK: UploadAccess = {
   readPlan: readDeskUploadPlan,
   claim: deskClaimUpload,
@@ -55,6 +64,9 @@ const DESK: UploadAccess = {
   saveStats: (input) => saveStats(input, { desk: true }),
   readInjMarks: (from, to) => readInjWeekMarks(from, to, { desk: true }),
   saveInjWeeks: (rows) => saveInjWeeks(rows, { desk: true }),
+  readSnapshotMarks: () => readSnapshotMarks({ desk: true }),
+  readDoctorLines: () => readDoctorLines(),
+  saveSnapshots: (rows) => saveSnapshots(rows, { desk: true }),
 }
 
 // 처방 묶음(stats_rx_groups)과 수납일지 설정(sunap_settings)을 다 읽는다. 데스크도 이 두 표는 읽을 수 있다.
@@ -72,6 +84,19 @@ const readGroups = (): Promise<UploadGroups> =>
     return pick.ok ? groups : { ...groups, inj: null }
   })
 
+// 고른 처방(stats_rx_picks, spec rx-month-once AC-4304.4)을 묶음 정의와 함께 읽어 pickSetOf로 picks를 채운다(원장·데스크 같은 함수).
+// 그 읽기만 실패하면 picks 열쇠가 없다(= 못 읽음 — 통계 요청에는 null, (라)는 고르기 조건을 보지 않음). 다른 묶음·통계 일은 그대로다
+const readGroupsWithPicks = (): Promise<UploadGroups> =>
+  Promise.all([
+    readGroups(),
+    readRxPicks()
+      .then(pickSetOf)
+      .then(
+        (picks) => ({ ok: true as const, picks }),
+        () => ({ ok: false as const }),
+      ),
+  ]).then(([groups, pick]) => (pick.ok ? { ...groups, picks: pick.picks } : groups))
+
 async function startUpload(signal: AbortSignal): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
@@ -81,7 +106,7 @@ async function startUpload(signal: AbortSignal): Promise<RunEnd> {
   return runUpload({
     access: picked.access,
     plan: picked.plan,
-    readGroups,
+    readGroups: readGroupsWithPicks,
     open: () => {
       const worker = createStatsWorker()
       return { worker, bridge: connectScreenBridge({ runtime, worker }) }

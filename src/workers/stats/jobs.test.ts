@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
 import type { Totals } from '@/types/analysis'
 import { doctorRx } from '@/lib/analytics/doctorRx'
@@ -18,8 +18,21 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
+import { aggregate } from '@/lib/analytics/aggregate'
+import { toDayPayloads } from '@/lib/payload/toDayPayloads'
+import type { PickSet } from '@/types/monthOnce'
 import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
 import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
+
+// 부른 인자를 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다(rx-month-once AC-4301.3)
+vi.mock('@/lib/analytics/aggregate', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/analytics/aggregate')>()
+  return { ...real, aggregate: vi.fn(real.aggregate) }
+})
+vi.mock('@/lib/payload/toDayPayloads', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/payload/toDayPayloads')>()
+  return { ...real, toDayPayloads: vi.fn(real.toDayPayloads) }
+})
 
 const TODAY = '2026-11-01'
 const YESTERDAY = '2026-10-31'
@@ -3080,5 +3093,139 @@ describe('AC-8401.1 stats.worker.ts: inj-week를 일에 잇는다', () => {
     await import('../stats.worker')
     scope.onmessage?.({ data: injRequest('i1', ['2026-10']), ports: [] })
     expect(posted).toEqual([{ type: 'inj-week-result', streamId: 'i1', view: { kind: 'none' } }])
+  })
+})
+
+// ── rx-month-once: 불러오기에 '그 달 1회 신환' 셈 요청(monthOnce)을 실으면 aggregate·toDayPayloads에 넘긴다 ──
+// 고른 처방 열쇠·코드는 지어낸 값이다. toDayPayloads가 만드는 날 줄 모양(TASK-2)은 여기서 단정하지 않는다
+const PICKS: PickSet = { key: 't0123456789abcdef', codes: ['B4001', 'MM042'] }
+const aggregateCall = () => vi.mocked(aggregate).mock.lastCall
+const toDayCall = () => vi.mocked(toDayPayloads).mock.lastCall
+
+describe('AC-4301.3 loadJob: monthOnce가 있으면 aggregate에 고른 코드, toDayPayloads에 { lastDone, pickKey }', () => {
+  it.each([
+    ['오늘 진료 끝 꺼짐 → lastDone = 어제', {}, YESTERDAY],
+    ['오늘 진료 끝 켬 → lastDone = 오늘', { closeToday: true }, TODAY],
+    ['to가 어제보다 앞 → lastDone = to', { to: '2026-10-15' }, '2026-10-15'],
+    ['to가 앞이면 오늘 진료 끝을 켜도 lastDone = to', { to: '2026-10-15', closeToday: true }, '2026-10-15'],
+    ['to가 오늘보다 뒤 → lastDone = 어제', { to: '2026-11-05' }, YESTERDAY],
+  ])('AC-4301.3: %s(저장할 덮은 기간 끝과 같은 날)', (_name, change, lastDone) => {
+    const opts = { ...OPTS, ...change }
+    const rows = ROWS.filter((row) => row[1] <= opts.to.replaceAll('-', ''))
+    const { view } = loadJob(helperJson({ rows, days: [] }, opts.to), { ...opts, monthOnce: { picks: PICKS } })
+    expect(toDayCall()).toEqual([expect.anything(), { lastDone, pickKey: PICKS.key }])
+    expect(view.covered).toEqual({ from: FROM, to: lastDone })
+  })
+
+  it('AC-4301.3: aggregate 넷째 인자는 { picks: 고른 코드 }이고, 그 결과가 toDayPayloads로 간다', () => {
+    loadJob(helperJson(), { ...OPTS, monthOnce: { picks: PICKS } })
+    const call = aggregateCall()
+    expect(call).toHaveLength(4)
+    expect(call?.[3]).toEqual({ picks: PICKS.codes })
+    expect(toDayCall()?.[0].aggregates).toBe(vi.mocked(aggregate).mock.results.at(-1)?.value)
+  })
+
+  it('AC-4301.3: picks가 null이면 aggregate에 { picks: [] }, toDayPayloads에 pickKey: null', () => {
+    loadJob(helperJson(), { ...OPTS, monthOnce: { picks: null } })
+    expect(aggregateCall()?.[3]).toEqual({ picks: [] })
+    expect(toDayCall()).toEqual([expect.anything(), { lastDone: YESTERDAY, pickKey: null }])
+  })
+
+  it('AC-4301.3: monthOnce가 없으면 aggregate는 셋째 인자까지, toDayPayloads는 둘째 인자 없이 부른다(지금 그대로)', () => {
+    loadJob(helperJson(), OPTS)
+    expect(aggregateCall()).toHaveLength(3)
+    expect(toDayCall()).toHaveLength(1)
+    loadJob(v4Json(), { ...OPTS, groups: [{ id: 't00000000000000a1', codes: ['MM042'] }] })
+    expect(aggregateCall()).toHaveLength(3)
+    expect(toDayCall()).toHaveLength(1)
+  })
+
+  it('AC-4301.3: 품질이 incomplete여도 같은 인자로 부르고 날 줄은 그대로 null이다', () => {
+    const summary = { visits: 7, patients: 6, newPatients: 5, noChart: 1, duplicate: 0, noFirst: 0 }
+    const { view } = loadJob(helperJson({ summary }), { ...OPTS, monthOnce: { picks: PICKS } })
+    expect(aggregateCall()?.[3]).toEqual({ picks: PICKS.codes })
+    expect(view.days).toBeNull()
+  })
+})
+
+describe('AC-4301.3 Worker 입구: load 메시지의 monthOnce를 그대로 loadJob에 넘긴다', () => {
+  it.each([
+    ['고른 처방 있음', { picks: PICKS }, PICKS.codes, PICKS.key],
+    ['고른 처방 없음(null)', { picks: null }, [], null],
+  ])('AC-4301.3: %s — aggregate·toDayPayloads에 가고 loaded 답은 loadJob과 같다', async (_name, monthOnce, codes, pickKey) => {
+    const { host, sent } = hostUnderTest()
+    bridgeMessages('s1', v4Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1', { monthOnce }))
+    expect(aggregateCall()?.[3]).toEqual({ picks: codes })
+    expect(toDayCall()).toEqual([expect.anything(), { lastDone: YESTERDAY, pickKey }])
+    const [reply] = sent
+    if (reply?.type !== 'loaded') throw new Error('loaded가 아니다')
+    expect(reply.view).toEqual(loadJob(v4Json(), { ...OPTS, monthOnce }).view)
+  })
+
+  it('AC-4301.3: monthOnce가 없는 load는 지금처럼 부르고 답도 지금 그대로다', async () => {
+    const { host, sent } = hostUnderTest()
+    bridgeMessages('s1', v4Json()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1'))
+    expect(aggregateCall()).toHaveLength(3)
+    expect(toDayCall()).toHaveLength(1)
+    const [reply] = sent
+    if (reply?.type !== 'loaded') throw new Error('loaded가 아니다')
+    expect(reply.view).toEqual(loadJob(v4Json(), OPTS).view)
+  })
+})
+
+// b에만 있는 열쇠 아래의 끝 값을 [길, 값]으로(a와 b의 같은 자리를 따라 들어간다. 배열은 같은 차례끼리, 길에 차례는 적지 않는다)
+function addedLeaves(a: unknown, b: unknown, path = ''): [string, unknown][] {
+  const leaves = (value: unknown, at: string): [string, unknown][] =>
+    value !== null && typeof value === 'object'
+      ? Object.entries(value).flatMap(([key, inner]) => leaves(inner, Array.isArray(value) ? at : `${at}.${key}`))
+      : [[at, value]]
+  if (Array.isArray(b)) return b.flatMap((item, i) => addedLeaves(Array.isArray(a) ? a[i] : undefined, item, path))
+  if (b === null || typeof b !== 'object') return []
+  const base = (a !== null && typeof a === 'object' ? a : {}) as Record<string, unknown>
+  return Object.entries(b).flatMap(([key, value]) => (key in base ? addedLeaves(base[key], value, `${path}.${key}`) : leaves(value, `${path}.${key}`)))
+}
+
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+
+describe('AC-4301.4·AC-4301.5 화면 입구 requestLoad → (구조화 복제) → Worker 입구 → 답', () => {
+  it('AC-4301.4·AC-4301.5: 고른 처방은 열쇠·코드만 가고, 날 줄에 더해진 것은 정수·날짜 하나·열쇠 글자 하나뿐이며 환자 번호·차트번호가 없다', async () => {
+    const received: StatsLoadRequest[] = []
+    const worker = {
+      onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
+      onerror: null,
+      onmessageerror: null,
+      postMessage: (request: StatsLoadRequest) => {
+        const copy = structuredClone(request)
+        received.push(copy)
+        void host.load(copy)
+      },
+    }
+    const host = createStatsHost((message) => worker.onmessage?.({ data: structuredClone(message) } as MessageEvent<StatsWorkerMessage>))
+    bridgeMessages('s1', v4Json()).forEach((m) => host.fromBridge(m))
+    const picks = { ...PICKS, name: '가짜 고르기', sortOrder: 2 }
+    const view = await requestLoad(worker as unknown as WorkerLike, { streamId: 's1', ...OPTS, monthOnce: { picks } })
+    expect(received.at(-1)?.monthOnce).toEqual({ picks: PICKS })
+    expect(JSON.stringify(received)).not.toContain('가짜')
+    expectNoPatientData(view)
+
+    const plain = loadJob(v4Json(), OPTS).view
+    const added = addedLeaves(plain, view)
+    expect(added.length).toBeGreaterThan(0)
+    for (const [path, value] of added) {
+      if (path === '.days.monthOnceTo') expect(isYmd(value as string)).toBe(true)
+      else if (path === '.days.pickOnce.key') expect(value).toBe(PICKS.key)
+      else expect([path, isCount(value)]).toEqual([expect.stringMatching(/^\.days\.(rx\.monthOnce|pickOnce\.(newPatients|once))$/), true])
+    }
+    // 더해진 열쇠를 지우면 monthOnce 없이 불러온 답과 같다(다른 칸은 바뀌지 않는다)
+    const stripped = structuredClone(view)
+    for (const day of stripped.days ?? []) {
+      const extra = day as Record<string, unknown>
+      delete extra.monthOnceTo
+      delete extra.pickOnce
+      for (const line of day.rx) delete (line as Record<string, unknown>).monthOnce
+    }
+    expect(stripped).toEqual(plain)
   })
 })

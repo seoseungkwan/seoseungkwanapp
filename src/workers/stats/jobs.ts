@@ -30,6 +30,7 @@ import type { AnalysisResult } from '@/types/analyze'
 import type { ConsumptionRow } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekPage, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
+import type { MonthOnceAsk } from '@/types/monthOnce'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -138,17 +139,30 @@ function newLinesByDay(patientDays: readonly PatientDay[]): Map<string, number> 
 }
 
 // groups = 화면이 준 묶음 열쇠·코드(없으면 []). 일 줄에는 열쇠마다 한 줄을 채우고(그날 없으면 0줄, treatment-trend AC-1205.4),
-// 달 줄은 aggregate가 준 그대로 둔다. sunap = 수납일지 Block·물리치료 묶음 정의(없으면 날 줄에 sunap 열쇠가 없다, admin-view REQ-8018)
+// 달 줄은 aggregate가 준 그대로 둔다. sunap = 수납일지 Block·물리치료 묶음 정의(없으면 날 줄에 sunap 열쇠가 없다, admin-view REQ-8018).
+// monthOnce = '그 달 1회 신환' 셈 요청(rx-month-once AC-4301.3): 있으면 aggregate에 고른 코드(picks null이면 [])를, toDayPayloads에 셈 끝 날의 기준
+// lastDone(저장할 덮은 기간 끝과 같은 날)과 고른 처방 열쇠(picks null이면 null)를 준다. 없으면 둘 다 지금처럼 부른다
 export function loadJob(
   text: string,
-  opts: { from: string; to: string; today: string; closeToday: boolean; groups?: readonly RxGroupDef[]; sunap?: StatsSunapGroups },
+  opts: {
+    from: string
+    to: string
+    today: string
+    closeToday: boolean
+    groups?: readonly RxGroupDef[]
+    sunap?: StatsSunapGroups
+    monthOnce?: MonthOnceAsk
+  },
 ): { view: StatsLoaded; memory: StatsMemory; bit: BitMemory } {
-  const { from, to, today, closeToday, groups = [], sunap } = opts
+  const { from, to, today, closeToday, groups = [], sunap, monthOnce } = opts
   const data = parseStatsRows(text, { from, to })
   const ids = createPatientIds()
   const consumption = toConsumptionRows(data, ids)
   const patientDays = toPatientDays(data, ids)
-  const aggregates = aggregate(consumption, groups, patientDays)
+  const aggregates =
+    monthOnce === undefined
+      ? aggregate(consumption, groups, patientDays)
+      : aggregate(consumption, groups, patientDays, { picks: monthOnce.picks?.codes ?? [] })
 
   const { noChart, duplicate, noFirst } = data.summary
   const checks: StatsChecks = { noChart, duplicate, noFirst }
@@ -169,7 +183,7 @@ export function loadJob(
 
   // 끝나지 않은 오늘을 덮은 날로 저장하면 다음 날 그날이 휴진 0으로 읽힌다
   const lastDone = earlier(to, closeToday ? today : addDays(today, -1))
-  const days = toDayPayloads(result)
+  const days = monthOnce === undefined ? toDayPayloads(result) : toDayPayloads(result, { lastDone, pickKey: monthOnce.picks?.key ?? null })
   const view: StatsLoaded = {
     range: { from, to },
     covered: compareYmd(from, lastDone) <= 0 ? { from, to: lastDone } : null,
@@ -434,13 +448,13 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
       }
     },
 
-    async load({ streamId, from, to, today, closeToday, groups, keep, sunap }) {
+    async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce }) {
       latest = streamId
       let reply: StatsWorkerMessage
       try {
         const text = await textOf(streamId).promise
         if (latest !== streamId) return // 화면이 포기하고 새로 불렀다. 옛 자료로 메모리를 되돌리지 않는다
-        const loaded = loadJob(text, { from, to, today, closeToday, groups: groups ?? [], ...(sunap ? { sunap } : {}) })
+        const loaded = loadJob(text, { from, to, today, closeToday, groups: groups ?? [], ...(sunap ? { sunap } : {}), ...(monthOnce ? { monthOnce } : {}) })
         // keep: false = 나눠 읽기의 다른 조각. 답만 보내고 처방별·세 칸은 앞서 남긴 조각으로 답한다(AC-3304.1)
         if (keep !== false) {
           memory = loaded.memory

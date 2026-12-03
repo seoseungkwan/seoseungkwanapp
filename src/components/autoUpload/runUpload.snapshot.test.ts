@@ -1,0 +1,552 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createBitLane } from '@/components/claim/bitLane'
+import { keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
+import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
+import { eachDay } from '@/lib/analytics/dates'
+import { BridgeError } from '@/lib/bridge/protocol'
+import type { MyUploadPlan, SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
+import { SnapshotStoreError } from '@/lib/storage/snapshots'
+import type { RxGroupDef } from '@/types/analysis'
+import type { HelloResult, ResultOf, StreamResult } from '@/types/bridge'
+import type { SavedDoctorLine } from '@/types/db'
+import type { DateRange } from '@/types/dates'
+import type { InjGroup, InjWeekView } from '@/types/injWeek'
+import type { RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
+import type { SnapshotKey, SnapshotMark, SnapshotPart, SnapshotRow } from '@/types/snapshot'
+import type { BitSectionsView, RxSplitView, StatsLoaded, StatsSunapGroups } from '@/types/stats'
+import { requestInjWeek, requestLoad, requestSections, requestSplit } from '@/workers/statsClient'
+import { runUpload, RUN_MS, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
+
+// 저절로 올리기 — 통째 저장 할 일 돌리기(spec stats-snapshot REQ-4203 AC-4203.3~4203.6, design.md §3 '읽기'·'일'·'오류').
+// 통로·Worker·저장소·시계·잠금·화면 숨김을 모두 가짜로 넣는다(진짜 Supabase·도우미에 붙지 않는다). 통로 차례는 진짜 createBitLane이다.
+// Worker 요청(requestLoad·requestSections·requestSplit·requestInjWeek)과 저장 줄 만들기(keyRows·reportRow·wideRow)만 가짜로 바꿔
+// 무엇을 실었는지·차례·건너뛰기를 본다(줄 모양 검사는 forSave 시험 몫). 기간은 진짜 snapshotJobs, 서명은 진짜 snapshotSig·linesOfSaved로 센다.
+// 날짜·숫자·이름·요양기관번호는 모두 지어낸 값이다. 오늘 2026-12-03 — 어제 12월 2일, 지난달 말일 11월 30일, 채울 기간 2달 = 10월 1일 ~ 12월 2일
+
+vi.mock('@/workers/statsClient', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/workers/statsClient')>()
+  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn(), requestSections: vi.fn(), requestSplit: vi.fn() }
+})
+vi.mock('@/components/stats/snapshot/forSave', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/components/stats/snapshot/forSave')>()
+  return { ...real, keyRows: vi.fn(), reportRow: vi.fn(), wideRow: vi.fn() }
+})
+
+const load = vi.mocked(requestLoad)
+const injAsk = vi.mocked(requestInjWeek)
+const sectionsAsk = vi.mocked(requestSections)
+const splitAsk = vi.mocked(requestSplit)
+const keyRowsFn = vi.mocked(keyRows)
+const reportRowFn = vi.mocked(reportRow)
+const wideRowFn = vi.mocked(wideRow)
+
+const TODAY = '2026-12-03'
+const Y = '2026-12-02'
+const LAST_END = '2026-11-30'
+const FILL = { from: '2026-10-01', to: Y }
+const DAY_READ = { from: '2026-06-01', to: Y }
+const MONTH_READ = { from: '2025-01-01', to: LAST_END }
+const TAB = '30000000-0000-4000-8000-000000000001'
+const CODE = '19990001' // 지어낸 요양기관번호
+const FIRST_OPEN: MyUploadPlan = { months: 2, throughDay: '2026-12-01' }
+const G1: RxGroupDef = { id: 't0123456789abcdef', codes: ['AA154'] }
+const SUNAP_DEFS: StatsSunapGroups = { block: { id: 't1111111111111111', codes: ['BB100'] }, pt: { id: 't2222222222222222', codes: ['PT100'] } }
+const GROUPS: UploadGroups = { rx: [G1], sunap: SUNAP_DEFS, inj: null }
+const INJ: InjGroup = { key: 't0123456789abcdef', name: '가짜 주사' }
+const SAVED_LINES: SavedDoctorLine[] = [
+  { id: '40000000-0000-4000-8000-000000000001', kind: 'fresh', name: '가짜 신환 줄', codes: ['AA154'] },
+  { id: '40000000-0000-4000-8000-000000000002', kind: 'dose', name: '가짜 양 줄', codes: ['BB100'] },
+]
+const LINES = linesOfSaved(SAVED_LINES)
+const SIG = snapshotSig([G1], SUNAP_DEFS, LINES)
+const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.13.2', extensionVersion: '0.1.0', helperUpdateAvailable: false }
+const CHECK_OK: ResultOf<'bit.check'> = { steps: [{ name: 'find', ok: true }], registered: true, institutionCode: CODE }
+const MINUTE = 60_000
+const CHECKS = { noChart: 2, duplicate: 1, noFirst: 3 }
+
+const DAY_JOBS = snapshotJobs(TODAY, 'day')
+const MONTH_JOBS = snapshotJobs(TODAY, 'month')
+const jobOf = (key: SnapshotKey): SnapshotJob => [...DAY_JOBS, ...MONTH_JOBS].find((job) => job.key === key)!
+// 열쇠 차례: 매일 = 이번 달 m → q90d → q30d → (all report) → q7d, 달마다 = 지난 11달 m(옛 달부터) → (all wide) → q12m
+const DAY_ORDER: SnapshotKey[] = ['m12', 'q90d', 'q30d']
+const MONTH_ORDER: SnapshotKey[] = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11']
+
+type Entry = [string, ...unknown[]]
+type LoadReq = Parameters<typeof requestLoad>[1]
+type SectionsReq = Parameters<typeof requestSections>[1]
+
+const revenueOk = (range: DateRange): RevenueDaysResult => ({
+  days: eachDay(range).map((date) => ({ date, unconfirmed: false }) as RevenueDayRow),
+  codes: [],
+  dayCodes: [],
+})
+// Worker 답(지어낸 값). 통째 저장 일은 quality를 보지 않는다
+const viewOk = (req: LoadReq): StatsLoaded => ({
+  range: { from: req.from, to: req.to },
+  covered: { from: req.from, to: req.to },
+  quality: 'valid',
+  checks: CHECKS,
+  months: [],
+  days: [],
+  report: { daily: [], monthly: [] },
+})
+const viewUnsure = (req: LoadReq): StatsLoaded => ({ ...viewOk(req), quality: 'incomplete', months: null, days: null })
+// 섹션 답: 칸 모양은 저장 줄 만들기를 가짜로 바꿔 보지 않는다(기간 꼬리표만)
+const readyOf = (req: SectionsReq): BitSectionsView => ({ kind: 'ready', tag: `${req.from}~${req.to}` }) as unknown as BitSectionsView
+const SPLIT_NONE: RxSplitView = { kind: 'none' }
+
+const span = (read: DateRange) => ({ from: read.from, to: read.to, prevFrom: null, prevTo: null })
+const fakeRow = (key: SnapshotKey, part: SnapshotPart, asOf: string, rowSpan: SnapshotRow['span']): SnapshotRow =>
+  ({ key, part, asOf, span: rowSpan, sig: SIG, body: { v: 1 } }) as unknown as SnapshotRow
+const rowsOf = (key: SnapshotKey, asOf: string) => [fakeRow(key, 'bit', asOf, jobOf(key).span), fakeRow(key, 'split', asOf, jobOf(key).span)]
+const REPORT_ROW = fakeRow('all', 'report', Y, span(DAY_READ))
+const WIDE_ROW = fakeRow('all', 'wide', LAST_END, span(MONTH_READ))
+
+const sectionsReq = (key: SnapshotKey) => {
+  const { span: s } = jobOf(key)
+  return { from: s.from, to: s.to, previous: s.prevFrom === null || s.prevTo === null ? null : { from: s.prevFrom, to: s.prevTo }, sunap: SUNAP_DEFS, lines: LINES }
+}
+const splitReq = (key: SnapshotKey) => ({ from: jobOf(key).span.from, to: jobOf(key).span.to })
+const keySteps = (key: SnapshotKey, asOf: string): Entry[] => [
+  ['sections', sectionsReq(key)],
+  ['split', splitReq(key)],
+  ['saveSnapshots', rowsOf(key, asOf)],
+]
+const keyOfReq = (req: { from: string; to: string }) => [...DAY_JOBS, ...MONTH_JOBS].find((job) => job.span.from === req.from && job.span.to === req.to)?.key
+
+const markOf = (key: SnapshotKey, asOf: string): SnapshotMark => ({ key, part: 'bit', asOf, sig: SIG, span: span({ from: '2026-01-01', to: asOf }), updatedAt: '2026-12-02T00:10:00.000Z' })
+const ONLY_DAY = [markOf('q12m', LAST_END)] // 달마다 표시는 지금 것 → snap-day만
+const ONLY_MONTH = [markOf('q7d', Y)] // 매일 표시는 지금 것 → snap-month만
+
+type Options = {
+  plan?: MyUploadPlan
+  sales?: SavedSalesMark[]
+  coverage?: DateRange[]
+  marks?: StatsMarks
+  groups?: UploadGroups | Error
+  injMarks?: []
+  view?: (req: LoadReq) => StatsLoaded
+  sections?: (req: SectionsReq) => BitSectionsView | Promise<BitSectionsView>
+  stream?: (range: DateRange) => Promise<StreamResult>
+  emptyKeys?: SnapshotKey[]
+  noReport?: boolean
+  saveSnap?: (rows: readonly SnapshotRow[]) => Promise<void>
+  snapMarks?: SnapshotMark[] | Error
+  savedLines?: SavedDoctorLine[] | Error
+  /** 옛 호출: 통째 저장 세 칸이 없는 UploadAccess(없앨 칸 이름) */
+  without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots')[]
+}
+
+const savedRows = (range: DateRange): SavedSalesMark[] => eachDay(range).map((date) => ({ date, dayCodes: true, unconfirmed: false, roughTotal: null }))
+// 다 올라온 2달(10·11·12월): 그날 처음 열면 어제 매출 다시 읽기 하나만 남는다
+const doneMarks = (): StatsMarks => ({
+  days: eachDay(FILL).map((day) => ({ day, partial: false, hasSunap: true })),
+  months: [
+    { month: '2026-10', partial: false, dropoffAsOf: Y },
+    { month: '2026-11', partial: false, dropoffAsOf: Y },
+    { month: '2026-12', partial: true, dropoffAsOf: null },
+  ],
+})
+
+function fakePage() {
+  const listeners = new Set<() => void>()
+  const page = {
+    visibilityState: 'visible' as DocumentVisibilityState,
+    addEventListener: (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') listeners.add(fn)
+    },
+    removeEventListener: (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') listeners.delete(fn)
+    },
+    hide() {
+      page.visibilityState = 'hidden'
+      for (const fn of [...listeners]) fn()
+    },
+    listeners,
+  }
+  return page
+}
+
+function setup(o: Options = {}) {
+  const log: Entry[] = []
+  const clock = { now: 0 }
+  const page = fakePage()
+  const controller = new AbortController()
+  const pending = new Set<(reason: unknown) => void>()
+  const tracked = <T>(work: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      pending.add(reject)
+      work()
+        .then(resolve, reject)
+        .finally(() => pending.delete(reject))
+    })
+  const bridge = {
+    hello: vi.fn(() => tracked(async () => (log.push(['hello']), HELLO_OK))),
+    call: vi.fn((cmd: string, args: unknown) =>
+      tracked(async () => {
+        log.push([cmd, args])
+        return cmd === 'bit.check' ? CHECK_OK : revenueOk(args as DateRange)
+      }),
+    ),
+    stream: vi.fn((cmd: string, args: DateRange) =>
+      tracked(async () => {
+        log.push([cmd, args])
+        return (o.stream ?? (async (range: DateRange) => ({ id: `s-${range.from}`, count: 1 })))(args)
+      }),
+    ),
+    close: vi.fn(() => {
+      log.push(['close'])
+      for (const reject of [...pending]) reject(new BridgeError('E-BRIDGE-DISCONNECTED'))
+      pending.clear()
+    }),
+  }
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(() => log.push(['terminate'])), onmessage: null, onerror: null, onmessageerror: null }
+
+  load.mockImplementation(async (_worker, req) => (log.push(['load', req]), (o.view ?? viewOk)(req)))
+  injAsk.mockImplementation(async (_worker, req) => (log.push(['inj', req]), { kind: 'none' } as InjWeekView))
+  sectionsAsk.mockImplementation(async (_worker, req) => (log.push(['sections', req]), (o.sections ?? readyOf)(req)))
+  splitAsk.mockImplementation(async (_worker, req) => (log.push(['split', req]), SPLIT_NONE))
+  keyRowsFn.mockImplementation((a) => (o.emptyKeys?.includes(a.job.key) ? [] : rowsOf(a.job.key, a.asOf)))
+  reportRowFn.mockImplementation((a) => (o.noReport ? null : fakeRow('all', 'report', a.read.to, span(a.read))))
+  wideRowFn.mockImplementation((a) => fakeRow('all', 'wide', a.read.to, span(a.read)))
+
+  const full: Required<UploadAccess> = {
+    readPlan: vi.fn(async () => o.plan ?? FIRST_OPEN),
+    claim: vi.fn(async (tab: string, mark: string | null) => (log.push(['claim', tab, mark]), true)),
+    report: vi.fn(async (tab, report) => void log.push(['report', tab, report])),
+    readSalesMarks: vi.fn(async (from: string, to: string) => (log.push(['readSalesMarks', from, to]), o.sales ?? savedRows(FILL))),
+    readCoverage: vi.fn(async (range: DateRange) => (log.push(['readCoverage', range]), o.coverage ?? [FILL])),
+    readStatsMarks: vi.fn(async (from: string, to: string) => (log.push(['readStatsMarks', from, to]), o.marks ?? doneMarks())),
+    saveRevenue: vi.fn(async (range: DateRange) => void log.push(['saveRevenue', range])),
+    saveStats: vi.fn(async (input) => (log.push(['saveStats', input]), { saved: 0 })),
+    readInjMarks: vi.fn(async (from: string, to: string) => (log.push(['readInjMarks', from, to]), o.injMarks ?? [])),
+    saveInjWeeks: vi.fn(async (rows) => (log.push(['saveInjWeeks', rows]), { saved: rows.length })),
+    readSnapshotMarks: vi.fn(async () => {
+      log.push(['readSnapshotMarks'])
+      if (o.snapMarks instanceof Error) throw o.snapMarks
+      return o.snapMarks ?? []
+    }),
+    readDoctorLines: vi.fn(async () => {
+      log.push(['readDoctorLines'])
+      if (o.savedLines instanceof Error) throw o.savedLines
+      return o.savedLines ?? SAVED_LINES
+    }),
+    saveSnapshots: vi.fn(async (rows: readonly SnapshotRow[]) => {
+      log.push(['saveSnapshots', rows])
+      await o.saveSnap?.(rows)
+      return { saved: rows.length }
+    }),
+  }
+  const access: UploadAccess = { ...full }
+  for (const name of o.without ?? []) delete access[name]
+
+  const readGroups = vi.fn(async () => {
+    log.push(['readGroups'])
+    const groups = o.groups ?? GROUPS
+    if (groups instanceof Error) throw groups
+    return groups
+  })
+  const locks = {
+    request: vi.fn(async (name: string, options: unknown, callback: (lock: unknown) => Promise<unknown>) => {
+      log.push(['lock', name, options])
+      return callback({ name, mode: 'exclusive' })
+    }),
+  }
+  const deps = {
+    access,
+    plan: o.plan ?? FIRST_OPEN,
+    readGroups,
+    open: vi.fn(() => (log.push(['open']), { bridge, worker })),
+    lane: createBitLane(),
+    locks,
+    subtle: globalThis.crypto.subtle,
+    now: () => clock.now,
+    today: TODAY,
+    tab: TAB,
+    page,
+    signal: controller.signal,
+  } as unknown as RunDeps
+
+  return { deps, log, worker, page, clock, controller, access: full, run: () => runUpload(deps) }
+}
+
+const names = (log: Entry[]) => log.map((entry) => entry[0])
+const afterLock = (log: Entry[]) => log.slice(log.findIndex((entry) => entry[0] === 'lock') + 1)
+const fromStream = (log: Entry[]) => log.slice(log.findIndex((entry) => entry[0] === 'stats.rows'))
+const reports = (log: Entry[]) => log.filter((entry) => entry[0] === 'report').map((entry) => entry[2])
+const saves = (log: Entry[]) => log.filter((entry) => entry[0] === 'saveSnapshots').map((entry) => entry[1] as SnapshotRow[])
+const savedKeys = (log: Entry[]) => saves(log).map((rows) => rows[0]!.key)
+const askedKeys = (log: Entry[]) => log.filter((entry) => entry[0] === 'sections').map((entry) => keyOfReq(entry[1] as SectionsReq))
+const report = (through: string | null, filledFrom: string | null, error: string | null, done: boolean) => ({ through, filledFrom, error, done })
+const DONE = report(Y, '2026-10-01', null, false)
+const loadReq = (read: DateRange) => ({ streamId: `s-${read.from}`, from: read.from, to: read.to, today: TODAY, closeToday: false, keep: true, groups: [G1], sunap: SUNAP_DEFS })
+
+beforeEach(() => {
+  for (const fn of [load, injAsk, sectionsAsk, splitAsk, keyRowsFn, reportRowFn, wideRowFn]) fn.mockReset()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('AC-4203.3 snap-day — 6달 읽기를 Worker에 남기고 열쇠마다 물어 한 번씩 저장', () => {
+  it('AC-4203.3 stats.rows(dayRead) → requestLoad(keep·처방·Block 묶음) → 이번 달 m → q90d → q30d → all report → q7d 차례로, 열쇠마다 sections·split을 물어 저장 한 번', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY })
+    await run()
+    expect(afterLock(log)).toEqual([
+      ['open'],
+      ['hello'],
+      ['bit.check', {}],
+      ['claim', TAB, expect.any(String)],
+      ['revenue.days', { from: Y, to: Y }],
+      ['saveRevenue', { from: Y, to: Y }],
+      ['report', TAB, DONE],
+      ['stats.rows', DAY_READ],
+      ['load', loadReq(DAY_READ)],
+      ...DAY_ORDER.flatMap((key) => keySteps(key, Y)),
+      ['saveSnapshots', [REPORT_ROW]],
+      ...keySteps('q7d', Y),
+      ['report', TAB, DONE],
+      ['report', TAB, { ...DONE, done: true }],
+      ['close'],
+      ['terminate'],
+    ])
+  })
+
+  it('AC-4203.3 keyRows에 열쇠 기간·자료 끝 날(= 읽은 끝)·서명·섹션·split 답·Worker checks·만든 줄을, reportRow에 읽은 기간·서명·보고 숫자를 넘긴다', async () => {
+    const report = { daily: [], monthly: [] }
+    const { run } = setup({ snapMarks: ONLY_DAY, view: (req) => ({ ...viewOk(req), report }) })
+    await run()
+    expect(keyRowsFn.mock.calls.map(([a]) => a.job.key)).toEqual([...DAY_ORDER, 'q7d'])
+    for (const [a] of keyRowsFn.mock.calls) {
+      expect(a).toEqual({ job: jobOf(a.job.key), asOf: Y, sig: SIG, sections: readyOf(splitReq(a.job.key) as SectionsReq), split: SPLIT_NONE, checks: CHECKS, lines: LINES })
+    }
+    expect(reportRowFn).toHaveBeenCalledExactlyOnceWith({ read: DAY_READ, sig: SIG, report })
+    expect(wideRowFn).not.toHaveBeenCalled()
+  })
+
+  it('AC-4203.3 확인 필요(quality incomplete)여도 멈추지 않고 저장하며 bit 줄 checks에 그 건수를 싣는다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY, view: viewUnsure })
+    await run()
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(keyRowsFn.mock.calls.map(([a]) => a.checks)).toEqual([CHECKS, CHECKS, CHECKS, CHECKS])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-4203.3·AC-4203.5 섹션 답이 ready가 아님·줄이 검사에 걸림·저장 실패·보고 벌 모자람인 열쇠는 건너뛰고 q7d는 그래도 맨 끝에 저장한다', async () => {
+    const { log, run } = setup({
+      snapMarks: ONLY_DAY,
+      sections: (req) => (keyOfReq(req) === 'm12' ? { kind: 'none' } : readyOf(req)),
+      saveSnap: async (rows) => {
+        if (rows[0]!.key === 'q90d') throw new SnapshotStoreError('E-STATS-SAVE-FAILED')
+      },
+      emptyKeys: ['q30d'],
+      noReport: true,
+    })
+    await run()
+    expect(askedKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+    // m12는 ready가 아니라 split도 묻지 않는다
+    expect(log.filter((entry) => entry[0] === 'split').map((entry) => keyOfReq(entry[1] as SectionsReq))).toEqual(['q90d', 'q30d', 'q7d'])
+    expect(savedKeys(log)).toEqual(['q90d', 'q7d'])
+    expect(saves(log).at(-1)).toEqual(rowsOf('q7d', Y))
+    // 저장 실패 번호는 조각 오류로 남는다
+    expect(reports(log)).toEqual([DONE, { ...DONE, error: 'E-STATS-SAVE-FAILED' }, { ...DONE, error: 'E-STATS-SAVE-FAILED', done: true }])
+  })
+})
+
+describe('AC-4203.4 snap-month — 2년 읽기로 지난 11달 · all wide · q12m', () => {
+  it('AC-4203.4 stats.rows(monthRead) → requestLoad → 지난 11달 m(옛 달부터) → q12m 섹션 답의 wideRow(all/wide) → q12m 차례로 저장', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_MONTH })
+    await run()
+    expect(fromStream(log)).toEqual([
+      ['stats.rows', MONTH_READ],
+      ['load', loadReq(MONTH_READ)],
+      ...MONTH_ORDER.flatMap((key) => keySteps(key, LAST_END)),
+      ['sections', sectionsReq('q12m')],
+      ['split', splitReq('q12m')],
+      ['saveSnapshots', [WIDE_ROW]],
+      ['saveSnapshots', rowsOf('q12m', LAST_END)],
+      ['report', TAB, DONE],
+      ['report', TAB, { ...DONE, done: true }],
+      ['close'],
+      ['terminate'],
+    ])
+    expect(wideRowFn).toHaveBeenCalledExactlyOnceWith({ read: MONTH_READ, sig: SIG, sections: readyOf(splitReq('q12m') as SectionsReq) })
+    expect(reportRowFn).not.toHaveBeenCalled()
+  })
+
+  it('AC-4203.4 표시가 둘 다 없으면 snap-day 다음에 snap-month가 돈다(통로·Worker는 한 벌)', async () => {
+    const { log, run, deps } = setup()
+    await run()
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([DAY_READ, MONTH_READ])
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d', ...MONTH_ORDER, 'all', 'q12m'])
+    expect(deps.open).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-4203.4·AC-4203.5 가운데 달이 저장 실패·검사 걸림·ready 아님이어도 이어 하고 wide·q12m은 맨 끝에 저장한다', async () => {
+    const { log, run } = setup({
+      snapMarks: ONLY_MONTH,
+      sections: (req) => (keyOfReq(req) === 'm07' ? { kind: 'none' } : readyOf(req)),
+      saveSnap: async (rows) => {
+        if (rows[0]!.key === 'm03') throw new SnapshotStoreError('E-STATS-SAVE-FAILED')
+      },
+      emptyKeys: ['m05'],
+    })
+    await run()
+    expect(askedKeys(log)).toEqual([...MONTH_ORDER, 'q12m'])
+    expect(savedKeys(log)).toEqual(MONTH_ORDER.filter((key) => key !== 'm05' && key !== 'm07').concat(['all', 'q12m']))
+    expect(saves(log).slice(-2)).toEqual([[WIDE_ROW], rowsOf('q12m', LAST_END)])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: 'E-STATS-SAVE-FAILED', done: true })
+  })
+
+  it('AC-4203.4 q12m 섹션 답이 ready가 아니면 wide·q12m 둘 다 저장하지 않는다(다음 날 다시)', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, sections: (req) => (keyOfReq(req) === 'q12m' ? { kind: 'none' } : readyOf(req)) })
+    await run()
+    expect(savedKeys(log)).toEqual(MONTH_ORDER)
+    expect(wideRowFn).not.toHaveBeenCalled()
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-4203.4 열쇠 사이마다 5분 한도를 보고 넘었으면 남은 열쇠(wide·q12m 포함)는 두고 끝낸다', async () => {
+    const env = setup({
+      snapMarks: ONLY_MONTH,
+      sections: (req) => {
+        env.clock.now += MINUTE
+        return readyOf(req)
+      },
+    })
+    await env.run()
+    // 1·2·3·4·5분 — 다섯째 달 뒤 5분이 차서 여섯째 달부터는 묻지 않는다
+    expect(RUN_MS).toBe(5 * MINUTE)
+    expect(askedKeys(env.log)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05'])
+    expect(savedKeys(env.log)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05'])
+    expect(wideRowFn).not.toHaveBeenCalled()
+    expect(reports(env.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-4203.4 매일 일에서 5분이 지나면 남은 열쇠(q7d 포함)를 두고, 달마다 일은 시작하지 않는다', async () => {
+    const env = setup({
+      sections: (req) => {
+        env.clock.now += 2 * MINUTE
+        return readyOf(req)
+      },
+    })
+    await env.run()
+    // m12(2분) → q90d(4분) → q30d(6분) → 보고·q7d 전에 멈춤
+    expect(askedKeys(env.log)).toEqual(DAY_ORDER)
+    expect(savedKeys(env.log)).toEqual(DAY_ORDER)
+    expect(reportRowFn).not.toHaveBeenCalled()
+    expect(env.log.filter((entry) => entry[0] === 'stats.rows')).toHaveLength(1)
+  })
+
+  it("AC-4203.4 섹션 답이 'old-helper'면 그 일을 끝내고(표시 줄도 안 함) 남은 snap 일의 비트 읽기도 하지 않는다", async () => {
+    const { log, run } = setup({ sections: (req) => (keyOfReq(req) === 'q90d' ? { kind: 'old-helper' } : readyOf(req)) })
+    await run()
+    expect(askedKeys(log)).toEqual(['m12', 'q90d'])
+    expect(savedKeys(log)).toEqual(['m12'])
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([DAY_READ])
+    expect(reports(log)).toEqual([DONE, DONE, { ...DONE, done: true }])
+  })
+
+  it.each<[string, (env: ReturnType<typeof setup>) => void]>([
+    ['탭이 숨으면', (env) => env.page.hide()],
+    ['앱 틀을 떠나면', (env) => env.controller.abort()],
+  ])('AC-4203.4 묻는 중 %s 그 자리에서 끊고 저장하지 않고 남은 열쇠·일도 하지 않는다', async (_name, interrupt) => {
+    const env = setup({ snapMarks: ONLY_DAY, sections: () => new Promise<BitSectionsView>(() => {}) })
+    const done = env.run()
+    await vi.waitFor(() => expect(names(env.log)).toContain('sections'))
+    interrupt(env)
+    await done
+    expect(names(env.log)).not.toContain('saveSnapshots')
+    expect(names(env.log).filter((name) => name === 'sections')).toHaveLength(1)
+    expect(names(env.log).slice(-3)).toEqual(['close', 'terminate', 'report'])
+    expect(reports(env.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+})
+
+describe('AC-4203.5 오류 — 조각 오류 · 확인 필요 뒤에도 통째 저장', () => {
+  it('AC-4203.5 앞 통계 일이 E-BIT-DATA-UNSURE로 멈춰도 남은 일 가운데 통째 저장 일만 하고(매출·주사치료 현황은 건너뜀) 마지막 오류는 E-BIT-DATA-UNSURE 그대로다', async () => {
+    const { log, run } = setup({
+      plan: { months: 2, throughDay: null },
+      sales: [],
+      coverage: [],
+      marks: { days: [], months: [] },
+      groups: { ...GROUPS, inj: INJ },
+      view: viewUnsure,
+    })
+    await run()
+    // 매출(어제 덩어리) → 통계 조각(확인 필요로 멈춤) → [옛 매출 둘·inj-week 건너뜀] → snap-day → snap-month
+    expect(names(log).filter((name) => name === 'revenue.days' || name === 'stats.rows' || name === 'inj')).toEqual([
+      'revenue.days',
+      'stats.rows',
+      'stats.rows',
+      'stats.rows',
+    ])
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1]).slice(1)).toEqual([DAY_READ, MONTH_READ])
+    expect(names(log)).not.toContain('saveStats')
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d', ...MONTH_ORDER, 'all', 'q12m'])
+    expect((reports(log).at(-1) as { error: string; done: boolean }).error).toBe('E-BIT-DATA-UNSURE')
+    expect((reports(log).at(-1) as { done: boolean }).done).toBe(true)
+  })
+
+  it('AC-4203.5 확인 필요로 멈춘 뒤 통째 저장 일이 조각 오류가 아닌 번호로 실패해도 거기서 멈추고 마지막 오류는 E-BIT-DATA-UNSURE 그대로다', async () => {
+    const { log, run } = setup({
+      plan: { months: 2, throughDay: null },
+      sales: [],
+      coverage: [],
+      marks: { days: [], months: [] },
+      view: viewUnsure,
+      // 번호 없는 저장 실패(E-AUTO-UPLOAD) — 조각 오류가 아니라 그 자리에서 멈춘다
+      saveSnap: async () => {
+        throw new Error('저장 실패')
+      },
+    })
+    await run()
+    // snap-day의 첫 저장에서 멈추고 snap-month는 하지 않는다
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1]).slice(1)).toEqual([DAY_READ])
+    expect(savedKeys(log)).toEqual(['m12'])
+    const last = reports(log).at(-1) as { error: string; done: boolean }
+    expect(last.error).toBe('E-BIT-DATA-UNSURE')
+    expect(last.done).toBe(true)
+  })
+
+  it('AC-4203.5 통째 저장 일의 비트 읽기 실패(E-BIT-READ-FAILED)는 조각 오류로 남기고 다음 snap 일을 한다', async () => {
+    const { log, run } = setup({
+      stream: async (range) => {
+        if (range.from === DAY_READ.from) throw new BridgeError('E-BIT-READ-FAILED')
+        return { id: `s-${range.from}`, count: 1 }
+      },
+    })
+    await run()
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([DAY_READ, MONTH_READ])
+    expect(savedKeys(log)).toEqual([...MONTH_ORDER, 'all', 'q12m'])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: 'E-BIT-READ-FAILED', done: true })
+  })
+})
+
+describe('AC-4203.6 읽기 — 표시·만든 줄을 다른 읽기와 함께, 없거나 실패면 통째 저장 일만 빠진다', () => {
+  it('AC-4203.6 잠금 전에 표시·만든 줄을 다른 읽기 다섯과 함께 읽는다', async () => {
+    const { log, run, access } = setup({ snapMarks: [markOf('q7d', Y), markOf('q12m', LAST_END)] })
+    await run()
+    const reads = log.slice(0, log.findIndex((entry) => entry[0] === 'lock')).map((entry) => entry[0])
+    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks'])
+    expect(access.readSnapshotMarks).toHaveBeenCalledWith()
+    expect(access.readDoctorLines).toHaveBeenCalledWith()
+    // 두 표시 줄이 지금 것이면 통째 저장 일이 없다
+    expect(names(log)).not.toContain('stats.rows')
+  })
+
+  it.each<[string, Options, string | null]>([
+    ['옛 호출(세 칸이 다 없음)', { without: ['readSnapshotMarks', 'readDoctorLines', 'saveSnapshots'] }, null],
+    ['저장 칸만 없음', { without: ['saveSnapshots'] }, null],
+    ['표시 읽기 실패(표가 아직 없음 포함)', { snapMarks: new SnapshotStoreError('E-STATS-READ-FAILED') }, null],
+    ['만든 줄 읽기 실패', { savedLines: new Error('줄 읽기 실패') }, null],
+    ['묶음 읽기 실패', { groups: new Error('묶음 읽기 실패') }, 'E-STATS-GROUP-READ-FAILED'],
+  ])('AC-4203.6 %s면 통째 저장 일만 없고 다른 일·알리기는 그대로 돈다', async (_name, options, error) => {
+    const { log, run } = setup(options)
+    await run()
+    expect(names(log).filter((name) => name === 'revenue.days' || name === 'stats.rows')).toEqual(['revenue.days'])
+    expect(names(log)).not.toContain('saveSnapshots')
+    expect(sectionsAsk).not.toHaveBeenCalled()
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error, done: true })
+  })
+})

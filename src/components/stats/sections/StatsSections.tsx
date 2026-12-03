@@ -15,7 +15,7 @@ import type { WideDays } from '@/components/stats/useWideDays'
 import { sunapSpan, workedDays } from '@/components/stats/sunapView'
 import { UIS_REPORT_DESC, UIS_RX_DESC, UIS_WHY } from '@/components/stats/uisarang/texts'
 import { UisAgeSection } from '@/components/stats/uisarang/UisAgeSection'
-import { UisNoteSection } from '@/components/stats/uisarang/UisNote'
+import { UisNote, UisNoteSection } from '@/components/stats/uisarang/UisNote'
 import { UisRxSection } from '@/components/stats/uisarang/UisRxSection'
 import { useUisPeriods, type UisPeriodsView } from '@/components/stats/uisarang/useUisPeriods'
 import { summaryCells, summaryDesc, type StatsInput, type StatsRange } from '@/components/stats/view'
@@ -40,6 +40,7 @@ import { MonthlyReportSection, ReportSection, reportTitle, type PickReport, type
 import { RevenueSection } from './RevenueSection'
 import { RevenueSummary } from './RevenueSummary'
 import { RevisitSection } from './RevisitSection'
+import { RxMonthOnceSection } from './RxMonthOnceSection'
 import { RxPickerSection } from './RxPickerSection'
 import { RxSection } from './RxSection'
 import { RxSplitSection } from './RxSplitSection'
@@ -56,7 +57,8 @@ import { WeekdaySection } from './WeekdaySection'
 // 카드 id는 탭 첫 카드 자리(CARD_IDS): 요약 칸 · 알림 줄 · 예약·전환 안내 · [묶음 고치기]가 onJump로 탭을 바꾸면 화면이 이 카드 제목에 초점을 옮긴다.
 //   요약: '평소와 다른 것'(wide를 받으면 늘 첫 카드, stats-tabs AC-9109.1) · 환자 요약 · 매출 요약(revenue를 받을 때만) · 이번 달 목표(wide·goals를 받을 때만).
 //     환자 요약 칸 넷 · 매출 요약 칸 둘 · 알림 줄은 누르면 그 탭으로 간다(onJump, AC-9107.1 ~ 9107.3). 이번 달 목표는 누르지 않는다(AC-9107.4)
-//   환자: 환자 수 추이 · 신환 재방문율 · 환자 구성(비트)
+//   환자: 환자 수 추이 · 신환 재방문율 · 환자 구성(비트) 카드 + 그 바로 아래 '1회 신환 환자' 카드(rx-month-once AC-4307.1). 1회 카드는 환자 탭이 다시 열릴 때
+//     고른 처방을 다시 읽는다(active). 의사랑 의원은 같은 제목 카드에 셀 수 없음 안내 하나다. 보는 중도 같다(쓰는 것이 없다)
 //   매출: 매출 칸(탭 넷 + bit를 받으면 '신환 1명당'). revenue를 받을 때만(통계 화면은 늘 준다)
 //   예약·전환: 초진·90일 예약률 · Block 전환 칸 셋 + 원장님별 탭으로 가는 안내 줄(AC-9102.3). sunap을 받을 때만(통계 화면은 늘 준다)
 //   예약: 예약 탭 예약의 최근 12달(통계 기간과 상관없음). calendar를 받을 때만(통계 화면은 늘 준다)
@@ -87,6 +89,7 @@ const SUMMARY = '환자 요약'
 const REVENUE_SUMMARY = '매출 요약'
 const REVENUE_SUMMARY_DESC = '총진료비 · 수납한 날 기준'
 const PATIENTS = '환자'
+const MONTH_ONCE = '1회 신환 환자' // RxMonthOnceSection 카드 제목과 같다(의사랑 자리)
 const REVENUE = '매출'
 const SUNAP = '예약·전환'
 const CALENDAR = '예약' // 옆 글은 CalendarSection이 같은 제목 칸 규칙으로 카드 머리에 놓는다
@@ -294,6 +297,13 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
             bitShown !== undefined && <PatientMixSection view={bitShown} range={input.range} hospitalName={hospitalName} />
           )}
         </StatsCard>
+        {uis ? (
+          <StatsCard title={MONTH_ONCE}>
+            <UisNote>{UIS_WHY.block}</UisNote>
+          </StatsCard>
+        ) : (
+          <RxMonthOnceSection input={input} active={tab === 'patients'} />
+        )}
       </Panel>
       {revenue !== undefined && tabs !== null && (
         <Panel id="revenue" tab={tab}>
@@ -441,7 +451,8 @@ function waitingCards(tab: StatsTabId, range: StatsRange, lastDay: string): Wait
     case 'summary':
       return [{ title: ALERTS }, { title: SUMMARY, desc: summaryDesc(range) }, { title: REVENUE_SUMMARY, desc: REVENUE_SUMMARY_DESC }, { title: GOAL }]
     case 'patients':
-      return [{ title: PATIENTS, desc: cardRangeText(range, lastDay) }]
+      // 환자 카드 바로 아래 1회 신환 환자 카드(rx-month-once AC-4307.1). 그 카드는 옆 글이 없다(설명은 고른 것에 따라 본문 첫 줄)
+      return [{ title: PATIENTS, desc: cardRangeText(range, lastDay) }, { title: MONTH_ONCE }]
     case 'revenue':
       return [{ title: REVENUE }]
     case 'sunap':

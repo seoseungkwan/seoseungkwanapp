@@ -11,6 +11,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
+import type { PickSet } from '@/types/monthOnce'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { BitSectionsView, RxSplitView, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
@@ -891,6 +892,73 @@ describe('AC-8018.4 load의 sunap', () => {
     const { message, streamId } = await loadMessage(over)
     expect(message).toEqual({ ...NOW, streamId })
     expect('sunap' in message!).toBe(false)
+  })
+})
+
+// 1회 신환 환자(rx-month-once AC-4303.2): 통계 화면이 누를 때 읽은 고른 처방 묶음(picks, 거절하지 않는 약속)을 load에 넘기면
+// Worker load에 monthOnce: { picks }가 간다. 비트 요청(stats.rows)은 picks를 기다리지 않고 도우미에는 아무것도 더하지 않는다. 열쇠·코드는 지어낸 값이다
+describe('AC-4303.2 load의 picks', () => {
+  const NOW = { type: 'load', from: RANGE.from, to: RANGE.to, today: TODAY, closeToday: false, groups: [] }
+  const SET: PickSet = { key: 't0123456789abcdef', codes: ['A100', 'B200'] }
+  const loads = (sent: StatsWorkerRequest[]) => sent.filter((message) => message.type === 'load')
+  // 진짜 시계로 한 번 쉬어, 이어 달린 약속을 모두 돌린다
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+  async function loadMessage(over: { picks?: Promise<PickSet | null> }) {
+    const { fake, view, port } = drawReady()
+    act(() => {
+      void view.result.current.load({ range: RANGE, today: TODAY, closeToday: false, ...over })
+    })
+    const request = port.last()
+    expect(request.cmd).toBe('stats.rows')
+    expect(request.args).toEqual(RANGE) // 도우미 요청에는 고른 처방이 가지 않는다
+    act(() => port.reply({ v: 1, id: request.id, type: 'end', count: 0, bytes: 0, sha256: SHA }))
+    await waitFor(() => expect(loads(fake.sent)).toHaveLength(1))
+    const message = fake.sent.at(-1)
+    fake.reply({ type: 'loaded', streamId: request.id as string, view: VIEW })
+    return { message, streamId: request.id as string }
+  }
+
+  it('AC-4303.2: picks가 고른 처방 묶음으로 풀리면 Worker load 메시지에 monthOnce: { picks: { key, codes } }가 있다', async () => {
+    const { message, streamId } = await loadMessage({ picks: Promise.resolve(SET) })
+    expect(message).toEqual({ ...NOW, streamId, monthOnce: { picks: SET } })
+  })
+
+  it('AC-4303.2: picks가 null(고른 처방 없음·못 읽음)로 풀리면 monthOnce: { picks: null }이다', async () => {
+    const { message, streamId } = await loadMessage({ picks: Promise.resolve(null) })
+    expect(message).toEqual({ ...NOW, streamId, monthOnce: { picks: null } })
+  })
+
+  it('AC-4303.2: picks를 주지 않으면 Worker load 메시지에 monthOnce 칸이 없다(지금 모양 그대로)', async () => {
+    const { message, streamId } = await loadMessage({})
+    expect(message).toEqual({ ...NOW, streamId })
+    expect('monthOnce' in message!).toBe(false)
+  })
+
+  it('AC-4303.2: picks가 풀리기 전에 stats.rows 요청이 바로 나가고, Worker load는 비트 요청이 끝나고 picks가 풀린 뒤에 간다', async () => {
+    const { fake, view, port } = drawReady()
+    let resolvePicks!: (set: PickSet | null) => void
+    const picks = new Promise<PickSet | null>((resolve) => (resolvePicks = resolve))
+    let answer: StatsLoaded | null = null
+    const sentBefore = port.sent.length
+    act(() => {
+      void view.result.current.load({ range: RANGE, today: TODAY, closeToday: false, picks }).then((loaded) => (answer = loaded))
+    })
+    expect(port.sent).toHaveLength(sentBefore + 1)
+    const request = port.last()
+    expect(request.cmd).toBe('stats.rows')
+    act(() => port.reply({ v: 1, id: request.id, type: 'end', count: 0, bytes: 0, sha256: SHA }))
+    await settle()
+    expect(loads(fake.sent)).toEqual([]) // 비트 요청은 끝났지만 고른 처방이 아직이다
+
+    resolvePicks(SET)
+    await waitFor(() => expect(loads(fake.sent)).toHaveLength(1))
+    expect(fake.sent.at(-1)).toEqual({ ...NOW, streamId: request.id, monthOnce: { picks: SET } })
+    fake.reply({ type: 'loaded', streamId: request.id as string, view: VIEW })
+    await waitFor(() => expect(answer).toEqual(VIEW))
   })
 })
 

@@ -1,7 +1,8 @@
-import { addMonths, compareYmd, isMonth, isYmd, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp, Totals } from '@/types/analysis'
 import type { NewDoctorLine } from '@/types/db'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
+import type { PickOnce } from '@/types/monthOnce'
 import {
   AGAIN_WINDOWS,
   type AgainCounts,
@@ -147,11 +148,11 @@ function rxOf(value: unknown, withFollowup: boolean, optional: readonly string[]
 // 날 처방 줄. once(1회 신환)는 선택 칸이고 0 이상 그 줄 신환 이하 정수다(spec first90 AC-4409.2).
 // 없으면(이 기능 전에 저장한 날) 돌려주는 줄에도 없다. undefined는 없는 것과 같다
 function dayRxOf(value: unknown): DayPayload['rx'][number] | null {
-  const rx = rxOf(value, false, ['once'])
+  const rx = rxOf(value, false, ['once', 'monthOnce'])
   if (rx === null) return null
   const { once } = value as Fields
-  if (once === undefined) return rx
-  return isCount(once) && once <= rx.newPatients ? { ...rx, once } : null
+  if (once === undefined) return rxMonthOnceOf(rx, value)
+  return isCount(once) && once <= rx.newPatients ? rxMonthOnceOf({ ...rx, once }, value) : null
 }
 
 function groupOf(value: unknown, withFollowup: boolean) {
@@ -320,9 +321,45 @@ export function validateMonthPayload(value: unknown): MonthPayload | null {
   return dropoff === null ? null : { ...payload, dropoff }
 }
 
-// again·sunap은 선택 칸: 없으면(이 기능 전에 저장한 줄) 돌려주는 객체에도 없다. undefined는 없는 것과 같다(JSON에 남지 않는 값)
+// ── 그 달 1회 신환(spec rx-month-once AC-4302.2) ──
+// 고른 처방 묶음 열쇠: treatmentView GROUP_KEY와 같은 글(환자 자료 구역 밖 화면 파일을 부르지 않으려고 옮겨 둔다). GROUP_ID는 더 넓어 쓰지 않는다
+const PICK_KEY = /^t[0-9a-f]{16}$/
+const PICK_ONCE_KEYS = ['key', 'newPatients', 'once']
+
+// 날 처방 줄 monthOnce: 선택 칸, 0 이상 그 줄 신환 이하 정수이고 그 줄에 once가 있으면 once 이상이다(그 달 말일까지 또 안 받은 수 ≥ 끝까지 또 안 받은 수).
+// 없으면 돌려주는 줄에도 없다. undefined는 없는 것과 같다
+function rxMonthOnceOf(line: DayPayload['rx'][number], value: unknown): DayPayload['rx'][number] | null {
+  const { monthOnce } = value as Fields
+  if (monthOnce === undefined) return line
+  if (!isCount(monthOnce) || monthOnce > line.newPatients || (line.once !== undefined && line.once > monthOnce)) return null
+  return { ...line, monthOnce }
+}
+
+// 날 줄 pickOnce: 열쇠가 정확히 셋, key는 묶음 열쇠 모양, 두 수는 0 이상 정수이고 once ≤ newPatients ≤ 그날 처방 줄 신환 합(한 사람 한 번이라 합보다 클 수 없다)
+function pickOnceOf(value: unknown, rxNewPatients: number): PickOnce | null {
+  const o = exactly(value, PICK_ONCE_KEYS)
+  if (o === null) return null
+  const { key, newPatients, once } = o
+  if (typeof key !== 'string' || !PICK_KEY.test(key) || !isCount(newPatients) || !isCount(once)) return null
+  return once <= newPatients && newPatients <= rxNewPatients ? { key, newPatients, once } : null
+}
+
+// 날 줄 monthOnceTo·pickOnce. monthOnceTo는 그날 − 1일 ~ 그 달 말일의 날짜이고, 처방 줄 monthOnce나 pickOnce가 있으면 꼭 있어야 한다.
+// 돌려주는 것은 있는 칸만 든 새 객체(셋 다 없으면 빈 객체). 그 달 말일을 셀 수 없는 해(9999년 12월)면 null — 던지지 않는다
+function dayMonthOnceOf(o: Fields, day: string, rx: DayPayload['rx']): Pick<DayPayload, 'monthOnceTo' | 'pickOnce'> | null {
+  const { monthOnceTo, pickOnce } = o
+  if (monthOnceTo === undefined) return pickOnce === undefined && rx.every((line) => line.monthOnce === undefined) ? {} : null
+  const last = lastDayOf(monthOf(day))
+  if (typeof monthOnceTo !== 'string' || !isYmd(monthOnceTo) || last === null) return null
+  if (compareYmd(monthOnceTo, addDays(day, -1)) < 0 || compareYmd(monthOnceTo, last) > 0) return null
+  if (pickOnce === undefined) return { monthOnceTo }
+  const checked = pickOnceOf(pickOnce, rx.reduce((total, line) => total + line.newPatients, 0))
+  return checked === null ? null : { monthOnceTo, pickOnce: checked }
+}
+
+// again·sunap·monthOnceTo·pickOnce는 선택 칸: 없으면(이 기능 전에 저장한 줄) 돌려주는 객체에도 없다. undefined는 없는 것과 같다(JSON에 남지 않는 값)
 export function validateDayPayload(value: unknown): DayPayload | null {
-  const o = exactly(value, DAY_KEYS, ['again', 'sunap'])
+  const o = exactly(value, DAY_KEYS, ['again', 'sunap', 'monthOnceTo', 'pickOnce'])
   if (o === null || o.schemaVersion !== 2 || o.quality !== 'valid') return null
   const { day, partial } = o
   if (typeof day !== 'string' || !isYmd(day) || typeof partial !== 'boolean') return null
@@ -343,7 +380,8 @@ export function validateDayPayload(value: unknown): DayPayload | null {
     if (sunap === null) return null
     payload.sunap = sunap
   }
-  return payload
+  const monthOnce = dayMonthOnceOf(o, day, rx)
+  return monthOnce === null ? null : { ...payload, ...monthOnce }
 }
 
 /** 통계 탭에서 고른 처방 한 줄(AC-811.1). 코드는 isCode, 이름은 isText를 지나고 둘 다 제어 문자가 없어야 한다 */
@@ -591,4 +629,567 @@ export function validateInjWeekSave(value: unknown): InjWeekSaveBody | null {
     if (fees === null || !namedIn(fees, month)) return null
   }
   return { v: 1, group: o.group, month, previous, fates, fees }
+}
+
+// ── 통계 통째 저장본(stats-snapshot) ──
+// 저장 전(lib/storage/snapshots)과 읽은 뒤 같은 검사를 쓴다(spec stats-snapshot AC-4202.3~AC-4202.6, ADR-061).
+// 몸은 Worker가 화면에 주는 값 그대로라 칸마다 정해 둔 모양·글자 검사·한도만 받는다(묶음 이름·원장님 이름·처방 코드·수·금액뿐).
+// 크기는 표 검사 octet_length(body::text)와 같은 jsonbBytes로 잰다. 지금 함수는 고치지 않고 이 묶음 안에만 더한다.
+// 이 묶음의 import는 여기 둔다 — 파일 앞쪽은 같은 때 만드는 rx-month-once가 고친다(같은 줄을 겹쳐 고치지 않게)
+import type { ClinicReportNumbers } from '@/types/clinicReport'
+import type { SnapshotBodies, SnapshotKey, SnapshotPart, SnapshotRow, SnapshotSpan } from '@/types/snapshot'
+import type {
+  CompareGroup,
+  DoctorLine,
+  DoctorLines,
+  DoctorRow,
+  DoctorRxBase,
+  DoctorRxView,
+  DoctorsView,
+  DoseRow,
+  FreshRow,
+  FreshWindow,
+  MixRow,
+  MixRowKind,
+  MonthValue,
+  PatientMix,
+  PatientValue,
+  PatientValueLine,
+  PeriodValue,
+  RxInterval,
+  RxSplit,
+  RxSplitLine,
+  RxTimes,
+  Split,
+  StatsChecks,
+  VisitHourRow,
+  VisitHours,
+  VisitPeak,
+} from '@/types/stats'
+import type { DoctorBreakdown, DoctorRates } from '@/types/sunap'
+import { jsonbBytes } from './jsonbText'
+
+/** 칸마다 몸 크기 한도(바이트, 표 stats_snapshots 검사와 같음) */
+export const SNAPSHOT_PART_BYTES: Readonly<Record<SnapshotPart, number>> = { bit: 131_072, split: 262_144, rx: 1_048_576, wide: 65_536, report: 32_768 }
+
+const SNAP_ROW_KEYS = ['key', 'part', 'asOf', 'span', 'sig', 'body']
+const SNAP_SPAN_KEYS = ['from', 'to', 'prevFrom', 'prevTo']
+const SNAP_KEY = /^(q7d|q30d|q90d|q12m|m(0[1-9]|1[0-2])|all)$/
+const SNAP_PARTS: readonly SnapshotPart[] = ['bit', 'split', 'rx', 'wide', 'report']
+const SNAP_SIG = /^s[0-9a-f]{16}$/
+const SNAP_FIRST_DAY = '2020-01-01' // 표 검사 as_of >= 2020-01-01
+// bit 몸
+const SNAP_BIT_KEYS = ['v', 'mix', 'hours', 'doctors', 'sunap', 'sunapDoctors', 'period', 'checks']
+const SNAP_MIX_PAIR_KEYS = ['all', 'new']
+const SNAP_MIX_KEYS = ['total', 'compared', 'age', 'insurance', 'city', 'town']
+const SNAP_MIX_TOTAL_KEYS = ['people', 'visits']
+const SNAP_MIX_ROW_KEYS = ['label', 'people', 'visits', 'share', 'kind', 'previous']
+const SNAP_MIX_KINDS: readonly MixRowKind[] = ['row', 'rest', 'noTown', 'none']
+const SNAP_REST_LABEL = /^그 밖 [1-9]\d{0,2}(?:,\d{3})*곳$/ // patientMix '그 밖 N곳'(세 자리 쉼표)
+const SNAP_MAX_AGE_ROWS = 20
+const SNAP_MAX_INSURANCE = 100
+const SNAP_MAX_PLACES = 20 // 동네 목록마다(보통 10줄 + 그 밖·동 없는 주소·주소 없음)
+const SNAP_HOURS_KEYS = ['hours', 'rows', 'unknown', 'peak']
+const SNAP_HOUR_ROW_KEYS = ['weekday', 'openDays', 'cells']
+const SNAP_PEAK_KEYS = ['weekday', 'hour', 'average']
+const SNAP_DAY_HOURS = 24
+const SNAP_DOCTOR_TABLE_KEYS = ['kind', 'rows', 'total']
+const SNAP_DOCTOR_ROW_KEYS = ['label', 'patients', 'newPatients', 'visits', 'amount', 'perVisit', 'share']
+const SNAP_BREAKDOWN_KEYS = ['rows', 'total']
+const SNAP_RATES_ROW_KEYS = ['code', 'label', 'rates']
+const SNAP_VALUE_KEYS = ['n', 'average', 'times', 'perVisit', 'lines']
+const SNAP_VALUE_LINE_KEYS = ['groups', 'n', 'average']
+const SNAP_MAX_VALUE_LINES = 50
+const SNAP_CHECK_KEYS = ['noChart', 'duplicate', 'noFirst']
+// split·rx 몸
+const SNAP_SPLIT_BODY_KEYS = ['v', 'split']
+const SNAP_SPLIT_KEYS = ['from', 'to', 'visits', 'patients', 'newPatients', 'returning', 'lines', 'invalidCodes']
+const SNAP_SPLIT_LINE_KEYS = ['code', 'label', 'newPatients', 'returning', 'total']
+const SNAP_MAX_SPLIT_LINES = 2_000
+const SNAP_RX_BODY_KEYS = ['v', 'doctorRx', 'lines']
+const SNAP_RX_READY_KEYS = ['kind', 'doctors', 'visits', 'bases', 'fresh', 'compare', 'dose', 'hasDose']
+const SNAP_CELLS_KEYS = ['sum', 'week', 'month']
+const SNAP_MONTH_CELL_KEYS = ['key', 'value']
+const SNAP_MAX_MONTH_CELLS = 30
+const SNAP_BASE_KEYS = ['key', 'with', 'base', 'withCounts', 'only', 'interval', 'waiting', 'times']
+const SNAP_PAIR_KEYS = ['visit', 'base']
+const SNAP_INTERVAL_KEYS = ['counted', 'd7', 'd14', 'd30', 'days'] as const
+const SNAP_TIMES_KEYS = ['patients', 'times', 'sum']
+const SNAP_TIMES_STEPS = 4 // 1·2·3·4회 이상
+const SNAP_FRESH_KEYS = ['line', 'd7', 'd14', 'd30']
+const SNAP_WINDOW_KEYS = ['cohort', 'within']
+const SNAP_COMPARE_KEYS = ['key', 'counts', 'codes']
+const SNAP_COMPARE_CODE_KEYS = ['code', 'counts']
+const SNAP_DOSE_KEYS = ['line', 'n', 'q']
+const SNAP_LINES_KEYS = ['fresh', 'dose']
+const SNAP_LINE_KEYS = ['name', 'codes']
+const SNAP_MAX_LINES = 100 // 만든 줄 종류마다
+// wide·report 몸
+const SNAP_WIDE_KEYS = ['v', 'dropoff', 'values']
+const SNAP_MAX_VALUES = 25
+const SNAP_REPORT_KEYS = ['v', 'daily', 'monthly']
+const SNAP_REPORT_COUNTS = ['totalVisits', 'newPatients', 'returnPatients'] as const
+const SNAP_REPORT_AMOUNTS = ['totalAmount', 'insurerAmount', 'noncoveredAmount', 'cashAmount', 'cardAmount', 'transferAmount'] as const
+const SNAP_TREATMENTS = ['manual', 'eswt', 'carm', 'sono', 'cryo'] as const
+const SNAP_REPORT_OK_KEYS = ['ok', 'period', ...SNAP_REPORT_COUNTS, ...SNAP_REPORT_AMOUNTS, 'treatments', 'laCodes', 'financeUnconfirmed', 'notes']
+const SNAP_REPORT_FAIL_KEYS = ['ok', 'period', 'reason']
+const SNAP_LA_KEYS = ['code', 'count']
+const SNAP_MAX_LA_CODES = 500 // 도우미 StatsReport.cs MaxLaCodes(500번째까지 넣고 501번째에서 멈춤)
+const SNAP_MAX_NOTES = 20
+const SNAP_MAX_NOTE = 300
+
+const isShare = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1
+const isFiniteRatio = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const isNonNegative = (value: unknown): value is number => isFiniteRatio(value) && value >= 0
+const isGroupId = (value: unknown): value is string => typeof value === 'string' && GROUP_ID.test(value)
+const groupIdOf = (value: unknown): string | null => (isGroupId(value) ? value : null)
+const isIndexBelow = (value: unknown, size: number): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < size
+
+// null이면 null, 아니면 검사한 값. 검사에 걸리면 undefined(틀림)
+function nullable<T>(value: unknown, of: (item: unknown) => T | null): T | null | undefined {
+  if (value === null) return null
+  return of(value) ?? undefined
+}
+
+// ── bit 몸 ──
+
+// 환자 구성 한 줄. 동네(place) 목록의 row 줄은 5명 이상, rest 줄 라벨은 '그 밖 N곳'. 증감(previous)은 row 줄만 수
+function snapMixRowOf(value: unknown, place: boolean): MixRow | null {
+  const o = exactly(value, SNAP_MIX_ROW_KEYS)
+  if (o === null) return null
+  const { label, people, visits, share, kind, previous } = o
+  if (!isText(label, true) || !isCount(people) || !isCount(visits) || !isShare(share)) return null
+  const found = SNAP_MIX_KINDS.find((one) => one === kind)
+  if (found === undefined) return null
+  if (found === 'row' ? previous !== null && !isCount(previous) : previous !== null) return null
+  if (place && found === 'row' && people < MIN_REGION_PATIENTS) return null
+  if (place && found === 'rest' && !SNAP_REST_LABEL.test(label)) return null
+  return { label, people, visits, share, kind: found, previous: previous as number | null }
+}
+
+function snapMixOf(value: unknown): PatientMix | null {
+  const o = exactly(value, SNAP_MIX_KEYS)
+  const total = o === null ? null : exactly(o.total, SNAP_MIX_TOTAL_KEYS)
+  if (o === null || total === null || typeof o.compared !== 'boolean') return null
+  const { people, visits } = total
+  if (!isCount(people) || !isCount(visits)) return null
+  const age = listOf(o.age, SNAP_MAX_AGE_ROWS, (item) => snapMixRowOf(item, false))
+  const insurance = listOf(o.insurance, SNAP_MAX_INSURANCE, (item) => snapMixRowOf(item, false))
+  const city = listOf(o.city, SNAP_MAX_PLACES, (item) => snapMixRowOf(item, true))
+  const town = listOf(o.town, SNAP_MAX_PLACES, (item) => snapMixRowOf(item, true))
+  if (age === null || insurance === null || city === null || town === null) return null
+  return { total: { people, visits }, compared: o.compared, age, insurance, city, town }
+}
+
+function snapHourRowOf(value: unknown, cells: number): VisitHourRow | null {
+  const o = exactly(value, SNAP_HOUR_ROW_KEYS)
+  if (o === null) return null
+  const { weekday, openDays } = o
+  if (!isCount(weekday) || weekday < 1 || weekday > WEEK_DAYS || !isCount(openDays)) return null
+  const counts = countsOfLength(o.cells, cells)
+  return counts === null ? null : { weekday, openDays, cells: counts }
+}
+
+function snapPeakOf(value: unknown): VisitPeak | null {
+  const o = exactly(value, SNAP_PEAK_KEYS)
+  if (o === null) return null
+  const { weekday, hour, average } = o
+  if (!isCount(weekday) || weekday < 1 || weekday > WEEK_DAYS || !isCount(hour) || hour >= SNAP_DAY_HOURS || !isNonNegative(average)) return null
+  return { weekday, hour, average }
+}
+
+// 시간대별 접수: 시(0~23 오름) · 요일 줄(1~7 겹치지 않음, 칸 수 = 시 수) · 시각 모름 · 가장 붐빈 칸(null 가능)
+function snapHoursOf(value: unknown): VisitHours | null {
+  const o = exactly(value, SNAP_HOURS_KEYS)
+  if (o === null || !isCount(o.unknown)) return null
+  const hours = listOf(o.hours, SNAP_DAY_HOURS, (item) => (isCount(item) && item < SNAP_DAY_HOURS ? item : null))
+  if (hours === null || hours.some((hour, i) => i > 0 && hour <= hours[i - 1]!)) return null
+  const rows = listOf(o.rows, WEEK_DAYS, (item) => snapHourRowOf(item, hours.length))
+  if (rows === null || new Set(rows.map((row) => row.weekday)).size !== rows.length) return null
+  const peak = nullable(o.peak, snapPeakOf)
+  return peak === undefined ? null : { hours, rows, unknown: o.unknown, peak }
+}
+
+// 원장님별 한 줄: 이름 · 수 · 금액(원 정수, 음수 가능) · 건당 진료비(정수 또는 null) · 비중(유한 수 또는 null — 환불로 1을 넘을 수 있다)
+function snapDoctorRowOf(value: unknown): DoctorRow | null {
+  const o = exactly(value, SNAP_DOCTOR_ROW_KEYS)
+  if (o === null) return null
+  const { label, patients, newPatients, visits, amount, perVisit, share } = o
+  if (!isText(label, true) || !isCount(patients) || !isCount(newPatients) || !isCount(visits) || !isAmount(amount)) return null
+  if ((perVisit !== null && !isAmount(perVisit)) || (share !== null && !isFiniteRatio(share))) return null
+  return { label, patients, newPatients, visits, amount, perVisit, share }
+}
+
+function snapDoctorsOf(value: unknown): DoctorsView | null {
+  if (exactly(value, ['kind'])?.kind === 'single') return { kind: 'single' }
+  const o = exactly(value, SNAP_DOCTOR_TABLE_KEYS)
+  if (o === null || o.kind !== 'table') return null
+  const rows = listOf(o.rows, MAX_DOCTORS, snapDoctorRowOf)
+  const total = snapDoctorRowOf(o.total)
+  return rows === null || total === null ? null : { kind: 'table', rows, total }
+}
+
+function snapRatesRowOf(value: unknown): DoctorRates | null {
+  const o = exactly(value, SNAP_RATES_ROW_KEYS)
+  if (o === null) return null
+  const { code, label } = o
+  const rates = sunapOf(o.rates)
+  if ((code !== null && !isCode(code)) || !isText(label, true) || rates === null) return null
+  return { code, label, rates }
+}
+
+// 원장님별 Block 전환: 원장님 코드(null = 미지정)·이름·아홉 칸 줄과 합계 아홉 칸
+function snapBreakdownOf(value: unknown): DoctorBreakdown | null {
+  const o = exactly(value, SNAP_BREAKDOWN_KEYS)
+  if (o === null) return null
+  const rows = listOf(o.rows, MAX_DOCTORS, snapRatesRowOf)
+  const total = sunapOf(o.total)
+  return rows === null || total === null ? null : { rows, total }
+}
+
+// 받은 치료 줄: 묶음 열쇠 목록(null = 그 밖) · 인원 1명 이상(5명 미만도) · 1명당 금액(음수 가능)
+function snapValueLineOf(value: unknown): PatientValueLine | null {
+  const o = exactly(value, SNAP_VALUE_LINE_KEYS)
+  if (o === null) return null
+  const { n, average } = o
+  const groups = nullable(o.groups, (item) => listOf(item, MAX_GROUPS, groupIdOf))
+  if (groups === undefined || !isCount(n) || n < 1 || !isAmount(average)) return null
+  return { groups, n, average }
+}
+
+// 신환 1명당 숫자: 대상 수 · 1명당·한 번 올 때 금액(음수 가능) · 내원 횟수(0 이상 유한 수) · 줄(50까지, 대상 0이면 없음)
+function snapValueOf(o: Fields): PatientValue | null {
+  const { n, average, times, perVisit } = o
+  if (!isCount(n) || !isAmount(average) || !isAmount(perVisit) || !isNonNegative(times)) return null
+  const lines = listOf(o.lines, SNAP_MAX_VALUE_LINES, snapValueLineOf)
+  return lines === null || (n === 0 && lines.length > 0) ? null : { n, average, times, perVisit, lines }
+}
+
+function snapPeriodValueOf(value: unknown): PeriodValue | null {
+  const o = exactly(value, ['from', 'to', ...SNAP_VALUE_KEYS])
+  if (o === null) return null
+  const { from, to } = o
+  if (!isDay(from) || !isDay(to) || compareYmd(from, to) > 0) return null
+  const base = snapValueOf(o)
+  return base === null ? null : { ...base, from, to }
+}
+
+// 달마다 신환 1명당 한 줄: 달 · 센 끝 날(그 달 안)
+function snapMonthValueOf(value: unknown): MonthValue | null {
+  const o = exactly(value, ['month', 'to', ...SNAP_VALUE_KEYS])
+  if (o === null) return null
+  const { month, to } = o
+  if (typeof month !== 'string' || !isMonth(month) || !isDay(to)) return null
+  const last = lastDayOf(month)
+  if (last === null || compareYmd(to, `${month}-01`) < 0 || compareYmd(to, last) > 0) return null
+  const base = snapValueOf(o)
+  return base === null ? null : { ...base, month, to }
+}
+
+function snapChecksOf(value: unknown): StatsChecks | null {
+  const o = exactly(value, SNAP_CHECK_KEYS)
+  if (o === null) return null
+  const { noChart, duplicate, noFirst } = o
+  return isCount(noChart) && isCount(duplicate) && isCount(noFirst) ? { noChart, duplicate, noFirst } : null
+}
+
+function snapBitOf(value: unknown): SnapshotBodies['bit'] | null {
+  const o = exactly(value, SNAP_BIT_KEYS)
+  if (o === null || o.v !== 1) return null
+  const pair = exactly(o.mix, SNAP_MIX_PAIR_KEYS)
+  const all = pair === null ? null : snapMixOf(pair.all)
+  const fresh = pair === null ? null : snapMixOf(pair.new)
+  const hours = snapHoursOf(o.hours)
+  const doctors = snapDoctorsOf(o.doctors)
+  const checks = snapChecksOf(o.checks)
+  if (all === null || fresh === null || hours === null || doctors === null || checks === null) return null
+  const sunap = nullable(o.sunap, sunapOf)
+  // 원장님별 Block 전환은 Block 전환이 있을 때만 있다
+  const sunapDoctors = nullable(o.sunapDoctors, (item) => (sunap === null ? null : snapBreakdownOf(item)))
+  const period = nullable(o.period, snapPeriodValueOf)
+  if (sunap === undefined || sunapDoctors === undefined || period === undefined) return null
+  return { v: 1, mix: { all, new: fresh }, hours, doctors, sunap, sunapDoctors, period, checks }
+}
+
+// ── split·rx 몸 ──
+
+function snapSplitLineOf(value: unknown): RxSplitLine | null {
+  const o = exactly(value, SNAP_SPLIT_LINE_KEYS)
+  if (o === null) return null
+  const { code, label, newPatients, returning, total } = o
+  if (!isCode(code) || !isText(label) || !isCount(newPatients) || !isCount(returning) || !isCount(total)) return null
+  return { code, label, newPatients, returning, total }
+}
+
+// 처방별 신환·재진: 기간 = 줄 span의 from·to, 수, 처방 줄(2,000까지)
+function snapSplitOf(value: unknown, span: SnapshotSpan): RxSplit | null {
+  const o = exactly(value, SNAP_SPLIT_KEYS)
+  if (o === null || o.from !== span.from || o.to !== span.to) return null
+  const { visits, patients, newPatients, returning, invalidCodes } = o
+  if (!isCount(visits) || !isCount(patients) || !isCount(newPatients) || !isCount(returning) || !isCount(invalidCodes)) return null
+  const lines = listOf(o.lines, SNAP_MAX_SPLIT_LINES, snapSplitLineOf)
+  return lines === null ? null : { from: span.from, to: span.to, visits, patients, newPatients, returning, lines, invalidCodes }
+}
+
+function snapSplitBodyOf(value: unknown, span: SnapshotSpan): SnapshotBodies['split'] | null {
+  const o = exactly(value, SNAP_SPLIT_BODY_KEYS)
+  if (o === null || o.v !== 1) return null
+  const split = nullable(o.split, (item) => snapSplitOf(item, span))
+  return split === undefined ? null : { v: 1, split }
+}
+
+// 원장님마다 한 칸(수)
+const snapPerOf =
+  (size: number) =>
+  (value: unknown): number[] | null =>
+    countsOfLength(value, size)
+
+// 총투여량 양 칸: 원장님마다 0 이상 유한 수 또는 null
+const snapDoseCellOf =
+  (size: number) =>
+  (value: unknown): (number | null)[] | null =>
+    Array.isArray(value) && value.length === size && value.every((q: unknown) => q === null || isNonNegative(q)) ? [...(value as (number | null)[])] : null
+
+// 칸 셋: 기간 합 · 요일 일곱 · 달마다(열쇠 YYYY-MM, 30칸까지)
+function snapCellsOf<T>(value: unknown, cell: (item: unknown) => T | null): Split<T> | null {
+  const o = exactly(value, SNAP_CELLS_KEYS)
+  if (o === null || !Array.isArray(o.week) || o.week.length !== WEEK_DAYS) return null
+  const sum = cell(o.sum)
+  const week = listOf(o.week, WEEK_DAYS, cell)
+  const month = listOf(o.month, SNAP_MAX_MONTH_CELLS, (item) => {
+    const m = exactly(item, SNAP_MONTH_CELL_KEYS)
+    if (m === null || typeof m.key !== 'string' || !isMonth(m.key)) return null
+    const checked = cell(m.value)
+    return checked === null ? null : { key: m.key, value: checked }
+  })
+  return sum === null || week === null || month === null ? null : { sum, week, month }
+}
+
+function snapIntervalOf(size: number) {
+  return (value: unknown): RxInterval | null => {
+    const o = exactly(value, SNAP_INTERVAL_KEYS)
+    if (o === null) return null
+    const [counted, d7, d14, d30, days] = SNAP_INTERVAL_KEYS.map((key) => countsOfLength(o[key], size))
+    return counted && d7 && d14 && d30 && days ? { counted, d7, d14, d30, days } : null
+  }
+}
+
+function snapTimesOf(value: unknown, size: number): RxTimes | null {
+  const o = exactly(value, SNAP_TIMES_KEYS)
+  if (o === null || !Array.isArray(o.times) || o.times.length !== SNAP_TIMES_STEPS) return null
+  const patients = countsOfLength(o.patients, size)
+  const sum = countsOfLength(o.sum, size)
+  const steps = listOf(o.times, SNAP_TIMES_STEPS, snapPerOf(size))
+  if (patients === null || sum === null || steps === null) return null
+  return { patients, times: [steps[0]!, steps[1]!, steps[2]!, steps[3]!], sum }
+}
+
+// 둘(visit·base) 묶음
+function snapPairOf<T>(value: unknown, of: (item: unknown) => T | null): { visit: T; base: T } | null {
+  const o = exactly(value, SNAP_PAIR_KEYS)
+  const visit = o === null ? null : of(o.visit)
+  const base = o === null ? null : of(o.base)
+  return visit === null || base === null ? null : { visit, base }
+}
+
+function snapBaseOf(value: unknown, size: number): DoctorRxBase | null {
+  const o = exactly(value, SNAP_BASE_KEYS)
+  if (o === null || !isGroupId(o.key) || !isCount(o.waiting)) return null
+  const per = snapPerOf(size)
+  const withKeys = listOf(o.with, MAX_GROUPS, groupIdOf)
+  const base = snapCellsOf(o.base, per)
+  const withCounts = listOf(o.withCounts, MAX_GROUPS, (item) => snapCellsOf(item, per))
+  const only = snapCellsOf(o.only, per)
+  const interval = snapPairOf(o.interval, (item) => snapCellsOf(item, snapIntervalOf(size)))
+  const times = snapPairOf(o.times, (item) => snapTimesOf(item, size))
+  if (withKeys === null || base === null || withCounts === null || only === null || interval === null || times === null) return null
+  if (withCounts.length !== withKeys.length) return null
+  return { key: o.key, with: withKeys, base, withCounts, only, interval, waiting: o.waiting, times }
+}
+
+function snapWindowOf(value: unknown, size: number): FreshWindow | null {
+  const o = exactly(value, SNAP_WINDOW_KEYS)
+  const cohort = o === null ? null : snapCellsOf(o.cohort, snapPerOf(size))
+  const within = o === null ? null : snapCellsOf(o.within, snapPerOf(size))
+  return cohort === null || within === null ? null : { cohort, within }
+}
+
+// 신환 재방문 줄: line null = 모든 신환, 숫자 = 만든 신환 줄 차례(그 수보다 작음)
+function snapFreshOf(value: unknown, size: number, freshLines: number): FreshRow | null {
+  const o = exactly(value, SNAP_FRESH_KEYS)
+  if (o === null || (o.line !== null && !isIndexBelow(o.line, freshLines))) return null
+  const d7 = snapWindowOf(o.d7, size)
+  const d14 = snapWindowOf(o.d14, size)
+  const d30 = snapWindowOf(o.d30, size)
+  return d7 === null || d14 === null || d30 === null ? null : { line: o.line, d7, d14, d30 }
+}
+
+function snapCompareOf(value: unknown, size: number): CompareGroup | null {
+  const o = exactly(value, SNAP_COMPARE_KEYS)
+  if (o === null || !isGroupId(o.key)) return null
+  const counts = snapCellsOf(o.counts, snapPerOf(size))
+  const codes = listOf(o.codes, MAX_RX, (item) => {
+    const c = exactly(item, SNAP_COMPARE_CODE_KEYS)
+    const tally = c === null ? null : countsOfLength(c.counts, size)
+    return c === null || tally === null || !isCode(c.code) ? null : { code: c.code, counts: tally }
+  })
+  return counts === null || codes === null ? null : { key: o.key, counts, codes }
+}
+
+// 총투여량 줄: line = 만든 양 줄 차례(그 수보다 작음) · 건 · 양(0 이상 유한 수 또는 null)
+function snapDoseOf(value: unknown, size: number, doseLines: number): DoseRow | null {
+  const o = exactly(value, SNAP_DOSE_KEYS)
+  if (o === null || !isIndexBelow(o.line, doseLines)) return null
+  const n = snapCellsOf(o.n, snapPerOf(size))
+  const q = snapCellsOf(o.q, snapDoseCellOf(size))
+  return n === null || q === null ? null : { line: o.line, n, q }
+}
+
+// 원장님별 진료: one 또는 ready(원장님 이름 목록, 모든 칸 길이 = 원장님 수)
+function snapDoctorRxOf(value: unknown, lines: DoctorLines): DoctorRxView | null {
+  if (exactly(value, ['kind'])?.kind === 'one') return { kind: 'one' }
+  const o = exactly(value, SNAP_RX_READY_KEYS)
+  if (o === null || o.kind !== 'ready' || typeof o.hasDose !== 'boolean') return null
+  const doctors = listOf(o.doctors, MAX_DOCTORS, (item) => (isText(item, true) ? item : null))
+  if (doctors === null) return null
+  const size = doctors.length
+  const visits = snapCellsOf(o.visits, snapPerOf(size))
+  const bases = listOf(o.bases, MAX_GROUPS, (item) => snapBaseOf(item, size))
+  const fresh = listOf(o.fresh, MAX_GROUPS, (item) => snapFreshOf(item, size, lines.fresh.length))
+  const compare = listOf(o.compare, MAX_GROUPS, (item) => snapCompareOf(item, size))
+  const dose = listOf(o.dose, MAX_GROUPS, (item) => snapDoseOf(item, size, lines.dose.length))
+  if (visits === null || bases === null || fresh === null || compare === null || dose === null) return null
+  return { kind: 'ready', doctors, visits, bases, fresh, compare, dose, hasDose: o.hasDose }
+}
+
+// 그때 실은 만든 줄: 이름·코드만(validateDoctorLine과 같은 검사, 코드는 대문자·겹침 뺌)
+function snapLineOf(value: unknown, kind: 'fresh' | 'dose'): DoctorLine | null {
+  const o = exactly(value, SNAP_LINE_KEYS)
+  const line = o === null ? null : validateDoctorLine({ kind, name: o.name, codes: o.codes })
+  return line === null ? null : { name: line.name, codes: line.codes }
+}
+
+function snapLinesOf(value: unknown): DoctorLines | null {
+  const o = exactly(value, SNAP_LINES_KEYS)
+  if (o === null) return null
+  const fresh = listOf(o.fresh, SNAP_MAX_LINES, (item) => snapLineOf(item, 'fresh'))
+  const dose = listOf(o.dose, SNAP_MAX_LINES, (item) => snapLineOf(item, 'dose'))
+  return fresh === null || dose === null ? null : { fresh, dose }
+}
+
+function snapRxBodyOf(value: unknown): SnapshotBodies['rx'] | null {
+  const o = exactly(value, SNAP_RX_BODY_KEYS)
+  if (o === null || o.v !== 1) return null
+  const lines = snapLinesOf(o.lines)
+  const doctorRx = lines === null ? null : snapDoctorRxOf(o.doctorRx, lines)
+  return lines === null || doctorRx === null ? null : { v: 1, doctorRx, lines }
+}
+
+// ── wide·report 몸 ──
+
+function snapWideOf(value: unknown): SnapshotBodies['wide'] | null {
+  const o = exactly(value, SNAP_WIDE_KEYS)
+  if (o === null || o.v !== 1) return null
+  // 몇 번까지 받나: 같은 묶음 한 번
+  const dropoff = nullable(o.dropoff, (item) => {
+    const lines = listOf(item, MAX_GROUPS, dropoffLineOf)
+    return lines !== null && new Set(lines.map((line) => line.group)).size === lines.length ? lines : null
+  })
+  // 달마다 신환 1명당: 달 오름(겹침 없음) · 25달까지
+  const values = nullable(o.values, (item) => {
+    const months = listOf(item, SNAP_MAX_VALUES, snapMonthValueOf)
+    return months !== null && months.every((one, i) => i === 0 || compareYmd(months[i - 1]!.month, one.month) < 0) ? months : null
+  })
+  return dropoff === undefined || values === undefined ? null : { v: 1, dropoff, values }
+}
+
+// 보고 글(notes·사유): 300자까지 · 제어 글자 없음 · 개인정보 모양 아님. 도우미 notes는 100자가 넘는 글이 있어 isText를 쓰지 않는다
+function isSnapReportText(value: unknown): value is string {
+  return typeof value === 'string' && [...value].length <= SNAP_MAX_NOTE && !CONTROL.test(value) && !hasPrivateShape(value)
+}
+
+function snapLaCodeOf(value: unknown): { code: string; count: number } | null {
+  const o = exactly(value, SNAP_LA_KEYS)
+  return o !== null && isCode(o.code) && isCount(o.count) ? { code: o.code, count: o.count } : null
+}
+
+// 보고 한 벌: ok:true(수 · 금액 · 치료 다섯 칸 · LA 코드 · 금액 확인 표시 · 안내 글) 또는 ok:false(period·reason). period는 정해 둔 값
+function snapReportSetOf(value: unknown, period: string): ClinicReportNumbers | null {
+  const failed = exactly(value, SNAP_REPORT_FAIL_KEYS)
+  if (failed !== null) return failed.ok === false && failed.period === period && isSnapReportText(failed.reason) ? { ok: false, period, reason: failed.reason } : null
+  const o = exactly(value, SNAP_REPORT_OK_KEYS, ['financeUnconfirmedReason'])
+  if (o === null || o.ok !== true || o.period !== period || typeof o.financeUnconfirmed !== 'boolean') return null
+  if (!SNAP_REPORT_COUNTS.every((key) => isCount(o[key])) || !SNAP_REPORT_AMOUNTS.every((key) => isAmount(o[key]))) return null
+  const treatments = exactly(o.treatments, SNAP_TREATMENTS)
+  if (treatments === null || !SNAP_TREATMENTS.every((key) => isCount(treatments[key]))) return null
+  const laCodes = listOf(o.laCodes, SNAP_MAX_LA_CODES, snapLaCodeOf)
+  const notes = listOf(o.notes, SNAP_MAX_NOTES, (item) => (isSnapReportText(item) ? item : null))
+  const reason = o.financeUnconfirmedReason
+  if (laCodes === null || notes === null || (reason !== undefined && !isSnapReportText(reason))) return null
+  const numbers = Object.fromEntries([...SNAP_REPORT_COUNTS, ...SNAP_REPORT_AMOUNTS].map((key) => [key, o[key] as number])) as Record<
+    (typeof SNAP_REPORT_COUNTS)[number] | (typeof SNAP_REPORT_AMOUNTS)[number],
+    number
+  >
+  const counts = Object.fromEntries(SNAP_TREATMENTS.map((key) => [key, treatments[key] as number])) as Record<(typeof SNAP_TREATMENTS)[number], number>
+  return {
+    ok: true,
+    period,
+    ...numbers,
+    treatments: counts,
+    laCodes,
+    financeUnconfirmed: o.financeUnconfirmed,
+    ...(reason === undefined ? {} : { financeUnconfirmedReason: reason }),
+    notes,
+  }
+}
+
+// 보고 숫자: 일일 한 벌(period = asOf) · 월말 두 벌(asOf가 든 달, 그 앞 달)
+function snapReportOf(value: unknown, asOf: string): SnapshotBodies['report'] | null {
+  const o = exactly(value, SNAP_REPORT_KEYS)
+  if (o === null || o.v !== 1 || !Array.isArray(o.daily) || o.daily.length !== 1 || !Array.isArray(o.monthly) || o.monthly.length !== 2) return null
+  const month = asOf.slice(0, 7)
+  const daily = snapReportSetOf(o.daily[0], asOf)
+  const current = snapReportSetOf(o.monthly[0], month)
+  const previous = snapReportSetOf(o.monthly[1], addMonths(month, -1))
+  return daily === null || current === null || previous === null ? null : { v: 1, daily: [daily], monthly: [current, previous] }
+}
+
+// ── 줄 ──
+
+// 센 기간: from ≤ to ≤ asOf, 견줄 기간은 둘 다 null(all만)이거나 둘 다 날짜(prevFrom ≤ prevTo, all 아닌 열쇠만), m 열쇠는 from이 그 번호 달 1일
+function snapSpanOf(value: unknown, key: SnapshotKey, asOf: string): SnapshotSpan | null {
+  const o = exactly(value, SNAP_SPAN_KEYS)
+  if (o === null) return null
+  const { from, to, prevFrom, prevTo } = o
+  if (!isDay(from) || !isDay(to) || compareYmd(from, to) > 0 || compareYmd(to, asOf) > 0) return null
+  if (key === 'all') return prevFrom === null && prevTo === null ? { from, to, prevFrom: null, prevTo: null } : null
+  if (!isDay(prevFrom) || !isDay(prevTo) || compareYmd(prevFrom, prevTo) > 0) return null
+  if (key.startsWith('m') && (from.slice(5, 7) !== key.slice(1) || from.slice(8) !== '01')) return null
+  return { from, to, prevFrom, prevTo }
+}
+
+function snapBodyOf(part: SnapshotPart, value: unknown, span: SnapshotSpan, asOf: string): SnapshotBodies[SnapshotPart] | null {
+  if (part === 'bit') return snapBitOf(value)
+  if (part === 'split') return snapSplitBodyOf(value, span)
+  if (part === 'rx') return snapRxBodyOf(value)
+  if (part === 'wide') return snapWideOf(value)
+  return snapReportOf(value, asOf)
+}
+
+/**
+ * 통째 저장본 한 줄(AC-4202.3). 여섯 열쇠(key·part·asOf·span·sig·body)만 · 기간 열쇠와 칸 짝(all ↔ wide·report) · asOf 날짜 ·
+ * span · sig 모양 · body v 1과 칸마다 모양 · 칸마다 크기 한도(jsonbBytes). 하나라도 틀리면 null, 맞으면 정해 둔 열쇠만 남긴 새 값
+ */
+export function validateSnapshotRow(value: unknown): SnapshotRow | null {
+  const o = exactly(value, SNAP_ROW_KEYS)
+  if (o === null) return null
+  const { key, asOf, sig } = o
+  const part = SNAP_PARTS.find((one) => one === o.part)
+  if (typeof key !== 'string' || !SNAP_KEY.test(key) || part === undefined) return null
+  if ((key === 'all') !== (part === 'wide' || part === 'report')) return null
+  if (!isDay(asOf) || compareYmd(asOf, SNAP_FIRST_DAY) < 0 || typeof sig !== 'string' || !SNAP_SIG.test(sig)) return null
+  const span = snapSpanOf(o.span, key as SnapshotKey, asOf)
+  const body = span === null ? null : snapBodyOf(part, o.body, span, asOf)
+  if (span === null || body === null || jsonbBytes(body) > SNAPSHOT_PART_BYTES[part]) return null
+  return { key: key as SnapshotKey, part, asOf, span, sig, body } as SnapshotRow
 }

@@ -4,6 +4,7 @@ import type { RxGroupDef } from '@/types/analysis'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
+import type { MonthOnceAsk } from '@/types/monthOnce'
 import type {
   BitSectionsView,
   DoctorLine,
@@ -96,7 +97,9 @@ function ask<T>(
 // 골라 새로 만들고(group-exclude AC-3705.1), 주지 않으면 []를 싣는다: 메시지에는 늘 groups 배열이 있다(treatment-trend AC-1205.4·AC-1213.3).
 // keep은 false일 때만 싣는다(Worker 메모리를 바꾸지 않는 조각, stats-load-range AC-3304.2). true·없음이면 지금 메시지 모양 그대로다.
 // sunap(수납일지 Block·물리치료 묶음)을 주면 copyGroupDef로 열쇠·코드(빼는 처방·조건)만 새로 만들어 싣는다: Worker가 날 저장 줄마다 그날 Block 전환을 센다
-// (admin-view REQ-8018). 없거나 null이면 열쇠를 두지 않는다(지금 메시지 모양 그대로)
+// (admin-view REQ-8018). 없거나 null이면 열쇠를 두지 않는다(지금 메시지 모양 그대로).
+// monthOnce('그 달 1회 신환' 셈 요청, rx-month-once AC-4301.4)를 주면 { picks: null } 또는 { picks: { key, codes } }를 새로 만들어 싣는다(화면이 준 다른 열쇠는 안 감).
+// 주지 않으면 열쇠를 두지 않는다(지금 메시지 모양 그대로 — 대시보드 비트 읽기는 주지 않는다)
 export function requestLoad(
   worker: WorkerLike,
   req: {
@@ -108,10 +111,11 @@ export function requestLoad(
     groups?: readonly RxGroupDef[]
     keep?: boolean
     sunap?: StatsSunapGroups | null
+    monthOnce?: MonthOnceAsk
   },
   opts: { timeoutMs?: number } = {},
 ): Promise<StatsLoaded> {
-  const { streamId, from, to, today, closeToday, groups = [], keep, sunap } = req
+  const { streamId, from, to, today, closeToday, groups = [], keep, sunap, monthOnce } = req
   const request: StatsLoadRequest = {
     type: 'load',
     streamId,
@@ -122,6 +126,7 @@ export function requestLoad(
     groups: groups.map(copyGroupDef),
     ...(keep === false ? { keep: false } : {}),
     ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
+    ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
   }
   return ask(worker, request, (message) => (message.type === 'loaded' ? message.view : undefined), opts.timeoutMs)
 }
@@ -175,6 +180,9 @@ export function requestInjWeek(
   const request: StatsInjWeekRequest = { type: 'inj-week', streamId: `inj-week-${lastInjWeek}`, months: [...months], group }
   return ask(worker, request, (message) => (message.type === 'inj-week-result' ? message.view : undefined), opts.timeoutMs)
 }
+
+// 고른 처방 묶음은 열쇠·코드만 골라 새로 만든다(화면의 이름·차례 등 다른 칸은 Worker로 가지 않는다)
+const copyMonthOnce = ({ picks }: MonthOnceAsk): MonthOnceAsk => ({ picks: picks === null ? null : { key: picks.key, codes: [...picks.codes] } })
 
 // 만든 줄 하나를 이름·코드만 골라 새로 만든다(화면의 저장 줄 { id, kind, … }을 넘겨도 다른 칸은 Worker로 가지 않는다)
 const copyLine = ({ name, codes }: DoctorLine): DoctorLine => ({ name, codes: [...codes] })

@@ -1,4 +1,5 @@
 import type { FollowUp, Totals } from './analysis'
+import type { PickOnce } from './monthOnce'
 import type { DropoffLine } from './stats'
 import type { SunapRates } from './sunap'
 
@@ -52,14 +53,19 @@ export type DayPayload = {
   day: string // 'YYYY-MM-DD'
   partial: boolean // 그 날이 완전하지 않음 — 덮이지 않았거나 오늘
   totals: Totals
-  // 처방코드 순. once = 그날 신환 중 그 처방을 받은 날이 그날뿐인 환자(선택 칸, spec first90 AC-4409.2). 없으면 이 기능 전에 저장한 날이다
-  rx: Array<{ code: string; name: string; type: string; patients: number; newPatients: number; returning: number; once?: number }>
+  // 처방코드 순. once = 그날 신환 중 그 처방을 받은 날이 그날뿐인 환자(선택 칸, spec first90 AC-4409.2). 없으면 이 기능 전에 저장한 날이다.
+  // monthOnce = 그날 그 처방 신환 중 그 달 말일까지(셈 끝 날까지) 그 처방을 또 안 받은 수. newPatients > 0인 줄에만(선택 칸, spec rx-month-once AC-4302.1)
+  rx: Array<{ code: string; name: string; type: string; patients: number; newPatients: number; returning: number; once?: number; monthOnce?: number }>
   groups: Array<{ id: string; patients: number; newPatients: number; returning: number }> // id 순
   revisit: RevisitPayload
   again?: DayAgainPayload // 선택 칸. 없으면 이 기능 전에 저장한 날(0이 아니라 '셀 수 없음'). 버전을 올리지 않는다
   // 선택 칸(admin-view REQ-8018): 그날 통계 탭 Block 전환 아홉 칸(수납일지 Block·물리치료 묶음으로 센 수). 없으면 이 기능 전에 저장했거나
   // 묶음을 안 골랐거나 옛 도우미로 불러온 날('셀 수 없음'). 버전을 올리지 않는다
   sunap?: SunapRates
+  // 선택 칸(spec rx-month-once AC-4302.1): 그 달 1회 신환의 셈 끝 날 'YYYY-MM-DD' = earlier(lastDone, 그 달 말일). 그날 − 1일 ~ 그 달 말일.
+  // 처방 줄 monthOnce나 pickOnce가 있으면 늘 있다. 없으면 이 기능 전에 저장했거나 파일로 불러온 날('셀 수 없음'). 버전을 올리지 않는다
+  monthOnceTo?: string
+  pickOnce?: PickOnce // 선택 칸: 고른 처방 합친 그날 신환(한 사람 한 번)과 그중 셈 끝 날까지 고른 처방을 또 안 받은 수. key = 고른 처방 묶음 열쇠
 }
 
 // 통계 탭 비트 전용 세 칸(환자 구성 · 시간대별 접수 · 원장님별)의 달 합계. stats_months 줄의 sections 칸에 둔다(spec stats-bit-ai REQ-2901·REQ-2902).

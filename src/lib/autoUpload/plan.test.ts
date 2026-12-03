@@ -7,7 +7,7 @@ import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
 import type { RevenueDayRow } from '@/types/revenue'
 import { FILL_CHOICES, fillRange } from './range'
-import { marksOfResult, progressOf, revenueSaved, uploadPlan, type PlanInput, type UploadTask } from './plan'
+import { MONTH_ONCE_MONTHS, marksOfResult, monthOnceTodo, progressOf, revenueSaved, uploadPlan, type PlanInput, type UploadTask } from './plan'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각'·'2차 기본값' 3·4,
 // spec inj-save REQ-8204 AC-8204.1~8204.3 — 최근 3달 주사치료 현황 할 일).
@@ -229,6 +229,148 @@ describe('AC-8021.2 uploadPlan — 저장은 늘 달째, 읽기는 800일 이하
         expect(ranges.reduce((sum, range) => sum + diffDays(range.from, range.to) + 1, 0)).toBe(diffDays(fill.from, fill.to) + 1)
       }
     }
+  })
+})
+
+// (라) 1회 신환 숫자가 굳지 않은 지난 달(spec rx-month-once REQ-4304 AC-4304.2·AC-4304.5, design.md '5. 저절로 올리기').
+// 채울 기간 24달 = 2024-11-01 ~ 11월 23일. (라)가 보는 달 = 2025-11 ~ 2026-10. 열쇠는 지어낸 해시다
+describe('AC-4304.2 uploadPlan — (라) 지난 달 1회 신환 숫자를 굳은 값으로 다시 저장', () => {
+  const PICK = 't0123456789abcdef'
+  const OTHER_PICK = 't1111111111111111'
+  const FILL24 = fillRange(TODAY, 24)
+  const FIRST = '2026-11-22' // 그날 처음 열기(through_day < 어제)
+  const RY = revenue(YESTERDAY, YESTERDAY)
+  const lastOf = (day: string) => monthRange(monthOf(day)).to
+  const earlierOf = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
+  type DayMark = StatsMarks['days'][number]
+  // 다 굳은 표시: 날마다 셈 끝 날 = min(그 달 말일, 어제), 고른 처방 열쇠 PICK
+  function onceDone(range: DateRange = FILL24): StatsMarks {
+    const marks = doneMarks(range)
+    return { ...marks, days: marks.days.map((row) => ({ ...row, onceTo: earlierOf(lastOf(row.day), YESTERDAY), pickKey: PICK })) }
+  }
+  const change = (marks: StatsMarks, days: readonly string[], edit: (row: DayMark) => DayMark): StatsMarks => ({
+    ...marks,
+    days: marks.days.map((row) => (days.includes(row.day) ? edit(row) : row)),
+  })
+  const set = (cells: Partial<DayMark>) => (row: DayMark) => ({ ...row, ...cells })
+  const unknown = (row: DayMark): DayMark => ({ day: row.day, partial: row.partial, hasSunap: row.hasSunap })
+  const onceInput = (over: Partial<PlanInput> = {}): PlanInput =>
+    input({ months: 24, throughDay: FIRST, sales: saved(FILL24), coverage: [FILL24], marks: onceDone(), pickKey: PICK, ...over })
+  // 새 조각: 그 달 1일 ~ 어제, 읽기 = 앞 31일 ~ 어제
+  const fromMonth = (month: string) => stats({ from: `${month}-01`, to: YESTERDAY }, { from: addDays(`${month}-01`, -31), to: YESTERDAY })
+
+  it('AC-4304.2 (라)가 보는 달 수는 12달이다', () => {
+    expect(MONTH_ONCE_MONTHS).toBe(12)
+  })
+
+  it('AC-4304.2 지난 달이 다 굳었으면(셈 끝 날 = 말일 · 열쇠 같음) 그날 처음 열기에도 (라) 할 일이 없다', () => {
+    expect(uploadPlan(onceInput())).toEqual([RY])
+    expect(monthOnceTodo(onceInput(), FILL24)).toEqual(new Set())
+  })
+
+  it.each<[string, string | null]>([
+    ['null(셈 칸 없이 저장된 날)', null],
+    ['말일 앞', '2026-09-29'],
+    ['그날 − 1일', '2026-09-14'],
+  ])('AC-4304.2 지난 달 한 날의 onceTo가 %s이면 그 달 1일 ~ 어제 새 조각 하나(읽기 첫날 −31일)', (_name, onceTo) => {
+    const marks = change(onceDone(), ['2026-09-15'], set({ onceTo }))
+    expect(uploadPlan(onceInput({ marks }))).toEqual([RY, fromMonth('2026-09')])
+    expect(monthOnceTodo(onceInput({ marks }), FILL24)).toEqual(new Set(['2026-09']))
+  })
+
+  it('AC-4304.2 그날 두 번째 열기(through_day = 어제·그 뒤)에는 (라)를 보지 않는다 — 같은 표시로 처음 열기에는 있다', () => {
+    const marks = change(onceDone(), ['2026-09-15'], set({ onceTo: null }))
+    expect(uploadPlan(onceInput({ marks, throughDay: YESTERDAY }))).toEqual([])
+    expect(uploadPlan(onceInput({ marks, throughDay: '2026-11-30' }))).toEqual([])
+    expect(monthOnceTodo(onceInput({ marks, throughDay: YESTERDAY }), FILL24)).toEqual(new Set())
+    expect(uploadPlan(onceInput({ marks, throughDay: FIRST }))).toEqual([RY, fromMonth('2026-09')])
+    expect(statsOnly(uploadPlan(onceInput({ marks, throughDay: null })))).toEqual([fromMonth('2026-09')])
+  })
+
+  it('AC-4304.2 그 달 날 표시 중 하나라도 onceTo가 undefined(모름 — 데스크 SQL 전)면 (라)는 그 달을 보지 않는다', () => {
+    const partly = change(change(onceDone(), ['2026-09-10'], set({ onceTo: null })), ['2026-09-11'], unknown)
+    expect(uploadPlan(onceInput({ marks: partly }))).toEqual([RY])
+    // 다른 달은 그대로 본다
+    const withOct = change(partly, ['2026-10-05'], set({ onceTo: null }))
+    expect(uploadPlan(onceInput({ marks: withOct }))).toEqual([RY, fromMonth('2026-10')])
+    // 모든 날을 모르면 할 달이 없다(열쇠가 달라도)
+    expect(uploadPlan(onceInput({ marks: doneMarks(FILL24), pickKey: OTHER_PICK }))).toEqual([RY])
+  })
+
+  it('AC-4304.2 이번 달은 (라)에 들지 않는다(셈 끝 날이 말일 앞·열쇠가 달라도)', () => {
+    expect(uploadPlan(onceInput({ marks: change(onceDone(), ['2026-11-10'], set({ onceTo: null })) }))).toEqual([RY])
+    expect(uploadPlan(onceInput({ marks: change(onceDone(), ['2026-11-10'], set({ pickKey: OTHER_PICK })) }))).toEqual([RY])
+  })
+
+  it('AC-4304.2 이번 달 − 12달(2025-11)까지 보고 − 13달(2025-10)은 보지 않는다', () => {
+    expect(uploadPlan(onceInput({ marks: change(onceDone(), ['2025-10-15'], set({ onceTo: null })) }))).toEqual([RY])
+    expect(uploadPlan(onceInput({ marks: change(onceDone(), ['2025-11-15'], set({ onceTo: null })) }))).toEqual([RY, fromMonth('2025-11')])
+  })
+
+  it('AC-4304.2 채울 기간 밖 달은 보지 않는다(최근 12달 안이어도)', () => {
+    // 채울 기간 2달 = 9월 1일 ~ 어제. 8월 표시는 기간 밖
+    const fill2 = onceDone(FILL)
+    const august: StatsMarks['days'] = eachDay({ from: '2026-08-01', to: '2026-08-31' }).map((day) => ({ day, partial: false, hasSunap: true, onceTo: null, pickKey: null }))
+    const base = { throughDay: FIRST, pickKey: PICK }
+    expect(uploadPlan(input({ ...base, marks: { ...fill2, days: [...august, ...fill2.days] } }))).toEqual([RY])
+    expect(uploadPlan(input({ ...base, marks: change(fill2, ['2026-09-10'], set({ onceTo: null })) }))).toEqual([RY, fromMonth('2026-09')])
+  })
+
+  it('AC-4304.2 고른 처방 열쇠: 지금 열쇠가 글자이고 표시 열쇠가 다르거나 null이면 할 달, 지금 열쇠가 null(고른 처방 없음)·undefined(못 읽음)면 고르기 조건을 보지 않는다', () => {
+    const other = change(onceDone(), ['2026-10-07'], set({ pickKey: OTHER_PICK }))
+    expect(uploadPlan(onceInput({ marks: other }))).toEqual([RY, fromMonth('2026-10')])
+    expect(uploadPlan(onceInput({ marks: change(onceDone(), ['2026-10-07'], set({ pickKey: null })) }))).toEqual([RY, fromMonth('2026-10')])
+    expect(uploadPlan(onceInput({ marks: other, pickKey: null }))).toEqual([RY])
+    expect(uploadPlan(onceInput({ marks: other, pickKey: undefined }))).toEqual([RY])
+    // 고르기를 바꾸면 (라)가 보는 가장 이른 달(채울 기간 안)부터 다시 저장한다
+    expect(uploadPlan(onceInput({ pickKey: OTHER_PICK }))).toEqual([RY, fromMonth('2025-11')])
+    expect(monthOnceTodo(onceInput({ pickKey: OTHER_PICK }), FILL24).size).toBe(MONTH_ONCE_MONTHS)
+    // 지금 열쇠를 모르면(undefined) 셈 끝 날 조건은 그대로 본다
+    expect(uploadPlan(onceInput({ marks: change(other, ['2026-09-03'], set({ onceTo: null })), pickKey: undefined }))).toEqual([RY, fromMonth('2026-09')])
+  })
+
+  it('AC-4304.2 monthOnceTodo: 1일에 열면 어제(말일)로 끝난 지난 달도 본다', () => {
+    const today = '2026-12-01'
+    const fill = fillRange(today, 2) // 10월 1일 ~ 11월 30일
+    const days: StatsMarks['days'] = eachDay(fill).map((day) => ({ day, partial: false, hasSunap: true, onceTo: day < '2026-11-01' ? lastOf(day) : '2026-11-29', pickKey: PICK }))
+    const at = { ...onceInput(), today, months: 2, throughDay: null, marks: { days, months: [] } }
+    expect(monthOnceTodo(at, fill)).toEqual(new Set(['2026-11']))
+    const fixed = days.map((row) => ({ ...row, onceTo: lastOf(row.day) }))
+    expect(monthOnceTodo({ ...at, marks: { days: fixed, months: [] } }, fill)).toEqual(new Set())
+  })
+})
+
+describe('AC-4304.5 uploadPlan — (라)로 생긴 할 달도 지금 일 종류·차례 그대로', () => {
+  const PICK = 't0123456789abcdef'
+  const FILL24 = fillRange(TODAY, 24)
+  const INJ_TASK: UploadTask = { kind: 'inj-week', months: ['2026-09', '2026-10', '2026-11'], read: { from: '2026-08-01', to: YESTERDAY } }
+
+  it('AC-4304.5 (라) 할 달 둘(3월·8월)은 가장 이른 달 1일 ~ 어제 새 조각 하나로 묶이고, 매출 먼저·옛 조각 끝날 차례·주사치료 현황 맨 뒤는 그대로다', () => {
+    const base = doneMarks(FILL24)
+    const days = base.days.map((row) => ({
+      ...row,
+      onceTo: row.day === '2026-03-09' || row.day === '2026-08-20' ? null : compareYmd(monthRange(monthOf(row.day)).to, YESTERDAY) <= 0 ? monthRange(monthOf(row.day)).to : YESTERDAY,
+      pickKey: PICK,
+    }))
+    const tasks = uploadPlan(
+      input({
+        months: 24,
+        throughDay: '2026-11-22',
+        sales: saved(FILL24),
+        // 2024-11은 덮지 않음 → (가) 옛 조각
+        coverage: [{ from: '2024-12-01', to: YESTERDAY }],
+        marks: { ...base, days },
+        pickKey: PICK,
+        inj: { key: PICK, marks: [] },
+      }),
+    )
+    expect(tasks).toEqual([
+      revenue(YESTERDAY, YESTERDAY),
+      stats({ from: '2026-03-01', to: YESTERDAY }, { from: '2026-01-29', to: YESTERDAY }),
+      stats({ from: '2024-11-01', to: '2024-11-30' }, { from: '2024-10-01', to: '2025-02-28' }),
+      INJ_TASK,
+    ])
+    expect(new Set(tasks.map((task) => task.kind))).toEqual(new Set(['revenue', 'stats', 'inj-week']))
   })
 })
 

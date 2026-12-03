@@ -1,6 +1,8 @@
 import type { BitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
 import { collectInjPages, saveInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
+import { keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
+import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
 import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
@@ -10,20 +12,24 @@ import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks, UploadReport } from '@/lib/storage/autoUpload'
 import type { RxGroupDef } from '@/types/analysis'
+import type { SavedDoctorLine } from '@/types/db'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjGroup, InjWeekMark, InjWeekSaveRow } from '@/types/injWeek'
+import type { MonthOnceAsk, PickSet } from '@/types/monthOnce'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import type { StatsSunapGroups } from '@/types/stats'
+import type { SnapshotMark, SnapshotRow } from '@/types/snapshot'
+import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
 import type { SunapSettings } from '@/types/sunap'
-import { requestInjWeek, requestLoad, type WorkerLike } from '@/workers/statsClient'
+import { requestInjWeek, requestLoad, requestSections, requestSplit, type WorkerLike } from '@/workers/statsClient'
 
 // 저절로 올리기 — 돌리기 한 번(spec admin-view REQ-8021 AC-8021.2~8021.7·AC-8021.11·AC-8024.7, design.md '저절로 올리기 — 돌리기').
 // 훅이 아니다(본보기 components/dashboard/live/readBitDays.ts). 저장소(원장 길·데스크 길 UploadAccess)·통로·Worker·시계·통로 차례·잠금·화면 숨김을
 // 인자로 받는다. 환자 자료 구역 밖이다: 비트 조각은 통로 포트로 Worker에 바로 가고, 여기에는 기간·요청 id·Worker가 만든 집계 줄만 온다
 // (저장은 통계 탭과 같은 partSave → saveStats, revenue.days → saveRange). 마지막 할 일 주사치료 현황(spec inj-save REQ-8204)은 같은 통로로
-// 최근 넉 달을 Worker에 남긴 뒤 세 달 장(원장님 이름·숫자)만 물어 saveInjWeeks로 둔다.
+// 최근 넉 달을 Worker에 남긴 뒤 세 달 장(원장님 이름·숫자)만 물어 saveInjWeeks로 둔다. 그 뒤 통계 통째 저장(spec stats-snapshot REQ-4203)은
+// 같은 통로로 6달·2년을 Worker에 남긴 뒤 기간 열쇠마다 화면과 같은 칸 답(묶음·원장님 이름·수·금액)만 물어 saveSnapshots로 둔다.
 // 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
 // 확인 창·알림·console은 없고, 어디서 실패해도 던지지 않는다
 
@@ -51,12 +57,18 @@ export type UploadAccess = {
   readInjMarks(from: string, to: string): Promise<InjWeekMark[]>
   /** 주사치료 현황 장 저장. 원장 = 표 upsert, 데스크 = desk_upsert_inj_weeks */
   saveInjWeeks(rows: readonly InjWeekSaveRow[]): Promise<unknown>
+  /** 통째 저장 표시(몸 없음). 원장 = 표, 데스크 = desk_snapshot_marks. 세 칸 가운데 하나라도 없으면(옛 호출) 통째 저장 일이 없다 */
+  readSnapshotMarks?(): Promise<SnapshotMark[]>
+  /** 원장님 만든 줄(원장·데스크 같은 표 읽기). 서명과 원장님별 진료 요청에 싣는다 */
+  readDoctorLines?(): Promise<SavedDoctorLine[]>
+  /** 통째 저장 줄 저장(열쇠 하나씩). 원장 = 표 upsert, 데스크 = desk_upsert_snapshots */
+  saveSnapshots?(rows: readonly SnapshotRow[]): Promise<unknown>
 }
 /**
  * 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null)와
- * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null)
+ * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null), 고른 처방 묶음(rx-month-once — null = 고른 처방 없음, 열쇠 없음 = 못 읽음)
  */
-export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null }
+export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null; picks?: PickSet | null }
 export type UploadBridge = Pick<ScreenBridge, 'hello' | 'call' | 'stream' | 'close'>
 export type UploadWorker = WorkerLike & Pick<Worker, 'terminate'>
 export type RunDeps = {
@@ -83,6 +95,7 @@ const NO_CODE: ErrorCode = 'E-AUTO-UPLOAD'
 const GROUP_READ_FAILED: ErrorCode = 'E-STATS-GROUP-READ-FAILED'
 const HELPER_OLD: ErrorCode = 'E-HELPER-OLD'
 const HALT = Symbol('halt')
+const DATA_UNSURE = 'E-BIT-DATA-UNSURE'
 
 class TaskError extends Error {
   constructor(readonly code: ErrorCode) {
@@ -121,6 +134,13 @@ export function uploadGroupsOf(
   return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: saveInjGroup(rows, injChosen) }
 }
 
+/** 모든 통계 요청(통계 조각·주사치료 현황)에 늘 싣는 1회 신환 셈 요청(spec rx-month-once AC-4304.3). 고른 처방을 못 읽었으면 null — 날 줄에 pickOnce가 없다 */
+const monthOnceOf = (groups: UploadGroups): MonthOnceAsk => ({ picks: groups.picks ?? null })
+
+/** uploadPlan의 pickKey(AC-4304.3): 묶음·고른 처방을 못 읽었으면 undefined(고르기 조건을 보지 않음), 고른 처방 없음 null, 아니면 그 열쇠 */
+const pickKeyOf = (groups: UploadGroups | null): string | null | undefined =>
+  groups === null || groups.picks === undefined ? undefined : (groups.picks?.key ?? null)
+
 /** 원장 계획이 줄을 주면 원장 길, 아니면 데스크 계획 … 차례로. 모두 없으면 null. 읽기 실패는 그대로 던진다 */
 export async function pickAccess(accesses: readonly UploadAccess[]): Promise<{ access: UploadAccess; plan: MyUploadPlan } | null> {
   for (const access of accesses) {
@@ -130,12 +150,16 @@ export async function pickAccess(accesses: readonly UploadAccess[]): Promise<{ a
   return null
 }
 
+/** 통째 저장 서명·표시·만든 줄(셋 다 읽었을 때만) */
+type SnapInput = { sig: string; marks: SnapshotMark[]; lines: DoctorLines }
+
 type Ready = {
   fill: DateRange
   sales: SavedSalesMark[]
   coverage: DateRange[]
   marks: StatsMarks
   groups: UploadGroups | null
+  snap: SnapInput | null
   planWith: (helperVersion: string | null) => UploadTask[]
 }
 
@@ -168,25 +192,47 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
   let marks: StatsMarks
   let groups: UploadGroups | null
   let injMarks: InjWeekMark[] | null
+  let snapRead: SnapRead | null
   try {
-    ;[sales, coverage, marks, groups, injMarks] = await Promise.all([
+    ;[sales, coverage, marks, groups, injMarks, snapRead] = await Promise.all([
       access.readSalesMarks(fill.from, fill.to),
       access.readCoverage(fill),
       access.readStatsMarks(fill.from, fill.to),
       deps.readGroups().catch(() => null),
       access.readInjMarks(monthRange(addMonths(monthOf(fill.to), -2)).from, fill.to).catch(() => null),
+      readSnapInputs(access),
     ])
   } catch {
     return null
   }
   const flags = groups === null ? null : { rx: groups.rx.length > 0, sunap: groups.sunap !== null }
   const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, marks: injMarks } : null
+  const snap = snapOf(groups, snapRead)
   const planWith = (helperVersion: string | null) =>
-    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj })
+    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups) })
   const draft = planWith(null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
-  return { fill, sales, coverage, marks, groups, planWith, draft }
+  return { fill, sales, coverage, marks, groups, snap, planWith, draft }
+}
+
+type SnapRead = { marks: SnapshotMark[]; saved: SavedDoctorLine[] }
+
+// 통째 저장 표시 → 만든 줄(spec stats-snapshot AC-4203.6). 세 칸 가운데 하나라도 없는 옛 호출이거나 읽기가 실패하면 null(통째 저장 일만 빠진다).
+// 만든 줄은 표시를 읽은 뒤에만 읽는다 — 표가 아직 없는 의원(SQL 전)에 쓸데없는 읽기를 하지 않는다. 다른 읽기 다섯과는 함께 돈다
+async function readSnapInputs(access: UploadAccess): Promise<SnapRead | null> {
+  if (!access.readSnapshotMarks || !access.readDoctorLines || !access.saveSnapshots) return null
+  const marks = await access.readSnapshotMarks().catch(() => null)
+  if (marks === null) return null
+  const saved = await access.readDoctorLines().catch(() => null)
+  return saved === null ? null : { marks, saved }
+}
+
+// 셋(표시·만든 줄·묶음) 다 있을 때만 서명 = snapshotSig(처방 묶음, Block·물리치료 묶음, 만든 줄)
+function snapOf(groups: UploadGroups | null, read: SnapRead | null): SnapInput | null {
+  if (groups === null || read === null) return null
+  const lines = linesOfSaved(read.saved)
+  return { sig: snapshotSig(groups.rx, groups.sunap, lines), marks: read.marks, lines }
 }
 
 const groupErrorOf = (ready: Ready) => (ready.groups === null ? GROUP_READ_FAILED : null)
@@ -283,22 +329,27 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
     const groupError = groupErrorOf(ready)
     let chunkCode: string | null = null
     let stopCode: string | null = null
+    // only = 앞 일이 확인 필요로 멈춰 통째 저장 일만 함, off = 'old-helper'라 남은 통째 저장 일을 건너뜀(spec stats-snapshot AC-4203.4·4203.5)
+    const snapState = { only: false, off: false }
     final = { ...progress(), error: groupError, done: true }
 
     for (const task of tasks) {
       if (halted || deps.now() - startedAt >= RUN_MS) break
+      if (isSnap(task) ? snapState.off : snapState.only) continue
       try {
         if (task.kind === 'revenue') {
           const result = await guard(bridge.call('revenue.days', task.range))
           await access.saveRevenue(task.range, result)
           for (const row of marksOfResult(result)) salesNow.set(row.date, row)
+        } else if (isSnap(task)) {
+          await snapTask(task, { access, bridge, worker, guard, ready, today, state: snapState, over: () => halted || deps.now() - startedAt >= RUN_MS })
         } else if (task.kind === 'inj-week') {
           // 통계 조각과 같은 읽기·Worker 계산(남김) → 세 달을 한 달씩 물어 ready 장만 저장(통계 줄·덮은 기간은 저장하지 않는다)
           const groups = ready.groups!
           const inj = groups.inj!
           const { id } = await guard(bridge.stream('stats.rows', task.read))
           const view = await guard(
-            requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+            requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid') throw new TaskError('E-BIT-DATA-UNSURE')
           const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), inj.key, { months: task.months })
@@ -308,7 +359,7 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           const { part } = task
           const { id } = await guard(bridge.stream('stats.rows', part.read))
           const view = await guard(
-            requestLoad(worker, { streamId: id, from: part.read.from, to: part.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+            requestLoad(worker, { streamId: id, from: part.read.from, to: part.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid' || view.months === null || view.days === null) throw new TaskError('E-BIT-DATA-UNSURE')
           const input = partSave(view, part)
@@ -319,14 +370,19 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
         if (error === HALT || halted) break
         const code = codeOf(error)
         if (!CHUNK_ONLY.has(code)) {
-          stopCode = code
+          // 확인 필요로 멈춘 뒤에는 통째 저장 일이 다른 번호로 멈춰도 마지막 오류는 확인 필요 그대로다(AC-4203.5)
+          if (stopCode !== DATA_UNSURE) stopCode = code
+          if (code === DATA_UNSURE) {
+            snapState.only = true
+            continue
+          }
           break
         }
         chunkCode = code
       }
       if (halted) break
       try {
-        await access.report(tab, { ...progress(), error: chunkCode ?? groupError, done: false })
+        await access.report(tab, { ...progress(), error: stopCode ?? chunkCode ?? groupError, done: false })
       } catch {
         break
       }
@@ -340,4 +396,87 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
     shutdown()
     releaseLane()
   }
+}
+
+// ── 통계 통째 저장(spec stats-snapshot REQ-4203 AC-4203.3·4203.4, design.md §3 '일') ──
+
+type SnapTask = Extract<UploadTask, { kind: 'snap-day' | 'snap-month' }>
+type SnapRun = {
+  access: UploadAccess
+  bridge: UploadBridge
+  worker: UploadWorker
+  /** 통로·Worker 요청을 끊기와 겨루게 한다(session의 guard) */
+  guard: <T>(work: Promise<T>) => Promise<T>
+  ready: Ready
+  today: string
+  /** old-helper면 off를 참으로 둔다(이 열기의 남은 통째 저장 일을 건너뜀) */
+  state: { only: boolean; off: boolean }
+  /** 끊겼거나 5분 한도를 넘었는지(열쇠 사이마다 본다) */
+  over: () => boolean
+}
+
+const isSnap = (task: UploadTask): task is SnapTask => task.kind === 'snap-day' || task.kind === 'snap-month'
+const listOf = (row: SnapshotRow | null): SnapshotRow[] => (row === null ? [] : [row])
+
+// 열쇠 차례: 달 열쇠(옛 달부터) → 빠른 단추(첫날이 이른 것 = 긴 기간부터). 표시 열쇠(q7d·q12m)는 빼서 맨 끝에 따로 한다
+function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest: SnapshotJob[]; last: SnapshotJob | undefined } {
+  const rank = (job: SnapshotJob) => (job.key.startsWith('m') ? 0 : 1)
+  const rest = jobs.filter((job) => job.key !== mark).sort((a, b) => rank(a) - rank(b) || compareYmd(a.span.from, b.span.from))
+  return { rest, last: jobs.find((job) => job.key === mark) }
+}
+
+// 통째 저장 일 하나. 통계 조각과 같은 읽기(남김) 뒤 quality는 보지 않고(checks를 bit 줄에 실음) 열쇠마다 sections·split을 물어 열쇠 하나씩 저장한다.
+// 차례: snap-day = 이번 달 m → q90d → q30d → all report → q7d, snap-month = 지난 11달 m(옛 달부터) → all wide(q12m 섹션 답) → q12m.
+// 섹션 답이 ready가 아님·줄이 검사에 걸림(빈 줄)·저장 조각 실패인 열쇠는 건너뛰고 이어 한다(표시 열쇠도 그래도 해 본다).
+// 열쇠 사이마다 끊김·5분 한도를 보고 넘었으면 남은 열쇠를 둔다. 'old-helper'면 이 일을 끝내고 남은 통째 저장 일도 건너뛰게 한다.
+// 건너뛴 저장 실패는 다 한 뒤 첫 오류를 던져 조각 오류 번호로 남긴다
+async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
+  const { access, bridge, worker, guard, ready, today, state } = run
+  const groups = ready.groups!
+  const { sig, lines } = ready.snap!
+  const { read } = task
+  const day = task.kind === 'snap-day'
+  const { id } = await guard(bridge.stream('stats.rows', read))
+  const view = await guard(
+    requestLoad(worker, { streamId: id, from: read.from, to: read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+  )
+  const failures: unknown[] = []
+  const save = async (rows: readonly SnapshotRow[]) => {
+    if (rows.length === 0) return
+    try {
+      await access.saveSnapshots!(rows)
+    } catch (error) {
+      if (!CHUNK_ONLY.has(codeOf(error))) throw error
+      failures.push(error)
+    }
+  }
+  // 열쇠 하나: 참 = 다음 열쇠로, 거짓 = 이 일을 끝냄(old-helper)
+  const keyStep = async (job: SnapshotJob, withWide: boolean): Promise<boolean> => {
+    const { span } = job
+    const previous = span.prevFrom === null || span.prevTo === null ? null : { from: span.prevFrom, to: span.prevTo }
+    const sections = await guard(requestSections(worker, { from: span.from, to: span.to, previous, sunap: groups.sunap, lines }))
+    if (sections.kind === 'old-helper') {
+      state.off = true
+      return false
+    }
+    if (sections.kind !== 'ready') return true
+    const split = await guard(requestSplit(worker, { from: span.from, to: span.to }))
+    if (withWide) await save(listOf(wideRow({ read, sig, sections })))
+    await save(keyRows({ job, asOf: read.to, sig, sections, split, checks: view.checks, lines }))
+    return true
+  }
+  const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')
+  const steps = rest.map((job) => () => keyStep(job, false))
+  if (day) {
+    steps.push(async () => {
+      await save(listOf(reportRow({ read, sig, report: view.report })))
+      return true
+    })
+  }
+  if (last !== undefined) steps.push(() => keyStep(last, !day))
+  for (const [index, step] of steps.entries()) {
+    if (index > 0 && run.over()) break
+    if (!(await step())) break
+  }
+  if (failures.length > 0) throw failures[0]
 }

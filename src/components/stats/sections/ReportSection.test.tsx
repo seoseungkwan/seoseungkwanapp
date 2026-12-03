@@ -1143,3 +1143,110 @@ describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinic
     expect(hoursHead()).toEqual(VISIT_HOURS.map((hour) => `${hour}시`))
   })
 })
+
+// ── 보는 의원 저장한 보고 (stats-snapshot REQ-4205, design.md §4 '보고', 시안 docs/mockups/stats-snapshot ?s=report) ─────────────────
+// report.saved = 그 병원 비트 PC가 저장한 숫자 벌(일일 = 자료 끝 날, 월말 = 그 달·앞 달). 보고 칸의 오늘은 저장한 날(자료 끝 날 + 1일)이다.
+// 단추 글은 지금 그대로('시안과 다른 곳'). 숫자·저장 시각은 지어낸 값이다
+describe('AC-4205.1·AC-4205.2·AC-4205.3: 보는 의원 저장한 보고(report.saved)', () => {
+  const SAVED = { stamp: '12월 3일 08:52', day: '2026-12-03', asOf: '2026-12-02' }
+  const S_DAILY = [numbers('2026-12-02', { totalVisits: 142 })]
+  const S_MONTHLY = [numbers('2026-12', { totalVisits: 300 }), numbers('2026-11', { totalVisits: 2900 })]
+  const savedData = (over: Partial<ReportData> = {}): ReportData => ({
+    numbers: { daily: S_DAILY, monthly: S_MONTHLY },
+    loadedAt: '08:52',
+    closedToday: false,
+    saved: SAVED,
+    ...over,
+  })
+  const NOTE = '12월 3일 08:52 저장한 숫자예요. 오늘 보고는 그 병원 비트 PC에서만 볼 수 있어요.'
+  // 보는 사람의 오늘(저장한 날보다 뒤). 보고 칸은 이 날이 아니라 저장한 날로 고른다
+  const LATER = '2026-12-05'
+  const drawSaved = (report: ReportData | null, pickReport: PickReport | null = null) =>
+    render(<ReportSection report={report} hospitalName={HOSPITAL} today={LATER} saved pick={pickReport} />)
+  const buttonsOf = () => within(screen.getByRole('group', { name: '보고 고르기' })).getAllByRole('button')
+  const savedLines = (mode: ClinicReportMode, n: ClinicReportNumbers) => {
+    const result = formatClinicReport({ mode, numbers: n, hospitalName: HOSPITAL }, SAVED.day)
+    if ('error' in result) throw new Error(result.error)
+    return result.text.split('\n')
+  }
+
+  it("AC-4205.1: 단추는 지금 글 그대로 '어제 일일보고'·'이번 달 월말보고'·'지난달 월말보고'이고 '오늘 일일보고'가 없으며 처음 눌린 것은 '어제 일일보고'다", () => {
+    drawSaved(savedData())
+    expect(buttonsOf().map((b) => b.textContent)).toEqual(['어제 일일보고', '이번 달 월말보고', '지난달 월말보고'])
+    expect(buttonsOf().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    expect(screen.queryByRole('button', { name: '오늘 일일보고' })).toBeNull()
+  })
+
+  it('AC-4205.1: 보고 칸의 오늘은 저장한 날이라 어제 = 자료 끝 날 벌, 이번 달 = 그 달 벌, 지난달 = 앞 달 벌의 글이다(보는 사람의 오늘과 상관없음)', () => {
+    drawSaved(savedData())
+    expect(shownLines()).toEqual(savedLines('daily', S_DAILY[0]!))
+    pick('이번 달 월말보고')
+    expect(shownLines()).toEqual(savedLines('monthly', S_MONTHLY[0]!))
+    pick('지난달 월말보고')
+    expect(shownLines()).toEqual(savedLines('monthly', S_MONTHLY[1]!))
+  })
+
+  it("AC-4205.1: 1일에 저장했으면 숫자가 없는 '이번 달 월말보고'도 없고 '어제 일일보고'·'지난달 월말보고' 둘이다", () => {
+    const first = { stamp: '12월 1일 08:40', day: '2026-12-01', asOf: '2026-11-30' }
+    drawSaved(savedData({ numbers: { daily: [numbers('2026-11-30')], monthly: [numbers('2026-11'), numbers('2026-10')] }, saved: first }))
+    expect(buttonsOf().map((b) => b.textContent)).toEqual(['어제 일일보고', '지난달 월말보고'])
+    expect(buttonsOf()[0]!.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('11월 30일 월요일')).toBeTruthy()
+    pick('지난달 월말보고')
+    expect(screen.getByText('11월 1일 – 11월 30일')).toBeTruthy()
+  })
+
+  it('AC-4205.1: [고른 기간 보고]가 있으면 그것이 맨 앞이고 처음 눌려 있다(지금 규칙)', () => {
+    const PICK: PickReport = { label: '2026년 10월 1일 – 31일', text: '가짜 고른 기간 글' }
+    drawSaved(savedData(), PICK)
+    expect(buttonsOf().map((b) => b.textContent)).toEqual(['고른 기간 보고', '어제 일일보고', '이번 달 월말보고', '지난달 월말보고'])
+    expect(buttonsOf().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false'])
+    expect(screen.getByText('가짜 고른 기간 글')).toBeTruthy()
+  })
+
+  it("AC-4205.1: 저장한 보고가 나중에 와도(처음엔 null) 처음 눌린 것은 '어제 일일보고'다", () => {
+    const { rerender } = drawSaved(null)
+    expect(screen.queryByRole('group', { name: '보고 고르기' })).toBeNull()
+    rerender(<ReportSection report={savedData()} hospitalName={HOSPITAL} today={LATER} saved />)
+    expect(buttonsOf().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false'])
+    expect(shownLines()).toEqual(savedLines('daily', S_DAILY[0]!))
+  })
+
+  it("AC-4205.2: 날짜 줄 — 어제는 지금 그대로, '이번 달 월말보고'는 {그 달 1일} – {자료 끝 날}('· 오늘까지 불러온 숫자예요' 없음), 지난달은 지금 그대로다", () => {
+    drawSaved(savedData())
+    expect(screen.getByText('12월 2일 수요일')).toBeTruthy()
+    pick('이번 달 월말보고')
+    expect(screen.getByText('12월 1일 – 12월 2일')).toBeTruthy()
+    expect(screen.queryByText(/오늘까지 불러온 숫자예요/)).toBeNull()
+    pick('지난달 월말보고')
+    expect(screen.getByText('11월 1일 – 11월 30일')).toBeTruthy()
+  })
+
+  it('AC-4205.2: 보고 글 아래(글·[복사] 줄 다음, 개인정보 줄 앞)에 저장 안내 한 줄이 작은 흐린 글로 있고, 벌을 바꿔도 그대로다', () => {
+    drawSaved(savedData())
+    const note = screen.getByText(NOTE)
+    expect(classesOf(note)).toEqual(expect.arrayContaining(['text-small', 'text-muted']))
+    const copy = screen.getByRole('button', { name: /복사/ })
+    const shield = screen.getByText('보고 문장은 숫자만 쓰고 환자 이름은 쓰지 않아요.')
+    expect(copy.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(note.compareDocumentPosition(shield) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(reportBox().compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    pick('지난달 월말보고')
+    expect(screen.getByText(NOTE)).toBeTruthy()
+    expect(screen.getAllByText(/저장한 숫자예요/)).toHaveLength(1)
+  })
+
+  it("AC-4205.3: saved가 없으면 지금 그대로 — '오늘 일일보고'가 있고 처음 눌려 있으며 저장 안내 줄이 없다", () => {
+    draw(data())
+    expect(within(screen.getByRole('group', { name: '보고 고르기' })).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      '오늘 일일보고',
+      '어제 일일보고',
+      '이번 달 월말보고',
+      '지난달 월말보고',
+    ])
+    expect(screen.getByRole('button', { name: '오늘 일일보고' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText(/저장한 숫자예요/)).toBeNull()
+    pick('이번 달 월말보고')
+    expect(screen.getByText('11월 1일 – 11월 13일 · 오늘까지 불러온 숫자예요')).toBeTruthy()
+  })
+})

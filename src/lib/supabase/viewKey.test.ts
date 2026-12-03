@@ -114,12 +114,34 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
       'admin_view_hospitals',
       'admin_view_log',
       'admin_rows',
+      'admin_calendar_rows',
       'my_admin_view',
       'start_admin_view',
       'stop_admin_view',
       'auto_upload_inj_group',
       'set_auto_upload_inj_group',
     ])
+  })
+})
+
+describe('AC-4206.4 VIEW_READ_RPCS — 관리자 예약 다시 예약·빈자리 읽기', () => {
+  it('AC-4206.4: admin_rows 바로 뒤에 admin_calendar_rows가 있다(정의자 함수, 관리자인지는 함수가 본다)', () => {
+    expect(VIEW_READ_RPCS).toContain('admin_calendar_rows')
+    expect(VIEW_READ_RPCS.indexOf('admin_calendar_rows')).toBe(VIEW_READ_RPCS.indexOf('admin_rows') + 1)
+  })
+
+  it('AC-4206.4: 보는 중에도 POST /rest/v1/rpc/admin_calendar_rows는 그대로 보낸다', async () => {
+    const base = vi.fn(async () => new Response('[]', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/admin_calendar_rows`, { method: 'POST', body: '{}' })
+    expect(base).toHaveBeenCalledOnce()
+    expect(response.status).toBe(200)
+  })
+
+  it.each(['admin_calendar_rowsx', 'admin_calendar', 'save_calendar_rows'])('AC-4206.4: 비슷한 이름 %s는 지금처럼 막힌다', async (name) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{}' })
+    expect(base).not.toHaveBeenCalled()
+    expect(response.status).toBe(403)
   })
 })
 

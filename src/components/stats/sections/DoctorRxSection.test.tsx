@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupKey } from '@/components/stats/treatmentView'
 import type { RxLine } from '@/components/stats/view'
+import { ViewingProvider } from '@/components/shell/viewing'
 import type { SavedDoctorLine } from '@/types/db'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, DoctorLines, DoctorRxBase, DoctorRxView, FreshWindow, PatientMix, Per, RxInterval, RxTimes, Split, VisitHours } from '@/types/stats'
@@ -891,5 +893,38 @@ describe('AC-5701.2: 처방별 비교 묶음 줄·코드 줄 폭 = 그 줄 %', (
     const inja = barsOf(rowNamed(compare, 'INJA', 'code'))[0]!
     expect(inja.text).toBe(manual.text)
     expect(inja.width).toBe(manual.width)
+  })
+})
+
+// 보는 의원(읽기만): 저장본으로 채워진 카드에 쓰기 자리를 그리지 않는다('묶음별 추세' 카드와 같은 규칙, spec stats-snapshot AC-4204.7)
+describe('AC-4204.7: 보는 중(읽기만)에는 [묶음 고치기]·줄 만들기 상자가 없다', () => {
+  afterEach(cleanup)
+  const asViewer = (node: ReactNode) => <ViewingProvider viewing={{ hospitalId: 'h-fake', name: '가짜의원' }}>{node}</ViewingProvider>
+
+  it('AC-4204.7: 보는 중이면 [묶음 고치기] 단추도 링크도 없고, 신환 재방문·총투여량에 코드 찾기 칸이 없다', () => {
+    render(asViewer(element(bit(makeView()), { onEditGroups: vi.fn() })))
+    expect(within(section()).queryByRole('button', { name: '묶음 고치기' })).toBeNull()
+    expect(within(section()).queryByRole('link', { name: '묶음 고치기' })).toBeNull()
+    expect(within(part(FRESH_PART)).queryByRole('textbox', { name: '코드 찾기' })).toBeNull()
+    expect(within(part(DOSE_PART)).queryByRole('textbox', { name: '코드 찾기' })).toBeNull()
+    expect(within(section()).queryByText('줄 만들기')).toBeNull()
+  })
+
+  it('AC-4204.7: 보는 중에도 신환 재방문·총투여량 칸과 그 병원이 만든 줄의 숫자 줄(모든 신환 포함)은 그대로 보인다', () => {
+    render(element(bit(makeView())))
+    const fresh = labels(part(FRESH_PART))
+    const dose = labels(part(DOSE_PART))
+    cleanup()
+    render(asViewer(element(bit(makeView()))))
+    expect(fresh).toContain('모든 신환')
+    expect(labels(part(FRESH_PART))).toEqual(fresh)
+    expect(labels(part(DOSE_PART))).toEqual(dose)
+  })
+
+  it('AC-4204.7: 보는 중이 아니면 지금 그대로 [묶음 고치기]와 코드 찾기 칸이 있다', () => {
+    render(element(bit(makeView()), { onEditGroups: vi.fn() }))
+    expect(within(section()).getByRole('button', { name: '묶음 고치기' })).toBeTruthy()
+    expect(within(part(FRESH_PART)).getByRole('textbox', { name: '코드 찾기' })).toBeTruthy()
+    expect(within(part(DOSE_PART)).getByRole('textbox', { name: '코드 찾기' })).toBeTruthy()
   })
 })

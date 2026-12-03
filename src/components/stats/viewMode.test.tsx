@@ -8,6 +8,7 @@ import { listAllDay, listCalendarCounts, listCalendarSlots, loadCalendarSettings
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
 import { readInjGroupChoice, saveInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
+import { readSnapshotMarks, readSnapshots, saveSnapshots } from '@/lib/storage/snapshots'
 import { addRxPick, clearRxPicks, readRxPicks, removeRxPick } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
@@ -17,11 +18,14 @@ import { DEFAULT_CAL_SETTINGS, type CalCountRow } from '@/types/calendar'
 import type { InjWeekCardInput, InjWeekPick } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
 import type { RxGroup } from '@/types/rxGroups'
+import type { SavedSnapshotRow } from '@/types/snapshot'
+import type { DoctorRow, MixRow, PatientMix, RxSplit, StatsChecks } from '@/types/stats'
 import { DEFAULT_RSV_KINDS, type SunapRates } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
 import { calendarCountRows } from './calendarCounts'
 import { StatsScreen } from './StatsScreen'
 import { StatsSections } from './sections/StatsSections'
+import { composeSnapshot } from './snapshot/compose'
 import { groupKey } from './treatmentView'
 import { statsRange } from './view'
 
@@ -48,6 +52,8 @@ vi.mock('@/lib/storage/goals', () => ({ loadGoal: vi.fn(), saveGoal: vi.fn() }))
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeeks: vi.fn(), saveInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
 // 저장 묶음 고르기 저장소(inj-group AC-8304.5): 기본은 고른 묶음 없음(null) · 저장 성공(beforeEach)
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
+// 통계 통째 저장본(stats-snapshot TASK-4): 보는 중·비트 의원이면 통계 탭이 저장본을 읽는다. 저장소는 가짜다(기본은 저장본 없음 [], beforeEach)
+vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
 // 병원 정보 훅은 진짜를 그대로 돌리고(가짜 Supabase라 읽기 실패 — 지금 시험 그대로), 시험이 clinicOverride.view를 주면 그 값을 돌려준다
 const clinicOverride = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
@@ -209,6 +215,8 @@ beforeEach(() => {
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
   vi.mocked(saveInjGroupChoice).mockReset()
   vi.mocked(saveInjGroupChoice).mockResolvedValue(undefined)
+  for (const fn of [readSnapshots, saveSnapshots, readSnapshotMarks]) vi.mocked(fn).mockReset()
+  vi.mocked(readSnapshots).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -349,7 +357,8 @@ describe('통계: 보는 중 예약 칸 (AC-8008.2)', () => {
     draw(VIEWING)
     await sectionsShown()
     await calendarShown()
-    expect(vi.mocked(readAdminRows).mock.calls).toEqual([['calendar_counts', [VIEWING.hospitalId], CAL_FROM, TODAY]])
+    // 'calendar_counts' 부름만 본다(stats-snapshot TASK-5가 보는 중 calendar_slots·calendar_allday 읽기를 더한다)
+    expect(vi.mocked(readAdminRows).mock.calls.filter(([kind]) => kind === 'calendar_counts')).toEqual([['calendar_counts', [VIEWING.hospitalId], CAL_FROM, TODAY]])
     expect(listCalendarCounts).not.toHaveBeenCalled()
     expect(listCalendarSlots).not.toHaveBeenCalled()
     expect(listAllDay).not.toHaveBeenCalled()
@@ -357,27 +366,23 @@ describe('통계: 보는 중 예약 칸 (AC-8008.2)', () => {
     expect(within(card('stats-calendar')).getAllByText('가짜○○').length).toBeGreaterThan(0)
   })
 
-  it("AC-8008.2: '다시 예약' 칸·그 설명과 '예약 빈자리' 칸을 그리지 않고 새 글을 더하지 않는다", async () => {
-    countedChrome()
-    draw(VIEWING)
-    await sectionsShown()
-    await calendarShown()
-    const heads = [...staffHead()].map((th) => th.textContent)
-    expect(heads).toEqual(['시행자', '예약', '취소', '취소율', '변경', '변경율', '안 옴', '안 옴율', '12달 예약 수'])
-    const text = card('stats-calendar').textContent ?? ''
-    expect(text).not.toContain('다시 예약')
-    expect(text).not.toContain('예약 빈자리')
-  })
-
   it('AC-8008.2: 예약 줄 읽기가 실패하면 지금과 같은 오류·[다시 읽기]이고, 누르면 readAdminRows만 다시 부른다', async () => {
     countedChrome()
-    vi.mocked(readAdminRows).mockRejectedValueOnce(new Error('가짜 실패'))
+    // 실패는 첫 'calendar_counts' 부름에만 건다(stats-snapshot TASK-5가 보는 중 다른 종류 읽기를 더한다)
+    let failed = false
+    vi.mocked(readAdminRows).mockImplementation(async (kind) => {
+      if (kind === 'calendar_counts' && !failed) {
+        failed = true
+        throw new Error('가짜 실패')
+      }
+      return adminAnswer()
+    })
     draw(VIEWING)
     await sectionsShown()
     const box = within(card('stats-calendar'))
     fireEvent.click(await box.findByRole('button', { name: '다시 읽기' }))
     await calendarShown()
-    expect(readAdminRows).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(readAdminRows).mock.calls.filter(([kind]) => kind === 'calendar_counts')).toHaveLength(2)
     expect(listCalendarCounts).not.toHaveBeenCalled()
   })
 
@@ -580,6 +585,77 @@ describe('통계: viewing={null}이면 지금과 같다 (AC-8008.1·AC-8008.2)',
   })
 })
 
+// 환자 탭 '1회 신환 환자' 카드(rx-month-once AC-4307.1·AC-4307.6, design.md §3): 환자 카드 바로 아래. 보는 중이면 그 의원 저장된 날 줄과 그 의원이 고른 처방으로 그린다.
+// 날 줄의 1회 신환 숫자·열쇠는 지어낸 값이다
+describe('통계: 환자 탭 1회 신환 환자 카드 (AC-4307.1·AC-4307.6)', () => {
+  const MONTH_ONCE = '1회 신환 환자'
+  const ONCE_DAYS = ['2026-11-01', '2026-11-02'].map((ymd) => ({
+    ...day(ymd),
+    rx: [{ code: 'A100', name: '가짜처방', type: '3', patients: 3, newPatients: 1, returning: 2, monthOnce: 1 }],
+    monthOnceTo: '2026-11-12',
+    pickOnce: { key: groupKey(['A100']), newPatients: 1, once: 1 },
+  }))
+  const UIS_VIEW = {
+    state: 'ready' as const,
+    profile: { ...defaultProfile(), emr: 'uisarang' as const },
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  // 환자 탭을 고르고 환자 카드 바로 뒤 카드
+  const onceCard = () => card('stats-patients').nextElementSibling as HTMLElement
+  const rowTexts = (el: HTMLElement) => within(within(el).getByRole('table')).getAllByRole('row').map((row) => Array.from(row.children).map((cell) => cell.textContent))
+
+  beforeEach(() => {
+    vi.mocked(readDays).mockImplementation(async (range) => (range.from === R30.current.from ? read(ONCE_DAYS) : read()))
+  })
+
+  it('AC-4307.6·AC-4307.1: 보는 중이면 환자 카드 바로 아래에 같은 카드를 그 의원 날 줄·고른 처방으로 그리고, 쓰기·비트 읽기는 없다', async () => {
+    const chrome = countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    await waitFor(() => expect(within(next).queryByRole('table')).toBeTruthy())
+    expect(within(within(next).getByRole('group', { name: '처방' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['고른 처방 합쳐서', '가짜처방'])
+    expect(rowTexts(next).slice(1)).toEqual([
+      ['10월 14일~', '신환 0명', '–'],
+      ['11월 ~12일집계 중', '2명', '2명 · 100.0%'],
+    ])
+    expect(within(next).getByText('합계 · 신환 2명 중 1회 신환 환자 2명(100.0%)')).toBeTruthy()
+    expect(readRxPicks).toHaveBeenCalled()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+    expect(chrome.touched()).toBe(0)
+  })
+
+  it('AC-4307.1: 원장 화면(viewing={null})에서도 환자 카드 바로 아래에 같은 카드가 있다', async () => {
+    countedChrome()
+    draw(null)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    await waitFor(() => expect(within(next).queryByRole('table')).toBeTruthy())
+    expect(rowTexts(next).at(-1)).toEqual(['11월 ~12일집계 중', '2명', '2명 · 100.0%'])
+    await act(async () => {})
+  })
+
+  it('AC-4307.1: 의사랑 의원이면 같은 자리 같은 제목 카드 안에 셀 수 없음 안내(환자마다 받은 처방을 알 수 없어요.) 하나만 있다', async () => {
+    clinicOverride.view = UIS_VIEW
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    expect(next.textContent).toBe(`${MONTH_ONCE}의사랑 엑셀로는 셀 수 없어요 · 환자마다 받은 처방을 알 수 없어요.`)
+    expect(within(next).queryByRole('group')).toBeNull()
+    expect(within(next).queryByRole('table')).toBeNull()
+    await act(async () => {})
+  })
+})
+
 // 주사치료 현황 저장본 카드 입력(inj-save AC-8205.1): 보는 중이면 보는 의원 저장본(RLS가 보는 의원 줄만 준다)을 관리자 글로, 아니면 그 병원 글로 넘긴다.
 // 저장본 줄은 지어낸 값이다
 describe('통계: 보는 중 [보고] 탭 주차별 주사치료 현황 저장본 (AC-8205.1)', () => {
@@ -762,5 +838,331 @@ describe('통계: 보는 중 [보고] 탭 저장 묶음 고르기 입력 (AC-830
     await act(async () => {})
     expect(readInjGroupChoice).not.toHaveBeenCalled()
     expect('pick' in lastCard()!.saved!).toBe(false)
+  })
+})
+
+// 보는 의원 통째 저장본 (stats-snapshot REQ-4204·REQ-4205, design.md §4, 시안 docs/mockups/stats-snapshot).
+// 관리자가 비트 의원을 보는 중이면 그 병원 비트 PC가 저장한 비트 칸 결과(저장소 가짜 readSnapshots)로 그 병원 화면과 같은 칸을 그린다.
+// 원장님·처방·동네 이름과 숫자·시각은 모두 지어낸 값이다
+describe('통계: 보는 중 통째 저장본 (AC-4204.1 ~ AC-4204.6 · AC-4205.1 · AC-4205.3)', () => {
+  const BIT_VIEW = {
+    state: 'ready' as const,
+    profile: defaultProfile(),
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  const SIG = 's0123456789abcdef'
+  // 저장 시각 2026-11-12T23:52Z = 한국 11월 13일 08:52, 자료 끝 날 = 어제(11월 12일)
+  const SAVED_AT = '2026-11-12T23:52:00Z'
+  const SPAN = { from: R30.current.from, to: '2026-11-12', prevFrom: R30.previous.from, prevTo: R30.previous.to }
+  const ZERO: StatsChecks = { noChart: 0, duplicate: 0, noFirst: 0 }
+  const mixRow = (label: string, people: number): MixRow => ({ label, people, visits: people * 2, share: people / 30, kind: 'row', previous: null })
+  const MIX: PatientMix = {
+    total: { people: 30, visits: 60 },
+    compared: false,
+    age: [mixRow('가짜40대', 18), mixRow('가짜50대', 12)],
+    insurance: [mixRow('가짜보험', 30)],
+    city: [mixRow('가짜시', 30)],
+    town: [mixRow('가짜동', 30)],
+  }
+  const doctor = (label: string, visits: number): DoctorRow => ({ label, patients: visits / 2, newPatients: 2, visits, amount: visits * 50_000, perVisit: 50_000, share: visits / 60 })
+  const SPLIT: RxSplit = {
+    from: SPAN.from,
+    to: SPAN.to,
+    visits: 60,
+    patients: 30,
+    newPatients: 6,
+    returning: 24,
+    lines: [{ code: 'A100', label: '가짜저장처방', newPatients: 2, returning: 5, total: 7 }],
+    invalidCodes: 0,
+  }
+  const bitRow = (o: { asOf?: string; updatedAt?: string; checks?: StatsChecks } = {}): SavedSnapshotRow => ({
+    key: 'q30d',
+    part: 'bit',
+    asOf: o.asOf ?? SPAN.to,
+    span: { ...SPAN, to: o.asOf ?? SPAN.to },
+    sig: SIG,
+    body: {
+      v: 1,
+      mix: { all: MIX, new: MIX },
+      hours: { hours: [9, 10], rows: [{ weekday: 1, openDays: 4, cells: [8, 12] }], unknown: 0, peak: { weekday: 1, hour: 10, average: 3 } },
+      doctors: { kind: 'table', rows: [doctor('가짜일원장', 36), doctor('가짜이원장', 24)], total: doctor('합계', 60) },
+      sunap: null,
+      sunapDoctors: null,
+      period: null,
+      checks: o.checks ?? ZERO,
+    },
+    updatedAt: o.updatedAt ?? SAVED_AT,
+  })
+  const SPLIT_ROW: SavedSnapshotRow = { key: 'q30d', part: 'split', asOf: SPAN.to, span: SPAN, sig: SIG, body: { v: 1, split: SPLIT }, updatedAt: SAVED_AT }
+  const RX_ROW: SavedSnapshotRow = {
+    key: 'q30d',
+    part: 'rx',
+    asOf: SPAN.to,
+    span: SPAN,
+    sig: SIG,
+    body: { v: 1, doctorRx: { kind: 'one' }, lines: { fresh: [{ name: '가짜 만든 줄', codes: ['A100'] }], dose: [] } },
+    updatedAt: SAVED_AT,
+  }
+  const reportSet = (period: string) => ({
+    ok: true as const,
+    period,
+    totalVisits: 142,
+    newPatients: 9,
+    returnPatients: 133,
+    totalAmount: 6_481_200,
+    insurerAmount: 4_000_000,
+    noncoveredAmount: 2_481_200,
+    cashAmount: 500_000,
+    cardAmount: 1_981_200,
+    transferAmount: 0,
+    treatments: { manual: 21, eswt: 14, carm: 6, sono: 18, cryo: 0 },
+    laCodes: [],
+    financeUnconfirmed: false,
+    notes: [],
+  })
+  const REPORT_ROW: SavedSnapshotRow = {
+    key: 'all',
+    part: 'report',
+    asOf: '2026-11-12',
+    span: { from: '2026-05-01', to: '2026-11-12', prevFrom: null, prevTo: null },
+    sig: SIG,
+    body: { v: 1, daily: [reportSet('2026-11-12')], monthly: [reportSet('2026-11'), reportSet('2026-10')] },
+    updatedAt: SAVED_AT,
+  }
+  const READY_ROWS = [bitRow(), SPLIT_ROW, RX_ROW, REPORT_ROW]
+  const Q30_WANT = { kind: 'key' as const, key: 'q30d' as const, month: null }
+
+  const NOT_HERE = '비트 PC에서 불러오면 보여요'
+  const BOX = {
+    none: ['아직 저장된 비트 숫자가 없어요', '그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요.'],
+    custom: ['이 기간은 비트 숫자를 저장하지 않아요', '최근 7일·30일·90일·12개월 단추나 이번 달과 앞 11달 중 한 달을 고르면 그 병원 화면과 똑같이 보여요.'],
+    old: ['이 달은 비트 숫자를 저장하지 않아요', '이번 달과 앞 11달만 저장해요.'],
+    fail: ['저장된 비트 숫자를 읽지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요. 오류 번호 E-STATS-READ-FAILED'],
+  }
+  const CHECK_TITLE = '그 병원 비트 자료에 확인할 기록이 있어요'
+  const REPORT_NOTE = '11월 13일 08:52 저장한 숫자예요. 오늘 보고는 그 병원 비트 PC에서만 볼 수 있어요.'
+
+  const lastProps = () => vi.mocked(StatsSections).mock.calls.at(-1)![0]
+  const bitStatus = () => screen.queryByText('비트 자료', { selector: 'b' })?.closest('p') ?? null
+  const unitButton = (name: string) => fireEvent.click(within(screen.getAllByRole('group', { name: '보는 단위' })[0]!).getByRole('button', { name }))
+  const quick = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: '기간' })).getByRole('button', { name }))
+  const boxesIn = (id: string) => [...card(id).querySelectorAll('[data-bit-empty]')].map((box) => box.textContent)
+  const titled = (id: string, title: string) => within(card(id)).getByRole('heading', { name: title }).closest('section')!
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((yes) => {
+      resolve = yes
+    })
+    return { promise, resolve }
+  }
+
+  beforeEach(() => {
+    clinicOverride.view = BIT_VIEW
+  })
+
+  it("AC-4204.1: 보는 중 비트 의원이면 열 때 [고른 열쇠, 'all']을 읽고, 기간을 바꾸면 그 열쇠(빠른 단추·고리 안 달·해 고르기는 'all'만)로 다시 읽는다. chrome.runtime·저장은 쓰지 않는다", async () => {
+    const chrome = countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    quick('최근 7일')
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['q7d', 'all']))
+    unitButton('일별') // 지난달(10월)은 고리(2025-12 ~ 2026-11) 안
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['m10', 'all']))
+    unitButton('월별') // 해 고르기 → custom
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['all']))
+    await sectionsShown()
+    expect(chrome.touched()).toBe(0)
+    expect(saveSnapshots).not.toHaveBeenCalled()
+    expect(readSnapshotMarks).not.toHaveBeenCalled()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-4204.1·AC-4204.6: 그 병원 화면(보는 중 아님)·의사랑 의원·병원 정보를 못 읽은 화면은 저장본을 읽지 않고 지금 그대로다', async () => {
+    countedChrome()
+    const own = draw(null)
+    await sectionsShown()
+    expect(within(titled('stats-patients', '환자 구성')).getByText(NOT_HERE)).toBeTruthy()
+    expect(pageText()).not.toContain('저장된 비트 숫자')
+    own.unmount()
+    clinicOverride.view = { ...BIT_VIEW, profile: { ...defaultProfile(), emr: 'uisarang' } }
+    const uis = draw(VIEWING)
+    await waitFor(() => expect(screen.queryByText('환자 요약', { selector: 'h2' })).toBeTruthy())
+    uis.unmount()
+    clinicOverride.view = null
+    draw(VIEWING)
+    await sectionsShown()
+    expect(within(titled('stats-patients', '환자 구성')).getByText(NOT_HERE)).toBeTruthy()
+    expect(bitStatus()).toBeNull()
+    await act(async () => {})
+    expect(readSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-4204.2: 저장본이 ready면 비트 칸은 저장본 섹션 값, 처방별 신환·재진은 저장본 split, 실은 줄은 저장본 만든 줄이고 저장된 숫자 합은 넘기지 않는다', async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw(VIEWING)
+    await sectionsShown()
+    const composed = composeSnapshot(READY_ROWS, Q30_WANT, TODAY)
+    if (composed.key.kind !== 'ready') throw new Error('저장본 합치기 실패')
+    const ready = composed.key
+    await waitFor(() => expect(lastProps().bit).toEqual(ready.bit))
+    expect(lastProps().split).toEqual(ready.split)
+    expect(lastProps().sums).toBeUndefined()
+    expect(lastProps().doctorLines?.asked).toEqual(ready.lines)
+    // 그 병원 화면과 같은 칸으로 그린다: 환자 구성 · 시간대별 접수 · 원장님별 · 처방별 신환·재진
+    expect(within(titled('stats-patients', '환자 구성')).getAllByText('가짜40대').length).toBeGreaterThan(0)
+    expect(within(titled('stats-ops', '시간대별 접수')).queryByText(NOT_HERE)).toBeNull()
+    expect(within(card('stats-doctors')).getAllByText('가짜일원장').length).toBeGreaterThan(0)
+    expect(within(rxPanel('처방별 신환·재진')).getByRole('row', { name: /가짜저장처방/ })).toBeTruthy()
+    expect(pageText()).not.toContain(NOT_HERE)
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it("AC-4204.2·AC-4204.3·AC-4204.4: 저장본을 읽는 중이면 비트 칸은 기다림(칸 제목만)이고 빈 자리 상자·'비트 자료' 칸이 없다", async () => {
+    countedChrome()
+    const answer = deferred<SavedSnapshotRow[]>()
+    vi.mocked(readSnapshots).mockReturnValue(answer.promise)
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(lastProps().bit).toBe('waiting'))
+    expect(boxesIn('stats-patients')).toEqual([])
+    expect(boxesIn('stats-doctors')).toEqual([])
+    expect(within(rxPanel('처방별 신환·재진')).queryByText(NOT_HERE)).toBeNull()
+    expect(bitStatus()).toBeNull()
+    expect(screen.getByText('저장된 숫자', { selector: 'b' })).toBeTruthy()
+    await act(async () => answer.resolve(READY_ROWS))
+    await waitFor(() => expect(bitStatus()).not.toBeNull())
+  })
+
+  it("AC-4204.3: 상태 한 줄 '저장된 숫자' 칸 뒤에 '비트 자료' 칸 — ready는 초록 ✓ '{저장 시각} 저장 · {자료 끝 날}까지 숫자'다", async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(bitStatus()?.textContent).toBe('비트 자료11월 13일 08:52 저장 · 11월 12일까지 숫자'))
+    const saved = screen.getByText('저장된 숫자', { selector: 'b' }).closest('p')!
+    expect(saved.nextElementSibling).toBe(bitStatus())
+    expect(bitStatus()!.querySelector('svg')!.getAttribute('class')).toContain('text-positive')
+  })
+
+  it("AC-4204.3: 오래된 저장본은 주황 반달과 ' · 그 병원 비트 PC가 웹앱을 열면 새로 저장돼요'가 붙는다", async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue([bitRow({ asOf: '2026-11-09', updatedAt: '2026-11-10T00:10:00Z' })])
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() =>
+      expect(bitStatus()?.textContent).toBe('비트 자료11월 10일 09:10 저장 · 11월 9일까지 숫자 · 그 병원 비트 PC가 웹앱을 열면 새로 저장돼요'),
+    )
+    expect(bitStatus()!.querySelector('svg')!.getAttribute('class')).toContain('text-warning')
+  })
+
+  it('AC-4204.3·AC-4204.4: 저장본이 없으면(none) 상태 칸 글과 비트 전용 칸마다 none 상자(단추 없음)이고, [보고] 탭도 report 줄이 없어 같은 상자다', async () => {
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(bitStatus()?.textContent).toBe('비트 자료아직 저장된 숫자가 없어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요'))
+    expect(bitStatus()!.querySelector('svg')!.getAttribute('class')).toContain('text-st-muted')
+    const none = BOX.none.join('')
+    expect(boxesIn('stats-patients')).toEqual([none])
+    expect(boxesIn('stats-doctors')).toEqual([none])
+    expect(within(rxPanel('처방별 신환·재진')).getByText(BOX.none[0]!)).toBeTruthy()
+    expect(within(rxPanel('몇 번까지 받나')).getByText(BOX.none[0]!)).toBeTruthy()
+    expect(within(titled('stats-report', '원장님 보고 문장')).getByText(BOX.none[1]!)).toBeTruthy()
+    expect(pageText()).not.toContain(NOT_HERE)
+    expect(button('이 기간 불러오기')).toBeNull()
+  })
+
+  it('AC-4204.4: [보고] 탭 상자는 report 줄 기준이라 열쇠가 none이어도 report 줄이 있으면 상자 대신 저장한 보고다', async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue([REPORT_ROW])
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(bitStatus()?.textContent).toContain('아직 저장된 숫자가 없어요'))
+    expect(boxesIn('stats-doctors')).toEqual([BOX.none.join('')])
+    const report = within(titled('stats-report', '원장님 보고 문장'))
+    expect(report.queryByText(BOX.none[0]!)).toBeNull()
+    expect(report.getByText(REPORT_NOTE)).toBeTruthy()
+  })
+
+  it('AC-4204.3·AC-4204.4: 읽기 실패면 상태 칸은 실패 글이고 상자는 실패 글(오류 번호 E-STATS-READ-FAILED)이다(보고 탭도)', async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(bitStatus()?.textContent).toBe('비트 자료저장된 숫자를 읽지 못했어요 · 인터넷 연결을 확인하고 다시 열어 주세요'))
+    expect(boxesIn('stats-doctors')).toEqual([BOX.fail.join('')])
+    expect(within(titled('stats-report', '원장님 보고 문장')).getByText(BOX.fail[1]!)).toBeTruthy()
+  })
+
+  it("AC-4204.3·AC-4204.4: 해 고르기(직접 고른 기간)는 custom 글, 고리보다 옛 달은 old 글이다", async () => {
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    unitButton('월별')
+    await waitFor(() => expect(bitStatus()?.textContent).toBe('비트 자료직접 고른 기간은 저장하지 않아요 · 빠른 단추나 달을 고르면 보여요'))
+    await sectionsShown()
+    expect(boxesIn('stats-doctors')).toEqual([BOX.custom.join('')])
+    unitButton('일별') // 10월
+    for (let i = 0; i < 11; i++) fireEvent.click(screen.getAllByRole('button', { name: '이전 달' })[0]!) // 2025년 11월(고리 2025-12 ~ 2026-11 밖)
+    await waitFor(() => expect(bitStatus()?.textContent).toBe('비트 자료이 달은 저장하지 않았어요 · 이번 달과 앞 11달만 저장해요'))
+    await sectionsShown()
+    expect(boxesIn('stats-doctors')).toEqual([BOX.old.join('')])
+  }, 30_000)
+
+  it('AC-4204.5: ready이고 확인 건수가 있으면 상태 한 줄 아래·탭 줄 위에 경고 카드다. 0이면 카드가 없다', async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue([bitRow({ checks: { noChart: 3, duplicate: 1, noFirst: 0 } })])
+    const { unmount } = draw(VIEWING)
+    await sectionsShown()
+    const title = await screen.findByText(CHECK_TITLE)
+    const warn = title.closest('[role="status"]')!
+    expect(warn.textContent).toBe(`${CHECK_TITLE}차트번호 없는 내원 3건 · 중복 내원 1건이 있어요. 그 병원 비트에서 이 기록을 고치면 다음 저장부터 맞춰져요.`)
+    const nav = screen.getByRole('navigation', { name: TABS_NAME })
+    expect(bitStatus()!.compareDocumentPosition(warn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(warn.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    unmount()
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(bitStatus()?.textContent).toContain('저장 · '))
+    expect(screen.queryByText(CHECK_TITLE)).toBeNull()
+  }, 30_000)
+
+  it("AC-4205.1: [보고] 탭은 저장한 보고 숫자로 '어제 일일보고'부터 보이고 '오늘 일일보고'가 없으며, 기간을 바꿔도(해 고르기 — [고른 기간 보고]가 맨 앞) 저장한 보고다", async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw(VIEWING)
+    await sectionsShown()
+    const report = () => within(titled('stats-report', '원장님 보고 문장'))
+    await waitFor(() => expect(report().getByText(REPORT_NOTE)).toBeTruthy())
+    const buttons = () => within(report().getByRole('group', { name: '보고 고르기' })).getAllByRole('button')
+    expect(buttons().map((b) => b.textContent)).toEqual(['어제 일일보고', '이번 달 월말보고', '지난달 월말보고'])
+    expect(buttons()[0]!.getAttribute('aria-pressed')).toBe('true')
+    expect(report().getByText('11월 12일 목요일')).toBeTruthy()
+    unitButton('월별')
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['all']))
+    await sectionsShown()
+    await waitFor(() => expect(buttons().map((b) => b.textContent)).toEqual(['고른 기간 보고', '어제 일일보고', '이번 달 월말보고', '지난달 월말보고']))
+    fireEvent.click(report().getByRole('button', { name: '어제 일일보고' }))
+    expect(report().getByText(REPORT_NOTE)).toBeTruthy()
+    expect(report().getByText('11월 12일 목요일')).toBeTruthy()
+  }, 30_000)
+
+  it("AC-4205.3·AC-4204.6: 보는 중이 아니면 보고 칸은 지금 그대로('비트 PC에서 불러오면 보여요' 상자, 저장 안내 줄 없음)다", async () => {
+    countedChrome()
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw(null)
+    await sectionsShown()
+    const report = within(titled('stats-report', '원장님 보고 문장'))
+    expect(report.getByText(NOT_HERE)).toBeTruthy()
+    expect(report.queryByText(REPORT_NOTE)).toBeNull()
+    expect(readSnapshots).not.toHaveBeenCalled()
+    await act(async () => {})
   })
 })
