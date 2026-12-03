@@ -488,6 +488,27 @@ describe('AC-4203.5 오류 — 조각 오류 · 확인 필요 뒤에도 통째 �
     expect((reports(log).at(-1) as { done: boolean }).done).toBe(true)
   })
 
+  it('AC-4203.5 확인 필요로 멈춘 뒤 통째 저장 일이 조각 오류가 아닌 번호로 실패해도 거기서 멈추고 마지막 오류는 E-BIT-DATA-UNSURE 그대로다', async () => {
+    const { log, run } = setup({
+      plan: { months: 2, throughDay: null },
+      sales: [],
+      coverage: [],
+      marks: { days: [], months: [] },
+      view: viewUnsure,
+      // 번호 없는 저장 실패(E-AUTO-UPLOAD) — 조각 오류가 아니라 그 자리에서 멈춘다
+      saveSnap: async () => {
+        throw new Error('저장 실패')
+      },
+    })
+    await run()
+    // snap-day의 첫 저장에서 멈추고 snap-month는 하지 않는다
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1]).slice(1)).toEqual([DAY_READ])
+    expect(savedKeys(log)).toEqual(['m12'])
+    const last = reports(log).at(-1) as { error: string; done: boolean }
+    expect(last.error).toBe('E-BIT-DATA-UNSURE')
+    expect(last.done).toBe(true)
+  })
+
   it('AC-4203.5 통째 저장 일의 비트 읽기 실패(E-BIT-READ-FAILED)는 조각 오류로 남기고 다음 snap 일을 한다', async () => {
     const { log, run } = setup({
       stream: async (range) => {
