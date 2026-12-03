@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>통계 보고 탭 — 주차별 치료 현황 (시안 1판)</title>
+<title>통계 보고 탭 — 주차별 치료 현황 (시안 2판)</title>
 <!--
   specs/inj-week 화면 시안 3판 (한 파일). 통계 탭 '보고' 칸 맨 아래에 카드 하나가 더해진다.
   1판(2026-12-03 승인): 화면에 보이는 종이 = [인쇄](A4 가로), 비트 숫자로 저절로 계산.
@@ -83,7 +83,11 @@ select { height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); bor
 .band .badge { display: inline-block; border: 1px solid rgba(255, 255, 255, .55); border-radius: 3px; padding: 0 6px; font-weight: 700; letter-spacing: .6px; font-size: 9px; margin-bottom: 3px; }
 .p-in { padding: 12px 28px 8px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
 
-.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.nc { background: #FFFBEB; }
+.kpi.nc { outline: 2px dashed #F59E0B; outline-offset: -2px; }
+th.nc, td.nc { box-shadow: inset 0 0 0 9999px rgba(245, 158, 11, .08); }
+.sec.nc { outline: 2px dashed #F59E0B; outline-offset: 6px; border-radius: 4px; }
 .kpi { position: relative; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px 7px 13px; background: #FBFCFE; }
 .kpi::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
 .kpi .k { color: var(--muted); font-size: 10px; }
@@ -162,8 +166,8 @@ table.wk.big { font-size: 12px; } table.wk.big th { padding: 6px 10px; } table.w
 <body>
 <div class="page">
   <header class="head wrap">
-    <h1>주차별 치료 현황 <span class="tag">시안 1판</span></h1>
-    <p>지금 '주차별 치료 현황'을 <b>주차별 치료 현황</b>으로 바꿔요. '치료 묶음' 칸에서 처방 묶음(주사·도수·충격파 등)을 고르면 그 치료로 바로 다시 그려요 — 우리 병원 화면도, 관리자가 다른 병원을 볼 때도. 다른 병원은 그 병원 비트 PC가 <b>처방 묶음마다</b> 최근 3달을 저장해 두어서 바로 골라 볼 수 있어요. 종이 글자의 '주사'는 모두 '치료'로 바뀌고(신환치료율·치료한 날 vs 안 한 날), 고른 묶음 이름은 종이 머리 '치료 묶음: …'에 나와요. 숫자 세는 법은 그대로예요. 이름·숫자는 지어낸 예시예요. <b>노란 점선</b>이 바뀌는 곳이에요.</p>
+    <h1>주차별 치료 현황 <span class="tag">시안 2판</span></h1>
+    <p>지금 '주차별 치료 현황'을 <b>주차별 치료 현황</b>으로 바꿔요. '치료 묶음' 칸에서 처방 묶음(주사·도수·충격파 등)을 고르면 그 치료로 바로 다시 그려요 — 우리 병원 화면도, 관리자가 다른 병원을 볼 때도. 다른 병원은 그 병원 비트 PC가 <b>처방 묶음마다</b> 최근 3달을 저장해 두어서 바로 골라 볼 수 있어요. 종이 글자의 '주사'는 모두 '치료'로 바뀌고(신환치료율·치료한 날 vs 안 한 날), 고른 묶음 이름은 종이 머리 '치료 묶음: …'에 나와요. <b>2판</b>: 1회 신환 환자를 더했어요 — 1장 원장님 표에 주마다 '1회 신환 · 1회 신환율'(그 치료 받은 신환 중), 맨 위 '병원 1회 신환율', 2장 '1회 신환 환자' 원장님 비교 막대. 나머지 숫자 세는 법은 그대로예요. 이름·숫자는 지어낸 예시예요. <b>노란 점선</b>이 바뀌는 곳이에요.</p>
     <nav class="states" id="states" aria-label="상태 고르기"></nav>
   </header>
 
@@ -182,9 +186,9 @@ table.wk.big { font-size: 12px; } table.wk.big th { padding: 6px 10px; } table.w
 
 <script>
 const S = new URLSearchParams(location.search).get('s') || 'live';
-const STATES = [['live','우리 병원 · 비트 불러옴'],['live-pick','우리 병원 · 도수 고른 뒤'],['admin','관리자 · 다른 병원 저장본'],['admin-pick','관리자 · 체외충격파 고른 뒤'],['admin-new','관리자 · 아직 저장 안 된 묶음'],['clinic','그 병원 · 저장본(비트 안 불러옴)'],['nosave','관리자 · 저장 없음'],['nogroup','우리 병원 · 처방 묶음 없음']];
+const STATES = [['live','우리 병원 · 비트 불러옴'],['live-pick','우리 병원 · 도수 고른 뒤'],['partial','우리 병원 · 이번 달(집계 중)'],['admin','관리자 · 다른 병원 저장본'],['admin-pick','관리자 · 체외충격파 고른 뒤'],['admin-new','관리자 · 아직 저장 안 된 묶음'],['clinic','그 병원 · 저장본(비트 안 불러옴)'],['nosave','관리자 · 저장 없음'],['nogroup','우리 병원 · 처방 묶음 없음']];
 const ADMIN = S.startsWith('admin') || S === 'nosave';
-const LIVE = S.startsWith('live') || S === 'nogroup';
+const LIVE = S.startsWith('live') || S === 'nogroup' || S === 'partial';
 const GROUPS = ['C-arm 주사', 'block', '도수', '초음파', '체외충격파'];
 const GROUP = S === 'live-pick' ? '도수' : S === 'admin-pick' ? '체외충격파' : S === 'admin-new' ? '초음파' : 'C-arm 주사';
 const SCALE = { 'C-arm 주사': 1, block: 0.55, 도수: 0.42, 초음파: 0.3, 체외충격파: 0.36 };
@@ -194,8 +198,8 @@ document.getElementById('states').innerHTML = STATES.map(([k, t]) => `<a href="?
 function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 const HOL = new Set(['2026-09-24', '2026-09-25', '2026-09-26', '2026-10-03', '2026-10-09'])
 const DOCS = [
-  { name: '김하늘 원장', nw: [2.6, 3.0, 2.8], re: [46, 42, 40], rn: [.83, .80, .84], rr: [.84, .84, .84], pv: [174000, 175000, 179000] },
-  { name: '박바다 원장', nw: [4.4, 4.6, 3.7], re: [6, 12, 13], rn: [.73, .82, .81], rr: [.76, .76, .81], pv: [164000, 168000, 167000] },
+  { name: '김하늘 원장', nw: [2.6, 3.0, 2.8], re: [46, 42, 40], rn: [.83, .80, .84], rr: [.84, .84, .84], pv: [174000, 175000, 179000], on: [.30, .27, .33] },
+  { name: '박바다 원장', nw: [4.4, 4.6, 3.7], re: [6, 12, 13], rn: [.73, .82, .81], rr: [.76, .76, .81], pv: [164000, 168000, 167000], on: [.45, .42, .40] },
 ]
 const COLORS = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)']
 const MONTHS = { 9: 0, 10: 1, 11: 2 }
@@ -213,22 +217,23 @@ function monthData(m, docCount, loadedTo) {
       if (!open || d > upTo) return null
       const n = Math.max(0, Math.round(doc.nw[mi] + (r() - .5) * 3))
       const ni = Math.max(0, Math.min(n, Math.round(n * doc.rn[mi] * K + (r() - .5) * 1.2)))
+      const no = Math.max(0, Math.min(ni, Math.round(ni * doc.on[mi] + (r() - .5) * .8)))
       const re = Math.max(0, Math.round(doc.re[mi] * (w === 6 ? .6 : 1) + (r() - .5) * 8))
       const ri = Math.max(0, Math.min(re, Math.round(re * doc.rr[mi] * K + (r() - .5) * 3)))
       const money = Math.round((n + re) * doc.pv[mi] * (.92 + r() * .16))
-      return { n, ni, re, ri, money }
+      return { n, ni, no, re, ri, money }
     })
     days.push({ d, per })
   }
   const weeks = []
   for (let s = 1; s <= last;) { const e = Math.min(last, s + (6 - dow(m, s))); weeks.push([s, e]); s = e + 1 }
-  const sum = (list, i) => list.reduce((a, day) => { const v = day.per[i]; if (!v) return a; a.days += (v.n + v.re) > 0 ? 1 : 0; a.n += v.n; a.ni += v.ni; a.re += v.re; a.ri += v.ri; a.money += v.money; return a }, { days: 0, n: 0, ni: 0, re: 0, ri: 0, money: 0 })
+  const sum = (list, i) => list.reduce((a, day) => { const v = day.per[i]; if (!v) return a; a.days += (v.n + v.re) > 0 ? 1 : 0; a.n += v.n; a.ni += v.ni; a.no += v.no; a.re += v.re; a.ri += v.ri; a.money += v.money; return a }, { days: 0, n: 0, ni: 0, no: 0, re: 0, ri: 0, money: 0 })
   const docs = DOCS.slice(0, docCount).map((doc, i) => ({
     name: doc.name, i,
     weeks: weeks.map(([s, e]) => ({ s, e, wait: s > upTo, ...sum(days.filter((x) => x.d >= s && x.d <= e), i) })),
     total: sum(days, i),
   }))
-  const hosp = docs.reduce((a, x) => { for (const k of ['n', 'ni', 're', 'ri', 'money']) a[k] += x.total[k]; return a }, { n: 0, ni: 0, re: 0, ri: 0, money: 0 })
+  const hosp = docs.reduce((a, x) => { for (const k of ['n', 'ni', 'no', 're', 'ri', 'money']) a[k] += x.total[k]; return a }, { n: 0, ni: 0, no: 0, re: 0, ri: 0, money: 0 })
   hosp.days = days.filter((x) => x.per.some((v) => v && v.n + v.re > 0)).length
   return { m, last, upTo, partial: upTo < last, weeks, docs, hosp }
 }
@@ -282,7 +287,8 @@ function band(title, md, right) {
 // ── 1장: 주차별 현황 ──
 function page1(md, prev) {
   const h = md.hosp, ph = prev?.hosp
-  const hn = rate(h.ni, h.n), hr = rate(h.ri, h.re)
+  const hn = rate(h.ni, h.n), hr = rate(h.ri, h.re), ho = rate(h.no, h.ni)
+  const counting = md.partial ? ' (집계 중)' : ''
   const day = (x) => (x.days ? x.money / x.days : 0)
   const reDay = h.re / h.days, pReDay = ph ? ph.re / ph.days : null
   const visit = h.money / (h.n + h.re), pVisit = ph ? ph.money / (ph.n + ph.re) : null
@@ -290,6 +296,7 @@ function page1(md, prev) {
   const kpis = [
     kpi('병원 신환치료율', pct(hn), ppPill(hn, ph ? rate(ph.ni, ph.n) : null)),
     kpi('병원 재진치료율', pct(hr), ppPill(hr, ph ? rate(ph.ri, ph.re) : null)),
+    kpi('병원 1회 신환율' + counting, pct(ho), md.partial ? pill('none', '– (이번 달은 말일 뒤에 굳어요)') : ppPill(ho, ph ? rate(ph.no, ph.ni) : null)).replace('class="kpi"', 'class="kpi nc"'),
     kpi('하루 재진', reDay.toFixed(1) + '건', deltaPill(reDay, pReDay, '건')),
     kpi('일평균 진료비', won(Math.floor(day(h))), relPill(day(h), ph ? day(ph) : null)),
     kpi('1회 진료비', won(Math.floor(visit)), relPill(visit, pVisit)),
@@ -301,22 +308,22 @@ function page1(md, prev) {
     let lastN = null, lastR = null
     const rows = doc.weeks.map((w, k) => {
       const label = `${k + 1}주차 (${md.m}/${w.s}~${md.m}/${w.e})`
-      if (w.wait) return `<tr class="wait"><td>${label}</td><td colspan="11" style="text-align:left">아직 불러오지 않았어요</td></tr>`
-      const rn = rate(w.ni, w.n), rr = rate(w.ri, w.re)
+      if (w.wait) return `<tr class="wait"><td>${label}</td><td colspan="13" style="text-align:left">아직 불러오지 않았어요</td></tr>`
+      const rn = rate(w.ni, w.n), rr = rate(w.ri, w.re), ro = rate(w.no, w.ni)
       const tn = w.n < THIN, tr = w.re < THIN
       const dn = tn || lastN === null ? '–' : pp(rn, lastN), dr = tr || lastR === null ? '–' : pp(rr, lastR)
       if (!tn) lastN = rn; if (!tr) lastR = rr
-      return `<tr><td>${label}</td><td>${w.days}</td><td>${cnt(w.n)}</td><td>${cnt(w.ni)}</td>${rateCell(rn, tn, color)}<td>${dn}</td><td>${cnt(w.re)}</td><td>${cnt(w.ri)}</td>${rateCell(rr, tr, color)}<td>${dr}</td><td>${won(w.money)}</td><td>${won(Math.floor(day(w)))}</td></tr>`
+      return `<tr><td>${label}</td><td>${w.days}</td><td>${cnt(w.n)}</td><td>${cnt(w.ni)}</td>${rateCell(rn, tn, color)}<td>${dn}</td><td class="nc">${cnt(w.no)}</td>${rateCell(ro, w.ni < THIN || md.partial, color).replace('class="rate', 'class="nc rate')}<td>${cnt(w.re)}</td><td>${cnt(w.ri)}</td>${rateCell(rr, tr, color)}<td>${dr}</td><td>${won(w.money)}</td><td>${won(Math.floor(day(w)))}</td></tr>`
     }).join('')
     const t = doc.total
-    const tn = rate(t.ni, t.n), tr = rate(t.ri, t.re)
-    const total = `<tr class="total"><td>총합</td><td>${t.days}</td><td>${cnt(t.n)}</td><td>${cnt(t.ni)}</td><td>${pct(tn)}</td><td>${pd ? '전월 ' + pp(tn, rate(pd.total.ni, pd.total.n)) : '–'}</td><td>${cnt(t.re)}</td><td>${cnt(t.ri)}</td><td>${pct(tr)}</td><td>${pd ? '전월 ' + pp(tr, rate(pd.total.ri, pd.total.re)) : '–'}</td><td>${won(t.money)}</td><td>${won(Math.floor(day(t)))}</td></tr>`
+    const tn = rate(t.ni, t.n), tr = rate(t.ri, t.re), to = rate(t.no, t.ni)
+    const total = `<tr class="total"><td>총합</td><td>${t.days}</td><td>${cnt(t.n)}</td><td>${cnt(t.ni)}</td><td>${pct(tn)}</td><td>${pd ? '전월 ' + pp(tn, rate(pd.total.ni, pd.total.n)) : '–'}</td><td class="nc">${cnt(t.no)}</td><td class="nc">${pct(to)}</td><td>${cnt(t.re)}</td><td>${cnt(t.ri)}</td><td>${pct(tr)}</td><td>${pd ? '전월 ' + pp(tr, rate(pd.total.ri, pd.total.re)) : '–'}</td><td>${won(t.money)}</td><td>${won(Math.floor(day(t)))}</td></tr>`
     return `<div class="room"><div class="room-h"><i class="dot" style="background:${color}"></i><b>${doc.name}</b><span class="sub">· ${md.m}월 주차별 치료 현황</span><span class="stat"><span>하루 재진 <em>${(t.re / t.days).toFixed(1)}건</em></span><span>1회 진료비 <em>${won(Math.floor(t.money / (t.n + t.re)))}</em></span></span></div>
-      <table class="wk"><thead><tr><th style="text-align:left">구분</th><th>진료일수</th><th>신환</th><th>신환 치료</th><th>신환치료율</th><th>신환 전주 대비</th><th>재진</th><th>재진 치료</th><th>재진치료율</th><th>재진 전주 대비</th><th>총 진료비</th><th>일평균 진료비</th></tr></thead><tbody>${rows}${total}</tbody></table></div>`
+      <table class="wk"><thead><tr><th style="text-align:left">구분</th><th>진료일수</th><th>신환</th><th>신환 치료</th><th>신환치료율</th><th>신환 전주 대비</th><th class="nc">1회 신환${counting}</th><th class="nc">1회 신환율</th><th>재진</th><th>재진 치료</th><th>재진치료율</th><th>재진 전주 대비</th><th>총 진료비</th><th>일평균 진료비</th></tr></thead><tbody>${rows}${total}</tbody></table></div>`
   }).join('')
 
   const lead = md.docs.reduce((a, x) => (x.total.money > a.total.money ? x : a), md.docs[0])
-  const lines = [`병원: 신환치료율 ${pct(hn)} ${pp(hn, ph ? rate(ph.ni, ph.n) : null)} · 재진치료율 ${pct(hr)} ${pp(hr, ph ? rate(ph.ri, ph.re) : null)} · 하루 재진 ${reDay.toFixed(1)}건 ${delta(reDay, pReDay, '건')} · 일평균 진료비 ${rel(day(h), ph ? day(ph) : null)}`]
+  const lines = [`병원: 신환치료율 ${pct(hn)} ${pp(hn, ph ? rate(ph.ni, ph.n) : null)} · 1회 신환율 ${pct(ho)}${md.partial ? '(집계 중)' : ' ' + pp(ho, ph ? rate(ph.no, ph.ni) : null)} · 재진치료율 ${pct(hr)} ${pp(hr, ph ? rate(ph.ri, ph.re) : null)} · 하루 재진 ${reDay.toFixed(1)}건 ${delta(reDay, pReDay, '건')} · 일평균 진료비 ${rel(day(h), ph ? day(ph) : null)}`]
   for (const x of md.docs) if (x !== lead) {
     lines.push(`${lead.name}(진료비 가장 많음) 기준 ${x.name}: 신환치료율 ${pp(rate(x.total.ni, x.total.n), rate(lead.total.ni, lead.total.n)).replace(/[()]/g, '')} · 재진치료율 ${pp(rate(x.total.ri, x.total.re), rate(lead.total.ri, lead.total.re)).replace(/[()]/g, '')} · 진료비 ${Math.round(x.total.money / lead.total.money * 100)}%`)
   }
@@ -358,7 +365,7 @@ function page1(md, prev) {
       <div class="cmt"><h4>이달의 총평 · ${md.m}월</h4><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>${mine}</div>
       <div class="charts">${charts}</div>
     </div>
-    <p class="p-foot"><span>계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 치료 = 그날 '${GROUP}' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 치료율 = 그 주 건수가 ${THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요)</span><span class="no">1 / 2</span></p>
+    <p class="p-foot"><span>계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 치료 = 그날 '${GROUP}' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 치료율 = 그 주 건수가 ${THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요) · 1회 신환 = 그 주 '${GROUP}'을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람(이번 달은 말일 뒤에 굳어요) · 1회 신환율 = 1회 신환 ÷ 신환 치료</span><span class="no">1 / 2</span></p>
   </article>`
 }
 
@@ -385,6 +392,15 @@ function page2(md, prev) {
   }).join('')
   const fate = `<section class="sec"><h3>신환이 다시 왔나 <small>· ${md.m}월 신환, 첫날 뒤 30일 안</small></h3><div class="fate">${fateRows}</div><p class="keys"><span><i style="background:${SAME}"></i>같은 원장님</span><span><i style="background:${OTHER}"></i>다른 원장님</span><span><i style="background:${NONE}"></i>안 옴</span></p><p class="mini">처음 다시 온 날의 원장님으로 나눠요. 30일이 안 지난 신환은 빼고 셌어요.</p></section>`
 
+  // 1회 신환 환자(쌓은 막대): 그 치료 받은 신환 = 1회 + 다시 받음
+  const hosp1 = rate(h.no, h.ni)
+  const onceRows = md.docs.map((x) => {
+    const t = x.total, again = t.ni - t.no, c = COLORS[x.i]
+    const p = (v) => (t.ni ? Math.round(v / t.ni * 100) : 0)
+    return `<div class="fate-row"><span class="who"><i class="dot" style="background:${c}"></i>${x.name}</span><div class="stack"><span style="width:${p(t.no)}%;background:${c}" title="1회 신환">${p(t.no) >= 8 ? `1회 ${p(t.no)}%` : ''}</span><span style="width:${p(again)}%;background:color-mix(in srgb, ${c} 28%, white);color:#334155" title="다시 받음">${p(again) >= 8 ? `다시 받음 ${p(again)}%` : ''}</span></div><p class="big"><b>${pct(rate(t.no, t.ni))}</b><small>1회 신환율${md.partial ? '(집계 중)' : ''}</small></p><p class="note">'${GROUP}' 받은 신환 ${cnt(t.ni)}명 · 1회 ${cnt(t.no)}명 · 그 달 안에 다시 받음 ${cnt(again)}명 · 병원 ${pct(hosp1)}</p></div>`
+  }).join('')
+  const once = `<section class="sec nc"><h3>1회 신환 환자 <small>· ${md.m}월 '${GROUP}' 받은 신환 중, 그 달 말일까지 다시 안 받음${md.partial ? ' · 집계 중' : ''}</small></h3><div class="fate">${onceRows}</div><p class="mini">1회 신환율이 높을수록 첫날 치료 뒤 그 치료로 다시 오지 않은 신환이 많아요. 다른 진료로 다시 온 것은 상관없어요.</p></section>`
+
   // 치료한 날 vs 안 한 날(짝 막대)
   const vals = md.docs.map((x) => { const t = x.total, pv = DOCS[x.i].pv[MONTHS[md.m]], k = t.ni + t.ri; return { x, a: Math.floor(pv * 1.14), b: Math.floor(pv * .61), k, o: t.n + t.re - k } })
   const top = Math.max(...vals.map((v) => v.a)) * 1.08
@@ -396,16 +412,17 @@ function page2(md, prev) {
     <div class="p-in" style="gap:22px;padding-top:18px">
       ${side}
       ${fate}
+      ${once}
       ${inj}
     </div>
-    <p class="p-foot"><span>계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 치료한 날 1회 진료비 = 그 원장님 환자·날의 수납 금액 평균(수납한 날 = 진료한 날만, 나중에 낸 미수금은 빼요)</span><span class="no">2 / 2</span></p>
+    <p class="p-foot"><span>계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 1회 신환율 = 그 달 '${GROUP}'을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람의 비율 · 치료한 날 1회 진료비 = 그 원장님 환자·날의 수납 금액 평균(수납한 날 = 진료한 날만, 나중에 낸 미수금은 빼요)</span><span class="no">2 / 2</span></p>
   </article>`
 }
 
 // ── 화면 ──
-document.getElementById('crumb').textContent = ADMIN ? '관리자 › 보는 의원: 샘플정형외과 › 통계 › 보고' : '통계 › 보고 (비트 없는 PC)'
+document.getElementById('crumb').textContent = ADMIN ? '관리자 › 보는 의원: 샘플정형외과 › 통계 › 보고' : LIVE ? '통계 › 보고 (비트 불러옴)' : '통계 › 보고 (비트 없는 PC)'
 document.getElementById('above').textContent = ADMIN ? '보는 의원 띠 · 보고 문장 · 월간 보고서 (지금 그대로, 읽기만)' : '보고 문장 · 월간 보고서 (지금 그대로)'
-document.getElementById('subTail').textContent = ADMIN ? '그 병원 비트 PC가 저장한 달만 고를 수 있어요.' : '비트 PC가 저장한 달만 고를 수 있어요.'
+document.getElementById('subTail').textContent = ADMIN ? '그 병원 비트 PC가 저장한 달만 고를 수 있어요.' : LIVE ? '비트로 불러온 기간 안의 달만 고를 수 있어요.' : '비트 PC가 저장한 달만 고를 수 있어요.'
 const month = S === 'partial' ? 11 : 10
 const docCount = 2
 const loadedTo = (m) => (m === 11 ? 14 : undefined)
