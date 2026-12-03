@@ -89,11 +89,11 @@
 - 차례: Phase 3
 
 ## TASK-7: 전체 시험 고침 — ② 카드 표 위 간격을 간격 단계 안으로
-- REQ: REQ-2306
-- AC: AC-2306.1
-- Files: src/components/stats/sections/OnceDoctorsSection.tsx
+- REQ: REQ-2306, REQ-2307
+- AC: AC-2306.1, AC-2307.2
+- Files: src/components/stats/sections/OnceDoctorsSection.tsx, src/components/stats/sections/RxMonthOnceSection.tsx
 - Tests: src/components/ui/classes.test.ts
 - TDD: required
-- 비고: 합친 갈래 전체 시험에서 `classes.test.ts` 'AC-204.6·AC-405.3·AC-4412.4·AC-4416.2: 검사 목록 파일의 클래스 글자가 규칙을 지킨다'가 `OnceDoctorsSection.tsx`의 `mt-2.5`(간격 단계 밖)로 실패한다(지금 RED). 표 감싸개를 `mt-3`으로 바꾼다(글자·차례 그대로). 시험 파일은 고치지 않는다.
+- 비고: 합친 갈래 전체 시험에서 `classes.test.ts` 'AC-204.6·AC-405.3·AC-4412.4·AC-4416.2: 검사 목록 파일의 클래스 글자가 규칙을 지킨다'가 `OnceDoctorsSection.tsx`의 `mt-2.5`(간격 단계 밖)로 실패한다(지금 RED). 표 감싸개를 `mt-3`으로 바꾼다. 같은 시험이 다음으로 `RxMonthOnceSection.tsx` `OTHER_BOX`의 `mt-2.5`에 걸리므로 그것도 `mt-3`으로 바꾼다(검토 확인 — 바뀐 파일 전체에서 간격 단계 밖 값은 이 둘뿐). 글자·차례 그대로. 시험 파일은 고치지 않는다.
 - 차례: Phase 3
 
