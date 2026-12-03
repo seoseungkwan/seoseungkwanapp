@@ -41,6 +41,7 @@ import { StatsScreen } from './StatsScreen'
 import { CALENDAR_DESC } from './sections/CalendarSection'
 import { StatsSections } from './sections/StatsSections'
 import { useStatsRevenue } from './useStatsRevenue'
+import { pickKeyOf } from './pickSet'
 import { groupKey } from './treatmentView'
 import type { StatsRxGroupsView } from './useStatsRxGroups'
 import { readSpan, statsRange } from './view'
@@ -2254,13 +2255,13 @@ describe('AC-4303.1 불러올 때 고른 처방을 싣는다 (rx-month-once)', (
     { code: 'b200', name: '가짜 고른 처방 둘' },
     { code: 'A100', name: '가짜 고른 처방 하나' },
   ]
-  // Worker로 가는 묶음: 코드는 대문자·글자 차례, 열쇠는 그 코드의 groupKey(이름 없음)
-  const SET = { key: groupKey(['A100', 'B200']), codes: ['A100', 'B200'] }
+  // Worker로 가는 묶음: 코드는 대문자·글자 차례, 열쇠는 그 코드의 판 2 열쇠 pickKeyOf(이름 없음, rx-once-doctor AC-2303.2)
+  const SET = { key: pickKeyOf(['A100', 'B200']), codes: ['A100', 'B200'] }
   const loadMessage = (sent: StatsWorkerRequest[]) => sent.find((message) => message.type === 'load')
   // 그린 뒤 처방 골라 보기 칸과 1회 신환 환자 카드가 고른 처방을 한 번씩 읽는다(불러오기 읽기와 따로)
   const cardReads = () => waitFor(() => expect(readRxPicks).toHaveBeenCalledTimes(2))
 
-  it('AC-4303.1 [이 기간 불러오기]는 고른 처방을 한 번 더 읽되 비트 요청을 늦추지 않고, 풀린 묶음(열쇠·코드만)을 load의 monthOnce로 넘긴다', async () => {
+  it('AC-4303.1·AC-2303.2 [이 기간 불러오기]는 고른 처방을 한 번 더 읽되 비트 요청을 늦추지 않고, 풀린 묶음(열쇠·코드만)을 load의 monthOnce로 넘긴다', async () => {
     vi.mocked(readRxPicks).mockResolvedValue(PICKS)
     const { port, fake } = await drawReady()
     await cardReads()
@@ -2954,7 +2955,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(await screen.findByText('2020년 1월 1일 – 2026년 11월 13일을 저장했어요.')).toBeTruthy()
   })
 
-  it('AC-4303.1 나눠 읽기는 누를 때 고른 처방을 한 번만 읽고 모든 조각의 load가 같은 monthOnce를 싣는다', async () => {
+  it('AC-4303.1·AC-2303.2 나눠 읽기는 누를 때 고른 처방을 한 번만 읽고 모든 조각의 load가 같은 monthOnce를 싣는다', async () => {
     vi.mocked(readRxPicks).mockResolvedValue([{ code: 'a100', name: '가짜 고른 처방' }])
     const { port, fake } = await readyWith()
     await waitFor(() => expect(readRxPicks).toHaveBeenCalledTimes(2)) // 처방 골라 보기 칸 · 1회 신환 환자 카드
@@ -2965,7 +2966,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     await loadIsFree()
     const loads = loadsSent(fake.sent)
     expect(loads).toHaveLength(ALL_READS.length)
-    for (const load of loads) expect(load.monthOnce).toEqual({ picks: { key: groupKey(['A100']), codes: ['A100'] } })
+    for (const load of loads) expect(load.monthOnce).toEqual({ picks: { key: pickKeyOf(['A100']), codes: ['A100'] } })
     expect(readRxPicks).toHaveBeenCalledTimes(3)
   })
 
@@ -5994,5 +5995,59 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       expect(readInjWeeks).not.toHaveBeenCalled()
       expect(lastCard()).toBeUndefined()
     })
+  })
+})
+
+// ── 원장님별 1회 신환 환자(rx-once-doctor AC-2306.1·AC-2306.6): 원장님별 탭 원장님별 카드 다음 새 카드. 원장님별 탭이 칸 셋일 때만 있고,
+// 고른 처방은 원장님별 탭을 처음 열 때(그 전에는 읽지 않음) · 다시 열 때마다 한 번 읽는다. 이름·숫자는 지어낸 것이다 ──
+describe('rx-once-doctor: 원장님별 탭 원장님별 1회 신환 환자 카드 (AC-2306.1·AC-2306.6)', () => {
+  const DR_TITLE = '원장님별 1회 신환 환자'
+  const SINGLE = '이 기간은 원장님이 한 분이라 나누어 볼 것이 없어요.'
+  const answer =
+    (view: BitSectionsView) =>
+    (message: StatsSectionsRequest): StatsWorkerMessage => ({ type: 'sections-result', streamId: message.streamId, view })
+  const doctorsH2s = () => h2sIn(panelOf('doctors'))
+  const reads = () => vi.mocked(readRxPicks).mock.calls.length
+
+  it('AC-2306.1·AC-2306.6: 원장님이 두 분 이상이면 원장님별 카드 바로 다음에 새 카드(h2)가 있고, 고른 처방은 원장님별 탭을 처음 열 때 한 번 · 다시 열 때마다 한 번 읽는다', async () => {
+    await loadedWithBit(answer(BIT_READY))
+    await waitFor(() => expect(doctorsH2s()).toEqual(['원장님별', DR_TITLE]))
+    const next = document.getElementById('stats-doctors')!.nextElementSibling!
+    expect(next.querySelector('h2')!.textContent).toBe(DR_TITLE)
+    await act(async () => {})
+    const before = reads()
+    showTab('요약')
+    expect(reads()).toBe(before)
+    showTab('원장님별')
+    expect(reads()).toBe(before + 1)
+    showTab('원장님별')
+    expect(reads()).toBe(before + 1)
+    showTab('환자')
+    expect(reads()).toBe(before + 2) // 환자 탭을 다시 열면 1회 신환 환자 카드가 한 번 읽는다(rx-month-once AC-4307.5)
+    showTab('원장님별')
+    expect(reads()).toBe(before + 3)
+    await act(async () => {})
+  })
+
+  it('AC-2306.1: 원장님이 한 분이면 새 카드가 없고 원장님별 탭을 열어도 고른 처방을 더 읽지 않는다', async () => {
+    await loadedWithBit(answer({ ...(BIT_READY as Extract<BitSectionsView, { kind: 'ready' }>), doctors: { kind: 'single' } }))
+    await waitFor(() => expect(card('stats-doctors').textContent).toContain(SINGLE))
+    await act(async () => {})
+    const before = reads()
+    showTab('원장님별')
+    expect(doctorsH2s()).toEqual(['원장님별'])
+    expect(reads()).toBe(before)
+  })
+
+  it('AC-2306.1: 비트 답을 기다리는 동안은 새 카드가 없다', async () => {
+    await loadedWithBit(() => null)
+    expect(doctorsH2s()).toEqual(['원장님별'])
+    expect(pageText()).not.toContain(DR_TITLE)
+  })
+
+  it('AC-2306.1: 이 기기에서 불러오기 전(빈 자리)이면 새 카드가 없다', async () => {
+    await drawReady()
+    expect(doctorsH2s()).toEqual(['원장님별'])
+    expect(pageText()).not.toContain(DR_TITLE)
   })
 })

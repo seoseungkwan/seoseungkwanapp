@@ -32,12 +32,13 @@ type Sum = { newPatients: number; once: number; unknown: boolean }
 
 const dayNumber = (ymd: string) => Number(ymd.slice(8, 10))
 
-function rateOf(newPatients: number | null, once: number | null): number | null {
+// 원장님별 1회 신환(onceDoctorsView, rx-once-doctor)도 같은 비율·달 칸 글을 쓴다
+export function rateOf(newPatients: number | null, once: number | null): number | null {
   return newPatients !== null && newPatients > 0 && once !== null ? Math.floor((once * 1000) / newPatients) / 10 : null
 }
 
 // 달 칸 글: 기간에 일부만 든 첫 달·끝 달은 날을 붙이고, 기간이 두 해에 걸치면 첫 줄과 1월 줄 앞에 해를 붙인다
-function labelOf(month: string, span: DateRange, withYear: boolean): string {
+export function labelOf(month: string, span: DateRange, withYear: boolean): string {
   const whole = monthRange(month)
   const start = compareYmd(span.from, whole.from) > 0 ? dayNumber(span.from) : null
   const end = compareYmd(span.to, whole.to) < 0 ? dayNumber(span.to) : null

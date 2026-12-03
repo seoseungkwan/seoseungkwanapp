@@ -25,6 +25,7 @@ import { createStatsWorker } from '@/workers/statsClient'
 import { calendarCountRows } from './calendarCounts'
 import { StatsScreen } from './StatsScreen'
 import { StatsSections } from './sections/StatsSections'
+import { pickKeyOf } from './pickSet'
 import { composeSnapshot } from './snapshot/compose'
 import { groupKey } from './treatmentView'
 import { statsRange } from './view'
@@ -593,7 +594,7 @@ describe('통계: 환자 탭 1회 신환 환자 카드 (AC-4307.1·AC-4307.6)', 
     ...day(ymd),
     rx: [{ code: 'A100', name: '가짜처방', type: '3', patients: 3, newPatients: 1, returning: 2, monthOnce: 1 }],
     monthOnceTo: '2026-11-12',
-    pickOnce: { key: groupKey(['A100']), newPatients: 1, once: 1 },
+    pickOnce: { key: pickKeyOf(['A100']), newPatients: 1, once: 1 }, // 고른 처방 열쇠 판 2(rx-once-doctor AC-2303.2)
   }))
   const UIS_VIEW = {
     state: 'ready' as const,
@@ -613,7 +614,7 @@ describe('통계: 환자 탭 1회 신환 환자 카드 (AC-4307.1·AC-4307.6)', 
     vi.mocked(readDays).mockImplementation(async (range) => (range.from === R30.current.from ? read(ONCE_DAYS) : read()))
   })
 
-  it('AC-4307.6·AC-4307.1: 보는 중이면 환자 카드 바로 아래에 같은 카드를 그 의원 날 줄·고른 처방으로 그리고, 쓰기·비트 읽기는 없다', async () => {
+  it('AC-4307.6·AC-4307.1·AC-2303.2: 보는 중이면 환자 카드 바로 아래에 같은 카드를 그 의원 날 줄·고른 처방으로 그리고, 쓰기·비트 읽기는 없다', async () => {
     const chrome = countedChrome()
     draw(VIEWING)
     await sectionsShown()
@@ -631,7 +632,7 @@ describe('통계: 환자 탭 1회 신환 환자 카드 (AC-4307.1·AC-4307.6)', 
     expect(chrome.touched()).toBe(0)
   })
 
-  it('AC-4307.1: 원장 화면(viewing={null})에서도 환자 카드 바로 아래에 같은 카드가 있다', async () => {
+  it('AC-4307.1·AC-2303.2: 원장 화면(viewing={null})에서도 환자 카드 바로 아래에 같은 카드가 있다', async () => {
     countedChrome()
     draw(null)
     await sectionsShown()
@@ -1163,6 +1164,166 @@ describe('통계: 보는 중 통째 저장본 (AC-4204.1 ~ AC-4204.6 · AC-4205.
     expect(report.getByText(NOT_HERE)).toBeTruthy()
     expect(report.queryByText(REPORT_NOTE)).toBeNull()
     expect(readSnapshots).not.toHaveBeenCalled()
+    await act(async () => {})
+  })
+})
+
+// 원장님별 1회 신환 환자 보는 중(rx-once-doctor AC-2305.5·AC-2306.7·AC-2307.1·AC-2307.6, design.md §3): 관리자가 비트 의원을 보는 중이면
+// 그 의원 저장된 날 줄·고른 처방·저장본 원장님 차례로 ① 환자 탭 카드 안 원장님별 칸과 ② 원장님별 탭 새 카드를 그리고, 두 카드의 [다른 처방 보기]는
+// 아무것도 쓰지 않는다. 원장님·처방 이름과 숫자는 모두 지어낸 값이다
+describe('통계: 보는 중 원장님별 1회 신환 환자 (AC-2305.5·AC-2306.7·AC-2307.1·AC-2307.6)', () => {
+  const BIT_VIEW = {
+    state: 'ready' as const,
+    profile: defaultProfile(),
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  const ONE = '가짜일원장'
+  const TWO = '가짜이원장'
+  const OTHER = '다른 처방 보기'
+  const OTHER_NOTE = '관리자 화면에서만 보여요. 그 병원의 처방 고르기는 바뀌지 않아요.'
+  const DR_TITLE = '원장님별 1회 신환 환자'
+  const SPAN = { from: R30.current.from, to: '2026-11-12', prevFrom: R30.previous.from, prevTo: R30.previous.to }
+  const mixRow = (label: string, people: number): MixRow => ({ label, people, visits: people * 2, share: people / 30, kind: 'row', previous: null })
+  const MIX: PatientMix = {
+    total: { people: 30, visits: 60 },
+    compared: false,
+    age: [mixRow('가짜40대', 30)],
+    insurance: [mixRow('가짜보험', 30)],
+    city: [mixRow('가짜시', 30)],
+    town: [mixRow('가짜동', 30)],
+  }
+  const doctor = (label: string, visits: number): DoctorRow => ({ label, patients: visits / 2, newPatients: 2, visits, amount: visits * 50_000, perVisit: 50_000, share: visits / 60 })
+  // 저장본 원장님별 환자·매출 표 차례: 가짜일원장 → 가짜이원장(1회 신환은 가짜이원장이 더 많다)
+  const BIT_ROW: SavedSnapshotRow = {
+    key: 'q30d',
+    part: 'bit',
+    asOf: SPAN.to,
+    span: SPAN,
+    sig: 's0123456789abcdef',
+    body: {
+      v: 1,
+      mix: { all: MIX, new: MIX },
+      hours: { hours: [9, 10], rows: [{ weekday: 1, openDays: 4, cells: [8, 12] }], unknown: 0, peak: { weekday: 1, hour: 10, average: 3 } },
+      doctors: { kind: 'table', rows: [doctor(ONE, 36), doctor(TWO, 24)], total: doctor('합계', 60) },
+      sunap: null,
+      sunapDoctors: null,
+      period: null,
+      checks: { noChart: 0, duplicate: 0, noFirst: 0 },
+    },
+    updatedAt: '2026-11-12T23:52:00Z',
+  }
+  const line = (code: string, name: string, newPatients: number, monthOnce: number, doctors: [string, number, number][]) => ({
+    code,
+    name,
+    type: '3',
+    patients: newPatients + 2,
+    newPatients,
+    returning: 2,
+    monthOnce,
+    onceDoctors: doctors.map(([doc, n, once]) => ({ name: doc, newPatients: n, once })),
+  })
+  const DOC_DAYS: DayPayload[] = [
+    {
+      ...day('2026-11-01'),
+      rx: [
+        line('A100', '가짜처방', 3, 2, [
+          [ONE, 1, 1],
+          [TWO, 2, 1],
+        ]),
+        line('C300', '가짜다른처방', 2, 1, [[ONE, 2, 1]]),
+      ],
+      monthOnceTo: '2026-11-12',
+      pickOnce: {
+        key: pickKeyOf(['A100']),
+        newPatients: 3,
+        once: 2,
+        doctors: [
+          { name: ONE, newPatients: 1, once: 1 },
+          { name: TWO, newPatients: 2, once: 1 },
+        ],
+      },
+    },
+    {
+      ...day('2026-11-02'),
+      rx: [line('A100', '가짜처방', 2, 1, [[TWO, 2, 1]]), line('C300', '가짜다른처방', 1, 1, [[TWO, 1, 1]])],
+      monthOnceTo: '2026-11-12',
+      pickOnce: { key: pickKeyOf(['A100']), newPatients: 2, once: 1, doctors: [{ name: TWO, newPatients: 2, once: 1 }] },
+    },
+  ]
+  const onceCard = () => card('stats-patients').nextElementSibling as HTMLElement
+  const doctorsCard = () => card('stats-doctors').nextElementSibling as HTMLElement | null
+  const rowsOf = (table: HTMLElement) => within(table).getAllByRole('row').map((row) => Array.from(row.children).map((cell) => cell.textContent))
+  const subTable = () => within(within(onceCard()).getByRole('heading', { level: 3, name: '원장님별' }).closest('section')!).getByRole('table')
+  const selectIn = (el: HTMLElement) => within(el).queryByRole('combobox', { name: OTHER }) as HTMLSelectElement | null
+
+  beforeEach(() => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readSnapshots).mockResolvedValue([BIT_ROW])
+    vi.mocked(readDays).mockImplementation(async (range) => (range.from === R30.current.from ? read(DOC_DAYS) : read()))
+  })
+
+  it('AC-2305.5·AC-2306.7·AC-2307.2·AC-2307.6: 보는 중이면 두 카드를 그 의원 날 줄·고른 처방·저장본 원장님 차례로 그리고, [다른 처방 보기]는 카드마다 따로이며 쓰기·비트 읽기가 없다', async () => {
+    const chrome = countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    // ① 환자 탭 카드 안 원장님별 칸: 원장님 차례는 저장본 원장님별 환자·매출 표 차례
+    await waitFor(() =>
+      expect(rowsOf(subTable())).toEqual([
+        ['원장님', '고른 처방 신환', '1회 신환 환자'],
+        [ONE, '1명', '1명 · 100.0%'],
+        [TWO, '4명', '2명 · 50.0%'],
+      ]),
+    )
+    const first = selectIn(onceCard())!
+    expect([...first.options].map((o) => o.textContent)).toEqual(['처방 고르기', '가짜다른처방 · 신환 3명'])
+    expect(within(onceCard()).getByText(OTHER_NOTE)).toBeTruthy()
+    fireEvent.change(first, { target: { value: 'C300' } })
+    expect(rowsOf(subTable()).slice(1)).toEqual([
+      [ONE, '2명', '1명 · 50.0%'],
+      [TWO, '1명', '1명 · 100.0%'],
+    ])
+    // ② 원장님별 탭: 원장님별 카드 바로 다음 새 카드
+    await waitFor(() => expect(doctorsCard()?.querySelector('h2')?.textContent).toBe(DR_TITLE))
+    const second = doctorsCard()!
+    await waitFor(() => expect(within(second).queryByRole('table')).toBeTruthy())
+    expect(rowsOf(within(second).getByRole('table'))).toEqual([
+      ['달', ONE, TWO],
+      ['10월 14일~', '–신환 0명', '–신환 0명'],
+      ['11월 ~12일집계 중', '1명 · 100.0%신환 1명 중', '2명 · 50.0%신환 4명 중'],
+      ['합계', '1명 · 100.0%신환 1명 중', '2명 · 50.0%신환 4명 중'],
+    ])
+    expect(selectIn(second)!.value).toBe('')
+    fireEvent.change(selectIn(second)!, { target: { value: 'C300' } })
+    expect(rowsOf(within(second).getByRole('table')).at(-1)).toEqual(['합계', '1명 · 50.0%신환 2명 중', '1명 · 100.0%신환 1명 중'])
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+    expect(chrome.touched()).toBe(0)
+    expect(window.localStorage.length + window.sessionStorage.length).toBe(0)
+  })
+
+  it('AC-2306.1·AC-2305.5: 의사랑 의원이면 저장본이 있어도 원장님별 탭에 새 카드가 없고 1회 신환 환자 카드는 안내뿐이다', async () => {
+    clinicOverride.view = { ...BIT_VIEW, profile: { ...defaultProfile(), emr: 'uisarang' as const } }
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    const panel = document.getElementById('stats-panel-doctors')!
+    expect([...panel.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['원장님별'])
+    expect(within(onceCard()).queryByRole('heading', { level: 3 })).toBeNull()
+    expect(selectIn(onceCard())).toBeNull()
+    await act(async () => {})
+  })
+
+  it('AC-2307.1: 그 병원 자기 화면(viewing={null})의 1회 신환 환자 카드에는 [다른 처방 보기]가 없다', async () => {
+    countedChrome()
+    draw(null)
+    await sectionsShown()
+    await waitFor(() => expect(within(onceCard()).queryByRole('heading', { level: 3, name: '원장님별' })).toBeTruthy())
+    expect(selectIn(onceCard())).toBeNull()
+    expect(within(onceCard()).queryByText(OTHER_NOTE)).toBeNull()
     await act(async () => {})
   })
 })
