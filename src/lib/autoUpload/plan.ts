@@ -1,17 +1,20 @@
 import { isCovered, mergeRanges } from '@/lib/analytics/coverage'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { planRevenue, savedMark } from '@/lib/revenue/sync'
+import { dayRead, lastMonthEnd, monthRead } from '@/lib/snapshot/keys'
 import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
 import type { RevenueDaysResult } from '@/types/revenue'
+import type { SnapshotMark } from '@/types/snapshot'
 import { fillRange } from './range'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각').
 // 순수 함수만(네트워크·저장소 없음, 환자 자료 구역 밖). 받는 것은 저장된 날의 표시(날짜·참거짓)뿐이고 돌려주는 것은 기간뿐이다.
 // 매출은 통계 탭과 같은 planRevenue·savedMark, 통계는 '할 달'을 골라 새 조각 하나(최근 24달) + 옛 조각(12달 이하씩)으로 묶는다.
 // 일 차례는 끝날이 늦은 것부터(같으면 매출 먼저) — 그래서 어제가 든 매출 덩어리와 어제까지 저장하는 새 조각이 맨 앞이다.
-// 주사치료 현황(spec inj-save REQ-8204 AC-8204.1)은 그날 처음 열 때만, 최근 세 달 저장 표시(묶음 열쇠·끝 날)가 모자라면 늘 마지막에 한 번 둔다
+// 주사치료 현황(spec inj-save REQ-8204 AC-8204.1)은 그날 처음 열 때만, 최근 세 달 저장 표시(묶음 열쇠·끝 날)가 모자라면 늘 마지막에 한 번 둔다.
+// 통계 통째 저장(spec stats-snapshot REQ-4203 AC-4203.1·4203.2)도 그날 처음 열 때만, 각 일이 맨 끝에 저장하는 표시 줄 둘만 보고 그 뒤에 둔다
 
 /** 새 조각이 맡는 최근 달 수(이번 달 포함) */
 export const RECENT_MONTHS = 24
@@ -25,7 +28,12 @@ const NEIGHBOR_DAYS = 31
 const INJ_MONTHS = 3
 
 export type UploadPart = { save: DateRange; read: DateRange }
-export type UploadTask = { kind: 'revenue'; range: DateRange } | { kind: 'stats'; part: UploadPart } | { kind: 'inj-week'; months: string[]; read: DateRange }
+export type UploadTask =
+  | { kind: 'revenue'; range: DateRange }
+  | { kind: 'stats'; part: UploadPart }
+  | { kind: 'inj-week'; months: string[]; read: DateRange }
+  | { kind: 'snap-day'; read: DateRange }
+  | { kind: 'snap-month'; read: DateRange }
 export type UploadProgress = { through: string | null; filledFrom: string | null }
 export type PlanInput = {
   today: string
@@ -42,9 +50,11 @@ export type PlanInput = {
   helperVersion: string | null | undefined
   /** 기본 주사 묶음 열쇠와 최근 세 달 저장 표시. null·없음 = 묶음이 없거나 표시를 읽지 못함 → 주사치료 현황 일 없음 */
   inj?: { key: string; marks: readonly InjWeekMark[] } | null
+  /** 통째 저장 서명(묶음·만든 줄 해시)과 저장 표시. null·없음 = 표시·만든 줄·묶음을 읽지 못함 → 통째 저장 일 없음 */
+  snap?: { sig: string; marks: readonly SnapshotMark[] } | null
 }
 
-type BitTask = Exclude<UploadTask, { kind: 'inj-week' }>
+type BitTask = Exclude<UploadTask, { kind: 'inj-week' | 'snap-day' | 'snap-month' }>
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
 const endOf = (task: BitTask) => (task.kind === 'revenue' ? task.range.to : task.part.save.to)
@@ -129,6 +139,22 @@ function injTask(inj: { key: string; marks: readonly InjWeekMark[] }, yesterday:
   return due ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday } } : null
 }
 
+/**
+ * 통째 저장 할 일(AC-4203.1·4203.2). 각 일이 맨 끝에 저장하는 표시 줄만 본다 — snap-day = (q7d, bit), snap-month = (q12m, bit)가
+ * 없거나 서명이 다르거나 끝 날이 모자라면(어제 · 지난달 말일) 하나씩. 다른 줄은 보지 않아 6달 읽기는 하루 한 번, 2년 읽기는 달마다 한 번이다.
+ * firstToday 판단은 uploadPlan이 한다
+ */
+export function snapshotTasks(today: string, snap: { sig: string; marks: readonly SnapshotMark[] }): UploadTask[] {
+  const due = (key: 'q7d' | 'q12m', through: string) => {
+    const mark = snap.marks.find((row) => row.key === key && row.part === 'bit')
+    return mark === undefined || mark.sig !== snap.sig || compareYmd(mark.asOf, through) < 0
+  }
+  const tasks: UploadTask[] = []
+  if (due('q7d', addDays(today, -1))) tasks.push({ kind: 'snap-day', read: dayRead(today) })
+  if (due('q12m', lastMonthEnd(today))) tasks.push({ kind: 'snap-month', read: monthRead(today) })
+  return tasks
+}
+
 /** 할 일 목록. 할 일이 없으면 빈 목록 */
 export function uploadPlan(input: PlanInput): UploadTask[] {
   const fill = fillRange(input.today, input.months)
@@ -143,7 +169,9 @@ export function uploadPlan(input: PlanInput): UploadTask[] {
   const sorted = tasks.sort((a, b) => compareYmd(endOf(b), endOf(a)))
   // 주사치료 현황은 그날 처음 열 때만, 정렬한 뒤 늘 마지막(5분 한도에 먼저 빠지고 표시가 그대로라 다음 날 다시 한다)
   const inj = firstToday && input.inj ? injTask(input.inj, yesterday) : null
-  return inj === null ? sorted : [...sorted, inj]
+  // 통째 저장 일은 그 뒤 맨 끝(snap-day, snap-month 차례)
+  const snap = firstToday && input.snap ? snapshotTasks(input.today, input.snap) : []
+  return [...sorted, ...(inj === null ? [] : [inj]), ...snap]
 }
 
 /** 채울 기간 안 매출(revenue 참)·통계(덮음)가 둘 다 저장된 날로 through_day·filled_from(AC-8021.9) */

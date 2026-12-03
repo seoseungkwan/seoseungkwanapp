@@ -7,9 +7,11 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { connectScreenBridge } from '@/lib/bridge/workerSink'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
+import { readDoctorLines } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeekMarks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { createRevenueStore } from '@/lib/storage/revenue'
+import { readSnapshotMarks, saveSnapshots } from '@/lib/storage/snapshots'
 import { readCoverage, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { loadSunapSettings } from '@/lib/storage/sunap'
@@ -29,7 +31,8 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 
 export const START_DELAY_MS = 15_000
 
-// 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6)
+// 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6),
+// 통계 통째 저장 표시·저장도 표, 만든 줄은 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6)
 const OWNER: UploadAccess = {
   readPlan: readMyUploadPlan,
   claim: claimUpload,
@@ -41,9 +44,13 @@ const OWNER: UploadAccess = {
   saveStats: (input) => saveStats(input),
   readInjMarks: (from, to) => readInjWeekMarks(from, to),
   saveInjWeeks: (rows) => saveInjWeeks(rows),
+  readSnapshotMarks: () => readSnapshotMarks(),
+  readDoctorLines: () => readDoctorLines(),
+  saveSnapshots: (rows) => saveSnapshots(rows),
 }
 
-// 데스크 길: 정의자 함수만(데스크는 매출·통계·주사치료 현황 값을 읽지 못하고 표에 바로 쓰지 않는다, REQ-8024·AC-8204.6)
+// 데스크 길: 정의자 함수만(데스크는 매출·통계·주사치료 현황 값을 읽지 못하고 표에 바로 쓰지 않는다, REQ-8024·AC-8204.6).
+// 통계 통째 저장도 정의자 함수 둘(표시·쓰기), 만든 줄만 데스크 읽기 정책으로 표를 읽는다(spec stats-snapshot AC-4201.6·AC-4203.6)
 const DESK: UploadAccess = {
   readPlan: readDeskUploadPlan,
   claim: deskClaimUpload,
@@ -55,6 +62,9 @@ const DESK: UploadAccess = {
   saveStats: (input) => saveStats(input, { desk: true }),
   readInjMarks: (from, to) => readInjWeekMarks(from, to, { desk: true }),
   saveInjWeeks: (rows) => saveInjWeeks(rows, { desk: true }),
+  readSnapshotMarks: () => readSnapshotMarks({ desk: true }),
+  readDoctorLines: () => readDoctorLines(),
+  saveSnapshots: (rows) => saveSnapshots(rows, { desk: true }),
 }
 
 // 처방 묶음(stats_rx_groups)과 수납일지 설정(sunap_settings)을 다 읽는다. 데스크도 이 두 표는 읽을 수 있다.
