@@ -687,6 +687,81 @@ describe('usePatientsWorker: 엑셀 길 (spec patients-excel TASK-7)', () => {
   })
 })
 
+describe('usePatientsWorker: 구글 예약 명단 길 (spec revisit-gcal TASK-4)', () => {
+  // 지어낸 예약 줄·보기 모양
+  const DAY = addDays(TODAY, 1)
+  const GCAL_LIST = {
+    type: 'gcal-list' as const,
+    ask: 3,
+    day: DAY,
+    appts: [
+      { id: 'ap-1', start: 600, len: 50, name: '가상인', chart: '1001', kindName: '도수', staffMark: '김', cancelled: false },
+      { id: 'ap-2', start: 630, len: 20, name: '가상인', chart: '1001', kindName: '충격파', staffMark: null, cancelled: true },
+    ],
+  }
+  const GCAL_VIEW = {
+    type: 'gcal-view' as const,
+    ask: 3,
+    ok: true as const,
+    view: {
+      day: DAY,
+      rows: [{ key: 'g|20261103|1001', name: '가상인', chart: '1001', phone: '010-0000-0000', time: '10:00', items: '도수', note: '10:00 도수 50분 (김)', fu: true, revisit: false }],
+      cancelled: 1,
+      marksLoaded: true,
+    },
+  }
+  const GCAL_REJECTED = { type: 'gcal-view' as const, ask: 4, ok: false as const, code: 'E-BRIDGE-REJECTED' }
+
+  it('AC-9007.6: post는 gcal-list를 바꾸지 않고 그대로 Worker에 보낸다', () => {
+    const t = setup()
+    act(() => t.result.current.post(GCAL_LIST))
+    const last = t.worker.posted[t.worker.posted.length - 1]
+    expect(last).toEqual(GCAL_LIST)
+    expect(last).toBe(GCAL_LIST)
+  })
+
+  it('AC-9007.6: listen은 gcal-view(ok·거절)를 그대로 받는다. 그만 받기도 된다', async () => {
+    const t = setup()
+    const got: unknown[] = []
+    const stop = t.result.current.listen((message) => got.push(message))
+    await t.reply(GCAL_VIEW)
+    await t.reply(GCAL_REJECTED)
+    expect(got).toEqual([GCAL_VIEW, GCAL_REJECTED])
+    expect(got[0]).toBe(GCAL_VIEW)
+    stop()
+    await t.reply(GCAL_VIEW)
+    expect(got).toHaveLength(2)
+  })
+
+  it('AC-9007.6: gcal-view는 읽는 중에도 듣는 쪽에 가고 보기 모양·건수·읽는 중을 바꾸지 않는다', async () => {
+    const t = setup()
+    const got: unknown[] = []
+    t.result.current.listen((message) => got.push(message))
+    await t.reply(GCAL_VIEW)
+    expect(got).toEqual([GCAL_VIEW])
+    expect(t.result.current.status).toBe('loading')
+    expect(t.result.current.views).toBeNull()
+    expect(t.result.current.counts).toBeNull()
+  })
+
+  it('AC-9007.6: 다 읽은 뒤 gcal-view가 와도 views·counts는 그대로다(같은 객체)', async () => {
+    const t = setup()
+    await t.toPlan({ followup: [], recall: [] })
+    await t.reply({ type: 'views', followup: FOLLOWUP_VIEW, recall: RECALL_VIEW, counts: { followup_left: 2, injection_left: 5 }, codes: {} })
+    const views = t.result.current.views
+    const counts = t.result.current.counts
+    const got: unknown[] = []
+    t.result.current.listen((message) => got.push(message))
+    await t.reply(GCAL_VIEW)
+    await t.reply(GCAL_REJECTED)
+    expect(got).toEqual([GCAL_VIEW, GCAL_REJECTED])
+    expect(t.result.current.status).toBe('done')
+    expect(t.result.current.views).toBe(views)
+    expect(t.result.current.counts).toBe(counts)
+    expect(t.result.current.counts).toEqual({ followup_left: 2, injection_left: 5 })
+  })
+})
+
 describe('usePatientsWorker: Worker 오류 (AC-610.6)', () => {
   const FAILED_VIEWS = { followup: null, recall: null, codes: { followup: 'E-ANALYZE-FAILED', recall: 'E-ANALYZE-FAILED' } }
   const expectFailed = (api: { status: string; views: unknown; counts: unknown }) => {
