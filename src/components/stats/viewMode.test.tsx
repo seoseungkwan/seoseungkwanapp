@@ -284,18 +284,62 @@ describe('통계: 다른 의원 보는 중은 읽기만 (AC-8008.1)', () => {
     expect(saveGoal).not.toHaveBeenCalled()
   })
 
-  it('AC-8008.1: 처방 카드 묶음별 추세에 [묶음 고치기]가 없고, 처방 골라 보기는 고른 처방 표만 있고 넣기·빼기·비우기가 없다', async () => {
+  it('AC-8008.1: 처방 카드 묶음별 추세에 [묶음 고치기]가 없다', async () => {
     countedChrome()
     draw(VIEWING)
     await sectionsShown()
     await waitFor(() => expect(within(rxPanel('묶음별 추세')).getByText('가짜 묶음')).toBeTruthy())
     expect(button('묶음 고치기')).toBeNull()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+
+  // 처방 골라 보기는 보는 중에도 찾기 칸이 있고 이 칸 안에서만 바뀐다(rx-once-doctor REQ-2308이 admin-view AC-8008.1의 '넣기·빼기·비우기 없음'을 바꿈, design.md §4).
+  // 1회 신환 날 줄은 지어낸 값이다(환자 탭 '1회 신환 환자' 카드가 고른 처방 단추를 그리게)
+  it('AC-2308.2·AC-2308.3·AC-2308.5: 보는 중 처방 골라 보기에 글 칸·④ 안내 줄이 있고, 칩 [빼기]로 그 줄이 빠져도 쓰기 함수를 부르지 않으며, 1회 신환 환자 카드의 고른 처방 단추는 그 의원 저장 그대로다', async () => {
+    const NOTE = '관리자 화면에서만 바뀌어요. 그 병원의 처방 고르기는 바뀌지 않아요.'
+    const onceDays = ['2026-11-01', '2026-11-02'].map((ymd) => ({
+      ...day(ymd),
+      rx: [{ code: 'A100', name: '가짜처방', type: '3', patients: 3, newPatients: 1, returning: 2, monthOnce: 1 }],
+      monthOnceTo: '2026-11-12',
+      pickOnce: { key: pickKeyOf(['A100']), newPatients: 1, once: 1 },
+    }))
+    vi.mocked(readDays).mockImplementation(async (range) => (range.from === R30.current.from ? read(onceDays) : read()))
+    const onceButtons = () =>
+      within(within(card('stats-patients').nextElementSibling as HTMLElement).getByRole('group', { name: '처방' }))
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    await waitFor(() => expect(onceButtons()).toEqual(['고른 처방 합쳐서', '가짜처방']))
+
     const picker = rxPanel('처방 골라 보기')
-    await waitFor(() => expect(within(picker).getAllByText('가짜처방').length).toBeGreaterThan(0))
-    expect(within(picker).queryByRole('combobox')).toBeNull()
-    expect(within(picker).queryByPlaceholderText('이름이나 코드를 적어 주세요')).toBeNull()
+    // 건수 표 줄 단추: li 바로 아래다
+    const pickRows = () =>
+      within(picker)
+        .queryAllByRole('button')
+        .filter((node) => node.hasAttribute('aria-expanded') && node.parentElement?.tagName === 'LI')
+        .map((node) => node.querySelector('.font-semibold')?.textContent)
+    await waitFor(() => expect(within(picker).getByRole('button', { name: '가짜처방 빼기' })).toBeTruthy())
+    const box = within(picker).getByRole('combobox')
+    expect(box.getAttribute('placeholder')).toBe('이름이나 코드를 적어 주세요')
+    expect(box.getAttribute('aria-disabled')).toBeNull()
+    const clearButton = within(picker).getByRole('button', { name: '모두 지우기' })
+    const note = within(picker).getByText(NOTE)
+    expect(note.tagName).toBe('P')
+    expect(note.textContent).toBe(NOTE)
+    expect(note.previousElementSibling!.contains(clearButton)).toBe(true) // 찾기 칸(칩 줄) 바로 아래
+    expect(pickRows()).toEqual(['가짜처방'])
+
+    fireEvent.click(within(picker).getByRole('button', { name: '가짜처방 빼기' }))
+    await waitFor(() => expect(pickRows()).toEqual([]))
     expect(within(picker).queryByRole('button', { name: /빼기$/ })).toBeNull()
-    expect(within(picker).queryByRole('button', { name: '모두 지우기' })).toBeNull()
+    expect(within(picker).getByText('아직 고른 처방이 없어요')).toBeTruthy()
+    expect(within(picker).getByText(NOTE)).toBeTruthy()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+
+    // 다른 카드는 그 의원이 저장한 고른 처방 그대로다
+    await waitFor(() => expect(onceButtons()).toEqual(['고른 처방 합쳐서', '가짜처방']))
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
