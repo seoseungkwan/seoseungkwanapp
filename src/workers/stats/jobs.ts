@@ -14,6 +14,7 @@ import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
 import { injWeekMonth, injWeekMonths } from '@/lib/analytics/injWeek'
+import { injWeekMore } from '@/lib/analytics/injWeekMore'
 import { patientMix } from '@/lib/analytics/patientMix'
 import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patientValue'
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
@@ -346,7 +347,8 @@ export function sectionsJob(
 
 // 주차별 주사치료 현황(inj-week AC-8401.1·AC-8401.6~8401.8). 메모리가 없으면 none, v2 답(extra 없음)이면 old-helper, 고른 묶음 열쇠가 불러온 묶음에 없으면 no-group.
 // 아니면 고를 수 있는 달(1일이 불러온 범위 안인 달)·불러온 범위와 함께, 묻은 달(비면 기본 달 하나, 기본 달도 없으면 없음) 가운데 고를 수 있는 달마다 한 장을 싣는다.
-// 장 = 그 달(메모리의 진료 줄·접수 줄·접수 날·원장님·진료비 날 줄·고른 묶음으로 센 injWeekMonth) + 앞 달(불러온 범위 안에 다 들 때만, 아니면 null).
+// 장 = 그 달(메모리의 진료 줄·접수 줄·접수 날·원장님·진료비 날 줄·고른 묶음으로 센 injWeekMonth) + 앞 달(불러온 범위 안에 다 들 때만, 아니면 null)
+// + 2장 신환 행방·주사한 날 진료비(같은 입력 + 환자·날 금액 줄·그 달 원장님 차례로 센 injWeekMore, AC-8401.9·AC-8401.10).
 // 결과에는 원장님 이름·달·날짜 칸·숫자만 있다(AC-8401.5)
 export function injWeekJob(bit: BitMemory | null, request: { months: readonly string[]; group: string }): InjWeekView {
   if (bit === null) return { kind: 'none' }
@@ -355,24 +357,21 @@ export function injWeekJob(bit: BitMemory | null, request: { months: readonly st
   const group = bit.groups.find((def) => def.id === request.group)
   if (group === undefined) return { kind: 'no-group' }
 
-  const countMonth = (month: string) =>
-    injWeekMonth({
-      range,
-      month,
-      rows: bit.consumption,
-      visits: extra.visits,
-      days: bit.patientDays,
-      doctors: extra.doctors,
-      doctorDays: extra.doctorDays,
-      group,
-    })
+  const same = { range, rows: bit.consumption, visits: extra.visits, days: bit.patientDays, doctors: extra.doctors, group }
+  const countMonth = (month: string) => injWeekMonth({ ...same, month, doctorDays: extra.doctorDays })
   const { available, fallback } = injWeekMonths(range)
   const asked = request.months.length > 0 ? request.months : fallback === null ? [] : [fallback]
   const pages: InjWeekPage[] = asked
     .filter((month) => available.includes(month))
     .map((month) => {
       const before = addMonths(month, -1)
-      return { month: countMonth(month), previous: isInside(range, monthRange(before)) ? countMonth(before) : null }
+      const counted = countMonth(month)
+      const order = counted.doctors.map((doctor) => doctor.name)
+      return {
+        month: counted,
+        previous: isInside(range, monthRange(before)) ? countMonth(before) : null,
+        ...injWeekMore({ ...same, month, pays: bit.pays, order }),
+      }
     })
   return { kind: 'ready', range: { from: range.from, to: range.to }, available, pages }
 }

@@ -54,7 +54,7 @@ const OCT: InjWeekMonth = {
   ],
   total: c(30, 60, 45, 900, 630, 50_000_000),
 }
-const PAGE: InjWeekPage = { month: NOV, previous: OCT }
+const PAGE: InjWeekPage = { month: NOV, previous: OCT, fates: [], fees: null }
 const CTX = { hospitalName: '샘플정형외과', groupName: '주사', loadedOn: '2026-12-03', note: '' }
 
 // 11월 14일까지만 불러옴: 3~5주차는 불러오지 않음
@@ -78,9 +78,9 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.1: 말일까지 못 불러온 달은 (N일까지), 원장님 한 분이면 통합이 없다', () => {
-    expect(injPaper({ month: PARTIAL, previous: OCT }, CTX).sub).toBe('샘플정형외과 · 2026.11.01 ~ 2026.11.30 (14일까지) · 원장님 2명 통합 · 주사 묶음: 주사')
-    expect(injPaper({ month: ONE, previous: null }, { ...CTX, groupName: '신경차단' }).sub).toBe('샘플정형외과 · 2026.11.01 ~ 2026.11.30 · 원장님 1명 · 주사 묶음: 신경차단')
-    const sep = injPaper({ month: { ...NOV, month: '2026-09', from: '2026-09-01', to: '2026-09-30', last: '2026-09-30' }, previous: null }, CTX)
+    expect(injPaper({ month: PARTIAL, previous: OCT, fates: [], fees: null }, CTX).sub).toBe('샘플정형외과 · 2026.11.01 ~ 2026.11.30 (14일까지) · 원장님 2명 통합 · 주사 묶음: 주사')
+    expect(injPaper({ month: ONE, previous: null, fates: [], fees: null }, { ...CTX, groupName: '신경차단' }).sub).toBe('샘플정형외과 · 2026.11.01 ~ 2026.11.30 · 원장님 1명 · 주사 묶음: 신경차단')
+    const sep = injPaper({ month: { ...NOV, month: '2026-09', from: '2026-09-01', to: '2026-09-30', last: '2026-09-30' }, previous: null, fates: [], fees: null }, CTX)
     expect(sep.title).toBe('2026년 9월 주차별 주사치료 현황')
     expect(sep.sub).toContain('2026.09.01 ~ 2026.09.30 ·')
   })
@@ -99,10 +99,10 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.2: 앞 달이 없으면 대비는 모두 –, 줄어든 것은 ▼', () => {
-    const none = injPaper({ month: NOV, previous: null }, CTX)
+    const none = injPaper({ month: NOV, previous: null, fates: [], fees: null }, CTX)
     expect(none.kpis.map((k) => k.delta)).toEqual(Array.from({ length: 6 }, () => ({ text: '–', dir: null })))
     const bigger: InjWeekMonth = { ...OCT, total: c(20, 50, 45, 1000, 900, 80_000_000) }
-    expect(injPaper({ month: NOV, previous: bigger }, CTX).kpis.map((k) => k.delta)).toEqual([
+    expect(injPaper({ month: NOV, previous: bigger, fates: [], fees: null }, CTX).kpis.map((k) => k.delta)).toEqual([
       { text: '(▼ 11.5%p)', dir: 'down' },
       { text: '(▼ 17.4%p)', dir: 'down' },
       { text: '▼ 15.4건', dir: 'down' },
@@ -114,7 +114,7 @@ describe('injPaper', () => {
 
   it('AC-8403.2: 나눌 수가 0이면 그 값과 대비는 –', () => {
     const empty: InjWeekMonth = { ...NOV, doctors: [], total: c(0, 0, 0, 0, 0, 0) }
-    const view = injPaper({ month: empty, previous: OCT }, CTX)
+    const view = injPaper({ month: empty, previous: OCT, fates: [], fees: null }, CTX)
     expect(view.kpis.map((k) => [k.value, k.delta.text])).toEqual([
       ['–', '–'],
       ['–', '–'],
@@ -125,11 +125,11 @@ describe('injPaper', () => {
     ])
     // 앞 달 분모가 0이어도 –
     const prevZero: InjWeekMonth = { ...OCT, total: c(0, 0, 0, 0, 0, 0) }
-    expect(injPaper({ month: NOV, previous: prevZero }, CTX).kpis.map((k) => k.delta.text)).toEqual(['–', '–', '–', '–', '–', '–'])
+    expect(injPaper({ month: NOV, previous: prevZero, fates: [], fees: null }, CTX).kpis.map((k) => k.delta.text)).toEqual(['–', '–', '–', '–', '–', '–'])
   })
 
   it('AC-8403.2: 끝까지 못 불러온 달의 총 진료비는 견주지 않는다', () => {
-    const view = injPaper({ month: PARTIAL, previous: OCT }, CTX)
+    const view = injPaper({ month: PARTIAL, previous: OCT, fates: [], fees: null }, CTX)
     expect(view.kpis[5]).toEqual({ label: '병원 총 진료비', value: '57,345,679원', delta: { text: '– (14일까지라 견주지 않아요)', dir: null } })
     expect(view.kpis[0].delta).toEqual({ text: '(▲ 3.5%p)', dir: 'up' })
   })
@@ -162,7 +162,7 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.3: 불러오지 않은 주차는 아직 불러오지 않았어요 한 칸', () => {
-    const [kim] = injPaper({ month: PARTIAL, previous: OCT }, CTX).rooms
+    const [kim] = injPaper({ month: PARTIAL, previous: OCT, fates: [], fees: null }, CTX).rooms
     expect(kim.rows.slice(2, 5)).toEqual([
       { kind: 'wait', label: '3주차 (11/15~11/21)', text: '아직 불러오지 않았어요' },
       { kind: 'wait', label: '4주차 (11/22~11/28)', text: '아직 불러오지 않았어요' },
@@ -172,15 +172,15 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.3: 앞 달이 없거나 같은 이름 줄이 없으면 총합 대비는 –, 나눌 수 0이면 요약·일평균 –', () => {
-    const none = injPaper({ month: NOV, previous: null }, CTX).rooms[0]
+    const none = injPaper({ month: NOV, previous: null, fates: [], fees: null }, CTX).rooms[0]
     expect(rowTexts(none.rows[5])[5]).toBe('–')
     expect(rowTexts(none.rows[5])[9]).toBe('–')
     const renamed: InjWeekMonth = { ...OCT, doctors: [{ name: '이산 원장', weeks: [], total: c(25, 40, 28, 750, 525, 40_000_000) }] }
-    const other = injPaper({ month: NOV, previous: renamed }, CTX).rooms[0]
+    const other = injPaper({ month: NOV, previous: renamed, fates: [], fees: null }, CTX).rooms[0]
     expect([rowTexts(other.rows[5])[5], rowTexts(other.rows[5])[9]]).toEqual(['–', '–'])
     // 진료비만 있고 환자·날이 없는 진료의
     const payOnly = { name: '진료의 미지정', weeks: NOV_WEEKS.map(() => c(0, 0, 0, 0, 0, 0)), total: c(0, 0, 0, 0, 0, 120_000) }
-    const room = injPaper({ month: { ...NOV, doctors: [KIM, PARK, payOnly] }, previous: OCT }, CTX).rooms[2]
+    const room = injPaper({ month: { ...NOV, doctors: [KIM, PARK, payOnly] }, previous: OCT, fates: [], fees: null }, CTX).rooms[2]
     expect(room.summary).toBe('하루 재진 – · 1회 진료비 –')
     expect(rowTexts(room.rows[0])).toEqual(['1주차 (11/1~11/7)', '0', '0', '0', '–', '–', '0', '0', '–', '–', '0원', '–'])
     expect(rowTexts(room.rows[5])).toEqual(['총합', '0', '0', '0', '–', '–', '0', '0', '–', '–', '120,000원', '–'])
@@ -208,7 +208,7 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.5: 총평 — 병원 줄 · 기준 원장님 견주기 · 덜 불러온 달 · 직접 쓴 말', () => {
-    const view = injPaper({ month: PARTIAL, previous: OCT }, { ...CTX, note: '  재진 상담 문구 다시 정하기 \n' })
+    const view = injPaper({ month: PARTIAL, previous: OCT, fates: [], fees: null }, { ...CTX, note: '  재진 상담 문구 다시 정하기 \n' })
     expect(view.review.title).toBe('이달의 총평 · 11월')
     expect(view.review.lines.map(lineText)).toEqual([
       '병원: 신환주사율 78.5% (▲ 3.5%p) · 재진주사율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
@@ -225,15 +225,15 @@ describe('injPaper', () => {
     const full = injPaper(PAGE, { ...CTX, note: '   ' })
     expect(full.review.mine).toBeNull()
     expect(full.review.lines).toHaveLength(2)
-    const one = injPaper({ month: ONE, previous: null }, CTX)
+    const one = injPaper({ month: ONE, previous: null, fates: [], fees: null }, CTX)
     expect(one.review.lines.map(lineText)).toEqual(['병원: 신환주사율 80.0% – · 재진주사율 73.8% – · 하루 재진 30.0건 – · 일평균 진료비 –'])
     // 박바다가 진료비가 더 많으면 기준이 바뀐다 · 같으면 줄 차례가 앞인 분
     const richPark = { ...PARK, total: { ...PARK.total, amount: 50_000_000 } }
-    expect(lineText(injPaper({ month: { ...NOV, doctors: [KIM, richPark] }, previous: OCT }, CTX).review.lines[1])).toBe(
+    expect(lineText(injPaper({ month: { ...NOV, doctors: [KIM, richPark] }, previous: OCT, fates: [], fees: null }, CTX).review.lines[1])).toBe(
       '박바다 원장(진료비 가장 많음) 기준 김하늘 원장: 신환주사율 ▲ 5.0%p · 재진주사율 ▲ 7.2%p · 진료비 85%',
     )
     const tiePark = { ...PARK, total: { ...PARK.total, amount: KIM.total.amount } }
-    expect(lineText(injPaper({ month: { ...NOV, doctors: [KIM, tiePark] }, previous: OCT }, CTX).review.lines[1])).toMatch(/^김하늘 원장\(진료비 가장 많음\) 기준 박바다 원장: .* · 진료비 100%$/)
+    expect(lineText(injPaper({ month: { ...NOV, doctors: [KIM, tiePark] }, previous: OCT, fates: [], fees: null }, CTX).review.lines[1])).toMatch(/^김하늘 원장\(진료비 가장 많음\) 기준 박바다 원장: .* · 진료비 100%$/)
   })
 
   it('AC-8403.6: 원장님 나란히 표(몫·전월 대비는 같은 이름 줄)와 아래 글', () => {
@@ -249,14 +249,14 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.6: 한 분이면 표가 없고, 병원 합이 0이면 몫은 –, 앞 달 같은 이름이 없으면 전월 대비 –', () => {
-    expect(injPaper({ month: ONE, previous: OCT }, CTX).side).toBeNull()
+    expect(injPaper({ month: ONE, previous: OCT, fates: [], fees: null }, CTX).side).toBeNull()
     const zero: InjWeekMonth = { ...NOV, doctors: [{ ...KIM, total: c(0, 0, 0, 0, 0, 0) }, { ...PARK, total: c(0, 0, 0, 0, 0, 0) }], total: c(0, 0, 0, 0, 0, 0) }
-    expect(injPaper({ month: zero, previous: null }, CTX).side?.rows.map((r) => r.map(tdText))).toEqual([
+    expect(injPaper({ month: zero, previous: null, fates: [], fees: null }, CTX).side?.rows.map((r) => r.map(tdText))).toEqual([
       ['김하늘 원장', '0 (–)', '0 (–)', '–', '–', '–', '–'],
       ['박바다 원장', '0 (–)', '0 (–)', '–', '–', '–', '–'],
     ])
     const onlyKim: InjWeekMonth = { ...OCT, doctors: [OCT.doctors[1]] }
-    expect(injPaper({ month: NOV, previous: onlyKim }, CTX).side?.rows.map((r) => tdText(r[6]))).toEqual(['▲ 5.9%', '–'])
+    expect(injPaper({ month: NOV, previous: onlyKim, fates: [], fees: null }, CTX).side?.rows.map((r) => tdText(r[6]))).toEqual(['▲ 5.9%', '–'])
   })
 
   it('AC-8403.7: 그래프 넷 — 이름 · 원장님별 선 · 가로축 N주 · 주사율 위 100', () => {
@@ -292,12 +292,12 @@ describe('injPaper', () => {
   })
 
   it('AC-8403.7: 불러오지 않은 주차는 점이 없고, 금액이 모두 0이면 눈금은 0', () => {
-    const view = injPaper({ month: PARTIAL, previous: OCT }, CTX)
+    const view = injPaper({ month: PARTIAL, previous: OCT, fates: [], fees: null }, CTX)
     expect(view.charts[0].series[0]).toEqual([75, 100, null, null, null])
     expect(view.charts[3].series[1]).toEqual([2_000_000, 3_000_000, null, null, null])
     expect(view.charts[3].top).toBeCloseTo(12_000_000 * 1.15, 6)
     const zero: InjWeekMonth = { ...NOV, doctors: [{ name: '김하늘 원장', weeks: NOV_WEEKS.map(() => c(0, 0, 0, 0, 0, 0)), total: c(0, 0, 0, 0, 0, 0) }], total: c(0, 0, 0, 0, 0, 0) }
-    const flat = injPaper({ month: zero, previous: null }, CTX).charts
+    const flat = injPaper({ month: zero, previous: null, fates: [], fees: null }, CTX).charts
     expect(flat[3].series).toEqual([[0, 0, 0, 0, 0]])
     expect(flat[3].ticks).toEqual(['0', '0', '0'])
     expect(flat[3].top).toBeGreaterThan(0) // 그리는 쪽이 0으로 나누지 않게
