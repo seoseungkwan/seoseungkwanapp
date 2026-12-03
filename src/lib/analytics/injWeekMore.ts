@@ -1,0 +1,91 @@
+import type { InjFate, InjFee } from '@/types/injWeek'
+import { addDays, compareYmd } from './dates'
+import { seenDays } from './doctorRx'
+import { doctorLabel, loadedInMonth, type InjWeekInput } from './injWeek'
+import type { ValuePay } from './patientValue'
+
+// 주차별 주사치료 현황 2장(원장님 비교) [환자 자료 구역] (spec inj-week AC-8401.9·AC-8401.10, design.md §1-2).
+// 환자·날·원장님·신환·주사 판정은 1장(injWeekMonth)과 같고(seenDays, 같은 이름 규칙), 원장님 줄은 이름으로 묶는다 —
+// 코드가 달라도 이름이 같으면 한 줄이다. 결과에는 원장님 이름·숫자만 있다(환자 번호·날짜·환자별 금액 없음)
+
+export type InjMoreInput = Omit<InjWeekInput, 'doctorDays'> & {
+  pays: readonly ValuePay[] | null // 환자·날 금액 줄(bit.pays, 금액 줄이 없는 답이면 null)
+  order: readonly string[] // 장의 원장님 이름 차례(injWeekMonth 결과 doctors[].name). 이 차례에 있는 이름만 줄이 된다
+}
+
+const WINDOW = 30 // 신환 날 + 30일 안 재방문(room-rx 신환 재방문과 같은 규칙)
+const dayKey = (p: number, d: string) => `${p}|${d}`
+
+export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjFee[] | null } {
+  const { range } = input
+  const { from, to } = loadedInMonth(range, input.month)
+  const inside = (d: string) => compareYmd(d, from) >= 0 && compareYmd(d, to) <= 0
+  const nameOf = (doc: string | null) => doctorLabel(input.doctors, doc)
+
+  // 환자·날은 불러온 범위 전체로 한 번 만든다(다음 첫 환자·날을 찾으려고). 하루의 원장님·주사는 그날 줄만 보므로 1장과 같다
+  const seen = seenDays(input, [input.group])
+  const patientDays = new Map<number, string[]>() // 환자 → 환자·날(오름차순)
+  for (const { p, d } of seen.values()) {
+    const list = patientDays.get(p)
+    if (list === undefined) patientDays.set(p, [d])
+    else list.push(d)
+  }
+  for (const list of patientDays.values()) list.sort(compareYmd)
+  const month = [...seen.values()].filter(({ d }) => inside(d))
+
+  // ── 신환 행방(AC-8401.9) ──
+  const freshKeys = new Set<string>()
+  for (const { patient, date, firstVisit } of input.days) {
+    if (firstVisit && inside(date)) freshKeys.add(dayKey(patient, date))
+  }
+  const fates = new Map<string, InjFate>()
+  for (const { p, d, doc } of month) {
+    if (!freshKeys.has(dayKey(p, d))) continue
+    const name = nameOf(doc)
+    let fate = fates.get(name)
+    if (fate === undefined) {
+      fate = { name, cohort: 0, same: 0, other: 0, none: 0, waiting: 0 }
+      fates.set(name, fate)
+    }
+    const until = addDays(d, WINDOW)
+    if (compareYmd(until, range.to) > 0) {
+      fate.waiting++
+      continue
+    }
+    fate.cohort++
+    const list = patientDays.get(p)!
+    const next = list[list.indexOf(d) + 1] // 그 환자의 d 다음 첫 환자·날
+    if (next === undefined || compareYmd(next, until) > 0) fate.none++
+    else if (nameOf(seen.get(dayKey(p, next))!.doc) === name) fate.same++
+    else fate.other++
+  }
+
+  // ── 주사한 날 진료비(AC-8401.10): 같은 환자·같은 날 금액 줄은 합, 그 달 ∩ 범위 환자·날 가운데 금액 줄이 있는 날만 센다 ──
+  let fees: Map<string, InjFee> | null = null
+  if (input.pays !== null) {
+    const paid = new Map<string, number>()
+    for (const { p, d, amount } of input.pays) {
+      const key = dayKey(p, d)
+      paid.set(key, (paid.get(key) ?? 0) + amount)
+    }
+    fees = new Map()
+    for (const { p, d, doc, groups } of month) {
+      const amount = paid.get(dayKey(p, d))
+      if (amount === undefined) continue
+      const name = nameOf(doc)
+      let fee = fees.get(name)
+      if (fee === undefined) {
+        fee = { name, inj: { n: 0, amount: 0 }, plain: { n: 0, amount: 0 } }
+        fees.set(name, fee)
+      }
+      const part = groups[0] === true ? fee.inj : fee.plain
+      part.n++
+      part.amount += amount
+    }
+  }
+
+  // 줄은 장의 원장님 차례(같은 이름은 첫 차례 한 번), 센 것이 있는 이름만
+  const names = [...new Set(input.order)]
+  const inOrder = <T>(rows: ReadonlyMap<string, T>) => names.flatMap((name) => rows.get(name) ?? [])
+  return { fates: inOrder(fates), fees: fees === null ? null : inOrder(fees) }
+}

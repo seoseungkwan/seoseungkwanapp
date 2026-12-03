@@ -39,6 +39,17 @@ const cellOf = ({ days, fresh, freshInj, again, againInj, amount }: Tally): InjC
   amount,
 })
 
+// 원장님 이름(AC-8401.5): 이름표, 없으면 코드, 진료의 없음은 진료의 미지정. 2장(injWeekMore)도 이 규칙으로 줄을 묶는다
+export function doctorLabel(doctors: ReadonlyMap<string, string | null>, doc: string | null): string {
+  return doc === null ? NO_DOCTOR : doctors.get(doc) || doc
+}
+
+// 그 달 안 불러온 첫·끝 날(AC-8401.4). 이 둘 사이 날만 센다
+export function loadedInMonth(range: DateRange, month: string): DateRange {
+  const { from: first, to: last } = monthRange(month)
+  return { from: compareYmd(range.from, first) > 0 ? range.from : first, to: compareYmd(range.to, last) < 0 ? range.to : last }
+}
+
 // 그 달 안을 일~토로 자른 칸(1주차 = 1일 ~ 첫 토요일, 마지막 주차 = 마지막 일요일 ~ 말일). weekdayOf: 6 = 토, 7 = 일
 function weeksOf(month: string): DateRange[] {
   const { from: first, to: last } = monthRange(month)
@@ -54,10 +65,8 @@ function weeksOf(month: string): DateRange[] {
 
 export function injWeekMonth(input: InjWeekInput): InjWeekMonth {
   const { range, month } = input
-  const { from: first, to: last } = monthRange(month)
-  // 그 달 안 불러온 첫·끝 날(AC-8401.4). 이 둘 사이 날만 센다
-  const from = compareYmd(range.from, first) > 0 ? range.from : first
-  const to = compareYmd(range.to, last) < 0 ? range.to : last
+  const { to: last } = monthRange(month)
+  const { from, to } = loadedInMonth(range, month)
   const inside = (d: string) => compareYmd(d, from) >= 0 && compareYmd(d, to) <= 0
 
   const weeks: InjWeekSpan[] = weeksOf(month).map((week) => ({
@@ -111,7 +120,7 @@ export function injWeekMonth(input: InjWeekInput): InjWeekMonth {
   }
 
   // 그 달 환자·날 수 많은 차례, 같으면 이름 차례(AC-8401.5). 이름 = 이름표, 없으면 코드, 진료의 없음은 진료의 미지정
-  const labelOf = (doc: string | null) => (doc === null ? NO_DOCTOR : input.doctors.get(doc) || doc)
+  const labelOf = (doc: string | null) => doctorLabel(input.doctors, doc)
   const order = [...tallies]
     .map(([doc, tally]) => ({ doc, tally, name: labelOf(doc), count: tally.month.fresh + tally.month.again }))
     .sort((a, b) => b.count - a.count || compareText(a.name, b.name) || compareText(a.doc ?? '', b.doc ?? ''))

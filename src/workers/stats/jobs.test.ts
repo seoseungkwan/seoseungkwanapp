@@ -5,7 +5,8 @@ import { validateDayPayload, validateMonthPayload, validateMonthSections } from 
 import type { Totals } from '@/types/analysis'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { injWeekMonth } from '@/lib/analytics/injWeek'
-import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
+import { injWeekMore } from '@/lib/analytics/injWeekMore'
+import type { InjWeekMonth, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -2737,6 +2738,28 @@ function directInj(bit: BitMemory, month: string, group = RX_HEAT) {
   })
 }
 
+// 같은 메모리로 2장 셈 함수를 바로 부른 fates·fees(AC-8401.9·AC-8401.10의 기대값). 원장님 줄 차례 = 그 달 장의 원장님 차례
+function directMore(bit: BitMemory, month: string, group = RX_HEAT) {
+  return injWeekMore({
+    range: bit.range,
+    month,
+    rows: bit.consumption,
+    visits: bit.extra!.visits,
+    days: bit.patientDays,
+    doctors: bit.extra!.doctors,
+    group,
+    pays: bit.pays,
+    order: directInj(bit, month, group).doctors.map((doctor) => doctor.name),
+  })
+}
+
+// 장 하나의 기대값 = 그 달 + 앞 달 + 2장 숫자
+const directPage = (bit: BitMemory, month: string, previous: InjWeekMonth | null) => ({
+  month: directInj(bit, month),
+  previous,
+  ...directMore(bit, month),
+})
+
 function injReady(view: InjWeekView) {
   if (view.kind !== 'ready') throw new Error('주차별 주사치료 현황이 없다')
   return view
@@ -2797,18 +2820,16 @@ describe('AC-8401.6 injWeekJob: 앞 달이 불러온 범위 안에 다 들면 pr
     const { bit } = loadJob(v6Json(), RX_OPTS)
     const view = injReady(injWeekJob(bit, { months: ['2026-09', '2026-10', '2026-11'], group: RX_HEAT.id }))
     expect(view.pages).toEqual([
-      { month: directInj(bit, '2026-09'), previous: null },
-      { month: directInj(bit, '2026-10'), previous: directInj(bit, '2026-09') },
-      { month: directInj(bit, '2026-11'), previous: directInj(bit, '2026-10') },
+      directPage(bit, '2026-09', null),
+      directPage(bit, '2026-10', directInj(bit, '2026-09')),
+      directPage(bit, '2026-11', directInj(bit, '2026-10')),
     ])
   })
 
   it('AC-8401.6: 앞 달을 하루라도 덜 불러왔으면(9/2부터) previous: null이다', () => {
     const { bit } = loadJob(v6Json(), RX_OPTS)
     const late = withRange(bit, '2026-09-02', TODAY)
-    expect(injReady(injWeekJob(late, { months: ['2026-10'], group: RX_HEAT.id })).pages).toEqual([
-      { month: directInj(late, '2026-10'), previous: null },
-    ])
+    expect(injReady(injWeekJob(late, { months: ['2026-10'], group: RX_HEAT.id })).pages).toEqual([directPage(late, '2026-10', null)])
   })
 })
 
@@ -2826,7 +2847,7 @@ describe('AC-8401.7 injWeekJob: 고를 수 있는 달·불러온 범위·기본 
   it('AC-8401.7: 달 목록이 비면 기본 달 하나(범위 안에 다 든 마지막 달 10월)로 센다', () => {
     const { bit } = loadJob(v6Json(), RX_OPTS)
     expect(injReady(injWeekJob(bit, { months: [], group: RX_HEAT.id })).pages).toEqual([
-      { month: directInj(bit, '2026-10'), previous: directInj(bit, '2026-09') },
+      directPage(bit, '2026-10', directInj(bit, '2026-09')),
     ])
   })
 
@@ -2835,7 +2856,7 @@ describe('AC-8401.7 injWeekJob: 고를 수 있는 달·불러온 범위·기본 
     const part = withRange(bit, '2026-10-01', '2026-10-20')
     const view = injReady(injWeekJob(part, { months: [], group: RX_HEAT.id }))
     expect(view.available).toEqual(['2026-10'])
-    expect(view.pages).toEqual([{ month: directInj(part, '2026-10'), previous: null }])
+    expect(view.pages).toEqual([directPage(part, '2026-10', null)])
     expect(view.pages[0]!.month.to).toBe('2026-10-20')
   })
 
@@ -2857,6 +2878,61 @@ describe('AC-8401.7 injWeekJob: 고를 수 있는 달·불러온 범위·기본 
         available: [],
         pages: [],
       })
+    }
+  })
+})
+
+describe('AC-8401.9·AC-8401.10 injWeekJob: 장마다 2장 숫자(신환 행방·주사한 날 진료비)', () => {
+  const fate = (name: string, over: Partial<{ cohort: number; same: number; other: number; none: number; waiting: number }>) => ({
+    name,
+    cohort: 0,
+    same: 0,
+    other: 0,
+    none: 0,
+    waiting: 0,
+    ...over,
+  })
+  const fee = (name: string, inj: [number, number], plain: [number, number]) => ({
+    name,
+    inj: { n: inj[0], amount: inj[1] },
+    plain: { n: plain[0], amount: plain[1] },
+  })
+
+  it('AC-8401.9: 장마다 같은 메모리·고른 묶음·장의 원장님 차례로 센 fates를 싣는다(손으로 센 v6 답: 9월 신환 셋은 30일 안에 안 옴, 11/1 신환은 waiting)', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const months = ['2026-09', '2026-10', '2026-11']
+    const { pages } = injReady(injWeekJob(bit, { months, group: RX_HEAT.id }))
+    expect(pages.map((page) => page.fates)).toEqual(months.map((month) => directMore(bit, month).fates))
+    // 김가상 = 1번 9/1(다음 10/5, 34일 뒤)·3번 9/2(다시 안 옴), 이가상 = 4번 9/2(다시 안 옴) · 6번 11/1(11/1 + 30일 > 끝 날 11/1)
+    expect(pages.map((page) => page.fates)).toEqual([
+      [fate('김가상', { cohort: 2, none: 2 }), fate('이가상', { cohort: 1, none: 1 })],
+      [],
+      [fate('이가상', { waiting: 1 })],
+    ])
+    for (const { month, fates } of pages) {
+      for (const row of fates) {
+        expect(row.cohort + row.waiting).toBe(month.doctors.find((doctor) => doctor.name === row.name)!.total.fresh)
+      }
+    }
+  })
+
+  it('AC-8401.10: 금액 줄이 있는 답(v6)이면 fees = 환자·날 금액으로 센 주사한 날·안 한 날(1번 9/1 35,000원), 고른 묶음으로 가른다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const heat = injReady(injWeekJob(bit, { months: ['2026-09', '2026-10'], group: RX_HEAT.id })).pages
+    expect(heat.map((page) => page.fees)).toEqual([directMore(bit, '2026-09').fees, directMore(bit, '2026-10').fees])
+    expect(heat.map((page) => page.fees)).toEqual([[fee('김가상', [1, 35_000], [0, 0])], []])
+    const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
+    expect(blood!.fees).toEqual([fee('김가상', [0, 0], [1, 35_000])])
+  })
+
+  it('AC-8401.10: 금액 줄이 없는 답(v3·v4·pays 없는 v5)이면 fees: null이고 fates는 그대로 싣는다', () => {
+    for (const text of [v3Json(), v4Json(), v5Json()]) {
+      const { bit } = loadJob(text, RX_OPTS)
+      expect(bit.pays).toBeNull()
+      const [page] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
+      expect(page!.fees).toBeNull()
+      expect(page!.fates).toEqual(directMore(bit, '2026-09').fates)
+      expect(page!.fates.length).toBeGreaterThan(0)
     }
   })
 })

@@ -16,7 +16,13 @@ export type InjWeekMonth = {
   doctors: { name: string; weeks: (InjCell | null)[]; total: InjCell }[]
   total: InjCell // 병원 합(days = 병원 진료일수)
 }
-export type InjWeekPage = { month: InjWeekMonth; previous: InjWeekMonth | null }
+// 2장 신환 행방(AC-8401.9): 원장님(이름) 줄마다 그 달 신환 환자·날 — d + 30일이 불러온 끝 날 안이면 cohort(= same + other + none),
+// 아니면 waiting. same·other = 처음 다시 온 날(30일 안) 원장님 이름이 같음·다름, none = 30일 안에 안 옴
+export type InjFate = { name: string; cohort: number; same: number; other: number; none: number; waiting: number }
+// 2장 주사한 날 진료비(AC-8401.10): 원장님(이름) 줄마다 금액 줄이 있는 환자·날을 주사한 날(inj)·안 한 날(plain)로 나눈 날 수·금액 합(원)
+export type InjFee = { name: string; inj: { n: number; amount: number }; plain: { n: number; amount: number } }
+// 장 = 그 달 + 앞 달(1장) + 신환 행방·주사한 날 진료비(2장). fees는 금액 줄이 없는 답(옛 도우미)이면 null
+export type InjWeekPage = { month: InjWeekMonth; previous: InjWeekMonth | null; fates: InjFate[]; fees: InjFee[] | null }
 export type InjWeekView =
   | { kind: 'none' }
   | { kind: 'old-helper' }
