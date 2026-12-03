@@ -67,12 +67,26 @@ function allChecked<P>(values: readonly unknown[], check: (value: unknown) => P 
 }
 
 // 날 줄이 표 크기를 넘고 again이 있으면 again을 뺀 줄을 보낸다(그날만 화면에서 '아직 셀 수 없는 날'이 된다).
-// 이 칸 때문에 지금 되던 저장이 깨지지 않게. 빼도 넘으면 allChecked가 지금처럼 던진다
+// 그래도 넘으면 처방 줄 monthOnce를 모두 뺀다(spec rx-month-once AC-4302.3 — 그날 처방별 1회 신환만 '–').
+// monthOnceTo·pickOnce는 남겨 저절로 올리기가 같은 달을 매일 다시 읽지 않게 한다.
+// 이 칸들 때문에 지금 되던 저장이 깨지지 않게. 빼도 넘으면 allChecked가 지금처럼 던진다
 function fitDay(payload: DayPayload): DayPayload {
-  if (payload.again === undefined || tableBytes(payload) <= MAX_DAY_BYTES) return payload
+  if (tableBytes(payload) <= MAX_DAY_BYTES) return payload
   const rest = { ...payload }
   delete rest.again
-  return rest
+  return tableBytes(rest) <= MAX_DAY_BYTES ? rest : withoutMonthOnce(rest)
+}
+
+// 처방 줄 monthOnce만 뺀 새 줄(열쇠 없음 = '못 셈'). 다른 칸은 그대로다
+function withoutMonthOnce(payload: DayPayload): DayPayload {
+  return {
+    ...payload,
+    rx: payload.rx.map((line) => {
+      const copy = { ...line }
+      delete copy.monthOnce
+      return copy
+    }),
+  }
 }
 
 function checkedDay(value: unknown): DayPayload | null {

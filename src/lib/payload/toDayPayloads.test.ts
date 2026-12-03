@@ -457,3 +457,152 @@ describe('AC-4409.2 날 payload의 처방 줄에 once를 넣는다', () => {
     }
   })
 })
+
+// ── 그 달 1회 신환(rx-month-once REQ-4302): 날 칸의 monthOnce·pickOnce는 Worker 셈(TASK-1)이 채운다.
+// 여기서는 그 칸을 손으로 붙여 옮기는 규칙만 본다. 숫자·열쇠는 모두 지어낸 값이다
+type MonthOnceCell = { rx: Record<string, number>; pick?: Record<string, unknown> }
+
+// 날 칸마다 처방 줄 monthOnce(코드 → 수)와 pickOnce를 붙인다. 적지 않은 날·처방은 그대로 둔다
+function withMonthOnce(result: AnalysisResult, cells: Record<string, MonthOnceCell>): AnalysisResult {
+  return {
+    ...result,
+    aggregates: {
+      ...result.aggregates,
+      day: result.aggregates.day.map((bucket) => {
+        const cell = cells[bucket.key]
+        if (cell === undefined) return bucket
+        return {
+          ...bucket,
+          rx: bucket.rx.map((x) => (x.code in cell.rx ? { ...x, monthOnce: cell.rx[x.code] } : x)),
+          ...(cell.pick === undefined ? {} : { pickOnce: cell.pick }),
+        }
+      }),
+    },
+  } as AnalysisResult
+}
+
+const PICK_KEY = 't0123456789abcdef'
+// mixedDay: 9/2 D1001·MM101 신환 1명(환자 1), 환자 1은 9/5에 D1001을 또 받는다(재진 줄 — 9/5 신환 0명)
+const MIXED_CELLS: Record<string, MonthOnceCell> = {
+  '2026-09-02': { rx: { D1001: 0, MM101: 1 }, pick: { newPatients: 1, once: 0 } },
+  '2026-09-05': { rx: { D1001: 0 }, pick: { newPatients: 0, once: 0 } },
+}
+const mixedOnce = () => withMonthOnce(analyze(mixedDay()), MIXED_CELLS)
+const monthOnceOf = (payload: DayPayload) => payload.rx.map((x) => [x.code, 'monthOnce' in x ? x.monthOnce : '없음'])
+
+describe('AC-4302.1 toDayPayloads 둘째 인자: monthOnceTo · 처방 줄 monthOnce · pickOnce', () => {
+  it('AC-4302.1: 둘째 인자가 없으면 칸에 monthOnce·pickOnce가 있어도 지금과 같다(세 열쇠 없음)', () => {
+    const json = JSON.stringify(toDayPayloads(mixedOnce()))
+    expect(json).toBe(JSON.stringify(toDayPayloads(analyze(mixedDay()))))
+    for (const text of ['monthOnce', 'pickOnce']) expect(json).not.toContain(text)
+  })
+
+  it('AC-4302.1: 둘째 인자가 있으면 날 줄마다 monthOnceTo·처방 줄 monthOnce(신환 있는 줄만)·pickOnce를 둔다', () => {
+    const payloads = toDayPayloads(mixedOnce(), { lastDone: '2026-10-24', pickKey: PICK_KEY })!
+    const first = dayOf(payloads, '2026-09-02')
+    expect(first.monthOnceTo).toBe('2026-09-30')
+    expect(first.rx).toEqual([
+      { code: 'D1001', name: '가짜정 10mg', type: '약품', patients: 3, newPatients: 1, returning: 1, once: 0, monthOnce: 0 },
+      { code: 'MM101', name: '가짜 도수 10분', type: '행위', patients: 2, newPatients: 1, returning: 1, once: 1, monthOnce: 1 },
+    ])
+    expect(first.pickOnce).toEqual({ key: PICK_KEY, newPatients: 1, once: 0 })
+    // 9/5: D1001 줄은 신환 0명이라 칸에 monthOnce가 있어도 열쇠가 없다. pickOnce(0·0)는 둔다
+    const second = dayOf(payloads, '2026-09-05')
+    expect(second.monthOnceTo).toBe('2026-09-30')
+    expect(monthOnceOf(second)).toEqual([['D1001', '없음']])
+    expect(second.pickOnce).toEqual({ key: PICK_KEY, newPatients: 0, once: 0 })
+  })
+
+  it.each<[string, string, string]>([
+    ['달 중간(lastDone이 그 달 안)', '2026-09-10', '2026-09-10'],
+    ['말일', '2026-09-30', '2026-09-30'],
+    ['다음 달', '2026-10-24', '2026-09-30'],
+    ['그날', '2026-09-02', '2026-09-02'],
+    ['그날 − 1일(오늘을 닫지 않은 오늘)', '2026-09-01', '2026-09-01'],
+  ])('AC-4302.1: monthOnceTo = earlier(lastDone, 그 달 말일): %s', (_name, lastDone, expected) => {
+    const payload = dayOf(toDayPayloads(mixedOnce(), { lastDone, pickKey: PICK_KEY })!, '2026-09-02')
+    expect(payload.monthOnceTo).toBe(expected)
+    expect(monthOnceOf(payload)).toEqual([
+      ['D1001', 0],
+      ['MM101', 1],
+    ])
+    expect(payload.pickOnce).toEqual({ key: PICK_KEY, newPatients: 1, once: 0 })
+  })
+
+  it('AC-4302.1: 달이 바뀌면 날마다 그 달 말일과 견준다(9/30 → 9월 말일, 10/1 → lastDone)', () => {
+    const rows = [row({ date: '2026-09-30', firstVisit: true }), row({ patient: 2, date: '2026-10-01', firstVisit: true })]
+    const cells = { '2026-09-30': { rx: { D1001: 1 } }, '2026-10-01': { rx: { D1001: 1 } } }
+    const result = withMonthOnce(analyze(rows), cells)
+    const late = toDayPayloads(result, { lastDone: '2026-10-24', pickKey: null })!
+    expect(late.map((p) => [p.day, p.monthOnceTo])).toEqual([
+      ['2026-09-30', '2026-09-30'],
+      ['2026-10-01', '2026-10-24'],
+    ])
+    // lastDone = 9/30이면 10/1의 셈 끝 날은 그날 − 1일(9/30)이다(세지 못한 날 — 열쇠는 둔다)
+    const early = toDayPayloads(result, { lastDone: '2026-09-30', pickKey: null })!
+    expect(early.map((p) => [p.day, p.monthOnceTo, monthOnceOf(p)])).toEqual([
+      ['2026-09-30', '2026-09-30', [['D1001', 1]]],
+      ['2026-10-01', '2026-09-30', [['D1001', 1]]],
+    ])
+  })
+
+  it('AC-4302.1: monthOnceTo가 그날 − 1일보다 앞이 되는 날 줄에는 세 칸 모두 두지 않는다(다른 날 줄은 둔다)', () => {
+    const payloads = toDayPayloads(mixedOnce(), { lastDone: '2026-09-03', pickKey: PICK_KEY })!
+    const first = dayOf(payloads, '2026-09-02')
+    expect(first.monthOnceTo).toBe('2026-09-03')
+    expect(first.pickOnce).toEqual({ key: PICK_KEY, newPatients: 1, once: 0 })
+    const second = dayOf(payloads, '2026-09-05') // 셈 끝 날 9/3 < 9/4
+    for (const key of ['monthOnceTo', 'pickOnce']) expect(key in second).toBe(false)
+    for (const x of second.rx) expect('monthOnce' in x).toBe(false)
+    expect(second).toEqual(dayOf(toDayPayloads(analyze(mixedDay()))!, '2026-09-05'))
+  })
+
+  it('AC-4302.1: 신환 0명인 처방 줄에는 monthOnce 열쇠가 없고, 칸에 monthOnce가 없는 줄에도 없다', () => {
+    const result = withMonthOnce(analyze(mixedDay()), { '2026-09-02': { rx: { MM101: 1 } }, '2026-09-05': { rx: { D1001: 0 } } })
+    const payloads = toDayPayloads(result, { lastDone: '2026-10-24', pickKey: PICK_KEY })!
+    expect(monthOnceOf(dayOf(payloads, '2026-09-02'))).toEqual([
+      ['D1001', '없음'],
+      ['MM101', 1],
+    ])
+    expect(monthOnceOf(dayOf(payloads, '2026-09-05'))).toEqual([['D1001', '없음']])
+  })
+
+  it('AC-4302.1: pickKey가 null이면 칸에 pickOnce가 있어도 pickOnce가 없다(monthOnceTo·monthOnce는 둔다)', () => {
+    for (const payload of toDayPayloads(mixedOnce(), { lastDone: '2026-10-24', pickKey: null })!) {
+      expect('pickOnce' in payload).toBe(false)
+      expect(payload.monthOnceTo).toBe('2026-09-30')
+    }
+  })
+
+  it('AC-4302.1: pickKey가 글자여도 칸에 pickOnce가 없으면 pickOnce가 없다', () => {
+    const result = withMonthOnce(analyze(mixedDay()), { '2026-09-02': { rx: { D1001: 0, MM101: 1 } } })
+    for (const payload of toDayPayloads(result, { lastDone: '2026-10-24', pickKey: PICK_KEY })!) expect('pickOnce' in payload).toBe(false)
+  })
+
+  it('AC-4302.1: 칸의 pickOnce에 다른 칸이 붙어 있어도 newPatients·once만 옮긴다(환자 번호 없음)', () => {
+    const tainted = withMonthOnce(analyze(mixedDay()), {
+      '2026-09-02': { rx: { D1001: 0, MM101: 1 }, pick: { newPatients: 1, once: 0, patientIds: [1], chartNo: 'C-0001' } },
+    })
+    const payload = dayOf(toDayPayloads(tainted, { lastDone: '2026-10-24', pickKey: PICK_KEY })!, '2026-09-02')
+    expect(payload.pickOnce).toStrictEqual({ key: PICK_KEY, newPatients: 1, once: 0 })
+    const json = JSON.stringify(payload)
+    for (const text of ['patientIds', 'chartNo', 'C-0001']) expect(json).not.toContain(text)
+  })
+
+  it('AC-4302.1·AC-4302.2: 만든 날 줄은 모두 저장 검사(validateDayPayload)를 지나 그대로 돌아온다', () => {
+    for (const lastDone of ['2026-09-01', '2026-09-03', '2026-09-30', '2026-10-24']) {
+      for (const pickKey of [PICK_KEY, null]) {
+        for (const p of toDayPayloads(mixedOnce(), { lastDone, pickKey })!) expect(validateDayPayload(JSON.parse(JSON.stringify(p)))).toStrictEqual(p)
+      }
+    }
+  })
+
+  it('AC-4302.1: 넣은 결과를 바꾸지 않는다', () => {
+    const result = mixedOnce()
+    const before = structuredClone(result)
+    const payload = dayOf(toDayPayloads(result, { lastDone: '2026-10-24', pickKey: PICK_KEY })!, '2026-09-02')
+    payload.rx[0].monthOnce = 99
+    payload.pickOnce!.once = 99
+    expect(result).toEqual(before)
+  })
+})
