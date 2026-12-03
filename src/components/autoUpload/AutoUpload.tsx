@@ -7,6 +7,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { connectScreenBridge } from '@/lib/bridge/workerSink'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
+import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeekMarks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { createRevenueStore } from '@/lib/storage/revenue'
 import { readCoverage, saveStats } from '@/lib/storage/stats'
@@ -56,9 +57,20 @@ const DESK: UploadAccess = {
   saveInjWeeks: (rows) => saveInjWeeks(rows, { desk: true }),
 }
 
-// 처방 묶음(stats_rx_groups)과 수납일지 설정(sunap_settings)을 다 읽는다. 데스크도 이 두 표는 읽을 수 있다
+// 처방 묶음(stats_rx_groups)과 수납일지 설정(sunap_settings)을 다 읽는다. 데스크도 이 두 표는 읽을 수 있다.
+// 고른 저장 묶음(inj-group AC-8303.2)도 함께 읽는다(원장·데스크 같은 함수). 그 읽기만 실패하면 inj = null — 이번 열기 inj-week 할 일만 없다
 const readGroups = (): Promise<UploadGroups> =>
-  Promise.all([listStatsRxGroups(), loadSunapSettings(supabaseBrowser())]).then(([rows, settings]) => uploadGroupsOf(rows, settings))
+  Promise.all([
+    listStatsRxGroups(),
+    loadSunapSettings(supabaseBrowser()),
+    readInjGroupChoice().then(
+      (id) => ({ ok: true as const, id }),
+      () => ({ ok: false as const }),
+    ),
+  ]).then(([rows, settings, pick]) => {
+    const groups = uploadGroupsOf(rows, settings, pick.ok ? pick.id : null)
+    return pick.ok ? groups : { ...groups, inj: null }
+  })
 
 async function startUpload(signal: AbortSignal): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'

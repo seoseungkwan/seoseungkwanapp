@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
-import { defaultInjGroup } from '@/components/stats/report/injWeekSaved'
+import { defaultInjGroup, saveInjGroup } from '@/components/stats/report/injWeekSaved'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { compareYmd, eachDay, monthRange } from '@/lib/analytics/dates'
 import { uploadPlan } from '@/lib/autoUpload/plan'
@@ -23,7 +23,7 @@ import { requestInjWeek, requestLoad } from '@/workers/statsClient'
 import { pickAccess, runUpload, uploadGroupsOf, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
 
 // 저절로 올리기 — 돌리기(spec admin-view REQ-8021 AC-8021.3~8021.7·AC-8021.11, design.md '저절로 올리기 — 돌리기',
-// spec inj-save REQ-8204 AC-8204.2~8204.6 — 마지막 할 일 최근 3달 주사치료 현황).
+// spec inj-save REQ-8204 AC-8204.2~8204.6 — 마지막 할 일 최근 3달 주사치료 현황, spec inj-group AC-8303.2·AC-8303.3 — 고른 저장 묶음).
 // 통로·Worker·저장소·시계·통로 차례·잠금·화면 숨김을 모두 가짜로 넣는다(진짜 Supabase·도우미에 붙지 않는다). 통로 차례는 진짜 createBitLane이다.
 // requestLoad·requestInjWeek만 가짜로 바꿔 무엇을 실었는지 본다. 날짜·숫자·요양기관번호는 모두 지어낸 값이다. 오늘 2026-11-24, 채울 기간 2달 = 9월 1일 ~ 11월 23일
 
@@ -899,5 +899,65 @@ describe('AC-8204 저절로 올리기 마지막 할 일 — 최근 3달 주사�
     expect(await run()).toBe('ended')
     expect(afterReads(log)).toEqual([])
     expect(deps.open).not.toHaveBeenCalled()
+  })
+})
+
+// 저장 묶음 병원마다 고르기(spec inj-group AC-8303.2·AC-8303.3, design.md §4). 묶음 이름·id·처방은 지어낸 값이다
+describe('AC-8303 저절로 올리기 — 고른 묶음으로 저장 묶음', () => {
+  const ROWS: StatsRxGroup[] = [
+    { id: 'g-i', name: '가짜 C-arm 주사', codes: ['IN100'], sortOrder: 0 },
+    { id: 'g-k', name: '가짜 block', codes: ['BK100', 'BK200'], sortOrder: 1, out: ['BK900'] },
+    { id: 'g-e', name: '빈 묶음', codes: [], sortOrder: 2 },
+  ]
+  const NONE = { blockGroup: null, ptGroup: null }
+  const OLD_KEY = groupKey(['IN100'], ROWS[0]!)
+  const NEW_KEY = groupKey(['BK100', 'BK200'], ROWS[1]!)
+
+  it('AC-8303.2 uploadGroupsOf의 inj = saveInjGroup(rows, 셋째 인자): 고른 묶음이 처방이 든 묶음이면 그 묶음 { key, name }', () => {
+    expect(uploadGroupsOf(ROWS, NONE, 'g-k').inj).toEqual({ key: NEW_KEY, name: '가짜 block' })
+    expect(uploadGroupsOf(ROWS, NONE, 'g-k').inj).toEqual(saveInjGroup(ROWS, 'g-k'))
+    // 처방·수납 묶음은 셋째 인자와 상관없다
+    expect(uploadGroupsOf(ROWS, { blockGroup: 'g-k', ptGroup: 'g-i' }, 'g-k')).toEqual({
+      rx: groupDefs(ROWS),
+      sunap: { block: groupDefs(ROWS)[1], pt: groupDefs(ROWS)[0] },
+      inj: { key: NEW_KEY, name: '가짜 block' },
+    })
+  })
+
+  it('AC-8303.2 고른 묶음이 null·지워짐(목록에 없음)·처방이 빔이면 기본 규칙(이름에 주사 → 처방이 든 첫 묶음)', () => {
+    const fallback = { key: OLD_KEY, name: '가짜 C-arm 주사' }
+    expect(uploadGroupsOf(ROWS, NONE, null).inj).toEqual(fallback)
+    expect(uploadGroupsOf(ROWS, NONE, 'gone').inj).toEqual(fallback)
+    expect(uploadGroupsOf(ROWS, NONE, 'g-e').inj).toEqual(fallback)
+    expect(uploadGroupsOf([ROWS[2]!], NONE, 'g-e').inj).toBeNull()
+  })
+
+  it('AC-8303.2 셋째 인자가 없으면 지금 그대로(defaultInjGroup)', () => {
+    expect(uploadGroupsOf(ROWS, NONE).inj).toEqual(defaultInjGroup(ROWS))
+    expect(uploadGroupsOf(ROWS, NONE)).toEqual(uploadGroupsOf(ROWS, NONE, null))
+  })
+
+  it('AC-8303.3 고른 묶음이 바뀌면 같은 최근 3달 저장 표시(앞 묶음 열쇠·다 불러옴)로 uploadPlan에 inj-week 할 일이 생긴다(고르기 전에는 없음)', () => {
+    const months = ['2026-09', '2026-10', '2026-11']
+    const marks: InjWeekMark[] = months.map((month) => ({ month, grp: OLD_KEY, loadedTo: earlier(monthRange(month).to, Y) }))
+    const base = { today: TODAY, months: 2, throughDay: '2026-11-22', sales: savedRows(FILL), coverage: [FILL], marks: doneMarks(), groups: { rx: true, sunap: false }, helperVersion: null }
+    const planFor = (chosen: string | null) => {
+      const inj = uploadGroupsOf(ROWS, NONE, chosen).inj!
+      return uploadPlan({ ...base, inj: { key: inj.key, marks } }).filter((task) => task.kind === 'inj-week')
+    }
+    expect(planFor(null)).toEqual([])
+    expect(planFor('g-k')).toEqual([{ kind: 'inj-week', months, read: { from: '2026-08-01', to: Y } }])
+  })
+
+  it('AC-8303.3 그 할 일은 새 저장 묶음 열쇠로 세 달을 물어 새 묶음 장으로 덮어 저장한다(grp·묶음 이름이 새 묶음)', async () => {
+    const months = ['2026-09', '2026-10', '2026-11']
+    const marks: InjWeekMark[] = months.map((month) => ({ month, grp: OLD_KEY, loadedTo: earlier(monthRange(month).to, Y) }))
+    const groups = uploadGroupsOf(ROWS, NONE, 'g-k')
+    const { log, run } = setup({ plan: { months: 2, throughDay: '2026-11-22' }, sales: savedRows(FILL), coverage: [FILL], marks: doneMarks(), groups, injMarks: marks })
+    await run()
+    const asked = log.filter((entry) => entry[0] === 'inj').map((entry) => entry[1])
+    expect(asked).toEqual(months.map((month) => ({ months: [month], group: NEW_KEY })))
+    const saved = log.find((entry) => entry[0] === 'saveInjWeeks')![1] as { month: string; grp: string; page: { group: string } }[]
+    expect(saved.map((row) => [row.month, row.grp, row.page.group])).toEqual(months.map((month) => [month, NEW_KEY, '가짜 block']))
   })
 })
