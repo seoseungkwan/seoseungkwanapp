@@ -838,7 +838,7 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(revisitButton()!.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('AC-8602.1·AC-8603.7 칸은 보기 모양 전체에서 다음 예정일이 넣을 날짜(내일)인 줄을 고르고, [리비짓 양식으로 받기]는 도구 길로 revisit-excel(tool recall, day, 7칸)·revisit-mark를 보낸다', async () => {
+  it('AC-8602.1·AC-8603.7·AC-9006.1·AC-9006.3 칸은 보기 모양 전체에서 다음 예정일이 넣을 날짜(내일)인 줄을 고르고, 번호 없는 줄은 받기를 막으며, 번호를 넣으면 [리비짓 양식으로 받기]가 도구 길로 revisit-excel(tool recall, day, 7칸, 주민등록번호 930710-1)·revisit-mark를 보낸다', async () => {
     const { user } = setupUser()
     // 넣을 날짜(내일 11-05)가 다음 예정일인 두 분을 더한 보기 모양. 다른 날 줄(오늘·이달·먼 날)은 고르지 않는다
     const tomorrowRows = [row('내일분', TOMORROW, '1일 남음', { phone: '010-1111-0006' }), row('내일번호없음', TOMORROW, '1일 남음', { phone: '' })]
@@ -850,13 +850,21 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(region.getByRole('textbox', { name: '내일분 환자명' })).toBeTruthy()
     expect(region.getByRole('textbox', { name: '내일번호없음 환자명' })).toBeTruthy()
     expect(region.queryByRole('textbox', { name: '이달분 환자명' })).toBeNull()
-    await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
+    // 전화번호가 빈 줄은 받기를 막는다(리비짓 필수 칸, AC-9006.3)
+    const getButton = region.getByRole('button', { name: '리비짓 양식으로 받기' })
+    expect(getButton.getAttribute('aria-disabled')).toBe('true')
+    expect(region.getByText('환자명 · 전화번호 · 예약시간(14:30처럼)을 확인해 주세요.')).toBeTruthy()
+    await user.click(getButton)
+    expect(t.posted.filter((m) => m.type === 'revisit-excel')).toEqual([])
+    await user.type(region.getByRole('textbox', { name: '내일번호없음 전화번호' }), '01022220007')
+    expect(getButton.getAttribute('aria-disabled')).toBeNull()
+    await user.click(getButton)
     const asked = t.posted.flatMap((m) => (m.type === 'revisit-excel' ? [m] : []))
     expect(asked).toHaveLength(1)
     expect(asked[0]).toMatchObject({ tool: 'recall', day: TOMORROW })
     expect(asked[0]!.rows).toEqual([
-      ['내일번호없음', '', '', 'c-내일번호없음', '', '연골주사', ''],
-      ['내일분', '01011110006', '', 'c-내일분', '', '연골주사', ''],
+      ['내일번호없음', '01022220007', '930710-1', 'c-내일번호없음', '', '연골주사', ''],
+      ['내일분', '01011110006', '930710-1', 'c-내일분', '', '연골주사', ''],
     ])
     const bytes = new Uint8Array([5]).buffer
     t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-recall', ok: true, bytes, fileName: '리비짓_정기주사_2026-11-05.xlsx', count: 2 })
