@@ -15,6 +15,7 @@ import { doctorStats } from '@/lib/analytics/doctorStats'
 import { dropoff } from '@/lib/analytics/dropoff'
 import { injWeekMonth, injWeekMonths } from '@/lib/analytics/injWeek'
 import { injWeekMore } from '@/lib/analytics/injWeekMore'
+import { onceDoctorOf } from '@/lib/analytics/onceDoctor'
 import { patientMix } from '@/lib/analytics/patientMix'
 import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patientValue'
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
@@ -141,7 +142,9 @@ function newLinesByDay(patientDays: readonly PatientDay[]): Map<string, number> 
 // groups = 화면이 준 묶음 열쇠·코드(없으면 []). 일 줄에는 열쇠마다 한 줄을 채우고(그날 없으면 0줄, treatment-trend AC-1205.4),
 // 달 줄은 aggregate가 준 그대로 둔다. sunap = 수납일지 Block·물리치료 묶음 정의(없으면 날 줄에 sunap 열쇠가 없다, admin-view REQ-8018).
 // monthOnce = '그 달 1회 신환' 셈 요청(rx-month-once AC-4301.3): 있으면 aggregate에 고른 코드(picks null이면 [])를, toDayPayloads에 셈 끝 날의 기준
-// lastDone(저장할 덮은 기간 끝과 같은 날)과 고른 처방 열쇠(picks null이면 null)를 준다. 없으면 둘 다 지금처럼 부른다
+// lastDone(저장할 덮은 기간 끝과 같은 날)과 고른 처방 열쇠(picks null이면 null)를 준다. 없으면 둘 다 지금처럼 부른다.
+// monthOnce가 있고 답에 접수 줄 진료의(extra, v3 이상)가 있으면 aggregate에 원장님 몫 찾기(doctorOf = onceDoctorOf)도 준다(rx-once-doctor AC-2301.6).
+// v2 답(extra 없음)이면 doctorOf 없이 지금처럼
 export function loadJob(
   text: string,
   opts: {
@@ -159,10 +162,18 @@ export function loadJob(
   const ids = createPatientIds()
   const consumption = toConsumptionRows(data, ids)
   const patientDays = toPatientDays(data, ids)
+  // 같은 ids로 바꾼다: 진료 줄·접수 줄·사람 표에서 같은 환자 = 같은 번호(진료 줄·접수 줄 번호는 위 두 줄이 이미 정했다). view는 v2 답과 같다(AC-2708.1)
+  const extra = toStatsExtra(data, ids)
+  const picks = monthOnce?.picks?.codes ?? []
   const aggregates =
     monthOnce === undefined
       ? aggregate(consumption, groups, patientDays)
-      : aggregate(consumption, groups, patientDays, { picks: monthOnce.picks?.codes ?? [] })
+      : aggregate(
+          consumption,
+          groups,
+          patientDays,
+          extra === null ? { picks } : { picks, doctorOf: onceDoctorOf(extra.visits, extra.doctors) },
+        )
 
   const { noChart, duplicate, noFirst } = data.summary
   const checks: StatsChecks = { noChart, duplicate, noFirst }
@@ -206,8 +217,6 @@ export function loadJob(
     }),
     names: new Map(data.codes),
   }
-  // 같은 ids로 바꾼다: 진료 줄·접수 줄·사람 표에서 같은 환자 = 같은 번호. view는 v2 답과 같다(AC-2708.1)
-  const extra = toStatsExtra(data, ids)
   const bit: BitMemory = {
     v: data.v,
     range: { from, to },

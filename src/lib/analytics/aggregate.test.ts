@@ -9,6 +9,7 @@ import type { DateRange } from '@/types/dates'
 import { buildFakeBitTable, toCsvBytes } from '../../../fixtures/make-fake-fixtures'
 import { NO_ADDRESS, aggregate } from './aggregate'
 import { addDays, diffDays, eachDay, monthOf, monthRange, weekRange, weekStartOf, weekdayOf } from './dates'
+import { NO_DOCTOR } from './doctorStats'
 
 const FAKE_DIR = fileURLToPath(new URL('../../../fixtures/fake-bit/', import.meta.url))
 const SLOW = { timeout: 30_000 }
@@ -2438,5 +2439,324 @@ describe('AC-4301.5 넷째 인자로 더해지는 칸은 정수뿐이다', () =>
       for (const line of bucket.rx) expect(line.monthOnce ?? 0).toBeLessThanOrEqual(line.newPatients)
     }
     expect(withoutMonthOnce(agg)).toStrictEqual(aggregate(rows))
+  })
+})
+
+// ── rx-once-doctor: 원장님 몫(처방 줄 onceDoctors · 고른 처방 합쳐서 pickOnce.doctors) ──
+// 원장님 이름은 지어낸 값이다. doctorOf는 (환자, 날) → 이름 표를 찾는 흉내다(접수 줄에서 찾는 규칙은 onceDoctor.test가 본다)
+
+const KIM = '김가상'
+const LEE = '이가상'
+const PARK = '박가상'
+type DoctorOf = (patient: number, day: string) => string
+type DoctorCount = { name: string; newPatients: number; once: number }
+
+// '환자|날' → 이름. 표에 없으면 진료의 미지정. calls에 부른 인자를 남긴다
+function doctorBy(table: Record<string, string>, calls: [number, string][] = []): DoctorOf {
+  return (patient, day) => {
+    calls.push([patient, day])
+    return table[`${patient}|${day}`] ?? NO_DOCTOR
+  }
+}
+const countDoctors = (rows: ConsumptionRow[], doctorOf: DoctorOf, picks: string[] = [], patientDays?: PatientDay[]) =>
+  aggregate(rows, [], patientDays, { picks, doctorOf })
+const onceDoctorsOf = (agg: Aggregates, key: string, code = 'D1001') => rxOf(bucketOf(agg, 'day', key), code).onceDoctors
+const pickDoctorsOf = (agg: Aggregates, key: string) => bucketOf(agg, 'day', key).pickOnce?.doctors
+const total = (list: readonly DoctorCount[] | undefined, field: 'newPatients' | 'once') => sum((list ?? []).map((item) => item[field]))
+
+// 원장님 몫 두 칸(처방 줄 onceDoctors · pickOnce.doctors)을 지운 새 결과
+function withoutDoctors(agg: Aggregates): Aggregates {
+  const stripLine = (line: RxStats): RxStats => {
+    const copy = { ...line }
+    delete copy.onceDoctors
+    return copy
+  }
+  const strip = (bucket: BucketStats): BucketStats => {
+    const copy = { ...bucket, rx: bucket.rx.map(stripLine) }
+    if (bucket.pickOnce !== undefined) {
+      const pick = { ...bucket.pickOnce }
+      delete pick.doctors
+      copy.pickOnce = pick
+    }
+    return copy
+  }
+  return { day: agg.day.map(strip), week: agg.week.map(strip), month: agg.month.map(strip) }
+}
+
+const hasDoctorKeys = (agg: Aggregates) =>
+  GRAINS.some((grain) =>
+    agg[grain].some((bucket) => (bucket.pickOnce !== undefined && 'doctors' in bucket.pickOnce) || bucket.rx.some((line) => 'onceDoctors' in line)),
+  )
+
+// 가짜 파일용 원장님 몫: 환자 번호와 날로 셋 중 하나(같은 환자도 날마다 다를 수 있다)
+const FAKE_DOCTOR: DoctorOf = (patient, day) => [KIM, LEE, NO_DOCTOR][(patient + Number(day.slice(8))) % 3]
+
+// 느리지만 뻔한 기준(monthOnceReference와 같은 판단)으로 신환을 그날 doctorOf 몫으로 나눈다. 신환이 없는 처방 줄은 목록이 없다
+function onceDoctorsReference(rows: readonly ConsumptionRow[], picks: readonly string[], doctorOf: DoctorOf) {
+  const outpatient = rows.filter((r) => r.outpatient !== false)
+  const markOf = new Map<string, number>()
+  const byPatient = new Map<number, ConsumptionRow[]>()
+  for (const r of outpatient) {
+    const id = `${r.patient}|${r.date}`
+    markOf.set(id, Math.max(markOf.get(id) ?? 0, r.firstVisit === true ? 2 : r.firstVisit === false ? 1 : 0))
+    byPatient.set(r.patient, [...(byPatient.get(r.patient) ?? []), r])
+  }
+  const isNew = (patient: number, date: string) => markOf.get(`${patient}|${date}`) === 2
+  const comesBack = (patient: number, date: string, match: (r: ConsumptionRow) => boolean) => {
+    const end = monthRange(monthOf(date)).to
+    return (byPatient.get(patient) ?? []).some((r) => r.date > date && r.date <= end && match(r))
+  }
+  const split = (fresh: ReadonlySet<number>, date: string, match: (r: ConsumptionRow) => boolean): DoctorCount[] => {
+    const counts = new Map<string, DoctorCount>()
+    for (const patient of fresh) {
+      const name = doctorOf(patient, date)
+      const count = counts.get(name) ?? { name, newPatients: 0, once: 0 }
+      count.newPatients++
+      if (!comesBack(patient, date, match)) count.once++
+      counts.set(name, count)
+    }
+    return [...counts.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  }
+  const picked = new Set(picks.map((code) => code.toUpperCase()))
+  const isPicked = (r: ConsumptionRow) => picked.has(r.rxCode.toUpperCase())
+
+  const rx = new Map<string, DoctorCount[]>() // 날|코드 → 원장님 몫(신환이 있는 줄만)
+  const pick = new Map<string, DoctorCount[]>() // 날 →
+  for (const date of new Set(outpatient.map((r) => r.date))) {
+    const that = outpatient.filter((r) => r.date === date)
+    for (const code of new Set(that.map((r) => r.rxCode))) {
+      const fresh = new Set(that.filter((r) => r.rxCode === code && isNew(r.patient, date)).map((r) => r.patient))
+      if (fresh.size > 0) rx.set(`${date}|${code}`, split(fresh, date, (r) => r.rxCode === code))
+    }
+    pick.set(date, split(new Set(that.filter((r) => isPicked(r) && isNew(r.patient, date)).map((r) => r.patient)), date, isPicked))
+  }
+  return { rx, pick }
+}
+
+describe('AC-2301.1 doctorOf가 없으면 지금 결과 그대로', () => {
+  it('AC-2301.1: picks가 있어도 doctorOf가 없으면 어느 칸에도 onceDoctors·pickOnce.doctors 열쇠가 없다(가짜 파일, 묶음·접수 줄 포함)', SLOW, () => {
+    const rows = fakeRows()
+    const groups: RxGroupDef[] = [{ id: 'g-a', codes: ['D1001', 'MM042'] }]
+    expect(hasDoctorKeys(countPicks(rows, ['D1001', 'MM042']))).toBe(false)
+    expect(hasDoctorKeys(aggregate(rows, groups, receiptsOf(rows), { picks: ['D1001'] }))).toBe(false)
+    expect(hasDoctorKeys(aggregate(rows, groups, receiptsOf(rows), COUNT_RX))).toBe(false)
+  })
+
+  it('AC-2301.1: doctorOf가 있으면 두 칸만 더해진다 — 지우면 doctorOf 없이 센 결과와 깊게 같다(picks 있음·빔, 묶음·접수 줄 포함)', SLOW, () => {
+    const rows = fakeRows()
+    const groups: RxGroupDef[] = [{ id: 'g-a', codes: ['D1001', 'MM042'] }]
+    const receipts = receiptsOf(rows)
+    for (const picks of [['D1001', 'MM042'], []]) {
+      const plain = aggregate(rows, groups, receipts, { picks })
+      const counted = aggregate(rows, groups, receipts, { picks, doctorOf: FAKE_DOCTOR })
+      expect(hasDoctorKeys(plain)).toBe(false)
+      expect(hasDoctorKeys(counted)).toBe(true)
+      expect(withoutDoctors(counted)).toStrictEqual(plain)
+    }
+  })
+})
+
+describe('AC-2301.3 처방 줄 onceDoctors — 신환이 1명 이상인 모든 처방 줄을 원장님 몫으로 나눈 수', () => {
+  // 11-03 D1001 신환 넷(1·2 김가상, 3 이가상, 4 진료의 미지정) · 2번은 11-20에 D1001을 또 받음 · 5번은 재진
+  const ROWS = () => [
+    newAt(NOV3, 1),
+    newAt(NOV3, 2),
+    newAt(NOV3, 3),
+    newAt(NOV3, 4),
+    row({ patient: 2, date: NOV20 }),
+    row({ patient: 5, date: NOV3 }),
+  ]
+  const TABLE = { [`1|${NOV3}`]: KIM, [`2|${NOV3}`]: KIM, [`3|${NOV3}`]: LEE, [`5|${NOV3}`]: KIM, [`2|${NOV20}`]: LEE }
+
+  it('AC-2301.3: 원장님 둘·미지정 하나로 나누고, 합이 그 줄 newPatients·monthOnce와 같다', () => {
+    const agg = countDoctors(ROWS(), doctorBy(TABLE))
+    const line = rxOf(bucketOf(agg, 'day', NOV3), 'D1001')
+    expect(line.onceDoctors).toEqual([
+      { name: KIM, newPatients: 2, once: 1 },
+      { name: LEE, newPatients: 1, once: 1 },
+      { name: NO_DOCTOR, newPatients: 1, once: 1 },
+    ])
+    expect([line.newPatients, line.monthOnce]).toEqual([4, 3])
+    expect([total(line.onceDoctors, 'newPatients'), total(line.onceDoctors, 'once')]).toEqual([line.newPatients, line.monthOnce])
+  })
+
+  it('AC-2301.3: picks가 비어도, 고른 처방이 아닌 처방 줄에도 있다', () => {
+    const rows = [...ROWS(), row({ patient: 1, date: NOV3, rxCode: 'MM042', firstVisit: true })]
+    for (const picks of [[], ['MM042']]) {
+      const agg = countDoctors(rows, doctorBy(TABLE), picks)
+      expect(onceDoctorsOf(agg, NOV3)).toEqual([
+        { name: KIM, newPatients: 2, once: 1 },
+        { name: LEE, newPatients: 1, once: 1 },
+        { name: NO_DOCTOR, newPatients: 1, once: 1 },
+      ])
+      expect(onceDoctorsOf(agg, NOV3, 'MM042')).toEqual([{ name: KIM, newPatients: 1, once: 1 }])
+    }
+  })
+
+  it('AC-2301.3: 신환이 0인 처방 줄(재진·알 수 없음만)에는 onceDoctors 열쇠가 없다', () => {
+    const rows = [...ROWS(), row({ patient: 6, date: NOV3, rxCode: 'MM042', firstVisit: null }), row({ patient: 5, date: NOV3, rxCode: 'AA254' })]
+    const agg = countDoctors(rows, doctorBy(TABLE))
+    expect('onceDoctors' in rxOf(bucketOf(agg, 'day', NOV20), 'D1001')).toBe(false)
+    expect('onceDoctors' in rxOf(bucketOf(agg, 'day', NOV3), 'MM042')).toBe(false)
+    expect('onceDoctors' in rxOf(bucketOf(agg, 'day', NOV3), 'AA254')).toBe(false)
+  })
+
+  it('AC-2301.3: 말일 경계 — 11-30에 또 받으면 1회가 아니고 12-01에 받으면 1회다', () => {
+    const table = { [`1|${NOV3}`]: KIM }
+    expect(onceDoctorsOf(countDoctors([newAt(NOV3), row({ date: NOV30 })], doctorBy(table)), NOV3)).toEqual([{ name: KIM, newPatients: 1, once: 0 }])
+    expect(onceDoctorsOf(countDoctors([newAt(NOV3), row({ date: DEC1 })], doctorBy(table)), NOV3)).toEqual([{ name: KIM, newPatients: 1, once: 1 }])
+  })
+
+  it('AC-2301.3: 같은 날 같은 처방 두 줄은 하루 — 한 사람 한 번', () => {
+    const agg = countDoctors([newAt(NOV3), newAt(NOV3), row({ date: NOV3 })], doctorBy({ [`1|${NOV3}`]: LEE }))
+    expect(onceDoctorsOf(agg, NOV3)).toEqual([{ name: LEE, newPatients: 1, once: 1 }])
+  })
+
+  it('AC-2301.3: 다른 처방·다른 진료로 다시 온 것은 상관없다(접수 줄만 있는 날 포함)', () => {
+    const agg = countDoctors(
+      [newAt(NOV3), row({ date: NOV10, rxCode: 'MM042' })],
+      doctorBy({ [`1|${NOV3}`]: KIM }),
+      [],
+      [receipt({ date: NOV3, firstVisit: true }), receipt({ date: NOV10 }), receipt({ date: NOV20 })],
+    )
+    expect(onceDoctorsOf(agg, NOV3)).toEqual([{ name: KIM, newPatients: 1, once: 1 }])
+  })
+
+  it('AC-2301.3: 원장님 몫은 신환인 그날의 doctorOf다 — 신환 표시가 두 날이면 날마다 그날 몫', () => {
+    const calls: [number, string][] = []
+    const agg = countDoctors([newAt(NOV3), newAt(NOV20)], doctorBy({ [`1|${NOV3}`]: KIM, [`1|${NOV20}`]: LEE }, calls))
+    expect(onceDoctorsOf(agg, NOV3)).toEqual([{ name: KIM, newPatients: 1, once: 0 }])
+    expect(onceDoctorsOf(agg, NOV20)).toEqual([{ name: LEE, newPatients: 1, once: 1 }])
+    for (const [patient, day] of calls) expect([patient, [NOV3, NOV20].includes(day)]).toEqual([1, true])
+  })
+
+  it('AC-2301.3: 가짜 파일 — 일 칸 처방 줄마다 느리지만 뻔한 기준과 같고, 줄마다 합이 newPatients·monthOnce와 같다', SLOW, () => {
+    const rows = fakeRows()
+    const { rx } = onceDoctorsReference(rows, [], FAKE_DOCTOR)
+    const agg = countDoctors(rows, FAKE_DOCTOR)
+    let lines = 0
+    for (const bucket of agg.day) {
+      for (const line of bucket.rx) {
+        const key = `${bucket.key}|${line.code}`
+        expect([key, 'onceDoctors' in line]).toEqual([key, rx.has(key)])
+        expect([key, line.onceDoctors]).toEqual([key, rx.get(key)])
+        expect([key, line.newPatients > 0]).toEqual([key, rx.has(key)])
+        if (line.onceDoctors === undefined) continue
+        lines++
+        expect([total(line.onceDoctors, 'newPatients'), total(line.onceDoctors, 'once')]).toEqual([line.newPatients, line.monthOnce])
+      }
+    }
+    expect(lines).toBeGreaterThan(0)
+    expect(agg.day.some((bucket) => bucket.rx.some((line) => (line.onceDoctors?.length ?? 0) > 1))).toBe(true)
+  })
+})
+
+describe('AC-2301.2 고른 처방 합쳐서 pickOnce.doctors — 합쳐서 신환·1회를 원장님 몫으로 나눈 수', () => {
+  const PICKS = ['D1001', 'MM042']
+
+  it('AC-2301.2: 두 고른 처방을 같은 날 받은 신환은 합쳐서 한 분 몫 1명, 처방 줄은 각각 1명', () => {
+    const agg = countDoctors([newAt(NOV3), row({ date: NOV3, rxCode: 'MM042', firstVisit: true })], doctorBy({ [`1|${NOV3}`]: PARK }), PICKS)
+    expect(bucketOf(agg, 'day', NOV3).pickOnce).toEqual({ newPatients: 1, once: 1, doctors: [{ name: PARK, newPatients: 1, once: 1 }] })
+    expect(onceDoctorsOf(agg, NOV3)).toEqual([{ name: PARK, newPatients: 1, once: 1 }])
+    expect(onceDoctorsOf(agg, NOV3, 'MM042')).toEqual([{ name: PARK, newPatients: 1, once: 1 }])
+  })
+
+  it('AC-2301.2: 원장님 둘·미지정 하나로 나누고, 합이 pickOnce.newPatients·once와 같다', () => {
+    const rows = [
+      newAt(NOV3, 1),
+      row({ patient: 2, date: NOV3, rxCode: 'MM042', firstVisit: true }),
+      newAt(NOV3, 3),
+      row({ patient: 3, date: NOV10, rxCode: 'MM042' }), // 다른 고른 처방을 또 받음 → 1회가 아님
+      newAt(NOV3, 4),
+      row({ patient: 5, date: NOV3, rxCode: 'AA254', firstVisit: true }), // 고르지 않은 처방 신환 → 들지 않음
+    ]
+    const agg = countDoctors(rows, doctorBy({ [`1|${NOV3}`]: LEE, [`2|${NOV3}`]: KIM, [`3|${NOV3}`]: KIM, [`5|${NOV3}`]: KIM }), PICKS)
+    const pick = bucketOf(agg, 'day', NOV3).pickOnce
+    expect(pick).toEqual({
+      newPatients: 4,
+      once: 3,
+      doctors: [
+        { name: KIM, newPatients: 2, once: 1 },
+        { name: LEE, newPatients: 1, once: 1 },
+        { name: NO_DOCTOR, newPatients: 1, once: 1 },
+      ],
+    })
+    expect([total(pick?.doctors, 'newPatients'), total(pick?.doctors, 'once')]).toEqual([pick?.newPatients, pick?.once])
+  })
+
+  it('AC-2301.2: 말일 경계 — 11-30에 다른 고른 처방을 받으면 아니고, 12-01이면 1회다', () => {
+    const table = { [`1|${NOV3}`]: KIM }
+    expect(pickDoctorsOf(countDoctors([newAt(NOV3), row({ date: NOV30, rxCode: 'MM042' })], doctorBy(table), PICKS), NOV3)).toEqual([
+      { name: KIM, newPatients: 1, once: 0 },
+    ])
+    expect(pickDoctorsOf(countDoctors([newAt(NOV3), row({ date: DEC1, rxCode: 'MM042' })], doctorBy(table), PICKS), NOV3)).toEqual([
+      { name: KIM, newPatients: 1, once: 1 },
+    ])
+  })
+
+  it('AC-2301.2: 그날 고른 처방 신환이 없으면 doctors는 빈 목록이다(접수 줄만 있는 날 포함)', () => {
+    const agg = countDoctors([row({ date: NOV3, rxCode: 'AA254', firstVisit: true })], doctorBy({}), PICKS, [
+      receipt({ date: NOV3, firstVisit: true }),
+      receipt({ patient: 2, date: NOV10, firstVisit: true }),
+    ])
+    expect(agg.day.map((bucket) => [bucket.key, bucket.pickOnce])).toEqual([
+      [NOV3, { newPatients: 0, once: 0, doctors: [] }],
+      [NOV10, { newPatients: 0, once: 0, doctors: [] }],
+    ])
+  })
+
+  it('AC-2301.2: picks가 비면 pickOnce 열쇠가 없다(처방 줄 onceDoctors는 있다)', () => {
+    const agg = countDoctors([newAt(NOV3)], doctorBy({ [`1|${NOV3}`]: KIM }), [])
+    for (const bucket of agg.day) expect('pickOnce' in bucket).toBe(false)
+    expect(onceDoctorsOf(agg, NOV3)).toEqual([{ name: KIM, newPatients: 1, once: 1 }])
+  })
+
+  it('AC-2301.2: 가짜 파일 — 일 칸마다 느리지만 뻔한 기준과 같고, 합이 pickOnce와 같다(고른 코드 하나는 소문자로)', SLOW, () => {
+    const rows = fakeRows()
+    const codes = [...new Set(rows.map((r) => r.rxCode))].sort()
+    const picks = [codes[0], codes[1].toLowerCase(), codes[2]]
+    const { pick } = onceDoctorsReference(rows, picks, FAKE_DOCTOR)
+    const agg = countDoctors(rows, FAKE_DOCTOR, picks)
+    for (const bucket of agg.day) {
+      const doctors = bucket.pickOnce?.doctors
+      expect([bucket.key, doctors]).toEqual([bucket.key, pick.get(bucket.key) ?? []])
+      expect([total(doctors, 'newPatients'), total(doctors, 'once')]).toEqual([bucket.pickOnce?.newPatients, bucket.pickOnce?.once])
+    }
+    expect(agg.day.some((bucket) => (bucket.pickOnce?.doctors?.length ?? 0) > 1)).toBe(true)
+  })
+})
+
+describe('AC-2301.4 원장님 몫 항목 — 이름 차례 · 0 항목 없음 · 일 칸에만 · 환자 번호 없음', () => {
+  it('AC-2301.4: 항목은 이름 글자 차례다(나온 차례와 상관없음)', () => {
+    const rows = [newAt(NOV3, 1), newAt(NOV3, 2), newAt(NOV3, 3)]
+    const agg = countDoctors(rows, doctorBy({ [`1|${NOV3}`]: '최가상', [`2|${NOV3}`]: '강가상', [`3|${NOV3}`]: PARK }), ['D1001'])
+    const names = ['강가상', PARK, '최가상']
+    expect(onceDoctorsOf(agg, NOV3)?.map((item) => item.name)).toEqual(names)
+    expect(pickDoctorsOf(agg, NOV3)?.map((item) => item.name)).toEqual(names)
+  })
+
+  it('AC-2301.4: 주·달 칸에는 onceDoctors·pickOnce가 없다', () => {
+    const agg = countDoctors([newAt(NOV3), row({ date: NOV20, rxCode: 'MM042' })], doctorBy({ [`1|${NOV3}`]: KIM }), ['D1001'])
+    for (const grain of ['week', 'month'] as const) {
+      for (const bucket of agg[grain]) {
+        expect('pickOnce' in bucket).toBe(false)
+        for (const line of bucket.rx) expect('onceDoctors' in line).toBe(false)
+      }
+    }
+  })
+
+  it('AC-2301.4: 항목 열쇠는 name·newPatients·once뿐이고, 이름은 doctorOf가 준 것, newPatients ≥ 1, 0 ≤ once ≤ newPatients(가짜 파일)', SLOW, () => {
+    const rows = fakeRows()
+    const agg = countDoctors(rows, FAKE_DOCTOR, ['D1001', 'MM042'])
+    const items = agg.day.flatMap((bucket) => [...(bucket.pickOnce?.doctors ?? []), ...bucket.rx.flatMap((line) => line.onceDoctors ?? [])])
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'newPatients', 'once'])
+      expect([KIM, LEE, NO_DOCTOR]).toContain(item.name)
+      expect(Number.isInteger(item.newPatients) && Number.isInteger(item.once)).toBe(true)
+      expect(item.newPatients).toBeGreaterThanOrEqual(1)
+      expect(item.once).toBeGreaterThanOrEqual(0)
+      expect(item.once).toBeLessThanOrEqual(item.newPatients)
+    }
   })
 })

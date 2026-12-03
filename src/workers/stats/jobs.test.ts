@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, compareYmd, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { validateDayPayload, validateMonthPayload, validateMonthSections } from '@/lib/payload/validate'
-import type { Totals } from '@/types/analysis'
+import type { Aggregates, Totals } from '@/types/analysis'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { injWeekMonth } from '@/lib/analytics/injWeek'
 import { injWeekMore } from '@/lib/analytics/injWeekMore'
@@ -21,6 +21,18 @@ import type { SunapRates } from '@/types/sunap'
 import { aggregate } from '@/lib/analytics/aggregate'
 import { toDayPayloads } from '@/lib/payload/toDayPayloads'
 import type { PickSet } from '@/types/monthOnce'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
+import { createPatientIds } from '@/lib/parsers/bit'
+import {
+  parseStatsRows,
+  toConsumptionRows,
+  toDoseLines,
+  toFirstVisits,
+  toPatientDays,
+  toPatientPays,
+  toStatsExtra,
+  toVisitRows,
+} from './helperData'
 import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
 import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
 
@@ -3152,11 +3164,11 @@ describe('AC-4301.3 Worker 입구: load 메시지의 monthOnce를 그대로 load
   it.each([
     ['고른 처방 있음', { picks: PICKS }, PICKS.codes, PICKS.key],
     ['고른 처방 없음(null)', { picks: null }, [], null],
-  ])('AC-4301.3: %s — aggregate·toDayPayloads에 가고 loaded 답은 loadJob과 같다', async (_name, monthOnce, codes, pickKey) => {
+  ])('AC-4301.3·AC-2301.6: %s — aggregate(v4 답이라 doctorOf도)·toDayPayloads에 가고 loaded 답은 loadJob과 같다', async (_name, monthOnce, codes, pickKey) => {
     const { host, sent } = hostUnderTest()
     bridgeMessages('s1', v4Json()).forEach((m) => host.fromBridge(m))
     await host.load(loadRequest('s1', { monthOnce }))
-    expect(aggregateCall()?.[3]).toEqual({ picks: codes })
+    expect(aggregateCall()?.[3]).toEqual({ picks: codes, doctorOf: expect.any(Function) })
     expect(toDayCall()).toEqual([expect.anything(), { lastDone: YESTERDAY, pickKey }])
     const [reply] = sent
     if (reply?.type !== 'loaded') throw new Error('loaded가 아니다')
@@ -3190,7 +3202,7 @@ function addedLeaves(a: unknown, b: unknown, path = ''): [string, unknown][] {
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
 
 describe('AC-4301.4·AC-4301.5 화면 입구 requestLoad → (구조화 복제) → Worker 입구 → 답', () => {
-  it('AC-4301.4·AC-4301.5: 고른 처방은 열쇠·코드만 가고, 날 줄에 더해진 것은 정수·날짜 하나·열쇠 글자 하나뿐이며 환자 번호·차트번호가 없다', async () => {
+  it('AC-4301.4·AC-4301.5·AC-2301.4: 고른 처방은 열쇠·코드만 가고, 날 줄에 더해진 것은 정수·날짜 하나·열쇠 글자 하나·원장님 이름뿐이며 환자 번호·차트번호·진료의 코드가 없다', async () => {
     const received: StatsLoadRequest[] = []
     const worker = {
       onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
@@ -3216,7 +3228,14 @@ describe('AC-4301.4·AC-4301.5 화면 입구 requestLoad → (구조화 복제) 
     for (const [path, value] of added) {
       if (path === '.days.monthOnceTo') expect(isYmd(value as string)).toBe(true)
       else if (path === '.days.pickOnce.key') expect(value).toBe(PICKS.key)
-      else expect([path, isCount(value)]).toEqual([expect.stringMatching(/^\.days\.(rx\.monthOnce|pickOnce\.(newPatients|once))$/), true])
+      // 원장님 몫(rx-once-doctor): 날 줄에 옮겨지면 이름은 V3_EXTRA 원장님 이름 또는 진료의 미지정뿐이다
+      else if (path === '.days.rx.onceDoctors.name' || path === '.days.pickOnce.doctors.name') expect(['김가상', '이가상', NO_DOCTOR]).toContain(value)
+      else {
+        expect([path, isCount(value)]).toEqual([
+          expect.stringMatching(/^\.days\.(rx\.(monthOnce|onceDoctors\.(newPatients|once))|pickOnce\.(newPatients|once|doctors\.(newPatients|once)))$/),
+          true,
+        ])
+      }
     }
     // 더해진 열쇠를 지우면 monthOnce 없이 불러온 답과 같다(다른 칸은 바뀌지 않는다)
     const stripped = structuredClone(view)
@@ -3224,8 +3243,128 @@ describe('AC-4301.4·AC-4301.5 화면 입구 requestLoad → (구조화 복제) 
       const extra = day as Record<string, unknown>
       delete extra.monthOnceTo
       delete extra.pickOnce
-      for (const line of day.rx) delete (line as Record<string, unknown>).monthOnce
+      for (const line of day.rx) {
+        delete (line as Record<string, unknown>).monthOnce
+        delete (line as Record<string, unknown>).onceDoctors
+      }
     }
     expect(stripped).toEqual(plain)
+  })
+})
+
+// ── rx-once-doctor: monthOnce가 있고 답에 접수 줄 진료의(extra, v3 이상)가 있으면 aggregate에 원장님 몫 찾기(doctorOf)도 넘긴다 ──
+// 위 V3_EXTRA 접수 줄: 김가상(D9001) = 1번 9/1·3번 9/2·5번 9/3·1번 10/5, 이가상(D9002) = 2번 9/1·4번 9/2·6번 11/1
+const lastAggregates = () => vi.mocked(aggregate).mock.results.at(-1)?.value as Aggregates
+const doctorArg = () => {
+  const doctorOf = aggregateCall()?.[3]?.doctorOf
+  if (doctorOf === undefined) throw new Error('doctorOf가 없다')
+  return doctorOf
+}
+// 접수 줄(bit.extra.visits)에서 그날 그 진료의에게 접수한 환자 번호
+function patientOn(bit: BitMemory, day: string, doc: string): number {
+  const line = bit.extra?.visits.find((visit) => visit.d === day && visit.doc === doc)
+  if (line === undefined) throw new Error('접수 줄이 없다')
+  return line.p
+}
+
+// 이 기능 전 loadJob이 helperData를 부르던 차례(진료 줄 → 접수 줄 → 진료 줄 메모리 → 접수 줄 진료의·사람 표 → 첫 내원일 → 금액 → 양) 그대로 같은 ids로 바꾼 값
+function inOldOrder(text: string) {
+  const data = parseStatsRows(text, { from: FROM, to: TODAY })
+  const ids = createPatientIds()
+  const consumption = toConsumptionRows(data, ids)
+  const patientDays = toPatientDays(data, ids)
+  const rows = toVisitRows(data, ids)
+  const extra = toStatsExtra(data, ids)
+  const first = extra === null ? new Map() : toFirstVisits(data, ids)
+  return { consumption, patientDays, rows, extra, first, pays: toPatientPays(data, ids), doses: toDoseLines(data, ids) }
+}
+
+describe('AC-2301.6 loadJob: monthOnce가 있고 접수 줄 진료의(extra)가 있으면 aggregate 넷째 인자에 doctorOf', () => {
+  it('AC-2301.6: v3 이상 답 + 고른 처방 → 넷째 인자 { picks: 고른 코드, doctorOf }, doctorOf는 그날 접수 줄 진료의 이름', () => {
+    for (const text of [v3Json(), v4Json(), v5Json(), v6Json()]) {
+      const { bit } = loadJob(text, { ...OPTS, monthOnce: { picks: PICKS } })
+      expect(Object.keys(aggregateCall()?.[3] ?? {}).sort()).toEqual(['doctorOf', 'picks'])
+      expect(aggregateCall()?.[3]?.picks).toEqual(PICKS.codes)
+      const doctorOf = doctorArg()
+      expect(doctorOf(patientOn(bit, '2026-09-01', 'D9001'), '2026-09-01')).toBe('김가상')
+      expect(doctorOf(patientOn(bit, '2026-09-01', 'D9002'), '2026-09-01')).toBe('이가상')
+      expect(doctorOf(patientOn(bit, '2026-11-01', 'D9002'), '2026-11-01')).toBe('이가상')
+      expect(doctorOf(patientOn(bit, '2026-09-01', 'D9001'), '2026-09-02')).toBe(NO_DOCTOR) // 그날 접수 줄이 없다
+    }
+  })
+
+  it('AC-2301.6: picks가 null이어도 extra가 있으면 { picks: [], doctorOf }', () => {
+    const { bit } = loadJob(v3Json(), { ...OPTS, monthOnce: { picks: null } })
+    expect(Object.keys(aggregateCall()?.[3] ?? {}).sort()).toEqual(['doctorOf', 'picks'])
+    expect(aggregateCall()?.[3]?.picks).toEqual([])
+    expect(doctorArg()(patientOn(bit, '2026-09-02', 'D9001'), '2026-09-02')).toBe('김가상')
+  })
+
+  it('AC-2301.6: v2 답(extra 없음)이면 doctorOf 없이 지금처럼 { picks }만', () => {
+    for (const picks of [PICKS, null]) {
+      loadJob(helperJson(), { ...OPTS, monthOnce: { picks } })
+      expect(Object.keys(aggregateCall()?.[3] ?? {})).toEqual(['picks'])
+      expect(aggregateCall()?.[3]?.picks).toEqual(picks?.codes ?? [])
+    }
+  })
+
+  it('AC-2301.6: monthOnce가 없으면 v3 이상 답이어도 넷째 인자 없이 부른다', () => {
+    for (const text of [v3Json(), v4Json(), v5Json(), v6Json()]) {
+      loadJob(text, OPTS)
+      expect(aggregateCall()).toHaveLength(3)
+    }
+  })
+
+  it('AC-2301.6: toStatsExtra를 앞으로 옮겨도 memory·bit는 지금 차례로 바꾼 값과 같고(같은 환자 = 같은 번호), view의 달 줄·세 칸은 monthOnce와 상관없다', () => {
+    for (const text of [helperJson(), v3Json(), v5Json(), v6Json()]) {
+      const old = inOldOrder(text)
+      const plain = loadJob(text, OPTS)
+      for (const { memory, bit, view } of [plain, loadJob(text, { ...OPTS, monthOnce: { picks: PICKS } })]) {
+        expect(memory.rows).toEqual(old.rows)
+        expect(bit.consumption).toEqual(old.consumption)
+        expect(bit.patientDays).toEqual(old.patientDays)
+        expect(bit.extra).toEqual(old.extra)
+        expect(bit.first).toEqual(old.first)
+        expect(bit.pays).toEqual(old.pays)
+        expect(bit.doses).toEqual(old.doses)
+        expect(view.months).toEqual(plain.view.months)
+        expect(view.sections).toEqual(plain.view.sections)
+      }
+    }
+  })
+
+  it('AC-2301.6: 실제 aggregate가 센 일 칸 — 신환 있는 처방 줄마다 onceDoctors, pickOnce.doctors(원장님 이름과 수만)', () => {
+    loadJob(v3Json(), { ...OPTS, monthOnce: { picks: PICKS } })
+    const agg = lastAggregates()
+    const dayOf = (key: string) => {
+      const bucket = agg.day.find((b) => b.key === key)
+      if (bucket === undefined) throw new Error('일 칸이 없다')
+      return bucket
+    }
+    const kim = { name: '김가상', newPatients: 1, once: 1 }
+    const lee = { name: '이가상', newPatients: 1, once: 1 }
+    // 9/1: 1번(김)·2번(이) MM042 신환. 1번은 10/5에 다시 오지만 다음 달이라 1회다
+    expect(dayOf('2026-09-01').rx.map((line) => [line.code, line.onceDoctors])).toEqual([['MM042', [kim, lee]]])
+    expect(dayOf('2026-09-01').pickOnce).toEqual({ newPatients: 2, once: 2, doctors: [kim, lee] })
+    // 9/2: 3번(김) B4001 · 4번(이) MM042 신환 — 처방 줄은 따로, 합쳐서는 두 분 몫
+    expect(dayOf('2026-09-02').rx.map((line) => [line.code, line.onceDoctors])).toEqual([
+      ['B4001', [kim]],
+      ['MM042', [lee]],
+    ])
+    expect(dayOf('2026-09-02').pickOnce).toEqual({ newPatients: 2, once: 2, doctors: [kim, lee] })
+    // 9/3: 5번(김, 접수 시 모름) 신환
+    expect(dayOf('2026-09-03').pickOnce?.doctors).toEqual([kim])
+    // 10/5·11/1: 재진만 — 처방 줄에 열쇠가 없고 합쳐서는 빈 목록
+    for (const key of ['2026-10-05', '2026-11-01']) {
+      expect(dayOf(key).rx.every((line) => !('onceDoctors' in line))).toBe(true)
+      expect(dayOf(key).pickOnce).toEqual({ newPatients: 0, once: 0, doctors: [] })
+    }
+    // 주·달 칸에는 없고, 결과에 차트번호·환자 번호 열쇠·진료의 코드가 없다
+    for (const bucket of [...agg.week, ...agg.month]) {
+      expect('pickOnce' in bucket).toBe(false)
+      expect(bucket.rx.every((line) => !('onceDoctors' in line))).toBe(true)
+    }
+    expectNoPatientData(agg)
+    expect(textsIn(agg).some((text) => text.startsWith('D900'))).toBe(false)
   })
 })
