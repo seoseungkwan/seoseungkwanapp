@@ -76,11 +76,12 @@
 ## TASK-5: 통계 화면 불러오기에 고른 처방 싣기
 - REQ: REQ-4303
 - AC: AC-4303.1, AC-4303.2, AC-4307.1
-- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/useStatsWorker.ts, src/components/stats/useStatsWorker.test.ts
-- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/useStatsWorker.test.ts
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/useStatsWorker.ts, src/components/stats/useStatsWorker.test.ts, src/components/stats/sections/PeriodSummary.test.tsx, src/components/stats/sections/StatsSections.tsx
+- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/useStatsWorker.test.ts, src/components/stats/sections/PeriodSummary.test.tsx
 - TDD: required
   - useStatsWorker.load: picks 있음 → requestLoad에 monthOnce, 없음 → 없음, 비트 요청은 picks를 기다리지 않음.
   - StatsScreen: 탭 카드 차례 시험 PANELS의 환자 탭을 `['환자', '1회 신환 환자']`로 고치고 그 시험 이름에 AC-4307.1을 더한다(TASK-3 카드가 들어온 결과). [비트에서 불러오기] 한 번에 readRxPicks 한 번 더(카드 읽기와 따로) · 나눠 읽기 모든 조각이 같은 picks · 읽기 실패·5초 넘음 → picks null로 불러오기는 그대로 진행. 지금 고른 처방 읽기 횟수 시험(`toHaveBeenCalledTimes`)은 카드(TASK-3)와 이 작업의 읽기를 더한 수로 고치고 이름에 AC-4303.1을 더한다.
+  - (합친 뒤 더함) `PeriodSummary.test.tsx` 카드 제목 수 시험(601줄 근처)을 6으로 고치고 이름에 AC-4307.1을 더한다(TASK-3 카드가 들어온 결과). 환자 탭 기다리는 카드(`StatsSections.tsx` waitingCards 'patients')에 '1회 신환 환자' 카드를 더해 다 그려진 탭 카드 차례와 맞춘다(AC-9101.8과 같은 규칙).
 - 차례: Phase 2 (Phase 1을 모두 합친 뒤)
 
 ## TASK-6: 데스크 SQL — 고른 처방 읽기 정책 · 날 표시 두 칸

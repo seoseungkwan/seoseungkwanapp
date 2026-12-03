@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "rx-month-once",
-  "approved_at": "2026-12-03T12:34:44Z",
+  "approved_at": "2026-12-03T13:17:30Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "4b6b8b7296e74c81ddb71e9bb1b4a490007c464d41a25acc448b5aeed3c8ee97",
+  "spec_sha256": "741775804cf339046d8e9cf0b39573c099692db3379cbf488a8ae44108218e17",
   "scope": [
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/autoUpload/AutoUpload.tsx",
@@ -17,6 +17,7 @@
     "src/components/stats/monthOnceView.ts",
     "src/components/stats/pickSet.test.ts",
     "src/components/stats/pickSet.ts",
+    "src/components/stats/sections/PeriodSummary.test.tsx",
     "src/components/stats/sections/RxMonthOnceSection.test.tsx",
     "src/components/stats/sections/RxMonthOnceSection.tsx",
     "src/components/stats/sections/StatsSections.tsx",
