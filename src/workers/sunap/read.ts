@@ -2,11 +2,14 @@ import { isMonth, isYmd } from '@/lib/analytics/dates'
 import { BridgeError, isErrorCode, isRecord } from '@/lib/bridge/protocol'
 import { isFixedKind, isHandKind, readKinds } from '@/lib/sunap/kinds'
 import { MAX_WON } from '@/lib/sunap/ledger'
+import { isShareChart } from '@/lib/sunap/share'
 import type { RxGroupDef } from '@/types/analysis'
 import type {
   LedgerRow,
   RsvKindDef,
   SunapEdit,
+  SunapEditField,
+  SunapFixedDay,
   SunapLocalDay,
   SunapReply,
   SunapReplyDoctor,
@@ -14,9 +17,11 @@ import type {
   SunapReplyRow,
   SunapReplyRowV2,
   SunapReplyRowV3,
+  SunapShareCell,
+  SunapShareValue,
   VisitKind,
 } from '@/types/sunap'
-import { LEDGER_EDITED_FIELDS } from '@/types/sunap'
+import { LEDGER_EDITED_FIELDS, SHARE_CELLS_MAX, SHARE_FIELDS } from '@/types/sunap'
 import { SUNAP_NOTE_MAX, type SunapPatch, type SunapStreamRef } from './messages'
 
 // 수납일지 Worker가 받는 것 읽기·고친 칸 바꾸기 [환자 자료 구역] (spec sunap-ilji REQ-4904). 순수 함수만.
@@ -33,8 +38,10 @@ const STAMP = /^\d{12}$/
 // 진료의 코드·이름 글자 수 한도(도우미 SunapTargets와 같다)
 const DOCTOR_MAX = 40
 const VISIT_KINDS = new Set<unknown>(['new', 'd90', 're'] satisfies VisitKind[])
-const EDIT_FIELDS = new Set<unknown>(['cash', 'card', 'transfer', 'unpaid', 'block', 'pt', 'rsv', 'note'] satisfies (keyof SunapEdit)[])
-const DAY_FIELDS = new Set<string>(['edits', 'closedAt', 'late', 'fixed'] satisfies (keyof SunapLocalDay)[])
+// 고친 칸 이름(SunapEdit 열쇠 = 함께 보기 칸 이름, spec sunap-share)
+const EDIT_FIELDS = new Set<unknown>(SHARE_FIELDS)
+// unsent = 서버가 아직 받았다고 하지 않은 칸(spec sunap-share AC-1104.1)
+const DAY_FIELDS = new Set<string>(['edits', 'closedAt', 'late', 'fixed', 'unsent'] satisfies (keyof SunapLocalDay)[])
 
 function fail(code: string): never {
   throw new BridgeError(code)
@@ -171,6 +178,12 @@ function readEdit(x: unknown): SunapEdit | null {
   return edit
 }
 
+// 칸 이름 목록: 아는 칸 이름만, 겹침 없음. 틀리면 null
+function readFields(x: unknown): SunapEditField[] | null {
+  if (!Array.isArray(x) || !x.every((field) => EDIT_FIELDS.has(field)) || new Set(x).size !== x.length) return null
+  return [...(x as SunapEditField[])]
+}
+
 /** 그 달 sunap의 그날 값. 없으면 {}. 모양이 틀리면 E-STORE-BROKEN: 빈 것으로 시작하면 다음 저장이 PC의 고친 칸을 덮는다 */
 export function readLocalDay(x: unknown): SunapLocalDay {
   if (x === undefined) return {}
@@ -188,6 +201,11 @@ export function readLocalDay(x: unknown): SunapLocalDay {
     day.fixed = Object.fromEntries(
       Object.entries(x.fixed).map(([chart, kind]) => [chart, isFixedKind(kind) ? kind : fail(STORE_BROKEN)]),
     )
+  }
+  if (x.unsent !== undefined) {
+    // 차트번호 → 칸 이름 목록(spec sunap-share AC-1104.1)
+    if (!isRecord(x.unsent)) fail(STORE_BROKEN)
+    day.unsent = Object.fromEntries(Object.entries(x.unsent).map(([chart, fields]) => [chart, readFields(fields) ?? fail(STORE_BROKEN)]))
   }
   return day
 }
@@ -231,6 +249,56 @@ export function readPatch(x: unknown): SunapPatch | null {
   const keys = Object.keys(x)
   if (keys.length === 1 && keys[0] === 'revert') return EDIT_FIELDS.has(x.revert) ? { revert: x.revert as keyof SunapEdit } : null
   return keys.length > 0 ? readEdit(x) : null
+}
+
+// ── 함께 보기 메시지 (spec sunap-share design.md 7절) ─────────────────
+
+/** 화면 훅이 실은 약속 번호: 정수만 */
+export const isAsk = (x: unknown): x is number => Number.isSafeInteger(x)
+
+// 칸 하나: 차트번호 1~20자(제어 문자 없음)·아는 칸 이름·값은 고친 칸과 같은 모양 또는 null(지운 칸). 새 객체로 다시 만든다(다른 열쇠는 버림)
+function readShareCell(x: unknown): SunapShareCell | null {
+  if (!isRecord(x)) return null
+  const { chart, field, value } = x
+  if (!isText(chart) || !isShareChart(chart) || !EDIT_FIELDS.has(field)) return null
+  if (value !== null && readEdit({ [field as SunapEditField]: value }) === null) return null
+  return { chart, field: field as SunapEditField, value: value as SunapShareValue }
+}
+
+/** merge·share-done의 칸 목록: 3,000칸까지, 칸마다 맞는 모양, 같은 (차트, 칸) 두 번 없음. 틀리면 null */
+export function readShareCells(x: unknown): SunapShareCell[] | null {
+  if (!Array.isArray(x) || x.length > SHARE_CELLS_MAX) return null
+  const seen = new Set<string>()
+  const cells: SunapShareCell[] = []
+  for (const item of x as unknown[]) {
+    const cell = readShareCell(item)
+    if (!cell) return null
+    const key = JSON.stringify([cell.chart, cell.field])
+    if (seen.has(key)) return null
+    seen.add(key)
+    cells.push(cell)
+  }
+  return cells
+}
+
+// 서버 고정값 한 줄: {late: 참/거짓, fixed: 차트번호 → 고정 예약 종류}. 틀리면 null
+function readFixedDay(x: unknown): SunapFixedDay | null {
+  if (!isRecord(x) || typeof x.late !== 'boolean' || !isRecord(x.fixed)) return null
+  const entries = Object.entries(x.fixed)
+  if (!entries.every(([, kind]) => isFixedKind(kind))) return null
+  return { late: x.late, fixed: Object.fromEntries(entries) as SunapFixedDay['fixed'] }
+}
+
+export type MergeAsk = { cells: SunapShareCell[]; closedAt: string | null; fixed: SunapFixedDay | null }
+
+/** merge의 서버 값(날·ask는 handler가 본다). closedAt은 null 또는 빈 글 아닌 글, fixed는 null 또는 고정값 한 줄. 틀리면 null */
+export function readMerge(m: Rec): MergeAsk | null {
+  const cells = readShareCells(m.cells)
+  const { closedAt } = m
+  if (!cells || !(closedAt === null || (isText(closedAt) && closedAt !== ''))) return null
+  if (m.fixed === null) return { cells, closedAt, fixed: null }
+  const fixed = readFixedDay(m.fixed)
+  return fixed ? { cells, closedAt, fixed } : null
 }
 
 /**

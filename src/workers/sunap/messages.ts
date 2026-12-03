@@ -1,5 +1,5 @@
 import type { RxGroupDef } from '@/types/analysis'
-import type { DoctorBreakdown, Ledger, RsvKindDef, SunapEdit, SunapTotals } from '@/types/sunap'
+import type { DoctorBreakdown, Ledger, RsvKindDef, SunapEdit, SunapFixedDay, SunapShareCell, SunapTotals } from '@/types/sunap'
 
 // 수납일지 장부 Worker 메시지 약속 (spec sunap-ilji design.md 'Worker 메시지', REQ-4904) [환자 자료 구역].
 // 화면 훅(useSunapWorker)은 이 타입으로 주고받는다. 통로 포트는 기존 connectScreenBridge가 {type: 'bridge-port'}로 넘긴다.
@@ -24,14 +24,39 @@ export type SunapLoadMessage = {
   store: SunapStreamRef // store.load {months: [day.slice(0, 7)]}
 }
 
-/** 화면 → Worker. edit·close·reopen은 마지막으로 불러온 날에 한다 */
+/**
+ * 서버에서 읽은 그날을 PC 값에 합치기(spec sunap-share AC-1104.3). ask = 화면 훅의 정수(같은 ask의 merged·error로 풀림).
+ * cells = sunap_edits 칸(null = 지운 칸, 3,000칸까지), closedAt = sunap_days 마감 시각(마감 전 null), fixed = sunap_fixed(줄 없으면 null)
+ */
+export type SunapMergeMessage = {
+  type: 'merge'
+  ask: number
+  day: string
+  cells: SunapShareCell[]
+  closedAt: string | null
+  fixed: SunapFixedDay | null
+}
+
+/**
+ * 화면 → Worker. edit·close·reopen·merge·share-done·share-all은 마지막으로 불러온 날에 한다(같은 줄에서 차례대로).
+ * share-done = 서버가 받은 칸(그 날이 지금 날이 아니면 버림), share-all = [저장] 때 그날 모든 고친 칸을 달라(spec sunap-share AC-1104.4·1104.5)
+ */
 export type SunapScreenMessage =
   | SunapLoadMessage
   | { type: 'edit'; chart: string; patch: SunapPatch }
   | { type: 'close'; now: number } // Date.now()
   | { type: 'reopen' }
+  | SunapMergeMessage
+  | { type: 'share-done'; day: string; cells: SunapShareCell[] }
+  | { type: 'share-all'; ask: number }
 
-export type SunapOp = 'load' | 'edit' | 'close' | 'reopen'
+export type SunapOp = 'load' | 'edit' | 'close' | 'reopen' | 'merge' | 'share-done' | 'share-all'
+
+/**
+ * 서버로 보낼 그날 칸(spec sunap-share AC-1104.1·1104.5). cells = 차트번호·칸 이름·값(null = 지운 칸·개인정보 모양 비고)뿐,
+ * fixed = 보낼 고정값(없으면 null), held = 개인정보 모양이라 value를 null로 바꾼 비고 수
+ */
+export type SunapOutbox = { day: string; cells: SunapShareCell[]; fixed: SunapFixedDay | null; held: number }
 
 /**
  * 장부 보기 = buildLedger 결과 + dayTotals. doctors는 장부의 진료의 이름 목록 대신 원장님별 수
@@ -41,13 +66,17 @@ export type SunapLedgerView = Omit<Ledger, 'doctors'> & { totals: SunapTotals; d
 
 /**
  * Worker → 화면. edit·close·reopen은 PC 저장(store.save)이 됐다는 답이 온 뒤에만 ledger를 보낸다.
- * closed는 close 저장 뒤 ledger 다음에 온다: 화면이 이 숫자로 서버(closeSunapDay)에 올린다.
- * error는 오류 번호만 싣는다. 실패한 일(op)은 PC 저장을 바꾸지 않았다
+ * closed는 close 저장 뒤 ledger 다음에 온다: 화면이 이 숫자와 고정값으로 서버(saveSunapFixed·closeSunapDay)에 올린다.
+ * outbox(ask null)는 load·edit·close·reopen·merge·share-done(바뀌었을 때) 뒤에 저절로 온다 — 화면이 서버로 보낼 칸.
+ * share-all의 답은 그 ask를 실은 outbox, merge의 답은 merged(+ 뒤따르는 ask null outbox)다.
+ * error는 오류 번호만 싣는다(merge·share-all이면 ask도). 실패한 일(op)은 PC 저장을 바꾸지 않았다
  */
 export type SunapWorkerMessage =
   | ({ type: 'ledger' } & SunapLedgerView)
-  | { type: 'closed'; day: string; totals: SunapTotals; late: boolean }
-  | { type: 'error'; op: SunapOp; code: string }
+  | { type: 'closed'; day: string; totals: SunapTotals; late: boolean; fixed: SunapFixedDay['fixed'] }
+  | { type: 'merged'; ask: number; day: string; taken: number }
+  | ({ type: 'outbox'; ask: number | null } & SunapOutbox)
+  | { type: 'error'; op: SunapOp; code: string; ask?: number }
 
 /** 비고 칸 글자 수 한도 */
 export const SUNAP_NOTE_MAX = 100
