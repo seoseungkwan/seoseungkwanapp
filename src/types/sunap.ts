@@ -67,11 +67,25 @@ export type SunapEdit = {
   rsv?: HandRsvKind
   note?: string // 100자까지
 }
+// ── 함께 보기 (spec sunap-share design.md 4절): 고친 칸을 차트번호와 함께 서버(sunap_edits·sunap_fixed)에 둬
+// 그 의원의 다른 비트 PC가 합쳐 본다. 이름은 두지 않는다. 규칙은 lib/sunap/share.ts
+// 고친 칸 이름(이 차례로). SunapEdit 열쇠와 같다
+export const SHARE_FIELDS = ['cash', 'card', 'transfer', 'unpaid', 'block', 'pt', 'rsv', 'note'] as const
+export type SunapEditField = (typeof SHARE_FIELDS)[number]
+export type SunapShareValue = number | boolean | string | null // null = 지운 칸
+export type SunapShareCell = { chart: string; field: SunapEditField; value: SunapShareValue }
+// 처음 마감 때 굳힌 그날 고정값(서버 sunap_fixed 한 줄): 늦은 마감과 차트번호 → 예약 종류(none·unknown·종류 id)
+export type SunapFixedDay = { late: boolean; fixed: { [chart: string]: RsvKind } }
+// 서버에 둘 수 있는 차트번호 글자 수(DB 제약과 같다)와 한 번에 주고받는 칸 수 한도
+export const SHARE_CHART_MAX = 20
+export const SHARE_CELLS_MAX = 3000
+
 export type SunapLocalDay = {
   edits?: { [chart: string]: SunapEdit }
   closedAt?: string // ISO, 마감 중일 때만
   late?: boolean // 처음 마감이 늦었음(한국 날짜로 그날 뒤)
   fixed?: { [chart: string]: RsvKind } // 처음 마감 때 자동(직접 고르지 않은) 예약 종류(none·unknown·종류 id)
+  unsent?: { [chart: string]: SunapEditField[] } // 이 PC가 고쳤거나 되돌렸는데 서버가 아직 받았다고 하지 않은 칸(겹침 없음)
 }
 export type SunapLocalMonth = { [day: string]: SunapLocalDay } // 열쇠 YYYY-MM-DD
 
