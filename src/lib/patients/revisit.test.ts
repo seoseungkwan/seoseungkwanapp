@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { DayHours } from '@/types/clinicProfile'
-import type { FollowupRow, RecallRow, UndecidedRow } from '@/types/patients'
+import type { FollowupRow, RecallRow, RevisitGcalRow, UndecidedRow } from '@/types/patients'
 import {
   REVISIT_COLUMNS,
   REVISIT_DEFAULTS,
+  REVISIT_RRN,
   blankRevisitRow,
   checkRevisitDefaults,
+  gcalRevisitRow,
   isMobile,
   isOffDay,
   isRevisitTime,
@@ -204,7 +206,7 @@ describe('AC-8603.2 7칸 채우기', () => {
     expect(REVISIT_COLUMNS).toEqual(['환자명', '전화번호', '주민등록번호', '차트번호', '예약시간', '진료항목', '담당자'])
   })
 
-  it('AC-8603.2: F/U 구분이 주사면 진료항목 주사 값, F/U면 F/U 값. 전화는 숫자만 · 주민등록번호 빈칸', () => {
+  it('AC-8603.2·AC-9006.1: F/U 구분이 주사면 진료항목 주사 값, F/U면 F/U 값. 전화는 숫자만 · 주민등록번호 930710-1', () => {
     const pick = revisitSource(
       'followup',
       {
@@ -221,7 +223,7 @@ describe('AC-8603.2 7칸 채우기', () => {
     expect(injection).toEqual({
       id: 'f|1|1042|2026-12-02',
       key: 'f|1|1042|2026-12-02',
-      cells: { 환자명: '김하늘', 전화번호: '01000001101', 주민등록번호: '', 차트번호: '1042', 예약시간: '', 진료항목: '주사', 담당자: '' },
+      cells: { 환자명: '김하늘', 전화번호: '01000001101', 주민등록번호: '930710-1', 차트번호: '1042', 예약시간: '', 진료항목: '주사', 담당자: '' },
       initial: injection.cells,
       note: '2주 뒤 주사 예정',
     })
@@ -235,37 +237,37 @@ describe('AC-8603.2 7칸 채우기', () => {
   it('AC-8603.2: 처음 넣는 값(예약시간·진료항목·담당자)을 따른다', () => {
     const d: RevisitDefaults = { ...D, itemInjection: '연골주사', itemFollowup: '재진', time: '10:00', staff: '이원장' }
     const source = { key: 'f|1|1|2026-12-02', name: '가', phone: '010-0000-0001', chart: '1', date: DAY, visitKind: '주사' as const, label: '', note: '' }
-    expect(revisitRow(source, d, 'followup').cells).toEqual({ 환자명: '가', 전화번호: '01000000001', 주민등록번호: '', 차트번호: '1', 예약시간: '10:00', 진료항목: '연골주사', 담당자: '이원장' })
+    expect(revisitRow(source, d, 'followup').cells).toEqual({ 환자명: '가', 전화번호: '01000000001', 주민등록번호: '930710-1', 차트번호: '1', 예약시간: '10:00', 진료항목: '연골주사', 담당자: '이원장' })
     expect(revisitRow({ ...source, visitKind: 'F/U' }, d, 'followup').cells.진료항목).toBe('재진')
   })
 
   it('AC-8603.2: 정기 주사는 진료항목 — 정기 주사가 비면 그 줄 주사 종류 이름, 있으면 그 값', () => {
     const source = { key: 'r|c|412|2026-12-02', name: '문지호', phone: '010-0000-3301', chart: '412', date: DAY, visitKind: null, label: '연골주사', note: '아라간 3회째' }
     const row = revisitRow(source, D, 'recall')
-    expect(row.cells).toEqual({ 환자명: '문지호', 전화번호: '01000003301', 주민등록번호: '', 차트번호: '412', 예약시간: '', 진료항목: '연골주사', 담당자: '' })
+    expect(row.cells).toEqual({ 환자명: '문지호', 전화번호: '01000003301', 주민등록번호: '930710-1', 차트번호: '412', 예약시간: '', 진료항목: '연골주사', 담당자: '' })
     expect(row.note).toBe('아라간 3회째')
     expect(revisitRow(source, { ...D, itemRecall: '주사' }, 'recall').cells.진료항목).toBe('주사')
   })
 
-  it('AC-8603.2: [줄 더하기] 새 줄은 예약시간·담당자만 처음 넣는 값, 나머지·원장님이 쓴 말은 빈칸, 열쇠 없음', () => {
+  it('AC-8603.2·AC-9006.1: [줄 더하기] 새 줄은 예약시간·담당자만 처음 넣는 값, 주민등록번호 930710-1, 나머지·원장님이 쓴 말은 빈칸, 열쇠 없음', () => {
     const row = blankRevisitRow('n1', { ...D, time: '14:30', staff: '김원장', itemFollowup: '재진' })
     expect(row).toEqual({
       id: 'n1',
       key: null,
-      cells: { 환자명: '', 전화번호: '', 주민등록번호: '', 차트번호: '', 예약시간: '14:30', 진료항목: '', 담당자: '김원장' },
+      cells: { 환자명: '', 전화번호: '', 주민등록번호: '930710-1', 차트번호: '', 예약시간: '14:30', 진료항목: '', 담당자: '김원장' },
       initial: row.cells,
       note: '',
     })
     expect(row.initial).not.toBe(row.cells)
   })
 
-  it('AC-8603.2: 날짜 미정에서 [넣기]한 줄은 진료항목 = F/U 구분이 F/U 값, 열쇠는 날짜 미정 줄 열쇠', () => {
+  it('AC-8603.2·AC-9006.1: 날짜 미정에서 [넣기]한 줄은 진료항목 = F/U 구분이 F/U 값, 열쇠는 날짜 미정 줄 열쇠, 주민등록번호 930710-1', () => {
     const d = { ...D, itemFollowup: '재진', time: '09:40', staff: '김원장' }
     const u = revisitSource('followup', { rows: [], undecided: [und({ key: 'f|11|920|', name: '오지환' })] }, DAY, false).undecided[0]
     const row = undecidedRevisitRow(u, d)
     expect(row.id).toBe('f|11|920|')
     expect(row.key).toBe('f|11|920|')
-    expect(row.cells).toEqual({ 환자명: '오지환', 전화번호: '01000001201', 주민등록번호: '', 차트번호: '920', 예약시간: '09:40', 진료항목: '재진', 담당자: '김원장' })
+    expect(row.cells).toEqual({ 환자명: '오지환', 전화번호: '01000001201', 주민등록번호: '930710-1', 차트번호: '920', 예약시간: '09:40', 진료항목: '재진', 담당자: '김원장' })
     expect(row.initial).toEqual(row.cells)
     expect(row.initial).not.toBe(row.cells)
     expect(row.note).toBe('좋아지지 않으면 다시 오세요')
@@ -278,8 +280,22 @@ describe('AC-8603.2 7칸 채우기', () => {
   })
 })
 
-describe('AC-8603.4 칸 문제(환자명 · 예약시간)', () => {
-  const cells = { ...blankRevisitRow('n1', D).cells, 환자명: '김하늘' }
+describe('AC-8603.4·AC-9006.3 칸 문제(환자명 · 전화번호 · 예약시간)', () => {
+  const cells = { ...blankRevisitRow('n1', D).cells, 환자명: '김하늘', 전화번호: '01000001101' }
+
+  it('AC-9006.3: 전화번호가 빈칸이거나 줄표·빈칸뿐이면 그 칸(칸 차례: 환자명 → 전화번호 → 예약시간)', () => {
+    for (const phone of ['', '   ', '-', ' - - ', '－—', '\t']) expect(revisitProblems({ ...cells, 전화번호: phone }), JSON.stringify(phone)).toEqual(['전화번호'])
+    expect(revisitProblems({ ...cells, 환자명: '', 전화번호: '', 예약시간: 'x' })).toEqual(['환자명', '전화번호', '예약시간'])
+  })
+
+  it('AC-9006.3: 숫자가 있으면 휴대폰이 아니어도 막지 않는다(휴대폰 검사는 알림만)', () => {
+    for (const phone of ['0212345678', '02-1234-5678', '010-0000-1101', '1']) expect(revisitProblems({ ...cells, 전화번호: phone }), phone).toEqual([])
+  })
+
+  it('AC-9006.3: 환자명·예약시간 막기는 그대로', () => {
+    expect(revisitProblems({ ...cells, 환자명: ' ' })).toEqual(['환자명'])
+    expect(revisitProblems({ ...cells, 예약시간: '9:40' })).toEqual(['예약시간'])
+  })
 
   it('AC-8603.4: 환자명이 있고 예약시간이 빈칸이거나 HH:MM이면 문제 없음', () => {
     expect(revisitProblems(cells)).toEqual([])
@@ -311,6 +327,13 @@ describe('AC-8601.5 파일 이름', () => {
     expect(revisitExcelName('recall', '김하늘')).toBe('리비짓_정기주사.xlsx')
     expect(revisitExcelName('followup', '')).toBe('리비짓_FU.xlsx')
     expect(revisitExcelName('followup', '2026-12-32')).toBe('리비짓_FU.xlsx')
+  })
+
+  it('AC-9005.8: 구글 예약 명단은 리비짓_예약_{넣을 날짜}.xlsx, 날짜가 아니면 리비짓_예약.xlsx', () => {
+    expect(revisitExcelName('gcal', DAY)).toBe('리비짓_예약_2026-12-02.xlsx')
+    expect(revisitExcelName('gcal', '김하늘')).toBe('리비짓_예약.xlsx')
+    expect(revisitExcelName('gcal', '')).toBe('리비짓_예약.xlsx')
+    expect(revisitExcelName('gcal', '2026-02-30')).toBe('리비짓_예약.xlsx')
   })
 })
 
@@ -470,13 +493,93 @@ describe('AC-9607.3 리비짓 주소', () => {
 })
 
 describe('AC-9608.2·AC-8601.1 화면이 부르는 계산은 파일 만들기를 불러오지 않는다', () => {
-  it('AC-8601.1: revisit.ts는 xlsx·fflate·excel.ts·revisitExcel.ts를 import하지 않는다(파일 바이트는 Worker가 누를 때만 만든다)', () => {
-    const source = readFileSync(new URL('./revisit.ts', import.meta.url), 'utf8')
+  it.each(['./revisit.ts', './revisitGcal.ts'])('AC-8601.1·AC-9005.8: %s는 xlsx·fflate·excel.ts·revisitExcel.ts를 import하지 않는다(파일 바이트는 Worker가 누를 때만 만든다)', (file) => {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8')
     expect(source).not.toMatch(/from ['"]xlsx['"]/)
     expect(source).not.toMatch(/from ['"]fflate['"]/)
     expect(source).not.toMatch(/['"]\.\/excel['"]/)
     expect(source).not.toMatch(/['"]\.\/revisitExcel['"]/)
     expect(source).not.toMatch(/revisitExcel['"]/)
     expect(source).not.toMatch(/import\(/)
+  })
+})
+
+describe('AC-9006.1 세 칸 모든 줄의 주민등록번호 = 930710-1(처음 채운 값)', () => {
+  const d: RevisitDefaults = { ...D, time: '09:40', staff: '김원장' }
+
+  it('AC-9006.1: 값은 리비짓 양식 예시 930710-1 하나', () => {
+    expect(REVISIT_RRN).toBe('930710-1')
+  })
+
+  it('AC-9006.1: F/U 줄 · 정기 주사 줄 · 날짜 미정 줄 · [줄 더하기] 줄 · 구글 예약 줄 모두 930710-1이고 initial도 같은 값(파란 칸 아님)', () => {
+    const source = { key: 'f|1|1|2026-12-02', name: '가', phone: '010-0000-0001', chart: '1', date: DAY, visitKind: 'F/U' as const, label: '', note: '' }
+    const u = { key: 'f|11|920|', name: '오지환', phone: '010-0000-1201', chart: '920', lastVisit: '2026-12-01', note: '' }
+    const g: RevisitGcalRow = { key: 'g|20261202|1042', name: '김하늘', chart: '1042', phone: '01000001101', time: '10:00', items: '도수', note: '10:00 도수 50분', fu: false, revisit: false }
+    const rows = [
+      revisitRow(source, d, 'followup'),
+      revisitRow({ ...source, key: 'r|c|1|2026-12-02', visitKind: null, label: '연골주사' }, d, 'recall'),
+      undecidedRevisitRow(u, d),
+      blankRevisitRow('n1', d),
+      gcalRevisitRow(g, d),
+    ]
+    for (const row of rows) {
+      expect(row.cells.주민등록번호, row.id).toBe('930710-1')
+      expect(row.initial.주민등록번호, row.id).toBe(row.cells.주민등록번호)
+    }
+  })
+})
+
+describe('AC-9005.3 구글 예약 줄 → 7칸', () => {
+  const g = (over: Partial<RevisitGcalRow> = {}): RevisitGcalRow => ({
+    key: 'g|20261202|1042',
+    name: '김하늘',
+    chart: '1042',
+    phone: '010-0000-1101',
+    time: '10:00',
+    items: '도수, 충격파',
+    note: '10:00 도수 50분 (김) · 10:30 충격파 20분 (박)',
+    fu: false,
+    revisit: false,
+    ...over,
+  })
+  const d: RevisitDefaults = { ...D, itemInjection: '연골주사', itemFollowup: '재진', itemRecall: '정기', time: '14:30', staff: '김원장' }
+
+  it('AC-9005.3: 환자명·전화(줄표·빈칸 뺌)·930710-1·차트번호·가장 이른 시간·진료항목·담당자(처음 넣는 값 예약시간·진료항목은 쓰지 않음)', () => {
+    const row = gcalRevisitRow(g(), d)
+    expect(row).toEqual({
+      id: 'g|20261202|1042',
+      key: 'g|20261202|1042',
+      cells: { 환자명: '김하늘', 전화번호: '01000001101', 주민등록번호: '930710-1', 차트번호: '1042', 예약시간: '10:00', 진료항목: '도수, 충격파', 담당자: '김원장' },
+      initial: row.cells,
+      note: '10:00 도수 50분 (김) · 10:30 충격파 20분 (박)',
+      fu: false,
+      missed: false,
+    })
+    expect(row.initial).not.toBe(row.cells)
+    expect(Object.keys(row.cells)).toEqual([...REVISIT_COLUMNS])
+    expect(revisitCells(row)).toEqual(['김하늘', '01000001101', '930710-1', '1042', '10:00', '도수, 충격파', '김원장'])
+  })
+
+  it('AC-9005.3: 진료항목이 빈 글이어도 처음 넣는 값으로 채우지 않는다 · 차트번호 없으면 빈칸', () => {
+    const row = gcalRevisitRow(g({ key: 'g|20261202|#a1', chart: '', items: '' }), d)
+    expect(row.cells.진료항목).toBe('')
+    expect(row.cells.차트번호).toBe('')
+    expect(row.cells.예약시간).toBe('10:00')
+  })
+
+  it('AC-9005.4·AC-9005.5: fu는 그대로, 번호를 못 찾은 줄(전화 빈 글)은 missed', () => {
+    expect(gcalRevisitRow(g({ fu: true }), d).fu).toBe(true)
+    const missed = gcalRevisitRow(g({ phone: '' }), d)
+    expect(missed.missed).toBe(true)
+    expect(missed.cells.전화번호).toBe('')
+    expect(revisitProblems(missed.cells)).toEqual(['전화번호'])
+    expect(gcalRevisitRow(g({ phone: '02-123-4567' }), d).missed).toBe(false)
+  })
+
+  it('AC-9005.3: F/U·정기 주사 줄에는 fu·missed가 없다(거짓)', () => {
+    const source = { key: 'f|1|1|2026-12-02', name: '가', phone: '', chart: '1', date: DAY, visitKind: 'F/U' as const, label: '', note: '' }
+    const row = revisitRow(source, d, 'followup')
+    expect(row.fu ?? false).toBe(false)
+    expect(row.missed ?? false).toBe(false)
   })
 })

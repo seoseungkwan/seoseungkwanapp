@@ -201,12 +201,47 @@ export type RevisitSource = { key: string; name: string; phone: string; chart: s
 export type RevisitUndecided = { key: string; name: string; phone: string; chart: string; lastVisit: string; note: string }
 // hidden = '아직 안 넣은 분만'으로 뺀 사람 수(넣을 날짜 그날 줄 + 날짜 미정 줄, AC-8602.2)
 export type RevisitPick = { rows: RevisitSource[]; undecided: RevisitUndecided[]; hidden: number }
-// key는 명단에서 온 줄의 줄 열쇠(더한 줄은 null), initial은 처음 채운 값(파란 칸 판단), note는 파일에 안 들어가는 글
-export type RevisitRow = { id: string; key: string | null; cells: Record<RevisitColumn, string>; initial: Record<RevisitColumn, string>; note: string }
+// key는 명단에서 온 줄의 줄 열쇠(더한 줄은 null), initial은 처음 채운 값(파란 칸 판단), note는 파일에 안 들어가는 글.
+// fu·missed는 구글 예약 줄만(spec revisit-gcal design.md 3-3): fu = 같은 날 F/U 명단에도 있음, missed = Worker가 번호를 못 찾음. F/U·정기 주사 줄은 없음(거짓)
+export type RevisitRow = {
+  id: string
+  key: string | null
+  cells: Record<RevisitColumn, string>
+  initial: Record<RevisitColumn, string>
+  note: string
+  fu?: boolean
+  missed?: boolean
+}
+
+// ── 구글 예약 명단(spec revisit-gcal design.md 3-2, lib/patients/revisitGcal.ts) ─────────────
+// 예약 탭 하루 예약에서 필요한 8칸만(메모·구글 제목·시행자 이름·도착·구글 칸 없음). start는 그날 0시부터 분, len은 분
+export type RevisitGcalAppt = {
+  id: string
+  start: number
+  len: number
+  name: string
+  chart: string | null
+  kindName: string
+  staffMark: string | null
+  cancelled: boolean
+}
+// 한 분 한 줄. key는 g|{YYYYMMDD}|{차트번호} 또는 g|{YYYYMMDD}|#{가장 이른 예약 id}
+export type RevisitGcalRow = {
+  key: string
+  name: string
+  chart: string // 없으면 ''
+  phone: string // 찾은 번호 글(없으면 '')
+  time: string // HH:MM
+  items: string // '도수, 충격파'
+  note: string // '10:00 도수 50분 (김) · 10:30 충격파 20분 (박)'
+  fu: boolean
+  revisit: boolean
+}
+export type RevisitGcalView = { day: string; rows: RevisitGcalRow[]; cancelled: number; marksLoaded: boolean }
 
 // ── 엑셀 파일(Worker가 만든다, spec patients-excel design.md 3-2) ─────────────────────
 
-export type ExcelTool = 'followup' | 'recall' | 'reservations' | 'lapsed' | 'revisit-followup' | 'revisit-recall'
+export type ExcelTool = 'followup' | 'recall' | 'reservations' | 'lapsed' | 'revisit-followup' | 'revisit-recall' | 'revisit-gcal'
 export type ExcelMessage =
   | { type: 'excel'; ask: number; tool: ExcelTool; ok: true; bytes: ArrayBuffer; fileName: string; count: number }
   | { type: 'excel'; ask: number; tool: ExcelTool; ok: false; code: string }
@@ -276,9 +311,11 @@ export type PatientsScreenMessage =
   | { type: 'excel'; ask: number; tool: 'reservations'; filters: ReservationFilters }
   | { type: 'excel'; ask: number; tool: 'lapsed'; filters: LapsedListFilters }
   // [리비짓 양식으로 받기](spec revisit-day AC-8603.7): 넣을 날짜 day(YYYY-MM-DD) 하루, 줄마다 7칸 글(REVISIT_COLUMNS 차례)
-  | { type: 'revisit-excel'; ask: number; tool: 'followup' | 'recall'; day: string; rows: string[][] }
+  | { type: 'revisit-excel'; ask: number; tool: 'followup' | 'recall' | 'gcal'; day: string; rows: string[][] }
   // '리비짓에 넣음' 표시(AC-9606.3·9606.6): v|줄 열쇠만. 답은 열쇠마다 marked
   | { type: 'revisit-mark'; keys: string[]; on: boolean; today: string }
+  // 구글 예약 명단(spec revisit-gcal AC-9007.1): 넣을 날짜 day 하루의 예약 줄. 답은 같은 ask의 gcal-view
+  | { type: 'gcal-list'; ask: number; day: string; appts: RevisitGcalAppt[] }
 
 export type FilteredFollowup = {
   type: 'filtered'
@@ -317,6 +354,9 @@ export type PatientsWorkerMessage =
   | ListViewMessage
   | { type: 'marked'; key: string; ok: boolean; code?: string; counts: ContactCount | null }
   | ExcelMessage
+  // 구글 예약 명단 줄(spec revisit-gcal AC-9007.1·9007.5). views·list-view를 보낼 때 마지막 gcal-list로 다시 온다
+  | { type: 'gcal-view'; ask: number; ok: true; view: RevisitGcalView }
+  | { type: 'gcal-view'; ask: number; ok: false; code: string }
 
 // 리비짓 칸(RevisitPanel)이 쓰는 좁은 형: usePatientsWorker의 ToolRequest를 기다리지 않게 둔다
 export type RevisitRequest = Extract<PatientsScreenMessage, { type: 'revisit-excel' | 'revisit-mark' }>

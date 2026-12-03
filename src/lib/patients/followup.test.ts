@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   aragan,
   baseDate,
+  chartKeys,
   dateKey,
   extractSite,
   extractTx,
@@ -452,6 +453,13 @@ describe('AC-602.4 전화', () => {
     expect(phoneOf(phones.map, '900005')).toBe('010-0000-0005')
     expect(phoneOf({ '900006': '010-0000-0006' }, '0900006')).toBe('010-0000-0006')
     expect(phoneOf(phones.map, '900009')).toBe('')
+  })
+
+  it('AC-9004.1 chartKeys: 차트번호 그대로 → 앞자리 0을 뗀 값(다르고 비지 않을 때만)', () => {
+    expect(chartKeys('0900005')).toEqual(['0900005', '900005'])
+    expect(chartKeys('00076')).toEqual(['00076', '76'])
+    expect(chartKeys('900005')).toEqual(['900005'])
+    expect(chartKeys('000')).toEqual(['000'])
   })
 
   // 원본도 같다(원본을 돌려 확인). 숫자 셋 이상이 남아 가짜 자료 모양 시험을 못 지나므로 골든 대신 여기 둔다

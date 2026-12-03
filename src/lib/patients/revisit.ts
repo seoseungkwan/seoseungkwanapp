@@ -2,7 +2,7 @@ import { addDays, isYmd, weekdayOf } from '@/lib/analytics/dates'
 import { isClosedOn } from '@/lib/calendar/clinic'
 import { privacyProblem } from '@/lib/worklog/notes'
 import type { DayHours } from '@/types/clinicProfile'
-import type { FollowupView, RecallView, RevisitPick, RevisitRow, RevisitSource, RevisitUndecided } from '@/types/patients'
+import type { FollowupView, RecallView, RevisitGcalRow, RevisitPick, RevisitRow, RevisitSource, RevisitUndecided } from '@/types/patients'
 
 // 리비짓 캘린더용 줄 계산(spec revisit-day REQ-8602·8603·8604, 바탕 patients-excel) [환자 자료 구역]. 순수 함수다.
 // 도구가 이미 가진 보기 모양(F/U·정기 주사, 차트번호 포함)에서 넣을 날짜 하루의 줄을 골라 처음 넣는 값으로
@@ -12,7 +12,10 @@ import type { FollowupView, RecallView, RevisitPick, RevisitRow, RevisitSource, 
 /** 리비짓 '엑셀 업로드(날짜 지정)' 양식 1번째 줄 칸 차례 그대로(AC-8601.1). 날짜 칸이 없어 파일 하나 = 하루치다 */
 export const REVISIT_COLUMNS = ['환자명', '전화번호', '주민등록번호', '차트번호', '예약시간', '진료항목', '담당자'] as const
 export type RevisitColumn = (typeof REVISIT_COLUMNS)[number]
-export type RevisitTool = 'followup' | 'recall'
+export type RevisitTool = 'followup' | 'recall' | 'gcal'
+
+/** 주민등록번호 칸: 리비짓 양식 예시 값(실제 번호가 아님). 웹앱은 비트 주민번호를 읽지 않는다(spec revisit-gcal AC-9006.1) */
+export const REVISIT_RRN = '930710-1'
 
 // ── 처음 넣는 값(AC-8604.1~8604.3) ─────────────────────────
 
@@ -159,10 +162,11 @@ export function isMobile(phone: string): boolean {
   return /^01[016789]\d{7,8}$/.test(phoneDigits(phone))
 }
 
+// 모든 줄(명단 · 날짜 미정 · 줄 더하기 · 구글 예약)의 주민등록번호는 REVISIT_RRN. 처음 채운 값이라 파란 칸이 아니다(AC-9006.1)
 const cellsOf = (d: RevisitDefaults, over: Partial<Record<RevisitColumn, string>>): Record<RevisitColumn, string> => ({
   환자명: '',
   전화번호: '',
-  주민등록번호: '',
+  주민등록번호: REVISIT_RRN,
   차트번호: '',
   예약시간: d.time,
   진료항목: '',
@@ -172,7 +176,7 @@ const cellsOf = (d: RevisitDefaults, over: Partial<Record<RevisitColumn, string>
 
 const rowOf = (id: string, key: string | null, cells: Record<RevisitColumn, string>, note: string): RevisitRow => ({ id, key, cells, initial: { ...cells }, note })
 
-/** 명단 줄 하나를 7칸으로(AC-8603.2). 주민등록번호는 웹앱이 읽지 않아 늘 빈칸. source.date는 고르기에만 쓰고 칸에 넣지 않는다 */
+/** 명단 줄 하나를 7칸으로(AC-8603.2). 주민등록번호는 웹앱이 읽지 않아 늘 REVISIT_RRN(AC-9006.1). source.date는 고르기에만 쓰고 칸에 넣지 않는다 */
 export function revisitRow(source: RevisitSource, d: RevisitDefaults, tool: RevisitTool): RevisitRow {
   const item = tool === 'recall' ? d.itemRecall || source.label : source.visitKind === '주사' ? d.itemInjection : d.itemFollowup
   const cells = cellsOf(d, { 환자명: source.name, 전화번호: phoneDigits(source.phone), 차트번호: source.chart, 진료항목: item })
@@ -188,6 +192,15 @@ export function blankRevisitRow(id: string, d: RevisitDefaults): RevisitRow {
 export function undecidedRevisitRow(u: RevisitUndecided, d: RevisitDefaults): RevisitRow {
   const cells = cellsOf(d, { 환자명: u.name, 전화번호: phoneDigits(u.phone), 차트번호: u.chart, 진료항목: d.itemFollowup })
   return rowOf(u.key, u.key, cells, u.note)
+}
+
+/**
+ * 구글 예약 줄 하나를 7칸으로(spec revisit-gcal AC-9005.3): 예약시간 = 가장 이른 시간, 진료항목 = 예약 종류 이름,
+ * 담당자만 처음 넣는 값(처음 넣는 값의 예약시간·진료항목은 쓰지 않는다). fu = 같은 날 F/U에도 있음, missed = Worker가 번호를 못 찾음
+ */
+export function gcalRevisitRow(row: RevisitGcalRow, d: RevisitDefaults): RevisitRow {
+  const cells = cellsOf(d, { 환자명: row.name, 전화번호: phoneDigits(row.phone), 차트번호: row.chart, 예약시간: row.time, 진료항목: row.items })
+  return { ...rowOf(row.key, row.key, cells, row.note), fu: row.fu, missed: phoneDigits(row.phone) === '' }
 }
 
 /** 파일에 쓰는 7칸 글(REVISIT_COLUMNS 차례). 원장님이 쓴 말·근거 문구는 넣지 않는다(AC-8603.1) */
@@ -209,18 +222,27 @@ export function isOffDay(day: string, closed: ClosedInfo): boolean {
   return closed !== null && isClosedOn({ days: closed.hours, closedDates: closed.closedDates }, day)
 }
 
-/** 받기를 막는 칸(칸 차례, AC-8603.4): 환자명 빈칸 · 예약시간이 빈칸·HH:MM이 아님. 앞뒤 빈칸은 빼고 본다 */
+/**
+ * 받기를 막는 칸(칸 차례, AC-8603.4·AC-9006.3): 환자명 빈칸 · 전화번호가 빈칸이거나 줄표·빈칸뿐 · 예약시간이 빈칸·HH:MM이 아님.
+ * 앞뒤 빈칸은 빼고 본다. 휴대폰이 아닌 번호는 막지 않는다(알림만)
+ */
 export function revisitProblems(cells: Record<RevisitColumn, string>): RevisitColumn[] {
   const problems: RevisitColumn[] = []
   if (cells.환자명.trim() === '') problems.push('환자명')
+  if (phoneDigits(cells.전화번호) === '') problems.push('전화번호')
   if (!isRevisitTime(cells.예약시간.trim())) problems.push('예약시간')
   return problems
 }
 
 // ── 파일 이름(AC-8601.5) ───────────────────────────────────
 
-/** 리비짓_FU_{넣을 날짜}.xlsx · 리비짓_정기주사_{넣을 날짜}.xlsx. 날짜(YYYY-MM-DD)가 아니면 날짜를 넣지 않는다(환자 값이 이름에 들어가지 않게) */
+const EXCEL_NAME: Record<RevisitTool, string> = { followup: 'FU', recall: '정기주사', gcal: '예약' }
+
+/**
+ * 리비짓_FU_{넣을 날짜}.xlsx · 리비짓_정기주사_{넣을 날짜}.xlsx · 리비짓_예약_{넣을 날짜}.xlsx(AC-9005.8).
+ * 날짜(YYYY-MM-DD)가 아니면 날짜를 넣지 않는다(환자 값이 이름에 들어가지 않게)
+ */
 export function revisitExcelName(tool: RevisitTool, day: string): string {
-  const prefix = `리비짓_${tool === 'followup' ? 'FU' : '정기주사'}`
+  const prefix = `리비짓_${EXCEL_NAME[tool]}`
   return `${isYmd(day) ? `${prefix}_${day}` : prefix}.xlsx`
 }

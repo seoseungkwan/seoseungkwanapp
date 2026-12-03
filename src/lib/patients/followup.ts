@@ -300,8 +300,8 @@ export function visitKind(v: { next: FuNext }): VisitKind {
 
 // 차트번호 표기 통일: 엑셀이 123을 "123.0"으로 주는 경우. 앞자리 0은 그대로 둔다
 const normChart = (raw: unknown) => String(raw ?? '').trim().replace(/\.0+$/, '')
-// 앞자리 0을 뗀 차트번호도 같은 사람으로 찾는다
-function chartKeys(chart: string): string[] {
+// 앞자리 0을 뗀 차트번호도 같은 사람으로 찾는다(구글 예약 명단 전화번호·F/U 겹침도 이 규칙, spec revisit-gcal AC-9004.1·9004.3)
+export function chartKeys(chart: string): string[] {
   const keys = [chart]
   const stripped = chart.replace(/^0+/, '')
   if (stripped && stripped !== chart) keys.push(stripped)
