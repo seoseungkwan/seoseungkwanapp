@@ -9,6 +9,7 @@ import { listCalendarCounts, loadCalendarSettings } from '@/lib/storage/calendar
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
+import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
@@ -23,7 +24,7 @@ import { DEFAULT_CAL_SETTINGS, type CalCountRow } from '@/types/calendar'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload, MonthSections } from '@/types/payload'
-import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
+import type { InjCell, InjWeekAskFn, InjWeekCardInput, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type { RevenueDayRow, RevenueDaysResult, SavedRevenueDay } from '@/types/revenue'
 import type { RxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, PatientMix, RxSplitView, StatsLoaded, StatsLoadRequest, StatsSectionsRequest, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
@@ -34,6 +35,7 @@ import { runUisarang } from '@/workers/runUisarang'
 import { createStatsWorker } from '@/workers/statsClient'
 import { planLoad, revenueProgressText } from './loadPlan'
 import { InjWeekSection } from './report/InjWeekSection'
+import { collectInjPages } from './report/injWeekSaved'
 import { StatsScreen } from './StatsScreen'
 import { CALENDAR_DESC } from './sections/CalendarSection'
 import { StatsSections } from './sections/StatsSections'
@@ -151,6 +153,18 @@ vi.mock('@/workers/runUisarang', async (importOriginal) => ({ ...(await importOr
 vi.mock('./report/InjWeekSection', async (importOriginal) => {
   const real = await importOriginal<typeof import('./report/InjWeekSection')>()
   return { ...real, InjWeekSection: vi.fn(real.InjWeekSection) }
+})
+// 주사치료 현황 저장본(inj-save TASK-4): 저장·읽기 저장소는 가짜다(기본은 저장 성공 · 저장본 없음, beforeEach).
+// 모으기(collectInjPages)는 기본으로 묻지 않고 바로 빈 목록이라 지금 시험의 Worker 메시지는 그대로다. 모으기 시험만 진짜를 돌린다
+vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
+vi.mock('./report/injWeekSaved', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./report/injWeekSaved')>()
+  return { ...real, collectInjPages: vi.fn(real.collectInjPages) }
+})
+// 통계 화면이 [보고] 탭 카드에 넘긴 입력(injWeek)을 보려고 진짜 StatsSections를 그대로 감싼다(하는 일은 바뀌지 않는다)
+vi.mock('./sections/StatsSections', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./sections/StatsSections')>()
+  return { ...real, StatsSections: vi.fn(real.StatsSections) }
 })
 
 const TODAY = '2026-11-13' // 금요일
@@ -630,6 +644,13 @@ beforeEach(() => {
   revenueStore.saveRange.mockImplementation(async (_range: DateRange, result: RevenueDaysResult) => {
     for (const row of result.days) revenueDb.set(row.date, { ...row, dayCodes: result.dayCodes !== undefined })
   })
+  vi.mocked(saveInjWeeks).mockReset()
+  vi.mocked(saveInjWeeks).mockResolvedValue({ saved: 0 })
+  vi.mocked(readInjWeeks).mockReset()
+  vi.mocked(readInjWeeks).mockResolvedValue([])
+  vi.mocked(collectInjPages).mockReset()
+  vi.mocked(collectInjPages).mockResolvedValue([])
+  vi.mocked(StatsSections).mockClear()
   fakeWorker()
 })
 
@@ -5381,6 +5402,403 @@ describe('inj-week TASK-5: 보고 카드 주차별 주사치료 현황 잇기', 
       await act(async () => undefined)
       expect(screen.queryByRole('heading', { name: INJ })).toBeNull()
       expect(InjWeekSection).not.toHaveBeenCalled()
+    })
+  })
+})
+
+// ── 주사치료 현황 저장본(inj-save TASK-4, design.md §3): 불러올 때 저절로 저장 · 비트 없는 탭의 저장본 읽기. 숫자·이름은 지어낸 것이다 ──
+describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 읽기', () => {
+  const realCollect = async (...args: Parameters<typeof collectInjPages>) =>
+    (await vi.importActual<typeof import('./report/injWeekSaved')>('./report/injWeekSaved')).collectInjPages(...args)
+  const cell = (n: number): InjCell => ({ days: n, fresh: 10 * n, freshInj: 5 * n, again: 40 * n, againInj: 20 * n, amount: 900_000 * n })
+  // 2026년 10월(1일 목요일) 주차 다섯. 다른 달 장은 이 모양에 달·날짜 칸만 바꾼 것이다(저장소가 가짜라 장 안 모양은 보지 않는다)
+  const WEEKS = [
+    ['2026-10-01', '2026-10-03'],
+    ['2026-10-04', '2026-10-10'],
+    ['2026-10-11', '2026-10-17'],
+    ['2026-10-18', '2026-10-24'],
+    ['2026-10-25', '2026-10-31'],
+  ].map(([from, to]) => ({ from: from!, to: to!, loaded: true }))
+  const OCT_MONTH: InjWeekMonth = {
+    month: '2026-10',
+    from: '2026-10-01',
+    to: '2026-10-31',
+    last: '2026-10-31',
+    weeks: WEEKS,
+    doctors: [{ name: '가짜원장', weeks: WEEKS.map(() => cell(1)), total: cell(5) }],
+    total: cell(5),
+  }
+  const pageOf = (month: string, to: string, last = to): InjWeekPage => ({
+    month: { ...OCT_MONTH, month, from: `${month}-01`, to, last },
+    previous: null,
+    fates: [],
+    fees: null,
+  })
+  const SEP = pageOf('2026-09', '2026-09-30')
+  const OCT = pageOf('2026-10', '2026-10-31')
+  const NOV = pageOf('2026-11', '2026-11-12', '2026-11-30') // 덜 불러온 이번 달(그 달 안 불러온 끝 날 11월 12일)
+  const PAGES: Record<string, InjWeekPage> = { '2026-09': SEP, '2026-10': OCT, '2026-11': NOV }
+  const RANGE = { from: '2026-09-01', to: '2026-11-12' }
+  // 달 목록 없이 물으면 기본 달(10월) 장 하나, 한 달을 물으면 그 달 장
+  const answerAll = (months: readonly string[]): InjWeekView => ({
+    kind: 'ready',
+    range: RANGE,
+    available: ['2026-09', '2026-10', '2026-11'],
+    pages: (months.length === 0 ? ['2026-10'] : months).map((month) => PAGES[month]!),
+  })
+  // 기본 주사 묶음: 이름에 '주사'가 든 첫 묶음(처방이 든 묶음 가운데). SAVED_GROUP(가짜 묶음)보다 뒤에 있어도 이것이다
+  const INJ_GROUP: RxGroup = { id: 'g1', name: '가짜 주사 묶음', codes: ['J100'], sortOrder: 1 }
+  const KEY = groupKey(INJ_GROUP.codes) // 빼는 처방·조건이 없는 묶음이라 groupKey(codes, 묶음)과 같다
+  const SAVED_ROW: InjWeekSaved = { month: '2026-10', group: INJ_GROUP.name, savedAt: '2026-11-12T09:30:00+00:00', page: OCT }
+  const BIT_VIEW = {
+    state: 'ready' as const,
+    profile: defaultProfile(),
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  const UIS_VIEW = { ...BIT_VIEW, profile: { ...defaultProfile(), emr: 'uisarang' as const } }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes
+      reject = no
+    })
+    return { promise, resolve, reject }
+  }
+
+  // fakeWorker에 주차별 주사치료 현황 답을 더한다. hold()가 참인 동안 온 묻기는 답을 쥐고 있다가 release()로 차례대로 준다
+  function savingWorker(answer: (months: readonly string[]) => InjWeekView | { kind: 'failed' }) {
+    const fake = fakeWorker()
+    const base = fake.worker.postMessage.getMockImplementation()!
+    const held: (() => void)[] = []
+    let holding = false
+    fake.worker.postMessage.mockImplementation((message: StatsWorkerRequest) => {
+      base(message)
+      if (message.type !== 'inj-week') return
+      const view = answer(message.months)
+      const data: StatsWorkerMessage =
+        view.kind === 'failed'
+          ? { type: 'failed', streamId: message.streamId, code: 'E-ANALYZE-FAILED' }
+          : { type: 'inj-week-result', streamId: message.streamId, view }
+      const send = () => fake.worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>)
+      if (holding) held.push(send)
+      else queueMicrotask(send)
+    })
+    return {
+      ...fake,
+      hold: () => {
+        holding = true
+      },
+      release: () =>
+        act(async () => {
+          holding = false
+          for (const send of held.splice(0)) send()
+        }),
+    }
+  }
+  const injSent = (sent: StatsWorkerRequest[]) => sent.filter((message): message is StatsInjWeekRequest => message.type === 'inj-week')
+  // 모으기마다 실제로 물은 것(진짜 모으기를 돌리되 묻기를 감싸 적는다). 보고 카드(InjWeekSection)도 같은 Worker에 묻기 때문에 Worker 메시지로는 나눌 수 없다
+  function realCollectLogged() {
+    const asked: { months: readonly string[]; group: string }[][] = []
+    vi.mocked(collectInjPages).mockImplementation((ask: InjWeekAskFn, group, pick, alive) => {
+      const mine: { months: readonly string[]; group: string }[] = []
+      asked.push(mine)
+      return realCollect(
+        (request) => {
+          mine.push(request)
+          return ask(request)
+        },
+        group,
+        pick,
+        alive,
+      )
+    })
+    return asked
+  }
+  const lastCard = (): InjWeekCardInput | undefined => vi.mocked(StatsSections).mock.calls.at(-1)![0].injWeek as InjWeekCardInput | undefined
+  // 오류 카드(숨은 탭 패널 안도 센다)
+  const alerts = () => [...document.querySelectorAll('[role="alert"]')]
+
+  async function loaded(worker: () => ReturnType<typeof fakeWorker> = () => fakeWorker()) {
+    const port = fakeChrome()
+    const fake = worker()
+    draw()
+    sayHello(port)
+    await sectionsShown()
+    pressLoad(port)
+    await loadIsFree()
+    return { port, fake }
+  }
+
+  beforeEach(() => {
+    vi.mocked(listStatsRxGroups).mockResolvedValue([SAVED_GROUP, INJ_GROUP])
+  })
+
+  afterEach(() => {
+    clinicOverride.view = null
+  })
+
+  describe('불러올 때 저절로 저장 (AC-8203.1 ~ AC-8203.3)', () => {
+    it('AC-8203.1: keepAt 조각을 저장하면 기본 주사 묶음으로 Worker에 달 목록 없이 한 번, 그다음 가장 새 달부터 한 달씩 물어 모은 장을 saveRowsOf 모양으로 저장한다(덜 불러온 이번 달도)', async () => {
+      const asked = realCollectLogged()
+      const { fake } = await loaded(() => savingWorker(answerAll))
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([KEY, { newest: 13 }])
+      expect(asked).toEqual([
+        [
+          { months: [], group: KEY },
+          { months: ['2026-11'], group: KEY },
+          { months: ['2026-10'], group: KEY },
+          { months: ['2026-09'], group: KEY },
+        ],
+      ])
+      // 묻기는 이 화면의 Worker(useStatsWorker.injWeek)로 간다
+      for (const request of asked[0]!) expect(injSent(fake.sent)).toContainEqual({ type: 'inj-week', streamId: expect.any(String), months: [...request.months], group: KEY })
+      expect(vi.mocked(saveInjWeeks).mock.calls[0]).toEqual([
+        [
+          { month: '2026-11', grp: KEY, loaded_to: '2026-11-12', page: { v: 1, group: INJ_GROUP.name, ...NOV } },
+          { month: '2026-10', grp: KEY, loaded_to: '2026-10-31', page: { v: 1, group: INJ_GROUP.name, ...OCT } },
+          { month: '2026-09', grp: KEY, loaded_to: '2026-09-30', page: { v: 1, group: INJ_GROUP.name, ...SEP } },
+        ],
+      ])
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-8203.1: 모으기를 기다리지 않는다 — 장을 다 모으지 못해도 불러오기 일이 끝나고(단추가 풀림) 매출 읽기도 그대로 한다', async () => {
+      vi.mocked(collectInjPages).mockReturnValue(new Promise(() => undefined))
+      const { port } = await loaded()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(port.sent.some((message) => message.cmd === 'revenue.days')).toBe(true))
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-8203.1: 나눠 읽기면 keepAt 조각을 저장한 뒤 한 번만 모은다(다른 조각은 모으지 않는다)', async () => {
+      const port = fakeChrome()
+      fakeWorker()
+      draw()
+      sayHello(port)
+      await sectionsShown()
+      const plan = planLoad(TODAY, R30, 'all')
+      expect(plan.parts.length).toBeGreaterThan(1)
+      pressSpan('전체 기간')
+      for (let k = 1; k <= plan.parts.length; k++) {
+        await waitFor(() => expect(port.sent.filter((message) => message.cmd === 'stats.rows')).toHaveLength(k))
+        finishStream(port)
+      }
+      await loadIsFree()
+      await flush()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-8203.2: 처방이 든 묶음이 없으면(기본 주사 묶음 없음) 모으지 않고 저장하지 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([])
+      const { fake } = await loaded(() => savingWorker(answerAll))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(injSent(fake.sent)).toEqual([])
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it.each(['none', 'old-helper', 'no-group'] as const)('AC-8203.2: Worker 답이 %s이면 저장하지 않고 화면도 그대로다', async (kind) => {
+      const asked = realCollectLogged()
+      await loaded(() => savingWorker(() => ({ kind })))
+      await waitFor(() => expect(asked).toHaveLength(1))
+      await waitFor(() => expect(asked[0]).toEqual([{ months: [], group: KEY }]))
+      await flush()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-8203.2: keepAt 조각이 확인 필요(incomplete)면 모으지 않는다', async () => {
+      await loaded(() => fakeWorker(INCOMPLETE))
+      await screen.findByText('일부 기록을 확인하지 못해 저장하지 않았어요')
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it('AC-8203.2: keepAt 조각 저장이 실패하면 모으지 않는다', async () => {
+      vi.mocked(saveStats).mockRejectedValueOnce(new Error('가짜 실패'))
+      await loaded()
+      await screen.findByRole('button', { name: '다시 저장' })
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it('AC-8203.2: 저장(saveInjWeeks)이 실패해도 조용히 버리고 오류 카드·안내가 없다', async () => {
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      vi.mocked(saveInjWeeks).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-SAVE-FAILED' }))
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(alerts()).toEqual([])
+      expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull()
+      expect(pageText()).not.toContain('E-STATS-SAVE-FAILED')
+    })
+
+    // 보고 카드도 같은 Worker에 묻기 때문에 Worker 실패는 카드 자기 오류 카드(inj-week 그대로)가 된다. 여기서는 모으기의 묻기만 실패시킨다
+    it('AC-8203.2: 모으기의 Worker 묻기가 실패해도(모으기가 거절) 조용히 버리고 저장하지 않으며 오류 카드가 없다', async () => {
+      vi.mocked(collectInjPages).mockImplementation((_ask, group, pick, alive) =>
+        realCollect(async () => Promise.reject(Object.assign(new Error('가짜 실패'), { code: 'E-ANALYZE-FAILED' })), group, pick, alive),
+      )
+      await loaded()
+      await waitFor(() => expect(collectInjPages).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+      expect(pageText()).not.toContain('E-ANALYZE-FAILED')
+    })
+
+    it('AC-8203.3: 새 불러오기의 keepAt 조각을 Worker에 보내기 전에 앞 모으기의 alive가 거짓이 되고, 앞 모으기가 늦게 준 장은 저장하지 않는다', async () => {
+      const first = deferred<InjWeekPage[]>()
+      vi.mocked(collectInjPages).mockReturnValueOnce(first.promise)
+      const { port, fake } = await loaded()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      const alive = vi.mocked(collectInjPages).mock.calls[0]![3]!
+      expect(alive()).toBe(true)
+      // 다음 불러오기의 load 메시지가 Worker에 갈 때 앞 모으기의 alive를 본다
+      const atLoad: boolean[] = []
+      const base = fake.worker.postMessage.getMockImplementation()!
+      fake.worker.postMessage.mockImplementation((message: StatsWorkerRequest) => {
+        if (message.type === 'load') atLoad.push(alive())
+        base(message)
+      })
+      pressLoad(port)
+      await loadIsFree()
+      expect(atLoad).toEqual([false])
+      expect(collectInjPages).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(collectInjPages).mock.calls[1]![3]!()).toBe(true)
+      await act(async () => first.resolve([OCT]))
+      await flush()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it('AC-8203.3: (진짜 모으기) 앞 모으기가 답을 기다리는 동안 다시 불러오면 앞 모으기는 그 답을 쓰지 않고 더 묻지 않으며, 새 모으기만 저장한다', async () => {
+      const asked = realCollectLogged()
+      const port = fakeChrome()
+      const fake = savingWorker(answerAll)
+      draw()
+      sayHello(port)
+      await sectionsShown()
+      fake.hold()
+      pressLoad(port)
+      await loadIsFree()
+      await waitFor(() => expect(asked[0]).toEqual([{ months: [], group: KEY }]))
+      pressLoad(port)
+      await loadIsFree()
+      await waitFor(() => expect(asked).toHaveLength(2))
+      await fake.release()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(asked[0]).toEqual([{ months: [], group: KEY }])
+      expect(asked[1]!.map((request) => request.months)).toEqual([[], ['2026-11'], ['2026-10'], ['2026-09']])
+      expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(saveInjWeeks).mock.calls[0]![0].map((row) => row.month)).toEqual(['2026-11', '2026-10', '2026-09'])
+    })
+  })
+
+  describe('비트 없는 탭의 저장본 읽기 (AC-8205.1)', () => {
+    it('AC-8205.1: 불러오기 전 [보고] 탭을 열면 저장본을 한 번 읽고, 읽는 동안은 카드 입력이 없으며, 다 읽으면 그 병원 저장본 카드 입력이다', async () => {
+      clinicOverride.view = BIT_VIEW
+      const answer = deferred<InjWeekSaved[]>()
+      vi.mocked(readInjWeeks).mockReturnValue(answer.promise)
+      draw()
+      await sectionsShown()
+      await flush()
+      // [보고] 탭이 아니면 읽지 않는다
+      expect(readInjWeeks).not.toHaveBeenCalled()
+      expect(lastCard()).toBeUndefined()
+      showTab('보고')
+      await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
+      expect(lastCard()).toBeUndefined()
+      await act(async () => answer.resolve([SAVED_ROW]))
+      await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+      expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [SAVED_ROW] } } })
+      await flush()
+      expect(readInjWeeks).toHaveBeenCalledTimes(1)
+      expect(readInjWeeks).toHaveBeenCalledWith()
+    })
+
+    it('AC-8205.1: 저장본이 하나도 없어도 저장본 카드 입력이다(빈 rows)', async () => {
+      clinicOverride.view = BIT_VIEW
+      draw()
+      await sectionsShown()
+      showTab('보고')
+      await waitFor(() => expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who: 'clinic', state: { kind: 'ready', rows: [] } } }))
+    })
+
+    it('AC-8205.1: 저장본 읽기에 실패하면 실패 상태(E-STATS-READ-FAILED)를 넘긴다', async () => {
+      clinicOverride.view = BIT_VIEW
+      vi.mocked(readInjWeeks).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+      draw()
+      await sectionsShown()
+      showTab('보고')
+      await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' } }))
+    })
+
+    it('AC-8205.1: 병원 정보를 읽는 중이면 [보고] 탭이어도 읽지 않고, 다 읽으면 그때 한 번 읽는다', async () => {
+      clinicOverride.view = { ...BIT_VIEW, state: 'loading' as const }
+      const view = draw()
+      await sectionsShown()
+      showTab('보고')
+      await flush()
+      expect(readInjWeeks).not.toHaveBeenCalled()
+      expect(lastCard()).toBeUndefined()
+      clinicOverride.view = BIT_VIEW
+      view.rerender(<StatsScreen hospitalName={HOSPITAL} today={TODAY} />)
+      await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(lastCard()?.saved?.who).toBe('clinic'))
+    })
+
+    it('AC-8205.1: 의사랑 의원이면 [보고] 탭이어도 읽지 않는다', async () => {
+      clinicOverride.view = UIS_VIEW
+      vi.mocked(readUisPeriods).mockReset()
+      vi.mocked(readUisPeriods).mockResolvedValue([])
+      vi.mocked(readUisHave).mockReset()
+      vi.mocked(readUisHave).mockResolvedValue({ covered: [], worked: [], income: [], rx: [], age: [] })
+      draw()
+      await sectionsShown()
+      showTab('보고')
+      await flush()
+      expect(readInjWeeks).not.toHaveBeenCalled()
+      expect(lastCard()).toBeUndefined()
+    })
+
+    it('AC-8205.1: 이 탭에서 비트를 불러오면 살아 있는 카드 입력(불러오기 수 · 불러온 날)이고 저장본은 쓰지 않는다', async () => {
+      clinicOverride.view = BIT_VIEW
+      const port = fakeChrome()
+      fakeWorker()
+      draw()
+      sayHello(port)
+      await sectionsShown()
+      showTab('보고')
+      await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+      expect(readInjWeeks).toHaveBeenCalledTimes(1)
+      pressLoad(port)
+      await loadIsFree()
+      await waitFor(() => expect(lastCard()?.loads).toBe(1))
+      const card = lastCard()!
+      expect(card).toEqual({ ask: expect.any(Function), loads: 1, loadedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+      expect('saved' in card).toBe(false)
+      expect(readInjWeeks).toHaveBeenCalledTimes(1)
+    })
+
+    it('AC-8205.1: 병원 정보를 읽지 못했으면(failed) 읽지 않는다 — 지금 시험의 기본(가짜 Supabase)과 같다', async () => {
+      draw()
+      await sectionsShown()
+      showTab('보고')
+      await flush()
+      expect(readInjWeeks).not.toHaveBeenCalled()
+      expect(lastCard()).toBeUndefined()
     })
   })
 })
