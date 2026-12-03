@@ -2,7 +2,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ComponentProps, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
+import { AdminRowsError, readAdminRows, type AdminRowKind } from '@/lib/storage/adminRows'
 import { listAllDay, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { loadClinicProfile } from '@/lib/storage/clinicProfile'
 import { DEFAULT_CAL_SETTINGS, type CalAllDay, type CalCountRow, type CalSettings, type CalSlotRow } from '@/types/calendar'
@@ -20,6 +23,8 @@ vi.mock('@/lib/storage/calendar', () => ({
   loadCalendarSettings: vi.fn(),
 }))
 vi.mock('@/lib/storage/clinicProfile', () => ({ loadClinicProfile: vi.fn() }))
+// 보는 중 읽기(admin_rows·admin_calendar_rows)는 가짜. AdminRowsError는 진짜(missing 표시를 본다)
+vi.mock('@/lib/storage/adminRows', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/adminRows')>()), readAdminRows: vi.fn() }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
 
 const TODAY = '2026-11-17'
@@ -273,5 +278,114 @@ describe('AC-6104.1·AC-6105.1: 다시 예약·빈자리 줄 읽기', () => {
     rerender({ today: '2027-01-01' })
     await waitFor(() => expect(listAllDay).toHaveBeenLastCalledWith(expect.anything(), '2026-11-06', '2026-12-31'))
     expect(listCalendarSlots).toHaveBeenLastCalledWith(expect.anything(), '2026-02-01', '2027-01-01')
+  })
+})
+
+// ── stats-snapshot REQ-4206 AC-4206.5: 보는 중 다시 예약·빈자리 줄 ──
+// admin_calendar_rows('calendar_slots')(이름·차트번호·메모 없음 + DB가 센 charted·rebook)와 admin_rows('calendar_allday')를 readAdminRows로 읽는다.
+// 의원·시행자·값은 모두 지어낸 것이다
+describe('AC-4206.5: 보는 중 다시 예약·빈자리 줄 읽기', () => {
+  const VIEWING: Viewing = { hospitalId: '00000000-0000-4000-8000-0000000000d2', name: '가짜다라정형외과의원' }
+  const props = { viewing: VIEWING } as ComponentProps<typeof ViewingProvider>
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(ViewingProvider, props, children)
+  const viewed = (today = TODAY) => renderHook(({ day }) => useStatsCalendar(day), { wrapper, initialProps: { day: today } })
+  const COUNT_DB = [{ day: '2026-10-02', staff_id: 'ga', staff_name: '가짜○○', kind_id: 'dosu', kind_name: '도수', status: 'auto', auto: null, orig_day: null }]
+  const SLOT_DB = [
+    { day: '2026-10-02', staff_id: 'ga', staff_name: '가짜○○', kind_id: 'dosu', kind_name: '도수', status: 'came', auto: null, start_min: 600, len_min: 30, charted: true, rebook: true },
+    { day: '2026-10-03', staff_id: null, staff_name: null, kind_id: 'dosu', kind_name: '도수', status: 'auto', auto: 'came', start_min: 610, len_min: 20, charted: false, rebook: false },
+    { day: '2026-10-04', staff_id: 'ga', staff_name: '가짜○○', kind_id: 'dosu', kind_name: '도수', status: 'came', auto: null, start_min: 600, len_min: 30, charted: 'yes', rebook: true }, // 틀린 줄
+  ]
+  const ALLDAY_DB = [
+    { id: 'off-1', day: '2026-11-02', type: 'off', memo: null, staff_id: 'ga', staff_name: '가짜○○', part: null },
+    { id: 'memo-1', day: '2026-11-03', type: 'memo', memo: '가짜 종일 메모', staff_id: null, staff_name: null, part: null },
+  ]
+  const VIEWED_SLOTS = {
+    rows: [
+      { day: '2026-10-02', staffId: 'ga', staffName: '가짜○○', kindId: 'dosu', kindName: '도수', status: 'came', auto: null, start: 600, len: 30, chart: null, mark: { charted: true, rebook: true } },
+      { day: '2026-10-03', staffId: null, staffName: null, kindId: 'dosu', kindName: '도수', status: 'auto', auto: 'came', start: 610, len: 20, chart: null, mark: { charted: false, rebook: false } },
+    ],
+    offs: [{ id: 'off-1', day: '2026-11-02', type: 'off', memo: null, staffId: 'ga', staffName: '가짜○○' }],
+  }
+  const DB: Partial<Record<AdminRowKind, readonly Record<string, unknown>[]>> = { calendar_counts: COUNT_DB, calendar_slots: SLOT_DB, calendar_allday: ALLDAY_DB }
+  const answerOf = (kind: AdminRowKind) => (DB[kind] ?? []).map((row) => ({ hospitalId: VIEWING.hospitalId, row: { ...row } }))
+  /** 그 종류만 실패시키는 가짜(나머지는 DB 칸 모양 답) */
+  const failing = (kind: AdminRowKind, error: unknown) =>
+    vi.mocked(readAdminRows).mockImplementation(async (k) => {
+      if (k === kind) throw error
+      return answerOf(k)
+    })
+  const callsOf = () => vi.mocked(readAdminRows).mock.calls.map((call) => call.slice(0, 4)).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+
+  beforeEach(() => {
+    vi.mocked(readAdminRows).mockReset()
+    vi.mocked(readAdminRows).mockImplementation(async (kind) => answerOf(kind))
+  })
+
+  it("AC-4206.5: 같은 12달 calendar_counts·calendar_slots와 빈자리 기간(오늘 앞 56일) calendar_allday를 보는 의원으로 읽고, calendar_appts 읽기(listCalendarCounts·listCalendarSlots·listAllDay)는 부르지 않는다", async () => {
+    const { result } = viewed()
+    expect(result.current.slots).toBe('reading')
+    await waitFor(() => expect(result.current.slots).toEqual(VIEWED_SLOTS))
+    expect(callsOf()).toEqual([
+      ['calendar_allday', [VIEWING.hospitalId], '2026-09-22', '2026-11-16'],
+      ['calendar_counts', [VIEWING.hospitalId], '2025-12-01', TODAY],
+      ['calendar_slots', [VIEWING.hospitalId], '2025-12-01', TODAY],
+    ])
+    expect(listCalendarCounts).not.toHaveBeenCalled()
+    expect(listCalendarSlots).not.toHaveBeenCalled()
+    expect(listAllDay).not.toHaveBeenCalled()
+    expect(result.current.rows).toEqual([row('2026-10-02')])
+    expect(result.current.settings).toEqual(MERGED)
+  })
+
+  it('AC-4206.5: 틀린 줄은 빼고, 차트번호·메모는 slots 어디에도 없다', async () => {
+    const { result } = viewed()
+    await waitFor(() => expect(result.current.slots).not.toBe('reading'))
+    const slots = result.current.slots as { rows: CalSlotRow[]; offs: CalAllDay[] }
+    expect(slots.rows).toHaveLength(2)
+    expect(slots.rows.every((r) => r.chart === null)).toBe(true)
+    expect(slots.offs.every((o) => o.memo === null)).toBe(true)
+    expect(JSON.stringify(slots)).not.toContain('메모')
+  })
+
+  it.each<[string, AdminRowKind]>([
+    ['다시 예약 줄', 'calendar_slots'],
+    ['휴무', 'calendar_allday'],
+  ])('AC-4206.5: %s 함수가 DB에 없으면(missing) slots를 주지 않고(칸 없음) 예약 수 줄·설정은 그대로다', async (_name, kind) => {
+    failing(kind, new AdminRowsError('가짜 없음', { missing: true }))
+    const { result } = viewed()
+    await waitFor(() => expect(result.current.rows).toEqual([row('2026-10-02')]))
+    expect('slots' in result.current).toBe(false)
+    expect(result.current.settings).toEqual(MERGED)
+  })
+
+  it.each<[string, AdminRowKind, unknown]>([
+    ['다시 예약 줄 권한 오류', 'calendar_slots', new AdminRowsError('가짜 실패')],
+    ['다시 예약 줄 던짐', 'calendar_slots', new Error('가짜 실패')],
+    ['휴무 오류', 'calendar_allday', new AdminRowsError('가짜 실패')],
+  ])('AC-4206.5: 그 밖 실패(%s)는 slots만 failed이고 예약 수 줄·설정은 그대로다', async (_name, kind, error) => {
+    failing(kind, error)
+    const { result } = viewed()
+    await waitFor(() => expect(result.current.slots).toBe('failed'))
+    expect(result.current.rows).toEqual([row('2026-10-02')])
+    expect(result.current.settings).toEqual(MERGED)
+  })
+
+  it('AC-4206.5: 예약 수 줄을 읽지 못하면 rows·slots 모두 failed이고, [다시 읽기]는 세 종류를 다시 읽는다', async () => {
+    failing('calendar_counts', new AdminRowsError('가짜 실패'))
+    const { result } = viewed()
+    await waitFor(() => expect(result.current.rows).toBe('failed'))
+    expect(result.current.slots).toBe('failed')
+    vi.mocked(readAdminRows).mockImplementation(async (kind) => answerOf(kind))
+    act(() => result.current.onReread())
+    expect(result.current.slots).toBe('reading')
+    await waitFor(() => expect(result.current.slots).toEqual(VIEWED_SLOTS))
+    expect(vi.mocked(readAdminRows).mock.calls.map((call) => call[0]).sort()).toEqual([
+      'calendar_allday',
+      'calendar_allday',
+      'calendar_counts',
+      'calendar_counts',
+      'calendar_slots',
+      'calendar_slots',
+    ])
   })
 })

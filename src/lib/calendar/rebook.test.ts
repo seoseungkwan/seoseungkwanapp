@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { diffDays } from '@/lib/analytics/dates'
 import type { ApptAuto, ApptStatus, CalSlotRow } from '@/types/calendar'
 import { NO_STAFF_ID } from './counts'
 import { rebookRates } from './rebook'
@@ -121,5 +122,84 @@ describe('AC-6104.2 rebookRates: 시행자별 다시 예약', () => {
     expect(result.map((rate) => Object.keys(rate).sort())).toEqual([['pct', 'rebooked', 'staffId', 'targets']])
     const text = JSON.stringify(result)
     for (const chart of ['91001', '91002', '91003', '91004', '91005']) expect(text).not.toContain(chart)
+  })
+})
+
+// ── stats-snapshot REQ-4206 AC-4206.3: 관리자 줄(차트번호 없음 + DB가 센 표시 mark) ──
+// admin_calendar_rows(supabase/migrations/20261204010000_admin_calendar_slots.sql)의 표시 규칙을 시험 안에 옮긴 것:
+// charted = 차트번호 있음, rebook = charted이고 같은 시행자(둘 다 없음 포함)·같은 차트번호의 취소 아닌 다른 예약이 그날 + 1 ~ + 14일 안이고 to 이하.
+// 줄은 차트번호를 지우고(null) 표시만 단다. SQL 쪽 규칙은 supabase/adminCalendarSlots.rls.test.ts가 증명한다
+function marked(rows: readonly CalSlotRow[], to: string): CalSlotRow[] {
+  return rows.map((a) => {
+    const charted = !!a.chart
+    const rebook =
+      charted &&
+      rows.some((b) => b.staffId === a.staffId && b.chart === a.chart && b.status !== 'cancel' && diffDays(a.day, b.day) >= 1 && diffDays(a.day, b.day) <= 14 && b.day <= to)
+    return { ...a, chart: null, mark: { charted, rebook } }
+  })
+}
+const marks = (day: string, charted: boolean, rebook: boolean, over: { staffId?: string | null; status?: ApptStatus; auto?: ApptAuto } = {}): CalSlotRow => ({
+  ...slot(day, null, over),
+  mark: { charted, rebook },
+})
+
+describe('AC-4206.3 rebookRates: DB가 센 표시(mark) 줄', () => {
+  it('AC-4206.3: mark가 있으면 대상 = 왔음·mark.charted·오늘 − 14일까지, 다시 예약 = mark.rebook이다(차트번호는 보지 않는다)', () => {
+    const rows = [
+      marks('2026-10-01', true, true),
+      marks('2026-10-02', true, true),
+      marks('2026-10-03', true, false),
+      marks('2026-10-04', true, false),
+      marks('2026-10-05', true, true, { status: 'auto', auto: 'came' }), // 보이는 상태가 왔음
+      marks('2026-10-06', false, false), // 차트번호 없음 — 대상 아님
+      marks('2026-10-07', true, true, { status: 'noshow' }), // 왔음 아님 — 대상 아님
+      marks('2026-10-08', true, true, { status: 'auto' }), // 표시 없음 — 대상 아님
+      marks(EDGE, true, true), // 오늘 − 14일 — 대상
+      marks('2026-11-05', true, true), // 하루 뒤 — 대상 아님
+    ]
+    expect(byStaff(rows)).toEqual({ staffId: 'ga', targets: 6, rebooked: 4, pct: 67 })
+  })
+
+  it('AC-4206.3: mark.rebook은 그대로 쓴다 — 목록에 뒤 예약 줄이 없어도 다시 예약, mark.charted가 거짓이면 왔어도 대상이 아니다', () => {
+    const rows = [marks('2026-10-01', true, true), marks('2026-10-02', false, true), ...Array.from({ length: 4 }, (_, i) => marks(`2026-10-1${i}`, true, false))]
+    expect(byStaff(rows)).toEqual({ staffId: 'ga', targets: 5, rebooked: 1, pct: 20 })
+  })
+
+  it('AC-4206.3: 같은 예약 줄을 차트번호로 센 값과 DB 규칙으로 표시한 줄(차트번호 없음)로 센 값이 같다', () => {
+    const others = [
+      slot('2026-10-08', '92001', { status: 'noshow' }),
+      slot('2026-10-08', '92002', { status: 'cancel' }),
+      slot('2026-10-08', '92003', { status: 'auto' }),
+      slot('2026-10-08', '92004', { status: 'auto', auto: 'noshow' }),
+      slot('2026-10-08', null),
+    ]
+    const sets: CalSlotRow[][] = [
+      FIVE,
+      [...FIVE, ...others, ...others.map((row) => slot('2026-10-10', row.chart, { status: 'auto' }))],
+      [...FIVE, slot(EDGE, '93001'), slot('2026-11-05', '93002'), slot('2026-11-17', '93003'), slot('2026-11-18', '93001', { status: 'auto' })],
+      [
+        slot('2026-10-10', '94001'),
+        slot('2026-10-10', '94001', { status: 'auto' }),
+        slot('2026-10-11', '94002'),
+        slot('2026-10-09', '94002', { status: 'auto' }),
+        slot('2026-10-12', '94003'),
+        slot('2026-10-13', '94003', { staffId: 'na', status: 'auto' }),
+      ],
+      [...FIVE.map((row) => ({ ...row, staffId: null, staffName: null })), slot('2026-10-02', '97001'), slot('2026-10-05', '97001', { status: 'auto' })],
+      [slot('2026-10-01', '98001', { staffId: null }), slot('2026-10-03', '98001', { status: 'auto' })],
+      // 뒤 예약이 오늘 뒤(읽은 끝 뒤) — 둘 다 아님
+      [slot(EDGE, '99001'), slot('2026-11-19', '99001', { status: 'auto' })],
+    ]
+    for (const rows of sets) {
+      const inside = rows.filter((row) => row.day <= TODAY) // 앱도 DB도 오늘까지 읽는다
+      const plain = rebookRates(inside, TODAY)
+      expect(rebookRates(marked(inside, TODAY), TODAY)).toEqual(plain)
+      expect(plain.some((rate) => rate.targets > 0)).toBe(true)
+    }
+  })
+
+  it('AC-4206.3: mark가 없는 줄은 지금 셈 그대로다(같은 목록에 섞여도 차트번호 줄은 차트번호로 센다)', () => {
+    const rows = [...FIVE, marks('2026-10-20', true, true), marks('2026-10-21', true, false)]
+    expect(byStaff(rows)).toEqual({ staffId: 'ga', targets: 7, rebooked: 4, pct: 57 })
   })
 })

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { DEFAULT_CAL_SETTINGS, type ApptStatus, type CalCountRow, type CalSettings, type CalSlotRow } from '@/types/calendar'
 import { CalendarSection, CALENDAR_DESC, type CalendarRows, type StatsCalendarShown } from './CalendarSection'
 import { StatsCard } from './parts'
@@ -294,5 +295,59 @@ describe('AC-6105.3: 예약 칸 안 예약 빈자리', () => {
     expect(within(occupancy).getByRole('alert')).toBeTruthy()
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('heading', { name: '월별 숫자' })).toBeTruthy()
+  })
+})
+
+// ── stats-snapshot REQ-4206 AC-4206.6: 보는 중에도 다시 예약·예약 빈자리 (ADR-046 바뀜) ──
+// 보는 중 줄은 admin_calendar_rows 모양(차트번호 null + DB가 센 표시 mark)이다. 시행자·값은 지어낸 것이다
+describe('AC-4206.6: 보는 중(읽기만) 예약 칸 — 다시 예약·예약 빈자리', () => {
+  const VIEWED = { hospitalId: '00000000-0000-4000-8000-0000000000d2', name: '가짜다라정형외과의원' }
+  // SLOTS를 DB 규칙으로 표시한 줄(한○○ 91001·91002·91003 다시 예약, 차트번호 없음)
+  const REBOOKED = new Set(['91001', '91002', '91003'])
+  const MARKED: CalSlotRow[] = SLOTS.map((s) => ({
+    ...s,
+    chart: null,
+    mark: { charted: true, rebook: s.status === 'came' && s.staffId === 'ga' && REBOOKED.has(s.chart ?? '') },
+  }))
+  function drawViewing(extra: Partial<StatsCalendarShown>) {
+    render(
+      <ViewingProvider viewing={VIEWED}>
+        <StatsCard id="stats-calendar" title="예약">
+          <CalendarSection rows={ROWS} today={TODAY} onReread={vi.fn()} {...extra} />
+        </StatsCard>
+      </ViewingProvider>,
+    )
+  }
+
+  it("AC-4206.6: 보는 중에도 시행자 표에 '다시 예약' 칸과 그 설명이 있고, 표시 줄로 센 값이 그 병원 화면(차트번호 줄)과 같다", () => {
+    draw(ROWS, vi.fn(), { settings: WITH_STAFF, slots: { rows: SLOTS, offs: [] } })
+    const own = within(staffTable()).getAllByRole('row').map(values)
+    cleanup()
+    drawViewing({ settings: WITH_STAFF, slots: { rows: MARKED, offs: [] } })
+    const viewed = within(staffTable()).getAllByRole('row').map(values)
+    expect(viewed[0]!.slice(-3)).toEqual(['안 옴율', '다시 예약', '12달 예약 수'])
+    expect(viewed.slice(1).map((r) => [r[0], r[8]])).toEqual([
+      ['(한) 한○○', '60%'],
+      ['(윤) 윤○○', '—'],
+      ['합계', ''],
+    ])
+    expect(viewed).toEqual(own)
+    expect(screen.getByText(REBOOK_NOTE)).toBeTruthy()
+  })
+
+  it("AC-4206.6: 보는 중에도 slots를 주면 '예약 빈자리' 칸이 그 병원 화면과 같은 글로 보인다", () => {
+    const offs = [{ id: 'off-1', day: '2026-10-06', type: 'off' as const, memo: null, staffId: 'na', staffName: '윤○○' }]
+    draw(ROWS, vi.fn(), { settings: WITH_STAFF, slots: { rows: SLOTS, offs } })
+    const own = screen.getByRole('heading', { name: '예약 빈자리' }).closest('section')!.textContent
+    cleanup()
+    drawViewing({ settings: WITH_STAFF, slots: { rows: MARKED, offs } })
+    const section = screen.getByRole('heading', { name: '예약 빈자리' }).closest('section')!
+    expect(section.textContent).toBe(own)
+  })
+
+  it("AC-4206.6: 보는 중 다시 예약 줄을 읽지 못하면(failed) '—'와 예약 빈자리 오류 카드 — 그 병원 화면과 같다", () => {
+    drawViewing({ slots: 'failed' })
+    expect(within(staffTable()).getAllByRole('row').map((r) => values(r)[8])).toEqual(['다시 예약', '—', '—', ''])
+    expect(within(screen.getByRole('heading', { name: '예약 빈자리' }).closest('section')!).getByRole('alert')).toBeTruthy()
   })
 })

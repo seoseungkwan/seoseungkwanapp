@@ -79,8 +79,11 @@ export type ApptGoogle = Pick<CalAppt, 'gEventId' | 'gUpdated' | 'gTitle' | 'gCo
 export type ApptDraft = Omit<CalAppt, 'id' | 'auto' | 'origDay' | 'origStart' | 'gWaitAt' | 'createdAt' | keyof ApptGoogle> & Partial<ApptGoogle>
 // 통계·월 보기 수 세기용(이름·차트번호·메모 없음). gMoved = 구글에서 변경 색이 됨(변경 수에 센다, AC-8503.4)
 export type CalCountRow = Pick<CalAppt, 'day' | 'staffId' | 'staffName' | 'kindId' | 'kindName' | 'status' | 'auto' | 'origDay' | 'gMoved'>
-// 통계 다시 예약·예약 빈자리용(spec stats-insights AC-6104.1). 이름·메모 없음. 차트번호는 lib/calendar 다시 예약 셈 안에서만 쓴다
-export type CalSlotRow = Pick<CalAppt, 'day' | 'staffId' | 'staffName' | 'kindId' | 'kindName' | 'status' | 'auto' | 'start' | 'len' | 'chart'>
+/** DB가 센 다시 예약 표시(stats-snapshot AC-4206.1): charted = 차트번호 있음, rebook = 같은 시행자·같은 차트번호의 취소 아닌 예약이 1~14일 뒤(읽은 끝까지)에 있음 */
+export type CalSlotMark = { charted: boolean; rebook: boolean }
+// 통계 다시 예약·예약 빈자리용(spec stats-insights AC-6104.1). 이름·메모 없음. 차트번호는 lib/calendar 다시 예약 셈 안에서만 쓴다.
+// mark = 관리자 보는 중 줄(admin_calendar_rows, stats-snapshot AC-4206.5) — 그 줄은 chart가 늘 null이고 다시 예약을 mark로 센다
+export type CalSlotRow = Pick<CalAppt, 'day' | 'staffId' | 'staffName' | 'kindId' | 'kindName' | 'status' | 'auto' | 'start' | 'len' | 'chart'> & { mark?: CalSlotMark }
 /** 종일 줄. part = 반차 휴무('off' 줄만, 직원 탭 휴가에서 DB 트리거가 적음, spec staff REQ-7616) — 없거나 null이면 종일 */
 export type CalAllDay = {
   id: string
