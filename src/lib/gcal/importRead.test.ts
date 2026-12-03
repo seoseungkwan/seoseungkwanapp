@@ -84,7 +84,8 @@ describe('AC-8527.1 미리 보기 읽기', () => {
     expect(p.readAt).toBe('2026-11-26T01:00:00.000Z')
     expect(p.rows.map((r) => r.eventId).sort()).toEqual(['evfut0001', 'evfut0002', 'evfut0003', 'evmemo001', 'evoff0001', 'evpast001', 'evpast002'])
     expect(rowOf(p, 'evpast001')).toMatchObject({ past: true, allDay: false, title: '5521 최시안 충격파 (4000타)', known: false })
-    expect(rowOf(p, 'evfut0002').parsed).toMatchObject({ type: 'fix', fix: { reason: 'no-staff' } })
+    // 시행자 안 보는 종류(충격파)는 앞으로의 예약도 시행자 없이 알아본다(gcal-nostaff)
+    expect(rowOf(p, 'evfut0002').parsed).toMatchObject({ type: 'appt', past: false, appt: { kindId: 'shock', staffId: null, gHow: { staff: 'none' } } })
     expect(app.store.writes()).toEqual([])
     expect(mem.calls.every((c) => READS.has(c.fn))).toBe(true)
   })
@@ -95,18 +96,22 @@ describe('AC-8527.1 미리 보기 읽기', () => {
     expect(importCounts(p, {})).toEqual({
       past: { total: 2, appts: 2, allDay: 0 },
       future: { total: 5, appts: 3, allDay: 2 },
-      known: 5,
+      known: 6, // 앞으로의 충격파(윤모의)는 시행자 안 보는 종류라 알아봄(gcal-nostaff)
       guessed: 1, // 한예제: 종류 글이 없어 설정 '종류 글이 없는 예약'으로
-      fix: 2,
+      fix: 1,
       picked: 0,
       skip: 0,
-      filters: { future: 5, past: 2, fix: 2, allDay: 2 },
-      noStaff: { past: 1, pastKinds: [{ name: '충격파', n: 1 }], future: 1, futureKinds: ['충격파'] },
+      filters: { future: 5, past: 2, fix: 1, allDay: 2 },
+      noStaff: { past: 1, pastKinds: [{ name: '충격파', n: 1 }], future: 0, futureKinds: [] },
     })
-    const picks: ImportPicks = { evfut0002: ['staff:s-won'], evfut0003: ['skip'] }
-    expect(importCounts(p, picks)).toMatchObject({ known: 6, fix: 0, picked: 1, skip: 1, filters: { fix: 0 } })
-    expect(importRowState(rowOf(p, 'evfut0002'), picks)).toBe('picked')
-    expect(importRowState(rowOf(p, 'evfut0003'), picks)).toBe('skip')
+    // 알아본 줄은 고른 값을 보지 않는다. 남은 고쳐야 할 것(원장님 회의)은 종일 메모로 고르거나 가져오지 않기
+    const picks: ImportPicks = { evfut0002: ['staff:s-won'], evfut0003: ['memo'] }
+    expect(importCounts(p, picks)).toMatchObject({ known: 7, fix: 0, picked: 1, skip: 0, filters: { fix: 0 } })
+    expect(importRowState(rowOf(p, 'evfut0002'), picks)).toBe('known')
+    expect(importRowState(rowOf(p, 'evfut0003'), picks)).toBe('picked')
+    const skips: ImportPicks = { evfut0003: ['skip'] }
+    expect(importCounts(p, skips)).toMatchObject({ known: 6, fix: 0, picked: 0, skip: 1, filters: { fix: 0 } })
+    expect(importRowState(rowOf(p, 'evfut0003'), skips)).toBe('skip')
     expect(importRowState(rowOf(p, 'evpast001'), picks)).toBe('known')
     expect(importRowState(rowOf(p, 'evfut0003'), {})).toBe('fix')
   })
@@ -114,7 +119,8 @@ describe('AC-8527.1 미리 보기 읽기', () => {
 
 describe('AC-8527.2·AC-8527.3 [가져오기]', () => {
   it('AC-8527.2·AC-8527.3: 알아본 예약·종일 메모·off 줄과 짝·고쳐야 할 것을 넣고, 이은 날 = 오늘·받아 온 끝 = 읽은 시각, 웹앱에만 있던 오늘 뒤 예약만 g_wait new로 보낸다', async () => {
-    const { app, mem, deps, webOnly, webPast } = rig()
+    // 시행자 안 보는 종류 없음 — 앞으로의 충격파(윤모의)도 시행자를 골라 넣는 고쳐야 할 것이다(gcal-nostaff)
+    const { app, mem, deps, webOnly, webPast } = rig({ noStaffKinds: [] })
     const p = await preview(deps)
     const done = await applyImport(deps, p, { evfut0002: ['staff:s-won'] })
     expect(done).toMatchObject({ ok: true, appts: 4, memos: 2, offs: 1, fixes: 1, skipped: 0, sent: 1 })

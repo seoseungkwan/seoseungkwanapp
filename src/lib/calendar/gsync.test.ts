@@ -417,3 +417,32 @@ describe('AC-8521.3 colorChangeTargets — 옛 색으로 칠해진 앞으로의 
     expect(colorChangeTargets(APPTS, BEFORE, recolor('ho', 'peacock'), { today: '2026-11-26', linkedOn: null })).toEqual([])
   })
 })
+
+// ── gcal-nostaff (AC-9501.4): 시행자 안 보는 종류로 다시 알아봐도 웹앱 줄에 있던 시행자는 지우지 않는다 ─────────────
+describe('AC-9501.4 decideEvent — 제목이 바뀌어 시행자 없는 충격파가 되어도 있던 시행자는 그대로', () => {
+  const SHOCK_TITLE = '5521 최시안 충격파 15분 (호) 4000타'
+  const shockRow = (over: Partial<GAppt> = {}) =>
+    mapped({ name: '최시안', chart: '5521', kindId: 'shock', kindName: '충격파', memo: '4000타', gTitle: SHOCK_TITLE, gColor: 'sage', ...over })
+
+  it('AC-9501.4: 웹앱에서 만든 줄(gHow 없음) — 시행자 세 칸은 고치지 않고 gHow.staff는 picked', () => {
+    const p = patchOf(decideEvent(ev({ summary: '5521 최시안 (4000타)', colorId: ID.sage }), shockRow(), CTX))
+    expect(p).not.toBeNull()
+    expect(p).not.toHaveProperty('staffId')
+    expect(p).not.toHaveProperty('staffName')
+    expect(p).not.toHaveProperty('staffMark')
+    expect(p).toMatchObject({ gTitle: '5521 최시안 (4000타)', gKeepTitle: true, gHow: { staff: 'picked', kind: 'title' } })
+  })
+
+  it('AC-9501.4: 받기로 들어온 줄(gHow 있음) — gHow.staff는 그 줄의 것 그대로', () => {
+    const how = { staff: 'title' as const, kind: 'title' as const, memo: false, gStart: '10:00', gEnd: '10:30' }
+    const p = patchOf(decideEvent(ev({ summary: '5521 최시안 (4000타) 왼쪽', colorId: ID.sage }), shockRow({ gHow: how, gFrom: 'pull' }), CTX))
+    expect(p).not.toHaveProperty('staffId')
+    expect(p).toMatchObject({ memo: '왼쪽 4000타', gHow: { staff: 'title', kind: 'title', memo: true } })
+  })
+
+  it('AC-9501.4: 웹앱 줄에 시행자가 없으면 지금처럼 알아본 대로(시행자 없음, none)', () => {
+    const p = patchOf(decideEvent(ev({ summary: '5521 최시안 (4000타)', colorId: ID.sage }), shockRow({ staffId: null, staffName: null, staffMark: null }), CTX))
+    expect(p).not.toHaveProperty('staffId')
+    expect(p).toMatchObject({ gHow: { staff: 'none' } })
+  })
+})

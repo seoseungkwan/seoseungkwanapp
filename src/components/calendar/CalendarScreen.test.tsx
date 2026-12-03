@@ -1053,7 +1053,8 @@ describe('google-link 예약 탭', () => {
   })
 
   it('AC-8534.1·AC-8534.3: 띠의 [고쳐야 할 구글 예약 1개]로 판을 열고 시행자를 골라 넣으면 구글 제목 그대로 예약을 넣고 그 줄을 지운다', async () => {
-    linkGoogle()
+    // 시행자 안 보는 종류 없음 — 시행자 글 없는 충격파도 판에서 시행자를 고른다(gcal-nostaff)
+    linkGoogle({ look: { ...DEFAULT_GCAL_LOOK, noStaffKinds: [] } })
     vi.mocked(listGcalFixes).mockResolvedValue([FIX])
     await open()
     fireEvent.click(await screen.findByRole('button', { name: '고쳐야 할 구글 예약 1개' }))

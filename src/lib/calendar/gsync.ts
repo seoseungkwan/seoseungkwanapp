@@ -122,12 +122,16 @@ function decideMapped(ev: GEvent, mapped: GAppt, ctx: SyncCtx): GDecision {
       set('chart', a.chart)
       set('kindId', a.kindId)
       set('kindName', a.kindName)
-      set('staffId', a.staffId)
-      set('staffName', a.staffName)
-      set('staffMark', a.staffMark)
+      // 시행자 안 보는 종류로 시행자 없이 알아봐도 웹앱 줄에 있던 시행자는 지우지 않는다(gcal-nostaff AC-9501.4)
+      const keepStaff = a.staffId === null && mapped.staffId !== null && ctx.look.noStaffKinds.includes(a.kindId)
+      if (!keepStaff) {
+        set('staffId', a.staffId)
+        set('staffName', a.staffName)
+        set('staffMark', a.staffMark)
+      }
       if (ctx.look.titleMemo || a.memo !== '') set('memo', a.memo) // 메모를 제목에 안 붙이는 설정이면 빈 메모로 지우지 않는다
       set('gKeepTitle', true)
-      how = a.gHow
+      how = keepStaff ? { ...a.gHow, staff: mapped.gHow?.staff ?? 'picked' } : a.gHow
     } else notes.push(UNREAD_NOTE)
     patch.gTitle = ev.summary
   }

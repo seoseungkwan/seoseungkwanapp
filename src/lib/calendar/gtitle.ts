@@ -436,8 +436,8 @@ function parseTimed(ev: GEvent, ctx: ParseCtx): GParsed {
       staff = byColor[0]
       staffBy = 'color'
       colorHelped = true
-    } else if (past) staffBy = 'none'
-    else staffProblem = noGuessKind ? 'no-staff' : 'no-staff-color'
+    } else if (past || noGuessKind) staffBy = 'none' // 지난 예약·시행자 안 보는 종류는 시행자 없이(gcal-nostaff AC-9501.1)
+    else staffProblem = 'no-staff-color'
   }
 
   const memo = clip(strokeMemo([...r.memoHead, ...memoTail, r.after].filter(Boolean).join(' '), r.strokes, kind), MEMO_MAX)
