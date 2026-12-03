@@ -49,6 +49,6 @@
 ## TASK-5: [보고] 탭 카드 · 종이 두 장 그리기 · 인쇄 · 연결
 - REQ: REQ-8402, REQ-8403, REQ-8404, REQ-8405
 - AC: AC-8402.1, AC-8402.2, AC-8402.3, AC-8402.4, AC-8402.5, AC-8402.6, AC-8402.7, AC-8403.1, AC-8403.2, AC-8403.3, AC-8403.4, AC-8403.5, AC-8403.7, AC-8404.1, AC-8405.1, AC-8405.2, AC-8405.3, AC-8405.4, AC-8405.5
-- Files: src/components/stats/report/InjWeekPaper.tsx, src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/sections/StatsSections.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx
-- Tests: src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/StatsScreen.test.tsx
+- Files: src/components/stats/report/InjWeekPaper.tsx, src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/sections/StatsSections.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/app/globals.css, src/app/theme.test.ts, src/components/ui/classes.test.ts, docs/UI_GUIDE.md
+- Tests: src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/StatsScreen.test.tsx, src/app/theme.test.ts, src/components/ui/classes.test.ts
 - TDD: required

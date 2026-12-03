@@ -102,7 +102,7 @@ export function injPaper(page: InjWeekPage, ctx: { hospitalName: string; groupNa
     width는 0~1. color = 그 이름이 장의 원장님 줄에서 몇 번째인지(1장과 같은 색).
 
 ## 6. 화면
-- `src/components/stats/report/InjWeekPaper.tsx`: `InjPaperView`를 시안 3판 `.paper` 모양(화면은 `min-height`로 A4 가로 비율, 내용이 길면 늘어남 · `overflow` 숨기지 않음, 글자 10~11px)으로 **두 장** 그린다 — 1장(`InjWeekPaper`)과 2장(`InjComparePaper`, 같은 파일). 둘 다 `<article data-print-inj="">`. 색은 globals.css에 이미 있는 토큰만(Tailwind 토큰 클래스와 `/투명도` 수정자, `var(--…)`) — 파일 안에 hex·rgb 글을 두지 않는다(theme.test AC-202.3). 시안 색 → 토큰: 띠 `--st-ink`(단색), 오름 `--accent-soft`/`--accent-strong`, 내림 `--cat-3`, 다른 원장님 `--map-other-ring`, 안 옴 `--st-line-2`, 표 머리·총합 `--accent-soft`, 원장님 색 `--cat-1`~`--cat-5`. 굵기 600까지(fonts.test), 그림자 없음. 막대는 CSS 폭(%)으로, 그래프는 SVG.
+- `src/components/stats/report/InjWeekPaper.tsx`: `InjPaperView`를 시안 3판 `.paper` 모양(화면은 `min-height`로 A4 가로 비율, 내용이 길면 늘어남 · `overflow` 숨기지 않음, 글자 10~11px)으로 **두 장** 그린다 — 1장(`InjWeekPaper`)과 2장(`InjComparePaper`, 같은 파일). 둘 다 `<article data-print-inj="">`. 색은 globals.css 토큰만(이 종이 전용 새 토큰 `--st-up`·`--st-up-soft` 포함 — 아래 '결정' (3판) 예외 · Tailwind 토큰 클래스와 `/투명도` 수정자, `var(--…)`) — 파일 안에 hex·rgb 글을 두지 않는다(theme.test AC-202.3). 시안 색 → 토큰: 띠 `--st-ink`(단색), 오름 `--st-up-soft`/`--st-up`(빨강, 새 토큰 — globals.css `--st-up: #C81E1E` · `--st-up-soft: #FDECEC`, 글 대비 흰 바탕 5.7 · 옅은 바탕 5.0), 내림 `--accent-soft`/`--accent-strong`(파랑), 다른 원장님 `--map-other-ring`, 안 옴 `--st-line-2`, 표 머리·총합 `--accent-soft`, 원장님 색 `--cat-1`~`--cat-5`. 굵기 600까지(fonts.test), 그림자 없음. 막대는 CSS 폭(%)으로, 그래프는 SVG.
 - `src/components/stats/report/InjWeekSection.tsx`: 카드(제목·설명·고르기 줄·직접 쓰는 칸·종이들·종이 아래 글·상자 둘·실패 시 `ErrorCard`). 상태: `ask`·`loads`(새 불러오기마다 바뀌는 수)·`loadedOn`(마지막 불러오기가 끝난 한국 날짜)·`groups`(StatsRxGroup, 이름 → `groupKey(codes, group)`)·`onEditGroups`. 묶음이 0개면 묻지 않고 no-group 상자. 고른 달·묶음·[이 달만/최근 3달]은 화면 상태(저장 안 함).
 - 종이 아래 글(AC-8402.3)은 달 수로 고른다(한 달 두 장).
 - [인쇄]: `document.documentElement.dataset.printMode = 'inj-week'` → `window.print()` → `afterprint`에서 지움. `<style>` 인쇄 규칙(AC-8404.1):
@@ -123,7 +123,7 @@ export function injPaper(page: InjWeekPage, ctx: { hospitalName: string; groupNa
 - 진료비는 수납 기준(doctorDays) — 이미 '원장님별 환자·매출'에 쓰는 숫자. 접수 진료의로 다시 나누기는 범위 밖.
 - 새 Worker 메시지로 둔다(sections 답에 싣지 않음): 고른 달이 통계 위 기간과 따로 움직이고, 달·묶음을 바꿀 때만 센다.
 - 인쇄는 이름 있는 쪽(`@page inj-week`)으로 가로를 쓰고, 월간 보고서 규칙은 표시로 비킨다.
-- (3판) 시안 3판의 남색→파랑 띠는 UI_GUIDE '그라데이션 금지'(사용자 결정)에 따라 단색 `--st-ink`로, 굵기 700은 600으로 그린다. 시안의 hex 색은 가장 가까운 기존 토큰으로 바꾼다(새 토큰 안 만듦).
+- (3판) 시안 3판의 남색→파랑 띠는 UI_GUIDE '그라데이션 금지'(사용자 결정)에 따라 단색 `--st-ink`로, 굵기 700은 600으로 그린다. 시안의 hex 색은 가장 가까운 기존 토큰으로 바꾼다(새 토큰 안 만듦). 예외: 2026-12-03 오름 빨강 `--st-up`·`--st-up-soft` 둘(사용자 "상승 빨간으로 바꿔") — `globals.css` `:root` st 묶음에 `--st-up: #C81E1E; --st-up-soft: #FDECEC;`, `@theme inline` st 묶음에 `--color-st-up: var(--st-up); --color-st-up-soft: var(--st-up-soft);`, `theme.test.ts` `ST_COLOR_TOKENS`에 둘을 더하고 'st-* 17색' 시험 이름을 19색으로, `classes.test.ts` `ST_COLORS`에 `'st-up', 'st-up-soft'`를 더한다. `docs/UI_GUIDE.md` 통계 토큰 목록·'st 색 17개'도 19개로 고친다(오름 빨강은 이 종이 ▲에만, 다른 통계 칸은 positive/negative 그대로).
 - (2판) 신환 행방·주사한 날 진료비는 `injWeekMonth` 결과(InjWeekMonth)에 넣지 않고 장(InjWeekPage)에 따로 싣는다 — 앞 달(previous)에는 필요 없고 TASK-1 결과 모양을 그대로 둔다. 주사한 날 진료비는 환자·날 금액(`pays`, 총진료비)으로 센다(수납 금액이 아니라 총진료비라 '1회 진료비'와 같은 뜻. 도우미가 그날 함께 낸 미수금도 그 수납일에 더하므로 화면 글은 '섞일 수 있어요'로 알린다). 재방문은 room-rx 30일과 같은 규칙.
 
 ## 위험
