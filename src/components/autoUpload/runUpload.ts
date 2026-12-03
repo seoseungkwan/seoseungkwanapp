@@ -1,6 +1,6 @@
 import type { BitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
-import { collectInjPages, saveInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
+import { collectInjPages, otherInjGroups, saveInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
 import { keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
 import { groupDefs } from '@/components/stats/treatmentView'
@@ -28,7 +28,8 @@ import { requestInjWeek, requestLoad, requestSections, requestSplit, type Worker
 // 훅이 아니다(본보기 components/dashboard/live/readBitDays.ts). 저장소(원장 길·데스크 길 UploadAccess)·통로·Worker·시계·통로 차례·잠금·화면 숨김을
 // 인자로 받는다. 환자 자료 구역 밖이다: 비트 조각은 통로 포트로 Worker에 바로 가고, 여기에는 기간·요청 id·Worker가 만든 집계 줄만 온다
 // (저장은 통계 탭과 같은 partSave → saveStats, revenue.days → saveRange). 마지막 할 일 주사치료 현황(spec inj-save REQ-8204)은 같은 통로로
-// 최근 넉 달을 Worker에 남긴 뒤 세 달 장(원장님 이름·숫자)만 물어 saveInjWeeks로 둔다. 그 뒤 통계 통째 저장(spec stats-snapshot REQ-4203)은
+// 최근 넉 달을 Worker에 남긴 뒤 처방이 든 묶음마다 할 달 장(원장님 이름·숫자)만 물어 묶음마다 saveInjWeeks로 둔다(spec treat-week AC-1906.5).
+// 그 뒤 통계 통째 저장(spec stats-snapshot REQ-4203)은
 // 같은 통로로 6달·2년을 Worker에 남긴 뒤 기간 열쇠마다 화면과 같은 칸 답(묶음·원장님 이름·수·금액)만 물어 saveSnapshots로 둔다.
 // 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
 // 확인 창·알림·console은 없고, 어디서 실패해도 던지지 않는다
@@ -66,9 +67,10 @@ export type UploadAccess = {
 }
 /**
  * 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null)와
- * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null), 고른 처방 묶음(rx-month-once — null = 고른 처방 없음, 열쇠 없음 = 못 읽음)
+ * 치료 현황을 셀 저장 묶음(처방이 든 묶음이 없으면 null)·그 밖 처방 든 묶음(injOthers, treat-week AC-1906.4 — 없으면 빈 목록과 같음),
+ * 고른 처방 묶음(rx-month-once — null = 고른 처방 없음, 열쇠 없음 = 못 읽음)
  */
-export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null; picks?: PickSet | null }
+export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null; injOthers?: readonly InjGroup[]; picks?: PickSet | null }
 export type UploadBridge = Pick<ScreenBridge, 'hello' | 'call' | 'stream' | 'close'>
 export type UploadWorker = WorkerLike & Pick<Worker, 'terminate'>
 export type RunDeps = {
@@ -118,7 +120,8 @@ async function bitMarkOf(subtle: Pick<SubtleCrypto, 'digest'> | undefined, code:
 }
 
 /** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만),
- * 주사 묶음은 저장 묶음 saveInjGroup(rows, injChosen) — 고른 묶음 id가 없으면(기본 null) 기본 규칙(defaultInjGroup과 같음, inj-group AC-8303.2) */
+ * 주사 묶음은 저장 묶음 saveInjGroup(rows, injChosen) — 고른 묶음 id가 없으면(기본 null) 기본 규칙(defaultInjGroup과 같음, inj-group AC-8303.2),
+ * injOthers = 저장 묶음 밖 처방 든 묶음 otherInjGroups(rows, injChosen)(treat-week AC-1906.4) */
 export function uploadGroupsOf(
   rows: readonly StatsRxGroup[],
   settings: Pick<SunapSettings, 'blockGroup' | 'ptGroup'>,
@@ -131,7 +134,12 @@ export function uploadGroupsOf(
   }
   const block = defOf(settings.blockGroup)
   const pt = defOf(settings.ptGroup)
-  return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: saveInjGroup(rows, injChosen) }
+  return {
+    rx: groupDefs(rows),
+    sunap: block !== null && pt !== null ? { block, pt } : null,
+    inj: saveInjGroup(rows, injChosen),
+    injOthers: otherInjGroups(rows, injChosen),
+  }
 }
 
 /** 모든 통계 요청(통계 조각·주사치료 현황)에 늘 싣는 1회 신환 셈 요청(spec rx-month-once AC-4304.3). 고른 처방을 못 읽었으면 null — 날 줄에 pickOnce가 없다 */
@@ -206,7 +214,7 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
     return null
   }
   const flags = groups === null ? null : { rx: groups.rx.length > 0, sunap: groups.sunap !== null }
-  const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, marks: injMarks } : null
+  const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks } : null
   const snap = snapOf(groups, snapRead)
   const planWith = (helperVersion: string | null) =>
     uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups) })
@@ -344,16 +352,22 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
         } else if (isSnap(task)) {
           await snapTask(task, { access, bridge, worker, guard, ready, today, state: snapState, over: () => halted || deps.now() - startedAt >= RUN_MS })
         } else if (task.kind === 'inj-week') {
-          // 통계 조각과 같은 읽기·Worker 계산(남김) → 세 달을 한 달씩 물어 ready 장만 저장(통계 줄·덮은 기간은 저장하지 않는다)
+          // 통계 조각과 같은 읽기·Worker 계산(남김) 한 번 → jobs 차례로 묶음마다 할 달만 한 달씩 물어 ready 장만 그 묶음으로 저장
+          // (통계 줄·덮은 기간은 저장하지 않는다). 묶음 사이마다 끊김·5분 한도를 보고 넘었으면 남은 묶음은 다음 날(AC-1906.5)
           const groups = ready.groups!
-          const inj = groups.inj!
+          const named = [groups.inj!, ...(groups.injOthers ?? [])]
           const { id } = await guard(bridge.stream('stats.rows', task.read))
           const view = await guard(
             requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid') throw new TaskError('E-BIT-DATA-UNSURE')
-          const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), inj.key, { months: task.months })
-          if (pages.length > 0) await access.saveInjWeeks(saveRowsOf(pages, inj))
+          for (const job of task.jobs) {
+            if (halted || deps.now() - startedAt >= RUN_MS) break
+            const group = named.find((item) => item.key === job.key)
+            if (group === undefined) continue
+            const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), job.key, { months: job.months })
+            if (pages.length > 0) await access.saveInjWeeks(saveRowsOf(pages, group))
+          }
         } else {
           const groups = ready.groups!
           const { part } = task
