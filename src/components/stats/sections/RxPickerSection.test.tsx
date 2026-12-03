@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { rxCatalog, rxPeriodCounts } from '@/components/stats/rxPickView'
 import { rangeOf, rxPickRows, statsRange, type StatsInput, type StatsPeriod } from '@/components/stats/view'
 import { addRxPick, clearRxPicks, readRxPicks, removeRxPick } from '@/lib/storage/rxPicks'
@@ -37,6 +38,17 @@ vi.mock('@/components/stats/rxPickView', async (importOriginal) => {
 vi.mock('@/components/stats/view', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/stats/view')>()
   return { ...actual, rxPickRows: vi.fn(actual.rxPickRows) }
+})
+// 보는 중(관리자가 다른 의원을 봄)을 참·거짓으로 바꿔 본다(rx-once-doctor REQ-2308). 처음은 거짓(그 병원 자기 화면)이다.
+// WriteOnly도 같은 값을 본다: 원래 WriteOnly는 모듈 안의 useReadOnly를 불러 흉내를 보지 않는다
+const viewing = vi.hoisted(() => ({ readOnly: false }))
+vi.mock('@/components/shell/viewing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/shell/viewing')>()
+  return {
+    ...actual,
+    useReadOnly: () => viewing.readOnly,
+    WriteOnly: ({ children }: { children: ReactNode }) => (viewing.readOnly ? null : children),
+  }
 })
 
 const TODAY = '2026-11-13'
@@ -1047,5 +1059,235 @@ describe('AC-4410.1·AC-4413.1: 횟수 묶음 자리와 카드 안 설명', () =
     const panel = screen.getByRole('tabpanel')
     expect(panel.firstElementChild!.textContent).toBe(DESC)
     expect(screen.getAllByText(DESC)).toHaveLength(1)
+  })
+})
+
+// ── rx-once-doctor: 보는 중 처방 골라 보기 — 관리자가 넣고 빼 보기, 저장 안 함 (REQ-2308 AC-2308.1~AC-2308.5, 시안 없음) ─────────────────
+describe('AC-2308: 보는 중 처방 골라 보기', () => {
+  const NOTE = '관리자 화면에서만 바뀌어요. 그 병원의 처방 고르기는 바뀌지 않아요.'
+  const AGAIN = '같은 처방 재방문'
+  const AGAIN_EMPTY = '처방을 고르면 7일·14일·30일 안에 같은 처방을 다시 받은 환자가 여기 보여요.'
+  const ONCE = '신환이 그 처방을 받은 횟수'
+  // 같은 처방 재방문 줄이 그려지는 날 줄(오늘 2026-11-05, 최근 30일). 숫자는 지어낸 값이다
+  const NOW = '2026-11-05'
+  const D1010: DayPayload = {
+    ...day('2026-10-10', [
+      [A, 12, 12, 0],
+      [B, 4, 4, 0],
+    ]),
+    again: {
+      ready: [true, true, true],
+      rx: [
+        { code: A.code, starts: 12, back: [3, 5, 6], more: [4, 7, 9] },
+        { code: B.code, starts: 4, back: [1, 1, 2], more: [1, 1, 2] },
+      ],
+    },
+  }
+  const D1103 = day('2026-11-03', [
+    [A, 6, 1, 5],
+    [B, 2, 0, 2],
+  ])
+  const viewInput = (): StatsInput => ({ days: [D1010, D1103], covered: [{ from: '2024-12-01', to: '2026-11-04' }], range: statsRange(NOW, '30d') })
+  const WRITES = [addRxPick, removeRxPick, clearRxPicks] as const
+
+  const againSection = () => screen.queryByRole('heading', { level: 3, name: AGAIN })?.closest('section') ?? null
+  const againRowNames = () =>
+    Array.from(againSection()!.querySelectorAll('li'))
+      .filter((li) => li.classList.contains('py-3'))
+      .map((li) => li.querySelector('.font-semibold')?.textContent)
+  const onceSection = () => screen.queryByRole('heading', { level: 3, name: ONCE })?.closest('section') ?? null
+  const onceNames = () => within(within(onceSection()!).getByRole('group', { name: '처방' })).getAllByRole('button').map((node) => node.textContent)
+  // 칩·건수 표·같은 처방 재방문·횟수 묶음이 모두 같은 고르기를 그린다
+  const expectShown = (names: string[]) => {
+    expect(chipNames()).toEqual(names)
+    expect(rowNames()).toEqual(names)
+    expect(againRowNames()).toEqual(names)
+    expect(onceNames()).toEqual(names)
+  }
+
+  beforeEach(() => {
+    viewing.readOnly = true
+    vi.mocked(readCoverage).mockReset().mockResolvedValue([])
+  })
+  afterEach(() => {
+    viewing.readOnly = false
+  })
+
+  it('AC-2308.1: 보는 중이 아니면 ④ 안내 줄이 없고 넣기·칩 빼기·[모두 지우기]가 그 병원 고르기를 저장한다', async () => {
+    viewing.readOnly = false
+    stored = [A]
+    await drawReady()
+    expect(pageText()).not.toContain(NOTE)
+    openList()
+    await pressOption(B.name)
+    await waitFor(() => expect(stored).toEqual([A, B]))
+    expect(addRxPick).toHaveBeenCalledWith(B)
+    fireEvent.click(chip(A.name))
+    await waitFor(() => expect(removeRxPick).toHaveBeenCalledWith(A.code))
+    fireEvent.click(screen.getByRole('button', { name: '모두 지우기' }))
+    await waitFor(() => expect(clearRxPicks).toHaveBeenCalledTimes(1))
+    expect(stored).toEqual([])
+  })
+
+  it('AC-2308.2: 보는 중 고른 처방을 읽으면 찾기 칸(글 칸·목록·칩 [빼기]·[모두 지우기])이 있고 그 바로 아래에 ④ 안내 한 줄이 있다. 처음은 그 의원이 저장한 차례다', async () => {
+    stored = [B, A]
+    await drawReady()
+    expect(box().getAttribute('placeholder')).toBe('이름이나 코드를 적어 주세요')
+    expect(chipNames()).toEqual([B.name, A.name])
+    expect(rowNames()).toEqual([B.name, A.name])
+    const clearButton = screen.getByRole('button', { name: '모두 지우기' })
+    const note = screen.getByText(NOTE)
+    expect(note.tagName).toBe('P')
+    expect(note.textContent).toBe(NOTE)
+    expect(note.className).toContain('text-small')
+    expect(note.className).toContain('text-ink-2')
+    // 찾기 칸(글 칸 묶음 → 칩 줄) 바로 다음이다
+    expect(note.previousElementSibling!.contains(clearButton)).toBe(true)
+    expect(note.previousElementSibling!.previousElementSibling!.contains(box())).toBe(true)
+    expect(screen.getAllByText(NOTE)).toHaveLength(1)
+
+    openList()
+    await flush()
+    expect(option(A.name).getAttribute('aria-selected')).toBe('true')
+    expect(option(B.name).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('AC-2308.2: 보는 중 고른 처방이 없으면 빈 안내 바로 아래에 ④ 안내 줄이 있다', async () => {
+    await drawReady()
+    const note = screen.getByText(NOTE)
+    expect(note.previousElementSibling!.textContent).toContain(HINT)
+  })
+
+  it('AC-2308.2: 보는 중 읽는 동안 찾기 칸이 막혀 있고, 읽기 실패면 오류 카드·[다시 읽기]이며 누르면 다시 읽는다', async () => {
+    vi.mocked(readRxPicks).mockImplementationOnce(() => new Promise(() => undefined))
+    const reading = draw()
+    expect(box().getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('status').textContent).toContain(READING)
+    openList()
+    expect(screen.queryByRole('option')).toBeNull()
+    reading.unmount()
+
+    stored = [A]
+    vi.mocked(readRxPicks).mockRejectedValueOnce(new Error('가짜 실패'))
+    draw()
+    const card = await screen.findByRole('alert')
+    expect(card.textContent).toContain('오류 번호 E-STATS-PICK-READ-FAILED')
+    expect(box().getAttribute('aria-disabled')).toBe('true')
+    expect(chipNames()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: '다시 읽기' }))
+    await ready()
+    expect(chipNames()).toEqual([A.name])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-2308.3: 보는 중 목록 넣기·다시 누름·칩 빼기·[모두 지우기]로 칩·건수 표·같은 처방 재방문·횟수 묶음이 바로 바뀌고, 쓰기 함수·브라우저 저장소를 부르지 않으며 [다시 저장]이 없다', async () => {
+    stored = [A]
+    for (const fn of WRITES) vi.mocked(fn).mockRejectedValue(new Error('가짜 실패'))
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      await drawReady({ input: viewInput() })
+      expectShown([A.name])
+
+      openList()
+      await pressOption(B.name) // 넣기
+      expectShown([A.name, B.name])
+      await pressOption(A.name) // 다시 누름 = 빼기
+      expectShown([B.name])
+      await pressOption(A.name) // 다시 넣으면 맨 뒤
+      expectShown([B.name, A.name])
+
+      fireEvent.click(chip(B.name))
+      await flush()
+      expectShown([A.name])
+      expect(document.activeElement).toBe(box())
+
+      fireEvent.click(screen.getByRole('button', { name: '모두 지우기' }))
+      await flush()
+      expect(chipNames()).toEqual([])
+      expect(rowButtons()).toEqual([])
+      expect(screen.getByText(HINT)).toBeTruthy()
+      expect(againSection()!.textContent).toContain(AGAIN_EMPTY)
+      expect(onceSection()).toBeNull()
+
+      await flush()
+      for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+      expect(setItem).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull()
+      expect(pageText()).not.toContain(KEPT)
+      expect(stored).toEqual([A])
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
+  it('AC-2308.3: 보는 중 칩·목록 다시 누름·[모두 지우기]로 빼면 그 처방의 그래프 열림·모양을 잊는다', async () => {
+    stored = [A, B]
+    await drawReady()
+    pressRow(A.name)
+    pressSplit(A.name)
+    fireEvent.click(chip(A.name))
+    await flush()
+    openList()
+    await pressOption(A.name)
+    expect(rowNames()).toEqual([B.name, A.name])
+    expect(rowOf(A.name)!.getAttribute('aria-expanded')).toBe('false')
+    pressRow(A.name)
+    expect(modeOf(rowOf(A.name)!)).toBe('total')
+
+    pressRow(B.name)
+    pressSplit(B.name)
+    await pressOption(B.name) // 뺀다
+    await pressOption(B.name) // 다시 고른다
+    expect(rowOf(B.name)!.getAttribute('aria-expanded')).toBe('false')
+    pressRow(B.name)
+    expect(modeOf(rowOf(B.name)!)).toBe('total')
+
+    pressSplit(A.name)
+    fireEvent.click(screen.getByRole('button', { name: '모두 지우기' }))
+    await flush()
+    openList()
+    await pressOption(A.name)
+    expect(rowOf(A.name)!.getAttribute('aria-expanded')).toBe('false')
+    pressRow(A.name)
+    expect(modeOf(rowOf(A.name)!)).toBe('total')
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('AC-2308.4: 보는 중 고르기를 바꾼 뒤 칸이 내려갔다 다시 그려지면 그 의원이 저장한 고른 처방이다', async () => {
+    stored = [A, B]
+    const first = await drawReady()
+    fireEvent.click(chip(A.name))
+    await flush()
+    expect(chipNames()).toEqual([B.name])
+    first.unmount()
+
+    await drawReady()
+    expect(chipNames()).toEqual([A.name, B.name])
+    expect(rowNames()).toEqual([A.name, B.name])
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('AC-2308.5: 보는 중 이 칸에서 바꿔도 저장소에 쓰지 않아 같은 화면에서 고른 처방을 읽는 다른 칸은 저장한 고르기 그대로다(이 칸은 밖으로 넘기는 prop이 없다)', async () => {
+    expectTypeOf<keyof Parameters<typeof RxPickerSection>[0]>().toEqualTypeOf<'input' | 'saved' | 'hospitalName' | 'revision' | 'className'>()
+    stored = [A, B]
+    render(
+      <>
+        {sectionOf()}
+        {sectionOf()}
+      </>,
+    )
+    const sections = () => screen.getAllByRole('heading', { level: 2, name: TITLE }).map((head) => head.closest('section')!)
+    await waitFor(() => {
+      for (const node of screen.getAllByRole('combobox')) expect(node.getAttribute('aria-disabled')).toBeNull()
+    })
+    const chipsIn = (node: HTMLElement) => within(node).queryAllByRole('button', { name: / 빼기$/ }).map((b) => (b.getAttribute('aria-label') ?? '').replace(/ 빼기$/, ''))
+    const [mine, other] = sections()
+    fireEvent.click(within(mine!).getByRole('button', { name: `${A.name} 빼기` }))
+    await flush()
+    expect(chipsIn(mine!)).toEqual([B.name])
+    expect(chipsIn(other!)).toEqual([A.name, B.name])
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+    expect(await readRxPicks()).toEqual([A, B])
   })
 })
