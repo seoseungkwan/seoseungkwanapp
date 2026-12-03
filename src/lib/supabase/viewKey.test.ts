@@ -117,7 +117,29 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
       'my_admin_view',
       'start_admin_view',
       'stop_admin_view',
+      'auto_upload_inj_group',
+      'set_auto_upload_inj_group',
     ])
+  })
+})
+
+describe('AC-8302.6 VIEW_READ_RPCS — 저장할 주사 묶음 읽기·고르기', () => {
+  it('AC-8302.6: 지금 목록 뒤에 auto_upload_inj_group·set_auto_upload_inj_group 두 이름이 더해진다', () => {
+    expect(VIEW_READ_RPCS.slice(-2)).toEqual(['auto_upload_inj_group', 'set_auto_upload_inj_group'])
+  })
+
+  it.each(['auto_upload_inj_group', 'set_auto_upload_inj_group'])('AC-8302.6: 보는 중에도 POST /rest/v1/rpc/%s는 그대로 보낸다', async (name) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{}' })
+    expect(base).toHaveBeenCalledOnce()
+    expect(response.status).toBe(200)
+  })
+
+  it.each(['set_auto_upload_months', 'auto_upload_inj_groupx', 'save_stats_rx_groups'])('AC-8302.6: 다른 쓰기 함수 %s는 지금처럼 막힌다', async (name) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{}' })
+    expect(base).not.toHaveBeenCalled()
+    expect(response.status).toBe(403)
   })
 })
 

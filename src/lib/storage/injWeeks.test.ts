@@ -240,7 +240,7 @@ describe('AC-8202.3 readInjWeeks: 저장본을 달 차례로 읽어 검사한 �
     expect(saved.map((one) => one.month)).toEqual(['2026-09', '2026-10', '2026-11'])
     const full = body('2026-11', '2026-11-20')
     const page = { month: full.month, previous: full.previous, fates: full.fates, fees: full.fees }
-    expect(saved[2]).toEqual({ month: '2026-11', group: '신경주사', savedAt: '2026-12-03T01:02:03+00:00', page })
+    expect(saved[2]).toEqual({ month: '2026-11', grp: KEY, group: '신경주사', savedAt: '2026-12-03T01:02:03+00:00', page })
     expect(Object.keys(saved[2]!.page).sort()).toEqual(['fates', 'fees', 'month', 'previous'])
     const read = calls[0] as Extract<Call, { op: 'select' }>
     expect(read.table).toBe(TABLE)
@@ -281,6 +281,36 @@ describe('AC-8202.3 readInjWeeks: 저장본을 달 차례로 읽어 검사한 �
     const { client } = fakeClient({ stored: [stored('2026-10')], fail: () => how })
     const failure = await caught(readInjWeeks({ client }))
     expect(failure.code).toBe('E-STATS-READ-FAILED')
+  })
+})
+
+describe('AC-8302.4 readInjWeeks: 저장본마다 그 줄의 묶음 열쇠 grp를 싣는다', () => {
+  const stored = (month: string, grp: unknown): Stored => ({ hospital_id: 'fake-hospital', month, grp, loaded_to: monthRange(month).to, page: body(month), updated_at: SAVED_AT })
+
+  it('AC-8302.4: InjWeekSaved마다 그 줄의 grp가 그대로 있다(줄마다 다를 수 있다)', async () => {
+    const other = 't00000000000000ff'
+    const { client } = fakeClient({ stored: [stored('2026-09', KEY), stored('2026-10', other)] })
+    const saved = await readInjWeeks({ client })
+    expect(saved.map((one) => [one.month, one.grp])).toEqual([
+      ['2026-09', KEY],
+      ['2026-10', other],
+    ])
+    expect(Object.keys(saved[0]!).sort()).toEqual(['group', 'grp', 'month', 'page', 'savedAt'])
+  })
+
+  it.each([
+    ['없음', undefined],
+    ['null', null],
+    ['숫자', 12],
+    ['t 없음', '0123456789abcdef0'],
+    ['15자', 't0123456789abcde'],
+    ['17자', 't0123456789abcdef0'],
+    ['큰 글자', 't0123456789ABCDEF'],
+    ['16진 아님', 't0123456789abcdeg'],
+  ])('AC-8302.4(%s): grp가 없거나 모양(t + 16진 16자)이 아니면 그 줄만 뺀다', async (_name, grp) => {
+    const { client } = fakeClient({ stored: [stored('2026-09', grp), stored('2026-10', KEY)] })
+    const saved = await readInjWeeks({ client })
+    expect(saved.map((one) => one.month)).toEqual(['2026-10'])
   })
 })
 

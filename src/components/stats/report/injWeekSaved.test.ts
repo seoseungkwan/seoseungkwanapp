@@ -5,7 +5,7 @@ import { validateInjWeekSave } from '@/lib/payload/validate'
 import type { DateRange } from '@/types/dates'
 import type { InjCell, InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import { INJ_SAVE_MAX_BYTES, TAB_SAVE_MONTHS, collectInjPages, defaultInjGroup, savedAsk, saveRowsOf } from './injWeekSaved'
+import { INJ_SAVE_MAX_BYTES, TAB_SAVE_MONTHS, collectInjPages, defaultInjGroup, injGroupChoice, savedAsk, saveInjGroup, saveRowsOf } from './injWeekSaved'
 
 // 주사치료 현황 저장본 공용 순수 함수(spec inj-save REQ-8202 AC-8202.5~8202.7, design.md §2).
 // 원장님 이름·묶음 이름·처방 코드·숫자·시각은 모두 시험 안에서 지은 가짜다
@@ -43,6 +43,7 @@ const page = (month: string, to = monthRange(month).to): InjWeekPage => ({
 
 const savedRow = (month: string, to = monthRange(month).to, savedAt = `${month}-15T01:00:00+00:00`): InjWeekSaved => ({
   month,
+  grp: KEY,
   group: '신경주사',
   savedAt,
   page: page(month, to),
@@ -67,6 +68,45 @@ describe('AC-8202.5 defaultInjGroup: 기본 주사 묶음', () => {
   it('AC-8202.5: 처방이 든 묶음이 없으면 null', () => {
     expect(defaultInjGroup([])).toBeNull()
     expect(defaultInjGroup([group('주사', []), group('도수', [])])).toBeNull()
+  })
+})
+
+describe('AC-8302.3 injGroupChoice · saveInjGroup: 저장 묶음(고른 묶음 → 기본 규칙)', () => {
+  const nerve = group('신경주사', ['INJ1', 'INJ2'])
+  const block = group('block', ['BLK1'], { out: ['XOUT'], cond: [{ code: 'BLK1', unless: ['PT1'] }] })
+  const emptyPick = group('빈 묶음', [])
+  const groups = [group('물리치료', ['PT1']), emptyPick, nerve, block]
+
+  it('AC-8302.3: 고른 묶음 id가 처방이 든 묶음에 있으면 그 줄이다(이름에 주사가 없어도, 앞에 주사 묶음이 있어도)', () => {
+    expect(injGroupChoice(groups, 'g-block')).toBe(block)
+    expect(saveInjGroup(groups, 'g-block')).toEqual({ key: groupKey(block.codes, block), name: 'block' })
+    // 빼는 처방·조건까지 열쇠에 든다
+    expect(saveInjGroup(groups, 'g-block')!.key).not.toBe(groupKey(block.codes))
+  })
+
+  it("AC-8302.3: 고른 묶음이 null이면 기본 규칙(이름에 '주사'가 든 처방 묶음 → 처방이 든 첫 묶음)", () => {
+    expect(injGroupChoice(groups, null)).toBe(nerve)
+    expect(saveInjGroup(groups, null)).toEqual({ key: groupKey(nerve.codes, nerve), name: '신경주사' })
+    const manual = group('도수', ['MAN1'])
+    expect(injGroupChoice([group('주사', []), manual, block], null)).toBe(manual)
+  })
+
+  it('AC-8302.3: 고른 묶음이 지워졌거나(목록에 없음) 처방이 비었으면 기본 규칙이다', () => {
+    expect(injGroupChoice(groups, 'g-gone')).toBe(nerve)
+    expect(injGroupChoice(groups, 'g-빈 묶음')).toBe(nerve)
+    expect(saveInjGroup(groups, 'g-빈 묶음')).toEqual(saveInjGroup(groups, null))
+  })
+
+  it('AC-8302.3: 처방이 든 묶음이 없으면 고른 묶음이 있어도 null', () => {
+    expect(injGroupChoice([], 'g-block')).toBeNull()
+    expect(injGroupChoice([group('block', [])], 'g-block')).toBeNull()
+    expect(saveInjGroup([group('block', [])], 'g-block')).toBeNull()
+    expect(saveInjGroup([], null)).toBeNull()
+  })
+
+  it('AC-8302.3: defaultInjGroup(groups)는 saveInjGroup(groups, null)과 같다(inj-save 동작 그대로)', () => {
+    const cases: StatsRxGroup[][] = [groups, [], [emptyPick], [group('도수', ['MAN1']), block], [block, nerve]]
+    for (const list of cases) expect(defaultInjGroup(list)).toEqual(saveInjGroup(list, null))
   })
 })
 

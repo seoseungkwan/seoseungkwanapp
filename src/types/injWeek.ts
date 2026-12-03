@@ -1,5 +1,6 @@
 import type { DateRange } from './dates'
 import type { ErrorCode } from './errors'
+import type { StatsRxGroup } from './rxGroups'
 
 // 주차별 주사치료 현황 (spec inj-week REQ-8401, design.md §2). 화면 ↔ 통계 Worker가 주고받는 모양.
 // 답에는 원장님 이름(이름표가 없을 때만 진료의 코드)·달·날짜 칸·숫자만 있다(환자 번호·차트번호·환자별 날짜 없음, AC-8401.5)
@@ -41,14 +42,21 @@ export type InjGroup = { key: string; name: string }
 export type InjWeekSaveBody = InjWeekPage & { v: 1; group: string }
 /** 보내는 줄. hospital_id·updated_at은 DB가 정한다 */
 export type InjWeekSaveRow = { month: string; grp: string; loaded_to: string; page: InjWeekSaveBody }
-/** 읽은 저장본 한 달. savedAt = updated_at(ISO 글자 그대로) */
-export type InjWeekSaved = { month: string; group: string; savedAt: string; page: InjWeekPage }
+/** 읽은 저장본 한 달. grp = 그 줄의 묶음 열쇠(inj-group AC-8302.4로 더함), savedAt = updated_at(ISO 글자 그대로) */
+export type InjWeekSaved = { month: string; grp: string; group: string; savedAt: string; page: InjWeekPage }
 /** 저장 표시(값 없음): 달 · 묶음 열쇠 · 그 달 안 불러온 끝 날(YYYY-MM-DD) */
 export type InjWeekMark = { month: string; grp: string; loadedTo: string }
-/** 저장본 카드 입력. who: 보는 중 = 'admin', 아니면 'clinic' */
+/** 관리자 보는 의원 카드의 저장 묶음 고르기(inj-group REQ-8304). 그 병원 화면에는 없다 */
+export type InjWeekPick = {
+  groups: readonly StatsRxGroup[] // 보는 의원 처방 묶음(useStatsRxGroups.groups 그대로 — 카드가 id 있고 처방 든 것만 고른다)
+  chosen: string | null // 고른 묶음 id(auto_upload_plans.inj_group), 없으면 null
+  choose(id: string): Promise<boolean> // 성공 true · 실패 false(던지지 않음)
+}
+/** 저장본 카드 입력. who: 보는 중 = 'admin', 아니면 'clinic'. pick은 who === 'admin'일 때만 */
 export type InjWeekSavedView = {
   who: 'admin' | 'clinic'
   state: { kind: 'ready'; rows: InjWeekSaved[] } | { kind: 'failed'; code: ErrorCode }
+  pick?: InjWeekPick
 }
 /** [보고] 탭 카드 입력(StatsScreen → StatsSections → InjWeekSection). saved가 있으면 저장본 카드이고 ask·loads·loadedOn은 쓰지 않는다 */
 export type InjWeekCardInput = { ask: InjWeekAskFn; loads: number; loadedOn: string; saved?: InjWeekSavedView }

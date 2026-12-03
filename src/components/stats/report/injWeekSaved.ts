@@ -9,11 +9,23 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 export const INJ_SAVE_MAX_BYTES = 65_536 // 표 check와 같은 한도(jsonbBytes로 잼)
 export const TAB_SAVE_MONTHS = 13 // 통계 탭 한 번에 저장하는 가장 새 달 수
 
-// 기본 주사 묶음(inj-week AC-8402.2와 같은 규칙): 처방이 든 묶음 가운데 이름에 '주사'가 든 첫 묶음, 없으면 처방이 든 첫 묶음
-export function defaultInjGroup(groups: readonly StatsRxGroup[]): InjGroup | null {
+// 저장 묶음 줄(inj-group AC-8302.3): 처방이 든 묶음 가운데 id === chosen, 없으면(null·지워짐·처방 빔) 기본 규칙
+// (inj-week AC-8402.2와 같음 — 이름에 '주사'가 든 첫 묶음, 없으면 처방이 든 첫 묶음), 없으면 null
+export function injGroupChoice(groups: readonly StatsRxGroup[], chosen: string | null): StatsRxGroup | null {
   const choices = groups.filter((group) => group.codes.length > 0)
-  const chosen = choices.find((group) => group.name.includes('주사')) ?? choices[0]
-  return chosen === undefined ? null : { key: groupKey(chosen.codes, chosen), name: chosen.name }
+  const picked = chosen === null ? undefined : choices.find((group) => group.id === chosen)
+  return picked ?? choices.find((group) => group.name.includes('주사')) ?? choices[0] ?? null
+}
+
+// 저장 묶음의 { key: groupKey(codes, 묶음), name }, 없으면 null
+export function saveInjGroup(groups: readonly StatsRxGroup[], chosen: string | null): InjGroup | null {
+  const group = injGroupChoice(groups, chosen)
+  return group === null ? null : { key: groupKey(group.codes, group), name: group.name }
+}
+
+// 기본 주사 묶음 = 고른 묶음이 없을 때의 저장 묶음(inj-save 동작 그대로)
+export function defaultInjGroup(groups: readonly StatsRxGroup[]): InjGroup | null {
+  return saveInjGroup(groups, null)
 }
 
 // 장마다 보낼 줄(몸 = 장 + 판 번호 + 묶음 이름). 끝 날 = 그 달 안 불러온 끝 날

@@ -62,6 +62,7 @@ const ALL_CODES = [
   'E-STATS-GOAL-SAVE-FAILED',
   'E-STATS-LINE-READ-FAILED',
   'E-STATS-LINE-SAVE-FAILED',
+  'E-INJ-GROUP-SAVE-FAILED',
   'E-RULES-LOAD-FAILED',
   'E-SETTINGS-FAILED',
   'E-MEMO-NO-SETTINGS',
@@ -2197,5 +2198,30 @@ describe('AC-9904.4 만든 줄 오류 번호 둘', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(DOCTOR_LINES)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// spec inj-group REQ-8302: 관리자 보는 의원 카드에서 저장할 주사 묶음 바꾸기(lib/storage/injGroup.ts saveInjGroupChoice)의 번호 하나
+const INJ_GROUP = {
+  'E-INJ-GROUP-SAVE-FAILED': { what: '저장할 주사 묶음을 바꾸지 못했어요', fix: '인터넷 연결을 확인하고 다시 골라 주세요' },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-8302.5 저장할 주사 묶음 바꾸기 오류 번호', () => {
+  it('AC-8302.5: E-INJ-GROUP-SAVE-FAILED는 번호가 있고 무엇이·어떻게 고치나가 명세 글자 그대로다', () => {
+    expect(isErrorCode('E-INJ-GROUP-SAVE-FAILED')).toBe(true)
+    expect(ALL_CODES).toContain('E-INJ-GROUP-SAVE-FAILED')
+    expect(errorInfo('E-INJ-GROUP-SAVE-FAILED')).toEqual(INJ_GROUP['E-INJ-GROUP-SAVE-FAILED'])
+  })
+
+  it('AC-8302.5: 이 명세가 더하는 E-INJ- 번호는 이것 하나뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-INJ-'))).toEqual(['E-INJ-GROUP-SAVE-FAILED'])
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-8302.5: 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    expect(union).toContain("'E-INJ-GROUP-SAVE-FAILED'")
   })
 })
