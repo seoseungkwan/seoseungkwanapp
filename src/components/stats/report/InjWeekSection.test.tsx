@@ -6,24 +6,25 @@ import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekPick, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjWeekSection } from './InjWeekSection'
 
-// 주차별 주사치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404 · AC-8405.5, design.md §6, 시안 docs/mockups/inj-week 3판).
-// 저장본 카드(spec inj-save REQ-8205)와 관리자 보는 의원 '주사 묶음' 고르기(spec inj-group REQ-8304, 시안 docs/mockups/inj-group 시안 1).
+// 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404 · AC-8405.5, design.md §6, 시안 docs/mockups/inj-week 3판).
+// 저장본 카드(spec inj-save REQ-8205)와 저장본 아무 묶음 고르기·카드 글 '치료'(spec treat-week REQ-1901 · REQ-1907, design.md §6, 시안 docs/mockups/treat-week 2판).
 // 종이 안 글자·모양은 InjWeekPaper 시험이 본다. 여기서는 카드 · 고르기 줄 · 종이 장수 · 종이 아래 글 · 상자 · 인쇄 · 다시 묻기만 본다.
+// 종이 글자(묶음 꼬리표 앞말 등)는 treat-week TASK-4 몫이라 단언하지 않고, 종이에서는 묶음 이름·저장 시각·장수만 본다(AC-1901.4는 합친 뒤 TASK-10).
 // 이름·숫자는 모두 시험 안에서 지은 가짜다
 
-const TITLE = '주차별 주사치료 현황'
-const DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
+const TITLE = '주차별 치료 현황'
+const DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
 const ONE_CAPTION = '[인쇄]를 누르면 이 종이 두 장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요(원장님이 넷 이상이면 더 늘어요).'
 const TWO_CAPTION = '최근 3달을 고르면 한 달에 두 장씩, 네 장이 인쇄돼요.'
 const THREE_CAPTION = '최근 3달을 고르면 한 달에 두 장씩, 여섯 장이 인쇄돼요.'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
-const NO_GROUP_TEXT = "'주사'로 볼 처방 묶음이 있어야 주사율을 셀 수 있어요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 주사 묶음을 만들고 다시 불러오면 보여요."
+const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
 
 // ── 가짜 장(InjWeekPage) ──
 const cell = (n: number): InjCell => ({ days: n, fresh: 10 * n, freshInj: 8 * n, again: 50 * n, againInj: 30 * n, amount: 1_000_000 * n })
@@ -88,7 +89,18 @@ const prevButton = () => within(monthGroup()).getByRole('button', { name: '앞 �
 const nextButton = () => within(monthGroup()).getByRole('button', { name: '다음 달' })
 const printButton = () => within(part()).getByRole('button', { name: '인쇄' })
 const spanButton = (name: '이 달만' | '최근 3달') => within(within(part()).getByRole('group', { name: '인쇄할 달' })).getByRole('button', { name })
-const groupSelect = () => within(part()).getByRole('combobox', { name: '주사 묶음' }) as HTMLSelectElement
+const groupSelect = () => within(part()).getByRole('combobox', { name: '치료 묶음' }) as HTMLSelectElement
+const optionNames = () => [...groupSelect().options].map((o) => o.textContent)
+const valueName = () => groupSelect().selectedOptions[0]?.textContent
+// 묶음 칸에서 이름으로 고른다(값 모양은 보지 않는다)
+const chooseGroup = (name: string) => {
+  const option = [...groupSelect().options].find((o) => o.textContent === name)!
+  fireEvent.change(groupSelect(), { target: { value: option.value } })
+}
+// 종이 머리 묶음 꼬리표의 묶음 이름. 꼬리표 앞말('… 묶음: ')은 종이 몫(treat-week TASK-4)이라 보지 않는다
+const paperGroup = (paper: Element) =>
+  [...paper.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent ?? '').find((text) => text.includes(' 묶음: '))?.split(' 묶음: ')[1]
+const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING
 const memo = () => within(part()).queryByRole('textbox', { name: MEMO }) as HTMLTextAreaElement | null
 
 afterEach(() => {
@@ -118,7 +130,7 @@ describe('AC-8402.1: [보고] 탭 카드', () => {
   })
 })
 
-describe('AC-8402.2: 고르기 줄', () => {
+describe('AC-8402.2 · AC-1907.6: 고르기 줄(비트 불러옴은 지금 그대로)', () => {
   it('AC-8402.2: 처음 달은 Worker 기본 달(달 목록 없이 묻고 받은 장의 달)이고 ◀ YYYY년 M월 ▶ · 고를 수 있는 달 글이 있다', async () => {
     const { props } = draw()
     await shown()
@@ -147,14 +159,14 @@ describe('AC-8402.2: 고르기 줄', () => {
     expect(ask.mock.calls.at(-1)![0]).toEqual({ months: ['2026-09'], group: groupKey(JUSA.codes, JUSA) })
   })
 
-  it("AC-8402.2: 주사 묶음 고르기는 묶음 이름이고 처음은 이름에 '주사'가 든 첫 묶음, 바꾸면 그 묶음 열쇠로 다시 묻는다", async () => {
+  it("AC-8402.2·AC-1907.6: 치료 묶음 고르기는 묶음 이름이고 처음은 이름에 '주사'가 든 첫 묶음(defaultInjGroup), 바꾸면 그 묶음 열쇠로 다시 묻는다", async () => {
     const { props } = draw()
     await shown()
-    expect([...groupSelect().options].map((o) => o.textContent)).toEqual(['도수', '관절 주사', '신경차단'])
-    expect(groupSelect().selectedOptions[0]!.textContent).toBe('관절 주사')
-    fireEvent.change(groupSelect(), { target: { value: [...groupSelect().options][2]!.value } })
+    expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
+    expect(valueName()).toBe('관절 주사')
+    chooseGroup('신경차단')
     await waitFor(() => expect(vi.mocked(props.ask).mock.calls.at(-1)![0].group).toBe(groupKey(BLOCK.codes, BLOCK)))
-    expect(groupSelect().selectedOptions[0]!.textContent).toBe('신경차단')
+    expect(valueName()).toBe('신경차단')
   })
 
   it("AC-8402.2: 이름에 '주사'가 든 묶음이 없으면 첫 묶음이다", async () => {
@@ -252,7 +264,7 @@ describe('AC-8402.4: 직접 덧붙일 말 칸', () => {
   })
 })
 
-describe('AC-8402.5: 묶음 없음 상자', () => {
+describe('AC-8402.5 · AC-1901.1 · AC-1907.6: 묶음 없음 상자', () => {
   const box = () => within(part()).getByRole('heading', { name: NO_GROUP_TITLE }).parentElement!
 
   it('AC-8402.5: 불러온 묶음이 없으면 종이 대신 상자 + [묶음 고치기]이고 [인쇄]는 aria-disabled, 직접 쓰는 칸이 없다', async () => {
@@ -279,7 +291,7 @@ describe('AC-8402.5: 묶음 없음 상자', () => {
   })
 })
 
-describe('AC-8402.6: 불러온 기간 밖의 달', () => {
+describe('AC-8402.6 · AC-1907.6: 불러온 기간 밖의 달', () => {
   it('AC-8402.6: 다시 불러와 고른 달이 available에서 빠지면 상자이고 [인쇄]는 aria-disabled, ◀▶는 available 안 가장 가까운 달로 간다', async () => {
     const first = worker()
     const { rerender } = draw({ ask: first })
@@ -443,36 +455,70 @@ describe('AC-8404.1: 인쇄', () => {
   })
 })
 
-// ── 저장본 카드(spec inj-save REQ-8205, design.md §4, 시안 docs/mockups/inj-save 시안 1) ──
-// 저장본 묻기는 savedAsk(공유 약속)다. 여기서는 카드 글 · 고르기 줄 · 종이 머리 · 상자 · 오류 카드만 본다
-describe('REQ-8205: 저장본 카드', () => {
-  const ADMIN_DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 그 병원 비트 PC가 저장한 달만 고를 수 있어요.'
-  const CLINIC_DESC = '원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 비트 PC가 저장한 달만 고를 수 있어요.'
-  const EMPTY_TITLE = '아직 저장된 주사치료 현황이 없어요'
+// ── 저장본 카드(spec inj-save REQ-8205 · treat-week REQ-1907, 시안 docs/mockups/inj-save 시안 1 · docs/mockups/treat-week 2판) ──
+// 저장본 묻기는 savedAsk(공유 약속)다. 여기서는 카드 글 · 고르기 줄 · 종이 장수·묶음 이름·저장 시각 · 상자 · 오류 카드만 본다
+describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
+  const ADMIN_DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 그 병원 비트 PC가 저장한 달만 고를 수 있어요.'
+  const CLINIC_DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 비트 PC가 저장한 달만 고를 수 있어요.'
+  const EMPTY_TITLE = '아직 저장된 치료 현황이 없어요'
   const ADMIN_EMPTY = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
   const CLINIC_EMPTY = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.'
+  const unsavedTitle = (name: string) => `'${name}' 묶음은 아직 저장되지 않았어요`
+  const ADMIN_UNSAVED = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.'
+  const CLINIC_UNSAVED = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.'
+  const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
+  const ADMIN_NOTE_OCT = '그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월'
 
-  // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO), grp = 저장할 때 쓴 묶음 열쇠(기본은 지금 묶음 누구와도 다른 옛 열쇠)
-  const OLD_KEY = 't0123456789abcdef'
-  const savedRow = (month: string, savedAt: string, { to, group = '주사', grp = OLD_KEY }: { to?: string; group?: string; grp?: string } = {}): InjWeekSaved => ({
+  // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO), grp = 그 줄의 묶음 열쇠(기본은 관절 주사)
+  const JUSA_KEY = groupKey(JUSA.codes, JUSA)
+  const BLOCK_KEY = groupKey(BLOCK.codes, BLOCK)
+  const OLD_KEY = 't0123456789abcdef' // 묶음 처방을 고치기 전 옛 열쇠 — 지금 묶음 누구와도 다르다
+  const savedRow = (month: string, savedAt: string, { to, group = '관절 주사', grp = JUSA_KEY }: { to?: string; group?: string; grp?: string } = {}): InjWeekSaved => ({
     month,
     grp,
     group,
     savedAt,
     page: { month: fakeMonth(month, to), previous: null, ...MORE },
   })
-  // 9월·10월은 말일까지, 11월은 14일까지 저장(기본 달 = 말일까지 저장한 가장 새 달 = 10월)
+  // 관절 주사: 9월·10월은 말일까지, 11월은 14일까지 저장(기본 달 = 말일까지 저장한 가장 새 달 = 10월)
   const SEP = savedRow('2026-09', '2026-10-01T00:10:00+00:00')
   const OCT = savedRow('2026-10', '2026-11-14T22:52:07.123+00:00')
-  const NOV = savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14', group: '관절 주사', grp: groupKey(JUSA.codes, JUSA) })
-  const ROWS = [SEP, OCT, NOV]
-  const view = (rows: InjWeekSaved[], who: InjWeekSavedView['who'] = 'admin'): InjWeekSavedView => ({ who, state: { kind: 'ready', rows } })
+  const NOV = savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14' })
+  // 신경차단: 10월(말일까지)·11월(14일까지)만, 저장 시각이 관절 주사와 다르다
+  const B_OCT = savedRow('2026-10', '2026-11-13T01:05:00Z', { group: '신경차단', grp: BLOCK_KEY })
+  const B_NOV = savedRow('2026-11', '2026-11-14T03:20:00Z', { to: '2026-11-14', group: '신경차단', grp: BLOCK_KEY })
+  // 옛 열쇠 줄(8월): 어느 묶음에도 섞이지 않는다
+  const OLD_AUG = savedRow('2026-08', '2026-09-01T00:00:00Z', { group: '주사', grp: OLD_KEY })
+  // 표 읽기 차례(달, 같은 달은 grp)처럼 묶음이 섞여 온다
+  const ROWS = [OLD_AUG, SEP, B_OCT, OCT, B_NOV, NOV]
+  // 처방이 빈 묶음: 목록에서 빠진다
+  const EMPTY = group('빈 주사', [], 4)
+  const view = (rows: InjWeekSaved[], who: InjWeekSavedView['who'] = 'admin', chosen?: string | null): InjWeekSavedView => ({
+    who,
+    state: { kind: 'ready', rows },
+    ...(chosen === undefined ? {} : { chosen }),
+  })
   // Worker 묻기는 다른 달을 답한다 — 저장본 카드가 이것을 쓰면 시험이 깨진다
   const elsewhere = () => worker({ range: { from: '2026-01-01', to: '2026-03-31' }, available: ['2026-01', '2026-02', '2026-03'], fallback: '2026-03' })
   const drawSaved = (saved: InjWeekSavedView, over: Partial<Props> = {}) => draw({ ask: elsewhere(), loads: 0, loadedOn: '', saved, ...over })
   const paperRight = (paper: Element) => paper.querySelector('[data-part="band-right"]')!.textContent ?? ''
+  const atOctober = async () => {
+    await shown()
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+    await waitFor(() => expect(papers()).toHaveLength(2))
+  }
+  // 고르기 줄이 치료 묶음 칸 하나뿐(달·인쇄할 달·[인쇄]·안내 한 줄·직접 쓰는 칸·종이 없음)
+  const onlyGroupTool = () => {
+    expect(within(part()).getAllByRole('combobox')).toHaveLength(1)
+    expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
+    expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
+    expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
+    expect(within(part()).queryByText(/저장한 숫자예요/)).toBeNull()
+    expect(memo()).toBeNull()
+    expect(papers()).toHaveLength(0)
+  }
 
-  it('AC-8205.2: 보는 중(관리자)이면 제목 · 관리자 설명이고 Worker 묻기는 쓰지 않는다', async () => {
+  it('AC-8205.2·AC-1901.1: 보는 중(관리자)이면 제목 · 관리자 설명이고 Worker 묻기는 쓰지 않는다', async () => {
     const { props } = drawSaved(view(ROWS, 'admin'))
     await shown()
     expect(within(part()).getByText(ADMIN_DESC)).toBeTruthy()
@@ -481,14 +527,14 @@ describe('REQ-8205: 저장본 카드', () => {
     expect(props.ask).not.toHaveBeenCalled()
   })
 
-  it('AC-8205.2: 그 병원이면 그 병원 설명이다', async () => {
+  it('AC-8205.2·AC-1901.1: 그 병원이면 그 병원 설명이다', async () => {
     drawSaved(view(ROWS, 'clinic'))
     await shown()
     expect(within(part()).getByText(CLINIC_DESC)).toBeTruthy()
     expect(within(part()).queryByText(ADMIN_DESC)).toBeNull()
   })
 
-  it('AC-8205.3: 처음 달은 말일까지 저장한 가장 새 달이고 ◀▶는 저장된 달 사이만 간다', async () => {
+  it('AC-8205.3·AC-1907.2: 처음 달은 그 묶음이 말일까지 저장한 가장 새 달이고 ◀▶는 그 묶음이 저장된 달 사이만 간다(다른 묶음·옛 열쇠 달은 없음)', async () => {
     drawSaved(view(ROWS))
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
@@ -504,7 +550,7 @@ describe('REQ-8205: 저장본 카드', () => {
     await waitFor(() => expect(papers()).toHaveLength(2))
   })
 
-  it("AC-8205.3: 말일까지 저장한 달이 없으면 처음 달은 가장 새 달이다", async () => {
+  it('AC-8205.3: 말일까지 저장한 달이 없으면 처음 달은 가장 새 달이다', async () => {
     drawSaved(view([savedRow('2026-11', '2026-11-14T15:30:00Z', { to: '2026-11-14' })]))
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
@@ -512,30 +558,16 @@ describe('REQ-8205: 저장본 카드', () => {
     expect(nextButton().getAttribute('aria-disabled')).toBe('true')
   })
 
-  it("AC-8205.3: 주사 묶음 고르기는 누를 수 없고 고른 달 저장본의 묶음 이름 하나이며 title은 '저장할 때 쓴 묶음이에요'다", async () => {
+  it('AC-8205.3: 저장본 카드에는 [묶음 고치기]·비트 묶음 없음 상자·기간 밖 상자·고를 수 있는 달 글이 없다', async () => {
     drawSaved(view(ROWS))
-    await shown()
-    await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
-    expect(groupSelect().disabled).toBe(true)
-    expect(groupSelect().getAttribute('title')).toBe('저장할 때 쓴 묶음이에요')
-    expect([...groupSelect().options].map((o) => o.textContent)).toEqual(['주사'])
-    fireEvent.click(nextButton())
-    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
-    expect([...groupSelect().options].map((o) => o.textContent)).toEqual(['관절 주사'])
-  })
-
-  it('AC-8205.3: 처방 묶음이 없어도 저장본을 그리고 [묶음 고치기]·묶음 없음 상자·기간 밖 상자·고를 수 있는 달 글이 없다', async () => {
-    drawSaved(view(ROWS), { groups: [] })
-    await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await atOctober()
     expect(within(part()).queryByRole('heading', { name: NO_GROUP_TITLE })).toBeNull()
     expect(within(part()).queryByRole('button', { name: '묶음 고치기' })).toBeNull()
-    expect(within(part()).queryByText('묶음 없음')).toBeNull()
     expect(within(part()).queryByText(/불러온 기간 밖이에요/)).toBeNull()
     expect(within(part()).queryByText(/고를 수 있는 달/)).toBeNull()
   })
 
-  it('AC-8205.3: [최근 3달]은 고른 달과 그 앞 두 달 가운데 저장된 달이고 [인쇄]는 inj-week 그대로다', async () => {
+  it('AC-8205.3·AC-1907.2: [최근 3달]은 고른 달과 그 앞 두 달 가운데 그 묶음이 저장한 달이고 [인쇄]는 inj-week 그대로다', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     drawSaved(view(ROWS))
     await shown()
@@ -547,16 +579,17 @@ describe('REQ-8205: 저장본 카드', () => {
     fireEvent.click(nextButton())
     await waitFor(() => expect(papers()).toHaveLength(6))
     expect(within(part()).getByText(THREE_CAPTION)).toBeTruthy()
+    expect(papers().map(paperGroup)).toEqual(Array(6).fill('관절 주사'))
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
     fireEvent.click(printButton())
     expect(print).toHaveBeenCalledTimes(1)
     expect(document.documentElement.dataset.printMode).toBe('inj-week')
   })
 
-  it('AC-8205.4: 관리자 안내 한 줄은 고른 달 저장 시각(한국 시각)과 저장된 달 범위이고, 달을 바꾸면 그 달 시각이다', async () => {
+  it('AC-8205.4·AC-1907.2: 관리자 안내 한 줄은 고른 달 저장 시각(한국 시각)과 그 묶음이 저장된 달 범위이고, 달을 바꾸면 그 달 시각이다', async () => {
     drawSaved(view(ROWS, 'admin'))
     await shown()
-    await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월')).toBeTruthy())
+    await waitFor(() => expect(within(part()).getByText(ADMIN_NOTE_OCT)).toBeTruthy())
     fireEvent.click(nextButton())
     await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 11월 15일 00:30에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월')).toBeTruthy())
   })
@@ -580,12 +613,11 @@ describe('REQ-8205: 저장본 카드', () => {
 
   it("AC-8205.5: 종이 두 장 모두 머리 오른쪽 둘째 줄이 '{YYYY-MM-DD HH:mm} 저장'이고 묶음 꼬리표는 저장본 묶음 이름이다", async () => {
     drawSaved(view(ROWS))
-    await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await atOctober()
     for (const paper of papers()) {
       expect(paperRight(paper)).toContain('2026-11-15 07:52 저장')
       expect(paperRight(paper)).not.toContain('불러옴')
-      expect(within(paper as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+      expect(paperGroup(paper)).toBe('관절 주사')
     }
   })
 
@@ -604,22 +636,18 @@ describe('REQ-8205: 저장본 카드', () => {
       '2026-11-15 00:30 저장',
       '2026-11-15 00:30 저장',
     ])
-    expect(within(papers()[4] as HTMLElement).getByText('주사 묶음: 관절 주사')).toBeTruthy()
-    expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
+    expect(papers().map(paperGroup)).toEqual(Array(6).fill('관절 주사'))
     expect(memo()).not.toBeNull()
     expect(within(part()).getByText(MEMO_HINT)).toBeTruthy()
     fireEvent.change(memo()!, { target: { value: '재진 상담 문구 다시 정하기' } })
     expect(within(papers()[0] as HTMLElement).getByText('직접 쓴 말: 재진 상담 문구 다시 정하기')).toBeTruthy()
   })
 
-  it.each<[InjWeekSavedView['who'], string]>([
-    ['admin', ADMIN_EMPTY],
-    ['clinic', CLINIC_EMPTY],
-  ])('AC-8205.6: 저장본이 없으면(%s) 고르기 줄 없이 상자이고 직접 덧붙일 말 칸·[인쇄]·종이가 없다', async (who, text) => {
-    drawSaved(view([], who))
+  it('AC-8205.6·AC-1907.4: 그 병원은 저장본이 없으면 지금처럼 고르기 줄 없이 상자이고 직접 덧붙일 말 칸·[인쇄]·종이가 없다', async () => {
+    drawSaved(view([], 'clinic', BLOCK.id))
     await shown()
     const box = within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE }).parentElement!
-    expect(within(box).getByText(text)).toBeTruthy()
+    expect(within(box).getByText(CLINIC_EMPTY)).toBeTruthy()
     expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
     expect(within(part()).queryByRole('combobox')).toBeNull()
     expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
@@ -629,7 +657,7 @@ describe('REQ-8205: 저장본 카드', () => {
   })
 
   it('AC-8205.7: 저장본 읽기에 실패하면 고르기 줄 없이 제목·설명 아래 E-STATS-READ-FAILED 오류 카드다', async () => {
-    const { props } = drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' } })
+    const { props } = drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, chosen: BLOCK.id })
     await shown()
     expect(within(part()).getByText(ADMIN_DESC)).toBeTruthy()
     expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-STATS-READ-FAILED')
@@ -639,178 +667,223 @@ describe('REQ-8205: 저장본 카드', () => {
     expect(papers()).toHaveLength(0)
     expect(props.ask).not.toHaveBeenCalled()
   })
-  describe('REQ-8304: 관리자 보는 의원 카드의 주사 묶음 고르기', () => {
-    const PICK_TITLE = '고르면 다음 저장부터 그 묶음으로 세어요'
-    const FAILED_LINE = '저장할 주사 묶음을 바꾸지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요. 오류 번호 E-INJ-GROUP-SAVE-FAILED'
-    const ADMIN_NOTE_OCT = '그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월'
-    const pendingLine = (name: string) => `다음 저장부터 '${name}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`
-    // 목록에서 빠지는 묶음: 아직 저장 안 함(id 없음) · 처방이 빔
-    const UNSAVED: StatsRxGroup = { id: null, name: '새 주사', codes: ['X100'], sortOrder: 3 }
-    const EMPTY = group('빈 주사', [], 4)
-    const pickOf = (over: Partial<InjWeekPick> = {}): InjWeekPick => ({ groups: [...GROUPS, UNSAVED, EMPTY], chosen: null, choose: vi.fn(async () => true), ...over })
-    const viewPick = (rows: InjWeekSaved[], pick: InjWeekPick, who: InjWeekSavedView['who'] = 'admin'): InjWeekSavedView => ({ who, state: { kind: 'ready', rows }, pick })
-    const optionNames = () => [...groupSelect().options].map((o) => o.textContent)
-    const valueName = () => groupSelect().selectedOptions[0]?.textContent
-    const pending = () => within(part()).queryByText(/^다음 저장부터 '/)
-    const failedLine = () => within(part()).queryByRole('status')
-    const atOctober = async () => {
-      await shown()
-      await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
-      await waitFor(() => expect(papers()).toHaveLength(2))
-    }
-    // 결과를 시험이 정하는 choose
-    function deferredChoose() {
-      let settle: (ok: boolean) => void = () => undefined
-      const choose = vi.fn<InjWeekPick['choose']>(() => new Promise<boolean>((resolve) => (settle = resolve)))
-      return { choose, settle: (ok: boolean) => settle(ok) }
-    }
 
-    it("AC-8304.1: 칸은 누를 수 있고 title은 '고르면 다음 저장부터 그 묶음으로 세어요', 목록은 id 있고 처방 든 묶음(묶음 차례)이며 고른 묶음이 없으면 값은 기본 규칙 묶음이다", async () => {
-      drawSaved(viewPick(ROWS, pickOf()))
-      await atOctober()
-      expect(groupSelect().disabled).toBe(false)
-      expect(groupSelect().getAttribute('title')).toBe(PICK_TITLE)
-      expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
-      expect(valueName()).toBe('관절 주사')
-    })
+  describe('REQ-1907: 저장본 카드에서 아무 묶음이나 골라 바로 보기', () => {
+    it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
+      'AC-1907.1: (%s) 고른 묶음 저장본이 있으면 고르기 줄은 달 ◀▶ · 치료 묶음 · 인쇄할 달 · [인쇄] · 안내 한 줄 차례이고, 묶음 칸은 누를 수 있으며 title이 없고 목록은 처방이 든 묶음(묶음 차례)이다',
+      async (who) => {
+        drawSaved(view(ROWS, who), { groups: [...GROUPS, EMPTY] })
+        await atOctober()
+        expect(groupSelect().disabled).toBe(false)
+        expect(groupSelect().hasAttribute('title')).toBe(false)
+        expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
+        expect(valueName()).toBe('관절 주사')
+        const note = within(part()).getByText(/저장한 숫자예요/)
+        const order = [monthGroup(), groupSelect(), within(part()).getByRole('group', { name: '인쇄할 달' }), printButton(), note]
+        const tools = monthGroup().parentElement!.parentElement!
+        for (const [i, el] of order.entries()) {
+          expect(tools.contains(el)).toBe(true)
+          if (i > 0) expect(order[i - 1]!.compareDocumentPosition(el) & FOLLOWING).toBeTruthy()
+        }
+      },
+    )
 
-    it('AC-8304.1: 고른 묶음 id가 목록에 있으면 그 묶음이 값이고, 목록에 없으면(지워짐·저장 안 함·처방 빔) 기본 규칙 묶음이다', async () => {
-      const { rerender } = drawSaved(viewPick(ROWS, pickOf({ chosen: BLOCK.id })))
+    it("AC-1907.1: 처음 값은 injGroupChoice(목록, chosen) — 고른 묶음 id가 목록에 있으면 그 묶음이고 종이도 그 묶음 저장본이다", async () => {
+      drawSaved(view(ROWS, 'admin', BLOCK.id), { groups: [...GROUPS, EMPTY] })
       await atOctober()
       expect(valueName()).toBe('신경차단')
-      for (const chosen of ['g-지운 묶음', EMPTY.id]) {
-        rerender({ saved: viewPick(ROWS, pickOf({ chosen })) })
-        await waitFor(() => expect(valueName()).toBe('관절 주사'))
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      expect(paperRight(papers()[0]!)).toContain('2026-11-13 10:05 저장')
+    })
+
+    it.each<[string, string | null | undefined]>([
+      ['지운 묶음 id', 'g-지운 묶음'],
+      ['처방이 빈 묶음 id', 'g-빈 주사'],
+      ['null', null],
+      ['없음', undefined],
+    ])("AC-1907.1: 고른 묶음이 %s이면 처음 값은 이름에 '주사'가 든 첫 묶음이다", async (_name, chosen) => {
+      drawSaved(view(ROWS, 'clinic', chosen), { groups: [...GROUPS, EMPTY] })
+      await atOctober()
+      expect(valueName()).toBe('관절 주사')
+      expect(paperGroup(papers()[0]!)).toBe('관절 주사')
+    })
+
+    it("AC-1907.1: 묶음을 골라도 서버에 아무것도 쓰지 않고 '다음 저장부터' 줄·고르기 실패 줄이 없다", async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      drawSaved(view(ROWS, 'admin', null))
+      await atOctober()
+      chooseGroup('신경차단')
+      await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
+      chooseGroup('도수')
+      await waitFor(() => expect(within(part()).getByRole('heading', { level: 4, name: unsavedTitle('도수') })).toBeTruthy())
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(setItem).not.toHaveBeenCalled()
+      expect(within(part()).queryByText(/다음 저장부터/)).toBeNull()
+      expect(within(part()).queryByRole('status')).toBeNull()
+    })
+
+    it('AC-1907.2: 묶음을 고르면 그 자리에서 그 묶음 저장본으로 다시 그린다 — 고른 달이 그 묶음에 있으면 그대로이고 종이 묶음 이름·저장 시각·안내 한 줄은 그 묶음 줄의 것이다', async () => {
+      const { props } = drawSaved(view(ROWS, 'admin'))
+      await atOctober()
+      chooseGroup('신경차단')
+      await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
+      expect(valueName()).toBe('신경차단')
+      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
+      expect(papers()).toHaveLength(2)
+      for (const paper of papers()) {
+        expect(paperGroup(paper)).toBe('신경차단')
+        expect(paperRight(paper)).toContain('2026-11-13 10:05 저장')
       }
+      expect(within(part()).getByText('그 병원 비트 PC에서 11월 13일 10:05에 저장한 숫자예요 · 저장된 달: 2026년 10월 ~ 11월')).toBeTruthy()
+      // 신경차단은 10월이 가장 옛 저장 달이다
+      expect(prevButton().getAttribute('aria-disabled')).toBe('true')
+      expect(nextButton().getAttribute('aria-disabled')).not.toBe('true')
+      fireEvent.click(nextButton())
+      await waitFor(() => expect(paperRight(papers()[0]!)).toContain('2026-11-14 12:20 저장'))
+      expect(within(part()).getByText('그 병원 비트 PC에서 11월 14일 12:20에 저장한 숫자예요 · 저장된 달: 2026년 10월 ~ 11월')).toBeTruthy()
+      // 다시 관절 주사: 11월은 관절 주사에도 있다
+      chooseGroup('관절 주사')
+      await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('관절 주사'))
+      expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy()
+      expect(paperRight(papers()[0]!)).toContain('2026-11-15 00:30 저장')
+      expect(prevButton().getAttribute('aria-disabled')).not.toBe('true')
+      expect(props.ask).not.toHaveBeenCalled()
     })
 
-    it('AC-8304.1: 목록이 비면 누를 수 없는 묶음 없음 하나이고 다음 저장 줄이 없으며 종이는 그대로다', async () => {
-      drawSaved(viewPick(ROWS, pickOf({ groups: [UNSAVED, EMPTY], chosen: EMPTY.id })))
+    it('AC-1907.2: 고른 달이 그 묶음에 없으면 그 묶음의 기본 달(말일까지 저장된 가장 새 달)이고, 최근 3달도 그 묶음 달만이다', async () => {
+      drawSaved(view(ROWS, 'clinic'))
       await atOctober()
-      expect(groupSelect().disabled).toBe(true)
-      expect(optionNames()).toEqual(['묶음 없음'])
-      expect(pending()).toBeNull()
-      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
-    })
-
-    it('AC-8304.1: 그 병원 화면(pick이 와도)은 잠긴 저장 묶음 칸이고, 읽기 실패 카드에는 칸이 없다', async () => {
-      drawSaved(viewPick(ROWS, pickOf(), 'clinic'))
-      await atOctober()
-      expect(groupSelect().disabled).toBe(true)
-      expect(groupSelect().getAttribute('title')).toBe('저장할 때 쓴 묶음이에요')
-      expect(optionNames()).toEqual(['주사'])
-      expect(pending()).toBeNull()
-      cleanup()
-      drawSaved({ who: 'admin', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, pick: pickOf() })
-      await shown()
-      expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-STATS-READ-FAILED')
-      expect(within(part()).queryByRole('combobox')).toBeNull()
-    })
-
-    it('AC-8304.2: 다른 묶음을 고르면 칸을 잠시 잠그고 choose(id)를 부르며, 참이면 그 묶음이 값이고 종이·달·인쇄는 그대로다', async () => {
-      const { choose, settle } = deferredChoose()
-      const pick = pickOf({ choose })
-      const { rerender } = drawSaved(viewPick(ROWS, pick))
-      await atOctober()
-      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
-      expect(choose).toHaveBeenCalledTimes(1)
-      expect(choose).toHaveBeenCalledWith(BLOCK.id)
-      await waitFor(() => expect(groupSelect().disabled).toBe(true))
-      expect(valueName()).toBe('신경차단')
-      // 성공이면 통계 화면이 새 chosen을 내린 뒤 참을 준다
-      rerender({ saved: viewPick(ROWS, { ...pick, chosen: BLOCK.id }) })
-      await act(async () => settle(true))
-      await waitFor(() => expect(groupSelect().disabled).toBe(false))
-      expect(valueName()).toBe('신경차단')
-      expect(failedLine()).toBeNull()
-      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
-      expect(papers()).toHaveLength(2)
-      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
-      expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
-    })
-
-    it('AC-8304.2: 거짓이면 앞 값으로 돌아가고 고르기 줄 끝(안내 한 줄 다음, 줄 폭 전체)에 실패 줄(role=status, negative 글)이 다음 고르기까지 보인다', async () => {
-      const choose = vi.fn<InjWeekPick['choose']>().mockResolvedValueOnce(false).mockResolvedValue(true)
-      drawSaved(viewPick(ROWS, pickOf({ choose })))
-      await atOctober()
-      fireEvent.change(groupSelect(), { target: { value: DOSU.id } })
-      const line = await waitFor(() => {
-        const found = failedLine()
-        expect(found).not.toBeNull()
-        return found!
-      })
-      expect(line.textContent).toBe(FAILED_LINE)
-      for (const c of ['basis-full', 'text-caption', 'text-negative']) expect(line.classList.contains(c), c).toBe(true)
-      expect(line.parentElement!.lastElementChild).toBe(line)
-      const note = within(part()).getByText(ADMIN_NOTE_OCT)
-      expect(note.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(valueName()).toBe('관절 주사')
-      expect(groupSelect().disabled).toBe(false)
-      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
-      expect(papers()).toHaveLength(2)
-      expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
-      // 다음 고르기에서 지운다
-      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
-      expect(failedLine()).toBeNull()
-      expect(choose).toHaveBeenLastCalledWith(BLOCK.id)
-      await waitFor(() => expect(groupSelect().disabled).toBe(false))
-      expect(failedLine()).toBeNull()
-    })
-
-    it("AC-8304.3: 값 묶음 열쇠가 고른 달 저장본 grp와 다르면 안내 한 줄 다음에 다음 저장 줄(줄 폭 전체·caption·accent-strong)이고, 같으면 없으며 종이는 저장본 그대로다", async () => {
-      const { rerender } = drawSaved(viewPick(ROWS, pickOf()))
-      await atOctober()
-      // 10월 저장본은 옛 열쇠 · 값 묶음은 관절 주사
-      const line = within(part()).getByText(pendingLine('관절 주사'))
-      expect(line.previousElementSibling?.textContent).toBe(ADMIN_NOTE_OCT)
-      for (const c of ['basis-full', 'text-caption', 'text-accent-strong']) expect(line.classList.contains(c), c).toBe(true)
-      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 주사')).toBeTruthy()
-      // 11월 저장본은 관절 주사 열쇠 — 같으면 없다
+      fireEvent.click(prevButton())
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
+      chooseGroup('신경차단')
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
+      await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
+      expect(within(part()).getByText('비트 PC에서 11월 13일 10:05에 저장한 숫자예요 · 이 PC에서 비트를 불러오면 새 숫자로 바뀌어요')).toBeTruthy()
       fireEvent.click(nextButton())
       await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
-      expect(pending()).toBeNull()
-      // 다른 묶음을 고르면 그 이름으로 보인다
-      rerender({ saved: viewPick(ROWS, pickOf({ chosen: BLOCK.id })) })
-      await waitFor(() => expect(within(part()).getByText(pendingLine('신경차단'))).toBeTruthy())
-      expect(within(papers()[0] as HTMLElement).getByText('주사 묶음: 관절 주사')).toBeTruthy()
+      fireEvent.click(spanButton('최근 3달'))
+      await waitFor(() => expect(papers()).toHaveLength(4))
+      expect(papers().map(paperGroup)).toEqual(Array(4).fill('신경차단'))
+      expect(within(part()).getByText(TWO_CAPTION)).toBeTruthy()
     })
 
-    it('AC-8304.4: 저장본이 없으면 고르기 줄은 주사 묶음 칸 하나이고 고른 묶음이 있으면 다음 저장 줄, 그 아래 저장 없음 상자는 그대로다', async () => {
-      drawSaved(viewPick([], pickOf({ chosen: BLOCK.id })))
-      await shown()
+    it('AC-1907.2: 그 묶음에 말일까지 저장된 달이 없으면 그 묶음의 가장 새 달이다', async () => {
+      drawSaved(view([SEP, OCT, NOV, B_NOV]))
+      await atOctober()
+      fireEvent.click(prevButton())
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
+      chooseGroup('신경차단')
+      await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+      await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
+      expect(prevButton().getAttribute('aria-disabled')).toBe('true')
+      expect(nextButton().getAttribute('aria-disabled')).toBe('true')
+      expect(within(part()).getByText('그 병원 비트 PC에서 11월 14일 12:20에 저장한 숫자예요 · 저장된 달: 2026년 11월')).toBeTruthy()
+    })
+
+    it.each<[InjWeekSavedView['who'], string]>([
+      ['admin', ADMIN_UNSAVED],
+      ['clinic', CLINIC_UNSAVED],
+    ])('AC-1907.3: (%s) 고른 묶음 열쇠의 저장본이 없으면 고르기 줄은 치료 묶음 칸 하나이고 그 아래 아직 저장되지 않은 묶음 상자다', async (who, text) => {
+      drawSaved(view(ROWS, who))
+      await atOctober()
+      chooseGroup('도수')
+      const box = await waitFor(() => within(part()).getByRole('heading', { level: 4, name: unsavedTitle('도수') }).parentElement!)
+      expect(within(box).getByText(text)).toBeTruthy()
+      onlyGroupTool()
       expect(groupSelect().disabled).toBe(false)
-      expect(groupSelect().getAttribute('title')).toBe(PICK_TITLE)
+      expect(valueName()).toBe('도수')
+      expect(groupSelect().compareDocumentPosition(box) & FOLLOWING).toBeTruthy()
+      // 다른 묶음을 고르면 AC-1907.1(그 묶음 종이)
+      chooseGroup('신경차단')
+      await waitFor(() => expect(papers()).toHaveLength(2))
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
+      expect(within(part()).queryByRole('heading', { name: unsavedTitle('도수') })).toBeNull()
+    })
+
+    it("AC-1907.3: 처음 묶음이 저장 안 된 묶음이면(이름에 '주사'가 든 묶음이 없어 첫 묶음) 바로 상자이고, 저장된 묶음을 고르면 같은 칸 그대로 그 종이다", async () => {
+      drawSaved(view(ROWS, 'admin'), { groups: [DOSU, BLOCK] })
+      await shown()
+      await waitFor(() => expect(within(part()).getByRole('heading', { level: 4, name: unsavedTitle('도수') })).toBeTruthy())
+      expect(within(part()).getByText(ADMIN_UNSAVED)).toBeTruthy()
+      onlyGroupTool()
+      const select = groupSelect()
+      chooseGroup('신경차단')
+      await waitFor(() => expect(papers()).toHaveLength(2))
+      expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      expect(groupSelect()).toBe(select)
+    })
+
+    it('AC-1907.4: 저장본이 하나도 없으면 관리자는 고르기 줄 = 치료 묶음 칸 하나(같은 목록·처음 값) + 저장 없음 상자다', async () => {
+      drawSaved(view([], 'admin', BLOCK.id), { groups: [...GROUPS, EMPTY] })
+      await shown()
+      onlyGroupTool()
+      expect(groupSelect().disabled).toBe(false)
+      expect(groupSelect().hasAttribute('title')).toBe(false)
       expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
       expect(valueName()).toBe('신경차단')
-      expect(within(part()).getAllByRole('combobox')).toHaveLength(1)
-      expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
-      expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
-      expect(within(part()).queryByRole('button', { name: '인쇄' })).toBeNull()
-      expect(memo()).toBeNull()
-      expect(papers()).toHaveLength(0)
-      const line = within(part()).getByText(pendingLine('신경차단'))
       const box = within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE }).parentElement!
       expect(within(box).getByText(ADMIN_EMPTY)).toBeTruthy()
-      expect(groupSelect().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(line.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(groupSelect().compareDocumentPosition(box) & FOLLOWING).toBeTruthy()
+      // 골라도 저장 없음 상자 그대로(아직 저장 안 된 묶음 상자가 아님)
+      chooseGroup('도수')
+      expect(valueName()).toBe('도수')
+      expect(within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE })).toBeTruthy()
+      expect(within(part()).queryByRole('heading', { name: unsavedTitle('도수') })).toBeNull()
     })
 
-    it('AC-8304.4: 저장본이 없고 고른 묶음이 없으면 다음 저장 줄이 없고, 고르기 실패는 같은 실패 줄이다 · 그 병원 화면은 고르기 줄이 없다', async () => {
-      const choose = vi.fn<InjWeekPick['choose']>(async () => false)
-      drawSaved(viewPick([], pickOf({ choose })))
+    it('AC-1907.4: 저장본이 없고 처방이 든 묶음도 없으면 관리자 칸은 누를 수 없는 묶음 없음 하나다', async () => {
+      drawSaved(view([], 'admin'), { groups: [EMPTY] })
       await shown()
-      expect(valueName()).toBe('관절 주사')
-      expect(pending()).toBeNull()
-      fireEvent.change(groupSelect(), { target: { value: BLOCK.id } })
-      await waitFor(() => expect(failedLine()?.textContent).toBe(FAILED_LINE))
-      expect(choose).toHaveBeenCalledWith(BLOCK.id)
-      expect(valueName()).toBe('관절 주사')
-      cleanup()
-      drawSaved(viewPick([], pickOf({ chosen: BLOCK.id }), 'clinic'))
-      await shown()
-      expect(within(part()).queryByRole('combobox')).toBeNull()
-      expect(pending()).toBeNull()
-      expect(within(part()).getByText(CLINIC_EMPTY)).toBeTruthy()
+      onlyGroupTool()
+      expect(groupSelect().disabled).toBe(true)
+      expect(optionNames()).toEqual(['묶음 없음'])
+      expect(within(part()).getByRole('heading', { level: 4, name: EMPTY_TITLE })).toBeTruthy()
     })
+
+    it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
+      'AC-1907.5: (%s) 저장본은 있는데 처방이 든 묶음이 없으면 고르기 줄 = 누를 수 없는 묶음 없음 칸 하나이고 처방 묶음 없음 상자다([묶음 고치기] 없음)',
+      async (who) => {
+        drawSaved(view(ROWS, who), { groups: [EMPTY] })
+        await shown()
+        const box = within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE }).parentElement!
+        expect(within(box).getByText(SAVED_NO_GROUP_TEXT)).toBeTruthy()
+        expect(within(part()).queryByText(NO_GROUP_TEXT)).toBeNull()
+        expect(within(part()).queryByRole('button', { name: '묶음 고치기' })).toBeNull()
+        onlyGroupTool()
+        expect(groupSelect().disabled).toBe(true)
+        expect(optionNames()).toEqual(['묶음 없음'])
+        expect(groupSelect().compareDocumentPosition(box) & FOLLOWING).toBeTruthy()
+      },
+    )
+  })
+})
+
+describe('AC-1901.1: 카드 글자', () => {
+  it("AC-1901.1: 비트 불러온 카드는 h3 '주차별 치료 현황' · 안내 앞말 치료율 · 묶음 칸 이름 '치료 묶음'이다", async () => {
+    draw()
+    await shown()
+    expect(part().querySelector('h3')!.textContent).toBe('주차별 치료 현황')
+    expect(within(part()).getByText(DESC)).toBeTruthy()
+    expect(groupSelect()).toBeTruthy()
+    expect(within(part()).queryByRole('combobox', { name: '주사 묶음' })).toBeNull()
+  })
+
+  it("AC-1901.1: 저장본 카드도 같은 제목 · 칸 이름이고, 저장본 없음 상자 제목은 '아직 저장된 치료 현황이 없어요'다", async () => {
+    draw({ loads: 0, loadedOn: '', saved: { who: 'admin', state: { kind: 'ready', rows: [] } } })
+    await shown()
+    expect(part().querySelector('h3')!.textContent).toBe('주차별 치료 현황')
+    expect(groupSelect()).toBeTruthy()
+    expect(within(part()).getByRole('heading', { level: 4, name: '아직 저장된 치료 현황이 없어요' })).toBeTruthy()
+  })
+
+  it("AC-1901.1: 비트 불러옴 묶음 없음 상자는 h4 '처방 묶음이 없어요' + 치료율 글 + [묶음 고치기]다", async () => {
+    draw({ groups: [] })
+    await shown()
+    const box = within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE }).parentElement!
+    expect(within(box).getByText(NO_GROUP_TEXT)).toBeTruthy()
+    expect(within(box).getByRole('button', { name: '묶음 고치기' })).toBeTruthy()
   })
 })
