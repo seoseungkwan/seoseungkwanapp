@@ -12,7 +12,7 @@
 - 마지막(코드 작업 아님): 다 합친 뒤 전체 시험·lint·build 한 번, 합성 자료 화면 찍기, 검토 한 번.
 
 ## 공유 약속 지키기
-- 세 작업은 design.md '공유 약속'의 이름·형·함수 모양을 글자 그대로 따른다.
+- Phase 1 네 작업은 design.md '공유 약속'의 이름·형·함수 모양을 글자 그대로 따른다.
 - 주인이 아닌 작업은 그 파일(`src/types/monthOnce.ts`·`src/types/payload.ts`·`src/components/stats/pickSet.ts`는 TASK-2, `src/types/analysis.ts`는 TASK-1)의 임시 뼈대를 '공유 약속'과 똑같이 자기 작업 폴더에 만들어 컴파일·시험해도 된다. 뼈대는 커밋하지 않는다(커밋 전 `git status`에 자기 Files만 남긴다). 합치면 주인 것이 들어간다.
   - TASK-3은 `pickKeyOf`가 필요하다(화면 시험의 날 줄 열쇠). 뼈대는 design.md 그대로 `groupKey([...codes, PICK_KEY_MARK])`.
 - 합친 뒤 전체 시험을 한 번 돌린다(뼈대와 실제가 다르면 거기서 잡힌다).

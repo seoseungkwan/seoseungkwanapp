@@ -115,7 +115,7 @@ export function otherRxOptions(days: readonly DayPayload[], range: DateRange, to
 - 보는 기간(끝이 오늘 뒤면 어제까지)의 날 줄, 같은 날은 뒤의 줄. 없으면 none.
 - 그날 볼 신환이 있는지: 합쳐서 = 처방 줄 가운데 `set.codes`(codeKey)에 든 줄의 `newPatients > 0`이 하나라도, 처방 하나 = codeKey가 `code`와 같은 첫 처방 줄의 `newPatients > 0`(monthOnceView와 같은 판단). 없으면 그날은 보지 않는다.
 - 볼 날의 종류(AC-2304.3): `monthOnceTo` 없음·(처방 하나) 그 줄 `monthOnce` 없음 → 그 달 모름 + missing · (처방 하나) 그 줄 `onceDoctors` 없음 / (합쳐서) `pickOnce?.key !== set.key`·`pickOnce.doctors` 없음 → 그 달 모름 + old · 아니면 원장님 몫을 센 날. 지난 달이고 `monthOnceTo !== 그 달 말일`이면 그 달 1회 모름 + missing(신환은 더함).
-- 달 칸·합계·비율·원장님 차례는 requirements AC-2304.4~1404.6. 달 칸 글은 monthOnceView의 `labelOf`, 비율은 `rateOf`(TASK-3이 monthOnceView.ts에서 내보내기만 더한다 — 동작은 그대로).
+- 달 칸·합계·비율·원장님 차례는 requirements AC-2304.4~2306.6. 달 칸 글은 monthOnceView의 `labelOf`, 비율은 `rateOf`(TASK-3이 monthOnceView.ts에서 내보내기만 더한다 — 동작은 그대로).
 - `otherRxOptions`(AC-2304.7): 같은 날 줄 고르기·기간 규칙, codeKey로 묶음, 이름은 가장 늦은 날 줄 이름(빈 글이면 코드), 고른 처방 codeKey 뺌, 신환 많은 차례·같으면 code.
 ### 고르기 상태 (두 카드 같은 규칙, 카드마다 따로)
 - `chosen: string | null`(누른 단추의 codeKey, null = 합쳐서)와 `other: string | null`(select로 고른 codeKey, 보는 중에만). `other`가 있고 지금 목록에 있으면 choice = `{ kind: 'rx', code: other }`, 단추는 모두 `aria-pressed` 거짓. 단추를 누르면 `other = null`. 목록에서 빠진 `other`는 없는 것으로 본다(AC-2307.5, select 값도 '').
