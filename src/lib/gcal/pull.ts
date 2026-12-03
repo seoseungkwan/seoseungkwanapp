@@ -1,17 +1,31 @@
 import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { offScope } from '@/lib/calendar/goff'
-import { colorFromId, type FixGuess as ParsedGuess, type GApptPatch, type GColor, type GEvent, type GNewRow, type GParsedFix, type OffPerson, type SyncCtx } from '@/lib/calendar/gshapes'
+import {
+  colorFromId,
+  G_COLOR_ID,
+  type FixGuess as ParsedGuess,
+  type GApptPatch,
+  type GColor,
+  type GEvent,
+  type GNewRow,
+  type GParsedFix,
+  type OffPerson,
+  type ParseCtx,
+  type SyncCtx,
+} from '@/lib/calendar/gshapes'
 import { decideEvent } from '@/lib/calendar/gsync'
+import { parseGoogleEvent } from '@/lib/calendar/gtitle'
 import type { ApptDraft, CalAllDay, CalAppt } from '@/types/calendar'
 import type { FixGuess, GcalFix, GcalFixInput, GcalLink, GcalOffDay } from '@/types/gcal'
 import { GcalCallError, readEvents, readNext, readNow, type GcalErrorCode } from './client'
-import { clip, dayStartIso, maskText, toMs, yearsAhead, type GcalDeps, type GcalParts, type MemoColor } from './deps'
+import { clip, dayStartIso, localStamp, maskText, toMs, yearsAhead, type GcalDeps, type GcalParts, type MemoColor } from './deps'
 
 // 구글 → 웹앱 받기(spec google-link REQ-8525, design.md 12-1). 판단은 lib/calendar/gsync decideEvent, 적기는 저장 함수(조건 고치기·유일 제약)만.
 // 두 PC가 함께 받아도 같은 결과: 넣기는 (병원, g_event_id) 겹치면 건너뛰고, 고치기는 g_updated가 더 이를 때·g_wait_at이 읽은 글자 그대로일 때만.
 // 구글 글(제목·메모·고쳐야 할 것·off 줄 제목)은 적기 전에 maskText(AC-8505.3).
 // 휴무 줄 색(REQ-8547, design.md 21-5): off로 알아본 일정 가운데 updated가 가장 나중인 것의 색이 지금 휴무 줄 색과 다르면 받기 끝에 그 색으로(실패는 삼킴)
 // 종일 메모 색(REQ-8554, design.md 21-13): 메모 줄에 그 구글 일정 색(colorId 없음 = 'default')을 적고, 받기 끝에 이 고침 전 메모의 빈 색을 채운다(실패는 삼킴)
+// 남은 고쳐야 할 것(gcal-nostaff REQ-9502, design.md 2절): 받기 성공 끝에 열린 시간 줄을 지금 설정으로 다시 알아봐 예약이 되면 넣고 지운다(실패는 삼킴)
 
 const OVERLAP_MS = 60_000
 const MAX_PAGES = 200
@@ -52,9 +66,10 @@ export async function pullOnce(deps: GcalDeps): Promise<PullResult> {
     if (at) await store.advancePulled(at)
     const okAt = deps.now().toISOString()
     await store.markOk(okAt)
+    const settled = await settleFixes(deps, link, parts).catch(() => 0) // 고쳐야 할 것 넣기 실패 — 받기 결과 그대로, 다음 받기에 다시
     await followOffColor(deps, run.offEvents, link.look.offColor)
     await fillMemoColors(deps, link).catch(() => undefined) // 칸이 아직 없거나(SQL 전) 구글 목록 실패 — 받기 결과 그대로
-    return { ok: true, changed: run.changed, at: at ?? okAt, full }
+    return { ok: true, changed: run.changed + settled, at: at ?? okAt, full }
   } catch (err) {
     if (err instanceof GcalCallError) {
       await store.markFail(err.code, deps.now().toISOString()).catch(() => undefined)
@@ -145,6 +160,56 @@ export async function fillMemoColors(deps: GcalDeps, link: GcalLink): Promise<nu
     lastFillTry = deps.now().getTime()
     throw err
   }
+}
+
+/** 저장된 시간 고쳐야 할 것 → 구글 일정(그 줄의 제목·색·날·시작·길이). [예약표에 넣기](components fixApply.fixEvent)와 같은 꼴 — lib은 컴포넌트를 부르지 않는다 */
+function fixTimedEvent(fix: GcalFix): GEvent {
+  return {
+    id: fix.gEventId,
+    status: 'confirmed',
+    summary: fix.gTitle,
+    description: '',
+    allDay: false,
+    start: localStamp(fix.day, fix.start),
+    end: localStamp(fix.day, fix.start + fix.len),
+    colorId: fix.gColor ? G_COLOR_ID[fix.gColor] : null,
+    updated: fix.gUpdated,
+    recurring: false,
+  }
+}
+
+/**
+ * 열린 시간 고쳐야 할 것 가운데 지금 설정으로 예약이 되는 것을 넣고 지운다(gcal-nostaff REQ-9502, design.md 2절) — 받기 성공 끝에 한 번.
+ * 넣는 줄은 [예약표에 넣기]와 같다(구글 제목·색 그대로, g_keep_title, color_from google, g_from 'pull'). 구글은 부르지 않고, 날짜로 거르지 않는다.
+ * 보낸 줄이 0이면(개인정보 모양) 그 줄은 둔다. 겹쳐 건너뛴 넣기도 보낸 줄이라 지운다(예약은 이미 있음).
+ * 줄마다 따로 — 한 줄의 실패는 삼키고 다음 받기에 다시 한다. 목록 읽기 실패는 0. 넣은 수
+ */
+export async function settleFixes(deps: GcalDeps, link: GcalLink, parts: GcalParts): Promise<number> {
+  const { store } = deps
+  if (!link.linkedOn) return 0
+  let fixes: GcalFix[]
+  try {
+    fixes = await store.listFixes('open')
+  } catch {
+    return 0
+  }
+  const ctx: ParseCtx = { staff: parts.staff, kinds: parts.kinds, people: parts.people, look: link.look, arrival: link.rules.arrival, linkedOn: link.linkedOn }
+  let settled = 0
+  for (const fix of fixes) {
+    if (fix.state !== 'open' || fix.allDay) continue
+    try {
+      const parsed = parseGoogleEvent(fixTimedEvent(fix), ctx)
+      if (parsed.type !== 'appt') continue
+      const row = newApptRow({ ...parsed.appt, gEventId: fix.gEventId, gTitle: fix.gTitle, gUpdated: fix.gUpdated, colorFrom: 'google', gKeepTitle: true, gFrom: 'pull' })
+      const { sent } = await store.insertAppts([row])
+      if (sent === 0) continue // 이름·메모에 개인정보 모양(저장하지 않음) — 줄은 그대로 둔다
+      settled++
+      await store.deleteFix(fix.id)
+    } catch {
+      // 이 줄만 그대로 — 다음 받기에 다시 넣는다(넣기는 겹치면 건너뛰어 한 줄)
+    }
+  }
+  return settled
 }
 
 /** gcal_fixes guess(저장 모양): 알아본 칸만, 구글 글은 가린다 */
