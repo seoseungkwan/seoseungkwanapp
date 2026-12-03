@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "treat-week",
-  "approved_at": "2026-12-03T22:36:53Z",
+  "approved_at": "2026-12-03T23:41:55Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "763035658166ce7a1e07c139d7a96ed02221f22a2e0c0906936424ec9be0f802",
+  "spec_sha256": "3700724bd468168917aa1eebfb81eb124618807ce5c06de99f63b1340903c7d7",
   "scope": [
     "docs/ADR.md",
     "docs/UI_GUIDE.md",
