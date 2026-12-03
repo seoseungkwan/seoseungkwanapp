@@ -414,7 +414,7 @@ describe('injPaper — 2장 원장님 비교(compare)', () => {
     expect(injPaper(page(NOV, onlyKim), CTX).compare.side?.rows.map((r) => tdText(r.cells[6]))).toEqual(['▲ 5.9%', '–'])
   })
 
-  it('AC-8405.3: 신환이 다시 왔나 — 제목 · 작은 글 · 원장님마다 쌓은 막대(반올림 %, 8% 이상만 글) · 큰 재방문율 · 명수 줄 · 이름표 · 안내', () => {
+  it('AC-8405.3 · AC-5703.2: 신환이 다시 왔나 — 제목 · 작은 글 · 원장님마다 쌓은 막대(폭 = 명 ÷ 30일 지난 신환, 글은 반올림 %, 8% 이상만 글) · 큰 재방문율 · 명수 줄 · 이름표 · 안내', () => {
     const fate = injPaper(PAGE, CTX).compare.fate
     expect(fate.title).toBe('신환이 다시 왔나')
     expect(fate.sub).toBe('· 11월 신환, 첫날 뒤 30일 안')
@@ -426,9 +426,9 @@ describe('injPaper — 2장 원장님 비교(compare)', () => {
         name: '김하늘 원장',
         color: 0,
         parts: [
-          { kind: 'same', width: 0.58, label: '같은 원장님 58%' },
-          { kind: 'other', width: 0.08, label: '다른 원장님 8%' },
-          { kind: 'none', width: 0.35, label: '안 옴 35%' },
+          { kind: 'same', width: 23 / 40, label: '같은 원장님 58%' },
+          { kind: 'other', width: 3 / 40, label: '다른 원장님 8%' },
+          { kind: 'none', width: 14 / 40, label: '안 옴 35%' },
         ],
         big: '65%',
         bigLabel: '30일 안 재방문',
@@ -438,15 +438,36 @@ describe('injPaper — 2장 원장님 비교(compare)', () => {
         name: '박바다 원장',
         color: 1,
         parts: [
-          { kind: 'same', width: 0.25, label: '같은 원장님 25%' },
-          { kind: 'other', width: 0.05, label: null },
-          { kind: 'none', width: 0.7, label: '안 옴 70%' },
+          { kind: 'same', width: 5 / 20, label: '같은 원장님 25%' },
+          { kind: 'other', width: 1 / 20, label: null },
+          { kind: 'none', width: 14 / 20, label: '안 옴 70%' },
         ],
         big: '30%',
         bigLabel: '30일 안 재방문',
         note: '신환 20명 · 같은 원장님 5명 · 다른 원장님 1명 · 안 옴 14명',
       },
     ])
+  })
+
+  it('AC-5703.2: 조각 폭은 반올림하지 않은 명 ÷ 30일 지난 신환이라 세 조각 합이 100%다(반올림 % 합이 99·101이어도) — 글·큰 %는 반올림 그대로', () => {
+    // 1 · 1 · 1 / 3명(글 33 · 33 · 33 = 99%) · 1 · 1 · 4 / 6명(글 17 · 17 · 67 = 101%) · 23 · 3 · 14 / 40명(글 58 · 8 · 35 = 101%)
+    const fates: InjFate[] = [
+      { name: '김하늘 원장', cohort: 3, same: 1, other: 1, none: 1, waiting: 0 },
+      { name: '박바다 원장', cohort: 6, same: 1, other: 1, none: 4, waiting: 0 },
+      FATES[0]!,
+    ]
+    const rows = injPaper(page(NOV, OCT, { fates }), CTX).compare.fate.rows
+    rows.forEach((row, i) => {
+      const f = fates[i]!
+      expect(row.parts.map((part) => part.width), f.name).toEqual([f.same / f.cohort, f.other / f.cohort, f.none / f.cohort])
+      expect(row.parts.reduce((sum, part) => sum + part.width, 0), f.name).toBeCloseTo(1, 12)
+    })
+    expect(rows.map((row) => row.parts.map((part) => part.label))).toEqual([
+      ['같은 원장님 33%', '다른 원장님 33%', '안 옴 33%'],
+      ['같은 원장님 17%', '다른 원장님 17%', '안 옴 67%'],
+      ['같은 원장님 58%', '다른 원장님 8%', '안 옴 35%'],
+    ])
+    expect(rows.map((row) => row.big)).toEqual(['67%', '33%', '65%'])
   })
 
   it('AC-8405.3: cohort 0이면 세 칸 폭 0 · 글 없음 · 큰 글 –, 줄 색은 장의 원장님 차례, fates가 비면 이달 신환이 없어요', () => {

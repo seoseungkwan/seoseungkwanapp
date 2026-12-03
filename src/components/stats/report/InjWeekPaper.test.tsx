@@ -320,6 +320,89 @@ describe('AC-8403.7: 그래프 넷', () => {
   })
 })
 
+describe('AC-5703.3: 주차별 총 진료비 막대는 주차 칸 가운데에 나란히 — 모든 막대가 그림 영역 안(bar-scale)', () => {
+  // 그림판 W 250 · 왼쪽 눈금 L 32 · 오른쪽 여백 10 → 그림 영역 x 32 ~ 240
+  const W = 250
+  const L = 32
+  const span = W - L - 10
+  const r1 = (v: number) => Math.round(v * 10) / 10
+  const num = (el: Element, name: string) => Number(el.getAttribute(name))
+  const svgOf = (view: InjPaperView, k: number) => parts(drawFirst(view), 'chart')[k]!.querySelector('svg')!
+  const weekXs = (svg: Element) => [...svg.querySelectorAll('text')].filter((t) => /^\d+주$/.test(t.textContent ?? '')).map((t) => num(t, 'x'))
+  // 막대 그래프 자료만 바꾼 보기(주 n개 · 원장님 docs명, 값은 눈금 안)
+  const withBars = (n: number, docs: number): InjPaperView => {
+    const view = viewOf()
+    return {
+      ...view,
+      charts: view.charts.map((chart, k) =>
+        k === 3
+          ? {
+              ...chart,
+              weeks: Array.from({ length: n }, (_, w) => `${w + 1}주`),
+              series: Array.from({ length: docs }, (_, d) => Array.from({ length: n }, (_, w) => (chart.top * (1 + ((w + d) % 4))) / 5)),
+            }
+          : chart,
+      ),
+    }
+  }
+  const expectInside = (rects: Element[], name: string) => {
+    for (const rect of rects) {
+      expect(num(rect, 'x'), name).toBeGreaterThanOrEqual(L)
+      expect(num(rect, 'x') + num(rect, 'width'), name).toBeLessThanOrEqual(W - 10)
+    }
+  }
+
+  it('AC-5703.3: 5주 · 원장님 둘 — 막대마다 x ≥ 32 · x + width ≤ 240, 폭 = min(14, 208 ÷ 5 ÷ 3) − 1.5', () => {
+    const rects = [...svgOf(viewOf(), 3).querySelectorAll('rect')]
+    expect(rects).toHaveLength(10)
+    expectInside(rects, '5주 · 둘')
+    for (const rect of rects) expect(num(rect, 'width')).toBe(r1(Math.min(14, span / 5 / 3) - 1.5))
+  })
+
+  it('AC-5703.3: 가로축 N주 글은 칸 가운데 xb(k) = 32 + 208·(k + 0.5)/n이고, 그 주 원장님 막대 묶음의 가운데다', () => {
+    const svg = svgOf(viewOf(), 3)
+    const xs = weekXs(svg)
+    expect(xs).toEqual([0, 1, 2, 3, 4].map((k) => r1(L + (span * (k + 0.5)) / 5)))
+    // 막대 차례: 원장님마다 주 다섯(김하늘 0~4 · 박바다 5~9)
+    const rects = [...svg.querySelectorAll('rect')]
+    xs.forEach((x, k) => {
+      const group = [rects[k]!, rects[5 + k]!]
+      const left = Math.min(...group.map((rect) => num(rect, 'x')))
+      const right = Math.max(...group.map((rect) => num(rect, 'x') + num(rect, 'width')))
+      expect(x, `${k + 1}주`).toBeGreaterThan(left)
+      expect(x, `${k + 1}주`).toBeLessThan(right)
+      expect(Math.abs((left + right) / 2 - x), `${k + 1}주`).toBeLessThanOrEqual(1)
+    })
+  })
+
+  it.each([
+    [1, 2],
+    [6, 2],
+    [6, 4],
+    [4, 5],
+  ])('AC-5703.3: 주 %i개 · 원장님 %i명이어도 모든 막대가 그림 영역(32 ~ 240) 안이다', (n, docs) => {
+    const svg = svgOf(withBars(n, docs), 3)
+    const rects = [...svg.querySelectorAll('rect')]
+    expect(rects).toHaveLength(n * docs)
+    expectInside(rects, `${n}주 · ${docs}명`)
+    expect(weekXs(svg)).toEqual(Array.from({ length: n }, (_, k) => r1(L + (span * (k + 0.5)) / n)))
+  })
+
+  it('AC-5703.3: 선 그래프 셋은 그대로 — 첫 주가 x 32 · 마지막 주가 x 240(x(k) = 32 + 208·k/(n − 1)), 점도 같은 x', () => {
+    const paper = drawFirst()
+    const line = [0, 1, 2, 3, 4].map((k) => r1(L + (span * k) / 4))
+    expect(line).toEqual([32, 84, 136, 188, 240])
+    for (const chart of parts(paper, 'chart').slice(0, 3)) {
+      const svg = chart.querySelector('svg')!
+      expect(weekXs(svg)).toEqual(line)
+      expect(svg.querySelectorAll('rect')).toHaveLength(0)
+    }
+    // 신환주사율: 김하늘 점 넷(5주차 분모 0) 뒤 박바다 점 다섯
+    const dots = [...parts(paper, 'chart')[0]!.querySelectorAll('circle')]
+    expect(dots.slice(4).map((dot) => num(dot, 'cx'))).toEqual(line)
+  })
+})
+
 describe('AC-8405.1: 2장 머리 띠 · 쪽 번호', () => {
   it('AC-8405.1: 2장도 인쇄 표시 article이고 1장과 같은 단색 띠에 제목 원장님 비교 · 꼬리표 넷(통합 없음) · 오른쪽 같음, 계산 글 · 쪽 번호 2 / 2', () => {
     const view = viewOf()
@@ -369,7 +452,7 @@ describe('AC-8405.2: 원장님 나란히', () => {
 })
 
 describe('AC-8405.3: 신환이 다시 왔나', () => {
-  it('AC-8405.3: 원장님마다 색 점 + 이름 · 쌓은 막대(같은 원장님 cat-1 · 다른 원장님 map-other-ring · 안 옴 st-line-2, 8% 이상만 글) · 큰 재방문율 · 명수 줄', () => {
+  it('AC-8405.3 · AC-5703.2: 원장님마다 색 점 + 이름 · 쌓은 막대(같은 원장님 cat-1 · 다른 원장님 map-other-ring · 안 옴 st-line-2, 8% 이상만 글) · 큰 재방문율 · 명수 줄', () => {
     const view = viewOf()
     const fate = one(drawSecond(view), 'fate')
     const f = view.compare.fate
@@ -391,7 +474,10 @@ describe('AC-8405.3: 신환이 다시 왔나', () => {
       expect(one(row, 'big').textContent).toBe(`${r.big}${r.bigLabel}`)
       expect(one(row, 'fate-note').textContent).toBe(r.note)
     })
-    expect(one(rows[0]!, 'same').style.width).toBe('58%')
+    // AC-5703.2: 조각 폭은 반올림 없는 몫(23 ÷ 40 = 57.5%)이라 세 조각 폭 합이 100%다. 글은 반올림 % 그대로
+    expect(one(rows[0]!, 'same').style.width).toBe('57.5%')
+    expect(one(rows[0]!, 'same').textContent).toBe('같은 원장님 58%')
+    for (const row of rows) expect(['same', 'other', 'none'].reduce((sum, kind) => sum + parseFloat(one(row, kind).style.width), 0)).toBe(100)
     expect(one(rows[0]!, 'other').textContent).toBe('다른 원장님 8%')
     expect(one(rows[1]!, 'other').textContent).toBe('')
     expect(one(rows[0]!, 'big').textContent).toBe('65%30일 안 재방문')

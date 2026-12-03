@@ -262,13 +262,16 @@ const T = 8
 const round = (v: number) => Math.round(v * 10) / 10
 
 // 그래프 하나(AC-8403.7): 앞 셋은 선 + 흰 속 점, 주차별 총 진료비는 나란한 막대. 값이 없는 주는 점·막대 없음
+// 선은 첫 주·마지막 주가 그림 영역 끝(x), 막대는 주마다 같은 폭 칸의 가운데(xb)에 원장님 막대를 나란히 둬 모두 영역 안이다(bar-scale AC-5703.3)
 // colors = 원장님 줄마다 색 차례(1장 표 색 점과 같은 값 — 같은 이름 줄은 같은 색, 최종 검토)
 function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; colors: readonly number[] }) {
   const n = chart.weeks.length
   const x = (k: number) => L + (W - L - 10) * (n <= 1 ? 0.5 : k / (n - 1))
+  const xb = (k: number) => L + ((W - L - 10) * (k + 0.5)) / Math.max(1, n)
+  const weekX = bars ? xb : x
   const y = (v: number) => T + (H - T - B) * (1 - Math.min(1, Math.max(0, chart.top > 0 ? v / chart.top : 0)))
   const docs = chart.series.length
-  const bw = Math.min(14, (W - L - 10) / Math.max(1, n - 1) / (docs + 1))
+  const bw = Math.min(14, (W - L - 10) / Math.max(1, n) / (docs + 1))
   return (
     <svg role="img" aria-label={chart.name} viewBox={`0 0 ${W} ${H}`} className="mt-1 block h-auto w-full">
       {chart.ticks.map((tick, j) => {
@@ -283,7 +286,7 @@ function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; col
         )
       })}
       {chart.weeks.map((week, k) => (
-        <text key={week} x={round(x(k))} y={H - 2} fontSize={8} textAnchor="middle" fill="currentColor" className="text-st-muted">
+        <text key={week} x={round(weekX(k))} y={H - 2} fontSize={8} textAnchor="middle" fill="currentColor" className="text-st-muted">
           {week}
         </text>
       ))}
@@ -295,7 +298,7 @@ function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; col
                 if (v === null) return null
                 const top = round(y(v))
                 return (
-                  <rect key={k} x={round(x(k) - (docs * bw) / 2 + di * bw)} y={top} width={round(bw - 1.5)} height={round(H - B - top)} rx={1.5} className={pick(FILL, colors[di] ?? di)} />
+                  <rect key={k} x={round(xb(k) - (docs * bw) / 2 + di * bw)} y={top} width={round(bw - 1.5)} height={round(H - B - top)} rx={1.5} className={pick(FILL, colors[di] ?? di)} />
                 )
               })}
             </g>
