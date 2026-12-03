@@ -5,13 +5,17 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
+import { groupKey } from '@/components/stats/treatmentView'
+import { addDays, addMonths, monthOf, todayInKorea } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
+import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
 import type { StatsLoaded } from '@/types/stats'
 import { AutoUpload, START_DELAY_MS } from './AutoUpload'
 
-// 저절로 올리기 — 앱 틀 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기').
-// 진짜 Supabase·도우미·Worker에 붙지 않는다: supabaseBrowser·connectScreenBridge·createStatsWorker·requestLoad를 가짜로 바꾸고
+// 저절로 올리기 — 앱 틀 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기', spec inj-save AC-8204.6).
+// 진짜 Supabase·도우미·Worker에 붙지 않는다: supabaseBrowser·connectScreenBridge·createStatsWorker·requestLoad·requestInjWeek를 가짜로 바꾸고
+// 주사치료 현황 저장소(lib/storage/injWeeks — 원장·데스크 부르기 모양은 그 파일 시험이 본다)는 어떤 인자로 불렀는지만 본다.
 // 어느 함수·표를 불렀는지만 본다. 날짜·숫자·요양기관번호는 지어낸 값이다
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -19,8 +23,8 @@ vi.setConfig({ testTimeout: 60_000 })
 type Role = 'owner' | 'desk' | 'none'
 type Sent = { kind: 'rpc'; name: string; args: unknown } | { kind: 'from'; name: string; op: string }
 
-const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, world } = vi.hoisted(() => {
-  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0 }
+const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, world } = vi.hoisted(() => {
+  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[] }
   const PLAN = [{ months: 2, through_day: null }]
   const rpcData = (name: string): unknown => {
     if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN : []
@@ -47,7 +51,7 @@ const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, wo
     from: (name: string) => ({
       select: () => {
         world.sent.push({ kind: 'from', name, op: 'select' })
-        return chain(() => [])
+        return chain(() => (name === 'stats_rx_groups' ? world.rxRows : []))
       },
       upsert: () => {
         world.sent.push({ kind: 'from', name, op: 'upsert' })
@@ -78,11 +82,15 @@ const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, wo
   })
   const createStatsWorker = vi.fn(() => ({ postMessage: vi.fn(), terminate: vi.fn() }))
   const requestLoad = vi.fn()
-  return { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, world }
+  const requestInjWeek = vi.fn()
+  const readInjWeekMarks = vi.fn()
+  const saveInjWeeks = vi.fn()
+  return { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, world }
 })
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser }))
 vi.mock('@/lib/bridge/workerSink', () => ({ connectScreenBridge }))
-vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad }))
+vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad, requestInjWeek }))
+vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks, saveInjWeeks, readInjWeeks: vi.fn() }))
 
 const KEY = '33333333-3333-4333-8333-333333333333'
 // 비트 답(가짜): 읽은 기간의 끝 날 줄과 10월 달 줄 하나. 숫자는 저장 검사를 지나는 가장 작은 값이다
@@ -117,6 +125,19 @@ const view = (_worker: unknown, req: DateRange): StatsLoaded => ({
   months: [monthRow('2026-10')],
   days: [dayRow(req.to)],
   report: { daily: [], monthly: [] },
+})
+// 주사치료 현황 답(가짜): 물은 달마다 장 하나(원장님 이름·숫자만)
+const CELL = { days: 1, fresh: 1, freshInj: 1, again: 0, againInj: 0, amount: 1000 }
+const injView = (_worker: unknown, req: { months: string[] }): InjWeekView => ({
+  kind: 'ready',
+  range: { from: '2026-01-01', to: '2026-12-31' },
+  available: [...req.months],
+  pages: req.months.map((month) => ({
+    month: { month, from: `${month}-01`, to: `${month}-28`, last: `${month}-28`, weeks: [], doctors: [{ name: '가짜 원장', weeks: [], total: CELL }], total: CELL },
+    previous: null,
+    fates: [],
+    fees: null,
+  })),
 })
 
 let cookie = ''
@@ -166,6 +187,13 @@ beforeEach(() => {
   ;(globalThis as { chrome?: unknown }).chrome = { runtime: {} }
   requestLoad.mockReset()
   requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
+  world.rxRows = []
+  requestInjWeek.mockReset()
+  requestInjWeek.mockImplementation(async (worker: unknown, req: { months: string[] }) => injView(worker, req))
+  readInjWeekMarks.mockReset()
+  readInjWeekMarks.mockResolvedValue([])
+  saveInjWeeks.mockReset()
+  saveInjWeeks.mockResolvedValue({ saved: 3 })
   connectScreenBridge.mockClear()
   createStatsWorker.mockClear()
   supabaseBrowser.mockClear()
@@ -295,6 +323,54 @@ describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길', () => {
     for (const owner of ['claim_auto_upload', 'report_auto_upload', 'save_revenue_range']) expect(names).not.toContain(owner)
     // 표는 묶음 정의 둘(데스크가 지금도 읽는 표)만 읽는다
     expect([...new Set(tablesTouched())].sort()).toEqual(['stats_rx_groups.select', 'sunap_settings.select'])
+  })
+})
+
+describe('AC-8204.6 원장 길 · 데스크 길 — 주사치료 현황 표시 읽기 · 저장', () => {
+  // 처방 묶음 하나(이름에 주사, 지어낸 코드). 기본 주사 묶음 = 이 묶음
+  const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  const KEY = groupKey(['IN100'], { out: [], cond: [] })
+  // 표시 읽기 기간 = (어제의 달 − 2)의 1일 ~ 어제(한국 날짜)
+  const yesterday = () => addDays(todayInKorea(), -1)
+  const markFrom = () => `${addMonths(monthOf(yesterday()), -2)}-01`
+  const savedRows = () => {
+    expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+    return saveInjWeeks.mock.calls[0][0] as { month: string; grp: string; loaded_to: string; page: { v: number; group: string } }[]
+  }
+
+  it('AC-8204.6 원장이면 표시 읽기·저장을 원장 길(desk 없이)로 하고, 기본 주사 묶음으로 세 달을 물어 저장한다', async () => {
+    world.rxRows = [RX_ROW]
+    await opened()
+    await untilReport()
+    expect(readInjWeekMarks.mock.calls).toEqual([[markFrom(), yesterday()]])
+    const rows = savedRows()
+    expect(saveInjWeeks.mock.calls[0]).toHaveLength(1)
+    expect(rows.map((row) => row.month)).toEqual([2, 1, 0].map((back) => addMonths(monthOf(yesterday()), -back)))
+    for (const row of rows) expect(row).toMatchObject({ grp: KEY, page: { v: 1, group: '가짜 주사' } })
+    expect(requestInjWeek.mock.calls.map(([, req]) => req)).toEqual(rows.map((row) => ({ months: [row.month], group: KEY })))
+    expect(requestInjWeek.mock.calls.every(([worker]) => worker === createStatsWorker.mock.results[0].value)).toBe(true)
+    expect(rpcNames().some((name) => name.startsWith('desk_'))).toBe(false)
+  })
+
+  it('AC-8204.6 데스크면 표시 읽기·저장을 데스크 길({ desk: true })로 하고, 그 밖 데스크 부르기는 그대로다', async () => {
+    as('desk')
+    world.rxRows = [RX_ROW]
+    await opened()
+    await untilReport()
+    expect(readInjWeekMarks.mock.calls).toEqual([[markFrom(), yesterday(), { desk: true }]])
+    const rows = savedRows()
+    expect(saveInjWeeks.mock.calls[0]).toEqual([rows, { desk: true }])
+    expect(rows).toHaveLength(3)
+    for (const owner of ['claim_auto_upload', 'report_auto_upload', 'save_revenue_range']) expect(rpcNames()).not.toContain(owner)
+    expect([...new Set(tablesTouched())].sort()).toEqual(['stats_rx_groups.select', 'sunap_settings.select'])
+  })
+
+  it('AC-8204.2 처방이 든 묶음이 없으면 표시는 읽어도 주사치료 현황을 묻거나 저장하지 않는다', async () => {
+    await opened()
+    await untilReport()
+    expect(readInjWeekMarks).toHaveBeenCalledTimes(1)
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    expect(saveInjWeeks).not.toHaveBeenCalled()
   })
 })
 

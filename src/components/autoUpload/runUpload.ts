@@ -1,8 +1,9 @@
 import type { BitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
+import { collectInjPages, defaultInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
 import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
-import { compareYmd } from '@/lib/analytics/dates'
+import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { marksOfResult, progressOf, revenueSaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
 import { fillRange } from '@/lib/autoUpload/range'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
@@ -11,16 +12,19 @@ import type { MyUploadPlan, SavedSalesMark, StatsMarks, UploadReport } from '@/l
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
+import type { InjGroup, InjWeekMark, InjWeekSaveRow } from '@/types/injWeek'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsSunapGroups } from '@/types/stats'
 import type { SunapSettings } from '@/types/sunap'
-import { requestLoad, type WorkerLike } from '@/workers/statsClient'
+import { requestInjWeek, requestLoad, type WorkerLike } from '@/workers/statsClient'
 
 // 저절로 올리기 — 돌리기 한 번(spec admin-view REQ-8021 AC-8021.2~8021.7·AC-8021.11·AC-8024.7, design.md '저절로 올리기 — 돌리기').
 // 훅이 아니다(본보기 components/dashboard/live/readBitDays.ts). 저장소(원장 길·데스크 길 UploadAccess)·통로·Worker·시계·통로 차례·잠금·화면 숨김을
 // 인자로 받는다. 환자 자료 구역 밖이다: 비트 조각은 통로 포트로 Worker에 바로 가고, 여기에는 기간·요청 id·Worker가 만든 집계 줄만 온다
-// (저장은 통계 탭과 같은 partSave → saveStats, revenue.days → saveRange). 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
+// (저장은 통계 탭과 같은 partSave → saveStats, revenue.days → saveRange). 마지막 할 일 주사치료 현황(spec inj-save REQ-8204)은 같은 통로로
+// 최근 넉 달을 Worker에 남긴 뒤 세 달 장(원장님 이름·숫자)만 물어 saveInjWeeks로 둔다.
+// 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
 // 확인 창·알림·console은 없고, 어디서 실패해도 던지지 않는다
 
 /** 같은 브라우저 다른 탭과 한 곳만 돌게 하는 잠금 이름 */
@@ -43,9 +47,16 @@ export type UploadAccess = {
   readStatsMarks(from: string, to: string): Promise<StatsMarks>
   saveRevenue(range: DateRange, result: RevenueDaysResult): Promise<void>
   saveStats(input: SaveInput): Promise<unknown>
+  /** 주사치료 현황 저장 표시(달·묶음 열쇠·끝 날만). 원장 = 표, 데스크 = desk_inj_week_marks */
+  readInjMarks(from: string, to: string): Promise<InjWeekMark[]>
+  /** 주사치료 현황 장 저장. 원장 = 표 upsert, 데스크 = desk_upsert_inj_weeks */
+  saveInjWeeks(rows: readonly InjWeekSaveRow[]): Promise<unknown>
 }
-/** 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null) */
-export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null }
+/**
+ * 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null)와
+ * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null)
+ */
+export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null }
 export type UploadBridge = Pick<ScreenBridge, 'hello' | 'call' | 'stream' | 'close'>
 export type UploadWorker = WorkerLike & Pick<Worker, 'terminate'>
 export type RunDeps = {
@@ -93,7 +104,7 @@ async function bitMarkOf(subtle: Pick<SubtleCrypto, 'digest'> | undefined, code:
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만) */
+/** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만), 주사 묶음은 defaultInjGroup */
 export function uploadGroupsOf(rows: readonly StatsRxGroup[], settings: Pick<SunapSettings, 'blockGroup' | 'ptGroup'>): UploadGroups {
   const defOf = (id: string | null): RxGroupDef | null => {
     if (id === null) return null
@@ -102,7 +113,7 @@ export function uploadGroupsOf(rows: readonly StatsRxGroup[], settings: Pick<Sun
   }
   const block = defOf(settings.blockGroup)
   const pt = defOf(settings.ptGroup)
-  return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null }
+  return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: defaultInjGroup(rows) }
 }
 
 /** 원장 계획이 줄을 주면 원장 길, 아니면 데스크 계획 … 차례로. 모두 없으면 null. 읽기 실패는 그대로 던진다 */
@@ -142,7 +153,8 @@ export async function runUpload(deps: RunDeps): Promise<RunEnd> {
   }
 }
 
-// 읽기 넷(채울 기간 안 저장 표시 셋 + 묶음 정의) → 판을 모르는 초안. 빈 초안 + 그날 두 번째 열기면 여기서 끝(서버 읽기만)
+// 읽기 다섯(채울 기간 안 저장 표시 셋 + 묶음 정의 + 최근 세 달 주사치료 현황 표시) → 판을 모르는 초안.
+// 묶음·주사 표시 읽기 실패는 그 일만 뺀다(AC-8204.2). 빈 초안 + 그날 두 번째 열기면 여기서 끝(서버 읽기만)
 async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] }) | null> {
   const { access, plan, today } = deps
   const fill = fillRange(today, plan.months)
@@ -150,19 +162,22 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
   let coverage: DateRange[]
   let marks: StatsMarks
   let groups: UploadGroups | null
+  let injMarks: InjWeekMark[] | null
   try {
-    ;[sales, coverage, marks, groups] = await Promise.all([
+    ;[sales, coverage, marks, groups, injMarks] = await Promise.all([
       access.readSalesMarks(fill.from, fill.to),
       access.readCoverage(fill),
       access.readStatsMarks(fill.from, fill.to),
       deps.readGroups().catch(() => null),
+      access.readInjMarks(monthRange(addMonths(monthOf(fill.to), -2)).from, fill.to).catch(() => null),
     ])
   } catch {
     return null
   }
   const flags = groups === null ? null : { rx: groups.rx.length > 0, sunap: groups.sunap !== null }
+  const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, marks: injMarks } : null
   const planWith = (helperVersion: string | null) =>
-    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion })
+    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj })
   const draft = planWith(null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
@@ -272,6 +287,17 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           const result = await guard(bridge.call('revenue.days', task.range))
           await access.saveRevenue(task.range, result)
           for (const row of marksOfResult(result)) salesNow.set(row.date, row)
+        } else if (task.kind === 'inj-week') {
+          // 통계 조각과 같은 읽기·Worker 계산(남김) → 세 달을 한 달씩 물어 ready 장만 저장(통계 줄·덮은 기간은 저장하지 않는다)
+          const groups = ready.groups!
+          const inj = groups.inj!
+          const { id } = await guard(bridge.stream('stats.rows', task.read))
+          const view = await guard(
+            requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+          )
+          if (view.quality !== 'valid') throw new TaskError('E-BIT-DATA-UNSURE')
+          const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), inj.key, { months: task.months })
+          if (pages.length > 0) await access.saveInjWeeks(saveRowsOf(pages, inj))
         } else {
           const groups = ready.groups!
           const { part } = task
