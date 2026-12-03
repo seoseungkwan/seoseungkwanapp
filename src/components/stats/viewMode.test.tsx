@@ -585,6 +585,77 @@ describe('통계: viewing={null}이면 지금과 같다 (AC-8008.1·AC-8008.2)',
   })
 })
 
+// 환자 탭 '1회 신환 환자' 카드(rx-month-once AC-4307.1·AC-4307.6, design.md §3): 환자 카드 바로 아래. 보는 중이면 그 의원 저장된 날 줄과 그 의원이 고른 처방으로 그린다.
+// 날 줄의 1회 신환 숫자·열쇠는 지어낸 값이다
+describe('통계: 환자 탭 1회 신환 환자 카드 (AC-4307.1·AC-4307.6)', () => {
+  const MONTH_ONCE = '1회 신환 환자'
+  const ONCE_DAYS = ['2026-11-01', '2026-11-02'].map((ymd) => ({
+    ...day(ymd),
+    rx: [{ code: 'A100', name: '가짜처방', type: '3', patients: 3, newPatients: 1, returning: 2, monthOnce: 1 }],
+    monthOnceTo: '2026-11-12',
+    pickOnce: { key: groupKey(['A100']), newPatients: 1, once: 1 },
+  }))
+  const UIS_VIEW = {
+    state: 'ready' as const,
+    profile: { ...defaultProfile(), emr: 'uisarang' as const },
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  // 환자 탭을 고르고 환자 카드 바로 뒤 카드
+  const onceCard = () => card('stats-patients').nextElementSibling as HTMLElement
+  const rowTexts = (el: HTMLElement) => within(within(el).getByRole('table')).getAllByRole('row').map((row) => Array.from(row.children).map((cell) => cell.textContent))
+
+  beforeEach(() => {
+    vi.mocked(readDays).mockImplementation(async (range) => (range.from === R30.current.from ? read(ONCE_DAYS) : read()))
+  })
+
+  it('AC-4307.6·AC-4307.1: 보는 중이면 환자 카드 바로 아래에 같은 카드를 그 의원 날 줄·고른 처방으로 그리고, 쓰기·비트 읽기는 없다', async () => {
+    const chrome = countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    await waitFor(() => expect(within(next).queryByRole('table')).toBeTruthy())
+    expect(within(within(next).getByRole('group', { name: '처방' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['고른 처방 합쳐서', '가짜처방'])
+    expect(rowTexts(next).slice(1)).toEqual([
+      ['10월 14일~', '신환 0명', '–'],
+      ['11월 ~12일집계 중', '2명', '2명 · 100.0%'],
+    ])
+    expect(within(next).getByText('합계 · 신환 2명 중 1회 신환 환자 2명(100.0%)')).toBeTruthy()
+    expect(readRxPicks).toHaveBeenCalled()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
+    expect(chrome.touched()).toBe(0)
+  })
+
+  it('AC-4307.1: 원장 화면(viewing={null})에서도 환자 카드 바로 아래에 같은 카드가 있다', async () => {
+    countedChrome()
+    draw(null)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    await waitFor(() => expect(within(next).queryByRole('table')).toBeTruthy())
+    expect(rowTexts(next).at(-1)).toEqual(['11월 ~12일집계 중', '2명', '2명 · 100.0%'])
+    await act(async () => {})
+  })
+
+  it('AC-4307.1: 의사랑 의원이면 같은 자리 같은 제목 카드 안에 셀 수 없음 안내(환자마다 받은 처방을 알 수 없어요.) 하나만 있다', async () => {
+    clinicOverride.view = UIS_VIEW
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    const next = onceCard()
+    expect(within(next).getByRole('heading', { level: 2 }).textContent).toBe(MONTH_ONCE)
+    expect(next.textContent).toBe(`${MONTH_ONCE}의사랑 엑셀로는 셀 수 없어요 · 환자마다 받은 처방을 알 수 없어요.`)
+    expect(within(next).queryByRole('group')).toBeNull()
+    expect(within(next).queryByRole('table')).toBeNull()
+    await act(async () => {})
+  })
+})
+
 // 주사치료 현황 저장본 카드 입력(inj-save AC-8205.1): 보는 중이면 보는 의원 저장본(RLS가 보는 의원 줄만 준다)을 관리자 글로, 아니면 그 병원 글로 넘긴다.
 // 저장본 줄은 지어낸 값이다
 describe('통계: 보는 중 [보고] 탭 주차별 주사치료 현황 저장본 (AC-8205.1)', () => {

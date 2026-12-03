@@ -20,9 +20,9 @@ export class AutoUploadError extends Error {
 export type MyUploadPlan = { months: FillMonths; throughDay: string | null }
 /** 매출 저장 표시(savedMark·planRevenue 재료). 칸 이름은 lib/storage/revenue.ts SavedRevenueDay와 같다 */
 export type SavedSalesMark = Pick<SavedRevenueDay, 'date' | 'dayCodes' | 'unconfirmed'> & { roughTotal: number | null }
-/** 통계 저장 표시: 날 줄 수납 합계가 있는지, 달 줄 '몇 번까지 받나' 합계의 자료 끝 날 */
+/** 통계 저장 표시: 날 줄 수납 합계가 있는지·1회 신환 셈 끝 날·고른 처방 열쇠(rx-month-once AC-4304.1, undefined = 모름 — 데스크 SQL 전), 달 줄 '몇 번까지 받나' 합계의 자료 끝 날 */
 export type StatsMarks = {
-  days: { day: string; partial: boolean; hasSunap: boolean }[]
+  days: { day: string; partial: boolean; hasSunap: boolean; onceTo?: string | null; pickKey?: string | null }[]
   months: { month: string; partial: boolean; dropoffAsOf: string | null }[]
 }
 export type UploadReport = { through: string | null; filledFrom: string | null; error: string | null; done: boolean }
@@ -129,6 +129,17 @@ function toDayMark(row: ReadRow): StatsMarks['days'][number] | null {
   return { day, partial, hasSunap: sunap !== null && sunap !== undefined }
 }
 
+/** 날 표시에 1회 신환 셈 끝 날(payload monthOnceTo)·고른 처방 열쇠(payload pickOnce.key)를 더한다(spec rx-month-once AC-4304.1).
+ * 날짜 모양이 아닌 셈 끝 날·글자가 아닌 열쇠는 null(표시 읽기를 막지 않는다). 원장 길·데스크 길(deskUpload.ts)이 같이 쓴다 */
+export function withOnceMark(mark: StatsMarks['days'][number], onceTo: unknown, pickKey: unknown): StatsMarks['days'][number] {
+  return { ...mark, onceTo: typeof onceTo === 'string' && isYmd(onceTo) ? onceTo : null, pickKey: typeof pickKey === 'string' ? pickKey : null }
+}
+
+function toOnceDayMark(row: ReadRow): StatsMarks['days'][number] | null {
+  const mark = toDayMark(row)
+  return mark === null ? null : withOnceMark(mark, row.onceTo, row.pickKey)
+}
+
 function toMonthMark(row: ReadRow): StatsMarks['months'][number] | null {
   const { month, partial, asOf } = row
   if (typeof month !== 'string' || !isMonth(month) || typeof partial !== 'boolean' || !isDayOrNull(asOf)) return null
@@ -140,8 +151,14 @@ export async function readStatsMarks(from: string, to: string): Promise<StatsMar
   const [days, months] = await Promise.all([
     readPages(
       (client, first, last) =>
-        client.from('stats_days').select('day, partial, sunap:payload->sunap').gte('day', from).lte('day', to).order('day').range(first, last),
-      toDayMark,
+        client
+          .from('stats_days')
+          .select('day, partial, sunap:payload->sunap, onceTo:payload->>monthOnceTo, pickKey:payload->pickOnce->>key')
+          .gte('day', from)
+          .lte('day', to)
+          .order('day')
+          .range(first, last),
+      toOnceDayMark,
     ),
     readPages(
       (client, first, last) =>

@@ -1,7 +1,8 @@
-import { addMonths, compareYmd, isMonth, isYmd, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp, Totals } from '@/types/analysis'
 import type { NewDoctorLine } from '@/types/db'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
+import type { PickOnce } from '@/types/monthOnce'
 import {
   AGAIN_WINDOWS,
   type AgainCounts,
@@ -147,11 +148,11 @@ function rxOf(value: unknown, withFollowup: boolean, optional: readonly string[]
 // 날 처방 줄. once(1회 신환)는 선택 칸이고 0 이상 그 줄 신환 이하 정수다(spec first90 AC-4409.2).
 // 없으면(이 기능 전에 저장한 날) 돌려주는 줄에도 없다. undefined는 없는 것과 같다
 function dayRxOf(value: unknown): DayPayload['rx'][number] | null {
-  const rx = rxOf(value, false, ['once'])
+  const rx = rxOf(value, false, ['once', 'monthOnce'])
   if (rx === null) return null
   const { once } = value as Fields
-  if (once === undefined) return rx
-  return isCount(once) && once <= rx.newPatients ? { ...rx, once } : null
+  if (once === undefined) return rxMonthOnceOf(rx, value)
+  return isCount(once) && once <= rx.newPatients ? rxMonthOnceOf({ ...rx, once }, value) : null
 }
 
 function groupOf(value: unknown, withFollowup: boolean) {
@@ -320,9 +321,45 @@ export function validateMonthPayload(value: unknown): MonthPayload | null {
   return dropoff === null ? null : { ...payload, dropoff }
 }
 
-// again·sunap은 선택 칸: 없으면(이 기능 전에 저장한 줄) 돌려주는 객체에도 없다. undefined는 없는 것과 같다(JSON에 남지 않는 값)
+// ── 그 달 1회 신환(spec rx-month-once AC-4302.2) ──
+// 고른 처방 묶음 열쇠: treatmentView GROUP_KEY와 같은 글(환자 자료 구역 밖 화면 파일을 부르지 않으려고 옮겨 둔다). GROUP_ID는 더 넓어 쓰지 않는다
+const PICK_KEY = /^t[0-9a-f]{16}$/
+const PICK_ONCE_KEYS = ['key', 'newPatients', 'once']
+
+// 날 처방 줄 monthOnce: 선택 칸, 0 이상 그 줄 신환 이하 정수이고 그 줄에 once가 있으면 once 이상이다(그 달 말일까지 또 안 받은 수 ≥ 끝까지 또 안 받은 수).
+// 없으면 돌려주는 줄에도 없다. undefined는 없는 것과 같다
+function rxMonthOnceOf(line: DayPayload['rx'][number], value: unknown): DayPayload['rx'][number] | null {
+  const { monthOnce } = value as Fields
+  if (monthOnce === undefined) return line
+  if (!isCount(monthOnce) || monthOnce > line.newPatients || (line.once !== undefined && line.once > monthOnce)) return null
+  return { ...line, monthOnce }
+}
+
+// 날 줄 pickOnce: 열쇠가 정확히 셋, key는 묶음 열쇠 모양, 두 수는 0 이상 정수이고 once ≤ newPatients ≤ 그날 처방 줄 신환 합(한 사람 한 번이라 합보다 클 수 없다)
+function pickOnceOf(value: unknown, rxNewPatients: number): PickOnce | null {
+  const o = exactly(value, PICK_ONCE_KEYS)
+  if (o === null) return null
+  const { key, newPatients, once } = o
+  if (typeof key !== 'string' || !PICK_KEY.test(key) || !isCount(newPatients) || !isCount(once)) return null
+  return once <= newPatients && newPatients <= rxNewPatients ? { key, newPatients, once } : null
+}
+
+// 날 줄 monthOnceTo·pickOnce. monthOnceTo는 그날 − 1일 ~ 그 달 말일의 날짜이고, 처방 줄 monthOnce나 pickOnce가 있으면 꼭 있어야 한다.
+// 돌려주는 것은 있는 칸만 든 새 객체(셋 다 없으면 빈 객체). 그 달 말일을 셀 수 없는 해(9999년 12월)면 null — 던지지 않는다
+function dayMonthOnceOf(o: Fields, day: string, rx: DayPayload['rx']): Pick<DayPayload, 'monthOnceTo' | 'pickOnce'> | null {
+  const { monthOnceTo, pickOnce } = o
+  if (monthOnceTo === undefined) return pickOnce === undefined && rx.every((line) => line.monthOnce === undefined) ? {} : null
+  const last = lastDayOf(monthOf(day))
+  if (typeof monthOnceTo !== 'string' || !isYmd(monthOnceTo) || last === null) return null
+  if (compareYmd(monthOnceTo, addDays(day, -1)) < 0 || compareYmd(monthOnceTo, last) > 0) return null
+  if (pickOnce === undefined) return { monthOnceTo }
+  const checked = pickOnceOf(pickOnce, rx.reduce((total, line) => total + line.newPatients, 0))
+  return checked === null ? null : { monthOnceTo, pickOnce: checked }
+}
+
+// again·sunap·monthOnceTo·pickOnce는 선택 칸: 없으면(이 기능 전에 저장한 줄) 돌려주는 객체에도 없다. undefined는 없는 것과 같다(JSON에 남지 않는 값)
 export function validateDayPayload(value: unknown): DayPayload | null {
-  const o = exactly(value, DAY_KEYS, ['again', 'sunap'])
+  const o = exactly(value, DAY_KEYS, ['again', 'sunap', 'monthOnceTo', 'pickOnce'])
   if (o === null || o.schemaVersion !== 2 || o.quality !== 'valid') return null
   const { day, partial } = o
   if (typeof day !== 'string' || !isYmd(day) || typeof partial !== 'boolean') return null
@@ -343,7 +380,8 @@ export function validateDayPayload(value: unknown): DayPayload | null {
     if (sunap === null) return null
     payload.sunap = sunap
   }
-  return payload
+  const monthOnce = dayMonthOnceOf(o, day, rx)
+  return monthOnce === null ? null : { ...payload, ...monthOnce }
 }
 
 /** 통계 탭에서 고른 처방 한 줄(AC-811.1). 코드는 isCode, 이름은 isText를 지나고 둘 다 제어 문자가 없어야 한다 */

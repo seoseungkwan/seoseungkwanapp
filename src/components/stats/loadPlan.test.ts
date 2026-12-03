@@ -485,6 +485,69 @@ describe('AC-8021.10 가장 새 조각이 아닌 조각: 날 줄 sunap은 남기
   })
 })
 
+// 그 달 1회 신환(rx-month-once AC-4302.4): monthOnceTo·pickOnce·처방 줄 monthOnce는 셈 끝 날을 스스로 적어
+// read가 save 끝 뒤까지 읽은 조각에서도 그대로 남긴다(once 빼기·after30 null은 그대로). 숫자·열쇠는 모두 지어낸 값이다
+describe('AC-4302.4 partSave는 어느 조각이든 monthOnceTo·pickOnce·처방 줄 monthOnce를 그대로 둔다', () => {
+  const RX = [
+    { code: 'A1', name: '물리치료', type: '급여', patients: 4, newPatients: 2, returning: 2, once: 1, monthOnce: 1 },
+    { code: 'B2', name: '도수치료', type: '비급여', patients: 2, newPatients: 1, returning: 1, once: 0, monthOnce: 1 },
+    { code: 'C3', name: '주사', type: '급여', patients: 1, newPatients: 0, returning: 1 },
+  ]
+  const NO_ONCE = RX.map((line) => {
+    const copy: Record<string, unknown> = { ...line }
+    delete copy.once
+    return copy
+  })
+  const PLAIN = RX.map(({ code, name, type, patients, newPatients, returning }) => ({ code, name, type, patients, newPatients, returning }))
+  const PICK_ONCE = { key: 't0123456789abcdef', newPatients: 2, once: 1 }
+  const daysOf = ({ save }: LoadPart) => [save.from, save.to]
+  const onceDay = (ymd: string, revisit: object = REVISIT, rx: readonly object[] = RX) =>
+    ({ ...dayRow(ymd, revisit, rx), monthOnceTo: monthRange(monthOf(ymd)).to, pickOnce: PICK_ONCE }) as unknown as DayPayload
+  const viewFor = (part: LoadPart) => loaded(part.read, { days: daysOf(part).map((ymd) => onceDay(ymd)) })
+  const monthOnceKeys = (input: ReturnType<typeof partSave>) => input.days.map((row) => row.rx.map((line) => 'monthOnce' in line))
+
+  it('AC-4302.4 최근 30일 + 전체 기간(조각 넷): 모든 조각의 날 줄에 세 칸이 그대로 있고, 둘째 ~ 넷째 조각은 once만 빠진다', () => {
+    const { parts } = planLoad(TODAY, recent30, 'all')
+    expect(parts).toHaveLength(4)
+    parts.forEach((part, i) => {
+      const view = viewFor(part)
+      const saved = partSave(view, part)
+      expect(compareYmd(part.read.to, part.save.to) > 0).toBe(i > 0)
+      expect(saved.days).toEqual(daysOf(part).map((ymd) => (i === 0 ? onceDay(ymd) : onceDay(ymd, UNSURE, NO_ONCE))))
+      expect(saved.days.map((row) => [row.monthOnceTo, row.pickOnce])).toEqual(daysOf(part).map((ymd) => [monthRange(monthOf(ymd)).to, PICK_ONCE]))
+      expect(monthOnceKeys(saved)).toEqual([
+        [true, true, false],
+        [true, true, false],
+      ])
+      expect(saved.days.every((row) => row.rx.every((line) => !('once' in line)))).toBe(i > 0)
+      // Worker 답은 바꾸지 않는다
+      expect(view.days).toEqual(daysOf(part).map((ymd) => onceDay(ymd)))
+    })
+  })
+
+  it('AC-4302.4 2025년 8월 일별 + 지금 보는 기간(조각 둘)·조각 하나인 계획도 세 칸이 그대로다', () => {
+    const { parts } = planLoad(TODAY, monthPick('2025-08'), 'view')
+    expect(parts).toHaveLength(2)
+    for (const part of [...parts, ...(['view', '2y'] as const).map((span) => planLoad(TODAY, recent30, span).parts[0]!)]) {
+      const saved = partSave(viewFor(part), part)
+      expect(saved.days.map((row) => row.pickOnce)).toEqual([PICK_ONCE, PICK_ONCE])
+      expect(saved.days.every((row) => row.monthOnceTo !== undefined)).toBe(true)
+      expect(monthOnceKeys(saved)).toEqual([
+        [true, true, false],
+        [true, true, false],
+      ])
+    }
+  })
+
+  it('AC-4302.4 세 칸이 없는 옛 줄은 지금처럼 그대로 간다(열쇠를 새로 만들지 않는다)', () => {
+    for (const part of planLoad(TODAY, recent30, 'all').parts) {
+      const saved = partSave(loaded(part.read, { days: daysOf(part).map((ymd) => dayRow(ymd, REVISIT, PLAIN)) }), part)
+      expect(saved.days.every((row) => !('monthOnceTo' in row) && !('pickOnce' in row))).toBe(true)
+      expect(saved.days.every((row) => row.rx.every((line) => !('monthOnce' in line)))).toBe(true)
+    }
+  })
+})
+
 // ── 글 ──────────────────────────────────────────────────
 
 describe('AC-3301.3 최근 30일의 안내 줄 (시안 네 글)', () => {

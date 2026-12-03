@@ -16,6 +16,7 @@ import type { SavedDoctorLine } from '@/types/db'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjGroup, InjWeekMark, InjWeekSaveRow } from '@/types/injWeek'
+import type { MonthOnceAsk, PickSet } from '@/types/monthOnce'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SnapshotMark, SnapshotRow } from '@/types/snapshot'
@@ -65,9 +66,9 @@ export type UploadAccess = {
 }
 /**
  * 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null)와
- * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null)
+ * 주사치료 현황을 셀 기본 주사 묶음(처방이 든 묶음이 없으면 null), 고른 처방 묶음(rx-month-once — null = 고른 처방 없음, 열쇠 없음 = 못 읽음)
  */
-export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null }
+export type UploadGroups = { rx: readonly RxGroupDef[]; sunap: StatsSunapGroups | null; inj: InjGroup | null; picks?: PickSet | null }
 export type UploadBridge = Pick<ScreenBridge, 'hello' | 'call' | 'stream' | 'close'>
 export type UploadWorker = WorkerLike & Pick<Worker, 'terminate'>
 export type RunDeps = {
@@ -132,6 +133,13 @@ export function uploadGroupsOf(
   const pt = defOf(settings.ptGroup)
   return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: saveInjGroup(rows, injChosen) }
 }
+
+/** 모든 통계 요청(통계 조각·주사치료 현황)에 늘 싣는 1회 신환 셈 요청(spec rx-month-once AC-4304.3). 고른 처방을 못 읽었으면 null — 날 줄에 pickOnce가 없다 */
+const monthOnceOf = (groups: UploadGroups): MonthOnceAsk => ({ picks: groups.picks ?? null })
+
+/** uploadPlan의 pickKey(AC-4304.3): 묶음·고른 처방을 못 읽었으면 undefined(고르기 조건을 보지 않음), 고른 처방 없음 null, 아니면 그 열쇠 */
+const pickKeyOf = (groups: UploadGroups | null): string | null | undefined =>
+  groups === null || groups.picks === undefined ? undefined : (groups.picks?.key ?? null)
 
 /** 원장 계획이 줄을 주면 원장 길, 아니면 데스크 계획 … 차례로. 모두 없으면 null. 읽기 실패는 그대로 던진다 */
 export async function pickAccess(accesses: readonly UploadAccess[]): Promise<{ access: UploadAccess; plan: MyUploadPlan } | null> {
@@ -201,7 +209,7 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
   const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, marks: injMarks } : null
   const snap = snapOf(groups, snapRead)
   const planWith = (helperVersion: string | null) =>
-    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap })
+    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups) })
   const draft = planWith(null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
@@ -341,7 +349,7 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           const inj = groups.inj!
           const { id } = await guard(bridge.stream('stats.rows', task.read))
           const view = await guard(
-            requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+            requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid') throw new TaskError('E-BIT-DATA-UNSURE')
           const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), inj.key, { months: task.months })
@@ -351,7 +359,7 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           const { part } = task
           const { id } = await guard(bridge.stream('stats.rows', part.read))
           const view = await guard(
-            requestLoad(worker, { streamId: id, from: part.read.from, to: part.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
+            requestLoad(worker, { streamId: id, from: part.read.from, to: part.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid' || view.months === null || view.days === null) throw new TaskError('E-BIT-DATA-UNSURE')
           const input = partSave(view, part)
