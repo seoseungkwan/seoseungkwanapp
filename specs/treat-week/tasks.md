@@ -5,6 +5,7 @@
 
 Phase 1 — TASK-1 ∥ TASK-2 ∥ TASK-3 ∥ TASK-4 ∥ TASK-5 ∥ TASK-6 ∥ TASK-7 ∥ TASK-8 ∥ TASK-9 (모두 함께, 파일이 겹치지 않음)
 Phase 2 — TASK-10 (Phase 1을 모두 합친 뒤, 기능 폴더에서)
+Phase 3 — TASK-11 (두 기능을 합친 갈래 feat-stats-1204에서, 최종 검토 고침)
 
 - 모든 작업은 design.md '공유 약속'의 이름·형·함수 모양을 글자 그대로 따른다.
 - 자기 Files가 아닌 공유 약속 파일(`src/types/injWeek.ts`·`src/components/stats/report/injWeekSaved.ts` 등)은 그 작업 폴더에서 공유 약속과 **글자 그대로 같은** 임시 뼈대로 고쳐 컴파일·시험해도 된다. 뼈대는 커밋하지 않는다(커밋 전 `git status`에 자기 Files만 남긴다). 합치면 주인 작업의 것이 들어간다.
@@ -90,3 +91,12 @@ Phase 2 — TASK-10 (Phase 1을 모두 합친 뒤, 기능 폴더에서)
 - Tests: src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/StatsScreen.test.tsx
 - TDD: exempt
 - 비고: Phase 1을 모두 합친 기능 폴더에서만 한다. 구현은 바뀌지 않고 시험만 고친다(합친 코드가 이미 새 글이라 RED를 낼 단계가 없어 exempt). `StatsScreen.test.tsx`의 `INJ` 상수를 `'주차별 치료 현황'`으로 바꾸고, `InjWeekSection.test.tsx`에 AC-1901.4 시험(묶음 이름에 '주사'가 없는 자료로 비트 불러옴 · 저장본 · 묶음 없음 · 저장본 없음 · 아직 저장 안 된 묶음마다 카드 textContent에 '주사'가 없다 — 진짜 InjWeekPaper·injWeekText를 그린다)을 더한다.
+
+## TASK-11: 검토 고침 — 저장본 길 처방 묶음 읽기 실패면 오류 카드 + [다시 읽기]
+- REQ: REQ-1907, REQ-1908
+- AC: AC-1907.7, AC-1908.4
+- Files: src/types/injWeek.ts, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx
+- Tests: src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/StatsScreen.test.tsx
+- TDD: required
+- 비고: design.md 12절 그대로. StatsScreen.test는 처방 묶음 읽기를 실패로 흉내 내 저장본 카드에 오류 카드·[다시 읽기]가 있고 '처방 묶음이 없어요'가 없으며, 누르면 다시 읽고 성공하면 저장본 표가 나오는지 본다(관리자 보는 의원·그 병원 둘 다).
+

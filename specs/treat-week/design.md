@@ -222,3 +222,11 @@ for (const job of task.jobs) {
 - 읽는 줄 수가 묶음 × 달로 쌓인다(지우기 없음). 수백 줄을 넘으면 달 범위 읽기로 바꿀 것을 다음에 본다.
 - ADR 번호: rx-once-doctor가 같은 때 ADR을 더하면 번호가 겹칠 수 있다 — 나중에 합치는 쪽이 번호를 올린다.
 - 공유 파일: `plan.ts`·`runUpload.ts`·`StatsScreen.tsx`·`validate.ts`는 rx-once-doctor도 고친다. 이 명세는 inj 길·inj 검사만 작게 고치고 새 시험은 새 파일(`validate.injOnce.test.ts`)에 둔다.
+
+## 12. 검토 고침 — 처방 묶음 읽기 실패 (TASK-11, AC-1907.7 · AC-1908.4)
+- 최종 검토: 저장본 길은 처방 묶음이 `'reading'`일 때만 기다려, `'read-failed'`면 `groups`가 비어 `chosen` 없음 → '처방 묶음이 없어요' 상자(거짓, 저장본을 가림)가 된다.
+- `src/types/injWeek.ts` `InjWeekSavedView`에 `retry?: () => void`를 더한다(카드 입력 전용, 저장하지 않는 값).
+- `StatsScreen.tsx` `injCard`: 저장본·고른 묶음을 읽었고 `groups.state === 'read-failed'`면 `saved = { who, state: { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' }, chosen: injPick.chosen, retry: groups.reread }`. `'reading'`이면 지금처럼 카드 없음.
+- `InjWeekSection.tsx` 저장본 읽기 실패 칸(AC-8205.7): `saved.retry`가 있으면 오류 카드 아래 `<button type="button" className={ds.button.secondarySmall}>다시 읽기</button>`(누르면 `saved.retry()`). 없으면 지금 그대로.
+- 오류 문구는 `E-STATS-GROUP-READ-FAILED` 그대로('[다시 읽기]를 눌러 주세요' — 이제 같은 카드에 단추가 있다).
+

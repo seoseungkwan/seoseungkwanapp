@@ -75,6 +75,7 @@
 - AC-1907.4: Given 저장본이 하나도 없을 때, When 그리면, Then 관리자는 고르기 줄 = `치료 묶음` 칸 하나(AC-1907.1과 같은 목록·처음 값, 목록이 비면 누를 수 없는 `묶음 없음`) + 저장 없음 상자(AC-1901.1)이고, 그 병원은 지금처럼 고르기 줄 없이 상자다.
 - AC-1907.5: Given 저장본이 있는데 그 병원 처방이 든 묶음이 하나도 없을 때, When 그리면, Then 고르기 줄 = 누를 수 없는 `묶음 없음` 칸 하나이고 상자 h4 = `처방 묶음이 없어요`, 글 = `치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요.`다([묶음 고치기] 없음).
 - AC-1907.6: Given 비트를 불러온 카드, When 그리면, Then 묶음 고르기·처음 묶음(`defaultInjGroup`)·기간 밖 상자·[묶음 고치기]는 지금 그대로다(글만 REQ-1901). 읽기 실패 카드는 지금 그대로다.
+- AC-1907.7: Given 저장본 카드 입력의 `state`가 `failed`이고 `retry`가 있을 때, When 그린다, Then 고르기 줄 없이 오류 카드 아래에 [다시 읽기] 단추 하나가 있고, 누르면 `retry`를 한 번 부른다. `retry`가 없으면 지금처럼 오류 카드만이다(inj-save AC-8205.7).
 
 ### REQ-1908: 통계 화면 — 저장본 카드에 처음 묶음 넘기기
 - AC-1908.1: Given `useInjGroupPick(enabled, scope)`, When 켜지거나 scope가 바뀔 때마다, Then `readInjGroupChoice()`를 한 번 부르고 읽는 동안 `'reading'`, 답이면 `{ chosen }`(실패면 `{ chosen: null }`), 꺼지면 `'off'`다. 꺼진 뒤·다시 켜진 뒤에 온 앞 답은 버린다. 고르기(저장) 함수는 없다.
@@ -83,6 +84,7 @@
 
 ### REQ-1909: 문서
 - AC-1909.1: Given `docs/ADR.md`, When 보면, Then ADR-064(치료 현황 저장본은 묶음마다 — 열쇠 (hospital_id, month, grp), 저절로 올리기는 처방이 든 묶음마다 최근 3달, 통계 탭은 저장 묶음 13달, 저장본 카드는 아무 묶음을 바로 고름·고른 묶음은 처음 묶음·저절로 올리기 맨 앞, 1회 신환 숫자가 장에 더해짐)가 있고 ADR-059·ADR-060 끝에 `**바뀜(ADR-064)**` 줄이 있다. `docs/UI_GUIDE.md`의 종이 이름은 `주차별 치료 현황`이다.
+- AC-1908.4: Given 비트 없는 [보고] 탭 저장본 길에서 저장본과 고른 묶음은 읽었고 처방 묶음 읽기가 실패했을 때(`read-failed`), When 카드 입력을 만든다, Then `saved = { who, state: { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' }, chosen, retry }`를 넘긴다 — `retry`는 처방 묶음 다시 읽기다. 그래서 저장본이 있는데 '처방 묶음이 없어요' 상자가 나오지 않는다. 다시 읽어 성공하면 그 저장본 카드가 된다(검토 고침 — dffb5476 그 병원 길은 처방 묶음 읽기에 기대지 않았다).
 
 ## 범위 밖
 - 관리자가 고른 묶음(`auto_upload_plans.inj_group`)을 화면에서 바꾸기 — 이제 카드 고르기는 보기만 바꾼다. DB 칸·함수 `set_auto_upload_inj_group`·`saveInjGroupChoice`·오류 번호 `E-INJ-GROUP-SAVE-FAILED`는 지우지 않고 남긴다.
