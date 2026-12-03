@@ -310,6 +310,7 @@ const loadReq = (read: DateRange, groups: readonly RxGroupDef[] = [G1], sunap: S
   keep: true,
   groups,
   sunap,
+  monthOnce: { picks: null },
 })
 const savedRows = (range: DateRange): SavedSalesMark[] => eachDay(range).map((date) => ({ date, dayCodes: true, unconfirmed: false, roughTotal: null }))
 const doneMarks = (): StatsMarks => ({
@@ -334,7 +335,7 @@ afterEach(() => {
 })
 
 describe('AC-8021.5 일을 하나씩 차례로 통계 탭과 같은 함수로 하고, 일마다 진행을 알린다', () => {
-  it('AC-8021.5·AC-8021.9 처음 2달: 읽기 넷 → 잠금 → 통로(hello·bit.check) → 잡기 → 매출·통계·매출·매출을 하나씩, 일마다 report(done 거짓) → report(done 참) → 닫기', async () => {
+  it('AC-8021.5·AC-8021.9·AC-4304.3 처음 2달: 읽기 넷 → 잠금 → 통로(hello·bit.check) → 잡기 → 매출·통계·매출·매출을 하나씩, 일마다 report(done 거짓) → report(done 참) → 닫기', async () => {
     const { log, run, worker } = setup()
     await run()
     expect(afterReads(log)).toEqual([
@@ -730,6 +731,62 @@ describe('AC-8021.11 묶음 정의를 다 읽은 뒤 모든 통계 요청에 싣
   })
 })
 
+// 고른 처방 싣기(spec rx-month-once AC-4304.3, design.md '5. 저절로 올리기'). 고른 처방 묶음·열쇠는 지어낸 값이다
+describe('AC-4304.3 고른 처방을 모든 통계 요청에 싣고 uploadPlan에 열쇠를 준다', () => {
+  const PICKS = { key: groupKey(['AA154', 'BB100']), codes: ['AA154', 'BB100'] }
+  const OLD_PICK = 't1111111111111111'
+  const WITH_INJ: UploadGroups = { rx: [G1], sunap: null, inj: INJ }
+  const planned = vi.mocked(uploadPlan)
+  beforeEach(() => {
+    planned.mockClear()
+  })
+
+  it.each<[string, UploadGroups, unknown]>([
+    ['고른 처방 있음 → 그 묶음', { ...WITH_INJ, picks: PICKS }, PICKS],
+    ['고른 처방 없음(null) → null', { ...WITH_INJ, picks: null }, null],
+    ['고른 처방 못 읽음(열쇠 없음) → null', WITH_INJ, null],
+  ])('AC-4304.3 %s: 통계 조각·주사치료 현황의 requestLoad 둘 다에 monthOnce: { picks }를 늘 싣는다', async (_name, groups, picks) => {
+    const { log, run } = setup({ groups, injMarks: [] })
+    await run()
+    expect(names(log).filter((name) => name === 'stats.rows')).toHaveLength(2)
+    expect(load).toHaveBeenCalledTimes(2)
+    for (const [, req] of load.mock.calls) expect(req.monthOnce).toEqual({ picks })
+    expect(names(log)).toContain('inj')
+  })
+
+  it.each<[string, UploadGroups | Error, string | null | undefined]>([
+    ['고른 처방 있음 → 그 열쇠', { ...GROUPS, picks: PICKS }, PICKS.key],
+    ['고른 처방 없음 → null', { ...GROUPS, picks: null }, null],
+    ['고른 처방 못 읽음 → undefined', GROUPS, undefined],
+    ['묶음 정의 못 읽음 → undefined', new Error('묶음 읽기 실패'), undefined],
+  ])('AC-4304.3 %s: uploadPlan에 pickKey를 준다(초안과 도우미 판을 안 뒤 둘 다)', async (_name, groups, pickKey) => {
+    const { run } = setup({ groups })
+    await run()
+    expect(planned.mock.calls.length).toBeGreaterThanOrEqual(2)
+    for (const [input] of planned.mock.calls) {
+      expect(input.pickKey).toBe(pickKey)
+      if (pickKey !== undefined) expect('pickKey' in input).toBe(true)
+    }
+  })
+
+  it('AC-4304.3 고른 처방 열쇠가 저장 표시 열쇠와 다르면 그날 처음 열기에 통계 새 조각을 다시 저장한다 — 고른 처방을 못 읽으면 고르기 조건을 보지 않는다', async () => {
+    const done = doneMarks()
+    const marks: StatsMarks = { ...done, days: done.days.map((row) => ({ ...row, onceTo: earlier(monthRange(row.day.slice(0, 7)).to, Y), pickKey: OLD_PICK })) }
+    const base: Options = { plan: { months: 2, throughDay: '2026-11-22' }, sales: savedRows(FILL), coverage: [FILL], marks }
+    const changed = setup({ ...base, groups: { ...GROUPS, picks: PICKS } })
+    await changed.run()
+    expect(changed.log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([PART.read])
+    expect(changed.log.find((entry) => entry[0] === 'load')![1]).toEqual({ ...loadReq(PART.read), monthOnce: { picks: PICKS } })
+    expect(names(changed.log)).toContain('saveStats')
+    const unread = setup({ ...base, groups: GROUPS })
+    await unread.run()
+    expect(names(unread.log)).not.toContain('stats.rows')
+    const same = setup({ ...base, groups: { ...GROUPS, picks: { ...PICKS, key: OLD_PICK } } })
+    await same.run()
+    expect(names(same.log)).not.toContain('stats.rows')
+  })
+})
+
 describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길 고르기', () => {
   const accessWith = (plan: MyUploadPlan | null | Error) =>
     ({ readPlan: vi.fn(async () => (plan instanceof Error ? Promise.reject(plan) : plan)) }) as unknown as UploadAccess
@@ -775,7 +832,7 @@ describe('AC-8204 저절로 올리기 마지막 할 일 — 최근 3달 주사�
   const DONE = report(Y, '2026-09-01', null, false)
   const tasksRun = (log: Entry[]) => names(log).filter((name) => name === 'revenue.days' || name === 'stats.rows' || name === 'inj')
 
-  it('AC-8204.4 stats.rows(read) → requestLoad(keep, 처방·수납 묶음 그대로) → 세 달을 requestInjWeek로 한 달씩 → ready 장만 saveInjWeeks — 통계 줄·덮은 기간은 저장하지 않는다', async () => {
+  it('AC-8204.4·AC-4304.3 stats.rows(read) → requestLoad(keep, 처방·수납 묶음 그대로) → 세 달을 requestInjWeek로 한 달씩 → ready 장만 saveInjWeeks — 통계 줄·덮은 기간은 저장하지 않는다', async () => {
     const { log, run, worker } = setup(ONLY_INJ)
     await run()
     expect(log.slice(0, READS.length)).toEqual(expect.arrayContaining([['readInjMarks', '2026-09-01', Y]]))

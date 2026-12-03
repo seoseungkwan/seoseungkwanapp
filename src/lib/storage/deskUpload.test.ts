@@ -186,6 +186,38 @@ describe('AC-8024.6 readDeskStatsMarks — 날·달 표시 함수 둘 → 원장
     expect(from).not.toHaveBeenCalled()
   })
 
+  // 1회 신환 셈 끝 날·고른 처방 열쇠 두 칸(spec rx-month-once AC-4304.1). SQL(REQ-4305) 전 함수는 두 칸을 주지 않는다 — 그때는 모름(열쇠 없음)
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['둘 다 있음', { month_once_to: '2026-09-30', pick_key: 't0123456789abcdef' }, { onceTo: '2026-09-30', pickKey: 't0123456789abcdef' }],
+    ['둘 다 null', { month_once_to: null, pick_key: null }, { onceTo: null, pickKey: null }],
+    ['셈 끝 날만 있음', { month_once_to: '2026-09-15', pick_key: null }, { onceTo: '2026-09-15', pickKey: null }],
+    ['날짜 모양이 아닌 글자', { month_once_to: '2026-9-30', pick_key: 't0123456789abcdef' }, { onceTo: null, pickKey: 't0123456789abcdef' }],
+    ['글자가 아닌 값', { month_once_to: 20260930, pick_key: 7 }, { onceTo: null, pickKey: null }],
+  ])('AC-4304.1 RPC 줄에 month_once_to 열쇠가 있으면 원장 길과 같은 규칙으로 onceTo·pickKey — %s', async (_name, cells, expected) => {
+    fakeFunction('desk_stats_day_marks', [ok([{ day: '2026-09-01', partial: false, has_sunap: true, ...cells }])])
+    fakeFunction('desk_stats_month_marks')
+    const { days } = await readDeskStatsMarks('2026-09-01', '2026-11-23')
+    expect(days).toEqual([{ day: '2026-09-01', partial: false, hasSunap: true, ...expected }])
+    expect(Object.keys(days[0]!).sort()).toEqual(['day', 'hasSunap', 'onceTo', 'partial', 'pickKey'])
+  })
+
+  it('AC-4304.1 RPC 줄에 month_once_to 열쇠가 없으면(SQL 전) 그 날 표시에 onceTo·pickKey 열쇠를 두지 않는다(= 모름)', async () => {
+    fakeFunction('desk_stats_day_marks', [
+      ok([
+        { day: '2026-09-01', partial: false, has_sunap: true },
+        { day: '2026-09-02', partial: false, has_sunap: false, month_once_to: '2026-09-30', pick_key: null },
+      ]),
+    ])
+    fakeFunction('desk_stats_month_marks')
+    const { days } = await readDeskStatsMarks('2026-09-01', '2026-11-23')
+    expect(days).toEqual([
+      { day: '2026-09-01', partial: false, hasSunap: true },
+      { day: '2026-09-02', partial: false, hasSunap: false, onceTo: '2026-09-30', pickKey: null },
+    ])
+    expect('onceTo' in days[0]!).toBe(false)
+    expect('pickKey' in days[0]!).toBe(false)
+  })
+
   it.each<[string, string, Reply]>([
     ['날 줄 partial 없음', 'desk_stats_day_marks', ok([{ day: '2026-09-01', has_sunap: true }])],
     ['달이 1일이 아님', 'desk_stats_month_marks', ok([{ month: '2026-09-02', partial: false, dropoff_as_of: null }])],

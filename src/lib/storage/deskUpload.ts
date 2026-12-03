@@ -4,7 +4,7 @@ import { isYmd } from '@/lib/analytics/dates'
 import { isFillMonths } from '@/lib/autoUpload/range'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
-import { AutoUploadError, type MyUploadPlan, type SavedSalesMark, type StatsMarks, type UploadReport } from './autoUpload'
+import { AutoUploadError, withOnceMark, type MyUploadPlan, type SavedSalesMark, type StatsMarks, type UploadReport } from './autoUpload'
 import { StorageError } from './stats'
 
 // 데스크 계정 올리기 — 브라우저 → DB(spec admin-view REQ-8024 AC-8024.6, design.md '데스크 계정 올리기', ADR-049).
@@ -112,6 +112,14 @@ function toDayMark(row: ReadRow): StatsMarks['days'][number] | null {
   return { day, partial, hasSunap: has_sunap }
 }
 
+// 1회 신환 두 칸(spec rx-month-once AC-4304.1): 함수 줄에 month_once_to 열쇠가 있을 때만 원장 길과 같은 규칙(withOnceMark).
+// 없으면(REQ-4305 SQL 전 함수) onceTo·pickKey 열쇠를 두지 않는다 = 모름 — 저절로 올리기 (라)가 그 달을 보지 않는다
+function toOnceDayMark(row: ReadRow): StatsMarks['days'][number] | null {
+  const mark = toDayMark(row)
+  if (mark === null || !('month_once_to' in row)) return mark
+  return withOnceMark(mark, row.month_once_to, row.pick_key)
+}
+
 // 함수는 달을 그달 1일 날짜로 준다(표의 'YYYY-MM' 글자를 date로 바꾼 것)
 function toMonthMark(row: ReadRow): StatsMarks['months'][number] | null {
   const { month, partial, dropoff_as_of } = row
@@ -122,7 +130,7 @@ function toMonthMark(row: ReadRow): StatsMarks['months'][number] | null {
 /** 기간 안 통계 날 줄·달 줄 표시 — 원장 readStatsMarks와 같은 모양 */
 export async function readDeskStatsMarks(from: string, to: string): Promise<StatsMarks> {
   const [days, months] = await Promise.all([
-    readPages((client, first, last) => client.rpc('desk_stats_day_marks', { p_from: from, p_to: to }).order('day').range(first, last), toDayMark),
+    readPages((client, first, last) => client.rpc('desk_stats_day_marks', { p_from: from, p_to: to }).order('day').range(first, last), toOnceDayMark),
     readPages((client, first, last) => client.rpc('desk_stats_month_marks', { p_from: from, p_to: to }).order('month').range(first, last), toMonthMark),
   ])
   return { days, months }
