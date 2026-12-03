@@ -1,4 +1,5 @@
 import type { DateRange } from './dates'
+import type { OnceDoctor } from './monthOnce'
 
 // 일·주·월 칸(버킷)마다 센 숫자. 구역 ①(브라우저) 안에서 화면으로만 간다. 환자 번호는 들어 있지 않다(몇 명인지만)
 
@@ -35,6 +36,9 @@ export type RxStats = {
   // 일 칸에만, aggregate 넷째 인자가 있을 때만 있다: 그날 이 처방 신환 중 (그날, 그 달 말일]에 같은 처방 코드를 또 받지 않은 환자 수
   // (spec rx-month-once AC-4301.1). monthOnce ≤ newPatients
   monthOnce?: number
+  // 일 칸에만, aggregate 넷째 인자에 doctorOf가 있고 그 처방 신환이 1명 이상일 때만 있다: 그 줄 신환·monthOnce를 신환인 그날 접수 진료의(원장님 몫)
+  // 이름별로 나눈 수(spec rx-once-doctor AC-2301.3). 이름 글자 차례, newPatients 0 항목 없음, 합 = 그 줄 newPatients·monthOnce
+  onceDoctors?: OnceDoctor[]
 }
 
 // 그룹 코드 중 하나라도 받은 환자. followup은 그룹 코드 중 하나라도 받은 서로 다른 날 수
@@ -62,8 +66,9 @@ export type BucketStats = {
   revisit: RevisitCounts
   again?: RxAgain[] // 일 칸에만 있다: 그날 시작이 있는 처방만, 처방코드 순(없으면 빈 목록). 주·달 칸에는 열쇠가 없다
   // 일 칸에만, aggregate 넷째 인자의 picks가 하나 이상일 때만 있다(spec rx-month-once AC-4301.2): newPatients = 그날 고른 처방 중 하나라도 받은
-  // 신환(한 사람 한 번), once = 그중 (그날, 그 달 말일]에 고른 처방을 하나도 또 받지 않은 환자 수. 없으면 0·0
-  pickOnce?: { newPatients: number; once: number }
+  // 신환(한 사람 한 번), once = 그중 (그날, 그 달 말일]에 고른 처방을 하나도 또 받지 않은 환자 수. 없으면 0·0.
+  // doctors = 두 수를 원장님 몫 이름별로 나눈 수(picks가 하나 이상이고 doctorOf가 있을 때만, spec rx-once-doctor AC-2301.2). 그날 신환이 없으면 빈 목록
+  pickOnce?: { newPatients: number; once: number; doctors?: OnceDoctor[] }
 }
 
 // 각각 key 오름차순, 줄이 있는 칸만(도우미 길은 접수 줄만 있는 날의 칸도)
