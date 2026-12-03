@@ -368,12 +368,13 @@ function side(m: InjWeekMonth, prev: InjWeekMonth | null, M: number): NonNullabl
   }
 }
 
-// 2장 신환이 다시 왔나(AC-8405.3). 폭·글 = cohort 대비 반올림 %, cohort 0이면 폭 0 · 큰 글 –
+// 2장 신환이 다시 왔나(AC-8405.3). 글 = cohort 대비 반올림 %, 폭 = 명 ÷ cohort(반올림 없음 — 세 조각 합이 100%, bar-scale AC-5703.2).
+// cohort 0이면 폭 0 · 큰 글 –
 function fate(m: InjWeekMonth, fates: readonly InjFate[], M: number): InjComparePaper['fate'] {
   const rows = fates.map((f): InjFateRow => {
     const part = (kind: 'same' | 'other' | 'none', v: number, key: string) => {
       const p = sharePct(v, f.cohort) ?? 0
-      return { kind, width: p / 100, label: p >= FATE_LABEL_MIN ? `${key} ${p}%` : null }
+      return { kind, width: f.cohort > 0 ? v / f.cohort : 0, label: p >= FATE_LABEL_MIN ? `${key} ${p}%` : null }
     }
     const back = sharePct(f.same + f.other, f.cohort)
     return {

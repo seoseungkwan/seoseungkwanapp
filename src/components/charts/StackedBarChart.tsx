@@ -6,6 +6,7 @@ import { niceScale } from './scale'
 // HTML 막대다: 막대 높이·눈금 위치만 % inline style(height·bottom)이고 글자는 HTML 글자라 칸 폭이 바뀌어도 늘 12px이다.
 // 그림 전체는 꾸밈(aria-hidden)이고 숫자는 sr-only 표가 준다. 가로 눈금선만 있다(세로 선·바깥 테두리 없음).
 // 집계 중·일부 기간 칸은 한 막대 + 빗금(viewBox 없는 svg 안 path 하나, currentColor) + 1px accent 테두리. 패턴·id를 쓰지 않아 한 쪽에 차트가 둘이어도 겹치지 않는다.
+// 다만 그 칸 합이 0 이하이면 다 센 0 칸과 똑같이 테두리·빗금 없이 그린다(bar-scale AC-5703.1, 막대 위 글은 그대로).
 // 서버에서 그대로 그린다(훅·움직임 없음). 색은 토큰 클래스로만 준다
 
 // hatch-warning: 구분 없음 조각(rx-picker AC-806.4). warning-soft 바탕 + 1px warning 테두리(시안 .s-gap) + text-warning 빗금이다
@@ -319,7 +320,18 @@ function Bar({ bucket, series, total, max, width, compact, noLabel, strong, moti
     </span>
   )
 
+  // 다 센 칸 감싸개(계열 조각을 쌓는다)
+  const stack = `relative flex w-1/2 ${width} flex-col gap-0.5${move}`
+
   if (bucket.state !== 'complete') {
+    // 합이 0 이하이면 다 센 0 칸과 똑같다 — 테두리·빗금·조각 없이 감싸개와 막대 위 글만(bar-scale AC-5703.1)
+    if (!(total > 0)) {
+      return (
+        <div className={stack} style={{ height: at(total, max) }}>
+          {label}
+        </div>
+      )
+    }
     return (
       <div className={`relative w-1/2 ${width} border border-accent bg-surface${move}`} style={{ height: at(total, max) }}>
         <HatchLines color="text-accent" />
@@ -330,7 +342,7 @@ function Bar({ bucket, series, total, max, width, compact, noLabel, strong, moti
 
   // 첫 계열이 맨 위(flex-col 첫째), 계열 사이 2px. 0인 계열은 그리지 않는다(빈 틈이 생기지 않게)
   return (
-    <div className={`relative flex w-1/2 ${width} flex-col gap-0.5${move}`} style={{ height: at(total, max) }}>
+    <div className={stack} style={{ height: at(total, max) }}>
       {label}
       {series.map((s, i) => {
         const value = bucket.values[i] ?? 0
