@@ -362,7 +362,8 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
         if (error === HALT || halted) break
         const code = codeOf(error)
         if (!CHUNK_ONLY.has(code)) {
-          stopCode = code
+          // 확인 필요로 멈춘 뒤에는 통째 저장 일이 다른 번호로 멈춰도 마지막 오류는 확인 필요 그대로다(AC-4203.5)
+          if (stopCode !== DATA_UNSURE) stopCode = code
           if (code === DATA_UNSURE) {
             snapState.only = true
             continue
