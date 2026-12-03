@@ -154,11 +154,11 @@ const PATHS = [
 ] as const
 
 describe('AC-8202.2 saveInjWeeks: 검사를 넘은 줄만 한 번에 보낸다', () => {
-  it('AC-8202.2: 원장 길은 stats_inj_weeks에 hospital_id,month로 upsert하고 칸은 month·grp·loaded_to·page 넷뿐이다', async () => {
+  it('AC-8202.2 · AC-1906.2: 원장 길은 stats_inj_weeks에 hospital_id,month,grp로 upsert하고 칸은 month·grp·loaded_to·page 넷뿐이다', async () => {
     const { client, calls } = fakeClient()
     const rows = [row('2026-11', '2026-11-20'), row('2026-10')]
     await expect(saveInjWeeks(rows, { client })).resolves.toEqual({ saved: 2 })
-    expect(calls).toEqual([{ op: 'upsert', table: TABLE, rows, options: { onConflict: 'hospital_id,month' } }])
+    expect(calls).toEqual([{ op: 'upsert', table: TABLE, rows, options: { onConflict: 'hospital_id,month,grp' } }])
     const sent = calls[0] as Extract<Call, { op: 'upsert' }>
     for (const one of sent.rows) expect(Object.keys(one).sort()).toEqual(['grp', 'loaded_to', 'month', 'page'])
     expect(sent.rows[0]!.page).not.toBe(rows[0]!.page) // 검사한 새 몸을 보낸다
@@ -311,6 +311,92 @@ describe('AC-8302.4 readInjWeeks: 저장본마다 그 줄의 묶음 열쇠 grp�
     const { client } = fakeClient({ stored: [stored('2026-09', grp), stored('2026-10', KEY)] })
     const saved = await readInjWeeks({ client })
     expect(saved.map((one) => one.month)).toEqual(['2026-10'])
+  })
+})
+
+describe('AC-1906.2 묶음마다 한 줄: 같은 달 여러 묶음을 저장하고 읽는다', () => {
+  const OTHER = 't00000000000000ff'
+  const LAST = 'tffffffffffffff00'
+  const stored = (month: string, grp: string, page: unknown = body(month)): Stored => ({
+    hospital_id: 'fake-hospital',
+    month,
+    grp,
+    loaded_to: monthRange(month).to,
+    page,
+    updated_at: SAVED_AT,
+  })
+
+  it.each(PATHS)('AC-1906.2(%s): 같은 달·다른 묶음 줄을 한 번에 함께 보낸다(데스크 길·검사·64KB 한도는 그대로)', async (_, desk) => {
+    const { client, calls } = fakeClient()
+    const rows = [row('2026-11'), { ...row('2026-11'), grp: OTHER }, { ...row('2026-10'), grp: OTHER }]
+    await expect(saveInjWeeks(rows, { client, desk })).resolves.toEqual({ saved: 3 })
+    expect(calls).toHaveLength(1)
+    const sent = calls[0]!.op === 'rpc' ? calls[0]!.args.p_rows : calls[0]!.op === 'upsert' ? calls[0]!.rows : null
+    expect(sent).toEqual(rows)
+    if (desk) expect(calls[0]).toMatchObject({ op: 'rpc', fn: 'desk_upsert_inj_weeks' })
+    else expect(calls[0]).toMatchObject({ op: 'upsert', table: TABLE, options: { onConflict: 'hospital_id,month,grp' } })
+  })
+
+  it('AC-1906.2: readInjWeeks는 모든 묶음의 줄을 달 차례, 같은 달은 grp 차례로 읽는다(month 다음 grp로 정렬해 묻는다)', async () => {
+    const { client, calls } = fakeClient({
+      stored: [stored('2026-11', LAST), stored('2026-10', OTHER), stored('2026-11', KEY), stored('2026-10', LAST), stored('2026-11', OTHER), stored('2026-10', KEY)],
+    })
+    const saved = await readInjWeeks({ client })
+    // grp 글자 차례: OTHER(t000…) < KEY(t012…) < LAST(tfff…)
+    expect(saved.map((one) => [one.month, one.grp])).toEqual([
+      ['2026-10', OTHER],
+      ['2026-10', KEY],
+      ['2026-10', LAST],
+      ['2026-11', OTHER],
+      ['2026-11', KEY],
+      ['2026-11', LAST],
+    ])
+    const read = calls[0] as Extract<Call, { op: 'select' }>
+    expect(read.orders).toEqual([
+      ['month', { ascending: true }],
+      ['grp', { ascending: true }],
+    ])
+  })
+
+  it('AC-1906.2: 같은 달 줄이 여럿이어도 1,000줄이 넘으면 쪽마다 같은 차례로 나눠 빠짐·겹침 없이 다 읽는다', async () => {
+    const months = Array.from({ length: 501 }, (_, i) => addMonths('1950-01', i))
+    const light = (month: string): InjWeekSaveBody => ({ v: 1, group: '치료', month: fakeMonth(month, undefined, []), previous: null, fates: [], fees: null })
+    // 같은 달 두 묶음. grp 차례와 거꾸로 넣어 둔다(grp로 정렬하지 않으면 쪽 경계에서 흔들린다)
+    const rows = months.flatMap((month) => [stored(month, KEY, light(month)), stored(month, OTHER, light(month))])
+    const { client, calls } = fakeClient({ stored: rows })
+    const saved = await readInjWeeks({ client })
+    expect(saved).toHaveLength(months.length * 2)
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    for (const call of calls) expect((call as Extract<Call, { op: 'select' }>).orders.map(([column]) => column)).toEqual(['month', 'grp'])
+    expect(new Set(saved.map((one) => `${one.month}|${one.grp}`)).size).toBe(months.length * 2)
+    expect(saved.slice(0, 4).map((one) => [one.month, one.grp])).toEqual([
+      ['1950-01', OTHER],
+      ['1950-01', KEY],
+      ['1950-02', OTHER],
+      ['1950-02', KEY],
+    ])
+  })
+
+  it('AC-1906.2: readInjWeekMarks 원장 길도 달 다음 grp 차례로 읽어 같은 달 여러 묶음 표시를 다 준다', async () => {
+    const { client, calls } = fakeClient({
+      stored: [
+        { month: '2026-11', grp: KEY, loaded_to: '2026-11-18' },
+        { month: '2026-10', grp: KEY, loaded_to: '2026-10-31' },
+        { month: '2026-11', grp: OTHER, loaded_to: '2026-11-20' },
+        { month: '2026-10', grp: OTHER, loaded_to: '2026-10-31' },
+      ],
+    })
+    await expect(readInjWeekMarks('2026-10-01', '2026-11-30', { client })).resolves.toEqual([
+      { month: '2026-10', grp: OTHER, loadedTo: '2026-10-31' },
+      { month: '2026-10', grp: KEY, loadedTo: '2026-10-31' },
+      { month: '2026-11', grp: OTHER, loadedTo: '2026-11-20' },
+      { month: '2026-11', grp: KEY, loadedTo: '2026-11-18' },
+    ])
+    const read = calls[0] as Extract<Call, { op: 'select' }>
+    expect(read.orders).toEqual([
+      ['month', { ascending: true }],
+      ['grp', { ascending: true }],
+    ])
   })
 })
 

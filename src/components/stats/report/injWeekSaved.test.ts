@@ -5,7 +5,7 @@ import { validateInjWeekSave } from '@/lib/payload/validate'
 import type { DateRange } from '@/types/dates'
 import type { InjCell, InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import { INJ_SAVE_MAX_BYTES, TAB_SAVE_MONTHS, collectInjPages, defaultInjGroup, injGroupChoice, savedAsk, saveInjGroup, saveRowsOf } from './injWeekSaved'
+import { INJ_SAVE_MAX_BYTES, TAB_SAVE_MONTHS, collectInjPages, defaultInjGroup, injGroupChoice, otherInjGroups, savedAsk, saveInjGroup, saveRowsOf } from './injWeekSaved'
 
 // 주사치료 현황 저장본 공용 순수 함수(spec inj-save REQ-8202 AC-8202.5~8202.7, design.md §2).
 // 원장님 이름·묶음 이름·처방 코드·숫자·시각은 모두 시험 안에서 지은 가짜다
@@ -107,6 +107,72 @@ describe('AC-8302.3 injGroupChoice · saveInjGroup: 저장 묶음(고른 묶음 
   it('AC-8302.3: defaultInjGroup(groups)는 saveInjGroup(groups, null)과 같다(inj-save 동작 그대로)', () => {
     const cases: StatsRxGroup[][] = [groups, [], [emptyPick], [group('도수', ['MAN1']), block], [block, nerve]]
     for (const list of cases) expect(defaultInjGroup(list)).toEqual(saveInjGroup(list, null))
+  })
+})
+
+describe('AC-1906.1 otherInjGroups: 저장 묶음 밖 처방 든 묶음', () => {
+  const nerve = group('신경주사', ['INJ1', 'INJ2'])
+  const block = group('block', ['BLK1'], { out: ['XOUT'], cond: [{ code: 'BLK1', unless: ['PT1'] }] })
+  const pt = group('물리치료', ['PT1'])
+  const manual = group('도수', ['MAN1'])
+  const keyOf = (one: StatsRxGroup) => groupKey(one.codes, one)
+
+  it('AC-1906.1: 처방이 든 묶음 가운데 저장 묶음(고른 묶음)을 뺀 { key: groupKey(codes, 묶음), name }이 목록 차례로 온다', () => {
+    const groups = [pt, group('빈 묶음', []), nerve, block, manual]
+    expect(otherInjGroups(groups, 'g-block')).toEqual([
+      { key: keyOf(pt), name: '물리치료' },
+      { key: keyOf(nerve), name: '신경주사' },
+      { key: keyOf(manual), name: '도수' },
+    ])
+    // 빼는 처방·조건까지 열쇠에 든다
+    expect(otherInjGroups([block, nerve], 'g-신경주사')).toEqual([{ key: keyOf(block), name: 'block' }])
+    expect(keyOf(block)).not.toBe(groupKey(block.codes))
+  })
+
+  it('AC-1906.1: 고른 묶음이 null·지워짐·처방 빔이면 기본 규칙의 저장 묶음(이름에 주사가 든 첫 묶음)을 뺀다', () => {
+    const groups = [pt, group('빈 묶음', []), nerve, block]
+    const others = [
+      { key: keyOf(pt), name: '물리치료' },
+      { key: keyOf(block), name: 'block' },
+    ]
+    expect(otherInjGroups(groups, null)).toEqual(others)
+    expect(otherInjGroups(groups, 'g-gone')).toEqual(others)
+    expect(otherInjGroups(groups, 'g-빈 묶음')).toEqual(others)
+    // 주사 묶음이 없으면 처방이 든 첫 묶음이 저장 묶음
+    expect(otherInjGroups([group('빈 주사', []), manual, pt], null)).toEqual([{ key: keyOf(pt), name: '물리치료' }])
+  })
+
+  it('AC-1906.1: 열쇠가 같은 묶음은 처음 것만 오고, 저장 묶음과 열쇠가 같은 묶음은 오지 않는다', () => {
+    const twinOfNerve = group('신경주사 2', ['INJ2', 'INJ1']) // 처방 차례만 달라 열쇠가 같다
+    const twinOfPt = group('물리 사본', ['PT1'], { id: 'g-pt-copy' })
+    expect(keyOf(twinOfNerve)).toBe(keyOf(nerve))
+    expect(keyOf(twinOfPt)).toBe(keyOf(pt))
+    expect(otherInjGroups([nerve, pt, twinOfNerve, twinOfPt, manual], 'g-신경주사')).toEqual([
+      { key: keyOf(pt), name: '물리치료' },
+      { key: keyOf(manual), name: '도수' },
+    ])
+  })
+
+  it('AC-1906.1: 저장 묶음 열쇠는 결과에 없고 결과 열쇠는 서로 다르다', () => {
+    const groups = [pt, nerve, block, manual, group('물리 사본', ['PT1'])]
+    for (const chosen of [null, 'g-block', 'g-도수', 'g-물리치료']) {
+      const saved = saveInjGroup(groups, chosen)!
+      const others = otherInjGroups(groups, chosen)
+      expect(others.map((one) => one.key)).not.toContain(saved.key)
+      expect(new Set(others.map((one) => one.key)).size).toBe(others.length)
+      expect(others).toHaveLength(3)
+    }
+  })
+
+  it('AC-1906.1: 저장 묶음이 없으면(처방이 든 묶음이 없음) 빈 목록', () => {
+    expect(otherInjGroups([], null)).toEqual([])
+    expect(otherInjGroups([], 'g-block')).toEqual([])
+    expect(otherInjGroups([group('주사', []), group('도수', [])], 'g-도수')).toEqual([])
+  })
+
+  it('AC-1906.1: 처방이 든 묶음이 저장 묶음 하나뿐이면 빈 목록', () => {
+    expect(otherInjGroups([group('빈 묶음', []), nerve], null)).toEqual([])
+    expect(otherInjGroups([nerve], 'g-신경주사')).toEqual([])
   })
 })
 

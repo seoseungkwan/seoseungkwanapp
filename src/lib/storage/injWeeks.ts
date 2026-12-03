@@ -9,8 +9,8 @@ import type { StatsInjWeekRow } from '@/types/db'
 import type { InjWeekMark, InjWeekSaved, InjWeekSaveRow } from '@/types/injWeek'
 import { readAllPages, StorageError } from './stats'
 
-// 주사치료 현황 저장본 저장·읽기(브라우저 → Supabase, spec inj-save REQ-8202 AC-8202.2~8202.4).
-// 서버로 가는 값은 검사한 몸(원장님 이름·숫자·묶음 이름)과 달·묶음 열쇠·끝 날뿐이다. hospital_id·updated_at은 DB가 정한다.
+// 치료 현황 저장본 저장·읽기(브라우저 → Supabase, spec inj-save REQ-8202 AC-8202.2~8202.4, treat-week AC-1906.2).
+// 줄은 병원·달·묶음마다 하나다(열쇠 (hospital_id, month, grp), ADR-064). 서버로 가는 값은 검사한 몸(원장님 이름·숫자·묶음 이름)과 달·묶음 열쇠·끝 날뿐이다. hospital_id·updated_at은 DB가 정한다.
 // 원장은 표(RLS 내 병원 — 관리자 보는 중이면 그 의원 줄만 읽고 쓰기 막힘), 데스크는 정의자 함수 둘(ADR-049 꼴)로 쓴다.
 // 실패는 StorageError 하나로 던지고 서버 답은 옮기지 않는다(cause도 없다)
 
@@ -41,15 +41,15 @@ function sendable(row: InjWeekSaveRow): InjWeekSaveRow | null {
   return jsonbBytes(page) <= INJ_SAVE_MAX_BYTES ? { month, grp, loaded_to, page } : null
 }
 
-/** 원장: stats_inj_weeks upsert(onConflict 'hospital_id,month') · desk: rpc('desk_upsert_inj_weeks', { p_rows }). 실패 StorageError('E-STATS-SAVE-FAILED') */
+/** 원장: stats_inj_weeks upsert(onConflict 'hospital_id,month,grp') · desk: rpc('desk_upsert_inj_weeks', { p_rows }). 실패 StorageError('E-STATS-SAVE-FAILED') */
 export async function saveInjWeeks(rows: readonly InjWeekSaveRow[], deps?: { client?: Client; desk?: boolean }): Promise<{ saved: number }> {
   return attempt('E-STATS-SAVE-FAILED', async () => {
     const kept = rows.flatMap((row) => sendable(row) ?? [])
     if (kept.length === 0) return { saved: 0 }
-    // 한 번에 다 보낸다(13줄 × 64KB 안)
+    // 한 번에 다 보낸다(부르는 쪽이 한 묶음씩 — 통계 탭 13달, 저절로 올리기 최근 3달까지 — 줄마다 64KB 안)
     const client = deps?.client ?? supabaseBrowser()
     const { error } =
-      deps?.desk === true ? await client.rpc('desk_upsert_inj_weeks', { p_rows: kept }) : await client.from(TABLE).upsert(kept, { onConflict: 'hospital_id,month' })
+      deps?.desk === true ? await client.rpc('desk_upsert_inj_weeks', { p_rows: kept }) : await client.from(TABLE).upsert(kept, { onConflict: 'hospital_id,month,grp' })
     if (error) throw error
     // 보낸 줄 수다. 트리거가 더 채운 옛 줄을 남겨도 서버는 오류 없이 답하므로, 실제로 바뀐 줄 수가 아니다
     return { saved: kept.length }
@@ -70,12 +70,18 @@ function savedOf(row: unknown): InjWeekSaved[] {
   ]
 }
 
-/** 내 병원(보는 중이면 보는 의원) 저장본 전부, 달 오래된 차례. 실패 StorageError('E-STATS-READ-FAILED') */
+/** 내 병원(보는 중이면 보는 의원) 모든 묶음의 저장본 전부, 달 오래된 차례·같은 달은 grp 차례. 실패 StorageError('E-STATS-READ-FAILED') */
 export async function readInjWeeks(deps?: { client?: Pick<SupabaseClient, 'from'> }): Promise<InjWeekSaved[]> {
   return attempt('E-STATS-READ-FAILED', async () => {
     const client = deps?.client ?? supabaseBrowser()
     const stored = await readAllPages<unknown>(async (first, last) => {
-      const answer = await client.from(TABLE).select('month, grp, loaded_to, page, updated_at').order('month', { ascending: true }).range(first, last)
+      // 같은 달에 묶음 줄이 여럿이라 grp까지 정렬해야 쪽 경계에서 줄이 빠지거나 겹치지 않는다
+      const answer = await client
+        .from(TABLE)
+        .select('month, grp, loaded_to, page, updated_at')
+        .order('month', { ascending: true })
+        .order('grp', { ascending: true })
+        .range(first, last)
       // 읽기 실패를 "저장본이 없다"로 보이지 않는다. readAllPages는 빈 답을 빈 목록으로 읽는다
       if (!answer.error && !Array.isArray(answer.data)) throw new Error('줄 목록이 아님')
       return answer
@@ -98,11 +104,11 @@ export async function readInjWeekMarks(from: string, to: string, deps?: { client
   return attempt('E-STATS-READ-FAILED', async () => {
     if (!isYmd(from) || !isYmd(to)) throw new Error('날짜가 아님')
     const client = deps?.client ?? supabaseBrowser()
-    // 기간은 3,700일까지(데스크 함수 검사)라 달 줄이 1,000을 넘지 않는다 — 쪽으로 나누지 않는다
+    // 부르는 쪽(저절로 올리기)은 최근 3달만 읽어 (달, 묶음) 줄이 1,000을 넘지 않는다(묶음 50개까지) — 쪽으로 나누지 않는다. 달 차례·같은 달은 grp 차례
     const reply: Reply =
       deps?.desk === true
         ? await client.rpc('desk_inj_week_marks', { p_from: from, p_to: to })
-        : await client.from(TABLE).select('month, grp, loaded_to').gte('month', monthOf(from)).lte('month', monthOf(to)).order('month', { ascending: true })
+        : await client.from(TABLE).select('month, grp, loaded_to').gte('month', monthOf(from)).lte('month', monthOf(to)).order('month', { ascending: true }).order('grp', { ascending: true })
     if (reply.error || !Array.isArray(reply.data)) throw new Error('읽지 못함')
     return (reply.data as unknown[]).map((row) => {
       const mark = markOf(row)
