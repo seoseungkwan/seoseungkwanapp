@@ -294,12 +294,14 @@ describe('compareStatsInput — 통계 탭과 같은 순수 함수 (AC-8014.5)',
     expect(cells.patients.revisit.every((cell) => cell.value !== null)).toBe(true)
   })
 
-  it('AC-8014.5: 환자 구성은 달 sections.mix.age에서 많은 나이대 셋(생년월일 없음 뺌)과 몫이다', () => {
+  it('AC-8014.5·AC-5701.4: 환자 구성은 달 sections.mix.age에서 많은 나이대 셋(생년월일 없음 뺌)과 몫이고, 막대 폭은 전체 명(300) 대비 %다 — 가장 큰 나이대로 나누지 않는다', () => {
+    // 50대 80 · 40대 60 · 60대 50 ÷ 전체 300명. 글은 소수 한 자리 버림, 폭은 percentOf(소수 둘째 자리)
     expect(cells.patients.age).toEqual([
-      { name: '50대', text: '26.6%', width: 100 },
-      { name: '40대', text: '20.0%', width: 75 },
-      { name: '60대', text: '16.6%', width: 62.5 },
+      { name: '50대', text: '26.6%', width: 26.67 },
+      { name: '40대', text: '20.0%', width: 20 },
+      { name: '60대', text: '16.6%', width: 16.67 },
     ])
+    expect(cells.patients.age?.map((bar) => bar.width)).toEqual([percentOf(80, 300), percentOf(60, 300), percentOf(50, 300)])
   })
 
   it('AC-8014.5: 몇 번까지 받나는 묶음 차례 첫 묶음 줄의 수(n·atLeast)로 새로 센다 — 저장된 평균은 쓰지 않는다', () => {
@@ -553,14 +555,15 @@ describe('compareStatsInput — 의사랑 의원 (AC-8813.3·AC-8813.4)', () => 
     expect(compareStatsInput(bit, MONTH)).not.toHaveProperty('uis')
   })
 
-  it('AC-8813.3: 환자 구성은 그달 나이대 하루 줄 합(내원 건)에서 많은 나이대 셋(생년월일 없음 뺌)과 몫(합 = 열 칸 모두)', () => {
+  it('AC-8813.3·AC-5701.4: 환자 구성은 그달 나이대 하루 줄 합(내원 건)에서 많은 나이대 셋(생년월일 없음 뺌)과 몫(합 = 열 칸 모두), 막대 폭도 그 합 대비 %다', () => {
     const cells = compareStatsInput(uisRawOf(MONTH), MONTH)
     // 사흘 × 36 = 108: 60대 24 · 50대 18 · 40대 12
     expect(cells.patients.age).toEqual([
-      { name: '60대', text: `${formatRate(24 / 108)}%`, width: 100 },
-      { name: '50대', text: `${formatRate(18 / 108)}%`, width: percentOf(18, 24) },
-      { name: '40대', text: `${formatRate(12 / 108)}%`, width: percentOf(12, 24) },
+      { name: '60대', text: `${formatRate(24 / 108)}%`, width: percentOf(24, 108) },
+      { name: '50대', text: `${formatRate(18 / 108)}%`, width: percentOf(18, 108) },
+      { name: '40대', text: `${formatRate(12 / 108)}%`, width: percentOf(12, 108) },
     ])
+    expect(cells.patients.age?.[0]?.width).toBe(22.22)
     expect(cells.patients.age?.[0]?.text).toBe('22.2%')
   })
 
