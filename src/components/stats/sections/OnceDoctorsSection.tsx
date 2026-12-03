@@ -92,7 +92,7 @@ function DoctorCell({ cell, counting }: { cell: OnceDoctorCell; counting: boolea
 function DoctorsTable({ view }: { view: Extract<OnceDoctorsView, { kind: 'ready' }> }) {
   const columns = { gridTemplateColumns: `150px repeat(${view.doctors.length}, minmax(0, 1fr))` }
   return (
-    <div role="table" className="mt-2.5">
+    <div role="table" className="mt-3">
       <div role="row" className={ROW} style={columns}>
         <span role="columnheader" className={HEAD}>
           달

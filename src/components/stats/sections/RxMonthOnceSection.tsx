@@ -80,7 +80,7 @@ export const NOTE = 'mt-2 text-small text-st-muted'
 const SUB = 'mt-5 border-t border-st-line pt-4'
 const SUB_HEADING = 'text-st-15 leading-6 font-semibold text-st-ink'
 // [다른 처방 보기](시안 .admin-pick): 위 10px, 이름표 600 · select 높이 32 · 폭 220 이상
-const OTHER_BOX = 'mt-2.5 grid w-fit gap-1'
+const OTHER_BOX = 'mt-3 grid w-fit gap-1'
 const OTHER_LABEL = 'inline-flex items-center gap-2 text-small font-semibold text-ink-2'
 const OTHER_SELECT = `h-8 min-w-55 cursor-pointer rounded-control border border-line-strong bg-surface px-1.5 text-small font-normal text-ink transition hover:border-muted ${ds.focusRing}`
 
