@@ -23,6 +23,7 @@ import { DEFAULT_CAL_SETTINGS, type CalCountRow } from '@/types/calendar'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload, MonthSections } from '@/types/payload'
+import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type { RevenueDayRow, RevenueDaysResult, SavedRevenueDay } from '@/types/revenue'
 import type { RxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, PatientMix, RxSplitView, StatsLoaded, StatsLoadRequest, StatsSectionsRequest, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
@@ -32,6 +33,7 @@ import { runAnalysis } from '@/workers/runAnalysis'
 import { runUisarang } from '@/workers/runUisarang'
 import { createStatsWorker } from '@/workers/statsClient'
 import { planLoad, revenueProgressText } from './loadPlan'
+import { InjWeekSection } from './report/InjWeekSection'
 import { StatsScreen } from './StatsScreen'
 import { CALENDAR_DESC } from './sections/CalendarSection'
 import { StatsSections } from './sections/StatsSections'
@@ -145,6 +147,11 @@ vi.mock('./useStatsWorker', async (importOriginal) => {
   }
 })
 vi.mock('@/workers/runUisarang', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/workers/runUisarang')>()), runUisarang: vi.fn() }))
+// 주차별 주사치료 현황 카드(inj-week TASK-5): 진짜를 그대로 돌리고 통계 틀이 넘긴 값(불러오기 수 · 불러온 날)만 본다
+vi.mock('./report/InjWeekSection', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./report/InjWeekSection')>()
+  return { ...real, InjWeekSection: vi.fn(real.InjWeekSection) }
+})
 
 const TODAY = '2026-11-13' // 금요일
 const HOSPITAL = '가짜정형외과의원'
@@ -5229,5 +5236,151 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
     expect(box().textContent).toContain(BIT_NOTE)
     expect(box().textContent).toContain(PAST_REASON)
     expect(within(box()).queryByRole('button')).toBeNull()
+  })
+})
+
+// ── 주차별 주사치료 현황(inj-week TASK-5, design.md §6): 보고 카드 맨 아래 칸 · 묻기 잇기. 숫자·이름은 지어낸 것이다 ──
+describe('inj-week TASK-5: 보고 카드 주차별 주사치료 현황 잇기', () => {
+  const INJ = '주차별 주사치료 현황'
+  const injCell = (n: number): InjCell => ({ days: n, fresh: 10 * n, freshInj: 5 * n, again: 40 * n, againInj: 20 * n, amount: 900_000 * n })
+  // 2026년 10월: 1일이 목요일 → 주차 10/1~3 · 4~10 · 11~17 · 18~24 · 25~31
+  const OCT_WEEKS = [
+    ['2026-10-01', '2026-10-03'],
+    ['2026-10-04', '2026-10-10'],
+    ['2026-10-11', '2026-10-17'],
+    ['2026-10-18', '2026-10-24'],
+    ['2026-10-25', '2026-10-31'],
+  ].map(([from, to]) => ({ from: from!, to: to!, loaded: true }))
+  const OCT: InjWeekMonth = {
+    month: '2026-10',
+    from: '2026-10-01',
+    to: '2026-10-31',
+    last: '2026-10-31',
+    weeks: OCT_WEEKS,
+    doctors: [{ name: '가짜원장', weeks: OCT_WEEKS.map(() => injCell(1)), total: injCell(5) }],
+    total: injCell(5),
+  }
+  // 2판 칸(신환 행방·주사한 날 진료비)은 비워 둔다 — 종이 글자는 InjWeekPaper 시험이 본다
+  const MORE = { fates: [], fees: null }
+  const PAGE: InjWeekPage = { month: OCT, previous: null, ...MORE }
+  const READY: InjWeekView = { kind: 'ready', range: { from: '2026-09-01', to: TODAY }, available: ['2026-09', '2026-10', '2026-11'], pages: [PAGE] }
+
+  // fakeWorker에 주차별 주사치료 현황 답을 더한다
+  function injWorker(view: InjWeekView) {
+    const fake = fakeWorker()
+    const base = fake.worker.postMessage.getMockImplementation()!
+    fake.worker.postMessage.mockImplementation((message: StatsWorkerRequest) => {
+      base(message)
+      if (message.type !== 'inj-week') return
+      const data: StatsWorkerMessage = { type: 'inj-week-result', streamId: message.streamId, view }
+      queueMicrotask(() => fake.worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
+    })
+    return fake
+  }
+  const injSent = (sent: StatsWorkerRequest[]) => sent.filter((message): message is StatsInjWeekRequest => message.type === 'inj-week')
+  const injPart = () => within(card('stats-report')).queryByRole('heading', { level: 3, name: INJ })?.closest('section') ?? null
+  const lastProps = () => vi.mocked(InjWeekSection).mock.calls.at(-1)![0]
+
+  beforeEach(() => {
+    vi.mocked(InjWeekSection).mockClear()
+  })
+
+  it('AC-8402.1: 이 기기에서 비트로 불러오기 전에는 카드가 없고 통계 틀이 넘기는 값도 없으며 Worker에 묻지 않는다', async () => {
+    const port = fakeChrome()
+    const fake = injWorker(READY)
+    draw()
+    sayHello(port)
+    await sectionsShown()
+    showTab('보고')
+    expect(injPart()).toBeNull()
+    expect(InjWeekSection).not.toHaveBeenCalled()
+    expect(injSent(fake.sent)).toEqual([])
+  })
+
+  it('AC-8402.1·AC-8402.7: 불러오면 보고 카드 월간 보고서 다음에 카드가 있고, 불러오기 수 · 그 불러오기가 끝난 한국 날짜를 넘기며, 다시 불러오면 같은 달·묶음으로 다시 묻는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-13T16:00:00Z')) // 한국 11월 14일 01시 — 화면 오늘(11월 13일)과 다른 날
+    const port = fakeChrome()
+    const fake = injWorker(READY)
+    draw()
+    sayHello(port)
+    await sectionsShown()
+    pressLoad(port)
+    await screen.findByText('가짜처방')
+    await sectionsShown()
+    showTab('보고')
+    await waitFor(() => expect(injPart()).not.toBeNull())
+    expect(within(card('stats-report')).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['월간 보고서', INJ])
+    expect(injSent(fake.sent)).toEqual([{ type: 'inj-week', streamId: expect.any(String), months: [], group: groupKey(SAVED_GROUP.codes) }])
+    expect(lastProps()).toMatchObject({ loads: 1, loadedOn: '2026-11-14', hospitalName: HOSPITAL })
+    await waitFor(() => expect(injPart()!.querySelectorAll('[data-print-inj]')).toHaveLength(2))
+
+    vi.setSystemTime(new Date('2026-11-14T16:00:00Z')) // 한국 11월 15일 01시
+    await loadIsFree()
+    pressLoad(port)
+    await waitFor(() => expect(injSent(fake.sent)).toHaveLength(2))
+    expect(injSent(fake.sent)[1]).toEqual({ type: 'inj-week', streamId: expect.any(String), months: ['2026-10'], group: groupKey(SAVED_GROUP.codes) })
+    expect(lastProps()).toMatchObject({ loads: 2, loadedOn: '2026-11-15' })
+  })
+
+  describe('통계 틀(StatsSections)', () => {
+    const GROUPS: StatsRxGroupsView = {
+      state: 'ready',
+      groups: [],
+      suggested: false,
+      saving: false,
+      saveFailed: false,
+      reread: () => undefined,
+      save: async () => true,
+      forLoad: async () => [],
+    }
+    const UIS_VIEW = {
+      state: 'ready' as const,
+      profile: { ...defaultProfile(), emr: 'uisarang' as const },
+      saved: true,
+      signupName: '',
+      signupPhone: null,
+      name: '',
+      logoDataUrl: null,
+      reload: () => undefined,
+    }
+    const drawFrame = (onJump: (jump: unknown) => void = () => undefined) =>
+      render(
+        <StatsSections
+          tab="report"
+          onJump={onJump}
+          loadable={false}
+          input={{ days: [], covered: [], range: R30 }}
+          saved={false}
+          split={null}
+          report={null}
+          hospitalName={HOSPITAL}
+          groups={GROUPS}
+          bit={null}
+          injWeek={{ ask: async () => READY, loads: 1, loadedOn: '2026-11-13' }}
+        />,
+      )
+
+    afterEach(() => {
+      clinicOverride.view = null
+    })
+
+    it('AC-8402.1·AC-8402.5: 넘긴 묻기가 있으면 보고 카드 안 h3 칸이고, 묶음이 없으면 [묶음 고치기]가 처방 탭 묶음별 추세로 옮긴다', async () => {
+      const onJump = vi.fn()
+      drawFrame(onJump)
+      const part = (await screen.findByRole('heading', { level: 3, name: INJ })).closest('section')!
+      expect(document.getElementById('stats-report')!.contains(part)).toBe(true)
+      fireEvent.click(within(part).getByRole('button', { name: '묶음 고치기' }))
+      expect(onJump).toHaveBeenCalledWith({ tab: 'rx', inner: '묶음별 추세' })
+    })
+
+    it('AC-8402.1: 의사랑 의원이면 넘긴 묻기가 있어도 카드를 그리지 않는다', async () => {
+      clinicOverride.view = UIS_VIEW
+      vi.mocked(readUisPeriods).mockResolvedValue([])
+      drawFrame()
+      await act(async () => undefined)
+      expect(screen.queryByRole('heading', { name: INJ })).toBeNull()
+      expect(InjWeekSection).not.toHaveBeenCalled()
+    })
   })
 })

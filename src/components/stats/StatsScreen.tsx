@@ -8,7 +8,7 @@ import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { compareYmd } from '@/lib/analytics/dates'
+import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -187,7 +187,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const { todayDone } = data
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
-  const { state, helloError, retry, load, split, sections, revenueDays, helperVersion } = useStatsWorker()
+  const { state, helloError, retry, load, split, sections, injWeek, revenueDays, helperVersion } = useStatsWorker()
   const groups = useStatsRxGroups(data.input?.days ?? NO_DAYS)
   const sunap = useStatsSunap(range, groups)
   const sunapDefs = sunap.defs
@@ -237,6 +237,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [closeToday, setCloseToday] = useState(false)
   // 이 창에서 마지막으로 비트를 불러온 시각(진료 줄을 Worker에 남긴 조각이 온 때, 상태 한 줄 '비트 자료' 칸 AC-9106.4 (가))
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
+  // 같은 때의 한국 날짜(주차별 주사치료 현황 종이 머리 'YYYY-MM-DD 불러옴', inj-week AC-8403.1). 불러오기 수(loads)와 함께 넘긴다
+  const [loadedOn, setLoadedOn] = useState<string | null>(null)
   // 고른 탭(처음 요약, AC-9101.4) · 카드 안 탭 고르기(seq가 늘면 그 이름 탭을 고른다) · 제목 초점을 옮길 탭(jump마다 새 값)
   const [tab, setTab] = useState<StatsTabId>('summary')
   const [innerPick, setInnerPick] = useState<{ name: string; seq: number } | null>(null)
@@ -350,6 +352,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         if (i === plan.keepAt) {
           setLoads((n) => n + 1)
           setLoadedAt(clockOf(new Date()))
+          setLoadedOn(todayInKorea())
         }
         if (view.quality !== 'valid' || view.months === null || view.days === null) {
           const note: Incomplete = { kind: 'bit', checks: view.checks, past: plan.past }
@@ -603,6 +606,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 tab={tab}
                 onJump={jump}
                 loadable={loadable}
+                // 주차별 주사치료 현황(inj-week design.md §6): 이 기기에서 비트로 불러온 뒤에만(Worker 메모리에 진료 줄이 있을 때)
+                injWeek={loads === 0 || loadedOn === null ? undefined : { ask: injWeek, loads, loadedOn }}
               />
             </InnerPickContext.Provider>
           </BitLoadContext.Provider>
