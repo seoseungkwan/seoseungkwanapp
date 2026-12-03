@@ -1,0 +1,3 @@
+{"ts": "2026-12-03T22:40:51Z", "task": "TASK-9", "phase": "RED", "exit": 1, "cmd": "npx vitest run 'src/treatWeekDocs.test.ts'", "tests": ["src/treatWeekDocs.test.ts"], "trigger": "src/treatWeekDocs.test.ts", "source": "post-hook"}
+{"ts": "2026-12-03T22:40:58Z", "task": "TASK-9", "reqs": ["REQ-1909"], "phase": "RED", "exit": 1, "cmd": "npx vitest run 'src/treatWeekDocs.test.ts'", "tests": ["src/treatWeekDocs.test.ts"], "expect": "red", "source": "tdd-run"}
+{"ts": "2026-12-03T22:41:42Z", "task": "TASK-9", "reqs": ["REQ-1909"], "phase": "GREEN", "exit": 0, "cmd": "npx vitest run 'src/treatWeekDocs.test.ts'", "tests": ["src/treatWeekDocs.test.ts"], "expect": "green", "source": "tdd-run"}
