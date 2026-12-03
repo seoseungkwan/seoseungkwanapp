@@ -109,6 +109,23 @@ describe('AC-8403.1: 1장 머리 띠 · 쪽 번호', () => {
     expect(nestedBoxes(paper)).toEqual([])
     expect(paper.style.fontSize).toBe('10.5px')
   })
+
+  it('AC-8403.1 · AC-8405.1: 두 장 모두 목록(ul)에 브라우저 글머리 점이 없다(list-none — 앱 기본 초기화는 글머리를 지우지 않음)', () => {
+    for (const paper of [drawFirst(), drawSecond()]) {
+      const lists = [...paper.querySelectorAll('ul')]
+      expect(lists.length).toBeGreaterThan(0)
+      for (const ul of lists) expect(classes(ul)).toContain('list-none')
+    }
+  })
+})
+
+describe('AC-8403.5: 총평 줄 점', () => {
+  it('AC-8403.5: 총평 줄마다 앞에 accent 작은 점(시안 3판)이 있다', () => {
+    const review = one(drawFirst(), 'review')
+    const items = [...review.querySelectorAll('li')]
+    expect(items.length).toBeGreaterThan(0)
+    for (const li of items) expect(classes(li.querySelector('[data-part="review-dot"]')!)).toEqual(expect.arrayContaining(['bg-accent', 'rounded-full']))
+  })
 })
 
 describe('AC-8403.2: 요약 칸 여섯', () => {

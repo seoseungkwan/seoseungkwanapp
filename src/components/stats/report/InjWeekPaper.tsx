@@ -63,7 +63,7 @@ function Band({ band }: { band: InjBand }) {
         <h4 className="font-semibold" style={size(21, 1.25)}>
           {band.title}
         </h4>
-        <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        <ul className="list-none mt-1.5 flex flex-wrap gap-1.5">
           {band.chips.map((chip, k) => (
             <li key={k} data-part="chip" className="rounded-full bg-surface/15 px-2" style={size(10, '16px')}>
               {chip}
@@ -236,9 +236,12 @@ function Review({ review }: { review: InjPaperView['review'] }) {
       <h5 className="font-semibold" style={size(11.5)}>
         {review.title}
       </h5>
-      <ul className="mt-1 flex flex-col gap-0.5">
+      <ul className="list-none mt-1 flex flex-col gap-0.5">
         {review.lines.map((line, k) => (
-          <li key={k}>{line.map(piece)}</li>
+          <li key={k} className="relative pl-3">
+            <span data-part="review-dot" aria-hidden="true" className="absolute top-1.5 left-0.5 size-1 rounded-full bg-accent" />
+            {line.map(piece)}
+          </li>
         ))}
       </ul>
       {review.mine !== null && (
@@ -316,14 +319,14 @@ const BAR_CHART = 3
 
 function Charts({ charts, doctors }: { charts: InjChart[]; doctors: string[] }) {
   return (
-    <ul className="grid grid-cols-4 gap-2">
+    <ul className="list-none grid grid-cols-4 gap-2">
       {charts.map((chart, k) => (
         <li key={chart.name} data-part="chart" className="min-w-0 border-t border-st-line pt-1.5">
           <div className="flex items-center justify-between gap-2">
             <h5 className="font-semibold" style={size(10.5)}>
               {chart.name}
             </h5>
-            <ul className="flex flex-wrap justify-end gap-x-2 text-st-muted" style={size(9)}>
+            <ul className="list-none flex flex-wrap justify-end gap-x-2 text-st-muted" style={size(9)}>
               {doctors.map((name, di) => (
                 <li key={di} data-part="legend-item" className="flex items-center gap-1">
                   <span data-part="dot" aria-hidden="true" className={`inline-block size-2 rounded-full ${pick(DOT, di)}`} />
@@ -345,7 +348,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
     <article data-print-inj="" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
       <Band band={view.band} />
       <div className={BODY}>
-        <ul className="grid grid-cols-6 gap-2">
+        <ul className="list-none grid grid-cols-6 gap-2">
           {view.kpis.map((kpi) => (
             <Kpi key={kpi.label} kpi={kpi} />
           ))}
@@ -428,7 +431,7 @@ function Fate({ fate }: { fate: InjCompareView['fate'] }) {
         <p className="mt-2 text-st-muted">{fate.empty}</p>
       ) : (
         <>
-          <ul className="mt-2 flex flex-col gap-3">
+          <ul className="list-none mt-2 flex flex-col gap-3">
             {fate.rows.map((row) => (
               <li key={row.name} data-part="fate-row" className="grid grid-cols-[110px_1fr_96px] items-center gap-4">
                 <Who name={row.name} color={row.color} />
@@ -519,7 +522,7 @@ function Fee({ fee }: { fee: InjCompareView['fee'] }) {
         <p className="mt-2 text-st-muted">{fee.empty}</p>
       ) : (
         <>
-          <ul className="mt-2 flex flex-col gap-3">
+          <ul className="list-none mt-2 flex flex-col gap-3">
             {fee.rows.map((row) => (
               <FeeRow key={row.name} row={row} />
             ))}
