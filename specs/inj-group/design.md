@@ -126,15 +126,15 @@ grant execute on function public.set_auto_upload_inj_group(uuid, uuid) to authen
 - `saved.who === 'admin' && saved.pick !== undefined`일 때만 바뀐다. 옵션 = `pick.groups.filter((g) => g.id !== null && g.codes.length > 0)`, 값 묶음 = `injGroupChoice(옵션, 보이는 chosen)`. 보이는 chosen = 고르는 중이면 방금 고른 id, 아니면 `pick.chosen`.
 - 칸: `<select value={값 묶음.id} title="고르면 다음 저장부터 그 묶음으로 세어요" disabled={고르는 중}>`(지금 label '주사 묶음' 그대로). 옵션이 없으면 지금 `묶음 없음` 잠긴 칸.
 - 바꿈: `busy` 상태 → `await pick.choose(id)` → 참이면 끝(새 `pick.chosen`이 내려옴), 거짓이면 보이는 chosen을 되돌리고 `failed` 표시(다음 바꿈에서 지움).
-- 안내 줄(AC-8304.3): 저장본이 있으면 `groupKey(값 묶음.codes, 값 묶음) !== 고른 달 저장본.grp`일 때, 저장본이 없으면 `pick.chosen !== null`일 때. 글 `` `다음 저장부터 '${이름}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요` `` · 모양 `basis-full text-caption text-accent-strong`(시안 `.pending`). 실패 줄은 같은 자리 `basis-full text-caption text-negative` + `role="status"`, 글 = `${what}. ${fix}. 오류 번호 E-INJ-GROUP-SAVE-FAILED`(`errorInfo`로).
+- 안내 줄(AC-8304.3): 값 묶음이 null이면(옵션 없음) 없음. 아니면 저장본이 있을 때 `groupKey(값 묶음.codes, 값 묶음) !== 고른 달 저장본.grp`, 저장본이 없을 때 `pick.chosen !== null`. 글 `` `다음 저장부터 '${이름}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요` `` · 모양 `basis-full text-caption text-accent-strong`(시안 `.pending`). 실패 줄은 같은 자리 `basis-full text-caption text-negative` + `role="status"`, 글 = `${what}. ${fix}. 오류 번호 E-INJ-GROUP-SAVE-FAILED`(`errorInfo`로).
 - 저장 없음(관리자): 지금은 고르기 줄을 숨기는데, pick이 있으면 고르기 줄에 '주사 묶음' 칸(+안내·실패 줄)만 그리고 그 아래 저장 없음 상자.
 - 그 병원·읽기 실패·비트를 불러온 탭: 지금 그대로.
 
 ## 4. 통계 화면 · 저절로 올리기 (TASK-4)
-- `useInjGroupPick(enabled, hospitalId, groups)`: 꺼짐·hospitalId null → null. 켜질 때마다 `readInjGroupChoice()` 한 번(실패 → chosen null), 읽는 동안 `'reading'`. `choose(id)` = `saveInjGroupChoice(hospitalId, id)` → 성공이면 chosen = id 상태 → true, 실패 → false.
+- `useInjGroupPick(enabled, hospitalId, groups)`: 꺼짐·hospitalId null → null. 켜질 때마다 `readInjGroupChoice()` 한 번(실패 → chosen null), 읽는 동안 `'reading'`. `choose(id)` = `saveInjGroupChoice(hospitalId, id)` → 성공이면 chosen = id 상태 → true, 실패 → false. 돌려주는 `{ groups, chosen, choose }`는 `useMemo`(choose는 `useCallback`)로 같은 값이면 같은 객체다(카드 입력 memo가 그릴 때마다 바뀌지 않게).
 - StatsScreen: `const pick = useInjGroupPick(savedInj !== null && injWho === 'admin', viewing?.hospitalId ?? null, groups.groups)`. 카드 입력(injCard): 저장본 길에서 관리자이면 `pick === 'reading' || groups.state === 'reading'` 동안 undefined(카드 없음), 다 되면 `saved: { who, state, pick }`. 그 병원은 지금 그대로(pick 없음).
-- `saveTabInjWeeks`: 맨 앞 `const chosen = await readInjGroupChoice().catch(() => null)` → `saveInjGroup(groups.groups, chosen)`(지금 `defaultInjGroup` 자리). 나머지 그대로.
-- 저절로 올리기: `AutoUpload.tsx` readGroups = `Promise.all([listStatsRxGroups(), loadSunapSettings(supabaseBrowser()), readInjGroupChoice().catch(() => null)])` → `uploadGroupsOf(rows, settings, chosen)`. `runUpload.ts` `uploadGroupsOf`의 셋째 인자(기본 null) → `inj: saveInjGroup(rows, injChosen ?? null)`. `plan.ts`·session은 바꾸지 않는다.
+- `saveTabInjWeeks`: 맨 앞 `const chosen = await readInjGroupChoice()`(실패하면 던져 지금 `.catch(() => undefined)`가 조용히 버림 = 이번 저장 없음) → `saveInjGroup(groups.groups, chosen)`(지금 `defaultInjGroup` 자리). 나머지 그대로.
+- 저절로 올리기: `AutoUpload.tsx` readGroups = `Promise.all([listStatsRxGroups(), loadSunapSettings(supabaseBrowser()), readInjGroupChoice().then((id) => ({ ok: true as const, id }), () => ({ ok: false as const }))])` → `const g = uploadGroupsOf(rows, settings, pick.ok ? pick.id : null)`, 읽기 실패면 `{ ...g, inj: null }`(이번 열기 inj-week 할 일 없음). `runUpload.ts` `uploadGroupsOf`의 셋째 인자(기본 null) → `inj: saveInjGroup(rows, injChosen ?? null)`. `plan.ts`·session은 바꾸지 않는다.
 
 ## 결정과 트레이드오프
 - 고른 것을 `auto_upload_plans`에 둔다: 관리자가 병원마다 정하는 저절로 올리기 설정 표(months와 같은 자리, 정의자 함수로만)라 새 표·정책이 필요 없다. id로 둬서 그 병원이 묶음 처방을 고쳐도 고른 것이 남고, 지우면 FK가 null로 돌린다(같은 효과면 DB 제약).
@@ -143,6 +143,6 @@ grant execute on function public.set_auto_upload_inj_group(uuid, uuid) to authen
 - 고른 즉시 다시 세지 않는다: 계산은 그 병원 PC Worker에서만 한다(ADR-020). 다음 열기에 최근 3달이 바뀌고, 그보다 옛 달은 그 병원 통계 탭 불러오기 때 바뀐다.
 
 ## 위험 / 미해결 질문
-- 관문: SQL을 먼저 붙인다. 안 붙인 동안 — 읽기 rpc 실패 → 기본 규칙(지금과 같음), 관리자 고르기 → 실패 줄.
+- 관문: SQL을 먼저 붙인다. 안 붙인 동안 — 읽기 rpc 실패 → 주사치료 현황 저장이 멈춘다(통계 탭 저장 없음 · 저절로 올리기 inj-week 할 일 없음, 다른 일은 그대로), 관리자 고르기 → 실패 줄. 붙인 뒤 잠깐의 읽기 실패도 그 한 번만 저장을 건너뛴다(고른 묶음 장을 기본 묶음으로 덮지 않음).
 - 고른 달이 3달보다 옛 달이면 안내 줄이 다음 통계 탭 불러오기까지 남는다(글 '처음 여는 날'은 최근 3달 기준). 사진 보낼 때 알린다.
 - 시험 영향: `viewKey.test.ts`(목록), `injWeekSaved.test.ts`·`InjWeekSection.test.tsx`·`StatsScreen.test.tsx`·`useSavedInjWeek.test.ts`(InjWeekSaved 시험 자료에 grp), `injWeeks.test.ts`(읽기 답에 grp), `runUpload.test.ts`·`AutoUpload.test.tsx`(셋째 인자·읽기 흉내), `viewMode.test.tsx`(보는 중 고른 묶음 읽기 흉내), `errors.test.ts`.

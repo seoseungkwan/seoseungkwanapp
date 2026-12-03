@@ -28,20 +28,20 @@
 - AC-8302.1: Given `readInjGroupChoice()`, When 부르면, Then `rpc('auto_upload_inj_group')` 한 번이고 답이 uuid 모양 글이면 그 글(소문자), null이면 null이다. 그 밖 답·실패는 `StorageError('E-STATS-READ-FAILED')`다(서버 글을 옮기지 않음).
 - AC-8302.2: Given `saveInjGroupChoice(hospitalId, groupId)`, When 부르면, Then `rpc('set_auto_upload_inj_group', { p_hospital_id, p_group_id })` 한 번이고 실패는 `StorageError('E-INJ-GROUP-SAVE-FAILED')`다.
 - AC-8302.3: Given 처방 묶음 목록과 고른 묶음 id, When `injGroupChoice(groups, chosen)`이면, Then 저장 묶음(용어) 줄 하나 또는 null이고, `saveInjGroup(groups, chosen)`은 그 줄의 `{ key, name }`(없으면 null)이다. `defaultInjGroup(groups)`은 `saveInjGroup(groups, null)`과 같다(inj-save 동작 그대로).
-- AC-8302.4: Given 저장본 읽기(`readInjWeeks`), When 읽으면, Then `InjWeekSaved`마다 그 줄의 묶음 열쇠 `grp`가 있다.
+- AC-8302.4: Given 저장본 읽기(`readInjWeeks`), When 읽으면, Then `InjWeekSaved`마다 그 줄의 묶음 열쇠 `grp`가 있다. grp가 없거나 모양(`t` + 16진 16자)이 아니면 그 줄을 뺀다(다른 줄 검사 탈락과 같음).
 - AC-8302.5: Given 오류 번호 `E-INJ-GROUP-SAVE-FAILED`, When 글을 찾으면, Then `lib/errors.ts`에 무엇 `저장할 주사 묶음을 바꾸지 못했어요` · 어떻게 `인터넷 연결을 확인하고 다시 골라 주세요`가 있다.
 - AC-8302.6: Given 관리자가 다른 의원을 보는 중인 브라우저, When `auto_upload_inj_group`·`set_auto_upload_inj_group`을 부르면, Then 보는 중 쓰기 거르기(`readOnlyFetch`)가 막지 않는다(`VIEW_READ_RPCS`에 두 이름). 다른 쓰기는 지금처럼 막힌다.
 
 ### REQ-8303: 저장할 때 저장 묶음으로 센다
-- AC-8303.1: Given 통계 탭 비트 불러오기 저장(inj-save AC-8203.1), When 모으기를 시작하면, Then `readInjGroupChoice()`(실패면 null)로 고른 묶음을 읽고 `saveInjGroup(groups.groups, chosen)`으로 센다. 저장 묶음이 없으면 저장하지 않는다. 나머지(13달·기다리지 않음·조용한 실패·새 불러오기면 멈춤)는 inj-save 그대로다.
-- AC-8303.2: Given 저절로 올리기 묶음 읽기, When 읽으면, Then 처방 묶음·수납 설정과 함께 `readInjGroupChoice()`(실패면 null — 원장·데스크 같은 함수)를 읽고 `uploadGroupsOf(rows, settings, chosen)`의 `inj` = `saveInjGroup(rows, chosen)`이다. 셋째 인자가 없으면 지금 그대로(`defaultInjGroup`)다.
-- AC-8303.3: Given 관리자가 새 묶음을 고른 뒤 그 병원 비트 PC가 앱을 열면, When 할 일을 짜면, Then 최근 3달 저장 표시의 grp가 새 저장 묶음 열쇠와 달라 inj-week 할 일이 생기고(inj-save AC-8204.1 그대로), 그 3달은 새 묶음 장으로 바뀐다(grp가 다르면 늘 덮음, inj-save AC-8201.4).
+- AC-8303.1: Given 통계 탭 비트 불러오기 저장(inj-save AC-8203.1), When 모으기를 시작하면, Then `readInjGroupChoice()`로 고른 묶음을 읽고 `saveInjGroup(groups.groups, chosen)`으로 센다. 읽기가 실패하면 이번에는 저장하지 않는다(관리자가 고른 묶음 장을 기본 묶음 장으로 덮지 않게). 저장 묶음이 없으면 저장하지 않는다. 나머지(13달·기다리지 않음·조용한 실패·새 불러오기면 멈춤)는 inj-save 그대로다.
+- AC-8303.2: Given 저절로 올리기 묶음 읽기, When 읽으면, Then 처방 묶음·수납 설정과 함께 `readInjGroupChoice()`(원장·데스크 같은 함수)를 읽고 `uploadGroupsOf(rows, settings, chosen)`의 `inj` = `saveInjGroup(rows, chosen)`이다. 셋째 인자가 없으면 지금 그대로(`defaultInjGroup`)다. 고른 묶음 읽기가 실패하면 `inj` = null이라 이번 열기에는 inj-week 할 일이 없다(inj-save AC-8204.2와 같은 길 — 매출·통계 할 일은 그대로).
+- AC-8303.3: Given 관리자가 새 묶음을 고른 뒤 그 병원 비트 PC가 그날 처음 앱을 열면, When 할 일을 짜면, Then 최근 3달 저장 표시의 grp가 새 저장 묶음 열쇠와 달라 inj-week 할 일이 생기고(inj-save AC-8204.1 그대로), 그 3달은 새 묶음 장으로 바뀐다(grp가 다르면 늘 덮음, inj-save AC-8201.4).
 
 ### REQ-8304: 관리자 보는 의원 카드의 '주사 묶음' 고르기
 - AC-8304.1: Given 관리자 보는 의원의 저장본 카드(저장본 있음), When 그리면, Then '주사 묶음' 칸은 누를 수 있고 `title` = `고르면 다음 저장부터 그 묶음으로 세어요`, 목록 = 그 병원 처방 묶음 가운데 id가 있고 처방이 든 묶음(묶음 차례, 글 = 묶음 이름), 값 = `injGroupChoice(목록, 고른 묶음)`이다. 목록이 비면 누를 수 없는 `묶음 없음` 하나다. 그 병원 화면(who 'clinic')·읽기 실패 카드는 inj-save 그대로다.
 - AC-8304.2: Given 관리자가 다른 묶음을 고르면, When 바꾸면, Then 그 칸을 잠시 누를 수 없게 하고 `choose(id)`를 부른다. 참이면 고른 묶음이 그 id가 되고, 거짓이면 칸 값이 앞 값으로 돌아가고 고르기 줄 끝(안내 한 줄 다음, 줄 폭 전체)에 `저장할 주사 묶음을 바꾸지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요. 오류 번호 E-INJ-GROUP-SAVE-FAILED`(role="status", `--negative` 글)가 다음 고르기까지 보인다. 종이·달·인쇄는 바뀌지 않는다.
-- AC-8304.3: Given 저장본이 있고 값 묶음(AC-8304.1)의 열쇠가 고른 달 저장본의 grp와 다를 때, When 그리면, Then 안내 한 줄 다음(줄 폭 전체, caption 크기 · `--accent-strong` 글)에 `다음 저장부터 '{값 묶음 이름}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`가 있다. 같으면 없다. 종이는 저장본 그대로(종이의 묶음 이름은 저장할 때 쓴 묶음)다.
-- AC-8304.4: Given 관리자 보는 의원이고 저장본이 하나도 없을 때, When 그리면, Then 고르기 줄은 '주사 묶음' 칸 하나(AC-8304.1과 같음)이고 고른 묶음이 있으면(null 아님) 그 뒤에 AC-8304.3의 줄(값 묶음 이름)이 있으며, 그 아래 저장 없음 상자는 inj-save AC-8205.6 그대로다. 그 병원 화면은 지금처럼 고르기 줄이 없다.
+- AC-8304.3: Given 저장본이 있고 값 묶음(AC-8304.1)이 null이 아니며 그 열쇠가 고른 달 저장본의 grp와 다를 때, When 그리면, Then 안내 한 줄 다음(줄 폭 전체, caption 크기 · `--accent-strong` 글)에 `다음 저장부터 '{값 묶음 이름}' 묶음으로 세어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요`가 있다. 같거나 값 묶음이 null이면(목록이 빔) 없다. 종이는 저장본 그대로(종이의 묶음 이름은 저장할 때 쓴 묶음)다.
+- AC-8304.4: Given 관리자 보는 의원이고 저장본이 하나도 없을 때, When 그리면, Then 고르기 줄은 '주사 묶음' 칸 하나(AC-8304.1과 같음)이고 고른 묶음이 있고(null 아님) 값 묶음이 null이 아니면 그 뒤에 AC-8304.3의 줄(값 묶음 이름)이 있으며, 그 아래 저장 없음 상자는 inj-save AC-8205.6 그대로다. 그 병원 화면은 지금처럼 고르기 줄이 없다.
 - AC-8304.5: Given 통계 화면이 관리자 보는 의원의 저장본 카드를 그릴 때, When 준비하면, Then 저장본과 함께 고른 묶음을 한 번 읽고(`readInjGroupChoice`, 실패면 null) 그 병원 처방 묶음을 다 읽을 때까지 카드를 그리지 않으며, 카드에 `pick = { groups, chosen, choose }`를 넘긴다. `choose(id)` = `saveInjGroupChoice(보는 의원 id, id)` — 성공이면 `chosen` = id로 바꾸고 참, 실패면 거짓(던지지 않음). 그 병원 화면·비트를 불러온 탭에는 `pick`이 없다.
 
 ## 범위 밖
