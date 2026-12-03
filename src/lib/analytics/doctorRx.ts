@@ -50,7 +50,7 @@ const round3 = (n: number) => Math.round(n * 1000 + EPSILON) / 1000
 
 // 환자 한 명의 하루(접수 줄 또는 진료 줄이 있는 날). doc = 그날 접수 줄의 null 아닌 가장 작은 진료의 코드(AC-9901.1),
 // codes = 그날 처방 코드(대문자), groups = 묶음마다 맞았나(불러온 차례, 같은 열쇠는 앞 것만). 주차별 주사(inj-week)도 함께 쓴다
-export type Seen ={ p: number; d: string; doc: string | null; codes: Set<string>; groups: boolean[] }
+export type Seen = { p: number; d: string; doc: string | null; codes: Set<string>; groups: boolean[] }
 // 기간 안 하루 + 원장님 차례 번호
 type Counted = Seen & { i: number }
 
