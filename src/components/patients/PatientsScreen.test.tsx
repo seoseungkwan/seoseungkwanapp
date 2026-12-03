@@ -1533,7 +1533,7 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
   const ON = { data: { enabled: true, defaults: { v: 1 } }, error: null }
   const GCAL_TITLE = '구글 예약 명단'
   const GCAL_DESC = '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.'
-  const GC_LOADING = '예약을 불러오는 중이에요'
+  const SEARCHING = '오래 안 오신 분의 번호를 비트에서 더 찾고 있어요(몇 분 걸릴 수 있어요). 찾으면 빨간 칸이 저절로 채워져요.'
 
   function appt(over: Partial<CalAppt> = {}): CalAppt {
     return {
@@ -1645,7 +1645,7 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
     expect(t.posted.some((m) => m.type === 'reload')).toBe(true)
   })
 
-  it('AC-9001.5·AC-9002.1·AC-9002.7: 처음 열면 받기 한 번 뒤 넣을 날짜 하루를 읽고, 장기 미방문 읽기를 함께 시작해 그 읽기가 끝난 뒤 8칸 예약 줄로 Worker에 묻는다', async () => {
+  it('AC-9001.5·AC-9002.1·AC-9002.7·AC-9004.5·AC-9005.10: 처음 열면 받기 한 번 뒤 넣을 날짜 하루를 읽고, 장기 미방문 읽기를 함께 시작하되 기다리지 않고 8칸 예약 줄로 Worker에 묻는다. 장기 미방문이 끝날 때까지 번호 찾는 중 줄이 있다', async () => {
     const t = setup('followup', { helperVersion: LIST_HELPER })
     await toViews(t)
     t.show('gcal')
@@ -1656,27 +1656,31 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
     expect(t.slot('gcal')!.hidden).toBe(false)
     expect(inGcal(t).getByRole('heading', { level: 2, name: GCAL_TITLE })).toBeTruthy()
     expect(inGcal(t).getByText('8월 5일 (수) 14:05에 구글에서 받았어요')).toBeTruthy()
-    // 장기 미방문을 기다리는 동안은 묻지 않고 칸 몸통은 읽는 중이다
-    expect(gcalLists(t)).toEqual([])
-    expect(inGcal(t).getByRole('status').textContent).toBe(GC_LOADING)
-    lapsedReads(t)[0]!.ok('l1')
-    await flush()
-    await t.reply({ type: 'list-view', tool: 'lapsed', ok: true, readAt: Date.now(), total: 3 })
+    // 장기 미방문을 기다리지 않고 바로 묻는다
     expect(gcalLists(t)).toEqual([{ type: 'gcal-list', ask: expect.any(Number), day: DAY, appts: [SLIM, { ...SLIM, id: 'ap-0', name: '', chart: null, start: 540, cancelled: true }] }])
     expect(JSON.stringify(gcalLists(t))).not.toMatch(/지어낸 메모|김치료|sskabcdef01|가상하나 도수 김/)
     await answerGcal(t, gview(DAY))
     expect(names(t)).toEqual(['가상하나'])
+    expect(inGcal(t).getByText(SEARCHING).getAttribute('role')).toBe('status')
+    lapsedReads(t)[0]!.ok('l1')
+    await flush()
+    await t.reply({ type: 'list-view', tool: 'lapsed', ok: true, readAt: Date.now(), total: 3 })
+    expect(inGcal(t).queryByText(SEARCHING)).toBeNull()
+    expect(gcalLists(t)).toHaveLength(1)
     // 장기 미방문 자리는 숨긴 채 생긴다
     expect(t.slot('lapsed')?.hidden ?? true).toBe(true)
   })
 
-  it('AC-9004.5: 도우미가 낮으면(장기 미방문을 못 읽음) 기다리지 않고 바로 묻는다', async () => {
+  it('AC-9004.5·AC-9005.10: 도우미가 낮으면(장기 미방문을 못 읽음) 바로 묻고 번호 찾는 중 줄이 없다', async () => {
     const t = setup('followup')
     await toViews(t)
     t.show('gcal')
     await flush()
     expect(lapsedReads(t)).toEqual([])
     expect(gcalLists(t)).toHaveLength(1)
+    await answerGcal(t, gview(DAY))
+    expect(names(t)).toEqual(['가상하나'])
+    expect(inGcal(t).queryByText(SEARCHING)).toBeNull()
   })
 
   it('AC-9001.5: 다른 도구로 갔다 오면 넣을 날짜·고친 값이 그대로이고(숨기기만) 다시 받지도 읽지도 않는다', async () => {

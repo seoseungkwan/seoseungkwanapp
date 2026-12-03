@@ -204,13 +204,13 @@ describe('GcalTool 머리 오른쪽 (AC-9002.1~9002.4)', () => {
 })
 
 describe('GcalTool Worker에 묻기 (AC-9004.5·AC-9002.5)', () => {
-  it('AC-9004.5: 장기 미방문 읽기가 끝나기 전에는 예약을 읽어도 gcal-list를 보내지 않고 몸통은 읽는 중이다. 끝나면 한 번 묻는다', () => {
+  it('AC-9004.5: 장기 미방문 읽기가 끝나기 전에도 예약 줄을 읽으면 바로 한 번 묻고, 장기 미방문이 끝나도 다시 묻지 않는다', () => {
     const t = setup({ lapsedSettled: false })
     readDone()
-    expect(t.lists()).toEqual([])
-    expect(panel().getByRole('status').textContent).toBe(GC_LOADING)
-    t.settle(true)
     expect(t.lists()).toEqual([{ type: 'gcal-list', ask: expect.any(Number), day: D1, appts: A1 }])
+    t.reply({ type: 'gcal-view', ask: t.lists()[0]!.ask, ok: true, view: V1 })
+    expect(panel().queryByRole('status')).toBeNull()
+    expect(names()).toEqual(['가상하나', '가상둘'])
     t.settle(true)
     expect(t.lists()).toHaveLength(1)
   })
@@ -280,6 +280,75 @@ describe('GcalTool Worker에 묻기 (AC-9004.5·AC-9002.5)', () => {
     expect(t.lists()).toHaveLength(2)
     expect(t.lists()[1]!.appts).toHaveLength(3)
     expect(t.lists()[1]!.ask).toBeGreaterThan(t.lists()[0]!.ask)
+  })
+})
+
+const SEARCHING = '오래 안 오신 분의 번호를 비트에서 더 찾고 있어요(몇 분 걸릴 수 있어요). 찾으면 빨간 칸이 저절로 채워져요.'
+const searching = () => screen.queryAllByRole('status').filter((node) => node.textContent === SEARCHING)
+const phones = () =>
+  screen
+    .queryAllByRole('textbox')
+    .filter((input) => / 전화번호$/.test(input.getAttribute('aria-label') ?? ''))
+    .map((input) => (input as HTMLInputElement).value)
+
+describe('GcalTool 번호 찾는 중 줄 (AC-9005.10)', () => {
+  it('AC-9005.10: 받은 줄을 그리고 장기 미방문이 안 끝났으면 머리 아래에 번호 찾는 중 줄(role=status)이 있고, 끝나면 없다', () => {
+    const t = setup({ lapsedSettled: false })
+    readDone()
+    t.reply({ type: 'gcal-view', ask: t.lists()[0]!.ask, ok: true, view: V1 })
+    const line = searching()
+    expect(line).toHaveLength(1)
+    // 머리 아래, 리비짓 칸 앞(칸 밖)
+    expect(panel().queryAllByRole('status').filter((node) => node.textContent === SEARCHING)).toEqual([])
+    expect(screen.getByTestId('head').compareDocumentPosition(line[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line[0]!.compareDocumentPosition(screen.getByRole('region', { name: '리비짓 캘린더용 엑셀' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    t.settle(true)
+    expect(searching()).toEqual([])
+  })
+
+  it('AC-9005.10: 받기 실패 줄이 있으면 그 뒤에 온다', () => {
+    const t = setup({ lapsedSettled: false })
+    readDone(D1, A1, { pullCode: 'E-GCAL-PULL', pulledAt: LAST_OK })
+    t.reply({ type: 'gcal-view', ask: t.lists()[0]!.ask, ok: true, view: V1 })
+    const failed = screen.getByText(PULL_FAILED).closest('[role="alert"]')!
+    expect(failed.compareDocumentPosition(searching()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-9005.10: 몸통이 읽는 중이거나 실패면 번호 찾는 중 줄이 없다', () => {
+    const t = setup({ lapsedSettled: false })
+    expect(searching()).toEqual([])
+    readDone()
+    expect(panel().getByRole('status').textContent).toBe(GC_LOADING)
+    expect(searching()).toEqual([])
+    t.reply({ type: 'gcal-view', ask: t.lists()[0]!.ask, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    expect(panel().getByRole('alert')).toBeTruthy()
+    expect(searching()).toEqual([])
+  })
+
+  it('AC-9005.10·AC-9004.5: 장기 미방문이 끝나 Worker가 같은 ask로 다시 보내면 빈 번호가 채워지고, 이미 고친 칸은 그대로다', async () => {
+    const t = setup({ lapsedSettled: false })
+    readDone()
+    const ask = t.lists()[0]!.ask
+    const missing: RevisitGcalView = { ...V1, rows: V1.rows.map((r) => ({ ...r, phone: '' })) }
+    t.reply({ type: 'gcal-view', ask, ok: true, view: missing })
+    expect(phones()).toEqual(['', ''])
+    expect(panel().getAllByText('번호 못 찾음')).toHaveLength(2)
+    // 원장이 첫 줄 번호를 먼저 쳤다
+    const first = screen.getAllByRole('textbox').find((input) => / 전화번호$/.test(input.getAttribute('aria-label') ?? ''))!
+    fireEvent.change(first, { target: { value: '010-9999-0001' } })
+    t.settle(true)
+    t.reply({ type: 'gcal-view', ask, ok: true, view: V1 })
+    expect(phones()).toEqual(['010-9999-0001', '01000001002'])
+    expect(panel().queryByText('번호 못 찾음')).toBeNull()
+    expect(searching()).toEqual([])
+  })
+
+  it('AC-9005.10: 번호 찾는 중 줄이 있어도 받기 단추는 막히지 않는다', () => {
+    const t = setup({ lapsedSettled: false })
+    readDone()
+    t.reply({ type: 'gcal-view', ask: t.lists()[0]!.ask, ok: true, view: V1 })
+    expect(searching()).toHaveLength(1)
+    expect(panel().getByRole('button', { name: '리비짓 양식으로 받기' }).getAttribute('aria-disabled')).toBeNull()
   })
 })
 
