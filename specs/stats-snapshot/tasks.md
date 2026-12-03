@@ -48,3 +48,11 @@ Phase 1 — TASK-1 ∥ TASK-2 ∥ TASK-3 ∥ TASK-4 ∥ TASK-5 (모두 함께, �
 - Tests: supabase/adminCalendarSlots.rls.test.ts, src/lib/calendar/rebook.test.ts, src/lib/storage/adminRows.test.ts, src/lib/supabase/viewKey.test.ts, src/components/stats/calendarCounts.test.ts, src/components/stats/useStatsCalendar.test.ts, src/components/stats/sections/CalendarSection.test.tsx, src/components/stats/viewMode.calendar.test.tsx
 - TDD: required
 - 비고: `adminRows.test.ts`의 종류 수 20 → 21. 보는 중 통계 화면 전체로 본 예약 칸(AC-4206.5·4206.6)은 새 파일 `viewMode.calendar.test.tsx`(viewMode.test.tsx의 준비 코드를 옮겨 씀)에 두고 `viewMode.test.tsx`는 고치지 않는다(TASK-4 몫). SQL은 TASK-1 다음에 붙여 넣는다(서로 기대지 않지만 안내 차례를 하나로).
+
+## TASK-6: 보는 중 원장님별 진료 카드의 쓰기 자리 숨기기 (합친 뒤 사진 확인에서 더함)
+- REQ: REQ-4204
+- AC: AC-4204.7
+- Files: src/components/stats/sections/DoctorRxSection.tsx, src/components/stats/sections/DoctorRxSection.test.tsx
+- Tests: src/components/stats/sections/DoctorRxSection.test.tsx
+- TDD: required
+- 비고: TASK-1~5를 모두 합친 뒤 한다. `useReadOnly`·`WriteOnly`(`components/shell/viewing`)로 [묶음 고치기]와 `DoctorLineEditor` 자리를 감싼다.

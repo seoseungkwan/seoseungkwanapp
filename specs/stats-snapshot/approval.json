@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-snapshot",
-  "approved_at": "2026-12-03T12:35:50Z",
+  "approved_at": "2026-12-03T14:00:03Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "5d05e79c68f1a8fac7490288fd89cb4af2b2a4708a6e43a37087236b42dab4fe",
+  "spec_sha256": "6553eab5dbbd5c4cbe7a572ebc2076882fd2a9c201e5fe9d78a98faf43dba0a5",
   "scope": [
     "docs/ADR.md",
     "src/components/autoUpload/AutoUpload.snapshot.test.tsx",
@@ -19,6 +19,8 @@
     "src/components/stats/sections/BitEmpty.tsx",
     "src/components/stats/sections/CalendarSection.test.tsx",
     "src/components/stats/sections/CalendarSection.tsx",
+    "src/components/stats/sections/DoctorRxSection.test.tsx",
+    "src/components/stats/sections/DoctorRxSection.tsx",
     "src/components/stats/sections/ReportSection.test.tsx",
     "src/components/stats/sections/ReportSection.tsx",
     "src/components/stats/snapshot/SnapshotCheckCard.test.tsx",
