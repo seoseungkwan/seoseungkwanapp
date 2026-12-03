@@ -32,6 +32,18 @@ export function injWeekMonths(range: DateRange): { available: string[]; fallback
 - 원장님 차례 = 그 달 환자·날 수 내림, 같으면 이름 오름(AC-8401.5).
 - 진료일수(원장님) = 그 원장님 환자·날이 있는 날 수, 병원 = 어느 환자·날이든 있는 날 수.
 
+## 1-2. 2장 계산 `src/lib/analytics/injWeekMore.ts` [환자 자료 구역] (2판, AC-8401.9·8401.10)
+```ts
+export type InjMoreInput = Omit<InjWeekInput, 'doctorDays'> & {
+  pays: readonly ValuePay[] | null      // bit.pays (patientValue.ts ValuePay {p, d, amount})
+  order: readonly string[]              // 장의 원장님 이름 차례(injWeekMonth 결과 doctors[].name). 줄은 이름으로 묶는다 — 다른 코드가 같은 이름이면 한 줄로 합친다(색 = 그 이름의 첫 차례)
+}
+export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjFee[] | null }
+```
+- 환자·날·원장님·신환·주사 판정은 `injWeekMonth`와 같다(`seenDays` 한 번, 원장님 이름은 injWeek.ts의 이름 규칙 — 필요하면 injWeek.ts에서 작은 도움 함수를 export해 함께 쓴다, injWeekMonth 동작은 그대로).
+- fates: 환자 → 불러온 범위 전체 환자·날(오름차순). 그 달 ∩ 범위 신환 날 d마다 `compareYmd(addDays(d, 30), range.to) <= 0`이면 cohort, 다음 첫 환자·날 n이 있고 n ≤ d + 30이면 원장님 이름(injWeek.ts 이름 규칙, null = 진료의 미지정)이 같으면 same, 다르면 other, 아니면 none — 같은 이름 줄을 합치는 규칙과 맞춘다. 아니면 waiting. 원장님 줄은 `order` 차례(그 원장님 신환이 하나 이상인 줄만).
+- fees: pays를 (p, d) 열쇠로 합한 Map. 그 달 ∩ 범위 환자·날 가운데 열쇠가 있는 날만 주사 맞음 → inj, 아니면 plain. 줄은 `order` 차례(셀 날 있는 줄만). pays null → null.
+
 ## 2. 타입 `src/types/injWeek.ts`
 ```ts
 export type InjCell = { days: number; fresh: number; freshInj: number; again: number; againInj: number; amount: number }
@@ -44,7 +56,9 @@ export type InjWeekMonth = {
   doctors: { name: string; weeks: (InjCell | null)[]; total: InjCell }[]
   total: InjCell               // 병원 합(days = 병원 진료일수)
 }
-export type InjWeekPage = { month: InjWeekMonth; previous: InjWeekMonth | null }
+export type InjFate = { name: string; cohort: number; same: number; other: number; none: number; waiting: number }
+export type InjFee = { name: string; inj: { n: number; amount: number }; plain: { n: number; amount: number } }
+export type InjWeekPage = { month: InjWeekMonth; previous: InjWeekMonth | null; fates: InjFate[]; fees: InjFee[] | null }
 export type InjWeekView =
   | { kind: 'none' } | { kind: 'old-helper' } | { kind: 'no-group' }
   | { kind: 'ready'; range: DateRange; available: string[]; pages: InjWeekPage[] }
@@ -54,6 +68,7 @@ export type StatsInjWeekRequest = { type: 'inj-week'; streamId: string; months: 
 
 ## 3. Worker `src/workers/stats/jobs.ts` · `src/workers/stats.worker.ts`
 - `injWeekJob(bit, { months, group })`: none/old-helper/no-group(`bit.groups`에 id 없음) → 그 kind. 아니면 `injWeekMonths(bit.range)`로 available·fallback, 묻은 달(비면 [fallback], fallback null이면 []) 가운데 available에 있는 달마다 `{ month: injWeekMonth(…), previous: 앞 달이 범위 안에 다 들어가면 injWeekMonth(앞 달) 아니면 null }`.
+- 장마다 `injWeekMore({ …같은 입력, pays: bit.pays, order: month.doctors.map(d => d.name) })`로 `fates`·`fees`를 싣는다(2판).
 - `createStatsHost`에 `injWeek(request)`: 답 `{ type: 'inj-week-result', streamId, view }`, 예외면 `{ type: 'failed', streamId, code: 'E-ANALYZE-FAILED' }`. worker 파일은 `message.type === 'inj-week'`를 넘긴다.
 
 ## 4. 통로 `src/workers/statsClient.ts` · `src/components/stats/useStatsWorker.ts`
@@ -67,10 +82,29 @@ export function injPaper(page: InjWeekPage, ctx: { hospitalName: string; groupNa
 ```
 - `InjPaperView` = 머리 글 셋, 요약 칸 여섯 `{ label, value, delta }`, 원장님 표(줄마다 칸 글자·흐림 표시), 총평 줄들, 나란히 표(둘 이상일 때), 그래프 넷(`{ name, series: (number|null)[][], ticks: string[3], top, weeks: string[] }`), 계산 글. 시안 `paper()`의 규칙 그대로(AC-8403.1~8)이되 원장님 전월 대비는 앞 달의 **같은 이름** 줄과 견준다(시안 JS는 순번으로 짝지었음). 나눌 수 0 → `–`. 대비 글은 `{ text, dir: 'up'|'down'|'same'|null }`로 돌려 화면이 색만 입힌다.
 - 금액 글 `N,NNN원`(원 미만 버림), 주사율 `N.N%`, 만 원 눈금 `N만`. 날짜 글은 `dates.ts`·기존 `format` 도움 함수를 쓴다.
+- 3판·2장(TASK-7)에서 바뀌는 보기:
+  - 머리: `title`·`sub`·`right` 대신 `band: { title: string; chips: string[]; right: [string, string] }`(꼬리표 넷, `MONTHLY REPORT` 표 글은 상수 `INJ_BADGE`). 1장 `no: '1 / 2'`.
+  - 요약 칸 대비: 주사율도 괄호 없는 꼬리표 글(`▲ 1.6%p`), `dir`로 색.
+  - 원장님 머리: `summary` 대신 `stats: { label: string; value: string }[]`(하루 재진 · 1회 진료비, 값 굵게). `color` = 장의 원장님 줄 차례(0~).
+  - 주차 줄 주사율 칸: `bar?: number`(0~1, 주사율 ÷ 100, `–`면 없음), 흐림은 `thin` 그대로.
+  - 1장에서 `side` 없앰(안내 줄 글도 없앰). 범례 이름은 끝의 ` 원장`을 뺀 글.
+  - `compare: InjComparePaper`(2장):
+    ```ts
+    type InjComparePaper = {
+      band: InjBand; no: '2 / 2'; foot: string
+      side: { title: string; sub: string; columns: readonly string[]; rows: { color: number; cells: InjTd[] }[] } | null // 몫 칸 InjTd.bar = 몫 ÷ 100
+      fate: { title: string; sub: string; rows: InjFateRow[]; empty: string | null; keys: [string, string, string]; note: string }
+      fee: { title: string; sub: string; rows: InjFeeRow[]; empty: string | null; note: string | null }
+    }
+    type InjFateRow = { name: string; color: number; parts: { kind: 'same' | 'other' | 'none'; width: number; label: string | null }[]; big: string; bigLabel: string; note: string }
+    type InjFeeRow = { name: string; color: number; bars: { label: string; text: string; width: number; soft: boolean }[]; diff: { text: string; dir: InjDir; note: string | null } }
+    ```
+    width는 0~1. color = 그 이름이 장의 원장님 줄에서 몇 번째인지(1장과 같은 색).
 
 ## 6. 화면
-- `src/components/stats/report/InjWeekPaper.tsx`: `InjPaperView`를 시안 `.paper` 모양(화면은 `min-height`로 A4 가로 비율, 내용이 길면 늘어남 · `overflow` 숨기지 않음, 글자 10~11px, 표 선)으로 그린다. `<article data-print-inj="">`. 색 토큰은 globals.css `st-*`·cat 색만.
+- `src/components/stats/report/InjWeekPaper.tsx`: `InjPaperView`를 시안 3판 `.paper` 모양(화면은 `min-height`로 A4 가로 비율, 내용이 길면 늘어남 · `overflow` 숨기지 않음, 글자 10~11px)으로 **두 장** 그린다 — 1장(`InjWeekPaper`)과 2장(`InjComparePaper`, 같은 파일). 둘 다 `<article data-print-inj="">`. 색은 globals.css에 이미 있는 토큰만(Tailwind 토큰 클래스와 `/투명도` 수정자, `var(--…)`) — 파일 안에 hex·rgb 글을 두지 않는다(theme.test AC-202.3). 시안 색 → 토큰: 띠 `--st-ink`(단색), 오름 `--accent-soft`/`--accent-strong`, 내림 `--cat-3`, 다른 원장님 `--map-other-ring`, 안 옴 `--st-line-2`, 표 머리·총합 `--accent-soft`, 원장님 색 `--cat-1`~`--cat-5`. 굵기 600까지(fonts.test), 그림자 없음. 막대는 CSS 폭(%)으로, 그래프는 SVG.
 - `src/components/stats/report/InjWeekSection.tsx`: 카드(제목·설명·고르기 줄·직접 쓰는 칸·종이들·종이 아래 글·상자 둘·실패 시 `ErrorCard`). 상태: `ask`·`loads`(새 불러오기마다 바뀌는 수)·`loadedOn`(마지막 불러오기가 끝난 한국 날짜)·`groups`(StatsRxGroup, 이름 → `groupKey(codes, group)`)·`onEditGroups`. 묶음이 0개면 묻지 않고 no-group 상자. 고른 달·묶음·[이 달만/최근 3달]은 화면 상태(저장 안 함).
+- 종이 아래 글(AC-8402.3)은 달 수로 고른다(한 달 두 장).
 - [인쇄]: `document.documentElement.dataset.printMode = 'inj-week'` → `window.print()` → `afterprint`에서 지움. `<style>` 인쇄 규칙(AC-8404.1):
   ```css
   @media print {
@@ -89,6 +123,8 @@ export function injPaper(page: InjWeekPage, ctx: { hospitalName: string; groupNa
 - 진료비는 수납 기준(doctorDays) — 이미 '원장님별 환자·매출'에 쓰는 숫자. 접수 진료의로 다시 나누기는 범위 밖.
 - 새 Worker 메시지로 둔다(sections 답에 싣지 않음): 고른 달이 통계 위 기간과 따로 움직이고, 달·묶음을 바꿀 때만 센다.
 - 인쇄는 이름 있는 쪽(`@page inj-week`)으로 가로를 쓰고, 월간 보고서 규칙은 표시로 비킨다.
+- (3판) 시안 3판의 남색→파랑 띠는 UI_GUIDE '그라데이션 금지'(사용자 결정)에 따라 단색 `--st-ink`로, 굵기 700은 600으로 그린다. 시안의 hex 색은 가장 가까운 기존 토큰으로 바꾼다(새 토큰 안 만듦).
+- (2판) 신환 행방·주사한 날 진료비는 `injWeekMonth` 결과(InjWeekMonth)에 넣지 않고 장(InjWeekPage)에 따로 싣는다 — 앞 달(previous)에는 필요 없고 TASK-1 결과 모양을 그대로 둔다. 주사한 날 진료비는 환자·날 금액(`pays`, 총진료비)으로 센다(수납 금액이 아니라 총진료비라 '1회 진료비'와 같은 뜻. 도우미가 그날 함께 낸 미수금도 그 수납일에 더하므로 화면 글은 '섞일 수 있어요'로 알린다). 재방문은 room-rx 30일과 같은 규칙.
 
 ## 위험
 - 불러온 범위가 24달을 넘어 나눠 읽기면 Worker에 남은 조각만 센다(`keepAt`) — available이 그 조각 범위라 화면이 그 밖의 달을 고르지 못한다(AC-8402.6 상자).

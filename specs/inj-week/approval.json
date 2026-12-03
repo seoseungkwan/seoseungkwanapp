@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "inj-week",
-  "approved_at": "2026-12-03T04:25:53Z",
+  "approved_at": "2026-12-03T04:56:34Z",
   "approved_via": "auto",
   "session_id": "564f910f-c538-4591-ad30-a3552610b06c",
-  "spec_sha256": "957f65f5e16cfba2ed2ea2340b92ff3f7022eb2bc1b590c258bce5d23412d18f",
+  "spec_sha256": "4f15b016fd3ee9303cc9e4d76bf47dbd60bd437beed8b112799286950612f186",
   "scope": [
     "src/components/stats/StatsScreen.test.tsx",
     "src/components/stats/StatsScreen.tsx",
@@ -22,6 +22,8 @@
     "src/lib/analytics/doctorRx.ts",
     "src/lib/analytics/injWeek.test.ts",
     "src/lib/analytics/injWeek.ts",
+    "src/lib/analytics/injWeekMore.test.ts",
+    "src/lib/analytics/injWeekMore.ts",
     "src/types/injWeek.ts",
     "src/types/stats.ts",
     "src/workers/stats.worker.ts",
