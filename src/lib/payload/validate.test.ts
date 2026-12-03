@@ -1266,6 +1266,171 @@ describe('AC-4409.2 날 처방 줄 once: 선택 열쇠, 0 이상 newPatients 이
   })
 })
 
+// ── 그 달 1회 신환(rx-month-once REQ-4302): 날 줄 monthOnceTo·pickOnce · 처방 줄 monthOnce ──
+// goodDay(): 2026-09-02, 처방 643503420(신환 3명) · AA154(신환 0명) → 처방 줄 신환 합 3. 숫자·열쇠는 모두 지어낸 값이다
+const PICK = 't0123456789abcdef'
+type OnceFields = Record<string, unknown>
+
+function monthOnceDay(over: OnceFields = {}, rx0: OnceFields = {}): DayPayload {
+  const base = goodDay()
+  return {
+    ...base,
+    rx: [{ ...base.rx[0], once: 1, monthOnce: 2, ...rx0 }, base.rx[1]],
+    monthOnceTo: '2026-09-30',
+    pickOnce: { key: PICK, newPatients: 2, once: 1 },
+    ...over,
+  } as DayPayload
+}
+const withPickOnce = (pickOnce: unknown) => monthOnceDay({ pickOnce })
+const withoutKeys = (value: object, ...keys: string[]): OnceFields => Object.fromEntries(Object.entries(value).filter(([own]) => !keys.includes(own)))
+
+describe('AC-4302.2 날 줄 monthOnceTo·pickOnce·처방 줄 monthOnce: 없으면 지금 그대로, 있으면 검사한 새 객체로 담는다', () => {
+  it('AC-4302.2: 세 칸이 없는 줄은 지금처럼 통과하고 돌려준 값에 열쇠가 없다. undefined는 없는 것과 같다', () => {
+    const checked = validateDayPayload(goodDay())!
+    expect(checked).toStrictEqual(goodDay())
+    for (const key of ['monthOnceTo', 'pickOnce']) expect(key in checked).toBe(false)
+    for (const line of checked.rx) expect('monthOnce' in line).toBe(false)
+    const blank = { ...goodDay(), monthOnceTo: undefined, pickOnce: undefined, rx: goodDay().rx.map((line) => ({ ...line, monthOnce: undefined })) }
+    expect(validateDayPayload(blank)).toStrictEqual(goodDay())
+  })
+
+  it('AC-4302.2: 세 칸이 있으면 같은 내용으로 담고, 저장했다 읽어도(JSON) 그대로다. schemaVersion은 2 그대로다', () => {
+    expect(validateDayPayload(monthOnceDay())).toStrictEqual(monthOnceDay())
+    expect(validateDayPayload(JSON.parse(JSON.stringify(monthOnceDay())))).toStrictEqual(monthOnceDay())
+    expect(validateDayPayload({ ...monthOnceDay(), schemaVersion: 3 })).toBeNull()
+  })
+
+  it('AC-4302.2: again·sunap·once와 함께 있어도 받는다', () => {
+    const sunap = { visits: 10, first_n: 3, d90_n: 2, ret_n: 5, block_n: 4, pt_n: 6, first_block: 1, d90_block: 1, ret_block: 2 }
+    const all = { ...monthOnceDay(), again: goodAgain(), sunap }
+    expect(validateDayPayload(all)).toStrictEqual(all)
+  })
+
+  it.each<[string, OnceFields, OnceFields]>([
+    ['monthOnceTo만(처방 줄 monthOnce·pickOnce 없음)', { pickOnce: undefined }, { monthOnce: undefined }],
+    ['monthOnceTo + 처방 줄 monthOnce(pickOnce 없음)', { pickOnce: undefined }, {}],
+    ['monthOnceTo + pickOnce(처방 줄 monthOnce 없음)', {}, { monthOnce: undefined }],
+    ['monthOnceTo = 그날 − 1일', { monthOnceTo: '2026-09-01' }, {}],
+    ['monthOnceTo = 그날', { monthOnceTo: '2026-09-02' }, {}],
+    ['monthOnceTo = 그 달 말일', { monthOnceTo: '2026-09-30' }, {}],
+    ['monthOnce 0(once 없음)', {}, { once: undefined, monthOnce: 0 }],
+    ['monthOnce = once', {}, { once: 2, monthOnce: 2 }],
+    ['monthOnce = newPatients', {}, { once: 3, monthOnce: 3 }],
+    ['pickOnce 0·0', { pickOnce: { key: PICK, newPatients: 0, once: 0 } }, {}],
+    ['pickOnce.newPatients = 처방 줄 신환 합', { pickOnce: { key: PICK, newPatients: 3, once: 3 } }, {}],
+  ])('AC-4302.2: 받는다: %s', (_name, over, rx0) => {
+    const payload = JSON.parse(JSON.stringify(monthOnceDay(over, rx0)))
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+  })
+
+  it('AC-4302.2: 신환 0명인 처방 줄의 monthOnce 0은 받는다', () => {
+    const base = monthOnceDay()
+    const payload = { ...base, rx: [base.rx[0], { ...base.rx[1], monthOnce: 0 }] }
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+  })
+
+  it('AC-4302.2: 달 첫날의 monthOnceTo는 지난 달 말일(그날 − 1일)까지 받는다', () => {
+    const payload = monthOnceDay({ day: '2026-10-01', monthOnceTo: '2026-09-30' })
+    expect(validateDayPayload(payload)).toStrictEqual(payload)
+    expect(validateDayPayload(monthOnceDay({ day: '2026-10-01', monthOnceTo: '2026-09-29' }))).toBeNull()
+    expect(validateDayPayload(monthOnceDay({ day: '2026-10-01', monthOnceTo: '2026-10-31' }))).toStrictEqual(
+      monthOnceDay({ day: '2026-10-01', monthOnceTo: '2026-10-31' }),
+    )
+  })
+
+  it.each<[string, unknown]>([
+    ['날짜 모양이 아님', '2026-9-30'],
+    ['없는 날', '2026-09-31'],
+    ['그날 − 1일보다 앞', '2026-08-31'],
+    ['그 달 말일 뒤', '2026-10-01'],
+    ['숫자', 20260930],
+    ['null', null],
+    ['빈 글자', ''],
+  ])('AC-4302.2: null: monthOnceTo %s', (_name, monthOnceTo) => {
+    expect(validateDayPayload(monthOnceDay({ monthOnceTo }))).toBeNull()
+  })
+
+  it('AC-4302.2: null: monthOnceTo = 그날 − 2일', () => {
+    expect(validateDayPayload(monthOnceDay({ day: '2026-09-10', monthOnceTo: '2026-09-08' }))).toBeNull()
+    expect(validateDayPayload(monthOnceDay({ day: '2026-09-10', monthOnceTo: '2026-09-09' }))).not.toBeNull()
+  })
+
+  it.each<[string, OnceFields]>([
+    ['newPatients보다 큼', { once: undefined, monthOnce: 4 }],
+    ['once보다 작음', { once: 2, monthOnce: 1 }],
+    ['소수', { once: undefined, monthOnce: 0.5 }],
+    ['음수', { once: undefined, monthOnce: -1 }],
+    ['글자', { once: undefined, monthOnce: '1' }],
+    ['null', { once: undefined, monthOnce: null }],
+    ['불리언', { once: undefined, monthOnce: true }],
+    ['안전한 정수를 넘음', { once: undefined, monthOnce: Number.MAX_SAFE_INTEGER + 2 }],
+  ])('AC-4302.2: null: 처방 줄 monthOnce %s', (_name, rx0) => {
+    expect(validateDayPayload(monthOnceDay({}, rx0))).toBeNull()
+  })
+
+  it('AC-4302.2: null: 신환 0명인 처방 줄에 monthOnce 1', () => {
+    const base = monthOnceDay()
+    expect(validateDayPayload({ ...base, rx: [base.rx[0], { ...base.rx[1], monthOnce: 1 }] })).toBeNull()
+  })
+
+  it('AC-4302.2: null: monthOnceTo 없이 처방 줄 monthOnce나 pickOnce가 있음', () => {
+    expect(validateDayPayload(withoutKeys(monthOnceDay({ pickOnce: undefined }), 'monthOnceTo', 'pickOnce'))).toBeNull()
+    expect(validateDayPayload(withoutKeys(monthOnceDay({}, { monthOnce: undefined }), 'monthOnceTo'))).toBeNull()
+    expect(validateDayPayload(withoutKeys(monthOnceDay(), 'monthOnceTo'))).toBeNull()
+  })
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['배열', [PICK, 2, 1]],
+    ['글자', PICK],
+    ['열쇠 더(환자 번호)', { key: PICK, newPatients: 2, once: 1, patients: [1, 2] }],
+    ['열쇠 덜(once 없음)', { key: PICK, newPatients: 2 }],
+    ['열쇠 덜(key 없음)', { newPatients: 2, once: 1 }],
+    ['key 모양: 묶음 이름 모양', { key: 'g-manual', newPatients: 2, once: 1 }],
+    ['key 모양: 대문자 16진수', { key: 't0123456789ABCDEF', newPatients: 2, once: 1 }],
+    ['key 모양: 짧음', { key: 't0123456789abcde', newPatients: 2, once: 1 }],
+    ['key 모양: 김', { key: 't0123456789abcdef0', newPatients: 2, once: 1 }],
+    ['key 모양: 앞 글자', { key: 'x0123456789abcdef', newPatients: 2, once: 1 }],
+    ['key 숫자', { key: 123, newPatients: 2, once: 1 }],
+    ['once > newPatients', { key: PICK, newPatients: 1, once: 2 }],
+    ['newPatients > 처방 줄 신환 합', { key: PICK, newPatients: 4, once: 1 }],
+    ['newPatients 소수', { key: PICK, newPatients: 1.5, once: 1 }],
+    ['newPatients 음수', { key: PICK, newPatients: -1, once: 0 }],
+    ['once 음수', { key: PICK, newPatients: 2, once: -1 }],
+    ['once 글자', { key: PICK, newPatients: 2, once: '1' }],
+    ['once null', { key: PICK, newPatients: 2, once: null }],
+  ])('AC-4302.2: null: pickOnce %s', (_name, pickOnce) => {
+    expect(validateDayPayload(withPickOnce(pickOnce))).toBeNull()
+  })
+
+  it('AC-4302.2: 날 줄에 모르는 열쇠가 있으면 지금처럼 null', () => {
+    expect(validateDayPayload({ ...monthOnceDay(), monthOnceFrom: '2026-09-01' })).toBeNull()
+  })
+
+  it('AC-4302.2: 돌려주는 값은 아는 열쇠만 새로 만든다 — 고쳐도 넣은 값은 그대로', () => {
+    const input = monthOnceDay()
+    const output = validateDayPayload(input)!
+    expect(Object.keys(output).sort()).toEqual(['day', 'groups', 'monthOnceTo', 'partial', 'pickOnce', 'quality', 'revisit', 'rx', 'schemaVersion', 'totals'])
+    expect(Object.keys(output.pickOnce!).sort()).toEqual(['key', 'newPatients', 'once'])
+    expect(Object.keys(output.rx[0]).sort()).toEqual(['code', 'monthOnce', 'name', 'newPatients', 'once', 'patients', 'returning', 'type'])
+    expect(output.pickOnce).not.toBe(input.pickOnce)
+    expect(output.rx[0]).not.toBe(input.rx[0])
+    output.pickOnce!.once = 99
+    output.rx[0].monthOnce = 99
+    expect(input).toStrictEqual(monthOnceDay())
+  })
+
+  it('AC-4302.2: 달 줄에는 monthOnceTo·pickOnce·처방 줄 monthOnce를 받지 않는다(정해진 열쇠 밖)', () => {
+    expect(validateMonthPayload({ ...good(), monthOnceTo: '2026-09-30' })).toBeNull()
+    expect(validateMonthPayload({ ...good(), pickOnce: { key: PICK, newPatients: 0, once: 0 } })).toBeNull()
+    expect(validateMonthPayload(edited(['rx', 0, 'monthOnce'], 0))).toBeNull()
+  })
+
+  it('AC-4302.2: 그 달 말일을 셀 수 없는 해(9999년 12월)여도 던지지 않는다', () => {
+    expect(() => validateDayPayload(monthOnceDay({ day: '9999-12-31', monthOnceTo: '9999-12-31' }))).not.toThrow()
+  })
+})
+
 // ── 통계 합계 저장(admin-view REQ-8018): 날 줄 sunap(그날 Block 전환 아홉 칸) · 달 줄 dropoff(첫 진료가 그달인 신환의 몇 번까지 받나).
 // 둘 다 있어도 되고 없어도 되는 열쇠다(schemaVersion 2 그대로). 숫자는 모두 지어낸 값이다
 const DAY_SUNAP = { visits: 10, first_n: 3, d90_n: 2, ret_n: 5, block_n: 4, pt_n: 6, first_block: 1, d90_block: 1, ret_block: 2 }
