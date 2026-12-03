@@ -9,6 +9,7 @@ import { listCalendarCounts, loadCalendarSettings } from '@/lib/storage/calendar
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import { loadGoal, saveGoal } from '@/lib/storage/goals'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
+import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
@@ -157,6 +158,8 @@ vi.mock('./report/InjWeekSection', async (importOriginal) => {
 // 주사치료 현황 저장본(inj-save TASK-4): 저장·읽기 저장소는 가짜다(기본은 저장 성공 · 저장본 없음, beforeEach).
 // 모으기(collectInjPages)는 기본으로 묻지 않고 바로 빈 목록이라 지금 시험의 Worker 메시지는 그대로다. 모으기 시험만 진짜를 돌린다
 vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
+// 고른 저장 묶음(inj-group TASK-4): 저장소는 가짜다(기본은 고른 묶음 없음 = 기본 규칙, beforeEach)
+vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
 vi.mock('./report/injWeekSaved', async (importOriginal) => {
   const real = await importOriginal<typeof import('./report/injWeekSaved')>()
   return { ...real, collectInjPages: vi.fn(real.collectInjPages) }
@@ -650,6 +653,8 @@ beforeEach(() => {
   vi.mocked(readInjWeeks).mockResolvedValue([])
   vi.mocked(collectInjPages).mockReset()
   vi.mocked(collectInjPages).mockResolvedValue([])
+  vi.mocked(readInjGroupChoice).mockReset()
+  vi.mocked(readInjGroupChoice).mockResolvedValue(null)
   vi.mocked(StatsSections).mockClear()
   fakeWorker()
 })
@@ -5449,7 +5454,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
   // 기본 주사 묶음: 이름에 '주사'가 든 첫 묶음(처방이 든 묶음 가운데). SAVED_GROUP(가짜 묶음)보다 뒤에 있어도 이것이다
   const INJ_GROUP: RxGroup = { id: 'g1', name: '가짜 주사 묶음', codes: ['J100'], sortOrder: 1 }
   const KEY = groupKey(INJ_GROUP.codes) // 빼는 처방·조건이 없는 묶음이라 groupKey(codes, 묶음)과 같다
-  const SAVED_ROW: InjWeekSaved = { month: '2026-10', group: INJ_GROUP.name, savedAt: '2026-11-12T09:30:00+00:00', page: OCT }
+  const SAVED_ROW: InjWeekSaved = { month: '2026-10', grp: KEY, group: INJ_GROUP.name, savedAt: '2026-11-12T09:30:00+00:00', page: OCT }
   const BIT_VIEW = {
     state: 'ready' as const,
     profile: defaultProfile(),
@@ -5703,6 +5708,68 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       expect(asked[1]!.map((request) => request.months)).toEqual([[], ['2026-11'], ['2026-10'], ['2026-09']])
       expect(saveInjWeeks).toHaveBeenCalledTimes(1)
       expect(vi.mocked(saveInjWeeks).mock.calls[0]![0].map((row) => row.month)).toEqual(['2026-11', '2026-10', '2026-09'])
+    })
+  })
+
+  // 저장 묶음 병원마다 고르기(inj-group AC-8303.1, design.md §4): 모으기 맨 앞에서 고른 묶음을 읽고 그 저장 묶음으로 센다
+  describe('고른 묶음으로 저장 (inj-group AC-8303.1)', () => {
+    const PICKED_KEY = groupKey(SAVED_GROUP.codes) // 고른 묶음 = SAVED_GROUP(이름에 '주사' 없음, 빼는 처방·조건 없음)
+    const rowsOf = (key: string, name: string) => [{ month: '2026-10', grp: key, loaded_to: '2026-10-31', page: { v: 1, group: name, ...OCT } }]
+
+    it('AC-8303.1: 모으기를 시작하면 고른 묶음을 인자 없이 한 번 읽고 saveInjGroup(묶음 목록, 고른 묶음)으로 센다 — 고른 묶음 열쇠로 모아 그 이름으로 저장한다', async () => {
+      vi.mocked(readInjGroupChoice).mockResolvedValue(SAVED_GROUP.id)
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+      expect(readInjGroupChoice).toHaveBeenCalledWith()
+      expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([PICKED_KEY, { newest: 13 }])
+      expect(vi.mocked(saveInjWeeks).mock.calls[0]).toEqual([rowsOf(PICKED_KEY, SAVED_GROUP.name)])
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-8303.1: 고른 묶음을 다 읽기 전에는 모으지 않는다(읽기가 먼저)', async () => {
+      let answer!: (id: string | null) => void
+      vi.mocked(readInjGroupChoice).mockReturnValue(new Promise((done) => (answer = done)))
+      await loaded()
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      await act(async () => answer(null))
+      await waitFor(() => expect(collectInjPages).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(collectInjPages).mock.calls[0]![1]).toBe(KEY)
+    })
+
+    it('AC-8303.1: 고른 묶음 읽기가 실패하면 이번에는 모으지도 저장하지도 않고 조용하다(오류 카드·번호 없음)', async () => {
+      vi.mocked(readInjGroupChoice).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      const { port } = await loaded()
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(port.sent.some((message) => message.cmd === 'revenue.days')).toBe(true))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+      expect(pageText()).not.toContain('E-STATS-READ-FAILED')
+    })
+
+    it('AC-8303.1: 고른 묶음이 목록에 없으면(지워짐) 기본 규칙 묶음(이름에 주사)으로 센다', async () => {
+      vi.mocked(readInjGroupChoice).mockResolvedValue('99999999-9999-4999-8999-999999999999')
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(collectInjPages).mock.calls[0]![1]).toBe(KEY)
+      expect(vi.mocked(saveInjWeeks).mock.calls[0]).toEqual([rowsOf(KEY, INJ_GROUP.name)])
+    })
+
+    it('AC-8303.1: 고른 묶음이 있어도 처방이 든 묶음이 없으면(저장 묶음 없음) 모으지 않고 저장하지 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([])
+      vi.mocked(readInjGroupChoice).mockResolvedValue(SAVED_GROUP.id)
+      await loaded()
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
     })
   })
 

@@ -13,9 +13,9 @@ import type { DayPayload, MonthPayload } from '@/types/payload'
 import type { StatsLoaded } from '@/types/stats'
 import { AutoUpload, START_DELAY_MS } from './AutoUpload'
 
-// 저절로 올리기 — 앱 틀 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기', spec inj-save AC-8204.6).
+// 저절로 올리기 — 앱 틀 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기', spec inj-save AC-8204.6, spec inj-group AC-8303.2).
 // 진짜 Supabase·도우미·Worker에 붙지 않는다: supabaseBrowser·connectScreenBridge·createStatsWorker·requestLoad·requestInjWeek를 가짜로 바꾸고
-// 주사치료 현황 저장소(lib/storage/injWeeks — 원장·데스크 부르기 모양은 그 파일 시험이 본다)는 어떤 인자로 불렀는지만 본다.
+// 주사치료 현황 저장소(lib/storage/injWeeks — 원장·데스크 부르기 모양은 그 파일 시험이 본다)와 고른 묶음 읽기(lib/storage/injGroup)는 어떤 인자로 불렀는지만 본다.
 // 어느 함수·표를 불렀는지만 본다. 날짜·숫자·요양기관번호는 지어낸 값이다
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -23,7 +23,7 @@ vi.setConfig({ testTimeout: 60_000 })
 type Role = 'owner' | 'desk' | 'none'
 type Sent = { kind: 'rpc'; name: string; args: unknown } | { kind: 'from'; name: string; op: string }
 
-const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, world } = vi.hoisted(() => {
+const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world } = vi.hoisted(() => {
   const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[] }
   const PLAN = [{ months: 2, through_day: null }]
   const rpcData = (name: string): unknown => {
@@ -85,12 +85,14 @@ const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, re
   const requestInjWeek = vi.fn()
   const readInjWeekMarks = vi.fn()
   const saveInjWeeks = vi.fn()
-  return { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, world }
+  const readInjGroupChoice = vi.fn()
+  return { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world }
 })
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser }))
 vi.mock('@/lib/bridge/workerSink', () => ({ connectScreenBridge }))
 vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad, requestInjWeek }))
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks, saveInjWeeks, readInjWeeks: vi.fn() }))
+vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice, saveInjGroupChoice: vi.fn() }))
 
 const KEY = '33333333-3333-4333-8333-333333333333'
 // 비트 답(가짜): 읽은 기간의 끝 날 줄과 10월 달 줄 하나. 숫자는 저장 검사를 지나는 가장 작은 값이다
@@ -194,6 +196,8 @@ beforeEach(() => {
   readInjWeekMarks.mockResolvedValue([])
   saveInjWeeks.mockReset()
   saveInjWeeks.mockResolvedValue({ saved: 3 })
+  readInjGroupChoice.mockReset()
+  readInjGroupChoice.mockResolvedValue(null)
   connectScreenBridge.mockClear()
   createStatsWorker.mockClear()
   supabaseBrowser.mockClear()
@@ -371,6 +375,60 @@ describe('AC-8204.6 원장 길 · 데스크 길 — 주사치료 현황 표시 �
     expect(readInjWeekMarks).toHaveBeenCalledTimes(1)
     expect(requestInjWeek).not.toHaveBeenCalled()
     expect(saveInjWeeks).not.toHaveBeenCalled()
+  })
+})
+
+// 저장 묶음 병원마다 고르기(spec inj-group AC-8303.2): 처방 묶음·수납 설정과 함께 고른 묶음을 읽어 그 묶음으로 센다. 묶음 이름·id·처방은 지어낸 값이다
+describe('AC-8303.2 원장 길 · 데스크 길 — 고른 묶음 읽기', () => {
+  const INJ_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  const BLOCK_ROW = { id: '55555555-5555-4555-8555-555555555555', name: '가짜 block', codes: ['BK100'], out_codes: [], cond: [], sort_order: 1 }
+  const INJ_KEY = groupKey(['IN100'], { out: [], cond: [] })
+  const BLOCK_KEY = groupKey(['BK100'], { out: [], cond: [] })
+  const savedRows = () => {
+    expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+    return saveInjWeeks.mock.calls[0][0] as { month: string; grp: string; page: { v: number; group: string } }[]
+  }
+  const lastReport = () => {
+    const reports = world.sent.filter((call) => call.kind === 'rpc' && (call.name === 'report_auto_upload' || call.name === 'desk_report_upload'))
+    return (reports.at(-1) as { args: { p_error: string | null; p_done: boolean } }).args
+  }
+
+  it.each(['owner', 'desk'] as const)('AC-8303.2 %s: 고른 묶음을 인자 없이 한 번 읽고(원장·데스크 같은 함수) 그 묶음 열쇠·이름으로 세 달을 물어 저장한다', async (role) => {
+    as(role)
+    world.rxRows = [INJ_ROW, BLOCK_ROW]
+    readInjGroupChoice.mockResolvedValue(BLOCK_ROW.id)
+    await opened()
+    await untilReport()
+    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+    expect(readInjGroupChoice).toHaveBeenCalledWith()
+    const rows = savedRows()
+    expect(rows).toHaveLength(3)
+    for (const row of rows) expect(row).toMatchObject({ grp: BLOCK_KEY, page: { v: 1, group: '가짜 block' } })
+    expect(requestInjWeek.mock.calls.map(([, req]) => req)).toEqual(rows.map((row) => ({ months: [row.month], group: BLOCK_KEY })))
+    if (role === 'desk') expect(saveInjWeeks.mock.calls[0][1]).toEqual({ desk: true })
+  })
+
+  it('AC-8303.2 고른 묶음이 없으면(null) 기본 규칙 묶음(이름에 주사)으로 센다', async () => {
+    world.rxRows = [BLOCK_ROW, INJ_ROW]
+    await opened()
+    await untilReport()
+    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+    for (const row of savedRows()) expect(row).toMatchObject({ grp: INJ_KEY, page: { group: '가짜 주사' } })
+  })
+
+  it.each(['owner', 'desk'] as const)('AC-8303.2 %s: 고른 묶음 읽기가 실패하면 이번 열기에는 주사치료 현황을 묻거나 저장하지 않고, 매출·통계 할 일과 알리기는 그대로다(오류 번호 없음)', async (role) => {
+    as(role)
+    world.rxRows = [INJ_ROW, BLOCK_ROW]
+    readInjGroupChoice.mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+    await opened()
+    await untilReport()
+    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    expect(saveInjWeeks).not.toHaveBeenCalled()
+    const save = role === 'owner' ? 'save_revenue_range' : 'desk_save_revenue_range'
+    expect(rpcNames().filter((name) => name === save)).toHaveLength(3)
+    expect(requestLoad).toHaveBeenCalled()
+    expect(lastReport()).toMatchObject({ p_error: null, p_done: true })
   })
 })
 

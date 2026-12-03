@@ -1,6 +1,6 @@
 import type { BitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
-import { collectInjPages, defaultInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
+import { collectInjPages, saveInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
 import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
@@ -104,8 +104,13 @@ async function bitMarkOf(subtle: Pick<SubtleCrypto, 'digest'> | undefined, code:
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-/** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만), 주사 묶음은 defaultInjGroup */
-export function uploadGroupsOf(rows: readonly StatsRxGroup[], settings: Pick<SunapSettings, 'blockGroup' | 'ptGroup'>): UploadGroups {
+/** 처방 묶음은 통계 탭과 같은 groupDefs, Block·물리치료는 useStatsSunap과 같은 규칙(둘 다 고른 묶음이 있을 때만),
+ * 주사 묶음은 저장 묶음 saveInjGroup(rows, injChosen) — 고른 묶음 id가 없으면(기본 null) 기본 규칙(defaultInjGroup과 같음, inj-group AC-8303.2) */
+export function uploadGroupsOf(
+  rows: readonly StatsRxGroup[],
+  settings: Pick<SunapSettings, 'blockGroup' | 'ptGroup'>,
+  injChosen: string | null = null,
+): UploadGroups {
   const defOf = (id: string | null): RxGroupDef | null => {
     if (id === null) return null
     const group = rows.find((row) => row.id === id)
@@ -113,7 +118,7 @@ export function uploadGroupsOf(rows: readonly StatsRxGroup[], settings: Pick<Sun
   }
   const block = defOf(settings.blockGroup)
   const pt = defOf(settings.ptGroup)
-  return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: defaultInjGroup(rows) }
+  return { rx: groupDefs(rows), sunap: block !== null && pt !== null ? { block, pt } : null, inj: saveInjGroup(rows, injChosen) }
 }
 
 /** 원장 계획이 줄을 주면 원장 길, 아니면 데스크 계획 … 차례로. 모두 없으면 null. 읽기 실패는 그대로 던진다 */

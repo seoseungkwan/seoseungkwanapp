@@ -28,7 +28,7 @@ const OCT: InjWeekMonth = {
   doctors: [{ name: '가짜원장', weeks: WEEKS.map(() => cell(1)), total: cell(5) }],
   total: cell(5),
 }
-const ROW: InjWeekSaved = { month: '2026-10', group: '가짜 주사 묶음', savedAt: '2026-11-12T09:30:00+00:00', page: { month: OCT, previous: null, fates: [], fees: null } }
+const ROW: InjWeekSaved = { month: '2026-10', grp: 't0123456789abcdef', group: '가짜 주사 묶음', savedAt: '2026-11-12T09:30:00+00:00', page: { month: OCT, previous: null, fates: [], fees: null } }
 const OTHER: InjWeekSaved = { ...ROW, savedAt: '2026-11-13T00:05:00+00:00' }
 
 function deferred<T>() {

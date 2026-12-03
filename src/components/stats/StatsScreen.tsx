@@ -10,6 +10,7 @@ import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
 import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
+import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -20,7 +21,7 @@ import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppe
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PeriodCard } from './PeriodCard'
-import { collectInjPages, defaultInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
+import { collectInjPages, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
 import { BitLoadContext, type BitLoad } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
@@ -37,6 +38,7 @@ import { useStatsGoals } from './useStatsGoals'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
 import { useStatsRxGroups } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
+import { useInjGroupPick } from './useInjGroupPick'
 import { useSavedInjWeek } from './useSavedInjWeek'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
@@ -259,12 +261,18 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // (병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
   const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && tab === 'report')
   const injWho = viewing !== null ? 'admin' : 'clinic'
-  // [보고] 탭 카드 입력: 이 탭에서 불러왔으면 살아 있는 숫자(inj-week 그대로), 아니면 다 읽은 저장본, 둘 다 아니면 카드 없음
+  // 관리자 보는 의원 저장본 카드의 저장 묶음 고르기(inj-group AC-8304.5): 저장본 길이고 보는 중일 때만 고른 묶음을 읽는다
+  const injPick = useInjGroupPick(savedInj !== null && injWho === 'admin', viewing?.hospitalId ?? null, groups.groups)
+  const groupsReading = groups.state === 'reading'
+  // [보고] 탭 카드 입력: 이 탭에서 불러왔으면 살아 있는 숫자(inj-week 그대로), 아니면 다 읽은 저장본, 둘 다 아니면 카드 없음.
+  // 관리자 저장본은 고른 묶음과 그 병원 처방 묶음을 다 읽을 때까지 카드 없음, 다 되면 pick을 함께 넘긴다(그 병원 화면은 pick 없음)
   const injCard = useMemo((): InjWeekCardInput | undefined => {
     if (loads > 0 && loadedOn !== null) return { ask: injWeek, loads, loadedOn }
-    if (savedInj !== null) return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj } }
-    return undefined
-  }, [injWeek, loads, loadedOn, savedInj, injWho])
+    if (savedInj === null) return undefined
+    if (injWho === 'clinic') return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj } }
+    if (injPick === null || injPick === 'reading' || groupsReading) return undefined
+    return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj, pick: injPick } }
+  }, [injWeek, loads, loadedOn, savedInj, injWho, injPick, groupsReading])
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous
@@ -399,10 +407,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     }
   }
 
-  // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203, design.md §3 '모으기'): 기본 주사 묶음 하나로 Worker에 가장 새 13달 장을 한 달씩 물어 모아 저장한다.
-  // 기본 주사 묶음이 없거나 Worker 답이 ready가 아니면 저장하지 않는다. 새 keepAt 조각이 Worker에 가면(차례가 바뀌면) 더 묻지 않고 저장하지 않는다
+  // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203, design.md §3 '모으기'): 저장 묶음 하나로 Worker에 가장 새 13달 장을 한 달씩 물어 모아 저장한다.
+  // 저장 묶음(inj-group AC-8303.1) = 맨 앞에서 읽은 고른 묶음 → 없으면 기본 규칙. 고른 묶음 읽기가 실패하면 던져 이번 저장은 없다(부르는 곳이 조용히 버림).
+  // 저장 묶음이 없거나 Worker 답이 ready가 아니면 저장하지 않는다. 새 keepAt 조각이 Worker에 가면(차례가 바뀌면) 더 묻지 않고 저장하지 않는다
   async function saveTabInjWeeks(turn: number) {
-    const group = defaultInjGroup(groups.groups)
+    const chosen = await readInjGroupChoice()
+    const group = saveInjGroup(groups.groups, chosen)
     if (group === null) return
     const alive = () => injTurn.current === turn
     const pages = await collectInjPages(injWeek, group.key, { newest: TAB_SAVE_MONTHS }, alive)
