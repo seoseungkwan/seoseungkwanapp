@@ -671,6 +671,52 @@ describe('AC-8018.4 requestLoad — Block·물리치료 묶음 정의는 열쇠�
   })
 })
 
+// '그 달 1회 신환' 셈 요청(rx-month-once AC-4301.4). 고른 처방 열쇠·코드·이름은 지어낸 값이다
+describe('AC-4301.4 requestLoad — 고른 처방 묶음은 열쇠·코드만 monthOnce로 간다', () => {
+  const NOW = { type: 'load', streamId: REQ.streamId, from: REQ.from, to: REQ.to, today: REQ.today, closeToday: REQ.closeToday, groups: [] }
+  const PICKS = { key: 't0123456789abcdef', codes: ['B4001', 'MM042'] }
+
+  it('AC-4301.4: picks가 있으면 monthOnce: { picks: { key, codes } }를 새로 만들어 싣는다(화면이 준 다른 열쇠는 안 감)', () => {
+    const fake = fakeWorker()
+    const picks = { ...PICKS, name: '가짜 고르기', sortOrder: 1 }
+    const monthOnce = { picks, note: '가짜 메모' }
+    void requestLoad(fake.like, { ...REQ, monthOnce })
+    expect(fake.sent).toEqual([{ ...NOW, monthOnce: { picks: PICKS } }])
+    const sent = fake.sent[0] as StatsLoadRequest
+    expect(Object.keys(sent.monthOnce ?? {})).toEqual(['picks'])
+    expect(Object.keys(sent.monthOnce?.picks ?? {}).sort()).toEqual(['codes', 'key'])
+    expect(sent.monthOnce).not.toBe(monthOnce)
+    expect(sent.monthOnce?.picks).not.toBe(picks)
+    expect(sent.monthOnce?.picks?.codes).not.toBe(picks.codes)
+    expect(JSON.stringify(fake.sent)).not.toContain('가짜')
+    fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+
+  it('AC-4301.4: picks가 null이면 monthOnce: { picks: null }을 싣는다', () => {
+    const fake = fakeWorker()
+    void requestLoad(fake.like, { ...REQ, monthOnce: { picks: null } })
+    expect(fake.sent).toEqual([{ ...NOW, monthOnce: { picks: null } }])
+    fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+
+  it('AC-4301.4: monthOnce를 주지 않으면 메시지에 열쇠가 없다(지금 모양 그대로)', () => {
+    const fake = fakeWorker()
+    void requestLoad(fake.like, { ...REQ })
+    expect(fake.sent).toEqual([NOW])
+    expect('monthOnce' in (fake.sent[0] as Record<string, unknown>)).toBe(false)
+    fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+
+  it('AC-4301.4: 묶음·keep·sunap과 함께 주어도 각 칸은 지금 규칙 그대로다', () => {
+    const fake = fakeWorker()
+    const groups = [{ id: 't00000000000000b1', codes: ['MM042'] }]
+    const sunap = { block: { id: 't00000000000000a1', codes: ['MM042'] }, pt: { id: 't00000000000000a2', codes: ['B4001'] } }
+    void requestLoad(fake.like, { ...REQ, groups, keep: false, sunap, monthOnce: { picks: PICKS } })
+    expect(fake.sent).toEqual([{ ...NOW, groups, keep: false, sunap, monthOnce: { picks: PICKS } }])
+    fake.reply({ type: 'loaded', streamId: REQ.streamId, view: VIEW })
+  })
+})
+
 // 원장님별 진료(room-rx AC-9903.2): 세 칸 보기 묻기에 병원이 만든 줄(신환 재방문 fresh · 총투여량 dose)을 이름·코드만 실어 보낸다.
 // 줄 이름·코드·저장 id는 모두 지어낸 값이다
 describe('AC-9903.2 requestSections — 만든 줄은 이름·코드만 lines로 간다', () => {

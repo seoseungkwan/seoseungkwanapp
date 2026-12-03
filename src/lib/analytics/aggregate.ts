@@ -21,6 +21,7 @@ import { diffDays, monthOf, monthRange, weekRange, weekStartOf } from './dates'
 // 줄은 한 번만 훑으며 그 날의 세 칸에 같이 넣는다. rxCode·region은 숫자 번호로 바꿔 Map 열쇠로 쓴다
 // 같은 처방 재방문(again)은 일 칸에만 있다: 처방·환자마다 받은 날을 모아 두었다가 다 훑은 뒤 센다. 칸에는 처방별 몇 명·몇 번뿐이다
 // 1회 신환(처방 줄 once)도 일 칸에만 있고 같은 모음(처방·환자마다 받은 날)으로 센다(spec first90 AC-4409.1)
+// 그 달 1회 신환(처방 줄 monthOnce · 고른 처방 합쳐서 pickOnce)도 일 칸에만, 넷째 인자가 있을 때만 같은 모음으로 센다(spec rx-month-once AC-4301.1·AC-4301.2)
 // 묶음(groups)도 모은 뒤 판단한다: 빼는 처방·조건 처방은 그날 어느 줄에든 있을 수 있어서다(spec group-exclude 셈 규칙)
 
 export const NO_ADDRESS = '주소 없음'
@@ -61,6 +62,7 @@ type BucketAcc = {
   key: string
   range: DateRange
   at: number // 칸 첫날의 일 번호(DAY_ZERO부터 며칠째). 같은 처방 재방문이 일 칸끼리 날 수를 잰다
+  monthEnd: number // 칸 첫날이 든 달 말일의 일 번호. 일 칸의 그 달 1회 신환이 쓴다
   visit: Map<number, number> // 환자 → 그날 표시(UNKNOWN·RETURNING·NEW). 일 칸만 채운다
   rx: Map<number, RxAcc> // 처방 번호 →
   groups: Map<number, GroupDays> // 환자 → 그 칸에서 센 그룹 자리와 그날 표시
@@ -69,6 +71,8 @@ type BucketAcc = {
   totals: Totals // 일 칸은 그날 값, 주·달 칸은 일 칸의 합. 줄을 다 훑은 뒤 채운다
   again: Map<number, AgainAcc> // 처방 번호 → 그날 시작한 환자 수와 창 숫자. 일 칸만 쓴다
   once: Map<number, number> // 처방 번호 → 그날 1회 신환 수. 일 칸만 쓴다
+  monthOnce: Map<number, number> // 처방 번호 → 그날 그 달 1회 신환 수. 일 칸만 쓴다(넷째 인자가 있을 때)
+  pickOnce: { newPatients: number; once: number } // 고른 처방 합쳐서 그날 신환·그 달 1회 신환. 일 칸만 쓴다(picks가 하나 이상일 때)
 }
 
 // 글자 → 0, 1, 2…(처음 나온 순서). 칸마다 글자 열쇠를 찾지 않게
@@ -137,6 +141,7 @@ function bucketIn(buckets: Map<string, BucketAcc>, key: string, rangeOf: (key: s
       key,
       range,
       at: diffDays(DAY_ZERO, range.from),
+      monthEnd: diffDays(DAY_ZERO, monthRange(monthOf(range.from)).to),
       visit: new Map(),
       rx: new Map(),
       groups: new Map(),
@@ -145,6 +150,8 @@ function bucketIn(buckets: Map<string, BucketAcc>, key: string, rangeOf: (key: s
       totals: { patients: 0, newPatients: 0, returning: 0, unknown: 0 },
       again: new Map(),
       once: new Map(),
+      monthOnce: new Map(),
+      pickOnce: { newPatients: 0, once: 0 },
     }
     buckets.set(key, bucket)
   }
@@ -223,6 +230,9 @@ function againIn(day: BucketAcc, rx: number): AgainAcc {
   return counts
 }
 
+// 받은 날들(일 칸, at 차례, 겹침 없음)의 i번째 날 다음으로 그 달 말일까지 받은 날이 없는지(다음 달은 보지 않는다)
+const lastInMonth = (days: readonly BucketAcc[], i: number) => i + 1 >= days.length || days[i + 1].at > days[i].monthEnd
+
 // 파일 길의 일 칸: 줄 표시로 센 그날 환자
 function addVisits(totals: Totals, visit: Map<number, number>): void {
   for (const seen of visit.values()) {
@@ -245,8 +255,15 @@ function addTotals(into: Totals, day: Totals): void {
 
 // patientDays(도우미 길의 접수 줄)가 있으면 일 칸 totals는 접수대로 세고 처방 없는 날의 칸도 만들며, 재방문도 접수를 본다.
 // 접수 줄 모두에 first90이 있으면(도우미 v4) 일 칸 totals에 90일초진(first90)을 따로 센다. 하나라도 없으면(v2·v3) 열쇠가 없다.
-// 없으면(파일 길) 일 칸 totals는 줄 표시로 센다. 어느 쪽이든 칸의 visit·rx·groups·regions에는 접수 줄을 쓰지 않는다
-export function aggregate(rows: ConsumptionRow[], groups: readonly RxGroupDef[] = [], patientDays?: readonly PatientDay[]): Aggregates {
+// 없으면(파일 길) 일 칸 totals는 줄 표시로 센다. 어느 쪽이든 칸의 visit·rx·groups·regions에는 접수 줄을 쓰지 않는다.
+// monthOnce(넷째 인자, spec rx-month-once AC-4301.1·AC-4301.2)가 있으면 일 칸 처방 줄마다 monthOnce를, picks가 하나 이상이면 일 칸마다 pickOnce를 싣는다.
+// 없으면(파일 길 analyzeFiles·대시보드 readBitDays) 어느 칸에도 두 열쇠가 없다(지금 결과 그대로)
+export function aggregate(
+  rows: ConsumptionRow[],
+  groups: readonly RxGroupDef[] = [],
+  patientDays?: readonly PatientDay[],
+  monthOnce?: { picks: readonly string[] },
+): Aggregates {
   const buckets: Record<Grain, Map<string, BucketAcc>> = { day: new Map(), week: new Map(), month: new Map() }
   const bucketsOfDate = new Map<string, readonly [BucketAcc, BucketAcc, BucketAcc]>() // 날짜 → 그 날의 일·주·월 칸
   const rxCodes = numbering()
@@ -446,10 +463,48 @@ export function aggregate(rows: ConsumptionRow[], groups: readonly RxGroupDef[] 
     }
   }
 
+  // 그 달 1회 신환(spec rx-month-once AC-4301.1): 처방·환자마다 받은 서로 다른 날(위 같은 처방 재방문 고리가 at 차례로 정렬했다)에서
+  // 그날 표시가 신환인 날의 다음 받은 날이 없거나 그 달 말일 뒤면 그날 일 칸의 그 처방에 1. 같은 날 두 줄은 하루, 다른 처방·다른 진료로 다시 온 것은 상관없다
+  const picked = new Set((monthOnce?.picks ?? []).map(groupCodeKey))
+  if (monthOnce !== undefined) {
+    for (const [rx, byPatient] of rxDays) {
+      for (const [patient, days] of byPatient) {
+        for (let i = 0; i < days.length; i++) {
+          const day = days[i]
+          if (day.rx.get(rx)?.visit.get(patient) === NEW && lastInMonth(days, i)) day.monthOnce.set(rx, (day.monthOnce.get(rx) ?? 0) + 1)
+        }
+      }
+    }
+  }
+
+  // 고른 처방 합쳐서(spec rx-month-once AC-4301.2): 고른 코드(대문자로 맞춤) 처방을 받은 날을 환자마다 모아(겹침 뺌, at 차례),
+  // 그날 표시가 신환이면 그날 신환 1명(두 처방을 받아도 1), 다음 고른 처방 날이 없거나 그 달 말일 뒤면 그 달 1회 신환 1명
+  if (picked.size > 0) {
+    const pickDays = new Map<number, BucketAcc[]>() // 환자 → 고른 처방을 받은 날의 일 칸(처방이 달라 겹칠 수 있다)
+    for (const [rx, byPatient] of rxDays) {
+      if (!picked.has(groupCodeKey(rxCodes.texts[rx]))) continue
+      for (const [patient, days] of byPatient) {
+        const seen = pickDays.get(patient)
+        if (seen === undefined) pickDays.set(patient, [...days])
+        else seen.push(...days)
+      }
+    }
+    for (const [patient, seen] of pickDays) {
+      const days = [...new Set(seen)].sort((a, b) => a.at - b.at)
+      for (let i = 0; i < days.length; i++) {
+        const day = days[i]
+        if (day.visit.get(patient) !== NEW) continue // 그날 표시 = 그날 고른 처방 줄의 표시
+        day.pickOnce.newPatients++
+        if (lastInMonth(days, i)) day.pickOnce.once++
+      }
+    }
+  }
+
+  const dayExtras: DayExtras = { monthOnce: monthOnce !== undefined, pickOnce: picked.size > 0 }
   const finish = (grain: Grain): BucketStats[] =>
     [...buckets[grain].values()]
       .sort((a, b) => compareText(a.key, b.key))
-      .map((bucket) => toStats(bucket, rxCodes.texts, regionNames.texts, groups, grain === 'day'))
+      .map((bucket) => toStats(bucket, rxCodes.texts, regionNames.texts, groups, grain === 'day' ? dayExtras : null))
   return { day: finish('day'), week: finish('week'), month: finish('month') }
 }
 
@@ -467,13 +522,16 @@ function countPatients(days: Map<number, number>, visit: Map<number, number>) {
   return { patients: days.size, newPatients, returning, followup }
 }
 
-// 센 것 → 화면용 숫자. 환자 번호는 여기서 버린다(몇 명인지만 남긴다). isDay = 일 칸(again·처방 줄 once를 싣는다)
+// 일 칸에 더 싣는 칸: monthOnce = 처방 줄 그 달 1회 신환(넷째 인자가 있을 때), pickOnce = 고른 처방 합쳐서(picks가 하나 이상일 때)
+type DayExtras = { monthOnce: boolean; pickOnce: boolean }
+
+// 센 것 → 화면용 숫자. 환자 번호는 여기서 버린다(몇 명인지만 남긴다). day = 일 칸이면 더 싣는 칸(again·처방 줄 once는 늘 싣는다), 주·달 칸이면 null
 function toStats(
   bucket: BucketAcc,
   rxCodes: readonly string[],
   regionNames: readonly string[],
   groups: readonly RxGroupDef[],
-  isDay: boolean,
+  day: DayExtras | null,
 ): BucketStats {
   const rx: RxStats[] = []
   for (const [id, acc] of bucket.rx) {
@@ -487,7 +545,8 @@ function toStats(
       returning,
       followup,
       regions: regionStats(acc.regions, regionNames),
-      ...(isDay ? { once: bucket.once.get(id) ?? 0 } : {}),
+      ...(day !== null ? { once: bucket.once.get(id) ?? 0 } : {}),
+      ...(day?.monthOnce ? { monthOnce: bucket.monthOnce.get(id) ?? 0 } : {}),
     })
   }
 
@@ -499,7 +558,8 @@ function toStats(
     regions: regionStats(bucket.regions, regionNames),
     groups: groupStats(bucket, groups),
     revisit: { ...bucket.revisit },
-    ...(isDay ? { again: againStats(bucket.again, rxCodes) } : {}),
+    ...(day !== null ? { again: againStats(bucket.again, rxCodes) } : {}),
+    ...(day?.pickOnce ? { pickOnce: { ...bucket.pickOnce } } : {}),
   }
 }
 
