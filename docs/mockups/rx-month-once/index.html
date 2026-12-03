@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>그 달 안에 다시 왔나 — 시안 2판</title>
+<title>그 달 안에 다시 왔나 — 시안 3판</title>
 <style>
 :root {
   --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
@@ -38,7 +38,11 @@ button { font: inherit; color: inherit; }
 .picks { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 .picks button { height: 32px; padding: 0 12px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: var(--surface); font-size: var(--fs-small); color: var(--ink-2); }
 .picks button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-.new { outline: 2px dashed #F59E0B; outline-offset: 6px; border-radius: 4px; }
+.new { outline: 2px dashed #F59E0B; outline-offset: 6px; border-radius: 8px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-strong); }
+.tabs span { padding: 8px 14px; font-size: var(--fs-small); color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs span[aria-current] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+#block h3 { font-size: 17px; line-height: 26px; }
 
 .legend { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-small); color: var(--ink-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
@@ -65,22 +69,25 @@ button { font: inherit; color: inherit; }
 <body>
 <div class="page">
   <header class="head wrap">
-    <h1>그 달 안에 다시 왔나<span class="tag">시안 2판 · 처방 탭 › 처방 골라 보기</span></h1>
+    <h1>그 달 안에 다시 왔나<span class="tag">시안 3판 · 통계 › 환자 탭</span></h1>
     <p>첫 내원일에 고른 처방을 받은 신환이 그 달 말일까지 다시 왔는지, 두 가지 뜻을 나란히 봐요. 고른 처방을 <b>합쳐서</b>도, <b>하나씩</b>도 볼 수 있어요. <b>파랑</b> = 어떤 진료로도 다시 안 옴, <b>초록</b> = 그 처방은 다시 안 받음(다른 진료로는 왔을 수 있음). 막대는 그 달 그 처방 신환 중 비율(0~100%)이에요. 숫자는 모두 가짜예요. <b>노란 점선</b>이 새로 생기는 곳이에요.</p>
     <nav class="states" id="states"></nav>
   </header>
 
+  <div class="wrap">
+    <nav class="tabs"><span>요약</span><span aria-current="true">환자</span><span>매출</span><span>예약·전환</span><span>예약</span><span>처방</span><span>진료 운영</span><span>원장님별</span><span>보고</span></nav>
+  </div>
   <section class="card">
-    <h2>처방 골라 보기</h2>
-    <p class="crumb">처방 탭 · 최근 90일(9월 4일 ~ 12월 2일)</p>
-    <div class="old">… 기존 칸(처방 고르기 · 같은 처방 재방문 · 신환이 그 처방을 받은 횟수)은 그대로예요 …</div>
-    <div class="block new" id="block"></div>
+    <h2>환자</h2>
+    <p class="crumb">최근 90일(9월 4일 ~ 12월 2일)</p>
+    <div class="old">… 기존 칸(환자 수 추이 · 신환 재방문율 · 환자 구성)은 그대로예요 …</div>
   </section>
+  <section class="card new" id="block"></section>
 </div>
 
 <script>
 const S = new URLSearchParams(location.search).get('s') || 'ready'
-const STATES = [['ready', '고른 처방 합쳐서'], ['rx', '충격파만'], ['other', '도수치료만'], ['zero', '신환 0명인 달'], ['missing', '못 센 날 있음'], ['setchanged', '처방 고르기를 바꾼 뒤'], ['none', '이 기간 자료 없음']]
+const STATES = [['ready', '고른 처방 합쳐서'], ['rx', '충격파만'], ['other', '도수치료만'], ['zero', '신환 0명인 달'], ['missing', '못 센 날 있음'], ['setchanged', '처방 고르기를 바꾼 뒤'], ['nopick', '고른 처방 없음'], ['none', '이 기간 자료 없음']]
 document.getElementById('states').innerHTML = STATES.map(([k, n]) => `<a href="?s=${k}"${k === S ? ' aria-current="true"' : ''}>${n}</a>`).join('')
 
 const ALL = '고른 처방 합쳐서'
@@ -90,6 +97,8 @@ const DESC_ALL = '첫 내원일에 고른 처방 중 하나라도 받은 신환�
 const FOOT = '그 달 다시 안 옴 = 첫 내원일 뒤 그 달 말일까지 어떤 진료로도 다시 안 온 신환. 그 처방 다시 안 받음 = 다른 진료로는 왔어도 그 달에 그 처방은 다시 안 받은 신환. 집계 중 = 이번 달(말일이 지나야 숫자가 굳어요). 막대는 그 달 신환 중 비율이에요.'
 const FOOT_ALL = '그 달 다시 안 옴 = 첫 내원일 뒤 그 달 말일까지 어떤 진료로도 다시 안 온 신환. 고른 처방 다시 안 받음 = 다른 진료로는 왔어도 그 달에 고른 처방은 하나도 다시 안 받은 신환. 집계 중 = 이번 달(말일이 지나야 숫자가 굳어요). 막대는 그 달 신환 중 비율이에요.'
 const MISSING = '이 기간 일부 날은 그 달 말일까지 다시 왔는지를 세기 전에 저장돼 비웠어요. 그 달을 다시 불러오면 보여요.'
+const NO_PICK = '처방 탭 › 처방 골라 보기에서 처방을 고르면 여기서 볼 수 있어요.'
+const PICK_NOTE = '처방은 처방 탭 › 처방 골라 보기에서 고른 것이에요.'
 const SET_CHANGED = '처방 고르기를 바꾼 뒤 아직 다시 불러오지 않은 날은 합쳐 본 숫자를 비웠어요. 이 기간을 다시 불러오면 보여요.'
 const picks = ['충격파', '도수치료', 'C-arm 주사', '초음파 주사']
 const chosen = S === 'rx' || S === 'zero' || S === 'missing' ? '충격파' : S === 'other' ? '도수치료' : ALL
@@ -117,7 +126,10 @@ const rxName = merged ? '고른 처방' : '그 처방'
 let html = `<h3>${TITLE}</h3><p class="desc">${merged ? DESC_ALL : DESC}</p>`
 if (S === 'none') {
   html += '<p class="empty">이 기간에 불러온 자료가 없어요.</p>'
+} else if (S === 'nopick') {
+  html += `<p class="empty">${NO_PICK}</p>`
 } else {
+  html += `<p class="desc">${PICK_NOTE}</p>`
   html += `<div class="picks" role="group" aria-label="처방">${[ALL, ...picks].map((p) => `<button aria-pressed="${p === chosen}">${p}</button>`).join('')}</div>`
   html += `<ul class="legend"><li><i style="background:var(--accent)"></i>그 달 다시 안 옴</li><li><i style="background:var(--teal)"></i>${rxName} 다시 안 받음</li></ul>`
   html += `<div class="grid"><div class="row h"><span>달</span><span class="n">${rxName} 신환</span><span>그 달 다시 안 옴</span><span>${rxName} 다시 안 받음</span></div>`
@@ -134,7 +146,7 @@ if (S === 'none') {
   html += `<p class="note">${merged ? FOOT_ALL : FOOT}</p>`
   if (S === 'missing') html += `<p class="note">${MISSING}</p>`
   if (S === 'setchanged') html += `<p class="note">${SET_CHANGED}</p>`
-  html += '<p class="anno">(시안 설명) 맨 앞 [고른 처방 합쳐서]는 처방 고르기에서 고른 처방 전부를 한데 묶어 봐요(처음 열면 이것). 뒤 단추는 처방 하나씩이에요. 다른 병원을 관리자 화면에서 볼 때도 그 병원이 고른 처방으로 똑같이 보여요. 서버에는 숫자만 저장해요.</p>'
+  html += '<p class="anno">(시안 설명) 환자 탭의 환자 카드 아래 새 카드예요. 맨 앞 [고른 처방 합쳐서]는 처방 고르기에서 고른 처방 전부를 한데 묶어 봐요(처음 열면 이것). 뒤 단추는 처방 하나씩이에요. 다른 병원을 관리자 화면에서 볼 때도 그 병원이 고른 처방으로 똑같이 보여요. 서버에는 숫자만 저장해요.</p>'
 }
 document.getElementById('block').innerHTML = html
 </script>
