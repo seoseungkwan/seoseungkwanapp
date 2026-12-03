@@ -9,7 +9,7 @@
 - 먼저(코드 작업 아님): 명세 검토 → 승인(`/sdd approve rx-once-doctor` 또는 자동 승인).
 - Phase 1 (병렬 4, 파일이 겹치지 않음): TASK-1 Worker 셈 ‖ TASK-2 저장 모양·검사·열쇠 ‖ TASK-3 화면 숫자·두 카드 ‖ TASK-4 보는 중 처방 골라 보기
 - Phase 2 (Phase 1을 모두 합친 뒤, 기능 폴더에서): TASK-5 보는 중 통계 화면 시험
-- Phase 3 (두 기능을 합친 갈래 feat-stats-1204에서, 화면 확인 고침): TASK-6 ④ 안내 줄 글자색
+- Phase 3 (두 기능을 합친 갈래 feat-stats-1204에서, 화면 확인 고침): TASK-6 ④ 안내 줄 글자색 ‖ TASK-7 ② 카드 간격 단계(전체 시험 고침)
 - 마지막(코드 작업 아님): 다 합친 뒤 전체 시험·lint·build 한 번, 합성 자료 화면 찍기, 검토 한 번.
 
 ## 공유 약속 지키기
@@ -86,5 +86,14 @@
 - Tests: src/components/stats/sections/RxPickerSection.test.tsx
 - TDD: required
 - 비고: design.md 4절 고친 줄 그대로. 지금 시험의 `toContain('text-ink-2')`를 `text-st-muted`로 바꿔 RED를 본 뒤 클래스를 고친다(글자는 그대로).
+- 차례: Phase 3
+
+## TASK-7: 전체 시험 고침 — ② 카드 표 위 간격을 간격 단계 안으로
+- REQ: REQ-2306
+- AC: AC-2306.1
+- Files: src/components/stats/sections/OnceDoctorsSection.tsx
+- Tests: src/components/ui/classes.test.ts
+- TDD: required
+- 비고: 합친 갈래 전체 시험에서 `classes.test.ts` 'AC-204.6·AC-405.3·AC-4412.4·AC-4416.2: 검사 목록 파일의 클래스 글자가 규칙을 지킨다'가 `OnceDoctorsSection.tsx`의 `mt-2.5`(간격 단계 밖)로 실패한다(지금 RED). 표 감싸개를 `mt-3`으로 바꾼다(글자·차례 그대로). 시험 파일은 고치지 않는다.
 - 차례: Phase 3
 

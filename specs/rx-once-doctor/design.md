@@ -140,6 +140,8 @@ export function otherRxOptions(days: readonly DayPayload[], range: DateRange, to
 - 찾기 칸: 지금 `<WriteOnly>` 감싸개를 빼고, 보는 중이 아니면 지금 손잡이, 보는 중이면 위 손잡이를 준다. `disabled={state !== 'ready'}` 그대로. 보는 중이면 찾기 칸 바로 아래 `<p className="mt-2 text-small text-st-muted">` ④ 글(③ [다른 처방 보기] 안내 줄과 같은 모양 — ③은 `DESC = 'text-small text-st-muted'`. 화면 확인 뒤 고침: 처음엔 `text-ink-2`로 적어 ③보다 진했다). [다시 저장] 오류 카드는 `<WriteOnly>` 그대로(보는 중엔 저장하지 않으니 나오지도 않음).
 - admin-view AC-8008.1의 '처방 고르기(넣기·빼기·비우기) 없음'은 이 명세가 바꾼다: 보는 중에도 보이고 저장하지 않는다. 그 시험(`viewMode.test.tsx` 'AC-8008.1: 처방 카드 묶음별 추세에 [묶음 고치기]가 없고, 처방 골라 보기는 …')은 합친 뒤 TASK-5가 이 명세 AC로 고쳐 쓴다(TASK-4 폴더에는 아직 Phase 1의 viewMode.test 고침이 없고, TASK-3도 같은 파일을 고치므로 Phase를 나눔).
 
+- (전체 시험 고침, TASK-7) ② 카드 표 감싸개 위 간격은 간격 단계 안의 `mt-3`이다(`classes.test.ts` AC-204.6 규칙 — `mt-2.5` 금지).
+
 ## 시안과 다른 곳
 - 제목 수준: 시안은 카드 안 h3·칸 h4로 그렸지만 앱은 카드 제목이 h2(`StatsCard`)라 ② 카드 제목은 h2, ① 칸 제목은 h3이다.
 - ① 칸 자리: 시안은 합계·아래 글 바로 다음. 앱은 못 센 날 글·고르기 바뀜 글이 있으면 그 다음이다(카드 글끼리 붙여 둠).
