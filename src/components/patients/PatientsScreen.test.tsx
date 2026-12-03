@@ -1474,7 +1474,7 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     expect(inSlot(t, 'followup').getByRole('status').textContent).toBe('엑셀로 받았어요 · 1명')
   })
 
-  it('AC-9608.1·AC-8603.7 엑셀로 받기·리비짓 칸 고치기·받기·표시 동안 서버로 가는 것에 이름·전화·차트번호·넣을 날짜가 없고 브라우저 저장소에 아무것도 두지 않는다', async () => {
+  it('AC-9608.1·AC-8603.7·AC-9006.1 엑셀로 받기·리비짓 칸 고치기·받기·표시 동안 서버로 가는 것에 이름·전화·차트번호·넣을 날짜가 없고 브라우저 저장소에 아무것도 두지 않는다', async () => {
     sb.revisit = ON
     const user = userEvent.setup()
     const t = setup('followup')
@@ -1490,7 +1490,7 @@ describe('PatientsScreen: 리비짓 설정·휴진 정보·엑셀 (spec patients
     await user.click(region.getByRole('button', { name: '리비짓 양식으로 받기' }))
     const asked = t.posted.filter((m) => m.type === 'revisit-excel')
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toMatchObject({ tool: 'followup', day: NEXT, rows: [['가나다', '01000007788', '', 'C-7788', '', '진료', '고친말']] })
+    expect(asked[0]).toMatchObject({ tool: 'followup', day: NEXT, rows: [['가나다', '01000007788', '930710-1', 'C-7788', '', '진료', '고친말']] })
     await t.reply({ type: 'excel', ask: asked[0]!.ask as number, tool: 'revisit-followup', ok: true, bytes: new ArrayBuffer(2), fileName: '리비짓_FU_2026-08-06.xlsx', count: 1 })
     const mark = t.posted.filter((m) => m.type === 'revisit-mark')
     expect(mark).toEqual([{ type: 'revisit-mark', keys: [`v|${FU_ROW.key}`], on: true, today: R1.to }])

@@ -1189,7 +1189,7 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect((within(panel()!).getByRole('textbox', { name: '내일분 담당자' }) as HTMLInputElement).value).toBe('김원장')
   })
 
-  it('AC-8603.7·AC-9604.1 칸의 [리비짓 양식으로 받기]는 도구 길(post·listen)로 revisit-excel(day = 넣을 날짜, 7칸)을 보내고, 답을 받으면 내려받고 명단 줄만 revisit-mark로 표시한다. 도구 알림 줄은 그대로다', async () => {
+  it('AC-8603.7·AC-9604.1·AC-9006.1 칸의 [리비짓 양식으로 받기]는 도구 길(post·listen)로 revisit-excel(day = 넣을 날짜, 7칸, 주민등록번호 930710-1)을 보내고, 답을 받으면 내려받고 명단 줄만 revisit-mark로 표시한다. 도구 알림 줄은 그대로다', async () => {
     const { user } = setupUser()
     const t = setup({ revisit: REVISIT_ON })
     await user.click(revisitButton()!)
@@ -1199,8 +1199,8 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     expect(asked[0]).toMatchObject({ tool: 'followup', day: TOMORROW })
     expect(asked[0]).not.toHaveProperty('today')
     expect(asked[0]!.rows).toEqual([
-      ['내일분', '0100000내일분', '', 'c-내일분', '', '진료', ''],
-      ['내일주사', '0100000내일주사', '', 'c-내일주사', '', '주사', ''],
+      ['내일분', '0100000내일분', '930710-1', 'c-내일분', '', '진료', ''],
+      ['내일주사', '0100000내일주사', '930710-1', 'c-내일주사', '', '주사', ''],
     ])
     const bytes = new Uint8Array([9]).buffer
     t.send({ type: 'excel', ask: asked[0]!.ask, tool: 'revisit-followup', ok: true, bytes, fileName: '리비짓_FU_2026-11-05.xlsx', count: 2 })

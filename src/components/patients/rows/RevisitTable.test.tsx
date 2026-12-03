@@ -13,7 +13,7 @@ afterEach(cleanup)
 const cells = (over: Partial<Record<RevisitColumn, string>> = {}): Record<RevisitColumn, string> => ({
   환자명: '김하늘',
   전화번호: '01000001101',
-  주민등록번호: '',
+  주민등록번호: '930710-1',
   차트번호: '1042',
   예약시간: '',
   진료항목: '주사',
@@ -31,9 +31,9 @@ const row = (over: Partial<RevisitTableRow> = {}): RevisitTableRow => ({
   ...over,
 })
 
-function draw(rows: RevisitTableRow[], noteHead = '원장님이 쓴 말') {
+function draw(rows: RevisitTableRow[], noteHead = '원장님이 쓴 말', chartPlaceholder?: string) {
   const on = { onEdit: vi.fn(), onRemove: vi.fn(), onAdd: vi.fn() }
-  const view = render(<RevisitTable rows={rows} noteHead={noteHead} {...on} />)
+  const view = render(<RevisitTable rows={rows} noteHead={noteHead} chartPlaceholder={chartPlaceholder} {...on} />)
   return { ...view, ...on, table: within(screen.getByRole('table')) }
 }
 
@@ -88,10 +88,21 @@ describe('RevisitTable 칸 머리·글 칸 (AC-8603.1·AC-9604.6·AC-9605.1)', (
     expect((t.table.getByRole('textbox', { name: '김하늘 차트번호' }) as HTMLInputElement).value).toBe('1042')
   })
 
-  it('AC-8603.1: 자리 글은 주민등록번호 `비움` · 예약시간 `시간 미정` · 담당자 `비움`이고 다른 칸은 없다', () => {
+  it('AC-8603.1·AC-9006.1: 자리 글은 예약시간 `시간 미정` · 담당자 `비움`뿐이다(주민등록번호 자리 글 없음, F/U·정기 주사는 차트번호 자리 글도 없음)', () => {
     const t = draw([row()])
     const placeholders = HEADS.map((head) => t.table.getByRole('textbox', { name: `김하늘 ${head}` }).getAttribute('placeholder'))
-    expect(placeholders).toEqual([null, null, '비움', null, '시간 미정', null, '비움'])
+    expect(placeholders).toEqual([null, null, null, null, '시간 미정', null, '비움'])
+    expect((t.table.getByRole('textbox', { name: '김하늘 주민등록번호' }) as HTMLInputElement).value).toBe('930710-1')
+  })
+
+  it('AC-9005.3: 구글 예약 표는 차트번호 자리 글 `신환`(chartPlaceholder)이고 마지막 글 칸 머리는 `구글 예약 (파일에 안 들어감)`이다', () => {
+    const t = draw([row({ cells: cells({ 차트번호: '' }), note: '15:00 도수 30분 (김)' })], '구글 예약', '신환')
+    const placeholders = HEADS.map((head) => t.table.getByRole('textbox', { name: `김하늘 ${head}` }).getAttribute('placeholder'))
+    expect(placeholders).toEqual([null, null, null, '신환', '시간 미정', null, '비움'])
+    expect(t.table.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([...HEADS, '구글 예약 (파일에 안 들어감)', '빼기'])
+    const note = t.table.getByText('15:00 도수 30분 (김)')
+    expect(note.tagName).toBe('TD')
+    expect(within(note).queryByRole('textbox')).toBeNull()
   })
 
   it('AC-9605.1: 환자명이 빈 줄(더한 줄)은 이름표가 `새 줄 {칸 이름}`이다', () => {
@@ -139,6 +150,39 @@ describe('RevisitTable 빨간 칸·노란 칸 없음 (AC-8602.4·AC-8603.4·AC-9
     expect(t.table.getByRole('textbox', { name: '김하늘 전화번호' }).getAttribute('aria-invalid')).toBeNull()
   })
 
+  it('AC-9006.3: 칸 문제에 전화번호가 있으면(빈칸) 전화번호 칸이 빨간 칸(aria-invalid·빨간 바탕)이다', () => {
+    const t = draw([row({ problems: ['전화번호'], notMobile: true, cells: cells({ 전화번호: '' }) })])
+    const phone = t.table.getByRole('textbox', { name: '김하늘 전화번호' })
+    expect(phone.getAttribute('aria-invalid')).toBe('true')
+    expect(phone.className).toMatch(/\bborder-negative\b/)
+    expect(phone.closest('td')!.className).toMatch(/\bbg-negative-soft\b/)
+    expect(within(phone.closest('td')!).getByText('휴대폰 아님')).toBeTruthy()
+  })
+
+  it('AC-9005.4: Worker가 번호를 못 찾은 줄(phoneMissing)은 전화번호 칸이 빨간 칸이고 아래 글이 `휴대폰 아님` 대신 `번호 못 찾음`이다', () => {
+    const t = draw([row({ phoneMissing: true, notMobile: false, problems: ['전화번호'], cells: cells({ 전화번호: '' }) })])
+    const phone = t.table.getByRole('textbox', { name: '김하늘 전화번호' })
+    const cell = phone.closest('td')!
+    expect(phone.getAttribute('aria-invalid')).toBe('true')
+    expect(cell.className).toMatch(/\bbg-negative-soft\b/)
+    const missing = within(cell).getByText('번호 못 찾음')
+    expect(missing.className).toMatch(/\btext-negative\b/)
+    expect(within(cell).queryByText('휴대폰 아님')).toBeNull()
+  })
+
+  it('AC-9005.4: 번호를 넣는 동안 아래 글(번호 못 찾음 → 휴대폰 아님 → 없음)이 바뀌어도 칸 입력은 같은 칸이라 커서가 빠지지 않는다', () => {
+    const on = { onEdit: vi.fn(), onRemove: vi.fn(), onAdd: vi.fn() }
+    const draw1 = (over: Partial<RevisitTableRow>) => <RevisitTable rows={[row(over)]} noteHead="구글 예약" {...on} />
+    const view = render(draw1({ phoneMissing: true, problems: ['전화번호'], cells: cells({ 전화번호: '' }) }))
+    const phone = screen.getByRole('textbox', { name: '김하늘 전화번호' })
+    phone.focus()
+    view.rerender(draw1({ notMobile: true, cells: cells({ 전화번호: '010222200' }) }))
+    expect(screen.getByRole('textbox', { name: '김하늘 전화번호' })).toBe(phone)
+    view.rerender(draw1({ cells: cells({ 전화번호: '01022220007' }) }))
+    expect(screen.getByRole('textbox', { name: '김하늘 전화번호' })).toBe(phone)
+    expect(document.activeElement).toBe(phone)
+  })
+
   it('AC-8603.4: 칸 문제(problems: 환자명·예약시간)인 칸은 빨간 칸(aria-invalid)이다. 고친 칸이어도 빨강이 먼저다', () => {
     const t = draw([row({ problems: ['환자명', '예약시간'], changed: ['예약시간'], cells: cells({ 환자명: '', 예약시간: '9시' }) })])
     const name = t.table.getByRole('textbox', { name: '새 줄 환자명' })
@@ -150,6 +194,25 @@ describe('RevisitTable 빨간 칸·노란 칸 없음 (AC-8602.4·AC-8603.4·AC-9
       expect(input.closest('td')!.className).toMatch(/\bbg-negative-soft\b/)
     }
     expect(t.table.getByRole('textbox', { name: '새 줄 차트번호' }).getAttribute('aria-invalid')).toBeNull()
+  })
+})
+
+describe('RevisitTable F/U에도 있음 칩 (AC-9005.5)', () => {
+  it('AC-9005.5: fu가 참인 줄은 환자명 칸 입력 아래에 노란 칩(ds.chip.warning) `F/U에도 있음`이고, 거짓·없음이면 칩이 없다', () => {
+    const t = draw([row({ fu: true }), row({ id: 'g|2', cells: cells({ 환자명: '박서준' }), fu: false }), row({ id: 'g|3', cells: cells({ 환자명: '임태오' }) })])
+    const name = t.table.getByRole('textbox', { name: '김하늘 환자명' })
+    const cell = name.closest('td')!
+    const chip = within(cell).getByText('F/U에도 있음')
+    expect(chip.className).toMatch(/\bbg-warning-soft\b/)
+    expect(chip.className).toMatch(/\btext-warning\b/)
+    expect(name.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(t.table.getAllByText('F/U에도 있음')).toHaveLength(1)
+    for (const who of ['박서준', '임태오']) expect(within(t.table.getByRole('textbox', { name: `${who} 환자명` }).closest('td')!).queryByText('F/U에도 있음')).toBeNull()
+  })
+
+  it('AC-9005.5: 환자명을 고쳐도(빈칸 포함) 칩은 남는다', () => {
+    const t = draw([row({ fu: true, changed: ['환자명'], cells: cells({ 환자명: '' }) })])
+    expect(within(t.table.getByRole('textbox', { name: '새 줄 환자명' }).closest('td')!).getByText('F/U에도 있음')).toBeTruthy()
   })
 })
 
