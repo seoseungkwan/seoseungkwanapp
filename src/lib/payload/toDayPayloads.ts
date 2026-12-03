@@ -1,9 +1,12 @@
 import { bucketState } from '@/lib/analytics/coverage'
 import { addDays, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import type { BucketRef, BucketStats, Summary } from '@/types/analysis'
 import type { AnalysisResult } from '@/types/analyze'
+import type { OnceDoctor, PickOnce } from '@/types/monthOnce'
 import { AGAIN_WINDOWS, type AgainCounts, type DayAgainPayload, type DayPayload } from '@/types/payload'
 import { compareText, revisitPayload, totalsPayload } from './toMonthPayload'
+import { isText } from './validate'
 
 // 분석 결과 → 병원 계정에 저장할 일 숫자(폰에서 '어제'를 보려고). 줄이 있는 날마다 하나, 날짜 오름차순.
 // 정해진 열쇠만 골라 새로 만든다. 동네(하루 칸은 작다)와 F/U(하루는 늘 1회)는 싣지 않는다.
@@ -61,20 +64,43 @@ function rxPayload({ code, name, type, patients, newPatients, returning, once }:
   return line
 }
 
+// 원장님 몫(spec rx-once-doctor AC-2302.1): name·newPatients·once만 새 객체로 옮긴다. 이름이 isText(이름, true)를 지나지 못하면
+// (개인정보 모양·빈 글·101자 이상) '진료의 미지정'으로 바꾸고 같은 이름 항목은 합친다. 이름 글자 차례
+function doctorsPayload(doctors: readonly OnceDoctor[]): OnceDoctor[] {
+  const merged = new Map<string, OnceDoctor>()
+  for (const { name, newPatients, once } of doctors) {
+    const kept = isText(name, true) ? name : NO_DOCTOR
+    const before = merged.get(kept)
+    merged.set(kept, { name: kept, newPatients: (before?.newPatients ?? 0) + newPatients, once: (before?.once ?? 0) + once })
+  }
+  return [...merged.values()].sort((a, b) => compareText(a.name, b.name))
+}
+
+// 처방 줄 monthOnce와, 칸에 있으면 그 줄 원장님 몫 onceDoctors
+function rxMonthOnce(cell: BucketStats['rx'][number]): Pick<DayRx, 'monthOnce' | 'onceDoctors'> {
+  return cell.onceDoctors === undefined ? { monthOnce: cell.monthOnce } : { monthOnce: cell.monthOnce, onceDoctors: doctorsPayload(cell.onceDoctors) }
+}
+
+// pickOnce 두 수와, 칸에 있으면 합쳐서 원장님 몫 doctors. 다른 칸(환자 번호 등)은 옮기지 않는다
+function pickOncePayload(key: string, { newPatients, once, doctors }: NonNullable<BucketStats['pickOnce']>): PickOnce {
+  return doctors === undefined ? { key, newPatients, once } : { key, newPatients, once, doctors: doctorsPayload(doctors) }
+}
+
 // 셈 끝 날 = earlier(lastDone, 그 달 말일). 그날 − 1일보다 앞이면(정상 흐름에는 없음) 세 칸 모두 두지 않는다.
 // 처방 줄 monthOnce는 신환이 있는 줄에만(0인 줄은 날 줄 크기를 아끼려고 열쇠 없음), pickOnce는 pickKey가 글자이고 칸에 있을 때만.
+// 처방 줄 onceDoctors·pickOnce.doctors(원장님 몫)는 monthOnce·pickOnce를 실을 때 칸에 있으면 함께 싣는다(spec rx-once-doctor AC-2302.1).
 // 처방 줄은 이미 코드 순으로 새로 만든 것이라 코드로 칸 줄을 찾는다. 환자 번호는 옮기지 않는다
 function withMonthOnce(payload: DayPayload, bucket: BucketStats, { lastDone, pickKey }: MonthOnceSave): DayPayload {
   const day = payload.day
   const end = monthRange(monthOf(day)).to
   const monthOnceTo = compareYmd(lastDone, end) <= 0 ? lastDone : end
   if (compareYmd(monthOnceTo, addDays(day, -1)) < 0) return payload
-  const counted = new Map(bucket.rx.map((x) => [x.code, x.monthOnce]))
+  const counted = new Map(bucket.rx.map((x) => [x.code, x]))
   const rx = payload.rx.map((line) => {
-    const monthOnce = counted.get(line.code)
-    return line.newPatients > 0 && monthOnce !== undefined ? { ...line, monthOnce } : line
+    const cell = counted.get(line.code)
+    return line.newPatients > 0 && cell?.monthOnce !== undefined ? { ...line, ...rxMonthOnce(cell) } : line
   })
-  const pick = pickKey !== null && bucket.pickOnce !== undefined ? { pickOnce: { key: pickKey, newPatients: bucket.pickOnce.newPatients, once: bucket.pickOnce.once } } : {}
+  const pick = pickKey !== null && bucket.pickOnce !== undefined ? { pickOnce: pickOncePayload(pickKey, bucket.pickOnce) } : {}
   return { ...payload, rx, monthOnceTo, ...pick }
 }
 

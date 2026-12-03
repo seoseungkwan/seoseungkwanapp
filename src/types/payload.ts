@@ -1,5 +1,5 @@
 import type { FollowUp, Totals } from './analysis'
-import type { PickOnce } from './monthOnce'
+import type { OnceDoctor, PickOnce } from './monthOnce'
 import type { DropoffLine } from './stats'
 import type { SunapRates } from './sunap'
 
@@ -55,7 +55,8 @@ export type DayPayload = {
   totals: Totals
   // 처방코드 순. once = 그날 신환 중 그 처방을 받은 날이 그날뿐인 환자(선택 칸, spec first90 AC-4409.2). 없으면 이 기능 전에 저장한 날이다.
   // monthOnce = 그날 그 처방 신환 중 그 달 말일까지(셈 끝 날까지) 그 처방을 또 안 받은 수. newPatients > 0인 줄에만(선택 칸, spec rx-month-once AC-4302.1)
-  rx: Array<{ code: string; name: string; type: string; patients: number; newPatients: number; returning: number; once?: number; monthOnce?: number }>
+  // onceDoctors = 그 줄 신환·monthOnce의 원장님 몫(monthOnce가 있는 줄에만, 이름 글자 차례, spec rx-once-doctor AC-2302.1). 없으면 원장님 몫을 세기 전 줄
+  rx: Array<{ code: string; name: string; type: string; patients: number; newPatients: number; returning: number; once?: number; monthOnce?: number; onceDoctors?: OnceDoctor[] }>
   groups: Array<{ id: string; patients: number; newPatients: number; returning: number }> // id 순
   revisit: RevisitPayload
   again?: DayAgainPayload // 선택 칸. 없으면 이 기능 전에 저장한 날(0이 아니라 '셀 수 없음'). 버전을 올리지 않는다

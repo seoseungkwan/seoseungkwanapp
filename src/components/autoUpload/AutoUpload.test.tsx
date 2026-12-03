@@ -5,6 +5,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
+import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, monthOf, todayInKorea } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
@@ -450,14 +451,15 @@ describe('AC-4304.4 원장 길 · 데스크 길 — 고른 처방 함께 읽기'
     { code: 'AA154', name: '가짜 처방 A' },
     { code: 'BB100', name: '가짜 처방 B' },
   ]
-  const PICKS = { key: groupKey(['AA154', 'BB100']), codes: ['AA154', 'BB100'] }
+  // 열쇠는 판 2(pickKeyOf, spec rx-once-doctor AC-2303.3) — 이 기능 전 열쇠(groupKey(codes))와 달라 끝난 달을 한 번 다시 센다
+  const picks = () => ({ key: pickKeyOf(['AA154', 'BB100']), codes: ['AA154', 'BB100'] })
   const monthOnces = () => requestLoad.mock.calls.map(([, req]) => (req as { monthOnce?: unknown }).monthOnce)
   const lastReport = () => {
     const reports = world.sent.filter((call) => call.kind === 'rpc' && (call.name === 'report_auto_upload' || call.name === 'desk_report_upload'))
     return (reports.at(-1) as { args: { p_error: string | null; p_done: boolean } }).args
   }
 
-  it.each(['owner', 'desk'] as const)('AC-4304.4 %s: 고른 처방을 인자 없이 한 번 읽어 pickSetOf 묶음을 모든 통계 요청에 monthOnce로 싣는다', async (role) => {
+  it.each(['owner', 'desk'] as const)('AC-4304.4·AC-2303.3 %s: 고른 처방을 인자 없이 한 번 읽어 pickSetOf 묶음(열쇠 판 2)을 모든 통계 요청에 monthOnce로 싣는다', async (role) => {
     as(role)
     readRxPicks.mockResolvedValue(PICKED)
     await opened()
@@ -465,7 +467,9 @@ describe('AC-4304.4 원장 길 · 데스크 길 — 고른 처방 함께 읽기'
     expect(readRxPicks).toHaveBeenCalledTimes(1)
     expect(readRxPicks).toHaveBeenCalledWith()
     expect(requestLoad).toHaveBeenCalled()
-    for (const monthOnce of monthOnces()) expect(monthOnce).toEqual({ picks: PICKS })
+    for (const monthOnce of monthOnces()) expect(monthOnce).toEqual({ picks: picks() })
+    // 이 기능 전 열쇠(코드만의 groupKey)가 아니다 — 옛 열쇠로 저장한 끝난 달은 (라)가 다시 센다
+    for (const monthOnce of monthOnces()) expect((monthOnce as { picks: { key: string } }).picks.key).not.toBe(groupKey(['AA154', 'BB100']))
   })
 
   it.each(['owner', 'desk'] as const)('AC-4304.4 %s: 고른 처방이 없으면 picks null로 싣는다', async (role) => {
