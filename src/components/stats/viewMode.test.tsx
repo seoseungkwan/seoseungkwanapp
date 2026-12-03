@@ -15,7 +15,7 @@ import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroup
 import { listSunapDays, loadSunapSettings } from '@/lib/storage/sunap'
 import type { ChromeRuntimeLike } from '@/types/bridge'
 import { DEFAULT_CAL_SETTINGS, type CalCountRow } from '@/types/calendar'
-import type { InjWeekCardInput, InjWeekPick } from '@/types/injWeek'
+import type { InjWeekCardInput } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
 import type { RxGroup } from '@/types/rxGroups'
 import type { SavedSnapshotRow } from '@/types/snapshot'
@@ -51,7 +51,7 @@ vi.mock('@/lib/storage/adminRows', async (importOriginal) => ({ ...(await import
 vi.mock('@/lib/storage/goals', () => ({ loadGoal: vi.fn(), saveGoal: vi.fn() }))
 // 주사치료 현황 저장본(inj-save TASK-4): [보고] 탭이 저장본을 읽는다. 저장소는 가짜다(기본은 저장본 없음, beforeEach)
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeeks: vi.fn(), saveInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
-// 저장 묶음 고르기 저장소(inj-group AC-8304.5): 기본은 고른 묶음 없음(null) · 저장 성공(beforeEach)
+// 고른 묶음 저장소(treat-week AC-1908.2): 기본은 고른 묶음 없음(null) · 저장 성공(beforeEach). 통계 화면은 읽기만 하고 고르기 저장은 부르지 않는다
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
 // 통계 통째 저장본(stats-snapshot TASK-4): 보는 중·비트 의원이면 통계 탭이 저장본을 읽는다. 저장소는 가짜다(기본은 저장본 없음 [], beforeEach)
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
@@ -730,7 +730,7 @@ describe('통계: 보는 중 [보고] 탭 주차별 주사치료 현황 저장�
       ask: expect.any(Function),
       loads: 0,
       loadedOn: '',
-      saved: { who: 'admin', state: { kind: 'ready', rows: [] }, pick: { groups: [SAVED_GROUP], chosen: null, choose: expect.any(Function) } },
+      saved: { who: 'admin', state: { kind: 'ready', rows: [] }, chosen: null },
     })
     expect(readInjWeeks).toHaveBeenCalledTimes(1)
     expect(saveInjWeeks).not.toHaveBeenCalled()
@@ -744,14 +744,15 @@ describe('통계: 보는 중 [보고] 탭 주차별 주사치료 현황 저장�
     draw(null)
     await sectionsShown()
     showReport()
-    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'ready', rows: [] } }))
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'ready', rows: [] }, chosen: null }))
     expect(readInjWeeks).toHaveBeenCalledTimes(1)
     await act(async () => {})
   })
 })
 
-// 관리자 보는 의원 카드의 저장 묶음 고르기 입력(inj-group AC-8304.5, design.md §4). 고른 묶음 id·묶음 이름은 지어낸 값이다
-describe('통계: 보는 중 [보고] 탭 저장 묶음 고르기 입력 (AC-8304.5)', () => {
+// 저장본 카드의 처음 묶음 입력(treat-week AC-1908.2, design.md §7). 관리자 보는 의원·그 병원 모두 저장본·고른 묶음·처방 묶음을 다 읽은 뒤
+// 카드에 saved = { who, state, chosen }을 넘긴다. 고르기 저장(saveInjGroupChoice)은 부르지 않는다. 고른 묶음 id·묶음 이름은 지어낸 값이다
+describe('통계: [보고] 탭 저장본 카드의 처음 묶음 입력 (AC-1908.2)', () => {
   const BIT_VIEW = {
     state: 'ready' as const,
     profile: defaultProfile(),
@@ -763,9 +764,7 @@ describe('통계: 보는 중 [보고] 탭 저장 묶음 고르기 입력 (AC-830
     reload: () => undefined,
   }
   const CHOSEN = '11111111-1111-4111-8111-111111111111'
-  const NEXT = '22222222-2222-4222-8222-222222222222'
   const lastCard = () => vi.mocked(StatsSections).mock.calls.at(-1)![0].injWeek as InjWeekCardInput | undefined
-  const lastPick = (): InjWeekPick => lastCard()!.saved!.pick!
   const showReport = () => card('stats-report')
   function deferred<T>() {
     let resolve!: (value: T) => void
@@ -777,43 +776,55 @@ describe('통계: 보는 중 [보고] 탭 저장 묶음 고르기 입력 (AC-830
     return { promise, resolve, reject }
   }
 
-  it('AC-8304.5: 보는 중 [보고] 탭이면 저장본과 함께 고른 묶음을 인자 없이 한 번 읽고, 카드에 pick = { 보는 의원 처방 묶음, 고른 묶음, choose }를 넘긴다', async () => {
+  it.each([
+    ['관리자 보는 의원', VIEWING, 'admin'],
+    ['그 병원(viewing={null})', null, 'clinic'],
+  ] as const)('AC-1908.2: %s [보고] 탭이면 저장본과 함께 고른 묶음을 인자 없이 한 번 읽고, 카드에 saved = { who, state, chosen }을 넘긴다(고르기 저장 없음)', async (_name, viewing, who) => {
     clinicOverride.view = BIT_VIEW
     vi.mocked(readInjGroupChoice).mockResolvedValue(CHOSEN)
     countedChrome()
-    draw(VIEWING)
+    draw(viewing)
     await sectionsShown()
     expect(readInjGroupChoice).not.toHaveBeenCalled()
     showReport()
     await waitFor(() => expect(lastCard()?.saved).toBeDefined())
-    expect(lastCard()!.saved).toEqual({ who: 'admin', state: { kind: 'ready', rows: [] }, pick: { groups: [SAVED_GROUP], chosen: CHOSEN, choose: expect.any(Function) } })
+    expect(lastCard()).toEqual({ ask: expect.any(Function), loads: 0, loadedOn: '', saved: { who, state: { kind: 'ready', rows: [] }, chosen: CHOSEN } })
     expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
     expect(readInjGroupChoice).toHaveBeenCalledWith()
+    await act(async () => {})
+    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
     expect(saveInjGroupChoice).not.toHaveBeenCalled()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-8304.5: 고른 묶음을 읽는 동안은 저장본을 다 읽었어도 카드 입력이 없다', async () => {
+  it.each([
+    ['관리자 보는 의원', VIEWING],
+    ['그 병원(viewing={null})', null],
+  ] as const)('AC-1908.2: %s — 고른 묶음을 읽는 동안은 저장본을 다 읽었어도 카드 입력이 없다', async (_name, viewing) => {
     clinicOverride.view = BIT_VIEW
     const answer = deferred<string | null>()
     vi.mocked(readInjGroupChoice).mockReturnValue(answer.promise)
     countedChrome()
-    draw(VIEWING)
+    draw(viewing)
     await sectionsShown()
     showReport()
     await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
     await act(async () => {})
     expect(lastCard()).toBeUndefined()
-    await act(async () => answer.resolve(null))
-    await waitFor(() => expect(lastCard()?.saved?.pick).toEqual({ groups: [SAVED_GROUP], chosen: null, choose: expect.any(Function) }))
+    await act(async () => answer.resolve(CHOSEN))
+    await waitFor(() => expect(lastCard()?.saved?.chosen).toBe(CHOSEN))
   })
 
-  it('AC-8304.5: 그 병원 처방 묶음을 다 읽을 때까지 카드 입력이 없다', async () => {
+  it.each([
+    ['관리자 보는 의원', VIEWING],
+    ['그 병원(viewing={null})', null],
+  ] as const)('AC-1908.2: %s — 처방 묶음을 다 읽을 때까지 카드 입력이 없다', async (_name, viewing) => {
     clinicOverride.view = BIT_VIEW
     const groupsAnswer = deferred<typeof SAVED_GROUP[]>()
     vi.mocked(listStatsRxGroups).mockReturnValue(groupsAnswer.promise)
     countedChrome()
-    draw(VIEWING)
+    draw(viewing)
     await waitFor(() => expect(screen.queryByText('환자 요약', { selector: 'h2' })).toBeTruthy())
     showReport()
     await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
@@ -821,68 +832,46 @@ describe('통계: 보는 중 [보고] 탭 저장 묶음 고르기 입력 (AC-830
     await act(async () => {})
     expect(lastCard()).toBeUndefined()
     await act(async () => groupsAnswer.resolve([SAVED_GROUP]))
-    await waitFor(() => expect(lastCard()?.saved?.pick?.groups).toEqual([SAVED_GROUP]))
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: viewing === null ? 'clinic' : 'admin', state: { kind: 'ready', rows: [] }, chosen: null }))
   })
 
-  it('AC-8304.5: 고른 묶음 읽기가 실패하면 chosen null로 카드를 그린다(오류 카드 없음)', async () => {
+  it('AC-1908.2: 저장본을 읽는 동안은 고른 묶음을 읽지 않고 카드 입력도 없다(저장본 → 고른 묶음 차례)', async () => {
+    clinicOverride.view = BIT_VIEW
+    const saved = deferred<Awaited<ReturnType<typeof readInjWeeks>>>()
+    vi.mocked(readInjWeeks).mockReturnValue(saved.promise)
+    countedChrome()
+    draw(VIEWING)
+    await sectionsShown()
+    showReport()
+    await waitFor(() => expect(readInjWeeks).toHaveBeenCalledTimes(1))
+    await act(async () => {})
+    expect(readInjGroupChoice).not.toHaveBeenCalled()
+    expect(lastCard()).toBeUndefined()
+    await act(async () => saved.resolve([]))
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'admin', state: { kind: 'ready', rows: [] }, chosen: null }))
+    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-1908.2: 고른 묶음 읽기가 실패하면 chosen null로 카드를 그린다(오류 카드 없음)', async () => {
     clinicOverride.view = BIT_VIEW
     vi.mocked(readInjGroupChoice).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
     countedChrome()
     draw(VIEWING)
     await sectionsShown()
     showReport()
-    await waitFor(() => expect(lastCard()?.saved?.pick).toEqual({ groups: [SAVED_GROUP], chosen: null, choose: expect.any(Function) }))
-    expect(lastCard()!.saved!.state).toEqual({ kind: 'ready', rows: [] })
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'admin', state: { kind: 'ready', rows: [] }, chosen: null }))
+    expect(saveInjGroupChoice).not.toHaveBeenCalled()
   })
 
-  it('AC-8304.5: choose(id)는 saveInjGroupChoice(보는 의원 id, id) — 성공이면 참이고 카드의 chosen이 그 id가 된다', async () => {
+  it('AC-1908.2: 저장본 읽기가 실패해도 고른 묶음을 읽은 뒤 실패 상태와 chosen을 함께 넘긴다', async () => {
     clinicOverride.view = BIT_VIEW
+    vi.mocked(readInjWeeks).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
     vi.mocked(readInjGroupChoice).mockResolvedValue(CHOSEN)
-    countedChrome()
-    draw(VIEWING)
-    await sectionsShown()
-    showReport()
-    await waitFor(() => expect(lastCard()?.saved?.pick?.chosen).toBe(CHOSEN))
-    let answer: boolean | undefined
-    await act(async () => {
-      answer = await lastPick().choose(NEXT)
-    })
-    expect(answer).toBe(true)
-    expect(saveInjGroupChoice).toHaveBeenCalledTimes(1)
-    expect(saveInjGroupChoice).toHaveBeenCalledWith(VIEWING.hospitalId, NEXT)
-    await waitFor(() => expect(lastPick().chosen).toBe(NEXT))
-    expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
-    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
-  })
-
-  it('AC-8304.5: 저장이 실패하면 choose는 던지지 않고 거짓이며 카드의 chosen은 그대로다', async () => {
-    clinicOverride.view = BIT_VIEW
-    vi.mocked(readInjGroupChoice).mockResolvedValue(CHOSEN)
-    vi.mocked(saveInjGroupChoice).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-INJ-GROUP-SAVE-FAILED' }))
-    countedChrome()
-    draw(VIEWING)
-    await sectionsShown()
-    showReport()
-    await waitFor(() => expect(lastCard()?.saved?.pick?.chosen).toBe(CHOSEN))
-    let answer: boolean | undefined
-    await act(async () => {
-      answer = await lastPick().choose(NEXT)
-    })
-    expect(answer).toBe(false)
-    expect(saveInjGroupChoice).toHaveBeenCalledWith(VIEWING.hospitalId, NEXT)
-    expect(lastPick().chosen).toBe(CHOSEN)
-  })
-
-  it('AC-8304.5: 그 병원 화면(viewing={null})은 고른 묶음을 읽지 않고 카드에 pick이 없다', async () => {
-    clinicOverride.view = BIT_VIEW
     countedChrome()
     draw(null)
     await sectionsShown()
     showReport()
-    await waitFor(() => expect(lastCard()?.saved?.who).toBe('clinic'))
-    await act(async () => {})
-    expect(readInjGroupChoice).not.toHaveBeenCalled()
-    expect('pick' in lastCard()!.saved!).toBe(false)
+    await waitFor(() => expect(lastCard()?.saved).toEqual({ who: 'clinic', state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, chosen: CHOSEN }))
   })
 })
 

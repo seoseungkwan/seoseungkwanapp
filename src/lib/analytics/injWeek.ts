@@ -22,21 +22,22 @@ export type InjWeekInput = {
   group: RxGroupDef // 주사로 볼 묶음
 }
 
-// 진료일수는 날 집합으로 세고 나머지는 더한다
-type Tally = { days: Set<string>; fresh: number; freshInj: number; again: number; againInj: number; amount: number }
+// 진료일수는 날 집합으로 세고 나머지는 더한다. once = 1회 신환(treat-week AC-1903.1)
+type Tally = { days: Set<string>; fresh: number; freshInj: number; again: number; againInj: number; amount: number; once: number }
 // 원장님 하나: 그 달 합 + 주차마다
 type DoctorTally = { month: Tally; weeks: Tally[] }
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const dayKey = (p: number, d: string) => `${p}|${d}`
-const newTally = (): Tally => ({ days: new Set(), fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0 })
-const cellOf = ({ days, fresh, freshInj, again, againInj, amount }: Tally): InjCell => ({
+const newTally = (): Tally => ({ days: new Set(), fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0, once: 0 })
+const cellOf = ({ days, fresh, freshInj, again, againInj, amount, once }: Tally): InjCell => ({
   days: days.size,
   fresh,
   freshInj,
   again,
   againInj,
   amount,
+  once,
 })
 
 // 원장님 이름(AC-8401.5): 이름표, 없으면 코드, 진료의 없음은 진료의 미지정. 2장(injWeekMore)도 이 규칙으로 줄을 묶는다
@@ -98,14 +99,24 @@ export function injWeekMonth(input: InjWeekInput): InjWeekMonth {
   for (const { patient, date, firstVisit } of input.days) {
     if (firstVisit && inside(date)) freshKeys.add(dayKey(patient, date))
   }
+  // 1회 신환(AC-1903.1·AC-1903.2): 환자마다 그 달 안 불러온 날 가운데 그 묶음을 받은 마지막 날.
+  // 신환 치료 날 d보다 늦은 날이 없으면 그 칸들(그날 원장님의 그 달·그 주)에 once를 더한다 — 다시 받은 날의 원장님은 보지 않는다
+  const lastInj = new Map<number, string>()
+  for (const { p, d, groups } of seen.values()) {
+    if (groups[0] !== true) continue
+    const last = lastInj.get(p)
+    if (last === undefined || compareYmd(d, last) > 0) lastInj.set(p, d)
+  }
   for (const { p, d, doc, groups } of seen.values()) {
     const isFresh = freshKeys.has(dayKey(p, d))
     const isInj = groups[0] === true
+    const isOnce = isFresh && isInj && compareYmd(lastInj.get(p)!, d) <= 0
     for (const cell of cellsOf(doc, d)) {
       cell.days.add(d)
       if (isFresh) {
         cell.fresh++
         if (isInj) cell.freshInj++
+        if (isOnce) cell.once++
       } else {
         cell.again++
         if (isInj) cell.againInj++
@@ -134,6 +145,7 @@ export function injWeekMonth(input: InjWeekInput): InjWeekMonth {
     total.again += tally.month.again
     total.againInj += tally.month.againInj
     total.amount += tally.month.amount
+    total.once += tally.month.once
   }
 
   return {

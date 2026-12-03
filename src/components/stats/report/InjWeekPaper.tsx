@@ -10,15 +10,17 @@ import {
   type InjFeeRow,
   type InjKpi,
   type InjLine,
+  type InjOnceRow,
   type InjPaperView,
   type InjRoom,
   type InjRow,
   type InjTd,
 } from './injWeekText'
 
-// 주차별 주사치료 현황 종이 두 장 (spec inj-week REQ-8403 AC-8403.1~AC-8403.7 · REQ-8405 AC-8405.1~AC-8405.4, design.md §6, 시안 3판 .paper).
+// 주차별 치료 현황 종이 두 장 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
 // 글자·숫자·막대 폭은 injPaper가 만든 보기(InjPaperView) 그대로 놓고, 여기서는 색·막대·그래프만 입힌다.
-// 1장 = InjWeekPaper(머리 띠 · 요약 칸 여섯 · 원장님 표 · 총평 · 그래프 넷 · 계산 글 1 / 2), 2장 = InjComparePaper(나란히 · 신환 행방 · 주사한 날 진료비 · 2 / 2).
+// 1장 = InjWeekPaper(머리 띠 · 요약 칸 일곱 · 원장님 표 열넷 칸 · 총평 · 그래프 넷 · 계산 글 1 / 2),
+// 2장 = InjComparePaper(나란히 · 신환 행방 · 1회 신환 환자 · 치료한 날 진료비 · 2 / 2).
 // 종이 글자는 시안 그대로 10~11px(인라인 fontSize, 토큰 글자 단계 밖), 그래프는 SVG fontSize. 색은 토큰 클래스만(hex 없음).
 // 종이(article, 네 변 테두리) 안에는 네 변 테두리 상자를 두지 않는다 — 옅은 바탕과 한쪽 선(요약 칸 왼쪽 accent 줄, 그래프 위 선)만.
 
@@ -46,6 +48,9 @@ const FATE_PART: Record<InjFateRow['parts'][number]['kind'], string> = {
   other: `${FATE_BG[1]} text-surface`,
   none: `${FATE_BG[2]} text-st-ink-2`,
 }
+// 2장 1회 신환 환자 쌓은 막대: 1회 = 원장님 색(흰 글), 다시 받음 = 원장님 색 28%(종이 흰 바탕 위 — 시안 color-mix 28% white, 진한 글)
+const SOFT = ['bg-cat-1/28', 'bg-cat-2/28', 'bg-cat-3/28', 'bg-cat-4/28', 'bg-cat-5/28'] as const
+const onceTone = (kind: InjOnceRow['parts'][number]['kind'], color: number) => (kind === 'once' ? `${pick(DOT, color)} text-surface` : `${pick(SOFT, color)} text-st-ink-2`)
 // 짝 막대 글은 진한 막대가 이만큼 넘을 때만 막대 안 흰 글
 const ON_BAR = 0.35
 
@@ -117,7 +122,7 @@ function Head({ title, sub }: { title: string; sub: string }) {
 
 // ── 1장 ──────────────────────────────────────────────
 
-// 요약 칸 하나(AC-8403.2): 옅은 바탕 + 왼쪽 accent 세로 줄, 대비는 둥근 꼬리표
+// 요약 칸 하나(AC-8403.2 · AC-1904.1): 옅은 바탕 + 왼쪽 accent 세로 줄, 대비는 둥근 꼬리표
 function Kpi({ kpi }: { kpi: InjKpi }) {
   return (
     <li data-part="kpi" className="relative rounded-st-sm bg-st-canvas py-1.5 pr-2 pl-3">
@@ -140,7 +145,7 @@ function Kpi({ kpi }: { kpi: InjKpi }) {
 
 const ROOM_CELL = 'px-1.5 py-0.5 text-right whitespace-nowrap first:text-left'
 
-// 원장님 표 칸 하나(AC-8403.3·8403.4). 주사율 칸 = 글 뒤 원장님 색 막대(폭 = 주사율), 흐린 칸은 흐린 글·더 옅은 막대
+// 원장님 표 칸 하나(AC-8403.3·8403.4 · AC-1904.5). 치료율·1회 신환율 칸 = 글 뒤 원장님 색 막대(폭 = 율), 흐린 칸은 흐린 글·더 옅은 막대
 function RoomCell({ td, color, total }: { td: InjTd; color: number; total: boolean }) {
   const weight = total ? 'border-t border-st-line-2 bg-accent-soft font-semibold' : td.thin ? 'font-normal text-st-muted' : td.rate ? 'font-semibold' : ''
   const hasBar = td.bar !== undefined
@@ -346,13 +351,13 @@ function Charts({ charts, doctors, colors }: { charts: InjChart[]; doctors: stri
   )
 }
 
-/** 1장 주차별 현황(REQ-8403) */
+/** 1장 주차별 현황(REQ-8403). 요약 칸 일곱은 한 줄(AC-1904.5) */
 export function InjWeekPaper({ view }: { view: InjPaperView }) {
   return (
     <article data-print-inj="" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
       <Band band={view.band} />
       <div className={BODY}>
-        <ul className="list-none grid grid-cols-6 gap-2">
+        <ul className="list-none grid grid-cols-7 gap-2">
           {view.kpis.map((kpi) => (
             <Kpi key={kpi.label} kpi={kpi} />
           ))}
@@ -483,7 +488,56 @@ function Fate({ fate }: { fate: InjCompareView['fate'] }) {
   )
 }
 
-// 주사한 날 vs 안 한 날 한 줄(AC-8405.4): 막대 둘(안 한 날 = 같은 색 옅게) · 오른쪽 차이 꼬리표
+// 1회 신환 환자(AC-1905.1~1905.5): 신환이 다시 왔나와 같은 줄 모양(이름 110px · 쌓은 막대 둘 · 큰 글 96px, 명수 줄), 칸 이름표 없음, 줄 아래 작은 글은 늘
+function Once({ once }: { once: InjCompareView['once'] }) {
+  return (
+    <section data-part="once" aria-label={once.title}>
+      <Head title={once.title} sub={once.sub} />
+      {once.empty !== null ? (
+        <p className="mt-2 text-st-muted">{once.empty}</p>
+      ) : (
+        <ul className="list-none mt-2 flex flex-col gap-3">
+          {once.rows.map((row, k) => (
+            // 다른 코드가 같은 이름이면 이름이 겹친다 — 줄 차례를 열쇠로
+            <li key={k} data-part="once-row" className="grid grid-cols-[110px_1fr_96px] items-center gap-4">
+              <Who name={row.name} color={row.color} />
+              <div className="min-w-0">
+                <div className="flex h-7.5 overflow-clip rounded-st-sm bg-st-canvas">
+                  {row.parts.map((part) => (
+                    <span
+                      key={part.kind}
+                      data-part={part.kind}
+                      className={`flex items-center justify-center overflow-clip font-semibold whitespace-nowrap ${onceTone(part.kind, row.color)}`}
+                      style={{ ...size(11), width: percent(part.width) }}
+                    >
+                      {part.label}
+                    </span>
+                  ))}
+                </div>
+                <p data-part="once-note" className="mt-1 text-st-muted" style={size(9.5)}>
+                  {row.note}
+                </p>
+              </div>
+              <p data-part="big" className="text-right">
+                <span className="block font-semibold tabular-nums" style={size(22, 1.1)}>
+                  {row.big}
+                </span>
+                <small className="text-st-muted" style={size(9)}>
+                  {row.bigLabel}
+                </small>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-st-muted" style={size(9.5)}>
+        {once.note}
+      </p>
+    </section>
+  )
+}
+
+// 치료한 날 vs 안 한 날 한 줄(AC-8405.4 · AC-1901.3): 막대 둘(안 한 날 = 같은 색 옅게) · 오른쪽 차이 꼬리표
 function FeeRow({ row }: { row: InjFeeRow }) {
   const tone = toneOf(row.diff.dir)
   return (
@@ -543,7 +597,7 @@ function Fee({ fee }: { fee: InjCompareView['fee'] }) {
   )
 }
 
-/** 2장 원장님 비교(REQ-8405). 1장과 같은 보기를 받아 compare를 그린다 */
+/** 2장 원장님 비교(REQ-8405). 1장과 같은 보기를 받아 compare를 그린다. 차례 = 나란히 → 신환 행방 → 1회 신환 환자 → 치료한 날(AC-1905.1) */
 export function InjComparePaper({ view }: { view: InjPaperView }) {
   const paper = view.compare
   return (
@@ -552,6 +606,7 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
       <div className={BODY_2}>
         {paper.side !== null && <Side side={paper.side} />}
         <Fate fate={paper.fate} />
+        <Once once={paper.once} />
         <Fee fee={paper.fee} />
       </div>
       <Foot text={paper.foot} no={paper.no} />

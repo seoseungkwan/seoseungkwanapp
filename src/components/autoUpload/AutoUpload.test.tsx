@@ -388,22 +388,24 @@ describe('AC-8204.6 원장 길 · 데스크 길 — 주사치료 현황 표시 �
   })
 })
 
-// 저장 묶음 병원마다 고르기(spec inj-group AC-8303.2): 처방 묶음·수납 설정과 함께 고른 묶음을 읽어 그 묶음으로 센다. 묶음 이름·id·처방은 지어낸 값이다
+// 저장 묶음 병원마다 고르기(spec inj-group AC-8303.2): 처방 묶음·수납 설정과 함께 고른 묶음을 읽어 그 묶음으로 센다.
+// 처방이 든 다른 묶음도 이어 저장한다(spec treat-week AC-1906.4·AC-1906.5). 묶음 이름·id·처방은 지어낸 값이다
 describe('AC-8303.2 원장 길 · 데스크 길 — 고른 묶음 읽기', () => {
   const INJ_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
   const BLOCK_ROW = { id: '55555555-5555-4555-8555-555555555555', name: '가짜 block', codes: ['BK100'], out_codes: [], cond: [], sort_order: 1 }
   const INJ_KEY = groupKey(['IN100'], { out: [], cond: [] })
   const BLOCK_KEY = groupKey(['BK100'], { out: [], cond: [] })
-  const savedRows = () => {
-    expect(saveInjWeeks).toHaveBeenCalledTimes(1)
-    return saveInjWeeks.mock.calls[0][0] as { month: string; grp: string; page: { v: number; group: string } }[]
+  // 묶음마다 저장 한 번(AC-1906.5): 첫 저장 = 저장 묶음, 둘째 = 다른 묶음
+  const savedRows = (index = 0) => {
+    expect(saveInjWeeks).toHaveBeenCalledTimes(2)
+    return saveInjWeeks.mock.calls[index][0] as { month: string; grp: string; page: { v: number; group: string } }[]
   }
   const lastReport = () => {
     const reports = world.sent.filter((call) => call.kind === 'rpc' && (call.name === 'report_auto_upload' || call.name === 'desk_report_upload'))
     return (reports.at(-1) as { args: { p_error: string | null; p_done: boolean } }).args
   }
 
-  it.each(['owner', 'desk'] as const)('AC-8303.2 %s: 고른 묶음을 인자 없이 한 번 읽고(원장·데스크 같은 함수) 그 묶음 열쇠·이름으로 세 달을 물어 저장한다', async (role) => {
+  it.each(['owner', 'desk'] as const)('AC-8303.2·AC-1906.5 %s: 고른 묶음을 인자 없이 한 번 읽고(원장·데스크 같은 함수) 그 묶음 열쇠·이름으로 세 달을 물어 먼저 저장하고, 다른 묶음을 이어 저장한다', async (role) => {
     as(role)
     world.rxRows = [INJ_ROW, BLOCK_ROW]
     readInjGroupChoice.mockResolvedValue(BLOCK_ROW.id)
@@ -414,16 +416,23 @@ describe('AC-8303.2 원장 길 · 데스크 길 — 고른 묶음 읽기', () =>
     const rows = savedRows()
     expect(rows).toHaveLength(3)
     for (const row of rows) expect(row).toMatchObject({ grp: BLOCK_KEY, page: { v: 1, group: '가짜 block' } })
-    expect(requestInjWeek.mock.calls.map(([, req]) => req)).toEqual(rows.map((row) => ({ months: [row.month], group: BLOCK_KEY })))
-    if (role === 'desk') expect(saveInjWeeks.mock.calls[0][1]).toEqual({ desk: true })
+    const others = savedRows(1)
+    expect(others.map((row) => row.month)).toEqual(rows.map((row) => row.month))
+    for (const row of others) expect(row).toMatchObject({ grp: INJ_KEY, page: { v: 1, group: '가짜 주사' } })
+    expect(requestInjWeek.mock.calls.map(([, req]) => req)).toEqual([
+      ...rows.map((row) => ({ months: [row.month], group: BLOCK_KEY })),
+      ...others.map((row) => ({ months: [row.month], group: INJ_KEY })),
+    ])
+    if (role === 'desk') for (const call of saveInjWeeks.mock.calls) expect(call[1]).toEqual({ desk: true })
   })
 
-  it('AC-8303.2 고른 묶음이 없으면(null) 기본 규칙 묶음(이름에 주사)으로 센다', async () => {
+  it('AC-8303.2·AC-1906.5 고른 묶음이 없으면(null) 기본 규칙 묶음(이름에 주사)으로 먼저 세고, 다른 묶음은 그 뒤에 센다', async () => {
     world.rxRows = [BLOCK_ROW, INJ_ROW]
     await opened()
     await untilReport()
     expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
     for (const row of savedRows()) expect(row).toMatchObject({ grp: INJ_KEY, page: { group: '가짜 주사' } })
+    for (const row of savedRows(1)) expect(row).toMatchObject({ grp: BLOCK_KEY, page: { group: '가짜 block' } })
   })
 
   it.each(['owner', 'desk'] as const)('AC-8303.2 %s: 고른 묶음 읽기가 실패하면 이번 열기에는 주사치료 현황을 묻거나 저장하지 않고, 매출·통계 할 일과 알리기는 그대로다(오류 번호 없음)', async (role) => {

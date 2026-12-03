@@ -14,6 +14,7 @@ import { fillRange } from './range'
 // 매출은 통계 탭과 같은 planRevenue·savedMark, 통계는 '할 달'을 골라 새 조각 하나(최근 24달) + 옛 조각(12달 이하씩)으로 묶는다.
 // 일 차례는 끝날이 늦은 것부터(같으면 매출 먼저) — 그래서 어제가 든 매출 덩어리와 어제까지 저장하는 새 조각이 맨 앞이다.
 // 주사치료 현황(spec inj-save REQ-8204 AC-8204.1)은 그날 처음 열 때만, 최근 세 달 저장 표시(묶음 열쇠·끝 날)가 모자라면 늘 마지막에 한 번 둔다.
+// 치료 현황은 처방이 든 묶음마다(spec treat-week AC-1906.3) — (달, 열쇠)마다 표시를 보고 할 달이 있는 묶음만 jobs에 단다.
 // 통계 통째 저장(spec stats-snapshot REQ-4203 AC-4203.1·4203.2)도 그날 처음 열 때만, 각 일이 맨 끝에 저장하는 표시 줄 둘만 보고 그 뒤에 둔다
 
 /** 새 조각이 맡는 최근 달 수(이번 달 포함) */
@@ -28,10 +29,12 @@ const NEIGHBOR_DAYS = 31
 const INJ_MONTHS = 3
 
 export type UploadPart = { save: DateRange; read: DateRange }
+/** 주차별 치료 현황 할 일의 묶음 하나: 열쇠와 다시 셀 달(M 가운데 오래된 차례) */
+export type InjJob = { key: string; months: string[] }
 export type UploadTask =
   | { kind: 'revenue'; range: DateRange }
   | { kind: 'stats'; part: UploadPart }
-  | { kind: 'inj-week'; months: string[]; read: DateRange }
+  | { kind: 'inj-week'; months: string[]; read: DateRange; jobs: InjJob[] }
   | { kind: 'snap-day'; read: DateRange }
   | { kind: 'snap-month'; read: DateRange }
 export type UploadProgress = { through: string | null; filledFrom: string | null }
@@ -48,8 +51,8 @@ export type PlanInput = {
   groups: { rx: boolean; sunap: boolean } | null
   /** 도우미 판(savedMark). 모르면 null */
   helperVersion: string | null | undefined
-  /** 기본 주사 묶음 열쇠와 최근 세 달 저장 표시. null·없음 = 묶음이 없거나 표시를 읽지 못함 → 주사치료 현황 일 없음 */
-  inj?: { key: string; marks: readonly InjWeekMark[] } | null
+  /** 저장 묶음 열쇠·다른 처방 든 묶음 열쇠(others)와 최근 세 달 저장 표시. null·없음 = 묶음이 없거나 표시를 읽지 못함 → 치료 현황 일 없음 */
+  inj?: { key: string; others?: readonly string[]; marks: readonly InjWeekMark[] } | null
   /** 통째 저장 서명(묶음·만든 줄 해시)과 저장 표시. null·없음 = 표시·만든 줄·묶음을 읽지 못함 → 통째 저장 일 없음 */
   snap?: { sig: string; marks: readonly SnapshotMark[] } | null
   /** 지금 고른 처방 열쇠(rx-month-once AC-4304.2). null = 고른 처방 없음, undefined = 못 읽음(고르기 조건은 보지 않음) */
@@ -163,16 +166,23 @@ function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
   return tasks
 }
 
-/** 주사치료 현황 할 일: 세 달 M = [Y의 달 − 2, − 1, Y의 달] 가운데 표시가 없거나 묶음 열쇠가 다르거나 끝 날 < min(말일, Y)인 달이 있으면 하나 */
-function injTask(inj: { key: string; marks: readonly InjWeekMark[] }, yesterday: string): UploadTask | null {
+/**
+ * 치료 현황 할 일(AC-1906.3): 세 달 M = [Y의 달 − 2, − 1, Y의 달]과 열쇠 [key, …others](겹친 열쇠는 처음 것만)마다
+ * 그 (달, 열쇠) 표시가 없거나 끝 날 < min(말일, Y)인 달이 할 달. 할 달이 있는 열쇠마다 { key, months }를 jobs로 단 하나, 없으면 null
+ */
+function injTask(inj: NonNullable<PlanInput['inj']>, yesterday: string): UploadTask | null {
   const last = monthOf(yesterday)
   const months = Array.from({ length: INJ_MONTHS }, (_, i) => addMonths(last, i - (INJ_MONTHS - 1)))
-  const marks = new Map(inj.marks.map((mark) => [mark.month, mark]))
-  const due = months.some((month) => {
-    const mark = marks.get(month)
-    return mark === undefined || mark.grp !== inj.key || compareYmd(mark.loadedTo, earlier(monthRange(month).to, yesterday)) < 0
-  })
-  return due ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday } } : null
+  const marks = new Map(inj.marks.map((mark) => [`${mark.month}|${mark.grp}`, mark]))
+  const jobs: InjJob[] = []
+  for (const key of new Set([inj.key, ...(inj.others ?? [])])) {
+    const due = months.filter((month) => {
+      const mark = marks.get(`${month}|${key}`)
+      return mark === undefined || compareYmd(mark.loadedTo, earlier(monthRange(month).to, yesterday)) < 0
+    })
+    if (due.length > 0) jobs.push({ key, months: due })
+  }
+  return jobs.length > 0 ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday }, jobs } : null
 }
 
 /**

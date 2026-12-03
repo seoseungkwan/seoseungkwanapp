@@ -2,14 +2,16 @@ import { formatCount } from '@/components/charts/format'
 import { formatWon } from '@/components/revenue/money'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSpan } from '@/types/injWeek'
 
-// 주차별 주사치료 현황 종이의 글자·계산 보기 (spec inj-week REQ-8403 AC-8403.1~AC-8403.8 · REQ-8405 AC-8405.1~AC-8405.4, design.md §5, 시안 3판 page1()·page2()).
+// 주차별 치료 현황 종이의 글자·계산 보기 (spec inj-week REQ-8403 · REQ-8405, treat-week REQ-1901 · REQ-1904 · REQ-1905, design.md §4, 시안 docs/mockups/treat-week 2판 page1()·page2()).
 // React 없는 순수 함수: Worker가 센 한 장(InjWeekPage) → 종이 두 장(1장 주차별 현황 · 2장 원장님 비교)에 그릴 글자·숫자·막대 폭.
 // 화면(InjWeekPaper)은 글자를 그대로 놓고 대비 방향에 색만, 막대는 폭(0~1)만 입힌다. 원장님 색 = color(장의 원장님 줄에서 그 이름이 처음 나온 차례, cat-1~).
-// 금액은 원 미만 버림(N,NNN원), 주사율·하루 재진·대비는 소수 한 자리(시안 toFixed), 몫은 반올림 %.
+// 금액은 원 미만 버림(N,NNN원), 치료율·1회 신환율·하루 재진·대비는 소수 한 자리(시안 toFixed), 몫은 반올림 %.
+// 1회 신환(칸의 once)은 1회 신환을 세기 전 옛 저장본에는 없다 — 그 값·대비·2장 칸은 '–'·옛 저장본 글(AC-1904.1·1904.2·1905.3).
+// 집계 중 = 그 달을 말일까지 불러오지 않은 장(month.to < month.last) — 1회 신환은 말일 뒤에 굳는다.
 // 원장님 전월 대비는 앞 달의 같은 이름 줄과 견준다(시안은 순번). 나눌 수가 0이면 그 값과 대비는 '–'.
 // 저장본 종이(spec inj-save AC-8205.4·8205.5): 머리 오른쪽 '… 저장'(ctx.savedAt)과 저장 시각·저장된 달 글(savedStamp·savedClock·savedMonths, 한국 시각).
 
-/** 그 주 신환(또는 재진)이 이보다 적으면 그 주사율은 흐리고 전주 대비를 뺀다(AC-8403.4) */
+/** 그 주 신환(또는 재진)이 이보다 적으면 그 치료율은 흐리고 전주 대비를 뺀다(AC-8403.4). 1회 신환율은 신환 치료가 이보다 적을 때 흐림(AC-1904.2) */
 export const INJ_THIN = 10
 /** 요약 칸 대비 글 앞에 붙는 말(색 밖). 대비 글은 InjKpi.delta(둥근 꼬리표) */
 export const INJ_KPI_LEAD = '전월 대비 '
@@ -21,11 +23,11 @@ export type InjDir = 'up' | 'down' | 'same' | null
 export type InjDelta = { text: string; dir: InjDir }
 export type InjKpi = { label: string; value: string; delta: InjDelta }
 /**
- * 표 칸 하나. lead는 색 밖 앞 글('전월 '), dir은 text에 입힐 색, rate = 주차 줄 주사율 칸(굵게), thin = 흐린 주사율(막대도 옅게),
- * bar = 글 뒤 원장님 색 막대 폭(0~1) — 주차 줄 주사율 칸(주사율 ÷ 100, '–'면 없음)과 2장 몫 칸(몫 ÷ 100, '–'면 0)
+ * 표 칸 하나. lead는 색 밖 앞 글('전월 '), dir은 text에 입힐 색, rate = 주차 줄 율 칸(굵게 — 치료율·1회 신환율), thin = 흐린 율(막대도 옅게),
+ * bar = 글 뒤 원장님 색 막대 폭(0~1) — 주차 줄 율 칸(율 ÷ 100, '–'면 없음)과 2장 몫 칸(몫 ÷ 100, '–'면 0)
  */
 export type InjTd = { text: string; dir?: InjDir; lead?: string; rate?: true; thin?: true; bar?: number }
-/** 주차 줄·총합 줄은 칸 12개, 불러오지 않은 주차는 머리 칸 + 한 칸 글 */
+/** 주차 줄·총합 줄은 칸 14개, 불러오지 않은 주차는 머리 칸 + 한 칸 글 */
 export type InjRow = { kind: 'week' | 'total'; cells: InjTd[] } | { kind: 'wait'; label: string; text: string }
 /** 머리 띠: 제목 · 꼬리표 넷 · 오른쪽 두 줄(그 위 INJ_BADGE 표) */
 export type InjBand = { title: string; chips: string[]; right: [string, string] }
@@ -46,20 +48,30 @@ export type InjFateRow = {
   bigLabel: string
   note: string
 }
-/** 2장 주사한 날 vs 안 한 날 한 줄: 막대 둘(soft = 같은 색 옅게, 폭 0~1) · 차이 꼬리표 */
+/** 2장 1회 신환 환자 한 줄: 쌓은 막대 둘(1회 · 다시 받음, 폭 0~1, 8% 이상인 칸만 글) · 큰 1회 신환율 · 명수 줄 */
+export type InjOnceRow = {
+  name: string
+  color: number
+  parts: { kind: 'once' | 'again'; width: number; label: string | null }[]
+  big: string
+  bigLabel: string
+  note: string
+}
+/** 2장 치료한 날 vs 안 한 날 한 줄: 막대 둘(soft = 같은 색 옅게, 폭 0~1) · 차이 꼬리표 */
 export type InjFeeRow = {
   name: string
   color: number
   bars: { label: string; text: string; width: number; soft: boolean }[]
   diff: { text: string; dir: InjDir; note: string | null }
 }
-/** 2장 원장님 비교(REQ-8405) */
+/** 2장 원장님 비교(REQ-8405). 칸 차례 = side → fate → once → fee(AC-1905.1) */
 export type InjComparePaper = {
   band: InjBand
   no: '2 / 2'
   foot: string
   side: { title: string; sub: string; columns: readonly string[]; rows: { color: number; cells: InjTd[] }[] } | null
   fate: { title: string; sub: string; rows: InjFateRow[]; empty: string | null; keys: [string, string, string]; note: string }
+  once: { title: string; sub: string; rows: InjOnceRow[]; empty: string | null; note: string }
   fee: { title: string; sub: string; rows: InjFeeRow[]; empty: string | null; note: string | null }
 }
 /** 1장 주차별 현황(REQ-8403) + 2장(compare) */
@@ -80,28 +92,51 @@ export type InjPaperContext = { hospitalName: string; groupName: string; loadedO
 const DASH = '–'
 const NONE: InjDelta = { text: DASH, dir: null }
 const WAIT = '아직 불러오지 않았어요'
-const ROOM_COLUMNS = ['구분', '진료일수', '신환', '신환 주사', '신환주사율', '신환 전주 대비', '재진', '재진 주사', '재진주사율', '재진 전주 대비', '총 진료비', '일평균 진료비'] as const
+/** 원장님 표 칸 이름 열넷(AC-1904.2). 집계 중이면 1회 신환 칸에 (집계 중) */
+const roomColumns = (partial: boolean): readonly string[] => [
+  '구분',
+  '진료일수',
+  '신환',
+  '신환 치료',
+  '신환치료율',
+  '신환 전주 대비',
+  partial ? '1회 신환 (집계 중)' : '1회 신환',
+  '1회 신환율',
+  '재진',
+  '재진 치료',
+  '재진치료율',
+  '재진 전주 대비',
+  '총 진료비',
+  '일평균 진료비',
+]
 const SIDE_COLUMNS = ['원장님', '신환(몫)', '재진(몫)', '하루 재진', '1회 진료비', '진료비(몫)', '일평균 진료비 전월 대비'] as const
 const RIGHT_LEAD = '통계 보고서 · 비트 숫자로 저절로 계산'
 const RATE_TICKS: [string, string, string] = ['0%', '50%', '100%']
 const MONEY_HEADROOM = 1.15
 const WON_PER_MAN = 10_000
 const LEGEND_TAIL = ' 원장'
-// 2장(AC-8405.1~8405.4)
-const FOOT2 =
-  '계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 주사한 날 1회 진료비 = 그 원장님 환자·날의 비트 총진료비 평균(수납한 날이 진료한 날과 같은 것만, 그날 함께 낸 미수금이 섞일 수 있어요)'
+// 1장 계산 글(AC-1904.4)
+const foot1 = (group: string) =>
+  `계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 치료 = 그날 '${group}' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 치료율 = 그 주 건수가 ${INJ_THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요) · 1회 신환 = 그 주 '${group}' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람(이번 달은 말일 뒤에 굳어요) · 1회 신환율 = 1회 신환 ÷ 신환 치료`
+// 2장(AC-8405.1~8405.4 · AC-1905.4)
+const foot2 = (group: string) =>
+  `계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 1회 신환율 = 그 달 '${group}' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람의 비율 · 치료한 날 1회 진료비 = 그 원장님 환자·날의 비트 총진료비 평균(수납한 날이 진료한 날과 같은 것만, 그날 함께 낸 미수금이 섞일 수 있어요)`
 const FATE_KEYS: [string, string, string] = ['같은 원장님', '다른 원장님', '안 옴']
 const FATE_NOTE = '처음 다시 온 날의 원장님으로 나눠요. 30일이 안 지난 신환은 빼고 셌어요.'
 /** 쌓은 막대 칸 안 글은 이 % 이상인 칸만 */
 const FATE_LABEL_MIN = 8
 const FEE_NOTE = '그날 그 환자의 비트 총진료비(공단 부담 포함) 평균이에요(수납한 날이 진료한 날과 같은 것만, 그날 함께 낸 미수금이 섞일 수 있어요).'
 const FEE_OLD = '도우미를 0.11.0으로 올리면 볼 수 있어요.'
+// 2장 1회 신환 환자(AC-1905.1~1905.3)
+const ONCE_NOTE = '1회 신환율이 높을수록 첫날 치료 뒤 그 치료로 다시 오지 않은 신환이 많아요. 다른 진료로 다시 온 것은 상관없어요.'
+const ONCE_OLD = '이 종이를 저장할 때는 1회 신환을 세지 않았어요. 다음 저장부터 보여요.'
+const NO_FRESH = '이달 신환이 없어요.'
 /** 짝 막대 폭의 끝 = 가장 큰 평균 × 이 값 */
 const FEE_HEADROOM = 1.08
 
 // ── 숫자 → 글자 ──────────────────────────────────────────
 
-/** 주사율(%) — 분모 0이면 null. 정수 곱을 먼저 해 75·80 같은 값이 딱 떨어지게 */
+/** 치료율(%) — 분모 0이면 null. 정수 곱을 먼저 해 75·80 같은 값이 딱 떨어지게 */
 const rate = (part: number, whole: number) => (whole > 0 ? (part * 100) / whole : null)
 const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : null)
 const pct = (v: number | null) => (v === null ? DASH : `${v.toFixed(1)}%`)
@@ -120,7 +155,7 @@ function man(v: number): string {
   return n === 0 ? '0' : `${formatCount(n)}만`
 }
 
-// 주사율 차이(%p). paren = 괄호로 감쌈(표·총평 병원 줄), 요약 칸 꼬리표·총평 견주기 줄은 괄호 없이
+// 율 차이(%p). paren = 괄호로 감쌈(표·총평 병원 줄), 요약 칸 꼬리표·총평 견주기 줄은 괄호 없이
 function pp(now: number | null, before: number | null, paren = true): InjDelta {
   if (now === null || before === null) return NONE
   const d = now - before
@@ -183,6 +218,10 @@ const againRate = (c: InjCell) => rate(c.againInj, c.again)
 const perDay = (c: InjCell) => ratio(c.again, c.days) // 하루 재진
 const daily = (c: InjCell) => ratio(c.amount, c.days) // 일평균 진료비
 const perVisit = (c: InjCell) => ratio(c.amount, c.fresh + c.again) // 1회 진료비
+/** 1회 신환율 = 1회 신환 ÷ 신환 치료(once가 없는 옛 칸·신환 치료 0이면 null) */
+const onceRate = (c: InjCell) => (c.once === undefined ? null : rate(c.once, c.freshInj))
+/** 1회 신환 수(천 단위 쉼표, once가 없는 옛 칸은 –) */
+const onceCount = (c: InjCell) => (c.once === undefined ? DASH : formatCount(c.once))
 
 type Doctor = InjWeekMonth['doctors'][number]
 const sameName = (prev: InjWeekMonth | null, name: string) => prev?.doctors.find((d) => d.name === name) ?? null
@@ -208,20 +247,21 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
   const upTo = dayNo(m.to)
 
   return {
-    band: band(`${yearMonth(m)} 주차별 주사치료 현황`, m, ctx, true),
+    band: band(`${yearMonth(m)} 주차별 치료 현황`, m, ctx, true),
     no: '1 / 2',
     kpis: kpis(m.total, prev?.total ?? null, partial ? upTo : null),
-    rooms: m.doctors.map((doc) => room(m, doc, sameName(prev, doc.name), M)),
+    rooms: m.doctors.map((doc) => room(m, doc, sameName(prev, doc.name), M, partial)),
     review: review(m, prev, M, partial ? upTo : null, ctx.note),
     doctors: m.doctors.map((d) => (d.name.endsWith(LEGEND_TAIL) ? d.name.slice(0, -LEGEND_TAIL.length) : d.name)),
     charts: charts(m),
-    foot: `계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 주사 = 그날 '${ctx.groupName}' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 주사율 = 그 주 건수가 ${INJ_THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요)`,
+    foot: foot1(ctx.groupName),
     compare: {
       band: band(`${yearMonth(m)} 원장님 비교`, m, ctx, false),
       no: '2 / 2',
-      foot: FOOT2,
+      foot: foot2(ctx.groupName),
       side: m.doctors.length < 2 ? null : side(m, prev, M),
       fate: fate(m, page.fates, M),
+      once: onceSection(m, M, ctx.groupName, partial),
       fee: fee(m, page.fees, M),
     },
   }
@@ -237,18 +277,25 @@ function band(title: string, m: InjWeekMonth, ctx: InjPaperContext, merged: bool
       ctx.hospitalName,
       `${dotted(`${m.month}-01`)} ~ ${dotted(m.last)}${partial ? ` (${dayNo(m.to)}일까지)` : ''}`,
       `원장님 ${n}명${merged && n > 1 ? ' 통합' : ''}`,
-      `주사 묶음: ${ctx.groupName}`,
+      `치료 묶음: ${ctx.groupName}`,
     ],
     right: [RIGHT_LEAD, ctx.savedAt === undefined ? `${ctx.loadedOn} 불러옴` : `${ctx.savedAt} 저장`],
   }
 }
 
-// 요약 칸 여섯(AC-8403.2). 대비는 둥근 꼬리표 글(괄호 없음). upTo = 덜 불러온 달의 끝 날(총 진료비는 견주지 않음)
+// 요약 칸 일곱(AC-8403.2 · AC-1904.1). 대비는 둥근 꼬리표 글(괄호 없음). upTo = 덜 불러온 달의 끝 날(총 진료비는 견주지 않음, 1회 신환율은 집계 중)
 function kpis(h: InjCell, ph: InjCell | null, upTo: number | null): InjKpi[] {
   const before = <T>(pick: (c: InjCell) => T) => (ph === null ? null : pick(ph))
+  const partial = upTo !== null
   return [
-    { label: '병원 신환주사율', value: pct(freshRate(h)), delta: pp(freshRate(h), before(freshRate), false) },
-    { label: '병원 재진주사율', value: pct(againRate(h)), delta: pp(againRate(h), before(againRate), false) },
+    { label: '병원 신환치료율', value: pct(freshRate(h)), delta: pp(freshRate(h), before(freshRate), false) },
+    { label: '병원 재진치료율', value: pct(againRate(h)), delta: pp(againRate(h), before(againRate), false) },
+    {
+      label: partial ? '병원 1회 신환율 (집계 중)' : '병원 1회 신환율',
+      value: pct(onceRate(h)),
+      // 이 달 칸에 once가 없으면(옛 저장본) 대비도 – · 집계 중이면 앞 달과 견주지 않음
+      delta: h.once === undefined ? NONE : partial ? { text: `${DASH} (이번 달은 말일 뒤에 굳어요)`, dir: null } : pp(onceRate(h), before(onceRate), false),
+    },
     { label: '하루 재진', value: count(perDay(h)), delta: diff(perDay(h), before(perDay), '건') },
     { label: '일평균 진료비', value: won(daily(h)), delta: rel(daily(h), before(daily)) },
     { label: '1회 진료비', value: won(perVisit(h)), delta: rel(perVisit(h), before(perVisit)) },
@@ -260,8 +307,17 @@ function kpis(h: InjCell, ph: InjCell | null, upTo: number | null): InjKpi[] {
   ]
 }
 
-// 원장님 표(AC-8403.3·8403.4). 전주 대비는 흐리지 않은 가장 가까운 앞 주와 견준다. 주사율 칸 막대 = 주사율 ÷ 100('–'면 없음)
-function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number): InjRoom {
+// 주차 줄 율 칸: 굵게, 흐리면 thin, 막대 = 율 ÷ 100('–'면 없음)
+const rateTd = (v: number | null, thin: boolean): InjTd => ({
+  text: pct(v),
+  rate: true,
+  ...(thin ? { thin: true as const } : {}),
+  ...(v === null ? {} : { bar: v / 100 }),
+})
+
+// 원장님 표(AC-8403.3·8403.4 · AC-1904.2). 전주 대비는 흐리지 않은 가장 가까운 앞 주와 견준다. 치료율·1회 신환율 칸 막대 = 율 ÷ 100('–'면 없음).
+// 1회 신환율은 신환 치료가 INJ_THIN보다 적거나 집계 중이면 흐리고 전주 대비 칸이 없다
+function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number, partial: boolean): InjRoom {
   let lastFresh: number | null = null
   let lastAgain: number | null = null
   const rows: InjRow[] = m.weeks.map((span, k) => {
@@ -276,12 +332,6 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number): I
     const againDelta = againThin ? NONE : pp(again, lastAgain)
     if (!freshThin) lastFresh = fresh
     if (!againThin) lastAgain = again
-    const rateTd = (v: number | null, thin: boolean): InjTd => ({
-      text: pct(v),
-      rate: true,
-      ...(thin ? { thin: true as const } : {}),
-      ...(v === null ? {} : { bar: v / 100 }),
-    })
     return {
       kind: 'week',
       cells: [
@@ -291,6 +341,8 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number): I
         { text: formatCount(cell.freshInj) },
         rateTd(fresh, freshThin),
         { ...freshDelta },
+        { text: onceCount(cell) },
+        rateTd(onceRate(cell), cell.freshInj < INJ_THIN || partial),
         { text: formatCount(cell.again) },
         { text: formatCount(cell.againInj) },
         rateTd(again, againThin),
@@ -315,6 +367,8 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number): I
       { text: formatCount(t.freshInj) },
       { text: pct(freshRate(t)) },
       lastMonth(freshRate(t), before && freshRate(before.total)),
+      { text: onceCount(t) },
+      { text: pct(onceRate(t)) },
       { text: formatCount(t.again) },
       { text: formatCount(t.againInj) },
       { text: pct(againRate(t)) },
@@ -326,26 +380,29 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number): I
   return {
     name: doc.name,
     color: colorOf(m, doc.name),
-    title: `${doc.name} · ${M}월 주차별 주사치료 현황`,
-    sub: `· ${M}월 주차별 주사치료 현황`,
+    title: `${doc.name} · ${M}월 주차별 치료 현황`,
+    sub: `· ${M}월 주차별 치료 현황`,
     stats: [
       { label: '하루 재진', value: count(perDay(t)) },
       { label: '1회 진료비', value: won(perVisit(t)) },
     ],
-    columns: ROOM_COLUMNS,
+    columns: roomColumns(partial),
     rows,
   }
 }
 
-// 이달의 총평(AC-8403.5): ① 병원 ② 진료비 가장 많은 원장님 기준 견주기 ③ 덜 불러온 달 + 직접 쓴 말(따로)
+// 이달의 총평(AC-8403.5 · AC-1904.3): ① 병원(1회 신환율 — 집계 중이면 대비 대신 (집계 중)) ② 진료비 가장 많은 원장님 기준 견주기 ③ 덜 불러온 달 + 직접 쓴 말(따로)
 function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: number | null, note: string): InjPaperView['review'] {
   const h = m.total
   const ph = prev?.total ?? null
+  const partial = upTo !== null
   const lines: InjLine[] = [
     [
-      `병원: 신환주사율 ${pct(freshRate(h))} `,
+      `병원: 신환치료율 ${pct(freshRate(h))} `,
       pp(freshRate(h), ph && freshRate(ph)),
-      ` · 재진주사율 ${pct(againRate(h))} `,
+      ` · 1회 신환율 ${pct(onceRate(h))}${partial ? '(집계 중)' : ' '}`,
+      ...(partial ? [] : [pp(onceRate(h), ph && onceRate(ph))]),
+      ` · 재진치료율 ${pct(againRate(h))} `,
       pp(againRate(h), ph && againRate(ph)),
       ` · 하루 재진 ${count(perDay(h))} `,
       diff(perDay(h), ph && perDay(ph), '건'),
@@ -359,9 +416,9 @@ function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: num
     for (const x of m.doctors) {
       if (x === lead) continue
       lines.push([
-        `${lead.name}(진료비 가장 많음) 기준 ${x.name}: 신환주사율 `,
+        `${lead.name}(진료비 가장 많음) 기준 ${x.name}: 신환치료율 `,
         pp(freshRate(x.total), freshRate(lead.total), false),
-        ' · 재진주사율 ',
+        ' · 재진치료율 ',
         pp(againRate(x.total), againRate(lead.total), false),
         ` · 진료비 ${share(x.total.amount, lead.total.amount)}`,
       ])
@@ -423,15 +480,43 @@ function fate(m: InjWeekMonth, fates: readonly InjFate[], M: number): InjCompare
     title: '신환이 다시 왔나',
     sub: `· ${M}월 신환, 첫날 뒤 30일 안`,
     rows,
-    empty: rows.length === 0 ? '이달 신환이 없어요.' : null,
+    empty: rows.length === 0 ? NO_FRESH : null,
     keys: FATE_KEYS,
     note: FATE_NOTE,
   }
 }
 
-// 2장 주사한 날 vs 안 한 날(AC-8405.4). 평균 = amount ÷ n 원 미만 버림, 폭 = 평균 ÷ (n > 0인 가장 큰 평균 × 1.08)
+// 2장 1회 신환 환자(AC-1905.1~1905.3). 원장님 합 칸마다 한 줄(장의 원장님 줄 차례). 폭 = 명 ÷ 신환 치료(반올림 없음 — 두 조각 합 100%),
+// 글 = 반올림 %가 8 이상인 조각만, 큰 글 = 그 원장님 1회 신환율. 병원 합에 once가 없으면(옛 저장본) 줄 대신 옛 저장본 글
+function onceSection(m: InjWeekMonth, M: number, group: string, partial: boolean): InjComparePaper['once'] {
+  const head = { title: '1회 신환 환자', sub: `· ${M}월 '${group}' 받은 신환 중, 그 달 말일까지 다시 안 받음${partial ? ' · 집계 중' : ''}`, note: ONCE_NOTE }
+  if (m.total.once === undefined) return { ...head, rows: [], empty: ONCE_OLD }
+  if (m.doctors.length === 0) return { ...head, rows: [], empty: NO_FRESH }
+  const hospital = pct(onceRate(m.total))
+  const rows = m.doctors.map((doc): InjOnceRow => {
+    const t = doc.total
+    const cohort = t.freshInj
+    const once = t.once ?? 0
+    const again = cohort - once
+    const part = (kind: 'once' | 'again', v: number, key: string) => {
+      const p = sharePct(v, cohort) ?? 0
+      return { kind, width: cohort > 0 ? v / cohort : 0, label: p >= FATE_LABEL_MIN ? `${key} ${p}%` : null }
+    }
+    return {
+      name: doc.name,
+      color: colorOf(m, doc.name),
+      parts: [part('once', once, '1회'), part('again', again, '다시 받음')],
+      big: pct(onceRate(t)),
+      bigLabel: partial ? '1회 신환율(집계 중)' : '1회 신환율',
+      note: `'${group}' 받은 신환 ${formatCount(cohort)}명 · 1회 ${formatCount(once)}명 · 그 달 안에 다시 받음 ${formatCount(again)}명 · 병원 ${hospital}`,
+    }
+  })
+  return { ...head, rows, empty: null }
+}
+
+// 2장 치료한 날 vs 안 한 날(AC-8405.4 · AC-1901.3). 평균 = amount ÷ n 원 미만 버림, 폭 = 평균 ÷ (n > 0인 가장 큰 평균 × 1.08)
 function fee(m: InjWeekMonth, fees: readonly InjFee[] | null, M: number): InjComparePaper['fee'] {
-  const head = { title: '주사한 날 vs 안 한 날', sub: `· ${M}월 1회 진료비` }
+  const head = { title: '치료한 날 vs 안 한 날', sub: `· ${M}월 1회 진료비` }
   if (fees === null) return { ...head, rows: [], empty: FEE_OLD, note: null }
   const avg = (s: InjFee['inj']) => (s.n > 0 ? Math.trunc(s.amount / s.n) : null)
   const avgs = fees.flatMap((f) => [avg(f.inj), avg(f.plain)]).filter((v): v is number => v !== null)
@@ -449,18 +534,18 @@ function fee(m: InjWeekMonth, fees: readonly InjFee[] | null, M: number): InjCom
     return {
       name: f.name,
       color: colorOf(m, f.name),
-      bars: [bar('주사한 날', f.inj, a, false), bar('안 한 날', f.plain, b, true)],
+      bars: [bar('치료한 날', f.inj, a, false), bar('안 한 날', f.plain, b, true)],
       diff: feeDiff(a, b),
     }
   })
   return { ...head, rows, empty: rows.length === 0 ? '이달 셀 날이 없어요.' : null, note: FEE_NOTE }
 }
 
-// 차이 꼬리표: 주사한 날 평균 − 안 한 날 평균(어느 쪽이든 n 0이면 –)
+// 차이 꼬리표: 치료한 날 평균 − 안 한 날 평균(어느 쪽이든 n 0이면 –)
 function feeDiff(a: number | null, b: number | null): InjFeeRow['diff'] {
   if (a === null || b === null) return { text: DASH, dir: null, note: null }
   const d = a - b
-  if (d > 0) return { text: `+${formatWon(d)}`, dir: 'up', note: '주사한 날이 더' }
+  if (d > 0) return { text: `+${formatWon(d)}`, dir: 'up', note: '치료한 날이 더' }
   if (d < 0) return { text: formatWon(d), dir: 'down', note: '안 한 날이 더' }
   return { text: formatWon(0), dir: 'same', note: '같아요' }
 }
@@ -481,8 +566,8 @@ function charts(m: InjWeekMonth): InjChart[] {
     return { name, series: values, ticks: [man(0), man(top / 2), man(top)], top, weeks }
   }
   return [
-    rateChart('신환주사율 추이', freshRate),
-    rateChart('재진주사율 추이', againRate),
+    rateChart('신환치료율 추이', freshRate),
+    rateChart('재진치료율 추이', againRate),
     moneyChart('일평균 진료비 추이', (c) => (c.days > 0 ? Math.floor(c.amount / c.days) : null)),
     moneyChart('주차별 총 진료비', (c) => c.amount),
   ]

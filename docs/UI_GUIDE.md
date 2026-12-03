@@ -572,7 +572,7 @@
   - 바탕·글자·선: `--st-canvas` #F4F6F9 · `--st-ink` #172B4D · `--st-ink-2` #3B4A63 · `--st-muted` #5B6B82 · `--st-line` #E5EAF1 · `--st-line-2` #CBD3DF
   - 계열: 신환은 지금 `--accent`, 90일초진 `--st-f90` #0D9488, 재진 `--st-ret` #6B89BF, 참고 금액 `--st-ref` #B7791F · `--st-ref-2` #E9C98F, 주의 글자 `--st-warn-ink` #975A16. 옅은 노랑은 지금 `--warning-soft`
   - 시간대 칸 여섯 단계: `--st-h0` #F1F4F8 · `--st-h1` #DCE8FC · `--st-h2` #B5CEF8 · `--st-h3` #7FA9F1 · `--st-h4` #3F7BE6 · `--st-h5` #1D4ED8
-  - 주사치료 현황 종이 오름: `--st-up` #C81E1E · `--st-up-soft` #FDECEC — 보고 탭 '주차별 주사치료 현황' 종이(InjWeekPaper)의 ▲에만 쓴다(그 종이의 ▼은 `--accent-strong`·`--accent-soft`). 한국식 오름 빨강·내림 파랑(2026-12-03 사용자). 다른 통계 칸의 늘어남·줄어듦은 `positive`·`negative` 그대로
+  - 치료 현황 종이 오름: `--st-up` #C81E1E · `--st-up-soft` #FDECEC — 보고 탭 '주차별 치료 현황' 종이(InjWeekPaper)의 ▲에만 쓴다(그 종이의 ▼은 `--accent-strong`·`--accent-soft`). 한국식 오름 빨강·내림 파랑(2026-12-03 사용자). 다른 통계 칸의 늘어남·줄어듦은 `positive`·`negative` 그대로
   - 모서리·그림자: `--st-r` 14px(768px 미만 12px) · `--st-r-sm` 8px · `--st-card-shadow` `0 1px 2px rgb(23 43 77 / 0.04)`
   - 글자 크기: `--fs-st-15`·`17`·`18`·`22`·`34`·`40`(768px 미만 34 → 28, 40 → 34). 줄 높이 토큰은 없다 — `text-st-*`는 크기만 주므로 쓰는 곳이 `leading-*`을 함께 준다
   - 움직임 시간: `--st-t-toggle` 200ms · `--st-t-period` 300ms · `--st-t-first` 450ms(아래 움직임 규칙만 쓴다)

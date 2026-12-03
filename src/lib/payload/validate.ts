@@ -559,13 +559,21 @@ function lastDayOf(month: string): string | null {
   }
 }
 
+// once = 1회 신환 수(treat-week AC-1903.4): 없으면(옛 저장본) 결과 칸에도 없다. 있으면 0 이상 정수이고 그 칸 freshInj 이하
 function injCellOf(value: unknown): InjCell | null {
-  const o = exactly(value, INJ_CELL_KEYS)
+  const o = exactly(value, INJ_CELL_KEYS, ['once'])
   if (o === null) return null
-  const { days, fresh, freshInj, again, againInj, amount } = o
+  const { days, fresh, freshInj, again, againInj, amount, once } = o
   if (!isCount(days) || days > MAX_MONTH_DAYS || !isCount(fresh) || !isCount(freshInj) || !isCount(again) || !isCount(againInj)) return null
   if (!isAmount(amount) || freshInj > fresh || againInj > again) return null
-  return { days, fresh, freshInj, again, againInj, amount }
+  if (once !== undefined && (!isCount(once) || once > freshInj)) return null
+  return { days, fresh, freshInj, again, againInj, amount, ...(once === undefined ? {} : { once }) }
+}
+
+// 한 장의 모든 칸(주차 칸·원장님 합·병원 합)에 once가 다 있거나 다 없다(AC-1903.4 — 섞이면 2장 막대 폭이 NaN). null 칸은 빼고 본다
+function sameOnce(doctors: InjWeekMonth['doctors'], total: InjCell): boolean {
+  const has = 'once' in total
+  return doctors.every((doctor) => [doctor.total, ...doctor.weeks].every((cell) => cell === null || ('once' in cell) === has))
 }
 
 // 주차 하나: 그 달 안 날짜 from ≤ to, loaded 참거짓
@@ -607,7 +615,7 @@ function injMonthOf(value: unknown): InjWeekMonth | null {
   if (weeks === null || weeks.length < INJ_MIN_WEEKS) return null
   const doctors = listOf(o.doctors, MAX_DOCTORS, (item) => injDoctorOf(item, weeks))
   const total = injCellOf(o.total)
-  return doctors === null || total === null ? null : { month, from, to, last, weeks, doctors, total }
+  return doctors === null || total === null || !sameOnce(doctors, total) ? null : { month, from, to, last, weeks, doctors, total }
 }
 
 function injFateOf(value: unknown): InjFate | null {

@@ -10,7 +10,7 @@ import { FILL_CHOICES, fillRange } from './range'
 import { MONTH_ONCE_MONTHS, marksOfResult, monthOnceTodo, progressOf, revenueSaved, uploadPlan, type PlanInput, type UploadTask } from './plan'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각'·'2차 기본값' 3·4,
-// spec inj-save REQ-8204 AC-8204.1~8204.3 — 최근 3달 주사치료 현황 할 일).
+// spec inj-save REQ-8204 AC-8204.1~8204.3 — 최근 3달 주사치료 현황 할 일, spec treat-week REQ-1906 AC-1906.3 — 묶음마다 할 달).
 // 순수 함수만 본다. 날짜·숫자는 모두 지어낸 값이다. 오늘은 2026-11-24(화) — 어제 11월 23일, 채울 기간 2달 = 9월 1일 ~ 11월 23일
 
 const TODAY = '2026-11-24'
@@ -343,7 +343,8 @@ describe('AC-4304.2 uploadPlan — (라) 지난 달 1회 신환 숫자를 굳은
 describe('AC-4304.5 uploadPlan — (라)로 생긴 할 달도 지금 일 종류·차례 그대로', () => {
   const PICK = 't0123456789abcdef'
   const FILL24 = fillRange(TODAY, 24)
-  const INJ_TASK: UploadTask = { kind: 'inj-week', months: ['2026-09', '2026-10', '2026-11'], read: { from: '2026-08-01', to: YESTERDAY } }
+  const INJ_MONTHS = ['2026-09', '2026-10', '2026-11']
+  const INJ_TASK: UploadTask = { kind: 'inj-week', months: INJ_MONTHS, read: { from: '2026-08-01', to: YESTERDAY }, jobs: [{ key: PICK, months: INJ_MONTHS }] }
 
   it('AC-4304.5 (라) 할 달 둘(3월·8월)은 가장 이른 달 1일 ~ 어제 새 조각 하나로 묶이고, 매출 먼저·옛 조각 끝날 차례·주사치료 현황 맨 뒤는 그대로다', () => {
     const base = doneMarks(FILL24)
@@ -426,7 +427,9 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
   // 어제 11월 23일 → 세 달 = 9·10·11월, 읽기 = 8월 1일 ~ 어제. 묶음 열쇠는 지어낸 해시
   const KEY = 't0123456789abcdef'
   const OTHER = 't1111111111111111'
-  const INJ_TASK: UploadTask = { kind: 'inj-week', months: ['2026-09', '2026-10', '2026-11'], read: { from: '2026-08-01', to: YESTERDAY } }
+  const M = ['2026-09', '2026-10', '2026-11']
+  const INJ_TASK: UploadTask = { kind: 'inj-week', months: M, read: { from: '2026-08-01', to: YESTERDAY }, jobs: [{ key: KEY, months: M }] }
+  const withDue = (months: string[]): UploadTask => ({ ...INJ_TASK, jobs: [{ key: KEY, months }] })
   const fresh = (): InjWeekMark[] => [
     { month: '2026-09', grp: KEY, loadedTo: '2026-09-30' },
     { month: '2026-10', grp: KEY, loadedTo: '2026-10-31' },
@@ -455,13 +458,14 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
     expect(uploadPlan(input({ throughDay: FIRST, inj: inj(withOld) }))).toEqual([revenue(YESTERDAY, YESTERDAY)])
   })
 
-  it.each<[string, (marks: InjWeekMark[]) => InjWeekMark[]]>([
-    ['한 달 표시가 없음', (marks) => marks.filter((mark) => mark.month !== '2026-09')],
-    ['한 달 묶음 열쇠가 다름(묶음이 바뀜)', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, grp: OTHER } : mark))],
-    ['다 끝난 달 loaded_to < 그 달 말일', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, loadedTo: '2026-10-30' } : mark))],
-    ['이번 달 loaded_to < Y', (marks) => marks.map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-22' } : mark))],
-  ])('AC-8204.1 %s이면 세 달 전체를 할 일로 둔다', (_name, change) => {
-    expect(uploadPlan(input({ throughDay: FIRST, inj: inj(change(fresh())) }))).toEqual([revenue(YESTERDAY, YESTERDAY), INJ_TASK])
+  it.each<[string, (marks: InjWeekMark[]) => InjWeekMark[], string[]]>([
+    ['한 달 표시가 없음', (marks) => marks.filter((mark) => mark.month !== '2026-09'), ['2026-09']],
+    ['한 달 묶음 열쇠가 다름(묶음이 바뀜 — 그 (달, 열쇠) 표시가 없음)', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, grp: OTHER } : mark)), ['2026-10']],
+    ['다 끝난 달 loaded_to < 그 달 말일', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, loadedTo: '2026-10-30' } : mark)), ['2026-10']],
+    ['이번 달 loaded_to < Y', (marks) => marks.map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-22' } : mark)), ['2026-11']],
+    ['두 달이 모자람', (marks) => marks.filter((mark) => mark.month === '2026-10'), ['2026-09', '2026-11']],
+  ])('AC-8204.1·AC-1906.3 %s이면 inj-week 할 일 하나(months는 세 달 그대로)에 그 열쇠의 할 달만 jobs로 둔다', (_name, change, due) => {
+    expect(uploadPlan(input({ throughDay: FIRST, inj: inj(change(fresh())) }))).toEqual([revenue(YESTERDAY, YESTERDAY), withDue(due)])
   })
 
   it('AC-8204.1 세 달 · 읽기 기간은 Y의 달로 센다(채울 기간 달 수와 상관없음, 해 넘김 포함)', () => {
@@ -469,11 +473,12 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
     // 12월 1일에 열면 Y = 11월 30일: 11월은 말일까지 불러와야 다 된 달이다
     const dec1 = input({ today: '2026-12-01', throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
     const stale = fresh().map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-29' } : mark))
-    expect(uploadPlan({ ...dec1, inj: inj(stale) }).at(-1)).toEqual({ ...INJ_TASK, read: { from: '2026-08-01', to: '2026-11-30' } })
+    expect(uploadPlan({ ...dec1, inj: inj(stale) }).at(-1)).toEqual({ ...withDue(['2026-11']), read: { from: '2026-08-01', to: '2026-11-30' } })
     const done = fresh().map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-30' } : mark))
     expect(uploadPlan({ ...dec1, inj: inj(done) }).some((task) => task.kind === 'inj-week')).toBe(false)
     const jan = input({ today: '2027-01-15', throughDay: null, sales: [], coverage: [], marks: NO_MARKS, inj: inj([]) })
-    expect(uploadPlan(jan).at(-1)).toEqual({ kind: 'inj-week', months: ['2026-11', '2026-12', '2027-01'], read: { from: '2026-10-01', to: '2027-01-14' } })
+    const JAN = ['2026-11', '2026-12', '2027-01']
+    expect(uploadPlan(jan).at(-1)).toEqual({ kind: 'inj-week', months: JAN, read: { from: '2026-10-01', to: '2027-01-14' }, jobs: [{ key: KEY, months: JAN }] })
   })
 
   it('AC-8204.3 같은 날 두 번째 열기(through_day = Y)·그 뒤면 표시가 옛것이어도 inj-week 할 일이 없다 — 다른 할 일도 없으면 빈 목록', () => {
@@ -488,5 +493,73 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
     expect(uploadPlan(input({ throughDay: FIRST }))).toEqual([revenue(YESTERDAY, YESTERDAY)])
     const base = input({ throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
     expect(uploadPlan({ ...base, inj: null })).toEqual(uploadPlan(base))
+  })
+})
+
+describe('AC-1906.3 uploadPlan — 처방이 든 묶음마다 할 달(inj-week jobs)', () => {
+  // 어제 11월 23일 → 세 달 M = 9·10·11월. 저장 묶음 열쇠 KEY, 다른 묶음 열쇠 A·B(모두 지어낸 해시)
+  const KEY = 't0123456789abcdef'
+  const A = 't1111111111111111'
+  const B = 't2222222222222222'
+  const M = ['2026-09', '2026-10', '2026-11']
+  const READ = { from: '2026-08-01', to: YESTERDAY }
+  const FIRST = '2026-11-22'
+  const done = (key: string): InjWeekMark[] => [
+    { month: '2026-09', grp: key, loadedTo: '2026-09-30' },
+    { month: '2026-10', grp: key, loadedTo: '2026-10-31' },
+    { month: '2026-11', grp: key, loadedTo: YESTERDAY },
+  ]
+  const task = (jobs: { key: string; months: string[] }[]): UploadTask => ({ kind: 'inj-week', months: M, read: READ, jobs })
+  const injOf = (others: string[] | undefined, marks: InjWeekMark[]) => (others === undefined ? { key: KEY, marks } : { key: KEY, others, marks })
+  const injTasks = (tasks: UploadTask[]) => tasks.filter((item) => item.kind === 'inj-week')
+
+  it('AC-1906.3 표시가 하나도 없으면 [저장 묶음, …다른 묶음] 열쇠 차례로 묶음마다 세 달(오래된 차례)을 jobs로 단 할 일 하나', () => {
+    expect(uploadPlan(input({ throughDay: FIRST, inj: injOf([A, B], []) }))).toEqual([
+      revenue(YESTERDAY, YESTERDAY),
+      task([
+        { key: KEY, months: M },
+        { key: A, months: M },
+        { key: B, months: M },
+      ]),
+    ])
+  })
+
+  it('AC-1906.3 (달, 열쇠)마다 따로 본다 — 다 된 묶음은 jobs에 없고, 다른 묶음은 모자란 달만(같은 달 다른 묶음 표시는 보지 않음)', () => {
+    const marks = [...done(KEY), ...done(A).filter((mark) => mark.month !== '2026-10'), { month: '2026-11', grp: B, loadedTo: '2026-11-20' }]
+    expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: injOf([A, B], marks) })))).toEqual([
+      task([
+        { key: A, months: ['2026-10'] },
+        { key: B, months: M },
+      ]),
+    ])
+  })
+
+  it('AC-1906.3 모든 묶음의 세 달이 다 되었으면(끝 날 ≥ min(말일, 어제)) inj-week 할 일이 없다', () => {
+    const marks = [...done(KEY), ...done(A), ...done(B)]
+    expect(uploadPlan(input({ throughDay: FIRST, inj: injOf([A, B], marks) }))).toEqual([revenue(YESTERDAY, YESTERDAY)])
+  })
+
+  it('AC-1906.3 겹친 열쇠는 처음 것만이다(다른 묶음 안의 저장 묶음 열쇠·같은 열쇠 둘)', () => {
+    expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: injOf([A, KEY, A], done(KEY)) })))).toEqual([task([{ key: A, months: M }])])
+    expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: injOf([KEY, A, B, A], []) }))).map((item) => (item.kind === 'inj-week' ? item.jobs.map((job) => job.key) : []))).toEqual([
+      [KEY, A, B],
+    ])
+  })
+
+  it('AC-1906.3 others가 없거나 비면 열쇠 하나(저장 묶음)만이다', () => {
+    const one = uploadPlan(input({ throughDay: FIRST, inj: injOf(undefined, []) }))
+    expect(one).toEqual([revenue(YESTERDAY, YESTERDAY), task([{ key: KEY, months: M }])])
+    expect(uploadPlan(input({ throughDay: FIRST, inj: injOf([], []) }))).toEqual(one)
+  })
+
+  it('AC-1906.3 자리는 그대로 — 정렬한 매출·통계 일 뒤 · 통째 저장 일 앞 하나뿐이고, 두 번째 열기면 묶음이 모자라도 없다', () => {
+    const base = input({ months: 36, throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
+    const without = uploadPlan(base)
+    const tasks = uploadPlan({ ...base, inj: injOf([A], done(KEY)) })
+    expect(tasks).toEqual([...without, task([{ key: A, months: M }])])
+    expect(injTasks(tasks)).toHaveLength(1)
+    const withSnap = uploadPlan({ ...base, inj: injOf([A], done(KEY)), snap: { sig: 's0123456789abcdef', marks: [] } })
+    expect(withSnap.slice(without.length).map((item) => item.kind)).toEqual(['inj-week', 'snap-day', 'snap-month'])
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: injOf([A, B], []) }))).toEqual([])
   })
 })
