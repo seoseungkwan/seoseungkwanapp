@@ -50,6 +50,8 @@ const table = () => screen.getByRole('table', { name: '나이대별 내원·신�
 const cellsOf = (row: HTMLElement) => [...row.querySelectorAll('th, td')].map((cell) => cell.textContent)
 const rows = () => within(table()).getAllByRole('row').map(cellsOf)
 const texts = () => [...document.querySelectorAll('p')].map((p) => p.textContent)
+// 내원 비율 칸(셋째 칸) 옆 작은 막대 폭, 줄 차례대로
+const barWidths = () => [...table().querySelectorAll('tbody tr')].map((row) => row.querySelectorAll('td')[2]!.querySelector<HTMLElement>('span[aria-hidden="true"]')!.style.width)
 
 afterEach(() => cleanup())
 
@@ -112,6 +114,25 @@ describe('UisAgeSection (AC-8812.3)', () => {
     expect(ageShareText(2, 3)).toBe('66.7%')
     expect(ageShareText(0, 50)).toBe('0.0%')
     expect(ageShareText(0, 0)).toBe('0%')
+  })
+
+  // specs/bar-scale AC-5701.3: 내원 비율 옆 작은 막대 = Math.round(그 줄 건 ÷ 전체 내원 건 × 48)px — 가장 큰 줄로 나누지 않는다
+  it('AC-5701.3: 내원 비율 옆 작은 막대 폭은 그 줄 건 ÷ 전체 내원 건 × 48px(반올림)이다 — 가장 큰 줄(10건)도 48px가 아니다', () => {
+    draw(ready())
+    // 닷새 합: 10세 미만 0 · 10대~40대 5 · 50대·60대 10 · 70대·80세 이상 5 · 생년월일 없음 0, 전체 50건
+    expect(barWidths()).toEqual(['0px', '5px', '5px', '5px', '5px', '10px', '10px', '5px', '5px', '0px'])
+  })
+
+  it('AC-5701.3: 한 줄이 전체 내원을 다 가지면 그 줄만 48px이다', () => {
+    const only = (ymd: string): UisPeriodRow<UisAgePayload> => ({ ...ageRow(ymd), payload: { v: 1, patients: 4, newPatients: 0, bands: [0, 0, 0, 0, 0, 4, 0, 0, 0, 0], newBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } })
+    draw(ready(WORKED.map(only)))
+    expect(barWidths()).toEqual(['0px', '0px', '0px', '0px', '0px', '48px', '0px', '0px', '0px', '0px'])
+  })
+
+  it('AC-5701.3: 전체 내원이 0이면 막대 폭은 모두 0이다', () => {
+    const none = (ymd: string): UisPeriodRow<UisAgePayload> => ({ ...ageRow(ymd), payload: { v: 1, patients: 0, newPatients: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], newBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } })
+    draw(ready(WORKED.map(none)))
+    expect(barWidths()).toEqual(Array(10).fill('0px'))
   })
 
   it('AC-8812.3: 새 칸(제목·표·아래 글)에 폰 폭 클래스가 없다(PC 화면만)', () => {

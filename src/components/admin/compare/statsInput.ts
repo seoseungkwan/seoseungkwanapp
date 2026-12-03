@@ -255,7 +255,7 @@ function goalCell(total: number | null, goal: number | null): CellGoal | null {
   return { rate: total === null ? null : `${truncatedOne((total * 100) / goal)}%`, goal: formatManWon(goal), width: total === null ? 0 : percentOf(total, goal) }
 }
 
-// 나이대 열 줄(비트 = 달 sections.mix, 의사랑 = 그달 나이대 하루 줄 합)에서 많은 나이대 셋과 몫
+// 나이대 열 줄(비트 = 달 sections.mix, 의사랑 = 그달 나이대 하루 줄 합)에서 많은 나이대 셋과 몫. 막대 폭도 전체 명 대비 %(specs/bar-scale AC-5701.4)
 function ageBars(mix: UisAgeMix | null): CellBar[] | null {
   if (mix === null || mix.people === 0) return null
   const { people, age } = mix
@@ -264,7 +264,7 @@ function ageBars(mix: UisAgeMix | null): CellBar[] | null {
     .sort((a, b) => b.people - a.people)
     .slice(0, TOP)
   if (top.length === 0) return null
-  return top.map((row) => ({ name: row.name, text: `${formatRate(row.people / people)}%`, width: percentOf(row.people, top[0]!.people) }))
+  return top.map((row) => ({ name: row.name, text: `${formatRate(row.people / people)}%`, width: percentOf(row.people, people) }))
 }
 
 const rateValue = (label: string, cell: StatsRateCell): CellNumber => ({ label, value: cell.kind === 'rate' ? formatRate(cell.value) : null, unit: '%' })
