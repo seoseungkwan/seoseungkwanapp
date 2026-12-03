@@ -765,7 +765,7 @@ describe('AC-514.2 기간 단추', () => {
     expect(streams()).toBe(1)
   })
 
-  it('AC-514.2·AC-4003.1·AC-4111.1·AC-4408.2 기간을 바꿔도 열어 둔 [자세히]는 열린 채다(notes §5)', async () => {
+  it('AC-514.2·AC-4003.1·AC-4111.1·AC-4408.2·AC-4307.1 기간을 바꿔도 열어 둔 [자세히]는 열린 채다(notes §5)', async () => {
     const R90 = statsRange(TODAY, '90d')
     answers({ ...SAVED_NOW, [R90.current.from]: read([day('2026-11-01', 10), day('2026-11-02', 10)], { latest: BIT_AT }) })
     draw()
@@ -776,9 +776,10 @@ describe('AC-514.2 기간 단추', () => {
     expect(opened()).toHaveLength(1)
 
     pressPeriod('최근 90일')
-    // 보이는 기다리는 칸은 고른 탭(환자)의 카드 하나이고 "불러오는 중"이다(stats-tabs AC-9101.8). 숨은 칸 묶음 안의 매출 읽는 중 글은 세지 않는다(stats-revenue AC-4111.1)
+    // 보이는 기다리는 칸은 고른 탭(환자)의 카드 둘(환자 · 1회 신환 환자, rx-month-once AC-4307.1)이고 "불러오는 중"이다(stats-tabs AC-9101.8).
+    // 숨은 칸 묶음 안의 매출 읽는 중 글은 세지 않는다(stats-revenue AC-4111.1)
     expect(selectedTab()).toBe('환자')
-    expect(screen.getAllByText('불러오는 중').filter((node) => node.closest('[hidden]') === null)).toHaveLength(1)
+    expect(screen.getAllByText('불러오는 중').filter((node) => node.closest('[hidden]') === null)).toHaveLength(2)
     await sectionsShown()
     expect(screen.queryByText('불러오는 중')).toBeNull()
     expect(opened()).toHaveLength(1)
@@ -786,7 +787,7 @@ describe('AC-514.2 기간 단추', () => {
 })
 
 describe('AC-514.3 비트에서 불러오기', () => {
-  it('AC-514.3·AC-3305.2 불러올 범위로 통로 → Worker → 저장 → 표에서 다시 읽기, 그동안 단추는 막힌다', async () => {
+  it('AC-514.3·AC-3305.2·AC-4303.1 불러올 범위로 통로 → Worker → 저장 → 표에서 다시 읽기, 그동안 단추는 막힌다', async () => {
     const { port, fake } = await drawReady()
     const reads = vi.mocked(readDays).mock.calls.length
 
@@ -809,6 +810,7 @@ describe('AC-514.3 비트에서 불러오기', () => {
       today: TODAY,
       closeToday: false,
       groups: defsOf(SAVED_GROUP),
+      monthOnce: { picks: null }, // 고른 처방이 없다(rx-month-once AC-4303.1)
     })
     expect(saveStats).toHaveBeenCalledWith({ months: LOADED.months, days: LOADED.days, covered: LOADED.covered, source: 'bit' })
     await waitFor(() => expect(vi.mocked(readDays).mock.calls.length).toBeGreaterThan(reads))
@@ -2032,7 +2034,7 @@ describe('처방 골라 보기를 통계 탭에 넣기 (rx-picker)', () => {
     expect(treatment(true)).toBeTruthy()
   })
 
-  it('AC-806.5·AC-4003.5 기간을 읽지 못했다가 [다시 읽기]로 돌아와도 열린 줄과 그래프 모양이 그대로다', async () => {
+  it('AC-806.5·AC-4003.5·AC-4303.1·AC-4307.5 기간을 읽지 못했다가 [다시 읽기]로 돌아와도 열린 줄과 그래프 모양이 그대로다', async () => {
     vi.mocked(readRxPicks).mockResolvedValue([PICK])
     answers(RX_DAYS)
     draw()
@@ -2048,7 +2050,9 @@ describe('처방 골라 보기를 통계 탭에 넣기 (rx-picker)', () => {
     await sectionsShown()
     await waitFor(() => expect(rowIn(rxPanel('처방 골라 보기'), true)).toBeTruthy())
     expect(picker().getByRole('button', { name: '신환·재진 나눠 보기' }).getAttribute('aria-pressed')).toBe('true')
-    expect(readRxPicks).toHaveBeenCalledTimes(1)
+    // 고른 처방은 처방 골라 보기 칸과 환자 탭 '1회 신환 환자' 카드(rx-month-once AC-4307.5)가 처음 그릴 때 한 번씩 읽고, [다시 읽기]로는 다시 읽지 않는다.
+    // 비트에서 불러오지 않았으므로 불러오기 읽기(AC-4303.1)는 없다
+    expect(readRxPicks).toHaveBeenCalledTimes(2)
   })
 
   it('AC-802.5 찾기 칸을 열기 전에는 넓은 범위를 읽지 않는다', async () => {
@@ -2176,7 +2180,7 @@ describe('AC-1205.7 불러올 때 묶음을 서버에서 다시 읽어 센다 (t
   // 묶음별 추세는 처방 칸 첫 탭이다(stats-pc-ux AC-4003.2)
   const groupsShown = () => waitFor(() => expect(within(rxPanel('묶음별 추세')).getByText(SAVED_GROUP.name)).toBeTruthy())
 
-  it('AC-1205.7 [비트에서 불러오기]는 묶음 다시 읽기를 비트 요청과 함께 시작하고 비트 요청을 늦추지 않으며, 다시 읽은 묶음을 Worker에 넘긴다', async () => {
+  it('AC-1205.7·AC-4303.1 [비트에서 불러오기]는 묶음 다시 읽기를 비트 요청과 함께 시작하고 비트 요청을 늦추지 않으며, 다시 읽은 묶음을 Worker에 넘긴다', async () => {
     const { port, fake } = await drawReady()
     await groupsShown()
     expect(listStatsRxGroups).toHaveBeenCalledTimes(1)
@@ -2191,7 +2195,16 @@ describe('AC-1205.7 불러올 때 묶음을 서버에서 다시 읽어 센다 (t
 
     await act(async () => answer([OTHER]))
     await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
-    expect(loadMessage(fake.sent)).toEqual({ type: 'load', streamId: request.id, from: R30.load.from, to: R30.load.to, today: TODAY, closeToday: false, groups: defsOf(OTHER) })
+    expect(loadMessage(fake.sent)).toEqual({
+      type: 'load',
+      streamId: request.id,
+      from: R30.load.from,
+      to: R30.load.to,
+      today: TODAY,
+      closeToday: false,
+      groups: defsOf(OTHER),
+      monthOnce: { picks: null },
+    })
   })
 
   it('AC-1205.7 비트 길: 다시 읽기가 실패하면 화면에 있는 묶음으로 세고 불러오기를 막지 않는다', async () => {
@@ -2231,6 +2244,84 @@ describe('AC-1205.7 불러올 때 묶음을 서버에서 다시 읽어 센다 (t
     expect(vi.mocked(runAnalysis).mock.calls[0]![1]).toEqual({ today: TODAY, groups: defsOf(SAVED_GROUP) })
     openMore()
     await waitFor(() => expect(screen.getByRole('button', { name: '파일 고르기' }).getAttribute('aria-disabled')).toBeNull())
+  })
+})
+
+// ── 1회 신환 환자(rx-month-once AC-4303.1): [이 기간 불러오기]는 누를 때 고른 처방을 한 번 읽어(카드 읽기와 따로) load의 monthOnce로 싣는다.
+// 비트 요청은 그것을 기다리지 않고, 읽기 실패·5초 넘음이면 picks null로 불러오기는 그대로 간다. 처방 코드·이름은 지어낸 것이다 ──
+describe('AC-4303.1 불러올 때 고른 처방을 싣는다 (rx-month-once)', () => {
+  const PICKS = [
+    { code: 'b200', name: '가짜 고른 처방 둘' },
+    { code: 'A100', name: '가짜 고른 처방 하나' },
+  ]
+  // Worker로 가는 묶음: 코드는 대문자·글자 차례, 열쇠는 그 코드의 groupKey(이름 없음)
+  const SET = { key: groupKey(['A100', 'B200']), codes: ['A100', 'B200'] }
+  const loadMessage = (sent: StatsWorkerRequest[]) => sent.find((message) => message.type === 'load')
+  // 그린 뒤 처방 골라 보기 칸과 1회 신환 환자 카드가 고른 처방을 한 번씩 읽는다(불러오기 읽기와 따로)
+  const cardReads = () => waitFor(() => expect(readRxPicks).toHaveBeenCalledTimes(2))
+
+  it('AC-4303.1 [이 기간 불러오기]는 고른 처방을 한 번 더 읽되 비트 요청을 늦추지 않고, 풀린 묶음(열쇠·코드만)을 load의 monthOnce로 넘긴다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue(PICKS)
+    const { port, fake } = await drawReady()
+    await cardReads()
+    let answer: (picks: typeof PICKS) => void = () => undefined
+    vi.mocked(readRxPicks).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+
+    fireEvent.click(loadButton())
+    expect(readRxPicks).toHaveBeenCalledTimes(3)
+    const request = finishStream(port) // 고른 처방 읽기 답을 기다리지 않고 stats.rows가 이미 나갔다
+    expect(request.args).toEqual({ from: R30.load.from, to: R30.load.to }) // 도우미 요청에는 기간만 간다(AC-4303.2)
+    await flush()
+    expect(loadMessage(fake.sent)).toBeUndefined()
+
+    await act(async () => answer(PICKS))
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
+    expect(loadMessage(fake.sent)).toEqual({
+      type: 'load',
+      streamId: request.id,
+      from: R30.load.from,
+      to: R30.load.to,
+      today: TODAY,
+      closeToday: false,
+      groups: defsOf(SAVED_GROUP),
+      monthOnce: { picks: SET },
+    })
+    expect(JSON.stringify(loadMessage(fake.sent))).not.toContain('가짜 고른 처방')
+    await loadIsFree()
+    expect(readRxPicks).toHaveBeenCalledTimes(3)
+  })
+
+  it('AC-4303.1 고른 처방 읽기가 실패하면 picks null로 세고 불러오기를 막지 않는다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue(PICKS)
+    const { port, fake } = await drawReady()
+    await cardReads()
+    vi.mocked(readRxPicks).mockRejectedValueOnce(new Error('가짜 실패'))
+    const request = pressLoad(port)
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
+    expect(loadMessage(fake.sent)).toMatchObject({ type: 'load', streamId: request.id, groups: defsOf(SAVED_GROUP), monthOnce: { picks: null } })
+    expect(JSON.stringify(fake.sent)).not.toContain('가짜 실패')
+    await loadIsFree()
+  })
+
+  it('AC-4303.1 고른 처방 읽기 답이 5초 안에 오지 않으면 4,999ms까지는 Worker load를 보내지 않고 5초에 picks null로 불러온다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue(PICKS)
+    const { port, fake } = await drawReady()
+    await cardReads()
+    vi.mocked(readRxPicks).mockImplementationOnce(() => new Promise(() => undefined))
+    // 이 동안만 시계가 가짜다(waitFor는 진짜 시계로 돈다)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const request = pressLoad(port)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_999)
+    })
+    expect(loadMessage(fake.sent)).toBeUndefined()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    vi.useRealTimers()
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
+    expect(loadMessage(fake.sent)).toMatchObject({ type: 'load', streamId: request.id, groups: defsOf(SAVED_GROUP), monthOnce: { picks: null } })
+    await loadIsFree()
   })
 })
 
@@ -2766,7 +2857,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(pageText()).toContain('2024년 1월 1일 – 12월 31일 · 월별')
   }
 
-  it('AC-3303.1 지금 보는 기간(처음 값)은 지금과 같다: 요청 하나 · keep 칸 없음 · 누른 closeToday · Worker 값 그대로 저장 · 끝난 상자 없음', async () => {
+  it('AC-3303.1·AC-4303.1 지금 보는 기간(처음 값)은 지금과 같다: 요청 하나 · keep 칸 없음 · 누른 closeToday · Worker 값 그대로 저장 · 끝난 상자 없음', async () => {
     const { port, fake } = await drawReady()
     closeToday()
     pressStart()
@@ -2775,7 +2866,9 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(request.args).toEqual({ from: R30.load.from, to: TODAY })
     await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(1))
     const loads = loadsSent(fake.sent)
-    expect(loads).toEqual([{ type: 'load', streamId: request.id, from: R30.load.from, to: TODAY, today: TODAY, closeToday: true, groups: defsOf(SAVED_GROUP) }])
+    expect(loads).toEqual([
+      { type: 'load', streamId: request.id, from: R30.load.from, to: TODAY, today: TODAY, closeToday: true, groups: defsOf(SAVED_GROUP), monthOnce: { picks: null } },
+    ])
     expect('keep' in loads[0]!).toBe(false)
     expect(vi.mocked(saveStats).mock.calls[0]![0]).toStrictEqual({ months: LOADED.months, days: LOADED.days, covered: LOADED.covered, source: 'bit' })
     await loadIsFree()
@@ -2823,7 +2916,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(rowsSent(port)).toHaveLength(ALL_READS.length)
   })
 
-  it('AC-3303.2 closeToday는 첫 조각만 누른 값, keep은 keepAt(첫) 조각만 칸이 없고 나머지는 false, 조각마다 partSave 값으로 한 번씩 저장하고 묶음은 누를 때 한 번 읽는다', async () => {
+  it('AC-3303.2·AC-4303.1 closeToday는 첫 조각만 누른 값, keep은 keepAt(첫) 조각만 칸이 없고 나머지는 false, 조각마다 partSave 값으로 한 번씩 저장하고 묶음은 누를 때 한 번 읽는다', async () => {
     const { port, fake } = await readyWith()
     await waitFor(() => expect(listStatsRxGroups).toHaveBeenCalledTimes(1))
     closeToday()
@@ -2836,7 +2929,16 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
 
     const loads = loadsSent(fake.sent)
     expect(loads).toEqual(
-      ALL_READS.map((read, k) => ({ type: 'load', streamId: ids[k], ...read, today: TODAY, closeToday: k === 0, groups: defsOf(SAVED_GROUP), ...(k === 0 ? {} : { keep: false }) })),
+      ALL_READS.map((read, k) => ({
+        type: 'load',
+        streamId: ids[k],
+        ...read,
+        today: TODAY,
+        closeToday: k === 0,
+        groups: defsOf(SAVED_GROUP),
+        ...(k === 0 ? {} : { keep: false }),
+        monthOnce: { picks: null },
+      })),
     )
     expect('keep' in loads[0]!).toBe(false)
     expect(vi.mocked(saveStats).mock.calls.map(([input]) => input)).toStrictEqual(
@@ -2850,6 +2952,21 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
     expect(listStatsRxGroups).toHaveBeenCalledTimes(2)
     // 오늘 진료 끝으로 눌렀으니 저장한 끝날은 오늘이다(AC-3303.5)
     expect(await screen.findByText('2020년 1월 1일 – 2026년 11월 13일을 저장했어요.')).toBeTruthy()
+  })
+
+  it('AC-4303.1 나눠 읽기는 누를 때 고른 처방을 한 번만 읽고 모든 조각의 load가 같은 monthOnce를 싣는다', async () => {
+    vi.mocked(readRxPicks).mockResolvedValue([{ code: 'a100', name: '가짜 고른 처방' }])
+    const { port, fake } = await readyWith()
+    await waitFor(() => expect(readRxPicks).toHaveBeenCalledTimes(2)) // 처방 골라 보기 칸 · 1회 신환 환자 카드
+    pickSpan(ALL)
+    pressStart()
+    await finishAll(port)
+    await waitFor(() => expect(saveStats).toHaveBeenCalledTimes(ALL_READS.length))
+    await loadIsFree()
+    const loads = loadsSent(fake.sent)
+    expect(loads).toHaveLength(ALL_READS.length)
+    for (const load of loads) expect(load.monthOnce).toEqual({ picks: { key: groupKey(['A100']), codes: ['A100'] } })
+    expect(readRxPicks).toHaveBeenCalledTimes(3)
   })
 
   it('AC-3303.3 최근 30일 + 전체 기간: 보고 문장은 첫 조각 답이고, 처방별 신환·재진과 세 칸은 첫 조각(keepAt) 뒤 한 번만 최근 30일로 묻는다', async () => {
@@ -3264,7 +3381,7 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
       expect(pageText()).toContain('2023년 1월 1일 – 12월 31일 · 월별')
     }
 
-    it('AC-8902.1·AC-8902.2·AC-8902.4 2023년(월별)을 누르면 stats.rows 둘은 조각의 read, 저장 둘은 partSave(after30 null), keep은 첫 조각만, 매출은 좁힌 whole 안의 빈 날만 읽고, 보고 문장 칸은 그대로이며 다 끝나도 끝난 상자가 없다', async () => {
+    it('AC-8902.1·AC-8902.2·AC-8902.4·AC-4303.1 2023년(월별)을 누르면 stats.rows 둘은 조각의 read, 저장 둘은 partSave(after30 null), keep은 첫 조각만, 매출은 좁힌 whole 안의 빈 날만 읽고, 보고 문장 칸은 그대로이며 다 끝나도 끝난 상자가 없다', async () => {
       revenueSavedTo = null // 저장된 매출이 없어 좁힌 whole의 모든 날이 빈 날이다
       const { port, fake } = await readyWith()
       await pickYear2023()
@@ -3283,7 +3400,16 @@ describe('REQ-3303 stats-load-range: 차례대로 읽고 저장·멈춤·이어�
       expect(rowsSent(port)).toHaveLength(2)
       const ids = [first.id, second.id]
       expect(loadsSent(fake.sent)).toEqual(
-        PAST_READS.map((read, k) => ({ type: 'load', streamId: ids[k], ...read, today: TODAY, closeToday: k === 0, groups: defsOf(SAVED_GROUP), ...(k === 0 ? {} : { keep: false }) })),
+        PAST_READS.map((read, k) => ({
+          type: 'load',
+          streamId: ids[k],
+          ...read,
+          today: TODAY,
+          closeToday: k === 0,
+          groups: defsOf(SAVED_GROUP),
+          ...(k === 0 ? {} : { keep: false }),
+          monthOnce: { picks: null },
+        })),
       )
       expect(vi.mocked(saveStats).mock.calls.map(([input]) => input)).toStrictEqual([
         { months: [], days: [unsure('2022-04-10')], covered: { from: '2022-04-01', to: '2023-12-31' }, source: 'bit' },
@@ -4931,7 +5057,7 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
   // [패널 id, 탭 이름, 카드 h2 차례](AC-9102.1)
   const PANELS: [string, string, string[]][] = [
     ['summary', '요약', ['평소와 다른 것', '환자 요약', '매출 요약', '이번 달 목표']],
-    ['patients', '환자', ['환자']],
+    ['patients', '환자', ['환자', '1회 신환 환자']], // 환자 카드 바로 아래 1회 신환 환자 카드(rx-month-once AC-4307.1)
     ['revenue', '매출', ['매출']],
     ['sunap', '예약·전환', ['예약·전환']],
     ['calendar', '예약', ['예약']],
@@ -4963,7 +5089,7 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
     delete (Element.prototype as Partial<Element>).scrollIntoView
   })
 
-  it('AC-9101.1·AC-9101.4·AC-9102.1·AC-9102.2·AC-9109.1·AC-9105.10 탭 줄(nav·tablist 「통계 나눠 보기」) 아홉이 차례로 있고 처음은 요약이며, 탭마다 패널(aria-controls ↔ aria-labelledby)에 카드가 나뉘어 있다', async () => {
+  it('AC-9101.1·AC-9101.4·AC-9102.1·AC-9102.2·AC-9109.1·AC-9105.10·AC-4307.1 탭 줄(nav·tablist 「통계 나눠 보기」) 아홉이 차례로 있고 처음은 요약이며, 탭마다 패널(aria-controls ↔ aria-labelledby)에 카드가 나뉘어 있다', async () => {
     draw()
     await sectionsShown()
     const nav = screen.getByRole('navigation', { name: TABS_NAME })
@@ -5019,7 +5145,7 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
     expect(window.location.hash).toBe('')
   })
 
-  it('AC-9101.8 저장된 숫자를 읽는 동안 탭 줄은 있고 바로 아래 고른 탭의 기다리는 카드만(tabpanel 아님) 있으며, 다른 탭을 고르면 그 탭의 기다리는 카드다', () => {
+  it('AC-9101.8·AC-4307.1 저장된 숫자를 읽는 동안 탭 줄은 있고 바로 아래 고른 탭의 기다리는 카드만(tabpanel 아님) 있으며, 다른 탭을 고르면 그 탭의 기다리는 카드다', () => {
     vi.mocked(readDays).mockImplementation(() => new Promise(() => undefined))
     draw()
     expect(selectedTab()).toBe('요약')
@@ -5027,23 +5153,24 @@ describe('stats-tabs TASK-12: 탭 · 기간 카드 · 상태 한 줄 · 원장�
     expect(waitingTexts()).toHaveLength(4)
     expect(screen.queryAllByRole('tabpanel')).toEqual([])
     expect(statusItem('저장된 숫자')).toBeNull()
-    const waits: [string, string, string | null][] = [
-      ['환자', '환자', null],
-      ['매출', '매출', null],
-      ['예약·전환', '예약·전환', null],
-      ['예약', '예약', null],
-      ['처방', '처방', '만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건'],
-      ['진료 운영', '진료 운영', '언제 붐비는지'],
-      ['원장님별', '원장님별', DOCTORS_DESC],
-      ['보고', '원장님 보고 문장', '비트 PC에서 불러온 숫자로 만든 보고 글 · 환자 이름은 쓰지 않아요'],
+    // [탭 이름, 기다리는 카드 제목들(다 그린 탭의 카드 차례), 첫 카드 옆 글]. 환자 탭은 환자 카드 바로 아래 1회 신환 환자 카드가 있다(rx-month-once AC-4307.1)
+    const waits: [string, string[], string | null][] = [
+      ['환자', ['환자', '1회 신환 환자'], null],
+      ['매출', ['매출'], null],
+      ['예약·전환', ['예약·전환'], null],
+      ['예약', ['예약'], null],
+      ['처방', ['처방'], '만들어 둔 묶음마다 건수와 총환자 대비 · 같은 날 같은 환자는 1건'],
+      ['진료 운영', ['진료 운영'], '언제 붐비는지'],
+      ['원장님별', ['원장님별'], DOCTORS_DESC],
+      ['보고', ['원장님 보고 문장'], '비트 PC에서 불러온 숫자로 만든 보고 글 · 환자 이름은 쓰지 않아요'],
     ]
-    for (const [name, title, desc] of waits) {
+    for (const [name, titles, desc] of waits) {
       fireEvent.click(topTab(name))
-      expect(shownH2s(), name).toEqual([title])
-      expect(waitingTexts(), name).toHaveLength(1)
-      if (desc !== null) expect(waitingCard(title).textContent, name).toContain(desc)
+      expect(shownH2s(), name).toEqual(titles)
+      expect(waitingTexts(), name).toHaveLength(titles.length)
+      if (desc !== null) expect(waitingCard(titles[0]!).textContent, name).toContain(desc)
       // 탭 줄 바로 아래다
-      expect(screen.getByRole('navigation', { name: TABS_NAME }).nextElementSibling?.contains(waitingCard(title)), name).toBe(true)
+      for (const title of titles) expect(screen.getByRole('navigation', { name: TABS_NAME }).nextElementSibling?.contains(waitingCard(title)), name).toBe(true)
     }
     expect(screen.queryAllByRole('tabpanel')).toEqual([])
   })

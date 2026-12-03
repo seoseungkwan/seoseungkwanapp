@@ -12,15 +12,18 @@ import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
+import { readRxPicks } from '@/lib/storage/rxPicks'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekCardInput } from '@/types/injWeek'
+import type { PickSet } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PeriodCard } from './PeriodCard'
+import { pickSetOf } from './pickSet'
 import { collectInjPages, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
 import { BitLoadContext, type BitLoad } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
@@ -36,7 +39,7 @@ import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
 import { useStatsGoals } from './useStatsGoals'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
-import { useStatsRxGroups } from './useStatsRxGroups'
+import { FOR_LOAD_LIMIT_MS, useStatsRxGroups } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
 import { useInjGroupPick } from './useInjGroupPick'
 import { useSavedInjWeek } from './useSavedInjWeek'
@@ -53,6 +56,7 @@ import { useViewSums } from './viewSums'
 // 처방별 신환·재진과 보고 문장은 이 화면에서 비트로 불러온 뒤에만 있다(서버에 저장하지 않는다).
 // 기간은 빠른 단추 넷 또는 기간 골라 보기(stats-period REQ-1703)다. 고른 것은 상태에만 두고(처음은 최근 30일) range = rangeOf(today, choice, todayDone)
 // 처방별 추세 묶음 훅은 여기서 한 번 부른다: 불러오기(묶음으로 셈)와 칸(보기·고치기)이 같은 묶음을 쓴다(treatment-trend design.md '잇기')
+// 1회 신환 환자(rx-month-once AC-4303.1): 비트 불러오기는 누를 때 고른 처방을 한 번 읽어(picksForLoad) 모든 조각의 Worker 요청에 싣는다. 환자 탭 카드의 읽기와 따로다
 // 예약·전환(sunap-ilji REQ-4906): 마감한 날·수납일지 Block·물리치료 묶음은 useStatsSunap이 읽고, 묶음 정의는 세 칸 묻기에 실어 Block 전환 수를 함께 받는다
 // 예약(clinic-calendar AC-5907.3): 예약 탭 예약은 useStatsCalendar가 오늘 기준 최근 12달을 읽는다(통계 기간·불러오기와 상관없음)
 // 알림·휴일·목표(stats-insights design.md '자료 흐름'): useWideDays가 오늘 앞 12달 저장된 하루 숫자를 기간 고르기와 따로 읽고(저장에 성공하거나 [다시 읽기]를 누르면
@@ -67,6 +71,24 @@ const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
 
 const NO_DAYS: readonly DayPayload[] = []
+
+// 불러오기에 실을 고른 처방 묶음(rx-month-once AC-4303.1, design.md §4). 처방 탭 › 처방 골라 보기에서 고른 것을 서버에서 한 번 읽는다.
+// 거절하지 않고 묶음 다시 읽기(forLoad)와 같은 한도(5초) 안에 늘 풀린다: 고른 처방이 없거나 읽기 실패·한도 넘김이면 null(합쳐 본 숫자 없이 센다)
+function picksForLoad(): Promise<PickSet | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), FOR_LOAD_LIMIT_MS)
+    void (async () => {
+      let set: PickSet | null = null
+      try {
+        set = pickSetOf(await readRxPicks())
+      } catch {
+        // 읽기 실패는 null이다. 내용은 옮기지 않는다
+      }
+      clearTimeout(timer)
+      resolve(set)
+    })()
+  })
+}
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
@@ -356,6 +378,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 모든 조각을 저장했을 때만 참이다(그때만 매출을 읽는다, stats-revenue AC-4108.4)
   async function readParts(plan: LoadPlan, start: number, closeToday: boolean, savedTo: string): Promise<boolean> {
     const groupDefs = groups.forLoad()
+    // 고른 처방 묶음도 누를 때 한 번 읽어 모든 조각이 같은 값을 쓴다(rx-month-once AC-4303.1). 비트 요청은 그것을 기다리지 않는다
+    const picks = picksForLoad()
     // 수납일지 Block·물리치료 묶음 정의(누를 때 값, 없으면 null)도 실어 Worker가 날 저장 줄마다 그날 Block 전환을 센다(admin-view REQ-8018). 화면 글은 그대로다
     const sunapAtLoad = sunapDefs
     const stop = (done: number, reason: string) => {
@@ -375,7 +399,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         }
         try {
           // keep은 keepAt 조각만 참이라 메시지에 칸이 없다: 그 조각의 진료 줄이 Worker 메모리에 남아 처방별·세 칸이 그것으로 답한다
-          view = await load({ range: part.read, today, closeToday: i === 0 && closeToday, keep: i === plan.keepAt, groups: groupDefs, sunap: sunapAtLoad })
+          view = await load({ range: part.read, today, closeToday: i === 0 && closeToday, keep: i === plan.keepAt, groups: groupDefs, sunap: sunapAtLoad, picks })
         } catch (error) {
           if (i === 0) throw error
           return stop(i, `(오류 번호 ${errorCodeOf(error)})`)

@@ -6,6 +6,7 @@ import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
+import type { PickSet } from '@/types/monthOnce'
 import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
 import { createStatsWorker, requestInjWeek, requestLoad, requestSections, requestSplit } from '@/workers/statsClient'
 
@@ -57,6 +58,7 @@ export function useStatsWorker() {
       groups,
       keep,
       sunap,
+      picks,
     }: {
       range: DateRange
       today: string
@@ -64,15 +66,21 @@ export function useStatsWorker() {
       groups?: Promise<readonly RxGroupDef[]> // 처방별 추세 묶음 다시 읽기(treatment-trend AC-1205.7). 없으면 []
       keep?: boolean // false = 이 조각으로 Worker 메모리를 바꾸지 않는다(stats-load-range AC-3304.2). 도우미 요청에는 가지 않는다
       sunap?: StatsSunapGroups | null // 수납일지 Block·물리치료 묶음 정의: Worker가 날 저장 줄마다 그날 Block 전환을 센다(admin-view REQ-8018). 도우미 요청에는 가지 않는다
+      // 고른 처방 묶음(rx-month-once AC-4303.2): 주면 Worker가 날 저장 줄마다 그 달 1회 신환 환자를 센다(monthOnce: { picks }). 안 주면 monthOnce가 없다.
+      // 묶음처럼 비트 요청과 함께 읽고 비트 요청은 그것을 기다리지 않는다. 도우미 요청에는 가지 않는다
+      picks?: Promise<PickSet | null>
     }) => {
       const { from, to } = range
       // 묶음은 비트 요청과 함께 읽고, 비트 요청(stats.rows)은 그것을 기다리지 않는다. 거절이면 묶음 없이 센다.
       // 거절을 지금 받아 두어 비트 요청이 먼저 실패해도 처리되지 않은 거절이 남지 않는다
       const defs = (groups ?? Promise.resolve([])).catch((): readonly RxGroupDef[] => [])
+      // 고른 처방도 같다: 거절을 지금 받아 두고 거절이면 null(고른 처방 없이 센다). 통계 화면이 주는 약속은 거절하지 않는다
+      const pickSet = picks?.catch((): PickSet | null => null)
       // 시계는 이 요청이 끝날 때 멈춘다. 화면을 떠나면 useBridge가 연결을 닫아 요청이 끝나므로 시계가 남지 않는다
       const clock = setTimeout(close, STREAM_LIMIT_MS)
       const { id } = await stream('stats.rows', { from, to }).finally(() => clearTimeout(clock))
-      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap })
+      const monthOnce = pickSet === undefined ? undefined : { picks: await pickSet }
+      return requestLoad(worker.current(), { streamId: id, from, to, today, closeToday, groups: await defs, keep, sunap, monthOnce })
     },
     [close, stream, worker],
   )

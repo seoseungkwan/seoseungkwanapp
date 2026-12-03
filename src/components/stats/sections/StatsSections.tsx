@@ -451,7 +451,8 @@ function waitingCards(tab: StatsTabId, range: StatsRange, lastDay: string): Wait
     case 'summary':
       return [{ title: ALERTS }, { title: SUMMARY, desc: summaryDesc(range) }, { title: REVENUE_SUMMARY, desc: REVENUE_SUMMARY_DESC }, { title: GOAL }]
     case 'patients':
-      return [{ title: PATIENTS, desc: cardRangeText(range, lastDay) }]
+      // 환자 카드 바로 아래 1회 신환 환자 카드(rx-month-once AC-4307.1). 그 카드는 옆 글이 없다(설명은 고른 것에 따라 본문 첫 줄)
+      return [{ title: PATIENTS, desc: cardRangeText(range, lastDay) }, { title: MONTH_ONCE }]
     case 'revenue':
       return [{ title: REVENUE }]
     case 'sunap':
