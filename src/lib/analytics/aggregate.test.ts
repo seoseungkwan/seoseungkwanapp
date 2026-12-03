@@ -2202,3 +2202,241 @@ describe('AC-4409.1 처방 줄 once — 그날 신환 중 불러온 자료 끝�
     }
   })
 })
+
+// ── rx-month-once: 그 달 1회 신환(처방 줄 monthOnce · 고른 처방 합쳐서 pickOnce) ──
+// 숫자·코드는 모두 지어낸 값이다. 2026-11은 30일까지다
+
+const NOV3 = '2026-11-03'
+const NOV10 = '2026-11-10'
+const NOV20 = '2026-11-20'
+const NOV30 = '2026-11-30'
+const DEC1 = '2026-12-01'
+const COUNT_RX = { picks: [] as string[] } // 넷째 인자: 고른 처방 없이 처방 줄만 센다
+
+const monthOnceOf = (agg: Aggregates, key: string, code = 'D1001') => rxOf(bucketOf(agg, 'day', key), code).monthOnce
+const pickOnceOf = (agg: Aggregates, key: string) => bucketOf(agg, 'day', key).pickOnce
+const countRx = (rows: ConsumptionRow[]) => aggregate(rows, [], undefined, COUNT_RX)
+const countPicks = (rows: ConsumptionRow[], picks: string[], patientDays?: PatientDay[]) => aggregate(rows, [], patientDays, { picks })
+
+// 넷째 인자로 더해진 칸(처방 줄 monthOnce · 일 칸 pickOnce)을 지운 새 결과
+function withoutMonthOnce(agg: Aggregates): Aggregates {
+  const stripLine = (line: RxStats): RxStats => {
+    const copy = { ...line }
+    delete copy.monthOnce
+    return copy
+  }
+  const strip = (bucket: BucketStats): BucketStats => {
+    const copy = { ...bucket, rx: bucket.rx.map(stripLine) }
+    delete copy.pickOnce
+    return copy
+  }
+  return { day: agg.day.map(strip), week: agg.week.map(strip), month: agg.month.map(strip) }
+}
+
+const hasMonthOnceKeys = (agg: Aggregates) =>
+  GRAINS.some((grain) => agg[grain].some((bucket) => 'pickOnce' in bucket || bucket.rx.some((line) => 'monthOnce' in line)))
+
+// 느리지만 뻔한 기준: 환자마다 외래 줄을 모아 두고, 날·처방마다 (그날, 그 달 말일]의 줄을 다시 훑는다
+function monthOnceReference(rows: readonly ConsumptionRow[], picks: readonly string[]) {
+  const outpatient = rows.filter((r) => r.outpatient !== false)
+  const markOf = new Map<string, number>() // 환자|날 → 0 알 수 없음 · 1 재진 · 2 신환(그날 줄 중 큰 값)
+  const byPatient = new Map<number, ConsumptionRow[]>()
+  for (const r of outpatient) {
+    const id = `${r.patient}|${r.date}`
+    markOf.set(id, Math.max(markOf.get(id) ?? 0, r.firstVisit === true ? 2 : r.firstVisit === false ? 1 : 0))
+    byPatient.set(r.patient, [...(byPatient.get(r.patient) ?? []), r])
+  }
+  const isNew = (patient: number, date: string) => markOf.get(`${patient}|${date}`) === 2
+  const comesBack = (patient: number, date: string, match: (r: ConsumptionRow) => boolean) => {
+    const end = monthRange(monthOf(date)).to
+    return (byPatient.get(patient) ?? []).some((r) => r.date > date && r.date <= end && match(r))
+  }
+  const picked = new Set(picks.map((code) => code.toUpperCase()))
+  const isPicked = (r: ConsumptionRow) => picked.has(r.rxCode.toUpperCase())
+
+  const rx = new Map<string, number>() // 날|코드 → monthOnce
+  const pick = new Map<string, { newPatients: number; once: number }>() // 날 →
+  for (const date of new Set(outpatient.map((r) => r.date))) {
+    const that = outpatient.filter((r) => r.date === date)
+    for (const code of new Set(that.map((r) => r.rxCode))) {
+      const fresh = new Set(that.filter((r) => r.rxCode === code && isNew(r.patient, date)).map((r) => r.patient))
+      rx.set(`${date}|${code}`, [...fresh].filter((p) => !comesBack(p, date, (r) => r.rxCode === code)).length)
+    }
+    const fresh = new Set(that.filter((r) => isPicked(r) && isNew(r.patient, date)).map((r) => r.patient))
+    pick.set(date, { newPatients: fresh.size, once: [...fresh].filter((p) => !comesBack(p, date, isPicked)).length })
+  }
+  return { rx, pick }
+}
+
+describe('AC-4301.1 처방 줄 monthOnce — 그날 그 처방 신환 중 (그날, 그 달 말일]에 그 처방을 또 받지 않은 환자', () => {
+  it('AC-4301.1: 11-03 신환이 그 달 안에 그 처방을 다시 안 받음 → 1', () => {
+    expect(monthOnceOf(countRx([newAt(NOV3)]), NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 말일 경계 — 11-20·11-30에 또 받으면 세지 않고, 12-01에 받으면 센다(다음 달은 보지 않음)', () => {
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: NOV20 })]), NOV3)).toBe(0)
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: NOV30 })]), NOV3)).toBe(0)
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: DEC1 })]), NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 말일에 받은 신환은 다음 날(다음 달 1일)에 또 받아도 센다', () => {
+    expect(monthOnceOf(countRx([newAt(NOV30), row({ date: DEC1 })]), NOV30)).toBe(1)
+  })
+
+  it('AC-4301.1: 다른 처방만 다시 받음 → 센다(11-10에 다른 처방만)', () => {
+    const agg = countRx([newAt(NOV3), row({ date: NOV10, rxCode: 'MM042' }), row({ date: NOV20, rxCode: 'AA254' })])
+    expect(monthOnceOf(agg, NOV3)).toBe(1)
+    expect(monthOnceOf(agg, NOV10, 'MM042')).toBe(0) // 재진 날이라 신환이 아니다
+  })
+
+  it('AC-4301.1: 같은 날 같은 처방 두 줄은 하루다 → 1', () => {
+    expect(monthOnceOf(countRx([newAt(NOV3), newAt(NOV3)]), NOV3)).toBe(1)
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: NOV3 })]), NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 처방 코드는 글자 그대로 같아야 같은 처방이다(once와 같은 규칙)', () => {
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: NOV20, rxCode: 'd1001' })]), NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 재진·알 수 없음 줄은 셈에 없다 — 신환만 세고 monthOnce ≤ newPatients', () => {
+    const agg = countRx([
+      newAt(NOV3, 1),
+      newAt(NOV3, 2),
+      row({ patient: 2, date: NOV20 }),
+      row({ patient: 3, date: NOV3, firstVisit: false }),
+      row({ patient: 4, date: NOV3, firstVisit: null }),
+    ])
+    const line = rxOf(bucketOf(agg, 'day', NOV3), 'D1001')
+    expect([line.patients, line.newPatients, line.monthOnce]).toEqual([4, 2, 1])
+    expect(monthOnceOf(agg, NOV20)).toBe(0)
+  })
+
+  it('AC-4301.1: 신환 표시가 두 날이면 두 날 다 본다 — 뒤의 날만 그 달 안에 다시 안 받음', () => {
+    const agg = countRx([newAt(NOV3), newAt(NOV20)])
+    expect([monthOnceOf(agg, NOV3), monthOnceOf(agg, NOV20)]).toEqual([0, 1])
+  })
+
+  it('AC-4301.1: 입원 줄은 다시 받은 것으로 보지 않는다', () => {
+    expect(monthOnceOf(countRx([newAt(NOV3), row({ date: NOV20, outpatient: false })]), NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 도우미 길도 같다 — 처방 없는 접수로 다시 온 것은 상관없다', () => {
+    const agg = aggregate([newAt(NOV3)], [], [receipt({ date: NOV3, firstVisit: true }), receipt({ date: NOV20 })], COUNT_RX)
+    expect(monthOnceOf(agg, NOV3)).toBe(1)
+  })
+
+  it('AC-4301.1: 일 칸 처방 줄에는 모두 monthOnce가 있고(0 포함) 주·달 칸 처방 줄에는 없다', () => {
+    const agg = countRx([newAt(NOV3), row({ date: NOV10, rxCode: 'MM042' }), row({ date: NOV20 })])
+    for (const bucket of agg.day) for (const line of bucket.rx) expect(line.monthOnce).toBeTypeOf('number')
+    for (const grain of ['week', 'month'] as const) {
+      for (const bucket of agg[grain]) for (const line of bucket.rx) expect('monthOnce' in line).toBe(false)
+    }
+  })
+
+  it('AC-4301.1: 넷째 인자가 없으면 어느 칸에도 monthOnce·pickOnce 열쇠가 없고, 있으면 그 두 칸만 더해진다(가짜 파일, 묶음·접수 줄 포함)', SLOW, () => {
+    const rows = fakeRows()
+    const groups: RxGroupDef[] = [{ id: 'g-a', codes: ['D1001', 'MM042'] }]
+    const receipts = receiptsOf(rows)
+    for (const [plain, counted] of [
+      [aggregate(rows), aggregate(rows, [], undefined, { picks: ['D1001'] })],
+      [aggregate(rows, groups, receipts), aggregate(rows, groups, receipts, COUNT_RX)],
+    ]) {
+      expect(hasMonthOnceKeys(plain)).toBe(false)
+      expect(hasMonthOnceKeys(counted)).toBe(true)
+      expect(withoutMonthOnce(counted)).toStrictEqual(plain)
+    }
+  })
+
+  it('AC-4301.1: 가짜 파일 — 일 칸 처방 줄마다 느리지만 뻔한 기준과 같고, 1회 신환과 다시 받은 신환이 모두 있다', SLOW, () => {
+    const rows = fakeRows()
+    const { rx } = monthOnceReference(rows, [])
+    const agg = countRx(rows)
+    const lines = agg.day.flatMap((bucket) => bucket.rx.map((line) => ({ key: bucket.key, line })))
+    for (const { key, line } of lines) expect([key, line.code, line.monthOnce]).toEqual([key, line.code, rx.get(`${key}|${line.code}`) ?? 0])
+    expect(lines.some(({ line }) => (line.monthOnce ?? 0) > 0)).toBe(true)
+    expect(lines.some(({ line }) => line.newPatients > (line.monthOnce ?? 0))).toBe(true)
+  })
+})
+
+describe('AC-4301.2 고른 처방 합쳐서 pickOnce — 일 칸마다 { newPatients, once }', () => {
+  const PICKS = ['D1001', 'MM042']
+
+  it('AC-4301.2: 두 고른 처방을 같은 날 받은 신환은 1명이다', () => {
+    const agg = countPicks([newAt(NOV3), row({ date: NOV3, rxCode: 'MM042', firstVisit: true })], PICKS)
+    expect(pickOnceOf(agg, NOV3)).toEqual({ newPatients: 1, once: 1 })
+  })
+
+  it('AC-4301.2: 그 달 안에 다른 고른 처방을 받으면 1회가 아니고, 고르지 않은 처방만 받으면 1회다', () => {
+    expect(pickOnceOf(countPicks([newAt(NOV3), row({ date: NOV20, rxCode: 'MM042' })], PICKS), NOV3)).toEqual({ newPatients: 1, once: 0 })
+    expect(pickOnceOf(countPicks([newAt(NOV3), row({ date: NOV20, rxCode: 'AA254' })], PICKS), NOV3)).toEqual({ newPatients: 1, once: 1 })
+  })
+
+  it('AC-4301.2: 말일 경계 — 11-30에 고른 처방을 받으면 아니고, 12-01이면 1회다', () => {
+    expect(pickOnceOf(countPicks([newAt(NOV3), row({ date: NOV30, rxCode: 'MM042' })], PICKS), NOV3)).toEqual({ newPatients: 1, once: 0 })
+    expect(pickOnceOf(countPicks([newAt(NOV3), row({ date: DEC1, rxCode: 'MM042' })], PICKS), NOV3)).toEqual({ newPatients: 1, once: 1 })
+  })
+
+  it('AC-4301.2: 코드는 대문자로 맞춘다 — 고른 코드와 줄 코드의 대소문자가 달라도 같은 처방이다', () => {
+    expect(pickOnceOf(countPicks([newAt(NOV3)], ['d1001']), NOV3)).toEqual({ newPatients: 1, once: 1 })
+    expect(pickOnceOf(countPicks([newAt(NOV3), row({ date: NOV20, rxCode: 'd1001' })], ['D1001']), NOV3)).toEqual({ newPatients: 1, once: 0 })
+  })
+
+  it('AC-4301.2: 신환만 센다 — 고른 처방을 받은 재진·알 수 없음 환자는 들지 않는다', () => {
+    const agg = countPicks(
+      [newAt(NOV3, 1), newAt(NOV3, 2), row({ patient: 2, date: NOV10, rxCode: 'MM042' }), row({ patient: 3, date: NOV3 }), row({ patient: 4, date: NOV3, firstVisit: null })],
+      PICKS,
+    )
+    expect(pickOnceOf(agg, NOV3)).toEqual({ newPatients: 2, once: 1 })
+    expect(pickOnceOf(agg, NOV10)).toEqual({ newPatients: 0, once: 0 })
+  })
+
+  it('AC-4301.2: 그날 고른 처방 신환이 없으면 { newPatients: 0, once: 0 } — 접수 줄만 있는 날까지 모든 일 칸에 있다', () => {
+    const agg = countPicks([row({ date: NOV3, rxCode: 'AA254', firstVisit: true })], PICKS, [
+      receipt({ date: NOV3, firstVisit: true }),
+      receipt({ patient: 2, date: NOV10, firstVisit: true }),
+    ])
+    expect(agg.day.map((bucket) => [bucket.key, bucket.pickOnce])).toEqual([
+      [NOV3, { newPatients: 0, once: 0 }],
+      [NOV10, { newPatients: 0, once: 0 }],
+    ])
+  })
+
+  it('AC-4301.2: 빈 picks면 pickOnce 열쇠가 없다(처방 줄 monthOnce는 있다)', () => {
+    const agg = countPicks([newAt(NOV3)], [])
+    for (const bucket of agg.day) expect('pickOnce' in bucket).toBe(false)
+    expect(monthOnceOf(agg, NOV3)).toBe(1)
+  })
+
+  it('AC-4301.2: 주·달 칸에는 pickOnce가 없다', () => {
+    const agg = countPicks([newAt(NOV3), row({ date: NOV20, rxCode: 'MM042' })], PICKS)
+    for (const grain of ['week', 'month'] as const) for (const bucket of agg[grain]) expect('pickOnce' in bucket).toBe(false)
+  })
+
+  it('AC-4301.2: 가짜 파일 — 일 칸마다 느리지만 뻔한 기준과 같다(고른 코드 하나는 소문자로)', SLOW, () => {
+    const rows = fakeRows()
+    const codes = [...new Set(rows.map((r) => r.rxCode))].sort()
+    const picks = [codes[0], codes[1].toLowerCase(), codes[2]]
+    const { pick } = monthOnceReference(rows, picks)
+    const agg = countPicks(rows, picks)
+    for (const bucket of agg.day) expect([bucket.key, bucket.pickOnce]).toEqual([bucket.key, pick.get(bucket.key) ?? { newPatients: 0, once: 0 }])
+    expect(agg.day.some((bucket) => (bucket.pickOnce?.once ?? 0) > 0)).toBe(true)
+    expect(agg.day.some((bucket) => (bucket.pickOnce?.newPatients ?? 0) > (bucket.pickOnce?.once ?? 0))).toBe(true)
+  })
+})
+
+describe('AC-4301.5 넷째 인자로 더해지는 칸은 정수뿐이다', () => {
+  it('AC-4301.5: 일 칸 처방 줄 monthOnce와 일 칸 pickOnce { newPatients, once }만 더해지고 모두 0 이상 정수다(환자 번호·날짜 목록 없음)', SLOW, () => {
+    const rows = fakeRows()
+    const agg = countPicks(rows, ['D1001', 'MM042'])
+    for (const bucket of agg.day) {
+      expect(Object.keys(bucket.pickOnce ?? {}).sort()).toEqual(['newPatients', 'once'])
+      for (const n of [bucket.pickOnce?.newPatients, bucket.pickOnce?.once, ...bucket.rx.map((line) => line.monthOnce)]) {
+        expect(Number.isInteger(n)).toBe(true)
+        expect(n).toBeGreaterThanOrEqual(0)
+      }
+      expect(bucket.pickOnce?.once ?? 0).toBeLessThanOrEqual(bucket.pickOnce?.newPatients ?? 0)
+      for (const line of bucket.rx) expect(line.monthOnce ?? 0).toBeLessThanOrEqual(line.newPatients)
+    }
+    expect(withoutMonthOnce(agg)).toStrictEqual(aggregate(rows))
+  })
+})

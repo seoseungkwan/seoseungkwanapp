@@ -32,6 +32,9 @@ export type RxStats = {
   regions: { name: string; patients: number }[] // 이 칸에서 이 처방을 받은 환자의 동네별 수. 이름 순, null 주소는 NO_ADDRESS('주소 없음')
   // 일 칸에만 있다: 그 칸 신환 중 불러온 자료 끝날까지 이 처방을 받은 서로 다른 날이 그날 하루뿐인 환자 수(spec first90 AC-4409.1). once ≤ newPatients
   once?: number
+  // 일 칸에만, aggregate 넷째 인자가 있을 때만 있다: 그날 이 처방 신환 중 (그날, 그 달 말일]에 같은 처방 코드를 또 받지 않은 환자 수
+  // (spec rx-month-once AC-4301.1). monthOnce ≤ newPatients
+  monthOnce?: number
 }
 
 // 그룹 코드 중 하나라도 받은 환자. followup은 그룹 코드 중 하나라도 받은 서로 다른 날 수
@@ -58,6 +61,9 @@ export type BucketStats = {
   groups: GroupStats[] // id 순, 그 칸에 환자가 있는 그룹만
   revisit: RevisitCounts
   again?: RxAgain[] // 일 칸에만 있다: 그날 시작이 있는 처방만, 처방코드 순(없으면 빈 목록). 주·달 칸에는 열쇠가 없다
+  // 일 칸에만, aggregate 넷째 인자의 picks가 하나 이상일 때만 있다(spec rx-month-once AC-4301.2): newPatients = 그날 고른 처방 중 하나라도 받은
+  // 신환(한 사람 한 번), once = 그중 (그날, 그 달 말일]에 고른 처방을 하나도 또 받지 않은 환자 수. 없으면 0·0
+  pickOnce?: { newPatients: number; once: number }
 }
 
 // 각각 key 오름차순, 줄이 있는 칸만(도우미 길은 접수 줄만 있는 날의 칸도)
