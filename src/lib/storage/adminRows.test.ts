@@ -7,6 +7,7 @@ import { ADMIN_ROW_KINDS, AdminRowsError, readAdminRows, type AdminRowKind } fro
 // 칸·한도·권한은 supabase/adminView.rls.test.ts가 증명한다.
 // 의사랑 두 종류(uis_periods·clinic_emr)는 rpc('admin_uis_rows', …)로 부른다(spec uisarang-upload REQ-8813 AC-8813.6·AC-8813.7, design.md §10-4).
 // 그 함수가 DB에 없으면(SQL을 아직 붙이지 않음 · PGRST202 · 42883) AdminRowsError에 missing이 붙는다 — 칸·한도·권한은 supabase/uisarangUpload.rls.test.ts
+// 예약 다시 예약·빈자리(calendar_slots)는 rpc('admin_calendar_rows', …)로 부른다(spec stats-snapshot REQ-4206 AC-4206.4) — 칸·한도·권한은 supabase/adminCalendarSlots.rls.test.ts
 const { rpc, range, from, supabaseBrowser } = vi.hoisted(() => {
   const range = vi.fn()
   const rpc = vi.fn(() => ({ range }))
@@ -58,9 +59,9 @@ beforeEach(() => {
 })
 
 describe('readAdminRows(): rpc admin_rows를 1,000줄씩 range로 다 읽기', () => {
-  it('AC-8005.2·AC-8813.6: 종류는 design.md 표의 열여덟 + 의사랑 둘(uis_periods·clinic_emr) = 스물이다', () => {
-    expect([...ADMIN_ROW_KINDS].sort()).toEqual([...KINDS, ...UIS_KINDS].sort())
-    expect(ADMIN_ROW_KINDS).toHaveLength(20)
+  it('AC-8005.2·AC-8813.6·AC-4206.4: 종류는 design.md 표의 열여덟 + 의사랑 둘(uis_periods·clinic_emr) + 예약 다시 예약·빈자리(calendar_slots) = 스물하나다', () => {
+    expect([...ADMIN_ROW_KINDS].sort()).toEqual([...KINDS, ...UIS_KINDS, 'calendar_slots'].sort())
+    expect(ADMIN_ROW_KINDS).toHaveLength(21)
   })
 
   it.each(KINDS)("AC-8005.2: 종류 '%s'는 rpc('admin_rows', { p_kind, p_hospital_ids, p_from, p_to })로 그대로 보낸다", async (kind) => {
@@ -313,5 +314,61 @@ describe('readAdminRows(): 함수가 DB에 없음 → AdminRowsError missing (AC
 
   it('AC-8813.7: 그냥 만든 AdminRowsError는 missing 거짓', () => {
     expect(new AdminRowsError('x').missing).toBe(false)
+  })
+})
+
+describe("readAdminRows(): 예약 다시 예약·빈자리 calendar_slots는 rpc('admin_calendar_rows', …) (AC-4206.4)", () => {
+  it("AC-4206.4: 종류 'calendar_slots'는 rpc('admin_calendar_rows', { p_kind, p_hospital_ids, p_from, p_to })로 보내고 admin_rows·admin_uis_rows를 부르지 않는다", async () => {
+    const row = { day: '2026-10-02', staff_id: 's1', staff_name: '가짜○○', kind_id: 'dosu', kind_name: '도수', status: 'came', auto: null, start_min: 600, len_min: 30, charted: true, rebook: false }
+    range.mockResolvedValueOnce(page([{ hospital_id: H1, row }]))
+    await expect(readAdminRows('calendar_slots', [H1], '2025-12-01', '2026-11-13')).resolves.toEqual([{ hospitalId: H1, row }])
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('admin_calendar_rows', {
+      p_kind: 'calendar_slots',
+      p_hospital_ids: [H1],
+      p_from: '2025-12-01',
+      p_to: '2026-11-13',
+    })
+    expect(range).toHaveBeenCalledExactlyOnceWith(0, 999)
+    expect(from).not.toHaveBeenCalled()
+  })
+
+  it('AC-4206.4: 쪽 읽기는 같다 — 1,000줄이면 다음 쪽(1000~1999)을 같은 함수·인자로 한 번 더 읽는다', async () => {
+    range.mockResolvedValueOnce(page(dbRows(0, 1000))).mockResolvedValueOnce(page(dbRows(1000, 3)))
+    const got = await readAdminRows('calendar_slots', IDS, '2025-12-01', '2026-11-13')
+    expect(got).toHaveLength(1003)
+    expect(range.mock.calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ])
+    for (const call of rpc.mock.calls as unknown[][]) expect(call[0]).toBe('admin_calendar_rows')
+  })
+
+  it("AC-4206.4: 지금 예약 종류(calendar_counts·calendar_allday·calendar_settings)는 그대로 admin_rows다", async () => {
+    for (const kind of ['calendar_counts', 'calendar_allday', 'calendar_settings'] as const) await readAdminRows(kind, [H1], '2026-10-01', '2026-10-31')
+    expect(rpc.mock.calls.map((call) => (call as unknown[])[0])).toEqual(['admin_rows', 'admin_rows', 'admin_rows'])
+  })
+
+  it.each([
+    ['PostgREST PGRST202', { code: 'PGRST202', message: `Could not find the function public.admin_calendar_rows ${RAW}` }],
+    ['Postgres 42883', { code: '42883', message: `function public.admin_calendar_rows does not exist ${RAW}` }],
+  ] as const)('AC-4206.4: 함수가 DB에 없으면(%s) missing 참인 AdminRowsError(글은 cause에만), 다시 부르지 않는다', async (_name, error) => {
+    range.mockResolvedValueOnce({ data: null, error, status: 404 })
+    const thrown = await readAdminRows('calendar_slots', [H1], '2025-12-01', '2026-11-13').catch((e: unknown) => e)
+    expect(thrown).toBeInstanceOf(AdminRowsError)
+    expect((thrown as AdminRowsError).missing).toBe(true)
+    expect((thrown as Error).message).not.toContain('secret detail')
+    expect((thrown as Error).cause).toBe(error)
+    expect(rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-4206.4: 그 밖 실패(권한·인자·줄 모양)는 missing 거짓인 AdminRowsError다', async () => {
+    range.mockResolvedValueOnce({ data: null, error: { code: '42501', message: RAW }, status: 403 })
+    const denied = await readAdminRows('calendar_slots', [H1], '2025-12-01', '2026-11-13').catch((e: unknown) => e)
+    expect(denied).toBeInstanceOf(AdminRowsError)
+    expect((denied as AdminRowsError).missing).toBe(false)
+    range.mockResolvedValueOnce(page([{ hospital_id: H1, row: null }]))
+    const odd = await readAdminRows('calendar_slots', [H1], '2025-12-01', '2026-11-13').catch((e: unknown) => e)
+    expect(odd).toBeInstanceOf(AdminRowsError)
+    expect((odd as AdminRowsError).missing).toBe(false)
   })
 })

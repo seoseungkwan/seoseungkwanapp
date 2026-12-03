@@ -9,8 +9,10 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 // 의사랑 두 종류(uis_periods·clinic_emr)는 admin_rows를 고치지 않고 같은 관문의 정의자 함수 admin_uis_rows로 읽는다(spec uisarang-upload
 // REQ-8813 AC-8813.6, design.md §7 ③·§10-4, ADR-056). 그 함수가 DB에 없으면(SQL을 아직 붙이지 않음 — PostgREST PGRST202 · Postgres 42883)
 // AdminRowsError에 missing을 단다. 받아 줄지는 부르는 쪽(lib/admin/compare/load.ts loadHospital — 새 두 종류만)이 정한다(AC-8813.7)
+// 보는 중 예약 다시 예약·빈자리(calendar_slots)는 같은 관문의 정의자 함수 admin_calendar_rows로 읽는다 — 예약 한 건마다 이름·차트번호·메모 없는
+// 한 줄 + DB가 센 다시 예약 표시(spec stats-snapshot REQ-4206 AC-4206.4, ADR-061). 그 함수가 없으면 같은 missing 표시다(useStatsCalendar가 받는다)
 
-/** design.md '비교 읽기' 표의 종류 열여덟(표 차례) + 의사랑 둘 */
+/** design.md '비교 읽기' 표의 종류 열여덟(표 차례) + 의사랑 둘 + 예약 다시 예약·빈자리 하나 */
 export const ADMIN_ROW_KINDS = [
   'stats_days',
   'stats_months',
@@ -32,6 +34,7 @@ export const ADMIN_ROW_KINDS = [
   'staff_settings',
   'uis_periods',
   'clinic_emr',
+  'calendar_slots',
 ] as const
 
 export type AdminRowKind = (typeof ADMIN_ROW_KINDS)[number]
@@ -49,7 +52,7 @@ type Client = Pick<SupabaseClient, 'rpc'>
 type Deps = { client?: Client }
 
 const UIS_KINDS: readonly AdminRowKind[] = ['uis_periods', 'clinic_emr']
-const functionOf = (kind: AdminRowKind) => (UIS_KINDS.includes(kind) ? 'admin_uis_rows' : 'admin_rows')
+const functionOf = (kind: AdminRowKind) => (UIS_KINDS.includes(kind) ? 'admin_uis_rows' : kind === 'calendar_slots' ? 'admin_calendar_rows' : 'admin_rows')
 // 함수 없음: PostgREST가 스키마에서 함수를 못 찾음(PGRST202) · Postgres undefined_function(42883)
 const MISSING_CODES: readonly unknown[] = ['PGRST202', '42883']
 const isMissing = (error: unknown) => isRecord(error) && MISSING_CODES.includes(error.code)
@@ -66,7 +69,7 @@ function toAdminRow(value: unknown): AdminRow {
   return { hospitalId: hospital_id, row }
 }
 
-/** rpc('admin_rows' | 'admin_uis_rows', …).range(i, i + 999)를 짧은 쪽이 올 때까지. from~to는 둘 다 포함, 한도는 함수가 본다 */
+/** rpc('admin_rows' | 'admin_uis_rows' | 'admin_calendar_rows', …).range(i, i + 999)를 짧은 쪽이 올 때까지. from~to는 둘 다 포함, 한도는 함수가 본다 */
 export async function readAdminRows(
   kind: AdminRowKind,
   hospitalIds: readonly string[],

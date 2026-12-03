@@ -59,6 +59,8 @@ export const VIEW_READ_RPCS: readonly string[] = [
   'admin_view_hospitals',
   'admin_view_log',
   'admin_rows',
+  // 보는 중 예약 다시 예약·빈자리 읽기(spec stats-snapshot AC-4206.4): 관리자만(함수가 본다), 읽기만
+  'admin_calendar_rows',
   'my_admin_view',
   'start_admin_view',
   'stop_admin_view',
