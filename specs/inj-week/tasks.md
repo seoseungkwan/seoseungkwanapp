@@ -5,7 +5,7 @@
 
 ## TASK-1: 계산 — 달마다 원장님 · 주차별 칸 세기 (환자 자료 구역)
 - REQ: REQ-8401
-- AC: AC-8401.2, AC-8401.3, AC-8401.4, AC-8401.5
+- AC: AC-8401.2, AC-8401.3, AC-8401.4, AC-8401.5, AC-8401.7
 - Files: src/types/injWeek.ts, src/lib/analytics/injWeek.ts, src/lib/analytics/injWeek.test.ts, src/lib/analytics/doctorRx.ts
 - Tests: src/lib/analytics/injWeek.test.ts
 - TDD: required
