@@ -78,6 +78,9 @@ export type SavedDoctorLine = { id: string; kind: 'fresh' | 'dose'; name: string
 /** 더할 만든 줄(addDoctorLine·validateDoctorLine). id·차례는 DB가 정한다 */
 export type NewDoctorLine = Omit<SavedDoctorLine, 'id'>
 
+// 주사치료 현황 저장본(spec inj-save REQ-8201). 기준은 supabase/migrations/20261203100000_stats_inj_weeks.sql
+export type StatsInjWeekRow = { hospital_id: string; month: string; grp: string; loaded_to: string; page: unknown; updated_at: string }
+
 // 청구 설정 표(precheck design.md 8-1). hospital_id·updated_at·id는 DB가 정한다(읽기만, 보내지 않는다)
 export type ClaimRuleSettingRow = {
   hospital_id: string

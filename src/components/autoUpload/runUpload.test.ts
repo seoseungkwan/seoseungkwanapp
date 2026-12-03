@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
-import { groupDefs } from '@/components/stats/treatmentView'
-import { compareYmd, eachDay } from '@/lib/analytics/dates'
+import { defaultInjGroup, saveInjGroup } from '@/components/stats/report/injWeekSaved'
+import { groupDefs, groupKey } from '@/components/stats/treatmentView'
+import { compareYmd, eachDay, monthRange } from '@/lib/analytics/dates'
 import { uploadPlan } from '@/lib/autoUpload/plan'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { AutoUploadError, type MyUploadPlan, type SavedSalesMark, type StatsMarks } from '@/lib/storage/autoUpload'
@@ -12,21 +13,23 @@ import { StorageError } from '@/lib/storage/stats'
 import type { RxGroupDef } from '@/types/analysis'
 import type { HelloResult, ResultOf, StreamResult } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
+import type { InjGroup, InjWeekMark, InjWeekPage, InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
 import type { RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { StatsLoaded, StatsSunapGroups } from '@/types/stats'
 import { AnalyzeError } from '@/workers/runAnalysis'
-import { requestLoad } from '@/workers/statsClient'
+import { requestInjWeek, requestLoad } from '@/workers/statsClient'
 import { pickAccess, runUpload, uploadGroupsOf, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
 
-// 저절로 올리기 — 돌리기(spec admin-view REQ-8021 AC-8021.3~8021.7·AC-8021.11, design.md '저절로 올리기 — 돌리기').
+// 저절로 올리기 — 돌리기(spec admin-view REQ-8021 AC-8021.3~8021.7·AC-8021.11, design.md '저절로 올리기 — 돌리기',
+// spec inj-save REQ-8204 AC-8204.2~8204.6 — 마지막 할 일 최근 3달 주사치료 현황, spec inj-group AC-8303.2·AC-8303.3 — 고른 저장 묶음).
 // 통로·Worker·저장소·시계·통로 차례·잠금·화면 숨김을 모두 가짜로 넣는다(진짜 Supabase·도우미에 붙지 않는다). 통로 차례는 진짜 createBitLane이다.
-// requestLoad만 가짜로 바꿔 무엇을 실었는지 본다. 날짜·숫자·요양기관번호는 모두 지어낸 값이다. 오늘 2026-11-24, 채울 기간 2달 = 9월 1일 ~ 11월 23일
+// requestLoad·requestInjWeek만 가짜로 바꿔 무엇을 실었는지 본다. 날짜·숫자·요양기관번호는 모두 지어낸 값이다. 오늘 2026-11-24, 채울 기간 2달 = 9월 1일 ~ 11월 23일
 
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
-  return { ...real, requestLoad: vi.fn() }
+  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn() }
 })
 // AC-8021.3 둘째 줄(빈 목록인데 through_day < 어제)은 지금 셈으로는 나오지 않아(그날 처음이면 어제 매출을 늘 다시 읽음) 그 시험에서만 빈 목록을 준다
 vi.mock('@/lib/autoUpload/plan', async (importOriginal) => {
@@ -35,6 +38,7 @@ vi.mock('@/lib/autoUpload/plan', async (importOriginal) => {
 })
 
 const load = vi.mocked(requestLoad)
+const injAsk = vi.mocked(requestInjWeek)
 
 const TODAY = '2026-11-24'
 const Y = '2026-11-23'
@@ -45,7 +49,9 @@ const MARK = createHash('sha256').update(CODE, 'utf8').digest('hex')
 const PLAN: MyUploadPlan = { months: 2, throughDay: null }
 const G1: RxGroupDef = { id: 't0123456789abcdef', codes: ['AA154'] }
 const SUNAP_DEFS: StatsSunapGroups = { block: { id: 't1111111111111111', codes: ['BB100'] }, pt: { id: 't2222222222222222', codes: ['PT100'] } }
-const GROUPS: UploadGroups = { rx: [G1], sunap: null }
+const GROUPS: UploadGroups = { rx: [G1], sunap: null, inj: null }
+// 기본 주사 묶음(지어낸 이름·열쇠)
+const INJ: InjGroup = { key: 't0123456789abcdef', name: '가짜 주사' }
 const NO_MARKS: StatsMarks = { days: [], months: [] }
 const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.13.2', extensionVersion: '0.1.0', helperUpdateAvailable: false }
 const CHECK_OK: ResultOf<'bit.check'> = {
@@ -67,6 +73,7 @@ const PART = { save: { from: '2026-09-01', to: Y }, read: { from: '2026-08-01', 
 
 type Entry = [string, ...unknown[]]
 type LoadReq = Parameters<typeof requestLoad>[1]
+type InjReq = Parameters<typeof requestInjWeek>[1]
 
 const revenueOk = (range: DateRange): RevenueDaysResult => ({
   days: eachDay(range).map((date) => ({ date, unconfirmed: false }) as RevenueDayRow),
@@ -88,6 +95,24 @@ function viewOk(req: LoadReq): StatsLoaded {
     report: { daily: [], monthly: [] },
   }
 }
+// 주사치료 현황 장(원장님 이름·숫자만, 지어낸 값). 그 달 안 불러온 끝 날 = min(말일, 어제)
+const CELL = { days: 1, fresh: 1, freshInj: 1, again: 2, againInj: 1, amount: 12_000 }
+function pageOf(month: string): InjWeekPage {
+  const span = monthRange(month)
+  const to = earlier(span.to, Y)
+  return {
+    month: { month, from: span.from, to, last: span.to, weeks: [{ from: span.from, to, loaded: true }], doctors: [{ name: '가짜 원장', weeks: [CELL], total: CELL }], total: CELL },
+    previous: null,
+    fates: [],
+    fees: null,
+  }
+}
+const injReady = (req: InjReq): InjWeekView => ({
+  kind: 'ready',
+  range: { from: '2026-08-01', to: Y },
+  available: ['2026-08', '2026-09', '2026-10', '2026-11'],
+  pages: req.months.map(pageOf),
+})
 
 type Options = {
   plan?: MyUploadPlan
@@ -105,6 +130,9 @@ type Options = {
   saveStats?: () => Promise<void>
   locks?: 'free' | 'held' | 'none'
   readFail?: boolean
+  injMarks?: InjWeekMark[] | Error
+  injWeek?: (req: InjReq) => InjWeekView | Promise<InjWeekView>
+  saveInj?: () => Promise<void>
 }
 
 function fakePage() {
@@ -177,6 +205,10 @@ function setup(o: Options = {}) {
     log.push(['load', req])
     return (o.view ?? viewOk)(req)
   })
+  injAsk.mockImplementation(async (_worker, req) => {
+    log.push(['inj', req])
+    return (o.injWeek ?? injReady)(req)
+  })
 
   const access: UploadAccess = {
     readPlan: vi.fn(async () => o.plan ?? PLAN),
@@ -209,6 +241,16 @@ function setup(o: Options = {}) {
       log.push(['saveStats', input])
       await o.saveStats?.()
       return { saved: 0 }
+    }),
+    readInjMarks: vi.fn(async (from: string, to: string) => {
+      log.push(['readInjMarks', from, to])
+      if (o.injMarks instanceof Error) throw o.injMarks
+      return o.injMarks ?? []
+    }),
+    saveInjWeeks: vi.fn(async (rows) => {
+      log.push(['saveInjWeeks', rows])
+      await o.saveInj?.()
+      return { saved: rows.length }
     }),
   }
 
@@ -251,10 +293,10 @@ function setup(o: Options = {}) {
 }
 
 const names = (log: Entry[]) => log.map((entry) => entry[0])
-const READS = ['readCoverage', 'readGroups', 'readSalesMarks', 'readStatsMarks']
+const READS = ['readCoverage', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readStatsMarks']
 const afterReads = (log: Entry[]) => {
-  expect(names(log.slice(0, 4)).sort()).toEqual(READS)
-  return log.slice(4)
+  expect(names(log.slice(0, READS.length)).sort()).toEqual(READS)
+  return log.slice(READS.length)
 }
 const reports = (log: Entry[]) => log.filter((entry) => entry[0] === 'report').map((entry) => entry[2])
 const report = (through: string | null, filledFrom: string | null, error: string | null, done: boolean) => ({ through, filledFrom, error, done })
@@ -282,6 +324,7 @@ const doneMarks = (): StatsMarks => ({
 let consoleSpies: ReturnType<typeof vi.spyOn>[] = []
 beforeEach(() => {
   load.mockReset()
+  injAsk.mockReset()
   consoleSpies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) => vi.spyOn(console, name))
 })
 afterEach(() => {
@@ -640,7 +683,7 @@ describe('AC-8021.11 묶음 정의를 다 읽은 뒤 모든 통계 요청에 싣
   })
 
   it('AC-8021.11 처방 묶음과 Block·물리치료 묶음 정의를 모든 통계 요청(옛 조각 포함)에 같이 싣는다', async () => {
-    const { run } = setup({ plan: { months: 36, throughDay: null }, groups: { rx: [G1], sunap: SUNAP_DEFS } })
+    const { run } = setup({ plan: { months: 36, throughDay: null }, groups: { rx: [G1], sunap: SUNAP_DEFS, inj: null } })
     await run()
     expect(load.mock.calls.length).toBeGreaterThan(1)
     for (const [, req] of load.mock.calls) {
@@ -660,17 +703,30 @@ describe('AC-8021.11 묶음 정의를 다 읽은 뒤 모든 통계 요청에 싣
     expect(reports(log).at(-1)).toEqual(report(null, null, 'E-STATS-GROUP-READ-FAILED', true))
   })
 
-  it('AC-8021.11 uploadGroupsOf: 처방 묶음은 groupDefs 그대로, 수납일지 Block·물리치료 둘 다 고른 묶음이 있을 때만 sunap', () => {
+  it('AC-8021.11·AC-8204.6 uploadGroupsOf: 처방 묶음은 groupDefs 그대로, 수납일지 Block·물리치료 둘 다 고른 묶음이 있을 때만 sunap, 기본 주사 묶음은 defaultInjGroup', () => {
     const rows: StatsRxGroup[] = [
       { id: 'g-b', name: '가짜 블록', codes: ['BB100'], sortOrder: 1 },
       { id: 'g-a', name: '가짜 처치', codes: ['AA154'], sortOrder: 0 },
       { id: 'g-p', name: '가짜 물리', codes: ['PT100'], sortOrder: 2, out: ['PT900'] },
     ]
     const defs = groupDefs(rows)
-    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: 'g-p' })).toEqual({ rx: defs, sunap: { block: defs[1], pt: defs[2] } })
-    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: null })).toEqual({ rx: defs, sunap: null })
-    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: 'gone' })).toEqual({ rx: defs, sunap: null })
-    expect(uploadGroupsOf([], { blockGroup: null, ptGroup: null })).toEqual({ rx: [], sunap: null })
+    const inj = defaultInjGroup(rows)
+    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: 'g-p' })).toEqual({ rx: defs, sunap: { block: defs[1], pt: defs[2] }, inj })
+    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: null })).toEqual({ rx: defs, sunap: null, inj })
+    expect(uploadGroupsOf(rows, { blockGroup: 'g-b', ptGroup: 'gone' })).toEqual({ rx: defs, sunap: null, inj })
+    expect(uploadGroupsOf([], { blockGroup: null, ptGroup: null })).toEqual({ rx: [], sunap: null, inj: null })
+  })
+
+  it('AC-8204.6 uploadGroupsOf의 inj: 처방이 든 묶음 가운데 이름에 주사가 든 첫 묶음 → 없으면 처방이 든 첫 묶음 → 없으면 null({ key: groupKey(codes, 묶음), name })', () => {
+    const rows: StatsRxGroup[] = [
+      { id: 'g-a', name: '가짜 처치', codes: ['AA154'], sortOrder: 0 },
+      { id: 'g-e', name: '빈 주사', codes: [], sortOrder: 1 },
+      { id: 'g-i', name: '가짜 주사', codes: ['IN100'], sortOrder: 2, out: ['IN900'] },
+    ]
+    const none = { blockGroup: null, ptGroup: null }
+    expect(uploadGroupsOf(rows, none).inj).toEqual({ key: groupKey(['IN100'], rows[2]), name: '가짜 주사' })
+    expect(uploadGroupsOf(rows.slice(0, 2), none).inj).toEqual({ key: groupKey(['AA154'], rows[0]), name: '가짜 처치' })
+    expect(uploadGroupsOf([rows[1]], none).inj).toBeNull()
   })
 })
 
@@ -694,5 +750,214 @@ describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길 고르기', () => {
   it('AC-8021.1 둘 다 없으면 null(승인 전·다른 계정·보는 중), 읽기가 실패하면 거절한다', async () => {
     expect(await pickAccess([accessWith(null), accessWith(null)])).toBeNull()
     await expect(pickAccess([accessWith(new AutoUploadError()), accessWith(PLAN)])).rejects.toBeInstanceOf(AutoUploadError)
+  })
+})
+
+describe('AC-8204 저절로 올리기 마지막 할 일 — 최근 3달 주사치료 현황 저장', () => {
+  const INJ_READ = { from: '2026-08-01', to: Y }
+  const INJ_MONTHS = ['2026-09', '2026-10', '2026-11']
+  const GROUPS_INJ: UploadGroups = { rx: [G1], sunap: SUNAP_DEFS, inj: INJ }
+  // 그날 처음 열기(through_day < 어제), 매출·통계는 다 올라옴 → 할 일 = 어제 매출 다시 읽기 + inj-week
+  const ONLY_INJ: Options = {
+    plan: { months: 2, throughDay: '2026-11-22' },
+    sales: savedRows(FILL),
+    coverage: [FILL],
+    marks: doneMarks(),
+    groups: GROUPS_INJ,
+    injMarks: [],
+  }
+  const YY = { from: Y, to: Y }
+  const ask = (month: string) => ({ months: [month], group: INJ.key })
+  const rowOf = (month: string) => {
+    const page = pageOf(month)
+    return { month, grp: INJ.key, loaded_to: page.month.to, page: { v: 1, group: INJ.name, ...page } }
+  }
+  const DONE = report(Y, '2026-09-01', null, false)
+  const tasksRun = (log: Entry[]) => names(log).filter((name) => name === 'revenue.days' || name === 'stats.rows' || name === 'inj')
+
+  it('AC-8204.4 stats.rows(read) → requestLoad(keep, 처방·수납 묶음 그대로) → 세 달을 requestInjWeek로 한 달씩 → ready 장만 saveInjWeeks — 통계 줄·덮은 기간은 저장하지 않는다', async () => {
+    const { log, run, worker } = setup(ONLY_INJ)
+    await run()
+    expect(log.slice(0, READS.length)).toEqual(expect.arrayContaining([['readInjMarks', '2026-09-01', Y]]))
+    expect(afterReads(log)).toEqual([
+      LOCK,
+      ['open'],
+      ['hello'],
+      ['bit.check', {}],
+      ['claim', TAB, MARK],
+      ['revenue.days', YY],
+      ['saveRevenue', YY],
+      ['report', TAB, DONE],
+      ['stats.rows', INJ_READ],
+      ['load', loadReq(INJ_READ, [G1], SUNAP_DEFS)],
+      ['inj', ask('2026-09')],
+      ['inj', ask('2026-10')],
+      ['inj', ask('2026-11')],
+      ['saveInjWeeks', INJ_MONTHS.map(rowOf)],
+      ['report', TAB, DONE],
+      ['report', TAB, { ...DONE, done: true }],
+      ['close'],
+      ['terminate'],
+    ])
+    expect(injAsk.mock.calls.every(([target]) => target === worker)).toBe(true)
+    expect(names(log)).not.toContain('saveStats')
+  })
+
+  it('AC-8204.4 inj-week는 다른 모든 할 일 뒤에 돈다(처음 2달: 매출·통계·매출·매출 → inj-week)', async () => {
+    const { log, run } = setup({ groups: GROUPS_INJ, injMarks: [] })
+    await run()
+    expect(tasksRun(log)).toEqual(['revenue.days', 'stats.rows', 'revenue.days', 'revenue.days', 'stats.rows', 'inj', 'inj', 'inj'])
+    expect(names(log).filter((name) => name === 'saveInjWeeks')).toHaveLength(1)
+    expect(reports(log).at(-1)).toEqual(report(Y, '2026-09-01', null, true))
+  })
+
+  it('AC-8204.4 첫 도우미 일에서 5분이 지났으면 inj-week를 시작하지 않는다', async () => {
+    const clock = { now: 0 }
+    const env = setup({ ...ONLY_INJ, revenue: async (range) => ((clock.now += 6 * MINUTE), revenueOk(range)) })
+    env.deps.now = () => clock.now
+    await env.run()
+    expect(tasksRun(env.log)).toEqual(['revenue.days'])
+    expect(names(env.log)).not.toContain('saveInjWeeks')
+    expect(reports(env.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it.each<[string, (env: ReturnType<typeof setup>) => void]>([
+    ['탭이 숨으면', (env) => env.page.hide()],
+    ['비트 화면이 붙으려 하면', (env) => void env.lane.enterScreen(() => {})],
+    ['앱 틀을 떠나면', (env) => env.controller.abort()],
+  ])('AC-8204.4 묻는 중 %s 그 자리에서 끊고(통로·Worker 닫음) 저장하지 않고 오류 없이 마친다', async (_name, interrupt) => {
+    const env = setup({ ...ONLY_INJ, injWeek: () => new Promise<InjWeekView>(() => {}) })
+    const done = env.run()
+    await vi.waitFor(() => expect(names(env.log)).toContain('inj'))
+    interrupt(env)
+    await done
+    expect(names(env.log)).not.toContain('saveInjWeeks')
+    expect(names(env.log).filter((name) => name === 'inj')).toHaveLength(1)
+    expect(names(env.log).slice(-3)).toEqual(['close', 'terminate', 'report'])
+    expect(reports(env.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-8204.4 확인 필요(quality가 valid 아님)면 묻지 않고 E-BIT-DATA-UNSURE로 멈춘다', async () => {
+    const { log, run } = setup({ ...ONLY_INJ, view: (req) => ({ ...viewOk(req), quality: 'incomplete', months: null, days: null }) })
+    await run()
+    expect(names(log)).not.toContain('inj')
+    expect(names(log)).not.toContain('saveInjWeeks')
+    expect(reports(log)).toEqual([DONE, report(Y, '2026-09-01', 'E-BIT-DATA-UNSURE', true)])
+  })
+
+  it.each<InjWeekView['kind']>(['none', 'old-helper', 'no-group'])('AC-8204.5 Worker 답이 %s이면 저장 없이 오류 번호도 없다', async (kind) => {
+    const { log, run } = setup({ ...ONLY_INJ, injWeek: () => ({ kind }) as InjWeekView })
+    await run()
+    expect(names(log)).toContain('inj')
+    expect(names(log)).not.toContain('saveInjWeeks')
+    expect(reports(log)).toEqual([DONE, DONE, { ...DONE, done: true }])
+  })
+
+  it('AC-8204.4 ready 답의 장만 저장한다(ready가 아닌 달은 뺌)', async () => {
+    const { log, run } = setup({ ...ONLY_INJ, injWeek: (req) => (req.months[0] === '2026-10' ? { kind: 'none' } : injReady(req)) })
+    await run()
+    expect(log.find((entry) => entry[0] === 'saveInjWeeks')).toEqual(['saveInjWeeks', [rowOf('2026-09'), rowOf('2026-11')]])
+  })
+
+  it.each<[string, Options]>([
+    ['E-BIT-READ-FAILED', { stream: () => Promise.reject(new BridgeError('E-BIT-READ-FAILED')) }],
+    ['E-BRIDGE-BAD-REPLY', { stream: () => Promise.reject(new BridgeError('E-BRIDGE-BAD-REPLY')) }],
+    ['E-STATS-SAVE-FAILED', { saveInj: () => Promise.reject(new StorageError('E-STATS-SAVE-FAILED')) }],
+  ])('AC-8204.5 읽기·저장 실패(%s)는 덩어리 실패 번호로 알린다(통계 할 일과 같은 규칙)', async (code, options) => {
+    const { log, run } = setup({ ...ONLY_INJ, ...options })
+    await run()
+    expect(reports(log)).toEqual([DONE, { ...DONE, error: code }, { ...DONE, error: code, done: true }])
+  })
+
+  it.each<[string, Options, string]>([
+    ['Worker 계산 시간 넘김', { injWeek: () => Promise.reject(new AnalyzeError('E-ANALYZE-TIMEOUT')) }, 'E-ANALYZE-TIMEOUT'],
+    ['그 밖 번호', { stream: () => Promise.reject(new BridgeError('E-HELPER-UNKNOWN-COMMAND')) }, 'E-HELPER-UNKNOWN-COMMAND'],
+    ['번호 없는 오류(글은 보내지 않음)', { injWeek: () => Promise.reject(new Error('가짜환자 홍길동 차트 12345')) }, 'E-AUTO-UPLOAD'],
+  ])('AC-8204.5 %s면 거기서 멈추고 그 번호를 알린다', async (_name, options, code) => {
+    const { log, run } = setup({ ...ONLY_INJ, ...options })
+    await run()
+    expect(names(log)).not.toContain('saveInjWeeks')
+    expect(reports(log)).toEqual([DONE, report(Y, '2026-09-01', code, true)])
+    expect(JSON.stringify(log)).not.toContain('홍길동')
+  })
+
+  it.each<[string, Options, string | null]>([
+    ['저장 표시 읽기 실패(표가 아직 없음 포함)', { injMarks: new StorageError('E-STATS-READ-FAILED') }, null],
+    ['기본 주사 묶음 없음', { groups: { ...GROUPS_INJ, inj: null } }, null],
+    ['묶음 읽기 실패', { groups: new Error('묶음 읽기 실패') }, 'E-STATS-GROUP-READ-FAILED'],
+  ])('AC-8204.2 %s면 inj-week 할 일만 없고 다른 할 일·알리기는 그대로 돈다', async (_name, options, error) => {
+    const { log, run } = setup({ ...ONLY_INJ, ...options })
+    await run()
+    expect(tasksRun(log)).toEqual(['revenue.days'])
+    expect(names(log)).not.toContain('saveInjWeeks')
+    expect(reports(log).at(-1)).toEqual(report(Y, '2026-09-01', error, true))
+  })
+
+  it('AC-8204.3 같은 날 두 번째 열기(through_day = Y)면 표시가 옛것이어도 inj-week가 없어 서버 읽기만 하고 도우미에 붙지 않는다(readAll null)', async () => {
+    const stale: InjWeekMark[] = INJ_MONTHS.map((month) => ({ month, grp: 't1111111111111111', loadedTo: monthRange(month).from }))
+    const { log, run, deps } = setup({ ...ONLY_INJ, plan: { months: 2, throughDay: Y }, injMarks: stale })
+    expect(await run()).toBe('ended')
+    expect(afterReads(log)).toEqual([])
+    expect(deps.open).not.toHaveBeenCalled()
+  })
+})
+
+// 저장 묶음 병원마다 고르기(spec inj-group AC-8303.2·AC-8303.3, design.md §4). 묶음 이름·id·처방은 지어낸 값이다
+describe('AC-8303 저절로 올리기 — 고른 묶음으로 저장 묶음', () => {
+  const ROWS: StatsRxGroup[] = [
+    { id: 'g-i', name: '가짜 C-arm 주사', codes: ['IN100'], sortOrder: 0 },
+    { id: 'g-k', name: '가짜 block', codes: ['BK100', 'BK200'], sortOrder: 1, out: ['BK900'] },
+    { id: 'g-e', name: '빈 묶음', codes: [], sortOrder: 2 },
+  ]
+  const NONE = { blockGroup: null, ptGroup: null }
+  const OLD_KEY = groupKey(['IN100'], ROWS[0]!)
+  const NEW_KEY = groupKey(['BK100', 'BK200'], ROWS[1]!)
+
+  it('AC-8303.2 uploadGroupsOf의 inj = saveInjGroup(rows, 셋째 인자): 고른 묶음이 처방이 든 묶음이면 그 묶음 { key, name }', () => {
+    expect(uploadGroupsOf(ROWS, NONE, 'g-k').inj).toEqual({ key: NEW_KEY, name: '가짜 block' })
+    expect(uploadGroupsOf(ROWS, NONE, 'g-k').inj).toEqual(saveInjGroup(ROWS, 'g-k'))
+    // 처방·수납 묶음은 셋째 인자와 상관없다
+    expect(uploadGroupsOf(ROWS, { blockGroup: 'g-k', ptGroup: 'g-i' }, 'g-k')).toEqual({
+      rx: groupDefs(ROWS),
+      sunap: { block: groupDefs(ROWS)[1], pt: groupDefs(ROWS)[0] },
+      inj: { key: NEW_KEY, name: '가짜 block' },
+    })
+  })
+
+  it('AC-8303.2 고른 묶음이 null·지워짐(목록에 없음)·처방이 빔이면 기본 규칙(이름에 주사 → 처방이 든 첫 묶음)', () => {
+    const fallback = { key: OLD_KEY, name: '가짜 C-arm 주사' }
+    expect(uploadGroupsOf(ROWS, NONE, null).inj).toEqual(fallback)
+    expect(uploadGroupsOf(ROWS, NONE, 'gone').inj).toEqual(fallback)
+    expect(uploadGroupsOf(ROWS, NONE, 'g-e').inj).toEqual(fallback)
+    expect(uploadGroupsOf([ROWS[2]!], NONE, 'g-e').inj).toBeNull()
+  })
+
+  it('AC-8303.2 셋째 인자가 없으면 지금 그대로(defaultInjGroup)', () => {
+    expect(uploadGroupsOf(ROWS, NONE).inj).toEqual(defaultInjGroup(ROWS))
+    expect(uploadGroupsOf(ROWS, NONE)).toEqual(uploadGroupsOf(ROWS, NONE, null))
+  })
+
+  it('AC-8303.3 고른 묶음이 바뀌면 같은 최근 3달 저장 표시(앞 묶음 열쇠·다 불러옴)로 uploadPlan에 inj-week 할 일이 생긴다(고르기 전에는 없음)', () => {
+    const months = ['2026-09', '2026-10', '2026-11']
+    const marks: InjWeekMark[] = months.map((month) => ({ month, grp: OLD_KEY, loadedTo: earlier(monthRange(month).to, Y) }))
+    const base = { today: TODAY, months: 2, throughDay: '2026-11-22', sales: savedRows(FILL), coverage: [FILL], marks: doneMarks(), groups: { rx: true, sunap: false }, helperVersion: null }
+    const planFor = (chosen: string | null) => {
+      const inj = uploadGroupsOf(ROWS, NONE, chosen).inj!
+      return uploadPlan({ ...base, inj: { key: inj.key, marks } }).filter((task) => task.kind === 'inj-week')
+    }
+    expect(planFor(null)).toEqual([])
+    expect(planFor('g-k')).toEqual([{ kind: 'inj-week', months, read: { from: '2026-08-01', to: Y } }])
+  })
+
+  it('AC-8303.3 그 할 일은 새 저장 묶음 열쇠로 세 달을 물어 새 묶음 장으로 덮어 저장한다(grp·묶음 이름이 새 묶음)', async () => {
+    const months = ['2026-09', '2026-10', '2026-11']
+    const marks: InjWeekMark[] = months.map((month) => ({ month, grp: OLD_KEY, loadedTo: earlier(monthRange(month).to, Y) }))
+    const groups = uploadGroupsOf(ROWS, NONE, 'g-k')
+    const { log, run } = setup({ plan: { months: 2, throughDay: '2026-11-22' }, sales: savedRows(FILL), coverage: [FILL], marks: doneMarks(), groups, injMarks: marks })
+    await run()
+    const asked = log.filter((entry) => entry[0] === 'inj').map((entry) => entry[1])
+    expect(asked).toEqual(months.map((month) => ({ months: [month], group: NEW_KEY })))
+    const saved = log.find((entry) => entry[0] === 'saveInjWeeks')![1] as { month: string; grp: string; page: { group: string } }[]
+    expect(saved.map((row) => [row.month, row.grp, row.page.group])).toEqual(months.map((month) => [month, NEW_KEY, '가짜 block']))
   })
 })

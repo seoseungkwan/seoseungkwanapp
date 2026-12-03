@@ -192,6 +192,49 @@ describe('AC-7909.2: 사는 사람 묶음', () => {
   })
 })
 
+// specs/bar-scale: 나이대 막대 폭 = 그 나이대 %(0~100, 두 배 아님) · 4년 추세 막대 높이 = total ÷ 가장 큰 total × 90px(바닥 0부터)
+// 나이대 칸(제목 `나이대` 아래) 막대 넷, 0~19세부터 차례대로
+const ageWidths = () => [...within(section('people')).getByText('나이대').parentElement!.querySelectorAll<HTMLElement>('i')].map((i) => i.style.width)
+const trendHeights = () => [...section('people').querySelectorAll<HTMLElement>('i')].filter((i) => i.style.height !== '').map((i) => i.style.height)
+const trendOf = (totals: readonly number[]): Got<{ ym: string; total: number }[]> => ({
+  ok: true,
+  v: totals.map((total, i) => ({ ym: `${2022 + i}-10`, total })),
+  src: 'pop-age',
+  asOf: '2026-10-31',
+})
+
+describe('AC-5701.5·AC-5702.5: 사는 사람 막대 길이', () => {
+  it('AC-5701.5: 나이대 넷 막대 폭은 그 나이대 % 그대로다(두 배로 키우지 않음)', () => {
+    render(<PeopleSection {...closed} snapshot={SNAP} />)
+    // 16% · 23% · 29% · 30%
+    expect(ageWidths()).toEqual(['16%', '23%', '29%', '30%'])
+  })
+
+  it('AC-5701.5: 나이대 %가 100을 넘으면 100%, 0 아래면 0%에서 자른다', () => {
+    // 전체 1,000명인데 0~19세 칸 합이 1,500명(150%) · 20~39세 칸 합이 −100명(−10%) · 40~59세 200명(20%) · 60세 이상 100명(10%)
+    const bands = [700, 800, -50, -50, 100, 100, 50, 50, 0, 0, 0]
+    const people = SNAP.people.ok ? { ...SNAP.people, v: { ...SNAP.people.v, total: 1000, bands } } : SNAP.people
+    render(<PeopleSection {...closed} snapshot={{ ...SNAP, people }} />)
+    expect(ageWidths()).toEqual(['100%', '0%', '20%', '10%'])
+  })
+
+  it('AC-5702.5: 4년 추세 막대 높이는 그해 total ÷ 보이는 해 가장 큰 total × 90px(바닥 0부터)이다', () => {
+    render(<PeopleSection {...closed} snapshot={SNAP} />)
+    // 10,000 · 10,100 · 10,250 · 10,400 · 10,520 ÷ 10,520 × 90
+    expect(trendHeights()).toEqual(['85.6px', '86.4px', '87.7px', '89px', '90px']) // jsdom이 '89.0px'을 '89px'로 적는다
+  })
+
+  it('AC-5702.5: 가장 큰 total의 반인 해는 45px이다 — 바닥을 잘라 키우지 않는다', () => {
+    render(<PeopleSection {...closed} snapshot={{ ...SNAP, trend: trendOf([5000, 10000]) }} />)
+    expect(trendHeights()).toEqual(['45px', '90px'])
+  })
+
+  it('AC-5702.5: 보이는 해 가장 큰 total이 0 이하면 막대 높이는 모두 0px이다', () => {
+    render(<PeopleSection {...closed} snapshot={{ ...SNAP, trend: trendOf([0, 0, 0]) }} />)
+    expect(trendHeights()).toEqual(['0px', '0px', '0px'])
+  })
+})
+
 describe('AC-7909.7: 소득·쓸 힘 묶음', () => {
   it('AC-7909.7: 묶음 머리 `소득·쓸 힘`, 닻 sec-income', () => {
     render(<IncomeSection {...closed} snapshot={SNAP} />)

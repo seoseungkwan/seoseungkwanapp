@@ -3,6 +3,7 @@ import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
+import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLine,
@@ -36,7 +37,7 @@ const callsOf = new WeakMap<WorkerLike, Map<string, Call>>()
 
 function ask<T>(
   worker: WorkerLike,
-  request: StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest,
+  request: StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest | StatsInjWeekRequest,
   answerOf: (message: StatsWorkerMessage) => T | undefined,
   timeoutMs: number = STATS_TIMEOUT_MS,
 ): Promise<T> {
@@ -158,6 +159,21 @@ export function requestSections(
     ...(lines ? { lines: { fresh: lines.fresh.map(copyLine), dose: lines.dose.map(copyLine) } } : {}),
   }
   return ask(worker, request, (message) => (message.type === 'sections-result' ? message.view : undefined), opts.timeoutMs)
+}
+
+let lastInjWeek = 0
+
+// 주차별 주사치료 현황(inj-week AC-8401.1). [보고] 탭 카드가 달·묶음을 바꿀 때 부른다. 달 글자(YYYY-MM, 비면 Worker가 기본 달로 센다)와
+// 묶음 열쇠만 간다(묶음 이름·코드 등 다른 칸은 안 감). 답은 Worker 메모리로 센 원장님 이름·달·숫자뿐이다
+export function requestInjWeek(
+  worker: WorkerLike,
+  req: { months: readonly string[]; group: string },
+  opts: { timeoutMs?: number } = {},
+): Promise<InjWeekView> {
+  const { months, group } = req
+  lastInjWeek += 1
+  const request: StatsInjWeekRequest = { type: 'inj-week', streamId: `inj-week-${lastInjWeek}`, months: [...months], group }
+  return ask(worker, request, (message) => (message.type === 'inj-week-result' ? message.view : undefined), opts.timeoutMs)
 }
 
 // 만든 줄 하나를 이름·코드만 골라 새로 만든다(화면의 저장 줄 { id, kind, … }을 넘겨도 다른 칸은 Worker로 가지 않는다)

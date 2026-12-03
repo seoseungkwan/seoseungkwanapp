@@ -493,11 +493,51 @@ describe('AC-2703.8 비율과 막대', () => {
     expect(rowOf(mix.age, '10대').share).toBe(0)
   })
 
-  it('AC-2703.8: 막대 길이는 그 묶음에서 가장 큰 보통 줄 명에 견주고 100을 넘지 않는다', () => {
+  it('AC-5702.1: 막대 길이는 그 묶음에 보이는 모든 줄(그 밖·동 없는 주소·없음 포함)의 가장 큰 명에 견주고, 나머지 줄이 가장 커도 잘리지 않는다', () => {
     const row = (people: number, kind: MixRow['kind'] = 'row'): MixRow => ({ label: `줄${people}`, people, visits: people, share: 0, kind, previous: null })
     const rows = [row(80), row(20), row(200, 'rest'), row(0, 'none')]
-    expect(rows.map((r) => mixBar(r, rows))).toEqual([100, 25, 100, 0])
+    expect(rows.map((r) => mixBar(r, rows))).toEqual([40, 10, 100, 0])
+    // 동 없는 주소(60)가 가장 크다: 30 → 50 · 10 → 16.67 · 그 밖 45 → 75 · 주소 없음 15 → 25
+    const towns = [row(30), row(10), row(45, 'rest'), row(60, 'noTown'), row(15, 'none')]
+    expect(towns.map((r) => mixBar(r, towns))).toEqual([50, 16.67, 75, 100, 25])
     expect(mixBar(row(0), [row(0)])).toBe(0)
+    expect(mixBar(row(0, 'none'), [row(0), row(0, 'none')])).toBe(0)
+  })
+
+  it('AC-5702.1: 동네 [동] 탭 — 동 없는 주소가 가장 크면 그 줄이 100이고 보통 줄·그 밖·주소 없음은 그 줄에 견준다', () => {
+    const towns = ['가람동', '나래동', '다솜동', '라온동', '마루동', '바다동', '사랑동', '아라동', '자람동', '차오동', '카라동', '타래동']
+    const people: [number, Person][] = [
+      ...towns.map((town, i): [number, Person] => [i + 1, person(null, `경기 수원시 영통구 ${town}`)]),
+      ...[20, 21, 22, 23, 24].map((p): [number, Person] => [p, person(null, '경기 수원시 영통구 매영로')]),
+      ...[30, 31, 32].map((p): [number, Person] => [p, person(null, null)]),
+    ]
+    const town = patientMix(onePerPerson(people), 'all').town
+    expect(counts(town).slice(10)).toEqual([
+      ['그 밖 2곳', 2, 2],
+      ['동 없는 주소', 5, 5],
+      ['주소 없음', 3, 3],
+    ])
+    // 보통 줄 1명 → 20 · 그 밖 2명 → 40 · 동 없는 주소 5명 → 100 · 주소 없음 3명 → 60
+    expect(town.map((row) => mixBar(row, town))).toEqual([...Array<number>(10).fill(20), 40, 100, 60])
+  })
+
+  it('AC-5702.1: 연령대·동네 [구·시] 탭 — 생년월일 없음·주소 없음이 가장 크면 그 줄이 100이고, 그 밖 N곳도 잘리지 않는다', () => {
+    const cities = ['가평군', '고양시', '과천시', '광명시', '구리시', '군포시', '김포시', '남양주시', '동두천시', '부천시', '성남시', '시흥시']
+    // 고른 기간 끝(11월 30일) 나이: 2020년생 6세 · 2010년생 16세 … 1940년생 86세 → 10세 미만·10대·20대 2명씩, 30대~80세 이상 1명씩
+    const people: [number, Person][] = [
+      ...cities.map((city, i): [number, Person] => [i + 1, person(`${2020 - 10 * (i % 9)}-01-01`, `경기 ${city}`)]),
+      ...[20, 21, 22, 23, 24, 25].map((p): [number, Person] => [p, person(null, null)]),
+    ]
+    const mix = patientMix(onePerPerson(people), 'all')
+    expect(counts(mix.age).at(-1)).toEqual(['생년월일 없음', 6, 6])
+    expect(mix.age.map((row) => mixBar(row, mix.age))).toEqual([33.33, 33.33, 33.33, 16.67, 16.67, 16.67, 16.67, 16.67, 16.67, 100])
+    expect(counts(mix.city).slice(10)).toEqual([
+      ['그 밖 2곳', 2, 2],
+      ['주소 없음', 6, 6],
+    ])
+    expect(mix.city.map((row) => mixBar(row, mix.city))).toEqual([...Array<number>(10).fill(16.67), 33.33, 100])
+    // 보험은 보통 줄뿐이다: 건강보험 18명이 100
+    expect(mix.insurance.map((row) => mixBar(row, mix.insurance))).toEqual([100])
   })
 })
 

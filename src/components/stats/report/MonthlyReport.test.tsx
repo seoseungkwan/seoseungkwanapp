@@ -165,3 +165,52 @@ describe('AC-6108.1: 인쇄', () => {
     expect(printCss()).not.toMatch(/[<>&]/)
   })
 })
+
+describe('AC-8404.2: 주차별 주사치료 현황 인쇄 때 비키기', () => {
+  const printCss = () => document.querySelector('style')?.textContent ?? ''
+  const SKIP = 'html:not([data-print-mode="inj-week"]) '
+  // '@media print { … }' 안의 규칙마다 '{' 앞 선택자
+  const selectors = (css: string) =>
+    css
+      .replace(/^@media print \{/, '')
+      .replace(/\}\s*$/, '')
+      .split('}')
+      .map((rule) => rule.split('{')[0].trim())
+      .filter(Boolean)
+
+  afterEach(() => {
+    delete document.documentElement.dataset.printMode
+  })
+
+  it('AC-8404.2: 감추기 · 바깥 틀 · 종이 규칙 셋 앞에 주사치료 현황 인쇄 표시가 없을 때만이라는 선택자가 붙는다', () => {
+    draw()
+    const css = printCss()
+    expect(css).toContain(`${SKIP}body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }`)
+    expect(css).toContain(`${SKIP}body:has([data-print-report]) :has([data-print-report]) {`)
+    expect(css).toContain(`${SKIP}[data-print-report] {`)
+    expect(selectors(css).filter((s) => s !== '@page')).toEqual([
+      `${SKIP}body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report]))`,
+      `${SKIP}body:has([data-print-report]) :has([data-print-report])`,
+      `${SKIP}[data-print-report]`,
+    ])
+  })
+
+  it('AC-8404.2: 기본 쪽 @page A4 세로 규칙은 선택자 없이 그대로 남는다(새 종이는 이름 있는 쪽이 덮음)', () => {
+    draw()
+    const css = printCss()
+    expect(css).toMatch(/^@media print \{/)
+    expect(css).toContain('@page { size: A4 portrait; margin: 12mm; }')
+    expect(selectors(css)).toContain('@page')
+    expect(css).not.toContain(`${SKIP}@page`)
+  })
+
+  it('AC-8404.2: 표시가 없으면 종이 규칙이 월간 보고서 종이에 걸리고, 표시가 있으면 걸리지 않는다', () => {
+    draw()
+    // 인쇄 규칙 글자 안 마지막 규칙(종이 규칙)의 선택자를 그대로 화면에 대 본다
+    const paperRule = selectors(printCss()).at(-1)!
+    expect(paperRule.endsWith('[data-print-report]')).toBe(true)
+    expect([...document.querySelectorAll(paperRule)]).toEqual([paper()])
+    document.documentElement.dataset.printMode = 'inj-week'
+    expect(document.querySelectorAll(paperRule)).toHaveLength(0)
+  })
+})

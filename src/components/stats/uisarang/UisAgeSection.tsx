@@ -12,7 +12,7 @@ import { UisNote } from './UisNote'
 import type { UisPeriodsView } from './useUisPeriods'
 
 // 통계 환자 카드의 의사랑 환자 구성(specs/uisarang-upload AC-8812.3, 시안 ageHtml): 비트 환자 구성(PatientMixSection) 자리.
-// 아래쪽 표(나이대 줄)를 기간 안 날마다 더한 열 줄 표: 나이대 · 내원(건) · 비율 · 신환(명) · 비율. 내원 비율 옆에 작은 막대(가장 큰 줄 = 48px).
+// 아래쪽 표(나이대 줄)를 기간 안 날마다 더한 열 줄 표: 나이대 · 내원(건) · 비율 · 신환(명) · 비율. 내원 비율 옆에 작은 막대(전체 내원 = 48px, 옆 비율과 같은 몫 · specs/bar-scale AC-5701.3).
 // 진료한 날인데 아래쪽 표가 없는 날이 있으면 표 아래 그 날 수 줄, 그 아래 보험·동네 자리 셀 수 없음 안내
 
 const ROWS = [...AGE_BANDS, NO_BIRTH]
@@ -35,7 +35,6 @@ export function UisAgeSection({ periods, input, className }: { periods: UisPerio
   }
   const visits = sums.bands.reduce((total, n) => total + n, 0)
   const fresh = sums.newBands.reduce((total, n) => total + n, 0)
-  const most = Math.max(0, ...sums.bands)
   return (
     <Section title={UIS_MIX_TITLE} desc={uisMixDesc(formatCount(sums.days))} className={className}>
       <div className={TABLE_WRAP}>
@@ -59,7 +58,7 @@ export function UisAgeSection({ periods, input, className }: { periods: UisPerio
                   <td className={TD_NUM}>{`${formatCount(n)}건`}</td>
                   <td className={TD_NUM}>
                     {ageShareText(n, visits)}
-                    <span aria-hidden="true" className="ml-2 inline-block h-2 rounded-control bg-st-h4 align-middle" style={{ width: most === 0 ? 0 : Math.round((n / most) * BAR_MAX) }} />
+                    <span aria-hidden="true" className="ml-2 inline-block h-2 rounded-control bg-st-h4 align-middle" style={{ width: visits === 0 ? 0 : Math.round((n / visits) * BAR_MAX) }} />
                   </td>
                   <td className={TD_NUM}>{`${formatCount(m)}명`}</td>
                   <td className={TD_NUM}>{ageShareText(m, fresh)}</td>

@@ -424,7 +424,7 @@ describe('AC-205.4: StackedBarChart 합계가 모두 0인 차트', () => {
     { key: '3', label: '3', rangeLabel: '셋째 주', state: 'in-progress', values: [0, 0] },
   ]
 
-  it('AC-205.4: 눈금은 0 한 줄(line-strong)이고 막대 높이는 모두 0%, 합계 글자는 "0"이다', () => {
+  it('AC-205.4 · AC-5703.1: 눈금은 0 한 줄(line-strong)이고 막대 높이는 모두 0%, 합계 글자는 "0"이다 — 집계 중 0 칸도 테두리·빗금이 없다', () => {
     const { root, html } = chart({ buckets: ZERO })
     const figure = figureOf(root)
     const lines = gridlines(figure)
@@ -432,6 +432,8 @@ describe('AC-205.4: StackedBarChart 합계가 모두 0인 차트', () => {
     expect(styleOf(lines[0]!)).toBe('bottom:0%')
     expectClasses(lines[0], 'bg-line-strong')
     expect(bars(figure).map(styleOf)).toEqual(['height:0%', 'height:0%', 'height:0%'])
+    for (const bar of bars(figure)) expect(classesOf(bar)).not.toContain('border')
+    expect(figure.querySelector('svg')).toBeNull()
     // 눈금 "0" 하나 + 막대 위 합계 "0" 셋
     expect(leafByText(figure, '0')).toHaveLength(4)
     expect(html).not.toMatch(/NaN|Infinity/)
@@ -1407,5 +1409,69 @@ describe('AC-4408.3: StackedBarChart 음수 값(환불이 더 많은 날의 참�
     const withNegative = bars(figureOf(chart({ series: ROUGH_FIRST, buckets: NEGATIVE }).root))
     const withoutNegative = bars(figureOf(chart({ series: ROUGH_FIRST, buckets: positive }).root))
     for (const i of [0, 3]) expect(withNegative[i]!.outerHTML, `칸 ${i}`).toBe(withoutNegative[i]!.outerHTML)
+  })
+})
+
+describe('AC-5703.1: StackedBarChart 집계 중·일부 기간 칸 합이 0 이하이면 다 센 0 칸과 똑같이 그린다(bar-scale)', () => {
+  // 참고 금액 빗금(rough)이 맨 위인 차례 — 0 이하 칸에 빗금이 섞이지 않는지까지 본다
+  const ROUGH_TOP: BarSeries[] = [
+    { name: '참고 금액', tone: 'rough' },
+    { name: '매출', tone: 'accent' },
+  ]
+  // 다 센 칸(눈금 80) · 다 센 0 칸 · 집계 중 0 칸 · 일부 기간 0 칸 · 일부 기간 음수 칸 · 집계 중 섞인 부호(+5 −10) 칸
+  const LOW: BarBucket[] = [
+    { key: 'a', label: 'a', rangeLabel: '첫 주', state: 'complete', values: [30, 50] },
+    { key: 'b', label: 'b', rangeLabel: '둘째 주', state: 'complete', values: [0, 0] },
+    { key: 'c', label: 'c', rangeLabel: '셋째 주', state: 'in-progress', values: [0, 0] },
+    { key: 'd', label: 'd', rangeLabel: '넷째 주', state: 'partial', values: [0, 0] },
+    { key: 'e', label: 'e', rangeLabel: '다섯째 주', state: 'partial', values: [0, -42] },
+    { key: 'f', label: 'f', rangeLabel: '여섯째 주', state: 'in-progress', values: [5, -10] },
+  ]
+  const LOW_AT = [2, 3, 4, 5]
+  const lowChart = (props: Partial<Parameters<typeof StackedBarChart>[0]> = {}) => bars(figureOf(chart({ series: ROUGH_TOP, buckets: LOW, ...props }).root))
+  // 막대 위 글 덩어리(상태·합계)를 뺀 막대 마크업
+  const shape = (bar: Element) => {
+    const copy = bar.cloneNode(true) as Element
+    for (const el of aboveBar(copy)) el.remove()
+    return copy.outerHTML
+  }
+
+  it.each([false, true])('AC-5703.1: 테두리·빗금·조각 없는 w-1/2 감싸개, 높이 0%이고 막대 위 글을 빼면 다 센 0 칸과 마크업이 같다(compact=%s)', (compact) => {
+    for (const motion of [false, true]) {
+      const list = lowChart({ compact, motion })
+      expect(list).toHaveLength(6)
+      for (const i of LOW_AT) {
+        const bar = list[i]!
+        const name = `칸 ${i} motion=${motion}`
+        expect(styleOf(bar), name).toBe('height:0%')
+        for (const cls of ['border', 'border-accent', 'bg-surface']) expect(classesOf(bar), name).not.toContain(cls)
+        expect(bar.querySelector('svg'), name).toBeNull()
+        expect(segmentsOf(bar), name).toEqual([])
+        expect(shape(bar), name).toBe(shape(list[1]!))
+      }
+    }
+  })
+
+  it('AC-5703.1: 막대 위 글은 지금 규칙 그대로 — 기본 크기는 상태 글 + 합계, compact는 합계만, hideZeroTotals는 합 0인 칸만·dense는 모두 뺀다', () => {
+    const above = (bar: Element) => aboveBar(bar).map((el) => leaves(el).map(textOf))
+    const list = lowChart()
+    expect(LOW_AT.map((i) => above(list[i]!))).toEqual([[['집계 중', '0']], [['일부 기간', '0']], [['일부 기간', '−42']], [['집계 중', '−5']]])
+    const small = lowChart({ compact: true })
+    expect(LOW_AT.map((i) => above(small[i]!))).toEqual([[['0']], [['0']], [['−42']], [['−5']]])
+    const hidden = lowChart({ hideZeroTotals: true })
+    expect(LOW_AT.map((i) => above(hidden[i]!))).toEqual([[], [], [['일부 기간', '−42']], [['집계 중', '−5']]])
+    const dense = lowChart({ dense: true })
+    for (const i of LOW_AT) expect(above(dense[i]!), `칸 ${i}`).toEqual([])
+  })
+
+  it('AC-5703.1: 합이 0보다 크면 집계 중·일부 기간 칸은 지금처럼 1px accent 테두리 + 빗금 한 막대다', () => {
+    const buckets = LOW.map((bucket, i) => (i === 2 ? { ...bucket, values: [0, 1] } : i === 3 ? { ...bucket, values: [1, 0] } : bucket))
+    const list = bars(figureOf(chart({ series: ROUGH_TOP, buckets }).root))
+    for (const i of [2, 3]) {
+      expectClasses(list[i], 'relative', 'border', 'border-accent', 'bg-surface')
+      expect(list[i]!.querySelectorAll('svg'), `칸 ${i}`).toHaveLength(1)
+      expect(segmentsOf(list[i]!), `칸 ${i}`).toEqual([])
+      expect(styleOf(list[i]!), `칸 ${i}`).toBe('height:1.25%')
+    }
   })
 })

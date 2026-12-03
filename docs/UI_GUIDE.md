@@ -292,9 +292,10 @@
 - **쌓은 막대.** 첫 계열이 맨 위이고 범례 첫째다. 계열 사이는 2px 띄운다. 막대 폭은 칸의 반, 최대 40px(`compact` 20px)
   - 막대 위 합계는 caption ink-2이고, 마지막 완료 칸만 600 ink다
   - 집계 중·일부 기간 칸은 한 막대로 그리고 빗금(accent 1px 선, 4px 간격 45°) + 1px accent 테두리를 쓴다. 기본 크기에서는 위에 "집계 중"·"일부 기간"을 붙인다
+  - 집계 중·일부 기간 칸도 합이 0 이하이면 다 센 0 칸과 똑같이 그린다(테두리·빗금 없음, 높이 0). 막대 위 글은 위 규칙 그대로다(bar-scale AC-5703.1)
   - 구분 없음 조각(`hatch-warning`)은 쌓은 막대의 한 조각이고 `warning-soft` 바탕 + 빗금(warning 1px 선, 같은 간격) + 1px warning 테두리다. 범례 표시도 같은 색이다
   - `hideZeroTotals`를 주면 합계 0인 칸은 막대 위 글자(합계·상태)가 없다. 화면 읽기 표는 그대로다
-- **순위 막대.** 값 큰 순(같으면 받은 순서), '그 밖' 항목은 맨 뒤. 막대 높이 10px, 폭은 '그 밖' 아닌 최대 값 대비 %. 값 "168명"(small 600), 몫 "23.5%"(small muted, 버림)
+- **순위 막대.** 값 큰 순(같으면 받은 순서), '그 밖' 항목은 맨 뒤. 막대 높이 10px, 폭은 '그 밖'까지 모든 항목의 최대 값 대비 %. 값 "168명"(small 600), 몫 "23.5%"(small muted, 버림)
 - **불러오기.** 폴더 밖에서는 `react` 타입과 `@/types/analysis`의 타입(`Delta`·`BucketState`)만 불러온다. 차트 라이브러리를 쓰지 않는다(새 npm 패키지 없음)
 - 차트 툴팁(마우스 올림 상자)은 이번에 없다. 다음 대시보드 명세에서 정한다
 
@@ -571,6 +572,7 @@
   - 바탕·글자·선: `--st-canvas` #F4F6F9 · `--st-ink` #172B4D · `--st-ink-2` #3B4A63 · `--st-muted` #5B6B82 · `--st-line` #E5EAF1 · `--st-line-2` #CBD3DF
   - 계열: 신환은 지금 `--accent`, 90일초진 `--st-f90` #0D9488, 재진 `--st-ret` #6B89BF, 참고 금액 `--st-ref` #B7791F · `--st-ref-2` #E9C98F, 주의 글자 `--st-warn-ink` #975A16. 옅은 노랑은 지금 `--warning-soft`
   - 시간대 칸 여섯 단계: `--st-h0` #F1F4F8 · `--st-h1` #DCE8FC · `--st-h2` #B5CEF8 · `--st-h3` #7FA9F1 · `--st-h4` #3F7BE6 · `--st-h5` #1D4ED8
+  - 주사치료 현황 종이 오름: `--st-up` #C81E1E · `--st-up-soft` #FDECEC — 보고 탭 '주차별 주사치료 현황' 종이(InjWeekPaper)의 ▲에만 쓴다(그 종이의 ▼은 `--accent-strong`·`--accent-soft`). 한국식 오름 빨강·내림 파랑(2026-12-03 사용자). 다른 통계 칸의 늘어남·줄어듦은 `positive`·`negative` 그대로
   - 모서리·그림자: `--st-r` 14px(768px 미만 12px) · `--st-r-sm` 8px · `--st-card-shadow` `0 1px 2px rgb(23 43 77 / 0.04)`
   - 글자 크기: `--fs-st-15`·`17`·`18`·`22`·`34`·`40`(768px 미만 34 → 28, 40 → 34). 줄 높이 토큰은 없다 — `text-st-*`는 크기만 주므로 쓰는 곳이 `leading-*`을 함께 준다
   - 움직임 시간: `--st-t-toggle` 200ms · `--st-t-period` 300ms · `--st-t-first` 450ms(아래 움직임 규칙만 쓴다)
@@ -579,7 +581,7 @@
   - 화면 폭 경계 넷: `min-[1100px]:` · `min-[1200px]:` · `max-[1200px]:` · `max-[380px]:`. 다른 경계(`min-[900px]:`·`min-[1280px]:`·`xl:` …)는 그대로 잡는다. Tailwind 4의 `max-[Npx]:`는 `width < N`이라 `max-[1200px]:`는 1200px 미만, `max-[380px]:`는 380px 미만이다(`min-[1200px]:`와 겹치지 않는다)
   - 모서리·그림자: `rounded-st`(카드) · `rounded-st-sm`(작은 칸) · `rounded-full`(스위치·꼬리표·바로가기 링크만) · `shadow-st-card`(카드만)
   - 글자 크기: `text-st-15`·`text-st-17`·`text-st-18`·`text-st-22`·`text-st-34`·`text-st-40`
-  - 색: 위 st 색 17개의 `text-st-*`·`bg-st-*`·`border-st-*`(투명도 `/N` 포함). `fill-`·`stroke-`·`ring-`·`outline-` 같은 다른 쓰임은 잡는다 — svg는 `currentColor` + `text-st-*`로 칠한다
+  - 색: 위 st 색 19개의 `text-st-*`·`bg-st-*`·`border-st-*`(투명도 `/N` 포함). `fill-`·`stroke-`·`ring-`·`outline-` 같은 다른 쓰임은 잡는다 — svg는 `currentColor` + `text-st-*`로 칠한다
   - 움직임 이름 일곱(아래)
 - **그대로 금지**(예외 파일에서도): 600 넘는 굵기(`font-bold`·`font-[700]` …)와 300 이하 굵기, 그라데이션(`bg-linear-*`·`from-*` …, 빗금은 svg), `animate-*`, `transition-*`·`duration-*`(200 밖)·`ease-*`·`delay-*`, 지어낸 숫자, 어두운 화면(다크 모드)
 - **움직임**(`globals.css`, CSS만). 차트·통계 칸은 이름만 붙인다. 모션 줄이기 기기에서는 전역 끄기가 모두 끄고, 바탕 강조는 아예 없다. 탭·펼치기·단추 묶음은 움직이지 않는다

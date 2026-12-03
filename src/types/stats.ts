@@ -1,6 +1,7 @@
 import type { RxGroupDef } from './analysis'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { DateRange } from './dates'
+import type { InjWeekView, StatsInjWeekRequest } from './injWeek'
 import type { DayPayload, MonthPayload, MonthSections } from './payload'
 import type { DoctorBreakdown, SunapRates } from './sunap'
 
@@ -211,7 +212,13 @@ export type StatsSectionsRequest = {
   sunap?: StatsSunapGroups
   lines?: DoctorLines | null
 }
-export type StatsWorkerRequest = { type: 'bridge-port' } | StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest
+// 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts)
+export type StatsWorkerRequest =
+  | { type: 'bridge-port' }
+  | StatsLoadRequest
+  | StatsSplitRequest
+  | StatsSectionsRequest
+  | StatsInjWeekRequest
 
 // Worker → 화면. streamId는 화면이 준 요청 id를 돌려주는 것이다: 시간이 지나 포기한 앞 일의 늦은 답을 다음 일의 답으로 받지 않으려고.
 // code는 오류 번호뿐이다(예외 내용을 싣지 않는다)
@@ -219,4 +226,5 @@ export type StatsWorkerMessage =
   | { type: 'loaded'; streamId: string; view: StatsLoaded }
   | { type: 'split-result'; streamId: string; view: RxSplitView }
   | { type: 'sections-result'; streamId: string; view: BitSectionsView }
+  | { type: 'inj-week-result'; streamId: string; view: InjWeekView } // 원장님 이름·달·날짜 칸·숫자만(inj-week AC-8401.5)
   | { type: 'failed'; streamId: string; code: string }

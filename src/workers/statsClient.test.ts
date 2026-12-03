@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -11,7 +12,15 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import { AnalyzeError } from './runAnalysis'
-import { createStatsWorker, requestLoad, requestSections, requestSplit, STATS_TIMEOUT_MS, type WorkerLike } from './statsClient'
+import {
+  createStatsWorker,
+  requestInjWeek,
+  requestLoad,
+  requestSections,
+  requestSplit,
+  STATS_TIMEOUT_MS,
+  type WorkerLike,
+} from './statsClient'
 
 const REQ = { streamId: 'stream-1', from: '2026-09-01', to: '2026-11-01', today: '2026-11-01', closeToday: true }
 const VIEW: StatsLoaded = {
@@ -713,5 +722,97 @@ describe('AC-9903.2 requestSections — 만든 줄은 이름·코드만 lines로
     const sunap = { block: { id: 't00000000000000a1', codes: ['MM042'] }, pt: { id: 't00000000000000a2', codes: ['B4001'] } }
     void requestSections(fake.like, { ...RANGE, previous: PREVIOUS, sunap, lines: CLEAN })
     expect(fake.sent).toEqual([{ type: 'sections', streamId: sectionsIdOf(fake), ...RANGE, previous: PREVIOUS, sunap, lines: CLEAN }])
+  })
+})
+
+// 주차별 주사치료 현황(inj-week AC-8401.1): [보고] 탭 카드가 달 목록·묶음 열쇠로 묻는다. 묶음 열쇠·달은 모두 지어낸 값이다
+describe('AC-8401.1 requestInjWeek — 가짜 Worker', () => {
+  const GROUP = 't00000000000000e1'
+  const INJ_VIEW: InjWeekView = { kind: 'ready', range: { from: '2026-09-01', to: '2026-11-01' }, available: ['2026-09', '2026-10'], pages: [] }
+  const injIdOf = (fake: ReturnType<typeof fakeWorker>, index = fake.sent.length - 1) => (fake.sent[index] as StatsInjWeekRequest).streamId
+
+  it('AC-8401.1: Worker에는 달 글자·묶음 열쇠·일 번호(inj-week-N)만 간다(다른 칸을 넘겨도). 달 목록은 새로 만든다', () => {
+    const fake = fakeWorker()
+    const months = ['2026-09', '2026-10']
+    const asked = { months, group: GROUP, name: '가짜 묶음', codes: ['MM042'], hospitalName: '가짜의원' }
+    void requestInjWeek(fake.like, asked)
+    const streamId = injIdOf(fake)
+    expect(streamId).toMatch(/^inj-week-\d+$/)
+    expect(fake.sent).toEqual([{ type: 'inj-week', streamId, months: ['2026-09', '2026-10'], group: GROUP }])
+    expect((fake.sent[0] as StatsInjWeekRequest).months).not.toBe(months)
+    expect(JSON.stringify(fake.sent)).not.toContain('가짜')
+    expect(JSON.stringify(fake.sent)).not.toContain('MM042')
+  })
+
+  it('AC-8401.1: 빈 달 목록도 그대로 싣는다(Worker가 기본 달로 센다)', () => {
+    const fake = fakeWorker()
+    void requestInjWeek(fake.like, { months: [], group: GROUP })
+    expect(fake.sent).toEqual([{ type: 'inj-week', streamId: injIdOf(fake), months: [], group: GROUP }])
+  })
+
+  it('AC-8401.1: 부를 때마다 번호가 다르고 처방별·세 칸 번호와도 겹치지 않는다', () => {
+    const fake = fakeWorker()
+    void requestInjWeek(fake.like, { months: [], group: GROUP })
+    void requestSections(fake.like, RANGE)
+    void requestSplit(fake.like, RANGE)
+    void requestInjWeek(fake.like, { months: [], group: GROUP })
+    const ids = fake.sent.map((message) => (message as { streamId: string }).streamId)
+    expect(new Set(ids).size).toBe(4)
+  })
+
+  it.each([
+    ['ready', INJ_VIEW],
+    ['none', { kind: 'none' } as InjWeekView],
+    ['old-helper', { kind: 'old-helper' } as InjWeekView],
+    ['no-group', { kind: 'no-group' } as InjWeekView],
+  ])('AC-8401.1·AC-8401.8: inj-week-result(%s) → 받은 모양으로 resolve, 듣기를 떼고 Worker는 끝내지 않는다', async (_name, view) => {
+    const fake = fakeWorker()
+    const running = requestInjWeek(fake.like, { months: ['2026-10'], group: GROUP })
+    fake.reply({ type: 'inj-week-result', streamId: injIdOf(fake), view })
+    await expect(running).resolves.toEqual(view)
+    expect(fake.worker.terminate).not.toHaveBeenCalled()
+    expect(fake.worker.onmessage).toBeNull()
+    expect(fake.worker.onerror).toBeNull()
+    expect(fake.worker.onmessageerror).toBeNull()
+  })
+
+  it('AC-8401.1: 같은 번호라도 다른 종류의 답(sections-result)은 주차별 답으로 받지 않는다', async () => {
+    const fake = fakeWorker()
+    const running = requestInjWeek(fake.like, { months: [], group: GROUP })
+    const streamId = injIdOf(fake)
+    fake.reply({ type: 'sections-result', streamId, view: { kind: 'none' } })
+    expect(fake.worker.onmessage).not.toBeNull()
+    fake.reply({ type: 'inj-week-result', streamId, view: INJ_VIEW })
+    await expect(running).resolves.toEqual(INJ_VIEW)
+  })
+
+  it('AC-8401.1: 정해 둔 시간은 120초다. timeoutMs도 받는다', async () => {
+    vi.useFakeTimers()
+    const fake = fakeWorker()
+    const failure = failureOf(requestInjWeek(fake.like, { months: [], group: GROUP }))
+    let settled = false
+    void failure.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(STATS_TIMEOUT_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await failure).code).toBe('E-ANALYZE-TIMEOUT')
+
+    const short = failureOf(requestInjWeek(fakeWorker().like, { months: [], group: GROUP }, { timeoutMs: 50 }))
+    await vi.advanceTimersByTimeAsync(50)
+    expect((await short).code).toBe('E-ANALYZE-TIMEOUT')
+  })
+
+  it('AC-8401.8: failed의 번호를 그대로 reject, 표에 없는 글자는 옮기지 않고 E-ANALYZE-FAILED', async () => {
+    const fake = fakeWorker()
+    const known = failureOf(requestInjWeek(fake.like, { months: [], group: GROUP }))
+    fake.reply({ type: 'failed', streamId: injIdOf(fake), code: 'E-ANALYZE-FAILED' })
+    expect((await known).code).toBe('E-ANALYZE-FAILED')
+
+    const leak = `차트 ${'9'}${'00001'}`
+    const unknown = failureOf(requestInjWeek(fake.like, { months: [], group: GROUP }))
+    fake.reply({ type: 'failed', streamId: injIdOf(fake), code: leak })
+    const error = await unknown
+    expect(error.code).toBe('E-ANALYZE-FAILED')
+    expect(error.message).not.toContain(leak)
   })
 })

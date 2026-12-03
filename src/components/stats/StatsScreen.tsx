@@ -8,16 +8,20 @@ import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { compareYmd } from '@/lib/analytics/dates'
+import { compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
+import { readInjGroupChoice } from '@/lib/storage/injGroup'
+import { saveInjWeeks } from '@/lib/storage/injWeeks'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
+import type { InjWeekCardInput } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PeriodCard } from './PeriodCard'
+import { collectInjPages, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
 import { BitLoadContext, type BitLoad } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
@@ -34,6 +38,8 @@ import { useStatsGoals } from './useStatsGoals'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
 import { useStatsRxGroups } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
+import { useInjGroupPick } from './useInjGroupPick'
+import { useSavedInjWeek } from './useSavedInjWeek'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
@@ -54,6 +60,8 @@ import { useViewSums } from './viewSums'
 // 목표 칸·월간 보고서는 data.revision과 비트 매출 읽기(sync)가 끝난 횟수가 늘 때마다 다시 읽는다: 매출은 통계 저장 뒤에 저장되므로 그 뒤 읽어야 새 총액이다(AC-6102.6·AC-6108.5)
 // 매출(stats-revenue REQ-4108, design.md '화면 잇기'): 저장된 매출은 열 때 읽어 기간 요약 둘째 줄·매출 칸에 그린다(useStatsRevenue). 비트 매출은 [이 기간 불러오기]가
 // 통계 조각을 모두 저장한 뒤에만 같은 일 안에서 통계가 쥔 같은 비트 연결(useStatsWorker.revenueDays)로 읽는다. 열기만 해서는 비트에서 읽지 않는다
+// 주사치료 현황 저장본(inj-save design.md §3): keepAt 조각을 저장하면 기다리지 않고 기본 주사 묶음의 가장 새 13달 장을 Worker에 물어 저장한다(서버에는 원장님 이름·숫자만).
+// 이 탭에서 비트를 불러오지 않았으면 [보고] 탭을 열 때 저장본을 읽어(보는 중이면 보는 의원 것) 주차별 주사치료 현황 카드를 저장본으로 그린다
 
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7). 시안에 없다
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
@@ -178,7 +186,8 @@ type UisUploadSlot = (look: UisUploadLook) => ReactNode
 
 export function StatsScreen({ hospitalName: myName, today }: { hospitalName: string; today: string }) {
   // 다른 의원을 보는 중(admin-view AC-8008.1)이면 칸 복사 글·보고 문장의 이름은 보는 의원 이름이다
-  const hospitalName = useViewing()?.name ?? myName
+  const viewing = useViewing()
+  const hospitalName = viewing?.name ?? myName
   // 의사랑 의원(병원 정보를 읽었고 emr가 uisarang)이면 비트·파일 고르기 칸 대신 올리기 칸 자리이고 빈 글이 의사랑 글이다. 읽는 중·실패는 비트 그대로
   const clinic = useClinicProfile()
   const uis = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
@@ -187,7 +196,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const { todayDone } = data
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
-  const { state, helloError, retry, load, split, sections, revenueDays, helperVersion } = useStatsWorker()
+  const { state, helloError, retry, load, split, sections, injWeek, revenueDays, helperVersion } = useStatsWorker()
   const groups = useStatsRxGroups(data.input?.days ?? NO_DAYS)
   const sunap = useStatsSunap(range, groups)
   const sunapDefs = sunap.defs
@@ -233,10 +242,14 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [revenueRun, setRevenueRun] = useState<{ whole: DateRange; closeToday: boolean } | null>(null)
   const [revenueHidden, setRevenueHidden] = useState<RevenueFailure | null>(null)
   const working = useRef(false)
+  // 주사치료 현황 모으기 차례(inj-save AC-8203.3): keepAt 조각을 Worker에 보내기 전에 올린다. 앞 모으기는 번호가 바뀌면 더 묻지 않고 저장하지 않는다
+  const injTurn = useRef(0)
   // 기간 카드 '오늘 진료 끝'(처음 꺼짐). 빈 자리 단추도 같은 값으로 불러온다(AC-9104.4·9105.3)
   const [closeToday, setCloseToday] = useState(false)
   // 이 창에서 마지막으로 비트를 불러온 시각(진료 줄을 Worker에 남긴 조각이 온 때, 상태 한 줄 '비트 자료' 칸 AC-9106.4 (가))
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
+  // 같은 때의 한국 날짜(주차별 주사치료 현황 종이 머리 'YYYY-MM-DD 불러옴', inj-week AC-8403.1). 불러오기 수(loads)와 함께 넘긴다
+  const [loadedOn, setLoadedOn] = useState<string | null>(null)
   // 고른 탭(처음 요약, AC-9101.4) · 카드 안 탭 고르기(seq가 늘면 그 이름 탭을 고른다) · 제목 초점을 옮길 탭(jump마다 새 값)
   const [tab, setTab] = useState<StatsTabId>('summary')
   const [innerPick, setInnerPick] = useState<{ name: string; seq: number } | null>(null)
@@ -244,6 +257,22 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const readOnly = useReadOnly()
   // 이 기기에서 비트를 불러올 수 있음(AC-9104.5·9108.1): 연결 ready · 보는 중 아님 · 의사랑 아님
   const loadable = state === 'ready' && !readOnly && !uis
+  // 주차별 주사치료 현황 저장본(inj-save AC-8205.1): 이 탭에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고 의사랑이 아니며 [보고] 탭일 때 읽는다
+  // (병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
+  const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && tab === 'report')
+  const injWho = viewing !== null ? 'admin' : 'clinic'
+  // 관리자 보는 의원 저장본 카드의 저장 묶음 고르기(inj-group AC-8304.5): 저장본 길이고 보는 중일 때만 고른 묶음을 읽는다
+  const injPick = useInjGroupPick(savedInj !== null && injWho === 'admin', viewing?.hospitalId ?? null, groups.groups)
+  const groupsReading = groups.state === 'reading'
+  // [보고] 탭 카드 입력: 이 탭에서 불러왔으면 살아 있는 숫자(inj-week 그대로), 아니면 다 읽은 저장본, 둘 다 아니면 카드 없음.
+  // 관리자 저장본은 고른 묶음과 그 병원 처방 묶음을 다 읽을 때까지 카드 없음, 다 되면 pick을 함께 넘긴다(그 병원 화면은 pick 없음)
+  const injCard = useMemo((): InjWeekCardInput | undefined => {
+    if (loads > 0 && loadedOn !== null) return { ask: injWeek, loads, loadedOn }
+    if (savedInj === null) return undefined
+    if (injWho === 'clinic') return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj } }
+    if (injPick === null || injPick === 'reading' || groupsReading) return undefined
+    return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj, pick: injPick } }
+  }, [injWeek, loads, loadedOn, savedInj, injWho, injPick, groupsReading])
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous
@@ -338,6 +367,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         const part = plan.parts[i]!
         if (plan.parts.length > 1) setPartAt({ plan, at: i })
         let view: StatsLoaded
+        // keepAt 조각은 Worker 메모리를 바꾸므로 보내기 전에 모으기 차례를 올린다: 앞 모으기가 새 메모리의 장을 옛 장과 섞지 않는다(inj-save AC-8203.3)
+        let turn: number | null = null
+        if (i === plan.keepAt) {
+          injTurn.current += 1
+          turn = injTurn.current
+        }
         try {
           // keep은 keepAt 조각만 참이라 메시지에 칸이 없다: 그 조각의 진료 줄이 Worker 메모리에 남아 처방별·세 칸이 그것으로 답한다
           view = await load({ range: part.read, today, closeToday: i === 0 && closeToday, keep: i === plan.keepAt, groups: groupDefs, sunap: sunapAtLoad })
@@ -350,6 +385,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         if (i === plan.keepAt) {
           setLoads((n) => n + 1)
           setLoadedAt(clockOf(new Date()))
+          setLoadedOn(todayInKorea())
         }
         if (view.quality !== 'valid' || view.months === null || view.days === null) {
           const note: Incomplete = { kind: 'bit', checks: view.checks, past: plan.past }
@@ -361,12 +397,26 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         const saved = await data.save(partSave(view, part))
         setSavedUnread(saved)
         if (!saved) return i === 0 ? false : stop(i, '(오류 번호 E-STATS-SAVE-FAILED)')
+        // 확인 통과 · 저장 성공한 keepAt 조각이면 기다리지 않고 주사치료 현황 장을 모아 저장한다. 실패는 조용히 버린다(inj-save AC-8203.1·AC-8203.2)
+        if (turn !== null) void saveTabInjWeeks(turn).catch(() => undefined)
       }
       if (!plan.past) setRun({ plan, done: plan.parts.length, savedTo, closeToday, stop: null })
       return true
     } finally {
       setPartAt(null)
     }
+  }
+
+  // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203, design.md §3 '모으기'): 저장 묶음 하나로 Worker에 가장 새 13달 장을 한 달씩 물어 모아 저장한다.
+  // 저장 묶음(inj-group AC-8303.1) = 맨 앞에서 읽은 고른 묶음 → 없으면 기본 규칙. 고른 묶음 읽기가 실패하면 던져 이번 저장은 없다(부르는 곳이 조용히 버림).
+  // 저장 묶음이 없거나 Worker 답이 ready가 아니면 저장하지 않는다. 새 keepAt 조각이 Worker에 가면(차례가 바뀌면) 더 묻지 않고 저장하지 않는다
+  async function saveTabInjWeeks(turn: number) {
+    const chosen = await readInjGroupChoice()
+    const group = saveInjGroup(groups.groups, chosen)
+    if (group === null) return
+    const alive = () => injTurn.current === turn
+    const pages = await collectInjPages(injWeek, group.key, { newest: TAB_SAVE_MONTHS }, alive)
+    if (pages.length > 0 && alive()) await saveInjWeeks(saveRowsOf(pages, group))
   }
 
   // 통계 조각을 모두 저장한 뒤 같은 일 안에서 불러올 기간 전체의 매출 빈 날을 읽고 저장한다(stats-revenue AC-4108.2). sync는 거절하지 않고 끝나면 다시 읽는다.
@@ -603,6 +653,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 tab={tab}
                 onJump={jump}
                 loadable={loadable}
+                // 주차별 주사치료 현황(inj-week design.md §6 · inj-save AC-8205.1): 이 기기에서 비트로 불러왔으면 살아 있는 숫자, 아니면 저장본
+                injWeek={injCard}
               />
             </InnerPickContext.Provider>
           </BitLoadContext.Provider>

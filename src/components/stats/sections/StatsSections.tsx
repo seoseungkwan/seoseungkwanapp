@@ -3,6 +3,7 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { Icon } from '@/components/common/Icon'
 import { planLoad } from '@/components/stats/loadPlan'
 import { pickReportText, type ReportRx } from '@/components/stats/periodPick'
+import { InjWeekSection } from '@/components/stats/report/InjWeekSection'
 import { rxCatalog } from '@/components/stats/rxPickView'
 import { revenueCells, revenueTabs, type RevenueInput } from '@/components/stats/revenueView'
 import { CARD_IDS, doctorsTab, showDots, type StatsTabId, type TabJump } from '@/components/stats/tabs/statsTabs'
@@ -20,6 +21,7 @@ import { useUisPeriods, type UisPeriodsView } from '@/components/stats/uisarang/
 import { summaryCells, summaryDesc, type StatsInput, type StatsRange } from '@/components/stats/view'
 import type { ViewSums } from '@/components/stats/viewSums'
 import { addDays } from '@/lib/analytics/dates'
+import type { InjWeekCardInput } from '@/types/injWeek'
 import type { RevenueCodeTotal, RevenueMonthCode, SavedRevenueDay } from '@/types/revenue'
 import type { RxGroup } from '@/types/rxGroups'
 import type { DoctorLines, RxSplitView } from '@/types/stats'
@@ -63,6 +65,8 @@ import { WeekdaySection } from './WeekdaySection'
 //   원장님별: 카드 하나에 원장님별 환자·매출 → 원장님별 예약·전환 → 원장님별 진료(AC-9103.1). 비트 답이 없으면 빈 자리 하나, 기다리면 비움, 원장님 한 분이면 한 줄
 //     (doctorsTab, AC-9103.5·9103.6). 의사랑 의원은 셀 수 없음 안내(AC-9103.8). bit를 받거나 의사랑 의원일 때만
 //   보고: 원장님 보고 문장 · 월간 보고서(wide를 받으면 늘, AC-9109.3). 인쇄([인쇄])에는 그 보고서 종이만 나온다
+//     그 아래 주차별 주사치료 현황(inj-week AC-8402.1): injWeek를 받고 의사랑 의원이 아닐 때만. [묶음 고치기]는 처방 탭 묶음별 추세로 옮긴다.
+//     injWeek.saved가 있으면 저장본 카드다(inj-save AC-8205.1). 살아 있는 카드와 저장본 카드가 바뀌면 카드 상태를 새로 시작한다(key)
 // 매출·예약·전환·예약 카드를 주지 않으면(시험에서만) 그 패널도 없다(AC-9101.9). 탭 줄(StatsTabBar)은 통계 화면이 그린다.
 // 비트 전용 빈 자리 상자(BitEmpty)의 [이 기간 불러오기]는 통계 화면이 BitLoadContext로 준다(이 틀은 모른다).
 // 고른 기간(stats-period)이면 보고 칸에 [고른 기간 보고](저장된 숫자로 만든 글)를 넣고, 처방별 신환·재진 설명 끝에 기간 이름을 붙인다.
@@ -163,6 +167,9 @@ type Props = {
   // 원장님별 진료 만든 줄(room-rx REQ-9905): lines = useDoctorLines 값, asked = 지금 보기를 센 줄(줄 번호 → 이름, 답이 없으면 null).
   // 주지 않으면 '원장님별 진료' 칸이 없다
   doctorLines?: { lines: DoctorLinesView; asked: DoctorLines | null }
+  // 주차별 주사치료 현황(inj-week design.md §6): ask = useStatsWorker.injWeek, loads = 비트에서 불러온 횟수, loadedOn = 마지막 불러오기가 끝난 한국 날짜.
+  // 통계 화면은 이 기기에서 비트로 불러온 뒤에 주고, 불러오기 전에는 저장본(saved, inj-save REQ-8205)을 준다. 주지 않으면 그 칸이 없다
+  injWeek?: InjWeekCardInput
 }
 
 // 마지막 끝난 날: 통계 화면은 매출 값에 오늘 진료 끝을 반영한 날을 준다. 매출을 주지 않으면 어제다
@@ -205,7 +212,7 @@ function DoctorsBody({ bit, range, hospitalName, sunap, groups, catalog, doctorL
   )
 }
 
-export function StatsSections({ input, saved, split, report, hospitalName, groups, tab, onJump, loadable, revision = 0, bit, revenue, sunap, calendar, wide, goals, salesRevision = revision, sums, doctorLines }: Props) {
+export function StatsSections({ input, saved, split, report, hospitalName, groups, tab, onJump, loadable, revision = 0, bit, revenue, sunap, calendar, wide, goals, salesRevision = revision, sums, doctorLines, injWeek }: Props) {
   const pick = useMemo(() => pickReport(input, groups.groups), [input, groups.groups])
   const clinic = useClinicProfile()
   const honorific = clinic.profile.honorific
@@ -407,6 +414,18 @@ export function StatsSections({ input, saved, split, report, hospitalName, group
               goal={goals?.goal}
               revision={salesRevision}
               uis={uis}
+            />
+          )}
+          {!uis && injWeek !== undefined && (
+            <InjWeekSection
+              key={injWeek.saved === undefined ? 'live' : 'saved'}
+              ask={injWeek.ask}
+              loads={injWeek.loads}
+              loadedOn={injWeek.loadedOn}
+              hospitalName={hospitalName}
+              groups={groups.groups}
+              onEditGroups={() => onJump({ tab: 'rx', inner: GROUP_TREND })}
+              saved={injWeek.saved}
             />
           )}
         </StatsCard>

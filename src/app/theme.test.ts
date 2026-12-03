@@ -195,6 +195,9 @@ const ST_COLOR_TOKENS: Record<string, string> = {
   'st-h3': '#7FA9F1',
   'st-h4': '#3F7BE6',
   'st-h5': '#1D4ED8',
+  // 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 2026-12-03 사용자 "상승 빨간으로 바꿔")
+  'st-up': '#C81E1E',
+  'st-up-soft': '#FDECEC',
 }
 // 글자 크기 여섯. 줄 높이 토큰은 없다(design.md 5-1) — Tailwind text-st-*는 크기만 주므로 쓰는 곳이 leading-*을 함께 준다
 const ST_TEXT_SIZES = [15, 17, 18, 22, 34, 40] as const
@@ -428,7 +431,7 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     }
   })
 
-  it('AC-202.2·AC-4416.1·AC-8503.1: 색은 :root 색 토큰 전부(차트·항목 색, 통계 화면 st-* 17색, 예약 색판 cal-* 11색·글자색·기본 색, 직원·지도 전용 색 포함)를 같은 이름으로 가리키고, 옛 색 별칭(ok·danger·warn)은 남지 않는다', () => {
+  it('AC-202.2·AC-4416.1·AC-8503.1: 색은 :root 색 토큰 전부(차트·항목 색, 통계 화면 st-* 19색(inj-week AC-8403.2 오름 빨강 둘 포함), 예약 색판 cal-* 11색·글자색·기본 색, 직원·지도 전용 색 포함)를 같은 이름으로 가리키고, 옛 색 별칭(ok·danger·warn)은 남지 않는다', () => {
     const colors = themeDecls().filter(([name]) => name.startsWith('--color-') && name !== '--color-*')
     const names = colors.map(([name]) => name)
     expect(names.length, '같은 색 이름을 두 번 선언했다').toBe(new Set(names).size)

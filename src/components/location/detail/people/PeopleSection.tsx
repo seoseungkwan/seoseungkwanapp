@@ -64,7 +64,7 @@ export function PeopleSection({ snapshot: s, howCtx, howOpen, onHow, onRetry, on
   )
 }
 
-// 나이대 넷: 이름 · 막대(50%면 꽉 참, 60세 이상만 진하게) · `{%} · {명}명`
+// 나이대 넷: 이름 · 막대(폭 = 그 %, 100%면 꽉 참 · specs/bar-scale AC-5701.5, 60세 이상만 진하게) · `{%} · {명}명`
 function Ages({ got, ...pass }: Pass & { got: Got<People> }) {
   return (
     <div className="min-w-0">
@@ -79,7 +79,7 @@ function Ages({ got, ...pass }: Pass & { got: Got<People> }) {
                 <div key={g.label} className="grid grid-cols-[64px_minmax(0,1fr)_96px] items-center gap-2 text-small">
                   <span className="text-ink">{g.label}</span>
                   <div className="h-2 border border-line bg-canvas">
-                    <i className={`block h-full ${i === groups.length - 1 ? 'bg-accent' : 'bg-chart-3'}`} style={{ width: `${Math.min(100, (g.pct ?? 0) * 2)}%` }} />
+                    <i className={`block h-full ${i === groups.length - 1 ? 'bg-accent' : 'bg-chart-3'}`} style={{ width: `${Math.min(100, Math.max(0, g.pct ?? 0))}%` }} />
                   </div>
                   <span className="text-right tabular-nums text-ink-2">{`${pctText(g.pct)} · ${commaText(g.count)}명`}</span>
                 </div>
@@ -92,18 +92,16 @@ function Ages({ got, ...pass }: Pass & { got: Got<People> }) {
   )
 }
 
-const BAR_MIN_PX = 40
-const BAR_SPAN_PX = 50
+const BAR_MAX_PX = 90
 
-// 4년 추세: 머리 `{n}년 추세 ▲ +x%` `({처음 연월}부터 · 해마다 10월)` · 해마다 막대(마지막 해만 진하게) · 아래 해
+// 4년 추세: 머리 `{n}년 추세 ▲ +x%` `({처음 연월}부터 · 해마다 10월)` · 해마다 막대(높이 = total ÷ 보이는 해 가장 큰 total × 90px, 바닥 0부터 · specs/bar-scale AC-5702.5, 마지막 해만 진하게) · 아래 해
 function TrendBars({ got, ...pass }: Pass & { got: Got<Trend> }) {
   const shown = shownOf(got)
   const rows = shown ? [...shown.v].sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : 0)) : []
   const ch = trendChange(rows)
   const cols = { gridTemplateColumns: `repeat(${Math.max(1, rows.length)}, minmax(0, 1fr))` }
-  const lo = rows.length ? Math.min(...rows.map((r) => r.total)) * 0.9 : 0
   const hi = rows.length ? Math.max(...rows.map((r) => r.total)) : 0
-  const height = (t: number) => (hi > lo ? BAR_MIN_PX + ((t - lo) / (hi - lo)) * BAR_SPAN_PX : BAR_MIN_PX + BAR_SPAN_PX / 2)
+  const height = (t: number) => (hi > 0 ? (t / hi) * BAR_MAX_PX : 0)
   return (
     <div className="min-w-0">
       <p className="text-small font-semibold text-ink">

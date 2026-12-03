@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통계 보고 탭 — 주차별 주사치료 현황 (시안 3)</title>
+<!--
+  specs/inj-week 화면 시안 3판 (한 파일). 통계 탭 '보고' 칸 맨 아래에 카드 하나가 더해진다.
+  1판(2026-12-03 승인): 화면에 보이는 종이 = [인쇄](A4 가로), 비트 숫자로 저절로 계산.
+  2판(같은 날 "더 개선할건" → ②③④): 한 달 = 종이 두 장(1장 주차별 현황, 2장 원장님 비교 — 원장님 나란히 · 신환이 다시 왔나 · 주사한 날 vs 안 한 날).
+  3판(같은 날 "더 좋아보이면 좋을거같은데"): 내용·글은 2판 그대로, 모양만 다듬음 — 색 띠 머리 · 요약 칸 강조 · 표 줄무늬 · 주사율 칸 안 막대 ·
+       총평 강조 상자 · 원장님 색 점(그래프와 같은 색) · 주차별 총 진료비는 막대 · 2장의 신환 행방은 쌓은 막대, 주사한 날 vs 안 한 날은 짝 막대 · 쪽 번호.
+  색은 웹앱 통계 화면(흰 종이, 파란 강조)을 따른다. 인쇄는 print-color-adjust: exact.
+  원장님 이름·숫자는 모두 지어낸 예시다(씨앗 고정 난수). 어디로도 보내지 않는다. 바깥 글꼴·그림·주소를 부르지 않는다. PC 화면만.
+  상태 ?s=loaded(10월) | partial(11월, 14일까지 불러옴) | three(최근 3달 인쇄) | one(원장님 1명) | nogroup(주사 묶음 없음) | outside(불러온 기간 밖의 달)
+-->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE; --navy: #1E3A8A;
+  --cat-1: #2563EB; --cat-2: #0F766E; --cat-3: #B45309; --cat-4: #6D28D9; --cat-5: #6B7280;
+  --up: #C81E1E; --up-bg: #FDECEC; --down: #1D4ED8; --down-bg: #EAF1FE;
+  --head-bg: #F1F5FB; --zebra: #FAFBFD; --total-bg: #EEF3FD;
+  --fs-caption: 12px; --fs-small: 13px; --fs-body: 14px; --fs-title: 20px;
+  --r-control: 4px;
+  --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --page: #E9ECF1; --tag-bg: #FEF3C7; --tag-fg: #92400E;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 var(--fs-body)/22px var(--font-ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+h1, h2, h3, h4, h5, p, ul, li { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, select, textarea { font: inherit; color: inherit; }
+
+.page { padding: 24px 16px 48px; display: grid; gap: 16px; }
+.wrap { width: 100%; max-width: 1180px; margin: 0 auto; }
+.head h1 { font-size: 22px; line-height: 30px; font-weight: 600; margin-bottom: 4px; }
+.tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); font-size: 12px; line-height: 18px; font-weight: 600; vertical-align: middle; }
+.head p { color: var(--ink-2); max-width: 100ch; font-size: var(--fs-small); }
+.states { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.states a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-size: 12px; text-decoration: none; }
+.states a[aria-current] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.frame { margin: 0 auto; width: 100%; max-width: 1180px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 24px 24px 32px; }
+.crumb { font-size: var(--fs-small); color: var(--muted); }
+.existing { margin-top: 12px; padding: 12px 16px; border: 1px dashed var(--line-strong); border-radius: var(--r-control); background: var(--canvas); color: var(--muted); font-size: var(--fs-small); }
+.card { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line-strong); }
+.card-h { font-size: var(--fs-title); line-height: 28px; font-weight: 600; }
+.card-sub { margin-top: 4px; color: var(--muted); font-size: var(--fs-small); }
+.tools { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.tool { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--ink-2); }
+.month { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-control); overflow: clip; }
+.month button { height: 32px; width: 32px; border: 0; background: var(--surface); cursor: pointer; color: var(--ink-2); }
+.month button[aria-disabled="true"] { color: var(--faint); cursor: default; }
+.month b { padding: 0 12px; font-weight: 600; border-left: 1px solid var(--line-strong); border-right: 1px solid var(--line-strong); line-height: 32px; }
+select { height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-control); overflow: clip; }
+.seg button { height: 32px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; font-size: var(--fs-small); color: var(--ink-2); }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.btn { height: 32px; padding: 0 14px; border-radius: var(--r-control); border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; font-size: var(--fs-small); cursor: pointer; }
+.btn.ghost { background: var(--surface); color: var(--accent-strong); }
+.range { font-size: var(--fs-caption); color: var(--muted); }
+.box { margin-top: 16px; padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--canvas); }
+.box h4 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.box p { color: var(--ink-2); font-size: var(--fs-small); }
+.box .btn { margin-top: 10px; }
+.memo { margin-top: 14px; display: grid; gap: 6px; }
+.memo label { font-size: var(--fs-small); color: var(--ink-2); font-weight: 600; }
+.memo textarea { width: 100%; min-height: 54px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-control); resize: vertical; font-size: var(--fs-small); }
+.memo .hint { font-size: var(--fs-caption); color: var(--muted); }
+.papers { margin-top: 18px; display: grid; gap: 18px; justify-items: center; }
+.papers-cap { font-size: var(--fs-caption); color: var(--muted); }
+
+/* ── 종이(A4 가로 297×210) ── */
+.paper { width: 1122px; min-height: 793px; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 2px 12px rgba(15, 23, 42, .08); display: flex; flex-direction: column; font-size: 10.5px; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.band { background: linear-gradient(100deg, var(--navy) 0%, var(--accent) 100%); color: #fff; padding: 14px 28px 12px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.band h2 { font-size: 21px; line-height: 28px; font-weight: 700; letter-spacing: -.2px; }
+.band .meta { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
+.band .chip { background: rgba(255, 255, 255, .16); border-radius: 999px; padding: 1px 9px; font-size: 10px; line-height: 16px; }
+.band .right { text-align: right; font-size: 10px; line-height: 15px; opacity: .9; white-space: nowrap; }
+.band .badge { display: inline-block; border: 1px solid rgba(255, 255, 255, .55); border-radius: 3px; padding: 0 6px; font-weight: 700; letter-spacing: .6px; font-size: 9px; margin-bottom: 3px; }
+.p-in { padding: 12px 28px 8px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+
+.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.kpi { position: relative; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px 7px 13px; background: #FBFCFE; }
+.kpi::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.kpi .k { color: var(--muted); font-size: 10px; }
+.kpi .v { font-size: 18px; font-weight: 700; line-height: 24px; letter-spacing: -.2px; }
+.kpi .d { display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--muted); }
+.pill { display: inline-block; border-radius: 999px; padding: 0 6px; font-weight: 600; font-size: 9.5px; line-height: 15px; }
+.pill.up { background: var(--up-bg); color: var(--up); } .pill.down { background: var(--down-bg); color: var(--down); } .pill.none { background: #F3F4F6; color: var(--faint); }
+.up { color: var(--up); } .down { color: var(--down); }
+
+.room-h { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.room-h b { font-size: 12px; }
+.room-h .sub { color: var(--muted); }
+.room-h .stat { margin-left: auto; display: flex; gap: 12px; color: var(--ink-2); }
+.room-h .stat em { font-style: normal; font-weight: 700; color: var(--ink); }
+table.wk { width: 100%; border-collapse: collapse; font-size: 10px; }
+table.wk th { background: var(--head-bg); color: #334155; font-weight: 600; text-align: center; padding: 3px 6px; border-bottom: 1px solid #CBD5E1; white-space: nowrap; }
+table.wk td { padding: 2.5px 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid #EEF1F5; }
+table.wk td:first-child { text-align: left; color: var(--ink-2); }
+table.wk tbody tr:nth-child(even) td { background: var(--zebra); }
+table.wk tr.total td { background: var(--total-bg); border-top: 1.5px solid #93B4F5; border-bottom: 0; font-weight: 700; color: var(--ink); }
+table.wk tr.wait td { color: var(--faint); background: repeating-linear-gradient(135deg, #fff 0 6px, #F8FAFC 6px 12px); }
+table.wk td.rate { position: relative; font-weight: 700; }
+table.wk td.rate .fill { position: absolute; left: 4px; top: 3px; bottom: 3px; border-radius: 2px; opacity: .13; }
+table.wk td.rate span { position: relative; }
+table.wk td.thin { color: var(--faint); font-weight: 400; }
+table.wk td.thin .fill { opacity: .05; }
+
+.cmt { border-left: 3px solid var(--accent); background: #F5F8FE; border-radius: 0 6px 6px 0; padding: 7px 12px; }
+.cmt h4 { font-size: 11.5px; font-weight: 700; margin-bottom: 3px; color: var(--navy); }
+.cmt li { padding-left: 11px; position: relative; } .cmt li::before { content: ''; position: absolute; left: 2px; top: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.cmt .mine { margin-top: 3px; color: var(--ink-2); border-top: 1px dashed #C7D5F3; padding-top: 3px; }
+
+.charts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.chart { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px 4px; }
+.chart h4 { font-size: 10.5px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+.legend { display: flex; gap: 8px; font-size: 9px; font-weight: 500; color: var(--ink-2); }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: -1px; margin-right: 3px; }
+.chart svg { width: 100%; height: auto; display: block; }
+
+.p-foot { margin-top: auto; border-top: 1px solid var(--line); padding: 5px 28px 8px; display: flex; gap: 20px; justify-content: space-between; font-size: 9px; color: var(--muted); }
+.p-foot .no { white-space: nowrap; font-weight: 600; color: var(--ink-2); }
+
+/* 2장 */
+.sec h3 { font-size: 14px; font-weight: 700; margin-bottom: 6px; display: flex; align-items: baseline; gap: 8px; }
+.sec h3 small { font-size: 10px; font-weight: 400; color: var(--muted); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.share { display: inline-block; vertical-align: middle; width: 54px; height: 6px; border-radius: 3px; background: #EEF1F5; margin-left: 6px; overflow: hidden; }
+.share i { display: block; height: 100%; }
+table.wk.big { font-size: 12px; } table.wk.big th { padding: 6px 10px; } table.wk.big td { padding: 7px 10px; }
+.fate { display: grid; gap: 16px; }
+.fate-row { display: grid; grid-template-columns: 110px 1fr 96px; gap: 14px; align-items: center; }
+.fate-row .who { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.stack { display: flex; height: 30px; border-radius: 4px; overflow: hidden; background: #F3F4F6; }
+.stack span { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+.fate-row .big { text-align: right; } .fate-row .big b { font-size: 22px; line-height: 26px; display: block; line-height: 20px; } .fate-row .big small { color: var(--muted); font-size: 9px; }
+.fate-row .note { grid-column: 2 / 4; color: var(--muted); font-size: 9.5px; margin-top: -6px; }
+.keys { display: flex; gap: 12px; font-size: 9.5px; color: var(--ink-2); margin-top: 2px; }
+.keys i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+.pair { display: grid; gap: 16px; }
+.pair-row { display: grid; grid-template-columns: 110px 1fr 120px; gap: 14px; align-items: center; }
+.pair-row .who { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.bars2 { display: grid; gap: 3px; }
+.bar2 { display: grid; grid-template-columns: 60px 1fr; gap: 8px; align-items: center; font-size: 10.5px; color: var(--ink-2); }
+.bar2 .track { position: relative; height: 22px; background: #F3F4F6; border-radius: 3px; }
+.bar2 .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.bar2 .track b { position: absolute; left: 8px; top: 0; line-height: 22px; font-size: 11px; color: #fff; }
+.bar2 .track b.out { color: var(--ink); }
+.diff { text-align: right; } .diff b { display: inline-block; background: var(--up-bg); color: var(--up); border-radius: 999px; padding: 3px 10px; font-size: 13px; } .diff small { display: block; color: var(--muted); font-size: 9px; margin-top: 2px; }
+.mini { color: var(--muted); font-size: 9.5px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head wrap">
+    <h1>주차별 주사치료 현황 <span class="tag">시안 3</span></h1>
+    <p>통계 › [보고] 탭 맨 아래에 새 카드가 생겨요. 화면에 보이는 종이가 [인쇄]로 그대로 나와요(A4 가로, 한 달에 두 장: 주차별 현황 · 원장님 비교). 숫자는 비트로 불러온 자료로 저절로 세요. 이름·숫자는 지어낸 예시예요.</p>
+    <nav class="states" id="states" aria-label="상태 고르기"></nav>
+  </header>
+
+  <main class="frame">
+    <p class="crumb">통계 › 보고</p>
+    <div class="existing">보고 문장 · 월간 보고서 (지금 그대로)</div>
+
+    <section class="card" aria-labelledby="injH">
+      <h2 class="card-h" id="injH">주차별 주사치료 현황</h2>
+      <p class="card-sub">원장님별로 주마다 신환·재진 주사율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.</p>
+      <div class="tools" id="tools"></div>
+      <div id="body"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const S = new URLSearchParams(location.search).get('s') || 'loaded';
+const STATES = [['loaded','10월(다 불러옴)'],['partial','11월(14일까지)'],['three','최근 3달 인쇄'],['one','원장님 1명'],['nogroup','주사 묶음 없음'],['outside','불러온 기간 밖의 달']];
+document.getElementById('states').innerHTML = STATES.map(([k, t]) => `<a href="?s=${k}"${k === S ? ' aria-current="page"' : ''}>${t}</a>`).join('');
+
+// ── 지어낸 자료(씨앗 고정, 2판과 같음) ──
+function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+const HOL = new Set(['2026-09-24', '2026-09-25', '2026-09-26', '2026-10-03', '2026-10-09'])
+const DOCS = [
+  { name: '김하늘 원장', nw: [2.6, 3.0, 2.8], re: [46, 42, 40], rn: [.83, .80, .84], rr: [.84, .84, .84], pv: [174000, 175000, 179000] },
+  { name: '박바다 원장', nw: [4.4, 4.6, 3.7], re: [6, 12, 13], rn: [.73, .82, .81], rr: [.76, .76, .81], pv: [164000, 168000, 167000] },
+]
+const COLORS = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)']
+const MONTHS = { 9: 0, 10: 1, 11: 2 }
+const pad = (n) => String(n).padStart(2, '0')
+const dim = (m) => new Date(2026, m, 0).getDate()
+const dow = (m, d) => new Date(2026, m - 1, d).getDay()
+
+function monthData(m, docCount, loadedTo) {
+  const mi = MONTHS[m], r = rng(m * 97 + 13), last = dim(m), upTo = loadedTo ?? last
+  const days = []
+  for (let d = 1; d <= last; d++) {
+    const key = `2026-${pad(m)}-${pad(d)}`, w = dow(m, d)
+    const open = w !== 0 && !HOL.has(key)
+    const per = DOCS.slice(0, docCount).map((doc) => {
+      if (!open || d > upTo) return null
+      const n = Math.max(0, Math.round(doc.nw[mi] + (r() - .5) * 3))
+      const ni = Math.max(0, Math.min(n, Math.round(n * doc.rn[mi] + (r() - .5) * 1.2)))
+      const re = Math.max(0, Math.round(doc.re[mi] * (w === 6 ? .6 : 1) + (r() - .5) * 8))
+      const ri = Math.max(0, Math.min(re, Math.round(re * doc.rr[mi] + (r() - .5) * 3)))
+      const money = Math.round((n + re) * doc.pv[mi] * (.92 + r() * .16))
+      return { n, ni, re, ri, money }
+    })
+    days.push({ d, per })
+  }
+  const weeks = []
+  for (let s = 1; s <= last;) { const e = Math.min(last, s + (6 - dow(m, s))); weeks.push([s, e]); s = e + 1 }
+  const sum = (list, i) => list.reduce((a, day) => { const v = day.per[i]; if (!v) return a; a.days += (v.n + v.re) > 0 ? 1 : 0; a.n += v.n; a.ni += v.ni; a.re += v.re; a.ri += v.ri; a.money += v.money; return a }, { days: 0, n: 0, ni: 0, re: 0, ri: 0, money: 0 })
+  const docs = DOCS.slice(0, docCount).map((doc, i) => ({
+    name: doc.name, i,
+    weeks: weeks.map(([s, e]) => ({ s, e, wait: s > upTo, ...sum(days.filter((x) => x.d >= s && x.d <= e), i) })),
+    total: sum(days, i),
+  }))
+  const hosp = docs.reduce((a, x) => { for (const k of ['n', 'ni', 're', 'ri', 'money']) a[k] += x.total[k]; return a }, { n: 0, ni: 0, re: 0, ri: 0, money: 0 })
+  hosp.days = days.filter((x) => x.per.some((v) => v && v.n + v.re > 0)).length
+  return { m, last, upTo, partial: upTo < last, weeks, docs, hosp }
+}
+
+// ── 글자 ──
+const won = (n) => n.toLocaleString('ko-KR') + '원'
+const cnt = (n) => n.toLocaleString('ko-KR')
+const rate = (a, b) => (b ? a / b * 100 : null)
+const pct = (v) => (v === null ? '–' : v.toFixed(1) + '%')
+const THIN = 10
+const pill = (d, text) => `<span class="pill ${d}">${text}</span>`
+function ppPill(now, before) {
+  if (now === null || before === null || before === undefined) return pill('none', '–')
+  const d = now - before, a = Math.abs(d).toFixed(1)
+  if (a === '0.0') return pill('none', '＝ 0.0%p')
+  return pill(d > 0 ? 'up' : 'down', `${d > 0 ? '▲' : '▼'} ${a}%p`)
+}
+function pp(now, before) {
+  if (now === null || before === null || before === undefined) return '–'
+  const d = now - before, a = Math.abs(d).toFixed(1)
+  if (a === '0.0') return '(＝ 0.0%p)'
+  return `<span class="${d > 0 ? 'up' : 'down'}">(${d > 0 ? '▲' : '▼'} ${a}%p)</span>`
+}
+function relPill(now, before) {
+  if (!before) return pill('none', '–')
+  const d = (now - before) / before * 100, a = Math.abs(d).toFixed(1)
+  return pill(d >= 0 ? 'up' : 'down', `${d >= 0 ? '▲' : '▼'} ${a}%`)
+}
+function rel(now, before) {
+  if (!before) return '–'
+  const d = (now - before) / before * 100, a = Math.abs(d).toFixed(1)
+  return `<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${a}%</span>`
+}
+function deltaPill(now, before, unit) {
+  if (before === null || before === undefined) return pill('none', '–')
+  const d = now - before, a = Math.abs(d).toFixed(1)
+  return pill(d >= 0 ? 'up' : 'down', `${d >= 0 ? '▲' : '▼'} ${a}${unit}`)
+}
+function delta(now, before, unit) {
+  if (before === null || before === undefined) return '–'
+  const d = now - before, a = Math.abs(d).toFixed(1)
+  return `<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${a}${unit}</span>`
+}
+const rateCell = (v, thin, color) => `<td class="rate${thin ? ' thin' : ''}">${v === null ? '' : `<i class="fill" style="width:calc((100% - 8px) * ${(v / 100).toFixed(3)});background:${color}"></i>`}<span>${pct(v)}</span></td>`
+
+function band(title, md, right) {
+  const range = `2026.${pad(md.m)}.01 ~ 2026.${pad(md.m)}.${pad(md.last)}${md.partial ? ` (${md.upTo}일까지)` : ''}`
+  return `<header class="band"><div><h2>${title}</h2><p class="meta"><span class="chip">샘플정형외과</span><span class="chip">${range}</span><span class="chip">원장님 ${md.docs.length}명${md.docs.length > 1 && right ? ' 통합' : ''}</span><span class="chip">주사 묶음: 주사</span></p></div><p class="right"><span class="badge">MONTHLY REPORT</span><br>통계 보고서 · 비트 숫자로 저절로 계산<br>2026-12-03 불러옴</p></header>`
+}
+
+// ── 1장: 주차별 현황 ──
+function page1(md, prev) {
+  const h = md.hosp, ph = prev?.hosp
+  const hn = rate(h.ni, h.n), hr = rate(h.ri, h.re)
+  const day = (x) => (x.days ? x.money / x.days : 0)
+  const reDay = h.re / h.days, pReDay = ph ? ph.re / ph.days : null
+  const visit = h.money / (h.n + h.re), pVisit = ph ? ph.money / (ph.n + ph.re) : null
+  const kpi = (k, v, d) => `<div class="kpi"><p class="k">${k}</p><p class="v">${v}</p><p class="d">전월 대비 ${d}</p></div>`
+  const kpis = [
+    kpi('병원 신환주사율', pct(hn), ppPill(hn, ph ? rate(ph.ni, ph.n) : null)),
+    kpi('병원 재진주사율', pct(hr), ppPill(hr, ph ? rate(ph.ri, ph.re) : null)),
+    kpi('하루 재진', reDay.toFixed(1) + '건', deltaPill(reDay, pReDay, '건')),
+    kpi('일평균 진료비', won(Math.floor(day(h))), relPill(day(h), ph ? day(ph) : null)),
+    kpi('1회 진료비', won(Math.floor(visit)), relPill(visit, pVisit)),
+    kpi('병원 총 진료비', won(h.money), md.partial ? pill('none', `– (${md.upTo}일까지라 견주지 않아요)`) : relPill(h.money, ph?.money)),
+  ].join('')
+  const rooms = md.docs.map((doc) => {
+    const pd = prev?.docs.find((x) => x.name === doc.name)
+    const color = COLORS[doc.i]
+    let lastN = null, lastR = null
+    const rows = doc.weeks.map((w, k) => {
+      const label = `${k + 1}주차 (${md.m}/${w.s}~${md.m}/${w.e})`
+      if (w.wait) return `<tr class="wait"><td>${label}</td><td colspan="11" style="text-align:left">아직 불러오지 않았어요</td></tr>`
+      const rn = rate(w.ni, w.n), rr = rate(w.ri, w.re)
+      const tn = w.n < THIN, tr = w.re < THIN
+      const dn = tn || lastN === null ? '–' : pp(rn, lastN), dr = tr || lastR === null ? '–' : pp(rr, lastR)
+      if (!tn) lastN = rn; if (!tr) lastR = rr
+      return `<tr><td>${label}</td><td>${w.days}</td><td>${cnt(w.n)}</td><td>${cnt(w.ni)}</td>${rateCell(rn, tn, color)}<td>${dn}</td><td>${cnt(w.re)}</td><td>${cnt(w.ri)}</td>${rateCell(rr, tr, color)}<td>${dr}</td><td>${won(w.money)}</td><td>${won(Math.floor(day(w)))}</td></tr>`
+    }).join('')
+    const t = doc.total
+    const tn = rate(t.ni, t.n), tr = rate(t.ri, t.re)
+    const total = `<tr class="total"><td>총합</td><td>${t.days}</td><td>${cnt(t.n)}</td><td>${cnt(t.ni)}</td><td>${pct(tn)}</td><td>${pd ? '전월 ' + pp(tn, rate(pd.total.ni, pd.total.n)) : '–'}</td><td>${cnt(t.re)}</td><td>${cnt(t.ri)}</td><td>${pct(tr)}</td><td>${pd ? '전월 ' + pp(tr, rate(pd.total.ri, pd.total.re)) : '–'}</td><td>${won(t.money)}</td><td>${won(Math.floor(day(t)))}</td></tr>`
+    return `<div class="room"><div class="room-h"><i class="dot" style="background:${color}"></i><b>${doc.name}</b><span class="sub">· ${md.m}월 주차별 주사치료 현황</span><span class="stat"><span>하루 재진 <em>${(t.re / t.days).toFixed(1)}건</em></span><span>1회 진료비 <em>${won(Math.floor(t.money / (t.n + t.re)))}</em></span></span></div>
+      <table class="wk"><thead><tr><th style="text-align:left">구분</th><th>진료일수</th><th>신환</th><th>신환 주사</th><th>신환주사율</th><th>신환 전주 대비</th><th>재진</th><th>재진 주사</th><th>재진주사율</th><th>재진 전주 대비</th><th>총 진료비</th><th>일평균 진료비</th></tr></thead><tbody>${rows}${total}</tbody></table></div>`
+  }).join('')
+
+  const lead = md.docs.reduce((a, x) => (x.total.money > a.total.money ? x : a), md.docs[0])
+  const lines = [`병원: 신환주사율 ${pct(hn)} ${pp(hn, ph ? rate(ph.ni, ph.n) : null)} · 재진주사율 ${pct(hr)} ${pp(hr, ph ? rate(ph.ri, ph.re) : null)} · 하루 재진 ${reDay.toFixed(1)}건 ${delta(reDay, pReDay, '건')} · 일평균 진료비 ${rel(day(h), ph ? day(ph) : null)}`]
+  for (const x of md.docs) if (x !== lead) {
+    lines.push(`${lead.name}(진료비 가장 많음) 기준 ${x.name}: 신환주사율 ${pp(rate(x.total.ni, x.total.n), rate(lead.total.ni, lead.total.n)).replace(/[()]/g, '')} · 재진주사율 ${pp(rate(x.total.ri, x.total.re), rate(lead.total.ri, lead.total.re)).replace(/[()]/g, '')} · 진료비 ${Math.round(x.total.money / lead.total.money * 100)}%`)
+  }
+  if (md.partial) lines.push(`${md.m}월은 ${md.upTo}일까지 불러온 숫자예요.`)
+  const mine = '<p class="mine">직접 쓴 말: 박바다 원장 재진 상담 문구 다시 정하기 (예시)</p>'
+
+  // 그래프 넷: 선 셋 + 막대 하나(주차별 총 진료비)
+  const live = md.weeks.map((w, k) => k).filter((k) => !md.docs[0].weeks[k].wait)
+  const legend = `<span class="legend">${md.docs.map((d) => `<span><i style="background:${COLORS[d.i]}"></i>${d.name.replace(' 원장', '')}</span>`).join('')}</span>`
+  const W = 250, H = 92, L = 32, B = 14, T = 8
+  const n = md.weeks.length, xOf = (k) => L + (W - L - 10) * (n === 1 ? .5 : k / (n - 1)), yOf = (v, max) => T + (H - T - B) * (1 - v / max)
+  const grid = (max, fmt) => [0, .5, 1].map((f) => `<line x1="${L}" x2="${W - 4}" y1="${yOf(max * f, max)}" y2="${yOf(max * f, max)}" stroke="#EEF1F5"/><text x="${L - 4}" y="${yOf(max * f, max) + 3}" font-size="8" text-anchor="end" fill="#9CA3AF">${fmt(max * f)}</text>`).join('') + md.weeks.map((_, k) => `<text x="${xOf(k)}" y="${H - 2}" font-size="8" text-anchor="middle" fill="#6B7280">${k + 1}주</text>`).join('')
+  function line(name, pick, max, fmt) {
+    let g = grid(max, fmt)
+    md.docs.forEach((doc) => {
+      const pts = live.map((k) => [xOf(k), yOf(pick(doc.weeks[k]) ?? 0, max)])
+      g += `<polyline fill="none" stroke="${COLORS[doc.i]}" stroke-width="2" stroke-linejoin="round" points="${pts.map((p) => p.join(',')).join(' ')}"/>` + pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="2.4" fill="#fff" stroke="${COLORS[doc.i]}" stroke-width="1.6"/>`).join('')
+    })
+    return `<div class="chart"><h4>${name}${legend}</h4><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}">${g}</svg></div>`
+  }
+  function bars(name, pick, max, fmt) {
+    let g = grid(max, fmt)
+    const bw = Math.min(14, ((W - L - 10) / Math.max(1, n - 1)) / (md.docs.length + 1))
+    md.docs.forEach((doc, di) => {
+      live.forEach((k) => { const v = pick(doc.weeks[k]), y = yOf(v, max), x = xOf(k) - (md.docs.length * bw) / 2 + di * bw; g += `<rect x="${x}" y="${y}" width="${bw - 1.5}" height="${H - B - y}" rx="1.5" fill="${COLORS[doc.i]}"/>` })
+    })
+    return `<div class="chart"><h4>${name}${legend}</h4><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${name}">${g}</svg></div>`
+  }
+  const maxDay = Math.max(...md.docs.flatMap((d) => d.weeks.filter((w) => !w.wait).map((w) => day(w)))) * 1.15
+  const maxWeek = Math.max(...md.docs.flatMap((d) => d.weeks.filter((w) => !w.wait).map((w) => w.money))) * 1.15
+  const man = (v) => (v >= 1e4 ? Math.round(v / 1e4).toLocaleString('ko-KR') + '만' : '0')
+  const charts = line('신환주사율 추이', (w) => rate(w.ni, w.n), 100, (v) => v + '%') + line('재진주사율 추이', (w) => rate(w.ri, w.re), 100, (v) => v + '%') + line('일평균 진료비 추이', (w) => day(w), maxDay, man) + bars('주차별 총 진료비', (w) => w.money, maxWeek, man)
+
+  return `<article class="paper" data-print-inj aria-label="${md.m}월 주차별 주사치료 현황">
+    ${band(`2026년 ${md.m}월 주차별 주사치료 현황`, md, true)}
+    <div class="p-in">
+      <div class="kpis">${kpis}</div>
+      ${rooms}
+      <div class="cmt"><h4>이달의 총평 · ${md.m}월</h4><ul>${lines.map((l) => `<li>${l}</li>`).join('')}</ul>${mine}</div>
+      <div class="charts">${charts}</div>
+    </div>
+    <p class="p-foot"><span>계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 주사 = 그날 '주사' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 주사율 = 그 주 건수가 ${THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요)</span><span class="no">1 / 2</span></p>
+  </article>`
+}
+
+// ── 2장: 원장님 비교 ──
+function page2(md, prev) {
+  const h = md.hosp
+  const day = (x) => (x.days ? x.money / x.days : 0)
+  const shareBar = (v, color) => `<span class="share"><i style="width:${v}%;background:${color}"></i></span>`
+  const side = md.docs.length < 2 ? '' : `<section class="sec"><h3>원장님 나란히 <small>· ${md.m}월</small></h3><table class="wk big"><thead><tr><th style="text-align:left">원장님</th><th>신환(몫)</th><th>재진(몫)</th><th>하루 재진</th><th>1회 진료비</th><th>진료비(몫)</th><th>일평균 진료비 전월 대비</th></tr></thead><tbody>${md.docs.map((x) => {
+    const t = x.total, pd = prev?.docs.find((y) => y.name === x.name), c = COLORS[x.i]
+    const sn = Math.round(t.n / h.n * 100), sr = Math.round(t.re / h.re * 100), sm = Math.round(t.money / h.money * 100)
+    return `<tr><td><i class="dot" style="display:inline-block;background:${c};margin-right:6px"></i>${x.name}</td><td>${cnt(t.n)} (${sn}%)${shareBar(sn, c)}</td><td>${cnt(t.re)} (${sr}%)${shareBar(sr, c)}</td><td>${(t.re / t.days).toFixed(1)}건</td><td>${won(Math.floor(t.money / (t.n + t.re)))}</td><td>${sm}%${shareBar(sm, c)}</td><td>${pd ? rel(day(t), day(pd.total)) : '–'}</td></tr>`
+  }).join('')}</tbody></table></section>`
+
+  // 신환이 다시 왔나(쌓은 막대)
+  const FATE = [[.56, .05], [.30, .24], [.5, .1], [.5, .1], [.5, .1]]
+  const SAME = '#2563EB', OTHER = '#7C3AED', NONE = '#CBD5E1'
+  const fateRows = md.docs.map((x) => {
+    const t = x.total, notYet = md.m === 11 ? Math.round(t.n * .9) : md.m === 10 ? Math.round(t.n * .06) : 0, c = t.n - notYet
+    const same = Math.round(c * FATE[x.i][0]), other = Math.round(c * FATE[x.i][1]), none = c - same - other
+    const p = (v) => (c ? Math.round(v / c * 100) : 0)
+    const seg = (v, col, label, dark) => (v ? `<span style="width:${p(v)}%;background:${col};${dark ? 'color:#334155' : ''}" title="${label}">${p(v) >= 8 ? `${label} ${p(v)}%` : ''}</span>` : '')
+    return `<div class="fate-row"><span class="who"><i class="dot" style="background:${COLORS[x.i]}"></i>${x.name}</span><div class="stack">${seg(same, SAME, '같은 원장님')}${seg(other, OTHER, '다른 원장님')}${seg(none, NONE, '안 옴', true)}</div><p class="big"><b>${c ? p(same + other) + '%' : '–'}</b><small>30일 안 재방문</small></p><p class="note">신환 ${cnt(c)}명 · 같은 원장님 ${same}명 · 다른 원장님 ${other}명 · 안 옴 ${none}명${notYet ? ` · 아직 30일 안 지남 ${notYet}명(뺌)` : ''}</p></div>`
+  }).join('')
+  const fate = `<section class="sec"><h3>신환이 다시 왔나 <small>· ${md.m}월 신환, 첫날 뒤 30일 안</small></h3><div class="fate">${fateRows}</div><p class="keys"><span><i style="background:${SAME}"></i>같은 원장님</span><span><i style="background:${OTHER}"></i>다른 원장님</span><span><i style="background:${NONE}"></i>안 옴</span></p><p class="mini">처음 다시 온 날의 원장님으로 나눠요. 30일이 안 지난 신환은 빼고 셌어요.</p></section>`
+
+  // 주사한 날 vs 안 한 날(짝 막대)
+  const vals = md.docs.map((x) => { const t = x.total, pv = DOCS[x.i].pv[MONTHS[md.m]], k = t.ni + t.ri; return { x, a: Math.floor(pv * 1.14), b: Math.floor(pv * .61), k, o: t.n + t.re - k } })
+  const top = Math.max(...vals.map((v) => v.a)) * 1.08
+  const pairRows = vals.map(({ x, a, b, k, o }) => `<div class="pair-row"><span class="who"><i class="dot" style="background:${COLORS[x.i]}"></i>${x.name}</span><div class="bars2"><div class="bar2"><span>주사한 날</span><div class="track"><i style="width:${a / top * 100}%;background:${COLORS[x.i]}"></i><b>${won(a)} · ${cnt(k)}건</b></div></div><div class="bar2"><span>안 한 날</span><div class="track"><i style="width:${b / top * 100}%;background:${COLORS[x.i]};opacity:.35"></i><b class="out">${won(b)} · ${cnt(o)}건</b></div></div></div><p class="diff"><b>+${won(a - b)}</b><small>주사한 날이 더</small></p></div>`).join('')
+  const inj = `<section class="sec"><h3>주사한 날 vs 안 한 날 <small>· ${md.m}월 1회 진료비</small></h3><div class="pair">${pairRows}</div><p class="mini">그날 환자가 수납한 금액의 평균이에요(수납한 날 = 진료한 날만, 나중에 낸 미수금은 빼요).</p></section>`
+
+  return `<article class="paper" data-print-inj aria-label="${md.m}월 원장님 비교">
+    ${band(`2026년 ${md.m}월 원장님 비교`, md, false)}
+    <div class="p-in" style="gap:22px;padding-top:18px">
+      ${side}
+      ${fate}
+      ${inj}
+    </div>
+    <p class="p-foot"><span>계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 주사한 날 1회 진료비 = 그 원장님 환자·날의 수납 금액 평균(수납한 날 = 진료한 날만, 나중에 낸 미수금은 빼요)</span><span class="no">2 / 2</span></p>
+  </article>`
+}
+
+// ── 화면 ──
+const month = S === 'partial' ? 11 : S === 'outside' ? 8 : S === 'three' ? 11 : 10
+const docCount = S === 'one' ? 1 : 2
+const loadedTo = (m) => (m === 11 ? 14 : undefined)
+const prevOf = (m) => (MONTHS[m - 1] !== undefined ? monthData(m - 1, docCount, loadedTo(m - 1)) : null)
+document.getElementById('tools').innerHTML = `
+  <span class="tool">달 <span class="month"><button type="button" aria-label="앞 달"${month <= 9 ? ' aria-disabled="true"' : ''}>◀</button><b>2026년 ${month}월</b><button type="button" aria-label="다음 달"${month >= 11 ? ' aria-disabled="true"' : ''}>▶</button></span></span>
+  <span class="tool">주사 묶음 <select aria-label="주사 묶음"${S === 'nogroup' ? ' disabled' : ''}>${S === 'nogroup' ? '<option>묶음 없음</option>' : '<option>주사</option><option>신경차단</option><option>도수</option>'}</select></span>
+  <span class="tool">인쇄할 달 <span class="seg"><button type="button" aria-pressed="${S !== 'three'}">이 달만</button><button type="button" aria-pressed="${S === 'three'}">최근 3달</button></span></span>
+  <button type="button" class="btn"${S === 'nogroup' || S === 'outside' ? ' disabled style="opacity:.45;cursor:default"' : ''}>인쇄</button>
+  <span class="range">고를 수 있는 달: 비트로 불러온 기간(2026.09.01 ~ 2026.11.14) 안</span>`
+
+const body = document.getElementById('body')
+if (S === 'nogroup') {
+  body.innerHTML = `<div class="box"><h4>처방 묶음이 없어요</h4><p>'주사'로 볼 처방 묶음이 있어야 주사율을 셀 수 있어요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 주사 묶음을 만들고 다시 불러오면 보여요.</p><button type="button" class="btn ghost">묶음 고치기</button></div>`
+} else if (S === 'outside') {
+  body.innerHTML = `<div class="box"><h4>8월은 불러온 기간 밖이에요</h4><p>지금 불러온 기간은 2026.09.01 ~ 2026.11.14예요. 위 기간 카드에서 8월이 들어가게 고른 뒤 [이 기간 불러오기]를 누르면 보여요. 전월 대비를 보려면 그 앞 달(7월)도 함께 불러와 주세요.</p></div>`
+} else {
+  const months = S === 'three' ? [9, 10, 11] : [month]
+  body.innerHTML = `<div class="memo"><label for="mine">총평에 직접 덧붙일 말</label><textarea id="mine" placeholder="예: 재진 상담 문구 다시 정하기">박바다 원장 재진 상담 문구 다시 정하기 (예시)</textarea><p class="hint">이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.</p></div>
+    <div class="papers">${months.map((m) => { const md = monthData(m, docCount, loadedTo(m)), pv = prevOf(m); return page1(md, pv) + page2(md, pv) }).join('')}<p class="papers-cap">${months.length > 1 ? '최근 3달을 고르면 한 달에 두 장씩, 여섯 장이 인쇄돼요.' : '[인쇄]를 누르면 이 종이 두 장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요(원장님이 넷 이상이면 더 늘어요).'}</p></div>`
+}
+</script>
+</body>
+</html>

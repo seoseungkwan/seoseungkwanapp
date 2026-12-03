@@ -121,11 +121,10 @@ function Cells({ value, name }: { value: PeriodValue; name: string }) {
   )
 }
 
-// 막대 폭 = 평균 ÷ ('그 밖'이 아닌 줄 가운데 가장 큰 평균, UI_GUIDE 순위 막대). '그 밖' 한 줄뿐이면 그 줄이 기준이다
+// 막대 폭 = 평균 ÷ ('그 밖'을 포함한 모든 줄 가운데 가장 큰 평균, UI_GUIDE 순위 막대, bar-scale AC-5702.2)
 function CareBars({ lines }: { lines: readonly Shown[] }) {
   const headingId = useId()
-  const own = lines.filter((line) => !line.rest)
-  const max = Math.max(0, ...(own.length > 0 ? own : lines).map((line) => line.average))
+  const max = Math.max(0, ...lines.map((line) => line.average))
   return (
     <>
       <h3 id={headingId} className={SUB_HEADING}>

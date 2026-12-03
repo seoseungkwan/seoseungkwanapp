@@ -326,13 +326,14 @@ describe('AC-9905.2: 위 고르기 상자', () => {
 })
 
 describe('AC-9905.3: 막대 그림(기간 합계)', () => {
-  it('AC-9905.3: 줄마다 원장님 막대(이름·폭 = 값 ÷ 그림의 가장 큰 값·색 차례·값 글)와 차이(%p)이고, 분모 10 미만은 흐리다', () => {
+  // 폭은 bar-scale AC-5701.1이 바꿨다: 그림의 가장 큰 값이 아니라 그 줄 비율 %(끝 = 100%)
+  it('AC-9905.3·AC-5701.1: 줄마다 원장님 막대(이름·폭 = 그 줄 비율 %·색 차례·값 글)와 차이(%p)이고, 분모 10 미만은 흐리다', () => {
     drawReady()
     const mix = part(MIX_PART)
     expect(labels(mix)).toEqual(['+ 도수치료', '+ 체외충격파', '주사만'])
     expect(barsOf(rowNamed(mix, '+ 도수치료'))).toEqual([
-      { who: '김원장', width: '38.46%', tone: 'bg-cat-1', text: '25.0% · 10건', faint: false },
-      { who: '이원장', width: '61.54%', tone: 'bg-cat-2', text: '40.0% · 2건', faint: true },
+      { who: '김원장', width: '25%', tone: 'bg-cat-1', text: '25.0% · 10건', faint: false },
+      { who: '이원장', width: '40%', tone: 'bg-cat-2', text: '40.0% · 2건', faint: true },
     ])
     expect(diffOf(rowNamed(mix, '+ 도수치료'))).toBe('차이 15.0%p')
     // 흐린 줄은 굵은 첫 값도 흐리다(시안 .b.faint .v b). 굵은 값 줄 높이는 값 글(12px 줄)과 같은 16px
@@ -340,8 +341,8 @@ describe('AC-9905.3: 막대 그림(기간 합계)', () => {
     for (const lead of leads) expect([...lead.classList]).toEqual(expect.arrayContaining(['text-small/4', 'in-data-faint:text-st-muted']))
     expect(leads[1]!.closest('[data-faint]')).not.toBeNull()
     expect(barsOf(rowNamed(mix, '주사만')).map((bar) => [bar.width, bar.text])).toEqual([
-      ['100%', '65.0% · 26건'],
-      ['92.31%', '60.0% · 3건'],
+      ['65%', '65.0% · 26건'],
+      ['60%', '60.0% · 3건'],
     ])
     expect(diffOf(rowNamed(mix, '주사만'))).toBe('차이 5.0%p')
   })
@@ -539,7 +540,8 @@ describe('AC-9905.7: 신환 재방문', () => {
 })
 
 describe('AC-9905.8: 처방별 비교', () => {
-  it('AC-9905.8: 기간 합계 — 옆 글·차이 큰 곳 요약(1.0%p 이상 최대 셋)·차이 큰 차례 묶음 줄·처음엔 첫 줄만 펼침·코드 줄은 건수 합 큰 차례', () => {
+  // 코드 줄 폭은 bar-scale AC-5701.2가 바꿨다: 그 줄 가장 큰 값이 아니라 그 줄 비율 %(끝 = 100%)
+  it('AC-9905.8·AC-5701.2: 기간 합계 — 옆 글·차이 큰 곳 요약(1.0%p 이상 최대 셋)·차이 큰 차례 묶음 줄·처음엔 첫 줄만 펼침·코드 줄은 건수 합 큰 차례', () => {
     drawReady()
     const compare = part(COMPARE_PART)
     expect(within(compare).getByText('진료 100건 중 몇 건 · 차이 큰 차례')).toBeTruthy()
@@ -559,7 +561,7 @@ describe('AC-9905.8: 처방별 비교', () => {
       ['INJB', '주사약 B'],
     ])
     expect(barsOf(rowNamed(compare, 'INJB', 'code')).map((bar) => [bar.width, bar.text])).toEqual([
-      ['100%', '8.3% · 10건'],
+      ['8.3%', '8.3% · 10건'],
       ['0%', '0.0% · 0건'],
     ])
     fireEvent.click(toggles[1]!)
@@ -754,5 +756,140 @@ describe('AC-9905.14: 묶음 열쇠 → 이름', () => {
     ]
     drawReady(makeView(), { groups })
     expect(labels(part(COMPARE_PART))).toEqual(['주사', '도수치료', '체외충격파'])
+  })
+})
+
+// ── bar-scale: 비율 막대는 0~100% 기준 (spec bar-scale REQ-5701) ──
+// 폭 = 그 줄 비율 %(값 글과 같은 수, 0~100에서 자름). 그림·줄 안 가장 큰 값으로 나누지 않는다. 분모 0이면 폭 0
+const widthsOf = (row: Element) => barsOf(row).map((bar) => [bar.width, bar.text])
+
+describe('AC-5701.1: 원장님별 비율 막대 그림 넷의 폭 = 그 줄 %', () => {
+  it('AC-5701.1: 함께 받은 치료 — 폭은 값 글의 %이고, 100%를 넘는 값은 100%에서 자르며 분모 0이면 0%다', () => {
+    const view = makeView()
+    const injection = view.bases[1]!
+    const { split } = builder(view.doctors, ['2026-10', '2026-11'])
+    const odd: DoctorRxBase = { ...injection, base: split([10, 0]), withCounts: [split([20, 0]), split([1, 0]), split([0, 0])], only: split([5, 0]) }
+    drawReady({ ...view, bases: [view.bases[0]!, odd, ...view.bases.slice(2)] })
+    const mix = part(MIX_PART)
+    expect(widthsOf(rowNamed(mix, '+ 도수치료'))).toEqual([
+      ['100%', '200.0% · 20건'],
+      ['0%', '– · 0건'],
+    ])
+    expect(widthsOf(rowNamed(mix, '+ 체외충격파'))).toEqual([
+      ['10%', '10.0% · 1건'],
+      ['0%', '– · 0건'],
+    ])
+    expect(widthsOf(rowNamed(mix, '주사만'))).toEqual([
+      ['50%', '50.0% · 5건'],
+      ['0%', '– · 0건'],
+    ])
+  })
+
+  it('AC-5701.1: 다시 온 간격 — 네 줄 모두 폭 = 그 줄 %(그림의 가장 큰 75.0%로 나누지 않음)', () => {
+    drawReady()
+    const fu = part(FU_PART)
+    expect(widthsOf(rowNamed(fu, '7일 안'))).toEqual([
+      ['30%', '30.0% · 9건'],
+      ['25%', '25.0% · 1건'],
+    ])
+    expect(widthsOf(rowNamed(fu, '14일 안'))).toEqual([
+      ['50%', '50.0% · 15건'],
+      ['50%', '50.0% · 2건'],
+    ])
+    expect(widthsOf(rowNamed(fu, '30일 안'))).toEqual([
+      ['70%', '70.0% · 21건'],
+      ['75%', '75.0% · 3건'],
+    ])
+    expect(widthsOf(rowNamed(fu, '30일 안에 안 옴'))).toEqual([
+      ['30%', '30.0% · 9건'],
+      ['25%', '25.0% · 1건'],
+    ])
+  })
+
+  it('AC-5701.1: 몇 번 왔나 — 네 줄 모두 폭 = 그 줄 %(그림의 가장 큰 50.0%로 나누지 않음)', () => {
+    drawReady()
+    const fu = part(FU_PART)
+    expect(widthsOf(rowNamed(fu, '1회 환자'))).toEqual([
+      ['40%', '40.0% · 8명'],
+      ['50%', '50.0% · 2명'],
+    ])
+    expect(widthsOf(rowNamed(fu, '2회 환자'))).toEqual([
+      ['30%', '30.0% · 6명'],
+      ['25%', '25.0% · 1명'],
+    ])
+    expect(widthsOf(rowNamed(fu, '3회 환자'))).toEqual([
+      ['20%', '20.0% · 4명'],
+      ['25%', '25.0% · 1명'],
+    ])
+    expect(widthsOf(rowNamed(fu, '4회 이상 환자'))).toEqual([
+      ['10%', '10.0% · 2명'],
+      ['0%', '0.0% · 0명'],
+    ])
+  })
+
+  it('AC-5701.1: 신환 재방문 — 줄 셋 모두 폭 = 그 줄 %(그림의 가장 큰 60.0%로 나누지 않음)', () => {
+    drawReady()
+    const fresh = part(FRESH_PART)
+    expect(widthsOf(rowNamed(fresh, '모든 신환'))).toEqual([
+      ['33.3%', '33.3% · 12/36명'],
+      ['25%', '25.0% · 3/12명'],
+    ])
+    expect(widthsOf(rowNamed(fresh, '주사 받은 신환'))).toEqual([
+      ['25%', '25.0% · 2/8명'],
+      ['33.3%', '33.3% · 1/3명'],
+    ])
+    expect(widthsOf(rowNamed(fresh, 'MT20 받은 신환'))).toEqual([
+      ['60%', '60.0% · 3/5명'],
+      ['50%', '50.0% · 1/2명'],
+    ])
+  })
+})
+
+describe('AC-5701.2: 처방별 비교 묶음 줄·코드 줄 폭 = 그 줄 %', () => {
+  it('AC-5701.2: 묶음 줄 폭은 그 줄 %(카드의 가장 큰 33.3%로 나누지 않음)', () => {
+    drawReady()
+    const compare = part(COMPARE_PART)
+    expect(widthsOf(rowNamed(compare, '주사'))).toEqual([
+      ['33.3%', '33.3% · 40건'],
+      ['6.2%', '6.2% · 5건'],
+    ])
+    expect(widthsOf(rowNamed(compare, '도수치료'))).toEqual([
+      ['25%', '25.0% · 30건'],
+      ['10%', '10.0% · 8건'],
+    ])
+    expect(widthsOf(rowNamed(compare, '체외충격파'))).toEqual([
+      ['5%', '5.0% · 6건'],
+      ['5%', '5.0% · 4건'],
+    ])
+  })
+
+  it('AC-5701.2: 펼친 코드 줄 폭도 그 줄 %(코드 줄 안 가장 큰 값으로 나누지 않음)', () => {
+    drawReady()
+    const compare = part(COMPARE_PART)
+    expect(widthsOf(rowNamed(compare, 'INJA', 'code'))).toEqual([
+      ['25%', '25.0% · 30건'],
+      ['6.2%', '6.2% · 5건'],
+    ])
+    expect(widthsOf(rowNamed(compare, 'INJB', 'code'))).toEqual([
+      ['8.3%', '8.3% · 10건'],
+      ['0%', '0.0% · 0건'],
+    ])
+  })
+
+  it('AC-5701.2: 같은 %는 묶음 줄과 코드 줄에서 같은 길이다(체외충격파 묶음 줄 = ESWT 코드 줄, 도수치료 묶음 줄 김원장 = INJA 코드 줄 김원장)', () => {
+    drawReady()
+    const compare = part(COMPARE_PART)
+    const toggles = within(compare).getAllByRole('button').filter((button) => button.hasAttribute('aria-expanded'))
+    fireEvent.click(toggles[2]!)
+    expect(labels(compare, 'code')).toEqual(['INJA', 'INJB', 'ESWT'])
+    const group = barsOf(rowNamed(compare, '체외충격파'))
+    const code = barsOf(rowNamed(compare, 'ESWT', 'code'))
+    expect(code.map((bar) => bar.text)).toEqual(group.map((bar) => bar.text))
+    expect(code.map((bar) => bar.width)).toEqual(group.map((bar) => bar.width))
+    expect(code.map((bar) => bar.width)).toEqual(['5%', '5%'])
+    const manual = barsOf(rowNamed(compare, '도수치료'))[0]!
+    const inja = barsOf(rowNamed(compare, 'INJA', 'code'))[0]!
+    expect(inja.text).toBe(manual.text)
+    expect(inja.width).toBe(manual.width)
   })
 })

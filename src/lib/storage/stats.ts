@@ -15,8 +15,8 @@ import type { DayPayload, MonthPayload, MonthSections } from '@/types/payload'
 export type StatsSource = 'bit' | 'file' | 'uisarang'
 export type SupabaseLike = Pick<SupabaseClient, 'from'>
 
-// E-UIS-READ-FAILED = 의사랑 처방·나이대 읽기(lib/storage/uisarang.ts)
-type StorageErrorCode = 'E-STATS-SAVE-FAILED' | 'E-STATS-READ-FAILED' | 'E-UIS-READ-FAILED'
+// E-UIS-READ-FAILED = 의사랑 처방·나이대 읽기(lib/storage/uisarang.ts) · E-INJ-GROUP-SAVE-FAILED = 저장할 주사 묶음 고르기(lib/storage/injGroup.ts)
+type StorageErrorCode = 'E-STATS-SAVE-FAILED' | 'E-STATS-READ-FAILED' | 'E-UIS-READ-FAILED' | 'E-INJ-GROUP-SAVE-FAILED'
 type Deps = { client?: SupabaseLike }
 // 데스크 계정 올리기(admin-view REQ-8024 AC-8024.6): desk 참이면 같은 검사·묶음 뒤 표 대신 정의자 함수를 부른다(데스크는 통계 표 정책이 없다)
 type SaveClient = SupabaseLike & Partial<Pick<SupabaseClient, 'rpc'>>
