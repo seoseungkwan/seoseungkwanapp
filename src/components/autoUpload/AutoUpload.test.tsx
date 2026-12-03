@@ -93,6 +93,14 @@ vi.mock('@/lib/bridge/workerSink', () => ({ connectScreenBridge }))
 vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad, requestInjWeek }))
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks, saveInjWeeks, readInjWeeks: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice, saveInjGroupChoice: vi.fn() }))
+// 고른 처방 읽기(spec rx-month-once AC-4304.4)는 어떤 인자로 몇 번 불렀는지만 본다(stats_rx_picks 읽기 모양은 lib/storage/rxPicks 시험이 본다).
+// 기본은 고른 처방 없음([])
+const { readRxPicks } = vi.hoisted(() => ({ readRxPicks: vi.fn() }))
+vi.mock('@/lib/storage/rxPicks', () => ({ readRxPicks, addRxPick: vi.fn(), removeRxPick: vi.fn(), clearRxPicks: vi.fn() }))
+beforeEach(() => {
+  readRxPicks.mockReset()
+  readRxPicks.mockResolvedValue([])
+})
 
 const KEY = '33333333-3333-4333-8333-333333333333'
 // 비트 답(가짜): 읽은 기간의 끝 날 줄과 10월 달 줄 하나. 숫자는 저장 검사를 지나는 가장 작은 값이다
@@ -428,6 +436,60 @@ describe('AC-8303.2 원장 길 · 데스크 길 — 고른 묶음 읽기', () =>
     const save = role === 'owner' ? 'save_revenue_range' : 'desk_save_revenue_range'
     expect(rpcNames().filter((name) => name === save)).toHaveLength(3)
     expect(requestLoad).toHaveBeenCalled()
+    expect(lastReport()).toMatchObject({ p_error: null, p_done: true })
+  })
+})
+
+// 고른 처방 함께 읽기(spec rx-month-once AC-4304.4, design.md '5. 저절로 올리기'). 처방 코드·이름·묶음은 지어낸 값이다
+describe('AC-4304.4 원장 길 · 데스크 길 — 고른 처방 함께 읽기', () => {
+  const INJ_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  // 고른 차례·대소문자·겹침이 달라도 codeKey·겹침 뺌·글자 차례 묶음 하나(pickSetOf)
+  const PICKED = [
+    { code: 'bb100', name: '가짜 처방 B' },
+    { code: 'AA154', name: '가짜 처방 A' },
+    { code: 'BB100', name: '가짜 처방 B' },
+  ]
+  const PICKS = { key: groupKey(['AA154', 'BB100']), codes: ['AA154', 'BB100'] }
+  const monthOnces = () => requestLoad.mock.calls.map(([, req]) => (req as { monthOnce?: unknown }).monthOnce)
+  const lastReport = () => {
+    const reports = world.sent.filter((call) => call.kind === 'rpc' && (call.name === 'report_auto_upload' || call.name === 'desk_report_upload'))
+    return (reports.at(-1) as { args: { p_error: string | null; p_done: boolean } }).args
+  }
+
+  it.each(['owner', 'desk'] as const)('AC-4304.4 %s: 고른 처방을 인자 없이 한 번 읽어 pickSetOf 묶음을 모든 통계 요청에 monthOnce로 싣는다', async (role) => {
+    as(role)
+    readRxPicks.mockResolvedValue(PICKED)
+    await opened()
+    await untilReport()
+    expect(readRxPicks).toHaveBeenCalledTimes(1)
+    expect(readRxPicks).toHaveBeenCalledWith()
+    expect(requestLoad).toHaveBeenCalled()
+    for (const monthOnce of monthOnces()) expect(monthOnce).toEqual({ picks: PICKS })
+  })
+
+  it.each(['owner', 'desk'] as const)('AC-4304.4 %s: 고른 처방이 없으면 picks null로 싣는다', async (role) => {
+    as(role)
+    await opened()
+    await untilReport()
+    expect(readRxPicks).toHaveBeenCalledTimes(1)
+    expect(requestLoad).toHaveBeenCalled()
+    for (const monthOnce of monthOnces()) expect(monthOnce).toEqual({ picks: null })
+  })
+
+  it.each(['owner', 'desk'] as const)('AC-4304.4 %s: 고른 처방 읽기만 실패하면 picks 없음(요청엔 null) — 처방 묶음·주사치료 현황·매출·통계 일과 알리기는 그대로(오류 번호 없음)', async (role) => {
+    as(role)
+    world.rxRows = [INJ_ROW]
+    readRxPicks.mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-PICK-READ-FAILED' }))
+    await opened()
+    await untilReport()
+    expect(readRxPicks).toHaveBeenCalledTimes(1)
+    expect(requestLoad).toHaveBeenCalled()
+    for (const monthOnce of monthOnces()) expect(monthOnce).toEqual({ picks: null })
+    // 처방 묶음이 그대로 실리고 주사치료 현황도 그대로 저장한다
+    for (const [, req] of requestLoad.mock.calls) expect((req as { groups: { codes: string[] }[] }).groups.map((group) => group.codes)).toEqual([['IN100']])
+    expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+    const save = role === 'owner' ? 'save_revenue_range' : 'desk_save_revenue_range'
+    expect(rpcNames().filter((name) => name === save)).toHaveLength(3)
     expect(lastReport()).toMatchObject({ p_error: null, p_done: true })
   })
 })

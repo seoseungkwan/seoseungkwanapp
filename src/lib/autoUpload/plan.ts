@@ -42,6 +42,8 @@ export type PlanInput = {
   helperVersion: string | null | undefined
   /** 기본 주사 묶음 열쇠와 최근 세 달 저장 표시. null·없음 = 묶음이 없거나 표시를 읽지 못함 → 주사치료 현황 일 없음 */
   inj?: { key: string; marks: readonly InjWeekMark[] } | null
+  /** 지금 고른 처방 열쇠(rx-month-once AC-4304.2). null = 고른 처방 없음, undefined = 못 읽음(고르기 조건은 보지 않음) */
+  pickKey?: string | null
 }
 
 type BitTask = Exclude<UploadTask, { kind: 'inj-week' }>
@@ -73,6 +75,7 @@ function todoMonths(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
   const recentFrom = addMonths(monthOf(input.today), -(RECENT_MONTHS - 1))
   const noSunap = new Set(input.marks.days.filter((row) => !row.hasSunap).map((row) => monthOf(row.day)))
   const monthMarks = new Map(input.marks.months.map((row) => [row.month, row]))
+  const onceDue = monthOnceTodo(input, fill)
   const todo: string[] = []
   for (let month = monthOf(fill.from); month <= monthOf(fill.to); month = addMonths(month, 1)) {
     const span = monthRange(month)
@@ -85,9 +88,42 @@ function todoMonths(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
     const sunapMissing = recent && groups.sunap && noSunap.has(month)
     const dropoffMissing =
       recent && groups.rx && finished && mark !== undefined && (mark.dropoffAsOf === null || compareYmd(mark.dropoffAsOf, watchedTo) < 0)
-    if (uncovered || sunapMissing || dropoffMissing) todo.push(month)
+    if (uncovered || sunapMissing || dropoffMissing || onceDue.has(month)) todo.push(month)
   }
   return todo
+}
+
+/** (라)가 보는 끝난 달 수(이번 달 − 12 ~ − 1, spec rx-month-once AC-4304.2) */
+export const MONTH_ONCE_MONTHS = 12
+
+/**
+ * (라) 1회 신환 숫자가 굳지 않은 끝난 달('YYYY-MM', spec rx-month-once AC-4304.2): 그날 처음 열 때만(두 번째 열기면 빈 Set).
+ * 이번 달 − 12 ~ − 1 가운데 채울 기간 안이고 말일 ≤ 어제인 달 M에서, M의 날 표시 중 셈 끝 날을 모르는(undefined — 데스크 SQL 전) 것이
+ * 하나라도 있으면 M을 보지 않고, 아니면 셈 끝 날이 null이거나 말일 앞인 표시, 또는 지금 고른 처방 열쇠(글자)와 다른 열쇠의 표시가 있으면 할 달
+ */
+export function monthOnceTodo(input: PlanInput, fill: DateRange): Set<string> {
+  const yesterday = fill.to
+  const due = new Set<string>()
+  const firstToday = input.throughDay === null || compareYmd(input.throughDay, yesterday) < 0
+  if (!firstToday) return due
+  const thisMonth = monthOf(input.today)
+  const from = addMonths(thisMonth, -MONTH_ONCE_MONTHS)
+  const byMonth = new Map<string, StatsMarks['days']>()
+  for (const mark of input.marks.days) {
+    const month = monthOf(mark.day)
+    if (month < from || month >= thisMonth || month < monthOf(fill.from) || compareYmd(monthRange(month).to, yesterday) > 0) continue
+    const list = byMonth.get(month)
+    if (list === undefined) byMonth.set(month, [mark])
+    else list.push(mark)
+  }
+  for (const [month, marks] of byMonth) {
+    if (marks.some((mark) => mark.onceTo === undefined)) continue
+    const last = monthRange(month).to
+    const stale = (mark: StatsMarks['days'][number]) =>
+      typeof mark.onceTo !== 'string' || compareYmd(mark.onceTo, last) < 0 || (typeof input.pickKey === 'string' && mark.pickKey !== input.pickKey)
+    if (marks.some(stale)) due.add(month)
+  }
+  return due
 }
 
 function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, fill: DateRange): BitTask[] {
