@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "sunap-share",
-  "approved_at": "2026-12-03T11:54:01Z",
+  "approved_at": "2026-12-03T23:40:38Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "1b7ad170a81aaf47346ed080355ba1a66a71f2ef2f448da65a8b09d13a9520d1",
+  "spec_sha256": "113abac34175cd5bb332c97be2111da111fa11e17ae28441847d72df7264f79a",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
