@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { formatCount, percentOf } from '@/components/charts/format'
+import { useReadOnly, WriteOnly } from '@/components/shell/viewing'
 import { groupKey } from '@/components/stats/treatmentView'
 import { codeKey, type RxLine } from '@/components/stats/view'
 import { ds } from '@/components/ui/classes'
@@ -88,6 +89,7 @@ type Props = {
 }
 
 export function DoctorRxSection({ view, groups, catalog, lines, asked, rxId, onEditGroups, className }: Props) {
+  const readOnly = useReadOnly()
   const state = bitState(view)
   if (state.kind === 'note') return <BitNoteSection title={TITLE} note={state.note} className={className} />
   if (state.kind === 'waiting') {
@@ -97,7 +99,8 @@ export function DoctorRxSection({ view, groups, catalog, lines, asked, rxId, onE
       </Section>
     )
   }
-  const action = onEditGroups ? (
+  // 보는 의원(읽기만)에는 쓰기 자리를 그리지 않는다('묶음별 추세' 카드와 같은 규칙, spec stats-snapshot AC-4204.7)
+  const action = readOnly ? undefined : onEditGroups ? (
     <button type="button" className={TEXT_BUTTON} onClick={() => onEditGroups()}>
       묶음 고치기
     </button>
@@ -563,7 +566,9 @@ function FreshPart({
   )
   return (
     <Part title="신환 재방문" side="처음 온 환자가 온 다음 날부터 그 날수 안에 다시 온 비율" control={control}>
-      <Editor kind="fresh" lines={lines} catalog={catalog} />
+      <WriteOnly>
+        <Editor kind="fresh" lines={lines} catalog={catalog} />
+      </WriteOnly>
       <RateFigure lines={rows} ctx={ctx} />
       <Note>
         {note}
@@ -761,7 +766,9 @@ function DosePart({
   }
   return (
     <Part title="총투여량" side="고른 처방 · 투여량 × 일수의 합">
-      <Editor kind="dose" lines={lines} catalog={catalog} />
+      <WriteOnly>
+        <Editor kind="dose" lines={lines} catalog={catalog} />
+      </WriteOnly>
       {body}
       <Note>
         {note}
