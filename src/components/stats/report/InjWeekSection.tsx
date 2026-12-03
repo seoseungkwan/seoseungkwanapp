@@ -32,8 +32,8 @@ const PRINT_CSS = [
   '@media print {',
   '@page inj-week { size: A4 landscape; margin: 8mm; }',
   `${MODE} body *:not([data-print-inj], [data-print-inj] *, :has([data-print-inj])) { display: none !important; }`,
-  `${MODE} :has([data-print-inj]) { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; gap: 0; max-width: none; }`,
-  `${MODE} [data-print-inj] { page: inj-week; break-after: page; width: auto; min-height: 0; aspect-ratio: auto; height: auto; overflow: visible; box-shadow: none; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }`,
+  `${MODE} :has([data-print-inj]) { margin: 0; padding: 0; border: 0; box-shadow: none; background: none; gap: 0; max-width: none; display: block; width: auto; min-width: 0; overflow: visible; }`,
+  `${MODE} [data-print-inj] { page: inj-week; break-after: page; zoom: var(--inj-zoom, 0.94); min-height: 0; aspect-ratio: auto; height: auto; overflow: visible; box-shadow: none; border: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }`,
   '}',
 ].join(' ')
 
@@ -73,6 +73,25 @@ const MEMO_FIELD = `min-h-14 w-full resize-y rounded-control border border-line-
 // 종이들(시안 .papers): 종이는 A4 가로 폭 그대로이고 칸이 좁으면 종이 줄만 옆으로 밀린다(PC 화면만)
 const PAPERS = 'mt-4 overflow-x-auto'
 const PAPERS_LIST = 'grid w-max min-w-full justify-items-center gap-4'
+
+// 인쇄 한 쪽 안쪽 폭·높이(96dpi). A4 가로 297×210mm에서 여백 8mm면 1062×733px이지만, 인쇄 창 여백이 '기본'(약 10mm)이어도
+// 한 쪽에 들게 여유를 둔다(실제 PDF로 11월(덜 불러온 달) 1장이 724px에서 넘친 것을 보고 정함)
+const PAGE_W = 1040
+const PAGE_H = 700
+const MIN_ZOOM = 0.75
+// [인쇄] 직전: 종이마다 화면 폭(1120px) 그대로의 내용 높이를 재어 한 쪽에 들게 줄일 비율(--inj-zoom)을 둔다.
+// 너무 작아지지 않게 0.75 아래로는 줄이지 않는다(그보다 길면 브라우저가 쪽을 나눈다 — 원장님이 아주 많을 때)
+function fitPapers(box: HTMLElement | null): void {
+  if (!box) return
+  for (const paper of box.querySelectorAll<HTMLElement>('[data-print-inj]')) {
+    paper.style.minHeight = '0'
+    const w = paper.offsetWidth
+    const h = paper.offsetHeight
+    paper.style.minHeight = ''
+    const zoom = Math.max(MIN_ZOOM, Math.min(1, w > 0 ? PAGE_W / w : 1, h > 0 ? PAGE_H / h : 1))
+    paper.style.setProperty('--inj-zoom', zoom.toFixed(3))
+  }
+}
 const CAPTION = 'text-caption text-st-muted'
 
 type Span = 'one' | 'three'
@@ -114,6 +133,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [shown, setShown] = useState<Shown | null>(null)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
   const answered = useRef<string | null>(null)
+  const papersBox = useRef<HTMLDivElement>(null)
 
   const choices = groups.filter((group) => group.codes.length > 0)
   const chosen = choices.find((group) => rowKey(group) === picked) ?? defaultGroup(choices)
@@ -167,6 +187,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
 
   const print = () => {
     if (!printable) return
+    fitPapers(papersBox.current)
     const root = document.documentElement
     root.dataset.printMode = PRINT_MODE
     window.addEventListener('afterprint', () => delete root.dataset.printMode, { once: true })
@@ -265,7 +286,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
               <textarea id={ids.memo} value={note} placeholder={MEMO_PLACEHOLDER} onChange={(e) => setNote(e.target.value)} className={MEMO_FIELD} />
               <p className={CAPTION}>{MEMO_HINT}</p>
             </div>
-            <div className={PAPERS}>
+            <div className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
                 {pages.map((page) => {
                   const view = injPaper(page, ctx)

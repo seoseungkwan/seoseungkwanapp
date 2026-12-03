@@ -395,6 +395,24 @@ describe('AC-8404.1: 인쇄', () => {
     expect(document.documentElement.hasAttribute('data-print-mode')).toBe(false)
   })
 
+  it('AC-8404.1: [인쇄]는 종이마다 높이를 재어 A4 가로 한 쪽(여백 10mm까지 견디게 안쪽 1040×700px)에 들게 줄일 비율 --inj-zoom을 둔다(0.75 아래로는 안 줄임)', async () => {
+    vi.spyOn(window, 'print').mockImplementation(() => {})
+    draw()
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(2))
+    const [first, second] = papers() as HTMLElement[]
+    const size = (el: HTMLElement, w: number, h: number) => {
+      Object.defineProperty(el, 'offsetWidth', { configurable: true, get: () => w })
+      Object.defineProperty(el, 'offsetHeight', { configurable: true, get: () => (el.style.minHeight === '0px' || el.style.minHeight === '0' ? h : Math.max(h, 790)) })
+    }
+    size(first!, 1120, 790) // 높이가 더 빠듯: 700 / 790
+    size(second!, 1120, 1200) // 아주 김: 0.75에서 멈춤
+    fireEvent.click(printButton())
+    expect(first!.style.getPropertyValue('--inj-zoom')).toBe((700 / 790).toFixed(3))
+    expect(second!.style.getPropertyValue('--inj-zoom')).toBe('0.750')
+    expect(first!.style.minHeight).toBe('') // 잰 뒤 화면 모양 그대로
+  })
+
   it('AC-8404.1: 인쇄 규칙은 인쇄 때만 · 이름 있는 쪽 @page inj-week A4 가로 · 표시가 있을 때만 종이 밖을 감추고 종이마다 새 쪽이다', async () => {
     draw()
     await shown()
@@ -404,6 +422,11 @@ describe('AC-8404.1: 인쇄', () => {
     expect(css).toContain('html[data-print-mode="inj-week"] body *:not([data-print-inj], [data-print-inj] *, :has([data-print-inj])) { display: none !important; }')
     expect(css).toMatch(/html\[data-print-mode="inj-week"\] :has\(\[data-print-inj\]\) \{[^}]*margin: ?0;[^}]*padding: ?0;[^}]*border: ?0;[^}]*box-shadow: ?none;[^}]*background: ?none;[^}]*gap: ?0;[^}]*max-width: ?none;/)
     expect(css).toMatch(/html\[data-print-mode="inj-week"\] \[data-print-inj\] \{[^}]*page: inj-week;[^}]*break-after: page;[^}]*print-color-adjust: exact;/)
+    // 종이를 감싼 칸(옆으로 밀리는 칸 · grid w-max)은 인쇄 때 펼친다 — 아니면 종이가 내용 폭으로 늘어나 쪽 오른쪽이 잘린다(최종 검토)
+    expect(css).toMatch(/html\[data-print-mode="inj-week"\] :has\(\[data-print-inj\]\) \{[^}]*display: ?block;[^}]*width: ?auto;[^}]*min-width: ?0;[^}]*overflow: ?visible;/)
+    // 종이는 화면 폭(A4 가로 1120px) 그대로 두고 [인쇄]가 잰 비율(--inj-zoom)로 줄여 한 쪽에 넣는다
+    expect(css).toMatch(/html\[data-print-mode="inj-week"\] \[data-print-inj\] \{[^}]*zoom: ?var\(--inj-zoom, ?0\.94\);/)
+    expect(css).not.toMatch(/\[data-print-inj\] \{[^}]*[^-]width: ?auto/)
     // 규칙 글자에는 HTML로 바뀌는 글자가 없다(서버 그림에서도 그대로 읽힌다)
     expect(css).not.toMatch(/[<>&]/)
   })

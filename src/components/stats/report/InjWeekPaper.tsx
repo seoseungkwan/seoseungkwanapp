@@ -262,7 +262,8 @@ const T = 8
 const round = (v: number) => Math.round(v * 10) / 10
 
 // 그래프 하나(AC-8403.7): 앞 셋은 선 + 흰 속 점, 주차별 총 진료비는 나란한 막대. 값이 없는 주는 점·막대 없음
-function ChartSvg({ chart, bars }: { chart: InjChart; bars: boolean }) {
+// colors = 원장님 줄마다 색 차례(1장 표 색 점과 같은 값 — 같은 이름 줄은 같은 색, 최종 검토)
+function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; colors: readonly number[] }) {
   const n = chart.weeks.length
   const x = (k: number) => L + (W - L - 10) * (n <= 1 ? 0.5 : k / (n - 1))
   const y = (v: number) => T + (H - T - B) * (1 - Math.min(1, Math.max(0, chart.top > 0 ? v / chart.top : 0)))
@@ -294,7 +295,7 @@ function ChartSvg({ chart, bars }: { chart: InjChart; bars: boolean }) {
                 if (v === null) return null
                 const top = round(y(v))
                 return (
-                  <rect key={k} x={round(x(k) - (docs * bw) / 2 + di * bw)} y={top} width={round(bw - 1.5)} height={round(H - B - top)} rx={1.5} className={pick(FILL, di)} />
+                  <rect key={k} x={round(x(k) - (docs * bw) / 2 + di * bw)} y={top} width={round(bw - 1.5)} height={round(H - B - top)} rx={1.5} className={pick(FILL, colors[di] ?? di)} />
                 )
               })}
             </g>
@@ -303,9 +304,9 @@ function ChartSvg({ chart, bars }: { chart: InjChart; bars: boolean }) {
         const points = values.flatMap((v, k) => (v === null ? [] : [[round(x(k)), round(y(v))] as const]))
         return (
           <g key={di}>
-            {points.length > 1 && <polyline points={points.map(([px, py]) => `${px},${py}`).join(' ')} fill="none" strokeWidth={2} strokeLinejoin="round" className={pick(LINE, di)} />}
+            {points.length > 1 && <polyline points={points.map(([px, py]) => `${px},${py}`).join(' ')} fill="none" strokeWidth={2} strokeLinejoin="round" className={pick(LINE, colors[di] ?? di)} />}
             {points.map(([px, py], k) => (
-              <circle key={k} cx={px} cy={py} r={2.4} strokeWidth={1.6} className={`fill-surface ${pick(LINE, di)}`} />
+              <circle key={k} cx={px} cy={py} r={2.4} strokeWidth={1.6} className={`fill-surface ${pick(LINE, colors[di] ?? di)}`} />
             ))}
           </g>
         )
@@ -317,7 +318,7 @@ function ChartSvg({ chart, bars }: { chart: InjChart; bars: boolean }) {
 // 그래프 넷 가운데 막대 그래프(주차별 총 진료비) 차례
 const BAR_CHART = 3
 
-function Charts({ charts, doctors }: { charts: InjChart[]; doctors: string[] }) {
+function Charts({ charts, doctors, colors }: { charts: InjChart[]; doctors: string[]; colors: readonly number[] }) {
   return (
     <ul className="list-none grid grid-cols-4 gap-2">
       {charts.map((chart, k) => (
@@ -329,13 +330,13 @@ function Charts({ charts, doctors }: { charts: InjChart[]; doctors: string[] }) 
             <ul className="list-none flex flex-wrap justify-end gap-x-2 text-st-muted" style={size(9)}>
               {doctors.map((name, di) => (
                 <li key={di} data-part="legend-item" className="flex items-center gap-1">
-                  <span data-part="dot" aria-hidden="true" className={`inline-block size-2 rounded-full ${pick(DOT, di)}`} />
+                  <span data-part="dot" aria-hidden="true" className={`inline-block size-2 rounded-full ${pick(DOT, colors[di] ?? di)}`} />
                   {name}
                 </li>
               ))}
             </ul>
           </div>
-          <ChartSvg chart={chart} bars={k === BAR_CHART} />
+          <ChartSvg chart={chart} bars={k === BAR_CHART} colors={colors} />
         </li>
       ))}
     </ul>
@@ -353,11 +354,12 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
             <Kpi key={kpi.label} kpi={kpi} />
           ))}
         </ul>
-        {view.rooms.map((room) => (
-          <Room key={room.name} room={room} />
+        {view.rooms.map((room, k) => (
+          // 다른 코드가 같은 이름이면 이름이 겹친다 — 줄 차례를 열쇠로
+          <Room key={k} room={room} />
         ))}
         <Review review={view.review} />
-        <Charts charts={view.charts} doctors={view.doctors} />
+        <Charts charts={view.charts} doctors={view.doctors} colors={view.rooms.map((room) => room.color)} />
       </div>
       <Foot text={view.foot} no={view.no} />
     </article>

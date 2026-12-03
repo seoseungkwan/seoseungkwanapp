@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nestedBoxes } from '@/testing/boxes'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
 import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
@@ -245,6 +245,24 @@ describe('AC-8403.5: 총평', () => {
 
   it('AC-8403.5: 쓴 말이 비었으면 직접 쓴 말 줄이 없다', () => {
     expect(parts(drawFirst(viewOf()), 'mine')).toEqual([])
+  })
+})
+
+describe('AC-8403.3 · AC-8403.7: 같은 이름 원장님 둘', () => {
+  it('AC-8403.3 · AC-8403.7: 다른 코드가 같은 이름이어도 표 둘이 따로 그려지고(열쇠 겹침 경고 없음) 그래프 선·범례 색은 표 색 점과 같다', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const twin: InjWeekMonth = { ...NOV, doctors: [KIM, { ...PARK, name: KIM.name }] }
+    const view = viewOf(page(twin, null, { fates: [], fees: [] }))
+    const paper = drawFirst(view)
+    expect(parts(paper, 'room')).toHaveLength(2)
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+    const rooms = view.rooms.map((room) => room.color)
+    expect(rooms).toEqual([0, 0])
+    const lines = [...parts(paper, 'chart')[0]!.querySelectorAll('polyline')]
+    expect(lines.map((line) => classes(line).find((name) => name.startsWith('stroke-cat-')))).toEqual(['stroke-cat-1', 'stroke-cat-1'])
+    const legendDots = parts(parts(paper, 'chart')[0]!, 'legend-item').map((item) => classes(item.querySelector('[data-part="dot"]')!).find((name) => name.startsWith('bg-cat-')))
+    expect(legendDots).toEqual(['bg-cat-1', 'bg-cat-1'])
   })
 })
 
