@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { aggregate } from '@/lib/analytics/aggregate'
 import { buildSummary } from '@/lib/analytics/compare'
-import { eachDay } from '@/lib/analytics/dates'
+import { addDays, compareYmd, eachDay, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { injWeekMonth } from '@/lib/analytics/injWeek'
+import { injWeekMore } from '@/lib/analytics/injWeekMore'
 import type { ConsumptionRow } from '@/types/consumption'
+import type { InjCell, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
 import { AGAIN_WINDOWS, type AgainWindow, type DayAgainPayload, type DayPayload, type MonthPayload, type MonthSections, type RevisitPayload } from '@/types/payload'
 import { toDayPayloads } from './toDayPayloads'
 import { toMonthPayload } from './toMonthPayload'
-import { hasPrivateShape, validateDayPayload, validateDoctorLine, validateMonthPayload, validateMonthSections, validateRxPick } from './validate'
+import {
+  hasPrivateShape,
+  validateDayPayload,
+  validateDoctorLine,
+  validateInjWeekSave,
+  validateMonthPayload,
+  validateMonthSections,
+  validateRxPick,
+} from './validate'
 
 // 주민번호 모양은 소스에 통째로 쓰지 않는다(검문소가 막는다) — 조각을 이어 만든다
 const idLike = () => ['900101', '1234567'].join('-')
@@ -1502,5 +1513,261 @@ describe('AC-9904.3 validateDoctorLine', () => {
     ['배열', [line()]],
   ])('AC-9904.3: %s은(는) 거부한다', (_, value) => {
     expect(validateDoctorLine(value)).toBeNull()
+  })
+})
+
+// ── 주사치료 현황 저장본(spec inj-save AC-8202.1) ──
+// 원장님 이름·숫자·묶음 이름은 모두 지어낸 값이다. 2026-11-01은 일요일 → 11월 주차 1~7 · 8~14 · 15~21 · 22~28 · 29~30
+const injCell = (n: number): InjCell => ({ days: n, fresh: 2 * n, freshInj: n, again: 3 * n, againInj: n, amount: 10_000 * n })
+
+// 그 달 안을 일~토로 자른 주차(lib/analytics/injWeek와 같은 자름), to까지 불러옴
+function injSpans(month: string, to: string): InjWeekSpan[] {
+  const { from, to: last } = monthRange(month)
+  const spans: InjWeekSpan[] = []
+  for (let start = from; compareYmd(start, last) <= 0; ) {
+    let end = start
+    while (weekdayOf(end) !== 6 && compareYmd(end, last) < 0) end = addDays(end, 1)
+    spans.push({ from: start, to: end, loaded: compareYmd(start, to) <= 0 })
+    start = addDays(end, 1)
+  }
+  return spans
+}
+
+function injMonth(month: string, to = monthRange(month).to, names = ['가원장', '나원장']): InjWeekMonth {
+  const weeks = injSpans(month, to)
+  const loaded = weeks.filter((week) => week.loaded).length
+  const doctors = names.map((name) => ({ name, weeks: weeks.map((week) => (week.loaded ? injCell(1) : null)), total: injCell(loaded) }))
+  return { month, from: `${month}-01`, to, last: monthRange(month).to, weeks, doctors, total: injCell(loaded) }
+}
+
+// 정상 저장본: 11월은 20일까지(덜 불러온 달), 앞 달 10월은 다 불러옴. 시험마다 새로 만든다
+function injBody(): InjWeekSaveBody {
+  return {
+    v: 1,
+    group: '신경주사',
+    month: injMonth('2026-11', '2026-11-20'),
+    previous: injMonth('2026-10'),
+    fates: [
+      { name: '가원장', cohort: 5, same: 3, other: 1, none: 1, waiting: 2 },
+      { name: '나원장', cohort: 0, same: 0, other: 0, none: 0, waiting: 1 },
+    ],
+    fees: [{ name: '가원장', inj: { n: 4, amount: 120_000 }, plain: { n: 6, amount: 90_000 } }],
+  }
+}
+
+type Loose = Record<string, unknown>
+const omitKey = (value: object, key: string): Loose => Object.fromEntries(Object.entries(value).filter(([own]) => own !== key))
+const atMonth = (b: InjWeekSaveBody, over: Loose): Loose => ({ ...b, month: { ...b.month, ...over } })
+const atDoctor = (b: InjWeekSaveBody, over: Loose): Loose => atMonth(b, { doctors: [{ ...b.month.doctors[0]!, ...over }, ...b.month.doctors.slice(1)] })
+const atCell = (b: InjWeekSaveBody, over: Loose): Loose => {
+  const [first, ...rest] = b.month.doctors[0]!.weeks
+  return atDoctor(b, { weeks: [{ ...first!, ...over }, ...rest] })
+}
+// 주차를 바꾸면 원장님 줄 칸도 그 주차에 맞춘다(불러온 주차만 칸) — 주차 규칙 하나만 어긋나게
+const atWeeks = (b: InjWeekSaveBody, weeks: Loose[]): Loose =>
+  atMonth(b, { weeks, doctors: b.month.doctors.map((doctor) => ({ ...doctor, weeks: weeks.map((week) => (week.loaded === true ? injCell(1) : null)) })) })
+// 원장님 이름만 보려고 fates·fees를 비운 몸(이름을 바꾸어도 fates·fees 이름 규칙에 걸리지 않게)
+const bare = (b: InjWeekSaveBody): InjWeekSaveBody => ({ ...b, fates: [], fees: null })
+const extraWeek = { from: '2026-11-30', to: '2026-11-30', loaded: false }
+
+describe('AC-8202.1 validateInjWeekSave: 맞는 저장본은 새 객체로 그대로 돌려준다', () => {
+  it('AC-8202.1: 정해진 열쇠만 담은 새 객체다(안쪽 객체도 새것)', () => {
+    const body = injBody()
+    const out = validateInjWeekSave(body)
+    expect(out).toEqual(body)
+    expect(out).not.toBe(body)
+    expect(out!.month).not.toBe(body.month)
+    expect(out!.month.doctors[0]).not.toBe(body.month.doctors[0])
+    expect(out!.month.doctors[0]!.weeks[0]).not.toBe(body.month.doctors[0]!.weeks[0])
+    expect(out!.previous).not.toBe(body.previous)
+    expect(out!.fates[0]).not.toBe(body.fates[0])
+    expect(out!.fees![0]!.inj).not.toBe(body.fees![0]!.inj)
+  })
+
+  it('AC-8202.1: 같은 이름 원장님 줄이 둘 이상이어도 된다(진료의 코드마다 한 줄, inj-week AC-8403.3)', () => {
+    const body = { ...injBody(), month: injMonth('2026-11', '2026-11-20', ['가원장', '가원장', '나원장']) }
+    expect(validateInjWeekSave(body)).toEqual(body)
+  })
+
+  it('AC-8202.1: 앞 달 없음·fees null·fates 빈 목록·원장님 0줄·주차 4개(2026-02)와 6개(2026-08) 달도 된다', () => {
+    const four = { v: 1, group: '주사', month: injMonth('2026-02', '2026-02-28', []), previous: null, fates: [], fees: null }
+    expect(four.month.weeks).toHaveLength(4)
+    expect(validateInjWeekSave(four)).toEqual(four)
+    const six = { v: 1, group: '주사', month: injMonth('2026-08', '2026-08-31', ['가원장']), previous: injMonth('2026-07', '2026-07-31', ['다원장']), fates: [], fees: [] }
+    expect(six.month.weeks).toHaveLength(6)
+    expect(validateInjWeekSave(six)).toEqual(six)
+  })
+
+  it('AC-8202.1: fates·fees가 그 달 원장님 일부만 있어도 된다', () => {
+    const body = { ...injBody(), fates: [{ name: '나원장', cohort: 1, same: 0, other: 0, none: 1, waiting: 0 }] }
+    expect(validateInjWeekSave(body)).toEqual(body)
+  })
+
+  it('AC-8202.1: 그 달 1일만 불러온 달(to = from)·말일까지 불러온 달 모두 된다', () => {
+    const first = { ...injBody(), month: injMonth('2026-11', '2026-11-01') }
+    expect(validateInjWeekSave(first)).toEqual(first)
+    const full = { ...injBody(), month: injMonth('2026-11', '2026-11-30') }
+    expect(validateInjWeekSave(full)).toEqual(full)
+  })
+
+  it('AC-8202.1: 금액은 음수(환불)여도 안전한 정수면 된다 · 묶음 이름 30자 · 원장님 이름 100자 · 원장님 100줄', () => {
+    const b = injBody()
+    const negative = atCell(b, { amount: -5_000 })
+    expect(validateInjWeekSave(negative)).toEqual(negative)
+    const fees = { ...b, fees: [{ name: '가원장', inj: { n: 1, amount: -3_000 }, plain: { n: 0, amount: 0 } }] }
+    expect(validateInjWeekSave(fees)).toEqual(fees)
+    const longGroup = { ...b, group: long(30) }
+    expect(validateInjWeekSave(longGroup)).toEqual(longGroup)
+    const longName = atDoctor(b, { name: long(100) })
+    expect(validateInjWeekSave({ ...longName, fates: [], fees: null })).not.toBeNull()
+    const hundred = { ...b, month: injMonth('2026-11', '2026-11-20', ['가원장', '나원장', ...Array.from({ length: 98 }, (_, i) => `원장${i}`)]) }
+    expect(validateInjWeekSave(hundred)).toEqual(hundred)
+  })
+
+  it('AC-8202.1: 통계 Worker 셈(injWeekMonth·injWeekMore)이 만든 장에 v·group을 붙이면 통과한다', () => {
+    const range = { from: '2026-10-01', to: '2026-11-20' }
+    const doctors = new Map<string, string | null>([
+      ['DA', '가원장'],
+      ['DB', null],
+      ['DD', '가원장'],
+    ])
+    const group = { id: 't0123456789abcdef', codes: ['INJ1'] }
+    const visits = [
+      { p: 1, d: '2026-11-03', doc: 'DA' },
+      { p: 2, d: '2026-11-03', doc: 'DB' },
+      { p: 1, d: '2026-11-10', doc: 'DD' },
+      { p: 3, d: '2026-10-05', doc: 'DA' },
+    ]
+    const rows = [
+      { patient: 1, date: '2026-11-03', rxCode: 'INJ1' },
+      { patient: 2, date: '2026-11-03', rxCode: 'MAN1' },
+      { patient: 3, date: '2026-10-05', rxCode: 'INJ1' },
+    ]
+    const days = [
+      { patient: 1, date: '2026-11-03', firstVisit: true },
+      { patient: 2, date: '2026-11-03', firstVisit: false },
+      { patient: 3, date: '2026-10-05', firstVisit: true },
+    ]
+    const doctorDays = [
+      { d: '2026-11-03', doc: 'DA', amount: 30_000 },
+      { d: '2026-11-10', doc: 'DD', amount: -5_000 },
+    ]
+    const same = { range, rows, visits, days, doctors, group }
+    const month = injWeekMonth({ ...same, month: '2026-11', doctorDays })
+    const previous = injWeekMonth({ ...same, month: '2026-10', doctorDays })
+    const more = injWeekMore({ ...same, month: '2026-11', pays: [{ p: 1, d: '2026-11-03', amount: 30_000 }], order: month.doctors.map((d) => d.name) })
+    const body = { v: 1, group: '신경주사', month, previous, ...more }
+    expect(month.doctors.filter((d) => d.name === '가원장')).toHaveLength(2)
+    expect(validateInjWeekSave(body)).toEqual(body)
+  })
+})
+
+describe('AC-8202.1 validateInjWeekSave: 하나라도 어긋나면 null', () => {
+  const breakers: [string, (b: InjWeekSaveBody) => unknown][] = [
+    // 몸
+    ['다른 열쇠가 더 있음', (b) => ({ ...b, hospital_id: 'fake-hospital' })],
+    ['fees 열쇠가 없음', (b) => omitKey(b, 'fees')],
+    ['group 열쇠가 없음', (b) => omitKey(b, 'group')],
+    ['v가 2', (b) => ({ ...b, v: 2 })],
+    ["v가 글자 '1'", (b) => ({ ...b, v: '1' })],
+    ['묶음 이름이 빈 글자', (b) => ({ ...b, group: '' })],
+    ['묶음 이름이 31자', (b) => ({ ...b, group: long(31) })],
+    ['묶음 이름에 줄바꿈', (b) => ({ ...b, group: '신경\n주사' })],
+    ['묶음 이름에 제어 문자', (b) => ({ ...b, group: '신경\u0007주사' })],
+    ['묶음 이름이 전화 모양', (b) => ({ ...b, group: '주사 010-1234-5678' })],
+    ['묶음 이름이 주민번호 모양', (b) => ({ ...b, group: idLike() })],
+    ['묶음 이름이 메일 모양', (b) => ({ ...b, group: 'a@b.kr' })],
+    ['묶음 이름이 숫자', (b) => ({ ...b, group: 1 })],
+    // 장(그 달)
+    ['그 달이 객체가 아님', (b) => ({ ...b, month: null })],
+    ['그 달 열쇠가 더 있음', (b) => atMonth(b, { partial: true })],
+    ['그 달 열쇠가 모자람', (b) => ({ ...b, month: omitKey(b.month, 'total') })],
+    ['달 모양이 아님', (b) => atMonth(b, { month: '2026-13' })],
+    ['from이 1일이 아님', (b) => atMonth(b, { from: '2026-11-02' })],
+    ['to가 앞 달', (b) => atMonth(b, { to: '2026-10-31' })],
+    ['to가 말일 뒤', (b) => atMonth(b, { to: '2026-12-01' })],
+    ['to가 없는 날', (b) => atMonth(b, { to: '2026-11-31' })],
+    ['last가 말일이 아님', (b) => atMonth(b, { last: '2026-11-29' })],
+    ['주차 3개', (b) => atWeeks(b, b.month.weeks.slice(0, 3))],
+    ['주차 7개', (b) => atWeeks(b, [...b.month.weeks, extraWeek, extraWeek])],
+    ['주차 날짜가 그 달 밖', (b) => atWeeks(b, [...b.month.weeks.slice(0, 4), { from: '2026-11-29', to: '2026-12-01', loaded: true }])],
+    ['주차 from이 to 뒤', (b) => atWeeks(b, [{ from: '2026-11-07', to: '2026-11-01', loaded: true }, ...b.month.weeks.slice(1)])],
+    ['주차 loaded가 참거짓이 아님', (b) => atWeeks(b, [{ ...b.month.weeks[0]!, loaded: 'yes' }, ...b.month.weeks.slice(1)])],
+    ['주차 열쇠가 더 있음', (b) => atWeeks(b, [{ ...b.month.weeks[0]!, no: 1 }, ...b.month.weeks.slice(1)])],
+    ['주차가 배열이 아님', (b) => atMonth(b, { weeks: {} })],
+    // 원장님 줄
+    ['원장님 101줄', (b) => ({ ...b, month: injMonth('2026-11', '2026-11-20', ['가원장', '나원장', ...Array.from({ length: 99 }, (_, i) => `원장${i}`)]) })],
+    ['원장님 이름이 빈 글자', (b) => atDoctor(bare(b), { name: '' })],
+    ['원장님 이름이 101자', (b) => atDoctor(bare(b), { name: long(101) })],
+    ['원장님 이름이 전화 모양', (b) => atDoctor(bare(b), { name: '010-1234-5678' })],
+    ['원장님 이름이 주민번호 모양', (b) => atDoctor(bare(b), { name: idLike() })],
+    ['원장님 이름이 숫자', (b) => atDoctor(bare(b), { name: 7 })],
+    ['주차 칸 수가 주차 수와 다름', (b) => atDoctor(b, { weeks: b.month.doctors[0]!.weeks.slice(0, 4) })],
+    ['불러오지 않은 주차에 칸이 있음', (b) => atDoctor(b, { weeks: b.month.doctors[0]!.weeks.map(() => injCell(1)) })],
+    ['원장님 줄 열쇠가 더 있음', (b) => atDoctor(b, { code: 'DA' })],
+    ['원장님 합 칸이 없음', (b) => atDoctor(b, { total: null })],
+    ['원장님 줄이 배열이 아님', (b) => atMonth(b, { doctors: null })],
+    // 칸
+    ['진료일수 32', (b) => atCell(b, { days: 32 })],
+    ['신환 -1', (b) => atCell(b, { fresh: -1, freshInj: 0 })],
+    ['재진 1.5', (b) => atCell(b, { again: 1.5 })],
+    ['신환 주사 > 신환', (b) => atCell(b, { fresh: 1, freshInj: 2 })],
+    ['재진 주사 > 재진', (b) => atCell(b, { again: 1, againInj: 2 })],
+    ['금액 1.5', (b) => atCell(b, { amount: 1.5 })],
+    ['금액이 안전한 정수를 넘음', (b) => atCell(b, { amount: Number.MAX_SAFE_INTEGER + 1 })],
+    ["금액 글자 '1000'", (b) => atCell(b, { amount: '1000' })],
+    ['칸 열쇠가 더 있음', (b) => atCell(b, { patient: 1 })],
+    ['칸 열쇠가 모자람', (b) => atDoctor(b, { total: omitKey(b.month.doctors[0]!.total, 'amount') })],
+    ['병원 합 칸이 틀림', (b) => atMonth(b, { total: { ...b.month.total, freshInj: b.month.total.fresh + 1 } })],
+    // 앞 달
+    ['앞 달이 앞 달이 아님', (b) => ({ ...b, previous: injMonth('2026-09') })],
+    ['앞 달이 그 달과 같음', (b) => ({ ...b, previous: injMonth('2026-11') })],
+    ['앞 달이 말일까지가 아님', (b) => ({ ...b, previous: injMonth('2026-10', '2026-10-20') })],
+    ['앞 달 안이 틀림', (b) => ({ ...b, previous: { ...injMonth('2026-10'), from: '2026-10-02' } })],
+    ['앞 달 열쇠가 없음', (b) => omitKey(b, 'previous')],
+    // 신환 행방
+    ['fates가 배열이 아님', (b) => ({ ...b, fates: null })],
+    ['fates 이름이 겹침', (b) => ({ ...b, fates: [b.fates[0]!, b.fates[0]!] })],
+    ['fates 이름이 그 달 원장님에 없음', (b) => ({ ...b, fates: [{ ...b.fates[0]!, name: '다원장' }] })],
+    [
+      'fates 이름이 앞 달 원장님에만 있음',
+      (b) => ({ ...b, previous: injMonth('2026-10', '2026-10-31', ['다원장']), fates: [{ ...b.fates[0]!, name: '다원장' }] }),
+    ],
+    ['cohort ≠ same + other + none', (b) => ({ ...b, fates: [{ ...b.fates[0]!, cohort: 6 }] })],
+    ['waiting -1', (b) => ({ ...b, fates: [{ ...b.fates[0]!, waiting: -1 }] })],
+    ['same 1.5', (b) => ({ ...b, fates: [{ ...b.fates[0]!, same: 1.5, cohort: 3.5 }] })],
+    ['fates 열쇠가 더 있음', (b) => ({ ...b, fates: [{ ...b.fates[0]!, patient: 1 }] })],
+    ['fates 열쇠가 모자람', (b) => ({ ...b, fates: [omitKey(b.fates[0]!, 'waiting')] })],
+    // 주사한 날 진료비
+    ['fees가 객체', (b) => ({ ...b, fees: {} })],
+    ['fees 이름이 겹침', (b) => ({ ...b, fees: [b.fees![0]!, b.fees![0]!] })],
+    ['fees 이름이 그 달 원장님에 없음', (b) => ({ ...b, fees: [{ ...b.fees![0]!, name: '다원장' }] })],
+    ['fees n -1', (b) => ({ ...b, fees: [{ ...b.fees![0]!, inj: { n: -1, amount: 0 } }] })],
+    ['fees 금액 1.5', (b) => ({ ...b, fees: [{ ...b.fees![0]!, plain: { n: 1, amount: 1.5 } }] })],
+    ['fees inj 열쇠가 모자람', (b) => ({ ...b, fees: [{ ...b.fees![0]!, inj: { n: 1 } }] })],
+    ['fees inj가 null', (b) => ({ ...b, fees: [{ ...b.fees![0]!, inj: null }] })],
+    ['fees 열쇠가 더 있음', (b) => ({ ...b, fees: [{ ...b.fees![0]!, patient: 1 }] })],
+    // 값
+    ['null', () => null],
+    ['undefined', () => undefined],
+    ['글자', () => '{"v":1}'],
+    ['배열', (b) => [b]],
+  ]
+
+  it.each(breakers)('AC-8202.1: %s이면 null', (_, breakOf) => {
+    expect(validateInjWeekSave(injBody())).not.toBeNull() // 고치기 전 몸은 통과한다
+    expect(validateInjWeekSave(breakOf(injBody()))).toBeNull()
+  })
+
+  it('AC-8202.1: 다음 달이 네 자리 해를 넘는 달(9999-12)도 던지지 않는다', () => {
+    const weeks = [
+      ['01', '07'],
+      ['08', '14'],
+      ['15', '21'],
+      ['22', '28'],
+      ['29', '31'],
+    ].map(([from, to]) => ({ from: `9999-12-${from}`, to: `9999-12-${to}`, loaded: true }))
+    const month = { month: '9999-12', from: '9999-12-01', to: '9999-12-31', last: '9999-12-31', weeks, doctors: [], total: injCell(1) }
+    expect(() => validateInjWeekSave({ v: 1, group: '주사', month, previous: null, fates: [], fees: null })).not.toThrow()
   })
 })

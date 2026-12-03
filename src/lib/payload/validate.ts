@@ -1,6 +1,7 @@
-import { compareYmd, isMonth, isYmd, monthRange } from '@/lib/analytics/dates'
+import { addMonths, compareYmd, isMonth, isYmd, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp, Totals } from '@/types/analysis'
 import type { NewDoctorLine } from '@/types/db'
+import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
 import {
   AGAIN_WINDOWS,
   type AgainCounts,
@@ -11,6 +12,7 @@ import {
   type MonthSections,
   type RevisitPayload,
 } from '@/types/payload'
+import { RX_GROUP_NAME_MAX } from '@/types/rxGroups'
 import type { RxPick } from '@/types/rxPicks'
 import type { DropoffLine } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
@@ -455,4 +457,138 @@ export function validateMonthSections(value: unknown): MonthSections | null {
   const doctors = listOf(o.doctors, MAX_DOCTORS, doctorOf)
   if (mix === null || hours === null || doctors === null || !hasUniqueNames(doctors)) return null
   return { v: 1, month, partial, mix, hours, doctors }
+}
+
+// ── 주사치료 현황 저장본(stats_inj_weeks.page, spec inj-save AC-8202.1) ──
+// 저장 전(lib/storage/injWeeks)과 읽은 뒤 같은 검사를 쓴다. 원장님 이름·달·날짜 칸·숫자와 묶음 이름만 있다(환자 자료 없음).
+// 셈이 늘 지키는 관계도 본다: 주사 ≤ 신환·재진, 불러오지 않은 주차는 칸 없음, cohort = same + other + none,
+// 신환 행방·진료비 줄은 그 달 원장님 이름 가운데 하나씩(원장님 줄은 같은 이름이 둘 이상일 수 있다 — 진료의 코드마다 한 줄)
+const INJ_SAVE_KEYS = ['v', 'group', 'month', 'previous', 'fates', 'fees']
+const INJ_MONTH_KEYS = ['month', 'from', 'to', 'last', 'weeks', 'doctors', 'total']
+const INJ_WEEK_KEYS = ['from', 'to', 'loaded']
+const INJ_DOCTOR_KEYS = ['name', 'weeks', 'total']
+const INJ_CELL_KEYS = ['days', 'fresh', 'freshInj', 'again', 'againInj', 'amount']
+const INJ_FATE_KEYS = ['name', 'cohort', 'same', 'other', 'none', 'waiting']
+const INJ_FEE_KEYS = ['name', 'inj', 'plain']
+const INJ_FEE_PART_KEYS = ['n', 'amount']
+const INJ_MIN_WEEKS = 4 // 한 달을 일~토로 자르면 4~6주차
+const INJ_MAX_WEEKS = 6
+const MAX_MONTH_DAYS = 31
+
+const isAmount = (value: unknown): value is number => Number.isSafeInteger(value)
+const isDay = (value: unknown): value is string => typeof value === 'string' && isYmd(value)
+
+// 묶음 이름: 표 stats_rx_groups와 같은 1~30자(글자 수로 셈), 제어 문자·개인정보 모양 없음
+function isInjGroupName(value: unknown): value is string {
+  if (typeof value !== 'string' || CONTROL.test(value) || hasPrivateShape(value)) return false
+  const length = [...value].length
+  return length >= 1 && length <= RX_GROUP_NAME_MAX
+}
+
+// 그 달 말일. 다음 달이 네 자리 해를 넘으면(9999-12) null — 검사는 던지지 않는다
+function lastDayOf(month: string): string | null {
+  try {
+    return monthRange(month).to
+  } catch {
+    return null
+  }
+}
+
+function injCellOf(value: unknown): InjCell | null {
+  const o = exactly(value, INJ_CELL_KEYS)
+  if (o === null) return null
+  const { days, fresh, freshInj, again, againInj, amount } = o
+  if (!isCount(days) || days > MAX_MONTH_DAYS || !isCount(fresh) || !isCount(freshInj) || !isCount(again) || !isCount(againInj)) return null
+  if (!isAmount(amount) || freshInj > fresh || againInj > again) return null
+  return { days, fresh, freshInj, again, againInj, amount }
+}
+
+// 주차 하나: 그 달 안 날짜 from ≤ to, loaded 참거짓
+function injSpanOf(value: unknown, first: string, last: string): InjWeekSpan | null {
+  const o = exactly(value, INJ_WEEK_KEYS)
+  if (o === null) return null
+  const { from, to, loaded } = o
+  if (!isDay(from) || !isDay(to) || typeof loaded !== 'boolean') return null
+  const inside = compareYmd(first, from) <= 0 && compareYmd(from, to) <= 0 && compareYmd(to, last) <= 0
+  return inside ? { from, to, loaded } : null
+}
+
+// 원장님 줄: 이름(1~100자 글) · 주차 칸 수 = 주차 수 · 불러오지 않은 주차는 null · 그 달 합 칸
+function injDoctorOf(value: unknown, weeks: readonly InjWeekSpan[]): InjWeekMonth['doctors'][number] | null {
+  const o = exactly(value, INJ_DOCTOR_KEYS)
+  if (o === null || !isText(o.name, true) || !Array.isArray(o.weeks) || o.weeks.length !== weeks.length) return null
+  const cells: (InjCell | null)[] = []
+  for (const [i, item] of (o.weeks as unknown[]).entries()) {
+    if (item === null) {
+      cells.push(null)
+      continue
+    }
+    const checked = weeks[i]!.loaded ? injCellOf(item) : null
+    if (checked === null) return null
+    cells.push(checked)
+  }
+  const total = injCellOf(o.total)
+  return total === null ? null : { name: o.name, weeks: cells, total }
+}
+
+// 장(한 달): 달 모양 · from = 1일 ≤ to ≤ last = 말일 · 주차 4~6 · 원장님 0~100줄 · 병원 합 칸
+function injMonthOf(value: unknown): InjWeekMonth | null {
+  const o = exactly(value, INJ_MONTH_KEYS)
+  if (o === null) return null
+  const { month, from, to, last } = o
+  if (typeof month !== 'string' || !isMonth(month) || !isDay(from) || !isDay(to) || !isDay(last)) return null
+  if (from !== `${month}-01` || last !== lastDayOf(month) || compareYmd(from, to) > 0 || compareYmd(to, last) > 0) return null
+  const weeks = listOf(o.weeks, INJ_MAX_WEEKS, (item) => injSpanOf(item, from, last))
+  if (weeks === null || weeks.length < INJ_MIN_WEEKS) return null
+  const doctors = listOf(o.doctors, MAX_DOCTORS, (item) => injDoctorOf(item, weeks))
+  const total = injCellOf(o.total)
+  return doctors === null || total === null ? null : { month, from, to, last, weeks, doctors, total }
+}
+
+function injFateOf(value: unknown): InjFate | null {
+  const o = exactly(value, INJ_FATE_KEYS)
+  if (o === null) return null
+  const { name, cohort, same, other, none, waiting } = o
+  if (typeof name !== 'string' || !isCount(cohort) || !isCount(same) || !isCount(other) || !isCount(none) || !isCount(waiting)) return null
+  return cohort === same + other + none ? { name, cohort, same, other, none, waiting } : null
+}
+
+function injFeePartOf(value: unknown): InjFee['inj'] | null {
+  const o = exactly(value, INJ_FEE_PART_KEYS)
+  return o !== null && isCount(o.n) && isAmount(o.amount) ? { n: o.n, amount: o.amount } : null
+}
+
+function injFeeOf(value: unknown): InjFee | null {
+  const o = exactly(value, INJ_FEE_KEYS)
+  if (o === null || typeof o.name !== 'string') return null
+  const inj = injFeePartOf(o.inj)
+  const plain = injFeePartOf(o.plain)
+  return inj === null || plain === null ? null : { name: o.name, inj, plain }
+}
+
+// 줄마다 이름이 겹치지 않고 모두 그 달 원장님 이름(일부 원장님만 있어도 된다)
+const namedIn = (rows: readonly Named[], month: InjWeekMonth) => {
+  const names = new Set(month.doctors.map((doctor) => doctor.name))
+  return hasUniqueNames(rows) && rows.every((row) => names.has(row.name))
+}
+
+/** 주사치료 현황 저장본 몸(AC-8202.1). 열쇠 정확 · v = 1 · 묶음 이름 · 그 달 장 · 앞 달 장(null 또는 앞 달 말일까지) · 신환 행방 · 진료비(null 또는 줄). 맞으면 새 객체 */
+export function validateInjWeekSave(value: unknown): InjWeekSaveBody | null {
+  const o = exactly(value, INJ_SAVE_KEYS)
+  if (o === null || o.v !== 1 || !isInjGroupName(o.group)) return null
+  const month = injMonthOf(o.month)
+  if (month === null) return null
+  let previous: InjWeekMonth | null = null
+  if (o.previous !== null) {
+    previous = injMonthOf(o.previous)
+    if (previous === null || previous.month !== addMonths(month.month, -1) || previous.to !== previous.last) return null
+  }
+  const fates = listOf(o.fates, MAX_DOCTORS, injFateOf)
+  if (fates === null || !namedIn(fates, month)) return null
+  let fees: InjFee[] | null = null
+  if (o.fees !== null) {
+    fees = listOf(o.fees, MAX_DOCTORS, injFeeOf)
+    if (fees === null || !namedIn(fees, month)) return null
+  }
+  return { v: 1, group: o.group, month, previous, fates, fees }
 }

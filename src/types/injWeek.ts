@@ -1,4 +1,5 @@
 import type { DateRange } from './dates'
+import type { ErrorCode } from './errors'
 
 // 주차별 주사치료 현황 (spec inj-week REQ-8401, design.md §2). 화면 ↔ 통계 Worker가 주고받는 모양.
 // 답에는 원장님 이름(이름표가 없을 때만 진료의 코드)·달·날짜 칸·숫자만 있다(환자 번호·차트번호·환자별 날짜 없음, AC-8401.5)
@@ -29,3 +30,25 @@ export type InjWeekView =
   | { kind: 'no-group' }
   | { kind: 'ready'; range: DateRange; available: string[]; pages: InjWeekPage[] }
 export type StatsInjWeekRequest = { type: 'inj-week'; streamId: string; months: string[]; group: string }
+
+// 주사치료 현황 저장본(spec inj-save design.md '공유 약속'). 서버(stats_inj_weeks)에는 장(원장님 이름·숫자) + 판 번호 + 묶음 이름만 간다
+
+/** 묻기 함수: Worker 묻기(useStatsWorker.injWeek)와 저장본 묻기(savedAsk)가 같은 모양. InjWeekSection의 InjWeekAsk와 같다 */
+export type InjWeekAskFn = (request: { months: readonly string[]; group: string }) => Promise<InjWeekView>
+/** 기본 주사 묶음: key = groupKey(codes, 묶음), name = 묶음 이름 */
+export type InjGroup = { key: string; name: string }
+/** 저장본 몸 = stats_inj_weeks.page (장 + 판 번호 + 저장할 때 쓴 묶음 이름) */
+export type InjWeekSaveBody = InjWeekPage & { v: 1; group: string }
+/** 보내는 줄. hospital_id·updated_at은 DB가 정한다 */
+export type InjWeekSaveRow = { month: string; grp: string; loaded_to: string; page: InjWeekSaveBody }
+/** 읽은 저장본 한 달. savedAt = updated_at(ISO 글자 그대로) */
+export type InjWeekSaved = { month: string; group: string; savedAt: string; page: InjWeekPage }
+/** 저장 표시(값 없음): 달 · 묶음 열쇠 · 그 달 안 불러온 끝 날(YYYY-MM-DD) */
+export type InjWeekMark = { month: string; grp: string; loadedTo: string }
+/** 저장본 카드 입력. who: 보는 중 = 'admin', 아니면 'clinic' */
+export type InjWeekSavedView = {
+  who: 'admin' | 'clinic'
+  state: { kind: 'ready'; rows: InjWeekSaved[] } | { kind: 'failed'; code: ErrorCode }
+}
+/** [보고] 탭 카드 입력(StatsScreen → StatsSections → InjWeekSection). saved가 있으면 저장본 카드이고 ask·loads·loadedOn은 쓰지 않는다 */
+export type InjWeekCardInput = { ask: InjWeekAskFn; loads: number; loadedOn: string; saved?: InjWeekSavedView }
