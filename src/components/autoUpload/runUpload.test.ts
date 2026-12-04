@@ -1136,15 +1136,16 @@ describe('AC-1906.4·AC-1906.5 저절로 올리기 — 처방이 든 묶음마�
   })
 
   it('AC-1906.5 비트 읽기·Worker 남김은 한 번이고, jobs 차례로 묶음마다 그 할 달만 한 달씩 물어 그 묶음 이름·열쇠로 저장한다(묶음마다 저장 한 번)', async () => {
-    // 저장 묶음은 다 됨 · A는 10월만 모자람 · B는 표시 없음
+    // 저장 묶음은 다 됨 · A는 10월만 모자람(그래서 9월도 할 달 — treat-cohort AC-2573.1 바로 다음 달이 모자라면) · B는 표시 없음
     const marks = [...done(INJ.key), ...done(A.key).filter((mark) => mark.month !== '2026-10')]
     const { log, run, worker } = setup({ ...FIRST, injMarks: marks })
     await run()
     expect(injLog(log)).toEqual([
       ['stats.rows', INJ_READ],
       ['load', loadReq(INJ_READ, [G1], SUNAP_DEFS)],
+      ask(A, '2026-09'),
       ask(A, '2026-10'),
-      ['saveInjWeeks', [rowOf(A, '2026-10')]],
+      ['saveInjWeeks', [rowOf(A, '2026-09'), rowOf(A, '2026-10')]],
       ask(B, '2026-09'),
       ask(B, '2026-10'),
       ask(B, '2026-11'),

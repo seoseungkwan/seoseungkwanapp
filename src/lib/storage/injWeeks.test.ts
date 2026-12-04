@@ -406,7 +406,7 @@ describe('AC-2572.3 신환 따라가기(cohort): 보내는 줄은 검사한 몸 
   const ZERO: InjCohortCell = { fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0 }
   const cohortOf = (page: InjWeekSaveBody, rows = [{ name: '가원장', cell: CELL }]): InjCohort => ({
     to: page.month.to,
-    last: page.month.last,
+    last: monthRange(addMonths(page.month.month, 1)).to, // 다음 달 말일(treat-cohort AC-2572.2)
     doctors: rows,
     total: rows.length === 0 ? ZERO : CELL,
   })
