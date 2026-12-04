@@ -1,0 +1,22 @@
+{
+  "status": "approved",
+  "feature": "cohort-revisit",
+  "approved_at": "2026-12-04T06:14:56Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "10f2381a463706b0b7b887b8c113fa84652ebba6f7276f443fff64751016d49d",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/cohortFill.test.ts",
+    "src/components/autoUpload/cohortFill.ts",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/injCohort.test.ts",
+    "src/components/stats/report/injCohort.ts",
+    "src/lib/analytics/injWeekMore.test.ts",
+    "src/lib/analytics/injWeekMore.ts",
+    "src/lib/payload/validate.injCohort.test.ts",
+    "src/lib/payload/validate.ts",
+    "src/types/injWeek.ts",
+    "src/workers/stats/jobs.test.ts"
+  ]
+}
