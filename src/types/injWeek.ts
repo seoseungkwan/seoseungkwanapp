@@ -27,10 +27,23 @@ export type InjFate = { name: string; cohort: number; same: number; other: numbe
 // 2장 주사한 날 진료비(AC-8401.10): 원장님(이름) 줄마다 금액 줄이 있는 환자·날을 주사한 날(inj)·안 한 날(plain)로 나눈 날 수·금액 합(원)
 export type InjFee = { name: string; inj: { n: number; amount: number }; plain: { n: number; amount: number } }
 /**
- * 신환 따라가기 칸(treat-cohort AC-2571.2 · cohort-revisit AC-2581.1). 모두 0 이상 정수. span = 내원 날이 둘 이상인 신환마다 (마지막 내원 날 − 첫날) 날수의 합,
- * grpSpan = 그 묶음 받은 날이 둘 이상인 신환마다 (마지막 묶음 날 − 처음 묶음 날) 날수의 합. grpSpan은 cohort-revisit 전 저장본에는 없다
+ * 신환 따라가기 칸(treat-cohort AC-2571.2 · cohort-revisit AC-2581.1 · cohort-repeat AC-2591.1). 모두 0 이상 정수. span = 내원 날이 둘 이상인 신환마다 (마지막 내원 날 − 첫날) 날수의 합,
+ * grpSpan = 그 묶음 받은 날이 둘 이상인 신환마다 (마지막 묶음 날 − 처음 묶음 날) 날수의 합. firstBack·firstRepeat·firstGap = 첫날 묶음 신환만:
+ * 첫날 뒤 묶음을 한 번 더 받은 사람 수 · 첫날 뒤 묶음 날 수 합 · (두 번째 묶음 날 − 첫날) 날수의 합. grpSpan은 cohort-revisit 전, 셋은 cohort-repeat 전 저장본에는 없다
  */
-export type InjCohortCell = { fresh: number; back: number; visits: number; grpVisits: number; grpFresh: number; grpFirst: number; span: number; grpSpan?: number }
+export type InjCohortCell = {
+  fresh: number
+  back: number
+  visits: number
+  grpVisits: number
+  grpFresh: number
+  grpFirst: number
+  span: number
+  grpSpan?: number
+  firstBack?: number
+  firstRepeat?: number
+  firstGap?: number
+}
 /**
  * 신환 따라가기(treat-cohort REQ-2571). to = 불러온 범위 끝 날과 last 가운데 이른 날(그 달을 덜 불러왔으면 month.to), last = 다음 달 말일, to < last면 집계 중.
  * doctors = 신환이 한 명 이상인 원장님(이름)만, 장의 원장님 차례. total = 그 달 모든 신환(= doctors 칸의 합)
