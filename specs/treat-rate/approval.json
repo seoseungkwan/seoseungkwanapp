@@ -1,0 +1,21 @@
+{
+  "status": "approved",
+  "feature": "treat-rate",
+  "approved_at": "2026-12-04T03:49:58Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "863f03e7ef3c4cd3e73e55122ecd449bc54e16c609afdb5d657b27544dc7029f",
+  "scope": [
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/report/InjRatePaper.test.tsx",
+    "src/components/stats/report/InjWeekPaper.split.test.tsx",
+    "src/components/stats/report/InjWeekPaper.test.tsx",
+    "src/components/stats/report/InjWeekPaper.tsx",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/InjWeekSection.tsx",
+    "src/components/stats/report/injRate.test.ts",
+    "src/components/stats/report/injRate.ts",
+    "src/components/stats/report/injWeekText.test.ts",
+    "src/components/stats/report/injWeekText.ts"
+  ]
+}
