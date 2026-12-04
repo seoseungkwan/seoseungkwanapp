@@ -315,3 +315,128 @@ describe('AC-2572.2 validateInjWeekSave: cohort가 하나라도 틀리면 몸 �
     expect(validateInjWeekSave(breakOf())).toBeNull()
   })
 })
+
+// ── 재 묶음 간격 칸 grpSpan(spec cohort-revisit AC-2582.1·AC-2582.2) ──
+// grpSpan = 그 묶음 받은 날이 둘 이상인 신환마다 (마지막 묶음 날 − 처음 묶음 날) 날수의 합. cohort-revisit 전 저장본(칸 일곱)에는 없다.
+// 있으면 0 이상 정수 · grpVisits − grpFresh ≤ grpSpan ≤ span · grpSpan ≤ 61 × grpFresh · 한 cohort 안 칸이 모두 있거나 모두 없음 · total = 줄 합
+const KEYS8 = [...KEYS, 'grpSpan'] as const
+const g = (cell: InjCohortCell, grpSpan: number): InjCohortCell => ({ ...cell, grpSpan })
+const sumOf8 = (cells: readonly InjCohortCell[]): InjCohortCell => ({ ...sumOf(cells), grpSpan: cells.reduce((total, cell) => total + (cell.grpSpan ?? 0), 0) })
+
+// 가원장: 묶음 내원 6 · 묶음 받은 신환 4 → grpSpan 2 ~ min(span 40, 61 × 4). 나원장: 묶음 날 셋인 신환 하나(첫날엔 안 받음) → grpSpan 2 ~ 10
+const GA8 = g(GA, 20)
+const NA8 = g(c(2, 1, 4, 3, 1, 0, 10), 5)
+type Row = { name: string; cell: InjCohortCell }
+const ROWS8: Row[] = [
+  { name: '가원장', cell: GA8 },
+  { name: '나원장', cell: NA8 },
+]
+
+// 모든 칸에 grpSpan이 있는 몸(병원 전체 = 줄 합). 11월은 20일까지(집계 중)
+function body8(rows: Row[] = ROWS8): InjWeekSaveBody {
+  const b = oldBody()
+  return { ...b, cohort: { to: b.month.to, last: nextLast(b.month.month), doctors: rows, total: sumOf8(rows.map((row) => row.cell)) } }
+}
+// 가원장 칸만 바꾸고 병원 전체는 줄 합(grpSpan 포함)으로 다시 맞춘 몸
+const withGa8 = (cell: Loose): Loose => body8([{ name: '가원장', cell: cell as InjCohortCell }, { name: '나원장', cell: NA8 }])
+const atCohort8 = (change: Loose): Loose => {
+  const b = body8()
+  return { ...b, cohort: { ...b.cohort!, ...change } }
+}
+const cellsOf = (out: InjWeekSaveBody | null): InjCohortCell[] => [...out!.cohort!.doctors.map((row) => row.cell), out!.cohort!.total]
+
+describe('AC-2582.1·AC-2582.2 validateInjWeekSave: 칸 일곱(옛 저장본)은 그대로 받는다', () => {
+  it('AC-2582.2: 칸 일곱인 cohort(cohort-revisit 전 저장본)를 받고 결과 칸 어디에도 grpSpan 열쇠가 없다', () => {
+    const b = body()
+    const out = validateInjWeekSave(b)
+    expect(out).toEqual(b)
+    for (const cell of cellsOf(out)) {
+      expect(cell).not.toHaveProperty('grpSpan')
+      expect(Object.keys(cell).sort()).toEqual([...KEYS].sort())
+    }
+  })
+
+  it('AC-2582.2: grpSpan이 undefined면 없는 것과 같다(JSON에 남지 않는 값 — 결과에 열쇠 없음, 1회 신환 once와 같은 규칙)', () => {
+    const b = body()
+    const loose = { ...b, cohort: { ...b.cohort!, doctors: [{ name: '가원장', cell: { ...GA, grpSpan: undefined } }, { name: '나원장', cell: NA }] } }
+    const out = validateInjWeekSave(loose)
+    expect(out).toEqual(b)
+    expect(out!.cohort!.doctors[0]!.cell).not.toHaveProperty('grpSpan')
+  })
+})
+
+describe('AC-2582.1·AC-2582.2 validateInjWeekSave: 칸 여덟(grpSpan 있음)은 받고 그대로 둔다', () => {
+  it('AC-2582.2: 모든 칸에 grpSpan이 있으면 받고 결과 칸에 그대로 있다(새 객체)', () => {
+    const b = body8()
+    const out = validateInjWeekSave(b)
+    expect(out).toEqual(b)
+    expect(cellsOf(out).map((cell) => cell.grpSpan)).toEqual([20, 5, 25])
+    for (const cell of cellsOf(out)) expect(Object.keys(cell).sort()).toEqual([...KEYS8].sort())
+    expect(out!.cohort!.doctors[0]!.cell).not.toBe(b.cohort!.doctors[0]!.cell)
+    expect(out!.cohort!.total).not.toBe(b.cohort!.total)
+  })
+
+  it('AC-2582.1: 신환이 없으면 doctors 빈 목록 · total 모두 0(grpSpan 0)이어도 받는다', () => {
+    const b = body8([])
+    expect(b.cohort!.total).toEqual({ ...ZERO, grpSpan: 0 })
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2582.1: 그 달 원장님 일부만 있어도 받는다', () => {
+    const b = body8([{ name: '나원장', cell: NA8 }])
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2582.1: grpSpan 관계의 경계값 — grpSpan = grpVisits − grpFresh · grpSpan = span · grpSpan = 61 × grpFresh · 묶음 날 없음(0) · 모든 칸이 같음', () => {
+    for (const cell of [g(GA, 2), g(GA, 40), g(c(5, 3, 11, 6, 1, 1, 183), 61), g(c(3, 0, 3, 0, 0, 0, 0), 0), g(c(2, 2, 4, 4, 2, 2, 2), 2)]) {
+      const b = withGa8(cell)
+      expect(validateInjWeekSave(b)).toEqual(b)
+    }
+  })
+
+  it('AC-2582.1: 다른 칸 규칙(AC-2572.2)은 그대로다 — 칸 여덟이어도 span > 61 × back이면 null', () => {
+    expect(validateInjWeekSave(withGa8(g(c(5, 3, 11, 6, 4, 3, 184), 20)))).toBeNull()
+  })
+})
+
+describe('AC-2582.1 validateInjWeekSave: grpSpan이 하나라도 틀리면 몸 전체가 null', () => {
+  const breakers: [string, () => unknown][] = [
+    // 섞임: 한 cohort 안 칸이 모두 있거나 모두 없어야 한다
+    ['가원장 칸만 grpSpan 없음(나원장·병원 전체는 있음)', () => body8([{ name: '가원장', cell: GA }, { name: '나원장', cell: NA8 }])],
+    ['나원장 칸만 grpSpan 없음(가원장·병원 전체는 있음)', () => body8([{ name: '가원장', cell: GA8 }, { name: '나원장', cell: omit(NA8, 'grpSpan') as InjCohortCell }])],
+    ['줄 칸은 모두 있고 병원 전체만 없음', () => atCohort8({ total: omit(body8().cohort!.total, 'grpSpan') })],
+    ['줄 칸은 모두 없고 병원 전체만 있음', () => atCohort({ total: sumOf8([GA, NA]) })],
+    ['신환이 없는데(줄 없음) 병원 전체 grpSpan이 1', () => ({ ...body8([]), cohort: { ...body8([]).cohort!, total: { ...ZERO, grpSpan: 1 } } })],
+    // 관계(가원장 칸 하나만 어긋남 — 병원 전체는 줄 합이고 관계가 맞음)
+    ['grpSpan < grpVisits − grpFresh', () => withGa8(g(GA, 1))],
+    ['grpSpan > span', () => withGa8(g(GA, 41))],
+    ['grpSpan > 61 × grpFresh', () => withGa8(g(c(5, 3, 11, 6, 1, 1, 183), 62))],
+    // 병원 전체 grpSpan = 줄 합
+    ['병원 전체 grpSpan이 줄 합 + 1', () => atCohort8({ total: { ...body8().cohort!.total, grpSpan: 26 } })],
+    ['병원 전체 grpSpan이 줄 합 − 1', () => atCohort8({ total: { ...body8().cohort!.total, grpSpan: 24 } })],
+    // 값 모양(가원장 칸 · 병원 전체 칸)
+    ...(
+      [
+        ['-1', -1],
+        ['20.5', 20.5],
+        ["글자 '20'", '20'],
+        ['null', null],
+        ['NaN', Number.NaN],
+        ['안전한 정수를 넘음', Number.MAX_SAFE_INTEGER + 1],
+      ] as const
+    ).flatMap(([label, bad]): [string, () => unknown][] => [
+      [`가원장 칸 grpSpan이 ${label}`, () => withGa8({ ...GA8, grpSpan: bad })],
+      [`병원 전체 grpSpan이 ${label}`, () => atCohort8({ total: { ...body8().cohort!.total, grpSpan: bad } })],
+    ]),
+    // 열쇠 모양: 일곱 정확 또는 일곱 + grpSpan
+    ['가원장 칸이 여덟 + 모르는 열쇠', () => withGa8({ ...GA8, patient: 1 })],
+    ['가원장 칸 grpSpan 열쇠 글자가 다름(grpspan)', () => withGa8({ ...GA, grpspan: 20 })],
+    ['병원 전체 칸이 여덟 + 모르는 열쇠', () => atCohort8({ total: { ...body8().cohort!.total, patient: 1 } })],
+    ...KEYS.map((key): [string, () => unknown] => [`가원장 칸이 grpSpan은 있고 ${key} 열쇠가 없음`, () => withGa8(omit(GA8, key))]),
+  ]
+
+  it.each(breakers)('AC-2582.1: %s이면 null', (_, breakOf) => {
+    expect(validateInjWeekSave(body8())).not.toBeNull() // 고치기 전 몸(칸 여덟)은 통과한다
+    expect(validateInjWeekSave(breakOf())).toBeNull()
+  })
+})
