@@ -30,7 +30,8 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 // 통로가 풀리면(쥔 화면이 모두 떠나면, bitLane.waitBackground) 다시 15초 · 보이는 중을 기다려 그날 할 일을 다시 해 본다
 // (AC-8021.8, 마지막 검토 뒤 고침). 한 번에 하나만 돌고, 같은 날에는 다 끝난 뒤('ended') 다시 돌지 않는다.
 // 켜 둔 탭(spec upload-new-day REQ-2501): 5분마다 한국 날짜를 보고, 마지막으로 시작한 날과 다르면 다시 15초 · 보이는 중을 기다려 돈다.
-// 도는 중에 탭이 숨어 끊겼으면(끝날 때 보이는 중이 아님) 같은 날 다음 날짜 확인에서 다시 해 본다(하루 CUT_RETRIES번까지, AC-2501.8).
+// 도는 중에 탭이 숨어 끊겼거나(끝날 때 보이는 중이 아님) 5분 한도로 남은 일이 있으면('more') 같은 날 다음 날짜 확인에서 다시 해 본다
+// (하루 CUT_RETRIES번까지, AC-2501.8). 이 같은 날 이어 하기 run만 again 참(치료 현황·통째 저장 일도 넣음, AC-2502.2).
 // 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다
 
@@ -103,7 +104,7 @@ const readGroupsWithPicks = (): Promise<UploadGroups> =>
       ),
   ]).then(([groups, pick]) => (pick.ok ? { ...groups, picks: pick.picks } : groups))
 
-async function startUpload(signal: AbortSignal, today: string): Promise<RunEnd> {
+async function startUpload(signal: AbortSignal, today: string, again: boolean): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
   if (runtime === undefined) return 'ended'
@@ -125,6 +126,7 @@ async function startUpload(signal: AbortSignal, today: string): Promise<RunEnd> 
     tab: crypto.randomUUID(),
     page: document,
     signal,
+    again,
   })
 }
 
@@ -141,6 +143,8 @@ export function AutoUpload(): null {
     let ranDay: string | null = null
     let cut = false
     let retries = 0
+    // 마지막으로 건 다시 하기 길이 같은 날 이어 하기인가(AC-2501.8)
+    let again = false
     const start = () => {
       if (running || controller.signal.aborted) return
       // 기다리던 다른 시작 길은 이 시작으로 끝난다(AC-2501.2)
@@ -149,17 +153,19 @@ export function AutoUpload(): null {
       stopWaiting()
       stopWaiting = () => {}
       const today = todayInKorea()
+      // 같은 날 이어 하기로 건 run도 날짜가 바뀐 뒤 시작하면 거짓
+      const sameDayAgain = again && today === ranDay
       if (today !== ranDay) retries = 0
       ranDay = today
       cut = false
       running = true
-      startUpload(controller.signal, today)
+      startUpload(controller.signal, today, sameDayAgain)
         .catch((): RunEnd => 'ended')
         .then((end) => {
           running = false
           if (controller.signal.aborted) return
           if (end !== 'lane-busy') {
-            cut = document.visibilityState !== 'visible'
+            cut = end === 'more' || document.visibilityState !== 'visible'
             return
           }
           stopWaiting = waitBackground(later)
@@ -179,13 +185,16 @@ export function AutoUpload(): null {
       clearTimeout(timer)
       timer = setTimeout(whenVisible, START_DELAY_MS)
     }
-    // 5분마다: 날짜가 바뀌었거나(AC-2501.1) 같은 날 숨어서 끊겼으면(AC-2501.8) 15초 뒤 다시. 도는 중·첫 시작 전이면 넘어간다
+    // 5분마다: 날짜가 바뀌었거나(AC-2501.1) 같은 날 끝까지 못 했으면(AC-2501.8) 15초 뒤 다시. 도는 중·첫 시작 전이면 넘어간다
     const checkDay = () => {
       if (!running && ranDay !== null) {
-        if (todayInKorea() !== ranDay) later()
-        else if (cut && retries < CUT_RETRIES) {
+        if (todayInKorea() !== ranDay) {
+          again = false
+          later()
+        } else if (cut && retries < CUT_RETRIES) {
           cut = false
           retries += 1
+          again = true
           later()
         }
       }

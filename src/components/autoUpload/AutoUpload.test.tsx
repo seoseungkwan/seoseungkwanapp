@@ -25,11 +25,11 @@ type Role = 'owner' | 'desk' | 'none'
 type Sent = { kind: 'rpc'; name: string; args: unknown } | { kind: 'from'; name: string; op: string }
 
 const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world } = vi.hoisted(() => {
-  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[] }
-  const PLAN = [{ months: 2, through_day: null }]
+  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[], throughDay: null as string | null }
+  const PLAN = () => [{ months: 2, through_day: world.throughDay }]
   const rpcData = (name: string): unknown => {
-    if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN : []
-    if (name === 'desk_upload_plan') return world.role === 'desk' ? PLAN : []
+    if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN() : []
+    if (name === 'desk_upload_plan') return world.role === 'desk' ? PLAN() : []
     if (name === 'claim_auto_upload' || name === 'desk_claim_upload') return true
     if (name.startsWith('desk_') && name.includes('marks')) return []
     if (name === 'desk_stats_coverage') return []
@@ -200,6 +200,7 @@ beforeEach(() => {
   requestLoad.mockReset()
   requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
   world.rxRows = []
+  world.throughDay = null
   requestInjWeek.mockReset()
   requestInjWeek.mockImplementation(async (worker: unknown, req: { months: string[] }) => injView(worker, req))
   readInjWeekMarks.mockReset()
@@ -899,6 +900,60 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     await untilDone(5)
     expect(connectScreenBridge).toHaveBeenCalledTimes(5)
     expect(todays().has('2026-12-04')).toBe(true)
+  })
+
+  // 처방이 든 묶음 하나(지어낸 코드) — 치료 현황 일 후보. through_day를 '2026-12-03'으로 두면 12월 3일·4일 둘 다 그날 두 번째 열기 모양이다
+  const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  // 첫 통계 읽기 안에서 시계를 ms만큼 밀어 5분 한도를 넘긴다(시계만 바꾸고 시계 일은 그대로)
+  const slowFirstLoad = (ms: number) =>
+    requestLoad.mockImplementationOnce(async (worker: unknown, req: DateRange) => {
+      vi.setSystemTime(Date.now() + ms)
+      return view(worker, req)
+    })
+
+  it('AC-2501.8 5분 한도로 남은 일을 두고 끝나면 같은 날 다음 날짜 확인에서 이어 하고, 그 run만 again이라 그날 두 번째 열기 모양이어도 치료 현황을 묻는다', async () => {
+    vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    slowFirstLoad(6 * 60_000)
+    await opened()
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    // 다음 날짜 확인 → 15초 뒤 이어 하기
+    await wait(DAY_CHECK_MS - 1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await wait(1)
+    await untilDone(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(requestInjWeek).toHaveBeenCalled()
+    expect(todays()).toEqual(new Set(['2026-12-03']))
+    // 이어 한 run은 한도 안에 끝나 더 하지 않는다
+    await wait(6 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-2501.8 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이다(치료 현황을 묻지 않음)', async () => {
+    vi.setSystemTime(new Date('2026-12-03T14:40:00Z')) // 한국 23:40 — 첫 run 안에서 시계가 7분 30초 앞선다
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    slowFirstLoad(7.5 * 60_000)
+    await opened()
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    const leave = screenOn()
+    // 연 뒤 5분 확인(한국 23:52:30) → 이어 하기 → 15초 뒤 시작했지만 화면이 통로를 쥐어 비킨다
+    await wait(DAY_CHECK_MS - START_DELAY_MS)
+    await wait(START_DELAY_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 연 뒤 13분 — 한국 00:00:30(자정 뒤, 다음 날짜 확인 전)에 화면이 떠난다
+    await wait(7 * 60_000 + 45_000)
+    leave()
+    await wait(START_DELAY_MS)
+    await untilDone(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(todays().has('2026-12-04')).toBe(true)
+    expect(requestInjWeek).not.toHaveBeenCalled()
   })
 })
 
