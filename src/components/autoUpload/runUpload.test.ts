@@ -592,6 +592,28 @@ describe('AC-8021.6 5분 · 숨김 · 비트 화면 · 떠남', () => {
     expect(reports(env.log).at(-1)).toEqual(report(Y, '2026-11-01', null, true))
   })
 
+  it("AC-2502.1 5분 한도로 남은 일을 두고 멈추면 'more'다(알리기는 지금 그대로 done 참)", async () => {
+    const clock = { now: 0 }
+    const env = setup({
+      revenue: async (range) => ((clock.now += 3 * MINUTE), revenueOk(range)),
+      stream: async (range) => ((clock.now += 3 * MINUTE), { id: `s-${range.from}`, count: 1 }),
+    })
+    env.deps.now = () => clock.now
+    expect(await env.run()).toBe('more')
+    expect(reports(env.log).at(-1)).toEqual(report(Y, '2026-11-01', null, true))
+  })
+
+  it("AC-2502.1 마지막 일이 5분 한도를 넘겨 끝나도 'more'이고, 한도 안에 다 돌면 'ended'다", async () => {
+    const late = { now: 0 }
+    const over = setup({ stream: async (range) => ((late.now += 6 * MINUTE), { id: `s-${range.from}`, count: 1 }) })
+    over.deps.now = () => late.now
+    const first = await over.run()
+    expect(names(over.log)).toContain('saveStats')
+    expect(first).toBe('more')
+    const inTime = setup()
+    expect(await inTime.run()).toBe('ended')
+  })
+
   it.each<[string, (env: ReturnType<typeof setup>) => void]>([
     ['탭이 숨으면(visibilitychange)', (env) => env.page.hide()],
     ['비트 화면이 붙으려 하면(bitLane)', (env) => void env.lane.enterScreen(() => {})],
@@ -757,6 +779,26 @@ describe('AC-4304.3 고른 처방을 모든 통계 요청에 싣고 uploadPlan�
     expect(load).toHaveBeenCalledTimes(2)
     for (const [, req] of load.mock.calls) expect(req.monthOnce).toEqual({ picks })
     expect(names(log)).toContain('inj')
+  })
+
+  it.each<[string, boolean | undefined]>([
+    ['again 참', true],
+    ['again 거짓', false],
+    ['again 없음', undefined],
+  ])('AC-2502.3 %s: deps.again을 uploadPlan에 그대로 넘긴다(초안과 도우미 판을 안 뒤 둘 다)', async (_name, again) => {
+    const env = setup()
+    if (again !== undefined) (env.deps as { again?: boolean }).again = again
+    await env.run()
+    expect(planned.mock.calls.length).toBeGreaterThanOrEqual(2)
+    for (const [input] of planned.mock.calls) expect(input.again).toBe(again)
+  })
+
+  it('AC-2502.3 again 참이어도 남은 일이 없으면(그날 두 번째 열기·다 저장) 서버 읽기만 하고 도우미에 붙지 않는다', async () => {
+    const env = setup({ plan: { months: 2, throughDay: Y }, sales: savedRows(FILL), coverage: [FILL], marks: doneMarks() })
+    ;(env.deps as { again?: boolean }).again = true
+    expect(await env.run()).toBe('ended')
+    expect(afterReads(env.log)).toEqual([])
+    expect(env.deps.open).not.toHaveBeenCalled()
   })
 
   it.each<[string, UploadGroups | Error, string | null | undefined]>([

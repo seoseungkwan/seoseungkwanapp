@@ -488,6 +488,15 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
     expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj(stale) }))).toEqual([])
   })
 
+  it('AC-2502.2 같은 날 이어 하기(again 참)면 그날 두 번째 열기(through_day = Y)여도 표시가 아직인 inj-week 할 일을 맨 끝에 둔다 — 표시가 지금 것이면 없고, again이 없거나 거짓이면 지금처럼 없다', () => {
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([]), again: true }))).toEqual([INJ_TASK])
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([fresh()[0], fresh()[1]]), again: true }))).toEqual([withDue(['2026-11'])])
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj(fresh()), again: true }))).toEqual([])
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([]), again: false }))).toEqual([])
+    // 그날 처음 열기면 again과 상관없이 같다
+    expect(uploadPlan(input({ throughDay: FIRST, inj: inj([]), again: true }))).toEqual(uploadPlan(input({ throughDay: FIRST, inj: inj([]) })))
+  })
+
   it('AC-8204.2 기본 주사 묶음·표시를 모르면(inj null·없음) inj-week 할 일만 없고 다른 할 일은 그대로다', () => {
     expect(uploadPlan(input({ throughDay: FIRST, inj: null }))).toEqual([revenue(YESTERDAY, YESTERDAY)])
     expect(uploadPlan(input({ throughDay: FIRST }))).toEqual([revenue(YESTERDAY, YESTERDAY)])

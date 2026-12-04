@@ -12,7 +12,7 @@ import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
 import type { StatsLoaded } from '@/types/stats'
-import { AutoUpload, START_DELAY_MS } from './AutoUpload'
+import { AutoUpload, CUT_RETRIES, DAY_CHECK_MS, START_DELAY_MS } from './AutoUpload'
 
 // 저절로 올리기 — 앱 틀 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기', spec inj-save AC-8204.6, spec inj-group AC-8303.2).
 // 진짜 Supabase·도우미·Worker에 붙지 않는다: supabaseBrowser·connectScreenBridge·createStatsWorker·requestLoad·requestInjWeek를 가짜로 바꾸고
@@ -25,11 +25,11 @@ type Role = 'owner' | 'desk' | 'none'
 type Sent = { kind: 'rpc'; name: string; args: unknown } | { kind: 'from'; name: string; op: string }
 
 const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world } = vi.hoisted(() => {
-  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[] }
-  const PLAN = [{ months: 2, through_day: null }]
+  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[], throughDay: null as string | null }
+  const PLAN = () => [{ months: 2, through_day: world.throughDay }]
   const rpcData = (name: string): unknown => {
-    if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN : []
-    if (name === 'desk_upload_plan') return world.role === 'desk' ? PLAN : []
+    if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN() : []
+    if (name === 'desk_upload_plan') return world.role === 'desk' ? PLAN() : []
     if (name === 'claim_auto_upload' || name === 'desk_claim_upload') return true
     if (name.startsWith('desk_') && name.includes('marks')) return []
     if (name === 'desk_stats_coverage') return []
@@ -200,6 +200,7 @@ beforeEach(() => {
   requestLoad.mockReset()
   requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
   world.rxRows = []
+  world.throughDay = null
   requestInjWeek.mockReset()
   requestInjWeek.mockImplementation(async (worker: unknown, req: { months: string[] }) => injView(worker, req))
   readInjWeekMarks.mockReset()
@@ -634,6 +635,340 @@ describe('AC-8021.8 비트 화면이 통로를 쥐고 있으면 그만두지 않
     await wait(START_DELAY_MS * 3)
     expect(world.sent.length).toBe(sent)
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다', () => {
+  // 한국 2026-12-03 23:50(UTC 14:50)에 쪽을 연다. 날짜 확인은 연 뒤 5분마다(23:55 · 00:00 · 00:05 …)
+  const EVENING = new Date('2026-12-03T14:50:00Z')
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    vi.setSystemTime(EVENING)
+  })
+  // 앱이 쓰는 진짜 차례 하나(bitLane 모듈)에 화면을 붙였다 뗀다. 시험마다 붙인 화면은 다 뗀다
+  const screens: (() => void)[] = []
+  const screenOn = () => {
+    const onFree = () => {}
+    expect(enterScreen(onFree)).toBe(true)
+    screens.push(onFree)
+    return () => {
+      const at = screens.indexOf(onFree)
+      if (at >= 0) screens.splice(at, 1)
+      leaveScreen(onFree)
+    }
+  }
+  afterEach(() => {
+    for (const onFree of screens.splice(0)) leaveScreen(onFree)
+  })
+  const claims = () => rpcNames().filter((name) => name === 'claim_auto_upload').length
+  const reportsDone = () =>
+    world.sent.filter((call) => call.kind === 'rpc' && call.name === 'report_auto_upload' && (call as { args: { p_done: boolean } }).args.p_done).length
+  // runUpload가 Worker에 넘긴 오늘(한국 날짜)들
+  const todays = () => new Set(requestLoad.mock.calls.map((call) => (call[1] as { today: string }).today))
+  const wait = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    await settled()
+  }
+  // vi.waitFor는 기다리며 가짜 시계를 함께 밀어 자정·15초 경계가 흐트러진다 — 진짜 차례(setImmediate)만 넘기며 기다린다
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 2000 && !ok(); i++) {
+      await act(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      })
+      await settled()
+    }
+    expect(ok(), `끝 알림 ${reportsDone()} · 잡기 ${claims()} · 통로 ${connectScreenBridge.mock.calls.length}`).toBe(true)
+  }
+  const untilDone = (count: number) => until(() => reportsDone() >= count).then(() => expect(reportsDone()).toBe(count))
+  const show = async () => {
+    visibility = 'visible'
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  // 연 뒤 15초에 돈 첫 올리기가 끝난 때(23:50:15)
+  const ranEvening = async () => {
+    await opened()
+    await untilDone(1)
+    expect(claims()).toBe(1)
+    expect(todays()).toEqual(new Set(['2026-12-03']))
+  }
+
+  it('AC-2501.1 그날 한 번 돈 뒤 한국 날짜가 바뀌면 15초 뒤 새 날짜로 한 번 더 돈다', async () => {
+    await ranEvening()
+    // 00:00:00 날짜 확인이 새 날짜를 본다
+    await wait(2 * DAY_CHECK_MS - START_DELAY_MS)
+    expect(claims()).toBe(1)
+    await wait(START_DELAY_MS - 1)
+    expect(claims()).toBe(1)
+    await wait(1)
+    await untilDone(2)
+    expect(claims()).toBe(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(todays()).toEqual(new Set(['2026-12-03', '2026-12-04']))
+    const last = requestLoad.mock.calls.at(-1)?.[1] as { today: string }
+    expect(last.today).toBe('2026-12-04')
+  })
+
+  it('AC-2501.2 날짜가 바뀌기 전 날짜 확인은 다시 돌리지 않고, 새 날짜에 돈 뒤에도 그 날 안에서는 다시 돌지 않는다', async () => {
+    await ranEvening()
+    const sent = world.sent.length
+    // 23:55 날짜 확인 — 같은 날
+    await wait(DAY_CHECK_MS)
+    expect(world.sent.length).toBe(sent)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 00:00 확인 → 00:00:15 새 날짜로 한 번
+    await wait(DAY_CHECK_MS)
+    await untilDone(2)
+    // 그 뒤 한 시간(날짜 확인 12번) 동안 더 돌지 않는다
+    await wait(12 * DAY_CHECK_MS)
+    expect(claims()).toBe(2)
+    expect(reportsDone()).toBe(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-2501.2 어제부터 통로 풀림을 기다리던 것은 새 날짜 올리기가 시작할 때 지워져, 화면이 떠나도 또 돌지 않는다', async () => {
+    const leave = screenOn()
+    // 23:50:15 — 화면이 통로를 쥐어 비키고 풀림을 기다린다
+    await opened()
+    await settled()
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    // 새 날짜 올리기는 계획이 없어(승인 풀림 흉내) 통로 앞에서 끝난다
+    as('none')
+    await wait(2 * DAY_CHECK_MS)
+    expect(rpcNames().filter((name) => name === 'my_auto_upload_plan').length).toBe(2)
+    as('owner')
+    leave()
+    await wait(START_DELAY_MS * 3)
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    expect(claims()).toBe(0)
+  })
+
+  it('AC-2501.3·AC-2501.2 날짜가 바뀔 때 탭이 숨어 있으면 보일 때 한 번만 돈다(두 번째 날짜 확인이 건 15초 시계가 또 돌리지 않는다)', async () => {
+    await ranEvening()
+    visibility = 'hidden'
+    // 00:05:05 — 00:00·00:05 날짜 확인이 지났고 00:05 확인의 15초 시계가 남아 있다
+    await wait(3 * DAY_CHECK_MS - START_DELAY_MS + 5_000)
+    expect(claims()).toBe(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await show()
+    await untilDone(2)
+    expect(todays()).toEqual(new Set(['2026-12-03', '2026-12-04']))
+    // 남아 있던 00:05:15 시계와 그 뒤 날짜 확인이 또 돌리지 않는다
+    await wait(START_DELAY_MS)
+    await wait(6 * DAY_CHECK_MS)
+    expect(claims()).toBe(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-2501.4 날짜가 바뀔 때 아직 도는 중이면 겹쳐 돌지 않고, 끝난 뒤의 날짜 확인에서 새 날짜로 한 번 돈다', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    requestLoad.mockImplementationOnce(async (worker: unknown, req: DateRange) => {
+      await gate
+      return view(worker, req)
+    })
+    await opened()
+    await settled()
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 00:00:15 — 00:00 날짜 확인 때 아직 도는 중
+    await wait(2 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(claims()).toBe(1)
+    release()
+    await settled()
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 00:05 날짜 확인 → 00:05:15 새 날짜로
+    await wait(DAY_CHECK_MS)
+    await until(() => claims() === 2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(todays().has('2026-12-04')).toBe(true)
+  })
+
+  it('AC-2501.5 날짜가 바뀔 때 비트 화면이 통로를 쥐고 있으면 붙지 않고, 그 화면이 떠난 뒤 15초 뒤에 새 날짜로 돈다', async () => {
+    await ranEvening()
+    const leave = screenOn()
+    // 00:10:15 — 00:00 확인 뒤 다시 해 봤지만 통로를 못 잡았다
+    await wait(4 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(claims()).toBe(1)
+    leave()
+    await wait(START_DELAY_MS - 1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await wait(1)
+    await untilDone(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(todays()).toEqual(new Set(['2026-12-03', '2026-12-04']))
+  })
+
+  it('AC-2501.6 앱 틀을 떠나면 날짜가 바뀌어도 아무것도 부르지 않는다', async () => {
+    const { unmount } = await opened()
+    await untilDone(1)
+    const sent = world.sent.length
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    await wait(6 * DAY_CHECK_MS)
+    expect(world.sent.length).toBe(sent)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-2501.6 보는 중(useReadOnly 참)이면 날짜가 바뀌어도 아무것도 부르지 않는다', async () => {
+    await opened(
+      <ViewingProvider viewing={{ hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }}>
+        <AutoUpload />
+      </ViewingProvider>,
+    )
+    expect(vi.getTimerCount()).toBe(0)
+    await wait(6 * DAY_CHECK_MS)
+    expect(world.sent).toEqual([])
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+  })
+
+  it('AC-2501.7 연 뒤로 내내 숨어 있다가 날짜가 바뀐 뒤 보이면 새 날짜로 한 번만 돈다', async () => {
+    visibility = 'hidden'
+    await opened()
+    // 00:05:05까지 숨어 있다
+    await wait(3 * DAY_CHECK_MS - START_DELAY_MS + 5_000)
+    expect(world.sent).toEqual([])
+    await show()
+    await untilDone(1)
+    expect(todays()).toEqual(new Set(['2026-12-04']))
+    await wait(START_DELAY_MS)
+    await wait(6 * DAY_CHECK_MS)
+    expect(claims()).toBe(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+  })
+
+  // 도는 중에 탭을 숨겨 끊고(runUpload가 하던 일을 끊는다) 다시 보이게 둔다(보이기 사건은 보내지 않는다 — 기다리는 길이 없다)
+  // 끊긴 run이 끝 알림을 보내고 끝날 때까지(숨은 채) 기다린 뒤에 보이게 한다 — PC가 바빠도 '끝날 때 숨어 있음'이 같게
+  const cutNow = async () => {
+    const before = reportsDone()
+    visibility = 'hidden'
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await until(() => reportsDone() > before)
+    await settled()
+    visibility = 'visible'
+  }
+
+  it('AC-2501.8 도는 중에 탭이 숨어 끊기면 같은 날 다음 날짜 확인에서 보일 때 다시 해 보고, 보이는 중에 끝나면 더 안 한다', async () => {
+    vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
+    requestLoad.mockImplementationOnce(() => new Promise(() => {}))
+    await opened()
+    await settled()
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await cutNow()
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 10:05 날짜 확인 → 10:05:15 다시
+    await wait(DAY_CHECK_MS - 1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await wait(1)
+    // 끊긴 run도 끝 알림을 보내므로 다시 해 본 run까지 둘이다
+    await untilDone(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(claims()).toBe(2)
+    expect(todays()).toEqual(new Set(['2026-12-03']))
+    await wait(6 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-2501.8 숨어서 끊긴 뒤 같은 날 다시 해 보는 것은 3번까지이고, 날짜가 바뀌면 다시 돈다', async () => {
+    expect(CUT_RETRIES).toBe(3)
+    vi.setSystemTime(new Date('2026-12-03T14:20:00Z')) // 한국 23:20
+    requestLoad.mockImplementation(() => new Promise(() => {}))
+    await opened()
+    await settled()
+    await cutNow()
+    // 23:25:15 · 23:30:15 · 23:35:15 에 다시 해 보고 또 끊긴다
+    for (let tries = 1; tries <= 3; tries++) {
+      await wait(DAY_CHECK_MS)
+      expect(connectScreenBridge).toHaveBeenCalledTimes(1 + tries)
+      await cutNow()
+    }
+    // 23:40 ~ 23:55 날짜 확인은 더 하지 않는다
+    await wait(4 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(4)
+    // 00:00 날짜 확인 → 00:00:15 새 날짜로 — 이 run도 끊긴다
+    await wait(DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(5)
+    expect(todays().has('2026-12-04')).toBe(true)
+    await cutNow()
+    // 날짜가 바뀌면 다시 3번 — 00:05:15 이어 하기는 끝까지 돈다
+    requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
+    await wait(DAY_CHECK_MS)
+    // 끊긴 다섯 + 이어 한 하나
+    await untilDone(6)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(6)
+  })
+
+  // 처방이 든 묶음 하나(지어낸 코드) — 치료 현황 일 후보. through_day를 '2026-12-03'으로 두면 12월 3일·4일 둘 다 그날 두 번째 열기 모양이다
+  const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  // 첫 통계 읽기 안에서 시계를 ms만큼 밀어 5분 한도를 넘긴다(시계만 바꾸고 시계 일은 그대로)
+  const slowFirstLoad = (ms: number) =>
+    requestLoad.mockImplementationOnce(async (worker: unknown, req: DateRange) => {
+      vi.setSystemTime(Date.now() + ms)
+      return view(worker, req)
+    })
+
+  it('AC-2501.8 5분 한도로 남은 일을 두고 끝나면 같은 날 다음 날짜 확인에서 이어 하고, 그 run만 again이라 그날 두 번째 열기 모양이어도 치료 현황을 묻는다', async () => {
+    vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    slowFirstLoad(6 * 60_000)
+    await opened()
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    // 다음 날짜 확인 → 15초 뒤 이어 하기
+    await wait(DAY_CHECK_MS - 1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    await wait(1)
+    await untilDone(2)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(requestInjWeek).toHaveBeenCalled()
+    expect(todays()).toEqual(new Set(['2026-12-03']))
+    // 이어 한 run은 한도 안에 끝나 더 하지 않는다
+    await wait(6 * DAY_CHECK_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-2501.8 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이고, 그 새 날짜 run이 화면에 비켜 다시 시작해도 거짓이다(치료 현황을 묻지 않음)', async () => {
+    vi.setSystemTime(new Date('2026-12-03T14:40:00Z')) // 한국 23:40 — 첫 run 안에서 시계가 7분 30초 앞선다
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    slowFirstLoad(7.5 * 60_000)
+    await opened()
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    const leave = screenOn()
+    // 연 뒤 5분 확인(한국 23:52:30) → 이어 하기 → 15초 뒤 시작했지만 화면이 통로를 쥐어 비킨다
+    await wait(DAY_CHECK_MS - START_DELAY_MS)
+    await wait(START_DELAY_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    // 연 뒤 13분 — 한국 00:00:30(자정 뒤, 다음 날짜 확인 전)에 화면이 떠난다. 새 날짜 run은 첫 통계 읽기에서 붙잡힌다
+    await wait(7 * 60_000 + 45_000)
+    requestLoad.mockImplementationOnce(() => new Promise(() => {}))
+    leave()
+    await wait(START_DELAY_MS)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(2)
+    expect(todays().has('2026-12-04')).toBe(true)
+    // 비트 화면이 붙으려 해(저절로 올리기가 쥐고 있어 거짓) 그 run이 비킨다
+    const busy = () => {}
+    expect(enterScreen(busy)).toBe(false)
+    screens.push(busy)
+    await until(() => reportsDone() >= 2)
+    // 화면이 떠나면 15초 뒤 다시 시작 — 다음 날짜 확인(연 뒤 15분) 전
+    screens.splice(screens.indexOf(busy), 1)
+    leaveScreen(busy)
+    await wait(START_DELAY_MS)
+    await untilDone(3)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(3)
+    expect(requestInjWeek).not.toHaveBeenCalled()
   })
 })
 
