@@ -5,6 +5,7 @@ import { injColorOf, injPaper, type InjPaperContext } from './injWeekText'
 
 // 신환 따라가기 보기 (spec treat-cohort REQ-2574, design.md §6 'injCohort.ts'). 이름·숫자는 모두 시험 안에서 지은 가짜다.
 // 2026년 11월: 그 달 원장님 김하늘 · 박바다 · 이구름(이구름은 신환 0 — cohort.doctors에 없음), 고른 묶음 block
+// 따라가는 기간은 다음 달 말일까지(11월 신환 → 12월 31일, 12월 신환 → 다음 해 1월 31일)
 
 const ZERO_CELL: InjCell = { days: 0, fresh: 0, freshInj: 0, again: 0, againInj: 0, amount: 0 }
 const doc = (name: string) => ({ name, weeks: [], total: ZERO_CELL })
@@ -38,10 +39,10 @@ const PARK_CELL = cc(10, 4, 18, 3, 2, 1, 40)
 const TOTAL = cc(94, 65, 420, 136, 65, 58, 2997)
 
 const NOV = month([KIM, PARK, LEE])
-// Worker 차례와 달라도 줄은 그 달 원장님 차례를 따른다
+// Worker 차례와 달라도 줄은 그 달 원장님 차례를 따른다. 다음 달 말일(12월 31일)까지 다 센 장
 const COHORT: InjCohort = {
-  to: '2026-11-30',
-  last: '2026-11-30',
+  to: '2026-12-31',
+  last: '2026-12-31',
   doctors: [
     { name: PARK, cell: PARK_CELL },
     { name: KIM, cell: EXAMPLE },
@@ -64,15 +65,17 @@ const td = (text: string, sub?: string, bar?: number): InjCohortTd => ({
   ...(bar === undefined ? {} : { bar }),
 })
 const ZERO_ROW: InjCohortTd[] = [td('0명'), td('0명'), td('0번'), td('–'), td('0번'), td('–'), td('0명'), td('–')]
+const NO_ONE = cc(0, 0, 0, 0, 0, 0, 0)
+const blank = (to: string, last: string): InjCohort => ({ to, last, doctors: [], total: NO_ONE })
 
 const NOTE_BLOCK =
-  "신환 = 11월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 총 내원 = 첫날부터 11월 30일까지 온 날(하루 여러 번 접수해도 1번, 첫날 포함) · 'block' 받은 내원 = 그중 'block' 묶음 처방을 받은 날 · 'block' 전환율 = 그 기간에 'block' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음) · 평균 F/U 주기 = 다시 온 날 사이 날수의 평균"
+  "신환 = 11월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 총 내원 = 첫날부터 12월 31일까지 온 날(하루 여러 번 접수해도 1번, 첫날 포함) · 'block' 받은 내원 = 그중 'block' 묶음 처방을 받은 날 · 'block' 전환율 = 그 기간에 'block' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음) · 평균 F/U 주기 = 다시 온 날 사이 날수의 평균"
 
 describe('injCohort 머리 띠 (AC-2574.1)', () => {
-  it('AC-2574.1: 제목 = {YYYY}년 {M}월 신환 따라가기 · 꼬리표 넷 = 병원 · 달 범위 · 원장님 n명 · 치료 묶음: {g} · 오른쪽 두 줄', () => {
+  it('AC-2574.1: 제목 = {YYYY}년 {M}월 신환 따라가기 · 꼬리표 넷 = 병원 · 기간(그 달 1일 ~ 다음 달 말일) · 원장님 n명 · 치료 묶음: {g} · 오른쪽 두 줄', () => {
     const view = injCohort(BASE, CTX, 'clinic')
     expect(view.band.title).toBe('2026년 11월 신환 따라가기')
-    expect(view.band.chips).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 3명', '치료 묶음: block'])
+    expect(view.band.chips).toEqual(['샘플정형외과', '2026.11.01 ~ 2026.12.31', '원장님 3명', '치료 묶음: block'])
     expect(view.band.right).toEqual(['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-01 불러옴'])
   })
 
@@ -83,23 +86,49 @@ describe('injCohort 머리 띠 (AC-2574.1)', () => {
     expect(one.band.chips[2]).toBe('원장님 1명')
   })
 
-  it('AC-2574.1: 달 범위 글 · 오른쪽 두 줄은 1장 머리 띠와 같다(집계 중 달 · 저장본)', () => {
+  it('AC-2574.1: 집계 중(그 달 안)이면 기간 글 뒤에 ({m}월 {d}일까지) · 오른쪽 두 줄은 1장 머리 띠와 같다(저장본)', () => {
     const partialMonth = month([KIM, PARK, LEE], { to: '2026-11-14' })
     const partial = page(partialMonth, { ...COHORT, to: '2026-11-14' })
     const saved: InjPaperContext = { ...CTX, savedAt: '2026-12-02 09:30' }
     const view = injCohort(partial, saved, 'admin')
     const first = injPaper(partial, saved).band
-    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.11.30 (14일까지)')
-    expect(view.band.chips[1]).toBe(first.chips[1])
+    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.12.31 (11월 14일까지)')
     expect(view.band.right).toEqual(['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-02 09:30 저장'])
     expect(view.band.right).toEqual(first.right)
   })
 
-  it('AC-2574.1: 달 숫자는 앞 0 없이(2027-01 → 2027년 1월)', () => {
+  it('AC-2574.1: 그 달은 다 불러오고 다음 달 일부만 센 장 — 기간 글 뒤에 (12월 14일까지)', () => {
+    const view = injCohort(page(NOV, { ...COHORT, to: '2026-12-14' }), CTX, 'clinic')
+    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.12.31 (12월 14일까지)')
+  })
+
+  it('AC-2574.1: 다음 달 말일까지 다 셌으면 집계 중 글 없음', () => {
+    expect(injCohort(BASE, CTX, 'clinic').band.chips[1]).toBe('2026.11.01 ~ 2026.12.31')
+  })
+
+  it('AC-2574.1: cohort가 없으면 기간 끝은 다음 달 말일을 셈하고 집계 중 글은 없다(그 달을 덜 불러왔어도)', () => {
+    const view = injCohort(page(month([KIM, PARK, LEE], { to: '2026-11-14' })), CTX, 'admin')
+    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.12.31')
+    expect(injCohort(page(NOV), CTX, 'clinic').band.chips[1]).toBe('2026.11.01 ~ 2026.12.31')
+  })
+
+  it('AC-2574.1: 12월 신환은 다음 해 1월 31일까지(cohort 있음 · 없음 모두)', () => {
+    const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
+    const done = injCohort(page(dec, blank('2027-01-31', '2027-01-31')), CTX, 'clinic')
+    expect(done.band.title).toBe('2026년 12월 신환 따라가기')
+    expect(done.band.chips[1]).toBe('2026.12.01 ~ 2027.01.31')
+    expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').band.chips[1]).toBe('2026.12.01 ~ 2027.01.31 (1월 9일까지)')
+    expect(injCohort(page(dec), CTX, 'clinic').band.chips[1]).toBe('2026.12.01 ~ 2027.01.31')
+  })
+
+  it('AC-2574.1: 달 숫자는 앞 0 없이(2027-01 → 2027년 1월) · 다음 달 말일은 그 해 2월 말일', () => {
     const jan = month([KIM], { month: '2027-01', from: '2027-01-01', to: '2027-01-31', last: '2027-01-31' })
-    const view = injCohort(page(jan, { to: '2027-01-31', last: '2027-01-31', doctors: [], total: cc(0, 0, 0, 0, 0, 0, 0) }), CTX, 'clinic')
+    const view = injCohort(page(jan, blank('2027-02-28', '2027-02-28')), CTX, 'clinic')
     expect(view.band.title).toBe('2027년 1월 신환 따라가기')
-    expect(view.band.chips[1]).toBe('2027.01.01 ~ 2027.01.31')
+    expect(view.band.chips[1]).toBe('2027.01.01 ~ 2027.02.28')
+    // cohort가 없으면 셈한다 — 2028년은 윤년이라 2월 29일
+    const leap = month([KIM], { month: '2028-01', from: '2028-01-01', to: '2028-01-31', last: '2028-01-31' })
+    expect(injCohort(page(leap), CTX, 'clinic').band.chips[1]).toBe('2028.01.01 ~ 2028.02.29')
   })
 })
 
@@ -107,7 +136,7 @@ describe('injCohort 절 제목 · 작은 글 · 칸 이름 (AC-2574.2)', () => {
   it('AC-2574.2: 절 제목 = 신환 따라가기 · 작은 글 · 칸 이름 아홉', () => {
     const view = injCohort(BASE, CTX, 'clinic')
     expect(view.title).toBe('신환 따라가기')
-    expect(view.sub).toBe("11월 신환이 11월 30일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
+    expect(view.sub).toBe("11월 신환이 12월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
     expect(view.columns).toEqual([
       '원장님',
       '신환',
@@ -121,13 +150,27 @@ describe('injCohort 절 제목 · 작은 글 · 칸 이름 (AC-2574.2)', () => {
     ])
   })
 
-  it('AC-2574.2: 묶음 이름 · 달 숫자 · 말일이 바뀌면 작은 글 · 칸 이름도 바뀐다(집계 중이어도 말일)', () => {
+  it('AC-2574.2: 묶음 이름 · 달 숫자 · 다음 달 말일이 바뀌면 작은 글 · 칸 이름도 바뀐다(집계 중이어도 다음 달 말일)', () => {
     const feb = month([KIM], { month: '2027-02', from: '2027-02-01', to: '2027-02-10', last: '2027-02-28' })
-    const view = injCohort(page(feb, { to: '2027-02-10', last: '2027-02-28', doctors: [], total: cc(0, 0, 0, 0, 0, 0, 0) }), { ...CTX, groupName: '도수' }, 'clinic')
-    expect(view.sub).toBe("2월 신환이 2월 28일까지 몇 번 왔고, 그중 '도수' 묶음은 몇 번인지")
+    const view = injCohort(page(feb, blank('2027-02-10', '2027-03-31')), { ...CTX, groupName: '도수' }, 'clinic')
+    expect(view.sub).toBe("2월 신환이 3월 31일까지 몇 번 왔고, 그중 '도수' 묶음은 몇 번인지")
     expect(view.columns[5]).toBe("'도수' 받은 내원")
     expect(view.columns[7]).toBe("'도수' 전환율")
     expect(view.columns).toHaveLength(9)
+  })
+
+  it('AC-2574.2: 12월 신환 → 1월 31일까지(N = 1, 다음 해)', () => {
+    const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
+    const want = "12월 신환이 1월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지"
+    expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').sub).toBe(want)
+    expect(injCohort(page(dec), CTX, 'admin').sub).toBe(want)
+  })
+
+  it('AC-2574.2: cohort가 없으면 다음 달 말일을 셈한다(4월 → 5월 31일, 윤년 1월 → 2월 29일)', () => {
+    const apr = month([KIM], { month: '2027-04', from: '2027-04-01', to: '2027-04-12', last: '2027-04-30' })
+    expect(injCohort(page(apr), CTX, 'clinic').sub).toBe("4월 신환이 5월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
+    const leap = month([KIM], { month: '2028-01', from: '2028-01-01', to: '2028-01-31', last: '2028-01-31' })
+    expect(injCohort(page(leap), CTX, 'clinic').sub).toBe("1월 신환이 2월 29일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
   })
 })
 
@@ -210,7 +253,7 @@ describe('injCohort 줄 (AC-2574.3)', () => {
   })
 
   it('AC-2574.3: 신환이 아무도 없는 달 — 원장님 줄은 모두 0인 칸, 병원 전체도 0', () => {
-    const empty = injCohort(page(NOV, { to: '2026-11-30', last: '2026-11-30', doctors: [], total: cc(0, 0, 0, 0, 0, 0, 0) }), CTX, 'clinic')
+    const empty = injCohort(page(NOV, blank('2026-12-31', '2026-12-31')), CTX, 'clinic')
     expect(empty.rows.map((r) => r.name)).toEqual([KIM, PARK, LEE, '병원 전체'])
     for (const row of empty.rows) expect(row.cells).toEqual(ZERO_ROW)
   })
@@ -218,7 +261,7 @@ describe('injCohort 줄 (AC-2574.3)', () => {
 
 describe('injCohort 칸 글 (AC-2574.4)', () => {
   const cellsOf = (cell: InjCohortCell) =>
-    injCohort(page(month([KIM]), { to: '2026-11-30', last: '2026-11-30', doctors: [{ name: KIM, cell }], total: cell }), CTX, 'clinic').rows[0]?.cells
+    injCohort(page(month([KIM]), { to: '2026-12-31', last: '2026-12-31', doctors: [{ name: KIM, cell }], total: cell }), CTX, 'clinic').rows[0]?.cells
 
   it('AC-2574.4: 명세 예 — 84명 · 61명 (72.6%) · 402번 · 4.8번 · 133번 · 1.6번 · 63명 (75.0%) / 첫날 57 · 나중 6 · 9.3일', () => {
     expect(cellsOf(EXAMPLE)).toEqual([
@@ -276,19 +319,28 @@ describe('injCohort 칸 글 (AC-2574.4)', () => {
 })
 
 describe('injCohort 집계 중 · 표 아래 글 (AC-2574.5)', () => {
-  it('AC-2574.5: 집계 중(cohort.to < cohort.last)이면 partial = {M}월 {d}일까지 센 숫자예요. {M}월이 끝나면 굳어요.', () => {
+  it('AC-2574.5: 집계 중(cohort.to < cohort.last)이면 partial = {m}월 {d}일까지 센 숫자예요. {N}월이 끝나면 굳어요.(그 달 안)', () => {
     const partial = page(month([KIM, PARK, LEE], { to: '2026-11-14' }), { ...COHORT, to: '2026-11-14' })
-    expect(injCohort(partial, CTX, 'clinic').partial).toBe('11월 14일까지 센 숫자예요. 11월이 끝나면 굳어요.')
-    const early = page(month([KIM], { month: '2027-03', from: '2027-03-01', to: '2027-03-05', last: '2027-03-31' }), {
-      to: '2027-03-05',
-      last: '2027-03-31',
-      doctors: [],
-      total: cc(0, 0, 0, 0, 0, 0, 0),
-    })
-    expect(injCohort(early, CTX, 'clinic').partial).toBe('3월 5일까지 센 숫자예요. 3월이 끝나면 굳어요.')
+    expect(injCohort(partial, CTX, 'clinic').partial).toBe('11월 14일까지 센 숫자예요. 12월이 끝나면 굳어요.')
+    const early = page(month([KIM], { month: '2027-03', from: '2027-03-01', to: '2027-03-05', last: '2027-03-31' }), blank('2027-03-05', '2027-04-30'))
+    expect(injCohort(early, CTX, 'clinic').partial).toBe('3월 5일까지 센 숫자예요. 4월이 끝나면 굳어요.')
   })
 
-  it('AC-2574.5: 말일까지 센 달이면 partial = null', () => {
+  it('AC-2574.5: 그 달은 다 불러오고 다음 달 일부만 센 장 — m·d = to의 달·날(11월 장, to 12-14)', () => {
+    expect(injCohort(page(NOV, { ...COHORT, to: '2026-12-14' }), CTX, 'clinic').partial).toBe('12월 14일까지 센 숫자예요. 12월이 끝나면 굳어요.')
+    // 그 달 말일까지만 센 장도 아직 집계 중
+    expect(injCohort(page(NOV, { ...COHORT, to: '2026-11-30' }), CTX, 'clinic').partial).toBe('11월 30일까지 센 숫자예요. 12월이 끝나면 굳어요.')
+  })
+
+  it('AC-2574.5: 12월 장 → 1월이 끝나면 굳어요', () => {
+    const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
+    expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').partial).toBe('1월 9일까지 센 숫자예요. 1월이 끝나면 굳어요.')
+    const early = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-20', last: '2026-12-31' })
+    expect(injCohort(page(early, blank('2026-12-20', '2027-01-31')), CTX, 'clinic').partial).toBe('12월 20일까지 센 숫자예요. 1월이 끝나면 굳어요.')
+    expect(injCohort(page(dec, blank('2027-01-31', '2027-01-31')), CTX, 'clinic').partial).toBeNull()
+  })
+
+  it('AC-2574.5: 다음 달 말일까지 센 장이면 partial = null', () => {
     expect(injCohort(BASE, CTX, 'clinic').partial).toBeNull()
   })
 
@@ -299,10 +351,19 @@ describe('injCohort 집계 중 · 표 아래 글 (AC-2574.5)', () => {
     expect(view).not.toHaveProperty('foot')
   })
 
-  it('AC-2574.5: 표 아래 글은 묶음 이름 · 달 숫자 · 말일을 따른다', () => {
+  it('AC-2574.5: 표 아래 글은 묶음 이름 · 달 숫자 · 다음 달 말일({N}월 {last}일)을 따른다', () => {
     const feb = month([KIM], { month: '2027-02', from: '2027-02-01', to: '2027-02-28', last: '2027-02-28' })
-    const view = injCohort(page(feb, { to: '2027-02-28', last: '2027-02-28', doctors: [], total: cc(0, 0, 0, 0, 0, 0, 0) }), { ...CTX, groupName: '도수' }, 'clinic')
-    expect(view.note).toBe(NOTE_BLOCK.replaceAll('11월 30일', '2월 28일').replaceAll('11월', '2월').replaceAll("'block'", "'도수'"))
+    const view = injCohort(page(feb, blank('2027-03-31', '2027-03-31')), { ...CTX, groupName: '도수' }, 'clinic')
+    expect(view.note).toBe(NOTE_BLOCK.replaceAll('12월 31일', '3월 31일').replaceAll('11월', '2월').replaceAll("'block'", "'도수'"))
+  })
+
+  it('AC-2574.5: 12월 장의 표 아래 글 = 12월 신환 · 첫날부터 1월 31일까지(cohort 있음 · 없음 모두)', () => {
+    const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
+    const want = NOTE_BLOCK.replaceAll('12월 31일', '1월 31일').replaceAll('11월', '12월')
+    expect(want).toContain('신환 = 12월에 비트 신환 표시로')
+    expect(want).toContain('첫날부터 1월 31일까지 온 날')
+    expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').note).toBe(want)
+    expect(injCohort(page(dec), CTX, 'clinic').note).toBe(want)
   })
 })
 
@@ -326,10 +387,11 @@ describe('injCohort cohort 없는 장 (AC-2574.6)', () => {
     })
   })
 
-  it('AC-2574.6: 집계 중 달이어도 cohort가 없으면 partial null', () => {
+  it('AC-2574.6: 집계 중 달이어도 cohort가 없으면 partial null · 머리 띠 기간 글에도 집계 중 글 없음', () => {
     const view = injCohort(page(month([KIM, PARK, LEE], { to: '2026-11-14' })), CTX, 'clinic')
     expect(view.partial).toBeNull()
     expect(view.rows).toEqual([])
+    expect(view.band.chips[1]).toBe('2026.11.01 ~ 2026.12.31')
   })
 
   it('AC-2574.6: 머리 띠 · 절 제목 · 작은 글 · 칸 이름 · 표 아래 글은 cohort 있는 장과 같다', () => {
