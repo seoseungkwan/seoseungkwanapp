@@ -9,9 +9,10 @@ import { ds } from '@/components/ui/classes'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
-import type { InjWeekAskFn, InjWeekPage, InjWeekSaved, InjWeekSavedView } from '@/types/injWeek'
+import type { InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import { InjComparePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
+import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
+import { injRates } from './injRate'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
 import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
 
@@ -30,6 +31,9 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } f
 // injGroupChoice(목록, saved.chosen). 고르면 그 자리에서 그 묶음 줄만으로 다시 그리고 서버에는 아무것도 쓰지 않는다. 고른 달이 그 묶음에 없으면 그 묶음의 기본 달이다.
 // 그리는 차례: 읽기 실패 → 오류 카드 · 저장본 0 → 저장 없음 상자(관리자만 칸 하나 고르기 줄) · 처방 든 묶음 0 → 묶음 없음 칸 + 상자 ·
 // 고른 묶음 줄 0 → 칸 하나 + 아직 저장 안 된 묶음 상자 · 그 밖 → 고르기 줄 + 종이. 저장본 상태가 바뀌어도 고르기 칸은 같은 자리에 남는다(고르는 중 포커스 유지)
+// 함께 볼 묶음 · 원장님별 치료율 장(spec treat-rate REQ-2565, design.md 'InjWeekSection.tsx', 시안 docs/mockups/treat-rate): 고르기 줄 '인쇄할 달' 뒤 누름 단추 무리
+// (고른 묶음을 뺀 처방 든 묶음, 처음 = 앞 셋, 셋까지). 종이가 있으면 눌린 묶음마다 같은 달 목록으로 더 묻고(비트 = ask, 저장본 = 그 묶음 열쇠 줄의 savedAsk),
+// 달마다 원장님 비교 다음에 원장님별 치료율 장. 그 묶음 답이 실패·준비 안 됨·그 달 없음이면 그 칸은 '–'. 고른 것은 이 칸의 React 상태뿐, 서버에 쓰지 않는다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -76,9 +80,13 @@ const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처�
 // 저장본은 있는데 처방이 든 묶음이 없을 때(treat-week AC-1907.5): [묶음 고치기] 없음
 const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
 const EDIT_GROUPS = '묶음 고치기'
-// 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3): 달 수와 장 수(달마다 injSheetCount의 합 — 원장님 셋 이상인 달은 장이 늘어남)
+// 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3, treat-rate AC-2565.3): 달 수와 장 수(달마다 injSheetCount의 합 — 원장님 셋 이상인 달은 장이 늘어남)
 const printCaption = (months: number, sheets: number) =>
-  months <= 1 ? `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.` : `최근 3달을 고르면 모두 ${sheets}장이 인쇄돼요.`
+  months <= 1 ? `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.` : `최근 3달을 고르면 모두 ${sheets}장이 인쇄돼요.`
+// 함께 볼 묶음(treat-rate AC-2565.1): 셋까지. 셋이 눌렸으면 안 눌린 단추는 누를 수 없다
+const EXTRA_LABEL = '함께 볼 묶음'
+const EXTRA_MAX = 3
+const EXTRA_LOCKED = 'aria-disabled:cursor-default aria-disabled:text-st-muted aria-disabled:hover:bg-surface'
 
 // 고르기 줄(시안 .tools): 넘치면 다음 줄
 const TOOLS = 'mt-3 flex flex-wrap items-center gap-x-4 gap-y-2'
@@ -122,12 +130,18 @@ function fitPapers(box: HTMLElement | null): void {
 const CAPTION = 'text-caption text-st-muted'
 
 type Span = 'one' | 'three'
-// 마지막 답에서 그리는 것. hidden = none·old-helper(칸 없음). rows = 그 답을 낸 저장본 줄(그 묶음만, 비트 불러옴은 null)
+// 마지막 답에서 그리는 것. hidden = none·old-helper(칸 없음). rows = 그 답을 낸 저장본 줄(그 묶음만, 비트 불러옴은 null).
+// version · key = 그 답을 낸 묻기의 판 · 묶음 열쇠(함께 볼 묶음은 지금 판의 답이 왔을 때만 더 묻는다)
 type Shown =
   | { kind: 'hidden' }
   | { kind: 'no-group' }
   | { kind: 'failed'; code: ErrorCode }
-  | { kind: 'ready'; pages: InjWeekPage[]; groupName: string; rows: readonly InjWeekSaved[] | null }
+  | { kind: 'ready'; pages: InjWeekPage[]; groupName: string; rows: readonly InjWeekSaved[] | null; version: string; key: string }
+// 함께 볼 묶음 답 한 칸(묶음 열쇠 · 달마다): 그 달 장(실패·준비 안 됨·그 달 없음이면 null)과 그 답을 낸 판
+type ExtraMonth = { version: string; month: InjWeekMonth | null }
+// 눌린 묶음 하나의 묻기: 묶음 열쇠 · 판 · 묻기(저장 줄이 없으면 null)
+type ExtraAsk = { group: StatsRxGroup; key: string; version: string; ask: InjWeekAsk | null }
+const extraSlot = (key: string, month: string) => `${key}|${month}`
 
 const monthName = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -164,6 +178,11 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
   const answered = useRef<string | null>(null)
   const papersBox = useRef<HTMLDivElement>(null)
+  // 함께 볼 묶음: 눌린 묶음 rowKey(null = 처음 규칙), 답(묶음 열쇠 · 달마다), 이미 부른 묻기, 묶음마다 마지막으로 부른 판(늦게 온 옛 판 답은 버린다)
+  const [extra, setExtra] = useState<string[] | null>(null)
+  const [extraMonths, setExtraMonths] = useState<Readonly<Record<string, ExtraMonth>>>({})
+  const extraAsked = useRef(new Set<string>())
+  const extraLatest = useRef(new Map<string, string>())
 
   const state = saved?.state
   const rows = state?.kind === 'ready' ? state.rows : null
@@ -209,7 +228,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
         answered.current = requestKey(version, askKey, asked.length > 0 ? asked : [first])
         if (asked.length === 0) setMonth((m) => m ?? first)
         setInfo({ range: view.range, available: view.available })
-        setShown({ kind: 'ready', pages: view.pages, groupName, rows: groupRows })
+        setShown({ kind: 'ready', pages: view.pages, groupName, rows: groupRows, version, key: askKey })
       },
       (error: unknown) => {
         if (!current) return
@@ -222,9 +241,60 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     }
   }, [asking, version, askKey, monthsKey, groupName, groupRows])
 
-  // 묶음 고르기: 저장본은 고른 달이 새 묶음 줄에 없으면 달을 비워 그 묶음의 기본 달을 묻는다(AC-1907.2). 비트 불러옴은 달 그대로
+  // 함께 볼 묶음(treat-rate AC-2565.1): 고른 묶음을 뺀 처방 든 묶음(묶음 차례). 눌린 것은 그 차례대로, 처음(null)은 앞 셋
+  const chosenId = chosen === undefined ? null : rowKey(chosen)
+  const others = choices.filter((group) => rowKey(group) !== chosenId)
+  const pressedIds = extra ?? others.slice(0, EXTRA_MAX).map(rowKey)
+  const pressed = others.filter((group) => pressedIds.includes(rowKey(group)))
+  // 눌린 묶음마다 묻기(AC-2565.2): 비트 불러옴 = ask(판 = 불러오기 수), 저장본 = 그 묶음 열쇠 줄의 savedAsk(판 = 그 줄 달·시각), 줄이 없으면 묻지 않는다(칸 '–')
+  const extraAsks = pressed.map((group): ExtraAsk => {
+    const key = groupKey(group.codes, group)
+    if (saved === undefined) return { group, key, version: String(loads), ask }
+    const own = rows?.filter((row) => row.grp === key) ?? []
+    return { group, key, version: own.map((row) => `${row.month}@${row.savedAt}`).join(','), ask: own.length > 0 ? savedAsk(own) : null }
+  })
+  // 더 물을 달 = 지금 판·묶음의 답이 그린 장의 달(앞 판 장을 그대로 두고 다시 묻는 동안은 묻지 않는다)
+  const current = shown?.kind === 'ready' && shown.key === askKey && shown.version === version ? shown : null
+  const shownMonthsKey = current === null ? '' : current.pages.map((page) => page.month.month).join(',')
+
+  // 그릴 때마다 본다: 눌린 묶음마다 그 달들 답이 지금 판에 없고 아직 부르지 않은 묻기면 한 번 부른다(같은 판 · 열쇠 · 달은 다시 묻지 않음)
+  useEffect(() => {
+    if (shownMonthsKey === '') return
+    const asked = shownMonthsKey.split(',')
+    for (const item of extraAsks) {
+      const extraAsk = item.ask
+      if (extraAsk === null || asked.every((m) => extraMonths[extraSlot(item.key, m)]?.version === item.version)) continue
+      const request = requestKey(item.version, item.key, asked)
+      if (extraAsked.current.has(request)) continue
+      extraAsked.current.add(request)
+      extraLatest.current.set(item.key, item.version)
+      const keep = (view: InjWeekView | null) => {
+        if (extraLatest.current.get(item.key) !== item.version) return
+        setExtraMonths((before) => {
+          const next = { ...before }
+          for (const m of asked) {
+            const month = view?.kind === 'ready' ? (view.pages.find((page) => page.month.month === m)?.month ?? null) : null
+            next[extraSlot(item.key, m)] = { version: item.version, month }
+          }
+          return next
+        })
+      }
+      extraAsk({ months: asked, group: item.key }).then(keep, () => keep(null))
+    }
+  })
+
+  // 함께 볼 묶음 단추: 눌린 것은 끄고, 셋보다 적으면 켠다(셋이면 바뀌지 않음)
+  const toggleExtra = (id: string) => {
+    const now = pressed.map(rowKey)
+    if (now.includes(id)) setExtra(now.filter((k) => k !== id))
+    else if (now.length < EXTRA_MAX) setExtra([...now, id])
+  }
+
+  // 묶음 고르기: 저장본은 고른 달이 새 묶음 줄에 없으면 달을 비워 그 묶음의 기본 달을 묻는다(AC-1907.2). 비트 불러옴은 달 그대로.
+  // 함께 볼 묶음은 다시 처음 규칙(treat-rate AC-2565.1)
   const pickGroup = (id: string) => {
     setPicked(id)
+    setExtra(null)
     if (rows === null || month === null) return
     const next = choices.find((group) => rowKey(group) === id)
     const nextKey = next === undefined ? null : groupKey(next.codes, next)
@@ -306,7 +376,20 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
   }
   // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다)
-  const views = pages.map((page) => ({ month: page.month.month, view: injPaper(page, ctxOf(page)) }))
+  const views = pages.map((page) => {
+    const pageCtx = ctxOf(page)
+    return { month: page.month.month, page, ctx: pageCtx, view: injPaper(page, pageCtx) }
+  })
+  // 원장님별 치료율 보기(AC-2565.2): 고른 묶음(그 장) + 눌린 묶음마다 그 달 답(없으면 null → '–')
+  const rateOf = (page: InjWeekPage, pageCtx: InjPaperContext) =>
+    injRates(
+      page,
+      [
+        { name: pageCtx.groupName, month: page.month },
+        ...extraAsks.map((item) => ({ name: item.group.name, month: item.ask === null ? null : (extraMonths[extraSlot(item.key, page.month.month)]?.month ?? null) })),
+      ],
+      pageCtx,
+    )
   // 고른 달 저장본(안내 한 줄): 고른 묶음 줄에서만 찾는다
   const pickedRow = groupRows?.find((row) => row.month === month) ?? null
 
@@ -364,6 +447,30 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             </span>
           </span>
         )}
+        {full && others.length > 0 && (
+          <div role="group" aria-label={EXTRA_LABEL} className={TOOL}>
+            <span aria-hidden="true">{EXTRA_LABEL}</span>
+            <span className={ds.segment.group}>
+              {others.map((group) => {
+                const id = rowKey(group)
+                const on = pressed.includes(group)
+                const locked = !on && pressed.length >= EXTRA_MAX
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    aria-disabled={locked || undefined}
+                    onClick={locked ? undefined : () => toggleExtra(id)}
+                    className={`${ds.segment.button} ${on ? ds.segment.on : `${ds.segment.off} ${EXTRA_LOCKED}`}`}
+                  >
+                    {group.name}
+                  </button>
+                )
+              })}
+            </span>
+          </div>
+        )}
         {full && (
           <button type="button" aria-disabled={!printable || undefined} onClick={print} className={ds.button.primarySmall}>
             인쇄
@@ -415,10 +522,11 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             </div>
             <div className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
-                {views.map(({ month, view }) => (
+                {views.map(({ month, page, ctx: pageCtx, view }) => (
                   <Fragment key={month}>
                     <InjWeekPaper view={view} />
                     <InjComparePaper view={view} />
+                    <InjRatePaper view={view} rate={rateOf(page, pageCtx)} />
                   </Fragment>
                 ))}
                 <p className={CAPTION}>{printCaption(views.length, views.reduce((sum, { view }) => sum + injSheetCount(view), 0))}</p>

@@ -5468,7 +5468,8 @@ describe('inj-week TASK-5: 보고 카드 주차별 주사치료 현황 잇기', 
     expect(within(card('stats-report')).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['월간 보고서', INJ])
     expect(injSent(fake.sent)).toEqual([{ type: 'inj-week', streamId: expect.any(String), months: [], group: groupKey(SAVED_GROUP.codes) }])
     expect(lastProps()).toMatchObject({ loads: 1, loadedOn: '2026-11-14', hospitalName: HOSPITAL })
-    await waitFor(() => expect(injPart()!.querySelectorAll('[data-print-inj]')).toHaveLength(2))
+    // 달마다 주차별 현황 · 원장님 비교 · 원장님별 치료율(treat-rate AC-2565.2) — 묶음이 하나라 함께 볼 묶음 묻기는 없다
+    await waitFor(() => expect(injPart()!.querySelectorAll('[data-print-inj]')).toHaveLength(3))
 
     vi.setSystemTime(new Date('2026-11-14T16:00:00Z')) // 한국 11월 15일 01시
     await loadIsFree()

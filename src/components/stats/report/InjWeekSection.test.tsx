@@ -13,14 +13,15 @@ import { InjWeekSection } from './InjWeekSection'
 // 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404 · AC-8405.5, design.md §6, 시안 docs/mockups/inj-week 3판).
 // 저장본 카드(spec inj-save REQ-8205)와 저장본 아무 묶음 고르기·카드 글 '치료'(spec treat-week REQ-1901 · REQ-1907, design.md §6, 시안 docs/mockups/treat-week 2판).
 // 종이 안 글자·모양은 InjWeekPaper 시험이 본다. 여기서는 카드 · 고르기 줄 · 종이 장수 · 종이 아래 글 · 상자 · 인쇄 · 다시 묻기만 본다.
+// 달마다 원장님 비교 다음에 원장님별 치료율 한 장, 함께 볼 묶음(처음 = 고른 묶음을 뺀 앞 셋)은 같은 묻기로 더 묻는다(spec treat-rate REQ-2565).
 // 종이 글자(묶음 꼬리표 앞말 등)는 treat-week TASK-4 몫이라 단언하지 않고, 종이에서는 묶음 이름·저장 시각·장수만 본다(AC-1901.4는 합친 뒤 TASK-10).
 // 이름·숫자는 모두 시험 안에서 지은 가짜다
 
 const TITLE = '주차별 치료 현황'
 const DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
-const ONE_CAPTION = '[인쇄]를 누르면 이 종이 2장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.'
-const TWO_CAPTION = '최근 3달을 고르면 모두 4장이 인쇄돼요.'
-const THREE_CAPTION = '최근 3달을 고르면 모두 6장이 인쇄돼요.'
+const ONE_CAPTION = '[인쇄]를 누르면 이 종이 3장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.'
+const TWO_CAPTION = '최근 3달을 고르면 모두 6장이 인쇄돼요.'
+const THREE_CAPTION = '최근 3달을 고르면 모두 9장이 인쇄돼요.'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
@@ -97,9 +98,15 @@ const chooseGroup = (name: string) => {
   const option = [...groupSelect().options].find((o) => o.textContent === name)!
   fireEvent.change(groupSelect(), { target: { value: option.value } })
 }
-// 종이 머리 묶음 꼬리표의 묶음 이름. 꼬리표 앞말('… 묶음: ')은 종이 몫(treat-week TASK-4)이라 보지 않는다
-const paperGroup = (paper: Element) =>
-  [...paper.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent ?? '').find((text) => text.includes(' 묶음: '))?.split(' 묶음: ')[1]
+// 종이 머리 묶음 꼬리표의 묶음 이름. 꼬리표 앞말('… 묶음: ')은 종이 몫(treat-week TASK-4)이라 보지 않는다.
+// 원장님별 치료율 장은 꼬리표 '묶음: {고른 묶음} · {함께 볼 묶음}…'의 첫 이름(그 장이 보는 고른 묶음)
+const paperGroup = (paper: Element) => {
+  const chips = [...paper.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent ?? '')
+  const main = chips.find((text) => text.includes(' 묶음: '))?.split(' 묶음: ')[1]
+  return main ?? chips.find((text) => text.startsWith('묶음: '))?.slice('묶음: '.length).split(' · ')[0]
+}
+// 그 묶음 열쇠로 부른 묻기만(함께 볼 묶음 묻기가 섞여 있다)
+const requestsOf = (ask: Ask, g: StatsRxGroup) => vi.mocked(ask).mock.calls.map(([request]) => request).filter((request) => request.group === groupKey(g.codes, g))
 const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING
 const memo = () => within(part()).queryByRole('textbox', { name: MEMO }) as HTMLTextAreaElement | null
 
@@ -114,7 +121,7 @@ describe('AC-8402.1: [보고] 탭 카드', () => {
     draw()
     await shown()
     expect(within(part()).getByText(DESC)).toBeTruthy()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
   })
 
   it.each<[string, InjWeekView]>([
@@ -156,7 +163,7 @@ describe('AC-8402.2 · AC-1907.6: 고르기 줄(비트 불러옴은 지금 그�
     fireEvent.click(prevButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
     expect(prevButton().getAttribute('aria-disabled')).toBe('true')
-    expect(ask.mock.calls.at(-1)![0]).toEqual({ months: ['2026-09'], group: groupKey(JUSA.codes, JUSA) })
+    expect(requestsOf(ask, JUSA).at(-1)).toEqual({ months: ['2026-09'], group: groupKey(JUSA.codes, JUSA) })
   })
 
   it("AC-8402.2·AC-1907.6: 치료 묶음 고르기는 묶음 이름이고 처음은 이름에 '주사'가 든 첫 묶음(defaultInjGroup), 바꾸면 그 묶음 열쇠로 다시 묻는다", async () => {
@@ -164,8 +171,9 @@ describe('AC-8402.2 · AC-1907.6: 고르기 줄(비트 불러옴은 지금 그�
     await shown()
     expect(optionNames()).toEqual(['도수', '관절 주사', '신경차단'])
     expect(valueName()).toBe('관절 주사')
+    const before = vi.mocked(props.ask).mock.calls.length
     chooseGroup('신경차단')
-    await waitFor(() => expect(vi.mocked(props.ask).mock.calls.at(-1)![0].group).toBe(groupKey(BLOCK.codes, BLOCK)))
+    await waitFor(() => expect(vi.mocked(props.ask).mock.calls.slice(before)[0]?.[0]).toEqual({ months: ['2026-10'], group: groupKey(BLOCK.codes, BLOCK) }))
     expect(valueName()).toBe('신경차단')
   })
 
@@ -181,7 +189,7 @@ describe('AC-8402.2 · AC-1907.6: 고르기 줄(비트 불러옴은 지금 그�
     await shown()
     expect(spanButton('이 달만').getAttribute('aria-pressed')).toBe('true')
     expect(spanButton('최근 3달').getAttribute('aria-pressed')).toBe('false')
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
   })
 
@@ -194,16 +202,16 @@ describe('AC-8402.2 · AC-1907.6: 고르기 줄(비트 불러옴은 지금 그�
   })
 })
 
-describe('AC-8402.3 · AC-8405.5: 달마다 종이 두 장과 종이 아래 글', () => {
-  it('AC-8402.3·AC-8405.5: 한 달이면 종이 두 장(둘 다 data-print-inj 종이)과 한 달 글이다', async () => {
+describe('AC-8402.3 · AC-8405.5 · AC-2565.3: 달마다 종이 세 장(원장님별 치료율 더함)과 종이 아래 글', () => {
+  it('AC-8402.3·AC-8405.5·AC-2565.3: 한 달이면 종이 세 장(모두 data-print-inj 종이)과 한 달 글이다', async () => {
     draw()
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     for (const paper of papers()) expect(paper.tagName).toBe('ARTICLE')
     expect(within(part()).getByText(ONE_CAPTION)).toBeTruthy()
   })
 
-  it('AC-8402.3: [최근 3달]은 고른 달과 그 앞 두 달 가운데 available에 있는 달(오래된 차례)을 묻고 달마다 두 장, 여섯 장 글이다', async () => {
+  it('AC-8402.3·AC-2565.3: [최근 3달]은 고른 달과 그 앞 두 달 가운데 available에 있는 달(오래된 차례)을 묻고 달마다 세 장, 아홉 장 글이다', async () => {
     const ask = worker({ fallback: '2026-11' })
     draw({ ask })
     await shown()
@@ -211,20 +219,20 @@ describe('AC-8402.3 · AC-8405.5: 달마다 종이 두 장과 종이 아래 글'
     fireEvent.click(spanButton('최근 3달'))
     expect(spanButton('최근 3달').getAttribute('aria-pressed')).toBe('true')
     expect(spanButton('이 달만').getAttribute('aria-pressed')).toBe('false')
-    await waitFor(() => expect(papers()).toHaveLength(6))
-    expect(ask.mock.calls.at(-1)![0].months).toEqual(['2026-09', '2026-10', '2026-11'])
+    await waitFor(() => expect(papers()).toHaveLength(9))
+    expect(requestsOf(ask, JUSA).at(-1)!.months).toEqual(['2026-09', '2026-10', '2026-11'])
     expect(within(part()).getByText(THREE_CAPTION)).toBeTruthy()
   })
 
-  it('AC-8402.3: 앞 달이 available에 없으면 빼고 묻고, 두 달이면 네 장 글이다', async () => {
+  it('AC-8402.3·AC-2565.3: 앞 달이 available에 없으면 빼고 묻고, 두 달이면 여섯 장 글이다', async () => {
     draw()
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(4))
+    await waitFor(() => expect(papers()).toHaveLength(6))
     expect(within(part()).getByText(TWO_CAPTION)).toBeTruthy()
     fireEvent.click(spanButton('이 달만'))
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     expect(within(part()).getByText(ONE_CAPTION)).toBeTruthy()
   })
 })
@@ -296,7 +304,7 @@ describe('AC-8402.6 · AC-1907.6: 불러온 기간 밖의 달', () => {
     const first = worker()
     const { rerender } = draw({ ask: first })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     const moved = worker({ range: { from: '2026-11-01', to: '2026-12-02' }, available: ['2026-11', '2026-12'], fallback: '2026-11' })
     rerender({ ask: moved, loads: 2 })
     await waitFor(() => expect(within(part()).getByRole('heading', { name: '10월은 불러온 기간 밖이에요' })).toBeTruthy())
@@ -313,8 +321,8 @@ describe('AC-8402.6 · AC-1907.6: 불러온 기간 밖의 달', () => {
     expect(nextButton().getAttribute('aria-disabled')).not.toBe('true')
     fireEvent.click(nextButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
-    await waitFor(() => expect(papers()).toHaveLength(2))
-    expect(moved.mock.calls.at(-1)![0].months).toEqual(['2026-11'])
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(requestsOf(moved, JUSA).at(-1)!.months).toEqual(['2026-11'])
   })
 
   it('AC-8402.6: 1월의 앞 달은 그 앞 해 12월이다', async () => {
@@ -343,23 +351,23 @@ describe('AC-8402.7: 새로 불러오면 다시 묻기 · 실패', () => {
   it('AC-8402.7: 불러오기 수가 바뀌면 같은 달·묶음으로 다시 묻고, 묻는 동안은 앞 종이를 그대로 둔다', async () => {
     const { rerender } = draw({ groups: GROUPS })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(4))
+    await waitFor(() => expect(papers()).toHaveLength(6))
     let answer: (view: InjWeekView) => void = () => undefined
     const later = vi.fn<Ask>(() => new Promise<InjWeekView>((resolve) => (answer = resolve)))
     rerender({ ask: later, loads: 2 })
     await waitFor(() => expect(later).toHaveBeenCalledTimes(1))
     expect(later.mock.calls[0]![0]).toEqual({ months: ['2026-09', '2026-10'], group: groupKey(JUSA.codes, JUSA) })
-    expect(papers()).toHaveLength(4)
+    expect(papers()).toHaveLength(6)
     await act(async () => answer({ kind: 'ready', range: RANGE, available: AVAILABLE, pages: [fakePage('2026-10')] }))
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
   })
 
   it('AC-8402.7: 실패하면 종이 자리에 받은 번호의 오류 카드다', async () => {
     const { rerender } = draw()
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     rerender({ ask: vi.fn<Ask>(async () => Promise.reject({ code: 'E-ANALYZE-TIMEOUT' })), loads: 2 })
     await waitFor(() => expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-ANALYZE-TIMEOUT'))
     expect(papers()).toHaveLength(0)
@@ -399,7 +407,7 @@ describe('AC-8404.1: 인쇄', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => void seen.push(document.documentElement.dataset.printMode))
     draw()
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     fireEvent.click(printButton())
     expect(print).toHaveBeenCalledTimes(1)
     expect(seen).toEqual(['inj-week'])
@@ -412,7 +420,7 @@ describe('AC-8404.1: 인쇄', () => {
     vi.spyOn(window, 'print').mockImplementation(() => {})
     draw()
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     const [first, second] = papers() as HTMLElement[]
     const size = (el: HTMLElement, w: number, h: number) => {
       Object.defineProperty(el, 'offsetWidth', { configurable: true, get: () => w })
@@ -447,7 +455,7 @@ describe('AC-8404.1: 인쇄', () => {
   it('AC-8404.1: 종이를 감추는 규칙은 표시가 있을 때만 걸린다(월간 보고서 인쇄는 그대로)', async () => {
     draw()
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     const paperRule = 'html[data-print-mode="inj-week"] [data-print-inj]'
     expect(document.querySelectorAll(paperRule)).toHaveLength(0)
     document.documentElement.dataset.printMode = 'inj-week'
@@ -505,7 +513,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
   const atOctober = async () => {
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
   }
   // 고르기 줄이 치료 묶음 칸 하나뿐(달·인쇄할 달·[인쇄]·안내 한 줄·직접 쓰는 칸·종이 없음)
   const onlyGroupTool = () => {
@@ -523,7 +531,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     await shown()
     expect(within(part()).getByText(ADMIN_DESC)).toBeTruthy()
     expect(within(part()).queryByText(DESC)).toBeNull()
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
     expect(props.ask).not.toHaveBeenCalled()
   })
 
@@ -547,7 +555,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     fireEvent.click(prevButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
     expect(prevButton().getAttribute('aria-disabled')).toBe('true')
-    await waitFor(() => expect(papers()).toHaveLength(2))
+    await waitFor(() => expect(papers()).toHaveLength(3))
   })
 
   it('AC-8205.3: 말일까지 저장한 달이 없으면 처음 달은 가장 새 달이다', async () => {
@@ -574,12 +582,12 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
     expect(spanButton('이 달만').getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(4))
+    await waitFor(() => expect(papers()).toHaveLength(6))
     expect(within(part()).getByText(TWO_CAPTION)).toBeTruthy()
     fireEvent.click(nextButton())
-    await waitFor(() => expect(papers()).toHaveLength(6))
+    await waitFor(() => expect(papers()).toHaveLength(9))
     expect(within(part()).getByText(THREE_CAPTION)).toBeTruthy()
-    expect(papers().map(paperGroup)).toEqual(Array(6).fill('관절 주사'))
+    expect(papers().map(paperGroup)).toEqual(Array(9).fill('관절 주사'))
     expect(printButton().getAttribute('aria-disabled')).not.toBe('true')
     fireEvent.click(printButton())
     expect(print).toHaveBeenCalledTimes(1)
@@ -611,7 +619,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     await waitFor(() => expect(within(part()).getByText('그 병원 비트 PC에서 10월 1일 09:10에 저장한 숫자예요 · 저장된 달: 2026년 9월')).toBeTruthy())
   })
 
-  it("AC-8205.5: 종이 두 장 모두 머리 오른쪽 둘째 줄이 '{YYYY-MM-DD HH:mm} 저장'이고 묶음 꼬리표는 저장본 묶음 이름이다", async () => {
+  it("AC-8205.5: 종이 세 장 모두 머리 오른쪽 둘째 줄이 '{YYYY-MM-DD HH:mm} 저장'이고 묶음 꼬리표는 저장본 묶음 이름이다", async () => {
     drawSaved(view(ROWS))
     await atOctober()
     for (const paper of papers()) {
@@ -627,16 +635,19 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
     fireEvent.click(nextButton())
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(6))
+    await waitFor(() => expect(papers()).toHaveLength(9))
     expect(papers().map(paperRight).map((text) => text.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} 저장/)?.[0])).toEqual([
       '2026-10-01 09:10 저장',
       '2026-10-01 09:10 저장',
+      '2026-10-01 09:10 저장',
       '2026-11-15 07:52 저장',
       '2026-11-15 07:52 저장',
+      '2026-11-15 07:52 저장',
+      '2026-11-15 00:30 저장',
       '2026-11-15 00:30 저장',
       '2026-11-15 00:30 저장',
     ])
-    expect(papers().map(paperGroup)).toEqual(Array(6).fill('관절 주사'))
+    expect(papers().map(paperGroup)).toEqual(Array(9).fill('관절 주사'))
     expect(memo()).not.toBeNull()
     expect(within(part()).getByText(MEMO_HINT)).toBeTruthy()
     fireEvent.change(memo()!, { target: { value: '재진 상담 문구 다시 정하기' } })
@@ -692,7 +703,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
       drawSaved(view(ROWS, 'admin', BLOCK.id), { groups: [...GROUPS, EMPTY] })
       await atOctober()
       expect(valueName()).toBe('신경차단')
-      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단', '신경차단'])
       expect(paperRight(papers()[0]!)).toContain('2026-11-13 10:05 저장')
     })
 
@@ -730,7 +741,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
       await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
       expect(valueName()).toBe('신경차단')
       expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
-      expect(papers()).toHaveLength(2)
+      expect(papers()).toHaveLength(3)
       for (const paper of papers()) {
         expect(paperGroup(paper)).toBe('신경차단')
         expect(paperRight(paper)).toContain('2026-11-13 10:05 저장')
@@ -763,8 +774,8 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
       fireEvent.click(nextButton())
       await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
       fireEvent.click(spanButton('최근 3달'))
-      await waitFor(() => expect(papers()).toHaveLength(4))
-      expect(papers().map(paperGroup)).toEqual(Array(4).fill('신경차단'))
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      expect(papers().map(paperGroup)).toEqual(Array(6).fill('신경차단'))
       expect(within(part()).getByText(TWO_CAPTION)).toBeTruthy()
     })
 
@@ -796,8 +807,8 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
       expect(groupSelect().compareDocumentPosition(box) & FOLLOWING).toBeTruthy()
       // 다른 묶음을 고르면 AC-1907.1(그 묶음 종이)
       chooseGroup('신경차단')
-      await waitFor(() => expect(papers()).toHaveLength(2))
-      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단', '신경차단'])
       expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
       expect(within(part()).queryByRole('heading', { name: unsavedTitle('도수') })).toBeNull()
     })
@@ -810,9 +821,9 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
       onlyGroupTool()
       const select = groupSelect()
       chooseGroup('신경차단')
-      await waitFor(() => expect(papers()).toHaveLength(2))
+      await waitFor(() => expect(papers()).toHaveLength(3))
       expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy()
-      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단'])
+      expect(papers().map(paperGroup)).toEqual(['신경차단', '신경차단', '신경차단'])
       expect(groupSelect()).toBe(select)
     })
 
@@ -1001,15 +1012,15 @@ describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
     expect(text).toContain(TITLE)
     expect(text).not.toContain('주사')
   }
-  // 다 채운 장·집계 중 장·옛 장 여섯 장이 다 그려졌는지(1장 표 · 2장 1회 신환 칸 · 진료비 칸까지)
+  // 다 채운 장·집계 중 장·옛 장 아홉 장(달마다 1장 · 2장 · 원장님별 치료율)이 다 그려졌는지(1장 표 · 2장 1회 신환 칸 · 진료비 칸까지)
   const sixPapers = async () => {
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(6))
+    await waitFor(() => expect(papers()).toHaveLength(9))
     const text = part().textContent ?? ''
     for (const piece of ['1회 신환 환자', '치료한 날 vs 안 한 날', '신환치료율', '(집계 중)', '이 종이를 저장할 때는 1회 신환을 세지 않았어요.']) expect(text).toContain(piece)
   }
 
-  it("AC-1901.4: 비트 불러옴 — 종이 여섯 장(다 채운 장 · 집계 중 · 옛 장)과 고르기 줄·직접 덧붙일 말에 '주사'가 없다", async () => {
+  it("AC-1901.4: 비트 불러옴 — 종이 아홉 장(다 채운 장 · 집계 중 · 옛 장, 원장님별 치료율 포함)과 고르기 줄·직접 덧붙일 말에 '주사'가 없다", async () => {
     draw({ ask: richWorker(), groups: PLAIN })
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
@@ -1036,7 +1047,7 @@ describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
     noJusa()
   })
 
-  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 저장본 — 종이 여섯 장과 고르기 줄·안내 한 줄에 '주사'가 없고, 다른 묶음을 골라도 없다", async (who) => {
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])("AC-1901.4: (%s) 저장본 — 종이 아홉 장과 고르기 줄·안내 한 줄에 '주사'가 없고, 다른 묶음을 골라도 없다", async (who) => {
     drawSaved(savedView(ROWS, who))
     await shown()
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 10월')).toBeTruthy())
@@ -1047,8 +1058,8 @@ describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
     expect(within(part()).getByText(/저장한 숫자예요/)).toBeTruthy()
     noJusa()
     chooseGroup('신경차단')
-    await waitFor(() => expect(papers()).toHaveLength(4))
-    expect(papers().map(paperGroup)).toEqual(Array(4).fill('신경차단'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(papers().map(paperGroup)).toEqual(Array(6).fill('신경차단'))
     noJusa()
   })
 
@@ -1099,44 +1110,242 @@ function crowdWorker(counts: Record<string, number>) {
 const sheetKinds = () => papers().map((paper) => paper.getAttribute('data-sheet'))
 const bandTitles = () => papers().map((paper) => paper.querySelector('[data-part="band"] h4')?.textContent)
 
-describe('AC-2554.1 · AC-2554.2 · AC-2554.3: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수', () => {
-  it('AC-2554.1 · AC-2554.2: 원장님 4명 한 달이면 종이 4장(요약 · 원장님 표 · 비교 둘)이고 글은 4장이다', async () => {
+describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수', () => {
+  it('AC-2554.1 · AC-2554.2 · AC-2565.3: 원장님 4명 한 달이면 종이 5장(요약 · 원장님 표 · 비교 둘 · 원장님별 치료율)이고 글은 5장이다', async () => {
     draw({ ask: crowdWorker({ '2026-10': 4 }) })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(4))
-    expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b'])
-    expect(within(part()).getByText('[인쇄]를 누르면 이 종이 4장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.')).toBeTruthy()
+    await waitFor(() => expect(papers()).toHaveLength(5))
+    expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b', 'rates'])
+    expect(within(part()).getByText('[인쇄]를 누르면 이 종이 5장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.')).toBeTruthy()
   })
 
-  it('AC-2554.1 · AC-2554.2: 원장님 둘 이하 한 달은 종이 2장(week · compare)이고 글은 2장이다', async () => {
+  it('AC-2554.1 · AC-2554.2 · AC-2565.3: 원장님 둘 이하 한 달은 종이 3장(week · compare · rates)이고 글은 3장이다', async () => {
     draw({ ask: crowdWorker({ '2026-10': 2 }) })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(2))
-    expect(sheetKinds()).toEqual(['week', 'compare'])
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
     expect(within(part()).getByText(ONE_CAPTION)).toBeTruthy()
   })
 
-  it('AC-2554.1 · AC-2554.3: 최근 3달은 달 차례대로 그 달 1장 장들 → 2장 장들이고, 글은 달마다 장 수의 합(2 + 4 + 4 = 10장)이다', async () => {
+  it('AC-2554.1 · AC-2554.3 · AC-2565.2 · AC-2565.3: 최근 3달은 달 차례대로 그 달 1장 장들 → 2장 장들 → 원장님별 치료율이고, 글은 달마다 장 수의 합(3 + 5 + 5 = 13장)이다', async () => {
     draw({ ask: crowdWorker({ '2026-08': 1, '2026-09': 1, '2026-10': 4, '2026-11': 4 }) })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(4))
+    await waitFor(() => expect(papers()).toHaveLength(5))
     fireEvent.click(nextButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(10))
-    expect(sheetKinds()).toEqual(['week', 'compare', 'summary', 'rooms', 'compare-a', 'compare-b', 'summary', 'rooms', 'compare-a', 'compare-b'])
+    await waitFor(() => expect(papers()).toHaveLength(13))
+    expect(sheetKinds()).toEqual([
+      'week',
+      'compare',
+      'rates',
+      'summary',
+      'rooms',
+      'compare-a',
+      'compare-b',
+      'rates',
+      'summary',
+      'rooms',
+      'compare-a',
+      'compare-b',
+      'rates',
+    ])
     expect(bandTitles().map((title) => title?.slice(0, 9))).toEqual([
       '2026년 9월 ',
       '2026년 9월 ',
+      '2026년 9월 ',
       '2026년 10월',
       '2026년 10월',
       '2026년 10월',
       '2026년 10월',
+      '2026년 10월',
+      '2026년 11월',
       '2026년 11월',
       '2026년 11월',
       '2026년 11월',
       '2026년 11월',
     ])
-    expect(within(part()).getByText('최근 3달을 고르면 모두 10장이 인쇄돼요.')).toBeTruthy()
+    expect(within(part()).getByText('최근 3달을 고르면 모두 13장이 인쇄돼요.')).toBeTruthy()
+  })
+})
+
+// ── treat-rate: 함께 볼 묶음 · 원장님별 치료율 장(spec treat-rate REQ-2565, design.md 'InjWeekSection.tsx') ──
+const SHOCK = group('체외충격파', ['S100'], 3)
+const PT = group('물리치료', ['P100'], 4)
+const BARE = group('빈 묶음', [], 5)
+const FIVE = [DOSU, JUSA, BLOCK, SHOCK, PT]
+const keyOf = (g: StatsRxGroup) => groupKey(g.codes, g)
+// 묶음마다 다른 율: 신환 10명 중 f명 · 재진 50명 중 a명(원장님 한 분 = 병원 전체)
+function ratePage(month: string, f: number, a: number): InjWeekPage {
+  const m = fakeMonth(month)
+  const total = { ...m.total, fresh: 10, freshInj: f, again: 50, againInj: a }
+  return { month: { ...m, doctors: [{ ...m.doctors[0]!, total }], total }, previous: null, ...MORE }
+}
+const RATES: Readonly<Record<string, readonly [number, number]>> = {
+  [keyOf(JUSA)]: [8, 30],
+  [keyOf(DOSU)]: [5, 20],
+  [keyOf(BLOCK)]: [2, 10],
+  [keyOf(SHOCK)]: [1, 5],
+  [keyOf(PT)]: [9, 45],
+}
+// 묶음 열쇠마다 다른 숫자를 답하는 가짜 Worker 묻기. over = 그 묶음만 다른 답
+function rateWorker(over: Readonly<Record<string, Ask>> = {}) {
+  return vi.fn<Ask>(async (request) => {
+    const special = over[request.group]
+    if (special !== undefined) return special(request)
+    const [f, a] = RATES[request.group] ?? [0, 0]
+    const asked = request.months.length === 0 ? [FALLBACK] : request.months
+    return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => ratePage(m, f, a)) }
+  })
+}
+const extraGroup = () => within(part()).queryByRole('group', { name: '함께 볼 묶음' })
+const extraButtons = () => within(extraGroup()!).getAllByRole('button')
+const extraButton = (name: string) => within(extraGroup()!).getByRole('button', { name })
+const pressedOf = () => extraButtons().map((button) => button.getAttribute('aria-pressed'))
+const ratePapers = () => papers().filter((paper) => paper.getAttribute('data-sheet') === 'rates')
+// 원장님별 치료율 장 표: 머리 첫 줄 묶음 이름들 · 이름 줄의 칸 글(비율 + 분자/분모)
+const rateGroups = (paper: Element) => [...paper.querySelectorAll('thead tr:first-child th')].slice(1).map((th) => th.textContent)
+const rateCells = (paper: Element, name: string) => {
+  const row = [...paper.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('td')?.textContent === name)!
+  return [...row.querySelectorAll('[data-part="rate-cell"]')].map((td) => td.textContent)
+}
+const DASHES = ['–', '–']
+
+describe('AC-2565.1: 함께 볼 묶음 단추 무리', () => {
+  it('AC-2565.1: 처방 든 묶음이 둘 이상이면 고르기 줄 인쇄할 달 뒤 · [인쇄] 앞에 무리(role group, 이름 함께 볼 묶음) — 고른 묶음을 뺀 처방 든 묶음마다 누름 단추가 묶음 차례, 처음은 앞 셋이 눌림', async () => {
+    draw({ ask: rateWorker(), groups: [...FIVE, BARE] })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(valueName()).toBe('관절 주사')
+    expect(extraButtons().map((button) => button.textContent)).toEqual(['도수', '신경차단', '체외충격파', '물리치료'])
+    expect(pressedOf()).toEqual(['true', 'true', 'true', 'false'])
+    expect(extraButtons().map((button) => button.getAttribute('aria-disabled'))).toEqual([null, null, null, 'true'])
+    expect(within(extraGroup()!).getByText('함께 볼 묶음', { selector: 'span' })).toBeTruthy()
+    const spanGroup = within(part()).getByRole('group', { name: '인쇄할 달' })
+    expect(spanGroup.compareDocumentPosition(extraGroup()!) & FOLLOWING).toBeTruthy()
+    expect(extraGroup()!.compareDocumentPosition(printButton()) & FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-2565.1: 셋이 눌렸으면 안 눌린 단추는 눌러도 바뀌지 않고, 하나를 끄면 누를 수 있게 되어 눌린다', async () => {
+    draw({ ask: rateWorker(), groups: FIVE })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    fireEvent.click(extraButton('물리치료'))
+    expect(pressedOf()).toEqual(['true', 'true', 'true', 'false'])
+    expect(extraButton('물리치료').getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(extraButton('신경차단'))
+    expect(pressedOf()).toEqual(['true', 'false', 'true', 'false'])
+    expect(extraButtons().map((button) => button.getAttribute('aria-disabled'))).toEqual([null, null, null, null])
+    fireEvent.click(extraButton('물리치료'))
+    expect(pressedOf()).toEqual(['true', 'false', 'true', 'true'])
+    expect(extraButton('신경차단').getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('AC-2565.1: 고른 묶음을 바꾸면 함께 볼 묶음은 다시 처음 규칙(그 묶음을 뺀 앞 셋)이다', async () => {
+    draw({ ask: rateWorker(), groups: FIVE })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    fireEvent.click(extraButton('도수'))
+    fireEvent.click(extraButton('물리치료'))
+    expect(pressedOf()).toEqual(['false', 'true', 'true', 'true'])
+    chooseGroup('도수')
+    expect(extraButtons().map((button) => button.textContent)).toEqual(['관절 주사', '신경차단', '체외충격파', '물리치료'])
+    expect(pressedOf()).toEqual(['true', 'true', 'true', 'false'])
+  })
+
+  it.each<[string, StatsRxGroup[]]>([
+    ['처방 든 묶음 하나', [DOSU]],
+    ['처방 든 묶음 하나 + 빈 묶음', [DOSU, BARE]],
+    ['묶음 없음', []],
+  ])('AC-2565.1: %s이면 함께 볼 묶음 무리가 없다', async (_name, groups) => {
+    draw({ ask: rateWorker(), groups })
+    await shown()
+    if (groups.length > 0) await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(extraGroup()).toBeNull()
+  })
+})
+
+describe('AC-2565.2: 함께 볼 묶음 더 묻기 · 원장님별 치료율 장', () => {
+  it('AC-2565.2: (비트 불러옴) 눌린 묶음마다 같은 달로 ask를 한 번씩 더 부르고, 원장님 비교 다음 원장님별 치료율 장 칸은 그 묶음 답의 숫자다', async () => {
+    const ask = rateWorker()
+    draw({ ask })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(papers().map((paper) => paper.getAttribute('data-sheet'))).toEqual(['week', 'compare', 'rates'])
+    const rates = ratePapers()[0]!
+    expect(rateGroups(rates)).toEqual(['관절 주사', '도수', '신경차단'])
+    await waitFor(() => expect(rateCells(ratePapers()[0]!, '병원 전체')).toEqual(['80.0%8/10', '60.0%30/50', '50.0%5/10', '40.0%20/50', '20.0%2/10', '20.0%10/50']))
+    expect(rateCells(ratePapers()[0]!, '김하늘 원장')).toEqual(rateCells(ratePapers()[0]!, '병원 전체'))
+    const requests = ask.mock.calls.map(([request]) => request)
+    expect(requests).toHaveLength(3)
+    expect(requests[0]).toEqual({ months: [], group: keyOf(JUSA) })
+    expect(requests.slice(1)).toEqual(expect.arrayContaining([{ months: ['2026-10'], group: keyOf(DOSU) }, { months: ['2026-10'], group: keyOf(BLOCK) }]))
+  })
+
+  it('AC-2565.2: 단추를 끄면 그 묶음 칸이 빠지고, 다시 켜면 같은 달·같은 불러오기라 다시 묻지 않는다', async () => {
+    const ask = rateWorker()
+    draw({ ask })
+    await shown()
+    await waitFor(() => expect(rateCells(ratePapers()[0]!, '병원 전체')).toHaveLength(6))
+    await waitFor(() => expect(rateCells(ratePapers()[0]!, '병원 전체')[2]).toBe('50.0%5/10'))
+    const before = ask.mock.calls.length
+    fireEvent.click(extraButton('도수'))
+    expect(rateGroups(ratePapers()[0]!)).toEqual(['관절 주사', '신경차단'])
+    expect(within(ratePapers()[0] as HTMLElement).getByText('묶음: 관절 주사 · 신경차단')).toBeTruthy()
+    fireEvent.click(extraButton('도수'))
+    expect(rateGroups(ratePapers()[0]!)).toEqual(['관절 주사', '도수', '신경차단'])
+    expect(rateCells(ratePapers()[0]!, '병원 전체')[2]).toBe('50.0%5/10')
+    await act(async () => undefined)
+    expect(ask.mock.calls.length).toBe(before)
+  })
+
+  it('AC-2565.2: 최근 3달이면 눌린 묶음마다 같은 달 목록으로 묻고, 달마다 1장 · 2장 · 원장님별 치료율 차례다', async () => {
+    const ask = rateWorker()
+    draw({ ask })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(9))
+    expect(papers().map((paper) => paper.getAttribute('data-sheet'))).toEqual(['week', 'compare', 'rates', 'week', 'compare', 'rates', 'week', 'compare', 'rates'])
+    expect(ratePapers().map((paper) => paper.getAttribute('aria-label'))).toEqual(['2026년 9월 원장님별 치료율', '2026년 10월 원장님별 치료율', '2026년 11월 원장님별 치료율'])
+    const three = ['2026-09', '2026-10', '2026-11']
+    await waitFor(() => expect(requestsOf(ask, DOSU).at(-1)).toEqual({ months: three, group: keyOf(DOSU) }))
+    expect(requestsOf(ask, BLOCK).at(-1)).toEqual({ months: three, group: keyOf(BLOCK) })
+    await waitFor(() => {
+      for (const paper of ratePapers()) expect(rateCells(paper, '병원 전체').slice(2)).toEqual(['50.0%5/10', '40.0%20/50', '20.0%2/10', '20.0%10/50'])
+    })
+  })
+
+  it('AC-2565.2: 그 묶음 답이 실패 · 준비 안 됨 · 그 달 없음이면 그 묶음 칸은 – 이고 고른 묶음 칸은 그대로다', async () => {
+    const ask = rateWorker({
+      [keyOf(DOSU)]: async () => Promise.reject(new Error('가짜')),
+      [keyOf(BLOCK)]: async () => ({ kind: 'no-group' }),
+      [keyOf(SHOCK)]: async () => ({ kind: 'ready', range: RANGE, available: AVAILABLE, pages: [] }),
+    })
+    draw({ ask, groups: FIVE })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    await waitFor(() => expect(requestsOf(ask, SHOCK)).toHaveLength(1))
+    await act(async () => undefined)
+    expect(rateGroups(ratePapers()[0]!)).toEqual(['관절 주사', '도수', '신경차단', '체외충격파'])
+    expect(rateCells(ratePapers()[0]!, '병원 전체')).toEqual(['80.0%8/10', '60.0%30/50', ...DASHES, ...DASHES, ...DASHES])
+    expect(within(part()).queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-2565.2: (저장본) 눌린 묶음마다 그 묶음 열쇠 줄의 savedAsk로 묻는다 — Worker 묻기 없음, 저장 안 된 묶음은 –, 서버·저장소에 쓰지 않는다', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const row = (g: StatsRxGroup, f: number, a: number): InjWeekSaved => ({ month: '2026-10', grp: keyOf(g), group: g.name, savedAt: '2026-11-14T22:52:07Z', page: ratePage('2026-10', f, a) })
+    const { props } = draw({ ask: worker(), loads: 0, loadedOn: '', saved: { who: 'admin', state: { kind: 'ready', rows: [row(JUSA, 8, 30), row(BLOCK, 2, 10)] } } })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(rateGroups(ratePapers()[0]!)).toEqual(['관절 주사', '도수', '신경차단'])
+    await waitFor(() => expect(rateCells(ratePapers()[0]!, '병원 전체')).toEqual(['80.0%8/10', '60.0%30/50', ...DASHES, '20.0%2/10', '20.0%10/50']))
+    expect(within(ratePapers()[0] as HTMLElement).getByText('2026-11-15 07:52 저장')).toBeTruthy()
+    expect(props.ask).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
   })
 })
