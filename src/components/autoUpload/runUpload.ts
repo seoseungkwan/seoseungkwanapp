@@ -42,7 +42,8 @@ export const RUN_MS = 5 * 60_000
  * 한 번 돈 끝. 'lane-busy' = 비트 화면이 통로를 쓰는 중이라 잡지 못했거나 도는 중 화면에게 비켜 끊었다 —
  * 앱 틀이 통로가 풀리기를 기다렸다 다시 해 본다(AC-8021.8). 'ended' = 그 밖 모두(다 됨·할 일 없음·다른 탭·비트 PC 아님·잡지 못함·숨김·떠남·실패)
  */
-export type RunEnd = 'lane-busy' | 'ended'
+// 'more' = 끊기지 않았는데 끝날 때 5분 한도를 넘김 — 남은 일이 있을 수 있어 앱 틀이 같은 날 이어 한다(spec upload-new-day AC-2502.1)
+export type RunEnd = 'lane-busy' | 'ended' | 'more'
 
 /** 원장 길(TASK-17 함수 + 지금 읽기·저장)과 데스크 길(deskUpload.ts + desk 저장)이 같은 모양으로 준다 */
 export type UploadAccess = {
@@ -89,6 +90,8 @@ export type RunDeps = {
   tab: string
   page: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>
   signal?: AbortSignal
+  /** 같은 날 이어 하기 run이면 참 — uploadPlan에 그대로 넘긴다(spec upload-new-day AC-2502.3) */
+  again?: boolean
 }
 
 // 매출·통계 덩어리 하나만 실패로 치는 번호(다음 일을 계속하고 마지막에 알린다). 그 밖 번호는 거기서 멈춘다
@@ -217,7 +220,7 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
   const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks } : null
   const snap = snapOf(groups, snapRead)
   const planWith = (helperVersion: string | null) =>
-    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups) })
+    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups), again: deps.again })
   const draft = planWith(null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
@@ -402,7 +405,8 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
       }
     }
     final = { ...progress(), error: stopCode ?? chunkCode ?? groupError, done: true }
-    return byScreen ? 'lane-busy' : 'ended'
+    if (byScreen) return 'lane-busy'
+    return !halted && deps.now() - startedAt >= RUN_MS ? 'more' : 'ended'
   } finally {
     page.removeEventListener('visibilitychange', onVisibility)
     signal?.removeEventListener('abort', interrupt)

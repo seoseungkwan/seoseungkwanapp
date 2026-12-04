@@ -57,6 +57,8 @@ export type PlanInput = {
   snap?: { sig: string; marks: readonly SnapshotMark[] } | null
   /** 지금 고른 처방 열쇠(rx-month-once AC-4304.2). null = 고른 처방 없음, undefined = 못 읽음(고르기 조건은 보지 않음) */
   pickKey?: string | null
+  /** 같은 날 이어 하기(spec upload-new-day AC-2502.2): 참이면 그날 처음 열기가 아니어도 치료 현황·통째 저장 일을 표시가 아직인 것만 넣는다 */
+  again?: boolean
 }
 
 type BitTask = Exclude<UploadTask, { kind: 'inj-week' | 'snap-day' | 'snap-month' }>
@@ -213,10 +215,12 @@ export function uploadPlan(input: PlanInput): UploadTask[] {
   if (input.groups !== null) tasks.push(...statsTasks(input, input.groups, fill))
   // 끝날이 늦은 것부터. sort는 안정적이라 같은 끝날이면 앞에 넣은 매출이 먼저다
   const sorted = tasks.sort((a, b) => compareYmd(endOf(b), endOf(a)))
-  // 주사치료 현황은 그날 처음 열 때만, 정렬한 뒤 늘 마지막(5분 한도에 먼저 빠지고 표시가 그대로라 다음 날 다시 한다)
-  const inj = firstToday && input.inj ? injTask(input.inj, yesterday) : null
+  // 주사치료 현황은 그날 처음 열 때(와 같은 날 이어 하기, AC-2502.2)만, 정렬한 뒤 늘 마지막(5분 한도에 먼저 빠지고 표시가 그대로라
+  // 같은 날 이어 하기·다음 날 다시 한다)
+  const heavy = firstToday || input.again === true
+  const inj = heavy && input.inj ? injTask(input.inj, yesterday) : null
   // 통째 저장 일은 그 뒤 맨 끝(snap-day, snap-month 차례)
-  const snap = firstToday && input.snap ? snapshotTasks(input.today, input.snap) : []
+  const snap = heavy && input.snap ? snapshotTasks(input.today, input.snap) : []
   return [...sorted, ...(inj === null ? [] : [inj]), ...snap]
 }
 

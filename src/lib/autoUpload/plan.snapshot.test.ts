@@ -142,6 +142,14 @@ describe('AC-4203.1·AC-4203.2 uploadPlan — 통째 저장 할 일은 그날 �
     expect(uploadPlan(input({ throughDay: '2026-12-05', snap: snap([mark('q7d', 'bit', '2026-01-01')]) }))).toEqual([])
   })
 
+  it('AC-2502.2 같은 날 이어 하기(again 참)면 through_day ≥ 어제여도 표시가 아직인 통째 저장 일을 맨 끝에 붙이고, 지금 것이면 없다 — again이 없거나 거짓이면 지금처럼 없다', () => {
+    expect(uploadPlan(input({ throughDay: Y, snap: snap([]), again: true }))).toEqual([DAY_TASK, MONTH_TASK])
+    expect(uploadPlan(input({ throughDay: Y, snap: snap([mark('q7d', 'bit', Y)]), again: true }))).toEqual([MONTH_TASK])
+    expect(uploadPlan(input({ throughDay: Y, snap: snap(FRESH), again: true }))).toEqual([])
+    expect(uploadPlan(input({ throughDay: Y, snap: snap([]), again: false }))).toEqual([])
+    expect(uploadPlan(input({ throughDay: Y, snap: snap([]) }))).toEqual([])
+  })
+
   it('AC-4203.2 snap이 없으면(표시·만든 줄·묶음을 읽지 못함) 통째 저장 일만 없고 다른 할 일은 그대로다', () => {
     expect(uploadPlan(input({ snap: null }))).toEqual([revenueY])
     expect(uploadPlan(input())).toEqual([revenueY])
