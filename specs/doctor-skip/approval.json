@@ -1,0 +1,21 @@
+{
+  "status": "approved",
+  "feature": "doctor-skip",
+  "approved_at": "2026-12-04T11:05:31Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "e0f78675ec4363edd8b1317e03372fb00360689a46ae4f488d9c4c464715ccb4",
+  "scope": [
+    "docs/mockups/doctor-pick/notes.md",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/InjWeekSection.tsx",
+    "src/components/stats/report/injCohort.test.ts",
+    "src/components/stats/report/injCohort.ts",
+    "src/components/stats/report/injDoctor.test.ts",
+    "src/components/stats/report/injDoctor.ts",
+    "src/components/stats/report/injRate.test.ts",
+    "src/components/stats/report/injRate.ts",
+    "src/components/stats/report/injWeekText.test.ts",
+    "src/components/stats/report/injWeekText.ts"
+  ]
+}
