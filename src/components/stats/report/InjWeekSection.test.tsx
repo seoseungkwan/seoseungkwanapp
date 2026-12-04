@@ -1572,3 +1572,234 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(within(part()).queryByText(/신환 따라가기\)이 A4 가로로/)).toBeNull()
   })
 })
+
+// ── doctor-pick: 원장님 한 분만 보기(spec doctor-pick REQ-2721 · REQ-2723 · REQ-2724, design.md §2, 시안 docs/mockups/doctor-pick) ──
+describe('REQ-2721 · REQ-2723 · REQ-2724: 원장님 칸 — 한 분만 보기', () => {
+  const KIM = '김하늘 원장'
+  const PARK = '박바다 원장'
+  const LEE = '이구름 원장'
+  const BOX_TEXT = "다른 달을 고르거나 원장님을 '전체'로 바꾸면 보여요."
+  // 신환 따라가기 칸: 원장님마다 신환 수가 다르다(k번째 원장님 = 10 × (k + 1)명), 병원 전체 = 합
+  const cohortCell = (fresh: number): InjCohortCell => ({ fresh, back: 0, visits: fresh, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0, grpSpan: 0, firstBack: 0, firstRepeat: 0, firstGap: 0 })
+  // 달마다 원장님 이름을 정한 장: k번째 원장님 총합 = cell(k + 1)(총 진료비 (k + 1),000,000원), 병원 합 = 원장님 합
+  function namedPage(month: string, names: readonly string[]): InjWeekPage {
+    const base = fakeMonth(month)
+    const doctors = names.map((name, k) => ({ name, weeks: base.weeks.map((w) => (w.loaded ? cell(k + 1) : null)), total: cell(k + 1) }))
+    const n = (names.length * (names.length + 1)) / 2
+    const cohort: InjCohort = {
+      to: monthRange(addMonths(month, 1)).to,
+      last: monthRange(addMonths(month, 1)).to,
+      doctors: names.map((name, k) => ({ name, cell: cohortCell(10 * (k + 1)) })),
+      total: cohortCell(10 * n),
+    }
+    return { month: { ...base, doctors, total: cell(n) }, previous: null, ...MORE, cohort }
+  }
+  // 달마다 원장님 이름을 정한 가짜 Worker 묻기(묶음 열쇠와 상관없이 같은 이름)
+  const namedWorker = (names: Readonly<Record<string, readonly string[]>>) =>
+    vi.fn<Ask>(async ({ months }) => {
+      const asked = months.length === 0 ? [FALLBACK] : months
+      return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => namedPage(m, names[m] ?? [KIM])) }
+    })
+  const doctorSelect = () => within(part()).queryByRole('combobox', { name: '원장님' }) as HTMLSelectElement | null
+  const doctorOptions = () => [...doctorSelect()!.options].map((o) => o.textContent)
+  const doctorValue = () => doctorSelect()!.selectedOptions[0]?.textContent
+  const chooseDoctor = (name: string) => {
+    const option = [...doctorSelect()!.options].find((o) => o.textContent === name)!
+    fireEvent.change(doctorSelect()!, { target: { value: option.value } })
+  }
+  const chipsOf = (paper: Element) => [...paper.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent)
+  const kpisOf = (paper: Element) => [...paper.querySelectorAll('[data-part="kpi"]')].map((kpi) => [kpi.querySelector('[data-part="kpi-label"]')?.textContent, kpi.querySelector('[data-part="kpi-value"]')?.textContent])
+  const roomsOf = (paper: Element) => [...paper.querySelectorAll('[data-part="room"]')].map((room) => room.getAttribute('aria-label'))
+  const rowNames = (paper: Element, part: string) => [...paper.querySelectorAll(`[data-part="${part}"] tbody tr`)].map((tr) => tr.querySelector('td')?.textContent)
+  const missingBox = (M: number, name: string) => within(part()).queryByRole('heading', { level: 4, name: `${M}월에는 ${name} 진료가 없어요` })
+
+  it("AC-2721.1: 이름이 둘 이상이면 '치료 묶음' 칸 바로 뒤에 같은 모양의 '원장님' 칸 — 고를 것은 '전체' 다음 보이는 장들의 이름(장 차례 · 줄 차례, 한 번씩), 처음은 '전체'", async () => {
+    draw({ ask: namedWorker({ '2026-09': [LEE, PARK], '2026-10': [PARK, KIM], '2026-11': [KIM, LEE] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(doctorOptions()).toEqual(['전체', PARK, KIM])
+    expect(doctorValue()).toBe('전체')
+    const groupLabel = groupSelect().closest('label')!
+    const doctorLabel = doctorSelect()!.closest('label')!
+    expect(groupLabel.nextElementSibling).toBe(doctorLabel)
+    expect(doctorLabel.className).toBe(groupLabel.className)
+    expect(doctorSelect()!.className).toBe(groupSelect().className)
+    expect(doctorLabel.firstChild?.textContent).toBe('원장님')
+    // 최근 3달: 9월 장 → 10월 장 차례
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(doctorOptions()).toEqual(['전체', LEE, PARK, KIM])
+    expect(doctorValue()).toBe('전체')
+  })
+
+  it("AC-2721.1: '전체'면 종이는 지금과 한 글자도 다르지 않다 — 한 분을 골랐다가 '전체'로 돌리면 처음 종이 글 그대로", async () => {
+    draw({ ask: namedWorker({ '2026-10': [PARK, KIM] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    const before = papers().map((paper) => paper.textContent)
+    expect(chipsOf(papers()[0]!)[2]).toBe('원장님 2명 통합')
+    chooseDoctor(KIM)
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM}만 보기`))
+    chooseDoctor('전체')
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe('원장님 2명 통합'))
+    expect(papers().map((paper) => paper.textContent)).toEqual(before)
+  })
+
+  it("AC-2721.2: 보이는 장 모두 원장님 한 분이면 '원장님' 칸이 없다(최근 3달이어도)", async () => {
+    draw({ ask: namedWorker({ '2026-09': [KIM], '2026-10': [KIM], '2026-11': [PARK, KIM] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(doctorSelect()).toBeNull()
+    expect(within(part()).getAllByRole('combobox')).toHaveLength(1)
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(doctorSelect()).toBeNull()
+    // 11월(원장님 둘)이 보이면 칸이 생긴다
+    fireEvent.click(spanButton('이 달만'))
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    await waitFor(() => expect(doctorSelect()).not.toBeNull())
+    expect(doctorOptions()).toEqual(['전체', PARK, KIM])
+  })
+
+  it("AC-2721.1 · AC-2722.1 · AC-2722.3 · AC-2723.1 · AC-2723.2: 한 분을 고르면 1장 · 2장 · 원장님별 치료율 · 신환 따라가기가 그 원장님 것만('병원 전체' 줄은 병원 숫자 그대로)", async () => {
+    draw({ ask: namedWorker({ '2026-10': [PARK, KIM] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    chooseDoctor(KIM)
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM}만 보기`))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    const [week, compare, rates] = papers()
+    expect(kpisOf(week!).map(([label]) => label)).toEqual(['신환 관절 주사 치료율', '재진 관절 주사 치료율', '1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '총 진료비'])
+    // 김하늘 = 둘째 줄 → 총합 cell(2) = 2,000,000원(병원 3,000,000원이 아님)
+    expect(kpisOf(week!).at(-1)).toEqual(['총 진료비', '2,000,000원'])
+    expect(roomsOf(week!)).toEqual([`${KIM} · 10월 주차별 관절 주사 치료 현황`])
+    expect(week!.querySelector('[data-part="review"] li')?.textContent).toMatch(new RegExp(`^${KIM}: `))
+    expect(chipsOf(compare!)[2]).toBe(`${KIM}만 보기`)
+    expect(compare!.querySelector('[data-part="side"]')).toBeNull()
+    expect(chipsOf(rates!)[2]).toBe(`${KIM}만 보기`)
+    expect(rowNames(rates!, 'rates')).toEqual([KIM, '병원 전체'])
+    expect(rowNames(rates!, 'cohort-table')).toEqual([KIM, '병원 전체'])
+    // 신환 따라가기 첫 칸(신환): 김하늘 20명 · 병원 전체 30명(병원 모든 신환)
+    const cohortFresh = [...rates!.querySelectorAll('[data-part="cohort-table"] tbody tr')].map((tr) => tr.querySelectorAll('td')[1]?.textContent)
+    expect(cohortFresh).toEqual(['20명', '30명'])
+  })
+
+  it("AC-2721.3: 달 · 이 달만/최근 3달 · 치료 묶음을 바꾸거나 새로 불러와도 새 고를 것에 X가 있으면 그대로, 없으면 '전체'로 — 서버 · 저장소에 쓰지 않는다", async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const { rerender } = draw({ ask: namedWorker({ '2026-09': [LEE, KIM], '2026-10': [PARK, KIM], '2026-11': [PARK, LEE] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    chooseDoctor(KIM)
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM}만 보기`))
+    // 치료 묶음을 바꿈 → 김하늘 그대로
+    chooseGroup('신경차단')
+    await waitFor(() => expect(paperGroup(papers()[0]!)).toBe('신경차단'))
+    expect(doctorValue()).toBe(KIM)
+    expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM}만 보기`)
+    // 새로 불러옴 → 그대로
+    rerender({ loads: 2 })
+    await act(async () => undefined)
+    expect(doctorValue()).toBe(KIM)
+    // 최근 3달(9월 · 10월 모두 김하늘) → 그대로
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(doctorValue()).toBe(KIM)
+    expect(papers().map((paper) => chipsOf(paper)[2])).toEqual(Array.from({ length: 6 }, () => `${KIM}만 보기`))
+    fireEvent.click(spanButton('이 달만'))
+    // 앞 달(9월, 김하늘 있음) → 그대로
+    fireEvent.click(prevButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 9월')).toBeTruthy())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 9월 주차별 치료 현황'))
+    expect(doctorValue()).toBe(KIM)
+    // 11월(김하늘 없음) → 전체로, 10월로 돌아와도 전체
+    fireEvent.click(nextButton())
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 11월 주차별 치료 현황'))
+    await waitFor(() => expect(doctorValue()).toBe('전체'))
+    expect(doctorOptions()).toEqual(['전체', PARK, LEE])
+    expect(chipsOf(papers()[0]!)[2]).toBe('원장님 2명 통합')
+    fireEvent.click(prevButton())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 10월 주차별 치료 현황'))
+    expect(doctorValue()).toBe('전체')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it("AC-2721.3: X를 고른 뒤 보이는 장이 원장님 한 분뿐이 되어 칸이 없어지면 '전체'로 돌아간다", async () => {
+    draw({ ask: namedWorker({ '2026-10': [PARK, KIM], '2026-11': [PARK] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    chooseDoctor(PARK)
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 11월 주차별 치료 현황'))
+    await waitFor(() => expect(doctorSelect()).toBeNull())
+    expect(chipsOf(papers()[0]!)[2]).toBe('원장님 1명')
+    fireEvent.click(prevButton())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 10월 주차별 치료 현황'))
+    expect(doctorValue()).toBe('전체')
+    expect(chipsOf(papers()[0]!)[2]).toBe('원장님 2명 통합')
+  })
+
+  it('AC-2723.3: 한 분을 고르면 장 수는 원장님 한 분 기준(injSheetCount)이고 종이 아래 글 · [인쇄]로 나오는 종이도 화면에 보이는 종이 그대로다', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    draw({ ask: crowdWorker({ '2026-10': 4 }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(within(part()).getByText(oneCaption(6))).toBeTruthy()
+    chooseDoctor(NAMES[2]!)
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    expect(within(part()).getByText(oneCaption(3))).toBeTruthy()
+    // 쪽 번호도 한 분 기준(n / 3)
+    expect(papers().map((paper) => paper.querySelector('[data-part="foot"] p:last-child')?.textContent)).toEqual(['1 / 3', '2 / 3', '3 / 3'])
+    fireEvent.click(printButton())
+    expect(print).toHaveBeenCalledTimes(1)
+    expect([...document.querySelectorAll('html[data-print-mode="inj-week"] [data-print-inj]')]).toEqual(papers())
+  })
+
+  it("AC-2724.1: 최근 3달에서 X가 없는 달은 그 달 종이 대신 상자(제목 '{M}월에는 {X} 진료가 없어요' · 글) — 인쇄되지 않고 장 수에도 들지 않는다", async () => {
+    draw({ ask: namedWorker({ '2026-09': [LEE, KIM], '2026-10': [PARK, KIM], '2026-11': [PARK] }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(bandTitles()[0]).toBe('2026년 11월 주차별 치료 현황'))
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(9))
+    expect(doctorOptions()).toEqual(['전체', LEE, KIM, PARK])
+    chooseDoctor(PARK)
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    const box = missingBox(9, PARK)!
+    expect(box).toBeTruthy()
+    expect(box.parentElement?.querySelector('p')?.textContent).toBe(BOX_TEXT)
+    expect(box.closest('[data-print-inj]')).toBeNull()
+    expect(box.parentElement?.querySelector('[data-print-inj]')).toBeNull()
+    // 상자는 9월 자리(10월 종이 앞)
+    expect(box.compareDocumentPosition(papers()[0]!) & FOLLOWING).toBeTruthy()
+    expect(bandTitles().map((title) => title?.slice(0, 9))).toEqual(['2026년 10월', '2026년 10월', '2026년 10월', '2026년 11월', '2026년 11월', '2026년 11월'])
+    expect(within(part()).getByText('최근 3달을 고르면 모두 6장이 인쇄돼요.')).toBeTruthy()
+    expect(missingBox(10, PARK)).toBeNull()
+    // '전체'로 바꾸면 상자 없이 9장
+    chooseDoctor('전체')
+    await waitFor(() => expect(papers()).toHaveLength(9))
+    expect(missingBox(9, PARK)).toBeNull()
+  })
+
+  it("AC-2721.1 · AC-2721.3: 저장본 카드에도 '원장님' 칸이 있고, 고르면 그 원장님 것만 — 서버 · 저장소에 쓰지 않는다", async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const row: InjWeekSaved = { month: '2026-10', grp: keyOf(JUSA), group: '관절 주사', savedAt: '2026-11-14T22:52:07Z', page: namedPage('2026-10', [PARK, KIM]) }
+    const { props } = draw({ ask: worker(), loads: 0, loadedOn: '', groups: [JUSA], saved: { who: 'admin', state: { kind: 'ready', rows: [row] } } })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(doctorOptions()).toEqual(['전체', PARK, KIM])
+    chooseDoctor(PARK)
+    await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
+    expect(rowNames(papers()[2]!, 'rates')).toEqual([PARK, '병원 전체'])
+    expect(props.ask).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
+  })
+})

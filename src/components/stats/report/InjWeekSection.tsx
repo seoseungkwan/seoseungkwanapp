@@ -12,10 +12,11 @@ import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { injCohort } from './injCohort'
+import { injDoctorNames } from './injDoctor'
 import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { injRates } from './injRate'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
-import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
+import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext, type InjPaperView } from './injWeekText'
 
 // 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판 · 글자 '치료'는 treat-week REQ-1901, 시안 docs/mockups/treat-week 2판).
 // 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 치료 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장, 원장님 셋 이상이면 더 — treat-print) → 종이 아래 글.
@@ -37,6 +38,10 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } f
 // 달마다 원장님 비교 다음에 원장님별 치료율 장. 그 묶음 답이 실패·준비 안 됨·그 달 없음이면 그 칸은 '–'. 고른 것은 이 칸의 React 상태뿐, 서버에 쓰지 않는다
 // 신환 따라가기(spec treat-cohort REQ-2576, design.md §8): 원장님별 치료율 장에 그 장의 cohort 보기(injCohort(장, 그 장 ctx, who))를 넘긴다 —
 // 원장님 다섯 이하면 같은 장 아래, 여섯 이상이면 따로 한 장(InjRatePaper). 장에 cohort가 없으면(이 기능 전 저장본) '아직 없어요' 상자. 서버에 쓰지 않는다
+// 원장님 한 분만 보기(spec doctor-pick REQ-2721 · REQ-2724, design.md §2, 시안 docs/mockups/doctor-pick): '치료 묶음' 칸 바로 뒤 '원장님' 칸(같은 모양) —
+// 고를 것 = '전체' + 보이는 장들의 이름(injDoctorNames), 이름이 둘 이상일 때만 그린다. X를 고르면 장마다 ctx.only = X로 종이 · 원장님별 치료율 · 신환 따라가기를
+// 그 원장님 것만 그리고(장 수도 한 분 기준), 그 달에 X가 없으면 종이 대신 상자(인쇄 안 됨 · 장 수 0). 보이는 장이 바뀌어 고를 것에 X가 없으면(칸이 없어져도) '전체'로
+// 돌린다. 고른 이름은 이 칸의 React 상태뿐 — 서버 · 브라우저 저장소에 쓰지 않는다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -61,6 +66,11 @@ const SAVED_DESC: Readonly<Record<Who, string>> = {
   clinic: `${LEAD}비트 PC가 저장한 달만 고를 수 있어요.`,
 }
 const GROUP_LABEL = '치료 묶음'
+// '원장님' 칸(doctor-pick AC-2721.1)과 그 달에 고른 원장님이 없을 때 상자(AC-2724.1)
+const DOCTOR_LABEL = '원장님'
+const ALL_DOCTORS = '전체'
+const NO_DOCTOR_TITLE = (month: string, name: string) => `${monthNo(month)}월에는 ${name} 진료가 없어요`
+const NO_DOCTOR_TEXT = "다른 달을 고르거나 원장님을 '전체'로 바꾸면 보여요."
 const EMPTY_TITLE = '아직 저장된 치료 현황이 없어요'
 const EMPTY_TEXT: Readonly<Record<Who, string>> = {
   admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
@@ -148,6 +158,8 @@ type ExtraMonth = { version: string; month: InjWeekMonth | null }
 // 눌린 묶음 하나의 묻기: 묶음 열쇠 · 판 · 묻기(저장 줄이 없으면 null)
 type ExtraAsk = { group: StatsRxGroup; key: string; version: string; ask: InjWeekAsk | null }
 const extraSlot = (key: string, month: string) => `${key}|${month}`
+// 달마다 그릴 것: 종이 보기 하나, 또는 고른 원장님이 그 달에 없으면 상자 제목(doctor-pick AC-2724.1)
+type Sheet = { month: string; page: InjWeekPage; ctx: InjPaperContext; view: InjPaperView } | { month: string; missing: string }
 
 const monthName = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -179,6 +191,8 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [span, setSpan] = useState<Span>('one')
   const [picked, setPicked] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  // '원장님' 칸에서 고른 이름(null = '전체', doctor-pick)
+  const [only, setOnly] = useState<string | null>(null)
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
@@ -381,10 +395,19 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     const row = shown?.kind === 'ready' ? shown.rows?.find((r) => r.month === page.month.month) : undefined
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
   }
-  // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다)
-  const views = pages.map((page) => {
-    const pageCtx = ctxOf(page)
-    return { month: page.month.month, page, ctx: pageCtx, view: injPaper(page, pageCtx) }
+  // '원장님' 칸(doctor-pick AC-2721.1·2721.2): 고를 것 = 보이는 장들의 이름, 둘 이상일 때만 칸. 고른 이름이 고를 것에 없으면 '전체'로 돌린다(AC-2721.3)
+  const doctorNames = injDoctorNames(pages)
+  const doctorPick = doctorNames.length > 1
+  const onlyName = only !== null && doctorPick && doctorNames.includes(only) ? only : null
+  if (only !== null && onlyName === null) setOnly(null)
+  // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다). 한 분 보기면 ctx.only = X, 그 달에 X가 없으면 상자(AC-2724.1)
+  const views = pages.map((page): Sheet => {
+    const month = page.month.month
+    const base = ctxOf(page)
+    if (onlyName === null) return { month, page, ctx: base, view: injPaper(page, base) }
+    if (!page.month.doctors.some((doctor) => doctor.name === onlyName)) return { month, missing: NO_DOCTOR_TITLE(month, onlyName) }
+    const pageCtx: InjPaperContext = { ...base, only: onlyName }
+    return { month, page, ctx: pageCtx, view: injPaper(page, pageCtx) }
   })
   // 원장님별 치료율 보기(AC-2565.2): 고른 묶음(그 장) + 눌린 묶음마다 그 달 답(없으면 null → '–')
   const rateOf = (page: InjWeekPage, pageCtx: InjPaperContext) =>
@@ -430,6 +453,19 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
           </span>
         )}
         {groupField}
+        {doctorPick && (
+          <label className={TOOL}>
+            {DOCTOR_LABEL}
+            <select value={onlyName ?? ''} onChange={(e) => setOnly(e.target.value === '' ? null : e.target.value)} className={SELECT}>
+              <option value="">{ALL_DOCTORS}</option>
+              {doctorNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {full && (
           <span className={TOOL}>
             <span id={ids.span}>인쇄할 달</span>
@@ -530,14 +566,21 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             </div>
             <div className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
-                {views.map(({ month, page, ctx: pageCtx, view }) => (
-                  <Fragment key={month}>
-                    <InjWeekPaper view={view} />
-                    <InjComparePaper view={view} />
-                    <InjRatePaper view={view} rate={rateOf(page, pageCtx)} cohort={injCohort(page, pageCtx, who)} />
-                  </Fragment>
-                ))}
-                <p className={CAPTION}>{printCaption(views.length, views.reduce((sum, { view }) => sum + injSheetCount(view), 0))}</p>
+                {views.map((sheet) =>
+                  'missing' in sheet ? (
+                    <div key={sheet.month} className={BOX}>
+                      <h4 className={BOX_TITLE}>{sheet.missing}</h4>
+                      <p className={BOX_TEXT}>{NO_DOCTOR_TEXT}</p>
+                    </div>
+                  ) : (
+                    <Fragment key={sheet.month}>
+                      <InjWeekPaper view={sheet.view} />
+                      <InjComparePaper view={sheet.view} />
+                      <InjRatePaper view={sheet.view} rate={rateOf(sheet.page, sheet.ctx)} cohort={injCohort(sheet.page, sheet.ctx, who)} />
+                    </Fragment>
+                  ),
+                )}
+                <p className={CAPTION}>{printCaption(views.length, views.reduce((sum, sheet) => sum + ('missing' in sheet ? 0 : injSheetCount(sheet.view)), 0))}</p>
               </div>
             </div>
           </>
