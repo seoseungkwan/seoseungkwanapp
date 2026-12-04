@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import { INJ_BADGE, INJ_KPI_LEAD, INJ_THIN, injPaper, lineText, savedClock, savedMonths, savedStamp, type InjRow, type InjTd } from './injWeekText'
+import {
+  INJ_BADGE,
+  INJ_KPI_LEAD,
+  INJ_THIN,
+  injBandRight,
+  injColorOf,
+  injMonthRange,
+  injPaper,
+  injPct,
+  lineText,
+  savedClock,
+  savedMonths,
+  savedStamp,
+  type InjRow,
+  type InjTd,
+} from './injWeekText'
 
 // 주차별 치료 현황 종이 글자 (spec inj-week REQ-8403 · REQ-8405, treat-week REQ-1901 · REQ-1904 · REQ-1905, design.md §4). 이름·숫자는 모두 시험 안에서 지은 가짜다.
 // 2026년 11월: 1일이 일요일 → 주차 11/1~7 · 8~14 · 15~21 · 22~28 · 29~30
@@ -143,8 +158,8 @@ describe('injPaper — 1장 주차별 현황', () => {
     const view = injPaper(PAGE, CTX)
     expect(INJ_KPI_LEAD).toBe('전월 대비 ')
     expect(view.kpis).toEqual([
-      { label: '병원 신환치료율', value: '78.5%', delta: { text: '▲ 3.5%p', dir: 'up' } },
-      { label: '병원 재진치료율', value: '72.6%', delta: { text: '▲ 2.6%p', dir: 'up' } },
+      { label: '병원 신환 도수 치료율', value: '78.5%', delta: { text: '▲ 3.5%p', dir: 'up' } },
+      { label: '병원 재진 도수 치료율', value: '72.6%', delta: { text: '▲ 2.6%p', dir: 'up' } },
       { label: '병원 1회 신환율', value: '45.1%', delta: { text: '▲ 5.1%p', dir: 'up' } },
       { label: '하루 재진', value: '34.6건', delta: { text: '▲ 4.6건', dir: 'up' } },
       { label: '일평균 진료비', value: '2,205,603원', delta: { text: '▲ 32.3%', dir: 'up' } },
@@ -156,7 +171,7 @@ describe('injPaper — 1장 주차별 현황', () => {
   it('AC-1904.1: 집계 중인 달의 1회 신환율 칸 — 이름 (집계 중) · 값은 그대로 · 대비는 – (이번 달은 말일 뒤에 굳어요)(색 없음)', () => {
     const view = injPaper(page(PARTIAL, OCT), CTX)
     expect(view.kpis[2]).toEqual({ label: '병원 1회 신환율 (집계 중)', value: '45.1%', delta: { text: '– (이번 달은 말일 뒤에 굳어요)', dir: null } })
-    expect(view.kpis.map((k) => k.label)).toEqual(['병원 신환치료율', '병원 재진치료율', '병원 1회 신환율 (집계 중)', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
+    expect(view.kpis.map((k) => k.label)).toEqual(['병원 신환 도수 치료율', '병원 재진 도수 치료율', '병원 1회 신환율 (집계 중)', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
   })
 
   it('AC-1904.1: 1회 신환율 대비 — 내려가면 ▼ · 같으면 ＝ 0.0%p · 신환 치료 0이면 값 –, 앞 달이 없으면 –', () => {
@@ -222,8 +237,8 @@ describe('injPaper — 1장 주차별 현황', () => {
     expect(kim.name).toBe('김하늘 원장')
     expect(kim.color).toBe(0)
     expect(park.color).toBe(1)
-    expect(kim.title).toBe('김하늘 원장 · 11월 주차별 치료 현황')
-    expect(kim.sub).toBe('· 11월 주차별 치료 현황')
+    expect(kim.title).toBe('김하늘 원장 · 11월 주차별 도수 치료 현황')
+    expect(kim.sub).toBe('· 11월 주차별 도수 치료 현황')
     expect(kim.stats).toEqual([
       { label: '하루 재진', value: '30.0건' },
       { label: '1회 진료비', value: '53,332원' },
@@ -378,8 +393,8 @@ describe('injPaper — 1장 주차별 현황', () => {
     const view = injPaper(PAGE, { ...CTX, note: '  재진 상담 문구 다시 정하기 \n' })
     expect(view.review.title).toBe('이달의 총평 · 11월')
     expect(view.review.lines.map(lineText)).toEqual([
-      '병원: 신환치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1% (▲ 5.1%p) · 재진치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
-      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환치료율 ▼ 5.0%p · 재진치료율 ▼ 7.2%p · 진료비 35%',
+      '병원: 신환 도수 치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1% (▲ 5.1%p) · 재진 도수 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환 도수 치료율 ▼ 5.0%p · 재진 도수 치료율 ▼ 7.2%p · 진료비 35%',
     ])
     expect(view.review.mine).toBe('직접 쓴 말: 재진 상담 문구 다시 정하기')
     // 대비 조각은 방향을 따로 준다
@@ -391,8 +406,8 @@ describe('injPaper — 1장 주차별 현황', () => {
   it('AC-1904.3 · AC-8403.5: 집계 중이면 병원 줄 1회 신환율 뒤에 (집계 중)이고 대비가 없다, 덜 불러온 달 줄', () => {
     const view = injPaper(page(PARTIAL, OCT), CTX)
     expect(view.review.lines.map(lineText)).toEqual([
-      '병원: 신환치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1%(집계 중) · 재진치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
-      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환치료율 ▼ 5.0%p · 재진치료율 ▼ 7.2%p · 진료비 35%',
+      '병원: 신환 도수 치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1%(집계 중) · 재진 도수 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환 도수 치료율 ▼ 5.0%p · 재진 도수 치료율 ▼ 7.2%p · 진료비 35%',
       '11월은 14일까지 불러온 숫자예요.',
     ])
     // 대비 조각은 신환치료율 · 재진치료율 · 하루 재진 · 일평균 넷뿐
@@ -401,10 +416,10 @@ describe('injPaper — 1장 주차별 현황', () => {
 
   it('AC-1904.3: 앞 달이 없거나 once가 없으면 1회 신환율 대비는 –', () => {
     expect(lineText(injPaper(page(NOV, oldMonth(OCT)), CTX).review.lines[0])).toBe(
-      '병원: 신환치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1% – · 재진치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '병원: 신환 도수 치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1% – · 재진 도수 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
     )
     expect(lineText(injPaper(page(oldMonth(NOV), OCT), CTX).review.lines[0])).toBe(
-      '병원: 신환치료율 78.5% (▲ 3.5%p) · 1회 신환율 – – · 재진치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '병원: 신환 도수 치료율 78.5% (▲ 3.5%p) · 1회 신환율 – – · 재진 도수 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
     )
   })
 
@@ -416,7 +431,7 @@ describe('injPaper — 1장 주차별 현황', () => {
     // 박바다가 진료비가 더 많으면 기준이 바뀐다 · 같으면 줄 차례가 앞인 분
     const richPark = { ...PARK, total: { ...PARK.total, amount: 50_000_000 } }
     expect(lineText(injPaper(page({ ...NOV, doctors: [KIM, richPark] }, OCT), CTX).review.lines[1])).toBe(
-      '박바다 원장(진료비 가장 많음) 기준 김하늘 원장: 신환치료율 ▲ 5.0%p · 재진치료율 ▲ 7.2%p · 진료비 85%',
+      '박바다 원장(진료비 가장 많음) 기준 김하늘 원장: 신환 도수 치료율 ▲ 5.0%p · 재진 도수 치료율 ▲ 7.2%p · 진료비 85%',
     )
     const tiePark = { ...PARK, total: { ...PARK.total, amount: KIM.total.amount } }
     expect(lineText(injPaper(page({ ...NOV, doctors: [KIM, tiePark] }, OCT), CTX).review.lines[1])).toMatch(/^김하늘 원장\(진료비 가장 많음\) 기준 박바다 원장: .* · 진료비 100%$/)
@@ -428,13 +443,13 @@ describe('injPaper — 1장 주차별 현황', () => {
     expect(JSON.stringify(view)).not.toContain('[원장님별]')
     expect(JSON.stringify(view)).not.toContain('신환 재방문')
     const one = injPaper(page(ONE, null), CTX)
-    expect(one.review.lines.map(lineText)).toEqual(['병원: 신환치료율 80.0% – · 1회 신환율 44.4% – · 재진치료율 73.8% – · 하루 재진 30.0건 – · 일평균 진료비 –'])
+    expect(one.review.lines.map(lineText)).toEqual(['병원: 신환 도수 치료율 80.0% – · 1회 신환율 44.4% – · 재진 도수 치료율 73.8% – · 하루 재진 30.0건 – · 일평균 진료비 –'])
   })
 
   it('AC-1901.2 · AC-8403.7: 그래프 넷 — 이름(신환치료율 · 재진치료율 추이) · 원장님별 선 · 가로축 N주 · 치료율 위 100 · 범례는 끝의 원장을 뺀 이름', () => {
     const view = injPaper(PAGE, CTX)
     expect(view.doctors).toEqual(['김하늘', '박바다'])
-    expect(view.charts.map((ch) => ch.name)).toEqual(['신환치료율 추이', '재진치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
+    expect(view.charts.map((ch) => ch.name)).toEqual(['신환 도수 치료율 추이', '재진 도수 치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
     const [fresh, again, daily, weekly] = view.charts
     expect(fresh.weeks).toEqual(['1주', '2주', '3주', '4주', '5주'])
     expect(fresh.top).toBe(100)
@@ -778,6 +793,140 @@ describe("AC-1901.4: 묶음 이름에 '주사'가 없으면 종이 글 어디에
   ])('AC-1901.4: %s', (_name, p) => {
     const view = injPaper(p, { ...CTX, note: '메모', savedAt: '2026-11-15 07:52' })
     expect(JSON.stringify(view)).not.toContain('주사')
+  })
+})
+
+// ── 글에 묶음 이름 · 읽는 법(spec treat-rate REQ-2561 · REQ-2562, design.md '공유 약속 / injWeekText.ts') ──
+describe('injPaper — 글에 묶음 이름 · 읽는 법 · 도움 함수(treat-rate)', () => {
+  const NERVE = { ...CTX, groupName: '신경차단' }
+
+  it('AC-2561.1: 요약 칸 첫째·둘째 이름은 병원 신환 {g} 치료율 · 병원 재진 {g} 치료율이고 나머지 다섯 칸 이름·값은 그대로다', () => {
+    const view = injPaper(PAGE, NERVE)
+    expect(view.kpis.map((k) => k.label)).toEqual(['병원 신환 신경차단 치료율', '병원 재진 신경차단 치료율', '병원 1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
+    expect(view.kpis.map((k) => k.value)).toEqual(['78.5%', '72.6%', '45.1%', '34.6건', '2,205,603원', '59,487원', '57,345,679원'])
+    expect(view.kpis.slice(2)).toEqual(injPaper(PAGE, CTX).kpis.slice(2))
+    // 대비도 그대로
+    expect(view.kpis.map((k) => k.delta)).toEqual(injPaper(PAGE, CTX).kpis.map((k) => k.delta))
+    // 집계 중이어도 이름만 바뀐다
+    expect(injPaper(page(PARTIAL, OCT), NERVE).kpis.map((k) => k.label)).toEqual([
+      '병원 신환 신경차단 치료율',
+      '병원 재진 신경차단 치료율',
+      '병원 1회 신환율 (집계 중)',
+      '하루 재진',
+      '일평균 진료비',
+      '1회 진료비',
+      '병원 총 진료비',
+    ])
+  })
+
+  it('AC-2561.2: 원장님 표 title = {이름} · {M}월 주차별 {g} 치료 현황, sub = · {M}월 주차별 {g} 치료 현황 — 칸 이름 열넷과 줄은 그대로다', () => {
+    const [kim, park] = injPaper(PAGE, NERVE).rooms
+    expect(kim.title).toBe('김하늘 원장 · 11월 주차별 신경차단 치료 현황')
+    expect(kim.sub).toBe('· 11월 주차별 신경차단 치료 현황')
+    expect(park.title).toBe('박바다 원장 · 11월 주차별 신경차단 치료 현황')
+    expect(park.sub).toBe('· 11월 주차별 신경차단 치료 현황')
+    expect(kim.columns).toEqual(COLUMNS)
+    const [kimDosu, parkDosu] = injPaper(PAGE, CTX).rooms
+    expect(kim.rows).toEqual(kimDosu.rows)
+    expect(park.rows).toEqual(parkDosu.rows)
+    expect(kim.stats).toEqual(kimDosu.stats)
+    expect(kim.color).toBe(0)
+    expect(park.color).toBe(1)
+    const sep = injPaper(page({ ...NOV, month: '2026-09', from: '2026-09-01', to: '2026-09-30', last: '2026-09-30' }, null), NERVE)
+    expect(sep.rooms[0].title).toBe('김하늘 원장 · 9월 주차별 신경차단 치료 현황')
+    expect(sep.rooms[0].sub).toBe('· 9월 주차별 신경차단 치료 현황')
+  })
+
+  it('AC-2561.3: 총평 — 병원 줄은 신환 {g} 치료율 · 재진 {g} 치료율, 견주기 줄은 : 신환 {g} 치료율 · 재진 {g} 치료율이고 다른 글·값은 그대로다', () => {
+    const view = injPaper(PAGE, { ...NERVE, note: '재진 상담' })
+    expect(view.review.title).toBe('이달의 총평 · 11월')
+    expect(view.review.lines.map(lineText)).toEqual([
+      '병원: 신환 신경차단 치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1% (▲ 5.1%p) · 재진 신경차단 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환 신경차단 치료율 ▼ 5.0%p · 재진 신경차단 치료율 ▼ 7.2%p · 진료비 35%',
+    ])
+    expect(view.review.mine).toBe('직접 쓴 말: 재진 상담')
+    // 글 조각 차례 · 대비 조각은 그대로
+    expect(view.review.lines[0][0]).toBe('병원: 신환 신경차단 치료율 78.5% ')
+    expect(view.review.lines[0][4]).toBe(' · 재진 신경차단 치료율 72.6% ')
+    expect(view.review.lines[1][0]).toBe('김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환 신경차단 치료율 ')
+    expect(view.review.lines[1][2]).toBe(' · 재진 신경차단 치료율 ')
+    const dosu = injPaper(PAGE, CTX).review
+    expect(view.review.lines.map((line) => line.filter((part) => typeof part !== 'string'))).toEqual(dosu.lines.map((line) => line.filter((part) => typeof part !== 'string')))
+    // 집계 중 · 한 분
+    expect(injPaper(page(PARTIAL, OCT), NERVE).review.lines.map(lineText)).toEqual([
+      '병원: 신환 신경차단 치료율 78.5% (▲ 3.5%p) · 1회 신환율 45.1%(집계 중) · 재진 신경차단 치료율 72.6% (▲ 2.6%p) · 하루 재진 34.6건 ▲ 4.6건 · 일평균 진료비 ▲ 32.3%',
+      '김하늘 원장(진료비 가장 많음) 기준 박바다 원장: 신환 신경차단 치료율 ▼ 5.0%p · 재진 신경차단 치료율 ▼ 7.2%p · 진료비 35%',
+      '11월은 14일까지 불러온 숫자예요.',
+    ])
+    expect(injPaper(page(ONE, null), NERVE).review.lines.map(lineText)).toEqual([
+      '병원: 신환 신경차단 치료율 80.0% – · 1회 신환율 44.4% – · 재진 신경차단 치료율 73.8% – · 하루 재진 30.0건 – · 일평균 진료비 –',
+    ])
+  })
+
+  it('AC-2561.4: 그래프 넷 — 앞 둘은 신환 {g} 치료율 추이 · 재진 {g} 치료율 추이, 뒤 둘은 그대로, 선·눈금도 그대로다', () => {
+    const view = injPaper(PAGE, NERVE)
+    expect(view.charts.map((ch) => ch.name)).toEqual(['신환 신경차단 치료율 추이', '재진 신경차단 치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
+    const dosu = injPaper(PAGE, CTX).charts
+    const unnamed = (ch: (typeof dosu)[number]) => ({ ...ch, name: '' })
+    expect(view.charts.map(unnamed)).toEqual(dosu.map(unnamed))
+  })
+
+  it('AC-2561.5: 머리 띠 제목·꼬리표·오른쪽 · 1장 계산 줄 · 2장(원장님 비교) 글은 지금 그대로다', () => {
+    const view = injPaper(PAGE, NERVE)
+    expect(view.band).toEqual({
+      title: '2026년 11월 주차별 치료 현황',
+      chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명 통합', '치료 묶음: 신경차단'],
+      right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'],
+    })
+    expect(view.foot).toBe(FOOT1)
+    expect(view.compare.band).toEqual({
+      title: '2026년 11월 원장님 비교',
+      chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명', '치료 묶음: 신경차단'],
+      right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'],
+    })
+    expect(view.compare.foot).toBe(FOOT2)
+    expect(view.compare.side?.title).toBe('원장님 나란히')
+    expect(view.compare.side?.columns).toEqual(['원장님', '신환(몫)', '재진(몫)', '하루 재진', '1회 진료비', '진료비(몫)', '일평균 진료비 전월 대비'])
+    expect(view.compare.fate.title).toBe('신환이 다시 왔나')
+    expect(view.compare.once.sub).toBe("· 11월 '신경차단' 받은 신환 중, 그 달 말일까지 다시 안 받음")
+    expect(view.compare.fee.title).toBe('치료한 날 vs 안 한 날')
+    // 2장에는 묶음 이름 든 치료율 글이 없다
+    expect(JSON.stringify(view.compare)).not.toContain('신경차단 치료율')
+  })
+
+  it('AC-2561.5: 내보낸 도움 함수 injMonthRange · injBandRight · injPct · injColorOf는 1장과 같은 값을 낸다', () => {
+    // 달 범위 글 = 1장 머리 띠 둘째 꼬리표
+    expect(injMonthRange(NOV)).toBe('2026.11.01 ~ 2026.11.30')
+    expect(injMonthRange(PARTIAL)).toBe('2026.11.01 ~ 2026.11.30 (14일까지)')
+    expect(injMonthRange(PARTIAL)).toBe(injPaper(page(PARTIAL, OCT), CTX).band.chips[1])
+    // 머리 띠 오른쪽 두 줄 = 1장과 같음(불러옴 · 저장)
+    expect(injBandRight(CTX)).toEqual(['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'])
+    expect(injBandRight({ ...CTX, savedAt: '2026-11-15 07:52' })).toEqual(['통계 보고서 · 비트 숫자로 저절로 계산', '2026-11-15 07:52 저장'])
+    expect(injBandRight({ ...CTX, savedAt: '2026-11-15 07:52' })).toEqual(injPaper(PAGE, { ...CTX, savedAt: '2026-11-15 07:52' }).band.right)
+    // 비율 글 = 소수 한 자리 %, null이면 –
+    expect(injPct((57 * 100) / 84)).toBe('67.9%')
+    expect(injPct(100)).toBe('100.0%')
+    expect(injPct(0)).toBe('0.0%')
+    expect(injPct(null)).toBe('–')
+    // 원장님 색 = 그 달 원장님 줄에서 처음 나온 차례, 없으면 원장님 수
+    expect(injColorOf(NOV, '김하늘 원장')).toBe(0)
+    expect(injColorOf(NOV, '박바다 원장')).toBe(1)
+    expect(injColorOf(NOV, '이산 원장')).toBe(2)
+    const twin = { ...PARK, total: c(1, 0, 0, 1, 0, 0, 0) }
+    expect(injColorOf({ ...NOV, doctors: [KIM, PARK, twin] }, '박바다 원장')).toBe(1)
+    expect(injPaper(PAGE, CTX).rooms.map((r) => r.color)).toEqual([injColorOf(NOV, '김하늘 원장'), injColorOf(NOV, '박바다 원장')])
+  })
+
+  it("AC-2562.1: guide = 읽는 법 · 신환치료율 = 그 주 신환 중 첫날 '{g}' 묶음을 받은 비율 · 재진치료율 = … · 1회 신환율 = …", () => {
+    expect(injPaper(PAGE, NERVE).guide).toBe(
+      "읽는 법 · 신환치료율 = 그 주 신환 중 첫날 '신경차단' 묶음을 받은 비율 · 재진치료율 = 재진 중 그날 '신경차단' 묶음을 받은 비율 · 1회 신환율 = '신경차단' 묶음을 받은 신환 중 그 달 다시 안 받은 비율",
+    )
+    expect(injPaper(page(PARTIAL, OCT), CTX).guide).toBe(
+      "읽는 법 · 신환치료율 = 그 주 신환 중 첫날 '도수' 묶음을 받은 비율 · 재진치료율 = 재진 중 그날 '도수' 묶음을 받은 비율 · 1회 신환율 = '도수' 묶음을 받은 신환 중 그 달 다시 안 받은 비율",
+    )
+    // 원장님이 없어도 글은 있다(그릴지는 화면이 정함, AC-2562.2)
+    const empty = injPaper(page({ ...NOV, doctors: [], total: c(0, 0, 0, 0, 0, 0, 0) }, null, { fates: [], fees: [] }), NERVE)
+    expect(empty.guide).toBe(injPaper(PAGE, NERVE).guide)
   })
 })
 
