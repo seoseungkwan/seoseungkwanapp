@@ -1,4 +1,6 @@
-# 작업 분할: 신환 따라가기 (그 달 신환 → 그 달 말일까지)
+# 작업 분할: 신환 따라가기 (그 달 신환 → 다음 달 말일까지)
+
+> 2026-12-04 기간을 다음 달 말일까지로 고침(사용자). TASK-1·2·4·6은 이미 커밋된 것 위에 고친 AC로 다시 RED → GREEN 한다. TASK-3·5·7·8은 그대로.
 
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다. 웹만(SQL·도우미·확장 없음).
@@ -41,7 +43,7 @@ Phase 3 — TASK-8 (TASK-6·7 합친 뒤)
 - Files: src/lib/autoUpload/plan.ts, src/lib/autoUpload/plan.test.ts
 - Tests: src/lib/autoUpload/plan.test.ts
 - TDD: required
-- 비고: 순수 함수 그대로(저장소 없음). `PlanInput.inj.all`만 더하고 지금 inj-week 기대값은 그대로 지나가야 한다.
+- 비고: 순수 함수 그대로(저장소 없음). `PlanInput.inj.all`과 "바로 다음 달 표시가 모자라면" 규칙(design.md 4절)을 더한다. 이 규칙으로 바뀌는 지금 inj-week 기대값만 고친다.
 
 ## TASK-5: 한 번 채우기 표시 — 브라우저 저장소 · runUpload 넘기기
 - REQ: REQ-2573

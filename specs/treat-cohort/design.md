@@ -1,9 +1,9 @@
-# 설계: 신환 따라가기 (그 달 신환 → 그 달 말일까지)
+# 설계: 신환 따라가기 (그 달 신환 → 다음 달 말일까지)
 
 ## 개요
 - 셈(Worker, 환자 자료 구역): `injWeekMore`가 이미 불러온 범위 전체로 만드는 환자·날(`seenDays`)과 환자마다 내원 날 목록을 그대로 써서 `cohort`(원장님마다 + 병원 전체)를 더 센다. `injWeekJob`은 `...injWeekMore(...)`를 장에 펼치므로 장(`InjWeekPage`)에 `cohort`가 저절로 실린다(`jobs.ts` 그대로).
 - 저장: 표 `stats_inj_weeks`의 몸(page)에 선택 열쇠 `cohort`를 더한다. 표 칸 검사는 몸 객체·`v` 1·달과 끝 날·64KB만 보므로 **SQL이 필요 없다**. 몸 모양 검사는 지금처럼 `validate.ts` 한 곳이다.
-- 다시 저장: 따라가는 기간이 그 달 말일까지라 숫자는 그 달 `loaded_to`와 같은 때 굳는다 — 새 달은 지금 할 달 규칙(표시 끝 날)과 채움 차례 트리거 그대로 된다. 이 기능 전에 이미 말일까지 저장된 최근 3달만 한 번 다시 저장한다(브라우저 저장소 표시 하나, 아래 5절).
+- 다시 저장: 따라가는 기간이 다음 달 말일까지라 그 달 숫자는 다음 달이 끝날 때 굳는다. 할 달 규칙에 "바로 다음 달 표시가 모자라면 이 달도 다시"를 더한다(표시 끝 날만 보므로 원장·데스크 길 그대로, SQL 없음, 4절). 다음 달이 다 찬 첫 열기(1일)에 지난달이 마지막으로 다시 저장돼 굳는다. 채움 차례 트리거는 같은 튜플이면 새 줄로 바꾸므로 다시 저장이 들어간다. 이 기능 전에 이미 저장된 최근 3달은 한 번 다시 저장한다(브라우저 저장소 표시 하나, 5절).
 - 종이: 새 순수 모듈 `injCohort.ts`가 보기를 만들고, treat-rate의 `InjRatePaper`가 신환 따라가기 절을 받아 원장님 다섯 이하면 같은 장 아래에, 여섯 이상이면 따로 한 장으로 그린다(시안 mock3 `RatesFollowPaper`·`FollowSection`과 같은 모양). 두 장 모두 아래 띠는 쪽 번호만.
 - 바탕: 이 갈래는 feat-treat-rate(e84caa30, 명세만)에서 나왔다. treat-rate의 화면 코드(TASK-1 `injWeekText.ts` 도움 함수 넷, TASK-3 `injSheetCount`·`InjRatePaper`, TASK-4 카드)가 이 갈래에 합쳐진 뒤에 Phase 2·3을 한다. Phase 1(셈·검사·저장소·저절로 올리기)은 treat-rate와 파일이 겹치지 않아 먼저 한다.
 
@@ -30,7 +30,7 @@
 /** 신환 따라가기 칸(treat-cohort AC-2571.2). 모두 0 이상 정수. span = 내원 날이 둘 이상인 신환마다 (마지막 내원 날 − 첫날) 날수의 합 */
 export type InjCohortCell = { fresh: number; back: number; visits: number; grpVisits: number; grpFresh: number; grpFirst: number; span: number }
 /**
- * 신환 따라가기(treat-cohort REQ-2571). to = 그 달 안 불러온 끝 날(= month.to), last = 그 달 말일(= month.last), to < last면 집계 중.
+ * 신환 따라가기(treat-cohort REQ-2571). to = 불러온 범위 끝 날과 last 가운데 이른 날(그 달을 덜 불러왔으면 month.to), last = 다음 달 말일, to < last면 집계 중.
  * doctors = 신환이 한 명 이상인 원장님(이름)만, 장의 원장님 차례. total = 그 달 모든 신환(= doctors 칸의 합)
  */
 export type InjCohort = { to: string; last: string; doctors: { name: string; cell: InjCohortCell }[]; total: InjCohortCell }
@@ -98,14 +98,14 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
 ## 1. Worker 셈 (TASK-1, `lib/analytics/injWeekMore.ts`)
 - 이미 있는 `seen`(불러온 범위 전체 seenDays)·`patientDays`(환자 → 내원 날 오름차순)·`month`(그 달 안 불러온 날의 환자·날)·`freshKeys`를 그대로 쓴다.
 - 첫날: `month`의 (p, d) 가운데 `freshKeys`에 든 것으로 환자마다 가장 이른 d 하나(`Map<p, d>`). 원장님 이름 = `nameOf(seen.get(dayKey(p, d)).doc)`.
-- 환자마다 첫날 d0: 그 환자 내원 날 가운데 `d0 ≤ d ≤ to`인 것(`to` = `loadedInMonth(range, month).to`), k = 그 수, 그 묶음 날 = `seen.get(dayKey(p, d)).groups[0] === true`. 칸 더하기는 AC-2571.2. `span`의 날수는 `lib/analytics/dates.ts`의 `diffDays`로 센다(새 날짜 계산을 이 파일에 만들지 않는다).
+- 환자마다 첫날 d0: 그 환자 내원 날 가운데 `d0 ≤ d ≤ to`인 것(`to` = min(`range.to`, `last`), `last` = 다음 달 말일 — 다음 달은 `lib/analytics/dates.ts`의 달 계산으로 구하고 새 날짜 계산을 이 파일에 만들지 않는다. 그 달을 덜 불러왔으면 `range.to`가 그 달 안이라 `month.to`와 같다), k = 그 수, 그 묶음 날 = `seen.get(dayKey(p, d)).groups[0] === true`. 칸 더하기는 AC-2571.2. `span`의 날수는 `lib/analytics/dates.ts`의 `diffDays`로 센다(새 날짜 계산을 이 파일에 만들지 않는다).
 - 원장님 줄: 이름 → 칸 `Map`, 줄 차례는 `fates`·`fees`와 같은 `inOrder`(order 차례 · 센 것이 있는 이름만). `total`은 모든 신환을 더한 칸(= 줄 합).
-- `cohort = { to, last: monthRange(month).to, doctors, total }`. 신환이 없으면 `doctors: []`, `total`은 모두 0.
-- 시험: 손으로 센 작은 자료(두 원장님, 두 날 신환 표시 환자, 하루 두 접수, 그 묶음을 첫날/나중/안 받은 신환, 다시 안 온 신환, 덜 불러온 달)로 칸 값을 정확히 본다. `injWeekMore.test.ts`의 AC-8401.10 열쇠 목록·날짜 없음 시험(답에는 원장님 이름·숫자만)은 `cohort` 열쇠들을 더하고, 날짜 모양은 `cohort.to`·`cohort.last`(그 달 날짜) 말고는 없음을 보게 고친다. `jobs.test.ts`는 장 기대값(`directPage`는 `injWeekMore`를 펼치므로 그대로 맞음)에 AC-2571.6 시험을 더한다.
+- `cohort = { to, last, doctors, total }`. 신환이 없으면 `doctors: []`, `total`은 모두 0.
+- 시험: 손으로 센 작은 자료(두 원장님, 두 날 신환 표시 환자, 하루 두 접수, 그 묶음을 첫날/나중/안 받은 신환, 다시 안 온 신환, 덜 불러온 달, 다음 달 내원·다음 달 묶음 받음, 다음 달 일부만 불러옴, 다음 달 말일 뒤 내원은 안 셈, 12월 → 1월)로 칸 값을 정확히 본다. `injWeekMore.test.ts`의 AC-8401.10 열쇠 목록·날짜 없음 시험(답에는 원장님 이름·숫자만)은 `cohort` 열쇠들을 더하고, 날짜 모양은 `cohort.to`·`cohort.last`(날짜 둘) 말고는 없음을 보게 고친다. `jobs.test.ts`는 장 기대값(`directPage`는 `injWeekMore`를 펼치므로 그대로 맞음)에 AC-2571.6 시험을 더한다.
 
 ## 2. 저장본 몸 검사 (TASK-2, `lib/payload/validate.ts`)
 - `validateInjWeekSave`: `exactly(value, INJ_SAVE_KEYS, ['cohort'])`. `o.cohort`가 있으면 `injCohortOf(o.cohort, month)`가 null이면 몸 전체 null, 아니면 결과에 `cohort`를 넣는다(없으면 결과에 열쇠 없음).
-- 새 함수(파일 안): `injCohortCellOf(value)`(열쇠 일곱 정확 · `isCount` · AC-2571.5 관계, `span ≤ 30 × back`), `injCohortOf(value, month)`(열쇠 넷 정확 · `to === month.to` · `last === month.last` · `listOf(doctors, MAX_DOCTORS, …)` · 줄 열쇠 `name`·`cell` · `namedIn(doctors, month)` · 줄 `fresh` ≤ 같은 이름 원장님 합 칸 `fresh` · `total` 칸마다 = 줄 합 · `total.fresh ≤ month.total.fresh`).
+- 새 함수(파일 안): `injCohortCellOf(value)`(열쇠 일곱 정확 · `isCount` · AC-2571.5 관계, `span ≤ 61 × back`), `injCohortOf(value, month)`(열쇠 넷 정확 · `last` = 다음 달 말일 · `month.to ≤ to ≤ last` · `month.to < month.last`면 `to === month.to` · `listOf(doctors, MAX_DOCTORS, …)` · 줄 열쇠 `name`·`cell` · `namedIn(doctors, month)` · 줄 `fresh` ≤ 같은 이름 원장님 합 칸 `fresh` · `total` 칸마다 = 줄 합 · `total.fresh ≤ month.total.fresh`).
 - 다른 검사·함수는 건드리지 않는다. 새 시험은 새 파일 `validate.injCohort.test.ts`.
 
 ## 3. 저장소 (TASK-3, `lib/storage/injWeeks.ts`)
@@ -113,8 +113,8 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
 - 시험: cohort 있는 줄을 보내면 upsert 몸에 그대로 있고, 읽으면 장에 있고, 없는 줄은 장에 열쇠가 없다. 틀린 cohort 줄은 보내지 않고 읽어도 뺀다.
 
 ## 4. 저절로 올리기 할 일 (TASK-4, `lib/autoUpload/plan.ts`)
-- `injTask(inj, yesterday)`: 열쇠마다 `due = inj.all === true ? months : months.filter(지금 규칙)`. 놓는 자리·`read`·heavy 조건(그날 처음 열기 · 같은 날 이어 하기)은 그대로다.
-- 시험: `all` 참이면 표시가 다 찼어도 열쇠마다 세 달, 열쇠 둘이면 jobs 둘. `all` 거짓·없음이면 지금 기대값 그대로. 그날 두 번째 열기(이어 하기 아님)면 `all` 참이어도 inj-week 없음.
+- `injTask(inj, yesterday)`: 열쇠마다 `short(m)` = 지금 규칙(그 열쇠·달의 표시 없음 또는 끝 날 < min(그 달 말일, 어제)), `due = inj.all === true ? months : months.filter((m, i) => short(m) || (i + 1 < months.length && short(months[i + 1])))`. `short`는 표시만 본다(이어 번지지 않음). 놓는 자리·`read`·heavy 조건(그날 처음 열기 · 같은 날 이어 하기)은 그대로다.
+- 시험: `all` 참이면 표시가 다 찼어도 열쇠마다 세 달, 열쇠 둘이면 jobs 둘. 지난달 표시가 다 찼어도 이번 달 표시가 모자라면 지난달도 할 달, 이번 달이 다 찼으면(같은 날 이어 하기) 지난달은 없음, 지난달이 모자라면 지지난달도 할 달(1일 열기), 열쇠마다 따로. 깨지는 지금 기대값은 이 규칙에 맞게 고친다. 그날 두 번째 열기(이어 하기 아님)면 `all` 참이어도 inj-week 없음.
 
 ## 5. 한 번 채우기 표시 (TASK-5, `runUpload.ts` · `AutoUpload.tsx` · 새 `cohortFill.ts`)
 - `cohortFill.ts`: 모듈 메모리 `const doneInPage = new Set<string>()`. `cohortFillOf(userId, storage = globalThis.localStorage)`:
@@ -130,7 +130,7 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
 - 시험: `cohortFill.test.ts`(새 — 칸 없음/있음, 읽기·쓰기 던짐, 메모리, 사용자 null), `runUpload.test.ts`(due 참 → 할 일 jobs가 세 달 다 · 다 마치면 done 한 번 · 5분 한도로 끊기면·저장 실패면 안 부름 · due 거짓이면 지금 그대로), `AutoUpload.test.tsx`(세션 사용자 id로 칸을 읽고 `injFill`을 넘김 — 깨지는 기대값만 고침).
 
 ## 6. 보기 (TASK-6, 새 `components/stats/report/injCohort.ts`)
-- `M = monthNo`, `{last}` = `page.month.last`의 날, `{g}` = `ctx.groupName`. 머리 띠 = `{ title: \`${YYYY}년 ${M}월 신환 따라가기\`, chips: [ctx.hospitalName, injMonthRange(page.month), \`원장님 ${page.month.doctors.length}명\`, \`치료 묶음: ${g}\`], right: injBandRight(ctx) }`.
+- `M = monthNo`, `{N}` = 다음 달 숫자, `{last}` = 다음 달 말일의 날(`cohort`가 있으면 `cohort.last`, 없으면 다음 달을 `dates.ts`로 구함), `{g}` = `ctx.groupName`. 머리 띠 = `{ title: \`${YYYY}년 ${M}월 신환 따라가기\`, chips: [ctx.hospitalName, `${M월 1일 점 글} ~ ${다음 달 말일 점 글}` + (집계 중이면 ` (${m}월 ${d}일까지)`), \`원장님 ${page.month.doctors.length}명\`, \`치료 묶음: ${g}\`], right: injBandRight(ctx) }`.
 - 줄: `page.month.doctors` 차례(같은 이름은 처음 한 번) → 칸 = `cohort.doctors.find(이름)?.cell ?? ZERO`(모두 0), 색 = `injColorOf(page.month, 이름)`. 마지막 `{ name: '병원 전체', color: 원장님 줄 수, total: true, cells: 칸(cohort.total) }`(그리는 쪽은 병원 전체 막대를 진한 회색으로).
 - 칸 글(AC-2574.4): 수 `formatCount`, 평균 `(a / b).toFixed(1)`, 비율 `injPct(a × 100 / b)`. 전환율 칸 `{ text, sub: fresh > 0 ? \`첫날 ${grpFirst} · 나중 ${grpFresh − grpFirst}\` : undefined, bar: fresh > 0 ? grpFresh / fresh : undefined }`.
 - `cohort`가 없으면 `missing`(AC-2574.6), `rows: []`, `partial: null`. note는 늘 같은 글.
@@ -153,7 +153,7 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
 - 시험: `InjWeekSection.test.tsx` 종이 차례·종이 아래 글(비트 불러옴 · 저장본 cohort 있음 · 저장본 cohort 없음 관리자/그 병원 상자 · 원장님 여섯이면 장 하나 더). `StatsScreen.test.tsx`는 장 수 기대(시험 자료 원장님 다섯 이하면 그대로)가 깨질 때만 고친다.
 
 ## 결정과 트레이드오프
-- 기간 = 그 달 말일까지(사용자 2026-12-04). 그래서 숫자는 그 달 `loaded_to`와 같이 굳고, 저장 표시·할 달 규칙·채움 차례 트리거·데스크 함수를 바꿀 것이 없다 — SQL 없음. `cohort.to`·`cohort.last`는 늘 `month.to`·`month.last`와 같아 겹치지만 공유 약속대로 두고 검사가 같음을 본다.
+- 기간 = 다음 달 말일까지(사용자 2026-12-04 "11월 말까지로", 처음 "그 달 말일"에서 바꿈). 지난달 숫자가 다음 달 동안 자라므로 할 달 규칙에 "바로 다음 달 표시가 모자라면"을 더한다. 표시 끝 날(`loaded_to`)만 보므로 저장 표시·데스크 함수·트리거를 바꿀 것이 없다 — SQL 없음. 날마다 지난달을 묶음 수만큼 한 번 더 센다(달 하나 묶음 하나 수백 ms).
 - 한 사람 한 번(가장 이른 신환 표시 날): 1장 `fresh`(환자·날)와 수가 다를 수 있다 — 표 아래 글에 '한 사람은 한 번'을 적는다. 원장님 = 첫날 원장님, 뒤 내원은 다른 원장님이 봐도 첫날 원장님 줄에 센다.
 - 평균 F/U 주기는 모든 '다시 온 사이'를 한데 모은 평균(Σspan ÷ Σ(내원 − 1))이다. 사람마다 평균을 낸 뒤 다시 평균하지 않는다 — 저장 칸을 정수로 두고 원장님 합 = 병원 합이 되게.
 - 줄은 그 달 원장님 줄 전부(신환 0인 원장님도 `0명` 줄). 꼬리표 `원장님 {n}명`도 그 달 원장님 줄 수라 1장과 같다. Worker의 `cohort.doctors`는 신환 있는 이름만(저장 몸이 작게).
@@ -162,6 +162,8 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
 - 한 번 채우기는 inj-week 할 일이 모든 묶음을 끝까지 마쳐야 표시한다. 5분 한도로 끊기면 다음 열기에 처음부터 다시 한다(묶음별 진행은 적지 않음 — 단순하게).
 
 ## 위험 / 미해결 질문
+- 비트 PC가 다음 달 내내 꺼져 있다가 그 달이 세 달 밖으로 밀리면 그 달은 집계 중으로 남는다(통계 탭 비트 불러오기가 다시 저장하면 굳음).
+- 이번 달 보고서의 신환 따라가기는 다음 달 말일까지 늘 집계 중이다(예: 11월 장은 12월 31일까지).
 - 3달보다 옛 달의 옛 저장본은 저절로 올리기가 다시 채우지 않는다(통계 탭 비트 불러오기가 저장 묶음 13달을 저장할 때만 채워짐). 그 달 상자 글 '비트 PC에서 웹앱을 열면 … 저장돼요'는 옛 달에는 맞지 않는다 — 시안 때 글을 다시 볼 것.
 - 배포 직후 옛 사이트를 열어 둔 탭: 옛 검사(`exactly`)는 `cohort` 열쇠를 모르는 열쇠로 보고 그 줄을 버린다(새로 고침 전까지 그 달이 안 보임). 옛 탭의 저절로 올리기가 같은 끝 날·같은 채움으로 `cohort` 없는 줄을 저장하면 트리거가 새 줄로 바꿔 그 달 숫자가 다시 빠진다(이번 달은 다음 날 다시 채워짐, 지난 달은 한 번 채우기가 이미 끝났으면 상자로 남음). 드물어 받아들인다.
 - 한 번 채우기 첫 열기: 처방 든 묶음 수 × 3달을 다시 센다(treat-week 배포 첫 열기와 같은 양). 5분을 넘기면 다음 날 다시 처음부터라, 묶음이 아주 많은 의원은 늦게 끝날 수 있다.
