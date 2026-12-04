@@ -155,7 +155,11 @@ export function AutoUpload(): null {
       const today = todayInKorea()
       // 같은 날 이어 하기로 건 run도 날짜가 바뀐 뒤 시작하면 거짓
       const sameDayAgain = again && today === ranDay
-      if (today !== ranDay) retries = 0
+      // 새 날짜면 다시 3번 · 이어 하기 표시도 지운다(그 run이 비켜 다시 시작해도 거짓, 최종 검토 FIX)
+      if (today !== ranDay) {
+        retries = 0
+        again = false
+      }
       ranDay = today
       cut = false
       running = true

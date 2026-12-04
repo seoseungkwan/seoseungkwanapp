@@ -893,13 +893,17 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     // 23:40 ~ 23:55 날짜 확인은 더 하지 않는다
     await wait(4 * DAY_CHECK_MS)
     expect(connectScreenBridge).toHaveBeenCalledTimes(4)
-    // 00:00 날짜 확인 → 00:00:15 새 날짜로
-    requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
+    // 00:00 날짜 확인 → 00:00:15 새 날짜로 — 이 run도 끊긴다
     await wait(DAY_CHECK_MS)
-    // 끊긴 넷 + 새 날짜 하나
-    await untilDone(5)
     expect(connectScreenBridge).toHaveBeenCalledTimes(5)
     expect(todays().has('2026-12-04')).toBe(true)
+    await cutNow()
+    // 날짜가 바뀌면 다시 3번 — 00:05:15 이어 하기는 끝까지 돈다
+    requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
+    await wait(DAY_CHECK_MS)
+    // 끊긴 다섯 + 이어 한 하나
+    await untilDone(6)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(6)
   })
 
   // 처방이 든 묶음 하나(지어낸 코드) — 치료 현황 일 후보. through_day를 '2026-12-03'으로 두면 12월 3일·4일 둘 다 그날 두 번째 열기 모양이다
@@ -933,7 +937,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(connectScreenBridge).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-2501.8 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이다(치료 현황을 묻지 않음)', async () => {
+  it('AC-2501.8 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이고, 그 새 날짜 run이 화면에 비켜 다시 시작해도 거짓이다(치료 현황을 묻지 않음)', async () => {
     vi.setSystemTime(new Date('2026-12-03T14:40:00Z')) // 한국 23:40 — 첫 run 안에서 시계가 7분 30초 앞선다
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -946,13 +950,24 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     await wait(DAY_CHECK_MS - START_DELAY_MS)
     await wait(START_DELAY_MS)
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
-    // 연 뒤 13분 — 한국 00:00:30(자정 뒤, 다음 날짜 확인 전)에 화면이 떠난다
+    // 연 뒤 13분 — 한국 00:00:30(자정 뒤, 다음 날짜 확인 전)에 화면이 떠난다. 새 날짜 run은 첫 통계 읽기에서 붙잡힌다
     await wait(7 * 60_000 + 45_000)
+    requestLoad.mockImplementationOnce(() => new Promise(() => {}))
     leave()
     await wait(START_DELAY_MS)
-    await untilDone(2)
     expect(connectScreenBridge).toHaveBeenCalledTimes(2)
     expect(todays().has('2026-12-04')).toBe(true)
+    // 비트 화면이 붙으려 해(저절로 올리기가 쥐고 있어 거짓) 그 run이 비킨다
+    const busy = () => {}
+    expect(enterScreen(busy)).toBe(false)
+    screens.push(busy)
+    await until(() => reportsDone() >= 2)
+    // 화면이 떠나면 15초 뒤 다시 시작 — 다음 날짜 확인(연 뒤 15분) 전
+    screens.splice(screens.indexOf(busy), 1)
+    leaveScreen(busy)
+    await wait(START_DELAY_MS)
+    await untilDone(3)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(3)
     expect(requestInjWeek).not.toHaveBeenCalled()
   })
 })
