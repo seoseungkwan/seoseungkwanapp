@@ -35,6 +35,11 @@ function rateCell(part: number, whole: number): InjRateCell {
   if (whole <= 0) return { ...DASH }
   return { text: injPct((part * 100) / whole), sub: `${num(part)}/${num(whole)}` }
 }
+/** 같은 이름 원장님 줄들의 칸을 더한다(율에 쓰는 네 칸만). 줄이 없으면 null */
+function sumOf(cells: readonly InjCell[]): InjCell | null {
+  if (cells.length === 0) return null
+  return cells.reduce((s, c) => ({ ...s, fresh: s.fresh + c.fresh, freshInj: s.freshInj + c.freshInj, again: s.again + c.again, againInj: s.againInj + c.againInj }))
+}
 /** 묶음마다 [신환, 재진] 두 칸 */
 const cellsOf = (pick: (m: InjWeekMonth) => InjCell | null, groups: readonly InjRateGroup[]): InjRateCell[] =>
   groups.flatMap((g) => {
@@ -45,23 +50,24 @@ const cellsOf = (pick: (m: InjWeekMonth) => InjCell | null, groups: readonly Inj
 /** base = 고른 묶음의 그 달 장, groups = [고른 묶음(month = base.month), …함께 볼 묶음] */
 export function injRates(base: InjWeekPage, groups: readonly InjRateGroup[], ctx: InjPaperContext): InjRateView {
   const m = base.month
-  // 줄 이름(AC-2563.2): 고른 묶음 달 원장님 차례 → 다른 묶음 달에만 있는 이름(묶음 차례 · 그 안 차례, 한 번만)
-  const names = m.doctors.map((d) => d.name)
-  const seen = new Set(names)
-  for (const g of groups) {
-    for (const d of g.month?.doctors ?? []) {
-      if (seen.has(d.name)) continue
-      seen.add(d.name)
-      names.push(d.name)
-    }
+  // 줄 이름(AC-2563.2): 고른 묶음 달 원장님 차례 → 다른 묶음 달에만 있는 이름(묶음 차례 · 그 안 차례).
+  // 이름마다 한 줄 — 진료의 코드 둘이 이름 하나를 쓰면 그 달 doctors에 같은 이름이 두 줄 있다(신환 따라가기 표와 같이 한 줄로 본다)
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const d of [...m.doctors, ...groups.flatMap((g) => g.month?.doctors ?? [])]) {
+    if (seen.has(d.name)) continue
+    seen.add(d.name)
+    names.push(d.name)
   }
+  const inBase = new Set(m.doctors.map((d) => d.name))
+  let added = 0
   const doctorRows = names.map(
-    (name, k): InjRateRow => ({
+    (name): InjRateRow => ({
       name,
-      // 고른 묶음 달 원장님은 1장과 같은 색, 더한 이름은 그 줄 차례(앞 줄 수부터 하나씩)
-      color: k < m.doctors.length ? injColorOf(m, name) : k,
+      // 고른 묶음 달 원장님은 1장과 같은 색, 더한 이름은 그다음 색 차례(그 달 원장님 줄 수부터 하나씩)
+      color: inBase.has(name) ? injColorOf(m, name) : m.doctors.length + added++,
       total: false,
-      cells: cellsOf((gm) => gm.doctors.find((d) => d.name === name)?.total ?? null, groups),
+      cells: cellsOf((gm) => sumOf(gm.doctors.filter((d) => d.name === name).map((d) => d.total)), groups),
     }),
   )
   const hospital: InjRateRow = { name: HOSPITAL, color: doctorRows.length, total: true, cells: cellsOf((gm) => gm.total, groups) }

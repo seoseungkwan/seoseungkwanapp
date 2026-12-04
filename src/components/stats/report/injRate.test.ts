@@ -197,3 +197,25 @@ describe('injRates 글 (AC-2563.4)', () => {
     expect(view).not.toHaveProperty('foot')
   })
 })
+
+describe('injRates 같은 이름 원장님 두 줄 (AC-2563.2 · AC-2563.3, 검토 고침)', () => {
+  // 진료의 코드 둘이 이름 하나를 쓰면 그 달 doctors에 같은 이름이 두 줄 있다(1장·신환 따라가기는 이름 하나로 본다)
+  const TWIN = month(
+    [doc(KIM, c(10, 40, 30, 600, 500, 1)), doc(PARK, c(20, 10, 5, 100, 50, 1)), doc(KIM, c(10, 44, 27, 634, 499, 1))],
+    c(22, 94, 62, 1334, 1049, 3),
+  )
+  const TWIN_MANUAL = month([doc(KIM, c(10, 40, 20, 600, 300, 1)), doc(LEE, c(20, 3, 1, 40, 30, 1)), doc(KIM, c(10, 44, 22, 634, 317, 1))], c(22, 87, 43, 1274, 647, 2))
+
+  it('AC-2563.2: 같은 이름은 한 줄(처음 나온 자리) · 색은 1장과 같은 색 · 더한 이름은 그다음 색 · 원장님 수는 줄 수', () => {
+    const view = injRates(page(TWIN), [{ name: 'block', month: TWIN }, { name: '도수', month: TWIN_MANUAL }], CTX)
+    expect(view.rows.map((row) => row.name)).toEqual([KIM, PARK, LEE, '병원 전체'])
+    expect(view.rows.map((row) => row.color)).toEqual([0, 1, 3, 3])
+    expect(view.band.chips[2]).toBe('원장님 3명')
+  })
+
+  it('AC-2563.3: 같은 이름 두 줄의 숫자를 더해 비율을 센다(묶음마다)', () => {
+    const view = injRates(page(TWIN), [{ name: 'block', month: TWIN }, { name: '도수', month: TWIN_MANUAL }], CTX)
+    const kim = view.rows[0]!
+    expect(kim.cells).toEqual([cell('67.9%', '57/84'), cell('81.0%', '999/1,234'), cell('50.0%', '42/84'), cell('50.0%', '617/1,234')])
+  })
+})
