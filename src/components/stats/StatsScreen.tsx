@@ -69,7 +69,7 @@ import { useViewSums } from './viewSums'
 // 목표 칸·월간 보고서는 data.revision과 비트 매출 읽기(sync)가 끝난 횟수가 늘 때마다 다시 읽는다: 매출은 통계 저장 뒤에 저장되므로 그 뒤 읽어야 새 총액이다(AC-6102.6·AC-6108.5)
 // 매출(stats-revenue REQ-4108, design.md '화면 잇기'): 저장된 매출은 열 때 읽어 기간 요약 둘째 줄·매출 칸에 그린다(useStatsRevenue). 비트 매출은 [이 기간 불러오기]가
 // 통계 조각을 모두 저장한 뒤에만 같은 일 안에서 통계가 쥔 같은 비트 연결(useStatsWorker.revenueDays)로 읽는다. 열기만 해서는 비트에서 읽지 않는다
-// 주사치료 현황 저장본(inj-save design.md §3): keepAt 조각을 저장하면 기다리지 않고 기본 주사 묶음의 가장 새 13달 장을 Worker에 물어 저장한다(서버에는 원장님 이름·숫자만).
+// 주사치료 현황 저장본(inj-save design.md §3): keepAt 조각을 저장하면 기다리지 않고 처방 든 묶음 모두(저장 묶음부터 하나씩, tab-save-all)의 가장 새 13달 장을 Worker에 물어 저장한다(서버에는 원장님 이름·숫자만).
 // 이 탭에서 비트를 불러오지 않았으면 [보고] 탭을 열 때 저장본을 읽어(보는 중이면 보는 의원 것) 주차별 주사치료 현황 카드를 저장본으로 그린다
 
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7). 시안에 없다
@@ -271,6 +271,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const working = useRef(false)
   // 주사치료 현황 모으기 차례(inj-save AC-8203.3): keepAt 조각을 Worker에 보내기 전에 올린다. 앞 모으기는 번호가 바뀌면 더 묻지 않고 저장하지 않는다
   const injTurn = useRef(0)
+  // 화면이 내려가면(다른 탭) 앞 모으기를 멈춘다 — 남은 묶음이 끈 Worker를 다시 만들지 않게(tab-save-all AC-2701.3)
+  useEffect(() => {
+    const turn = injTurn
+    return () => {
+      turn.current += 1
+    }
+  }, [])
   // 기간 카드 '오늘 진료 끝'(처음 꺼짐). 빈 자리 단추도 같은 값으로 불러온다(AC-9104.4·9105.3)
   const [closeToday, setCloseToday] = useState(false)
   // 이 창에서 마지막으로 비트를 불러온 시각(진료 줄을 Worker에 남긴 조각이 온 때, 상태 한 줄 '비트 자료' 칸 AC-9106.4 (가))

@@ -6028,6 +6028,21 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       expect(pageText()).not.toContain('E-STATS-SAVE-FAILED')
     })
 
+    it('AC-2701.3: 앞 묶음을 모으는 동안 화면이 내려가면(다른 탭으로 옮김) alive가 거짓이 되고 남은 묶음은 묻지도 저장하지도 않는다(끈 Worker를 다시 만들지 않음)', async () => {
+      const first = deferred<InjWeekPage[]>()
+      vi.mocked(collectInjPages).mockReturnValueOnce(first.promise)
+      await loaded()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      const alive = vi.mocked(collectInjPages).mock.calls[0]![3]!
+      expect(alive()).toBe(true)
+      cleanup()
+      expect(alive()).toBe(false)
+      await act(async () => first.resolve([OCT]))
+      await flush()
+      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
     it('AC-2701.3: 앞 묶음을 모으는 동안 새 불러오기면 앞 모으기는 늦게 받은 장을 저장하지 않고 남은 묶음도 묻지 않는다(새 모으기만 묶음 모두)', async () => {
       const first = deferred<InjWeekPage[]>()
       vi.mocked(collectInjPages).mockReturnValueOnce(first.promise).mockResolvedValue([])
