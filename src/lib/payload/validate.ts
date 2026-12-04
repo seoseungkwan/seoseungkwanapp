@@ -1,7 +1,7 @@
 import { addDays, addMonths, compareYmd, isMonth, isYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { FollowUp, Totals } from '@/types/analysis'
 import type { NewDoctorLine } from '@/types/db'
-import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
+import type { InjCell, InjCohort, InjCohortCell, InjFate, InjFee, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
 import type { OnceDoctor, PickOnce } from '@/types/monthOnce'
 import {
   AGAIN_WINDOWS,
@@ -536,6 +536,11 @@ const INJ_CELL_KEYS = ['days', 'fresh', 'freshInj', 'again', 'againInj', 'amount
 const INJ_FATE_KEYS = ['name', 'cohort', 'same', 'other', 'none', 'waiting']
 const INJ_FEE_KEYS = ['name', 'inj', 'plain']
 const INJ_FEE_PART_KEYS = ['n', 'amount']
+// 신환 따라가기(treat-cohort AC-2572.2): 몸의 선택 열쇠 cohort
+const INJ_COHORT_KEYS = ['to', 'last', 'doctors', 'total']
+const INJ_COHORT_DOCTOR_KEYS = ['name', 'cell']
+const INJ_COHORT_CELL_KEYS = ['fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span'] as const
+const INJ_COHORT_MAX_GAP = 30 // 첫날과 마지막 내원 날이 같은 달 안이라 그 사이는 30일을 넘지 않는다(span ≤ 30 × back)
 const INJ_MIN_WEEKS = 4 // 한 달을 일~토로 자르면 4~6주차
 const INJ_MAX_WEEKS = 6
 const MAX_MONTH_DAYS = 31
@@ -645,9 +650,43 @@ const namedIn = (rows: readonly Named[], month: InjWeekMonth) => {
   return hasUniqueNames(rows) && rows.every((row) => names.has(row.name))
 }
 
-/** 주사치료 현황 저장본 몸(AC-8202.1). 열쇠 정확 · v = 1 · 묶음 이름 · 그 달 장 · 앞 달 장(null 또는 앞 달 말일까지) · 신환 행방 · 진료비(null 또는 줄). 맞으면 새 객체 */
+// 신환 따라가기 칸(treat-cohort AC-2571.5): 열쇠 일곱 정확 · 0 이상 정수 ·
+// back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits, (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 30 × back
+function injCohortCellOf(value: unknown): InjCohortCell | null {
+  const o = exactly(value, INJ_COHORT_CELL_KEYS)
+  if (o === null) return null
+  const { fresh, back, visits, grpVisits, grpFresh, grpFirst, span } = o
+  if (!isCount(fresh) || !isCount(back) || !isCount(visits) || !isCount(grpVisits) || !isCount(grpFresh) || !isCount(grpFirst) || !isCount(span)) return null
+  if (back > fresh || grpFirst > grpFresh || grpFresh > fresh || grpFresh > grpVisits || grpVisits > visits || fresh > visits) return null
+  if ((back === 0) !== (visits === fresh) || span < visits - fresh || span > INJ_COHORT_MAX_GAP * back) return null
+  return { fresh, back, visits, grpVisits, grpFresh, grpFirst, span }
+}
+
+// 신환 따라가기(treat-cohort AC-2572.2): 열쇠 넷 정확 · to·last = 그 장 month.to·month.last · 원장님 0~100줄(열쇠 name·cell, 이름 겹침 없이 그 달 원장님) ·
+// 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(같은 이름 줄이 여럿이면 그 합) · 병원 전체 칸마다 = 줄 합 · 병원 전체 신환 ≤ 그 달 병원 합 신환. 맞으면 새 객체
+function injCohortOf(value: unknown, month: InjWeekMonth): InjCohort | null {
+  const o = exactly(value, INJ_COHORT_KEYS)
+  if (o === null || o.to !== month.to || o.last !== month.last) return null
+  const doctors = listOf(o.doctors, MAX_DOCTORS, (item) => {
+    const row = exactly(item, INJ_COHORT_DOCTOR_KEYS)
+    if (row === null || typeof row.name !== 'string') return null
+    const cell = injCohortCellOf(row.cell)
+    return cell === null ? null : { name: row.name, cell }
+  })
+  const total = injCohortCellOf(o.total)
+  if (doctors === null || total === null || !namedIn(doctors, month)) return null
+  const monthFresh = (name: string) => sum(month.doctors.filter((doctor) => doctor.name === name).map((doctor) => doctor.total.fresh))
+  if (!doctors.every(({ name, cell }) => cell.fresh <= monthFresh(name))) return null
+  if (!INJ_COHORT_CELL_KEYS.every((key) => total[key] === sum(doctors.map(({ cell }) => cell[key])))) return null
+  return total.fresh <= month.total.fresh ? { to: month.to, last: month.last, doctors, total } : null
+}
+
+/**
+ * 주사치료 현황 저장본 몸(AC-8202.1). 열쇠 정확 · v = 1 · 묶음 이름 · 그 달 장 · 앞 달 장(null 또는 앞 달 말일까지) · 신환 행방 · 진료비(null 또는 줄).
+ * cohort(신환 따라가기, treat-cohort AC-2572.1)는 선택 열쇠: 없으면(undefined 포함) 결과에도 없고, 있으면 맞을 때만 받는다. 맞으면 새 객체
+ */
 export function validateInjWeekSave(value: unknown): InjWeekSaveBody | null {
-  const o = exactly(value, INJ_SAVE_KEYS)
+  const o = exactly(value, INJ_SAVE_KEYS, ['cohort'])
   if (o === null || o.v !== 1 || !isInjGroupName(o.group)) return null
   const month = injMonthOf(o.month)
   if (month === null) return null
@@ -663,7 +702,9 @@ export function validateInjWeekSave(value: unknown): InjWeekSaveBody | null {
     fees = listOf(o.fees, MAX_DOCTORS, injFeeOf)
     if (fees === null || !namedIn(fees, month)) return null
   }
-  return { v: 1, group: o.group, month, previous, fates, fees }
+  if (o.cohort === undefined) return { v: 1, group: o.group, month, previous, fates, fees }
+  const cohort = injCohortOf(o.cohort, month)
+  return cohort === null ? null : { v: 1, group: o.group, month, previous, fates, fees, cohort }
 }
 
 // ── 통계 통째 저장본(stats-snapshot) ──

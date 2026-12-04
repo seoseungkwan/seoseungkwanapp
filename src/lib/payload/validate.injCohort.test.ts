@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest'
+import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import type { InjCell, InjCohort, InjCohortCell, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
+import { validateInjWeekSave } from './validate'
+
+// ── 주차별 치료 현황 저장본의 신환 따라가기(spec treat-cohort AC-2572.1·AC-2572.2) ──
+// 원장님 이름·숫자·묶음 이름은 모두 지어낸 값이다. 2026-11-01은 일요일 → 11월 주차 1~7 · 8~14 · 15~21 · 22~28 · 29~30
+type Loose = Record<string, unknown>
+
+const injCell = (n: number): InjCell => ({ days: n, fresh: 2 * n, freshInj: n, again: 3 * n, againInj: n, amount: 10_000 * n })
+
+// 그 달 안을 일~토로 자른 주차(lib/analytics/injWeek와 같은 자름), to까지 불러옴
+function injSpans(month: string, to: string): InjWeekSpan[] {
+  const { from, to: last } = monthRange(month)
+  const spans: InjWeekSpan[] = []
+  for (let start = from; compareYmd(start, last) <= 0; ) {
+    let end = start
+    while (weekdayOf(end) !== 6 && compareYmd(end, last) < 0) end = addDays(end, 1)
+    spans.push({ from: start, to: end, loaded: compareYmd(start, to) <= 0 })
+    start = addDays(end, 1)
+  }
+  return spans
+}
+
+// 원장님 줄 합 칸 신환 = 2 × 2 × 불러온 주차 수, 병원 합 칸 신환 = 8 × 불러온 주차 수(11월 20일까지면 12 · 24)
+function injMonth(month: string, to = monthRange(month).to, names = ['가원장', '나원장']): InjWeekMonth {
+  const weeks = injSpans(month, to)
+  const loaded = weeks.filter((week) => week.loaded).length
+  const doctors = names.map((name) => ({ name, weeks: weeks.map((week) => (week.loaded ? injCell(2) : null)), total: injCell(2 * loaded) }))
+  return { month, from: `${month}-01`, to, last: monthRange(month).to, weeks, doctors, total: injCell(4 * loaded) }
+}
+
+// 칸 차례: 신환 · 다시 온 신환 · 총 내원 · 묶음 내원 · 묶음 받은 신환 · 첫날 받은 신환 · span
+const KEYS = ['fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span'] as const
+const c = (fresh: number, back: number, visits: number, grpVisits: number, grpFresh: number, grpFirst: number, span: number): InjCohortCell => ({
+  fresh,
+  back,
+  visits,
+  grpVisits,
+  grpFresh,
+  grpFirst,
+  span,
+})
+const sumOf = (cells: readonly InjCohortCell[]): InjCohortCell =>
+  Object.fromEntries(KEYS.map((key) => [key, cells.reduce((total, cell) => total + cell[key], 0)])) as InjCohortCell
+
+const GA = c(5, 3, 11, 6, 4, 3, 40)
+const NA = c(2, 1, 4, 1, 1, 0, 10)
+const ZERO = c(0, 0, 0, 0, 0, 0, 0)
+
+// 그 장의 신환 따라가기: 줄 칸들 + 병원 전체 = 줄 합
+function cohortOf(m: InjWeekMonth, rows: { name: string; cell: InjCohortCell }[] = [
+  { name: '가원장', cell: GA },
+  { name: '나원장', cell: NA },
+]): InjCohort {
+  return { to: m.to, last: m.last, doctors: rows, total: sumOf(rows.map((row) => row.cell)) }
+}
+
+// 옛 저장본(cohort 없음): 11월은 20일까지(집계 중), 앞 달 10월은 다 불러옴. 시험마다 새로 만든다
+function oldBody(): InjWeekSaveBody {
+  return {
+    v: 1,
+    group: '도수치료',
+    month: injMonth('2026-11', '2026-11-20'),
+    previous: injMonth('2026-10'),
+    fates: [{ name: '가원장', cohort: 5, same: 3, other: 1, none: 1, waiting: 2 }],
+    fees: [{ name: '가원장', inj: { n: 4, amount: 120_000 }, plain: { n: 6, amount: 90_000 } }],
+  }
+}
+
+function body(): InjWeekSaveBody {
+  const b = oldBody()
+  return { ...b, cohort: cohortOf(b.month) }
+}
+
+// 가원장 칸만 바꾸고 병원 전체는 줄 합으로 다시 맞춘 몸(관계 하나만 어긋나게)
+function withGa(cell: Loose): Loose {
+  const b = body()
+  const rows = [{ name: '가원장', cell: cell as InjCohortCell }, { name: '나원장', cell: NA }]
+  return { ...b, cohort: { ...b.cohort!, doctors: rows, total: sumOf(rows.map((row) => row.cell)) } }
+}
+const atCohort = (change: Loose): Loose => {
+  const b = body()
+  return { ...b, cohort: { ...b.cohort!, ...change } }
+}
+const omit = (value: object, key: string): Loose => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key))
+
+describe('AC-2572.1 validateInjWeekSave: cohort는 선택 열쇠다', () => {
+  it('AC-2572.1: cohort가 없는 몸(이 기능 전 저장본)은 지금처럼 받고 결과에도 cohort 열쇠가 없다', () => {
+    const b = oldBody()
+    const out = validateInjWeekSave(b)
+    expect(out).toEqual(b)
+    expect(out).not.toHaveProperty('cohort')
+  })
+
+  it('AC-2572.1: cohort가 undefined면 없는 것과 같다(JSON에 남지 않는 값 — 결과에 열쇠 없음)', () => {
+    const out = validateInjWeekSave({ ...oldBody(), cohort: undefined })
+    expect(out).toEqual(oldBody())
+    expect(out).not.toHaveProperty('cohort')
+  })
+
+  it('AC-2572.1: 맞는 cohort가 있으면 받고 결과에 새 객체로 둔다(안쪽 줄·칸도 새것)', () => {
+    const b = body()
+    const out = validateInjWeekSave(b)
+    expect(out).toEqual(b)
+    expect(out!.cohort).toEqual(b.cohort)
+    expect(out!.cohort).not.toBe(b.cohort)
+    expect(out!.cohort!.doctors).not.toBe(b.cohort!.doctors)
+    expect(out!.cohort!.doctors[0]).not.toBe(b.cohort!.doctors[0])
+    expect(out!.cohort!.doctors[0]!.cell).not.toBe(b.cohort!.doctors[0]!.cell)
+    expect(out!.cohort!.total).not.toBe(b.cohort!.total)
+    expect(Object.keys(out!).sort()).toEqual(['cohort', 'fates', 'fees', 'group', 'month', 'previous', 'v'])
+  })
+
+  it('AC-2572.1: 다른 열쇠 규칙은 그대로다 — cohort가 있어도 모르는 열쇠·열쇠 모자람·v 2·틀린 장은 null', () => {
+    expect(validateInjWeekSave(body())).not.toBeNull()
+    expect(validateInjWeekSave({ ...body(), hospital_id: 'fake-hospital' })).toBeNull()
+    expect(validateInjWeekSave({ ...body(), Cohort: body().cohort })).toBeNull()
+    expect(validateInjWeekSave(omit(body(), 'fees'))).toBeNull()
+    expect(validateInjWeekSave(omit(body(), 'previous'))).toBeNull()
+    expect(validateInjWeekSave({ ...body(), v: 2 })).toBeNull()
+    expect(validateInjWeekSave({ ...body(), month: { ...body().month, last: '2026-11-29' } })).toBeNull()
+  })
+})
+
+describe('AC-2572.2 validateInjWeekSave: 맞는 cohort는 받는다', () => {
+  it('AC-2572.2: 말일까지 불러온 달(to = last)도 받는다', () => {
+    const b = { ...oldBody(), month: injMonth('2026-11') }
+    const full = { ...b, cohort: cohortOf(b.month) }
+    expect(full.cohort.to).toBe('2026-11-30')
+    expect(validateInjWeekSave(full)).toEqual(full)
+  })
+
+  it('AC-2572.2: 신환이 없으면 doctors 빈 목록 · total 모두 0이어도 받는다', () => {
+    const b = { ...body(), cohort: cohortOf(body().month, []) }
+    expect(b.cohort.total).toEqual(ZERO)
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2572.2: 그 달 원장님 일부만 있어도 받는다', () => {
+    const b = { ...body(), cohort: cohortOf(body().month, [{ name: '나원장', cell: NA }]) }
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2572.2: 관계의 경계값 — 다시 온 신환 0명(visits = fresh, span 0) · span = visits − fresh · span = 30 × back · 모든 칸이 같음', () => {
+    for (const cell of [c(3, 0, 3, 0, 0, 0, 0), c(5, 3, 11, 6, 4, 3, 6), c(5, 3, 11, 6, 4, 3, 90), c(2, 1, 3, 3, 2, 2, 30), c(2, 2, 4, 4, 2, 2, 2)]) {
+      const b = withGa(cell)
+      expect(validateInjWeekSave(b)).toEqual(b)
+    }
+  })
+
+  it('AC-2572.2: 원장님 줄 신환 = 그 달 같은 이름 원장님 합 칸 신환(12) · 병원 전체 신환 = 그 달 병원 합 신환이면 받는다', () => {
+    const b = withGa(c(12, 3, 18, 6, 4, 3, 40))
+    expect(validateInjWeekSave(b)).toEqual(b)
+    const m = body().month
+    const edge = { ...body(), month: { ...m, total: { ...m.total, fresh: 7, freshInj: 7 } } }
+    expect(edge.cohort!.total.fresh).toBe(7)
+    expect(validateInjWeekSave(edge)).toEqual(edge)
+  })
+
+  it('AC-2572.2: 같은 이름 원장님 줄이 둘이면(진료의 코드마다 한 줄) 두 합 칸 신환의 합까지 받는다', () => {
+    const b = oldBody()
+    const m = injMonth('2026-11', '2026-11-20', ['가원장', '가원장', '나원장'])
+    const month = { ...m, total: { ...m.total, fresh: 40 } }
+    const rows = [
+      { name: '가원장', cell: c(24, 3, 30, 6, 4, 3, 40) },
+      { name: '나원장', cell: NA },
+    ]
+    const two = { ...b, month, cohort: cohortOf(month, rows) }
+    expect(validateInjWeekSave(two)).toEqual(two)
+    const over = { ...b, month, cohort: cohortOf(month, [{ name: '가원장', cell: c(25, 3, 31, 6, 4, 3, 40) }, rows[1]!]) }
+    expect(validateInjWeekSave(over)).toBeNull()
+  })
+
+  it('AC-2572.2: 원장님 100줄(모두 그 달 원장님)이면 받는다', () => {
+    const names = Array.from({ length: 100 }, (_, i) => `원장${i}`)
+    const m = injMonth('2026-11', '2026-11-20', names)
+    const month = { ...m, total: { ...m.total, fresh: 200 } }
+    const b = { ...oldBody(), month, fates: [], fees: null, cohort: cohortOf(month, names.map((name) => ({ name, cell: c(1, 0, 1, 1, 1, 1, 0) }))) }
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+})
+
+describe('AC-2572.2 validateInjWeekSave: cohort가 하나라도 틀리면 몸 전체가 null', () => {
+  const m = injMonth('2026-11', '2026-11-20')
+  const breakers: [string, () => unknown][] = [
+    // cohort 자체
+    ['cohort가 null', () => ({ ...body(), cohort: null })],
+    ['cohort가 배열', () => ({ ...body(), cohort: [body().cohort] })],
+    ['cohort가 글자', () => ({ ...body(), cohort: '{}' })],
+    ['cohort 열쇠가 더 있음', () => atCohort({ partial: true })],
+    ...(['to', 'last', 'doctors', 'total'] as const).map((key): [string, () => unknown] => [`cohort에 ${key} 열쇠가 없음`, () => ({ ...body(), cohort: omit(body().cohort!, key) })]),
+    // 날짜
+    ['to ≠ 그 장 month.to', () => atCohort({ to: '2026-11-19' })],
+    ['to = 말일(그 장은 20일까지)', () => atCohort({ to: '2026-11-30' })],
+    ['to가 숫자', () => atCohort({ to: 20261120 })],
+    ['last ≠ 그 장 month.last', () => atCohort({ last: '2026-11-29' })],
+    ['last가 null', () => atCohort({ last: null })],
+    // 원장님 줄
+    ['doctors가 null', () => atCohort({ doctors: null })],
+    ['doctors가 객체', () => atCohort({ doctors: {} })],
+    ['doctors 101줄', () => atCohort({ doctors: Array.from({ length: 101 }, (_, i) => ({ name: `원장${i}`, cell: ZERO })) })],
+    ['원장님 줄이 null', () => atCohort({ doctors: [null] })],
+    ['원장님 줄 열쇠가 더 있음', () => atCohort({ doctors: [{ name: '가원장', cell: GA, code: 'DA' }, { name: '나원장', cell: NA }] })],
+    ['원장님 줄에 cell이 없음', () => atCohort({ doctors: [{ name: '가원장' }, { name: '나원장', cell: NA }] })],
+    ['원장님 줄에 name이 없음', () => atCohort({ doctors: [{ cell: GA }, { name: '나원장', cell: NA }] })],
+    ['원장님 이름이 숫자', () => atCohort({ doctors: [{ name: 7, cell: GA }, { name: '나원장', cell: NA }] })],
+    ['원장님 이름이 겹침', () => ({ ...body(), cohort: cohortOf(m, [{ name: '나원장', cell: NA }, { name: '나원장', cell: NA }]) })],
+    ['원장님 이름이 그 달 원장님에 없음', () => ({ ...body(), cohort: cohortOf(m, [{ name: '다원장', cell: NA }]) })],
+    [
+      '원장님 이름이 앞 달 원장님에만 있음',
+      () => ({ ...body(), previous: injMonth('2026-10', '2026-10-31', ['다원장']), cohort: cohortOf(m, [{ name: '다원장', cell: NA }]) }),
+    ],
+    // 칸 모양(가원장 칸 · 병원 전체는 줄 합으로 다시 맞춤)
+    ...KEYS.flatMap((key) =>
+      (
+        [
+          ['-1', -1],
+          ['1.5', 1.5],
+          ["글자 '1'", '1'],
+          ['null', null],
+          ['NaN', Number.NaN],
+          ['안전한 정수를 넘음', Number.MAX_SAFE_INTEGER + 1],
+        ] as const
+      ).map(([label, bad]): [string, () => unknown] => [`가원장 칸 ${key}가 ${label}`, () => withGa({ ...GA, [key]: bad })]),
+    ),
+    ...KEYS.map((key): [string, () => unknown] => [`가원장 칸에 ${key} 열쇠가 없음`, () => withGa(omit(GA, key))]),
+    ['가원장 칸 열쇠가 더 있음', () => withGa({ ...GA, patient: 1 })],
+    ['가원장 칸이 null', () => atCohort({ doctors: [{ name: '가원장', cell: null }, { name: '나원장', cell: NA }] })],
+    // AC-2571.5 관계(가원장 칸 하나만 어긋남)
+    ['back > fresh', () => withGa(c(5, 6, 11, 6, 4, 3, 40))],
+    ['grpFirst > grpFresh', () => withGa(c(5, 3, 11, 6, 4, 5, 40))],
+    ['grpFresh > fresh', () => withGa(c(5, 3, 11, 6, 6, 3, 40))],
+    ['grpFresh > grpVisits', () => withGa(c(5, 3, 11, 3, 4, 3, 40))],
+    ['grpVisits > visits', () => withGa(c(5, 3, 11, 12, 4, 3, 40))],
+    ['fresh > visits', () => withGa(c(12, 3, 11, 6, 4, 3, 40))],
+    ['back = 0인데 visits > fresh', () => withGa(c(5, 0, 11, 6, 4, 3, 6))],
+    ['back > 0인데 visits = fresh', () => withGa(c(5, 3, 5, 5, 4, 3, 0))],
+    ['span < visits − fresh', () => withGa(c(5, 3, 11, 6, 4, 3, 5))],
+    ['span > 30 × back', () => withGa(c(5, 3, 11, 6, 4, 3, 91))],
+    // 원장님 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(12)
+    ['가원장 신환 13 > 그 달 가원장 합 칸 신환 12', () => withGa(c(13, 3, 19, 6, 4, 3, 40))],
+    // 병원 전체 = 줄 합
+    ...KEYS.map((key): [string, () => unknown] => {
+      const b = body()
+      return [`병원 전체 ${key}가 줄 합 + 1`, () => atCohort({ total: { ...b.cohort!.total, [key]: b.cohort!.total[key] + 1 } })]
+    }),
+    ['병원 전체 열쇠가 더 있음', () => atCohort({ total: { ...body().cohort!.total, patient: 1 } })],
+    ['병원 전체가 null', () => atCohort({ total: null })],
+    ['신환이 없는데 병원 전체가 1', () => ({ ...body(), cohort: { ...cohortOf(m, []), total: c(1, 0, 1, 0, 0, 0, 0) } })],
+    // 병원 전체 신환 ≤ 그 달 병원 합 신환
+    [
+      '병원 전체 신환 7 > 그 달 병원 합 신환 6',
+      () => {
+        const b = body()
+        return { ...b, month: { ...b.month, total: { ...b.month.total, fresh: 6, freshInj: 6 } } }
+      },
+    ],
+  ]
+
+  it.each(breakers)('AC-2572.2: %s이면 null', (_, breakOf) => {
+    expect(validateInjWeekSave(body())).not.toBeNull() // 고치기 전 몸은 통과한다
+    expect(validateInjWeekSave(breakOf())).toBeNull()
+  })
+})
