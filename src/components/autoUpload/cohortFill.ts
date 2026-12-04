@@ -3,8 +3,8 @@
 // 표시는 브라우저 저장소 칸 하나(값 '1', 환자 자료 없음)와 이 쪽 메모리다. 저장소가 막힌 브라우저는 쪽을 새로 연 날마다
 // 그날 처음 열기 run에서 한 번 다시 채운다(같은 쪽의 이어 하기는 메모리로 막힌다). 저장소 읽기·쓰기는 어떤 실패도 던지지 않는다
 
-/** 브라우저 저장소 칸 열쇠 앞부분(cohort-revisit AC-2583.1: v2 — grpSpan을 채우려 한 번 더). 칸 = `${COHORT_FILL_KEY}:${사용자 id}`, 값 '1' */
-export const COHORT_FILL_KEY = 'ssk-inj-cohort-fill-v2'
+/** 브라우저 저장소 칸 열쇠 앞부분(cohort-repeat AC-2593.1: v3 — 첫날 묶음 신환 칸 셋을 채우려 한 번 더). 칸 = `${COHORT_FILL_KEY}:${사용자 id}`, 값 '1' */
+export const COHORT_FILL_KEY = 'ssk-inj-cohort-fill-v3'
 
 type FillStorage = Pick<Storage, 'getItem' | 'setItem'>
 
