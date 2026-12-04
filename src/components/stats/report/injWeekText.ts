@@ -67,7 +67,6 @@ export type InjFeeRow = {
 /** 2장 원장님 비교(REQ-8405). 칸 차례 = side → fate → once → fee(AC-1905.1) */
 export type InjComparePaper = {
   band: InjBand
-  no: '2 / 2'
   foot: string
   side: { title: string; sub: string; columns: readonly string[]; rows: { color: number; cells: InjTd[] }[] } | null
   fate: { title: string; sub: string; rows: InjFateRow[]; empty: string | null; keys: [string, string, string]; note: string }
@@ -77,7 +76,6 @@ export type InjComparePaper = {
 /** 1장 주차별 현황(REQ-8403) + 2장(compare) */
 export type InjPaperView = {
   band: InjBand
-  no: '1 / 2'
   kpis: InjKpi[]
   rooms: InjRoom[]
   review: { title: string; lines: InjLine[]; mine: string | null }
@@ -248,7 +246,6 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
 
   return {
     band: band(`${yearMonth(m)} 주차별 치료 현황`, m, ctx, true),
-    no: '1 / 2',
     kpis: kpis(m.total, prev?.total ?? null, partial ? upTo : null),
     rooms: m.doctors.map((doc) => room(m, doc, sameName(prev, doc.name), M, partial)),
     review: review(m, prev, M, partial ? upTo : null, ctx.note),
@@ -257,7 +254,6 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
     foot: foot1(ctx.groupName),
     compare: {
       band: band(`${yearMonth(m)} 원장님 비교`, m, ctx, false),
-      no: '2 / 2',
       foot: foot2(ctx.groupName),
       side: m.doctors.length < 2 ? null : side(m, prev, M),
       fate: fate(m, page.fates, M),

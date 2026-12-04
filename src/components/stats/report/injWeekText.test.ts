@@ -118,7 +118,7 @@ const FOOT2 =
   "계산: 몫 = 병원 합 가운데 그 원장님 몫 · 신환이 다시 왔나 = 그 달 신환이 첫날 다음 날부터 30일 안에 처음 다시 온 날의 원장님(30일이 안 지난 신환은 빼요) · 1회 신환율 = 그 달 '신경차단' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람의 비율 · 치료한 날 1회 진료비 = 그 원장님 환자·날의 비트 총진료비 평균(수납한 날이 진료한 날과 같은 것만, 그날 함께 낸 미수금이 섞일 수 있어요)"
 
 describe('injPaper — 1장 주차별 현황', () => {
-  it('AC-1901.2 · AC-8403.1: 머리 띠 — 제목 주차별 치료 현황 · 꼬리표 넷(병원 · 달 범위 · 원장님 N명 통합 · 치료 묶음) · 오른쪽 MONTHLY REPORT 두 줄 · 쪽 번호 1 / 2', () => {
+  it('AC-1901.2 · AC-8403.1: 머리 띠 — 제목 주차별 치료 현황 · 꼬리표 넷(병원 · 달 범위 · 원장님 N명 통합 · 치료 묶음) · 오른쪽 MONTHLY REPORT 두 줄 · 고정 쪽 번호 칸 없음(AC-2553.2)', () => {
     const view = injPaper(PAGE, CTX)
     expect(INJ_BADGE).toBe('MONTHLY REPORT')
     expect(view.band).toEqual({
@@ -126,7 +126,7 @@ describe('injPaper — 1장 주차별 현황', () => {
       chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명 통합', '치료 묶음: 도수'],
       right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'],
     })
-    expect(view.no).toBe('1 / 2')
+    expect(view).not.toHaveProperty('no')
     expect(view).not.toHaveProperty('title')
     expect(view).not.toHaveProperty('sub')
   })
@@ -491,14 +491,14 @@ describe('injPaper — 1장 주차별 현황', () => {
 })
 
 describe('injPaper — 2장 원장님 비교(compare)', () => {
-  it('AC-1901.2 · AC-8405.1: 2장 머리 띠 — 제목 원장님 비교 · 꼬리표 넷(통합 없음, 치료 묶음) · 오른쪽은 1장과 같고, 쪽 번호 2 / 2', () => {
+  it('AC-1901.2 · AC-8405.1: 2장 머리 띠 — 제목 원장님 비교 · 꼬리표 넷(통합 없음, 치료 묶음) · 오른쪽은 1장과 같고, 고정 쪽 번호 칸 없음(AC-2553.2)', () => {
     const view = injPaper(PAGE, CTX)
     expect(view.compare.band).toEqual({
       title: '2026년 11월 원장님 비교',
       chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 2명', '치료 묶음: 도수'],
       right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'],
     })
-    expect(view.compare.no).toBe('2 / 2')
+    expect(view.compare).not.toHaveProperty('no')
   })
 
   it('AC-1905.4: 2장 계산 글(1회 신환율 · 치료한 날 1회 진료비, 묶음 이름 넣음)', () => {

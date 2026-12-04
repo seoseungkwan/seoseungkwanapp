@@ -19,13 +19,30 @@ import {
 
 // 주차별 치료 현황 종이 두 장 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
 // 글자·숫자·막대 폭은 injPaper가 만든 보기(InjPaperView) 그대로 놓고, 여기서는 색·막대·그래프만 입힌다.
-// 1장 = InjWeekPaper(머리 띠 · 요약 칸 일곱 · 원장님 표 열넷 칸 · 총평 · 그래프 넷 · 계산 글 1 / 2),
-// 2장 = InjComparePaper(나란히 · 신환 행방 · 1회 신환 환자 · 치료한 날 진료비 · 2 / 2).
+// 1장 = InjWeekPaper(머리 띠 · 요약 칸 일곱 · 원장님 표 열넷 칸 · 총평 · 그래프 넷 · 계산 글 · 쪽 번호),
+// 2장 = InjComparePaper(나란히 · 신환 행방 · 1회 신환 환자 · 치료한 날 진료비 · 쪽 번호). 원장님이 셋 이상이면 둘 다 여러 장으로 나뉜다(아래 장 나누기).
 // 종이 글자는 시안 그대로 10~11px(인라인 fontSize, 토큰 글자 단계 밖), 그래프는 SVG fontSize. 색은 토큰 클래스만(hex 없음).
 // 종이(article, 네 변 테두리) 안에는 네 변 테두리 상자를 두지 않는다 — 옅은 바탕과 한쪽 선(요약 칸 왼쪽 accent 줄, 그래프 위 선)만.
 
+// 장 나누기(spec treat-print REQ-2551~2553, 시안 docs/mockups/treat-print): 원장님(1장 표)이 SPLIT_FROM명 이상이면
+// 1장 = 요약 장(띠 · 요약 칸 · 총평 · 그래프 2×2) + 원장님 표 장(ROOMS_PER_SHEET개씩), 2장 = compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비).
+// 장마다 따로 article이라 인쇄 규칙(InjWeekSection PRINT_CSS)이 장마다 새 쪽 · 제 배율(fitPapers)을 준다. 둘 이하는 예전 그대로 두 장.
+// 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount)
+/** 나눔 기준: 원장님(1장 표) 수가 이만큼 이상이면 1장·2장을 나눈다 */
+export const SPLIT_FROM = 3
+/** 나눈 1장의 원장님 표 장 하나에 넣는 표 수 */
+export const ROOMS_PER_SHEET = 4
+const split = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length >= SPLIT_FROM
+const weekSheets = (view: Pick<InjPaperView, 'rooms'>) => (split(view) ? 1 + Math.ceil(view.rooms.length / ROOMS_PER_SHEET) : 1)
+/** 그 달 장 수(AC-2553.1): 나눔이 아니면 2, 나눔이면 1 + ⌈원장님 ÷ 4⌉ + 2 */
+export function injSheetCount(view: Pick<InjPaperView, 'rooms'>): number {
+  return weekSheets(view) + (split(view) ? 2 : 1)
+}
+const pageNo = (view: Pick<InjPaperView, 'rooms'>, n: number) => `${n} / ${injSheetCount(view)}`
+const chunks = <T,>(list: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, k) => list.slice(k * size, (k + 1) * size))
+
 // 화면은 A4 가로 비율(1120 × 792px, 내용이 길면 늘어남). 인쇄 색 그대로(띠·표 머리·막대)
-const PAPER = 'flex w-280 min-h-198 flex-col border border-line-strong bg-surface text-st-ink'
+const PAPER ='flex w-280 min-h-198 flex-col border border-line-strong bg-surface text-st-ink'
 const PAPER_STYLE: CSSProperties = { fontSize: 10.5, lineHeight: 1.4, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }
 const BODY = 'flex flex-col gap-3 px-6 pt-3 pb-2'
 const BODY_2 = 'flex flex-col gap-6 px-6 pt-4 pb-3'
@@ -258,18 +275,17 @@ function Review({ review }: { review: InjPaperView['review'] }) {
   )
 }
 
-// 그래프 그림판(시안 W 250 × H 92, 왼쪽 눈금 32 · 아래 14 · 위 8)
-const W = 250
-const H = 92
-const L = 32
-const B = 14
-const T = 8
+// 그래프 그림판(시안 W 250 × H 92, 왼쪽 눈금 32 · 아래 14 · 위 8). WIDE = 요약 장 2×2 칸용(treat-print AC-2551.2):
+// 칸 폭과 거의 1:1이라 글자 8 · 선 굵기 · 점 · 막대 폭 상한이 한 줄 넷과 같은 크기로 찍힌다. 왼쪽은 '5,256만' 같은 눈금이 잘리지 않게 조금 넓게
+const NARROW = { W: 250, H: 92, L: 32, B: 14, T: 8 } as const
+const WIDE = { W: 520, H: 170, L: 36, B: 14, T: 8 } as const
 const round = (v: number) => Math.round(v * 10) / 10
 
 // 그래프 하나(AC-8403.7): 앞 셋은 선 + 흰 속 점, 주차별 총 진료비는 나란한 막대. 값이 없는 주는 점·막대 없음
 // 선은 첫 주·마지막 주가 그림 영역 끝(x), 막대는 주마다 같은 폭 칸의 가운데(xb)에 원장님 막대를 나란히 둬 모두 영역 안이다(bar-scale AC-5703.3)
 // colors = 원장님 줄마다 색 차례(1장 표 색 점과 같은 값 — 같은 이름 줄은 같은 색, 최종 검토)
-function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; colors: readonly number[] }) {
+function ChartSvg({ chart, bars, colors, wide = false }: { chart: InjChart; bars: boolean; colors: readonly number[]; wide?: boolean }) {
+  const { W, H, L, B, T } = wide ? WIDE : NARROW
   const n = chart.weeks.length
   const x = (k: number) => L + (W - L - 10) * (n <= 1 ? 0.5 : k / (n - 1))
   const xb = (k: number) => L + ((W - L - 10) * (k + 0.5)) / Math.max(1, n)
@@ -326,9 +342,10 @@ function ChartSvg({ chart, bars, colors }: { chart: InjChart; bars: boolean; col
 // 그래프 넷 가운데 막대 그래프(주차별 총 진료비) 차례
 const BAR_CHART = 3
 
-function Charts({ charts, doctors, colors }: { charts: InjChart[]; doctors: string[]; colors: readonly number[] }) {
+// square = 요약 장의 2×2(넓은 그림판 WIDE)
+function Charts({ charts, doctors, colors, square = false }: { charts: InjChart[]; doctors: string[]; colors: readonly number[]; square?: boolean }) {
   return (
-    <ul className="list-none grid grid-cols-4 gap-2">
+    <ul className={square ? 'list-none grid grid-cols-2 gap-x-6 gap-y-3' : 'list-none grid grid-cols-4 gap-2'}>
       {charts.map((chart, k) => (
         <li key={chart.name} data-part="chart" className="min-w-0 border-t border-st-line pt-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -344,33 +361,59 @@ function Charts({ charts, doctors, colors }: { charts: InjChart[]; doctors: stri
               ))}
             </ul>
           </div>
-          <ChartSvg chart={chart} bars={k === BAR_CHART} colors={colors} />
+          <ChartSvg chart={chart} bars={k === BAR_CHART} colors={colors} wide={square} />
         </li>
       ))}
     </ul>
   )
 }
 
-/** 1장 주차별 현황(REQ-8403). 요약 칸 일곱은 한 줄(AC-1904.5) */
+// 다른 코드가 같은 이름이면 이름이 겹친다 — 줄 차례를 열쇠로
+const roomList = (rooms: readonly InjRoom[]) => rooms.map((room, k) => <Room key={k} room={room} />)
+
+/** 1장 주차별 현황(REQ-8403). 요약 칸 일곱은 한 줄(AC-1904.5). 원장님 셋 이상이면 요약 장 + 원장님 표 장(treat-print AC-2551.2·2551.3) */
 export function InjWeekPaper({ view }: { view: InjPaperView }) {
+  const kpis = (
+    <ul className="list-none grid grid-cols-7 gap-2">
+      {view.kpis.map((kpi) => (
+        <Kpi key={kpi.label} kpi={kpi} />
+      ))}
+    </ul>
+  )
+  const colors = view.rooms.map((room) => room.color)
+  if (!split(view)) {
+    return (
+      <article data-print-inj="" data-sheet="week" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={view.band} />
+        <div className={BODY}>
+          {kpis}
+          {roomList(view.rooms)}
+          <Review review={view.review} />
+          <Charts charts={view.charts} doctors={view.doctors} colors={colors} />
+        </div>
+        <Foot text={view.foot} no={pageNo(view, 1)} />
+      </article>
+    )
+  }
   return (
-    <article data-print-inj="" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
-      <Band band={view.band} />
-      <div className={BODY}>
-        <ul className="list-none grid grid-cols-7 gap-2">
-          {view.kpis.map((kpi) => (
-            <Kpi key={kpi.label} kpi={kpi} />
-          ))}
-        </ul>
-        {view.rooms.map((room, k) => (
-          // 다른 코드가 같은 이름이면 이름이 겹친다 — 줄 차례를 열쇠로
-          <Room key={k} room={room} />
-        ))}
-        <Review review={view.review} />
-        <Charts charts={view.charts} doctors={view.doctors} colors={view.rooms.map((room) => room.color)} />
-      </div>
-      <Foot text={view.foot} no={view.no} />
-    </article>
+    <>
+      <article data-print-inj="" data-sheet="summary" aria-label={view.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={view.band} />
+        <div className={BODY}>
+          {kpis}
+          <Review review={view.review} />
+          <Charts charts={view.charts} doctors={view.doctors} colors={colors} square />
+        </div>
+        <Foot text={view.foot} no={pageNo(view, 1)} />
+      </article>
+      {chunks(view.rooms, ROOMS_PER_SHEET).map((rooms, s) => (
+        <article key={s} data-print-inj="" data-sheet="rooms" aria-label={`${view.band.title} · 원장님 표`} className={PAPER} style={PAPER_STYLE}>
+          <Band band={view.band} />
+          <div className={BODY}>{roomList(rooms)}</div>
+          <Foot text={view.foot} no={pageNo(view, 2 + s)} />
+        </article>
+      ))}
+    </>
   )
 }
 
@@ -598,18 +641,43 @@ function Fee({ fee }: { fee: InjCompareView['fee'] }) {
 }
 
 /** 2장 원장님 비교(REQ-8405). 1장과 같은 보기를 받아 compare를 그린다. 차례 = 나란히 → 신환 행방 → 1회 신환 환자 → 치료한 날(AC-1905.1) */
+// 원장님 셋 이상이면 compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비) 두 장(treat-print AC-2552.2)
 export function InjComparePaper({ view }: { view: InjPaperView }) {
   const paper = view.compare
+  const first = weekSheets(view) + 1
+  const side = paper.side !== null && <Side side={paper.side} />
+  if (!split(view)) {
+    return (
+      <article data-print-inj="" data-sheet="compare" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={paper.band} />
+        <div className={BODY_2}>
+          {side}
+          <Fate fate={paper.fate} />
+          <Once once={paper.once} />
+          <Fee fee={paper.fee} />
+        </div>
+        <Foot text={paper.foot} no={pageNo(view, first)} />
+      </article>
+    )
+  }
   return (
-    <article data-print-inj="" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
-      <Band band={paper.band} />
-      <div className={BODY_2}>
-        {paper.side !== null && <Side side={paper.side} />}
-        <Fate fate={paper.fate} />
-        <Once once={paper.once} />
-        <Fee fee={paper.fee} />
-      </div>
-      <Foot text={paper.foot} no={paper.no} />
-    </article>
+    <>
+      <article data-print-inj="" data-sheet="compare-a" aria-label={paper.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={paper.band} />
+        <div className={BODY_2}>
+          {side}
+          <Fate fate={paper.fate} />
+        </div>
+        <Foot text={paper.foot} no={pageNo(view, first)} />
+      </article>
+      <article data-print-inj="" data-sheet="compare-b" aria-label={`${paper.band.title} · 이어서`} className={PAPER} style={PAPER_STYLE}>
+        <Band band={paper.band} />
+        <div className={BODY_2}>
+          <Once once={paper.once} />
+          <Fee fee={paper.fee} />
+        </div>
+        <Foot text={paper.foot} no={pageNo(view, first + 1)} />
+      </article>
+    </>
   )
 }
