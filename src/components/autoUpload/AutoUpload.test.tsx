@@ -7,7 +7,7 @@ import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
-import { addDays, addMonths, monthOf, todayInKorea } from '@/lib/analytics/dates'
+import { addDays, addMonths, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
@@ -24,8 +24,9 @@ vi.setConfig({ testTimeout: 60_000 })
 type Role = 'owner' | 'desk' | 'none'
 type Sent = { kind: 'rpc'; name: string; args: unknown } | { kind: 'from'; name: string; op: string }
 
-const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world } = vi.hoisted(() => {
-  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[], throughDay: null as string | null }
+const { supabaseBrowser, getSession, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world } = vi.hoisted(() => {
+  // userId = 로그인 세션 사용자(기본 없음), sessionFail = 세션 읽기가 던짐(spec treat-cohort AC-2573.3)
+  const world = { role: 'owner' as 'owner' | 'desk' | 'none', sent: [] as Sent[], bridges: 0, rxRows: [] as unknown[], throughDay: null as string | null, userId: null as string | null, sessionFail: false }
   const PLAN = () => [{ months: 2, through_day: world.throughDay }]
   const rpcData = (name: string): unknown => {
     if (name === 'my_auto_upload_plan') return world.role === 'owner' ? PLAN() : []
@@ -44,7 +45,12 @@ const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, re
       Promise.resolve({ data: reply(), error: null, status: 200 }).then(ok, bad)
     return query
   }
+  const getSession = vi.fn(async () => {
+    if (world.sessionFail) throw new Error('세션 읽기 실패')
+    return { data: { session: world.userId === null ? null : { user: { id: world.userId } } }, error: null }
+  })
   const client = {
+    auth: { getSession },
     rpc: (name: string, args?: unknown) => {
       world.sent.push({ kind: 'rpc', name, args })
       return chain(() => rpcData(name))
@@ -87,7 +93,7 @@ const { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, re
   const readInjWeekMarks = vi.fn()
   const saveInjWeeks = vi.fn()
   const readInjGroupChoice = vi.fn()
-  return { supabaseBrowser, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world }
+  return { supabaseBrowser, getSession, connectScreenBridge, createStatsWorker, requestLoad, requestInjWeek, readInjWeekMarks, saveInjWeeks, readInjGroupChoice, world }
 })
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser }))
 vi.mock('@/lib/bridge/workerSink', () => ({ connectScreenBridge }))
@@ -201,6 +207,10 @@ beforeEach(() => {
   requestLoad.mockImplementation(async (worker: unknown, req: DateRange) => view(worker, req))
   world.rxRows = []
   world.throughDay = null
+  world.userId = null
+  world.sessionFail = false
+  getSession.mockClear()
+  localStorage.clear()
   requestInjWeek.mockReset()
   requestInjWeek.mockImplementation(async (worker: unknown, req: { months: string[] }) => injView(worker, req))
   readInjWeekMarks.mockReset()
@@ -386,6 +396,75 @@ describe('AC-8204.6 원장 길 · 데스크 길 — 주사치료 현황 표시 �
     expect(readInjWeekMarks).toHaveBeenCalledTimes(1)
     expect(requestInjWeek).not.toHaveBeenCalled()
     expect(saveInjWeeks).not.toHaveBeenCalled()
+  })
+})
+
+// 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3, design.md §5): 로그인 사용자 id(이 브라우저 세션)로 브라우저 저장소 칸
+// ssk-inj-cohort-fill-v1:{사용자 id}를 읽어 runUpload에 injFill로 넘긴다. 최근 세 달 표시가 다 찬 의원이라 한 번 채우기가 아니면
+// 치료 현황을 묻지 않는다. 이 쪽 메모리는 모듈에 남아 시험마다 다른 사용자 id를 쓴다(모두 지어낸 값)
+describe('AC-2573.3 AutoUpload — 신환 따라가기 한 번 채우기 표시', () => {
+  const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
+  const KEY = groupKey(['IN100'], { out: [], cond: [] })
+  const yesterday = () => addDays(todayInKorea(), -1)
+  // 세 달(어제의 달 − 2 ~ 어제의 달) 모두 끝 날 = min(말일, 어제)
+  const fullMarks = () =>
+    [2, 1, 0].map((back) => {
+      const month = addMonths(monthOf(yesterday()), -back)
+      const last = monthRange(month).to
+      return { month, grp: KEY, loadedTo: last < yesterday() ? last : yesterday() }
+    })
+  const fillKey = (id: string) => `ssk-inj-cohort-fill-v1:${id}`
+  beforeEach(() => {
+    world.rxRows = [RX_ROW]
+    readInjWeekMarks.mockResolvedValue(fullMarks())
+  })
+
+  it("AC-2573.3 세션 사용자 id의 칸이 없으면 한 번 채우기 — 표시가 다 찼어도 세 달을 물어 저장하고 그 칸에 '1'을 쓴다(다른 사용자 칸은 보지 않음)", async () => {
+    world.userId = 'user-fill-a'
+    localStorage.setItem(fillKey('user-fill-other'), '1')
+    await opened()
+    await untilReport()
+    expect(getSession).toHaveBeenCalled()
+    expect(requestInjWeek.mock.calls.map(([, req]) => req)).toEqual(fullMarks().map((mark) => ({ months: [mark.month], group: KEY })))
+    expect(saveInjWeeks).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(fillKey('user-fill-a'))).toBe('1')
+  })
+
+  it("AC-2573.3 그 사용자 칸이 이미 '1'이면 한 번 채우기를 하지 않는다(다 찬 표시는 묻지 않음)", async () => {
+    world.userId = 'user-fill-b'
+    localStorage.setItem(fillKey('user-fill-b'), '1')
+    await opened()
+    await untilReport()
+    expect(getSession).toHaveBeenCalled()
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    expect(saveInjWeeks).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['세션 없음', false],
+    ['세션 읽기가 던짐', true],
+  ] as const)('AC-2573.3 %s이면 사용자 id를 몰라 한 번 채우기를 하지 않고 저장소에 쓰지 않는다 — 다른 할 일·알리기는 그대로다', async (_name, fail) => {
+    world.sessionFail = fail
+    await opened()
+    await untilReport()
+    expect(getSession).toHaveBeenCalled()
+    expect(requestInjWeek).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
+    expect(rpcNames()).toContain('save_revenue_range')
+  })
+
+  it('AC-2573.3 한 번 채운 사용자는 이 쪽 메모리에 적혀, 저장소 칸이 지워져도 다시 열 때 채우지 않는다', async () => {
+    world.userId = 'user-fill-c'
+    const first = await opened()
+    await untilReport()
+    expect(requestInjWeek).toHaveBeenCalledTimes(3)
+    first.unmount()
+    localStorage.clear()
+    requestInjWeek.mockClear()
+    world.sent = []
+    await opened()
+    await untilReport()
+    expect(requestInjWeek).not.toHaveBeenCalled()
   })
 })
 

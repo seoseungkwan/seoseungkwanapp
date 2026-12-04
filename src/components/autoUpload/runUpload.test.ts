@@ -1116,11 +1116,12 @@ describe('AC-1906.4·AC-1906.5 저절로 올리기 — 처방이 든 묶음마�
     const env = setup({ ...FIRST, injMarks: marks })
     await env.run()
     expect(planned.mock.calls.length).toBeGreaterThanOrEqual(2)
-    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [A.key, B.key], marks })
+    // all = 신환 따라가기 한 번 채우기(treat-cohort AC-2573.2) — injFill이 없으면 거짓
+    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [A.key, B.key], marks, all: false })
     planned.mockClear()
     const one = setup({ ...FIRST, groups: { rx: [G1], sunap: SUNAP_DEFS, inj: INJ }, injMarks: [] })
     await one.run()
-    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [], marks: [] })
+    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [], marks: [], all: false })
   })
 
   it.each<[string, Options]>([
@@ -1210,5 +1211,153 @@ describe('AC-1906.4·AC-1906.5 저절로 올리기 — 처방이 든 묶음마�
     const saved = log.filter((entry) => entry[0] === 'saveInjWeeks').map((entry) => (entry[1] as { grp: string }[])[0]!.grp)
     expect(saved).toEqual([INJ.key])
     expect(reports(log)).toEqual([DONE, report(Y, '2026-09-01', 'E-ANALYZE-TIMEOUT', true)])
+  })
+})
+
+// 신환 따라가기 한 번 채우기(spec treat-cohort REQ-2573 AC-2573.2, design.md §5). injFill = { due, done }을 가짜로 넣고 done()을 부른 때를 log에 남긴다.
+// 묶음 이름·열쇠는 지어낸 값이다
+describe('AC-2573.2 저절로 올리기 — 신환 따라가기 한 번 채우기(injFill)', () => {
+  const M = ['2026-09', '2026-10', '2026-11']
+  const A: InjGroup = { key: 't3333333333333333', name: '가짜 block' }
+  const B: InjGroup = { key: 't4444444444444444', name: '가짜 도수' }
+  const WITH_OTHERS: UploadGroups = { rx: [G1], sunap: SUNAP_DEFS, inj: INJ, injOthers: [A, B] }
+  const done = (key: string): InjWeekMark[] => M.map((month) => ({ month, grp: key, loadedTo: earlier(monthRange(month).to, Y) }))
+  const FULL = [...done(INJ.key), ...done(A.key), ...done(B.key)]
+  // 그날 처음 열기, 매출·통계·세 묶음 세 달 표시가 다 됨 → 할 일 = 어제 매출 다시 읽기(+ all이면 inj-week)
+  const FIRST: Options = { plan: { months: 2, throughDay: '2026-11-22' }, sales: savedRows(FILL), coverage: [FILL], marks: doneMarks(), groups: WITH_OTHERS, injMarks: FULL }
+  const DONE = report(Y, '2026-09-01', null, false)
+  const planned = vi.mocked(uploadPlan)
+  const withFill = (env: ReturnType<typeof setup>, due: boolean) => {
+    const fill = { due, done: vi.fn(() => void env.log.push(['fillDone'])) }
+    env.deps.injFill = fill
+    return fill
+  }
+  const count = (log: Entry[], name: string) => names(log).filter((item) => item === name).length
+  const savedKeys = (log: Entry[]) =>
+    log.filter((entry) => entry[0] === 'saveInjWeeks').map((entry) => (entry[1] as { grp: string; month: string }[]).map((row) => `${row.grp}|${row.month}`))
+  beforeEach(() => {
+    planned.mockClear()
+  })
+
+  it('AC-2573.2 due 참이면 할 일 짜기에 inj.all 참을 넘겨, 표시가 다 찼어도 묶음마다 세 달을 묻고 저장한 뒤 done()을 한 번 부른다(마지막 저장 뒤 · 알리기 앞)', async () => {
+    const env = setup(FIRST)
+    const fill = withFill(env, true)
+    expect(await env.run()).toBe('ended')
+    expect(planned.mock.calls.length).toBeGreaterThanOrEqual(2)
+    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [A.key, B.key], marks: FULL, all: true })
+    expect(savedKeys(env.log)).toEqual([INJ, A, B].map((group) => M.map((month) => `${group.key}|${month}`)))
+    expect(fill.done).toHaveBeenCalledTimes(1)
+    const order = names(env.log)
+    expect(order.slice(order.lastIndexOf('saveInjWeeks'))).toEqual(['saveInjWeeks', 'fillDone', 'report', 'report', 'close', 'terminate'])
+    expect(reports(env.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-2573.2 같은 날 이어 하기(again 참)에도 due 참이면 세 달 × 묶음 모두 하고 done()을 부른다', async () => {
+    const env = setup({ ...FIRST, plan: { months: 2, throughDay: Y } })
+    env.deps.again = true
+    const fill = withFill(env, true)
+    await env.run()
+    expect(count(env.log, 'inj')).toBe(9)
+    expect(count(env.log, 'saveInjWeeks')).toBe(3)
+    expect(fill.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-2573.2 due 거짓이거나 injFill이 없으면 inj.all 거짓이고 done()을 부르지 않는다 — 표시가 다 찼으면 inj-week 할 일이 없다', async () => {
+    const env = setup(FIRST)
+    const fill = withFill(env, false)
+    await env.run()
+    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [A.key, B.key], marks: FULL, all: false })
+    expect(count(env.log, 'inj')).toBe(0)
+    expect(fill.done).not.toHaveBeenCalled()
+    planned.mockClear()
+    const none = setup(FIRST)
+    await none.run()
+    for (const [input] of planned.mock.calls) expect(input.inj).toEqual({ key: INJ.key, others: [A.key, B.key], marks: FULL, all: false })
+    expect(count(none.log, 'inj')).toBe(0)
+  })
+
+  it('AC-2573.2 due 거짓이면 지금 규칙의 inj-week 할 일을 다 마쳐도 done()을 부르지 않는다', async () => {
+    const env = setup({ ...FIRST, injMarks: [] })
+    const fill = withFill(env, false)
+    await env.run()
+    expect(count(env.log, 'saveInjWeeks')).toBe(3)
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it('AC-2573.2 묶음 사이에 5분 한도를 넘어 남은 묶음을 두면 done()을 부르지 않는다', async () => {
+    const clock = { now: 0 }
+    const env = setup({ ...FIRST, saveInj: async () => void (clock.now += 6 * MINUTE) })
+    env.deps.now = () => clock.now
+    const fill = withFill(env, true)
+    expect(await env.run()).toBe('more')
+    expect(count(env.log, 'saveInjWeeks')).toBe(1)
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it('AC-2573.2 마지막 묶음 저장 중에 5분 한도를 넘겨도 묶음을 다 마쳤으면 done()을 부른다', async () => {
+    const clock = { now: 0 }
+    let saves = 0
+    const env = setup({ ...FIRST, saveInj: async () => void ((saves += 1) === 3 && (clock.now += 6 * MINUTE)) })
+    env.deps.now = () => clock.now
+    const fill = withFill(env, true)
+    await env.run()
+    expect(count(env.log, 'saveInjWeeks')).toBe(3)
+    expect(fill.done).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-2573.2 첫 도우미 일에서 5분이 지나 inj-week를 시작하지 않았으면 done()을 부르지 않는다', async () => {
+    const clock = { now: 0 }
+    const env = setup({ ...FIRST, revenue: async (range) => ((clock.now += 6 * MINUTE), revenueOk(range)) })
+    env.deps.now = () => clock.now
+    const fill = withFill(env, true)
+    await env.run()
+    expect(count(env.log, 'inj')).toBe(0)
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it('AC-2573.2 묶음 사이에 탭이 숨으면(저장은 끝까지) 남은 묶음을 두고 done()을 부르지 않는다', async () => {
+    let hide = () => {}
+    const env = setup({ ...FIRST, saveInj: async () => hide() })
+    hide = () => env.page.hide()
+    const fill = withFill(env, true)
+    await env.run()
+    expect(count(env.log, 'saveInjWeeks')).toBe(1)
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it('AC-2573.2 묻는 중 탭이 숨어 끊기면 done()을 부르지 않는다', async () => {
+    const env = setup({ ...FIRST, injWeek: () => new Promise<InjWeekView>(() => {}) })
+    const fill = withFill(env, true)
+    const running = env.run()
+    await vi.waitFor(() => expect(names(env.log)).toContain('inj'))
+    env.page.hide()
+    await running
+    expect(count(env.log, 'saveInjWeeks')).toBe(0)
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Options]>([
+    ['저장 실패(E-STATS-SAVE-FAILED)', { saveInj: () => Promise.reject(new StorageError('E-STATS-SAVE-FAILED')) }],
+    ['묻기 실패(Worker 계산 시간 넘김)', { injWeek: (req) => (req.group === B.key ? Promise.reject(new AnalyzeError('E-ANALYZE-TIMEOUT')) : injReady(req)) }],
+    ['확인 필요(quality가 valid 아님)', { view: (req) => ({ ...viewOk(req), quality: 'incomplete', months: null, days: null }) }],
+    ['비트 읽기 실패(E-BIT-READ-FAILED)', { stream: () => Promise.reject(new BridgeError('E-BIT-READ-FAILED')) }],
+  ])('AC-2573.2 inj-week 할 일이 %s로 끝나면 done()을 부르지 않는다', async (_name, options) => {
+    const env = setup({ ...FIRST, ...options })
+    const fill = withFill(env, true)
+    await env.run()
+    expect(fill.done).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Options]>([
+    ['저장 묶음 없음(inj null)', { groups: { ...WITH_OTHERS, inj: null } }],
+    ['표시 읽기 실패', { injMarks: new StorageError('E-STATS-READ-FAILED') }],
+    ['묶음 읽기 실패', { groups: new Error('묶음 읽기 실패') }],
+    ['그날 두 번째 열기(이어 하기 아님)', { plan: { months: 2, throughDay: Y } }],
+  ])('AC-2573.2 %s이면 inj-week 할 일이 없어 done()을 부르지 않는다', async (_name, options) => {
+    const env = setup({ ...FIRST, ...options })
+    const fill = withFill(env, true)
+    await env.run()
+    expect(count(env.log, 'inj')).toBe(0)
+    expect(fill.done).not.toHaveBeenCalled()
   })
 })

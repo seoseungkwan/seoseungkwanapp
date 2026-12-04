@@ -21,6 +21,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
 import type { ChromeRuntimeLike } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
+import { cohortFillOf } from './cohortFill'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
 
 // 저절로 올리기 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기'). 앱 틀(AppShell)이 늘 그린다.
@@ -33,7 +34,8 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 // 도는 중에 탭이 숨어 끊겼거나(끝날 때 보이는 중이 아님) 5분 한도로 남은 일이 있으면('more') 같은 날 다음 날짜 확인에서 다시 해 본다
 // (하루 CUT_RETRIES번까지, AC-2501.8). 이 같은 날 이어 하기 run만 again 참(치료 현황·통째 저장 일도 넣음, AC-2502.2).
 // 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
-// 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다
+// 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다.
+// 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3): 로그인 사용자 id(이 브라우저 세션)의 브라우저 저장소 표시를 injFill로 넘긴다
 
 export const START_DELAY_MS = 15_000
 // 날짜 확인 사이(AC-2501.1)와 숨어서 끊긴 뒤 같은 날 다시 해 보는 수(AC-2501.8)
@@ -104,12 +106,25 @@ const readGroupsWithPicks = (): Promise<UploadGroups> =>
       ),
   ]).then(([groups, pick]) => (pick.ok ? { ...groups, picks: pick.picks } : groups))
 
+// 로그인 사용자 id(이 브라우저 세션). 세션 없음·읽기 실패(던짐)면 null — 한 번 채우기 표시를 보지 않는다(AC-2573.3)
+async function sessionUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabaseBrowser().auth.getSession()
+    const id = data.session?.user.id
+    return typeof id === 'string' && id !== '' ? id : null
+  } catch {
+    return null
+  }
+}
+
 async function startUpload(signal: AbortSignal, today: string, again: boolean): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
   if (runtime === undefined) return 'ended'
   const picked = await pickAccess([OWNER, DESK])
   if (picked === null || signal.aborted) return 'ended'
+  const injFill = cohortFillOf(await sessionUserId())
+  if (signal.aborted) return 'ended'
   return runUpload({
     access: picked.access,
     plan: picked.plan,
@@ -127,6 +142,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
     page: document,
     signal,
     again,
+    injFill,
   })
 }
 
