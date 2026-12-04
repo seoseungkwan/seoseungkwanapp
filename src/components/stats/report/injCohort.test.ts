@@ -533,3 +533,61 @@ describe('injCohort 작은 표 숫자 없음 (AC-2594.5)', () => {
     expect(old.rows).toEqual(ready.rows)
   })
 })
+
+// ── doctor-pick: 원장님 한 분만 보기(spec doctor-pick AC-2723.2, design.md §1 'injCohort.ts') ──
+describe('injCohort — 원장님 한 분만 보기(ctx.only)', () => {
+  const ONLY: InjPaperContext = { ...CTX, only: PARK }
+
+  it("AC-2723.2: 머리 띠 셋째 꼬리표는 {X}만 보기, 큰 표 줄은 X 줄(첫째 색 0) 하나와 '병원 전체'(둘째 색 1, 병원 모든 신환 그대로)", () => {
+    const full = injCohort(BASE, CTX, 'clinic')
+    const view = injCohort(BASE, ONLY, 'clinic')
+    expect(view.band).toEqual({ ...full.band, chips: [full.band.chips[0], full.band.chips[1], '박바다 원장만 보기', '치료 묶음: block'] })
+    expect(view.rows).toEqual([
+      { ...full.rows[1]!, color: 0 },
+      { ...full.rows[3]!, color: 1 },
+    ])
+    expect(view.rows.map((r) => [r.name, r.cells[0]?.text])).toEqual([
+      [PARK, '10명'],
+      ['병원 전체', '94명'],
+    ])
+    expect([view.title, view.sub, view.columns, view.partial, view.note, view.missing]).toEqual([full.title, full.sub, full.columns, full.partial, full.note, full.missing])
+  })
+
+  it("AC-2723.2: 작은 표도 X 줄(색 0) 하나와 '병원 전체'(색 1, 병원 칸 그대로)", () => {
+    const full = injCohort(page(NOV, COHORT_R), CTX, 'admin').repeat!
+    const view = injCohort(page(NOV, COHORT_R), ONLY, 'admin').repeat!
+    expect(view.rows).toEqual([
+      { ...full.rows[1]!, color: 0 },
+      { ...full.rows[3]!, color: 1 },
+    ])
+    expect([view.title, view.columns, view.note, view.missing]).toEqual([full.title, full.columns, full.note, full.missing])
+  })
+
+  it('AC-2723.2: 그 달 신환 따라가기에 X 칸이 없으면 X 줄은 지금처럼 0 — X가 첫째 원장님이어도 색 0', () => {
+    const lee = injCohort(page(NOV, COHORT_R), { ...CTX, only: LEE }, 'clinic')
+    expect(lee.rows.map((r) => [r.name, r.color, r.total])).toEqual([
+      [LEE, 0, false],
+      ['병원 전체', 1, true],
+    ])
+    expect(lee.rows[0]!.cells).toEqual(ZERO_ROW)
+    expect(lee.repeat?.rows[0]!.cells).toEqual(REPEAT_ZERO)
+    expect(lee.band.chips[2]).toBe('이구름 원장만 보기')
+    expect(injCohort(BASE, { ...CTX, only: KIM }, 'clinic').rows.map((r) => [r.name, r.color])).toEqual([
+      [KIM, 0],
+      ['병원 전체', 1],
+    ])
+  })
+
+  it('AC-2723.2: 같은 이름 줄이 둘이어도 X 줄은 하나, cohort가 없는 장이면 줄 없이 missing 그대로', () => {
+    const twice = injCohort(page(month([KIM, PARK, KIM]), COHORT), { ...CTX, only: KIM }, 'clinic')
+    expect(twice.rows.map((r) => [r.name, r.color])).toEqual([
+      [KIM, 0],
+      ['병원 전체', 1],
+    ])
+    const old = injCohort(page(NOV), ONLY, 'admin')
+    expect(old.rows).toEqual([])
+    expect(old.repeat).toBeNull()
+    expect(old.missing).toEqual(injCohort(page(NOV), CTX, 'admin').missing)
+    expect(old.band.chips[2]).toBe('박바다 원장만 보기')
+  })
+})

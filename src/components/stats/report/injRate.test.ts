@@ -219,3 +219,41 @@ describe('injRates 같은 이름 원장님 두 줄 (AC-2563.2 · AC-2563.3, 검�
     expect(kim.cells).toEqual([cell('67.9%', '57/84'), cell('81.0%', '999/1,234'), cell('50.0%', '42/84'), cell('50.0%', '617/1,234')])
   })
 })
+
+// ── doctor-pick: 원장님 한 분만 보기(spec doctor-pick AC-2723.1, design.md §1 'injRate.ts') ──
+describe('injRates — 원장님 한 분만 보기(ctx.only)', () => {
+  const ONLY: InjPaperContext = { ...CTX, only: PARK }
+
+  it("AC-2723.1: 머리 띠 셋째 꼬리표는 {X}만 보기, 줄은 X 줄(첫째 색 0) 하나와 '병원 전체'(둘째 색 1, 병원 모든 원장님 합 그대로)", () => {
+    const full = injRates(BASE, ALL, CTX)
+    const view = injRates(BASE, ALL, ONLY)
+    expect(view.band).toEqual({ ...full.band, chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '박바다 원장만 보기', '묶음: block · 도수 · 충격파'] })
+    expect(view.rows).toEqual([
+      { ...full.rows.find((row) => row.name === PARK)!, color: 0 },
+      { ...full.rows.at(-1)!, color: 1 },
+    ])
+    // 박바다: block 신환 0/0 · 재진 118/263, 도수 8/10 · 0/20, 충격파 없음 / 병원 전체: block 57/84 · 1,117/1,497
+    expect(view.rows[0]!.cells).toEqual([DASH, cell('44.9%', '118/263'), cell('80.0%', '8/10'), cell('0.0%', '0/20'), DASH, DASH])
+    expect(view.rows[1]).toMatchObject({ name: '병원 전체', total: true })
+    expect(view.rows[1]!.cells.slice(0, 2)).toEqual([cell('67.9%', '57/84'), cell('74.6%', '1,117/1,497')])
+    expect([view.title, view.sub, view.groups, view.note]).toEqual([full.title, full.sub, full.groups, full.note])
+  })
+
+  it('AC-2723.1: X가 그 달 첫째 원장님이어도 X 줄 색 0 · 병원 전체 색 1, 다른 묶음에만 있는 원장님 줄은 없다', () => {
+    const view = injRates(BASE, ALL, { ...CTX, only: KIM })
+    expect(view.rows.map((row) => [row.name, row.color, row.total])).toEqual([
+      [KIM, 0, false],
+      ['병원 전체', 1, true],
+    ])
+    expect(view.band.chips[2]).toBe('김하늘 원장만 보기')
+  })
+
+  it('AC-2723.1: 진료의 코드 둘이 이름 하나를 쓰면(같은 이름 줄 둘) X 줄 하나에 두 줄을 더한다', () => {
+    const twice = page(month([doc(KIM, c(10, 40, 30, 600, 500, 1)), doc(PARK, c(20, 10, 5, 100, 50, 1)), doc(KIM, c(10, 44, 27, 634, 499, 1))], c(22, 94, 62, 1334, 1049, 3)))
+    const view = injRates(twice, [{ name: 'block', month: twice.month }], { ...CTX, only: KIM })
+    expect(view.rows).toEqual([
+      { name: KIM, color: 0, total: false, cells: [cell('67.9%', '57/84'), cell('81.0%', '999/1,234')] },
+      { name: '병원 전체', color: 1, total: true, cells: [cell('66.0%', '62/94'), cell('78.6%', '1,049/1,334')] },
+    ])
+  })
+})

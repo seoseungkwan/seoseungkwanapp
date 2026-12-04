@@ -1,7 +1,7 @@
 import { formatCount } from '@/components/charts/format'
 import { addMonths, monthRange } from '@/lib/analytics/dates'
 import type { InjCohort, InjCohortCell, InjWeekPage } from '@/types/injWeek'
-import { injBandRight, injColorOf, injPct, type InjBand, type InjPaperContext } from './injWeekText'
+import { injBandRight, injColorOf, injOnlyChip, injPct, type InjBand, type InjPaperContext } from './injWeekText'
 
 // 신환 따라가기 보기 (spec treat-cohort REQ-2574 · cohort-revisit REQ-2584 · cohort-repeat REQ-2594, 시안 docs/mockups/treat-rate mock3 5쪽 아래 · mock4 칸 · mock5 작은 표).
 // React 없는 순수 함수: 그 달 장(InjWeekPage)의 cohort(Worker가 센 원장님마다 + 병원 전체 칸) → 큰 표와 그 아래 작은 표에 그릴 글자·막대 폭.
@@ -12,6 +12,8 @@ import { injBandRight, injColorOf, injPct, type InjBand, type InjPaperContext } 
 // 평균 재진 간격 = span ÷ (visits − fresh)일. 나눌 수가 0이면 '–'. 평균·%는 소수 한 자리(injPct와 같은 꼴), 수는 천 단위 쉼표.
 // 작은 표(repeat, 첫날 묶음 신환만): 다시 받은 율 = firstBack ÷ grpFirst, 1명 평균 = firstRepeat ÷ firstBack번, 다음 묶음까지 = firstGap ÷ firstBack일.
 // cohort가 없는 장(이 기능 전 저장본)은 줄 없이 '아직 없어요' 상자 글(missing), 작은 표는 null. 칸에 firstBack이 없으면(cohort-repeat 전 저장본) 작은 표만 missing 한 줄.
+// 원장님 한 분만 보기(spec doctor-pick AC-2723.2): ctx.only = X면 두 표 모두 원장님 줄은 X 하나(첫째 색 0 — cohort에 X 칸이 없으면 0),
+// '병원 전체' 줄은 둘째 색(1)이고 병원 모든 신환 그대로, 머리 띠 셋째 꼬리표 '{X}만 보기'
 
 /** 표 칸 하나. sub = 전환율 칸 둘째 줄, bar = 막대 폭 0~1 */
 export type InjCohortTd = { text: string; sub?: string; bar?: number }
@@ -112,14 +114,14 @@ function repeatCellsOf(c: InjCohortCell): InjCohortTd[] {
   ]
 }
 
-/** 줄(AC-2574.3 · AC-2594.3): 그 달 원장님 줄 차례(같은 이름은 처음 한 번) + 병원 전체. 두 표가 같은 줄을 쓴다 */
-function rowsOf(page: InjWeekPage, cohort: InjCohort, cellsOf: (c: InjCohortCell) => InjCohortTd[]): InjCohortRow[] {
+/** 줄(AC-2574.3 · AC-2594.3): 그 달 원장님 줄 차례(같은 이름은 처음 한 번) + 병원 전체. 두 표가 같은 줄을 쓴다. only = 한 분 보기 이름(X 한 줄, 색 0) */
+function rowsOf(page: InjWeekPage, cohort: InjCohort, cellsOf: (c: InjCohortCell) => InjCohortTd[], only: string | undefined): InjCohortRow[] {
   const m = page.month
-  const names = [...new Set(m.doctors.map((d) => d.name))]
+  const names = only === undefined ? [...new Set(m.doctors.map((d) => d.name))] : [only]
   const doctorRows = names.map(
     (name): InjCohortRow => ({
       name,
-      color: injColorOf(m, name),
+      color: only === undefined ? injColorOf(m, name) : 0,
       total: false,
       cells: cellsOf(cohort.doctors.find((d) => d.name === name)?.cell ?? ZERO),
     }),
@@ -142,27 +144,27 @@ export function injCohort(page: InjWeekPage, ctx: InjPaperContext, who: 'admin' 
   return {
     band: {
       title: `${m.month.slice(0, 4)}년 ${M}월 ${TITLE}`,
-      chips: [ctx.hospitalName, range, `원장님 ${m.doctors.length}명`, `치료 묶음: ${g}`],
+      chips: [ctx.hospitalName, range, ctx.only === undefined ? `원장님 ${m.doctors.length}명` : injOnlyChip(ctx.only), `치료 묶음: ${g}`],
       right: injBandRight(ctx),
     },
     title: TITLE,
     sub: `${M}월 신환이 ${monthDay(last)}까지 몇 번 다시 왔고, 그중 '${g}' 묶음은 몇 번인지`,
     columns: columns(g),
-    rows: cohort === undefined ? [] : rowsOf(page, cohort, cellsOf),
+    rows: cohort === undefined ? [] : rowsOf(page, cohort, cellsOf, ctx.only),
     partial: upTo === null ? null : `${monthDay(upTo)}까지 센 숫자예요. ${N}월이 끝나면 굳어요.`,
     note: note(M, last, g),
     missing: cohort === undefined ? { title: MISSING_TITLE, text: MISSING_TEXT[who] } : null,
-    repeat: cohort === undefined ? null : repeatOf(page, cohort, last, g, who),
+    repeat: cohort === undefined ? null : repeatOf(page, cohort, last, g, who, ctx.only),
   }
 }
 
 /** 작은 표(AC-2594.3·2594.5). 저장본 검사가 한 cohort 안 칸의 열쇠 모음을 같게 하므로 total만 보고 셋이 있는지 정한다 */
-function repeatOf(page: InjWeekPage, cohort: InjCohort, last: string, g: string, who: 'admin' | 'clinic'): InjCohortRepeat {
+function repeatOf(page: InjWeekPage, cohort: InjCohort, last: string, g: string, who: 'admin' | 'clinic', only: string | undefined): InjCohortRepeat {
   const ready = cohort.total.firstBack !== undefined
   return {
     title: repeatTitle(g),
     columns: repeatColumns(g),
-    rows: ready ? rowsOf(page, cohort, repeatCellsOf) : [],
+    rows: ready ? rowsOf(page, cohort, repeatCellsOf, only) : [],
     note: repeatNote(last, g),
     missing: ready ? null : `${REPEAT_MISSING}${MISSING_TEXT[who]}`,
   }

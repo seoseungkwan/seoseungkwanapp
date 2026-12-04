@@ -1,6 +1,7 @@
 import { formatCount } from '@/components/charts/format'
 import { formatWon } from '@/components/revenue/money'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSpan } from '@/types/injWeek'
+import { injOneDoctor } from './injDoctor'
 
 // 주차별 치료 현황 종이의 글자·계산 보기 (spec inj-week REQ-8403 · REQ-8405, treat-week REQ-1901 · REQ-1904 · REQ-1905, design.md §4, 시안 docs/mockups/treat-week 2판 page1()·page2()).
 // React 없는 순수 함수: Worker가 센 한 장(InjWeekPage) → 종이 두 장(1장 주차별 현황 · 2장 원장님 비교)에 그릴 글자·숫자·막대 폭.
@@ -12,6 +13,9 @@ import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSpan }
 // 저장본 종이(spec inj-save AC-8205.4·8205.5): 머리 오른쪽 '… 저장'(ctx.savedAt)과 저장 시각·저장된 달 글(savedStamp·savedClock·savedMonths, 한국 시각).
 // 묶음 이름(spec treat-rate REQ-2561 · REQ-2562): 요약 칸 앞 둘·원장님 표 제목·총평·그래프 앞 둘에 고른 묶음 이름({g}), 원장님 표 위 '읽는 법' 한 줄(guide).
 // 원장님별 치료율 장(injRate.ts)이 같은 글을 쓰도록 달 범위·머리 오른쪽·비율 글·원장님 색을 내보낸다(injMonthRange·injBandRight·injPct·injColorOf).
+// 원장님 한 분만 보기(spec doctor-pick REQ-2722, design.md §1): ctx.only = X면 X 것만 거른 장(injOneDoctor)으로 센다 — 머리 띠 셋째 꼬리표 '{X}만 보기',
+// 요약 칸 이름 앞말 '병원 ' 없음, 총평 첫 줄 앞말 '{X}: '·견주기 줄 없음, 2장 원장님 나란히 없음. 2장 1회 신환 '병원 N%'만 거르기 전 병원 합으로 센다.
+// 원장님 색은 거른 달 차례라 X가 첫째 색이다. ctx.only가 없으면 지금과 한 글자도 다르지 않다
 
 /** 그 주 신환(또는 재진)이 이보다 적으면 그 치료율은 흐리고 전주 대비를 뺀다(AC-8403.4). 1회 신환율은 신환 치료가 이보다 적을 때 흐림(AC-1904.2) */
 export const INJ_THIN = 10
@@ -88,8 +92,11 @@ export type InjPaperView = {
   /** 원장님 표 위 '읽는 법' 한 줄(treat-rate AC-2562.1) */
   guide: string
 }
-/** savedAt = 저장본 종이의 저장 시각('YYYY-MM-DD HH:mm', 한국 시각). 있으면 머리 오른쪽 둘째 줄이 '… 저장'(inj-save AC-8205.5), 없으면 '{loadedOn} 불러옴' */
-export type InjPaperContext = { hospitalName: string; groupName: string; loadedOn: string; note: string; savedAt?: string }
+/**
+ * savedAt = 저장본 종이의 저장 시각('YYYY-MM-DD HH:mm', 한국 시각). 있으면 머리 오른쪽 둘째 줄이 '… 저장'(inj-save AC-8205.5), 없으면 '{loadedOn} 불러옴'.
+ * only = '원장님' 칸에서 고른 이름(doctor-pick). 없으면 '전체'. 부르는 쪽은 그 달에 그 이름이 있는 장에만 준다(없으면 '전체'로 그린다)
+ */
+export type InjPaperContext = { hospitalName: string; groupName: string; loadedOn: string; note: string; savedAt?: string; only?: string }
 
 const DASH = '–'
 const NONE: InjDelta = { text: DASH, dir: null }
@@ -117,6 +124,8 @@ const RATE_TICKS: [string, string, string] = ['0%', '50%', '100%']
 const MONEY_HEADROOM = 1.15
 const WON_PER_MAN = 10_000
 const LEGEND_TAIL = ' 원장'
+/** 요약 칸 이름 앞말(한 분 보기면 없음, doctor-pick AC-2722.1) */
+const HOSPITAL_LEAD = '병원 '
 // 1장 계산 글(AC-1904.4)
 const foot1 = (group: string) =>
   `계산: 원장님 = 접수할 때 정한 진료의 · 주차 = 그 달 안 일~토 · 신환 = 비트 신환 표시가 있는 환자·날, 재진 = 그 밖의 환자·날(하루에 여러 번 접수해도 1건) · 치료 = 그날 '${group}' 묶음 처방을 받음 · 진료일수 = 그 원장님이 환자를 본 날 · 진료비 = 비트 총진료비(수납한 날·수납 진료의, '원장님별 환자·매출'과 같음) · 일평균 = 총 진료비 ÷ 진료일수 · 1회 진료비 = 총 진료비 ÷ (신환+재진) · 회색 치료율 = 그 주 건수가 ${INJ_THIN}건보다 적어 흔들림이 커요(전주 대비도 빼요) · 1회 신환 = 그 주 '${group}' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람(이번 달은 말일 뒤에 굳어요) · 1회 신환율 = 1회 신환 ÷ 신환 치료`
@@ -250,28 +259,32 @@ export function lineText(line: InjLine): string {
 }
 
 export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView {
-  const m = page.month
-  const prev = page.previous
+  // 한 분 보기(doctor-pick): X 것만 거른 장으로 센다. 그 달에 X가 없으면(부르는 쪽이 부르지 않는 경우) 전체 보기
+  const one = ctx.only === undefined ? null : injOneDoctor(page, ctx.only)
+  const only = one === null ? null : (ctx.only ?? null)
+  const seen = one ?? page
+  const m = seen.month
+  const prev = seen.previous
   const M = monthNo(`${m.month}-01`)
   const partial = m.to < m.last
   const upTo = dayNo(m.to)
   const g = ctx.groupName
 
   return {
-    band: band(`${yearMonth(m)} 주차별 치료 현황`, m, ctx, true),
-    kpis: kpis(m.total, prev?.total ?? null, partial ? upTo : null, g),
+    band: band(`${yearMonth(m)} 주차별 치료 현황`, m, ctx, true, only),
+    kpis: kpis(m.total, prev?.total ?? null, partial ? upTo : null, g, only === null ? HOSPITAL_LEAD : ''),
     rooms: m.doctors.map((doc) => room(m, doc, sameName(prev, doc.name), M, partial, g)),
-    review: review(m, prev, M, partial ? upTo : null, ctx.note, g),
+    review: review(m, prev, M, partial ? upTo : null, ctx.note, g, only),
     doctors: m.doctors.map((d) => (d.name.endsWith(LEGEND_TAIL) ? d.name.slice(0, -LEGEND_TAIL.length) : d.name)),
     charts: charts(m, g),
     foot: foot1(g),
     compare: {
-      band: band(`${yearMonth(m)} 원장님 비교`, m, ctx, false),
+      band: band(`${yearMonth(m)} 원장님 비교`, m, ctx, false, only),
       foot: foot2(ctx.groupName),
-      side: m.doctors.length < 2 ? null : side(m, prev, M),
-      fate: fate(m, page.fates, M),
-      once: onceSection(m, M, ctx.groupName, partial),
-      fee: fee(m, page.fees, M),
+      side: only !== null || m.doctors.length < 2 ? null : side(m, prev, M),
+      fate: fate(m, seen.fates, M),
+      once: onceSection(m, M, ctx.groupName, partial, page.month.total),
+      fee: fee(m, seen.fees, M),
     },
     guide: guide(g),
   }
@@ -288,26 +301,31 @@ export function injBandRight(ctx: InjPaperContext): [string, string] {
   return [RIGHT_LEAD, ctx.savedAt === undefined ? `${ctx.loadedOn} 불러옴` : `${ctx.savedAt} 저장`]
 }
 
-// 머리 띠(AC-8403.1·8405.1): 꼬리표 넷. ' 통합'은 1장에서 원장님이 둘 이상일 때만
-function band(title: string, m: InjWeekMonth, ctx: InjPaperContext, merged: boolean): InjBand {
+/** 한 분 보기 머리 띠 셋째 꼬리표(doctor-pick AC-2722.1 · AC-2722.3 · AC-2723.1) — 원장님별 치료율 · 신환 따라가기도 씀 */
+export function injOnlyChip(name: string): string {
+  return `${name}만 보기`
+}
+
+// 머리 띠(AC-8403.1·8405.1): 꼬리표 넷. ' 통합'은 1장에서 원장님이 둘 이상일 때만. 한 분 보기면 셋째가 '{X}만 보기'(doctor-pick)
+function band(title: string, m: InjWeekMonth, ctx: InjPaperContext, merged: boolean, only: string | null): InjBand {
   const n = m.doctors.length
   return {
     title,
-    chips: [ctx.hospitalName, injMonthRange(m), `원장님 ${n}명${merged && n > 1 ? ' 통합' : ''}`, `치료 묶음: ${ctx.groupName}`],
+    chips: [ctx.hospitalName, injMonthRange(m), only !== null ? injOnlyChip(only) : `원장님 ${n}명${merged && n > 1 ? ' 통합' : ''}`, `치료 묶음: ${ctx.groupName}`],
     right: injBandRight(ctx),
   }
 }
 
 // 요약 칸 일곱(AC-8403.2 · AC-1904.1 · AC-2561.1). 대비는 둥근 꼬리표 글(괄호 없음). upTo = 덜 불러온 달의 끝 날(총 진료비는 견주지 않음, 1회 신환율은 집계 중).
-// 앞 둘 이름에 묶음 이름(g)
-function kpis(h: InjCell, ph: InjCell | null, upTo: number | null, g: string): InjKpi[] {
+// 앞 둘 이름에 묶음 이름(g). lead = 이름 앞말('병원 ', 한 분 보기면 없음 — doctor-pick AC-2722.1)
+function kpis(h: InjCell, ph: InjCell | null, upTo: number | null, g: string, lead: string): InjKpi[] {
   const before = <T>(pick: (c: InjCell) => T) => (ph === null ? null : pick(ph))
   const partial = upTo !== null
   return [
-    { label: `병원 신환 ${g} 치료율`, value: pct(freshRate(h)), delta: pp(freshRate(h), before(freshRate), false) },
-    { label: `병원 재진 ${g} 치료율`, value: pct(againRate(h)), delta: pp(againRate(h), before(againRate), false) },
+    { label: `${lead}신환 ${g} 치료율`, value: pct(freshRate(h)), delta: pp(freshRate(h), before(freshRate), false) },
+    { label: `${lead}재진 ${g} 치료율`, value: pct(againRate(h)), delta: pp(againRate(h), before(againRate), false) },
     {
-      label: partial ? '병원 1회 신환율 (집계 중)' : '병원 1회 신환율',
+      label: `${lead}1회 신환율${partial ? ' (집계 중)' : ''}`,
       value: pct(onceRate(h)),
       // 이 달 칸에 once가 없으면(옛 저장본) 대비도 – · 집계 중이면 앞 달과 견주지 않음
       delta: h.once === undefined ? NONE : partial ? { text: `${DASH} (이번 달은 말일 뒤에 굳어요)`, dir: null } : pp(onceRate(h), before(onceRate), false),
@@ -316,7 +334,7 @@ function kpis(h: InjCell, ph: InjCell | null, upTo: number | null, g: string): I
     { label: '일평균 진료비', value: won(daily(h)), delta: rel(daily(h), before(daily)) },
     { label: '1회 진료비', value: won(perVisit(h)), delta: rel(perVisit(h), before(perVisit)) },
     {
-      label: '병원 총 진료비',
+      label: `${lead}총 진료비`,
       value: won(h.amount),
       delta: upTo !== null ? { text: `${DASH} (${upTo}일까지라 견주지 않아요)`, dir: null } : rel(h.amount, before((c) => c.amount)),
     },
@@ -408,14 +426,14 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number, pa
 }
 
 // 이달의 총평(AC-8403.5 · AC-1904.3): ① 병원(1회 신환율 — 집계 중이면 대비 대신 (집계 중)) ② 진료비 가장 많은 원장님 기준 견주기 ③ 덜 불러온 달 + 직접 쓴 말(따로).
-// ①·②의 치료율 글에 묶음 이름(g, AC-2561.3)
-function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: number | null, note: string, g: string): InjPaperView['review'] {
+// ①·②의 치료율 글에 묶음 이름(g, AC-2561.3). 한 분 보기(only)면 ① 앞말이 '{X}: '이고 ②가 없다(doctor-pick AC-2722.2)
+function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: number | null, note: string, g: string, only: string | null): InjPaperView['review'] {
   const h = m.total
   const ph = prev?.total ?? null
   const partial = upTo !== null
   const lines: InjLine[] = [
     [
-      `병원: 신환 ${g} 치료율 ${pct(freshRate(h))} `,
+      `${only ?? '병원'}: 신환 ${g} 치료율 ${pct(freshRate(h))} `,
       pp(freshRate(h), ph && freshRate(ph)),
       ` · 1회 신환율 ${pct(onceRate(h))}${partial ? '(집계 중)' : ' '}`,
       ...(partial ? [] : [pp(onceRate(h), ph && onceRate(ph))]),
@@ -427,7 +445,7 @@ function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: num
       rel(daily(h), ph && daily(ph)),
     ],
   ]
-  if (m.doctors.length > 1) {
+  if (only === null && m.doctors.length > 1) {
     // 같으면 줄 차례가 앞인 분
     const lead = m.doctors.reduce((best, d) => (d.total.amount > best.total.amount ? d : best), m.doctors[0])
     for (const x of m.doctors) {
@@ -504,12 +522,13 @@ function fate(m: InjWeekMonth, fates: readonly InjFate[], M: number): InjCompare
 }
 
 // 2장 1회 신환 환자(AC-1905.1~1905.3). 원장님 합 칸마다 한 줄(장의 원장님 줄 차례). 폭 = 명 ÷ 신환 치료(반올림 없음 — 두 조각 합 100%),
-// 글 = 반올림 %가 8 이상인 조각만, 큰 글 = 그 원장님 1회 신환율. 병원 합에 once가 없으면(옛 저장본) 줄 대신 옛 저장본 글
-function onceSection(m: InjWeekMonth, M: number, group: string, partial: boolean): InjComparePaper['once'] {
+// 글 = 반올림 %가 8 이상인 조각만, 큰 글 = 그 원장님 1회 신환율. 병원 합에 once가 없으면(옛 저장본) 줄 대신 옛 저장본 글.
+// 줄 끝 '병원 N%' = whole(거르기 전 병원 합 — 한 분 보기여도 병원 전체, doctor-pick AC-2722.3)
+function onceSection(m: InjWeekMonth, M: number, group: string, partial: boolean, whole: InjCell): InjComparePaper['once'] {
   const head = { title: '1회 신환 환자', sub: `· ${M}월 '${group}' 받은 신환 중, 그 달 말일까지 다시 안 받음${partial ? ' · 집계 중' : ''}`, note: ONCE_NOTE }
   if (m.total.once === undefined) return { ...head, rows: [], empty: ONCE_OLD }
   if (m.doctors.length === 0) return { ...head, rows: [], empty: NO_FRESH }
-  const hospital = pct(onceRate(m.total))
+  const hospital = pct(onceRate(whole))
   const rows = m.doctors.map((doc): InjOnceRow => {
     const t = doc.total
     const cohort = t.freshInj
