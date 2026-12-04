@@ -92,6 +92,8 @@ export type RunDeps = {
   signal?: AbortSignal
   /** 같은 날 이어 하기 run이면 참 — uploadPlan에 그대로 넘긴다(spec upload-new-day AC-2502.3) */
   again?: boolean
+  /** 신환 따라가기 한 번 채우기(treat-cohort AC-2573.2). due = 아직 안 함, done = inj-week 할 일을 다 마친 뒤 한 번 부름. 없으면 due 거짓 */
+  injFill?: { due: boolean; done(): void }
 }
 
 // 매출·통계 덩어리 하나만 실패로 치는 번호(다음 일을 계속하고 마지막에 알린다). 그 밖 번호는 거기서 멈춘다
@@ -217,7 +219,11 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
     return null
   }
   const flags = groups === null ? null : { rx: groups.rx.length > 0, sunap: groups.sunap !== null }
-  const inj = groups?.inj && injMarks !== null ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks } : null
+  // all = 신환 따라가기 한 번 채우기가 아직이면 세 달 × 묶음 모두(treat-cohort AC-2573.2)
+  const inj =
+    groups?.inj && injMarks !== null
+      ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks, all: deps.injFill?.due === true }
+      : null
   const snap = snapOf(groups, snapRead)
   const planWith = (helperVersion: string | null) =>
     uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups), again: deps.again })
@@ -356,7 +362,8 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           await snapTask(task, { access, bridge, worker, guard, ready, today, state: snapState, over: () => halted || deps.now() - startedAt >= RUN_MS })
         } else if (task.kind === 'inj-week') {
           // 통계 조각과 같은 읽기·Worker 계산(남김) 한 번 → jobs 차례로 묶음마다 할 달만 한 달씩 물어 ready 장만 그 묶음으로 저장
-          // (통계 줄·덮은 기간은 저장하지 않는다). 묶음 사이마다 끊김·5분 한도를 보고 넘었으면 남은 묶음은 다음 날(AC-1906.5)
+          // (통계 줄·덮은 기간은 저장하지 않는다). 묶음 사이마다 끊김·5분 한도를 보고 넘었으면 남은 묶음은 다음 날(AC-1906.5).
+          // 묶음을 끊김 없이 다 마쳤으면(던지지 않음) 신환 따라가기 한 번 채우기 끝(treat-cohort AC-2573.2)
           const groups = ready.groups!
           const named = [groups.inj!, ...(groups.injOthers ?? [])]
           const { id } = await guard(bridge.stream('stats.rows', task.read))
@@ -364,13 +371,18 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
             requestLoad(worker, { streamId: id, from: task.read.from, to: task.read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap, monthOnce: monthOnceOf(groups) }),
           )
           if (view.quality !== 'valid') throw new TaskError('E-BIT-DATA-UNSURE')
+          let cut = false
           for (const job of task.jobs) {
-            if (halted || deps.now() - startedAt >= RUN_MS) break
+            if (halted || deps.now() - startedAt >= RUN_MS) {
+              cut = true
+              break
+            }
             const group = named.find((item) => item.key === job.key)
             if (group === undefined) continue
             const pages = await collectInjPages((request) => guard(requestInjWeek(worker, request)), job.key, { months: job.months })
             if (pages.length > 0) await access.saveInjWeeks(saveRowsOf(pages, group))
           }
+          if (!cut && deps.injFill?.due) deps.injFill.done()
         } else {
           const groups = ready.groups!
           const { part } = task
