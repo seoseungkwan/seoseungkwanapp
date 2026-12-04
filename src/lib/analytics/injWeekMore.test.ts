@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RxGroupDef } from '@/types/analysis'
+import type { InjCohort, InjCohortCell } from '@/types/injWeek'
 import { NO_DOCTOR } from './doctorStats'
 import { injWeekMonth } from './injWeek'
 import { injWeekMore, type InjMoreInput } from './injWeekMore'
@@ -217,7 +218,7 @@ describe('AC-8401.10 주사한 날 진료비: 환자·날 금액 줄로 주사�
     expect(injWeekMore({ ...CASE, pays: [] }).fees).toEqual([])
   })
 
-  it('AC-8401.10: 답에는 원장님 이름·숫자만 있다(환자 번호·날짜·환자별 금액 없음)', () => {
+  it('AC-8401.10·AC-2571.6: 답에는 원장님 이름·숫자만 있다(환자 번호·환자별 금액 없음, 날짜는 신환 따라가기의 그 달 날짜 둘 cohort.to·cohort.last뿐)', () => {
     const view = injWeekMore({ ...CASE, days: [fresh(7601, '2026-11-03')] })
     const keys = new Set<string>()
     const walk = (value: unknown): void => {
@@ -230,8 +231,262 @@ describe('AC-8401.10 주사한 날 진료비: 환자·날 금액 줄로 주사�
       }
     }
     walk(view)
-    expect([...keys].sort()).toEqual(['amount', 'cohort', 'fates', 'fees', 'inj', 'n', 'name', 'none', 'other', 'plain', 'same', 'waiting'])
-    const json = JSON.stringify(view)
+    expect([...keys].sort()).toEqual([
+      'amount',
+      'back',
+      'cell',
+      'cohort',
+      'doctors',
+      'fates',
+      'fees',
+      'fresh',
+      'grpFirst',
+      'grpFresh',
+      'grpVisits',
+      'inj',
+      'last',
+      'n',
+      'name',
+      'none',
+      'other',
+      'plain',
+      'same',
+      'span',
+      'to',
+      'total',
+      'visits',
+      'waiting',
+    ])
+    // 날짜는 cohort의 그 달 날짜 둘(불러온 끝 날·말일)뿐이다 — 둘을 빼면 날짜 모양이 없다
+    const { cohort, ...rest } = view
+    const { to, last, ...counts } = cohort
+    expect([to, last]).toEqual(['2026-11-30', '2026-11-30'])
+    const json = JSON.stringify({ ...rest, cohort: counts })
     expect(json).not.toMatch(/76\d\d|2026-|30000|35000/)
+  })
+})
+
+// ── 신환 따라가기(treat-cohort REQ-2571): 그 달 신환(한 사람 한 번 — 가장 이른 신환 표시 날이 첫날)을 첫날부터
+// 그 달 안 불러온 끝 날(to)까지 따라가 첫날 원장님 줄과 병원 전체에 센다. 11월 말일 = 11/30, 묶음 = INJ(빼는 처방 XOUT) ──
+const cell = (over: Partial<InjCohortCell> = {}): InjCohortCell => ({
+  fresh: 0,
+  back: 0,
+  visits: 0,
+  grpVisits: 0,
+  grpFresh: 0,
+  grpFirst: 0,
+  span: 0,
+  ...over,
+})
+const COHORT_KEYS = ['fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span'] as const
+
+// AC-2571.5 관계: 모두 0 이상 정수, back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits,
+// (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 30 × back, total 칸마다 = doctors 칸의 합
+function expectSane(cohort: InjCohort) {
+  for (const c of [...cohort.doctors.map((row) => row.cell), cohort.total]) {
+    expect(Object.keys(c).sort()).toEqual([...COHORT_KEYS].sort())
+    for (const key of COHORT_KEYS) {
+      expect(Number.isSafeInteger(c[key])).toBe(true)
+      expect(c[key]).toBeGreaterThanOrEqual(0)
+    }
+    expect(c.back).toBeLessThanOrEqual(c.fresh)
+    expect(c.grpFirst).toBeLessThanOrEqual(c.grpFresh)
+    expect(c.grpFresh).toBeLessThanOrEqual(c.fresh)
+    expect(c.grpFresh).toBeLessThanOrEqual(c.grpVisits)
+    expect(c.grpVisits).toBeLessThanOrEqual(c.visits)
+    expect(c.fresh).toBeLessThanOrEqual(c.visits)
+    expect(c.back === 0).toBe(c.visits === c.fresh)
+    expect(c.visits - c.fresh).toBeLessThanOrEqual(c.span)
+    expect(c.span).toBeLessThanOrEqual(30 * c.back)
+  }
+  for (const key of COHORT_KEYS) {
+    expect(cohort.total[key]).toBe(cohort.doctors.reduce((sum, row) => sum + row.cell[key], 0))
+  }
+}
+
+const COHORT = input({
+  ...clinic([
+    [8101, '2026-10-20', 'DA'], // 첫날 앞 → 안 셈
+    [8101, '2026-11-03', 'DA', 'INJ1'], // 첫날(가원장) · 첫날 그 묶음
+    [8101, '2026-11-03', 'DA'], // 같은 날 두 번째 접수 → 내원 날 하나
+    [8101, '2026-11-20', 'DB', 'MAN1'], // 두 번째 신환 표시 → 내원 날로만(이날 원장님 나원장은 안 봄)
+    [8101, '2026-12-02', 'DA', 'INJ1'], // 다음 달 → 안 셈
+    [8102, '2026-11-05', 'DD', 'MAN1'], // 첫날(코드 DD = 가원장) · 첫날엔 묶음 없음
+    [8102, '2026-11-12', 'DB', 'INJ2'], // 나중에 그 묶음(나원장이 봐도 첫날 원장님 줄)
+    [8102, '2026-11-26', 'DD', 'inj1', 'XOUT'], // 빼는 처방 → 묶음 아님
+    [8103, '2026-11-10', 'DB', 'MAN1'], // 다시 안 옴
+    [8104, '2026-11-15', 'DB', 'INJ1'],
+    [8104, '2026-11-16', 'DB', 'INJ1'],
+    [8104, '2026-11-30', 'DB', 'MAN1'], // 말일
+    [8105, '2026-11-04', 'DA', 'INJ1'], // 재진 → 신환 아님
+    [8106, '2026-10-28', 'DA'], // 앞 달 신환
+    [8106, '2026-11-02', 'DA'],
+    [8108, '2026-11-06', undefined, 'MAN1'], // 접수 줄 없음 → 진료의 미지정
+    [-1, '2026-11-05', 'DB', 'INJ1'], // 차트번호 없는 줄
+  ]),
+  days: [
+    fresh(8101, '2026-11-03'),
+    fresh(8101, '2026-11-20'),
+    fresh(8102, '2026-11-05'),
+    fresh(8103, '2026-11-10'),
+    fresh(8104, '2026-11-15'),
+    fresh(8105, '2026-11-04', false),
+    fresh(8106, '2026-10-28'),
+    fresh(8107, '2026-11-08'), // 내원 날(접수·진료 줄)이 없는 신환 표시 → 안 셈
+    fresh(8108, '2026-11-06'),
+    fresh(-1, '2026-11-05'),
+  ],
+})
+// 1장 원장님 차례: 나원장(DB 환자·날 6) · 가원장(DA 3) · 가원장(DD 2) · 진료의 미지정(1)
+const orderOf = (over: InjMoreInput) => monthOf(over).doctors.map((doctor) => doctor.name)
+
+// 말일까지 불러온 11월: 가원장 = 8101(11/03·11/20, 첫날 묶음, 17일) + 8102(11/05·11/12·11/26, 나중 묶음, 21일),
+// 나원장 = 8103(11/10) + 8104(11/15·11/16·11/30, 묶음 둘, 15일), 진료의 미지정 = 8108(11/06)
+const KA = cell({ fresh: 2, back: 2, visits: 5, grpVisits: 2, grpFresh: 2, grpFirst: 1, span: 38 })
+const NA = cell({ fresh: 2, back: 1, visits: 4, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 15 })
+const NONE = cell({ fresh: 1, visits: 1 })
+
+describe('AC-2571.1·AC-2571.2 injWeekMore: 신환 따라가기 칸', () => {
+  it('AC-2571.1·AC-2571.2: cohort.doctors = 장의 원장님 차례(같은 이름은 한 번) 가운데 신환 있는 원장님, 칸은 첫날부터 to까지 내원 날로 센다(손으로 센 11월)', () => {
+    const { cohort } = injWeekMore({ ...COHORT, order: orderOf(COHORT) })
+    expect(orderOf(COHORT)).toEqual(['나원장', '가원장', '가원장', NO_DOCTOR])
+    expect(cohort).toEqual({
+      to: '2026-11-30',
+      last: '2026-11-30',
+      doctors: [
+        { name: '나원장', cell: NA },
+        { name: '가원장', cell: KA },
+        { name: NO_DOCTOR, cell: NONE },
+      ],
+      total: cell({ fresh: 5, back: 3, visits: 10, grpVisits: 4, grpFresh: 3, grpFirst: 2, span: 53 }),
+    })
+  })
+
+  it('AC-2571.2: 신환 하나 — k = 첫날부터 to까지 내원 날 수. fresh +1 · visits +k · back +(k ≥ 2) · grpVisits = 묶음 날 · grpFresh·grpFirst · span = 마지막 내원 날 − 첫날', () => {
+    const one = (seen: Seen[], first: string, over: Partial<InjMoreInput> = {}) =>
+      injWeekMore(input({ ...clinic(seen), days: [fresh(8201, first)], order: ['가원장', '나원장'], ...over })).cohort
+    // 다시 안 옴, 첫날 묶음
+    expect(one([[8201, '2026-11-09', 'DA', 'INJ1']], '2026-11-09').total).toEqual(
+      cell({ fresh: 1, visits: 1, grpVisits: 1, grpFresh: 1, grpFirst: 1 }),
+    )
+    // 세 날, 첫날엔 묶음 없고 나중 둘 → 전환(나중), 뒤 날 원장님(나원장)은 안 봄
+    const later = one(
+      [
+        [8201, '2026-11-02', 'DA', 'MAN1'],
+        [8201, '2026-11-09', 'DB', 'INJ1'],
+        [8201, '2026-11-29', 'DB', 'INJ2'],
+      ],
+      '2026-11-02',
+    )
+    expect(later.doctors).toEqual([{ name: '가원장', cell: cell({ fresh: 1, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, span: 27 }) }])
+    expect(later.total).toEqual(later.doctors[0]!.cell)
+    // 그 묶음을 한 번도 안 받은 신환
+    expect(
+      one(
+        [
+          [8201, '2026-11-02', 'DA', 'MAN1'],
+          [8201, '2026-11-04', 'DA'],
+        ],
+        '2026-11-02',
+      ).total,
+    ).toEqual(cell({ fresh: 1, back: 1, visits: 2, span: 2 }))
+  })
+
+  it('AC-2571.1: 줄은 order 차례 — 같은 이름은 처음 한 번, 신환 없는 원장님(DC)은 없다. 신환이 없으면 doctors []·total 모두 0', () => {
+    const { cohort } = injWeekMore({ ...COHORT, order: ['DC', '가원장', NO_DOCTOR, '나원장', '가원장'] })
+    expect(cohort.doctors.map(({ name, cell }) => [name, cell])).toEqual([
+      ['가원장', KA],
+      [NO_DOCTOR, NONE],
+      ['나원장', NA],
+    ])
+    expect(injWeekMore({ ...COHORT, days: [], order: orderOf(COHORT) }).cohort).toEqual({
+      to: '2026-11-30',
+      last: '2026-11-30',
+      doctors: [],
+      total: cell(),
+    })
+  })
+
+  it('AC-2571.1: 신환은 그 달 안 불러온 날의 신환 표시만 — 불러온 첫 날(11/10) 앞 표시는 안 보고, 남은 표시(8101 11/20)가 첫날·그날 원장님이 된다', () => {
+    const clipped = { ...COHORT, range: { from: '2026-11-10', to: '2026-12-31' } }
+    const { cohort } = injWeekMore({ ...clipped, order: orderOf(clipped) })
+    // 나원장 = 8101(11/20, 다시 안 옴) + 8103(11/10) + 8104(11/15·11/16·11/30)
+    const na = cell({ fresh: 3, back: 1, visits: 5, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 15 })
+    expect(cohort).toEqual({ to: '2026-11-30', last: '2026-11-30', doctors: [{ name: '나원장', cell: na }], total: na })
+  })
+})
+
+describe('AC-2571.3 injWeekMore: 한 사람은 한 번(가장 이른 신환 표시 날)', () => {
+  it('AC-2571.3: 10/3·10/20 두 날 신환 표시 → 신환 한 명(첫날 10/3, 원장님 = 10/3의 원장님), 10/20은 내원 날 하나. 1장 fresh는 환자·날 둘', () => {
+    // 늦은 날 줄이 먼저 와도 가장 이른 날이 첫날이다
+    const twice = input({
+      month: '2026-10',
+      ...clinic([
+        [8301, '2026-10-20', 'DB', 'INJ1'],
+        [8301, '2026-10-03', 'DA', 'MAN1'],
+      ]),
+      days: [fresh(8301, '2026-10-20'), fresh(8301, '2026-10-03')],
+    })
+    const order = orderOf(twice)
+    const { cohort } = injWeekMore({ ...twice, order })
+    const ka = cell({ fresh: 1, back: 1, visits: 2, grpVisits: 1, grpFresh: 1, span: 17 })
+    expect(cohort).toEqual({ to: '2026-10-31', last: '2026-10-31', doctors: [{ name: '가원장', cell: ka }], total: ka })
+    // 1장은 지금처럼 환자·날 둘(가원장 10/3 · 나원장 10/20)
+    expect(monthOf(twice).total.fresh).toBe(2)
+    expect(monthOf(twice).doctors.map(({ name, total }) => [name, total.fresh]).sort()).toEqual([
+      ['가원장', 1],
+      ['나원장', 1],
+    ])
+  })
+
+  it('AC-2571.3: 큰 자료에서도 1장 fresh(환자·날 6) ≠ cohort fresh(사람 5) — 8101은 가원장 한 번', () => {
+    const { cohort } = injWeekMore({ ...COHORT, order: orderOf(COHORT) })
+    expect(monthOf(COHORT).total.fresh).toBe(6)
+    expect(cohort.total.fresh).toBe(5)
+  })
+})
+
+describe('AC-2571.4 injWeekMore: 말일까지 불러오지 않은 달', () => {
+  it('AC-2571.4: to = 그 달 안 불러온 끝 날(11/16), last = 말일(11/30), to 뒤 날은 안 본다', () => {
+    const part = { ...COHORT, range: { from: '2026-10-01', to: '2026-11-16' } }
+    const { cohort } = injWeekMore({ ...part, order: orderOf(part) })
+    // 가원장 = 8101(11/03만) + 8102(11/05·11/12, 7일), 나원장 = 8103 + 8104(11/15·11/16, 1일)
+    const ka = cell({ fresh: 2, back: 1, visits: 3, grpVisits: 2, grpFresh: 2, grpFirst: 1, span: 7 })
+    const na = cell({ fresh: 2, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 1 })
+    expect(cohort).toEqual({
+      to: '2026-11-16',
+      last: '2026-11-30',
+      doctors: [
+        { name: '나원장', cell: na },
+        { name: '가원장', cell: ka },
+        { name: NO_DOCTOR, cell: NONE },
+      ],
+      total: cell({ fresh: 5, back: 2, visits: 7, grpVisits: 4, grpFresh: 3, grpFirst: 2, span: 8 }),
+    })
+  })
+
+  it('AC-2571.4: 말일까지 불러왔으면(범위가 다음 달까지여도) to = last, 다음 달 내원은 안 센다', () => {
+    const { cohort } = injWeekMore({ ...COHORT, order: orderOf(COHORT) })
+    expect([cohort.to, cohort.last]).toEqual(['2026-11-30', '2026-11-30'])
+    expect(cohort.doctors.find((row) => row.name === '가원장')!.cell.visits).toBe(5) // 8101 12/02 없음
+  })
+})
+
+describe('AC-2571.5 injWeekMore: 칸 관계', () => {
+  it('AC-2571.5: 여러 자료(말일까지·덜 불러옴·앞을 덜 불러옴·신환 없음·2장 자료)에서 모든 칸이 0 이상 정수이고 관계가 맞으며 total = doctors 합', () => {
+    const cases: InjMoreInput[] = [
+      COHORT,
+      { ...COHORT, range: { from: '2026-10-01', to: '2026-11-16' } },
+      { ...COHORT, range: { from: '2026-11-10', to: '2026-12-31' } },
+      { ...COHORT, range: { from: '2026-11-01', to: '2026-11-01' } },
+      { ...COHORT, days: [] },
+      { ...COHORT, group: { id: 'g-man', codes: ['MAN1'] } },
+    ]
+    for (const one of cases) {
+      const { cohort } = injWeekMore({ ...one, order: orderOf(one) })
+      expectSane(cohort)
+      expect(cohort.total.fresh).toBeLessThanOrEqual(monthOf(one).total.fresh)
+    }
+    expectSane(injWeekMore({ ...COHORT, order: orderOf(COHORT) }).cohort)
   })
 })

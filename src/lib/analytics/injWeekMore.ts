@@ -1,12 +1,14 @@
-import type { InjFate, InjFee } from '@/types/injWeek'
-import { addDays, compareYmd } from './dates'
+import type { InjCohort, InjCohortCell, InjFate, InjFee } from '@/types/injWeek'
+import { addDays, compareYmd, diffDays, monthRange } from './dates'
 import { seenDays } from './doctorRx'
 import { doctorLabel, loadedInMonth, type InjWeekInput } from './injWeek'
 import type { ValuePay } from './patientValue'
 
-// 주차별 주사치료 현황 2장(원장님 비교) [환자 자료 구역] (spec inj-week AC-8401.9·AC-8401.10, design.md §1-2).
+// 주차별 주사치료 현황 2장(원장님 비교) [환자 자료 구역] (spec inj-week AC-8401.9·AC-8401.10, design.md §1-2)
+// + 신환 따라가기(spec treat-cohort REQ-2571, design.md §1).
 // 환자·날·원장님·신환·주사 판정은 1장(injWeekMonth)과 같고(seenDays, 같은 이름 규칙), 원장님 줄은 이름으로 묶는다 —
-// 코드가 달라도 이름이 같으면 한 줄이다. 결과에는 원장님 이름·숫자만 있다(환자 번호·날짜·환자별 금액 없음)
+// 코드가 달라도 이름이 같으면 한 줄이다. 결과에는 원장님 이름·숫자와 신환 따라가기의 그 달 날짜 둘(to·last)만 있다
+// (환자 번호·환자별 날짜·환자별 금액 없음)
 
 export type InjMoreInput = Omit<InjWeekInput, 'doctorDays'> & {
   pays: readonly ValuePay[] | null // 환자·날 금액 줄(bit.pays, 금액 줄이 없는 답이면 null)
@@ -15,8 +17,9 @@ export type InjMoreInput = Omit<InjWeekInput, 'doctorDays'> & {
 
 const WINDOW = 30 // 신환 날 + 30일 안 재방문(room-rx 신환 재방문과 같은 규칙)
 const dayKey = (p: number, d: string) => `${p}|${d}`
+const newCell = (): InjCohortCell => ({ fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0 })
 
-export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjFee[] | null } {
+export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjFee[] | null; cohort: InjCohort } {
   const { range } = input
   const { from, to } = loadedInMonth(range, input.month)
   const inside = (d: string) => compareYmd(d, from) >= 0 && compareYmd(d, to) <= 0
@@ -84,8 +87,54 @@ export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjF
     }
   }
 
+  // ── 신환 따라가기(treat-cohort AC-2571.1~AC-2571.4): 한 사람은 한 번 — 그 달 안 불러온 신환 표시 날 가운데 가장 이른 날이 첫날,
+  // 원장님 = 첫날 원장님. 첫날부터 to까지 그 환자 내원 날을 첫날 원장님 줄과 병원 전체에 센다(뒤 내원 날의 원장님은 안 봄) ──
+  const firstDay = new Map<number, string>() // 환자 → 첫날
+  for (const { p, d } of month) {
+    if (!freshKeys.has(dayKey(p, d))) continue
+    const was = firstDay.get(p)
+    if (was === undefined || compareYmd(d, was) < 0) firstDay.set(p, d)
+  }
+  const cohorts = new Map<string, { name: string; cell: InjCohortCell }>()
+  const total = newCell() // 모든 신환(= 원장님 줄의 합)
+  for (const [p, first] of firstDay) {
+    const name = nameOf(seen.get(dayKey(p, first))!.doc)
+    let row = cohorts.get(name)
+    if (row === undefined) {
+      row = { name, cell: newCell() }
+      cohorts.set(name, row)
+    }
+    // 첫날부터 to까지 그 환자 내원 날(오름차순 목록에서 첫날 자리부터): k = visits, 그 묶음 날 = grpVisits
+    const list = patientDays.get(p)!
+    let visits = 0
+    let grpVisits = 0
+    let lastSeen = first
+    for (let i = list.indexOf(first); i < list.length && compareYmd(list[i]!, to) <= 0; i++) {
+      const d = list[i]!
+      visits++
+      if (seen.get(dayKey(p, d))!.groups[0] === true) grpVisits++
+      lastSeen = d
+    }
+    const grpFirst = seen.get(dayKey(p, first))!.groups[0] === true
+    for (const c of [row.cell, total]) {
+      c.fresh++
+      c.visits += visits
+      c.grpVisits += grpVisits
+      if (visits >= 2) {
+        c.back++
+        c.span += diffDays(first, lastSeen)
+      }
+      if (grpVisits > 0) c.grpFresh++
+      if (grpFirst) c.grpFirst++
+    }
+  }
+
   // 줄은 장의 원장님 차례(같은 이름은 첫 차례 한 번), 센 것이 있는 이름만
   const names = [...new Set(input.order)]
   const inOrder = <T>(rows: ReadonlyMap<string, T>) => names.flatMap((name) => rows.get(name) ?? [])
-  return { fates: inOrder(fates), fees: fees === null ? null : inOrder(fees) }
+  return {
+    fates: inOrder(fates),
+    fees: fees === null ? null : inOrder(fees),
+    cohort: { to, last: monthRange(input.month).to, doctors: inOrder(cohorts), total },
+  }
 }
