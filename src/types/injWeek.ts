@@ -29,7 +29,7 @@ export type InjFee = { name: string; inj: { n: number; amount: number }; plain: 
 /** 신환 따라가기 칸(treat-cohort AC-2571.2). 모두 0 이상 정수. span = 내원 날이 둘 이상인 신환마다 (마지막 내원 날 − 첫날) 날수의 합 */
 export type InjCohortCell = { fresh: number; back: number; visits: number; grpVisits: number; grpFresh: number; grpFirst: number; span: number }
 /**
- * 신환 따라가기(treat-cohort REQ-2571). to = 그 달 안 불러온 끝 날(= month.to), last = 그 달 말일(= month.last), to < last면 집계 중.
+ * 신환 따라가기(treat-cohort REQ-2571). to = 불러온 범위 끝 날과 last 가운데 이른 날(그 달을 덜 불러왔으면 month.to), last = 다음 달 말일, to < last면 집계 중.
  * doctors = 신환이 한 명 이상인 원장님(이름)만, 장의 원장님 차례. total = 그 달 모든 신환(= doctors 칸의 합)
  */
 export type InjCohort = { to: string; last: string; doctors: { name: string; cell: InjCohortCell }[]; total: InjCohortCell }

@@ -3036,8 +3036,9 @@ describe('AC-8401.9·AC-8401.10 injWeekJob: 장마다 2장 숫자(신환 행방�
   })
 })
 
-// ── 신환 따라가기(treat-cohort REQ-2571): 장마다 그 달 cohort(원장님 이름·칸 일곱 수·그 달 날짜 둘)를 싣는다 ──
+// ── 신환 따라가기(treat-cohort REQ-2571): 장마다 그 달 cohort(원장님 이름·칸 일곱 수·날짜 둘 — 센 끝 날·다음 달 말일)를 싣는다 ──
 // v6 답 신환 표시 = 1번 9/1(김가상, MM042) · 3번 9/2(김가상, B4001) · 4번 9/2(이가상, MM042) · 6번 11/1(이가상, MM042).
+// 1번은 10/5(MM042)에 다시 온다 — 9월 신환은 10/31까지 따라가므로 센다. 불러온 끝 날 = 11/1.
 // 위 onceJson은 1번 9/15(이가상, MM042)·4번 9/20(이가상, B4001) 재진을 더한다. 숫자는 모두 지어낸 값이다
 const cohortCell = (over: Partial<InjCohortCell> = {}): InjCohortCell => ({
   fresh: 0,
@@ -3052,24 +3053,25 @@ const cohortCell = (over: Partial<InjCohortCell> = {}): InjCohortCell => ({
 const COHORT_KEYS = ['to', 'last', 'doctors', 'total', 'name', 'cell', 'fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span']
 
 describe('AC-2571.6 injWeekJob: 장마다 그 달 신환 따라가기(cohort)', () => {
-  it('AC-2571.6: 장마다 같은 메모리·고른 묶음·장의 원장님 차례로 센 cohort를 싣는다(손으로 센 v6 답: 9월 신환 셋은 그 달에 다시 안 옴, 11월은 11/1까지 집계 중)', () => {
+  it('AC-2571.6·AC-2571.4: 장마다 같은 메모리·고른 묶음·장의 원장님 차례로 센 cohort를 싣는다(손으로 센 v6 답: 9월 1번은 다음 달 10/5에 다시 옴, 10월·11월은 11/1까지 집계 중)', () => {
     const { bit } = loadJob(v6Json(), RX_OPTS)
     const months = ['2026-09', '2026-10', '2026-11']
     const { pages } = injReady(injWeekJob(bit, { months, group: RX_HEAT.id }))
     expect(pages.map((page) => page.cohort)).toEqual(months.map((month) => directMore(bit, month).cohort))
     const lee = cohortCell({ fresh: 1, visits: 1, grpVisits: 1, grpFresh: 1, grpFirst: 1 })
+    // 9월: 김가상 = 1번(9/1·10/5 둘 다 MM042, 34일) + 3번(9/2 B4001), 이가상 = 4번(9/2)
     expect(pages.map((page) => page.cohort)).toEqual([
       {
-        to: '2026-09-30',
-        last: '2026-09-30',
+        to: '2026-10-31',
+        last: '2026-10-31',
         doctors: [
-          { name: '김가상', cell: cohortCell({ fresh: 2, visits: 2, grpVisits: 1, grpFresh: 1, grpFirst: 1 }) },
+          { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 34 }) },
           { name: '이가상', cell: lee },
         ],
-        total: cohortCell({ fresh: 3, visits: 3, grpVisits: 2, grpFresh: 2, grpFirst: 2 }),
+        total: cohortCell({ fresh: 3, back: 1, visits: 4, grpVisits: 3, grpFresh: 2, grpFirst: 2, span: 34 }),
       },
-      { to: '2026-10-31', last: '2026-10-31', doctors: [], total: cohortCell() },
-      { to: '2026-11-01', last: '2026-11-30', doctors: [{ name: '이가상', cell: lee }], total: lee },
+      { to: '2026-11-01', last: '2026-11-30', doctors: [], total: cohortCell() },
+      { to: '2026-11-01', last: '2026-12-31', doctors: [{ name: '이가상', cell: lee }], total: lee },
     ])
   })
 
@@ -3086,30 +3088,30 @@ describe('AC-2571.6 injWeekJob: 장마다 그 달 신환 따라가기(cohort)', 
   it('AC-2571.6: 다시 온 신환 — 뒤 내원 날 원장님(이가상)은 안 보고 첫날 원장님 줄에 센다, 고른 묶음으로 첫날·나중 전환을 가른다(onceJson 9월)', () => {
     const { bit } = loadJob(onceJson(), RX_OPTS)
     const [heat] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
-    // 김가상 = 1번(9/1·9/15 둘 다 MM042, 14일) + 3번(9/2), 이가상 = 4번(9/2 MM042 · 9/20 B4001, 18일)
+    // 김가상 = 1번(9/1·9/15·10/5 모두 MM042, 34일) + 3번(9/2), 이가상 = 4번(9/2 MM042 · 9/20 B4001, 18일)
     expect(heat!.cohort).toEqual({
-      to: '2026-09-30',
-      last: '2026-09-30',
+      to: '2026-10-31',
+      last: '2026-10-31',
       doctors: [
         { name: '이가상', cell: cohortCell({ fresh: 1, back: 1, visits: 2, grpVisits: 1, grpFresh: 1, grpFirst: 1, span: 18 }) },
-        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 14 }) },
+        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 4, grpVisits: 3, grpFresh: 1, grpFirst: 1, span: 34 }) },
       ],
-      total: cohortCell({ fresh: 3, back: 2, visits: 5, grpVisits: 3, grpFresh: 2, grpFirst: 2, span: 32 }),
+      total: cohortCell({ fresh: 3, back: 2, visits: 6, grpVisits: 4, grpFresh: 2, grpFirst: 2, span: 52 }),
     })
     // 혈액 묶음: 김가상 3번 9/2 첫날 받음, 이가상 4번은 9/20 나중에 받음
     const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
     expect(blood!.cohort).toEqual({
-      to: '2026-09-30',
-      last: '2026-09-30',
+      to: '2026-10-31',
+      last: '2026-10-31',
       doctors: [
         { name: '이가상', cell: cohortCell({ fresh: 1, back: 1, visits: 2, grpVisits: 1, grpFresh: 1, span: 18 }) },
-        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 3, grpVisits: 1, grpFresh: 1, grpFirst: 1, span: 14 }) },
+        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 4, grpVisits: 1, grpFresh: 1, grpFirst: 1, span: 34 }) },
       ],
-      total: cohortCell({ fresh: 3, back: 2, visits: 5, grpVisits: 2, grpFresh: 2, grpFirst: 1, span: 32 }),
+      total: cohortCell({ fresh: 3, back: 2, visits: 6, grpVisits: 2, grpFresh: 2, grpFirst: 1, span: 52 }),
     })
   })
 
-  it('AC-2571.6: cohort에는 원장님 이름·수와 그 달 날짜 둘(to = month.to, last = month.last)만 있다(환자 번호·환자별 날짜 없음)', () => {
+  it('AC-2571.6·AC-2571.4: cohort에는 원장님 이름·수와 날짜 둘(last = 다음 달 말일, to = 불러온 끝 날과 last 가운데 이른 날 — 그 달을 덜 불러왔으면 month.to)만 있다(환자 번호·환자별 날짜 없음)', () => {
     for (const text of [v3Json(), v5Json(), v6Json(), onceJson()]) {
       const { bit } = loadJob(text, RX_OPTS)
       for (const group of [RX_HEAT, RX_BLOOD]) {
@@ -3118,7 +3120,9 @@ describe('AC-2571.6 injWeekJob: 장마다 그 달 신환 따라가기(cohort)', 
           expect(pages.length).toBeGreaterThan(0)
           for (const page of pages) {
             const cohort = page.cohort!
-            expect([cohort.to, cohort.last]).toEqual([page.month.to, page.month.last])
+            expect(cohort.last).toBe(monthRange(addMonths(page.month.month, 1)).to)
+            expect(cohort.to).toBe(compareYmd(range.to, cohort.last) < 0 ? range.to : cohort.last)
+            if (compareYmd(page.month.to, page.month.last) < 0) expect(cohort.to).toBe(page.month.to)
             expect(keysIn(cohort).filter((key) => !COHORT_KEYS.includes(key))).toEqual([])
             const names = new Set(page.month.doctors.map((doctor) => doctor.name))
             expect(valuesIn(cohort).filter((value) => !names.has(value))).toEqual([cohort.to, cohort.last])
