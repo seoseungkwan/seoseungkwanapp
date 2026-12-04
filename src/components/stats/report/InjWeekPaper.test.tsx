@@ -114,7 +114,7 @@ describe('AC-8403.1: 1장 머리 띠 · 쪽 번호', () => {
     for (const chip of chips) expect(classes(chip)).toEqual(expect.arrayContaining(['rounded-full', 'bg-surface/15']))
   })
 
-  it('AC-8403.1: 오른쪽은 흰 테두리 MONTHLY REPORT 표 · 통계 보고서 글 · 불러온 날이고, 종이 아래 계산 글 오른쪽에 쪽 번호 1 / 2', () => {
+  it('AC-8403.1: 오른쪽은 흰 테두리 MONTHLY REPORT 표 · 통계 보고서 글 · 불러온 날이고, 종이 아래 계산 글 오른쪽에 쪽 번호 1 / 3(AC-2564.2 원장님별 치료율 장까지 세 장)', () => {
     const view = viewOf()
     const paper = drawFirst(view)
     const right = one(paper, 'band-right')
@@ -124,7 +124,7 @@ describe('AC-8403.1: 1장 머리 띠 · 쪽 번호', () => {
     expect(right.textContent).toBe(`${INJ_BADGE}통계 보고서 · 비트 숫자로 저절로 계산2026-12-03 불러옴`)
     const foot = one(paper, 'foot')
     expect(foot.children[0]!.textContent).toBe(view.foot)
-    expect(foot.children[1]!.textContent).toBe('1 / 2')
+    expect(foot.children[1]!.textContent).toBe('1 / 3')
   })
 
   it('AC-8403.1: 종이 안에 상자 안 상자가 없고 글자는 10~11px 바탕이다', () => {
@@ -169,7 +169,7 @@ describe('AC-1904.5 · AC-8403.2: 요약 칸 일곱', () => {
       expect(classes(one(kpi, 'kpi-bar'))).toContain('bg-accent')
       expect(classes(kpi)).not.toContain('border')
     })
-    expect(kpis.map((kpi) => one(kpi, 'kpi-label').textContent)).toEqual(['병원 신환치료율', '병원 재진치료율', '병원 1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
+    expect(kpis.map((kpi) => one(kpi, 'kpi-label').textContent)).toEqual(['병원 신환 도수 치료율', '병원 재진 도수 치료율', '병원 1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비'])
     expect(one(kpis[2]!, 'kpi-value').textContent).toBe('45.1%')
     expect(one(kpis[2]!, 'kpi-delta').textContent).toBe('전월 대비 ▲ 5.1%p')
     expect(classes(one(kpis[2]!, 'pill'))).toEqual(expect.arrayContaining(['bg-st-up-soft', 'text-st-up']))
@@ -363,7 +363,7 @@ describe('AC-8403.7: 그래프 넷', () => {
       const texts = [...svg.querySelectorAll('text')].map((t) => t.textContent)
       expect(texts).toEqual([...view.charts[i]!.ticks, '1주', '2주', '3주', '4주', '5주'])
     })
-    expect(parts(paper, 'chart').map((chart) => chart.querySelector('svg')!.getAttribute('aria-label'))).toEqual(['신환치료율 추이', '재진치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
+    expect(parts(paper, 'chart').map((chart) => chart.querySelector('svg')!.getAttribute('aria-label'))).toEqual(['신환 도수 치료율 추이', '재진 도수 치료율 추이', '일평균 진료비 추이', '주차별 총 진료비'])
   })
 
   it('AC-8403.7: 앞 셋은 원장님마다 선(원장님 색) + 흰 속 점, 값이 없는 주는 점이 없다', () => {
@@ -483,7 +483,7 @@ describe('AC-5703.3: 주차별 총 진료비 막대는 주차 칸 가운데에 �
 })
 
 describe('AC-8405.1: 2장 머리 띠 · 쪽 번호', () => {
-  it('AC-8405.1: 2장도 인쇄 표시 article이고 1장과 같은 단색 띠에 제목 원장님 비교 · 꼬리표 넷(통합 없음) · 오른쪽 같음, 계산 글 · 쪽 번호 2 / 2', () => {
+  it('AC-8405.1: 2장도 인쇄 표시 article이고 1장과 같은 단색 띠에 제목 원장님 비교 · 꼬리표 넷(통합 없음) · 오른쪽 같음, 계산 글 · 쪽 번호 2 / 3', () => {
     const view = viewOf()
     const paper = drawSecond(view)
     expect(paper.hasAttribute('data-print-inj')).toBe(true)
@@ -495,7 +495,7 @@ describe('AC-8405.1: 2장 머리 띠 · 쪽 번호', () => {
     expect(one(paper, 'band-right').textContent).toBe(`${INJ_BADGE}통계 보고서 · 비트 숫자로 저절로 계산2026-12-03 불러옴`)
     const foot = one(paper, 'foot')
     expect(foot.children[0]!.textContent).toBe(view.compare.foot)
-    expect(foot.children[1]!.textContent).toBe('2 / 2')
+    expect(foot.children[1]!.textContent).toBe('2 / 3')
     expect(nestedBoxes(paper)).toEqual([])
   })
 })
@@ -689,10 +689,11 @@ describe('AC-1905.1 · AC-1905.5: 2장 1회 신환 환자', () => {
     for (const ul of one(paper, 'once').querySelectorAll('ul')) expect(classes(ul)).toContain('list-none')
   })
 
-  it('AC-1905.4: 2장 아래 계산 글은 보기 그대로(묶음 이름 넣음)이고 쪽 번호 2 / 2', () => {
+  it('AC-1905.4: 2장 아래 계산 글은 보기 그대로(묶음 이름 넣음)이고 쪽 번호 2 / 3', () => {
     const view = viewOf()
     const foot = one(drawSecond(view), 'foot')
     expect(foot.children[0]!.textContent).toBe(view.compare.foot)
+    expect(foot.children[1]!.textContent).toBe('2 / 3')
     expect(view.compare.foot).toContain("1회 신환율 = 그 달 '도수' 묶음을 받은 신환 중 그 달 말일까지 그 묶음을 다시 안 받은 사람의 비율")
   })
 })

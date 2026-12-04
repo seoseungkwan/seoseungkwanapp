@@ -16,6 +16,7 @@ import {
   type InjRow,
   type InjTd,
 } from './injWeekText'
+import type { InjRateView } from './injRate'
 
 // 주차별 치료 현황 종이 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
 // 글자·숫자·막대 폭은 injPaper가 만든 보기(InjPaperView) 그대로 놓고, 여기서는 색·막대·그래프만 입힌다.
@@ -27,16 +28,16 @@ import {
 // 장 나누기(spec treat-print REQ-2551~2553, 시안 docs/mockups/treat-print): 원장님(1장 표)이 SPLIT_FROM명 이상이면
 // 1장 = 요약 장(띠 · 요약 칸 · 총평 · 그래프 2×2) + 원장님 표 장(ROOMS_PER_SHEET개씩), 2장 = compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비).
 // 장마다 따로 article이라 인쇄 규칙(InjWeekSection PRINT_CSS)이 장마다 새 쪽 · 제 배율(fitPapers)을 준다. 둘 이하는 예전 그대로 두 장.
-// 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount)
+// 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount). 그 달 마지막 장 = 원장님별 치료율(InjRatePaper, spec treat-rate REQ-2564)
 /** 나눔 기준: 원장님(1장 표) 수가 이만큼 이상이면 1장·2장을 나눈다 */
 export const SPLIT_FROM = 3
 /** 나눈 1장의 원장님 표 장 하나에 넣는 표 수 */
 export const ROOMS_PER_SHEET = 4
 const split = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length >= SPLIT_FROM
 const weekSheets = (view: Pick<InjPaperView, 'rooms'>) => (split(view) ? 1 + Math.ceil(view.rooms.length / ROOMS_PER_SHEET) : 1)
-/** 그 달 장 수(AC-2553.1): 나눔이 아니면 2, 나눔이면 1 + ⌈원장님 ÷ 4⌉ + 2 */
+/** 그 달 장 수(AC-2553.1 · treat-rate AC-2564.2): 나눔이 아니면 3, 나눔이면 1 + ⌈원장님 ÷ 4⌉ + 3(원장님 비교 둘 + 원장님별 치료율 하나) */
 export function injSheetCount(view: Pick<InjPaperView, 'rooms'>): number {
-  return weekSheets(view) + (split(view) ? 2 : 1)
+  return weekSheets(view) + (split(view) ? 2 : 1) + 1
 }
 const pageNo = (view: Pick<InjPaperView, 'rooms'>, n: number) => `${n} / ${injSheetCount(view)}`
 const chunks = <T,>(list: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, k) => list.slice(k * size, (k + 1) * size))
@@ -104,12 +105,12 @@ function Band({ band }: { band: InjBand }) {
   )
 }
 
-// 종이 아래 계산 글 + 오른쪽 쪽 번호
-function Foot({ text, no }: { text: string; no: string }) {
+// 종이 아래 계산 글 + 오른쪽 쪽 번호. text가 없으면 선과 쪽 번호만(원장님별 치료율 장, treat-rate AC-2564.1)
+function Foot({ text, no }: { text?: string; no: string }) {
   return (
     <footer data-part="foot" className="mt-auto flex items-end justify-between gap-6 border-t border-st-line px-6 pt-1.5 pb-2 text-st-muted" style={size(9)}>
-      <p>{text}</p>
-      <p className="shrink-0 font-semibold text-st-ink-2">{no}</p>
+      {text !== undefined && <p>{text}</p>}
+      <p className="ml-auto shrink-0 font-semibold text-st-ink-2">{no}</p>
     </footer>
   )
 }
@@ -371,6 +372,24 @@ function Charts({ charts, doctors, colors, square = false }: { charts: InjChart[
 // 다른 코드가 같은 이름이면 이름이 겹친다 — 줄 차례를 열쇠로
 const roomList = (rooms: readonly InjRoom[]) => rooms.map((room, k) => <Room key={k} room={room} />)
 
+// 읽는 법 한 줄(treat-rate AC-2562.2, 시안 mock3): 옅은 바탕 · accent 줄 없음. 첫 원장님 표 바로 앞. 글 = guide 그대로, 앞 '읽는 법'만 굵게
+const GUIDE_SEP = ' · '
+function Guide({ text }: { text: string }) {
+  const cut = text.indexOf(GUIDE_SEP)
+  return (
+    <p data-part="guide" className="rounded-st-sm bg-st-canvas px-3 py-1.5 text-st-ink-2" style={size(10)}>
+      {cut < 0 ? (
+        text
+      ) : (
+        <>
+          <span className="font-semibold text-st-ink">{text.slice(0, cut)}</span>
+          {text.slice(cut)}
+        </>
+      )}
+    </p>
+  )
+}
+
 /** 1장 주차별 현황(REQ-8403). 요약 칸 일곱은 한 줄(AC-1904.5). 원장님 셋 이상이면 요약 장 + 원장님 표 장(treat-print AC-2551.2·2551.3) */
 export function InjWeekPaper({ view }: { view: InjPaperView }) {
   const kpis = (
@@ -387,6 +406,7 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
         <Band band={view.band} />
         <div className={BODY}>
           {kpis}
+          {view.rooms.length > 0 && <Guide text={view.guide} />}
           {roomList(view.rooms)}
           <Review review={view.review} />
           <Charts charts={view.charts} doctors={view.doctors} colors={colors} />
@@ -409,7 +429,10 @@ export function InjWeekPaper({ view }: { view: InjPaperView }) {
       {chunks(view.rooms, ROOMS_PER_SHEET).map((rooms, s) => (
         <article key={s} data-print-inj="" data-sheet="rooms" aria-label={`${view.band.title} · 원장님 표`} className={PAPER} style={PAPER_STYLE}>
           <Band band={view.band} />
-          <div className={BODY}>{roomList(rooms)}</div>
+          <div className={BODY}>
+            {s === 0 && <Guide text={view.guide} />}
+            {roomList(rooms)}
+          </div>
           <Foot text={view.foot} no={pageNo(view, 2 + s)} />
         </article>
       ))}
@@ -679,5 +702,87 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
         <Foot text={paper.foot} no={pageNo(view, first + 1)} />
       </article>
     </>
+  )
+}
+
+// ── 원장님별 치료율 ──────────────────────────────────────
+
+// 병원 전체 줄: 원장님 표 총합 줄과 같은 모양(굵게 · 위 선 · 옅은 파랑)
+const RATE_TOTAL = 'border-t border-st-line-2 bg-accent-soft font-semibold'
+const RATE_KINDS = ['신환', '재진'] as const
+
+/** 원장님별 치료율 장(treat-rate REQ-2564, 시안 mock3). 1장과 같은 머리 띠 · 절 제목 · 묶음마다 신환/재진 두 칸 표 · 표 아래 글 · 선과 쪽 번호({N} / {N}, 계산 글 없음) */
+export function InjRatePaper({ view, rate }: { view: InjPaperView; rate: InjRateView }) {
+  const last = injSheetCount(view)
+  return (
+    <article data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
+      <Band band={rate.band} />
+      <div className={BODY}>
+        <section data-part="rates" aria-label={rate.title}>
+          <Head title={rate.title} sub={rate.sub} />
+          <table className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
+            <thead>
+              <tr>
+                <th rowSpan={2} scope="col" className={`${SIDE_CELL} bg-accent-soft align-bottom font-semibold`}>
+                  원장님
+                </th>
+                {rate.groups.map((group, g) => (
+                  // 묶음 이름이 같을 수 있다 — 차례를 열쇠로
+                  <th key={g} colSpan={2} scope="colgroup" className="border-l border-surface bg-accent-soft px-3 pt-1.5 pb-0.5 text-center font-semibold">
+                    {group}
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {rate.groups.flatMap((_, g) =>
+                  RATE_KINDS.map((kind, k) => (
+                    <th
+                      key={`${g}-${kind}`}
+                      scope="col"
+                      className={`bg-accent-soft px-3 pt-0.5 pb-1.5 text-right font-normal text-st-ink-2 ${k === 0 ? 'border-l border-surface' : ''}`}
+                      style={size(11)}
+                    >
+                      {kind}
+                    </th>
+                  )),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rate.rows.map((row, r) => (
+                <tr key={r} className={row.total ? undefined : 'even:bg-st-canvas'}>
+                  <td className={`${SIDE_CELL} font-semibold ${row.total ? RATE_TOTAL : ''}`}>
+                    {row.total ? (
+                      row.name
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Dot color={row.color} />
+                        {row.name}
+                      </span>
+                    )}
+                  </td>
+                  {row.cells.map((cell, k) => (
+                    <td key={k} data-part="rate-cell" className={`px-3 py-1.5 text-right ${k % 2 === 0 ? 'border-l border-st-line' : ''} ${row.total ? RATE_TOTAL : ''}`}>
+                      <span data-part="rate-value" className="block font-semibold" style={size(15, 1.25)}>
+                        {cell.text}
+                      </span>
+                      {cell.sub !== null && (
+                        <span data-part="rate-sub" className="block font-normal text-st-muted" style={size(9, 1.3)}>
+                          {cell.sub}
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p data-part="rate-note" className="mt-2 text-st-muted" style={size(9.5)}>
+            {rate.note}
+          </p>
+        </section>
+      </div>
+      <Foot no={`${last} / ${last}`} />
+    </article>
   )
 }
