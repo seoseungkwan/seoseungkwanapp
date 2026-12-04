@@ -540,7 +540,7 @@ const INJ_FEE_PART_KEYS = ['n', 'amount']
 const INJ_COHORT_KEYS = ['to', 'last', 'doctors', 'total']
 const INJ_COHORT_DOCTOR_KEYS = ['name', 'cell']
 const INJ_COHORT_CELL_KEYS = ['fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span'] as const
-const INJ_COHORT_MAX_GAP = 30 // 첫날과 마지막 내원 날이 같은 달 안이라 그 사이는 30일을 넘지 않는다(span ≤ 30 × back)
+const INJ_COHORT_MAX_GAP = 61 // 첫날과 마지막 내원 날이 그 달 1일 ~ 다음 달 말일 안이라 그 사이는 61일을 넘지 않는다(span ≤ 61 × back)
 const INJ_MIN_WEEKS = 4 // 한 달을 일~토로 자르면 4~6주차
 const INJ_MAX_WEEKS = 6
 const MAX_MONTH_DAYS = 31
@@ -650,8 +650,17 @@ const namedIn = (rows: readonly Named[], month: InjWeekMonth) => {
   return hasUniqueNames(rows) && rows.every((row) => names.has(row.name))
 }
 
+// 다음 달 말일(신환 따라가기 기간의 끝, treat-cohort AC-2572.2). 네 자리 해를 넘으면 null — 검사는 던지지 않는다
+function nextLastDayOf(month: string): string | null {
+  try {
+    return monthRange(addMonths(month, 1)).to
+  } catch {
+    return null
+  }
+}
+
 // 신환 따라가기 칸(treat-cohort AC-2571.5): 열쇠 일곱 정확 · 0 이상 정수 ·
-// back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits, (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 30 × back
+// back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits, (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 61 × back
 function injCohortCellOf(value: unknown): InjCohortCell | null {
   const o = exactly(value, INJ_COHORT_CELL_KEYS)
   if (o === null) return null
@@ -662,11 +671,16 @@ function injCohortCellOf(value: unknown): InjCohortCell | null {
   return { fresh, back, visits, grpVisits, grpFresh, grpFirst, span }
 }
 
-// 신환 따라가기(treat-cohort AC-2572.2): 열쇠 넷 정확 · to·last = 그 장 month.to·month.last · 원장님 0~100줄(열쇠 name·cell, 이름 겹침 없이 그 달 원장님) ·
+// 신환 따라가기(treat-cohort AC-2572.2): 열쇠 넷 정확 · last = 그 장 달의 다음 달 말일 · month.to ≤ to ≤ last(그 달을 덜 불러왔으면 to = month.to) ·
+// 원장님 0~100줄(열쇠 name·cell, 이름 겹침 없이 그 달 원장님) ·
 // 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(같은 이름 줄이 여럿이면 그 합) · 병원 전체 칸마다 = 줄 합 · 병원 전체 신환 ≤ 그 달 병원 합 신환. 맞으면 새 객체
 function injCohortOf(value: unknown, month: InjWeekMonth): InjCohort | null {
   const o = exactly(value, INJ_COHORT_KEYS)
-  if (o === null || o.to !== month.to || o.last !== month.last) return null
+  const last = nextLastDayOf(month.month)
+  if (o === null || last === null || o.last !== last) return null
+  const { to } = o
+  if (!isDay(to) || compareYmd(to, month.to) < 0 || compareYmd(to, last) > 0) return null
+  if (compareYmd(month.to, month.last) < 0 && to !== month.to) return null
   const doctors = listOf(o.doctors, MAX_DOCTORS, (item) => {
     const row = exactly(item, INJ_COHORT_DOCTOR_KEYS)
     if (row === null || typeof row.name !== 'string') return null
@@ -678,7 +692,7 @@ function injCohortOf(value: unknown, month: InjWeekMonth): InjCohort | null {
   const monthFresh = (name: string) => sum(month.doctors.filter((doctor) => doctor.name === name).map((doctor) => doctor.total.fresh))
   if (!doctors.every(({ name, cell }) => cell.fresh <= monthFresh(name))) return null
   if (!INJ_COHORT_CELL_KEYS.every((key) => total[key] === sum(doctors.map(({ cell }) => cell[key])))) return null
-  return total.fresh <= month.total.fresh ? { to: month.to, last: month.last, doctors, total } : null
+  return total.fresh <= month.total.fresh ? { to, last, doctors, total } : null
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { InjCell, InjCohort, InjCohortCell, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
 import { validateInjWeekSave } from './validate'
 
@@ -48,12 +48,19 @@ const GA = c(5, 3, 11, 6, 4, 3, 40)
 const NA = c(2, 1, 4, 1, 1, 0, 10)
 const ZERO = c(0, 0, 0, 0, 0, 0, 0)
 
-// 그 장의 신환 따라가기: 줄 칸들 + 병원 전체 = 줄 합
-function cohortOf(m: InjWeekMonth, rows: { name: string; cell: InjCohortCell }[] = [
-  { name: '가원장', cell: GA },
-  { name: '나원장', cell: NA },
-]): InjCohort {
-  return { to: m.to, last: m.last, doctors: rows, total: sumOf(rows.map((row) => row.cell)) }
+// 다음 달 말일(따라가는 기간의 끝, AC-2571.4·AC-2572.2): 11월 → 12월 31일, 12월 → 다음 해 1월 31일
+const nextLast = (month: string) => monthRange(addMonths(month, 1)).to
+
+// 그 장의 신환 따라가기: 줄 칸들 + 병원 전체 = 줄 합. to = 그 장 month.to(바꾸려면 to), last = 다음 달 말일
+function cohortOf(
+  m: InjWeekMonth,
+  rows: { name: string; cell: InjCohortCell }[] = [
+    { name: '가원장', cell: GA },
+    { name: '나원장', cell: NA },
+  ],
+  to = m.to,
+): InjCohort {
+  return { to, last: nextLast(m.month), doctors: rows, total: sumOf(rows.map((row) => row.cell)) }
 }
 
 // 옛 저장본(cohort 없음): 11월은 20일까지(집계 중), 앞 달 10월은 다 불러옴. 시험마다 새로 만든다
@@ -84,6 +91,12 @@ const atCohort = (change: Loose): Loose => {
   return { ...b, cohort: { ...b.cohort!, ...change } }
 }
 const omit = (value: object, key: string): Loose => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key))
+
+// 말일까지 불러온 11월 장의 몸(cohort.to를 고를 수 있음)
+function fullBody(to?: string): InjWeekSaveBody {
+  const b = { ...oldBody(), month: injMonth('2026-11') }
+  return { ...b, cohort: cohortOf(b.month, undefined, to) }
+}
 
 describe('AC-2572.1 validateInjWeekSave: cohort는 선택 열쇠다', () => {
   it('AC-2572.1: cohort가 없는 몸(이 기능 전 저장본)은 지금처럼 받고 결과에도 cohort 열쇠가 없다', () => {
@@ -124,11 +137,38 @@ describe('AC-2572.1 validateInjWeekSave: cohort는 선택 열쇠다', () => {
 })
 
 describe('AC-2572.2 validateInjWeekSave: 맞는 cohort는 받는다', () => {
-  it('AC-2572.2: 말일까지 불러온 달(to = last)도 받는다', () => {
-    const b = { ...oldBody(), month: injMonth('2026-11') }
-    const full = { ...b, cohort: cohortOf(b.month) }
-    expect(full.cohort.to).toBe('2026-11-30')
-    expect(validateInjWeekSave(full)).toEqual(full)
+  it('AC-2572.2: last = 그 장 달의 다음 달 말일이고, 덜 불러온 달(month.to < month.last)은 to = month.to면 받는다', () => {
+    const b = body()
+    expect(b.cohort!.to).toBe('2026-11-20')
+    expect(b.cohort!.last).toBe('2026-12-31')
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2572.2: 말일까지 불러온 달은 month.to ≤ to ≤ last면 받는다(그 달 말일 · 다음 달 일부 · 다음 달 말일)', () => {
+    for (const to of ['2026-11-30', '2026-12-01', '2026-12-15', '2026-12-31']) {
+      const full = fullBody(to)
+      expect(full.cohort!.to).toBe(to)
+      expect(full.cohort!.last).toBe('2026-12-31')
+      expect(validateInjWeekSave(full)).toEqual(full)
+    }
+  })
+
+  it('AC-2572.2: 12월 장의 last는 다음 해 1월 31일이다', () => {
+    const month = injMonth('2026-12')
+    const dec = { ...oldBody(), month, previous: injMonth('2026-11'), cohort: cohortOf(month, undefined, '2027-01-10') }
+    expect(dec.cohort.last).toBe('2027-01-31')
+    expect(validateInjWeekSave(dec)).toEqual(dec)
+    expect(validateInjWeekSave({ ...dec, cohort: { ...dec.cohort, to: '2027-01-31' } })).not.toBeNull()
+    expect(validateInjWeekSave({ ...dec, cohort: { ...dec.cohort, last: '2026-12-31' } })).toBeNull()
+    expect(validateInjWeekSave({ ...dec, cohort: { ...dec.cohort, last: '2027-12-31' } })).toBeNull()
+  })
+
+  it('AC-2572.2: 1월 장의 last는 2월 말일(윤년 2월 29일)이다', () => {
+    const month = injMonth('2028-01')
+    const jan = { ...oldBody(), month, previous: null, cohort: cohortOf(month, undefined, '2028-02-29') }
+    expect(jan.cohort.last).toBe('2028-02-29')
+    expect(validateInjWeekSave(jan)).toEqual(jan)
+    expect(validateInjWeekSave({ ...jan, cohort: { ...jan.cohort, last: '2028-02-28' } })).toBeNull()
   })
 
   it('AC-2572.2: 신환이 없으면 doctors 빈 목록 · total 모두 0이어도 받는다', () => {
@@ -142,8 +182,8 @@ describe('AC-2572.2 validateInjWeekSave: 맞는 cohort는 받는다', () => {
     expect(validateInjWeekSave(b)).toEqual(b)
   })
 
-  it('AC-2572.2: 관계의 경계값 — 다시 온 신환 0명(visits = fresh, span 0) · span = visits − fresh · span = 30 × back · 모든 칸이 같음', () => {
-    for (const cell of [c(3, 0, 3, 0, 0, 0, 0), c(5, 3, 11, 6, 4, 3, 6), c(5, 3, 11, 6, 4, 3, 90), c(2, 1, 3, 3, 2, 2, 30), c(2, 2, 4, 4, 2, 2, 2)]) {
+  it('AC-2572.2: 관계의 경계값 — 다시 온 신환 0명(visits = fresh, span 0) · span = visits − fresh · span = 61 × back · 모든 칸이 같음', () => {
+    for (const cell of [c(3, 0, 3, 0, 0, 0, 0), c(5, 3, 11, 6, 4, 3, 6), c(5, 3, 11, 6, 4, 3, 183), c(2, 1, 3, 3, 2, 2, 61), c(2, 2, 4, 4, 2, 2, 2)]) {
       const b = withGa(cell)
       expect(validateInjWeekSave(b)).toEqual(b)
     }
@@ -190,12 +230,24 @@ describe('AC-2572.2 validateInjWeekSave: cohort가 하나라도 틀리면 몸 �
     ['cohort가 글자', () => ({ ...body(), cohort: '{}' })],
     ['cohort 열쇠가 더 있음', () => atCohort({ partial: true })],
     ...(['to', 'last', 'doctors', 'total'] as const).map((key): [string, () => unknown] => [`cohort에 ${key} 열쇠가 없음`, () => ({ ...body(), cohort: omit(body().cohort!, key) })]),
-    // 날짜
-    ['to ≠ 그 장 month.to', () => atCohort({ to: '2026-11-19' })],
-    ['to = 말일(그 장은 20일까지)', () => atCohort({ to: '2026-11-30' })],
+    // 날짜(그 장은 11월 20일까지 — 덜 불러온 달이면 to = month.to)
+    ['to < 그 장 month.to', () => atCohort({ to: '2026-11-19' })],
+    ['to = 그 달 말일(그 장은 20일까지)', () => atCohort({ to: '2026-11-30' })],
+    ['to = 다음 달 날(그 장은 20일까지)', () => atCohort({ to: '2026-12-05' })],
+    ['to = 다음 달 말일(그 장은 20일까지)', () => atCohort({ to: '2026-12-31' })],
     ['to가 숫자', () => atCohort({ to: 20261120 })],
-    ['last ≠ 그 장 month.last', () => atCohort({ last: '2026-11-29' })],
+    ['to가 null', () => atCohort({ to: null })],
+    ['last = 그 달 말일(그 달 말일까지 규칙)', () => atCohort({ last: '2026-11-30' })],
+    ['last = 다음 달 말일 − 1', () => atCohort({ last: '2026-12-30' })],
+    ['last = 다다음 달 말일', () => atCohort({ last: '2027-01-31' })],
     ['last가 null', () => atCohort({ last: null })],
+    ['last가 날짜 아닌 글자', () => atCohort({ last: '2026-12-32' })],
+    // 날짜(말일까지 불러온 장 — month.to ≤ to ≤ last)
+    ['말일까지 불러온 장에서 to < month.to', () => fullBody('2026-11-29')],
+    ['말일까지 불러온 장에서 to > last', () => fullBody('2027-01-01')],
+    ['말일까지 불러온 장에서 to가 없는 날', () => fullBody('2026-12-32')],
+    ['말일까지 불러온 장에서 to가 날짜 모양 아님', () => fullBody('2026-12')],
+    ['말일까지 불러온 장에서 last = 그 달 말일', () => ({ ...fullBody(), cohort: { ...fullBody().cohort!, last: '2026-11-30' } })],
     // 원장님 줄
     ['doctors가 null', () => atCohort({ doctors: null })],
     ['doctors가 객체', () => atCohort({ doctors: {} })],
@@ -237,7 +289,7 @@ describe('AC-2572.2 validateInjWeekSave: cohort가 하나라도 틀리면 몸 �
     ['back = 0인데 visits > fresh', () => withGa(c(5, 0, 11, 6, 4, 3, 6))],
     ['back > 0인데 visits = fresh', () => withGa(c(5, 3, 5, 5, 4, 3, 0))],
     ['span < visits − fresh', () => withGa(c(5, 3, 11, 6, 4, 3, 5))],
-    ['span > 30 × back', () => withGa(c(5, 3, 11, 6, 4, 3, 91))],
+    ['span > 61 × back', () => withGa(c(5, 3, 11, 6, 4, 3, 184))],
     // 원장님 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(12)
     ['가원장 신환 13 > 그 달 가원장 합 칸 신환 12', () => withGa(c(13, 3, 19, 6, 4, 3, 40))],
     // 병원 전체 = 줄 합
