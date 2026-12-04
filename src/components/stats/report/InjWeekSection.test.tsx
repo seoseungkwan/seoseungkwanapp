@@ -18,9 +18,9 @@ import { InjWeekSection } from './InjWeekSection'
 
 const TITLE = '주차별 치료 현황'
 const DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
-const ONE_CAPTION = '[인쇄]를 누르면 이 종이 두 장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요(원장님이 넷 이상이면 더 늘어요).'
-const TWO_CAPTION = '최근 3달을 고르면 한 달에 두 장씩, 네 장이 인쇄돼요.'
-const THREE_CAPTION = '최근 3달을 고르면 한 달에 두 장씩, 여섯 장이 인쇄돼요.'
+const ONE_CAPTION = '[인쇄]를 누르면 이 종이 2장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.'
+const TWO_CAPTION = '최근 3달을 고르면 모두 4장이 인쇄돼요.'
+const THREE_CAPTION = '최근 3달을 고르면 모두 6장이 인쇄돼요.'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
@@ -1078,5 +1078,65 @@ describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
     await shown()
     expect(within(part()).getByRole('alert')).toBeTruthy()
     noJusa()
+  })
+})
+
+// ── treat-print: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수(spec treat-print REQ-2554) ──
+const NAMES = ['김하늘 원장', '박바다 원장', '이구름 원장', '정바람 원장']
+// 원장님 n명인 가짜 장(이름·숫자 지어냄)
+function crowdPage(month: string, n: number): InjWeekPage {
+  const base = fakeMonth(month)
+  const doctors = Array.from({ length: n }, (_, k) => ({ ...base.doctors[0]!, name: NAMES[k]! }))
+  return { month: { ...base, doctors }, previous: null, ...MORE }
+}
+// 달마다 원장님 수를 정한 가짜 Worker 묻기
+function crowdWorker(counts: Record<string, number>) {
+  return vi.fn<Ask>(async ({ months }) => {
+    const asked = months.length === 0 ? [FALLBACK] : months
+    return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => crowdPage(m, counts[m] ?? 1)) }
+  })
+}
+const sheetKinds = () => papers().map((paper) => paper.getAttribute('data-sheet'))
+const bandTitles = () => papers().map((paper) => paper.querySelector('[data-part="band"] h4')?.textContent)
+
+describe('AC-2554.1 · AC-2554.2 · AC-2554.3: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수', () => {
+  it('AC-2554.1 · AC-2554.2: 원장님 4명 한 달이면 종이 4장(요약 · 원장님 표 · 비교 둘)이고 글은 4장이다', async () => {
+    draw({ ask: crowdWorker({ '2026-10': 4 }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(4))
+    expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b'])
+    expect(within(part()).getByText('[인쇄]를 누르면 이 종이 4장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.')).toBeTruthy()
+  })
+
+  it('AC-2554.1 · AC-2554.2: 원장님 둘 이하 한 달은 종이 2장(week · compare)이고 글은 2장이다', async () => {
+    draw({ ask: crowdWorker({ '2026-10': 2 }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(2))
+    expect(sheetKinds()).toEqual(['week', 'compare'])
+    expect(within(part()).getByText(ONE_CAPTION)).toBeTruthy()
+  })
+
+  it('AC-2554.1 · AC-2554.3: 최근 3달은 달 차례대로 그 달 1장 장들 → 2장 장들이고, 글은 달마다 장 수의 합(2 + 4 + 4 = 10장)이다', async () => {
+    draw({ ask: crowdWorker({ '2026-08': 1, '2026-09': 1, '2026-10': 4, '2026-11': 4 }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(4))
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(10))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'summary', 'rooms', 'compare-a', 'compare-b', 'summary', 'rooms', 'compare-a', 'compare-b'])
+    expect(bandTitles().map((title) => title?.slice(0, 9))).toEqual([
+      '2026년 9월 ',
+      '2026년 9월 ',
+      '2026년 10월',
+      '2026년 10월',
+      '2026년 10월',
+      '2026년 10월',
+      '2026년 11월',
+      '2026년 11월',
+      '2026년 11월',
+      '2026년 11월',
+    ])
+    expect(within(part()).getByText('최근 3달을 고르면 모두 10장이 인쇄돼요.')).toBeTruthy()
   })
 })

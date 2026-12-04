@@ -11,12 +11,12 @@ import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekPage, InjWeekSaved, InjWeekSavedView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import { InjComparePaper, InjWeekPaper } from './InjWeekPaper'
+import { InjComparePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
 import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } from './injWeekText'
 
 // 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404, design.md §6, 시안 docs/mockups/inj-week 3판 · 글자 '치료'는 treat-week REQ-1901, 시안 docs/mockups/treat-week 2판).
-// 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 치료 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장) → 종이 아래 글.
+// 보고 카드 안 월간 보고서 다음 h3 칸. 고르기 줄(달 ◀▶ · 치료 묶음 · 인쇄할 달 · [인쇄] · 고를 수 있는 달) → 직접 덧붙일 말 → 종이(달마다 두 장, 원장님 셋 이상이면 더 — treat-print) → 종이 아래 글.
 // 숫자는 통계 Worker가 이미 불러온 비트 자료로 센다(ask = useStatsWorker.injWeek). Worker로는 달 글자와 묶음 열쇠만 가고, 직접 쓴 말은 어디에도 보내거나 두지 않는다.
 // 처음은 달 목록 없이 물어 Worker 기본 달을 받고 그 달을 고른 달로 둔다. 고른 달·묶음·[이 달만/최근 3달]·직접 쓴 말은 이 칸의 React 상태뿐이다.
 // 새로 불러오면(loads가 바뀜) 같은 달·묶음으로 다시 묻고, 묻는 동안은 앞 종이를 그대로 둔다(AC-8402.7). 실패하면 종이 자리에 오류 카드다.
@@ -76,12 +76,9 @@ const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처�
 // 저장본은 있는데 처방이 든 묶음이 없을 때(treat-week AC-1907.5): [묶음 고치기] 없음
 const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
 const EDIT_GROUPS = '묶음 고치기'
-// 종이 아래 글(AC-8402.3): 달 수로 고른다(한 달 두 장)
-const CAPTIONS: Readonly<Record<number, string>> = {
-  1: '[인쇄]를 누르면 이 종이 두 장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요(원장님이 넷 이상이면 더 늘어요).',
-  2: '최근 3달을 고르면 한 달에 두 장씩, 네 장이 인쇄돼요.',
-  3: '최근 3달을 고르면 한 달에 두 장씩, 여섯 장이 인쇄돼요.',
-}
+// 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3): 달 수와 장 수(달마다 injSheetCount의 합 — 원장님 셋 이상인 달은 장이 늘어남)
+const printCaption = (months: number, sheets: number) =>
+  months <= 1 ? `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교)이 A4 가로로 나와요.` : `최근 3달을 고르면 모두 ${sheets}장이 인쇄돼요.`
 
 // 고르기 줄(시안 .tools): 넘치면 다음 줄
 const TOOLS = 'mt-3 flex flex-wrap items-center gap-x-4 gap-y-2'
@@ -308,6 +305,8 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     const row = shown?.kind === 'ready' ? shown.rows?.find((r) => r.month === page.month.month) : undefined
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
   }
+  // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다)
+  const views = pages.map((page) => ({ month: page.month.month, view: injPaper(page, ctxOf(page)) }))
   // 고른 달 저장본(안내 한 줄): 고른 묶음 줄에서만 찾는다
   const pickedRow = groupRows?.find((row) => row.month === month) ?? null
 
@@ -416,16 +415,13 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
             </div>
             <div className={PAPERS} ref={papersBox}>
               <div className={PAPERS_LIST}>
-                {pages.map((page) => {
-                  const view = injPaper(page, ctxOf(page))
-                  return (
-                    <Fragment key={page.month.month}>
-                      <InjWeekPaper view={view} />
-                      <InjComparePaper view={view} />
-                    </Fragment>
-                  )
-                })}
-                <p className={CAPTION}>{CAPTIONS[pages.length] ?? CAPTIONS[3]}</p>
+                {views.map(({ month, view }) => (
+                  <Fragment key={month}>
+                    <InjWeekPaper view={view} />
+                    <InjComparePaper view={view} />
+                  </Fragment>
+                ))}
+                <p className={CAPTION}>{printCaption(views.length, views.reduce((sum, { view }) => sum + injSheetCount(view), 0))}</p>
               </div>
             </div>
           </>
