@@ -34,8 +34,7 @@ export type InjRateView = {
   sub: '신환·재진 가운데 그날 그 묶음을 받은 비율'
   groups: string[]                 // 묶음 이름(첫째 = 고른 묶음)
   rows: InjRateRow[]               // 원장님 줄들 + 마지막 병원 전체
-  note: string                     // AC-2563.4 표 아래 글
-  foot: string                     // AC-2563.4 계산 줄
+  note: string                     // AC-2563.4 표 아래 글(계산 줄은 없음)
 }
 /** base = 고른 묶음의 그 달 장, groups = [고른 묶음(month = base.month), …함께 볼 묶음] */
 export function injRates(base: InjWeekPage, groups: readonly InjRateGroup[], ctx: InjPaperContext): InjRateView
@@ -49,7 +48,7 @@ export function injSheetCount(view: Pick<InjPaperView, 'rooms'>): number  // 나
 export function InjRatePaper({ view, rate }: { view: InjPaperView; rate: InjRateView }): JSX.Element // 쪽 번호 = `${N} / ${N}`
 ```
 - 읽는 법 줄(AC-2562.2): `<p data-part="guide" className="rounded-st-sm bg-st-canvas px-3 py-1.5 text-st-ink-2" style={size(10)}>`를 첫 원장님 표 앞에(나눔이면 첫 표 장의 BODY 맨 앞).
-- `InjRatePaper`: `PAPER`·`PAPER_STYLE`·`Band`·`Foot` 그대로, BODY 안에 `Head`(절 제목 + 작은 글) · 표 · 표 아래 글(`text-st-muted`, size 9.5). 표: `tabular-nums`, 머리 첫 줄 `원장님`(rowSpan 2) + 묶음 이름 `colSpan 2`, 둘째 줄 `신환`·`재진`; 몸 줄마다 `Dot` + 이름, 칸은 비율(굵게) 아래 작은 글(`text-st-muted`, size 9); 병원 전체 줄은 굵고 위 선. 칸 머리 바탕은 원장님 표와 같은 `bg-accent-soft`.
+- `InjRatePaper`: `PAPER`·`PAPER_STYLE`·`Band` 그대로, 바닥은 `Foot`의 선·쪽 번호만(계산 글 없음), BODY 안에 `Head`(절 제목 + 작은 글) · 표 · 표 아래 글(`text-st-muted`, size 9.5). 표: `tabular-nums`, 머리 첫 줄 `원장님`(rowSpan 2) + 묶음 이름 `colSpan 2`, 둘째 줄 `신환`·`재진`; 몸 줄마다 `Dot` + 이름, 칸은 비율(굵게) 아래 작은 글(`text-st-muted`, size 9); 병원 전체 줄은 굵고 위 선. 칸 머리 바탕은 원장님 표와 같은 `bg-accent-soft`.
 - `pageNo`는 그대로 `injSheetCount`를 쓰므로 1장·2장 쪽 번호 오른쪽 수가 함께 는다.
 
 ### `src/components/stats/report/InjWeekSection.tsx` (TASK-4)
@@ -67,6 +66,8 @@ export function InjRatePaper({ view, rate }: { view: InjPaperView; rate: InjRate
 - 함께 볼 묶음 최대 셋(표 칸 9개까지 A4 가로 한 장에 넉넉). 처음 = 묶음 차례 앞 셋(물금 묶음 이름을 모르므로 이름 맞추기 안 함, 단추로 바꿈). 고른 것은 저장하지 않는다(카드 React 상태).
 - '치료' 글은 treat-week 사용자 결정 그대로 두고 묶음 이름만 더한다('치료율'은 받침 없는 '료' 뒤라 '율'이 맞음).
 - 원장님별 치료율 장은 원장님 수와 상관없이 늘 한 장(원장님 많아도 줄만 는다 — 15명 넘으면 넘칠 수 있음, 지금 받아들임).
+
+- 신환 따라가기(treat-cohort)는 원장님 5명 이하면 이 장 아래에 붙고(제목 `… 원장님별 치료율 · 신환 따라가기`), 6명 이상이면 따로 한 장이다 — treat-cohort 명세에서 정한다. 시안 `docs/mockups/treat-rate/`(mock3).
 
 ## 위험 / 미해결 질문
 - 비트 불러옴에서 묶음을 더 물으면 Worker 셈이 묶음 수만큼 는다(달 하나 묶음 하나 수십 ms~수백 ms 짐작). 
