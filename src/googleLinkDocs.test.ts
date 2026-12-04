@@ -193,7 +193,7 @@ describe('AC-8501.2: CLAUDE.md 아키텍처 규칙의 예외 (ADR-052)·(ADR-053
     const heads = lines()
       .filter((line) => line.startsWith('- 예외 ('))
       .map((line) => line.slice(0, line.indexOf(':')))
-    expect(heads).toEqual([...EXCEPTIONS_BEFORE, '- 예외 (ADR-052)', '- 예외 (ADR-053)', '- 예외 (ADR-057)'])
+    expect(heads).toEqual([...EXCEPTIONS_BEFORE, '- 예외 (ADR-052)', '- 예외 (ADR-053)', '- 예외 (ADR-057)', '- 예외 (ADR-062)'])
   })
 
   it('AC-8501.2: CRITICAL 줄 열하나는 지금 글과 한 글자도 다르지 않다(차례도 그대로)', () => {

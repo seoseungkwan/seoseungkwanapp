@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { SUNAP_TOTAL_KEYS, DEFAULT_RSV_KINDS, type DoctorBreakdown, type SunapRates, type SunapTotals } from '@/types/sunap'
+import { SUNAP_TOTAL_KEYS, DEFAULT_RSV_KINDS, type DoctorBreakdown, type SunapRates, type SunapShareCell, type SunapTotals } from '@/types/sunap'
 import type { SunapWorkerMessage } from '@/workers/sunap/messages'
 import { useSunapWorker, type SunapWorkerHandle } from './useSunapWorker'
 
@@ -136,8 +136,8 @@ describe('AC-4905.4 마감·마감 풀기', () => {
     })
     expect(worker.posted[1]).toEqual({ type: 'close', now: expect.any(Number) })
     worker.reply(ledger('2026-11-16', '2026-11-16T09:52:00.000Z'))
-    worker.reply({ type: 'closed', day: '2026-11-16', totals: TOTALS, late: false })
-    await expect(closing).resolves.toEqual({ day: '2026-11-16', totals: TOTALS, late: false })
+    worker.reply({ type: 'closed', day: '2026-11-16', totals: TOTALS, late: false, fixed: {} })
+    await expect(closing).resolves.toEqual({ day: '2026-11-16', totals: TOTALS, late: false, fixed: {} })
     expect(hook.result.current.view?.closedAt).toBe('2026-11-16T09:52:00.000Z')
   })
 
@@ -199,5 +199,135 @@ describe('AC-5503.1 설정 종류 목록을 Worker로', () => {
     await waitFor(() => expect(worker.posted).toHaveLength(1))
     expect(worker.posted[0]).toMatchObject({ type: 'load', kinds })
     expect(worker.posted[0]).not.toHaveProperty('words')
+  })
+})
+
+// ── 함께 보기 통로(spec sunap-share AC-1105.1, design.md 8-1) ──────────────────────
+
+const CELLS: SunapShareCell[] = [
+  { chart: '10231', field: 'card', value: 20000 },
+  { chart: '10231', field: 'note', value: null },
+]
+const FIXED = { late: true, fixed: { '10231': 'none' } }
+
+async function loaded(day = '2026-11-16') {
+  const ctx = setup()
+  act(() => ctx.hook.result.current.load({ ...ASK, day }))
+  await waitFor(() => expect(ctx.worker.posted).toHaveLength(1))
+  ctx.worker.reply(ledger(day))
+  return ctx
+}
+
+describe('AC-1105.1 함께 보기 통로', () => {
+  it('AC-1105.1: merge는 새 ask를 실어 보내고 같은 ask의 merged로 {taken}에 풀린다(다른 ask 답은 무시)', async () => {
+    const { worker, hook } = await loaded()
+    let first!: Promise<unknown>
+    let second!: Promise<unknown>
+    act(() => {
+      first = hook.result.current.merge({ day: '2026-11-16', cells: CELLS, closedAt: null, fixed: FIXED })
+      second = hook.result.current.merge({ day: '2026-11-16', cells: [], closedAt: '2026-11-16T09:52:00.000Z', fixed: null })
+    })
+    const [a, b] = worker.posted.slice(1) as { ask: number }[]
+    expect(a).toEqual({ type: 'merge', ask: expect.any(Number), day: '2026-11-16', cells: CELLS, closedAt: null, fixed: FIXED })
+    expect(b).toEqual({ type: 'merge', ask: expect.any(Number), day: '2026-11-16', cells: [], closedAt: '2026-11-16T09:52:00.000Z', fixed: null })
+    expect(Number.isInteger(a.ask) && Number.isInteger(b.ask) && a.ask !== b.ask).toBe(true)
+    const seen: unknown[] = []
+    void first.then((value) => seen.push(['first', value]))
+    void second.then((value) => seen.push(['second', value]))
+    worker.reply({ type: 'merged', ask: b.ask, day: '2026-11-16', taken: 3 })
+    await expect(second).resolves.toEqual({ taken: 3 })
+    expect(seen).toEqual([['second', { taken: 3 }]])
+    worker.reply({ type: 'merged', ask: a.ask, day: '2026-11-16', taken: 0 })
+    await expect(first).resolves.toEqual({ taken: 0 })
+  })
+
+  it('AC-1105.1: merge·shareAll 오류는 그 ask의 약속을 {code}로 풀고 error 상태(오류 카드)에 넣지 않는다', async () => {
+    const { worker, hook } = await loaded()
+    let merging!: Promise<unknown>
+    let sharing!: Promise<unknown>
+    act(() => {
+      merging = hook.result.current.merge({ day: '2026-11-16', cells: [], closedAt: null, fixed: null })
+      sharing = hook.result.current.shareAll()
+    })
+    const [m, a] = worker.posted.slice(1) as { ask: number }[]
+    worker.reply({ type: 'error', op: 'merge', code: 'E-STORE-FAILED', ask: m.ask })
+    worker.reply({ type: 'error', op: 'share-all', code: 'E-BRIDGE-REJECTED', ask: a.ask })
+    worker.reply({ type: 'error', op: 'share-done', code: 'E-STORE-FAILED' })
+    await expect(merging).resolves.toEqual({ code: 'E-STORE-FAILED' })
+    await expect(sharing).resolves.toEqual({ code: 'E-BRIDGE-REJECTED' })
+    expect(hook.result.current.error).toBeNull()
+  })
+
+  it('AC-1105.1: shareAll은 share-all을 보내고 같은 ask의 outbox(보낼 칸)로 풀린다. ask 있는 outbox는 outbox 상태가 아니다', async () => {
+    const { worker, hook } = await loaded()
+    let sharing!: Promise<unknown>
+    act(() => {
+      sharing = hook.result.current.shareAll()
+    })
+    const sent = worker.posted[1] as { ask: number }
+    expect(sent).toEqual({ type: 'share-all', ask: expect.any(Number) })
+    worker.reply({ type: 'outbox', ask: sent.ask + 100, day: '2026-11-16', cells: [], fixed: null, held: 0 })
+    worker.reply({ type: 'outbox', ask: sent.ask, day: '2026-11-16', cells: CELLS, fixed: FIXED, held: 1 })
+    await expect(sharing).resolves.toEqual({ day: '2026-11-16', cells: CELLS, fixed: FIXED, held: 1 })
+    expect(hook.result.current.outbox).toBeNull()
+  })
+
+  it('AC-1105.1: shareDone은 그 날·칸을 그대로 보낸다', async () => {
+    const { worker, hook } = await loaded()
+    act(() => hook.result.current.shareDone('2026-11-15', CELLS))
+    expect(worker.posted[1]).toEqual({ type: 'share-done', day: '2026-11-15', cells: CELLS })
+  })
+
+  it('AC-1105.1: ask 없는 outbox는 지금 날 것만 outbox 상태로 쥔다(가장 새 것)', async () => {
+    const { worker, hook } = await loaded()
+    expect(hook.result.current.outbox).toBeNull()
+    worker.reply({ type: 'outbox', ask: null, day: '2026-11-16', cells: CELLS, fixed: null, held: 0 })
+    expect(hook.result.current.outbox).toEqual({ day: '2026-11-16', cells: CELLS, fixed: null, held: 0 })
+    worker.reply({ type: 'outbox', ask: null, day: '2026-11-15', cells: [], fixed: null, held: 0 })
+    expect(hook.result.current.outbox).toEqual({ day: '2026-11-16', cells: CELLS, fixed: null, held: 0 })
+    worker.reply({ type: 'outbox', ask: null, day: '2026-11-16', cells: [], fixed: FIXED, held: 2 })
+    expect(hook.result.current.outbox).toEqual({ day: '2026-11-16', cells: [], fixed: FIXED, held: 2 })
+  })
+
+  it('AC-1105.1: load로 날이 바뀌면 기다리던 merge·shareAll은 E-BRIDGE-REJECTED로 풀리고 outbox를 비운다', async () => {
+    const { worker, hook } = await loaded()
+    worker.reply({ type: 'outbox', ask: null, day: '2026-11-16', cells: CELLS, fixed: null, held: 0 })
+    let merging!: Promise<unknown>
+    let sharing!: Promise<unknown>
+    act(() => {
+      merging = hook.result.current.merge({ day: '2026-11-16', cells: [], closedAt: null, fixed: null })
+      sharing = hook.result.current.shareAll()
+    })
+    const [m] = worker.posted.slice(1) as { ask: number }[]
+    act(() => hook.result.current.load({ ...ASK, day: '2026-11-17' }))
+    await expect(merging).resolves.toEqual({ code: 'E-BRIDGE-REJECTED' })
+    await expect(sharing).resolves.toEqual({ code: 'E-BRIDGE-REJECTED' })
+    expect(hook.result.current.outbox).toBeNull()
+    // 늦게 온 앞 날 답은 아무것도 바꾸지 않는다
+    worker.reply({ type: 'merged', ask: m.ask, day: '2026-11-16', taken: 4 })
+    worker.reply({ type: 'outbox', ask: null, day: '2026-11-16', cells: CELLS, fixed: null, held: 0 })
+    expect(hook.result.current.outbox).toBeNull()
+    expect(hook.result.current.error).toBeNull()
+  })
+
+  it('AC-1105.1: Worker 스크립트 오류면 기다리던 merge·shareAll도 E-ANALYZE-FAILED로 풀린다', async () => {
+    const { worker, hook } = await loaded()
+    let merging!: Promise<unknown>
+    act(() => {
+      merging = hook.result.current.merge({ day: '2026-11-16', cells: [], closedAt: null, fixed: null })
+    })
+    worker.fail()
+    await expect(merging).resolves.toEqual({ code: 'E-ANALYZE-FAILED' })
+  })
+
+  it('AC-1105.1: close()는 closed 답의 고정값(fixed)도 함께 준다', async () => {
+    const { worker, hook } = await loaded()
+    let closing!: Promise<unknown>
+    act(() => {
+      closing = hook.result.current.close()
+    })
+    worker.reply(ledger('2026-11-16', '2026-11-16T09:52:00.000Z'))
+    worker.reply({ type: 'closed', day: '2026-11-16', totals: TOTALS, late: true, fixed: { '10231': 'none', '10232': 'unknown' } })
+    await expect(closing).resolves.toEqual({ day: '2026-11-16', totals: TOTALS, late: true, fixed: { '10231': 'none', '10232': 'unknown' } })
   })
 })

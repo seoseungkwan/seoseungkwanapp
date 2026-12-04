@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBridge } from '@/components/claim/useBridge'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
+import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
 import { useReadOnly } from '@/components/shell/viewing'
 import { groupDefs } from '@/components/stats/treatmentView'
 import { ds } from '@/components/ui/classes'
@@ -13,6 +14,7 @@ import { SUNAP_HELPER } from '@/lib/bridge/versions'
 import { isErrorCode } from '@/lib/errors'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { closeSunapDay, listSpends, loadSunapDay, loadSunapSettings, reopenSunapDay, saveSunapSettings, type SunapDay, type SunapSpend } from '@/lib/storage/sunap'
+import { saveSunapFixed } from '@/lib/storage/sunapShare'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { savedTimeText } from '@/lib/worklog/days'
 import type { RxGroupDef } from '@/types/analysis'
@@ -26,20 +28,25 @@ import { LockLine, RemoteView, type RemoteReason, type ServerDayView } from './R
 import { LedgerRows } from './rows/LedgerRows'
 import { PaidRows } from './rows/PaidRows'
 import { SpendPanel } from './SpendPanel'
+import { Banner, Problem, ShareFailed, ShareOthers, ShareStatusText } from './ShareParts'
 import { SunapCards } from './SunapCards'
 import { SunapSettings } from './SunapSettings'
+import { useSunapShare } from './useSunapShare'
 import { useSunapWorker, useSunapWorkerObject, type SunapWorkerApi } from './useSunapWorker'
 
 // 수납일지 화면(spec sunap-ilji REQ-4905, 시안 docs/mockups/sunap-ilji ?s=open·pick·closed·late·settings·remote). 라우트 page가 <SunapScreen initialToday={todayInKorea()} />로 그린다.
 // 접수 PC(도우미 0.8.0 이상 연결 · 오늘−62일 안)는 Worker가 비트·PC 저장에서 만든 장부를 그린다. 환자 줄은 rows 울타리 안에서만 그린다.
-// 서버에는 마감할 때 합계 숫자(closeSunapDay)·지출만 간다. 다른 기기·옛 도우미·62일 넘은 날은 서버 숫자만(RemoteView).
-// 마감하기 = Worker close(PC에 고정) → closeSunapDay. 마감 풀기 = reopenSunapDay → Worker reopen(서버가 먼저 풀려야 PC도 푼다).
+// 서버에는 마감할 때 합계 숫자(closeSunapDay)·지출, 그리고 고친 칸·마감 고정값(차트번호와 함께, 이름 없음 — sunap-share)만 간다. 다른 기기·옛 도우미·62일 넘은 날은 서버 숫자만(RemoteView).
+// 마감하기 = sync → Worker close(PC에 고정) → saveSunapFixed → closeSunapDay. 마감 풀기 = reopenSunapDay → Worker reopen(서버가 먼저 풀려야 PC도 푼다).
 // 원장님별 표(spec sunap-doctors AC-5003.3)는 장부 아래·미수 입금/지출 위에, 원장님(미지정 빼고)이 두 분 이상일 때만(Worker가 doctors를 보낼 때만) 그린다. 서버 숫자 화면(RemoteView)에는 없다.
 // 시안과 다른 곳(design.md): 원장님별 hint는 '접수할 때 정한 진료의 기준'. 시안에 없는 글(읽는 중·오류·묶음 안 고름·서버에 아직 안 올라간 마감)은 더했다.
 // 다음 예약 종류(spec sunap-kinds REQ-5503): 설정의 종류 목록을 Worker load·장부 칩·고르기 판·카드(예약률 ○인 이름)·알림 띠에 쓴다
 // 도우미 답의 unsure는 장부 모양에 그대로 남지만 화면에 알림 줄로 그리지 않는다(spec bit-total AC-6909.1, 옛 AC-4905.9)
 // 관리자가 다른 의원을 보는 중(useReadOnly, admin-view AC-8009.2)이면 이 PC의 비트·도우미·날짜와 상관없이 늘 서버 숫자 화면(RemoteView)이다:
 // Worker·통로를 만들지 않아 환자 칸이 든 장부(LedgerRows·PaidRows·RsvPicker)와 PC 저장소를 아예 그리거나 읽지 않는다(design.md '환자 칸 숨김')
+// 고친 칸 함께 보기(spec sunap-share REQ-1106·REQ-1107, 시안 docs/mockups/sunap-share): 장부 화면만 useSunapShare로 고친 칸을 서버와 주고받는다.
+// 날짜 줄 [설정] 뒤에 상태 글 + [저장](마감 전 날만), 자물쇠 줄 아래 실패 상자·다른 PC 알림 줄, 맨 끝 짧은 알림.
+// 마감하기 = sync(보내기 + 받기·합치기) → Worker close → saveSunapFixed → closeSunapDay. 서버 숫자 화면·보는 중은 함께 보기를 쓰지 않는다
 
 export type SunapMode = 'ledger' | 'connecting' | 'device' | 'old-helper' | 'old-day'
 type BridgeLink = { state: BridgeState; helperVersion?: string; helloError: string | null }
@@ -152,24 +159,6 @@ function DayBar({
   )
 }
 
-type Tone = 'ok' | 'warn' | 'info'
-const BANNER: Record<Tone, string> = {
-  ok: 'border-positive bg-positive-soft',
-  warn: 'border-warning bg-warning-soft',
-  info: 'border-accent bg-accent-soft',
-}
-function Banner({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <p className={`rounded-control border-l-4 px-4 py-3 text-small text-ink-2 ${BANNER[tone]}`}>{children}</p>
-}
-
-function Problem({ children }: { children: ReactNode }) {
-  return (
-    <p role="alert" className="rounded-control bg-negative-soft px-4 py-3 text-small text-ink-2">
-      {children}
-    </p>
-  )
-}
-
 const codeOf = (code: string, fallback: ErrorCode): ErrorCode => (isErrorCode(code) ? code : fallback)
 
 // ── 설정(묶음·다음 예약 종류) ────────────────────────────────
@@ -205,6 +194,8 @@ function LedgerView({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ActionProblem | null>(null)
+  const { notice, say } = useShortNotice()
+  const share = useSunapShare({ day, api, hold: busy, onServerDay: server.setClosed, say })
 
   // 설정·처방 묶음은 이 화면을 열 때 한 번(실패하면 [다시 불러오기])
   useEffect(() => {
@@ -248,9 +239,12 @@ function LedgerView({
     setBusy(true)
     setProblem(null)
     try {
+      // 이 PC의 기다리던 칸을 보내고 다른 PC가 먼저 굳힌 고정값·마감을 받은 뒤 닫는다(design.md 10절)
+      if (!(await share.sync())) return setProblem({ kind: 'close-upload' })
       const result = await api.close()
       if ('code' in result) return setProblem({ kind: 'code', code: codeOf(result.code, 'E-STORE-FAILED') })
       try {
+        await saveSunapFixed(supabaseBrowser(), result.day, { late: result.late, fixed: result.fixed })
         await closeSunapDay(supabaseBrowser(), result.day, result.totals, result.late)
         server.setClosed({ day: result.day, closedAt: new Date().toISOString(), late: result.late, totals: result.totals })
       } catch {
@@ -285,6 +279,12 @@ function LedgerView({
     setSettingsOpen(false)
   }
 
+  // [저장]: 저장 중(aria-busy·aria-disabled)에는 눌러도 아무것도 안 한다(AC-1106.2)
+  const saving = share.status === 'saving'
+  const saveNow = () => {
+    if (!saving) void share.save()
+  }
+
   const edit = (chart: string, patch: LedgerPatch) => api.edit(chart, patch)
   const [, date] = dayTitle(day)
 
@@ -300,6 +300,19 @@ function LedgerView({
         <button type="button" disabled={!settings} className={ds.button.secondary} onClick={() => setSettingsOpen(true)}>
           설정
         </button>
+        {!closed && <ShareStatusText status={share.status} savedAt={share.savedAt} />}
+        {!closed && (
+          <button
+            type="button"
+            disabled={view === null || api.loading || busy}
+            aria-busy={saving || undefined}
+            aria-disabled={saving || undefined}
+            className={ds.button.secondary}
+            onClick={saveNow}
+          >
+            저장
+          </button>
+        )}
         {closed && (
           <button type="button" aria-busy={busy || undefined} className={ds.button.secondary} onClick={() => void reopenDay()}>
             마감 풀기
@@ -318,8 +331,11 @@ function LedgerView({
         )}
       </DayBar>
       <LockLine>
-        환자 이름 줄과 고친 칸은 <b className="font-semibold text-ink">이 접수 PC 안에만</b> 저장돼요. 서버에는 마감할 때 합계·비율 숫자만 올라가요.
+        환자 이름은 이 PC에서 비트로만 읽고 서버에 올리지 않아요. 고친 칸은 고칠 때마다 <b className="font-semibold text-ink">차트번호와 함께 서버에 저장돼</b> 병원의 다른 비트 PC에서도
+        보여요.
       </LockLine>
+      {!closed && share.status === 'failed' && <ShareFailed />}
+      {share.others > 0 && <ShareOthers count={share.others} />}
 
       {prep?.ok === false && (
         <div className="flex flex-col items-start gap-2">
@@ -384,6 +400,7 @@ function LedgerView({
       {settingsOpen && settings && groups && (
         <SunapSettings settings={settings} groups={groups} onSave={saveSettings} onClose={() => setSettingsOpen(false)} />
       )}
+      <ShortNotice notice={notice} />
     </>
   )
 }

@@ -21,7 +21,9 @@ import {
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { DEFAULT_RSV_KINDS, type Ledger, type LedgerRow } from '@/types/sunap'
 import type { SunapLedgerView } from '@/workers/sunap/messages'
+import { listSunapShare, saveSunapCells, saveSunapFixed } from '@/lib/storage/sunapShare'
 import { SunapScreen } from './SunapScreen'
+import { useSunapShare } from './useSunapShare'
 import { useSunapWorker, useSunapWorkerObject } from './useSunapWorker'
 
 // 다른 의원 보는 중 수납일지 (admin-view REQ-8009 AC-8009.2, design.md '탭마다 읽기만' 수납일지 줄·'환자 칸 숨김'·기본값 9).
@@ -45,8 +47,14 @@ vi.mock('@/lib/storage/sunap', async (importOriginal) => ({
   loadSunapSettings: vi.fn(),
   saveSunapSettings: vi.fn(),
 }))
+// 함께 보기(spec sunap-share AC-1106.7): 저장 함수는 흉내 내고 훅은 진짜를 감싸 부름을 센다
+vi.mock('@/lib/storage/sunapShare', () => ({ listSunapShare: vi.fn(), saveSunapCells: vi.fn(), saveSunapFixed: vi.fn() }))
+vi.mock('./useSunapShare', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./useSunapShare')>()
+  return { ...real, useSunapShare: vi.fn(real.useSunapShare) }
+})
 // 가짜 Worker 훅: load를 받으면 그 날 장부(환자 줄)를 돌려준다
-const fake = vi.hoisted(() => ({ load: vi.fn(), set: null as null | ((next: unknown) => void) }))
+const fake = vi.hoisted(() => ({ load: vi.fn(), merge: vi.fn(), set: null as null | ((next: unknown) => void) }))
 vi.mock('./useSunapWorker', async () => {
   const React = await import('react')
   return {
@@ -54,7 +62,17 @@ vi.mock('./useSunapWorker', async () => {
     useSunapWorker: vi.fn(() => {
       const [state, setState] = React.useState<unknown>({ view: null, loading: false, loadedAt: null, error: null })
       fake.set = setState
-      return { ...(state as object), load: fake.load, edit: vi.fn(), close: vi.fn(), reopen: vi.fn() }
+      return {
+        ...(state as object),
+        outbox: null,
+        load: fake.load,
+        edit: vi.fn(),
+        close: vi.fn(),
+        reopen: vi.fn(),
+        merge: fake.merge,
+        shareAll: vi.fn(),
+        shareDone: vi.fn(),
+      }
     }),
   }
 })
@@ -130,6 +148,11 @@ beforeEach(() => {
   vi.mocked(loadSunapDay).mockReset().mockResolvedValue(null)
   vi.mocked(listSpends).mockReset().mockResolvedValue(SPENDS)
   for (const write of [closeSunapDay, reopenSunapDay, saveSunapSettings, addSpend, updateSpend, deleteSpend]) vi.mocked(write).mockReset()
+  vi.mocked(useSunapShare).mockClear()
+  vi.mocked(listSunapShare).mockReset().mockResolvedValue({ cells: [], fixed: null, savedAt: null })
+  vi.mocked(saveSunapCells).mockReset()
+  vi.mocked(saveSunapFixed).mockReset()
+  fake.merge.mockReset().mockResolvedValue({ taken: 0 })
   fake.load.mockReset().mockImplementation((ask: { day: string }) => {
     const view: SunapLedgerView = { ...ledgerOf(ask.day), totals: TOTALS, doctors: null }
     fake.set!({ view, loading: false, loadedAt: new Date('2026-11-16T00:40:00.000Z'), error: null })
@@ -198,6 +221,24 @@ describe('AC-8009.2 보는 중 수납일지는 늘 서버 숫자 화면', () => 
     await userEvent.click(retry)
     await act(async () => {})
     expect(loadSunapDay).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-1106.7: 보는 중에는 함께 보기 훅·listSunapShare·saveSunapCells·saveSunapFixed를 부르지 않고 [저장]도 없다', async () => {
+    await open(VIEWING)
+    await userEvent.click(screen.getByRole('button', { name: '전날' }))
+    await act(async () => {})
+    expect(useSunapShare).not.toHaveBeenCalled()
+    for (const fn of [listSunapShare, saveSunapCells, saveSunapFixed]) expect(fn).not.toHaveBeenCalled()
+    expect(button('저장')).toBeNull()
+    expect(screen.queryByText('환자 이름은 이 PC에서 비트로만 읽고 서버에 올리지 않아요.', { exact: false })).toBeNull()
+  })
+
+  it('AC-1106.7: viewing={null}(접수 PC 장부)이면 함께 보기 훅이 그 날 서버 칸을 읽는다', async () => {
+    await open(null)
+    await act(async () => {})
+    expect(useSunapShare).toHaveBeenCalled()
+    expect(listSunapShare).toHaveBeenCalledWith(CLIENT, TODAY)
+    expect(button('저장')).toBeTruthy()
   })
 
   it('AC-8009.2: viewing={null}이면 지금처럼 접수 PC 장부(차트·이름 칸·[마감하기]·[설정])다', async () => {

@@ -1047,6 +1047,37 @@ describe('AC-4901.8·AC-4907.3 src/lib/sunap/**(수납일지 장부 규칙)도 �
   })
 })
 
+// 수납일지 함께 보기(specs/sunap-share REQ-1102): 보낼 칸 고르기·합치기는 환자 자료 구역(lib/sunap/share.ts·장부 Worker),
+// Supabase 읽고 쓰기는 화면 → lib/storage/sunapShare.ts. 구역 안에서 저장 함수를 부를 수 없다(eslint.config.mjs는 그대로)
+describe('AC-1102.6 함께 보기 규칙(lib/sunap/share.ts)·장부 Worker(workers/sunap)는 lib/storage/sunapShare를 import할 수 없다', SLOW, () => {
+  it.each([
+    ["import { saveSunapCells } from '@/lib/storage/sunapShare'", 'src/lib/sunap/probe.ts', 'no-restricted-imports'],
+    ["import type { SunapShareRead } from '@/lib/storage/sunapShare'", 'src/lib/sunap/probe.ts', 'no-restricted-imports'],
+    ["import x from '../storage/sunapShare'", 'src/lib/sunap/probe.ts', 'no-restricted-imports'],
+    ["export const load = async () => await import('@/lib/storage/sunapShare')", 'src/lib/sunap/probe.ts', 'no-restricted-syntax'],
+    ["import { saveSunapCells } from '@/lib/storage/sunapShare'", 'src/workers/sunap/probe.ts', 'no-restricted-imports'],
+    ["import type { SunapShareRead } from '@/lib/storage/sunapShare'", 'src/workers/sunap/probe.ts', 'no-restricted-imports'],
+    ["import x from '../../lib/storage/sunapShare'", 'src/workers/sunap/probe.ts', 'no-restricted-imports'],
+    ["export const load = async () => await import('@/lib/storage/sunapShare')", 'src/workers/sunap/probe.ts', 'no-restricted-syntax'],
+  ])('AC-1102.6: %s (%s) → %s', async (code, file, rule) => {
+    expect(await errorRules(code, file)).toContain(rule)
+  })
+
+  it('AC-1102.6: 실제 share.ts의 import는 @/types/sunap·@/lib/worklog/notes(개인정보 모양 검사)뿐이고 울타리에 걸리는 것이 없다', async () => {
+    const SHARE = 'src/lib/sunap/share.ts'
+    const text = readFileSync(join(root, SHARE), 'utf-8')
+    // import·export from·import()·import type을 모두 센다
+    const specifiers = ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName)
+    expect(specifiers.length).toBeGreaterThan(0)
+    expect(specifiers.filter((s) => !/^@\/types\/sunap$|^@\/lib\/worklog\/notes$/.test(s))).toEqual([])
+    // 주석을 뺀 코드에 네트워크·console·브라우저 저장소·supabase 이름이 없다(React·Next는 위 import 목록이 막는다)
+    const code = ts.transpileModule(text, { compilerOptions: { removeComments: true } }).outputText
+    expect(code).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|console|localStorage|sessionStorage|indexedDB|supabase)\b/i)
+    const [result] = await eslint.lintFiles([SHARE])
+    expect(result.messages.map((m) => `${m.line} ${m.ruleId}`)).toEqual([])
+  })
+})
+
 describe('AC-4905.8 components/sunap/rows/**(수납일지 장부 줄): JSX는 되고 네트워크·console·저장소·supabase·lib/storage·lib/auth·통로(lib/bridge)·workers는 막힌다', SLOW, () => {
   const ROWS = 'src/components/sunap/rows/Probe.tsx'
 

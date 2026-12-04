@@ -44,6 +44,11 @@ vi.mock('@/lib/storage/sunap', async (importOriginal) => ({
   loadSunapSettings: vi.fn(),
   saveSunapSettings: vi.fn(),
 }))
+// 함께 보기(spec sunap-share): 저장 함수와 훅은 흉내 낸다 — 상태 글 없음(idle), 마감 전 맞추기(sync)는 늘 된다. 자세한 것은 shareScreen.test.tsx
+vi.mock('@/lib/storage/sunapShare', () => ({ listSunapShare: vi.fn(), saveSunapCells: vi.fn(), saveSunapFixed: vi.fn(async () => undefined) }))
+vi.mock('./useSunapShare', () => ({
+  useSunapShare: () => ({ status: 'idle', savedAt: null, others: 0, save: async () => undefined, sync: async () => true }),
+}))
 
 type FakeState = { view: SunapLedgerView | null; loading: boolean; loadedAt: Date | null; error: { op: string; code: string } | null }
 const fake = vi.hoisted(() => ({
@@ -191,7 +196,7 @@ beforeEach(() => {
     const view = viewNow()!
     const closedAt = view.closedAt ?? new Date().toISOString()
     setFake((prev) => ({ ...prev, view: { ...prev.view!, closedAt } }))
-    return { day: view.day, totals: TOTALS, late: view.late }
+    return { day: view.day, totals: TOTALS, late: view.late, fixed: {} }
   })
   fake.reopen.mockReset().mockImplementation(async () => {
     setFake((prev) => ({ ...prev, view: { ...prev.view!, closedAt: null } }))
@@ -235,9 +240,11 @@ describe('AC-4905.1 도우미 0.8.0 이상이 연결된 PC(시안 ?s=open)', () 
     expect(screen.getByText('비트에서 18:40 불러옴')).toBeTruthy()
   })
 
-  it('AC-4905.1: 잠금 한 줄·요약 네 칸·환자 장부·미수 입금·지출이 보이고 원장님별 표는 없다', async () => {
+  it('AC-4905.1·AC-1106.3: 잠금 한 줄·요약 네 칸·환자 장부·미수 입금·지출이 보이고 원장님별 표는 없다', async () => {
     await open()
-    expect(fullText('환자 이름 줄과 고친 칸은 이 접수 PC 안에만 저장돼요. 서버에는 마감할 때 합계·비율 숫자만 올라가요.')).toBeTruthy()
+    expect(
+      fullText('환자 이름은 이 PC에서 비트로만 읽고 서버에 올리지 않아요. 고친 칸은 고칠 때마다 차트번호와 함께 서버에 저장돼 병원의 다른 비트 PC에서도 보여요.'),
+    ).toBeTruthy()
     const pay = region(/^수납/)
     expect(pay.getByText('12건')).toBeTruthy()
     expect(pay.getByText('185,400')).toBeTruthy()

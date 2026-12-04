@@ -132,7 +132,8 @@ function harness() {
     ...extra,
   })
 
-  // 화면 흐름: 두 스트림이 끝난 뒤 그 id를 load에 실어 보낸다. 답 하나(ledger 또는 error)를 기다린다
+  // 화면 흐름: 두 스트림이 끝난 뒤 그 id를 load에 실어 보낸다. 답 하나(ledger 또는 error)를 기다린다.
+  // ledger 바로 뒤에는 outbox가 따라온다(spec sunap-share AC-1104.2, handlerShare.test.ts) — 첫 답을 돌려준다
   async function load(options: { reply?: unknown; month?: unknown; store?: unknown; extra?: Record<string, unknown> } = {}) {
     const targets = newId()
     const store = newId()
@@ -141,7 +142,7 @@ function harness() {
     const before = posted.length
     handler.onScreen(loadMessage({ id: targets }, { id: store }, options.extra))
     await until(() => posted.length > before, 'load 답')
-    return posted[posted.length - 1]
+    return posted[before]
   }
 
   // 지금 나간 store.save에 통로가 답한다
@@ -337,7 +338,10 @@ describe('AC-4904.2 edit: 그 날 고친 칸 저장 → 새 장부 보기', () =
     expect(typeof h.sent[0].payload).toBe('string')
     const payload = h.saved()
     expect(Object.keys(payload).sort()).toEqual(['month', 'sunap'])
-    expect(payload).toEqual({ month: MONTH, sunap: { [OTHER_DAY]: OTHER, [DAY]: { edits: { '10232': { cash: 7000 } } } } })
+    expect(payload).toEqual({
+      month: MONTH,
+      sunap: { [OTHER_DAY]: OTHER, [DAY]: { edits: { '10232': { cash: 7000 } }, unsent: { '10232': ['cash'] } } },
+    })
     // 저장 답 전에는 새 장부를 보내지 않는다
     expect(h.all('ledger')).toHaveLength(ledgers)
     await h.ack()
@@ -353,27 +357,33 @@ describe('AC-4904.2 edit: 그 날 고친 칸 저장 → 새 장부 보기', () =
     const h = harness()
     await h.load({ month: { [DAY]: { edits: { '10231': { card: 12000, block: false } } }, [OTHER_DAY]: OTHER } })
     await h.screen({ type: 'edit', chart: '10231', patch: { card: 15000 } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10231': { block: false } } })
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10231': { block: false } }, unsent: { '10231': ['card'] } })
     await h.ack()
     expect(h.last('ledger').rows[0]).toMatchObject({ card: 15000, block: false, edited: ['block'] })
     await h.screen({ type: 'edit', chart: '10231', patch: { block: true } })
-    expect(h.saved().sunap).toEqual({ [OTHER_DAY]: OTHER })
+    // 지운 칸은 서버가 받을 때까지 unsent로 남고(spec sunap-share AC-1104.1), 받으면 그 날 열쇠도 없다
+    expect(h.saved().sunap).toEqual({ [OTHER_DAY]: OTHER, [DAY]: { unsent: { '10231': ['card', 'block'] } } })
     await h.ack()
     expect(h.last('ledger').rows[0]).toMatchObject({ block: true, edited: [] })
+    await h.screen({ type: 'share-done', day: DAY, cells: [{ chart: '10231', field: 'card', value: null }, { chart: '10231', field: 'block', value: null }] })
+    expect(h.saved().sunap).toEqual({ [OTHER_DAY]: OTHER })
   })
 
   it('AC-4904.2 {revert: 칸}은 그 칸만 지우고, 빈 비고는 비고를 지운다', async () => {
     const h = harness()
     await h.load({ month: { [DAY]: { edits: { '10233': { rsv: 'inj', note: '전화 예약', cash: 3000 } } } } })
     await h.screen({ type: 'edit', chart: '10233', patch: { revert: 'rsv' } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10233': { note: '전화 예약', cash: 3000 } } })
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10233': { note: '전화 예약', cash: 3000 } }, unsent: { '10233': ['rsv'] } })
     await h.ack()
     expect(h.last('ledger').rows[2].rsv).toEqual({ kind: 'unknown', source: 'bit', at: '202611201400' })
     await h.screen({ type: 'edit', chart: '10233', patch: { note: '  ' } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10233': { cash: 3000 } } })
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10233': { cash: 3000 } }, unsent: { '10233': ['rsv', 'note'] } })
     await h.ack()
     await h.screen({ type: 'edit', chart: '10233', patch: { rsv: 'none', note: '안 하고 가심' } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10233': { cash: 3000, rsv: 'none', note: '안 하고 가심' } } })
+    expect(h.saved().sunap[DAY]).toEqual({
+      edits: { '10233': { cash: 3000, rsv: 'none', note: '안 하고 가심' } },
+      unsent: { '10233': ['rsv', 'note'] },
+    })
     await h.ack()
     expect(h.last('ledger').rows[2]).toMatchObject({ note: '안 하고 가심', rsv: { kind: 'none', source: 'hand', at: null } })
   })
@@ -417,7 +427,7 @@ describe('AC-4904.2 edit: 그 날 고친 칸 저장 → 새 장부 보기', () =
     expect(h.last('error')).toEqual({ type: 'error', op: 'edit', code: 'E-STORE-FAILED' })
     expect(h.all('ledger')).toHaveLength(ledgers)
     await h.screen({ type: 'edit', chart: '10232', patch: { card: 2000 } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10232': { card: 2000 } } })
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10232': { card: 2000 } }, unsent: { '10232': ['card'] } })
   })
 
   it('AC-4904.2 저장은 한 번에 하나: 앞 저장의 답이 온 뒤 그 결과 위에 다음 저장을 보낸다', async () => {
@@ -429,7 +439,10 @@ describe('AC-4904.2 edit: 그 날 고친 칸 저장 → 새 장부 보기', () =
     await h.ack()
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1].ticket).not.toBe(h.sent[0].ticket)
-    expect(h.saved(1).sunap[DAY]).toEqual({ edits: { '10231': { cash: 1000 }, '10232': { pt: false } } })
+    expect(h.saved(1).sunap[DAY]).toEqual({
+      edits: { '10231': { cash: 1000 }, '10232': { pt: false } },
+      unsent: { '10231': ['cash'], '10232': ['pt'] },
+    })
     await h.ack()
     expect(h.last('ledger').rows.map((r) => [r.cash, r.pt])).toEqual([
       [1000, true],
@@ -461,7 +474,7 @@ describe('AC-4904.2 edit: 그 날 고친 칸 저장 → 새 장부 보기', () =
     // 줄은 멈추지 않는다: 다음 저장은 새 포트로 나간다
     await h.screen({ type: 'edit', chart: '10232', patch: { cash: 1 } })
     expect(next).toHaveLength(1)
-    expect((JSON.parse(next[0].payload) as Saved).sunap[DAY]).toEqual({ edits: { '10232': { cash: 1 } } })
+    expect((JSON.parse(next[0].payload) as Saved).sunap[DAY]).toEqual({ edits: { '10232': { cash: 1 } }, unsent: { '10232': ['cash'] } })
   })
 })
 
@@ -489,7 +502,8 @@ describe('AC-4904.3 close·reopen: closeLocal·reopenLocal 저장', () => {
     const totals = dayTotals(ledger)
     expect(h.last('ledger')).toEqual(viewOf(ledger))
     expect(h.last('ledger').closedAt).toBe(new Date(now).toISOString())
-    expect(h.last('closed')).toEqual({ type: 'closed', day: DAY, totals, late: false })
+    // closed에는 그날 고정값도 싣는다(spec sunap-share AC-1104.6)
+    expect(h.last('closed')).toEqual({ type: 'closed', day: DAY, totals, late: false, fixed: { '10231': 'inj', '10233': 'unknown' } })
     expect(totals).toMatchObject({
       visits: 3,
       first_n: 1,
@@ -653,17 +667,24 @@ describe('AC-4904.4 오류는 번호만, 환자 줄은 장부 보기에만', () 
     await h.ack()
     await h.screen({ type: 'reopen' })
     await h.ack(false, 'E-STORE-FAILED')
-    expect(new Set(h.posted.map((m) => m.type))).toEqual(new Set(['ledger', 'closed', 'error']))
+    // outbox(보낼 칸)는 spec sunap-share AC-1104.7이 따로 본다: 차트번호·칸 이름·고친 값(직원이 적은 비고 글 포함)만
+    expect(new Set(h.posted.map((m) => m.type))).toEqual(new Set(['ledger', 'closed', 'error', 'outbox']))
     for (const message of h.posted) {
       if (message.type === 'ledger') continue
-      const text = JSON.stringify(message)
+      if (message.type === 'outbox') {
+        expect(message.cells.every((cell) => Object.keys(cell).sort().join() === 'chart,field,value')).toBe(true)
+        continue
+      }
+      // closed의 fixed는 차트번호 → 예약 종류(spec sunap-share AC-1104.6)
+      const text = JSON.stringify(message.type === 'closed' ? { ...message, fixed: {} } : message)
       expect(text).not.toMatch(NAMES)
       expect(text).not.toMatch(CHARTS)
       expect(text).not.toContain('payload')
     }
-    // closed에는 날·숫자 24칸·late만
+    // closed에는 날·숫자 24칸·late·고정값만
     const closed = h.last('closed')
-    expect(Object.keys(closed).sort()).toEqual(['day', 'late', 'totals', 'type'])
+    expect(Object.keys(closed).sort()).toEqual(['day', 'fixed', 'late', 'totals', 'type'])
+    expect(Object.values(closed.fixed).every((kind) => ['inj', 'visit', 'etc', 'none', 'unknown'].includes(kind))).toBe(true)
     expect(Object.values(closed.totals).every((value) => Number.isInteger(value))).toBe(true)
     // 포트로는 store.save만
     expect(h.sent.every((m) => m.type === 'send' && m.cmd === 'store.save' && typeof m.payload === 'string')).toBe(true)
@@ -792,7 +813,7 @@ describe('AC-5502.4 load의 종류 목록(kinds)·직접 고른 값·고정값 �
     const h = harness()
     await h.load(withKinds)
     await h.screen({ type: 'edit', chart: '10232', patch: { rsv: 'kdosu01' } })
-    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10232': { rsv: 'kdosu01' } } })
+    expect(h.saved().sunap[DAY]).toEqual({ edits: { '10232': { rsv: 'kdosu01' } }, unsent: { '10232': ['rsv'] } })
     await h.ack()
     expect(h.last('ledger').rows[1].rsv).toEqual({ kind: 'kdosu01', source: 'hand', at: null })
     expect(h.last('ledger').totals.rsv_first).toBe(1)
