@@ -460,11 +460,11 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
 
   it.each<[string, (marks: InjWeekMark[]) => InjWeekMark[], string[]]>([
     ['한 달 표시가 없음', (marks) => marks.filter((mark) => mark.month !== '2026-09'), ['2026-09']],
-    ['한 달 묶음 열쇠가 다름(묶음이 바뀜 — 그 (달, 열쇠) 표시가 없음)', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, grp: OTHER } : mark)), ['2026-10']],
-    ['다 끝난 달 loaded_to < 그 달 말일', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, loadedTo: '2026-10-30' } : mark)), ['2026-10']],
-    ['이번 달 loaded_to < Y', (marks) => marks.map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-22' } : mark)), ['2026-11']],
-    ['두 달이 모자람', (marks) => marks.filter((mark) => mark.month === '2026-10'), ['2026-09', '2026-11']],
-  ])('AC-8204.1·AC-1906.3 %s이면 inj-week 할 일 하나(months는 세 달 그대로)에 그 열쇠의 할 달만 jobs로 둔다', (_name, change, due) => {
+    ['한 달 묶음 열쇠가 다름(묶음이 바뀜 — 그 (달, 열쇠) 표시가 없음)', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, grp: OTHER } : mark)), ['2026-09', '2026-10']],
+    ['다 끝난 달 loaded_to < 그 달 말일', (marks) => marks.map((mark) => (mark.month === '2026-10' ? { ...mark, loadedTo: '2026-10-30' } : mark)), ['2026-09', '2026-10']],
+    ['이번 달 loaded_to < Y', (marks) => marks.map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-22' } : mark)), ['2026-10', '2026-11']],
+    ['두 달이 모자람', (marks) => marks.filter((mark) => mark.month === '2026-10'), ['2026-09', '2026-10', '2026-11']],
+  ])('AC-8204.1·AC-1906.3·AC-2573.1 %s이면 inj-week 할 일 하나(months는 세 달 그대로)에 그 열쇠의 할 달(모자란 달 + 바로 다음 달이 모자란 달)만 jobs로 둔다', (_name, change, due) => {
     expect(uploadPlan(input({ throughDay: FIRST, inj: inj(change(fresh())) }))).toEqual([revenue(YESTERDAY, YESTERDAY), withDue(due)])
   })
 
@@ -473,7 +473,7 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
     // 12월 1일에 열면 Y = 11월 30일: 11월은 말일까지 불러와야 다 된 달이다
     const dec1 = input({ today: '2026-12-01', throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
     const stale = fresh().map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-29' } : mark))
-    expect(uploadPlan({ ...dec1, inj: inj(stale) }).at(-1)).toEqual({ ...withDue(['2026-11']), read: { from: '2026-08-01', to: '2026-11-30' } })
+    expect(uploadPlan({ ...dec1, inj: inj(stale) }).at(-1)).toEqual({ ...withDue(['2026-10', '2026-11']), read: { from: '2026-08-01', to: '2026-11-30' } })
     const done = fresh().map((mark) => (mark.month === '2026-11' ? { ...mark, loadedTo: '2026-11-30' } : mark))
     expect(uploadPlan({ ...dec1, inj: inj(done) }).some((task) => task.kind === 'inj-week')).toBe(false)
     const jan = input({ today: '2027-01-15', throughDay: null, sales: [], coverage: [], marks: NO_MARKS, inj: inj([]) })
@@ -490,7 +490,7 @@ describe('AC-8204.1 uploadPlan — 최근 3달 주사치료 현황(inj-week) 할
 
   it('AC-2502.2 같은 날 이어 하기(again 참)면 그날 두 번째 열기(through_day = Y)여도 표시가 아직인 inj-week 할 일을 맨 끝에 둔다 — 표시가 지금 것이면 없고, again이 없거나 거짓이면 지금처럼 없다', () => {
     expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([]), again: true }))).toEqual([INJ_TASK])
-    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([fresh()[0], fresh()[1]]), again: true }))).toEqual([withDue(['2026-11'])])
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([fresh()[0], fresh()[1]]), again: true }))).toEqual([withDue(['2026-10', '2026-11'])])
     expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj(fresh()), again: true }))).toEqual([])
     expect(uploadPlan(input({ throughDay: YESTERDAY, inj: inj([]), again: false }))).toEqual([])
     // 그날 처음 열기면 again과 상관없이 같다
@@ -533,11 +533,11 @@ describe('AC-1906.3 uploadPlan — 처방이 든 묶음마다 할 달(inj-week j
     ])
   })
 
-  it('AC-1906.3 (달, 열쇠)마다 따로 본다 — 다 된 묶음은 jobs에 없고, 다른 묶음은 모자란 달만(같은 달 다른 묶음 표시는 보지 않음)', () => {
+  it('AC-1906.3 (달, 열쇠)마다 따로 본다 — 다 된 묶음은 jobs에 없고, 다른 묶음은 모자란 달(과 그 바로 앞 달, AC-2573.1)만(같은 달 다른 묶음 표시는 보지 않음)', () => {
     const marks = [...done(KEY), ...done(A).filter((mark) => mark.month !== '2026-10'), { month: '2026-11', grp: B, loadedTo: '2026-11-20' }]
     expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: injOf([A, B], marks) })))).toEqual([
       task([
-        { key: A, months: ['2026-10'] },
+        { key: A, months: ['2026-09', '2026-10'] },
         { key: B, months: M },
       ]),
     ])
@@ -621,10 +621,10 @@ describe('AC-2573.1 uploadPlan — 신환 따라가기 한 번 채우기(inj.all
     ])
   })
 
-  it('AC-2573.1 all이 거짓이거나 없으면 지금 규칙(AC-1906.3) 그대로다', () => {
+  it('AC-2573.1 all이 거짓이거나 없으면 표시 규칙(AC-1906.3 + 바로 다음 달이 모자라면 그 앞 달도) 그대로다', () => {
     const marks = [...done(KEY), ...done(A).filter((mark) => mark.month !== '2026-10')]
     const without = uploadPlan(input({ throughDay: FIRST, inj: { key: KEY, others: [A], marks } }))
-    expect(injTasks(without)).toEqual([task([{ key: A, months: ['2026-10'] }])])
+    expect(injTasks(without)).toEqual([task([{ key: A, months: ['2026-09', '2026-10'] }])])
     expect(uploadPlan(input({ throughDay: FIRST, inj: { key: KEY, others: [A], marks, all: false } }))).toEqual(without)
     // 다 찼으면 all 거짓에는 할 일이 없다
     const full = [...done(KEY), ...done(A)]
@@ -643,5 +643,91 @@ describe('AC-2573.1 uploadPlan — 신환 따라가기 한 번 채우기(inj.all
     expect(withSnap.slice(0, without.length)).toEqual(without)
     expect(withSnap.slice(without.length)).toEqual([task([{ key: KEY, months: M }]), ...withSnap.slice(without.length + 1)])
     expect(withSnap.slice(without.length).map((item) => item.kind)).toEqual(['inj-week', 'snap-day', 'snap-month'])
+  })
+})
+
+describe('AC-2573.1 uploadPlan — 바로 다음 달 표시가 모자라면 그 앞 달도 할 달(신환 따라가기가 다음 달 말일까지 차게)', () => {
+  // 어제 11월 23일 → 세 달 M = 9·10·11월. 저장 묶음 열쇠 KEY, 다른 묶음 열쇠 A·B(모두 지어낸 해시)
+  const KEY = 't0123456789abcdef'
+  const A = 't1111111111111111'
+  const B = 't2222222222222222'
+  const M = ['2026-09', '2026-10', '2026-11']
+  const READ = { from: '2026-08-01', to: YESTERDAY }
+  const FIRST = '2026-11-22'
+  const done = (key: string): InjWeekMark[] => [
+    { month: '2026-09', grp: key, loadedTo: '2026-09-30' },
+    { month: '2026-10', grp: key, loadedTo: '2026-10-31' },
+    { month: '2026-11', grp: key, loadedTo: YESTERDAY },
+  ]
+  const at = (marks: InjWeekMark[], month: string, loadedTo: string) => marks.map((mark) => (mark.month === month ? { ...mark, loadedTo } : mark))
+  const task = (jobs: { key: string; months: string[] }[]): UploadTask => ({ kind: 'inj-week', months: M, read: READ, jobs })
+  const injTasks = (tasks: UploadTask[]) => tasks.filter((item) => item.kind === 'inj-week')
+
+  it('AC-2573.1 지난달 표시가 다 찼어도 이번 달 표시가 모자라면(끝 날 < 어제) 지난달도 할 달이다 — 지지난달은 이어 번지지 않는다(표시만 봄)', () => {
+    const marks = at(done(KEY), '2026-11', '2026-11-22')
+    expect(uploadPlan(input({ throughDay: FIRST, inj: { key: KEY, marks } }))).toEqual([revenue(YESTERDAY, YESTERDAY), task([{ key: KEY, months: ['2026-10', '2026-11'] }])])
+    // 이번 달 표시가 없어도 같다
+    const none = done(KEY).filter((mark) => mark.month !== '2026-11')
+    expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: { key: KEY, marks: none } })))).toEqual([task([{ key: KEY, months: ['2026-10', '2026-11'] }])])
+  })
+
+  it('AC-2573.1 이번 달 표시가 다 찼으면(같은 날 이어 하기 — 끝 날 = 어제) 지난달은 할 달이 아니다', () => {
+    expect(uploadPlan(input({ throughDay: YESTERDAY, again: true, inj: { key: KEY, marks: done(KEY) } }))).toEqual([])
+    // 지지난달만 모자라면 그 달만(지난달은 다음 달 = 이번 달이 다 찼으므로 아님)
+    const marks = at(done(KEY), '2026-09', '2026-09-29')
+    expect(uploadPlan(input({ throughDay: YESTERDAY, again: true, inj: { key: KEY, marks } }))).toEqual([task([{ key: KEY, months: ['2026-09'] }])])
+  })
+
+  it('AC-2573.1 지난달이 모자라면 지지난달도 할 달이다 — 1일에 열면(어제 = 지난달 말일) 지난달 앞 달이 마지막으로 다시 저장된다', () => {
+    // 12월 1일: 어제 11월 30일, 세 달 9·10·11월. 11월 표시가 11월 29일까지 → 11월과 10월
+    const dec1 = input({ today: '2026-12-01', throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
+    const stale = at(done(KEY), '2026-11', '2026-11-29')
+    expect(uploadPlan({ ...dec1, inj: { key: KEY, marks: stale } }).at(-1)).toEqual({
+      kind: 'inj-week',
+      months: M,
+      read: { from: '2026-08-01', to: '2026-11-30' },
+      jobs: [{ key: KEY, months: ['2026-10', '2026-11'] }],
+    })
+    // 12월 2일: 어제 12월 1일, 세 달 10·11·12월. 11월이 말일까지 찼고 12월 표시가 없으면 11월·12월(10월은 굳음)
+    const dec2 = input({ today: '2026-12-02', throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
+    const settled: InjWeekMark[] = [
+      { month: '2026-10', grp: KEY, loadedTo: '2026-10-31' },
+      { month: '2026-11', grp: KEY, loadedTo: '2026-11-30' },
+    ]
+    const DEC = ['2026-10', '2026-11', '2026-12']
+    expect(uploadPlan({ ...dec2, inj: { key: KEY, marks: settled } }).at(-1)).toEqual({
+      kind: 'inj-week',
+      months: DEC,
+      read: { from: '2026-09-01', to: '2026-12-01' },
+      jobs: [{ key: KEY, months: ['2026-11', '2026-12'] }],
+    })
+    // 해 넘김: 1월 1일(어제 12월 31일), 12월이 30일까지면 11월·12월
+    const jan1 = input({ today: '2027-01-01', throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
+    const yearEnd: InjWeekMark[] = [
+      { month: '2026-10', grp: KEY, loadedTo: '2026-10-31' },
+      { month: '2026-11', grp: KEY, loadedTo: '2026-11-30' },
+      { month: '2026-12', grp: KEY, loadedTo: '2026-12-30' },
+    ]
+    expect(uploadPlan({ ...jan1, inj: { key: KEY, marks: yearEnd } }).at(-1)).toEqual({
+      kind: 'inj-week',
+      months: DEC,
+      read: { from: '2026-09-01', to: '2026-12-31' },
+      jobs: [{ key: KEY, months: ['2026-11', '2026-12'] }],
+    })
+  })
+
+  it('AC-2573.1 열쇠마다 따로 본다 — 다른 열쇠의 이번 달이 모자라도 이 열쇠의 지난달은 할 달이 아니다', () => {
+    const marks = [...at(done(KEY), '2026-11', '2026-11-20'), ...done(A), ...at(done(B), '2026-10', '2026-10-30')]
+    expect(injTasks(uploadPlan(input({ throughDay: FIRST, inj: { key: KEY, others: [A, B], marks } })))).toEqual([
+      task([
+        { key: KEY, months: ['2026-10', '2026-11'] },
+        { key: B, months: ['2026-09', '2026-10'] },
+      ]),
+    ])
+  })
+
+  it('AC-2573.1 그날 두 번째 열기(이어 하기 아님)면 이번 달이 모자라도 inj-week 할 일이 없다', () => {
+    const marks = at(done(KEY), '2026-11', '2026-11-22')
+    expect(uploadPlan(input({ throughDay: YESTERDAY, inj: { key: KEY, marks } }))).toEqual([])
   })
 })

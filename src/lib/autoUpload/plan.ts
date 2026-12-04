@@ -173,8 +173,9 @@ function statsTasks(input: PlanInput, groups: { rx: boolean; sunap: boolean }, f
 
 /**
  * 치료 현황 할 일(AC-1906.3): 세 달 M = [Y의 달 − 2, − 1, Y의 달]과 열쇠 [key, …others](겹친 열쇠는 처음 것만)마다
- * 그 (달, 열쇠) 표시가 없거나 끝 날 < min(말일, Y)인 달이 할 달. 할 달이 있는 열쇠마다 { key, months }를 jobs로 단 하나, 없으면 null.
- * all이 참이면(신환 따라가기 한 번 채우기, treat-cohort AC-2573.1) 표시와 상관없이 세 달 모두가 할 달이다
+ * 그 (달, 열쇠) 표시가 모자란(없거나 끝 날 < min(말일, Y)) 달이 할 달. 할 달이 있는 열쇠마다 { key, months }를 jobs로 단 하나, 없으면 null.
+ * 신환 따라가기(treat-cohort AC-2573.1)가 다음 달 말일까지라 같은 열쇠의 바로 다음 달(세 달 안) 표시가 모자란 달도 할 달이다
+ * ('모자람'은 표시만 본다 — 할 달이 된 것으로 이어 번지지 않음). all이 참이면(한 번 채우기) 표시와 상관없이 세 달 모두가 할 달이다
  */
 function injTask(inj: NonNullable<PlanInput['inj']>, yesterday: string): UploadTask | null {
   const last = monthOf(yesterday)
@@ -182,13 +183,11 @@ function injTask(inj: NonNullable<PlanInput['inj']>, yesterday: string): UploadT
   const marks = new Map(inj.marks.map((mark) => [`${mark.month}|${mark.grp}`, mark]))
   const jobs: InjJob[] = []
   for (const key of new Set([inj.key, ...(inj.others ?? [])])) {
-    const due =
-      inj.all === true
-        ? [...months]
-        : months.filter((month) => {
-            const mark = marks.get(`${month}|${key}`)
-            return mark === undefined || compareYmd(mark.loadedTo, earlier(monthRange(month).to, yesterday)) < 0
-          })
+    const short = (month: string) => {
+      const mark = marks.get(`${month}|${key}`)
+      return mark === undefined || compareYmd(mark.loadedTo, earlier(monthRange(month).to, yesterday)) < 0
+    }
+    const due = inj.all === true ? [...months] : months.filter((month, i) => short(month) || (i + 1 < months.length && short(months[i + 1]!)))
     if (due.length > 0) jobs.push({ key, months: due })
   }
   return jobs.length > 0 ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday }, jobs } : null
