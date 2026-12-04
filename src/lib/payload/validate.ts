@@ -659,21 +659,25 @@ function nextLastDayOf(month: string): string | null {
   }
 }
 
-// 신환 따라가기 칸(treat-cohort AC-2571.5): 열쇠 일곱 정확 · 0 이상 정수 ·
-// back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits, (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 61 × back
+// 신환 따라가기 칸(treat-cohort AC-2571.5): 열쇠 일곱 정확(또는 일곱 + grpSpan) · 0 이상 정수 ·
+// back ≤ fresh, grpFirst ≤ grpFresh ≤ fresh, grpFresh ≤ grpVisits ≤ visits, fresh ≤ visits, (back = 0) ⇔ (visits = fresh), visits − fresh ≤ span ≤ 61 × back.
+// grpSpan(재 묶음 간격 합, cohort-revisit AC-2582.1)은 없으면(옛 저장본) 결과 칸에도 없다. 있으면 0 이상 정수 · grpVisits − grpFresh ≤ grpSpan ≤ span · grpSpan ≤ 61 × grpFresh
 function injCohortCellOf(value: unknown): InjCohortCell | null {
-  const o = exactly(value, INJ_COHORT_CELL_KEYS)
+  const o = exactly(value, INJ_COHORT_CELL_KEYS, ['grpSpan'])
   if (o === null) return null
-  const { fresh, back, visits, grpVisits, grpFresh, grpFirst, span } = o
+  const { fresh, back, visits, grpVisits, grpFresh, grpFirst, span, grpSpan } = o
   if (!isCount(fresh) || !isCount(back) || !isCount(visits) || !isCount(grpVisits) || !isCount(grpFresh) || !isCount(grpFirst) || !isCount(span)) return null
   if (back > fresh || grpFirst > grpFresh || grpFresh > fresh || grpFresh > grpVisits || grpVisits > visits || fresh > visits) return null
   if ((back === 0) !== (visits === fresh) || span < visits - fresh || span > INJ_COHORT_MAX_GAP * back) return null
-  return { fresh, back, visits, grpVisits, grpFresh, grpFirst, span }
+  if (grpSpan === undefined) return { fresh, back, visits, grpVisits, grpFresh, grpFirst, span }
+  if (!isCount(grpSpan) || grpSpan < grpVisits - grpFresh || grpSpan > span || grpSpan > INJ_COHORT_MAX_GAP * grpFresh) return null
+  return { fresh, back, visits, grpVisits, grpFresh, grpFirst, span, grpSpan }
 }
 
 // 신환 따라가기(treat-cohort AC-2572.2): 열쇠 넷 정확 · last = 그 장 달의 다음 달 말일 · month.to ≤ to ≤ last(그 달을 덜 불러왔으면 to = month.to) ·
 // 원장님 0~100줄(열쇠 name·cell, 이름 겹침 없이 그 달 원장님) ·
-// 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(같은 이름 줄이 여럿이면 그 합) · 병원 전체 칸마다 = 줄 합 · 병원 전체 신환 ≤ 그 달 병원 합 신환. 맞으면 새 객체
+// 줄 신환 ≤ 그 달 같은 이름 원장님 합 칸 신환(같은 이름 줄이 여럿이면 그 합) · 병원 전체 칸마다 = 줄 합 · 병원 전체 신환 ≤ 그 달 병원 합 신환.
+// grpSpan(cohort-revisit AC-2582.1)은 줄 칸들과 병원 전체가 모두 가지거나 모두 안 가진다(섞이면 null). 있으면 병원 전체 = 줄 합. 맞으면 새 객체
 function injCohortOf(value: unknown, month: InjWeekMonth): InjCohort | null {
   const o = exactly(value, INJ_COHORT_KEYS)
   const last = nextLastDayOf(month.month)
@@ -692,6 +696,9 @@ function injCohortOf(value: unknown, month: InjWeekMonth): InjCohort | null {
   const monthFresh = (name: string) => sum(month.doctors.filter((doctor) => doctor.name === name).map((doctor) => doctor.total.fresh))
   if (!doctors.every(({ name, cell }) => cell.fresh <= monthFresh(name))) return null
   if (!INJ_COHORT_CELL_KEYS.every((key) => total[key] === sum(doctors.map(({ cell }) => cell[key])))) return null
+  const hasGap = total.grpSpan !== undefined
+  if (!doctors.every(({ cell }) => (cell.grpSpan !== undefined) === hasGap)) return null
+  if (hasGap && total.grpSpan !== sum(doctors.map(({ cell }) => cell.grpSpan ?? 0))) return null
   return total.fresh <= month.total.fresh ? { to, last, doctors, total } : null
 }
 
