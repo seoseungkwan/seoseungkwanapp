@@ -1,0 +1,12 @@
+{
+  "status": "approved",
+  "feature": "upload-new-day",
+  "approved_at": "2026-12-04T01:27:38Z",
+  "approved_via": "auto",
+  "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
+  "spec_sha256": "0d37d7166c22caeb8b5b0509a71d43d0a295aa30858e28a5b163e9c0de040c77",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/AutoUpload.tsx"
+  ]
+}
