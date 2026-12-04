@@ -58,15 +58,17 @@ export async function saveInjWeeks(rows: readonly InjWeekSaveRow[], deps?: { cli
 
 type StoredSave = Pick<StatsInjWeekRow, 'month' | 'grp' | 'loaded_to' | 'page' | 'updated_at'>
 
-// 읽은 줄 하나: 몸 검사를 넘고 달·끝 날이 줄과 맞고 묶음 열쇠 모양일 때만(장에는 v·group을 빼고 넣는다)
+// 읽은 줄 하나: 몸 검사를 넘고 달·끝 날이 줄과 맞고 묶음 열쇠 모양일 때만(장에는 v·group을 빼고 넣는다).
+// 신환 따라가기 cohort는 몸에 있을 때만 장에 싣는다(treat-cohort AC-2572.3 — 이 기능 전 저장본에는 없다)
 function savedOf(row: unknown): InjWeekSaved[] {
   if (!isRecord(row)) return []
   const { month, grp, loaded_to, page, updated_at } = row as Partial<StoredSave>
   if (typeof grp !== 'string' || !GROUP_KEY.test(grp)) return []
   const body = validateInjWeekSave(page)
   if (body === null || body.month.month !== month || body.month.to !== loaded_to || typeof updated_at !== 'string') return []
+  const cohort = body.cohort === undefined ? {} : { cohort: body.cohort }
   return [
-    { month: body.month.month, grp, group: body.group, savedAt: updated_at, page: { month: body.month, previous: body.previous, fates: body.fates, fees: body.fees } },
+    { month: body.month.month, grp, group: body.group, savedAt: updated_at, page: { month: body.month, previous: body.previous, fates: body.fates, fees: body.fees, ...cohort } },
   ]
 }
 

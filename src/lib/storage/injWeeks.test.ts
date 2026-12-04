@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { jsonbBytes } from '@/lib/payload/jsonbText'
-import type { InjCell, InjWeekMonth, InjWeekSaveBody, InjWeekSaveRow, InjWeekSpan } from '@/types/injWeek'
+import type { InjCell, InjCohort, InjCohortCell, InjWeekMonth, InjWeekSaveBody, InjWeekSaveRow, InjWeekSpan } from '@/types/injWeek'
 import { readInjWeekMarks, readInjWeeks, saveInjWeeks } from './injWeeks'
 import { StorageError } from './stats'
 
@@ -397,6 +397,87 @@ describe('AC-1906.2 묶음마다 한 줄: 같은 달 여러 묶음을 저장하�
       ['month', { ascending: true }],
       ['grp', { ascending: true }],
     ])
+  })
+})
+
+describe('AC-2572.3 신환 따라가기(cohort): 보내는 줄은 검사한 몸 그대로, 읽은 장에는 몸에 있을 때만', () => {
+  // 가원장 신환 1명이 3번 와서(첫날 포함) 묶음을 2번 받음 · 첫날과 마지막 내원 날 사이 9일. 병원 전체 = 줄 합
+  const CELL: InjCohortCell = { fresh: 1, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 9 }
+  const ZERO: InjCohortCell = { fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0 }
+  const cohortOf = (page: InjWeekSaveBody, rows = [{ name: '가원장', cell: CELL }]): InjCohort => ({
+    to: page.month.to,
+    last: page.month.last,
+    doctors: rows,
+    total: rows.length === 0 ? ZERO : CELL,
+  })
+  const withCohort = (page: InjWeekSaveBody): InjWeekSaveBody => ({ ...page, cohort: cohortOf(page) })
+  const cohortRow = (month: string, to = monthRange(month).to): InjWeekSaveRow => row(month, to, withCohort(body(month, to)))
+  const stored = (month: string, page: unknown, to = monthRange(month).to): Stored => ({ hospital_id: 'fake-hospital', month, grp: KEY, loaded_to: to, page, updated_at: SAVED_AT })
+  const sentOf = (call: Call | undefined) => (call?.op === 'rpc' ? call.args.p_rows : call?.op === 'upsert' ? call.rows : null) as InjWeekSaveRow[] | null
+
+  it.each(PATHS)('AC-2572.3(%s): cohort가 있는 줄은 검사한 몸 그대로(cohort 포함) 보내고 없는 줄은 cohort 없이 보낸다', async (_, desk) => {
+    const { client, calls } = fakeClient()
+    const rows = [cohortRow('2026-11', '2026-11-20'), row('2026-10')]
+    await expect(saveInjWeeks(rows, { client, desk })).resolves.toEqual({ saved: 2 })
+    expect(calls).toHaveLength(1)
+    // 원장 길 onConflict · 데스크 길 함수 이름은 그대로
+    if (desk) expect(calls[0]).toMatchObject({ op: 'rpc', fn: 'desk_upsert_inj_weeks' })
+    else expect(calls[0]).toMatchObject({ op: 'upsert', table: TABLE, options: { onConflict: 'hospital_id,month,grp' } })
+    const sent = sentOf(calls[0])!
+    expect(sent).toEqual(rows)
+    expect(sent[0]!.page.cohort).toEqual(cohortOf(rows[0]!.page))
+    expect(sent[0]!.page.cohort).not.toBe(rows[0]!.page.cohort) // 검사한 새 몸
+    expect(sent[1]!.page).not.toHaveProperty('cohort')
+    for (const one of sent) expect(Object.keys(one).sort()).toEqual(['grp', 'loaded_to', 'month', 'page'])
+  })
+
+  it.each(PATHS)('AC-2572.3(%s): cohort가 틀린 줄(검사에 걸림)은 조용히 빼고 나머지만 보낸다', async (_, desk) => {
+    const good = cohortRow('2026-10')
+    const page = withCohort(body('2026-11', '2026-11-20'))
+    const bad = row('2026-11', '2026-11-20', { ...page, cohort: { ...page.cohort!, to: '2026-11-30' } })
+    const { client, calls } = fakeClient()
+    await expect(saveInjWeeks([bad, good], { client, desk })).resolves.toEqual({ saved: 1 })
+    expect(sentOf(calls[0])).toEqual([good])
+  })
+
+  it.each(PATHS)('AC-2572.3(%s): 64KB 한도는 cohort까지 잰다 — cohort 없이는 들어가도 cohort를 더해 넘으면 뺀다', async (_, desk) => {
+    const names = Array.from({ length: 30 }, (_, i) => `${'가'.repeat(97)}${String(i).padStart(3, '0')}`)
+    const month = '2026-09'
+    const plain: InjWeekSaveBody = { v: 1, group: '신경주사', month: fakeMonth(month, undefined, names), previous: fakeMonth('2026-08', undefined, names), fates: [], fees: null }
+    const heavy: InjWeekSaveBody = { ...plain, cohort: cohortOf(plain, names.map((name) => ({ name, cell: ZERO }))) }
+    expect(jsonbBytes(plain)).toBeLessThanOrEqual(65_536)
+    expect(jsonbBytes(heavy)).toBeGreaterThan(65_536)
+    const { client, calls } = fakeClient()
+    await expect(saveInjWeeks([row(month, undefined, heavy)], { client, desk })).resolves.toEqual({ saved: 0 })
+    expect(calls).toEqual([])
+    await expect(saveInjWeeks([row(month, undefined, plain)], { client, desk })).resolves.toEqual({ saved: 1 })
+  })
+
+  it('AC-2572.3: 읽은 저장본 장(InjWeekSaved.page)에는 몸에 cohort가 있을 때만 cohort가 있다', async () => {
+    const withIt = withCohort(body('2026-11', '2026-11-20'))
+    const { client } = fakeClient({ stored: [stored('2026-10', body('2026-10')), stored('2026-11', withIt, '2026-11-20')] })
+    const saved = await readInjWeeks({ client })
+    expect(saved.map((one) => one.month)).toEqual(['2026-10', '2026-11'])
+    expect(saved[0]!.page).not.toHaveProperty('cohort')
+    expect(Object.keys(saved[0]!.page).sort()).toEqual(['fates', 'fees', 'month', 'previous'])
+    expect(saved[1]!.page.cohort).toEqual(withIt.cohort)
+    expect(Object.keys(saved[1]!.page).sort()).toEqual(['cohort', 'fates', 'fees', 'month', 'previous'])
+    expect(saved[1]).toEqual({
+      month: '2026-11',
+      grp: KEY,
+      group: '신경주사',
+      savedAt: SAVED_AT,
+      page: { month: withIt.month, previous: withIt.previous, fates: withIt.fates, fees: withIt.fees, cohort: withIt.cohort },
+    })
+  })
+
+  it('AC-2572.3: cohort가 틀린 줄은 읽어도 뺀다', async () => {
+    const page = withCohort(body('2026-11', '2026-11-20'))
+    const bad = { ...page, cohort: { ...page.cohort!, total: ZERO } } // 병원 전체 ≠ 줄 합
+    const { client } = fakeClient({ stored: [stored('2026-10', withCohort(body('2026-10'))), stored('2026-11', bad, '2026-11-20')] })
+    const saved = await readInjWeeks({ client })
+    expect(saved.map((one) => one.month)).toEqual(['2026-10'])
+    expect(saved[0]!.page.cohort).toEqual(cohortOf(body('2026-10')))
   })
 })
 
