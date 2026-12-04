@@ -6,7 +6,7 @@ import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
-import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { InjCell, InjCohort, InjCohortCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { InjWeekSection } from './InjWeekSection'
 
@@ -19,7 +19,9 @@ import { InjWeekSection } from './InjWeekSection'
 
 const TITLE = '주차별 치료 현황'
 const DESC = '원장님별로 주마다 신환·재진 치료율과 진료비를 봐요. 비트로 불러온 기간 안의 달만 고를 수 있어요.'
-const ONE_CAPTION = '[인쇄]를 누르면 이 종이 3장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.'
+// 한 달 글은 함께 담기와 상관없이 신환 따라가기까지 적는다(treat-cohort AC-2576.2)
+const oneCaption = (sheets: number) => `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교 · 원장님별 치료율 · 신환 따라가기)이 A4 가로로 나와요.`
+const ONE_CAPTION = oneCaption(3)
 const TWO_CAPTION = '최근 3달을 고르면 모두 6장이 인쇄돼요.'
 const THREE_CAPTION = '최근 3달을 고르면 모두 9장이 인쇄돼요.'
 const MEMO = '총평에 직접 덧붙일 말'
@@ -1093,7 +1095,7 @@ describe('AC-1901.4: 카드·종이 글 전체에 주사가 없다', () => {
 })
 
 // ── treat-print: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수(spec treat-print REQ-2554) ──
-const NAMES = ['김하늘 원장', '박바다 원장', '이구름 원장', '정바람 원장']
+const NAMES = ['김하늘 원장', '박바다 원장', '이구름 원장', '정바람 원장', '최들판 원장', '한바위 원장']
 // 원장님 n명인 가짜 장(이름·숫자 지어냄)
 function crowdPage(month: string, n: number): InjWeekPage {
   const base = fakeMonth(month)
@@ -1116,7 +1118,7 @@ describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장�
     await shown()
     await waitFor(() => expect(papers()).toHaveLength(5))
     expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b', 'rates'])
-    expect(within(part()).getByText('[인쇄]를 누르면 이 종이 5장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.')).toBeTruthy()
+    expect(within(part()).getByText(oneCaption(5))).toBeTruthy()
   })
 
   it('AC-2554.1 · AC-2554.2 · AC-2565.3: 원장님 둘 이하 한 달은 종이 3장(week · compare · rates)이고 글은 3장이다', async () => {
@@ -1309,7 +1311,12 @@ describe('AC-2565.2: 함께 볼 묶음 더 묻기 · 원장님별 치료율 장'
     fireEvent.click(spanButton('최근 3달'))
     await waitFor(() => expect(papers()).toHaveLength(9))
     expect(papers().map((paper) => paper.getAttribute('data-sheet'))).toEqual(['week', 'compare', 'rates', 'week', 'compare', 'rates', 'week', 'compare', 'rates'])
-    expect(ratePapers().map((paper) => paper.getAttribute('aria-label'))).toEqual(['2026년 9월 원장님별 치료율', '2026년 10월 원장님별 치료율', '2026년 11월 원장님별 치료율'])
+    // 원장님 다섯 이하라 신환 따라가기를 같은 장에 함께 담는다(treat-cohort AC-2575.2)
+    expect(ratePapers().map((paper) => paper.getAttribute('aria-label'))).toEqual([
+      '2026년 9월 원장님별 치료율 · 신환 따라가기',
+      '2026년 10월 원장님별 치료율 · 신환 따라가기',
+      '2026년 11월 원장님별 치료율 · 신환 따라가기',
+    ])
     const three = ['2026-09', '2026-10', '2026-11']
     await waitFor(() => expect(requestsOf(ask, DOSU).at(-1)).toEqual({ months: three, group: keyOf(DOSU) }))
     expect(requestsOf(ask, BLOCK).at(-1)).toEqual({ months: three, group: keyOf(BLOCK) })
@@ -1347,5 +1354,131 @@ describe('AC-2565.2: 함께 볼 묶음 더 묻기 · 원장님별 치료율 장'
     expect(props.ask).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
+  })
+})
+
+// ── treat-cohort: 카드 — 원장님별 치료율 장에 신환 따라가기 · 종이 아래 글(spec treat-cohort REQ-2576, design.md §8) ──
+// 장의 cohort는 Worker 숫자에 기대지 않고 시험 안에서 손으로 짓는다(칸 글은 AC-2574.4 예와 같은 숫자)
+describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아래 글', () => {
+  const OCT_CELL: InjCohortCell = { fresh: 84, back: 61, visits: 402, grpVisits: 133, grpFresh: 63, grpFirst: 57, span: 2957 }
+  const OCT_TEXTS = ['84명', '61명 (72.6%)', '402번', '4.8번', '133번', '1.6번', '63명 (75.0%)첫날 57 · 나중 6', '9.3일']
+  // 10월 신환을 11월 말일까지 다 센 것 · 11월 14일까지만 센 것(집계 중)
+  const DONE: InjCohort = { to: '2026-11-30', last: '2026-11-30', doctors: [{ name: '김하늘 원장', cell: OCT_CELL }], total: OCT_CELL }
+  const PARTIAL: InjCohort = { ...DONE, to: '2026-11-14' }
+  const withCohort = (month: string, cohort: InjCohort | undefined): InjWeekPage => ({ ...fakePage(month), ...(cohort === undefined ? {} : { cohort }) })
+  // 장마다 같은 cohort를 싣는 가짜 Worker 묻기
+  const cohortWorker = (cohort: InjCohort) =>
+    vi.fn<Ask>(async ({ months }) => {
+      const asked = months.length === 0 ? [FALLBACK] : months
+      return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => withCohort(m, cohort)) }
+    })
+  const savedCohortRow = (cohort: InjCohort | undefined): InjWeekSaved => ({
+    month: '2026-10',
+    grp: keyOf(JUSA),
+    group: '관절 주사',
+    savedAt: '2026-11-14T22:52:07Z',
+    page: withCohort('2026-10', cohort),
+  })
+  const savedCard = (who: InjWeekSavedView['who'], cohort: InjCohort | undefined) =>
+    draw({ ask: worker(), loads: 0, loadedOn: '', groups: [JUSA], saved: { who, state: { kind: 'ready', rows: [savedCohortRow(cohort)] } } })
+  const ADMIN_MISSING = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 저장돼요.'
+  const CLINIC_MISSING = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 저장돼요.'
+  const MISSING_TITLE = '이 달은 신환 따라가기 숫자가 아직 없어요'
+
+  const cohortOf = (paper: Element) => paper.querySelector<HTMLElement>('section[data-part="cohort"]')
+  const cohortRows = (section: Element) => [...section.querySelectorAll('[data-part="cohort-table"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
+  const cohortColumns = (section: Element) => [...section.querySelectorAll('[data-part="cohort-table"] thead th')].map((th) => th.textContent)
+  const missingBox = (section: Element) => section.querySelector('[data-part="cohort-missing"]')
+
+  it('AC-2576.1: (비트 불러옴) 주차별 현황 → 원장님 비교 → 원장님별 치료율 장이고, 그 장 안 신환 따라가기 절은 그 장 cohort의 표다(집계 중이면 한 줄)', async () => {
+    draw({ ask: cohortWorker(PARTIAL), groups: [JUSA] })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    const rates = papers()[2]!
+    expect(rates.getAttribute('aria-label')).toBe('2026년 10월 원장님별 치료율 · 신환 따라가기')
+    const section = cohortOf(rates)!
+    expect(section.getAttribute('aria-label')).toBe('신환 따라가기')
+    expect(cohortColumns(section)).toEqual(['원장님', '신환', '다시 온 신환', '총 내원', '1명 평균', "'관절 주사' 받은 내원", '1명 평균', "'관절 주사' 전환율", '평균 F/U 주기'])
+    expect(cohortRows(section)).toEqual([
+      ['김하늘 원장', ...OCT_TEXTS],
+      ['병원 전체', ...OCT_TEXTS],
+    ])
+    expect(section.querySelector('[data-part="cohort-partial"]')?.textContent).toBe('11월 14일까지 센 숫자예요. 11월이 끝나면 굳어요.')
+    expect(missingBox(section)).toBeNull()
+  })
+
+  it("AC-2576.1: (비트 불러옴) 장에 cohort가 없으면 그 병원(clinic) 글의 '아직 없어요' 상자다", async () => {
+    draw({ groups: [JUSA] })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    const section = cohortOf(papers()[2]!)!
+    expect(missingBox(section)?.querySelector('h4')?.textContent).toBe(MISSING_TITLE)
+    expect(missingBox(section)?.querySelector('p')?.textContent).toBe(CLINIC_MISSING)
+    expect(section.querySelector('[data-part="cohort-table"]')).toBeNull()
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])('AC-2576.1: (저장본 %s) 장에 cohort가 있으면 신환 따라가기 표이고 서버·저장소에 아무것도 쓰지 않는다', async (who) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const { props } = savedCard(who, DONE)
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    const section = cohortOf(papers()[2]!)!
+    expect(cohortRows(section)).toEqual([
+      ['김하늘 원장', ...OCT_TEXTS],
+      ['병원 전체', ...OCT_TEXTS],
+    ])
+    expect(section.querySelector('[data-part="cohort-partial"]')).toBeNull()
+    expect(missingBox(section)).toBeNull()
+    expect(props.ask).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it.each<[InjWeekSavedView['who'], string]>([
+    ['admin', ADMIN_MISSING],
+    ['clinic', CLINIC_MISSING],
+  ])("AC-2576.1: (저장본 %s) 장에 cohort가 없으면(이 기능 전 저장본) 표 대신 '아직 없어요' 상자이고 글은 그 카드의 who 글이다", async (who, text) => {
+    savedCard(who, undefined)
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    const section = cohortOf(papers()[2]!)!
+    expect(missingBox(section)?.querySelector('h4')?.textContent).toBe(MISSING_TITLE)
+    expect(missingBox(section)?.querySelector('p')?.textContent).toBe(text)
+    expect(section.querySelector('[data-part="cohort-table"]')).toBeNull()
+    expect(section.querySelector('[data-part="cohort-partial"]')).toBeNull()
+    expect(section.querySelector('[data-part="cohort-note"]')).toBeNull()
+  })
+
+  it('AC-2576.1: 원장님 여섯이면 원장님별 치료율 장 다음에 신환 따라가기 장(data-sheet="cohort") 하나가 더 있다', async () => {
+    draw({ ask: crowdWorker({ '2026-10': 6 }) })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(7))
+    expect(sheetKinds()).toEqual(['summary', 'rooms', 'rooms', 'compare-a', 'compare-b', 'rates', 'cohort'])
+    const [rates, cohort] = papers().slice(-2)
+    expect(rates!.getAttribute('aria-label')).toBe('2026년 10월 원장님별 치료율')
+    expect(cohortOf(rates!)).toBeNull()
+    expect(cohort!.getAttribute('aria-label')).toBe('2026년 10월 신환 따라가기')
+    expect(cohortOf(cohort!)).not.toBeNull()
+  })
+
+  it('AC-2576.2: 한 달 글은 함께 담기와 상관없이 그 달 장 수 + (… · 신환 따라가기)이고, 여러 달이면 지금처럼 장 수 합 글이다', async () => {
+    draw({ ask: crowdWorker({ '2026-09': 1, '2026-10': 6, '2026-11': 5 }) })
+    await shown()
+    // 10월(원장님 여섯, 따로 한 장) = 7장
+    await waitFor(() => expect(papers()).toHaveLength(7))
+    expect(within(part()).getByText(oneCaption(7))).toBeTruthy()
+    // 11월(원장님 다섯, 함께 담기) = 6장
+    fireEvent.click(nextButton())
+    await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(within(part()).getByText(oneCaption(6))).toBeTruthy()
+    // 최근 3달 = 3 + 7 + 6
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(papers()).toHaveLength(16))
+    expect(within(part()).getByText('최근 3달을 고르면 모두 16장이 인쇄돼요.')).toBeTruthy()
+    expect(within(part()).queryByText(/신환 따라가기\)이 A4 가로로/)).toBeNull()
   })
 })
