@@ -1113,12 +1113,12 @@ const sheetKinds = () => papers().map((paper) => paper.getAttribute('data-sheet'
 const bandTitles = () => papers().map((paper) => paper.querySelector('[data-part="band"] h4')?.textContent)
 
 describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장님 여럿이면 장이 늘고 종이 아래 글은 장 수', () => {
-  it('AC-2554.1 · AC-2554.2 · AC-2565.3: 원장님 4명 한 달이면 종이 5장(요약 · 원장님 표 · 비교 둘 · 원장님별 치료율)이고 글은 5장이다', async () => {
+  it('AC-2554.1 · AC-2554.2 · AC-2565.3 · AC-2596.1: 원장님 4명 한 달이면 종이 6장(요약 · 원장님 표 · 비교 둘 · 원장님별 치료율 · 신환 따라가기)이고 글은 6장이다', async () => {
     draw({ ask: crowdWorker({ '2026-10': 4 }) })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(5))
-    expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b', 'rates'])
-    expect(within(part()).getByText(oneCaption(5))).toBeTruthy()
+    await waitFor(() => expect(papers()).toHaveLength(6))
+    expect(sheetKinds()).toEqual(['summary', 'rooms', 'compare-a', 'compare-b', 'rates', 'cohort'])
+    expect(within(part()).getByText(oneCaption(6))).toBeTruthy()
   })
 
   it('AC-2554.1 · AC-2554.2 · AC-2565.3: 원장님 둘 이하 한 달은 종이 3장(week · compare · rates)이고 글은 3장이다', async () => {
@@ -1129,14 +1129,14 @@ describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장�
     expect(within(part()).getByText(ONE_CAPTION)).toBeTruthy()
   })
 
-  it('AC-2554.1 · AC-2554.3 · AC-2565.2 · AC-2565.3: 최근 3달은 달 차례대로 그 달 1장 장들 → 2장 장들 → 원장님별 치료율이고, 글은 달마다 장 수의 합(3 + 5 + 5 = 13장)이다', async () => {
+  it('AC-2554.1 · AC-2554.3 · AC-2565.2 · AC-2565.3 · AC-2596.1: 최근 3달은 달 차례대로 그 달 1장 장들 → 2장 장들 → 원장님별 치료율(→ 셋 이상이면 신환 따라가기)이고, 글은 달마다 장 수의 합(3 + 6 + 6 = 15장)이다', async () => {
     draw({ ask: crowdWorker({ '2026-08': 1, '2026-09': 1, '2026-10': 4, '2026-11': 4 }) })
     await shown()
-    await waitFor(() => expect(papers()).toHaveLength(5))
+    await waitFor(() => expect(papers()).toHaveLength(6))
     fireEvent.click(nextButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(13))
+    await waitFor(() => expect(papers()).toHaveLength(15))
     expect(sheetKinds()).toEqual([
       'week',
       'compare',
@@ -1146,11 +1146,13 @@ describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장�
       'compare-a',
       'compare-b',
       'rates',
+      'cohort',
       'summary',
       'rooms',
       'compare-a',
       'compare-b',
       'rates',
+      'cohort',
     ])
     expect(bandTitles().map((title) => title?.slice(0, 9))).toEqual([
       '2026년 9월 ',
@@ -1161,13 +1163,15 @@ describe('AC-2554.1 · AC-2554.2 · AC-2554.3 · AC-2565.2 · AC-2565.3: 원장�
       '2026년 10월',
       '2026년 10월',
       '2026년 10월',
+      '2026년 10월',
+      '2026년 11월',
       '2026년 11월',
       '2026년 11월',
       '2026년 11월',
       '2026년 11월',
       '2026년 11월',
     ])
-    expect(within(part()).getByText('최근 3달을 고르면 모두 13장이 인쇄돼요.')).toBeTruthy()
+    expect(within(part()).getByText('최근 3달을 고르면 모두 15장이 인쇄돼요.')).toBeTruthy()
   })
 })
 
@@ -1360,12 +1364,17 @@ describe('AC-2565.2: 함께 볼 묶음 더 묻기 · 원장님별 치료율 장'
 // ── treat-cohort: 카드 — 원장님별 치료율 장에 신환 따라가기 · 종이 아래 글(spec treat-cohort REQ-2576, design.md §8) ──
 // 장의 cohort는 Worker 숫자에 기대지 않고 시험 안에서 손으로 짓는다(칸 글은 cohort-revisit AC-2584.2 예와 같은 숫자)
 describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아래 글', () => {
-  const OCT_CELL: InjCohortCell = { fresh: 84, back: 61, visits: 402, grpVisits: 190, grpFresh: 63, grpFirst: 57, span: 2958, grpSpan: 1537 }
-  const OCT_TEXTS = ['84명', '57명 (67.9%)', '61명 (72.6%)', '318번', '133번 (41.8%)', '9.3일', '12.1일', '63명 (75.0%)첫날 57 · 나중 6']
-  // 다른 묶음(도수)의 장 칸 — 묶음 고르기(AC-2584.5)
-  const DOSU_CELL: InjCohortCell = { fresh: 20, back: 10, visits: 60, grpVisits: 30, grpFresh: 12, grpFirst: 8, span: 400, grpSpan: 100 }
-  const DOSU_TEXTS = ['20명', '8명 (40.0%)', '10명 (50.0%)', '40번', '22번 (55.0%)', '10.0일', '5.6일', '12명 (60.0%)첫날 8 · 나중 4']
-  const columnsOf = (g: string) => ['원장님', '신환', `첫날 '${g}'`, '다시 온 신환', '재진 횟수', `재진 중 '${g}'`, '평균 재진 간격', `평균 재 '${g}' 간격`, `'${g}' 전환율`]
+  const OCT_CELL: InjCohortCell = { fresh: 84, back: 61, visits: 402, grpVisits: 190, grpFresh: 63, grpFirst: 57, span: 2958, grpSpan: 1537, firstBack: 31, firstRepeat: 84, firstGap: 410 }
+  const OCT_TEXTS = ['84명', '57명 (67.9%)', '61명 (72.6%)', '318번', '133번 (41.8%)', '9.3일', '63명 (75.0%)첫날 57 · 나중 6']
+  // 작은 표(cohort-repeat AC-2594.4 예와 같은 숫자)
+  const OCT_REPEAT = ['57명', '31명 (54.4%)', '84번', '2.7번', '13.2일']
+  // 다른 묶음(도수)의 장 칸 — 묶음 고르기(AC-2584.5 · AC-2596.1)
+  const DOSU_CELL: InjCohortCell = { fresh: 20, back: 10, visits: 60, grpVisits: 30, grpFresh: 12, grpFirst: 8, span: 400, grpSpan: 100, firstBack: 5, firstRepeat: 9, firstGap: 60 }
+  const DOSU_TEXTS = ['20명', '8명 (40.0%)', '10명 (50.0%)', '40번', '22번 (55.0%)', '10.0일', '12명 (60.0%)첫날 8 · 나중 4']
+  const DOSU_REPEAT = ['8명', '5명 (62.5%)', '9번', '1.8번', '12.0일']
+  // 큰 표 칸 이름 여덟(cohort-repeat AC-2594.1) · 작은 표 칸 이름 여섯(AC-2594.3)
+  const columnsOf = (g: string) => ['원장님', '신환', `첫날 '${g}'`, '다시 온 신환', '재진 횟수', `재진 중 '${g}'`, '평균 재진 간격', `'${g}' 전환율`]
+  const repeatColumnsOf = (g: string) => ['원장님', `첫날 '${g}' 신환`, `다시 '${g}' 받은 신환`, `다시 받은 '${g}'`, '1명 평균', `다음 '${g}'까지`]
   // 10월 신환을 11월 말일까지 다 센 것 · 11월 14일까지만 센 것(집계 중)
   const DONE: InjCohort = { to: '2026-11-30', last: '2026-11-30', doctors: [{ name: '김하늘 원장', cell: OCT_CELL }], total: OCT_CELL }
   const PARTIAL: InjCohort = { ...DONE, to: '2026-11-14' }
@@ -1400,8 +1409,11 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
   const cohortRows = (section: Element) => [...section.querySelectorAll('[data-part="cohort-table"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
   const cohortColumns = (section: Element) => [...section.querySelectorAll('[data-part="cohort-table"] thead th')].map((th) => th.textContent)
   const missingBox = (section: Element) => section.querySelector('[data-part="cohort-missing"]')
+  const repeatRows = (section: Element) => [...section.querySelectorAll('[data-part="cohort-repeat-table"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
+  const repeatColumns = (section: Element) => [...section.querySelectorAll('[data-part="cohort-repeat-table"] thead th')].map((th) => th.textContent)
+  const repeatTitle = (section: Element) => section.querySelector('[data-part="cohort-repeat"] h4')?.textContent
 
-  it('AC-2576.1: (비트 불러옴) 주차별 현황 → 원장님 비교 → 원장님별 치료율 장이고, 그 장 안 신환 따라가기 절은 그 장 cohort의 표다(집계 중이면 한 줄)', async () => {
+  it('AC-2576.1 · AC-2596.1: (비트 불러옴) 주차별 현황 → 원장님 비교 → 원장님별 치료율 장이고, 그 장 안 신환 따라가기 절은 그 장 cohort의 큰 표 · 작은 표다(집계 중이면 한 줄)', async () => {
     draw({ ask: cohortWorker(PARTIAL), groups: [JUSA] })
     await shown()
     await waitFor(() => expect(papers()).toHaveLength(3))
@@ -1417,6 +1429,13 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     ])
     expect(section.querySelector('[data-part="cohort-partial"]')?.textContent).toBe('11월 14일까지 센 숫자예요. 11월이 끝나면 굳어요.')
     expect(missingBox(section)).toBeNull()
+    // AC-2596.1: 큰 표 아래 작은 표
+    expect(repeatTitle(section)).toBe("첫날 '관절 주사' 받은 신환 — 다시 '관절 주사' 하러 왔나")
+    expect(repeatColumns(section)).toEqual(repeatColumnsOf('관절 주사'))
+    expect(repeatRows(section)).toEqual([
+      ['김하늘 원장', ...OCT_REPEAT],
+      ['병원 전체', ...OCT_REPEAT],
+    ])
   })
 
   it("AC-2576.1: (비트 불러옴) 장에 cohort가 없으면 그 병원(clinic) 글의 '아직 없어요' 상자다", async () => {
@@ -1429,7 +1448,7 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(section.querySelector('[data-part="cohort-table"]')).toBeNull()
   })
 
-  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])('AC-2576.1: (저장본 %s) 장에 cohort가 있으면 신환 따라가기 표이고 서버·저장소에 아무것도 쓰지 않는다', async (who) => {
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])('AC-2576.1 · AC-2596.1: (저장본 %s) 장에 cohort가 있으면 신환 따라가기 큰 표 · 작은 표이고 서버·저장소에 아무것도 쓰지 않는다', async (who) => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const { props } = savedCard(who, DONE)
@@ -1440,6 +1459,10 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(cohortRows(section)).toEqual([
       ['김하늘 원장', ...OCT_TEXTS],
       ['병원 전체', ...OCT_TEXTS],
+    ])
+    expect(repeatRows(section)).toEqual([
+      ['김하늘 원장', ...OCT_REPEAT],
+      ['병원 전체', ...OCT_REPEAT],
     ])
     expect(section.querySelector('[data-part="cohort-partial"]')).toBeNull()
     expect(missingBox(section)).toBeNull()
@@ -1463,7 +1486,7 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(section.querySelector('[data-part="cohort-note"]')).toBeNull()
   })
 
-  it("AC-2584.5: (비트 불러옴) '치료 묶음'을 다른 묶음으로 고르면 신환 따라가기 표의 묶음 이름 글과 숫자가 그 묶음 장의 것이다", async () => {
+  it("AC-2584.5 · AC-2596.1: (비트 불러옴) '치료 묶음'을 다른 묶음으로 고르면 신환 따라가기 두 표의 묶음 이름 글과 숫자가 그 묶음 장의 것이다", async () => {
     draw({ ask: groupWorker({ [keyOf(JUSA)]: DONE, [keyOf(DOSU)]: DOSU_DONE }), groups: [DOSU, JUSA] })
     await shown()
     await waitFor(() => expect(papers()).toHaveLength(3))
@@ -1475,11 +1498,17 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
       ['김하늘 원장', ...DOSU_TEXTS],
       ['병원 전체', ...DOSU_TEXTS],
     ])
-    expect(cohortOf(papers()[2]!)!.querySelector('[data-part="cohort-note"]')?.textContent).toContain("평균 재 '도수' 간격 = '도수' 받은 날 사이 날수의 평균")
+    expect(cohortOf(papers()[2]!)!.querySelector('[data-part="cohort-note"]')?.textContent).toContain("재진 중 '도수' = 그중 '도수' 묶음 처방을 받은 날")
+    expect(repeatTitle(cohortOf(papers()[2]!)!)).toBe("첫날 '도수' 받은 신환 — 다시 '도수' 하러 왔나")
+    expect(repeatColumns(cohortOf(papers()[2]!)!)).toEqual(repeatColumnsOf('도수'))
+    expect(repeatRows(cohortOf(papers()[2]!)!)).toEqual([
+      ['김하늘 원장', ...DOSU_REPEAT],
+      ['병원 전체', ...DOSU_REPEAT],
+    ])
   })
 
   it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
-    "AC-2584.5: (저장본 %s) '치료 묶음'을 다른 묶음으로 고르면 그 묶음 저장본의 신환 따라가기 표이고 서버·저장소에 아무것도 쓰지 않는다",
+    "AC-2584.5 · AC-2596.1: (저장본 %s) '치료 묶음'을 다른 묶음으로 고르면 그 묶음 저장본의 신환 따라가기 두 표이고 서버·저장소에 아무것도 쓰지 않는다",
     async (who) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch')
       const setItem = vi.spyOn(Storage.prototype, 'setItem')
@@ -1494,11 +1523,17 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
       await shown()
       await waitFor(() => expect(papers()).toHaveLength(3))
       expect(cohortRows(cohortOf(papers()[2]!)!)[0]).toEqual(['김하늘 원장', ...OCT_TEXTS])
+      expect(repeatRows(cohortOf(papers()[2]!)!)[0]).toEqual(['김하늘 원장', ...OCT_REPEAT])
       chooseGroup('도수')
       await waitFor(() => expect(cohortColumns(cohortOf(papers()[2]!)!)).toEqual(columnsOf('도수')))
       expect(cohortRows(cohortOf(papers()[2]!)!)).toEqual([
         ['김하늘 원장', ...DOSU_TEXTS],
         ['병원 전체', ...DOSU_TEXTS],
+      ])
+      expect(repeatColumns(cohortOf(papers()[2]!)!)).toEqual(repeatColumnsOf('도수'))
+      expect(repeatRows(cohortOf(papers()[2]!)!)).toEqual([
+        ['김하늘 원장', ...DOSU_REPEAT],
+        ['병원 전체', ...DOSU_REPEAT],
       ])
       expect(props.ask).not.toHaveBeenCalled()
       expect(fetchSpy).not.toHaveBeenCalled()
@@ -1518,21 +1553,22 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(cohortOf(cohort!)).not.toBeNull()
   })
 
-  it('AC-2576.2: 한 달 글은 함께 담기와 상관없이 그 달 장 수 + (… · 신환 따라가기)이고, 여러 달이면 지금처럼 장 수 합 글이다', async () => {
+  it('AC-2576.2 · AC-2596.1: 한 달 글은 함께 담기와 상관없이 그 달 장 수 + (… · 신환 따라가기)이고, 여러 달이면 지금처럼 장 수 합 글이다', async () => {
     draw({ ask: crowdWorker({ '2026-09': 1, '2026-10': 6, '2026-11': 5 }) })
     await shown()
     // 10월(원장님 여섯, 따로 한 장) = 7장
     await waitFor(() => expect(papers()).toHaveLength(7))
     expect(within(part()).getByText(oneCaption(7))).toBeTruthy()
-    // 11월(원장님 다섯, 함께 담기) = 6장
+    // 11월(원장님 다섯, 셋 이상이라 따로 한 장) = 7장
     fireEvent.click(nextButton())
     await waitFor(() => expect(within(monthGroup()).getByText('2026년 11월')).toBeTruthy())
-    await waitFor(() => expect(papers()).toHaveLength(6))
-    expect(within(part()).getByText(oneCaption(6))).toBeTruthy()
-    // 최근 3달 = 3 + 7 + 6
+    await waitFor(() => expect(papers()).toHaveLength(7))
+    expect(sheetKinds().slice(-2)).toEqual(['rates', 'cohort'])
+    expect(within(part()).getByText(oneCaption(7))).toBeTruthy()
+    // 최근 3달 = 3 + 7 + 7
     fireEvent.click(spanButton('최근 3달'))
-    await waitFor(() => expect(papers()).toHaveLength(16))
-    expect(within(part()).getByText('최근 3달을 고르면 모두 16장이 인쇄돼요.')).toBeTruthy()
+    await waitFor(() => expect(papers()).toHaveLength(17))
+    expect(within(part()).getByText('최근 3달을 고르면 모두 17장이 인쇄돼요.')).toBeTruthy()
     expect(within(part()).queryByText(/신환 따라가기\)이 A4 가로로/)).toBeNull()
   })
 })
