@@ -20,15 +20,21 @@ const throwing = () => ({
     throw new Error('저장소 막힘')
   }),
 })
-const keyOf = (id: string) => `ssk-inj-cohort-fill-v1:${id}`
+const keyOf = (id: string) => `ssk-inj-cohort-fill-v2:${id}`
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('AC-2573.3 cohortFillOf — 브라우저 저장소 칸 ssk-inj-cohort-fill-v1:{사용자 id}', () => {
-  it('AC-2573.3 열쇠 앞부분은 ssk-inj-cohort-fill-v1이다', () => {
-    expect(COHORT_FILL_KEY).toBe('ssk-inj-cohort-fill-v1')
+describe('AC-2573.3 · AC-2583.1 cohortFillOf — 브라우저 저장소 칸 ssk-inj-cohort-fill-v2:{사용자 id}', () => {
+  it('AC-2583.1 열쇠 앞부분은 ssk-inj-cohort-fill-v2이다', () => {
+    expect(COHORT_FILL_KEY).toBe('ssk-inj-cohort-fill-v2')
+  })
+
+  it("AC-2583.1 v1 칸이 '1'이어도(treat-cohort 채우기를 마친 PC) v2 칸이 없으면 due 참이다 — 새 칸(grpSpan)을 채우려 한 번 더 다시 저장", () => {
+    const storage = fakeStorage({ 'ssk-inj-cohort-fill-v1:user-v1done': '1' })
+    expect(cohortFillOf('user-v1done', storage).due).toBe(true)
+    expect(storage.getItem).toHaveBeenCalledWith('ssk-inj-cohort-fill-v2:user-v1done')
   })
 
   it('AC-2573.3 그 사용자 칸이 없으면 due 참이고, 칸은 열쇠 {앞부분}:{사용자 id}로 읽는다', () => {

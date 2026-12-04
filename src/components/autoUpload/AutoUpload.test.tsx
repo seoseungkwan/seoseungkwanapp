@@ -400,7 +400,7 @@ describe('AC-8204.6 원장 길 · 데스크 길 — 주사치료 현황 표시 �
 })
 
 // 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3, design.md §5): 로그인 사용자 id(이 브라우저 세션)로 브라우저 저장소 칸
-// ssk-inj-cohort-fill-v1:{사용자 id}를 읽어 runUpload에 injFill로 넘긴다. 최근 세 달 표시가 다 찬 의원이라 한 번 채우기가 아니면
+// ssk-inj-cohort-fill-v2:{사용자 id}를 읽어 runUpload에 injFill로 넘긴다. 최근 세 달 표시가 다 찬 의원이라 한 번 채우기가 아니면
 // 치료 현황을 묻지 않는다. 이 쪽 메모리는 모듈에 남아 시험마다 다른 사용자 id를 쓴다(모두 지어낸 값)
 describe('AC-2573.3 AutoUpload — 신환 따라가기 한 번 채우기 표시', () => {
   const RX_ROW = { id: '44444444-4444-4444-8444-444444444444', name: '가짜 주사', codes: ['IN100'], out_codes: [], cond: [], sort_order: 0 }
@@ -413,7 +413,7 @@ describe('AC-2573.3 AutoUpload — 신환 따라가기 한 번 채우기 표시'
       const last = monthRange(month).to
       return { month, grp: KEY, loadedTo: last < yesterday() ? last : yesterday() }
     })
-  const fillKey = (id: string) => `ssk-inj-cohort-fill-v1:${id}`
+  const fillKey = (id: string) => `ssk-inj-cohort-fill-v2:${id}`
   beforeEach(() => {
     world.rxRows = [RX_ROW]
     readInjWeekMarks.mockResolvedValue(fullMarks())
