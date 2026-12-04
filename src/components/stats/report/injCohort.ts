@@ -8,8 +8,8 @@ import { injBandRight, injColorOf, injPct, type InjBand, type InjPaperContext } 
 // 따라가는 기간은 그 달 1일 ~ 다음 달 말일(last). last는 cohort.last, cohort가 없으면 dates.ts로 다음 달 말일을 셈한다.
 // 집계 중(cohort.to < cohort.last)이면 기간 글 뒤에 '({m}월 {d}일까지)'(m·d = to의 달·날) — cohort가 없으면 붙이지 않는다.
 // 줄은 그 달 원장님 줄(1장 원장님 표) 차례 — 같은 이름이 둘이면(진료의 코드 둘 · 이름표 하나) 처음 나온 자리에 한 줄만.
-// 나누는 값: 1명 평균 = visits(또는 grpVisits) ÷ fresh, 다시 온 율·전환율 = back(또는 grpFresh) ÷ fresh,
-// 평균 F/U 주기 = span ÷ (visits − fresh)일. 나눌 수가 0이면 '–'. 평균·%는 소수 한 자리(injPct와 같은 꼴), 수는 천 단위 쉼표.
+// 나누는 값: 첫날·다시 온 율·전환율 = grpFirst(또는 back · grpFresh) ÷ fresh, 재진 중 율 = (grpVisits − grpFirst) ÷ (visits − fresh),
+// 평균 재진 간격 = span ÷ (visits − fresh)일, 평균 재 묶음 간격 = grpSpan ÷ (grpVisits − grpFresh)일. 나눌 수가 0이면 '–'. 평균·%는 소수 한 자리(injPct와 같은 꼴), 수는 천 단위 쉼표.
 // cohort가 없는 장(이 기능 전 저장본)은 줄 없이 '아직 없어요' 상자 글(missing).
 
 /** 표 칸 하나. sub = 전환율 칸 둘째 줄, bar = 막대 폭 0~1 */
