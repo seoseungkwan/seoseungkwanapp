@@ -16,6 +16,7 @@ import {
   type InjRow,
   type InjTd,
 } from './injWeekText'
+import type { InjCohortRow, InjCohortView } from './injCohort'
 import type { InjRateView } from './injRate'
 
 // 주차별 치료 현황 종이 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
@@ -28,16 +29,20 @@ import type { InjRateView } from './injRate'
 // 장 나누기(spec treat-print REQ-2551~2553, 시안 docs/mockups/treat-print): 원장님(1장 표)이 SPLIT_FROM명 이상이면
 // 1장 = 요약 장(띠 · 요약 칸 · 총평 · 그래프 2×2) + 원장님 표 장(ROOMS_PER_SHEET개씩), 2장 = compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비).
 // 장마다 따로 article이라 인쇄 규칙(InjWeekSection PRINT_CSS)이 장마다 새 쪽 · 제 배율(fitPapers)을 준다. 둘 이하는 예전 그대로 두 장.
-// 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount). 그 달 마지막 장 = 원장님별 치료율(InjRatePaper, spec treat-rate REQ-2564)
+// 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount). 그 달 마지막 장 = 원장님별 치료율(InjRatePaper, spec treat-rate REQ-2564) —
+// 원장님 여섯 이상이면 그 뒤 신환 따라가기 한 장(spec treat-cohort REQ-2575)
 /** 나눔 기준: 원장님(1장 표) 수가 이만큼 이상이면 1장·2장을 나눈다 */
 export const SPLIT_FROM = 3
 /** 나눈 1장의 원장님 표 장 하나에 넣는 표 수 */
 export const ROOMS_PER_SHEET = 4
+/** 원장님(1장 원장님 표) 수가 이만큼 이하이면 신환 따라가기 절을 원장님별 치료율 장에 함께 담는다 */
+export const COHORT_COMBINE_MAX = 5
 const split = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length >= SPLIT_FROM
+const combine = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length <= COHORT_COMBINE_MAX
 const weekSheets = (view: Pick<InjPaperView, 'rooms'>) => (split(view) ? 1 + Math.ceil(view.rooms.length / ROOMS_PER_SHEET) : 1)
-/** 그 달 장 수(AC-2553.1 · treat-rate AC-2564.2): 나눔이 아니면 3, 나눔이면 1 + ⌈원장님 ÷ 4⌉ + 3(원장님 비교 둘 + 원장님별 치료율 하나) */
+/** 그 달 장 수: 나눔 아니면 3, 나눔이면 1 + ⌈rooms ÷ 4⌉ + 3, rooms > COHORT_COMBINE_MAX면 + 1 */
 export function injSheetCount(view: Pick<InjPaperView, 'rooms'>): number {
-  return weekSheets(view) + (split(view) ? 2 : 1) + 1
+  return weekSheets(view) + (split(view) ? 2 : 1) + 1 + (combine(view) ? 0 : 1)
 }
 const pageNo = (view: Pick<InjPaperView, 'rooms'>, n: number) => `${n} / ${injSheetCount(view)}`
 const chunks = <T,>(list: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, k) => list.slice(k * size, (k + 1) * size))
@@ -711,78 +716,196 @@ export function InjComparePaper({ view }: { view: InjPaperView }) {
 const RATE_TOTAL = 'border-t border-st-line-2 bg-accent-soft font-semibold'
 const RATE_KINDS = ['신환', '재진'] as const
 
-/** 원장님별 치료율 장(treat-rate REQ-2564, 시안 mock3). 1장과 같은 머리 띠 · 절 제목 · 묶음마다 신환/재진 두 칸 표 · 표 아래 글 · 선과 쪽 번호({N} / {N}, 계산 글 없음) */
-export function InjRatePaper({ view, rate }: { view: InjPaperView; rate: InjRateView }) {
-  const last = injSheetCount(view)
+// 이름 칸: 원장님은 색 점 + 굵은 이름, 병원 전체는 굵은 글만(색 점 없음)
+function NameCell({ name, color, total }: { name: string; color: number; total: boolean }) {
   return (
-    <article data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
-      <Band band={rate.band} />
-      <div className={BODY}>
-        <section data-part="rates" aria-label={rate.title}>
-          <Head title={rate.title} sub={rate.sub} />
-          <table className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
+    <td className={`${SIDE_CELL} font-semibold ${total ? RATE_TOTAL : ''}`}>
+      {total ? (
+        name
+      ) : (
+        <span className="inline-flex items-center gap-1.5">
+          <Dot color={color} />
+          {name}
+        </span>
+      )}
+    </td>
+  )
+}
+
+// 원장님별 치료율 절(treat-rate AC-2564.1): 절 제목 · 묶음마다 신환/재진 두 칸 표 · 표 아래 글
+function RatesSection({ rate }: { rate: InjRateView }) {
+  return (
+    <section data-part="rates" aria-label={rate.title}>
+      <Head title={rate.title} sub={rate.sub} />
+      <table className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
+        <thead>
+          <tr>
+            <th rowSpan={2} scope="col" className={`${SIDE_CELL} bg-accent-soft align-bottom font-semibold`}>
+              원장님
+            </th>
+            {rate.groups.map((group, g) => (
+              // 묶음 이름이 같을 수 있다 — 차례를 열쇠로
+              <th key={g} colSpan={2} scope="colgroup" className="border-l border-surface bg-accent-soft px-3 pt-1.5 pb-0.5 text-center font-semibold">
+                {group}
+              </th>
+            ))}
+          </tr>
+          <tr>
+            {rate.groups.flatMap((_, g) =>
+              RATE_KINDS.map((kind, k) => (
+                <th
+                  key={`${g}-${kind}`}
+                  scope="col"
+                  className={`bg-accent-soft px-3 pt-0.5 pb-1.5 text-right font-normal text-st-ink-2 ${k === 0 ? 'border-l border-surface' : ''}`}
+                  style={size(11)}
+                >
+                  {kind}
+                </th>
+              )),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rate.rows.map((row, r) => (
+            <tr key={r} className={row.total ? undefined : 'even:bg-st-canvas'}>
+              <NameCell name={row.name} color={row.color} total={row.total} />
+              {row.cells.map((cell, k) => (
+                <td key={k} data-part="rate-cell" className={`px-3 py-1.5 text-right ${k % 2 === 0 ? 'border-l border-st-line' : ''} ${row.total ? RATE_TOTAL : ''}`}>
+                  <span data-part="rate-value" className="block font-semibold" style={size(15, 1.25)}>
+                    {cell.text}
+                  </span>
+                  {cell.sub !== null && (
+                    <span data-part="rate-sub" className="block font-normal text-st-muted" style={size(9, 1.3)}>
+                      {cell.sub}
+                    </span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p data-part="rate-note" className="mt-2 text-st-muted" style={size(9.5)}>
+        {rate.note}
+      </p>
+    </section>
+  )
+}
+
+// ── 신환 따라가기 ──────────────────────────────────────
+
+// 신환 따라가기 줄 하나(treat-cohort AC-2575.1, 시안 mock3 FollowSection): 전환율 칸 = 글 + 옆 얇은 막대(원장님 색 · 병원 전체 진한 회색) + 아래 작은 글
+function CohortRowView({ row }: { row: InjCohortRow }) {
+  return (
+    <tr className={row.total ? undefined : 'even:bg-st-canvas'}>
+      <NameCell name={row.name} color={row.color} total={row.total} />
+      {row.cells.map((td, k) => (
+        <td key={k} className={`${SIDE_CELL} ${row.total ? RATE_TOTAL : ''}`}>
+          {td.text}
+          {td.bar !== undefined && (
+            <span aria-hidden="true" className="ml-1.5 inline-block h-1.5 w-13.5 overflow-clip rounded-full bg-st-line align-middle">
+              <span data-bar="" className={`block h-full rounded-full ${row.total ? 'bg-st-ink-2' : pick(DOT, row.color)}`} style={{ width: percent(td.bar) }} />
+            </span>
+          )}
+          {td.sub !== undefined && (
+            <span className="block font-normal text-st-muted" style={size(9.5, 1.3)}>
+              {td.sub}
+            </span>
+          )}
+        </td>
+      ))}
+    </tr>
+  )
+}
+
+// 신환 따라가기 절(treat-cohort AC-2575.1): 절 제목 · (집계 중 한 줄) · 표 · 표 아래 글. 숫자가 없는 장(missing)은 표 대신 옅은 바탕 글 상자
+// 종이 안이라 네 변 테두리 없이 옅은 바탕만(상자 안 상자 금지, 이 파일 머리 규칙)
+function CohortSection({ cohort }: { cohort: InjCohortView }) {
+  return (
+    <section data-part="cohort" aria-label={cohort.title}>
+      <Head title={cohort.title} sub={cohort.sub} />
+      {cohort.missing !== null ? (
+        <div data-part="cohort-missing" className="mt-2 rounded-st-sm bg-st-canvas px-4 py-3">
+          <h4 className="font-semibold" style={size(12)}>
+            {cohort.missing.title}
+          </h4>
+          <p className="mt-0.5 text-st-ink-2" style={size(10.5)}>
+            {cohort.missing.text}
+          </p>
+        </div>
+      ) : (
+        <>
+          {cohort.partial !== null && (
+            <p data-part="cohort-partial" className="mt-1 text-st-muted" style={size(10)}>
+              {cohort.partial}
+            </p>
+          )}
+          <table data-part="cohort-table" className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
             <thead>
               <tr>
-                <th rowSpan={2} scope="col" className={`${SIDE_CELL} bg-accent-soft align-bottom font-semibold`}>
-                  원장님
-                </th>
-                {rate.groups.map((group, g) => (
-                  // 묶음 이름이 같을 수 있다 — 차례를 열쇠로
-                  <th key={g} colSpan={2} scope="colgroup" className="border-l border-surface bg-accent-soft px-3 pt-1.5 pb-0.5 text-center font-semibold">
-                    {group}
+                {cohort.columns.map((column, k) => (
+                  // 칸 이름이 같을 수 있다('1명 평균' 둘) — 차례를 열쇠로
+                  <th key={k} scope="col" className={`${SIDE_CELL} bg-accent-soft font-semibold`}>
+                    {column}
                   </th>
                 ))}
               </tr>
-              <tr>
-                {rate.groups.flatMap((_, g) =>
-                  RATE_KINDS.map((kind, k) => (
-                    <th
-                      key={`${g}-${kind}`}
-                      scope="col"
-                      className={`bg-accent-soft px-3 pt-0.5 pb-1.5 text-right font-normal text-st-ink-2 ${k === 0 ? 'border-l border-surface' : ''}`}
-                      style={size(11)}
-                    >
-                      {kind}
-                    </th>
-                  )),
-                )}
-              </tr>
             </thead>
             <tbody>
-              {rate.rows.map((row, r) => (
-                <tr key={r} className={row.total ? undefined : 'even:bg-st-canvas'}>
-                  <td className={`${SIDE_CELL} font-semibold ${row.total ? RATE_TOTAL : ''}`}>
-                    {row.total ? (
-                      row.name
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Dot color={row.color} />
-                        {row.name}
-                      </span>
-                    )}
-                  </td>
-                  {row.cells.map((cell, k) => (
-                    <td key={k} data-part="rate-cell" className={`px-3 py-1.5 text-right ${k % 2 === 0 ? 'border-l border-st-line' : ''} ${row.total ? RATE_TOTAL : ''}`}>
-                      <span data-part="rate-value" className="block font-semibold" style={size(15, 1.25)}>
-                        {cell.text}
-                      </span>
-                      {cell.sub !== null && (
-                        <span data-part="rate-sub" className="block font-normal text-st-muted" style={size(9, 1.3)}>
-                          {cell.sub}
-                        </span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
+              {cohort.rows.map((row, r) => (
+                <CohortRowView key={r} row={row} />
               ))}
             </tbody>
           </table>
-          <p data-part="rate-note" className="mt-2 text-st-muted" style={size(9.5)}>
-            {rate.note}
+          <p data-part="cohort-note" className="mt-2 text-st-muted" style={size(9.5)}>
+            {cohort.note}
           </p>
-        </section>
-      </div>
-      <Foot no={`${last} / ${last}`} />
-    </article>
+        </>
+      )}
+    </section>
+  )
+}
+
+// 함께 담기 장 몸: 두 절 사이 20px(시안 mock3)
+const BODY_PAIR = 'flex flex-col gap-5 px-6 pt-4 pb-3'
+
+/**
+ * 원장님별 치료율 장(+ 신환 따라가기). 함께 담기면 article 하나, 아니면 둘(rates · cohort)
+ * treat-rate REQ-2564 · treat-cohort REQ-2575, 시안 mock3(함께 담기) · mock2(따로 한 장). 두 장 모두 아래 띠는 선과 쪽 번호만(계산 글 없음)
+ */
+export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate: InjRateView; cohort: InjCohortView }) {
+  const last = injSheetCount(view)
+  if (combine(view)) {
+    // AC-2575.2: 머리 띠 제목만 ' · 신환 따라가기'를 더하고 꼬리표 · 오른쪽 두 줄은 원장님별 치료율 그대로
+    const band: InjBand = { ...rate.band, title: `${rate.band.title} · ${cohort.title}` }
+    return (
+      <article data-print-inj="" data-sheet="rates" aria-label={band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={band} />
+        <div className={BODY_PAIR}>
+          <RatesSection rate={rate} />
+          <CohortSection cohort={cohort} />
+        </div>
+        <Foot no={`${last} / ${last}`} />
+      </article>
+    )
+  }
+  // AC-2575.3: 원장님 여섯 이상 — 원장님별 치료율 장(treat-rate 그대로) 다음 신환 따라가기 한 장
+  return (
+    <>
+      <article data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={rate.band} />
+        <div className={BODY}>
+          <RatesSection rate={rate} />
+        </div>
+        <Foot no={`${last - 1} / ${last}`} />
+      </article>
+      <article data-print-inj="" data-sheet="cohort" aria-label={cohort.band.title} className={PAPER} style={PAPER_STYLE}>
+        <Band band={cohort.band} />
+        <div className={BODY_2}>
+          <CohortSection cohort={cohort} />
+        </div>
+        <Foot no={`${last} / ${last}`} />
+      </article>
+    </>
   )
 }
