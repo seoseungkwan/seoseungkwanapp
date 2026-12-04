@@ -440,3 +440,188 @@ describe('AC-2582.1 validateInjWeekSave: grpSpan이 하나라도 틀리면 몸 �
     expect(validateInjWeekSave(breakOf())).toBeNull()
   })
 })
+
+// ── 첫날 묶음 신환 칸 셋 firstBack·firstRepeat·firstGap(spec cohort-repeat AC-2592.1·AC-2592.2) ──
+// 칸 열쇠 모음 = 일곱 · 일곱 + grpSpan · 일곱 + grpSpan + 셋 가운데 하나이고 한 cohort 안 칸(원장님 줄들 · total)이 모두 같은 모음이다. 셋이 있으면 0 이상 정수 ·
+// firstBack ≤ grpFirst · firstBack ≤ back · firstBack ≤ firstRepeat ≤ grpVisits − grpFresh · (firstBack = 0) ⇔ (firstRepeat = 0) ·
+// firstBack ≤ firstGap ≤ 61 × firstBack · firstGap ≤ grpSpan · total 셋 = 줄 합
+const FIRST_KEYS = ['firstBack', 'firstRepeat', 'firstGap'] as const
+const KEYS11 = [...KEYS8, ...FIRST_KEYS] as const
+const f = (cell: InjCohortCell, firstBack: number, firstRepeat: number, firstGap: number): InjCohortCell => ({ ...cell, firstBack, firstRepeat, firstGap })
+const sumOf11 = (cells: readonly InjCohortCell[]): InjCohortCell => {
+  const sumKey = (key: (typeof FIRST_KEYS)[number]) => cells.reduce((total, cell) => total + (cell[key] ?? 0), 0)
+  return { ...sumOf8(cells), firstBack: sumKey('firstBack'), firstRepeat: sumKey('firstRepeat'), firstGap: sumKey('firstGap') }
+}
+// 칸에서 고른 열쇠만 남김
+const only = (cell: object, keys: readonly string[]): Loose => Object.fromEntries(Object.entries(cell).filter(([key]) => keys.includes(key)))
+
+// 가원장(GA8): 첫날 묶음 신환 3 · 다시 온 신환 3 · 묶음 내원 − 묶음 받은 신환 2 · grpSpan 20 → firstBack 2 · firstRepeat 2 · firstGap 2 ~ 20
+// 나원장: 신환 2 · 다시 온 1 · 내원 5 · 묶음 내원 4 · 묶음 받은 신환 1 · 첫날 받은 1 · span 10 · grpSpan 5 → firstBack 1 · firstRepeat 1 ~ 3 · firstGap 1 ~ 5
+// 병원 전체 = 줄 합(firstBack 3 · firstRepeat 4 · firstGap 19 · grpSpan 25): 셋 하나를 ±1 해도 병원 전체 칸 관계는 맞아 줄 합만 어긋난다
+const GA11 = f(GA8, 2, 2, 15)
+const NA11 = f(g(c(2, 1, 5, 4, 1, 1, 10), 5), 1, 2, 4)
+const ROWS11: Row[] = [
+  { name: '가원장', cell: GA11 },
+  { name: '나원장', cell: NA11 },
+]
+
+// 줄 칸들과 병원 전체를 그대로 넣은 몸. 11월은 20일까지(집계 중)
+function bodyOf(rows: readonly { name: string; cell: unknown }[], total: unknown): Loose {
+  const b = oldBody()
+  return { ...b, cohort: { to: b.month.to, last: nextLast(b.month.month), doctors: rows, total } }
+}
+// 모든 칸이 열하나인 몸(병원 전체 = 줄 합)
+const body11 = (rows: Row[] = ROWS11): InjWeekSaveBody => bodyOf(rows, sumOf11(rows.map((row) => row.cell))) as InjWeekSaveBody
+// 가원장 칸만 바꾸고 병원 전체는 줄 합(셋 포함)으로 다시 맞춘 몸
+const withGa11 = (cell: Loose): Loose => body11([{ name: '가원장', cell: cell as InjCohortCell }, { name: '나원장', cell: NA11 }])
+const atCohort11 = (change: Loose): Loose => {
+  const b = body11()
+  return { ...b, cohort: { ...b.cohort!, ...change } }
+}
+// 모든 칸(줄 · 병원 전체 = 줄 합)을 같은 열쇠 모음으로 자른 몸
+const allAs = (keys: readonly string[]): Loose =>
+  bodyOf(
+    ROWS11.map((row) => ({ name: row.name, cell: only(row.cell, keys) })),
+    only(sumOf11(ROWS11.map((row) => row.cell)), keys),
+  )
+const TOTAL11 = sumOf11(ROWS11.map((row) => row.cell))
+
+describe('AC-2592.1·AC-2592.2 validateInjWeekSave: 칸 열하나(셋 있음)는 받고 그대로 둔다', () => {
+  it('AC-2592.2: 모든 칸에 셋이 있으면 받고 결과 칸에 열하나 그대로 있다(새 객체)', () => {
+    const b = body11()
+    expect(TOTAL11).toMatchObject({ grpSpan: 25, firstBack: 3, firstRepeat: 4, firstGap: 19 })
+    const out = validateInjWeekSave(b)
+    expect(out).toEqual(b)
+    expect(cellsOf(out).map((cell) => [cell.firstBack, cell.firstRepeat, cell.firstGap])).toEqual([
+      [2, 2, 15],
+      [1, 2, 4],
+      [3, 4, 19],
+    ])
+    for (const cell of cellsOf(out)) expect(Object.keys(cell).sort()).toEqual([...KEYS11].sort())
+    expect(out!.cohort!.doctors[0]!.cell).not.toBe(b.cohort!.doctors[0]!.cell)
+    expect(out!.cohort!.total).not.toBe(b.cohort!.total)
+  })
+
+  it('AC-2592.2: 칸 일곱 · 칸 여덟 몸도 지금처럼 받고 결과 칸에 있던 열쇠만 있다(셋 열쇠 없음)', () => {
+    for (const [b, keys] of [
+      [body(), KEYS],
+      [body8(), KEYS8],
+      [allAs(KEYS), KEYS],
+      [allAs(KEYS8), KEYS8],
+    ] as const) {
+      const out = validateInjWeekSave(b)
+      expect(out).toEqual(b)
+      for (const cell of cellsOf(out)) {
+        expect(Object.keys(cell).sort()).toEqual([...keys].sort())
+        for (const key of FIRST_KEYS) expect(cell).not.toHaveProperty(key)
+      }
+    }
+  })
+
+  it('AC-2592.2: 셋이 모두 undefined면 없는 것과 같다(JSON에 남지 않는 값 — 결과에 열쇠 없음)', () => {
+    const b = body8()
+    const loose = { ...b, cohort: { ...b.cohort!, doctors: [{ name: '가원장', cell: { ...GA8, firstBack: undefined, firstRepeat: undefined, firstGap: undefined } }, { name: '나원장', cell: NA8 }] } }
+    const out = validateInjWeekSave(loose)
+    expect(out).toEqual(b)
+    for (const key of FIRST_KEYS) expect(out!.cohort!.doctors[0]!.cell).not.toHaveProperty(key)
+  })
+
+  it('AC-2592.1: 신환이 없으면 doctors 빈 목록 · total 모두 0(셋도 0)이어도 받는다', () => {
+    const b = body11([])
+    expect(b.cohort!.total).toEqual({ ...ZERO, grpSpan: 0, firstBack: 0, firstRepeat: 0, firstGap: 0 })
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2592.1: 그 달 원장님 일부만 있어도 받는다', () => {
+    const b = body11([{ name: '나원장', cell: NA11 }])
+    expect(validateInjWeekSave(b)).toEqual(b)
+  })
+
+  it('AC-2592.1: 셋 관계의 경계값 — firstGap = firstBack · firstGap = grpSpan · 셋 0 · firstBack = grpFirst = back = firstRepeat = grpVisits − grpFresh · firstGap = 61 × firstBack · 모든 칸 0', () => {
+    for (const cell of [
+      f(GA8, 2, 2, 2),
+      f(GA8, 2, 2, 20),
+      f(GA8, 0, 0, 0),
+      f(g(c(5, 3, 11, 7, 4, 3, 40), 20), 3, 3, 3),
+      f(g(c(5, 3, 11, 6, 1, 1, 183), 61), 1, 5, 61),
+      f(g(c(3, 0, 3, 0, 0, 0, 0), 0), 0, 0, 0),
+    ]) {
+      const b = withGa11(cell)
+      expect(validateInjWeekSave(b)).toEqual(b)
+    }
+  })
+
+  it('AC-2592.1: 다른 칸 규칙은 그대로다 — 칸 열하나여도 span > 61 × back · grpSpan > span이면 null', () => {
+    expect(validateInjWeekSave(withGa11(f(g(c(5, 3, 11, 6, 4, 3, 184), 20), 2, 2, 15)))).toBeNull()
+    expect(validateInjWeekSave(withGa11(f(g(GA, 41), 2, 2, 15)))).toBeNull()
+  })
+})
+
+describe('AC-2592.1 validateInjWeekSave: 셋이 하나라도 틀리면 몸 전체가 null', () => {
+  const rows8: Row[] = [
+    { name: '가원장', cell: GA8 },
+    { name: '나원장', cell: only(NA11, KEYS8) as InjCohortCell },
+  ]
+  const breakers: [string, () => unknown][] = [
+    // 열쇠 모음: 일곱 · 일곱 + grpSpan · 일곱 + grpSpan + 셋 가운데 하나(모든 칸이 같은 모음이어도)
+    ['모든 칸이 일곱 + 셋(grpSpan 없음)', () => allAs([...KEYS, ...FIRST_KEYS])],
+    ['모든 칸이 일곱 + firstBack', () => allAs([...KEYS, 'firstBack'])],
+    ['모든 칸이 여덟 + firstBack', () => allAs([...KEYS8, 'firstBack'])],
+    ['모든 칸이 여덟 + firstRepeat', () => allAs([...KEYS8, 'firstRepeat'])],
+    ['모든 칸이 여덟 + firstGap', () => allAs([...KEYS8, 'firstGap'])],
+    ['모든 칸이 여덟 + firstBack · firstRepeat', () => allAs([...KEYS8, 'firstBack', 'firstRepeat'])],
+    ['모든 칸이 여덟 + firstBack · firstGap', () => allAs([...KEYS8, 'firstBack', 'firstGap'])],
+    ['모든 칸이 여덟 + firstRepeat · firstGap', () => allAs([...KEYS8, 'firstRepeat', 'firstGap'])],
+    ['가원장 칸이 일곱 + 셋(grpSpan 없음)', () => withGa11(omit(GA11, 'grpSpan'))],
+    ...FIRST_KEYS.map((key): [string, () => unknown] => [`가원장 칸에 ${key}만 없음(셋 가운데 둘)`, () => withGa11(omit(GA11, key))]),
+    ...FIRST_KEYS.map((key): [string, () => unknown] => [`가원장 칸 ${key}가 undefined(셋 가운데 둘)`, () => withGa11({ ...GA11, [key]: undefined })]),
+    ...KEYS.map((key): [string, () => unknown] => [`가원장 칸이 셋은 있고 ${key} 열쇠가 없음`, () => withGa11(omit(GA11, key))]),
+    ['가원장 칸이 열하나 + 모르는 열쇠', () => withGa11({ ...GA11, patient: 1 })],
+    ['가원장 칸 firstBack 열쇠 글자가 다름(firstback)', () => withGa11({ ...omit(GA11, 'firstBack'), firstback: 2 })],
+    ['병원 전체 칸이 열하나 + 모르는 열쇠', () => atCohort11({ total: { ...TOTAL11, patient: 1 } })],
+    // 섞임: 한 cohort 안 칸은 모두 같은 열쇠 모음이어야 한다
+    ['가원장 칸만 셋 없음(나원장·병원 전체는 열하나)', () => body11([{ name: '가원장', cell: GA8 }, { name: '나원장', cell: NA11 }])],
+    ['나원장 칸만 셋 없음(가원장·병원 전체는 열하나)', () => body11([{ name: '가원장', cell: GA11 }, { name: '나원장', cell: only(NA11, KEYS8) as InjCohortCell }])],
+    ['가원장 칸만 일곱(나원장·병원 전체는 열하나)', () => body11([{ name: '가원장', cell: GA }, { name: '나원장', cell: NA11 }])],
+    ['줄 칸은 모두 열하나이고 병원 전체만 여덟', () => atCohort11({ total: only(TOTAL11, KEYS8) })],
+    ['줄 칸은 모두 열하나이고 병원 전체만 일곱', () => atCohort11({ total: only(TOTAL11, KEYS) })],
+    ['줄 칸은 모두 여덟이고 병원 전체만 열하나(셋 0)', () => bodyOf(rows8, sumOf11(rows8.map((row) => row.cell)))],
+    // 관계(가원장 칸 하나만 어긋남 — 병원 전체는 줄 합)
+    ['firstBack > grpFirst', () => withGa11(f(g(c(5, 3, 11, 6, 4, 1, 40), 20), 2, 2, 10))],
+    ['firstBack > back', () => withGa11(f(g(c(5, 1, 7, 6, 4, 3, 40), 20), 2, 2, 10))],
+    ['firstRepeat < firstBack', () => withGa11(f(GA8, 2, 1, 10))],
+    ['firstRepeat > grpVisits − grpFresh', () => withGa11(f(GA8, 2, 3, 10))],
+    ['firstBack = 0인데 firstRepeat > 0', () => withGa11(f(GA8, 0, 1, 0))],
+    ['firstBack > 0인데 firstRepeat = 0', () => withGa11(f(GA8, 1, 0, 5))],
+    ['firstGap < firstBack', () => withGa11(f(GA8, 2, 2, 1))],
+    ['firstGap > 61 × firstBack', () => withGa11(f(g(c(5, 3, 11, 6, 2, 1, 183), 100), 1, 2, 62))],
+    ['firstGap > grpSpan', () => withGa11(f(GA8, 2, 2, 21))],
+    // 병원 전체 셋 = 줄 합(±1 해도 병원 전체 칸 관계는 맞음)
+    ...FIRST_KEYS.flatMap((key): [string, () => unknown][] => [
+      [`병원 전체 ${key}가 줄 합 + 1`, () => atCohort11({ total: { ...TOTAL11, [key]: TOTAL11[key]! + 1 } })],
+      [`병원 전체 ${key}가 줄 합 − 1`, () => atCohort11({ total: { ...TOTAL11, [key]: TOTAL11[key]! - 1 } })],
+    ]),
+    ['신환이 없는데(줄 없음) 병원 전체 셋이 1', () => bodyOf([], { ...ZERO, grpSpan: 0, firstBack: 1, firstRepeat: 1, firstGap: 1 })],
+    // 값 모양(가원장 칸 · 병원 전체 칸)
+    ...FIRST_KEYS.flatMap((key) =>
+      (
+        [
+          ['-1', -1],
+          ['1.5', 1.5],
+          ["글자 '2'", '2'],
+          ['null', null],
+          ['NaN', Number.NaN],
+          ['안전한 정수를 넘음', Number.MAX_SAFE_INTEGER + 1],
+        ] as const
+      ).flatMap(([label, bad]): [string, () => unknown][] => [
+        [`가원장 칸 ${key}가 ${label}`, () => withGa11({ ...GA11, [key]: bad })],
+        [`병원 전체 ${key}가 ${label}`, () => atCohort11({ total: { ...TOTAL11, [key]: bad } })],
+      ]),
+    ),
+  ]
+
+  it.each(breakers)('AC-2592.1: %s이면 null', (_, breakOf) => {
+    expect(validateInjWeekSave(body11())).not.toBeNull() // 고치기 전 몸(칸 열하나)은 통과한다
+    expect(validateInjWeekSave(breakOf())).toBeNull()
+  })
+})
