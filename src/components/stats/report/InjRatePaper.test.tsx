@@ -3,12 +3,14 @@ import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nestedBoxes } from '@/testing/boxes'
 import type { InjCell, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
+import type { InjCohortView } from './injCohort'
 import { InjRatePaper, injSheetCount } from './InjWeekPaper'
 import { injRates, type InjRateGroup, type InjRateView } from './injRate'
-import { INJ_BADGE, injPaper, type InjPaperView } from './injWeekText'
+import { INJ_BADGE, injBandRight, injPaper, type InjPaperView } from './injWeekText'
 
 // 원장님별 치료율 장 그림 (spec treat-rate REQ-2564 AC-2564.1 · AC-2564.2, design.md 'InjWeekPaper.tsx', 시안 docs/mockups/treat-rate mock3 원장님별 치료율).
 // 글자·숫자는 injRates가 만든 보기 그대로인지, 머리 띠 · 표 머리 두 줄 · 색 점 · 칸 두 줄 · 표 아래 글 · 쪽 번호를 어떻게 입히는지만 본다(글자 셈은 injRate 시험).
+// treat-cohort AC-2575.2 · 2575.3: 신환 따라가기 보기(cohort)를 늘 받고, 원장님 다섯 이하면 같은 장(제목 ' · 신환 따라가기'), 여섯 이상이면 뒤에 따로 한 장(절 그리기는 InjRatePaper.cohort 시험).
 // 이름·숫자는 모두 시험 안에서 지은 가짜다
 
 const c = (fresh: number, freshInj: number, again: number, againInj: number): InjCell => ({ days: 20, fresh, freshInj, again, againInj, amount: 10_000_000, once: 1 })
@@ -28,7 +30,19 @@ function both(n: number, extra: InjRateGroup[] = [{ name: '도수', month: month
   const rate: InjRateView = injRates(page, [{ name: 'block', month: page.month }, ...extra], CTX)
   return { view, rate }
 }
-const draw = (view: InjPaperView, rate: InjRateView) => render(<InjRatePaper view={view} rate={rate} />).container.querySelector('article')!
+/** 신환 따라가기 보기(treat-cohort): 원장님 줄 없이 병원 전체 한 줄만 — 이 시험은 원장님별 치료율 장만 본다 */
+const COHORT: InjCohortView = {
+  band: { title: '2026년 10월 신환 따라가기', chips: ['샘플정형외과', '2026.10.01 ~ 2026.10.31', '원장님 0명', '치료 묶음: block'], right: injBandRight(CTX) },
+  title: '신환 따라가기',
+  sub: "10월 신환이 10월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지",
+  columns: ['원장님', '신환', '다시 온 신환', '총 내원', '1명 평균', "'block' 받은 내원", '1명 평균', "'block' 전환율", '평균 F/U 주기'],
+  rows: [{ name: '병원 전체', color: 0, total: true, cells: ['0명', '0명', '0번', '–', '0번', '–', '0명', '–'].map((text) => ({ text })) }],
+  partial: null,
+  note: '신환 = 10월에 비트 신환 표시로 처음 온 환자',
+  missing: null,
+}
+/** 원장님별 치료율 장(그 달 첫 article — 함께 담기면 신환 따라가기도 같은 장) */
+const draw = (view: InjPaperView, rate: InjRateView) => render(<InjRatePaper view={view} rate={rate} cohort={COHORT} />).container.querySelector('article')!
 const parts = (root: Element, name: string) => [...root.querySelectorAll(`[data-part="${name}"]`)] as HTMLElement[]
 const one = (root: Element, name: string) => parts(root, name)[0]!
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
@@ -37,19 +51,19 @@ const CAT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5']
 afterEach(cleanup)
 
 describe('AC-2564.1: 원장님별 치료율 장 — 종이 · 머리 띠', () => {
-  it('AC-2564.1: 인쇄 표시 article 하나(data-sheet rates, aria-label = 머리 띠 제목)이고 1장과 같은 단색 띠에 제목 h4 · 꼬리표 넷 · 오른쪽 MONTHLY REPORT 두 줄', () => {
+  it('AC-2564.1 · AC-2575.2: 인쇄 표시 article 하나(data-sheet rates, aria-label = 머리 띠 제목 · 신환 따라가기)이고 1장과 같은 단색 띠에 제목 h4 · 꼬리표 넷 · 오른쪽 MONTHLY REPORT 두 줄', () => {
     const { view, rate } = both(2)
-    const { container } = render(<InjRatePaper view={view} rate={rate} />)
+    const { container } = render(<InjRatePaper view={view} rate={rate} cohort={COHORT} />)
     const papers = [...container.querySelectorAll('article')]
     expect(papers).toHaveLength(1)
     const paper = papers[0]!
     expect(paper.getAttribute('data-print-inj')).toBe('')
     expect(paper.getAttribute('data-sheet')).toBe('rates')
-    expect(paper.getAttribute('aria-label')).toBe('2026년 10월 원장님별 치료율')
+    expect(paper.getAttribute('aria-label')).toBe('2026년 10월 원장님별 치료율 · 신환 따라가기')
     expect(paper.style.fontSize).toBe('10.5px')
     const band = one(paper, 'band')
     expect(classes(band)).toEqual(expect.arrayContaining(['bg-st-ink', 'text-surface']))
-    expect(within(band).getByRole('heading', { level: 4 }).textContent).toBe(rate.band.title)
+    expect(within(band).getByRole('heading', { level: 4 }).textContent).toBe(`${rate.band.title} · 신환 따라가기`)
     expect(parts(band, 'chip').map((chip) => chip.textContent)).toEqual(rate.band.chips)
     expect(rate.band.chips).toEqual(['샘플정형외과', '2026.10.01 ~ 2026.10.31', '원장님 2명', '묶음: block · 도수 · 충격파'])
     expect(one(paper, 'band-right').textContent).toBe(`${INJ_BADGE}통계 보고서 · 비트 숫자로 저절로 계산2026-12-01 불러옴`)
@@ -87,7 +101,7 @@ describe('AC-2564.1: 원장님별 치료율 장 — 절 제목 · 표', () => {
   it('AC-2564.1: 몸 줄 = 보기 줄 차례. 원장님 줄마다 색 점(원장님 색) + 이름, 마지막 병원 전체 줄은 굵고 위 선(색 점 없음)', () => {
     const { view, rate } = both(3)
     const paper = draw(view, rate)
-    const rows = [...paper.querySelectorAll('tbody tr')] as HTMLElement[]
+    const rows = [...one(paper, 'rates').querySelectorAll('tbody tr')] as HTMLElement[]
     expect(rows).toHaveLength(rate.rows.length)
     expect(rows.map((tr) => tr.querySelector('td')!.textContent)).toEqual(['가나 원장', '다라 원장', '마바 원장', '병원 전체'])
     rate.rows.forEach((row, r) => {
@@ -105,7 +119,7 @@ describe('AC-2564.1: 원장님별 치료율 장 — 절 제목 · 표', () => {
   it('AC-2564.1: 칸마다 비율(굵게) 아래 작은 글(분자/분모, text-st-muted · 9px), 칸이 없으면 – 하나뿐(작은 글 없음)', () => {
     const { view, rate } = both(2)
     const paper = draw(view, rate)
-    const rows = [...paper.querySelectorAll('tbody tr')] as HTMLElement[]
+    const rows = [...one(paper, 'rates').querySelectorAll('tbody tr')] as HTMLElement[]
     rate.rows.forEach((row, r) => {
       const cells = parts(rows[r]!, 'rate-cell')
       expect(cells).toHaveLength(row.cells.length)
@@ -152,7 +166,7 @@ describe('AC-2564.1: 원장님별 치료율 장 — 절 제목 · 표', () => {
   })
 })
 
-describe('AC-2564.2: 원장님별 치료율 장의 쪽 번호 = 그 달 마지막 {N} / {N}', () => {
+describe('AC-2564.2 · AC-2575.2 · AC-2575.3: 원장님별 치료율 장의 쪽 번호 = 함께 담기면 그 달 마지막 {N} / {N}, 여섯 이상이면 {N−1} / {N}', () => {
   it.each([
     [0, '3 / 3'],
     [1, '3 / 3'],
@@ -160,8 +174,9 @@ describe('AC-2564.2: 원장님별 치료율 장의 쪽 번호 = 그 달 마지�
     [3, '5 / 5'],
     [4, '5 / 5'],
     [5, '6 / 6'],
-    [9, '7 / 7'],
-  ])('AC-2564.2: 원장님 %i명이면 %s', (n, no) => {
+    [6, '6 / 7'],
+    [9, '7 / 8'],
+  ])('AC-2564.2 · AC-2575.2 · AC-2575.3: 원장님 %i명이면 %s', (n, no) => {
     const { view, rate } = both(n)
     expect(one(draw(view, rate), 'foot').lastElementChild!.textContent).toBe(no)
   })

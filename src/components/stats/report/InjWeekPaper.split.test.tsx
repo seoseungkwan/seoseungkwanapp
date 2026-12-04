@@ -2,13 +2,15 @@
 import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { InjCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
+import type { InjCohortView } from './injCohort'
+import { COHORT_COMBINE_MAX, InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { injRates } from './injRate'
-import { injPaper, type InjPaperView, type InjRoom } from './injWeekText'
+import { injBandRight, injPaper, type InjPaperView, type InjRoom } from './injWeekText'
 
 // 주차별 치료 현황 종이 장 나누기 (spec treat-print REQ-2551~2553, design.md '공유 약속', 시안 docs/mockups/treat-print/notes.md).
 // 원장님(1장 표)이 셋 이상이면 1장 = 요약 장 + 원장님 표 장(넷씩), 2장 = compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비).
 // 그 달 마지막 장 = 원장님별 치료율(treat-rate AC-2564.2), 첫 원장님 표 앞 '읽는 법' 한 줄(treat-rate AC-2562.2).
+// 원장님 여섯 이상이면 그 뒤 신환 따라가기 한 장이 더 붙는다(treat-cohort AC-2575.3 · AC-2575.4).
 // 이름·숫자는 모두 시험 안에서 지은 가짜다. 2026년 11월: 주차 11/1~7 · 8~14 · 15~21 · 22~28 · 29~30
 
 const c = (days: number, fresh: number, freshInj: number, again: number, againInj: number, amount: number, once: number): InjCell => ({
@@ -45,10 +47,21 @@ const CTX = { hospitalName: '샘플정형외과', groupName: '도수', loadedOn:
 const pageOf = (n: number): InjWeekPage => ({ month: monthOf(n), previous: null, fates: fates(n), fees: fees(n) })
 const viewOf = (n: number): InjPaperView => injPaper(pageOf(n), CTX)
 
+/** 신환 따라가기 보기(treat-cohort): 원장님 줄 없이 병원 전체 한 줄 — 이 시험은 장 차례 · 쪽 번호만 본다 */
+const COHORT: InjCohortView = {
+  band: { title: '2026년 11월 신환 따라가기', chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '원장님 0명', '치료 묶음: 도수'], right: injBandRight(CTX) },
+  title: '신환 따라가기',
+  sub: "11월 신환이 11월 30일까지 몇 번 왔고, 그중 '도수' 묶음은 몇 번인지",
+  columns: ['원장님', '신환', '다시 온 신환', '총 내원', '1명 평균', "'도수' 받은 내원", '1명 평균', "'도수' 전환율", '평균 F/U 주기'],
+  rows: [{ name: '병원 전체', color: 0, total: true, cells: ['0명', '0명', '0번', '–', '0번', '–', '0명', '–'].map((text) => ({ text })) }],
+  partial: null,
+  note: '신환 = 11월에 비트 신환 표시로 처음 온 환자',
+  missing: null,
+}
 const sheetsOf = (container: Element) => [...container.querySelectorAll('article')] as HTMLElement[]
 const drawWeek = (view: InjPaperView) => sheetsOf(render(<InjWeekPaper view={view} />).container)
 const drawCompare = (view: InjPaperView) => sheetsOf(render(<InjComparePaper view={view} />).container)
-/** 한 달 모든 장: 1장 · 2장 · 원장님별 치료율(고른 묶음 하나) */
+/** 한 달 모든 장: 1장 · 2장 · 원장님별 치료율(고른 묶음 하나) + 신환 따라가기(다섯 이하면 같은 장, 여섯 이상이면 따로) */
 const drawAll = (n: number) => {
   const page = pageOf(n)
   const view = injPaper(page, CTX)
@@ -58,7 +71,7 @@ const drawAll = (n: number) => {
       <>
         <InjWeekPaper view={view} />
         <InjComparePaper view={view} />
-        <InjRatePaper view={view} rate={rate} />
+        <InjRatePaper view={view} rate={rate} cohort={COHORT} />
       </>,
     ).container,
   )
@@ -81,7 +94,7 @@ const blocksOf = (sheet: Element) =>
 
 afterEach(cleanup)
 
-describe('AC-2564.2 · AC-2553.1: 그 달 장 수 injSheetCount(원장님별 치료율 한 장 더함)', () => {
+describe('AC-2564.2 · AC-2553.1 · AC-2575.4: 그 달 장 수 injSheetCount(원장님별 치료율 한 장 · 여섯 이상이면 신환 따라가기 한 장 더함)', () => {
   it.each([
     [0, 3],
     [1, 3],
@@ -89,23 +102,28 @@ describe('AC-2564.2 · AC-2553.1: 그 달 장 수 injSheetCount(원장님별 치
     [3, 5],
     [4, 5],
     [5, 6],
-    [8, 6],
-    [9, 7],
-  ])('AC-2564.2: 원장님 %i명이면 %i장', (n, sheets) => {
+    [6, 7],
+    [8, 7],
+    [9, 8],
+  ])('AC-2564.2 · AC-2575.4: 원장님 %i명이면 %i장', (n, sheets) => {
     const rooms = Array.from({ length: n }, () => ({}) as InjRoom)
     expect(injSheetCount({ rooms })).toBe(sheets)
   })
 
-  it.each([0, 1, 2, 3, 4, 5, 9])('AC-2564.2 · AC-2553.1: 원장님 %i명 — 한 달 모든 장의 쪽 번호는 1부터 차례대로 · 오른쪽 수는 장 수, 마지막 장은 원장님별 치료율 {N} / {N}', (n) => {
-    const view = viewOf(n)
-    const sheets = drawAll(n)
-    const total = injSheetCount(view)
-    expect(sheets).toHaveLength(total)
-    expect(sheets.map(footNo)).toEqual(Array.from({ length: total }, (_, k) => `${k + 1} / ${total}`))
-    for (const sheet of sheets) expect(sheet.hasAttribute('data-print-inj')).toBe(true)
-    expect(sheets[total - 1]!.getAttribute('data-sheet')).toBe('rates')
-    expect(footNo(sheets[total - 1]!)).toBe(`${total} / ${total}`)
-  })
+  it.each([0, 1, 2, 3, 4, 5, 6, 9])(
+    'AC-2564.2 · AC-2553.1 · AC-2575.4: 원장님 %i명 — 한 달 모든 장의 쪽 번호는 1부터 차례대로 · 오른쪽 수는 장 수, 마지막 장은 함께 담기면 원장님별 치료율 · 여섯 이상이면 신환 따라가기 {N} / {N}',
+    (n) => {
+      const view = viewOf(n)
+      const sheets = drawAll(n)
+      const total = injSheetCount(view)
+      expect(sheets).toHaveLength(total)
+      expect(sheets.map(footNo)).toEqual(Array.from({ length: total }, (_, k) => `${k + 1} / ${total}`))
+      for (const sheet of sheets) expect(sheet.hasAttribute('data-print-inj')).toBe(true)
+      const apart = n > COHORT_COMBINE_MAX
+      expect(sheets.map((sheet) => sheet.getAttribute('data-sheet')).slice(apart ? -2 : -1)).toEqual(apart ? ['rates', 'cohort'] : ['rates'])
+      expect(footNo(sheets[total - 1]!)).toBe(`${total} / ${total}`)
+    },
+  )
 })
 
 describe('AC-2551.1: 원장님 둘 이하 — 1장은 지금 그대로 한 장', () => {
@@ -213,10 +231,10 @@ describe('AC-2552.1: 원장님 둘 이하 — 2장은 지금 그대로 한 장',
 })
 
 describe('AC-2552.2: 원장님 셋 이상 — 2장은 compare-a · compare-b 두 장', () => {
-  it.each([3, 4, 5, 9])('AC-2552.2: 원장님 %i명이면 앞 장 = 나란히? · 신환 행방, 뒤 장 = 1회 신환 · 진료비, 쪽 번호는 1장 장 수 다음', (n) => {
+  it.each([3, 4, 5, 9])('AC-2552.2 · AC-2575.4: 원장님 %i명이면 앞 장 = 나란히? · 신환 행방, 뒤 장 = 1회 신환 · 진료비, 쪽 번호는 1장 장 수 다음(오른쪽 수 = 신환 따라가기 장까지 센 장 수)', (n) => {
     const view = viewOf(n)
     const total = injSheetCount(view)
-    const weekCount = total - 3
+    const weekCount = total - 3 - (n > COHORT_COMBINE_MAX ? 1 : 0)
     const sheets = drawCompare(view)
     expect(sheets).toHaveLength(2)
     const [a, b] = sheets as [HTMLElement, HTMLElement]
