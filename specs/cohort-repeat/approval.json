@@ -1,0 +1,27 @@
+{
+  "status": "approved",
+  "feature": "cohort-repeat",
+  "approved_at": "2026-12-04T07:22:54Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "b8925170da02148d1bcdf6b4d88e8d558f27dee6a325440be40bdb5ebc3d3396",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/cohortFill.test.ts",
+    "src/components/autoUpload/cohortFill.ts",
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/report/InjRatePaper.cohort.test.tsx",
+    "src/components/stats/report/InjRatePaper.test.tsx",
+    "src/components/stats/report/InjWeekPaper.split.test.tsx",
+    "src/components/stats/report/InjWeekPaper.tsx",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/injCohort.test.ts",
+    "src/components/stats/report/injCohort.ts",
+    "src/lib/analytics/injWeekMore.test.ts",
+    "src/lib/analytics/injWeekMore.ts",
+    "src/lib/payload/validate.injCohort.test.ts",
+    "src/lib/payload/validate.ts",
+    "src/types/injWeek.ts",
+    "src/workers/stats/jobs.test.ts"
+  ]
+}
