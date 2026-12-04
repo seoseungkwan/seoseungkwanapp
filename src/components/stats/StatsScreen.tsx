@@ -15,7 +15,7 @@ import { saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
-import type { InjWeekCardInput } from '@/types/injWeek'
+import type { InjWeekCardInput, InjWeekSavedView } from '@/types/injWeek'
 import type { PickSet } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
@@ -296,14 +296,20 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 저장본 카드의 처음 묶음(treat-week AC-1908.1·AC-1908.2): 저장본 길이면 관리자·그 병원 모두 고른 묶음을 읽는다(scope = 보는 의원 id, 아니면 빈 글).
   // 고르기 저장은 없다 — 카드 고르기는 보기만 바꾼다
   const injPick = useInjGroupPick(savedInj !== null, viewing?.hospitalId ?? '')
-  const groupsReading = groups.state === 'reading'
+  const groupsState = groups.state
+  const rereadGroups = groups.reread
   // [보고] 탭 카드 입력: 이 탭에서 불러왔으면 살아 있는 숫자(inj-week 그대로), 아니면 다 읽은 저장본, 둘 다 아니면 카드 없음.
-  // 저장본은 고른 묶음과 그 병원 처방 묶음을 다 읽을 때까지 카드 없음, 다 되면 chosen을 함께 넘긴다(관리자·그 병원 같음)
+  // 저장본은 고른 묶음과 그 병원 처방 묶음을 다 읽을 때까지 카드 없음, 다 되면 chosen을 함께 넘긴다(관리자·그 병원 같음).
+  // 처방 묶음 읽기가 실패했으면 묶음 없음 상자 대신 그 오류 + 처방 묶음 다시 읽기(treat-week AC-1908.4). 저장본 읽기 실패가 이긴다(다시 읽기 없음)
   const injCard = useMemo((): InjWeekCardInput | undefined => {
     if (loads > 0 && loadedOn !== null) return { ask: injWeek, loads, loadedOn }
-    if (savedInj === null || injPick === 'off' || injPick === 'reading' || groupsReading) return undefined
-    return { ask: injWeek, loads: 0, loadedOn: '', saved: { who: injWho, state: savedInj, chosen: injPick.chosen } }
-  }, [injWeek, loads, loadedOn, savedInj, injWho, injPick, groupsReading])
+    if (savedInj === null || injPick === 'off' || injPick === 'reading' || groupsState === 'reading') return undefined
+    const saved: InjWeekSavedView =
+      groupsState === 'read-failed' && savedInj.kind !== 'failed'
+        ? { who: injWho, state: { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' }, chosen: injPick.chosen, retry: rereadGroups }
+        : { who: injWho, state: savedInj, chosen: injPick.chosen }
+    return { ask: injWeek, loads: 0, loadedOn: '', saved }
+  }, [injWeek, loads, loadedOn, savedInj, injWho, injPick, groupsState, rereadGroups])
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous

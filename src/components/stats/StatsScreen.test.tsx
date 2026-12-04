@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { addDays, compareYmd, eachDay, weekdayOf } from '@/lib/analytics/dates'
 import { MIN_HELPER } from '@/lib/bridge/versions'
 import { listCalendarCounts, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -6075,6 +6076,78 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       await flush()
       expect(readInjWeeks).not.toHaveBeenCalled()
       expect(lastCard()).toBeUndefined()
+    })
+  })
+
+  // 저장본 길 처방 묶음 읽기 실패(treat-week AC-1908.4, design.md §12 검토 고침): 저장본·고른 묶음을 읽었는데 처방 묶음 읽기가 실패하면
+  // '처방 묶음이 없어요'가 아니라 E-STATS-GROUP-READ-FAILED 오류 카드 + [다시 읽기]이고, 다시 읽어 성공하면 그 저장본 카드가 된다.
+  // 저장본 읽기 자체가 실패했으면 그 오류가 이기고 다시 읽기가 없다. 관리자 보는 의원·그 병원 둘 다 본다(의원 이름·id는 지어낸 값)
+  describe('저장본 길 처방 묶음 읽기 실패 (treat-week AC-1908.4)', () => {
+    const VIEWING: Viewing = { hospitalId: '00000000-0000-4000-8000-0000000000d2', name: '가짜다라정형외과의원' }
+    const drawAs = (viewing: Viewing | null) =>
+      render(
+        <ViewingProvider viewing={viewing}>
+          <StatsScreen hospitalName={HOSPITAL} today={TODAY} />
+        </ViewingProvider>,
+      )
+    const injSection = () => within(card('stats-report')).queryByRole('heading', { level: 3, name: '주차별 치료 현황' })?.closest('section') ?? null
+    const GROUP_FAILED = { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' } as const
+    const WHO = [
+      ['관리자 보는 의원', VIEWING, 'admin'],
+      ['그 병원(viewing={null})', null, 'clinic'],
+    ] as const
+
+    it.each(WHO)(
+      'AC-1908.4: %s — 처방 묶음 읽기가 실패하면 saved = { who, E-STATS-GROUP-READ-FAILED 실패, chosen, retry }이고 카드는 오류 카드 + [다시 읽기]이며 처방 묶음이 없어요 상자가 없다. 누르면 다시 읽고 성공하면 저장본 표다',
+      async (_name, viewing, who) => {
+        clinicOverride.view = BIT_VIEW
+        vi.mocked(readInjWeeks).mockResolvedValue([SAVED_ROW])
+        vi.mocked(readInjGroupChoice).mockResolvedValue(INJ_GROUP.id)
+        vi.mocked(listStatsRxGroups).mockRejectedValueOnce(new Error('가짜 실패'))
+        drawAs(viewing)
+        await sectionsShown()
+        showTab('보고')
+        await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+        expect(lastCard()).toEqual({
+          ask: expect.any(Function),
+          loads: 0,
+          loadedOn: '',
+          saved: { who, state: GROUP_FAILED, chosen: INJ_GROUP.id, retry: expect.any(Function) },
+        })
+        const failedPart = injSection()!
+        expect(within(failedPart).getByRole('alert').textContent).toContain('오류 번호 E-STATS-GROUP-READ-FAILED')
+        expect(within(failedPart).queryByText('처방 묶음이 없어요')).toBeNull()
+        expect(within(failedPart).queryByRole('combobox')).toBeNull()
+        expect(listStatsRxGroups).toHaveBeenCalledTimes(1)
+        fireEvent.click(within(failedPart).getByRole('button', { name: '다시 읽기' }))
+        await waitFor(() => expect(lastCard()?.saved?.state).toEqual({ kind: 'ready', rows: [SAVED_ROW] }))
+        expect(listStatsRxGroups).toHaveBeenCalledTimes(2)
+        expect(lastCard()!.saved).toEqual({ who, state: { kind: 'ready', rows: [SAVED_ROW] }, chosen: INJ_GROUP.id })
+        expect('retry' in lastCard()!.saved!).toBe(false)
+        await waitFor(() => expect(injSection()!.querySelectorAll('[data-print-inj]').length).toBeGreaterThan(0))
+        const readyPart = injSection()!
+        expect(within(readyPart).queryByRole('alert')).toBeNull()
+        expect(within(readyPart).queryByText('처방 묶음이 없어요')).toBeNull()
+        expect((within(readyPart).getByRole('combobox', { name: '치료 묶음' }) as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(INJ_GROUP.name)
+        expect(saveInjWeeks).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(WHO)('AC-1908.4: %s — 저장본 읽기 자체가 실패했으면 처방 묶음 읽기도 실패해도 그 오류(E-STATS-READ-FAILED)가 이기고 [다시 읽기]가 없다', async (_name, viewing, who) => {
+      clinicOverride.view = BIT_VIEW
+      vi.mocked(readInjWeeks).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-READ-FAILED' }))
+      vi.mocked(listStatsRxGroups).mockRejectedValueOnce(new Error('가짜 실패'))
+      drawAs(viewing)
+      await sectionsShown()
+      showTab('보고')
+      await waitFor(() => expect(lastCard()?.saved).toBeDefined())
+      expect(listStatsRxGroups).toHaveBeenCalledTimes(1)
+      const saved = lastCard()!.saved!
+      expect(saved).toEqual({ who, state: { kind: 'failed', code: 'E-STATS-READ-FAILED' }, chosen: null })
+      expect('retry' in saved).toBe(false)
+      const part = injSection()!
+      expect(within(part).getByRole('alert').textContent).toContain('오류 번호 E-STATS-READ-FAILED')
+      expect(within(part).queryByRole('button', { name: '다시 읽기' })).toBeNull()
     })
   })
 })

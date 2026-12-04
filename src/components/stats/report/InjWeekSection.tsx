@@ -254,14 +254,22 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     </label>
   )
 
-  // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드
+  // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드. 다시 읽기(retry — 처방 묶음 읽기 실패)가 오면 그 아래 [다시 읽기] 하나(treat-week AC-1907.7)
   if (saved !== undefined && state?.kind === 'failed') {
+    const retry = saved.retry
     return (
       <Section title={TITLE}>
         <p className="mt-1 text-small text-st-muted">{desc}</p>
         <div className="mt-4">
           <ErrorCard code={state.code} />
         </div>
+        {retry !== undefined && (
+          <div className="mt-2">
+            <button type="button" onClick={() => retry()} className={ds.button.secondarySmall}>
+              다시 읽기
+            </button>
+          </div>
+        )}
       </Section>
     )
   }

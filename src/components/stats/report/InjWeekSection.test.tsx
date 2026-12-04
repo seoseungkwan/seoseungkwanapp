@@ -858,6 +858,40 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
         expect(groupSelect().compareDocumentPosition(box) & FOLLOWING).toBeTruthy()
       },
     )
+
+    // 처방 묶음 읽기 실패(검토 고침, design.md §12): 통계 화면이 실패 상태와 함께 다시 읽기(retry)를 넘기면 오류 카드 아래 [다시 읽기] 하나
+    const GROUP_FAILED = { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' } as const
+
+    it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
+      'AC-1907.7: (%s) 실패 상태에 retry가 있으면 고르기 줄 없이 오류 카드 아래 [다시 읽기] 단추 하나이고, 누르면 retry를 한 번 부른다',
+      async (who) => {
+        const retry = vi.fn()
+        const { props } = drawSaved({ who, state: GROUP_FAILED, chosen: null, retry }, { groups: [] })
+        await shown()
+        const alert = within(part()).getByRole('alert')
+        expect(alert.textContent).toContain('오류 번호 E-STATS-GROUP-READ-FAILED')
+        const buttons = within(part()).getAllByRole('button')
+        expect(buttons.map((button) => button.textContent)).toEqual(['다시 읽기'])
+        expect(alert.compareDocumentPosition(buttons[0]!) & FOLLOWING).toBeTruthy()
+        expect(within(part()).queryByRole('heading', { name: NO_GROUP_TITLE })).toBeNull()
+        expect(within(part()).queryByRole('combobox')).toBeNull()
+        expect(within(part()).queryByRole('group', { name: '달' })).toBeNull()
+        expect(within(part()).queryByRole('group', { name: '인쇄할 달' })).toBeNull()
+        expect(papers()).toHaveLength(0)
+        expect(retry).not.toHaveBeenCalled()
+        fireEvent.click(buttons[0]!)
+        expect(retry).toHaveBeenCalledTimes(1)
+        expect(props.ask).not.toHaveBeenCalled()
+      },
+    )
+
+    it('AC-1907.7: retry가 없으면 지금처럼 오류 카드만이고 단추가 없다(inj-save AC-8205.7)', async () => {
+      drawSaved({ who: 'admin', state: GROUP_FAILED, chosen: null }, { groups: [] })
+      await shown()
+      expect(within(part()).getByRole('alert').textContent).toContain('오류 번호 E-STATS-GROUP-READ-FAILED')
+      expect(within(part()).queryAllByRole('button')).toEqual([])
+      expect(within(part()).queryByRole('heading', { name: NO_GROUP_TITLE })).toBeNull()
+    })
   })
 })
 

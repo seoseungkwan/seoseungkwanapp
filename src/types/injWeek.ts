@@ -50,11 +50,15 @@ export type InjWeekSaved = { month: string; grp: string; group: string; savedAt:
 /** 저장 표시(값 없음): 달 · 묶음 열쇠 · 그 달 안 불러온 끝 날(YYYY-MM-DD) */
 export type InjWeekMark = { month: string; grp: string; loadedTo: string }
 // InjWeekPick 형은 지운다(카드 고르기는 보기만 바꾸고 서버에 쓰지 않는다 — treat-week REQ-1907)
-/** 저장본 카드 입력. chosen = 처음 보일 묶음 id(관리자가 전에 고른 묶음, auto_upload_plans.inj_group). 없으면 null과 같다 */
+/**
+ * 저장본 카드 입력. chosen = 처음 보일 묶음 id(관리자가 전에 고른 묶음, auto_upload_plans.inj_group). 없으면 null과 같다.
+ * retry = 실패 카드의 [다시 읽기](처방 묶음 읽기 실패일 때만, treat-week AC-1907.7·AC-1908.4). 카드 입력 전용이라 저장하지 않는다
+ */
 export type InjWeekSavedView = {
   who: 'admin' | 'clinic'
   state: { kind: 'ready'; rows: InjWeekSaved[] } | { kind: 'failed'; code: ErrorCode }
   chosen?: string | null
+  retry?: () => void
 }
 /** [보고] 탭 카드 입력(StatsScreen → StatsSections → InjWeekSection). saved가 있으면 저장본 카드이고 ask·loads·loadedOn은 쓰지 않는다 */
 export type InjWeekCardInput = { ask: InjWeekAskFn; loads: number; loadedOn: string; saved?: InjWeekSavedView }
