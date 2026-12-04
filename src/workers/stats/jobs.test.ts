@@ -6,7 +6,7 @@ import type { Aggregates, Totals } from '@/types/analysis'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { injWeekMonth } from '@/lib/analytics/injWeek'
 import { injWeekMore } from '@/lib/analytics/injWeekMore'
-import type { InjWeekMonth, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
+import type { InjCohortCell, InjWeekMonth, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type {
   BitSectionsView,
   DoctorLines,
@@ -3036,6 +3036,104 @@ describe('AC-8401.9·AC-8401.10 injWeekJob: 장마다 2장 숫자(신환 행방�
   })
 })
 
+// ── 신환 따라가기(treat-cohort REQ-2571): 장마다 그 달 cohort(원장님 이름·칸 일곱 수·그 달 날짜 둘)를 싣는다 ──
+// v6 답 신환 표시 = 1번 9/1(김가상, MM042) · 3번 9/2(김가상, B4001) · 4번 9/2(이가상, MM042) · 6번 11/1(이가상, MM042).
+// 위 onceJson은 1번 9/15(이가상, MM042)·4번 9/20(이가상, B4001) 재진을 더한다. 숫자는 모두 지어낸 값이다
+const cohortCell = (over: Partial<InjCohortCell> = {}): InjCohortCell => ({
+  fresh: 0,
+  back: 0,
+  visits: 0,
+  grpVisits: 0,
+  grpFresh: 0,
+  grpFirst: 0,
+  span: 0,
+  ...over,
+})
+const COHORT_KEYS = ['to', 'last', 'doctors', 'total', 'name', 'cell', 'fresh', 'back', 'visits', 'grpVisits', 'grpFresh', 'grpFirst', 'span']
+
+describe('AC-2571.6 injWeekJob: 장마다 그 달 신환 따라가기(cohort)', () => {
+  it('AC-2571.6: 장마다 같은 메모리·고른 묶음·장의 원장님 차례로 센 cohort를 싣는다(손으로 센 v6 답: 9월 신환 셋은 그 달에 다시 안 옴, 11월은 11/1까지 집계 중)', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const months = ['2026-09', '2026-10', '2026-11']
+    const { pages } = injReady(injWeekJob(bit, { months, group: RX_HEAT.id }))
+    expect(pages.map((page) => page.cohort)).toEqual(months.map((month) => directMore(bit, month).cohort))
+    const lee = cohortCell({ fresh: 1, visits: 1, grpVisits: 1, grpFresh: 1, grpFirst: 1 })
+    expect(pages.map((page) => page.cohort)).toEqual([
+      {
+        to: '2026-09-30',
+        last: '2026-09-30',
+        doctors: [
+          { name: '김가상', cell: cohortCell({ fresh: 2, visits: 2, grpVisits: 1, grpFresh: 1, grpFirst: 1 }) },
+          { name: '이가상', cell: lee },
+        ],
+        total: cohortCell({ fresh: 3, visits: 3, grpVisits: 2, grpFresh: 2, grpFirst: 2 }),
+      },
+      { to: '2026-10-31', last: '2026-10-31', doctors: [], total: cohortCell() },
+      { to: '2026-11-01', last: '2026-11-30', doctors: [{ name: '이가상', cell: lee }], total: lee },
+    ])
+  })
+
+  it('AC-2571.6: 앞 달(previous)에는 cohort가 없다', () => {
+    const { bit } = loadJob(v6Json(), RX_OPTS)
+    const { pages } = injReady(injWeekJob(bit, { months: ['2026-09', '2026-10', '2026-11'], group: RX_HEAT.id }))
+    expect(pages.filter((page) => page.previous !== null)).toHaveLength(2)
+    for (const page of pages) {
+      expect(page.cohort).toBeDefined()
+      if (page.previous !== null) expect(page.previous).not.toHaveProperty('cohort')
+    }
+  })
+
+  it('AC-2571.6: 다시 온 신환 — 뒤 내원 날 원장님(이가상)은 안 보고 첫날 원장님 줄에 센다, 고른 묶음으로 첫날·나중 전환을 가른다(onceJson 9월)', () => {
+    const { bit } = loadJob(onceJson(), RX_OPTS)
+    const [heat] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_HEAT.id })).pages
+    // 김가상 = 1번(9/1·9/15 둘 다 MM042, 14일) + 3번(9/2), 이가상 = 4번(9/2 MM042 · 9/20 B4001, 18일)
+    expect(heat!.cohort).toEqual({
+      to: '2026-09-30',
+      last: '2026-09-30',
+      doctors: [
+        { name: '이가상', cell: cohortCell({ fresh: 1, back: 1, visits: 2, grpVisits: 1, grpFresh: 1, grpFirst: 1, span: 18 }) },
+        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 3, grpVisits: 2, grpFresh: 1, grpFirst: 1, span: 14 }) },
+      ],
+      total: cohortCell({ fresh: 3, back: 2, visits: 5, grpVisits: 3, grpFresh: 2, grpFirst: 2, span: 32 }),
+    })
+    // 혈액 묶음: 김가상 3번 9/2 첫날 받음, 이가상 4번은 9/20 나중에 받음
+    const [blood] = injReady(injWeekJob(bit, { months: ['2026-09'], group: RX_BLOOD.id })).pages
+    expect(blood!.cohort).toEqual({
+      to: '2026-09-30',
+      last: '2026-09-30',
+      doctors: [
+        { name: '이가상', cell: cohortCell({ fresh: 1, back: 1, visits: 2, grpVisits: 1, grpFresh: 1, span: 18 }) },
+        { name: '김가상', cell: cohortCell({ fresh: 2, back: 1, visits: 3, grpVisits: 1, grpFresh: 1, grpFirst: 1, span: 14 }) },
+      ],
+      total: cohortCell({ fresh: 3, back: 2, visits: 5, grpVisits: 2, grpFresh: 2, grpFirst: 1, span: 32 }),
+    })
+  })
+
+  it('AC-2571.6: cohort에는 원장님 이름·수와 그 달 날짜 둘(to = month.to, last = month.last)만 있다(환자 번호·환자별 날짜 없음)', () => {
+    for (const text of [v3Json(), v5Json(), v6Json(), onceJson()]) {
+      const { bit } = loadJob(text, RX_OPTS)
+      for (const group of [RX_HEAT, RX_BLOOD]) {
+        for (const range of [bit.range, { from: FROM, to: '2026-09-10' }]) {
+          const { pages } = injReady(injWeekJob({ ...bit, range }, { months: ['2026-09', '2026-10', '2026-11'], group: group.id }))
+          expect(pages.length).toBeGreaterThan(0)
+          for (const page of pages) {
+            const cohort = page.cohort!
+            expect([cohort.to, cohort.last]).toEqual([page.month.to, page.month.last])
+            expect(keysIn(cohort).filter((key) => !COHORT_KEYS.includes(key))).toEqual([])
+            const names = new Set(page.month.doctors.map((doctor) => doctor.name))
+            expect(valuesIn(cohort).filter((value) => !names.has(value))).toEqual([cohort.to, cohort.last])
+            const json = JSON.stringify(cohort)
+            for (const id of CHARTS) expect(json).not.toContain(id)
+            for (const row of [...cohort.doctors.map((doctor) => doctor.cell), cohort.total]) {
+              expect(Object.values(row).every((n) => Number.isSafeInteger(n) && n >= 0)).toBe(true)
+            }
+          }
+        }
+      }
+    }
+  })
+})
+
 describe('AC-8401.8 injWeekJob: 메모리 없음·옛 판·묶음 없음', () => {
   it('AC-8401.8: 불러온 적이 없으면 none', () => {
     expect(injWeekJob(null, { months: ['2026-10'], group: RX_HEAT.id })).toEqual({ kind: 'none' })
@@ -3114,7 +3212,7 @@ describe('AC-8401.1·AC-8401.8 Worker 일: inj-week', () => {
     expect(sent).toEqual([{ type: 'failed', streamId: 'i1', code: 'E-ANALYZE-FAILED' }])
   })
 
-  it('AC-8401.1: inj-week-result를 JSON으로 펴도 차트번호·생년월일·주소·접수 시각·진료의 코드·환자 칸이 없다(원장님 이름·달·날짜 칸·숫자만)', async () => {
+  it('AC-8401.1·AC-2571.6: inj-week-result를 JSON으로 펴도 차트번호·생년월일·주소·접수 시각·진료의 코드·환자 칸이 없다(원장님 이름·달·날짜 칸·숫자만)', async () => {
     const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
     host.injWeek(injRequest('i1', ['2026-09', '2026-10', '2026-11']))
     host.injWeek(injRequest('i2'))
@@ -3130,8 +3228,16 @@ describe('AC-8401.1·AC-8401.8 Worker 일: inj-week', () => {
     }
     for (const code of [...DOCTOR_CODES, 'MM042', 'B4001']) expect(json).not.toContain(code)
     for (const time of RECEIPT_TIMES) expect(json).not.toContain(`"${time}"`)
+    // 'visits'는 신환 따라가기 칸(cohort)의 수 칸(내원 날 합)으로만 있다 — 그 밖에는 접수 줄 같은 칸 이름이 없다
+    const outside: unknown = JSON.parse(JSON.stringify(sent, (key, value: unknown) => (key === 'cohort' && typeof value === 'object' ? undefined : value)))
     for (const key of [...SECTIONS_FORBIDDEN_KEYS, 'patient', 'patientId', 'chartNo', 'rows', 'consumption', 'visits', 'pays', 'doses', 'memory']) {
-      expect(keysIn(sent)).not.toContain(key)
+      expect(keysIn(outside)).not.toContain(key)
+    }
+    const cohorts = sent.flatMap((m) => (m.type === 'inj-week-result' && m.view.kind === 'ready' ? m.view.pages.map((page) => page.cohort!) : []))
+    expect(cohorts).toHaveLength(4)
+    for (const cohort of cohorts) {
+      expect(keysIn(cohort).filter((key) => !COHORT_KEYS.includes(key))).toEqual([])
+      for (const c of [...cohort.doctors.map((row) => row.cell), cohort.total]) expect(Number.isSafeInteger(c.visits)).toBe(true)
     }
     const allowed = new Set(['inj-week-result', 'i1', 'i2', 'ready', '김가상', '이가상'])
     expect(valuesIn(sent).filter((text) => !allowed.has(text) && !/^\d{4}-\d{2}(-\d{2})?$/.test(text))).toEqual([])
