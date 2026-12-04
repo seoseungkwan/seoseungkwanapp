@@ -1358,19 +1358,30 @@ describe('AC-2565.2: 함께 볼 묶음 더 묻기 · 원장님별 치료율 장'
 })
 
 // ── treat-cohort: 카드 — 원장님별 치료율 장에 신환 따라가기 · 종이 아래 글(spec treat-cohort REQ-2576, design.md §8) ──
-// 장의 cohort는 Worker 숫자에 기대지 않고 시험 안에서 손으로 짓는다(칸 글은 AC-2574.4 예와 같은 숫자)
+// 장의 cohort는 Worker 숫자에 기대지 않고 시험 안에서 손으로 짓는다(칸 글은 cohort-revisit AC-2584.2 예와 같은 숫자)
 describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아래 글', () => {
-  const OCT_CELL: InjCohortCell = { fresh: 84, back: 61, visits: 402, grpVisits: 133, grpFresh: 63, grpFirst: 57, span: 2957 }
-  const OCT_TEXTS = ['84명', '61명 (72.6%)', '402번', '4.8번', '133번', '1.6번', '63명 (75.0%)첫날 57 · 나중 6', '9.3일']
+  const OCT_CELL: InjCohortCell = { fresh: 84, back: 61, visits: 402, grpVisits: 190, grpFresh: 63, grpFirst: 57, span: 2958, grpSpan: 1537 }
+  const OCT_TEXTS = ['84명', '57명 (67.9%)', '61명 (72.6%)', '318번', '133번 (41.8%)', '9.3일', '12.1일', '63명 (75.0%)첫날 57 · 나중 6']
+  // 다른 묶음(도수)의 장 칸 — 묶음 고르기(AC-2584.5)
+  const DOSU_CELL: InjCohortCell = { fresh: 20, back: 10, visits: 60, grpVisits: 30, grpFresh: 12, grpFirst: 8, span: 400, grpSpan: 100 }
+  const DOSU_TEXTS = ['20명', '8명 (40.0%)', '10명 (50.0%)', '40번', '22번 (55.0%)', '10.0일', '5.6일', '12명 (60.0%)첫날 8 · 나중 4']
+  const columnsOf = (g: string) => ['원장님', '신환', `첫날 '${g}'`, '다시 온 신환', '재진 횟수', `재진 중 '${g}'`, '평균 재진 간격', `평균 재 '${g}' 간격`, `'${g}' 전환율`]
   // 10월 신환을 11월 말일까지 다 센 것 · 11월 14일까지만 센 것(집계 중)
   const DONE: InjCohort = { to: '2026-11-30', last: '2026-11-30', doctors: [{ name: '김하늘 원장', cell: OCT_CELL }], total: OCT_CELL }
   const PARTIAL: InjCohort = { ...DONE, to: '2026-11-14' }
+  const DOSU_DONE: InjCohort = { ...DONE, doctors: [{ name: '김하늘 원장', cell: DOSU_CELL }], total: DOSU_CELL }
   const withCohort = (month: string, cohort: InjCohort | undefined): InjWeekPage => ({ ...fakePage(month), ...(cohort === undefined ? {} : { cohort }) })
   // 장마다 같은 cohort를 싣는 가짜 Worker 묻기
   const cohortWorker = (cohort: InjCohort) =>
     vi.fn<Ask>(async ({ months }) => {
       const asked = months.length === 0 ? [FALLBACK] : months
       return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => withCohort(m, cohort)) }
+    })
+  // 묶음 열쇠마다 다른 cohort를 싣는 가짜 Worker 묻기
+  const groupWorker = (cohorts: Record<string, InjCohort>) =>
+    vi.fn<Ask>(async ({ months, group }) => {
+      const asked = months.length === 0 ? [FALLBACK] : months
+      return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map((m) => withCohort(m, cohorts[group])) }
     })
   const savedCohortRow = (cohort: InjCohort | undefined): InjWeekSaved => ({
     month: '2026-10',
@@ -1399,7 +1410,7 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(rates.getAttribute('aria-label')).toBe('2026년 10월 원장님별 치료율 · 신환 따라가기')
     const section = cohortOf(rates)!
     expect(section.getAttribute('aria-label')).toBe('신환 따라가기')
-    expect(cohortColumns(section)).toEqual(['원장님', '신환', '다시 온 신환', '총 내원', '1명 평균', "'관절 주사' 받은 내원", '1명 평균', "'관절 주사' 전환율", '평균 F/U 주기'])
+    expect(cohortColumns(section)).toEqual(columnsOf('관절 주사'))
     expect(cohortRows(section)).toEqual([
       ['김하늘 원장', ...OCT_TEXTS],
       ['병원 전체', ...OCT_TEXTS],
@@ -1451,6 +1462,49 @@ describe('REQ-2576: 카드 — 장 차례 · 신환 따라가기 · 종이 아�
     expect(section.querySelector('[data-part="cohort-partial"]')).toBeNull()
     expect(section.querySelector('[data-part="cohort-note"]')).toBeNull()
   })
+
+  it("AC-2584.5: (비트 불러옴) '치료 묶음'을 다른 묶음으로 고르면 신환 따라가기 표의 묶음 이름 글과 숫자가 그 묶음 장의 것이다", async () => {
+    draw({ ask: groupWorker({ [keyOf(JUSA)]: DONE, [keyOf(DOSU)]: DOSU_DONE }), groups: [DOSU, JUSA] })
+    await shown()
+    await waitFor(() => expect(papers()).toHaveLength(3))
+    expect(cohortColumns(cohortOf(papers()[2]!)!)).toEqual(columnsOf('관절 주사'))
+    expect(cohortRows(cohortOf(papers()[2]!)!)[0]).toEqual(['김하늘 원장', ...OCT_TEXTS])
+    chooseGroup('도수')
+    await waitFor(() => expect(cohortColumns(cohortOf(papers()[2]!)!)).toEqual(columnsOf('도수')))
+    expect(cohortRows(cohortOf(papers()[2]!)!)).toEqual([
+      ['김하늘 원장', ...DOSU_TEXTS],
+      ['병원 전체', ...DOSU_TEXTS],
+    ])
+    expect(cohortOf(papers()[2]!)!.querySelector('[data-part="cohort-note"]')?.textContent).toContain("평균 재 '도수' 간격 = '도수' 받은 날 사이 날수의 평균")
+  })
+
+  it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
+    "AC-2584.5: (저장본 %s) '치료 묶음'을 다른 묶음으로 고르면 그 묶음 저장본의 신환 따라가기 표이고 서버·저장소에 아무것도 쓰지 않는다",
+    async (who) => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      const dosuRow: InjWeekSaved = { ...savedCohortRow(DOSU_DONE), grp: keyOf(DOSU), group: '도수' }
+      const { props } = draw({
+        ask: worker(),
+        loads: 0,
+        loadedOn: '',
+        groups: [DOSU, JUSA],
+        saved: { who, state: { kind: 'ready', rows: [savedCohortRow(DONE), dosuRow] } },
+      })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      expect(cohortRows(cohortOf(papers()[2]!)!)[0]).toEqual(['김하늘 원장', ...OCT_TEXTS])
+      chooseGroup('도수')
+      await waitFor(() => expect(cohortColumns(cohortOf(papers()[2]!)!)).toEqual(columnsOf('도수')))
+      expect(cohortRows(cohortOf(papers()[2]!)!)).toEqual([
+        ['김하늘 원장', ...DOSU_TEXTS],
+        ['병원 전체', ...DOSU_TEXTS],
+      ])
+      expect(props.ask).not.toHaveBeenCalled()
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(setItem).not.toHaveBeenCalled()
+    },
+  )
 
   it('AC-2576.1: 원장님 여섯이면 원장님별 치료율 장 다음에 신환 따라가기 장(data-sheet="cohort") 하나가 더 있다', async () => {
     draw({ ask: crowdWorker({ '2026-10': 6 }) })
