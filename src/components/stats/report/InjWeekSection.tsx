@@ -11,6 +11,7 @@ import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
+import { injCohort } from './injCohort'
 import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { injRates } from './injRate'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
@@ -34,6 +35,8 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext } f
 // 함께 볼 묶음 · 원장님별 치료율 장(spec treat-rate REQ-2565, design.md 'InjWeekSection.tsx', 시안 docs/mockups/treat-rate): 고르기 줄 '인쇄할 달' 뒤 누름 단추 무리
 // (고른 묶음을 뺀 처방 든 묶음, 처음 = 앞 셋, 셋까지). 종이가 있으면 눌린 묶음마다 같은 달 목록으로 더 묻고(비트 = ask, 저장본 = 그 묶음 열쇠 줄의 savedAsk),
 // 달마다 원장님 비교 다음에 원장님별 치료율 장. 그 묶음 답이 실패·준비 안 됨·그 달 없음이면 그 칸은 '–'. 고른 것은 이 칸의 React 상태뿐, 서버에 쓰지 않는다
+// 신환 따라가기(spec treat-cohort REQ-2576, design.md §8): 원장님별 치료율 장에 그 장의 cohort 보기(injCohort(장, 그 장 ctx, who))를 넘긴다 —
+// 원장님 다섯 이하면 같은 장 아래, 여섯 이상이면 따로 한 장(InjRatePaper). 장에 cohort가 없으면(이 기능 전 저장본) '아직 없어요' 상자. 서버에 쓰지 않는다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -80,9 +83,12 @@ const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처�
 // 저장본은 있는데 처방이 든 묶음이 없을 때(treat-week AC-1907.5): [묶음 고치기] 없음
 const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
 const EDIT_GROUPS = '묶음 고치기'
-// 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3, treat-rate AC-2565.3): 달 수와 장 수(달마다 injSheetCount의 합 — 원장님 셋 이상인 달은 장이 늘어남)
+// 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3, treat-rate AC-2565.3, treat-cohort AC-2576.2): 달 수와 장 수(달마다 injSheetCount의 합 —
+// 원장님 셋 이상인 달은 장이 늘고, 여섯 이상이면 신환 따라가기가 따로 한 장). 한 달 글은 함께 담기와 상관없이 같다
 const printCaption = (months: number, sheets: number) =>
-  months <= 1 ? `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교 · 원장님별 치료율)이 A4 가로로 나와요.` : `최근 3달을 고르면 모두 ${sheets}장이 인쇄돼요.`
+  months <= 1
+    ? `[인쇄]를 누르면 이 종이 ${sheets}장(주차별 현황 · 원장님 비교 · 원장님별 치료율 · 신환 따라가기)이 A4 가로로 나와요.`
+    : `최근 3달을 고르면 모두 ${sheets}장이 인쇄돼요.`
 // 함께 볼 묶음(treat-rate AC-2565.1): 셋까지. 셋이 눌렸으면 안 눌린 단추는 누를 수 없다
 const EXTRA_LABEL = '함께 볼 묶음'
 const EXTRA_MAX = 3
@@ -390,6 +396,8 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
       ],
       pageCtx,
     )
+  // 신환 따라가기 '아직 없어요' 상자 글의 주인(treat-cohort AC-2576.1): 저장본 카드 = saved.who, 비트 불러옴 = 그 병원
+  const who: Who = saved?.who ?? 'clinic'
   // 고른 달 저장본(안내 한 줄): 고른 묶음 줄에서만 찾는다
   const pickedRow = groupRows?.find((row) => row.month === month) ?? null
 
@@ -526,7 +534,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
                   <Fragment key={month}>
                     <InjWeekPaper view={view} />
                     <InjComparePaper view={view} />
-                    <InjRatePaper view={view} rate={rateOf(page, pageCtx)} />
+                    <InjRatePaper view={view} rate={rateOf(page, pageCtx)} cohort={injCohort(page, pageCtx, who)} />
                   </Fragment>
                 ))}
                 <p className={CAPTION}>{printCaption(views.length, views.reduce((sum, { view }) => sum + injSheetCount(view), 0))}</p>
