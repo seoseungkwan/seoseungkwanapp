@@ -8,6 +8,7 @@ import { injBandRight, injColorOf, injMonthRange, injPct, injViewChip, type InjB
 // 머리 띠 셋째 꼬리표 '{X}만 보기'. 부르는 쪽은 그 달에 X가 있는 장에만 준다
 // 원장님 한 분 빼고 보기(spec doctor-skip AC-2732.2): ctx.skip = X면 원장님 줄은 이름이 X가 아닌 줄(차례 그대로 — 다른 묶음에만 있는 X도 뺀다),
 // 색은 X를 뺀 그 달 원장님 차례(1장과 같은 색, 첫째 색부터) · 더한 이름은 그다음 차례, '병원 전체' 줄은 숫자 그대로 · 색 = 나머지 줄 수, 셋째 꼬리표 '{X} 빼고 보기'
+// 원장님 체크 칸(spec doctor-check AC-2742.4): ctx.skip은 뺀 이름 목록 — 그 이름 줄을 모두 뺀다(규칙은 위와 같음), 꼬리표 '{뺀 이름들} 빼고 보기'
 
 /** 묶음 하나: 이름 + 그 묶음의 그 달(없으면 null) */
 export type InjRateGroup = { name: string; month: InjWeekMonth | null }
@@ -63,14 +64,14 @@ export function injRates(base: InjWeekPage, groups: readonly InjRateGroup[], ctx
     seen.add(d.name)
     names.push(d.name)
   }
-  // 빼고 보기면 X 줄을 뺀 그 달(색 차례 · 줄 이름 모두 X 없이)
-  const skip = ctx.only === undefined ? ctx.skip : undefined
-  const kept = skip === undefined ? m : { ...m, doctors: m.doctors.filter((d) => d.name !== skip) }
+  // 빼고 보기면 뺀 이름 줄을 모두 뺀 그 달(색 차례 · 줄 이름 모두 뺀 이름 없이)
+  const skip = new Set(ctx.only === undefined ? ctx.skip : undefined)
+  const kept = skip.size === 0 ? m : { ...m, doctors: m.doctors.filter((d) => !skip.has(d.name)) }
   const inBase = new Set(kept.doctors.map((d) => d.name))
   let added = 0
   // 한 분 보기면 X 한 줄(첫째 색)
   const only = ctx.only
-  const doctorRows = (only === undefined ? names.filter((name) => name !== skip) : [only]).map(
+  const doctorRows = (only === undefined ? names.filter((name) => !skip.has(name)) : [only]).map(
     (name): InjRateRow => ({
       name,
       // 고른 묶음 달 원장님은 1장과 같은 색, 더한 이름은 그다음 색 차례(그 달 원장님 줄 수부터 하나씩). 한 분 보기면 0

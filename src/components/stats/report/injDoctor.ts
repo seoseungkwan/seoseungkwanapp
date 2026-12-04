@@ -6,6 +6,8 @@ import type { InjCell, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
 // 신환 따라가기(cohort)는 그 이름 칸만 남기고 병원 전체(total)는 그대로 둔다(병원과 견주어 보게). 받은 장은 바꾸지 않는다
 // 원장님 한 분 빼고 보기(spec doctor-skip REQ-2732, design.md §1): injSkipDoctor = 그 이름이 아닌 줄만 남긴 장(같은 거르기 · 같은 합 규칙).
 // 그 달에 그 이름이 없으면 받은 장 그대로(숫자가 '전체'와 같다, AC-2732.3), 그 달 원장님이 그 이름뿐이면 null(부르는 쪽이 상자를 그린다, AC-2732.4)
+// 원장님 체크 칸(spec doctor-check AC-2742.4, design.md §1): injSkipDoctor는 뺀 이름 여럿을 받아 그 이름 줄을 모두 뺀다(같은 합 규칙 · 진료일수 min 규칙).
+// 그 달에 뺀 이름이 하나도 없으면 받은 장 그대로, 남은 줄이 없으면 null
 
 /** '원장님' 칸 고를 것: 장 차례 · 그 장 원장님 줄 차례로 이름 한 번씩(AC-2721.1) */
 export function injDoctorNames(pages: readonly InjWeekPage[]): string[] {
@@ -58,10 +60,11 @@ export function injOneDoctor(page: InjWeekPage, name: string): InjWeekPage | nul
 }
 
 /**
- * 그 원장님만 뺀 장(doctor-skip AC-2732.1 · AC-2732.2) — 그 달 · 앞 달은 나머지 줄 합(앞 달에 나머지가 없으면 previous = null).
- * 그 달에 그 이름이 없으면 받은 장 그대로(AC-2732.3), 그 달 원장님이 그 이름뿐이면 null(부르는 쪽이 종이 대신 상자를 그린다, AC-2732.4)
+ * 뺀 이름들 줄을 모두 뺀 장(doctor-skip AC-2732.1 · AC-2732.2, doctor-check AC-2742.4) — 그 달 · 앞 달은 남은 줄 합(앞 달에 남은 줄이 없으면 previous = null).
+ * 그 달에 없는 이름은 상관없다(앞 달에서도 빼지 않음): 하나도 없으면 받은 장 그대로(AC-2732.3), 그 달 원장님이 모두 뺀 이름이면 null(부르는 쪽이 종이 대신 상자를 그린다)
  */
-export function injSkipDoctor(page: InjWeekPage, name: string): InjWeekPage | null {
-  if (!page.month.doctors.some((doctor) => doctor.name === name)) return page
-  return keptPage(page, (doctor) => doctor !== name)
+export function injSkipDoctor(page: InjWeekPage, names: readonly string[]): InjWeekPage | null {
+  const dropped = new Set(page.month.doctors.map((doctor) => doctor.name).filter((name) => names.includes(name)))
+  if (dropped.size === 0) return page
+  return keptPage(page, (doctor) => !dropped.has(doctor))
 }

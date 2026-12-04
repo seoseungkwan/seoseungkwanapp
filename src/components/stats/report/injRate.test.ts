@@ -264,7 +264,7 @@ describe('injRates — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   const byName = (name: string) => full().rows.find((row) => row.name === name)!
 
   it("AC-2732.2: 머리 띠 셋째 꼬리표는 {X} 빼고 보기, 줄은 X 아닌 원장님 줄(차례 그대로, 색 = 나머지 차례 0부터)과 '병원 전체'(숫자 그대로, 색 = 나머지 줄 수)", () => {
-    const view = injRates(BASE, ALL, { ...CTX, skip: KIM })
+    const view = injRates(BASE, ALL, { ...CTX, skip: [KIM] })
     expect(view.band).toEqual({ ...full().band, chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '김하늘 원장 빼고 보기', '묶음: block · 도수 · 충격파'] })
     expect(view.rows).toEqual([
       { ...byName(PARK), color: 0 },
@@ -276,7 +276,7 @@ describe('injRates — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   })
 
   it('AC-2732.2: 고른 묶음 달 둘째 원장님을 빼면 첫째 색 0, 다른 묶음에만 있는 이름은 나머지 달 원장님 수부터 색', () => {
-    const view = injRates(BASE, ALL, { ...CTX, skip: PARK })
+    const view = injRates(BASE, ALL, { ...CTX, skip: [PARK] })
     expect(view.rows.map((row) => [row.name, row.color, row.total])).toEqual([
       [KIM, 0, false],
       [LEE, 1, false],
@@ -287,7 +287,7 @@ describe('injRates — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   })
 
   it('AC-2732.2: 고른 묶음 달에는 없고 다른 묶음에만 있는 원장님을 빼도 그 줄은 없다(앞 줄 색은 그대로)', () => {
-    const view = injRates(BASE, ALL, { ...CTX, skip: LEE })
+    const view = injRates(BASE, ALL, { ...CTX, skip: [LEE] })
     expect(view.rows.map((row) => [row.name, row.color])).toEqual([
       [KIM, 0],
       [PARK, 1],
@@ -298,16 +298,48 @@ describe('injRates — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   })
 
   it('AC-2732.3: 어느 묶음에도 X가 없으면 줄 · 숫자 · 색은 전체 보기 그대로이고 셋째 꼬리표만 {X} 빼고 보기', () => {
-    const view = injRates(BASE, ALL, { ...CTX, skip: '정없음 원장' })
+    const view = injRates(BASE, ALL, { ...CTX, skip: ['정없음 원장'] })
     expect(view).toEqual({ ...full(), band: { ...full().band, chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '정없음 원장 빼고 보기', '묶음: block · 도수 · 충격파'] } })
   })
 
   it("AC-2732.2: 진료의 코드 둘이 이름 하나를 쓰면(같은 이름 줄 둘) X 두 줄 모두 빠지고 '병원 전체'는 병원 칸 그대로", () => {
     const twice = page(month([doc(KIM, c(10, 40, 30, 600, 500, 1)), doc(PARK, c(20, 10, 5, 100, 50, 1)), doc(KIM, c(10, 44, 27, 634, 499, 1))], c(22, 94, 62, 1334, 1049, 3)))
-    const view = injRates(twice, [{ name: 'block', month: twice.month }], { ...CTX, skip: KIM })
+    const view = injRates(twice, [{ name: 'block', month: twice.month }], { ...CTX, skip: [KIM] })
     expect(view.rows).toEqual([
       { name: PARK, color: 0, total: false, cells: [cell('50.0%', '5/10'), cell('50.0%', '50/100')] },
       { name: '병원 전체', color: 1, total: true, cells: [cell('66.0%', '62/94'), cell('78.6%', '1,049/1,334')] },
     ])
+  })
+})
+
+// ── doctor-check: 뺀 이름 여럿(spec doctor-check AC-2742.4, design.md §1 'injRate.ts · injCohort.ts') ──
+describe('injRates — 뺀 이름 여럿(ctx.skip)', () => {
+  const full = () => injRates(BASE, ALL, CTX)
+  const byName = (name: string) => full().rows.find((row) => row.name === name)!
+
+  it("AC-2742.4: 뺀 이름 둘이면 셋째 꼬리표 '{뺀 이름들} 빼고 보기', 줄은 둘 다 뺀 원장님 줄(색 = 남은 차례 — 다른 묶음에만 있는 이름도 뺀다)과 '병원 전체'(숫자 그대로, 색 = 남은 줄 수)", () => {
+    const view = injRates(BASE, ALL, { ...CTX, skip: [KIM, LEE] })
+    expect(view.band).toEqual({ ...full().band, chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '김하늘 원장 · 이구름 원장 빼고 보기', '묶음: block · 도수 · 충격파'] })
+    expect(view.rows).toEqual([
+      { ...byName(PARK), color: 0 },
+      { ...byName(CHOI), color: 1 },
+      { ...full().rows.at(-1)!, color: 2 },
+    ])
+    expect([view.title, view.sub, view.groups, view.note]).toEqual([full().title, full().sub, full().groups, full().note])
+  })
+
+  it('AC-2742.4: 고른 묶음 달 둘째 원장님과 다른 묶음에만 있는 원장님을 빼면 남은 줄 색은 0부터 차례로', () => {
+    const view = injRates(BASE, ALL, { ...CTX, skip: [PARK, CHOI] })
+    expect(view.rows.map((row) => [row.name, row.color, row.total])).toEqual([
+      [KIM, 0, false],
+      [LEE, 1, false],
+      ['병원 전체', 2, true],
+    ])
+    expect(view.rows.map((row) => row.cells)).toEqual([byName(KIM).cells, byName(LEE).cells, full().rows.at(-1)!.cells])
+  })
+
+  it("AC-2742.4: 어느 묶음에도 뺀 이름이 없으면 줄 · 숫자 · 색은 전체 보기 그대로이고 셋째 꼬리표만 '{뺀 이름들} 빼고 보기'", () => {
+    const view = injRates(BASE, ALL, { ...CTX, skip: ['정없음 원장', '한없음 원장'] })
+    expect(view).toEqual({ ...full(), band: { ...full().band, chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '정없음 원장 · 한없음 원장 빼고 보기', '묶음: block · 도수 · 충격파'] } })
   })
 })

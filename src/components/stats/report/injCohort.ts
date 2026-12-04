@@ -16,6 +16,7 @@ import { injBandRight, injColorOf, injPct, injViewChip, type InjBand, type InjPa
 // '병원 전체' 줄은 둘째 색(1)이고 병원 모든 신환 그대로, 머리 띠 셋째 꼬리표 '{X}만 보기'
 // 원장님 한 분 빼고 보기(spec doctor-skip AC-2732.2): ctx.skip = X면 두 표 모두 원장님 줄은 이름이 X가 아닌 줄(그 달 차례, 색 = X를 뺀 그 달 차례 — 첫째 색부터),
 // '병원 전체' 줄은 병원 모든 신환 그대로 · 색 = 나머지 줄 수, 머리 띠 셋째 꼬리표 '{X} 빼고 보기'
+// 원장님 체크 칸(spec doctor-check AC-2742.4): ctx.skip은 뺀 이름 목록 — 그 이름 줄을 모두 뺀다(규칙은 위와 같음), 꼬리표 '{뺀 이름들} 빼고 보기'
 
 /** 표 칸 하나. sub = 전환율 칸 둘째 줄, bar = 막대 폭 0~1 */
 export type InjCohortTd = { text: string; sub?: string; bar?: number }
@@ -118,12 +119,12 @@ function repeatCellsOf(c: InjCohortCell): InjCohortTd[] {
 
 /**
  * 줄(AC-2574.3 · AC-2594.3): 그 달 원장님 줄 차례(같은 이름은 처음 한 번) + 병원 전체. 두 표가 같은 줄을 쓴다. only = 한 분 보기 이름(X 한 줄, 색 0),
- * skip = 빼고 보기 이름(X 아닌 줄, 색 = X를 뺀 그 달 차례 — doctor-skip AC-2732.2)
+ * skip = 뺀 이름 목록(그 이름이 아닌 줄, 색 = 뺀 이름을 뺀 그 달 차례 — doctor-skip AC-2732.2 · doctor-check AC-2742.4)
  */
 function rowsOf(page: InjWeekPage, cohort: InjCohort, cellsOf: (c: InjCohortCell) => InjCohortTd[], ctx: InjPaperContext): InjCohortRow[] {
   const only = ctx.only
-  const skip = only === undefined ? ctx.skip : undefined
-  const m = skip === undefined ? page.month : { ...page.month, doctors: page.month.doctors.filter((d) => d.name !== skip) }
+  const skip = new Set(only === undefined ? ctx.skip : undefined)
+  const m = skip.size === 0 ? page.month : { ...page.month, doctors: page.month.doctors.filter((d) => !skip.has(d.name)) }
   const names = only === undefined ? [...new Set(m.doctors.map((d) => d.name))] : [only]
   const doctorRows = names.map(
     (name): InjCohortRow => ({

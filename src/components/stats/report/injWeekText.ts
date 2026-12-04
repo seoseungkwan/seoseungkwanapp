@@ -20,6 +20,8 @@ import { injOneDoctor, injSkipDoctor } from './injDoctor'
 // 요약 칸 이름 앞말 '병원 ' 없음(요약 칸은 나머지 합), 총평 첫 줄 앞말 '{X} 빼고: ', 견주기 줄 · 2장 원장님 나란히는 나머지가 둘 이상일 때 나머지끼리.
 // 원장님 색은 나머지 줄 차례(첫째 색부터), 2장 1회 신환 '병원 N%'는 병원 전체 그대로. 그 달에 X가 없으면 '전체'와 같고 꼬리표만 다르다(AC-2732.3).
 // 꼬리표 글은 injViewChip 하나가 내고 원장님별 치료율 · 신환 따라가기가 같이 쓴다
+// 원장님 체크 칸(spec doctor-check AC-2742.4, design.md §1): ctx.skip은 뺀 이름 목록 — 꼬리표 '{이름들} 빼고 보기', 총평 앞말 '{이름들} 빼고: '
+// (이름들 = 받은 차례로 ' · '로 잇는다, 부르는 쪽이 이름 목록 차례로 준다). 빈 목록이면 '전체'와 같다
 
 /** 그 주 신환(또는 재진)이 이보다 적으면 그 치료율은 흐리고 전주 대비를 뺀다(AC-8403.4). 1회 신환율은 신환 치료가 이보다 적을 때 흐림(AC-1904.2) */
 export const INJ_THIN = 10
@@ -98,10 +100,18 @@ export type InjPaperView = {
 }
 /**
  * savedAt = 저장본 종이의 저장 시각('YYYY-MM-DD HH:mm', 한국 시각). 있으면 머리 오른쪽 둘째 줄이 '… 저장'(inj-save AC-8205.5), 없으면 '{loadedOn} 불러옴'.
- * only = '원장님' 칸에서 고른 이름(doctor-pick). 없으면 '전체'. 부르는 쪽은 그 달에 그 이름이 있는 장에만 준다(없으면 '전체'로 그린다).
- * skip = '원장님' 칸에서 뺀 이름(doctor-skip). only와 함께 오지 않는다. 부르는 쪽은 그 달 원장님이 그 이름뿐인 장에는 주지 않는다(받으면 '전체'로 그린다)
+ * only = 그 원장님만 보기 이름(doctor-pick). 없으면 '전체'. 부르는 쪽은 그 달에 그 이름이 있는 장에만 준다(없으면 '전체'로 그린다).
+ * skip = 뺀 이름 목록(doctor-skip · doctor-check). only와 함께 오지 않는다. 부르는 쪽은 그 달 원장님이 모두 뺀 이름인 장에는 주지 않는다(받으면 '전체'로 그린다)
  */
-export type InjPaperContext = { hospitalName: string; groupName: string; loadedOn: string; note: string; savedAt?: string; only?: string; skip?: string }
+export type InjPaperContext = {
+  hospitalName: string
+  groupName: string
+  loadedOn: string
+  note: string
+  savedAt?: string
+  only?: string
+  skip?: readonly string[]
+}
 
 const DASH = '–'
 const NONE: InjDelta = { text: DASH, dir: null }
@@ -267,10 +277,12 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
   // 한 분 보기(doctor-pick): X 것만 거른 장으로 센다. 그 달에 X가 없으면(부르는 쪽이 부르지 않는 경우) 전체 보기
   const one = ctx.only === undefined ? null : injOneDoctor(page, ctx.only)
   const only = one === null ? null : (ctx.only ?? null)
-  // 빼고 보기(doctor-skip): X를 뺀 장으로 센다. 그 달에 X가 없으면 받은 장 그대로(꼬리표만 다름), 그 달이 X뿐이면(부르는 쪽이 부르지 않는 경우) 전체 보기
-  const rest = ctx.only !== undefined || ctx.skip === undefined ? null : injSkipDoctor(page, ctx.skip)
-  const skip = rest === null ? null : (ctx.skip ?? null)
-  // X를 실제로 뺐는지(그 달에 X가 있었음) — 요약 칸 · 총평 앞말이 바뀐다
+  // 빼고 보기(doctor-skip · doctor-check): 뺀 이름들을 뺀 장으로 센다. 그 달에 뺀 이름이 없으면 받은 장 그대로(꼬리표만 다름),
+  // 그 달이 모두 뺀 이름이면(부르는 쪽이 부르지 않는 경우) 전체 보기
+  const dropped = ctx.only !== undefined || ctx.skip === undefined || ctx.skip.length === 0 ? null : ctx.skip
+  const rest = dropped === null ? null : injSkipDoctor(page, dropped)
+  const skip = rest === null || dropped === null ? null : skipNames(dropped)
+  // 실제로 뺐는지(그 달에 뺀 이름이 있었음) — 요약 칸 · 총평 앞말이 바뀐다
   const cut = skip !== null && rest !== page
   const chip = only !== null ? injOnlyChip(only) : skip !== null ? skipChip(skip) : null
   const seen = one ?? rest ?? page
@@ -316,13 +328,15 @@ export function injBandRight(ctx: InjPaperContext): [string, string] {
 export function injOnlyChip(name: string): string {
   return `${name}만 보기`
 }
-/** 빼고 보기 머리 띠 셋째 꼬리표(doctor-skip AC-2732.1 · AC-2732.2) */
-const skipChip = (name: string) => `${name} 빼고 보기`
+/** 뺀 이름들 글: 받은 차례로 ' · '로 잇는다(doctor-check AC-2742.4 — 예 '이지영 · 김병진원장님') */
+const skipNames = (names: readonly string[]) => names.join(' · ')
+/** 빼고 보기 머리 띠 셋째 꼬리표(doctor-skip AC-2732.1 · AC-2732.2, doctor-check AC-2742.4). names = 뺀 이름들 글 */
+const skipChip = (names: string) => `${names} 빼고 보기`
 
-/** '원장님' 칸 머리 띠 셋째 꼬리표: 한 분만 보기 '{X}만 보기', 빼고 보기 '{X} 빼고 보기', '전체'면 null — 원장님별 치료율 · 신환 따라가기가 씀 */
+/** '원장님' 칸 머리 띠 셋째 꼬리표: 한 분만 보기 '{X}만 보기', 빼고 보기 '{뺀 이름들} 빼고 보기', '전체'(빈 목록 포함)면 null — 원장님별 치료율 · 신환 따라가기가 씀 */
 export function injViewChip(ctx: InjPaperContext): string | null {
   if (ctx.only !== undefined) return injOnlyChip(ctx.only)
-  return ctx.skip === undefined ? null : skipChip(ctx.skip)
+  return ctx.skip === undefined || ctx.skip.length === 0 ? null : skipChip(skipNames(ctx.skip))
 }
 
 // 머리 띠(AC-8403.1·8405.1): 꼬리표 넷. ' 통합'은 1장에서 원장님이 둘 이상일 때만. 원장님 칸에서 고르면 셋째가 chip('{X}만 보기' · '{X} 빼고 보기')
@@ -445,7 +459,7 @@ function room(m: InjWeekMonth, doc: Doctor, before: Doctor | null, M: number, pa
 }
 
 // 이달의 총평(AC-8403.5 · AC-1904.3): ① 병원(1회 신환율 — 집계 중이면 대비 대신 (집계 중)) ② 진료비 가장 많은 원장님 기준 견주기 ③ 덜 불러온 달 + 직접 쓴 말(따로).
-// ①·②의 치료율 글에 묶음 이름(g, AC-2561.3). who = ① 앞말('병원' · 한 분 보기 '{X}' · 빼고 보기 '{X} 빼고'), compare = ② 견주기 줄을 쓰는지
+// ①·②의 치료율 글에 묶음 이름(g, AC-2561.3). who = ① 앞말('병원' · 한 분 보기 '{X}' · 빼고 보기 '{뺀 이름들} 빼고'), compare = ② 견주기 줄을 쓰는지
 // (한 분 보기면 없음 — doctor-pick AC-2722.2, 빼고 보기는 나머지끼리 — doctor-skip AC-2732.1)
 function review(m: InjWeekMonth, prev: InjWeekMonth | null, M: number, upTo: number | null, note: string, g: string, who: string, compare: boolean): InjPaperView['review'] {
   const h = m.total

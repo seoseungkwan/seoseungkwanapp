@@ -594,7 +594,7 @@ describe('injCohort — 원장님 한 분만 보기(ctx.only)', () => {
 
 // ── doctor-skip: 원장님 한 분 빼고 보기(spec doctor-skip AC-2732.2 · AC-2732.3, design.md §1 'injRate.ts · injCohort.ts') ──
 describe('injCohort — 원장님 한 분 빼고 보기(ctx.skip)', () => {
-  const SKIP: InjPaperContext = { ...CTX, skip: KIM }
+  const SKIP: InjPaperContext = { ...CTX, skip: [KIM] }
 
   it("AC-2732.2: 머리 띠 셋째 꼬리표는 {X} 빼고 보기, 큰 표 줄은 X 아닌 원장님 줄(그 달 차례, 색 = 나머지 차례)과 '병원 전체'(병원 모든 신환 그대로, 색 = 나머지 줄 수)", () => {
     const full = injCohort(BASE, CTX, 'clinic')
@@ -625,7 +625,7 @@ describe('injCohort — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   })
 
   it('AC-2732.2: 가운데 원장님을 빼면 첫째 색 0 · 셋째 색 1 · 병원 전체 색 2, 같은 이름 줄이 둘이면 둘 다 빠진다', () => {
-    expect(injCohort(BASE, { ...CTX, skip: PARK }, 'clinic').rows.map((r) => [r.name, r.color, r.total])).toEqual([
+    expect(injCohort(BASE, { ...CTX, skip: [PARK] }, 'clinic').rows.map((r) => [r.name, r.color, r.total])).toEqual([
       [KIM, 0, false],
       [LEE, 1, false],
       ['병원 전체', 2, true],
@@ -640,7 +640,7 @@ describe('injCohort — 원장님 한 분 빼고 보기(ctx.skip)', () => {
 
   it('AC-2732.3: 그 달에 X가 없으면 두 표 줄 · 숫자 · 색은 전체 보기 그대로이고 셋째 꼬리표만 {X} 빼고 보기', () => {
     const full = injCohort(page(NOV, COHORT_R), CTX, 'clinic')
-    const view = injCohort(page(NOV, COHORT_R), { ...CTX, skip: '최바람 원장' }, 'clinic')
+    const view = injCohort(page(NOV, COHORT_R), { ...CTX, skip: ['최바람 원장'] }, 'clinic')
     expect(view).toEqual({ ...full, band: { ...full.band, chips: [full.band.chips[0], full.band.chips[1], '최바람 원장 빼고 보기', full.band.chips[3]] } })
   })
 
@@ -650,5 +650,43 @@ describe('injCohort — 원장님 한 분 빼고 보기(ctx.skip)', () => {
     expect(old.repeat).toBeNull()
     expect(old.missing).toEqual(injCohort(page(NOV), CTX, 'admin').missing)
     expect(old.band.chips[2]).toBe('김하늘 원장 빼고 보기')
+  })
+})
+
+// ── doctor-check: 뺀 이름 여럿(spec doctor-check AC-2742.4, design.md §1 'injRate.ts · injCohort.ts') ──
+describe('injCohort — 뺀 이름 여럿(ctx.skip)', () => {
+  const TWO: InjPaperContext = { ...CTX, skip: [KIM, LEE] }
+
+  it("AC-2742.4: 뺀 이름 둘이면 셋째 꼬리표 '{뺀 이름들} 빼고 보기', 큰 표 · 작은 표 줄은 둘 다 뺀 원장님 줄(색 = 남은 차례)과 '병원 전체'(병원 모든 신환 그대로, 색 = 남은 줄 수)", () => {
+    const full = injCohort(page(NOV, COHORT_R), CTX, 'clinic')
+    const view = injCohort(page(NOV, COHORT_R), TWO, 'clinic')
+    expect(view.band).toEqual({ ...full.band, chips: [full.band.chips[0], full.band.chips[1], '김하늘 원장 · 이구름 원장 빼고 보기', full.band.chips[3]] })
+    expect(view.rows).toEqual([
+      { ...full.rows[1]!, color: 0 },
+      { ...full.rows[3]!, color: 1 },
+    ])
+    expect(view.repeat?.rows).toEqual([
+      { ...full.repeat!.rows[1]!, color: 0 },
+      { ...full.repeat!.rows[3]!, color: 1 },
+    ])
+    expect([view.title, view.sub, view.columns, view.partial, view.note, view.missing]).toEqual([full.title, full.sub, full.columns, full.partial, full.note, full.missing])
+  })
+
+  it('AC-2742.4: 가운데 · 끝 원장님을 빼면 첫째 색 0, 같은 이름 줄이 둘이면 둘 다 빠진다', () => {
+    expect(injCohort(BASE, { ...CTX, skip: [PARK, LEE] }, 'clinic').rows.map((r) => [r.name, r.color, r.total])).toEqual([
+      [KIM, 0, false],
+      ['병원 전체', 1, true],
+    ])
+    const twice = injCohort(page(month([KIM, PARK, KIM, LEE]), COHORT), TWO, 'clinic')
+    expect(twice.rows.map((r) => [r.name, r.color])).toEqual([
+      [PARK, 0],
+      ['병원 전체', 1],
+    ])
+  })
+
+  it("AC-2742.4: 그 달에 뺀 이름이 하나도 없으면 두 표 줄 · 숫자 · 색은 전체 보기 그대로이고 셋째 꼬리표만 '{뺀 이름들} 빼고 보기'", () => {
+    const full = injCohort(page(NOV, COHORT_R), CTX, 'clinic')
+    const view = injCohort(page(NOV, COHORT_R), { ...CTX, skip: ['최바람 원장', '정없음 원장'] }, 'clinic')
+    expect(view).toEqual({ ...full, band: { ...full.band, chips: [full.band.chips[0], full.band.chips[1], '최바람 원장 · 정없음 원장 빼고 보기', full.band.chips[3]] } })
   })
 })
