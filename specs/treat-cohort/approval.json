@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "treat-cohort",
-  "approved_at": "2026-12-04T03:56:20Z",
+  "approved_at": "2026-12-04T04:24:16Z",
   "approved_via": "user-prompt",
   "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
-  "spec_sha256": "72bf7b335ade0cc5cebd700103137011d81bcaaf77734c414fdbdd6a75935975",
+  "spec_sha256": "98905e59fa273cceaa29c03aa0280e21e7b99705f27551949a2a58addde82a91",
   "scope": [
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/autoUpload/AutoUpload.tsx",
