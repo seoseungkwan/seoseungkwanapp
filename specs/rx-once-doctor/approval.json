@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "rx-once-doctor",
-  "approved_at": "2026-12-03T22:45:31Z",
+  "approved_at": "2026-12-03T23:48:02Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "034f584d57ccf0b6d8197d67fe0123fe9db6cc0ed24d8c87ecbcd35fba260e79",
+  "spec_sha256": "f39f1479db93093e5abf2d5f448a425e1adf25557de124ce124d968a177a2af6",
   "scope": [
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/stats/StatsScreen.test.tsx",
@@ -22,6 +22,7 @@
     "src/components/stats/sections/RxPickerSection.tsx",
     "src/components/stats/sections/StatsSections.tsx",
     "src/components/stats/viewMode.test.tsx",
+    "src/components/ui/classes.test.ts",
     "src/lib/analytics/aggregate.test.ts",
     "src/lib/analytics/aggregate.ts",
     "src/lib/analytics/onceDoctor.test.ts",
