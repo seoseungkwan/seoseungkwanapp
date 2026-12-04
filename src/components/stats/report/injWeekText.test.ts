@@ -9,6 +9,7 @@ import {
   injMonthRange,
   injPaper,
   injPct,
+  injViewChip,
   lineText,
   savedClock,
   savedMonths,
@@ -1073,5 +1074,167 @@ describe('injPaper — 원장님 한 분만 보기(ctx.only)', () => {
     const view = injPaper(PAGE, ONLY).compare
     expect(view.once.rows[0]!.note).toBe("'도수' 받은 신환 15명 · 1회 7명 · 그 달 안에 다시 받음 8명 · 병원 45.1%")
     expect(view.once.rows[0]).toEqual({ ...injPaper(PAGE, CTX).compare.once.rows[1]!, color: 0 })
+  })
+})
+
+// ── doctor-skip: 원장님 한 분 빼고 보기(spec doctor-skip REQ-2732, design.md §1). 원장님 셋인 달에서 박바다(가운데)를 빼면 김하늘 · 이구름 ──
+describe('injPaper — 원장님 한 분 빼고 보기(ctx.skip)', () => {
+  const X = '박바다 원장'
+  const SKIP = { ...CTX, skip: X }
+  // 이구름: 1회 신환 0/1 · 1/2 · 0/1 · 1/1 · 0/0 → 2/5
+  const LEE = {
+    name: '이구름 원장',
+    weeks: [c(2, 2, 1, 10, 5, 500_000, 0), c(2, 2, 2, 10, 6, 500_000, 1), c(2, 2, 1, 10, 5, 500_000, 0), c(2, 2, 1, 10, 4, 500_000, 1), c(0, 0, 0, 0, 0, 0, 0)],
+    total: c(8, 8, 5, 40, 20, 2_000_000, 2),
+  }
+  const LEE_OCT = { name: '이구름 원장', weeks: [], total: c(20, 10, 6, 50, 20, 2_500_000, 3) }
+  const LEE_FATE: InjFate = { name: '이구름 원장', cohort: 8, same: 2, other: 3, none: 3, waiting: 0 }
+  const LEE_FEE: InjFee = { name: '이구름 원장', inj: { n: 20, amount: 1_000_000 }, plain: { n: 28, amount: 1_000_000 } }
+  // 병원 칸은 원장님 줄 합이 아니다(진료일수 26 — 같은 날 여러 원장님). 병원 1회 신환율 25/56 = 44.6%
+  const NOV3: InjWeekMonth = { ...NOV, doctors: [KIM, PARK, LEE], total: c(26, 73, 56, 939, 673, 59_345_679, 25) }
+  const OCT3: InjWeekMonth = { ...OCT, doctors: [...OCT.doctors, LEE_OCT], total: c(30, 70, 51, 950, 650, 52_500_000, 21) }
+  const PAGE3 = page(NOV3, OCT3, { fates: [...FATES, LEE_FATE], fees: [...FEES, LEE_FEE] })
+  // 박바다가 처음부터 없던 달(병원 칸 = 김하늘 + 이구름 줄 합) — 전체 보기로 그리면 빼고 보기와 숫자가 같아야 한다
+  const KL = page(
+    { ...NOV3, doctors: [KIM, LEE], total: c(33, 53, 41, 789, 573, 44_345_679, 18) },
+    { ...OCT3, doctors: [OCT.doctors[1]!, LEE_OCT], total: c(45, 50, 34, 800, 545, 42_500_000, 13) },
+    { fates: [FATES[0]!, LEE_FATE], fees: [FEES[0]!, LEE_FEE] },
+  )
+  const chipped = (band: ReturnType<typeof injPaper>['band'], chip: string) => ({ ...band, chips: [band.chips[0], band.chips[1], chip, band.chips[3]] })
+
+  it('AC-2732.1: 1장 · 2장 머리 띠 셋째 꼬리표는 {X} 빼고 보기이고 제목 · 다른 꼬리표 · 오른쪽은 그대로다', () => {
+    const full = injPaper(PAGE3, CTX)
+    const view = injPaper(PAGE3, SKIP)
+    expect(view.band).toEqual({
+      title: '2026년 11월 주차별 치료 현황',
+      chips: ['샘플정형외과', '2026.11.01 ~ 2026.11.30', '박바다 원장 빼고 보기', '치료 묶음: 도수'],
+      right: ['통계 보고서 · 비트 숫자로 저절로 계산', '2026-12-03 불러옴'],
+    })
+    expect(view.compare.band).toEqual(chipped(full.compare.band, '박바다 원장 빼고 보기'))
+  })
+
+  it("AC-2732.1: 요약 칸 일곱은 나머지 합(김하늘 + 이구름)과 앞 달 나머지 합으로 세고, 이름은 앞말 '병원 '을 뺀다", () => {
+    // 11월 나머지 41/53 · 573/789 · 1회 18/41 · 재진 789 ÷ 33일 · 44,345,679원, 10월 나머지 34/50 · 545/800 · 13/34 · 800 ÷ 45일 · 42,500,000원
+    const view = injPaper(PAGE3, SKIP)
+    expect(view.kpis).toEqual([
+      { label: '신환 도수 치료율', value: '77.4%', delta: { text: '▲ 9.4%p', dir: 'up' } },
+      { label: '재진 도수 치료율', value: '72.6%', delta: { text: '▲ 4.5%p', dir: 'up' } },
+      { label: '1회 신환율', value: '43.9%', delta: { text: '▲ 5.7%p', dir: 'up' } },
+      { label: '하루 재진', value: '23.9건', delta: { text: '▲ 6.1건', dir: 'up' } },
+      { label: '일평균 진료비', value: '1,343,808원', delta: { text: '▲ 42.3%', dir: 'up' } },
+      { label: '1회 진료비', value: '52,667원', delta: { text: '▲ 5.3%', dir: 'up' } },
+      { label: '총 진료비', value: '44,345,679원', delta: { text: '▲ 4.3%', dir: 'up' } },
+    ])
+    expect(view.kpis).toEqual(injPaper(KL, CTX).kpis.map((k) => ({ ...k, label: k.label.replace(/^병원 /, '') })))
+  })
+
+  it("AC-2732.1: 덜 불러온 달이면 1회 신환율 (집계 중), 앞 달에 나머지 원장님이 없으면 대비는 모두 '–'", () => {
+    const partial = page({ ...PARTIAL, doctors: [...PARTIAL.doctors, { ...LEE, weeks: LEE.weeks.map((w, k) => (k < 2 ? w : null)) }] }, OCT3)
+    expect(injPaper(partial, SKIP).kpis.map((k) => k.label)).toEqual(['신환 도수 치료율', '재진 도수 치료율', '1회 신환율 (집계 중)', '하루 재진', '일평균 진료비', '1회 진료비', '총 진료비'])
+    const onlyX: InjWeekMonth = { ...OCT, doctors: [OCT.doctors[0]!] }
+    const none = injPaper(page(NOV3, onlyX), SKIP)
+    expect(none.kpis.map((k) => k.value)).toEqual(injPaper(PAGE3, SKIP).kpis.map((k) => k.value))
+    expect(none.kpis.map((k) => k.delta)).toEqual(Array.from({ length: 7 }, () => ({ text: '–', dir: null })))
+    expect(injPaper(page(NOV3, null), SKIP).kpis.map((k) => k.delta)).toEqual(Array.from({ length: 7 }, () => ({ text: '–', dir: null })))
+  })
+
+  it("AC-2732.1: 총평 첫 줄 앞말은 '{X} 빼고: ', 나머지가 둘 이상이면 견주기 줄은 나머지끼리 — 덜 불러온 달 줄 · 직접 쓴 말은 그대로", () => {
+    const view = injPaper(PAGE3, { ...SKIP, note: ' 상담 문구 ' })
+    expect(view.review.title).toBe('이달의 총평 · 11월')
+    expect(view.review.lines.map(lineText)).toEqual([
+      '박바다 원장 빼고: 신환 도수 치료율 77.4% (▲ 9.4%p) · 1회 신환율 43.9% (▲ 5.7%p) · 재진 도수 치료율 72.6% (▲ 4.5%p) · 하루 재진 23.9건 ▲ 6.1건 · 일평균 진료비 ▲ 42.3%',
+      '김하늘 원장(진료비 가장 많음) 기준 이구름 원장: 신환 도수 치료율 ▼ 17.5%p · 재진 도수 치료율 ▼ 23.8%p · 진료비 5%',
+    ])
+    expect(view.review.mine).toBe('직접 쓴 말: 상담 문구')
+    const kl = injPaper(KL, CTX).review.lines
+    expect(view.review.lines.slice(1)).toEqual(kl.slice(1))
+    expect(view.review.lines[0]!.slice(1)).toEqual(kl[0]!.slice(1))
+  })
+
+  it('AC-2732.1: 원장님 주차 표 · 그래프 · 범례는 나머지 원장님만(색은 나머지 차례 0 · 1 — 칸은 전체 보기 그대로)', () => {
+    const full = injPaper(PAGE3, CTX)
+    const view = injPaper(PAGE3, SKIP)
+    expect(view.rooms).toEqual([
+      { ...full.rooms[0]!, color: 0 },
+      { ...full.rooms[2]!, color: 1 },
+    ])
+    expect(view.doctors).toEqual(['김하늘', '이구름'])
+    expect(view.charts.map((chart) => chart.series)).toEqual(full.charts.map((chart) => [chart.series[0], chart.series[2]]))
+    expect(view.charts).toEqual(injPaper(KL, CTX).charts)
+    expect([view.foot, view.guide]).toEqual([full.foot, full.guide])
+    // 첫째 원장님을 빼면 둘째가 색 0
+    const kim = injPaper(PAGE3, { ...CTX, skip: '김하늘 원장' })
+    expect(kim.rooms.map((room) => [room.name, room.color])).toEqual([
+      ['박바다 원장', 0],
+      ['이구름 원장', 1],
+    ])
+  })
+
+  it("AC-2732.1: 2장 '원장님 나란히'(나머지 둘 이상) · 신환 행방 · 1회 신환 · 치료한 날 진료비는 나머지만 — 몫은 나머지 합 가운데 몫, 색은 나머지 차례", () => {
+    const view = injPaper(PAGE3, SKIP).compare
+    const kl = injPaper(KL, CTX).compare
+    expect(view.side).toEqual(kl.side)
+    expect(view.side?.rows.map((row) => [row.color, row.cells[0]?.text, row.cells[1]?.text, row.cells[5]?.text])).toEqual([
+      [0, '김하늘 원장', '45 (85%)', '95%'],
+      [1, '이구름 원장', '8 (15%)', '5%'],
+    ])
+    expect(view.fate).toEqual(kl.fate)
+    expect(view.fee).toEqual(kl.fee)
+    expect(view.fate.rows.map((row) => [row.name, row.color])).toEqual([
+      ['김하늘 원장', 0],
+      ['이구름 원장', 1],
+    ])
+    expect(view.once.rows.map((row) => [row.name, row.color, row.big])).toEqual([
+      ['김하늘 원장', 0, '44.4%'],
+      ['이구름 원장', 1, '40.0%'],
+    ])
+    expect(view.foot).toBe(injPaper(PAGE3, CTX).compare.foot)
+  })
+
+  it("AC-2732.1: 1회 신환 줄 끝 '병원 N%'는 병원 전체(모든 원장님) 1회 신환율 그대로다(병원 25/56 = 44.6%)", () => {
+    const view = injPaper(PAGE3, SKIP).compare
+    expect(view.once.rows.map((row) => row.note)).toEqual([
+      "'도수' 받은 신환 36명 · 1회 16명 · 그 달 안에 다시 받음 20명 · 병원 44.6%",
+      "'도수' 받은 신환 5명 · 1회 2명 · 그 달 안에 다시 받음 3명 · 병원 44.6%",
+    ])
+  })
+
+  it("AC-2732.1: 나머지가 한 분이면 '원장님 나란히' · 견주기 줄 없음 — 숫자는 그 한 분만 보기와 같다", () => {
+    const view = injPaper(PAGE, { ...CTX, skip: '김하늘 원장' })
+    const one = injPaper(PAGE, { ...CTX, only: X })
+    expect(view.band.chips[2]).toBe('김하늘 원장 빼고 보기')
+    expect(view.kpis).toEqual(one.kpis)
+    expect(view.rooms).toEqual(one.rooms)
+    expect(view.compare.side).toBeNull()
+    expect(view.compare.fate).toEqual(one.compare.fate)
+    expect(view.compare.once).toEqual(one.compare.once)
+    expect(view.compare.fee).toEqual(one.compare.fee)
+    expect(view.review.lines.map(lineText)).toEqual([
+      '김하늘 원장 빼고: 신환 도수 치료율 75.0% (▼ 5.0%p) · 1회 신환율 46.7% (▼ 3.3%p) · 재진 도수 치료율 66.7% (▼ 3.3%p) · 하루 재진 6.0건 ▲ 0.0건 · 일평균 진료비 ▲ 50.0%',
+    ])
+  })
+
+  it('AC-2732.3: 그 달에 X가 없으면 종이는 전체 보기와 같은 숫자 · 글이고 1장 · 2장 셋째 꼬리표만 {X} 빼고 보기(앞 달에 X가 있어도)', () => {
+    const full = injPaper(page(NOV, OCT3), CTX)
+    const view = injPaper(page(NOV, OCT3), { ...CTX, skip: '이구름 원장' })
+    expect(view).toEqual({
+      ...full,
+      band: chipped(full.band, '이구름 원장 빼고 보기'),
+      compare: { ...full.compare, band: chipped(full.compare.band, '이구름 원장 빼고 보기') },
+    })
+  })
+
+  it("AC-2732.1: 그 달 원장님이 X뿐인 장을 받으면(부르는 쪽은 상자를 그린다) 전체 보기로 그린다 · ctx.skip이 없으면 지금과 같다", () => {
+    const lone = page(ONE, OCT)
+    expect(injPaper(lone, { ...CTX, skip: '김하늘 원장' })).toEqual(injPaper(lone, CTX))
+    expect(injPaper(PAGE3, { ...CTX, skip: undefined })).toEqual(injPaper(PAGE3, CTX))
+  })
+})
+
+describe('injViewChip — 머리 띠 셋째 꼬리표(원장님 칸)', () => {
+  it('AC-2732.1 · AC-2732.2: 한 분만 보기 {X}만 보기, 빼고 보기 {X} 빼고 보기, 전체면 null', () => {
+    expect(injViewChip(CTX)).toBeNull()
+    expect(injViewChip({ ...CTX, only: '박바다 원장' })).toBe('박바다 원장만 보기')
+    expect(injViewChip({ ...CTX, skip: '박바다 원장' })).toBe('박바다 원장 빼고 보기')
   })
 })

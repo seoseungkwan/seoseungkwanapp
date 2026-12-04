@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InjCell, InjCohort, InjCohortCell, InjFate, InjFee, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import { injDoctorNames, injOneDoctor } from './injDoctor'
+import { injDoctorNames, injOneDoctor, injSkipDoctor } from './injDoctor'
 
 // 원장님 한 분만 보기 — 거르기 (spec doctor-pick REQ-2721 · REQ-2722 · REQ-2723, design.md §1 'injDoctor.ts'). 이름·숫자는 모두 시험 안에서 지은 가짜다.
 // 2026년 11월: 김하늘 · 박바다, 앞 달 10월: 박바다 · 이구름
@@ -115,6 +115,69 @@ describe('injOneDoctor — 그 원장님 것만 거른 장', () => {
     const page: InjWeekPage = { ...PAGE, month: month([KIM_NOV, old], NOV.total) }
     const before = structuredClone(page)
     expect(injOneDoctor(page, PARK)?.month.total).toEqual(c(8, 10, 6, 100, 50, 4_000_000))
+    expect(page).toEqual(before)
+  })
+})
+
+// ── doctor-skip: 원장님 한 분 빼고 보기(spec doctor-skip REQ-2732, design.md §1 'injDoctor.ts') ──
+describe('injSkipDoctor — 그 원장님만 뺀 장', () => {
+  it('AC-2732.1 · AC-2732.2: 그 달은 X 아닌 줄만(합 = 나머지 줄 합), 앞 달도 같은 방법, 신환 행방 · 치료한 날 진료비는 X 아닌 줄만, 신환 따라가기는 X 칸만 빼고 병원 전체 그대로', () => {
+    // 앞 달 10월에는 김하늘이 없다 — 앞 달도 줄 합으로 센다(병원 칸 days 11이 아니라 9 + 7 = 16)
+    expect(injSkipDoctor(PAGE, KIM)).toEqual({
+      month: { ...NOV, doctors: [PARK_NOV], total: PARK_NOV.total },
+      previous: { ...OCT, doctors: [PARK_OCT, LEE_OCT], total: c(16, 13, 7, 150, 70, 5_000_000, 1) },
+      fates: [FATES[1]],
+      fees: [FEES[1]],
+      cohort: { ...COHORT, doctors: [COHORT.doctors[1]], total: COHORT.total },
+    })
+  })
+
+  it('AC-2732.1: 원장님 셋에서 가운데 한 분을 빼면 나머지 둘(줄 차례 그대로), 앞 달 나머지 = X 아닌 줄들', () => {
+    const lee = row(LEE, c(4, 5, 2, 50, 20, 1_000_000, 1))
+    const three: InjWeekPage = { ...PAGE, month: month([KIM_NOV, PARK_NOV, lee], c(14, 45, 28, 450, 270, 14_000_000, 8)) }
+    const skip = injSkipDoctor(three, PARK)
+    expect(skip?.month).toEqual({ ...three.month, doctors: [KIM_NOV, lee], total: c(14, 35, 22, 350, 220, 10_000_000, 6) })
+    expect(skip?.previous).toEqual({ ...OCT, doctors: [LEE_OCT], total: LEE_OCT.total })
+    expect(skip?.fates).toEqual([FATES[0]])
+    expect(skip?.fees).toEqual([FEES[0]])
+    expect(skip?.cohort).toEqual({ ...COHORT, doctors: [COHORT.doctors[0]], total: COHORT.total })
+  })
+
+  it('AC-2732.1: 앞 달에 나머지 원장님이 없으면 previous = null, 앞 달이 없으면 null', () => {
+    const onlyPark: InjWeekMonth = { ...OCT, doctors: [PARK_OCT], total: PARK_OCT.total }
+    expect(injSkipDoctor({ ...PAGE, previous: onlyPark }, PARK)?.previous).toBeNull()
+    expect(injSkipDoctor({ ...PAGE, previous: null }, KIM)?.previous).toBeNull()
+  })
+
+  it('AC-2732.3: 그 달에 X가 없으면 받은 장 그대로(앞 달에 X가 있어도 — 숫자가 전체 보기와 같다)', () => {
+    expect(injSkipDoctor(PAGE, LEE)).toBe(PAGE)
+    expect(injSkipDoctor(PAGE, '없는 원장')).toBe(PAGE)
+  })
+
+  it('AC-2732.1: 그 달 원장님이 X뿐이면 null(부르는 쪽이 종이 대신 상자를 그린다)', () => {
+    const lone: InjWeekPage = { ...PAGE, month: month([PARK_NOV], PARK_NOV.total) }
+    expect(injSkipDoctor(lone, PARK)).toBeNull()
+    const twice: InjWeekPage = { ...PAGE, month: month([PARK_NOV, row(PARK, c(1, 1, 1, 1, 1, 1, 1))], NOV.total) }
+    expect(injSkipDoctor(twice, PARK)).toBeNull()
+  })
+
+  it('AC-2732.1: 같은 이름 줄이 둘이면(진료의 코드 둘 · 이름표 하나) 둘 다 뺀다 · 나머지 합의 once는 모두 있을 때만 더한다', () => {
+    const second = row(KIM, c(3, 2, 1, 20, 10, 500_000, 1))
+    const twice: InjWeekPage = { ...PAGE, month: month([KIM_NOV, PARK_NOV, second], NOV.total) }
+    expect(injSkipDoctor(twice, KIM)?.month).toEqual({ ...NOV, doctors: [PARK_NOV], total: PARK_NOV.total })
+    const old = row(LEE, c(3, 2, 1, 20, 10, 500_000))
+    const mixed: InjWeekPage = { ...PAGE, month: month([KIM_NOV, PARK_NOV, old], NOV.total) }
+    expect(injSkipDoctor(mixed, KIM)?.month.total).toEqual(c(11, 12, 7, 120, 60, 4_500_000))
+    expect(injSkipDoctor(mixed, KIM)?.month.total).not.toHaveProperty('once')
+  })
+
+  it('AC-2732.1 · AC-2732.2: fees가 null(옛 도우미)이면 null, cohort가 없는 장(옛 저장본)이면 cohort 열쇠도 없다 · 받은 장은 바꾸지 않는다', () => {
+    const page: InjWeekPage = { month: NOV, previous: OCT, fates: [FATES[0]!], fees: null }
+    const before = structuredClone(page)
+    const skip = injSkipDoctor(page, KIM)
+    expect(skip?.fees).toBeNull()
+    expect(skip?.fates).toEqual([])
+    expect(skip).not.toHaveProperty('cohort')
     expect(page).toEqual(before)
   })
 })

@@ -1,11 +1,13 @@
 import type { InjCell, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import { injBandRight, injColorOf, injMonthRange, injOnlyChip, injPct, type InjBand, type InjPaperContext } from './injWeekText'
+import { injBandRight, injColorOf, injMonthRange, injPct, injViewChip, type InjBand, type InjPaperContext } from './injWeekText'
 
 // 원장님별 치료율 보기 (spec treat-rate REQ-2563, design.md 'injRate.ts', 시안 docs/mockups/treat-rate mock3 5쪽 위).
 // React 없는 순수 함수: 고른 묶음의 그 달 장 + 묶음마다 그 달 InjWeekMonth → 원장님마다 묶음별 신환·재진 치료율 한 표.
 // 셈은 1장과 같다: 신환치료율 = freshInj ÷ fresh, 재진치료율 = againInj ÷ again(분모 0이면 '–'). 글 꼴·색·머리 띠 글은 injWeekText 것을 쓴다.
 // 원장님 한 분만 보기(spec doctor-pick AC-2723.1): ctx.only = X면 원장님 줄은 X 하나(첫째 색 0), '병원 전체' 줄은 둘째 색(1)이고 숫자는 그대로,
 // 머리 띠 셋째 꼬리표 '{X}만 보기'. 부르는 쪽은 그 달에 X가 있는 장에만 준다
+// 원장님 한 분 빼고 보기(spec doctor-skip AC-2732.2): ctx.skip = X면 원장님 줄은 이름이 X가 아닌 줄(차례 그대로 — 다른 묶음에만 있는 X도 뺀다),
+// 색은 X를 뺀 그 달 원장님 차례(1장과 같은 색, 첫째 색부터) · 더한 이름은 그다음 차례, '병원 전체' 줄은 숫자 그대로 · 색 = 나머지 줄 수, 셋째 꼬리표 '{X} 빼고 보기'
 
 /** 묶음 하나: 이름 + 그 묶음의 그 달(없으면 null) */
 export type InjRateGroup = { name: string; month: InjWeekMonth | null }
@@ -61,15 +63,18 @@ export function injRates(base: InjWeekPage, groups: readonly InjRateGroup[], ctx
     seen.add(d.name)
     names.push(d.name)
   }
-  const inBase = new Set(m.doctors.map((d) => d.name))
+  // 빼고 보기면 X 줄을 뺀 그 달(색 차례 · 줄 이름 모두 X 없이)
+  const skip = ctx.only === undefined ? ctx.skip : undefined
+  const kept = skip === undefined ? m : { ...m, doctors: m.doctors.filter((d) => d.name !== skip) }
+  const inBase = new Set(kept.doctors.map((d) => d.name))
   let added = 0
   // 한 분 보기면 X 한 줄(첫째 색)
   const only = ctx.only
-  const doctorRows = (only === undefined ? names : [only]).map(
+  const doctorRows = (only === undefined ? names.filter((name) => name !== skip) : [only]).map(
     (name): InjRateRow => ({
       name,
       // 고른 묶음 달 원장님은 1장과 같은 색, 더한 이름은 그다음 색 차례(그 달 원장님 줄 수부터 하나씩). 한 분 보기면 0
-      color: only !== undefined ? 0 : inBase.has(name) ? injColorOf(m, name) : m.doctors.length + added++,
+      color: only !== undefined ? 0 : inBase.has(name) ? injColorOf(kept, name) : kept.doctors.length + added++,
       total: false,
       cells: cellsOf((gm) => sumOf(gm.doctors.filter((d) => d.name === name).map((d) => d.total)), groups),
     }),
@@ -79,7 +84,7 @@ export function injRates(base: InjWeekPage, groups: readonly InjRateGroup[], ctx
   return {
     band: {
       title: `${m.month.slice(0, 4)}년 ${Number(m.month.slice(5, 7))}월 ${TITLE}`,
-      chips: [ctx.hospitalName, injMonthRange(m), only === undefined ? `원장님 ${doctorRows.length}명` : injOnlyChip(only), `묶음: ${groups.map((g) => g.name).join(' · ')}`],
+      chips: [ctx.hospitalName, injMonthRange(m), injViewChip(ctx) ?? `원장님 ${doctorRows.length}명`, `묶음: ${groups.map((g) => g.name).join(' · ')}`],
       right: injBandRight(ctx),
     },
     title: TITLE,

@@ -4,6 +4,8 @@ import type { InjCell, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
 // React 없는 순수 함수: 보이는 장들 → '원장님' 칸 고를 것(이름), 장 하나 → 그 원장님 것만 거른 장.
 // 이름 = 장의 month.doctors[].name 그대로. 진료의 코드 둘이 이름 하나를 쓰면 같은 이름 줄이 둘 — 둘 다 남기고 합은 두 줄을 더한다.
 // 신환 따라가기(cohort)는 그 이름 칸만 남기고 병원 전체(total)는 그대로 둔다(병원과 견주어 보게). 받은 장은 바꾸지 않는다
+// 원장님 한 분 빼고 보기(spec doctor-skip REQ-2732, design.md §1): injSkipDoctor = 그 이름이 아닌 줄만 남긴 장(같은 거르기 · 같은 합 규칙).
+// 그 달에 그 이름이 없으면 받은 장 그대로(숫자가 '전체'와 같다, AC-2732.3), 그 달 원장님이 그 이름뿐이면 null(부르는 쪽이 상자를 그린다, AC-2732.4)
 
 /** '원장님' 칸 고를 것: 장 차례 · 그 장 원장님 줄 차례로 이름 한 번씩(AC-2721.1) */
 export function injDoctorNames(pages: readonly InjWeekPage[]): string[] {
@@ -24,23 +26,37 @@ function sumCells(cells: readonly InjCell[]): InjCell {
   return cells.every((cell) => cell.once !== undefined) ? { ...total, once: add((cell) => cell.once ?? 0) } : total
 }
 
-/** 그 이름 줄만 남긴 달(합 = 그 줄들 total 합). 그 이름 줄이 없으면 null */
-function oneMonth(month: InjWeekMonth, name: string): InjWeekMonth | null {
-  const doctors = month.doctors.filter((doctor) => doctor.name === name)
+/** 이름이 keep에 맞는 줄만 남긴 달(합 = 그 줄들 total 합). 남은 줄이 없으면 null */
+function keptMonth(month: InjWeekMonth, keep: (name: string) => boolean): InjWeekMonth | null {
+  const doctors = month.doctors.filter((doctor) => keep(doctor.name))
   if (doctors.length === 0) return null
   return { ...month, doctors, total: sumCells(doctors.map((doctor) => doctor.total)) }
 }
 
-/** 그 원장님 것만 거른 장. 그 달에 그 이름이 없으면 null(부르는 쪽이 종이 대신 상자를 그린다, AC-2724.1) */
-export function injOneDoctor(page: InjWeekPage, name: string): InjWeekPage | null {
-  const month = oneMonth(page.month, name)
+/** 이름이 keep에 맞는 것만 거른 장. 그 달에 남은 줄이 없으면 null. 신환 따라가기 병원 전체(total)는 그대로 */
+function keptPage(page: InjWeekPage, keep: (name: string) => boolean): InjWeekPage | null {
+  const month = keptMonth(page.month, keep)
   if (month === null) return null
-  const one: InjWeekPage = {
+  const kept: InjWeekPage = {
     month,
-    previous: page.previous === null ? null : oneMonth(page.previous, name),
-    fates: page.fates.filter((fate) => fate.name === name),
-    fees: page.fees === null ? null : page.fees.filter((fee) => fee.name === name),
+    previous: page.previous === null ? null : keptMonth(page.previous, keep),
+    fates: page.fates.filter((fate) => keep(fate.name)),
+    fees: page.fees === null ? null : page.fees.filter((fee) => keep(fee.name)),
   }
   const cohort = page.cohort
-  return cohort === undefined ? one : { ...one, cohort: { ...cohort, doctors: cohort.doctors.filter((doctor) => doctor.name === name) } }
+  return cohort === undefined ? kept : { ...kept, cohort: { ...cohort, doctors: cohort.doctors.filter((doctor) => keep(doctor.name)) } }
+}
+
+/** 그 원장님 것만 거른 장. 그 달에 그 이름이 없으면 null(부르는 쪽이 종이 대신 상자를 그린다, AC-2724.1) */
+export function injOneDoctor(page: InjWeekPage, name: string): InjWeekPage | null {
+  return keptPage(page, (doctor) => doctor === name)
+}
+
+/**
+ * 그 원장님만 뺀 장(doctor-skip AC-2732.1 · AC-2732.2) — 그 달 · 앞 달은 나머지 줄 합(앞 달에 나머지가 없으면 previous = null).
+ * 그 달에 그 이름이 없으면 받은 장 그대로(AC-2732.3), 그 달 원장님이 그 이름뿐이면 null(부르는 쪽이 종이 대신 상자를 그린다, AC-2732.4)
+ */
+export function injSkipDoctor(page: InjWeekPage, name: string): InjWeekPage | null {
+  if (!page.month.doctors.some((doctor) => doctor.name === name)) return page
+  return keptPage(page, (doctor) => doctor !== name)
 }
