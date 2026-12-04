@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { Icon } from '@/components/common/Icon'
 import { Section } from '@/components/stats/sections/parts'
 import { groupKey, rowKey } from '@/components/stats/treatmentView'
 import { errorCodeOf } from '@/components/stats/useStatsWorker'
@@ -12,7 +13,7 @@ import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekView } from '@/types/injWeek'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { injCohort } from './injCohort'
-import { injDoctorNames, injSkipDoctor } from './injDoctor'
+import { injDoctorNames } from './injDoctor'
 import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { injRates } from './injRate'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
@@ -38,13 +39,13 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext, ty
 // 달마다 원장님 비교 다음에 원장님별 치료율 장. 그 묶음 답이 실패·준비 안 됨·그 달 없음이면 그 칸은 '–'. 고른 것은 이 칸의 React 상태뿐, 서버에 쓰지 않는다
 // 신환 따라가기(spec treat-cohort REQ-2576, design.md §8): 원장님별 치료율 장에 그 장의 cohort 보기(injCohort(장, 그 장 ctx, who))를 넘긴다 —
 // 원장님 다섯 이하면 같은 장 아래, 여섯 이상이면 따로 한 장(InjRatePaper). 장에 cohort가 없으면(이 기능 전 저장본) '아직 없어요' 상자. 서버에 쓰지 않는다
-// 원장님 한 분만 보기(spec doctor-pick REQ-2721 · REQ-2724, design.md §2, 시안 docs/mockups/doctor-pick): '치료 묶음' 칸 바로 뒤 '원장님' 칸(같은 모양) —
-// 고를 것 = '전체' + 보이는 장들의 이름(injDoctorNames), 이름이 둘 이상일 때만 그린다. X를 고르면 장마다 ctx.only = X로 종이 · 원장님별 치료율 · 신환 따라가기를
-// 그 원장님 것만 그리고(장 수도 한 분 기준), 그 달에 X가 없으면 종이 대신 상자(인쇄 안 됨 · 장 수 0). 보이는 장이 바뀌어 고를 것에 X가 없으면(칸이 없어져도) '전체'로
-// 돌린다. 고른 이름은 이 칸의 React 상태뿐 — 서버 · 브라우저 저장소에 쓰지 않는다
-// 원장님 한 분 빼고 보기(spec doctor-skip REQ-2731 · REQ-2732, design.md §2, 시안 docs/mockups/doctor-pick/notes.md): 같은 '원장님' 칸의 고를 것 =
-// '전체' → 묶음 '한 분만 보기'(이름) → 묶음 '한 분 빼고 보기'('{X} 빼고', 값은 이름과 겹치지 않는 앞붙이 + 이름). '{X} 빼고'를 고르면 장마다 ctx.skip = X로
-// 나머지 원장님 것을 그리고(장 수도 나머지 기준), 그 달 원장님이 X뿐이면 종이 대신 상자(인쇄 안 됨 · 장 수 0). '전체'로 돌리는 규칙 · 쓰지 않음은 한 분만 보기와 같다
+// 원장님 한 분만 보기(spec doctor-pick REQ-2721 · REQ-2724, design.md §2, 시안 docs/mockups/doctor-pick): ctx.only = X로 종이 · 원장님별 치료율 · 신환 따라가기를
+// 그 원장님 것만 그린다(장 수도 한 분 기준). 고르는 칸은 아래 doctor-check 체크 칸이 맡는다
+// 원장님 한 분 빼고 보기(spec doctor-skip REQ-2731 · REQ-2732, design.md §2, 시안 docs/mockups/doctor-pick/notes.md): ctx.skip으로 나머지 원장님 것을 그린다
+// 원장님 체크 칸(spec doctor-check REQ-2741 · REQ-2742, design.md §2, 시안 docs/mockups/doctor-pick/notes.md): '원장님' 고르기 칸 대신 '치료 묶음' 칸 바로 뒤
+// 이름표 '원장님' + 이름마다 체크 칸(이름 목록 차례, 이름 둘 이상일 때만, 처음 모두 체크). 체크를 푼 이름(dropped)만 상태로 두고 실제 뺀 이름 = dropped ∩ 이름 목록 —
+// 그것이 이름 목록 모두면 모두 체크로 돌린다. 체크가 하나 남으면 그 칸은 누를 수 없다. 장마다 그 달 뺀 이름이 없으면 '전체', 그 달 체크한 분이 하나면 ctx.only,
+// 둘 이상이면 ctx.skip = 그 달 뺀 이름들(이름 목록 차례), 없으면 종이 대신 상자(인쇄 안 됨 · 장 수 0). 체크는 이 칸의 React 상태뿐 — 서버 · 브라우저 저장소에 쓰지 않는다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -69,17 +70,11 @@ const SAVED_DESC: Readonly<Record<Who, string>> = {
   clinic: `${LEAD}비트 PC가 저장한 달만 고를 수 있어요.`,
 }
 const GROUP_LABEL = '치료 묶음'
-// '원장님' 칸(doctor-pick AC-2721.1)과 그 달에 고른 원장님이 없을 때 상자(AC-2724.1)
+// '원장님' 체크 칸 이름표(doctor-check AC-2741.1)와 그 달에 체크한 원장님이 없을 때 상자(AC-2742.5): 체크한 분이 하나면 그 이름, 둘 이상이면 '고른 원장님'
 const DOCTOR_LABEL = '원장님'
-const ALL_DOCTORS = '전체'
 const NO_DOCTOR_TITLE = (month: string, name: string) => `${monthNo(month)}월에는 ${name} 진료가 없어요`
-const NO_DOCTOR_TEXT = "다른 달을 고르거나 원장님을 '전체'로 바꾸면 보여요."
-// 빼고 보기(doctor-skip AC-2731.1 · AC-2732.4): 고를 것 묶음 이름 둘, 빼고 고를 것 글 · 값 앞붙이(이름에 없는 글자로 시작해 이름 값과 겹치지 않음), 그 달이 X뿐일 때 상자 제목
-const ONLY_GROUP = '한 분만 보기'
-const SKIP_GROUP = '한 분 빼고 보기'
-const SKIP_OPTION = (name: string) => `${name} 빼고`
-const SKIP_VALUE = '\u0001skip:'
-const NO_OTHER_TITLE = (month: string, name: string) => `${monthNo(month)}월에는 ${name} 말고 진료한 원장님이 없어요`
+const NO_PICKED_TITLE = (month: string) => `${monthNo(month)}월에는 고른 원장님 진료가 없어요`
+const NO_DOCTOR_TEXT = '다른 달을 고르거나 원장님을 더 체크하면 보여요.'
 const EMPTY_TITLE = '아직 저장된 치료 현황이 없어요'
 const EMPTY_TEXT: Readonly<Record<Who, string>> = {
   admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 최근 3달이 저절로 저장돼요. 그다음부터 여기서 볼 수 있어요.',
@@ -122,6 +117,9 @@ const MONTH_BUTTON = `h-8 w-8 cursor-pointer text-st-ink-2 hover:bg-canvas aria-
 const MONTH_NAME = 'border-x border-line-strong px-3 leading-8 font-semibold text-st-ink'
 const SELECT = `h-8 min-w-32 cursor-pointer rounded-control border border-line-strong bg-surface px-1.5 text-small text-ink transition hover:border-muted disabled:cursor-default disabled:text-st-muted ${ds.focusRing}`
 const RANGE = 'text-caption text-st-muted'
+// '원장님' 체크 칸 줄(doctor-check AC-2741.1): 고르기 줄 칸 모양 안에서 한 줄, 넘치면 다음 줄. 체크 칸 하나 = 체크 상자 + 이름
+const DOCTOR_CHECKS = 'inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-st-ink-2'
+const DOCTOR_CHECK = 'inline-flex cursor-pointer items-center gap-1.5 has-disabled:cursor-not-allowed'
 // 상자 둘(시안 .box): 테두리 + 옅은 바탕. 안에 상자가 없다
 const BOX = 'mt-4 rounded-control border border-line-strong bg-st-canvas px-5 py-4'
 const BOX_TITLE = 'text-st-15 leading-6 font-semibold text-st-ink'
@@ -167,16 +165,8 @@ type ExtraMonth = { version: string; month: InjWeekMonth | null }
 // 눌린 묶음 하나의 묻기: 묶음 열쇠 · 판 · 묻기(저장 줄이 없으면 null)
 type ExtraAsk = { group: StatsRxGroup; key: string; version: string; ask: InjWeekAsk | null }
 const extraSlot = (key: string, month: string) => `${key}|${month}`
-// 달마다 그릴 것: 종이 보기 하나, 또는 고른 원장님이 그 달에 없으면 상자 제목(doctor-pick AC-2724.1)
+// 달마다 그릴 것: 종이 보기 하나, 또는 체크한 원장님이 그 달에 없으면 상자 제목(doctor-check AC-2742.5)
 type Sheet = { month: string; page: InjWeekPage; ctx: InjPaperContext; view: InjPaperView } | { month: string; missing: string }
-// '원장님' 칸에서 고른 것: 한 분만(only) · 한 분 빼고(skip) — null = '전체'
-type DoctorPick = { kind: 'only' | 'skip'; name: string }
-// 고르기 칸 값 ↔ 고른 것('' = '전체', 이름 = 한 분만, SKIP_VALUE + 이름 = 한 분 빼고)
-const doctorValueOf = (pick: DoctorPick | null) => (pick === null ? '' : pick.kind === 'skip' ? `${SKIP_VALUE}${pick.name}` : pick.name)
-function doctorPickOf(value: string): DoctorPick | null {
-  if (value === '') return null
-  return value.startsWith(SKIP_VALUE) ? { kind: 'skip', name: value.slice(SKIP_VALUE.length) } : { kind: 'only', name: value }
-}
 
 const monthName = (month: string) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`
 const monthNo = (month: string) => Number(month.slice(5, 7))
@@ -203,13 +193,13 @@ type Props = {
 }
 
 export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved }: Props) {
-  const ids = { month: useId(), span: useId(), memo: useId() }
+  const ids = { month: useId(), span: useId(), memo: useId(), doctor: useId() }
   const [month, setMonth] = useState<string | null>(null)
   const [span, setSpan] = useState<Span>('one')
   const [picked, setPicked] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  // '원장님' 칸에서 고른 것(null = '전체', doctor-pick 한 분만 · doctor-skip 한 분 빼고)
-  const [doctor, setDoctor] = useState<DoctorPick | null>(null)
+  // '원장님' 체크 칸에서 체크를 푼 이름(doctor-check AC-2741.2 · 2741.3). [] = 모두 체크
+  const [dropped, setDropped] = useState<readonly string[]>([])
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
@@ -412,22 +402,33 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     const row = shown?.kind === 'ready' ? shown.rows?.find((r) => r.month === page.month.month) : undefined
     return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
   }
-  // '원장님' 칸(doctor-pick AC-2721.1·2721.2): 고를 것 = 보이는 장들의 이름, 둘 이상일 때만 칸. 고른 이름이 고를 것에 없으면 '전체'로 돌린다
-  // (AC-2721.3 · doctor-skip AC-2731.2 — 한 분만 · 한 분 빼고 같은 규칙)
+  // '원장님' 체크 칸(doctor-check AC-2741.1): 이름 목록 = 보이는 장들의 이름, 둘 이상일 때만 칸.
+  // 실제 뺀 이름 = dropped ∩ 이름 목록(이름 목록 차례). 그것이 이름 목록 모두면 모두 체크로 돌린다(AC-2741.3 — 이름 목록이 비면 그대로 둔다)
   const doctorNames = injDoctorNames(pages)
   const doctorPick = doctorNames.length > 1
-  const doctorChoice = doctor !== null && doctorPick && doctorNames.includes(doctor.name) ? doctor : null
-  if (doctor !== null && doctorChoice === null) setDoctor(null)
-  // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다). 한 분 보기면 ctx.only = X, 그 달에 X가 없으면 상자(AC-2724.1).
-  // 빼고 보기면 ctx.skip = X, 그 달 원장님이 X뿐이면 상자(doctor-skip AC-2732.4)
+  const cut = doctorNames.filter((name) => dropped.includes(name))
+  const allCut = doctorNames.length > 0 && cut.length === doctorNames.length
+  if (allCut && dropped.length > 0) setDropped([])
+  const off = allCut ? [] : cut
+  // 체크한 이름(이름 목록 차례). 하나 남으면 그 칸은 누를 수 없다(AC-2741.2). single = 체크한 이름이 하나일 때 그 이름(상자 제목, AC-2742.5)
+  const kept = doctorNames.filter((name) => !off.includes(name))
+  const single = kept.length === 1 ? kept[0] : undefined
+  const toggleDoctor = (name: string) => {
+    if (off.includes(name)) setDropped(dropped.filter((other) => other !== name))
+    else if (kept.length > 1) setDropped([...dropped, name])
+  }
+  // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다, AC-2742.6). 그 달 뺀 이름이 없으면 '전체'(AC-2742.1 · 2742.2),
+  // 그 달 체크한 분이 하나면 ctx.only(AC-2742.3), 둘 이상이면 ctx.skip = 그 달 뺀 이름들(이름 목록 차례, AC-2742.4), 없으면 상자(AC-2742.5)
   const views = pages.map((page): Sheet => {
     const month = page.month.month
     const base = ctxOf(page)
-    if (doctorChoice === null) return { month, page, ctx: base, view: injPaper(page, base) }
-    const { kind, name } = doctorChoice
-    if (kind === 'only' && !page.month.doctors.some((doc) => doc.name === name)) return { month, missing: NO_DOCTOR_TITLE(month, name) }
-    if (kind === 'skip' && injSkipDoctor(page, name) === null) return { month, missing: NO_OTHER_TITLE(month, name) }
-    const pageCtx: InjPaperContext = kind === 'only' ? { ...base, only: name } : { ...base, skip: name }
+    const here = page.month.doctors.map((doc) => doc.name)
+    const out = off.filter((name) => here.includes(name))
+    if (out.length === 0) return { month, page, ctx: base, view: injPaper(page, base) }
+    const stay = [...new Set(here.filter((name) => !off.includes(name)))]
+    const [one] = stay
+    if (one === undefined) return { month, missing: single === undefined ? NO_PICKED_TITLE(month) : NO_DOCTOR_TITLE(month, single) }
+    const pageCtx: InjPaperContext = stay.length === 1 ? { ...base, only: one } : { ...base, skip: out }
     return { month, page, ctx: pageCtx, view: injPaper(page, pageCtx) }
   })
   // 원장님별 치료율 보기(AC-2565.2): 고른 묶음(그 장) + 눌린 묶음마다 그 달 답(없으면 null → '–')
@@ -475,26 +476,21 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
         )}
         {groupField}
         {doctorPick && (
-          <label className={TOOL}>
-            {DOCTOR_LABEL}
-            <select value={doctorValueOf(doctorChoice)} onChange={(e) => setDoctor(doctorPickOf(e.target.value))} className={SELECT}>
-              <option value="">{ALL_DOCTORS}</option>
-              <optgroup label={ONLY_GROUP}>
-                {doctorNames.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={SKIP_GROUP}>
-                {doctorNames.map((name) => (
-                  <option key={name} value={`${SKIP_VALUE}${name}`}>
-                    {SKIP_OPTION(name)}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
+          <fieldset aria-labelledby={ids.doctor} className={DOCTOR_CHECKS}>
+            <span id={ids.doctor}>{DOCTOR_LABEL}</span>
+            {doctorNames.map((name) => {
+              const on = !off.includes(name)
+              return (
+                <label key={name} className={DOCTOR_CHECK}>
+                  <span className={ds.checkboxWrap}>
+                    <input type="checkbox" checked={on} disabled={on && single !== undefined} onChange={() => toggleDoctor(name)} className={ds.checkbox} />
+                    <Icon name="check" className={ds.checkboxMark} />
+                  </span>
+                  {name}
+                </label>
+              )
+            })}
+          </fieldset>
         )}
         {full && (
           <span className={TOOL}>
