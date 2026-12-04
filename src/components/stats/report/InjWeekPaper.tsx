@@ -17,7 +17,7 @@ import {
   type InjTd,
 } from './injWeekText'
 
-// 주차별 치료 현황 종이 두 장 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
+// 주차별 치료 현황 종이 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
 // 글자·숫자·막대 폭은 injPaper가 만든 보기(InjPaperView) 그대로 놓고, 여기서는 색·막대·그래프만 입힌다.
 // 1장 = InjWeekPaper(머리 띠 · 요약 칸 일곱 · 원장님 표 열넷 칸 · 총평 · 그래프 넷 · 계산 글 · 쪽 번호),
 // 2장 = InjComparePaper(나란히 · 신환 행방 · 1회 신환 환자 · 치료한 날 진료비 · 쪽 번호). 원장님이 셋 이상이면 둘 다 여러 장으로 나뉜다(아래 장 나누기).
@@ -42,7 +42,7 @@ const pageNo = (view: Pick<InjPaperView, 'rooms'>, n: number) => `${n} / ${injSh
 const chunks = <T,>(list: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(list.length / size) }, (_, k) => list.slice(k * size, (k + 1) * size))
 
 // 화면은 A4 가로 비율(1120 × 792px, 내용이 길면 늘어남). 인쇄 색 그대로(띠·표 머리·막대)
-const PAPER ='flex w-280 min-h-198 flex-col border border-line-strong bg-surface text-st-ink'
+const PAPER = 'flex w-280 min-h-198 flex-col border border-line-strong bg-surface text-st-ink'
 const PAPER_STYLE: CSSProperties = { fontSize: 10.5, lineHeight: 1.4, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }
 const BODY = 'flex flex-col gap-3 px-6 pt-3 pb-2'
 const BODY_2 = 'flex flex-col gap-6 px-6 pt-4 pb-3'

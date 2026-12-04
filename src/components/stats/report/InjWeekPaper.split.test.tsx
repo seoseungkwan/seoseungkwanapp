@@ -66,7 +66,7 @@ const roomTitles = (sheet: Element) => parts(sheet, 'room').map((room) => room.g
 const chartList = (sheet: Element) => parts(sheet, 'chart')[0]!.parentElement!
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
 /** 장 안 큰 칸(다른 data-part 안에 있지 않은 data-part) 차례 — 나눔을 보는 데 쓰는 것만, 같은 칸이 잇달면 하나로 */
-const BLOCKS = ['band', 'room', 'review', 'side', 'fate', 'once', 'fee', 'foot']
+const BLOCKS = ['band', 'kpi', 'room', 'review', 'chart', 'side', 'fate', 'once', 'fee', 'foot']
 const blocksOf = (sheet: Element) =>
   [...sheet.querySelectorAll('[data-part]')]
     .filter((el) => el.parentElement?.closest('[data-part]') === null)
@@ -101,14 +101,14 @@ describe('AC-2553.1: 그 달 장 수 injSheetCount', () => {
 })
 
 describe('AC-2551.1: 원장님 둘 이하 — 1장은 지금 그대로 한 장', () => {
-  it.each([1, 2])('AC-2551.1: 원장님 %i명이면 장 하나(week)에 띠 · 요약 칸 일곱 · 표 전부 · 총평 · 그래프 넷 한 줄 · 계산 줄, 쪽 번호 1 / 2', (n) => {
+  it.each([0, 1, 2])('AC-2551.1: 원장님 %i명이면 장 하나(week)에 띠 · 요약 칸 일곱 · 표 전부 · 총평 · 그래프 넷 한 줄 · 계산 줄, 쪽 번호 1 / 2', (n) => {
     const view = viewOf(n)
     const sheets = drawWeek(view)
     expect(sheets).toHaveLength(1)
     const sheet = sheets[0]!
     expect(sheet.getAttribute('data-sheet')).toBe('week')
     expect(sheet.getAttribute('aria-label')).toBe(view.band.title)
-    expect(blocksOf(sheet)).toEqual(['band', 'room', 'review', 'foot'])
+    expect(blocksOf(sheet)).toEqual(['band', 'kpi', ...(n > 0 ? ['room'] : []), 'review', 'chart', 'foot'])
     expect(parts(sheet, 'kpi')).toHaveLength(7)
     expect(roomTitles(sheet)).toEqual(view.rooms.map((room) => room.title))
     expect(parts(sheet, 'chart')).toHaveLength(4)
@@ -125,8 +125,9 @@ describe('AC-2551.2: 원장님 셋 이상 — 요약 장', () => {
     expect(sheet.getAttribute('data-sheet')).toBe('summary')
     expect(sheet.getAttribute('aria-label')).toBe(view.band.title)
     expect(bandTitle(sheet)).toBe(view.band.title)
-    expect(blocksOf(sheet)).toEqual(['band', 'review', 'foot'])
+    expect(blocksOf(sheet)).toEqual(['band', 'kpi', 'review', 'chart', 'foot'])
     expect(parts(sheet, 'kpi')).toHaveLength(7)
+    expect(classes(parts(sheet, 'kpi')[0]!.parentElement!)).toEqual(expect.arrayContaining(['grid', 'grid-cols-7']))
     expect(parts(sheet, 'room')).toHaveLength(0)
     expect(parts(sheet, 'chart').map((chart) => within(chart).getByRole('heading', { level: 5 }).textContent)).toEqual(view.charts.map((chart) => chart.name))
     expect(classes(chartList(sheet))).toEqual(expect.arrayContaining(['grid', 'grid-cols-2']))
@@ -189,7 +190,7 @@ describe('AC-2551.3: 원장님 셋 이상 — 원장님 표 장(넷씩)', () => 
 })
 
 describe('AC-2552.1: 원장님 둘 이하 — 2장은 지금 그대로 한 장', () => {
-  it.each([1, 2])('AC-2552.1: 원장님 %i명이면 장 하나(compare)에 나란히? · 신환 행방 · 1회 신환 · 진료비 · 계산 줄, 쪽 번호 2 / 2', (n) => {
+  it.each([0, 1, 2])('AC-2552.1: 원장님 %i명이면 장 하나(compare)에 나란히? · 신환 행방 · 1회 신환 · 진료비 · 계산 줄, 쪽 번호 2 / 2', (n) => {
     const view = viewOf(n)
     const sheets = drawCompare(view)
     expect(sheets).toHaveLength(1)
