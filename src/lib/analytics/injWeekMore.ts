@@ -5,7 +5,7 @@ import { doctorLabel, loadedInMonth, type InjWeekInput } from './injWeek'
 import type { ValuePay } from './patientValue'
 
 // 주차별 주사치료 현황 2장(원장님 비교) [환자 자료 구역] (spec inj-week AC-8401.9·AC-8401.10, design.md §1-2)
-// + 신환 따라가기(spec treat-cohort REQ-2571, design.md §1).
+// + 신환 따라가기(spec treat-cohort REQ-2571, design.md §1) · 재 묶음 간격 grpSpan(spec cohort-revisit REQ-2581, design.md §1).
 // 환자·날·원장님·신환·주사 판정은 1장(injWeekMonth)과 같고(seenDays, 같은 이름 규칙), 원장님 줄은 이름으로 묶는다 —
 // 코드가 달라도 이름이 같으면 한 줄이다. 결과에는 원장님 이름·숫자와 신환 따라가기의 날짜 둘(센 끝 날 to·다음 달 말일 last)만 있다
 // (환자 번호·환자별 날짜·환자별 금액 없음)
@@ -17,7 +17,8 @@ export type InjMoreInput = Omit<InjWeekInput, 'doctorDays'> & {
 
 const WINDOW = 30 // 신환 날 + 30일 안 재방문(room-rx 신환 재방문과 같은 규칙)
 const dayKey = (p: number, d: string) => `${p}|${d}`
-const newCell = (): InjCohortCell => ({ fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0 })
+// Worker가 만드는 칸은 늘 grpSpan을 갖는다(빈 칸도 0)
+const newCell = (): Required<InjCohortCell> => ({ fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0, grpSpan: 0 })
 
 export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjFee[] | null; cohort: InjCohort } {
   const { range } = input
@@ -98,7 +99,7 @@ export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjF
     const was = firstDay.get(p)
     if (was === undefined || compareYmd(d, was) < 0) firstDay.set(p, d)
   }
-  const cohorts = new Map<string, { name: string; cell: InjCohortCell }>()
+  const cohorts = new Map<string, { name: string; cell: Required<InjCohortCell> }>()
   const total = newCell() // 모든 신환(= 원장님 줄의 합)
   for (const [p, first] of firstDay) {
     const name = nameOf(seen.get(dayKey(p, first))!.doc)
@@ -107,17 +108,26 @@ export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjF
       row = { name, cell: newCell() }
       cohorts.set(name, row)
     }
-    // 첫날부터 followTo까지 그 환자 내원 날(오름차순 목록에서 첫날 자리부터): k = visits, 그 묶음 날 = grpVisits
+    // 첫날부터 followTo까지 그 환자 내원 날(오름차순 목록에서 첫날 자리부터): k = visits, 그 묶음 날 = grpVisits,
+    // 처음·마지막 묶음 날 = grpStart·grpEnd(cohort-revisit AC-2581.1)
     const list = patientDays.get(p)!
     let visits = 0
     let grpVisits = 0
     let lastSeen = first
+    let grpStart: string | null = null
+    let grpEnd: string | null = null
     for (let i = list.indexOf(first); i < list.length && compareYmd(list[i]!, followTo) <= 0; i++) {
       const d = list[i]!
       visits++
-      if (seen.get(dayKey(p, d))!.groups[0] === true) grpVisits++
+      if (seen.get(dayKey(p, d))!.groups[0] === true) {
+        grpVisits++
+        grpStart ??= d
+        grpEnd = d
+      }
       lastSeen = d
     }
+    // 묶음 날이 둘 이상이면 (마지막 묶음 날 − 처음 묶음 날). 하나면 처음 = 마지막이라 0, 없으면 0
+    const grpSpan = grpStart !== null && grpEnd !== null ? diffDays(grpStart, grpEnd) : 0
     const grpFirst = seen.get(dayKey(p, first))!.groups[0] === true
     for (const c of [row.cell, total]) {
       c.fresh++
@@ -129,6 +139,7 @@ export function injWeekMore(input: InjMoreInput): { fates: InjFate[]; fees: InjF
       }
       if (grpVisits > 0) c.grpFresh++
       if (grpFirst) c.grpFirst++
+      c.grpSpan += grpSpan
     }
   }
 
