@@ -28,10 +28,16 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 // 탭이 보이는 중이 아니면 보일 때까지 기다렸다가 runUpload를 한 번 부른다(탭 사이를 옮겨도 앱 틀이 남아 다시 부르지 않는다).
 // 단 비트 화면이 통로를 쥐고 있어 못 잡았거나 화면에게 비켜 끊었으면('lane-busy') 그만두지 않고, 이 쪽이 열려 있는 동안
 // 통로가 풀리면(쥔 화면이 모두 떠나면, bitLane.waitBackground) 다시 15초 · 보이는 중을 기다려 그날 할 일을 다시 해 본다
-// (AC-8021.8, 마지막 검토 뒤 고침). 한 번에 하나만 돌고, 다 끝난 뒤('ended')에는 다시 돌지 않는다.
+// (AC-8021.8, 마지막 검토 뒤 고침). 한 번에 하나만 돌고, 같은 날에는 다 끝난 뒤('ended') 다시 돌지 않는다.
+// 켜 둔 탭(spec upload-new-day REQ-2501): 5분마다 한국 날짜를 보고, 마지막으로 시작한 날과 다르면 다시 15초 · 보이는 중을 기다려 돈다.
+// 도는 중에 탭이 숨어 끊겼으면(끝날 때 보이는 중이 아님) 같은 날 다음 날짜 확인에서 다시 해 본다(하루 CUT_RETRIES번까지, AC-2501.8).
+// 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다
 
 export const START_DELAY_MS = 15_000
+// 날짜 확인 사이(AC-2501.1)와 숨어서 끊긴 뒤 같은 날 다시 해 보는 수(AC-2501.8)
+export const DAY_CHECK_MS = 5 * 60_000
+export const CUT_RETRIES = 3
 
 // 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6),
 // 통계 통째 저장 표시·저장도 표, 만든 줄은 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6)
@@ -97,7 +103,7 @@ const readGroupsWithPicks = (): Promise<UploadGroups> =>
       ),
   ]).then(([groups, pick]) => (pick.ok ? { ...groups, picks: pick.picks } : groups))
 
-async function startUpload(signal: AbortSignal): Promise<RunEnd> {
+async function startUpload(signal: AbortSignal, today: string): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
   if (runtime === undefined) return 'ended'
@@ -115,7 +121,7 @@ async function startUpload(signal: AbortSignal): Promise<RunEnd> {
     locks: typeof navigator !== 'undefined' ? navigator.locks : undefined,
     subtle: globalThis.crypto?.subtle,
     now: Date.now,
-    today: todayInKorea(),
+    today,
     tab: crypto.randomUUID(),
     page: document,
     signal,
@@ -128,17 +134,34 @@ export function AutoUpload(): null {
     if (readOnly) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
+    let dayTimer: ReturnType<typeof setTimeout> | undefined
     let stopWaiting = () => {}
     let running = false
+    // 마지막으로 시작한 한국 날짜(아직 시작 전이면 null) · 그 run이 숨어서 끊겼나 · 그 날 끊긴 뒤 다시 해 본 수
+    let ranDay: string | null = null
+    let cut = false
+    let retries = 0
     const start = () => {
       if (running || controller.signal.aborted) return
+      // 기다리던 다른 시작 길은 이 시작으로 끝난다(AC-2501.2)
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      stopWaiting()
+      stopWaiting = () => {}
+      const today = todayInKorea()
+      if (today !== ranDay) retries = 0
+      ranDay = today
+      cut = false
       running = true
-      startUpload(controller.signal)
+      startUpload(controller.signal, today)
         .catch((): RunEnd => 'ended')
         .then((end) => {
           running = false
-          if (end !== 'lane-busy' || controller.signal.aborted) return
-          stopWaiting()
+          if (controller.signal.aborted) return
+          if (end !== 'lane-busy') {
+            cut = document.visibilityState !== 'visible'
+            return
+          }
           stopWaiting = waitBackground(later)
         })
     }
@@ -156,9 +179,23 @@ export function AutoUpload(): null {
       clearTimeout(timer)
       timer = setTimeout(whenVisible, START_DELAY_MS)
     }
+    // 5분마다: 날짜가 바뀌었거나(AC-2501.1) 같은 날 숨어서 끊겼으면(AC-2501.8) 15초 뒤 다시. 도는 중·첫 시작 전이면 넘어간다
+    const checkDay = () => {
+      if (!running && ranDay !== null) {
+        if (todayInKorea() !== ranDay) later()
+        else if (cut && retries < CUT_RETRIES) {
+          cut = false
+          retries += 1
+          later()
+        }
+      }
+      dayTimer = setTimeout(checkDay, DAY_CHECK_MS)
+    }
     later()
+    dayTimer = setTimeout(checkDay, DAY_CHECK_MS)
     return () => {
       clearTimeout(timer)
+      clearTimeout(dayTimer)
       stopWaiting()
       document.removeEventListener('visibilitychange', onVisible)
       controller.abort()
