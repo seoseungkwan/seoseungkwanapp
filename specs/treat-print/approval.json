@@ -1,0 +1,17 @@
+{
+  "status": "approved",
+  "feature": "treat-print",
+  "approved_at": "2026-12-04T02:15:07Z",
+  "approved_via": "user-prompt",
+  "session_id": "12353fe4-14f0-4c5e-bf24-0b098b87b9e6",
+  "spec_sha256": "dee1e684b5b97775cfe4d6b4b9615d88a82eff6901f4b106fb8ead63ee59a484",
+  "scope": [
+    "src/components/stats/report/InjWeekPaper.split.test.tsx",
+    "src/components/stats/report/InjWeekPaper.test.tsx",
+    "src/components/stats/report/InjWeekPaper.tsx",
+    "src/components/stats/report/InjWeekSection.test.tsx",
+    "src/components/stats/report/InjWeekSection.tsx",
+    "src/components/stats/report/injWeekText.test.ts",
+    "src/components/stats/report/injWeekText.ts"
+  ]
+}
