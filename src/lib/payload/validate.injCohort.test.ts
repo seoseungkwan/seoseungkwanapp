@@ -537,7 +537,7 @@ describe('AC-2592.1·AC-2592.2 validateInjWeekSave: 칸 열하나(셋 있음)는
     expect(validateInjWeekSave(b)).toEqual(b)
   })
 
-  it('AC-2592.1: 셋 관계의 경계값 — firstGap = firstBack · firstGap = grpSpan · 셋 0 · firstBack = grpFirst = back = firstRepeat = grpVisits − grpFresh · firstGap = 61 × firstBack · 모든 칸 0', () => {
+  it('AC-2592.1 · AC-2591.2: 셋 관계의 경계값 — firstGap = firstBack · firstGap = grpSpan · 셋 0 · firstBack = grpFirst = back = firstRepeat = grpVisits − grpFresh · firstGap = 61 × firstBack · 모든 칸 0', () => {
     for (const cell of [
       f(GA8, 2, 2, 2),
       f(GA8, 2, 2, 20),
@@ -620,7 +620,7 @@ describe('AC-2592.1 validateInjWeekSave: 셋이 하나라도 틀리면 몸 전�
     ),
   ]
 
-  it.each(breakers)('AC-2592.1: %s이면 null', (_, breakOf) => {
+  it.each(breakers)('AC-2592.1 · AC-2591.2: %s이면 null', (_, breakOf) => {
     expect(validateInjWeekSave(body11())).not.toBeNull() // 고치기 전 몸(칸 열하나)은 통과한다
     expect(validateInjWeekSave(breakOf())).toBeNull()
   })
