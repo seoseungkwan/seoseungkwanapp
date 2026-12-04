@@ -122,10 +122,10 @@ describe('injOneDoctor — 그 원장님 것만 거른 장', () => {
 // ── doctor-skip: 원장님 한 분 빼고 보기(spec doctor-skip REQ-2732, design.md §1 'injDoctor.ts') ──
 describe('injSkipDoctor — 그 원장님만 뺀 장', () => {
   it('AC-2732.1 · AC-2732.2: 그 달은 X 아닌 줄만(합 = 나머지 줄 합), 앞 달도 같은 방법, 신환 행방 · 치료한 날 진료비는 X 아닌 줄만, 신환 따라가기는 X 칸만 빼고 병원 전체 그대로', () => {
-    // 앞 달 10월에는 김하늘이 없다 — 앞 달도 줄 합으로 센다(병원 칸 days 11이 아니라 9 + 7 = 16)
+    // 앞 달 10월에는 김하늘이 없다 — 앞 달도 줄 합으로 센다. 진료일수만 줄 합(9 + 7 = 16)과 병원 칸 진료일수(11) 가운데 작은 값(같은 날 겹쳐 세지 않게)
     expect(injSkipDoctor(PAGE, KIM)).toEqual({
       month: { ...NOV, doctors: [PARK_NOV], total: PARK_NOV.total },
-      previous: { ...OCT, doctors: [PARK_OCT, LEE_OCT], total: c(16, 13, 7, 150, 70, 5_000_000, 1) },
+      previous: { ...OCT, doctors: [PARK_OCT, LEE_OCT], total: c(11, 13, 7, 150, 70, 5_000_000, 1) },
       fates: [FATES[1]],
       fees: [FEES[1]],
       cohort: { ...COHORT, doctors: [COHORT.doctors[1]], total: COHORT.total },

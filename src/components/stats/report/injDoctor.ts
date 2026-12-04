@@ -26,11 +26,16 @@ function sumCells(cells: readonly InjCell[]): InjCell {
   return cells.every((cell) => cell.once !== undefined) ? { ...total, once: add((cell) => cell.once ?? 0) } : total
 }
 
-/** 이름이 keep에 맞는 줄만 남긴 달(합 = 그 줄들 total 합). 남은 줄이 없으면 null */
+/**
+ * 이름이 keep에 맞는 줄만 남긴 달(합 = 그 줄들 total 합). 남은 줄이 없으면 null.
+ * 진료일수만 줄 합과 병원 칸 진료일수 가운데 작은 값 — 병원 칸은 날짜를 한 번씩 센 수라(Worker injWeek), 원장님 여럿이 같은 날 진료하면
+ * 줄 합은 그날을 겹쳐 센다(하루 재진 · 일평균 진료비가 작아짐). 줄이 하나면 원장님 진료일수 ≤ 병원 진료일수라 그대로다
+ */
 function keptMonth(month: InjWeekMonth, keep: (name: string) => boolean): InjWeekMonth | null {
   const doctors = month.doctors.filter((doctor) => keep(doctor.name))
   if (doctors.length === 0) return null
-  return { ...month, doctors, total: sumCells(doctors.map((doctor) => doctor.total)) }
+  const total = sumCells(doctors.map((doctor) => doctor.total))
+  return { ...month, doctors, total: { ...total, days: Math.min(total.days, month.total.days) } }
 }
 
 /** 이름이 keep에 맞는 것만 거른 장. 그 달에 남은 줄이 없으면 null. 신환 따라가기 병원 전체(total)는 그대로 */

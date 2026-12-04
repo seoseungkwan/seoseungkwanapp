@@ -1094,10 +1094,10 @@ describe('injPaper — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   const NOV3: InjWeekMonth = { ...NOV, doctors: [KIM, PARK, LEE], total: c(26, 73, 56, 939, 673, 59_345_679, 25) }
   const OCT3: InjWeekMonth = { ...OCT, doctors: [...OCT.doctors, LEE_OCT], total: c(30, 70, 51, 950, 650, 52_500_000, 21) }
   const PAGE3 = page(NOV3, OCT3, { fates: [...FATES, LEE_FATE], fees: [...FEES, LEE_FEE] })
-  // 박바다가 처음부터 없던 달(병원 칸 = 김하늘 + 이구름 줄 합) — 전체 보기로 그리면 빼고 보기와 숫자가 같아야 한다
+  // 박바다가 처음부터 없던 달(병원 칸 = 김하늘 + 이구름 줄 합, 진료일수는 병원 진료일수 26 · 30) — 전체 보기로 그리면 빼고 보기와 숫자가 같아야 한다
   const KL = page(
-    { ...NOV3, doctors: [KIM, LEE], total: c(33, 53, 41, 789, 573, 44_345_679, 18) },
-    { ...OCT3, doctors: [OCT.doctors[1]!, LEE_OCT], total: c(45, 50, 34, 800, 545, 42_500_000, 13) },
+    { ...NOV3, doctors: [KIM, LEE], total: c(26, 53, 41, 789, 573, 44_345_679, 18) },
+    { ...OCT3, doctors: [OCT.doctors[1]!, LEE_OCT], total: c(30, 50, 34, 800, 545, 42_500_000, 13) },
     { fates: [FATES[0]!, LEE_FATE], fees: [FEES[0]!, LEE_FEE] },
   )
   const chipped = (band: ReturnType<typeof injPaper>['band'], chip: string) => ({ ...band, chips: [band.chips[0], band.chips[1], chip, band.chips[3]] })
@@ -1114,14 +1114,14 @@ describe('injPaper — 원장님 한 분 빼고 보기(ctx.skip)', () => {
   })
 
   it("AC-2732.1: 요약 칸 일곱은 나머지 합(김하늘 + 이구름)과 앞 달 나머지 합으로 세고, 이름은 앞말 '병원 '을 뺀다", () => {
-    // 11월 나머지 41/53 · 573/789 · 1회 18/41 · 재진 789 ÷ 33일 · 44,345,679원, 10월 나머지 34/50 · 545/800 · 13/34 · 800 ÷ 45일 · 42,500,000원
+    // 11월 나머지 41/53 · 573/789 · 1회 18/41 · 재진 789 ÷ 26일(줄 합 33일과 병원 26일 가운데 작은 값) · 44,345,679원, 10월 나머지 34/50 · 545/800 · 13/34 · 800 ÷ 30일(45일과 30일 가운데) · 42,500,000원
     const view = injPaper(PAGE3, SKIP)
     expect(view.kpis).toEqual([
       { label: '신환 도수 치료율', value: '77.4%', delta: { text: '▲ 9.4%p', dir: 'up' } },
       { label: '재진 도수 치료율', value: '72.6%', delta: { text: '▲ 4.5%p', dir: 'up' } },
       { label: '1회 신환율', value: '43.9%', delta: { text: '▲ 5.7%p', dir: 'up' } },
-      { label: '하루 재진', value: '23.9건', delta: { text: '▲ 6.1건', dir: 'up' } },
-      { label: '일평균 진료비', value: '1,343,808원', delta: { text: '▲ 42.3%', dir: 'up' } },
+      { label: '하루 재진', value: '30.3건', delta: { text: '▲ 3.7건', dir: 'up' } },
+      { label: '일평균 진료비', value: '1,705,603원', delta: { text: '▲ 20.4%', dir: 'up' } },
       { label: '1회 진료비', value: '52,667원', delta: { text: '▲ 5.3%', dir: 'up' } },
       { label: '총 진료비', value: '44,345,679원', delta: { text: '▲ 4.3%', dir: 'up' } },
     ])
@@ -1142,7 +1142,7 @@ describe('injPaper — 원장님 한 분 빼고 보기(ctx.skip)', () => {
     const view = injPaper(PAGE3, { ...SKIP, note: ' 상담 문구 ' })
     expect(view.review.title).toBe('이달의 총평 · 11월')
     expect(view.review.lines.map(lineText)).toEqual([
-      '박바다 원장 빼고: 신환 도수 치료율 77.4% (▲ 9.4%p) · 1회 신환율 43.9% (▲ 5.7%p) · 재진 도수 치료율 72.6% (▲ 4.5%p) · 하루 재진 23.9건 ▲ 6.1건 · 일평균 진료비 ▲ 42.3%',
+      '박바다 원장 빼고: 신환 도수 치료율 77.4% (▲ 9.4%p) · 1회 신환율 43.9% (▲ 5.7%p) · 재진 도수 치료율 72.6% (▲ 4.5%p) · 하루 재진 30.3건 ▲ 3.7건 · 일평균 진료비 ▲ 20.4%',
       '김하늘 원장(진료비 가장 많음) 기준 이구름 원장: 신환 도수 치료율 ▼ 17.5%p · 재진 도수 치료율 ▼ 23.8%p · 진료비 5%',
     ])
     expect(view.review.mine).toBe('직접 쓴 말: 상담 문구')
