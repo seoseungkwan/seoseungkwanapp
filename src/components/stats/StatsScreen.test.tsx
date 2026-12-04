@@ -5683,16 +5683,16 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     it('AC-8203.1: keepAt 조각을 저장하면 기본 주사 묶음으로 Worker에 달 목록 없이 한 번, 그다음 가장 새 달부터 한 달씩 물어 모은 장을 saveRowsOf 모양으로 저장한다(덜 불러온 이번 달도)', async () => {
       const asked = realCollectLogged()
       const { fake } = await loaded(() => savingWorker(answerAll))
-      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
-      expect(collectInjPages).toHaveBeenCalledTimes(1)
+      // 묶음 목록에 처방 든 묶음이 둘이라 다른 묶음(SAVED_GROUP)도 그 뒤에 모은다(tab-save-all AC-2701.1). 여기서는 저장 묶음 차례(첫 모으기·첫 저장)를 본다
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2))
+      expect(collectInjPages).toHaveBeenCalledTimes(2)
       expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([KEY, { newest: 13 }])
-      expect(asked).toEqual([
-        [
-          { months: [], group: KEY },
-          { months: ['2026-11'], group: KEY },
-          { months: ['2026-10'], group: KEY },
-          { months: ['2026-09'], group: KEY },
-        ],
+      expect(asked).toHaveLength(2)
+      expect(asked[0]).toEqual([
+        { months: [], group: KEY },
+        { months: ['2026-11'], group: KEY },
+        { months: ['2026-10'], group: KEY },
+        { months: ['2026-09'], group: KEY },
       ])
       // 묻기는 이 화면의 Worker(useStatsWorker.injWeek)로 간다
       for (const request of asked[0]!) expect(injSent(fake.sent)).toContainEqual({ type: 'inj-week', streamId: expect.any(String), months: [...request.months], group: KEY })
@@ -5716,6 +5716,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
 
     it('AC-8203.1: 나눠 읽기면 keepAt 조각을 저장한 뒤 한 번만 모은다(다른 조각은 모으지 않는다)', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나 — 모으기 한 번 = collectInjPages 한 번
       const port = fakeChrome()
       fakeWorker()
       draw()
@@ -5743,6 +5744,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
 
     it.each(['none', 'old-helper', 'no-group'] as const)('AC-8203.2: Worker 답이 %s이면 저장하지 않고 화면도 그대로다', async (kind) => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나(여럿일 때 묶음마다는 AC-2701.x)
       const asked = realCollectLogged()
       await loaded(() => savingWorker(() => ({ kind })))
       await waitFor(() => expect(asked).toHaveLength(1))
@@ -5770,6 +5772,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
 
     it('AC-8203.2: 저장(saveInjWeeks)이 실패해도 조용히 버리고 오류 카드·안내가 없다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나(여럿일 때 다음 묶음은 AC-2701.2)
       vi.mocked(collectInjPages).mockResolvedValue([OCT])
       vi.mocked(saveInjWeeks).mockRejectedValue(Object.assign(new Error('가짜 실패'), { code: 'E-STATS-SAVE-FAILED' }))
       await loaded()
@@ -5782,6 +5785,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
 
     // 보고 카드도 같은 Worker에 묻기 때문에 Worker 실패는 카드 자기 오류 카드(inj-week 그대로)가 된다. 여기서는 모으기의 묻기만 실패시킨다
     it('AC-8203.2: 모으기의 Worker 묻기가 실패해도(모으기가 거절) 조용히 버리고 저장하지 않으며 오류 카드가 없다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나(여럿일 때 다음 묶음은 AC-2701.2)
       vi.mocked(collectInjPages).mockImplementation((_ask, group, pick, alive) =>
         realCollect(async () => Promise.reject(Object.assign(new Error('가짜 실패'), { code: 'E-ANALYZE-FAILED' })), group, pick, alive),
       )
@@ -5794,6 +5798,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
 
     it('AC-8203.3: 새 불러오기의 keepAt 조각을 Worker에 보내기 전에 앞 모으기의 alive가 거짓이 되고, 앞 모으기가 늦게 준 장은 저장하지 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나 — 모으기마다 collectInjPages 한 번(여럿일 때 남은 묶음은 AC-2701.3)
       const first = deferred<InjWeekPage[]>()
       vi.mocked(collectInjPages).mockReturnValueOnce(first.promise)
       const { port, fake } = await loaded()
@@ -5818,6 +5823,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
 
     it('AC-8203.3: (진짜 모으기) 앞 모으기가 답을 기다리는 동안 다시 불러오면 앞 모으기는 그 답을 쓰지 않고 더 묻지 않으며, 새 모으기만 저장한다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([INJ_GROUP]) // 묶음 하나 — 모으기마다 asked 한 칸(여럿일 때 남은 묶음은 AC-2701.3)
       const asked = realCollectLogged()
       const port = fakeChrome()
       const fake = savingWorker(answerAll)
@@ -5850,7 +5856,8 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       vi.mocked(readInjGroupChoice).mockResolvedValue(SAVED_GROUP.id)
       vi.mocked(collectInjPages).mockResolvedValue([OCT])
       await loaded()
-      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      // 다른 묶음(INJ_GROUP)도 그 뒤에 저장한다(tab-save-all AC-2701.1). 여기서는 첫 모으기·첫 저장 = 저장 묶음을 본다
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2))
       expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
       expect(readInjGroupChoice).toHaveBeenCalledWith()
       expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([PICKED_KEY, { newest: 13 }])
@@ -5866,7 +5873,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       await flush()
       expect(collectInjPages).not.toHaveBeenCalled()
       await act(async () => answer(null))
-      await waitFor(() => expect(collectInjPages).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(collectInjPages).toHaveBeenCalledTimes(2)) // 저장 묶음 → 다른 묶음(AC-2701.1)
       expect(vi.mocked(collectInjPages).mock.calls[0]![1]).toBe(KEY)
     })
 
@@ -5887,7 +5894,7 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
       vi.mocked(readInjGroupChoice).mockResolvedValue('99999999-9999-4999-8999-999999999999')
       vi.mocked(collectInjPages).mockResolvedValue([OCT])
       await loaded()
-      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2)) // 저장 묶음 → 다른 묶음(AC-2701.1), 첫 것을 본다
       expect(vi.mocked(collectInjPages).mock.calls[0]![1]).toBe(KEY)
       expect(vi.mocked(saveInjWeeks).mock.calls[0]).toEqual([rowsOf(KEY, INJ_GROUP.name)])
     })
@@ -5903,27 +5910,183 @@ describe('inj-save TASK-4: 통계 화면 — 불러올 때 저장 · 저장본 �
     })
   })
 
-  // 처방이 든 묶음이 여럿이어도 통계 탭 불러오기 저장은 저장 묶음 하나뿐(treat-week AC-1908.3) — 다른 묶음은 저절로 올리기가 최근 3달을 둔다
-  describe('저장 묶음 하나만 모으기 (treat-week AC-1908.3)', () => {
+  // 통계 탭 불러오기 모으기 — 처방 든 묶음 모두(tab-save-all REQ-2701, design.md §1). 저장 묶음 → otherInjGroups(목록 차례)를 하나씩, 묶음마다 가장 새 13달.
+  // treat-week AC-1908.3(저장 묶음 하나만)을 바꾼다 — 그 시험은 아래 AC-2701.1 세 묶음 시험으로 고쳐 썼다
+  describe('처방 든 묶음 모두 모으기 (tab-save-all AC-2701.1 ~ AC-2701.4)', () => {
+    const PKEY = groupKey(SAVED_GROUP.codes)
     const BLOCK_GROUP: RxGroup = { id: 'g2', name: '가짜 블록 묶음', codes: ['B100'], sortOrder: 2 }
+    const BKEY = groupKey(BLOCK_GROUP.codes)
+    const EMPTY_GROUP: RxGroup = { id: 'g3', name: '가짜 빈 묶음', codes: [], sortOrder: 3 }
+    const SAME_AS_INJ: RxGroup = { id: 'g4', name: '가짜 겹친 묶음', codes: ['J100'], sortOrder: 4 } // 열쇠 = KEY(저장 묶음과 같음)
+    const SAME_AS_SAVED: RxGroup = { id: 'g5', name: '가짜 겹친 둘째 묶음', codes: ['A100'], sortOrder: 5 } // 열쇠 = PKEY(SAVED_GROUP과 같음)
+    const rowsOf = (key: string, name: string) => [{ month: '2026-10', grp: key, loaded_to: '2026-10-31', page: { v: 1, group: name, ...OCT } }]
+    const collectedKeys = () => vi.mocked(collectInjPages).mock.calls.map((call) => call[1])
+    const failure = (code: string) => Object.assign(new Error('가짜 실패'), { code })
 
-    it('AC-1908.3: 처방이 든 묶음이 둘 이상이어도 저장 묶음 하나로만 가장 새 13달을 모아 한 번 저장하고, 다른 묶음은 묻지도 저장하지도 않는다', async () => {
+    it('AC-2701.1: 처방 든 묶음이 셋이면 고른 묶음을 인자 없이 한 번 읽고 저장 묶음 → 다른 묶음(목록 차례)마다 그 열쇠로 가장 새 13달을 이 화면 Worker에 물어 모아 그 묶음 이름으로 한 번씩 저장한다', async () => {
       vi.mocked(listStatsRxGroups).mockResolvedValue([SAVED_GROUP, INJ_GROUP, BLOCK_GROUP])
       const asked = realCollectLogged()
-      await loaded(() => savingWorker(answerAll))
+      const { fake } = await loaded(() => savingWorker(answerAll))
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(3))
+      await flush()
+      expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+      expect(readInjGroupChoice).toHaveBeenCalledWith()
+      expect(collectInjPages).toHaveBeenCalledTimes(3)
+      expect(vi.mocked(collectInjPages).mock.calls.map((call) => call.slice(1, 3))).toEqual([
+        [KEY, { newest: 13 }],
+        [PKEY, { newest: 13 }],
+        [BKEY, { newest: 13 }],
+      ])
+      // 묶음마다 달 목록 없이 한 번, 그다음 가장 새 달부터 한 달씩 — 모두 그 묶음 열쇠로, 이 화면 Worker에
+      const months = [[], ['2026-11'], ['2026-10'], ['2026-09']]
+      expect(asked).toEqual([KEY, PKEY, BKEY].map((group) => months.map((m) => ({ months: m, group }))))
+      for (const request of asked.flat()) expect(injSent(fake.sent)).toContainEqual({ type: 'inj-week', streamId: expect.any(String), months: [...request.months], group: request.group })
+      expect(saveInjWeeks).toHaveBeenCalledTimes(3)
+      expect(vi.mocked(saveInjWeeks).mock.calls.map(([rows]) => rows.map((row) => [row.month, row.grp, row.page.group]))).toEqual(
+        (
+          [
+            [KEY, INJ_GROUP.name],
+            [PKEY, SAVED_GROUP.name],
+            [BKEY, BLOCK_GROUP.name],
+          ] as const
+        ).map(([key, name]) => ['2026-11', '2026-10', '2026-09'].map((month) => [month, key, name])),
+      )
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-2701.1: 고른 묶음이 있으면 그 묶음이 맨 앞이고 다른 묶음은 목록 차례다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([SAVED_GROUP, INJ_GROUP, BLOCK_GROUP])
+      vi.mocked(readInjGroupChoice).mockResolvedValue(BLOCK_GROUP.id)
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(3))
+      await flush()
+      expect(readInjGroupChoice).toHaveBeenCalledTimes(1)
+      expect(collectedKeys()).toEqual([BKEY, PKEY, KEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(BKEY, BLOCK_GROUP.name)], [rowsOf(PKEY, SAVED_GROUP.name)], [rowsOf(KEY, INJ_GROUP.name)]])
+    })
+
+    it('AC-2701.1: 묶음은 하나씩 — 앞 묶음의 저장이 끝나기 전에는 다음 묶음을 모으지 않는다', async () => {
+      const pages = deferred<InjWeekPage[]>()
+      const saving = deferred<{ saved: number }>()
+      vi.mocked(collectInjPages).mockReturnValueOnce(pages.promise).mockResolvedValue([OCT])
+      vi.mocked(saveInjWeeks).mockReturnValueOnce(saving.promise)
+      await loaded()
+      expect(collectedKeys()).toEqual([KEY])
+      await act(async () => pages.resolve([OCT]))
       await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
       await flush()
-      expect(collectInjPages).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(collectInjPages).mock.calls[0]!.slice(1, 3)).toEqual([KEY, { newest: 13 }])
-      expect(asked).toHaveLength(1)
-      expect(asked[0]!.map((request) => request.group)).toEqual([KEY, KEY, KEY, KEY])
-      for (const other of [SAVED_GROUP, BLOCK_GROUP]) expect(asked.flat().some((request) => request.group === groupKey(other.codes))).toBe(false)
-      expect(saveInjWeeks).toHaveBeenCalledTimes(1)
-      expect(vi.mocked(saveInjWeeks).mock.calls[0]![0].map((row) => [row.grp, row.page.group])).toEqual([
-        [KEY, INJ_GROUP.name],
-        [KEY, INJ_GROUP.name],
-        [KEY, INJ_GROUP.name],
-      ])
+      expect(collectedKeys()).toEqual([KEY])
+      await act(async () => saving.resolve({ saved: 1 }))
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2))
+      expect(collectedKeys()).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(KEY, INJ_GROUP.name)], [rowsOf(PKEY, SAVED_GROUP.name)]])
+    })
+
+    it('AC-2701.1: 처방이 빈 묶음과 열쇠가 앞 묶음과 같은 묶음은 모으지도 저장하지도 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([EMPTY_GROUP, SAVED_GROUP, SAME_AS_INJ, INJ_GROUP, SAME_AS_SAVED])
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2))
+      await flush()
+      expect(collectedKeys()).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(KEY, INJ_GROUP.name)], [rowsOf(PKEY, SAVED_GROUP.name)]])
+    })
+
+    it('AC-2701.1: 모은 장이 없는 묶음은 저장하지 않고 다음 묶음으로 간다', async () => {
+      vi.mocked(collectInjPages).mockResolvedValueOnce([]).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectedKeys()).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(PKEY, SAVED_GROUP.name)]])
+    })
+
+    it('AC-2701.2: 앞 묶음의 Worker 묻기가 실패해도 그 묶음만 건너뛰고 다음 묶음을 저장하며, 오류 카드·번호가 없다', async () => {
+      vi.mocked(collectInjPages)
+        .mockImplementationOnce((_ask, group, pick, alive) => realCollect(async () => Promise.reject(failure('E-ANALYZE-FAILED')), group, pick, alive))
+        .mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectedKeys()).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(PKEY, SAVED_GROUP.name)]])
+      expect(alerts()).toEqual([])
+      expect(pageText()).not.toContain('E-ANALYZE-FAILED')
+    })
+
+    it('AC-2701.2: 앞 묶음의 저장이 실패해도 다음 묶음을 모아 저장하며, 오류 카드·[다시 저장]·번호가 없다', async () => {
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      vi.mocked(saveInjWeeks).mockRejectedValueOnce(failure('E-STATS-SAVE-FAILED'))
+      await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(2))
+      await flush()
+      expect(collectedKeys()).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(KEY, INJ_GROUP.name)], [rowsOf(PKEY, SAVED_GROUP.name)]])
+      expect(alerts()).toEqual([])
+      expect(screen.queryByRole('button', { name: '다시 저장' })).toBeNull()
+      expect(pageText()).not.toContain('E-STATS-SAVE-FAILED')
+    })
+
+    it('AC-2701.3: 앞 묶음을 모으는 동안 새 불러오기면 앞 모으기는 늦게 받은 장을 저장하지 않고 남은 묶음도 묻지 않는다(새 모으기만 묶음 모두)', async () => {
+      const first = deferred<InjWeekPage[]>()
+      vi.mocked(collectInjPages).mockReturnValueOnce(first.promise).mockResolvedValue([])
+      const { port } = await loaded()
+      expect(collectedKeys()).toEqual([KEY])
+      const oldAlive = vi.mocked(collectInjPages).mock.calls[0]![3]!
+      pressLoad(port)
+      await loadIsFree()
+      expect(oldAlive()).toBe(false)
+      await act(async () => first.resolve([OCT]))
+      await flush()
+      const calls = vi.mocked(collectInjPages).mock.calls
+      // 앞 모으기(alive 거짓)는 저장 묶음 하나만 물었고, 새 모으기(alive 참)는 묶음 모두
+      expect(calls.filter((call) => !call[3]!()).map((call) => call[1])).toEqual([KEY])
+      expect(calls.filter((call) => call[3]!()).map((call) => call[1])).toEqual([KEY, PKEY])
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+    })
+
+    it('AC-2701.3: 앞 묶음을 저장하는 동안 새 불러오기면 저장이 끝난 뒤 앞 모으기는 다음 묶음을 묻지도 저장하지도 않는다', async () => {
+      const saving = deferred<{ saved: number }>()
+      vi.mocked(collectInjPages).mockResolvedValueOnce([OCT]).mockResolvedValue([])
+      vi.mocked(saveInjWeeks).mockReturnValueOnce(saving.promise)
+      const { port } = await loaded()
+      await waitFor(() => expect(saveInjWeeks).toHaveBeenCalledTimes(1))
+      const oldAlive = vi.mocked(collectInjPages).mock.calls[0]![3]!
+      pressLoad(port)
+      await loadIsFree()
+      expect(oldAlive()).toBe(false)
+      await act(async () => saving.resolve({ saved: 1 }))
+      await flush()
+      const calls = vi.mocked(collectInjPages).mock.calls
+      expect(calls.filter((call) => !call[3]!()).map((call) => call[1])).toEqual([KEY])
+      expect(calls.filter((call) => call[3]!()).map((call) => call[1])).toEqual([KEY, PKEY])
+      expect(vi.mocked(saveInjWeeks).mock.calls).toEqual([[rowsOf(KEY, INJ_GROUP.name)]])
+    })
+
+    it('AC-2701.4: 처방 든 묶음이 없으면(빈 묶음만) 아무 묶음도 모으지 않고 저장하지 않는다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([EMPTY_GROUP])
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      await loaded()
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+    })
+
+    it('AC-2701.4: 고른 묶음 읽기가 실패하면 묶음이 여럿이어도 아무 묶음도 모으지 않고 저장하지 않으며 조용하다', async () => {
+      vi.mocked(listStatsRxGroups).mockResolvedValue([SAVED_GROUP, INJ_GROUP, BLOCK_GROUP])
+      vi.mocked(readInjGroupChoice).mockRejectedValue(failure('E-STATS-READ-FAILED'))
+      vi.mocked(collectInjPages).mockResolvedValue([OCT])
+      const { port } = await loaded()
+      await waitFor(() => expect(readInjGroupChoice).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(port.sent.some((message) => message.cmd === 'revenue.days')).toBe(true))
+      await flush()
+      expect(collectInjPages).not.toHaveBeenCalled()
+      expect(saveInjWeeks).not.toHaveBeenCalled()
+      expect(alerts()).toEqual([])
+      expect(pageText()).not.toContain('E-STATS-READ-FAILED')
     })
   })
 

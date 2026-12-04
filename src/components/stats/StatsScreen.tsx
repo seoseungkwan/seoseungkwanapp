@@ -24,7 +24,7 @@ import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf, type StatsChoice } from './periodPick'
 import { PeriodCard } from './PeriodCard'
 import { pickSetOf } from './pickSet'
-import { collectInjPages, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
+import { collectInjPages, otherInjGroups, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
 import { BitLoadContext, SnapshotBoxContext, type BitLoad } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
 import type { ReportData } from './sections/ReportSection'
@@ -457,16 +457,25 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     }
   }
 
-  // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203, design.md §3 '모으기'): 저장 묶음 하나로 Worker에 가장 새 13달 장을 한 달씩 물어 모아 저장한다.
-  // 저장 묶음(inj-group AC-8303.1) = 맨 앞에서 읽은 고른 묶음 → 없으면 기본 규칙. 고른 묶음 읽기가 실패하면 던져 이번 저장은 없다(부르는 곳이 조용히 버림).
-  // 저장 묶음이 없거나 Worker 답이 ready가 아니면 저장하지 않는다. 새 keepAt 조각이 Worker에 가면(차례가 바뀌면) 더 묻지 않고 저장하지 않는다
+  // 통계 탭 비트 불러오기 때 저절로 저장(inj-save REQ-8203, design.md §3 '모으기'): Worker에 가장 새 13달 장을 한 달씩 물어 모아 저장한다.
+  // 저장 묶음(inj-group AC-8303.1) = 맨 앞에서 한 번 읽은 고른 묶음 → 없으면 기본 규칙. 고른 묶음 읽기가 실패하면 던져 이번 저장은 없다(부르는 곳이 조용히 버림).
+  // 처방 든 묶음 모두(tab-save-all REQ-2701): 저장 묶음 → otherInjGroups(목록 차례)를 하나씩 모아 묶음마다 저장한다. 한 묶음의 묻기·저장 실패는 그 묶음만 건너뛴다(조용히).
+  // 저장 묶음이 없거나 Worker 답이 ready가 아니면 저장하지 않는다. 새 keepAt 조각이 Worker에 가면(차례가 바뀌면) 남은 묶음은 묻지도 저장하지도 않는다
   async function saveTabInjWeeks(turn: number) {
     const chosen = await readInjGroupChoice()
-    const group = saveInjGroup(groups.groups, chosen)
-    if (group === null) return
+    const first = saveInjGroup(groups.groups, chosen)
+    if (first === null) return
     const alive = () => injTurn.current === turn
-    const pages = await collectInjPages(injWeek, group.key, { newest: TAB_SAVE_MONTHS }, alive)
-    if (pages.length > 0 && alive()) await saveInjWeeks(saveRowsOf(pages, group))
+    for (const group of [first, ...otherInjGroups(groups.groups, chosen)]) {
+      if (!alive()) return
+      try {
+        const pages = await collectInjPages(injWeek, group.key, { newest: TAB_SAVE_MONTHS }, alive)
+        if (!alive()) return
+        if (pages.length > 0) await saveInjWeeks(saveRowsOf(pages, group))
+      } catch {
+        // 이 묶음만 건너뛴다(tab-save-all AC-2701.2) — 오류 카드·번호 없음
+      }
+    }
   }
 
   // 통계 조각을 모두 저장한 뒤 같은 일 안에서 불러올 기간 전체의 매출 빈 날을 읽고 저장한다(stats-revenue AC-4108.2). sync는 거절하지 않고 끝나면 다시 읽는다.

@@ -5,7 +5,7 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 
 // 치료 현황 저장본 공용 순수 함수(spec inj-save REQ-8202 AC-8202.5~8202.7, design.md §2 · treat-week AC-1906.1). React·저장소 없음.
 // 모으기 둘(통계 탭 불러오기·저절로 올리기)이 같은 묶음·같은 장 모으기·같은 줄 모양을 쓰고, 저장본 카드는 savedAsk로 지금 카드 흐름에 답한다.
-// 저장본은 묶음마다 따로다(ADR-064): 통계 탭은 저장 묶음 하나, 저절로 올리기는 저장 묶음 + otherInjGroups
+// 저장본은 묶음마다 따로다(ADR-064): 통계 탭 · 저절로 올리기 모두 저장 묶음 + otherInjGroups(통계 탭은 가장 새 13달, 저절로 올리기는 최근 3달 — tab-save-all)
 
 export const INJ_SAVE_MAX_BYTES = 65_536 // 표 check와 같은 한도(jsonbBytes로 잼)
 export const TAB_SAVE_MONTHS = 13 // 통계 탭 한 번에 저장하는 가장 새 달 수
