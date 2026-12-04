@@ -19,7 +19,17 @@ const month = (names: readonly string[], over: Partial<InjWeekMonth> = {}): InjW
   total: ZERO_CELL,
   ...over,
 })
-const cc = (fresh: number, back: number, visits: number, grpVisits: number, grpFresh: number, grpFirst: number, span: number): InjCohortCell => ({
+// grpSpan을 주지 않으면 그 열쇠가 없는 칸(cohort-revisit 전 옛 저장본)
+const cc = (
+  fresh: number,
+  back: number,
+  visits: number,
+  grpVisits: number,
+  grpFresh: number,
+  grpFirst: number,
+  span: number,
+  grpSpan?: number,
+): InjCohortCell => ({
   fresh,
   back,
   visits,
@@ -27,16 +37,17 @@ const cc = (fresh: number, back: number, visits: number, grpVisits: number, grpF
   grpFresh,
   grpFirst,
   span,
+  ...(grpSpan === undefined ? {} : { grpSpan }),
 })
 
 const KIM = '김하늘 원장'
 const PARK = '박바다 원장'
 const LEE = '이구름 원장'
 
-// 명세 AC-2574.4의 예 칸(보기는 칸 사이 관계를 검사하지 않는다 — 글 꼴만 본다)
-const EXAMPLE = cc(84, 61, 402, 133, 63, 57, 2957)
-const PARK_CELL = cc(10, 4, 18, 3, 2, 1, 40)
-const TOTAL = cc(94, 65, 420, 136, 65, 58, 2997)
+// 명세 AC-2584.2의 예 칸(보기는 칸 사이 관계를 검사하지 않는다 — 글 꼴만 본다)
+const EXAMPLE = cc(84, 61, 402, 190, 63, 57, 2958, 1537)
+const PARK_CELL = cc(10, 4, 18, 3, 2, 1, 40, 5)
+const TOTAL = cc(94, 65, 420, 193, 65, 58, 2998, 1542)
 
 const NOV = month([KIM, PARK, LEE])
 // Worker 차례와 달라도 줄은 그 달 원장님 차례를 따른다. 다음 달 말일(12월 31일)까지 다 센 장
@@ -64,12 +75,14 @@ const td = (text: string, sub?: string, bar?: number): InjCohortTd => ({
   ...(sub === undefined ? {} : { sub }),
   ...(bar === undefined ? {} : { bar }),
 })
-const ZERO_ROW: InjCohortTd[] = [td('0명'), td('0명'), td('0번'), td('–'), td('0번'), td('–'), td('0명'), td('–')]
+// 칸 여덟 차례(AC-2584.2): 신환 · 첫날 g · 다시 온 신환 · 재진 횟수 · 재진 중 g · 평균 재진 간격 · 평균 재 g 간격 · g 전환율
+const TURN = 7
+const ZERO_ROW: InjCohortTd[] = [td('0명'), td('0명'), td('0명'), td('0번'), td('0번'), td('–'), td('–'), td('0명')]
 const NO_ONE = cc(0, 0, 0, 0, 0, 0, 0)
 const blank = (to: string, last: string): InjCohort => ({ to, last, doctors: [], total: NO_ONE })
 
 const NOTE_BLOCK =
-  "신환 = 11월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 총 내원 = 첫날부터 12월 31일까지 온 날(하루 여러 번 접수해도 1번, 첫날 포함) · 'block' 받은 내원 = 그중 'block' 묶음 처방을 받은 날 · 'block' 전환율 = 그 기간에 'block' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음) · 평균 F/U 주기 = 다시 온 날 사이 날수의 평균"
+  "신환 = 11월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 첫날 'block' = 첫날 'block' 묶음을 받은 신환 · 재진 횟수 = 첫날 뒤 12월 31일까지 다시 온 날(하루 여러 번 접수해도 1번) · 재진 중 'block' = 그중 'block' 묶음 처방을 받은 날 · 평균 재진 간격 = 다시 온 날 사이 날수의 평균 · 평균 재 'block' 간격 = 'block' 받은 날 사이 날수의 평균 · 'block' 전환율 = 그 기간에 'block' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음)"
 
 describe('injCohort 머리 띠 (AC-2574.1)', () => {
   it('AC-2574.1: 제목 = {YYYY}년 {M}월 신환 따라가기 · 꼬리표 넷 = 병원 · 기간(그 달 1일 ~ 다음 달 말일) · 원장님 n명 · 치료 묶음: {g} · 오른쪽 두 줄', () => {
@@ -133,44 +146,46 @@ describe('injCohort 머리 띠 (AC-2574.1)', () => {
 })
 
 describe('injCohort 절 제목 · 작은 글 · 칸 이름 (AC-2574.2)', () => {
-  it('AC-2574.2: 절 제목 = 신환 따라가기 · 작은 글 · 칸 이름 아홉', () => {
+  it('AC-2574.2 · AC-2584.1: 절 제목 = 신환 따라가기 · 작은 글 · 칸 이름 아홉', () => {
     const view = injCohort(BASE, CTX, 'clinic')
     expect(view.title).toBe('신환 따라가기')
-    expect(view.sub).toBe("11월 신환이 12월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
+    expect(view.sub).toBe("11월 신환이 12월 31일까지 몇 번 다시 왔고, 그중 'block' 묶음은 몇 번인지")
     expect(view.columns).toEqual([
       '원장님',
       '신환',
+      "첫날 'block'",
       '다시 온 신환',
-      '총 내원',
-      '1명 평균',
-      "'block' 받은 내원",
-      '1명 평균',
+      '재진 횟수',
+      "재진 중 'block'",
+      '평균 재진 간격',
+      "평균 재 'block' 간격",
       "'block' 전환율",
-      '평균 F/U 주기',
     ])
   })
 
-  it('AC-2574.2: 묶음 이름 · 달 숫자 · 다음 달 말일이 바뀌면 작은 글 · 칸 이름도 바뀐다(집계 중이어도 다음 달 말일)', () => {
+  it('AC-2574.2 · AC-2584.1: 묶음 이름 · 달 숫자 · 다음 달 말일이 바뀌면 작은 글 · 칸 이름도 바뀐다(집계 중이어도 다음 달 말일)', () => {
     const feb = month([KIM], { month: '2027-02', from: '2027-02-01', to: '2027-02-10', last: '2027-02-28' })
     const view = injCohort(page(feb, blank('2027-02-10', '2027-03-31')), { ...CTX, groupName: '도수' }, 'clinic')
-    expect(view.sub).toBe("2월 신환이 3월 31일까지 몇 번 왔고, 그중 '도수' 묶음은 몇 번인지")
-    expect(view.columns[5]).toBe("'도수' 받은 내원")
-    expect(view.columns[7]).toBe("'도수' 전환율")
+    expect(view.sub).toBe("2월 신환이 3월 31일까지 몇 번 다시 왔고, 그중 '도수' 묶음은 몇 번인지")
+    expect(view.columns[2]).toBe("첫날 '도수'")
+    expect(view.columns[5]).toBe("재진 중 '도수'")
+    expect(view.columns[7]).toBe("평균 재 '도수' 간격")
+    expect(view.columns[8]).toBe("'도수' 전환율")
     expect(view.columns).toHaveLength(9)
   })
 
   it('AC-2574.2: 12월 신환 → 1월 31일까지(N = 1, 다음 해)', () => {
     const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
-    const want = "12월 신환이 1월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지"
+    const want = "12월 신환이 1월 31일까지 몇 번 다시 왔고, 그중 'block' 묶음은 몇 번인지"
     expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').sub).toBe(want)
     expect(injCohort(page(dec), CTX, 'admin').sub).toBe(want)
   })
 
   it('AC-2574.2: cohort가 없으면 다음 달 말일을 셈한다(4월 → 5월 31일, 윤년 1월 → 2월 29일)', () => {
     const apr = month([KIM], { month: '2027-04', from: '2027-04-01', to: '2027-04-12', last: '2027-04-30' })
-    expect(injCohort(page(apr), CTX, 'clinic').sub).toBe("4월 신환이 5월 31일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
+    expect(injCohort(page(apr), CTX, 'clinic').sub).toBe("4월 신환이 5월 31일까지 몇 번 다시 왔고, 그중 'block' 묶음은 몇 번인지")
     const leap = month([KIM], { month: '2028-01', from: '2028-01-01', to: '2028-01-31', last: '2028-01-31' })
-    expect(injCohort(page(leap), CTX, 'clinic').sub).toBe("1월 신환이 2월 29일까지 몇 번 왔고, 그중 'block' 묶음은 몇 번인지")
+    expect(injCohort(page(leap), CTX, 'clinic').sub).toBe("1월 신환이 2월 29일까지 몇 번 다시 왔고, 그중 'block' 묶음은 몇 번인지")
   })
 })
 
@@ -189,7 +204,7 @@ describe('injCohort 줄 (AC-2574.3)', () => {
     expect(view.rows.at(-1)?.color).toBe(3)
   })
 
-  it('AC-2574.3: 칸 = cohort.doctors의 같은 이름 칸, 없는 원장님은 모두 0인 칸 · 병원 전체 = cohort.total', () => {
+  it('AC-2574.3 · AC-2584.2: 칸 = cohort.doctors의 같은 이름 칸, 없는 원장님은 모두 0인 칸 · 병원 전체 = cohort.total', () => {
     const view = injCohort(BASE, CTX, 'clinic')
     expect(view.rows).toEqual([
       {
@@ -198,13 +213,13 @@ describe('injCohort 줄 (AC-2574.3)', () => {
         total: false,
         cells: [
           td('84명'),
+          td('57명 (67.9%)'),
           td('61명 (72.6%)'),
-          td('402번'),
-          td('4.8번'),
-          td('133번'),
-          td('1.6번'),
-          td('63명 (75.0%)', '첫날 57 · 나중 6', 63 / 84),
+          td('318번'),
+          td('133번 (41.8%)'),
           td('9.3일'),
+          td('12.1일'),
+          td('63명 (75.0%)', '첫날 57 · 나중 6', 63 / 84),
         ],
       },
       {
@@ -213,13 +228,13 @@ describe('injCohort 줄 (AC-2574.3)', () => {
         total: false,
         cells: [
           td('10명'),
+          td('1명 (10.0%)'),
           td('4명 (40.0%)'),
-          td('18번'),
-          td('1.8번'),
-          td('3번'),
-          td('0.3번'),
-          td('2명 (20.0%)', '첫날 1 · 나중 1', 0.2),
+          td('8번'),
+          td('2번 (25.0%)'),
           td('5.0일'),
+          td('5.0일'),
+          td('2명 (20.0%)', '첫날 1 · 나중 1', 0.2),
         ],
       },
       { name: LEE, color: 2, total: false, cells: ZERO_ROW },
@@ -229,13 +244,13 @@ describe('injCohort 줄 (AC-2574.3)', () => {
         total: true,
         cells: [
           td('94명'),
+          td('58명 (61.7%)'),
           td('65명 (69.1%)'),
-          td('420번'),
-          td('4.5번'),
-          td('136번'),
-          td('1.4번'),
-          td('65명 (69.1%)', '첫날 58 · 나중 7', 65 / 94),
+          td('326번'),
+          td('135번 (41.4%)'),
           td('9.2일'),
+          td('12.0일'),
+          td('65명 (69.1%)', '첫날 58 · 나중 7', 65 / 94),
         ],
       },
     ])
@@ -259,62 +274,82 @@ describe('injCohort 줄 (AC-2574.3)', () => {
   })
 })
 
-describe('injCohort 칸 글 (AC-2574.4)', () => {
+describe('injCohort 칸 글 (AC-2584.2 · AC-2584.3)', () => {
   const cellsOf = (cell: InjCohortCell) =>
     injCohort(page(month([KIM]), { to: '2026-12-31', last: '2026-12-31', doctors: [{ name: KIM, cell }], total: cell }), CTX, 'clinic').rows[0]?.cells
 
-  it('AC-2574.4: 명세 예 — 84명 · 61명 (72.6%) · 402번 · 4.8번 · 133번 · 1.6번 · 63명 (75.0%) / 첫날 57 · 나중 6 · 9.3일', () => {
+  it('AC-2584.2: 명세 예 — 84명 · 57명 (67.9%) · 61명 (72.6%) · 318번 · 133번 (41.8%) · 9.3일 · 12.1일 · 63명 (75.0%) / 첫날 57 · 나중 6', () => {
     expect(cellsOf(EXAMPLE)).toEqual([
       td('84명'),
+      td('57명 (67.9%)'),
       td('61명 (72.6%)'),
-      td('402번'),
-      td('4.8번'),
-      td('133번'),
-      td('1.6번'),
-      td('63명 (75.0%)', '첫날 57 · 나중 6', 63 / 84),
+      td('318번'),
+      td('133번 (41.8%)'),
       td('9.3일'),
+      td('12.1일'),
+      td('63명 (75.0%)', '첫날 57 · 나중 6', 63 / 84),
     ])
   })
 
-  it('AC-2574.4: 수는 천 단위 쉼표(둘째 줄 수 포함), 평균·%는 소수 한 자리', () => {
-    expect(cellsOf(cc(1234, 1000, 12345, 2345, 1100, 1000, 30000))).toEqual([
+  it('AC-2584.2: 재진 횟수 = visits − fresh · 재진 중 g = grpVisits − grpFirst(율 분모 = 재진 횟수) · 평균 재 g 간격 = grpSpan ÷ (grpVisits − grpFresh)', () => {
+    // 신환 10 · 내원 30 → 재진 20번, 묶음 날 14 중 첫날 4 → 재진 중 10번 (50.0%), 묶음 받은 신환 6 → 재 간격 = 40 ÷ 8 = 5.0일
+    const cells = cellsOf(cc(10, 7, 30, 14, 6, 4, 150, 40))
+    expect(cells?.[3]).toEqual(td('20번'))
+    expect(cells?.[4]).toEqual(td('10번 (50.0%)'))
+    expect(cells?.[5]).toEqual(td('7.5일'))
+    expect(cells?.[6]).toEqual(td('5.0일'))
+  })
+
+  it('AC-2584.2: 수는 천 단위 쉼표(둘째 줄 수 포함), 평균·%는 소수 한 자리', () => {
+    expect(cellsOf(cc(1234, 1000, 12345, 2345, 1100, 1000, 30000, 5000))).toEqual([
       td('1,234명'),
       td('1,000명 (81.0%)'),
-      td('12,345번'),
-      td('10.0번'),
-      td('2,345번'),
-      td('1.9번'),
-      td('1,100명 (89.1%)', '첫날 1,000 · 나중 100', 1100 / 1234),
+      td('1,000명 (81.0%)'),
+      td('11,111번'),
+      td('1,345번 (12.1%)'),
       td('2.7일'),
+      td('4.0일'),
+      td('1,100명 (89.1%)', '첫날 1,000 · 나중 100', 1100 / 1234),
     ])
   })
 
-  it('AC-2574.4: 신환 0이면 두 명 칸은 괄호 없이 0명, 평균 둘은 –, 전환율 칸은 둘째 줄·막대 없음, F/U는 –', () => {
-    const cells = cellsOf(cc(0, 0, 0, 0, 0, 0, 0))
+  it('AC-2584.3: 신환 0이면 명 칸 셋은 괄호 없이 0명, 재진 중은 괄호 없이 0번, 간격 둘은 –, 전환율 칸은 둘째 줄·막대 없음', () => {
+    const cells = cellsOf(cc(0, 0, 0, 0, 0, 0, 0, 0))
     expect(cells).toEqual(ZERO_ROW)
-    expect(cells?.[6]).not.toHaveProperty('sub')
-    expect(cells?.[6]).not.toHaveProperty('bar')
+    expect(cells?.[TURN]).not.toHaveProperty('sub')
+    expect(cells?.[TURN]).not.toHaveProperty('bar')
   })
 
-  it('AC-2574.4: 다시 온 신환이 없으면(visits = fresh) 평균 F/U 주기만 – · 나머지는 글', () => {
-    expect(cellsOf(cc(5, 0, 5, 2, 2, 2, 0))).toEqual([
+  it('AC-2584.3: 다시 온 신환이 없으면(visits = fresh) 재진 중 g는 괄호 없이 · 평균 재진 간격 – · 묶음 날이 신환마다 하나뿐이면(grpVisits = grpFresh) 평균 재 g 간격 –', () => {
+    expect(cellsOf(cc(5, 0, 5, 2, 2, 2, 0, 0))).toEqual([
       td('5명'),
+      td('2명 (40.0%)'),
       td('0명 (0.0%)'),
-      td('5번'),
-      td('1.0번'),
-      td('2번'),
-      td('0.4번'),
-      td('2명 (40.0%)', '첫날 2 · 나중 0', 0.4),
+      td('0번'),
+      td('0번'),
       td('–'),
+      td('–'),
+      td('2명 (40.0%)', '첫날 2 · 나중 0', 0.4),
     ])
+    // 재진은 있는데 묶음은 신환마다 하루뿐
+    const once = cellsOf(cc(4, 1, 5, 2, 2, 1, 3, 0))
+    expect(once?.[5]).toEqual(td('3.0일'))
+    expect(once?.[6]).toEqual(td('–'))
   })
 
-  it('AC-2574.4: 전환율 막대 폭 = grpFresh ÷ fresh(0~1) — 아무도 안 받았으면 0, 모두 받았으면 1 · 병원 전체 줄에도 있다', () => {
-    expect(cellsOf(cc(4, 1, 5, 0, 0, 0, 3))?.[6]).toEqual(td('0명 (0.0%)', '첫날 0 · 나중 0', 0))
-    expect(cellsOf(cc(4, 1, 6, 5, 4, 3, 7))?.[6]).toEqual(td('4명 (100.0%)', '첫날 3 · 나중 1', 1))
+  it('AC-2584.3: 칸에 grpSpan이 없으면(옛 저장본) 평균 재 g 간격만 – · 나머지 칸은 그대로', () => {
+    const old = cellsOf(cc(84, 61, 402, 190, 63, 57, 2958))
+    const fresh = cellsOf(EXAMPLE)
+    expect(old?.[6]).toEqual(td('–'))
+    expect(old?.filter((_, k) => k !== 6)).toEqual(fresh?.filter((_, k) => k !== 6))
+  })
+
+  it('AC-2584.2: 전환율 막대 폭 = grpFresh ÷ fresh(0~1) — 아무도 안 받았으면 0, 모두 받았으면 1 · 병원 전체 줄에도 있다', () => {
+    expect(cellsOf(cc(4, 1, 5, 0, 0, 0, 3, 0))?.[TURN]).toEqual(td('0명 (0.0%)', '첫날 0 · 나중 0', 0))
+    expect(cellsOf(cc(4, 1, 6, 5, 4, 3, 7, 1))?.[TURN]).toEqual(td('4명 (100.0%)', '첫날 3 · 나중 1', 1))
     const view = injCohort(BASE, CTX, 'clinic')
-    expect(view.rows.at(-1)?.cells[6]?.bar).toBe(65 / 94)
-    expect(view.rows[2]?.cells[6]).not.toHaveProperty('bar')
+    expect(view.rows.at(-1)?.cells[TURN]?.bar).toBe(65 / 94)
+    expect(view.rows[2]?.cells[TURN]).not.toHaveProperty('bar')
   })
 })
 
@@ -344,14 +379,14 @@ describe('injCohort 집계 중 · 표 아래 글 (AC-2574.5)', () => {
     expect(injCohort(BASE, CTX, 'clinic').partial).toBeNull()
   })
 
-  it('AC-2574.5: 표 아래 글(묶음 이름 · 달 · 말일이 든 글 전체, 계산 줄 없음)', () => {
+  it('AC-2574.5 · AC-2584.4: 표 아래 글(묶음 이름 · 달 · 말일이 든 글 전체, 계산 줄 없음)', () => {
     const view = injCohort(BASE, CTX, 'clinic')
     expect(view.note).toBe(NOTE_BLOCK)
     expect(view.note.startsWith('계산')).toBe(false)
     expect(view).not.toHaveProperty('foot')
   })
 
-  it('AC-2574.5: 표 아래 글은 묶음 이름 · 달 숫자 · 다음 달 말일({N}월 {last}일)을 따른다', () => {
+  it('AC-2584.4: 표 아래 글은 묶음 이름 · 달 숫자 · 다음 달 말일({N}월 {last}일)을 따른다', () => {
     const feb = month([KIM], { month: '2027-02', from: '2027-02-01', to: '2027-02-28', last: '2027-02-28' })
     const view = injCohort(page(feb, blank('2027-03-31', '2027-03-31')), { ...CTX, groupName: '도수' }, 'clinic')
     expect(view.note).toBe(NOTE_BLOCK.replaceAll('12월 31일', '3월 31일').replaceAll('11월', '2월').replaceAll("'block'", "'도수'"))
@@ -361,7 +396,7 @@ describe('injCohort 집계 중 · 표 아래 글 (AC-2574.5)', () => {
     const dec = month([KIM], { month: '2026-12', from: '2026-12-01', to: '2026-12-31', last: '2026-12-31' })
     const want = NOTE_BLOCK.replaceAll('12월 31일', '1월 31일').replaceAll('11월', '12월')
     expect(want).toContain('신환 = 12월에 비트 신환 표시로')
-    expect(want).toContain('첫날부터 1월 31일까지 온 날')
+    expect(want).toContain('첫날 뒤 1월 31일까지 다시 온 날')
     expect(injCohort(page(dec, blank('2027-01-09', '2027-01-31')), CTX, 'clinic').note).toBe(want)
     expect(injCohort(page(dec), CTX, 'clinic').note).toBe(want)
   })

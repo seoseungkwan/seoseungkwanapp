@@ -3,7 +3,7 @@ import { addMonths, monthRange } from '@/lib/analytics/dates'
 import type { InjCohort, InjCohortCell, InjWeekPage } from '@/types/injWeek'
 import { injBandRight, injColorOf, injPct, type InjBand, type InjPaperContext } from './injWeekText'
 
-// 신환 따라가기 보기 (spec treat-cohort REQ-2574, design.md §6 'injCohort.ts', 시안 docs/mockups/treat-rate mock3 5쪽 아래).
+// 신환 따라가기 보기 (spec treat-cohort REQ-2574 · cohort-revisit REQ-2584, 시안 docs/mockups/treat-rate mock3 5쪽 아래 · mock4 칸).
 // React 없는 순수 함수: 그 달 장(InjWeekPage)의 cohort(Worker가 센 원장님마다 + 병원 전체 칸) → 표 하나에 그릴 글자·막대 폭.
 // 따라가는 기간은 그 달 1일 ~ 다음 달 말일(last). last는 cohort.last, cohort가 없으면 dates.ts로 다음 달 말일을 셈한다.
 // 집계 중(cohort.to < cohort.last)이면 기간 글 뒤에 '({m}월 {d}일까지)'(m·d = to의 달·날) — cohort가 없으면 붙이지 않는다.
@@ -42,7 +42,7 @@ const MISSING_TEXT: Record<'admin' | 'clinic', string> = {
   admin: '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 저장돼요.',
   clinic: '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 저장돼요.',
 }
-const ZERO: InjCohortCell = { fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0 }
+const ZERO: InjCohortCell = { fresh: 0, back: 0, visits: 0, grpVisits: 0, grpFresh: 0, grpFirst: 0, span: 0, grpSpan: 0 }
 
 const monthNo = (ymd: string) => Number(ymd.slice(5, 7))
 const dayNo = (ymd: string) => Number(ymd.slice(8, 10))
@@ -50,26 +50,33 @@ const dotted = (ymd: string) => ymd.replaceAll('-', '.')
 /** '{m}월 {d}일' */
 const monthDay = (ymd: string) => `${monthNo(ymd)}월 ${dayNo(ymd)}일`
 
+// 칸 이름 아홉(cohort-revisit AC-2584.1, 시안 mock4 — 부장님 요청: 신환 블락률 · 재진 횟수 · 재진 중 블락 · 재진 간격 · 재 블락 간격)
 const columns = (g: string): string[] => [
   '원장님',
   '신환',
+  `첫날 '${g}'`,
   '다시 온 신환',
-  '총 내원',
-  '1명 평균',
-  `'${g}' 받은 내원`,
-  '1명 평균',
+  '재진 횟수',
+  `재진 중 '${g}'`,
+  '평균 재진 간격',
+  `평균 재 '${g}' 간격`,
   `'${g}' 전환율`,
-  '평균 F/U 주기',
 ]
+// 표 아래 글(AC-2584.4)
 const note = (M: number, last: string, g: string) =>
-  `신환 = ${M}월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 총 내원 = 첫날부터 ${monthDay(last)}까지 온 날(하루 여러 번 접수해도 1번, 첫날 포함) · '${g}' 받은 내원 = 그중 '${g}' 묶음 처방을 받은 날 · '${g}' 전환율 = 그 기간에 '${g}' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음) · 평균 F/U 주기 = 다시 온 날 사이 날수의 평균`
+  `신환 = ${M}월에 비트 신환 표시로 처음 온 환자(한 사람은 한 번), 원장님 = 그 첫날의 원장님 · 첫날 '${g}' = 첫날 '${g}' 묶음을 받은 신환 · 재진 횟수 = 첫날 뒤 ${monthDay(last)}까지 다시 온 날(하루 여러 번 접수해도 1번) · 재진 중 '${g}' = 그중 '${g}' 묶음 처방을 받은 날 · 평균 재진 간격 = 다시 온 날 사이 날수의 평균 · 평균 재 '${g}' 간격 = '${g}' 받은 날 사이 날수의 평균 · '${g}' 전환율 = 그 기간에 '${g}' 묶음을 한 번이라도 받은 신환 ÷ 신환(첫날 = 첫날 받음, 나중 = 첫날엔 안 받고 나중에 받음)`
 
 /** 평균 글(소수 한 자리 + 단위). 나눌 수가 0 이하면 '–' */
 const mean = (part: number, whole: number, unit: string) => (whole > 0 ? `${(part / whole).toFixed(1)}${unit}` : DASH)
 /** '{n}명 ({율})' — 신환 0이면 괄호 없이. 율은 정수 곱 먼저(1장과 같은 셈) */
 const people = (part: number, fresh: number) => (fresh > 0 ? `${formatCount(part)}명 (${injPct((part * 100) / fresh)})` : `${formatCount(part)}명`)
+/** '{n}번 ({율})' — 나눌 수가 0 이하면 괄호 없이 */
+const times = (part: number, whole: number) => (whole > 0 ? `${formatCount(part)}번 (${injPct((part * 100) / whole)})` : `${formatCount(part)}번`)
 
-/** 칸 여덟(AC-2574.4) */
+/**
+ * 칸 여덟(cohort-revisit AC-2584.2·2584.3): 신환 · 첫날 g · 다시 온 신환 · 재진 횟수 · 재진 중 g · 평균 재진 간격 · 평균 재 g 간격 · g 전환율.
+ * 재진 = visits − fresh, 재진 중 g = grpVisits − grpFirst(첫날 받은 것은 뺌). grpSpan이 없는 칸(옛 저장본)은 평균 재 g 간격만 '–'
+ */
 function cellsOf(c: InjCohortCell): InjCohortTd[] {
   const turn: InjCohortTd =
     c.fresh > 0
@@ -79,15 +86,16 @@ function cellsOf(c: InjCohortCell): InjCohortTd[] {
           bar: c.grpFresh / c.fresh,
         }
       : { text: people(c.grpFresh, c.fresh) }
+  const again = c.visits - c.fresh
   return [
     { text: `${formatCount(c.fresh)}명` },
+    { text: people(c.grpFirst, c.fresh) },
     { text: people(c.back, c.fresh) },
-    { text: `${formatCount(c.visits)}번` },
-    { text: mean(c.visits, c.fresh, '번') },
-    { text: `${formatCount(c.grpVisits)}번` },
-    { text: mean(c.grpVisits, c.fresh, '번') },
+    { text: `${formatCount(again)}번` },
+    { text: times(c.grpVisits - c.grpFirst, again) },
+    { text: mean(c.span, again, '일') },
+    { text: c.grpSpan === undefined ? DASH : mean(c.grpSpan, c.grpVisits - c.grpFresh, '일') },
     turn,
-    { text: mean(c.span, c.visits - c.fresh, '일') },
   ]
 }
 
@@ -125,7 +133,7 @@ export function injCohort(page: InjWeekPage, ctx: InjPaperContext, who: 'admin' 
       right: injBandRight(ctx),
     },
     title: TITLE,
-    sub: `${M}월 신환이 ${monthDay(last)}까지 몇 번 왔고, 그중 '${g}' 묶음은 몇 번인지`,
+    sub: `${M}월 신환이 ${monthDay(last)}까지 몇 번 다시 왔고, 그중 '${g}' 묶음은 몇 번인지`,
     columns: columns(g),
     rows: cohort === undefined ? [] : rowsOf(page, cohort),
     partial: upTo === null ? null : `${monthDay(upTo)}까지 센 숫자예요. ${N}월이 끝나면 굳어요.`,
