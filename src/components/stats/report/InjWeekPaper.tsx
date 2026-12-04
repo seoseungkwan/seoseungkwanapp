@@ -16,7 +16,7 @@ import {
   type InjRow,
   type InjTd,
 } from './injWeekText'
-import type { InjCohortRow, InjCohortView } from './injCohort'
+import type { InjCohortRepeat, InjCohortRow, InjCohortView } from './injCohort'
 import type { InjRateView } from './injRate'
 
 // 주차별 치료 현황 종이 (spec inj-week REQ-8403 · REQ-8405, treat-week AC-1904.5 · AC-1905.5, design.md §4, 시안 docs/mockups/treat-week 2판 .paper).
@@ -30,17 +30,18 @@ import type { InjRateView } from './injRate'
 // 1장 = 요약 장(띠 · 요약 칸 · 총평 · 그래프 2×2) + 원장님 표 장(ROOMS_PER_SHEET개씩), 2장 = compare-a(나란히 · 신환 행방) + compare-b(1회 신환 · 진료비).
 // 장마다 따로 article이라 인쇄 규칙(InjWeekSection PRINT_CSS)이 장마다 새 쪽 · 제 배율(fitPapers)을 준다. 둘 이하는 예전 그대로 두 장.
 // 쪽 번호 = 그 달 장 가운데 몇째 / 그 달 장 수(injSheetCount). 그 달 마지막 장 = 원장님별 치료율(InjRatePaper, spec treat-rate REQ-2564) —
-// 원장님 여섯 이상이면 그 뒤 신환 따라가기 한 장(spec treat-cohort REQ-2575)
+// 원장님 셋 이상이면 그 뒤 신환 따라가기 한 장(spec treat-cohort REQ-2575 · cohort-repeat AC-2595.2)
 /** 나눔 기준: 원장님(1장 표) 수가 이만큼 이상이면 1장·2장을 나눈다 */
 export const SPLIT_FROM = 3
 /** 나눈 1장의 원장님 표 장 하나에 넣는 표 수 */
 export const ROOMS_PER_SHEET = 4
 /** 원장님(1장 원장님 표) 수가 이만큼 이하이면 신환 따라가기 절을 원장님별 치료율 장에 함께 담는다 */
-export const COHORT_COMBINE_MAX = 5
+// cohort-repeat AC-2595.2: 작은 표가 더해져 원장님 넷을 한 장에 담으면 한 쪽을 넘침(시안 mock5 배율 0.693) — 둘까지만 함께 담는다
+export const COHORT_COMBINE_MAX = 2
 const split = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length >= SPLIT_FROM
 const combine = (view: Pick<InjPaperView, 'rooms'>) => view.rooms.length <= COHORT_COMBINE_MAX
 const weekSheets = (view: Pick<InjPaperView, 'rooms'>) => (split(view) ? 1 + Math.ceil(view.rooms.length / ROOMS_PER_SHEET) : 1)
-/** 그 달 장 수: 나눔 아니면 3, 나눔이면 1 + ⌈rooms ÷ 4⌉ + 3, rooms > COHORT_COMBINE_MAX면 + 1 */
+/** 그 달 장 수: 나눔 아니면 3, 나눔이면 1 + ⌈rooms ÷ 4⌉ + 3, rooms > COHORT_COMBINE_MAX(2)면 + 1 */
 export function injSheetCount(view: Pick<InjPaperView, 'rooms'>): number {
   return weekSheets(view) + (split(view) ? 2 : 1) + 1 + (combine(view) ? 0 : 1)
 }
@@ -818,7 +819,7 @@ function CohortRowView({ row }: { row: InjCohortRow }) {
   )
 }
 
-// 신환 따라가기 절(treat-cohort AC-2575.1): 절 제목 · (집계 중 한 줄) · 표 · 표 아래 글. 숫자가 없는 장(missing)은 표 대신 옅은 바탕 글 상자
+// 신환 따라가기 절(treat-cohort AC-2575.1 · cohort-repeat AC-2595.1): 절 제목 · (집계 중 한 줄) · 표 · 표 아래 글 · 작은 표. 숫자가 없는 장(missing)은 표 대신 옅은 바탕 글 상자
 // 종이 안이라 네 변 테두리 없이 옅은 바탕만(상자 안 상자 금지, 이 파일 머리 규칙)
 function CohortSection({ cohort }: { cohort: InjCohortView }) {
   return (
@@ -840,29 +841,61 @@ function CohortSection({ cohort }: { cohort: InjCohortView }) {
               {cohort.partial}
             </p>
           )}
-          <table data-part="cohort-table" className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
-            <thead>
-              <tr>
-                {cohort.columns.map((column, k) => (
-                  // 칸 이름이 같을 수 있다('1명 평균' 둘) — 차례를 열쇠로
-                  <th key={k} scope="col" className={`${SIDE_CELL} bg-accent-soft font-semibold`}>
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {cohort.rows.map((row, r) => (
-                <CohortRowView key={r} row={row} />
-              ))}
-            </tbody>
-          </table>
+          <CohortTable part="cohort-table" columns={cohort.columns} rows={cohort.rows} />
           <p data-part="cohort-note" className="mt-2 text-st-muted" style={size(9.5)}>
             {cohort.note}
           </p>
+          {cohort.repeat !== null && <CohortRepeatPart repeat={cohort.repeat} />}
         </>
       )}
     </section>
+  )
+}
+
+// 신환 따라가기 표(큰 표 · 작은 표 같은 모양): 머리 칸 옅은 남색 바탕 · 굵게, 몸 줄은 CohortRowView
+function CohortTable({ part, columns, rows }: { part: string; columns: string[]; rows: InjCohortRow[] }) {
+  return (
+    <table data-part={part} className="mt-2 w-full border-collapse tabular-nums" style={size(12)}>
+      <thead>
+        <tr>
+          {columns.map((column, k) => (
+            // 칸 이름이 같을 수 있다 — 차례를 열쇠로
+            <th key={k} scope="col" className={`${SIDE_CELL} bg-accent-soft font-semibold`}>
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, r) => (
+          <CohortRowView key={r} row={row} />
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// 작은 표 '첫날 묶음 받은 신환 — 다시 묶음 하러 왔나'(cohort-repeat AC-2595.1, 시안 mock5): h4 · 표 · 표 아래 옅은 글.
+// 숫자가 없는 장(이 기능 전 저장본)은 표 대신 옅은 글 한 줄 — 바탕 없이(상자 안 상자 금지)
+function CohortRepeatPart({ repeat }: { repeat: InjCohortRepeat }) {
+  return (
+    <div data-part="cohort-repeat" className="mt-3">
+      <h4 className="font-semibold" style={size(11.5)}>
+        {repeat.title}
+      </h4>
+      {repeat.missing !== null ? (
+        <p data-part="cohort-repeat-missing" className="mt-1 text-st-muted" style={size(10.5)}>
+          {repeat.missing}
+        </p>
+      ) : (
+        <>
+          <CohortTable part="cohort-repeat-table" columns={repeat.columns} rows={repeat.rows} />
+          <p data-part="cohort-repeat-note" className="mt-2 text-st-muted" style={size(9.5)}>
+            {repeat.note}
+          </p>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -889,7 +922,7 @@ export function InjRatePaper({ view, rate, cohort }: { view: InjPaperView; rate:
       </article>
     )
   }
-  // AC-2575.3: 원장님 여섯 이상 — 원장님별 치료율 장(treat-rate 그대로) 다음 신환 따라가기 한 장
+  // AC-2575.3 · AC-2595.2: 원장님 셋 이상 — 원장님별 치료율 장(treat-rate 그대로) 다음 신환 따라가기 한 장
   return (
     <>
       <article data-print-inj="" data-sheet="rates" aria-label={rate.band.title} className={PAPER} style={PAPER_STYLE}>

@@ -40,6 +40,7 @@ const COHORT: InjCohortView = {
   partial: null,
   note: '신환 = 10월에 비트 신환 표시로 처음 온 환자',
   missing: null,
+  repeat: null,
 }
 /** 원장님별 치료율 장(그 달 첫 article — 함께 담기면 신환 따라가기도 같은 장) */
 const draw = (view: InjPaperView, rate: InjRateView) => render(<InjRatePaper view={view} rate={rate} cohort={COHORT} />).container.querySelector('article')!
@@ -166,17 +167,17 @@ describe('AC-2564.1: 원장님별 치료율 장 — 절 제목 · 표', () => {
   })
 })
 
-describe('AC-2564.2 · AC-2575.2 · AC-2575.3: 원장님별 치료율 장의 쪽 번호 = 함께 담기면 그 달 마지막 {N} / {N}, 여섯 이상이면 {N−1} / {N}', () => {
+describe('AC-2564.2 · AC-2595.2: 원장님별 치료율 장의 쪽 번호 = 함께 담기(원장님 둘 이하)면 그 달 마지막 {N} / {N}, 셋 이상이면 {N−1} / {N}', () => {
   it.each([
     [0, '3 / 3'],
     [1, '3 / 3'],
     [2, '3 / 3'],
-    [3, '5 / 5'],
-    [4, '5 / 5'],
-    [5, '6 / 6'],
+    [3, '5 / 6'],
+    [4, '5 / 6'],
+    [5, '6 / 7'],
     [6, '6 / 7'],
     [9, '7 / 8'],
-  ])('AC-2564.2 · AC-2575.2 · AC-2575.3: 원장님 %i명이면 %s', (n, no) => {
+  ])('AC-2564.2 · AC-2595.2: 원장님 %i명이면 %s', (n, no) => {
     const { view, rate } = both(n)
     expect(one(draw(view, rate), 'foot').lastElementChild!.textContent).toBe(no)
   })

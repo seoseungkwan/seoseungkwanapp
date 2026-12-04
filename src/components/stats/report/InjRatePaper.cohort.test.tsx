@@ -3,7 +3,7 @@ import { cleanup, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nestedBoxes } from '@/testing/boxes'
 import type { InjCell, InjWeekMonth, InjWeekPage } from '@/types/injWeek'
-import type { InjCohortRow, InjCohortTd, InjCohortView } from './injCohort'
+import type { InjCohortRepeat, InjCohortRow, InjCohortTd, InjCohortView } from './injCohort'
 import { COHORT_COMBINE_MAX, InjRatePaper, injSheetCount } from './InjWeekPaper'
 import { injRates, type InjRateView } from './injRate'
 import { INJ_BADGE, injBandRight, injPaper, type InjPaperView, type InjRoom } from './injWeekText'
@@ -45,8 +45,25 @@ const cellsOf = (fresh: number, bar: number): InjCohortTd[] => [
 /** 신환 0명 줄: 평균 둘 · F/U 주기 –, 전환율 칸은 둘째 줄 · 막대 없음 */
 const ZERO: InjCohortTd[] = [{ text: '0명' }, { text: '0명' }, { text: '0번' }, { text: '–' }, { text: '0번' }, { text: '–' }, { text: '0명' }, { text: '–' }]
 
-/** 원장님 n명 보기. 마지막 원장님은 신환 0명(n ≥ 2), 병원 전체 막대 0.75 */
-function cohortOf(n: number, opts: { partial?: string | null; missing?: boolean } = {}): InjCohortView {
+// 작은 표(cohort-repeat AC-2595.1) — 글은 시험 안에서 지은 가짜
+const REPEAT_TITLE = "첫날 'block' 받은 신환 — 다시 'block' 하러 왔나"
+const REPEAT_COLUMNS = ['원장님', "첫날 'block' 신환", "다시 'block' 받은 신환", "다시 받은 'block'", '1명 평균', "다음 'block'까지"]
+const REPEAT_NOTE = "첫날 'block' 신환 = 첫날 'block' 묶음을 받은 신환 · 1명 평균 = 다시 받은 'block' ÷ 다시 'block' 받은 신환"
+const REPEAT_MISSING = '이 표는 숫자가 아직 없어요. 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 저장돼요.'
+const repeatCells = (first: number): InjCohortTd[] => [{ text: `${first}명` }, { text: '31명 (54.4%)' }, { text: '84번' }, { text: '2.7번' }, { text: '13.2일' }]
+function repeatOf(n: number, missing: boolean): InjCohortRepeat {
+  const doctors: InjCohortRow[] = Array.from({ length: n }, (_, k) => ({ name: nameOf(k), color: k, total: false, cells: repeatCells(50 + k) }))
+  return {
+    title: REPEAT_TITLE,
+    columns: REPEAT_COLUMNS,
+    rows: missing ? [] : [...doctors, { name: '병원 전체', color: n, total: true, cells: repeatCells(142) }],
+    note: REPEAT_NOTE,
+    missing: missing ? REPEAT_MISSING : null,
+  }
+}
+
+/** 원장님 n명 보기. 마지막 원장님은 신환 0명(n ≥ 2), 병원 전체 막대 0.75. 작은 표는 기본 숫자 있음, missing이면 null */
+function cohortOf(n: number, opts: { partial?: string | null; missing?: boolean; repeatMissing?: boolean } = {}): InjCohortView {
   const doctors: InjCohortRow[] = Array.from({ length: n }, (_, k) => ({
     name: nameOf(k),
     color: k,
@@ -63,6 +80,7 @@ function cohortOf(n: number, opts: { partial?: string | null; missing?: boolean 
     partial: missing ? null : (opts.partial ?? null),
     note: NOTE,
     missing: missing ? MISSING : null,
+    repeat: missing ? null : repeatOf(n, opts.repeatMissing === true),
   }
 }
 function both(n: number) {
@@ -96,7 +114,7 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
     const head = within(section).getByRole('heading', { level: 5 })
     expect(head.textContent).toBe(`신환 따라가기 ${SUB}`)
     expect(head.querySelector('small')!.textContent).toBe(SUB)
-    expect([...section.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h5', 'cohort-table', 'cohort-note'])
+    expect([...section.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h5', 'cohort-table', 'cohort-note', 'cohort-repeat'])
     const note = one(section, 'cohort-note')
     expect(note.tagName.toLowerCase()).toBe('p')
     expect(note.textContent).toBe(NOTE)
@@ -106,9 +124,9 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
     expect(parts(section, 'cohort-missing')).toHaveLength(0)
   })
 
-  it('AC-2575.1: 집계 중이면 절 제목 바로 아래 data-part cohort-partial 한 줄(옅은 글 · 10px)', () => {
+  it('AC-2575.1 · AC-2595.1: 집계 중이면 절 제목 바로 아래 data-part cohort-partial 한 줄(옅은 글 · 10px)', () => {
     const section = sectionOf(cohortOf(3, { partial: PARTIAL }))
-    expect([...section.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h5', 'cohort-partial', 'cohort-table', 'cohort-note'])
+    expect([...section.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h5', 'cohort-partial', 'cohort-table', 'cohort-note', 'cohort-repeat'])
     const partial = one(section, 'cohort-partial')
     expect(partial.tagName.toLowerCase()).toBe('p')
     expect(partial.textContent).toBe(PARTIAL)
@@ -223,12 +241,15 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
   })
 
   it.each([
-    ['함께 담기 · 표', 3, {}],
-    ['함께 담기 · 집계 중', 5, { partial: PARTIAL }],
+    ['함께 담기 · 표', 2, {}],
+    ['함께 담기 · 집계 중', 2, { partial: PARTIAL }],
     ['함께 담기 · missing', 2, { missing: true }],
-    ['따로 한 장 · 표', 6, {}],
+    ['함께 담기 · 작은 표 missing', 1, { repeatMissing: true }],
+    ['따로 한 장 · 표', 3, {}],
+    ['따로 한 장 · 작은 표 missing', 4, { repeatMissing: true }],
+    ['따로 한 장 · 표 여섯', 6, {}],
     ['따로 한 장 · missing', 9, { missing: true }],
-  ] as const)('AC-2575.1: 종이 안에 상자 안 상자가 없고 목록에 글머리 점이 없다 — %s', (_, n, opts) => {
+  ] as const)('AC-2575.1 · AC-2595.1: 종이 안에 상자 안 상자가 없고 목록에 글머리 점이 없다 — %s', (_, n, opts) => {
     const { sheets } = drawAll(n, cohortOf(n, opts))
     for (const sheet of sheets) {
       expect(nestedBoxes(sheet)).toEqual([])
@@ -237,12 +258,12 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
   })
 })
 
-describe('AC-2575.2: 원장님 다섯 이하 — 원장님별 치료율 장에 함께 담기', () => {
-  it('AC-2575.2: 함께 담기 기준 COHORT_COMBINE_MAX = 5', () => {
-    expect(COHORT_COMBINE_MAX).toBe(5)
+describe('AC-2575.2 · AC-2595.2: 원장님 둘 이하 — 원장님별 치료율 장에 함께 담기', () => {
+  it('AC-2595.2: 함께 담기 기준 COHORT_COMBINE_MAX = 2(작은 표가 더해져 원장님 넷이면 한 쪽을 넘침, 시안 mock5)', () => {
+    expect(COHORT_COMBINE_MAX).toBe(2)
   })
 
-  it.each([0, 1, 2, 3, 4, 5])('AC-2575.2: 원장님 %i명이면 article 하나(data-sheet rates), 머리 띠 제목 = 원장님별 치료율 · 신환 따라가기, 꼬리표 · 오른쪽 두 줄은 원장님별 치료율 그대로', (n) => {
+  it.each([0, 1, 2])('AC-2575.2 · AC-2595.2: 원장님 %i명이면 article 하나(data-sheet rates), 머리 띠 제목 = 원장님별 치료율 · 신환 따라가기, 꼬리표 · 오른쪽 두 줄은 원장님별 치료율 그대로', (n) => {
     const { rate, sheets } = drawAll(n)
     expect(sheets).toHaveLength(1)
     const sheet = sheets[0]!
@@ -256,7 +277,7 @@ describe('AC-2575.2: 원장님 다섯 이하 — 원장님별 치료율 장에 �
     expect(one(sheet, 'band-right').textContent).toBe(`${INJ_BADGE}${rate.band.right[0]}${rate.band.right[1]}`)
   })
 
-  it.each([2, 4, 5])('AC-2575.2: 원장님 %i명이면 몸 = 원장님별 치료율 절 → 20px 띄고 신환 따라가기 절(같은 몸 안 형제)', (n) => {
+  it.each([1, 2])('AC-2575.2 · AC-2595.2: 원장님 %i명이면 몸 = 원장님별 치료율 절 → 20px 띄고 신환 따라가기 절(같은 몸 안 형제)', (n) => {
     const { sheets } = drawAll(n)
     const sheet = sheets[0]!
     const rates = one(sheet, 'rates')
@@ -270,11 +291,9 @@ describe('AC-2575.2: 원장님 다섯 이하 — 원장님별 치료율 장에 �
 
   it.each([
     [0, '3 / 3'],
+    [1, '3 / 3'],
     [2, '3 / 3'],
-    [3, '5 / 5'],
-    [4, '5 / 5'],
-    [5, '6 / 6'],
-  ])('AC-2575.2: 원장님 %i명이면 아래 띠 = 쪽 번호 %s만(계산 줄 없음)', (n, no) => {
+  ])('AC-2575.2 · AC-2595.2: 원장님 %i명이면 아래 띠 = 쪽 번호 %s만(계산 줄 없음)', (n, no) => {
     const { view, sheets } = drawAll(n)
     const foot = one(sheets[0]!, 'foot')
     expect(foot.children).toHaveLength(1)
@@ -284,11 +303,14 @@ describe('AC-2575.2: 원장님 다섯 이하 — 원장님별 치료율 장에 �
   })
 })
 
-describe('AC-2575.3: 원장님 여섯 이상 — 신환 따라가기 따로 한 장', () => {
+describe('AC-2575.3 · AC-2595.2: 원장님 셋 이상 — 신환 따라가기 따로 한 장', () => {
   it.each([
+    [3, 6],
+    [4, 6],
+    [5, 7],
     [6, 7],
     [9, 8],
-  ])('AC-2575.3: 원장님 %i명이면 원장님별 치료율 장(쪽 번호 N−1 / N) 다음 신환 따라가기 장(data-sheet cohort, 쪽 번호 N / N)', (n, total) => {
+  ])('AC-2575.3 · AC-2595.2: 원장님 %i명이면 원장님별 치료율 장(쪽 번호 N−1 / N) 다음 신환 따라가기 장(data-sheet cohort, 쪽 번호 N / N)', (n, total) => {
     const { view, rate, cohort, sheets } = drawAll(n)
     expect(injSheetCount(view)).toBe(total)
     expect(sheets).toHaveLength(2)
@@ -313,6 +335,7 @@ describe('AC-2575.3: 원장님 여섯 이상 — 신환 따라가기 따로 한 
     const section = one(follow, 'cohort')
     expect([...section.parentElement!.children]).toEqual([section])
     expect(parts(section, 'cohort-table')).toHaveLength(1)
+    expect(parts(section, 'cohort-repeat-table')).toHaveLength(1)
     const foot = one(follow, 'foot')
     expect(foot.children).toHaveLength(1)
     expect(foot.textContent).toBe(`${total} / ${total}`)
@@ -329,18 +352,93 @@ describe('AC-2575.3: 원장님 여섯 이상 — 신환 따라가기 따로 한 
   })
 })
 
-describe('AC-2575.4: 그 달 장 수 injSheetCount', () => {
+describe('AC-2575.4 · AC-2595.2: 그 달 장 수 injSheetCount', () => {
   it.each([
     [0, 3],
     [1, 3],
     [2, 3],
-    [3, 5],
-    [4, 5],
-    [5, 6],
+    [3, 6],
+    [4, 6],
+    [5, 7],
     [6, 7],
     [9, 8],
-  ])('AC-2575.4: 원장님 %i명이면 %i장', (n, sheets) => {
+  ])('AC-2575.4 · AC-2595.2: 원장님 %i명이면 %i장', (n, sheets) => {
     const rooms = Array.from({ length: n }, () => ({}) as InjRoom)
     expect(injSheetCount({ rooms })).toBe(sheets)
+  })
+})
+
+describe('AC-2595.1: 작은 표 — 첫날 묶음 받은 신환이 다시 묶음 하러 왔나', () => {
+  it('AC-2595.1: 큰 표 아래 글 뒤 div(data-part cohort-repeat) 안에 h4(제목 · 굵게 · 11.5px) · 표 · 표 아래 옅은 글 차례', () => {
+    const cohort = cohortOf(2)
+    const section = sectionOf(cohort)
+    const repeat = one(section, 'cohort-repeat')
+    expect(repeat.tagName.toLowerCase()).toBe('div')
+    expect(repeat.parentElement).toBe(section)
+    expect(classes(repeat)).toContain('mt-3')
+    expect([...repeat.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h4', 'cohort-repeat-table', 'cohort-repeat-note'])
+    const title = within(repeat).getByRole('heading', { level: 4 })
+    expect(title.textContent).toBe(REPEAT_TITLE)
+    expect(classes(title)).toContain('font-semibold')
+    expect(title.style.fontSize).toBe('11.5px')
+    const note = one(repeat, 'cohort-repeat-note')
+    expect(note.tagName.toLowerCase()).toBe('p')
+    expect(note.textContent).toBe(REPEAT_NOTE)
+    expect(classes(note)).toEqual(expect.arrayContaining(['mt-2', 'text-st-muted']))
+    expect(note.style.fontSize).toBe('9.5px')
+    expect(parts(repeat, 'cohort-repeat-missing')).toHaveLength(0)
+  })
+
+  it('AC-2595.1: 표 = 칸 이름 여섯(머리 바탕 bg-accent-soft · 굵게), 몸 줄 = 보기 줄 차례 · 칸 글 그대로', () => {
+    const cohort = cohortOf(2)
+    const table = one(sectionOf(cohort), 'cohort-repeat-table')
+    expect(table.tagName.toLowerCase()).toBe('table')
+    const heads = [...table.querySelectorAll('thead th')] as HTMLElement[]
+    expect(heads.map((th) => th.textContent)).toEqual(REPEAT_COLUMNS)
+    for (const th of heads) expect(classes(th)).toEqual(expect.arrayContaining(['bg-accent-soft', 'font-semibold']))
+    const rows = [...table.querySelectorAll('tbody tr')] as HTMLElement[]
+    expect(rows.map((tr) => tr.children[0]!.textContent)).toEqual(['가나 원장', '다라 원장', '병원 전체'])
+    expect([...rows[0]!.children].slice(1).map((td) => td.textContent)).toEqual(['50명', '31명 (54.4%)', '84번', '2.7번', '13.2일'])
+    expect([...rows[2]!.children].slice(1).map((td) => td.textContent)).toEqual(['142명', '31명 (54.4%)', '84번', '2.7번', '13.2일'])
+  })
+
+  it('AC-2595.1: 원장님 줄 = 색 점(원장님 색) + 이름 · 줄무늬, 병원 전체 줄 = 큰 표 병원 전체 줄과 같은 모양(색 점 없음)', () => {
+    const section = sectionOf(cohortOf(2))
+    const rows = [...one(section, 'cohort-repeat-table').querySelectorAll('tbody tr')] as HTMLElement[]
+    const bigTotal = [...one(section, 'cohort-table').querySelectorAll('tbody tr')].at(-1) as HTMLElement
+    for (const [k, tr] of rows.slice(0, 2).entries()) {
+      expect(classes(tr)).toContain('even:bg-st-canvas')
+      const dot = tr.children[0]!.querySelector('span[aria-hidden="true"]')!
+      expect(classes(dot)).toContain(CAT[k])
+    }
+    const total = rows[2]!
+    expect(total.children[0]!.querySelector('span[aria-hidden="true"]')).toBeNull()
+    expect(total.getAttribute('class')).toBe(bigTotal.getAttribute('class'))
+    expect([...total.children].map((td) => td.getAttribute('class'))).toEqual([...bigTotal.children].slice(0, 6).map((td) => td.getAttribute('class')))
+  })
+
+  it('AC-2595.1: 작은 표 missing이면 h4 뒤 옅은 글 한 줄(data-part cohort-repeat-missing)뿐 — 표 · 표 아래 글 없음, 큰 표는 그대로', () => {
+    const section = sectionOf(cohortOf(2, { repeatMissing: true }))
+    expect(parts(section, 'cohort-table')).toHaveLength(1)
+    const repeat = one(section, 'cohort-repeat')
+    expect([...repeat.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h4', 'cohort-repeat-missing'])
+    const line = one(repeat, 'cohort-repeat-missing')
+    expect(line.tagName.toLowerCase()).toBe('p')
+    expect(line.textContent).toBe(REPEAT_MISSING)
+    expect(classes(line)).toContain('text-st-muted')
+    expect(repeat.querySelector('table')).toBeNull()
+    expect(parts(repeat, 'cohort-repeat-note')).toHaveLength(0)
+  })
+
+  it('AC-2595.1: repeat이 null이면(큰 표 missing) 작은 표를 그리지 않는다', () => {
+    const section = sectionOf(cohortOf(2, { missing: true }))
+    expect(parts(section, 'cohort-repeat')).toHaveLength(0)
+  })
+
+  it('AC-2595.1: 따로 한 장(원장님 셋)에도 같은 작은 표가 큰 표 아래에 있다', () => {
+    const follow = drawAll(3).sheets[1]!
+    const section = one(follow, 'cohort')
+    expect([...section.children].map((el) => el.getAttribute('data-part') ?? el.tagName.toLowerCase())).toEqual(['h5', 'cohort-table', 'cohort-note', 'cohort-repeat'])
+    expect([...one(section, 'cohort-repeat-table').querySelectorAll('tbody tr')]).toHaveLength(4)
   })
 })

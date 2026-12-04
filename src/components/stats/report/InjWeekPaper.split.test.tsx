@@ -57,6 +57,7 @@ const COHORT: InjCohortView = {
   partial: null,
   note: '신환 = 11월에 비트 신환 표시로 처음 온 환자',
   missing: null,
+  repeat: null,
 }
 const sheetsOf = (container: Element) => [...container.querySelectorAll('article')] as HTMLElement[]
 const drawWeek = (view: InjPaperView) => sheetsOf(render(<InjWeekPaper view={view} />).container)
@@ -94,24 +95,24 @@ const blocksOf = (sheet: Element) =>
 
 afterEach(cleanup)
 
-describe('AC-2564.2 · AC-2553.1 · AC-2575.4: 그 달 장 수 injSheetCount(원장님별 치료율 한 장 · 여섯 이상이면 신환 따라가기 한 장 더함)', () => {
+describe('AC-2564.2 · AC-2553.1 · AC-2595.2: 그 달 장 수 injSheetCount(원장님별 치료율 한 장 · 셋 이상이면 신환 따라가기 한 장 더함)', () => {
   it.each([
     [0, 3],
     [1, 3],
     [2, 3],
-    [3, 5],
-    [4, 5],
-    [5, 6],
+    [3, 6],
+    [4, 6],
+    [5, 7],
     [6, 7],
     [8, 7],
     [9, 8],
-  ])('AC-2564.2 · AC-2575.4: 원장님 %i명이면 %i장', (n, sheets) => {
+  ])('AC-2564.2 · AC-2595.2: 원장님 %i명이면 %i장', (n, sheets) => {
     const rooms = Array.from({ length: n }, () => ({}) as InjRoom)
     expect(injSheetCount({ rooms })).toBe(sheets)
   })
 
   it.each([0, 1, 2, 3, 4, 5, 6, 9])(
-    'AC-2564.2 · AC-2553.1 · AC-2575.4: 원장님 %i명 — 한 달 모든 장의 쪽 번호는 1부터 차례대로 · 오른쪽 수는 장 수, 마지막 장은 함께 담기면 원장님별 치료율 · 여섯 이상이면 신환 따라가기 {N} / {N}',
+    'AC-2564.2 · AC-2553.1 · AC-2595.2: 원장님 %i명 — 한 달 모든 장의 쪽 번호는 1부터 차례대로 · 오른쪽 수는 장 수, 마지막 장은 함께 담기면 원장님별 치료율 · 셋 이상이면 신환 따라가기 {N} / {N}',
     (n) => {
       const view = viewOf(n)
       const sheets = drawAll(n)
@@ -119,7 +120,8 @@ describe('AC-2564.2 · AC-2553.1 · AC-2575.4: 그 달 장 수 injSheetCount(원
       expect(sheets).toHaveLength(total)
       expect(sheets.map(footNo)).toEqual(Array.from({ length: total }, (_, k) => `${k + 1} / ${total}`))
       for (const sheet of sheets) expect(sheet.hasAttribute('data-print-inj')).toBe(true)
-      const apart = n > COHORT_COMBINE_MAX
+      const apart = n > 2
+      expect(n > COHORT_COMBINE_MAX).toBe(apart)
       expect(sheets.map((sheet) => sheet.getAttribute('data-sheet')).slice(apart ? -2 : -1)).toEqual(apart ? ['rates', 'cohort'] : ['rates'])
       expect(footNo(sheets[total - 1]!)).toBe(`${total} / ${total}`)
     },
@@ -252,8 +254,8 @@ describe('AC-2552.2: 원장님 셋 이상 — 2장은 compare-a · compare-b 두
     expect([footNo(a), footNo(b)]).toEqual([`${weekCount + 1} / ${total}`, `${weekCount + 2} / ${total}`])
   })
 
-  it('AC-2552.2 · AC-2564.2: 원장님 4명이면 쪽 번호 3 / 5 · 4 / 5', () => {
-    expect(drawCompare(viewOf(4)).map(footNo)).toEqual(['3 / 5', '4 / 5'])
+  it('AC-2552.2 · AC-2564.2 · AC-2595.2: 원장님 4명이면 쪽 번호 3 / 6 · 4 / 6', () => {
+    expect(drawCompare(viewOf(4)).map(footNo)).toEqual(['3 / 6', '4 / 6'])
   })
 })
 
