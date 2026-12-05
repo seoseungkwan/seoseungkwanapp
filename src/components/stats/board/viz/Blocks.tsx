@@ -3,9 +3,12 @@ import { truncatedOne } from '@/components/charts/format'
 import type { Viz } from '@/types/statsBoard'
 import { Delta } from '../Delta'
 import { NONE, cellText, fmtNumber, fmtValue, numParts, pctChange } from '../format'
+import { TERM_CLASS, termTip } from '../glossary'
 
 // HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
 // 글자는 format 한 곳을 지나 NaN이 없다(AC-10004.7). 움직임 자리 클래스: 가로 막대 채움 .gw · 칸 · 줄 .gf · 숫자 .cnt, 차례는 style --i(CSS는 TASK-20)
+// 마우스를 대면 숫자 · 뜻(REQ-10031, design.md §16): 가로 막대 줄 · 칸 그림 칸 · 목표 막대 줄에 title(그림 자료의 이름 · 값만),
+// 가로 막대 이름 · 네 칸 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title). 네 칸 숫자 · 목록에는 숫자 글 상자가 없다
 
 type HBars = Extract<Viz, { kind: 'hbars' }>
 type Heat = Extract<Viz, { kind: 'heat' }>
@@ -26,9 +29,12 @@ export function HBarsBlock({ viz }: { viz: HBars }) {
     <div className="grid gap-2">
       {viz.rows.map((row, i) => {
         const max = fin(row.max) && row.max > 0 ? row.max : top
+        const tip = termTip(row.label)
         return (
-          <div key={`${i}:${row.label}`} className="grid grid-cols-[104px_minmax(0,1fr)_auto] items-center gap-3 text-small">
-            <span className="min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]">{row.label}</span>
+          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className="grid grid-cols-[104px_minmax(0,1fr)_auto] items-center gap-3 text-small">
+            <span title={tip ?? undefined} className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${tip === null ? '' : ` ${TERM_CLASS}`}`}>
+              {row.label}
+            </span>
             <span className="h-3 overflow-clip bg-st-h0">
               <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
             </span>
@@ -68,19 +74,20 @@ export function HeatBlock({ viz }: { viz: Heat }) {
             <th scope="row" className="px-0.5 text-left font-medium whitespace-nowrap text-st-ink-2">
               {row}
             </th>
-            {viz.cols.map((_, ci) => {
+            {viz.cols.map((col, ci) => {
               const v = viz.cells[ri]?.[ci]
               if (!fin(v)) {
                 return (
-                  <td key={ci} className="h-6.5 text-center text-st-muted">
+                  <td key={ci} title={`${row} · ${col} · 없음`} className="h-6.5 text-center text-st-muted">
                     {NONE}
                   </td>
                 )
               }
               const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
+              const text = viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
               return (
-                <td key={ci} className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`} style={order(k++ % 60)}>
-                  {viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)}
+                <td key={ci} title={`${row} · ${col} · ${text}${viz.unit}`} className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`} style={order(k++ % 60)}>
+                  {text}
                 </td>
               )
             })}
@@ -100,7 +107,7 @@ export function ProgressBlock({ viz }: { viz: Progress }) {
       {viz.rows.map((row, i) => {
         const pct = fin(row.value) && fin(row.goal) && row.goal > 0 ? (row.value / row.goal) * 100 : null
         return (
-          <div key={`${i}:${row.label}`}>
+          <div key={`${i}:${row.label}`} title={`${row.label} · ${fmtValue(row.value, row.unit)} / 목표 ${fmtValue(row.goal, row.unit)}`}>
             <div className="flex items-baseline gap-2 text-small">
               <span className="text-st-ink-2">{row.label}</span>
               <b className="ml-auto font-semibold text-st-ink">
@@ -130,9 +137,12 @@ export function Stat4Block({ viz }: { viz: Stat4 }) {
     <div className="flex flex-wrap gap-3">
       {viz.cells.map((cell, i) => {
         const parts = numParts(cell.num)
+        const tip = termTip(cell.label)
         return (
           <div key={`${i}:${cell.label}`} className="min-w-[calc(50%_-_6px)] flex-[1_1_auto] rounded-st-sm bg-st-canvas px-3 py-2">
-            <span className="block text-caption text-st-ink-2">{cell.label}</span>
+            <span title={tip ?? undefined} className={`block text-caption text-st-ink-2${tip === null ? '' : ` ${TERM_CLASS}`}`}>
+              {cell.label}
+            </span>
             <b className="mt-0.5 block text-st-22 leading-7.5 font-semibold text-st-ink [overflow-wrap:anywhere]">
               <span className="cnt" data-to={fin(cell.num.value) ? String(cell.num.value) : undefined} data-digits={cell.num.digits} data-unit={cell.num.unit}>
                 {parts.text}
