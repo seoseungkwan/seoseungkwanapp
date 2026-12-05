@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-board",
-  "approved_at": "2026-12-05T07:02:59Z",
+  "approved_at": "2026-12-05T07:54:45Z",
   "approved_via": "user-prompt",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "a096c7823d98b2c0c99be3ddd5d493d1f0ad4f70705197a950671c0b1bb34a9f",
+  "spec_sha256": "4ab6ceab76ee489d34d43f997a31b22395fd7fe629ac590a488bdea1be0ee203",
   "scope": [
     ".gitignore",
     ".vercelignore",
@@ -274,6 +274,7 @@
     "src/types/snapshot.ts",
     "src/types/stats.ts",
     "src/types/statsBoard.ts",
+    "src/vercel-config.test.ts",
     "src/workers/stats.worker.ts",
     "src/workers/stats/board.test.ts",
     "src/workers/stats/board.ts",
