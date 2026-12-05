@@ -173,6 +173,71 @@ describe('AC-2758.1 뜨는 창 — 시안 popHtml 글자·차례', () => {
     expect(document.activeElement).toBe(okButton())
   })
 
+  describe('AC-2758.1: 글 칸에 치던 중 뜨면 초점은 창 자체(치던 스페이스·엔터가 [확인]을 누르지 않게)', () => {
+    /** 창 밖에 칸 하나를 붙이고 초점을 둔다(창이 뜨기 전 원장이 치던 곳) */
+    function typingIn(html: string) {
+      const host = document.createElement('div')
+      host.innerHTML = html
+      document.body.append(host)
+      const field = host.firstElementChild as HTMLElement
+      field.focus()
+      return { field, remove: () => host.remove() }
+    }
+
+    for (const [name, html] of [
+      ['글 상자(textarea)', '<textarea aria-label="메모"></textarea>'],
+      ['글 칸(input text)', '<input type="text" aria-label="찾기" />'],
+      ['숫자 칸(input number)', '<input type="number" aria-label="수" />'],
+      ['편집 칸(contenteditable)', '<div contenteditable="true" tabindex="0">메모</div>'],
+    ] as const) {
+      it(`AC-2758.1: ${name}에 초점이 있었으면 창 자체에 초점이고, 스페이스·엔터로 [확인]이 눌리지 않는다`, () => {
+        const { field, remove } = typingIn(html)
+        expect(document.activeElement).toBe(field)
+        render(popup())
+        expect(document.activeElement).toBe(dialog())
+        fireEvent.keyDown(dialog(), { key: ' ' })
+        fireEvent.keyUp(dialog(), { key: ' ' })
+        fireEvent.keyDown(dialog(), { key: 'Enter' })
+        expect(onOk).not.toHaveBeenCalled()
+        expect(onLater).not.toHaveBeenCalled()
+        remove()
+      })
+    }
+
+    it('AC-2758.1: 글 칸이 아닌 곳(체크 칸·단추)에 초점이 있었으면 그대로 [확인]이다', () => {
+      for (const html of ['<input type="checkbox" aria-label="고르기" />', '<button type="button">아무 단추</button>']) {
+        const { remove } = typingIn(html)
+        render(popup())
+        expect(document.activeElement).toBe(okButton())
+        cleanup()
+        remove()
+      }
+    })
+
+    it('AC-2758.1: 창 자체에서 Tab이면 창 처음, Shift+Tab이면 [확인]으로 — 창 안을 돈다', () => {
+      const { remove } = typingIn('<textarea aria-label="메모"></textarea>')
+      render(popup())
+      fireEvent.keyDown(dialog(), { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(okButton())
+      dialog().focus()
+      fireEvent.keyDown(dialog(), { key: 'Tab' })
+      expect(document.activeElement).toBe(within(dialog()).getByLabelText('공지 내용'))
+      remove()
+    })
+
+    it('AC-2758.1: 글 칸에서 뜬 뒤 다른 탭의 [확인]으로 다음 글로 바뀌어도 창 자체에 그대로, [확인]을 눌러 넘기면 [확인]이다', () => {
+      const { remove } = typingIn('<textarea aria-label="메모"></textarea>')
+      const { rerender } = render(popup())
+      expect(document.activeElement).toBe(dialog())
+      rerender(popup({ item: CHECKUP, index: 0, total: 1 }))
+      expect(document.activeElement).toBe(dialog())
+      okButton().focus()
+      rerender(popup({ item: CLOSING, index: 0, total: 1 }))
+      expect(document.activeElement).toBe(okButton())
+      remove()
+    })
+  })
+
   it('AC-2758.1: 바깥(가림막)을 눌러도 닫히지 않는다 — 어느 단추 함수도 부르지 않는다', () => {
     const { container } = render(popup())
     const scrim = container.querySelector('[data-scrim]') as HTMLElement
