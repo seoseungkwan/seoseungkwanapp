@@ -120,13 +120,13 @@ const PACE = {
 }
 
 describe('AC-10009.4 85 목표·월말 예상', () => {
-  it('AC-10010.1: 목표가 있는 지표마다 지금까지 / 목표 · 채움과 월말 예상 · 모자라요 / 넘길 것 같아요', () => {
+  it('AC-10010.1·AC-10034.1: 목표가 있는 지표마다 지금까지 / 목표 · 목표의 몇 %와 월말 예상 · 모자라요 / 넘길 것 같아요', () => {
     draw('c85', PACE)
     const visits = screen.getByRole('group', { name: '내원' })
-    expect(visits.textContent).toContain('480건 / 목표 600건 · 80%')
+    expect(visits.textContent).toContain('480건 / 목표 600건 · 목표의 80%')
     expect(visits.textContent).toContain('이 속도면 월말 820건 · 목표의 136% 넘길 것 같아요')
     const fresh = screen.getByRole('group', { name: '신환' })
-    expect(fresh.textContent).toContain('30명 / 목표 80명 · 37%')
+    expect(fresh.textContent).toContain('30명 / 목표 80명 · 목표의 37%')
     expect(within(fresh).getByText('30명 모자라요').className).toContain('text-negative')
   })
 
@@ -146,14 +146,14 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
     expect(screen.queryByText(/모자라요/)).toBeNull()
   })
 
-  it('AC-10009.4: 다 끝난 달은 실적 / 목표 · 채움만 있고 월말 예상 · 목표 적기는 없다', () => {
+  it('AC-10009.4·AC-10034.1: 다 끝난 달은 실적 / 목표 · 목표의 몇 %만 있고 월말 예상 · 목표 적기는 없다', () => {
     draw('c85', { ...PACE, mode: 'done', editable: false, lines: PACE.lines.map((line) => ({ ...line, forecast: null, forecastPct: null })) })
-    expect(screen.getByRole('group', { name: '내원' }).textContent).toContain('480건 / 목표 600건 · 80%')
+    expect(screen.getByRole('group', { name: '내원' }).textContent).toContain('480건 / 목표 600건 · 목표의 80%')
     expect(screen.queryByText(/이 속도면/)).toBeNull()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('AC-10010.1: [목표 고치기] → 세 칸을 고쳐 [저장]하면 saveGoal(그 달)로 저장하고 새 목표로 다시 그린다', async () => {
+  it('AC-10010.1·AC-10034.1: [목표 고치기] → 세 칸을 고쳐 [저장]하면 saveGoal(그 달)로 저장하고 새 목표로 다시 그린다', async () => {
     draw('c85', PACE)
     fireEvent.click(screen.getByRole('button', { name: '목표 고치기' }))
     expect((screen.getByLabelText('내원 (건)') as HTMLInputElement).value).toBe('600')
@@ -164,13 +164,13 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
       fireEvent.click(screen.getByRole('button', { name: '저장' }))
     })
     expect(saved).toEqual([[{ fake: true }, '2026-11', { visits: 1000, newPatients: null, revenue: 40_000_000 }]])
-    expect(screen.getByRole('group', { name: '내원' }).textContent).toContain('480건 / 목표 1,000건 · 48%')
+    expect(screen.getByRole('group', { name: '내원' }).textContent).toContain('480건 / 목표 1,000건 · 목표의 48%')
     expect(screen.getByRole('group', { name: '내원' }).textContent).toContain('목표의 82%')
     expect(screen.queryByRole('group', { name: '신환' })).toBeNull()
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 
-  it('AC-10010.1: 틀린 값은 칸 아래 안내를 보이고 저장하지 않으며, 저장이 실패하면 오류 카드를 보인다', async () => {
+  it('AC-10010.1·AC-10034.1: 틀린 값은 칸 아래 안내를 보이고 저장하지 않으며, 저장이 실패하면 오류 카드를 보인다', async () => {
     saveFails = true
     draw('c85', PACE)
     fireEvent.click(screen.getByRole('button', { name: '목표 고치기' }))
@@ -179,7 +179,7 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
       fireEvent.click(screen.getByRole('button', { name: '저장' }))
     })
     expect(saved).toEqual([])
-    expect(screen.getByText('0~1,000,000 사이의 정수로 적어 주세요')).toBeTruthy()
+    expect(screen.getByText('0~1,000,000 사이 숫자로, 소수점 없이 적어 주세요')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('내원 (건)'), { target: { value: '700' } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: '저장' }))
@@ -188,10 +188,10 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
     expect(screen.getByRole('alert').textContent).toContain('E-STATS-GOAL-SAVE-FAILED')
   })
 
-  it('AC-10010.1: 목표가 하나도 없으면 안내 글과 [목표 적기], 읽기만(관리자 보는 중 · 미리 보기)이면 단추가 없다', () => {
+  it('AC-10010.1·AC-10034.1: 목표가 하나도 없으면 안내 글과 [목표 적기], 읽기만(관리자 보는 중 · 미리 보기)이면 단추가 없다', () => {
     const none = { ...PACE, lines: PACE.lines.map((line) => ({ ...line, goal: null, donePct: null, forecastPct: null })) }
     draw('c85', none)
-    expect(screen.getByText('이번 달 목표를 적어 두면 달성률을 보여 줘요')).toBeTruthy()
+    expect(screen.getByText('이번 달 목표를 적어 두면 얼마나 채웠는지 보여 줘요')).toBeTruthy()
     expect(screen.getByRole('button', { name: '목표 적기' })).toBeTruthy()
     cleanup()
     draw('c85', PACE, true)
@@ -200,7 +200,7 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
 })
 
 describe('AC-10010.5 101 자료 점검', () => {
-  it('AC-10010.5: 진료한 날마다 점 하나, 빠진 날은 노란 점과 날짜 · 무엇만 있는지', () => {
+  it('AC-10010.5·AC-10034.1: 진료한 날마다 점 하나, 빠진 날은 노란 점과 날짜 · 무엇이 빠졌는지', () => {
     draw('c101', {
       days: [
         { day: '11/20', has: 'both' },
@@ -212,9 +212,9 @@ describe('AC-10010.5 101 자료 점검', () => {
     const dots = screen.getAllByRole('img')
     expect(dots).toHaveLength(4)
     expect(dots[0]!.getAttribute('aria-label')).toBe('11/20 다 있음')
-    expect(dots[1]!.getAttribute('aria-label')).toBe('11/21 매출만 있음')
+    expect(dots[1]!.getAttribute('aria-label')).toBe('11/21 내원 숫자 빠짐')
     expect(dots[1]!.className).toContain('bg-warning')
-    expect(dots[3]!.getAttribute('aria-label')).toBe('11/24 내원만 있음')
+    expect(dots[3]!.getAttribute('aria-label')).toBe('11/24 매출 숫자 빠짐')
     expect(dots[0]!.className).not.toContain('bg-warning')
   })
 })

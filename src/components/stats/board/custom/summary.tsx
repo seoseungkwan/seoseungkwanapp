@@ -19,7 +19,7 @@ import type { CustomMap, CustomProps } from './index'
 // - c85: 목표 막대(지금까지 / 목표 · 채움, 세로줄 = 이번 달이 지나간 만큼)와 월말 예상. 자료가 없는 지표는 '모자라요'를 그리지 않는다.
 //   [목표 적기]는 통계 요약 GoalSection 편집을 그대로 옮겼다 — 저장은 lib/storage/goals saveGoal 하나, 저장되면 다시 읽지 않고 보낸 목표로 다시 그린다.
 //   읽기만(관리자 보는 중 · 미리 보기 · 받는 HTML)이면 단추를 그리지 않는다
-// - c101: 진료한 날마다 점 하나, 빠진 날은 노란 점
+// - c101: 진료한 날마다 점 하나, 빠진 날은 노란 점(카드 101 모델은 이제 문장 그림 sentences를 낸다 — design.md §20. 부품은 남겨 둔다)
 // data가 모르는 모양이면 아무것도 그리지 않는다(받는 HTML은 fallback 표를 쓴다)
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -87,7 +87,7 @@ function Alerts({ data, onJump }: CustomProps) {
 
 // ── 85 ───────────────────────────────────────────────────
 
-const EMPTY = '이번 달 목표를 적어 두면 달성률을 보여 줘요'
+const EMPTY = '이번 달 목표를 적어 두면 얼마나 채웠는지 보여 줘요'
 const WRITE = '목표 적기'
 const EDIT = '목표 고치기'
 const SAVE = '저장'
@@ -101,7 +101,7 @@ const BUTTON = `${ds.button.secondarySmall} max-md:w-full`
 const PRIMARY = `${ds.button.primarySmall} max-md:w-full`
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
-const badText = (key: GoalKey) => `0~${formatCount(INPUT_MAX[key])} 사이의 정수로 적어 주세요`
+const badText = (key: GoalKey) => `0~${formatCount(INPUT_MAX[key])} 사이 숫자로, 소수점 없이 적어 주세요`
 const amountText = (key: GoalKey, n: number) => (key === 'revenue' ? formatManWon(n) : `${formatCount(n)}${COUNT_UNIT[key]}`)
 const pctOf = (value: number, goal: number) => (goal > 0 ? Math.floor((value * 100) / goal) : 100)
 
@@ -176,7 +176,7 @@ function Track({ pct, elapsed }: { pct: number; elapsed: number | null }) {
 function GoalRow({ line, elapsed, early }: { line: GoalLine; elapsed: number | null; early: boolean }) {
   const unit = (n: number) => amountText(line.key, n)
   const target = line.goal!
-  const head = `${line.soFar === null ? '–' : unit(line.soFar)} / 목표 ${unit(target)}${line.donePct === null ? '' : ` · ${line.donePct}%`}`
+  const head = `${line.soFar === null ? '–' : unit(line.soFar)} / 목표 ${unit(target)}${line.donePct === null ? '' : ` · 목표의 ${line.donePct}%`}`
   const forecast = !early && line.forecast !== null && line.forecastPct !== null ? line.forecast : null
   const short = forecast === null ? 0 : target - forecast
   return (
@@ -318,7 +318,7 @@ function Goals({ data, mode, readOnly }: CustomProps) {
 
 // ── 101 ──────────────────────────────────────────────────
 
-const HAS_TEXT = { both: '다 있음', visits: '내원만 있음', revenue: '매출만 있음' } as const
+const HAS_TEXT = { both: '다 있음', visits: '매출 숫자 빠짐', revenue: '내원 숫자 빠짐' } as const
 
 function isC101(data: unknown): data is C101Data {
   return isRecord(data) && Array.isArray(data.days) && data.days.every((day) => isRecord(day) && typeof day.day === 'string' && typeof day.has === 'string' && Object.hasOwn(HAS_TEXT, day.has))

@@ -7,7 +7,7 @@ import type { BoardCtx, BoardPeriod, CardModel, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData, type BoardSlices } from '../collect'
 import type { SummarySlice } from '../collect/summary'
 import { GROUPS, K1, K2, M11, Q30, THIS, TODAY, payload, summaryPeriod as period, summarySources as sources, won, workDays } from '../fixtures/summary'
-import { itemById, itemsOf } from '../registry'
+import { itemsOf } from '../registry'
 import { cardModel } from './index'
 import { MODELS, fillPeerHow } from './summary'
 
@@ -56,7 +56,7 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     expect(card.table.rows).toEqual(alerts.map((alert) => [alert.text, alert.range]))
   })
 
-  it('AC-10010.1: 85 목표·월말 예상 — 8일부터는 지금까지 · 채움 · 월말 예상이 goalPace와 같다', () => {
+  it('AC-10010.1·AC-10034.1·AC-10035.2: 85 목표·월말 예상 — 8일부터는 지금까지 · 채움 · 월말 예상이 goalPace와 같고 꼬리 글은 세로줄 뜻', () => {
     const today = '2026-11-18'
     const at = period({ today })
     const data = collectAll(sources(at, { goals: { ...sources(at).goals!, today, revenue: 'failed' } }))
@@ -64,15 +64,15 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     const pace = goalPace({ today, goal: 600, days: statsDayValues(DAYS, 'visits'), closed: sundays })
     const card = ok(model('c85', data))
     expect(card.phrase).toBe('11/1–11/17 · 17일 지났어요')
+    expect(card.compare).toBe('세로줄은 오늘이에요. 파란 막대가 세로줄보다 길면 목표보다 빨라요.')
     expect(card.tags).toEqual(['집계 중'])
-    expect(card.compare).toBeNull()
-    expect(card.table.head).toEqual(['지표', '지금까지', '목표', '채움', '월말 예상'])
+    expect(card.table.head).toEqual(['항목', '지금까지', '목표', '목표의 몇 %', '이 속도면 월말'])
     expect(card.table.rows[0]).toEqual(['내원', `${pace.soFar.toLocaleString('en-US')}건`, '600건', `${pace.donePct}%`, `${pace.forecast.toLocaleString('en-US')}건`])
     // 매출 하루 숫자를 못 읽으면 그 줄은 숫자를 지어내지 않는다
     expect(card.table.rows[2]).toEqual(['매출', '–', '4,000만 원', '–', '–'])
   })
 
-  it('AC-10010.1: 87 달라진 것 — 다 끝난 달(11월)이면 reportData 달라진 것의 앞 값 → 이번 값과 같다', () => {
+  it('AC-10010.1·AC-10034.1: 87 달라진 것 — 다 끝난 달(11월)이면 reportData 달라진 것의 앞 값 → 이번 값과 같다', () => {
     const data = collectAll(sources(M11))
     const report = monthlyReport({
       month: '2026-11',
@@ -96,14 +96,14 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
       expect(row, change.text).toBeDefined()
       expect(change.text).toContain(`(${row![2]} → ${row![1]})`)
     }
-    expect(card.phrase).toBe(`크게 달라진 것 ${card.table.rows.length}개`)
+    expect(card.phrase).toBe(`가장 크게 달라진 것: ${card.table.rows[0]![0]} ${card.table.rows[0]![3]}`)
     expect(card.compare).toBe('10월과 비교')
     const list = vizOf(card, 'list')
     expect(list.rows).toHaveLength(card.table.rows.length)
     expect(card.table.rows.length).toBeLessThanOrEqual(5)
   })
 
-  it('AC-10010.1: 87 같은 항목은 화살표 없이 – 0(+0.0% ▲를 쓰지 않음), 앞 값이 0이면 비율 없이 늘어남', () => {
+  it('AC-10010.1·AC-10034.1: 87 같은 항목은 화살표 없이 – 0(+0.0% ▲를 쓰지 않음), 앞 값이 0이면 비율 없이 늘어남', () => {
     const base = collectAll(sources())
     const rows = [
       { name: '내원', unit: '건' as const, now: 830, before: 597 },
@@ -119,9 +119,11 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     expect(byText['주사 5건']).toMatchObject({ dir: 'up', pct: null })
     const change = Object.fromEntries(card.table.rows.map((row) => [row[0], row[3]]))
     expect(change).toEqual({ 내원: '+39.0%', 신환: '– 0', 주사: '+5건' })
+    // AC-10034.1: 머리 글은 가장 크게 달라진 첫 줄 이름과 그 변화
+    expect(card.phrase).toBe('가장 크게 달라진 것: 내원 +39.0%')
   })
 
-  it('AC-10010.1: 88 내원 흐름 12달 — 달 막대는 reportData 내원 흐름과 같고 이번 달은 집계 중이다', () => {
+  it('AC-10010.1·AC-10034.1: 88 내원 흐름 12달 — 달 막대는 reportData 내원 흐름과 같고 이번 달은 아직 세는 중이다', () => {
     const data = collectAll(sources(Q30))
     const report = monthlyReport({ month: '2026-11', today: TODAY, hospitalName: 'x', days: DAYS, daysFrom: '2023-01-01', groups: GROUPS, sales: null, goal: null, calendar: null, bit: null })
     const trend = report.blocks.find((one) => one.key === 'trend')
@@ -133,7 +135,7 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     expect(bars.partialLast).toBe(true)
     expect(bars.unit).toBe('건')
     expect(card.tags).toEqual(['집계 중'])
-    expect(card.phrase).toBe(`11월 ${trend.bars[10]!.value!.toLocaleString('en-US')}건 · 12월은 집계 중`)
+    expect(card.phrase).toBe(`11월 내원 ${trend.bars[10]!.value!.toLocaleString('en-US')}건 · 12월은 아직 세는 중`)
     expect(card.alt?.kind).toBe('lines')
   })
 
@@ -151,25 +153,35 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
 })
 
 describe('AC-10009.4 85 목표·월말 예상 — 7일까지 · 다 끝난 달 · 목표 없음', () => {
-  it('AC-10009.4: 오늘이 7일 이하(12/5)면 월말 예상 대신 "월말 예상은 12/8부터"', () => {
+  it('AC-10009.4·AC-10034.1·AC-10035.2: 오늘이 7일 이하(12/5)면 월말 예상 대신 "월말 예상은 12/8부터 보여요 (7일은 지나야 믿을 만해요)"와 세로줄 꼬리 글', () => {
     const card = ok(model('c85', collectAll(sources(Q30))))
     expect(card.phrase).toBe('12/1–12/4 · 4일 지났어요')
-    expect(card.compare).toBe('월말 예상은 12/8부터')
+    expect(card.compare).toBe('월말 예상은 12/8부터 보여요 (7일은 지나야 믿을 만해요) · 세로줄은 오늘이에요. 파란 막대가 세로줄보다 길면 목표보다 빨라요.')
     for (const row of card.table.rows) expect(row[4]).toBe('–')
   })
 
-  it('AC-10009.4: 다 끝난 달을 고르면 "{M}월 목표 3가지 가운데 {n}가지를 채웠어요"와 그 달 값이다', () => {
+  it('AC-10009.4·AC-10034.1: 다 끝난 달을 고르면 "{M}월 목표 3가지 가운데 {n}가지를 채웠어요"와 그 달 값이다', () => {
     const nov = workDays('2026-11-01', '2026-11-30')
     const visits = nov.reduce((sum, day) => sum + payload(day).totals.patients, 0)
     const goal = { visits: 600, newPatients: 1_000, revenue: 30 * 50_000 * nov.length }
     const data = collectAll(sources(M11, { goals: { ...sources(M11).goals!, today: '2026-11-20', goal } }))
     const card = ok(model('c85', data))
     expect(card.phrase).toBe('11월 목표 3가지 가운데 2가지를 채웠어요')
-    expect(card.table.head).toEqual(['지표', '실적', '목표', '채움'])
+    expect(card.table.head).toEqual(['항목', '그 달 결과', '목표', '목표의 몇 %'])
+    // 다 끝난 달은 세로줄(오늘)이 없어 꼬리 글도 없다
+    expect(card.compare).toBeNull()
     expect(card.table.rows[0]).toEqual(['내원', `${visits.toLocaleString('en-US')}건`, '600건', `${Math.floor((visits * 100) / 600)}%`])
     expect(card.tags).toEqual([])
     const none = collectAll(sources(M11, { goals: { ...sources(M11).goals!, today: '2026-11-20', goal: { visits: null, newPatients: null, revenue: null } } }))
     expect(model('c85', none)).toEqual({ kind: 'empty', note: { title: '', text: '11월에 적은 목표가 없어요' } })
+  })
+
+  it('AC-10035.2: 이번 달 목표를 하나도 적지 않았으면(막대 · 세로줄 없음) 8일부터는 꼬리 글이 없다', () => {
+    const today = '2026-11-18'
+    const at = period({ today })
+    const data = collectAll(sources(at, { goals: { ...sources(at).goals!, today, goal: { visits: null, newPatients: null, revenue: null } } }))
+    const card = ok(model('c85', data))
+    expect(card.compare).toBeNull()
   })
 
   it('AC-10009.4: 목표를 읽지 못했으면 빈 자리 한 줄이다(모자라요를 그리지 않는다)', () => {
@@ -179,13 +191,14 @@ describe('AC-10009.4 85 목표·월말 예상 — 7일까지 · 다 끝난 달 �
 })
 
 describe('AC-10010.2 91 묶음·주 단위 목표', () => {
-  it('AC-10010.2: 묶음마다 이번 주 건수 ÷ 주 목표 막대, 채운 묶음 수 한 줄', () => {
+  it('AC-10010.2·AC-10034.1: 묶음마다 이번 주 건수 ÷ 주 목표 막대, 채운 치료 수 한 줄', () => {
     const card = ok(model('c91', collectAll(sources(Q30))))
     expect(vizOf(card, 'progress').rows).toEqual([
       { label: '도수치료', value: 60, goal: 70, unit: '건' },
       { label: '주사', value: 15, goal: 10, unit: '건' },
     ])
-    expect(card.phrase).toBe('묶음 2개 가운데 1개가 주 목표를 채웠어요')
+    expect(card.phrase).toBe('치료 2가지 가운데 1가지가 이번 주 목표를 채웠어요')
+    expect(card.table.head).toEqual(['치료', '이번 주', '주 목표', '목표의 몇 %'])
     expect(card.compare).toBe('11/30–12/4')
     expect(card.table.rows).toEqual([
       ['도수치료', '60건', '70건', '85.7%'],
@@ -193,14 +206,14 @@ describe('AC-10010.2 91 묶음·주 단위 목표', () => {
     ])
   })
 
-  it('AC-10010.2: 목표가 하나도 없으면 안내 한 줄만 보인다', () => {
+  it('AC-10010.2·AC-10034.1: 목표가 하나도 없으면 안내 한 줄만 보인다', () => {
     const card = model('c91', dataWith(slice({ week: { kind: 'noGoals' } })))
-    expect(card).toEqual({ kind: 'empty', note: { title: '', text: '설정에서 묶음마다 주 목표를 적으면 이번 주(월–토) 채운 만큼 보여요.' } })
+    expect(card).toEqual({ kind: 'empty', note: { title: '', text: '설정에서 치료마다 주 목표를 적으면 이번 주(월–토) 얼마나 채웠는지 보여요.' } })
   })
 })
 
 describe('AC-10010.3 89 올해 누적 매출', () => {
-  it('AC-10010.3: 1/1~어제 매출 합 · 작년 같은 때와 견준 변화 · 비교 줄', () => {
+  it('AC-10010.3·AC-10034.1: 1/1~어제 매출 합 · 작년 같은 때와 견준 변화 · 비교 줄', () => {
     const card = ok(model('c89', collectAll(sources(Q30))))
     const now = workDays('2026-01-01', '2026-12-04').reduce((sum, day) => sum + won(day), 0)
     const before = workDays('2025-01-01', '2025-12-04').reduce((sum, day) => sum + won(day), 0)
@@ -208,12 +221,15 @@ describe('AC-10010.3 89 올해 누적 매출', () => {
     expect(card.delta).toEqual({ abs: now - before, pct: Math.trunc(((now - before) * 1000) / before) / 10, unit: '원', rate: false, better: 'up' })
     expect(card.compare).toBe(`작년 같은 때 ${before.toLocaleString('en-US')}원`)
     expect(vizOf(card, 'spark').values).toHaveLength(12)
+    expect(card.table.head).toEqual(['달', '1월부터 그 달까지 매출'])
   })
 
-  it('AC-10010.3: 원장님 거르기는 저장본 달 board의 그 원장님 매출을 올해 달마다 더한다(작년과는 견주지 않음)', () => {
+  it('AC-10010.3·AC-10034.1: 원장님 거르기는 저장본 달 board의 그 원장님 매출을 올해 달마다 더한다(작년과는 견주지 않음)', () => {
     const card = ok(model('c89', collectAll(sources(Q30)), { ...ALL, doc: 'D01' }))
     expect(card.num?.value).toBe(Array.from({ length: 12 }, (_, i) => 15_000_000 + i).reduce((a, b) => a + b, 0))
     expect(card.delta).toBeNull()
+    expect(card.compare).toBe('원장 A · 2026년 달마다 저장된 매출을 더했어요')
+    expect(card.table.head).toEqual(['달', '1월부터 그 달까지 매출'])
   })
 })
 
@@ -251,7 +267,7 @@ describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
 })
 
 describe('AC-10010.5 101 자료 점검', () => {
-  it('AC-10010.5: 다 있는 날 수가 큰 숫자이고 빠진 날은 날짜와 무엇만 있는지 적는다', () => {
+  it('AC-10010.5·AC-10034.1·AC-10035.2: 다 있는 날 수를 머리 글로, 빠진 날은 날짜와 무엇이 빠졌는지 문장 한 줄로 적는다', () => {
     const check = {
       kind: 'ok' as const,
       worked: 4,
@@ -264,34 +280,88 @@ describe('AC-10010.5 101 자료 점검', () => {
       ],
     }
     const card = ok(model('c101', dataWith(slice({ check }))))
-    expect(card.num).toEqual({ value: 2, unit: '일', digits: 0 })
-    expect(card.compare).toBe('확인할 날 2일: 11/21 (매출만 있음), 11/24 (내원만 있음)')
-    expect(vizOf(card, 'custom')).toMatchObject({ key: 'c101', data: { days: check.days } })
+    expect(card.num).toBeNull()
+    expect(card.phrase).toBe('2일은 내원·매출이 다 저장됐어요')
+    expect(card.compare).toBe('확인할 날 2일: 11/21 (내원 숫자 빠짐), 11/24 (매출 숫자 빠짐)')
+    expect(vizOf(card, 'sentences').rows).toEqual([{ text: '진료한 4일 가운데 2일이 빠졌어요: 11/21 (내원 숫자 빠짐), 11/24 (매출 숫자 빠짐)', tone: 'bad', sub: null }])
+    expect(card.table.head).toEqual(['날', '내원', '매출'])
     expect(card.table.rows[1]).toEqual(['11/21', '없음', '있음'])
     const clean = ok(model('c101', dataWith(slice({ check: { kind: 'ok', worked: 1, complete: 1, days: [{ day: '11/20', has: 'both' }] } }))))
     expect(clean.compare).toBe('빠진 날 없음')
+    expect(clean.phrase).toBe('1일은 내원·매출이 다 저장됐어요')
+    expect(vizOf(clean, 'sentences').rows).toEqual([{ text: '진료한 1일 모두 저장됐어요', tone: 'good', sub: null }])
+  })
+
+  it('AC-10035.2: 빠진 날이 5일을 넘으면 앞 5일만 적고 " 외 {r}일"을 붙인다', () => {
+    const days = [
+      { day: '11/2', has: 'both' as const },
+      ...['11/3', '11/4', '11/5', '11/6', '11/7', '11/9', '11/10'].map((day, i) => ({ day, has: i % 2 === 0 ? ('visits' as const) : ('revenue' as const) })),
+    ]
+    const card = ok(model('c101', dataWith(slice({ check: { kind: 'ok', worked: 8, complete: 1, days } }))))
+    expect(vizOf(card, 'sentences').rows).toEqual([
+      {
+        text: '진료한 8일 가운데 7일이 빠졌어요: 11/3 (매출 숫자 빠짐), 11/4 (내원 숫자 빠짐), 11/5 (매출 숫자 빠짐), 11/6 (내원 숫자 빠짐), 11/7 (매출 숫자 빠짐) 외 2일',
+        tone: 'bad',
+        sub: null,
+      },
+    ])
   })
 })
 
 describe('AC-10010.6 92 비슷한 병원 평균', () => {
-  it('AC-10010.6: 지표마다 우리 값 · 가운데값 · 차이, 병원 수는 받은 수', () => {
+  it('AC-10010.6·AC-10034.1·AC-10034.6: 지표마다 우리 값 · 보통 병원 · 보통 병원보다(비율 줄은 %p 없이 더 높아요 · 더 낮아요), 병원 수는 받은 수', () => {
     const data = collectAll(sources(Q30))
     const card = ok(model('c92', data))
-    expect(card.table.head).toEqual(['항목', '우리 병원', '가운데값', '차이'])
+    expect(card.table.head).toEqual(['항목', '우리 병원', '보통 병원', '보통 병원보다'])
     expect(card.table.rows).toEqual([
-      ['내원', '700건', '650건', '+50건'],
-      ['건당 진료비', '50,000원', '45,200원', '+4,800원'],
-      ['30일 재방문율', '62.4%', '57.0%', '+5.4%p'],
-      ['1회 신환', '31.8%', '35.2%', '−3.4%p'],
+      ['내원', '700건', '650건', '50건 많아요'],
+      ['한 번 평균 진료비', '50,000원', '45,200원', '4,800원 많아요'],
+      ['30일 안에 다시 온 신환 비율', '62.4%', '57.0%', '더 높아요'],
+      ['한 번만 온 신환 비율', '31.8%', '35.2%', '더 낮아요'],
     ])
-    expect(card.phrase).toBe('4가지 모두 가운데값보다 좋아요')
-    expect(card.compare).toBe('정형외과 9곳 가운데값 · 다른 병원 이름은 보이지 않아요')
-    expect(fillPeerHow(itemById('c92')!.how, data)).toBe('이 웹앱을 쓰는 정형외과 9곳의 가운데값이에요. 다른 병원 이름은 보이지 않아요.')
+    expect(JSON.stringify(card)).not.toContain('%p')
+    expect(card.phrase).toBe('4가지 모두 보통 병원보다 좋아요')
+    expect(card.compare).toBe('보통 병원 = 정형외과 9곳을 줄 세운 한가운데 병원 · 다른 병원 이름은 보이지 않아요')
+    const how = "우리 병원 숫자가 이 웹앱을 쓰는 다른 정형외과와 견줘 어떤지 보여요. 정형외과 {n}곳의 숫자를 차례로 줄 세워 한가운데 병원 값을 '보통 병원'으로 쓰고, 다른 병원 이름은 보이지 않아요."
+    expect(fillPeerHow(how, data)).toBe("우리 병원 숫자가 이 웹앱을 쓰는 다른 정형외과와 견줘 어떤지 보여요. 정형외과 9곳의 숫자를 차례로 줄 세워 한가운데 병원 값을 '보통 병원'으로 쓰고, 다른 병원 이름은 보이지 않아요.")
+  })
+
+  it('AC-10034.1·AC-10034.6: 같으면 같아요, 적으면 {n}{단위} 적어요, 일부 줄만 좋으면 "{k}가지 가운데 {g}가지가 보통 병원보다 좋아요"', () => {
+    const peers = {
+      kind: 'ok' as const,
+      n: 9,
+      rows: [
+        { metric: 'newPatients', ours: 60, median: 60, n: 9 },
+        { metric: 'perDay', ours: 27.5, median: 30.1, n: 9 },
+        { metric: 'revisit30', ours: 57, median: 57, n: 9 },
+        { metric: 'visits', ours: 700, median: 650, n: 9 },
+      ],
+    }
+    const card = ok(model('c92', dataWith(slice({ peers }))))
+    expect(card.table.rows).toEqual([
+      ['신환', '60명', '60명', '같아요'],
+      ['하루 평균 내원', '27.5건', '30.1건', '2.6건 적어요'],
+      ['30일 안에 다시 온 신환 비율', '57.0%', '57.0%', '같아요'],
+      ['내원', '700건', '650건', '50건 많아요'],
+    ])
+    expect(card.phrase).toBe('4가지 가운데 1가지가 보통 병원보다 좋아요')
   })
 
   it('AC-10010.6: 0줄이면 "견줄 병원이 아직 5곳보다 적어요"만 보인다', () => {
     const data = collectAll(sources(Q30, { server: { ...sources(Q30).server, peers: [] } }))
     expect(model('c92', data)).toEqual({ kind: 'empty', note: { title: '', text: '견줄 병원이 아직 5곳보다 적어요' } })
+  })
+})
+
+describe('AC-10034.5 아직 불러오지 않음 안내', () => {
+  const NOT_LOADED = {
+    title: '이 기간 숫자가 아직 없어요',
+    text: '비트 PC에서 [이 기간 불러오기]를 누르면 보여요. 다른 병원을 볼 때는 그 병원 비트 PC에서 웹앱을 열면 저장돼요.',
+  }
+  it('AC-10034.5: 91 · 92 · 87(원장님)이 아직 불러오지 않은 기간이면 굵은 글 · 뒤 글이 새 안내다', () => {
+    expect(model('c91', dataWith(slice({ week: { kind: 'missing' } })))).toEqual({ kind: 'empty', note: NOT_LOADED })
+    expect(model('c92', dataWith(slice({ peers: { kind: 'notLoaded' } })))).toEqual({ kind: 'empty', note: NOT_LOADED })
+    expect(model('c87', dataWith(slice({ docs: null })), { ...ALL, doc: 'D01' })).toEqual({ kind: 'empty', note: NOT_LOADED })
   })
 })
 
