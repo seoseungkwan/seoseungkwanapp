@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-board",
-  "approved_at": "2026-12-05T12:07:29Z",
+  "approved_at": "2026-12-05T13:27:13Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "28fa43a2dce222fa6a99857c99430985caa8d65d856c35528c728144feea5cf5",
+  "spec_sha256": "9bc9286429e2a57181e33376fd2f3e5749fcc071076d2852be99e81c2d5af7f9",
   "scope": [
     ".gitignore",
     ".vercelignore",
@@ -251,6 +251,7 @@
     "src/lib/analytics/doctorStats.ts",
     "src/lib/analytics/goalPace.test.ts",
     "src/lib/analytics/goalPace.ts",
+    "src/lib/autoUpload/plan.snapshot.test.ts",
     "src/lib/autoUpload/plan.test.ts",
     "src/lib/autoUpload/plan.ts",
     "src/lib/bridge/handshake.test.ts",
