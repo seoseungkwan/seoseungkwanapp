@@ -9,8 +9,11 @@ import {
   periodText,
   rangeText,
   savedStamp,
+  statsChoiceOf,
+  wantOf,
   type PeriodPick,
 } from './periods'
+import { rangeOf } from '../view'
 
 // 기간 줄 · 탭 줄 오른쪽 기간 글(spec stats-board REQ-10003, 시안 docs/mockups/stats-board/notes.md '기간 줄' · '탭 줄').
 // 오늘은 시안처럼 2026-12-05 (토)로 고정한다. 기간은 지금 통계 화면 · 저장본과 같은 함수(statsRange · pickRange)로 정한다
@@ -161,5 +164,42 @@ describe('AC-10003.3 저장 시각 글', () => {
   it('AC-10003.3: 저장 시각은 한국 시간 M/D HH:MM이다', () => {
     expect(savedStamp(SAVED_AT)).toBe('12/5 08:55')
     expect(savedStamp('2026-11-30T15:05:00.000Z')).toBe('12/1 00:05')
+  })
+})
+
+describe('AC-10007.4 기간 고르기 → 지금 불러오기 기간 · 저장본 열쇠', () => {
+  it('AC-10007.4: 빠른 넷은 지금 빠른 단추, 이번 달 · 지난달 · 저장본 달은 그 달 일별, 올해 누적은 1/1~어제 월별, 직접은 그 날짜 일별이다', () => {
+    expect(statsChoiceOf({ key: 'q7d' }, TODAY)).toBe('7d')
+    expect(statsChoiceOf({ key: 'q30d' }, TODAY)).toBe('30d')
+    expect(statsChoiceOf({ key: 'q90d' }, TODAY)).toBe('90d')
+    expect(statsChoiceOf({ key: 'q12m' }, TODAY)).toBe('12m')
+    expect(statsChoiceOf({ key: 'this' }, TODAY)).toEqual({ kind: 'month', unit: 'day', month: '2026-12' })
+    expect(statsChoiceOf({ key: 'last' }, TODAY)).toEqual({ kind: 'month', unit: 'day', month: '2026-11' })
+    expect(statsChoiceOf({ key: 'm2026-09' }, TODAY)).toEqual({ kind: 'month', unit: 'day', month: '2026-09' })
+    expect(statsChoiceOf({ key: 'ytd' }, TODAY)).toEqual({ kind: 'custom', unit: 'month', from: '2026-01-01', to: '2026-12-04' })
+    expect(statsChoiceOf({ key: 'custom', from: '2026-11-03', to: '2026-11-20' }, TODAY)).toEqual({ kind: 'custom', unit: 'day', from: '2026-11-03', to: '2026-11-20' })
+  })
+
+  it('AC-10007.4: 불러오기 기간의 지금 범위는 이 창 기간 줄(boardPeriod, 저장본 아님)과 같은 날이다(최근 12달은 달 끝까지 잡혀 빼고 본다)', () => {
+    const picks: PeriodPick[] = [{ key: 'q7d' }, { key: 'q30d' }, { key: 'q90d' }, { key: 'this' }, { key: 'last' }, { key: 'm2026-09' }, { key: 'ytd' }, { key: 'custom', from: '2026-11-03', to: '2026-11-20' }]
+    for (const pick of picks) {
+      const { from, to } = rangeOf(TODAY, statsChoiceOf(pick, TODAY), false).current
+      expect({ key: pick.key, from, to }).toEqual({ key: pick.key, ...at(pick).range })
+    }
+  })
+
+  it('AC-10007.4: 저장본 열쇠 — 빠른 넷 q*, 이번 달 · 지난달 · 고리 안 달 m 열쇠, 올해 누적 ytd, 직접 custom', () => {
+    expect(wantOf({ key: 'q30d' }, TODAY)).toEqual({ kind: 'key', key: 'q30d', month: null })
+    expect(wantOf({ key: 'q12m' }, TODAY)).toEqual({ kind: 'key', key: 'q12m', month: null })
+    expect(wantOf({ key: 'this' }, TODAY)).toEqual({ kind: 'key', key: 'm12', month: '2026-12' })
+    expect(wantOf({ key: 'last' }, TODAY)).toEqual({ kind: 'key', key: 'm11', month: '2026-11' })
+    expect(wantOf({ key: 'm2026-03' }, TODAY)).toEqual({ kind: 'key', key: 'm03', month: '2026-03' })
+    expect(wantOf({ key: 'ytd' }, TODAY)).toEqual({ kind: 'key', key: 'ytd', month: null })
+    expect(wantOf({ key: 'custom', from: '2026-11-03', to: '2026-11-20' }, TODAY)).toEqual({ kind: 'custom' })
+  })
+
+  it('AC-10007.4: 1월에는 올해 누적 열쇠가 없어 custom이다(고르기 목록에도 없다)', () => {
+    expect(wantOf({ key: 'ytd' }, '2027-01-15')).toEqual({ kind: 'custom' })
+    expect(periodChoices({ today: '2027-01-15', savedMonths: [], canCustom: true }).some((one) => one.key === 'ytd')).toBe(false)
   })
 })

@@ -1,8 +1,10 @@
 import { addDays, addMonths, addMonthsToDay, compareYmd, isMonth, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { lastMonthEnd } from '@/lib/snapshot/keys'
 import type { DateRange } from '@/types/dates'
+import type { SnapshotWant } from '@/types/snapshot'
 import type { BoardPeriod, BoardPeriodKey } from '@/types/statsBoard'
-import { pickRange } from '../periodPick'
+import { pickRange, type StatsChoice } from '../periodPick'
+import { keyOfChoice } from '../snapshot/spans'
 import { statsRange, type StatsPeriod, type StatsRange } from '../view'
 
 // 통계 탭 기간(spec stats-board REQ-10003 · 시안과 다른 것 3 · 11): 고르기 목록 · BoardPeriod 만들기 · 기간 글 · 조사.
@@ -128,6 +130,29 @@ export function boardPeriod(pick: PeriodPick, a: { today: string; savedAt: strin
     savedAt: a.savedAt,
     today: a.today,
   }
+}
+
+/**
+ * 고른 기간 → 지금 통계 화면의 불러오기 · 저장 숫자 읽기 기간(StatsChoice, spec stats-board TASK-21). 이 창 기간 줄(boardPeriod, 저장본 아님)과 같은 날을 가리킨다:
+ * 빠른 넷 = 지금 빠른 단추, 이번 달 · 지난달 · 저장본 달 = 그 달 일별, 올해 누적 = 1월 1일 ~ 어제 월별(저장본 ytd와 같은 직접 날짜 모양), 직접 = 그 날짜 일별
+ */
+export function statsChoiceOf(pick: PeriodPick, today: string): StatsChoice {
+  const quick = QUICK.find((one) => one.key === pick.key)
+  if (quick !== undefined) return quick.period
+  if (pick.key === 'custom') return { kind: 'custom', unit: 'day', from: pick.from, to: pick.to }
+  if (pick.key === 'ytd') {
+    const yesterday = addDays(today, -1)
+    const from = `${today.slice(0, 4)}-01-01`
+    return { kind: 'custom', unit: 'month', from, to: later(from, yesterday) }
+  }
+  const thisMonth = monthOf(today)
+  const month = pick.key === 'this' ? thisMonth : pick.key === 'last' ? addMonths(thisMonth, -1) : (monthOfKey(pick.key) ?? addMonths(thisMonth, -1))
+  return { kind: 'month', unit: 'day', month }
+}
+
+/** 고른 기간 → 읽을 저장본 열쇠(AC-10007.4): 올해 누적은 ytd(1월이면 custom), 그 밖은 불러오기 기간의 열쇠(keyOfChoice) */
+export function wantOf(pick: PeriodPick, today: string): SnapshotWant {
+  return keyOfChoice(pick.key === 'ytd' ? 'ytd' : statsChoiceOf(pick, today), today)
 }
 
 /** 기간 글: 'M/D–M/D', 하루면 'M/D (요일)'(말 규칙) */

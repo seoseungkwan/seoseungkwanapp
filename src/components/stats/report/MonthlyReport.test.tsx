@@ -156,8 +156,8 @@ describe('AC-6108.1: 인쇄', () => {
   it('AC-6108.1: 인쇄 때는 보고서 종이와 그 안, 종이를 품은 바깥 틀 밖을 모두 가리고(다른 칸·단추·앱 틀), 바깥 틀의 여백·테두리·바탕을 없앤다', () => {
     draw()
     const css = printCss()
-    expect(css).toContain('body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }')
-    expect(css).toMatch(/body:has\(\[data-print-report\]\) :has\(\[data-print-report\]\) \{[^}]*margin: 0;[^}]*padding: 0;[^}]*border: 0;[^}]*box-shadow: none;[^}]*background: none;/)
+    expect(css).toContain(':has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }')
+    expect(css).toMatch(/:has\(\[data-print-report\]\) :has\(\[data-print-report\]\) \{[^}]*margin: 0;[^}]*padding: 0;[^}]*border: 0;[^}]*box-shadow: none;[^}]*background: none;/)
   })
 
   it('AC-6108.1: 인쇄 규칙 글자에는 HTML로 바뀌는 글자(<·>·&)가 없다(서버 그림에서도 그대로 읽힌다)', () => {
@@ -168,7 +168,7 @@ describe('AC-6108.1: 인쇄', () => {
 
 describe('AC-8404.2: 주차별 주사치료 현황 인쇄 때 비키기', () => {
   const printCss = () => document.querySelector('style')?.textContent ?? ''
-  const SKIP = 'html:not([data-print-mode="inj-week"]) '
+  const SKIP = 'html:not([data-print-mode="inj-week"]) body:not(.board-print)'
   // '@media print { … }' 안의 규칙마다 '{' 앞 선택자
   const selectors = (css: string) =>
     css
@@ -185,13 +185,13 @@ describe('AC-8404.2: 주차별 주사치료 현황 인쇄 때 비키기', () => 
   it('AC-8404.2: 감추기 · 바깥 틀 · 종이 규칙 셋 앞에 주사치료 현황 인쇄 표시가 없을 때만이라는 선택자가 붙는다', () => {
     draw()
     const css = printCss()
-    expect(css).toContain(`${SKIP}body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }`)
-    expect(css).toContain(`${SKIP}body:has([data-print-report]) :has([data-print-report]) {`)
-    expect(css).toContain(`${SKIP}[data-print-report] {`)
+    expect(css).toContain(`${SKIP}:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report])) { display: none !important; }`)
+    expect(css).toContain(`${SKIP}:has([data-print-report]) :has([data-print-report]) {`)
+    expect(css).toContain(`${SKIP} [data-print-report] {`)
     expect(selectors(css).filter((s) => s !== '@page')).toEqual([
-      `${SKIP}body:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report]))`,
-      `${SKIP}body:has([data-print-report]) :has([data-print-report])`,
-      `${SKIP}[data-print-report]`,
+      `${SKIP}:has([data-print-report]) *:not([data-print-report], [data-print-report] *, :has([data-print-report]))`,
+      `${SKIP}:has([data-print-report]) :has([data-print-report])`,
+      `${SKIP} [data-print-report]`,
     ])
   })
 
@@ -201,7 +201,7 @@ describe('AC-8404.2: 주차별 주사치료 현황 인쇄 때 비키기', () => 
     expect(css).toMatch(/^@media print \{/)
     expect(css).toContain('@page { size: A4 portrait; margin: 12mm; }')
     expect(selectors(css)).toContain('@page')
-    expect(css).not.toContain(`${SKIP}@page`)
+    expect(css).not.toContain(`${SKIP} @page`)
   })
 
   it('AC-8404.2: 표시가 없으면 종이 규칙이 월간 보고서 종이에 걸리고, 표시가 있으면 걸리지 않는다', () => {
@@ -212,5 +212,37 @@ describe('AC-8404.2: 주차별 주사치료 현황 인쇄 때 비키기', () => 
     expect([...document.querySelectorAll(paperRule)]).toEqual([paper()])
     document.documentElement.dataset.printMode = 'inj-week'
     expect(document.querySelectorAll(paperRule)).toHaveLength(0)
+  })
+})
+
+describe('AC-10023.2: 통계 보고 탭 PDF(body.board-print)와 겹치지 않기', () => {
+  const printCss = () => document.querySelector('style')?.textContent ?? ''
+  const selectors = (css: string) =>
+    css
+      .replace(/^@media print \{/, '')
+      .replace(/\}\s*$/, '')
+      .split('}')
+      .map((rule) => rule.split('{')[0].trim())
+      .filter((s) => s !== '' && s !== '@page')
+
+  afterEach(() => {
+    document.body.classList.remove('board-print')
+  })
+
+  it('AC-10023.2: 감추기 · 바깥 틀 · 종이 규칙 셋은 모두 body:not(.board-print)일 때만 걸린다', () => {
+    draw()
+    const rules = selectors(printCss())
+    expect(rules).toHaveLength(3)
+    for (const rule of rules) expect(rule).toContain('body:not(.board-print)')
+  })
+
+  it('AC-10023.2: body에 board-print가 붙으면(보고 탭 [PDF로 받기] 인쇄 중) 월간 보고서 종이 규칙이 그 종이에 걸리지 않는다', () => {
+    draw()
+    const paperRule = selectors(printCss()).at(-1)!
+    expect([...document.querySelectorAll(paperRule)]).toEqual([paper()])
+    document.body.classList.add('board-print')
+    expect(document.querySelectorAll(paperRule)).toHaveLength(0)
+    const hideRule = selectors(printCss())[0]!
+    expect(document.querySelectorAll(hideRule)).toHaveLength(0)
   })
 })

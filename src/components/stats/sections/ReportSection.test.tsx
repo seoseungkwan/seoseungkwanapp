@@ -732,7 +732,7 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
     window.print = printSpy
   })
 
-  it("AC-6108.1: 제목 '월간 보고서'(카드 안 h3) 아래 달 고르기 = 최근 12달 가운데 저장된 달(새 달부터)이고 처음은 지난달이다", async () => {
+  it("AC-10009.1·AC-6108.1: 제목 '월간 보고서'(카드 안 h3) 아래 달 고르기 = 최근 12달 가운데 저장된 달(새 달부터)이고 처음은 지난달이다", async () => {
     drawMonthly()
     expect(screen.getByRole('heading', { level: 3, name: '월간 보고서' })).toBeTruthy()
     expect(within(monthGroup()).getAllByRole('button').map((b) => b.textContent)).toEqual(['2026년 11월', '10월', '9월', '2025년 12월'])
@@ -740,7 +740,7 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
     expect(within(monthGroup()).getByRole('button', { name: '9월' }).getAttribute('aria-pressed')).toBe('false')
     expect(paperTitle().textContent).toContain('2026년 10월 통계 보고')
     expect(screen.getByText('튼튼의원 · 11월 13일 뽑음')).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('내원 700명 / 목표 1,000명 · 70%')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('내원 700건 / 목표 1,000건 · 70%')).toBeTruthy())
   })
 
   it('AC-6108.1: [인쇄]를 누르면 window.print()를 부르고, 달 고르기·[인쇄]는 보고서 종이 밖이다(인쇄에 나오지 않는다)', () => {
@@ -779,11 +779,11 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
     expect(paperEl().textContent).not.toContain('만 원')
   })
 
-  it('AC-6108.2: 이번 달은 요약 칸 목표 훅이 읽은 이번 달 목표를 쓰고 따로 읽지 않는다', async () => {
+  it('AC-10009.1·AC-6108.2: 이번 달은 요약 칸 목표 훅이 읽은 이번 달 목표를 쓰고 따로 읽지 않는다', async () => {
     drawMonthly({ goal: { visits: 200, newPatients: null, revenue: null } })
     fireEvent.click(within(monthGroup()).getByRole('button', { name: '2026년 11월' }))
     expect(paperTitle().textContent).toContain('2026년 11월 통계 보고')
-    expect(screen.getByText('내원 100명 / 목표 200명 · 50%')).toBeTruthy()
+    expect(screen.getByText('내원 100건 / 목표 200건 · 50%')).toBeTruthy()
     await waitFor(() => expect(revenueStore.loadDays).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-11-12' }))
     expect(loadGoal).not.toHaveBeenCalledWith(expect.anything(), '2026-11')
   })
@@ -797,10 +797,10 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
     expect(revenueStore.loadDays).not.toHaveBeenCalledWith({ from: '2026-10-01', to: TODAY })
   })
 
-  it('AC-6108.5·AC-6102.6: revision이 늘면(비트에서 불러오기·저장·매출 읽기가 끝남) 고른 달 매출·목표를 다시 읽고, 다시 읽는 동안 앞 값(매출 칸·목표 줄)을 그대로 둔다', async () => {
+  it('AC-10009.1·AC-6108.5·AC-6102.6: revision이 늘면(비트에서 불러오기·저장·매출 읽기가 끝남) 고른 달 매출·목표를 다시 읽고, 다시 읽는 동안 앞 값(매출 칸·목표 줄)을 그대로 둔다', async () => {
     const view = drawMonthly()
     await waitFor(() => expect(screen.getByText('110,000,000원')).toBeTruthy())
-    await waitFor(() => expect(screen.getByText('내원 700명 / 목표 1,000명 · 70%')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('내원 700건 / 목표 1,000건 · 70%')).toBeTruthy())
     let finishSales!: (rows: SavedRevenueDay[]) => void
     let finishGoal!: (goal: Goal) => void
     revenueStore.loadDays.mockImplementationOnce(() => new Promise((resolve) => (finishSales = resolve)))
@@ -808,17 +808,17 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
     view.rerender(monthlyEl({ revision: 1 }))
     // 다시 그린 바로 그때부터 앞 값 — 매출 칸·목표 줄이 사라지지 않는다
     expect(screen.getByText('110,000,000원')).toBeTruthy()
-    expect(screen.getByText('내원 700명 / 목표 1,000명 · 70%')).toBeTruthy()
+    expect(screen.getByText('내원 700건 / 목표 1,000건 · 70%')).toBeTruthy()
     await settle()
     expect(revenueStore.loadDays).toHaveBeenCalledTimes(2)
     expect(goalReadsOf('2026-10')).toBe(2)
     expect(screen.getByText('110,000,000원')).toBeTruthy()
-    expect(screen.getByText('내원 700명 / 목표 1,000명 · 70%')).toBeTruthy()
+    expect(screen.getByText('내원 700건 / 목표 1,000건 · 70%')).toBeTruthy()
     await act(async () => finishSales([salesDay('2026-09-07', 50_000_000), salesDay('2026-10-05', 130_000_000)]))
     expect(screen.getByText('130,000,000원')).toBeTruthy()
-    expect(screen.getByText('내원 700명 / 목표 1,000명 · 70%')).toBeTruthy()
+    expect(screen.getByText('내원 700건 / 목표 1,000건 · 70%')).toBeTruthy()
     await act(async () => finishGoal({ visits: 1400, newPatients: null, revenue: null }))
-    expect(screen.getByText('내원 700명 / 목표 1,400명 · 50%')).toBeTruthy()
+    expect(screen.getByText('내원 700건 / 목표 1,400건 · 50%')).toBeTruthy()
     expect(screen.queryByText('110,000,000원')).toBeNull()
   })
 

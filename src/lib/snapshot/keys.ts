@@ -6,7 +6,8 @@ import type { SnapshotKey, SnapshotMonthKey, SnapshotPart, SnapshotQuickKey } fr
 // 매일 일은 6달치(오늘 − 180일이 든 달 1일 ~ 어제), 달마다 일은 2년치(이번 달 − 23달 1일 ~ 지난달 말일)를 읽는다
 
 const MONTH_KEYS: readonly SnapshotMonthKey[] = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12']
-export const SNAPSHOT_KEYS: readonly SnapshotKey[] = ['q7d', 'q30d', 'q90d', 'q12m', ...MONTH_KEYS, 'all']
+// 올해 누적 ytd = 1월 1일 ~ 지난달 말일(달마다 일이 저장, spec stats-board AC-10007.3 · AC-10007.4). 1월에는 없다(ytdRange null)
+export const SNAPSHOT_KEYS: readonly SnapshotKey[] = ['q7d', 'q30d', 'q90d', 'q12m', ...MONTH_KEYS, 'ytd', 'all']
 export const DAY_QUICK_KEYS: readonly SnapshotQuickKey[] = ['q7d', 'q30d', 'q90d']
 
 const RING = 12 // 고리 달 수(이번 달 − 11 ~ 이번 달)
@@ -31,6 +32,13 @@ export function ringMonths(today: string): string[] {
 /** 지난달 말일 */
 export function lastMonthEnd(today: string): string {
   return addDays(`${monthOf(today)}-01`, -1)
+}
+
+/** 올해 누적(ytd)이 센 범위: 올해 1월 1일 ~ 지난달 말일. 1월이면 지난달 말일이 작년이라 null */
+export function ytdRange(today: string): DateRange | null {
+  const to = lastMonthEnd(today)
+  if (to.slice(0, 4) !== today.slice(0, 4)) return null
+  return { from: `${to.slice(0, 4)}-01-01`, to }
 }
 
 /** 매일 일이 읽는 범위: 오늘 − 180일이 든 달 1일 ~ 어제 */

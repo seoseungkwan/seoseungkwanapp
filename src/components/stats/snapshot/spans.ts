@@ -1,5 +1,5 @@
 import { compareYmd, monthOf } from '@/lib/analytics/dates'
-import { dayRead, lastMonthEnd, monthKeyOf, monthRead, ringMonths } from '@/lib/snapshot/keys'
+import { dayRead, monthKeyOf, monthRead, ringMonths, ytdRange } from '@/lib/snapshot/keys'
 import type { SnapshotKey, SnapshotQuickKey, SnapshotSpan, SnapshotWant } from '@/types/snapshot'
 import type { StatsChoice } from '../periodPick'
 import { rangeOf, statsRange, type StatsPeriod, type StatsRange } from '../view'
@@ -29,9 +29,9 @@ const monthJob = (today: string, month: string, readTo: string) => jobOf(monthKe
 // 올해(spec stats-board AC-10007.3): 1월 1일 ~ 지난달 말일, 기간은 직접 날짜(월별)와 같은 함수, 견줄 기간 = 작년 같은 범위(그 기간의 lastYear).
 // 1월이면 지난달 말일이 작년이라 없다
 function ytdJob(today: string, readTo: string): SnapshotJob[] {
-  const to = lastMonthEnd(today)
-  const from = `${to.slice(0, 4)}-01-01`
-  if (to.slice(0, 4) !== today.slice(0, 4)) return []
+  const ytd = ytdRange(today)
+  if (ytd === null) return []
+  const { from, to } = ytd
   const range = rangeOf(today, { kind: 'custom', unit: 'month', from, to }, false)
   const lastYear = range.lastYear
   if (lastYear === null) return []
@@ -53,8 +53,12 @@ export function snapshotJobs(today: string, kind: 'day' | 'month'): SnapshotJob[
   return [...past.map((month) => monthJob(today, month, readTo)), ...ytdJob(today, readTo), jobOf('q12m', statsRange(today, '12m'), readTo)]
 }
 
-/** 고른 기간 → 읽을 열쇠. 빠른 단추·고리 안 달 = 열쇠, 고리보다 옛 달 = old, 해 고르기·직접 날짜(그 밖) = custom */
-export function keyOfChoice(choice: StatsChoice, today: string): SnapshotWant {
+/**
+ * 고른 기간 → 읽을 열쇠. 빠른 단추·고리 안 달 = 열쇠, 고리보다 옛 달 = old, 해 고르기·직접 날짜(그 밖) = custom.
+ * 'ytd'(통계 탭 기간 '올해 누적', spec stats-board AC-10007.4) = ytd 열쇠, 1월이면 그 줄이 없어 custom(작년에 저장한 옛 줄을 올해처럼 그리지 않는다)
+ */
+export function keyOfChoice(choice: StatsChoice | 'ytd', today: string): SnapshotWant {
+  if (choice === 'ytd') return ytdRange(today) === null ? { kind: 'custom' } : { kind: 'key', key: 'ytd', month: null }
   if (typeof choice === 'string') return { kind: 'key', key: QUICK[choice], month: null }
   if (choice.kind !== 'month') return { kind: 'custom' }
   const ring = ringMonths(today)

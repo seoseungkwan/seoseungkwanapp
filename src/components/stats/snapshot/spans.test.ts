@@ -103,3 +103,15 @@ describe('AC-4202.2 keyOfChoice', () => {
     expect(keyOfChoice({ kind: 'custom', unit: 'day', from: '2026-11-01', to: '2026-11-30' }, TODAY)).toEqual({ kind: 'custom' })
   })
 })
+
+describe('AC-10007.4 keyOfChoice — 올해 누적', () => {
+  it("AC-10007.4: 'ytd'를 고르면 저장본 ytd 열쇠(month null)를 읽는다", () => {
+    expect(keyOfChoice('ytd', TODAY)).toEqual({ kind: 'key', key: 'ytd', month: null })
+    expect(keyOfChoice('ytd', '2026-02-01')).toEqual({ kind: 'key', key: 'ytd', month: null })
+  })
+
+  it("AC-10007.4: 1월에는 ytd 줄이 없으므로 'ytd'는 custom이다(작년 12월에 저장한 옛 ytd 줄을 올해처럼 그리지 않는다)", () => {
+    expect(keyOfChoice('ytd', '2027-01-01')).toEqual({ kind: 'custom' })
+    expect(keyOfChoice('ytd', '2027-01-20')).toEqual({ kind: 'custom' })
+  })
+})
