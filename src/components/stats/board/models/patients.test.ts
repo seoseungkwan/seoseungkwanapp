@@ -1,0 +1,318 @@
+import { describe, expect, it } from 'vitest'
+import { sumClosed } from '@/components/stats/sections/SunapSection'
+import { statsRange, summaryCells, visitMix } from '@/components/stats/view'
+import { liteMix } from '@/lib/analytics/board/patients'
+import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
+import { itemById, itemsOf } from '../registry'
+import { cardModel } from './index'
+import { MODELS } from './patients'
+import { PT_CLOSED, PT_DAYS, PT_GROUP_DEFS, PT_TODAY, ptData, ptPeriod, ptSources, type PtPeriodKey } from '../fixtures/patients'
+
+// 환자 탭 카드 모델(spec stats-board REQ-10012 · REQ-10004). 시험 자료는 모두 지어낸 값이다(fixtures/patients.ts).
+// 이미 있는 카드(18 · 20 · 6 · 23 · 19 · 22 · 21)는 지금 셈(PeriodSummary · patientValue · sunapRates · 내원 구성 · rxVisitSplit · patientMix)과 숫자가 같다
+
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const DOC: BoardCtx = { ...ALL, doc: 'D1' }
+const PHYSIO = PT_GROUP_DEFS[0].id
+const RX: BoardCtx = { ...ALL, rx: { kind: 'group', key: PHYSIO } }
+const CODE: BoardCtx = { ...ALL, rx: { kind: 'code', code: 'PT01' } }
+const Q30 = ptPeriod('q30d')
+const DATA = ptData(Q30)
+const PATIENTS = itemsOf('patients')
+const totals = ptSources(Q30).totals!.patients!
+
+function model(id: string, data = DATA, ctx: BoardCtx = ALL): CardModel {
+  const item = itemById(id)
+  if (item === undefined) throw new Error(id)
+  return cardModel(item, data, ctx)
+}
+
+function okOf(id: string, data = DATA, ctx: BoardCtx = ALL) {
+  const got = model(id, data, ctx)
+  if (got.kind !== 'ok') throw new Error(`${id}: ${JSON.stringify(got)}`)
+  return got
+}
+
+function vizOf<K extends NonNullable<Viz>['kind']>(id: string, kind: K, data = DATA, ctx: BoardCtx = ALL): Extract<Viz, { kind: K }> {
+  const viz = okOf(id, data, ctx).viz
+  if (viz?.kind !== kind) throw new Error(`${id}: ${viz?.kind}`)
+  return viz as Extract<Viz, { kind: K }>
+}
+
+// 어느 칸이든 NaN · Infinity 수, undefined 값, 'NaN' · 'undefined' · 'Infinity' 글이 있는 자리
+function bad(value: unknown, path = ''): string[] {
+  if (value === undefined) return [path]
+  if (typeof value === 'number') return Number.isFinite(value) ? [] : [path]
+  if (typeof value === 'string') return /NaN|undefined|Infinity/.test(value) ? [`${path}=${value}`] : []
+  if (Array.isArray(value)) return value.flatMap((item, i) => bad(item, `${path}[${i}]`))
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, item]) => bad(item, `${path}.${key}`))
+  return []
+}
+
+const floor1 = (part: number, whole: number) => Math.floor((part * 1000) / whole) / 10
+
+describe('AC-10012.1 · AC-10004.7 환자 탭 15개 모델', () => {
+  it('AC-10012.1: 환자 탭 항목 15개 모두 모델이 있고 다른 탭 항목은 없다', () => {
+    expect(PATIENTS).toHaveLength(15)
+    expect(Object.keys(MODELS).sort()).toEqual(PATIENTS.map((item) => item.id).sort())
+  })
+
+  it('AC-10004.7: 모든 카드 × 기간 셋 × 거르기 셋에 NaN · undefined · Infinity가 없다', () => {
+    for (const key of ['q30d', 'm11', 'q12m'] as PtPeriodKey[]) {
+      const data = ptData(ptPeriod(key))
+      for (const ctx of [ALL, DOC, RX]) {
+        for (const item of PATIENTS) {
+          const got = cardModel(item, data, ctx)
+          expect(bad(got), `${key} ${item.id} ${JSON.stringify(ctx)}`).toEqual([])
+          expect(got, item.id).not.toEqual({ kind: 'empty', note: { title: '', text: '준비 중' } })
+        }
+      }
+    }
+  })
+
+  it('AC-10004.7: 자료가 없거나 옛 도우미 · 의사랑 · 작년 비교 · 코드 거르기여도 NaN · undefined · Infinity가 없다', () => {
+    const datas = [
+      ptData(Q30, { totals: false, saved: false, helper: null }),
+      ptData(Q30, { totals: false, helper: '0.17.0' }),
+      ptData(Q30, { emr: 'uisarang', totals: false }),
+      ptData(Q30, { v: 6 }),
+    ]
+    for (const data of datas) {
+      for (const ctx of [ALL, DOC, RX, CODE, { ...ALL, cmp: 'yoy' as const }, { ...DOC, rx: RX.rx }]) {
+        for (const item of PATIENTS) expect(bad(cardModel(item, data, ctx)), item.id).toEqual([])
+      }
+    }
+  })
+})
+
+describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
+  const input = { days: PT_DAYS, covered: [], range: statsRange(PT_TODAY, '30d') }
+  const cells = summaryCells(input)
+
+  it('AC-10012.1: 18 신환 수 · 20 90일초진 = PeriodSummary, 19 일별 내원 구성 = 내원 구성 합', () => {
+    expect(okOf('c18').num).toEqual({ value: cells.find((cell) => cell.key === 'new')?.value, unit: '명', digits: 0 })
+    expect(okOf('c20').num).toEqual({ value: cells.find((cell) => cell.key === 'first90')?.value, unit: '명', digits: 0 })
+    const mix = visitMix(input)
+    expect(okOf('c19').num).toEqual({ value: mix?.total, unit: '건', digits: 0 })
+    const [n, f, r] = (mix?.slices ?? []).map((slice) => slice.value)
+    expect(okOf('c19').phrase).toBe(`내원 ${mix?.total.toLocaleString('en-US')}건 = 신환 ${n} · 90일초진 ${f} · 재진 ${r?.toLocaleString('en-US')}`)
+    const stack = vizOf('c19', 'stack')
+    expect(stack.series.map((one) => one.name)).toEqual(['신환', '90일초진', '재진'])
+  })
+
+  it('AC-10012.1: 18 비교는 지난 기간 날 숫자 합과의 차이와 비율(버림)이다', () => {
+    const now = okOf('c18').num?.value ?? 0
+    const before = PT_DAYS.filter((row) => row.day >= '2026-10-06' && row.day <= '2026-11-04').reduce((sum, row) => sum + row.totals.newPatients, 0)
+    expect(okOf('c18').delta).toEqual({ abs: now - before, pct: Math.trunc(((now - before) * 1000) / before) / 10, unit: '명', rate: false, better: 'up' })
+    expect(okOf('c18').compare).toBe(`지난 30일 ${before}명 → 최근 30일 ${now}명`)
+  })
+
+  it('AC-10012.1: 6 신환 1명당 매출 = patientValue 평균(만원, 소수 첫째 버림)', () => {
+    const period = ptSources(Q30).bit?.period
+    expect(okOf('c6').num).toEqual({ value: Math.floor((period?.average ?? 0) / 1000) / 10, unit: '만원', digits: 1 })
+    expect(okOf('c6').compare).toBe(`신환 ${period?.n}명 · 내원 평균 ${period?.times}회`)
+  })
+
+  it('AC-10012.1: 23 신환 예약률 = 보는 기간 마감한 날 sumClosed(예약 잡은 신환 ÷ 신환, 소수 첫째 버림)', () => {
+    const sums = sumClosed(PT_CLOSED.filter((one) => one.day >= Q30.range.from && one.day <= Q30.range.to))
+    expect(okOf('c23').num).toEqual({ value: floor1(sums.rsvFirst, sums.first), unit: '%', digits: 1 })
+    expect(okOf('c23').compare).toBe(`수납일지 마감한 ${sums.days}일 기준 · 늦은 마감 ${sums.late}일`)
+    expect(model('c23', DATA, DOC)).toEqual({ kind: 'dim', why: 'doc' })
+  })
+
+  it('AC-10012.1: 22 처방별 신환·재진 = rxVisitSplit 줄, 처방 묶음을 고르면 그 묶음 코드 줄만', () => {
+    const split = ptSources(Q30).split!
+    const table = vizOf('c22', 'table').table
+    expect(table.head).toEqual(['처방', '신환 (명)', '재진 (명)', '신환 몫'])
+    expect(table.rows.map((row) => row.slice(0, 3))).toEqual(split.lines.map((line) => [line.label, line.newPatients, line.returning]))
+    expect(table.rowKeys).toEqual(split.lines.map((line) => `code:${line.code}`))
+    const top = [...split.lines].sort((a, b) => b.newPatients - a.newPatients)[0]
+    expect(okOf('c22').phrase).toBe(`신환이 가장 많이 받은 처방: ${top?.label} (${top?.newPatients}명)`)
+    const physio = vizOf('c22', 'table', DATA, RX).table
+    expect(physio.rowKeys?.every((key) => PT_GROUP_DEFS[0].codes.includes(key.slice(5)))).toBe(true)
+    const doctor = vizOf('c22', 'table', DATA, DOC).table
+    expect(doctor.rows.map((row) => row[1])).toEqual((totals.byDoc.D1?.split ?? []).map(([, , n]) => n))
+  })
+
+  it('AC-10012.1: 21 연령·보험·동네 = patientMix(카드 안 [전체 | 신환]), 원장님을 고르면 그 원장님 칸', () => {
+    const bit = ptSources(Q30).bit!
+    const viz = vizOf('c21', 'custom')
+    expect(viz.key).toBe('c21')
+    expect(viz.data).toEqual({ all: liteMix(bit.mix.all), new: liteMix(bit.mix.new) })
+    expect(okOf('c21').num).toEqual({ value: bit.mix.all.total.people, unit: '명', digits: 0 })
+    expect(okOf('c21').compare).toBe(`환자 ${bit.mix.all.total.people}명 · 5명 넘는 묶음만 보여요`)
+    expect(okOf('c21').phrase).toMatch(/^.+[이가] 가장 많아요 \(\d+(\.\d)?%\)$/)
+    expect(vizOf('c21', 'custom', DATA, DOC).data).toEqual(totals.byDoc.D1?.mix)
+    expect(vizOf('c21', 'custom', DATA, RX).data).toEqual(totals.byRx[PHYSIO]?.mix)
+    expect(model('c21', DATA, CODE)).toEqual({ kind: 'dim', why: 'rx' })
+  })
+
+  it('AC-10012.1: 거르기를 켜면 18 · 20 · 19는 Worker 합계의 그 칸 숫자다', () => {
+    expect(okOf('c18', DATA, DOC).num?.value).toBe(totals.byDoc.D1?.now[2])
+    expect(okOf('c20', DATA, RX).num?.value).toBe(totals.byRx[PHYSIO]?.now[3])
+    expect(okOf('c19', DATA, { ...DOC, rx: RX.rx }).num?.value).toBe(totals.byDocRx.D1?.[PHYSIO]?.now[0])
+    expect(okOf('c18', DATA, CODE).num?.value).toBe(totals.byRx['code:PT01']?.now[2])
+  })
+})
+
+describe('AC-10012.2 25 신환 요일·시간대', () => {
+  it('AC-10012.2: 월~토 × 9~17시 칸에 신환 사람 수, 가장 많은 칸을 한 줄로', () => {
+    const heat = vizOf('c25', 'heat')
+    expect(heat.rows).toEqual(['월', '화', '수', '목', '금', '토'])
+    expect(heat.cols).toEqual(['9', '10', '11', '12', '13', '14', '15', '16', '17'])
+    expect(heat.cells).toEqual(totals.all.heat)
+    expect(heat.unit).toBe('명')
+    const max = Math.max(...totals.all.heat.flat())
+    expect(okOf('c25').phrase).toMatch(new RegExp(`^[월화수목금토]요일 \\d+시에 신환이 가장 많아요 \\(${max}명\\)$`))
+    expect(vizOf('c25', 'heat', DATA, DOC).cells).toEqual(totals.byDoc.D1?.heat)
+  })
+})
+
+describe('AC-10012.3 27 광고비 대비 신환', () => {
+  it('AC-10012.3: 최근 6달 광고비 ÷ 그 달 신환(만원, 소수 첫째 버림), 광고비 없는 달은 막대가 없다', () => {
+    const newIn = (month: string) => PT_DAYS.filter((row) => row.day.startsWith(month)).reduce((n, row) => n + row.totals.newPatients, 0)
+    const bars = vizOf('c27', 'bars')
+    expect(bars.labels).toEqual(['7월', '8월', '9월', '10월', '11월', '12월'])
+    const oct = Math.floor(900_000 / (newIn('2026-10') * 1000)) / 10
+    const nov = Math.floor(1_500_000 / (newIn('2026-11') * 1000)) / 10
+    const dec = Math.floor(300_000 / (newIn('2026-12') * 1000)) / 10
+    expect(bars.values).toEqual([null, null, null, oct, nov, dec])
+    expect(bars.unit).toBe('만원')
+    expect(bars.partialLast).toBe(true)
+    const card = okOf('c27')
+    expect(card.num).toEqual({ value: nov, unit: '만원', digits: 1 })
+    expect(card.delta).toMatchObject({ unit: '만원', better: 'down' })
+    expect(card.compare).toBe(`광고비 150만원 ÷ 신환 ${newIn('2026-11')}명`)
+  })
+
+  it('AC-10012.3: 광고비를 하나도 적지 않았으면 빈 자리 안내다', () => {
+    const src = ptSources(Q30)
+    const data = { ...DATA, slices: { ...DATA.slices, patients: { ...DATA.slices.patients, ad: DATA.slices.patients.ad.map((one) => ({ ...one, amount: null })) } } }
+    expect(src.server.adCosts.length).toBeGreaterThan(0)
+    expect(model('c27', data)).toEqual({ kind: 'empty', note: { title: '', text: '설정에 달마다 광고비를 적으면 보여요' } })
+  })
+})
+
+describe('AC-10012.4 79 성별', () => {
+  it('AC-10012.4: 여성 · 남성 몫(소수 첫째 버림), 신환 줄도, 거르기를 따른다', () => {
+    const [f, m, u] = totals.all.sex!.all
+    const [nf, nm, nu] = totals.all.sex!.new
+    expect(okOf('c79').phrase).toBe(`여성 ${floor1(f, f + m + u)}% · 신환은 여성 ${floor1(nf, nf + nm + nu)}%`)
+    const stack = vizOf('c79', 'stack')
+    expect(stack.labels).toEqual(['전체', '신환'])
+    expect(stack.series.slice(0, 2).map((one) => one.name)).toEqual(['여성', '남성'])
+    const [df, dm, du] = totals.byDoc.D1!.sex!.all
+    expect(okOf('c79', DATA, DOC).phrase?.startsWith(`여성 ${floor1(df, df + dm + du)}%`)).toBe(true)
+  })
+
+  it('AC-10012.4 · AC-10004.6: 0.18.0 미만 도우미 답이면 도우미를 업데이트하면 보여요', () => {
+    expect(model('c79', ptData(Q30, { v: 6, helper: '0.17.0' }))).toEqual({ kind: 'empty', note: { title: '', text: '도우미를 업데이트하면 보여요' } })
+  })
+})
+
+describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
+  const doc = totals.doc.all
+  const man1 = (won: number) => Math.floor(won / 1000) / 10
+  const comma = (n: number) => n.toLocaleString('en-US')
+
+  it('AC-10012.5: 80 = [연령대 | 동네] 탭마다 30일 재방문율 · 1명당 매출 표', () => {
+    const tabs = vizOf('c80', 'tabs')
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['연령대', '동네'])
+    const age = tabs.tabs[0]?.viz
+    if (age?.kind !== 'table') throw new Error('표가 아니에요')
+    expect(age.table.head).toEqual(['연령대', '30일 재방문율', '1명당 매출'])
+    expect(age.table.rows).toEqual(
+      doc.revisit.age.map(([label, people, cohort, back, amount]) => [label, cohort === 0 ? '–' : `${floor1(back, cohort)}%`, amount === null ? '–' : `${comma(man1(Math.trunc(amount / people)))}만원`]),
+    )
+  })
+
+  it('AC-10012.5: 83 = 연령대 × 처방 묶음 칸에 내원 가운데 받은 몫', () => {
+    const heat = vizOf('c83', 'heat')
+    expect(heat.rows).toEqual(doc.ageRx.map(([label]) => label))
+    expect(heat.cols).toEqual(DATA.clinic.groups.map((group) => group.name))
+    expect(heat.cells).toEqual(doc.ageRx.map(([, , visits, by]) => DATA.clinic.groups.map((group) => floor1(by[group.key] ?? 0, visits))))
+    expect(heat.unit).toBe('%')
+  })
+
+  it('AC-10012.5: 81 = 보험마다 내원 · 매출 · 건당 · 몫', () => {
+    const table = vizOf('c81', 'table').table
+    expect(table.head).toEqual(['보험', '내원', '매출', '건당', '몫'])
+    const whole = doc.insurance.reduce((sum, row) => sum + (row[3] ?? 0), 0)
+    const shown = doc.insurance.filter(([name, people]) => name !== '그 밖' || people > 0)
+    expect(table.rows).toEqual(
+      shown.map(([name, , visits, amount]) => [
+        name,
+        `${comma(visits)}건`,
+        `${comma(man1(amount ?? 0))}만원`,
+        visits === 0 ? '–' : `${comma(Math.trunc((amount ?? 0) / visits))}원`,
+        `${floor1(amount ?? 0, whole)}%`,
+      ]),
+    )
+  })
+
+  it('AC-10012.5: 82 = 자보 환자 · 내원 · 매출 · 매출 몫', () => {
+    const [people, visits, amount, whole] = doc.auto
+    const stat = vizOf('c82', 'stat4')
+    expect(stat.cells.map((cell) => [cell.label, cell.num])).toEqual([
+      ['자보 환자', { value: people, unit: '명', digits: 0 }],
+      ['자보 내원', { value: visits, unit: '건', digits: 0 }],
+      ['자보 매출', { value: man1(amount ?? 0), unit: '만원', digits: 1 }],
+      ['매출 몫', { value: floor1(amount ?? 0, whole ?? 1), unit: '%', digits: 1 }],
+    ])
+    expect(okOf('c82').phrase).toBe(`자보 환자 ${people}명 · 매출의 ${floor1(amount ?? 0, whole ?? 1)}%`)
+  })
+
+  it('AC-10012.5: 84 = 1회 · 2–5회 · 6–20회 · 21회 넘게 사람 몫과 매출 몫(카드 부품 c84)', () => {
+    const viz = vizOf('c84', 'custom')
+    expect(viz.key).toBe('c84')
+    const { people, amount, rows } = doc.tiers
+    expect(viz.data).toEqual({
+      rows: ['1회', '2–5회', '6–20회', '21회 넘게'].map((label, i) => ({
+        label,
+        people: rows[i]?.[0],
+        peopleShare: floor1(rows[i]?.[0] ?? 0, people),
+        amountShare: amount === null || amount === 0 ? null : floor1(rows[i]?.[1] ?? 0, amount),
+      })),
+    })
+    expect(viz.fallback.head).toEqual(['등급', '사람', '사람 몫', '매출 몫'])
+    expect(okOf('c84').phrase).toMatch(/^1년에 21번 넘게 온 환자 \d+(\.\d)?%가 매출의 \d+(\.\d)?%$/)
+  })
+
+  it('AC-10012.5: 원장님을 고르면 그 원장님 접수 칸으로 센다', () => {
+    const [people] = totals.doc.byDoc.D1!.auto
+    expect(vizOf('c82', 'stat4', DATA, DOC).cells[0]?.num.value).toBe(people)
+  })
+})
+
+describe('AC-10004.6 자료가 없는 카드의 까닭 한 줄', () => {
+  it('AC-10004.6: 옛 도우미면 도우미를 업데이트하면 보여요', () => {
+    const data = ptData(Q30, { totals: false, helper: '0.17.0' })
+    for (const id of ['c25', 'c80', 'c81', 'c82', 'c83', 'c84', 'c79']) {
+      expect(model(id, data), id).toEqual({ kind: 'empty', note: { title: '', text: '도우미를 업데이트하면 보여요' } })
+    }
+  })
+
+  it('AC-10004.6: 비트 칸이 저장본에도 없으면 BitEmpty 상자 글', () => {
+    const data = ptData(Q30, { totals: false, saved: false, helper: null })
+    for (const id of ['c25', 'c21', 'c22', 'c6', 'c84']) {
+      expect(model(id, data), id).toEqual({
+        kind: 'empty',
+        note: { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' },
+      })
+    }
+  })
+
+  it('AC-10004.6: 의사랑 의원이면 의사랑 의원은 셀 수 없어요', () => {
+    const data = ptData(Q30, { emr: 'uisarang', totals: false, saved: false })
+    for (const id of ['c25', 'c21', 'c22', 'c6', 'c79', 'c80', 'c81', 'c82', 'c83', 'c84']) {
+      expect(model(id, data), id).toEqual({ kind: 'empty', note: { title: '', text: '의사랑 의원은 셀 수 없어요' } })
+    }
+  })
+
+  it('AC-10004.6: 날 숫자가 없으면 18 · 20 · 19는 Worker 합계로, 그것도 없으면 자료 없음', () => {
+    const noDays = { ...DATA, slices: { ...DATA.slices, patients: { ...DATA.slices.patients, days: null } } }
+    expect(okOf('c18', noDays).num?.value).toBe(totals.all.now[2])
+    const none = ptData(Q30, { totals: false, saved: false })
+    expect(model('c18', none)).toEqual({ kind: 'empty', note: { title: '자료 없음', text: '이 기간에 저장된 숫자가 없어요.' } })
+  })
+})
