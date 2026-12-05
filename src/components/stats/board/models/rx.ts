@@ -8,16 +8,21 @@ import type { PlainTotals, RxSavedLine, RxSlice } from '../collect/rx'
 
 // 진료·처방 탭 카드 모델(spec stats-board REQ-10014 · design.md §1). slice(합계)만 읽는 순수 함수다.
 // 처방별 한눈에(cRX)는 표 그림(줄 열쇠 = 묶음 열쇠, 펼친 코드 줄 첫 칸 = '코드 이름'), 43 · 48은 특수 부품(custom/rx.tsx)이고 받는 HTML은 fallback 표다.
+// 글은 쉬운 말 표(design.md §19-C), 44 · 49 그림은 §20(44 막대 · 49 문장, 색칸은 표에만)이다.
 // 비율은 소수 첫째 자리까지 버리고, 금액은 원 단위에서 만 원 아래를 버린다. 빼기 표시는 '−'(U+2212)
 
 const MINUS = '−'
 const YOY_NOTE = '작년 같은 달과는 견줄 수 없어요'
 const TOP_FLOW = 6
+const TOP_PAIRS = 6 // 44 함께 받은 치료 막대 줄 수(design.md §20)
 const HEAT_GROUPS = 5
 
 const UIS: CardModel = { kind: 'empty', note: { title: '의사랑 의원은 셀 수 없어요', text: '' } }
 const OLD_HELPER: CardModel = { kind: 'empty', note: { title: '도우미를 업데이트하면 보여요', text: '' } }
-const NOT_LOADED: CardModel = { kind: 'empty', note: { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' } }
+const NOT_LOADED: CardModel = {
+  kind: 'empty',
+  note: { title: '이 기간 숫자가 아직 없어요', text: '비트 PC에서 [이 기간 불러오기]를 누르면 보여요. 다른 병원을 볼 때는 그 병원 비트 PC에서 웹앱을 열면 저장돼요.' },
+}
 const NO_SAVED: CardModel = { kind: 'empty', note: { title: '자료 없음', text: '이 기간에 저장된 처방 숫자가 없어요.' } }
 const NO_FLOW: CardModel = { kind: 'empty', note: { title: '자료 없음', text: '이 기간에 다음 내원에서 치료를 바꾼 신환이 없어요.' } }
 const NO_DX: CardModel = { kind: 'empty', note: { title: '자료 없음', text: '이 기간에 주상병이 있는 내원이 없어요.' } }
@@ -135,7 +140,7 @@ function rxOverview(data: BoardData, ctx: BoardCtx): CardModel {
   const groups = data.clinic.groups
   const amounts = ctx.doc === null ? slice.amounts : null
   const cmp = cmpName(data.period, ctx)
-  const head = ['처방', '환자', '신환', '재진', '내원(건)', '매출', '건당', '7일', '14일', '30일', '1회 비율', `${cmp} 대비`]
+  const head = ['처방', '환자 (명)', '신환 (명)', '재진 (건)', '내원 (건)', '매출', '한 번 평균 진료비', '7일 안 다시 받음', '14일 안 다시 받음', '30일 안 다시 받음', '한 번만 받음', `${cmp}보다 내원`]
   const row = (label: string, line: RxLineTotals, amount: number | null): (string | null)[] => [
     label,
     `${nf(line.patients)}명`,
@@ -162,18 +167,18 @@ function rxOverview(data: BoardData, ctx: BoardCtx): CardModel {
     children,
   }
   const codes = new Set(groups.flatMap(groupCodes))
-  let phrase = `처방 ${groups.length}묶음 · 코드 ${codes.size}개`
+  let phrase = `처방 묶음 ${groups.length}개 · 코드 ${codes.size}개를 한 표에 모았어요`
   const pick = ctx.rx
   if (pick.kind === 'group') {
     const group = groups.find((item) => item.key === pick.key)
     if (group !== undefined) {
       const line = lineOf(set, group.key)
-      phrase = `${group.name} · 환자 ${nf(line.patients)}명 · 내원 ${nf(line.visits)}건`
+      phrase = `${group.name}: 환자 ${nf(line.patients)}명이 모두 ${nf(line.visits)}건 받았어요`
     }
   } else if (pick.kind === 'code') {
     const code = codeKey(pick.code)
     const line = lineOf(set, `code:${code}`)
-    phrase = `${codeName(slice, code)} · 환자 ${nf(line.patients)}명 · 내원 ${nf(line.visits)}건`
+    phrase = `${codeName(slice, code)}: 환자 ${nf(line.patients)}명이 모두 ${nf(line.visits)}건 받았어요`
   }
   return ok({
     phrase,
@@ -195,7 +200,7 @@ function groupTrend(data: BoardData, ctx: BoardCtx): CardModel {
       ? [group.name, null, null, null, null]
       : [group.name, `${nf(line.newCount)}명`, `${nf(line.returningCount)}건`, rateText(line.count, counts.visits), deltaText(line.count, baseOf(line, ctx))],
   )
-  const shown = table(['묶음', '신환 (명)', '재진 (건)', '환자 대비', `${cmp} 대비`], rows, [0], counts.rows.map(({ group }) => group.key))
+  const shown = table(['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', `${cmp}보다`], rows, [0], counts.rows.map(({ group }) => group.key))
   let phrase: string | null = null
   const pick = ctx.rx
   const picked = pick.kind === 'group' ? counts.rows.find(({ group }) => group.key === pick.key) : undefined
@@ -207,7 +212,7 @@ function groupTrend(data: BoardData, ctx: BoardCtx): CardModel {
         return line === null || base === null || base <= 0 ? [] : [{ group, p: permille(line.count - base, base) }]
       })
       .sort((a, b) => b.p - a.p)[0]
-    if (grown !== undefined && grown.p > 0) phrase = `${iGa(grown.group.name)} 가장 많이 늘었어요 (▲ ${f1(grown.p)}%)`
+    if (grown !== undefined && grown.p > 0) phrase = `${iGa(grown.group.name)} ${cmp}보다 가장 많이 늘었어요 (건수 ▲ ${f1(grown.p)}%)`
   }
   return ok({ phrase, viz: { kind: 'table', table: shown, sortable: true, expandable: false, clickRows: false }, table: shown })
 }
@@ -219,7 +224,7 @@ function groupCount(data: BoardData, ctx: BoardCtx): CardModel {
   const bars = filled.map(({ group, line }) => ({ label: group.name, value: line.count, text: `${nf(line.count)}건` }))
   const cmp = cmpName(data.period, ctx)
   const shown = table(
-    ['묶음', '건수', `${cmp} 대비`],
+    ['치료 묶음', '건수', `${cmp}보다`],
     filled.map(({ group, line }) => [group.name, `${nf(line.count)}건`, deltaText(line.count, baseOf(line, ctx))]),
     [0],
     filled.map(({ group }) => group.key),
@@ -240,7 +245,7 @@ const C43_FALLBACK = 10
 function rxPicker(data: BoardData, ctx: BoardCtx): CardModel {
   const slice = sliceOf(data)
   const cmp = cmpName(data.period, ctx)
-  const head = ['코드', '이름', '건수', '신환', '재진', `${cmp} 대비`]
+  const head = ['코드', '이름', '건수', '신환 (명)', '재진 (건)', `${cmp}보다`]
   type Line = { code: string; name: string; line: RxSavedLine }
   let lines: Line[]
   if (ctx.doc !== null) {
@@ -288,9 +293,10 @@ function together(data: BoardData, ctx: BoardCtx): CardModel {
     }),
   )
   const names = groups.map((group) => group.name)
+  const pct = (cell: number) => `${cell.toFixed(1)}%`
   const shown = table(
-    ['치료', ...names],
-    groups.map((group, i) => [group.name, ...cells[i]!.map((cell) => (cell === null ? null : `${cell.toFixed(1)}%`))]),
+    ['이 치료를 받은 날', ...names],
+    groups.map((group, i) => [group.name, ...cells[i]!.map((cell) => (cell === null ? null : pct(cell)))]),
     [0],
     groups.map((group) => group.key),
   )
@@ -304,8 +310,14 @@ function together(data: BoardData, ctx: BoardCtx): CardModel {
     })
   })
   const found = best as { i: number; j: number; v: number } | null
-  const phrase = found === null ? null : `${groups[found.i]!.name} 받은 날 ${found.v.toFixed(1)}%는 ${groups[found.j]!.name}도 받아요`
-  return ok({ phrase, viz: { kind: 'heat', rows: names, cols: names, cells, unit: '%' }, table: shown })
+  const phrase = found === null ? null : `${eulReul(names[found.i]!)} 받은 날 가운데 ${pct(found.v)}는 ${names[found.j]!}도 함께 받아요`
+  // 그림은 짝마다 막대(큰 차례 6줄, 같으면 표 차례) — 색칸(모든 짝)은 표에만(design.md §20 카드 44)
+  const pairs = cells
+    .flatMap((line, i) => line.flatMap((v, j) => (v !== null && v > 0 ? [{ i, j, v }] : [])))
+    .sort((a, b) => b.v - a.v || a.i - b.i || a.j - b.j)
+    .slice(0, TOP_PAIRS)
+  const rows = pairs.map(({ i, j, v }) => ({ label: `${names[i]!} 받은 날 → ${names[j]!}도`, value: v, text: pct(v) }))
+  return ok({ phrase, viz: rows.length === 0 ? null : { kind: 'hbars', rows }, table: shown })
 }
 
 // ── 46 진료만 온 비율 ─────────────────────────────────────
@@ -338,8 +350,8 @@ function plainVisits(data: BoardData, ctx: BoardCtx): CardModel {
     const value = plainShare(set.plain)
     return ok({
       num: value === null ? null : { value, unit: '%', digits: 1 },
-      compare: `치료 없이 진찰·약만 받은 내원 ${nf(set.plain.plain)}건`,
-      table: table(['기간', '진료만 온 비율', '진료만 온 내원', '내원'], [[data.period.name, rateText(set.plain.plain, set.plain.visits), `${nf(set.plain.plain)}건`, `${nf(set.plain.visits)}건`]], [0]),
+      compare: `${data.period.name} 내원 ${nf(set.plain.visits)}건 가운데 ${nf(set.plain.plain)}건이 진찰·약만 받았어요`,
+      table: table(['기간', '진찰·약만 비율', '진찰·약만 받은 내원', '전체 내원'], [[data.period.name, rateText(set.plain.plain, set.plain.visits), `${nf(set.plain.plain)}건`, `${nf(set.plain.visits)}건`]], [0]),
     })
   }
   const labels = points.map((point) => monthLabel(point.month))
@@ -347,7 +359,7 @@ function plainVisits(data: BoardData, ctx: BoardCtx): CardModel {
   const now = full === null ? null : plainShare(full.now.plain)
   const before = full?.before ? plainShare(full.before.plain) : null
   const shown = table(
-    ['달', '진료만 온 비율', '진료만 온 내원', '내원'],
+    ['달', '진찰·약만 비율', '진찰·약만 받은 내원', '전체 내원'],
     points.map((point) => [
       monthLabel(point.month),
       point.plain === null ? null : rateText(point.plain.plain, point.plain.visits),
@@ -360,8 +372,8 @@ function plainVisits(data: BoardData, ctx: BoardCtx): CardModel {
     num: now === null ? null : { value: now, unit: '%', digits: 1 },
     delta: now === null || before === null ? null : { abs: round1(now - before), pct: null, unit: '%', rate: true, better: 'down' },
     viz: { kind: 'bars', labels, values, unit: '%', partialLast: points.at(-1)?.partial ?? false },
-    alt: { kind: 'lines', labels, series: [{ name: '진료만 온 비율', values }], unit: '%' },
-    compare: full === null ? null : `치료 없이 진찰·약만 받은 내원 ${nf(full.now.plain!.plain)}건`,
+    alt: { kind: 'lines', labels, series: [{ name: '진찰·약만 비율', values }], unit: '%' },
+    compare: full === null ? null : `${monthLabel(full.now.month)} 내원 ${nf(full.now.plain!.visits)}건 가운데 ${nf(full.now.plain!.plain)}건이 진찰·약만 받았어요`,
     table: shown,
   })
 }
@@ -392,7 +404,7 @@ function flow(data: BoardData, ctx: BoardCtx): CardModel {
     phrase: `${nameOf(first.a)} 받은 신환 ${iGa(rows[0]!.text)} 다음에 ${euro(nameOf(first.b))} 넘어가요`,
     viz: { kind: 'hbars', rows },
     table: table(
-      ['첫 치료', '다음 치료', '몫'],
+      ['첫날 치료', '다음 번 치료', '첫날 그 치료 받은 신환 중'],
       top.map((pair, i) => [nameOf(pair.a), nameOf(pair.b), rows[i]!.text]),
       [0, 1],
     ),
@@ -448,7 +460,7 @@ function dxPatients(data: BoardData, ctx: BoardCtx): CardModel {
   const top = parts.find((part) => part.part !== 'other')
   const shown: C48Data = { rows, other }
   return ok({
-    phrase: top === undefined ? null : `${partName.get(top.part)!} 환자가 가장 많아요 (${f1(permille(top.patients, total))}%)`,
+    phrase: top === undefined ? null : `${partName.get(top.part)!} 환자가 가장 많아요 (전체 환자의 ${f1(permille(top.patients, total))}%)`,
     viz: { kind: 'custom', key: 'c48', data: shown, fallback },
     table: fallback,
   })
@@ -475,9 +487,19 @@ function dxTreat(data: BoardData, ctx: BoardCtx): CardModel {
     })
   })
   const found = best as { i: number; j: number; lift: number } | null
+  // 그림은 부위마다 한 문장: 그 줄 큰 두 칸(같으면 묶음 차례, 0은 뺌 · 모두 0이면 그 부위 줄 없음) — 모든 칸은 표에(design.md §20 카드 49)
+  const lines = parts.flatMap((_, i) => {
+    const top = cells[i]!
+      .map((value, j) => ({ value, j }))
+      .filter((cell) => cell.value > 0)
+      .sort((a, b) => b.value - a.value || a.j - b.j)
+      .slice(0, 2)
+    if (top.length === 0) return []
+    return [{ text: `${rowNames[i]!} 환자: ${top.map((cell) => `${names[cell.j]!} ${cell.value.toFixed(1)}%`).join(' · ')}`, tone: null, sub: null }]
+  })
   return ok({
-    phrase: found === null ? null : `${rowNames[found.i]} 환자는 ${eulReul(names[found.j]!)} 더 많이 받아요 (${cells[found.i]![found.j]!.toFixed(1)}%)`,
-    viz: { kind: 'heat', rows: rowNames, cols: names, cells, unit: '%' },
+    phrase: found === null ? null : `${rowNames[found.i]} 환자는 다른 부위보다 ${eulReul(names[found.j]!)} 더 많이 받아요 (내원의 ${cells[found.i]![found.j]!.toFixed(1)}%)`,
+    viz: lines.length === 0 ? null : { kind: 'sentences', rows: lines },
     table: table(
       ['부위', ...names],
       parts.map((_, i) => [rowNames[i]!, ...cells[i]!.map((cell) => `${cell.toFixed(1)}%`)]),
@@ -502,7 +524,7 @@ export const MODELS: ModelMap = {
 // ── 위 4칸(SUMMARY_CELLS.rx) ───────────────────────────────
 
 /**
- * 진료·처방 탭 위 칸 값. '치료 받은 내원' = 46의 마지막 다 찬 달 (내원 − 진료만) ÷ 내원(변화는 %p),
+ * 진료·처방 탭 위 칸 값. '치료 받은 내원' = 46의 마지막 다 찬 달 (내원 − 진료만) ÷ 내원(변화는 비율 변화 rate — 글은 format.ts가 앞%→이번%로 씀),
  * 'grp1'~'grp3' = 45의 그 차례 묶음 건수와 비교 변화. 셀 수 없으면 null
  */
 export function rxSummaryCell(data: BoardData, ctx: BoardCtx, pick: string): { num: Num; delta: Delta } | null {
