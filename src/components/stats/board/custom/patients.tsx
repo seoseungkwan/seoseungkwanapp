@@ -6,7 +6,7 @@ import type { CustomMap, CustomProps } from './index'
 // 환자 탭 특수 부품(spec stats-board REQ-10012 · design.md §1 Viz 'custom'). 카드 모델(models/patients.ts)이 data를 주고,
 // 모양이 다르면 fallback 표를 그린다(받는 HTML도 그 표다).
 // - 'c21' 연령·보험·동네: 카드 안 [전체 | 신환] + 세 목록(사람 몫, 소수 첫째 버림)
-// - 'c84' 단골 등급: 등급마다 사람 몫 · 매출 몫 짝 막대
+// - 'c84' 단골 등급: 등급마다 사람 수 비율 · 매출 비율 짝 막대
 
 type MixPair = { all: MixLite; new: MixLite }
 type TierRow = { label: string; people: number; peopleShare: number; amountShare: number | null }
@@ -141,7 +141,7 @@ function Bar({ value, tone }: { value: number | null; tone: string }) {
   )
 }
 
-/** 84 단골 등급: 등급마다 사람 몫(회색)과 매출 몫(강조색) 막대 둘 */
+/** 84 단골 등급: 등급마다 사람 수 비율(회색)과 매출 비율(강조색) 막대 둘 */
 export function TierPart({ data, fallback }: CustomProps) {
   if (!isTiers(data)) return <FallbackTable table={fallback} />
   return (
@@ -149,11 +149,11 @@ export function TierPart({ data, fallback }: CustomProps) {
       <div className="flex gap-4 text-caption text-muted">
         <span className="inline-flex items-center gap-1">
           <span aria-hidden="true" className="size-2 rounded-control bg-line-strong" />
-          사람 몫
+          사람 수 비율
         </span>
         <span className="inline-flex items-center gap-1">
           <span aria-hidden="true" className="size-2 rounded-control bg-accent" />
-          매출 몫
+          매출 비율
         </span>
       </div>
       <ul className="flex flex-col gap-3">

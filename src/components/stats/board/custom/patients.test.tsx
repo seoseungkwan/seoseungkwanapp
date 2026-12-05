@@ -68,7 +68,7 @@ describe('AC-10012.1 21 연령·보험·동네 부품', () => {
 })
 
 describe('AC-10012.5 84 단골 등급 부품', () => {
-  it('AC-10012.5: 등급마다 사람 몫 · 매출 몫 짝 막대', () => {
+  it('AC-10012.5 · AC-10034.2: 등급마다 사람 수 비율 · 매출 비율 짝 막대(범례 글)', () => {
     const { container } = draw('c84', C84)
     const rows = screen.getAllByRole('listitem')
     expect(rows.map((li) => li.getAttribute('aria-label'))).toEqual([
@@ -77,9 +77,14 @@ describe('AC-10012.5 84 단골 등급 부품', () => {
       '6–20회: 사람 20.0% · 매출 30.0%',
       '21회 넘게: 사람 10.0% · 매출 39.5%',
     ])
-    expect(screen.getByText('사람 몫')).toBeTruthy()
-    expect(screen.getByText('매출 몫')).toBeTruthy()
+    expect(screen.getByText('사람 수 비율')).toBeTruthy()
+    expect(screen.getByText('매출 비율')).toBeTruthy()
     expect(container.textContent).not.toMatch(/NaN|undefined|Infinity/)
+  })
+
+  it('AC-10034.6: 84 부품 글에 몫이 없다', () => {
+    const { container } = draw('c84', C84)
+    expect(container.textContent).not.toMatch(/몫|%p/)
   })
 
   it('AC-10012.5: 매출을 모르면 매출 몫은 – 이다', () => {

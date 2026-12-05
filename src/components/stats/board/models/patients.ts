@@ -26,7 +26,6 @@ function hasFinal(word: string): boolean {
   if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0
   return /[013678]$/.test(word) // 영 · 일 · 삼 · 육 · 칠 · 팔
 }
-const iGa = (word: string) => `${word}${hasFinal(word) ? '이' : '가'}`
 const eunNeun = (word: string) => `${word}${hasFinal(word) ? '은' : '는'}`
 const eulReul = (word: string) => `${word}${hasFinal(word) ? '을' : '를'}`
 
@@ -34,11 +33,11 @@ const EMPTY_TABLE: TableModel = { head: [], rows: [], lefts: [] }
 const note = (title: string, text: string): CardModel => ({ kind: 'empty', note: { title, text } })
 const HELPER_OLD = note('', '도우미를 업데이트하면 보여요')
 const UISARANG = note('', '의사랑 의원은 셀 수 없어요')
-const NOT_HERE = note('비트 PC에서 불러오면 보여요', '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.')
+const NOT_HERE = note('비트 PC에서 불러오면 보여요', '환자 한 명 한 명의 진료 기록은 병원 밖에 두지 않아서, 비트가 깔린 PC에서 불러와야 볼 수 있어요.')
 const NO_SAVED = note('자료 없음', '이 기간에 저장된 숫자가 없어요.')
 const NO_VISITS = note('자료 없음', '이 기간에 불러온 접수가 없어요.')
 const NO_DOCTOR = note('', '이 기간에 이 원장님 접수가 없어요')
-const OLD_FIRST90 = note('', '예전 도우미(0.6.0)는 90일초진을 따로 세지 못해요. 지금은 재진에 들어 있어요.')
+const OLD_FIRST90 = note('', '도우미 프로그램이 옛날 판이라 90일초진을 따로 세지 못해요. 지금은 재진 숫자에 들어 있어요.')
 
 type OkFields = { num?: Num | null; phrase?: string | null; delta?: Delta; viz?: Viz | null; compare?: string | null; table?: TableModel }
 function ok(fields: OkFields): CardModel {
@@ -129,7 +128,7 @@ function flowOf(data: BoardData, ctx: BoardCtx): Flow | CardModel {
 }
 
 function flowCompare(data: BoardData, ctx: BoardCtx, flow: Flow, now: number, prev: number | null, unit: NumUnit): string | null {
-  if (!flow.prevKnown) return '작년 같은 때와는 거르기 칸을 견줄 수 없어요'
+  if (!flow.prevKnown) return '원장님·처방을 골라 볼 때는 작년 같은 때와 견줄 수 없어요'
   if (prev === null) return null
   return `${compareName(data, ctx)} ${comma(prev)}${unit} → ${data.period.name} ${comma(now)}${unit}`
 }
@@ -174,15 +173,17 @@ function visitsCard(data: BoardData, ctx: BoardCtx): CardModel {
         { name: '재진', values: flow.series.map(([, f, r]) => r + (f ?? 0)) },
       ]
   const phrase = known
-    ? `내원 ${comma(now.visits)}건 = 신환 ${comma(fresh)} · 90일초진 ${comma(f90)} · 재진 ${comma(back)}`
-    : `내원 ${comma(now.visits)}건 = 신환 ${comma(fresh)} · 재진 ${comma(back)} (90일초진 포함)`
+    ? `내원 ${comma(now.visits)}건 가운데 신환 ${comma(fresh)}건 · 90일초진 ${comma(f90)}건 · 재진 ${comma(back)}건`
+    : `내원 ${comma(now.visits)}건 가운데 신환 ${comma(fresh)}건 · 재진 ${comma(back)}건 (90일초진은 재진에 넣음)`
   const prevVisits = prev === null ? null : prev.visits
+  // 꼬리 글 = 그림 막대의 기간 합(design.md §20 카드 19). 90일초진을 모르면 셋으로 나눌 수 없어 지금 비교 글 그대로
+  const total = (i: number) => comma(series[i]?.values.reduce((sum, n) => sum + n, 0) ?? 0)
   return ok({
     num: num(now.visits, '건'),
     phrase,
     delta: countDelta(now.visits, prevVisits, '건'),
     viz: { kind: 'stack', labels: flow.labels, series },
-    compare: flowCompare(data, ctx, flow, now.visits, prevVisits, '건'),
+    compare: known ? `신환 ${total(0)}건 · 90일초진 ${total(1)}건 · 재진 ${total(2)}건` : flowCompare(data, ctx, flow, now.visits, prevVisits, '건'),
     table: {
       head: [BUCKET_HEAD[flow.bucket], '신환', '90일초진', '재진', '합계'],
       rows: flow.labels.map((label, i) => {
@@ -213,14 +214,14 @@ function valueCard(data: BoardData, ctx: BoardCtx): CardModel {
   return ok({
     num: num(man1(value.average), '만원', 1),
     viz: months.length === 0 ? null : { kind: 'spark', values: months.map((one) => (one.n === 0 ? null : man1(one.average))), partialLast: false },
-    compare: `신환 ${comma(value.n)}명 · 내원 평균 ${value.times}회`,
+    compare: `신환 ${comma(value.n)}명 · 한 사람이 평균 ${value.times}번 왔어요`,
     table: {
       head: ['항목', '값'],
       rows: [
         ['신환', `${comma(value.n)}명`],
         ['1명당 매출', `${comma(value.average)}원`],
-        ['내원 평균', `${value.times}회`],
-        ...months.map((one): (string | number | null)[] => [`${Number(one.month.slice(5))}월 1명당`, `${comma(one.average)}원`]),
+        ['한 사람 평균 내원', `${value.times}회`],
+        ...months.map((one): (string | number | null)[] => [`${Number(one.month.slice(5))}월 신환 1명당 매출`, `${comma(one.average)}원`]),
       ],
       lefts: [0],
     },
@@ -243,14 +244,14 @@ function reserveCard(data: BoardData, ctx: BoardCtx): CardModel {
     num: num(now, '%', 1),
     phrase: `신환 ${comma(rsv.first)}명 가운데 ${comma(rsv.rsvFirst)}명이 다음 예약을 잡고 갔어요`,
     delta: tenthDelta(now, prev, '%', true, 'up'),
-    compare: `수납일지 마감한 ${rsv.days}일 기준${rsv.late > 0 ? ` · 늦은 마감 ${rsv.late}일` : ''}`,
+    compare: `수납일지를 마감한 ${rsv.days}일만 셌어요${rsv.late > 0 ? ` · 그날 넘겨 마감한 날 ${rsv.late}일` : ''}`,
     table: {
       head: ['항목', '값'],
       rows: [
         ['마감한 날', `${rsv.days}일`],
         ['신환', `${comma(rsv.first)}명`],
         ['예약 잡은 신환', `${comma(rsv.rsvFirst)}명`],
-        ['늦은 마감', `${rsv.late}일`],
+        ['그날 넘겨 마감한 날', `${rsv.late}일`],
       ],
       lefts: [0],
     },
@@ -273,9 +274,18 @@ function heatCard(data: BoardData, ctx: BoardCtx): CardModel {
       if (n > best.n) best = { row: r, col: c, n }
     }),
   )
+  // 그림 = [요일별 | 시간별] 막대(design.md §20 카드 25): 요일 줄 합 · 시간 칸 합. 요일 × 시간 칸은 표에 그대로
+  const byDay = cut.heat.map((row) => row.reduce((sum, n) => sum + n, 0))
+  const byHour = HOURS.map((_, c) => cut.heat.reduce((sum, row) => sum + (row[c] ?? 0), 0))
   return ok({
     phrase: best.n === 0 ? '이 기간에 신환이 없어요' : `${WEEKDAYS[best.row]}요일 ${HOURS[best.col]}시에 신환이 가장 많아요 (${comma(best.n)}명)`,
-    viz: { kind: 'heat', rows: [...WEEKDAYS], cols: HOURS.map(String), cells: cut.heat.map((row) => [...row]), unit: '명' },
+    viz: {
+      kind: 'tabs',
+      tabs: [
+        { name: '요일별', viz: { kind: 'bars', labels: [...WEEKDAYS], values: byDay, unit: '명', partialLast: false } },
+        { name: '시간별', viz: { kind: 'bars', labels: HOURS.map((hour) => `${hour}시`), values: byHour, unit: '명', partialLast: false } },
+      ],
+    },
     compare: cut.heatUnknown > 0 ? `접수 시각을 모르는 신환 ${comma(cut.heatUnknown)}명은 빼고 셌어요` : null,
     table: { head: ['요일', ...HOURS.map((hour) => `${hour}시`)], rows: cut.heat.map((row, r) => [WEEKDAYS[r] ?? '', ...row]), lefts: [0] },
   })
@@ -292,7 +302,7 @@ function adCard(data: BoardData): CardModel {
   let at = done.findLastIndex((value) => value !== null)
   if (at < 0) at = values.findLastIndex((value) => value !== null)
   const table: TableModel = {
-    head: ['달', '광고비', '신환', '1명당 광고비'],
+    head: ['달', '광고비', '신환', '신환 1명당 광고비'],
     rows: ad.map((one, i) => [
       labels[i] ?? '',
       one.amount === null ? '–' : manText(one.amount),
@@ -310,7 +320,7 @@ function adCard(data: BoardData): CardModel {
     num: num(value, '만원', 1),
     delta: tenthDelta(value, before, '만원', false, 'down'),
     viz,
-    compare: `광고비 ${manText(shown.amount ?? 0)} ÷ 신환 ${comma(shown.newPatients ?? 0)}명`,
+    compare: `광고비 ${manText(shown.amount ?? 0)}을 신환 ${comma(shown.newPatients ?? 0)}명으로 나눴어요`,
     table,
   })
 }
@@ -335,10 +345,10 @@ function splitCard(data: BoardData, ctx: BoardCtx): CardModel {
   const rows = shown.map(([key, label, fresh, total]): (string | number | null)[] => [label ?? key.slice(5), fresh, total - fresh, pct(rate(fresh, total))])
   let top: SplitLite | null = null
   for (const line of shown) if (top === null || line[2] > top[2]) top = line
-  const table: TableModel = { head: ['처방', '신환 (명)', '재진 (명)', '신환 몫'], rows, lefts: [0], rowKeys: shown.map(([key]) => key) }
+  const table: TableModel = { head: ['처방', '신환 (명)', '재진 (명)', '받은 사람 중 신환'], rows, lefts: [0], rowKeys: shown.map(([key]) => key) }
   return ok({
     phrase:
-      top === null ? '이 기간에 처방 줄이 없어요' : top[2] === 0 ? '이 기간에 처방을 받은 신환이 없어요' : `신환이 가장 많이 받은 처방: ${top[1] ?? top[0].slice(5)} (${comma(top[2])}명)`,
+      top === null ? '이 기간에 받은 처방이 없어요' : top[2] === 0 ? '이 기간에 처방을 받은 신환이 없어요' : `신환이 가장 많이 받은 처방: ${top[1] ?? top[0].slice(5)} (${comma(top[2])}명)`,
     viz: tableViz(table, true),
     table,
   })
@@ -354,7 +364,7 @@ const MIX_PARTS: [keyof Omit<MixLite, 'people'>, string][] = [
 
 function mixTable(mix: MixLite): TableModel {
   return {
-    head: ['묶음', '이름', '사람', '몫'],
+    head: ['나눈 기준', '항목', '사람 수', '비율'],
     rows: MIX_PARTS.flatMap(([part, name]) => mix[part].map(([label, people]) => [name, label, people, pct(rate(people, mix.people))])),
     lefts: [0, 1],
   }
@@ -369,7 +379,7 @@ function mixCard(data: BoardData, ctx: BoardCtx): CardModel {
     const cut = cutOf(totals, ctx)
     if (isModel(cut)) return cut
     mix = cut.mix
-    if (mix === null) return note('', '이 거르기로는 환자층을 나눠 셀 수 없어요')
+    if (mix === null) return note('', '이렇게 골라 보면 나이·보험·동네로 나눠 셀 수 없어요')
   }
   const { all } = mix
   let top: [string, number] | null = null
@@ -377,9 +387,9 @@ function mixCard(data: BoardData, ctx: BoardCtx): CardModel {
   const table = mixTable(all)
   return ok({
     num: num(all.people, '명'),
-    phrase: top === null ? null : `${iGa(top[0])} 가장 많아요 (${pct(rate(top[1], all.people))})`,
+    phrase: top === null ? null : `${top[0]} 환자가 가장 많아요 (온 환자의 ${pct(rate(top[1], all.people))})`,
     viz: { kind: 'custom', key: 'c21', data: mix, fallback: table },
-    compare: `환자 ${comma(all.people)}명 · 5명 넘는 묶음만 보여요`,
+    compare: `환자 ${comma(all.people)}명 · 5명 이상인 항목만 보여요`,
     table,
   })
 }
@@ -402,13 +412,13 @@ function sexCard(data: BoardData, ctx: BoardCtx): CardModel {
   const series = [
     { name: '여성', values: [share(f, total), share(nf, fresh)] },
     { name: '남성', values: [share(m, total), share(nm, fresh)] },
-    ...(u + nu > 0 ? [{ name: '모름', values: [share(u, total), share(nu, fresh)] }] : []),
+    ...(u + nu > 0 ? [{ name: '성별 모름', values: [share(u, total), share(nu, fresh)] }] : []),
   ]
   return ok({
-    phrase: fresh === 0 ? `여성 ${pct(share(f, total))}` : `여성 ${pct(share(f, total))} · 신환은 여성 ${pct(share(nf, fresh))}`,
+    phrase: fresh === 0 ? `온 환자의 ${pct(share(f, total))}가 여성` : `온 환자의 ${pct(share(f, total))}가 여성 · 신환은 ${pct(share(nf, fresh))}가 여성`,
     viz: { kind: 'stack', labels: ['전체', '신환'], series },
     table: {
-      head: ['무리', '여성', '남성', '모름'],
+      head: ['누구', '여성', '남성', '성별 모름'],
       rows: [
         ['전체', `${comma(f)}명`, `${comma(m)}명`, `${comma(u)}명`],
         ['신환', `${comma(nf)}명`, `${comma(nm)}명`, `${comma(nu)}명`],
@@ -426,13 +436,13 @@ function revisitCard(data: BoardData, ctx: BoardCtx): CardModel {
   const doc = docOf(totals, ctx)
   if (isModel(doc)) return doc
   const { revisit } = doc
-  if (revisit.age.length === 0 && revisit.town.length === 0) return note('', '5명 넘는 연령대 · 동네가 없어요')
+  if (revisit.age.length === 0 && revisit.town.length === 0) return note('', '5명 이상인 나이대·동네가 없어요')
   const line = ([label, people, cohort, back, amount]: PatientsDoc['revisit']['age'][number]): (string | number | null)[] => [
     label,
     cohort === 0 ? '–' : pct(rate(back, cohort)),
     amount === null || people === 0 ? '–' : `${comma(man1(Math.trunc(amount / people)))}만원`,
   ]
-  const part = (name: string, rows: PatientsDoc['revisit']['age']): TableModel => ({ head: [name, '30일 재방문율', '1명당 매출'], rows: rows.map(line), lefts: [0] })
+  const part = (name: string, rows: PatientsDoc['revisit']['age']): TableModel => ({ head: [name, '30일 안 다시 온 비율', '1명당 매출'], rows: rows.map(line), lefts: [0] })
   let best: { label: string; value: number } | null = null
   for (const [label, , cohort, back] of [...revisit.age, ...revisit.town]) {
     const value = rate(back, cohort)
@@ -440,7 +450,7 @@ function revisitCard(data: BoardData, ctx: BoardCtx): CardModel {
   }
   const counted = revisit.from <= revisit.to
   return ok({
-    phrase: best === null ? null : `${best.label} 재방문율이 가장 높아요 (${pct(best.value)})`,
+    phrase: best === null ? null : `${best.label} 환자가 30일 안에 가장 잘 다시 와요 (${pct(best.value)})`,
     viz: {
       kind: 'tabs',
       tabs: [
@@ -448,9 +458,9 @@ function revisitCard(data: BoardData, ctx: BoardCtx): CardModel {
         { name: '동네', viz: tableViz(part('동네', revisit.town)) },
       ],
     },
-    compare: counted ? `${md(revisit.from)}–${md(revisit.to)}에 온 환자가 30일 안에 다시 온 몫` : '불러온 범위가 짧아 30일 재방문율은 셀 수 없어요',
+    compare: counted ? `${md(revisit.from)}–${md(revisit.to)}에 온 환자 가운데 30일 안에 다시 온 비율이에요` : '불러온 기간이 짧아 30일 안에 다시 왔는지 셀 수 없어요',
     table: {
-      head: ['묶음', '이름', '30일 재방문율', '1명당 매출'],
+      head: ['나눈 기준', '항목', '30일 안 다시 온 비율', '1명당 매출'],
       rows: [...revisit.age.map((row) => ['연령대', ...line(row)]), ...revisit.town.map((row) => ['동네', ...line(row)])],
       lefts: [0, 1],
     },
@@ -466,7 +476,7 @@ function ageRxCard(data: BoardData, ctx: BoardCtx): CardModel {
   if (isModel(doc)) return doc
   const groups = data.clinic.groups
   if (groups.length === 0) return note('', '통계 탭에서 처방 묶음을 만들면 보여요')
-  if (doc.ageRx.length === 0) return note('', '5명 넘는 연령대가 없어요')
+  if (doc.ageRx.length === 0) return note('', '5명 이상인 나이대가 없어요')
   const cells = doc.ageRx.map(([, , visits, by]) => groups.map((group) => rate(by[group.key] ?? 0, visits) ?? 0))
   const topOf = (i: number) => {
     const row = cells[i] ?? []
@@ -486,9 +496,19 @@ function ageRxCard(data: BoardData, ctx: BoardCtx): CardModel {
       : doc.ageRx.length === 1 || b === null
         ? `${eunNeun(first)} ${eulReul(a)} 가장 많이 받아요`
         : `${eunNeun(first)} ${a}, ${eunNeun(last)} ${eulReul(b)} 많이 받아요`
+  // 그림 = 나이대마다 한 줄 문장(design.md §20 카드 83): 그 줄에서 큰 두 칸, 0은 뺌(남는 칸이 없으면 그 나이대 줄은 없다)
+  const rows = doc.ageRx.flatMap(([label], i) => {
+    const row = cells[i] ?? []
+    const top = groups
+      .map((group, j) => ({ name: group.name, value: row[j] ?? 0 }))
+      .filter((cell) => cell.value > 0)
+      .sort((x, y) => y.value - x.value)
+      .slice(0, 2)
+    return top.length === 0 ? [] : [{ text: `${label}: ${top.map((cell) => `${cell.name} ${pct(cell.value)}`).join(' · ')}`, tone: null, sub: null }]
+  })
   return ok({
     phrase,
-    viz: { kind: 'heat', rows: doc.ageRx.map(([label]) => label), cols: groups.map((group) => group.name), cells, unit: '%' },
+    viz: { kind: 'sentences', rows },
     table: { head: ['연령대', ...groups.map((group) => group.name)], rows: doc.ageRx.map(([label], i) => [label, ...(cells[i] ?? []).map((value) => pct(value))]), lefts: [0] },
   })
 }
@@ -517,9 +537,9 @@ function insuranceCard(data: BoardData, ctx: BoardCtx): CardModel {
   const auto = per('자동차보험')
   const health = per('건강보험')
   const times = auto === null || health === null || health <= 0 ? null : Math.floor((auto * 10) / health) / 10
-  const table: TableModel = { head: ['보험', '내원', '매출', '건당', '몫'], rows, lefts: [0] }
+  const table: TableModel = { head: ['보험', '내원', '매출', '한 번 평균 진료비', '매출 비율'], rows, lefts: [0] }
   return ok({
-    phrase: auto === null ? null : `자보 건당 ${comma(auto)}원${times === null ? '' : ` · 건보의 ${times}배`}`,
+    phrase: auto === null ? null : `자보는 한 번에 ${comma(auto)}원${times === null ? '' : ` · 건강보험의 ${times}배`}`,
     viz: tableViz(table),
     table,
   })
@@ -538,7 +558,7 @@ function autoCard(data: BoardData, ctx: BoardCtx): CardModel {
     { label: '자보 환자', num: num(people, '명'), delta: null },
     { label: '자보 내원', num: num(visits, '건'), delta: null },
     ...(amount === null ? [] : [{ label: '자보 매출', num: num(man1(amount), '만원', 1), delta: null }]),
-    ...(share === null ? [] : [{ label: '매출 몫', num: num(share, '%', 1), delta: null }]),
+    ...(share === null ? [] : [{ label: '전체 매출 중 자보', num: num(share, '%', 1), delta: null }]),
   ]
   return ok({
     phrase: share === null ? `자보 환자 ${comma(people)}명` : `자보 환자 ${comma(people)}명 · 매출의 ${pct(share)}`,
@@ -549,7 +569,7 @@ function autoCard(data: BoardData, ctx: BoardCtx): CardModel {
         ['자보 환자', `${comma(people)}명`],
         ['자보 내원', `${comma(visits)}건`],
         ['자보 매출', amount === null ? '–' : `${comma(man1(amount))}만원`],
-        ['매출 몫', pct(share)],
+        ['전체 매출 중 자보', pct(share)],
       ],
       lefts: [0],
     },
@@ -577,13 +597,13 @@ function tierCard(data: BoardData, ctx: BoardCtx): CardModel {
     }
   })
   const fallback: TableModel = {
-    head: ['등급', '사람', '사람 몫', '매출 몫'],
+    head: ['1년에 온 횟수', '사람 수', '사람 수 비율', '매출 비율'],
     rows: rows.map((row) => [row.label, `${comma(row.people)}명`, pct(row.peopleShare), pct(row.amountShare)]),
     lefts: [0],
   }
   const loyal = rows[rows.length - 1]!
   return ok({
-    phrase: `1년에 21번 넘게 온 환자 ${pct(loyal.peopleShare)}${loyal.amountShare === null ? '' : `가 매출의 ${pct(loyal.amountShare)}`}`,
+    phrase: `1년에 21번 넘게 온 환자는 전체의 ${pct(loyal.peopleShare)}${loyal.amountShare === null ? '' : `인데 매출의 ${pct(loyal.amountShare)}를 내요`}`,
     viz: { kind: 'custom', key: 'c84', data: { rows }, fallback },
     compare: `${md(tiers.from)}–${md(tiers.to)} 내원 날 수로 나눴어요`,
     table: fallback,
