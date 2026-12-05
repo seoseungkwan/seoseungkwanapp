@@ -1,0 +1,178 @@
+# 작업 분할: 통계 탭 관점별 정리 + 체크 보고서 + HTML·PDF + 새 항목
+
+> 형식: `## TASK-n: 제목` 아래에 `- Phase:`, `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`.
+> 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다.
+>
+> **차례**: Phase 1(TASK-1~5, 일꾼 5명 함께) → Phase 2(TASK-6~19, 일꾼 14명 함께) → Phase 3(TASK-20·21, 일꾼 2명 함께) → 전체 검사·검토 한 번(ssk-finish-check).
+> **같은 Phase 안 두 TASK는 같은 파일을 만지지 않는다.** 여럿이 쓰는 묶음 파일(index · 항목 목록 · 타입)은 TASK-1이 Phase 1에 만들고, 뒤 TASK는 자기 탭 파일(TASK-1이 만든 빈 자리)만 채운다. 묶음 파일 모양이 모자라면 고치지 말고 보고한다(명세 고침).
+> TASK-19(12 · 68)는 진료 끝난 뒤 사용자 OK로 비트 칸을 본 다음에만 코드를 시작하고, 다른 TASK를 막지 않는다(REQ-10019.3).
+> 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고한다(지어내지 않음).
+> **끝난 뒤(코드 작업 아님)**: SQL 붙이기(ssk-supabase-sql) → 도우미 0.18.0 판 만들기(사용자 "판 만들어", 아직 설치 안 함) → 웹 배포(사용자 "배포해") → 의원 PC에 0.18.0 설치. 옛 웹은 v7 답을 거절하므로 설치는 반드시 웹 배포 뒤다(design.md '배포 차례').
+
+## TASK-1: 공용 타입 · 항목 목록 · 빈 자리 파일 · 묶음 파일
+- Phase: 1
+- REQ: REQ-10001, REQ-10007, REQ-10024
+- AC: AC-10001.1, AC-10001.2, AC-10001.3, AC-10001.4, AC-10001.5, AC-10001.6, AC-10001.7, AC-10007.2, AC-10024.2
+- Files: src/types/statsBoard.ts, src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/collect/*.ts, src/components/stats/board/models/*.ts, src/components/stats/board/custom/*.tsx, src/components/stats/board/report/print.ts, src/components/stats/board/export/download.ts, src/lib/analytics/board/*.ts, src/lib/payload/board/*.ts, src/guardrails.test.ts
+- Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/models/index.test.ts, src/lib/analytics/board/index.test.ts, src/lib/payload/board/index.test.ts, src/guardrails.test.ts
+- TDD: required — `registry.test.ts`는 `docs/mockups/stats-board/notes.md` 표를 읽어 줄마다 견준다(73 이름과 [?] 글 넷은 requirements.md 글). 타입은 design.md §1~§3 그대로. 빈 자리: `collect/<탭>.ts`(slice 타입 `{}` · `collect<탭>` → `{}`), `models/<탭>.ts`(`MODELS = {}`), `custom/<탭>.tsx`(`CUSTOM = {}`), `lib/analytics/board/<탭>.ts`(`XTotals` · `computeX = () => null`), `lib/payload/board/<탭>.ts`(null만 받음), `report/print.ts`(`printReport` 던짐 없이 아무것도 안 함), `export/download.ts`(`downloadHtml` 같음). `<탭>` 여덟 = summary · revenue · patients · retention · rx · people · ops · bitCheck. 묶음 파일 `index`는 이 TASK만 고친다. `computeBoard`는 탭 셈이 던지면 그 탭만 null. 모델이 없는 항목은 `{ kind: 'empty', note: { title: '', text: '준비 중' } }`(Phase 2 뒤 0개여야 함 — TASK-21이 시험). 울타리 시험에 `lib/analytics/board`·`lib/payload/board`가 들어가는지 확인한다
+
+## TASK-2: SQL — 저장본 넓히기 · 새 표 넷 · 비슷한 병원 함수
+- Phase: 1
+- REQ: REQ-10008
+- AC: AC-10008.1, AC-10008.2, AC-10008.3, AC-10008.4, AC-10008.5
+- Files: supabase/migrations/20261206000000_stats_board.sql, supabase/statsBoard.rls.test.ts
+- Tests: supabase/statsBoard.rls.test.ts
+- TDD: required — PGlite로 앞 migration(stats_snapshots·admin_view·desk 포함)을 먼저 돌리고 이 파일을 두 번 돌린다. 원장 · 다른 병원 원장 · 데스크 · anon · 승인 전 · 관리자 보는 중 여섯 갈래로 표 넷과 board · ytd 줄, `stats_peer_medians`(4곳 0줄 · 5곳 가운데값 · 이름 칸 없음)를 시험한다. 파일 머리에 붙이는 법·관문(웹보다 먼저)을 지금 SQL 꼴로 적는다
+
+## TASK-3: 지금 분석 고칠 것 3가지 (건/명 · 접수 원장님 매출 · 휴일 아는 월말 예상)
+- Phase: 1
+- REQ: REQ-10009
+- AC: AC-10009.1, AC-10009.2, AC-10009.3
+- Files: src/lib/analytics/alerts.ts, src/lib/analytics/alerts.test.ts, src/lib/analytics/goalPace.ts, src/lib/analytics/goalPace.test.ts, src/lib/analytics/doctorStats.ts, src/lib/analytics/doctorStats.test.ts, src/workers/stats/jobs.ts, src/workers/stats/jobs.test.ts, src/lib/payload/toMonthSections.ts, src/lib/payload/toMonthSections.test.ts, src/components/stats/sections/GoalSection.tsx, src/components/stats/sections/GoalSection.test.tsx, src/components/stats/sections/DoctorsSection.tsx, src/components/stats/sections/DoctorsSection.test.tsx, src/components/stats/report/reportData.ts, src/components/stats/report/reportData.test.ts, src/components/admin/compare/statsInput.test.ts, src/components/admin/compare/CompareStats.test.tsx
+- Tests: src/lib/analytics/alerts.test.ts, src/lib/analytics/goalPace.test.ts, src/lib/analytics/doctorStats.test.ts, src/workers/stats/jobs.test.ts, src/lib/payload/toMonthSections.test.ts, src/components/stats/sections/GoalSection.test.tsx, src/components/stats/sections/DoctorsSection.test.tsx, src/components/stats/report/reportData.test.ts
+- TDD: required — `DoctorInput`에 `pays: readonly { p: number; d: string; amount: number }[] | null`을 더해 pays가 있으면 접수 원장님(같은 날 여럿이면 가장 작은 코드) 매출, null이면 매출 칸 null + 안내. 저장본 bit 칸 `DoctorsView` 모양은 바꾸지 않는다(옛 저장본도 읽혀야 함)
+
+## TASK-4: 내 병원 저장본 보기 (비트 PC가 아닌 곳)
+- Phase: 1
+- REQ: REQ-10006
+- AC: AC-10006.1, AC-10006.2, AC-10006.3, AC-10006.4
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, supabase/statsSnapshots.rls.test.ts
+- Tests: src/components/stats/StatsScreen.test.tsx, supabase/statsSnapshots.rls.test.ts
+- TDD: required — 켜는 조건: (보는 중 또는 이 기기에서 불러올 수 없음) · 의사랑 아님 · 이 창 불러오기 0 · 병원 정보 읽음. 상태 줄은 켜졌으면 저장본 칸(`snapshotItems`)을 쓴다. RLS 시험은 지금 정책으로 원장 내 병원만 · 다른 병원 0줄을 못 박는다(SQL 바꾸지 않음)
+
+## TASK-5: 도우미 0.18.0 · stats.rows 답 v7 (48 · 49 · 59 · 73 · 79)
+- Phase: 1
+- REQ: REQ-10018, REQ-10017, REQ-10024
+- AC: AC-10018.1, AC-10018.2, AC-10018.3, AC-10018.4, AC-10018.5, AC-10017.1, AC-10017.2, AC-10024.3
+- Files: helper/src/Precheck.Core/Stats/StatsSql.cs, helper/src/Precheck.Core/Stats/StatsRows.cs, helper/src/Precheck.Core/Stats/StatsPayload.cs, helper/src/Precheck.Core/Stats/StatsWaits.cs, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/workers/stats/helperData.ts, src/workers/stats/helperData.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, helper/tests/helper-stats-speed.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsRows.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsWaits.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, src/components/revisit/run/preview.test.ts
+- Tests: helper/tests/stats-rows.dotnet.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/helper-stats-speed.dotnet.test.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/workers/stats/helperData.test.ts
+- TDD: required — 가짜 DB로 새 문장 넷의 글자·IsAllowed·Sections 수, v7 열쇠 차례(doses 뒤 sexes · dx · nonPays · waits · waitSkips), v6 열쇠 값 그대로. `StatsWaits.Fold`는 분 셈(음수 'neg' · 180 넘음 'over' · 빈 시각 'none'), 같은 칸 더하기, 접수 줄을 내보내지 않음을 시험한다. 판 번호를 박은 시험은 0.18.0으로만 고친다. `helperData.ts`는 v6 · v7 둘 다 받고 `StatsRowsExtra`에 optional 다섯 칸(모양은 design.md §5) — Phase 2 탭 TASK가 이 타입을 쓴다
+
+## TASK-6: 카드 틀 · 증감 한 모양 · 그림
+- Phase: 2
+- REQ: REQ-10004, REQ-10005, REQ-10002, REQ-10003
+- AC: AC-10004.1, AC-10004.2, AC-10004.3, AC-10004.4, AC-10004.5, AC-10004.6, AC-10004.7, AC-10005.1, AC-10005.3, AC-10005.4, AC-10002.8, AC-10003.4
+- Files: src/components/stats/board/BoardCard.tsx, src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/Delta.tsx, src/components/stats/board/Delta.test.tsx, src/components/stats/board/format.ts, src/components/stats/board/format.test.ts, src/components/stats/board/viz/*.tsx, src/components/stats/board/viz/*.test.tsx, docs/UI_GUIDE.md
+- Tests: src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/Delta.test.tsx, src/components/stats/board/format.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
+- TDD: required — 색은 `globals.css` 토큰만(`--st-*` 없으면 지금 토큰으로, UI_GUIDE에 카드 틀 한 절). `custom` 그림은 `custom/index.tsx`의 `CUSTOM[key]`를 그리고 없으면 fallback 표. 표 그림은 머리 줄 누르기 줄 세우기 · ▸ 펼치기 · 줄 누르기(`onRow`) · 10줄 + `모두 보기 ({n})`. 그림 클래스(`.gb · .gw · .gl · .gf · .cnt`)를 붙여 둔다(움직임 CSS는 TASK-20). 모든 Viz 종류를 지어낸 모델로 그려 NaN 없음을 시험한다
+
+## TASK-7: 저장본 board 칸 · ytd 열쇠 · Worker 'board' 일 · 저절로 올리기
+- Phase: 2
+- REQ: REQ-10007, REQ-10024
+- AC: AC-10007.1, AC-10007.2, AC-10007.3, AC-10007.4, AC-10007.5, AC-10024.1
+- Files: src/types/snapshot.ts, src/types/stats.ts, src/lib/payload/validate.ts, src/lib/payload/validate.test.ts, src/lib/storage/snapshots.ts, src/lib/storage/snapshots.test.ts, src/lib/storage/deskUpload.ts, src/lib/storage/deskUpload.test.ts, src/components/stats/snapshot/forSave.ts, src/components/stats/snapshot/forSave.test.ts, src/components/stats/snapshot/compose.ts, src/components/stats/snapshot/compose.test.ts, src/components/stats/snapshot/spans.ts, src/components/stats/snapshot/spans.test.ts, src/components/stats/useSavedSnapshot.ts, src/components/stats/useSavedSnapshot.test.ts, src/components/autoUpload/runUpload.ts, src/components/autoUpload/runUpload.test.ts, src/components/autoUpload/runUpload.snapshot.test.ts, src/workers/stats/board.ts, src/workers/stats/board.test.ts, src/workers/stats/jobs.ts, src/workers/stats/jobs.test.ts, src/workers/stats.worker.ts, src/workers/statsClient.ts, src/workers/statsClient.test.ts, src/components/stats/useStatsWorker.ts, src/components/stats/useStatsWorker.test.ts
+- Tests: src/lib/payload/validate.test.ts, src/lib/storage/snapshots.test.ts, src/lib/storage/deskUpload.test.ts, src/components/stats/snapshot/forSave.test.ts, src/components/stats/snapshot/compose.test.ts, src/components/stats/snapshot/spans.test.ts, src/components/stats/useSavedSnapshot.test.ts, src/components/autoUpload/runUpload.snapshot.test.ts, src/workers/stats/board.test.ts, src/workers/stats/jobs.test.ts, src/workers/statsClient.test.ts, src/components/stats/useStatsWorker.test.ts
+- TDD: required — board 몸 검사는 TASK-1의 `validateBoardTotals`를 부른다(탭 검사는 탭 TASK가 채움). 저장본 읽기는 고른 열쇠 + all + 저장된 m 열쇠 12개를 한 번에 읽는다. 저절로 올리기 시험(runUpload.snapshot)에 board 줄과 ytd 열쇠(1월은 없음)를 더하고, 걸린 시간 시험이 있으면 1.3배 안을 확인한다. 예약은 지금 `src/lib/storage/calendar.ts` 읽기 함수를 import만 한다(그 파일은 고치지 않음)
+
+## TASK-8: 탭 틀 · 차례 · 묶음 접기 · 기간 줄 · 처방 띠
+- Phase: 2
+- REQ: REQ-10002, REQ-10003, REQ-10005
+- AC: AC-10002.1, AC-10002.2, AC-10002.3, AC-10002.4, AC-10002.5, AC-10002.6, AC-10002.7, AC-10003.1, AC-10003.2, AC-10003.3, AC-10005.2
+- Files: src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/BoardToc.tsx, src/components/stats/board/BoardToc.test.tsx, src/components/stats/board/GroupBlock.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/RxBanner.tsx, src/components/stats/board/RxBanner.test.tsx, src/components/stats/board/pack.ts, src/components/stats/board/pack.test.ts, src/components/stats/board/fold.ts, src/components/stats/board/fold.test.ts, src/components/stats/board/periods.ts, src/components/stats/board/periods.test.ts
+- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/BoardToc.test.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/RxBanner.test.tsx, src/components/stats/board/pack.test.ts, src/components/stats/board/fold.test.ts, src/components/stats/board/periods.test.ts
+- TDD: required — 카드는 `renderCard(item, ctx)` 받아 그린다(카드 틀은 TASK-6). `periods.ts`는 기간 목록 · 범위 · 비교 이름 · 조사(과/와) · `BoardPeriod` 만들기(오늘 고정 시험, 1월 ytd 없음). 접기 기억은 localStorage `stats-board-fold`(try/catch). 처방 띠 상태(고른 처방)는 StatsBoard가 가지고 `onRxPick`으로 받는다
+
+## TASK-9: 보고 탭 (체크 목록 · 틀 · 미리 보기 · 틀 저장)
+- Phase: 2
+- REQ: REQ-10021
+- AC: AC-10021.1, AC-10021.2, AC-10021.3, AC-10021.4, AC-10021.5, AC-10021.6
+- Files: src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/Checklist.tsx, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/templates.ts, src/components/stats/board/report/templates.test.ts, src/components/stats/board/report/fileName.ts, src/components/stats/board/report/fileName.test.ts, src/lib/storage/reportTemplates.ts, src/lib/storage/reportTemplates.test.ts
+- Tests: src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/board/report/fileName.test.ts, src/lib/storage/reportTemplates.test.ts
+- TDD: required — 카드는 `renderCard(item, ctx, 'preview')`로 받는다. [PDF로 받기]는 `report/print.ts printReport({ fileName, count })`, [HTML로 받기]는 `export/download.ts downloadHtml({ fileName, template, period })`를 부른다(둘 다 지금은 빈 자리, 고치지 않음). 저장 실패 문구는 E-STATS-SAVE-FAILED. `fileName.ts`는 REQ-10022.1 · 시안과 다른 것 10의 이름 규칙(띄어쓰기 · 파일 이름에 못 쓰는 글자 `\/:*?"<>|` 뺌)
+
+## TASK-10: PDF로 받기 (인쇄)
+- Phase: 2
+- REQ: REQ-10023
+- AC: AC-10023.1, AC-10023.2
+- Files: src/components/stats/board/report/print.ts, src/components/stats/board/report/print.test.ts, src/app/globals.css, src/app/boardPrint.test.ts
+- Tests: src/components/stats/board/report/print.test.ts, src/app/boardPrint.test.ts
+- TDD: required — `print.test.ts`는 jsdom에서 제목 바꿈 → `board-print` 클래스 → `window.print` 한 번 → 되돌림 · 알림 글을 시험한다. `boardPrint.test.ts`는 `globals.css` 글에서 `@page` A4 세로 · `.board-print` 아래 break 규칙 · 단추 숨김을 찾는다. 5쪽 안 확인은 TASK-21 E2E
+
+## TASK-11: 요약 탭 9개 (+ 비슷한 병원 · 묶음 주 목표 · 월말 예상 표시)
+- Phase: 2
+- REQ: REQ-10010, REQ-10009, REQ-10004
+- AC: AC-10010.1, AC-10010.2, AC-10010.3, AC-10010.4, AC-10010.5, AC-10010.6, AC-10009.4, AC-10004.7
+- Files: src/lib/analytics/board/summary.ts, src/lib/analytics/board/summary.test.ts, src/lib/payload/board/summary.ts, src/lib/payload/board/summary.test.ts, src/components/stats/board/collect/summary.ts, src/components/stats/board/collect/summary.test.ts, src/components/stats/board/models/summary.ts, src/components/stats/board/models/summary.test.ts, src/components/stats/board/custom/summary.tsx, src/components/stats/board/custom/summary.test.tsx, src/components/stats/board/fixtures/summary.ts
+- Tests: src/lib/analytics/board/summary.test.ts, src/lib/payload/board/summary.test.ts, src/components/stats/board/collect/summary.test.ts, src/components/stats/board/models/summary.test.ts, src/components/stats/board/custom/summary.test.tsx
+- TDD: required — `SummaryTotals`에 `peer`(visits · newPatients · revenuePerVisit · revisit30 · onceRate · perDay, 칸 이름은 SQL 함수와 같음)와 `week`(이번 주 월~어제 묶음별 건수)를 둔다. 85 목표 적기는 지금 GoalSection 편집을 custom으로 다시 쓴다(지금 `storage/goals.ts` import만)
+
+## TASK-12: 매출 탭 17개 (12는 TASK-19)
+- Phase: 2
+- REQ: REQ-10011, REQ-10004
+- AC: AC-10011.1, AC-10011.2, AC-10011.3, AC-10011.4, AC-10011.5, AC-10011.6, AC-10004.7
+- Files: src/lib/analytics/board/revenue.ts, src/lib/analytics/board/revenue.test.ts, src/lib/payload/board/revenue.ts, src/lib/payload/board/revenue.test.ts, src/components/stats/board/collect/revenue.ts, src/components/stats/board/collect/revenue.test.ts, src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts, src/components/stats/board/custom/revenue.tsx, src/components/stats/board/custom/revenue.test.tsx, src/components/stats/board/fixtures/revenue.ts
+- Tests: src/lib/analytics/board/revenue.test.ts, src/lib/payload/board/revenue.test.ts, src/components/stats/board/collect/revenue.test.ts, src/components/stats/board/models/revenue.test.ts, src/components/stats/board/custom/revenue.test.tsx
+- TDD: required — 이미 있는 매출 칸은 `revenueView` · `revenue/TreatmentBars` 셈을 import해 쓴다. 7의 세 값 합 = 매출 차이(원 단위) 시험
+
+## TASK-13: 환자 탭 15개 (79 성별 포함)
+- Phase: 2
+- REQ: REQ-10012, REQ-10004
+- AC: AC-10012.1, AC-10012.2, AC-10012.3, AC-10012.4, AC-10012.5, AC-10004.7
+- Files: src/lib/analytics/board/patients.ts, src/lib/analytics/board/patients.test.ts, src/lib/payload/board/patients.ts, src/lib/payload/board/patients.test.ts, src/components/stats/board/collect/patients.ts, src/components/stats/board/collect/patients.test.ts, src/components/stats/board/models/patients.ts, src/components/stats/board/models/patients.test.ts, src/components/stats/board/custom/patients.tsx, src/components/stats/board/custom/patients.test.tsx, src/components/stats/board/fixtures/patients.ts
+- Tests: src/lib/analytics/board/patients.test.ts, src/lib/payload/board/patients.test.ts, src/components/stats/board/collect/patients.test.ts, src/components/stats/board/models/patients.test.ts, src/components/stats/board/custom/patients.test.tsx
+- TDD: required — 환자층 묶음은 5명 넘는 것만 저장(지금 patientMix 규칙). 79는 `StatsRowsExtra.sexes`(TASK-5) — 없으면 빈 자리
+
+## TASK-14: 재방문·이탈 탭 14개
+- Phase: 2
+- REQ: REQ-10013, REQ-10004
+- AC: AC-10013.1, AC-10013.2, AC-10013.3, AC-10013.4, AC-10013.5, AC-10013.6, AC-10004.7
+- Files: src/lib/analytics/board/retention.ts, src/lib/analytics/board/retention.test.ts, src/lib/payload/board/retention.ts, src/lib/payload/board/retention.test.ts, src/components/stats/board/collect/retention.ts, src/components/stats/board/collect/retention.test.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/custom/retention.tsx, src/components/stats/board/custom/retention.test.tsx, src/components/stats/board/fixtures/retention.ts
+- Tests: src/lib/analytics/board/retention.test.ts, src/lib/payload/board/retention.test.ts, src/components/stats/board/collect/retention.test.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/custom/retention.test.tsx
+- TDD: required — 35 · 36 · 37은 그 달 합계를 저장하고 모델이 `months`로 12달을 잇는다. 39 · 40은 `BoardComputeInput.appts`를 쓴다. 30(같은 처방 재방문)의 처방별 값은 처방별 한눈에(TASK-15)와 같은 셈이어야 하므로 셈 함수를 이 파일에서 export하고 TASK-15는 그 값을 저장 slice에서 읽는다(서로 import하지 않음 — 같은 정의를 두 시험이 같은 시험 자료로 확인)
+
+## TASK-15: 진료·처방 탭 9개 · 처방별 한눈에 · 상병 부위 (48 · 49)
+- Phase: 2
+- REQ: REQ-10014, REQ-10005, REQ-10004
+- AC: AC-10014.1, AC-10014.2, AC-10014.3, AC-10014.4, AC-10014.5, AC-10005.2, AC-10004.7
+- Files: src/lib/analytics/board/rx.ts, src/lib/analytics/board/rx.test.ts, src/lib/analytics/board/bodyParts.ts, src/lib/analytics/board/bodyParts.test.ts, src/lib/payload/board/rx.ts, src/lib/payload/board/rx.test.ts, src/components/stats/board/collect/rx.ts, src/components/stats/board/collect/rx.test.ts, src/components/stats/board/models/rx.ts, src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.tsx, src/components/stats/board/custom/rx.test.tsx, src/components/stats/board/fixtures/rx.ts
+- Tests: src/lib/analytics/board/rx.test.ts, src/lib/analytics/board/bodyParts.test.ts, src/lib/payload/board/rx.test.ts, src/components/stats/board/collect/rx.test.ts, src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.test.tsx
+- TDD: required — 처방별 한눈에는 표 그림(`clickRows`)이고 줄 누르기는 BoardCard `onRow` → StatsBoard `onRxPick`(TASK-6 · 8이 잇는 길, 이 TASK는 줄 열쇠 `group:<key>` · `code:<코드>`만 낸다). 43 처방 골라 보기는 지금 RxPickerSection 고르기를 custom으로(지금 `storage/rxPicks.ts` import만). 부위 표는 design.md §7 그대로
+
+## TASK-16: 원장님·치료사 탭 23개 (59 포함, 68은 TASK-19)
+- Phase: 2
+- REQ: REQ-10015, REQ-10004
+- AC: AC-10015.1, AC-10015.2, AC-10015.3, AC-10015.4, AC-10015.5, AC-10015.6, AC-10004.7
+- Files: src/lib/analytics/board/people.ts, src/lib/analytics/board/people.test.ts, src/lib/payload/board/people.ts, src/lib/payload/board/people.test.ts, src/components/stats/board/collect/people.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/fixtures/people.ts
+- Tests: src/lib/analytics/board/people.test.ts, src/lib/payload/board/people.test.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx
+- TDD: required — 원장님 매출은 TASK-3의 고친 doctorStats 결과(저장본 bit `doctors`)를 쓴다. 53a~53d는 지금 doctorRx(저장본 rx 칸). 54 · 55는 지금 report/injRate · InjWeekPaper 셈을 import해 쓴다(그 파일은 고치지 않음). 원장님 줄 메모(DoctorLineEditor)는 custom으로 감싼다
+
+## TASK-17: 운영·예약 탭 13개 · 대기 시간 (73)
+- Phase: 2
+- REQ: REQ-10016, REQ-10017, REQ-10004
+- AC: AC-10016.1, AC-10016.2, AC-10016.3, AC-10016.4, AC-10017.2, AC-10017.3, AC-10017.4, AC-10017.5, AC-10017.6, AC-10004.7
+- Files: src/lib/analytics/board/ops.ts, src/lib/analytics/board/ops.test.ts, src/lib/analytics/board/waits.ts, src/lib/analytics/board/waits.test.ts, src/lib/payload/board/ops.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.tsx, src/components/stats/board/custom/ops.test.tsx, src/components/stats/board/fixtures/ops.ts
+- Tests: src/lib/analytics/board/ops.test.ts, src/lib/analytics/board/waits.test.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.test.tsx
+- TDD: required — `waits.ts`: 칸 묶음 → 가운데값(⌈n/2⌉번째) · 30분 이상 몫 · 요일×시 칸(5건 미만 null) · 원장님별 · 뺀 수 · 시각 없음. 저장은 분 칸 묶음 합계(최대 181칸 × w/s × 원장님)이고 12달 선은 `months`. 진료시간·근무표가 없으면 75 · 76은 빈 자리
+
+## TASK-18: 통계 설정 칸 (광고비 · 원장님별 목표 · 묶음 주 목표) · 새 표 읽기·쓰기
+- Phase: 2
+- REQ: REQ-10020, REQ-10010
+- AC: AC-10020.1, AC-10020.2, AC-10020.3, AC-10010.6
+- Files: src/components/settings/StatsBoardSettings.tsx, src/components/settings/StatsBoardSettings.test.tsx, src/components/settings/SettingsPage.tsx, src/app/(app)/settings/page.test.tsx, src/lib/storage/boardTables.ts, src/lib/storage/boardTables.test.ts
+- Tests: src/components/settings/StatsBoardSettings.test.tsx, src/lib/storage/boardTables.test.ts, src/app/(app)/settings/page.test.tsx
+- TDD: required — `boardTables.ts`: 광고비 · 원장님 목표 · 묶음 주 목표 읽기/저장/지우기와 `readPeerMedians(key)`(rpc `stats_peer_medians`). 보내는 값은 정해 둔 칸뿐, 실패는 번호만 던짐(goals.ts 꼴). 원장님 · 묶음 목록은 화면이 넘긴다(통계 처방 묶음 · 저장본 원장님 이름)
+
+## TASK-19: 비트 칸 확인 두 항목 (12 남은 미수금 잔액 · 68 비트 시행 치료사)
+- Phase: 2
+- REQ: REQ-10019, REQ-10004
+- AC: AC-10019.1, AC-10019.2, AC-10019.3, AC-10004.7
+- Files: specs/stats-board/bit-check.md, helper/src/Precheck.Core/Stats/StatsSql.cs, helper/src/Precheck.Core/Stats/StatsRows.cs, helper/src/Precheck.Core/Stats/StatsPayload.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/stats-rows.dotnet.test.ts, src/workers/stats/helperData.ts, src/workers/stats/helperData.test.ts, src/lib/analytics/board/bitCheck.ts, src/lib/analytics/board/bitCheck.test.ts, src/lib/payload/board/bitCheck.ts, src/lib/payload/board/bitCheck.test.ts, src/components/stats/board/collect/bitCheck.ts, src/components/stats/board/collect/bitCheck.test.ts, src/components/stats/board/models/bitCheck.ts, src/components/stats/board/models/bitCheck.test.ts, src/components/stats/board/fixtures/bitCheck.ts
+- Tests: helper/tests/stats-rows.dotnet.test.ts, src/workers/stats/helperData.test.ts, src/lib/analytics/board/bitCheck.test.ts, src/lib/payload/board/bitCheck.test.ts, src/components/stats/board/collect/bitCheck.test.ts, src/components/stats/board/models/bitCheck.test.ts
+- TDD: required — 먼저 사용자 OK로 진료 끝난 뒤 비트 DB를 읽기만 해(ssk-bit-db-probe, 집계 숫자만) 칸을 찾고 `bit-check.md`에 적는다. 못 찾거나 Phase 2의 다른 TASK가 다 끝날 때까지 확인하지 못하면 코드를 쓰지 않고 보고한다(명세 고침으로 12 · 68 뺌). 찾으면 `unpaid` · `therapists`를 v7 끝에 더하고(판 번호는 TASK-5의 0.18.0 그대로) 12 · 68 모델을 bitCheck 파일에만 둔다
+
+## TASK-20: HTML로 받기 (보기 꾸러미 · 파일 만들기 · 움직임 · 거르기)
+- Phase: 3
+- REQ: REQ-10022, REQ-10024
+- AC: AC-10022.1, AC-10022.2, AC-10022.3, AC-10022.4, AC-10022.5, AC-10022.6, AC-10022.7, AC-10024.1
+- Files: scripts/build-board-viewer.mjs, scripts/build-board-viewer.test.ts, package.json, package-lock.json, .gitignore, src/components/stats/board/export/download.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/html.ts, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/css.ts, src/components/stats/board/export/css.test.ts, src/components/stats/board/export/anim.ts, src/components/stats/board/export/anim.test.ts, src/components/stats/board/export/viewer.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts, e2e/stats-board-export.spec.ts
+- Tests: scripts/build-board-viewer.test.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/css.test.ts, src/components/stats/board/export/anim.test.ts, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/summaryLines.test.ts, e2e/stats-board-export.spec.ts
+- TDD: required — esbuild는 지금 깔린 0.28.2를 devDependencies에 고정. `public/board-viewer.js`는 .gitignore. 꾸러미 시험: supabase · `XMLHttpRequest` · `WebSocket` · `localStorage` 글자 없음, IIFE 하나. `e2e/stats-board-export.spec.ts`는 로그인 없이 시험 자료로 파일을 만들어 모든 요청을 막고 열어 요청 0 · 카드 그림 · 거르기 · 움직임 줄이기 · 인쇄 모양을 본다. `summaryLines.ts`는 핵심 요약 4줄. 5MB 넘으면 코드 나눔을 상위 30개로 줄이고 `코드가 많아 상위 30개만 담았어요` 알림(design.md 위험 8)
+
+## TASK-21: 화면 연결 · 옛 칸 정리 · ADR · E2E
+- Phase: 3
+- REQ: REQ-10025, REQ-10024, REQ-10023, REQ-10006, REQ-10003
+- AC: AC-10025.1, AC-10025.2, AC-10025.3, AC-10025.4, AC-10024.1, AC-10023.2, AC-10006.2, AC-10003.3
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/board/useBoardSources.ts, src/components/stats/board/useBoardSources.test.ts, src/components/stats/board/renderCard.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/viewMode.test.tsx, src/components/stats/viewMode.calendar.test.tsx, src/components/stats/sections/**, src/components/stats/tabs/**, src/components/stats/StatsToc.tsx, src/components/stats/StatsToc.test.tsx, src/components/charts/DeltaText.tsx, src/components/charts/DeltaText.test.tsx, docs/ADR.md, docs/ARCHITECTURE.md, e2e/stats-board.spec.ts, e2e/stats-board-privacy.spec.ts
+- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/board/useBoardSources.test.ts, src/components/stats/board/renderCard.test.tsx, src/components/stats/viewMode.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-privacy.spec.ts
+- TDD: required — `useBoardSources`가 지금 훅들(useStatsData · useStatsRevenue · useStatsCalendar · useStatsGoals · useStatsSunap · useWideDays · useSavedSnapshot · useStatsRxGroups · useClinicProfile)과 `boardTables`를 모아 BoardSources를 만든다. `renderCard`가 BoardCard + MODELS를 잇는다. 모델 없는 항목('준비 중') 0개를 시험한다. 옛 칸 파일은 `git grep`으로 쓰는 곳이 0인 것만 지우고(지운 목록을 커밋 글에), 새 카드가 import하는 파일은 남긴다. ADR-065 · ADR-066을 design.md '결정' 글로 더한다. E2E: 통계 탭 여덟 탭 · 보고 미리 보기 · PDF 5쪽 안(page.pdf) · 요청에 금지 자료 없음(차트번호 · 이름 모양)
