@@ -1,4 +1,569 @@
-import type { ModelMap } from '../collect'
+import {
+  codeRxKey,
+  docKey,
+  NO_GROUP,
+  type FollowCell,
+  type FreshCounts,
+  type GapCounts,
+  type RetentionTotals,
+  type Split,
+} from '@/lib/analytics/board/retention'
+import { addMonths, compareYmd, monthOf } from '@/lib/analytics/dates'
+import type { DropoffLine } from '@/types/stats'
+import type { BoardCtx, BoardNote, CardModel, Delta, NumUnit, TableModel, Viz } from '@/types/statsBoard'
+import type { BoardData, ModelFn, ModelMap } from '../collect'
+import type { RetentionSlice, RevisitCounts } from '../collect/retention'
 
-// 재방문·이탈 탭 카드 모델(spec stats-board design.md §1): 항목 id → (BoardData, 거르기) → CardModel, 순수. Phase 1 빈 자리 — TASK-14가 채운다
-export const MODELS: ModelMap = {}
+// 재방문·이탈 탭 카드 모델 14개(spec stats-board REQ-10013 · REQ-10004, design.md §1). (BoardData, 거르기) → CardModel, 순수.
+// 몫은 소수 첫째 자리 아래 버림, 몫 카드의 변화는 %p(rate: true). 거르기로 나눌 수 없는 항목의 흐림(dim)은 cardModel(models/index.ts)이 한다 —
+// 여기 모델은 따를 수 있는 거르기만 본다. 표 줄 열쇠는 'group:<묶음 열쇠>'(처방별 한눈에와 같은 꼴), 코드 줄은 children에 둔다
+
+// ── 자료 없음 글(지금 BitEmpty 상자 글 그대로) ───────────────
+
+const NOT_HERE: BoardNote = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' }
+const NOT_LOADED: BoardNote = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' }
+const UISARANG: CardModel = { kind: 'empty', note: { title: '', text: '의사랑 의원은 셀 수 없어요' } }
+const NO_YOY = '작년 같은 달과는 견줄 수 없어요'
+const NO_FRESH = '30일이 지난 신환이 없어요'
+const BUSY = '집계 중'
+
+const missing = (data: BoardData): CardModel => ({ kind: 'empty', note: data.period.savedAt !== null ? NOT_HERE : NOT_LOADED })
+const none = (text: string): CardModel => ({ kind: 'empty', note: { title: '', text } })
+
+/** 의사랑이면 그 글, 모델이 null(자료 출처가 없음)이면 불러오기 · 비트 PC 글 */
+const card =
+  (body: (data: BoardData, ctx: BoardCtx, slice: RetentionSlice) => CardModel | null): ModelFn =>
+  (data, ctx) =>
+    data.notes.uisarang ? UISARANG : (body(data, ctx, data.slices.retention) ?? missing(data))
+
+type Ok = Extract<CardModel, { kind: 'ok' }>
+const ok = (parts: Partial<Omit<Ok, 'kind' | 'table'>> & { table: TableModel }): CardModel => ({
+  kind: 'ok',
+  num: null,
+  phrase: null,
+  delta: null,
+  viz: null,
+  alt: null,
+  compare: null,
+  tags: [],
+  ...parts,
+})
+
+// ── 숫자 · 글 ─────────────────────────────────────────────
+
+const rate = (part: number, whole: number): number | null => (whole > 0 ? Math.floor((part * 1000) / whole) / 10 : null)
+const tenth = (value: number) => Math.floor(value * 10) / 10
+const pct = (part: number, whole: number) => {
+  const value = rate(part, whole)
+  return value === null ? null : `${value}%`
+}
+const people = (n: number) => `${n}명`
+const fmt = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
+const dayText = (value: number | null) => (value === null ? null : `${fmt(value)}일`)
+
+function rateDelta(cur: number | null, prev: number | null, better: 'up' | 'down'): Delta {
+  if (cur === null || prev === null) return null
+  return { abs: Math.round((cur - prev) * 10) / 10, pct: null, unit: '%', rate: true, better }
+}
+function countDelta(cur: number, prev: number | null, unit: NumUnit): Delta {
+  if (prev === null) return null
+  const abs = cur - prev
+  return { abs, pct: prev > 0 ? Math.round((abs * 1000) / prev) / 10 : null, unit, rate: false, better: 'up' }
+}
+
+const monthLabel = (month: string, today: string) =>
+  month.slice(0, 4) === today.slice(0, 4) ? `${Number(month.slice(5))}월` : `${month.slice(2, 4)}년 ${Number(month.slice(5))}월`
+/** last가 끝인 n달(옛 달부터) */
+const lastMonths = (last: string, n: number) => Array.from({ length: n }, (_, i) => addMonths(last, i - n + 1))
+function monthsBetween(from: string, to: string): string[] {
+  const months: string[] = []
+  for (let month = monthOf(from); compareYmd(month, monthOf(to)) <= 0; month = addMonths(month, 1)) months.push(month)
+  return months
+}
+
+// ── 거르기 ───────────────────────────────────────────────
+
+const rxKeyOf = (ctx: BoardCtx): string | null => (ctx.rx.kind === 'all' ? null : ctx.rx.kind === 'group' ? ctx.rx.key : codeRxKey(ctx.rx.code))
+const docKeyOf = (ctx: BoardCtx): string | null => (ctx.doc === null ? null : docKey(ctx.doc))
+const filtered = (ctx: BoardCtx) => ctx.doc !== null || ctx.rx.kind !== 'all'
+
+function pick<V>(split: Split<V> | null | undefined, ctx: BoardCtx): V | null {
+  if (split === null || split === undefined) return null
+  const rx = rxKeyOf(ctx)
+  const doc = docKeyOf(ctx)
+  if (doc !== null && rx !== null) return split.byDocRx[doc]?.[rx] ?? null
+  if (doc !== null) return split.byDoc[doc] ?? null
+  if (rx !== null) return split.byRx[rx] ?? null
+  return split.all
+}
+/** 처방 열쇠 → 이름(묶음 이름 · 코드) */
+function rxName(data: BoardData, key: string): string {
+  const group = data.clinic.groups.find((g) => g.key === key)
+  if (group !== undefined) return group.name
+  return key.startsWith('code:') ? key.slice('code:'.length) : '그 밖 묶음'
+}
+/** 최근 30일은 30일이 지난 무리(비교 기간 칸)를 지금으로 쓰고 견주지 않는다(28 [?]와 같은 규칙) */
+function finishedPair<V>(data: BoardData, pair: { cur: V; prev: V | null }): { cur: V | null; prev: V | null } {
+  return data.period.key === 'q30d' ? { cur: pair.prev, prev: null } : pair
+}
+
+type Cell = string | number | null
+/** 묶음 줄 + 코드 펼침 표 */
+function rxTable<V>(data: BoardData, head: string[], set: Readonly<Record<string, V>>, rowOf: (name: string, value: V) => Cell[]): TableModel {
+  const rows: Cell[][] = []
+  const rowKeys: string[] = []
+  const children: Record<string, Cell[][]> = {}
+  for (const group of data.clinic.groups) {
+    const value = set[group.key]
+    if (value === undefined) continue
+    const key = `group:${group.key}`
+    rows.push(rowOf(group.name, value))
+    rowKeys.push(key)
+    const kids = [...new Set(group.codes.map((code) => code.toUpperCase()))].flatMap((code) => {
+      const kid = set[codeRxKey(code)]
+      return kid === undefined ? [] : [rowOf(code, kid)]
+    })
+    if (kids.length > 0) children[key] = kids
+  }
+  return Object.keys(children).length > 0 ? { head, rows, lefts: [0], rowKeys, children } : { head, rows, lefts: [0], rowKeys }
+}
+const tableViz = (table: TableModel): Viz => ({ kind: 'table', table, sortable: true, expandable: table.children !== undefined, clickRows: false })
+
+// ── 28·29 신환 재방문 ──────────────────────────────────────
+
+type Revisit = { cur: RevisitCounts; prev: RevisitCounts | null; noYoy: boolean }
+const fromFresh = (c: FreshCounts): RevisitCounts => ({ n: c.n, d7: c.d7, d14: c.d14, d30: c.d30, later: c.later })
+
+/** 전체는 저장된 날 숫자(지금 셈과 같음), 거르기는 board 합계(첫날 받은 처방 · 첫날 접수 원장님) */
+function revisitOf(data: BoardData, ctx: BoardCtx, slice: RetentionSlice): Revisit | 'none' | null {
+  const yoy = ctx.cmp === 'yoy'
+  const saved = slice.revisit
+  if (!filtered(ctx) && saved !== null && saved.cur !== null) {
+    const prev = yoy ? saved.yoy : saved.prev
+    return { cur: saved.cur, prev, noYoy: yoy && prev === null }
+  }
+  const totals = slice.totals
+  if (totals !== null) {
+    const { cur, prev } = finishedPair(data, totals.fresh)
+    const now = pick(cur, ctx)
+    if (now === null) return 'none'
+    const before = yoy ? null : pick(prev, ctx)
+    return { cur: fromFresh(now), prev: before === null ? null : fromFresh(before), noYoy: yoy }
+  }
+  return saved === null ? null : 'none'
+}
+
+const c28: ModelFn = card((data, ctx, slice) => {
+  const src = revisitOf(data, ctx, slice)
+  if (src === null) return null
+  if (src === 'none' || src.cur.n === 0) return none(NO_FRESH)
+  const { cur, prev } = src
+  const values = [cur.d7, cur.d14, cur.d30].map((k) => rate(k, cur.n) ?? 0)
+  const d30 = values[2]!
+  return ok({
+    num: { value: d30, unit: '%', digits: 1 },
+    phrase: `30일이 지난 신환 ${cur.n}명 중 ${cur.d30}명이 30일 안에 다시 왔어요`,
+    delta: rateDelta(d30, prev === null ? null : rate(prev.d30, prev.n), 'up'),
+    viz: { kind: 'bars', labels: ['7일 안', '14일 안', '30일 안'], values, unit: '%', partialLast: false },
+    compare: src.noYoy ? NO_YOY : `같은 신환 무리로 셈: 30일이 지난 신환 ${cur.n}명`,
+    table: {
+      head: ['기간', '다시 온 신환', '몫'],
+      rows: [
+        ['7일', people(cur.d7), `${values[0]}%`],
+        ['14일', people(cur.d14), `${values[1]}%`],
+        ['30일', people(cur.d30), `${d30}%`],
+      ],
+      lefts: [0],
+    },
+  })
+})
+
+const c29: ModelFn = card((data, ctx, slice) => {
+  const src = revisitOf(data, ctx, slice)
+  if (src === null) return null
+  if (src === 'none' || src.cur.n === 0) return none(NO_FRESH)
+  const c = src.cur
+  const head: [string, number][] = [
+    ['7일 안', c.d7],
+    ['8~14일', c.d14 - c.d7],
+    ['15~30일', c.d30 - c.d14],
+  ]
+  const items: [string, number][] =
+    c.later === null
+      ? [...head, ['30일 넘어 다시 왔거나 아직 안 옴', c.n - c.d30]]
+      : [...head, ['30일 넘어 다시 옴', c.later], ['아직 다시 안 옴', c.n - c.d30 - c.later]]
+  const back = c.d30 + (c.later ?? 0)
+  const early = rate(c.d7, back)
+  return ok({
+    phrase: early === null ? '30일이 지난 신환이 아직 다시 오지 않았어요' : `다시 온 신환의 ${early}%가 7일 안에 왔어요`,
+    viz: { kind: 'bars', labels: items.map(([label]) => label), values: items.map(([, n]) => n), unit: '명', partialLast: false },
+    compare: src.noYoy ? NO_YOY : `30일이 지난 신환 ${c.n}명`,
+    table: { head: ['첫 재방문까지', '신환'], rows: items.map(([label, n]) => [label, people(n)]), lefts: [0] },
+  })
+})
+
+// ── 41 회차 사이 간격 · 30 같은 처방 재방문 ─────────────────
+
+const c41: ModelFn = card((data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const doc = docKeyOf(ctx)
+  const set = doc === null ? totals.gaps.all : (totals.gaps.byDoc[doc] ?? {})
+  const row = (name: string, g: GapCounts): Cell[] => [name, ...g.steps.map(dayText), dayText(g.median), people(g.n)]
+  const table = rxTable(data, ['묶음', '1→2회', '2→3회', '3→4회', '4→5회', '가운데값', '시작한 환자'], set, row)
+  const rx = rxKeyOf(ctx)
+  const picked = rx === null ? null : (set[rx] ?? null)
+  if (table.rows.length === 0 && picked === null) return none('기간 안에 그 처방을 새로 시작한 환자가 없어요')
+  return ok({
+    num: picked === null || picked.median === null ? null : { value: picked.median, unit: '일', digits: 1 },
+    phrase: picked === null || picked.median === null || rx === null ? null : `${rxName(data, rx)}을 다시 받기까지 가운데 ${fmt(picked.median)}일`,
+    compare: picked === null ? null : `새로 시작한 환자 ${picked.n}명`,
+    viz: tableViz(table),
+    table,
+  })
+})
+
+const c30: ModelFn = card((data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const doc = docKeyOf(ctx)
+  const { cur, prev } = finishedPair(data, totals.again)
+  const setOf = (pair: RetentionTotals['again']['cur'] | null) => (pair === null ? null : doc === null ? pair.all : (pair.byDoc[doc] ?? {}))
+  const set = setOf(cur) ?? {}
+  const table = rxTable(data, ['묶음', '신환', '7일', '14일', '30일'], set, (name, a) => [name, people(a.n), pct(a.d7, a.n), pct(a.d14, a.n), pct(a.d30, a.n)])
+  const rx = rxKeyOf(ctx)
+  const picked = rx === null ? null : (set[rx] ?? null)
+  if (table.rows.length === 0 && picked === null) return none(NO_FRESH)
+  const value = picked === null ? null : rate(picked.d30, picked.n)
+  const before = rx === null || ctx.cmp === 'yoy' ? null : (setOf(prev)?.[rx] ?? null)
+  return ok({
+    num: value === null ? null : { value, unit: '%', digits: 1 },
+    phrase: picked === null || rx === null ? null : `${rxName(data, rx)} 신환 ${picked.n}명 중 ${picked.d30}명이 30일 안에 같은 처방을 다시 받았어요`,
+    delta: rateDelta(value, before === null ? null : rate(before.d30, before.n), 'up'),
+    compare: picked === null ? null : ctx.cmp === 'yoy' ? NO_YOY : `같은 신환 무리로 셈: 30일이 지난 신환`,
+    viz: tableViz(table),
+    table,
+  })
+})
+
+// ── 31 몇 번까지 받나 ─────────────────────────────────────
+
+const STEP_LABELS = ['1회', '2회', '3회', '4회', '5회', '6회', '10회']
+function dropBars(line: DropoffLine): Viz {
+  const counts = [...line.atLeast, line.ten]
+  return { kind: 'hbars', rows: counts.map((n, i) => ({ label: STEP_LABELS[i]!, value: rate(n, line.n) ?? 0, text: people(n), max: 100 })) }
+}
+const dropPhrase = (line: DropoffLine) =>
+  `${line.drop + 1}회째에 가장 많이 빠져요 (${rate(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n) ?? 0}%)`
+const dropRow = (name: string, line: DropoffLine): Cell[] => [name, people(line.n), ...[...line.atLeast, line.ten].map((n) => pct(n, line.n)), `${line.average}회`]
+const DROP_HEAD = ['묶음', '신환', ...STEP_LABELS, '평균']
+
+const c31: ModelFn = card((data, ctx, slice) => {
+  const doc = docKeyOf(ctx)
+  // 원장님 · 코드 거르기가 없으면 저장본 wide 줄(지금 셈 그대로), 있으면 board 합계 줄
+  const wide = doc === null && ctx.rx.kind !== 'code' ? slice.dropoff : null
+  const totals = slice.totals
+  const lines = wide ?? (totals === null ? null : doc === null ? totals.dropoff.all : (totals.dropoff.byDoc[doc] ?? []))
+  if (lines === null) return null
+  const rx = rxKeyOf(ctx)
+  const shown =
+    rx === null
+      ? data.clinic.groups.flatMap((g) => lines.filter((line) => line.group === g.key).map((line) => ({ name: g.name, line })))
+      : lines.filter((line) => line.group === rx).map((line) => ({ name: rxName(data, rx), line }))
+  const first = shown[0]
+  if (first === undefined) return none('첫 내원부터 다니기를 마친 신환이 없어요')
+  return ok({
+    phrase: dropPhrase(first.line),
+    compare: `${first.name} 신환 ${first.line.n}명`,
+    viz: shown.length === 1 ? dropBars(first.line) : { kind: 'tabs', tabs: shown.map(({ name, line }) => ({ name, viz: dropBars(line) })) },
+    table: { head: DROP_HEAD, rows: shown.map(({ name, line }) => dropRow(name, line)), lefts: [0] },
+  })
+})
+
+// ── 32 1회 신환 · 33 신환 따라가기 ──────────────────────────
+
+const followIn = (slice: RetentionSlice, month: string, ctx: BoardCtx): FollowCell | null => pick(slice.months[month]?.follow, ctx)
+const hasMonths = (slice: RetentionSlice) => Object.keys(slice.months).length > 0
+const onceRate = (c: FollowCell | null) => (c === null ? null : rate(c.fresh - c.back, c.fresh))
+
+const c32: ModelFn = card((data, ctx, slice) => {
+  if (!hasMonths(slice)) return null
+  const { today } = data.period
+  const months = lastMonths(addMonths(monthOf(today), -1), 12)
+  const cells = months.map((month) => followIn(slice, month, ctx))
+  if (cells.every((c) => c === null || c.fresh === 0)) return none('신환이 없어요')
+  const values = cells.map(onceRate)
+  const lastAt = cells.findLastIndex((c) => c !== null && !c.partial && c.fresh > 0)
+  const last = lastAt < 0 ? null : cells[lastAt]!
+  const value = onceRate(last)
+  const label = lastAt < 0 ? '' : monthLabel(months[lastAt]!, today)
+  const before = lastAt < 0 ? null : ctx.cmp === 'yoy' ? followIn(slice, addMonths(months[lastAt]!, -12), ctx) : (cells[lastAt - 1] ?? null)
+  const partialLast = cells[cells.length - 1]?.partial ?? false
+  return ok({
+    num: value === null ? null : { value, unit: '%', digits: 1 },
+    phrase: last === null ? null : `${label} 신환 ${last.fresh}명 중 ${last.fresh - last.back}명이 다음 달 말까지 다시 안 왔어요`,
+    delta: rateDelta(value, onceRate(before), 'down'),
+    compare: ctx.cmp === 'yoy' && onceRate(before) === null ? NO_YOY : null,
+    viz: { kind: 'bars', labels: months.map((m) => monthLabel(m, today)), values, unit: '%', partialLast },
+    tags: partialLast ? [BUSY] : [],
+    table: {
+      head: ['달', '신환', '1회 신환', '몫'],
+      rows: months.flatMap((month, i) => {
+        const c = cells[i]
+        return c === null || c === undefined ? [] : [[monthLabel(month, today), people(c.fresh), people(c.fresh - c.back), pct(c.fresh - c.back, c.fresh)]]
+      }),
+      lefts: [0],
+    },
+  })
+})
+
+const c33: ModelFn = card((data, ctx, slice) => {
+  if (!hasMonths(slice)) return null
+  const month = addMonths(monthOf(data.period.today), -1)
+  const entry = slice.months[month]
+  if (entry === undefined || entry.follow === null) return none('지난달 신환 칸이 아직 없어요')
+  const c = pick(entry.follow, ctx)
+  if (c === null || c.fresh === 0) return none('지난달 신환이 없어요')
+  const before = followIn(slice, addMonths(month, -1), ctx)
+  const backRate = rate(c.back, c.fresh) ?? 0
+  const visits = tenth(c.visits / c.fresh)
+  const switched = rate(c.switched, c.back) ?? 0
+  const returns = c.visits - c.fresh
+  const gap = returns > 0 ? tenth(c.span / returns) : 0
+  return ok({
+    phrase: `지난달 신환 ${c.fresh}명`,
+    viz: {
+      kind: 'stat4',
+      cells: [
+        { label: '다음 달 말까지 다시 온 율', num: { value: backRate, unit: '%', digits: 1 }, delta: rateDelta(backRate, before === null ? null : rate(before.back, before.fresh), 'up') },
+        { label: '평균 내원', num: { value: visits, unit: '회', digits: 1 }, delta: null },
+        { label: '묶음 바꾼 율', num: { value: switched, unit: '%', digits: 1 }, delta: null },
+        { label: '평균 재방문 간격', num: { value: gap, unit: '일', digits: 1 }, delta: null },
+      ],
+    },
+    tags: c.partial ? [BUSY] : [],
+    table: {
+      head: ['칸', '값'],
+      rows: [
+        ['다음 달 말까지 다시 온 율', `${backRate}%`],
+        ['평균 내원', `${visits}회`],
+        ['묶음 바꾼 율', `${switched}%`],
+        ['평균 재방문 간격', `${gap}일`],
+      ],
+      lefts: [0],
+    },
+  })
+})
+
+// ── 34 신환 행방 ──────────────────────────────────────────
+
+const FATES = [
+  ['같은 원장님', 'same'],
+  ['다른 원장님', 'other'],
+  ['안 옴', 'none'],
+] as const
+
+const c34: ModelFn = card((data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const set = finishedPair(data, totals.fates).cur
+  if (set === null) return none(NO_FRESH)
+  const rx = rxKeyOf(ctx)
+  const rows = rx === null ? set.all : (set.byRx[rx] ?? [])
+  const total = rows.reduce((sum, row) => ({ cohort: sum.cohort + row.cohort, same: sum.same + row.same, other: sum.other + row.other, none: sum.none + row.none, waiting: sum.waiting + row.waiting }), {
+    cohort: 0,
+    same: 0,
+    other: 0,
+    none: 0,
+    waiting: 0,
+  })
+  if (total.cohort === 0) return none(NO_FRESH)
+  const names = data.clinic.doctors.map((d) => d.name)
+  const rank = (name: string) => (names.includes(name) ? names.indexOf(name) : names.length)
+  const ordered = rows.filter((row) => row.cohort > 0).sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const lines: [string, typeof total][] = [['전체', total], ...ordered.map((row): [string, typeof total] => [`${row.name} 신환`, row])]
+  return ok({
+    phrase: `같은 원장님께 다시 온 신환 ${rate(total.same, total.cohort) ?? 0}%`,
+    compare: total.waiting > 0 ? `아직 30일이 안 된 신환 ${total.waiting}명은 빼고 셌어요` : `30일이 지난 신환 ${total.cohort}명`,
+    viz: { kind: 'stack', labels: lines.map(([label]) => label), series: FATES.map(([name, key]) => ({ name, values: lines.map(([, x]) => rate(x[key], x.cohort) ?? 0) })) },
+    table: {
+      head: ['신환', '명', ...FATES.map(([name]) => name)],
+      rows: lines.map(([label, x]) => [label, people(x.cohort), ...FATES.map(([, key]) => pct(x[key], x.cohort))]),
+      lefts: [0],
+    },
+  })
+})
+
+// ── 35 다니는 환자 · 36 환자 흐름 · 37 남은 비율 ─────────────
+
+const c35: ModelFn = card((data, ctx, slice) => {
+  if (!hasMonths(slice)) return null
+  const { today } = data.period
+  const months = lastMonths(monthOf(today), 12)
+  const flows = months.map((month) => slice.months[month]?.flow ?? null)
+  if (flows.every((f) => f === null)) return none('다니는 환자 칸이 아직 없어요')
+  const lastAt = flows.findLastIndex((f) => f !== null && !f.partial)
+  const last = lastAt < 0 ? null : flows[lastAt]!
+  const before = lastAt < 0 ? null : ctx.cmp === 'yoy' ? (slice.months[addMonths(months[lastAt]!, -12)]?.flow ?? null) : (flows[lastAt - 1] ?? null)
+  const partialLast = flows[flows.length - 1]?.partial ?? false
+  return ok({
+    num: last === null ? null : { value: last.active, unit: '명', digits: 0 },
+    phrase: last === null ? null : `${monthLabel(months[lastAt]!, today)} 말일까지 최근 90일 안에 온 환자예요`,
+    delta: last === null ? null : countDelta(last.active, before?.active ?? null, '명'),
+    compare: ctx.cmp === 'yoy' && before === null ? NO_YOY : null,
+    viz: { kind: 'lines', labels: months.map((m) => monthLabel(m, today)), series: [{ name: '다니는 환자', values: flows.map((f) => f?.active ?? null) }], unit: '명' },
+    tags: partialLast ? [BUSY] : [],
+    table: {
+      head: ['달', '다니는 환자'],
+      rows: months.flatMap((month, i) => {
+        const f = flows[i]
+        return f === null || f === undefined ? [] : [[monthLabel(month, today), people(f.active)]]
+      }),
+      lefts: [0],
+    },
+  })
+})
+
+/** 36 특수 부품 자료(custom/retention.tsx 'c36:flow'가 그린다) */
+export type FlowData = { labels: string[]; stay: number[]; back: number[]; fresh: number[]; lost: number[]; partialLast: boolean }
+
+const c36: ModelFn = card((data, _ctx, slice) => {
+  if (!hasMonths(slice)) return null
+  const { today } = data.period
+  const months = lastMonths(monthOf(today), 12).filter((month) => (slice.months[month]?.flow ?? null) !== null)
+  if (months.length === 0) return none('환자 흐름 칸이 아직 없어요')
+  const flows = months.map((month) => slice.months[month]!.flow!)
+  const labels = months.map((month) => monthLabel(month, today))
+  const table: TableModel = {
+    head: ['달', '새로 온', '돌아온', '계속 다니는', '끊긴'],
+    rows: flows.map((f, i) => [labels[i]!, f.fresh, f.back, f.stay, f.lost]),
+    lefts: [0],
+  }
+  const flowData: FlowData = {
+    labels,
+    stay: flows.map((f) => f.stay),
+    back: flows.map((f) => f.back),
+    fresh: flows.map((f) => f.fresh),
+    lost: flows.map((f) => f.lost),
+    partialLast: flows[flows.length - 1]!.partial,
+  }
+  const lastAt = flows.findLastIndex((f) => !f.partial)
+  return ok({
+    num: lastAt < 0 ? null : { value: flows[lastAt]!.lost, unit: '명', digits: 0 },
+    phrase: lastAt < 0 ? null : `${labels[lastAt]} 끊긴 환자 ${flows[lastAt]!.lost}명`,
+    viz: { kind: 'custom', key: 'c36:flow', data: flowData, fallback: table },
+    tags: flowData.partialLast ? [BUSY] : [],
+    table,
+  })
+})
+
+const AFTER_COLS = ['1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤']
+
+const c37: ModelFn = card((data, _ctx, slice) => {
+  if (!hasMonths(slice)) return null
+  const { today, range } = data.period
+  const to = compareYmd(range.to, today) < 0 ? range.to : today
+  const rows = monthsBetween(range.from, to).flatMap((month) => {
+    const cohort = slice.months[month]?.cohort ?? null
+    return cohort === null || cohort.n === 0 ? [] : [{ label: monthLabel(month, today), cohort }]
+  })
+  if (rows.length === 0) return none('이 기간 신환이 없어요')
+  const cells = rows.map(({ cohort }) => cohort.after.map((n) => (n === null ? null : (rate(n, cohort.n) ?? 0))))
+  const lastAt = cells.findLastIndex((row) => row[0] !== null)
+  return ok({
+    phrase: lastAt < 0 ? null : `${rows[lastAt]!.label} 신환의 ${cells[lastAt]![0]}%가 다음 달에도 왔어요`,
+    viz: { kind: 'heat', rows: rows.map((r) => r.label), cols: AFTER_COLS, cells, unit: '%' },
+    table: {
+      head: ['첫 내원 달', '신환', ...AFTER_COLS],
+      rows: rows.map(({ label }, i) => [label, people(rows[i]!.cohort.n), ...cells[i]!.map((value) => (value === null ? '·' : `${value}%`))]),
+      lefts: [0],
+    },
+  })
+})
+
+// ── 38 끊긴 환자의 마지막 치료 ─────────────────────────────
+
+const c38: ModelFn = card((data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const doc = docKeyOf(ctx)
+  const counts = doc === null ? totals.lost.all : (totals.lost.byDoc[doc] ?? {})
+  const order = (key: string) => {
+    const at = data.clinic.groups.findIndex((g) => g.key === key)
+    return key === NO_GROUP ? data.clinic.groups.length + 1 : at < 0 ? data.clinic.groups.length : at
+  }
+  const entries = Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .sort(([a, x], [b, y]) => y - x || order(a) - order(b))
+  const total = entries.reduce((sum, [, n]) => sum + n, 0)
+  if (total === 0) return none('90일 넘게 안 온 환자가 없어요')
+  const label = (key: string) => (key === NO_GROUP ? '진찰·약만' : rxName(data, key))
+  const [topKey, topN] = entries[0]!
+  return ok({
+    phrase: `마지막 치료 1위: ${label(topKey)} (${rate(topN, total) ?? 0}%)`,
+    compare: `끊긴 환자 ${total}명`,
+    viz: { kind: 'hbars', rows: entries.map(([key, n]) => ({ label: label(key), value: rate(n, total) ?? 0, text: people(n) })) },
+    table: { head: ['마지막 치료', '환자', '몫'], rows: entries.map(([key, n]) => [label(key), people(n), pct(n, total)]), lefts: [0] },
+  })
+})
+
+// ── 39 예약 지킴 · 40 안 온 예약 뒤 다시 옴 ───────────────────
+
+const c39: ModelFn = card((data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const doc = docKeyOf(ctx)
+  const { cur, prev } = totals.keep
+  const now = doc === null ? cur.all : (cur.byDoc[doc] ?? { n: 0, kept: 0 })
+  if (now.n === 0) return none('기간 안 예약이 없어요')
+  const value = rate(now.kept, now.n) ?? 0
+  const before = ctx.cmp === 'yoy' || prev === null ? null : doc === null ? prev.all : (prev.byDoc[doc] ?? null)
+  const bar = (label: string, c: { n: number; kept: number }) => ({ label, value: rate(c.kept, c.n) ?? 0, text: `${c.kept}/${c.n}건` })
+  const doctors = data.clinic.doctors.flatMap((d) => {
+    const c = cur.byDoc[docKey(d.code)]
+    return c === undefined ? [] : [{ name: d.name, c }]
+  })
+  const groups = data.clinic.groups.flatMap((g) => {
+    const c = cur.byGrp[g.key]
+    return c === undefined ? [] : [{ name: g.name, c }]
+  })
+  const row = (name: string, c: { n: number; kept: number }): Cell[] => [name, `${c.n}건`, `${c.kept}건`, pct(c.kept, c.n)]
+  return ok({
+    num: { value, unit: '%', digits: 1 },
+    phrase: `예약 날 ±3일 안에 ${now.n}건 중 ${now.kept}건이 왔어요`,
+    delta: rateDelta(value, before === null ? null : rate(before.kept, before.n), 'up'),
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `예약 ${now.n}건`,
+    viz: doc === null && doctors.length > 0 ? { kind: 'hbars', rows: doctors.map(({ name, c }) => bar(name, c)) } : null,
+    alt: doc === null && groups.length > 0 ? { kind: 'hbars', rows: groups.map(({ name, c }) => bar(name, c)) } : null,
+    table: {
+      head: ['나눔', '예약', '지킴', '몫'],
+      rows: [row('전체', now), ...(doc === null ? [...doctors, ...groups].map(({ name, c }) => row(name, c)) : [])],
+      lefts: [0],
+    },
+  })
+})
+
+const c40: ModelFn = card((_data, ctx, slice) => {
+  const totals = slice.totals
+  if (totals === null) return null
+  const c = totals.comeBack.cur
+  if (c.n7 === 0) return none('기간 안 안 온 예약이 없어요')
+  const values = [rate(c.k7, c.n7), rate(c.k14, c.n14), rate(c.k30, c.n30)]
+  const prev = totals.comeBack.prev
+  const before = ctx.cmp === 'yoy' || prev === null ? null : rate(prev.k14, prev.n14)
+  const rows: [string, number, number][] = [
+    ['7일 안', c.n7, c.k7],
+    ['14일 안', c.n14, c.k14],
+    ['30일 안', c.n30, c.k30],
+  ]
+  return ok({
+    num: values[1] === null ? null : { value: values[1]!, unit: '%', digits: 1 },
+    phrase: values[1] === null ? null : `안 온 예약 뒤 14일 안에 ${c.k14}건이 다시 왔어요`,
+    delta: rateDelta(values[1] ?? null, before, 'up'),
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `안 온 예약 ${c.n7}건`,
+    viz: { kind: 'bars', labels: rows.map(([label]) => label), values, unit: '%', partialLast: false },
+    table: { head: ['날수', '안 온 예약', '다시 옴', '몫'], rows: rows.map(([label, n, k]) => [label, `${n}건`, `${k}건`, pct(k, n)]), lefts: [0] },
+  })
+})
+
+export const MODELS: ModelMap = { c28, c29, c41, c30, c31, c32, c33, c34, c35, c38, c36, c37, c39, c40 }
