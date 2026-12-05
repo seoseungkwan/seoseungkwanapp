@@ -198,7 +198,8 @@ describe('AC-8011.3: 보는 중 설정', () => {
     expect(readTabAccess).not.toHaveBeenCalled()
   })
 
-  it('AC-8011.3·AC-8109.1·AC-9304.1: 쓰기 단추가 하나도 없다 — 눌리는 것은 병원 문구 묶음 탭뿐이다(끝에 학습 탭, 설치 파일 칸은 [자료실 열기] 링크)', async () => {
+  // '통계 목표·광고비' 칸(stats-board TASK-18)도 보는 중이면 [다시 읽기]를 포함해 눌리는 단추가 없다(stats-board AC-10027.4) — 이 시험의 가짜 연결은 그 표를 읽지 못한다
+  it('AC-8011.3·AC-8109.1·AC-9304.1·AC-10027.4: 쓰기 단추가 하나도 없다 — 눌리는 것은 병원 문구 묶음 탭뿐이다(끝에 학습 탭, 설치 파일 칸은 [자료실 열기] 링크)', async () => {
     await open(VIEWING)
     expect(enabledButtons().sort()).toEqual([...READ_BUTTONS].sort())
     const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')

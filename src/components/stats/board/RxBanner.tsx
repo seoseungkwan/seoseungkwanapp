@@ -41,7 +41,7 @@ export function rxNotice(name: string): string {
 
 export function RxBanner({ name, onClear }: { name: string; onClear: () => void }) {
   return (
-    <div role="status" className="mt-4 flex items-center gap-2.5 rounded-st-sm bg-accent-soft px-4 py-2.5 text-small text-accent-strong">
+    <div role="status" className="mt-4 flex items-center gap-3 rounded-st-sm bg-accent-soft px-4 py-3 text-small text-accent-strong">
       <span>
         처방 <b className="font-semibold">{name}</b>
         {josa(name, '으로')} 보는 중이에요 · 처방으로 나눌 수 있는 카드만 바뀌어요

@@ -110,6 +110,35 @@ describe('AC-10025.1 renderCard — 통계 탭 카드', () => {
   })
 })
 
+// 72 알림 줄 누르기(AC-10027.5): 통계 탭 카드는 hooks.onJump를 카드 틀 → 특수 부품으로 넘기고, 보고 미리 보기는 넘기지 않는다
+describe('AC-10027.5 renderCard — 72 알림 줄 → hooks.onJump', () => {
+  const withAlerts = {
+    ...DATA,
+    slices: {
+      ...DATA.slices,
+      summary: {
+        ...DATA.slices.summary,
+        alerts: { kind: 'ok' as const, range: '11/30~12/4', rows: [{ kind: 'up' as const, name: '신환', text: '신환 30명 · 평소보다 30% 많아요', range: '11/30~12/4' }] },
+      },
+    },
+  }
+
+  it('AC-10027.5: 통계 탭 72 카드의 알림 줄을 누르면 hooks.onJump(그 줄 카드 id)다', () => {
+    const item = itemById('c72')!
+    const one = hooks()
+    render(<>{makeRenderCard(env({ data: withAlerts }))(item, ALL, 'stats', one)}</>)
+    fireEvent.click(screen.getByRole('button', { name: /신환 30명/ }))
+    expect(one.onJump).toHaveBeenCalledExactlyOnceWith('c18')
+  })
+
+  it('AC-10027.5: 보고 미리 보기 72 카드의 알림 줄은 단추가 아니다', () => {
+    const item = itemById('c72')!
+    render(<>{makeRenderCard(env({ data: withAlerts }))(item, ALL, 'preview')}</>)
+    expect(screen.queryByRole('button', { name: /신환 30명/ })).toBeNull()
+    expect(screen.getByText('신환 30명 · 평소보다 30% 많아요')).toBeTruthy()
+  })
+})
+
 describe('AC-10025.4 표 줄 → 처방 거르기', () => {
   const groups = DATA.clinic.groups
 

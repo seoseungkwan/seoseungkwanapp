@@ -30,8 +30,9 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { MixRow, PatientMix, RxSplit, RxSplitView, StatsBoardRequest, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
+import { setExportSource } from './board/export/download'
 import { cardDomId } from './board/GroupBlock'
-import { boardPeriod, DEFAULT_PICK } from './board/periods'
+import { boardPeriod, DEFAULT_PICK, monthPeriodKey } from './board/periods'
 import { BOARD_TABS, itemById, itemsOf, SUMMARY_CELLS } from './board/registry'
 import { startReport } from './board/report/templates'
 import { StatsScreen } from './StatsScreen'
@@ -66,6 +67,8 @@ vi.mock('@/lib/storage/reportTemplates', () => ({ readReportTemplates: vi.fn(), 
 vi.mock('@/lib/storage/boardTables', () => ({ loadAdCosts: vi.fn(), loadDoctorGoals: vi.fn(), loadGroupGoals: vi.fn(), readPeerMedians: vi.fn() }))
 vi.mock('@/lib/storage/staff', () => ({ createStaffStore: vi.fn() }))
 vi.mock('@/lib/storage/inventory', () => ({ loadInventory: vi.fn() }))
+// 받는 HTML 기간 함수(AC-10027.2): 화면이 건 함수를 시험이 받아 바로 부른다(받기 길 자체는 download 시험 몫)
+vi.mock('./board/export/download', async (importOriginal) => ({ ...(await importOriginal<typeof import('./board/export/download')>()), setExportSource: vi.fn() }))
 // 병원 정보 훅은 진짜를 돌리고(가짜 Supabase라 읽기 실패 = 비트 그대로), 시험이 clinicOverride.view를 주면 그 값이다
 const clinicOverride = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
@@ -165,8 +168,9 @@ function fakeChrome() {
   vi.stubGlobal('chrome', { runtime })
   return port
 }
-// 답을 바로 주는 가짜 Worker(불러오기 · 처방별 · board 합계). 세 칸 묻기는 답하지 않는다(이 시험은 비트 칸 숫자를 보지 않는다)
-function fakeWorker() {
+// 답을 바로 주는 가짜 Worker(불러오기 · 처방별 · board 합계). 세 칸 묻기는 답하지 않는다(이 시험은 비트 칸 숫자를 보지 않는다).
+// board 답은 기본 빈 합계, o.board = null이면 '못 셈'(불러온 범위 밖, AC-10027.3)
+function fakeWorker(o: { board?: BoardTotals | null } = {}) {
   const sent: StatsWorkerRequest[] = []
   const worker = {
     onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
@@ -178,7 +182,7 @@ function fakeWorker() {
       const reply = (data: StatsWorkerMessage) => queueMicrotask(() => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>))
       if (message.type === 'load') reply({ type: 'loaded', streamId: message.streamId, view: LOADED })
       if (message.type === 'split') reply({ type: 'split-result', streamId: message.streamId, view: SPLIT_VIEW })
-      if (message.type === 'board') reply({ type: 'board-result', streamId: message.streamId, totals: EMPTY_TOTALS })
+      if (message.type === 'board') reply({ type: 'board-result', streamId: message.streamId, totals: o.board === undefined ? EMPTY_TOTALS : o.board })
     }),
   }
   vi.mocked(createStatsWorker).mockReturnValue(worker as unknown as Worker)
@@ -319,7 +323,7 @@ describe('AC-10025.1 통계 화면 = 새 탭 틀', () => {
 })
 
 describe('AC-10003.3 · AC-10007.4 이 기기에서 불러오기', () => {
-  it('AC-10003.3·AC-10007.4: 불러오면 기간 줄 칩이 "이 창에 불러왔어요 · 오늘 HH:MM"이고 Worker board에 보는 기간 · 견줄 기간 · 오늘 · 예약 여섯 칸을 묻는다', async () => {
+  it('AC-10003.3·AC-10007.4·AC-10027.3: 불러오면 기간 줄 칩이 "이 창에 불러왔어요 · 오늘 HH:MM"이고 Worker board에 보는 기간 · 견줄 기간 · 오늘 · 예약 여섯 칸을 묻는다', async () => {
     const port = fakeChrome()
     const { sent } = fakeWorker()
     draw()
@@ -339,8 +343,9 @@ describe('AC-10003.3 · AC-10007.4 이 기기에서 불러오기', () => {
       appts: [],
     })
     expect(listAppts).toHaveBeenCalledWith(expect.anything(), PERIOD.prev!.from, PERIOD.range.to)
-    // 불러오기 길은 그대로(통째 저장본은 이 기기에서 불러왔으면 읽지 않는다)
-    expect(readSnapshots).not.toHaveBeenCalled()
+    // 불러온 뒤에도 저장본 12달 board 줄(고른 열쇠 + all과 함께 오는 m01~m12)을 읽는다(AC-10027.3). 저장 · 저장 표시 읽기는 없다
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    expect(saveSnapshots).not.toHaveBeenCalled()
   }, 30_000)
 })
 
@@ -406,6 +411,163 @@ describe('AC-10006.2 · AC-10003.3 · AC-10007.4 내 병원 저장본', () => {
     await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['ytd', 'all']))
     expect(periodSelect().value).toBe('ytd')
   })
+
+  // ── 비트 PC 저장본 돌아가기(AC-10027.3) ── 이 창에서 불러온 뒤에도 저장본 12달 board 줄을 읽고, Worker board 답이 null이면 저장본 합계 · 저장본 칩
+  const SEP = '2026-09' // 이번 달 · 지난달이 아닌 저장된 달(오늘 11월 13일)
+  const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
+  const board = (key: SavedSnapshotRow['key'], span: SavedSnapshotRow['span'], asOf = span.to): SavedSnapshotRow =>
+    ({ key, part: 'board', asOf, span, sig: SIG, body: { v: 1, totals: EMPTY_TOTALS }, updatedAt: SAVED_AT }) as SavedSnapshotRow
+  const loadHere = async (port: FakePort) => {
+    sayHello(port)
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
+  }
+
+  it("AC-10027.3: 비트 PC에서 불러온 뒤에도 저장본 m 열쇠 board 줄을 읽어 기간 고르기 '저장본에 있는 달'이 채워진다", async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([board('m09', SEP_SPAN)])
+    const port = fakeChrome()
+    draw()
+    expect(readSnapshots).not.toHaveBeenCalled() // 불러오기 전(이 기기에서 불러올 수 있음)에는 읽지 않는다(AC-4204.6)
+    await loadHere(port)
+    expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all'])
+    await waitFor(() => expect(periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')).not.toBeNull())
+    const months = [...periodSelect().querySelectorAll('optgroup[label="저장본에 있는 달"] option')].map((option) => (option as HTMLOptionElement).value)
+    expect(months).toEqual([monthPeriodKey(SEP)])
+    // 이 기기 자료로 그리므로 칩은 이 창 칩이다(Worker 답이 있음)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
+    expect(saveSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-10027.3: 불러왔어도 Worker board 답이 null이면(불러온 범위 밖) 그 기간 저장본 합계로 그리고 칩은 저장본 칩이다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([...rows(), board('q30d', SPAN)])
+    fakeWorker({ board: null })
+    const port = fakeChrome()
+    draw()
+    await loadHere(port)
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본 11/13 08:52'))
+    expect(pageText()).not.toContain('이 창에 불러왔어요')
+    // 저장본 상자 · 확인 필요 경고(보는 중 · 다른 PC 화면 몫)는 비트 PC에 없다
+    expect(pageText()).not.toContain('아직 저장된 비트 숫자가 없어요')
+  }, 30_000)
+
+  it('AC-10027.3: 불러온 범위 밖이고 저장본 합계도 없으면 저장본 칩 없이 이 창 칩이다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue(rows())
+    fakeWorker({ board: null })
+    const port = fakeChrome()
+    draw()
+    await loadHere(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
+    expect(pageText()).not.toContain('비트 PC 저장본')
+  }, 30_000)
+})
+
+// ── 기간 줄 [이 기간 불러오기](AC-10027.7) ── 저장본 칩 뒤 단추가 지금 불러오기 줄과 같은 일(지금 보는 기간)을 한다. 불러오기 줄은 그대로 남는다
+describe('AC-10027.7 기간 줄 [이 기간 불러오기]', () => {
+  const lineButtons = () => screen.queryAllByRole('button', { name: /^(이 기간 불러오기|불러오는 중…)$/ }).filter((button) => button.closest('section[aria-label="불러오기"]') === null)
+
+  it('AC-10027.7: 비트 PC(도우미 준비)면 기간 줄에 단추가 있고 누르면 불러오며 그동안 `불러오는 중…`으로 막힌다. 불러오기 줄 단추도 남는다', async () => {
+    const port = fakeChrome()
+    draw()
+    sayHello(port)
+    await waitFor(() => expect(lineButtons()).toHaveLength(1))
+    expect(lineButtons()[0]!.textContent).toBe(LOAD)
+    expect(loadButton()).toBeTruthy()
+    fireEvent.click(lineButtons()[0]!)
+    await waitFor(() => expect(port.last().cmd).toBe('stats.rows'))
+    expect(lineButtons()[0]!.textContent).toBe('불러오는 중…')
+    expect(lineButtons()[0]!.getAttribute('aria-disabled')).toBe('true')
+    const asked = port.sent.filter((message) => message.cmd === 'stats.rows').length
+    fireEvent.click(lineButtons()[0]!)
+    expect(port.sent.filter((message) => message.cmd === 'stats.rows')).toHaveLength(asked)
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
+    await waitFor(() => expect(lineButtons()[0]!.textContent).toBe(LOAD))
+  }, 30_000)
+
+  it('AC-10027.7: 비트 PC가 아니면(도우미 없음) 기간 줄에 단추가 없다', async () => {
+    draw()
+    await ready()
+    expect(lineButtons()).toEqual([])
+  })
+})
+
+// ── 받는 HTML 기간(AC-10027.2) ── 화면이 setExportSource로 저장본 기간(최근 30일 · 저장된 달 · 올해 누적)의 BoardSources와 코드 이름을 건다
+describe('AC-10027.2 [HTML로 받기] 기간', () => {
+  const SAVED_AT = '2026-11-12T23:52:00Z'
+  const SIG = 's0123456789abcdef'
+  const row = (key: SavedSnapshotRow['key'], span: SavedSnapshotRow['span']): SavedSnapshotRow =>
+    ({ key, part: 'board', asOf: span.to, span, sig: SIG, body: { v: 1, totals: EMPTY_TOTALS }, updatedAt: SAVED_AT }) as SavedSnapshotRow
+  const exportFn = () => {
+    const calls = vi.mocked(setExportSource).mock.calls
+    const fn = calls[calls.length - 1]?.[0]
+    if (typeof fn !== 'function') throw new Error('받는 HTML 기간 함수가 없다')
+    return fn
+  }
+
+  it('AC-10027.2: 화면이 그려지면 기간 함수를 걸고, 부르면 보는 기간(q30d) · 저장된 달 · 올해 누적 BoardSources와 코드 이름을 준다. 내려가면 null로 푼다', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readSnapshots).mockResolvedValue([
+      row('q30d', { from: R30.current.from, to: '2026-11-12', prevFrom: R30.previous.from, prevTo: R30.previous.to }),
+      row('m08', { from: '2026-08-01', to: '2026-08-31', prevFrom: '2026-07-01', prevTo: '2026-07-31' }),
+      row('m09', { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }),
+      row('ytd', { from: '2026-01-01', to: '2026-10-31', prevFrom: '2025-01-01', prevTo: '2025-10-31' }),
+    ])
+    const view = draw()
+    await ready()
+    await waitFor(() => expect(setExportSource).toHaveBeenCalled())
+    vi.mocked(readSnapshots).mockClear()
+    const set = await exportFn()()
+    const keys = set.periods.map((one) => one.period.key)
+    expect(keys[0]).toBe('q30d')
+    expect(keys).toEqual(expect.arrayContaining(['q30d', monthPeriodKey('2026-08'), monthPeriodKey('2026-09'), 'ytd']))
+    expect(new Set(keys).size).toBe(keys.length)
+    // 저장본 기간은 저장된 합계를 싣고, 보는 기간에만 맞는 비트 칸은 비운다(합계만, 환자 줄 없음)
+    const september = set.periods.find((one) => one.period.key === monthPeriodKey('2026-09'))!
+    expect(september.totals).toEqual(EMPTY_TOTALS)
+    expect(september.period.range).toEqual({ from: '2026-09-01', to: '2026-09-30' })
+    expect(september.bit).toBeNull()
+    expect(set.codeNames).toEqual(expect.any(Object))
+    // 누를 때 저장본(최근 30일 · 올해 누적 + 달마다 board 줄)을 읽는다
+    expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'ytd'])
+    view.unmount()
+    const calls = vi.mocked(setExportSource).mock.calls
+    expect(calls[calls.length - 1]![0]).toBeNull()
+  }, 30_000)
+
+  it('AC-10027.2: 저장본을 읽지 못해도 보는 기간 하나로 준다(E-STATS-READ-FAILED가 아니다)', async () => {
+    vi.mocked(readSnapshots).mockRejectedValue(new Error('가짜 읽기 실패'))
+    draw()
+    await ready()
+    await waitFor(() => expect(setExportSource).toHaveBeenCalled())
+    const set = await exportFn()()
+    expect(set.periods.map((one) => one.period.key)).toEqual(['q30d'])
+  })
+})
+
+// ── 보고 탭 미리 보기 예약(AC-10027.9) ── 보는 기간과 다른 보고 기간을 Worker에 물을 때 그 기간 + 비교 기간 예약 여섯 칸을 함께 싣는다
+describe('AC-10027.9 보고 미리 보기 board 요청의 예약', () => {
+  it('AC-10027.9: 불러온 뒤 보고 탭을 열면 보고 기간 + 비교 기간 예약을 listAppts로 읽어 board 요청에 싣는다', async () => {
+    const report = boardPeriod({ key: startReport({}).per === 'this' ? 'this' : 'last' }, { today: TODAY, savedAt: null })
+    vi.mocked(listAppts).mockResolvedValue([
+      { chart: '99999', day: report.range.from, staffId: 's1', kindId: 'k1', status: 'done', auto: false, origDay: null, gMoved: false, createdAt: '2026-08-01T00:00:00Z' } as never,
+    ])
+    const port = fakeChrome()
+    const { sent } = fakeWorker()
+    draw()
+    sayHello(port)
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요/))
+    showTab('보고')
+    await waitFor(() => expect(sent.some((message) => message.type === 'board' && message.from === report.range.from)).toBe(true))
+    expect(listAppts).toHaveBeenCalledWith(expect.anything(), report.prev!.from, report.range.to)
+    const ask = sent.find((message): message is StatsBoardRequest => message.type === 'board' && message.from === report.range.from)!
+    expect(ask.appts).toHaveLength(1)
+    expect(Object.keys(ask.appts![0]!).sort()).toEqual(['chart', 'day', 'kind', 'made', 'staff', 'state'])
+  }, 30_000)
 })
 
 describe('AC-10025.3 의사랑 의원', () => {

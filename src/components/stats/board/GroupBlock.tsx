@@ -63,7 +63,7 @@ function KeyLine({ group, items, data, ctx, renderValue }: Pick<Props, 'group' |
   const rest = items.length - keys.length
   const LI = 'whitespace-nowrap border-l border-st-line px-4 first:border-l-0 first:pl-0'
   return (
-    <ul aria-label={`${group.name} 핵심 숫자`} className="flex flex-wrap items-baseline gap-y-1.5 rounded-st bg-surface px-4.5 py-3 text-small text-st-ink-2 shadow-st-card">
+    <ul aria-label={`${group.name} 핵심 숫자`} className="flex flex-wrap items-baseline gap-y-1.5 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card">
       {keys.map(({ item, value }) => (
         <li key={item.id} className={LI}>
           {item.title}
@@ -79,8 +79,8 @@ export function GroupBlock({ group, items, folded, onFold, data, ctx, renderCard
   const headingId = groupDomId(group.id)
   const rxKey = rxKeyOf(ctx.rx)
   return (
-    <section aria-labelledby={headingId} className="mt-7">
-      <div className="mb-3 flex min-h-8 items-center gap-2.5">
+    <section aria-labelledby={headingId} className="mt-8">
+      <div className="mb-3 flex min-h-8 items-center gap-3">
         <h2 id={headingId} className={`text-st-17 font-semibold text-st-ink ${SCROLL_MARGIN}`}>
           {group.name}
         </h2>

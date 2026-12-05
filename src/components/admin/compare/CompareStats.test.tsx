@@ -4,9 +4,20 @@ import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TOC_LINKS } from '@/components/stats/StatsToc'
 import { CompareStats, NOT_DRAWN, SIDE_ROWS, type SideClinic } from './CompareStats'
 import type { CompareStatsCells } from './statsInput'
+
+// 옛 통계 바로가기 띠(StatsToc, stats-board AC-10027.8로 지움)의 카드 열 그대로(이름 · 바로가기 자리 id)
+const TOC_LINKS: readonly { id: string; name: string }[] = [
+  { id: 'stats-summary', name: '요약' },
+  { id: 'stats-patients', name: '환자' },
+  { id: 'stats-revenue', name: '매출' },
+  { id: 'stats-sunap', name: '예약·전환' },
+  { id: 'stats-calendar', name: '예약' },
+  { id: 'stats-rx', name: '처방' },
+  { id: 'stats-ops', name: '진료 운영' },
+  { id: 'stats-report', name: '보고' },
+]
 
 // 통계 나란히 보기 판(spec admin-view REQ-8016 AC-8016.1~AC-8016.4, 시안 docs/mockups/admin-view ?s=compare-region sideSection).
 // 의원·숫자는 지어낸 것이다. 판은 props만 받고 네트워크를 부르지 않는다

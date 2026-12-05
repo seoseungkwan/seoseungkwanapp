@@ -13,13 +13,16 @@ import { compareText, rangeText, savedStamp, type PeriodChoice, type PeriodPick 
 // 직접 고르기(비트 PC만)는 날짜 두 칸이 열리고 맞는 날짜일 때만 고른다(지금 통계 직접 날짜 검사 checkCustom 그대로)
 
 const MONTHS_LABEL = '저장본에 있는 달'
+// [이 기간 불러오기](AC-10027.7): 칩 뒤, 불러오는 동안 `불러오는 중…`으로 막힌다(지금 불러오기 줄 단추와 같은 일)
+const LOAD = '이 기간 불러오기'
+const LOADING = '불러오는 중…'
 const PARTIAL = ' · 이번 달은 집계 중'
 
 const LINE =
-  'mt-3.5 flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-st bg-surface px-4 py-2.5 text-small text-st-ink-2 shadow-st-card'
+  'mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card'
 const FIELD =
-  'h-8 cursor-pointer rounded-control border border-line-strong bg-surface px-2.5 text-small font-medium text-st-ink-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
-const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-full bg-positive-soft px-2.5 text-small font-semibold text-positive'
+  'h-8 cursor-pointer rounded-control border border-line-strong bg-surface px-3 text-small font-medium text-st-ink-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-full bg-positive-soft px-3 text-small font-semibold text-positive'
 
 type Props = {
   period: BoardPeriod
@@ -137,12 +140,13 @@ export function PeriodLine({ period, choices, onPick, loadedAt, canLoad, loading
         <button
           type="button"
           aria-busy={loading ? true : undefined}
+          aria-disabled={loading ? true : undefined}
           onClick={() => {
             if (!loading) onLoad()
           }}
           className={ds.button.secondarySmall}
         >
-          이 기간 불러오기
+          {loading ? LOADING : LOAD}
         </button>
       ) : null}
     </div>

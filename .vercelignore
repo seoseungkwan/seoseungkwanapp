@@ -17,7 +17,9 @@
 .claude/
 specs/
 phases/
-scripts/
+# scripts/는 폴더 안 것만 뺀다(폴더째 빼면 아래 되살림 줄이 듣지 않는다). prebuild가 부르는 받는 HTML 꾸러미 만들기 하나만 올린다(spec stats-board AC-10027.1)
+scripts/*
+!scripts/build-board-viewer.mjs
 plan*.md
 
 # E2E(Playwright). playwright.config.ts가 e2e/를 import하므로 함께 뺀다(남기면 Vercel 빌드 타입 검사가 깨진다)

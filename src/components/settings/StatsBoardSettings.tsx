@@ -160,12 +160,15 @@ function StatsBoardCard() {
       </h2>
       <p className="text-small text-ink-2">{DESCRIPTION}</p>
       {load.kind === 'loading' && <p className="text-small text-muted">목표·광고비를 읽는 중이에요…</p>}
+      {/* 보는 중(관리자)이면 [다시 읽기]도 없이 오류 카드만(읽기만 화면에 눌리는 단추 없음, spec stats-board AC-10027.4) */}
       {load.kind === 'failed' && (
         <div className="flex flex-col items-start gap-2">
           <ErrorCard code="E-STATS-READ-FAILED" />
-          <button type="button" className={ds.button.secondarySmall} onClick={() => void read()}>
-            다시 읽기
-          </button>
+          <WriteOnly>
+            <button type="button" className={ds.button.secondarySmall} onClick={() => void read()}>
+              다시 읽기
+            </button>
+          </WriteOnly>
         </div>
       )}
       {load.kind === 'ready' && <Editor initial={load.base} />}

@@ -8,7 +8,7 @@ import { runAnalysis } from '@/workers/runAnalysis'
 import { fileCovered, readFiles } from './SourcePicker'
 
 // 파일 읽기 (stats REQ-514 AC-514.4·514.6). 파일 이름·숫자는 모두 가짜다.
-// 자료 고르기 상자 부품 시험은 기간 카드(LoadControls.test.tsx · PeriodCard.test.tsx, stats-tabs REQ-9105)와 통계 화면 시험으로 옮겼다(stats-tabs TASK-12)
+// 자료 고르기 상자 부품 시험은 불러오기 줄(LoadControls.test.tsx, stats-tabs REQ-9105 — 옛 PeriodCard.test.tsx는 stats-board AC-10027.8로 지움)과 통계 화면 시험으로 옮겼다(stats-tabs TASK-12)
 
 vi.mock('@/workers/runAnalysis', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/workers/runAnalysis')>()),

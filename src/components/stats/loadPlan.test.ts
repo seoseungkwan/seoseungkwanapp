@@ -67,6 +67,19 @@ describe('AC-3302.1 읽을 전체 기간(whole)', () => {
   it('AC-3302.1 plan.span은 고른 것이다', () => {
     for (const span of SPANS) expect(planLoad(TODAY, recent30, span).span).toBe(span)
   })
+
+  // 기간 줄 [이 기간 불러오기](spec stats-board AC-10027.7, design.md §12): 'view'는 고른 board 기간 + 비교 기간(cover)도 덮는다
+  it('AC-10027.7: 지금 보는 기간(view)에 덮을 기간을 주면 whole 첫날은 range.load 첫날과 그 첫날 중 이른 날이고, 다른 단추 · 안 주면 그대로다', () => {
+    const cover = { from: '2025-11-01', to: '2026-11-08' }
+    expect(planLoad(TODAY, recent30, 'view', cover).whole).toEqual({ from: '2025-11-01', to: TODAY })
+    expect(planLoad(TODAY, recent30, 'view', { from: '2026-10-01', to: '2026-11-08' }).whole).toEqual(recent30.load)
+    expect(planLoad(TODAY, recent30, 'view', null).whole).toEqual(recent30.load)
+    expect(planLoad(TODAY, recent30, '1y', cover).whole).toEqual(planLoad(TODAY, recent30, '1y').whole)
+    // 덮을 기간이 넓어져도 keepAt 조각(Worker에 남길 조각)은 지금 보는 기간을 담는다
+    const plan = planLoad(TODAY, recent30, 'view', cover)
+    const kept = plan.parts[plan.keepAt]!.read
+    expect(compareYmd(kept.from, recent30.current.from) <= 0 && compareYmd(kept.to, recent30.current.to) >= 0).toBe(true)
+  })
 })
 
 describe('AC-3302.2 800일 이하는 한 번에', () => {

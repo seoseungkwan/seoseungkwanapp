@@ -239,19 +239,20 @@ function statsReads(saved: boolean) {
   revenueStore.monthCodes.mockResolvedValue([])
 }
 const drawStats = (wrap: (node: ReactNode) => ReactNode = plain) => render(<>{wrap(<StatsScreen hospitalName="가짜가나의원" today={STATS_TODAY} />)}</>)
+// 통계 화면 = 새 탭 틀(spec stats-board AC-10025.3 · AC-10027.4): 탭 줄 '통계 탭'이 그려지고 날 숫자 읽기가 끝남
+const statsTabs = () => screen.getByRole('tablist', { name: '통계 탭' })
 const statsShown = () =>
   waitFor(() => {
-    expect(screen.queryByRole('heading', { name: '환자 요약', level: 2 })).toBeTruthy()
+    expect(statsTabs()).toBeTruthy()
     expect(screen.queryByText('불러오는 중')).toBeNull()
   })
-// 비트·파일 불러오기 칸(stats-tabs AC-9105.3·9105.5: 기간 카드 [더 불러오기] · 파일 칸)이 있는지
-const pickerShown = () => screen.queryByRole('button', { name: '더 불러오기' }) !== null || document.querySelector('input[type="file"]') !== null
-// 기간 카드(stats-tabs AC-9105.1) · 상태 한 줄 저장된 숫자 칸(AC-9106.1)
-const periodCard = () => screen.getByRole('region', { name: '보는 기간과 불러오기' })
-const savedItem = () => screen.getByText('저장된 숫자', { selector: 'b' }).parentElement!
+// 비트·파일 불러오기 칸(불러오기 줄 · 파일 칸)이 있는지
+const pickerShown = () => screen.queryByRole('region', { name: '불러오기' }) !== null || document.querySelector('input[type="file"]') !== null
+// 기간 줄(PeriodLine: 보는 기간 고르기가 든 줄)
+const periodLine = () => screen.getByRole('combobox', { name: '보는 기간' }).parentElement!
 
 describe('통계 탭 자리 (AC-8812.1 · AC-8810.6 · AC-8810.7)', () => {
-  it('AC-8812.1·AC-8810.6·AC-9111.1: 의사랑 · 저장 숫자 있음 — 비트·파일 고르기 칸 대신 접은 올리기 칸(흰 상자 + st 선) 하나가 기간 카드 바로 아래 · 상태 한 줄(의사랑 엑셀) 앞에 있다', async () => {
+  it('AC-8812.1·AC-8810.6·AC-10027.4: 의사랑 · 저장 숫자 있음 — 비트·파일 고르기 칸 대신 접은 올리기 칸(흰 상자 + st 선) 하나가 기간 줄 바로 아래 · 탭 줄 앞에 있다', async () => {
     statsReads(true)
     drawStats()
     await statsShown()
@@ -259,12 +260,11 @@ describe('통계 탭 자리 (AC-8812.1 · AC-8810.6 · AC-8810.7)', () => {
     expect(lookOf(box())).toBe('folded')
     expect(box().className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-surface', 'border-st-line']))
     expect(pickerShown()).toBe(false)
-    expect(periodCard().nextElementSibling!.contains(box())).toBe(true) // 기간 카드 다음 자리(위 여백 틀 안)
-    expect(savedItem().textContent).toMatch(/ · 마지막 저장 .+ · 의사랑 엑셀$/)
-    expectOrder(periodCard(), box(), savedItem())
+    expect(periodLine().nextElementSibling!.contains(box())).toBe(true) // 기간 줄 다음 자리(위 여백 틀 안)
+    expectOrder(periodLine(), box(), statsTabs())
   })
 
-  it('AC-8812.1·AC-8810.1: 의사랑 · 저장 숫자 없음 — 펼친 올리기 칸이고 빈 글 둘은 그대로다', async () => {
+  it('AC-8812.1·AC-8810.1·AC-10027.4: 의사랑 · 저장 숫자 없음 — 펼친 올리기 칸이고 빈 글 둘은 그대로다', async () => {
     statsReads(false)
     drawStats()
     await statsShown()

@@ -39,7 +39,7 @@ const panelDomId = 'board-tabpanel'
 const STRIP =
   'sticky top-25.5 z-9 -mx-6 mt-4 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 group-has-[[data-view-band]]/app:top-36.75'
 const TAB =
-  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-body font-semibold text-st-ink-2 transition hover:bg-st-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:bg-st-ink aria-selected:text-surface aria-selected:hover:bg-st-ink'
+  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-body font-semibold text-st-ink-2 transition hover:bg-st-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:bg-st-ink aria-selected:text-surface aria-selected:hover:bg-st-ink'
 const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-st-line-2'
 // 보고 탭 앞 세로 줄(시안 .stab.rep::before)
 const REPORT_TAB_EDGE =
@@ -194,7 +194,7 @@ function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hook
   const allFolded = ids.length > 0 && ids.every((id) => folded.has(id))
 
   return (
-    <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(tab)} className="mt-5 grid grid-cols-1 items-start xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-6">
+    <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(tab)} className="mt-5 grid grid-cols-1 items-start lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-6">
       <BoardToc tabName={tabName} groups={toc} allFolded={allFolded} onFoldAll={() => onFold(foldAll(folded, ids, !allFolded))} />
       <div className="min-w-0">
         <div className="mb-3 flex items-center gap-3">
@@ -205,7 +205,7 @@ function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hook
         </div>
         <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />
         {picked === null ? null : <RxBanner name={picked} onClear={onRxClear} />}
-        {lead === null ? null : <div className="mt-7">{lead}</div>}
+        {lead === null ? null : <div className="mt-8">{lead}</div>}
         {groups.map((group) => (
           <GroupBlock
             key={group.id}

@@ -107,4 +107,34 @@ describe('AC-10022.1: 빌드 차례 · 고정 판 · 커밋 안 함', () => {
   })
 })
 
+// 배포 사본(Vercel CLI가 .vercelignore로 거름)에 prebuild가 부르는 꾸러미 만들기 스크립트가 들어가야 Vercel 빌드가 public/board-viewer.js를 만든다.
+// gitignore 규칙은 폴더째 뺀 줄('scripts/') 안의 파일을 되살리지 못한다 — 그래서 'scripts/*'(폴더 안 것만 뺌) 바로 아래에 되살림 한 줄을 둔다
+describe('AC-10027.1: .vercelignore — 꾸러미 만들기 스크립트만 올라간다', () => {
+  const lines = () =>
+    read('.vercelignore')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'))
+  // 진짜 gitignore 규칙(ignore 꾸러미, Vercel CLI 거르기와 같은 규칙)
+  const ignore = createRequire(import.meta.url)('ignore') as () => { add(rules: string[]): { ignores(path: string): boolean } }
+
+  it('AC-10027.1: scripts 줄 바로 아래 `!scripts/build-board-viewer.mjs` 한 줄이 있고 scripts의 다른 되살림 줄은 없다', () => {
+    const all = lines()
+    const at = all.indexOf('!scripts/build-board-viewer.mjs')
+    expect(at).toBeGreaterThan(0)
+    expect(all[at - 1]).toBe('scripts/*')
+    expect(all.filter((line) => line.startsWith('!') && line.includes('scripts'))).toEqual(['!scripts/build-board-viewer.mjs'])
+    // 폴더째 빼는 줄이 있으면 되살림 줄이 듣지 않는다
+    expect(all.filter((line) => /^\/?scripts\/?$/.test(line))).toEqual([])
+  })
+
+  it('AC-10027.1: 그 규칙으로 거르면 scripts/build-board-viewer.mjs는 올라가고 다른 scripts 파일은 빠진다', () => {
+    const rules = ignore().add(lines())
+    expect(rules.ignores('scripts/build-board-viewer.mjs')).toBe(false)
+    expect(rules.ignores('scripts/build-board-viewer.test.ts')).toBe(true)
+    expect(rules.ignores('scripts/emr-survey/survey.mjs')).toBe(true)
+    expect(rules.ignores('src/app/page.tsx')).toBe(false)
+  })
+})
+
 afterAll(() => undefined)

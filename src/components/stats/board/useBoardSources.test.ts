@@ -214,6 +214,49 @@ describe('AC-10025.1 boardSources — 지금 훅 값 → BoardSources', () => {
   })
 })
 
+// 원장님 고르기 목록(AC-10027.6): board 합계 원장님 줄('d:' + 코드)마다 같은 기간 같은 셈(접수 원장님 내원 · 신환)이 한 줄만 맞는 이름을
+// 비트 칸 원장님 표 → board 합계 원장님 이름 표 차례로 찾고, 못 찾으면 docLabel(숫자만 5자리 넘는 코드는 '원장님 ' 앞말) 글이다
+describe('AC-10027.6 원장님 고르기 목록 이름', () => {
+  const doc = (code: string, visits: number, newPatients: number) => ({ key: `d:${code}`, now: { visits, newPatients, revenue: null }, prev: null })
+  const row = (label: string, visits: number, newPatients: number) => ({ label, patients: visits, newPatients, visits, amount: 0, perVisit: null, share: null })
+  const person = (name: string, visits: number, newPatients: number) => ({ name, patients: visits, newPatients, visits, days: 1, amount: null, nonPay: null })
+  const totalsOf = (docs: ReturnType<typeof doc>[], people: ReturnType<typeof person>[] = []): BoardTotals =>
+    ({
+      ...emptyBoardTotals(),
+      summary: { peer: null, week: null, docs },
+      people: { docs: people, rx: {}, long: null, hours: { docs: [], rx: {} }, once: { all: [], rx: {} }, inj: [], staff: [] },
+    }) as unknown as BoardTotals
+  const tableBit = (rows: ReturnType<typeof row>[]): Extract<BitSectionsView, { kind: 'ready' }> => ({ ...BIT, doctors: { kind: 'table', rows, total: row('합계', 0, 0) } })
+
+  it('AC-10027.6: 비트 칸 원장님 표에서 같은 내원 · 신환인 줄의 이름을 쓴다(코드만 보이지 않음)', () => {
+    const totals = totalsOf([doc('01', 30, 5), doc('123456', 12, 2)])
+    const bit = tableBit([row('가짜김원장', 30, 5), row('가짜이원장', 12, 2), row('진료의 미지정', 4, 0)])
+    expect(boardSources(parts({ totals, bit }), EXTRAS).doctors).toEqual([
+      { code: '01', name: '가짜김원장' },
+      { code: '123456', name: '가짜이원장' },
+    ])
+  })
+
+  it('AC-10027.6: 비트 칸 표에 없으면 board 합계 원장님 이름 표, 둘 다 없으면 docLabel 글이다', () => {
+    const totals = totalsOf([doc('01', 30, 5), doc('07', 3, 0), doc('123456', 12, 2)], [person('가짜박원장', 3, 0), person('진료의 미지정', 30, 5)])
+    const bit = tableBit([row('가짜김원장', 30, 5)])
+    expect(boardSources(parts({ totals, bit }), EXTRAS).doctors).toEqual([
+      { code: '01', name: '가짜김원장' },
+      { code: '07', name: '가짜박원장' },
+      { code: '123456', name: '원장님 123456' },
+    ])
+  })
+
+  it('AC-10027.6: 같은 셈이 두 줄 이상이면(어느 분인지 모름) 이름을 붙이지 않고 docLabel 글이다', () => {
+    const totals = totalsOf([doc('01', 10, 1), doc('02', 10, 1)])
+    const bit = tableBit([row('가짜김원장', 10, 1), row('가짜이원장', 10, 1)])
+    expect(boardSources(parts({ totals, bit }), EXTRAS).doctors).toEqual([
+      { code: '01', name: '01' },
+      { code: '02', name: '02' },
+    ])
+  })
+})
+
 describe('AC-10021 reportSources — 보고 기간 자료', () => {
   it('AC-10025.1: 보고 기간이 보는 기간과 같으면 그대로, 다르면 기간 · 합계 · 매출을 보고 기간 것으로 바꾸고 보는 기간에만 맞는 비트 칸은 비운다', () => {
     const main = boardSources(parts(), EXTRAS)
@@ -318,6 +361,30 @@ describe('AC-10025.1 useBoardSources — 새 표 넷 · Worker 합계 · 89', ()
     await act(async () => {})
     expect(board).not.toHaveBeenCalled()
     expect(listAppts).not.toHaveBeenCalled()
+  })
+
+  it('AC-10027.3: 이 기기에서 불러왔어도 Worker board 답이 null이면(기간 · 비교 기간이 불러온 범위 밖) 그 기간 저장본 합계로 그리고 출처를 저장본으로 둔다', async () => {
+    const board = vi.fn().mockResolvedValue(null)
+    const snapTotals = emptyBoardTotals()
+    const { result } = renderHook(() => useBoardSources(input({ loads: 1, board, snapTotals })))
+    await waitFor(() => expect(board).toHaveBeenCalled())
+    await waitFor(() => expect(result.current.sources.totals).toBe(snapTotals))
+    expect(result.current.fromSaved).toBe(true)
+  })
+
+  it('AC-10027.3: Worker 답이 있으면 그 답이고 출처는 이 기기다. 저장본 합계도 없으면 null이다', async () => {
+    const totals = emptyBoardTotals()
+    const answer = vi.fn().mockResolvedValue(totals)
+    const saved = emptyBoardTotals()
+    const { result } = renderHook(() => useBoardSources(input({ loads: 1, board: answer, snapTotals: saved })))
+    await waitFor(() => expect(result.current.sources.totals).toBe(totals))
+    expect(result.current.fromSaved).toBe(false)
+    const nothing = vi.fn().mockResolvedValue(null)
+    const none = renderHook(() => useBoardSources(input({ loads: 1, board: nothing, snapTotals: null })))
+    await waitFor(() => expect(nothing).toHaveBeenCalled())
+    await act(async () => {})
+    expect(none.result.current.sources.totals).toBeNull()
+    expect(none.result.current.fromSaved).toBe(false)
   })
 
   it('AC-10025.1: 89 올해 누적은 작년 1월 1일 ~ 어제 저장된 매출을 따로 읽어 올해 · 작년 같은 때 합을 넘긴다', async () => {

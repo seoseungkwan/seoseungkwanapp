@@ -22,6 +22,8 @@ const FAKE_FOLDERS = ['fixtures/fake-', 'public/fake-sample/']
 // 직원 탭 엑셀 양식(지어낸 보기 줄만, 운영 사이트에서 내려받음 — spec staff AC-7612.4)
 const STAFF_TEMPLATE = 'public/staff/staff-template.xlsx'
 const TEMPLATE_FILES = ['public/contacts/contacts-template.xlsx', STAFF_TEMPLATE]
+// scripts/ 안에서 되살리는 파일 하나: prebuild가 부르는 통계 받는 HTML 꾸러미 만들기(spec stats-board AC-10027.1). scripts/는 폴더째가 아니라 scripts/*로 뺀다
+const BOARD_VIEWER_SCRIPT = 'scripts/build-board-viewer.mjs'
 
 describe('vercel.json', () => {
   it('AC-009.1: framework는 nextjs, 함수 지역은 icn1 하나, 깃 자동 배포는 꺼져 있다', () => {
@@ -65,7 +67,7 @@ describe('vercel.json', () => {
 })
 
 describe('.vercelignore', () => {
-  it('AC-009.2·AC-6504.4·AC-7612.4: 비밀값·시험 산출물·개발 전용 파일·실제 EMR 파일 모양을 올리지 않는다(주소록·직원 엑셀 양식 파일 하나씩만 되살림)', () => {
+  it('AC-009.2·AC-6504.4·AC-7612.4·AC-10027.1: 비밀값·시험 산출물·개발 전용 파일·실제 EMR 파일 모양을 올리지 않는다(주소록·직원 엑셀 양식 파일 하나씩 · 받는 HTML 꾸러미 만들기 스크립트 하나만 되살림)', () => {
     expect(ignoreLines()).toEqual([
       '.env*',
       ...EMR_PATTERNS,
@@ -76,7 +78,8 @@ describe('.vercelignore', () => {
       '.claude/',
       'specs/',
       'phases/',
-      'scripts/',
+      'scripts/*',
+      `!${BOARD_VIEWER_SCRIPT}`,
       'plan*.md',
       'e2e/',
       'playwright.config.ts',
@@ -96,7 +99,7 @@ describe('.vercelignore', () => {
     expect(lines.filter((line) => /^!\s*\/?\.env/.test(line))).toEqual([])
   })
 
-  it('AC-009.2·AC-6504.4·AC-7612.4: 되살리기는 가짜 파일 폴더의 파일 이름 하나하나와 주소록·직원 엑셀 양식 파일 하나씩뿐이고 확장자 줄보다 뒤에 있다(환자 엑셀 막기는 그대로)', () => {
+  it('AC-009.2·AC-6504.4·AC-7612.4·AC-10027.1: 되살리기는 가짜 파일 폴더의 파일 이름 하나하나와 주소록·직원 엑셀 양식 파일 하나씩 · 꾸러미 만들기 스크립트 하나뿐이고 확장자 줄보다 뒤에 있다(환자 엑셀 막기는 그대로)', () => {
     const lines = ignoreLines()
     for (const pattern of EMR_PATTERNS) expect(lines).toContain(pattern)
     const lastEmr = Math.max(...EMR_PATTERNS.map((pattern) => lines.indexOf(pattern)))
@@ -104,13 +107,16 @@ describe('.vercelignore', () => {
     expect(reincludes.length).toBeGreaterThan(0)
     for (const { line, index } of reincludes) {
       const path = line.slice(1)
-      expect(FAKE_FOLDERS.some((folder) => path.startsWith(folder)) || TEMPLATE_FILES.includes(path), path).toBe(true)
+      expect(FAKE_FOLDERS.some((folder) => path.startsWith(folder)) || TEMPLATE_FILES.includes(path) || path === BOARD_VIEWER_SCRIPT, path).toBe(true)
       expect(path).not.toMatch(/[*?[\]]/)
       expect(index).toBeGreaterThan(lastEmr)
     }
-    // 가짜 파일 폴더 밖 되살리기 = 양식 파일 이름 그대로 한 줄씩(폴더·글롭으로 넓히지 않는다)
+    // 가짜 파일 폴더 밖 되살리기 = 양식 파일 이름 그대로 한 줄씩 + 꾸러미 만들기 스크립트 한 줄(폴더·글롭으로 넓히지 않는다)
     const outside = reincludes.map(({ line }) => line.slice(1)).filter((path) => !FAKE_FOLDERS.some((folder) => path.startsWith(folder)))
-    expect(outside).toEqual(TEMPLATE_FILES)
+    expect(outside).toEqual([...TEMPLATE_FILES, BOARD_VIEWER_SCRIPT])
+    // 스크립트 되살림은 scripts/* 바로 다음 줄이다(scripts/ 폴더째 빼는 줄은 뒤 줄로 되살릴 수 없어 두지 않는다)
+    expect(lines[lines.indexOf(`!${BOARD_VIEWER_SCRIPT}`) - 1]).toBe('scripts/*')
+    expect(lines).not.toContain('scripts/')
   })
 
   it('AC-6504.4: 주소록 양식 파일 하나만 그 이름 그대로 되살린다(엑셀 줄은 그대로, 글롭 없음)', () => {

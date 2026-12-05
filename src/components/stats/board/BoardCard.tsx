@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import type { BoardCtx, BoardItem, BoardPeriod, CardModel, RxPick, Viz as VizModel } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardPeriod, CardModel, ItemId, RxPick, Viz as VizModel } from '@/types/statsBoard'
 import type { BoardRxGroup } from './collect'
+import { CUSTOM } from './custom'
 import { Delta } from './Delta'
 import { numParts, periodTag, rxName, tableTsv, vizPartial } from './format'
 import { Table } from './viz/Table'
-import { Viz, type VizMode } from './viz/Viz'
+import { Viz, type VizMode, type VizProps } from './viz/Viz'
 
 // 카드 틀 하나(stats-board REQ-10004 · REQ-10005, design.md §8, 시안 index.html cardHTML). 통계 탭 · 보고 미리 보기 · 받는 HTML이 같이 쓴다.
 // 차례: 제목 줄(제목 · 기간 꼬리표 · 상태 꼬리표 · [?] · […]) → 큰 숫자(또는 한 줄 글) + 변화 → 그림 → 비교 한 줄(AC-10004.1).
@@ -35,6 +36,8 @@ export type BoardCardProps = {
   onRemove?: (id: string) => void
   onRow?: (key: string) => void
   onToast?: (text: string) => void
+  /** 통계 탭 카드만: 특수 부품 안 줄(72 알림 줄)이 가리키는 카드로 간다(CustomProps.onJump, AC-10027.5) */
+  onJump?: (item: ItemId) => void
 }
 
 type Ok = Extract<CardModel, { kind: 'ok' }>
@@ -162,8 +165,16 @@ const altLabel = (target: VizModel) => (target.kind === 'lines' || target.kind =
 
 // ── 카드 ────────────────────────────────────────────────
 
+// 그림: 특수 부품에 갈 곳(onJump)을 줄 때만 그 부품을 바로 그린다(받는 HTML · 부품 없음은 Viz가 fallback 표). 그 밖은 Viz 그대로
+function CardViz({ onJump, ...props }: VizProps & { onJump?: (item: ItemId) => void }) {
+  const { viz, ctx, mode, readOnly } = props
+  const Part = onJump !== undefined && viz.kind === 'custom' && mode !== 'report' && Object.hasOwn(CUSTOM, viz.key) ? CUSTOM[viz.key] : undefined
+  if (Part === undefined || viz.kind !== 'custom') return <Viz {...props} />
+  return <Part data={viz.data} fallback={viz.fallback} ctx={ctx} mode={mode} readOnly={readOnly} onJump={onJump} />
+}
+
 export function BoardCard(props: BoardCardProps) {
-  const { item, model, mode, ctx, period, groups = [], codeNames, base, inReport = false, readOnly = false, onCtx, onReport, onRemove, onRow, onToast } = props
+  const { item, model, mode, ctx, period, groups = [], codeNames, base, inReport = false, readOnly = false, onCtx, onReport, onRemove, onRow, onToast, onJump } = props
   const [asTable, setAsTable] = useState(false)
   const [useAlt, setUseAlt] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
@@ -419,7 +430,7 @@ export function BoardCard(props: BoardCardProps) {
         </div>
       ) : ok !== null && shown !== null ? (
         <div data-part="viz" className={cx('mt-3 min-w-0', vizBox(shown), faded)}>
-          <Viz viz={shown} size={item.size} ctx={ctx} mode={mode} readOnly={readOnly || dim !== null} onRow={dim === null ? onRow : undefined} />
+          <CardViz viz={shown} size={item.size} ctx={ctx} mode={mode} readOnly={readOnly || dim !== null} onRow={dim === null ? onRow : undefined} onJump={dim === null ? onJump : undefined} />
         </div>
       ) : null}
 

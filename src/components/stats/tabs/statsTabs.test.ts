@@ -3,7 +3,6 @@ import type { BridgeState } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
 import type { BitSectionsView, DoctorsView, DoctorTable, PatientMix } from '@/types/stats'
 import { bitState, type BitSectionsShown } from '../sections/PatientMixSection'
-import { TOC_LINKS } from '../StatsToc'
 import { rangeOf } from '../view'
 import {
   CARD_IDS,
@@ -22,6 +21,18 @@ import {
   type Cover,
   type StatsTabId,
 } from './statsTabs'
+
+// 옛 통계 바로가기 띠(StatsToc, stats-board AC-10027.8로 지움)의 카드 열 그대로(이름 · 바로가기 자리 id)
+const TOC_LINKS: readonly { id: string; name: string }[] = [
+  { id: 'stats-summary', name: '요약' },
+  { id: 'stats-patients', name: '환자' },
+  { id: 'stats-revenue', name: '매출' },
+  { id: 'stats-sunap', name: '예약·전환' },
+  { id: 'stats-calendar', name: '예약' },
+  { id: 'stats-rx', name: '처방' },
+  { id: 'stats-ops', name: '진료 운영' },
+  { id: 'stats-report', name: '보고' },
+]
 
 // 통계 탭 나눠 보기의 순수 규칙 (stats-tabs TASK-1, design.md §1): 탭 목록 · 점 · 요약에서 갈 탭 · 원장님별 탭 상태 · 상태 한 줄 글.
 // 시험의 오늘은 2026-12-02(수)이고 '오늘 진료 끝'은 꺼져 있다(마지막 끝난 날 = 12월 1일). 숫자·이름은 모두 지어낸 값이다(원장 A · 원장 B)

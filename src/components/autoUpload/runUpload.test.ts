@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
+import { boardRow, keyRows, reportRow, wideRow } from '@/components/stats/snapshot/forSave'
 import { defaultInjGroup, saveInjGroup } from '@/components/stats/report/injWeekSaved'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { compareYmd, eachDay, monthRange } from '@/lib/analytics/dates'
@@ -17,9 +18,11 @@ import type { InjGroup, InjWeekMark, InjWeekPage, InjWeekView } from '@/types/in
 import type { DayPayload, MonthPayload } from '@/types/payload'
 import type { RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
-import type { StatsLoaded, StatsSunapGroups } from '@/types/stats'
+import type { BoardTotals } from '@/lib/analytics/board'
+import type { SnapshotRow } from '@/types/snapshot'
+import type { BitSectionsView, StatsLoaded, StatsSunapGroups } from '@/types/stats'
 import { AnalyzeError } from '@/workers/runAnalysis'
-import { requestInjWeek, requestLoad } from '@/workers/statsClient'
+import { requestBoard, requestInjWeek, requestLoad, requestSections, requestSplit } from '@/workers/statsClient'
 import { pickAccess, runUpload, uploadGroupsOf, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
 
 // 저절로 올리기 — 돌리기(spec admin-view REQ-8021 AC-8021.3~8021.7·AC-8021.11, design.md '저절로 올리기 — 돌리기',
@@ -30,7 +33,12 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunDeps, type UploadAccess,
 
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
-  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn() }
+  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn(), requestSections: vi.fn(), requestSplit: vi.fn(), requestBoard: vi.fn() }
+})
+// 통째 저장 일(AC-10027.10 시험만 쓴다): 저장 줄 만들기는 가짜로 바꿔 board 줄을 저장했는지만 본다(줄 모양은 forSave 시험 몫)
+vi.mock('@/components/stats/snapshot/forSave', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/components/stats/snapshot/forSave')>()
+  return { ...real, keyRows: vi.fn(), reportRow: vi.fn(), wideRow: vi.fn(), boardRow: vi.fn() }
 })
 // AC-8021.3 둘째 줄(빈 목록인데 through_day < 어제)은 지금 셈으로는 나오지 않아(그날 처음이면 어제 매출을 늘 다시 읽음) 그 시험에서만 빈 목록을 준다
 vi.mock('@/lib/autoUpload/plan', async (importOriginal) => {
@@ -1360,5 +1368,33 @@ describe('AC-2573.2 저절로 올리기 — 신환 따라가기 한 번 채우�
     await env.run()
     expect(count(env.log, 'inj')).toBe(0)
     expect(fill.done).not.toHaveBeenCalled()
+  })
+})
+
+// ── 통째 저장 board 줄 · 예약 읽기 실패(spec stats-board AC-10027.10, design.md §12 '자동 올리기') ──
+// 예약 탭 예약을 읽지 못해도 그 일의 board를 건너뛰지 않고 예약 없이(appts: []) 세어 저장한다 — 예약 카드만 빈 값이다
+describe('AC-10027.10 통째 저장 — 예약 읽기가 실패해도 board 줄을 저장한다', () => {
+  const TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+  const fakeRow = (key: string, part: string) => ({ key, part, asOf: Y, span: { from: Y, to: Y, prevFrom: null, prevTo: null }, sig: 's0123456789abcdef', body: { v: 1 } }) as unknown as SnapshotRow
+
+  it('AC-10027.10: 예약 읽기가 던지면 board 일에 예약 없이(appts: []) 묻고 board 줄을 저장한다', async () => {
+    vi.mocked(requestSections).mockImplementation(async () => ({ kind: 'ready' }) as unknown as BitSectionsView)
+    vi.mocked(requestSplit).mockResolvedValue({ kind: 'none' })
+    vi.mocked(requestBoard).mockResolvedValue(TOTALS)
+    vi.mocked(keyRows).mockImplementation((a) => [fakeRow(a.job.key, 'bit')])
+    vi.mocked(boardRow).mockImplementation((a) => (a.totals === null ? null : fakeRow(a.job.key, 'board')))
+    vi.mocked(reportRow).mockReturnValue(null)
+    vi.mocked(wideRow).mockReturnValue(null)
+    const env = setup()
+    const saveSnapshots = vi.fn(async (rows: readonly SnapshotRow[]) => ({ saved: rows.length }))
+    const readAppts = vi.fn(async () => {
+      throw new Error('예약 읽기 실패')
+    })
+    Object.assign(env.access, { readSnapshotMarks: async () => [], readDoctorLines: async () => [], saveSnapshots, readAppts })
+    await env.run()
+    expect(readAppts).toHaveBeenCalled()
+    expect(requestBoard).toHaveBeenCalled()
+    for (const [, req] of vi.mocked(requestBoard).mock.calls) expect(req.appts).toEqual([])
+    expect(saveSnapshots.mock.calls.some(([rows]) => rows[0]?.part === 'board')).toBe(true)
   })
 })

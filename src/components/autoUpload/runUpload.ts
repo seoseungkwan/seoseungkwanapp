@@ -467,13 +467,13 @@ type SnapRun = {
 const isSnap = (task: UploadTask): task is SnapTask => task.kind === 'snap-day' || task.kind === 'snap-month'
 const listOf = (row: SnapshotRow | null): SnapshotRow[] => (row === null ? [] : [row])
 
-// 그 일의 읽은 범위 예약 → Worker 여섯 칸. 읽기·바꾸기가 실패하면 null(그 일의 board만 빠진다)
-async function apptsOf(access: UploadAccess, read: DateRange): Promise<BoardAppt[] | null> {
+// 그 일의 읽은 범위 예약 → Worker 여섯 칸. 읽기·바꾸기가 실패하면 빈 목록(board는 예약 없이 세어 저장한다 — 예약 카드만 빈 값, spec stats-board AC-10027.10)
+async function apptsOf(access: UploadAccess, read: DateRange): Promise<BoardAppt[]> {
   try {
     const rows = await (access.readAppts ? access.readAppts(read.from, read.to) : listAppts(supabaseBrowser(), read.from, read.to))
     return toBoardAppts(rows)
   } catch {
-    return null
+    return []
   }
 }
 
@@ -486,7 +486,7 @@ function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest
 
 // 통째 저장 일 하나. 통계 조각과 같은 읽기(남김) 뒤 quality는 보지 않고(checks를 bit 줄에 실음) 열쇠마다 sections·split을 물어 열쇠 하나씩 저장한다.
 // 그 뒤 열쇠마다 board 일(그 열쇠 기간 + 견줄 기간의 예약만 실음)을 물어 board 줄을 따로 저장한다(board 저장만 실패해도 열쇠 줄은 남는다).
-// board 답이 null·board 일 실패·예약 읽기 실패면 그 board만 건너뛴다(오류 번호 없음).
+// board 답이 null·board 일 실패면 그 board만 건너뛴다(오류 번호 없음). 예약 읽기 실패는 건너뛰지 않고 예약 없이(appts: []) 센다(AC-10027.10).
 // 차례: snap-day = 이번 달 m → q90d → q30d → all report → q7d, snap-month = 지난 11달 m(옛 달부터) → ytd → all wide(q12m 섹션 답) → q12m.
 // 섹션 답이 ready가 아님·줄이 검사에 걸림(빈 줄)·저장 조각 실패인 열쇠는 건너뛰고 이어 한다(표시 열쇠도 그래도 해 본다).
 // 열쇠 사이마다 끊김·5분 한도를 보고 넘었으면 남은 열쇠를 둔다. 'old-helper'면 이 일을 끝내고 남은 통째 저장 일도 건너뛰게 한다.
@@ -516,7 +516,7 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
   // 예약은 그 열쇠 기간과 견줄 기간(첫날 ~ 끝 날)의 것만 싣는다
   const boardOf = async (span: SnapshotJob['span'], previous: DateRange | null) => {
     const first = span.prevFrom ?? span.from
-    const inSpan = (appts ?? []).filter((appt) => compareYmd(appt.day, first) >= 0 && compareYmd(appt.day, span.to) <= 0)
+    const inSpan = appts.filter((appt) => compareYmd(appt.day, first) >= 0 && compareYmd(appt.day, span.to) <= 0)
     try {
       return await guard(requestBoard(worker, { from: span.from, to: span.to, previous, today, appts: inSpan }))
     } catch (error) {
@@ -538,7 +538,7 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     if (withWide) await save(listOf(wideRow({ read, sig, sections })))
     const rows = keyRows({ job, asOf: read.to, sig, sections, split, checks: view.checks, lines })
     await save(rows)
-    if (appts !== null && rows.length > 0) await save(listOf(boardRow({ job, asOf: read.to, sig, totals: await boardOf(span, previous) })))
+    if (rows.length > 0) await save(listOf(boardRow({ job, asOf: read.to, sig, totals: await boardOf(span, previous) })))
     return true
   }
   const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')
