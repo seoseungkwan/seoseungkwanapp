@@ -120,7 +120,8 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
   return (
     <div>
       <div className={STRIP}>
-        <div role="tablist" aria-label="통계 탭" className="flex min-w-0 flex-auto gap-0.5 overflow-x-auto [scrollbar-width:none]">
+        {/* 탭 줄은 제 폭(자리가 모자랄 때만 줄어 옆으로 밀림), 기간 글은 남는 자리에서 낱말 단위로 두 줄까지 — 좁은 PC(1024px)에서 보고 탭이 잘리지 않게 */}
+        <div role="tablist" aria-label="통계 탭" className="flex min-w-0 flex-[0_1_auto] gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -136,7 +137,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
             </button>
           ))}
         </div>
-        <span className="shrink-0 whitespace-nowrap text-caption text-st-muted">
+        <span className="line-clamp-2 min-w-0 flex-[1_1_0%] text-right text-caption break-keep text-st-muted">
           <b className="font-semibold text-st-ink-2">{nameOf}</b>
           {restOf}
         </span>

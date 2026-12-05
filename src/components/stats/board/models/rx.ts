@@ -11,7 +11,6 @@ import type { PlainTotals, RxSavedLine, RxSlice } from '../collect/rx'
 // 비율은 소수 첫째 자리까지 버리고, 금액은 원 단위에서 만 원 아래를 버린다. 빼기 표시는 '−'(U+2212)
 
 const MINUS = '−'
-const FOOT = '줄을 누르면 그 처방으로 봐요 · ▸ 를 누르면 코드가 펼쳐져요 · 머리 칸을 누르면 줄 세우기'
 const YOY_NOTE = '작년 같은 달과는 견줄 수 없어요'
 const TOP_FLOW = 6
 const HEAT_GROUPS = 5
@@ -42,7 +41,7 @@ function deltaText(current: number, base: number | null): string | null {
   const p = permille(current - base, base)
   if (p > 0) return `▲ +${f1(p)}%`
   if (p < 0) return `▼ ${MINUS}${f1(-p)}%`
-  return '– 0.0%'
+  return '– 0' // 버려서 0이면 화살표 · 소수 없이(AC-10004.3)
 }
 
 // 받침: 한글이면 글자로, 숫자 · %는 읽는 소리로. ㄹ 받침은 '로'를 쓰므로 따로 본다
@@ -179,7 +178,8 @@ function rxOverview(data: BoardData, ctx: BoardCtx): CardModel {
   return ok({
     phrase,
     viz: { kind: 'table', table: shown, sortable: true, expandable: true, clickRows: true },
-    compare: ctx.cmp === 'yoy' ? `${YOY_NOTE} · ${FOOT}` : FOOT,
+    // 아래 안내 글('줄을 누르면 …')은 표 그림(viz/Table, clickRows)이 그린다 — 여기 또 쓰면 두 번 보인다
+    compare: ctx.cmp === 'yoy' ? YOY_NOTE : null,
     table: shown,
   })
 }

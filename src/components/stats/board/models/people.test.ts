@@ -59,6 +59,28 @@ describe('AC-10015.1 원장님·치료사 탭 22개 모두 모델이 있다', ()
   })
 })
 
+// 표 칸 · 그림 글 · 한 줄 글에서 소수 없는 비율 글('50%')을 찾는다. 비교 한 줄(compare)은 보지 않는다
+const WHOLE_PCT = /(^|[^\d.,])[\d,]+%/
+function wholePcts(value: unknown, path = ''): string[] {
+  if (typeof value === 'string') return WHOLE_PCT.test(value) ? [`${path}=${value}`] : []
+  if (Array.isArray(value)) return value.flatMap((item, i) => wholePcts(item, `${path}[${i}]`))
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, item]) => wholePcts(item, `${path}.${key}`))
+  return []
+}
+
+describe('AC-10015.1 비율 글은 늘 소수 첫째 자리까지다', () => {
+  it('AC-10015.1: 22개 × 기간 셋에서 표 칸 · 그림 글 · 한 줄 글에 소수 없는 비율("50%")이 없다(62 다시 예약 시행자 줄도 "50.0%")', () => {
+    const found = Object.values(PEOPLE_PERIODS).flatMap((period) => {
+      const data = dataOf(peopleSources(period))
+      return ITEMS.flatMap((item) => {
+        const m = cardModel(item, data, ALL)
+        return m.kind === 'ok' ? wholePcts({ phrase: m.phrase, table: m.table, viz: m.viz, alt: m.alt }, `${item.id} ${period.key}`) : []
+      })
+    })
+    expect(found).toEqual([])
+  })
+})
+
 describe('AC-10004.7 22개 × 기간 셋 × 거르기 셋에 NaN · undefined · Infinity가 없다', () => {
   const periods = Object.entries(PEOPLE_PERIODS)
   const filters: [string, BoardCtx][] = [

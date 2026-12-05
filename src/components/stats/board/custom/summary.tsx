@@ -67,7 +67,7 @@ function Alerts({ data, onJump }: CustomProps) {
   if (!isC72(data)) return null
   if (data.rows.length === 0) return <p className="text-body text-st-ink-2">{CALM}</p>
   return (
-    <ul className="flex flex-col gap-1.5">
+    <ul className="flex list-none flex-col gap-1.5">
       {data.rows.map((row, i) =>
         onJump === undefined ? (
           <li key={i} className={ROW}>
@@ -104,7 +104,6 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 const badText = (key: GoalKey) => `0~${formatCount(INPUT_MAX[key])} 사이의 정수로 적어 주세요`
 const amountText = (key: GoalKey, n: number) => (key === 'revenue' ? formatManWon(n) : `${formatCount(n)}${COUNT_UNIT[key]}`)
 const pctOf = (value: number, goal: number) => (goal > 0 ? Math.floor((value * 100) / goal) : 100)
-const earlyNote = (month: string) => `월말 예상은 ${Number(month.slice(5, 7))}/8부터 보여 줘요 (7일이 지나야 믿을 만해요)`
 
 function isLine(value: unknown): value is GoalLine {
   if (!isRecord(value) || typeof value.key !== 'string' || !(GOAL_KEYS as readonly string[]).includes(value.key)) return false
@@ -312,7 +311,6 @@ function Goals({ data, mode, readOnly }: CustomProps) {
       {shown.map((line) => (
         <GoalRow key={line.key} line={line} elapsed={elapsed} early={data.early} />
       ))}
-      {pace && data.early && <p className="mt-2 text-small text-st-muted">{earlyNote(data.month)}</p>}
       {editor}
     </div>
   )

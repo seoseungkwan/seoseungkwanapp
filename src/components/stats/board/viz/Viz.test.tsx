@@ -251,6 +251,55 @@ describe('TASK-6 그림: 움직임 클래스 · 글자', () => {
     expect(container.textContent).toContain('10% 넘게 달라진 것만')
   })
 
+  it('AC-10004.1: 네 칸 숫자는 좁으면 한 줄에 한 칸으로 내려 숫자 · 원 · 변화가 옆 칸에 잘리지 않는다(두 칸 고정 격자 아님)', () => {
+    const { container } = render(<Viz viz={SAMPLES.stat4[0]!} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    const box = container.querySelector('.cnt')!.closest('b')!.parentElement!.parentElement!
+    const tokens = (el: Element) => el.className.split(/\s+/)
+    // 칸은 글 폭만큼(늘 수 있음) · 적어도 반 칸, 둘이 안 들어가면 줄을 바꾼다
+    expect(tokens(box)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'gap-3']))
+    expect(tokens(box)).not.toContain('grid-cols-2')
+    const cells = [...box.children]
+    expect(cells.length).toBe(2)
+    for (const cell of cells) expect(tokens(cell)).toEqual(expect.arrayContaining(['min-w-[calc(50%_-_6px)]', 'flex-[1_1_auto]']))
+    // 칸 하나보다 긴 숫자는 칸 안에서 줄을 바꾼다(밖으로 넘쳐 옆 칸 밑에 숨지 않음)
+    expect(tokens(cells[0]!.querySelector('b')!)).toContain('[overflow-wrap:anywhere]')
+  })
+
+  it('AC-10004.3: 목록에서 버려서 0인 변화는 화살표 없이 – 0이다(+0.0% ▲를 쓰지 않는다)', () => {
+    const flat: VizModel = { kind: 'list', rows: [{ dir: 'up', text: '신환 52명', pct: 0 }, { dir: 'flat', text: '주사 78건', pct: 0.04 }, { dir: 'down', text: '도수 10건', pct: -0.05 }], foot: '' }
+    const { container } = render(<Viz viz={flat} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(container.textContent).not.toMatch(/[▲▼]/)
+    expect(container.textContent).not.toContain('0.0%')
+    expect(container.textContent).not.toContain('늘어남')
+    expect(container.textContent).not.toContain('줄어듦')
+    expect([...container.querySelectorAll('em')].map((em) => em.textContent)).toEqual(['– 0', '– 0', '– 0'])
+  })
+
+  it('AC-10004.3: 목록에서 앞 값이 0이라 비율이 없으면(null) 화살표 + –다', () => {
+    const fresh: VizModel = { kind: 'list', rows: [{ dir: 'up', text: '도수치료 5건', pct: null }], foot: '' }
+    const { container } = render(<Viz viz={fresh} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(container.textContent).toContain('▲')
+    expect(container.querySelector('em')?.textContent).toBe('–')
+  })
+
+  it('AC-10004.1: 비율 칸 그림(unit %)은 칸 글이 늘 소수 첫째 자리다("29"와 "16.6"이 섞이지 않게 — 29.0 · 16.6), 건수 칸 그림은 그대로', () => {
+    const rate: VizModel = { kind: 'heat', rows: ['물리치료', '도수치료'], cols: ['주사', '초음파'], cells: [[29, 16.68], [5, null]], unit: '%' }
+    const { container } = render(<Viz viz={rate} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect([...container.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['29.0', '16.6', '5.0', '–'])
+    cleanup()
+    const count: VizModel = { kind: 'heat', rows: ['월'], cols: ['9', '10'], cells: [[2, 0]], unit: '명' }
+    const counted = render(<Viz viz={count} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect([...counted.container.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['2', '0'])
+  })
+
+  it('AC-10004.1: 가로 막대 이름은 자르지 않고(…) 낱말 단위로 줄을 바꾼다(치료 넘어감 흐름 "도수치료 → 체외충격파")', () => {
+    const long: VizModel = { kind: 'hbars', rows: [{ label: '도수치료 → 체외충격파', value: 4, text: '4명' }] }
+    const { container } = render(<Viz viz={long} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const label = [...container.querySelectorAll('span')].find((el) => el.textContent === '도수치료 → 체외충격파')!
+    expect(label.className).not.toContain('truncate')
+    expect(label.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-w-0', 'break-keep']))
+  })
+
   it('AC-10004.1: 목표 막대는 채운 값 / 목표 · 채운 몫이고 목표가 0이면 몫이 –다', () => {
     const { container } = render(<Viz viz={SAMPLES.progress[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
     expect(container.textContent).toContain('2,310건 / 2,600건')

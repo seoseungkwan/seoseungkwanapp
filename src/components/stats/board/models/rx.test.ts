@@ -72,7 +72,8 @@ describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
     expect(m.table.rowKeys).toEqual(RX_KEYS)
     expect(m.table.children?.[RX_KEYS[0]!]?.map((row) => row[0])).toEqual(['PT01 물리치료 기본', 'PT02 물리치료 심층'])
     expect(m.table.children?.[RX_KEYS[7]!]?.map((row) => row[0])).toEqual(['TR01'])
-    expect(m.compare).toBe('줄을 누르면 그 처방으로 봐요 · ▸ 를 누르면 코드가 펼쳐져요 · 머리 칸을 누르면 줄 세우기')
+    // 아래 안내 글('줄을 누르면 …')은 표 그림(viz/Table, clickRows)이 그린다 — 비교 한 줄에 또 쓰지 않는다(두 번 보임)
+    expect(m.compare).toBeNull()
     expect(m.phrase).toBe('처방 8묶음 · 코드 12개')
   })
 
@@ -127,7 +128,7 @@ describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
     const yoy = ok(model('cRX', rxData(), YOY))
     expect(yoy.table.head.at(-1)).toBe('작년 같은 때 대비')
     expect(yoy.table.rows.every((row) => row.at(-1) === null)).toBe(true)
-    expect(yoy.compare).toContain('작년 같은 달과는 견줄 수 없어요')
+    expect(yoy.compare).toBe('작년 같은 달과는 견줄 수 없어요')
   })
 })
 
@@ -143,6 +144,13 @@ describe('AC-10014.1 이미 있는 카드(42 · 45 · 43 · 44)는 지금 셈과
     const share = Math.trunc((g.count * 1000) / saved.visits)
     expect(m.table.rows[0]?.[3]).toBe(`${Math.trunc(share / 10)}.${share % 10}%`)
     expect(vizOf(m, 'table').clickRows).toBe(false)
+  })
+
+  it('AC-10014.1: 비교 칸이 같으면(버려서 0) 화살표 없이 – 0이다(– 0.0% · −0.0%를 쓰지 않는다)', () => {
+    const changes = ok(model('c42')).table.rows.map((row) => row.at(-1))
+    expect(changes).toContain('– 0')
+    expect(changes.filter((cell) => typeof cell === 'string' && /0\.0%/.test(cell))).toEqual([])
+    for (const cell of changes) if (typeof cell === 'string' && cell.startsWith('–')) expect(cell).toBe('– 0')
   })
 
   it('AC-10014.1: 45 치료 건수 = 저장된 날 묶음 건수 합(묶음 차례), 가장 많은 묶음 한 줄 글', () => {

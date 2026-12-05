@@ -261,9 +261,9 @@ export const SUMMARY_CELLS: Readonly<Record<BoardTabId, readonly SummaryCell[]>>
     { name: '90일초진', item: 'c20', pick: 'num' },
   ],
   retention: [
-    { name: '30일 재방문율', item: 'c28', pick: '30일' },
+    { name: '30일 재방문율', item: 'c28', pick: 'num' },
     { name: '다니는 환자', item: 'c35', pick: 'num' },
-    { name: '끊긴 환자 ({month})', item: 'c36', pick: '끊긴' },
+    { name: '끊긴 환자 ({month})', item: 'c36', pick: 'num' },
     { name: '1회 신환', item: 'c32', pick: 'num' },
   ],
   rx: [

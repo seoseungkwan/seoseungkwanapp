@@ -90,6 +90,16 @@ describe('AC-10010.1 72 평소와 다른 것', () => {
     expect(screen.getByRole('button', { name: /신환 30명 · 평소보다 30% 많아요/ })).toBeTruthy()
   })
 
+  it('AC-10010.1: 알림 줄 목록은 글머리 점이 없다(list-none — 단추 줄 · 그냥 줄 모두)', () => {
+    const rows = [{ kind: 'down', name: '내원', text: '내원 120건 · 평소보다 25% 적어요', range: '11/30~12/4' }]
+    const Part = CUSTOM.c72!
+    const jump = render(<Part data={{ rows }} fallback={FALLBACK} ctx={CTX} mode="stats" readOnly={false} onJump={() => {}} />)
+    expect(jump.container.querySelector('ul')!.className.split(/\s+/)).toContain('list-none')
+    cleanup()
+    draw('c72', { rows })
+    expect(document.querySelector('ul')!.className.split(/\s+/)).toContain('list-none')
+  })
+
   it('AC-10027.5: onJump가 없으면 줄은 단추가 아니다(지금 그대로)', () => {
     draw('c72', { rows: [{ kind: 'down', name: '내원', text: '내원 120건 · 평소보다 25% 적어요', range: '11/30~12/4' }] })
     expect(screen.queryByRole('button')).toBeNull()
@@ -128,9 +138,10 @@ describe('AC-10009.4 85 목표·월말 예상', () => {
     expect(revenue.querySelector('.text-negative')).toBeNull()
   })
 
-  it('AC-10009.4: 7일까지는 월말 예상 대신 "월말 예상은 {M}/8부터 보여 줘요"', () => {
+  it('AC-10009.4: 7일까지는 월말 예상 줄이 없고, "월말 예상은 {M}/8부터"는 카드 비교 한 줄(모델 compare) 하나뿐이라 부품 본문에 다시 쓰지 않는다', () => {
     draw('c85', { ...PACE, month: '2026-12', early: true, lines: PACE.lines.map((line) => ({ ...line, forecast: null, forecastPct: null })) })
-    expect(screen.getByText('월말 예상은 12/8부터 보여 줘요 (7일이 지나야 믿을 만해요)')).toBeTruthy()
+    expect(screen.queryByText(/월말 예상은/)).toBeNull()
+    expect(screen.getByRole('group', { name: '내원' })).toBeTruthy()
     expect(screen.queryByText(/이 속도면/)).toBeNull()
     expect(screen.queryByText(/모자라요/)).toBeNull()
   })

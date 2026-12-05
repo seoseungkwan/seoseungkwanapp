@@ -116,9 +116,47 @@ describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그�
     expect(Number(mid.container.querySelector('[data-part="viz"] svg')!.getAttribute('height'))).toBeLessThanOrEqual(220)
   })
 
-  it('AC-10004.1: 제목 줄 오른쪽 여백은 단추 수 × 28px다(단추는 제목 줄 위에 떠 있다)', () => {
+  it('AC-10004.1: 단추는 제목 줄 오른쪽 위 한 덩이(.acts)이고, 자리가 모자라면 단추 줄이 위 · 제목 줄이 아래로 내려간다(제목을 덮거나 한 낱말씩 쪼개지 않음)', () => {
     const { container } = card()
-    expect((part(container, 'head') as HTMLElement).style.paddingRight).toBe('56px')
+    const head = part(container, 'head') as HTMLElement
+    expect(head.style.paddingRight).toBe('')
+    const acts = head.querySelector('.acts')!
+    const top = acts.parentElement!
+    const tokens = (el: Element) => el.className.split(/\s+/)
+    expect(tokens(top)).toEqual(expect.arrayContaining(['flex', 'flex-wrap-reverse']))
+    expect(tokens(acts)).toEqual(expect.arrayContaining(['relative', 'flex-none', '-mr-2']))
+    expect(tokens(acts)).not.toContain('absolute')
+    // 제목 칸: 적어도 6rem은 두고(그보다 좁으면 단추 아래 줄로), 남는 자리를 채운다
+    const titleBox = container.querySelector('h3')!.parentElement!
+    expect(titleBox.parentElement).toBe(top)
+    expect(tokens(titleBox)).toEqual(expect.arrayContaining(['flex-[1_1_6rem]', 'min-w-0']))
+    expect(titleBox.compareDocumentPosition(acts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-10004.1: 제목은 낱말 단위로만 줄을 바꾼다(break-keep — "신환 1명당 매출"이 "신환 / 1명당 / 매출"로 쪼개지지 않게 제목 칸 최소 폭과 함께)', () => {
+    card({ id: 'c23' })
+    expect(screen.getByRole('heading', { name: '신환 예약률' }).className.split(/\s+/)).toContain('break-keep')
+  })
+
+  it('AC-10004.2: 작은 카드는 꼬리표가 늘 제목 아래 한 줄이고 단추 자리를 단추 수와 상관없이 90px로 같게 둔다(옆 카드와 제목 줄 모양이 같다)', () => {
+    const three = card({ id: 'c1' })
+    const row3 = three.container.querySelector('[data-row="tags"]')!
+    expect(row3).not.toBeNull()
+    expect(row3.textContent).toBe('최근 30일')
+    expect(three.container.querySelector('h3')!.parentElement!.querySelector('[data-tag]')).toBeNull()
+    expect(three.container.querySelector('.acts')!.className).toContain('min-w-[90px]')
+    cleanup()
+    const two = card({ id: 'c23' })
+    expect(two.container.querySelectorAll('.acts button').length).toBe(2)
+    expect(two.container.querySelector('.acts')!.className).toContain('min-w-[90px]')
+    expect(two.container.querySelector('[data-row="tags"]')!.textContent).toBe('최근 30일')
+  })
+
+  it('AC-10004.2: 중간 · 큰 카드는 꼬리표가 제목 바로 옆(같은 칸)이다', () => {
+    const { container } = card({ model: ok({ viz: BARS }) })
+    const titleBox = container.querySelector('h3')!.parentElement!
+    expect([...titleBox.querySelectorAll('[data-tag]')].map((el) => el.textContent)).toEqual(['최근 30일', '집계 중'])
+    expect(container.querySelector('[data-row="tags"]')).toBeNull()
   })
 })
 
@@ -381,7 +419,7 @@ describe('AC-10005.1: 처방 고르기(통계 탭)', () => {
     const funnel = screen.getByRole('combobox', { name: '처방으로 나눠 보기' })
     expect(funnel.closest('.acts')).not.toBeNull()
     expect(plain.container.querySelector('[data-tag="rx"]')).toBeNull()
-    expect((part(plain.container, 'head') as HTMLElement).style.paddingRight).toBe('90px')
+    expect(funnel.closest('.acts')!.className).toContain('min-w-[90px]')
     cleanup()
     const picked = card({ id: 'c1', ctx: { ...ALL, rx: { kind: 'code', code: 'DS060' } } })
     const tag = picked.container.querySelector('[data-tag="rx"]')!
@@ -480,10 +518,12 @@ describe('AC-10021.3 · AC-10022.5 바탕: 보고 미리 보기 · 받는 HTML �
 
   it('보고 미리 보기 카드는 제목 줄 오른쪽 28px를 늘 비우고, onRemove가 없으면 [×]를 그리지 않는다(보고 탭이 틀 밖에 그린다)', () => {
     const own = card({ mode: 'preview', onRemove: () => {} })
-    expect((part(own.container, 'head') as HTMLElement).style.paddingRight).toBe('28px')
+    expect(part(own.container, 'head')!.querySelector('.acts')!.className).toContain('min-w-7')
     cleanup()
     const outside = card({ mode: 'preview' })
-    expect((part(outside.container, 'head') as HTMLElement).style.paddingRight).toBe('28px')
+    const acts = part(outside.container, 'head')!.querySelector('.acts')!
+    expect(acts.className).toContain('min-w-7')
+    expect(acts.querySelector('button')).toBeNull()
     expect(screen.queryByRole('button', { name: '보고에서 빼기' })).toBeNull()
   })
 

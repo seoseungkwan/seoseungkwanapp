@@ -53,9 +53,11 @@ const ok = (parts: Partial<Omit<Ok, 'kind' | 'table'>> & { table: TableModel }):
 
 const rate = (part: number, whole: number): number | null => (whole > 0 ? Math.floor((part * 1000) / whole) / 10 : null)
 const tenth = (value: number) => Math.floor(value * 10) / 10
+/** 비율 글: 버린 값(소수 첫째)을 늘 한 자리로 — '50.0%' · '19.4%'(한 표에 '50%'와 '19.4%'가 섞이지 않게) */
+const pctText = (value: number) => `${value.toFixed(1)}%`
 const pct = (part: number, whole: number) => {
   const value = rate(part, whole)
-  return value === null ? null : `${value}%`
+  return value === null ? null : pctText(value)
 }
 const people = (n: number) => `${n}명`
 const fmt = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
@@ -169,9 +171,9 @@ const c28: ModelFn = card((data, ctx, slice) => {
     table: {
       head: ['기간', '다시 온 신환', '몫'],
       rows: [
-        ['7일', people(cur.d7), `${values[0]}%`],
-        ['14일', people(cur.d14), `${values[1]}%`],
-        ['30일', people(cur.d30), `${d30}%`],
+        ['7일', people(cur.d7), pctText(values[0]!)],
+        ['14일', people(cur.d14), pctText(values[1]!)],
+        ['30일', people(cur.d30), pctText(d30)],
       ],
       lefts: [0],
     },
@@ -195,7 +197,7 @@ const c29: ModelFn = card((data, ctx, slice) => {
   const back = c.d30 + (c.later ?? 0)
   const early = rate(c.d7, back)
   return ok({
-    phrase: early === null ? '30일이 지난 신환이 아직 다시 오지 않았어요' : `다시 온 신환의 ${early}%가 7일 안에 왔어요`,
+    phrase: early === null ? '30일이 지난 신환이 아직 다시 오지 않았어요' : `다시 온 신환의 ${pctText(early)}가 7일 안에 왔어요`,
     viz: { kind: 'bars', labels: items.map(([label]) => label), values: items.map(([, n]) => n), unit: '명', partialLast: false },
     compare: src.noYoy ? NO_YOY : `30일이 지난 신환 ${c.n}명`,
     table: { head: ['첫 재방문까지', '신환'], rows: items.map(([label, n]) => [label, people(n)]), lefts: [0] },
@@ -254,7 +256,7 @@ function dropBars(line: DropoffLine): Viz {
   return { kind: 'hbars', rows: counts.map((n, i) => ({ label: STEP_LABELS[i]!, value: rate(n, line.n) ?? 0, text: people(n), max: 100 })) }
 }
 const dropPhrase = (line: DropoffLine) =>
-  `${line.drop + 1}회째에 가장 많이 빠져요 (${rate(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n) ?? 0}%)`
+  `${line.drop + 1}회째에 가장 많이 빠져요 (${pctText(rate(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n) ?? 0)})`
 const dropRow = (name: string, line: DropoffLine): Cell[] => [name, people(line.n), ...[...line.atLeast, line.ten].map((n) => pct(n, line.n)), `${line.average}회`]
 const DROP_HEAD = ['묶음', '신환', ...STEP_LABELS, '평균']
 
@@ -345,9 +347,9 @@ const c33: ModelFn = card((data, ctx, slice) => {
     table: {
       head: ['칸', '값'],
       rows: [
-        ['다음 달 말까지 다시 온 율', `${backRate}%`],
+        ['다음 달 말까지 다시 온 율', pctText(backRate)],
         ['평균 내원', `${visits}회`],
-        ['묶음 바꾼 율', `${switched}%`],
+        ['묶음 바꾼 율', pctText(switched)],
         ['평균 재방문 간격', `${gap}일`],
       ],
       lefts: [0],
@@ -383,7 +385,7 @@ const c34: ModelFn = card((data, ctx, slice) => {
   const ordered = rows.filter((row) => row.cohort > 0).sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const lines: [string, typeof total][] = [['전체', total], ...ordered.map((row): [string, typeof total] => [`${row.name} 신환`, row])]
   return ok({
-    phrase: `같은 원장님께 다시 온 신환 ${rate(total.same, total.cohort) ?? 0}%`,
+    phrase: `같은 원장님께 다시 온 신환 ${pctText(rate(total.same, total.cohort) ?? 0)}`,
     compare: total.waiting > 0 ? `아직 30일이 안 된 신환 ${total.waiting}명은 빼고 셌어요` : `30일이 지난 신환 ${total.cohort}명`,
     viz: { kind: 'stack', labels: lines.map(([label]) => label), series: FATES.map(([name, key]) => ({ name, values: lines.map(([, x]) => rate(x[key], x.cohort) ?? 0) })) },
     table: {
@@ -471,11 +473,11 @@ const c37: ModelFn = card((data, _ctx, slice) => {
   const cells = rows.map(({ cohort }) => cohort.after.map((n) => (n === null ? null : (rate(n, cohort.n) ?? 0))))
   const lastAt = cells.findLastIndex((row) => row[0] !== null)
   return ok({
-    phrase: lastAt < 0 ? null : `${rows[lastAt]!.label} 신환의 ${cells[lastAt]![0]}%가 다음 달에도 왔어요`,
+    phrase: lastAt < 0 ? null : `${rows[lastAt]!.label} 신환의 ${pctText(cells[lastAt]![0] ?? 0)}가 다음 달에도 왔어요`,
     viz: { kind: 'heat', rows: rows.map((r) => r.label), cols: AFTER_COLS, cells, unit: '%' },
     table: {
       head: ['첫 내원 달', '신환', ...AFTER_COLS],
-      rows: rows.map(({ label }, i) => [label, people(rows[i]!.cohort.n), ...cells[i]!.map((value) => (value === null ? '·' : `${value}%`))]),
+      rows: rows.map(({ label }, i) => [label, people(rows[i]!.cohort.n), ...cells[i]!.map((value) => (value === null ? '·' : pctText(value)))]),
       lefts: [0],
     },
   })
@@ -500,7 +502,7 @@ const c38: ModelFn = card((data, ctx, slice) => {
   const label = (key: string) => (key === NO_GROUP ? '진찰·약만' : rxName(data, key))
   const [topKey, topN] = entries[0]!
   return ok({
-    phrase: `마지막 치료 1위: ${label(topKey)} (${rate(topN, total) ?? 0}%)`,
+    phrase: `마지막 치료 1위: ${label(topKey)} (${pctText(rate(topN, total) ?? 0)})`,
     compare: `끊긴 환자 ${total}명`,
     viz: { kind: 'hbars', rows: entries.map(([key, n]) => ({ label: label(key), value: rate(n, total) ?? 0, text: people(n) })) },
     table: { head: ['마지막 치료', '환자', '몫'], rows: entries.map(([key, n]) => [label(key), people(n), pct(n, total)]), lefts: [0] },

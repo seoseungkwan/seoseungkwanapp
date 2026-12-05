@@ -43,6 +43,15 @@ describe('AC-10011.6 16 치료별 재료 원가율 부품', () => {
     expect([...bars].map((bar) => bar.style.width)).toEqual(['100%', '25%'])
   })
 
+  it('AC-10004.5: 숫자 칸(매출 · 재료 원가 · 원가율)은 머리 칸도 오른쪽 맞춤이라 숫자 칸 위에 머리가 선다(첫 칸만 왼쪽)', () => {
+    render(<Cost data={DATA} fallback={FALLBACK} ctx={ALL} mode="stats" readOnly={false} />)
+    const heads = within(screen.getByRole('table')).getAllByRole('columnheader')
+    const align = (el: HTMLElement) => el.className.split(/\s+/).filter((one) => one === 'text-left' || one === 'text-right')
+    expect(heads.map(align)).toEqual([['text-left'], ['text-right'], ['text-right'], ['text-right']])
+    const first = within(screen.getByRole('table')).getAllByRole('row')[1]!
+    expect(within(first).getAllByRole('cell').map(align)).toEqual([[], ['text-right'], ['text-right'], ['text-right']])
+  })
+
   it('AC-10005.4: 처방 묶음을 고르면 그 줄은 파랗게(data-picked), 나머지 줄은 흐리게(data-dim)', () => {
     render(<Cost data={DATA} fallback={FALLBACK} ctx={{ ...ALL, rx: { kind: 'group', key: 'tB' } }} mode="stats" readOnly={false} />)
     const rows = screen.getAllByRole('row').slice(1)

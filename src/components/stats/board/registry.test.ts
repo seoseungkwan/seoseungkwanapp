@@ -270,6 +270,11 @@ describe('AC-10001.7 탭마다 위 4칸', () => {
     expect(cellName(SUMMARY_CELLS.rx[3], { doctors: [], groups: ['물리치료'], month: '11월' })).toBe('묶음 3')
   })
 
+  it('AC-10002.7: 재방문·이탈 30일 재방문율 · 끊긴 환자 칸은 그 카드 큰 숫자(num = 28 30일 몫 · 36 마지막 다 찬 달 끊긴 수)를 읽는다', () => {
+    expect(SUMMARY_CELLS.retention[0]).toEqual({ name: '30일 재방문율', item: 'c28', pick: 'num' })
+    expect(SUMMARY_CELLS.retention[2]).toEqual({ name: '끊긴 환자 ({month})', item: 'c36', pick: 'num' })
+  })
+
   it('AC-10001.7: 운영·예약 넷째 칸은 대기 시간 대신 예약하고 온 몫(97)이다', () => {
     expect(SUMMARY_CELLS.ops[3]).toEqual({ name: '예약하고 온 몫', item: 'c97', pick: 'num' })
   })

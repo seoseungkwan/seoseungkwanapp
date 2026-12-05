@@ -103,6 +103,24 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     expect(card.table.rows.length).toBeLessThanOrEqual(5)
   })
 
+  it('AC-10010.1: 87 같은 항목은 화살표 없이 – 0(+0.0% ▲를 쓰지 않음), 앞 값이 0이면 비율 없이 늘어남', () => {
+    const base = collectAll(sources())
+    const rows = [
+      { name: '내원', unit: '건' as const, now: 830, before: 597 },
+      { name: '신환', unit: '명' as const, now: 52, before: 52 },
+      { name: '주사', unit: '건' as const, now: 5, before: 0 },
+    ]
+    const data: BoardData = { ...base, slices: { ...base.slices, summary: { ...base.slices.summary, changes: { kind: 'ok', rows } } } }
+    const card = ok(model('c87', data))
+    const list = vizOf(card, 'list')
+    const byText = Object.fromEntries(list.rows.map((row) => [row.text, row]))
+    expect(byText['내원 830건']).toMatchObject({ dir: 'up', pct: 39 })
+    expect(byText['신환 52명']).toMatchObject({ dir: 'flat', pct: 0 })
+    expect(byText['주사 5건']).toMatchObject({ dir: 'up', pct: null })
+    const change = Object.fromEntries(card.table.rows.map((row) => [row[0], row[3]]))
+    expect(change).toEqual({ 내원: '+39.0%', 신환: '– 0', 주사: '+5건' })
+  })
+
   it('AC-10010.1: 88 내원 흐름 12달 — 달 막대는 reportData 내원 흐름과 같고 이번 달은 집계 중이다', () => {
     const data = collectAll(sources(Q30))
     const report = monthlyReport({ month: '2026-11', today: TODAY, hospitalName: 'x', days: DAYS, daysFrom: '2023-01-01', groups: GROUPS, sales: null, goal: null, calendar: null, bit: null })

@@ -13,7 +13,8 @@ type TierRow = { label: string; people: number; peopleShare: number; amountShare
 
 const comma = (n: number) => n.toLocaleString('en-US')
 const rate = (part: number, whole: number): number | null => (whole === 0 ? null : Math.floor((part * 1000) / whole) / 10)
-const pct = (value: number | null) => (value === null ? '–' : `${comma(value)}%`)
+// 몫 글: 버린 값(소수 첫째)을 늘 한 자리로 — '50.0%' · '14.5%'(한 목록에 '50%'와 '14.5%'가 섞이지 않게)
+const pct = (value: number | null) => (value === null ? '–' : `${value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`)
 const width = (value: number | null) => ({ width: `${Math.min(Math.max(value ?? 0, 0), 100)}%` })
 
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)

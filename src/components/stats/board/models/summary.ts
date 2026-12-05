@@ -218,6 +218,14 @@ function c101(data: BoardData): CardModel {
 // ── 87 달라진 것 ──────────────────────────────────────────
 
 const changeText = (row: ChangeRow, n: number) => (row.unit === '원' ? formatWon(n) : count(n, row.unit))
+const FLAT = '– 0'
+const isFlat = (row: ChangeRow, pct: number | null) => row.now === row.before || (pct !== null && Math.trunc(Math.abs(pct) * 10 + 1e-9) === 0)
+const listDir = (row: ChangeRow, pct: number | null): 'up' | 'down' | 'flat' => (isFlat(row, pct) ? 'flat' : row.now > row.before ? 'up' : 'down')
+/** 표 변화 칸: '+39.0%' · '−9.0%', 같으면 '– 0', 앞 값이 0이면 차이 그대로('+5건') */
+function changeCell(row: ChangeRow, pct: number | null): string {
+  if (isFlat(row, pct)) return FLAT
+  return pct === null ? `${signOf(row.now - row.before)}${changeText(row, Math.abs(row.now - row.before))}` : `${signOf(pct)}${truncatedOne(pct)}%`
+}
 
 function docChanges(slice: SummarySlice, doc: string): ChangeRow[] | BoardNote {
   if (slice.docs === null) return NOT_LOADED
@@ -255,12 +263,13 @@ function c87(data: BoardData, ctx: BoardCtx): CardModel {
       row.name,
       changeText(row, row.now),
       changeText(row, row.before),
-      pct === null ? `${signOf(row.now - row.before)}${changeText(row, Math.abs(row.now - row.before))}` : `${signOf(pct)}${truncatedOne(pct)}%`,
+      changeCell(row, pct),
     ]),
   )
+  // 같으면(버려서 0.0) 화살표 없이 '– 0', 앞 값이 0이면 비율 없이(pct null) 늘어남
   const list: Viz = {
     kind: 'list',
-    rows: ranked.map(({ row, pct }) => ({ dir: row.now >= row.before ? 'up' : 'down', text: `${row.name} ${changeText(row, row.now)}`, pct: pct ?? 0 })),
+    rows: ranked.map(({ row, pct }) => ({ dir: listDir(row, pct), text: `${row.name} ${changeText(row, row.now)}`, pct })),
     foot: '',
   }
   return ok({

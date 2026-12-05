@@ -10,6 +10,7 @@ import {
   fmtValue,
   isZeroRow,
   numParts,
+  pctChange,
   periodTag,
   rxKey,
   rxName,
@@ -90,11 +91,17 @@ describe('AC-10004.3: 변화 한 모양 — ▲ 절대값 +비율% · %p · 줄�
     expect(deltaText(delta(1234.9, 3.1, '건'))).toBe('▲ 1,234건 +3.1%')
   })
 
-  it('AC-10004.3: 같으면 – 0(비율 · 단위 없이)', () => {
+  it('AC-10004.3: 같으면 – 0(비율 · 단위 없이), 화살표 없음', () => {
     expect(deltaText(delta(0, 0, '명'))).toBe('– 0')
     expect(deltaText(delta(0.4, 0.1, '건'))).toBe('– 0')
-    expect(deltaText(delta(0.04, null, '%', true))).toBe('– 0')
     expect(deltaView(delta(0, 0, '명'))?.tone).toBe('flat')
+    expect(deltaView(delta(0, 0, '명'))?.text).not.toMatch(/[▲▼]/)
+  })
+
+  it('AC-10004.3: 비율 카드가 같으면 – 0%p(앞 큰 숫자 69.9%와 붙어 "69.9% – 0"으로 읽히지 않게)', () => {
+    expect(deltaText(delta(0.04, null, '%', true))).toBe('– 0%p')
+    expect(deltaText(delta(0, 0, '%', true, 'down'))).toBe('– 0%p')
+    expect(deltaView(delta(-0.09, null, '%', true))).toMatchObject({ dir: 'flat', tone: 'flat', text: '– 0%p' })
   })
 
   it('AC-10004.3: 비율 카드의 변화는 %p이고 비율 %를 붙이지 않는다', () => {
@@ -177,6 +184,27 @@ describe('AC-10005.1·AC-10005.4: 처방 이름 · 표 줄 열쇠', () => {
     expect(rxKey({ kind: 'all' })).toBeNull()
     expect(rxKey({ kind: 'group', key: 'tA' })).toBe('tA')
     expect(rxKey({ kind: 'code', code: 'DS060' })).toBe('code:DS060')
+  })
+})
+
+describe('AC-10004.3: 비율 변화 한 칸(목록 · 표) — pctChange', () => {
+  it('AC-10004.3: 늘면 +, 줄면 −(U+2212), 소수 첫째 자리 버림', () => {
+    expect(pctChange(11.19)).toEqual({ dir: 'up', arrow: '▲', text: '+11.1%' })
+    expect(pctChange(-9.07)).toEqual({ dir: 'down', arrow: '▼', text: '−9.0%' })
+    expect(pctChange(0.1)).toEqual({ dir: 'up', arrow: '▲', text: '+0.1%' })
+  })
+
+  it('AC-10004.3: 버려서 0이면 – 0이고 화살표가 없다(+0.0% · −0.0% · – 0.0%를 쓰지 않는다)', () => {
+    expect(pctChange(0)).toEqual({ dir: 'flat', arrow: '', text: '– 0' })
+    expect(pctChange(0.04)).toEqual({ dir: 'flat', arrow: '', text: '– 0' })
+    expect(pctChange(-0.09)).toEqual({ dir: 'flat', arrow: '', text: '– 0' })
+  })
+
+  it('AC-10004.7: 못 세는 변화(null · NaN · Infinity)는 null이다', () => {
+    expect(pctChange(null)).toBeNull()
+    expect(pctChange(undefined)).toBeNull()
+    expect(pctChange(Number.NaN)).toBeNull()
+    expect(pctChange(Number.POSITIVE_INFINITY)).toBeNull()
   })
 })
 

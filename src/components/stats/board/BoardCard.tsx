@@ -257,7 +257,7 @@ export function BoardCard(props: BoardCardProps) {
     next?.focus()
   }
 
-  // 단추(제목 줄 위에 떠 있다): 단추 수 × 28px만큼 제목 줄 오른쪽을 비운다(작은 카드 깔때기는 +6px)
+  // 단추: 제목 줄 오른쪽 위 한 덩이(.acts). 제목 칸(적어도 6rem)과 한 줄에 안 들어가면 단추 줄이 위 · 제목 줄이 아래로 내려간다(flex-wrap-reverse)
   const howButton =
     howText !== '' ? (
       <button key="how" type="button" aria-label="어떻게 세나요?" title="어떻게 세나요?" aria-expanded={howOpen} aria-controls={howId} onClick={() => setHowOpen((now) => !now)} className={ICON_BUTTON}>
@@ -335,7 +335,16 @@ export function BoardCard(props: BoardCardProps) {
     }
     if (howButton !== null) buttons.push(howButton)
   }
-  const padRight = (mode === 'preview' ? Math.max(1, buttons.length) : buttons.length) * 28 + (pickSmall ? 6 : 0)
+  // 단추 자리: 통계 탭 작은 카드는 단추 수와 상관없이 90px(옆 카드와 제목 줄 모양이 같게), 보고 미리 보기는 [×] 28px를 늘 비운다
+  const small = item.size === 'S'
+  const actsMin = mode === 'stats' && small ? 'min-w-[90px]' : mode === 'preview' ? 'min-w-7' : ''
+  const showActs = buttons.length > 0 || mode === 'preview'
+  // 작은 카드는 꼬리표가 늘 제목 아래 한 줄, 중간 · 큰 카드는 제목 바로 옆
+  const tagEls = tags.map((tag) => (
+    <span key={`${tag.kind}:${tag.text}`} data-tag={tag.kind} className={`${TAG_BASE} ${TAG_TONE[tag.kind]}`}>
+      {tag.text}
+    </span>
+  ))
 
   const faded = dim !== null ? 'opacity-40' : ''
   const vizBox = (viz: VizModel) => (item.size === 'S' && (viz.kind === 'spark' || viz.kind === 'bars') ? 'flex h-12 flex-col justify-end' : '')
@@ -351,53 +360,58 @@ export function BoardCard(props: BoardCardProps) {
         dim !== null ? 'border-dashed border-st-line-2 bg-st-canvas' : 'border-transparent bg-surface shadow-st-card',
       )}
     >
-      <div data-part="head" className="relative flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-1" style={{ paddingRight: `${padRight}px` }}>
-        <h3 id={titleId} className="mr-0.5 text-st-15 leading-5.5 font-semibold text-st-ink">
-          {item.title}
-        </h3>
-        {tags.map((tag) => (
-          <span key={`${tag.kind}:${tag.text}`} data-tag={tag.kind} className={`${TAG_BASE} ${TAG_TONE[tag.kind]}`}>
-            {tag.text}
-          </span>
-        ))}
-        {pickWide ? (
-          <>
-            <span className="min-w-0 flex-1" />
-            <select
-              aria-label="처방"
-              value={rxValue(ctx.rx)}
-              onChange={(event) => onCtx?.({ ...ctx, rx: rxFrom(event.target.value) })}
-              className={cx(
-                'h-6.5 max-w-37.5 cursor-pointer rounded-control border px-1 text-caption',
-                ctx.rx.kind === 'all' ? 'border-line-strong bg-surface text-st-ink-2' : 'border-accent bg-accent-soft font-semibold text-accent-strong',
-                ds.focusRing,
-              )}
-            >
-              <RxOptions groups={groups} codeNames={codeNames} />
-            </select>
-          </>
-        ) : null}
-        {buttons.length > 0 ? (
-          <div ref={actsRef} className="acts absolute top-0 -right-2 inline-flex items-center">
-            {buttons}
-            {menu && mode === 'stats' ? (
-              <div ref={menuRef} id={menuId} role="menu" aria-label={`${item.title} 메뉴`} onKeyDown={menuKey} className={`${ds.layer} absolute top-full right-0 z-40 mt-1 w-50 p-1.5`}>
-                {menuItems.map((one) => (
-                  <button
-                    key={one.label}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenu(false)
-                      one.run()
-                    }}
-                    className={MENU_ITEM}
-                  >
-                    {one.label}
-                  </button>
-                ))}
-              </div>
+      <div data-part="head">
+        <div className="flex flex-wrap-reverse items-start gap-x-1.5 gap-y-1">
+          <div className="flex min-h-7 min-w-0 flex-[1_1_6rem] flex-wrap items-center gap-x-1.5 gap-y-1">
+            <h3 id={titleId} className="mr-0.5 text-st-15 leading-5.5 font-semibold break-keep text-st-ink">
+              {item.title}
+            </h3>
+            {small ? null : tagEls}
+            {pickWide ? (
+              <>
+                <span className="min-w-0 flex-1" />
+                <select
+                  aria-label="처방"
+                  value={rxValue(ctx.rx)}
+                  onChange={(event) => onCtx?.({ ...ctx, rx: rxFrom(event.target.value) })}
+                  className={cx(
+                    'h-6.5 max-w-37.5 cursor-pointer rounded-control border px-1 text-caption',
+                    ctx.rx.kind === 'all' ? 'border-line-strong bg-surface text-st-ink-2' : 'border-accent bg-accent-soft font-semibold text-accent-strong',
+                    ds.focusRing,
+                  )}
+                >
+                  <RxOptions groups={groups} codeNames={codeNames} />
+                </select>
+              </>
             ) : null}
+          </div>
+          {showActs ? (
+            <div ref={actsRef} className={cx('acts relative -mr-2 ml-auto flex flex-none items-center justify-end', actsMin)}>
+              {buttons}
+              {menu && mode === 'stats' ? (
+                <div ref={menuRef} id={menuId} role="menu" aria-label={`${item.title} 메뉴`} onKeyDown={menuKey} className={`${ds.layer} absolute top-full right-0 z-40 mt-1 w-50 p-1.5`}>
+                  {menuItems.map((one) => (
+                    <button
+                      key={one.label}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu(false)
+                        one.run()
+                      }}
+                      className={MENU_ITEM}
+                    >
+                      {one.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {small && tagEls.length > 0 ? (
+          <div data-row="tags" className="mt-1 flex flex-wrap items-center gap-1.5">
+            {tagEls}
           </div>
         ) : null}
       </div>

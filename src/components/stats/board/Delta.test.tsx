@@ -53,6 +53,15 @@ describe('AC-10004.3: Delta — 변화 한 모양', () => {
     expect(el.querySelector('.sr-only')).toBeNull()
   })
 
+  it('AC-10004.3: 비율 카드가 같으면 – 0%p이고 화살표 · 화면 읽기 글이 없다', () => {
+    const { container } = render(<Delta delta={d(0.03, null, true)} />)
+    const el = container.firstElementChild!
+    expect(visible(el)).toBe('– 0%p')
+    expect(el.textContent).not.toMatch(/[▲▼]/)
+    expect(el.className).toContain('text-st-ink-2')
+    expect(el.querySelector('.sr-only')).toBeNull()
+  })
+
   it('AC-10004.3: 앞 값이 0이면 비율 없이 절대값만', () => {
     const { container } = render(<Delta delta={d(12, null)} />)
     expect(visible(container.firstElementChild!)).toBe('▲ 12명')

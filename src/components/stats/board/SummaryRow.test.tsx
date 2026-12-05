@@ -2,10 +2,18 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardTabId, CardModel, Delta, ItemId } from '@/types/statsBoard'
-import type { BoardData } from './collect'
+import { collectAll, type BoardData } from './collect'
+import { opsData } from './fixtures/ops'
+import { ptPeriod, ptSources } from './fixtures/patients'
+import { PEOPLE_PERIODS, peopleSources } from './fixtures/people'
+import { Q30 as RETENTION_Q30, retentionSources } from './fixtures/retention'
+import { revenueSources } from './fixtures/revenue'
+import { rxSources } from './fixtures/rx'
+import { Q30, summarySources } from './fixtures/summary'
 import { cardModel } from './models'
+import { rxSummaryCell } from './models/rx'
 import { boardPeriod } from './periods'
-import { itemById } from './registry'
+import { BOARD_TABS, itemById } from './registry'
 import type { RenderValue } from './StatsBoard'
 import { SummaryRow, pickValue } from './SummaryRow'
 
@@ -49,6 +57,24 @@ const DATA: BoardData = {
   },
   slices: {} as BoardData['slices'],
   notes: { helperOld: false, uisarang: false },
+}
+
+// 탭마다 그 탭 시험 자료(fixtures, 지어낸 숫자)를 collectAll로 모아 일곱 탭 slice를 한 판에 합친다(통계 판 확인 하네스와 같은 길).
+// 처방 묶음 · 원장님은 보는 탭 시험 자료 것(처방별 줄 열쇠가 그 자료 묶음 열쇠라서), 기간은 최근 30일(11/5–12/4)
+let fixtureCache: Record<BoardTabId, BoardData> | null = null
+function fixtureData(tab: BoardTabId): BoardData {
+  fixtureCache ??= {
+    summary: collectAll(summarySources(Q30)),
+    revenue: collectAll(revenueSources('q30d')),
+    patients: collectAll(ptSources(ptPeriod('q30d'))),
+    retention: collectAll(retentionSources(RETENTION_Q30)),
+    rx: collectAll(rxSources()),
+    people: collectAll(peopleSources(PEOPLE_PERIODS.q30d)),
+    ops: opsData(),
+  }
+  const by = fixtureCache
+  const slices = Object.fromEntries(BOARD_TABS.map((one) => [one.id, by[one.id].slices[one.id]])) as BoardData['slices']
+  return { period: Q30, clinic: { ...by[tab].clinic, name: '샘플정형외과의원' }, slices, notes: { helperOld: false, uisarang: false } }
 }
 
 const renderValue: RenderValue = (value, place) => (
@@ -124,8 +150,6 @@ describe('AC-10002.7 탭 위 4칸', () => {
     })
     expect(draw('people').texts).toEqual(['원장 A 매출78100000원', '원장 B 매출45300000원', '치료사 예약1284건', '다시 예약 (14일)–'])
     cleanup()
-    expect(draw('rx').texts).toEqual(['치료 받은 내원–', '물리치료1670원', '도수치료412원', '주사–'])
-    cleanup()
     expect(draw('retention').texts.map((text) => text?.replace(/–$/, ''))).toEqual(['30일 재방문율', '다니는 환자', '끊긴 환자 (11월)', '1회 신환'])
     cleanup()
     // 원장님이 한 분이면 둘째 칸은 차례 이름에 –(모델에도 둘째 원장님 칸이 없다)
@@ -158,6 +182,42 @@ describe('AC-10002.7 탭 위 4칸', () => {
     expect(onJump).toHaveBeenCalledWith('c19')
     fireEvent.click(within(screen.getByRole('group', { name: '요약 위 4칸' })).getAllByRole('button')[3]!)
     expect(onJump).toHaveBeenLastCalledWith('c5')
+  })
+
+  it('AC-10002.7: 진료·처방 탭 위 4칸은 rxSummaryCell 값이다(치료 받은 내원 = 46 마지막 다 찬 달 몫 · 묶음 칸 = 45 그 차례 묶음 건수)', async () => {
+    const real = await vi.importActual<typeof import('./models')>('./models')
+    model.mockImplementation(real.cardModel)
+    const data = fixtureData('rx')
+    const { cells } = draw('rx', { data })
+    const want = ['치료 받은 내원', 'grp1', 'grp2', 'grp3'].map((pick) => rxSummaryCell(data, ALL, pick))
+    expect(want.every((one) => one !== null)).toBe(true)
+    expect(cells.map((cell) => cell.querySelector('b')?.textContent)).toEqual(want.map((one) => `${one!.num.value}${one!.num.unit}${one!.delta === null ? '' : ` Δ${one!.delta.abs}`}`))
+    expect(cells.map((cell) => cell.firstElementChild?.textContent)).toEqual(['치료 받은 내원', ...data.clinic.groups.slice(0, 3).map((group) => group.name)])
+  })
+
+  it('AC-10002.7: 진료·처방 탭에서 처방을 골라 흐린 칸(46)은 처방 전체 값을 흐리게 보인다', async () => {
+    const real = await vi.importActual<typeof import('./models')>('./models')
+    model.mockImplementation(real.cardModel)
+    const data = fixtureData('rx')
+    const pick: BoardCtx = { ...ALL, rx: { kind: 'group', key: data.clinic.groups[1]!.key } }
+    const { cells } = draw('rx', { data, ctx: pick })
+    const whole = rxSummaryCell(data, ALL, '치료 받은 내원')!
+    expect(cells[0]!.querySelector('b')?.textContent).toBe(`${whole.num.value}%${whole.delta === null ? '' : ` Δ${whole.delta.abs}`}`)
+    expect(cells[0]!.className).toContain('opacity-40')
+  })
+
+  it('AC-10002.7: 시험 자료(탭마다 fixtures)를 합친 판에서 일곱 탭 위 4칸 어디에도 – 가 없다', async () => {
+    const real = await vi.importActual<typeof import('./models')>('./models')
+    model.mockImplementation(real.cardModel)
+    const empty: string[] = []
+    for (const tab of BOARD_TABS) {
+      const { cells } = draw(tab.id, { data: fixtureData(tab.id) })
+      cells.forEach((cell) => {
+        if (cell.querySelector('b') === null) empty.push(`${tab.name} · ${cell.firstElementChild?.textContent}`)
+      })
+      cleanup()
+    }
+    expect(empty).toEqual([])
   })
 
   it('AC-10002.7: pickValue — num · stat4 이름 · 차례 이름 · 없음', () => {

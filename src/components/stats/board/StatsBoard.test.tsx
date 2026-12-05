@@ -101,6 +101,19 @@ describe('AC-10002.1 탭 줄', () => {
     expect(label.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy() // 탭 줄 오른쪽(뒤)
   })
 
+  it('AC-10002.1: 좁은 PC(1024px)에서도 탭 줄은 줄지 않고(보고 탭까지 다 보임) 오른쪽 기간 글이 남는 자리에서 두 줄까지 줄을 바꾼다', () => {
+    draw()
+    const bar = screen.getByRole('tablist', { name: '통계 탭' })
+    const label = within(bar.parentElement!).getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '최근 30일 · 11/5–12/4 · 지난 30일과 비교')
+    // 탭 줄: 늘지 않고 제 폭(자리가 모자랄 때만 줄어 옆으로 밀림)
+    expect(tokens(bar)).toEqual(expect.arrayContaining(['min-w-0', 'flex-[0_1_auto]']))
+    expect(tokens(bar)).not.toContain('flex-auto')
+    // 기간 글: 남는 자리만(바탕 폭 0), 낱말 단위 줄바꿈 · 두 줄까지
+    expect(tokens(label)).toEqual(expect.arrayContaining(['min-w-0', 'flex-[1_1_0%]', 'text-right', 'break-keep', 'line-clamp-2']))
+    expect(tokens(label)).not.toContain('shrink-0')
+    expect(tokens(label)).not.toContain('whitespace-nowrap')
+  })
+
   it('AC-10002.1: 탭을 누르면 onView로 그 탭을 고른다', () => {
     const { onView } = draw()
     fireEvent.click(screen.getByRole('tab', { name: '매출 16' }))

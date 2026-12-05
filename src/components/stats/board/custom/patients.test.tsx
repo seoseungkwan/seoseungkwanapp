@@ -50,7 +50,14 @@ describe('AC-10012.1 21 연령·보험·동네 부품', () => {
     expect(screen.getByRole('button', { name: '신환' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByText('신환 3명')).toBeTruthy()
     const town = screen.getByRole('list', { name: '동네' })
-    expect(within(town).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['그 밖 1곳100%'])
+    expect(within(town).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['그 밖 1곳100.0%'])
+  })
+
+  it('AC-10012.1: 몫 글은 늘 소수 첫째 자리다(동네 "25%"와 연령대 "14.5%"가 섞이지 않게 — "25.0%")', () => {
+    const { container } = draw('c21', C21)
+    const shares = [...container.querySelectorAll('li')].map((li) => li.textContent ?? '').map((text) => /[\d.,]+%$/.exec(text)?.[0])
+    expect(shares.length).toBeGreaterThan(0)
+    for (const share of shares) expect(share).toMatch(/^\d+\.\d%$/)
   })
 
   it('AC-10004.7: 사람이 0명인 목록도 NaN 없이 빈 줄 안내다', () => {
@@ -65,10 +72,10 @@ describe('AC-10012.5 84 단골 등급 부품', () => {
     const { container } = draw('c84', C84)
     const rows = screen.getAllByRole('listitem')
     expect(rows.map((li) => li.getAttribute('aria-label'))).toEqual([
-      '1회: 사람 40% · 매출 10.5%',
-      '2–5회: 사람 30% · 매출 20%',
-      '6–20회: 사람 20% · 매출 30%',
-      '21회 넘게: 사람 10% · 매출 39.5%',
+      '1회: 사람 40.0% · 매출 10.5%',
+      '2–5회: 사람 30.0% · 매출 20.0%',
+      '6–20회: 사람 20.0% · 매출 30.0%',
+      '21회 넘게: 사람 10.0% · 매출 39.5%',
     ])
     expect(screen.getByText('사람 몫')).toBeTruthy()
     expect(screen.getByText('매출 몫')).toBeTruthy()
@@ -77,7 +84,7 @@ describe('AC-10012.5 84 단골 등급 부품', () => {
 
   it('AC-10012.5: 매출을 모르면 매출 몫은 – 이다', () => {
     draw('c84', { rows: C84.rows.map((row) => ({ ...row, amountShare: null })) })
-    expect(screen.getAllByRole('listitem')[0]?.getAttribute('aria-label')).toBe('1회: 사람 40% · 매출 –')
+    expect(screen.getAllByRole('listitem')[0]?.getAttribute('aria-label')).toBe('1회: 사람 40.0% · 매출 –')
   })
 })
 

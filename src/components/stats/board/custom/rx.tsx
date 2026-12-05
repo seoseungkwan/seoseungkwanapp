@@ -99,7 +99,7 @@ function RxPickCard({ data, readOnly }: { data: C43Data; readOnly: boolean }) {
         <div className="flex flex-col gap-2">
           <input type="search" aria-label="처방 찾기" placeholder="코드나 이름으로 찾기" value={query} onChange={(event) => setQuery(event.target.value)} className={ds.input} />
           {options.length > 0 && (
-            <ul className="flex flex-col gap-1">
+            <ul className="flex list-none flex-col gap-1">
               {options.map((row) => (
                 <li key={codeKey(row.code)}>
                   <button
@@ -144,7 +144,7 @@ function C48Part({ data, fallback, mode }: CustomProps) {
   const max = Math.max(1, ...data.rows.map((row) => row.value))
   const canOpen = mode !== 'report' && data.other.length > 0
   return (
-    <ol className="flex flex-col gap-2">
+    <ol className="flex list-none flex-col gap-2">
       {data.rows.map((row) => (
         <li key={row.key} className="flex flex-col gap-1">
           <div className="grid grid-cols-[4rem_1fr_auto] items-center gap-3 text-small">
@@ -160,7 +160,7 @@ function C48Part({ data, fallback, mode }: CustomProps) {
                 {open ? '접기' : '펼치기'}
               </button>
               {open && (
-                <ul className="mt-1 flex flex-col gap-0.5 text-small text-ink-2">
+                <ul className="mt-1 flex list-none flex-col gap-0.5 text-small text-ink-2">
                   {data.other.map((item) => (
                     <li key={item.label} className="flex gap-2">
                       <span className={item.mono ? 'font-mono' : ''}>{item.label}</span>

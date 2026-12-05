@@ -47,8 +47,9 @@ function CostTable({ data, fallback, ctx }: CustomProps) {
       <table className={ds.table.table}>
         <thead>
           <tr>
-            {fallback.head.map((head) => (
-              <th key={head} scope="col" className={ds.table.th}>
+            {fallback.head.map((head, i) => (
+              // 숫자 칸(매출 · 재료 원가 · 원가율)은 머리도 오른쪽 맞춤 — 숫자 위에 머리가 선다
+              <th key={head} scope="col" className={i === 0 ? ds.table.th : ds.table.th.replace('text-left', 'text-right')}>
                 {head}
               </th>
             ))}

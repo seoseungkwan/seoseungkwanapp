@@ -65,13 +65,13 @@ export type DeltaView = { dir: 'up' | 'down' | 'flat'; tone: 'good' | 'bad' | 'f
 const shownZero = (abs: number, digits: 0 | 1) => (digits === 1 ? Math.trunc(Math.abs(abs) * 10 + EPSILON) : Math.trunc(Math.abs(abs) + EPSILON)) === 0
 
 /**
- * 변화 한 모양(AC-10004.3): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 비율 카드 '▲ 2.1%p' · 같으면 '– 0'.
+ * 변화 한 모양(AC-10004.3): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 비율 카드 '▲ 2.1%p' · 같으면 '– 0'(비율 카드는 '– 0%p').
  * 앞 값이 0이면(pct null) 비율을 쓰지 않는다. 좋아진 쪽 good · 나빠진 쪽 bad, 줄면 좋은 카드(better down)는 반대
  */
 export function deltaView(d: Delta): DeltaView | null {
   if (d === null || !Number.isFinite(d.abs)) return null
   const digits: 0 | 1 = d.rate ? 1 : d.unit === '만원' ? 0 : autoDigits(d.abs, d.unit)
-  if (shownZero(d.abs, digits)) return { dir: 'flat', tone: 'flat', arrow: NONE, text: `${NONE} 0`, sr: '' }
+  if (shownZero(d.abs, digits)) return { dir: 'flat', tone: 'flat', arrow: NONE, text: `${NONE} 0${d.rate ? '%p' : ''}`, sr: '' }
   const up = d.abs > 0
   const size = d.rate ? `${truncatedOne(d.abs)}%p` : fmtValue(Math.abs(d.abs), d.unit, digits)
   const pct = !d.rate && d.pct !== null && Number.isFinite(d.pct) ? ` ${up ? '+' : MINUS}${truncatedOne(d.pct)}%` : ''
@@ -81,6 +81,19 @@ export function deltaView(d: Delta): DeltaView | null {
 }
 
 export const deltaText = (d: Delta): string => deltaView(d)?.text ?? ''
+
+export type PctChange = { dir: 'up' | 'down' | 'flat'; arrow: '▲' | '▼' | ''; text: string }
+
+/**
+ * 비율 변화 한 칸(목록 · 표 칸, AC-10004.3): '+11.1%' · '−9.0%'(소수 첫째 자리 버림).
+ * 버려서 0이면 '– 0'이고 화살표가 없다(+0.0% · −0.0% · – 0.0%를 쓰지 않는다). 못 세는 변화(null · NaN · Infinity)는 null
+ */
+export function pctChange(pct: number | null | undefined): PctChange | null {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return null
+  if (shownZero(pct, 1)) return { dir: 'flat', arrow: '', text: `${NONE} 0` }
+  const up = pct > 0
+  return { dir: up ? 'up' : 'down', arrow: up ? '▲' : '▼', text: `${up ? '+' : MINUS}${truncatedOne(pct)}%` }
+}
 
 // ── 기간 꼬리표(AC-10004.2) ─────────────────────────────
 

@@ -669,16 +669,18 @@ const c62: ModelFn = calendarCard((cal) => {
   if (rows.length === 0) return note('다시 잡을 14일이 지난 예약이 이 기간에 없어요.')
   const all = rebookAll(cal.rebook)
   const prev = cal.prevRebook === null ? null : rebookAll(cal.prevRebook)
-  const bars = rows.filter((row) => row.pct !== null)
+  // 시행자 줄 몫도 위 큰 숫자처럼 소수 첫째 자리 버림('50.0%'). 대상이 적어 rebookRates가 몫을 안 낸 줄(pct null)은 –
+  const share = (row: (typeof rows)[number]) => (row.pct === null ? null : pct1(row.rebooked, row.targets))
+  const bars = rows.filter((row) => share(row) !== null)
   return ok({
     num: all === null ? null : num(all, '%', 1),
     phrase: all === null ? `대상 예약이 적어요 (${cnt(rows.reduce((sum, row) => sum + row.targets, 0), '건')})` : null,
     delta: all === null ? null : delta(all, prev, '%', true),
-    viz: bars.length === 0 ? null : { kind: 'hbars', rows: bars.map((row) => ({ label: staffName(cal, row.staffId), value: row.pct!, text: `${row.pct}%`, max: 100 })) },
+    viz: bars.length === 0 ? null : { kind: 'hbars', rows: bars.map((row) => ({ label: staffName(cal, row.staffId), value: share(row)!, text: `${truncatedOne(share(row)!)}%`, max: 100 })) },
     compare: '치료 뒤 14일 안에 같은 시행자 예약을 다시 잡은 몫',
     table: {
       head: ['시행자', '대상', '다시 예약', '몫'],
-      rows: rows.map((row) => [staffName(cal, row.staffId), cnt(row.targets, '건'), cnt(row.rebooked, '건'), row.pct === null ? '–' : `${row.pct}%`]),
+      rows: rows.map((row) => [staffName(cal, row.staffId), cnt(row.targets, '건'), cnt(row.rebooked, '건'), share(row) === null ? '–' : `${truncatedOne(share(row)!)}%`]),
       lefts: [0],
     },
   })

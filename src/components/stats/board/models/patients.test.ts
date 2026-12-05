@@ -51,11 +51,32 @@ function bad(value: unknown, path = ''): string[] {
 }
 
 const floor1 = (part: number, whole: number) => Math.floor((part * 1000) / whole) / 10
+/** 비율 글: 소수 첫째 자리까지 버린 값을 늘 한 자리로('20.0' · '19.4') */
+const one = (part: number, whole: number) => floor1(part, whole).toFixed(1)
+
+// 표 칸 · 그림 글 · 한 줄 글에서 소수 없는 비율 글('20%')을 찾는다. 비교 한 줄(compare) · 설명은 보지 않는다
+const WHOLE_PCT = /(^|[^\d.,])[\d,]+%/
+function wholePcts(value: unknown, path = ''): string[] {
+  if (typeof value === 'string') return WHOLE_PCT.test(value) ? [`${path}=${value}`] : []
+  if (Array.isArray(value)) return value.flatMap((item, i) => wholePcts(item, `${path}[${i}]`))
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, item]) => wholePcts(item, `${path}.${key}`))
+  return []
+}
 
 describe('AC-10012.1 · AC-10004.7 환자 탭 15개 모델', () => {
   it('AC-10012.1: 환자 탭 항목 15개 모두 모델이 있고 다른 탭 항목은 없다', () => {
     expect(PATIENTS).toHaveLength(15)
     expect(Object.keys(MODELS).sort()).toEqual(PATIENTS.map((item) => item.id).sort())
+  })
+
+  it('AC-10012.1: 비율 글은 늘 소수 첫째 자리까지다(처방별 신환·재진 "20%"와 "19.4%", 보험 "12%"와 "44.8%"가 한 표에 섞이지 않게)', () => {
+    const found = PATIENTS.flatMap((item) =>
+      [ALL, DOC, RX].flatMap((ctx) => {
+        const m = model(item.id, DATA, ctx)
+        return m.kind === 'ok' ? wholePcts({ phrase: m.phrase, table: m.table, viz: m.viz, alt: m.alt }, `${item.id}`) : []
+      }),
+    )
+    expect(found).toEqual([])
   })
 
   it('AC-10004.7: 모든 카드 × 기간 셋 × 거르기 셋에 NaN · undefined · Infinity가 없다', () => {
@@ -142,7 +163,7 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     expect(viz.data).toEqual({ all: liteMix(bit.mix.all), new: liteMix(bit.mix.new) })
     expect(okOf('c21').num).toEqual({ value: bit.mix.all.total.people, unit: '명', digits: 0 })
     expect(okOf('c21').compare).toBe(`환자 ${bit.mix.all.total.people}명 · 5명 넘는 묶음만 보여요`)
-    expect(okOf('c21').phrase).toMatch(/^.+[이가] 가장 많아요 \(\d+(\.\d)?%\)$/)
+    expect(okOf('c21').phrase).toMatch(/^.+[이가] 가장 많아요 \(\d+\.\d%\)$/)
     expect(vizOf('c21', 'custom', DATA, DOC).data).toEqual(totals.byDoc['d:D1']?.mix)
     expect(vizOf('c21', 'custom', DATA, RX).data).toEqual(totals.byRx[PHYSIO]?.mix)
     expect(model('c21', DATA, CODE)).toEqual({ kind: 'dim', why: 'rx' })
@@ -198,12 +219,12 @@ describe('AC-10012.4 79 성별', () => {
   it('AC-10012.4: 여성 · 남성 몫(소수 첫째 버림), 신환 줄도, 거르기를 따른다', () => {
     const [f, m, u] = totals.all.sex!.all
     const [nf, nm, nu] = totals.all.sex!.new
-    expect(okOf('c79').phrase).toBe(`여성 ${floor1(f, f + m + u)}% · 신환은 여성 ${floor1(nf, nf + nm + nu)}%`)
+    expect(okOf('c79').phrase).toBe(`여성 ${one(f, f + m + u)}% · 신환은 여성 ${one(nf, nf + nm + nu)}%`)
     const stack = vizOf('c79', 'stack')
     expect(stack.labels).toEqual(['전체', '신환'])
     expect(stack.series.slice(0, 2).map((one) => one.name)).toEqual(['여성', '남성'])
     const [df, dm, du] = totals.byDoc['d:D1']!.sex!.all
-    expect(okOf('c79', DATA, DOC).phrase?.startsWith(`여성 ${floor1(df, df + dm + du)}%`)).toBe(true)
+    expect(okOf('c79', DATA, DOC).phrase?.startsWith(`여성 ${one(df, df + dm + du)}%`)).toBe(true)
   })
 
   it('AC-10012.4 · AC-10004.6: 0.18.0 미만 도우미 답이면 도우미를 업데이트하면 보여요', () => {
@@ -223,7 +244,7 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
     if (age?.kind !== 'table') throw new Error('표가 아니에요')
     expect(age.table.head).toEqual(['연령대', '30일 재방문율', '1명당 매출'])
     expect(age.table.rows).toEqual(
-      doc.revisit.age.map(([label, people, cohort, back, amount]) => [label, cohort === 0 ? '–' : `${floor1(back, cohort)}%`, amount === null ? '–' : `${comma(man1(Math.trunc(amount / people)))}만원`]),
+      doc.revisit.age.map(([label, people, cohort, back, amount]) => [label, cohort === 0 ? '–' : `${one(back, cohort)}%`, amount === null ? '–' : `${comma(man1(Math.trunc(amount / people)))}만원`]),
     )
   })
 
@@ -246,7 +267,7 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
         `${comma(visits)}건`,
         `${comma(man1(amount ?? 0))}만원`,
         visits === 0 ? '–' : `${comma(Math.trunc((amount ?? 0) / visits))}원`,
-        `${floor1(amount ?? 0, whole)}%`,
+        `${one(amount ?? 0, whole)}%`,
       ]),
     )
   })
@@ -260,7 +281,7 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
       ['자보 매출', { value: man1(amount ?? 0), unit: '만원', digits: 1 }],
       ['매출 몫', { value: floor1(amount ?? 0, whole ?? 1), unit: '%', digits: 1 }],
     ])
-    expect(okOf('c82').phrase).toBe(`자보 환자 ${people}명 · 매출의 ${floor1(amount ?? 0, whole ?? 1)}%`)
+    expect(okOf('c82').phrase).toBe(`자보 환자 ${people}명 · 매출의 ${one(amount ?? 0, whole ?? 1)}%`)
   })
 
   it('AC-10012.5·AC-10026.2: 84 = 1회 · 2–5회 · 6–20회 · 21회 넘게 사람 몫과 매출 몫(카드 부품 c84, 합계 칸 이름 cells)', () => {
@@ -276,7 +297,7 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
       })),
     })
     expect(viz.fallback.head).toEqual(['등급', '사람', '사람 몫', '매출 몫'])
-    expect(okOf('c84').phrase).toMatch(/^1년에 21번 넘게 온 환자 \d+(\.\d)?%가 매출의 \d+(\.\d)?%$/)
+    expect(okOf('c84').phrase).toMatch(/^1년에 21번 넘게 온 환자 \d+\.\d%가 매출의 \d+\.\d%$/)
   })
 
   it('AC-10012.5: 원장님을 고르면 그 원장님 접수 칸으로 센다', () => {

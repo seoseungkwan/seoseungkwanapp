@@ -74,6 +74,19 @@ describe('AC-10014.1 43 처방 골라 보기 특수 부품', () => {
     expect(screen.getByText(/^고른 처방 2개 · /)).toBeTruthy()
   })
 
+  it('AC-10014.1: 찾은 처방 목록 · 부위 목록은 글머리 점이 없다(list-none)', async () => {
+    draw('c43')
+    await screen.findByRole('table')
+    fireEvent.click(screen.getByRole('button', { name: '+ 처방 고르기' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: '처방 찾기' }), { target: { value: 'ij2' } })
+    const found = screen.getByRole('button', { name: /IJ201 관절강 주사/ }).closest('ul')!
+    expect(found.className.split(/\s+/)).toContain('list-none')
+    cleanup()
+    draw('c48')
+    fireEvent.click(screen.getByRole('button', { name: '펼치기' }))
+    for (const list of document.querySelectorAll('ul, ol')) expect(list.className.split(/\s+/)).toContain('list-none')
+  })
+
   it('AC-10014.1: 칩 [×]를 누르면 저장에서도 뺀다', async () => {
     draw('c43')
     fireEvent.click(await screen.findByRole('button', { name: 'DS060 빼기' }))

@@ -47,6 +47,29 @@ describe('AC-10013.1 탭 모델 파일: 재방문·이탈 항목 14개 모두', 
   })
 })
 
+// 표 칸 · 그림 글 · 한 줄 글에서 소수 없는 비율 글('50%')을 찾는다. 비교 한 줄(compare)은 보지 않는다
+const WHOLE_PCT = /(^|[^\d.,])[\d,]+%/
+function wholePcts(value: unknown, path = ''): string[] {
+  if (typeof value === 'string') return WHOLE_PCT.test(value) ? [`${path}=${value}`] : []
+  if (Array.isArray(value)) return value.flatMap((item, i) => wholePcts(item, `${path}[${i}]`))
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([key, item]) => wholePcts(item, `${path}.${key}`))
+  return []
+}
+
+describe('AC-10013.1 비율 글은 늘 소수 첫째 자리까지다', () => {
+  it('AC-10013.1: 14개 × 기간 셋 × 거르기에서 표 칸 · 그림 글 · 한 줄 글에 "50%" 같은 소수 없는 비율이 없다("50.0%")', () => {
+    const found = IDS.flatMap((id) =>
+      [Q30, OCT_PERIOD, Q12].flatMap((period) =>
+        [ALL, BY_GROUP, BY_DOC].flatMap((ctx) => {
+          const m = model(id, ctx, retentionBoard(period))
+          return m.kind === 'ok' ? wholePcts({ phrase: m.phrase, table: m.table, viz: m.viz, alt: m.alt }, `${id} ${period.key}`) : []
+        }),
+      ),
+    )
+    expect(found).toEqual([])
+  })
+})
+
 describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다(카드 14 × 기간 셋 × 거르기 셋)', () => {
   const periods = [Q30, OCT_PERIOD, Q12]
   const ctxs = [ALL, BY_GROUP, BY_DOC, BY_CODE, BOTH, YOY]
@@ -115,7 +138,7 @@ describe('AC-10013.2 41 회차 사이 간격 · 30 같은 처방 재방문: 묶�
   it('AC-10013.1: 30 표는 묶음마다 신환 · 7 · 14 · 30일 몫, 묶음을 고르면 그 30일 몫이 큰 숫자다', () => {
     const m = ok(model('c30'))
     expect(m.table.head).toEqual(['묶음', '신환', '7일', '14일', '30일'])
-    expect(m.table.rows[0]).toEqual(['도수치료', '2명', '50%', '50%', '50%'])
+    expect(m.table.rows[0]).toEqual(['도수치료', '2명', '50.0%', '50.0%', '50.0%'])
     expect(ok(model('c30', BY_GROUP)).num).toEqual({ value: 50, unit: '%', digits: 1 })
     expect(ok(model('c30', BY_CODE)).num).toEqual({ value: 50, unit: '%', digits: 1 })
   })
@@ -131,7 +154,7 @@ describe('AC-10013.1 31 몇 번까지 받나: 저장본 wide 줄(지금 dropoff)
     const first = tabs[0]!.viz as Extract<Viz, { kind: 'hbars' }>
     expect(first.rows.map((row) => row.label)).toEqual(['1회', '2회', '3회', '4회', '5회', '6회', '10회'])
     expect(first.rows[1]?.value).toBe(rateOf(line.atLeast[1], line.n))
-    expect(m.phrase).toBe(`${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n)}%)`)
+    expect(m.phrase).toBe(`${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
     expect(m.compare).toBe(`도수치료 신환 ${line.n}명`)
   })
 
@@ -175,7 +198,7 @@ describe('AC-10013.1 34 신환 행방(지금 injWeekText 신환 행방 줄)', ()
     expect(viz.series.map((s) => s.name)).toEqual(['같은 원장님', '다른 원장님', '안 옴'])
     // 전체 5명: 같은 2 · 다른 1 · 안 옴 2
     expect(viz.series.map((s) => s.values[0])).toEqual([40, 20, 40])
-    expect(m.phrase).toBe('같은 원장님께 다시 온 신환 40%')
+    expect(m.phrase).toBe('같은 원장님께 다시 온 신환 40.0%')
   })
 })
 
@@ -206,7 +229,7 @@ describe('AC-10013.4 37 신환 달별 남은 비율표', () => {
     expect(heat.cols).toEqual(['1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'])
     const oct = heat.rows.indexOf('10월')
     expect(heat.cells[oct]).toEqual([40, null, null, null])
-    expect(m.table.rows.find((row) => row[0] === '10월')).toEqual(['10월', '5명', '40%', '·', '·', '·'])
+    expect(m.table.rows.find((row) => row[0] === '10월')).toEqual(['10월', '5명', '40.0%', '·', '·', '·'])
   })
 })
 
@@ -219,7 +242,7 @@ describe('AC-10013.5 38 끊긴 환자의 마지막 치료', () => {
       ['도수치료', 50],
       ['주사', 50],
     ])
-    expect(ok(model('c38', BY_DOC, retentionBoard(july))).table.rows).toEqual([['주사', '1명', '100%']])
+    expect(ok(model('c38', BY_DOC, retentionBoard(july))).table.rows).toEqual([['주사', '1명', '100.0%']])
   })
 })
 

@@ -15,7 +15,9 @@ const comma = (n: number) => n.toLocaleString('en-US')
 const rate = (part: number, whole: number): number | null => (whole === 0 ? null : Math.floor((part * 1000) / whole) / 10)
 const man1 = (won: number) => Math.floor(won / 1000) / 10 // 만원, 소수 첫째 버림
 const manText = (won: number) => (Math.abs(won) >= 10_000 ? `${comma(Math.floor(won / 10_000))}만원` : `${comma(won)}원`)
-const pct = (value: number | null) => (value === null ? '–' : `${comma(value)}%`)
+/** 비율 글: 버린 값(소수 첫째)을 늘 한 자리로 — '20.0%' · '19.4%'(한 표에 '20%'와 '19.4%'가 섞이지 않게) */
+const one = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const pct = (value: number | null) => (value === null ? '–' : `${one(value)}%`)
 const md = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`
 const num = (value: number, unit: NumUnit, digits: 0 | 1 = 0): Num => ({ value, unit, digits })
 
@@ -403,7 +405,7 @@ function sexCard(data: BoardData, ctx: BoardCtx): CardModel {
     ...(u + nu > 0 ? [{ name: '모름', values: [share(u, total), share(nu, fresh)] }] : []),
   ]
   return ok({
-    phrase: fresh === 0 ? `여성 ${share(f, total)}%` : `여성 ${share(f, total)}% · 신환은 여성 ${share(nf, fresh)}%`,
+    phrase: fresh === 0 ? `여성 ${pct(share(f, total))}` : `여성 ${pct(share(f, total))} · 신환은 여성 ${pct(share(nf, fresh))}`,
     viz: { kind: 'stack', labels: ['전체', '신환'], series },
     table: {
       head: ['무리', '여성', '남성', '모름'],
@@ -539,7 +541,7 @@ function autoCard(data: BoardData, ctx: BoardCtx): CardModel {
     ...(share === null ? [] : [{ label: '매출 몫', num: num(share, '%', 1), delta: null }]),
   ]
   return ok({
-    phrase: share === null ? `자보 환자 ${comma(people)}명` : `자보 환자 ${comma(people)}명 · 매출의 ${share}%`,
+    phrase: share === null ? `자보 환자 ${comma(people)}명` : `자보 환자 ${comma(people)}명 · 매출의 ${pct(share)}`,
     viz: { kind: 'stat4', cells },
     table: {
       head: ['항목', '값'],
@@ -581,7 +583,7 @@ function tierCard(data: BoardData, ctx: BoardCtx): CardModel {
   }
   const loyal = rows[rows.length - 1]!
   return ok({
-    phrase: `1년에 21번 넘게 온 환자 ${loyal.peopleShare}%${loyal.amountShare === null ? '' : `가 매출의 ${loyal.amountShare}%`}`,
+    phrase: `1년에 21번 넘게 온 환자 ${pct(loyal.peopleShare)}${loyal.amountShare === null ? '' : `가 매출의 ${pct(loyal.amountShare)}`}`,
     viz: { kind: 'custom', key: 'c84', data: { rows }, fallback },
     compare: `${md(tiers.from)}–${md(tiers.to)} 내원 날 수로 나눴어요`,
     table: fallback,

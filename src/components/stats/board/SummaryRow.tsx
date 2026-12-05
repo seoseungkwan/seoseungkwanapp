@@ -5,13 +5,15 @@ import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { BoardCtx, BoardTabId, CardModel, ItemId, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
 import { cardModel } from './models'
+import { rxSummaryCell } from './models/rx'
 import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue, ValueParts } from './StatsBoard'
 
 // 탭 위 4칸(spec stats-board AC-10002.7, 시안 index.html .sumrow · notes.md '탭마다 위 4칸').
 // 숫자는 따로 셈하지 않고 그 칸 카드 모델(cardModel)을 다시 읽는다 → 카드와 위 칸 숫자가 다르게 나오지 않는다.
 // pick 'num' = 모델 num(없으면 한 줄 글), 그 밖 = 모델이 내놓는 stat4 칸 이름(그림 · 다른 그림 · 카드 안 탭 어디든).
-// docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다
+// docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다.
+// 진료·처방 탭 칸(46 '치료 받은 내원' · 45 grpN)은 카드 그림에 stat4가 없어 그 모델 파일의 rxSummaryCell로 읽는다
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -66,6 +68,11 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
   const names = { doctors: data.clinic.doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
   return SUMMARY_CELLS[tab].map((cell) => {
     const { model, dim } = modelOf(cell.item)
+    if (tab === 'rx') {
+      // 카드가 빈 자리(불러오지 않음 등)면 칸도 –. 흐린 칸은 카드와 같이 처방 · 원장님 전체 값
+      const value = model.kind !== 'ok' ? null : rxSummaryCell(data, dim === null ? ctx : { ...ctx, rx: { kind: 'all' }, doc: null }, cell.pick)
+      return { item: cell.item, name: cellName(cell, names), value: value === null ? null : { num: value.num, phrase: null, delta: value.delta }, dim }
+    }
     return { item: cell.item, name: cellName(cell, names), value: pickValue(model, cell.pick, aliasOf(cell.pick, data)), dim }
   })
 }
