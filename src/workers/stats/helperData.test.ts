@@ -1546,7 +1546,7 @@ describe('AC-9903.1 parseStatsRows: v6 답(v5 열쇠 + pays + doses)을 받고 �
     expect(codeOf(() => parseStatsRows(JSON.stringify(dosed), REQ))).toBe(BAD_REPLY)
   })
 
-  it('AC-9903.1: doses는 v6 답에만 있다 — v2~v5 답에 doses가 있으면 모르는 열쇠라 거절한다', () => {
+  it('AC-9903.1: doses는 v6 답부터 있다 — v2~v5 답에 doses가 있으면 모르는 열쇠라 거절한다(v7은 새 세 칸이 다 있어야 해서 v6 열쇠만으로는 거절)', () => {
     expect(codeOf(() => parseStatsRows(JSON.stringify({ ...good(), doses: DOSES }), REQ))).toBe(BAD_REPLY)
     expect(codeOf(() => parseStatsRows(JSON.stringify({ ...goodV3(), doses: DOSES }), REQ))).toBe(BAD_REPLY)
     expect(codeOf(() => parseStatsRows(JSON.stringify({ ...goodV4(), doses: DOSES }), REQ))).toBe(BAD_REPLY)
@@ -1577,5 +1577,207 @@ describe('AC-9903.1 parseStatsRows: v6 답(v5 열쇠 + pays + doses)을 받고 �
     expect(error).toBeInstanceOf(StatsDataError)
     expect((error as Error).message).toBe(BAD_REPLY)
     expect(String((error as Error).stack)).not.toContain(chart(7))
+  })
+})
+
+// ── 도우미 0.18.0의 v7 답(stats-board AC-10018.4): v6 열쇠 그대로 + 맨 끝 sexes · dx · nonPays ──
+// sexes[[차트번호, 'M'|'F'|null]] = 기간 환자마다 한 줄, dx[[차트번호, 진료일, 상병 코드(대문자·점 없음), 주상병 1|0]] = 내원마다,
+// nonPays[[차트번호, 수납일, 비급여 금액]] = pays와 같은 환자·날 묶음. 차트번호는 접수 줄(patientDays)에 있는 환자다. 코드·금액은 모두 지어낸 값이다
+const SEXES = [[chart(1), 'M']]
+const DX = [
+  [chart(1), '20260901', 'M171', 1],
+  [chart(1), '20260901', 'M2556', 0],
+  [chart(1), '20260902', 'S835', 1],
+]
+const NON_PAYS = [
+  [chart(1), '20260901', 5_000],
+  [chart(1), '20260903', -100],
+]
+const goodV7 = () => ({
+  ...goodV6(),
+  v: 7,
+  sexes: SEXES.map((line) => [...line]),
+  dx: DX.map((line) => [...line]),
+  nonPays: NON_PAYS.map((line) => [...line]),
+}) // 줄마다 새 배열(changedV7이 고쳐도 위 상수는 그대로)
+
+// goodV7()의 한 자리만 바꾼 JSON 글자
+function changedV7(path: ReadonlyArray<string | number>, value: unknown): string {
+  const draft = goodV7() as unknown
+  let at = draft as Record<string | number, unknown>
+  for (const key of path.slice(0, -1)) at = at[key] as Record<string | number, unknown>
+  const last = path[path.length - 1]
+  if (value === DROP) Reflect.deleteProperty(at, last)
+  else at[last] = value
+  return JSON.stringify(draft)
+}
+
+describe('AC-10018.4 parseStatsRows: v6 답과 v7 답(v6 열쇠 + sexes · dx · nonPays)을 둘 다 받는다', () => {
+  it('AC-10018.4: 맞는 v7 답을 받고 새 세 칸은 extra 아래에 그대로 있으며, 새 칸 말고는 v6 답과 같게 읽힌다', () => {
+    const data = parseStatsRows(JSON.stringify(goodV7()), REQ)
+    expect(data.v).toBe(7)
+    expect(data.extra?.sexes).toEqual(SEXES)
+    expect(data.extra?.dx).toEqual(DX)
+    expect(data.extra?.nonPays).toEqual(NON_PAYS)
+    const v6 = parseStatsRows(JSON.stringify(goodV6()), REQ)
+    const { v, extra, ...rest } = data
+    const { v: v6v, extra: v6Extra, ...v6Rest } = v6
+    expect([v, v6v]).toEqual([7, 6])
+    expect(rest).toEqual(v6Rest)
+    const { sexes, dx, nonPays, ...sameExtra } = extra!
+    expect([sexes, dx, nonPays].every((list) => Array.isArray(list))).toBe(true)
+    expect(sameExtra).toEqual(v6Extra)
+    const ids = () => createPatientIds()
+    expect(toStatsExtra(data, ids())).toEqual(toStatsExtra(v6, ids()))
+    expect(toPatientPays(data, ids())).toEqual(toPatientPays(v6, ids()))
+    expect(toDoseLines(data, ids())).toEqual(toDoseLines(v6, ids()))
+    expect(toConsumptionRows(data, ids())).toEqual(toConsumptionRows(v6, ids()))
+    expect(toPatientDays(data, ids())).toEqual(toPatientDays(v6, ids()))
+  })
+
+  it('AC-10018.4: v6 답(도우미 0.17.0)과 v2~v5 답은 지금처럼 받고 새 세 칸이 없다(카드는 업데이트 안내)', () => {
+    for (const reply of [goodV6(), goodPays(), goodV5(), goodV4(), goodV3(), good()]) {
+      const data = parseStatsRows(JSON.stringify(reply), REQ)
+      expect(data.extra?.sexes).toBeUndefined()
+      expect(data.extra?.dx).toBeUndefined()
+      expect(data.extra?.nonPays).toBeUndefined()
+    }
+  })
+
+  it('AC-10018.4: 앞뒤 공백만 다른 차트번호는 같은 환자이고, 처방 없는 접수(접수 줄에만 있는 환자·날)의 상병도 받는다', () => {
+    const draft = goodV7()
+    const withReceipt = {
+      ...draft,
+      patientDays: [...draft.patientDays, [chart(1), '20260905', 1, '20260901', 0, 0]],
+      sexes: [[` ${chart(1)} `, 'F']],
+      dx: [...draft.dx, [`${chart(1)} `, '20260905', 'M545', 1]],
+      nonPays: [[` ${chart(1)}`, '20260905', 3_000]],
+    }
+    const data = parseStatsRows(JSON.stringify(withReceipt), REQ)
+    expect(data.extra?.dx).toHaveLength(4)
+    expect(data.extra?.sexes).toEqual([[` ${chart(1)} `, 'F']])
+  })
+
+  it.each<[string, ReadonlyArray<string | number>, unknown]>([
+    ['성별 줄 없음', ['sexes'], []],
+    ['상병 줄 없음', ['dx'], []],
+    ['비급여 줄 없음', ['nonPays'], []],
+    ['성별 F', ['sexes', 0, 1], 'F'],
+    ['성별 모름(null)', ['sexes', 0, 1], null],
+    ['같은 환자·날 상병 여럿(주상병 둘)', ['dx', 1, 3], 1],
+    ['상병 코드 40자', ['dx', 0, 2], 'A'.repeat(40)],
+    ['숫자만인 상병 코드', ['dx', 0, 2], '0001'],
+    ['비급여 0원', ['nonPays', 0, 2], 0],
+    ['비급여 음수(환불)', ['nonPays', 0, 2], -35_000],
+    ['비급여 10^14', ['nonPays', 0, 2], AMOUNT_LIMIT],
+    ['비급여 수납일이 기간 끝날', ['nonPays', 0, 1], '20261101'],
+    ['비급여 수납일이 그 환자 접수 없는 날(기간 안)', ['nonPays', 0, 1], '20261015'],
+  ])('AC-10018.4: 받는다: %s', (_name, path, value) => {
+    expect(() => parseStatsRows(changedV7(path, value), REQ)).not.toThrow()
+  })
+
+  it.each<[string, ReadonlyArray<string | number>, unknown]>([
+    // 열쇠: v7은 v6 열쇠 + 세 칸이 정확히 다 있어야 한다
+    ['sexes가 없음', ['sexes'], DROP],
+    ['dx가 없음', ['dx'], DROP],
+    ['nonPays가 없음', ['nonPays'], DROP],
+    ['doses가 없음', ['doses'], DROP],
+    ['pays가 없음', ['pays'], DROP],
+    ['모르는 열쇠(대기 시각)', ['waits'], []],
+    ['모르는 열쇠', ['extraKey'], 1],
+    // sexes
+    ['sexes가 배열이 아님', ['sexes'], { a: 1 }],
+    ['sexes가 null', ['sexes'], null],
+    ['성별 줄이 배열이 아님', ['sexes', 0], 'x'],
+    ['성별 줄이 한 칸', ['sexes', 0], [chart(1)]],
+    ['성별 줄이 세 칸', ['sexes', 0], [chart(1), 'M', 0]],
+    ['성별 차트번호가 숫자', ['sexes', 0, 0], 900001],
+    ['성별 차트번호가 빈 글자', ['sexes', 0, 0], '  '],
+    ['성별 차트번호가 접수 줄에 없음', ['sexes', 0, 0], chart(9)],
+    ['같은 환자 성별 두 줄', ['sexes'], [[chart(1), 'M'], [` ${chart(1)}`, 'F']]],
+    ['성별이 소문자', ['sexes', 0, 1], 'm'],
+    ['성별이 다른 글자', ['sexes', 0, 1], 'X'],
+    ['성별이 빈 글자', ['sexes', 0, 1], ''],
+    ['성별이 숫자', ['sexes', 0, 1], 1],
+    // dx
+    ['dx가 배열이 아님', ['dx'], { a: 1 }],
+    ['dx가 null', ['dx'], null],
+    ['상병 줄이 배열이 아님', ['dx', 0], 'x'],
+    ['상병 줄이 세 칸', ['dx', 0], [chart(1), '20260901', 'M171']],
+    ['상병 줄이 다섯 칸', ['dx', 0], [chart(1), '20260901', 'M171', 1, 0]],
+    ['상병 차트번호가 숫자', ['dx', 0, 0], 900001],
+    ['상병 차트번호가 null', ['dx', 0, 0], null],
+    ['상병 차트번호가 접수 줄에 없음', ['dx', 0, 0], chart(9)],
+    ['상병 날이 그 환자 접수 없는 날(기간 안)', ['dx', 0, 1], '20260905'],
+    ['상병 날 모양이 틀림', ['dx', 0, 1], '2026-09-01'],
+    ['상병 날이 기간 앞', ['dx', 0, 1], '20260831'],
+    ['상병 코드가 빈 글자', ['dx', 0, 2], ''],
+    ['상병 코드가 41자', ['dx', 0, 2], 'A'.repeat(41)],
+    ['상병 코드에 점', ['dx', 0, 2], 'M17.1'],
+    ['상병 코드가 소문자', ['dx', 0, 2], 'm171'],
+    ['상병 코드가 숫자', ['dx', 0, 2], 171],
+    ['주상병이 2', ['dx', 0, 3], 2],
+    ['주상병이 참·거짓', ['dx', 0, 3], true],
+    ['주상병이 글자', ['dx', 0, 3], '1'],
+    ['주상병이 null', ['dx', 0, 3], null],
+    // nonPays
+    ['nonPays가 배열이 아님', ['nonPays'], { a: 1 }],
+    ['nonPays가 null', ['nonPays'], null],
+    ['비급여 줄이 두 칸', ['nonPays', 0], [chart(1), '20260901']],
+    ['비급여 줄이 네 칸', ['nonPays', 0], [chart(1), '20260901', 1, 0]],
+    ['비급여 차트번호가 빈 글자', ['nonPays', 0, 0], '  '],
+    ['비급여 차트번호가 접수 줄에 없음(금액 줄에만 있는 환자)', ['nonPays', 0, 0], chart(8)],
+    ['비급여 수납일이 기간 뒤', ['nonPays', 0, 1], '20261102'],
+    ['비급여 수납일 없는 날짜', ['nonPays', 0, 1], '20260231'],
+    ['비급여 금액이 소수', ['nonPays', 0, 2], 0.5],
+    ['비급여 금액이 글자', ['nonPays', 0, 2], '5000'],
+    ['비급여 금액이 null', ['nonPays', 0, 2], null],
+    ['비급여 금액이 10^14를 넘음', ['nonPays', 0, 2], AMOUNT_LIMIT + 1],
+  ])('AC-10018.4: 불러오기 전체가 E-BRIDGE-BAD-REPLY: %s', (_name, path, value) => {
+    expect(codeOf(() => parseStatsRows(changedV7(path, value), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10018.4: sexes · dx · nonPays는 v7 답에만 있다 — v2~v6 답에 있으면 모르는 열쇠라 거절하고, v8은 모르는 판이다', () => {
+    for (const key of ['sexes', 'dx', 'nonPays'] as const) {
+      const value = { sexes: SEXES, dx: DX, nonPays: NON_PAYS }[key]
+      for (const reply of [good(), goodV3(), goodV4(), goodV5(), goodPays(), goodV6()]) {
+        expect(codeOf(() => parseStatsRows(JSON.stringify({ ...reply, [key]: value }), REQ))).toBe(BAD_REPLY)
+      }
+    }
+    expect(codeOf(() => parseStatsRows(JSON.stringify({ ...goodV6(), sexes: SEXES, dx: DX, nonPays: NON_PAYS }), REQ))).toBe(BAD_REPLY)
+    expect(codeOf(() => parseStatsRows(JSON.stringify({ ...goodV7(), v: 8 }), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10018.4: 새 칸 모양이 틀린 데다 두 배열이 어긋나도 모양을 먼저 봐서 E-BRIDGE-BAD-REPLY, 모양이 맞고 진료 줄과 접수 줄만 어긋나면 E-STATS-CHANGED다', () => {
+    const noReceipts = { ...goodV7(), patientDays: [], sexes: [], dx: [], nonPays: [] }
+    expect(codeOf(() => parseStatsRows(JSON.stringify({ ...noReceipts, nonPays: [[chart(1), '20260901', 0.5]] }), REQ))).toBe(BAD_REPLY)
+    expect(codeOf(() => parseStatsRows(JSON.stringify(noReceipts), REQ))).toBe(CHANGED)
+  })
+
+  it('AC-10018.4: 새 줄 수는 다른 줄과 같이 700,000까지 받고 하나 넘으면 거절한다', SLOW, () => {
+    const lines: [string, unknown[]][] = [
+      ['dx', [chart(1), '20260901', 'M171', 0]],
+      ['nonPays', [chart(1), '20260901', 1_000]],
+    ]
+    for (const [key, line] of lines) {
+      const full = parseStatsRows(changedV7([key], Array(MAX_STATS_ROWS).fill(line)), REQ)
+      expect((full.extra as unknown as Record<string, unknown[]>)[key]).toHaveLength(MAX_STATS_ROWS)
+      expect(codeOf(() => parseStatsRows(changedV7([key], Array(MAX_STATS_ROWS + 1).fill(line)), REQ))).toBe(BAD_REPLY)
+    }
+    expect(codeOf(() => parseStatsRows(changedV7(['sexes'], Array(MAX_STATS_ROWS + 1).fill([chart(1), 'M'])), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10018.4: 오류에 자료가 섞이지 않는다', () => {
+    for (const text of [changedV7(['sexes', 0], [chart(7), 'M']), changedV7(['dx', 0, 2], `${chart(7)}.1`), changedV7(['nonPays', 0, 2], `${chart(7)}원`)]) {
+      let error: unknown
+      try {
+        parseStatsRows(text, REQ)
+      } catch (e) {
+        error = e
+      }
+      expect(error).toBeInstanceOf(StatsDataError)
+      expect((error as Error).message).toBe(BAD_REPLY)
+      expect(String((error as Error).stack)).not.toContain(chart(7))
+    }
   })
 })

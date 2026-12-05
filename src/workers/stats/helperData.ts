@@ -30,10 +30,12 @@ const TOP_KEYS = ['v', 'from', 'to', 'summary', 'days', 'patientDays', 'codes', 
 // v3(stats-bit-sections AC-2701.1)는 v2 열쇠를 그대로 두고 이 넷을 더한다. v4(first90 AC-4402.1)는 v3과 같은 열쇠이고 접수 줄만 다섯 칸이다.
 // v5(new-mark AC-6201.1)도 v3과 같은 열쇠이고 접수 줄만 여섯 칸이다. 도우미 0.11.0의 v5(stats-insights AC-6106.1)는 맨 끝에 pays를 더한다:
 // v5에서만 받는 열쇠이고 없어도 된다(0.11.0 전 v5 답). v2~v4 답에 있으면 모르는 열쇠다.
-// v6(도우미 0.17.0, room-rx AC-9903.1)은 v5 열쇠 + pays + doses(맨 끝)이고 둘 다 있어야 한다. 접수 줄은 v5와 같은 여섯 칸이다. doses는 v6 답에만 있다
+// v6(도우미 0.17.0, room-rx AC-9903.1)은 v5 열쇠 + pays + doses(맨 끝)이고 둘 다 있어야 한다. 접수 줄은 v5와 같은 여섯 칸이다. doses는 v6·v7 답에만 있다.
+// v7(도우미 0.18.0, stats-board AC-10018.4)은 v6 열쇠 + sexes · dx · nonPays(맨 끝)이고 셋 다 있어야 한다. 접수 줄은 v5와 같은 여섯 칸이다
 const V3_KEYS = ['visits', 'people', 'doctors', 'doctorDays']
 const V5_OPTIONAL = ['pays']
 const V6_KEYS = ['pays', 'doses']
+const V7_KEYS = ['sexes', 'dx', 'nonPays']
 const MAX_DOCTORS = 1_000
 const MAX_INSURANCE = 100 // 보험 이름 한도(비트 InsCodNam보다 넉넉하게)
 const MAX_AREA = 80 // 주소 앞부분은 도우미가 80자에서 자른다(AC-2701.3)
@@ -50,22 +52,29 @@ export type StatsRowsExtra = {
   doctorDays: [day: string, doctor: string, amount: number][]
   // 도우미 0.11.0의 v5 답·v6 답에만(stats-insights AC-6106.2): 환자·날 진료비 총액. 금액은 원 단위 정수이고 환불이 더 큰 날은 음수다. 없으면 열쇠가 없다
   pays?: [chart: string, day: string, amount: number][]
-  // v6 답에만(room-rx AC-9903.1): 환자·날·처방 코드마다 Σ 투여량 × 일수(0 이상, 소수 셋째 자리). (차트번호, 날)은 진료 줄에 있다. 없으면 열쇠가 없다
+  // v6·v7 답에만(room-rx AC-9903.1): 환자·날·처방 코드마다 Σ 투여량 × 일수(0 이상, 소수 셋째 자리). (차트번호, 날)은 진료 줄에 있다. 없으면 열쇠가 없다
   doses?: [chart: string, day: string, code: string, qty: number][]
+  // 아래 셋은 v7 답에만(도우미 0.18.0, stats-board AC-10018.4). 없으면(v6 이하) 열쇠가 없다 — 그 줄을 쓰는 카드는 '도우미를 업데이트하면 보여요'.
+  // 성별: 기간 환자마다 한 줄, 'M'·'F' 밖은 null. 차트번호는 접수 줄(patientDays)에 있는 환자다
+  sexes?: [chart: string, sex: 'M' | 'F' | null][]
+  // 상병: 환자·진료일·코드마다 한 줄, 코드는 대문자·점 없음, main 1 = 주상병. (차트번호, 진료일)은 접수 줄에 있다(처방 없는 접수 포함)
+  dx?: [chart: string, day: string, code: string, main: 0 | 1][]
+  // 비급여: pays와 같은 환자·수납일 묶음의 OrpNonAmt 합(원 단위 정수, 음수 = 환불). 차트번호는 접수 줄에 있는 환자다
+  nonPays?: [chart: string, day: string, amount: number][]
 }
 export type StatsRowsData = {
-  v: 2 | 3 | 4 | 5 | 6
+  v: 2 | 3 | 4 | 5 | 6 | 7
   from: string // YYYY-MM-DD, 요청과 같다
   to: string
   summary: StatsSummary
   days: [day: string, visits: number, patients: number, newPatients: number][] // 날짜는 YYYYMMDD
   // 환자·날마다 한 줄, 날짜는 YYYYMMDD. first90(그날 90일초진 접수 수, 0 ~ receptions)은 v4~v6 답에만,
-  // newMark(그날 센 접수 가운데 비트 내원 구분 '1' 신환 표시 수, 0 ~ receptions)는 v5·v6 답에만 있다
+  // newMark(그날 센 접수 가운데 비트 내원 구분 '1' 신환 표시 수, 0 ~ receptions)는 v5~v7 답에만 있다
   patientDays: [chart: string, day: string, receptions: number, first: string | null, first90?: number, newMark?: number][]
   codes: [code: string, name: string][]
   rows: [chart: string, day: string, code: string, first: string | null][] // 날짜는 YYYYMMDD
   report: { daily: ClinicReportNumbers[]; monthly: ClinicReportNumbers[] }
-  extra?: StatsRowsExtra // v3~v6에만
+  extra?: StatsRowsExtra // v3~v7에만
 }
 
 // 비트 전용 세 칸의 Worker 메모리 모양(design.md). p는 진료 줄과 같은 PatientIds 번호, 날짜는 YYYY-MM-DD
@@ -195,7 +204,7 @@ function checkRows(rows: unknown, rules: DayRules): Firsts {
   return firsts
 }
 
-// 칸 수 = v2·v3 답은 네 칸, v4 답은 다섯 칸, v5·v6 답은 여섯 칸. 다섯째 칸(90일초진 접수 수)·여섯째 칸(신환 표시 접수 수)은
+// 칸 수 = v2·v3 답은 네 칸, v4 답은 다섯 칸, v5~v7 답은 여섯 칸. 다섯째 칸(90일초진 접수 수)·여섯째 칸(신환 표시 접수 수)은
 // 있으면 0 이상 그날 접수 수 이하 정수다
 function checkPatientDays(lines: unknown, rules: DayRules, cells: 4 | 5 | 6): Receipts {
   if (!Array.isArray(lines) || lines.length > MAX_STATS_ROWS) bad()
@@ -329,7 +338,44 @@ function treatedDays(rows: StatsRowsData['rows']): Set<string> {
   return days
 }
 
-function checkExtra(value: Fields, rules: DayRules): StatsRowsExtra {
+// ── v7 새 열쇠 셋 (stats-board AC-10018.4) ─────────────────────────────
+
+// 상병 코드: 다른 코드 칸과 같은 1~40자이고 점·영문 소문자가 없다(도우미가 대문자로 바꾸고 점을 뺀다)
+const DX_UNFOLDED = /[.a-z]/
+
+// 성별: 접수 줄 환자마다 한 줄까지(앞뒤 공백을 뺀 차트번호가 같으면 같은 환자), 성별은 'M'·'F'·null
+function checkSexes(list: unknown, receipts: Receipts): void {
+  const seen = new Set<string>()
+  for (const line of listOf(list, MAX_STATS_ROWS)) {
+    const [chart, sex] = cellsOf(line, 2)
+    if (typeof chart !== 'string') bad()
+    const person = chart.trim()
+    if (!receipts.firsts.has(person) || seen.has(person)) bad()
+    if (sex !== null && sex !== 'M' && sex !== 'F') bad()
+    seen.add(person)
+  }
+}
+
+// 상병: (앞뒤 공백을 뺀 차트번호, 진료일)이 접수 줄에 있어야 한다(처방 없는 접수도 상병이 있다) — 그래서 진료일도 불러온 기간 안이다.
+// 코드는 1~40자 대문자·점 없음, 주상병은 숫자 0·1
+function checkDx(list: unknown, { isDay }: DayRules, receipts: Receipts): void {
+  for (const line of listOf(list, MAX_STATS_ROWS)) {
+    const [chart, day, code, main] = cellsOf(line, 4)
+    if (typeof chart !== 'string' || !isDay(day) || !isCode(code) || DX_UNFOLDED.test(code)) bad()
+    if (main !== 0 && main !== 1) bad()
+    if (!receipts.visits.has(visitKey(chart.trim(), day))) bad()
+  }
+}
+
+// 비급여: pays와 같은 모양(수납일은 불러온 기간 안, 금액은 같은 한도의 정수, 음수 = 환불)이고 차트번호는 접수 줄에 있는 환자다
+function checkNonPays(list: unknown, rules: DayRules, receipts: Receipts): void {
+  checkPays(list, rules)
+  for (const line of list as unknown[][]) {
+    if (!receipts.firsts.has((line[0] as string).trim())) bad()
+  }
+}
+
+function checkExtra(value: Fields, rules: DayRules, receipts: Receipts): StatsRowsExtra {
   const doctors = checkDoctors(value.doctors)
   const charts = checkPeople(value.people, rules)
   checkVisitLines(value.visits, rules, charts, doctors)
@@ -338,21 +384,32 @@ function checkExtra(value: Fields, rules: DayRules): StatsRowsExtra {
   if (!Object.hasOwn(value, 'pays')) return extra
   checkPays(value.pays, rules)
   const paid = { ...extra, pays: value.pays as StatsRowsExtra['pays'] }
-  if (value.v !== 6) return paid
+  if (value.v !== 6 && value.v !== 7) return paid
   checkDoses(value.doses, rules, treatedDays(value.rows as StatsRowsData['rows']))
-  return { ...paid, doses: value.doses as StatsRowsExtra['doses'] }
+  const dosed = { ...paid, doses: value.doses as StatsRowsExtra['doses'] }
+  if (value.v !== 7) return dosed
+  checkSexes(value.sexes, receipts)
+  checkDx(value.dx, rules, receipts)
+  checkNonPays(value.nonPays, rules, receipts)
+  return {
+    ...dosed,
+    sexes: value.sexes as StatsRowsExtra['sexes'],
+    dx: value.dx as StatsRowsExtra['dx'],
+    nonPays: value.nonPays as StatsRowsExtra['nonPays'],
+  }
 }
 
-// 판마다 받는 열쇠: v2 = TOP_KEYS, v3·v4 = + V3_KEYS, v5 = + pays(있어도 없어도), v6 = + pays·doses(둘 다)
+// 판마다 받는 열쇠: v2 = TOP_KEYS, v3·v4 = + V3_KEYS, v5 = + pays(있어도 없어도), v6 = + pays·doses(둘 다), v7 = v6 + sexes·dx·nonPays(셋 다)
 function keysOk(value: Fields & { v: StatsRowsData['v'] }): boolean {
   if (value.v === 2) return hasExactly(value, TOP_KEYS)
   if (value.v === 6) return hasExactly(value, [...TOP_KEYS, ...V3_KEYS, ...V6_KEYS])
+  if (value.v === 7) return hasExactly(value, [...TOP_KEYS, ...V3_KEYS, ...V6_KEYS, ...V7_KEYS])
   return hasExactly(value, [...TOP_KEYS, ...V3_KEYS], value.v === 5 ? V5_OPTIONAL : [])
 }
 
-// 접수 줄 칸 수: v2·v3 넷, v4 다섯, v5·v6 여섯
-const PATIENT_DAY_CELLS = { 2: 4, 3: 4, 4: 5, 5: 6, 6: 6 } as const
-const isVersion = (v: unknown): v is StatsRowsData['v'] => v === 2 || v === 3 || v === 4 || v === 5 || v === 6
+// 접수 줄 칸 수: v2·v3 넷, v4 다섯, v5~v7 여섯
+const PATIENT_DAY_CELLS = { 2: 4, 3: 4, 4: 5, 5: 6, 6: 6, 7: 6 } as const
+const isVersion = (v: unknown): v is StatsRowsData['v'] => v === 2 || v === 3 || v === 4 || v === 5 || v === 6 || v === 7
 
 export function parseStatsRows(text: string, req: { from: string; to: string }): StatsRowsData {
   let value: unknown
@@ -381,7 +438,7 @@ export function parseStatsRows(text: string, req: { from: string; to: string }):
   const rowFirsts = checkRows(value.rows, rules)
   const receipts = checkPatientDays(value.patientDays, rules, PATIENT_DAY_CELLS[value.v])
   checkReport(value.report, req.to)
-  const extra = value.v === 2 ? null : checkExtra(value, rules)
+  const extra = value.v === 2 ? null : checkExtra(value, rules, receipts)
 
   // 모양을 다 본 뒤에 대조한다: 모양이 틀린 답이 '접수가 바뀌었어요'로 보이지 않게
   const v2 = value as unknown as StatsRowsData
@@ -392,7 +449,7 @@ export function parseStatsRows(text: string, req: { from: string; to: string }):
   return { ...data, extra }
 }
 
-// v5·v6 답이면 신환 날(그 환자·날 센 접수에 비트 신환 표시가 하나라도 있는 날, spec new-mark)의 모음이고 열쇠는 visitKey(앞뒤 공백을 뺀 차트번호, YYYYMMDD).
+// v5~v7 답이면 신환 날(그 환자·날 센 접수에 비트 신환 표시가 하나라도 있는 날, spec new-mark)의 모음이고 열쇠는 visitKey(앞뒤 공백을 뺀 차트번호, YYYYMMDD).
 // v2~v4 답이면 null — 지금처럼 첫 내원일 = 그날이 신환이다(AC-6202.6). 아래 진료 줄·접수 줄·첫 내원일 표가 모두 이것으로 신환을 정한다
 function newDays(data: StatsRowsData): Set<string> | null {
   if (data.v < 5) return null
@@ -429,7 +486,7 @@ export function toConsumptionRows(data: StatsRowsData, ids: PatientIds): Consump
 
 // 접수 줄 → aggregate의 셋째 인자. ids는 진료 줄과 같은 것을 넘긴다(같은 환자 = 같은 번호).
 // v4~v6 답이면 줄마다 first90을 싣는다(모든 줄에 있으면 v4~v6이다). v2·v3 답의 줄에는 열쇠가 없다.
-// v5·v6 답이면 firstVisit = 그 줄의 신환 표시가 1 이상(AC-6202.1). 신환 표시 수는 싣지 않는다
+// v5~v7 답이면 firstVisit = 그 줄의 신환 표시가 1 이상(AC-6202.1). 신환 표시 수는 싣지 않는다
 export function toPatientDays(data: StatsRowsData, ids: PatientIds): PatientDay[] {
   const dateOf = dashedMemo()
   const isNew = newVisitTest(data)
@@ -440,7 +497,7 @@ export function toPatientDays(data: StatsRowsData, ids: PatientIds): PatientDay[
   })
 }
 
-// v5·v6 답이면 f = 신환 날이면 그날, 아니면 ''(rxVisitSplit은 f = d만 신환으로 본다, AC-6202.2·AC-6202.4). v2~v4는 첫 내원일
+// v5~v7 답이면 f = 신환 날이면 그날, 아니면 ''(rxVisitSplit은 f = d만 신환으로 본다, AC-6202.2·AC-6202.4). v2~v4는 첫 내원일
 export function toVisitRows(data: StatsRowsData, ids: PatientIds): VisitRow[] {
   const dateOf = dashedMemo()
   const marked = newDays(data)
@@ -471,7 +528,7 @@ export function toStatsExtra(data: StatsRowsData, ids: PatientIds): StatsExtra |
   }
 }
 
-// v5·v6 답의 환자·날 금액 → Worker 메모리 모양(stats-insights AC-6106.2). ids는 진료 줄·접수 줄과 같은 것을 넘긴다(같은 환자 = 같은 번호).
+// v5~v7 답의 환자·날 금액 → Worker 메모리 모양(stats-insights AC-6106.2). ids는 진료 줄·접수 줄과 같은 것을 넘긴다(같은 환자 = 같은 번호).
 // 금액 줄이 없는 답(v2~v4, 도우미 0.11.0 전 v5)이면 null. 이 줄은 Worker 밖으로 나가지 않는다(patientValue가 1명당 숫자로만 바꾼다)
 export function toPatientPays(data: StatsRowsData, ids: PatientIds): ValuePay[] | null {
   const pays = data.extra?.pays
@@ -490,7 +547,7 @@ export function toDoseLines(data: StatsRowsData, ids: PatientIds): DoseLine[] | 
 }
 
 // 환자 → 첫 내원일(YYYY-MM-DD, 접수 줄 patientDays의 것). 첫 내원을 못 찾은 환자는 넣지 않는다(신환이 아니다).
-// v5·v6 답이면 그 환자의 불러온 기간 안 가장 이른 신환 날이고, 신환 날이 없는 환자는 넣지 않는다(AC-6202.3)
+// v5~v7 답이면 그 환자의 불러온 기간 안 가장 이른 신환 날이고, 신환 날이 없는 환자는 넣지 않는다(AC-6202.3)
 export function toFirstVisits(data: StatsRowsData, ids: PatientIds): Map<number, string> {
   const dateOf = dashedMemo()
   const firsts = new Map<number, string>()

@@ -137,7 +137,21 @@ describe('REQ-9902 도우미 0.17.0이 stats.rows 답 v6에 환자·날·처방 
     expectAc('AC-9902.2')
   })
 
-  it('AC-9902.3 도우미 판은 0.17.0이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
+  it('AC-9902.3 도우미 판은 0.18.0이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
     expectAc('AC-9902.3')
+  })
+})
+
+describe('REQ-10018 도우미 0.18.0이 stats.rows 답 v7에 성별·상병·비급여 줄을 더한다 (spec stats-board, C# Precheck.Core.Tests.Stats)', () => {
+  it('AC-10018.1 답 v는 7이고 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 sexes · dx · nonPays를 이 차례로 더한다(대기 시각 칸 없음), 도우미 판은 0.18.0', () => {
+    expectAc('AC-10018.1')
+  })
+
+  it('AC-10018.2 sexes = [차트번호, M|F|null], dx = [차트번호, 진료일, 상병 코드(대문자·점 없음), 주상병 1|0], nonPays = [차트번호, 수납일, 비급여 금액]이고 이름·전화·주민번호·주소 칸은 읽지 않는다', () => {
+    expectAc('AC-10018.2')
+  })
+
+  it('AC-10018.5 새 SQL(성별·상병·비급여 정상수납·미수입금)은 매개변수를 받는 SELECT 하나씩이고 ReadOnlyGuard를 지나며 시험이 글자를 못 박는다', () => {
+    expectAc('AC-10018.5')
   })
 })

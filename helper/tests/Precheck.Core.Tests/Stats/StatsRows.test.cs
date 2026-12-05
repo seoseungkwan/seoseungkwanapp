@@ -183,9 +183,10 @@ public class StatsRowsTests
 
         // v3(AC-2701.1): v2 열쇠 뒤에 비트 전용 세 칸 열쇠 넷이 붙는다. v2 열쇠의 값은 아래 그대로다. v4(AC-4401.1)는 열쇠가 같고 patientDays만 다섯 칸,
         // v5(AC-6201.1)도 열쇠가 같고 patientDays만 여섯 칸이다. 도우미 0.11.0의 v5(spec stats-insights AC-6106.1)는 끝에 pays 열쇠 하나를 더한다.
-        // 도우미 0.17.0의 v6(spec room-rx AC-9902.2)은 v5 열쇠·값 그대로 맨 끝에 doses 열쇠 하나를 더한다
-        Assert.Equal(new[] { "v", "from", "to", "summary", "days", "patientDays", "codes", "rows", "report", "visits", "people", "doctors", "doctorDays", "pays", "doses" }, Json.Keys(root));
-        Assert.Equal(6, root.GetProperty("v").GetInt32());
+        // 도우미 0.17.0의 v6(spec room-rx AC-9902.2)은 v5 열쇠·값 그대로 맨 끝에 doses 열쇠 하나를 더한다.
+        // 도우미 0.18.0의 v7(spec stats-board AC-10018.1)은 v6 열쇠·값 그대로 맨 끝에 sexes·dx·nonPays를 더한다
+        Assert.Equal(new[] { "v", "from", "to", "summary", "days", "patientDays", "codes", "rows", "report", "visits", "people", "doctors", "doctorDays", "pays", "doses", "sexes", "dx", "nonPays" }, Json.Keys(root));
+        Assert.Equal(7, root.GetProperty("v").GetInt32());
         Assert.Equal("2026-09-01", root.GetProperty("from").GetString());
         Assert.Equal("2026-09-30", root.GetProperty("to").GetString());
 
@@ -300,16 +301,16 @@ public class StatsRowsTests
         Assert.Equal(TimeSpan.FromSeconds(150), call.Timeout);
     }
 
-    [Fact(DisplayName = "AC-503.5 AC-2701.1 AC-6201.1 AC-6106.1 AC-9902.2 열쇠 차례는 v·from·to·summary·days·patientDays·codes·rows·report 그대로이고 그 뒤에 v3 열쇠 넷과 pays, 맨 끝에 doses가 붙는다(v는 6)")]
+    [Fact(DisplayName = "AC-503.5 AC-2701.1 AC-6201.1 AC-6106.1 AC-9902.2 AC-10018.1 열쇠 차례는 v·from·to·summary·days·patientDays·codes·rows·report 그대로이고 그 뒤에 v3 열쇠 넷과 pays, doses, 맨 끝에 sexes·dx·nonPays가 붙는다(v는 7)")]
     public void PayloadVersionAndKeyOrder()
     {
         using var rig = StatsFake.Clinic();
         var root = Json.Parse(Assemble(Handle(rig, September)));
 
-        Assert.Equal(6, root.GetProperty("v").GetInt32());
-        Assert.Equal(6, StatsPayload.Version);
+        Assert.Equal(7, root.GetProperty("v").GetInt32());
+        Assert.Equal(7, StatsPayload.Version);
         Assert.Equal(new[] { "v", "from", "to", "summary", "days", "patientDays", "codes", "rows", "report" }, Json.Keys(root).Take(9));
-        Assert.Equal(new[] { "visits", "people", "doctors", "doctorDays", "pays", "doses" }, Json.Keys(root).Skip(9));
+        Assert.Equal(new[] { "visits", "people", "doctors", "doctorDays", "pays", "doses", "sexes", "dx", "nonPays" }, Json.Keys(root).Skip(9));
     }
 
     [Fact(DisplayName = "AC-503.5 AC-4401.1 AC-6201.1 접수 줄은 [차트번호, 진료일, 건수(숫자), 첫 내원일|null, 90일초진 접수 수(숫자), 신환 표시 접수 수(숫자)]이고 처방 없는 접수도 싣고 코드 목록은 건드리지 않는다")]
@@ -357,7 +358,7 @@ public class StatsRowsTests
 
     // ---- AC-4401 90일초진 접수 수 ------------------------------------------------------------------
 
-    [Fact(DisplayName = "AC-4401.1 그날 '3' 접수가 두 건인 환자·날은 다섯째 칸이 2이고 '3'이 없는 줄은 0이다(답의 v는 6, AC-6201.1·AC-9902.2)")]
+    [Fact(DisplayName = "AC-4401.1 그날 '3' 접수가 두 건인 환자·날은 다섯째 칸이 2이고 '3'이 없는 줄은 0이다(답의 v는 7, AC-6201.1·AC-9902.2·AC-10018.1)")]
     public void First90CountsTravel()
     {
         using var rig = StatsFake.Clinic();
@@ -369,7 +370,7 @@ public class StatsRowsTests
         });
         var root = Json.Parse(Assemble(Handle(rig, September)));
 
-        Assert.Equal(6, root.GetProperty("v").GetInt32());
+        Assert.Equal(7, root.GetProperty("v").GetInt32());
         var days = root.GetProperty("patientDays");
         Assert.Equal(new[]
         {
@@ -416,7 +417,7 @@ public class StatsRowsTests
 
     // ---- AC-6201 신환 표시 접수 수 (spec new-mark) ----------------------------------------------------
 
-    [Fact(DisplayName = "AC-6201.1 접수 줄 여섯째 칸은 그 환자·날 센 접수 가운데 신환 표시('1')인 수다(첫 내원일과 상관없이 그대로), 줄은 여섯 칸이고 답의 v는 6(AC-9902.2)")]
+    [Fact(DisplayName = "AC-6201.1 접수 줄 여섯째 칸은 그 환자·날 센 접수 가운데 신환 표시('1')인 수다(첫 내원일과 상관없이 그대로), 줄은 여섯 칸이고 답의 v는 7(AC-9902.2·AC-10018.1)")]
     public void NewMarkCountsTravel()
     {
         using var rig = StatsFake.Clinic();
@@ -428,8 +429,8 @@ public class StatsRowsTests
         });
         var root = Json.Parse(Assemble(Handle(rig, September)));
 
-        Assert.Equal(6, root.GetProperty("v").GetInt32());
-        Assert.Equal(6, StatsPayload.Version);
+        Assert.Equal(7, root.GetProperty("v").GetInt32());
+        Assert.Equal(7, StatsPayload.Version);
         var days = root.GetProperty("patientDays");
         Assert.Equal(new[]
         {

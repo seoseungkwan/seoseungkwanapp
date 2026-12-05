@@ -404,10 +404,56 @@ public sealed class StatsDoseLine
     public decimal Qty { get; }
 }
 
-/// <summary>비트 전용 세 칸 자료 전부(stats.rows v3의 visits·people·doctors·doctorDays)와 v5의 환자·날 금액 pays, v6의 처방 양 줄 doses.</summary>
+/// <summary>성별 줄 [차트번호, 'M'|'F'|null](spec stats-board AC-10018.2). 기간 환자마다 한 줄.</summary>
+public sealed class StatsSexLine
+{
+    public StatsSexLine(string chart, string? sex)
+    {
+        Chart = chart;
+        Sex = sex;
+    }
+
+    public string Chart { get; }
+
+    public string? Sex { get; }
+}
+
+/// <summary>상병 줄 [차트번호, 진료일 YYYYMMDD, 상병 코드(대문자·점 없음), 주상병 여부](spec stats-board AC-10018.2). 환자·진료일·코드마다 한 줄.</summary>
+public sealed class StatsDxLine
+{
+    public StatsDxLine(string chart, string day, string code, bool main)
+    {
+        Chart = chart;
+        Day = day;
+        Code = code;
+        Main = main;
+    }
+
+    public string Chart { get; }
+
+    public string Day { get; }
+
+    public string Code { get; }
+
+    public bool Main { get; }
+}
+
+/// <summary>
+/// 비트 전용 세 칸 자료 전부(stats.rows v3의 visits·people·doctors·doctorDays)와 v5의 환자·날 금액 pays, v6의 처방 양 줄 doses,
+/// v7의 성별 줄 sexes·상병 줄 dx·환자·날 비급여 nonPays(spec stats-board).
+/// </summary>
 public sealed class StatsExtraResult
 {
-    public StatsExtraResult(IReadOnlyList<StatsVisitLine> visits, IReadOnlyList<StatsPerson> people, IReadOnlyList<StatsDoctor> doctors, IReadOnlyList<StatsDoctorDay> doctorDays, IReadOnlyList<StatsPatientPay> pays, IReadOnlyList<StatsDoseLine> doses)
+    public StatsExtraResult(
+        IReadOnlyList<StatsVisitLine> visits,
+        IReadOnlyList<StatsPerson> people,
+        IReadOnlyList<StatsDoctor> doctors,
+        IReadOnlyList<StatsDoctorDay> doctorDays,
+        IReadOnlyList<StatsPatientPay> pays,
+        IReadOnlyList<StatsDoseLine> doses,
+        IReadOnlyList<StatsSexLine> sexes,
+        IReadOnlyList<StatsDxLine> dx,
+        IReadOnlyList<StatsPatientPay> nonPays)
     {
         Visits = visits ?? throw new ArgumentNullException(nameof(visits));
         People = people ?? throw new ArgumentNullException(nameof(people));
@@ -415,6 +461,9 @@ public sealed class StatsExtraResult
         DoctorDays = doctorDays ?? throw new ArgumentNullException(nameof(doctorDays));
         Pays = pays ?? throw new ArgumentNullException(nameof(pays));
         Doses = doses ?? throw new ArgumentNullException(nameof(doses));
+        Sexes = sexes ?? throw new ArgumentNullException(nameof(sexes));
+        Dx = dx ?? throw new ArgumentNullException(nameof(dx));
+        NonPays = nonPays ?? throw new ArgumentNullException(nameof(nonPays));
     }
 
     public IReadOnlyList<StatsVisitLine> Visits { get; }
@@ -428,14 +477,22 @@ public sealed class StatsExtraResult
     public IReadOnlyList<StatsPatientPay> Pays { get; }
 
     public IReadOnlyList<StatsDoseLine> Doses { get; }
+
+    public IReadOnlyList<StatsSexLine> Sexes { get; }
+
+    public IReadOnlyList<StatsDxLine> Dx { get; }
+
+    /// <summary>환자·날 비급여 [차트번호, 수납일, 비급여 금액(원)]. pays와 같은 모양·같은 묶음이다.</summary>
+    public IReadOnlyList<StatsPatientPay> NonPays { get; }
 }
 
 /// <summary>
 /// 비트 전용 세 칸 자료 읽기(REQ-2701). 등록 확인을 마친 세션으로 접수 줄 → 사람 줄 → 달마다 날·원장님 금액(정상수납 → 미수입금) → 원장님 이름
-/// → 달마다 환자·날 금액(정상수납 → 미수입금, spec stats-insights AC-6106.1) → 처방 양 줄(spec room-rx AC-9902.1) 차례로 읽는다.
+/// → 달마다 환자·날 금액(정상수납 → 미수입금, spec stats-insights AC-6106.1) → 처방 양 줄(spec room-rx AC-9902.1)
+/// → 성별 줄 → 상병 줄 → 달마다 환자·날 비급여(정상수납 → 미수입금, spec stats-board AC-10018.2) 차례로 읽는다.
 /// SQL은 StatsSql.Sections 문장만 ReadOnlyGuard로, 시간 제한은 지금 통계 자료 SQL과 같은 150초다.
 /// 하나라도 막히면 BitException(번호만)으로 멈춘다: 반쪽 자료를 돌려주지 않는다. 값 모양이 틀리면 E-BIT-READ-FAILED다.
-/// 환자 표에서는 차트번호·생년월일·주소만 읽고, 주소는 앞부분(AddressHead)만 남긴다.
+/// 환자 표에서는 차트번호·생년월일·주소·성별만 읽고, 주소는 앞부분(AddressHead)만 남긴다.
 /// </summary>
 public static class StatsExtra
 {
@@ -511,9 +568,88 @@ public static class StatsExtra
         foreach (var day in doctorDays) codes.Add(day.Doctor);
         var doctors = DoctorNames(db, codes);
 
-        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액, 그 뒤 처방 양 줄은 맨 끝에 읽는다
-        var pays = PatientPays(db, hospitalScope, first, last);
-        return new StatsExtraResult(visits, people, doctors, doctorDays, pays, Doses(db, visitArgs));
+        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액, 그 뒤 처방 양 줄, 그 뒤 v7 성별·상병·비급여 줄은 맨 끝에 읽는다
+        var pays = PatientSums(db, hospitalScope, first, last, StatsSql.PatientPayNormalSql, StatsSql.PatientPayReceivableSql);
+        var doses = Doses(db, visitArgs);
+        var sexes = Sexes(db, visitArgs);
+        var dx = Diagnoses(db, visitArgs);
+        var nonPays = PatientSums(db, hospitalScope, first, last, StatsSql.NonPayNormalSql, StatsSql.NonPayReceivableSql);
+        return new StatsExtraResult(visits, people, doctors, doctorDays, pays, doses, sexes, dx, nonPays);
+    }
+
+    /// <summary>
+    /// 성별 줄(spec stats-board AC-10018.2): 접수 줄과 같은 매개변수·150초로 한 번 읽는다. 줄 수가 StatsRows.MaxRows를 넘으면 E-STATS-TOO-BIG.
+    /// 성별은 캘린더 찾기(CalendarTargets.Sex)와 같은 규칙: 앞뒤 빈칸을 뺀 PbsSexTyp가 'M'·'F'일 때만 그 글자, 아니면 null.
+    /// 차트번호가 비었으면 빼고, 같은 차트번호(앞뒤 공백 무시)는 첫 줄만 둔다. 차트번호 차례. 이름·전화 등 DB가 더 준 칸은 읽지 않는다.
+    /// </summary>
+    private static List<StatsSexLine> Sexes(IBitDb db, Dictionary<string, object?> visitArgs)
+    {
+        var rows = ReadOnlyGuard.Query(db, StatsSql.SexRowsSql, visitArgs, StatsSql.DataTimeout);
+        if (rows.Count > StatsRows.MaxRows) throw new BitException(StatsErrors.TooBig);
+        var sexes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var chart = OrNull(Text(StatsRows.Cell(row, 0)));
+            var sex = Text(StatsRows.Cell(row, 1));
+            if (chart == null || sexes.ContainsKey(chart)) continue;
+            sexes[chart] = sex == "M" || sex == "F" ? sex : null;
+        }
+        return sexes.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new StatsSexLine(p.Key, p.Value)).ToList();
+    }
+
+    /// <summary>
+    /// 상병 줄(spec stats-board AC-10018.2): 접수 줄과 같은 매개변수·150초로 한 번 읽는다. 줄 수가 StatsRows.MaxRows를 넘으면 E-STATS-TOO-BIG(합치기 전 줄 수).
+    /// 코드는 앞뒤 빈칸과 점을 빼고 대문자로 바꾼다(SQL이 아니라 여기서, 비트 DB 메모리 아끼기). 차트번호가 비었거나 코드가 비었거나 40자를 넘으면 뺀다.
+    /// 같은 (차트번호, 진료일, 코드)는 한 줄이고 주상병이 하나라도 있으면 주상병이다. 차트번호·진료일·코드 차례.
+    /// 진료일이 없거나 주상병 칸이 0·1이 아니면 E-BIT-READ-FAILED.
+    /// </summary>
+    private static List<StatsDxLine> Diagnoses(IBitDb db, Dictionary<string, object?> visitArgs)
+    {
+        var rows = ReadOnlyGuard.Query(db, StatsSql.DxRowsSql, visitArgs, StatsSql.DataTimeout);
+        if (rows.Count > StatsRows.MaxRows) throw new BitException(StatsErrors.TooBig);
+        var lines = new Dictionary<(string Chart, string Day, string Code), bool>();
+        foreach (var row in rows)
+        {
+            var chart = OrNull(Text(StatsRows.Cell(row, 0)));
+            var day = Text(StatsRows.Cell(row, 1)) ?? throw new BitException(BitErrors.ReadFailed);
+            var code = DxCode(StatsRows.Cell(row, 2));
+            var main = MainFlag(StatsRows.Cell(row, 3));
+            if (chart == null || code == null) continue;
+            var key = (chart, day, code);
+            lines[key] = main || (lines.TryGetValue(key, out var seen) && seen);
+        }
+        return lines
+            .OrderBy(p => p.Key.Chart, StringComparer.Ordinal)
+            .ThenBy(p => p.Key.Day, StringComparer.Ordinal)
+            .ThenBy(p => p.Key.Code, StringComparer.Ordinal)
+            .Select(p => new StatsDxLine(p.Key.Chart, p.Key.Day, p.Key.Code, p.Value))
+            .ToList();
+    }
+
+    /// <summary>상병 코드: 앞뒤 빈칸·점을 빼고 대문자(불변 문화)로. 남는 것이 없거나 40자를 넘으면 null(Worker isCode와 같은 한도).</summary>
+    private static string? DxCode(object? value)
+    {
+        var text = Text(value);
+        if (text == null) return null;
+        var code = text.Replace(".", string.Empty).Trim().ToUpperInvariant();
+        return code.Length == 0 || code.Length > MaxCodeLength ? null : code;
+    }
+
+    /// <summary>주상병 칸: 숫자 1이면 참, 0이면 거짓. 그 밖(NULL·글자·다른 수)은 E-BIT-READ-FAILED(값을 예외 글에 싣지 않는다).</summary>
+    private static bool MainFlag(object? value)
+    {
+        if (value == null) throw new BitException(BitErrors.ReadFailed);
+        long flag;
+        try
+        {
+            flag = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        }
+        catch (Exception e) when (e is FormatException || e is InvalidCastException || e is OverflowException)
+        {
+            throw new BitException(BitErrors.ReadFailed);
+        }
+        if (flag != 0 && flag != 1) throw new BitException(BitErrors.ReadFailed);
+        return flag == 1;
     }
 
     /// <summary>
@@ -599,17 +735,18 @@ public static class StatsExtra
     }
 
     /// <summary>
-    /// 환자·날 금액(spec stats-insights AC-6106.1): 날·원장님 금액과 같은 달 나누기로 달마다 정상수납 → 미수입금을 읽는다(같은 기준 줄의 OrpTotAmt).
+    /// 환자·날 금액(spec stats-insights AC-6106.1)과 환자·날 비급여(spec stats-board AC-10018.2): 날·원장님 금액과 같은 달 나누기로 달마다
+    /// 정상수납 → 미수입금을 읽는다(같은 기준 줄의 OrpTotAmt, 비급여는 OrpNonAmt).
     /// 같은 (차트번호, 수납일)은 decimal로 다 더한 뒤 원 미만을 버리고(반올림하지 않음, 0 쪽으로) 0원 줄은 뺀다. 환불이 더 큰 날의 음수는 그대로 둔다.
     /// 차트번호가 비어 있으면 환자가 없어 뺀다. 차트번호·수납일 차례.
     /// 싣는 줄이 다른 줄과 같은 상한(StatsRows.MaxRows)을 넘으면 같은 E-STATS-TOO-BIG이다(AC-6106.6 — 웹이 답 전체를 모양 오류로 거절하지 않게).
     /// </summary>
-    private static List<StatsPatientPay> PatientPays(IBitDb db, string hospitalScope, DateTime first, DateTime last)
+    private static List<StatsPatientPay> PatientSums(IBitDb db, string hospitalScope, DateTime first, DateTime last, string normalSql, string receivableSql)
     {
         var sums = new Dictionary<(string Chart, string Day), decimal>();
         foreach (var args in MonthArgs(hospitalScope, first, last))
         {
-            foreach (var sql in new[] { StatsSql.PatientPayNormalSql, StatsSql.PatientPayReceivableSql })
+            foreach (var sql in new[] { normalSql, receivableSql })
             {
                 foreach (var row in ReadOnlyGuard.Query(db, sql, args, StatsSql.DataTimeout))
                 {
