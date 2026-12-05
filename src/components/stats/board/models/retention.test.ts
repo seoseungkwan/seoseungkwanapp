@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { revisitRates, statsRange } from '@/components/stats/view'
+import type { DropoffLine } from '@/types/stats'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
+import type { BoardData } from '../collect'
 import { itemsOf } from '../registry'
-import { DS, OCT_PERIOD, Q12, Q30, retentionBoard, retentionDays, TODAY, WIDE_DROPOFF } from '../fixtures/retention'
+import { DS, INJ, OCT_PERIOD, PT, Q12, Q30, retentionBoard, retentionDays, TODAY, WIDE_DROPOFF } from '../fixtures/retention'
 import { MODELS } from './retention'
 
 // 재방문·이탈 탭 카드 모델 14개(stats-board REQ-10013 · REQ-10004): (BoardData, 거르기) → CardModel, 순수.
@@ -154,8 +156,8 @@ describe('AC-10013.1 31 몇 번까지 받나: 저장본 wide 줄(지금 dropoff)
     const first = tabs[0]!.viz as Extract<Viz, { kind: 'hbars' }>
     expect(first.rows.map((row) => row.label)).toEqual(['1회', '2회', '3회', '4회', '5회', '6회', '10회'])
     expect(first.rows[1]?.value).toBe(rateOf(line.atLeast[1], line.n))
-    expect(m.phrase).toBe(`${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
-    expect(m.compare).toBe(`도수치료 신환 ${line.n}명`)
+    // 묶음이 여럿일 때 머리 글 · 칸마다 글은 AC-10030.3(아래)
+    expect(tabs[0]!.note).toBe(`도수치료 신환 ${line.n}명 · ${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
   })
 
   it('AC-10013.1: 묶음을 고르면 그 묶음 줄 하나, 원장님 · 코드는 board 합계 줄', () => {
@@ -165,6 +167,74 @@ describe('AC-10013.1 31 몇 번까지 받나: 저장본 wide 줄(지금 dropoff)
     expect(byDoc.tabs.map((tab) => tab.name)).toEqual(['도수치료', '물리치료'])
     expect(ok(model('c31', BY_CODE)).viz?.kind).toBe('hbars')
     expect(ok(model('c31', BY_CODE)).compare).toBe('DS060 신환 1명')
+  })
+})
+
+// 31에 묶음 몇 개의 몇 번까지 받나 줄을 넣은 자료(묶음 이름도 바꿀 수 있게)
+function withDropoff(lines: DropoffLine[], names: Readonly<Record<string, string>> = {}): BoardData {
+  const base = retentionBoard(OCT_PERIOD)
+  return {
+    ...base,
+    clinic: { ...base.clinic, groups: base.clinic.groups.map((g) => ({ ...g, name: names[g.key] ?? g.name })) },
+    slices: { ...base.slices, retention: { ...base.slices.retention, dropoff: lines } },
+  }
+}
+// 도수 2회째 30.0% · 주사 3회째 50.0%(가장 큼) · 물리 4회째 25.0%
+const THREE: DropoffLine[] = [
+  { group: DS, n: 10, atLeast: [10, 7, 5, 3, 2, 2], ten: 1, once: 3, average: 3.2, drop: 1 },
+  { group: INJ, n: 8, atLeast: [8, 6, 2, 1, 1, 0], ten: 0, once: 2, average: 2.4, drop: 2 },
+  { group: PT, n: 4, atLeast: [4, 3, 3, 2, 1, 1], ten: 0, once: 1, average: 3.5, drop: 3 },
+]
+
+describe('AC-10030.3 31 몇 번까지 받나: 묶음이 여럿이면 칸마다 글 · 머리 글은 가장 많이 빠지는 묶음', () => {
+  it('AC-10030.3: 칸마다 note = "{묶음} 신환 {n}명 · {k}회째에 가장 많이 빠져요 ({몫})"', () => {
+    const m = ok(MODELS.c31!(withDropoff(THREE), ALL))
+    const tabs = (m.viz as Extract<Viz, { kind: 'tabs' }>).tabs
+    expect(tabs.map((tab) => [tab.name, tab.note])).toEqual([
+      ['도수치료', '도수치료 신환 10명 · 2회째에 가장 많이 빠져요 (30.0%)'],
+      ['주사', '주사 신환 8명 · 3회째에 가장 많이 빠져요 (50.0%)'],
+      ['물리치료', '물리치료 신환 4명 · 4회째에 가장 많이 빠져요 (25.0%)'],
+    ])
+  })
+
+  it('AC-10030.3: 머리 글은 고른 칸과 상관없이 한 회차에 빠진 몫이 가장 큰 묶음이고, 꼬리 글(compare)은 없다', () => {
+    const m = ok(MODELS.c31!(withDropoff(THREE), ALL))
+    expect(m.phrase).toBe('3회째에 가장 많이 빠지는 묶음은 주사예요 (50.0%)')
+    expect(m.compare).toBeNull()
+    // 원장님을 골라도 묶음이 여럿이면 같은 꼴
+    const byDoc = ok(model('c31', BY_DOC))
+    expect(byDoc.viz?.kind).toBe('tabs')
+    expect(byDoc.phrase).toMatch(/^\d+회째에 가장 많이 빠지는 묶음은 .+(이에요|예요) \(\d+\.\d%\)$/)
+    expect(byDoc.compare).toBeNull()
+  })
+
+  it('AC-10030.3: 묶음 이름 끝 글자 받침에 따라 "이에요" / "예요"(영어 L · M · N · R과 단어 끝 k는 받침)', () => {
+    const cases: [string, string][] = [
+      ['체외충격파', '체외충격파예요'],
+      ['도수치료', '도수치료예요'],
+      ['신경차단술', '신경차단술이에요'],
+      ['C-arm', 'C-arm이에요'],
+      ['Block', 'Block이에요'],
+      ['SONO', 'SONO예요'],
+      ['기본PT', '기본PT예요'],
+      ['TPI 3', 'TPI 3이에요'],
+    ]
+    for (const [name, said] of cases) {
+      const m = ok(MODELS.c31!(withDropoff(THREE, { [INJ]: name }), ALL))
+      expect(m.phrase, name).toBe(`3회째에 가장 많이 빠지는 묶음은 ${said} (50.0%)`)
+    }
+  })
+
+  it('AC-10030.3: 묶음이 하나면 지금 그대로(머리 글 · 꼬리 글, 칸 없음)', () => {
+    const one = ok(MODELS.c31!(withDropoff([THREE[1]!]), ALL))
+    expect(one.viz?.kind).toBe('hbars')
+    expect(one.phrase).toBe('3회째에 가장 많이 빠져요 (50.0%)')
+    expect(one.compare).toBe('주사 신환 8명')
+    const picked = ok(model('c31', BY_GROUP))
+    const line = WIDE_DROPOFF[0]!
+    expect(picked.viz?.kind).toBe('hbars')
+    expect(picked.phrase).toBe(`${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
+    expect(picked.compare).toBe(`도수치료 신환 ${line.n}명`)
   })
 })
 

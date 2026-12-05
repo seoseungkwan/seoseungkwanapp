@@ -22,8 +22,12 @@ export type VizProps = {
   onRow?: (key: string) => void
 }
 
-const TAB_GROUP = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
-const TAB_BUTTON = 'h-7.5 cursor-pointer border-l border-line-strong px-3 text-small first:border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+// 칸마다 따로 테두리 단추 — 자리가 모자라면 다음 줄로 넘기고(사이 8px) 칸 이름은 한 줄(REQ-10030, 시안 tabs-wrap.html)
+const TAB_ROW = 'mb-3 flex flex-wrap gap-2'
+const TAB_BUTTON =
+  'h-7.5 cursor-pointer whitespace-nowrap rounded-control border px-3 text-small focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const TAB_ON = `${ds.segment.on} border-accent`
+const TAB_OFF = `${ds.segment.off} border-line-strong bg-surface`
 
 function Tabs({ viz, ...rest }: Omit<VizProps, 'viz'> & { viz: Extract<VizModel, { kind: 'tabs' }> }) {
   const [pick, setPick] = useState(0)
@@ -32,14 +36,15 @@ function Tabs({ viz, ...rest }: Omit<VizProps, 'viz'> & { viz: Extract<VizModel,
   const shown = viz.tabs[at]!
   return (
     <div>
-      <div className={`${TAB_GROUP} mb-3`}>
+      <div className={TAB_ROW}>
         {viz.tabs.map((tab, i) => (
-          <button key={`${i}:${tab.name}`} type="button" aria-pressed={i === at} onClick={() => setPick(i)} className={`${TAB_BUTTON} ${i === at ? ds.segment.on : ds.segment.off}`}>
+          <button key={`${i}:${tab.name}`} type="button" aria-pressed={i === at} onClick={() => setPick(i)} className={`${TAB_BUTTON} ${i === at ? TAB_ON : TAB_OFF}`}>
             {tab.name}
           </button>
         ))}
       </div>
       <Viz key={at} viz={shown.viz} {...rest} />
+      {shown.note !== undefined && shown.note !== '' ? <p className="mt-3 text-small text-st-muted">{shown.note}</p> : null}
     </div>
   )
 }

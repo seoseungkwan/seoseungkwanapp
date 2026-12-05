@@ -5,7 +5,7 @@ import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
 import { MINUS, autoDigits, fmtMan, fmtNumber } from '../format'
 
-// SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 폭포 · 도넛.
+// SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
 // 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
 // 끝나지 않는 수 · null은 그리지 않는다(AC-10004.7). 집계 중 마지막 막대는 같은 그림 안 빗금 무늬 + 흐리게(AC-10003.4).
 // 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20)
@@ -359,63 +359,94 @@ export function StackChart({ viz, size }: { viz: Stack; size: ItemSize }) {
   )
 }
 
-// ── 폭포(처음 · 끝 칸은 합계, 가운데 칸은 바뀐 값) ─────────
+// ── 매출 증감 원인(가운데 줄 기준 가로 막대, REQ-10029 · design.md §14) ─────────
+// 줄 = steps[1 … n−2](바뀐 값) + 합계(그 합). 처음 · 끝 단계(앞 · 이번 매출)는 그리지 않는다(카드 꼬리 글에 있음).
+// 늘어난 값은 가운데 줄 오른쪽(positive) · 줄어든 값은 왼쪽(negative), 길이는 네 값 가운데 가장 큰 절댓값에 비례(0이 아니면 적어도 2px).
+// 작은 카드는 글자 없이 막대만. 막대 .gw는 가운데 줄에서 바깥으로 자란다(오른쪽 막대 왼쪽 끝 · 왼쪽 막대 오른쪽 끝 기준, fill-box)
+
+const WON_PER_MAN = 10_000
+
+/** 원 값 → '+1억 2,000만 원' · '−3,542만 원'(만 원 아래 버림) · '−8,300원' · '0원'. 억이 딱 떨어지면 '1억 원' */
+export function causeText(won: number): string {
+  const sign = won > 0 ? '+' : won < 0 ? MINUS : ''
+  const abs = Math.abs(won)
+  if (abs < WON_PER_MAN) {
+    const text = fmtNumber(abs)
+    return text === '0' ? '0원' : `${sign}${text}원`
+  }
+  const man = fmtMan(abs / WON_PER_MAN)
+  return `${sign}${man}${man.endsWith('억') ? ' 원' : '만 원'}`
+}
+
+const toneOf = (v: number) => (v > 0 ? 'text-positive' : v < 0 ? 'text-negative' : 'text-st-muted')
 
 export function WaterfallChart({ viz, size }: { viz: Waterfall; size: ItemSize }) {
   const n = viz.steps.length
-  if (n === 0) return null
+  if (n < 3) return null
+  const moves = viz.steps.slice(1, -1).map((step) => ({ label: step.label, value: fin(step.value) ? step.value : 0, total: false }))
+  const rows = [...moves, { label: '합계', value: moves.reduce((sum, row) => sum + row.value, 0), total: true }]
   const W = WIDTH[size]
-  const H = BAR_H[size]
   const small = size === 'S'
-  const pl = small ? 0 : 6
-  const pr = pl
-  const pt = small ? 2 : 20
-  const pb = small ? 0 : 22
-  let run = 0
-  const bars = viz.steps.map((step, i) => {
-    const v = fin(step.value) ? step.value : 0
-    const total = i === 0 || i === n - 1
-    if (total) {
-      run = v
-      return { a: 0, b: v, v, total, label: step.label }
-    }
-    const a = run
-    run += v
-    return { a, b: run, v, total, label: step.label }
-  })
-  const top = Math.max(0, ...bars.map((b) => Math.max(b.a, b.b))) * 1.04
-  const moves = bars.filter((b) => !b.total).map((b) => Math.min(b.a, b.b))
-  const low = moves.length > 0 ? Math.min(...moves) : 0
-  const mn = Math.min(0, low) < 0 ? low * 1.1 : low * 0.9
-  const mx = top > mn ? top : mn + 1
-  const Y = (v: number) => Math.min(H - pb, Math.max(pt, pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))))
-  const cw = (W - pl - pr) / n
-  const bw = Math.min(cw * 0.56, 52)
+  const lw = small ? 0 : 84
+  const vw = small ? 0 : 104
+  const rh = small ? 10 : 34
+  const pt = small ? 2 : 8
+  const gap = small ? 4 : 10
+  const bh = small ? 7 : 16
+  const body = pt + rh * rows.length + gap
+  const H = small ? 48 : body + 12
+  const mid = (lw + (W - vw)) / 2
+  const half = (W - vw - lw) / 2 - 4
+  const top = Math.max(1, ...rows.map((row) => Math.abs(row.value)))
   return (
     <Svg w={W} h={H}>
-      {bars.map((b, i) => {
-        const x = pl + cw * i + (cw - bw) / 2
-        const y1 = Y(Math.max(b.a, b.b))
-        const y2 = b.total ? H - pb : Y(Math.min(b.a, b.b))
-        const tone = b.total ? 'text-st-h4' : b.v >= 0 ? 'text-positive' : 'text-negative'
-        const text = b.total ? fmtNumber(b.v) : `${b.v >= 0 ? '+' : MINUS}${fmtNumber(Math.abs(b.v))}`
+      <line x1={px(mid)} x2={px(mid)} y1={pt - 2} y2={body} stroke="currentColor" className="text-st-line-2" />
+      {rows.map((row, i) => {
+        const y = pt + rh * i + (row.total ? gap : 0)
+        const cy = y + rh / 2
+        const v = row.value
+        const w = v === 0 ? 0 : Math.max(2, (Math.abs(v) / top) * half)
+        const tone = toneOf(v)
+        const weight = row.total ? 'font-semibold' : 'font-medium'
         return (
           <g key={i}>
-            <rect className={cx('gb', tone)} style={order(i)} x={px(x)} y={px(y1)} width={px(bw)} height={px(Math.max(2, y2 - y1))} rx="2" fill="currentColor" />
+            {row.total ? <line x1="0" x2={W} y1={px(y - gap / 2)} y2={px(y - gap / 2)} stroke="currentColor" className="text-st-line" /> : null}
             {small ? null : (
-              <>
-                <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y1 - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
-                  {text}
-                </text>
-                <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
-                  {b.label}
-                </text>
-              </>
+              <text x="0" y={px(cy + 4)} fontSize="12" fill="currentColor" className={cx(weight, row.total ? 'text-st-ink' : 'text-st-ink-2')}>
+                {row.label}
+              </text>
+            )}
+            {w > 0 ? (
+              <rect
+                className={cx('gw', tone)}
+                style={{ ...order(i), transformBox: 'fill-box', transformOrigin: v > 0 ? '0% 50%' : '100% 50%' }}
+                x={px(v > 0 ? mid : mid - w)}
+                y={px(cy - bh / 2)}
+                width={px(w)}
+                height={bh}
+                rx={small ? 2 : 3}
+                fill="currentColor"
+                opacity={row.total ? undefined : '0.88'}
+              />
+            ) : null}
+            {small ? null : (
+              <text className={cx('gf', weight, tone)} style={order(i)} x={W} y={px(cy + 4)} textAnchor="end" fontSize="12" fill="currentColor">
+                {causeText(v)}
+              </text>
             )}
           </g>
         )
       })}
-      {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
+      {small ? null : (
+        <>
+          <text x={px(mid - 6)} y={H - 6} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
+            ◀ 줄어듦
+          </text>
+          <text x={px(mid + 6)} y={H - 6} fontSize="10.5" fill="currentColor" className="text-st-muted">
+            늘어남 ▶
+          </text>
+        </>
+      )}
     </Svg>
   )
 }
