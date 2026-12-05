@@ -197,18 +197,18 @@
 ## TASK-25: 그림 고침 둘 (매출 증감 원인 가로 막대 · 카드 안 나눠 보기 칸 줄 넘김)
 - Phase: 5
 - REQ: REQ-10029, REQ-10030
-- AC: AC-10029.1, AC-10029.2, AC-10029.3, AC-10029.4, AC-10029.5, AC-10030.1, AC-10030.2, AC-10030.3
-- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, docs/mockups/stats-board/tabs-wrap.html
-- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/retention.test.ts
+- AC: AC-10029.1, AC-10029.2, AC-10029.3, AC-10029.4, AC-10029.5, AC-10030.1, AC-10030.2, AC-10030.3, AC-10030.4
+- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, docs/mockups/stats-board/tabs-wrap.html, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts
+- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/retention.test.ts, src/components/stats/board/export/summaryLines.test.ts
 - TDD: required — design.md §14 · §15 그대로. TASK-24와 파일이 겹치지 않아 함께 돈다. 시험은 네 줄 이름 · 막대 방향(x가 가운데 줄 왼쪽/오른쪽) · 길이 비례 · 숫자 글(만 원 · 원 · 0원 · 부호) · 합계 굵게 · S 글자 없음 · NaN/무한 0 · 단계 3개 미만 null · rect의 transform-origin을 본다.
 
-## TASK-26: 마우스를 대면 숫자 · 뜻
+## TASK-26: 마우스를 대면 숫자 · 뜻 + 매출 증감 원인 쉬운 이름
 - Phase: 6
-- REQ: REQ-10031
-- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4
-- Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, docs/mockups/stats-board/hover-tips.html
-- Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
-- TDD: required — design.md §16 그대로. TASK-25(Charts.tsx · Viz.test.tsx)가 합쳐진 뒤 혼자 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 카드 7 local 뜻 · 표 머리 title · 환자 값 없음을 본다.
+- REQ: REQ-10031, REQ-10033
+- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4, AC-10033.1, AC-10033.2, AC-10033.3, AC-10033.4
+- Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts, src/components/stats/board/BoardCard.test.tsx, docs/mockups/stats-board/hover-tips.html, docs/mockups/stats-board/index.html
+- Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, src/components/stats/board/models/revenue.test.ts
+- TDD: required — design.md §16 · §18 그대로. TASK-25(Charts.tsx · Viz.test.tsx)가 합쳐진 뒤 혼자 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 카드 7 local 뜻 · 표 머리 title · 환자 값 없음을 본다.
 
 ## TASK-27: 치료사 묶음 빼기
 - Phase: 6

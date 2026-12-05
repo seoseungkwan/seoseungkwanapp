@@ -15,7 +15,7 @@
   /* 브라우저가 띄우는 작은 글 상자(모양은 브라우저마다 조금 다름) */
   .tip { position: absolute; z-index: 3; max-width: 260px; padding: 5px 8px; background: #FFFFFF; border: 1px solid #8A97AB; font-size: 12px; line-height: 17px; color: #1B2638; box-shadow: 1px 2px 3px rgba(0, 0, 0, .18); white-space: pre-line; }
   .cap { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 8px; }
-  .wf { display: grid; grid-template-columns: 84px 1fr 104px; align-items: center; row-gap: 14px; font-size: 12px; }
+  .wf { display: grid; grid-template-columns: 150px 1fr 104px; align-items: center; row-gap: 14px; font-size: 12px; }
   .wf .bar { height: 16px; border-radius: 3px; }
   .wf .v { text-align: right; font-weight: 600; }
 </style>
@@ -45,11 +45,11 @@
     <div class="card">
       <p class="ch">매출 증감 원인 나누기</p>
       <div class="wf">
-        <span class="term">환자 수</span><span style="display:flex;justify-content:flex-end;padding-right:50%"><span class="bar" style="width: 100%; background:#C2410C"></span></span><span class="v" style="color:#C2410C">−3,542만 원</span>
-        <span class="term" style="font-weight:700;color:#1B2638">건당 진료비</span><span style="padding-left:50%"><span class="bar" style="display:block;width: 13%; background:#15803D"></span></span><span class="v" style="color:#15803D">+471만 원</span>
-        <span class="term">치료 구성</span><span style="padding-left:50%"><span class="bar" style="display:block;width: 31%; background:#15803D"></span></span><span class="v" style="color:#15803D">+1,105만 원</span>
+        <span class="term">내원이 줄어서</span><span style="display:flex;justify-content:flex-end;padding-right:50%"><span class="bar" style="width: 100%; background:#C2410C"></span></span><span class="v" style="color:#C2410C">−3,542만 원</span>
+        <span class="term" style="font-weight:700;color:#1B2638">한 번 진료비가 올라서</span><span style="padding-left:50%"><span class="bar" style="display:block;width: 13%; background:#15803D"></span></span><span class="v" style="color:#15803D">+471만 원</span>
+        <span class="term">비싼 치료를 더 받아서</span><span style="padding-left:50%"><span class="bar" style="display:block;width: 31%; background:#15803D"></span></span><span class="v" style="color:#15803D">+1,105만 원</span>
       </div>
-      <div class="tip" style="left: 70px; top: 96px">건당 진료비: 한 번 올 때 내는 진료비가 달라져서 생긴 매출 차이예요.</div>
+      <div class="tip" style="left: 120px; top: 96px">한 번 진료비가 올라서: 같은 치료를 받아도 한 번에 낸 돈이 달라져서 생긴 매출 차이예요.</div>
       <p style="margin: 26px 0 0; font-size: 12px; color: var(--muted)">카드 표 머리 · 범례 · 네 칸 이름도 같은 낱말이면 같은 뜻이 떠요.</p>
     </div>
   </div>

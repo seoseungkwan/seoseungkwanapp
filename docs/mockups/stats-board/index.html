@@ -597,25 +597,27 @@ function donut({ parts, center, sub, fmt = nf, unit = '' }) {
   return `<div class="dn"><svg viewBox="0 0 120 120" width="150" height="150" aria-hidden="true">${arcs}<text x="60" y="58" text-anchor="middle" font-size="15" font-weight="600" fill="#172B4D">${esc(center)}</text><text x="60" y="75" text-anchor="middle" font-size="10" fill="#5B6B82">${esc(sub || '')}</text></svg><ul class="dn-l">${parts.map((p) => `<li><i style="background:${p.c}"></i><span>${esc(p.l)}</span><b>${fmt(p.v)}${unit}</b><em>${f1((p.v / tot) * 100)}%</em></li>`).join('')}</ul></div>`;
 }
 function waterfall({ steps, fmt = nf, W = 456 }) {
-  // 가운데 줄에서 늘어난 것은 오른쪽(초록) · 줄어든 것은 왼쪽(주황)으로 뻗는 가로 막대. 맨 아래 '합계'는 세 값을 더한 매출 차이(사용자 12-05 "위에서 아래로 내려오는거같아" · "이상하지않음?")
-  const moves = steps.filter((s) => s.kind !== 'total').map((s) => ({ l: s.l, v: s.v }));
-  const sum = moves.reduce((a, s) => a + s.v, 0);
-  const rows = [...moves, { l: '합계', v: sum, total: true }];
+  // 가운데 줄에서 늘어난 것은 오른쪽(초록) · 줄어든 것은 왼쪽(주황). 줄마다 쉬운 이름 + 어떻게 나온 숫자인지 작은 글(사용자 12-05 "환자수 -3000만원인게 이해가 잘안돼")
+  const moves = steps.filter((s) => s.kind !== 'total').map((s) => ({ l: s.l, v: s.v, sub: s.sub }));
+  const first = steps[0], last = steps[steps.length - 1];
+  const sum = last.v - first.v;
+  const rows = [...moves, { l: '합계', v: sum, total: true, sub: `${first.l} ${fmt(first.v)}만 원 → ${last.l} ${fmt(last.v)}만 원` }];
   const mx = Math.max(1, ...rows.map((r) => Math.abs(r.v)));
-  const lw = 84, vw = 104, rh = 34, pt = 8, gap = 10, H = pt + rh * rows.length + gap + 6;
+  const lw = 150, vw = 96, rh = 46, pt = 6, gap = 12, H = pt + rh * rows.length + gap + 8;
   const x0 = lw, x1 = W - vw, mid = (x0 + x1) / 2, half = (x1 - x0) / 2 - 4;
   const sign = (v) => (v > 0 ? '+' : v < 0 ? '−' : '');
-  let g = `<line x1="${mid}" x2="${mid}" y1="${pt - 2}" y2="${H - 4}" stroke="#CBD3DF"/>`;
+  let g = `<line x1="${mid}" x2="${mid}" y1="${pt - 2}" y2="${H - 14}" stroke="#CBD3DF"/>`;
   rows.forEach((r, i) => {
-    const y = pt + rh * i + (r.total ? gap : 0); const cy = y + rh / 2; const w = Math.max(2, (Math.abs(r.v) / mx) * half);
-    const col = r.total ? (r.v >= 0 ? '#15803D' : '#C2410C') : r.v >= 0 ? '#15803D' : '#C2410C';
+    const y = pt + rh * i + (r.total ? gap : 0); const cy = y + 16; const w = Math.max(2, (Math.abs(r.v) / mx) * half);
+    const col = r.v >= 0 ? '#15803D' : '#C2410C';
     if (r.total) g += `<line x1="0" x2="${W}" y1="${(y - gap / 2).toFixed(1)}" y2="${(y - gap / 2).toFixed(1)}" stroke="#E3E8EF"/>`;
-    g += `<text x="0" y="${(cy + 4).toFixed(1)}" font-size="12" fill="${r.total ? '#1B2638' : '#3B4A63'}" font-weight="${r.total ? 700 : 500}">${r.l}</text>`;
+    g += `<text x="0" y="${(cy + 4).toFixed(1)}" font-size="12.5" fill="#1B2638" font-weight="${r.total ? 700 : 600}">${r.l}</text>`;
+    if (r.sub) g += `<text x="0" y="${(cy + 21).toFixed(1)}" font-size="11" fill="#5B6B82">${r.sub}</text>`;
     const bx = r.v >= 0 ? mid : mid - w;
-    g += `<rect class="gw" style="--i:${i};transform-origin:${r.v >= 0 ? `${mid}px` : `${mid}px`} 50%" x="${bx.toFixed(1)}" y="${(cy - 8).toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="3" fill="${col}"${r.total ? ' opacity="1"' : ' opacity=".88"'}/>`;
-    g += `<text class="gf" x="${W}" y="${(cy + 4).toFixed(1)}" text-anchor="end" font-size="12" font-weight="${r.total ? 700 : 600}" fill="${col}">${sign(r.v)}${fmt(Math.abs(r.v))}만 원</text>`;
+    g += `<rect class="gw" style="--i:${i}" x="${bx.toFixed(1)}" y="${(cy - 8).toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="3" fill="${col}" opacity="${r.total ? 1 : 0.88}"/>`;
+    g += `<text class="gf" x="${W}" y="${(cy + 4).toFixed(1)}" text-anchor="end" font-size="12.5" font-weight="${r.total ? 700 : 600}" fill="${col}">${sign(r.v)}${fmt(Math.abs(r.v))}만 원</text>`;
   });
-  g += `<text x="${(mid - 6).toFixed(1)}" y="${H - 0}" text-anchor="end" font-size="10.5" fill="#8A97AB">◀ 줄어듦</text><text x="${(mid + 6).toFixed(1)}" y="${H - 0}" font-size="10.5" fill="#8A97AB">늘어남 ▶</text>`;
+  g += `<text x="${(mid - 6).toFixed(1)}" y="${H}" text-anchor="end" font-size="10.5" fill="#8A97AB">◀ 매출 줄임</text><text x="${(mid + 6).toFixed(1)}" y="${H}" font-size="10.5" fill="#8A97AB">매출 늘림 ▶</text>`;
   return svgw(W, H + 6, g);
 }
 function heat({ rows, cols, vals, fmt = (v) => f1(v), max, hiRow = -1, empty = '–' }) {
@@ -756,8 +758,8 @@ add({ id: 'c14', cat: '14', tab: 'revenue', g: 'r2', t: '1회 진료비 구간',
   make: (c) => { const v = fit([612, 1104, 598, 157].map((x, i) => x * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.06))), sc(c, 2471, 'v')); const lo = ((v[0] + v[1]) / v.reduce((a, b) => a + b, 0)) * 100; return { hl: { ph: `3만 원 아래 ${f1(lo)}%` }, cmp: '매출 몫: 1만 미만 4.1% · 1~3만 18.9% · 3~10만 41.0% · 10만+ 36.0%', ...K.bars({ labels: ['1만 미만', '1~3만', '3~10만', '10만 넘게'], values: v, colors: [PAL[2], PAL[0], PAL[1], PAL[3]], vh: '내원(건)', lh: '구간' }) }; } });
 add({ id: 'c7', cat: '7', tab: 'revenue', g: 'r3', t: '매출 증감 원인 나누기', size: 'M', st: 'b저장', src: 'now', doc: true, how: '앞 기간에서 이번 기간까지 달라진 매출을 환자 수 · 건당 진료비 · 치료 구성 세 가지로 나눠요.',
   make: (c) => { const k = sc(c, 1, 'w'); const a = Math.round(270 * k * (1 + jr(ck(c) + 'a') * (isDef(c) ? 0 : 0.4))), b = Math.round(560 * k * (1 + jr(ck(c) + 'b') * (isDef(c) ? 0 : 0.3))), d = Math.round(290 * k * (1 + jr(ck(c) + 'd') * (isDef(c) ? 0 : 0.4))); const now = Math.round(12340 * k); const prev = now - a - b - d;
-    const wf = new URLSearchParams(location.search).get('wf') === 'down'; const A = wf ? -3542 : a, B = wf ? 471 : b, D = wf ? 1105 : d, NOW = wf ? 26673 : now, PREV = wf ? 28640 : prev; const steps = [{ l: prevLabel(c), v: PREV, kind: 'total' }, { l: '환자 수', v: A }, { l: '건당 진료비', v: B }, { l: '치료 구성', v: D }, { l: curLabel(c), v: NOW, kind: 'total' }]; const big = [['환자 수', A], ['건당 진료비', B], ['치료 구성', D]].sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))[0];
-    return { hl: { ph: `${big[0]}${jo(big[0], '이', '가')} 가장 크게 ${big[1] >= 0 ? '올렸어요' : '내렸어요'} (${big[1] >= 0 ? '+' : '−'}${man(Math.abs(big[1]))}만 원)` }, viz: (W) => waterfall({ steps, fmt: man, W }), cmp: `${steps[0].l} ${man(steps[0].v)}만 원 → ${steps[4].l} ${man(steps[4].v)}만 원`, tab: { cols: ['단계', '만원'], rows: steps.map((s) => [s.l, s.kind === 'total' ? man(s.v) : `${s.v >= 0 ? '+' : '−'}${man(Math.abs(s.v))}`]) } }; } });
+    const wf = new URLSearchParams(location.search).get('wf') === 'down'; const A = wf ? -3542 : a, B = wf ? 471 : b, D = wf ? 1105 : d, NOW = wf ? 26673 : now, PREV = wf ? 28640 : prev; const V0 = wf ? 2086 : 2060, V1 = wf ? 1828 : 2110; const per0 = Math.trunc((PREV * 10000) / V0); const dv = V1 - V0; const steps = [{ l: prevLabel(c), v: PREV, kind: 'total' }, { l: dv < 0 ? '내원이 줄어서' : '내원이 늘어서', v: A, sub: `${nf(V0)}건 → ${nf(V1)}건(${dv < 0 ? '−' : '+'}${nf(Math.abs(dv))}건) × 한 번 평균 ${nf(per0)}원` }, { l: B >= 0 ? '한 번 진료비가 올라서' : '한 번 진료비가 내려서', v: B, sub: '같은 치료를 받아도 한 번에 낸 돈' }, { l: D >= 0 ? '비싼 치료를 더 받아서' : '싼 치료를 더 받아서', v: D, sub: '어떤 치료를 받은 내원이 많았는지' }, { l: curLabel(c), v: NOW, kind: 'total' }]; const big = [[steps[1].l, A], [steps[2].l, B], [steps[3].l, D]].sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))[0];
+    return { hl: { ph: `매출이 ${man(Math.abs(NOW - PREV))}만 원 ${NOW >= PREV ? '늘었어요' : '줄었어요'} · ${big[0].replace(/서$/, '')} 생긴 몫이 가장 커요` }, viz: (W) => waterfall({ steps, fmt: man, W }), tab: { cols: ['단계', '만원'], rows: steps.map((s) => [s.l, s.kind === 'total' ? man(s.v) : `${s.v >= 0 ? '+' : '−'}${man(Math.abs(s.v))}`]) } }; } });
 add({ id: 'c8', cat: '8', tab: 'revenue', g: 'r3', t: '요일별 매출·건당', size: 'M', st: 'b저장', src: 'now', rx: true, doc: true, how: '요일마다 매출을 더해요. 건당 진료비는 그 요일 매출 ÷ 내원이에요.',
   make: (c) => { const v = fit([2640, 2210, 2050, 2180, 2320, 940].map((x, i) => x * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.05))), sc(c, 12340, 'w')); const mi = v.indexOf(Math.max(...v)); return { hl: { ph: `${['월', '화', '수', '목', '금', '토'][mi]}요일 ${man(v[mi])}만원이 가장 많아요` }, cmp: '건당 진료비는 토요일이 가장 낮아요 (41,200원)', ...K.bars({ labels: ['월', '화', '수', '목', '금', '토'], values: v, fmt: man, vh: '매출(만원)', lh: '요일', color: PAL[0] }) }; } });
 add({ id: 'c74', cat: '74', tab: 'revenue', g: 'r3', t: '시간대별 매출', size: 'M', st: 'b비트', src: 'web', bit: true, rx: true, doc: true, how: '접수 시각으로 시간대를 나눠 매출을 더해요.',

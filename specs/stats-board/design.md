@@ -252,6 +252,13 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - 시행자 카드 모델(`models/people.ts` c61~c67) · 그리기(`custom/people.tsx` 시행자 부분) · 모으기(`collect/people.ts` 시행자 칸, 다른 카드가 안 쓰면) · 견본(`fixtures/people.ts`) · 그 시험을 지운다. 95를 박아 둔 시험 · 화면 글(체크 목록 `/ 95` 등)은 `BOARD_ITEMS.length`(88)를 따른다.
 - 시안: `docs/mockups/stats-board/index.html?s=people`.
 
+## 18. 매출 증감 원인 쉬운 이름 (TASK-26)
+- `src/types/statsBoard.ts` 폭포 단계에 `sub?: string`을 더한다.
+- `models/revenue.ts` c7: 세 줄 `label` · `sub`를 AC-10033.1 · .2로, 끝 단계(이번 기간) `sub` = 합계 줄 작은 글(`{앞 이름} {formatManWon(R0)} → {이번 이름} {formatManWon(R1)}`), `phrase` = AC-10033.3, `compare` = null(앞 해와 견줌이면 `NO_YOY` 그대로). 한 번 평균 = `Math.floor(R0 / V0)`.
+- `viz/Charts.tsx` `WaterfallChart`: 이름 칸 150px · 줄 46px, 이름 아래 `sub`(11px, muted), 합계 줄 작은 글은 끝 단계 `sub`. 아래 글 `◀ 매출 줄임` · `매출 늘림 ▶`. S 크기는 이름 · 작은 글 없이 막대만(AC-10029.4 그대로).
+- 마우스 뜻(AC-10031.3)은 줄 이름에 붙인다.
+- 시안: `docs/mockups/stats-board/index.html?s=revenue&wf=down`(카드 7).
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.
