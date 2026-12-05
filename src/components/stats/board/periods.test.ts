@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_PICK,
+  boardPeriod,
+  compareText,
+  josa,
+  monthPeriodKey,
+  periodChoices,
+  periodText,
+  rangeText,
+  savedStamp,
+  type PeriodPick,
+} from './periods'
+
+// 기간 줄 · 탭 줄 오른쪽 기간 글(spec stats-board REQ-10003, 시안 docs/mockups/stats-board/notes.md '기간 줄' · '탭 줄').
+// 오늘은 시안처럼 2026-12-05 (토)로 고정한다. 기간은 지금 통계 화면 · 저장본과 같은 함수(statsRange · pickRange)로 정한다
+
+const TODAY = '2026-12-05'
+const SAVED_AT = '2026-12-04T23:55:00.000Z' // 한국 시간 12/5 08:55
+const at = (pick: PeriodPick, savedAt: string | null = null) => boardPeriod(pick, { today: TODAY, savedAt })
+const names = (list: { name: string }[]) => list.map((one) => one.name)
+
+describe('AC-10003.1 기간 고르기 목록', () => {
+  it('AC-10003.1: 최근 7일 · 30일 · 90일 · 12달 · 이번 달 · 지난달 · 올해 누적 · 저장본에 있는 달들(새 달부터) · 직접 고르기 차례다', () => {
+    const list = periodChoices({ today: TODAY, savedMonths: ['2025-12', '2026-10', '2026-11', '2026-12', '2026-09'], canCustom: true })
+    expect(names(list)).toEqual([
+      '최근 7일',
+      '최근 30일',
+      '최근 90일',
+      '최근 12달',
+      '이번 달',
+      '지난달',
+      '올해 누적',
+      '2026년 10월',
+      '2026년 9월',
+      '2025년 12월',
+      '직접 고르기',
+    ])
+    expect(list.map((one) => one.key)).toEqual(['q7d', 'q30d', 'q90d', 'q12m', 'this', 'last', 'ytd', 'm2026-10', 'm2026-09', 'm2025-12', 'custom'])
+    // 저장본 달은 따로 묶음(이번 달 · 지난달은 위에 이미 있어 다시 넣지 않는다)
+    expect(list.filter((one) => one.group === 'month').map((one) => one.key)).toEqual(['m2026-10', 'm2026-09', 'm2025-12'])
+  })
+
+  it('AC-10003.1: 직접 고르기는 비트 PC에서만 있다', () => {
+    const list = periodChoices({ today: TODAY, savedMonths: [], canCustom: false })
+    expect(names(list)).toEqual(['최근 7일', '최근 30일', '최근 90일', '최근 12달', '이번 달', '지난달', '올해 누적'])
+  })
+
+  it('AC-10003.1: 1월에는 올해 누적이 없고, 달 1일에는 이번 달이 없다(셀 날이 없음)', () => {
+    expect(names(periodChoices({ today: '2027-01-12', savedMonths: [], canCustom: false }))).not.toContain('올해 누적')
+    expect(names(periodChoices({ today: '2026-12-01', savedMonths: [], canCustom: false }))).not.toContain('이번 달')
+    expect(names(periodChoices({ today: '2026-12-02', savedMonths: [], canCustom: false }))).toContain('이번 달')
+  })
+
+  it('AC-10003.1: 처음 고른 기간은 최근 30일이다(시안과 다른 것 11)', () => {
+    expect(DEFAULT_PICK).toEqual({ key: 'q30d' })
+    expect(monthPeriodKey('2026-10')).toBe('m2026-10')
+  })
+})
+
+describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
+  it('AC-10003.2: 최근 30일(오늘 12/5)은 `최근 30일 · 11/5–12/4 · 지난 30일과 비교`다', () => {
+    expect(periodText(at({ key: 'q30d' }))).toBe('최근 30일 · 11/5–12/4 · 지난 30일과 비교')
+  })
+
+  it('AC-10003.2: 최근 7일 · 90일 · 12달도 같은 꼴이다', () => {
+    expect(periodText(at({ key: 'q7d' }))).toBe('최근 7일 · 11/28–12/4 · 지난 7일과 비교')
+    expect(periodText(at({ key: 'q90d' }))).toBe('최근 90일 · 9/6–12/4 · 지난 90일과 비교')
+    // 저장본 최근 12달은 지난달 말까지(달마다 저장), 이 창에 불러오면 어제까지
+    expect(periodText(at({ key: 'q12m' }, SAVED_AT))).toBe('최근 12달 · 1/1–11/30 · 작년 같은 12달과 비교')
+    expect(periodText(at({ key: 'q12m' }))).toBe('최근 12달 · 1/1–12/4 · 작년 같은 12달과 비교')
+  })
+
+  it('AC-10003.2: 이번 달 · 지난달 · 저장본 달 · 올해 누적 · 직접도 같은 꼴이고 조사는 받침에 맞춘다', () => {
+    expect(periodText(at({ key: 'this' }))).toBe('이번 달 · 12/1–12/4 · 11월과 비교')
+    expect(periodText(at({ key: 'last' }))).toBe('지난달 · 11/1–11/30 · 10월과 비교')
+    expect(periodText(at({ key: 'm2026-09' }))).toBe('2026년 9월 · 9/1–9/30 · 8월과 비교')
+    // 올해 누적: 저장본은 1/1~지난달 말일(시안과 다른 것 3), 이 창에 불러오면 어제까지. '때'는 받침이 없어 '와'
+    expect(periodText(at({ key: 'ytd' }, SAVED_AT))).toBe('올해 누적 · 1/1–11/30 · 작년 같은 때와 비교')
+    expect(periodText(at({ key: 'ytd' }))).toBe('올해 누적 · 1/1–12/4 · 작년 같은 때와 비교')
+    expect(periodText(at({ key: 'custom', from: '2026-10-03', to: '2026-11-12' }))).toBe('직접 고른 기간 · 10/3–11/12 · 바로 전 41일과 비교')
+  })
+
+  it('AC-10003.2: BoardPeriod 칸 — 범위 · 비교 범위 · 비교 이름 · 작년 같은 때 · 집계 중 · 저장 시각 · 오늘', () => {
+    expect(at({ key: 'q30d' }, SAVED_AT)).toEqual({
+      key: 'q30d',
+      name: '최근 30일',
+      range: { from: '2026-11-05', to: '2026-12-04' },
+      prev: { from: '2026-10-06', to: '2026-11-04' },
+      prevName: '지난 30일',
+      yoy: { from: '2025-11-05', to: '2025-12-04' },
+      partial: false,
+      savedAt: SAVED_AT,
+      today: TODAY,
+    })
+    expect(at({ key: 'this' })).toMatchObject({
+      name: '이번 달',
+      range: { from: '2026-12-01', to: '2026-12-04' },
+      prev: { from: '2026-11-01', to: '2026-11-04' },
+      prevName: '11월',
+      yoy: { from: '2025-12-01', to: '2025-12-04' },
+      partial: true,
+    })
+    expect(at({ key: 'last' })).toMatchObject({
+      name: '지난달',
+      range: { from: '2026-11-01', to: '2026-11-30' },
+      prev: { from: '2026-10-01', to: '2026-10-31' },
+      yoy: { from: '2025-11-01', to: '2025-11-30' },
+      partial: false,
+    })
+    expect(at({ key: 'ytd' }, SAVED_AT)).toMatchObject({
+      range: { from: '2026-01-01', to: '2026-11-30' },
+      prev: { from: '2025-01-01', to: '2025-11-30' },
+      yoy: { from: '2025-01-01', to: '2025-11-30' },
+      partial: false,
+    })
+    expect(at({ key: 'ytd' })).toMatchObject({ range: { from: '2026-01-01', to: '2026-12-04' }, prev: { from: '2025-01-01', to: '2025-12-04' }, partial: true })
+    expect(at({ key: 'q12m' })).toMatchObject({ range: { from: '2026-01-01', to: '2026-12-04' }, partial: true })
+    expect(at({ key: 'custom', from: '2026-10-03', to: '2026-11-12' })).toMatchObject({
+      key: 'custom',
+      range: { from: '2026-10-03', to: '2026-11-12' },
+      prev: { from: '2026-08-23', to: '2026-10-02' },
+      yoy: { from: '2025-10-03', to: '2025-11-12' },
+      partial: false,
+    })
+  })
+
+  it('AC-10003.2: 해를 넘는 달 비교는 해를 붙인 달 이름이다', () => {
+    const jan = boardPeriod({ key: 'this' }, { today: '2027-01-20', savedAt: null })
+    expect(jan.prevName).toBe('2026년 12월')
+    expect(periodText(jan)).toBe('이번 달 · 1/1–1/19 · 2026년 12월과 비교')
+  })
+
+  it('AC-10003.2: 범위 글은 M/D–M/D, 하루면 M/D (요일)이다', () => {
+    expect(rangeText({ from: '2026-11-05', to: '2026-12-04' })).toBe('11/5–12/4')
+    expect(rangeText({ from: '2026-12-04', to: '2026-12-04' })).toBe('12/4 (금)')
+    expect(rangeText({ from: '2026-12-05', to: '2026-12-05' })).toBe('12/5 (토)')
+  })
+
+  it('AC-10003.2: 조사 과/와 · 으로/로는 끝 글자 받침(숫자는 읽는 소리)에 맞춘다', () => {
+    expect(josa('지난 30일', '과')).toBe('과')
+    expect(josa('10월', '과')).toBe('과')
+    expect(josa('작년 같은 때', '과')).toBe('와')
+    expect(josa('바로 전 41일', '과')).toBe('과')
+    expect(josa('도수치료', '으로')).toBe('로')
+    expect(josa('신경 차단술', '으로')).toBe('로') // ㄹ 받침은 '로'
+    expect(josa('근막 크림', '으로')).toBe('으로')
+    expect(josa('DS060', '으로')).toBe('으로') // 0 = 영
+    expect(josa('PT102', '으로')).toBe('로') // 2 = 이
+  })
+
+  it('AC-10003.2: 기간 줄 비교 글은 비교 이름 · 비교 범위(괄호) · 조사 · 비교다', () => {
+    expect(compareText(at({ key: 'q30d' }))).toBe('지난 30일(10/6–11/4)과 비교')
+    expect(compareText(at({ key: 'ytd' }, SAVED_AT))).toBe('작년 같은 때(1/1–11/30)와 비교')
+    expect(compareText({ ...at({ key: 'q30d' }), prev: null })).toBe('')
+    expect(periodText({ ...at({ key: 'q30d' }), prev: null })).toBe('최근 30일 · 11/5–12/4')
+  })
+})
+
+describe('AC-10003.3 저장 시각 글', () => {
+  it('AC-10003.3: 저장 시각은 한국 시간 M/D HH:MM이다', () => {
+    expect(savedStamp(SAVED_AT)).toBe('12/5 08:55')
+    expect(savedStamp('2026-11-30T15:05:00.000Z')).toBe('12/1 00:05')
+  })
+})

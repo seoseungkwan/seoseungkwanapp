@@ -1,0 +1,226 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { BoardCtx, BoardItem, BoardTabId, BoardViewId, Delta, ItemId, Num, RxPick } from '@/types/statsBoard'
+import { BoardToc, type TocGroup } from './BoardToc'
+import type { BoardData } from './collect'
+import { foldAll, readFold, toggleFold, writeFold } from './fold'
+import { GroupBlock, cardDomId } from './GroupBlock'
+import { periodText } from './periods'
+import { BOARD_TABS, REPORT_TAB, groupsOf, itemById, itemsOf } from './registry'
+import { RxBanner, rxName, rxNotice, sameRx } from './RxBanner'
+import { SummaryRow } from './SummaryRow'
+
+// 통계 탭 틀(spec stats-board REQ-10002 · AC-10005.2, design.md §8, 시안 index.html stabs · statsHTML).
+// 붙는 탭 줄(관점 7 + 보고 · 오른쪽 기간 글) → 관점 탭: 묶음 차례(BoardToc) + 탭 머리 + 위 4칸(SummaryRow) + 처방 띠(RxBanner)
+// + 첫 묶음 앞 자리(lead) + 묶음들(GroupBlock) / 보고 탭: 받은 보고 화면(report).
+// 카드는 renderCard(item, ctx, 'stats', hooks)로 받는다(카드 틀은 TASK-6, 잇기는 TASK-21). 고른 탭은 화면이 쥔다(view · onView).
+// 처방 거르기(통계 탭 전체)는 여기가 쥔다: 카드의 처방별 한눈에 줄 누르기가 hooks.onRxPick으로 온다. 원장님 거르기 · 작년 비교는 받는 HTML만이라 늘 전체 · 지난 기간이다.
+// 묶음 접기는 이 기기 저장소에 기억한다(fold.ts). 위 4칸 · 알림 줄 누르기는 hooks.onJump로 그 카드 탭을 고르고 접힌 묶음을 펴서 그 자리로 간다
+
+export type CardMode = 'stats' | 'preview'
+/** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) */
+export type CardHooks = { onRxPick: (pick: RxPick) => void; onJump: (item: ItemId) => void }
+/** 카드 하나 그리기. 통계 탭은 (item, ctx, 'stats', hooks), 보고 미리 보기는 (item, ctx, 'preview') */
+export type RenderCard = (item: BoardItem, ctx: BoardCtx, mode?: CardMode, hooks?: CardHooks) => ReactNode
+/** 위 4칸 · 접힌 묶음 줄의 값 하나(큰 숫자 또는 한 줄 글 + 변화) */
+export type ValueParts = { num: Num | null; phrase: string | null; delta: Delta }
+/** 값 모양(큰 숫자 · 변화 글)은 카드 틀(TASK-6 format · Delta)이 준다 — 증감 모양을 한 곳에만 두려고 */
+export type RenderValue = (value: ValueParts, place: 'summary' | 'fold') => ReactNode
+
+const ALL_RX: RxPick = { kind: 'all' }
+const REDUCE_MOTION = '(prefers-reduced-motion: reduce)'
+const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia(REDUCE_MOTION).matches
+const tabDomId = (view: BoardViewId) => `board-tab-${view}`
+const panelDomId = 'board-tabpanel'
+
+// 탭 줄(시안 .stabs): 앱 머리줄(102px) 바로 아래 붙는다. 앱 틀 안쪽 여백(24px)까지 넓혀 아래 선이 끝까지 간다.
+// 다른 의원 보는 중 띠(45px)가 있으면 그만큼 내려 붙는다(StatsToc와 같은 값). z-9 = 머리줄(z-10) 아래
+const STRIP =
+  'sticky top-25.5 z-9 -mx-6 mt-4 flex items-center gap-4 border-b border-st-line bg-st-canvas px-6 py-2 group-has-[[data-view-band]]/app:top-36.75'
+const TAB =
+  'group/tab inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-body font-semibold text-st-ink-2 transition hover:bg-st-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-selected:bg-st-ink aria-selected:text-surface aria-selected:hover:bg-st-ink'
+const TAB_COUNT = 'text-caption font-medium text-st-muted group-aria-selected/tab:text-st-line-2'
+// 보고 탭 앞 세로 줄(시안 .stab.rep::before)
+const REPORT_TAB_EDGE =
+  "relative ml-1.5 before:absolute before:top-2.25 before:bottom-2.25 before:-left-1.25 before:w-px before:bg-st-line-2 before:content-['']"
+
+type Props = {
+  view: BoardViewId
+  onView: (view: BoardViewId) => void
+  data: BoardData
+  /** 보고에 고른 항목(보고 탭 수 = 고른 수) */
+  items: readonly ItemId[]
+  renderCard: RenderCard
+  renderValue: RenderValue
+  /** 보고 탭 안(보고 탭 화면 — TASK-9 ReportTab) */
+  report: ReactNode
+  /** 잠깐 뜨는 알림 하나(화면 알림과 같은 자리) */
+  onNotice: (text: string) => void
+  /** 관점 탭 첫 묶음 앞 자리(예: 의사랑 의원 엑셀 카드는 환자 탭 첫 묶음 앞) */
+  lead?: Partial<Record<BoardTabId, ReactNode>>
+}
+
+export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {} }: Props) {
+  const [rx, setRx] = useState<RxPick>(ALL_RX)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const [jump, setJump] = useState<ItemId | null>(null)
+
+  // 저장소는 그린 뒤 읽는다(서버 그림과 처음 그림이 같아야 해서). 접어 둔 것이 없으면 다시 그리지 않는다(카드 전부를 또 그리지 않으려고)
+  useEffect(() => {
+    const saved = readFold()
+    if (saved.size > 0) setFolded(saved)
+  }, [])
+
+  const changeFold = useCallback((next: ReadonlySet<string>) => {
+    setFolded(next)
+    writeFold(next)
+  }, [])
+
+  const ctx = useMemo<BoardCtx>(() => ({ doc: null, rx, cmp: 'prev' }), [rx])
+
+  const groups = data.clinic.groups
+  const onRxPick = useCallback(
+    (pick: RxPick) => {
+      if (pick.kind === 'all' || sameRx(pick, rx)) {
+        setRx(ALL_RX)
+        return
+      }
+      setRx(pick)
+      onNotice(rxNotice(rxName(pick, groups)))
+    },
+    [rx, groups, onNotice],
+  )
+
+  const onJump = useCallback(
+    (id: ItemId) => {
+      const item = itemById(id)
+      if (item === undefined) return
+      if (folded.has(item.group)) changeFold(toggleFold(folded, item.group))
+      setJump(id)
+      if (item.tab !== view) onView(item.tab)
+    },
+    [folded, changeFold, view, onView],
+  )
+
+  // 가려던 카드가 그려지면(탭이 바뀌고 묶음이 펴진 뒤) 그 자리로 간다
+  useEffect(() => {
+    if (jump === null) return
+    const spot = document.getElementById(cardDomId(jump))
+    if (spot === null) return
+    if (typeof spot.scrollIntoView === 'function') spot.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' })
+    setJump(null)
+  }, [jump, view, folded])
+
+  const hooks = useMemo<CardHooks>(() => ({ onRxPick, onJump }), [onRxPick, onJump])
+
+  const tabs = [...BOARD_TABS.map((tab) => ({ id: tab.id as BoardViewId, name: tab.name, count: itemsOf(tab.id).length })), { id: REPORT_TAB.id as BoardViewId, name: REPORT_TAB.name, count: items.length }]
+  const [nameOf, restOf] = splitPeriod(periodText(data.period), data.period.name)
+
+  return (
+    <div>
+      <div className={STRIP}>
+        <div role="tablist" aria-label="통계 탭" className="flex min-w-0 flex-auto gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={tabDomId(tab.id)}
+              aria-selected={view === tab.id}
+              aria-controls={panelDomId}
+              onClick={() => onView(tab.id)}
+              className={tab.id === REPORT_TAB.id ? `${TAB} ${REPORT_TAB_EDGE}` : TAB}
+            >
+              {tab.name} <span className={TAB_COUNT}>{tab.count}</span>
+            </button>
+          ))}
+        </div>
+        <span className="shrink-0 whitespace-nowrap text-caption text-st-muted">
+          <b className="font-semibold text-st-ink-2">{nameOf}</b>
+          {restOf}
+        </span>
+      </div>
+      {view === REPORT_TAB.id ? (
+        <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(view)} className="mt-5">
+          {report}
+        </div>
+      ) : (
+        <TabBody
+          key={view}
+          tab={view}
+          data={data}
+          ctx={ctx}
+          folded={folded}
+          onFold={changeFold}
+          renderCard={renderCard}
+          renderValue={renderValue}
+          hooks={hooks}
+          lead={lead[view] ?? null}
+          rxName={rx.kind === 'all' ? null : rxName(rx, groups)}
+          onRxClear={() => setRx(ALL_RX)}
+        />
+      )}
+    </div>
+  )
+}
+
+// 탭 줄 오른쪽 글에서 기간 이름만 굵게(시안 .plabel b)
+function splitPeriod(text: string, name: string): [string, string] {
+  return text.startsWith(name) ? [name, text.slice(name.length)] : ['', text]
+}
+
+type BodyProps = {
+  tab: BoardTabId
+  data: BoardData
+  ctx: BoardCtx
+  folded: ReadonlySet<string>
+  onFold: (next: ReadonlySet<string>) => void
+  renderCard: RenderCard
+  renderValue: RenderValue
+  hooks: CardHooks
+  lead: ReactNode
+  rxName: string | null
+  onRxClear: () => void
+}
+
+function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hooks, lead, rxName: picked, onRxClear }: BodyProps) {
+  const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
+  const groups = useMemo(() => groupsOf(tab), [tab])
+  const items = useMemo(() => itemsOf(tab), [tab])
+  const byGroup = useMemo(() => new Map(groups.map((group) => [group.id, items.filter((item) => item.group === group.id)])), [groups, items])
+  const toc = useMemo<TocGroup[]>(() => groups.map((group) => ({ id: group.id, name: group.name, count: byGroup.get(group.id)?.length ?? 0 })), [groups, byGroup])
+  const ids = groups.map((group) => group.id)
+  const allFolded = ids.length > 0 && ids.every((id) => folded.has(id))
+
+  return (
+    <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(tab)} className="mt-5 grid grid-cols-1 items-start xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-6">
+      <BoardToc tabName={tabName} groups={toc} allFolded={allFolded} onFoldAll={() => onFold(foldAll(folded, ids, !allFolded))} />
+      <div className="min-w-0">
+        <div className="mb-3 flex items-center gap-3">
+          <h2 className="text-st-18 font-semibold text-st-ink">{tabName}</h2>
+          <span className="text-small text-st-muted">
+            카드 {items.length}개 · 묶음 {groups.length}개
+          </span>
+        </div>
+        <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />
+        {picked === null ? null : <RxBanner name={picked} onClear={onRxClear} />}
+        {lead === null ? null : <div className="mt-7">{lead}</div>}
+        {groups.map((group) => (
+          <GroupBlock
+            key={group.id}
+            group={group}
+            items={byGroup.get(group.id) ?? []}
+            folded={folded.has(group.id)}
+            onFold={() => onFold(toggleFold(folded, group.id))}
+            data={data}
+            ctx={ctx}
+            renderCard={renderCard}
+            renderValue={renderValue}
+            hooks={hooks}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
