@@ -52,6 +52,9 @@ export const VIEW_READ_RPCS: readonly string[] = [
   'notice_ask_left',
   'notice_rule_alerts',
   'rule_change_alerts',
+  // 공지사항 목록·안 읽은 글 읽기(spec announce AC-2754.3): 정의자 함수, 읽기만. 읽음·쓰기·지우기·읽은 의원 함수는 넣지 않는다(함수도 보는 중이면 42501)
+  'announce_list',
+  'announce_unread',
   'desk_members',
   'my_desk',
   'my_signup_emr',
