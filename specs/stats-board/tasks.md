@@ -204,11 +204,11 @@
 
 ## TASK-26: 마우스를 대면 숫자 · 뜻
 - Phase: 7
-- REQ: REQ-10031
-- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4
+- REQ: REQ-10031, REQ-10034
+- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4, AC-10034.3
 - Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
 - Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
-- TDD: required — design.md §16 그대로. TASK-28(Viz.tsx · statsBoard.ts)이 합쳐진 뒤 다른 Phase 7 TASK와 함께 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 표 머리 title · 환자 값 없음을 본다. SVG `<title>` 글이 다른 파일 시험(getByText)을 깨면 고치지 말고 보고한다(TASK-37이 고침).
+- TDD: required — design.md §16 그대로, §19 표에서 근거가 `viz/Table.tsx`인 줄도 바꾼다. TASK-28(Viz.tsx · statsBoard.ts · Blocks.tsx)이 합쳐진 뒤 다른 Phase 7 TASK와 함께 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 표 머리 title · 환자 값 없음을 본다. SVG `<title>` 글이 다른 파일 시험(getByText)을 깨면 고치지 말고 보고한다(TASK-37이 고침).
 
 ## TASK-27: 원장님 탭 — 치료사 카드 빼기 · 쉬운 말 · 쉬운 그림
 - Phase: 6
@@ -218,12 +218,12 @@
 - Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/collect/people.test.ts
 - TDD: required — design.md §17 · §19-C(models/people · custom/people 자리) · §20(57 · 53c · 54 · 55 · 52 · 53a). 61~67이 없다는 시험 이름에 AC-10015.6 · AC-10032.1을 넣는다. `sentences`가 필요 없는 카드만 맡는다(이 TASK는 TASK-28과 함께 돈다). registry.ts는 TASK-30이 고친다.
 
-## TASK-28: 문장 그림 꼴 · 핵심 요약 글
+## TASK-28: 문장 그림 꼴 · 핵심 요약 글 · 비율 변화 글
 - Phase: 6
 - REQ: REQ-10035, REQ-10034
-- AC: AC-10035.1, AC-10034.7, AC-10030.4
-- Files: src/types/statsBoard.ts, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Sentences.tsx, src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts
-- Tests: src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.test.ts
+- AC: AC-10035.1, AC-10034.6, AC-10034.7, AC-10030.4
+- Files: src/types/statsBoard.ts, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Sentences.tsx, src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/board/format.ts, src/components/stats/board/format.test.ts, src/components/stats/board/Delta.tsx, src/components/stats/board/Delta.test.tsx, src/components/stats/board/BoardCard.tsx, src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/renderCard.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/board/viz/Blocks.tsx
+- Tests: src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/board/format.test.ts, src/components/stats/board/Delta.test.tsx
 - TDD: required — 내 폴더에서 먼저 한다(TASK-26 · 31~36이 이 꼴을 쓴다).
 
 ## TASK-29: 저절로 저장 이어 하기

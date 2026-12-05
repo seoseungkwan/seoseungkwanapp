@@ -241,7 +241,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 ## 16. 마우스 대면 숫자 · 뜻 (TASK-26)
 - 브라우저 기본 글 상자를 쓴다(SVG `<title>` 자식 · HTML `title` 칸). 스크립트 · 새 상자 부품 없이 앱 화면 · 받은 HTML(같은 React 부품)에서 같이 뜬다. 뜨는 데 0.5초쯤 걸리고 모양은 브라우저가 정한다(시안 `hover-tips.html`의 상자 · 글은 흉내, 글은 AC-10031.1이 이긴다).
 - 새 파일 `src/components/stats/board/glossary.ts`: `GLOSSARY`(낱말 → 뜻, AC-10031.2 글 그대로) · `termTip(text)`(뒤 ` (…)` 뺀 글이 목록에 있으면 `{낱말}: {뜻}`, 없으면 null). 순수 모듈.
-- `viz/Charts.tsx`: bars · stack · donut 조각 · heat 칸 · progress에 `<title>`, lines는 x마다 투명 세로 rect에 `<title>`. 범례 이름은 `termTip`. `viz/Blocks.tsx`: hbars 줄 · stat4 칸 이름에 `title`. `viz/Table.tsx`: 표 머리 칸에 `termTip`.
+- `viz/Charts.tsx`: bars · stack · donut 조각에 `<title>`, lines는 x마다 투명 세로 rect에 `<title>`. 범례 이름은 `termTip`. `viz/Blocks.tsx`: heat 칸 · progress 줄에 `<title>`/`title`, hbars 줄 · stat4 칸 이름에 `title`. `viz/Table.tsx`: 표 머리 칸에 `termTip`.
 - 밑줄: `underline decoration-dotted underline-offset-2 cursor-help`(classes 규칙 시험이 허용하는 클래스).
 - 모델 · 타입(`statsBoard.ts`)은 고치지 않는다(그림 자료에 있는 값만 쓴다).
 
@@ -258,7 +258,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 ## 19. 쉬운 말 표 (TASK-27 · TASK-30 · TASK-31~36)
 읽는 사람은 처음 이 화면을 보는 원장님 · 접수 직원이다. 피할 말: 코호트 · F/U · 부하 · 전환(율) · 몫 · 구성 · 추세 · 분포 · 지표 · 건당 · 시행자 · 이탈 · 퍼널 · %p · 중앙값 · 가운데값 · 누적 · 비중. 그대로 쓰는 말: 신환 · 재진 · 90일초진 · 도수치료 · 체외충격파 · 주사 · 비급여 · 급여 · 예약 · 내원 · 원장님 · 처방. 머리 글은 숫자 + 그 뜻(좋아짐 · 나빠짐)을 한 문장으로, 비율은 되도록 `10명 중 3명`처럼, 숫자에는 단위 · 기간. 도움말은 두 문장 안(무엇을 아나 · 어떻게 셌나).
 - 같은 낱말은 탭이 달라도 같은 글로 쓴다: `한 번 평균 진료비`(옛 건당 진료비) · `한 번만 온 신환`(옛 1회 신환) · `30일 안에 다시 온 신환`(옛 30일 재방문율) · `비율` · `{무엇} 중 %`(옛 몫).
-- '근거' 칸은 지금 글이 있는 자리다(줄 번호는 12-05 HEAD 기준, 조금 달라질 수 있음). registry.ts 자리(제목 · 도움말 · 묶음 · 위 칸 · 탭)는 TASK-30, 원장님 탭 모델 · 그리기 자리는 TASK-27, 그 밖은 그 탭 TASK가 바꾼다.
+- '근거' 칸은 지금 글이 있는 자리다(줄 번호는 12-05 HEAD 기준, 조금 달라질 수 있음). registry.ts 자리(제목 · 도움말 · 묶음 · 위 칸 · 탭)는 TASK-30, 원장님 탭 모델 · 그리기 자리는 TASK-27, 그 밖은 그 탭 TASK가 바꾼다. 근거가 `viz/Table.tsx`인 줄은 TASK-26, `BoardCard.tsx` · `format.ts`인 줄은 TASK-28이 바꾼다(`format.ts` 변화 글은 AC-10034.6 · §22가 표보다 이긴다). 근거가 어느 TASK Files에도 없는 파일(`lib/analytics` 등)의 글은 이번에 바꾸지 않는다.
 - 카드 7은 §18 · REQ-10033이, 그림을 바꾸는 카드는 §20이 이 표보다 이긴다(표의 옛 그림 범례 · 줄 이름 줄은 새 그림에 그 자리가 있을 때만 쓴다).
 - 표의 '바꿀 글'이 새 숫자 · 새 셈을 요구하면(모델에 그 값이 없으면) 그 줄은 지금 글을 두고 보고에 적는다.
 
@@ -266,6 +266,8 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 
 | 카드 | 자리 | 지금 글 | 바꿀 글 | 근거 |
 |---|---|---|---|---|
+| 7 매출 증감 원인 나누기 | 제목 | 매출 증감 원인 나누기 | 매출이 왜 늘고 줄었나요? | board/registry.ts:124 |
+| 7 매출 증감 원인 나누기 | 도움말 | 앞 기간에서 이번 기간까지 달라진 매출을 환자 수 · 건당 진료비 · 치료 구성 세 가지로 나눠요. | 앞 기간보다 매출이 왜 늘거나 줄었는지 보여요. 내원 건수가 달라진 만큼과 한 번에 낸 돈이 달라진 만큼으로 나눠 셈해요. | board/registry.ts:124 |
 | 요약 탭 묶음 s2 | 제목 | 추세·점검 | 흐름·비교·자료 확인 | board/registry.ts:41 · AC-10001.2 · AC-10001.4 |
 | 매출 탭 묶음 r2 | 제목 | 구성 | 매출 나눠 보기 | board/registry.ts:43 · AC-10001.2 · AC-10001.4 |
 | 매출 탭 묶음 r3 | 제목 | 원인·효율 | 왜 달라졌나·언제 많나 | board/registry.ts:44 · AC-10001.2 · AC-10001.4 |
@@ -279,7 +281,6 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | 매출 탭 빈 자리 | 안내 글 | 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요. | 환자 한 명 한 명의 진료 기록은 인터넷에 올리지 않아서, 비트가 깔린 PC에서 불러온 화면에서만 볼 수 있어요. | board/models/revenue.ts:27 · AC-10004.6 |
 | 매출 탭 빈 자리 | 안내 글 | 자료 없음 | 이 기간에 셀 자료가 없어요 | board/models/revenue.ts:26 · AC-10004.6 |
 | 72 평소와 다른 것 | 도움말 | 이번 주(12/1–12/4)를 지난 4주의 같은 요일 평균과 견줘요. 20% 넘게 달라진 것만 보여요. | 이번 주에 평소보다 눈에 띄게 많거나 적은 것을 알려 줘요. 이번 주 날마다 숫자를 지난 4주 같은 요일 평균과 견줘 15% 이상 다른 것과, 안 온 예약이 늘어난 예약 종류를 보여요. | board/registry.ts:106 · src/lib/analytics/alerts.ts:23 · AC-10001.6 |
-| 72 평소와 다른 것 | 안내 글 | `{종류} 예약 안 옴 · 이번 주 {a}%, 지난 4주 평균 {b}%보다 높아요` | `{종류} 예약 안 옴 · 이번 주 예약의 {a}%가 안 왔어요 (지난 4주 평균 {b}%)` | src/lib/analytics/alerts.ts:105 |
 | 85 목표·월말 예상 | 제목 | 목표·월말 예상 | 목표를 얼마나 채웠나요? | board/registry.ts:107 · AC-10001.2 |
 | 85 목표·월말 예상 | 도움말 | 목표는 설정에서 달마다 적어요. 월말 예상은 지난 8주 같은 요일 평균에 남은 진료일(공휴일·휴진 빼고)을 곱해 더해요. 7일이 지나야 보여요. 지난 달을 고르면 그 달 목표를 얼마나 채웠는지 보여요. | 이번 달 목표를 얼마나 채웠고, 이 속도면 월말에 얼마가 될지 보여요(지난 달을 고르면 그 달 결과). 목표는 설정에서 적고, 월말 예상은 지난 8주 같은 요일 평균으로 남은 진료일(공휴일·휴진 빼고)을 채워 셈하며 7일이 지나야 보여요. | board/registry.ts:107 · AC-10001.6 |
 | 85 목표·월말 예상 | 꼬리 글 | `월말 예상은 {M}/8부터` | `월말 예상은 {M}/8부터 보여요 (7일은 지나야 믿을 만해요)` | board/models/summary.ts:133 · AC-10009.4 |
@@ -575,7 +576,6 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | c50 원장님별 환자·매출 | 도움말 | 내원과 매출 모두 접수 원장님으로 나눠요(수납 원장님과 다르면 접수 원장님을 따라요). 두 원장님께 모두 온 환자는 한 번만 세요. | 원장님마다 환자·내원·매출이 얼마인지 봐요. 접수 원장님 기준으로 나누고(수납 원장님과 달라도 접수를 따라요), 두 원장님께 모두 온 환자는 합계에서 한 번만 세요. | registry.ts:182 · notes.md:358 · AC-10001.6 · AC-10009.2(requirements.md:121) |
 | c50 원장님별 환자·매출 | 표 머리 | 원장님 · 환자 · 신환 · 내원 · 매출 · 건당 진료비 · 매출 몫 | 원장님 · 환자 · 신환 · 내원 · 매출 · 한 번 평균 진료비 · 매출 중 비율 | models/people.ts:144 |
 | c50 원장님별 환자·매출 | 머리 글 | {원장님} {n}만원 · {원장님} {n}만원 | 매출 {원장님} {n}만원 · {원장님} {n}만원 (매출을 모르면 '내원 {원장님} {n}건 · …') | models/people.ts:166 |
-| c50 원장님별 환자·매출 | 줄 이름 | 진료의 미지정 | 원장님 안 정해진 접수 | src/lib/analytics/doctorStats.ts:24 |
 | c51 원장님별 예약·전환 | 제목 | 원장님별 예약·전환 | 원장님별 Block·물리치료 받은 내원 | registry.ts:183 · notes.md:239 · AC-10001.2 |
 | c51 원장님별 예약·전환 | 도움말 | 수납일지 마감한 날의 예약 표시로 세요. | 원장님마다 신환·90일초진·재진이 Block·물리치료를 얼마나 받았는지 봐요. 수납일지를 마감한 날만, 수납일지 설정에서 고른 Block·물리치료 묶음으로 세요. | registry.ts:183 · notes.md:359 · AC-10001.6 |
 | c51 원장님별 예약·전환 | 표 머리 | 원장님 · 내원 · 신환 · 90일초진 · Block · 물리치료 · 신환+Block · 90일+Block · 재진+Block | 원장님 · 내원 · 신환 · 90일초진 · Block · 물리치료 · 신환 중 Block · 90일초진 중 Block · Block 중 재진 | models/people.ts:283 |
@@ -596,7 +596,6 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | c53b 원장님별 신환 재방문 | 머리 글 | 30일 재방문: {원장님} {n}% · … | 30일 안에 다시 온 신환: {원장님} {n}% · … | models/people.ts:465 |
 | c53b 원장님별 신환 재방문 | 칸 이름 | {n}% ({within}/{cohort}명) | {n}% ({cohort}명 중 {within}명) | models/people.ts:455 |
 | c53b 원장님별 신환 재방문 | 안내 글 | 이 처방으로 만든 신환 재방문 줄이 없어요. 처방 거르기를 끄고 줄을 더하면 다음에 불러올 때 보여요. | 이 처방으로 센 줄이 아직 없어요. 처방 고르기를 '처방 전체'로 돌리고 아래 '볼 처방 더하기'에서 이 처방을 더하면 다음에 불러올 때 보여요. | models/people.ts:442 |
-| c53b · c53d 줄 만들기 상자 | 안내 글 | 줄 만들기 · 묶은 줄 이름 · 한 줄로 묶어 더하기 · 하나씩 더하기 · 줄로 더하기 · 지금 줄 | 볼 처방 더하기 · 합친 줄 이름 · 고른 코드를 한 줄로 합쳐 더하기 · 코드마다 한 줄씩 더하기 · 표에 더하기 · 표에 있는 줄 | src/components/stats/sections/DoctorLineEditor.tsx:74 · 96 · 101 · 106 · 113 · 120 |
 | c53c 원장님별 처방 비교 | 도움말 | 원장님 내원 가운데 그 묶음을 처방한 몫이에요. | 원장님마다 어떤 치료를 더 많이 처방하는지 봐요. 그 원장님 내원 100건 가운데 그 치료 묶음을 처방한 내원이 몇 건인지 세요. | registry.ts:188 · notes.md:364 · AC-10001.6 |
 | c53c 원장님별 처방 비교 | 표 머리 | 묶음 · {원장님…} · 차이 | 치료 묶음 · {원장님…} · 100건당 차이 | models/people.ts:497 |
 | c53c 원장님별 처방 비교 | 칸 이름 | {n}%p | {n}건 | models/people.ts:498 · AC-10004.3(requirements.md:87) |
@@ -655,7 +654,6 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | c94 종류별 예약 | 머리 글 | {종류} 예약 안 옴률이 가장 높아요 ({n}%) | {종류} 예약에서 안 온 비율이 가장 높아요 ({n}%) | models/ops.ts:456 |
 | c96 예약 미리 잡는 날수 | 제목 | 예약 미리 잡는 날수 | 예약을 며칠 전에 잡나요? | registry.ts:212 · notes.md:271 · AC-10001.2 |
 | c96 예약 미리 잡는 날수 | 도움말 | 예약을 만든 날과 예약한 날 사이 날수예요. | 환자가 예약을 보통 며칠 전에 잡는지 봐요. 예약을 적은 날부터 예약 날까지 며칠인지로 나눠 세요. | registry.ts:212 · notes.md:389 · AC-10001.6 |
-| c96 예약 미리 잡는 날수 | 범례 | 8일 넘게 | 8일 넘게 전 | src/lib/analytics/board/ops.ts:46 · AC-10016.4(requirements.md:174) |
 | c96 예약 미리 잡는 날수 | 표 머리 | 미리 잡은 날 · 예약 · 몫 | 며칠 전에 잡았나 · 예약 (건) · 비율 | models/ops.ts:538 |
 | c96 예약 미리 잡는 날수 | 머리 글 | {때}에 잡는 예약이 가장 많아요 ({n}%) | {때}에 잡는 예약이 가장 많아요 (전체 예약의 {n}%) | models/ops.ts:536 |
 | 운영·예약 카드(70 · 69 · 77 · 75 · 97 · 98 · 96) | 안내 글 | 진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요. | 환자 한 명 한 명의 기록은 병원 PC 밖에 두지 않아서, 비트가 깔린 PC에서 불러온 화면에서만 볼 수 있어요. | models/ops.ts:29 |
@@ -690,6 +688,11 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `runUpload.ts` `snapTask`: 열쇠 하나를 하기 전에 그 열쇠의 `bit` 표시(같은 sig · as_of ≥ read.to)와 `board` 표시가 둘 다 있으면 건너뛴다. 표시는 할 일을 정할 때 읽은 `snap.marks`를 그대로 넘긴다(새 서버 읽기 없음).
 - `plan.ts` `snapshotTasks`: AC-10036.2 규칙(상수 `BOARD_SINCE = '2026-12-05T10:00:00Z'`). 표시 `updatedAt`이 없으면 이 규칙은 넣지 않는다.
 - 6달 · 2년 읽기(통로 stream)는 그 일이 돌 때 지금처럼 한 번이다. 건너뛴 열쇠는 Worker 섹션 · board 셈을 부르지 않는다.
+
+## 22. 비율 변화 글 (TASK-28)
+- `Delta.tsx` 부품에 `now?: number | null`(그 칸 큰 숫자 값)을 더하고, `BoardCard.tsx` · `renderCard.tsx` · `viz/Blocks.tsx`(stat4 칸)가 그 칸 `num.value`를 넘긴다.
+- `format.ts` `deltaView(d, now?)`: `d.rate`이면 now가 있을 때 `{▲|▼} {앞}%→{이번}%`(이번 = now, 앞 = now − abs, 둘 다 소수 첫째 자리 아래 버림), 같으면 `– 그대로`, now가 없으면 `{▲|▼} {abs}`(단위 없음). 비율 아닌 변화(`▲ 50명 +23.4%`)는 그대로다.
+- `export/summaryLines.ts`도 비율 변화를 그리면 같은 `deltaView(d, now)`를 쓴다.
 
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
