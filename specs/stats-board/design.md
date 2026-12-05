@@ -702,6 +702,19 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - TASK-42: `registry.ts` 카드 101 도움말(AC-10037.9).
 - TASK-43: `viz/Charts.tsx` 선 그림 아래 이름표 맞춤(AC-10037.10), `models/people.ts` 카드 54 머리 글(AC-10037.11). 12-05 밤 화면 사진에서 카드 54 끝 이름이 22px 넘침.
 
+## 24. 저절로 저장이 화면에 밀리지 않게 (TASK-44 · TASK-45, 12-06)
+- 까닭: 비트 통로는 한 번에 한 쪽만 쓰고 화면이 먼저다(bitLane). 통계 · 청구 · 환자 · 수납일지 · 예약 · 업무일지 화면(useBridge)은 열려 있는 동안 통로를 쥐어서, 비트 PC 웹앱이 늘 이 탭들에 있으면 저절로 올리기는 `waitBackground`로 기다리기만 한다(12-06 SQL: 양지바른 저장본이 12-05 10:11 뒤 0줄). 또 화면에 밀려 끝난 run(`lane-busy`)을 다시 할 때 `again`이 거짓이라, 그날 매출 · 통계를 이미 저장했으면 통째 저장(원장님별 · 달 묶음)을 그날 다시 넣지 않았다.
+- TASK-44 (`AutoUpload.tsx`): run이 `lane-busy`로 끝나면 같은 날 다시 하기 표시(`again`)를 참으로 둔다. 시작할 때 날짜가 바뀌었으면 지금처럼 `again`을 지운다. `retries`는 건드리지 않는다.
+- TASK-45 (`bitLane.ts` · `useBridge.ts` · `workerSink.ts`):
+  - `bitLane`: `wantsLane(): boolean` = 기다리는 저절로 올리기(idle 목록)가 있음.
+  - `workerSink.connectScreenBridge`: Worker send를 받으면 세고 `sent`를 돌려줄 때 뺀다. `ScreenBridge`에 `sending(): number`(선택 칸 — 시험 가짜는 없어도 됨, 없으면 0).
+  - `useBridge`: 쉼 · 깸을 effect 안에 둔다. 내보내는 값(state · hello …)은 화면 값 상태로만 바꾸고, 쉼 · 깸 동안은 바꾸지 않는다(AC-10039.2 · 3).
+    - 쉼(AC-10039.1): `PARK_CHECK_MS`마다 `ready` · `wantsLane()` · 마지막 사용자 입력(document capture 듣기) · 마지막 통로 일 · 보내는 중 수(waitingRef + `sending()` + 청구 입력 busy)를 보고, 맞으면 연결을 닫고 `leaveScreen(connect)` · 빌려주기를 거둔다.
+    - 깸(AC-10039.3): call · stream · retry가 쉬는 화면에 오면 `enterScreen(connect)` → 붙으면 hello → 기다리던 명령들을 차례로 보낸다. 같은 hello면 화면 값을 그대로 둔다. 진행 듣기는 훅이 함수 목록을 들고 새 연결마다 다시 잇는다(AC-10039.4).
+    - 떠남(AC-10039.5): 쉬는 중이면 `leaveScreen`을 다시 부르지 않는다.
+  - 새 오류 번호 · 새 화면 글 없음. 서버로 가는 것 · 비트 읽기 범위는 바뀌지 않는다.
+- 위험: 몇 분마다 비트를 다시 읽는 화면이 있으면 쉼 → 깸이 되풀이돼 저절로 올리기가 자꾸 끊길 수 있다(2분 안에 다시 읽는 화면은 쉬지 않는다). 깬 뒤 첫 비트 일은 다시 붙는 1~2초만큼 늦다. 크롬 창이 비트 창에 가려 숨은 상태면 저절로 올리기는 지금처럼 돌지 않는다(바꾸지 않음).
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.

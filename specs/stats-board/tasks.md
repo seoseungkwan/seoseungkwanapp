@@ -345,3 +345,19 @@
 - Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts
 - Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/people.test.ts
 - TDD: required — design.md §23. 내 폴더에서 한다.
+
+## TASK-44: 화면에 밀린 run도 같은 날 이어 하기
+- Phase: 12
+- REQ: REQ-10038
+- AC: AC-10038.1, AC-10038.2
+- Files: src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx
+- Tests: src/components/autoUpload/AutoUpload.test.tsx
+- TDD: required — design.md §24. 내 폴더에서 한다.
+
+## TASK-45: 쉬는 화면은 통로를 비켜 줌
+- Phase: 12
+- REQ: REQ-10039
+- AC: AC-10039.1, AC-10039.2, AC-10039.3, AC-10039.4, AC-10039.5, AC-10039.6, AC-10039.7
+- Files: src/components/claim/bitLane.ts, src/components/claim/bitLane.test.ts, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts
+- Tests: src/components/claim/bitLane.test.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts
+- TDD: required — design.md §24. 지금 useBridge 시험(차례 · 빌려주기 · 보는 중)이 그대로 통과해야 한다.
