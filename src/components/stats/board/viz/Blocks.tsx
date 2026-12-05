@@ -1,0 +1,170 @@
+import type { CSSProperties } from 'react'
+import { truncatedOne } from '@/components/charts/format'
+import type { Viz } from '@/types/statsBoard'
+import { Delta } from '../Delta'
+import { MINUS, NONE, cellText, fmtValue, numParts } from '../format'
+
+// HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
+// 글자는 format 한 곳을 지나 NaN이 없다(AC-10004.7). 움직임 자리 클래스: 가로 막대 채움 .gw · 칸 · 줄 .gf · 숫자 .cnt, 차례는 style --i(CSS는 TASK-20)
+
+type HBars = Extract<Viz, { kind: 'hbars' }>
+type Heat = Extract<Viz, { kind: 'heat' }>
+type Progress = Extract<Viz, { kind: 'progress' }>
+type Stat4 = Extract<Viz, { kind: 'stat4' }>
+type List = Extract<Viz, { kind: 'list' }>
+
+const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+const order = (i: number, extra?: CSSProperties) => ({ '--i': i, ...extra }) as CSSProperties
+const widthOf = (v: number, max: number) => (fin(v) && max > 0 ? `${Math.min(100, Math.max(0, (v / max) * 100)).toFixed(1)}%` : '0%')
+
+// ── 가로 막대 ───────────────────────────────────────────
+
+export function HBarsBlock({ viz }: { viz: HBars }) {
+  if (viz.rows.length === 0) return null
+  const top = Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0)))
+  return (
+    <div className="grid gap-2">
+      {viz.rows.map((row, i) => {
+        const max = fin(row.max) && row.max > 0 ? row.max : top
+        return (
+          <div key={`${i}:${row.label}`} className="grid grid-cols-[104px_minmax(0,1fr)_auto] items-center gap-3 text-small">
+            <span className="truncate text-st-ink-2">{row.label}</span>
+            <span className="h-3 overflow-clip bg-st-h0">
+              <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
+            </span>
+            <span className="min-w-16 text-right font-semibold whitespace-nowrap text-st-ink">{row.text}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// ── 칸 그림(진할수록 큰 값, 여섯 단계) ───────────────────
+
+const LEVEL = ['bg-st-h0 text-st-ink', 'bg-st-h1 text-st-ink', 'bg-st-h2 text-st-ink', 'bg-st-h3 text-st-ink', 'bg-st-h4 text-surface', 'bg-st-h5 text-surface'] as const
+
+export function HeatBlock({ viz }: { viz: Heat }) {
+  if (viz.rows.length === 0 || viz.cols.length === 0) return null
+  const values = viz.cells.flat().filter(fin)
+  const max = Math.max(0, ...values) || 1
+  let k = 0
+  return (
+    <table className="w-full table-fixed border-separate border-spacing-0.75 text-caption">
+      <thead>
+        <tr>
+          <th scope="col" className="w-16" />
+          {viz.cols.map((col, ci) => (
+            <th key={ci} scope="col" className="px-0.5 text-center font-medium whitespace-nowrap text-st-muted">
+              {col}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {viz.rows.map((row, ri) => (
+          <tr key={ri}>
+            <th scope="row" className="px-0.5 text-left font-medium whitespace-nowrap text-st-ink-2">
+              {row}
+            </th>
+            {viz.cols.map((_, ci) => {
+              const v = viz.cells[ri]?.[ci]
+              if (!fin(v)) {
+                return (
+                  <td key={ci} className="h-6.5 text-center text-st-muted">
+                    {NONE}
+                  </td>
+                )
+              }
+              const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
+              return (
+                <td key={ci} className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`} style={order(k++ % 60)}>
+                  {cellText(v)}
+                </td>
+              )
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// ── 목표 막대 ───────────────────────────────────────────
+
+export function ProgressBlock({ viz }: { viz: Progress }) {
+  if (viz.rows.length === 0) return null
+  return (
+    <div className="grid gap-3">
+      {viz.rows.map((row, i) => {
+        const pct = fin(row.value) && fin(row.goal) && row.goal > 0 ? (row.value / row.goal) * 100 : null
+        return (
+          <div key={`${i}:${row.label}`}>
+            <div className="flex items-baseline gap-2 text-small">
+              <span className="text-st-ink-2">{row.label}</span>
+              <b className="ml-auto font-semibold text-st-ink">
+                {fmtValue(row.value, row.unit)} <small className="text-small font-normal text-st-muted">/ {fmtValue(row.goal, row.unit)}</small>
+              </b>
+              <em className={`w-13 text-right font-semibold not-italic ${pct !== null && pct >= 100 ? 'text-positive' : 'text-st-ink-2'}`}>
+                {pct === null ? NONE : `${truncatedOne(pct)}%`}
+              </em>
+            </div>
+            <div className="relative mt-1 h-2.5 overflow-clip bg-st-h0">
+              <span className="gw absolute inset-y-0 left-0 bg-accent" style={order(i, { width: pct === null ? '0%' : widthOf(pct, 100) })} />
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// ── 네 칸 숫자 ──────────────────────────────────────────
+
+export function Stat4Block({ viz }: { viz: Stat4 }) {
+  if (viz.cells.length === 0) return null
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {viz.cells.map((cell, i) => {
+        const parts = numParts(cell.num)
+        return (
+          <div key={`${i}:${cell.label}`} className="min-w-0 rounded-st-sm bg-st-canvas px-3 py-2">
+            <span className="block text-caption text-st-ink-2">{cell.label}</span>
+            <b className="mt-0.5 block text-st-22 leading-7.5 font-semibold text-st-ink">
+              <span className="cnt" data-to={fin(cell.num.value) ? String(cell.num.value) : undefined} data-digits={cell.num.digits} data-unit={cell.num.unit}>
+                {parts.text}
+              </span>
+              {parts.unit !== '' ? <small className="ml-0.5 text-small font-semibold text-st-ink-2">{parts.unit}</small> : null}
+            </b>
+            <Delta delta={cell.delta} className="text-caption font-semibold" />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// ── 목록(▲/▼ · 글 · 비율) ───────────────────────────────
+
+export function ListBlock({ viz }: { viz: List }) {
+  if (viz.rows.length === 0) return viz.foot !== '' ? <p className="text-caption text-st-muted">{viz.foot}</p> : null
+  return (
+    <div>
+      <div className="grid gap-1.5">
+        {viz.rows.map((row, i) => (
+          <div key={`${i}:${row.text}`} className="gf flex items-baseline gap-3 rounded-st-sm border border-st-line px-3 py-2 text-body text-st-ink-2" style={order(i * 4)}>
+            <i aria-hidden="true" className={`w-3.5 flex-none font-semibold not-italic ${row.dir === 'up' ? 'text-positive' : 'text-negative'}`}>
+              {row.dir === 'up' ? '▲' : '▼'}
+            </i>
+            <span className="sr-only">{row.dir === 'up' ? '늘어남' : '줄어듦'}</span>
+            <span className="min-w-0">{row.text}</span>
+            <em className="ml-auto flex-none text-caption text-st-muted not-italic">
+              {fin(row.pct) ? `${row.pct < 0 ? MINUS : '+'}${truncatedOne(row.pct)}%` : NONE}
+            </em>
+          </div>
+        ))}
+      </div>
+      {viz.foot !== '' ? <p className="mt-2 text-caption text-st-muted">{viz.foot}</p> : null}
+    </div>
+  )
+}

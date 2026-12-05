@@ -1,0 +1,178 @@
+'use client'
+
+import { useState, type KeyboardEvent } from 'react'
+import { ds } from '@/components/ui/classes'
+import type { BoardCtx, TableModel } from '@/types/statsBoard'
+import { cellNumber, cellText, isZeroRow, rxKey, type Cell } from '../format'
+
+// 카드 표 그림(stats-board TASK-6, 시안 index.html .tbl · rxTableHTML): 처음 10줄 + `모두 보기 ({n})` ↔ `10줄만 보기`(AC-10002.8),
+// 머리 칸 누르기 줄 세우기(이름 칸은 가나다, 숫자 칸은 큰 차례부터 · 빈 칸은 늘 아래) · ▸ 펼치기(children[줄 열쇠]) · 줄 누르기(onRow, 코드 줄은 'code:' + 첫 낱말),
+// 고른 처방 줄 파랗게 · 나머지 흐리게(AC-10005.4), 값 칸이 모두 0인 줄은 접는다(AC-10004.6). 칸 글은 format.cellText라 NaN이 없다(AC-10004.7)
+
+export type TableProps = {
+  table: TableModel
+  sortable: boolean
+  expandable: boolean
+  clickRows: boolean
+  ctx: BoardCtx
+  onRow?: (key: string) => void
+  limit?: number
+}
+
+type Line = { cells: Cell[]; key: string | null; child: boolean; label: string; kids: Cell[][] }
+type Sort = { col: number; dir: 1 | -1 }
+
+const collator = new Intl.Collator('ko', { numeric: true })
+const codeKey = (first: Cell | undefined) => {
+  const code = cellText(first).trim().split(/\s+/)[0]
+  return code && code !== '–' ? `code:${code}` : null
+}
+
+export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limit = 10 }: TableProps) {
+  const [sort, setSort] = useState<Sort | null>(null)
+  const [all, setAll] = useState(false)
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+
+  const width = Math.max(table.head.length, ...table.rows.map((row) => row.length), 0)
+  const pad = (cells: readonly Cell[]): Cell[] => Array.from({ length: width }, (_, i) => cells[i] ?? null)
+  const lefts = new Set(table.lefts)
+  const keep = (cells: readonly Cell[]) => !isZeroRow(cells, table.lefts)
+
+  const base: Line[] = table.rows.flatMap((row, i) => {
+    if (!keep(row)) return []
+    const key = table.rowKeys?.[i] ?? null
+    const kids = ((key !== null ? table.children?.[key] : undefined) ?? []).filter(keep)
+    return [{ cells: pad(row), key, child: false, label: cellText(row[0]), kids }]
+  })
+  if (width === 0 || base.length === 0) return null
+
+  const sorted =
+    sort === null
+      ? base
+      : [...base].sort((x, y) => {
+          const a = x.cells[sort.col] ?? null
+          const b = y.cells[sort.col] ?? null
+          if (lefts.has(sort.col)) return sort.dir * collator.compare(cellText(a), cellText(b))
+          const na = cellNumber(a)
+          const nb = cellNumber(b)
+          if (na === null || nb === null) return na === null ? (nb === null ? 0 : 1) : -1
+          return sort.dir * (na - nb)
+        })
+  const shown = all ? sorted : sorted.slice(0, limit)
+  const lines: Line[] = shown.flatMap((line) =>
+    expandable && line.key !== null && open.has(line.key)
+      ? [line, ...line.kids.map((kid) => ({ cells: pad(kid), key: codeKey(kid[0]), child: true, label: cellText(kid[0]), kids: [] }))]
+      : [line],
+  )
+
+  const active = rxKey(ctx.rx)
+  const keys = base.flatMap((line) => [line.key, ...line.kids.map((kid) => codeKey(kid[0]))])
+  const marking = active !== null && keys.includes(active)
+
+  const pickSort = (col: number) =>
+    setSort((now) => (now?.col === col ? { col, dir: now.dir === 1 ? -1 : 1 } : { col, dir: lefts.has(col) ? 1 : -1 }))
+  const toggle = (key: string) =>
+    setOpen((now) => {
+      const next = new Set(now)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const press = (key: string | null) => {
+    if (clickRows && key !== null) onRow?.(key)
+  }
+  const pressKey = (event: KeyboardEvent, key: string | null) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    press(key)
+  }
+
+  const foot = clickRows
+    ? ['줄을 누르면 그 처방으로 봐요', expandable ? '▸ 를 누르면 코드가 펼쳐져요' : '', sortable ? '머리 칸을 누르면 줄 세우기' : ''].filter(Boolean).join(' · ')
+    : ''
+
+  return (
+    <div className="min-w-0">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-small">
+          <thead className="sticky top-0 bg-surface">
+            <tr>
+              {Array.from({ length: width }, (_, col) => {
+                const left = lefts.has(col)
+                const dir = sort !== null && sort.col === col ? sort.dir : 0
+                const name = table.head[col] ?? ''
+                return (
+                  <th
+                    key={col}
+                    scope="col"
+                    aria-sort={dir === 0 ? undefined : dir === 1 ? 'ascending' : 'descending'}
+                    className={`h-8 border-b border-st-line-2 px-2 font-medium whitespace-nowrap text-st-muted ${left ? 'pl-0 text-left' : 'text-right'}`}
+                  >
+                    {sortable && name !== '' ? (
+                      <button type="button" onClick={() => pickSort(col)} className={`inline-flex cursor-pointer items-center gap-0.5 rounded-control hover:text-st-ink ${ds.focusRing} ${dir === 0 ? '' : 'text-st-ink'}`}>
+                        {name}
+                        {dir === 0 ? null : <span aria-hidden="true">{dir === 1 ? '▴' : '▾'}</span>}
+                      </button>
+                    ) : (
+                      name
+                    )}
+                  </th>
+                )
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line, i) => {
+              const state = marking ? (line.key === active ? 'hi' : 'fade') : undefined
+              const clickable = clickRows && line.key !== null
+              const tone = state === 'hi' ? 'bg-accent-soft font-semibold text-st-ink' : state === 'fade' ? 'text-st-muted' : 'text-st-ink'
+              return (
+                <tr
+                  key={`${line.child ? 'k' : 'r'}${i}:${line.key ?? line.label}`}
+                  data-state={state}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => press(line.key) : undefined}
+                  onKeyDown={clickable ? (event) => pressKey(event, line.key) : undefined}
+                  className={`${tone} ${clickable ? `cursor-pointer hover:bg-st-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent` : ''}`}
+                >
+                  {line.cells.map((cell, col) => {
+                    const left = lefts.has(col)
+                    const first = col === 0 && expandable
+                    return (
+                      <td key={col} className={`h-8.5 border-b border-st-line px-2 whitespace-nowrap ${left ? 'pl-0 text-left' : 'text-right'}`}>
+                        {first && !line.child && line.key !== null && line.kids.length > 0 ? (
+                          <button
+                            type="button"
+                            aria-expanded={open.has(line.key)}
+                            aria-label={`${line.label} 코드 펼치기`}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              toggle(line.key as string)
+                            }}
+                            onKeyDown={(event) => event.stopPropagation()}
+                            className={`mr-1 inline-grid size-5 cursor-pointer place-items-center rounded-control text-st-muted hover:bg-st-canvas hover:text-st-ink ${ds.focusRing}`}
+                          >
+                            {open.has(line.key) ? '▾' : '▸'}
+                          </button>
+                        ) : first ? (
+                          <span aria-hidden="true" className={`inline-block ${line.child ? 'w-8' : 'w-6'}`} />
+                        ) : null}
+                        {cellText(cell)}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {base.length > limit ? (
+        <button type="button" onClick={() => setAll((now) => !now)} className={`mt-2 cursor-pointer rounded-control text-small font-medium text-accent hover:underline ${ds.focusRing}`}>
+          {all ? `${limit}줄만 보기` : `모두 보기 (${base.length})`}
+        </button>
+      ) : null}
+      {foot !== '' ? <p className="mt-2 text-caption text-st-muted">{foot}</p> : null}
+    </div>
+  )
+}

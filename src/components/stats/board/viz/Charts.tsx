@@ -1,0 +1,468 @@
+'use client'
+
+import { useId, type CSSProperties, type ReactNode } from 'react'
+import { truncatedOne } from '@/components/charts/format'
+import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
+import { MINUS, autoDigits, fmtMan, fmtNumber } from '../format'
+
+// SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 폭포 · 도넛.
+// 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
+// 끝나지 않는 수 · null은 그리지 않는다(AC-10004.7). 집계 중 마지막 막대는 같은 그림 안 빗금 무늬 + 흐리게(AC-10003.4).
+// 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20)
+
+type Bars = Extract<Viz, { kind: 'bars' }>
+type Spark = Extract<Viz, { kind: 'spark' }>
+type Lines = Extract<Viz, { kind: 'lines' }>
+type Stack = Extract<Viz, { kind: 'stack' }>
+type Waterfall = Extract<Viz, { kind: 'waterfall' }>
+type Donut = Extract<Viz, { kind: 'donut' }>
+
+const WIDTH: Readonly<Record<ItemSize, number>> = { S: 285, M: 456, L: 960 }
+const BAR_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 188, L: 200 }
+const LINE_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 160, L: 200 }
+
+/** 여러 줄 · 쌓은 칸의 색 차례(글자색 = SVG currentColor, 바탕 = 범례 네모) */
+export const SERIES = [
+  { text: 'text-accent', bg: 'bg-accent' },
+  { text: 'text-st-f90', bg: 'bg-st-f90' },
+  { text: 'text-st-ret', bg: 'bg-st-ret' },
+  { text: 'text-st-ref', bg: 'bg-st-ref' },
+  { text: 'text-cat-4', bg: 'bg-cat-4' },
+  { text: 'text-st-h3', bg: 'bg-st-h3' },
+  { text: 'text-cat-5', bg: 'bg-cat-5' },
+  { text: 'text-st-ref-2', bg: 'bg-st-ref-2' },
+] as const
+export const seriesAt = (i: number) => SERIES[i % SERIES.length]!
+
+// 막대 색 이름(모델 bars.color) → 글자색 클래스. 통계 색은 'st-' 없이(f90 · ret · ref · ref-2 · h3 · h4 · up, 'st-f90'처럼 붙여도 읽는다). 모르는 이름은 accent
+const BAR_COLOR: Readonly<Record<string, string>> = {
+  accent: 'text-accent',
+  'accent-strong': 'text-accent-strong',
+  positive: 'text-positive',
+  negative: 'text-negative',
+  warning: 'text-warning',
+  f90: 'text-st-f90',
+  ret: 'text-st-ret',
+  ref: 'text-st-ref',
+  'ref-2': 'text-st-ref-2',
+  h3: 'text-st-h3',
+  h4: 'text-st-h4',
+  up: 'text-st-up',
+  'cat-1': 'text-cat-1',
+  'cat-2': 'text-cat-2',
+  'cat-3': 'text-cat-3',
+  'cat-4': 'text-cat-4',
+  'cat-5': 'text-cat-5',
+  'chart-1': 'text-chart-1',
+  'chart-2': 'text-chart-2',
+  'chart-3': 'text-chart-3',
+  'chart-4': 'text-chart-4',
+  'chart-5': 'text-chart-5',
+}
+const barColor = (color: string | undefined) => {
+  const name = color?.replace(/^st-/, '')
+  return name !== undefined && Object.hasOwn(BAR_COLOR, name) ? BAR_COLOR[name]! : 'text-accent'
+}
+
+const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+const px = (v: number) => v.toFixed(1)
+const order = (i: number) => ({ '--i': i }) as CSSProperties
+const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')
+
+/** 막대 · 축 값 글: 비율은 '%'까지, 만 원은 억 · 만, 나머지는 숫자만 */
+export function shortValue(v: number, unit: NumUnit): string {
+  if (unit === '%') return `${fmtNumber(v, 1)}%`
+  if (unit === '만원') return fmtMan(v)
+  return fmtNumber(v, autoDigits(v, unit))
+}
+
+/** 아래 이름표를 몇 칸마다 쓸지(글자가 겹치지 않게) */
+const labelStep = (n: number, span: number) => Math.max(1, Math.ceil(n / Math.max(1, Math.floor(span / 36))))
+
+function Svg({ w, h, none, children }: { w: number; h: number; none?: boolean; children: ReactNode }) {
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      width="100%"
+      height={h}
+      preserveAspectRatio={none ? 'none' : 'xMidYMid meet'}
+      aria-hidden="true"
+      className="block overflow-visible"
+    >
+      {children}
+    </svg>
+  )
+}
+
+/** 범례(여러 줄 선 · 쌓은 막대): 색 네모 + 이름 */
+export function Legend({ names }: { names: readonly string[] }) {
+  return (
+    <div className="mb-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-caption text-st-muted">
+      {names.map((name, i) => (
+        <span key={`${i}:${name}`} className="inline-flex items-center gap-1.5">
+          <i aria-hidden="true" className={`inline-block size-2.5 ${seriesAt(i).bg}`} />
+          {name}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// 빗금 무늬(집계 중 칸): 옅은 파랑 바탕 + 진한 파랑 줄, 45° 돌림
+function Hatch({ id }: { id: string }) {
+  return (
+    <defs>
+      <pattern id={id} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="6" height="6" fill="currentColor" className="text-st-h1" />
+        <line x1="0" y1="0" x2="0" y2="6" stroke="currentColor" strokeWidth="2.6" className="text-st-h3" />
+      </pattern>
+    </defs>
+  )
+}
+const useHatchId = () => `sbhatch${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+
+// ── 작은 선 ─────────────────────────────────────────────
+
+export function SparkChart({ viz, size }: { viz: Spark; size: ItemSize }) {
+  const W = WIDTH[size]
+  const H = 48
+  const n = viz.values.length
+  const pts = viz.values.flatMap((v, i) => (fin(v) ? [{ i, v }] : []))
+  if (pts.length === 0) return null
+  const mx = Math.max(...pts.map((p) => p.v))
+  const mn = Math.min(...pts.map((p) => p.v))
+  const X = (i: number) => 2 + ((W - 8) * (n <= 1 ? 0.5 : i / (n - 1)))
+  const Y = (v: number) => 4 + (H - 10) * (1 - (v - mn) / (mx - mn || 1))
+  const xy = pts.map((p) => [X(p.i), Y(p.v)] as const)
+  const last = pts[pts.length - 1]!
+  const partial = viz.partialLast && last.i === n - 1 && xy.length > 1
+  const solid = partial ? xy.slice(0, -1) : xy
+  const d = `M${solid.map(([x, y]) => `${px(x)},${px(y)}`).join('L')}`
+  const first = solid[0]!
+  const end = solid[solid.length - 1]!
+  const area = `${d}L${px(end[0])},${H}L${px(first[0])},${H}Z`
+  const tail = xy[xy.length - 1]!
+  return (
+    <Svg w={W} h={H} none>
+      <g className="text-accent">
+        <path className="gf" d={area} fill="currentColor" fillOpacity="0.08" />
+        <path className="gf" d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {partial ? (
+          <path
+            data-partial="true"
+            d={`M${px(end[0])},${px(end[1])}L${px(tail[0])},${px(tail[1])}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeDasharray="3 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : null}
+        {xy.length === 1 ? <circle className="gf" cx={px(first[0])} cy={px(first[1])} r="2.5" fill="currentColor" /> : null}
+      </g>
+    </Svg>
+  )
+}
+
+// ── 막대 ────────────────────────────────────────────────
+
+export function BarsChart({ viz, size }: { viz: Bars; size: ItemSize }) {
+  const hatch = useHatchId()
+  const n = Math.max(viz.values.length, viz.labels.length)
+  if (n === 0) return null
+  const W = WIDTH[size]
+  const H = BAR_H[size]
+  const small = size === 'S'
+  const top = !small && n <= 14
+  const pl = small ? 0 : 6
+  const pr = pl
+  const pt = small ? 2 : top ? 20 : 8
+  const pb = small ? 0 : 22
+  const values = Array.from({ length: n }, (_, i) => viz.values[i])
+  const max = Math.max(0, ...values.filter(fin)) * 1.06 || 1
+  const cw = (W - pl - pr) / n
+  const bw = Math.max(3, Math.min(cw * 0.62, 46))
+  const step = labelStep(n, W - pl - pr)
+  const color = barColor(viz.color)
+  return (
+    <Svg w={W} h={H}>
+      {viz.partialLast ? <Hatch id={hatch} /> : null}
+      {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
+      {values.map((v, i) => {
+        const x = pl + cw * i + (cw - bw) / 2
+        const label = viz.labels[i] ?? ''
+        const showLabel = !small && label !== '' && (i % step === 0 || i === n - 1)
+        if (!fin(v)) {
+          return showLabel ? (
+            <text key={i} x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+              {label}
+            </text>
+          ) : null
+        }
+        const h = Math.max(1, ((H - pt - pb) * Math.max(0, v)) / max)
+        const y = H - pb - h
+        const partial = viz.partialLast && i === n - 1
+        return (
+          <g key={i}>
+            <rect
+              className={cx('gb', color)}
+              style={order(i)}
+              x={px(x)}
+              y={px(y)}
+              width={px(bw)}
+              height={px(h)}
+              rx="2"
+              fill={partial ? `url(#${hatch})` : 'currentColor'}
+              stroke={partial ? 'currentColor' : undefined}
+              strokeDasharray={partial ? '3 2' : undefined}
+              opacity={partial ? '0.7' : undefined}
+              data-partial={partial ? 'true' : undefined}
+            />
+            {top ? (
+              <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
+                {shortValue(v, viz.unit)}
+              </text>
+            ) : null}
+            {showLabel ? (
+              <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+                {label}
+              </text>
+            ) : null}
+          </g>
+        )
+      })}
+    </Svg>
+  )
+}
+
+// ── 여러 줄 선 ──────────────────────────────────────────
+
+export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
+  const n = Math.max(viz.labels.length, ...viz.series.map((s) => s.values.length), 0)
+  const all = viz.series.flatMap((s) => s.values.filter(fin))
+  if (n === 0 || all.length === 0) return null
+  const W = WIDTH[size]
+  const H = LINE_H[size]
+  const small = size === 'S'
+  const pl = small ? 2 : 46
+  const pr = small ? 2 : 12
+  const pt = small ? 4 : 10
+  const pb = small ? 4 : 22
+  const lo = Math.min(...all)
+  const hi = Math.max(...all)
+  const pad = (hi - lo) * 0.18 || Math.abs(hi) * 0.1 || 1
+  const mn = lo >= 0 ? Math.max(0, lo - pad) : lo - pad
+  const mx = hi + pad
+  const X = (i: number) => pl + (W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))
+  const Y = (v: number) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))
+  const step = labelStep(n, W - pl - pr)
+  return (
+    <div>
+      {viz.series.length > 1 ? <Legend names={viz.series.map((s) => s.name)} /> : null}
+      <Svg w={W} h={H}>
+        {small
+          ? null
+          : [0, 1, 2].map((k) => {
+              const v = mn + ((mx - mn) * k) / 2
+              const y = Y(v)
+              return (
+                <g key={k}>
+                  <line x1={pl} x2={W - pr} y1={px(y)} y2={px(y)} stroke="currentColor" className="text-st-line" />
+                  <text x={pl - 6} y={px(y + 4)} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
+                    {shortValue(v, viz.unit)}
+                  </text>
+                </g>
+              )
+            })}
+        {viz.series.map((s, si) => {
+          const pts = s.values.flatMap((v, i) => (fin(v) ? [[X(i), Y(v)] as const] : []))
+          if (pts.length === 0) return null
+          const end = pts[pts.length - 1]!
+          return (
+            <g key={si} className={seriesAt(si).text}>
+              <path
+                className="gl"
+                pathLength={1}
+                d={`M${pts.map(([x, y]) => `${px(x)},${px(y)}`).join('L')}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              <circle className="gf fill-surface" cx={px(end[0])} cy={px(end[1])} r="3.5" stroke="currentColor" strokeWidth="2" />
+            </g>
+          )
+        })}
+        {small
+          ? null
+          : Array.from({ length: n }, (_, i) =>
+              (i % step === 0 || i === n - 1) && (viz.labels[i] ?? '') !== '' ? (
+                <text key={i} x={px(X(i))} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+                  {viz.labels[i]}
+                </text>
+              ) : null,
+            )}
+      </Svg>
+    </div>
+  )
+}
+
+// ── 쌓은 막대 ───────────────────────────────────────────
+
+export function StackChart({ viz, size }: { viz: Stack; size: ItemSize }) {
+  const n = viz.labels.length
+  if (n === 0 || viz.series.length === 0) return null
+  const W = WIDTH[size]
+  const H = BAR_H[size]
+  const small = size === 'S'
+  const pl = small ? 0 : 6
+  const pr = pl
+  const pt = small ? 2 : 8
+  const pb = small ? 0 : 22
+  const at = (values: readonly number[], i: number) => {
+    const v = values[i]
+    return fin(v) && v > 0 ? v : 0
+  }
+  const totals = Array.from({ length: n }, (_, i) => viz.series.reduce((sum, s) => sum + at(s.values, i), 0))
+  const max = Math.max(0, ...totals) * 1.06 || 1
+  const cw = (W - pl - pr) / n
+  const bw = Math.max(3, Math.min(cw * 0.66, 40))
+  const step = labelStep(n, W - pl - pr)
+  let k = 0
+  return (
+    <div>
+      <Legend names={viz.series.map((s) => s.name)} />
+      <Svg w={W} h={H}>
+        {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
+        {viz.labels.map((label, i) => {
+          const x = pl + cw * i + (cw - bw) / 2
+          let y0 = H - pb
+          return (
+            <g key={i}>
+              {viz.series.map((s, si) => {
+                const h = ((H - pt - pb) * at(s.values, i)) / max
+                if (h <= 0) return null
+                y0 -= h
+                return <rect key={si} className={cx('gb', seriesAt(si).text)} style={order(k++ % 40)} x={px(x)} y={px(y0)} width={px(bw)} height={px(h)} fill="currentColor" />
+              })}
+              {!small && label !== '' && (i % step === 0 || i === n - 1) ? (
+                <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+                  {label}
+                </text>
+              ) : null}
+            </g>
+          )
+        })}
+      </Svg>
+    </div>
+  )
+}
+
+// ── 폭포(처음 · 끝 칸은 합계, 가운데 칸은 바뀐 값) ─────────
+
+export function WaterfallChart({ viz, size }: { viz: Waterfall; size: ItemSize }) {
+  const n = viz.steps.length
+  if (n === 0) return null
+  const W = WIDTH[size]
+  const H = BAR_H[size]
+  const small = size === 'S'
+  const pl = small ? 0 : 6
+  const pr = pl
+  const pt = small ? 2 : 20
+  const pb = small ? 0 : 22
+  let run = 0
+  const bars = viz.steps.map((step, i) => {
+    const v = fin(step.value) ? step.value : 0
+    const total = i === 0 || i === n - 1
+    if (total) {
+      run = v
+      return { a: 0, b: v, v, total, label: step.label }
+    }
+    const a = run
+    run += v
+    return { a, b: run, v, total, label: step.label }
+  })
+  const top = Math.max(0, ...bars.map((b) => Math.max(b.a, b.b))) * 1.04
+  const moves = bars.filter((b) => !b.total).map((b) => Math.min(b.a, b.b))
+  const low = moves.length > 0 ? Math.min(...moves) : 0
+  const mn = Math.min(0, low) < 0 ? low * 1.1 : low * 0.9
+  const mx = top > mn ? top : mn + 1
+  const Y = (v: number) => Math.min(H - pb, Math.max(pt, pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))))
+  const cw = (W - pl - pr) / n
+  const bw = Math.min(cw * 0.56, 52)
+  return (
+    <Svg w={W} h={H}>
+      {bars.map((b, i) => {
+        const x = pl + cw * i + (cw - bw) / 2
+        const y1 = Y(Math.max(b.a, b.b))
+        const y2 = b.total ? H - pb : Y(Math.min(b.a, b.b))
+        const tone = b.total ? 'text-st-h4' : b.v >= 0 ? 'text-positive' : 'text-negative'
+        const text = b.total ? fmtNumber(b.v) : `${b.v >= 0 ? '+' : MINUS}${fmtNumber(Math.abs(b.v))}`
+        return (
+          <g key={i}>
+            <rect className={cx('gb', tone)} style={order(i)} x={px(x)} y={px(y1)} width={px(bw)} height={px(Math.max(2, y2 - y1))} rx="2" fill="currentColor" />
+            {small ? null : (
+              <>
+                <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y1 - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
+                  {text}
+                </text>
+                <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+                  {b.label}
+                </text>
+              </>
+            )}
+          </g>
+        )
+      })}
+      {small ? null : <line x1={pl} x2={W - pr} y1={H - pb + 0.5} y2={H - pb + 0.5} stroke="currentColor" className="text-st-line-2" />}
+    </Svg>
+  )
+}
+
+// ── 도넛 ────────────────────────────────────────────────
+
+export function DonutChart({ viz }: { viz: Donut }) {
+  const parts = viz.parts.map((p) => ({ name: p.name, value: fin(p.value) && p.value > 0 ? p.value : 0 }))
+  const total = parts.reduce((sum, p) => sum + p.value, 0)
+  if (!(total > 0)) return null
+  let acc = 0
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+      <svg viewBox="0 0 120 120" width="150" height="150" aria-hidden="true" className="block shrink-0">
+        {parts.map((p, i) => {
+          const len = (p.value / total) * 100
+          const offset = -acc
+          acc += len
+          return (
+            <circle
+              key={i}
+              className={cx('gf', seriesAt(i).text)}
+              style={order(i * 3)}
+              cx="60"
+              cy="60"
+              r="46"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="18"
+              pathLength={100}
+              strokeDasharray={`${Math.max(0, len - 0.6).toFixed(2)} ${(100 - len + 0.6).toFixed(2)}`}
+              strokeDashoffset={offset.toFixed(2)}
+              transform="rotate(-90 60 60)"
+            />
+          )
+        })}
+      </svg>
+      <ul className="grid min-w-0 flex-1 basis-56 gap-1">
+        {parts.map((p, i) => (
+          <li key={`${i}:${p.name}`} className="grid grid-cols-[10px_minmax(56px,1fr)_auto_48px] items-center gap-2 text-small text-st-ink-2">
+            <i aria-hidden="true" className={`size-2.5 ${seriesAt(i).bg}`} />
+            <span className="truncate">{p.name}</span>
+            <b className="text-right font-semibold text-st-ink">{fmtNumber(p.value)}</b>
+            <em className="text-right text-st-muted not-italic">{truncatedOne((p.value / total) * 100)}%</em>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

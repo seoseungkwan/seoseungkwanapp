@@ -1,0 +1,486 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BoardCtx, BoardItem, BoardPeriod, CardModel, Viz } from '@/types/statsBoard'
+import { BoardCard, type BoardCardProps } from './BoardCard'
+import type { BoardRxGroup } from './collect'
+import { itemById } from './registry'
+
+// 카드 틀 하나(stats-board REQ-10004 · REQ-10005, design.md §8, 시안 index.html cardHTML): 제목 줄(제목 · 기간 꼬리표 · 상태 꼬리표 · [?] · […]) →
+// 큰 숫자(또는 한 줄 글) + 변화 → 그림 → 비교 한 줄. [?] 펼치기, […] 표로 보기 · 표 복사 · 보고에 넣기, 처방 고르기(중간·큰 = 처방 전체 ▾, 작은 = 깔때기),
+// 흐린 카드 꼬리표, 자료 없는 카드의 까닭 한 줄. 숫자 · 이름은 모두 지어낸 값이다
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const PERIOD: BoardPeriod = {
+  key: 'q30d',
+  name: '최근 30일',
+  range: { from: '2026-11-05', to: '2026-12-04' },
+  prev: { from: '2026-10-06', to: '2026-11-04' },
+  prevName: '지난 30일',
+  yoy: null,
+  partial: false,
+  savedAt: null,
+  today: '2026-12-05',
+}
+const GROUPS: BoardRxGroup[] = [
+  { key: 'tDS', name: '도수치료', codes: ['DS030', 'DS060'] },
+  { key: 'tIJ', name: '주사', codes: ['IJ201'] },
+]
+const CODE_NAMES = { DS060: '도수치료 60분' }
+const item = (id: string): BoardItem => {
+  const found = itemById(id)
+  if (found === undefined) throw new Error(id)
+  return found
+}
+const BAD = /NaN|undefined|Infinity/
+
+const TABLE = { head: ['구분', '금액'], rows: [['급여', '7,570만원'], ['비급여', '4,710만원']], lefts: [0] }
+const BARS: Viz = { kind: 'bars', labels: ['10월', '11월', '12월'], values: [1210, 1284, 210], unit: '건', partialLast: true }
+const ok = (over: Partial<Extract<CardModel, { kind: 'ok' }>> = {}): CardModel => ({
+  kind: 'ok',
+  num: { value: 12345, unit: '만원', digits: 0 },
+  phrase: null,
+  delta: { abs: 345, pct: 2.87, unit: '만원', rate: false, better: 'up' },
+  viz: { kind: 'spark', values: [10, 12, 11, 14], partialLast: false },
+  alt: null,
+  compare: '지난 30일 1억 2,000만원 → 이번 1억 2,345만원',
+  table: TABLE,
+  tags: [],
+  ...over,
+})
+
+function card(props: Partial<BoardCardProps> & { id?: string } = {}) {
+  const { id = 'c3', ...rest } = props
+  return render(
+    <BoardCard
+      item={item(id)}
+      model={ok()}
+      mode="stats"
+      ctx={ALL}
+      period={PERIOD}
+      groups={GROUPS}
+      codeNames={CODE_NAMES}
+      onCtx={() => {}}
+      onReport={() => {}}
+      onToast={() => {}}
+      {...rest}
+    />,
+  )
+}
+const article = (container: HTMLElement) => container.querySelector('article')!
+const part = (container: HTMLElement, name: string) => container.querySelector(`[data-part="${name}"]`)
+
+describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그림 → 비교 한 줄', () => {
+  it('AC-10004.1: 제목 줄은 제목 · 기간 꼬리표 · 상태 꼬리표 · [?] · […] 차례다', () => {
+    const { container } = card({ model: ok({ viz: BARS }) })
+    const head = part(container, 'head')!
+    const order = [...head.querySelectorAll('h3, [data-tag], button')].map((el) => (el.tagName === 'BUTTON' ? `[${el.getAttribute('aria-label')}]` : el.textContent))
+    expect(order).toEqual(['급여·비급여·기타', '최근 30일', '집계 중', '[어떻게 세나요?]', '[더 보기]'])
+  })
+
+  it('AC-10004.1: 본문은 제목 줄 → 큰 숫자 + 변화 → 그림 → 비교 한 줄 차례다', () => {
+    const { container } = card()
+    const parts = [...article(container).children].map((el) => el.getAttribute('data-part'))
+    expect(parts).toEqual(['head', 'headline', 'viz', 'compare'])
+    const headline = part(container, 'headline')!
+    expect(headline.textContent).toContain('1억 2,345만원')
+    expect(headline.textContent).toContain('▲ 345만원 +2.8%')
+    expect(part(container, 'compare')!.textContent).toBe('지난 30일 1억 2,000만원 → 이번 1억 2,345만원')
+  })
+
+  it('AC-10004.1: 큰 숫자는 숫자가 오르는 움직임 자리(.cnt)이고 단위는 작게 따로다', () => {
+    const { container } = card()
+    const big = container.querySelector('.cnt')!
+    expect(big.textContent).toBe('1억 2,345')
+    expect(big.getAttribute('data-to')).toBe('12345')
+    expect(big.nextElementSibling?.textContent).toBe('만원')
+  })
+
+  it('AC-10004.1: 숫자 대신 한 줄 글(phrase)도 같은 자리에 그린다', () => {
+    const { container } = card({ model: ok({ num: null, delta: null, phrase: '도수치료가 가장 많이 늘었어요 (▲ 14.1%)' }) })
+    expect(part(container, 'headline')!.textContent).toBe('도수치료가 가장 많이 늘었어요 (▲ 14.1%)')
+  })
+
+  it('AC-10004.1: 작은 카드 그림 자리는 48px, 중간 카드 그래프는 220px 안이다', () => {
+    const small = card({ id: 'c1' })
+    expect(part(small.container, 'viz')!.className).toContain('h-12')
+    expect(small.container.querySelector('[data-part="viz"] svg')!.getAttribute('height')).toBe('48')
+    cleanup()
+    const mid = card({ model: ok({ viz: BARS }) })
+    expect(Number(mid.container.querySelector('[data-part="viz"] svg')!.getAttribute('height'))).toBeLessThanOrEqual(220)
+  })
+
+  it('AC-10004.1: 제목 줄 오른쪽 여백은 단추 수 × 28px다(단추는 제목 줄 위에 떠 있다)', () => {
+    const { container } = card()
+    expect((part(container, 'head') as HTMLElement).style.paddingRight).toBe('56px')
+  })
+})
+
+describe('AC-10004.2: 기간 꼬리표', () => {
+  it('AC-10004.2: 보는 기간을 따르는 카드는 회색 기간 이름이다', () => {
+    const { container } = card({ period: { ...PERIOD, key: 'last', name: '11월' } })
+    const tag = container.querySelector('[data-tag="period"]')!
+    expect(tag.textContent).toBe('11월')
+    expect(tag.className).toContain('bg-st-h0')
+  })
+
+  it('AC-10004.2: 기간이 정해진 카드는 노란 꼬리표(최근 12달)다', () => {
+    const { container } = card({ id: 'c88' })
+    const tag = container.querySelector('[data-tag="fixed"]')!
+    expect(tag.textContent).toBe('최근 12달')
+    expect(tag.className).toContain('bg-warning-soft')
+    expect(container.querySelector('[data-tag="period"]')).toBeNull()
+  })
+})
+
+describe('AC-10003.4: 집계 중 꼬리표', () => {
+  it('AC-10003.4: 막대 마지막 칸이 집계 중이면 기간 꼬리표 옆에 `집계 중`이 붙고 그 막대는 빗금이다', () => {
+    const { container } = card({ id: 'c88', model: ok({ viz: BARS }) })
+    const tags = [...container.querySelectorAll('[data-tag]')].map((el) => `${el.getAttribute('data-tag')}:${el.textContent}`)
+    expect(tags).toEqual(['fixed:최근 12달', 'partial:집계 중'])
+    expect(container.querySelector('rect[data-partial="true"]')).not.toBeNull()
+  })
+
+  it('AC-10003.4: 모델 꼬리표에 집계 중이 있어도 한 번만 붙는다', () => {
+    const { container } = card({ model: ok({ viz: BARS, tags: ['집계 중'] }) })
+    expect([...container.querySelectorAll('[data-tag="partial"]')].map((el) => el.textContent)).toEqual(['집계 중'])
+  })
+
+  it('AC-10003.4: 집계 중이 아닌 그림이면 꼬리표가 없다', () => {
+    const { container } = card({ model: ok({ viz: { ...BARS, partialLast: false } }) })
+    expect(container.querySelector('[data-tag="partial"]')).toBeNull()
+  })
+})
+
+describe('AC-10004.4: [?] 어떻게 세나요?', () => {
+  it('AC-10004.4: 누르면 `어떻게 세나요?` 아래 그 카드 [?] 글이 펼쳐지고 다시 누르면 접힌다', () => {
+    const { container } = card()
+    const button = screen.getByRole('button', { name: '어떻게 세나요?' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(part(container, 'how')).toBeNull()
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const how = part(container, 'how')!
+    expect(how.textContent).toBe(`어떻게 세나요?${item('c3').how}`)
+    expect(how.id).toBe(button.getAttribute('aria-controls'))
+    fireEvent.click(button)
+    expect(part(container, 'how')).toBeNull()
+  })
+
+  it('AC-10004.4: 바꿔 쓸 글(how)을 주면 그 글을 보인다(92 병원 수 채움)', () => {
+    const { container } = card({ id: 'c92', how: '이 웹앱을 쓰는 정형외과 7곳의 가운데값이에요. 다른 병원 이름은 보이지 않아요.' })
+    fireEvent.click(screen.getByRole('button', { name: '어떻게 세나요?' }))
+    expect(part(container, 'how')!.textContent).toContain('정형외과 7곳의')
+  })
+})
+
+describe('AC-10004.5: […] 표로 보기 · 표 복사 · 보고에 넣기', () => {
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    return screen.getByRole('menu')
+  }
+
+  it('AC-10004.5: 누르면 표로 보기 · 표 복사 · 보고에 넣기가 나오고 Esc로 닫힌다', () => {
+    card()
+    const menu = openMenu()
+    expect(within(menu).getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['표로 보기', '표 복사', '보고에 넣기'])
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('AC-10004.5: 표로 보기를 누르면 그림 대신 카드 표가 보이고 메뉴 글은 그래프로 보기가 된다', () => {
+    const { container } = card()
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: '표로 보기' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    const viz = part(container, 'viz')!
+    expect(viz.querySelector('svg')).toBeNull()
+    expect(viz.querySelector('table')!.textContent).toContain('비급여')
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: '그래프로 보기' }))
+    expect(part(container, 'viz')!.querySelector('svg')).not.toBeNull()
+  })
+
+  it('AC-10004.5: 표 복사는 탭으로 나눈 표 글을 클립보드에 넣고 알림을 띄운다', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const onToast = vi.fn()
+    card({ onToast })
+    const menu = openMenu()
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '표 복사' }))
+    })
+    expect(writeText).toHaveBeenCalledWith('구분\t금액\n급여\t7,570만원\n비급여\t4,710만원')
+    expect(onToast).toHaveBeenCalledWith('표를 복사했어요 · 엑셀에 붙여 넣을 수 있어요')
+  })
+
+  it('AC-10004.5: 클립보드에 넣지 못하면 직접 복사 안내를 띄운다', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => Promise.reject(new Error('막힘'))) } })
+    const onToast = vi.fn()
+    card({ onToast })
+    const menu = openMenu()
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '표 복사' }))
+    })
+    expect(onToast).toHaveBeenCalledWith('복사하지 못했어요. 표를 길게 눌러 직접 복사해 주세요.')
+  })
+
+  it("AC-10004.5: 보고에 넣기는 onReport(id, true)와 `'{카드 이름}' 카드를 보고에 넣었어요` 알림이다", () => {
+    const onReport = vi.fn()
+    const onToast = vi.fn()
+    card({ onReport, onToast })
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: '보고에 넣기' }))
+    expect(onReport).toHaveBeenCalledWith('c3', true)
+    expect(onToast).toHaveBeenCalledWith("'급여·비급여·기타' 카드를 보고에 넣었어요")
+  })
+
+  it('AC-10004.5: 이미 넣은 카드는 보고에서 빼기이고 onReport(id, false) · 뺐어요 알림이다', () => {
+    const onReport = vi.fn()
+    const onToast = vi.fn()
+    card({ onReport, onToast, inReport: true })
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: '보고에서 빼기' }))
+    expect(onReport).toHaveBeenCalledWith('c3', false)
+    expect(onToast).toHaveBeenCalledWith("'급여·비급여·기타' 카드를 보고에서 뺐어요")
+  })
+
+  it('AC-10004.5: 메뉴 밖을 누르면 닫힌다', () => {
+    card()
+    openMenu()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('AC-10004.6: 자료가 없는 카드는 큰 숫자 자리에 까닭 한 줄만', () => {
+  it('AC-10004.6: 옛 도우미면 `도우미를 업데이트하면 보여요`만 보이고 그림 · 비교 줄이 없다', () => {
+    const { container } = card({ model: { kind: 'empty', note: { title: '', text: '도우미를 업데이트하면 보여요' } } })
+    const parts = [...article(container).children].map((el) => el.getAttribute('data-part'))
+    expect(parts).toEqual(['head', 'headline'])
+    expect(part(container, 'headline')!.textContent).toBe('도우미를 업데이트하면 보여요')
+    expect(container.querySelector('svg:not([aria-hidden="true"][width="16"])')).toBeNull()
+  })
+
+  it('AC-10004.6: 제목이 있는 까닭(BitEmpty 글)은 제목 · 글을 한 줄에 둔다', () => {
+    const { container } = card({ model: { kind: 'empty', note: { title: '비트 PC에서 불러와야 보여요', text: '이 기간 저장본에 이 칸이 없어요.' } } })
+    const line = part(container, 'headline')!
+    expect(line.querySelector('b')!.textContent).toBe('비트 PC에서 불러와야 보여요')
+    expect(line.textContent).toBe('비트 PC에서 불러와야 보여요이 기간 저장본에 이 칸이 없어요.')
+  })
+
+  it('AC-10004.6: 의사랑 의원 글도 그대로 보인다', () => {
+    const { container } = card({ model: { kind: 'empty', note: { title: '', text: '의사랑 의원은 셀 수 없어요' } } })
+    expect(part(container, 'headline')!.textContent).toBe('의사랑 의원은 셀 수 없어요')
+  })
+
+  it('AC-10004.6: 자료 없는 카드의 […]에는 보고에 넣기만 있다', () => {
+    card({ model: { kind: 'empty', note: { title: '', text: '준비 중' } } })
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['보고에 넣기'])
+  })
+})
+
+describe('AC-10004.7: 카드 어디에도 NaN · undefined · Infinity 글자가 없다', () => {
+  const NAN = Number.NaN
+  const INF = Number.POSITIVE_INFINITY
+  const VIZ: Viz[] = [
+    { kind: 'spark', values: [NAN, 3, INF, null], partialLast: true },
+    { kind: 'bars', labels: ['a', 'b'], values: [NAN, INF], unit: '만원', partialLast: true },
+    { kind: 'hbars', rows: [{ label: 'a', value: NAN, text: '–' }] },
+    { kind: 'lines', labels: ['a', 'b'], series: [{ name: 'x', values: [NAN, INF] }], unit: '%' },
+    { kind: 'stack', labels: ['a'], series: [{ name: 'x', values: [NAN] }] },
+    { kind: 'donut', parts: [{ name: 'x', value: INF }] },
+    { kind: 'heat', rows: ['a'], cols: ['b'], cells: [[NAN]], unit: '건' },
+    { kind: 'table', table: { head: ['a', 'b'], rows: [['x', NAN]], lefts: [0], rowKeys: ['k'] }, sortable: true, expandable: true, clickRows: true },
+    { kind: 'progress', rows: [{ label: 'a', value: NAN, goal: 0, unit: '원' }] },
+    { kind: 'waterfall', steps: [{ label: 'a', value: NAN }, { label: 'b', value: INF }] },
+    { kind: 'stat4', cells: [{ label: 'a', num: { value: NAN, unit: '%', digits: 1 }, delta: { abs: NAN, pct: INF, unit: '%', rate: true, better: 'down' } }] },
+    { kind: 'list', rows: [{ dir: 'up', text: 'a', pct: NAN }], foot: '' },
+    { kind: 'tabs', tabs: [{ name: 'a', viz: { kind: 'spark', values: [NAN], partialLast: false } }] },
+    { kind: 'custom', key: '없는 부품', data: null, fallback: { head: ['a'], rows: [[NAN]], lefts: [] } },
+  ]
+
+  it('AC-10004.7: 모든 그림 종류 × 작은 · 중간 · 큰 카드 × 거르기 셋(전체 · 처방 · 원장님)', () => {
+    const models: CardModel[] = VIZ.map((viz) =>
+      ok({ num: { value: NAN, unit: '건', digits: 0 }, delta: { abs: INF, pct: NAN, unit: '건', rate: false, better: 'up' }, viz, alt: viz, table: { head: ['a', 'b'], rows: [['x', INF]], lefts: [0] } }),
+    )
+    const ctxs: BoardCtx[] = [ALL, { ...ALL, rx: { kind: 'group', key: 'tDS' } }, { ...ALL, doc: '01' }]
+    for (const id of ['c1', 'c3', 'c2']) {
+      for (const model of models) {
+        for (const ctx of ctxs) {
+          for (const mode of ['stats', 'preview', 'report'] as const) {
+            const { container } = card({ id, model, ctx, mode, onRemove: () => {} })
+            expect(container.innerHTML, `${id} ${mode} ${JSON.stringify(model)}`).not.toMatch(BAD)
+            cleanup()
+          }
+        }
+      }
+    }
+  }, 60_000) // 카드 378번을 그린다 — 바쁜 PC에서도 5초 기본 한도에 걸리지 않게
+
+  it('AC-10004.7: 표로 보기로 바꿔도 NaN이 없다', () => {
+    const { container } = card({ model: ok({ table: { head: ['a', 'b'], rows: [['x', Number.NaN], ['y', 3]], lefts: [0] } }) })
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '표로 보기' }))
+    expect(container.innerHTML).not.toMatch(BAD)
+  })
+})
+
+describe('AC-10005.1: 처방 고르기(통계 탭)', () => {
+  it('AC-10005.1: 처방별 ○ 중간 카드는 제목 줄 오른쪽에 `처방 전체 ▾`(처방 전체 / 묶음 / 코드)가 있다', () => {
+    card({ id: 'c88' })
+    const select = screen.getByRole('combobox', { name: '처방' }) as HTMLSelectElement
+    expect(select.closest('[data-part="head"]')).not.toBeNull()
+    expect(select.selectedOptions[0]!.textContent).toBe('처방 전체')
+    expect([...select.querySelectorAll('optgroup')].map((g) => g.getAttribute('label'))).toEqual(['묶음', '코드'])
+    expect([...select.options].map((o) => o.textContent)).toEqual(['처방 전체', '도수치료', '주사', 'DS030', 'DS060 도수치료 60분', 'IJ201'])
+  })
+
+  it('AC-10005.1: 묶음 · 코드를 고르면 onCtx로 그 카드 거르기를 넘긴다', () => {
+    const onCtx = vi.fn()
+    card({ id: 'c88', onCtx })
+    const select = screen.getByRole('combobox', { name: '처방' })
+    fireEvent.change(select, { target: { value: 'g:tDS' } })
+    expect(onCtx).toHaveBeenLastCalledWith({ ...ALL, rx: { kind: 'group', key: 'tDS' } })
+    fireEvent.change(select, { target: { value: 'c:DS060' } })
+    expect(onCtx).toHaveBeenLastCalledWith({ ...ALL, rx: { kind: 'code', code: 'DS060' } })
+    fireEvent.change(select, { target: { value: 'all' } })
+    expect(onCtx).toHaveBeenLastCalledWith(ALL)
+  })
+
+  it('AC-10005.1: 고르면 그 카드만 그 처방 숫자로 바뀐다', () => {
+    const modelFor = (ctx: BoardCtx) => ok({ num: { value: ctx.rx.kind === 'group' ? 412 : 2471, unit: '건', digits: 0 }, delta: null })
+    function Two() {
+      const [a, setA] = useState<BoardCtx>(ALL)
+      const [b, setB] = useState<BoardCtx>(ALL)
+      return (
+        <>
+          <BoardCard item={item('c88')} model={modelFor(a)} mode="stats" ctx={a} period={PERIOD} groups={GROUPS} onCtx={setA} />
+          <BoardCard item={item('c45')} model={modelFor(b)} mode="stats" ctx={b} period={PERIOD} groups={GROUPS} onCtx={setB} />
+        </>
+      )
+    }
+    const { container } = render(<Two />)
+    fireEvent.change(screen.getAllByRole('combobox', { name: '처방' })[0]!, { target: { value: 'g:tDS' } })
+    const bigs = [...container.querySelectorAll('.cnt')].map((el) => el.textContent)
+    expect(bigs).toEqual(['412', '2,471'])
+  })
+
+  it('AC-10005.1: 고른 처방은 고르기 칸이 파랗게(on) 보인다', () => {
+    card({ id: 'c88', ctx: { ...ALL, rx: { kind: 'group', key: 'tDS' } } })
+    const select = screen.getByRole('combobox', { name: '처방' }) as HTMLSelectElement
+    expect(select.value).toBe('g:tDS')
+    expect(select.className).toContain('bg-accent-soft')
+  })
+
+  it('AC-10005.1: 작은 카드는 깔때기 단추(`처방으로 나눠 보기`)이고 고르면 제목 옆에 파란 꼬리표(처방 이름)가 붙는다', () => {
+    const plain = card({ id: 'c1' })
+    const funnel = screen.getByRole('combobox', { name: '처방으로 나눠 보기' })
+    expect(funnel.closest('.acts')).not.toBeNull()
+    expect(plain.container.querySelector('[data-tag="rx"]')).toBeNull()
+    expect((part(plain.container, 'head') as HTMLElement).style.paddingRight).toBe('90px')
+    cleanup()
+    const picked = card({ id: 'c1', ctx: { ...ALL, rx: { kind: 'code', code: 'DS060' } } })
+    const tag = picked.container.querySelector('[data-tag="rx"]')!
+    expect(tag.textContent).toBe('DS060 도수치료 60분')
+    expect(tag.className).toContain('bg-accent-soft')
+    const order = [...part(picked.container, 'head')!.querySelectorAll('h3, [data-tag]')].map((el) => el.textContent)
+    expect(order).toEqual(['총매출·하루 평균', '최근 30일', 'DS060 도수치료 60분'])
+  })
+
+  it('AC-10005.1: 처방별이 아닌 카드 · 보고 미리 보기 · 받는 HTML · 처방 묶음이 없을 때는 고르기가 없다', () => {
+    card({ id: 'c3' })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    cleanup()
+    card({ id: 'c88', mode: 'preview', onRemove: () => {} })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    cleanup()
+    card({ id: 'c88', mode: 'report' })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    cleanup()
+    card({ id: 'c88', groups: [] })
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('AC-10005.1: 줄을 누르는 처방 표 카드(처방별 한눈에)는 표가 곧 고르기라 고르기 칸이 없고 줄 누르기를 onRow로 넘긴다', () => {
+    const onRow = vi.fn()
+    const rxTable: Viz = { kind: 'table', table: { head: ['처방', '환자'], rows: [['도수치료', 129], ['주사', 361]], lefts: [0], rowKeys: ['tDS', 'tIJ'] }, sortable: true, expandable: true, clickRows: true }
+    const { container } = card({ id: 'cRX', model: ok({ num: null, delta: null, viz: rxTable }), onRow })
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(container.querySelector('tbody tr')!)
+    expect(onRow).toHaveBeenCalledWith('tDS')
+  })
+})
+
+describe('AC-10005.3: 처방 · 원장님으로 나눌 수 없는 카드는 흐리게 + 꼬리표', () => {
+  it('AC-10005.3: 처방 거르기가 켜지면 숨기지 않고 흐리게 하며 `처방별로 나눌 수 없는 항목` 꼬리표를 단다', () => {
+    const { container } = card({ model: { kind: 'dim', why: 'rx' }, base: ok(), ctx: { ...ALL, rx: { kind: 'group', key: 'tDS' } } })
+    expect(article(container).getAttribute('data-dim')).toBe('rx')
+    expect(container.querySelector('[data-tag="dim"]')!.textContent).toBe('처방별로 나눌 수 없는 항목')
+    expect(part(container, 'headline')!.className).toContain('opacity-40')
+    expect(part(container, 'headline')!.textContent).toContain('1억 2,345만원')
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('AC-10005.3: 원장님 거르기면 `원장님별로 나눌 수 없는 항목`이다', () => {
+    const { container } = card({ id: 'c88', model: { kind: 'dim', why: 'doc' }, ctx: { ...ALL, doc: '01' } })
+    expect(container.querySelector('[data-tag="dim"]')!.textContent).toBe('원장님별로 나눌 수 없는 항목')
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('AC-10005.3: 거르기 없는 모델(base)이 없으면 제목 줄과 꼬리표만 남는다', () => {
+    const { container } = card({ model: { kind: 'dim', why: 'rx' } })
+    expect([...article(container).children].map((el) => el.getAttribute('data-part'))).toEqual(['head'])
+  })
+})
+
+describe('AC-10005.4: 표 안 처방 줄은 고른 처방이면 파랗게', () => {
+  it('AC-10005.4: 카드 거르기가 그 처방이면 표의 그 줄은 hi, 나머지는 fade다', () => {
+    const viz: Viz = { kind: 'table', table: { head: ['묶음', '몫'], rows: [['도수치료', '12.0%'], ['주사', '20.0%']], lefts: [0], rowKeys: ['tDS', 'tIJ'] }, sortable: false, expandable: false, clickRows: false }
+    const { container } = card({ id: 'c88', model: ok({ viz }), ctx: { ...ALL, rx: { kind: 'group', key: 'tIJ' } } })
+    expect([...container.querySelectorAll('tbody tr')].map((tr) => tr.getAttribute('data-state'))).toEqual(['fade', 'hi'])
+  })
+})
+
+describe('AC-10021.3 · AC-10022.5 바탕: 보고 미리 보기 · 받는 HTML 카드', () => {
+  it('보고 미리 보기 카드는 [×](보고에서 빼기)만 있고 누르면 onRemove(id)다', () => {
+    const onRemove = vi.fn()
+    card({ mode: 'preview', onRemove })
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '어떻게 세나요?' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '보고에서 빼기' }))
+    expect(onRemove).toHaveBeenCalledWith('c3')
+  })
+
+  it('보고 미리 보기 카드는 제목 줄 오른쪽 28px를 늘 비우고, onRemove가 없으면 [×]를 그리지 않는다(보고 탭이 틀 밖에 그린다)', () => {
+    const own = card({ mode: 'preview', onRemove: () => {} })
+    expect((part(own.container, 'head') as HTMLElement).style.paddingRight).toBe('28px')
+    cleanup()
+    const outside = card({ mode: 'preview' })
+    expect((part(outside.container, 'head') as HTMLElement).style.paddingRight).toBe('28px')
+    expect(screen.queryByRole('button', { name: '보고에서 빼기' })).toBeNull()
+  })
+
+  it('받는 HTML 카드는 표로 보기 ↔ 그래프로 보기 · 선으로 보기 ↔ 막대로 보기 · [?]이고 […]가 없다', () => {
+    const lines: Viz = { kind: 'lines', labels: ['10월', '11월', '12월'], series: [{ name: '내원', values: [1210, 1284, 210] }], unit: '건' }
+    const { container } = card({ id: 'c88', mode: 'report', model: ok({ viz: BARS, alt: lines }) })
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+    expect(screen.getByRole('button', { name: '어떻게 세나요?' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '선으로 보기' }))
+    expect(container.querySelector('[data-part="viz"] path.gl')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '막대로 보기' }))
+    expect(container.querySelector('[data-part="viz"] rect.gb')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '표로 보기' }))
+    expect(part(container, 'viz')!.querySelector('table')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '그래프로 보기' })).toBeTruthy()
+  })
+
+  it('받는 HTML 카드는 바꿀 그림(alt)이 없으면 선 · 막대 단추가 없다', () => {
+    card({ mode: 'report' })
+    expect(screen.queryByRole('button', { name: '선으로 보기' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '막대로 보기' })).toBeNull()
+  })
+})
