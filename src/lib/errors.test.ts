@@ -214,6 +214,12 @@ const ALL_CODES = [
   'E-REVISIT-READ',
   'E-REVISIT-SAVE',
   'E-REVISIT-TAGS',
+  'E-ANNOUNCE-READ-FAILED',
+  'E-ANNOUNCE-FILE-SIZE',
+  'E-ANNOUNCE-FILE-COUNT',
+  'E-ANNOUNCE-SAVE-FAILED',
+  'E-ANNOUNCE-DOWNLOAD-FAILED',
+  'E-ANNOUNCE-DELETE-FAILED',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2223,5 +2229,64 @@ describe('AC-8302.5 저장할 주사 묶음 바꾸기 오류 번호', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     expect(union).toContain("'E-INJ-GROUP-SAVE-FAILED'")
+  })
+})
+
+// 공지사항(specs/announce requirements.md '화면 글자'·기본값 9, TASK-2). 글은 시안·그 표 글자 그대로다(끝 마침표 있음).
+// FILE-SIZE의 무엇이에 있는 {file}·{size}는 오류 카드 fill이 글자로 채운다(AC-2754.2, TASK-3)
+const ANNOUNCE = {
+  'E-ANNOUNCE-READ-FAILED': {
+    what: '공지사항 목록을 읽지 못했어요.',
+    fix: '인터넷 연결을 확인하고 [다시 읽기]를 눌러 보세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-ANNOUNCE-FILE-SIZE': {
+    what: '{file} 파일이 너무 커요({size}). 붙이지 않았어요.',
+    fix: '한 파일에 50MB까지 붙일 수 있어요. 나눠서 압축하거나 더 작은 파일을 골라 주세요.',
+  },
+  'E-ANNOUNCE-FILE-COUNT': {
+    what: '파일은 5개까지 붙일 수 있어요.',
+    fix: '붙인 파일을 하나 뺀 뒤 다시 골라 주세요.',
+  },
+  'E-ANNOUNCE-SAVE-FAILED': {
+    what: '공지를 저장하지 못했어요.',
+    fix: '인터넷 연결을 확인하고 [올리기]·[저장]을 다시 눌러 보세요. 적은 글은 그대로 있어요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-ANNOUNCE-DOWNLOAD-FAILED': {
+    what: '파일을 받지 못했어요.',
+    fix: '인터넷 연결을 확인하고 [받기]를 다시 눌러 보세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-ANNOUNCE-DELETE-FAILED': {
+    what: '공지를 지우지 못했어요.',
+    fix: '인터넷 연결을 확인하고 [지우기]를 다시 눌러 보세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-2754.1 공지사항 오류 번호 여섯', () => {
+  it.each(Object.keys(ANNOUNCE) as Array<keyof typeof ANNOUNCE>)(
+    "AC-2754.1: %s는 번호가 있고 무엇이·어떻게 고치나가 requirements.md '화면 글자'·기본값 9 글자 그대로다",
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(ANNOUNCE[code])
+    },
+  )
+
+  it('AC-2754.1: E-ANNOUNCE- 번호는 이 여섯뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-ANNOUNCE-')).sort()).toEqual(Object.keys(ANNOUNCE).sort())
+    expect(Object.keys(ANNOUNCE)).toHaveLength(6)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  it('AC-2754.1: 채울 자리({file}·{size})는 FILE-SIZE의 무엇이에만 있다', () => {
+    const holes = Object.entries(ERRORS).flatMap(([code, info]) => (/\{(file|size)\}/.test(`${info.what}${info.fix}`) ? [code] : []))
+    expect(holes).toEqual(['E-ANNOUNCE-FILE-SIZE'])
+    expect(errorInfo('E-ANNOUNCE-FILE-SIZE').fix).not.toMatch(/[{}]/)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-2754.1: 여섯 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(ANNOUNCE)) expect(union).toContain(`'${code}'`)
   })
 })
