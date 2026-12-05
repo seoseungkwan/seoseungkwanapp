@@ -294,6 +294,14 @@
 - Phase: 8
 - REQ: REQ-10034
 - AC: AC-10034.1, AC-10034.2, AC-10034.3
-- Files: src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-export.spec.ts, specs/stats-board/known-failures.md
+- Files: src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-export.spec.ts, specs/stats-board/known-failures.md, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/report/Preview.test.tsx, src/lib/autoUpload/plan.snapshot.test.ts
 - Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/export/ReportView.test.tsx
 - TDD: exempt — 앞 TASK들이 바꾼 글 · 카드 수를 다른 파일 시험에 맞추는 일이다(새 동작 없음). 바꾼 뒤 board 시험 전체 · tsc · lint · build를 돌린다.
+
+## TASK-38: 카드 7 작은 글 조사
+- Phase: 8
+- REQ: REQ-10033
+- AC: AC-10033.1
+- Files: src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts
+- Tests: src/components/stats/board/models/revenue.test.ts
+- TDD: required — AC-10033.1 2줄 작은 글 끝 `{₩(B)}예요` → `{₩(B)}이에요` 한 곳만. TASK-37과 파일이 겹치지 않는다.
