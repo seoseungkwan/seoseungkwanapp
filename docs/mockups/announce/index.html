@@ -8,7 +8,7 @@
 <!--
   공지사항 탭(announce) 시안. 관리자가 글(과 붙은 파일)을 올리면 모든 의원의 원장이 읽는 화면. 안 읽은 글은 웹앱을 켤 때 창으로 뜬다.
   결정·상태 목록은 notes.md.
-  ?s=user(기본) · read · popup · popup-2 · new-clinic · admin · admin-read · write · uploading · too-big · edit · delete · empty · empty-user · error · tabs · view
+  ?s=user(기본) · read · popup · popup-2 · live · new-clinic · admin · admin-read · write · uploading · too-big · edit · delete · empty · empty-user · error · tabs · view
   공지사항 탭은 탭 줄 맨 끝(예약 다음, [더보기] 왼쪽, 사용자 결정 2026-12-05). [더보기] 판은 지금 그대로.
   색·글자는 앱 토큰(src/app/globals.css :root)만 쓴다. 글·파일·크기·날짜는 모두 지어낸 값이다.
   오늘은 2026-12-05 (토) 10:40으로 고정. 어디로도 보내지 않는다. PC 화면만(폰 모양 없음).
@@ -301,8 +301,9 @@ main > * { min-width: 0; }
 const STATES = [
   ['user', '원장 목록', "관리자가 아닌 원장이 탭 줄 맨 끝(예약 다음) '공지사항'을 누른 모습이에요. 안 읽은 글 2개에 '새 글'이 붙고, '공지사항' 탭 옆에도 숫자 2가 보여요. 고정한 글이 맨 위, 나머지는 새로 올린 글부터예요. 파일이 붙은 글은 클립 표시와 파일 수가 보여요. 줄을 누르면 글이 열려요."],
   ['read', '글 읽기', "'도우미 새 판 설치 부탁드려요'를 연 모습이에요. 열면 읽은 글이 되어 '공지사항' 탭 옆 숫자가 2 → 1로 줄어요. 줄바꿈은 적은 그대로, 글 속 인터넷 주소는 눌러 열 수 있어요. 붙은 파일은 하나씩 [받기]."],
-  ['popup', '켤 때 뜨는 창', "원장님이 로그인하자마자(웹앱을 켜자마자, 뒤는 대시보드) 안 읽은 공지가 모두 가운데 창으로 하나씩 떠요. 글마다 고르는 칸은 없어요. 둘이라 '1 / 2'예요. 고정한 글 먼저, 그다음 오래된 글부터. [확인]을 누르면 읽은 글이 되고 다음 글이 떠요. [다음에 보기]는 읽지 않은 채로 닫고, 다음에 웹앱을 켜면 다시 떠요. 이 계정이 가입(승인)하기 전에 올린 글은 읽은 글로 쳐서 뜨지 않아요."],
+  ['popup', '켤 때 뜨는 창', "원장님이 로그인하자마자(웹앱을 켜자마자, 뒤는 대시보드) 안 읽은 공지가 모두 가운데 창으로 하나씩 떠요. 웹앱을 켜 둔 동안 새 공지가 올라와도 1분쯤 안에 보던 화면 위에 똑같이 떠요('켜 둔 동안 뜨는 창' 상태). 글마다 고르는 칸은 없어요. 둘이라 '1 / 2'예요. 고정한 글 먼저, 그다음 오래된 글부터. [확인]을 누르면 읽은 글이 되고 다음 글이 떠요. [다음에 보기]는 읽지 않은 채로 닫고, 다음에 웹앱을 켜면 다시 떠요. 이 계정이 가입(승인)하기 전에 올린 글은 읽은 글로 쳐서 뜨지 않아요."],
   ['popup-2', '창 2 / 2', "첫 글에서 [확인]을 누른 뒤 두 번째 글이에요. 붙은 파일이 없으면 파일 칸이 없어요. [확인]을 누르면 창이 닫히고 숫자가 사라져요."],
+  ['live', '켜 둔 동안 뜨는 창', "원장님이 웹앱을 켜 두고 수납일지를 보는 동안 관리자가 새 공지를 올린 뒤예요(1분쯤 안에). 보던 화면 위에 같은 창이 뜨고 '공지사항' 탭 옆 숫자도 0 → 1로 올라요. 한 글이라 '1 / 1'이에요. 다른 창(입력하는 창)이 열려 있으면 닫힐 때까지 기다리고, 인쇄 화면에서는 뜨지 않아요. [다음에 보기]를 누르면 이번에는 다시 뜨지 않고 다음에 웹앱을 켤 때 떠요."],
   ['new-clinic', '새로 가입한 의원', "오늘 아침 가입 승인된 차카정형외과의원 원장의 목록이에요. 가입하기 전에 올린 글 4개는 읽은 글로 쳐서 '새 글'·숫자·창이 없고(목록에는 그대로 보여요), 가입 뒤에 올린 '12월 8일 밤 웹앱 점검'만 새 글이라 탭 옆 숫자가 1이에요."],
   ['admin', '관리자 목록', "관리자가 본 모습이에요. 오른쪽 위 [새 공지]가 더 있고, 표에 '읽은 의원'(읽은 의원 수 / 글을 올린 때 가입해 있던 의원 수) 칸이 있어요. 원장에게는 이 칸이 없어요. 자기가 올린 글은 처음부터 읽은 글이라 숫자·창이 없어요. 누가 읽었는지와 [고치기]·[지우기]는 글을 열면 있어요."],
   ['admin-read', '관리자 글 읽기', "관리자가 '도우미 새 판 설치 부탁드려요'를 연 모습이에요. 날짜 줄 아래 '읽은 의원 3 / 5' 칸(처음부터 펼침, 누르면 접힘)에 안 읽은 의원이 먼저(전화하기 좋게), 그 옆에 읽은 의원과 읽은 때가 보여요. 글을 올린 의원은 '올린 의원'으로 처음부터 읽음이에요."],
@@ -438,6 +439,14 @@ const CLINICS = [
 ]
 const clinicOf = id => CLINICS.find(c => c.id === id)
 const VIEW_CLINIC = clinicOf('c2').name
+// live 상태에서만: 원장이 웹앱을 켜 둔 동안(오늘 10:39) 관리자가 막 올린 글
+const LIVE_NOTICE = { id: 'n6', title: '오늘 낮 12시 30분 청구 도우미 잠깐 멈춰요', pin: false, at: '2026-12-05T10:39', edited: null, by: 'c0',
+  body: [
+    '오늘(12월 5일 토) 낮 12시 30분부터 10분쯤 청구 도우미 쪽을 손봐요.',
+    '그동안 청구 점검이 멈출 수 있어요. 12시 40분 뒤에 다시 눌러 주세요.',
+    '',
+    '비트와 수납일지는 그대로 써도 돼요.',
+  ].join('\n') }
 // 읽은 의원: 그 글을 올린 때 가입해 있던 의원만 센다. 글쓴이 의원은 올린 때 읽음. 의원 원장 누구든 [확인]·글 열기면 읽음
 function readInfo(n) {
   const base = CLINICS.filter(c => c.joined <= n.at)
@@ -487,6 +496,7 @@ switch (S) {
   case 'empty-user': st.items = []; break
   case 'error': st.failed = true; break
   case 'tabs': st.page = 'dash'; break
+  case 'live': { st.page = 'sunap'; byId('n1').read = true; byId('n2').read = true; st.items.push({ ...LIVE_NOTICE, reads: {}, files: [], read: false }); st.dlg = { kind: 'popup', queue: ['n6'], i: 0 }; break }
   case 'view': st.role = 'admin'; st.view = true; break
 }
 const isAdmin = () => st.role === 'admin'
@@ -521,7 +531,7 @@ function tabsHtml() {
     `<li><a href="#" data-act="tab"><span>${m}</span>${m === '입지 분석' ? '<span class="chip neutral">관리자만</span>' : ''}</a></li>`).join('')}</ul></div>` : ''
   const tab = t => {
     const ann = t === '공지사항'
-    const cur = ann ? inAnn : (t === '대시보드' && st.page === 'dash')
+    const cur = ann ? inAnn : (t === '대시보드' && st.page === 'dash') || (t === '수납일지' && st.page === 'sunap')
     const act = ann ? 'list' : t === '대시보드' ? 'dash' : 'tab'
     const b = ann ? badge(n, '안 읽은 공지') : t === '고시·공지' ? badge(3, '안 읽은 관련 글') : ''
     return `<a href="#" data-act="${act}" data-tab="${t}" ${cur ? 'aria-current="page"' : ''} class="${ann && markIt ? 'mark-new-in' : ''}">${t}${b}</a>`
@@ -534,12 +544,19 @@ function render() {
   $('#brand').textContent = st.view ? VIEW_CLINIC : clinicOf(st.clinic).name
   $('#topr').innerHTML = topHtml()
   $('#tabs').innerHTML = tabsHtml()
-  $('#main').innerHTML = st.page === 'dash' ? dashHtml() : st.page === 'read' ? readHtml() : listHtml()
+  $('#main').innerHTML = st.page === 'dash' ? dashHtml() : st.page === 'sunap' ? sunapHtml() : st.page === 'read' ? readHtml() : listHtml()
   $('#layer').innerHTML = layerHtml()
 }
 const renderTabs = () => { $('#tabs').innerHTML = tabsHtml() }
 
 /* ───────── 그리기: 대시보드(뒤 화면, 잘라 보기) ───────── */
+function sunapHtml() {
+  return `<div class="dash">
+    <p class="dm">12월 5일 (토) · 수납일지</p>
+    <p class="db">(수납일지는 지금 화면 그대로 · 바뀌지 않음)</p>
+    <div class="dgrid2" style="grid-template-columns:1fr"><div class="blk2" style="height:420px">수납 장부</div></div>
+  </div>`
+}
 function dashHtml() {
   return `<div class="dash">
     <p class="dm">12월 5일 (토) · 오늘 진료 중</p>
@@ -653,7 +670,7 @@ function popHtml(d) {
     <ul class="fl">${n.files.map(f => `<li>${ICON.file}<span class="nm">${esc(f.name)}</span><span class="sz">${sizeTxt(f.size)}</span><button class="btn sm" data-act="get" data-name="${esc(f.name)}" aria-label="${esc(f.name)} 받기">${ICON.download}받기</button></li>`).join('')}</ul></section>` : ''
   return `<div class="scrim"></div>
     <div class="dlg pop" role="dialog" aria-modal="true" aria-labelledby="pt">
-      <div class="pop-top"><span class="chip acc">새 공지</span>${n.pin ? `<span class="chip neutral">${ICON.pin}고정</span>` : ''}${total > 1 ? `<span class="pop-n" aria-label="공지 ${total}개 가운데 ${d.i + 1}번째">${d.i + 1} / ${total}</span>` : ''}</div>
+      <div class="pop-top"><span class="chip acc">새 공지</span>${n.pin ? `<span class="chip neutral">${ICON.pin}고정</span>` : ''}${total ? `<span class="pop-n" aria-label="공지 ${total}개 가운데 ${d.i + 1}번째">${d.i + 1} / ${total}</span>` : ''}</div>
       <div><h2 id="pt">${esc(n.title)}</h2><p class="meta">${metaHtml(n)}</p></div>
       <div class="pop-body txt" tabindex="0" aria-label="공지 내용">${linkify(n.body)}</div>
       ${files}
