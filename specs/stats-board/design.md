@@ -232,6 +232,12 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - 막대는 `gw` 클래스 + 그 rect에 `transform-box: fill-box` · `transform-origin`(오른쪽 막대 0% 50%, 왼쪽 막대 100% 50%)을 둔다(받은 HTML 움직임 CSS는 그대로).
 - 시안: `docs/mockups/stats-board/index.html?s=revenue&wf=down`.
 
+## 15. 카드 안 나눠 보기 칸 (TASK-25)
+- `types/statsBoard.ts` Viz `tabs`의 칸에 `note?: string`을 더한다(다른 카드는 안 씀 — 지금 그대로).
+- `viz/Viz.tsx` `Tabs`: 한 덩어리 칸(`TAB_GROUP` inline-flex · border-l) 대신 `flex flex-wrap gap-2` 안에 칸마다 `rounded-control border` 단추, `whitespace-nowrap`. 고른 칸 = `ds.segment.on` 색 + accent 테두리. 고른 칸의 `note`는 그림 아래 `mt-3 text-small text-st-muted`.
+- `models/retention.ts` c31: 칸이 여럿이면 칸마다 note를 만들고, 머리 글은 `atLeast[drop−1] − atLeast[drop]` 몫이 가장 큰 묶음으로, compare는 비운다.
+- 시안: `docs/mockups/stats-board/tabs-wrap.html`.
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.

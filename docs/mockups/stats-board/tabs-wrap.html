@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>시안 · 카드 안 나눠 보기 칸 줄 넘김</title>
+<style>
+  :root { --ink: #1B2638; --ink-2: #3B4A63; --muted: #5B6B82; --line: #E3E8EF; --line-strong: #CBD3DF; --accent: #2563EB; --accent-soft: #EAF1FF; --accent-strong: #1D4FC4; --bg: #F3F5F9; --r: 6px; }
+  body { margin: 0; padding: 32px; background: var(--bg); font-family: Pretendard, 'Malgun Gothic', sans-serif; color: var(--ink); }
+  .row { display: flex; gap: 24px; align-items: flex-start; }
+  .lab { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 8px; }
+  .card { width: 456px; box-sizing: border-box; background: #fff; border-radius: 12px; padding: 20px 22px; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+  .ch { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+  .tag { font-size: 11px; font-weight: 500; color: var(--muted); background: var(--bg); border-radius: 999px; padding: 2px 8px; }
+  .hl { font-size: 15px; font-weight: 700; margin: 12px 0 14px; }
+  /* 지금: 한 덩어리 칸(넘치면 글자가 쪼개지고 밖으로 나감) */
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: visible; max-width: 100%; margin-bottom: 12px; }
+  .seg button { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 10px; border: 0; border-left: 1px solid var(--line-strong); background: #fff; font-size: 12px; color: var(--ink-2); }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+  /* 바꾼 것: 칸마다 따로, 모자라면 다음 줄, 글자는 한 줄 */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chips button { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: #fff; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .chips button[aria-pressed="true"] { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+  .fn { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px 10px; align-items: center; font-size: 12px; color: var(--ink-2); }
+  .fn i { display: block; height: 8px; border-radius: 4px; background: var(--accent); }
+  .fn b { text-align: right; font-weight: 600; color: var(--ink); }
+  .ft { font-size: 12px; color: var(--muted); margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div>
+    <p class="lab">지금 (사용자 12-05 "C-arm 글씨 이상해")</p>
+    <div class="card">
+      <div class="ch">몇 번까지 받나 <span class="tag">지난달</span></div>
+      <p class="hl">2회째에 가장 많이 빠져요 (32.8%)</p>
+      <div class="seg" style="width: 470px"><button>도수치료</button><button>체외충격파</button><button aria-pressed="true" style="max-width: 34px; white-space: normal; line-height: 12px">C-arm</button><button>SONO</button><button>냉각치료</button><button>기본PT</button><button>Block</button></div>
+      <div class="fn"><span>1회</span><i style="width: 100%"></i><b>767명</b><span>2회</span><i style="width: 70%"></i><b>537명</b><span>3회</span><i style="width: 42%"></i><b>323명</b></div>
+    </div>
+  </div>
+  <div>
+    <p class="lab">바꾼 것: 칸이 모자라면 다음 줄로, 글자는 한 줄</p>
+    <div class="card">
+      <div class="ch">몇 번까지 받나 <span class="tag">지난달</span></div>
+      <p class="hl">2회째에 가장 많이 빠져요 (32.8%)</p>
+      <div class="chips" role="group" aria-label="몇 번까지 받나 나눠 보기"><button>도수치료</button><button>체외충격파</button><button aria-pressed="true">C-arm</button><button>SONO</button><button>냉각치료</button><button>기본PT</button><button>Block</button></div>
+      <div class="fn"><span>1회</span><i style="width: 100%"></i><b>767명</b><span>2회</span><i style="width: 70%"></i><b>537명</b><span>3회</span><i style="width: 42%"></i><b>323명</b></div>
+      <p class="ft">C-arm 신환 64명</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
