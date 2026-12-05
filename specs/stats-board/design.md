@@ -238,6 +238,14 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `models/retention.ts` c31: 칸이 여럿이면 칸마다 note를 만들고, 머리 글은 `atLeast[drop−1] − atLeast[drop]` 몫이 가장 큰 묶음으로, compare는 비운다.
 - 시안: `docs/mockups/stats-board/tabs-wrap.html`.
 
+## 16. 마우스 대면 숫자 · 뜻 (TASK-26)
+- 브라우저 기본 글 상자를 쓴다(SVG `<title>` 자식 · HTML `title` 칸). 스크립트 · 새 상자 부품 없이 앱 화면 · 받은 HTML(같은 React 부품)에서 같이 뜬다. 뜨는 데 0.5초쯤 걸리고 모양은 브라우저가 정한다(시안 상자는 흉내).
+- 새 파일 `src/components/stats/board/glossary.ts`: `GLOSSARY`(낱말 → 뜻, AC-10031.2 글 그대로) · `termTip(text, local?)`(뒤 ` (…)` 뺀 글이 local 또는 목록에 있으면 `{낱말}: {뜻}`, 없으면 null). 순수 모듈.
+- `viz/Charts.tsx`: 막대 · 쌓은 막대 · 폭포(가로 막대) · 도넛 조각에 `<title>`, 여러 줄 선 · spark는 x마다 투명 세로 rect(`fill="transparent"`, 포인터 받음)에 `<title>`. 범례 이름은 `termTip`. 카드 7 줄 이름은 local 뜻(AC-10031.3).
+- `viz/Blocks.tsx`: 가로 막대 · 순위 줄 · 색칸 · 네 칸 이름에 `title`. `viz/Table.tsx`: 표 머리 칸에 `termTip`.
+- 밑줄: `underline decoration-dotted underline-offset-2 cursor-help`(화면 규칙 시험이 허용하는 클래스로).
+- 시안: `docs/mockups/stats-board/hover-tips.html`.
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.
