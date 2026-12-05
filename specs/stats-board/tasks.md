@@ -193,3 +193,11 @@
 - Files: src/components/stats/board/report/templates.ts, src/components/stats/board/report/templates.test.ts, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, docs/mockups/stats-board/index.html, docs/mockups/stats-board/notes.md
 - Tests: src/components/stats/board/report/templates.test.ts, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/StatsScreen.test.tsx
 - TDD: required — design.md §13 그대로. 앞 TASK가 다 끝나 혼자 돈다. ReportTab 시험은 고르기 칸 옵션(새 달부터 10달 · 저장 안 됨 disabled) · 고르면 per = 'month' · 버튼 눌림 없음 · 기간 글 · 버튼을 누르면 `다른 달`로 돌아감, StatsScreen 시험은 고른 달의 미리 보기가 저장본 그 달 board로 그려지고 파일 이름이 그 달인지 본다.
+
+## TASK-25: 매출 증감 원인 나누기 그림 바꾸기
+- Phase: 5
+- REQ: REQ-10029
+- AC: AC-10029.1, AC-10029.2, AC-10029.3, AC-10029.4, AC-10029.5
+- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.test.tsx
+- Tests: src/components/stats/board/viz/Viz.test.tsx
+- TDD: required — design.md §14 그대로. TASK-24와 파일이 겹치지 않아 함께 돈다. 시험은 네 줄 이름 · 막대 방향(x가 가운데 줄 왼쪽/오른쪽) · 길이 비례 · 숫자 글(만 원 · 원 · 0원 · 부호) · 합계 굵게 · S 글자 없음 · NaN/무한 0 · 단계 3개 미만 null · rect의 transform-origin을 본다.

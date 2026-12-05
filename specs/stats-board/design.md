@@ -225,6 +225,13 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **받기**: 파일 이름은 `filePeriod(false, period.range)` = 그 달. HTML은 지금처럼 `downloadHtml({ period })`.
 - 시안: `docs/mockups/stats-board/index.html?s=report&per=2026-10`.
 
+## 14. 매출 증감 원인 그림 (TASK-25)
+- `viz/Charts.tsx`의 `WaterfallChart`를 가로 막대(가운데 줄 기준)로 바꾼다. Viz 모양(`{ kind: 'waterfall', steps }`)과 카드 7 모델은 그대로라 표로 보기 · 받는 HTML · 미리 보기가 같이 바뀐다.
+- 줄 = steps[1 … n−2] + 합계(그 합). 이름 칸 84px · 숫자 칸 104px · 줄 34px, 막대 높이 16px · 모서리 3px. 색은 지금 `text-positive` · `text-negative`.
+- 숫자 글은 `format.ts` `fmtMan`(만 원 값)과 `fmtNumber`(만 원 아래)로 만든다.
+- 막대는 `gw` 클래스 + 그 rect에 `transform-box: fill-box` · `transform-origin`(오른쪽 막대 0% 50%, 왼쪽 막대 100% 50%)을 둔다(받은 HTML 움직임 CSS는 그대로).
+- 시안: `docs/mockups/stats-board/index.html?s=revenue&wf=down`.
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.
