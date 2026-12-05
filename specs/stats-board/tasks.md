@@ -361,3 +361,11 @@
 - Files: src/components/claim/bitLane.ts, src/components/claim/bitLane.test.ts, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.ts, src/components/calendar/useCalendarWorker.test.ts
 - Tests: src/components/claim/bitLane.test.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.test.ts
 - TDD: required — design.md §24. 지금 useBridge · bitLane · workerSink · 예약 시험(차례 · 빌려주기 · 보는 중 · 60초)이 그대로 통과해야 한다.
+
+## TASK-46: 저절로 올리기가 통로 바람을 쥠
+- Phase: 13
+- REQ: REQ-10039
+- AC: AC-10039.9
+- Files: src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx
+- Tests: src/components/autoUpload/AutoUpload.test.tsx
+- TDD: required — design.md §24. TASK-45(bitLane wantBackground)를 합친 뒤 내 폴더에서 한다.
