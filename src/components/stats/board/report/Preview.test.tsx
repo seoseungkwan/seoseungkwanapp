@@ -94,7 +94,7 @@ describe('AC-10021.3 Preview: 고른 카드', () => {
   it('AC-10021.3: 고른 것이 있는 묶음만 {탭} · {묶음} 제목이 있다', () => {
     draw({ items: ['c93', 'c18', 'c1', 'c5'] })
     const titles = within(paper()).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    expect(titles).toEqual(['매출 · 한눈에', '환자 · 신환 유입', '운영·예약 · 예약'])
+    expect(titles).toEqual(['매출 · 한눈에', '환자 · 신환·내원', '운영·예약 · 예약'])
   })
 
   it('AC-10021.3: 작은·중간 카드는 둘씩 한 줄, 큰 카드와 혼자 남은 카드는 한 줄 전체다', () => {

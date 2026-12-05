@@ -73,7 +73,7 @@ function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED
     <>
       <span data-testid="tab-count">{`보고 ${report.state.items.length}`}</span>
       <button type="button" onClick={() => report.toggle('c42')}>
-        통계 탭 묶음별 추세 보고에 넣기
+        통계 탭 어떤 치료가 늘었나요? 보고에 넣기
       </button>
       <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} />
     </>
@@ -94,7 +94,7 @@ const perButton = (name: string) => within(screen.getByRole('group', { name: '�
 const list = () => screen.getByRole('complementary', { name: '보고에 넣을 항목' })
 const paper = () => screen.getByRole('region', { name: '보고 미리 보기' })
 const shown = () => [...paper().querySelectorAll<HTMLElement>('[data-card]')].map((el) => el.dataset.card)
-const countText = () => within(list()).getByText((_, el) => el?.tagName === 'SPAN' && / \/ 95 고름$/.test(el.textContent ?? '')).textContent
+const countText = () => within(list()).getByText((_, el) => el?.tagName === 'SPAN' && / \/ 88 고름$/.test(el.textContent ?? '')).textContent
 const itemBox = (name: string) => within(list()).getByRole('checkbox', { name }) as HTMLInputElement
 const notice = () => screen.findByRole('status')
 
@@ -120,18 +120,18 @@ describe('AC-10021.1 ReportTab: 위 줄 · 두 칸', () => {
 
   it('AC-10021.1: 처음 틀은 월말 원장님 보고 15개 · 지난달이고, 미리 보기도 그 15개다', async () => {
     await draw()
-    expect(countText()).toBe('15 / 95 고름')
+    expect(countText()).toBe('15 / 88 고름')
     expect(shown()).toHaveLength(15)
     expect(new Set(shown())).toEqual(new Set(MONTHLY.items))
     expect(screen.getByTestId('tab-count').textContent).toBe('보고 15')
     expect(paper().querySelector('[data-card]')!.getAttribute('data-period')).toBe('last')
   })
 
-  it('AC-10021.1: 틀을 바꾸면 그 틀 항목과 기본 기간이 된다(주간 회의 8개 · 이번 달)', async () => {
+  it('AC-10021.1 · AC-10032.1: 틀을 바꾸면 그 틀 항목과 기본 기간이 된다(주간 회의 6개 — 치료사 61 · 64 뺌 · 이번 달)', async () => {
     await draw()
     fireEvent.change(tplSelect(), { target: { value: 'weekly' } })
     expect(tplSelect().value).toBe('weekly')
-    expect(countText()).toBe('8 / 95 고름')
+    expect(countText()).toBe('6 / 88 고름')
     expect(perButton('이번 달').getAttribute('aria-pressed')).toBe('true')
     expect(within(bar()).getByText('12/1–12/4')).toBeTruthy()
     expect(within(bar()).getByText('(집계 중)')).toBeTruthy()
@@ -151,10 +151,10 @@ describe('AC-10021.2·AC-10021.3 ReportTab: 고르면 미리 보기가 바뀐다
     fireEvent.click(itemBox('총매출·하루 평균'))
     expect(itemBox('총매출·하루 평균').checked).toBe(false)
     expect(shown()).not.toContain('c1')
-    expect(countText()).toBe('14 / 95 고름')
+    expect(countText()).toBe('14 / 88 고름')
     const c5 = paper().querySelector('[data-card="c5"]')!.parentElement!
     fireEvent.click(within(c5).getByRole('button', { name: '보고에서 빼기' }))
-    expect(itemBox('건당 진료비').checked).toBe(false)
+    expect(itemBox('한 번 올 때 평균 진료비').checked).toBe(false)
     expect(shown()).not.toContain('c5')
     expect(screen.getByTestId('tab-count').textContent).toBe('보고 13')
   })
@@ -179,7 +179,7 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
   it('AC-10021.4: [틀로 저장]은 그 틀 항목을 통계 탭 차례로 저장하고 알림을 띄우며 · 바뀜이 없어진다(서버로는 이때만 간다)', async () => {
     const store = await draw()
     fireEvent.click(itemBox('12달 예약·취소·안 옴'))
-    fireEvent.click(itemBox('묶음별 추세'))
+    fireEvent.click(itemBox('어떤 치료가 늘었나요?'))
     expect(store.save).not.toHaveBeenCalled()
     fireEvent.click(within(bar()).getByRole('button', { name: '틀로 저장' }))
     expect((await notice()).textContent).toBe("'월말 원장님 보고' 틀에 저장했어요 · 다음에 열어도 이대로 골라져 있어요")
@@ -193,7 +193,7 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
 
   it('AC-10021.4: 저장된 틀은 다음에 열 때 기본 항목 대신 쓰이고 · 바뀜이 없다', async () => {
     await draw({ store: fakeStore([{ tpl: 'monthly', items: ['c42', 'c1'] }, { tpl: 'weekly', items: ['c18'] }]) })
-    await waitFor(() => expect(countText()).toBe('2 / 95 고름'))
+    await waitFor(() => expect(countText()).toBe('2 / 88 고름'))
     expect(shown()).toEqual(['c1', 'c42'])
     expect(within(bar()).queryByText('· 바뀜')).toBeNull()
     fireEvent.change(tplSelect(), { target: { value: 'weekly' } })
@@ -204,21 +204,21 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
     let answer: (rows: SavedTemplate[]) => void = () => {}
     const store = fakeStore([], { read: vi.fn(() => new Promise<SavedTemplate[]>((ok) => (answer = ok))) })
     render(<Harness store={store} />)
-    fireEvent.click(itemBox('묶음별 추세'))
+    fireEvent.click(itemBox('어떤 치료가 늘었나요?'))
     await act(async () => answer([{ tpl: 'monthly', items: ['c1'] }]))
-    expect(countText()).toBe('16 / 95 고름')
+    expect(countText()).toBe('16 / 88 고름')
     // 저장된 틀과 견주므로 바뀜이다
     expect(within(bar()).getByText('· 바뀜')).toBeTruthy()
   })
 
   it('AC-10021.4: 저장이 실패하면 E-STATS-SAVE-FAILED 문구가 뜨고 고른 것 · 바뀜은 그대로다', async () => {
     const store = await draw({ store: fakeStore([], { save: vi.fn(async () => Promise.reject(new Error('E-STATS-SAVE-FAILED'))) }) })
-    fireEvent.click(itemBox('묶음별 추세'))
+    fireEvent.click(itemBox('어떤 치료가 늘었나요?'))
     fireEvent.click(within(bar()).getByRole('button', { name: '틀로 저장' }))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe('통계 숫자를 저장하지 못했어요 · 인터넷 연결을 확인하고 [다시 저장]을 눌러 주세요 · 오류 번호 E-STATS-SAVE-FAILED')
     expect(store.save).toHaveBeenCalledTimes(1)
-    expect(itemBox('묶음별 추세').checked).toBe(true)
+    expect(itemBox('어떤 치료가 늘었나요?').checked).toBe(true)
     expect(within(bar()).getByText('· 바뀜')).toBeTruthy()
   })
 
@@ -227,9 +227,9 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
     await draw({ store: fakeStore([], { read }) })
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('오류 번호 E-STATS-READ-FAILED')
-    expect(countText()).toBe('15 / 95 고름')
+    expect(countText()).toBe('15 / 88 고름')
     fireEvent.click(within(bar()).getByRole('button', { name: '다시 읽기' }))
-    await waitFor(() => expect(countText()).toBe('1 / 95 고름'))
+    await waitFor(() => expect(countText()).toBe('1 / 88 고름'))
     expect(read).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -253,19 +253,19 @@ describe('AC-10021.5 ReportTab: 통계 탭 보고에 넣기', () => {
     render(<Screen />)
     await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: '보고에 넣기' }))
-    expect(itemBox('묶음별 추세').checked).toBe(true)
+    expect(itemBox('어떤 치료가 늘었나요?').checked).toBe(true)
     expect(shown()).toContain('c42')
-    expect(countText()).toBe('16 / 95 고름')
+    expect(countText()).toBe('16 / 88 고름')
     fireEvent.click(screen.getAllByRole('button', { name: '보고에서 빼기' })[0]!)
-    expect(itemBox('묶음별 추세').checked).toBe(false)
+    expect(itemBox('어떤 치료가 늘었나요?').checked).toBe(false)
     expect(store.save).not.toHaveBeenCalled()
   })
 
   it('AC-10021.5: 부모가 쥔 고른 수(보고 탭 수)도 같이 바뀐다', async () => {
     await draw()
-    fireEvent.click(screen.getByRole('button', { name: '통계 탭 묶음별 추세 보고에 넣기' }))
+    fireEvent.click(screen.getByRole('button', { name: '통계 탭 어떤 치료가 늘었나요? 보고에 넣기' }))
     expect(screen.getByTestId('tab-count').textContent).toBe('보고 16')
-    expect(itemBox('묶음별 추세').checked).toBe(true)
+    expect(itemBox('어떤 치료가 늘었나요?').checked).toBe(true)
   })
 })
 
@@ -362,7 +362,7 @@ describe('AC-10028 ReportTab: 다른 달 고르기', () => {
     expect(within(bar()).queryByText('(집계 중)')).toBeNull()
     // 틀 · 고른 항목은 그대로다
     expect(tplSelect().value).toBe('monthly')
-    expect(countText()).toBe('15 / 95 고름')
+    expect(countText()).toBe('15 / 88 고름')
   })
 
   it('AC-10028.2: [이번 달] · [지난달] · [직접]을 누르면 고르기 칸은 다른 달로 돌아간다', async () => {
@@ -433,7 +433,7 @@ describe('AC-10021.1 ReportTab: [PDF로 받기] · [HTML로 받기]', () => {
   it('AC-10021.1·AC-10022.1: [HTML로 받기]는 downloadHtml({ 파일 이름.html, 지금 고른 틀, 보고 기간 })을 부르고 돌려준 글을 알림으로 띄운다', async () => {
     hoisted.downloadHtml.mockResolvedValue('샘플정형외과의원_월말원장님보고_2026-11.html 파일을 받았어요')
     await draw()
-    fireEvent.click(itemBox('묶음별 추세'))
+    fireEvent.click(itemBox('어떤 치료가 늘었나요?'))
     fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
     expect((await notice()).textContent).toBe('샘플정형외과의원_월말원장님보고_2026-11.html 파일을 받았어요')
     expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1)

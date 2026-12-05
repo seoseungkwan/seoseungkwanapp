@@ -76,17 +76,17 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('AC-10002.2 묶음 제목 줄 → 카드', () => {
-  it('AC-10002.2: 제목 줄은 `{묶음 이름}` · `카드 {n}개` · [접기]이고 그 아래 카드가 표 차례로 나온다', () => {
+  it('AC-10002.2 · AC-10034.1: 제목 줄은 `{묶음 이름}` · `카드 {n}개` · [접기]이고 그 아래 카드가 표 차례로 나온다', () => {
     useModels({})
     const { renderCard, section } = draw('r2', false)
-    const heading = within(section).getByRole('heading', { level: 2, name: '구성' })
+    const heading = within(section).getByRole('heading', { level: 2, name: '매출 나눠 보기' })
     expect(heading.id).toBe(groupDomId('r2'))
     expect(within(section).getByText('카드 4개')).toBeTruthy()
     const button = within(section).getByRole('button', { name: '접기' })
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(renderCard.mock.calls.map(([item]) => item.id)).toEqual(['c3', 'c4', 'c9', 'c14'])
     expect(renderCard.mock.calls[0]!.slice(1)).toEqual([ALL, 'stats', HOOKS])
-    expect(within(section).getAllByRole('article').map((card) => card.textContent)).toEqual(['급여·비급여·기타', '치료별 매출', '처방 단가 추이', '1회 진료비 구간'])
+    expect(within(section).getAllByRole('article').map((card) => card.textContent)).toEqual(['급여·비급여·기타', '치료별 매출', '처방 한 건 값 흐름', '한 번에 낸 진료비별 내원'])
   })
 
   it('AC-10002.6: 카드는 줄 짓기(pack) 모양으로 놓이고 카드 자리마다 id가 있다', () => {
@@ -108,11 +108,11 @@ describe('AC-10002.4 묶음 접기', () => {
     })
     const { renderCard, section, onFold } = draw('r2', true)
     expect(renderCard).not.toHaveBeenCalled()
-    const line = within(section).getByRole('list', { name: '구성 핵심 숫자' })
+    const line = within(section).getByRole('list', { name: '매출 나눠 보기 핵심 숫자' })
     expect(within(line).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       '급여·비급여·기타 비급여가 늘었어요',
       '치료별 매출 1940만원 Δ120',
-      '처방 단가 추이',
+      '처방 한 건 값 흐름',
       '외 1개',
     ])
     const button = within(section).getByRole('button', { name: '펼치기' })
@@ -124,7 +124,7 @@ describe('AC-10002.4 묶음 접기', () => {
   it('AC-10002.4: 카드가 셋 이하면 `외 {n}개`가 없다', () => {
     useModels({})
     const { section } = draw('s1', true)
-    expect(within(section).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['평소와 다른 것', '목표·월말 예상', '묶음·주 단위 목표'])
+    expect(within(section).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['평소와 다른 것', '목표를 얼마나 채웠나요?', '치료별 이번 주 목표'])
   })
 
   it('AC-10002.4: 핵심 숫자는 거르기를 못 따르는 카드면 처방 전체 · 원장님 전체로 센다(시안 keyLine)', () => {

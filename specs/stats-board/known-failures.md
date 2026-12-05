@@ -28,5 +28,6 @@
 | `src/lib/ai/boundary.test.ts` | 2 | 5초 넘음 | 위와 같음 |
 | `helper/tests/input-wiring.dotnet.test.ts` | 1 | `precheck-dotnet.lock` EPERM (dotnet 동시 실행) | — |
 | `src/components/autoUpload/AutoUpload.test.tsx` | 1 | 날짜 바뀜 시간 재기 (AC-2501.4) | 세 번 모두 50/50 통과 |
+| `src/components/stats/report/InjWeekSection.test.tsx` | 1 | AC-8402.2 (PC 바쁨, 12-05 쉬운 말 묶음 일꾼 보고) | 통과 |
 
 `AutoUpload.test.tsx`는 PC가 바쁠 때 따로 돌려도 한 번 다른 시험(AC-2501.8)이 실패했다.

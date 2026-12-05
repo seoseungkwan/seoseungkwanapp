@@ -53,7 +53,8 @@ const mark = (key: SnapshotKey, part: SnapshotPart, asOf: string, sig = SIG): Sn
   asOf,
   sig,
   span: { from: '2026-01-01', to: asOf, prevFrom: null, prevTo: null },
-  updatedAt: '2026-12-03T00:10:00.000Z',
+  // board 줄 셈(stats-board AC-10036.2, BOARD_SINCE 12-05 10:00Z)이 끼지 않게 그 뒤에 저장된 줄로 둔다 — 이 파일은 bit 표시 규칙만 본다
+  updatedAt: '2026-12-05T10:10:00.000Z',
 })
 // 두 표시 줄이 지금 것: (q7d, bit) 끝 날 = 어제, (q12m, bit) 끝 날 = 지난달 말일, 서명 같음
 const FRESH: SnapshotMark[] = [mark('q7d', 'bit', Y), mark('q12m', 'bit', LAST_END)]

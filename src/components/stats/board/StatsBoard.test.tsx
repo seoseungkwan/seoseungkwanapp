@@ -73,16 +73,16 @@ afterEach(() => {
 })
 
 describe('AC-10002.1 탭 줄', () => {
-  it('AC-10002.1: 탭 줄은 요약 8 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 11 · 보고 {고른 수} 차례다', () => {
+  it('AC-10002.1 · AC-10032.1 · AC-10034.4: 탭 줄은 요약 8 · 매출 16 · 환자 15 · 재방문·끊김 14 · 진료·처방 9 · 원장님 15 · 운영·예약 11 · 보고 {고른 수} 차례다', () => {
     draw({ items: ['c1', 'c2', 'c18'] })
     const bar = screen.getByRole('tablist', { name: '통계 탭' })
     expect(within(bar).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       '요약 8',
       '매출 16',
       '환자 15',
-      '재방문·이탈 14',
+      '재방문·끊김 14',
       '진료·처방 9',
-      '원장님·치료사 22',
+      '원장님 15',
       '운영·예약 11',
       '보고 3',
     ])
@@ -137,7 +137,7 @@ describe('AC-10002.2 관점 탭 안 차례', () => {
     expect(within(panel).getByRole('heading', { level: 2, name: '요약' })).toBeTruthy()
     expect(within(panel).getByText('카드 8개 · 묶음 2개')).toBeTruthy()
     const text = mainText(panel)
-    const order = ['요약 위 4칸', '알림·목표', '평소와 다른 것', '묶음·주 단위 목표', '추세·점검', '올해 누적 매출', '비슷한 병원 평균과 견주기']
+    const order = ['요약 위 4칸', '알림·목표', '평소와 다른 것', '치료별 이번 주 목표', '흐름·비교·자료 확인', '올해 매출 합계', '다른 정형외과와 견주면?']
     const seen = order.map((name) => (name === '요약 위 4칸' ? text.indexOf('내원') : text.indexOf(name)))
     expect(seen.every((at) => at >= 0)).toBe(true)
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
@@ -150,7 +150,7 @@ describe('AC-10002.2 관점 탭 안 차례', () => {
     draw({ view: 'patients', lead: { patients: <div>의사랑 엑셀 카드</div> } })
     const text = mainText(screen.getByRole('tabpanel', { name: '환자 15' }))
     expect(text.indexOf('의사랑 엑셀 카드')).toBeGreaterThan(-1)
-    expect(text.indexOf('의사랑 엑셀 카드')).toBeLessThan(text.indexOf('신환 유입'))
+    expect(text.indexOf('의사랑 엑셀 카드')).toBeLessThan(text.indexOf('신환·내원'))
   })
 })
 

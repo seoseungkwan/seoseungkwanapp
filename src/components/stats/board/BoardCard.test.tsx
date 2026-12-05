@@ -141,7 +141,7 @@ describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그�
 
   it('AC-10004.1: 제목은 낱말 단위로만 줄을 바꾼다(break-keep — "신환 1명당 매출"이 "신환 / 1명당 / 매출"로 쪼개지지 않게 제목 칸 최소 폭과 함께)', () => {
     card({ id: 'c23' })
-    expect(screen.getByRole('heading', { name: '신환 예약률' }).className.split(/\s+/)).toContain('break-keep')
+    expect(screen.getByRole('heading', { name: '다음 예약 잡고 간 신환' }).className.split(/\s+/)).toContain('break-keep')
   })
 
   it('AC-10004.2: 작은 카드는 꼬리표가 늘 제목 아래 한 줄이고 단추 자리를 단추 수와 상관없이 90px로 같게 둔다(옆 카드와 제목 줄 모양이 같다)', () => {

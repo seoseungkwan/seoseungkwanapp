@@ -601,7 +601,7 @@ describe('AC-10028.3 · AC-10028.4 보고 탭 다른 달', () => {
     await waitFor(() => expect(document.getElementById('preview-c96')).not.toBeNull())
     expect(document.getElementById('preview-c96')!.textContent).not.toContain(LEAD_TOP)
     fireEvent.change(select, { target: { value: '2026-09' } })
-    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(`${LEAD_TOP} (87.5%)`))
+    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(`${LEAD_TOP} (전체 예약의 87.5%)`))
     const paper = screen.getByRole('region', { name: '보고 미리 보기' })
     expect(paper.textContent).toContain('9/1–9/30 · 비교 8/1–8/31')
   })

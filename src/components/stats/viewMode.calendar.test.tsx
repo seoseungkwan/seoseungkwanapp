@@ -68,7 +68,8 @@ const SETTINGS: CalSettings = {
   ],
 }
 // 예약을 쓰는 카드(사람 탭 61~64 · 진료 운영 탭 93 · 94)
-const CAL_CARDS = ['c61', 'c62', 'c63', 'c64', 'c93', 'c94'] as const
+// 치료사 카드 61~64는 뺐다(stats-board AC-10032.1) — 예약을 쓰는 카드는 93 · 94
+const CAL_CARDS = ['c93', 'c94'] as const
 
 // 예약 수: admin_rows('calendar_counts')가 주는 DB 칸 모양과 같은 줄의 CalCountRow
 const COUNT_DB = [
@@ -248,7 +249,7 @@ describe('통계: 보는 중 예약 숫자 읽기 (AC-4206.5 · AC-10025.2)', ()
 })
 
 describe('통계: 보는 중에도 예약 카드가 그 병원 화면과 같다 (AC-4206.6 · AC-10025.2)', () => {
-  it('AC-4206.6·AC-10025.2: 예약을 쓰는 카드(61~64 · 93 · 94)의 글이 그 병원 화면(차트번호 줄)과 같다', async () => {
+  it('AC-4206.6·AC-10025.2·AC-10032.1: 예약을 쓰는 카드(93 · 94)의 글이 그 병원 화면(차트번호 줄)과 같다', async () => {
     stubChrome()
     draw(null)
     const own = await cardTexts()

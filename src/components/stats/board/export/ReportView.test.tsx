@@ -90,7 +90,7 @@ describe('AC-10022.3: 받은 파일 머리 · 핵심 요약 · 거르기 줄 · 
     expect(text).toContain('12/5 (토) 만듦')
   })
 
-  it('AC-10022.3: 핵심 요약은 제목과 네 줄이다', () => {
+  it('AC-10022.3 · AC-10034.7: 핵심 요약은 제목과 네 줄이다', () => {
     const { container } = render(<ReportView payload={payload()} />)
     const box = part(container, 'summary')
     expect(within(box).getByRole('heading').textContent).toBe('핵심 요약')
@@ -98,7 +98,7 @@ describe('AC-10022.3: 받은 파일 머리 · 핵심 요약 · 거르기 줄 · 
     expect(lines).toHaveLength(4)
     expect(lines[0]).toMatch(/^총매출 /)
     expect(lines[1]).toMatch(/^신환 /)
-    expect(lines[3]).toMatch(/^살펴볼 것: 1회 신환 /)
+    expect(lines[3]).toMatch(/^살펴볼 것: 한 번만 온 신환 /)
   })
 
   it('AC-10022.3: 거르기 줄은 달 · 비교 · 원장님 · 처방 · 코드 찾기 · [다시 재생]이고, 거르기가 켜지면 [거르기 풀기]가 생긴다', () => {
