@@ -330,20 +330,21 @@
 - AC-10037.11: Given 카드 54 머리 글, When 그리면, Then 주 이름 꼬리 ` (아직 세는 중)` 없이 `{from}–{to} {원장} 환자 가운데 {묶음} 받은 비율 {값}`이다(표 · 그림 주 이름에는 꼬리가 남고, 카드 꼬리표 `아직 세는 중`이 알린다).
 
 ### REQ-10038: 화면에 밀린 저절로 저장도 원장님별 · 달 묶음까지 (12-06 SQL: 양지바른 저장본이 12-05 10:11 뒤 0줄)
-- AC-10038.1: Given 저절로 올리기 run이 비트 화면에 통로를 비켜(`lane-busy`) 끝났고, When 통로가 풀려 같은 한국 날짜에 다시 돌면, Then 그 run은 같은 날 이어 하기(`again` 참)라 치료 현황 · 통째 저장 일 가운데 표시가 아직인 것을 넣는다(그날 매출 · 통계 조각을 이미 저장했어도 원장님별 · 달 묶음을 빠뜨리지 않는다).
-- AC-10038.2: Given 화면에 비켜 기다리던 중 한국 날짜가 바뀐 뒤 다시 돌면, When 시작하면, Then `again`은 거짓이다(그날 첫 열기 규칙 그대로). 화면에 비킨 run은 같은 날 다시 하기 수(`CUT_RETRIES`)에 들지 않는다(지금 그대로).
+- AC-10038.1: Given 저절로 올리기 run이 비트 화면에 통로를 비켜(`lane-busy`) 끝났고, When 통로가 풀려 같은 한국 날짜에 다시 돌면, Then 그 run은 같은 날 이어 하기(`again` 참)라 치료 현황 · 통째 저장 일 가운데 표시가 아직인 것을 넣는다(그날 매출 · 통계 조각을 이미 저장했어도 원장님별 · 달 묶음을 빠뜨리지 않는다). 이 AC는 AC-2501.8 시험의 '새 날짜 run이 화면에 비켜 같은 날 다시 시작해도 again 거짓' 기대를 참으로 바꾼다(`AutoUpload.test.tsx`의 그 시험 · `AutoUpload.tsx` 주석을 이 AC에 맞춘다).
+- AC-10038.2: Given 화면에 비켜 기다리던 중 한국 날짜가 바뀐 뒤 다시 돌면, When 시작하면, Then `again`은 거짓이다(그날 첫 열기 규칙, AC-2501.8의 '날짜가 바뀐 다음에 시작하면 거짓' 그대로). 화면에 비킨 run은 같은 날 다시 하기 수(`CUT_RETRIES`)에 들지 않는다(지금 그대로).
 
-### REQ-10039: 쉬는 화면은 비트 통로를 저절로 저장에 비켜 준다 (통계 · 청구 · 환자 · 수납일지 · 예약 · 업무일지 탭이 열려 있으면 저절로 저장이 못 돎)
-- AC-10039.1: Given 비트 PC에서 통로를 쥔 화면(useBridge, 보는 중 아님)이 `ready`이고 저절로 올리기가 통로를 기다리는 중(bitLane `wantsLane()` 참), When 이 쪽(document)에 사용자 입력(pointerdown · keydown · wheel)이 `PARK_IDLE_MS`(2분) 동안 없고, 그 화면의 통로 일(call · stream 시작과 끝 · 진행 숫자 · Worker가 보낸 send)도 `PARK_IDLE_MS` 동안 없으며, 지금 보내는 중인 일(call · stream · Worker send · 청구 입력 진행)이 없으면, Then 그 화면은 연결을 닫고 통로 차례에서 빠진다(쉼). 확인은 `PARK_CHECK_MS`(15초)마다 한다. 저절로 올리기가 기다리지 않으면 쉬지 않는다.
-- AC-10039.2: Given 쉬는 화면, When 화면이 훅 값을 읽으면, Then state · hello · helloError · helperUpdateAvailable은 쉬기 전 값 그대로다(화면 글 · 단추가 바뀌지 않음). 빌려주기(lendScreenCall)는 쉬는 동안 거둔다.
-- AC-10039.3: Given 쉬는 화면, When 화면이 call · stream을 부르거나 retry()를 부르면, Then 다시 차례에 들어(enterScreen — 저절로 올리기가 쥐고 있으면 끊고 놓인 뒤) 같은 Worker로 새 연결을 열고 hello 뒤 기다리던 명령을 보낸다. 새 hello가 `ready`이고 앞 hello와 state · 도우미 판 · 확장 판 · helperUpdateAvailable이 같으면 state · hello 값을 바꾸지 않는다. `ready`가 아니거나 hello가 오류면 그 상태 · 오류를 보이고 기다리던 명령은 그 오류 번호(BridgeError, 상태만 다르면 E-BRIDGE-DISCONNECTED)로 끝난다. 사용자 입력만으로는 깨지 않는다(통로가 필요할 때만 깬다).
+### REQ-10039: 쉬는 화면은 비트 통로를 저절로 저장에 비켜 준다 (통계 · 청구 · 환자 · 수납일지 · 예약 · 업무일지 탭이 열려 있으면 저절로 저장이 못 돎 — 사용자 12-06 "모든 화면 저장 돌게 · 데스크 계정도")
+- AC-10039.1: Given 화면(useBridge, 보는 중 아님)의 통로가 `ready`이고 저절로 올리기가 통로를 기다리는 중(bitLane `wantsLane()` 참 — 그날 할 일이 남았을 때만), When `PARK_CHECK_MS`(15초)마다 보아 그 통로의 모든 일(화면 call · stream, Worker가 보낸 send, 빌려준 부르기)이 보내는 중 0이고 마지막 일(보냄 · 답 · 진행 숫자)이 `PARK_IDLE_MS`(2분)보다 앞이면, Then 화면은 쉰다: 확장 연결만 닫고 통로 차례에서 빠지며(leaveScreen) 빌려주기를 거둔다. Worker 포트는 닫지 않는다(Worker는 포트가 바뀐 것을 모르고 `bridge-port`를 다시 받지 않는다). 사람 입력(마우스 · 자판)은 보지 않는다(쓰는 중이어도 비트를 2분 안 쓰면 쉰다). 원장 · 데스크 계정 모두 같다.
+- AC-10039.2: Given 쉬는 화면 · 깨는 중인 화면, When 훅 값을 읽으면, Then state · hello · helloError · helperUpdateAvailable은 쉬기 전 값 그대로다(화면 글 · 단추가 바뀌지 않음).
+- AC-10039.3: Given 쉬는 화면, When 화면이 call · stream · retry()를 부르거나 Worker가 send를 보내면, Then 통로 차례에 다시 들고(enterScreen — 저절로 올리기가 쥐고 있으면 끊고 놓인 뒤) 같은 Worker 포트로 새 확장 연결을 열어 hello 뒤 기다리던 것을 온 차례대로 보낸다. 답은 지금처럼 부른 쪽(call · stream 약속) · 같은 Worker 포트(`sent`)로 간다. 새 hello가 `ready`이고 앞 hello와 state · 도우미 판 · 확장 판 · helperUpdateAvailable이 같으면 화면 값을 바꾸지 않는다. `ready`가 아니거나 hello가 오류면 그 상태 · 오류를 보이고 기다리던 것은 오류 번호로 끝난다(call · stream은 BridgeError, Worker send는 `sent ok:false` + 번호, 상태만 다르면 E-BRIDGE-DISCONNECTED). 깨어 `ready`면 빌려주기를 새 연결로 다시 건다(AC-8513.4).
 - AC-10039.4: Given 화면이 등록한 onProgress, When 쉬었다 다시 붙으면, Then 새 연결의 진행 숫자도 그 함수로 온다(진행 듣기는 연결이 바뀌어도 이어지고, 돌려준 함수로 끊는다).
-- AC-10039.5: Given 쉬는 화면이 떠나면(언마운트 · Worker 바뀜 · 보는 중으로 바뀜), When 정리하면, Then 통로 차례 수를 두 번 빼지 않는다(쉬는 동안은 이미 빠졌다). 깨는 중(차례 기다림 · hello 기다림)에 떠나면 기다리던 명령은 E-BRIDGE-DISCONNECTED로 끝난다.
+- AC-10039.5: Given 쉬는 화면, When 훅 effect가 어떤 까닭으로든 정리되면(언마운트 · Worker 바뀜 · 보는 중으로 바뀜 · retry의 attempt 바뀜), Then 통로 차례 수를 두 번 빼지 않고(쉬는 동안은 이미 빠졌다) Worker 포트를 닫는다. 깨는 중(차례 기다림 · hello 기다림)에 정리되면 기다리던 것은 E-BRIDGE-DISCONNECTED로 끝난다(Worker send는 포트가 닫혀 답이 닿지 않는 지금 규칙 그대로).
 - AC-10039.6: Given bitLane, When 저절로 올리기가 `waitBackground`로 기다리는 중이면, Then `wantsLane()`은 참이고 그 기다림을 거두거나 불렀으면 거짓이다.
-- AC-10039.7: Given connectScreenBridge(Worker 있음), When Worker가 send를 보내면, Then `sending()`은 답(`sent`)을 Worker에 돌려주기 전까지 그 수를 센다(쉼 판단이 보내는 중인 Worker send를 본다).
+- AC-10039.7: Given connectScreenBridge, When 이 연결로 call · stream(빌려준 부르기 포함) · Worker send가 오가면, Then `activity()`는 보내는 중인 수(답 · 끝 · 오류 전)와 마지막 일 시각(보냄 · 답 · 진행 숫자 · 조각 끝)을 준다. 15초 사이에 시작해 끝난 일도 마지막 시각으로 남는다.
+- AC-10039.8: Given 예약 화면의 60초 다시 읽기(오늘 도착 auto `DAYS_POLL_MS` · 지난 예약 도착 채우기 `PAST_POLL_MS`), When 그 시계가 돌 때 저절로 올리기가 통로를 기다리는 중이면(`wantsLane()` 참), Then 그 차례의 비트 읽기를 건너뛴다(기간을 바꿀 때의 첫 읽기 · 사람이 누른 찾기는 그대로). 그래서 예약 탭도 2분 뒤 쉰다.
 
 ## 범위 밖
-- 휴대폰 전용 모양, 다른 병원 이름이 보이는 비교, 직원 탭 급여 계산 화면 고치기, 새 보고 틀 만들기(6개 틀의 항목만 저장), 비트에 쓰기, 저장본 지우기, PDF 파일을 브라우저가 직접 만드는 라이브러리.
+- 휴대폰 전용 모양, 다른 병원 이름이 보이는 비교, 직원 탭 급여 계산 화면 고치기, 새 보고 틀 만들기(6개 틀의 항목만 저장), 비트에 쓰기, 저장본 지우기, PDF 파일을 브라우저가 직접 만드는 라이브러리. `ready`가 아닌 비트 화면(끊김 · 다른 창이 씀 · 도우미 없음)의 쉼. 크롬 창이 비트 창에 가려 숨은 탭의 저절로 저장(지금처럼 안 돎).
 - 유입 경로(칸이 비어 뺌), 목록 86 · 99 · 100(기간 줄 · 보고 틀로 들어감).
 - 73 대기·머문 시간(사용자 12-05 "대기시간빼자 그럼", '시안과 다르게 정한 것' 7).
 - 12 남은 미수금 잔액 · 68 비트에 적힌 시행 치료사(사용자 12-05 "DB보는건 그냥빼", '시안과 다르게 정한 것' 13, 나중 후보).

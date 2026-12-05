@@ -352,12 +352,12 @@
 - AC: AC-10038.1, AC-10038.2
 - Files: src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx
 - Tests: src/components/autoUpload/AutoUpload.test.tsx
-- TDD: required — design.md §24. 내 폴더에서 한다.
+- TDD: required — design.md §24. AC-2501.8 시험 하나의 기대가 바뀐다(거짓 → 참). 내 폴더에서 한다.
 
 ## TASK-45: 쉬는 화면은 통로를 비켜 줌
 - Phase: 12
 - REQ: REQ-10039
-- AC: AC-10039.1, AC-10039.2, AC-10039.3, AC-10039.4, AC-10039.5, AC-10039.6, AC-10039.7
-- Files: src/components/claim/bitLane.ts, src/components/claim/bitLane.test.ts, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts
-- Tests: src/components/claim/bitLane.test.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts
-- TDD: required — design.md §24. 지금 useBridge 시험(차례 · 빌려주기 · 보는 중)이 그대로 통과해야 한다.
+- AC: AC-10039.1, AC-10039.2, AC-10039.3, AC-10039.4, AC-10039.5, AC-10039.6, AC-10039.7, AC-10039.8
+- Files: src/components/claim/bitLane.ts, src/components/claim/bitLane.test.ts, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.ts, src/components/calendar/useCalendarWorker.test.ts
+- Tests: src/components/claim/bitLane.test.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.test.ts
+- TDD: required — design.md §24. 지금 useBridge · bitLane · workerSink · 예약 시험(차례 · 빌려주기 · 보는 중 · 60초)이 그대로 통과해야 한다.
