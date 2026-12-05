@@ -275,7 +275,7 @@ export function WriteDialog({ item, onSaved, onClose, onStopped }: WriteDialogPr
             </svg>
           </span>
           <span>
-            <span className="block font-medium text-ink">맨 위에 고정</span>
+            <span className="block text-body font-medium text-ink">맨 위에 고정</span>
             <span className={`mt-0.5 block ${look.help}`}>목록 맨 위에 늘 보여요.</span>
           </span>
         </label>

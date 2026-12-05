@@ -155,7 +155,7 @@ export function AnnounceScreen({ isAdmin }: { isAdmin: boolean }) {
               </button>
             )}
           </div>
-          <p className="mt-1 text-ink-2">{LEAD}</p>
+          <p className="mt-1 text-body text-ink-2">{LEAD}</p>
 
           {load.status === 'failed' && (
             <>

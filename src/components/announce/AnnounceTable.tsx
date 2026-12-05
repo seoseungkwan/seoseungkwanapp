@@ -33,7 +33,7 @@ const swap = (classes: string, from: string, to: string) =>
 // 제목 칸만 줄바꿈(위아래 11px — 시안 td.tc), 읽은 의원 칸은 보조 글자색(시안 td.num.sub)
 const TITLE_CELL = `${swap(look.td, 'whitespace-nowrap', 'whitespace-normal')} py-2.75`
 const READS_CELL = swap(look.tdNum, 'text-ink', 'text-ink-2')
-const TITLE_LINK = `rounded-control text-body wrap-anywhere text-ink underline-offset-3 hover:underline ${ds.focusRing}`
+const TITLE_LINK = `rounded-control text-body wrap-anywhere text-ink no-underline underline-offset-3 hover:underline ${ds.focusRing}`
 
 export function AnnounceTable({ items, reads, showReads, freshId, onOpen, onNew }: AnnounceTableProps) {
   return (

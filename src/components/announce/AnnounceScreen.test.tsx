@@ -106,7 +106,7 @@ describe('AC-2755.1: 목록 화면 차례 — 머리 · 안내 · 표', () => {
     const lead = screen.getByText(LEAD)
     expect(before(h1, count) && before(count, lead) && before(lead, t)).toBe(true)
     expect(classes(count)).toEqual(expect.arrayContaining(['text-small', 'text-muted']))
-    expect(classes(lead)).toEqual(expect.arrayContaining(['mt-1', 'text-ink-2']))
+    expect(classes(lead)).toEqual(expect.arrayContaining(['mt-1', 'text-body', 'text-ink-2']))
     expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['제목', '올린 날'])
   })
 
@@ -142,7 +142,7 @@ describe('AC-2755.2: 줄 차례·칩·굵기', () => {
     expect(classes(pin)).toEqual(expect.arrayContaining(['bg-canvas', 'text-ink-2']))
     expect(pin.querySelector('svg')).not.toBeNull()
     const link = within(row).getByRole('link', { name: N1.title })
-    expect(classes(link)).toContain('font-semibold')
+    expect(classes(link)).toEqual(expect.arrayContaining(['font-semibold', 'no-underline', 'hover:underline']))
     expect(link.getAttribute('href')).toBe('/announce?id=n1')
     const clip = row.querySelector('[title="붙은 파일 2개"]') as HTMLElement
     expect(clip.textContent).toBe('2개 파일 붙음')
@@ -241,6 +241,7 @@ describe('AC-2755.4: 글 읽기 — 날짜 줄 · 내용 · 붙은 파일', () =
     const art = await article()
     const back = within(art).getByRole('link', { name: '목록으로' })
     expect(back.getAttribute('href')).toBe('/announce')
+    expect(classes(back)).toEqual(expect.arrayContaining(['no-underline', 'hover:underline']))
     const pin = within(art).getByText('고정')
     const h1 = within(art).getByRole('heading', { level: 1, name: N1.title })
     const meta = within(art).getByText('12월 4일 (금) 17:50 올림')
@@ -388,6 +389,18 @@ describe('AC-2755.7: 다른 곳에서 안 읽은 글이 바뀌면 조용히 다�
     expect(titles(t)[1]).toBe(N9.title)
     expect(screen.getByText('글 6개 · 새 글 3개')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('AC-2755.7: 조용히 다시 읽다가 못 읽어도 지금 표를 그대로 두고 오류 카드·[다시 읽기]를 내지 않는다', async () => {
+    show(false)
+    const t = await table()
+    vi.mocked(listAnnouncements).mockRejectedValueOnce(new Error('network'))
+    await act(async () => announceLive.set(['n1', 'n2', 'n9']))
+    expect(listAnnouncements).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('table', { name: '공지사항 글' })).toBe(t)
+    expect(screen.getByText('글 5개 · 새 글 2개')).toBeTruthy()
+    expect(screen.queryByText('E-ANNOUNCE-READ-FAILED')).toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 읽기' })).toBeNull()
   })
 })
 

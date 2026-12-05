@@ -66,7 +66,7 @@ export function DeleteDialog({ item, onDone, onClose }: DeleteDialogProps) {
         <h2 id={titleId} className="text-subtitle font-semibold wrap-anywhere text-ink">
           {`'${item.title}' 공지를 지울까요?`}
         </h2>
-        <p className="text-ink-2">{`모든 의원의 공지사항에서 사라져요.${files}`}</p>
+        <p className="text-body text-ink-2">{`모든 의원의 공지사항에서 사라져요.${files}`}</p>
         <p className="text-small text-muted">지우면 되돌릴 수 없어요.</p>
         {failed && <ErrorCard code="E-ANNOUNCE-DELETE-FAILED" />}
         <div className="mt-2 flex flex-wrap justify-end gap-2">

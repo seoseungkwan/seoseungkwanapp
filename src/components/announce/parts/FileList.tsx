@@ -39,7 +39,7 @@ export function FileList<F extends ListFile>({ files, busyId, onDownload, headin
           return (
             <li key={file.id} className={compact ? ROW_COMPACT : ROW}>
               <FileIcon className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere text-ink">{file.name}</span>
+              <span className="min-w-0 flex-1 text-body font-medium wrap-anywhere text-ink">{file.name}</span>
               <span className="text-small whitespace-nowrap text-muted">{sizeText(file.size)}</span>
               <button
                 type="button"

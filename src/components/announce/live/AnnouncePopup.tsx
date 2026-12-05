@@ -32,7 +32,8 @@ type AnnouncePopupProps = {
 }
 
 const SCRIM = 'fixed inset-0 z-40 bg-ink/36 print:hidden'
-const BOX = `fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] w-150 max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-clip p-6 ${look.layer} print:hidden`
+// 시안 .dlg.pop은 overflow: hidden이지만, 낮은 화면(1366×768)에서 파일이 많으면 단추 줄이 잘려 창 전체를 세로로 밀리게 한다
+const BOX = `fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] w-150 max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto p-6 ${look.layer} print:hidden`
 // 시안 .pop-body: 줄어들 수는 있고 늘지는 않음 · 최소 88 · 최대 360 · 세로 밀림 · 1px line · 4px · 안쪽 12px 16px
 const BODY = `min-h-22 max-h-90 shrink grow-0 basis-auto overflow-y-auto rounded-control border border-line px-4 py-3 ${ds.focusRing}`
 

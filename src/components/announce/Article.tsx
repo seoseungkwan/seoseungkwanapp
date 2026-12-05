@@ -29,7 +29,7 @@ type ArticleProps = {
   onDelete(): void
 }
 
-const BACK = `-ml-1 inline-flex h-7 items-center gap-1 rounded-control px-1 text-body font-medium whitespace-nowrap text-accent underline-offset-3 hover:underline ${ds.focusRing}`
+const BACK = `-ml-1 inline-flex h-7 items-center gap-1 rounded-control px-1 text-body font-medium whitespace-nowrap text-accent no-underline underline-offset-3 hover:underline ${ds.focusRing}`
 
 export function Article({ item, info, canWrite, onBack, onEdit, onDelete }: ArticleProps) {
   const busy = useRef<string | null>(null)
