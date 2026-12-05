@@ -267,7 +267,7 @@ describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
 })
 
 describe('AC-10010.5 101 자료 점검', () => {
-  it('AC-10010.5·AC-10034.1·AC-10035.2: 다 있는 날 수를 머리 글로, 빠진 날은 날짜와 무엇이 빠졌는지 문장 한 줄로 적는다', () => {
+  it('AC-10010.5·AC-10034.1·AC-10035.2·AC-10037.6: 다 있는 날 수를 머리 글로, 빠진 날은 날짜와 무엇이 빠졌는지 문장 한 줄로만 적는다(꼬리 글 없음)', () => {
     const check = {
       kind: 'ok' as const,
       worked: 4,
@@ -282,22 +282,23 @@ describe('AC-10010.5 101 자료 점검', () => {
     const card = ok(model('c101', dataWith(slice({ check }))))
     expect(card.num).toBeNull()
     expect(card.phrase).toBe('2일은 내원·매출이 다 저장됐어요')
-    expect(card.compare).toBe('확인할 날 2일: 11/21 (내원 숫자 빠짐), 11/24 (매출 숫자 빠짐)')
+    expect(card.compare).toBeNull()
     expect(vizOf(card, 'sentences').rows).toEqual([{ text: '진료한 4일 가운데 2일이 빠졌어요: 11/21 (내원 숫자 빠짐), 11/24 (매출 숫자 빠짐)', tone: 'bad', sub: null }])
     expect(card.table.head).toEqual(['날', '내원', '매출'])
     expect(card.table.rows[1]).toEqual(['11/21', '없음', '있음'])
     const clean = ok(model('c101', dataWith(slice({ check: { kind: 'ok', worked: 1, complete: 1, days: [{ day: '11/20', has: 'both' }] } }))))
-    expect(clean.compare).toBe('빠진 날 없음')
+    expect(clean.compare).toBeNull()
     expect(clean.phrase).toBe('1일은 내원·매출이 다 저장됐어요')
     expect(vizOf(clean, 'sentences').rows).toEqual([{ text: '진료한 1일 모두 저장됐어요', tone: 'good', sub: null }])
   })
 
-  it('AC-10035.2: 빠진 날이 5일을 넘으면 앞 5일만 적고 " 외 {r}일"을 붙인다', () => {
+  it('AC-10035.2·AC-10037.6: 빠진 날이 5일을 넘으면 앞 5일만 적고 " 외 {r}일"을 붙인다(꼬리 글에 날 목록을 다시 쓰지 않음)', () => {
     const days = [
       { day: '11/2', has: 'both' as const },
       ...['11/3', '11/4', '11/5', '11/6', '11/7', '11/9', '11/10'].map((day, i) => ({ day, has: i % 2 === 0 ? ('visits' as const) : ('revenue' as const) })),
     ]
     const card = ok(model('c101', dataWith(slice({ check: { kind: 'ok', worked: 8, complete: 1, days } }))))
+    expect(card.compare).toBeNull()
     expect(vizOf(card, 'sentences').rows).toEqual([
       {
         text: '진료한 8일 가운데 7일이 빠졌어요: 11/3 (매출 숫자 빠짐), 11/4 (내원 숫자 빠짐), 11/5 (매출 숫자 빠짐), 11/6 (내원 숫자 빠짐), 11/7 (매출 숫자 빠짐) 외 2일',

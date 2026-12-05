@@ -329,6 +329,14 @@ describe('AC-10013.4 37 신환 달별 남은 비율표', () => {
     expect(m.table.rows.find((row) => row[0] === '10월')).toEqual(['10월', '5명', '40.0%', '·', '·', '·'])
     expect(m.table.rows.find((row) => row[0] === '11월')).toEqual(['11월', '2명', '·', '·', '·', '·'])
   })
+
+  it('AC-10037.4: 그릴 막대가 하나도 없으면(1달 뒤를 아직 모르는 달뿐) 그림 자리에 그 카드 표를 그린다(빈 카드가 아니다)', () => {
+    // 최근 30일(11/5~12/4): 11월 신환은 아직 1달이 안 돼 막대가 없다
+    const m = ok(model('c37', ALL, retentionBoard(Q30)))
+    expect(m.table.rows.length).toBeGreaterThan(0)
+    expect(m.table.rows.every((row) => row[2] === '·')).toBe(true)
+    expect(m.viz).toEqual({ kind: 'table', table: m.table, sortable: false, expandable: false, clickRows: false })
+  })
 })
 
 describe('AC-10013.5 38 끊긴 환자의 마지막 치료', () => {
