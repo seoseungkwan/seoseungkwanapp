@@ -700,6 +700,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - TASK-40: `models/retention.ts` 카드 37 막대가 없으면 `viz` = 그 카드 표. `models/people.ts` 카드 54 주 이름 꼬리 `(아직 세는 중)`. `models/summary.ts` 카드 101 꼬리 글 null(빠진 날 문장을 그릴 때).
 - TASK-41: `SummaryRow.tsx` 화면 읽기 이름, `PeriodLine.tsx` · `export/ReportView.tsx` · `report/Preview.tsx` · `report/ReportTab.tsx` 기간 글, `viz/Charts.tsx` 선 그림 눈금(AC-10037.8).
 - TASK-42: `registry.ts` 카드 101 도움말(AC-10037.9).
+- TASK-43: `viz/Charts.tsx` 선 그림 아래 이름표 맞춤(AC-10037.10), `models/people.ts` 카드 54 머리 글(AC-10037.11). 12-05 밤 화면 사진에서 카드 54 끝 이름이 22px 넘침.
 
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.

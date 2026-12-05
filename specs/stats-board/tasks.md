@@ -337,3 +337,11 @@
 - Files: src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts
 - Tests: src/components/stats/board/registry.test.ts
 - TDD: required — 도움말 한 줄. 내 폴더에서 한다.
+
+## TASK-43: 선 그림 끝 이름표 · 카드 54 머리 글
+- Phase: 11
+- REQ: REQ-10037
+- AC: AC-10037.10, AC-10037.11
+- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts
+- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/people.test.ts
+- TDD: required — design.md §23. 내 폴더에서 한다.
