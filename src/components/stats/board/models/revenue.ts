@@ -560,7 +560,8 @@ function causeSentences(side: Side, causes: Causes): Sentence[] {
       : per < 0
         ? `${paid} 내렸어요. 그래서 매출이 ${manAbs(per)} 줄었어요.`
         : `한 번에 낸 돈은 평균 ${formatWon(p0)} 그대로예요.`
-  const perSub = `${D >= 0 ? '비싼' : '싼'} 치료를 받은 내원이 많아져서 ${plusMinus(D)}, 같은 치료인데 낸 돈이 달라져서 ${plusMinus(B)}예요.`
+  // 금액 글(₩)은 늘 '원'으로 끝나 '이에요'(AC-10033.1)
+  const perSub = `${D >= 0 ? '비싼' : '싼'} 치료를 받은 내원이 많아져서 ${plusMinus(D)}, 같은 치료인데 낸 돈이 달라져서 ${plusMinus(B)}이에요.`
   const diff = R1 - R0
   const total = `모두 합쳐 ${side.beforeName} ${formatManWon(R0)} → ${side.nowName} ${formatManWon(R1)},`
   return [
