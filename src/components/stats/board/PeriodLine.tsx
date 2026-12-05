@@ -16,7 +16,7 @@ const MONTHS_LABEL = '저장본에 있는 달'
 // [이 기간 불러오기](AC-10027.7): 칩 뒤, 불러오는 동안 `불러오는 중…`으로 막힌다(지금 불러오기 줄 단추와 같은 일)
 const LOAD = '이 기간 불러오기'
 const LOADING = '불러오는 중…'
-const PARTIAL = ' · 이번 달은 집계 중'
+const PARTIAL = ' · 이번 달은 아직 세는 중' // 쉬운 말(AC-10037.5)
 
 const LINE =
   'mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card'

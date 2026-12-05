@@ -775,3 +775,22 @@ describe('AC-10031.4: 글 상자는 그림 자료의 값뿐 · 그림 모양은 
     expect(heat.container.querySelectorAll('td.gf')).toHaveLength(3)
   })
 })
+
+describe('AC-10037.8: 선 그림 세로 눈금', () => {
+  const axis = (container: HTMLElement) => [...container.querySelectorAll('svg text[text-anchor="end"]')].map((el) => el.textContent ?? '')
+
+  it('AC-10037.8: 위 · 아래 끝 차이가 3보다 작으면 눈금은 소수 첫째 자리까지라 0, 0, 0이 되지 않는다', () => {
+    const { container } = render(<Viz viz={{ kind: 'lines', labels: ['9시', '10시', '11시'], series: [{ name: '원장 A', values: [0.2, 0.4, 0.3] }], unit: '건' }} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    const ticks = axis(container)
+    expect(ticks).toHaveLength(3)
+    expect(new Set(ticks).size).toBe(3)
+    for (const tick of ticks) expect(tick).toMatch(/^\d+\.\d$/)
+  })
+
+  it('AC-10037.8: 단위가 %이고 가장 큰 값이 100 이하이면 위 끝 눈금은 100을 넘지 않는다', () => {
+    const { container } = render(<Viz viz={{ kind: 'lines', labels: ['1주', '2주', '3주'], series: [{ name: '원장 A', values: [80, 100, 90] }], unit: '%' }} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    const ticks = axis(container).map((tick) => Number(tick.replace('%', '')))
+    expect(ticks).toHaveLength(3)
+    expect(Math.max(...ticks)).toBeLessThanOrEqual(100)
+  })
+})

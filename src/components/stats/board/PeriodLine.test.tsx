@@ -41,6 +41,7 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect(seen.every((at) => at >= 0)).toBe(true)
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
     expect(text).not.toContain('집계 중')
+    expect(text).not.toContain('아직 세는 중')
   })
 
   it('AC-10003.1: 고르기 목록은 기간 목록 그대로이고 지금 기간이 골라져 있다', () => {
@@ -63,10 +64,11 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect([...months.querySelectorAll('option')].map((option) => option.value)).toEqual(['m2026-10', 'm2026-09'])
   })
 
-  it('AC-10003.1: 이번 달이면 `이번 달은 집계 중`이 붙는다', () => {
+  it('AC-10003.1 · AC-10037.5: 이번 달이면 `이번 달은 아직 세는 중`이 붙는다', () => {
     const { line } = draw({ period: at({ key: 'this' }) })
     expect(line.textContent).toContain('12/1–12/4')
-    expect(line.textContent).toContain('11월(11/1–11/4)과 비교 · 이번 달은 집계 중')
+    expect(line.textContent).toContain('11월(11/1–11/4)과 비교 · 이번 달은 아직 세는 중')
+    expect(line.textContent).not.toContain('집계 중')
   })
 
   it('AC-10003.1: 다른 기간을 고르면 onPick으로 그 기간을 준다', () => {

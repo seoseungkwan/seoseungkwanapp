@@ -28,7 +28,7 @@ const REMOVE = `absolute top-4 right-3 inline-grid h-7 w-7 cursor-pointer place-
 
 /** 머리 아래 줄: 범위 · 비교 · 만든 날 · 항목 수 */
 function metaLine(period: BoardPeriod, count: number): string {
-  const parts = [`${rangeText(period.range)}${period.partial ? ' (집계 중)' : ''}`]
+  const parts = [`${rangeText(period.range)}${period.partial ? ' (아직 세는 중)' : ''}`]
   if (period.prev !== null) parts.push(`비교 ${rangeText(period.prev)}`)
   parts.push(`${dayText(period.today)} 만듦`, `${count}개 항목`)
   return parts.join(' · ')

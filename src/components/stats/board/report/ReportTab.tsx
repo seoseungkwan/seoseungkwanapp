@@ -293,7 +293,7 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
         ) : (
           <span className="text-small text-st-muted">
             <b className="font-semibold text-st-ink">{rangeText(period.range)}</b>
-            {period.partial && <span> (집계 중)</span>}
+            {period.partial && <span> (아직 세는 중)</span>}
           </span>
         )}
         {!readOnly && (

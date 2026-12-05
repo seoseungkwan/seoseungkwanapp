@@ -134,7 +134,7 @@ describe('AC-10021.1 ReportTab: 위 줄 · 두 칸', () => {
     expect(countText()).toBe('6 / 88 고름')
     expect(perButton('이번 달').getAttribute('aria-pressed')).toBe('true')
     expect(within(bar()).getByText('12/1–12/4')).toBeTruthy()
-    expect(within(bar()).getByText('(집계 중)')).toBeTruthy()
+    expect(within(bar()).getByText('(아직 세는 중)')).toBeTruthy()
     expect(paper().querySelector('h2')!.textContent).toBe('주간 회의')
   })
 
@@ -274,7 +274,7 @@ describe('AC-10021.6 ReportTab: 보고 기간', () => {
     await draw()
     fireEvent.click(perButton('이번 달'))
     expect(perButton('이번 달').getAttribute('aria-pressed')).toBe('true')
-    expect(within(paper()).getByText('12/1–12/4 (집계 중) · 비교 11/1–11/4 · 12/5 (토) 만듦 · 15개 항목')).toBeTruthy()
+    expect(within(paper()).getByText('12/1–12/4 (아직 세는 중) · 비교 11/1–11/4 · 12/5 (토) 만듦 · 15개 항목')).toBeTruthy()
     const cards = [...paper().querySelectorAll<HTMLElement>('[data-card]')]
     expect(cards.every((el) => el.dataset.period === 'this' && el.dataset.mode === 'preview')).toBe(true)
     expect(JSON.parse(cards[0]!.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
@@ -359,7 +359,7 @@ describe('AC-10028 ReportTab: 다른 달 고르기', () => {
     expect(monthSelect().className).toContain('text-accent-strong')
     expect(monthSelect().className).toContain('border-accent-strong')
     expect(within(bar()).getByText('10/1–10/31')).toBeTruthy()
-    expect(within(bar()).queryByText('(집계 중)')).toBeNull()
+    expect(within(bar()).queryByText('(아직 세는 중)')).toBeNull()
     // 틀 · 고른 항목은 그대로다
     expect(tplSelect().value).toBe('monthly')
     expect(countText()).toBe('15 / 88 고름')

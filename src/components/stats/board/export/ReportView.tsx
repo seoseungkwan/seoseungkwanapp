@@ -30,15 +30,15 @@ const monthLike = (period: BoardPeriod) => period.key === 'this' || period.key =
 const quick = (period: BoardPeriod) => period.key.startsWith('q')
 const monthName = (period: BoardPeriod) => `${Number(period.range.from.slice(0, 4))}년 ${Number(period.range.from.slice(5, 7))}월`
 
-/** 달 고르기 이름: 최근 30일 (11/5–12/4) · 2026년 11월 · 집계 중 · 올해 누적 (1/1–12/4) */
+/** 달 고르기 이름: 최근 30일 (11/5–12/4) · 2026년 11월 · 아직 세는 중(AC-10037.5) · 올해 누적 (1/1–12/4) */
 function periodLabel(period: BoardPeriod): string {
-  if (monthLike(period)) return `${monthName(period)}${period.partial ? ' · 집계 중' : ''}`
+  if (monthLike(period)) return `${monthName(period)}${period.partial ? ' · 아직 세는 중' : ''}`
   return `${period.name} (${rangeText(period.range)})`
 }
 /** 머리 기간 글 */
 function periodHead(period: BoardPeriod): string {
   const name = monthLike(period) ? monthName(period) : period.name
-  return `${name} · ${rangeText(period.range)}${period.partial ? ' (집계 중)' : ''}`
+  return `${name} · ${rangeText(period.range)}${period.partial ? ' (아직 세는 중)' : ''}`
 }
 /** 최근 → 달(새 달부터) → 올해 누적 → 직접 */
 function orderPeriods(periods: readonly BoardData[]): BoardData[] {

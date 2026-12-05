@@ -266,7 +266,10 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
   const hi = Math.max(...all)
   const pad = (hi - lo) * 0.18 || Math.abs(hi) * 0.1 || 1
   const mn = lo >= 0 ? Math.max(0, lo - pad) : lo - pad
-  const mx = hi + pad
+  // 비율 그림은 가장 큰 값이 100 이하이면 위 끝도 100을 넘지 않는다(AC-10037.8)
+  const mx = viz.unit === '%' && hi <= 100 ? Math.min(100, hi + pad) : hi + pad
+  // 위 · 아래 끝 차이가 3보다 작으면 눈금은 소수 첫째 자리까지(0, 0, 0이 되지 않게, AC-10037.8)
+  const tickText = (v: number) => (mx - mn < 3 && viz.unit !== '%' && viz.unit !== '만원' ? fmtNumber(v, 1) : shortValue(v, viz.unit))
   const X = (i: number) => pl + (W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))
   const Y = (v: number) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))
   const step = labelStep(n, W - pl - pr)
@@ -290,7 +293,7 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
                 <g key={k}>
                   <line x1={pl} x2={W - pr} y1={px(y)} y2={px(y)} stroke="currentColor" className="text-st-line" />
                   <text x={pl - 6} y={px(y + 4)} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
-                    {shortValue(v, viz.unit)}
+                    {tickText(v)}
                   </text>
                 </g>
               )

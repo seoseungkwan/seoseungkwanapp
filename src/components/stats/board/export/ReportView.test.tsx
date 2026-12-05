@@ -242,6 +242,14 @@ describe('AC-10022.4: 달 · 비교 · 원장님 · 처방 거르기', () => {
     if (delta !== null) expect(shown).toContain(delta)
   })
 
+  it('AC-10037.5: 아직 끝나지 않은 달은 달 이름 · 머리 기간에 집계 중 대신 아직 세는 중을 쓴다', () => {
+    const thisMonth: BoardPeriod = { ...LAST_PERIOD, key: 'this', name: '이번 달', range: { from: '2026-12-01', to: '2026-12-04' }, partial: true }
+    const { container } = render(<ReportView payload={payload({ periods: [{ ...LAST_DATA, period: thisMonth }], start: 'this' })} />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('2026년 12월 · 12/1–12/4 (아직 세는 중)')
+    expect(text).not.toContain('집계 중')
+  })
+
   it('AC-10022.4: 올해 누적은 비교가 작년 같은 때 하나뿐이다', () => {
     const ytd: BoardPeriod = { ...Q30_PERIOD, key: 'ytd', name: '올해 누적', range: { from: '2026-01-01', to: '2026-12-04' }, prevName: '작년 같은 때' }
     render(<ReportView payload={payload({ periods: [{ ...Q30_DATA, period: ytd }], start: 'ytd' })} />)

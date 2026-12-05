@@ -102,7 +102,7 @@ export function SummaryRow({ tab, data, ctx, renderValue, onJump }: Props) {
   const cells = useMemo(() => cellsOf(tab, data, ctx), [tab, data, ctx])
   const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
   return (
-    <div role="group" aria-label={`${tabName} 위 4칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} rounded-st bg-surface shadow-st-card`}>
+    <div role="group" aria-label={`${tabName} 위 ${cells.length}칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} rounded-st bg-surface shadow-st-card`}>
       {cells.map((cell, i) => (
         <button
           key={`${cell.item}:${i}`}

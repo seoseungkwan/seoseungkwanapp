@@ -65,12 +65,12 @@ describe('AC-10021.3 Preview: 머리', () => {
     expect(within(head).getByText('11/1–11/30 · 비교 10/1–10/31 · 12/5 (토) 만듦 · 15개 항목')).toBeTruthy()
   })
 
-  it('AC-10021.3: 바뀐 틀이면 제목 옆에 · 바뀜, 집계 중인 달이면 범위 뒤에 (집계 중)이다', () => {
+  it('AC-10021.3 · AC-10037.5: 바뀐 틀이면 제목 옆에 · 바뀜, 아직 끝나지 않은 달이면 범위 뒤에 (아직 세는 중)이다', () => {
     draw({ changed: true, period: THIS, items: ['c1'] })
     const head = paper().querySelector('header')!
     expect(within(head).getByRole('heading', { level: 2 }).textContent).toBe('월말 원장님 보고· 바뀜')
     expect(within(head).getByText('· 바뀜').className).toContain('text-warning')
-    expect(within(head).getByText('12/1–12/4 (집계 중) · 비교 11/1–11/4 · 12/5 (토) 만듦 · 1개 항목')).toBeTruthy()
+    expect(within(head).getByText('12/1–12/4 (아직 세는 중) · 비교 11/1–11/4 · 12/5 (토) 만듦 · 1개 항목')).toBeTruthy()
   })
 
   it('AC-10021.3: 비교 기간이 없으면 비교 글을 뺀다', () => {

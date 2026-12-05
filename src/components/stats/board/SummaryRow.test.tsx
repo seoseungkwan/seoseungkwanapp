@@ -260,6 +260,14 @@ describe('AC-10032.2 원장님 탭 위 칸: 원장님 수만큼', () => {
     expect(row().className).toContain('grid-cols-4')
   })
 
+  it('AC-10037.7: 화면 읽기 이름은 {탭} 위 {보이는 칸 수}칸이다(원장님 둘이면 위 2칸)', () => {
+    draw('people', { data: withDoctors(2) })
+    expect(row().getAttribute('aria-label')).toBe('원장님 위 2칸')
+    cleanup()
+    draw('people', { data: withDoctors(5) })
+    expect(row().getAttribute('aria-label')).toBe('원장님 위 4칸')
+  })
+
   it('AC-10032.2: 원장님 수보다 뒤 차례 칸은 그리지 않고 남은 칸이 줄을 나눈다(셋 · 둘 · 하나)', () => {
     const names = (n: number) => SUMMARY_CELLS.people.slice(0, n).map((cell) => cellName(cell, { doctors: DOCTORS.slice(0, n).map((one) => one.name), groups: [], month: '' }))
     for (const n of [3, 2, 1]) {
