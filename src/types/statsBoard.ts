@@ -1,0 +1,112 @@
+// 통계 탭 관점별 정리 공용 타입(spec stats-board design.md §1·§6). 항목 목록(registry) · 모으기(collect) · 모델(models) · 카드 틀 ·
+// 보고 탭 · 받는 HTML이 같이 쓴다. 카드에 실리는 값은 합계뿐이다 — 차트번호 · 환자 이름 · 생년월일 · 주소 · 환자별 날짜 줄은 없다
+
+// ── 항목 목록 ─────────────────────────────────────────────
+
+export type BoardTabId = 'summary' | 'revenue' | 'patients' | 'retention' | 'rx' | 'people' | 'ops'
+export type BoardViewId = BoardTabId | 'report'
+export type ItemId = string // 'c1'~'c101' · 'c53a'~'c53d' · 'cRX'
+export type ItemSize = 'S' | 'M' | 'L'
+// a 이미 있음 · b저장 저장된 숫자로 브라우저가 셈 · b비트 비트 PC 자료로 · b 새로 셈 · c 도우미·서버 고침 · d 비트 칸 확인
+export type ItemStatus = 'a' | 'b저장' | 'b비트' | 'b' | 'c'
+// 자료 출처 다섯 가지(notes 이름은 registry SOURCE_NAME)
+export type ItemSource = 'saved' | 'web' | 'server' | 'helper'
+// view = 보는 기간을 따름(회색 꼬리표). 나머지는 기간이 정해진 카드(노란 꼬리표)
+export type PeriodKind = 'view' | 'year' | 'm12' | 'nextMonth' | 'week' | 'goalMonth' | 'lastMonthNew' | 'm6' | 'w5' | 'y3'
+export type BoardItem = {
+  id: ItemId
+  cat: string // 목록 번호(stats-catalog.md) — '72' · '21+78' · '새'
+  tab: BoardTabId
+  group: string // BoardGroup.id
+  title: string
+  size: ItemSize
+  status: ItemStatus
+  source: ItemSource
+  rx: boolean // 처방별로 나눌 수 있음
+  doc: boolean // 원장님별로 나눌 수 있음
+  bit: boolean // 보고 체크 목록의 초록 '비트' 꼬리표
+  period: PeriodKind
+  how: string // [?] '어떻게 세나요?' 글
+  lowerIsBetter: boolean
+}
+export type BoardGroup = { id: string; tab: BoardTabId; name: string }
+export type TemplateId = 'monthly' | 'weekly' | 'marketing' | 'sentence' | 'monthreport' | 'injweek'
+export type BoardTemplate = { id: TemplateId; name: string; per: 'this' | 'last'; items: readonly ItemId[] }
+// 위 4칸: 어느 카드 모델의 어느 값(pick = 'num'이면 모델 num, 아니면 그 카드가 내놓는 칸 이름)
+export type SummaryCell = { name: string; item: ItemId; pick: string }
+
+// ── 거르기 ───────────────────────────────────────────────
+
+export type RxPick = { kind: 'all' } | { kind: 'group'; key: string } | { kind: 'code'; code: string }
+export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy' }
+
+// ── 카드 모델 ─────────────────────────────────────────────
+
+export type NumUnit = '건' | '명' | '원' | '만원' | '%' | '분' | '일' | '회' | '시간' | ''
+export type Num = { value: number; unit: NumUnit; digits: 0 | 1 }
+export type Delta = { abs: number; pct: number | null; unit: NumUnit; rate: boolean; better: 'up' | 'down' } | null
+export type TableModel = {
+  head: string[]
+  rows: (string | number | null)[][]
+  lefts: number[]
+  rowKeys?: string[]
+  children?: Record<string, (string | number | null)[][]>
+}
+export type Viz =
+  | { kind: 'spark'; values: (number | null)[]; partialLast: boolean }
+  | { kind: 'bars'; labels: string[]; values: (number | null)[]; unit: NumUnit; partialLast: boolean; color?: string }
+  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number }[] }
+  | { kind: 'lines'; labels: string[]; series: { name: string; values: (number | null)[] }[]; unit: NumUnit }
+  | { kind: 'stack'; labels: string[]; series: { name: string; values: number[] }[] }
+  | { kind: 'donut'; parts: { name: string; value: number }[] }
+  | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit }
+  | { kind: 'table'; table: TableModel; sortable: boolean; expandable: boolean; clickRows: boolean }
+  | { kind: 'progress'; rows: { label: string; value: number; goal: number; unit: NumUnit }[] }
+  | { kind: 'waterfall'; steps: { label: string; value: number }[] }
+  | { kind: 'stat4'; cells: { label: string; num: Num; delta: Delta }[] }
+  | { kind: 'list'; rows: { dir: 'up' | 'down'; text: string; pct: number }[]; foot: string }
+  | { kind: 'tabs'; tabs: { name: string; viz: Viz }[] } // 카드 안 탭(21 전체|신환 등)
+  | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
+export type BoardNote = { title: string; text: string }
+export type CardModel =
+  | {
+      kind: 'ok'
+      num: Num | null
+      phrase: string | null
+      delta: Delta
+      viz: Viz | null
+      alt: Viz | null
+      compare: string | null
+      table: TableModel
+      tags: string[]
+    }
+  | { kind: 'dim'; why: 'rx' | 'doc' } // 거르기를 따를 수 없음 → 흐리게 + 꼬리표
+  | { kind: 'empty'; note: BoardNote } // 자료 없음 · 옛 도우미 · 의사랑
+
+// ── 기간 ─────────────────────────────────────────────────
+
+export type BoardPeriodKey = 'q7d' | 'q30d' | 'q90d' | 'q12m' | 'this' | 'last' | 'ytd' | `m${string}` | 'custom'
+export type BoardPeriod = {
+  key: BoardPeriodKey
+  name: string
+  range: { from: string; to: string }
+  prev: { from: string; to: string } | null
+  prevName: string
+  yoy: { from: string; to: string } | null
+  partial: boolean
+  savedAt: string | null
+  today: string
+}
+
+// ── 새 서버 표(design.md §6) — 칸 이름은 앱 모양(camelCase), DB 칸으로 바꾸는 것은 저장 모듈만 ──
+
+/** stats_report_templates: 틀 하나에 저장한 항목 차례 */
+export type SavedTemplate = { tpl: TemplateId; items: ItemId[] }
+/** stats_ad_costs: 달('YYYY-MM')마다 광고비(원) */
+export type AdCost = { month: string; amount: number }
+/** stats_doctor_goals: 달 · 원장님 코드마다 내원 · 신환 · 매출 목표(빈 칸 = null) */
+export type DoctorGoal = { month: string; doctor: string; visits: number | null; newPatients: number | null; revenue: number | null }
+/** stats_group_goals: 묶음 열쇠(통계 탭 groupKey)마다 주(월–토) 목표 건수 */
+export type GroupGoal = { grp: string; weekly: number }
+/** stats_peer_medians(p_key): 지표마다 다른 병원 가운데값과 병원 수(병원 이름 · id 없음) */
+export type PeerMedian = { metric: string; median: number; n: number }

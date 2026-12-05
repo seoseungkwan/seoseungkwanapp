@@ -1,0 +1,152 @@
+import type { RevenueInput } from '@/components/stats/revenueView'
+import type { StatsCalendarShown } from '@/components/stats/sections/CalendarSection'
+import type { StatsGoalsShown } from '@/components/stats/sections/GoalSection'
+import type { StatsSunapShown } from '@/components/stats/sections/SunapSection'
+import { groupKey } from '@/components/stats/treatmentView'
+import type { BoardTotals } from '@/lib/analytics/board'
+import type { LaborCost } from '@/lib/staff/pay'
+import type { DayHours } from '@/types/clinicProfile'
+import type { InvItem } from '@/types/inventory'
+import type { DayPayload } from '@/types/payload'
+import type { StatsRxGroup } from '@/types/rxGroups'
+import type { SavedReport, SnapshotBitBody, SnapshotWideBody } from '@/types/snapshot'
+import type { DayChange, Leave, PayMonth, StaffMember, WeekPlan } from '@/types/staff'
+import type { DoctorLines, DoctorRxView, RxSplit } from '@/types/stats'
+import type { AdCost, BoardCtx, BoardPeriod, CardModel, DoctorGoal, GroupGoal, ItemId, PeerMedian } from '@/types/statsBoard'
+import { collectOps, type OpsSlice } from './ops'
+import { collectPatients, type PatientsSlice } from './patients'
+import { collectPeople, type PeopleSlice } from './people'
+import { collectRetention, type RetentionSlice } from './retention'
+import { collectRevenue, type RevenueSlice } from './revenue'
+import { collectRx, type RxSlice } from './rx'
+import { collectSummary, type SummarySlice } from './summary'
+
+// 모으기 묶음(spec stats-board design.md §2): 화면이 가진 여러 자료(BoardSources) → 탭 모으기 일곱 → 카드 모델이 읽는 BoardData 하나.
+// BoardData는 받는 HTML이 그대로 담으므로 합계만이다(탭 slice도 같다). 이 묶음 파일은 TASK-1만 고친다 — 탭 모으기는 collect/<탭>.ts에
+
+// ── 지금 훅·저장소가 주는 모양을 그대로 가리키는 이름(새 모양을 만들지 않는다) ──
+/** 날마다 저장된 내원·신환·매출(useWideDays · lib/storage/stats readDays) */
+export type SavedDays = readonly DayPayload[]
+/** 병원 정보 진료시간 일곱 칸(월~일, null = 휴진) — ClinicProfile.hours */
+export type ClinicHours = readonly DayHours[]
+/** 직원 탭 그달 급여: 저장된 달 줄(listPayMonths) + 그달 인건비 셈(lib/staff/pay laborCost: pay = 급여 합, cost = pay + 병원 부담분) */
+export type StaffMonth = PayMonth & LaborCost
+/** 근무표: 직원(직종 포함) · 기본 근무 · 바뀐 날 · 휴가(useStaffBase · useScheduleRange). lib/staff/schedule workingCount · shiftOn에 그대로 넘긴다 */
+export type WorkSchedule = {
+  members: readonly StaffMember[]
+  plans: readonly WeekPlan[]
+  changes: readonly DayChange[]
+  leaves: readonly Leave[]
+}
+/** 재고 탭 물품(단가 unitPrice · 비트 코드 bitCode로 쓴 양을 잇는다) */
+export type InventoryCost = InvItem
+
+export type BoardSources = {
+  period: BoardPeriod
+  totals: BoardTotals | null // 이 기기 Worker 'board' 답 또는 저장본 board 줄(고른 열쇠)
+  months: Partial<Record<string, BoardTotals>> // 'YYYY-MM' → 저장본 m 열쇠 board(12달 그림용), 이 기기면 비어도 됨
+  bit: SnapshotBitBody | null // 지금 비트 칸(섹션 답 ready 또는 저장본 bit)
+  split: RxSplit | null
+  doctorRx: DoctorRxView | null
+  lines: DoctorLines | null
+  wide: SnapshotWideBody | null
+  report: SavedReport | null
+  days: SavedDays | null // 날마다 저장된 내원·신환·매출
+  revenue: RevenueInput | null // 지금 revenueView 입력
+  calendar: StatsCalendarShown | null
+  goals: StatsGoalsShown | null
+  sunap: StatsSunapShown | null
+  rxGroups: readonly StatsRxGroup[] // 통계 처방별 추세 묶음(빼는 처방 · 조건 칸이 있으면 열쇠가 통계 탭과 같아진다)
+  doctors: readonly { code: string; name: string }[]
+  clinic: { name: string; emr: 'bit' | 'uisarang' | 'other'; hours: ClinicHours | null }
+  staff: StaffMonth[] | null
+  schedule: WorkSchedule | null
+  inventory: InventoryCost[] | null
+  server: { adCosts: AdCost[]; doctorGoals: DoctorGoal[]; groupGoals: GroupGoal[]; peers: PeerMedian[] | null }
+  helper: { version: string | null; board: boolean } // board = 0.18.0 이상
+}
+
+export type BoardSlices = {
+  summary: SummarySlice
+  revenue: RevenueSlice
+  patients: PatientsSlice
+  retention: RetentionSlice
+  rx: RxSlice
+  people: PeopleSlice
+  ops: OpsSlice
+}
+/** 처방 묶음 하나: key = 통계 탭 묶음 열쇠(groupKey, 't' + 16자리), 처방별 ○ 값 byRx의 열쇠와 같다 */
+export type BoardRxGroup = { key: string; name: string; codes: string[] }
+export type BoardData = {
+  period: BoardPeriod
+  clinic: { name: string; doctors: { code: string; name: string }[]; groups: BoardRxGroup[] }
+  slices: BoardSlices
+  notes: { helperOld: boolean; uisarang: boolean }
+}
+
+export type ModelFn = (data: BoardData, ctx: BoardCtx) => CardModel
+export type ModelMap = Partial<Record<ItemId, ModelFn>>
+
+/** 자료가 하나도 없는 BoardSources(탭 시험 자료 · 화면 첫 그림의 바탕) */
+export function blankSources(period: BoardPeriod): BoardSources {
+  return {
+    period,
+    totals: null,
+    months: {},
+    bit: null,
+    split: null,
+    doctorRx: null,
+    lines: null,
+    wide: null,
+    report: null,
+    days: null,
+    revenue: null,
+    calendar: null,
+    goals: null,
+    sunap: null,
+    rxGroups: [],
+    doctors: [],
+    clinic: { name: '', emr: 'bit', hours: null },
+    staff: null,
+    schedule: null,
+    inventory: null,
+    server: { adCosts: [], doctorGoals: [], groupGoals: [], peers: null },
+    helper: { version: null, board: false },
+  }
+}
+
+/** 처방 든 묶음만, sortOrder 차례, 같은 열쇠는 처음 것 하나(통계 탭 groupDefs와 같은 규칙 · 같은 열쇠) */
+function boardGroups(groups: readonly StatsRxGroup[]): BoardRxGroup[] {
+  const seen = new Set<string>()
+  return [...groups]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .flatMap((group) => {
+      if (group.codes.length === 0) return []
+      const key = groupKey(group.codes, group)
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ key, name: group.name, codes: [...group.codes] }]
+    })
+}
+
+export function collectAll(src: BoardSources): BoardData {
+  return {
+    period: src.period,
+    clinic: {
+      name: src.clinic.name,
+      doctors: src.doctors.map(({ code, name }) => ({ code, name })),
+      groups: boardGroups(src.rxGroups),
+    },
+    slices: {
+      summary: collectSummary(src),
+      revenue: collectRevenue(src),
+      patients: collectPatients(src),
+      retention: collectRetention(src),
+      rx: collectRx(src),
+      people: collectPeople(src),
+      ops: collectOps(src),
+    },
+    // 옛 도우미 = 이 기기 도우미 판을 알고 0.18.0 아래. 이 기기에 도우미가 없으면(저장본으로 봄) 옛 도우미라 하지 않는다
+    notes: { helperOld: src.helper.version !== null && !src.helper.board, uisarang: src.clinic.emr === 'uisarang' },
+  }
+}
