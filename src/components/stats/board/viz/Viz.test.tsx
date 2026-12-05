@@ -777,7 +777,7 @@ describe('AC-10031.4: 글 상자는 그림 자료의 값뿐 · 그림 모양은 
 })
 
 describe('AC-10037.8: 선 그림 세로 눈금', () => {
-  const axis = (container: HTMLElement) => [...container.querySelectorAll('svg text[text-anchor="end"]')].map((el) => el.textContent ?? '')
+  const axis = (container: HTMLElement) => [...container.querySelectorAll('svg text[data-part="ytick"]')].map((el) => el.textContent ?? '')
 
   it('AC-10037.8: 위 · 아래 끝 차이가 3보다 작으면 눈금은 소수 첫째 자리까지라 0, 0, 0이 되지 않는다', () => {
     const { container } = render(<Viz viz={{ kind: 'lines', labels: ['9시', '10시', '11시'], series: [{ name: '원장 A', values: [0.2, 0.4, 0.3] }], unit: '건' }} size="L" ctx={ALL} mode="stats" readOnly={false} />)
@@ -792,5 +792,26 @@ describe('AC-10037.8: 선 그림 세로 눈금', () => {
     const ticks = axis(container).map((tick) => Number(tick.replace('%', '')))
     expect(ticks).toHaveLength(3)
     expect(Math.max(...ticks)).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('AC-10037.10: 선 그림 아래 이름표 맞춤', () => {
+  const xlabels = (container: HTMLElement) =>
+    [...container.querySelectorAll('svg text[data-part="xlabel"]')].map((el) => [el.textContent ?? '', el.getAttribute('text-anchor')])
+
+  it('AC-10037.10: 맨 앞 이름은 왼쪽 · 맨 끝 이름은 오른쪽 · 나머지는 가운데 맞춤이다', () => {
+    const { container } = render(
+      <Viz viz={{ kind: 'lines', labels: ['11/8–11/14', '11/15–11/21', '12/1–12/5 (아직 세는 중)'], series: [{ name: '원장 A', values: [10, 20, 30] }], unit: '%' }} size="L" ctx={ALL} mode="stats" readOnly={false} />,
+    )
+    expect(xlabels(container)).toEqual([
+      ['11/8–11/14', 'start'],
+      ['11/15–11/21', 'middle'],
+      ['12/1–12/5 (아직 세는 중)', 'end'],
+    ])
+  })
+
+  it('AC-10037.10: 이름이 하나뿐이면 가운데 맞춤이다', () => {
+    const { container } = render(<Viz viz={{ kind: 'lines', labels: ['11월'], series: [{ name: '원장 A', values: [10] }], unit: '%' }} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(xlabels(container)).toEqual([['11월', 'middle']])
   })
 })

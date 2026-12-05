@@ -663,7 +663,8 @@ const c54: ModelFn = doctorCard(
     const cols = doctors.flatMap((doctor) => groups.map((group) => ({ doctor, group })))
     const today = data.period.today
     const counting = (week: Week) => week.to >= today
-    const label = (week: Week) => `${dayLabel(week.from)}–${dayLabel(week.to)}${counting(week) ? ' (아직 세는 중)' : ''}`
+    const range = (week: Week) => `${dayLabel(week.from)}–${dayLabel(week.to)}`
+    const label = (week: Week) => `${range(week)}${counting(week) ? ' (아직 세는 중)' : ''}`
     const rateText = (week: Week, doctor: string, group: PeopleInjGroup) => injPct(rateOfCell(week.cells.get(`${doctor}\u0000${group.key}`)))
     const table: TableModel = {
       head: ['주', ...cols.map(({ doctor, group }) => `${doctor} · ${group.name} 받은 비율`)],
@@ -681,7 +682,8 @@ const c54: ModelFn = doctorCard(
       })),
     }
     return ok({
-      phrase: first === undefined ? null : `${label(last)} ${first.doctor} 환자 가운데 ${first.group.name} 받은 비율 ${rateText(last, first.doctor, first.group)}`,
+      // 머리 글엔 꼬리 없이 기간만(카드 꼬리표가 아직 세는 중을 알림, AC-10037.11)
+      phrase: first === undefined ? null : `${range(last)} ${first.doctor} 환자 가운데 ${first.group.name} 받은 비율 ${rateText(last, first.doctor, first.group)}`,
       viz,
       compare: '주마다 원장님 내원 가운데 그 묶음을 받은 비율이에요',
       table,

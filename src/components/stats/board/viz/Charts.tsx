@@ -292,7 +292,7 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
               return (
                 <g key={k}>
                   <line x1={pl} x2={W - pr} y1={px(y)} y2={px(y)} stroke="currentColor" className="text-st-line" />
-                  <text x={pl - 6} y={px(y + 4)} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
+                  <text data-part="ytick" x={pl - 6} y={px(y + 4)} textAnchor="end" fontSize="10.5" fill="currentColor" className="text-st-muted">
                     {tickText(v)}
                   </text>
                 </g>
@@ -322,7 +322,8 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
           ? null
           : Array.from({ length: n }, (_, i) =>
               (i % step === 0 || i === n - 1) && (viz.labels[i] ?? '') !== '' ? (
-                <text key={i} x={px(X(i))} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+                // 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤이라 긴 이름도 카드 밖으로 나가지 않는다(AC-10037.10)
+                <text key={i} data-part="xlabel" x={px(X(i))} y={H - 6} textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'} fontSize="11" fill="currentColor" className="text-st-muted">
                   {viz.labels[i]}
                 </text>
               ) : null,

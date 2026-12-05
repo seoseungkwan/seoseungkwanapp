@@ -419,7 +419,7 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     expect(m.compare).toBe('주마다 원장님 내원 가운데 그 묶음을 받은 비율이에요')
   })
 
-  it('AC-10037.5: 54 아직 끝나지 않은 주 이름 꼬리는 ` (아직 세는 중)`이다(` (집계 중)` 아님), 꼬리표 열쇠는 그대로', () => {
+  it('AC-10037.5 · AC-10037.11: 54 아직 끝나지 않은 주 이름 꼬리는 ` (아직 세는 중)`이다(` (집계 중)` 아님), 머리 글엔 꼬리가 없고 꼬리표 열쇠는 그대로', () => {
     const data = dataOf()
     const plain = ok(model('c54', data)).table.rows.map((row) => String(row[0]).replace(/ \(.*\)$/, ''))
     // 오늘을 마지막 주 끝날로 옮기면 그 주만 아직 끝나지 않은 주다
@@ -428,7 +428,8 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     const busy = ok(model('c54', { ...data, period: { ...data.period, today } }))
     expect(busy.table.rows.map((row) => row[0])).toEqual([...plain.slice(0, -1), `${plain.at(-1)} (아직 세는 중)`])
     for (const tab of vizOf(busy.viz, 'tabs').tabs) expect(vizOf(tab.viz, 'lines').labels.at(-1)).toBe(`${plain.at(-1)} (아직 세는 중)`)
-    expect(busy.phrase).toMatch(/^\d+\/\d+–\d+\/\d+ \(아직 세는 중\) 원장 A 환자 가운데 주사 받은 비율 /)
+    expect(busy.phrase).toMatch(/^\d+\/\d+–\d+\/\d+ 원장 A 환자 가운데 주사 받은 비율 /)
+    expect(busy.phrase).toBe(`${plain.at(-1)} 원장 A 환자 가운데 주사 받은 비율 ${busy.table.rows.at(-1)![1]}`)
     expect(JSON.stringify({ table: busy.table, viz: busy.viz, phrase: busy.phrase })).not.toContain('집계 중')
     expect(busy.tags).toEqual(['집계 중'])
   })
