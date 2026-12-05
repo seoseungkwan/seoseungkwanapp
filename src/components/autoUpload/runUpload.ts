@@ -1,16 +1,19 @@
 import type { BitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
 import { collectInjPages, otherInjGroups, saveInjGroup, saveRowsOf } from '@/components/stats/report/injWeekSaved'
-import { keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
+import { boardRow, keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
 import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
+import type { BoardAppt } from '@/lib/analytics/board'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { marksOfResult, progressOf, revenueSaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
 import { fillRange } from '@/lib/autoUpload/range'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks, UploadReport } from '@/lib/storage/autoUpload'
+import { listAppts } from '@/lib/storage/calendar'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { RxGroupDef } from '@/types/analysis'
 import type { SavedDoctorLine } from '@/types/db'
 import type { DateRange } from '@/types/dates'
@@ -22,7 +25,16 @@ import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SnapshotMark, SnapshotRow } from '@/types/snapshot'
 import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
 import type { SunapSettings } from '@/types/sunap'
-import { requestInjWeek, requestLoad, requestSections, requestSplit, type WorkerLike } from '@/workers/statsClient'
+import {
+  requestBoard,
+  requestInjWeek,
+  requestLoad,
+  requestSections,
+  requestSplit,
+  toBoardAppts,
+  type BoardApptSource,
+  type WorkerLike,
+} from '@/workers/statsClient'
 
 // 저절로 올리기 — 돌리기 한 번(spec admin-view REQ-8021 AC-8021.2~8021.7·AC-8021.11·AC-8024.7, design.md '저절로 올리기 — 돌리기').
 // 훅이 아니다(본보기 components/dashboard/live/readBitDays.ts). 저장소(원장 길·데스크 길 UploadAccess)·통로·Worker·시계·통로 차례·잠금·화면 숨김을
@@ -31,6 +43,8 @@ import { requestInjWeek, requestLoad, requestSections, requestSplit, type Worker
 // 최근 넉 달을 Worker에 남긴 뒤 처방이 든 묶음마다 할 달 장(원장님 이름·숫자)만 물어 묶음마다 saveInjWeeks로 둔다(spec treat-week AC-1906.5).
 // 그 뒤 통계 통째 저장(spec stats-snapshot REQ-4203)은
 // 같은 통로로 6달·2년을 Worker에 남긴 뒤 기간 열쇠마다 화면과 같은 칸 답(묶음·원장님 이름·수·금액)만 물어 saveSnapshots로 둔다.
+// 열쇠마다 통계 카드 새 합계(Worker 'board' 일, spec stats-board AC-10007.3)도 물어 board 줄로 따로 둔다 — 예약 탭 예약은 그 일의 읽은 범위만
+// 한 번 읽어 Worker에 여섯 칸만 넘기고(서버로 다시 보내지 않음), 달마다 일은 올해(ytd) 열쇠도 한다.
 // 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
 // 확인 창·알림·console은 없고, 어디서 실패해도 던지지 않는다
 
@@ -65,6 +79,11 @@ export type UploadAccess = {
   readDoctorLines?(): Promise<SavedDoctorLine[]>
   /** 통째 저장 줄 저장(열쇠 하나씩). 원장 = 표 upsert, 데스크 = desk_upsert_snapshots */
   saveSnapshots?(rows: readonly SnapshotRow[]): Promise<unknown>
+  /**
+   * 예약 탭 예약 읽기(통계 카드 board 일에 넘김, spec stats-board AC-10007.3). 없으면 지금 예약 탭 읽기 함수 listAppts를 브라우저 클라이언트로
+   * 부른다(원장 = 내 병원 RLS, 데스크 = 데스크 예약 정책). 읽은 줄은 Worker 여섯 칸으로만 바꿔 넘기고 다른 칸은 버린다
+   */
+  readAppts?(from: string, to: string): Promise<readonly BoardApptSource[]>
 }
 /**
  * 모든 통계 요청에 싣는 그 의원 묶음 정의(처방 묶음, 수납일지 Block·물리치료 묶음 — 둘 다 고르지 않았으면 null)와
@@ -448,6 +467,16 @@ type SnapRun = {
 const isSnap = (task: UploadTask): task is SnapTask => task.kind === 'snap-day' || task.kind === 'snap-month'
 const listOf = (row: SnapshotRow | null): SnapshotRow[] => (row === null ? [] : [row])
 
+// 그 일의 읽은 범위 예약 → Worker 여섯 칸. 읽기·바꾸기가 실패하면 null(그 일의 board만 빠진다)
+async function apptsOf(access: UploadAccess, read: DateRange): Promise<BoardAppt[] | null> {
+  try {
+    const rows = await (access.readAppts ? access.readAppts(read.from, read.to) : listAppts(supabaseBrowser(), read.from, read.to))
+    return toBoardAppts(rows)
+  } catch {
+    return null
+  }
+}
+
 // 열쇠 차례: 달 열쇠(옛 달부터) → 빠른 단추(첫날이 이른 것 = 긴 기간부터). 표시 열쇠(q7d·q12m)는 빼서 맨 끝에 따로 한다
 function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest: SnapshotJob[]; last: SnapshotJob | undefined } {
   const rank = (job: SnapshotJob) => (job.key.startsWith('m') ? 0 : 1)
@@ -456,7 +485,9 @@ function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest
 }
 
 // 통째 저장 일 하나. 통계 조각과 같은 읽기(남김) 뒤 quality는 보지 않고(checks를 bit 줄에 실음) 열쇠마다 sections·split을 물어 열쇠 하나씩 저장한다.
-// 차례: snap-day = 이번 달 m → q90d → q30d → all report → q7d, snap-month = 지난 11달 m(옛 달부터) → all wide(q12m 섹션 답) → q12m.
+// 그 뒤 열쇠마다 board 일(그 열쇠 기간 + 견줄 기간의 예약만 실음)을 물어 board 줄을 따로 저장한다(board 저장만 실패해도 열쇠 줄은 남는다).
+// board 답이 null·board 일 실패·예약 읽기 실패면 그 board만 건너뛴다(오류 번호 없음).
+// 차례: snap-day = 이번 달 m → q90d → q30d → all report → q7d, snap-month = 지난 11달 m(옛 달부터) → ytd → all wide(q12m 섹션 답) → q12m.
 // 섹션 답이 ready가 아님·줄이 검사에 걸림(빈 줄)·저장 조각 실패인 열쇠는 건너뛰고 이어 한다(표시 열쇠도 그래도 해 본다).
 // 열쇠 사이마다 끊김·5분 한도를 보고 넘었으면 남은 열쇠를 둔다. 'old-helper'면 이 일을 끝내고 남은 통째 저장 일도 건너뛰게 한다.
 // 건너뛴 저장 실패는 다 한 뒤 첫 오류를 던져 조각 오류 번호로 남긴다
@@ -470,6 +501,7 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
   const view = await guard(
     requestLoad(worker, { streamId: id, from: read.from, to: read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
   )
+  const appts = await guard(apptsOf(access, read))
   const failures: unknown[] = []
   const save = async (rows: readonly SnapshotRow[]) => {
     if (rows.length === 0) return
@@ -478,6 +510,18 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     } catch (error) {
       if (!CHUNK_ONLY.has(codeOf(error))) throw error
       failures.push(error)
+    }
+  }
+  // 통계 카드 새 합계. 끊김(HALT)은 그대로 던지고, 그 밖 실패(옛 Worker·시간 초과 등)는 null — 그 열쇠 board만 건너뛴다.
+  // 예약은 그 열쇠 기간과 견줄 기간(첫날 ~ 끝 날)의 것만 싣는다
+  const boardOf = async (span: SnapshotJob['span'], previous: DateRange | null) => {
+    const first = span.prevFrom ?? span.from
+    const inSpan = (appts ?? []).filter((appt) => compareYmd(appt.day, first) >= 0 && compareYmd(appt.day, span.to) <= 0)
+    try {
+      return await guard(requestBoard(worker, { from: span.from, to: span.to, previous, today, appts: inSpan }))
+    } catch (error) {
+      if (error === HALT) throw error
+      return null
     }
   }
   // 열쇠 하나: 참 = 다음 열쇠로, 거짓 = 이 일을 끝냄(old-helper)
@@ -492,7 +536,9 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     if (sections.kind !== 'ready') return true
     const split = await guard(requestSplit(worker, { from: span.from, to: span.to }))
     if (withWide) await save(listOf(wideRow({ read, sig, sections })))
-    await save(keyRows({ job, asOf: read.to, sig, sections, split, checks: view.checks, lines }))
+    const rows = keyRows({ job, asOf: read.to, sig, sections, split, checks: view.checks, lines })
+    await save(rows)
+    if (appts !== null && rows.length > 0) await save(listOf(boardRow({ job, asOf: read.to, sig, totals: await boardOf(span, previous) })))
     return true
   }
   const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')

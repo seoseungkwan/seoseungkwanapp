@@ -1,5 +1,5 @@
 import { compareYmd, monthOf } from '@/lib/analytics/dates'
-import { dayRead, monthKeyOf, monthRead, ringMonths } from '@/lib/snapshot/keys'
+import { dayRead, lastMonthEnd, monthKeyOf, monthRead, ringMonths } from '@/lib/snapshot/keys'
 import type { SnapshotKey, SnapshotQuickKey, SnapshotSpan, SnapshotWant } from '@/types/snapshot'
 import type { StatsChoice } from '../periodPick'
 import { rangeOf, statsRange, type StatsPeriod, type StatsRange } from '../view'
@@ -26,9 +26,21 @@ function jobOf(key: SnapshotJob['key'], range: StatsRange, readTo: string): Snap
 
 const monthJob = (today: string, month: string, readTo: string) => jobOf(monthKeyOf(month), rangeOf(today, { kind: 'month', unit: 'day', month }, false), readTo)
 
+// 올해(spec stats-board AC-10007.3): 1월 1일 ~ 지난달 말일, 기간은 직접 날짜(월별)와 같은 함수, 견줄 기간 = 작년 같은 범위(그 기간의 lastYear).
+// 1월이면 지난달 말일이 작년이라 없다
+function ytdJob(today: string, readTo: string): SnapshotJob[] {
+  const to = lastMonthEnd(today)
+  const from = `${to.slice(0, 4)}-01-01`
+  if (to.slice(0, 4) !== today.slice(0, 4)) return []
+  const range = rangeOf(today, { kind: 'custom', unit: 'month', from, to }, false)
+  const lastYear = range.lastYear
+  if (lastYear === null) return []
+  return [{ key: 'ytd', range, span: { from, to: earlier(to, readTo), prevFrom: lastYear.from, prevTo: lastYear.to } }]
+}
+
 /**
  * day = 이번 달 m(오늘이 1일이면 없음) → q90d → q30d → q7d, 읽은 끝 = 어제.
- * month = 고리 달 가운데 지난 11달(옛 달부터) → q12m, 읽은 끝 = 지난달 말일
+ * month = 고리 달 가운데 지난 11달(옛 달부터) → ytd(1월이면 없음) → q12m, 읽은 끝 = 지난달 말일
  */
 export function snapshotJobs(today: string, kind: 'day' | 'month'): SnapshotJob[] {
   if (kind === 'day') {
@@ -38,7 +50,7 @@ export function snapshotJobs(today: string, kind: 'day' | 'month'): SnapshotJob[
   }
   const readTo = monthRead(today).to
   const past = ringMonths(today).slice(0, -1)
-  return [...past.map((month) => monthJob(today, month, readTo)), jobOf('q12m', statsRange(today, '12m'), readTo)]
+  return [...past.map((month) => monthJob(today, month, readTo)), ...ytdJob(today, readTo), jobOf('q12m', statsRange(today, '12m'), readTo)]
 }
 
 /** 고른 기간 → 읽을 열쇠. 빠른 단추·고리 안 달 = 열쇠, 고리보다 옛 달 = old, 해 고르기·직접 날짜(그 밖) = custom */

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import type { BoardTotals } from '@/lib/analytics/board'
 import { addDays, addMonths, compareYmd, monthOf } from '@/lib/analytics/dates'
 import { validateSnapshotRow } from '@/lib/payload/validate'
 import { dayRead, monthRead } from '@/lib/snapshot/keys'
+import { boardJob } from '@/workers/stats/board'
 import { loadJob, sectionsJob, splitJob } from '@/workers/stats/jobs'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { SavedDoctorLine } from '@/types/db'
 import type { SnapshotBitBody, SnapshotRow } from '@/types/snapshot'
 import type { BitSectionsView, DoctorLines, DoctorRxView, MixRow, MixRowKind, PatientMix, RxSplitView, Split, StatsSunapGroups } from '@/types/stats'
-import { foldRegions, keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from './forSave'
+import { boardRow, foldRegions, keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from './forSave'
 import { snapshotJobs } from './spans'
 
 // 통째 저장 줄 만들기(spec stats-snapshot AC-4202.7). Worker 답은 시험 안에서 지은 가짜다. 이름·묶음·코드·숫자는 모두 지어낸 값이다
@@ -283,6 +285,28 @@ describe('AC-4202.7 wideRow', () => {
   })
 })
 
+describe('AC-10007.1·AC-10007.3 boardRow', () => {
+  const totals = (): BoardTotals => ({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
+  const chartLike = () => ['8', '00002'].join('')
+
+  it('AC-10007.1·AC-10007.3: 합계로 job 열쇠·span·asOf·sig의 board 줄 { v: 1, totals }를 검사해 준다', () => {
+    const row = boardRow({ job: JOB, asOf: AS_OF, sig: SIG, totals: totals() })
+    expect(row).toEqual({ key: 'q30d', part: 'board', asOf: AS_OF, span: JOB.span, sig: SIG, body: { v: 1, totals: totals() } })
+    expect(validateSnapshotRow(row)).toEqual(row)
+  })
+
+  it('AC-10007.3: ytd 열쇠 job이면 ytd board 줄', () => {
+    const ytd = snapshotJobs(TODAY, 'month').find((job) => job.key === 'ytd')!
+    expect(boardRow({ job: ytd, asOf: '2026-11-30', sig: SIG, totals: totals() })).toMatchObject({ key: 'ytd', part: 'board', span: ytd.span })
+  })
+
+  it('AC-10007.2·AC-10024.1: 합계가 null(Worker가 세지 못함)이거나 검사에 걸리면(차트번호 모양 글) null — 저장하지 않는다', () => {
+    expect(boardRow({ job: JOB, asOf: AS_OF, sig: SIG, totals: null })).toBeNull()
+    const bad = { ...totals(), summary: { top: chartLike() } } as unknown as BoardTotals
+    expect(boardRow({ job: JOB, asOf: AS_OF, sig: SIG, totals: bad })).toBeNull()
+  })
+})
+
 describe('AC-4202.7 snapshotSig · linesOfSaved', () => {
   const RX: RxGroupDef[] = [
     { id: G1, codes: ['INJA'] },
@@ -300,8 +324,10 @@ describe('AC-4202.7 snapshotSig · linesOfSaved', () => {
   it('AC-4202.7 묶음 열쇠 차례·Block·물리치료 열쇠·만든 줄의 JSON 글 FNV-1a 64비트 = s + 16진 16자', () => {
     const sig = snapshotSig(RX, SUNAP, LINES)
     expect(sig).toMatch(/^s[0-9a-f]{16}$/)
-    expect(sig).toBe(fnv(JSON.stringify({ rx: [G1, G2], block: G1, pt: G2, lines: LINES })))
-    expect(snapshotSig(RX, null, { fresh: [], dose: [] })).toBe(fnv(JSON.stringify({ rx: [G1, G2], block: null, pt: null, lines: { fresh: [], dose: [] } })))
+    // v 2 = board 칸·ytd 열쇠를 더한 판(spec stats-board AC-10007.3) — 판이 바뀌면 서명이 달라져 모든 열쇠를 한 번 다시 저장한다
+    expect(sig).toBe(fnv(JSON.stringify({ v: 2, rx: [G1, G2], block: G1, pt: G2, lines: LINES })))
+    expect(snapshotSig(RX, null, { fresh: [], dose: [] })).toBe(fnv(JSON.stringify({ v: 2, rx: [G1, G2], block: null, pt: null, lines: { fresh: [], dose: [] } })))
+    expect(sig).not.toBe(fnv(JSON.stringify({ rx: [G1, G2], block: G1, pt: G2, lines: LINES }))) // 앞 판(board 없음) 서명과 다르다
   })
 
   it('AC-4202.7 묶음 차례·Block 묶음·만든 줄이 바뀌면 서명도 바뀐다', () => {
@@ -518,6 +544,22 @@ describe('AC-4202.4·AC-4202.5·AC-4202.6·AC-4202.7 진짜 Worker 답으로 만
       expect(split.kind === 'split' && split.split.lines.some((line) => line.code === '643503030')).toBe(true)
       expect({ key: job.key, parts: rows.map((row) => row.part) }).toEqual({ key: job.key, parts: ['bit', 'split', 'rx'] })
       for (const row of rows) expect(validateSnapshotRow(row)).toEqual(row)
+    }
+  })
+
+  it.each(['day', 'month'] as const)('AC-10007.1·AC-10007.3·AC-10024.1 %s 일: 열쇠마다 Worker board 일 답으로 만든 board 줄도 검사를 지난다', (kind) => {
+    const read = kind === 'day' ? dayRead(TODAY) : monthRead(TODAY)
+    const { bit } = loadJob(helperV6(read), { from: read.from, to: read.to, today: TODAY, closeToday: false, groups: RX, sunap: SUNAP })
+    const jobs = snapshotJobs(TODAY, kind)
+    expect(jobs.some((job) => job.key === 'ytd')).toBe(kind === 'month')
+    for (const job of jobs) {
+      const { span } = job
+      const previous = span.prevFrom === null || span.prevTo === null ? null : { from: span.prevFrom, to: span.prevTo }
+      const totals = boardJob(bit, { from: span.from, to: span.to, previous, today: TODAY, appts: [] })
+      expect(totals).not.toBeNull()
+      const row = boardRow({ job, asOf: read.to, sig: REAL_SIG, totals })
+      expect(row).not.toBeNull()
+      expect(validateSnapshotRow(row)).toEqual(row)
     }
   })
 

@@ -1,3 +1,4 @@
+import type { BoardTotals } from '@/lib/analytics/board'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { DoctorBreakdown, SunapRates } from './sunap'
 import type { BitSectionsView, DoctorLines, DoctorRxView, DoctorsView, DropoffLine, MonthValue, PatientMix, PeriodValue, RxSplit, RxSplitView, StatsChecks, VisitHours } from './stats'
@@ -7,12 +8,13 @@ import type { BitSectionsView, DoctorLines, DoctorRxView, DoctorsView, DropoffLi
 // 몸은 Worker가 이미 화면에 주는 합계(묶음 이름·원장님 이름·처방 코드·수·금액)뿐이다. 차트번호·환자 번호·환자별 날짜·주소 앞부분·생년월일은 없다.
 // 모양 검사는 lib/payload/validate.ts validateSnapshotRow 한 곳(저장 전·읽은 뒤)
 
-// 기간 열쇠: 빠른 단추 넷 · 달 번호 고리 m01~m12(그 번호 달 하나, 어느 해 달인지는 span이 정한다) · 기간과 상관없는 칸 all
+// 기간 열쇠: 빠른 단추 넷 · 달 번호 고리 m01~m12(그 번호 달 하나, 어느 해 달인지는 span이 정한다) ·
+// 올해 ytd(1월 1일 ~ 지난달 말일, 견줄 기간 = 작년 같은 범위, spec stats-board AC-10007.1) · 기간과 상관없는 칸 all
 export type SnapshotMonthKey = 'm01' | 'm02' | 'm03' | 'm04' | 'm05' | 'm06' | 'm07' | 'm08' | 'm09' | 'm10' | 'm11' | 'm12'
 export type SnapshotQuickKey = 'q7d' | 'q30d' | 'q90d' | 'q12m'
-export type SnapshotKey = SnapshotQuickKey | SnapshotMonthKey | 'all'
-// bit·split·rx = q*·m* 열쇠만, wide·report = all만
-export type SnapshotPart = 'bit' | 'split' | 'rx' | 'wide' | 'report'
+export type SnapshotKey = SnapshotQuickKey | SnapshotMonthKey | 'ytd' | 'all'
+// bit·split·rx·board = q*·m*·ytd 열쇠만, wide·report = all만
+export type SnapshotPart = 'bit' | 'split' | 'rx' | 'wide' | 'report' | 'board'
 /** 센 기간. all은 from~to = 읽은 범위, prevFrom·prevTo null */
 export type SnapshotSpan = { from: string; to: string; prevFrom: string | null; prevTo: string | null }
 
@@ -35,7 +37,16 @@ export type SnapshotRxBody = { v: 1; doctorRx: DoctorRxView; lines: DoctorLines 
 export type SnapshotWideBody = { v: 1; dropoff: DropoffLine[] | null; values: MonthValue[] | null }
 // report = 원장님 보고 숫자: 어제 일일 한 벌, 그 달·앞 달 월말 두 벌
 export type SnapshotReportBody = { v: 1; daily: [ClinicReportNumbers]; monthly: [ClinicReportNumbers, ClinicReportNumbers] }
-export type SnapshotBodies = { bit: SnapshotBitBody; split: SnapshotSplitBody; rx: SnapshotRxBody; wide: SnapshotWideBody; report: SnapshotReportBody }
+// board = 통계 카드 새 합계(Worker 'board' 일 답, spec stats-board AC-10007.1). 탭 합계 모양은 lib/payload/board가 본다
+export type SnapshotBoardBody = { v: 1; totals: BoardTotals }
+export type SnapshotBodies = {
+  bit: SnapshotBitBody
+  split: SnapshotSplitBody
+  rx: SnapshotRxBody
+  wide: SnapshotWideBody
+  report: SnapshotReportBody
+  board: SnapshotBoardBody
+}
 
 /** 저장·읽기 한 줄. asOf = 자료 끝 날 'YYYY-MM-DD' */
 export type SnapshotRow = {
@@ -57,7 +68,10 @@ export type SnapshotReady = {
   updatedAt: string
   asOf: string
   stale: boolean
+  /** 같은 열쇠 board 줄의 합계(bit 줄과 같은 저장일 때만, 없으면 null — spec stats-board AC-10007.4). 옛 값은 열쇠가 없다 */
+  board?: BoardTotals | null
 }
 export type SnapshotKeyState = { kind: 'none' } | { kind: 'custom' } | { kind: 'old' } | SnapshotReady
 export type SavedReport = { numbers: { daily: ClinicReportNumbers[]; monthly: ClinicReportNumbers[] }; updatedAt: string; asOf: string; stale: boolean }
-export type ComposedSnapshot = { key: SnapshotKeyState; report: SavedReport | null }
+/** months = m 열쇠 board 줄 'YYYY-MM'(span 첫날의 달) → 합계(12달 그림용, 고른 기간과 상관없음, spec stats-board AC-10007.4) */
+export type ComposedSnapshot = { key: SnapshotKeyState; report: SavedReport | null; months?: Partial<Record<string, BoardTotals>> }

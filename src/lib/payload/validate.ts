@@ -777,15 +777,25 @@ import type {
   VisitPeak,
 } from '@/types/stats'
 import type { DoctorBreakdown, DoctorRates } from '@/types/sunap'
+import { validateBoardTotals } from './board'
 import { jsonbBytes } from './jsonbText'
 
-/** 칸마다 몸 크기 한도(바이트, 표 stats_snapshots 검사와 같음) */
-export const SNAPSHOT_PART_BYTES: Readonly<Record<SnapshotPart, number>> = { bit: 131_072, split: 262_144, rx: 1_048_576, wide: 65_536, report: 32_768 }
+/** board 칸 몸 크기 한도(바이트, spec stats-board AC-10007.1 — 표 검사 case에 board 1,048,576) */
+export const SNAPSHOT_BOARD_BYTES = 1_048_576
+const PART_BYTES = { bit: 131_072, split: 262_144, rx: 1_048_576, wide: 65_536, report: 32_768 }
+/**
+ * 칸마다 몸 크기 한도(바이트, 표 stats_snapshots 검사와 같음). board(SNAPSHOT_BOARD_BYTES)는 열거하지 않는 열쇠로 더한다 —
+ * 칸 여섯 모두 이 표로 찾되, 앞 판(stats-snapshot) 다섯 칸 목록(Object.keys·시험 AC-4202.3)은 그대로 두려고
+ */
+export const SNAPSHOT_PART_BYTES: Readonly<Record<SnapshotPart, number>> = Object.defineProperty({ ...PART_BYTES }, 'board', {
+  value: SNAPSHOT_BOARD_BYTES,
+  enumerable: false,
+}) as typeof PART_BYTES & { board: number }
 
 const SNAP_ROW_KEYS = ['key', 'part', 'asOf', 'span', 'sig', 'body']
 const SNAP_SPAN_KEYS = ['from', 'to', 'prevFrom', 'prevTo']
-const SNAP_KEY = /^(q7d|q30d|q90d|q12m|m(0[1-9]|1[0-2])|all)$/
-const SNAP_PARTS: readonly SnapshotPart[] = ['bit', 'split', 'rx', 'wide', 'report']
+const SNAP_KEY = /^(q7d|q30d|q90d|q12m|m(0[1-9]|1[0-2])|ytd|all)$/
+const SNAP_PARTS: readonly SnapshotPart[] = ['bit', 'split', 'rx', 'wide', 'report', 'board']
 const SNAP_SIG = /^s[0-9a-f]{16}$/
 const SNAP_FIRST_DAY = '2020-01-01' // 표 검사 as_of >= 2020-01-01
 // bit 몸
@@ -1266,7 +1276,8 @@ function snapReportOf(value: unknown, asOf: string): SnapshotBodies['report'] | 
 
 // ── 줄 ──
 
-// 센 기간: from ≤ to ≤ asOf, 견줄 기간은 둘 다 null(all만)이거나 둘 다 날짜(prevFrom ≤ prevTo, all 아닌 열쇠만), m 열쇠는 from이 그 번호 달 1일
+// 센 기간: from ≤ to ≤ asOf, 견줄 기간은 둘 다 null(all만)이거나 둘 다 날짜(prevFrom ≤ prevTo, all 아닌 열쇠만), m 열쇠는 from이 그 번호 달 1일,
+// ytd는 from이 그해 1월 1일이고 to가 같은 해(spec stats-board AC-10007.1)
 function snapSpanOf(value: unknown, key: SnapshotKey, asOf: string): SnapshotSpan | null {
   const o = exactly(value, SNAP_SPAN_KEYS)
   if (o === null) return null
@@ -1275,7 +1286,16 @@ function snapSpanOf(value: unknown, key: SnapshotKey, asOf: string): SnapshotSpa
   if (key === 'all') return prevFrom === null && prevTo === null ? { from, to, prevFrom: null, prevTo: null } : null
   if (!isDay(prevFrom) || !isDay(prevTo) || compareYmd(prevFrom, prevTo) > 0) return null
   if (key.startsWith('m') && (from.slice(5, 7) !== key.slice(1) || from.slice(8) !== '01')) return null
+  if (key === 'ytd' && (from.slice(5) !== '01-01' || to.slice(0, 4) !== from.slice(0, 4))) return null
   return { from, to, prevFrom, prevTo }
+}
+
+// board 몸: { v: 1, totals } 열쇠 둘뿐, totals는 lib/payload/board validateBoardTotals(공통 검사 + 탭마다 모양)를 지난 것의 새 사본
+function snapBoardOf(value: unknown): SnapshotBodies['board'] | null {
+  const o = exactly(value, ['v', 'totals'])
+  if (o === null || o.v !== 1) return null
+  const totals = validateBoardTotals(o.totals)
+  return totals === null ? null : { v: 1, totals: structuredClone(totals) }
 }
 
 function snapBodyOf(part: SnapshotPart, value: unknown, span: SnapshotSpan, asOf: string): SnapshotBodies[SnapshotPart] | null {
@@ -1283,11 +1303,12 @@ function snapBodyOf(part: SnapshotPart, value: unknown, span: SnapshotSpan, asOf
   if (part === 'split') return snapSplitBodyOf(value, span)
   if (part === 'rx') return snapRxBodyOf(value)
   if (part === 'wide') return snapWideOf(value)
+  if (part === 'board') return snapBoardOf(value)
   return snapReportOf(value, asOf)
 }
 
 /**
- * 통째 저장본 한 줄(AC-4202.3). 여섯 열쇠(key·part·asOf·span·sig·body)만 · 기간 열쇠와 칸 짝(all ↔ wide·report) · asOf 날짜 ·
+ * 통째 저장본 한 줄(AC-4202.3, board 칸·ytd 열쇠 stats-board AC-10007.1·AC-10007.2). 여섯 열쇠(key·part·asOf·span·sig·body)만 · 기간 열쇠와 칸 짝(all ↔ wide·report) · asOf 날짜 ·
  * span · sig 모양 · body v 1과 칸마다 모양 · 칸마다 크기 한도(jsonbBytes). 하나라도 틀리면 null, 맞으면 정해 둔 열쇠만 남긴 새 값
  */
 export function validateSnapshotRow(value: unknown): SnapshotRow | null {

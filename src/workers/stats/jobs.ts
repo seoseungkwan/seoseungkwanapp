@@ -40,6 +40,7 @@ import type {
   MonthValue,
   RxSplitLine,
   RxSplitView,
+  StatsBoardRequest,
   StatsChecks,
   StatsLoaded,
   StatsLoadRequest,
@@ -50,6 +51,7 @@ import type {
 } from '@/types/stats'
 import type { DoctorBreakdown } from '@/types/sunap'
 import { createAssembler, StatsDataError } from './assemble'
+import { boardJob } from './board'
 import {
   dashed,
   isRecord,
@@ -89,7 +91,8 @@ export type StatsMemory = {
 // pays = 도우미 0.11.0의 v5 답·v6 답의 환자·날 금액(stats-insights AC-6106.2, 금액 줄이 없는 답이면 null). 신환 1명당 매출(그 달 신환, bit-total AC-6911.1)·
 // 원장님별 매출(접수 원장님, stats-board AC-10009.2)·주차별 주사 진료비가 쓰고 Worker 밖으로 나가지 않는다.
 // doses = 도우미 0.17.0의 v6 답의 환자·날·코드 양(room-rx AC-9903.1, 환자 번호·YYYY-MM-DD, v2~v5 답이면 null). 원장님별 진료(doctorRx)의 총투여량만 쓰고
-// Worker 밖으로 나가지 않는다. 진료 줄과 같은 BitMemory에 있어 같은 때 남고 같은 때 바뀐다(keep 규칙 그대로)
+// Worker 밖으로 나가지 않는다. 진료 줄과 같은 BitMemory에 있어 같은 때 남고 같은 때 바뀐다(keep 규칙 그대로).
+// data = 도우미 답 그대로(검사한 StatsRowsData). 통계 카드 새 합계(board 일, stats-board AC-10007.1)가 computeBoard에 그대로 넘기고 Worker 밖으로 나가지 않는다
 export type BitMemory = {
   v: StatsRowsData['v']
   range: DateRange
@@ -100,6 +103,7 @@ export type BitMemory = {
   groups: readonly RxGroupDef[]
   pays: readonly ValuePay[] | null
   doses: readonly DoseLine[] | null
+  data: StatsRowsData
 }
 
 const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
@@ -227,6 +231,7 @@ export function loadJob(
     groups,
     pays: toPatientPays(data, ids),
     doses: toDoseLines(data, ids),
+    data,
   }
   // v3 답이면 달 줄마다 같은 달의 세 칸 합계를 싣는다(묶음 이름과 수만, spec stats-bit-ai AC-2901.1). 달 줄이 없으면(incomplete) null.
   // v2 답이면 열쇠를 두지 않는다(AC-2901.6) — 화면 값이 지금과 글자 그대로 같다
@@ -427,6 +432,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
   split(request: StatsSplitRequest): void
   sections(request: StatsSectionsRequest): void
   injWeek(request: StatsInjWeekRequest): void
+  board(request: StatsBoardRequest): void
   memory(): StatsMemory | null
 } {
   const assembler = createAssembler()
@@ -507,6 +513,18 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
       let reply: StatsWorkerMessage
       try {
         reply = { type: 'inj-week-result', streamId: request.streamId, view: injWeekJob(bit, request) }
+      } catch {
+        // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
+        reply = { type: 'failed', streamId: request.streamId, code: 'E-ANALYZE-FAILED' }
+      }
+      send(reply)
+    },
+
+    // 통계 카드 새 합계(stats-board AC-10007.1). 메모리를 바꾸지 않는다. 답은 검사를 지난 합계(또는 null)뿐이다
+    board(request) {
+      let reply: StatsWorkerMessage
+      try {
+        reply = { type: 'board-result', streamId: request.streamId, totals: boardJob(bit, request) }
       } catch {
         // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
         reply = { type: 'failed', streamId: request.streamId, code: 'E-ANALYZE-FAILED' }

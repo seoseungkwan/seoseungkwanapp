@@ -1,3 +1,4 @@
+import type { BoardTotals } from '@/lib/analytics/board'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { MIN_REGION_PATIENTS, validateSnapshotRow } from '@/lib/payload/validate'
 import type { RxGroupDef } from '@/types/analysis'
@@ -15,13 +16,16 @@ import type { SnapshotJob } from './spans'
 const FNV_OFFSET = BigInt('0xcbf29ce484222325')
 const FNV_PRIME = BigInt('0x100000001b3')
 const SIG_DIGITS = 16
+// 저장 줄 판. 2 = board 칸·ytd 열쇠를 더한 판(spec stats-board AC-10007.3) — 판이 바뀌면 서명이 달라져 표시 줄(q7d·q12m bit)이
+// 지금 것이 아니게 되므로, 배포 뒤 첫 열기에 매일·달마다 일이 모든 열쇠를 한 번 다시 저장한다(board · ytd 줄이 바로 생긴다)
+const SAVE_VERSION = 2
 const REST_LABEL = /^그 밖 ([\d,]+)곳$/
 
 const comma = (n: number) => n.toLocaleString('en-US')
 
-/** 처방 묶음 열쇠 차례·Block·물리치료 묶음 열쇠(없으면 null)·만든 줄의 JSON 글 → 's' + 16진 16자 */
+/** 저장 줄 판·처방 묶음 열쇠 차례·Block·물리치료 묶음 열쇠(없으면 null)·만든 줄의 JSON 글 → 's' + 16진 16자 */
 export function snapshotSig(rx: readonly RxGroupDef[], sunap: StatsSunapGroups | null, lines: DoctorLines): string {
-  const text = JSON.stringify({ rx: rx.map((group) => group.id), block: sunap?.block.id ?? null, pt: sunap?.pt.id ?? null, lines })
+  const text = JSON.stringify({ v: SAVE_VERSION, rx: rx.map((group) => group.id), block: sunap?.block.id ?? null, pt: sunap?.pt.id ?? null, lines })
   let hash = FNV_OFFSET
   for (const byte of new TextEncoder().encode(text)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * FNV_PRIME)
   return `s${hash.toString(16).padStart(SIG_DIGITS, '0')}`
@@ -89,6 +93,16 @@ export function keyRows(a: {
   const split = validateSnapshotRow({ ...head, part: 'split', body: { v: 1, split: a.split.kind === 'split' ? a.split.split : null } })
   const rx = sections.doctorRx === undefined ? null : validateSnapshotRow({ ...head, part: 'rx', body: { v: 1, doctorRx: sections.doctorRx, lines: a.lines } })
   return [bit, ...(split === null ? [] : [split]), ...(rx === null ? [] : [rx])]
+}
+
+/**
+ * 열쇠 하나의 board 줄(spec stats-board AC-10007.1·AC-10007.3): Worker 'board' 일 합계를 몸 { v: 1, totals }로, 열쇠·span·asOf·sig는 keyRows와 같다.
+ * 합계가 null(Worker가 세지 못함)이거나 줄이 검사(lib/payload/board 포함)에 걸리면 null — 저장하지 않는다
+ */
+export function boardRow(a: { job: SnapshotJob; asOf: string; sig: string; totals: BoardTotals | null }): SnapshotRow | null {
+  const { job, asOf, sig, totals } = a
+  if (totals === null) return null
+  return validateSnapshotRow({ key: job.key, part: 'board', asOf, span: job.span, sig, body: { v: 1, totals } })
 }
 
 const allSpan = (read: DateRange) => ({ from: read.from, to: read.to, prevFrom: null, prevTo: null })

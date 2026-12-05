@@ -159,7 +159,8 @@ describe('AC-4202.9 readSnapshots', () => {
       { ...splitRow(), updatedAt: SAVED_AT },
       { ...wideRow(), updatedAt: SAVED_AT },
     ])
-    expect(calls).toHaveLength(1)
+    // 둘째 읽기는 12달 그림용 m 열쇠 board 줄이다(spec stats-board AC-10007.4, 아래 시험)
+    expect(calls).toHaveLength(2)
     const select = calls[0] as Extract<Call, { op: 'select' }>
     expect(select.table).toBe(TABLE)
     expect(select.columns.split(',').map((name) => name.trim())).toEqual(['period_key', 'part', 'as_of', 'span', 'sig', 'body', 'updated_at'])
@@ -171,7 +172,8 @@ describe('AC-4202.9 readSnapshots', () => {
     const many = Array.from({ length: 1500 }, () => stored(splitRow()))
     const { client, calls } = fakeClient({ rows: many })
     await expect(readSnapshots(['q30d'], { client })).resolves.toHaveLength(1500)
-    expect(calls.map((call) => (call.op === 'select' ? call.range : null))).toEqual([
+    const picked = calls.filter((call) => call.op === 'select' && call.ins.length === 1)
+    expect(picked.map((call) => (call.op === 'select' ? call.range : null))).toEqual([
       [0, 999],
       [1000, 1999],
     ])
@@ -228,5 +230,109 @@ describe('AC-4202.9 readSnapshotMarks', () => {
       const { client } = fakeClient({ fail: () => how })
       expect((await caught(readSnapshotMarks({ desk }, { client }))).code).toBe('E-STATS-READ-FAILED')
     }
+  })
+})
+
+// ── 통계 카드 board 칸 · ytd 열쇠(spec stats-board AC-10007.1·AC-10007.4·AC-10007.5) ──
+// board 줄 · ytd 열쇠는 지금 칸과 같은 길로 저장한다(원장 = 표 upsert, 데스크 = desk_upsert_snapshots — 같은 여섯 칸).
+// 읽기는 고른 열쇠의 줄과 함께 12달 그림용 m01~m12의 board 줄만(몸이 큰 bit·split·rx는 안 읽음) 따로 읽는다
+const M_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12']
+const NO_TABS = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+const YTD_SPAN: SnapshotSpan = { from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-11-30' }
+const monthSpan = (key: string): SnapshotSpan => {
+  const mm = key.slice(1)
+  return { from: `2026-${mm}-01`, to: `2026-${mm}-28`, prevFrom: '2025-12-01', prevTo: '2025-12-28' }
+}
+const boardRow = (key: SnapshotKey = 'q30d', span: SnapshotSpan = { ...SPAN }, asOf = '2026-12-02'): SnapshotRow => ({ key, part: 'board', asOf, span, sig: SIG, body: { v: 1, totals: { ...NO_TABS } } }) as SnapshotRow
+const ytdRow = (part: 'bit' | 'split' | 'board'): SnapshotRow =>
+  part === 'board' ? boardRow('ytd', { ...YTD_SPAN }, '2026-11-30') : ({ ...splitRow(), key: 'ytd', span: { ...YTD_SPAN }, asOf: '2026-11-30', body: { v: 1, split: null } } as SnapshotRow)
+const monthBoard = (key: string) => boardRow(key as SnapshotKey, monthSpan(key), monthSpan(key).to)
+const monthSplit = (key: string): SnapshotRow => ({ ...splitRow(key as SnapshotKey), span: monthSpan(key), asOf: monthSpan(key).to })
+
+describe('AC-10007.5 saveSnapshots — board · ytd', () => {
+  it.each([false, true])('AC-10007.1·AC-10007.5: board 줄 · ytd 열쇠 줄도 같은 여섯 칸으로 보낸다(desk %s)', async (desk) => {
+    const { client, calls } = fakeClient()
+    const rows = [boardRow(), ytdRow('split'), ytdRow('board')]
+    await expect(saveSnapshots(rows, { desk }, { client })).resolves.toEqual({ saved: 3 })
+    expect(calls).toEqual([
+      desk
+        ? { op: 'rpc', fn: 'desk_upsert_snapshots', args: { p_rows: rows.map(sent) } }
+        : { op: 'upsert', table: TABLE, rows: rows.map(sent), options: { onConflict: 'hospital_id,period_key,part' } },
+    ])
+  })
+
+  it.each([false, true])('AC-10007.2·AC-10007.5: 검사에 걸리는 board 줄(차트번호 모양 글)이 섞이면 보내지 않는다(desk %s)', async (desk) => {
+    const { client, calls } = fakeClient()
+    const chartLike = ['3', '00006'].join('')
+    const leaky = { ...boardRow(), body: { v: 1, totals: { ...NO_TABS, summary: { top: chartLike } } } } as unknown as SnapshotRow
+    expect((await caught(saveSnapshots([boardRow(), leaky], { desk }, { client }))).code).toBe('E-STATS-SAVE-FAILED')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('AC-10007.4 readSnapshots — 12달 board 줄', () => {
+  it('AC-10007.4: 고른 열쇠 줄과 함께 m01~m12의 board 줄만 읽는다(같은 m 열쇠의 다른 칸은 안 읽음)', async () => {
+    const rows = [stored(splitRow()), stored(boardRow()), stored(wideRow()), ...M_KEYS.map((key) => stored(monthBoard(key))), stored(monthSplit('m11'))]
+    const { client, calls } = fakeClient({ rows })
+    const read = await readSnapshots(['q30d', 'all'], { client })
+    expect(read).toEqual([
+      { ...splitRow(), updatedAt: SAVED_AT },
+      { ...boardRow(), updatedAt: SAVED_AT },
+      { ...wideRow(), updatedAt: SAVED_AT },
+      ...M_KEYS.map((key) => ({ ...monthBoard(key), updatedAt: SAVED_AT })),
+    ])
+    const selects = calls.filter((call): call is Extract<Call, { op: 'select' }> => call.op === 'select')
+    expect(selects.map((call) => call.ins)).toEqual([
+      [['period_key', ['q30d', 'all']]],
+      [
+        ['period_key', M_KEYS],
+        ['part', ['board']],
+      ],
+    ])
+    for (const call of selects) expect(call.columns.split(',').map((name) => name.trim())).toEqual(['period_key', 'part', 'as_of', 'span', 'sig', 'body', 'updated_at'])
+  })
+
+  it('AC-10007.4: 고른 열쇠가 m 열쇠면 그 열쇠는 첫 읽기(모든 칸)에만 있고 board 줄이 두 번 오지 않는다', async () => {
+    const rows = [stored(monthSplit('m11')), stored(monthBoard('m11')), stored(monthBoard('m10'))]
+    const { client, calls } = fakeClient({ rows })
+    const read = await readSnapshots(['m11', 'all'], { client })
+    expect(read.map((row) => `${row.key}/${row.part}`)).toEqual(['m11/split', 'm11/board', 'm10/board'])
+    const second = calls.filter((call) => call.op === 'select')[1] as Extract<Call, { op: 'select' }>
+    expect(second.ins[0]).toEqual(['period_key', M_KEYS.filter((key) => key !== 'm11')])
+  })
+
+  it('AC-10007.1: ytd 열쇠를 물을 수 있다(모르는 열쇠가 아니다)', async () => {
+    const { client } = fakeClient({ rows: [stored(ytdRow('split')), stored(ytdRow('board'))] })
+    await expect(readSnapshots(['ytd', 'all'], { client })).resolves.toEqual([
+      { ...ytdRow('split'), updatedAt: SAVED_AT },
+      { ...ytdRow('board'), updatedAt: SAVED_AT },
+    ])
+  })
+
+  it.each(['error', 'throw', 'not-a-list'] as const)('AC-10007.4: 12달 board 읽기만 실패(%s)해도 E-STATS-READ-FAILED', async (how) => {
+    const { client } = fakeClient({ rows: [stored(splitRow())], fail: (call) => (call.op === 'select' && call.ins.length === 2 ? how : null) })
+    expect((await caught(readSnapshots(['q30d'], { client }))).code).toBe('E-STATS-READ-FAILED')
+  })
+})
+
+describe('AC-10007.5 readSnapshotMarks — board · ytd', () => {
+  const markRow = (row: SnapshotRow) => {
+    const rest: Partial<ReturnType<typeof stored>> = stored(row)
+    delete rest.body
+    return rest
+  }
+  const mark = (row: SnapshotRow) => ({ key: row.key, part: row.part, asOf: row.asOf, sig: row.sig, span: row.span, updatedAt: SAVED_AT })
+
+  it.each([false, true])('AC-10007.5: q·m·ytd 열쇠의 board 표시와 ytd 열쇠 표시를 받는다(desk %s)', async (desk) => {
+    const marks = [boardRow(), ytdRow('split'), ytdRow('board'), monthBoard('m11')]
+    const { client } = desk ? fakeClient({ deskMarks: marks.map(markRow) }) : fakeClient({ rows: marks.map((row) => stored(row)) })
+    await expect(readSnapshotMarks({ desk }, { client })).resolves.toEqual(marks.map(mark))
+  })
+
+  it('AC-10007.5: all 열쇠의 board 표시 · 견줄 기간 없는 ytd 표시는 뺀다', async () => {
+    const allBoard = { ...markRow(wideRow()), part: 'board' }
+    const ytdNoPrev = markRow({ ...ytdRow('split'), span: { ...YTD_SPAN, prevFrom: null, prevTo: null } })
+    const { client } = fakeClient({ deskMarks: [allBoard, ytdNoPrev, markRow(boardRow())] })
+    await expect(readSnapshotMarks({ desk: true }, { client })).resolves.toEqual([mark(boardRow())])
   })
 })

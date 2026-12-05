@@ -1015,3 +1015,48 @@ describe('AC-8401.1 주차별 주사치료 현황 묻기', () => {
     expect(view.result.current.injWeek).toBe(first)
   })
 })
+
+// 통계 카드 새 합계(spec stats-board AC-10007.1·AC-10024.1, design.md §4): 화면이 기간·견줄 기간·오늘·예약(차트·날·시행자·종류·상태·만든 날)을
+// Worker 'board' 일에 넘기고 합계(BoardTotals)만 받는다. 예약은 Worker로만 가고 화면 다른 칸(이름·메모)은 가지 않는다. 값은 모두 지어낸 것이다
+describe('AC-10007.1 통계 카드 합계 묻기(board)', () => {
+  const chartLike = () => ['7', '00003'].join('')
+  const APPT = { chart: chartLike(), day: '2026-11-02', staff: 's1', kind: 'k1', state: 'came' as const, made: '2026-10-30' }
+  const ASKED = { from: '2026-10-14', to: '2026-11-12', previous: { from: '2026-09-14', to: '2026-10-13' }, today: TODAY, appts: [APPT] }
+  const TOTALS = { v: 1 as const, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+
+  it('AC-10007.1·AC-10024.1: board는 기간·견줄 기간·오늘·예약 여섯 칸만 Worker로 보내고 받은 합계를 돌려준다', async () => {
+    const { fake, view } = drawReady()
+    let answer: unknown = 'none'
+    const extra = { ...ASKED, name: '가짜 이름', appts: [{ ...APPT, name: '가짜 환자', memo: '가짜 메모' }] }
+    act(() => {
+      void view.result.current.board(extra).then((result) => (answer = result))
+    })
+    const message = fake.sent.at(-1) as Record<string, unknown>
+    expect(message).toMatchObject({ type: 'board', ...ASKED })
+    expect(Object.keys(message).sort()).toEqual(['appts', 'from', 'previous', 'streamId', 'to', 'today', 'type'])
+    expect(JSON.stringify(message)).not.toContain('가짜')
+    fake.reply({ type: 'board-result', streamId: message.streamId as string, totals: TOTALS })
+    await waitFor(() => expect(answer).toEqual(TOTALS))
+  })
+
+  it('AC-10007.1: 견줄 기간을 주지 않으면 previous null, 예약을 주지 않으면 빈 목록이다', async () => {
+    const { fake, view } = drawReady()
+    act(() => {
+      void view.result.current.board({ from: ASKED.from, to: ASKED.to, today: TODAY }).catch(() => undefined)
+    })
+    expect(fake.sent.at(-1)).toMatchObject({ type: 'board', previous: null, appts: [] })
+  })
+
+  it('AC-10007.1: 세 칸·board가 통로 포트를 받은 그 Worker 하나를 쓰고, 다시 그려도 같은 함수다', () => {
+    const { fake, view } = drawReady()
+    const first = view.result.current.board
+    act(() => {
+      void view.result.current.sections(RANGE).catch(() => undefined)
+      void view.result.current.board(ASKED).catch(() => undefined)
+    })
+    expect(fake.sent.map((message) => message.type)).toEqual(['bridge-port', 'sections', 'board'])
+    expect(createStatsWorker).toHaveBeenCalledTimes(1)
+    view.rerender()
+    expect(view.result.current.board).toBe(first)
+  })
+})

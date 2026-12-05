@@ -26,5 +26,7 @@ scope.onmessage = (event) => {
     host.sections(message)
   } else if (message.type === 'inj-week') {
     host.injWeek(message)
+  } else if (message.type === 'board') {
+    host.board(message)
   }
 }
