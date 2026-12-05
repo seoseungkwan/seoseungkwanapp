@@ -699,6 +699,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - TASK-39: `statsBoard.ts` `Delta`에 `now?: number`(선택)를 더하고, `format.ts` `deltaView(d, now)`는 `now ?? d.now`를 쓴다. `models/revenue.ts` 비율 변화(`rateDelta`)는 이번 값을 `now`로 넣는다. 카드 17은 `num: null`, phrase = §19-A 글. 카드 7 작은 글은 AC-10037.3.
 - TASK-40: `models/retention.ts` 카드 37 막대가 없으면 `viz` = 그 카드 표. `models/people.ts` 카드 54 주 이름 꼬리 `(아직 세는 중)`. `models/summary.ts` 카드 101 꼬리 글 null(빠진 날 문장을 그릴 때).
 - TASK-41: `SummaryRow.tsx` 화면 읽기 이름, `PeriodLine.tsx` · `export/ReportView.tsx` · `report/Preview.tsx` · `report/ReportTab.tsx` 기간 글, `viz/Charts.tsx` 선 그림 눈금(AC-10037.8).
+- TASK-42: `registry.ts` 카드 101 도움말(AC-10037.9).
 
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.

@@ -329,3 +329,11 @@
 - Files: src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.test.tsx
 - Tests: src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/viz/Viz.test.tsx
 - TDD: required — design.md §23. 내 폴더에서 한다.
+
+## TASK-42: 카드 101 도움말
+- Phase: 10
+- REQ: REQ-10037
+- AC: AC-10037.9
+- Files: src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts
+- Tests: src/components/stats/board/registry.test.ts
+- TDD: required — 도움말 한 줄. 내 폴더에서 한다.
