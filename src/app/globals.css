@@ -399,6 +399,75 @@ body {
   }
 }
 
+/* 통계 보고 탭 [PDF로 받기] 인쇄 (stats-board REQ-10023, design.md §10). report/print.ts가 인쇄 창을 여는 동안만 body에 board-print를 붙이므로
+   규칙은 모두 body.board-print 아래이고 인쇄 전용 media 블록은 쓰지 않는다. layer 밖 선택자는 정해 둔 것뿐이라 쪽(@page)까지 이 layer 안에 둔다.
+   쪽: 이름 있는 쪽 board(A4 세로 · 여백 12mm) — 이름 없는 쪽을 두지 않아 다른 화면의 인쇄 쪽은 그대로다.
+   미리 보기 표시: [data-board-preview] 미리 보기 뿌리(이것만 종이에 나옴 · 없으면 아무것도 숨기지 않음) · [data-board-card] 카드 ·
+   [data-board-group-title] 묶음 제목 · [data-board-noprint] 종이에 안 낼 것. 표 머리·칸 안 단추는 줄 이름 글이라 남긴다.
+   카드는 쪽 사이에서 잘리지 않고 묶음 제목은 다음 카드와 붙어 가며, 관점(탭)·묶음마다 새 쪽으로 넘기지 않는다(시안 메모 결정 13 — 15개 5쪽).
+   넓은 표는 9pt로 줄이고 가로 넘침 틀을 푼다. 색 막대가 종이에도 나오게 print-color-adjust: exact */
+@layer utilities {
+  @page board {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body.board-print {
+    page: board;
+  }
+
+  body.board-print:has([data-board-preview]) *:not([data-board-preview], [data-board-preview] *, :has([data-board-preview])) {
+    display: none !important;
+  }
+
+  body.board-print:has([data-board-preview]) :has([data-board-preview]) {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    gap: 0;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  body.board-print [data-board-preview] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.board-print [data-board-preview] :is(button:not(:is(th, td) button), [data-board-noprint]) {
+    display: none !important;
+  }
+
+  body.board-print [data-board-preview] :is(article, [data-board-card]) {
+    break-inside: avoid;
+  }
+
+  body.board-print [data-board-preview] :is(h2, h3, h4, [data-board-group-title]) {
+    break-after: avoid;
+  }
+
+  body.board-print [data-board-preview] :is(table, table *) {
+    font-size: 9pt;
+  }
+
+  body.board-print [data-board-preview] :has(> table) {
+    overflow: visible !important;
+  }
+}
+
 /* 비트 읽는 표시 둘 (bit-dashboard AC-601.17, 사용자 결정 2026-11-01, docs/UI_GUIDE.md 움직임 › 비트 읽는 표시).
    읽기가 3분까지 걸려 멈춘 것처럼 보이므로 이 둘만 @keyframes를 쓴다. 값은 시안 docs/mockups/bit-dashboard/css_extra.css 그대로다.
    클래스 값이 아니라 이 CSS에 둔 까닭: Tailwind animate-* 금지는 그대로다 */
