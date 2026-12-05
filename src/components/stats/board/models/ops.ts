@@ -12,7 +12,8 @@ import type { OpsSlice } from '../collect/ops'
 
 // 운영·예약 탭 카드 모델 11개(spec stats-board REQ-10016 · REQ-10004): 합계 조각 + 거르기 → 카드 모델, 순수.
 // 원장님 칸은 고른 원장님 코드를 docKey로 바꿔 읽는다(AC-10026.1).
-// 말 규칙: 내원 · 예약은 '건', 비율은 소수 첫째 자리 버림, 만 원은 버림, 비율 카드 변화는 %p, 앞 값이 0이면 변화 비율 없음.
+// 말 규칙: 내원 · 예약은 '건', 비율은 소수 첫째 자리 버림, 만 원은 버림, 비율 카드 변화는 delta rate(Delta가 앞%→이번%로 씀, AC-10034.6),
+// 앞 값이 0이면 변화 비율 없음. 화면 글은 design.md §19-C 쉬운 말(AC-10034.3).
 // 작년 같은 달 비교는 69(전체, 날마다 저장된 내원)만 — 다른 변화 카드는 비교 줄에 '작년 같은 달과는 견줄 수 없어요'
 
 const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] as const
@@ -21,12 +22,12 @@ const NO_YOY = '작년 같은 달과는 견줄 수 없어요'
 const CLINIC_HOURS_BASIS = '병원 정보의 진료시간 기준'
 const SCHEDULE_BASIS = '근무표의 시간대별 인원 기준'
 const LEAD_PHRASE = ['당일', '1일 전', '2–3일 전', '4–7일 전', '8일 넘게 전'] as const
-const OUT_NAMES = ['문 열기 전', '점심시간', '닫기 30분 전'] as const
+const OUT_NAMES = ['문 열기 전', '점심시간', '닫기 30분 전·닫은 뒤'] as const
 const CLOSING_MINUTES = 30
 const MANWON = 10_000
 
 // ── 까닭 한 줄(AC-10004.6) ──
-const NOT_HERE: BoardNote = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' }
+const NOT_HERE: BoardNote = { title: '비트 PC에서 불러오면 보여요', text: '환자 한 명 한 명의 기록은 병원 PC 밖에 두지 않아서, 비트가 깔린 PC에서 불러온 화면에서만 볼 수 있어요.' }
 const OLD_HELPER: BoardNote = { title: '도우미를 업데이트하면 보여요', text: '비트 PC의 청구 도우미를 새 판으로 바꾸면 이 숫자를 셀 수 있어요.' }
 const UISARANG: BoardNote = { title: '의사랑 의원은 셀 수 없어요', text: '이 숫자는 비트 자료로만 셀 수 있어요.' }
 const NO_DATA: BoardNote = { title: '자료 없음', text: '불러온 숫자에 이 기간 자료가 없어요.' }
@@ -144,6 +145,25 @@ const cellValue = (total: number, openDays: number) => {
   return text === '–' ? 0 : Number(text)
 }
 
+const EDGE_CELLS = 3
+/** 70 꼬리 글(AC-10035.2): 그림 칸 값(하루 평균) 0 아닌 칸 가운데 가장 큰 3칸 / 남은 칸 가운데 가장 작은 3칸. 같은 값이면 요일 · 시 차례 */
+function heatTail(view: VisitHours, cells: readonly (readonly (number | null)[])[]): string | null {
+  const shown = view.rows.flatMap((row, r) =>
+    view.hours.flatMap((hour, c) => {
+      const value = cells[r]?.[c] ?? null
+      return value === null || value === 0 ? [] : [{ name: `${WEEKDAYS[row.weekday - 1]}요일 ${hour}시`, value }]
+    }),
+  )
+  if (shown.length === 0) return null
+  const busy = [...shown].sort((a, b) => b.value - a.value).slice(0, EDGE_CELLS)
+  const calm = shown
+    .filter((one) => !busy.includes(one))
+    .sort((a, b) => a.value - b.value)
+    .slice(0, EDGE_CELLS)
+  const names = (list: readonly { name: string }[]) => list.map((one) => one.name).join(' · ')
+  return calm.length === 0 ? `가장 붐비는 때: ${names(busy)}` : `가장 붐비는 때: ${names(busy)} / 가장 한가한 때: ${names(calm)}`
+}
+
 function heatModel(view: VisitHours): CardModel {
   const cols = view.hours.map((hour) => `${hour}시`)
   const rows = view.rows.map((row) => WEEKDAYS[row.weekday - 1]!)
@@ -152,6 +172,7 @@ function heatModel(view: VisitHours): CardModel {
   return ok({
     phrase: peak === null ? null : `가장 붐비는 때: ${WEEKDAYS[peak.weekday - 1]}요일 ${peak.hour}시 (하루 평균 ${averageText(peak.average)}건)`,
     viz: { kind: 'heat', rows, cols, cells, unit: '건' },
+    compare: heatTail(view, cells),
     table: {
       head: ['요일', ...cols],
       rows: view.rows.map((row, r) => [rows[r]!, ...row.cells.map((total) => (row.openDays === 0 ? NO_RATE : averageText(total / row.openDays)))]),
@@ -198,7 +219,8 @@ function weekModel(
   const useYoy = ctx.cmp === 'yoy'
   const base = useYoy ? (yoy === 'none' ? null : yoy) : prev
   const compareName = useYoy ? yoyName(period) : period.prevName
-  const compare = useYoy && yoy === 'none' ? NO_YOY : base === null || cur === null ? null : `${compareName} ${countText(base)} → ${period.name} ${countText(cur)}`
+  const compare =
+    useYoy && yoy === 'none' ? NO_YOY : base === null || cur === null ? null : `하루 평균 내원 ${compareName} ${countText(base)} → ${period.name} ${countText(cur)}`
   return ok({
     num: cur === null ? null : { value: cur, unit: '건', digits: 0 },
     phrase: top === null || top.value === 0 ? null : `${top.label}요일이 가장 많아요 (하루 ${formatCount(top.value)}건)`,
@@ -268,7 +290,7 @@ function c75(data: BoardData, ctx: BoardCtx): CardModel {
     delta: yoy ? null : deltaOf(total, prev, '건', 'up'),
     viz: { kind: 'bars', labels: [...OUT_NAMES], values, unit: '건', partialLast: false },
     compare: yoy ? NO_YOY : CLINIC_HOURS_BASIS,
-    table: { head: ['때', '접수'], rows: OUT_NAMES.map((name, i) => [name, countText(values[i]!)]), lefts: [0] },
+    table: { head: ['언제', '접수 (건)'], rows: OUT_NAMES.map((name, i) => [name, countText(values[i]!)]), lefts: [0] },
   })
 }
 
@@ -284,11 +306,11 @@ function c76(data: BoardData): CardModel {
     return value !== null && (top === null || value > top.value) ? { hour, value } : top
   }, null)
   return ok({
-    phrase: best === null || best.value === 0 ? null : `${best.hour}시에 직원 1명이 ${best.value.toFixed(1)}건을 맞아요`,
-    viz: { kind: 'bars', labels: per.hours.map(String), values: per.values.map((value) => value ?? null), unit: '건', partialLast: false },
+    phrase: best === null || best.value === 0 ? null : `${best.hour}시가 가장 바빠요: 직원 1명이 하루 평균 ${best.value.toFixed(1)}건을 맞아요`,
+    viz: { kind: 'bars', labels: per.hours.map((hour) => `${hour}시`), values: per.values.map((value) => value ?? null), unit: '건', partialLast: false },
     compare: SCHEDULE_BASIS,
     table: {
-      head: ['시', '직원 1명당 접수'],
+      head: ['시간', '직원 1명이 맞은 접수 (하루 평균)'],
       rows: per.hours.map((hour, i) => {
         const value = per.values[i] ?? null
         return [`${hour}시`, value === null ? NO_RATE : `${value.toFixed(1)}건`]
@@ -321,7 +343,8 @@ function seasonModel(years: readonly number[], values: readonly (number | null)[
   const series = years.map((year, i) => ({ name: `${year}년`, values: [...(values[i] ?? [])] }))
   return ok({
     phrase: seasonPhrase(values[values.length - 2] ?? [], values[values.length - 1] ?? []),
-    viz: { kind: 'lines', labels, series, unit: '건' },
+    // 그림은 올해 · 작년 두 선, 재작년은 표에만(AC-10035.2)
+    viz: { kind: 'lines', labels, series: series.slice(-2), unit: '건' },
     table: {
       head: ['달', ...series.map((s) => s.name)],
       rows: labels.map((label, m) => [label, ...series.map((s) => (s.values[m] === null || s.values[m] === undefined ? null : countText(s.values[m])))]),
@@ -361,7 +384,7 @@ function c71(data: BoardData): CardModel {
   if (rows === null) return empty(NO_DATA)
   const vs = (row: (typeof rows)[number]) => {
     if (row.key === 'usual' || row.vsUsual === null) return NO_RATE
-    if (row.days < FEW_DAYS) return '아직 적어요'
+    if (row.days < FEW_DAYS) return `날이 ${FEW_DAYS}일보다 적어 아직 몰라요`
     return row.vsUsual === 0 ? '0%' : `${row.vsUsual > 0 ? '+' : '−'}${Math.abs(row.vsUsual)}%`
   }
   const table: TableModel = {
@@ -388,7 +411,7 @@ function calendarOf(slice: OpsSlice): Exclude<OpsSlice['calendar'], 'reading' | 
 const isNote = (value: object): value is BoardNote => Object.hasOwn(value, 'title')
 
 type MonthCounts = { total: number; cancel: number; moved: number; noshow: number }
-/** 93 마지막 다 찬 달 네 칸(예약 · 취소율 · 변경율 · 안 옴률, 앞 달과 견줌) — 운영·예약 위 4칸 둘째 '예약 안 옴률 ({month})'이 고른다(AC-10001.7) */
+/** 93 마지막 다 찬 달 네 칸(예약 · 취소 비율 · 날짜 바꾼 비율 · 안 온 비율, 앞 달과 견줌) — 운영·예약 위 4칸 둘째가 '안 온 비율' 칸을 고른다(AC-10001.7) */
 function lastMonthCells(last: MonthCounts | null, before: MonthCounts | null): Viz | null {
   if (last === null || last.total === 0) return null
   const rated = before !== null && before.total > 0 ? before : null
@@ -401,9 +424,9 @@ function lastMonthCells(last: MonthCounts | null, before: MonthCounts | null): V
     kind: 'stat4',
     cells: [
       { label: '예약', num: { value: last.total, unit: '건', digits: 0 }, delta: before === null ? null : deltaOf(last.total, before.total, '건', 'up') },
-      rate('취소율', (m) => m.cancel),
-      rate('변경율', (m) => m.moved),
-      rate('안 옴률', (m) => m.noshow),
+      rate('취소 비율', (m) => m.cancel),
+      rate('날짜 바꾼 비율', (m) => m.moved),
+      rate('안 온 비율', (m) => m.noshow),
     ],
   }
 }
@@ -422,10 +445,10 @@ function c93(data: BoardData): CardModel {
     compare:
       last === null
         ? null
-        : `${monthName(last.month)} 취소율 ${pctText(last.cancel, last.total)} · 변경율 ${pctText(last.moved, last.total)} · 안 옴률 ${pctText(last.noshow, last.total)}`,
+        : `${monthName(last.month)} 예약 가운데 취소 ${pctText(last.cancel, last.total)} · 날짜 바꿈 ${pctText(last.moved, last.total)} · 안 옴 ${pctText(last.noshow, last.total)}`,
     tags: ['집계 중'],
     table: {
-      head: ['달', '예약', '취소', '변경', '안 옴', '취소율', '변경율', '안 옴률'],
+      head: ['달', '예약', '취소', '날짜 바꿈', '안 옴', '취소 비율', '날짜 바꾼 비율', '안 온 비율'],
       rows: months.map((m) => [
         monthName(m.month),
         countText(m.total),
@@ -446,14 +469,14 @@ function c94(data: BoardData): CardModel {
   if (isNote(calendar)) return empty(calendar)
   if (calendar.kinds.length === 0) return empty(NO_CAL)
   const table: TableModel = {
-    head: ['종류', '예약', '취소', '안 옴률'],
+    head: ['예약 종류', '예약', '취소', '안 온 비율'],
     rows: calendar.kinds.map((kind) => [kind.label, countText(kind.total), countText(kind.cancel), pctText(kind.noshow, kind.total)]),
     lefts: [0],
   }
   const rated = calendar.kinds.filter((kind) => kind.total > 0)
   const top = rated.reduce<(typeof rated)[number] | null>((best, kind) => (best === null || pctOf(kind.noshow, kind.total) > pctOf(best.noshow, best.total) ? kind : best), null)
   return ok({
-    phrase: top === null || top.noshow === 0 ? null : `${top.label} 예약 안 옴률이 가장 높아요 (${pctText(top.noshow, top.total)})`,
+    phrase: top === null || top.noshow === 0 ? null : `${top.label} 예약에서 안 온 비율이 가장 높아요 (${pctText(top.noshow, top.total)})`,
     viz: tableViz(table, true),
     table,
   })
@@ -484,15 +507,15 @@ function c97(data: BoardData, ctx: BoardCtx): CardModel {
       kind: 'donut',
       parts: [
         { name: '예약', value: booked },
-        { name: '그냥 옴', value: walkIn },
+        { name: '예약 없이 옴', value: walkIn },
       ],
     },
-    compare: yoy ? NO_YOY : prev === null ? null : `${data.period.prevName} ${prev.toFixed(1)}% → ${data.period.name} ${cur.toFixed(1)}%`,
+    compare: yoy ? NO_YOY : prev === null ? null : `${data.period.prevName} ${prev.toFixed(1)}%에서 ${data.period.name} ${cur.toFixed(1)}%로`,
     table: {
-      head: ['구분', '내원', '몫'],
+      head: ['구분', '내원 (건)', '비율'],
       rows: [
         ['예약', countText(booked), pctText(booked, visits)],
-        ['그냥 옴', countText(walkIn), pctText(walkIn, visits)],
+        ['예약 없이 옴', countText(walkIn), pctText(walkIn, visits)],
       ],
       lefts: [0],
     },
@@ -514,7 +537,7 @@ function c98(data: BoardData, ctx: BoardCtx): CardModel {
     num: { value: cur, unit: '만원', digits: 0 },
     delta: yoy ? null : deltaOf(cur, prev, '만원', 'down'),
     viz: months === null ? null : { kind: 'spark', values: [...months.values], partialLast: true },
-    compare: yoy ? NO_YOY : `안 온 예약 ${countText(appts.noshow)} × 종류별 평균 진료비`,
+    compare: yoy ? NO_YOY : `안 온 예약 ${countText(appts.noshow)}에 같은 종류 예약 평균 진료비를 곱해 어림했어요`,
     table: {
       head: ['달', '놓친 매출'],
       rows: months === null ? [[data.period.name, `${formatCount(cur)}만원`]] : months.labels.map((label, i) => [label, months.values[i] === null ? null : `${formatCount(months.values[i]!)}만원`]),
@@ -533,9 +556,9 @@ function c96(data: BoardData): CardModel {
   const values = lead.map((n) => pctOf(n, total))
   const top = values.reduce((best, value, i) => (value > values[best]! ? i : best), 0)
   return ok({
-    phrase: `${LEAD_PHRASE[top]}에 잡는 예약이 가장 많아요 (${values[top]!.toFixed(1)}%)`,
+    phrase: `${LEAD_PHRASE[top]}에 잡는 예약이 가장 많아요 (전체 예약의 ${values[top]!.toFixed(1)}%)`,
     viz: { kind: 'bars', labels: [...LEAD_NAMES], values, unit: '%', partialLast: false },
-    table: { head: ['미리 잡은 날', '예약', '몫'], rows: LEAD_NAMES.map((name, i) => [name, countText(lead[i] ?? 0), `${values[i]!.toFixed(1)}%`]), lefts: [0] },
+    table: { head: ['며칠 전에 잡았나', '예약 (건)', '비율'], rows: LEAD_NAMES.map((name, i) => [name, countText(lead[i] ?? 0), `${values[i]!.toFixed(1)}%`]), lefts: [0] },
   })
 }
 
