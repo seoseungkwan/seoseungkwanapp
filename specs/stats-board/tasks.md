@@ -197,23 +197,103 @@
 ## TASK-25: 그림 고침 둘 (매출 증감 원인 가로 막대 · 카드 안 나눠 보기 칸 줄 넘김)
 - Phase: 5
 - REQ: REQ-10029, REQ-10030
-- AC: AC-10029.1, AC-10029.2, AC-10029.3, AC-10029.4, AC-10029.5, AC-10030.1, AC-10030.2, AC-10030.3, AC-10030.4
-- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, docs/mockups/stats-board/tabs-wrap.html, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts
-- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/retention.test.ts, src/components/stats/board/export/summaryLines.test.ts
+- AC: AC-10029.1, AC-10029.2, AC-10029.3, AC-10029.4, AC-10029.5, AC-10030.1, AC-10030.2, AC-10030.3
+- Files: src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, docs/mockups/stats-board/tabs-wrap.html
+- Tests: src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/models/retention.test.ts
 - TDD: required — design.md §14 · §15 그대로. TASK-24와 파일이 겹치지 않아 함께 돈다. 시험은 네 줄 이름 · 막대 방향(x가 가운데 줄 왼쪽/오른쪽) · 길이 비례 · 숫자 글(만 원 · 원 · 0원 · 부호) · 합계 굵게 · S 글자 없음 · NaN/무한 0 · 단계 3개 미만 null · rect의 transform-origin을 본다.
 
-## TASK-26: 마우스를 대면 숫자 · 뜻 + 매출 증감 원인 쉬운 이름
-- Phase: 6
-- REQ: REQ-10031, REQ-10033
-- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4, AC-10033.1, AC-10033.2, AC-10033.3, AC-10033.4
-- Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, src/types/statsBoard.ts, src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts, src/components/stats/board/BoardCard.test.tsx, docs/mockups/stats-board/hover-tips.html, docs/mockups/stats-board/index.html
-- Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, src/components/stats/board/models/revenue.test.ts
-- TDD: required — design.md §16 · §18 그대로. TASK-25(Charts.tsx · Viz.test.tsx)가 합쳐진 뒤 혼자 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 카드 7 local 뜻 · 표 머리 title · 환자 값 없음을 본다.
+## TASK-26: 마우스를 대면 숫자 · 뜻
+- Phase: 7
+- REQ: REQ-10031
+- AC: AC-10031.1, AC-10031.2, AC-10031.3, AC-10031.4
+- Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
+- Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
+- TDD: required — design.md §16 그대로. TASK-28(Viz.tsx · statsBoard.ts)이 합쳐진 뒤 다른 Phase 7 TASK와 함께 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 표 머리 title · 환자 값 없음을 본다. SVG `<title>` 글이 다른 파일 시험(getByText)을 깨면 고치지 말고 보고한다(TASK-37이 고침).
 
-## TASK-27: 치료사 묶음 빼기
+## TASK-27: 원장님 탭 — 치료사 카드 빼기 · 쉬운 말 · 쉬운 그림
 - Phase: 6
-- REQ: REQ-10032
-- AC: AC-10032.1, AC-10032.2, AC-10032.3, AC-10032.4
-- Files: src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/index.test.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/collect/people.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/fixtures/people.ts, src/components/stats/board/fixtures/ops.ts, src/components/stats/board/report/Checklist.tsx, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-export.spec.ts, docs/mockups/stats-board/index.html
-- Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/models/people.test.ts, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/export/ReportView.test.tsx
-- TDD: required — design.md §17 그대로. TASK-24(ReportTab · templates 시험)가 합쳐진 뒤 돈다(TASK-26과는 파일이 겹치지 않아 함께 돈다).
+- REQ: REQ-10032, REQ-10034, REQ-10035
+- AC: AC-10032.4, AC-10034.3, AC-10034.5, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/index.ts, src/components/stats/board/models/index.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/collect/people.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/fixtures/people.ts
+- Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/collect/people.test.ts
+- TDD: required — design.md §17 · §19-C(models/people · custom/people 자리) · §20(57 · 53c · 54 · 55 · 52 · 53a). 61~67이 없다는 시험 이름에 AC-10015.6 · AC-10032.1을 넣는다. `sentences`가 필요 없는 카드만 맡는다(이 TASK는 TASK-28과 함께 돈다). registry.ts는 TASK-30이 고친다.
+
+## TASK-28: 문장 그림 꼴 · 핵심 요약 글
+- Phase: 6
+- REQ: REQ-10035, REQ-10034
+- AC: AC-10035.1, AC-10034.7, AC-10030.4
+- Files: src/types/statsBoard.ts, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Sentences.tsx, src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts
+- Tests: src/components/stats/board/viz/Sentences.test.tsx, src/components/stats/board/export/summaryLines.test.ts
+- TDD: required — 내 폴더에서 먼저 한다(TASK-26 · 31~36이 이 꼴을 쓴다).
+
+## TASK-29: 저절로 저장 이어 하기
+- Phase: 6
+- REQ: REQ-10036
+- AC: AC-10036.1, AC-10036.2, AC-10036.3
+- Files: src/components/autoUpload/runUpload.ts, src/components/autoUpload/runUpload.snapshot.test.ts, src/lib/autoUpload/plan.ts, src/lib/autoUpload/plan.test.ts, src/types/snapshot.ts, src/lib/storage/snapshots.ts, src/lib/storage/snapshots.test.ts
+- Tests: src/components/autoUpload/runUpload.snapshot.test.ts, src/lib/autoUpload/plan.test.ts
+- TDD: required — design.md §21. 비트 읽기 범위 · 서버로 가는 값은 늘지 않는다.
+
+## TASK-30: 항목 목록 글 · 치료사 항목 빼기 · 원장님 위 칸
+- Phase: 6
+- REQ: REQ-10032, REQ-10034
+- AC: AC-10032.1, AC-10032.2, AC-10032.3, AC-10034.1, AC-10034.2, AC-10034.3, AC-10034.4
+- Files: src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/report/Checklist.tsx, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/report/templates.test.ts
+- Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/report/Checklist.test.tsx
+- TDD: required — design.md §17(registry · SummaryRow) · §19 표 가운데 근거가 registry.ts인 줄 모두(제목 · 도움말 · 묶음 · 위 칸 이름 · 탭 이름). 다른 파일 시험이 제목 글로 깨지면 고치지 말고 보고한다(TASK-37).
+
+## TASK-31: 요약 탭 쉬운 말 · 그림
+- Phase: 7
+- REQ: REQ-10034, REQ-10035
+- AC: AC-10034.1, AC-10034.5, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/summary.ts, src/components/stats/board/models/summary.test.ts, src/components/stats/board/custom/summary.tsx, src/components/stats/board/custom/summary.test.tsx, src/components/stats/board/fixtures/summary.ts
+- Tests: src/components/stats/board/models/summary.test.ts, src/components/stats/board/custom/summary.test.tsx
+- TDD: required — §19-A(models/summary · custom/summary 자리) · §20(101 · 85 · 13 가운데 이 파일에 있는 것).
+
+## TASK-32: 매출 탭 쉬운 말 · 그림 · 카드 7 문장
+- Phase: 7
+- REQ: REQ-10033, REQ-10034, REQ-10035
+- AC: AC-10033.1, AC-10033.2, AC-10033.3, AC-10034.1, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts, src/components/stats/board/custom/revenue.tsx, src/components/stats/board/custom/revenue.test.tsx, src/components/stats/board/fixtures/revenue.ts
+- Tests: src/components/stats/board/models/revenue.test.ts, src/components/stats/board/custom/revenue.test.tsx
+- TDD: required — §18 · §19-A(models/revenue · custom/revenue 자리) · §20(13 · 9 · 85 가운데 이 파일에 있는 것).
+
+## TASK-33: 환자 탭 쉬운 말 · 그림
+- Phase: 7
+- REQ: REQ-10034, REQ-10035
+- AC: AC-10034.2, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/patients.ts, src/components/stats/board/models/patients.test.ts, src/components/stats/board/custom/patients.tsx, src/components/stats/board/custom/patients.test.tsx, src/components/stats/board/fixtures/patients.ts
+- Tests: src/components/stats/board/models/patients.test.ts, src/components/stats/board/custom/patients.test.tsx
+- TDD: required — §19-B(models/patients · custom/patients 자리) · §20(25 · 83 · 19 · 34 · 37 · 36 가운데 이 파일에 있는 것).
+
+## TASK-34: 재방문 탭 쉬운 말 · 그림
+- Phase: 7
+- REQ: REQ-10034, REQ-10035
+- AC: AC-10034.2, AC-10034.5, AC-10034.6, AC-10035.2, AC-10035.3
+- Files: src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/custom/retention.tsx, src/components/stats/board/custom/retention.test.tsx, src/components/stats/board/fixtures/retention.ts
+- Tests: src/components/stats/board/models/retention.test.ts, src/components/stats/board/custom/retention.test.tsx
+- TDD: required — §19-B(models/retention · custom/retention 자리) · §20(36 · 37 · 31 · 34 · 41 · 39 가운데 이 파일에 있는 것). 31 머리 글에 `{k}번째 치료에`를 꼭 넣는다(AC-10034.7이 읽음).
+
+## TASK-35: 진료·처방 탭 쉬운 말 · 그림
+- Phase: 7
+- REQ: REQ-10034, REQ-10035
+- AC: AC-10034.3, AC-10034.5, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/rx.ts, src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.tsx, src/components/stats/board/custom/rx.test.tsx, src/components/stats/board/fixtures/rx.ts
+- Tests: src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.test.tsx
+- TDD: required — §19-C(models/rx · custom/rx 자리) · §20(44 · 49 · 9 가운데 이 파일에 있는 것).
+
+## TASK-36: 운영·예약 탭 쉬운 말 · 그림
+- Phase: 7
+- REQ: REQ-10034, REQ-10035
+- AC: AC-10034.3, AC-10034.6, AC-10035.2
+- Files: src/components/stats/board/models/ops.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.tsx, src/components/stats/board/custom/ops.test.tsx, src/components/stats/board/fixtures/ops.ts
+- Tests: src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.test.tsx
+- TDD: required — §19-C(models/ops · custom/ops 자리) · §20(70 · 77 · 85 가운데 이 파일에 있는 것).
+
+## TASK-37: 합친 뒤 다른 파일 시험 · 화면 확인
+- Phase: 8
+- REQ: REQ-10034
+- AC: AC-10034.1, AC-10034.2, AC-10034.3
+- Files: src/components/stats/board/BoardCard.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-export.spec.ts, specs/stats-board/known-failures.md
+- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/export/ReportView.test.tsx
+- TDD: exempt — 앞 TASK들이 바꾼 글 · 카드 수를 다른 파일 시험에 맞추는 일이다(새 동작 없음). 바꾼 뒤 board 시험 전체 · tsc · lint · build를 돌린다.
