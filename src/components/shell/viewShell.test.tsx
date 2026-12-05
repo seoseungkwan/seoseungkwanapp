@@ -29,8 +29,9 @@ const EMAIL = 'manager@example.com'
 const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
 const KEY = '33333333-3333-4333-8333-333333333333'
 const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
-const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지']
+// 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
+const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '공지사항']
+const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 
 let cookie = ''
 let writes: string[] = []
@@ -140,7 +141,7 @@ describe('AC-8006.2 AppShell viewing — 맨 위 띠 · 머리 이름 · 읽기�
 })
 
 describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환자·청구 빼기', () => {
-  it('AC-8006.3: 보는 중 탭 띠에 청구·환자·예약이 없다(차례는 그대로)', () => {
+  it('AC-8006.3·AC-2759.2: 보는 중 탭 띠에 청구·환자·예약이 없다(차례는 그대로, 공지사항은 수납일지 다음 맨 끝)', () => {
     render(shell({ viewing: VIEWING }))
     expect(tabs()).toEqual(VIEW_TABS)
   })
@@ -170,9 +171,9 @@ describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환�
     expect(router.replace).not.toHaveBeenCalled()
   })
 
-  it('AC-8006.3: 관리자만 보는 탭 숨김(hiddenTabs)과 함께 빼도 둘 다 빠진다', () => {
+  it('AC-8006.3·AC-2759.2: 관리자만 보는 탭 숨김(hiddenTabs)과 함께 빼도 둘 다 빠진다(공지사항은 남는다)', () => {
     render(shell({ viewing: VIEWING, hiddenTabs: ['/sunap'] }))
-    expect(tabs()).toEqual(['대시보드', '통계', '고시·공지', '업무일지'])
+    expect(tabs()).toEqual(['대시보드', '통계', '고시·공지', '업무일지', '공지사항'])
   })
 })
 
@@ -194,6 +195,22 @@ describe('AC-8108.4 AppShell viewing — 자료실은 그대로', () => {
     expect(router.replace).not.toHaveBeenCalled()
     expect(band()).toBeTruthy()
     expect(within(nav()).getByRole('button', { name: /더보기/ }).textContent).toBe('더보기 · 자료실')
+  })
+})
+
+// 공지사항(announce AC-2759.2)은 보는 중에도 탭 띠 맨 끝(수납일지 다음)에 있고 /announce는 막히지 않는다(ViewGate가 막는 주소는 예약·환자·청구뿐)
+describe('AC-2759.2 AppShell viewing — 공지사항 탭은 그대로', () => {
+  it.each(['/announce', '/announce/x'])('AC-2759.2: 보는 중 %s은 돌려보내지 않고 본문(읽기만)을 그린다. 탭 띠 끝 공지사항이 지금 탭이고 [더보기]는 "더보기"다', (path) => {
+    pathname.mockReturnValue(path)
+    render(shell({ viewing: VIEWING }))
+    expect(within(screen.getByRole('main')).getByTestId('probe').textContent).toBe('다라 정형외과의원|읽기만')
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(band()).toBeTruthy()
+    expect(tabs()).toEqual(VIEW_TABS)
+    const link = within(nav()).getByRole('link', { name: '공지사항' })
+    expect(link.getAttribute('href')).toBe('/announce')
+    expect(link.getAttribute('aria-current')).toBe('page')
+    expect(within(nav()).getByRole('button', { name: /더보기/ }).textContent).toBe('더보기')
   })
 })
 

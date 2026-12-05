@@ -12,12 +12,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Icon, type IconName } from '@/components/common/Icon'
 import { NOT_READY_FEATURES } from '@/components/common/notReadyFeatures'
 import { ds } from '@/components/ui/classes'
+import { announceLive } from '@/lib/announce/live'
 import { fillStatus, type FillDone } from '@/lib/gsheet/status'
 import { AccountMenu } from './AccountMenu'
 import { AppShell } from './AppShell'
 import { KstClock } from './KstClock'
 import * as menuModule from './menu'
-import { ADMIN_LINK, DESK_HOME, DESK_MENU, DESK_TABS, LIBRARY_TAB, LOCATION_TAB, MENU, MORE_MENU, PRIMARY_MENU, currentMenuLabel, isDeskPath } from './menu'
+import {
+  ADMIN_LINK,
+  ANNOUNCE_TAB,
+  DESK_HOME,
+  DESK_MENU,
+  DESK_TABS,
+  LIBRARY_TAB,
+  LOCATION_TAB,
+  MENU,
+  MORE_MENU,
+  PRIMARY_MENU,
+  TAB_ACCESS_MENU,
+  currentMenuLabel,
+  isDeskPath,
+} from './menu'
 import { useDesk } from './role'
 import { TabBar } from './TabBar'
 
@@ -85,6 +100,8 @@ beforeEach(() => {
   sheetAuto.mockClear()
   gcalSync.mockClear()
   fillStatus.reset()
+  // 탭 띠 '공지사항' 옆 숫자(AnnounceBadge, announce AC-2759.3)가 듣는 앱 상태 — 기본은 모름(null, 숫자 없음)이라 다른 시험의 탭 글자는 그대로다
+  announceLive.set(null)
   unreadCount.mockReset()
   unreadCount.mockResolvedValue('failed')
   router.replace.mockReset()
@@ -107,6 +124,10 @@ afterEach(() => {
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
 const PRIMARY_PATHS = PATHS.filter(([label]) => PRIMARY.includes(label))
 const MORE_PATHS = PATHS.filter(([label]) => !PRIMARY.includes(label))
+// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝(예약 다음, [더보기] 왼쪽)에 공지사항(MENU 밖 ANNOUNCE_TAB, announce AC-2759.2, 시안 ?s=tabs) — 아홉
+const ANNOUNCE_PATH = ['공지사항', '/announce'] as const
+const STRIP = [...PRIMARY, ANNOUNCE_PATH[0]]
+const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS, ANNOUNCE_PATH]
 // [더보기] 판(원장): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB, library AC-8108.2, 시안 ?s=menu) — 일곱
 const LIBRARY_PATH = ['자료실', '/library'] as const
 const PANEL_PATHS: readonly (readonly [string, string])[] = MORE_PATHS.flatMap((p) => (p[0] === '설정' ? [LIBRARY_PATH, p] : [p]))
@@ -337,12 +358,12 @@ describe('menu', () => {
 })
 
 describe('TabBar', () => {
-  it('AC-2702.1·AC-4110.1·AC-5801.2·AC-5905.10: nav "메뉴"의 탭 띠 안에는 주요 메뉴 여덟(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약, AC-7423.1) 링크만 이 차례로 있고 href는 MENU.path다. 대시보드가 지금 화면이라 aria-current="page"', () => {
+  it('AC-2702.1·AC-4110.1·AC-5801.2·AC-5905.10·AC-2759.2: nav "메뉴"의 탭 띠 안에는 주요 메뉴 여덟(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약, AC-7423.1)과 맨 끝 공지사항 링크만 이 차례로 있고 href는 MENU.path·/announce다. 대시보드가 지금 화면이라 aria-current="page"', () => {
     render(<TabBar />)
     expect(nav().tagName).toBe('NAV')
-    expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     const links = within(strip()).getAllByRole('link')
-    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(PRIMARY_PATHS)
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(STRIP_PATHS)
     expect(links[0].getAttribute('aria-current')).toBe('page')
     expect(strip().querySelectorAll('[aria-current]')).toHaveLength(1)
     // 탭 띠 안에는 단추·툴팁·"준비 중" 글자가 없다([더보기] 단추는 띠 밖, AC-2702.1)
@@ -360,7 +381,7 @@ describe('TabBar', () => {
       expect(within(nav()).queryByText('관리자')).toBeNull()
       expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
       expect(nav().querySelectorAll('[aria-hidden="true"].w-px')).toHaveLength(0)
-      expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+      expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
       cleanup()
     }
   })
@@ -441,9 +462,9 @@ describe('TabBar', () => {
     hasAll(current, 'no-underline')
   })
 
-  it('AC-008.1·AC-218.2·AC-2702.1: 굵기가 바뀌어도 탭 폭이 흔들리지 않게 지금 탭 굵기(600) 글자 폭을 미리 잡는다', () => {
+  it('AC-008.1·AC-218.2·AC-2702.1·AC-2759.2: 굵기가 바뀌어도 탭 폭이 흔들리지 않게 지금 탭 굵기(600) 글자 폭을 미리 잡는다(공지사항 탭도)', () => {
     render(<TabBar />)
-    for (const label of PRIMARY) {
+    for (const label of STRIP) {
       const span = within(nav()).getByText(label, { selector: 'span[data-label]' })
       expect(span.getAttribute('data-label')).toBe(label)
       hasAll(span, 'after:invisible after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]')
@@ -606,9 +627,9 @@ describe('TabBar', () => {
     expect(within(nav()).queryByRole('link', { name: '통계' })).toBeNull()
   })
 
-  it('AC-6306.2·AC-7423.1: desk={false}면 지금과 같다 — 주요 메뉴 여덟과 [더보기]', () => {
+  it('AC-6306.2·AC-7423.1·AC-2759.2: desk={false}면 지금과 같다 — 주요 메뉴 여덟·공지사항과 [더보기]', () => {
     render(<TabBar desk={false} />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     expect(moreButton().textContent).toBe('더보기')
     expect(Array.from(line().children)).toEqual([strip(), moreWrap()])
   })
@@ -633,7 +654,7 @@ describe('TabBar', () => {
     expect(within(nav()).getByRole('link', { name: /^고시·공지/ })).toBe(link)
     // 숫자는 고시·공지 옆 하나뿐이다
     expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(1)
-    for (const other of PRIMARY.filter((l) => l !== '고시·공지')) expect(tab(other).textContent, other).toBe(other)
+    for (const other of STRIP.filter((l) => l !== '고시·공지')) expect(tab(other).textContent, other).toBe(other)
   })
 
   it('AC-7423.3: 안 읽은 수가 0이거나 읽기에 실패하면 [고시·공지]는 이름뿐이다', async () => {
@@ -1693,7 +1714,7 @@ describe('AppShell', () => {
     expect(within(nav()).queryByRole('link', { name: '관리자' })).toBeNull()
     expect(within(nav()).queryByText('관리자')).toBeNull()
     expect(nav().querySelectorAll('[aria-hidden="true"].w-px')).toHaveLength(0)
-    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(PRIMARY)
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(STRIP)
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: new RegExp(EMAIL) }))
     const items = within(screen.getByRole('menu', { name: '계정' })).getAllByRole('menuitem')
     expect(items.map((i) => i.textContent)).toEqual(['가입 승인', '로그아웃'])
@@ -1949,13 +1970,13 @@ describe('AppShell', () => {
     expect(moreButton().textContent).toBe('더보기 · 주소록')
   })
 
-  it('AC-6306.2·AC-6306.3: desk가 없거나 거짓이면 지금과 같다 — 막힌 주소(/stats)에서도 본문을 그리고 useDesk()는 거짓, 탭은 주요 메뉴 여덟과 [더보기], "데스크" 칩 없음', () => {
+  it('AC-6306.2·AC-6306.3·AC-2759.2: desk가 없거나 거짓이면 지금과 같다 — 막힌 주소(/stats)에서도 본문을 그리고 useDesk()는 거짓, 탭은 주요 메뉴 여덟·공지사항과 [더보기], "데스크" 칩 없음', () => {
     pathname.mockReturnValue('/stats')
     for (const desk of [undefined, false]) {
       render(deskShell(desk))
       expect(within(screen.getByRole('main')).getByText('원장 본문')).toBeTruthy()
       expect(screen.queryByText(BLOCKED)).toBeNull()
-      expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+      expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
       expect(moreButton().textContent).toBe('더보기')
       expect(within(screen.getByRole('banner')).queryByText('데스크')).toBeNull()
       expect(router.replace).not.toHaveBeenCalled()
@@ -2051,10 +2072,10 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     for (const path of ['/locations', '/location-x', '/locationx']) expect(currentMenuLabel(path), path).toBeNull()
   })
 
-  it('AC-7901.1·AC-8108.2: 관리자면 [더보기] 판이 여덟 — 주소록 다음·자료실 앞에 입지 분석(/location), 머리 "다른 메뉴 8개"·준비 중 수 그대로. 입지 분석 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다', async () => {
+  it('AC-7901.1·AC-8108.2·AC-2759.2: 관리자면 [더보기] 판이 여덟 — 주소록 다음·자료실 앞에 입지 분석(/location), 머리 "다른 메뉴 8개"·준비 중 수 그대로. 입지 분석 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 여덟·공지사항)', async () => {
     const user = userEvent.setup()
     render(<TabBar isAdmin />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     expect(moreButton().textContent).toBe('더보기')
     await user.click(moreButton())
     expect(Array.from(panelHead().children).map((s) => s.textContent)).toEqual(
@@ -2120,8 +2141,8 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
   it('AC-7901.1: 다른 탭(/dashboard)에서 [더보기] 판의 입지 분석은 평범한 <a href="/location"> — 누르면 Next가 이 창 안에서 옮기지 않고 브라우저가 새 문서를 받는다(그 문서의 카카오 CSP를 쓴다). 탭 띠·판의 다른 링크는 지금처럼 Next가 옮긴다', async () => {
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
-    // 시험이 둘을 가려 낸다: Next 길잡이가 있으면 <Link>는 이 창 안에서 옮긴다
-    for (const [label, href] of PRIMARY_PATHS) {
+    // 시험이 둘을 가려 낸다: Next 길잡이가 있으면 <Link>는 이 창 안에서 옮긴다. 탭 띠 끝 공지사항(AC-2759.2)도 같다
+    for (const [label, href] of STRIP_PATHS) {
       const link = within(strip()).getByRole('link', { name: label })
       expect(link.getAttribute('href')).toBe(href)
       expect(await press(user, link), label).toBe('next')
@@ -2137,11 +2158,11 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     }
   })
 
-  it.each(['/location', '/location/x'])('AC-7901.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 여덟·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
+  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 아홉(공지사항 포함)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
-    for (const [label, href] of PRIMARY_PATHS) {
+    for (const [label, href] of STRIP_PATHS) {
       const link = within(strip()).getByRole('link', { name: label })
       expect(link.getAttribute('href')).toBe(href)
       expect(await press(user, link), label).toBe('document')
@@ -2291,10 +2312,10 @@ describe('자료실 탭 (library REQ-8108)', () => {
     for (const path of ['/librarys', '/library-x', '/libraryx']) expect(currentMenuLabel(path), path).toBeNull()
   })
 
-  it('AC-8108.2: 원장 [더보기] 판은 일곱 — 주소록 다음·설정 앞에 자료실(/library), 머리 "다른 메뉴 7개". 자료실 칸에는 칩이 없고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다', async () => {
+  it('AC-8108.2·AC-2759.2: 원장 [더보기] 판은 일곱 — 주소록 다음·설정 앞에 자료실(/library), 머리 "다른 메뉴 7개". 자료실 칸에는 칩이 없고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 여덟·공지사항)', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(PRIMARY)
+    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     await user.click(moreButton())
     expect(panelLabels()).toEqual(OWNER_MORE)
     expect(panelHead().firstElementChild?.textContent).toBe('다른 메뉴 7개')
@@ -2387,6 +2408,172 @@ describe('자료실 탭 (library REQ-8108)', () => {
     expect(router.replace).not.toHaveBeenCalled()
     expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(DESK_STRIP)
     expect(within(strip()).getByRole('link', { name: '자료실' }).getAttribute('aria-current')).toBe('page')
+  })
+})
+
+// ── announce REQ-2759: 공지사항 탭(관리자가 올린 글을 원장이 읽는 탭). MENU 밖 상수 ANNOUNCE_TAB 하나를 원장·관리자 탭 띠 맨 끝(예약 다음, [더보기] 왼쪽)에 둔다.
+// [더보기] 판·대시보드 목차·준비 중·'관리자만 보는 탭' 목록은 그대로이고, 데스크 탭 띠(넷)에는 없다. 안 읽은 수는 announceLive를 듣는 AnnounceBadge. 시안 docs/mockups/announce ?s=tabs·view
+describe('공지사항 탭 (announce REQ-2759)', () => {
+  const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
+  const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
+  const DESK_STRIP = ['업무일지', '수납일지', '예약', '자료실']
+  const panelList = () => within(panel() as HTMLElement).getByRole('list')
+  const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
+  const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
+  const announceLink = () => within(strip()).getByRole('link', { name: /^공지사항/ })
+
+  it("AC-2759.1: ANNOUNCE_TAB = { label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS·TAB_ACCESS_MENU 밖이다(그 목록들은 그대로)", () => {
+    expect(ANNOUNCE_TAB).toEqual({ label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false })
+    for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS, TAB_ACCESS_MENU]) {
+      expect(list.map((m) => m.label as string)).not.toContain('공지사항')
+      expect(list.map((m) => m.path as string)).not.toContain('/announce')
+      expect(list).not.toContain(ANNOUNCE_TAB)
+    }
+    expect(MENU.map((m) => [m.label, m.path])).toEqual(PATHS)
+    expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
+    expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
+    expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
+    expect(TAB_ACCESS_MENU).toHaveLength(12)
+    expect(NOT_READY_FEATURES.map((f) => f.path as string)).not.toContain('/announce')
+  })
+
+  it("AC-2759.1·AC-2759.4: 지금 탭 — /announce와 그 아래는 '공지사항'이고 /announces·/announce-x·/announcex는 아니다. 데스크 주소가 아니다(DeskGate가 막는다)", () => {
+    expect(currentMenuLabel('/announce')).toBe('공지사항')
+    expect(currentMenuLabel('/announce/x')).toBe('공지사항')
+    for (const path of ['/announces', '/announce-x', '/announcex']) expect(currentMenuLabel(path), path).toBeNull()
+    for (const path of ['/announce', '/announce/x']) expect(isDeskPath(path), path).toBe(false)
+  })
+
+  it.each([false, true])('AC-2759.2: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 맨 끝 공지사항(/announce) — 예약 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
+    render(<TabBar isAdmin={isAdmin} />)
+    expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
+    const row = strip().firstElementChild as HTMLElement
+    const link = announceLink()
+    expect(row.lastElementChild).toBe(link)
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '예약' }))
+    expect(link.getAttribute('href')).toBe('/announce')
+    expect(link.hasAttribute('aria-current')).toBe(false)
+    expect(classesOf(link)).toEqual(classesOf(within(strip()).getByRole('link', { name: '청구' })))
+    hasAll(link, IDLE_LOOK)
+    expect(link.firstElementChild?.getAttribute('data-label')).toBe('공지사항')
+    expect(strip().nextElementSibling).toBe(moreWrap())
+    expect(moreButton().textContent).toBe('더보기')
+  })
+
+  it.each([
+    [false, '/announce', OWNER_MORE],
+    [false, '/announce/x', OWNER_MORE],
+    [true, '/announce', ADMIN_MORE],
+  ] as const)('AC-2759.2: 관리자 %s가 %s에 있으면 탭 띠의 공지사항이 지금 탭(aria-current·지금 탭 모양)이고, [더보기]는 "더보기"·기본 모양이며 판은 그대로(공지사항 없음, 지금 항목 없음)', async (isAdmin, path, more) => {
+    pathname.mockReturnValue(path)
+    const user = userEvent.setup()
+    render(<TabBar isAdmin={isAdmin} />)
+    const link = announceLink()
+    expect(link.getAttribute('aria-current')).toBe('page')
+    hasAll(link, `${CURRENT_LOOK} after:inset-x-3`)
+    hasNone(link, 'text-ink-2 font-medium')
+    expect(nav().querySelectorAll('[aria-current]')).toHaveLength(1)
+    expect(moreButton().textContent).toBe('더보기')
+    hasAll(moreButton(), IDLE_LOOK)
+    await user.click(moreButton())
+    expect(panelLabels()).toEqual(more)
+    expect(panelHead().firstElementChild?.textContent).toBe(`다른 메뉴 ${more.length}개`)
+    expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
+    expect((panel() as HTMLElement).textContent).not.toContain('공지사항')
+  })
+
+  it('AC-2759.2: 다른 탭(/dashboard)에서 공지사항을 누르면 그 탭이 누른 탭(data-pending·지금 탭 모양)이 되고 불러오기 줄이 찬다. [더보기]는 "더보기" 그대로다', async () => {
+    const stop = (e: MouseEvent) => e.preventDefault()
+    document.addEventListener('click', stop)
+    try {
+      const user = userEvent.setup()
+      render(<TabBar />)
+      await user.click(announceLink())
+      const link = announceLink()
+      expect(link.getAttribute('data-pending')).toBe('true')
+      hasAll(link, CURRENT_LOOK)
+      expect(link.hasAttribute('aria-current')).toBe(false)
+      hasAll(within(strip()).getByRole('link', { name: '대시보드' }), IDLE_LOOK)
+      expect(moreButton().textContent).toBe('더보기')
+      expect(moreButton().hasAttribute('data-pending')).toBe(false)
+      hasAll(loadBar(), 'scale-x-80 duration-700 ease-out')
+    } finally {
+      document.removeEventListener('click', stop)
+    }
+  })
+
+  it('AC-2759.2·AC-2759.3: 안 읽은 공지가 2개면(announceLive) 공지사항 링크 안 이름 뒤에 숫자 "2"(aria-hidden)와 화면 읽기 "안 읽은 공지 2개"가 있고, 바뀌면 따라 바뀐다. 다른 탭·[더보기]에는 숫자가 없다', () => {
+    announceLive.set(['n1', 'n2'])
+    render(<TabBar />)
+    const link = tab('공지사항')
+    expect(link).toBe(announceLink())
+    expect(link.textContent).toBe('공지사항2안 읽은 공지 2개')
+    const [label, dot, sr] = Array.from(link.children) as HTMLElement[]
+    expect(label!.getAttribute('data-label')).toBe('공지사항')
+    expect(dot!.getAttribute('aria-hidden')).toBe('true')
+    expect(dot!.textContent).toBe('2')
+    hasAll(dot!, 'rounded-control bg-accent text-surface')
+    expect(sr!.textContent).toBe('안 읽은 공지 2개')
+    hasAll(sr!, 'sr-only')
+    expect(nav().querySelectorAll('.bg-accent.text-surface')).toHaveLength(1)
+    for (const other of PRIMARY) expect(tab(other).textContent, other).toBe(other)
+    expect(moreButton().textContent).toBe('더보기')
+    act(() => announceLive.set(['n1']))
+    expect(announceLink().textContent).toBe('공지사항1안 읽은 공지 1개')
+    act(() => announceLive.set([]))
+    expect(announceLink().textContent).toBe('공지사항')
+  })
+
+  it('AC-2759.2: TabBar 소스는 AnnounceBadge를 desk가 아닐 때 공지사항 탭에만 붙이고(한 곳), 원장 탭 띠를 PRIMARY_MENU와 ANNOUNCE_TAB으로 만든다. MoreMenu는 공지사항을 모른다', () => {
+    const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
+    expect(src).toMatch(/import \{ AnnounceBadge \} from '\.\/AnnounceBadge'/)
+    expect([...src.matchAll(/<AnnounceBadge\b/g)]).toHaveLength(1)
+    expect(src).toMatch(/\[\.\.\.PRIMARY_MENU, ANNOUNCE_TAB\]/)
+    const more = readFileSync(join(process.cwd(), 'src/components/shell/MoreMenu.tsx'), 'utf8')
+    expect(more).not.toMatch(/ANNOUNCE|공지사항|\/announce/)
+  })
+
+  it('AC-2759.4: 데스크 탭 띠는 넷 그대로(업무일지·수납일지·예약·자료실) — 안 읽은 공지가 있어도 공지사항 탭·숫자가 없다. /announce에서는 지금 탭이 없다', async () => {
+    announceLive.set(['n1', 'n2'])
+    for (const path of ['/sunap', '/announce']) {
+      pathname.mockReturnValue(path)
+      render(<TabBar desk />)
+      await act(async () => {})
+      expect(tabItems().map((el) => el.textContent), path).toEqual(DESK_STRIP)
+      expect(within(nav()).queryByText('공지사항'), path).toBeNull()
+      expect(within(nav()).queryByText(/안 읽은 공지/), path).toBeNull()
+      expect(nav().querySelector('a[href="/announce"]'), path).toBeNull()
+      expect(within(nav()).queryAllByRole('button'), path).toEqual([])
+      if (path === '/announce') expect(nav().querySelectorAll('[aria-current]')).toHaveLength(0)
+      cleanup()
+    }
+  })
+
+  it('AC-2759.4: 데스크 앱 틀은 /announce에서 본문 대신 막힌 화면(DeskGate)이고 탭 띠는 넷 그대로다', () => {
+    pathname.mockReturnValue('/announce')
+    render(
+      <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} desk>
+        <h1>공지사항 본문</h1>
+      </AppShell>,
+    )
+    const main = screen.getByRole('main')
+    expect(within(main).queryByText('공지사항 본문')).toBeNull()
+    expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('데스크 계정은 볼 수 없는 화면이에요')
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(DESK_STRIP)
+  })
+
+  it.each([false, true])('AC-2759.2: 원장·관리자(관리자 %s) 앱 틀은 /announce에서 본문을 그대로 그리고 탭 띠의 공지사항이 지금 탭이다', (isAdmin) => {
+    pathname.mockReturnValue('/announce')
+    render(
+      <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={isAdmin}>
+        <h1>공지사항 본문</h1>
+      </AppShell>,
+    )
+    expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('공지사항 본문')
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(STRIP)
+    expect(announceLink().getAttribute('aria-current')).toBe('page')
   })
 })
 
