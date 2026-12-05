@@ -1,7 +1,6 @@
-import type { StatsCalendarShown } from '@/components/stats/sections/CalendarSection'
 import { groupKey } from '@/components/stats/treatmentView'
 import { BOARD_TOTALS_TABS, type BoardTotals } from '@/lib/analytics/board'
-import type { BoardAppt, BoardComputeInput } from '@/lib/analytics/board/input'
+import type { BoardComputeInput } from '@/lib/analytics/board/input'
 import { computePeople } from '@/lib/analytics/board/people'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { doctorRx } from '@/lib/analytics/doctorRx'
@@ -9,11 +8,9 @@ import { doctorStats } from '@/lib/analytics/doctorStats'
 import { visitHours } from '@/lib/analytics/visitHours'
 import { createPatientIds } from '@/lib/parsers/bit'
 import type { RxGroupDef } from '@/types/analysis'
-import type { CalCountRow, CalSettings, CalSlotRow } from '@/types/calendar'
 import type { DayPayload } from '@/types/payload'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SnapshotBitBody } from '@/types/snapshot'
-import type { Leave, StaffMember, WeekPlan } from '@/types/staff'
 import type { DoctorLines, PatientMix } from '@/types/stats'
 import type { BoardPeriod, DoctorGoal } from '@/types/statsBoard'
 import type { SunapRates } from '@/types/sunap'
@@ -25,10 +22,11 @@ import {
   toStatsExtra,
   type StatsRowsData,
 } from '@/workers/stats/helperData'
-import { blankSources, type BoardSources, type WorkSchedule } from '../collect'
+import { blankSources, type BoardSources } from '../collect'
 
-// 원장님·치료사 탭 시험 자료(spec stats-board design.md 파일 지도 'fixtures/<탭>.ts'). 차트번호 · 이름 · 금액 · 일정은 모두 지어낸 값이다.
-// 도우미 답(2026-05-01 ~ 2026-12-04, 환자 30명, 원장님 둘)을 지금 셈(doctorStats · doctorRx · computePeople)에 넣어 BoardSources를 만든다
+// 원장님 탭 시험 자료(spec stats-board design.md 파일 지도 'fixtures/<탭>.ts'). 차트번호 · 이름 · 금액은 모두 지어낸 값이다.
+// 도우미 답(2026-05-01 ~ 2026-12-04, 환자 30명, 원장님 둘)을 지금 셈(doctorStats · doctorRx · computePeople)에 넣어 BoardSources를 만든다.
+// 치료사 카드(61~67)를 뺐으므로(REQ-10032) 예약 · 근무표 · 시행자 예약 자료는 없다
 
 export const PEOPLE_TODAY = '2026-12-05'
 const DATA_FROM = '2026-05-01'
@@ -157,17 +155,8 @@ function rowsData(over: { from?: string; nonPays?: boolean } = {}): StatsRowsDat
   }
 }
 
-// 예약: 도수 받은 날은 치료사 1, 충격파 받은 날은 치료사 2(환자 9는 안 옴 한 번), 시행자 없는 예약 하나
-const APPTS: BoardAppt[] = [
-  ...DAYS.filter((day) => day.codes.includes('DS060')).map((day): BoardAppt => ({ chart: day.chart, day: day.day, staff: 's1', kind: 'dosu', state: 'came', made: null })),
-  ...DAYS.filter((day) => day.codes.includes('ESW1')).map((day): BoardAppt => ({ chart: day.chart, day: day.day, staff: 's2', kind: 'shock', state: 'came', made: null })),
-  { chart: PEOPLE_CHARTS[8]!, day: '2026-11-20', staff: 's1', kind: 'dosu', state: 'noshow', made: null },
-  { chart: PEOPLE_CHARTS[1]!, day: '2026-11-21', staff: 's2', kind: 'shock', state: 'cancel', made: null },
-  { chart: PEOPLE_CHARTS[2]!, day: '2026-11-25', staff: null, kind: 'dosu', state: 'came', made: null },
-]
-
 export function peopleInput(range: { from: string; to: string }, over: { from?: string; nonPays?: boolean } = {}): BoardComputeInput {
-  return { range, prev: null, today: PEOPLE_TODAY, rows: rowsData(over), groups: DEFS, codeNames: {}, appts: APPTS }
+  return { range, prev: null, today: PEOPLE_TODAY, rows: rowsData(over), groups: DEFS, codeNames: {}, appts: [] }
 }
 
 const board = (people: BoardTotals['people']): BoardTotals => ({
@@ -189,7 +178,7 @@ const RATES = (visits: number, first: number): SunapRates => ({
   ret_block: Math.trunc(visits / 6),
 })
 
-/** 비트 칸 환자층(21) — 원장님·치료사 탭은 쓰지 않지만 저장본 모양을 다 채워 다른 탭 모으기도 던지지 않게 한다(AC-10026.3) */
+/** 비트 칸 환자층(21) — 원장님 탭은 쓰지 않지만 저장본 모양을 다 채워 다른 탭 모으기도 던지지 않게 한다(AC-10026.3) */
 const mixOf = (people: number, visits: number): PatientMix => ({
   total: { people, visits },
   compared: false,
@@ -262,102 +251,13 @@ function savedDays(): DayPayload[] {
   })
 }
 
-const STAFF: CalSettings['staff'] = [
-  { id: 's1', name: '치료사 1', mark: '1', color: 'sage' },
-  { id: 's2', name: '치료사 2', mark: '2', color: 'grape' },
-]
-const SETTINGS: CalSettings = {
-  kinds: [
-    { id: 'dosu', name: '도수', len: 30, color: null, words: ['도수'] },
-    { id: 'shock', name: '충격파', len: 15, color: 'sage', words: ['충격파'] },
-  ],
-  staff: STAFF,
-  openHour: 9,
-  closeHour: 18,
-  sunday: false,
-}
-
-function calendar(): StatsCalendarShown {
-  const status = (state: BoardAppt['state']) => (state === 'came' ? 'came' : state === 'noshow' ? 'noshow' : 'cancel')
-  const named = (staff: string | null) => STAFF.find((s) => s.id === staff)?.name ?? null
-  const kindName = (kind: string | null) => (kind === 'shock' ? '충격파' : '도수')
-  const rows: CalCountRow[] = APPTS.map((appt) => ({
-    day: appt.day,
-    staffId: appt.staff,
-    staffName: named(appt.staff),
-    kindId: appt.kind ?? 'dosu',
-    kindName: kindName(appt.kind),
-    status: status(appt.state),
-    auto: null,
-    origDay: appt.state === 'change' ? addDays(appt.day, -1) : null,
-    gMoved: false,
-  }))
-  const slots: CalSlotRow[] = APPTS.map((appt, n) => ({
-    day: appt.day,
-    staffId: appt.staff,
-    staffName: named(appt.staff),
-    kindId: appt.kind ?? 'dosu',
-    kindName: kindName(appt.kind),
-    status: status(appt.state),
-    auto: null,
-    start: (9 + (n % 8)) * 60,
-    len: 30,
-    chart: appt.chart,
-  }))
-  return { rows, today: PEOPLE_TODAY, onReread: () => {}, settings: SETTINGS, slots: { rows: slots, offs: [] } }
-}
-
-const member = (id: string, name: string, job: StaffMember['job']): StaffMember => ({
-  id,
-  name,
-  job,
-  jobOther: null,
-  employment: 'regular',
-  weeklyHours: 40,
-  hiredOn: '2025-01-01',
-  leftOn: null,
-  phone: null,
-  birthday: null,
-  address: null,
-  bank: null,
-  accountNo: null,
-  calendarStaffId: null,
-  memo: null,
-  usedBefore: 0,
-  usedBeforeFrom: null,
-  carryStart: 0,
-  registeredOn: '2025-01-01',
-})
-const weekday = (shift: WeekPlan['week'][number]): WeekPlan['week'] => [shift, shift, shift, shift, shift, null, null]
-const leave = (n: number, staffId: string, day: string, kind: Leave['kind'], part: Leave['part']): Leave => ({
-  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
-  groupId: `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`,
-  staffId,
-  day,
-  kind,
-  part,
-  paid: true,
-  memo: null,
-})
-// 치료사 1: 월~금 9~18시(점심 13~14시) · 11/10 하루 휴가, 치료사 2: 월~금 10~19시(점심 없음) · 11/12 오전 반차, 간호사는 물리치료사가 아님
-export const PEOPLE_SCHEDULE: WorkSchedule = {
-  members: [member('m1', '치료사 1', '물리치료사'), member('m2', '치료사 2', '물리치료사'), member('m3', '간호사 1', '간호사')],
-  plans: [
-    { id: 'p1', staffId: 'm1', from: '2025-01-01', week: weekday({ start: 540, end: 1080, lunchFrom: 780, lunchTo: 840 }), sat: 'every' },
-    { id: 'p2', staffId: 'm2', from: '2025-01-01', week: weekday({ start: 600, end: 1140, lunchFrom: null, lunchTo: null }), sat: 'every' },
-    { id: 'p3', staffId: 'm3', from: '2025-01-01', week: weekday({ start: 540, end: 1080, lunchFrom: 780, lunchTo: 840 }), sat: 'every' },
-  ],
-  changes: [],
-  leaves: [leave(1, 'm1', '2026-11-10', 'annual', null), leave(2, 'm2', '2026-11-12', 'half', 'am'), leave(3, 'm3', '2026-11-11', 'annual', null)],
-}
-
 const GOALS: DoctorGoal[] = [
   { month: '2026-11', doctor: '원장 A', visits: 60, newPatients: 8, revenue: 3000000 },
   { month: '2026-11', doctor: '원장 B', visits: 50, newPatients: null, revenue: 2500000 },
   { month: '2026-12', doctor: '원장 A', visits: 10, newPatients: 2, revenue: 500000 },
 ]
 
-/** 저장본 m 열쇠마다(그 달 전체, 끝은 자료 끝 날까지) 원장님·치료사 합계 */
+/** 저장본 m 열쇠마다(그 달 전체, 끝은 자료 끝 날까지) 원장님 탭 합계 */
 function monthTotals(): Partial<Record<string, BoardTotals>> {
   const months: Partial<Record<string, BoardTotals>> = {}
   for (let month = monthOf(DATA_FROM); compareYmd(`${month}-01`, DATA_TO) <= 0; month = addMonths(month, 1)) {
@@ -368,7 +268,7 @@ function monthTotals(): Partial<Record<string, BoardTotals>> {
 }
 
 /**
- * 원장님·치료사 탭 BoardSources. longShort = 최근 6달 첫날을 덮지 못한 답(58 빈 자리),
+ * 원장님 탭 BoardSources. longShort = 최근 6달 첫날을 덮지 못한 답(58 빈 자리),
  * noNonPay = 비급여 줄 없는 답(도우미 0.18.0 미만, 59 빈 자리)
  */
 export function peopleSources(p: BoardPeriod = PEOPLE_PERIODS.last, opts: { longShort?: boolean; noNonPay?: boolean } = {}): BoardSources {
@@ -383,12 +283,10 @@ export function peopleSources(p: BoardPeriod = PEOPLE_PERIODS.last, opts: { long
     doctorRx: doctorRxOf(range),
     lines: PEOPLE_LINES,
     days: savedDays(),
-    calendar: calendar(),
     sunap: { closed: [], groups: 'chosen', onReread: () => {} },
     rxGroups: PEOPLE_RX_GROUPS,
     doctors: PEOPLE_DOCTORS,
     clinic: { name: '시험 의원', emr: 'bit', hours: null },
-    schedule: PEOPLE_SCHEDULE,
     server: { adCosts: [], doctorGoals: GOALS, groupGoals: [], peers: null },
     helper: { version: '0.18.0', board: true },
   }

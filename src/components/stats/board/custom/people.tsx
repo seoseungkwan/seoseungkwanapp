@@ -6,7 +6,7 @@ import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/
 import type { TableModel } from '@/types/statsBoard'
 import type { CustomMap, CustomProps } from './index'
 
-// 원장님·치료사 탭 특수 부품(spec stats-board design.md §1 custom, REQ-10015). 53b 신환 재방문 · 53d 총투여량 카드는 원장님 줄(만든 처방 줄)로
+// 원장님 탭 특수 부품(spec stats-board design.md §1 custom, REQ-10015). 53b 신환 재방문 · 53d 총투여량 카드는 원장님 줄(만든 처방 줄)로
 // 숫자를 내므로, 통계 화면(쓰기 됨)이면 지금 줄 만들기 상자(DoctorLineEditor + useDoctorLines, 저장은 lib/storage/doctorLines)를 표 위에 둔다.
 // 관리자 보는 중 · 보고 미리 보기(readOnly) · 받는 HTML(report)이면 표(fallback)만 그리고 저장소를 부르지 않는다.
 // 만든 줄은 다음에 불러올 때 숫자에 들어간다(Worker 묻기는 통계 화면 몫)

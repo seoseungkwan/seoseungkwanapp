@@ -152,7 +152,7 @@ describe('AC-10026.3 collectAll은 탭 모으기 하나가 던져도 멈추지 �
     ])
   })
 
-  it('AC-10026.3: 원장님·치료사 시험 자료처럼 bit에 mix가 없어도 던지지 않고 환자 탭 mix만 비운다(원장님·치료사 조각은 그대로)', () => {
+  it('AC-10026.3: 원장님 시험 자료처럼 bit에 mix가 없어도 던지지 않고 환자 탭 mix만 비운다(원장님 조각은 그대로)', () => {
     mode.real = true
     const src = peopleSources()
     const noMix: BoardSources = { ...src, bit: src.bit === null ? null : ({ ...src.bit, mix: {} } as unknown as typeof src.bit) }
@@ -237,7 +237,7 @@ function mergedSources(): BoardSources {
 }
 
 describe('AC-10026.4 합친 갈래: 모든 탭 시험 자료를 합친 BoardSources로 모든 항목 모델이 던지지 않고 NaN이 없다', () => {
-  it('AC-10026.4: 항목 95개 × 거르기(전체 · 원장님 · 처방 묶음 · 원장님×묶음 · 작년 비교)', () => {
+  it('AC-10026.4: 항목 전부(BOARD_ITEMS) × 거르기(전체 · 원장님 · 처방 묶음 · 원장님×묶음 · 작년 비교)', () => {
     mode.real = true
     const src = mergedSources()
     let data: ReturnType<typeof collectAll> | undefined
@@ -246,7 +246,6 @@ describe('AC-10026.4 합친 갈래: 모든 탭 시험 자료를 합친 BoardSour
     const group = data!.clinic.groups[0]!.key
     const all: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
     const ctxs: BoardCtx[] = [all, { ...all, doc }, { ...all, rx: { kind: 'group', key: group } }, { ...all, doc, rx: { kind: 'group', key: group } }, { ...all, cmp: 'yoy' }]
-    expect(BOARD_ITEMS).toHaveLength(95)
     const problems: string[] = []
     for (const item of BOARD_ITEMS)
       for (const ctx of ctxs) {
