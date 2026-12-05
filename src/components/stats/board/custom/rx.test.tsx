@@ -48,11 +48,11 @@ describe('AC-10014.1 43 처방 골라 보기 특수 부품', () => {
     expect(customOf('c48').key).toBe('c48')
   })
 
-  it('AC-10014.1: 저장된 고른 처방을 읽어 칩 · 표 줄 · 한 줄 글(고른 처방 n개 · 건수 합)을 그린다', async () => {
+  it('AC-10014.1 · AC-10034.3: 저장된 고른 처방을 읽어 칩 · 표 줄 · 한 줄 글(고른 처방 n개 · 건수 합)을 그린다', async () => {
     draw('c43')
     expect(screen.getByText('고른 처방을 읽는 중이에요')).toBeTruthy()
     const table = await screen.findByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['코드', '이름', '건수', '신환', '재진', '지난 30일 대비'])
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '지난 30일보다'])
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(1)
     expect(rows[0]!.textContent).toContain('DS060')
@@ -119,10 +119,11 @@ describe('AC-10014.1 43 처방 골라 보기 특수 부품', () => {
     expect(readRxPicks).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-10014.1: 보고(종이)에서는 저장을 읽지 않고 많은 차례 표(fallback)를 그린다', () => {
+  it('AC-10014.1 · AC-10034.3: 보고(종이)에서는 저장을 읽지 않고 많은 차례 표(fallback)를 그린다', () => {
     draw('c43', { mode: 'report' })
     expect(readRxPicks).not.toHaveBeenCalled()
     const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '지난 30일보다'])
     expect(within(table).getAllByRole('row')[1]!.textContent).toContain('PT01')
   })
 })

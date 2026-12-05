@@ -27,6 +27,10 @@ const YOY: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'yoy' }
 const CTXS = [ALL, DOC, GROUP(1), CODE, YOY, { ...DOC, rx: { kind: 'group', key: RX_KEYS[2]! } } as BoardCtx]
 
 const IDS = ['cRX', 'c42', 'c45', 'c46', 'c43', 'c44', 'c47', 'c48', 'c49']
+const NOT_LOADED = {
+  title: '이 기간 숫자가 아직 없어요',
+  text: '비트 PC에서 [이 기간 불러오기]를 누르면 보여요. 다른 병원을 볼 때는 그 병원 비트 PC에서 웹앱을 열면 저장돼요.',
+}
 
 function model(id: string, data: BoardData = rxData(), ctx: BoardCtx = ALL): CardModel {
   const fn = MODELS[id]
@@ -61,12 +65,12 @@ describe('AC-10014.1 탭 카드 아홉 모두 모델이 있다', () => {
 })
 
 describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
-  it('AC-10014.2: 머리 칸 · 묶음 여덟 줄 · 줄 열쇠 · 코드 펼침 · 아래 안내 글', () => {
+  it('AC-10014.2 · AC-10034.3: 머리 칸 · 묶음 여덟 줄 · 줄 열쇠 · 코드 펼침 · 아래 안내 글', () => {
     const m = ok(model('cRX'))
     const viz = vizOf(m, 'table')
     expect(viz).toMatchObject({ sortable: true, expandable: true, clickRows: true })
     expect(viz.table).toEqual(m.table)
-    expect(m.table.head).toEqual(['처방', '환자', '신환', '재진', '내원(건)', '매출', '건당', '7일', '14일', '30일', '1회 비율', '지난 30일 대비'])
+    expect(m.table.head).toEqual(['처방', '환자 (명)', '신환 (명)', '재진 (건)', '내원 (건)', '매출', '한 번 평균 진료비', '7일 안 다시 받음', '14일 안 다시 받음', '30일 안 다시 받음', '한 번만 받음', '지난 30일보다 내원'])
     expect(m.table.lefts).toEqual([0])
     expect(m.table.rows.map((row) => row[0])).toEqual(RX_BOARD_GROUPS.map((g) => g.name))
     expect(m.table.rowKeys).toEqual(RX_KEYS)
@@ -74,7 +78,7 @@ describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
     expect(m.table.children?.[RX_KEYS[7]!]?.map((row) => row[0])).toEqual(['TR01'])
     // 아래 안내 글('줄을 누르면 …')은 표 그림(viz/Table, clickRows)이 그린다 — 비교 한 줄에 또 쓰지 않는다(두 번 보임)
     expect(m.compare).toBeNull()
-    expect(m.phrase).toBe('처방 8묶음 · 코드 12개')
+    expect(m.phrase).toBe('처방 묶음 8개 · 코드 12개를 한 표에 모았어요')
   })
 
   it('AC-10014.3: 칸 값 — 환자 · 신환 · 재진 · 내원 · 매출(만 원 버림) · 건당 · 재방문율(무리 기준, 소수 첫째 버림) · 1회 비율 · 비교', () => {
@@ -117,27 +121,27 @@ describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
     }
   })
 
-  it('AC-10005.2: 처방을 고르면 줄은 그대로이고 한 줄 글이 그 처방 숫자다(묶음 · 코드)', () => {
-    expect(ok(model('cRX', rxData(), GROUP(1))).phrase).toBe('도수치료 · 환자 108명 · 내원 270건')
-    expect(ok(model('cRX', rxData(), CODE)).phrase).toBe('DS060 도수치료 60분 · 환자 43명 · 내원 108건')
+  it('AC-10005.2 · AC-10034.3: 처방을 고르면 줄은 그대로이고 한 줄 글이 그 처방 숫자다(묶음 · 코드)', () => {
+    expect(ok(model('cRX', rxData(), GROUP(1))).phrase).toBe('도수치료: 환자 108명이 모두 270건 받았어요')
+    expect(ok(model('cRX', rxData(), CODE)).phrase).toBe('DS060 도수치료 60분: 환자 43명이 모두 108건 받았어요')
     expect(ok(model('cRX', rxData(), GROUP(1))).table.rows).toHaveLength(8)
   })
 
-  it('AC-10014.2: 비교 이름은 고른 비교를 따른다(달 · 작년 같은 때)', () => {
-    expect(ok(model('cRX', rxData(rxSources({ period: RX_PERIOD_LAST })))).table.head.at(-1)).toBe('10월 대비')
+  it('AC-10014.2 · AC-10034.3: 비교 이름은 고른 비교를 따른다(달 · 작년 같은 때)', () => {
+    expect(ok(model('cRX', rxData(rxSources({ period: RX_PERIOD_LAST })))).table.head.at(-1)).toBe('10월보다 내원')
     const yoy = ok(model('cRX', rxData(), YOY))
-    expect(yoy.table.head.at(-1)).toBe('작년 같은 때 대비')
+    expect(yoy.table.head.at(-1)).toBe('작년 같은 때보다 내원')
     expect(yoy.table.rows.every((row) => row.at(-1) === null)).toBe(true)
     expect(yoy.compare).toBe('작년 같은 달과는 견줄 수 없어요')
   })
 })
 
 describe('AC-10014.1 이미 있는 카드(42 · 45 · 43 · 44)는 지금 셈과 같은 숫자다', () => {
-  it('AC-10014.1: 42 묶음별 추세 = 저장된 날 묶음 줄(신환 · 재진 · 환자 대비 · 비교)', () => {
+  it('AC-10014.1 · AC-10034.3: 42 묶음별 추세 = 저장된 날 묶음 줄(신환 · 재진 · 전체 내원 중 · 비교)', () => {
     const data = rxData()
     const saved = data.slices.rx.saved!
     const m = ok(model('c42', data))
-    expect(m.table.head).toEqual(['묶음', '신환 (명)', '재진 (건)', '환자 대비', '지난 30일 대비'])
+    expect(m.table.head).toEqual(['치료 묶음', '신환 (명)', '재진 (건)', '전체 내원 중', '지난 30일보다'])
     expect(m.table.rowKeys).toEqual(RX_KEYS)
     const g = saved.groups[RX_KEYS[0]!]!
     expect(m.table.rows[0]?.slice(0, 3)).toEqual(['물리치료', `${g.newCount.toLocaleString('en-US')}명`, `${g.returningCount.toLocaleString('en-US')}건`])
@@ -165,7 +169,7 @@ describe('AC-10014.1 이미 있는 카드(42 · 45 · 43 · 44)는 지금 셈과
     expect(ok(model('c45', data, GROUP(1))).phrase).toBe(`도수치료 ${viz.rows[1]?.text}`)
   })
 
-  it('AC-10014.1: 43 처방 골라 보기 = 저장된 날 코드 줄(특수 부품, 받는 HTML은 많은 차례 10줄 표)', () => {
+  it('AC-10014.1 · AC-10034.3: 43 처방 골라 보기 = 저장된 날 코드 줄(특수 부품, 받는 HTML은 많은 차례 10줄 표)', () => {
     const data = rxData()
     const m = ok(model('c43', data))
     const viz = vizOf(m, 'custom')
@@ -176,29 +180,28 @@ describe('AC-10014.1 이미 있는 카드(42 · 45 · 43 · 44)는 지금 셈과
     expect(shown.rows.map((row) => row.code)).toEqual(saved.map((line) => line.key.slice(5)))
     expect(shown.rows[0]).toMatchObject({ code: 'PT01', name: '물리치료 기본', count: saved[0]!.count })
     expect(shown.rows[0]?.cells.slice(0, 5)).toEqual(['PT01', '물리치료 기본', `${saved[0]!.count.toLocaleString('en-US')}건`, `${saved[0]!.newCount}명`, `${saved[0]!.returningCount.toLocaleString('en-US')}건`])
-    expect(viz.fallback.head).toEqual(['코드', '이름', '건수', '신환', '재진', '지난 30일 대비'])
+    expect(viz.fallback.head).toEqual(['코드', '이름', '건수', '신환 (명)', '재진 (건)', '지난 30일보다'])
     expect(viz.fallback.rows.length).toBeLessThanOrEqual(10)
     expect(viz.fallback.rowKeys?.[0]).toBe('code:PT01')
     expect(viz.fallback.rows[0]?.slice(0, 2)).toEqual(['PT01', '물리치료 기본'])
   })
 
-  it('AC-10014.1: 44 함께 받은 치료 = 기준 묶음 날 가운데 함께 받은 날 몫(doctorRx 셈과 같은 합계, 소수 첫째 버림), 앞 묶음 다섯', () => {
-    const viz = vizOf(model('c44'), 'heat')
+  it('AC-10014.1 · AC-10034.3: 44 함께 받은 치료 = 기준 묶음 날 가운데 함께 받은 날 비율(doctorRx 셈과 같은 합계, 소수 첫째 버림), 앞 묶음 다섯 — 색칸은 표에', () => {
+    const m = ok(model('c44'))
     const five = RX_BOARD_GROUPS.slice(0, 5).map((g) => g.name)
-    expect(viz.rows).toEqual(five)
-    expect(viz.cols).toEqual(five)
-    expect(viz.unit).toBe('%')
+    expect(m.table.head).toEqual(['이 치료를 받은 날', ...five])
+    expect(m.table.rows.map((row) => row[0])).toEqual(five)
     const base = RX_TOTALS.all.together.base[RX_KEYS[0]!]!
     const pair = RX_TOTALS.all.together.pairs[`${RX_KEYS[0]}>${RX_KEYS[1]}`]!
-    expect(viz.cells[0]?.[1]).toBe(Math.trunc((pair * 1000) / base) / 10)
-    expect(viz.cells[0]?.[0]).toBeNull()
-    expect(ok(model('c44')).table.rowKeys).toEqual(RX_KEYS.slice(0, 5))
-    expect(ok(model('c44')).phrase).toMatch(/^.+ 받은 날 \d+(\.\d)?%는 .+도 받아요$/)
+    expect(m.table.rows[0]?.[2]).toBe(`${(Math.trunc((pair * 1000) / base) / 10).toFixed(1)}%`)
+    expect(m.table.rows[0]?.[1]).toBeNull()
+    expect(m.table.rowKeys).toEqual(RX_KEYS.slice(0, 5))
+    expect(m.phrase).toMatch(/^.+[을를] 받은 날 가운데 \d+(\.\d)?%는 .+도 함께 받아요$/)
   })
 })
 
 describe('AC-10014.4 46 진료만 온 비율 · 47 치료 넘어감 흐름', () => {
-  it('AC-10014.4: 46 = 달마다 진료만 온 내원 ÷ 내원(12달, 이번 달 집계 중), 큰 숫자는 마지막 다 찬 달', () => {
+  it('AC-10014.4 · AC-10034.3: 46 = 달마다 진료만 온 내원 ÷ 내원(12달, 이번 달 집계 중), 큰 숫자는 마지막 다 찬 달', () => {
     const m = ok(model('c46'))
     const viz = vizOf(m, 'bars')
     expect(viz.labels).toEqual(['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'])
@@ -207,7 +210,7 @@ describe('AC-10014.4 46 진료만 온 비율 · 47 치료 넘어감 흐름', () 
     expect(viz).toMatchObject({ unit: '%', partialLast: true })
     expect(m.num).toEqual({ value: 15.7, unit: '%', digits: 1 }) // 11월 330 ÷ 2100
     expect(m.delta).toEqual({ abs: -0.4, pct: null, unit: '%', rate: true, better: 'down' }) // 10월 16.1%
-    expect(m.compare).toBe('치료 없이 진찰·약만 받은 내원 330건')
+    expect(m.compare).toBe('11월 내원 2,100건 가운데 330건이 진찰·약만 받았어요')
     expect(m.alt).toMatchObject({ kind: 'lines', labels: viz.labels, unit: '%' })
   })
 
@@ -223,7 +226,7 @@ describe('AC-10014.4 46 진료만 온 비율 · 47 치료 넘어감 흐름', () 
     expect(model('c46', rxData(rxSources({ months: {}, totals: null }))).kind).toBe('empty')
   })
 
-  it('AC-10014.4: 47 = 첫 치료 묶음 → 다음 내원 다른 묶음 짝마다 몫, 몫 큰 차례 상위 6줄', () => {
+  it('AC-10014.4 · AC-10034.3: 47 = 첫 치료 묶음 → 다음 내원 다른 묶음 짝마다 비율, 큰 차례 상위 6줄', () => {
     const m = ok(model('c47'))
     const viz = vizOf(m, 'hbars')
     expect(viz.rows).toHaveLength(6)
@@ -231,7 +234,7 @@ describe('AC-10014.4 46 진료만 온 비율 · 47 치료 넘어감 흐름', () 
     expect([...values].sort((a, b) => b - a)).toEqual(values)
     expect(viz.rows[0]?.label).toBe('주사 → 도수치료')
     expect(m.phrase).toBe(`주사 받은 신환 ${viz.rows[0]?.text}가 다음에 도수치료로 넘어가요`)
-    expect(m.table.head).toEqual(['첫 치료', '다음 치료', '몫'])
+    expect(m.table.head).toEqual(['첫날 치료', '다음 번 치료', '첫날 그 치료 받은 신환 중'])
   })
 
   it('AC-10005.2: 47 처방을 고르면 그 처방에서 넘어간 줄만 보인다(없으면 모두)', () => {
@@ -242,7 +245,7 @@ describe('AC-10014.4 46 진료만 온 비율 · 47 치료 넘어감 흐름', () 
 })
 
 describe('AC-10014.5 48 · 49 상병 부위', () => {
-  it('AC-10014.5: 48 = 부위마다 환자 · 매출(환자 많은 차례, 0명 부위 뺌, 기타는 끝), 기타 [펼치기] 자료는 코드 · N명과 그 밖 한 줄', () => {
+  it('AC-10014.5 · AC-10034.3: 48 = 부위마다 환자 · 매출(환자 많은 차례, 0명 부위 뺌, 기타는 끝), 기타 [펼치기] 자료는 코드 · N명과 그 밖 한 줄', () => {
     const m = ok(model('c48'))
     const viz = vizOf(m, 'custom')
     expect(viz.key).toBe('c48')
@@ -257,7 +260,7 @@ describe('AC-10014.5 48 · 49 상병 부위', () => {
       ['그 밖 4개 코드', '9명', null],
     ])
     expect(m.table).toEqual(fallback)
-    expect(m.phrase).toBe('허리 환자가 가장 많아요 (29.4%)') // 412 ÷ 1,399(기타 포함 부위 합)
+    expect(m.phrase).toBe('허리 환자가 가장 많아요 (전체 환자의 29.4%)') // 412 ÷ 1,399(기타 포함 부위 합)
     const shown = viz.data as { rows: { label: string; value: number; text: string }[]; other: unknown[] }
     expect(shown.rows).toHaveLength(8)
     expect(shown.rows[0]).toMatchObject({ label: '허리', value: 412, text: '412명 · 3,502만원' })
@@ -270,14 +273,14 @@ describe('AC-10014.5 48 · 49 상병 부위', () => {
     })
   })
 
-  it('AC-10014.5: 49 = 부위마다 내원 가운데 묶음을 받은 몫(소수 첫째 버림), 내원 많은 차례 · 기타 끝, 앞 묶음 다섯', () => {
-    const viz = vizOf(model('c49'), 'heat')
-    expect(viz.rows).toEqual(['허리', '무릎', '어깨', '목', '손목·손', '발목·발', '팔꿈치', '기타'])
-    expect(viz.cols).toEqual(RX_BOARD_GROUPS.slice(0, 5).map((g) => g.name))
+  it('AC-10014.5 · AC-10034.3: 49 = 부위마다 내원 가운데 묶음을 받은 비율(소수 첫째 버림), 내원 많은 차례 · 기타 끝, 앞 묶음 다섯 — 모든 칸은 표에', () => {
+    const m = ok(model('c49'))
+    expect(m.table.rows.map((row) => row[0])).toEqual(['허리', '무릎', '어깨', '목', '손목·손', '발목·발', '팔꿈치', '기타'])
+    expect(m.table.head).toEqual(['부위', ...RX_BOARD_GROUPS.slice(0, 5).map((g) => g.name)])
     const back = RX_TOTALS.all.dx!.parts.find((p) => p.part === 'back')!
-    expect(viz.cells[0]?.[0]).toBe(Math.trunc((back.groups[RX_KEYS[0]!]! * 1000) / back.visits) / 10)
-    expect(viz.cells[0]).toHaveLength(5)
-    expect(ok(model('c49')).phrase).toMatch(/^.+ 환자는 .+[을를] 더 많이 받아요 \(\d+(\.\d)?%\)$/)
+    expect(m.table.rows[0]?.[1]).toBe(`${(Math.trunc((back.groups[RX_KEYS[0]!]! * 1000) / back.visits) / 10).toFixed(1)}%`)
+    expect(m.table.rows[0]).toHaveLength(6)
+    expect(m.phrase).toMatch(/^.+ 환자는 다른 부위보다 .+[을를] 더 많이 받아요 \(내원의 \d+(\.\d)?%\)$/)
   })
 
   it('AC-10014.5: 0.18.0 미만 도우미(상병 없음)면 48 · 49는 "도우미를 업데이트하면 보여요"다', () => {
@@ -296,9 +299,9 @@ describe('AC-10004.6 빈 자리 까닭', () => {
     for (const id of ['cRX', 'c46', 'c44', 'c47', 'c48', 'c49']) expect(model(id, data)).toEqual({ kind: 'empty', note: { title: '의사랑 의원은 셀 수 없어요', text: '' } })
   })
 
-  it('AC-10004.6: board 합계가 없으면 비트 칸 카드는 지금 BitEmpty 글이고, 저장된 날이 없으면 42 · 45 · 43은 자료 없음이다', () => {
+  it('AC-10004.6 · AC-10034.5: board 합계가 없으면 비트 칸 카드는 아직 숫자가 없다는 안내이고, 저장된 날이 없으면 42 · 45 · 43은 자료 없음이다', () => {
     const data = rxData(rxSources({ totals: null, months: {} }))
-    for (const id of ['cRX', 'c46', 'c44', 'c47']) expect(model(id, data)).toEqual({ kind: 'empty', note: { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' } })
+    for (const id of ['cRX', 'c46', 'c44', 'c47', 'c48', 'c49']) expect(model(id, data)).toEqual({ kind: 'empty', note: NOT_LOADED })
     const noDays = rxData(rxSources({ days: null }))
     for (const id of ['c42', 'c45', 'c43']) expect(model(id, noDays)).toEqual({ kind: 'empty', note: { title: '자료 없음', text: '이 기간에 저장된 처방 숫자가 없어요.' } })
   })
@@ -325,7 +328,7 @@ describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', (
 })
 
 describe('AC-10002.7 위 4칸: 카드 모델과 같은 값', () => {
-  it('AC-10002.7: 치료 받은 내원 = 46의 마지막 다 찬 달 (내원 − 진료만) ÷ 내원, 변화는 %p', () => {
+  it('AC-10002.7 · AC-10034.6: 치료 받은 내원 = 46의 마지막 다 찬 달 (내원 − 진료만) ÷ 내원, 변화는 비율 변화(rate, 글은 format.ts가 앞%→이번%로 씀)', () => {
     expect(rxSummaryCell(rxData(), ALL, '치료 받은 내원')).toEqual({
       num: { value: 84.2, unit: '%', digits: 1 },
       delta: { abs: 0.4, pct: null, unit: '%', rate: true, better: 'up' },
@@ -341,5 +344,131 @@ describe('AC-10002.7 위 4칸: 카드 모델과 같은 값', () => {
     expect(cell?.delta).toMatchObject({ abs: g.count - g.prev!, unit: '건', rate: false, better: 'up' })
     expect(rxSummaryCell(data, ALL, 'grp9')).toBeNull()
     expect(rxSummaryCell(data, ALL, '모르는 칸')).toBeNull()
+  })
+})
+
+describe('AC-10034.3 진료·처방 쉬운 말(design.md §19-C, models/rx 자리)', () => {
+  /** 저장된 날 묶음 줄 하나의 비교 값을 건수 절반으로 줄여 그 묶음이 가장 많이 늘게 한다 */
+  function grown(i: number): { data: BoardData; p: number } {
+    const data = structuredClone(rxData())
+    const saved = data.slices.rx.saved!
+    for (const line of Object.values(saved.groups)) if (line !== null) line.prev = line.count
+    const line = saved.groups[RX_KEYS[i]!]!
+    if (line.count < 2) line.count = 10 // 시험 자료에 건수가 없는 묶음(견인)은 지어낸 건수를 넣는다
+    line.prev = Math.trunc(line.count / 2)
+    return { data, p: Math.trunc(((line.count - line.prev) * 1000) / line.prev) }
+  }
+  const f1 = (p: number) => `${Math.trunc(p / 10).toLocaleString('en-US')}.${p % 10}`
+
+  it('AC-10034.3: 42 머리 글은 {묶음}이 {비교}보다 가장 많이 늘었어요 (건수 ▲ n%)이고 받침에 따라 이/가다', () => {
+    const one = grown(1)
+    expect(ok(model('c42', one.data)).phrase).toBe(`도수치료가 지난 30일보다 가장 많이 늘었어요 (건수 ▲ ${f1(one.p)}%)`)
+    const last = grown(7)
+    expect(ok(model('c42', last.data)).phrase).toBe(`견인이 지난 30일보다 가장 많이 늘었어요 (건수 ▲ ${f1(last.p)}%)`)
+  })
+
+  it('AC-10034.3: 45 표 머리는 치료 묶음 · 건수 · {비교}보다다', () => {
+    expect(ok(model('c45')).table.head).toEqual(['치료 묶음', '건수', '지난 30일보다'])
+    expect(ok(model('c45', rxData(rxSources({ period: RX_PERIOD_LAST })))).table.head.at(-1)).toBe('10월보다')
+  })
+
+  it('AC-10034.3: 46 표 머리 · 범례는 진찰·약만이고, 달 자료가 없으면 꼬리 글은 {기간} 내원 {전체}건 가운데 {n}건이다', () => {
+    const m = ok(model('c46'))
+    expect(m.table.head).toEqual(['달', '진찰·약만 비율', '진찰·약만 받은 내원', '전체 내원'])
+    expect(m.alt).toMatchObject({ kind: 'lines', series: [{ name: '진찰·약만 비율' }] })
+    const flat = ok(model('c46', rxData(rxSources({ months: {} }))))
+    expect(flat.compare).toBe('최근 30일 내원 1,000건 가운데 186건이 진찰·약만 받았어요')
+    expect(flat.table.head).toEqual(['기간', '진찰·약만 비율', '진찰·약만 받은 내원', '전체 내원'])
+  })
+
+  it('AC-10034.3: 44 머리 글은 {A}를 받은 날 가운데 n%는 {B}도 함께 받아요이고, 처방을 고르면 그 줄에서 고른다', () => {
+    expect(ok(model('c44')).phrase).toBe('물리치료를 받은 날 가운데 53.0%는 초음파도 함께 받아요')
+    expect(ok(model('c44', rxData(), GROUP(1))).phrase).toBe('도수치료를 받은 날 가운데 52.9%는 체외충격파도 함께 받아요')
+  })
+
+  it('AC-10034.3: 49 머리 글은 {부위} 환자는 다른 부위보다 {치료}를 더 많이 받아요 (내원의 n%)다', () => {
+    const m = ok(model('c49'))
+    const hit = /^(.+) 환자는 다른 부위보다 (.+)[을를] 더 많이 받아요 \(내원의 (\d+\.\d)%\)$/.exec(m.phrase ?? '')
+    expect(hit).not.toBeNull()
+    const row = m.table.rows.find((line) => line[0] === hit![1])!
+    const col = m.table.head.indexOf(hit![2]!)
+    expect(row[col]).toBe(`${hit![3]}%`)
+  })
+
+  it('AC-10034.3: 피할 말(몫 · 건당 · 추세 · 1회 비율 · 대비)이 카드 글에 없다', () => {
+    for (const id of IDS) {
+      for (const ctx of CTXS) {
+        const text = JSON.stringify(model(id, rxData(), ctx))
+        for (const word of ['몫', '건당', '추세', '1회 비율', '대비']) expect(text.includes(word), `${id} ${word}`).toBe(false)
+      }
+    }
+  })
+})
+
+describe('AC-10034.6 비율 변화 글에 %p가 없다', () => {
+  it('AC-10034.6: 카드 아홉 × 기간 셋 × 거르기 어디에도 %p가 없고, 46 변화는 rate 칸(글은 format.ts가 앞%→이번%로 씀)이다', () => {
+    for (const period of RX_PERIODS) {
+      const data = rxData(rxSources({ period }))
+      for (const id of IDS) for (const ctx of CTXS) expect(JSON.stringify(model(id, data, ctx)).includes('%p'), `${id} ${period.key}`).toBe(false)
+    }
+    expect(ok(model('c46')).delta).toMatchObject({ unit: '%', rate: true })
+  })
+})
+
+describe('AC-10035.2 쉬운 그림(design.md §20 — 44 · 49)', () => {
+  it('AC-10035.2: 44 = hbars 큰 차례 6줄, label {A} 받은 날 → {B}도 · text {p}%(표 칸과 같은 값)', () => {
+    const m = ok(model('c44'))
+    const viz = vizOf(m, 'hbars')
+    expect(viz.rows).toHaveLength(6)
+    const values = viz.rows.map((row) => row.value)
+    expect([...values].sort((a, b) => b - a)).toEqual(values)
+    expect(viz.rows.slice(0, 2)).toEqual([
+      { label: '물리치료 받은 날 → 초음파도', value: 53, text: '53.0%' },
+      { label: '도수치료 받은 날 → 체외충격파도', value: 52.9, text: '52.9%' },
+    ])
+    // 표(색칸 자리)의 같은 칸 글과 같다
+    const names = m.table.head.slice(1)
+    for (const row of viz.rows) {
+      const [, a, b] = /^(.+) 받은 날 → (.+)도$/.exec(row.label)!
+      const line = m.table.rows.find((cells) => cells[0] === a)!
+      expect(line[names.indexOf(b!) + 1]).toBe(row.text)
+    }
+    expect(m.alt).toBeNull()
+  })
+
+  it('AC-10035.2: 44 함께 받은 날이 하나도 없으면 그림이 없다', () => {
+    const totals = structuredClone(RX_TOTALS)
+    totals.all.together.pairs = {}
+    expect(ok(model('c44', rxData(rxSources({ totals: boardTotalsOf(totals) })))).viz).toBeNull()
+  })
+
+  it('AC-10035.2: 49 = sentences 부위마다 {부위} 환자: {치료1} {p1} · {치료2} {p2}(그 줄 큰 두 칸), 부위 차례는 표와 같다', () => {
+    const m = ok(model('c49'))
+    const viz = vizOf(m, 'sentences')
+    expect(viz.rows).toHaveLength(m.table.rows.length)
+    expect(viz.rows[0]).toEqual({ text: '허리 환자: 물리치료 57.9% · 초음파 45.9%', tone: null, sub: null })
+    viz.rows.forEach((row, i) => {
+      const cells = m.table.rows[i]!
+      const ranked = cells
+        .slice(1)
+        .map((cell, j) => ({ name: m.table.head[j + 1]!, text: String(cell), value: Number(String(cell).replace('%', '')) }))
+        .sort((a, b) => b.value - a.value)
+      expect(row.text).toBe(`${cells[0]} 환자: ${ranked[0]!.name} ${ranked[0]!.text} · ${ranked[1]!.name} ${ranked[1]!.text}`)
+    })
+  })
+
+  it('AC-10035.2: 49 0인 칸은 문장에 쓰지 않고, 모든 칸이 0인 부위는 문장 줄이 없다(표에는 남음)', () => {
+    const totals = structuredClone(RX_TOTALS)
+    const parts = totals.all.dx!.parts
+    const back = parts.find((p) => p.part === 'back')!
+    back.groups = { [RX_KEYS[2]!]: back.groups[RX_KEYS[2]!]! }
+    const knee = parts.find((p) => p.part === 'knee')!
+    knee.groups = {}
+    const m = ok(model('c49', rxData(rxSources({ totals: boardTotalsOf(totals) }))))
+    const viz = vizOf(m, 'sentences')
+    const texts = viz.rows.map((row) => row.text)
+    expect(texts.find((text) => text.startsWith('허리 '))).toMatch(/^허리 환자: 주사 \d+\.\d%$/)
+    expect(texts.some((text) => text.startsWith('무릎 '))).toBe(false)
+    expect(m.table.rows.some((row) => row[0] === '무릎')).toBe(true)
   })
 })
