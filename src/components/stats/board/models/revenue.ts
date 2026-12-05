@@ -1,11 +1,13 @@
 import { formatCount } from '@/components/charts/format'
 import { formatManWon, formatWon } from '@/components/revenue/money'
 import { docKey } from '@/lib/analytics/board/docKey'
-import type { RevenueMain, RevenueMix, RevenueScope } from '@/lib/analytics/board/revenue'
+import { SPREAD_SHARES, type RevenueMain, type RevenueMix, type RevenueScope } from '@/lib/analytics/board/revenue'
 import { compare } from '@/lib/revenue/summary'
 import type { BoardCtx, BoardNote, CardModel, Delta, Num, NumUnit, RxPick, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
 import type { RevenueDays, RevenueDaySums, RevenuePairSums, RevenueSlice } from '../collect/revenue'
+import { MINUS } from '../format'
+import { josa } from '../periods'
 
 // 매출 탭 카드 모델 16개(spec stats-board REQ-10011, TASK-12): 항목 id → (BoardData, 거르기) → CardModel, 순수.
 // - 거르기가 꺼져 있으면(전체) 1 · 5 · 15 · 2 · 3 · 8 · 10 · 11 · 7은 매출 날 줄 합(slice.days, 지금 revenueView와 같은 셈)을 쓴다
@@ -13,25 +15,30 @@ import type { RevenueDays, RevenueDaySums, RevenuePairSums, RevenueSlice } from 
 // - 4 치료별 매출 · 10 결제 수단은 원장님별 금액이 없어(처방 금액 · 수납 수단은 날 합계뿐) 원장님을 고르면 흐리게 한다
 // - 비율은 소수 첫째 자리 아래를 버리고, 금액은 원 단위 정수 그대로다(만 원 그림은 만 원 아래 버림)
 // - 작년 같은 때는 매출 날 줄로 셀 수 있는 카드만 견주고, 나머지는 비교 줄이 '작년 같은 달과는 견줄 수 없어요'이고 변화가 없다
+// - 화면 글은 누가 봐도 쉬운 말(REQ-10034, design.md §19-A), 7 · 13 · 9 그림은 문장 줄(REQ-10033 · REQ-10035, design.md §18 · §20)
 
 type Ok = Extract<CardModel, { kind: 'ok' }>
 type Pair = RevenuePairSums & { name: string }
 type Got<T> = T | { note: BoardNote }
+type Sentence = { text: string; tone: 'good' | 'bad' | null; sub: string | null }
 
 const EPSILON = 1e-9
 const DASH = '–'
 const NO_YOY = '작년 같은 달과는 견줄 수 없어요'
 const NO_COMPARE = '비교할 자료가 없어요'
 const YOY_NAME = '작년 같은 때'
-const NONE: BoardNote = { title: '', text: '자료 없음' }
-const BIT_HERE: BoardNote = { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' }
+const NONE: BoardNote = { title: '', text: '이 기간에 셀 자료가 없어요' }
+const BIT_HERE: BoardNote = {
+  title: '비트 PC에서 불러오면 보여요',
+  text: '환자 한 명 한 명의 진료 기록은 인터넷에 올리지 않아서, 비트가 깔린 PC에서 불러온 화면에서만 볼 수 있어요.',
+}
 const OLD_HELPER: BoardNote = { title: '', text: '도우미를 업데이트하면 보여요' }
 const UISARANG: BoardNote = { title: '', text: '의사랑 의원은 셀 수 없어요' }
 const NO_MATERIAL: BoardNote = { title: '', text: '재고 탭에 단가와 비트 코드를 적은 물품이 없어요' }
 const WEEKDAY = ['월', '화', '수', '목', '금', '토', '일']
 const SUNDAY = 6
-const BAND_LABELS = ['1만 미만', '1~3만', '3~10만', '10만 넘게']
-const SPREAD_LABELS = ['상위 10%', '상위 20%', '상위 50%']
+const BAND_LABELS = ['1만 원 미만', '1만~3만 원', '3만~10만 원', '10만 원 넘게']
+const SPREAD_LABELS = ['많이 낸 10명 중 1명', '많이 낸 10명 중 2명', '많이 낸 절반']
 const PRICE_LINES = 3
 const UNIT_WORD = { day: '날', week: '주', month: '달' } as const
 const REST_DETAIL = '진찰료·약·검사 등'
@@ -188,8 +195,8 @@ const c5: ModelFn = (data, ctx) => {
       viz: { kind: 'spark', values: days.perVisitTrend, partialLast: days.trend.partialLast },
       compare: compared ? `${pair.name} ${formatWon(before)} → ${days.name} ${formatWon(value)}` : noPair(ctx),
       table: nameTable([
-        ['건당 진료비', formatWon(value)],
-        ['접수', days.now.visits === null ? DASH : countText(days.now.visits)],
+        ['한 번 평균 진료비', formatWon(value)],
+        ['내원', days.now.visits === null ? DASH : countText(days.now.visits)],
       ]),
     })
   }
@@ -204,7 +211,7 @@ const c5: ModelFn = (data, ctx) => {
     delta: before === null ? null : moneyDelta(value, before),
     compare: before === null ? noPair(ctx) : `${data.period.prevName} ${formatWon(before)} → ${data.period.name} ${formatWon(value)}`,
     table: nameTable([
-      ['건당 진료비', formatWon(value)],
+      ['한 번 평균 진료비', formatWon(value)],
       ['내원', countText(scope.visits)],
     ]),
   })
@@ -297,6 +304,8 @@ const c2: ModelFn = (data, ctx) => {
 // ── 3 급여·비급여·기타 ────────────────────────────────────
 
 type Split = NonNullable<RevenueDaySums['split']>
+const SPLIT_HEAD = ['구분', '매출', '매출 중 %']
+const noncoveredPhrase = (pct: number) => `매출의 ${pctText(pct)}가 비급여예요`
 const splitShares = (split: Split) => ({
   covered: share(split.covered, split.splitTotal),
   noncovered: share(split.noncovered, split.splitTotal),
@@ -316,7 +325,7 @@ const c3: ModelFn = (data, ctx) => {
   const cell = (label: string, value: number, old: number | null) => ({ label, num: num(value, '%', 1), delta: old === null ? null : rateDelta(value, old, 'up') })
   const row = (label: string, amount: number) => [label, formatManWon(amount), pctText(share(amount, split.splitTotal))]
   return ok({
-    phrase: `비급여 ${pctText(now.noncovered)}`,
+    phrase: noncoveredPhrase(now.noncovered),
     delta: before === null ? null : rateDelta(now.noncovered, before.noncovered, 'up'),
     viz: {
       kind: 'stat4',
@@ -331,13 +340,13 @@ const c3: ModelFn = (data, ctx) => {
         { name: '기타', value: split.other },
       ],
     },
-    compare: before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name} 비급여 ${pctText(before.noncovered)}`,
+    compare: before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name}엔 비급여 ${pctText(before.noncovered)}였어요`,
     table: {
-      head: ['나눔', '매출', '몫'],
+      head: SPLIT_HEAD,
       rows: [
         row('급여', split.covered),
-        row('공단부담', split.insurer),
-        row('본인부담', split.selfPay),
+        row('급여 중 공단부담', split.insurer),
+        row('급여 중 본인부담', split.selfPay),
         row('비급여', split.noncovered),
         row('기타', split.other),
         ['합계', formatManWon(split.splitTotal), '100.0%'],
@@ -358,7 +367,7 @@ function c3Doc(data: BoardData, ctx: BoardCtx, doc: string): CardModel {
   const nonPay = share(main.nonPay, main.rev)
   const rest = share(main.rev - main.nonPay, main.rev)
   return ok({
-    phrase: `비급여 ${pctText(nonPay)}`,
+    phrase: noncoveredPhrase(nonPay),
     viz: {
       kind: 'stat4',
       cells: [
@@ -366,9 +375,9 @@ function c3Doc(data: BoardData, ctx: BoardCtx, doc: string): CardModel {
         { label: '급여·기타', num: num(rest, '%', 1), delta: null },
       ],
     },
-    compare: ctx.cmp === 'yoy' ? NO_YOY : `비급여 ${formatManWon(main.nonPay)} ÷ 매출 ${formatManWon(main.rev)}`,
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `매출 ${formatManWon(main.rev)} 가운데 비급여 ${formatManWon(main.nonPay)}`,
     table: {
-      head: ['나눔', '매출', '몫'],
+      head: SPLIT_HEAD,
       rows: [
         ['비급여', formatManWon(main.nonPay), pctText(nonPay)],
         ['급여·기타', formatManWon(main.rev - main.nonPay), pctText(rest)],
@@ -394,21 +403,21 @@ const c4: ModelFn = (data, ctx) => {
     const picked = ctx.rx.code.trim()
     const code = slice(data).codes.find((one) => one.code === `code:${upper(picked)}`)
     phrase = code === undefined ? `처방 ${picked} 금액이 없어요` : `처방 ${picked} ${formatManWon(code.amount)}`
-    if (group !== null) phrase = `${phrase} · ${group.name} 묶음`
+    if (group !== null) phrase = `${phrase} · ${group.name}에 들어 있어요`
   } else if (group !== null) {
     const line = lines.find((one) => one.key === group.key)
-    phrase = line === undefined ? `${group.name} 처방 금액이 없어요` : `${group.name} ${text(line.amount)} · ${shareOf(line.amount)}`
+    phrase = line === undefined ? `${group.name} 처방 금액이 없어요` : `${group.name} ${text(line.amount)} · 매출의 ${shareOf(line.amount)}`
   } else {
     const top = lines.find((line) => !line.rest && line.amount !== null)
-    phrase = top === undefined ? null : `가장 많은 묶음 ${top.name} · ${shareOf(top.amount)}`
+    phrase = top === undefined ? null : `가장 많은 치료는 ${top.name} · 매출의 ${shareOf(top.amount)}`
   }
   return ok({
     phrase,
     viz: { kind: 'hbars', rows: lines.map((line) => ({ label: line.name, value: line.amount ?? 0, text: text(line.amount) })) },
     compare: ctx.cmp === 'yoy' ? NO_YOY : null,
     table: {
-      head: ['처방 묶음', '매출', '몫', '처방'],
-      rows: lines.map((line) => [line.name, text(line.amount), shareOf(line.amount), line.rest ? REST_DETAIL : `${formatCount(line.count)}번`]),
+      head: ['치료', '매출', '매출 중 %', '처방 건수'],
+      rows: lines.map((line) => [line.name, text(line.amount), shareOf(line.amount), line.rest ? REST_DETAIL : countText(line.count)]),
       lefts: [0],
       rowKeys: lines.map((line) => line.key),
     },
@@ -416,6 +425,24 @@ const c4: ModelFn = (data, ctx) => {
 }
 
 // ── 9 처방 단가 추이 ─────────────────────────────────────
+
+/** 값이 있는 첫 달 · 끝 달 1건 금액과 바뀐 %(소수 첫째 자리 아래 버림, 두 달이 안 되거나 첫 값이 0이면 null) */
+function priceEnds(values: readonly (number | null)[]): { start: number; end: number; change: number | null } {
+  const known = values.filter((value): value is number => value !== null)
+  const start = known[0] ?? 0
+  const end = known.at(-1) ?? start
+  return { start, end, change: known.length >= 2 && start > 0 ? floor1(((end - start) / start) * 100) : null }
+}
+
+/** 9 문장 한 줄(design.md §20): `{이름}: 한 건 {첫 달}원 → {끝 달}원 ({+|−}{n}%)`, 오르면 good · 내리면 bad */
+function priceSentence(line: { name: string; values: readonly (number | null)[] }): Sentence {
+  const { start, end } = priceEnds(line.values)
+  const tone = end > start ? 'good' : end < start ? 'bad' : null
+  const head = `${line.name}: 한 건 ${formatWon(start)} → ${formatWon(end)}`
+  if (start <= 0) return { text: head, tone, sub: null }
+  const n = floor1((Math.abs(end - start) / start) * 100)
+  return { text: `${head} (${end < start ? MINUS : '+'}${n.toFixed(1)}%)`, tone, sub: null }
+}
 
 const c9: ModelFn = (data, ctx) => {
   const { prices, codes } = slice(data)
@@ -431,13 +458,14 @@ const c9: ModelFn = (data, ctx) => {
   if (series.length === 0) return empty(NONE)
   const labels = prices.months.map(monthName)
   const first = series[0]
-  const known = first.values.filter((value): value is number => value !== null)
-  const start = known[0]
-  const end = known.at(-1) ?? start
-  const change = known.length >= 2 && start > 0 ? floor1(((end - start) / start) * 100) : null
+  const { end, change } = priceEnds(first.values)
   return ok({
-    phrase: change === null ? `${first.name} 1건 평균 ${formatWon(end)}` : `${first.name} 1건 평균 ${change >= 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}%`,
-    viz: { kind: 'lines', labels, series: series.map((line) => ({ name: line.name, values: line.values })), unit: '원' },
+    phrase:
+      change === null
+        ? `${first.name} 1건 평균 ${formatWon(end)}`
+        : `${first.name} 한 건 값이 첫 달보다 ${Math.abs(change).toFixed(1)}% ${change >= 0 ? '올랐어요' : '내렸어요'}`,
+    viz: { kind: 'sentences', rows: series.map(priceSentence) },
+    alt: { kind: 'lines', labels, series: series.map((line) => ({ name: line.name, values: line.values })), unit: '원' },
     compare: ctx.cmp === 'yoy' ? NO_YOY : null,
     table: {
       head: ['달', ...series.map((line) => line.name)],
@@ -459,11 +487,11 @@ const c14: ModelFn = (data, ctx) => {
   const allAmounts = sum(amounts)
   const amountShare = (i: number) => (allAmounts > 0 ? pctText(share(amounts[i], allAmounts)) : DASH)
   return ok({
-    phrase: `3만 원 아래 ${pctText(share(visits[0] + visits[1], allVisits))}`,
+    phrase: `내원의 ${pctText(share(visits[0] + visits[1], allVisits))}는 3만 원 아래로 냈어요`,
     viz: { kind: 'bars', labels: BAND_LABELS, values: visits, unit: '건', partialLast: false },
-    compare: ctx.cmp === 'yoy' ? NO_YOY : allAmounts > 0 ? `매출 몫: ${BAND_LABELS.map((label, i) => `${label} ${amountShare(i)}`).join(' · ')}` : null,
+    compare: ctx.cmp === 'yoy' ? NO_YOY : allAmounts > 0 ? `매출에서 차지한 %: ${BAND_LABELS.map((label, i) => `${label} ${amountShare(i)}`).join(' · ')}` : null,
     table: {
-      head: ['구간', '내원', '매출', '매출 몫'],
+      head: ['한 번에 낸 진료비', '내원', '매출', '매출 중 %'],
       rows: BAND_LABELS.map((label, i) => [label, countText(visits[i]), formatManWon(amounts[i]), amountShare(i)]),
       lefts: [0],
     },
@@ -497,13 +525,63 @@ function causesOf(R1: number, R0: number, V1: number, V0: number, mix: RevenueMi
   return { visitEffect, mixEffect, perEffect: R1 - R0 - visitEffect - mixEffect }
 }
 
-const SUBJECT: Record<string, string> = { '환자 수': '환자 수가', '건당 진료비': '건당 진료비가', '치료 구성': '치료 구성이' }
+type Side = { R1: number; R0: number; V1: number; V0: number; mix: RevenueMix; prevMix: RevenueMix; nowName: string; beforeName: string }
+
 const signed = (won: number) => `${won > 0 ? '+' : ''}${formatWon(won)}`
+/** ₩(x) = |x|를 만 원 글로(만 원 아래 버림) */
+const manAbs = (won: number) => formatManWon(Math.abs(won))
+const plusMinus = (won: number) => `${won < 0 ? MINUS : '+'}${manAbs(won)}`
+const toneOf = (won: number): Sentence['tone'] => (won > 0 ? 'good' : won < 0 ? 'bad' : null)
+const ROUNDING_NOTE = '만 원 아래는 버려서 위 두 금액을 더한 값과 조금 다를 수 있어요.'
+
+/**
+ * 7 문장 세 줄(AC-10033.1): A = 내원 값 · B = 진료비 값 · D = 치료 값, p0 = ⌊R0 ÷ V0⌋ · p1 = V1 > 0이면 ⌊R1 ÷ V1⌋.
+ * 1줄 내원 건수(A) · 2줄 한 번에 낸 돈(B + D, 작은 글에 D · B) · 3줄 모두 합친 차이
+ */
+function causeSentences(side: Side, causes: Causes): Sentence[] {
+  const { R1, R0, V1, V0 } = side
+  const A = causes.visitEffect
+  const B = causes.perEffect
+  const D = causes.mixEffect
+  const p0 = Math.floor(R0 / V0)
+  const p1 = V1 > 0 ? Math.floor(R1 / V1) : 0
+  const moved = `내원이 ${formatCount(V0)}건에서 ${formatCount(V1)}건으로`
+  const visits =
+    V1 < V0
+      ? `${moved} ${formatCount(V0 - V1)}건 줄었어요. 한 번에 평균 ${formatWon(p0)}씩이라 매출이 ${manAbs(A)} 줄었어요.`
+      : V1 > V0
+        ? `${moved} ${formatCount(V1 - V0)}건 늘었어요. 한 번에 평균 ${formatWon(p0)}씩이라 매출이 ${manAbs(A)} 늘었어요.`
+        : `내원은 ${formatCount(V0)}건 그대로예요.`
+  const per = B + D
+  const paid = `한 번에 낸 돈은 평균 ${formatWon(p0)}에서 ${formatWon(p1)}으로`
+  const perText =
+    per > 0
+      ? `${paid} 올랐어요. 그래서 매출이 ${manAbs(per)} 늘었어요.`
+      : per < 0
+        ? `${paid} 내렸어요. 그래서 매출이 ${manAbs(per)} 줄었어요.`
+        : `한 번에 낸 돈은 평균 ${formatWon(p0)} 그대로예요.`
+  const perSub = `${D >= 0 ? '비싼' : '싼'} 치료를 받은 내원이 많아져서 ${plusMinus(D)}, 같은 치료인데 낸 돈이 달라져서 ${plusMinus(B)}예요.`
+  const diff = R1 - R0
+  const total = `모두 합쳐 ${side.beforeName} ${formatManWon(R0)} → ${side.nowName} ${formatManWon(R1)},`
+  return [
+    { text: visits, tone: toneOf(A), sub: null },
+    { text: perText, tone: toneOf(per), sub: perSub },
+    { text: diff === 0 ? `${total} 매출이 같아요.` : `${total} ${manAbs(diff)} ${diff < 0 ? '줄었어요' : '늘었어요'}.`, tone: toneOf(diff), sub: ROUNDING_NOTE },
+  ]
+}
+
+/** 7 머리 글(AC-10033.2) */
+function causePhrase(side: Side, causes: Causes): string {
+  const diff = side.R1 - side.R0
+  if (diff === 0) return `${side.beforeName}${josa(side.beforeName, '과')} 매출이 같아요`
+  const why = Math.abs(causes.visitEffect) >= Math.abs(causes.perEffect + causes.mixEffect) ? '내원 건수예요' : '한 번에 낸 돈이에요'
+  return `${side.beforeName}보다 매출이 ${manAbs(diff)} ${diff > 0 ? '늘었어요' : '줄었어요'} · 가장 큰 까닭은 ${why}`
+}
 
 const c7: ModelFn = (data, ctx) => {
   const { bit, days } = slice(data)
   if (bit === null) return empty(bitNote(data))
-  let side: { R1: number; R0: number; V1: number; V0: number; mix: RevenueMix; prevMix: RevenueMix; nowName: string; beforeName: string }
+  let side: Side
   if (ctx.doc === null) {
     const main = days?.main ?? null
     const V1 = main?.now.visits ?? null
@@ -518,23 +596,22 @@ const c7: ModelFn = (data, ctx) => {
   if (side.V0 <= 0) return empty(NONE)
   const { R1, R0 } = side
   const causes = causesOf(R1, R0, side.V1, side.V0, side.mix, side.prevMix)
-  const steps = [
-    { label: side.beforeName, value: R0 },
-    { label: '환자 수', value: causes.visitEffect },
-    { label: '건당 진료비', value: causes.perEffect },
-    { label: '치료 구성', value: causes.mixEffect },
-    { label: side.nowName, value: R1 },
-  ]
-  const big = steps.slice(1, 4).reduce((a, b) => (Math.abs(b.value) > Math.abs(a.value) ? b : a))
+  const { visitEffect: A, perEffect: B, mixEffect: D } = causes
   const yoy = ctx.cmp === 'yoy'
   return ok({
-    phrase: big.value === 0 ? '매출이 그대로예요' : `${SUBJECT[big.label]} 가장 크게 ${big.value > 0 ? '올렸어요' : '내렸어요'} (${big.value > 0 ? '+' : '−'}${formatManWon(Math.abs(big.value))})`,
+    phrase: causePhrase(side, causes),
     delta: yoy ? null : moneyDelta(R1, R0),
-    viz: { kind: 'waterfall', steps },
-    compare: yoy ? NO_YOY : `${side.beforeName} ${formatManWon(R0)} → ${side.nowName} ${formatManWon(R1)}`,
+    viz: { kind: 'sentences', rows: causeSentences(side, causes) },
+    compare: yoy ? NO_YOY : null,
     table: {
-      head: ['단계', '금액'],
-      rows: steps.map((step, i) => [step.label, i === 0 || i === steps.length - 1 ? formatWon(step.value) : signed(step.value)]),
+      head: ['까닭', '매출이 달라진 돈'],
+      rows: [
+        ['내원 건수', signed(A)],
+        ['한 번에 낸 돈', signed(B + D)],
+        ['└ 비싼·싼 치료', signed(D)],
+        ['└ 같은 치료 값', signed(B)],
+        ['모두 합친 차이', signed(R1 - R0)],
+      ],
       lefts: [0],
     },
   })
@@ -565,9 +642,9 @@ const c8: ModelFn = (data, ctx) => {
   return ok({
     phrase: `${WEEKDAY[top]}요일 ${formatManWon(week.wdRev[top])}이 가장 많아요`,
     viz: { kind: 'bars', labels: shown.map((i) => WEEKDAY[i]), values: shown.map((i) => man(week.wdRev[i])), unit: '만원', partialLast: false },
-    compare: ctx.cmp === 'yoy' ? NO_YOY : low === null ? null : `건당 진료비는 ${WEEKDAY[low.i]}요일이 가장 낮아요 (${formatWon(low.value)})`,
+    compare: ctx.cmp === 'yoy' ? NO_YOY : low === null ? null : `한 번 평균 진료비는 ${WEEKDAY[low.i]}요일이 가장 낮아요 (${formatWon(low.value)})`,
     table: {
-      head: ['요일', '매출', '내원', '건당 진료비'],
+      head: ['요일', '매출', '내원', '한 번 평균 진료비'],
       rows: shown.map((i) => {
         const per = perOf(i)
         return [WEEKDAY[i], formatManWon(week.wdRev[i]), countText(week.wdVisits[i]), per === null ? DASH : formatWon(per)]
@@ -589,10 +666,10 @@ const c74: ModelFn = (data, ctx) => {
   const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i)
   const top = hours.reduce((a, b) => (hourRev[b] > hourRev[a] ? b : a))
   return ok({
-    phrase: `${top}시대가 가장 높아요 · ${formatManWon(hourRev[top])}`,
-    viz: { kind: 'bars', labels: hours.map(String), values: hours.map((h) => man(hourRev[h])), unit: '만원', partialLast: false },
+    phrase: `${top}시에 접수한 환자 매출이 가장 많아요 · ${formatManWon(hourRev[top])}`,
+    viz: { kind: 'bars', labels: hours.map((h) => `${h}시`), values: hours.map((h) => man(hourRev[h])), unit: '만원', partialLast: false },
     compare: ctx.cmp === 'yoy' ? NO_YOY : null,
-    table: { head: ['시', '매출'], rows: hours.map((h) => [`${h}시`, formatManWon(hourRev[h])]), lefts: [0] },
+    table: { head: ['접수한 시각', '매출'], rows: hours.map((h) => [`${h}시`, formatManWon(hourRev[h])]), lefts: [0] },
   })
 }
 
@@ -603,18 +680,23 @@ const c13: ModelFn = (data, ctx) => {
   if (bit === null) return empty(bitNote(data))
   const { spread } = bit
   if (spread === null || spread.total <= 0) return empty(NONE)
-  const rows = [
-    ...SPREAD_LABELS.map((label, i) => {
-      const value = share(spread.top[i], spread.total)
-      return { label, value, text: pctText(value), max: 100 }
-    }),
-    { label: '전체', value: 100, text: pctText(100), max: 100 },
+  const texts = SPREAD_LABELS.map((_, i) => pctText(share(spread.top[i], spread.total)))
+  // 사람 수는 Worker와 같은 올림(위 10 · 20 · 50%)
+  const [k10, k20, k50] = SPREAD_SHARES.map((pct) => formatCount(Math.ceil((spread.patients * pct) / 100)))
+  const rows: Sentence[] = [
+    { text: `진료비를 많이 낸 환자 10명 중 1명(${k10}명)이 매출의 ${texts[0]}를 냈어요`, tone: null, sub: null },
+    { text: `10명 중 2명(${k20}명)이 ${texts[1]}를 냈어요`, tone: null, sub: null },
+    { text: `절반(${k50}명)이 ${texts[2]}를 냈어요`, tone: null, sub: null },
   ]
   return ok({
-    phrase: `상위 10% 환자가 매출의 ${rows[0].text}`,
-    viz: { kind: 'hbars', rows },
-    compare: ctx.cmp === 'yoy' ? NO_YOY : `환자 ${formatCount(spread.patients)}명 기준 · 상위 10% = ${formatCount(Math.ceil(spread.patients / 10))}명`,
-    table: { head: ['환자', '매출 몫'], rows: rows.map((row) => [row.label, row.text]), lefts: [0] },
+    phrase: `진료비를 많이 낸 환자 10명 중 1명이 매출의 ${texts[0]}를 냈어요`,
+    viz: { kind: 'sentences', rows },
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `이 기간 환자 ${formatCount(spread.patients)}명 · 10명 중 1명 = ${k10}명`,
+    table: {
+      head: ['환자', '낸 돈이 매출의 몇 %'],
+      rows: [...SPREAD_LABELS.map((label, i) => [label, texts[i]]), ['모든 환자', pctText(100)]],
+      lefts: [0],
+    },
   })
 }
 
@@ -634,16 +716,20 @@ const c10: ModelFn = (data, ctx) => {
   const before = pair === null || old === null || payTotal(old) <= 0 ? null : share(old.card, payTotal(old))
   const parts = [
     { name: '카드', value: pay.card },
-    { name: '계좌', value: pay.transfer },
+    { name: '계좌이체', value: pay.transfer },
     { name: '현금', value: pay.cash },
   ]
   return ok({
     num: num(card, '%', 1),
-    phrase: `카드 ${pctText(card)}`,
+    phrase: `받은 돈의 ${pctText(card)}가 카드예요`,
     delta: before === null ? null : rateDelta(card, before, 'up'),
     viz: { kind: 'donut', parts },
-    compare: before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name} 카드 ${pctText(before)}`,
-    table: { head: ['수단', '금액', '몫'], rows: parts.map((part) => [part.name, formatManWon(part.value), pctText(share(part.value, whole))]), lefts: [0] },
+    compare: before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name}엔 카드 ${pctText(before)}였어요`,
+    table: {
+      head: ['내는 방법', '금액', '받은 돈 중 %'],
+      rows: parts.map((part) => [part.name, formatManWon(part.value), pctText(share(part.value, whole))]),
+      lefts: [0],
+    },
   })
 }
 
@@ -672,9 +758,10 @@ const c17: ModelFn = (data, ctx) => {
   const months = now.months.map(monthName).join('·')
   return ok({
     num: num(value, '%', 1),
+    phrase: `매출의 ${pctText(value)}가 직원 급여로 나갔어요`,
     delta: before === null ? null : rateDelta(value, before, 'down'),
-    compare: ctx.cmp === 'yoy' ? NO_YOY : `급여 ${formatManWon(now.pay)} ÷ 매출 ${formatManWon(now.rev)} (${months})`,
-    table: { head: ['달', '급여', '매출', '인건비율'], rows: [[months, formatManWon(now.pay), formatManWon(now.rev), pctText(value)]], lefts: [0] },
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `${months} 매출 ${formatManWon(now.rev)} 가운데 급여 ${formatManWon(now.pay)}`,
+    table: { head: ['달', '급여', '매출', '매출 중 급여 %'], rows: [[months, formatManWon(now.pay), formatManWon(now.rev), pctText(value)]], lefts: [0] },
   })
 }
 
@@ -700,12 +787,12 @@ const c16: ModelFn = (data, ctx) => {
   const pickedRow = rows.find((row) => row.key === picked)
   const phrase =
     group === null
-      ? `${rows[0].name} 원가율 ${pctText(rows[0].rate)}가 가장 높아요`
+      ? `재료비 비율이 가장 큰 치료: ${rows[0].name} (매출의 ${pctText(rows[0].rate)})`
       : pickedRow === undefined
-        ? `${group.name} 묶음은 단가를 적은 물품이 없어요`
-        : `${pickedRow.name} 원가율 ${pctText(pickedRow.rate)}`
+        ? `${group.name}: 재고 탭에 값을 적은 물품이 없어요`
+        : `${pickedRow.name} 재료비는 매출의 ${pctText(pickedRow.rate)}`
   const fallback: TableModel = {
-    head: ['처방 묶음', '매출', '재료 원가', '원가율'],
+    head: ['치료', '매출', '재료비', '매출 중 재료비 %'],
     rows: rows.map((row) => [row.name, row.amount, row.cost, pctText(row.rate)]),
     lefts: [0],
     rowKeys: rows.map((row) => row.key),
@@ -714,7 +801,7 @@ const c16: ModelFn = (data, ctx) => {
   return ok({
     phrase,
     viz: { kind: 'custom', key: 'c16:cost', data: costData, fallback },
-    compare: ctx.cmp === 'yoy' ? NO_YOY : `재고 탭에 단가를 적은 ${formatCount(rows.length)}개 묶음만 셈`,
+    compare: ctx.cmp === 'yoy' ? NO_YOY : `재고 탭에 물품 값을 적은 치료 ${formatCount(rows.length)}가지만 셌어요`,
     table: fallback,
   })
 }
