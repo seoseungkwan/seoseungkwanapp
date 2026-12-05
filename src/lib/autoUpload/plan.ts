@@ -6,7 +6,7 @@ import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
 import type { RevenueDaysResult } from '@/types/revenue'
-import type { SnapshotMark } from '@/types/snapshot'
+import type { SnapshotKey, SnapshotMark, SnapshotPart } from '@/types/snapshot'
 import { fillRange } from './range'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각').
@@ -193,15 +193,32 @@ function injTask(inj: NonNullable<PlanInput['inj']>, yesterday: string): UploadT
   return jobs.length > 0 ? { kind: 'inj-week', months, read: { from: monthRange(addMonths(last, -INJ_MONTHS)).from, to: yesterday }, jobs } : null
 }
 
+/** 통계 카드 board 줄을 저장하는 새 판 배포 시각(spec stats-board AC-10036.2). 이보다 앞에 쓴 bit 줄은 board 없이 저장됐다 */
+export const BOARD_SINCE = '2026-12-05T10:00:00Z'
+
+const markOf = (marks: readonly SnapshotMark[], key: SnapshotKey, part: SnapshotPart) => marks.find((row) => row.key === key && row.part === part)
+const freshMark = (mark: SnapshotMark | undefined, sig: string, through: string) => mark !== undefined && mark.sig === sig && compareYmd(mark.asOf, through) >= 0
+
+/**
+ * 통째 저장 이어 하기(AC-10036.1): 그 열쇠의 bit 표시가 같은 서명 · 끝 날 ≥ through(이번 읽기 끝)이고 board 표시도 그렇게 있으면 참 —
+ * 그 열쇠는 이미 이번 읽기로 다 저장됐다. 표시는 할 일을 정할 때 읽은 것을 그대로 쓴다(새 서버 읽기 없음)
+ */
+export function snapKeySaved(marks: readonly SnapshotMark[], key: SnapshotKey, sig: string, through: string): boolean {
+  return freshMark(markOf(marks, key, 'bit'), sig, through) && freshMark(markOf(marks, key, 'board'), sig, through)
+}
+
 /**
  * 통째 저장 할 일(AC-4203.1·4203.2). 각 일이 맨 끝에 저장하는 표시 줄만 본다 — snap-day = (q7d, bit), snap-month = (q12m, bit)가
  * 없거나 서명이 다르거나 끝 날이 모자라면(어제 · 지난달 말일) 하나씩. 다른 줄은 보지 않아 6달 읽기는 하루 한 번, 2년 읽기는 달마다 한 번이다.
+ * 그 bit 줄이 지금 것이어도 같은 열쇠 board 줄이 없고 bit 줄 저장 시각이 BOARD_SINCE 앞이면 한 번 더 넣는다(AC-10036.2 — 그 일이 bit 줄을
+ * 다시 쓰면 저장 시각이 그 뒤라 되풀이하지 않는다. 저장 시각을 모르면 이 규칙은 넣지 않는다).
  * firstToday 판단은 uploadPlan이 한다
  */
 export function snapshotTasks(today: string, snap: { sig: string; marks: readonly SnapshotMark[] }): UploadTask[] {
   const due = (key: 'q7d' | 'q12m', through: string) => {
-    const mark = snap.marks.find((row) => row.key === key && row.part === 'bit')
-    return mark === undefined || mark.sig !== snap.sig || compareYmd(mark.asOf, through) < 0
+    const mark = markOf(snap.marks, key, 'bit')
+    if (!freshMark(mark, snap.sig, through)) return true
+    return markOf(snap.marks, key, 'board') === undefined && Date.parse(mark!.updatedAt) < Date.parse(BOARD_SINCE)
   }
   const tasks: UploadTask[] = []
   if (due('q7d', addDays(today, -1))) tasks.push({ kind: 'snap-day', read: dayRead(today) })

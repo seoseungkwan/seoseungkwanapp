@@ -6,8 +6,9 @@ import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
 import type { RevenueDayRow } from '@/types/revenue'
+import type { SnapshotKey, SnapshotMark, SnapshotPart } from '@/types/snapshot'
 import { FILL_CHOICES, fillRange } from './range'
-import { MONTH_ONCE_MONTHS, marksOfResult, monthOnceTodo, progressOf, revenueSaved, uploadPlan, type PlanInput, type UploadTask } from './plan'
+import { MONTH_ONCE_MONTHS, marksOfResult, monthOnceTodo, progressOf, revenueSaved, snapshotTasks, uploadPlan, type PlanInput, type UploadTask } from './plan'
 
 // 저절로 올리기 — 할 일 셈(spec admin-view REQ-8021 AC-8021.2·AC-8021.9, design.md '저절로 올리기 — 통계 조각'·'2차 기본값' 3·4,
 // spec inj-save REQ-8204 AC-8204.1~8204.3 — 최근 3달 주사치료 현황 할 일, spec treat-week REQ-1906 AC-1906.3 — 묶음마다 할 달).
@@ -729,5 +730,87 @@ describe('AC-2573.1 uploadPlan — 바로 다음 달 표시가 모자라면 그 
   it('AC-2573.1 그날 두 번째 열기(이어 하기 아님)면 이번 달이 모자라도 inj-week 할 일이 없다', () => {
     const marks = at(done(KEY), '2026-11', '2026-11-22')
     expect(uploadPlan(input({ throughDay: YESTERDAY, inj: { key: KEY, marks } }))).toEqual([])
+  })
+})
+
+// ── 통째 저장 이어 하기(spec stats-board REQ-10036 AC-10036.2, design.md §21) ──
+// 표시 열쇠(q7d · q12m)의 bit 줄이 지금 것이어도 board 줄이 없고 그 bit 줄을 새 판 배포(BOARD_SINCE = 2026-12-05T10:00:00Z) 전에 썼으면
+// 그 일을 한 번 더 넣는다. 그 일이 bit 줄을 다시 쓰면 updated_at이 배포 뒤라 다시 넣지 않는다(되풀이 없음).
+// 오늘 2026-12-06(배포 다음 날) — 어제 12월 5일, 지난달 말일 11월 30일. 날짜·서명은 모두 지어낸 값이다
+describe('AC-10036.2 snapshotTasks — 새 판 배포 전에 쓴 bit 표시만 있고 board 줄이 없으면 그 일을 한 번 더', () => {
+  const SNAP_TODAY = '2026-12-06'
+  const SNAP_Y = '2026-12-05'
+  const SNAP_LAST = '2026-11-30'
+  const SIG = 's0123456789abcdef'
+  const BEFORE = '2026-12-05T09:59:59.999Z' // 배포 바로 전
+  const SINCE = '2026-12-05T10:00:00.000Z' // 배포 시각 그 자체(전이 아님)
+  const DAY: UploadTask = { kind: 'snap-day', read: { from: '2026-06-01', to: SNAP_Y } }
+  const MONTH: UploadTask = { kind: 'snap-month', read: { from: '2025-01-01', to: SNAP_LAST } }
+  const mark = (key: SnapshotKey, part: SnapshotPart, asOf: string, updatedAt: string, sig = SIG): SnapshotMark => ({
+    key,
+    part,
+    asOf,
+    sig,
+    span: { from: '2026-01-01', to: asOf, prevFrom: '2025-01-01', prevTo: '2025-12-31' },
+    updatedAt,
+  })
+  // 배포 전에 쓴 지금 것 bit 줄만(board 없음)
+  const oldDay = (updatedAt = BEFORE) => [mark('q7d', 'bit', SNAP_Y, updatedAt)]
+  const oldMonth = (updatedAt = BEFORE) => [mark('q12m', 'bit', SNAP_LAST, updatedAt)]
+  // 새 판으로 다 저장된 표시 열쇠(bit + board)
+  const newDay = [mark('q7d', 'bit', SNAP_Y, '2026-12-06T00:10:00.000Z'), mark('q7d', 'board', SNAP_Y, '2026-12-06T00:10:00.000Z')]
+  const newMonth = [mark('q12m', 'bit', SNAP_LAST, '2026-12-06T00:20:00.000Z'), mark('q12m', 'board', SNAP_LAST, '2026-12-06T00:20:00.000Z')]
+  const tasksOf = (marks: SnapshotMark[], today = SNAP_TODAY) => snapshotTasks(today, { sig: SIG, marks })
+
+  it('AC-10036.2 (q7d, bit)가 지금 것이지만 (q7d, board)가 없고 그 bit 줄을 배포 전에 썼으면 snap-day를 넣는다 — q12m · snap-month도 같다', () => {
+    expect(tasksOf([...oldDay(), ...newMonth])).toEqual([DAY])
+    expect(tasksOf([...newDay, ...oldMonth()])).toEqual([MONTH])
+    expect(tasksOf([...oldDay(), ...oldMonth()])).toEqual([DAY, MONTH])
+  })
+
+  it('AC-10036.2 (q7d, board) · (q12m, board) 줄이 있으면 넣지 않는다', () => {
+    expect(tasksOf([...newDay, ...newMonth])).toEqual([])
+    // bit 줄은 배포 전 것이어도 그 열쇠 board 줄이 있으면 넣지 않는다
+    expect(tasksOf([...oldDay(), mark('q7d', 'board', SNAP_Y, SINCE), ...oldMonth(), mark('q12m', 'board', SNAP_LAST, SINCE)])).toEqual([])
+  })
+
+  it('AC-10036.2 되풀이 없음 — 그 일이 bit 줄을 다시 써 updated_at이 배포 시각 · 그 뒤면 board 줄이 없어도 다시 넣지 않는다', () => {
+    expect(tasksOf([...oldDay(SINCE), ...oldMonth(SINCE)])).toEqual([])
+    expect(tasksOf([...oldDay('2026-12-06T00:10:00.000Z'), ...oldMonth('2026-12-06T00:20:00.000Z')])).toEqual([])
+  })
+
+  it('AC-10036.2 다른 열쇠의 board 줄은 보지 않는다(q30d · m12 · ytd board가 있어도 표시 열쇠 board가 없으면 넣는다)', () => {
+    const others = [mark('q30d', 'board', SNAP_Y, SINCE), mark('m12', 'board', SNAP_Y, SINCE), mark('ytd', 'board', SNAP_LAST, SINCE)]
+    expect(tasksOf([...oldDay(), ...oldMonth(), ...others])).toEqual([DAY, MONTH])
+  })
+
+  it('AC-10036.2 저장 시각은 시간대 꼴과 상관없이 시각으로 견준다(DB가 주는 +00:00 · 마이크로초 꼴, +09:00 꼴)', () => {
+    expect(tasksOf([...oldDay('2026-12-05T09:30:00.123456+00:00'), ...newMonth])).toEqual([DAY])
+    expect(tasksOf([...oldDay('2026-12-05T18:59:59+09:00'), ...newMonth])).toEqual([DAY])
+    // 한국 시각 19시 = 배포 시각
+    expect(tasksOf([...oldDay('2026-12-05T19:00:00+09:00'), ...newMonth])).toEqual([])
+    expect(tasksOf([...oldDay('2026-12-05T10:00:00.000001+00:00'), ...newMonth])).toEqual([])
+  })
+
+  it('AC-10036.2 bit 표시의 저장 시각을 모르면(빈 글 · 시각이 아닌 글) 이 규칙은 넣지 않는다', () => {
+    expect(tasksOf([...oldDay(''), ...oldMonth('모름')])).toEqual([])
+  })
+
+  it('AC-10036.2 지금 규칙(표시 없음 · 서명 다름 · 끝 날 모자람)은 그대로 — board 줄이 있어도 넣는다', () => {
+    const stale = [mark('q7d', 'bit', '2026-12-04', SINCE), mark('q7d', 'board', '2026-12-04', SINCE)]
+    expect(tasksOf([...stale, ...newMonth])).toEqual([DAY])
+    const otherSig = [mark('q12m', 'bit', SNAP_LAST, SINCE, 's1111111111111111'), mark('q12m', 'board', SNAP_LAST, SINCE, 's1111111111111111')]
+    expect(tasksOf([...newDay, ...otherSig])).toEqual([MONTH])
+  })
+
+  it('AC-10036.2 uploadPlan — 그날 처음 열기 · 같은 날 이어 하기에만, 다른 일 뒤 맨 끝(snap-day, snap-month 차례)에 붙고 두 번째 열기면 없다', () => {
+    const base = input({ today: SNAP_TODAY, months: 2, throughDay: null, sales: [], coverage: [], marks: NO_MARKS })
+    const without = uploadPlan(base)
+    expect(uploadPlan({ ...base, snap: { sig: SIG, marks: [...oldDay(), ...oldMonth()] } })).toEqual([...without, DAY, MONTH])
+    expect(uploadPlan({ ...base, snap: { sig: SIG, marks: [...newDay, ...newMonth] } })).toEqual(without)
+    // 두 번째 열기: 매출은 다 저장, 묶음을 못 읽어 통계 일 없음 — 남는 것은 통째 저장 일뿐
+    const second = { ...base, throughDay: SNAP_Y, groups: null, sales: saved({ from: '2026-10-01', to: SNAP_Y }) }
+    expect(uploadPlan({ ...second, snap: { sig: SIG, marks: [...oldDay(), ...oldMonth()] } })).toEqual([])
+    expect(uploadPlan({ ...second, again: true, snap: { sig: SIG, marks: [...oldDay(), ...oldMonth()] } })).toEqual([DAY, MONTH])
   })
 })
