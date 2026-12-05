@@ -63,8 +63,9 @@ const upper = (code: string) => code.trim().toUpperCase()
 function moneyDelta(now: number, before: number): Delta {
   return { abs: now - before, pct: compare(now, before)?.rate ?? null, unit: '원', rate: false, better: 'up' }
 }
+/** 비율 변화는 이번 값을 now로 싣는다(큰 숫자가 없는 칸도 '앞%→이번%', AC-10037.1) */
 function rateDelta(now: number, before: number, better: 'up' | 'down'): Delta {
-  return { abs: floor1(now - before), pct: null, unit: '%', rate: true, better }
+  return { abs: floor1(now - before), pct: null, unit: '%', rate: true, better, now }
 }
 
 function ok(parts: Partial<Omit<Ok, 'kind' | 'table'>> & { table: TableModel }): CardModel {
@@ -560,8 +561,10 @@ function causeSentences(side: Side, causes: Causes): Sentence[] {
       : per < 0
         ? `${paid} 내렸어요. 그래서 매출이 ${manAbs(per)} 줄었어요.`
         : `한 번에 낸 돈은 평균 ${formatWon(p0)} 그대로예요.`
-  // 금액 글(₩)은 늘 '원'으로 끝나 '이에요'(AC-10033.1)
-  const perSub = `${D >= 0 ? '비싼' : '싼'} 치료를 받은 내원이 많아져서 ${plusMinus(D)}, 같은 치료인데 낸 돈이 달라져서 ${plusMinus(B)}이에요.`
+  // 금액 글(₩)은 늘 '원'으로 끝나 '이에요'(AC-10033.1). 0인 마디는 빼고, 둘 다 0이면 작은 글 없음(AC-10037.3)
+  const mixPart = `${D >= 0 ? '비싼' : '싼'} 치료를 받은 내원이 많아져서 ${plusMinus(D)}`
+  const samePart = `같은 치료인데 낸 돈이 달라져서 ${plusMinus(B)}`
+  const perSub = D === 0 && B === 0 ? null : D === 0 ? `${samePart}이에요.` : B === 0 ? `${mixPart}이에요.` : `${mixPart}, ${samePart}이에요.`
   const diff = R1 - R0
   const total = `모두 합쳐 ${side.beforeName} ${formatManWon(R0)} → ${side.nowName} ${formatManWon(R1)},`
   return [
@@ -757,8 +760,8 @@ const c17: ModelFn = (data, ctx) => {
   const value = share(now.pay, now.rev)
   const before = ctx.cmp === 'prev' && labor.before !== null && labor.before.rev > 0 ? share(labor.before.pay, labor.before.rev) : null
   const months = now.months.map(monthName).join('·')
+  // 큰 숫자를 두지 않아 머리 글이 보인다(AC-10037.2), 변화는 이번 값을 실어 '앞%→이번%'
   return ok({
-    num: num(value, '%', 1),
     phrase: `매출의 ${pctText(value)}가 직원 급여로 나갔어요`,
     delta: before === null ? null : rateDelta(value, before, 'down'),
     compare: ctx.cmp === 'yoy' ? NO_YOY : `${months} 매출 ${formatManWon(now.rev)} 가운데 급여 ${formatManWon(now.pay)}`,

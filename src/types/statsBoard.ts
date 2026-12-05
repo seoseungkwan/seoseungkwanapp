@@ -44,7 +44,8 @@ export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy' }
 
 export type NumUnit = '건' | '명' | '원' | '만원' | '%' | '분' | '일' | '회' | '시간' | ''
 export type Num = { value: number; unit: NumUnit; digits: 0 | 1 }
-export type Delta = { abs: number; pct: number | null; unit: NumUnit; rate: boolean; better: 'up' | 'down' } | null
+/** now = 비율 변화의 이번 값(큰 숫자가 없는 칸도 '앞%→이번%'로 쓰게, AC-10037.1). 넘긴 now가 있으면 그것이 이긴다 */
+export type Delta = { abs: number; pct: number | null; unit: NumUnit; rate: boolean; better: 'up' | 'down'; now?: number } | null
 export type TableModel = {
   head: string[]
   rows: (string | number | null)[][]

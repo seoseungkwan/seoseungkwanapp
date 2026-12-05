@@ -219,7 +219,7 @@ describe('AC-10011.2 · AC-10033 7 매출이 왜 늘고 줄었나(셈은 그대�
     expect(card.table).toEqual(causeTable(-1_000_000, -1_350_000, 1_800_000, -550_000))
   })
 
-  it('AC-10033.1 · AC-10033.2: 내원 늘고 · 한 번에 낸 돈 내림(싼 치료 없음 → 비싼 +0원)', () => {
+  it('AC-10033.1 · AC-10033.2 · AC-10037.3: 내원 늘고 · 한 번에 낸 돈 내림(구성 그대로 D = 0 → 같은 치료 마디만)', () => {
     // A = 20 × 50,000 = +1,000,000 · D = 0 · B = 600,000 − 1,000,000 = −400,000 · p1 = ⌊10,600,000 ÷ 220⌋ = 48,181
     const card = ok('c7', causeData(10_000_000, 10_600_000, 200, 220, PREV_MIX))
     const { before, now } = names()
@@ -228,7 +228,7 @@ describe('AC-10011.2 · AC-10033 7 매출이 왜 늘고 줄었나(셈은 그대�
     expect(rows[1]).toEqual({
       text: '한 번에 낸 돈은 평균 50,000원에서 48,181원으로 내렸어요. 그래서 매출이 40만 원 줄었어요.',
       tone: 'bad',
-      sub: '비싼 치료를 받은 내원이 많아져서 +0원, 같은 치료인데 낸 돈이 달라져서 −40만 원이에요.',
+      sub: '같은 치료인데 낸 돈이 달라져서 −40만 원이에요.',
     })
     expect(rows[2]).toEqual({ text: `모두 합쳐 ${before} 1,000만 원 → ${now} 1,060만 원, 60만 원 늘었어요.`, tone: 'good', sub: NOTE3 })
     expect(card.phrase).toBe(`${before}보다 매출이 60만 원 늘었어요 · 가장 큰 까닭은 내원 건수예요`)
@@ -248,13 +248,36 @@ describe('AC-10011.2 · AC-10033 7 매출이 왜 늘고 줄었나(셈은 그대�
     expect(card.phrase).toBe(`${before}보다 매출이 300만 원 줄었어요 · 가장 큰 까닭은 한 번에 낸 돈이에요`)
   })
 
-  it('AC-10033.1: 한 번에 낸 돈 차이(B + D)가 0이면 그대로예요(색 없음)', () => {
+  it('AC-10033.1 · AC-10037.3: 한 번에 낸 돈 차이(B + D)가 0이면 그대로예요(색 없음), B · D 둘 다 0이면 작은 글 없음', () => {
     const rows = vizOf(ok('c7', causeData(10_000_000, 9_000_000, 200, 180, PREV_MIX)).viz, 'sentences').rows
     expect(rows[1]).toEqual({
       text: '한 번에 낸 돈은 평균 50,000원 그대로예요.',
       tone: null,
-      sub: '비싼 치료를 받은 내원이 많아져서 +0원, 같은 치료인데 낸 돈이 달라져서 +0원이에요.',
+      sub: null,
     })
+  })
+
+  it('AC-10037.3: D = 0이면 비싼·싼 마디를 빼고 같은 치료 마디만(+ · −)', () => {
+    // A = −1,000,000 · D = 0 · B = 0 + 1,000,000 = +1,000,000
+    expect(vizOf(ok('c7', causeData(10_000_000, 10_000_000, 200, 180, PREV_MIX)).viz, 'sentences').rows[1].sub).toBe('같은 치료인데 낸 돈이 달라져서 +100만 원이에요.')
+    // A = +1,000,000 · D = 0 · B = −400,000
+    expect(vizOf(ok('c7', causeData(10_000_000, 10_600_000, 200, 220, PREV_MIX)).viz, 'sentences').rows[1].sub).toBe('같은 치료인데 낸 돈이 달라져서 −40만 원이에요.')
+  })
+
+  it('AC-10037.3: B = 0이면 같은 치료 마디를 빼고 비싼·싼 마디만', () => {
+    // A = −1,000,000 · D = +1,800,000 · B = 10,800,000 − 10,000,000 + 1,000,000 − 1,800,000 = 0
+    const dear = vizOf(ok('c7', causeData(10_000_000, 10_800_000, 200, 180, { a: [40, 1_000_000], b: [120, 8_000_000] })).viz, 'sentences').rows[1]
+    expect(dear.sub).toBe('비싼 치료를 받은 내원이 많아져서 +180만 원이에요.')
+    // A = −1,000,000 · D = −1,800,000 · B = 7,200,000 − 10,000,000 + 1,000,000 + 1,800,000 = 0
+    const cheap = vizOf(ok('c7', causeData(10_000_000, 7_200_000, 200, 180, { a: [120, 3_600_000], b: [40, 2_800_000] })).viz, 'sentences').rows[1]
+    expect(cheap.sub).toBe('싼 치료를 받은 내원이 많아져서 −180만 원이에요.')
+  })
+
+  it('AC-10037.3: B · D 둘 다 0이면 2줄 작은 글이 없다(null), 둘 다 0이 아니면 AC-10033.1 그대로', () => {
+    expect(vizOf(ok('c7', causeData(10_000_000, 10_000_000, 200, 200, PREV_MIX)).viz, 'sentences').rows[1].sub).toBeNull()
+    expect(vizOf(ok('c7', causeData(10_000_000, 9_450_000, 200, 180, { a: [40, 1_000_000], b: [120, 8_000_000] })).viz, 'sentences').rows[1].sub).toBe(
+      '비싼 치료를 받은 내원이 많아져서 +180만 원, 같은 치료인데 낸 돈이 달라져서 −135만 원이에요.',
+    )
   })
 
   it('AC-10033.1 · AC-10033.2: 내원 · 매출이 같으면 그대로예요 · 매출이 같아요(색 없음, 조사는 받침대로)', () => {
@@ -458,25 +481,69 @@ describe('AC-10011.6 10 · 11 · 17 · 16', () => {
     expect(ok('c11', data).num).toEqual({ value: slice(data).days!.now.receivable, unit: '원', digits: 0 })
   })
 
-  it('AC-10011.6: 17 인건비율 = 급여 합 ÷ 그 달 매출(줄면 좋은 카드)', () => {
+  it('AC-10011.6 · AC-10037.2: 17 인건비율 = 급여 합 ÷ 그 달 매출(줄면 좋은 카드), 큰 숫자 없이 변화가 이번 값을 싣는다', () => {
     const data = dataOf('q30d')
     const labor = slice(data).labor!
     const card = ok('c17', data)
-    expect(card.num).toEqual({ value: floor1((labor.now!.pay / labor.now!.rev) * 100), unit: '%', digits: 1 })
-    expect(card.delta).toMatchObject({ rate: true, better: 'down', pct: null })
+    expect(card.num).toBeNull()
+    expect(card.delta).toMatchObject({ rate: true, better: 'down', pct: null, now: floor1((labor.now!.pay / labor.now!.rev) * 100) })
     expect(model('c17', dataOf('q30d', { staff: null })).kind).toBe('empty')
   })
 
-  it('AC-10034.1 · AC-10034.6: 17 머리 글 · 꼬리 글 · 표 머리는 쉬운 말, 변화는 ▲ 앞%→이번%', () => {
+  it('AC-10034.1 · AC-10034.6 · AC-10037.2: 17 머리 글 · 꼬리 글 · 표 머리는 쉬운 말, 변화는 ▲ 앞%→이번%', () => {
     const data = dataOf('q30d')
     const now = slice(data).labor!.now!
     const card = ok('c17', data)
     const value = floor1((now.pay / now.rev) * 100)
     const months = now.months.map((month) => `${Number(month.slice(5, 7))}월`).join('·')
+    expect(card.num).toBeNull()
     expect(card.phrase).toBe(`매출의 ${value.toFixed(1)}%가 직원 급여로 나갔어요`)
     expect(card.compare).toBe(`${months} 매출 ${formatManWon(now.rev)} 가운데 급여 ${formatManWon(now.pay)}`)
     expect(card.table.head).toEqual(['달', '급여', '매출', '매출 중 급여 %'])
-    if (card.delta !== null) expect(deltaText(card.delta, card.num!.value)).toMatch(/^(?:[▲▼] \d+\.\d%→\d+\.\d%|– 그대로)$/)
+    expect(card.delta).not.toBeNull()
+    expect(deltaText(card.delta)).toMatch(/^(?:[▲▼] \d+\.\d%→\d+\.\d%|– 그대로)$/)
+  })
+
+  // 3 견줌이 되는 자료: 세 기간 모두 나눔을 못 한 날이 없고, 앞 기간 나눔 = 급여 60% · 비급여 30% · 기타 10%
+  function splitData(): BoardData {
+    const data = dataOf('q30d')
+    const rev = slice(data)
+    const days = rev.days!
+    const main = days.main!
+    const before = { covered: 6_000_000, insurer: 4_000_000, selfPay: 2_000_000, noncovered: 3_000_000, other: 1_000_000, splitTotal: 10_000_000 }
+    return {
+      ...data,
+      slices: {
+        ...data.slices,
+        revenue: {
+          ...rev,
+          days: { ...days, now: { ...days.now, noSplit: 0 }, main: { ...main, now: { ...main.now, noSplit: 0 }, before: { ...main.before, split: before, noSplit: 0 } } },
+        },
+      },
+    }
+  }
+
+  it('AC-10037.1: 3 머리 변화 · 위 칸 변화는 그 칸 이번 비율 값을 now로 싣고, 큰 숫자 없이도 ▲ 앞%→이번%', () => {
+    const RATE_FORM = /^(?:[▲▼] \d+\.\d%→\d+\.\d%|– 그대로)$/
+    const card = ok('c3', splitData())
+    const cells = vizOf(card.viz, 'stat4').cells
+    expect(card.num).toBeNull()
+    expect(card.delta).not.toBeNull()
+    expect(card.delta!.now).toBe(cells[1].num.value)
+    const head = deltaText(card.delta)
+    expect(head).toMatch(RATE_FORM)
+    if (head !== '– 그대로') expect(head).toContain(`%→${cells[1].num.value.toFixed(1)}%`)
+    for (const cell of cells) {
+      expect(cell.delta?.now, cell.label).toBe(cell.num.value)
+      expect(deltaText(cell.delta)).toMatch(RATE_FORM)
+    }
+  })
+
+  it('AC-10037.1: 10 결제 수단 비율 변화도 이번 값을 now로 싣는다', () => {
+    const card = ok('c10', dataOf('q30d'))
+    expect(card.delta).not.toBeNull()
+    expect(card.delta!.now).toBe(card.num!.value)
+    expect(deltaText(card.delta)).toMatch(/^(?:[▲▼] \d+\.\d%→\d+\.\d%|– 그대로)$/)
   })
 
   it('AC-10034.1: 16 재료비 — 머리 글(전체 · 묶음 고름 · 값 적은 물품 없는 묶음) · 꼬리 글 · 표 머리', () => {
