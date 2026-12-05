@@ -104,5 +104,8 @@ export type ErrorCode =
   // 리비짓 넣기(specs/revisit-sync design.md 3-11): 열쇠 · 인터넷 주소 · 리비짓 번호 · 바쁨 · 닿지 못함 · 늦음 · 끝내지 못함 · 열쇠 없음 · 설정 읽기 · 설정 저장 · 꼬리표 판정
   | 'E-REVISIT-KEY' | 'E-REVISIT-IP' | 'E-REVISIT-HOSPITAL' | 'E-REVISIT-BUSY' | 'E-REVISIT-NET' | 'E-REVISIT-TIMEOUT'
   | 'E-REVISIT-FAILED' | 'E-REVISIT-NOKEY' | 'E-REVISIT-READ' | 'E-REVISIT-SAVE' | 'E-REVISIT-TAGS'
+  // 공지사항(specs/announce requirements.md '화면 글자'·기본값 9): 목록 읽기 · 너무 큰 파일 · 파일 다섯 넘음 · 저장 · 받기 · 지우기 실패
+  | 'E-ANNOUNCE-READ-FAILED' | 'E-ANNOUNCE-FILE-SIZE' | 'E-ANNOUNCE-FILE-COUNT'
+  | 'E-ANNOUNCE-SAVE-FAILED' | 'E-ANNOUNCE-DOWNLOAD-FAILED' | 'E-ANNOUNCE-DELETE-FAILED'
 
 export type ErrorInfo = { what: string; fix: string }
