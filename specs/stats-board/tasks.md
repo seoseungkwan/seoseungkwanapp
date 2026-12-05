@@ -209,3 +209,11 @@
 - Files: src/components/stats/board/glossary.ts, src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx, docs/mockups/stats-board/hover-tips.html
 - Tests: src/components/stats/board/glossary.test.ts, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/viz/Table.test.tsx
 - TDD: required — design.md §16 그대로. TASK-25(Charts.tsx · Viz.test.tsx)가 합쳐진 뒤 혼자 돈다. 시험은 뜻 글 그대로 · termTip 뒤 괄호 빼기 · 그림마다 title 글 모양 · 선 그림 세로 칸 수 = x 수 · 카드 7 local 뜻 · 표 머리 title · 환자 값 없음을 본다.
+
+## TASK-27: 치료사 묶음 빼기
+- Phase: 6
+- REQ: REQ-10032
+- AC: AC-10032.1, AC-10032.2, AC-10032.3, AC-10032.4
+- Files: src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/index.test.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/collect/people.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/fixtures/people.ts, src/components/stats/board/fixtures/ops.ts, src/components/stats/board/report/Checklist.tsx, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/templates.test.ts, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/viewMode.calendar.test.tsx, e2e/stats-board.spec.ts, e2e/stats-board-export.spec.ts, docs/mockups/stats-board/index.html
+- Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/models/people.test.ts, src/components/stats/board/report/Checklist.test.tsx, src/components/stats/board/export/ReportView.test.tsx
+- TDD: required — design.md §17 그대로. TASK-24(ReportTab · templates 시험)가 합쳐진 뒤 돈다(TASK-26과는 파일이 겹치지 않아 함께 돈다).

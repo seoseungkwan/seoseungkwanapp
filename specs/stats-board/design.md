@@ -246,6 +246,12 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - 밑줄: `underline decoration-dotted underline-offset-2 cursor-help`(화면 규칙 시험이 허용하는 클래스로).
 - 시안: `docs/mockups/stats-board/hover-tips.html`.
 
+## 17. 치료사 묶음 빼기 (TASK-27)
+- `registry.ts`: 탭 `people` 이름 `원장님`, 묶음 d3 · 카드 c61~c67 지움, `SUMMARY_CELLS.people` = c50 doc1~doc4, 주간 회의 틀에서 c61 · c64 뺌.
+- `SummaryRow.tsx`: 칸 pick이 `docN`이고 그 병원 원장님 목록(`data.clinic.doctors`)이 N보다 적으면 그 칸을 빼고 남은 칸 수로 줄을 나눈다(원장님 탭만 해당).
+- 시행자 카드 모델(`models/people.ts` c61~c67) · 그리기(`custom/people.tsx` 시행자 부분) · 모으기(`collect/people.ts` 시행자 칸, 다른 카드가 안 쓰면) · 견본(`fixtures/people.ts`) · 그 시험을 지운다. 95를 박아 둔 시험 · 화면 글(체크 목록 `/ 95` 등)은 `BOARD_ITEMS.length`(88)를 따른다.
+- 시안: `docs/mockups/stats-board/index.html?s=people`.
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.
