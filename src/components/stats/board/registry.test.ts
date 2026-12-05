@@ -179,6 +179,8 @@ const byOldTitle = (title: string) => BOARD_ITEMS.find((item) => oldTitle(item.i
 const HOW_CHANGED: Record<string, (notes: string) => string> = {
   c39: () => '예약 탭에 잡힌 예약 날 ±3일 안에 그 환자가 온 몫이에요.',
   c92: (notes) => notes.replace('9곳', '{n}곳'),
+  // AC-10037.9: 점 그림을 문장으로 바꿔 '노란 점' 말을 뺌
+  c101: () => '진료한 날마다 내원·매출 숫자가 다 저장됐는지 봐요. 빠진 날이 있으면 그 날짜를 적어 줘요.',
 }
 
 describe('AC-10001.1 항목 목록: 88개 · id 겹침 없음 · 탭별 수', () => {
@@ -343,7 +345,7 @@ describe('AC-10001.5 · AC-10032.3 보고 틀 6개', () => {
 })
 
 describe('AC-10001.6 항목마다 [?] 글', () => {
-  it('AC-10001.6: notes.md 카드 [?] 설명과 같고, §19 표에 도움말 줄이 있는 카드는 그 바꿀 글이다', () => {
+  it('AC-10001.6 · AC-10037.9: notes.md 카드 [?] 설명과 같고, §19 표에 도움말 줄이 있는 카드는 그 바꿀 글이다(101은 새 도움말)', () => {
     const notes = new Map<string, string>()
     for (const line of section('카드 [?] 설명 (어떻게 세나요?)').split('\n')) {
       if (!line.startsWith('- ')) continue
