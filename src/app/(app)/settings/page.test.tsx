@@ -62,6 +62,25 @@ vi.mock('@/components/revisit/settings/tags/RevisitTags', async () => {
   const { createElement } = await import('react')
   return { RevisitTags: () => createElement('div', { 'data-testid': 'fake-revisit-tags' }) }
 })
+// '통계 목표·광고비' 칸(stats-board AC-10020.1)의 읽기는 흉내 낸다: 새 표 셋은 빈 줄, 저장본 · 통계 처방 묶음도 없음(저장 함수는 부르지 않음)
+const board = vi.hoisted(() => ({ ads: vi.fn(), docs: vi.fn(), groups: vi.fn(), save: vi.fn(), snapshots: vi.fn(), rxGroups: vi.fn() }))
+vi.mock('@/lib/storage/boardTables', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/boardTables')>()),
+  loadAdCosts: board.ads,
+  loadDoctorGoals: board.docs,
+  loadGroupGoals: board.groups,
+  saveAdCost: board.save,
+  saveDoctorGoal: board.save,
+  saveGroupGoal: board.save,
+}))
+vi.mock('@/lib/storage/snapshots', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/snapshots')>()),
+  readSnapshots: board.snapshots,
+}))
+vi.mock('@/lib/storage/statsRxGroups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/statsRxGroups')>()),
+  listStatsRxGroups: board.rxGroups,
+}))
 
 const RULE: RuleSummary = {
   id: 'LA-01',
@@ -90,6 +109,8 @@ beforeEach(() => {
   tabs.read.mockReset().mockResolvedValue(TAB_ACCESS_MENU.map((item) => ({ path: item.path, adminOnly: false })))
   tabs.save.mockReset().mockResolvedValue(undefined)
   revisit.load.mockReset().mockResolvedValue({ enabled: false, defaults: null })
+  for (const read of [board.ads, board.docs, board.groups, board.snapshots, board.rxGroups]) read.mockReset().mockResolvedValue([])
+  board.save.mockReset().mockResolvedValue(undefined)
 })
 afterEach(() => {
   cleanup()
@@ -197,6 +218,30 @@ describe('/settings 페이지', () => {
     expect(tabs.owner).toHaveBeenCalledTimes(1)
     expect(tabs.read).toHaveBeenCalledTimes(1)
     expect(tabs.save).not.toHaveBeenCalled()
+  })
+
+  it("AC-10020.1: 원장에게는 '상병 연결표' 칸 다음 · '현금 시재' 칸 앞에 '통계 목표·광고비' 칸이 하나 있고 새 표 셋을 한 번씩 읽는다", async () => {
+    render(await route())
+    const region = await screen.findByRole('region', { name: '통계 목표·광고비' })
+    await within(region).findByRole('textbox', { name: '광고비 (원)' })
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    const at = titles.indexOf('통계 목표·광고비')
+    expect(titles.filter((t) => t === '통계 목표·광고비')).toHaveLength(1)
+    expect(titles.slice(at - 1, at + 2)).toEqual(['상병 연결표', '통계 목표·광고비', '현금 시재'])
+    expect(within(region).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['달마다 광고비', '원장님별 달 목표', '묶음별 주 목표'])
+    for (const read of [board.ads, board.docs, board.groups]) expect(read).toHaveBeenCalledTimes(1)
+    expect(board.save).not.toHaveBeenCalled()
+  })
+
+  it("AC-10020.1: 데스크에게는 '통계 목표·광고비' 칸이 없고 새 표를 읽지도 않는다", async () => {
+    render(
+      <RoleProvider desk>
+        {await route()}
+      </RoleProvider>,
+    )
+    await screen.findByText('LA-01')
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).not.toContain('통계 목표·광고비')
+    for (const read of [board.ads, board.docs, board.groups, board.snapshots, board.rxGroups]) expect(read).not.toHaveBeenCalled()
   })
 
   it("AC-6602.1: 원장에게는 맨 위(설치 파일 칸 앞) 첫 칸이 '병원 정보'다", async () => {
