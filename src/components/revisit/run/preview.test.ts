@@ -12,7 +12,7 @@ const T = '2026-12-01'
 const GROUPS: RevisitRxGroup[] = [{ id: 'g-1', name: '충격파', codes: ['MM100'] }]
 const FU: RevisitTagDraft = { id: null, name: '새꼬리표', enabled: true, kind: 'fu', params: { split: 'all', days: 30, cond: false } }
 const LAPSED: RevisitTagDraft = { id: null, name: '장기', enabled: true, kind: 'lapsed', params: { months: 3 } }
-const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.17.0', extensionVersion: '0.6.0', helperUpdateAvailable: false }
+const HELLO_OK: HelloResult = { state: 'ready', helperVersion: '0.18.0', extensionVersion: '0.6.0', helperUpdateAvailable: false }
 
 type Reply = RevisitWorkerMessage | undefined
 type Script = Partial<Record<RevisitScreenMessage['type'], (m: RevisitScreenMessage) => Reply | Promise<Reply>>>

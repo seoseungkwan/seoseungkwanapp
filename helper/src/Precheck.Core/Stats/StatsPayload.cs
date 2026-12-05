@@ -26,11 +26,14 @@ namespace Precheck.Core.Stats;
 ///   pays[[차트번호, 수납일, 총진료비(원 단위 정수, 음수일 수 있음)]].
 /// v6(spec room-rx AC-9902.2, 도우미 0.17.0)은 v5 열쇠를 같은 차례·같은 값으로 쓴 뒤 pays 뒤 맨 끝에 열쇠 하나를 더한다:
 ///   doses[[차트번호, 진료일, 처방 코드, 양(소수 셋째 자리까지 반올림한 숫자)]]. 진료 줄 rows에 있는 (차트번호, 진료일)의 줄만 싣는다.
+/// v7(spec stats-board AC-10018.1, 도우미 0.18.0)은 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 doses 뒤 맨 끝에 열쇠 셋을 이 차례로 더한다:
+///   sexes[[차트번호, 'M'|'F'|null]], dx[[차트번호, 진료일, 상병 코드(대문자·점 없음), 주상병 1|0]], nonPays[[차트번호, 수납일, 비급여 금액(원 단위 정수)]].
+///   세 열쇠 모두 접수 줄 patientDays에 있는 환자의 줄만 싣는다(dx는 그 환자·진료일 쌍이 있어야 한다).
 /// 줄은 객체보다 작은 배열이다. 다 만든 글자를 Chunker가 나눠 보낸다.
 /// </summary>
 public static class StatsPayload
 {
-    public const int Version = 6;
+    public const int Version = 7;
 
     public static string Build(string from, string to, StatsRowsResult rows, StatsReportResult report, StatsExtraResult extra)
     {
@@ -113,6 +116,7 @@ public static class StatsPayload
 
             WriteExtra(writer, extra);
             WriteDoses(writer, rows.Rows, extra.Doses);
+            WriteBoard(writer, rows.PatientDays, extra);
 
             writer.WriteEndObject();
         }
@@ -138,6 +142,59 @@ public static class StatsPayload
             writer.WriteStringValue(dose.Day);
             writer.WriteStringValue(dose.Code);
             writer.WriteNumberValue(dose.Qty);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+    }
+
+    /// <summary>
+    /// v7 열쇠 sexes·dx·nonPays(spec stats-board AC-10018.1·10018.2): 읽은 차례 그대로. 접수 줄 patientDays와 새 줄은 따로 도는 SQL이라 그 사이에
+    /// 접수가 바뀌면 접수 줄에 없는 환자(dx는 환자·진료일)의 줄이 올 수 있다. 웹은 그런 줄이 하나라도 있으면 답 전체를 거절하므로 접수 줄에 있는 것만 싣는다.
+    /// nonPays도 접수 줄 환자만이다: 원장님별 비급여 몫(AC-10015.4)은 접수 원장님으로 나누므로 기간 접수가 없는 환자(지난 미수 입금만)는 쓰지 않는다.
+    /// </summary>
+    private static void WriteBoard(Utf8JsonWriter writer, IReadOnlyList<StatsPatientDay> patientDays, StatsExtraResult extra)
+    {
+        var charts = new HashSet<string>(StringComparer.Ordinal);
+        var pairs = new HashSet<(string Chart, string Day)>();
+        foreach (var day in patientDays)
+        {
+            if (day.Chart == null) continue;
+            charts.Add(day.Chart);
+            if (day.Day != null) pairs.Add((day.Chart, day.Day));
+        }
+
+        writer.WriteStartArray("sexes");
+        foreach (var sex in extra.Sexes)
+        {
+            if (!charts.Contains(sex.Chart)) continue;
+            writer.WriteStartArray();
+            writer.WriteStringValue(sex.Chart);
+            WriteText(writer, sex.Sex);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("dx");
+        foreach (var dx in extra.Dx)
+        {
+            if (!pairs.Contains((dx.Chart, dx.Day))) continue;
+            writer.WriteStartArray();
+            writer.WriteStringValue(dx.Chart);
+            writer.WriteStringValue(dx.Day);
+            writer.WriteStringValue(dx.Code);
+            writer.WriteNumberValue(dx.Main ? 1 : 0);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("nonPays");
+        foreach (var pay in extra.NonPays)
+        {
+            if (!charts.Contains(pay.Chart)) continue;
+            writer.WriteStartArray();
+            writer.WriteStringValue(pay.Chart);
+            writer.WriteStringValue(pay.Day);
+            writer.WriteNumberValue(pay.Amount);
             writer.WriteEndArray();
         }
         writer.WriteEndArray();

@@ -578,18 +578,19 @@ public class StatsSqlTests
         Assert.Equal(Squash(doctor).Replace(MoneyRowStartByDoctorDay, MoneyRowStartByPatientDay).Replace(MoneyTail, PayTail), Squash(sql));
     }
 
-    [Fact(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 새 문장 여덟(비트 전용 세 칸 다섯 + 환자·날 금액 둘 + 처방 양 줄)은 모두 매개변수를 받는 SELECT 하나(; · 주석 · 쓰기·실행 낱말 없음)이고 Sql.IsAllowed·ReadOnlyGuard를 지나며 청구 Sql.All에는 없다")]
+    [Fact(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 AC-10018.5 새 문장 열둘(비트 전용 세 칸 다섯 + 환자·날 금액 둘 + 처방 양 줄 + v7 성별·상병·비급여 둘)은 모두 매개변수를 받는 SELECT 하나(; · 주석 · 쓰기·실행 낱말 없음)이고 Sql.IsAllowed·ReadOnlyGuard를 지나며 청구 Sql.All에는 없다")]
     public void SectionStatementsAreGuardedSelects()
     {
-        // 처방 표 OdrInf는 처방 양 줄(spec room-rx AC-9902.1)만 읽는다(진료 줄 VisitRowsSql과 같은 잇기)
+        // 처방 표 OdrInf는 처방 양 줄(spec room-rx AC-9902.1)만, 상병 표 OicInf는 상병 줄(spec stats-board AC-10018.2)만 읽는다
         var readable = new HashSet<string>(StringComparer.Ordinal)
         {
-            "dbo.OcmInf", "dbo.DepMst", "dbo.InsMst", "dbo.PbsInf", "dbo.UidMst", "dbo.OrcInf", "dbo.OrpInf", "dbo.IrcInf", "dbo.DtlMst", "dbo.OdrInf",
+            "dbo.OcmInf", "dbo.DepMst", "dbo.InsMst", "dbo.PbsInf", "dbo.UidMst", "dbo.OrcInf", "dbo.OrpInf", "dbo.IrcInf", "dbo.DtlMst", "dbo.OdrInf", "dbo.OicInf",
         };
         var sections = new[]
         {
             StatsSql.VisitLinesSql, StatsSql.PeopleSql, StatsSql.DoctorNamesSql, StatsSql.DoctorMoneyNormalSql, StatsSql.DoctorMoneyReceivableSql,
             StatsPayFake.NormalSql, StatsPayFake.ReceivableSql, StatsDoseFake.Sql,
+            StatsBoardFake.SexSql, StatsBoardFake.DxSql, StatsBoardFake.NonPayNormalSql, StatsBoardFake.NonPayReceivableSql,
         };
         Assert.Equal(sections.OrderBy(sql => sql, StringComparer.Ordinal), StatsSql.Sections.OrderBy(sql => sql, StringComparer.Ordinal));
 
@@ -618,6 +619,10 @@ public class StatsSqlTests
         ReadOnlyGuard.Require(StatsPayFake.NormalSql, MoneyArgs());
         ReadOnlyGuard.Require(StatsPayFake.ReceivableSql, MoneyArgs());
         ReadOnlyGuard.Require(StatsDoseFake.Sql, VisitArgs());
+        ReadOnlyGuard.Require(StatsBoardFake.SexSql, VisitArgs());
+        ReadOnlyGuard.Require(StatsBoardFake.DxSql, VisitArgs());
+        ReadOnlyGuard.Require(StatsBoardFake.NonPayNormalSql, MoneyArgs());
+        ReadOnlyGuard.Require(StatsBoardFake.NonPayReceivableSql, MoneyArgs());
     }
 
     [Fact(DisplayName = "AC-2701.6 AC-6106.1 새 문장 매개변수 표: 접수·사람 줄은 @from·@to Char(12)·@hospital VarChar(32), 금액(원장님별·환자·날)은 @day·@nextDay Char(8)·@hospital VarChar(32), 이름은 @d0~@d49 VarChar(40)")]
@@ -650,10 +655,10 @@ public class StatsSqlTests
         Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(StatsPayFake.NormalSql, withFrom)).Code);
     }
 
-    [Fact(DisplayName = "AC-2701.7 AC-6106.1 AC-9902.1 새 문장(환자·날 금액 둘·처방 양 줄 포함 여덟)은 StatsSql.Sections에만 있고 지금 통계 SQL 목록(StatsSql.All)과 그 문장 글은 그대로다")]
+    [Fact(DisplayName = "AC-2701.7 AC-6106.1 AC-9902.1 AC-10018.5 새 문장(환자·날 금액 둘·처방 양 줄·v7 성별·상병·비급여 둘 포함 열둘)은 StatsSql.Sections에만 있고 지금 통계 SQL 목록(StatsSql.All)과 그 문장 글은 그대로다")]
     public void SectionsAreSeparateFromAll()
     {
-        Assert.Equal(8, StatsSql.Sections.Count);
+        Assert.Equal(12, StatsSql.Sections.Count);
         Assert.Empty(StatsSql.Sections.Intersect(StatsSql.All));
         Assert.Equal(14, StatsSql.All.Count);
         // 금액 SQL은 보고 금액 SQL 글을 고치지 않고 따로 만든 글이다
@@ -733,5 +738,111 @@ public class StatsSqlTests
         var withCode = VisitArgs();
         withCode["@c0"] = "MM042";
         Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(sql, withCode)).Code);
+    }
+
+    // ---- stats-board: v7 성별·상병·비급여 줄(REQ-10018) --------------------------------------------------
+
+    // design.md §5의 SELECT 글(공백을 한 칸으로 줄인 글 기준). 앞의 Visits 부분은 진료 줄·접수 줄 SQL과 같은 원본 사본 글이다
+    private const string SexSelect = "SELECT p.PatientId,b.PbsSexTyp FROM Patients p LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=p.PatientId";
+
+    private const string DxSelect = "SELECT v.PatientId,v.VisitDay,UPPER(RTRIM(i.OicElcCod)) DxCode,CASE WHEN i.OicIcdPri='1' THEN 1 ELSE 0 END DxMain"
+        + " FROM PeriodVisits v JOIN dbo.OicInf i ON i.OicOcmNum=v.VisitId WHERE v.PatientId IS NOT NULL AND i.OicElcCod<>''";
+
+    private const string NonPayTail = "SELECT OrpChtNum,PaidDay,SUM(OrpNonAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
+
+    private static string[] NewBoardStatements() => new[] { StatsSql.SexRowsSql, StatsSql.DxRowsSql, StatsSql.NonPayNormalSql, StatsSql.NonPayReceivableSql };
+
+    [Fact(DisplayName = "AC-10018.2 AC-10018.5 성별 줄 SQL은 원본 사본의 Visits 부분(공백만 다름) 뒤에 정해 둔 SELECT를 이은 글이고 환자 표에서는 차트번호·성별(PbsSexTyp)만 읽는다(이름·전화·주민번호·생일·주소 없음)")]
+    public void SexRowsIsVisitsPlusSelect()
+    {
+        var sql = StatsSql.SexRowsSql;
+        Assert.Equal(StatsBoardFake.SexSql, sql);
+        Assert.Equal(VisitsOfCopy() + " " + SexSelect, Squash(sql));
+
+        var columns = Regex.Matches(sql, @"\bPbs[A-Za-z]+").Cast<Match>().Select(m => m.Value).Distinct().OrderBy(n => n, StringComparer.Ordinal);
+        Assert.Equal(new[] { "PbsChtNum", "PbsInf", "PbsSexTyp" }, columns);
+        // 사람 줄처럼 차트번호 칸을 감싸지 않는다(AC-039.2)
+        Assert.DoesNotContain("RTRIM(b.PbsChtNum)", sql, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "AC-10018.2 AC-10018.5 상병 줄 SQL은 원본 사본의 Visits 부분 뒤에 OicInf를 접수 번호(OicOcmNum)로 이은 정해 둔 SELECT이고 칸은 Bit/Sql.cs 상병 추세 문장과 같다(OicElcCod 대문자·빈칸 뺌, OicIcdPri '1' = 주상병), 점 빼기는 C#이 한다")]
+    public void DxRowsIsVisitsPlusSelect()
+    {
+        var sql = StatsSql.DxRowsSql;
+        Assert.Equal(StatsBoardFake.DxSql, sql);
+        Assert.Equal(VisitsOfCopy() + " " + DxSelect, Squash(sql));
+
+        // 상병 추세 문장(Bit/Sql.cs TrendCte)과 같은 표·잇기·코드 칸
+        var trend = Squash(Sql.TrendVisitDxSql);
+        Assert.Contains("FROM dbo.OicInf i JOIN V ON V.OcmNum=i.OicOcmNum", trend, StringComparison.Ordinal);
+        Assert.Contains("UPPER(RTRIM(i.OicElcCod)) DxCode", trend, StringComparison.Ordinal);
+        Assert.Contains("JOIN dbo.OicInf i ON i.OicOcmNum=v.VisitId", Squash(sql), StringComparison.Ordinal);
+        // 글자 바꾸기(점 빼기 등)·해시 힌트·묶음은 SQL에 두지 않는다(비트 DB 메모리, design.md 위험 3)
+        Assert.DoesNotContain("REPLACE", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("GROUP BY", Squash(sql).Substring(VisitsOfCopy().Length), StringComparison.Ordinal);
+        Assert.DoesNotMatch(new Regex(@"\bHASH\b", RegexOptions.IgnoreCase), sql);
+        Assert.DoesNotMatch(new Regex(@"\bPbs", RegexOptions.None), sql);
+    }
+
+    [Theory(DisplayName = "AC-10018.2 AC-10018.5 비급여 SQL은 환자·날 금액 SQL(pays)과 같은 수납 줄(원본 FinanceNormal·FinanceReceivable 사본, 줄 머리에 수납일)이고 끝 SELECT의 금액 칸만 OrpNonAmt다")]
+    [MemberData(nameof(MoneyPairs))]
+    public void NonPaysAreFinanceNonCoveredByPatientDay(string file, string kind)
+    {
+        var sql = kind == "normal" ? StatsSql.NonPayNormalSql : StatsSql.NonPayReceivableSql;
+        Assert.Equal(kind == "normal" ? StatsBoardFake.NonPayNormalSql : StatsBoardFake.NonPayReceivableSql, sql);
+
+        var original = Squash(FirstVisitJoin.ApplyTo(file, ReadOriginal(file)));
+        var expected = original.Substring(0, original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)).Replace(MoneyRowStart, MoneyRowStartByPatientDay) + NonPayTail;
+        Assert.Equal(expected, Squash(sql));
+
+        // pays 글과는 끝 SELECT의 금액 칸만 다르다(같은 NativeRows 기준 줄, 그 줄에 OrpNonAmt가 있다)
+        var pays = kind == "normal" ? StatsSql.PatientPayNormalSql : StatsSql.PatientPayReceivableSql;
+        Assert.Equal(Squash(pays).Replace("SUM(OrpTotAmt)", "SUM(OrpNonAmt)"), Squash(sql));
+        Assert.Contains("p.OrpNonAmt", sql, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "AC-10018.5 v7 새 문장은 매개변수를 받는 SELECT 하나이고(성별·상병은 @from·@to Char(12)·@hospital VarChar(32), 비급여는 @day·@nextDay Char(8)·@hospital VarChar(32)) Sql.IsAllowed·ReadOnlyGuard를 지나며 HASH·감싼 칸 잇기·대기 시각 칸이 없고 청구 Sql.All·통계 All에는 없다")]
+    public void BoardStatementsPassTheGuard()
+    {
+        string Shape(string sql) => string.Join(" ", StatsSql.ParametersOf(sql).Select(p => p.Name + ":" + p.Kind + "(" + p.Size + ")"));
+
+        Assert.Equal("@from:Char(12) @to:Char(12) @hospital:VarChar(32)", Shape(StatsSql.SexRowsSql));
+        Assert.Equal("@from:Char(12) @to:Char(12) @hospital:VarChar(32)", Shape(StatsSql.DxRowsSql));
+        Assert.Equal("@day:Char(8) @nextDay:Char(8) @hospital:VarChar(32)", Shape(StatsSql.NonPayNormalSql));
+        Assert.Equal("@day:Char(8) @nextDay:Char(8) @hospital:VarChar(32)", Shape(StatsSql.NonPayReceivableSql));
+        Assert.Same(StatsSql.ParametersOf(StatsSql.VisitLinesSql), StatsSql.ParametersOf(StatsSql.SexRowsSql));
+        Assert.Same(StatsSql.ParametersOf(StatsSql.VisitLinesSql), StatsSql.ParametersOf(StatsSql.DxRowsSql));
+
+        foreach (var sql in NewBoardStatements())
+        {
+            AssertSingleSelect(sql, sql);
+            Assert.True(StatsSql.IsAllowed(sql));
+            Assert.True(Sql.IsAllowed(sql));
+            Assert.Same(StatsSql.ParametersOf(sql), Sql.ParametersOf(sql));
+            Assert.Contains(sql, StatsSql.Sections);
+            Assert.DoesNotContain(sql, StatsSql.All);
+            Assert.DoesNotContain(sql, Sql.All);
+            Assert.DoesNotMatch(new Regex(@"\bHASH\b", RegexOptions.IgnoreCase), sql);
+            Assert.DoesNotMatch(WrappedColumnJoin, sql);
+            // 대기 시각(73, 뺌) 칸은 읽지 않는다
+            Assert.DoesNotContain("OcmStrDtm", sql, StringComparison.Ordinal);
+            Assert.False(Sql.IsAllowed(sql + " "));
+
+            var used = Regex.Matches(sql, @"@[A-Za-z][A-Za-z0-9]*").Cast<Match>().Select(m => m.Value).Distinct().OrderBy(n => n, StringComparer.Ordinal);
+            Assert.Equal(StatsSql.ParametersOf(sql).Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), used);
+        }
+        Assert.DoesNotContain(StatsSql.All.Concat(StatsSql.Sections), statement => statement.Contains("OcmStrDtm"));
+
+        ReadOnlyGuard.Require(StatsSql.SexRowsSql, VisitArgs());
+        ReadOnlyGuard.Require(StatsSql.DxRowsSql, VisitArgs());
+        ReadOnlyGuard.Require(StatsSql.NonPayNormalSql, MoneyArgs());
+        ReadOnlyGuard.Require(StatsSql.NonPayReceivableSql, MoneyArgs());
+        // 처방 코드 매개변수·기간 매개변수 섞기는 막는다
+        var withCode = VisitArgs();
+        withCode["@c0"] = "MM042";
+        Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(StatsSql.DxRowsSql, withCode)).Code);
+        var withFrom = MoneyArgs();
+        withFrom["@from"] = "202609010000";
+        Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(StatsSql.NonPayNormalSql, withFrom)).Code);
     }
 }

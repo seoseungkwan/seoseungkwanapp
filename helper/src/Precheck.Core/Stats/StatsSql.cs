@@ -18,7 +18,7 @@ namespace Precheck.Core.Stats;
 /// PatientDaysSql만 원본에 없는 새 문장이다(Visits 글은 위 예외 말고 원본 그대로, 뒤의 SELECT만 새로 씀, AC-503.5).
 /// 모두 매개변수를 받는 SELECT 하나다. Bit/Sql.cs의 IsAllowed·ParametersOf가 이 목록도 보므로 ReadOnlyGuard를 지난다.
 /// 청구 목록 Sql.All에는 넣지 않는다. 비트 전용 세 칸(stats-bit-sections) 새 문장 다섯, 환자·날 금액 둘(stats-insights),
-/// 처방 양 줄 하나(room-rx DoseRowsSql)는 All이 아니라 Sections 목록에 있다.
+/// 처방 양 줄 하나(room-rx DoseRowsSql), 성별·상병 줄·환자·날 비급여 둘(stats-board)은 All이 아니라 Sections 목록에 있다.
 /// </summary>
 public static class StatsSql
 {
@@ -406,6 +406,25 @@ ORDER BY p.PatientId";
 )
 SELECT PatientId,VisitDay,Code,Qty FROM Doses ORDER BY PatientId,VisitDay,Code";
 
+    /// <summary>
+    /// 성별 줄 [차트번호, PbsSexTyp](spec stats-board AC-10018.2), 기간 환자마다. 사람 줄(PeopleSql)과 같은 잇기이고 환자 표에서는 성별 칸 하나만 읽는다
+    /// (이름·전화·주민번호·주소 없음). 'M'·'F' 밖을 null로 바꾸기·중복 빼기·차례 정하기는 StatsExtra가 메모리에서 한다(ORDER BY 없음).
+    /// 잇는 칸 PbsChtNum은 감싸지 않는다(spec precheck AC-039.2).
+    /// </summary>
+    public const string SexRowsSql = Visits + @"
+SELECT p.PatientId,b.PbsSexTyp
+FROM Patients p LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=p.PatientId";
+
+    /// <summary>
+    /// 상병 줄 [차트번호, 진료일, 상병 코드(대문자·뒤 빈칸 뺌), 주상병 1|0](spec stats-board AC-10018.2), 내원(접수)마다 그 내원의 상병 줄.
+    /// 지금 상병 추세 문장(Bit/Sql.cs TrendCte)과 같은 표·잇기·칸: OicInf를 접수 번호 OicOcmNum으로 잇고, OicIcdPri '1'이 주상병이다.
+    /// 점 빼기·같은 코드 합치기·차례 정하기는 StatsExtra가 메모리에서 한다(비트 DB에 글자 바꾸기·묶음을 더하지 않음, ORDER BY 없음).
+    /// </summary>
+    public const string DxRowsSql = Visits + @"
+SELECT v.PatientId,v.VisitDay,UPPER(RTRIM(i.OicElcCod)) DxCode,CASE WHEN i.OicIcdPri='1' THEN 1 ELSE 0 END DxMain
+FROM PeriodVisits v JOIN dbo.OicInf i ON i.OicOcmNum=v.VisitId
+WHERE v.PatientId IS NOT NULL AND i.OicElcCod<>''";
+
     /// <summary>원장님 이름 SQL의 코드 자리 수(@d0~@d49). 코드가 더 많으면 나눠 부른다.</summary>
     public const int DoctorCodeSlots = 50;
 
@@ -450,6 +469,18 @@ ORDER BY Code,u.UidExpDte";
 
     /// <summary>미수입금 환자·날 금액: FinanceReceivableSql 글에서 PatientPayNormalSql과 같은 두 곳만 바꿨다.</summary>
     public static readonly string PatientPayReceivableSql = Regroup(FinanceReceivableSql, FinanceRowStartByPatientDay, FinanceByPatientDay);
+
+    // 환자·날 비급여(spec stats-board AC-10018.2): 환자·날 금액과 같은 줄 머리, 끝 SELECT의 합 칸만 OrpNonAmt(NativeRows 줄에 이미 있다)
+    private const string FinanceNonPayByPatientDay = "SELECT OrpChtNum,PaidDay,SUM(OrpNonAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
+
+    /// <summary>
+    /// 정상수납 환자·날 비급여 [차트번호, 수납일, 비급여 금액](spec stats-board AC-10018.2). PatientPayNormalSql과 같은 기준 줄·같은 묶음이고
+    /// 합하는 칸만 OrpNonAmt다(지금 보고 noncoveredAmount와 같은 칸).
+    /// </summary>
+    public static readonly string NonPayNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByPatientDay, FinanceNonPayByPatientDay);
+
+    /// <summary>미수입금 환자·날 비급여: FinanceReceivableSql 글에서 NonPayNormalSql과 같은 두 곳만 바꿨다.</summary>
+    public static readonly string NonPayReceivableSql = Regroup(FinanceReceivableSql, FinanceRowStartByPatientDay, FinanceNonPayByPatientDay);
 
     /// <summary>보고 금액 SQL 글의 NativeRows 줄 머리와 끝 SELECT를 바꿔 묶음 합으로 만든다. 바꿀 자리가 정확히 한 군데씩이 아니면(원본 글이 바뀜) 멈춘다.</summary>
     private static string Regroup(string sql, string rowStart, string grouped)
@@ -520,13 +551,18 @@ ORDER BY Code,u.UidExpDte";
         [PatientPayNormalSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
         [PatientPayReceivableSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
         [DoseRowsSql] = VisitParams,
+        [SexRowsSql] = VisitParams,
+        [DxRowsSql] = VisitParams,
+        [NonPayNormalSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
+        [NonPayReceivableSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
     };
 
     /// <summary>지금 통계 SQL 목록(stats.rows v2까지의 문장, 원본 사본과 견주는 것들). 비트 전용 세 칸 문장은 Sections.</summary>
     public static IReadOnlyCollection<string> All => Allowed.Keys;
 
     /// <summary>
-    /// 비트 전용 세 칸 문장 목록(REQ-2701)과 환자·날 금액 둘(spec stats-insights AC-6106.1), 처방 양 줄(spec room-rx AC-9902.1). All과 겹치지 않는다.
+    /// 비트 전용 세 칸 문장 목록(REQ-2701)과 환자·날 금액 둘(spec stats-insights AC-6106.1), 처방 양 줄(spec room-rx AC-9902.1),
+    /// 성별 줄·상병 줄·환자·날 비급여 둘(spec stats-board AC-10018.2). All과 겹치지 않는다.
     /// </summary>
     public static IReadOnlyCollection<string> Sections => SectionsAllowed.Keys;
 

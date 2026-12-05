@@ -49,3 +49,12 @@ describe('REQ-3401 세 문장은 첫 내원 표를 해시 잇기로 한 번만 �
     expect(run.code, tail(run.output)).toBe(0)
   })
 })
+
+// spec stats-board TASK-5: 도우미 0.18.0 v7 새 문장(성별·상병·비급여 둘). 실제 11월 비트 크기 시간 재기는 의원 PC에서만 할 수 있어(이 서버에 비트 DB 없음),
+// 여기서는 느려지는 모양이 없는지를 글자로 본다: 해시 힌트·감싼 칸 잇기·SQL 글자 바꾸기 없음, 이미 쓰는 잇기(접수 번호·환자 표 차트번호)만, 매개변수 SELECT 하나
+describe('REQ-10018 v7 새 문장은 느려지는 모양 없이 관문을 지난다 (C# StatsSqlTests)', () => {
+  it('AC-10018.5 새 문장은 매개변수를 받는 SELECT 하나이고 HASH·감싼 칸 잇기·REPLACE가 없으며 허용 목록·관문을 지난다', () => {
+    expectAc('AC-10018.5')
+    expect(run.code, tail(run.output)).toBe(0)
+  })
+})

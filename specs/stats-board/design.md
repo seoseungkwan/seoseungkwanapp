@@ -1,9 +1,9 @@
 # 설계: 통계 탭 관점별 정리 + 체크 보고서 + HTML·PDF + 새 항목
 
 ## 개요
-- 카드 100개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
+- 카드 99개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
 - 카드 하나 = (1) **모으기**(collect: 화면이 가진 여러 자료 → 그 탭의 합계 조각 slice, 합계만) → (2) **모델**(model: slice + 거르기 → 카드 모델 CardModel, 순수) → (3) **그리기**(BoardCard + Viz, 공용 React). 받는 HTML은 기간마다 slice만 담고, 같은 모델·그리기 코드를 묶은 보기 꾸러미(viewer bundle)로 그 자리에서 그린다 → 앱 화면과 파일이 같은 모양.
-- 새로 세는 합계(웹+서버 28개 + 도우미 새 판 7개)는 **비트 PC Worker**가 환자 줄로 세고(`src/lib/analytics/board/<탭>.ts`, 환자 자료 구역), 저절로 올리기가 저장본 새 칸 `board`에 합계만 저장한다. 비트 PC가 아닌 곳은 그 저장본을 읽어 같은 slice를 만든다.
+- 새로 세는 합계(웹+서버 28개 + 도우미 새 판 6개)는 **비트 PC Worker**가 환자 줄로 세고(`src/lib/analytics/board/<탭>.ts`, 환자 자료 구역), 저절로 올리기가 저장본 새 칸 `board`에 합계만 저장한다. 비트 PC가 아닌 곳은 그 저장본을 읽어 같은 slice를 만든다.
 - 일을 나눠 맡기 쉽게 탭마다 파일 다섯 벌(셈 · 검사 · 모으기 · 모델 · 특수 부품)을 따로 둔다. Phase 1이 빈 자리 파일과 묶음 파일(index)을 만들고, Phase 2 탭 일꾼은 자기 탭 파일만 채운다.
 
 ## 파일 지도
@@ -72,7 +72,7 @@ export type Viz =
   | { kind: 'waterfall'; steps: { label: string; value: number }[] }
   | { kind: 'stat4'; cells: { label: string; num: Num; delta: Delta }[] }
   | { kind: 'list'; rows: { dir: 'up' | 'down'; text: string; pct: number }[]; foot: string }
-  | { kind: 'tabs'; tabs: { name: string; viz: Viz }[] }                 // 카드 안 탭(21 전체|신환 · 73 그림 셋 등)
+  | { kind: 'tabs'; tabs: { name: string; viz: Viz }[] }                 // 카드 안 탭(21 전체|신환 등)
   | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
 export type BoardNote = { title: string; text: string }
 export type CardModel =
@@ -130,8 +130,7 @@ export type BoardTotals = { v: 1; summary: SummaryTotals | null; revenue: Revenu
 export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마다 compute<탭>(input) → 던지면 그 탭 null
 ```
 - 탭 합계 타입(`SummaryTotals` 등)과 `compute<탭>`은 `board/<탭>.ts`에 둔다. Phase 1 빈 자리는 `export type XTotals = Record<string, never>` · `computeX = () => null`.
-- 저장본 m 열쇠마다 그 달 합계가 따로 있으므로, 12달 그림(35 · 36 · 46 · 9 · 77 · 73 추세)은 Worker가 12달을 한 번에 세지 않고 모델이 `months`를 읽는다. 이 기기 보기에서 months가 비면 그 그림만 `저장본이 쌓이면 보여요`가 아니라 지금 BitEmpty 글을 따른다.
-- 대기 시간(73): 도우미가 이미 분 칸 묶음(waits)을 주므로 Worker는 거르기·가운데값·요일×시 칸만 만든다. 가운데값 = 작은 차례로 ⌈n/2⌉번째 분(묶음 건수로 셈). 5건 미만 칸은 null.
+- 저장본 m 열쇠마다 그 달 합계가 따로 있으므로, 12달 그림(35 · 36 · 46 · 9 · 77)은 Worker가 12달을 한 번에 세지 않고 모델이 `months`를 읽는다. 이 기기 보기에서 months가 비면 그 그림만 `저장본이 쌓이면 보여요`가 아니라 지금 BitEmpty 글을 따른다.
 
 ## 4. 저장본 넓히기 (TASK-7)
 - `src/types/snapshot.ts`: `SnapshotKey`에 `'ytd'`, `SnapshotPart`에 `'board'`, `SnapshotBoardBody = { v: 1; totals: BoardTotals }`.
@@ -147,9 +146,8 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
   - `SexRowsSql`: `SELECT p.PatientId,b.PbsSexTyp FROM Patients p LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=p.PatientId` → 'M'/'F' 밖은 null(CalendarTargets.Sex 규칙).
   - `DxRowsSql`: `dbo.OicInf`를 접수 번호로 이어 `[PatientId, VisitDay, UPPER(RTRIM(OicElcCod)) 점 뺌, OicIcdPri='1'이면 1]`(지금 Bit/Sql.cs 상병 추세 문장과 같은 칸).
   - `NonPaysSql`: pays와 같은 수납 줄(FinanceRowStart… NativeRows) 머리를 `OrpNonAmt`로 바꿔 환자·날 합.
-  - `WaitSql`: `OcmAcpDtm`(12자) · `OcmStrDtm`(12자, 빈 값 null) · 그 접수의 그날 수납 줄(OrpInf, OrpOcmNum=OcmNum) 가운데 가장 이른 `LEFT(OrpAccDte,12)` · `OcmDtrCod`. **C#이 분을 세어 칸 묶음으로만 쌓고 접수 줄은 버린다**(`StatsWaits.Fold`: 요일 · 접수 시 · 진료의 · w/s · 분 → 건수, 음수 'neg' · 180 넘음 'over' · 시각 없음 'none').
-- `StatsRows.cs` `StatsExtraResult`에 `Sexes` · `Dx` · `NonPays` · `Waits` · `WaitSkips`. `StatsPayload.cs` `Version = 7`, doses 뒤 이 차례로 쓴다.
-- `src/workers/stats/helperData.ts`: `V7_KEYS = ['sexes','dx','nonPays','waits','waitSkips']`, v7이면 v6 열쇠 + V7_KEYS 정확히. 칸 검사(차트번호는 진료 줄에 있는 것, 분 0~180, 건수 양의 정수). `StatsRowsExtra`에 optional 다섯 칸.
+- `StatsRows.cs` `StatsExtraResult`에 `Sexes` · `Dx` · `NonPays`. `StatsPayload.cs` `Version = 7`, doses 뒤 이 차례로 쓴다.
+- `src/workers/stats/helperData.ts`: `V7_KEYS = ['sexes','dx','nonPays']`, v7이면 v6 열쇠 + V7_KEYS 정확히. 칸 검사(차트번호는 진료 줄에 있는 것, 금액은 원 단위 정수). `StatsRowsExtra`에 optional 세 칸. 대기 시각(73)은 사용자 12-05 "대기시간빼자"로 뺐다 — `waits` · `waitSkips` 열쇠 · `WaitSql` · `StatsWaits` 없음.
 - `src/lib/bridge/versions.ts`: `LATEST_HELPER = '0.18.0'`, `BOARD_HELPER = '0.18.0'`(이보다 낮으면 새 열쇠 카드는 '도우미를 업데이트하면 보여요', 다른 것은 막지 않음).
 - 12 · 68(TASK-19): 칸을 찾으면 `unpaid` · `therapists`를 v7 끝에 더함(0.18.0을 내보내기 전이면 같은 판). 못 찾으면 명세를 고쳐 뺀다.
 
@@ -206,22 +204,20 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **받는 HTML에 React 꾸러미를 넣음**: 같은 모양을 두 번 만들지 않으려고. 파일이 시안(167KB)보다 커진다(꾸러미 약 250KB + 자료). 5MB 상한.
 - **PDF는 인쇄 창**: PDF 라이브러리 + 한글 글꼴을 넣으면 수 MB이고 그림 모양이 달라진다. 지금 월간 보고서 [인쇄]와 같은 길이 가장 깨끗하다(시안과 다른 것 1).
 - **탭마다 파일 다섯 벌 + Phase 1 빈 자리**: 한 Phase 안 일꾼들이 같은 파일을 만지지 않게. 묶음 파일(index)은 TASK-1만 만든다.
-- **대기 시간은 도우미가 칸 묶음으로**: 접수 한 줄 단위 시각이 PC 밖은 물론 브라우저로도 넘어가지 않아 가장 작게 연다(사용자·조정자 2026-12-05).
 - **원장님 매출을 접수 원장님으로**: 도우미를 고치지 않고 pays(환자·날 총액)를 접수 원장님에게 붙인다. 같은 날 원장님이 둘이면 room-rx 규칙(가장 작은 코드)으로 한 분에게만.
 - **새 오류 번호 없음**: 저장·읽기 실패는 지금 E-STATS-SAVE-FAILED · E-STATS-READ-FAILED(공용 `types/errors.ts`를 여럿이 고치지 않게).
 - **ADR 두 개 더함(TASK-21)**: ADR-065 통계 카드 모양 하나와 받는 HTML(합계만, 보기 꾸러미) · ADR-066 비슷한 병원 가운데값(5곳 이상 · 이름 없음). 번호는 합칠 때 다른 갈래와 겹치면 다음 수로.
 
 ## 위험 / 미해결 질문
-1. **작업 크기**: 카드 100개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
+1. **작업 크기**: 카드 99개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
 2. **저절로 올리기 시간**: 열쇠마다 board 셈 + 저장 한 줄. 데이터가 큰 병원에서 저장 시간 초과(5분 한도·이어 하기)가 늘 수 있다 → TASK-7이 지금 속도 시험에 board를 더해 1.3배 안을 확인.
-3. **비트 DB 무거운 SQL**: 대기 시간 문장은 OrpInf를 접수마다 이어 무거울 수 있다 → 속도 시험(REQ-10018.5), 느리면 수납 시각을 수납일지 길(SunapSql)처럼 날 범위로 먼저 줄인다. 글자 처리(상병 점 빼기 등)는 C#에서(비트 DB 메모리 701 두 번).
-4. **OcmStrDtm 뜻**: '진료 시작'으로 읽었다(11월 95% 채워짐, 음수 34건). 실제와 다르면 [?] 글만 고친다.
-5. **12 · 68 비트 칸**: 없을 수 있다 → REQ-10019.3 갈림.
-6. **부위 표·F/U 정의(39)·인센티브(66)**: 시안 글과 달라 사용자 확인이 필요하다(요구사항 '시안과 다르게 정한 것').
-7. **비슷한 병원 평균**: 다른 의원 숫자로 만든 가운데값을 원장에게 보인다(이름·id 없음, 5곳 이상). 새 예외라 ADR-066으로 적는다.
-8. **받는 HTML 크기·브라우저**: 원장님 · 코드가 많으면 커진다 → 5MB 넘으면 코드 나눔을 상위 30코드로 줄이고 알림 `코드가 많아 상위 30개만 담았어요`(TASK-20).
-9. **옛 웹 + 새 도우미**: 옛 웹은 v7 답을 거절한다 → 배포 차례를 지킨다(아래).
-10. **도우미 판 번호 겹침**: 다른 갈래(feat-helper-0141 등)가 판을 올리면 0.18.0이 겹칠 수 있다 → 릴리스 직전 GitHub 릴리스 목록으로 확인하고 다음 수로 바꾼다(그때 명세 고침).
+3. **비트 DB 무거운 SQL**: 새 문장(성별 · 상병 · 비급여)은 속도 시험(REQ-10018.5)으로 지금 답의 1.5배 안을 확인한다. 글자 처리(상병 점 빼기 등)는 C#에서(비트 DB 메모리 701 두 번).
+4. **12 · 68 비트 칸**: 없을 수 있다 → REQ-10019.3 갈림.
+5. **부위 표·F/U 정의(39)·인센티브(66)**: 시안 글과 달라 사용자 확인이 필요하다(요구사항 '시안과 다르게 정한 것').
+6. **비슷한 병원 평균**: 다른 의원 숫자로 만든 가운데값을 원장에게 보인다(이름·id 없음, 5곳 이상). 새 예외라 ADR-066으로 적는다.
+7. **받는 HTML 크기·브라우저**: 원장님 · 코드가 많으면 커진다 → 5MB 넘으면 코드 나눔을 상위 30코드로 줄이고 알림 `코드가 많아 상위 30개만 담았어요`(TASK-20).
+8. **옛 웹 + 새 도우미**: 옛 웹은 v7 답을 거절한다 → 배포 차례를 지킨다(아래).
+9. **도우미 판 번호 겹침**: 다른 갈래(feat-helper-0141 등)가 판을 올리면 0.18.0이 겹칠 수 있다 → 릴리스 직전 GitHub 릴리스 목록으로 확인하고 다음 수로 바꾼다(그때 명세 고침).
 
 ## 배포 차례 (코드 작업 아님, 끝난 뒤)
 1. **SQL**: `20261206000000_stats_board.sql`을 사용자가 Supabase SQL Editor에 붙임(ssk-supabase-sql). 웹보다 먼저 — 없으면 board 저장·새 표 읽기가 실패한다(다른 화면은 그대로).

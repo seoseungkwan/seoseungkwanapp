@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.17.0'
+export const LATEST_HELPER = '0.18.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -58,6 +58,11 @@ export const REVISIT_HELPER = '0.16.0'
  * 확장 업데이트 안내만 보인다. 다른 도구는 막지 않는다(MIN_EXTENSION은 그대로). extension/manifest.json version과 같다
  */
 export const REVISIT_EXTENSION = '0.6.0'
+/**
+ * 통계 답 v7의 성별·상병·비급여 줄 extra.sexes·dx·nonPays(spec stats-board REQ-10018)를 보내는 도우미. 이보다 낮으면 그 줄을 쓰는 통계 보드 카드만
+ * '도우미를 업데이트하면 보여요'를 보인다(AC-10018.4). 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const BOARD_HELPER = '0.18.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 
