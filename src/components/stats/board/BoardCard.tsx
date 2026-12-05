@@ -43,7 +43,9 @@ export type BoardCardProps = {
 type Ok = Extract<CardModel, { kind: 'ok' }>
 type TagKind = 'period' | 'fixed' | 'rx' | 'partial' | 'state' | 'dim'
 
-const PARTIAL = '집계 중'
+// 모델이 붙이는 집계 중 꼬리표 열쇠(옛 글 · 쉬운 말 둘 다 받음) → 화면 글은 쉬운 말(AC-10034.1, design.md §19-A '집계 중 → 아직 세는 중')
+const PARTIAL_KEYS = new Set(['집계 중', '아직 세는 중'])
+const PARTIAL = '아직 세는 중'
 const TAG_BASE = 'inline-flex h-5 items-center rounded-full px-1.5 text-caption whitespace-nowrap'
 const TAG_TONE: Readonly<Record<TagKind, string>> = {
   period: 'bg-st-h0 font-medium text-st-muted',
@@ -210,8 +212,8 @@ export function BoardCard(props: BoardCardProps) {
   const pickWide = canPick && item.size !== 'S'
   const tags: { kind: TagKind; text: string }[] = [{ kind: ptag.fixed ? 'fixed' : 'period', text: ptag.text }]
   if (item.rx && ctx.rx.kind !== 'all' && dim === null && !pickWide) tags.push({ kind: 'rx', text: rxName(ctx.rx, groups, codeNames) })
-  if (live !== null && (vizPartial(live.viz) || live.tags.includes(PARTIAL))) tags.push({ kind: 'partial', text: PARTIAL })
-  for (const text of new Set(live?.tags ?? [])) if (text !== PARTIAL && text !== '') tags.push({ kind: 'state', text })
+  if (live !== null && (vizPartial(live.viz) || live.tags.some((tag) => PARTIAL_KEYS.has(tag)))) tags.push({ kind: 'partial', text: PARTIAL })
+  for (const text of new Set(live?.tags ?? [])) if (!PARTIAL_KEYS.has(text) && text !== '') tags.push({ kind: 'state', text })
   if (dim !== null) tags.push({ kind: 'dim', text: DIM_WHY[dim.why] })
 
   // 그림: 표로 보기 · 바꿔 볼 그림(alt)

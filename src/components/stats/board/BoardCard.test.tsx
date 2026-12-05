@@ -81,7 +81,7 @@ describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그�
     const { container } = card({ model: ok({ viz: BARS }) })
     const head = part(container, 'head')!
     const order = [...head.querySelectorAll('h3, [data-tag], button')].map((el) => (el.tagName === 'BUTTON' ? `[${el.getAttribute('aria-label')}]` : el.textContent))
-    expect(order).toEqual(['급여·비급여·기타', '최근 30일', '집계 중', '[어떻게 세나요?]', '[더 보기]'])
+    expect(order).toEqual(['급여·비급여·기타', '최근 30일', '아직 세는 중', '[어떻게 세나요?]', '[더 보기]'])
   })
 
   it('AC-10004.1: 본문은 제목 줄 → 큰 숫자 + 변화 → 그림 → 비교 한 줄 차례다', () => {
@@ -161,7 +161,7 @@ describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그�
   it('AC-10004.2: 중간 · 큰 카드는 꼬리표가 제목 바로 옆(같은 칸)이다', () => {
     const { container } = card({ model: ok({ viz: BARS }) })
     const titleBox = container.querySelector('h3')!.parentElement!
-    expect([...titleBox.querySelectorAll('[data-tag]')].map((el) => el.textContent)).toEqual(['최근 30일', '집계 중'])
+    expect([...titleBox.querySelectorAll('[data-tag]')].map((el) => el.textContent)).toEqual(['최근 30일', '아직 세는 중'])
     expect(container.querySelector('[data-row="tags"]')).toBeNull()
   })
 })
@@ -184,16 +184,20 @@ describe('AC-10004.2: 기간 꼬리표', () => {
 })
 
 describe('AC-10003.4: 집계 중 꼬리표', () => {
-  it('AC-10003.4: 막대 마지막 칸이 집계 중이면 기간 꼬리표 옆에 `집계 중`이 붙고 그 막대는 빗금이다', () => {
+  it('AC-10003.4 · AC-10034.1: 막대 마지막 칸이 집계 중이면 기간 꼬리표 옆에 쉬운 말 `아직 세는 중`이 붙고 그 막대는 빗금이다', () => {
     const { container } = card({ id: 'c88', model: ok({ viz: BARS }) })
     const tags = [...container.querySelectorAll('[data-tag]')].map((el) => `${el.getAttribute('data-tag')}:${el.textContent}`)
-    expect(tags).toEqual(['fixed:최근 12달', 'partial:집계 중'])
+    expect(tags).toEqual(['fixed:최근 12달', 'partial:아직 세는 중'])
     expect(container.querySelector('rect[data-partial="true"]')).not.toBeNull()
   })
 
-  it('AC-10003.4: 모델 꼬리표에 집계 중이 있어도 한 번만 붙는다', () => {
-    const { container } = card({ model: ok({ viz: BARS, tags: ['집계 중'] }) })
-    expect([...container.querySelectorAll('[data-tag="partial"]')].map((el) => el.textContent)).toEqual(['집계 중'])
+  it('AC-10003.4 · AC-10034.1: 모델 꼬리표에 집계 중(또는 아직 세는 중)이 있어도 쉬운 말 한 번만 붙는다', () => {
+    for (const tag of ['집계 중', '아직 세는 중']) {
+      const { container } = card({ model: ok({ viz: BARS, tags: [tag] }) })
+      expect([...container.querySelectorAll('[data-tag]')].map((el) => el.textContent)).not.toContain('집계 중')
+      expect([...container.querySelectorAll('[data-tag="partial"]')].map((el) => el.textContent)).toEqual(['아직 세는 중'])
+      cleanup()
+    }
   })
 
   it('AC-10003.4: 집계 중이 아닌 그림이면 꼬리표가 없다', () => {
