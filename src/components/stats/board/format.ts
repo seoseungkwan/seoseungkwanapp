@@ -60,27 +60,35 @@ export function numParts(num: Num): { text: string; unit: string } {
   return { text: numberText(num.value, num.unit, num.digits), unit: num.unit }
 }
 
+/** 비율 변화 크기(AC-10034.6): 이번 값을 알면 '앞%→이번%', 모르면 변화 크기만(단위 없음) */
+function rateSize(abs: number, now: number | null | undefined): string {
+  if (typeof now !== 'number' || !Number.isFinite(now)) return truncatedOne(abs)
+  const signed = (x: number) => (x < 0 && truncatedOne(x) !== '0.0' ? `${MINUS}${truncatedOne(x)}` : truncatedOne(x))
+  return `${signed(now - abs)}%→${signed(now)}%`
+}
+
 export type DeltaView = { dir: 'up' | 'down' | 'flat'; tone: 'good' | 'bad' | 'flat'; arrow: '▲' | '▼' | '–'; text: string; sr: string }
 
 const shownZero = (abs: number, digits: 0 | 1) => (digits === 1 ? Math.trunc(Math.abs(abs) * 10 + EPSILON) : Math.trunc(Math.abs(abs) + EPSILON)) === 0
 
 /**
- * 변화 한 모양(AC-10004.3): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 비율 카드 '▲ 2.1%p' · 같으면 '– 0'(비율 카드는 '– 0%p').
- * 앞 값이 0이면(pct null) 비율을 쓰지 않는다. 좋아진 쪽 good · 나빠진 쪽 bad, 줄면 좋은 카드(better down)는 반대
+ * 변화 한 모양(AC-10004.3): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 같으면 '– 0'.
+ * 비율 카드(AC-10034.6, design.md §22)는 %p 대신 '▲ 앞%→이번%'(이번 = now, 앞 = now − 변화, 둘 다 소수 첫째 자리 아래 버림) · 같으면 '– 그대로',
+ * now를 모르면 '▲ 2.1'(단위 없음). 앞 값이 0이면(pct null) 비율을 쓰지 않는다. 좋아진 쪽 good · 나빠진 쪽 bad, 줄면 좋은 카드(better down)는 반대
  */
-export function deltaView(d: Delta): DeltaView | null {
+export function deltaView(d: Delta, now?: number | null): DeltaView | null {
   if (d === null || !Number.isFinite(d.abs)) return null
   const digits: 0 | 1 = d.rate ? 1 : d.unit === '만원' ? 0 : autoDigits(d.abs, d.unit)
-  if (shownZero(d.abs, digits)) return { dir: 'flat', tone: 'flat', arrow: NONE, text: `${NONE} 0${d.rate ? '%p' : ''}`, sr: '' }
+  if (shownZero(d.abs, digits)) return { dir: 'flat', tone: 'flat', arrow: NONE, text: d.rate ? `${NONE} 그대로` : `${NONE} 0`, sr: '' }
   const up = d.abs > 0
-  const size = d.rate ? `${truncatedOne(d.abs)}%p` : fmtValue(Math.abs(d.abs), d.unit, digits)
+  const size = d.rate ? rateSize(d.abs, now) : fmtValue(Math.abs(d.abs), d.unit, digits)
   const pct = !d.rate && d.pct !== null && Number.isFinite(d.pct) ? ` ${up ? '+' : MINUS}${truncatedOne(d.pct)}%` : ''
   const arrow = up ? '▲' : '▼'
   const good = up === (d.better === 'up')
   return { dir: up ? 'up' : 'down', tone: good ? 'good' : 'bad', arrow, text: `${arrow} ${size}${pct}`, sr: up ? '늘어남' : '줄어듦' }
 }
 
-export const deltaText = (d: Delta): string => deltaView(d)?.text ?? ''
+export const deltaText = (d: Delta, now?: number | null): string => deltaView(d, now)?.text ?? ''
 
 export type PctChange = { dir: 'up' | 'down' | 'flat'; arrow: '▲' | '▼' | ''; text: string }
 

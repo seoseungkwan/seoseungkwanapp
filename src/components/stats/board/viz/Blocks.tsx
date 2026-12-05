@@ -139,7 +139,7 @@ export function Stat4Block({ viz }: { viz: Stat4 }) {
               </span>
               {parts.unit !== '' ? <small className="ml-0.5 text-small font-semibold text-st-ink-2">{parts.unit}</small> : null}
             </b>
-            <Delta delta={cell.delta} className="text-caption font-semibold" />
+            <Delta delta={cell.delta} now={cell.num.value} className="text-caption font-semibold" />
           </div>
         )
       })}

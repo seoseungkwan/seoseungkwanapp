@@ -5,8 +5,8 @@ import { cardModel } from '../models'
 import { itemById } from '../registry'
 
 // 받는 HTML 머리의 '핵심 요약' 4줄(spec stats-board AC-10022.3 · AC-10022.4, 시안 report.html cover).
-// 1 총매출(c1) · {비교}보다 변화 / 2 신환(c18) 변화 · 30일 재방문율(c28) / 3 묶음별 추세(c42) 비교 칸의 가장 많이 늘어난 처방 · 가장 줄어든 처방 /
-// 4 살펴볼 것: 1회 신환(c32) · 몇 번까지(c31)의 'N회째에 가장 많이 빠져요'. 따로 셈하지 않고 카드 모델을 다시 읽어 카드와 숫자가 늘 같다.
+// 1 총매출(c1) · {비교}보다 변화 / 2 신환(c18) 변화 · 30일 안에 다시 온 신환(c28) / 3 묶음별(c42) 비교 칸의 가장 많이 늘어난 처방 · 가장 많이 준 처방 /
+// 4 살펴볼 것: 한 번만 온 신환(c32) · 카드 31 머리 글에 '{k}번째 치료에'가 있으면 '{k}번째 치료에 안 온 신환이 가장 많아요'(AC-10034.7). 따로 셈하지 않고 카드 모델을 다시 읽어 카드와 숫자가 늘 같다.
 // 거르기는 그 카드가 따를 수 있는 것만 쓴다(따를 수 없으면 전체). 없는 숫자는 –
 
 export type LinePart = { text: string; strong?: boolean; tone?: 'good' | 'bad' | 'flat' }
@@ -52,7 +52,7 @@ function numOf(model: Ok | null): string {
 }
 
 function deltaPart(model: Ok | null): LinePart | null {
-  const view = model === null ? null : deltaView(model.delta)
+  const view = model === null ? null : deltaView(model.delta, model.num?.value ?? null)
   return view === null ? null : { text: view.text, tone: view.tone }
 }
 
@@ -90,18 +90,18 @@ export function summaryLines(data: BoardData, ctx: BoardCtx): SummaryLine[] {
   const second: SummaryLine = [{ text: '신환 ' }, { text: numOf(c18), strong: true }]
   const d18 = c18?.num === null ? null : deltaPart(c18)
   if (d18 !== null) second.push({ text: ' ' }, d18)
-  second.push({ text: ' · 30일 재방문율 ' }, { text: numOf(okOf('c28', data, ctx)), strong: true })
+  second.push({ text: ' · 30일 안에 다시 온 신환 ' }, { text: numOf(okOf('c28', data, ctx)), strong: true })
 
   const { up, down } = trendOf(okOf('c42', data, ctx))
   const third: SummaryLine = []
   if (up !== null) third.push({ text: '가장 많이 늘어난 처방 ' }, { text: up.name, strong: true }, { text: ' ' }, { text: up.text, tone: 'good' })
   if (up !== null && down !== null) third.push({ text: ' · ' })
-  if (down !== null) third.push({ text: '가장 줄어든 처방 ' }, { text: down.name, strong: true }, { text: ' ' }, { text: down.text, tone: 'bad' })
+  if (down !== null) third.push({ text: '가장 많이 준 처방 ' }, { text: down.name, strong: true }, { text: ' ' }, { text: down.text, tone: 'bad' })
   if (third.length === 0) third.push({ text: '처방 묶음은 견줄 숫자가 없어요' })
 
-  const fourth: SummaryLine = [{ text: '살펴볼 것: 1회 신환 ' }, { text: numOf(okOf('c32', data, ctx)), strong: true }]
-  const drop = /(\d+회째에 가장 많이 빠져요)/.exec(okOf('c31', data, ctx)?.phrase ?? '')
-  if (drop !== null) fourth.push({ text: ` · ${drop[1]}` })
+  const fourth: SummaryLine = [{ text: '살펴볼 것: 한 번만 온 신환 ' }, { text: numOf(okOf('c32', data, ctx)), strong: true }]
+  const drop = /(\d+)번째 치료에/.exec(okOf('c31', data, ctx)?.phrase ?? '')
+  if (drop !== null) fourth.push({ text: ` · ${drop[1]}번째 치료에 안 온 신환이 가장 많아요` })
 
   return [first, second, third, fourth]
 }

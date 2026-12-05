@@ -107,7 +107,7 @@ export const renderValue: RenderValue = (value, place): ReactNode => {
       ) : value.phrase !== null ? (
         <span className={summary ? 'text-body font-semibold text-st-ink' : 'font-semibold text-st-ink'}>{value.phrase}</span>
       ) : null}
-      <Delta delta={value.delta} className={summary ? 'text-small font-semibold' : 'text-caption font-semibold'} />
+      <Delta delta={value.delta} now={value.num?.value ?? null} className={summary ? 'text-small font-semibold' : 'text-caption font-semibold'} />
     </span>
   )
 }

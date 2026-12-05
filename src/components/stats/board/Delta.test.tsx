@@ -35,14 +35,20 @@ describe('AC-10004.3: Delta — 변화 한 모양', () => {
     expect(el.querySelector('.sr-only')?.textContent).toBe('줄어듦')
   })
 
-  it('AC-10004.3: 줄면 좋은 카드(안 옴률 · 인건비율 · 1회 신환 · 진료만 온 비율)는 줄면 초록 · 늘면 주황이고 %p다', () => {
-    const down = render(<Delta delta={d(-2.1, null, true, 'down')} />).container.firstElementChild!
-    expect(visible(down)).toBe('▼ 2.1%p')
+  it('AC-10034.6: 줄면 좋은 카드(안 옴률 · 인건비율 · 한 번만 온 신환 · 진료만 온 비율)는 줄면 초록 · 늘면 주황이고 앞%→이번%다', () => {
+    const down = render(<Delta delta={d(-2.1, null, true, 'down')} now={10.5} />).container.firstElementChild!
+    expect(visible(down)).toBe('▼ 12.6%→10.5%')
     expect(down.className).toContain('text-positive')
     cleanup()
-    const up = render(<Delta delta={d(2.1, null, true, 'down')} />).container.firstElementChild!
-    expect(visible(up)).toBe('▲ 2.1%p')
+    const up = render(<Delta delta={d(2.1, null, true, 'down')} now={10.5} />).container.firstElementChild!
+    expect(visible(up)).toBe('▲ 8.4%→10.5%')
     expect(up.className).toContain('text-negative')
+    expect(up.textContent).not.toMatch(/%p/)
+  })
+
+  it('AC-10034.6: 이번 값을 안 주면 화살표 뒤 변화 크기만', () => {
+    const { container } = render(<Delta delta={d(2.1, null, true)} />)
+    expect(visible(container.firstElementChild!)).toBe('▲ 2.1')
   })
 
   it('AC-10004.3: 같으면 – 0이고 색은 st-ink-2, 화면 읽기 글이 없다', () => {
@@ -53,10 +59,10 @@ describe('AC-10004.3: Delta — 변화 한 모양', () => {
     expect(el.querySelector('.sr-only')).toBeNull()
   })
 
-  it('AC-10004.3: 비율 카드가 같으면 – 0%p이고 화살표 · 화면 읽기 글이 없다', () => {
-    const { container } = render(<Delta delta={d(0.03, null, true)} />)
+  it('AC-10034.6: 비율 카드가 같으면 – 그대로이고 화살표 · 화면 읽기 글이 없다', () => {
+    const { container } = render(<Delta delta={d(0.03, null, true)} now={42.1} />)
     const el = container.firstElementChild!
-    expect(visible(el)).toBe('– 0%p')
+    expect(visible(el)).toBe('– 그대로')
     expect(el.textContent).not.toMatch(/[▲▼]/)
     expect(el.className).toContain('text-st-ink-2')
     expect(el.querySelector('.sr-only')).toBeNull()

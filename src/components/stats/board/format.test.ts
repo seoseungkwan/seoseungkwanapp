@@ -19,7 +19,7 @@ import {
 } from './format'
 
 // 카드 글자 모양 한 곳(stats-board REQ-10004, notes.md '말 규칙'): 숫자는 버리고(반올림 안 함) 세 자리 쉼표, 빼기는 U+2212(−).
-// 변화는 '▲ 절대값 +비율%' 한 모양, 비율 숫자의 변화는 '%p'. 끝나지 않는 수(NaN · Infinity)는 '–'로 그린다(AC-10004.7)
+// 변화는 '▲ 절대값 +비율%' 한 모양, 비율 숫자의 변화는 '▲ 앞%→이번%'(AC-10034.6). 끝나지 않는 수(NaN · Infinity)는 '–'로 그린다(AC-10004.7)
 
 const PERIOD: BoardPeriod = {
   key: 'q30d',
@@ -98,15 +98,28 @@ describe('AC-10004.3: 변화 한 모양 — ▲ 절대값 +비율% · %p · 줄�
     expect(deltaView(delta(0, 0, '명'))?.text).not.toMatch(/[▲▼]/)
   })
 
-  it('AC-10004.3: 비율 카드가 같으면 – 0%p(앞 큰 숫자 69.9%와 붙어 "69.9% – 0"으로 읽히지 않게)', () => {
-    expect(deltaText(delta(0.04, null, '%', true))).toBe('– 0%p')
-    expect(deltaText(delta(0, 0, '%', true, 'down'))).toBe('– 0%p')
-    expect(deltaView(delta(-0.09, null, '%', true))).toMatchObject({ dir: 'flat', tone: 'flat', text: '– 0%p' })
+  it('AC-10034.6: 비율 카드가 같으면 – 그대로(%p를 쓰지 않음, 앞 큰 숫자와 붙어 읽히지 않게)', () => {
+    expect(deltaText(delta(0.04, null, '%', true))).toBe('– 그대로')
+    expect(deltaText(delta(0, 0, '%', true, 'down'))).toBe('– 그대로')
+    expect(deltaView(delta(-0.09, null, '%', true), 69.9)).toMatchObject({ dir: 'flat', tone: 'flat', text: '– 그대로' })
   })
 
-  it('AC-10004.3: 비율 카드의 변화는 %p이고 비율 %를 붙이지 않는다', () => {
-    expect(deltaText(delta(2.17, 9.9, '%', true))).toBe('▲ 2.1%p')
-    expect(deltaText(delta(-1.05, null, '%', true))).toBe('▼ 1.0%p')
+  it('AC-10034.6: 비율 카드의 변화는 {▲|▼} 앞%→이번%(앞 = 이번 − 변화, 둘 다 소수 첫째 자리 아래 버림), %p · 비율 %를 쓰지 않는다', () => {
+    expect(deltaView(delta(2.1, 9.9, '%', true), 8.4)?.text).toBe('▲ 6.3%→8.4%')
+    expect(deltaView(delta(-1.05, null, '%', true), 30.27)?.text).toBe('▼ 31.3%→30.2%')
+    expect(deltaView(delta(0.1, null, '%', true), 0.3)?.text).toBe('▲ 0.2%→0.3%')
+    expect(deltaView(delta(5.4, null, '%', true), 62.4)?.text).toBe('▲ 57.0%→62.4%')
+    for (const view of [deltaView(delta(2.1, 9.9, '%', true), 8.4), deltaView(delta(2.1, null, '%', true))]) expect(view?.text).not.toMatch(/%p/)
+  })
+
+  it('AC-10034.6: 이번 값을 모르면 화살표 뒤 변화 크기만(단위 없음)', () => {
+    expect(deltaText(delta(2.17, 9.9, '%', true))).toBe('▲ 2.1')
+    expect(deltaView(delta(-1.05, null, '%', true), null)?.text).toBe('▼ 1.0')
+    expect(deltaView(delta(-1.05, null, '%', true), Number.NaN)?.text).toBe('▼ 1.0')
+  })
+
+  it('AC-10034.6: 비율 아닌 변화는 이번 값을 줘도 그대로다', () => {
+    expect(deltaView(delta(50, 23.47, '명'), 263)?.text).toBe('▲ 50명 +23.4%')
   })
 
   it('AC-10004.3: 앞 값이 0이면(pct null) 비율을 쓰지 않는다', () => {

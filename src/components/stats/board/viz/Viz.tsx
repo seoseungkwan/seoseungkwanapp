@@ -6,9 +6,10 @@ import type { BoardCtx, ItemSize, Viz as VizModel } from '@/types/statsBoard'
 import { CUSTOM } from '../custom'
 import { HBarsBlock, HeatBlock, ListBlock, ProgressBlock, Stat4Block } from './Blocks'
 import { BarsChart, DonutChart, LinesChart, SparkChart, StackChart, WaterfallChart } from './Charts'
+import { SentencesBlock } from './Sentences'
 import { Table } from './Table'
 
-// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz): Viz 종류 열넷을 여기서 고른다.
+// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz): Viz 종류 열다섯(쉬운 문장 sentences, REQ-10035)을 여기서 고른다.
 // custom은 custom/index.tsx의 CUSTOM[key] 부품을 그리고, 부품이 없거나 받는 HTML(report)이면 fallback 표를 그린다.
 // tabs는 카드 안 탭(전체 | 신환 …) — 고른 탭 그림만 보인다
 
@@ -74,6 +75,8 @@ export function Viz(props: VizProps) {
       return <Stat4Block viz={viz} />
     case 'list':
       return <ListBlock viz={viz} />
+    case 'sentences':
+      return <SentencesBlock viz={viz} size={size} />
     case 'table':
       return <Table table={viz.table} sortable={viz.sortable} expandable={viz.expandable} clickRows={viz.clickRows} ctx={ctx} onRow={onRow} />
     case 'tabs':

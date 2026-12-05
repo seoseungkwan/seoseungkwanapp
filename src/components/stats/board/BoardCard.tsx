@@ -434,7 +434,7 @@ export function BoardCard(props: BoardCardProps) {
         <div data-part="headline" className={cx('mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5', faded)}>
           {ok.num !== null ? <BigNumber num={ok.num} /> : null}
           {ok.num === null && ok.phrase !== null ? <p className="text-st-15 leading-6 font-semibold text-st-ink">{ok.phrase}</p> : null}
-          <Delta delta={ok.delta} className="text-small font-semibold" />
+          <Delta delta={ok.delta} now={ok.num?.value ?? null} className="text-small font-semibold" />
         </div>
       ) : null}
 

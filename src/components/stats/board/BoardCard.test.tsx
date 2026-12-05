@@ -102,6 +102,12 @@ describe('AC-10004.1: 카드 틀 — 제목 줄 → 큰 숫자 + 변화 → 그�
     expect(big.nextElementSibling?.textContent).toBe('만원')
   })
 
+  it('AC-10034.6: 비율 카드의 변화는 큰 숫자를 이번 값으로 써서 앞%→이번%다(%p 없음)', () => {
+    const { container } = card({ model: ok({ num: { value: 42.1, unit: '%', digits: 1 }, delta: { abs: -2.4, pct: null, unit: '%', rate: true, better: 'up' } }) })
+    expect(part(container, 'headline')!.textContent).toContain('44.5%→42.1%')
+    expect(part(container, 'headline')!.textContent).not.toMatch(/%p/)
+  })
+
   it('AC-10004.1: 숫자 대신 한 줄 글(phrase)도 같은 자리에 그린다', () => {
     const { container } = card({ model: ok({ num: null, delta: null, phrase: '도수치료가 가장 많이 늘었어요 (▲ 14.1%)' }) })
     expect(part(container, 'headline')!.textContent).toBe('도수치료가 가장 많이 늘었어요 (▲ 14.1%)')

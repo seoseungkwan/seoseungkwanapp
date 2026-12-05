@@ -165,6 +165,12 @@ describe('AC-10025.4 renderValue — 위 4칸 · 접힌 줄 값', () => {
     expect(document.body.textContent).toContain('▲')
   })
 
+  it('AC-10034.6: 위 칸 비율 변화도 앞%→이번%다', () => {
+    render(<>{renderValue({ num: { value: 30.5, unit: '%', digits: 1 }, phrase: null, delta: { abs: 1.5, pct: null, unit: '%', rate: true, better: 'up' } }, 'summary')}</>)
+    expect(document.body.textContent).toContain('29.0%→30.5%')
+    expect(document.body.textContent).not.toMatch(/%p/)
+  })
+
   it('AC-10025.4: 숫자가 없으면 한 줄 글을 그린다', () => {
     render(<>{renderValue({ num: null, phrase: '목표 82%', delta: null }, 'fold')}</>)
     expect(document.body.textContent).toBe('목표 82%')

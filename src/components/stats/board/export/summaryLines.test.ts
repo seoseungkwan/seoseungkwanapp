@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardPeriod, CardModel } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData } from '../collect'
 import { collectRevenue } from '../collect/revenue'
@@ -12,8 +12,21 @@ import { cardModel } from '../models'
 import { itemById } from '../registry'
 import { compareName, filterName, lineText, summaryLines } from './summaryLines'
 
+// 카드 31 머리 글은 진료·처방 쉬운 말 TASK가 `{k}번째 치료에 …`로 바꾼다 — 이 시험은 그 글을 직접 넣어 본다(AC-10034.7)
+const c31Phrase = vi.hoisted(() => ({ value: null as string | null }))
+vi.mock('../models', async (load) => {
+  const real = await load<typeof import('../models')>()
+  return {
+    ...real,
+    cardModel: (...args: Parameters<typeof real.cardModel>) => {
+      const model = real.cardModel(...args)
+      return args[0].id === 'c31' && c31Phrase.value !== null && model.kind === 'ok' ? { ...model, phrase: c31Phrase.value } : model
+    },
+  }
+})
+
 // 받는 HTML 머리의 '핵심 요약' 4줄(spec stats-board AC-10022.3 · AC-10022.4, 시안 report.html cover · notes.md 'report.html').
-// 1 총매출 · 비교 기간보다 변화 / 2 신환 · 30일 재방문율 / 3 가장 많이 늘어난 처방 · 가장 줄어든 처방 / 4 살펴볼 것: 1회 신환 · N회째에 가장 많이 빠져요.
+// 1 총매출 · 비교 기간보다 변화 / 2 신환 · 30일 안에 다시 온 신환 / 3 가장 많이 늘어난 처방 · 가장 많이 준 처방 / 4 살펴볼 것: 한 번만 온 신환 · {k}번째 치료에 안 온 신환이 가장 많아요(AC-10034.7).
 // 숫자는 따로 셈하지 않고 그 카드 모델(1 총매출 c1 · 2 신환 c18 · 30일 재방문율 c28 · 3 묶음별 추세 c42 · 4 1회 신환 c32 · 몇 번까지 c31)을 다시 읽는다 →
 // 카드와 요약 숫자가 다르게 나오지 않고, 달 · 비교 · 원장님 · 처방 거르기를 그대로 따른다. 숫자 · 이름은 모두 지어낸 시험 자료다
 
@@ -77,10 +90,10 @@ function trendExtremes(data: BoardData, ctx: BoardCtx = ALL) {
 }
 
 describe('AC-10022.3: 핵심 요약은 늘 네 줄', () => {
-  it('AC-10022.3: 자료가 하나도 없어도 네 줄이고, 없는 숫자는 – 로 둔다', () => {
+  it('AC-10022.3 · AC-10034.7: 자료가 하나도 없어도 네 줄이고, 없는 숫자는 – 로 둔다', () => {
     const data = collectAll(blankSources(RX_PERIOD_LAST))
     const lines = summaryLines(data, ALL).map(lineText)
-    expect(lines).toEqual(['총매출 –', '신환 – · 30일 재방문율 –', '처방 묶음은 견줄 숫자가 없어요', '살펴볼 것: 1회 신환 –'])
+    expect(lines).toEqual(['총매출 –', '신환 – · 30일 안에 다시 온 신환 –', '처방 묶음은 견줄 숫자가 없어요', '살펴볼 것: 한 번만 온 신환 –'])
   })
 
   it('AC-10022.3: 1줄 = 총매출 카드(c1)의 큰 숫자 · {비교 이름}보다 변화(좋아진 쪽 good · 나빠진 쪽 bad)', () => {
@@ -93,36 +106,51 @@ describe('AC-10022.3: 핵심 요약은 늘 네 줄', () => {
     expect(line!.find((part) => part.tone !== undefined)).toEqual({ text: view.text, tone: view.tone })
   })
 
-  it('AC-10022.3: 2줄 = 신환 카드(c18) 숫자 · 변화 · 30일 재방문율(c28)', () => {
+  it('AC-10034.7: 2줄 = 신환 카드(c18) 숫자 · 변화 · 30일 안에 다시 온 신환(c28)', () => {
     const data = peopleFlowData()
     const view = deltaView(okModel('c18', data).delta)!
     const line = summaryLines(data, ALL)[1]!
-    expect(lineText(line)).toBe(`신환 ${numText('c18', data)} ${view.text} · 30일 재방문율 ${numText('c28', data)}`)
+    expect(lineText(line)).toBe(`신환 ${numText('c18', data)} ${view.text} · 30일 안에 다시 온 신환 ${numText('c28', data)}`)
   })
 
-  it('AC-10022.3: 3줄 = 묶음별 추세(c42) 비교 칸의 가장 많이 늘어난 처방 · 가장 줄어든 처방', () => {
+  it('AC-10034.7: 3줄 = 묶음별(c42) 비교 칸의 가장 많이 늘어난 처방 · 가장 많이 준 처방', () => {
     const data = rxTrendData()
     const { up, down } = trendExtremes(data)
     expect(up).toBeDefined()
     expect(down).toBeDefined()
     const line = summaryLines(data, ALL)[2]!
-    expect(lineText(line)).toBe(`가장 많이 늘어난 처방 ${up!.name} ${up!.text} · 가장 줄어든 처방 ${down!.name} ${down!.text}`)
+    expect(lineText(line)).toBe(`가장 많이 늘어난 처방 ${up!.name} ${up!.text} · 가장 많이 준 처방 ${down!.name} ${down!.text}`)
     expect(line.filter((part) => part.tone !== undefined).map((part) => part.tone)).toEqual(['good', 'bad'])
   })
 
-  it('AC-10022.3: 3줄은 늘어난 묶음이 없으면 줄어든 쪽만 쓴다', () => {
+  it('AC-10034.7: 3줄은 늘어난 묶음이 없으면 준 쪽만 쓴다', () => {
     const data = rxData()
     const { up, down } = trendExtremes(data)
     expect(up).toBeUndefined()
     const line = lineText(summaryLines(data, ALL)[2]!)
-    expect(line).toBe(down === undefined ? '처방 묶음은 견줄 숫자가 없어요' : `가장 줄어든 처방 ${down.name} ${down.text}`)
+    expect(line).toBe(down === undefined ? '처방 묶음은 견줄 숫자가 없어요' : `가장 많이 준 처방 ${down.name} ${down.text}`)
   })
 
-  it('AC-10022.3: 4줄 = 살펴볼 것: 1회 신환(c32) · 몇 번까지 받나(c31)의 가장 많이 빠지는 회차', () => {
+  it('AC-10034.7: 4줄 = 살펴볼 것: 한 번만 온 신환(c32) · 카드 31 머리 글의 {k}번째 치료에 안 온 신환이 가장 많아요', () => {
     const data = peopleFlowData()
-    const drop = /(\d+회째에 가장 많이 빠져요)/.exec(okModel('c31', data).phrase ?? '')?.[1]
-    expect(drop).toBeDefined()
-    expect(lineText(summaryLines(data, ALL)[3]!)).toBe(`살펴볼 것: 1회 신환 ${numText('c32', data)} · ${drop}`)
+    try {
+      c31Phrase.value = '3번째 치료에 가장 많이 안 와요 — 도수치료 41명'
+      expect(lineText(summaryLines(data, ALL)[3]!)).toBe(`살펴볼 것: 한 번만 온 신환 ${numText('c32', data)} · 3번째 치료에 안 온 신환이 가장 많아요`)
+      c31Phrase.value = '12번째 치료에 가장 많이 안 오는 묶음은 체외충격파예요'
+      expect(lineText(summaryLines(data, ALL)[3]!)).toBe(`살펴볼 것: 한 번만 온 신환 ${numText('c32', data)} · 12번째 치료에 안 온 신환이 가장 많아요`)
+    } finally {
+      c31Phrase.value = null
+    }
+  })
+
+  it('AC-10034.7: 카드 31 머리 글에 {k}번째 치료에가 없으면 4줄은 한 번만 온 신환뿐이다(묶음 이름 · 옛 회째 글을 넣지 않음)', () => {
+    const data = peopleFlowData()
+    try {
+      c31Phrase.value = '3회째에 가장 많이 빠져요'
+      expect(lineText(summaryLines(data, ALL)[3]!)).toBe(`살펴볼 것: 한 번만 온 신환 ${numText('c32', data)}`)
+    } finally {
+      c31Phrase.value = null
+    }
   })
 })
 
