@@ -1,4 +1,87 @@
-import type { CustomMap } from './index'
+import { percentOf } from '@/components/charts/format'
+import { ds } from '@/components/ui/classes'
+import type { CostData, CostRow } from '../models/revenue'
+import type { CustomMap, CustomProps } from './index'
 
-// 매출 탭 특수 부품(spec stats-board design.md §1 Viz 'custom'): 열쇠 → 부품. Phase 1 빈 자리 — TASK-12가 채운다
-export const CUSTOM: CustomMap = {}
+// 매출 탭 특수 부품(spec stats-board design.md §1 Viz 'custom', TASK-12).
+// c16:cost — 16 치료별 재료 원가율 표: 처방 묶음 · 매출 · 재료 원가 · 원가율(막대 + 글). 막대 폭은 가장 큰 원가율이 100%다.
+// 처방을 고르면 그 묶음 줄은 파랗게(data-picked), 나머지 줄은 흐리게(data-dim)(AC-10005.4). 자료 모양이 틀리면 fallback 표를 그대로 그린다
+
+const isRow = (value: unknown): value is CostRow => {
+  if (typeof value !== 'object' || value === null) return false
+  const row = value as Record<string, unknown>
+  return (
+    typeof row.key === 'string' &&
+    typeof row.name === 'string' &&
+    typeof row.amount === 'string' &&
+    typeof row.cost === 'string' &&
+    typeof row.rate === 'number' &&
+    Number.isFinite(row.rate)
+  )
+}
+
+function costData(value: unknown): CostData | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { rows, picked } = value as Record<string, unknown>
+  if (!Array.isArray(rows) || !rows.every(isRow)) return null
+  return { rows, picked: typeof picked === 'string' ? picked : null }
+}
+
+const PICKED = 'bg-accent-soft'
+const DIM = 'opacity-50'
+
+function CostTable({ data, fallback, ctx }: CustomProps) {
+  const parsed = costData(data)
+  const picked = parsed?.picked ?? (ctx.rx.kind === 'group' ? ctx.rx.key : null)
+  const rows = parsed?.rows ?? null
+  const max = rows === null ? 0 : Math.max(0, ...rows.map((row) => row.rate))
+  const keys = fallback.rowKeys ?? []
+  const anyPicked = picked !== null && (rows ?? []).some((row) => row.key === picked)
+  // 줄 겉모양: 고른 묶음 줄이 표에 있을 때만 그 줄은 파랗게, 나머지는 흐리게
+  const rowState = (key: string | undefined) => {
+    if (!anyPicked) return { className: ds.table.row }
+    return key === picked ? { 'data-picked': 'true', className: `${ds.table.row} ${PICKED}` } : { 'data-dim': 'true', className: `${ds.table.row} ${DIM}` }
+  }
+  return (
+    <div className={ds.table.wrap}>
+      <table className={ds.table.table}>
+        <thead>
+          <tr>
+            {fallback.head.map((head) => (
+              <th key={head} scope="col" className={ds.table.th}>
+                {head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows === null
+            ? fallback.rows.map((cells, i) => (
+                <tr key={keys[i] ?? i} {...rowState(keys[i])}>
+                  {cells.map((cell, j) => (
+                    <td key={j} className={j === 0 ? ds.table.td : ds.table.tdNum}>
+                      {cell ?? ''}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            : rows.map((row) => (
+                <tr key={row.key} {...rowState(row.key)}>
+                  <td className={ds.table.td}>{row.name}</td>
+                  <td className={ds.table.tdNum}>{row.amount}</td>
+                  <td className={ds.table.tdNum}>{row.cost}</td>
+                  <td className={ds.table.tdNum}>
+                    <span className="mr-2 inline-block h-1.5 w-16 overflow-hidden rounded-control bg-canvas align-middle" aria-hidden="true">
+                      <span data-bar="" className="block h-full bg-accent" style={{ width: `${percentOf(row.rate, max)}%` }} />
+                    </span>
+                    {`${row.rate.toFixed(1)}%`}
+                  </td>
+                </tr>
+              ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export const CUSTOM: CustomMap = { 'c16:cost': CostTable }
