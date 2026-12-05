@@ -1,9 +1,9 @@
 # 설계: 통계 탭 관점별 정리 + 체크 보고서 + HTML·PDF + 새 항목
 
 ## 개요
-- 카드 99개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
+- 카드 97개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
 - 카드 하나 = (1) **모으기**(collect: 화면이 가진 여러 자료 → 그 탭의 합계 조각 slice, 합계만) → (2) **모델**(model: slice + 거르기 → 카드 모델 CardModel, 순수) → (3) **그리기**(BoardCard + Viz, 공용 React). 받는 HTML은 기간마다 slice만 담고, 같은 모델·그리기 코드를 묶은 보기 꾸러미(viewer bundle)로 그 자리에서 그린다 → 앱 화면과 파일이 같은 모양.
-- 새로 세는 합계(웹+서버 28개 + 도우미 새 판 6개)는 **비트 PC Worker**가 환자 줄로 세고(`src/lib/analytics/board/<탭>.ts`, 환자 자료 구역), 저절로 올리기가 저장본 새 칸 `board`에 합계만 저장한다. 비트 PC가 아닌 곳은 그 저장본을 읽어 같은 slice를 만든다.
+- 새로 세는 합계(웹+서버 28개 + 도우미 새 판 4개)는 **비트 PC Worker**가 환자 줄로 세고(`src/lib/analytics/board/<탭>.ts`, 환자 자료 구역), 저절로 올리기가 저장본 새 칸 `board`에 합계만 저장한다. 비트 PC가 아닌 곳은 그 저장본을 읽어 같은 slice를 만든다.
 - 일을 나눠 맡기 쉽게 탭마다 파일 다섯 벌(셈 · 검사 · 모으기 · 모델 · 특수 부품)을 따로 둔다. Phase 1이 빈 자리 파일과 묶음 파일(index)을 만들고, Phase 2 탭 일꾼은 자기 탭 파일만 채운다.
 
 ## 파일 지도
@@ -33,7 +33,7 @@ src/lib/storage/boardTables.ts                  새 표 넷 · peer 함수 읽�
 supabase/migrations/20261206000000_stats_board.sql — TASK-2
 scripts/build-board-viewer.mjs → public/board-viewer.js(빌드 때 만듦, 커밋 안 함) — TASK-20
 ```
-`<탭>` = summary · revenue · patients · retention · rx · people · ops · bitCheck(12 · 68 전용, TASK-19).
+`<탭>` = summary · revenue · patients · retention · rx · people · ops (일곱).
 
 ## 1. 공용 타입 (`src/types/statsBoard.ts`, TASK-1이 이 모양 그대로)
 ```ts
@@ -41,8 +41,8 @@ export type BoardTabId = 'summary' | 'revenue' | 'patients' | 'retention' | 'rx'
 export type BoardViewId = BoardTabId | 'report'
 export type ItemId = string                      // 'c1'~'c101' · 'c53a'~'c53d' · 'cRX'
 export type ItemSize = 'S' | 'M' | 'L'
-export type ItemStatus = 'a' | 'b저장' | 'b비트' | 'b' | 'c' | 'd'
-export type ItemSource = 'saved' | 'web' | 'server' | 'helper' | 'helperCheck'   // 자료 출처 다섯 가지(notes 이름은 SOURCE_NAME)
+export type ItemStatus = 'a' | 'b저장' | 'b비트' | 'b' | 'c'
+export type ItemSource = 'saved' | 'web' | 'server' | 'helper'   // 자료 출처 네 가지(notes 이름은 SOURCE_NAME)
 export type PeriodKind = 'view' | 'year' | 'm12' | 'nextMonth' | 'week' | 'goalMonth' | 'lastMonthNew' | 'm6' | 'w5' | 'y3'
 export type BoardItem = {
   id: ItemId; cat: string; tab: BoardTabId; group: string; title: string; size: ItemSize
@@ -108,9 +108,9 @@ export type BoardSources = {
   server: { adCosts: AdCost[]; doctorGoals: DoctorGoal[]; groupGoals: GroupGoal[]; peers: PeerMedian[] | null }
   helper: { version: string | null; board: boolean }   // board = 0.18.0 이상
 }
-export type BoardSlices = { summary: SummarySlice; revenue: RevenueSlice; patients: PatientsSlice; retention: RetentionSlice; rx: RxSlice; people: PeopleSlice; ops: OpsSlice; bitCheck: BitCheckSlice }
+export type BoardSlices = { summary: SummarySlice; revenue: RevenueSlice; patients: PatientsSlice; retention: RetentionSlice; rx: RxSlice; people: PeopleSlice; ops: OpsSlice }
 export type BoardData = { period: BoardPeriod; clinic: { name: string; doctors: { code: string; name: string }[]; groups: { key: string; name: string; codes: string[] }[] }; slices: BoardSlices; notes: { helperOld: boolean; uisarang: boolean } }
-export function collectAll(src: BoardSources): BoardData   // 탭 collect 여덟을 부름
+export function collectAll(src: BoardSources): BoardData   // 탭 collect 일곱을 부름
 ```
 - 지금 없는 타입 이름(SavedDays · ClinicHours · StaffMonth · WorkSchedule · InventoryCost)은 TASK-1이 지금 훅·저장소가 주는 타입을 그대로 가리키게 맞춘다(새 모양을 만들지 않음). 새 표 타입(AdCost 등)은 TASK-1이 이 문서 §6 칸 그대로 `src/types/statsBoard.ts`에 둔다.
 - **slice는 합계만**: 숫자 · 묶음/코드/원장님/시행자 이름·코드 · 'YYYY-MM' 또는 'M/D' 글. 차트번호 · 환자 이름 · 생년월일 · 주소 · 환자별 날짜 줄은 넣지 않는다(받는 HTML이 그대로 담으므로). 탭 TASK 시험이 slice JSON을 훑는다.
@@ -126,7 +126,7 @@ export type BoardComputeInput = {
   appts: readonly BoardAppt[]            // 예약 탭 예약: { chart, day, staff, kind, state: 'came'|'noshow'|'cancel'|'change', made } (화면이 넘김, Worker 안에서만)
 }
 // index.ts (TASK-1)
-export type BoardTotals = { v: 1; summary: SummaryTotals | null; revenue: RevenueTotals | null; patients: PatientsTotals | null; retention: RetentionTotals | null; rx: RxTotals | null; people: PeopleTotals | null; ops: OpsTotals | null; bitCheck: BitCheckTotals | null }
+export type BoardTotals = { v: 1; summary: SummaryTotals | null; revenue: RevenueTotals | null; patients: PatientsTotals | null; retention: RetentionTotals | null; rx: RxTotals | null; people: PeopleTotals | null; ops: OpsTotals | null }
 export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마다 compute<탭>(input) → 던지면 그 탭 null
 ```
 - 탭 합계 타입(`SummaryTotals` 등)과 `compute<탭>`은 `board/<탭>.ts`에 둔다. Phase 1 빈 자리는 `export type XTotals = Record<string, never>` · `computeX = () => null`.
@@ -149,7 +149,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `StatsRows.cs` `StatsExtraResult`에 `Sexes` · `Dx` · `NonPays`. `StatsPayload.cs` `Version = 7`, doses 뒤 이 차례로 쓴다.
 - `src/workers/stats/helperData.ts`: `V7_KEYS = ['sexes','dx','nonPays']`, v7이면 v6 열쇠 + V7_KEYS 정확히. 칸 검사(차트번호는 진료 줄에 있는 것, 금액은 원 단위 정수). `StatsRowsExtra`에 optional 세 칸. 대기 시각(73)은 사용자 12-05 "대기시간빼자"로 뺐다 — `waits` · `waitSkips` 열쇠 · `WaitSql` · `StatsWaits` 없음.
 - `src/lib/bridge/versions.ts`: `LATEST_HELPER = '0.18.0'`, `BOARD_HELPER = '0.18.0'`(이보다 낮으면 새 열쇠 카드는 '도우미를 업데이트하면 보여요', 다른 것은 막지 않음).
-- 12 · 68(TASK-19): 칸을 찾으면 `unpaid` · `therapists`를 v7 끝에 더함(0.18.0을 내보내기 전이면 같은 판). 못 찾으면 명세를 고쳐 뺀다.
+- 12 · 68은 사용자 12-05 "DB보는건 그냥빼"로 뺐다 — `unpaid` · `therapists` 열쇠 · bitCheck 탭 파일 없음.
 
 ## 6. 새 SQL (`supabase/migrations/20261206000000_stats_board.sql`, TASK-2)
 - `stats_snapshots`: period_key 검사 `^(q7d|q30d|q90d|q12m|m(0[1-9]|1[0-2])|ytd|all)$`, part `('bit','split','rx','wide','report','board')`, 짝 검사 그대로, 몸 크기 case에 board 1,048,576. 제약은 이름으로 지우고 다시 만든다(두 번 실행 그대로).
@@ -209,10 +209,10 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **ADR 두 개 더함(TASK-21)**: ADR-065 통계 카드 모양 하나와 받는 HTML(합계만, 보기 꾸러미) · ADR-066 비슷한 병원 가운데값(5곳 이상 · 이름 없음). 번호는 합칠 때 다른 갈래와 겹치면 다음 수로.
 
 ## 위험 / 미해결 질문
-1. **작업 크기**: 카드 99개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
+1. **작업 크기**: 카드 97개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
 2. **저절로 올리기 시간**: 열쇠마다 board 셈 + 저장 한 줄. 데이터가 큰 병원에서 저장 시간 초과(5분 한도·이어 하기)가 늘 수 있다 → TASK-7이 지금 속도 시험에 board를 더해 1.3배 안을 확인.
 3. **비트 DB 무거운 SQL**: 새 문장(성별 · 상병 · 비급여)은 속도 시험(REQ-10018.5)으로 지금 답의 1.5배 안을 확인한다. 글자 처리(상병 점 빼기 등)는 C#에서(비트 DB 메모리 701 두 번).
-4. **12 · 68 비트 칸**: 없을 수 있다 → REQ-10019.3 갈림.
+4. **12 · 68 비트 칸**: 사용자 12-05 "DB보는건 그냥빼"로 뺐다(나중 후보, 다시 꺼내면 비트 칸 확인부터).
 5. **부위 표·F/U 정의(39)·인센티브(66)**: 시안 글과 달라 사용자 확인이 필요하다(요구사항 '시안과 다르게 정한 것').
 6. **비슷한 병원 평균**: 다른 의원 숫자로 만든 가운데값을 원장에게 보인다(이름·id 없음, 5곳 이상). 새 예외라 ADR-066으로 적는다.
 7. **받는 HTML 크기·브라우저**: 원장님 · 코드가 많으면 커진다 → 5MB 넘으면 코드 나눔을 상위 30코드로 줄이고 알림 `코드가 많아 상위 30개만 담았어요`(TASK-20).

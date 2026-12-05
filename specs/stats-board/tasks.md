@@ -3,9 +3,9 @@
 > 형식: `## TASK-n: 제목` 아래에 `- Phase:`, `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다.
 >
-> **차례**: Phase 1(TASK-1~5, 일꾼 5명 함께) → Phase 2(TASK-6~19, 일꾼 14명 함께) → Phase 3(TASK-20·21, 일꾼 2명 함께) → 전체 검사·검토 한 번(ssk-finish-check).
+> **차례**: Phase 1(TASK-1~5, 일꾼 5명 함께) → Phase 2(TASK-6~18, 일꾼 13명 함께) → Phase 3(TASK-20·21, 일꾼 2명 함께) → 전체 검사·검토 한 번(ssk-finish-check).
 > **같은 Phase 안 두 TASK는 같은 파일을 만지지 않는다.** 여럿이 쓰는 묶음 파일(index · 항목 목록 · 타입)은 TASK-1이 Phase 1에 만들고, 뒤 TASK는 자기 탭 파일(TASK-1이 만든 빈 자리)만 채운다. 묶음 파일 모양이 모자라면 고치지 말고 보고한다(명세 고침).
-> TASK-19(12 · 68)는 진료 끝난 뒤 사용자 OK로 비트 칸을 본 다음에만 코드를 시작하고, 다른 TASK를 막지 않는다(REQ-10019.3).
+> 12 · 68(비트 칸 확인 두 항목)은 사용자 12-05 "DB보는건 그냥빼"로 뺐다. TASK-19는 없고 번호는 다시 매기지 않는다.
 > 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고한다(지어내지 않음).
 > **끝난 뒤(코드 작업 아님)**: SQL 붙이기(ssk-supabase-sql) → 도우미 0.18.0 판 만들기(사용자 "판 만들어", 아직 설치 안 함) → 웹 배포(사용자 "배포해") → 의원 PC에 0.18.0 설치. 옛 웹은 v7 답을 거절하므로 설치는 반드시 웹 배포 뒤다(design.md '배포 차례').
 
@@ -15,7 +15,7 @@
 - AC: AC-10001.1, AC-10001.2, AC-10001.3, AC-10001.4, AC-10001.5, AC-10001.6, AC-10001.7, AC-10007.2, AC-10024.2
 - Files: src/types/statsBoard.ts, src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/collect/*.ts, src/components/stats/board/models/*.ts, src/components/stats/board/custom/*.tsx, src/components/stats/board/report/print.ts, src/components/stats/board/export/download.ts, src/lib/analytics/board/*.ts, src/lib/payload/board/*.ts, src/guardrails.test.ts
 - Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/models/index.test.ts, src/lib/analytics/board/index.test.ts, src/lib/payload/board/index.test.ts, src/guardrails.test.ts
-- TDD: required — `registry.test.ts`는 `docs/mockups/stats-board/notes.md` 표를 읽어 줄마다 견준다([?] 글 셋(39 · 66 · 92)은 requirements.md 글). 타입은 design.md §1~§3 그대로. 빈 자리: `collect/<탭>.ts`(slice 타입 `{}` · `collect<탭>` → `{}`), `models/<탭>.ts`(`MODELS = {}`), `custom/<탭>.tsx`(`CUSTOM = {}`), `lib/analytics/board/<탭>.ts`(`XTotals` · `computeX = () => null`), `lib/payload/board/<탭>.ts`(null만 받음), `report/print.ts`(`printReport` 던짐 없이 아무것도 안 함), `export/download.ts`(`downloadHtml` 같음). `<탭>` 여덟 = summary · revenue · patients · retention · rx · people · ops · bitCheck. 묶음 파일 `index`는 이 TASK만 고친다. `computeBoard`는 탭 셈이 던지면 그 탭만 null. 모델이 없는 항목은 `{ kind: 'empty', note: { title: '', text: '준비 중' } }`(Phase 2 뒤 0개여야 함 — TASK-21이 시험). 울타리 시험에 `lib/analytics/board`·`lib/payload/board`가 들어가는지 확인한다
+- TDD: required — `registry.test.ts`는 `docs/mockups/stats-board/notes.md` 표를 읽어 줄마다 견준다([?] 글 셋(39 · 66 · 92)은 requirements.md 글). 타입은 design.md §1~§3 그대로. 빈 자리: `collect/<탭>.ts`(slice 타입 `{}` · `collect<탭>` → `{}`), `models/<탭>.ts`(`MODELS = {}`), `custom/<탭>.tsx`(`CUSTOM = {}`), `lib/analytics/board/<탭>.ts`(`XTotals` · `computeX = () => null`), `lib/payload/board/<탭>.ts`(null만 받음), `report/print.ts`(`printReport` 던짐 없이 아무것도 안 함), `export/download.ts`(`downloadHtml` 같음). `<탭>` 일곱 = summary · revenue · patients · retention · rx · people · ops. 묶음 파일 `index`는 이 TASK만 고친다. `computeBoard`는 탭 셈이 던지면 그 탭만 null. 모델이 없는 항목은 `{ kind: 'empty', note: { title: '', text: '준비 중' } }`(Phase 2 뒤 0개여야 함 — TASK-21이 시험). 울타리 시험에 `lib/analytics/board`·`lib/payload/board`가 들어가는지 확인한다
 
 ## TASK-2: SQL — 저장본 넓히기 · 새 표 넷 · 비슷한 병원 함수
 - Phase: 1
@@ -97,7 +97,7 @@
 - Tests: src/lib/analytics/board/summary.test.ts, src/lib/payload/board/summary.test.ts, src/components/stats/board/collect/summary.test.ts, src/components/stats/board/models/summary.test.ts, src/components/stats/board/custom/summary.test.tsx
 - TDD: required — `SummaryTotals`에 `peer`(visits · newPatients · revenuePerVisit · revisit30 · onceRate · perDay, 칸 이름은 SQL 함수와 같음)와 `week`(이번 주 월~어제 묶음별 건수)를 둔다. 85 목표 적기는 지금 GoalSection 편집을 custom으로 다시 쓴다(지금 `storage/goals.ts` import만)
 
-## TASK-12: 매출 탭 17개 (12는 TASK-19)
+## TASK-12: 매출 탭 16개
 - Phase: 2
 - REQ: REQ-10011, REQ-10004
 - AC: AC-10011.1, AC-10011.2, AC-10011.3, AC-10011.4, AC-10011.5, AC-10011.6, AC-10004.7
@@ -129,7 +129,7 @@
 - Tests: src/lib/analytics/board/rx.test.ts, src/lib/analytics/board/bodyParts.test.ts, src/lib/payload/board/rx.test.ts, src/components/stats/board/collect/rx.test.ts, src/components/stats/board/models/rx.test.ts, src/components/stats/board/custom/rx.test.tsx
 - TDD: required — 처방별 한눈에는 표 그림(`clickRows`)이고 줄 누르기는 BoardCard `onRow` → StatsBoard `onRxPick`(TASK-6 · 8이 잇는 길, 이 TASK는 줄 열쇠 `group:<key>` · `code:<코드>`만 낸다). 43 처방 골라 보기는 지금 RxPickerSection 고르기를 custom으로(지금 `storage/rxPicks.ts` import만). 부위 표는 design.md §7 그대로
 
-## TASK-16: 원장님·치료사 탭 23개 (59 포함, 68은 TASK-19)
+## TASK-16: 원장님·치료사 탭 22개 (59 포함)
 - Phase: 2
 - REQ: REQ-10015, REQ-10004
 - AC: AC-10015.1, AC-10015.2, AC-10015.3, AC-10015.4, AC-10015.5, AC-10015.6, AC-10004.7
@@ -152,14 +152,6 @@
 - Files: src/components/settings/StatsBoardSettings.tsx, src/components/settings/StatsBoardSettings.test.tsx, src/components/settings/SettingsPage.tsx, src/app/(app)/settings/page.test.tsx, src/lib/storage/boardTables.ts, src/lib/storage/boardTables.test.ts
 - Tests: src/components/settings/StatsBoardSettings.test.tsx, src/lib/storage/boardTables.test.ts, src/app/(app)/settings/page.test.tsx
 - TDD: required — `boardTables.ts`: 광고비 · 원장님 목표 · 묶음 주 목표 읽기/저장/지우기와 `readPeerMedians(key)`(rpc `stats_peer_medians`). 보내는 값은 정해 둔 칸뿐, 실패는 번호만 던짐(goals.ts 꼴). 원장님 · 묶음 목록은 화면이 넘긴다(통계 처방 묶음 · 저장본 원장님 이름)
-
-## TASK-19: 비트 칸 확인 두 항목 (12 남은 미수금 잔액 · 68 비트 시행 치료사)
-- Phase: 2
-- REQ: REQ-10019, REQ-10004
-- AC: AC-10019.1, AC-10019.2, AC-10019.3, AC-10004.7
-- Files: specs/stats-board/bit-check.md, helper/src/Precheck.Core/Stats/StatsSql.cs, helper/src/Precheck.Core/Stats/StatsRows.cs, helper/src/Precheck.Core/Stats/StatsPayload.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/stats-rows.dotnet.test.ts, src/workers/stats/helperData.ts, src/workers/stats/helperData.test.ts, src/lib/analytics/board/bitCheck.ts, src/lib/analytics/board/bitCheck.test.ts, src/lib/payload/board/bitCheck.ts, src/lib/payload/board/bitCheck.test.ts, src/components/stats/board/collect/bitCheck.ts, src/components/stats/board/collect/bitCheck.test.ts, src/components/stats/board/models/bitCheck.ts, src/components/stats/board/models/bitCheck.test.ts, src/components/stats/board/fixtures/bitCheck.ts
-- Tests: helper/tests/stats-rows.dotnet.test.ts, src/workers/stats/helperData.test.ts, src/lib/analytics/board/bitCheck.test.ts, src/lib/payload/board/bitCheck.test.ts, src/components/stats/board/collect/bitCheck.test.ts, src/components/stats/board/models/bitCheck.test.ts
-- TDD: required — 먼저 사용자 OK로 진료 끝난 뒤 비트 DB를 읽기만 해(ssk-bit-db-probe, 집계 숫자만) 칸을 찾고 `bit-check.md`에 적는다. 못 찾거나 Phase 2의 다른 TASK가 다 끝날 때까지 확인하지 못하면 코드를 쓰지 않고 보고한다(명세 고침으로 12 · 68 뺌). 찾으면 `unpaid` · `therapists`를 v7 끝에 더하고(판 번호는 TASK-5의 0.18.0 그대로) 12 · 68 모델을 bitCheck 파일에만 둔다
 
 ## TASK-20: HTML로 받기 (보기 꾸러미 · 파일 만들기 · 움직임 · 거르기)
 - Phase: 3
