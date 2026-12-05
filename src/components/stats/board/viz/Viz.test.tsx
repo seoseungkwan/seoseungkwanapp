@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, ItemSize, Viz as VizModel } from '@/types/statsBoard'
 import { Viz } from './Viz'
@@ -121,11 +122,15 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
     { kind: 'custom', key: 'c85:goal', data: { n: 3 }, fallback: FALLBACK },
     { kind: 'custom', key: '없는 부품', data: null, fallback: FALLBACK },
   ],
+  sentences: [
+    { kind: 'sentences', rows: [{ text: '내원이 10건 늘었어요.', tone: 'good', sub: null }, { text: '한 번에 낸 돈은 그대로예요.', tone: null, sub: '작은 글' }] },
+    { kind: 'sentences', rows: [] },
+  ],
 }
 
 describe('AC-10004.7: 모든 Viz 종류 × 크기 셋에 NaN · undefined · Infinity 글자가 없다', () => {
-  it('AC-10004.7: 종류 열넷이 모두 시험 자료에 있다', () => {
-    expect(Object.keys(SAMPLES).sort()).toEqual(['bars', 'custom', 'donut', 'hbars', 'heat', 'lines', 'list', 'progress', 'spark', 'stack', 'stat4', 'table', 'tabs', 'waterfall'])
+  it('AC-10004.7 · AC-10035.1: 종류 열다섯(문장 sentences 포함)이 모두 시험 자료에 있다', () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(['bars', 'custom', 'donut', 'hbars', 'heat', 'lines', 'list', 'progress', 'sentences', 'spark', 'stack', 'stat4', 'table', 'tabs', 'waterfall'])
   })
 
   for (const [kind, samples] of Object.entries(SAMPLES)) {
@@ -234,13 +239,19 @@ describe('TASK-6 그림: 움직임 클래스 · 글자', () => {
     expect(screen.getByText('재진')).toBeTruthy()
   })
 
-  it('AC-10004.3: 네 칸 숫자는 이름 · 숫자 · 변화 한 모양이다', () => {
+  it('AC-10004.3 · AC-10034.6: 네 칸 숫자는 이름 · 숫자 · 변화 한 모양이고, 비율 변화는 %p 없이 ▼ 앞%→이번%다', () => {
     const { container } = render(<Viz viz={SAMPLES.stat4[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
     expect(container.textContent).toContain('도수')
     expect(container.textContent).toContain('412건')
     expect(container.textContent).toContain('▲ 50건 +13.8%')
     expect(container.textContent).toContain('18.2%')
-    expect(container.textContent).toContain('▼ 1.2%p')
+    // 그 칸 값 18.27%, 변화 −1.2 → 앞 = 18.27 − (−1.2) = 19.47 → 19.4%, 이번 18.2%(둘 다 소수 첫째 자리 아래 버림)
+    const rate = (SAMPLES.stat4[0] as Extract<VizModel, { kind: 'stat4' }>).cells[1]!
+    const cut = (x: number) => (Math.trunc(x * 10) / 10).toFixed(1)
+    const expected = `▼ ${cut(rate.num.value - rate.delta!.abs)}%→${cut(rate.num.value)}%`
+    expect(expected).toBe('▼ 19.4%→18.2%')
+    expect(container.textContent).toContain(expected)
+    expect(container.textContent).not.toContain('%p')
   })
 
   it('AC-10004.3: 목록은 ▲/▼ · 글 · 비율이고 아래 한 줄이 있다', () => {
@@ -541,5 +552,226 @@ describe('REQ-10030 카드 안 나눠 보기 칸', () => {
     fireEvent.click(screen.getByRole('button', { name: 'SONO' }))
     expect(noteOf()).toBeUndefined()
     expect(screen.getByText('51명')).toBeTruthy()
+  })
+})
+
+// ── 마우스를 대면 숫자 · 뜻(REQ-10031, design.md §16) ─────────
+// 숫자 글 상자: SVG 그림은 <title> 자식, HTML 그림은 title 칸. 낱말 뜻: 범례 · 네 칸 이름 · 가로 막대 이름이 낱말 목록에 있으면 점선 밑줄 + title
+
+const svgTips = (container: HTMLElement) => [...container.querySelectorAll('svg title')].map((t) => t.textContent)
+const attrTips = (container: HTMLElement) => [...container.querySelectorAll('[title]')].map((el) => el.getAttribute('title'))
+const TERM = ['underline', 'decoration-dotted', 'underline-offset-2', 'cursor-help']
+const MEAN = {
+  신환: "신환: 비트 접수에 '신환'으로 표시된 내원이에요.",
+  재진: '재진: 신환 · 90일초진이 아닌 내원이에요.',
+  '90일초진': '90일초진: 예전에 왔던 환자가 90일 넘게 지나 다시 와서 비트 접수에 초진으로 표시된 내원이에요.',
+  공단부담: '공단부담: 급여 가운데 건강보험공단이 내는 금액이에요.',
+  본인부담: '본인부담: 급여 가운데 환자가 낸 금액이에요.',
+  비급여: '비급여: 보험이 안 되는 항목의 금액이에요.',
+  '한 번 평균 진료비': '한 번 평균 진료비: 매출을 내원 건수로 나눈 값이에요.',
+} as const
+
+describe('REQ-10031 마우스를 대면 숫자', () => {
+  it('AC-10031.1: 막대마다 <title> "{label} · {값}"이고 값은 화면 글과 같은 단위 · 모양이다(작은 · 중간 · 큰 카드 모두)', () => {
+    const cases: [VizModel, string[]][] = [
+      [{ kind: 'bars', labels: ['1월', '2월', '3월'], values: [120, 1234, null], unit: '건', partialLast: true }, ['1월 · 120건', '2월 · 1,234건']],
+      [{ kind: 'bars', labels: ['10월', '11월'], values: [12345, 9800], unit: '만원', partialLast: false }, ['10월 · 1억 2,345만원', '11월 · 9,800만원']],
+      [{ kind: 'bars', labels: ['가'], values: [23.47], unit: '%', partialLast: false }, ['가 · 23.4%']],
+    ]
+    for (const [viz, tips] of cases) {
+      for (const size of SIZES) {
+        const { container } = render(<Viz viz={viz} size={size} ctx={ALL} mode="stats" readOnly={false} />)
+        const bars = [...container.querySelectorAll('rect.gb')]
+        expect(bars.map((bar) => bar.querySelector('title')?.textContent), `${size} ${JSON.stringify(viz)}`).toEqual(tips)
+        expect(svgTips(container)).toEqual(tips)
+        cleanup()
+      }
+    }
+  })
+
+  it('AC-10031.1: 쌓은 막대는 x마다 <title> 하나 — 첫 줄 "{label} · 합계 {합}", 둘째 줄 "{name} {값}"을 " · "로 잇는다(천 단위 쉼표)', () => {
+    const viz: VizModel = { kind: 'stack', labels: ['12/1', '12/2'], series: [{ name: '신환', values: [12, 9] }, { name: '재진', values: [1080, 0] }] }
+    const { container } = render(<Viz viz={viz} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(svgTips(container)).toEqual(['12/1 · 합계 1,092\n신환 12 · 재진 1,080', '12/2 · 합계 9\n신환 9 · 재진 0'])
+    // 글 상자는 그 x의 쌓은 칸을 함께 묶는다
+    const titles = [...container.querySelectorAll('svg title')]
+    expect(titles.map((t) => t.parentElement!.querySelectorAll('rect.gb').length)).toEqual([2, 1])
+  })
+
+  it('AC-10031.1: 여러 줄 선은 x마다 보이지 않는 세로 칸(fill transparent) — 칸 수 = x 수, 첫 줄 "{label}", 다음 줄마다 "{줄 name} {값}"', () => {
+    const viz: VizModel = {
+      kind: 'lines',
+      labels: ['10월', '11월', '12월'],
+      series: [{ name: '신환', values: [12.34, 15, 9] }, { name: '재진', values: [null, 40.06, 51.2] }],
+      unit: '%',
+    }
+    for (const size of SIZES) {
+      const { container } = render(<Viz viz={viz} size={size} ctx={ALL} mode="stats" readOnly={false} />)
+      const cols = [...container.querySelectorAll('rect[fill="transparent"]')]
+      expect(cols, size).toHaveLength(3)
+      expect(cols.map((col) => col.querySelector('title')?.textContent)).toEqual(['10월\n신환 12.3%\n재진 –', '11월\n신환 15.0%\n재진 40.0%', '12월\n신환 9.0%\n재진 51.2%'])
+      expect(svgTips(container)).toHaveLength(3)
+      // 칸은 선 위에 놓여 마우스를 받고(선보다 뒤 차례), 빈틈 없이 이어지며 그림 높이를 다 덮는다
+      const lastLine = [...container.querySelectorAll('path.gl')].at(-1)!
+      for (const col of cols) expect(lastLine.compareDocumentPosition(col) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const svgHeight = Number(container.querySelector('svg')!.getAttribute('height'))
+      for (const [i, col] of cols.entries()) {
+        expect(Number(col.getAttribute('width'))).toBeGreaterThan(0)
+        expect(Number(col.getAttribute('height'))).toBe(svgHeight)
+        const next = cols[i + 1]
+        if (next) expect(Number(col.getAttribute('x')) + Number(col.getAttribute('width'))).toBeCloseTo(Number(next.getAttribute('x')), 1)
+      }
+      cleanup()
+    }
+  })
+
+  it('AC-10031.1: 여러 줄 선의 x 수는 이름표와 값 가운데 긴 쪽이다(줄 하나여도 칸이 있다)', () => {
+    const viz: VizModel = { kind: 'lines', labels: ['1월', '2월'], series: [{ name: '내원', values: [5, 6, 1200] }], unit: '건' }
+    const { container } = render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(container.querySelectorAll('rect[fill="transparent"]')).toHaveLength(3)
+    expect(svgTips(container)).toEqual(['1월\n내원 5건', '2월\n내원 6건', '\n내원 1,200건'])
+  })
+
+  it('AC-10031.1: 도넛 조각마다 <title> "{name} · {값(천 단위)} · {⌊값 ÷ 합 × 1000⌋ ÷ 10}%"', () => {
+    const { container } = render(<Viz viz={SAMPLES.donut[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const slices = [...container.querySelectorAll('circle.gf')]
+    // 합 12,280 — 4,610 → 375.4 → 37.5 · 2,960 → 241.0 → 24.1 · 4,710 → 383.5 → 38.3
+    expect(slices.map((c) => c.querySelector('title')?.textContent)).toEqual(['공단부담 · 4,610 · 37.5%', '본인부담 · 2,960 · 24.1%', '비급여 · 4,710 · 38.3%'])
+  })
+
+  it('AC-10031.1: 칸 그림은 칸마다 title "{row} · {col} · {값}"(빈 칸은 없음), 값은 칸 글 + 단위다', () => {
+    const count = render(<Viz viz={SAMPLES.heat[0]!} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect([...count.container.querySelectorAll('tbody td')].map((td) => td.getAttribute('title'))).toEqual(['월 · 9시 · 12건', '월 · 10시 · 30.5건', '화 · 9시 · 0건', '화 · 10시 · 없음'])
+    cleanup()
+    const rate: VizModel = { kind: 'heat', rows: ['물리치료', '도수치료'], cols: ['주사', '초음파'], cells: [[29, 16.68], [5]], unit: '%' }
+    const rated = render(<Viz viz={rate} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect([...rated.container.querySelectorAll('tbody td')].map((td) => td.getAttribute('title'))).toEqual([
+      '물리치료 · 주사 · 29.0%',
+      '물리치료 · 초음파 · 16.6%',
+      '도수치료 · 주사 · 5.0%',
+      '도수치료 · 초음파 · 없음',
+    ])
+  })
+
+  it('AC-10031.1: 목표 막대는 줄마다 title "{label} · {값} / 목표 {goal}"', () => {
+    const { container } = render(<Viz viz={SAMPLES.progress[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(attrTips(container)).toEqual(['내원 · 2,310건 / 목표 2,600건', '매출 · 1억 2,340만원 / 목표 1억 2,000만원'])
+    // 줄 전체(이름 · 숫자 · 막대)가 글 상자를 받는다
+    const row = container.querySelector('[title]')!
+    expect(row.querySelector('.gw')).not.toBeNull()
+  })
+
+  it('AC-10031.1: 가로 막대는 줄마다 title "{label} · {text}"', () => {
+    const { container } = render(<Viz viz={SAMPLES.hbars[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(attrTips(container)).toEqual(['물리치료만 · 34.4%', '주사 · 21.2%'])
+    expect(container.querySelector('[title]')!.querySelector('.gw')).not.toBeNull()
+  })
+
+  it('AC-10031.1 · AC-10031.3: 작은 선 · 네 칸 숫자 · 목록 · 표 · 문장(카드 7) · 매출 증감 원인에는 숫자 글 상자가 없다', () => {
+    const plain: VizModel[] = [SAMPLES.spark[0]!, SAMPLES.stat4[0]!, SAMPLES.list[0]!, SAMPLES.table[0]!, SAMPLES.sentences[0]!, SAMPLES.waterfall[0]!, CAUSES]
+    for (const viz of plain) {
+      for (const size of SIZES) {
+        const { container } = render(<Viz viz={viz} size={size} ctx={ALL} mode="stats" readOnly={false} />)
+        expect(container.querySelectorAll('title, [title]'), `${viz.kind} ${size}`).toHaveLength(0)
+        cleanup()
+      }
+    }
+  })
+
+  it('AC-10031.1: 받은 HTML(서버 그리기 글)에도 같은 <title> 글이 있다', () => {
+    const html = renderToStaticMarkup(<Viz viz={SAMPLES.bars[0]!} size="M" ctx={ALL} mode="report" readOnly />)
+    expect(html).toContain('<title>1월 · 120건</title>')
+    expect(html).toContain('<title>3월 · 30건</title>')
+  })
+})
+
+describe('REQ-10031 마우스를 대면 낱말 뜻', () => {
+  it('AC-10031.2: 쌓은 막대 범례 이름이 낱말이면 점선 밑줄 · 도움말 커서 + title "{낱말}: {뜻}", 아니면 그대로다', () => {
+    const viz: VizModel = { kind: 'stack', labels: ['12/1'], series: [{ name: '신환', values: [3] }, { name: '90일초진', values: [2] }, { name: '도수', values: [1] }] }
+    render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    for (const word of ['신환', '90일초진'] as const) {
+      const name = screen.getByText(word)
+      expect(name.getAttribute('title')).toBe(MEAN[word])
+      expect(name.getAttribute('class')!.split(/\s+/)).toEqual(expect.arrayContaining(TERM))
+    }
+    const other = screen.getByText('도수')
+    expect(other.getAttribute('title')).toBeNull()
+    expect(other.className).not.toContain('decoration-dotted')
+  })
+
+  it('AC-10031.2: 여러 줄 선 범례는 뒤 " (…)"를 빼고 견준다', () => {
+    const viz: VizModel = { kind: 'lines', labels: ['1월', '2월'], series: [{ name: '재진 (건)', values: [5, 6] }, { name: '주사', values: [1, 2] }], unit: '건' }
+    render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(screen.getByText('재진 (건)').getAttribute('title')).toBe(MEAN['재진'])
+    expect(screen.getByText('주사').getAttribute('title')).toBeNull()
+  })
+
+  it('AC-10031.2: 도넛 이름 목록(범례)도 낱말이면 뜻이 뜬다', () => {
+    const { container } = render(<Viz viz={SAMPLES.donut[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const names = [...container.querySelectorAll('li')].map((li) => li.querySelector('span')!)
+    expect(names.map((el) => el.getAttribute('title'))).toEqual([MEAN['공단부담'], MEAN['본인부담'], MEAN['비급여']])
+    for (const el of names) expect(el.getAttribute('class')!.split(/\s+/)).toEqual(expect.arrayContaining([...TERM, 'truncate']))
+  })
+
+  it('AC-10031.2: 네 칸 숫자 이름이 낱말이면 title "{낱말}: {뜻}"(숫자 글 상자는 없다)', () => {
+    const viz: VizModel = {
+      kind: 'stat4',
+      cells: [
+        { label: '한 번 평균 진료비', num: { value: 52000, unit: '원', digits: 0 }, delta: null },
+        { label: '도수', num: { value: 12, unit: '건', digits: 0 }, delta: null },
+      ],
+    }
+    const { container } = render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(attrTips(container)).toEqual([MEAN['한 번 평균 진료비']])
+    const label = screen.getByText('한 번 평균 진료비')
+    expect(label.getAttribute('title')).toBe(MEAN['한 번 평균 진료비'])
+    expect(label.getAttribute('class')!.split(/\s+/)).toEqual(expect.arrayContaining([...TERM, 'block']))
+    expect(screen.getByText('도수').getAttribute('title')).toBeNull()
+  })
+
+  it('AC-10031.2: 가로 막대 이름이 낱말이면 이름에 뜻, 줄에는 숫자 글 상자가 함께 있다', () => {
+    const viz: VizModel = { kind: 'hbars', rows: [{ label: '90일초진', value: 12, text: '12명' }, { label: '도수치료만', value: 3.5, text: '3.5%' }] }
+    const { container } = render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(attrTips(container)).toEqual(['90일초진 · 12명', MEAN['90일초진'], '도수치료만 · 3.5%'])
+    const label = screen.getByText('90일초진')
+    expect(label.getAttribute('class')!.split(/\s+/)).toEqual(expect.arrayContaining([...TERM, 'break-keep']))
+  })
+})
+
+describe('AC-10031.4: 글 상자는 그림 자료의 값뿐 · 그림 모양은 그대로', () => {
+  it('AC-10031.4: 모든 그림 × 크기의 글 상자 글에 NaN · undefined · Infinity가 없고, 글 상자는 그림 자료의 이름으로 시작한다', () => {
+    for (const [kind, samples] of Object.entries(SAMPLES)) {
+      for (const viz of samples) {
+        for (const size of SIZES) {
+          const { container } = render(<Viz viz={viz} size={size} ctx={ALL} mode="stats" readOnly={false} />)
+          const tips = [...svgTips(container), ...attrTips(container)]
+          const names = JSON.stringify(viz)
+          for (const tip of tips) {
+            expect(tip, `${kind} ${size}`).not.toMatch(BAD)
+            const head = tip!.split(/ · |\n|: /)[0]!
+            expect(head === '' || names.includes(JSON.stringify(head).slice(1, -1)), `${kind} ${size} ${tip}`).toBe(true)
+          }
+          cleanup()
+        }
+      }
+    }
+  }, 30_000)
+
+  it('AC-10031.4: 움직임 클래스 · 막대 수는 그대로이고 보이지 않는 세로 칸에는 움직임 클래스 · 색이 없다', () => {
+    const bars = render(<Viz viz={SAMPLES.bars[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    // 빗금 무늬(pattern) 안 네모는 빼고 센다
+    expect([...bars.container.querySelectorAll('rect')].filter((rect) => rect.closest('pattern') === null)).toHaveLength(3)
+    expect(bars.container.querySelectorAll('.gb')).toHaveLength(3)
+    cleanup()
+    const lines = render(<Viz viz={SAMPLES.lines[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    for (const col of lines.container.querySelectorAll('rect[fill="transparent"]')) {
+      expect(col.getAttribute('class')).toBeNull()
+      expect(col.getAttribute('style')).toBeNull()
+      expect(col.getAttribute('stroke')).toBeNull()
+    }
+    for (const svg of lines.container.querySelectorAll('svg')) expect(svg.getAttribute('aria-hidden')).toBe('true')
+    cleanup()
+    const heat = render(<Viz viz={SAMPLES.heat[0]!} size="L" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(heat.container.querySelectorAll('td.gf')).toHaveLength(3)
   })
 })

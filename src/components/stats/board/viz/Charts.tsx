@@ -3,12 +3,15 @@
 import { useId, type CSSProperties, type ReactNode } from 'react'
 import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
-import { MINUS, autoDigits, fmtMan, fmtNumber } from '../format'
+import { MINUS, NONE, autoDigits, fmtMan, fmtNumber, fmtValue } from '../format'
+import { TERM_CLASS, termTip } from '../glossary'
 
 // SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
 // 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
 // 끝나지 않는 수 · null은 그리지 않는다(AC-10004.7). 집계 중 마지막 막대는 같은 그림 안 빗금 무늬 + 흐리게(AC-10003.4).
 // 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20)
+// 마우스를 대면 숫자(REQ-10031, design.md §16): 막대 · 쌓은 막대(x마다) · 도넛 조각에 <title>, 여러 줄 선은 x마다 보이지 않는 세로 칸 + <title>.
+// 글은 그림 자료에 있는 이름 · 값만, 숫자는 화면 글과 같은 단위 · 모양. 범례 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title)
 
 type Bars = Extract<Viz, { kind: 'bars' }>
 type Spark = Extract<Viz, { kind: 'spark' }>
@@ -98,12 +101,21 @@ function Svg({ w, h, none, children }: { w: number; h: number; none?: boolean; c
 export function Legend({ names }: { names: readonly string[] }) {
   return (
     <div className="mb-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-caption text-st-muted">
-      {names.map((name, i) => (
-        <span key={`${i}:${name}`} className="inline-flex items-center gap-1.5">
-          <i aria-hidden="true" className={`inline-block size-2.5 ${seriesAt(i).bg}`} />
-          {name}
-        </span>
-      ))}
+      {names.map((name, i) => {
+        const tip = termTip(name)
+        return (
+          <span key={`${i}:${name}`} className="inline-flex items-center gap-1.5">
+            <i aria-hidden="true" className={`inline-block size-2.5 ${seriesAt(i).bg}`} />
+            {tip === null ? (
+              name
+            ) : (
+              <span title={tip} className={TERM_CLASS}>
+                {name}
+              </span>
+            )}
+          </span>
+        )
+      })}
     </div>
   )
 }
@@ -217,7 +229,9 @@ export function BarsChart({ viz, size }: { viz: Bars; size: ItemSize }) {
               strokeDasharray={partial ? '3 2' : undefined}
               opacity={partial ? '0.7' : undefined}
               data-partial={partial ? 'true' : undefined}
-            />
+            >
+              <title>{`${label} · ${fmtValue(v, viz.unit)}`}</title>
+            </rect>
             {top ? (
               <text className="gf text-st-ink-2" style={order(i)} x={px(x + bw / 2)} y={px(y - 6)} textAnchor="middle" fontSize="11" fill="currentColor">
                 {shortValue(v, viz.unit)}
@@ -256,6 +270,13 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
   const X = (i: number) => pl + (W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))
   const Y = (v: number) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))
   const step = labelStep(n, W - pl - pr)
+  // x마다 보이지 않는 세로 칸: 이웃 점 사이 가운데에서 나눠 그림 폭 · 높이를 빈틈 없이 덮는다(0.1 단위로 맞춰 이웃 칸과 붙는다)
+  const edge = (k: number) => Number(px(k <= 0 ? 0 : k >= n ? W : (X(k - 1) + X(k)) / 2))
+  const valueAt = (values: readonly (number | null)[], i: number) => {
+    const v = values[i]
+    return fin(v) ? fmtValue(v, viz.unit) : NONE
+  }
+  const tipAt = (i: number) => [viz.labels[i] ?? '', ...viz.series.map((s) => `${s.name} ${valueAt(s.values, i)}`)].join('\n')
   return (
     <div>
       {viz.series.length > 1 ? <Legend names={viz.series.map((s) => s.name)} /> : null}
@@ -303,6 +324,11 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
                 </text>
               ) : null,
             )}
+        {Array.from({ length: n }, (_, i) => (
+          <rect key={`x${i}`} x={edge(i).toFixed(1)} y="0" width={(edge(i + 1) - edge(i)).toFixed(1)} height={H} fill="transparent">
+            <title>{tipAt(i)}</title>
+          </rect>
+        ))}
       </Svg>
     </div>
   )
@@ -340,6 +366,7 @@ export function StackChart({ viz, size }: { viz: Stack; size: ItemSize }) {
           let y0 = H - pb
           return (
             <g key={i}>
+              <title>{`${label} · 합계 ${fmtNumber(totals[i]!)}\n${viz.series.map((s) => `${s.name} ${fmtNumber(at(s.values, i))}`).join(' · ')}`}</title>
               {viz.series.map((s, si) => {
                 const h = ((H - pt - pb) * at(s.values, i)) / max
                 if (h <= 0) return null
@@ -480,19 +507,26 @@ export function DonutChart({ viz }: { viz: Donut }) {
               strokeDasharray={`${Math.max(0, len - 0.6).toFixed(2)} ${(100 - len + 0.6).toFixed(2)}`}
               strokeDashoffset={offset.toFixed(2)}
               transform="rotate(-90 60 60)"
-            />
+            >
+              <title>{`${p.name} · ${fmtNumber(p.value)} · ${truncatedOne((p.value / total) * 100)}%`}</title>
+            </circle>
           )
         })}
       </svg>
       <ul className="grid min-w-0 flex-1 basis-56 gap-1">
-        {parts.map((p, i) => (
-          <li key={`${i}:${p.name}`} className="grid grid-cols-[10px_minmax(56px,1fr)_auto_48px] items-center gap-2 text-small text-st-ink-2">
-            <i aria-hidden="true" className={`size-2.5 ${seriesAt(i).bg}`} />
-            <span className="truncate">{p.name}</span>
-            <b className="text-right font-semibold text-st-ink">{fmtNumber(p.value)}</b>
-            <em className="text-right text-st-muted not-italic">{truncatedOne((p.value / total) * 100)}%</em>
-          </li>
-        ))}
+        {parts.map((p, i) => {
+          const tip = termTip(p.name)
+          return (
+            <li key={`${i}:${p.name}`} className="grid grid-cols-[10px_minmax(56px,1fr)_auto_48px] items-center gap-2 text-small text-st-ink-2">
+              <i aria-hidden="true" className={`size-2.5 ${seriesAt(i).bg}`} />
+              <span title={tip ?? undefined} className={cx('truncate', tip !== null && TERM_CLASS)}>
+                {p.name}
+              </span>
+              <b className="text-right font-semibold text-st-ink">{fmtNumber(p.value)}</b>
+              <em className="text-right text-st-muted not-italic">{truncatedOne((p.value / total) * 100)}%</em>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

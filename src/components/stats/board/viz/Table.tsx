@@ -4,10 +4,24 @@ import { useState, type KeyboardEvent } from 'react'
 import { ds } from '@/components/ui/classes'
 import type { BoardCtx, TableModel } from '@/types/statsBoard'
 import { cellNumber, cellText, isZeroRow, rxKey, type Cell } from '../format'
+import { TERM_CLASS, termTip } from '../glossary'
 
 // 카드 표 그림(stats-board TASK-6, 시안 index.html .tbl · rxTableHTML): 처음 10줄 + `모두 보기 ({n})` ↔ `10줄만 보기`(AC-10002.8),
 // 머리 칸 누르기 줄 세우기(이름 칸은 가나다, 숫자 칸은 큰 차례부터 · 빈 칸은 늘 아래) · ▸ 펼치기(children[줄 열쇠]) · 줄 누르기(onRow, 코드 줄은 'code:' + 첫 낱말),
 // 고른 처방 줄 파랗게 · 나머지 흐리게(AC-10005.4), 값 칸이 모두 0인 줄은 접는다(AC-10004.6). 칸 글은 format.cellText라 NaN이 없다(AC-10004.7)
+// 머리 칸 글이 낱말 목록에 있으면(뒤 ' (…)' 빼고) 점선 밑줄 + 뜻 title(REQ-10031 AC-10031.2), 쓰는 법 줄은 쉬운 말(§19-C, AC-10034.3)
+
+/** 머리 칸 글: 낱말이면 뜻 글 상자를 단 글, 아니면 글 그대로 */
+function HeadName({ name }: { name: string }) {
+  const tip = termTip(name)
+  return tip === null ? (
+    name
+  ) : (
+    <span title={tip} className={TERM_CLASS}>
+      {name}
+    </span>
+  )
+}
 
 export type TableProps = {
   table: TableModel
@@ -88,7 +102,9 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
   }
 
   const foot = clickRows
-    ? ['줄을 누르면 그 처방으로 봐요', expandable ? '▸ 를 누르면 코드가 펼쳐져요' : '', sortable ? '머리 칸을 누르면 줄 세우기' : ''].filter(Boolean).join(' · ')
+    ? ['줄을 누르면 다른 카드도 그 처방 숫자로 바뀌어요', expandable ? '▸를 누르면 코드가 펼쳐져요' : '', sortable ? '맨 위 칸 이름을 누르면 큰 차례로 줄 세워요' : '']
+        .filter(Boolean)
+        .join(' · ')
     : ''
 
   return (
@@ -110,11 +126,11 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
                   >
                     {sortable && name !== '' ? (
                       <button type="button" onClick={() => pickSort(col)} className={`inline-flex cursor-pointer items-center gap-0.5 rounded-control hover:text-st-ink ${ds.focusRing} ${dir === 0 ? '' : 'text-st-ink'}`}>
-                        {name}
+                        <HeadName name={name} />
                         {dir === 0 ? null : <span aria-hidden="true">{dir === 1 ? '▴' : '▾'}</span>}
                       </button>
                     ) : (
-                      name
+                      <HeadName name={name} />
                     )}
                   </th>
                 )

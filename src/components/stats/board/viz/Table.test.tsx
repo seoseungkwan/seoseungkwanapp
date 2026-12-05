@@ -118,9 +118,17 @@ describe('TASK-6 표 그림: 머리 칸 줄 세우기 · ▸ 펼치기 · 줄 �
     expect(bodyRows(container)[0]!.getAttribute('tabindex')).toBe('0')
   })
 
-  it('AC-10005.2: 줄을 누르는 표는 아래에 쓰는 법 한 줄이 있다', () => {
+  it('AC-10005.2 · AC-10034.3: 줄을 누르는 표는 아래에 쓰는 법 한 줄이 있다(§19-C 쉬운 말)', () => {
     render(<Table table={RX} sortable expandable clickRows ctx={ALL} onRow={() => {}} />)
-    expect(screen.getByText('줄을 누르면 그 처방으로 봐요 · ▸ 를 누르면 코드가 펼쳐져요 · 머리 칸을 누르면 줄 세우기')).toBeTruthy()
+    expect(screen.getByText('줄을 누르면 다른 카드도 그 처방 숫자로 바뀌어요 · ▸를 누르면 코드가 펼쳐져요 · 맨 위 칸 이름을 누르면 큰 차례로 줄 세워요')).toBeTruthy()
+  })
+
+  it('AC-10034.3: 펼치기 · 줄 세우기가 없는 표는 그 조각을 빼고 쓴다', () => {
+    const { container } = render(<Table table={RX} sortable={false} expandable={false} clickRows ctx={ALL} onRow={() => {}} />)
+    expect(container.querySelector('p')!.textContent).toBe('줄을 누르면 다른 카드도 그 처방 숫자로 바뀌어요')
+    cleanup()
+    const sorted = render(<Table table={RX} sortable expandable={false} clickRows ctx={ALL} onRow={() => {}} />)
+    expect(sorted.container.querySelector('p')!.textContent).toBe('줄을 누르면 다른 카드도 그 처방 숫자로 바뀌어요 · 맨 위 칸 이름을 누르면 큰 차례로 줄 세워요')
   })
 
   it('AC-10002.8: 줄을 누르지 않는 표는 줄이 초점을 받지 않고 쓰는 법 줄이 없다', () => {
@@ -183,5 +191,52 @@ describe('AC-10004.7: 표에 NaN · undefined · Infinity 글자가 없다', () 
     fireEvent.click(screen.getByRole('button', { name: '값' }))
     expect(container.innerHTML).not.toMatch(/NaN|undefined|Infinity/)
     expect(bodyRows(container)[0]!.querySelectorAll('td')).toHaveLength(3)
+  })
+})
+
+// ── 표 머리 낱말 뜻(REQ-10031, design.md §16) ─────────
+
+const TERM = ['underline', 'decoration-dotted', 'underline-offset-2', 'cursor-help']
+const WORDS: TableModel = {
+  head: ['처방', '신환 (명)', '재진 (건)', '내원 (건)', '한 번 평균 진료비', '매출'],
+  rows: [
+    ['도수', 3, 10, 13, '5만원', '65만원'],
+    ['주사', 7, 2, 9, '3만원', '27만원'],
+  ],
+  lefts: [0],
+}
+const TIPS = [
+  null,
+  "신환: 비트 접수에 '신환'으로 표시된 내원이에요.",
+  '재진: 신환 · 90일초진이 아닌 내원이에요.',
+  '내원: 비트 외래 접수 한 건이에요.',
+  '한 번 평균 진료비: 매출을 내원 건수로 나눈 값이에요.',
+  null,
+]
+
+describe('AC-10031.2: 표 머리 칸이 낱말이면 뜻이 뜬다', () => {
+  for (const sortable of [false, true]) {
+    it(`AC-10031.2: 뒤 " (…)"를 뺀 머리 글이 낱말이면 점선 밑줄 · 도움말 커서 + title "{낱말}: {뜻}"(줄 세우기 ${sortable ? '켬' : '끔'})`, () => {
+      const { container } = render(<Table table={WORDS} sortable={sortable} expandable={false} clickRows={false} ctx={ALL} />)
+      const heads = [...container.querySelectorAll('thead th')]
+      expect(heads.map((th) => th.textContent)).toEqual(WORDS.head)
+      expect(heads.map((th) => th.querySelector('[title]')?.getAttribute('title') ?? null)).toEqual(TIPS)
+      for (const th of heads) {
+        const term = th.querySelector('[title]')
+        if (term) {
+          expect(term.getAttribute('class')!.split(/\s+/)).toEqual(expect.arrayContaining(TERM))
+          expect(term.textContent).toBe(th.textContent)
+        }
+      }
+      // 표 칸(몸)에는 글 상자가 없다
+      expect(container.querySelectorAll('tbody [title]')).toHaveLength(0)
+    })
+  }
+
+  it('AC-10031.2: 줄 세우기 단추 이름 · 누르기는 그대로다', () => {
+    const { container } = render(<Table table={WORDS} sortable expandable={false} clickRows={false} ctx={ALL} />)
+    fireEvent.click(screen.getByRole('button', { name: '신환 (명)' }))
+    expect(firstCells(container)).toEqual(['주사', '도수'])
+    expect(screen.getByRole('button', { name: '신환 (명)' }).closest('th')!.getAttribute('aria-sort')).toBe('descending')
   })
 })
