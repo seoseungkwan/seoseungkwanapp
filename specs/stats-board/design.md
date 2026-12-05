@@ -218,6 +218,13 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **도우미 주석**: `StatsRows.cs` Diagnoses 주석을 지금 DxRowsSql(SQL에서 `UPPER(RTRIM())`, C#에서 점 빼기 · 합치기)과 맞춘다(SQL은 그대로).
 - **화면 규칙**: `custom/revenue.tsx` `overflow-clip`, `BoardToc.tsx` `lg:`.
 
+## 13. 보고 다른 달 (TASK-24)
+- **상태**: `templates.ts` `ReportPer`에 `'month'`를 더하고 `ReportState`에 `month: string | null`('YYYY-MM', per = 'month'일 때)을 둔다. 틀 고르기(`chooseTemplate`)는 지금처럼 틀의 per(this · last)로 돌리고 `month: null`로 둔다.
+- **고르기 칸**: `ReportTab`이 받는 새 칸 `savedMonths: readonly string[]`(StatsScreen의 `snapMonths` 열쇠, board가 있는 달)로 옵션을 만든다. 달 목록 = `addMonths(monthOf(today), -2)`부터 -11까지 10달. 없는 달은 `disabled` + ` · 저장 안 됨`. 모양은 지금 `ds` 고르기(`select`)이고, 고른 동안은 지금 SEG_ON과 같은 색(accent)으로 눌린 모양.
+- **기간**: `StatsScreen` `ReportPane`의 `pickKey`가 per = 'month'이면 `m{YYYY-MM}` 열쇠를 만들어 `PeriodPick { key: 'm…' }`로 넘긴다. `boardPeriod` · `statsChoiceOf`는 이미 m 열쇠를 안다(그 달 일별). `savedMonth = months[month]`, 매출은 `useStatsRevenue(range)` 그대로.
+- **받기**: 파일 이름은 `filePeriod(false, period.range)` = 그 달. HTML은 지금처럼 `downloadHtml({ period })`.
+- 시안: `docs/mockups/stats-board/index.html?s=report&per=2026-10`.
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.

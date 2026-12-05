@@ -333,6 +333,7 @@ main { background: var(--st-canvas); min-height: 100vh; }
 .rbar label.f { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--st-ink); }
 .rbar .chg { font-size: 12.5px; font-weight: 600; color: var(--warning); }
 .rbar .rr { font-size: 13px; color: var(--st-muted); }
+.rbar .sel.on { border-color: var(--accent-strong); background-color: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .rbar .rr b { color: var(--st-ink); font-weight: 600; }
 .rbar .sp { flex: 1; }
 .rbar input[type="date"] { height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 13px; color: var(--ink-2); }
@@ -1058,6 +1059,7 @@ const st = {
 if (Q.get('fold') === '1') Object.values(GROUPS).flat().forEach((g) => st.folded.add(g.id));
 const applyTpl = (id) => { const t = TEMPLATES.find((x) => x.id === id); st.tpl = id; st.checked = new Set(t.items); st.rper = t.per; };
 applyTpl(st.tpl);
+if (/^\d{4}-\d{2}$/.test(Q.get('per') || '') && PER[Q.get('per')]) st.rper = Q.get('per');
 const josa = (w) => { const ch = w.charCodeAt(w.length - 1); return ch >= 0xAC00 && ch <= 0xD7A3 && (ch - 0xAC00) % 28 ? '과' : '와'; };
 const PERS = [['r30', '최근 30일'], ['2026-12', '이번 달'], ['2026-11', '지난달'], ['ytd', '올해 누적']];
 const tabName = (id) => (id === 'report' ? '보고' : TABS.find((t) => t.id === id).name);
@@ -1066,7 +1068,7 @@ const bigOf = (v) => (v.f === 'man' ? `${man(v.n)}<small>만원</small>` : `${FM
 let toastT; const toast = (m) => { const el = document.getElementById('toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); };
 
 function seglinks() {
-  const L = [['summary', '?s=summary', '요약'], ['revenue', '?s=revenue', '매출'], ['patients', '?s=patients', '환자'], ['retention', '?s=retention', '재방문·이탈'], ['rx', '?s=rx', '진료·처방'], ['people', '?s=people', '원장님·치료사'], ['ops', '?s=ops', '운영·예약'], ['report', '?s=report', '보고'], ['', '?s=revenue&fold=1', '매출 · 모두 접힘'], ['', '?s=revenue&new=1', '매출 · 새 항목 표시'], ['', '?s=report&t=weekly', '보고 · 주간 회의 틀']];
+  const L = [['summary', '?s=summary', '요약'], ['revenue', '?s=revenue', '매출'], ['patients', '?s=patients', '환자'], ['retention', '?s=retention', '재방문·이탈'], ['rx', '?s=rx', '진료·처방'], ['people', '?s=people', '원장님·치료사'], ['ops', '?s=ops', '운영·예약'], ['report', '?s=report', '보고'], ['', '?s=revenue&fold=1', '매출 · 모두 접힘'], ['', '?s=revenue&new=1', '매출 · 새 항목 표시'], ['', '?s=report&t=weekly', '보고 · 주간 회의 틀'], ['', '?s=report&per=2026-10', '보고 · 다른 달(10월) 고름']];
   const cur = location.search || '?s=summary';
   document.getElementById('seglinks').innerHTML = L.map(([, h, t]) => `<a href="${h}"${cur === h ? ' aria-current="true"' : ''}>${t}</a>`).join('');
 }
@@ -1096,13 +1098,17 @@ function statsHTML() {
   return `<div class="layout"><nav class="toc" aria-label="${tabName(tab)} 묶음"><p class="toc-h">${tabName(tab)} 묶음</p>${toc}<div class="toc-f"><button type="button" class="tbtn" data-foldall>${allFolded ? '모두 펼치기' : '모두 접기'}</button></div></nav><div class="col"><div class="tabtop"><h2>${tabName(tab)}</h2><span class="tc">카드 ${items.length}개 · 묶음 ${groups.length}개</span></div><div class="sumrow">${sum}</div>${ban}${groups.map((g) => groupHTML(g, items.filter((x) => x.g === g.id), ctx)).join('')}</div></div>`;
 }
 /* 보고 탭 */
-const rperKey = () => (st.rper === 'this' ? '2026-12' : '2026-11');
+const isMonthPer = (v) => /^\d{4}-\d{2}$/.test(v);
+const rperKey = () => (st.rper === 'this' ? '2026-12' : isMonthPer(st.rper) ? st.rper : '2026-11');
+// 다른 달: 지난달 앞 10달(2026-10 … 2026-01). 저장본에 그 달 숫자가 없으면 고를 수 없다(시안은 1월을 예로 둠)
+const MORE_MONTHS = ['2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01'];
+const NO_SAVED = new Set(['2026-01']);
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 function rbarHTML() {
   const t = TEMPLATES.find((x) => x.id === st.tpl); const changed = !sameSet(st.checked, new Set(t.items));
   const P = PER[rperKey()];
   const rr = st.rper === 'custom' ? `<input type="date" value="2026-11-01" aria-label="시작"> – <input type="date" value="2026-11-30" aria-label="끝">` : `<span class="rr"><b>${P.range}</b>${P.partial ? ' (집계 중)' : ''}</span>`;
-  return `<label class="f">보고 틀<select class="sel" id="tplsel">${TEMPLATES.map((x) => `<option value="${x.id}"${x.id === st.tpl ? ' selected' : ''}>${x.name}</option>`).join('')}</select></label>${changed ? '<span class="chg">· 바뀜</span>' : ''}<span class="seg" role="group" aria-label="보고 기간">${[['this', '이번 달'], ['last', '지난달'], ['custom', '직접']].map(([k, l]) => `<button type="button" data-rper="${k}" aria-pressed="${st.rper === k}">${l}</button>`).join('')}</span>${rr}<button type="button" class="btn sm" data-savetpl>틀로 저장</button><span class="sp"></span><button type="button" class="btn sm" data-dl="html">HTML로 받기</button><button type="button" class="btn sm primary" data-dl="pdf">PDF로 받기</button>`;
+  return `<label class="f">보고 틀<select class="sel" id="tplsel">${TEMPLATES.map((x) => `<option value="${x.id}"${x.id === st.tpl ? ' selected' : ''}>${x.name}</option>`).join('')}</select></label>${changed ? '<span class="chg">· 바뀜</span>' : ''}<span class="seg" role="group" aria-label="보고 기간">${[['this', '이번 달'], ['last', '지난달'], ['custom', '직접']].map(([k, l]) => `<button type="button" data-rper="${k}" aria-pressed="${st.rper === k}">${l}</button>`).join('')}</span><select class="sel${isMonthPer(st.rper) ? ' on' : ''}" id="rmonth" aria-label="다른 달 고르기"><option value=""${isMonthPer(st.rper) ? '' : ' selected'}>다른 달</option>${MORE_MONTHS.map((k) => `<option value="${k}"${st.rper === k ? ' selected' : ''}${NO_SAVED.has(k) ? ' disabled' : ''}>${PER[k].label}${NO_SAVED.has(k) ? ' · 저장 안 됨' : ''}</option>`).join('')}</select>${rr}<button type="button" class="btn sm" data-savetpl>틀로 저장</button><span class="sp"></span><button type="button" class="btn sm" data-dl="html">HTML로 받기</button><button type="button" class="btn sm primary" data-dl="pdf">PDF로 받기</button>`;
 }
 function clistHTML() {
   const q = st.q.trim(); const match = (i) => !q || i.t.includes(q) || TABS.find((t) => t.id === i.tab).name.includes(q);
@@ -1117,7 +1123,8 @@ function clistHTML() {
 function previewHTML() {
   const t = TEMPLATES.find((x) => x.id === st.tpl); const changed = !sameSet(st.checked, new Set(t.items));
   const per = rperKey(); const P = PER[per]; const ctx = { per, doc: 'all', rx: 'all', cmp: 'prev' };
-  const prevR = per === '2026-12' ? '11/1–11/4' : '10/1–10/31';
+  const prevKey = (k) => { const [y, m] = k.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+  const prevR = per === '2026-12' ? '11/1–11/4' : (PER[prevKey(per)] ? PER[prevKey(per)].range : '10/1–10/31');
   const head = `<header class="paper-h"><p class="ph-c">샘플정형외과의원</p><h2>${t.name}${changed ? '<em>· 바뀜</em>' : ''}</h2><p>${st.rper === 'custom' ? '11/1–11/30' : P.range}${P.partial ? ' (집계 중)' : ''} · 비교 ${prevR} · 12/5 (토) 만듦 · ${st.checked.size}개 항목</p></header>`;
   if (!st.checked.size) return `${head}<div class="pempty">왼쪽에서 보고에 넣을 항목을 골라 주세요</div>`;
   let html = head;
@@ -1190,6 +1197,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'persel') { st.per = t.value; return render(); }
   if (t.dataset.rxsel) { st.rxCard[t.dataset.rxsel] = t.value; return rerenderCard(t.dataset.rxsel); }
+  if (t.id === 'rmonth') { if (t.value) st.rper = t.value; return renderReportParts(); }
   if (t.id === 'tplsel') { applyTpl(t.value); const u = new URL(location.href); u.searchParams.set('t', t.value); history.replaceState(null, '', u); return renderReportParts(); }
   if (t.dataset.ck) { t.checked ? st.checked.add(t.dataset.ck) : st.checked.delete(t.dataset.ck); return renderReportParts(); }
   if (t.dataset.gall) { const its = ORDER.filter((i) => i.g === t.dataset.gall && (!st.q || i.t.includes(st.q))); its.forEach((i) => (t.checked ? st.checked.add(i.id) : st.checked.delete(i.id))); return renderReportParts(); }
