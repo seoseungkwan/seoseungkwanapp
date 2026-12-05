@@ -5,7 +5,9 @@ import {
   dayText,
   isChanged,
   matchItems,
+  moreMonths,
   pickItems,
+  pickMonth,
   PREVIEW_CTX,
   previewSections,
   rangeText,
@@ -76,7 +78,7 @@ describe('AC-10021.4 저장된 틀 · 바뀜', () => {
 describe('AC-10021.1 chooseTemplate: 틀 고르기', () => {
   it('AC-10021.1: 틀을 고르면 그 틀 항목과 기본 기간(주간 회의만 이번 달)이 되고 직접 기간은 지운다', () => {
     const weekly = chooseTemplate('weekly', {})
-    expect(weekly).toEqual({ tpl: 'weekly', items: byOrder(templateOf('weekly').items), per: 'this', custom: null })
+    expect(weekly).toEqual({ tpl: 'weekly', items: byOrder(templateOf('weekly').items), per: 'this', custom: null, month: null })
     expect(chooseTemplate('marketing', {}).per).toBe('last')
     // 주간 회의 8개(비트 예약 안 옴률 95는 12-05 뺌)
     expect(weekly.items).toHaveLength(8)
@@ -155,6 +157,47 @@ describe('AC-10021.3 previewSections: 미리 보기 묶음 · 줄', () => {
 
   it('AC-10021.3: 하나도 없으면 빈 목록이다', () => {
     expect(previewSections([])).toEqual([])
+  })
+})
+
+describe('AC-10028.1 moreMonths: 다른 달 고르기 목록', () => {
+  it('AC-10028.1: 지난달 앞 10달이 새 달부터 {YYYY}년 {M}월이고, 저장본 board가 없는 달은 saved = false다', () => {
+    const list = moreMonths('2026-12-05', ['2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02'])
+    expect(list.map((one) => one.month)).toEqual(['2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01'])
+    expect(list.map((one) => one.name)).toEqual(['2026년 10월', '2026년 9월', '2026년 8월', '2026년 7월', '2026년 6월', '2026년 5월', '2026년 4월', '2026년 3월', '2026년 2월', '2026년 1월'])
+    expect(list.filter((one) => !one.saved).map((one) => one.month)).toEqual(['2026-01'])
+  })
+
+  it('AC-10028.1: 해를 넘기는 달도 이어지고, 이번 달 · 지난달 · 목록 밖 저장 달은 넣지 않는다', () => {
+    const list = moreMonths('2026-02-10', ['2026-02', '2026-01', '2025-12', '2025-03', '2025-02'])
+    expect(list.map((one) => one.month)).toEqual(['2025-12', '2025-11', '2025-10', '2025-09', '2025-08', '2025-07', '2025-06', '2025-05', '2025-04', '2025-03'])
+    expect(list[0]!.name).toBe('2025년 12월')
+    expect(list.filter((one) => one.saved).map((one) => one.month)).toEqual(['2025-12', '2025-03'])
+  })
+
+  it('AC-10028.1: 저장된 달이 없으면 열 달 모두 고를 수 없다', () => {
+    expect(moreMonths('2026-12-05', []).every((one) => !one.saved)).toBe(true)
+  })
+})
+
+describe('AC-10028.2 pickMonth: 다른 달을 고른 상태', () => {
+  it('AC-10028.2: 달을 고르면 per = month · 그 달이고 틀 · 고른 항목은 그대로다', () => {
+    const start = startReport({})
+    expect(start.month).toBeNull()
+    const october = pickMonth(start, '2026-10')
+    expect(october).toEqual({ ...start, per: 'month', month: '2026-10' })
+  })
+
+  it('AC-10028.2: 틀을 고르면 그 틀 기간으로 돌아가고 고른 달은 지운다', () => {
+    const october = pickMonth(startReport({}), '2026-10')
+    expect(chooseTemplate('weekly', {})).toMatchObject({ per: 'this', month: null })
+    expect(chooseTemplate(october.tpl, {})).toMatchObject({ per: 'last', month: null })
+  })
+
+  it('AC-10028.2: 달 모양이 아닌 글이면 그대로 둔다', () => {
+    const start = startReport({})
+    expect(pickMonth(start, '')).toBe(start)
+    expect(pickMonth(start, '2026-13')).toBe(start)
   })
 })
 

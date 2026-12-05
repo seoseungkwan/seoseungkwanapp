@@ -231,7 +231,7 @@ function UisLead({ periods, input, groups }: { periods: UisPeriodsView; input: N
   )
 }
 
-// 보고 탭(AC-10021.6): 보고 기간(이번 달 · 지난달 · 직접)의 자료로 미리 보기 카드를 그린다. 보는 기간과 같으면 화면 자료 그대로,
+// 보고 탭(AC-10021.6 · AC-10028.3): 보고 기간(이번 달 · 지난달 · 직접 · 다른 달)의 자료로 미리 보기 카드를 그린다. 보는 기간과 같으면 화면 자료 그대로,
 // 다르면 합계는 이 기기 Worker(불러왔으면, 그 기간 + 견줄 기간 예약을 함께 실음 — AC-10027.9) 또는 저장본 m 열쇠 board, 매출은 그 기간 저장된 매출이다.
 // 불러왔어도 Worker 답이 null이면(불러온 범위 밖) 저장본 m 열쇠 board로 돌아간다(AC-10027.3). 보는 기간에만 맞는 비트 칸은 비운다(reportSources).
 // 그린 보고 기간 자료는 onSources로 화면에 알린다(받는 HTML 기간, AC-10027.2)
@@ -254,12 +254,24 @@ type ReportPaneProps = {
 
 function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources }: ReportPaneProps) {
   const today = main.period.today
-  const { per, custom } = report.state
-  const pickKey = per === 'custom' && custom !== null ? `custom|${custom.from}|${custom.to}` : per === 'last' ? 'last' : 'this'
+  const { per, custom, month: pickedMonth } = report.state
+  // 다른 달(AC-10028.2)은 저장본 달 열쇠 m{YYYY-MM}(boardPeriod · statsChoiceOf가 그 달 일별로 안다)
+  const pickKey =
+    per === 'custom' && custom !== null
+      ? `custom|${custom.from}|${custom.to}`
+      : per === 'month' && pickedMonth !== null
+        ? `month|${pickedMonth}`
+        : per === 'last'
+          ? 'last'
+          : 'this'
   const pick = useMemo((): PeriodPick => {
     const [key, from, to] = pickKey.split('|')
-    return key === 'custom' ? { key: 'custom', from: from!, to: to! } : { key: key === 'last' ? 'last' : 'this' }
+    if (key === 'custom') return { key: 'custom', from: from!, to: to! }
+    if (key === 'month') return { key: `m${from!}` as const }
+    return { key: key === 'last' ? 'last' : 'this' }
   }, [pickKey])
+  // 다른 달 고르기에서 고를 수 있는 달 = 저장본 board가 있는 달(AC-10028.1)
+  const savedMonths = useMemo(() => Object.keys(months).filter((key) => months[key] !== undefined), [months])
   const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
   const range = useMemo(() => rangeOf(today, statsChoiceOf(pick, today), false), [pick, today])
   const lastDay = addDays(today, -1)
@@ -295,7 +307,7 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   }, [onSources, sources])
   useEffect(() => () => onSources?.(null), [onSources])
   const renderCard = useMemo(() => makeRenderCard({ data, items: report.state.items, readOnly: true, onToast }), [data, report.state.items, onToast])
-  return <ReportTab report={report} clinicName={clinicName} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} />
+  return <ReportTab report={report} clinicName={clinicName} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} />
 }
 
 export function StatsScreen({ hospitalName: myName, today }: { hospitalName: string; today: string }) {

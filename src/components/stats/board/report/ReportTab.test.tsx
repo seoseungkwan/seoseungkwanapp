@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_TEMPLATES } from '@/components/stats/board/registry'
 import type { BoardCtx, BoardItem, BoardPeriod, SavedTemplate } from '@/types/statsBoard'
+import { boardPeriod, monthPeriodKey } from '../periods'
 import { ReportTab, useReport, type ReportStore } from './ReportTab'
 
 // 보고 탭(spec stats-board REQ-10021 AC-10021.1~6, 시안 index.html?s=report, TASK-9).
@@ -46,14 +47,23 @@ function fakeStore(saved: SavedTemplate[] = [], over: Partial<ReportStore> = {})
   }
 }
 
-type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean }
+// 저장본 board가 있는 달(StatsScreen snapMonths 열쇠) — 2026년 1월만 저장 안 됨
+const SAVED_MONTHS = ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02']
+
+type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean; savedMonths?: readonly string[] }
 
 /** 부모 흉내: 보고 기간을 BoardPeriod로 바꾸고 그 기간 자료로 카드를 그린다. 통계 탭 '보고에 넣기'는 report.toggle */
-function Harness({ store, customOk = true, readOnly = false }: HarnessProps) {
+function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED_MONTHS }: HarnessProps) {
   const report = useReport(store)
-  const { per, custom } = report.state
+  const { per, custom, month } = report.state
   const period: BoardPeriod =
-    per === 'this' ? THIS : per === 'custom' && custom !== null ? { ...LAST, key: 'custom', name: '직접', range: custom, prev: null } : LAST
+    per === 'month' && month !== null
+      ? boardPeriod({ key: `m${month}` as const }, { today: LAST.today, savedAt: LAST.savedAt })
+      : per === 'this'
+        ? THIS
+        : per === 'custom' && custom !== null
+          ? { ...LAST, key: 'custom', name: '직접', range: custom, prev: null }
+          : LAST
   const renderCard = (item: BoardItem, ctx: BoardCtx, mode: 'preview') => (
     <article data-card={item.id} data-mode={mode} data-period={period.key} data-ctx={JSON.stringify(ctx)}>
       {item.title}
@@ -65,7 +75,7 @@ function Harness({ store, customOk = true, readOnly = false }: HarnessProps) {
       <button type="button" onClick={() => report.toggle('c42')}>
         통계 탭 묶음별 추세 보고에 넣기
       </button>
-      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} />
+      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} />
     </>
   )
 }
@@ -236,7 +246,7 @@ describe('AC-10021.5 ReportTab: 통계 탭 보고에 넣기', () => {
           <button type="button" onClick={() => report.toggle('c42')}>
             {inReport ? '보고에서 빼기' : '보고에 넣기'}
           </button>
-          <ReportTab report={report} clinicName={CLINIC} period={LAST} renderCard={(item) => <article data-card={item.id} />} customOk readOnly={false} />
+          <ReportTab report={report} clinicName={CLINIC} period={LAST} renderCard={(item) => <article data-card={item.id} />} customOk readOnly={false} savedMonths={[]} />
         </>
       )
     }
@@ -299,6 +309,115 @@ describe('AC-10021.6 ReportTab: 보고 기간', () => {
     fireEvent.change(to, { target: { value: '' } })
     fireEvent.change(to, { target: { value: '2026-12-05' } })
     expect(to.value).toBe('2026-12-02')
+  })
+})
+
+// ── 다른 달 고르기(REQ-10028, 시안 index.html?s=report&per=2026-10) ── 오늘 2026-12-05 → 지난달 앞 10달 2026-10 … 2026-01
+describe('AC-10028 ReportTab: 다른 달 고르기', () => {
+  const monthSelect = () => within(bar()).getByRole('combobox', { name: '다른 달 고르기' }) as HTMLSelectElement
+  const options = () => [...monthSelect().options]
+  const pressed = () => ['이번 달', '지난달', '직접'].map((name) => perButton(name).getAttribute('aria-pressed'))
+  const pick = (month: string) => fireEvent.change(monthSelect(), { target: { value: month } })
+
+  it('AC-10028.1: [이번 달 | 지난달 | 직접] 바로 뒤에 고르기 칸이 있고 첫 칸은 다른 달, 그 아래 지난달 앞 10달이 새 달부터다', async () => {
+    await draw()
+    const group = screen.getByRole('group', { name: '보고 기간' })
+    expect(group.nextElementSibling).toBe(monthSelect())
+    expect(options().map((option) => option.textContent)).toEqual([
+      '다른 달',
+      '2026년 10월',
+      '2026년 9월',
+      '2026년 8월',
+      '2026년 7월',
+      '2026년 6월',
+      '2026년 5월',
+      '2026년 4월',
+      '2026년 3월',
+      '2026년 2월',
+      '2026년 1월 · 저장 안 됨',
+    ])
+    expect(options().map((option) => option.value)).toEqual(['', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01'])
+    // 저장본에 없는 달만 고를 수 없다
+    expect(options().filter((option) => option.disabled).map((option) => option.value)).toEqual(['2026-01'])
+    expect(monthSelect().value).toBe('')
+    expect(monthSelect().className).not.toContain('bg-accent-soft')
+  })
+
+  it('AC-10028.1: 저장된 달이 없으면 열 달 모두 저장 안 됨 · 고를 수 없다', async () => {
+    await draw({ savedMonths: [] })
+    const months = options().slice(1)
+    expect(months).toHaveLength(10)
+    expect(months.every((option) => option.disabled && option.textContent!.endsWith(' · 저장 안 됨'))).toBe(true)
+  })
+
+  it('AC-10028.2: 달을 고르면 세 단추는 아무것도 눌려 있지 않고, 고르기 칸은 그 달 · 눌린 모양(accent)이며 기간 글은 M/1–M/말일이다', async () => {
+    await draw()
+    pick('2026-10')
+    expect(pressed()).toEqual(['false', 'false', 'false'])
+    expect(monthSelect().value).toBe('2026-10')
+    expect(monthSelect().className).toContain('bg-accent-soft')
+    expect(monthSelect().className).toContain('text-accent-strong')
+    expect(monthSelect().className).toContain('border-accent-strong')
+    expect(within(bar()).getByText('10/1–10/31')).toBeTruthy()
+    expect(within(bar()).queryByText('(집계 중)')).toBeNull()
+    // 틀 · 고른 항목은 그대로다
+    expect(tplSelect().value).toBe('monthly')
+    expect(countText()).toBe('15 / 95 고름')
+  })
+
+  it('AC-10028.2: [이번 달] · [지난달] · [직접]을 누르면 고르기 칸은 다른 달로 돌아간다', async () => {
+    await draw()
+    pick('2026-10')
+    fireEvent.click(perButton('지난달'))
+    expect(monthSelect().value).toBe('')
+    expect(monthSelect().className).not.toContain('bg-accent-soft')
+    expect(pressed()).toEqual(['false', 'true', 'false'])
+    pick('2026-09')
+    fireEvent.click(perButton('이번 달'))
+    expect(monthSelect().value).toBe('')
+    expect(pressed()).toEqual(['true', 'false', 'false'])
+    pick('2026-09')
+    fireEvent.click(perButton('직접'))
+    expect(monthSelect().value).toBe('')
+    expect(pressed()).toEqual(['false', 'false', 'true'])
+    // 직접 기간은 고른 달 범위로 시작한다
+    expect([(within(bar()).getByLabelText('시작') as HTMLInputElement).value, (within(bar()).getByLabelText('끝') as HTMLInputElement).value]).toEqual(['2026-09-01', '2026-09-30'])
+  })
+
+  it('AC-10028.2: 틀을 바꾸면 고르기 칸은 다른 달로 돌아가고 그 틀 기간이 된다', async () => {
+    await draw()
+    pick('2026-10')
+    fireEvent.change(tplSelect(), { target: { value: 'weekly' } })
+    expect(monthSelect().value).toBe('')
+    expect(pressed()).toEqual(['true', 'false', 'false'])
+  })
+
+  it('AC-10028.2: 비트 PC가 아니어도(직접 못 씀) 저장된 달은 고를 수 있다', async () => {
+    await draw({ customOk: false })
+    pick('2026-08')
+    expect(monthSelect().value).toBe('2026-08')
+    expect(within(bar()).getByText('8/1–8/31')).toBeTruthy()
+  })
+
+  it('AC-10028.3: 고른 달이면 미리 보기 카드는 그 달 기간으로 그리고 머리는 M/1–M/말일 · 비교 앞 달 M/1–M/말일이다', async () => {
+    await draw()
+    pick('2026-10')
+    expect(within(paper()).getByText('10/1–10/31 · 비교 9/1–9/30 · 12/5 (토) 만듦 · 15개 항목')).toBeTruthy()
+    const cards = [...paper().querySelectorAll<HTMLElement>('[data-card]')]
+    expect(cards.every((el) => el.dataset.period === monthPeriodKey('2026-10') && el.dataset.mode === 'preview')).toBe(true)
+  })
+
+  it('AC-10028.4: [PDF로 받기] · [HTML로 받기] 파일 이름은 고른 달이고 받는 HTML 보고 기간도 그 달이다', async () => {
+    await draw()
+    pick('2026-10')
+    fireEvent.click(within(bar()).getByRole('button', { name: 'PDF로 받기' }))
+    expect(hoisted.printReport).toHaveBeenCalledWith({ fileName: '샘플정형외과의원_월말원장님보고_2026-10', count: 15 })
+    fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
+    await act(async () => {})
+    const [args] = hoisted.downloadHtml.mock.calls[0]! as [{ fileName: string; period: BoardPeriod }]
+    expect(args.fileName).toBe('샘플정형외과의원_월말원장님보고_2026-10.html')
+    expect(args.period.key).toBe(monthPeriodKey('2026-10'))
+    expect(args.period.range).toEqual({ from: '2026-10-01', to: '2026-10-31' })
   })
 })
 

@@ -570,6 +570,56 @@ describe('AC-10027.9 보고 미리 보기 board 요청의 예약', () => {
   }, 30_000)
 })
 
+// ── 보고 탭 다른 달(REQ-10028) ── 비트 PC가 아닌 곳(chrome 없음)에서 저장본 m 열쇠 board 줄이 있는 달을 고르면 그 달 board로 미리 보기를 그린다.
+// 오늘 11월 13일 → 고르기 목록은 2026-09 … 2025-12. 9월만 저장(운영 칸 예약 합계 — 96 미리 잡는 날수 카드가 그 숫자로 머리 글을 만든다)
+describe('AC-10028.3 · AC-10028.4 보고 탭 다른 달', () => {
+  const SAVED_AT = '2026-11-12T23:52:00Z'
+  const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
+  const SEP_TOTALS: BoardTotals = {
+    ...EMPTY_TOTALS,
+    ops: { arrivals: null, prevArrivals: null, appts: { visits: 40, booked: 8, noshow: 1, lost: null, lead: [0, 1, 7, 0, 0] }, prevAppts: null },
+  }
+  const sepRow = { key: 'm09', part: 'board', asOf: SEP_SPAN.to, span: SEP_SPAN, sig: 's0123456789abcdef', body: { v: 1, totals: SEP_TOTALS }, updatedAt: SAVED_AT } as SavedSnapshotRow
+  const LEAD_TOP = '2–3일 전에 잡는 예약이 가장 많아요'
+
+  beforeEach(() => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readSnapshots).mockResolvedValue([sepRow])
+    vi.mocked(readReportTemplates).mockResolvedValue([{ tpl: 'monthly', items: ['c96'] }])
+  })
+
+  it('AC-10028.1·AC-10028.3: 고르기 칸은 저장본에 있는 달만 고를 수 있고, 고른 달의 미리 보기는 저장본 그 달 board로 그린다', async () => {
+    draw()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
+    showTab('보고')
+    const select = await screen.findByRole('combobox', { name: '다른 달 고르기' })
+    const options = () => [...(select as HTMLSelectElement).options]
+    await waitFor(() => expect(options().find((option) => option.value === '2026-09')?.disabled).toBe(false))
+    expect(options().map((option) => option.value)).toEqual(['', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12'])
+    expect(options().find((option) => option.value === '2026-08')!.textContent).toBe('2026년 8월 · 저장 안 됨')
+    // 지난달(10월)은 저장본 board가 없어 그 숫자가 없다
+    await waitFor(() => expect(document.getElementById('preview-c96')).not.toBeNull())
+    expect(document.getElementById('preview-c96')!.textContent).not.toContain(LEAD_TOP)
+    fireEvent.change(select, { target: { value: '2026-09' } })
+    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(`${LEAD_TOP} (87.5%)`))
+    const paper = screen.getByRole('region', { name: '보고 미리 보기' })
+    expect(paper.textContent).toContain('9/1–9/30 · 비교 8/1–8/31')
+  })
+
+  it('AC-10028.4: 고른 달이면 [PDF로 받기] 파일 이름은 {병원이름}_{틀이름}_{그 달}이다', async () => {
+    vi.stubGlobal('print', vi.fn())
+    draw()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
+    showTab('보고')
+    const select = await screen.findByRole('combobox', { name: '다른 달 고르기' })
+    await waitFor(() => expect([...(select as HTMLSelectElement).options].find((option) => option.value === '2026-09')?.disabled).toBe(false))
+    fireEvent.change(select, { target: { value: '2026-09' } })
+    fireEvent.click(screen.getByRole('button', { name: 'PDF로 받기' }))
+    expect(window.print).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(pageText()).toContain(`${HOSPITAL}_월말원장님보고_2026-09.pdf로 저장돼요`))
+  })
+})
+
 describe('AC-10025.3 의사랑 의원', () => {
   beforeEach(() => {
     clinicOverride.view = UIS_VIEW
