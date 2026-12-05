@@ -9,8 +9,9 @@ import { matchItems } from './templates'
 
 // 보고 탭 왼쪽 체크 목록(spec stats-board AC-10021.2, 시안 docs/mockups/stats-board/index.html clistHTML · notes.md '보고 탭').
 // 고른 것은 부모 상태(props)다. 찾는 글 · 접은 탭만 이 칸 상태다. 저장소 · 네트워크 import 없음.
-// 위 칸(항목 찾기 · {n} / 95 고름 · [모두] [모두 빼기] · 비트 설명) + 탭마다 머리({탭} {고른 수} / {전체}, 누르면 접기) · 묶음 칸 · 항목 칸.
-// 찾는 중이면 맞는 항목만 남기고 맞는 탭은 펼쳐 보이며 수 · 묶음 칸은 남은 항목으로 센다. [모두] · [모두 빼기]는 95개 모두다(시안 그대로)
+// 위 칸(항목 찾기 · {n} / {전체} 고름 · [모두] [모두 빼기] · 비트 설명) + 탭마다 머리({탭} {고른 수} / {전체}, 누르면 접기) · 묶음 칸 · 항목 칸.
+// 찾는 중이면 맞는 항목만 남기고 맞는 탭은 펼쳐 보이며 수 · 묶음 칸은 남은 항목으로 센다. [모두] · [모두 빼기]는 항목 목록 모두다(시안 그대로).
+// 전체 수는 박지 않고 항목 목록 길이(BOARD_ITEMS.length, 치료사 61~67을 뺀 88개)를 따른다(AC-10032.1)
 
 export type ChecklistProps = {
   picked: readonly ItemId[]
@@ -71,7 +72,7 @@ export function Checklist({ picked, onPick }: ChecklistProps) {
         </label>
         <div className="flex items-center justify-between gap-2 text-small text-st-ink-2">
           <span>
-            <b className="text-st-15 font-semibold text-accent-strong">{picked.length}</b> / {ALL.length} 고름
+            <b className="text-st-15 font-semibold text-accent-strong">{picked.length}</b> / {BOARD_ITEMS.length} 고름
           </span>
           <span className="flex items-center gap-1">
             <button type="button" className={LINK} onClick={() => onPick(ALL, true)}>
