@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { AGE_BANDS, NO_BIRTH, type Person, type VisitLine } from '@/lib/analytics/patientMix'
-import type { DoctorDay } from '@/lib/analytics/doctorStats'
 import { toMonthSections, type SectionsInput } from './toMonthSections'
 import { validateMonthSections } from './validate'
 
@@ -12,6 +11,8 @@ const TODAY = '2026-10-20' // 10월은 오늘까지만 센다
 // 접수 한 건. 시각·보험·진료의 코드를 주지 않으면 오전 10시·건강보험·D1
 const line = (p: number, d: string, h: number | null = 10, ins: string | null = '건강보험', doc: string | null = 'D1'): VisitLine => ({ p, d, h, ins, doc })
 const person = (birth: string | null = null, area: string | null = null): Person => ({ birth, area })
+// 환자·날 진료비 총액(도우미 pays, d = 수납일). 매출은 그날 그 환자 접수 원장님에게 간다(AC-10009.2)
+const pay = (p: number, d: string, amount: number) => ({ p, d, amount })
 
 function inputOf(over: Partial<SectionsInput> = {}): SectionsInput {
   return {
@@ -26,7 +27,7 @@ function inputOf(over: Partial<SectionsInput> = {}): SectionsInput {
       ['D1', '김가상'],
       ['D2', '이가상'],
     ]),
-    doctorDays: [],
+    pays: [],
     ...over,
   }
 }
@@ -63,17 +64,12 @@ describe('AC-2901.1 달 줄마다 같은 달의 sections, 셈 기간은 그 달�
       line(5, '2026-10-20', 10, '건강보험', 'D2'), // 오늘
       line(6, '2026-10-21', 10, '건강보험', 'D2'), // 오늘 뒤(범위 안이어도 세지 않는다)
     ]
-    const doctorDays: DoctorDay[] = [
-      { d: '2026-09-10', doc: 'D1', amount: 1_000 },
-      { d: '2026-09-15', doc: 'D1', amount: 2_000 },
-      { d: '2026-10-20', doc: 'D2', amount: 3_000 },
-      { d: '2026-10-21', doc: 'D2', amount: 4_000 },
-    ]
+    const pays = [pay(1, '2026-09-10', 1_000), pay(2, '2026-09-15', 2_000), pay(5, '2026-10-20', 3_000), pay(6, '2026-10-21', 4_000)]
     const months = [
       { month: '2026-09', partial: true },
       { month: '2026-10', partial: true },
     ]
-    const [september, october] = toMonthSections(inputOf({ months, from: FROM, visits, doctorDays }))
+    const [september, october] = toMonthSections(inputOf({ months, from: FROM, visits, pays }))
     expect(september.mix.people).toBe(2)
     expect(october.mix.people).toBe(2)
     const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
@@ -199,12 +195,8 @@ describe('AC-2901.4 doctors: 원장님별 줄(이름·실환자·신환·매출)
       [1, '2026-10-05'], // 김가상 신환
       [2, '2025-01-01'],
     ])
-    const doctorDays: DoctorDay[] = [
-      { d: '2026-10-05', doc: 'D1', amount: 100_000 },
-      { d: '2026-10-06', doc: 'D1', amount: -3_000 },
-      { d: '2026-10-05', doc: 'D2', amount: 50_000 },
-    ]
-    expect(only(inputOf({ visits, first, doctors, doctorDays })).doctors).toEqual([
+    const pays = [pay(1, '2026-10-05', 60_000), pay(2, '2026-10-05', 40_000), pay(3, '2026-10-06', -3_000), pay(4, '2026-10-05', 50_000)]
+    expect(only(inputOf({ visits, first, doctors, pays })).doctors).toEqual([
       { name: '김가상', patients: 3, newPatients: 1, amount: 97_000 },
       { name: '이가상', patients: 2, newPatients: 0, amount: 50_000 },
       { name: '진료의 미지정', patients: 1, newPatients: 0, amount: 0 },
@@ -213,14 +205,38 @@ describe('AC-2901.4 doctors: 원장님별 줄(이름·실환자·신환·매출)
 
   it('AC-2901.4·AC-2901.7 이름이 없어 화면이 코드로 보이는 원장님 줄은 넣지 않는다(코드는 서버로 가지 않는다)', () => {
     const visits = [line(1, '2026-10-05', 10, '건강보험', 'D1'), line(2, '2026-10-05', 10, '건강보험', 'D3'), line(3, '2026-10-05', 10, '건강보험', 'D3')]
-    const s = only(inputOf({ visits, doctors, doctorDays: [{ d: '2026-10-05', doc: 'D3', amount: 10_000 }] }))
+    const s = only(inputOf({ visits, doctors, pays: [pay(2, '2026-10-05', 10_000)] }))
     expect(s.doctors).toEqual([{ name: '김가상', patients: 1, newPatients: 0, amount: 0 }])
     expect(JSON.stringify(s)).not.toContain('D3')
   })
 
   it('AC-2901.4 원장님이 한 분(진료의 미지정 빼고)이라 화면이 표를 그리지 않으면 []', () => {
     const visits = [line(1, '2026-10-05', 10, '건강보험', 'D1'), line(2, '2026-10-05', 10, '건강보험', null)]
-    expect(only(inputOf({ visits, doctorDays: [{ d: '2026-10-05', doc: 'D1', amount: 10_000 }] })).doctors).toEqual([])
+    expect(only(inputOf({ visits, pays: [pay(1, '2026-10-05', 10_000)] })).doctors).toEqual([])
+  })
+})
+
+describe('AC-10009.2 달 줄 원장님 매출도 접수 원장님 기준', () => {
+  it('AC-10009.2: 환자·날 진료비는 그날 그 환자 접수 줄의 null 아닌 가장 작은 진료의 코드에 더한다(같은 날 둘이면 한 분에게만)', () => {
+    const visits = [
+      line(1, '2026-10-05', 10, '건강보험', 'D2'),
+      line(1, '2026-10-05', 11, '건강보험', 'D1'), // 같은 날 D2·D1 → D1
+      line(2, '2026-10-06', 10, '건강보험', 'D2'),
+    ]
+    const pays = [pay(1, '2026-10-05', 30_000), pay(2, '2026-10-06', 20_000), pay(3, '2026-10-06', 5_000)] // 3번은 접수 줄 없음 → 진료의 미지정
+    expect(only(inputOf({ visits, pays })).doctors).toEqual([
+      { name: '이가상', patients: 2, newPatients: 0, amount: 20_000 },
+      { name: '김가상', patients: 1, newPatients: 0, amount: 30_000 },
+      { name: '진료의 미지정', patients: 0, newPatients: 0, amount: 5_000 },
+    ])
+  })
+
+  it('AC-10009.2: 금액 줄이 없는 답(pays null)이면 원장님 줄의 매출은 0이고 줄·환자 수는 그대로다', () => {
+    const visits = [line(1, '2026-10-05', 10, '건강보험', 'D1'), line(2, '2026-10-05', 10, '건강보험', 'D2')]
+    expect(only(inputOf({ visits, pays: null })).doctors).toEqual([
+      { name: '김가상', patients: 1, newPatients: 0, amount: 0 },
+      { name: '이가상', patients: 1, newPatients: 0, amount: 0 },
+    ])
   })
 })
 
@@ -263,7 +279,7 @@ describe('AC-2901.7 만든 sections에는 묶음 이름과 수뿐이다', () => 
       people.set(p, person('1975-03-04', '경기 가상시 다구 매화동'))
       visits.push(line(p, '2026-10-05', 9, '건강보험', p % 2 === 0 ? 'D1' : 'D2'))
     }
-    const s = only(inputOf({ people, visits, doctorDays: [{ d: '2026-10-05', doc: 'D1', amount: 5_000 }] }))
+    const s = only(inputOf({ people, visits, pays: [pay(2, '2026-10-05', 5_000)] }))
     const json = JSON.stringify(s)
     for (const word of ['1975-03-04', '19750304', '가상시 다구', '경기', '"D1"', '"D2"', '2026-10-05']) expect(json).not.toContain(word)
     const keys = new Set<string>()
@@ -293,7 +309,7 @@ describe('AC-2901.7 만든 sections에는 묶음 이름과 수뿐이다', () => 
       ...many(1, 9, '2026-10-06', (p) => line(p, '2026-10-06', 11 + p, '건강보험', p % 2 === 0 ? 'D1' : null)),
       line(-1, '2026-10-07', null, null, null),
     ]
-    const all = toMonthSections(inputOf({ months, from: FROM, visits, doctorDays: [{ d: '2026-09-21', doc: 'D2', amount: 7_777 }] }))
+    const all = toMonthSections(inputOf({ months, from: FROM, visits, pays: [pay(1, '2026-09-21', 7_777)] }))
     expect(all).toHaveLength(2)
     for (const s of all) expect(validateMonthSections(s)).toStrictEqual(s)
   })

@@ -86,8 +86,8 @@ export type StatsMemory = {
 // first = 환자 → 첫 내원일(v5면 가장 이른 신환 날, v2면 비어 있다).
 // patientDays·consumption = 통계 '예약·전환' Block 전환(spec sunap-ilji AC-4906.3)이 세는 접수 줄(환자·날)과 진료 줄. aggregate에 넣은 것과 같은 배열이다.
 // groups = 이 load가 실은 묶음 정의(열쇠·코드만). 몇 번까지 받나(stats-insights AC-6103.1)가 메모리 전체를 이것으로 센다.
-// pays = 도우미 0.11.0의 v5 답·v6 답의 환자·날 금액(stats-insights AC-6106.2, 금액 줄이 없는 답이면 null). 신환 1명당 매출(그 달 신환, bit-total AC-6911.1)만 쓰고
-// Worker 밖으로 나가지 않는다.
+// pays = 도우미 0.11.0의 v5 답·v6 답의 환자·날 금액(stats-insights AC-6106.2, 금액 줄이 없는 답이면 null). 신환 1명당 매출(그 달 신환, bit-total AC-6911.1)·
+// 원장님별 매출(접수 원장님, stats-board AC-10009.2)·주차별 주사 진료비가 쓰고 Worker 밖으로 나가지 않는다.
 // doses = 도우미 0.17.0의 v6 답의 환자·날·코드 양(room-rx AC-9903.1, 환자 번호·YYYY-MM-DD, v2~v5 답이면 null). 원장님별 진료(doctorRx)의 총투여량만 쓰고
 // Worker 밖으로 나가지 않는다. 진료 줄과 같은 BitMemory에 있어 같은 때 남고 같은 때 바뀐다(keep 규칙 그대로)
 export type BitMemory = {
@@ -243,7 +243,7 @@ export function loadJob(
             people: extra.people,
             first: bit.first,
             doctors: extra.doctors,
-            doctorDays: extra.doctorDays,
+            pays: bit.pays,
           })
     // 통계 합계 저장(admin-view REQ-8018): 통계 탭과 같은 셈을 저장 줄에 붙인다(세 칸과 같이 v3 이상 답만, v2 답은 열쇠가 없다).
     // 날 줄 sunap = 그날 Block 전환 아홉 칸(묶음 정의를 실었을 때만). 달 줄 dropoff = 첫 진료가 그달인 신환의 몇 번까지 받나
@@ -336,7 +336,8 @@ export function sectionsJob(
     kind: 'ready',
     mix: { all: patientMix(input, 'all'), new: patientMix(input, 'new') },
     hours: visitHours(extra.visits, from, to),
-    doctors: doctorStats({ from, to, visits: extra.visits, first, doctors: extra.doctors, doctorDays: extra.doctorDays }),
+    // 원장님별 매출 = 환자·날 진료비를 그날 접수 원장님에게(stats-board AC-10009.2). 금액 줄이 없는 답이면 매출을 모른다(건당 진료비 null)
+    doctors: doctorStats({ from, to, visits: extra.visits, first, doctors: extra.doctors, pays: bit.pays }),
   }
   if (bit.groups.length > 0) {
     view.dropoff = dropoffOf(bit)

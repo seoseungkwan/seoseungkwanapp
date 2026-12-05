@@ -1,5 +1,5 @@
 import { compareYmd, monthRange } from '@/lib/analytics/dates'
-import { doctorStats, NO_DOCTOR, type DoctorDay } from '@/lib/analytics/doctorStats'
+import { doctorStats, NO_DOCTOR, type DoctorInput } from '@/lib/analytics/doctorStats'
 import { NO_INSURANCE, patientMix, type MixRow, type Person, type VisitLine } from '@/lib/analytics/patientMix'
 import { visitHours } from '@/lib/analytics/visitHours'
 import type { MonthSections } from '@/types/payload'
@@ -7,7 +7,8 @@ import { isText, MIN_REGION_PATIENTS } from './validate'
 
 // 통계 탭 비트 전용 세 칸(환자 구성 · 시간대별 접수 · 원장님별)의 달 합계 [환자 자료 구역] (spec stats-bit-ai REQ-2901).
 // 접수 줄·사람 표·진료의 표는 세는 데만 쓰고 결과에는 묶음 이름과 수, 원장님 이름·매출만 남긴다(AC-2901.7).
-// 셈은 통계 화면 세 칸과 같다: patientMix [전체] · visitHours · doctorStats를 그 달 셈 기간으로 부른다
+// 셈은 통계 화면 세 칸과 같다: patientMix [전체] · visitHours · doctorStats를 그 달 셈 기간으로 부른다.
+// 원장님 매출은 환자·날 진료비(pays)를 접수 원장님에게 더한 값이고, 금액 줄이 없는 답(pays null)이면 0이다(stats-board AC-10009.2)
 
 // months = 저장할 달 줄(달·partial). from·to = 불러온 범위, today = 오늘(이 뒤 날은 세지 않는다)
 export type SectionsInput = {
@@ -19,7 +20,7 @@ export type SectionsInput = {
   people: ReadonlyMap<number, Person>
   first: ReadonlyMap<number, string>
   doctors: ReadonlyMap<string, string | null>
-  doctorDays: readonly DoctorDay[]
+  pays: DoctorInput['pays']
 }
 
 type Named = { name: string }
@@ -52,7 +53,7 @@ function sectionsOf(input: SectionsInput, month: string, partial: boolean, names
 
   const mix = patientMix({ from, to, visits, people, first }, 'all')
   const hours = visitHours(visits, from, to)
-  const doctors = doctorStats({ from, to, visits, first, doctors: input.doctors, doctorDays: input.doctorDays })
+  const doctors = doctorStats({ from, to, visits, first, doctors: input.doctors, pays: input.pays })
 
   // 원장님 줄: 이름이 진료의 표에 있는 줄과 진료의 미지정만. 이름이 없어 코드로 보이는 줄은 뺀다(코드는 서버로 가지 않는다, AC-2901.4)
   const doctorRows =

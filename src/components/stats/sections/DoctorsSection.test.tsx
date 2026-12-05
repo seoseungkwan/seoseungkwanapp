@@ -47,7 +47,7 @@ const table = () => screen.getByRole('table', { name: '원장님별 환자·신�
 const bodyRows = () => within(table()).getAllByRole('row').slice(1)
 const texts = (tr: HTMLElement) => within(tr).getAllByRole('cell').map((td) => td.textContent)
 const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
-const DESC = '원장님마다 환자·신환·내원·매출'
+const DESC = '접수 원장님 기준' // AC-10009.2 설명 글
 // 옛 칸 맨 끝 줄(first90 AC-4414.4) — bit-total AC-6907.2로 없어졌다
 const FOOT_NOW = '확인 필요한 날도 더해서 셌어요. 그래서 위 매출 요약과 다를 수 있어요.'
 // 768px 미만 원장님 카드: [이름, 매출] + 아래 다섯 칸 [이름표, 값]
@@ -71,7 +71,7 @@ afterEach(() => {
 })
 
 describe('AC-2706.4·AC-4414.4·AC-9103.2 원장님별 환자·매출 칸', () => {
-  it('AC-9103.2·AC-4414.4: 원장님별 카드 안에서는 h3 "원장님별 환자·매출" + 옆 글 "원장님마다 환자·신환·내원·매출"이고 카드 머리와 합쳐지지 않으며 전체 폭이다', () => {
+  it('AC-9103.2·AC-4414.4·AC-10009.2: 원장님별 카드 안에서는 h3 "원장님별 환자·매출" + 옆 글 "접수 원장님 기준"이고 카드 머리와 합쳐지지 않으며 전체 폭이다', () => {
     render(inCard(ready()))
     const heading = screen.getByRole('heading', { level: 3, name: TITLE })
     expect(heading.closest('section')!.textContent).toContain(DESC)
@@ -79,7 +79,7 @@ describe('AC-2706.4·AC-4414.4·AC-9103.2 원장님별 환자·매출 칸', () =
     expect(tokens(heading.closest('section')!).filter((t) => t.includes('basis-'))).toEqual([])
   })
 
-  it('AC-9103.2·AC-2706.1·AC-4414.4: h2 "원장님별 환자·매출" + 옆 설명 "원장님마다 환자·신환·내원·매출"이고 칸 폭은 놓는 쪽이 준다', () => {
+  it('AC-9103.2·AC-2706.1·AC-4414.4·AC-10009.2: h2 "원장님별 환자·매출" + 옆 설명 "접수 원장님 기준"이고 칸 폭은 놓는 쪽이 준다', () => {
     draw(ready())
     expect(section().querySelector('h2')!.textContent).toBe(TITLE)
     expect(screen.queryByRole('heading', { name: '원장님별' })).toBeNull()
@@ -229,11 +229,11 @@ describe('AC-2706.4·AC-4414.4·AC-9103.2 원장님별 환자·매출 칸', () =
     expect(section().textContent).not.toContain('확인 필요')
   })
 
-  it('AC-6907.2·AC-2706.4·AC-4109.2: [어떻게 세나요?] 글이 새 시안 그대로다(건당 진료비 문장으로 끝나고 확인 필요한 날 문장이 없다)', () => {
+  it('AC-6907.2·AC-2706.4·AC-4109.2·AC-10009.2: [어떻게 세나요?] 글은 접수 원장님 기준 셈이다(건당 진료비 문장으로 끝나고 확인 필요한 날 문장이 없다)', () => {
     draw(ready())
     expect(
       screen.getByText(
-        '환자 수는 접수할 때 정한 진료의, 매출은 수납할 때 적힌 진료의로 나눠요. 두 원장님께 진료받은 분은 양쪽에 세요(합계는 한 번). 매출은 수납한 날의 총진료비(공단 + 본인부담 + 비급여)예요. 건당 진료비는 매출 ÷ 내원 건수예요.',
+        '내원과 매출 모두 접수 원장님으로 나눠요(수납 원장님과 다르면 접수 원장님을 따라요). 매출은 수납한 날의 총진료비(공단 + 본인부담 + 비급여)를 그날 접수 원장님에게 더하고, 같은 날 두 원장님께 접수했으면 한 분(비트 진료의 코드가 앞선 분)에게만 더해요. 두 원장님께 진료받은 분은 양쪽에 세요(합계는 한 번). 건당 진료비는 매출 ÷ 내원 건수예요.',
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/확인 필요한 날\(환불 등\)/)).toBeNull()
@@ -266,11 +266,54 @@ describe('AC-2706.4·AC-4414.4·AC-9103.2 원장님별 환자·매출 칸', () =
   })
 })
 
+// ── stats-board AC-10009.2: 금액 줄(pays)이 없는 답(도우미 0.11.0 미만)이면 원장님 매출을 모른다 ──
+// doctorStats가 매출 0 · 건당 진료비 null · 비중 null로 낸 표(합계 내원 > 0인데 건당 진료비 null = 매출 모름)
+const UNKNOWN: DoctorTable = {
+  kind: 'table',
+  rows: [doctor('김원장', 702, 104, 1268, 0, null, null), doctor('이원장', 591, 82, 1042, 0, null, null)],
+  total: doctor('합계', 1248, 186, 2310, 0, null, null),
+}
+
+describe('AC-10009.2 매출을 모르는 표', () => {
+  it('AC-10009.2: 매출 · 건당 진료비 · 비중 칸은 "–"이고 표 아래에 "도우미를 업데이트하면 보여요"가 보인다(0원으로 적지 않는다)', () => {
+    draw(ready(UNKNOWN))
+    expect(bodyRows().map(texts)).toEqual([
+      ['김원장', '702명', '104명', '1,268건', '–', '–', '–'],
+      ['이원장', '591명', '82명', '1,042건', '–', '–', '–'],
+      ['합계', '1,248명', '186명', '2,310건', '–', '–', '–'],
+    ])
+    expect(screen.getByText('매출은 도우미를 업데이트하면 보여요')).toBeTruthy()
+    expect(section().textContent).not.toContain('0원')
+  })
+
+  it('AC-10009.2: 768px 미만 카드도 매출 자리가 "–"다', () => {
+    draw(ready(UNKNOWN))
+    const items = within(cards()).getAllByRole('listitem').map(cardOf)
+    expect(items.map((item) => item.head)).toEqual([
+      ['김원장', '–'],
+      ['이원장', '–'],
+      ['합계', '–'],
+    ])
+    expect(items[0]!.cells).toEqual([
+      ['내원', '1,268건'],
+      ['건당 진료비', '–'],
+      ['실환자', '702명'],
+      ['신환', '104명'],
+      ['비중', '–'],
+    ])
+  })
+
+  it('AC-10009.2: 매출을 아는 표에는 안내 글이 없다', () => {
+    draw(ready())
+    expect(screen.queryByText('매출은 도우미를 업데이트하면 보여요')).toBeNull()
+  })
+})
+
 // ── stats-pc-ux: 표 아래 [어떻게 세나요?] · [표 복사] 줄 (REQ-4004 AC-4004.2 ⑧, REQ-4005 AC-4005.1) ─────────────────
 describe('AC-4004.2 ⑧·AC-4005.1: 원장님별 표 아래 줄과 접는 설명', () => {
   // bit-total AC-6907.2: 끝 문장 '확인 필요한 날(환불 등)도 …'이 빠진 글
   const FOOT =
-    '환자 수는 접수할 때 정한 진료의, 매출은 수납할 때 적힌 진료의로 나눠요. 두 원장님께 진료받은 분은 양쪽에 세요(합계는 한 번). 매출은 수납한 날의 총진료비(공단 + 본인부담 + 비급여)예요. 건당 진료비는 매출 ÷ 내원 건수예요.'
+    '내원과 매출 모두 접수 원장님으로 나눠요(수납 원장님과 다르면 접수 원장님을 따라요). 매출은 수납한 날의 총진료비(공단 + 본인부담 + 비급여)를 그날 접수 원장님에게 더하고, 같은 날 두 원장님께 접수했으면 한 분(비트 진료의 코드가 앞선 분)에게만 더해요. 두 원장님께 진료받은 분은 양쪽에 세요(합계는 한 번). 건당 진료비는 매출 ÷ 내원 건수예요.'
   const howButton = () => screen.getByRole('button', { name: '어떻게 세나요?' })
   const howBody = () => document.getElementById(howButton().getAttribute('aria-controls')!)!
   const copyButton = () => screen.getByRole('button', { name: '표 복사' })
@@ -338,7 +381,7 @@ describe('AC-9104.2·AC-9104.3·AC-9110.1 숫자가 없을 때 — 빈 자리 �
     draw(view)
     expect(section().querySelectorAll('[data-bit-empty]')).toHaveLength(1)
     expect(boxTexts()).toEqual(texts)
-    expect(section().textContent).not.toContain('원장님마다')
+    expect(section().textContent).not.toContain(DESC)
     expect(section().textContent).not.toContain('비트에서 불러오기')
     expect(within(section()).queryByRole('table')).toBeNull()
     expect(within(section()).queryByRole('button')).toBeNull()
@@ -364,7 +407,7 @@ describe('AC-9104.2·AC-9104.3·AC-9110.1 숫자가 없을 때 — 빈 자리 �
 
   it('AC-2706.1·AC-4414.4: 이 기간 답을 기다리는 동안은 제목·설명만이다(상자 없음)', () => {
     drawWithLoad('waiting')
-    expect(section().textContent).toBe('원장님별 환자·매출원장님마다 환자·신환·내원·매출')
+    expect(section().textContent).toBe(`원장님별 환자·매출${DESC}`)
     expect(box()).toBeNull()
   })
 })

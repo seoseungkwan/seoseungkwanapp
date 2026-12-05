@@ -74,6 +74,55 @@ describe('AC-6102.3 goalPace: 지금까지·월말 예상·달성률·예상률�
   })
 })
 
+describe('AC-10009.3 goalPace: 공휴일을 아는 월말 예상', () => {
+  // 2026-12-25(금)은 성탄절(HOLIDAYS). 오늘 12/21 월, 남은 날 12/21 월 ~ 12/31 목
+  const DEC_TODAY = '2026-12-21'
+  // 앞 56일(10/26 ~ 12/20) 월 10 · 화 20 · 수 30 · 목 40 · 금 50 · 토 5, 일요일은 저장된 날이 없다
+  const DEC_STEADY = eachDay({ from: addDays(DEC_TODAY, -56), to: addDays(DEC_TODAY, -1) }).flatMap((date) => {
+    const value = BY_WEEKDAY[weekdayOf(date)]
+    return value === undefined ? [] : [day(date, value)]
+  })
+
+  it('AC-10009.3: 남은 날 가운데 공휴일(HOLIDAYS)은 요일 평균 대신 0을 더한다', () => {
+    // 지금까지 12/1 화 ~ 12/19 토: 화 20×3 + 수 30×3 + 목 40×3 + 금 50×3 + 토 5×3 + 월 10×2 = 455
+    // 남은 날 12/21 월 ~ 12/31 목: 월 10×2 + 화 20×2 + 수 30×2 + 목 40×2 + 금 50(12/25 성탄절 → 0) + 토 5 + 일 0 = 205
+    const pace = goalPace({ today: DEC_TODAY, goal: 1000, days: DEC_STEADY })
+    expect(pace).toMatchObject({ soFar: 455, forecast: 660 })
+  })
+
+  it('AC-10009.3: 지난 8주 요일 평균에서도 공휴일인 날은 뺀다', () => {
+    // 오늘 11/23 월. 앞 56일(9/28 ~ 11/22) 안 월요일: 10/5(대체공휴일 0) · 11/2 10 · 11/9 10 · 11/16 10.
+    // 10/5를 빼면 월 평균 10 → 남은 월요일 11/23·11/30 = 20. 금요일 10/9(한글날) 0도 빼서 금 평균 50
+    const days = [
+      day('2026-10-05', 0),
+      day('2026-11-02', 10),
+      day('2026-11-09', 10),
+      day('2026-11-16', 10),
+      day('2026-10-09', 0),
+      day('2026-10-16', 50),
+      day('2026-11-20', 50),
+    ]
+    // 지금까지 11/1 ~ 11/22 = 10×3 + 50 = 80. 남은 날: 월 11/23·11/30 = 20 + 금 11/27 = 50 → 예상 150
+    expect(goalPace({ today: '2026-11-23', goal: 100, days })).toMatchObject({ soFar: 80, forecast: 150 })
+  })
+
+  it('AC-10009.3: 공휴일에 저장된 값이 있어도 지금까지(이번 달 1일 ~ 어제)의 합에는 그대로 든다', () => {
+    // 오늘 10/12 월. 10/5 월(대체공휴일)에 진료한 8은 지금까지에 들고, 월요일 평균에는 들지 않는다(9/28 월 10만 → 평균 10).
+    // 남은 월요일 10/12 · 10/19 · 10/26 = 30 → 예상 8 + 30 = 38 (10/5를 넣으면 평균 9 → 35)
+    const days = [day('2026-09-28', 10), day('2026-10-05', 8)]
+    expect(goalPace({ today: '2026-10-12', goal: 100, days })).toMatchObject({ soFar: 8, forecast: 38 })
+  })
+
+  it('AC-10009.3: 병원 휴진일(closed)을 주면 공휴일처럼 남은 날에서 0, 요일 평균에서도 뺀다', () => {
+    // 오늘 12/21 월. 12/22 화를 휴진으로 주면 남은 날 205 − 20 = 185. 앞 56일 안 화요일 12/15(20)를 휴진으로 주어도 화 평균은 20 그대로
+    const pace = goalPace({ today: DEC_TODAY, goal: 1000, days: DEC_STEADY, closed: ['2026-12-22', '2026-12-15'] })
+    expect(pace).toMatchObject({ soFar: 455, forecast: 640 })
+    // 휴진일 값이 평균에서 빠지는지: 12/14 월에 100을 두고 그날을 휴진으로 주면 월 평균은 10 그대로
+    const odd = DEC_STEADY.map((row) => (row.day === '2026-12-14' ? day(row.day, 100) : row))
+    expect(goalPace({ today: DEC_TODAY, goal: 1000, days: odd, closed: ['2026-12-14'] }).forecast).toBe(455 + 90 + 205)
+  })
+})
+
 describe('AC-6102.4 statsDayValues: 저장된 하루 숫자 → 내원·신환 하루 값', () => {
   const stored = [
     { day: '2026-11-16', totals: { patients: 120, newPatients: 7 } },

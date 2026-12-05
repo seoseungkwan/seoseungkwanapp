@@ -172,16 +172,26 @@ describe('AC-6108.2: 보고서 칸', () => {
   })
 
   it('AC-6108.2·AC-6902.2: 목표 = 목표가 있는 지표만 `{이름} {그 달 값} / 목표 {목표} · {달성률}%`(버림 정수, 매출은 원 단위)', () => {
-    expect(blockOf(monthlyReport(input()).blocks, 'goal')?.items).toEqual(['내원 1,500명 / 목표 2,000명 · 75%', '매출 118,200,000원 / 목표 120,000,000원 · 98%'])
+    expect(blockOf(monthlyReport(input()).blocks, 'goal')?.items).toEqual(['내원 1,500건 / 목표 2,000건 · 75%', '매출 118,200,000원 / 목표 120,000,000원 · 98%'])
     expect(blockOf(monthlyReport(input({ goal: { visits: null, newPatients: 80, revenue: null } })).blocks, 'goal')?.items).toEqual(['신환 100명 / 목표 80명 · 125%'])
   })
 
   it('AC-6108.2·AC-6902.3: 달라진 것 = 지난달보다 10% 이상 달라진 내원·신환·매출·묶음 건수(반올림 정수 %, 매출은 원 단위), ▲ 많아요 · ▼ 적어요', () => {
     expect(blockOf(monthlyReport(input()).blocks, 'changes')?.changes).toEqual([
-      { dir: 'up', text: '내원 · 9월보다 20% 많아요 (1,250명 → 1,500명)' },
+      { dir: 'up', text: '내원 · 9월보다 20% 많아요 (1,250건 → 1,500건)' },
       { dir: 'up', text: '매출 · 9월보다 18% 많아요 (100,000,000원 → 118,200,000원)' },
       { dir: 'down', text: '도수 · 9월보다 10% 적어요 (40건 → 36건)' },
       { dir: 'down', text: '충격파 · 9월보다 28% 적어요 (25건 → 18건)' },
+    ])
+  })
+
+  it('AC-10009.1: 목표·달라진 것의 내원은 "건"(접수 건수), 신환은 "명" 그대로다', () => {
+    const blocks = monthlyReport(input({ goal: { visits: 2_000, newPatients: 80, revenue: null } })).blocks
+    expect(blockOf(blocks, 'goal')?.items).toEqual(['내원 1,500건 / 목표 2,000건 · 75%', '신환 100명 / 목표 80명 · 125%'])
+    const changes = monthlyReport(input({ days: [day('2026-09-07', 200, 10), day('2026-10-05', 300, 20)], sales: null, groups: [] })).blocks
+    expect(blockOf(changes, 'changes')?.changes).toEqual([
+      { dir: 'up', text: '내원 · 9월보다 50% 많아요 (200건 → 300건)' },
+      { dir: 'up', text: '신환 · 9월보다 100% 많아요 (10명 → 20명)' },
     ])
   })
 
@@ -190,9 +200,9 @@ describe('AC-6108.2: 보고서 칸', () => {
       blockOf(monthlyReport(input({ days: [day('2026-09-07', before, 0), day('2026-10-05', now, 0)], sales: null, groups: [] })).blocks, 'changes')?.changes
     expect(changes(200, 219)).toEqual([]) // 9.5% 많음
     expect(changes(200, 181)).toEqual([]) // 9.5% 적음
-    expect(changes(200, 220)).toEqual([{ dir: 'up', text: '내원 · 9월보다 10% 많아요 (200명 → 220명)' }])
-    expect(changes(200, 180)).toEqual([{ dir: 'down', text: '내원 · 9월보다 10% 적어요 (200명 → 180명)' }])
-    expect(changes(1000, 1104)).toEqual([{ dir: 'up', text: '내원 · 9월보다 10% 많아요 (1,000명 → 1,104명)' }]) // 10.4% → 글은 10%
+    expect(changes(200, 220)).toEqual([{ dir: 'up', text: '내원 · 9월보다 10% 많아요 (200건 → 220건)' }])
+    expect(changes(200, 180)).toEqual([{ dir: 'down', text: '내원 · 9월보다 10% 적어요 (200건 → 180건)' }])
+    expect(changes(1000, 1104)).toEqual([{ dir: 'up', text: '내원 · 9월보다 10% 많아요 (1,000건 → 1,104건)' }]) // 10.4% → 글은 10%
   })
 
   // 이번 달 보고서(오늘 11월 13일 → 어제 11월 12일): 10월은 1일~12일만 견준다. 오늘(11월 13일) 줄은 받아도 세지 않는다
@@ -223,14 +233,14 @@ describe('AC-6108.2: 보고서 칸', () => {
       { name: '신환', value: '30' },
       { name: '매출', value: '18,000,000원' },
     ])
-    expect(blockOf(blocks, 'goal')?.items).toEqual(['내원 440명 / 목표 880명 · 50%', '매출 18,000,000원 / 목표 36,000,000원 · 50%'])
+    expect(blockOf(blocks, 'goal')?.items).toEqual(['내원 440건 / 목표 880건 · 50%', '매출 18,000,000원 / 목표 36,000,000원 · 50%'])
     expect(blockOf(blocks, 'treatments')?.items).toEqual(['도수 21건'])
   })
 
   it("AC-6108.4: 이번 달 보고서의 '달라진 것'은 지난달 1일~같은 날짜(10월 1일~12일)와 견준다 — 같은 날짜 뒤(10월 13일·31일)는 견주지 않는다", () => {
     // 내원 440 vs 400(+10%) · 신환 30 vs 30 · 매출 1,800만 vs 2,000만(-10%) · 도수 21 vs 20(+5%)
     expect(blockOf(sameDay(), 'changes')?.changes).toEqual([
-      { dir: 'up', text: '내원 · 10월보다 10% 많아요 (400명 → 440명)' },
+      { dir: 'up', text: '내원 · 10월보다 10% 많아요 (400건 → 440건)' },
       { dir: 'down', text: '매출 · 10월보다 10% 적어요 (20,000,000원 → 18,000,000원)' },
     ])
   })
@@ -242,7 +252,7 @@ describe('AC-6108.2: 보고서 칸', () => {
       { name: '내원', value: '220' },
       { name: '신환', value: '0' },
     ])
-    expect(blockOf(blocks, 'changes')?.changes).toEqual([{ dir: 'up', text: '내원 · 2월보다 10% 많아요 (200명 → 220명)' }])
+    expect(blockOf(blocks, 'changes')?.changes).toEqual([{ dir: 'up', text: '내원 · 2월보다 10% 많아요 (200건 → 220건)' }])
   })
 
   it("AC-6108.4: 다 지난 달(10월)을 고르면 지금처럼 두 달 전체를 견준다 — 10월 13일·31일도 든다", () => {
@@ -252,7 +262,7 @@ describe('AC-6108.2: 보고서 칸', () => {
       { name: '신환', value: '120' },
     ])
     expect(blockOf(blocks, 'changes')?.changes).toEqual([
-      { dir: 'up', text: '내원 · 9월보다 13% 많아요 (1,600명 → 1,800명)' },
+      { dir: 'up', text: '내원 · 9월보다 13% 많아요 (1,600건 → 1,800건)' },
       { dir: 'up', text: '신환 · 9월보다 20% 많아요 (100명 → 120명)' },
     ])
   })
@@ -495,7 +505,7 @@ describe('AC-8817: 의사랑 의원 월간 보고서', () => {
 
   it('AC-8817.1: 달라진 것은 내원·신환·매출만 견준다(묶음 건수 줄이 없다 — 날 줄에 묶음 숫자가 있어도)', () => {
     expect(blockOf(uisReport().blocks, 'changes')?.changes).toEqual([
-      { dir: 'up', text: '내원 · 9월보다 20% 많아요 (1,250명 → 1,500명)' },
+      { dir: 'up', text: '내원 · 9월보다 20% 많아요 (1,250건 → 1,500건)' },
       { dir: 'up', text: '매출 · 9월보다 18% 많아요 (100,000,000원 → 118,200,000원)' },
     ])
   })

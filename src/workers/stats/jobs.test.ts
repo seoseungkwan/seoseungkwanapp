@@ -1179,10 +1179,11 @@ describe('AC-2702.1·AC-2702.3 sectionsJob: 메모리의 접수 줄 → 세 칸 
     expect(hours.unknown).toBe(1)
     expect(cellSum(view)).toBe(7)
     if (doctors.kind !== 'table') throw new Error('원장님 표가 없다')
-    expect(doctors.total).toMatchObject({ patients: 6, newPatients: 5, visits: 8, amount: 230_000 })
+    // v3 답은 환자·날 금액 줄(pays)이 없어 원장님 매출은 모른다(매출 0 · 건당 진료비 null, AC-10009.2)
+    expect(doctors.total).toMatchObject({ patients: 6, newPatients: 5, visits: 8, amount: 0, perVisit: null })
     expect(mix.new.total.people).toBe(doctors.total.newPatients) // 원장님별 신환(이미 f 날 기준)과 같다(AC-3803.4)
     expect(doctors.rows.map((row) => row.label)).toEqual(['김가상', '이가상', '진료의 미지정'])
-    expect(rowOf(doctors.rows, '김가상')).toMatchObject({ patients: 3, visits: 4, amount: 150_000 })
+    expect(rowOf(doctors.rows, '김가상')).toMatchObject({ patients: 3, visits: 4, amount: 0, perVisit: null })
   })
 
   it('AC-2702.3: 불러온 범위의 일부를 고르면 그 기간 접수·수납만 센다', () => {
@@ -1193,7 +1194,7 @@ describe('AC-2702.1·AC-2702.3 sectionsJob: 메모리의 접수 줄 → 세 칸 
     expect(hours.unknown).toBe(0)
     expect(cellSum(view)).toBe(3)
     if (doctors.kind !== 'table') throw new Error('원장님 표가 없다')
-    expect(doctors.total).toMatchObject({ visits: 3, amount: 30_000 })
+    expect(doctors.total).toMatchObject({ visits: 3, amount: 0 })
   })
 
   it('AC-2702.3·AC-2703.9: 견줄 기간이 불러온 범위 안이면 [전체]·[신환] 모두 지난 기간 명이 있다', () => {
@@ -1493,9 +1494,10 @@ describe('AC-2901.1·AC-2901.6 loadJob: v3 답이면 달 줄마다 같은 달의
       hours: [0, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
       unknown: 1,
     })
+    // v3 답은 금액 줄(pays)이 없어 원장님 매출이 0이다(AC-10009.2 — 수납 진료의 금액 doctorDays는 쓰지 않는다)
     expect(september.doctors).toEqual([
-      { name: '김가상', patients: 3, newPatients: 3, amount: 120_000 },
-      { name: '이가상', patients: 2, newPatients: 2, amount: 80_000 },
+      { name: '김가상', patients: 3, newPatients: 3, amount: 0 },
+      { name: '이가상', patients: 2, newPatients: 2, amount: 0 },
     ])
     // 10월·11월은 접수한 원장님이 한 분이라 화면이 표를 그리지 않는다(single)
     expect(october.doctors).toEqual([])
@@ -1885,6 +1887,50 @@ describe('AC-5004.1 sectionsJob·sections: 묶음을 실어 물으면 원장님�
 const V5_MARKED = new Set([`${CHARTS[0]}|20260901`, `${CHARTS[2]}|20260902`, `${CHARTS[3]}|20260902`, `${CHARTS[5]}|20261101`])
 const V5_LINES = V4_LINES.map((line) => [...line, V5_MARKED.has(`${line[0]}|${line[1]}`) ? 1 : 0])
 const v5Json = (over: Record<string, unknown> = {}) => v3Json({ v: 5, patientDays: V5_LINES, ...over })
+
+// ── 원장님별 매출 = 접수 원장님(stats-board AC-10009.2): 환자·날 진료비(pays)를 그날 그 환자 접수 줄의 null 아닌 가장 작은 진료의 코드에 더한다 ──
+// 위 V3_EXTRA 접수 줄: 김가상(D9001) = 1번 9/1·3번 9/2·5번 9/3·1번 10/5, 이가상(D9002) = 2번 9/1·4번 9/2·6번 11/1. 금액은 지어낸 값이다
+describe('AC-10009.2 sectionsJob·loadJob: 원장님별 매출은 접수 원장님 기준', () => {
+  const PAYS = [
+    [CHARTS[0], '20260901', 35_000], // 1번 9/1 → 김가상
+    [CHARTS[1], '20260901', 20_000], // 2번 9/1 → 이가상
+    [CHARTS[3], '20260902', 10_000], // 4번 9/2 → 이가상
+    [CHARTS[0], '20261005', 7_000], // 1번 10/5 → 김가상
+    [NO_RX_CHART, '20261005', 5_000], // 7번은 그날 접수 줄이 없다 → 진료의 미지정
+  ]
+  // 수납 진료의 금액(doctorDays)은 접수 원장님과 달라도 쓰지 않는다
+  const PAID = v5Json({ pays: PAYS, doctorDays: [['20260901', 'D9002', 99_999]] })
+
+  it('AC-10009.2: sectionsJob의 원장님별 매출 = 그 원장님 접수 날 환자들의 진료비 합, 건당 진료비 = 매출 ÷ 그 원장님 접수 건수', () => {
+    const { doctors } = readyIn(sectionsJob(loadJob(PAID, OPTS).bit, WHOLE))
+    if (doctors.kind !== 'table') throw new Error('원장님 표가 없다')
+    expect(doctors.rows.map((row) => [row.label, row.visits, row.amount, row.perVisit])).toEqual([
+      ['김가상', 4, 42_000, 10_500],
+      ['이가상', 3, 30_000, 10_000],
+      ['진료의 미지정', 1, 5_000, 5_000],
+    ])
+    expect(doctors.total).toMatchObject({ visits: 8, amount: 77_000, perVisit: 9_625, share: 1 })
+  })
+
+  it('AC-10009.2: 고른 기간 안 진료비만 센다', () => {
+    const { doctors } = readyIn(sectionsJob(loadJob(PAID, OPTS).bit, { ...OCTOBER_ON, previous: SEPTEMBER }))
+    if (doctors.kind !== 'table') throw new Error('원장님 표가 없다')
+    expect(doctors.rows.map((row) => [row.label, row.amount])).toEqual([
+      ['김가상', 7_000],
+      ['이가상', 0],
+      ['진료의 미지정', 5_000],
+    ])
+  })
+
+  it('AC-10009.2: 달 줄 sections의 원장님 매출도 같은 규칙이다', () => {
+    const sections = loadJob(PAID, OPTS).view.sections
+    if (!sections) throw new Error('sections가 없다')
+    expect(sections[0]!.doctors).toEqual([
+      { name: '김가상', patients: 3, newPatients: 2, amount: 35_000 },
+      { name: '이가상', patients: 2, newPatients: 1, amount: 30_000 }, // 9월 신환 날은 4번 9/2뿐(2번 9/1은 표시 없음)
+    ])
+  })
+})
 
 describe('AC-6202.1 loadJob: v5 답이면 날·달 저장 줄의 신환은 신환 날', () => {
   it('AC-6202.1: 날 줄 — 신환 = 표시 줄 수, 90일초진 = 표시 없는 줄의 다섯째 칸 합, 재진 = 접수 − 신환 − 90일초진', () => {
