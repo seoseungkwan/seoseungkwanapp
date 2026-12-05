@@ -69,6 +69,9 @@ helper/**/obj/
 # 크롬 확장 빌드 산출물(npm run ext:build)
 extension/dist/
 
+# 받는 HTML 보기 꾸러미(빌드 때 scripts/build-board-viewer.mjs가 만듦, spec stats-board TASK-20)
+public/board-viewer.js
+
 # 확장 개인키는 저장소에 두지 않는다(웹스토어가 서명한다. 공개키만 commands.json에)
 *.pem
 
