@@ -65,7 +65,7 @@ export type Viz =
   | { kind: 'waterfall'; steps: { label: string; value: number }[] }
   | { kind: 'stat4'; cells: { label: string; num: Num; delta: Delta }[] }
   | { kind: 'list'; rows: { dir: 'up' | 'down' | 'flat'; text: string; pct: number | null }[]; foot: string } // flat · 버려서 0 = 화살표 없이 '– 0', pct null = 앞 값 0(비율 없음)
-  | { kind: 'tabs'; tabs: { name: string; viz: Viz }[] } // 카드 안 탭(21 전체|신환 등)
+  | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[] } // 카드 안 탭(21 전체|신환 등). note = 그 칸을 고르면 그림 아래 작은 글(31, REQ-10030)
   | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
 export type BoardNote = { title: string; text: string }
 export type CardModel =

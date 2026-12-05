@@ -310,15 +310,6 @@ describe('TASK-6 그림: 움직임 클래스 · 글자', () => {
     expect(zero.container.textContent).toContain('–')
   })
 
-  it('AC-10004.1: 폭포 그림은 처음 · 끝 칸이 합계이고 가운데 칸은 + / − 바뀐 값이다', () => {
-    const { container } = render(<Viz viz={SAMPLES.waterfall[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
-    const text = container.textContent!
-    expect(text).toContain('11,800')
-    expect(text).toContain('+420')
-    expect(text).toContain('−80')
-    expect(text).toContain('12,340')
-  })
-
   it('AC-10004.1: 칸 그림(heat)은 값이 없으면 –이고 큰 값일수록 진한 단계다', () => {
     const { container } = render(<Viz viz={SAMPLES.heat[0]!} size="L" ctx={ALL} mode="stats" readOnly={false} />)
     const cells = [...container.querySelectorAll('tbody td')]
@@ -361,5 +352,194 @@ describe('TASK-6 그림: 카드 안 탭 · 특수 부품', () => {
     const { container } = render(<Viz viz={viz} size="L" ctx={ALL} mode="stats" readOnly={false} onRow={onRow} />)
     fireEvent.click(container.querySelector('tbody tr')!)
     expect(onRow).toHaveBeenCalledWith('tDS')
+  })
+})
+
+// ── 매출 증감 원인 나누기(카드 7): 가운데 줄 기준 가로 막대(REQ-10029, design.md §14) ─────────
+
+// 앞 · 이번 매출(처음 · 끝 단계)은 막대로 그리지 않는다. 세 값의 합 = 84,567,001원
+const CAUSES: VizModel = {
+  kind: 'waterfall',
+  steps: [
+    { label: '10월', value: 500_000_000 },
+    { label: '환자 수', value: -35_429_999 },
+    { label: '건당 진료비', value: 120_005_300 },
+    { label: '치료 구성', value: -8_300 },
+    { label: '11월', value: 584_567_001 },
+  ],
+}
+const causesOf = (moves: number[]): VizModel => ({
+  kind: 'waterfall',
+  steps: [{ label: '앞', value: 1 }, ...moves.map((value, i) => ({ label: ['환자 수', '건당 진료비', '치료 구성'][i] ?? `칸${i}`, value })), { label: '이번', value: 2 }],
+})
+const classOf = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
+const num = (el: Element, name: string) => Number(el.getAttribute(name))
+/** 가운데 세로 줄의 x */
+function midOf(container: HTMLElement): number {
+  const mid = [...container.querySelectorAll('line')].filter((line) => line.getAttribute('x1') === line.getAttribute('x2'))
+  expect(mid).toHaveLength(1)
+  return num(mid[0]!, 'x1')
+}
+const textsOf = (container: HTMLElement) => [...container.querySelectorAll('text')].map((t) => t.textContent)
+
+describe('REQ-10029 매출 증감 원인 나누기: 가운데 줄 기준 가로 막대', () => {
+  it('AC-10029.1: 네 줄(환자 수 · 건당 진료비 · 치료 구성 · 합계)을 그리고 앞 · 이번 매출은 막대로 그리지 않는다', () => {
+    const { container } = render(<Viz viz={CAUSES} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(textsOf(container)).toEqual(['환자 수', '−3,542만 원', '건당 진료비', '+1억 2,000만 원', '치료 구성', '−8,300원', '합계', '+8,456만 원', '◀ 줄어듦', '늘어남 ▶'])
+    expect(container.textContent).not.toContain('10월')
+    expect(container.textContent).not.toContain('11월')
+    expect(container.querySelectorAll('rect')).toHaveLength(4)
+    expect(container.querySelectorAll('rect.gb')).toHaveLength(0)
+  })
+
+  it('AC-10029.1: 늘어난 값은 가운데 줄 오른쪽(positive) · 줄어든 값은 왼쪽(negative)으로 뻗는다', () => {
+    const { container } = render(<Viz viz={CAUSES} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const mid = midOf(container)
+    const [patients, per, mix, total] = [...container.querySelectorAll('rect')]
+    for (const left of [patients!, mix!]) {
+      expect(num(left, 'x') + num(left, 'width')).toBeCloseTo(mid, 0)
+      expect(classOf(left)).toContain('text-negative')
+      expect(classOf(left)).not.toContain('text-positive')
+    }
+    for (const right of [per!, total!]) {
+      expect(num(right, 'x')).toBeCloseTo(mid, 0)
+      expect(classOf(right)).toContain('text-positive')
+      expect(classOf(right)).not.toContain('text-negative')
+    }
+  })
+
+  it('AC-10029.1: 길이는 네 값 가운데 가장 큰 절댓값에 비례하고 0이 아니면 적어도 2px다', () => {
+    const { container } = render(<Viz viz={CAUSES} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const [patients, per, mix, total] = [...container.querySelectorAll('rect')].map((rect) => num(rect, 'width'))
+    expect(per!).toBeGreaterThan(100)
+    expect(patients! / per!).toBeCloseTo(35_429_999 / 120_005_300, 2)
+    expect(total! / per!).toBeCloseTo(84_567_001 / 120_005_300, 2)
+    expect(mix).toBe(2)
+    // 같은 크기면 부호가 달라도 길이가 같다(바닥을 자른 축이 없음, AC-10029.4)
+    const even = render(<Viz viz={causesOf([-5_000_000, 5_000_000, 0])} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const widths = [...even.container.querySelectorAll('rect')].map((rect) => num(rect, 'width'))
+    expect(widths[0]).toBe(widths[1])
+  })
+
+  it('AC-10029.2: 숫자 글은 만 원 위면 억 · 만 표기 + "만 원"(만 원 아래 버림), 아니면 원, 0이면 "0원"이고 막대와 같은 색이다', () => {
+    const { container } = render(<Viz viz={causesOf([12_345, -9_999, 0])} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(textsOf(container).slice(0, 8)).toEqual(['환자 수', '+1만 원', '건당 진료비', '−9,999원', '치료 구성', '0원', '합계', '+2,346원'])
+    const rects = [...container.querySelectorAll('rect')]
+    expect(rects).toHaveLength(3)
+    const values = [...container.querySelectorAll('text')].filter((t) => /원$/.test(t.textContent ?? ''))
+    expect(classOf(values[0]!)).toContain('text-positive')
+    expect(classOf(values[1]!)).toContain('text-negative')
+    expect(classOf(values[0]!)).toContain('gf')
+    // 맨 아래 방향 글
+    expect(container.textContent).toContain('◀ 줄어듦')
+    expect(container.textContent).toContain('늘어남 ▶')
+    cleanup()
+    // 억이 딱 떨어지면 '1억 원'('1억만 원'이 아님)
+    const eok = render(<Viz viz={causesOf([100_000_000, 0, 0])} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(textsOf(eok.container)).toContain('+1억 원')
+  })
+
+  it('AC-10029.1: 합계 줄은 위에 얇은 줄로 나누고 이름 · 숫자가 굵다(다른 줄은 굵지 않다)', () => {
+    const { container } = render(<Viz viz={CAUSES} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const texts = [...container.querySelectorAll('text')]
+    const bold = texts.filter((t) => classOf(t).includes('font-semibold')).map((t) => t.textContent)
+    expect(bold).toEqual(['합계', '+8,456만 원'])
+    const rects = [...container.querySelectorAll('rect')]
+    const mixBottom = num(rects[2]!, 'y') + num(rects[2]!, 'height')
+    const totalTop = num(rects[3]!, 'y')
+    const dividers = [...container.querySelectorAll('line')].filter((line) => line.getAttribute('y1') === line.getAttribute('y2'))
+    expect(dividers).toHaveLength(1)
+    const y = num(dividers[0]!, 'y1')
+    expect(y).toBeGreaterThan(mixBottom)
+    expect(y).toBeLessThan(totalTop)
+  })
+
+  it('AC-10029.4: 작은 카드는 글자 없이 막대만, NaN · 무한은 0으로, 단계가 3개보다 적으면 그리지 않는다', () => {
+    const small = render(<Viz viz={CAUSES} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(small.container.querySelectorAll('text')).toHaveLength(0)
+    expect(small.container.querySelectorAll('rect')).toHaveLength(4)
+    expect(small.container.querySelector('svg')!.getAttribute('height')).toBe('48')
+    cleanup()
+    const odd = render(<Viz viz={causesOf([Number.NaN, Number.POSITIVE_INFINITY, -3])} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(textsOf(odd.container).slice(0, 8)).toEqual(['환자 수', '0원', '건당 진료비', '0원', '치료 구성', '−3원', '합계', '−3원'])
+    expect(odd.container.innerHTML).not.toMatch(BAD)
+    cleanup()
+    for (const steps of [[], [{ label: '가', value: 5 }], [{ label: '가', value: 5 }, { label: '나', value: 9 }]]) {
+      const none = render(<Viz viz={{ kind: 'waterfall', steps }} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+      expect(none.container.innerHTML).toBe('')
+      cleanup()
+    }
+  })
+
+  it('AC-10029.5: 막대(.gw)는 가운데 줄에서 바깥으로 자란다 — 오른쪽 막대는 왼쪽 끝, 왼쪽 막대는 오른쪽 끝 기준(fill-box)', () => {
+    const { container } = render(<Viz viz={CAUSES} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const rects = [...container.querySelectorAll('rect')] as SVGRectElement[]
+    expect(rects.every((rect) => classOf(rect).includes('gw'))).toBe(true)
+    expect(rects.map((rect) => rect.style.getPropertyValue('--i'))).toEqual(['0', '1', '2', '3'])
+    for (const rect of rects) expect(rect.style.getPropertyValue('transform-box')).toBe('fill-box')
+    expect(rects.map((rect) => rect.style.getPropertyValue('transform-origin'))).toEqual(['100% 50%', '0% 50%', '100% 50%', '0% 50%'])
+  })
+})
+
+// ── 카드 안 나눠 보기 칸: 줄 넘김 · 칸마다 글(REQ-10030, design.md §15) ─────────
+
+const DROP = (n: number): VizModel => ({ kind: 'hbars', rows: [{ label: '1회', value: 100, text: `${n}명`, max: 100 }] })
+const MANY: VizModel = {
+  kind: 'tabs',
+  tabs: [
+    { name: '도수치료', viz: DROP(767), note: '도수치료 신환 767명 · 2회째에 가장 많이 빠져요 (30.0%)' },
+    { name: '체외충격파', viz: DROP(412), note: '체외충격파 신환 412명 · 3회째에 가장 많이 빠져요 (21.4%)' },
+    { name: 'C-arm', viz: DROP(64), note: 'C-arm 신환 64명 · 2회째에 가장 많이 빠져요 (32.8%)' },
+    { name: 'SONO', viz: DROP(51) },
+    { name: '냉각치료', viz: DROP(40) },
+    { name: '기본PT', viz: DROP(33) },
+    { name: 'Block', viz: DROP(20) },
+  ],
+}
+
+describe('REQ-10030 카드 안 나눠 보기 칸', () => {
+  it('AC-10030.1: 칸마다 따로 테두리 단추이고 모자라면 다음 줄로 넘긴다(사이 8px), 칸 이름은 한 줄이다', () => {
+    render(<Viz viz={MANY} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual(['도수치료', '체외충격파', 'C-arm', 'SONO', '냉각치료', '기본PT', 'Block'])
+    const row = classOf(buttons[0]!.parentElement!)
+    expect(row).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'gap-2']))
+    expect(row).not.toContain('inline-flex')
+    expect(row).not.toContain('border')
+    for (const button of buttons) {
+      expect(classOf(button)).toEqual(expect.arrayContaining(['rounded-control', 'border', 'whitespace-nowrap']))
+      expect(classOf(button)).not.toContain('border-l')
+      expect(classOf(button)).not.toContain('first:border-l-0')
+    }
+  })
+
+  it('AC-10030.1: 고른 칸은 눌린 모양(accent 바탕 · 글 · 테두리), 나머지는 보통 테두리다', () => {
+    render(<Viz viz={MANY} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const at = (name: string) => screen.getByRole('button', { name })
+    expect(at('도수치료').getAttribute('aria-pressed')).toBe('true')
+    expect(classOf(at('도수치료'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'text-accent-strong', 'border-accent']))
+    expect(classOf(at('C-arm'))).toContain('border-line-strong')
+    expect(classOf(at('C-arm'))).not.toContain('border-accent')
+    fireEvent.click(at('C-arm'))
+    expect(at('C-arm').getAttribute('aria-pressed')).toBe('true')
+    expect(at('도수치료').getAttribute('aria-pressed')).toBe('false')
+    expect(classOf(at('C-arm'))).toEqual(expect.arrayContaining(['bg-accent-soft', 'border-accent']))
+    expect(classOf(at('도수치료'))).not.toContain('bg-accent-soft')
+  })
+
+  it('AC-10030.2: 고른 칸의 note를 그림 바로 아래 작은 글로 보이고, 칸을 바꾸면 글도 바뀐다(note가 없으면 없다)', () => {
+    const { container } = render(<Viz viz={MANY} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const noteOf = () => [...container.querySelectorAll('p')].find((p) => p.textContent?.includes('신환'))
+    const first = noteOf()!
+    expect(first.textContent).toBe('도수치료 신환 767명 · 2회째에 가장 많이 빠져요 (30.0%)')
+    expect(classOf(first)).toEqual(expect.arrayContaining(['mt-3', 'text-small', 'text-st-muted']))
+    // 그림(767명 막대) 뒤에 온다
+    const chart = screen.getByText('767명')
+    expect(chart.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'C-arm' }))
+    expect(noteOf()!.textContent).toBe('C-arm 신환 64명 · 2회째에 가장 많이 빠져요 (32.8%)')
+    fireEvent.click(screen.getByRole('button', { name: 'SONO' }))
+    expect(noteOf()).toBeUndefined()
+    expect(screen.getByText('51명')).toBeTruthy()
   })
 })

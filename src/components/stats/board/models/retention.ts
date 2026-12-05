@@ -255,8 +255,19 @@ function dropBars(line: DropoffLine): Viz {
   const counts = [...line.atLeast, line.ten]
   return { kind: 'hbars', rows: counts.map((n, i) => ({ label: STEP_LABELS[i]!, value: rate(n, line.n) ?? 0, text: people(n), max: 100 })) }
 }
-const dropPhrase = (line: DropoffLine) =>
-  `${line.drop + 1}회째에 가장 많이 빠져요 (${pctText(rate(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n) ?? 0)})`
+/** 가장 많이 빠진 회차에 빠진 사람 수(atLeast[drop−1] − atLeast[drop]) */
+const dropLost = (line: DropoffLine) => line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!
+const dropShare = (line: DropoffLine) => pctText(rate(dropLost(line), line.n) ?? 0)
+const dropPhrase = (line: DropoffLine) => `${line.drop + 1}회째에 가장 많이 빠져요 (${dropShare(line)})`
+/** 끝 글자 받침이 있으면 '이에요', 없으면 '예요'. periods.ts finalOf와 같은 규칙(숫자는 읽는 소리, 영어는 L · M · N · R) + 단어 끝 소문자 k(Block = 블록) */
+const DIGIT_HAS_FINAL = [true, true, false, true, false, false, true, true, true, false] // 영 일 이 삼 사 오 육 칠 팔 구
+function itIs(word: string): string {
+  const last = word.trim().slice(-1)
+  const code = last.charCodeAt(0)
+  const final =
+    code >= 0xac00 && code <= 0xd7a3 ? (code - 0xac00) % 28 !== 0 : /[0-9]/.test(last) ? DIGIT_HAS_FINAL[Number(last)]! : /[LMNRlmnrk]/.test(last)
+  return `${word}${final ? '이에요' : '예요'}`
+}
 const dropRow = (name: string, line: DropoffLine): Cell[] => [name, people(line.n), ...[...line.atLeast, line.ten].map((n) => pct(n, line.n)), `${line.average}회`]
 const DROP_HEAD = ['묶음', '신환', ...STEP_LABELS, '평균']
 
@@ -274,11 +285,15 @@ const c31: ModelFn = card((data, ctx, slice) => {
       : lines.filter((line) => line.group === rx).map((line) => ({ name: rxName(data, rx), line }))
   const first = shown[0]
   if (first === undefined) return none('첫 내원부터 다니기를 마친 신환이 없어요')
+  const table: TableModel = { head: DROP_HEAD, rows: shown.map(({ name, line }) => dropRow(name, line)), lefts: [0] }
+  if (shown.length === 1) return ok({ phrase: dropPhrase(first.line), compare: `${first.name} 신환 ${first.line.n}명`, viz: dropBars(first.line), table })
+  // 묶음이 여럿(AC-10030.3): 칸마다 글, 머리 글은 한 회차에 빠진 몫이 가장 큰 묶음(같으면 앞 묶음), 꼬리 글 없음
+  const lostOf = (line: DropoffLine) => (line.n > 0 ? dropLost(line) / line.n : 0)
+  const most = shown.reduce((best, cur) => (lostOf(cur.line) > lostOf(best.line) ? cur : best))
   return ok({
-    phrase: dropPhrase(first.line),
-    compare: `${first.name} 신환 ${first.line.n}명`,
-    viz: shown.length === 1 ? dropBars(first.line) : { kind: 'tabs', tabs: shown.map(({ name, line }) => ({ name, viz: dropBars(line) })) },
-    table: { head: DROP_HEAD, rows: shown.map(({ name, line }) => dropRow(name, line)), lefts: [0] },
+    phrase: `${most.line.drop + 1}회째에 가장 많이 빠지는 묶음은 ${itIs(most.name)} (${dropShare(most.line)})`,
+    viz: { kind: 'tabs', tabs: shown.map(({ name, line }) => ({ name, viz: dropBars(line), note: `${name} 신환 ${line.n}명 · ${dropPhrase(line)}` })) },
+    table,
   })
 })
 
