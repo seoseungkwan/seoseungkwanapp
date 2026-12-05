@@ -15,7 +15,7 @@ import type { ChangeRow, CheckDay, GoalKey, GoalLine, SummarySlice } from '../co
 export type C72Data = { rows: Alert[] }
 /** 85 부품이 받는 것. month = 'YYYY-MM', editable = 이번 달이라 목표를 고칠 수 있음 */
 export type C85Data = { mode: 'pace' | 'done'; month: string; early: boolean; elapsed: number; lines: GoalLine[]; editable: boolean }
-/** 101 부품이 받는 것 */
+/** 101 부품이 받는 것(카드 101 모델은 문장 그림 sentences를 내고 이 부품은 쓰지 않는다 — design.md §20) */
 export type C101Data = { days: CheckDay[] }
 
 const MINUS = '−'
@@ -23,13 +23,16 @@ const DASH = '–'
 const LIST_MAX = 5
 const EARLY_FROM = 8
 
-const NOT_LOADED: BoardNote = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' }
+const NOT_LOADED: BoardNote = {
+  title: '이 기간 숫자가 아직 없어요',
+  text: '비트 PC에서 [이 기간 불러오기]를 누르면 보여요. 다른 병원을 볼 때는 그 병원 비트 PC에서 웹앱을 열면 저장돼요.',
+}
 const NO_SAVED: BoardNote = { title: '자료 없음', text: '저장된 숫자가 아직 없어요' }
 const UIS: BoardNote = { title: '', text: '의사랑 의원은 셀 수 없어요' }
 const NO_COMPARE: BoardNote = { title: '', text: '비교할 자료가 없어요' }
 const ALERTS_NONE: BoardNote = { title: '', text: '이번 주는 아직 견줄 수 있는 날이 없어요.' }
 const GOAL_UNREAD: BoardNote = { title: '', text: '목표를 읽지 못했어요' }
-const WEEK_NO_GOALS: BoardNote = { title: '', text: '설정에서 묶음마다 주 목표를 적으면 이번 주(월–토) 채운 만큼 보여요.' }
+const WEEK_NO_GOALS: BoardNote = { title: '', text: '설정에서 치료마다 주 목표를 적으면 이번 주(월–토) 얼마나 채웠는지 보여요.' }
 const PEERS_FEW: BoardNote = { title: '', text: '견줄 병원이 아직 5곳보다 적어요' }
 const PEERS_UNREAD: BoardNote = { title: '', text: '비슷한 병원 숫자를 읽지 못했어요' }
 
@@ -96,6 +99,8 @@ function c72(data: BoardData): CardModel {
 
 const goalText = (key: GoalKey, n: number) => (key === 'revenue' ? formatManWon(n) : count(n, key === 'visits' ? '건' : '명'))
 const doneText = (key: GoalKey, n: number) => (key === 'revenue' ? formatWon(n) : count(n, key === 'visits' ? '건' : '명'))
+/** 85 꼬리 글(design.md §20): 막대 위 세로줄(이번 달이 지나간 만큼)의 뜻. 이번 달 목표 막대가 있을 때만 */
+const GOAL_TODAY = '세로줄은 오늘이에요. 파란 막대가 세로줄보다 길면 목표보다 빨라요.'
 
 function c85(data: BoardData): CardModel {
   const goal = sliceOf(data).goal
@@ -106,7 +111,7 @@ function c85(data: BoardData): CardModel {
     if (set.length === 0) return empty({ title: '', text: `${monthName(goal.month)}에 적은 목표가 없어요` })
     const met = set.filter((line) => line.soFar !== null && line.soFar >= line.goal!).length
     const fallback = table(
-      ['지표', '실적', '목표', '채움'],
+      ['항목', '그 달 결과', '목표', '목표의 몇 %'],
       set.map((line) => [GOAL_NAME[line.key], line.soFar === null ? DASH : doneText(line.key, line.soFar), goalText(line.key, line.goal!), line.donePct === null ? DASH : `${line.donePct}%`]),
     )
     const payload: C85Data = { mode: 'done', month: goal.month, early: false, elapsed: 1, lines, editable: false }
@@ -118,7 +123,7 @@ function c85(data: BoardData): CardModel {
   }
   const month = Number(goal.month.slice(5, 7))
   const fallback = table(
-    ['지표', '지금까지', '목표', '채움', '월말 예상'],
+    ['항목', '지금까지', '목표', '목표의 몇 %', '이 속도면 월말'],
     lines.map((line) => [
       GOAL_NAME[line.key],
       line.soFar === null ? DASH : goalText(line.key, line.soFar),
@@ -128,9 +133,11 @@ function c85(data: BoardData): CardModel {
     ]),
   )
   const payload: C85Data = { mode: 'pace', month: goal.month, early: goal.early, elapsed: goal.elapsed, lines, editable: true }
+  // 꼬리 글: 7일까지는 월말 예상 안내(§19-A) · 목표 막대가 있으면 세로줄 뜻(§20)
+  const tail = [goal.early ? `월말 예상은 ${month}/${EARLY_FROM}부터 보여요 (7일은 지나야 믿을 만해요)` : null, lines.some((line) => line.goal !== null) ? GOAL_TODAY : null]
   return ok({
     phrase: goal.to === null ? `${goal.from} · 오늘이 첫날이에요` : `${goal.from}–${goal.to} · ${goal.passed}일 지났어요`,
-    compare: goal.early ? `월말 예상은 ${month}/${EARLY_FROM}부터` : null,
+    compare: tail.filter((text) => text !== null).join(' · ') || null,
     viz: { kind: 'custom', key: 'c85', data: payload, fallback },
     table: fallback,
     tags: ['집계 중'],
@@ -146,11 +153,11 @@ function c91(data: BoardData): CardModel {
   if (week.kind === 'missing') return empty(NOT_LOADED)
   const met = week.rows.filter((row) => row.value >= row.goal).length
   const fallback = table(
-    ['묶음', '이번 주', '목표', '채움'],
+    ['치료', '이번 주', '주 목표', '목표의 몇 %'],
     week.rows.map((row) => [row.name, count(row.value, '건'), count(row.goal, '건'), row.goal > 0 ? `${truncatedOne((row.value * 100) / row.goal)}%` : DASH]),
   )
   return ok({
-    phrase: `묶음 ${week.rows.length}개 가운데 ${met}개가 주 목표를 채웠어요`,
+    phrase: `치료 ${week.rows.length}가지 가운데 ${met}가지가 이번 주 목표를 채웠어요`,
     compare: `${week.from}–${week.to}`,
     viz: { kind: 'progress', rows: week.rows.map((row) => ({ label: row.name, value: row.value, goal: row.goal, unit: '건' })) },
     table: fallback,
@@ -159,6 +166,8 @@ function c91(data: BoardData): CardModel {
 }
 
 // ── 89 올해 누적 매출 ─────────────────────────────────────
+
+const YTD_HEAD = ['달', '1월부터 그 달까지 매출'] as const
 
 function c89(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.rx.kind !== 'all') return dimRx
@@ -175,9 +184,9 @@ function c89(data: BoardData, ctx: BoardCtx): CardModel {
     const name = data.clinic.doctors.find((doc) => doc.code === ctx.doc)?.name ?? ctx.doc
     return ok({
       num: { value: run, unit: '원', digits: 0 },
-      compare: `${name} · ${year}년 달마다 저장된 숫자로 셈`,
+      compare: `${name} · ${year}년 달마다 저장된 매출을 더했어요`,
       viz: { kind: 'spark', values: [...cum, ...Array<null>(Math.max(0, 12 - cum.length)).fill(null)], partialLast: true },
-      table: table(['달', '누적 매출'], cum.map((value, i) => [`${i + 1}월`, formatWon(value)])),
+      table: table([...YTD_HEAD], cum.map((value, i) => [`${i + 1}월`, formatWon(value)])),
     })
   }
   const ytd = slice.ytd
@@ -188,7 +197,7 @@ function c89(data: BoardData, ctx: BoardCtx): CardModel {
     compare: ytd.prev === null ? `1/1–${ytd.to} · 작년 같은 때 자료 없음` : `작년 같은 때 ${formatWon(ytd.prev)}`,
     viz: { kind: 'spark', values: [...ytd.cum], partialLast: true },
     table: table(
-      ['달', '누적 매출'],
+      [...YTD_HEAD],
       ytd.cum.flatMap((value, i) => (value === null ? [] : [[`${i + 1}월`, formatWon(value)]])),
     ),
   })
@@ -196,7 +205,16 @@ function c89(data: BoardData, ctx: BoardCtx): CardModel {
 
 // ── 101 자료 점검 ─────────────────────────────────────────
 
-const HAS_TEXT: Record<CheckDay['has'], string> = { both: '다 있음', visits: '내원만 있음', revenue: '매출만 있음' }
+const HAS_TEXT: Record<CheckDay['has'], string> = { both: '다 있음', visits: '매출 숫자 빠짐', revenue: '내원 숫자 빠짐' }
+const dayWhy = (day: CheckDay) => `${day.day} (${HAS_TEXT[day.has]})`
+
+/** 101 문장 한 줄(design.md §20): 빠진 날이 없으면 좋음, 있으면 빠진 날을 5개까지(넘으면 ' 외 {r}일') */
+function checkSentence(worked: number, missing: CheckDay[]): Extract<Viz, { kind: 'sentences' }>['rows'][number] {
+  if (missing.length === 0) return { text: `진료한 ${formatCount(worked)}일 모두 저장됐어요`, tone: 'good', sub: null }
+  const listed = missing.slice(0, LIST_MAX).map(dayWhy).join(', ')
+  const more = missing.length > LIST_MAX ? ` 외 ${formatCount(missing.length - LIST_MAX)}일` : ''
+  return { text: `진료한 ${formatCount(worked)}일 가운데 ${formatCount(missing.length)}일이 빠졌어요: ${listed}${more}`, tone: 'bad', sub: null }
+}
 
 function c101(data: BoardData): CardModel {
   const check = sliceOf(data).check
@@ -206,11 +224,10 @@ function c101(data: BoardData): CardModel {
     ['날', '내원', '매출'],
     check.days.map((day) => [day.day, day.has === 'revenue' ? '없음' : '있음', day.has === 'visits' ? '없음' : '있음']),
   )
-  const payload: C101Data = { days: check.days.map((day) => ({ ...day })) }
   return ok({
-    num: { value: check.complete, unit: '일', digits: 0 },
-    compare: missing.length === 0 ? '빠진 날 없음' : `확인할 날 ${missing.length}일: ${missing.map((day) => `${day.day} (${HAS_TEXT[day.has]})`).join(', ')}`,
-    viz: { kind: 'custom', key: 'c101', data: payload, fallback },
+    phrase: `${formatCount(check.complete)}일은 내원·매출이 다 저장됐어요`,
+    compare: missing.length === 0 ? '빠진 날 없음' : `확인할 날 ${missing.length}일: ${missing.map(dayWhy).join(', ')}`,
+    viz: { kind: 'sentences', rows: [checkSentence(check.worked, missing)] },
     table: fallback,
   })
 }
@@ -273,7 +290,7 @@ function c87(data: BoardData, ctx: BoardCtx): CardModel {
     foot: '',
   }
   return ok({
-    phrase: `크게 달라진 것 ${ranked.length}개`,
+    phrase: `가장 크게 달라진 것: ${ranked[0]!.row.name} ${changeCell(ranked[0]!.row, ranked[0]!.pct)}`,
     compare: `${period.prevName}${hasFinal(period.prevName) ? '과' : '와'} 비교`,
     viz: list,
     table: fallback,
@@ -294,7 +311,7 @@ function c88(data: BoardData, ctx: BoardCtx): CardModel {
   const lastLabel = labels[labels.length - 2] ?? ''
   const thisLabel = labels[labels.length - 1] ?? ''
   return ok({
-    phrase: `${lastLabel} ${last === null ? '자료 없음' : count(last, '건')} · ${thisLabel}은 집계 중`,
+    phrase: `${lastLabel} 내원 ${last === null ? '자료 없음' : count(last, '건')} · ${thisLabel}은 아직 세는 중`,
     viz: { kind: 'bars', labels, values, unit: '건', partialLast: true },
     alt: { kind: 'lines', labels, series: [{ name: '내원', values }], unit: '건' },
     table: table(
@@ -311,9 +328,9 @@ type PeerFormat = { name: string; kind: 'count' | 'one' | 'won' | 'rate'; unit: 
 const PEER: Record<string, PeerFormat> = {
   visits: { name: '내원', kind: 'count', unit: '건', lower: false },
   newPatients: { name: '신환', kind: 'count', unit: '명', lower: false },
-  revenuePerVisit: { name: '건당 진료비', kind: 'won', unit: '원', lower: false },
-  revisit30: { name: '30일 재방문율', kind: 'rate', unit: '%', lower: false },
-  onceRate: { name: '1회 신환', kind: 'rate', unit: '%', lower: true },
+  revenuePerVisit: { name: '한 번 평균 진료비', kind: 'won', unit: '원', lower: false },
+  revisit30: { name: '30일 안에 다시 온 신환 비율', kind: 'rate', unit: '%', lower: false },
+  onceRate: { name: '한 번만 온 신환 비율', kind: 'rate', unit: '%', lower: true },
   perDay: { name: '하루 평균 내원', kind: 'one', unit: '건', lower: false },
 }
 const tenths = (n: number) => Math.round(n * 10)
@@ -321,13 +338,14 @@ function peerText(format: PeerFormat, n: number): string {
   if (format.kind === 'rate' || format.kind === 'one') return `${n < 0 ? MINUS : ''}${truncatedOne(n)}${format.unit}`
   return count(n, format.unit)
 }
+/** '보통 병원보다' 칸: 비율 줄은 더 높아요 · 더 낮아요, 건 · 명 · 원 줄은 '{n}{단위} 많아요 · 적어요', 같으면 같아요(%p를 쓰지 않음) */
 function peerDiff(format: PeerFormat, ours: number, median: number): { text: string; diff: number } {
-  if (format.kind === 'rate' || format.kind === 'one') {
-    const diff = tenths(ours) - tenths(median)
-    return { text: `${signOf(diff)}${(Math.abs(diff) / 10).toFixed(1)}${format.kind === 'rate' ? '%p' : format.unit}`, diff }
-  }
-  const diff = Math.trunc(ours) - Math.trunc(median)
-  return { text: `${signOf(diff)}${count(Math.abs(diff), format.unit)}`, diff }
+  const tenth = format.kind === 'rate' || format.kind === 'one'
+  const diff = tenth ? tenths(ours) - tenths(median) : Math.trunc(ours) - Math.trunc(median)
+  if (diff === 0) return { text: '같아요', diff }
+  if (format.kind === 'rate') return { text: diff > 0 ? '더 높아요' : '더 낮아요', diff }
+  const amount = tenth ? `${(Math.abs(diff) / 10).toFixed(1)}${format.unit}` : count(Math.abs(diff), format.unit)
+  return { text: `${amount} ${diff > 0 ? '많아요' : '적어요'}`, diff }
 }
 
 function c92(data: BoardData): CardModel {
@@ -348,10 +366,10 @@ function c92(data: BoardData): CardModel {
     return [[format.name, peerText(format, row.ours), peerText(format, row.median), text]]
   })
   if (rows.length === 0) return empty(PEERS_FEW)
-  const fallback = table(['항목', '우리 병원', '가운데값', '차이'], rows)
+  const fallback = table(['항목', '우리 병원', '보통 병원', '보통 병원보다'], rows)
   return ok({
-    phrase: shown === 0 ? null : good === shown ? `${shown}가지 모두 가운데값보다 좋아요` : `${shown}가지 가운데 ${good}가지가 가운데값보다 좋아요`,
-    compare: `정형외과 ${formatCount(peers.n)}곳 가운데값 · 다른 병원 이름은 보이지 않아요`,
+    phrase: shown === 0 ? null : good === shown ? `${shown}가지 모두 보통 병원보다 좋아요` : `${shown}가지 가운데 ${good}가지가 보통 병원보다 좋아요`,
+    compare: `보통 병원 = 정형외과 ${formatCount(peers.n)}곳을 줄 세운 한가운데 병원 · 다른 병원 이름은 보이지 않아요`,
     viz: { kind: 'table', table: fallback, sortable: false, expandable: false, clickRows: false },
     table: fallback,
   })
