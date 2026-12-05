@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BoardCtx, BoardTabId, CardModel, Delta, ItemId } from '@/types/statsBoard'
+import type { BoardData } from './collect'
+import { cardModel } from './models'
+import { boardPeriod } from './periods'
+import { itemById } from './registry'
+import type { RenderValue } from './StatsBoard'
+import { SummaryRow, pickValue } from './SummaryRow'
+
+// 탭 위 4칸(spec stats-board AC-10002.7, 시안 notes.md '탭마다 위 4칸' · registry SUMMARY_CELLS).
+// 숫자는 그 칸 카드 모델(cardModel)에서 다시 읽는다 — pick 'num'이면 모델 num, 아니면 모델이 내놓는 stat4 칸(이름 또는 docN·grpN 차례 이름).
+// 큰 숫자 · 변화 글 모양은 카드 틀(TASK-6 format · Delta)이 renderValue로 준다. 모델은 가짜로 바꾼다(탭 모델은 Phase 2 다른 TASK)
+
+vi.mock('./models', () => ({ cardModel: vi.fn() }))
+const model = vi.mocked(cardModel)
+
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const EMPTY_TABLE = { head: [], rows: [], lefts: [] }
+const NOT_READY: CardModel = { kind: 'empty', note: { title: '', text: '준비 중' } }
+const ok = (over: Partial<Extract<CardModel, { kind: 'ok' }>>): CardModel => ({
+  kind: 'ok',
+  num: null,
+  phrase: null,
+  delta: null,
+  viz: null,
+  alt: null,
+  compare: null,
+  table: EMPTY_TABLE,
+  tags: [],
+  ...over,
+})
+const won = (abs: number): Delta => ({ abs, pct: 5.1, unit: '원', rate: false, better: 'up' })
+
+const DATA: BoardData = {
+  period: boardPeriod({ key: 'q30d' }, { today: '2026-12-05', savedAt: null }),
+  clinic: {
+    name: '샘플정형외과의원',
+    doctors: [
+      { code: 'D1', name: '원장 A' },
+      { code: 'D2', name: '원장 B' },
+    ],
+    groups: [
+      { key: 'tPT', name: '물리치료', codes: ['PT101'] },
+      { key: 'tDS', name: '도수치료', codes: ['DS060'] },
+      { key: 'tIJ', name: '주사', codes: ['IJ201'] },
+    ],
+  },
+  slices: {} as BoardData['slices'],
+  notes: { helperOld: false, uisarang: false },
+}
+
+const renderValue: RenderValue = (value, place) => (
+  <b data-place={place}>
+    {value.num === null ? value.phrase : `${value.num.value}${value.num.unit}`}
+    {value.delta === null ? '' : ` Δ${value.delta.abs}`}
+  </b>
+)
+
+function useModels(map: Partial<Record<ItemId, CardModel | ((ctx: BoardCtx) => CardModel)>>) {
+  model.mockImplementation((item, _data, ctx) => {
+    const one = map[item.id]
+    if (one === undefined) return NOT_READY
+    return typeof one === 'function' ? one(ctx) : one
+  })
+}
+
+function draw(tab: BoardTabId, over: { ctx?: BoardCtx; data?: BoardData } = {}) {
+  const onJump = vi.fn()
+  render(<SummaryRow tab={tab} data={over.data ?? DATA} ctx={over.ctx ?? ALL} renderValue={renderValue} onJump={onJump} />)
+  const cells = screen.getAllByRole('button')
+  return { onJump, cells, texts: cells.map((cell) => cell.textContent) }
+}
+
+// 중괄호: beforeEach가 함수를 돌려주면 vitest가 끝날 때 부르는 정리 함수로 본다
+beforeEach(() => {
+  model.mockReset()
+})
+afterEach(cleanup)
+
+describe('AC-10002.7 탭 위 4칸', () => {
+  it('AC-10002.7: 칸마다 이름 · 큰 숫자 · 변화이고 숫자는 그 칸 카드 모델 값(num · stat4 칸 · 카드 안 탭의 stat4 칸)이다', () => {
+    useModels({
+      c1: ok({
+        num: { value: 123400000, unit: '원', digits: 0 },
+        delta: won(1000),
+        viz: { kind: 'stat4', cells: [{ label: '하루 평균', num: { value: 4750000, unit: '원', digits: 0 }, delta: won(200) }] },
+      }),
+      c5: ok({ num: { value: 49940, unit: '원', digits: 0 }, delta: won(3442) }),
+      c3: ok({
+        viz: {
+          kind: 'tabs',
+          tabs: [
+            { name: '금액', viz: { kind: 'donut', parts: [] } },
+            {
+              name: '몫',
+              viz: { kind: 'stat4', cells: [{ label: '비급여', num: { value: 38.2, unit: '%', digits: 1 }, delta: { abs: 1.4, pct: null, unit: '%', rate: true, better: 'up' } }] },
+            },
+          ],
+        },
+      }),
+    })
+    const { texts } = draw('revenue')
+    expect(screen.getByRole('group', { name: '매출 위 4칸' })).toBeTruthy()
+    expect(texts).toEqual(['총매출123400000원 Δ1000', '하루 평균4750000원 Δ200', '건당 진료비49940원 Δ3442', '비급여 몫38.2% Δ1.4'])
+    // 같은 카드(c1)는 모델을 한 번만 셈한다
+    expect(model.mock.calls.filter(([item]) => item.id === 'c1')).toHaveLength(1)
+    expect(model).toHaveBeenCalledWith(itemById('c5'), DATA, ALL)
+  })
+
+  it('AC-10002.7: 한 줄 글(phrase)만 있는 모델은 그 글이고, 모델이 빈 자리이거나 칸이 없으면 –다', () => {
+    useModels({ c19: ok({ phrase: '자료가 모자라요' }), c18: ok({ num: { value: 263, unit: '명', digits: 0 } }) })
+    const { texts } = draw('patients')
+    expect(texts).toEqual(['신환263명', '환자–', '내원자료가 모자라요', '90일초진–'])
+  })
+
+  it('AC-10002.7: 원장님 · 묶음 · 달 이름 칸은 그 병원 이름으로 채우고 그 이름(또는 docN) stat4 칸 값을 쓴다', () => {
+    const cell = (label: string, value: number) => ({ label, num: { value, unit: '원' as const, digits: 0 as const }, delta: null })
+    useModels({
+      c50: ok({ viz: { kind: 'stat4', cells: [cell('원장 A', 78100000), cell('doc2', 45300000)] } }),
+      c61: ok({ num: { value: 1284, unit: '건', digits: 0 } }),
+      c45: ok({ viz: { kind: 'stat4', cells: [cell('물리치료', 1670), cell('도수치료', 412)] } }),
+    })
+    expect(draw('people').texts).toEqual(['원장 A 매출78100000원', '원장 B 매출45300000원', '치료사 예약1284건', '다시 예약 (14일)–'])
+    cleanup()
+    expect(draw('rx').texts).toEqual(['치료 받은 내원–', '물리치료1670원', '도수치료412원', '주사–'])
+    cleanup()
+    expect(draw('retention').texts.map((text) => text?.replace(/–$/, ''))).toEqual(['30일 재방문율', '다니는 환자', '끊긴 환자 (11월)', '1회 신환'])
+    cleanup()
+    // 원장님이 한 분이면 둘째 칸은 차례 이름에 –(모델에도 둘째 원장님 칸이 없다)
+    useModels({ c50: ok({ viz: { kind: 'stat4', cells: [cell('원장 A', 78100000)] } }) })
+    const one = { ...DATA, clinic: { ...DATA.clinic, doctors: [{ code: 'D1', name: '원장 A' }] } }
+    expect(draw('people', { data: one }).texts.slice(0, 2)).toEqual(['원장 A 매출78100000원', '원장님 2 매출–'])
+  })
+
+  it('AC-10002.7: 처방 거르기로 흐린 카드는 처방 전체 값을 흐리게 보이고 그 까닭을 단다', () => {
+    const pick: BoardCtx = { ...ALL, rx: { kind: 'group', key: 'tDS' } }
+    useModels({
+      c1: (ctx) => ok({ num: { value: ctx.rx.kind === 'all' ? 100 : 40, unit: '원', digits: 0 } }),
+      c3: (ctx) =>
+        ctx.rx.kind === 'all'
+          ? ok({ viz: { kind: 'stat4', cells: [{ label: '비급여', num: { value: 38.2, unit: '%', digits: 1 }, delta: null }] } })
+          : { kind: 'dim', why: 'rx' },
+    })
+    const { cells, texts } = draw('revenue', { ctx: pick })
+    expect(texts[0]).toBe('총매출40원')
+    expect(texts[3]).toBe('비급여 몫38.2%')
+    expect(cells[3]!.getAttribute('title')).toBe('처방별로 나눌 수 없는 항목')
+    expect(cells[3]!.className).toContain('opacity-40')
+    expect(cells[0]!.getAttribute('title')).toBeNull()
+  })
+
+  it('AC-10002.7: 칸을 누르면 그 카드로 간다(onJump(항목 id))', () => {
+    useModels({})
+    const { cells, onJump } = draw('summary')
+    fireEvent.click(cells[0]!)
+    expect(onJump).toHaveBeenCalledWith('c19')
+    fireEvent.click(within(screen.getByRole('group', { name: '요약 위 4칸' })).getAllByRole('button')[3]!)
+    expect(onJump).toHaveBeenLastCalledWith('c5')
+  })
+
+  it('AC-10002.7: pickValue — num · stat4 이름 · 차례 이름 · 없음', () => {
+    const m = ok({ num: { value: 7, unit: '건', digits: 0 }, delta: null, alt: { kind: 'stat4', cells: [{ label: 'x', num: { value: 3, unit: '건', digits: 0 }, delta: null }] } })
+    expect(pickValue(m, 'num', null)).toEqual({ num: { value: 7, unit: '건', digits: 0 }, phrase: null, delta: null })
+    expect(pickValue(m, 'x', null)?.num?.value).toBe(3)
+    expect(pickValue(m, 'grp1', 'x')?.num?.value).toBe(3)
+    expect(pickValue(m, 'y', null)).toBeNull()
+    expect(pickValue(NOT_READY, 'num', null)).toBeNull()
+  })
+})

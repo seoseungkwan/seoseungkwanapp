@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BoardCtx, BoardItem, BoardViewId, CardModel } from '@/types/statsBoard'
+import type { BoardData } from './collect'
+import { FOLD_KEY } from './fold'
+import { cardDomId, groupDomId } from './GroupBlock'
+import { cardModel } from './models'
+import { boardPeriod } from './periods'
+import { StatsBoard, type CardHooks, type RenderCard, type RenderValue } from './StatsBoard'
+
+// 통계 탭 틀(spec stats-board REQ-10002 · AC-10005.2, 시안 index.html stabs · statsHTML).
+// 탭 줄(붙음 · 오른쪽 기간 글) → 관점 탭: 차례 + 탭 머리 + 위 4칸 + 처방 띠 + 묶음들 / 보고 탭: 받은 보고 화면.
+// 카드는 renderCard(item, ctx, 'stats', hooks)로 받고, 모델은 가짜로 바꾼다(탭 모델은 Phase 2 다른 TASK)
+
+vi.mock('./models', () => ({ cardModel: vi.fn() }))
+const model = vi.mocked(cardModel)
+const NOT_READY: CardModel = { kind: 'empty', note: { title: '', text: '준비 중' } }
+
+const DATA: BoardData = {
+  period: boardPeriod({ key: 'q30d' }, { today: '2026-12-05', savedAt: null }),
+  clinic: {
+    name: '샘플정형외과의원',
+    doctors: [{ code: 'D1', name: '원장 A' }],
+    groups: [
+      { key: 'tPT', name: '물리치료', codes: ['PT101'] },
+      { key: 'tDS', name: '도수치료', codes: ['DS060'] },
+    ],
+  },
+  slices: {} as BoardData['slices'],
+  notes: { helperOld: false, uisarang: false },
+}
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const renderValue: RenderValue = (value) => <b>{value.num === null ? value.phrase : `${value.num.value}${value.num.unit}`}</b>
+const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
+
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>> }
+function draw(over: Over = {}) {
+  const onView = vi.fn()
+  const onNotice = vi.fn()
+  const renderCard = vi.fn<RenderCard>((item: BoardItem, ctx: BoardCtx) => (
+    <article data-rx={ctx.rx.kind === 'all' ? 'all' : ctx.rx.kind === 'group' ? ctx.rx.key : ctx.rx.code}>{item.title}</article>
+  ))
+  const props = (view: BoardViewId) => ({
+    view,
+    onView,
+    data: DATA,
+    items: over.items ?? ['c1', 'c2', 'c18'],
+    renderCard,
+    renderValue,
+    report: <div>보고 탭 안</div>,
+    onNotice,
+    lead: over.lead ?? {},
+  })
+  const view = render(<StatsBoard {...props(over.view ?? 'summary')} />)
+  const rerender = (next: BoardViewId) => view.rerender(<StatsBoard {...props(next)} />)
+  return { onView, onNotice, renderCard, rerender }
+}
+const lastHooks = (renderCard: ReturnType<typeof draw>['renderCard']) => renderCard.mock.calls.at(-1)![3] as CardHooks
+const foldButtons = () => screen.queryAllByRole('button', { name: /^(접기|펼치기)$/ })
+// 관점 탭 본문 글(앞의 묶음 차례 글을 뺀다 — 차례에도 묶음 이름이 있어서)
+const mainText = (panel: HTMLElement) => (panel.textContent ?? '').replace(within(panel).getByRole('navigation').textContent ?? '', '')
+
+beforeEach(() => {
+  model.mockReset()
+  model.mockReturnValue(NOT_READY)
+  localStorage.clear()
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('AC-10002.1 탭 줄', () => {
+  it('AC-10002.1: 탭 줄은 요약 9 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 12 · 보고 {고른 수} 차례다', () => {
+    draw({ items: ['c1', 'c2', 'c18'] })
+    const bar = screen.getByRole('tablist', { name: '통계 탭' })
+    expect(within(bar).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '요약 9',
+      '매출 16',
+      '환자 15',
+      '재방문·이탈 14',
+      '진료·처방 9',
+      '원장님·치료사 22',
+      '운영·예약 12',
+      '보고 3',
+    ])
+    expect(within(bar).getByRole('tab', { name: '요약 9' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(bar).getByRole('tab', { name: '보고 3' }).getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('AC-10002.1: 화면을 내려도 위에 붙어 있고(sticky) 오른쪽에 기간 글이 있다', () => {
+    draw()
+    const bar = screen.getByRole('tablist', { name: '통계 탭' })
+    const strip = bar.parentElement!
+    expect(tokens(strip)).toEqual(expect.arrayContaining(['sticky', 'top-25.5']))
+    // 기간 이름만 굵게(시안 .plabel b) — 글 전체는 한 칸 안에 있다
+    const label = within(strip).getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '최근 30일 · 11/5–12/4 · 지난 30일과 비교')
+    expect(label.parentElement).toBe(strip)
+    expect(label.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy() // 탭 줄 오른쪽(뒤)
+  })
+
+  it('AC-10002.1: 탭을 누르면 onView로 그 탭을 고른다', () => {
+    const { onView } = draw()
+    fireEvent.click(screen.getByRole('tab', { name: '매출 16' }))
+    expect(onView).toHaveBeenCalledWith('revenue')
+    fireEvent.click(screen.getByRole('tab', { name: '보고 3' }))
+    expect(onView).toHaveBeenLastCalledWith('report')
+  })
+
+  it('AC-10002.1: 보고 탭은 받은 보고 화면을 그리고 차례 · 위 4칸 · 묶음이 없다', () => {
+    const { renderCard } = draw({ view: 'report' })
+    expect(screen.getByRole('tabpanel', { name: '보고 3' }).textContent).toBe('보고 탭 안')
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(renderCard).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-10002.2 관점 탭 안 차례', () => {
+  it('AC-10002.2: 탭 머리 → 위 4칸 → 묶음마다 제목 줄 · 카드 차례이고 처음엔 모두 펼쳐져 있다', () => {
+    const { renderCard } = draw()
+    const panel = screen.getByRole('tabpanel', { name: '요약 9' })
+    expect(within(panel).getByRole('heading', { level: 2, name: '요약' })).toBeTruthy()
+    expect(within(panel).getByText('카드 9개 · 묶음 2개')).toBeTruthy()
+    const text = mainText(panel)
+    const order = ['요약 위 4칸', '알림·목표', '평소와 다른 것', '묶음·주 단위 목표', '추세·점검', '올해 누적 매출', '비슷한 병원 평균과 견주기']
+    const seen = order.map((name) => (name === '요약 위 4칸' ? text.indexOf('내원') : text.indexOf(name)))
+    expect(seen.every((at) => at >= 0)).toBe(true)
+    expect([...seen].sort((a, b) => a - b)).toEqual(seen)
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '접기'])
+    expect(renderCard.mock.calls.map(([item]) => item.id)).toEqual(['c72', 'c85', 'c91', 'c89', 'c90', 'c101', 'c87', 'c88', 'c92'])
+    expect(renderCard.mock.calls[0]!.slice(1, 3)).toEqual([ALL, 'stats'])
+  })
+
+  it('AC-10002.2: 탭마다 첫 묶음 앞 자리(lead)가 있다(의사랑 엑셀 카드 등)', () => {
+    draw({ view: 'patients', lead: { patients: <div>의사랑 엑셀 카드</div> } })
+    const text = mainText(screen.getByRole('tabpanel', { name: '환자 15' }))
+    expect(text.indexOf('의사랑 엑셀 카드')).toBeGreaterThan(-1)
+    expect(text.indexOf('의사랑 엑셀 카드')).toBeLessThan(text.indexOf('신환 유입'))
+  })
+})
+
+describe('AC-10002.3 차례 자리', () => {
+  it('AC-10002.3: 1280px 이상은 왼쪽 200px 차례 + 본문 두 칸, 그보다 좁으면 한 칸(차례가 칩 줄)이다', () => {
+    draw({ view: 'revenue' })
+    const nav = screen.getByRole('navigation', { name: '매출 묶음' })
+    const layout = nav.parentElement!
+    expect(tokens(layout)).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', 'xl:grid-cols-[200px_minmax(0,1fr)]']))
+  })
+})
+
+describe('AC-10002.4 모두 접기 · 묶음 접기', () => {
+  it('AC-10002.4: [모두 접기]는 모든 묶음을 접어 핵심 숫자 줄만 남기고 단추가 [모두 펼치기]가 된다', () => {
+    const { renderCard } = draw({ view: 'revenue' })
+    renderCard.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: '모두 접기' }))
+    expect(renderCard).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('list', { name: /핵심 숫자$/ })).toHaveLength(4)
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['펼치기', '펼치기', '펼치기', '펼치기'])
+    fireEvent.click(screen.getByRole('button', { name: '모두 펼치기' }))
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '접기', '접기', '접기'])
+  })
+
+  it('AC-10002.4: 묶음 [접기]/[펼치기]는 그 묶음만 바꾼다', () => {
+    draw({ view: 'revenue' })
+    fireEvent.click(foldButtons()[1]!)
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '펼치기', '접기', '접기'])
+    expect(screen.getByRole('button', { name: '모두 접기' })).toBeTruthy()
+    fireEvent.click(foldButtons()[1]!)
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '접기', '접기', '접기'])
+  })
+})
+
+describe('AC-10002.5 접은 상태 기억', () => {
+  it('AC-10002.5: 이 기기에서 접은 묶음은 다시 열어도 접혀 있다', () => {
+    draw({ view: 'revenue' })
+    fireEvent.click(foldButtons()[0]!)
+    expect(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]')).toEqual(['r1'])
+    cleanup()
+    draw({ view: 'revenue' })
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['펼치기', '접기', '접기', '접기'])
+  })
+
+  it('AC-10002.5: 저장소 읽기가 막히면 다 펼친 채다', () => {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(['r1', 'r2']))
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('막힘')
+    })
+    draw({ view: 'revenue' })
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '접기', '접기', '접기'])
+  })
+})
+
+describe('AC-10005.2 처방 띠 · 모든 처방별 카드가 그 처방으로', () => {
+  it('AC-10005.2: 처방별 한눈에 줄 누르기(onRxPick)면 띠와 알림이 뜨고 카드 거르기가 그 처방이 된다', () => {
+    const { renderCard, onNotice } = draw({ view: 'rx' })
+    expect(screen.queryByText(/보는 중이에요/)).toBeNull()
+    act(() => lastHooks(renderCard).onRxPick({ kind: 'group', key: 'tDS' }))
+    expect(screen.getByText(/보는 중이에요/).closest('[role="status"]')!.textContent).toBe(
+      '처방 도수치료로 보는 중이에요 · 처방으로 나눌 수 있는 카드만 바뀌어요처방 전체로',
+    )
+    expect(onNotice).toHaveBeenCalledWith('처방 도수치료로 봐요 · 처방으로 나눌 수 있는 카드가 모두 바뀌었어요')
+    expect(renderCard.mock.calls.at(-1)![1]).toEqual({ doc: null, rx: { kind: 'group', key: 'tDS' }, cmp: 'prev' })
+    expect(screen.getAllByRole('article').every((card) => card.getAttribute('data-rx') === 'tDS')).toBe(true)
+  })
+
+  it('AC-10005.2: 띠는 다른 관점 탭에도 남고 [처방 전체로]는 띠를 없애고 모두 처방 전체로 돌린다', () => {
+    const { renderCard, rerender } = draw({ view: 'rx' })
+    act(() => lastHooks(renderCard).onRxPick({ kind: 'code', code: 'DS060' }))
+    rerender('revenue')
+    expect(screen.getByRole('status').textContent).toContain('처방 DS060으로 보는 중이에요')
+    fireEvent.click(screen.getByRole('button', { name: '처방 전체로' }))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByRole('article').every((card) => card.getAttribute('data-rx') === 'all')).toBe(true)
+  })
+
+  it('AC-10005.2: 같은 처방 줄을 다시 누르면 처방 전체로 돌아간다(알림 없음)', () => {
+    const { renderCard, onNotice } = draw({ view: 'rx' })
+    act(() => lastHooks(renderCard).onRxPick({ kind: 'group', key: 'tPT' }))
+    act(() => lastHooks(renderCard).onRxPick({ kind: 'group', key: 'tPT' }))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(onNotice).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-10002.7 위 4칸 누르기 → 그 카드로', () => {
+  it('AC-10002.7: 다른 탭 카드 칸이면 그 탭을 고르고, 그려지면 그 카드 자리로 간다(접힌 묶음은 펼친다)', () => {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(['p1']))
+    const { onView, rerender } = draw()
+    fireEvent.click(within(screen.getByRole('group', { name: '요약 위 4칸' })).getAllByRole('button')[0]!) // 내원 → c19(환자 탭)
+    expect(onView).toHaveBeenCalledWith('patients')
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    rerender('patients')
+    expect(document.getElementById(cardDomId('c19'))).not.toBeNull()
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(scroll.mock.contexts[0]).toBe(document.getElementById(cardDomId('c19')))
+    expect(document.getElementById(groupDomId('p1'))).not.toBeNull()
+  })
+})
