@@ -341,7 +341,7 @@
 - AC-10039.5: Given 쉬는 화면, When 훅 effect가 어떤 까닭으로든 정리되면(언마운트 · Worker 바뀜 · 보는 중으로 바뀜), Then 통로 차례 수를 두 번 빼지 않고(쉬는 동안은 이미 빠졌다) Worker 포트를 닫는다. 깨는 중(차례 기다림 · hello 기다림)에 정리되면 기다리던 것은 E-BRIDGE-DISCONNECTED로 끝난다(Worker send는 포트가 닫혀 답이 닿지 않는 지금 규칙 그대로).
 - AC-10039.6: Given bitLane, When 저절로 올리기가 `wantBackground()`로 바람을 걸면, Then 돌려준 함수로 거둘 때까지(두 번 불러도 한 번) `wantsLane()`은 참이다. 거두지 않은 바람이 없으면 거짓이다. `waitBackground` 기다림 · 통로 잡기(enterBackground)와는 따로다(차례 규칙은 그대로).
 - AC-10039.7: Given connectScreenBridge, When 이 연결로 call · stream(빌려준 부르기 포함) · Worker send가 오가면, Then `activity()`는 보내는 중인 수(답 · 끝 · 오류 전)와 마지막 일 시각(붙은 때의 hello 답 · 보냄 · 답 · 진행 숫자 · 조각 끝, 아직 없으면 연결을 연 때)을 준다. 15초 사이에 시작해 끝난 일도 마지막 시각으로 남는다.
-- AC-10039.8: Given 예약 화면의 60초 다시 읽기(오늘 도착 auto `DAYS_POLL_MS` · 지난 예약 도착 채우기 `PAST_POLL_MS`), When 그 시계가 돌 때 저절로 올리기가 통로를 기다리는 중이면(`wantsLane()` 참), Then 그 차례의 비트 읽기를 건너뛴다(기간을 바꿀 때의 첫 읽기 · 사람이 누른 찾기는 그대로). 그래서 예약 탭도 2분 뒤 쉬고, 저절로 올리기가 도는 동안 다시 깨지 않는다.
+- AC-10039.8: Given 예약 화면의 60초 다시 읽기(오늘 도착 auto `DAYS_POLL_MS` · 지난 예약 도착 채우기 `PAST_POLL_MS`), When 그 시계가 돌 때 저절로 올리기가 통로를 바라고(`wantsLane()` 참) 탭이 보이는 중(`document.visibilityState === 'visible'`)이면, Then 그 차례의 비트 읽기를 건너뛴다(탭이 숨어 있으면 저절로 올리기가 돌지 않으므로 지금처럼 읽는다 — 비트 창에 가린 접수 PC의 도착 auto가 멈추지 않게)(기간을 바꿀 때의 첫 읽기 · 사람이 누른 찾기는 그대로). 그래서 예약 탭도 2분 뒤 쉬고, 저절로 올리기가 도는 동안 다시 깨지 않는다.
 - AC-10039.9: Given 저절로 올리기 run이 화면에 비켜(`lane-busy`) 끝나면, When 다음 run이 `lane-busy`가 아닌 끝(`ended` · `more`)으로 끝나거나 앱 틀을 떠날 때까지, Then 바람(`wantBackground`)을 쥐고 있다(15초 기다림 · 도는 동안에도 `wantsLane()` 참 — 쉬는 화면의 스스로 다시 읽기가 도는 run을 끊지 않게). 날짜가 바뀌어도 그 run이 끝날 때까지 쥔다.
 
 ## 범위 밖
