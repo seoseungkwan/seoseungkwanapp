@@ -36,7 +36,7 @@ describe('AC-4202.2 snapshotJobs — 매일 일', () => {
 describe('AC-4202.2 snapshotJobs — 달마다 일', () => {
   it('AC-4202.2 달마다 일은 고리 달 가운데 지난 11달(옛 달부터)과 q12m이다', () => {
     const jobs = snapshotJobs(TODAY, 'month')
-    expect(jobs.map((job) => job.key)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'q12m'])
+    expect(jobs.map((job) => job.key)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'ytd', 'q12m'])
     expect(jobs.find((job) => job.key === 'm11')!.range).toEqual(rangeOf(TODAY, month('2026-11'), false))
     expect(jobs.find((job) => job.key === 'q12m')!.range).toEqual(statsRange(TODAY, '12m'))
   })
@@ -50,10 +50,28 @@ describe('AC-4202.2 snapshotJobs — 달마다 일', () => {
 
   it('AC-4202.2 달마다 일은 1일에도 지난 11달이다', () => {
     const jobs = snapshotJobs('2027-01-01', 'month')
+    // 1월이면 올해 1/1~지난달 말일이 없어 ytd가 없다(spec stats-board AC-10007.3)
     expect(jobs.map((job) => job.key)).toEqual(['m02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12', 'q12m'])
     expect(jobs[0]!.span.from).toBe('2026-02-01')
     expect(jobs[10]!.span).toEqual({ from: '2026-12-01', to: '2026-12-31', prevFrom: '2026-11-01', prevTo: '2026-11-30' })
     expect(jobs[11]!.span.to).toBe('2026-12-31')
+  })
+})
+
+describe('AC-10007.3 snapshotJobs — 올해(ytd)', () => {
+  it('AC-10007.3: 달마다 일의 ytd = 올해 1월 1일 ~ 지난달 말일, 견줄 기간 = 작년 같은 범위, 기간은 직접 날짜(월별)와 같다', () => {
+    const ytd = snapshotJobs(TODAY, 'month').find((job) => job.key === 'ytd')!
+    expect(ytd.span).toEqual({ from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-11-30' })
+    expect(ytd.range).toEqual(rangeOf(TODAY, { kind: 'custom', unit: 'month', from: '2026-01-01', to: '2026-11-30' }, false))
+  })
+
+  it('AC-10007.3: 2월이면 ytd는 1월 한 달, 3월 1일이면 1·2월(윤년 아님)', () => {
+    expect(snapshotJobs('2027-02-10', 'month').find((job) => job.key === 'ytd')!.span).toEqual({ from: '2027-01-01', to: '2027-01-31', prevFrom: '2026-01-01', prevTo: '2026-01-31' })
+    expect(snapshotJobs('2027-03-01', 'month').find((job) => job.key === 'ytd')!.span).toEqual({ from: '2027-01-01', to: '2027-02-28', prevFrom: '2026-01-01', prevTo: '2026-02-28' })
+  })
+
+  it('AC-10007.3: 매일 일에는 ytd가 없다', () => {
+    expect(snapshotJobs(TODAY, 'day').map((job) => job.key)).not.toContain('ytd')
   })
 })
 

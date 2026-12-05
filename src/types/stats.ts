@@ -1,3 +1,4 @@
+import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
 import type { RxGroupDef } from './analysis'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { DateRange } from './dates'
@@ -214,6 +215,17 @@ export type StatsSectionsRequest = {
   sunap?: StatsSunapGroups
   lines?: DoctorLines | null
 }
+// 통계 카드 새 합계 묻기(spec stats-board AC-10007.1, design.md §4). streamId는 requestBoard가 정한 일 번호(board-N)다.
+// previous = 견줄 기간(from·to만, 없으면 null), appts = 예약 탭 예약 여섯 칸(차트·날·시행자·종류·상태·만든 날 — Worker 안에서만 쓴다)
+export type StatsBoardRequest = {
+  type: 'board'
+  streamId: string
+  from: string
+  to: string
+  previous: DateRange | null
+  today: string
+  appts: BoardAppt[]
+}
 // 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts)
 export type StatsWorkerRequest =
   | { type: 'bridge-port' }
@@ -221,6 +233,7 @@ export type StatsWorkerRequest =
   | StatsSplitRequest
   | StatsSectionsRequest
   | StatsInjWeekRequest
+  | StatsBoardRequest
 
 // Worker → 화면. streamId는 화면이 준 요청 id를 돌려주는 것이다: 시간이 지나 포기한 앞 일의 늦은 답을 다음 일의 답으로 받지 않으려고.
 // code는 오류 번호뿐이다(예외 내용을 싣지 않는다)
@@ -229,4 +242,5 @@ export type StatsWorkerMessage =
   | { type: 'split-result'; streamId: string; view: RxSplitView }
   | { type: 'sections-result'; streamId: string; view: BitSectionsView }
   | { type: 'inj-week-result'; streamId: string; view: InjWeekView } // 원장님 이름·달·날짜 칸·숫자만(inj-week AC-8401.5)
+  | { type: 'board-result'; streamId: string; totals: BoardTotals | null } // 합계만(검사를 지난 탭만, 못 세면 null — stats-board AC-10024.1)
   | { type: 'failed'; streamId: string; code: string }

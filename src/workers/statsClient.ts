@@ -1,6 +1,10 @@
+import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
+import { todayInKorea } from '@/lib/analytics/dates'
 import { copyGroupDef } from '@/lib/analytics/groupDef'
+import { shownStatus } from '@/lib/calendar/rules'
 import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
+import type { CalAppt } from '@/types/calendar'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
@@ -10,6 +14,7 @@ import type {
   DoctorLine,
   DoctorLines,
   RxSplitView,
+  StatsBoardRequest,
   StatsLoaded,
   StatsLoadRequest,
   StatsSectionsRequest,
@@ -38,7 +43,7 @@ const callsOf = new WeakMap<WorkerLike, Map<string, Call>>()
 
 function ask<T>(
   worker: WorkerLike,
-  request: StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest | StatsInjWeekRequest,
+  request: StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest | StatsInjWeekRequest | StatsBoardRequest,
   answerOf: (message: StatsWorkerMessage) => T | undefined,
   timeoutMs: number = STATS_TIMEOUT_MS,
 ): Promise<T> {
@@ -179,6 +184,55 @@ export function requestInjWeek(
   lastInjWeek += 1
   const request: StatsInjWeekRequest = { type: 'inj-week', streamId: `inj-week-${lastInjWeek}`, months: [...months], group }
   return ask(worker, request, (message) => (message.type === 'inj-week-result' ? message.view : undefined), opts.timeoutMs)
+}
+
+let lastBoard = 0
+
+// 통계 카드 새 합계(spec stats-board AC-10007.1, design.md §4). 기간·견줄 기간(from·to만, 없으면 null)·오늘과 예약 여섯 칸(차트·날·시행자·종류·
+// 상태·만든 날)만 새로 만들어 Worker로 간다(화면이 다른 칸을 넘겨도 안 감, 예약이 없으면 []). 예약은 Worker 안에서만 쓴다.
+// 답은 검사를 지난 합계뿐이다(Worker가 세지 못하면 null)
+export function requestBoard(
+  worker: WorkerLike,
+  req: { from: string; to: string; previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] },
+  opts: { timeoutMs?: number } = {},
+): Promise<BoardTotals | null> {
+  const { from, to, previous, today, appts = [] } = req
+  lastBoard += 1
+  const request: StatsBoardRequest = {
+    type: 'board',
+    streamId: `board-${lastBoard}`,
+    from,
+    to,
+    previous: previous ? { from: previous.from, to: previous.to } : null,
+    today,
+    appts: appts.map(copyAppt),
+  }
+  return ask(worker, request, (message) => (message.type === 'board-result' ? message.totals : undefined), opts.timeoutMs)
+}
+
+const copyAppt = ({ chart, day, staff, kind, state, made }: BoardAppt): BoardAppt => ({ chart, day, staff, kind, state, made })
+
+/** 예약 탭 예약 한 건에서 Worker 예약 여섯 칸을 만드는 데 쓰는 칸(이름·메모·전화는 없어도 되고 있어도 버린다) */
+export type BoardApptSource = Pick<CalAppt, 'chart' | 'day' | 'staffId' | 'kindId' | 'status' | 'auto' | 'origDay' | 'gMoved' | 'createdAt'>
+
+// 상태 하나로: 취소 → cancel, 안 옴(직접 또는 비트 도착 표시) → noshow, 처음 자리가 있거나 구글 변경 색(옮긴 예약) → change,
+// 그 밖(왔음 · 아직 표시 없음) → came. 통계 예약 수 세기(lib/calendar/counts.ts)의 취소·안 옴·변경과 같은 판단이고 겹치면 이 차례가 앞선다
+function stateOf(appt: BoardApptSource): BoardAppt['state'] {
+  if (appt.status === 'cancel') return 'cancel'
+  if (shownStatus(appt) === 'noshow') return 'noshow'
+  if (appt.gMoved || Boolean(appt.origDay)) return 'change'
+  return 'came'
+}
+
+// 만든 시각(DB created_at) → 한국 날짜. 읽을 수 없으면 null
+function madeOf(createdAt: string): string | null {
+  const time = Date.parse(createdAt)
+  return Number.isNaN(time) ? null : todayInKorea(new Date(time))
+}
+
+/** 예약 탭 예약 → Worker 예약 여섯 칸(spec stats-board AC-10007.3). 차트번호 없는 예약은 빈 글, 다른 칸은 버린다 */
+export function toBoardAppts(rows: readonly BoardApptSource[]): BoardAppt[] {
+  return rows.map((appt) => ({ chart: appt.chart ?? '', day: appt.day, staff: appt.staffId, kind: appt.kindId, state: stateOf(appt), made: madeOf(appt.createdAt) }))
 }
 
 // 고른 처방 묶음은 열쇠·코드만 골라 새로 만든다(화면의 이름·차례 등 다른 칸은 Worker로 가지 않는다)

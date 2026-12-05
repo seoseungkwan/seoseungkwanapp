@@ -13,7 +13,8 @@ import { readAllPages } from './stats'
 // 원장은 표(RLS 내 병원 — 관리자 보는 중이면 그 의원 줄만 읽고 쓰기 막힘), 데스크는 정의자 함수 둘(ADR-049 꼴)로 쓴다.
 // 실패는 번호 하나로 던지고 서버 답은 옮기지 않는다(cause도 없다)
 
-type Deps = { client?: Pick<SupabaseClient, 'from' | 'rpc'> }
+type Client = Pick<SupabaseClient, 'from' | 'rpc'>
+type Deps = { client?: Client }
 type ReadRow = Record<string, unknown>
 
 const TABLE = 'stats_snapshots'
@@ -21,6 +22,11 @@ const SAVE_FAILED = 'E-STATS-SAVE-FAILED'
 const READ_FAILED = 'E-STATS-READ-FAILED'
 const ROW_COLUMNS = 'period_key, part, as_of, span, sig, body, updated_at'
 const MARK_COLUMNS = 'period_key, part, as_of, sig, span, updated_at'
+// 12달 그림용으로 늘 함께 읽는 m 열쇠(board 줄만, spec stats-board AC-10007.4)
+const MONTH_KEYS = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'm12'] as const
+
+// 기간 열쇠: 지금 열쇠 고리(lib/snapshot/keys) + 올해 ytd(spec stats-board AC-10007.1)
+const isKey = (value: unknown): value is SnapshotKey => value === 'ytd' || isSnapshotKey(value)
 
 export class SnapshotStoreError extends Error {
   readonly code: ErrorCode
@@ -79,25 +85,34 @@ function savedOf(row: unknown): SavedSnapshotRow[] {
   return checked === null ? [] : [{ ...checked, updatedAt: row.updated_at }]
 }
 
-/** 그 열쇠들의 줄(보는 중이면 보는 의원 것)을 1,000줄씩 다 읽어 검사를 지난 줄만. 실패 SnapshotStoreError('E-STATS-READ-FAILED') */
+// 열쇠들의 줄(parts를 주면 그 칸만)을 1,000줄씩 다 읽어 검사를 지난 줄만
+async function readRows(client: Client, keys: readonly string[], parts: readonly SnapshotPart[] | null): Promise<SavedSnapshotRow[]> {
+  const stored = await readAllPages<unknown>(async (first, last) => {
+    const picked = client.from(TABLE).select(ROW_COLUMNS).in('period_key', [...keys])
+    const answer = await (parts === null ? picked : picked.in('part', [...parts]))
+      .order('period_key', { ascending: true })
+      .order('part', { ascending: true })
+      .range(first, last)
+    // 읽기 실패를 "저장본이 없다"로 보이지 않는다. readAllPages는 빈 답을 빈 목록으로 읽는다
+    if (!answer.error && !Array.isArray(answer.data)) throw new Error('줄 목록이 아님')
+    return answer
+  })
+  return stored.flatMap(savedOf)
+}
+
+/**
+ * 그 열쇠들의 줄(보는 중이면 보는 의원 것)과 12달 그림용 m01~m12의 board 줄(고른 열쇠에 없는 m 열쇠만 — 같은 줄이 두 번 오지 않는다,
+ * spec stats-board AC-10007.4)을 함께 1,000줄씩 다 읽어 검사를 지난 줄만. m 열쇠의 다른 칸(bit·split·rx)은 고른 열쇠일 때만 읽는다.
+ * 둘 중 하나라도 실패하면 SnapshotStoreError('E-STATS-READ-FAILED')
+ */
 export async function readSnapshots(keys: readonly SnapshotKey[], deps?: Deps): Promise<SavedSnapshotRow[]> {
   return attempt(READ_FAILED, async () => {
-    if (!keys.every(isSnapshotKey)) throw new Error('모르는 열쇠')
+    if (!keys.every(isKey)) throw new Error('모르는 열쇠')
     if (keys.length === 0) return []
     const client = deps?.client ?? supabaseBrowser()
-    const stored = await readAllPages<unknown>(async (first, last) => {
-      const answer = await client
-        .from(TABLE)
-        .select(ROW_COLUMNS)
-        .in('period_key', [...keys])
-        .order('period_key', { ascending: true })
-        .order('part', { ascending: true })
-        .range(first, last)
-      // 읽기 실패를 "저장본이 없다"로 보이지 않는다. readAllPages는 빈 답을 빈 목록으로 읽는다
-      if (!answer.error && !Array.isArray(answer.data)) throw new Error('줄 목록이 아님')
-      return answer
-    })
-    return stored.flatMap(savedOf)
+    const months = MONTH_KEYS.filter((key) => !keys.includes(key))
+    const [picked, boards] = await Promise.all([readRows(client, keys, null), months.length === 0 ? [] : readRows(client, months, ['board'])])
+    return [...picked, ...boards]
   })
 }
 
@@ -105,8 +120,8 @@ export async function readSnapshots(keys: readonly SnapshotKey[], deps?: Deps): 
 function markOf(row: unknown): SnapshotMark | null {
   if (!isRecord(row)) return null
   const { period_key: key, part, as_of: asOf, sig, span, updated_at: updatedAt } = row
-  if (!isSnapshotKey(key) || typeof updatedAt !== 'string' || typeof asOf !== 'string' || !isYmd(asOf) || typeof sig !== 'string') return null
-  const parts: readonly SnapshotPart[] = key === 'all' ? ['wide', 'report'] : ['bit', 'split', 'rx']
+  if (!isKey(key) || typeof updatedAt !== 'string' || typeof asOf !== 'string' || !isYmd(asOf) || typeof sig !== 'string') return null
+  const parts: readonly SnapshotPart[] = key === 'all' ? ['wide', 'report'] : ['bit', 'split', 'rx', 'board']
   const found = parts.find((one) => one === part)
   if (found === undefined || !/^s[0-9a-f]{16}$/.test(sig) || !isRecord(span)) return null
   const { from, to, prevFrom, prevTo } = span

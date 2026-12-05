@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane } from '@/components/claim/bitLane'
-import { keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
+import { boardRow, keyRows, linesOfSaved, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/spans'
 import { eachDay } from '@/lib/analytics/dates'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
+import { listAppts } from '@/lib/storage/calendar'
 import { SnapshotStoreError } from '@/lib/storage/snapshots'
+import { supabaseBrowser } from '@/lib/supabase/browser'
+import type { BoardTotals } from '@/lib/analytics/board'
 import type { RxGroupDef } from '@/types/analysis'
 import type { HelloResult, ResultOf, StreamResult } from '@/types/bridge'
 import type { SavedDoctorLine } from '@/types/db'
@@ -14,7 +17,8 @@ import type { InjGroup, InjWeekView } from '@/types/injWeek'
 import type { RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
 import type { SnapshotKey, SnapshotMark, SnapshotPart, SnapshotRow } from '@/types/snapshot'
 import type { BitSectionsView, RxSplitView, StatsLoaded, StatsSunapGroups } from '@/types/stats'
-import { requestInjWeek, requestLoad, requestSections, requestSplit } from '@/workers/statsClient'
+import { AnalyzeError } from '@/workers/runAnalysis'
+import { requestBoard, requestInjWeek, requestLoad, requestSections, requestSplit, toBoardAppts, type BoardApptSource } from '@/workers/statsClient'
 import { runUpload, RUN_MS, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
 
 // 저절로 올리기 — 통째 저장 할 일 돌리기(spec stats-snapshot REQ-4203 AC-4203.3~4203.6, design.md §3 '읽기'·'일'·'오류').
@@ -25,12 +29,15 @@ import { runUpload, RUN_MS, type RunDeps, type UploadAccess, type UploadGroups }
 
 vi.mock('@/workers/statsClient', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/workers/statsClient')>()
-  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn(), requestSections: vi.fn(), requestSplit: vi.fn() }
+  return { ...real, requestLoad: vi.fn(), requestInjWeek: vi.fn(), requestSections: vi.fn(), requestSplit: vi.fn(), requestBoard: vi.fn() }
 })
 vi.mock('@/components/stats/snapshot/forSave', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/components/stats/snapshot/forSave')>()
-  return { ...real, keyRows: vi.fn(), reportRow: vi.fn(), wideRow: vi.fn() }
+  return { ...real, keyRows: vi.fn(), reportRow: vi.fn(), wideRow: vi.fn(), boardRow: vi.fn() }
 })
+// 예약 읽기 기본 길(UploadAccess에 readAppts가 없는 옛 호출): 지금 예약 탭 읽기 함수 listAppts를 브라우저 클라이언트로 부른다(spec stats-board AC-10007.3)
+vi.mock('@/lib/storage/calendar', () => ({ listAppts: vi.fn() }))
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn() }))
 
 const load = vi.mocked(requestLoad)
 const injAsk = vi.mocked(requestInjWeek)
@@ -39,6 +46,8 @@ const splitAsk = vi.mocked(requestSplit)
 const keyRowsFn = vi.mocked(keyRows)
 const reportRowFn = vi.mocked(reportRow)
 const wideRowFn = vi.mocked(wideRow)
+const boardAsk = vi.mocked(requestBoard)
+const boardRowFn = vi.mocked(boardRow)
 
 const TODAY = '2026-12-03'
 const Y = '2026-12-02'
@@ -69,7 +78,8 @@ const MONTH_JOBS = snapshotJobs(TODAY, 'month')
 const jobOf = (key: SnapshotKey): SnapshotJob => [...DAY_JOBS, ...MONTH_JOBS].find((job) => job.key === key)!
 // 열쇠 차례: 매일 = 이번 달 m → q90d → q30d → (all report) → q7d, 달마다 = 지난 11달 m(옛 달부터) → (all wide) → q12m
 const DAY_ORDER: SnapshotKey[] = ['m12', 'q90d', 'q30d']
-const MONTH_ORDER: SnapshotKey[] = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11']
+// 올해(ytd = 1월 1일 ~ 지난달 말일, spec stats-board AC-10007.3)는 달 열쇠 다음, q12m 앞이다(1월이면 없다)
+const MONTH_ORDER: SnapshotKey[] = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11', 'ytd']
 
 type Entry = [string, ...unknown[]]
 type LoadReq = Parameters<typeof requestLoad>[1]
@@ -107,12 +117,52 @@ const sectionsReq = (key: SnapshotKey) => {
   return { from: s.from, to: s.to, previous: s.prevFrom === null || s.prevTo === null ? null : { from: s.prevFrom, to: s.prevTo }, sunap: SUNAP_DEFS, lines: LINES }
 }
 const splitReq = (key: SnapshotKey) => ({ from: jobOf(key).span.from, to: jobOf(key).span.to })
+// 예약 탭 예약(지어낸 값): 이름·메모가 섞여 와도 Worker에는 여섯 칸만 간다. 날은 열쇠마다 걸러 싣는다(그 열쇠 기간 + 견줄 기간)
+const chartLike = (n: number) => ['2', String(n).padStart(5, '0')].join('')
+const apptRow = (n: number, day: string, over: Partial<BoardApptSource> = {}) => ({
+  chart: chartLike(n),
+  day,
+  staffId: 's1',
+  kindId: 'k1',
+  status: 'auto' as const,
+  auto: 'came' as const,
+  origDay: null,
+  gMoved: false,
+  createdAt: '2025-01-02T01:00:00+00:00',
+  name: '가짜 환자',
+  memo: '가짜 메모',
+  ...over,
+})
+const RAW_APPTS = [apptRow(1, '2025-02-10'), apptRow(2, '2026-09-20', { status: 'cancel' }), apptRow(3, '2026-11-20', { auto: 'noshow' }), apptRow(4, '2026-12-02', { origDay: '2026-12-01' })]
+const BOARD_APPTS = toBoardAppts(RAW_APPTS)
+const TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+const apptsFor = (key: SnapshotKey) => {
+  const { span: s } = jobOf(key)
+  return BOARD_APPTS.filter((appt) => appt.day >= (s.prevFrom ?? s.from) && appt.day <= s.to)
+}
+const boardReq = (key: SnapshotKey) => {
+  const { from, to, previous } = sectionsReq(key)
+  return { from, to, previous, today: TODAY, appts: apptsFor(key) }
+}
+const boardRowOf = (key: SnapshotKey, asOf: string) => fakeRow(key, 'board', asOf, jobOf(key).span)
+const boardSteps = (key: SnapshotKey, asOf: string): Entry[] => [
+  ['board', boardReq(key)],
+  ['saveSnapshots', [boardRowOf(key, asOf)]],
+]
 const keySteps = (key: SnapshotKey, asOf: string): Entry[] => [
   ['sections', sectionsReq(key)],
   ['split', splitReq(key)],
   ['saveSnapshots', rowsOf(key, asOf)],
+  ...boardSteps(key, asOf),
 ]
-const keyOfReq = (req: { from: string; to: string }) => [...DAY_JOBS, ...MONTH_JOBS].find((job) => job.span.from === req.from && job.span.to === req.to)?.key
+// 12월에는 ytd와 q12m의 기간이 같다(1월 1일 ~ 11월 30일) — 견줄 기간이 실린 요청(sections·board)은 견줄 기간으로도 가른다
+const keyOfReq = (req: { from: string; to: string; previous?: DateRange | null }) =>
+  [...DAY_JOBS, ...MONTH_JOBS].find(
+    (job) =>
+      job.span.from === req.from &&
+      job.span.to === req.to &&
+      (req.previous === undefined || ((req.previous?.from ?? null) === job.span.prevFrom && (req.previous?.to ?? null) === job.span.prevTo)),
+  )?.key
 
 const markOf = (key: SnapshotKey, asOf: string): SnapshotMark => ({ key, part: 'bit', asOf, sig: SIG, span: span({ from: '2026-01-01', to: asOf }), updatedAt: '2026-12-02T00:10:00.000Z' })
 const ONLY_DAY = [markOf('q12m', LAST_END)] // 달마다 표시는 지금 것 → snap-day만
@@ -130,11 +180,16 @@ type Options = {
   stream?: (range: DateRange) => Promise<StreamResult>
   emptyKeys?: SnapshotKey[]
   noReport?: boolean
+  /** Worker board 답(기본 TOTALS) */
+  board?: (req: Parameters<typeof requestBoard>[1]) => BoardTotals | null | Promise<BoardTotals | null>
+  /** 예약 탭 읽기 답(기본 RAW_APPTS) */
+  appts?: BoardApptSource[] | Error
+  today?: string
   saveSnap?: (rows: readonly SnapshotRow[]) => Promise<void>
   snapMarks?: SnapshotMark[] | Error
   savedLines?: SavedDoctorLine[] | Error
   /** 옛 호출: 통째 저장 세 칸이 없는 UploadAccess(없앨 칸 이름) */
-  without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots')[]
+  without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots' | 'readAppts')[]
 }
 
 const savedRows = (range: DateRange): SavedSalesMark[] => eachDay(range).map((date) => ({ date, dayCodes: true, unconfirmed: false, roughTotal: null }))
@@ -209,6 +264,8 @@ function setup(o: Options = {}) {
   keyRowsFn.mockImplementation((a) => (o.emptyKeys?.includes(a.job.key) ? [] : rowsOf(a.job.key, a.asOf)))
   reportRowFn.mockImplementation((a) => (o.noReport ? null : fakeRow('all', 'report', a.read.to, span(a.read))))
   wideRowFn.mockImplementation((a) => fakeRow('all', 'wide', a.read.to, span(a.read)))
+  boardAsk.mockImplementation(async (_worker, req) => (log.push(['board', req]), (o.board ?? (() => TOTALS))(req)))
+  boardRowFn.mockImplementation((a) => (a.totals === null ? null : fakeRow(a.job.key, 'board', a.asOf, a.job.span)))
 
   const full: Required<UploadAccess> = {
     readPlan: vi.fn(async () => o.plan ?? FIRST_OPEN),
@@ -236,6 +293,11 @@ function setup(o: Options = {}) {
       await o.saveSnap?.(rows)
       return { saved: rows.length }
     }),
+    readAppts: vi.fn(async (from: string, to: string) => {
+      log.push(['readAppts', from, to])
+      if (o.appts instanceof Error) throw o.appts
+      return o.appts ?? RAW_APPTS
+    }),
   }
   const access: UploadAccess = { ...full }
   for (const name of o.without ?? []) delete access[name]
@@ -261,7 +323,7 @@ function setup(o: Options = {}) {
     locks,
     subtle: globalThis.crypto.subtle,
     now: () => clock.now,
-    today: TODAY,
+    today: o.today ?? TODAY,
     tab: TAB,
     page,
     signal: controller.signal,
@@ -274,7 +336,12 @@ const names = (log: Entry[]) => log.map((entry) => entry[0])
 const afterLock = (log: Entry[]) => log.slice(log.findIndex((entry) => entry[0] === 'lock') + 1)
 const fromStream = (log: Entry[]) => log.slice(log.findIndex((entry) => entry[0] === 'stats.rows'))
 const reports = (log: Entry[]) => log.filter((entry) => entry[0] === 'report').map((entry) => entry[2])
-const saves = (log: Entry[]) => log.filter((entry) => entry[0] === 'saveSnapshots').map((entry) => entry[1] as SnapshotRow[])
+// 열쇠 줄 저장(board 줄 저장은 따로 — boardSaves)
+const allSaves = (log: Entry[]) => log.filter((entry) => entry[0] === 'saveSnapshots').map((entry) => entry[1] as SnapshotRow[])
+const saves = (log: Entry[]) => allSaves(log).filter((rows) => rows[0]!.part !== 'board')
+const boardSaves = (log: Entry[]) => allSaves(log).filter((rows) => rows[0]!.part === 'board')
+const boardKeys = (log: Entry[]) => boardSaves(log).map((rows) => rows[0]!.key)
+const boardAsked = (log: Entry[]) => log.filter((entry) => entry[0] === 'board').map((entry) => keyOfReq(entry[1] as SectionsReq))
 const savedKeys = (log: Entry[]) => saves(log).map((rows) => rows[0]!.key)
 const askedKeys = (log: Entry[]) => log.filter((entry) => entry[0] === 'sections').map((entry) => keyOfReq(entry[1] as SectionsReq))
 const report = (through: string | null, filledFrom: string | null, error: string | null, done: boolean) => ({ through, filledFrom, error, done })
@@ -282,14 +349,16 @@ const DONE = report(Y, '2026-10-01', null, false)
 const loadReq = (read: DateRange) => ({ streamId: `s-${read.from}`, from: read.from, to: read.to, today: TODAY, closeToday: false, keep: true, groups: [G1], sunap: SUNAP_DEFS })
 
 beforeEach(() => {
-  for (const fn of [load, injAsk, sectionsAsk, splitAsk, keyRowsFn, reportRowFn, wideRowFn]) fn.mockReset()
+  for (const fn of [load, injAsk, sectionsAsk, splitAsk, keyRowsFn, reportRowFn, wideRowFn, boardAsk, boardRowFn]) fn.mockReset()
+  vi.mocked(listAppts).mockReset()
+  vi.mocked(supabaseBrowser).mockReset()
 })
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 describe('AC-4203.3 snap-day — 6달 읽기를 Worker에 남기고 열쇠마다 물어 한 번씩 저장', () => {
-  it('AC-4203.3 stats.rows(dayRead) → requestLoad(keep·처방·Block 묶음) → 이번 달 m → q90d → q30d → all report → q7d 차례로, 열쇠마다 sections·split을 물어 저장 한 번', async () => {
+  it('AC-4203.3·AC-10007.3 stats.rows(dayRead) → requestLoad(keep·처방·Block 묶음) → 예약 읽기 → 이번 달 m → q90d → q30d → all report → q7d 차례로, 열쇠마다 sections·split을 물어 저장 한 번 + board 일 · board 줄 저장', async () => {
     const { log, run } = setup({ snapMarks: ONLY_DAY })
     await run()
     expect(afterLock(log)).toEqual([
@@ -302,6 +371,7 @@ describe('AC-4203.3 snap-day — 6달 읽기를 Worker에 남기고 열쇠마다
       ['report', TAB, DONE],
       ['stats.rows', DAY_READ],
       ['load', loadReq(DAY_READ)],
+      ['readAppts', DAY_READ.from, DAY_READ.to],
       ...DAY_ORDER.flatMap((key) => keySteps(key, Y)),
       ['saveSnapshots', [REPORT_ROW]],
       ...keySteps('q7d', Y),
@@ -354,17 +424,19 @@ describe('AC-4203.3 snap-day — 6달 읽기를 Worker에 남기고 열쇠마다
 })
 
 describe('AC-4203.4 snap-month — 2년 읽기로 지난 11달 · all wide · q12m', () => {
-  it('AC-4203.4 stats.rows(monthRead) → requestLoad → 지난 11달 m(옛 달부터) → q12m 섹션 답의 wideRow(all/wide) → q12m 차례로 저장', async () => {
+  it('AC-4203.4·AC-10007.3 stats.rows(monthRead) → requestLoad → 지난 11달 m(옛 달부터) → ytd → q12m 섹션 답의 wideRow(all/wide) → q12m 차례로 저장', async () => {
     const { log, run } = setup({ snapMarks: ONLY_MONTH })
     await run()
     expect(fromStream(log)).toEqual([
       ['stats.rows', MONTH_READ],
       ['load', loadReq(MONTH_READ)],
+      ['readAppts', MONTH_READ.from, MONTH_READ.to],
       ...MONTH_ORDER.flatMap((key) => keySteps(key, LAST_END)),
       ['sections', sectionsReq('q12m')],
       ['split', splitReq('q12m')],
       ['saveSnapshots', [WIDE_ROW]],
       ['saveSnapshots', rowsOf('q12m', LAST_END)],
+      ...boardSteps('q12m', LAST_END),
       ['report', TAB, DONE],
       ['report', TAB, { ...DONE, done: true }],
       ['close'],
@@ -548,5 +620,125 @@ describe('AC-4203.6 읽기 — 표시·만든 줄을 다른 읽기와 함께, �
     expect(names(log)).not.toContain('saveSnapshots')
     expect(sectionsAsk).not.toHaveBeenCalled()
     expect(reports(log).at(-1)).toEqual({ ...DONE, error, done: true })
+  })
+})
+
+// ── 통계 카드 board 칸 · ytd 열쇠(spec stats-board AC-10007.3·AC-10024.1, design.md §4 '저장본 넓히기') ──
+// 열쇠마다 섹션 답 · 열쇠 줄 저장 뒤 Worker 'board' 일을 부르고 boardRow를 따로 저장한다(board 저장만 실패해도 열쇠 줄은 남게).
+// 예약은 통째 저장 일마다 한 번 그 읽은 범위만 읽어 Worker에 넘기고(여섯 칸만), 서버로 다시 보내지 않는다
+describe('AC-10007.3 통째 저장 — board 줄 · ytd 열쇠', () => {
+  it('AC-10007.3·AC-10024.1: board 일에는 열쇠 기간·견줄 기간·오늘과 그 기간의 예약 여섯 칸만 가고, boardRow에 열쇠·자료 끝 날·서명·합계를 넘긴다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY })
+    await run()
+    expect(boardAsked(log)).toEqual([...DAY_ORDER, 'q7d'])
+    for (const [, req] of boardAsk.mock.calls) {
+      const key = keyOfReq(req)!
+      expect(req).toEqual(boardReq(key))
+      expect(JSON.stringify(req)).not.toContain('가짜')
+    }
+    const keys: SnapshotKey[] = [...DAY_ORDER, 'q7d']
+    expect(boardRowFn.mock.calls.map(([a]) => a)).toEqual(keys.map((key) => ({ job: jobOf(key), asOf: Y, sig: SIG, totals: TOTALS })))
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+    // 열쇠 기간 밖 예약은 싣지 않는다(q7d = 11월 19일 ~ 12월 2일 → 11월 20일 · 12월 2일만)
+    expect(apptsFor('q7d').map((appt) => appt.day)).toEqual(['2026-11-20', '2026-12-02'])
+  })
+
+  it('AC-10007.3: 달마다 일은 ytd 열쇠(1월 1일 ~ 지난달 말일)도 bit·split·board 줄로 저장한다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_MONTH })
+    await run()
+    expect(savedKeys(log)).toContain('ytd')
+    expect(boardKeys(log)).toEqual([...MONTH_ORDER, 'q12m'])
+    expect(jobOf('ytd').span).toEqual({ from: '2026-01-01', to: LAST_END, prevFrom: '2025-01-01', prevTo: '2025-11-30' })
+    expect(boardAsk.mock.calls.find(([, req]) => keyOfReq(req) === 'ytd')![1]).toEqual(boardReq('ytd'))
+  })
+
+  it('AC-10007.3: 1월이면 달마다 일에 ytd가 없다', async () => {
+    const today = '2027-01-04'
+    const fill = { from: '2026-11-01', to: '2027-01-03' }
+    const { run } = setup({
+      today,
+      plan: { months: 2, throughDay: '2027-01-02' },
+      sales: savedRows(fill),
+      coverage: [fill],
+      marks: {
+        days: eachDay(fill).map((day) => ({ day, partial: false, hasSunap: true })),
+        months: [
+          { month: '2026-11', partial: false, dropoffAsOf: fill.to },
+          { month: '2026-12', partial: false, dropoffAsOf: fill.to },
+          { month: '2027-01', partial: true, dropoffAsOf: null },
+        ],
+      },
+      snapMarks: [{ ...markOf('q7d', fill.to), asOf: fill.to }],
+    })
+    await run()
+    const keys = keyRowsFn.mock.calls.map(([a]) => a.job.key)
+    expect(keys).toContain('q12m')
+    expect(keys).not.toContain('ytd')
+    expect(boardRowFn.mock.calls.map(([a]) => a.job.key)).not.toContain('ytd')
+  })
+
+  it('AC-10007.3: Worker board 답이 null이면(세지 못함) board 줄을 저장하지 않고, board 일이 실패해도 그 열쇠 board만 건너뛰고 이어 한다(오류 번호 없음)', async () => {
+    const { log, run } = setup({
+      snapMarks: ONLY_DAY,
+      board: (req) => {
+        const key = keyOfReq(req)
+        if (key === 'q90d') return null
+        if (key === 'q30d') throw new AnalyzeError('E-ANALYZE-FAILED')
+        return TOTALS
+      },
+    })
+    await run()
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(boardKeys(log)).toEqual(['m12', 'q7d'])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-10007.3: board 줄 저장만 실패하면 열쇠 줄은 그대로 남고 조각 오류(E-STATS-SAVE-FAILED)로 알린다', async () => {
+    const { log, run } = setup({
+      snapMarks: ONLY_DAY,
+      saveSnap: async (rows) => {
+        if (rows[0]!.part === 'board') throw new SnapshotStoreError('E-STATS-SAVE-FAILED')
+      },
+    })
+    await run()
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: 'E-STATS-SAVE-FAILED', done: true })
+  })
+
+  it('AC-10007.3: 열쇠 줄이 검사에 걸려 비면(bit 없음) 그 열쇠 board도 묻지 않는다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY, emptyKeys: ['q30d'] })
+    await run()
+    expect(boardAsked(log)).toEqual(['m12', 'q90d', 'q7d'])
+  })
+
+  it('AC-10007.3: 예약 읽기가 실패하면 그 일의 board만 빠지고(묻지 않음) 열쇠 줄 저장·알리기는 그대로다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY, appts: new Error('예약 읽기 실패') })
+    await run()
+    expect(names(log)).not.toContain('board')
+    expect(boardSaves(log)).toEqual([])
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-10007.3: board를 묻는 중 탭이 숨으면 그 자리에서 끊고 board 줄을 저장하지 않는다', async () => {
+    const env = setup({ snapMarks: ONLY_DAY, board: () => new Promise<BoardTotals | null>(() => {}) })
+    const done = env.run()
+    await vi.waitFor(() => expect(names(env.log)).toContain('board'))
+    env.page.hide()
+    await done
+    expect(boardSaves(env.log)).toEqual([])
+    expect(boardAsked(env.log)).toEqual(['m12'])
+    expect(names(env.log).slice(-3)).toEqual(['close', 'terminate', 'report'])
+  })
+
+  it('AC-10007.3: UploadAccess에 readAppts가 없으면 지금 예약 탭 읽기 함수 listAppts(브라우저 클라이언트, 읽은 첫날, 끝 날)로 읽는다', async () => {
+    const client = { from: vi.fn(), rpc: vi.fn() }
+    vi.mocked(supabaseBrowser).mockReturnValue(client as never)
+    vi.mocked(listAppts).mockResolvedValue(RAW_APPTS as never)
+    const { log, run } = setup({ snapMarks: ONLY_DAY, without: ['readAppts'] })
+    await run()
+    expect(listAppts).toHaveBeenCalledExactlyOnceWith(client, DAY_READ.from, DAY_READ.to)
+    expect(boardAsk.mock.calls[0]![1]).toEqual(boardReq('m12'))
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
   })
 })

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { aggregate } from '@/lib/analytics/aggregate'
+import type { BoardTotals } from '@/lib/analytics/board'
 import { buildSummary } from '@/lib/analytics/compare'
 import { addDays, compareYmd, eachDay, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { injWeekMonth } from '@/lib/analytics/injWeek'
@@ -7,17 +8,28 @@ import { injWeekMore } from '@/lib/analytics/injWeekMore'
 import type { ConsumptionRow } from '@/types/consumption'
 import type { InjCell, InjWeekMonth, InjWeekSaveBody, InjWeekSpan } from '@/types/injWeek'
 import { AGAIN_WINDOWS, type AgainWindow, type DayAgainPayload, type DayPayload, type MonthPayload, type MonthSections, type RevisitPayload } from '@/types/payload'
+import { validateBoardTotals } from './board'
+import { jsonbBytes } from './jsonbText'
 import { toDayPayloads } from './toDayPayloads'
 import { toMonthPayload } from './toMonthPayload'
 import {
   hasPrivateShape,
+  SNAPSHOT_BOARD_BYTES,
+  SNAPSHOT_PART_BYTES,
   validateDayPayload,
   validateDoctorLine,
   validateInjWeekSave,
   validateMonthPayload,
   validateMonthSections,
   validateRxPick,
+  validateSnapshotRow,
 } from './validate'
+
+// board 몸 검사가 validateBoardTotals를 부르는지 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다(spec stats-board AC-10007.2)
+vi.mock('./board', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./board')>()
+  return { ...real, validateBoardTotals: vi.fn(real.validateBoardTotals) }
+})
 
 // 주민번호 모양은 소스에 통째로 쓰지 않는다(검문소가 막는다) — 조각을 이어 만든다
 const idLike = () => ['900101', '1234567'].join('-')
@@ -2080,5 +2092,106 @@ describe('AC-8202.1 validateInjWeekSave: 하나라도 어긋나면 null', () => 
     ].map(([from, to]) => ({ from: `9999-12-${from}`, to: `9999-12-${to}`, loaded: true }))
     const month = { month: '9999-12', from: '9999-12-01', to: '9999-12-31', last: '9999-12-31', weeks, doctors: [], total: injCell(1) }
     expect(() => validateInjWeekSave({ v: 1, group: '주사', month, previous: null, fates: [], fees: null })).not.toThrow()
+  })
+})
+
+// ── 통계 카드 저장본 board 칸 · ytd 열쇠(spec stats-board AC-10007.1·AC-10007.2·AC-10024.1) ──
+// board 몸 = { v: 1, totals: BoardTotals }. 탭 합계 모양은 lib/payload/board(validateBoardTotals)가 본다 — 여기서는 그 검사를 부르는지와
+// 몸 열쇠 · 기간 열쇠와 칸 짝 · ytd 기간 · 크기 한도(1,048,576바이트)를 본다. 탭이 모두 null인 합계(그 탭을 세지 못함)는 늘 지난다.
+// 날짜·숫자는 지어낸 값이다. 차트번호 모양 글은 소스에 통째로 쓰지 않고 이어 만든다
+describe('AC-10007.1·AC-10007.2 validateSnapshotRow — board 칸 · ytd 열쇠', () => {
+  const SIG = 's0123456789abcdef'
+  const Q30 = { from: '2026-11-03', to: '2026-12-02', prevFrom: '2026-10-04', prevTo: '2026-11-02' }
+  const M11 = { from: '2026-11-01', to: '2026-11-30', prevFrom: '2026-10-01', prevTo: '2026-10-31' }
+  const YTD = { from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-11-30' }
+  const ALL = { from: '2025-01-01', to: '2026-11-30', prevFrom: null, prevTo: null }
+  const chartLike = () => ['9', '00001'].join('')
+  const noTabs = (): BoardTotals => ({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
+  const mix0 = () => ({ total: { people: 0, visits: 0 }, compared: false, age: [], insurance: [], city: [], town: [] })
+  const bitBody = () => ({
+    v: 1,
+    mix: { all: mix0(), new: mix0() },
+    hours: { hours: [], rows: [], unknown: 0, peak: null },
+    doctors: { kind: 'single' },
+    sunap: null,
+    sunapDoctors: null,
+    period: null,
+    checks: { noChart: 0, duplicate: 0, noFirst: 0 },
+  })
+  const bodyOf = (part: string): unknown => (part === 'bit' ? bitBody() : part === 'split' ? { v: 1, split: null } : { v: 1, totals: noTabs() })
+  const row = (key: string, part: string, span: object, asOf: string, body: unknown = bodyOf(part)) => ({ key, part, asOf, span: { ...span }, sig: SIG, body })
+  const boardRow = (body: unknown = { v: 1, totals: noTabs() }) => row('q30d', 'board', Q30, '2026-12-02', body)
+  const withTotals = (over: Record<string, unknown>) => boardRow({ v: 1, totals: { ...noTabs(), ...over } })
+
+  it('AC-10007.1: board 칸은 q7d·q30d·q90d·q12m·m01~m12·ytd 열쇠와 짝이고, 몸 { v: 1, totals }는 같은 값의 새 객체로 지난다', () => {
+    for (const key of ['q7d', 'q30d', 'q90d', 'q12m']) {
+      const value = row(key, 'board', Q30, '2026-12-02')
+      const checked = validateSnapshotRow(value)
+      expect(checked).toEqual(value)
+      expect(checked).not.toBe(value)
+      expect(checked!.body).not.toBe(value.body)
+      expect((checked!.body as { totals: BoardTotals }).totals).not.toBe((value.body as { totals: BoardTotals }).totals)
+    }
+    expect(validateSnapshotRow(row('m11', 'board', M11, '2026-11-30'))).not.toBeNull()
+    expect(validateSnapshotRow(row('ytd', 'board', YTD, '2026-11-30'))).not.toBeNull()
+  })
+
+  it('AC-10007.1: all 열쇠의 board 줄은 짝이 아니라 null이다(board는 기간 열쇠에만)', () => {
+    expect(validateSnapshotRow(row('all', 'board', ALL, '2026-11-30'))).toBeNull()
+  })
+
+  it('AC-10007.1: ytd 열쇠는 bit·split·board 칸에 쓰고 wide·report와는 짝이 아니다', () => {
+    for (const part of ['bit', 'split', 'board']) expect(validateSnapshotRow(row('ytd', part, YTD, '2026-11-30'))).not.toBeNull()
+    expect(validateSnapshotRow(row('ytd', 'wide', { ...YTD, prevFrom: null, prevTo: null }, '2026-11-30', { v: 1, dropoff: null, values: null }))).toBeNull()
+    expect(validateSnapshotRow(row('ytd', 'wide', YTD, '2026-11-30', { v: 1, dropoff: null, values: null }))).toBeNull()
+  })
+
+  it.each([
+    ['1월 1일이 아닌 날부터', { ...YTD, from: '2026-01-02' }, '2026-11-30'],
+    ['해를 넘어 끝남', { ...YTD, to: '2027-01-03' }, '2027-01-03'],
+    ['견줄 기간이 없음', { ...YTD, prevFrom: null, prevTo: null }, '2026-11-30'],
+  ])('AC-10007.1: ytd 기간이 %s이면 null', (_name, span, asOf) => {
+    expect(validateSnapshotRow(row('ytd', 'board', span, asOf))).toBeNull()
+    expect(validateSnapshotRow(row('ytd', 'split', span, asOf))).toBeNull()
+  })
+
+  it('AC-10007.2: board 몸 검사는 totals를 validateBoardTotals(lib/payload/board)에 넘기고, 그 검사가 null이면 줄을 버린다', () => {
+    vi.mocked(validateBoardTotals).mockClear()
+    const value = boardRow()
+    expect(validateSnapshotRow(value)).not.toBeNull()
+    expect(validateBoardTotals).toHaveBeenCalledWith(noTabs())
+    vi.mocked(validateBoardTotals).mockReturnValueOnce(null)
+    expect(validateSnapshotRow(boardRow())).toBeNull()
+  })
+
+  it.each<[string, () => unknown]>([
+    ['몸 열쇠가 하나 더(rows)', () => boardRow({ v: 1, totals: noTabs(), rows: [] })],
+    ['몸 v = 2', () => boardRow({ v: 2, totals: noTabs() })],
+    ['몸에 totals가 없음', () => boardRow({ v: 1 })],
+    ['몸이 배열', () => boardRow([noTabs()])],
+    ['totals가 null', () => boardRow({ v: 1, totals: null })],
+    ['totals에 정해 둔 열쇠 밖의 칸(charts)', () => withTotals({ charts: null })],
+    ['totals v = 2', () => withTotals({ v: 2 })],
+    ['탭 칸이 빠짐', () => boardRow({ v: 1, totals: { v: 1, summary: null } })],
+    ['차트번호 모양 글(숫자 5자리 이상) 값', () => withTotals({ summary: { top: chartLike() } })],
+    ['차트번호 모양 글 열쇠', () => withTotals({ summary: { [chartLike()]: 1 } })],
+    ["'YYYY-MM-DD' 날짜 줄 목록", () => withTotals({ retention: { days: ['2026-11-03', '2026-11-04'] } })],
+    ['NaN 숫자', () => withTotals({ ops: { n: Number.NaN } })],
+  ])('AC-10007.2·AC-10024.1: board 몸에 %s이면 줄을 버린다(null)', (_name, make) => {
+    expect(validateSnapshotRow(make())).toBeNull()
+  })
+
+  it('AC-10007.1: board 몸 크기 한도는 1,048,576바이트다(N바이트는 지나고 N + 1바이트는 걸린다)', () => {
+    expect(SNAPSHOT_BOARD_BYTES).toBe(1_048_576)
+    expect(SNAPSHOT_PART_BYTES.board).toBe(SNAPSHOT_BOARD_BYTES)
+    // 탭 모양 검사는 lib/payload/board 몫이라 여기서는 그 검사를 지난 것으로 두고 크기만 본다
+    const padded = (n: number) => ({ v: 1, totals: { ...noTabs(), summary: { pad: 'x'.repeat(n) } } })
+    const base = jsonbBytes(padded(0))
+    const exact = padded(SNAPSHOT_BOARD_BYTES - base)
+    expect(jsonbBytes(exact)).toBe(SNAPSHOT_BOARD_BYTES)
+    vi.mocked(validateBoardTotals).mockImplementationOnce((value) => value as BoardTotals)
+    expect(validateSnapshotRow(boardRow(exact))).not.toBeNull()
+    vi.mocked(validateBoardTotals).mockImplementationOnce((value) => value as BoardTotals)
+    expect(validateSnapshotRow(boardRow(padded(SNAPSHOT_BOARD_BYTES - base + 1)))).toBeNull()
   })
 })

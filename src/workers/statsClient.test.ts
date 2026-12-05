@@ -14,11 +14,13 @@ import type {
 import { AnalyzeError } from './runAnalysis'
 import {
   createStatsWorker,
+  requestBoard,
   requestInjWeek,
   requestLoad,
   requestSections,
   requestSplit,
   STATS_TIMEOUT_MS,
+  toBoardAppts,
   type WorkerLike,
 } from './statsClient'
 
@@ -860,5 +862,105 @@ describe('AC-8401.1 requestInjWeek — 가짜 Worker', () => {
     const error = await unknown
     expect(error.code).toBe('E-ANALYZE-FAILED')
     expect(error.message).not.toContain(leak)
+  })
+})
+
+// 통계 카드 새 합계(spec stats-board AC-10007.1·AC-10024.1, design.md §4). Worker 'board' 일에는 기간·견줄 기간·오늘과
+// 예약 탭 예약의 여섯 칸(차트·날·시행자·종류·상태·만든 날)만 간다. 답은 합계(BoardTotals)뿐이다. 차트번호 모양 글은 소스에 통째로 쓰지 않고 이어 만든다
+describe('AC-10007.1 requestBoard — 가짜 Worker', () => {
+  const chartLike = () => ['6', '00004'].join('')
+  const APPT = { chart: chartLike(), day: '2026-10-20', staff: 's1', kind: 'k1', state: 'noshow' as const, made: null }
+  const ASKED = { from: '2026-10-01', to: '2026-10-31', previous: { from: '2026-09-01', to: '2026-09-30' }, today: '2026-11-01', appts: [APPT] }
+  const TOTALS = { v: 1 as const, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+  const boardIdOf = (fake: ReturnType<typeof fakeWorker>) => (fake.sent.at(-1) as { streamId: string }).streamId
+
+  it('AC-10007.1·AC-10024.1: Worker에는 기간·견줄 기간·오늘·예약 여섯 칸·일 번호(board-N)만 새로 만들어 간다', () => {
+    const fake = fakeWorker()
+    const appt = { ...APPT, name: '가짜 환자', memo: '가짜 메모', phone: '가짜' }
+    void requestBoard(fake.like, { ...ASKED, appts: [appt], previous: { ...ASKED.previous, name: '가짜 이름' } as never, hospitalName: '가짜의원' } as never)
+    const streamId = boardIdOf(fake)
+    expect(streamId).toMatch(/^board-\d+$/)
+    expect(fake.sent).toEqual([{ type: 'board', streamId, from: ASKED.from, to: ASKED.to, previous: ASKED.previous, today: ASKED.today, appts: [APPT] }])
+    const sent = fake.sent[0] as { appts: unknown[] }
+    expect(sent.appts[0]).not.toBe(appt)
+    expect(JSON.stringify(fake.sent)).not.toContain('가짜')
+  })
+
+  it('AC-10007.1: 견줄 기간·예약이 없으면 previous null · appts []', () => {
+    const fake = fakeWorker()
+    void requestBoard(fake.like, { from: ASKED.from, to: ASKED.to, today: ASKED.today })
+    expect(fake.sent).toEqual([{ type: 'board', streamId: boardIdOf(fake), from: ASKED.from, to: ASKED.to, previous: null, today: ASKED.today, appts: [] }])
+  })
+
+  it('AC-10007.1: board-result의 합계로 resolve(못 센 답 null도), 듣기를 떼고 Worker는 끝내지 않는다. 번호는 다른 일과 겹치지 않는다', async () => {
+    const fake = fakeWorker()
+    const running = requestBoard(fake.like, ASKED)
+    const streamId = boardIdOf(fake)
+    fake.reply({ type: 'sections-result', streamId, view: { kind: 'none' } }) // 다른 종류의 답은 받지 않는다
+    fake.reply({ type: 'board-result', streamId, totals: TOTALS })
+    await expect(running).resolves.toEqual(TOTALS)
+    expect(fake.worker.terminate).not.toHaveBeenCalled()
+    expect(fake.worker.onmessage).toBeNull()
+    const none = requestBoard(fake.like, ASKED)
+    fake.reply({ type: 'board-result', streamId: boardIdOf(fake), totals: null })
+    await expect(none).resolves.toBeNull()
+    void requestSections(fake.like, RANGE)
+    void requestBoard(fake.like, ASKED)
+    const ids = fake.sent.map((message) => (message as { streamId: string }).streamId)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('AC-10007.1: 정해 둔 시간은 120초이고 failed 번호는 표에 있는 것만 옮긴다', async () => {
+    vi.useFakeTimers()
+    const fake = fakeWorker()
+    const failure = failureOf(requestBoard(fake.like, ASKED))
+    await vi.advanceTimersByTimeAsync(STATS_TIMEOUT_MS)
+    expect((await failure).code).toBe('E-ANALYZE-TIMEOUT')
+    const leak = failureOf(requestBoard(fake.like, ASKED))
+    fake.reply({ type: 'failed', streamId: boardIdOf(fake), code: `차트 ${chartLike()}` })
+    expect((await leak).code).toBe('E-ANALYZE-FAILED')
+  })
+})
+
+// 예약 탭 예약 → Worker 예약 여섯 칸(spec stats-board AC-10007.3). 이름·메모·전화 등 다른 칸은 버린다.
+// 상태: 취소 → cancel, 안 옴(직접 또는 비트 도착 표시) → noshow, 처음 자리가 있거나 구글에서 변경 색 → change, 그 밖 → came. 만든 날 = 한국 날짜
+describe('AC-10007.3 toBoardAppts', () => {
+  const chartLike = () => ['5', '00005'].join('')
+  type Row = Parameters<typeof toBoardAppts>[0][number]
+  const row = (over: Partial<Row> = {}): Row => ({
+    chart: chartLike(),
+    day: '2026-11-20',
+    staffId: 's1',
+    kindId: 'k1',
+    status: 'auto',
+    auto: null,
+    origDay: null,
+    gMoved: false,
+    createdAt: '2026-11-18T15:30:00+00:00', // 한국 11월 19일 0시 30분
+    ...over,
+  })
+
+  it('AC-10007.3: 여섯 칸만 새로 만든다 — 만든 날은 한국 날짜, 차트번호 없음은 빈 글, 시행자 없음은 null', () => {
+    const extra = { ...row(), name: '가짜 환자', memo: '가짜 메모' }
+    expect(toBoardAppts([extra])).toEqual([{ chart: chartLike(), day: '2026-11-20', staff: 's1', kind: 'k1', state: 'came', made: '2026-11-19' }])
+    expect(toBoardAppts([row({ chart: null, staffId: null })])[0]).toMatchObject({ chart: '', staff: null })
+    expect(JSON.stringify(toBoardAppts([extra]))).not.toContain('가짜')
+  })
+
+  it.each<[string, Partial<Row>, string]>([
+    ['취소', { status: 'cancel', auto: 'came', origDay: '2026-11-19' }, 'cancel'],
+    ['직접 안 옴', { status: 'noshow', origDay: '2026-11-19' }, 'noshow'],
+    ['비트 도착 표시 안 옴', { status: 'auto', auto: 'noshow' }, 'noshow'],
+    ['처음 자리가 있음(옮긴 예약)', { origDay: '2026-11-19' }, 'change'],
+    ['구글 변경 색', { gMoved: true }, 'change'],
+    ['직접 왔음', { status: 'came' }, 'came'],
+    ['비트 도착 표시 왔음', { auto: 'came' }, 'came'],
+    ['표시 없음', {}, 'came'],
+  ])('AC-10007.3: %s → %s', (_name, over, state) => {
+    expect(toBoardAppts([row(over)])[0]!.state).toBe(state)
+  })
+
+  it('AC-10007.3: 만든 시각이 날짜 모양이 아니면 made null', () => {
+    expect(toBoardAppts([row({ createdAt: '' }), row({ createdAt: '가짜' })]).map((appt) => appt.made)).toEqual([null, null])
   })
 })

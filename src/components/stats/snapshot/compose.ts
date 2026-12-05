@@ -1,3 +1,4 @@
+import type { BoardTotals } from '@/lib/analytics/board'
 import { monthOf } from '@/lib/analytics/dates'
 import { formatRxVisitSplit, rxVisitHeadline } from '@/lib/analytics/rxVisitSplit'
 import { isStale } from '@/lib/snapshot/keys'
@@ -6,7 +7,9 @@ import type { BitSectionsView } from '@/types/stats'
 
 // 읽은 저장본 줄 합치기(spec stats-snapshot AC-4202.8). 관리자 보는 의원 화면이 고른 열쇠의 줄과 all 줄을 섹션 값·처방별 신환·재진·
 // 만든 줄·보고 숫자로 묶는다. 같은 열쇠의 split·rx 줄은 bit 줄과 asOf·span·sig가 모두 같을 때만 쓴다 — 앞 저장에서 남은 줄(예: rx가
-// 1MB를 넘어 그날 저장하지 못함)을 섞지 않으려고. all wide 줄(2년 메모리 값)은 sig가 같을 때만 쓴다. 보고 숫자는 저장한 그대로 둔다
+// 1MB를 넘어 그날 저장하지 못함)을 섞지 않으려고. all wide 줄(2년 메모리 값)은 sig가 같을 때만 쓴다. 보고 숫자는 저장한 그대로 둔다.
+// 통계 카드(spec stats-board AC-10007.4): 같은 열쇠 board 줄도 bit 줄과 같은 저장일 때만 SnapshotReady.board로 쓰고, m 열쇠 board 줄은
+// 고른 기간과 상관없이 그 달('YYYY-MM' = span 첫날의 달) 합계로 months에 모은다(12달 그림용)
 
 type RowOf<P extends SnapshotPart> = Extract<SavedSnapshotRow, { part: P }>
 
@@ -64,10 +67,17 @@ function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: str
     updatedAt: bit.updatedAt,
     asOf: bit.asOf,
     stale: isStale(bit.key, 'bit', bit.asOf, today),
+    board: usable(rowOf(rows, want.key, 'board'))?.body.totals ?? null,
   }
 }
 
-/** 고른 기간의 열쇠 상태(custom·old·none·ready)와 all 보고 숫자(기간 고르기와 상관없음) */
+// m 열쇠 board 줄 → 'YYYY-MM' → 합계
+function monthsOf(rows: readonly SavedSnapshotRow[]): Partial<Record<string, BoardTotals>> {
+  const boards = rows.filter((row): row is RowOf<'board'> => row.part === 'board' && /^m\d{2}$/.test(row.key))
+  return Object.fromEntries(boards.map((row) => [monthOf(row.span.from), row.body.totals]))
+}
+
+/** 고른 기간의 열쇠 상태(custom·old·none·ready)와 all 보고 숫자 · m 열쇠 board 합계(둘 다 기간 고르기와 상관없음) */
 export function composeSnapshot(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: string): ComposedSnapshot {
-  return { key: keyOf(rows, want, today), report: reportOf(rows, today) }
+  return { key: keyOf(rows, want, today), report: reportOf(rows, today), months: monthsOf(rows) }
 }

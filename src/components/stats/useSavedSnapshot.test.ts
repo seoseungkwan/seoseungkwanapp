@@ -189,3 +189,29 @@ describe('useSavedSnapshot (AC-4204.1)', () => {
     expect(readSnapshots).toHaveBeenCalledTimes(1)
   })
 })
+
+// 통계 카드 board 칸(spec stats-board AC-10007.4). 읽기 함수(readSnapshots)는 고른 열쇠 · all과 함께 m01~m12의 board 줄도 준다
+// (저장소 시험 snapshots.test.ts). 훅은 같은 열쇠로 한 번 읽고, 합친 답에 고른 열쇠 board(SnapshotReady.board)와 달마다 board(months)가 든다
+describe('useSavedSnapshot — board · months (AC-10007.4)', () => {
+  const TOTALS = { v: 1 as const, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+  const boardOf = (key: 'q30d' | 'm10' | 'm11', from: string, to: string): SavedSnapshotRow => ({
+    key,
+    part: 'board',
+    asOf: to,
+    span: { from, to, prevFrom: '2026-01-01', prevTo: '2026-01-30' },
+    sig: 's0123456789abcdef',
+    body: { v: 1, totals: TOTALS },
+    updatedAt: '2026-12-02T23:52:00Z',
+  })
+
+  it('AC-10007.4: m 열쇠 board 줄은 고른 기간(custom)과 상관없이 months에 든다 — 읽기는 한 번, 열쇠는 그대로', async () => {
+    const rows = [REPORT_ROW, boardOf('m10', '2026-10-01', '2026-10-31'), boardOf('m11', '2026-11-01', '2026-11-30')]
+    vi.mocked(readSnapshots).mockResolvedValue(rows)
+    const view = draw(true, CUSTOM)
+    await waitFor(() => expect(view.result.current.kind).toBe('done'))
+    expect(readSnapshots).toHaveBeenCalledTimes(1)
+    expect(readSnapshots).toHaveBeenCalledWith(['all'])
+    expect(view.result.current).toEqual(doneOf(rows, CUSTOM))
+    expect(view.result.current).toMatchObject({ kind: 'done', months: { '2026-10': TOTALS, '2026-11': TOTALS } })
+  })
+})

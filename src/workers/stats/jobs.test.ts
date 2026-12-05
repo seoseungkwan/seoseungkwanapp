@@ -11,6 +11,7 @@ import type {
   BitSectionsView,
   DoctorLines,
   RxSplitView,
+  StatsBoardRequest,
   StatsLoaded,
   StatsLoadRequest,
   StatsSectionsRequest,
@@ -34,6 +35,7 @@ import {
   toVisitRows,
 } from './helperData'
 import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
+import { boardJob } from './board'
 import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
 
 // 부른 인자를 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다(rx-month-once AC-4301.3)
@@ -3600,5 +3602,89 @@ describe('AC-2301.6 loadJob: monthOnce가 있고 접수 줄 진료의(extra)가 
     }
     expectNoPatientData(agg)
     expect(textsIn(agg).some((text) => text.startsWith('D900'))).toBe(false)
+  })
+})
+
+// ── stats-board: Worker 'board' 일(spec stats-board AC-10007.1·AC-10024.1, design.md §4) ──
+// 남긴 메모리(BitMemory)의 도우미 답 그대로 + 실은 묶음 + 화면이 준 예약으로 computeBoard를 부르고 합계만 보낸다(board.ts boardJob).
+// 메모리를 바꾸지 않는다. 계산이 터지면 번호만 보낸다. 날짜·예약은 지어낸 값이다
+describe('AC-10007.1 Worker 일: board', () => {
+  const boardRequest = (streamId: string, over: Partial<StatsBoardRequest> = {}): StatsBoardRequest => ({
+    type: 'board',
+    streamId,
+    from: OCTOBER_ON.from,
+    to: OCTOBER_ON.to,
+    previous: SEPTEMBER,
+    today: TODAY,
+    appts: [],
+    ...over,
+  })
+  async function loadedWith(id: string, text: string, over: Partial<StatsLoadRequest> = {}) {
+    const hosted = hostUnderTest()
+    bridgeMessages(id, text).forEach((m) => hosted.host.fromBridge(m))
+    await hosted.host.load(loadRequest(id, over))
+    hosted.sent.length = 0
+    return hosted
+  }
+
+  it('AC-10007.1: 불러오기 전이면 board-result totals null을 받은 번호로 돌려준다', () => {
+    const { host, sent } = hostUnderTest()
+    host.board(boardRequest('b1'))
+    expect(sent).toEqual([{ type: 'board-result', streamId: 'b1', totals: null }])
+  })
+
+  it('AC-10007.1·AC-10024.1: 불러온 뒤면 board-result에 boardJob 합계를 보내고, 메모리를 바꾸지 않아 또 물어도 같다', async () => {
+    const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
+    const memory = host.memory()
+    host.board(boardRequest('b1'))
+    host.board(boardRequest('b2', { previous: null }))
+    host.board(boardRequest('b3'))
+    expect(sent.map((m) => [m.type, m.streamId])).toEqual([
+      ['board-result', 'b1'],
+      ['board-result', 'b2'],
+      ['board-result', 'b3'],
+    ])
+    const bit = loadJob(v6Json(), RX_OPTS).bit
+    const totals = sent.map((m) => (m.type === 'board-result' ? m.totals : undefined))
+    expect(totals[0]).toEqual(boardJob(bit, boardRequest('x')))
+    expect(totals[1]).toEqual(boardJob(bit, boardRequest('x', { previous: null })))
+    expect(totals[2]).toEqual(totals[0])
+    expect(totals[0]).not.toBeNull()
+    expect(host.memory()).toBe(memory)
+    expectNoPatientData(sent)
+  })
+
+  it('AC-10007.1: 계산이 터져도 번호만 보낸다(예외 내용 없음)', async () => {
+    const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
+    const leak = `차트 ${chart(1)}`
+    const broken = boardRequest('b1')
+    Object.defineProperty(broken, 'appts', {
+      get() {
+        throw new Error(leak)
+      },
+    })
+    host.board(broken)
+    expect(sent).toEqual([{ type: 'failed', streamId: 'b1', code: 'E-ANALYZE-FAILED' }])
+    expect(JSON.stringify(sent)).not.toContain(leak)
+  })
+})
+
+describe('AC-10007.1 stats.worker.ts: board를 일에 잇는다', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('AC-10007.1: 화면의 board → board-result', SLOW, async () => {
+    const posted: StatsWorkerMessage[] = []
+    const scope = {
+      onmessage: null as ((event: { data: unknown; ports: readonly MessagePort[] }) => void) | null,
+      postMessage: (message: StatsWorkerMessage) => posted.push(message),
+    }
+    vi.stubGlobal('self', scope)
+    await import('../stats.worker')
+    const request: StatsBoardRequest = { type: 'board', streamId: 'b1', from: '2026-10-01', to: '2026-10-31', previous: null, today: TODAY, appts: [] }
+    scope.onmessage?.({ data: request, ports: [] })
+    expect(posted).toEqual([{ type: 'board-result', streamId: 'b1', totals: null }])
   })
 })

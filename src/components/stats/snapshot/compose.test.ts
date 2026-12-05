@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { BoardTotals } from '@/lib/analytics/board'
 import { formatRxVisitSplit, rxVisitHeadline } from '@/lib/analytics/rxVisitSplit'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { SavedSnapshotRow, SnapshotBitBody, SnapshotSpan, SnapshotWant } from '@/types/snapshot'
@@ -121,6 +122,7 @@ describe('AC-4202.8 composeSnapshot — 열쇠', () => {
       updatedAt: SAVED_AT,
       asOf: AS_OF,
       stale: false,
+      board: null, // board 줄이 없다(spec stats-board AC-10007.4)
     })
   })
 
@@ -181,5 +183,49 @@ describe('AC-4202.8 composeSnapshot — 보고', () => {
   it('AC-4202.8 report 줄이 없으면 null, 어제보다 옛 줄은 오래됨', () => {
     expect(composeSnapshot([bitRow()], Q30, TODAY).report).toBeNull()
     expect(composeSnapshot([reportRow()], Q30, '2026-12-05').report?.stale).toBe(true)
+  })
+})
+
+// ── 통계 카드 board 칸(spec stats-board AC-10007.4) ──
+// 고른 열쇠의 board 줄 → SnapshotReady.board(bit 줄과 같은 asOf·span·sig일 때만), m 열쇠 board 줄 → months('YYYY-MM' → 합계, 고른 기간과 상관없음).
+// 합계 값은 지어낸 모양이다(검사는 validate 몫이라 compose는 몸을 그대로 옮긴다)
+describe('AC-10007.4 composeSnapshot — board · months', () => {
+  const totals = (mark: number): BoardTotals => ({ v: 1, summary: { mark } as never, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
+  const boardRow = (key: SavedSnapshotRow['key'] = 'q30d', over: Base = {}, body = totals(1)): SavedSnapshotRow => ({ key, part: 'board', ...base(over), body: { v: 1, totals: body } }) as SavedSnapshotRow
+  const monthBoard = (key: SavedSnapshotRow['key'], month: string, mark: number): SavedSnapshotRow =>
+    boardRow(key, { asOf: `${month}-28`, span: { from: `${month}-01`, to: `${month}-28`, prevFrom: '2020-01-01', prevTo: '2020-01-28' } }, totals(mark))
+
+  it('AC-10007.4: 고른 열쇠에 board 줄이 있으면 SnapshotReady.board = 그 줄의 totals', () => {
+    const { key } = composeSnapshot([...all(), boardRow()], Q30, TODAY)
+    expect(key.kind === 'ready' && key.board).toEqual(totals(1))
+  })
+
+  it('AC-10007.4: board 줄이 없거나 bit 줄과 asOf·span·sig가 다르면(앞 저장에서 남은 줄) board null', () => {
+    const none = composeSnapshot(all(), Q30, TODAY).key
+    expect(none.kind === 'ready' && none.board).toBeNull()
+    for (const over of [{ asOf: '2026-12-01', span: { ...SPAN, to: '2026-12-01' } }, { span: { ...SPAN, prevFrom: '2026-10-03' } }, { sig: OTHER_SIG }]) {
+      const { key } = composeSnapshot([...all(), boardRow('q30d', over)], Q30, TODAY)
+      expect(key.kind === 'ready' && key.board).toBeNull()
+    }
+  })
+
+  it('AC-10007.4: m 열쇠 board 줄은 span 첫날의 달로 months에 들고, 고른 기간(custom·old·다른 열쇠)과 상관없다', () => {
+    const rows = [...all(), monthBoard('m11', '2026-11', 11), monthBoard('m01', '2026-01', 1), monthBoard('m12', '2025-12', 12)]
+    const expected = { '2026-11': totals(11), '2026-01': totals(1), '2025-12': totals(12) }
+    expect(composeSnapshot(rows, Q30, TODAY).months).toEqual(expected)
+    expect(composeSnapshot(rows, { kind: 'custom' }, TODAY).months).toEqual(expected)
+    expect(composeSnapshot(rows, { kind: 'old' }, TODAY).months).toEqual(expected)
+  })
+
+  it('AC-10007.4: q·ytd 열쇠 board 줄은 months에 넣지 않고, m 열쇠 board 줄이 없으면 months는 빈 객체다', () => {
+    const ytd = boardRow('ytd', { asOf: '2026-11-30', span: { from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-11-30' } })
+    expect(composeSnapshot([...all(), boardRow(), ytd], Q30, TODAY).months).toEqual({})
+  })
+
+  it('AC-10007.4: m 열쇠를 고르면 그 달 board가 SnapshotReady.board이고 months에도 든다', () => {
+    const rows = [bitRow('m11', { asOf: '2026-11-30', span: M11 }), boardRow('m11', { asOf: '2026-11-30', span: M11 }, totals(11))]
+    const composed = composeSnapshot(rows, { kind: 'key', key: 'm11', month: '2026-11' }, TODAY)
+    expect(composed.key.kind === 'ready' && composed.key.board).toEqual(totals(11))
+    expect(composed.months).toEqual({ '2026-11': totals(11) })
   })
 })
