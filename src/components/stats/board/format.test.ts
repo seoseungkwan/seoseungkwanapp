@@ -118,6 +118,21 @@ describe('AC-10004.3: 변화 한 모양 — ▲ 절대값 +비율% · %p · 줄�
     expect(deltaView(delta(-1.05, null, '%', true), Number.NaN)?.text).toBe('▼ 1.0')
   })
 
+  it('AC-10037.1: 넘긴 now가 없으면(null · undefined) 변화에 실린 d.now로 ▲ 앞%→이번%를 쓴다(단위 없는 ▲ 2.1이 아니다)', () => {
+    const withNow = (abs: number, now: number, better: 'up' | 'down' = 'up'): Delta => ({ abs, pct: null, unit: '%', rate: true, better, now })
+    expect(deltaText(withNow(2.1, 8.4))).toBe('▲ 6.3%→8.4%')
+    expect(deltaView(withNow(2.1, 8.4))?.text).toBe('▲ 6.3%→8.4%')
+    expect(deltaView(withNow(-1.05, 30.27), null)?.text).toBe('▼ 31.3%→30.2%')
+    expect(deltaView(withNow(-1.05, 30.27), undefined)?.text).toBe('▼ 31.3%→30.2%')
+    expect(deltaView(withNow(-2.1, 17.4, 'down'))).toMatchObject({ tone: 'good', text: '▼ 19.5%→17.4%' })
+    expect(deltaText(withNow(0.04, 30))).toBe('– 그대로')
+  })
+
+  it('AC-10037.1: 넘긴 now가 있으면 그 값이 d.now보다 이긴다', () => {
+    const d: Delta = { abs: 2.1, pct: null, unit: '%', rate: true, better: 'up', now: 8.4 }
+    expect(deltaView(d, 9)?.text).toBe('▲ 6.9%→9.0%')
+  })
+
   it('AC-10034.6: 비율 아닌 변화는 이번 값을 줘도 그대로다', () => {
     expect(deltaView(delta(50, 23.47, '명'), 263)?.text).toBe('▲ 50명 +23.4%')
   })
