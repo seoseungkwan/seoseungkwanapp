@@ -1289,3 +1289,118 @@ describe('AC-4201.7 두 번 돌려도 같음 · 이 표 밖은 안 바뀜', SLOW
     expect(before.policies.filter(isNewPolicy)).toHaveLength(0)
   })
 })
+
+// ── 내 병원 저장본 보기(stats-board REQ-10006 AC-10006.3, design.md '데이터 흐름' 3) ─────────────────
+// 우리 병원 원장이 비트 PC가 아닌 곳(휴대폰·다른 PC)에서 통계 화면을 열면 앱이 readSnapshots(열쇠 목록 · 열쇠·칸 차례)로 저장본을 읽는다.
+// 새 정책·SQL 없이 지금 정책 '내 병원 통째 저장본 읽기'로 자기 병원 줄만 받고 다른 병원 줄은 0줄임을 못 박는다.
+// 운영 DB와 같게 migration 폴더의 **모든** 파일(이 파일 뒤에 붙은 것까지, 파일 이름 차례)을 돌린 DB를 따로 만들어 본다
+describe('AC-10006.3 원장이 다른 PC에서 내 병원 저장본 읽기(지금 정책 그대로)', SLOW, () => {
+  const ALL_NAMES = readdirSync(fileOf('./migrations/'))
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+  // 앱이 고른 열쇠와 'all'을 읽는 문장 모양(src/lib/storage/snapshots.ts readSnapshots: in('period_key') · 열쇠·칸 차례)
+  const KEYS = ['q30d', 'all']
+  const appRead = () =>
+    rows(`select hospital_id, period_key, part from public.${TABLE} where period_key = any($1::text[]) order by period_key, part`, [KEYS])
+  const seen = async () => (await appRead()).map((r) => [LABEL[String(r.hospital_id)] ?? '?', r.period_key, r.part])
+  // 저장본을 쓰는 원장은 셋(HA·HB·HF), 셋 다 같은 열쇠·칸 줄이 있다
+  const OWNERS = [HA, HB, HF]
+  async function seedOwners() {
+    for (const h of OWNERS) {
+      await put({ hospital_id: h, ...rowOf('q30d', 'bit', '2026-12-02') })
+      await put({ hospital_id: h, ...rowOf('q30d', 'split', '2026-12-02') })
+      await put({ hospital_id: h, ...rowOf('all', 'report', '2026-12-02') })
+    }
+  }
+  let chained: PGlite // 이 describe 밖 시험이 쓰는 DB(지금 사슬 → 이 파일 두 번)
+  let live: PGlite // migration 폴더 모든 파일
+  let liveShape: Shape
+
+  beforeAll(async () => {
+    live = await PGlite.create()
+    await migrate(live)
+    for (const name of ALL_NAMES.filter((one) => one >= FILE_NAME)) await live.exec(read(`./migrations/${name}`))
+    liveShape = await shapeOf(live)
+    // 이 describe 안 시험(과 바깥 beforeEach의 resetData)은 live DB로 돈다
+    chained = db
+    db = live
+  }, 300_000)
+
+  afterAll(async () => {
+    db = chained
+    await live.close()
+  })
+
+  it("AC-10006.3: 모든 migration 뒤에도 stats_snapshots 읽기 정책은 지금 것 그대로다 — permissive 읽기는 '내 병원 통째 저장본 읽기'(my_hospital_id)와 '관리자 보는 의원 읽기' 둘, restrictive는 '보는 중에는 그 의원만 · 쓰기 없음' 하나다(새 정책 없음)", () => {
+    const mine = liveShape.policies.filter((p) => p.schemaname === 'public' && p.tablename === TABLE)
+    const reading = mine.filter((p) => p.cmd === 'SELECT' || p.cmd === 'ALL')
+    expect(reading.map((p) => p.policyname).sort()).toEqual([OWN_POLICIES[0], VIEW_POLICY, GUARD_POLICY].sort())
+    const byName = (name: string) => reading.find((p) => p.policyname === name)
+    expect(byName(OWN_POLICIES[0])).toMatchObject({ cmd: 'SELECT', permissive: 'PERMISSIVE', roles: ['authenticated'], with_check: null })
+    expect(squash(byName(OWN_POLICIES[0])?.qual)).toMatch(MINE_QUAL)
+    expect(byName(VIEW_POLICY)).toMatchObject({ cmd: 'SELECT', permissive: 'PERMISSIVE', roles: ['authenticated'], with_check: null })
+    expect(squash(byName(VIEW_POLICY)?.qual)).toMatch(VIEW_QUAL)
+    expect(byName(GUARD_POLICY)).toMatchObject({ cmd: 'ALL', permissive: 'RESTRICTIVE', roles: ['authenticated'] })
+    expect(squash(byName(GUARD_POLICY)?.qual)).toMatch(GUARD_QUAL)
+    // 이 파일이 만든 정책 모양과 글자 그대로다(뒤 migration이 고치지 않았다)
+    const ofTable = (shape: Shape) => shape.policies.filter((p) => p.tablename === TABLE)
+    expect(ofTable(liveShape)).toEqual(ofTable(first))
+  })
+
+  it('AC-10006.3: 승인된 원장이 앱 읽기 문장(고른 열쇠 · all)으로 읽으면 자기 병원 줄만 받고 다른 병원 줄은 0줄이다', async () => {
+    await seedOwners()
+    const got: Record<string, unknown[]> = {}
+    for (const [name, user] of [
+      ['A', A],
+      ['B', B],
+      ['F', F],
+    ] as const) {
+      await become(user)
+      got[name] = await seen()
+    }
+    const own = (label: string) => [
+      [label, 'all', 'report'],
+      [label, 'q30d', 'bit'],
+      [label, 'q30d', 'split'],
+    ]
+    expect(got).toEqual({ A: own('A'), B: own('B'), F: own('F') })
+  })
+
+  it('AC-10006.3: 원장이 다른 병원 id를 콕 집어 읽어도 0줄이고, 다른 병원 줄 수를 세어도 0이다', async () => {
+    await seedOwners()
+    await become(F)
+    for (const other of [HA, HB]) {
+      expect(await rows(`select period_key from public.${TABLE} where hospital_id = $1`, [other])).toEqual([])
+      expect(await rows(`select count(*)::int as n from public.${TABLE} where hospital_id = $1`, [other])).toEqual([{ n: 0 }])
+    }
+    expect(await rows(`select count(*)::int as n from public.${TABLE} where hospital_id <> $1`, [HF])).toEqual([{ n: 0 }])
+  })
+
+  it('AC-10006.3: 저장본이 없는 병원 원장은 0줄이고(다른 병원 줄이 있어도), 데스크·승인 대기·거절·병원 없음은 표로 한 줄도 못 읽는다(지금 그대로 — 데스크는 통계 탭이 없다)', async () => {
+    // HA·HB만 줄이 있다 — HF 원장은 빈 목록(화면은 '아직 저장된 숫자가 없어요')
+    for (const h of [HA, HB]) await put({ hospital_id: h, ...rowOf('q30d', 'bit', '2026-12-02') })
+    const got: Record<string, unknown[]> = {}
+    for (const [name, user] of [
+      ['F', F],
+      ['K', K],
+      ['J', J],
+      ['C', C],
+      ['R', R],
+      ['E', E],
+    ] as const) {
+      await become(user)
+      got[name] = await seen()
+    }
+    expect(got).toEqual({ F: [], K: [], J: [], C: [], R: [], E: [] })
+  })
+
+  it('AC-10006.3: 원장 길은 읽기만 넓히지 않는다 — 다른 병원 줄 고치기는 0줄이고 지우기는 권한 없음(42501)이다(줄 그대로)', async () => {
+    await seedOwners()
+    const keep = await dumpOwn()
+    await become(F)
+    expect(await outcome(() => db.query(`update public.${TABLE} set as_of = as_of where hospital_id <> $1`, [HF]))).toBe('ok 0')
+    await become(F)
+    expect(await outcome(() => db.query(`delete from public.${TABLE} where hospital_id <> $1`, [HF]))).toBe('error 42501')
+    expect(await dumpOwn()).toEqual(keep)
+  })
+})

@@ -13,6 +13,7 @@ import { readDoctorLines } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice, saveInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
+import { readSnapshotMarks, readSnapshots, saveSnapshots } from '@/lib/storage/snapshots'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { listSunapDays, loadSunapSettings, type SunapDay } from '@/lib/storage/sunap'
@@ -29,6 +30,7 @@ import type { DayPayload, MonthSections } from '@/types/payload'
 import type { InjCell, InjWeekAskFn, InjWeekCardInput, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekView, StatsInjWeekRequest } from '@/types/injWeek'
 import type { RevenueDayRow, RevenueDaysResult, SavedRevenueDay } from '@/types/revenue'
 import type { RxGroup } from '@/types/rxGroups'
+import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { BitSectionsView, PatientMix, RxSplitView, StatsLoaded, StatsLoadRequest, StatsSectionsRequest, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { DEFAULT_RSV_KINDS, SUNAP_TOTAL_KEYS, type SunapRates, type SunapTotals } from '@/types/sunap'
 import type { UisFileResult } from '@/types/uisarang'
@@ -41,6 +43,7 @@ import { collectInjPages } from './report/injWeekSaved'
 import { StatsScreen } from './StatsScreen'
 import { CALENDAR_DESC } from './sections/CalendarSection'
 import { StatsSections } from './sections/StatsSections'
+import { composeSnapshot } from './snapshot/compose'
 import { useStatsRevenue } from './useStatsRevenue'
 import { pickKeyOf } from './pickSet'
 import { groupKey } from './treatmentView'
@@ -162,6 +165,9 @@ vi.mock('./report/InjWeekSection', async (importOriginal) => {
 vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: vi.fn(), readInjWeekMarks: vi.fn() }))
 // 고른 저장 묶음(inj-group TASK-4): 저장소는 가짜다(기본은 고른 묶음 없음 = 기본 규칙, beforeEach)
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
+// 통계 통째 저장본(stats-snapshot · stats-board TASK-4): 저장본 읽기가 켜지면(보는 중 · 이 기기에서 불러올 수 없는 우리 병원 화면) 저장소는 가짜다
+// (기본은 저장본 없음 [], beforeEach). 진짜 Supabase에 붙지 않는다
+vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
 vi.mock('./report/injWeekSaved', async (importOriginal) => {
   const real = await importOriginal<typeof import('./report/injWeekSaved')>()
   return { ...real, collectInjPages: vi.fn(real.collectInjPages) }
@@ -657,6 +663,8 @@ beforeEach(() => {
   vi.mocked(collectInjPages).mockResolvedValue([])
   vi.mocked(readInjGroupChoice).mockReset()
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
+  for (const fn of [readSnapshots, saveSnapshots, readSnapshotMarks]) vi.mocked(fn).mockReset()
+  vi.mocked(readSnapshots).mockResolvedValue([])
   vi.mocked(StatsSections).mockClear()
   fakeWorker()
 })
@@ -6382,5 +6390,200 @@ describe('rx-once-doctor: 원장님별 탭 원장님별 1회 신환 환자 카�
     await drawReady()
     expect(doctorsH2s()).toEqual(['원장님별'])
     expect(pageText()).not.toContain(DR_TITLE)
+  })
+})
+
+// ── 내 병원 저장본 보기(stats-board REQ-10006 AC-10006.1 · AC-10006.2 · AC-10006.4, design.md '데이터 흐름' 3): 우리 병원 원장 화면이
+// 이 기기에서 비트를 불러올 수 없으면(확장 없음 · 도우미 없음 등) 관리자 보는 중처럼 그 병원 비트 PC가 저장한 통째 저장본(저장소 가짜 readSnapshots)으로
+// 비트 칸을 그린다. 연결을 확인하는 중(connecting)에는 아직 모르므로 읽지 않는다. 원장님·처방·동네 이름과 숫자·시각은 모두 지어낸 값이다 ──
+describe('stats-board: 내 병원 저장본 보기 — 비트 PC가 아닌 곳 (AC-10006.1 · AC-10006.2 · AC-10006.4)', () => {
+  const BIT_VIEW = {
+    state: 'ready' as const,
+    profile: defaultProfile(),
+    saved: true,
+    signupName: '',
+    signupPhone: null,
+    name: '',
+    logoDataUrl: null,
+    reload: () => undefined,
+  }
+  const UIS_VIEW = { ...BIT_VIEW, profile: { ...defaultProfile(), emr: 'uisarang' as const } }
+  const SIG = 's0123456789abcdef'
+  // 저장 시각 2026-11-12T23:52Z = 한국 11월 13일 08:52, 자료 끝 날 = 어제(11월 12일)
+  const SAVED_AT = '2026-11-12T23:52:00Z'
+  const SPAN = { from: R30.current.from, to: YESTERDAY, prevFrom: R30.previous.from, prevTo: R30.previous.to }
+  const SNAP_DOCTORS = {
+    kind: 'table' as const,
+    rows: [
+      { ...BIT_DOCTOR, label: '가짜저장일원장', visits: 36 },
+      { ...BIT_DOCTOR, label: '가짜저장이원장', visits: 24 },
+    ],
+    total: { ...BIT_DOCTOR, label: '합계', visits: 60 },
+  }
+  const BIT_SNAP_ROW: SavedSnapshotRow = {
+    key: 'q30d',
+    part: 'bit',
+    asOf: YESTERDAY,
+    span: SPAN,
+    sig: SIG,
+    body: { v: 1, mix: { all: BIT_MIX, new: BIT_MIX }, hours: BIT_HOURS, doctors: SNAP_DOCTORS, sunap: null, sunapDoctors: null, period: null, checks: { noChart: 0, duplicate: 0, noFirst: 0 } },
+    updatedAt: SAVED_AT,
+  }
+  const SPLIT_SNAP_ROW: SavedSnapshotRow = {
+    key: 'q30d',
+    part: 'split',
+    asOf: YESTERDAY,
+    span: SPAN,
+    sig: SIG,
+    body: {
+      v: 1,
+      split: { from: SPAN.from, to: SPAN.to, visits: 60, patients: 30, newPatients: 6, returning: 24, lines: [{ code: 'A100', label: '가짜저장처방', newPatients: 2, returning: 5, total: 7 }], invalidCodes: 0 },
+    },
+    updatedAt: SAVED_AT,
+  }
+  const RX_SNAP_ROW: SavedSnapshotRow = {
+    key: 'q30d',
+    part: 'rx',
+    asOf: YESTERDAY,
+    span: SPAN,
+    sig: SIG,
+    body: { v: 1, doctorRx: { kind: 'one' }, lines: { fresh: [{ name: '가짜 만든 줄', codes: ['A100'] }], dose: [] } },
+    updatedAt: SAVED_AT,
+  }
+  const REPORT_SNAP_ROW: SavedSnapshotRow = {
+    key: 'all',
+    part: 'report',
+    asOf: YESTERDAY,
+    span: { from: '2026-05-01', to: YESTERDAY, prevFrom: null, prevTo: null },
+    sig: SIG,
+    body: { v: 1, daily: [numbers(YESTERDAY)], monthly: [numbers('2026-11'), numbers('2026-10')] },
+    updatedAt: SAVED_AT,
+  }
+  const READY_ROWS = [BIT_SNAP_ROW, SPLIT_SNAP_ROW, RX_SNAP_ROW, REPORT_SNAP_ROW]
+  const Q30_WANT = { kind: 'key' as const, key: 'q30d' as const, month: null }
+  const NOT_HERE = '비트 PC에서 불러오면 보여요'
+  // 저장본 상자 글(stats-snapshot AC-4204.4 'none' 글 그대로)
+  const NONE_BOX = '아직 저장된 비트 숫자가 없어요그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요.'
+  const lastProps = () => vi.mocked(StatsSections).mock.calls.at(-1)![0]
+  const bitStatus = () => statusItem('비트 자료')
+  const boxesIn = (id: string) => [...card(id).querySelectorAll('[data-bit-empty]')].map((box) => box.textContent)
+  const answerBit = (message: StatsSectionsRequest): StatsWorkerMessage => ({ type: 'sections-result', streamId: message.streamId, view: BIT_READY })
+
+  beforeEach(() => {
+    clinicOverride.view = BIT_VIEW
+  })
+  afterEach(() => {
+    clinicOverride.view = null
+  })
+
+  it("AC-10006.1: 우리 병원 원장 · 비트 의원 · 이 기기에 확장이 없음 · 이 창에서 안 불러옴이면 열 때 [고른 열쇠, 'all'] 저장본을 읽고, 기간을 바꾸면 그 열쇠로 다시 읽는다. 저장은 하지 않는다", async () => {
+    draw()
+    await sectionsShown()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    pressPeriod('최근 7일')
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['q7d', 'all']))
+    await sectionsShown()
+    expect(saveSnapshots).not.toHaveBeenCalled()
+    expect(readSnapshotMarks).not.toHaveBeenCalled()
+  })
+
+  it('AC-10006.1: 연결을 확인하는 중에는 읽지 않고, 도우미가 없다는 답(E-HELPER-MISSING)으로 이 기기에서 불러올 수 없게 되면 그때 저장본을 읽는다', async () => {
+    const port = fakeChrome()
+    draw()
+    await sectionsShown()
+    await flush()
+    expect(readSnapshots).not.toHaveBeenCalled()
+    act(() => port.reply({ v: 1, id: port.last().id, type: 'error', code: 'E-HELPER-MISSING' }))
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    expect(saveSnapshots).not.toHaveBeenCalled()
+  })
+
+  it('AC-10006.1: 비트 PC(연결 ready) · 의사랑 의원 · 병원 정보를 읽는 중이거나 못 읽은 화면은 저장본을 읽지 않고 지금 그대로다', async () => {
+    const port = fakeChrome()
+    fakeWorker()
+    const ready = draw()
+    sayHello(port)
+    await sectionsShown()
+    await flush()
+    expect(within(card('stats-doctors')).getByText(NOT_HERE)).toBeTruthy()
+    expect(bitStatus()).toMatch(/^비트 자료이 창에서 아직 불러오지 않았어요/)
+    ready.unmount()
+    vi.unstubAllGlobals()
+
+    clinicOverride.view = UIS_VIEW
+    vi.mocked(readUisPeriods).mockReset()
+    vi.mocked(readUisPeriods).mockResolvedValue([])
+    vi.mocked(readUisHave).mockReset()
+    vi.mocked(readUisHave).mockResolvedValue({ covered: [], worked: [], income: [], rx: [], age: [] })
+    const uis = draw()
+    await sectionsShown()
+    await flush()
+    uis.unmount()
+
+    clinicOverride.view = { ...BIT_VIEW, state: 'loading' as const }
+    const loading = draw()
+    await sectionsShown()
+    await flush()
+    expect(bitStatus()).toMatch(/^비트 자료이 기기에서는 불러올 수 없어요/)
+    loading.unmount()
+
+    clinicOverride.view = null // 진짜 훅 + 가짜 Supabase = 병원 정보 읽기 실패
+    draw()
+    await sectionsShown()
+    await flush()
+    expect(bitStatus()).toMatch(/^비트 자료이 기기에서는 불러올 수 없어요/)
+    expect(within(card('stats-doctors')).getByText(NOT_HERE)).toBeTruthy()
+    expect(readSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it("AC-10006.2: 저장본이 있으면 비트 칸은 저장본 섹션 값 · 처방별 신환·재진은 저장본 split · 실은 줄은 저장본 만든 줄로 그려지고, 상태 한 줄 '비트 자료' 칸은 저장본 칸('{저장 시각} 저장 · {자료 끝 날}까지 숫자')이다", async () => {
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    draw()
+    await sectionsShown()
+    const composed = composeSnapshot(READY_ROWS, Q30_WANT, TODAY)
+    if (composed.key.kind !== 'ready') throw new Error('저장본 합치기 실패')
+    const ready = composed.key
+    await waitFor(() => expect(lastProps().bit).toEqual(ready.bit))
+    expect(lastProps().split).toEqual(ready.split)
+    expect(lastProps().doctorLines?.asked).toEqual(ready.lines)
+    expect(within(card('stats-doctors')).getAllByText('가짜저장일원장').length).toBeGreaterThan(0)
+    expect(within(rxPanel('처방별 신환·재진')).getByRole('row', { name: /가짜저장처방/ })).toBeTruthy()
+    expect(pageText()).not.toContain(NOT_HERE)
+    await waitFor(() => expect(bitStatus()).toBe('비트 자료11월 13일 08:52 저장 · 11월 12일까지 숫자'))
+    expect(saveSnapshots).not.toHaveBeenCalled()
+    expect(saveStats).not.toHaveBeenCalled()
+  })
+
+  it("AC-10006.2: 저장본을 읽는 동안은 비트 칸이 기다림이고 '비트 자료' 칸이 없으며, 저장본이 없으면 비트 전용 칸은 저장본 빈 자리 상자(불러오기 단추 없음)이고 '비트 자료' 칸은 저장본 없음 글이다", async () => {
+    let answer!: (rows: SavedSnapshotRow[]) => void
+    vi.mocked(readSnapshots).mockReturnValue(
+      new Promise<SavedSnapshotRow[]>((resolve) => {
+        answer = resolve
+      }),
+    )
+    draw()
+    await sectionsShown()
+    await waitFor(() => expect(lastProps().bit).toBe('waiting'))
+    expect(bitStatus()).toBeNull()
+    expect(boxesIn('stats-doctors')).toEqual([])
+    await act(async () => answer([]))
+    await waitFor(() => expect(bitStatus()).toBe('비트 자료아직 저장된 숫자가 없어요 · 그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요'))
+    expect(lastProps().bit).toBeNull()
+    expect(boxesIn('stats-doctors')).toEqual([NONE_BOX])
+    expect(boxesIn('stats-patients')).toEqual([NONE_BOX])
+    expect(within(card('stats-doctors')).queryByRole('button', { name: LOAD })).toBeNull()
+    expect(pageText()).not.toContain(NOT_HERE)
+  })
+
+  it('AC-10006.4: 비트 PC에서 [이 기간 불러오기]를 누르면 저장본을 읽지 않고 이 창 자료로 그리며, 불러온 뒤 연결이 끊겨도(불러올 수 없음) 이 창 자료 그대로다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue(READY_ROWS)
+    const { port } = await loadedWithBit(answerBit)
+    await waitFor(() => expect(lastProps().bit).toEqual(BIT_READY))
+    await waitFor(() => expect(bitStatus()).toMatch(/^비트 자료이 창에 불러왔어요 · 오늘 \d{2}:\d{2}$/))
+    act(() => port.fireDisconnect())
+    await flush()
+    expect(lastProps().bit).toEqual(BIT_READY)
+    expect(bitStatus()).toMatch(/^비트 자료이 창에 불러왔어요 · 오늘 \d{2}:\d{2}$/)
+    expect(readSnapshots).not.toHaveBeenCalled()
   })
 })
