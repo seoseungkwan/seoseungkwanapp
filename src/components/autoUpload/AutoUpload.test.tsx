@@ -1016,7 +1016,7 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     expect(connectScreenBridge).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-2501.8 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이고, 그 새 날짜 run이 화면에 비켜 다시 시작해도 거짓이다(치료 현황을 묻지 않음)', async () => {
+  it('AC-2501.8·AC-10038.2 같은 날 이어 하기로 건 run이 통로 비킴 뒤 날짜가 바뀐 다음에 시작하면 again 거짓이고, AC-10038.1 그 새 날짜 run이 화면에 비켜 같은 날 다시 시작하면 참이다(치료 현황을 묻는다)', async () => {
     vi.setSystemTime(new Date('2026-12-03T14:40:00Z')) // 한국 23:40 — 첫 run 안에서 시계가 7분 30초 앞선다
     world.throughDay = '2026-12-03'
     world.rxRows = [RX_ROW]
@@ -1047,6 +1047,41 @@ describe('AC-2501 켜 둔 탭에서 한국 날짜가 바뀌면 다시 올린다'
     await wait(START_DELAY_MS)
     await untilDone(3)
     expect(connectScreenBridge).toHaveBeenCalledTimes(3)
+    expect(requestInjWeek).toHaveBeenCalled()
+  })
+
+  it('AC-10038.1: 화면에 비켜(lane-busy) 끝난 run이 같은 날 통로가 풀려 다시 돌면 again 참이라, 그날 두 번째 열기 모양이어도 치료 현황을 묻는다', async () => {
+    vi.setSystemTime(new Date('2026-12-03T01:00:00Z')) // 한국 10:00
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    const leave = screenOn()
+    await opened()
+    await settled()
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    leave()
+    await wait(START_DELAY_MS)
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(requestInjWeek).toHaveBeenCalled()
+    expect(todays()).toEqual(new Set(['2026-12-03']))
+  })
+
+  it('AC-10038.2: 화면에 비켜 기다리던 중 한국 날짜가 바뀐 뒤 다시 돌면 again 거짓이다(치료 현황을 묻지 않음)', async () => {
+    vi.setSystemTime(new Date('2026-12-03T14:57:00Z')) // 한국 23:57 — 날짜 확인은 00:02부터라 그 사이 새 날짜 시작이 없다
+    world.throughDay = '2026-12-03'
+    world.rxRows = [RX_ROW]
+    const leave = screenOn()
+    await opened()
+    await settled()
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    // 한국 23:57:15에 비킴 → 자정 넘어 00:00:30에 화면이 떠난다(다음 날짜 확인 00:02 전)
+    await wait(3 * 60_000 + 15_000)
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    leave()
+    await wait(START_DELAY_MS)
+    await untilDone(1)
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(todays()).toEqual(new Set(['2026-12-04']))
     expect(requestInjWeek).not.toHaveBeenCalled()
   })
 })

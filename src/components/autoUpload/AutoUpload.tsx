@@ -32,7 +32,8 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 // (AC-8021.8, 마지막 검토 뒤 고침). 한 번에 하나만 돌고, 같은 날에는 다 끝난 뒤('ended') 다시 돌지 않는다.
 // 켜 둔 탭(spec upload-new-day REQ-2501): 5분마다 한국 날짜를 보고, 마지막으로 시작한 날과 다르면 다시 15초 · 보이는 중을 기다려 돈다.
 // 도는 중에 탭이 숨어 끊겼거나(끝날 때 보이는 중이 아님) 5분 한도로 남은 일이 있으면('more') 같은 날 다음 날짜 확인에서 다시 해 본다
-// (하루 CUT_RETRIES번까지, AC-2501.8). 이 같은 날 이어 하기 run만 again 참(치료 현황·통째 저장 일도 넣음, AC-2502.2).
+// (하루 CUT_RETRIES번까지, AC-2501.8). 이 같은 날 이어 하기 run과 화면에 비켜 끝난 뒤 같은 날 다시 하는 run만 again 참
+// (치료 현황·통째 저장 일도 넣음, AC-2502.2 · AC-10038.1).
 // 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다.
 // 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3): 로그인 사용자 id(이 브라우저 세션)의 브라우저 저장소 표시를 injFill로 넘긴다
@@ -171,7 +172,7 @@ export function AutoUpload(): null {
       const today = todayInKorea()
       // 같은 날 이어 하기로 건 run도 날짜가 바뀐 뒤 시작하면 거짓
       const sameDayAgain = again && today === ranDay
-      // 새 날짜면 다시 3번 · 이어 하기 표시도 지운다(그 run이 비켜 다시 시작해도 거짓, 최종 검토 FIX)
+      // 새 날짜면 다시 3번 · 이어 하기 표시도 지운다(날짜가 바뀐 뒤 시작한 run은 거짓 — AC-10038.2)
       if (today !== ranDay) {
         retries = 0
         again = false
@@ -188,6 +189,9 @@ export function AutoUpload(): null {
             cut = end === 'more' || document.visibilityState !== 'visible'
             return
           }
+          // 화면에 비켜 끝난 run을 같은 날 다시 하면 이어 하기다(AC-10038.1 — 그날 매출 · 통계를 이미 저장했어도 원장님별 · 달 묶음을 넣는다).
+          // 날짜가 바뀐 뒤 시작하면 start가 지운다. 같은 날 다시 하기 수(retries)에는 들지 않는다
+          again = true
           stopWaiting = waitBackground(later)
         })
     }
