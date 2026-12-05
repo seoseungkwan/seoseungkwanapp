@@ -1,0 +1,182 @@
+import { truncatedOne } from '@/components/charts/format'
+import type { BoardPeriod, Delta, Num, NumUnit, PeriodKind, RxPick, TableModel, Viz } from '@/types/statsBoard'
+import type { BoardRxGroup } from './collect'
+
+// 카드 글자 모양 한 곳(stats-board REQ-10004, design.md §8, notes.md '말 규칙'). 카드 틀 · 그림 · 표 · 표 복사가 같이 쓴다.
+// 보이는 숫자는 버린다(반올림 안 함, plan.md §5) — 부동소수 오차(0.29 × 100 = 28.999…)는 아주 작은 값을 더한 뒤 자른다.
+// 빼기는 U+2212(−), 끝나지 않는 수(NaN · Infinity)는 '–'(AC-10004.7).
+// 값 약속: Num · Delta · 그림 값은 이미 그 단위다 — '%' 23.5 = 23.5%, '만원' 12345 = 1억 2,345만원(원이 아니다)
+
+export const MINUS = '−'
+export const NONE = '–'
+const EPSILON = 1e-9
+
+const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+
+/** 버린 숫자 글자. digits 1이면 소수 첫째 자리까지. 세 자리 쉼표, 빼기는 U+2212 */
+export function fmtNumber(n: number, digits: 0 | 1 = 0): string {
+  if (!Number.isFinite(n)) return NONE
+  if (digits === 1) {
+    const [int = '0', frac = '0'] = truncatedOne(n).split('.')
+    const text = `${group(int)}.${frac}`
+    return n < 0 && text !== '0.0' ? `${MINUS}${text}` : text
+  }
+  const whole = Math.trunc(Math.abs(n) + EPSILON)
+  return n < 0 && whole > 0 ? `${MINUS}${group(String(whole))}` : group(String(whole))
+}
+
+/** 만 원 단위 값 → '1억 2,345' · '1억' · '3,456'(버림) */
+export function fmtMan(n: number): string {
+  if (!Number.isFinite(n)) return NONE
+  const whole = Math.trunc(Math.abs(n) + EPSILON)
+  const eok = Math.floor(whole / 10000)
+  const man = whole % 10000
+  const text = eok > 0 ? (man > 0 ? `${group(String(eok))}억 ${group(String(man))}` : `${group(String(eok))}억`) : group(String(man))
+  return n < 0 && whole > 0 ? `${MINUS}${text}` : text
+}
+
+const WHOLE_UNITS: ReadonlySet<NumUnit> = new Set(['건', '명', '원', '만원', '회'])
+
+/** 단위가 정하는 소수 자리: 비율은 첫째 자리, 건 · 명 · 원 · 회는 정수, 나머지(분 · 일 · 시간 · 단위 없음)는 소수가 있을 때만 */
+export function autoDigits(value: number, unit: NumUnit): 0 | 1 {
+  if (unit === '%') return 1
+  if (WHOLE_UNITS.has(unit)) return 0
+  return Math.trunc(Math.abs(value) * 10 + EPSILON) % 10 === 0 ? 0 : 1
+}
+
+function numberText(value: number, unit: NumUnit, digits: 0 | 1): string {
+  return unit === '만원' ? fmtMan(value) : fmtNumber(value, digits)
+}
+
+/** 숫자 바로 뒤에 단위: '1,234건' · '1억 2,345만원' · '23.4%'. 끝나지 않는 수는 '–' */
+export function fmtValue(value: number, unit: NumUnit, digits?: 0 | 1): string {
+  if (!Number.isFinite(value)) return NONE
+  return `${numberText(value, unit, digits ?? autoDigits(value, unit))}${unit}`
+}
+
+/** 큰 숫자 칸: 숫자 글과 작은 단위를 나눠 준다 */
+export function numParts(num: Num): { text: string; unit: string } {
+  if (!Number.isFinite(num.value)) return { text: NONE, unit: '' }
+  return { text: numberText(num.value, num.unit, num.digits), unit: num.unit }
+}
+
+export type DeltaView = { dir: 'up' | 'down' | 'flat'; tone: 'good' | 'bad' | 'flat'; arrow: '▲' | '▼' | '–'; text: string; sr: string }
+
+const shownZero = (abs: number, digits: 0 | 1) => (digits === 1 ? Math.trunc(Math.abs(abs) * 10 + EPSILON) : Math.trunc(Math.abs(abs) + EPSILON)) === 0
+
+/**
+ * 변화 한 모양(AC-10004.3): '▲ 50명 +23.4%' · '▼ 50명 −23.4%' · 비율 카드 '▲ 2.1%p' · 같으면 '– 0'.
+ * 앞 값이 0이면(pct null) 비율을 쓰지 않는다. 좋아진 쪽 good · 나빠진 쪽 bad, 줄면 좋은 카드(better down)는 반대
+ */
+export function deltaView(d: Delta): DeltaView | null {
+  if (d === null || !Number.isFinite(d.abs)) return null
+  const digits: 0 | 1 = d.rate ? 1 : d.unit === '만원' ? 0 : autoDigits(d.abs, d.unit)
+  if (shownZero(d.abs, digits)) return { dir: 'flat', tone: 'flat', arrow: NONE, text: `${NONE} 0`, sr: '' }
+  const up = d.abs > 0
+  const size = d.rate ? `${truncatedOne(d.abs)}%p` : fmtValue(Math.abs(d.abs), d.unit, digits)
+  const pct = !d.rate && d.pct !== null && Number.isFinite(d.pct) ? ` ${up ? '+' : MINUS}${truncatedOne(d.pct)}%` : ''
+  const arrow = up ? '▲' : '▼'
+  const good = up === (d.better === 'up')
+  return { dir: up ? 'up' : 'down', tone: good ? 'good' : 'bad', arrow, text: `${arrow} ${size}${pct}`, sr: up ? '늘어남' : '줄어듦' }
+}
+
+export const deltaText = (d: Delta): string => deltaView(d)?.text ?? ''
+
+// ── 기간 꼬리표(AC-10004.2) ─────────────────────────────
+
+const FIXED_NAME: Readonly<Record<Exclude<PeriodKind, 'view' | 'nextMonth' | 'goalMonth'>, string>> = {
+  year: '올해',
+  m12: '최근 12달',
+  week: '이번 주',
+  lastMonthNew: '지난달 신환',
+  m6: '최근 6달',
+  w5: '최근 5주',
+  y3: '최근 3년',
+}
+const monthOf = (date: string) => Number(date.slice(5, 7))
+
+/** 보는 기간을 따르는 카드는 그 기간 이름(회색), 기간이 정해진 카드는 노란 꼬리표 이름 */
+export function periodTag(kind: PeriodKind, period: BoardPeriod): { text: string; fixed: boolean } {
+  if (kind === 'view') return { text: period.name, fixed: false }
+  if (kind === 'nextMonth') {
+    const month = monthOf(period.today)
+    return { text: Number.isFinite(month) && month >= 1 ? `${(month % 12) + 1}월` : '다음 달', fixed: true }
+  }
+  if (kind === 'goalMonth') {
+    const wholeMonth = !period.partial && (period.key === 'last' || period.key === 'this' || period.key.startsWith('m'))
+    const month = monthOf(period.range.from)
+    return { text: wholeMonth && month >= 1 && month <= 12 ? `${month}월` : '이번 달', fixed: true }
+  }
+  return { text: FIXED_NAME[kind], fixed: true }
+}
+
+// ── 처방 ────────────────────────────────────────────────
+
+export function rxName(rx: RxPick, groups: readonly BoardRxGroup[], codeNames?: Readonly<Record<string, string>>): string {
+  if (rx.kind === 'all') return '처방 전체'
+  if (rx.kind === 'group') return groups.find((one) => one.key === rx.key)?.name ?? rx.key
+  const name = codeNames?.[rx.code]
+  return name ? `${rx.code} ${name}` : rx.code
+}
+
+/** 표 줄 열쇠(slice byRx 열쇠와 같다): 묶음 = 묶음 열쇠, 코드 = 'code:' + 코드, 처방 전체 = null */
+export function rxKey(rx: RxPick): string | null {
+  if (rx.kind === 'all') return null
+  return rx.kind === 'group' ? rx.key : `code:${rx.code}`
+}
+
+// ── 표 칸 ───────────────────────────────────────────────
+
+export type Cell = string | number | null
+
+/** 칸 글: 숫자는 쉼표(소수면 첫째 자리 버림), null · 끝나지 않는 수는 '–' */
+export function cellText(v: Cell | undefined): string {
+  if (v === null || v === undefined) return NONE
+  if (typeof v === 'number') return Number.isFinite(v) ? fmtNumber(v, Number.isInteger(v) ? 0 : 1) : NONE
+  return v
+}
+
+/** 줄 세우기용 숫자: 쉼표 · 단위 · 억 · 만 · U+2212를 읽는다. 숫자가 아니면 null */
+export function cellNumber(v: Cell | undefined): number | null {
+  if (v === null || v === undefined) return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null
+  const s = v.replace(/,/g, '').replace(/−/g, '-').trim()
+  const eok = s.match(/^([+-]?)(\d+(?:\.\d+)?)억\s*(?:(\d+(?:\.\d+)?)만?)?/)
+  if (eok) return (eok[1] === '-' ? -1 : 1) * (Number(eok[2]) * 10000 + Number(eok[3] ?? 0))
+  const plain = s.match(/^[+-]?\d+(?:\.\d+)?/)
+  return plain ? Number(plain[0]) : null
+}
+
+/** 값 칸(lefts 빼고)이 모두 0 · 0.0% · – · 빈 칸인 줄(AC-10004.6). 값 칸이 없으면 아니다 */
+export function isZeroRow(row: readonly Cell[], lefts: readonly number[]): boolean {
+  const values = row.filter((_, i) => !lefts.includes(i))
+  if (values.length === 0) return false
+  return values.every((v) => {
+    if (v === null || v === '' || v === NONE) return true
+    if (typeof v === 'number') return !Number.isFinite(v) || v === 0
+    return cellNumber(v) === 0
+  })
+}
+
+const tsvCell = (v: Cell | undefined) => cellText(v).replace(/[\t\r\n]+/g, ' ')
+
+/** 표 복사 글(AC-10004.5): 머리 줄 + 줄마다 칸을 탭으로, 펼침 줄(코드)은 그 묶음 줄 바로 아래 */
+export function tableTsv(table: TableModel): string {
+  const width = table.head.length
+  const line = (cells: readonly Cell[]) => Array.from({ length: Math.max(width, cells.length) }, (_, i) => tsvCell(cells[i])).join('\t')
+  const lines = [table.head.map((h) => h.replace(/[\t\r\n]+/g, ' ')).join('\t')]
+  table.rows.forEach((row, i) => {
+    lines.push(line(row))
+    const key = table.rowKeys?.[i]
+    for (const child of (key !== undefined ? table.children?.[key] : undefined) ?? []) lines.push(line(child))
+  })
+  return lines.join('\n')
+}
+
+/** 집계 중 그림(AC-10003.4): 막대 · 작은 선의 마지막 칸이 집계 중이면(탭 안 그림까지) */
+export function vizPartial(viz: Viz | null): boolean {
+  if (viz === null) return false
+  if (viz.kind === 'bars' || viz.kind === 'spark') return viz.partialLast
+  if (viz.kind === 'tabs') return viz.tabs.some((tab) => vizPartial(tab.viz))
+  return false
+}
