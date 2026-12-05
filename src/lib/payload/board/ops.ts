@@ -1,7 +1,89 @@
-import type { OpsTotals } from '@/lib/analytics/board/ops'
+import { OPS_BINS, OPS_FIRST_HOUR, OPS_LAST_HOUR, type OpsTotals } from '@/lib/analytics/board/ops'
 
-// 운영·예약 탭 board 합계 모양 검사(spec stats-board AC-10007.2, 환자 자료 구역). 공통 검사(열쇠 · 차트번호 모양 글 · 날짜 줄)는 index.ts가 먼저 한다.
-// null = 그 탭을 세지 못함(늘 받는다). Phase 1 빈 자리라 null만 받는다 — TASK-17가 OpsTotals 모양을 받게 채운다
+// 운영·예약 탭 board 합계 모양 검사(spec stats-board AC-10007.2 · REQ-10016, 환자 자료 구역). 공통 검사(차트번호 모양 글 · 날짜 줄 ·
+// 유한한 수)는 index.ts가 먼저 했다. 여기서는 정해 둔 열쇠 · 칸 수 · 범위만 본다 — 하나라도 틀리면 거짓(몸 전체를 버린다)
+
+type Obj = Record<string, unknown>
+const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+const keysAre = (value: Obj, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+const isWeek = (value: unknown) => Array.isArray(value) && value.length === 7 && value.every(isCount)
+const isKey = (key: string) => key.length >= 1 && key.length <= 80
+
+/** [요일 1~7, 칸 lo~hi, 건 1 이상] 목록 */
+const isCells = (value: unknown, lo: number, hi: number) =>
+  Array.isArray(value) &&
+  value.every(
+    (cell) =>
+      Array.isArray(cell) &&
+      cell.length === 3 &&
+      isCount(cell[0]) &&
+      cell[0] >= 1 &&
+      cell[0] <= 7 &&
+      isCount(cell[1]) &&
+      cell[1] >= lo &&
+      cell[1] <= hi &&
+      isCount(cell[2]) &&
+      cell[2] >= 1,
+  )
+
+const isMinCount = (value: unknown) => isObj(value) && keysAre(value, ['n', 'wd', 'mn']) && isCount(value.n) && isWeek(value.wd) && isCells(value.mn, 0, OPS_BINS - 1)
+const isHourCount = (value: unknown) =>
+  isObj(value) && keysAre(value, ['n', 'wd', 'hr']) && isCount(value.n) && isWeek(value.wd) && isCells(value.hr, OPS_FIRST_HOUR, OPS_LAST_HOUR)
+const isMap = (value: unknown, item: (x: unknown) => boolean) => isObj(value) && Object.entries(value).every(([key, x]) => isKey(key) && item(x))
+
+const VISIT_KEYS = ['open', 'all', 'byDoc', 'byRx', 'byDocRx'] as const
+
+function isVisits(value: unknown): boolean {
+  if (value === null) return true
+  return (
+    isObj(value) &&
+    keysAre(value, VISIT_KEYS) &&
+    isWeek(value.open) &&
+    isMinCount(value.all) &&
+    isMap(value.byDoc, isMinCount) &&
+    isMap(value.byRx, isHourCount) &&
+    isMap(value.byDocRx, (inner) => isMap(inner, isHourCount))
+  )
+}
+
+function isPrevVisits(value: unknown): boolean {
+  if (value === null) return true
+  return (
+    isObj(value) &&
+    keysAre(value, VISIT_KEYS) &&
+    isWeek(value.open) &&
+    isMinCount(value.all) &&
+    isMap(value.byDoc, isMinCount) &&
+    isMap(value.byRx, isCount) &&
+    isMap(value.byDocRx, (inner) => isMap(inner, isCount))
+  )
+}
+
+function isAppts(value: unknown): boolean {
+  if (value === null) return true
+  return (
+    isObj(value) &&
+    keysAre(value, ['visits', 'booked', 'noshow', 'lost', 'lead']) &&
+    isCount(value.visits) &&
+    isCount(value.booked) &&
+    value.booked <= value.visits &&
+    isCount(value.noshow) &&
+    (value.lost === null || isCount(value.lost)) &&
+    Array.isArray(value.lead) &&
+    value.lead.length === 5 &&
+    value.lead.every(isCount)
+  )
+}
+
 export function checkOpsTotals(value: unknown): value is OpsTotals | null {
-  return value === null
+  if (value === null) return true
+  return (
+    isObj(value) &&
+    keysAre(value, ['visits', 'prevVisits', 'appts', 'prevAppts']) &&
+    isVisits(value.visits) &&
+    isPrevVisits(value.prevVisits) &&
+    isAppts(value.appts) &&
+    isAppts(value.prevAppts)
+  )
 }

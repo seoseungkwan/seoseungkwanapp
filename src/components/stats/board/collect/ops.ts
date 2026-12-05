@@ -1,7 +1,210 @@
-import type { BoardSources } from './index'
+import { weekdayBuckets } from '@/components/dashboard/summary/view'
+import type { OpsAppts, OpsPrevVisits, OpsVisits } from '@/lib/analytics/board/ops'
+import { addMonths, compareYmd, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
+import { holidayEffect, type HolidayRow } from '@/lib/analytics/holidayEffect'
+import { foldHours, foldWindow, VISIT_HOURS } from '@/lib/analytics/visitHours'
+import { monthTrend, rateSummary } from '@/lib/calendar/counts'
+import type { MonthRate } from '@/lib/calendar/shapes'
+import { calendarRange } from '@/lib/clinic/format'
+import { shiftOn } from '@/lib/staff/schedule'
+import type { DayHours } from '@/types/clinicProfile'
+import type { DateRange } from '@/types/dates'
+import type { VisitHours } from '@/types/stats'
+import type { BoardSources, SavedDays, WorkSchedule } from './index'
 
-// 운영·예약 탭 모으기(spec stats-board design.md §2): 화면 자료(BoardSources) → 이 탭 카드 모델이 읽는 합계 조각(slice).
-// slice는 합계만이다(받는 HTML이 그대로 담는다). Phase 1 빈 자리 — TASK-17가 채운다
-export type OpsSlice = Record<string, never>
+// 운영·예약 탭 모으기(spec stats-board design.md §2 · REQ-10016): 화면 자료 → 합계 조각. 받는 HTML이 그대로 담으므로 합계만이다.
+// 이미 있는 카드는 지금 셈을 그대로 부른다 — 70 visitHours(저장본 bit 칸) · 69 weekdayBuckets · 71 holidayEffect · 93 monthTrend · 94 rateSummary.
+// 새 칸: 76 직원 1명당(근무표) · 77 계절(날마다 저장된 내원 · 저장본 달 열쇠 board) · 98 놓친 매출 12달 · Worker 합계(접수 나눔 · 예약)
 
-export const collectOps: (src: BoardSources) => OpsSlice = () => ({})
+const WEEKDAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'] as const
+
+export type OpsWeekRow = { name: string; average: number | null; partial: boolean }
+/** 69 요일별 내원: 요일마다 하루 평균(WeekdaySection 값) + 하루 평균 내원(끝난 날, 버림) — 보는 기간 · 비교 기간 · 작년 같은 때 */
+export type OpsWeek = { rows: OpsWeekRow[]; average: number | null; prev: number | null; yoy: number | null }
+/** 76: hours = 보일 시(진료시간으로 접음), values = 그 시 접수 합 ÷ 그 시 근무 인원 합(소수 첫째 버림, 사람 0이면 null) */
+export type OpsPerStaff = { hours: number[]; values: (number | null)[] }
+/** 77: 최근 3해(재작년 · 작년 · 올해) 해마다 1~12월 저장된 내원 합(이번 달 · 앞으로 올 달 · 저장 없는 달은 null) */
+export type OpsSeason = { years: number[]; values: (number | null)[][] }
+/** 77 거르기: 저장본 달 열쇠 board 합계의 그 달 접수 건 */
+export type OpsSeasonMonth = { all: number; byDoc: Record<string, number>; byRx: Record<string, number>; byDocRx: Record<string, Record<string, number>> }
+export type OpsKindRow = { label: string; total: number; cancel: number; moved: number; noshow: number }
+/** 93 · 94: months = 이번 달을 넣은 12달(monthTrend), kinds = 보는 기간 종류별(rateSummary.byKind), current = 이번 달 'YYYY-MM' */
+export type OpsCalendar = { months: MonthRate[]; kinds: OpsKindRow[]; current: string }
+
+export type OpsSlice = {
+  board: boolean // 이 기간 board 합계의 운영 칸이 있다
+  heat: VisitHours | null
+  week: OpsWeek | null
+  clinicHours: DayHours[] | null
+  visits: OpsVisits | null
+  prevVisits: OpsPrevVisits | null
+  perStaff: OpsPerStaff | 'no-schedule' | null
+  season: OpsSeason | null
+  seasonBy: Record<string, OpsSeasonMonth>
+  holiday: HolidayRow[] | null
+  calendar: OpsCalendar | 'reading' | 'failed' | null
+  appts: OpsAppts | null
+  prevAppts: OpsAppts | null
+  lostMonths: { labels: string[]; values: (number | null)[] } | null
+}
+
+const MANWON = 10_000
+const floor1 = (value: number) => Math.floor(value * 10 + 1e-9) / 10
+const monthName = (month: string) => `${Number(month.slice(5, 7))}월`
+const twelveMonths = (current: string) => Array.from({ length: 12 }, (_, i) => addMonths(current, i - 11))
+const mapOf = <A, B>(record: Record<string, A>, pick: (a: A) => B): Record<string, B> =>
+  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, pick(value)]))
+
+/** 같은 날 두 줄은 뒤의 것 하나 */
+function uniqueDays(days: SavedDays): SavedDays {
+  return [...new Map(days.map((row) => [row.day, row])).values()]
+}
+
+/** 기간 안 끝난 날 내원의 하루 평균(버림). 끝난 날이 없으면 null */
+function dailyMean(days: SavedDays, range: DateRange | null): number | null {
+  if (range === null) return null
+  const rows = days.filter((row) => !row.partial && compareYmd(row.day, range.from) >= 0 && compareYmd(row.day, range.to) <= 0)
+  if (rows.length === 0) return null
+  return Math.floor(rows.reduce((total, row) => total + row.totals.patients, 0) / rows.length)
+}
+
+function weekOf(src: BoardSources, days: SavedDays): OpsWeek | null {
+  const { period } = src
+  const buckets = weekdayBuckets(days, { ...period.range, label: '' })
+  if (buckets === null) return null
+  const byKey = new Map(buckets.map((bucket) => [Number(bucket.key), bucket]))
+  return {
+    rows: WEEKDAY_NAMES.map((name, i) => {
+      const bucket = byKey.get(i + 1)
+      return { name, average: bucket?.values[0] ?? null, partial: bucket !== undefined && bucket.state !== 'complete' }
+    }),
+    average: dailyMean(days, period.range),
+    prev: dailyMean(days, period.prev),
+    yoy: dailyMean(days, period.yoy),
+  }
+}
+
+/** 보일 시: 진료시간이 있으면 접은 첫 칸~끝 칸, 없으면 8~20시 */
+function hourWindow(hours: readonly DayHours[] | null): { from: number; to: number } {
+  if (hours === null || hours.every((day) => day === null)) return { from: VISIT_HOURS[0]!, to: VISIT_HOURS[VISIT_HOURS.length - 1]! }
+  return foldWindow(calendarRange(hours))
+}
+
+/** 한 사람이 그 시(h:00~h+1:00)에 근무한 몫(점심 뺌, 0~1) */
+function shareOfHour(shift: NonNullable<ReturnType<typeof shiftOn>>, hour: number): number {
+  const from = hour * 60
+  const to = from + 60
+  const overlap = (a: number, b: number) => Math.max(0, Math.min(b, to) - Math.max(a, from))
+  const lunch = shift.lunchFrom !== null && shift.lunchTo !== null ? overlap(shift.lunchFrom, shift.lunchTo) : 0
+  return Math.max(0, overlap(shift.start, shift.end) - lunch) / 60
+}
+
+/** 76 직원 1명당 접수. 진료한 날 = 기간 안 저장된 날 가운데 내원 1 이상(날 숫자가 없으면 시간대별 접수에 문 연 날이 있는 요일의 날) */
+function perStaffOf(src: BoardSources, heat: VisitHours | null, schedule: WorkSchedule | null): OpsPerStaff | 'no-schedule' | null {
+  if (heat === null) return null
+  if (schedule === null || schedule.members.length === 0 || schedule.plans.length === 0) return 'no-schedule'
+  const window = hourWindow(src.clinic.hours)
+  const folded = foldHours(heat, window)
+  const { range } = src.period
+  const openDays =
+    src.days === null
+      ? eachDay(range).filter((day) => (heat.rows[weekdayOf(day) - 1]?.openDays ?? 0) > 0)
+      : uniqueDays(src.days)
+          .filter((row) => row.totals.patients > 0 && compareYmd(row.day, range.from) >= 0 && compareYmd(row.day, range.to) <= 0)
+          .map((row) => row.day)
+  const away = new Set(schedule.leaves.filter((leave) => leave.kind !== 'half').map((leave) => `${leave.staffId}|${leave.day}`))
+  const people = folded.hours.map(() => 0)
+  for (const day of openDays) {
+    for (const member of schedule.members) {
+      if (away.has(`${member.id}|${day}`)) continue
+      const shift = shiftOn({ member, plans: schedule.plans, changes: schedule.changes, day })
+      if (shift === null) continue
+      folded.hours.forEach((hour, i) => {
+        people[i] += shareOfHour(shift, hour)
+      })
+    }
+  }
+  const values = folded.hours.map((_, i) => {
+    const visits = folded.rows.reduce((total, row) => total + (row.cells[i] ?? 0), 0)
+    return people[i] > 1e-9 ? floor1(visits / people[i]) : null
+  })
+  return { hours: folded.hours, values }
+}
+
+/** 77 최근 3해 달별 내원 합 */
+function seasonOf(src: BoardSources, days: SavedDays): OpsSeason {
+  const year = Number(src.period.today.slice(0, 4))
+  const current = monthOf(src.period.today)
+  const sums = new Map<string, number>()
+  for (const row of uniqueDays(days)) sums.set(row.day.slice(0, 7), (sums.get(row.day.slice(0, 7)) ?? 0) + row.totals.patients)
+  const years = [year - 2, year - 1, year]
+  const values = years.map((y) =>
+    Array.from({ length: 12 }, (_, m) => {
+      const month = `${y}-${String(m + 1).padStart(2, '0')}`
+      return month >= current ? null : (sums.get(month) ?? null)
+    }),
+  )
+  return { years, values }
+}
+
+function seasonByOf(src: BoardSources): Record<string, OpsSeasonMonth> {
+  const out: Record<string, OpsSeasonMonth> = {}
+  for (const [month, totals] of Object.entries(src.months)) {
+    const visits = totals?.ops?.visits
+    if (visits === undefined || visits === null) continue
+    out[month] = {
+      all: visits.all.n,
+      byDoc: mapOf(visits.byDoc, (x) => x.n),
+      byRx: mapOf(visits.byRx, (x) => x.n),
+      byDocRx: mapOf(visits.byDocRx, (inner) => mapOf(inner, (x) => x.n)),
+    }
+  }
+  return out
+}
+
+function calendarOf(src: BoardSources): OpsSlice['calendar'] {
+  const shown = src.calendar
+  if (shown === null) return null
+  if (shown.rows === 'reading' || shown.rows === 'failed') return shown.rows
+  if (shown.rows.length === 0) return null
+  const current = monthOf(shown.today)
+  const { range } = src.period
+  const inView = shown.rows.filter((row) => row.day >= range.from && row.day <= range.to)
+  return {
+    current,
+    months: monthTrend(shown.rows, twelveMonths(current)),
+    kinds: rateSummary(inView).byKind.map(({ label, total, cancel, moved, noshow }) => ({ label, total, cancel, moved, noshow })),
+  }
+}
+
+/** 98 작은 선: 이번 달을 넣은 12달 저장본 놓친 매출(만 원 버림) */
+function lostMonthsOf(src: BoardSources): OpsSlice['lostMonths'] {
+  const months = twelveMonths(monthOf(src.period.today))
+  const values = months.map((month) => {
+    const lost = src.months[month]?.ops?.appts?.lost
+    return lost === undefined || lost === null ? null : Math.floor(lost / MANWON)
+  })
+  return values.every((value) => value === null) ? null : { labels: months.map(monthName), values }
+}
+
+export function collectOps(src: BoardSources): OpsSlice {
+  const ops = src.totals?.ops ?? null
+  const heat = src.bit?.hours ?? null
+  const days = src.days
+  return {
+    board: ops !== null,
+    heat,
+    week: days === null ? null : weekOf(src, days),
+    clinicHours: src.clinic.hours === null ? null : [...src.clinic.hours],
+    visits: ops?.visits ?? null,
+    prevVisits: ops?.prevVisits ?? null,
+    perStaff: perStaffOf(src, heat, src.schedule),
+    season: days === null ? null : seasonOf(src, days),
+    seasonBy: seasonByOf(src),
+    holiday: days === null ? null : holidayEffect({ today: src.period.today, days }),
+    calendar: calendarOf(src),
+    appts: ops?.appts ?? null,
+    prevAppts: ops?.prevAppts ?? null,
+    lostMonths: lostMonthsOf(src),
+  }
+}

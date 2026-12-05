@@ -1,0 +1,340 @@
+import { describe, expect, it } from 'vitest'
+import { calendarRange } from '@/lib/clinic/format'
+import { averageText, foldHours, foldWindow, withoutWeekdays } from '@/lib/analytics/visitHours'
+import { DEFAULT_HOURS } from '@/types/clinicProfile'
+import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
+import { blankSources, collectAll, type BoardData } from '../collect'
+import type { OpsSlice } from '../collect/ops'
+import { OPS_G1, OPS_HEAT, OPS_MONTHS, OPS_PERIODS, OPS_SLICE, opsData } from '../fixtures/ops'
+import { itemsOf, SUMMARY_CELLS } from '../registry'
+import { cardModel } from './index'
+import { MODELS } from './ops'
+
+// 운영·예약 탭 카드 모델(spec stats-board REQ-10016 · REQ-10004): 합계 조각(OpsSlice) + 거르기 → 카드 모델, 순수.
+// 이미 있는 카드(70 · 69 · 71 · 93 · 94)의 숫자는 지금 셈(visitHours · 요일별 · holidayEffect · calendarCounts)과 같다.
+// 숫자·이름은 모두 지어낸 값이다. 2026-12-05는 토요일이다
+const G1 = OPS_G1
+const Q30 = OPS_PERIODS.q30d
+const M11 = OPS_PERIODS.m11
+const YTD = OPS_PERIODS.ytd
+const HEAT = OPS_HEAT
+const MONTHS = OPS_MONTHS
+const SLICE = OPS_SLICE
+const data = opsData
+
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const DOC: BoardCtx = { ...ALL, doc: '01' }
+const RX: BoardCtx = { ...ALL, rx: { kind: 'group', key: G1 } }
+const DOC_CODE: BoardCtx = { ...ALL, doc: '01', rx: { kind: 'code', code: 'mm042' } }
+
+type Ok = Extract<CardModel, { kind: 'ok' }>
+function run(id: string, d: BoardData = data(), ctx: BoardCtx = ALL): CardModel {
+  const model = MODELS[id]
+  if (model === undefined) throw new Error(`${id} 모델 없음`)
+  return model(d, ctx)
+}
+function ok(id: string, d?: BoardData, ctx?: BoardCtx): Ok {
+  const got = run(id, d, ctx)
+  if (got.kind !== 'ok') throw new Error(`${id}: ${JSON.stringify(got)}`)
+  return got
+}
+function vizOf<K extends Viz['kind']>(model: Ok, kind: K): Extract<Viz, { kind: K }> {
+  expect(model.viz?.kind).toBe(kind)
+  return model.viz as Extract<Viz, { kind: K }>
+}
+const noteOf = (got: CardModel) => (got.kind === 'empty' ? got.note.title : `(${got.kind})`)
+
+/** NaN · Infinity · undefined가 어느 칸에도 없다(AC-10004.7) */
+function expectClean(value: unknown, path: string): void {
+  if (typeof value === 'number') expect(Number.isFinite(value), path).toBe(true)
+  else if (typeof value === 'string') expect(value, path).not.toMatch(/NaN|undefined|Infinity/)
+  else if (Array.isArray(value)) value.forEach((item, i) => expectClean(item, `${path}[${i}]`))
+  else if (value !== null && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      expect(item, `${path}.${key}`).not.toBeUndefined()
+      expectClean(item, `${path}.${key}`)
+    }
+  } else expect(value === null || typeof value === 'boolean', path).toBe(true)
+}
+
+describe('AC-10016.1 운영·예약 카드 12개가 모두 모델을 가진다', () => {
+  it('AC-10016.1: 운영·예약 탭 항목 12개(대기 시간 73 없음)에 모델이 하나씩 있다', () => {
+    const ids = itemsOf('ops').map((one) => one.id)
+    expect(ids).toHaveLength(12)
+    expect(ids).not.toContain('c73')
+    expect(Object.keys(MODELS).sort()).toEqual([...ids].sort())
+  })
+})
+
+describe('AC-10016.1 이미 있는 카드는 지금 셈과 같은 숫자', () => {
+  it('AC-10016.1: 70 시간대별 접수(전체)는 visitHours 칸을 병원 진료시간으로 접고(휴진 요일 뺌) 하루 평균을 칸마다 그린다', () => {
+    const model = ok('c70')
+    const want = withoutWeekdays(foldHours(HEAT, foldWindow(calendarRange(DEFAULT_HOURS))), [7])
+    const heat = vizOf(model, 'heat')
+    expect(heat.rows).toEqual(['월', '화', '수', '목', '금', '토'])
+    expect(heat.cols).toEqual(want.hours.map((hour) => `${hour}시`))
+    expect(heat.unit).toBe('건')
+    want.rows.forEach((row, r) =>
+      row.cells.forEach((sum, c) => expect(heat.cells[r][c]).toBe(row.openDays === 0 ? null : Number(averageText(sum / row.openDays) === '–' ? 0 : averageText(sum / row.openDays)))),
+    )
+    expect(model.phrase).toBe(`가장 붐비는 때: 월요일 10시 (하루 평균 ${averageText(want.peak!.average)}건)`)
+    expect(model.num).toBeNull()
+    expect(model.table.head).toEqual(['요일', ...want.hours.map((hour) => `${hour}시`)])
+    expect(model.table.rows[0][0]).toBe('월')
+  })
+
+  it('AC-10016.1: 70 거르기 — 원장님은 그 원장님 접수, 처방은 그 처방 받은 접수, 둘 다면 겹친 접수를 같은 칸 규칙으로 그린다', () => {
+    const byDoc = vizOf(ok('c70', data(), DOC), 'heat')
+    // 원장 A: 월 08:50(9시 칸으로 접힘) · 13:00 → 월 9시 1건 ÷ 월 4일 = 0.25 → 0.3, 월 13시 0.3
+    expect(byDoc.cells[0][0]).toBe(0.3)
+    expect(byDoc.cells[0][4]).toBe(0.3)
+    const byRx = vizOf(ok('c70', data(), RX), 'heat')
+    expect(byRx.cells[0][0]).toBe(1.5) // 6 ÷ 4
+    expect(byRx.cells[1][0]).toBe(1) // 4 ÷ 4
+    const both = vizOf(ok('c70', data(), DOC_CODE), 'heat') // 코드는 대문자로 찾는다
+    expect(both.cells[0][0]).toBe(1)
+    // 저장하지 않은 코드(위 30개 밖)는 나눌 수 없어 흐리게
+    expect(run('c70', data(), { ...ALL, rx: { kind: 'code', code: 'ZZ999' } })).toEqual({ kind: 'dim', why: 'rx' })
+  })
+
+  it('AC-10016.1: 69 요일별 내원은 요일마다 하루 평균(WeekdaySection 값) 막대이고 큰 숫자는 하루 평균 내원 · 변화 · 비교 줄이다', () => {
+    const model = ok('c69')
+    const bars = vizOf(model, 'bars')
+    expect(bars.labels).toEqual(['월', '화', '수', '목', '금', '토'])
+    expect(bars.values).toEqual([112, 101, 96, 99, 103, 58])
+    expect(bars.unit).toBe('건')
+    expect(model.num).toEqual({ value: 95, unit: '건', digits: 0 })
+    expect(model.delta).toEqual({ abs: 5, pct: 5.5, unit: '건', rate: false, better: 'up' })
+    expect(model.phrase).toBe('월요일이 가장 많아요 (하루 112건)')
+    expect(model.compare).toBe('지난 30일 90건 → 최근 30일 95건')
+    const yoy = ok('c69', data(), { ...ALL, cmp: 'yoy' })
+    expect(yoy.delta).toEqual({ abs: 15, pct: 18.7, unit: '건', rate: false, better: 'up' })
+    expect(yoy.compare).toBe('작년 같은 때 80건 → 최근 30일 95건')
+    const month = ok('c69', data({}, { period: M11 }), { ...ALL, cmp: 'yoy' })
+    expect(month.compare).toBe('작년 같은 달 80건 → 11월 95건')
+  })
+
+  it('AC-10016.1: 69 거르기는 Worker 합계(요일 접수 ÷ 접수 있던 날, 버림)이고 작년 비교는 견줄 수 없다', () => {
+    const model = ok('c69', data(), RX)
+    // 접수 있던 날이 있는 요일 모두(그 처방 접수가 없는 요일은 0)
+    expect(vizOf(model, 'bars').labels).toEqual(['월', '화', '수', '목', '금', '토', '일'])
+    expect(vizOf(model, 'bars').values).toEqual([2, 1, 0, 0, 0, 0, 0])
+    expect(model.num).toEqual({ value: 0, unit: '건', digits: 0 }) // 12건 ÷ 25일
+    expect(model.delta).toEqual({ abs: 0, pct: null, unit: '건', rate: false, better: 'up' }) // 8 ÷ 24 = 0 → 앞 값 0이라 비율 없음
+    const doc = ok('c69', data(), DOC) // 원장 A 접수 2건 ÷ 25일, 비교 기간에 원장 A 접수 없음
+    expect(vizOf(doc, 'bars').values).toEqual([0, 0, 0, 0, 0, 0, 0])
+    expect(doc.compare).toBe('지난 30일 0건 → 최근 30일 0건')
+    const yoy = ok('c69', data(), { ...RX, cmp: 'yoy' })
+    expect(yoy.delta).toBeNull()
+    expect(yoy.compare).toBe('작년 같은 달과는 견줄 수 없어요')
+  })
+
+  it('AC-10016.1: 71 휴일 앞뒤는 holidayEffect 세 줄 표이고 한 줄 글은 평소와 가장 다른 연휴 앞뒤 날이다', () => {
+    const model = ok('c71')
+    expect(model.table).toEqual({
+      head: ['날', '날 수', '하루 평균 내원', '평소보다'],
+      rows: [
+        ['평소', '240일', '95건', '–'],
+        ['연휴 전날', '6일', '118건', '+25%'],
+        ['연휴 다음 날', '6일', '131건', '+38%'],
+      ],
+      lefts: [0],
+    })
+    expect(model.phrase).toBe('연휴 다음 날은 평소보다 38% 많아요')
+    expect(vizOf(model, 'table').table).toEqual(model.table)
+    const few = ok('c71', data({ holiday: [SLICE.holiday![0], { ...SLICE.holiday![1], days: 3 }, { ...SLICE.holiday![2], days: 2, vsUsual: -12 }] }))
+    expect(few.table.rows[1][3]).toBe('아직 적어요')
+    expect(few.phrase).toBeNull()
+    expect(noteOf(run('c71', data({ holiday: null })))).toBe('자료 없음')
+  })
+
+  it('AC-10016.1: 93 12달 예약은 monthTrend 막대(이번 달 집계 중)이고 큰 숫자는 마지막 다 찬 달, 비교 줄은 그 달 세 비율(버림)이다', () => {
+    const model = ok('c93')
+    const bars = vizOf(model, 'bars')
+    expect(bars.labels).toEqual(['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'])
+    expect(bars.values).toEqual(MONTHS.map((m) => m.total))
+    expect(bars.partialLast).toBe(true)
+    expect(model.num).toEqual({ value: 1284, unit: '건', digits: 0 })
+    expect(model.delta).toEqual({ abs: 84, pct: 7, unit: '건', rate: false, better: 'up' })
+    expect(model.compare).toBe('11월 취소율 8.4% · 변경율 5.1% · 안 옴률 6.4%')
+    expect(model.tags).toEqual(['집계 중'])
+    expect(model.table.head).toEqual(['달', '예약', '취소', '변경', '안 옴', '취소율', '변경율', '안 옴률'])
+    expect(model.table.rows[10]).toEqual(['11월', '1,284건', '108건', '66건', '83건', '8.4%', '5.1%', '6.4%'])
+  })
+
+  it('AC-10016.1: 94 종류별 예약은 보는 기간 rateSummary 종류별 줄(예약 · 취소 · 안 옴률)이고 한 줄 글은 안 옴률이 가장 높은 종류다', () => {
+    const model = ok('c94')
+    expect(model.table.head).toEqual(['종류', '예약', '취소', '안 옴률'])
+    expect(model.table.rows).toEqual([
+      ['도수', '412건', '31건', '4.3%'],
+      ['진료', '222건', '24건', '8.1%'],
+      ['빈 종류', '0건', '0건', '–'],
+    ])
+    expect(model.phrase).toBe('진료 예약 안 옴률이 가장 높아요 (8.1%)')
+    expect(vizOf(model, 'table').sortable).toBe(true)
+  })
+})
+
+describe('AC-10016.2 진료시간 밖 접수', () => {
+  it('AC-10016.2: 병원 진료시간 기준 문 열기 전 · 점심시간 · 닫기 30분 전(닫은 뒤 포함) 접수 건수, 휴진 요일 접수는 세지 않는다', () => {
+    const model = ok('c75')
+    const bars = vizOf(model, 'bars')
+    expect(bars.labels).toEqual(['문 열기 전', '점심시간', '닫기 30분 전'])
+    expect(bars.values).toEqual([6, 5, 10])
+    expect(model.num).toEqual({ value: 21, unit: '건', digits: 0 })
+    expect(model.delta).toEqual({ abs: 16, pct: 320, unit: '건', rate: false, better: 'up' })
+    expect(model.compare).toBe('병원 정보의 진료시간 기준')
+    expect(model.table).toEqual({ head: ['때', '접수'], rows: [['문 열기 전', '6건'], ['점심시간', '5건'], ['닫기 30분 전', '10건']], lefts: [0] })
+  })
+
+  it('AC-10016.2: 원장님을 고르면 그 원장님 접수만 세고, 비교 기간에 그 원장님 접수가 없으면 비율 없이 변화만', () => {
+    const model = ok('c75', data(), DOC)
+    expect(vizOf(model, 'bars').values).toEqual([1, 1, 0])
+    expect(model.delta).toEqual({ abs: 2, pct: null, unit: '건', rate: false, better: 'up' })
+  })
+
+  it('AC-10016.2: 진료시간이 비어 있으면 빈 자리, 접수 합계가 없으면 까닭 한 줄', () => {
+    expect(noteOf(run('c75', data({ clinicHours: null })))).toBe('병원 정보에 진료시간이 없어요')
+    expect(noteOf(run('c75', data({ clinicHours: [null, null, null, null, null, null, null] })))).toBe('병원 정보에 진료시간이 없어요')
+    expect(noteOf(run('c75', data({ board: false, visits: null })))).toBe('비트 PC에서 불러오면 보여요')
+    expect(noteOf(run('c75', data({ visits: null })))).toBe('도우미를 업데이트하면 보여요')
+    expect(noteOf(run('c75', data({ board: false, visits: null }, { notes: { helperOld: false, uisarang: true } })))).toBe('의사랑 의원은 셀 수 없어요')
+  })
+})
+
+describe('AC-10016.3 직원 1명당 환자 · 계절 겹쳐 보기', () => {
+  it('AC-10016.3: 76은 시마다 1명당 접수 막대이고, 근무표가 없으면 빈 자리', () => {
+    const model = ok('c76')
+    const bars = vizOf(model, 'bars')
+    expect(bars.labels).toEqual(['9', '10', '11', '12', '13', '14', '15', '16', '17'])
+    expect(bars.values).toEqual([2.9, 4.1, 3.4, 1.6, null, 3, 2.9, 2.8, 2.2])
+    expect(model.phrase).toBe('10시에 직원 1명이 4.1건을 맞아요')
+    expect(model.compare).toBe('근무표의 시간대별 인원 기준')
+    expect(noteOf(run('c76', data({ perStaff: 'no-schedule' })))).toBe('근무표가 없어요')
+    expect(noteOf(run('c76', data({ perStaff: null, heat: null })))).toBe('비트 PC에서 불러오면 보여요')
+  })
+
+  it('AC-10016.3: 77은 최근 3해 해마다 달별 내원 선(이번 달 뺌)이고 한 줄 글은 올해와 작년 같은 달의 차이 범위다', () => {
+    const model = ok('c77')
+    const lines = vizOf(model, 'lines')
+    expect(lines.labels).toEqual(['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'])
+    expect(lines.series.map((s) => s.name)).toEqual(['2024년', '2025년', '2026년'])
+    expect(lines.series[2].values[11]).toBeNull()
+    expect(lines.unit).toBe('건')
+    expect(model.phrase).toBe('올해는 작년보다 달마다 5~9% 많아요')
+    expect(model.table.head).toEqual(['달', '2024년', '2025년', '2026년'])
+    expect(model.table.rows[11]).toEqual(['12월', '941건', '1,000건', null])
+  })
+
+  it('AC-10016.3: 77 거르기는 저장본 달 열쇠 합계로 그 달만 잇고, 저장본 달이 없으면 빈 자리', () => {
+    const model = ok('c77', data(), DOC)
+    const lines = vizOf(model, 'lines')
+    expect(lines.series[2].values[10]).toBe(150)
+    expect(lines.series[1].values[10]).toBe(140)
+    expect(lines.series[2].values[9]).toBeNull()
+    expect(model.phrase).toBe('올해는 작년보다 달마다 7% 많아요')
+    expect(vizOf(ok('c77', data(), DOC_CODE), 'lines').series[2].values[10]).toBe(30)
+    expect(noteOf(run('c77', data({ seasonBy: {} }), DOC))).toBe('비트 PC에서 불러오면 보여요')
+    expect(run('c77', data(), { ...ALL, rx: { kind: 'code', code: 'ZZ999' } })).toEqual({ kind: 'dim', why: 'rx' })
+    expect(noteOf(run('c77', data({ season: null, seasonBy: {} })))).toBe('자료 없음')
+  })
+})
+
+describe('AC-10016.4 예약 vs 그냥 온 환자 · 놓친 매출 · 미리 잡는 날수', () => {
+  it('AC-10016.4: 97 = 예약 있던 내원 ÷ 내원(소수 첫째 자리 버림), 변화는 %p', () => {
+    const model = ok('c97')
+    expect(model.num).toEqual({ value: 54.8, unit: '%', digits: 1 })
+    expect(model.delta).toEqual({ abs: 2.2, pct: null, unit: '%', rate: true, better: 'up' })
+    expect(model.compare).toBe('지난 30일 52.6% → 최근 30일 54.8%')
+    expect(vizOf(model, 'donut').parts).toEqual([
+      { name: '예약', value: 1096 },
+      { name: '그냥 옴', value: 904 },
+    ])
+    expect(model.table).toEqual({ head: ['구분', '내원', '몫'], rows: [['예약', '1,096건', '54.8%'], ['그냥 옴', '904건', '45.2%']], lefts: [0] })
+    expect(ok('c97', data(), { ...ALL, cmp: 'yoy' }).compare).toBe('작년 같은 달과는 견줄 수 없어요')
+  })
+
+  it('AC-10016.4: 98 = 놓친 매출(만 원 버림), 줄면 좋은 카드, 12달 작은 선', () => {
+    const model = ok('c98')
+    expect(model.num).toEqual({ value: 410, unit: '만원', digits: 0 })
+    expect(model.delta).toEqual({ abs: -60, pct: -12.7, unit: '만원', rate: false, better: 'down' })
+    expect(model.compare).toBe('안 온 예약 82건 × 종류별 평균 진료비')
+    expect(vizOf(model, 'spark')).toEqual({ kind: 'spark', values: SLICE.lostMonths!.values, partialLast: true })
+    expect(noteOf(run('c98', data({ appts: { ...SLICE.appts!, lost: null } })))).toBe('도우미를 업데이트하면 보여요')
+    expect(ok('c98', data({ lostMonths: null })).viz).toBeNull()
+  })
+
+  it('AC-10016.4: 96 = 미리 잡은 날 다섯 칸의 몫 막대(버림)이고 한 줄 글은 가장 많은 칸이다', () => {
+    const model = ok('c96')
+    const bars = vizOf(model, 'bars')
+    expect(bars.labels).toEqual(['당일', '1일 전', '2–3일 전', '4–7일 전', '8일 넘게'])
+    expect(bars.values).toEqual([18.2, 26.4, 22.1, 21.6, 11.7])
+    expect(bars.unit).toBe('%')
+    expect(model.phrase).toBe('1일 전에 잡는 예약이 가장 많아요 (26.4%)')
+    expect(model.table.rows[1]).toEqual(['1일 전', '264건', '26.4%'])
+    expect(noteOf(run('c96', data({ appts: { ...SLICE.appts!, lead: [0, 0, 0, 0, 0] } })))).toBe('자료 없음')
+  })
+
+  it('AC-10016.4: 예약 합계가 없으면 까닭 한 줄 — 이 기기 합계가 없으면 비트 PC 글, 예약이 없으면 예약 탭 글', () => {
+    for (const id of ['c97', 'c98', 'c96']) {
+      expect(noteOf(run(id, data({ board: false, appts: null, prevAppts: null })))).toBe('비트 PC에서 불러오면 보여요')
+      expect(noteOf(run(id, data({ appts: null })))).toBe('예약 탭에 적은 예약이 없어요')
+    }
+    expect(noteOf(run('c97', data({ appts: { ...SLICE.appts!, visits: 0, booked: 0 } })))).toBe('자료 없음')
+  })
+
+  it('AC-10016.4: 93 · 94 예약 자료가 없거나 읽지 못하면 까닭 한 줄', () => {
+    for (const id of ['c93', 'c94']) {
+      expect(noteOf(run(id, data({ calendar: null })))).toBe('예약 탭에 적은 예약이 없어요')
+      expect(noteOf(run(id, data({ calendar: 'failed' })))).toBe('저장된 통계를 읽지 못했어요')
+      expect(run(id, data({ calendar: 'reading' }))).toEqual({ kind: 'empty', note: { title: '', text: '' } })
+    }
+    expect(noteOf(run('c94', data({ calendar: { ...(SLICE.calendar as Exclude<OpsSlice['calendar'], string | null>), kinds: [] } })))).toBe('예약 탭에 적은 예약이 없어요')
+  })
+})
+
+describe('AC-10016.1 95 비트 예약 안 옴률 · 위 4칸', () => {
+  it('AC-10016.1: 95는 저장본 · 도우미 합계에 비트 예약 대기 자료가 없어 빈 자리이고 까닭을 말한다', () => {
+    const got = run('c95')
+    expect(got.kind).toBe('empty')
+    expect(noteOf(got)).toBe('비트 예약은 통계 자료에 없어요')
+  })
+
+  it('AC-10016.1: 운영·예약 위 4칸(하루 평균 내원 · 예약 안 옴률 · 놓친 매출 · 예약하고 온 몫)은 그 카드 모델 num을 쓴다', () => {
+    const cells = SUMMARY_CELLS.ops
+    expect(cells.map((cell) => cell.item)).toEqual(['c69', 'c95', 'c98', 'c97'])
+    expect(ok('c69').num?.value).toBe(95)
+    expect(ok('c98').num?.value).toBe(410)
+    expect(ok('c97').num?.value).toBe(54.8)
+  })
+})
+
+describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', () => {
+  const periods = [Q30, M11, YTD]
+  const ctxs: BoardCtx[] = [ALL, DOC, RX, DOC_CODE, { ...ALL, cmp: 'yoy' }]
+  const items = itemsOf('ops')
+
+  it.each(periods.map((period) => [period.key, period] as const))('AC-10004.7: %s 기간 · 거르기 다섯 · 12개 카드', (_key, period) => {
+    for (const ctx of ctxs) for (const item of items) expectClean(cardModel(item, data({}, { period }), ctx), `${item.id} ${JSON.stringify(ctx)}`)
+  })
+
+  it('AC-10004.7: 빈 자료(아무것도 없음 · 0건 합계 · 의사랑)에서도 깨끗하다', () => {
+    const zero: Partial<OpsSlice> = {
+      week: { rows: SLICE.week!.rows.map((row) => ({ ...row, average: null })), average: null, prev: null, yoy: null },
+      visits: { ...SLICE.visits!, open: [0, 0, 0, 0, 0, 0, 0], all: { n: 0, wd: [0, 0, 0, 0, 0, 0, 0], mn: [] }, byDoc: {}, byDocRx: {} },
+      prevVisits: null,
+      appts: { visits: 0, booked: 0, noshow: 0, lost: 0, lead: [0, 0, 0, 0, 0] },
+      prevAppts: { visits: 0, booked: 0, noshow: 0, lost: 0, lead: [0, 0, 0, 0, 0] },
+      calendar: { current: '2026-12', months: MONTHS.map((m) => ({ ...m, total: 0, cancel: 0, moved: 0, noshow: 0 })), kinds: [] },
+      season: { years: [2024, 2025, 2026], values: [Array(12).fill(null), Array(12).fill(null), Array(12).fill(null)] },
+      perStaff: { hours: [9, 10], values: [null, null] },
+    }
+    const blank = collectAll(blankSources(Q30))
+    for (const ctx of ctxs)
+      for (const item of items) {
+        expectClean(cardModel(item, data(zero), ctx), `0건 ${item.id}`)
+        expectClean(cardModel(item, blank, ctx), `빈 ${item.id}`)
+        expectClean(cardModel(item, data({}, { notes: { helperOld: true, uisarang: true } }), ctx), `의사랑 ${item.id}`)
+      }
+  })
+})
