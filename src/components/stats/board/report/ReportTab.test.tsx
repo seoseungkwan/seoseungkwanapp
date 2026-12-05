@@ -84,7 +84,7 @@ const perButton = (name: string) => within(screen.getByRole('group', { name: '�
 const list = () => screen.getByRole('complementary', { name: '보고에 넣을 항목' })
 const paper = () => screen.getByRole('region', { name: '보고 미리 보기' })
 const shown = () => [...paper().querySelectorAll<HTMLElement>('[data-card]')].map((el) => el.dataset.card)
-const countText = () => within(list()).getByText((_, el) => el?.tagName === 'SPAN' && / \/ 97 고름$/.test(el.textContent ?? '')).textContent
+const countText = () => within(list()).getByText((_, el) => el?.tagName === 'SPAN' && / \/ 95 고름$/.test(el.textContent ?? '')).textContent
 const itemBox = (name: string) => within(list()).getByRole('checkbox', { name }) as HTMLInputElement
 const notice = () => screen.findByRole('status')
 
@@ -110,18 +110,18 @@ describe('AC-10021.1 ReportTab: 위 줄 · 두 칸', () => {
 
   it('AC-10021.1: 처음 틀은 월말 원장님 보고 15개 · 지난달이고, 미리 보기도 그 15개다', async () => {
     await draw()
-    expect(countText()).toBe('15 / 97 고름')
+    expect(countText()).toBe('15 / 95 고름')
     expect(shown()).toHaveLength(15)
     expect(new Set(shown())).toEqual(new Set(MONTHLY.items))
     expect(screen.getByTestId('tab-count').textContent).toBe('보고 15')
     expect(paper().querySelector('[data-card]')!.getAttribute('data-period')).toBe('last')
   })
 
-  it('AC-10021.1: 틀을 바꾸면 그 틀 항목과 기본 기간이 된다(주간 회의 9개 · 이번 달)', async () => {
+  it('AC-10021.1: 틀을 바꾸면 그 틀 항목과 기본 기간이 된다(주간 회의 8개 · 이번 달)', async () => {
     await draw()
     fireEvent.change(tplSelect(), { target: { value: 'weekly' } })
     expect(tplSelect().value).toBe('weekly')
-    expect(countText()).toBe('9 / 97 고름')
+    expect(countText()).toBe('8 / 95 고름')
     expect(perButton('이번 달').getAttribute('aria-pressed')).toBe('true')
     expect(within(bar()).getByText('12/1–12/4')).toBeTruthy()
     expect(within(bar()).getByText('(집계 중)')).toBeTruthy()
@@ -141,7 +141,7 @@ describe('AC-10021.2·AC-10021.3 ReportTab: 고르면 미리 보기가 바뀐다
     fireEvent.click(itemBox('총매출·하루 평균'))
     expect(itemBox('총매출·하루 평균').checked).toBe(false)
     expect(shown()).not.toContain('c1')
-    expect(countText()).toBe('14 / 97 고름')
+    expect(countText()).toBe('14 / 95 고름')
     const c5 = paper().querySelector('[data-card="c5"]')!.parentElement!
     fireEvent.click(within(c5).getByRole('button', { name: '보고에서 빼기' }))
     expect(itemBox('건당 진료비').checked).toBe(false)
@@ -183,7 +183,7 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
 
   it('AC-10021.4: 저장된 틀은 다음에 열 때 기본 항목 대신 쓰이고 · 바뀜이 없다', async () => {
     await draw({ store: fakeStore([{ tpl: 'monthly', items: ['c42', 'c1'] }, { tpl: 'weekly', items: ['c18'] }]) })
-    await waitFor(() => expect(countText()).toBe('2 / 97 고름'))
+    await waitFor(() => expect(countText()).toBe('2 / 95 고름'))
     expect(shown()).toEqual(['c1', 'c42'])
     expect(within(bar()).queryByText('· 바뀜')).toBeNull()
     fireEvent.change(tplSelect(), { target: { value: 'weekly' } })
@@ -196,7 +196,7 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
     render(<Harness store={store} />)
     fireEvent.click(itemBox('묶음별 추세'))
     await act(async () => answer([{ tpl: 'monthly', items: ['c1'] }]))
-    expect(countText()).toBe('16 / 97 고름')
+    expect(countText()).toBe('16 / 95 고름')
     // 저장된 틀과 견주므로 바뀜이다
     expect(within(bar()).getByText('· 바뀜')).toBeTruthy()
   })
@@ -217,9 +217,9 @@ describe('AC-10021.4 ReportTab: 바뀜 · 틀로 저장', () => {
     await draw({ store: fakeStore([], { read }) })
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('오류 번호 E-STATS-READ-FAILED')
-    expect(countText()).toBe('15 / 97 고름')
+    expect(countText()).toBe('15 / 95 고름')
     fireEvent.click(within(bar()).getByRole('button', { name: '다시 읽기' }))
-    await waitFor(() => expect(countText()).toBe('1 / 97 고름'))
+    await waitFor(() => expect(countText()).toBe('1 / 95 고름'))
     expect(read).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -245,7 +245,7 @@ describe('AC-10021.5 ReportTab: 통계 탭 보고에 넣기', () => {
     fireEvent.click(screen.getByRole('button', { name: '보고에 넣기' }))
     expect(itemBox('묶음별 추세').checked).toBe(true)
     expect(shown()).toContain('c42')
-    expect(countText()).toBe('16 / 97 고름')
+    expect(countText()).toBe('16 / 95 고름')
     fireEvent.click(screen.getAllByRole('button', { name: '보고에서 빼기' })[0]!)
     expect(itemBox('묶음별 추세').checked).toBe(false)
     expect(store.save).not.toHaveBeenCalled()

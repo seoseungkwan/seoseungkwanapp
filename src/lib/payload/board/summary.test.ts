@@ -10,8 +10,8 @@ const GOOD: SummaryTotals = {
   peer: { visits: 2471, newPatients: 263, revenuePerVisit: 49_940, revisit30: 62.4, onceRate: null, perDay: 98.8 },
   week: { from: '11/30', to: '12/4', groups: { t1111111111111111: 98, t2222222222222222: 0 } },
   docs: [
-    { code: 'D01', now: { visits: 1200, newPatients: 140, revenue: 61_000_000 }, prev: { visits: 1100, newPatients: 120, revenue: null } },
-    { code: 'D02', now: { visits: 900, newPatients: 90, revenue: -5_000 }, prev: null },
+    { key: 'd:D01', now: { visits: 1200, newPatients: 140, revenue: 61_000_000 }, prev: { visits: 1100, newPatients: 120, revenue: null } },
+    { key: 'd:D02', now: { visits: 900, newPatients: 90, revenue: -5_000 }, prev: null },
   ],
 }
 const clone = () => structuredClone(GOOD)
@@ -50,7 +50,10 @@ describe('AC-10010.6 checkSummaryTotals: 틀린 모양은 거절한다', () => {
     ['주 묶음 건수가 음수', (v) => ({ ...v, week: { ...v.week, groups: { t1111111111111111: -1 } } })],
     ['주 밖 칸', (v) => ({ ...v, week: { ...v.week, days: [] } })],
     ['원장님 줄이 배열이 아님', (v) => ({ ...v, docs: {} })],
-    ['원장님 코드가 빈 글', (v) => ({ ...v, docs: [{ ...v.docs[0], code: '' }] })],
+    ['원장님 열쇠가 빈 글', (v) => ({ ...v, docs: [{ ...v.docs[0], key: '' }] })],
+    ['원장님 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', (v) => ({ ...v, docs: [{ ...v.docs[0], key: 'D01' }] })],
+    ['원장님 열쇠가 d:만', (v) => ({ ...v, docs: [{ ...v.docs[0], key: 'd:' }] })],
+    ['옛 칸 이름 code', (v) => ({ ...v, docs: [{ code: 'D01', now: v.docs[0]!.now, prev: v.docs[0]!.prev }] })],
     ['원장님 숫자 칸이 빠짐', (v) => ({ ...v, docs: [{ ...v.docs[0], now: { visits: 1, newPatients: 1 } }] })],
     ['원장님 내원이 소수', (v) => ({ ...v, docs: [{ ...v.docs[0], now: { visits: 1.5, newPatients: 1, revenue: 1 } }] })],
     ['원장님 매출이 소수', (v) => ({ ...v, docs: [{ ...v.docs[0], now: { visits: 1, newPatients: 1, revenue: 1.5 } }] })],
@@ -60,8 +63,13 @@ describe('AC-10010.6 checkSummaryTotals: 틀린 모양은 거절한다', () => {
     expect(checkSummaryTotals(change(clone()))).toBe(false)
   })
 
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 'd:' 열쇠면 묶음 파일 검사를 지난다", () => {
+    const body = { v: 1, summary: { ...clone(), docs: [{ ...GOOD.docs[0]!, key: 'd:123456' }] }, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+    expect(validateBoardTotals(body)).toEqual(body)
+  })
+
   it('AC-10010.6: 차트번호 모양 글 · YYYY-MM-DD 날짜 줄은 묶음 파일 검사에서 통째로 버린다', () => {
-    const chart = { ...clone(), docs: [{ ...GOOD.docs[0], code: '20000123' }] }
+    const chart = { ...clone(), docs: [{ ...GOOD.docs[0], key: '20000123' }] }
     const body = (summary: unknown) => ({ v: 1, summary, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
     expect(validateBoardTotals(body(chart))).toBeNull()
     const day = { ...clone(), week: { ...GOOD.week, groups: { '2026-12-01': 3 } } }

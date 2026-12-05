@@ -102,7 +102,7 @@ export function summaryTotals(over: Partial<SummaryTotals> = {}): SummaryTotals 
   return {
     peer: { visits: 700, newPatients: 60, revenuePerVisit: 50_000, revisit30: 62.4, onceRate: 31.8, perDay: 27.5 },
     week: { from: '11/30', to: '12/4', groups: { [K1]: 60, [K2]: 15 } },
-    docs: [{ code: 'D01', now: { visits: 400, newPatients: 30, revenue: 20_000_000 }, prev: { visits: 380, newPatients: 28, revenue: 19_000_000 } }],
+    docs: [{ key: 'd:D01', now: { visits: 400, newPatients: 30, revenue: 20_000_000 }, prev: { visits: 380, newPatients: 28, revenue: 19_000_000 } }],
     ...over,
   }
 }
@@ -116,7 +116,7 @@ export function summarySources(at: BoardPeriod = Q30, over: Partial<BoardSources
   const months: Record<string, BoardTotals> = {}
   for (let i = 0; i < 12; i += 1) {
     months[addMonths('2026-12', -i)] = boardTotals(
-      summaryTotals({ docs: [{ code: 'D01', now: { visits: 300 + i, newPatients: 5, revenue: 15_000_000 + i }, prev: null }] }),
+      summaryTotals({ docs: [{ key: 'd:D01', now: { visits: 300 + i, newPatients: 5, revenue: 15_000_000 + i }, prev: null }] }),
     )
   }
   return {
@@ -137,7 +137,7 @@ export function summarySources(at: BoardPeriod = Q30, over: Partial<BoardSources
       onSave: async () => {},
     },
     calendar: { rows: [], today: TODAY, onReread: () => {} },
-    totals: boardTotals(summaryTotals({ docs: [{ code: 'D01', now: { visits: 400, newPatients: 5, revenue: 20_000_000 }, prev: { visits: 390, newPatients: 4, revenue: 19_999_000 } }] })),
+    totals: boardTotals(summaryTotals({ docs: [{ key: 'd:D01', now: { visits: 400, newPatients: 5, revenue: 20_000_000 }, prev: { visits: 390, newPatients: 4, revenue: 19_999_000 } }] })),
     months,
     server: {
       adCosts: [],

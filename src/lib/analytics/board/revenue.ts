@@ -1,6 +1,7 @@
 import { addMonths, compareYmd, diffDays, monthOf, weekStartOf, weekdayOf } from '@/lib/analytics/dates'
 import { groupMatches } from '@/lib/analytics/groupMatch'
 import type { DateRange } from '@/types/dates'
+import { docKey } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 매출 탭 합계 셈(spec stats-board design.md §3 · REQ-10011, 환자 자료 구역 — Worker 안에서만).
@@ -9,7 +10,7 @@ import type { BoardComputeInput } from './input'
 // - 내원 = 접수 줄 수. 원장님은 그 환자 그날 접수 줄의 null 아닌 가장 작은 진료의 코드(doctorStats · room-rx AC-9901.1과 같은 규칙)이고,
 //   원장님 내원은 그 원장님 접수 줄 수다. 처방(묶음 · 코드)은 그 처방이 든 환자·날(groupMatches 규칙)의 진료비 · 접수 줄이다
 // - 진료한 날 = 그 범위 접수 줄이 있는 날. 수납만 있는 날(접수 없음)의 진료비는 매출 합 · 요일 · 추이에는 들고 시간대 · 구간 · 구성에는 없다
-// 합계만 낸다: 숫자 · 묶음 열쇠 · 'code:' 코드 · 원장님 코드 · 'M/D' · 'YYYY-MM' 글. 차트번호 · 환자별 날짜 줄은 내지 않는다.
+// 합계만 낸다: 숫자 · 묶음 열쇠 · 'code:' 코드 · 원장님 열쇠('d:' + 코드, AC-10026.1) · 'M/D' · 'YYYY-MM' 글. 차트번호 · 환자별 날짜 줄은 내지 않는다.
 // 금액 줄(pays)이 없는 답(도우미 0.11.0 전)이면 null — 그 카드는 '도우미를 업데이트하면 보여요'
 
 /** 1회 진료비 구간 경계: 1만 미만 · 1~3만 · 3~10만 · 10만 넘게(10만은 3~10만) */
@@ -39,7 +40,7 @@ export type RevenueScope = {
 export type RevenueMix = Record<string, [visits: number, rev: number]>
 /** 전체 · 원장님 갈래: 구간(14) · 비급여 합(v7, 없으면 null) · 구성(7)이 더 있다 */
 export type RevenueMain = RevenueScope & {
-  bands: { visits: number[]; amounts: number[] }
+  bands: { counts: number[]; amounts: number[] } // counts = 구간마다 환자·날 수(칸 이름 'visits'는 환자 줄처럼 보여 바꿈, AC-10026.2)
   nonPay: number | null
   mix: RevenueMix
   prevMix: RevenueMix | null
@@ -179,7 +180,7 @@ class MainTally extends Tally {
   main(withPrev: boolean, hasNonPay: boolean): RevenueMain {
     return {
       ...this.scope(withPrev),
-      bands: { visits: [...this.bandVisits], amounts: [...this.bandAmounts] },
+      bands: { counts: [...this.bandVisits], amounts: [...this.bandAmounts] },
       nonPay: hasNonPay ? this.nonPay : null,
       mix: this.mix,
       prevMix: withPrev ? this.prevMix : null,
@@ -325,8 +326,8 @@ export function computeRevenue(input: BoardComputeInput): RevenueTotals | null {
     labels,
     all: all.main(withPrev, hasNonPay),
     byRx: Object.fromEntries([...rx].map(([key, tally]) => [key, tally.scope(withPrev)])),
-    byDoc: Object.fromEntries([...docs].map(([doc, tally]) => [doc, tally.main(withPrev, hasNonPay)])),
-    byDocRx: Object.fromEntries([...docRx].map(([doc, byKey]) => [doc, Object.fromEntries([...byKey].map(([key, tally]) => [key, tally.scope(withPrev)]))])),
+    byDoc: Object.fromEntries([...docs].map(([doc, tally]) => [docKey(doc), tally.main(withPrev, hasNonPay)])),
+    byDocRx: Object.fromEntries([...docRx].map(([doc, byKey]) => [docKey(doc), Object.fromEntries([...byKey].map(([key, tally]) => [key, tally.scope(withPrev)]))])),
     spread: spreadOf([...perPatient.values()]),
   }
 }

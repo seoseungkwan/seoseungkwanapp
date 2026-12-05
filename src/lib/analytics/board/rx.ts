@@ -3,12 +3,13 @@ import { groupMatches } from '@/lib/analytics/groupMatch'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import { BODY_PARTS, bodyPartOf, dxCode, type BodyPartId } from './bodyParts'
+import { docKey } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 진료·처방 탭 합계 셈(spec stats-board design.md §3 · §7 · AC-10014.3~5, 환자 자료 구역 — Worker 안에서만).
 // 도우미 답(접수 줄 · 진료 줄 · 접수 원장님 · 진료비 · 상병)을 환자·날로 묶어 처방별 한눈에(cRX) · 진료만 온 비율(46) ·
 // 함께 받은 치료(44) · 치료 넘어감(47) · 상병 부위(48 · 49) 합계만 낸다. 차트번호 · 환자별 날짜 줄은 내지 않는다.
-// 줄 열쇠 = 묶음 열쇠(groupKey) 또는 'code:' + 대문자 코드(묶음에 든 코드만), 원장님 열쇠 = 'doc:' + 접수 원장님 코드,
+// 줄 열쇠 = 묶음 열쇠(groupKey) 또는 'code:' + 대문자 코드(묶음에 든 코드만), 원장님 열쇠 = docKey('d:' + 접수 원장님 코드, AC-10026.1),
 // 짝 열쇠 = '묶음>묶음'. 기타 상병 코드는 환자 5명 이상만 10개까지 싣고 나머지는 수만 남긴다
 
 /** 묶음 · 코드 줄 하나. 재진 = 내원 − 신환 첫 내원, 7·14·30일 · 1회 = 무리(cohort 기간 그 처방 신환) 기준 */
@@ -310,6 +311,6 @@ export function computeRx(input: BoardComputeInput): RxTotals | null {
   const all = [...days.values()]
   const doctors = [...new Set(all.flatMap((day) => (day.doc !== null && inRange(day.d, range) ? [day.doc] : [])))].sort()
   const byDoc: Record<string, RxSet> = {}
-  for (const doc of doctors) byDoc[`doc:${doc}`] = rxSet(all.filter((day) => day.doc === doc), ctx)
+  for (const doc of doctors) byDoc[docKey(doc)] = rxSet(all.filter((day) => day.doc === doc), ctx)
   return { cohort, all: rxSet(all, ctx), byDoc }
 }

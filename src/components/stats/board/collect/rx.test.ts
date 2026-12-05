@@ -79,7 +79,7 @@ describe('AC-10014.3 · AC-10014.4 board 합계 · 12달 · 매출', () => {
     expect(months.map((m) => m.month)).toEqual(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
     expect(months.map((m) => m.partial)).toEqual([...Array(11).fill(false), true])
     expect(months[2]).toEqual({ month: '2026-03', partial: false, all: null, byDoc: {} })
-    expect(months[0]).toEqual({ month: '2026-01', partial: false, all: { visits: 2000, plain: 400 }, byDoc: { 'doc:01': { visits: 1200, plain: 250 } } })
+    expect(months[0]).toEqual({ month: '2026-01', partial: false, all: { visits: 2000, plain: 400 }, byDoc: { 'd:01': { visits: 1200, plain: 250 } } })
   })
 
   it('AC-10014.3: 매출은 매출 코드 합(대소문자 합침)이고 묶음은 넣는 처방 합, 매출 입력이 없으면 null이다', () => {

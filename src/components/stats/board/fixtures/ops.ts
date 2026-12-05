@@ -99,20 +99,20 @@ export const OPS_SLICE: OpsSlice = {
         [7, 60, 9], // 일 휴진 요일 → 세지 않음
       ],
     },
-    byDoc: { '01': { n: 2, wd: [2, 0, 0, 0, 0, 0, 0], mn: [[1, 53, 1], [1, 78, 1]] } },
+    byDoc: { 'd:01': { n: 2, wd: [2, 0, 0, 0, 0, 0, 0], mn: [[1, 53, 1], [1, 78, 1]] } },
     byRx: {
       [OPS_G1]: { n: 12, wd: [8, 4, 0, 0, 0, 0, 0], hr: [[1, 9, 6], [1, 10, 2], [2, 9, 4]] },
       [OPS_G2]: { n: 0, wd: [0, 0, 0, 0, 0, 0, 0], hr: [] },
       'code:MM042': { n: 12, wd: [8, 4, 0, 0, 0, 0, 0], hr: [[1, 9, 6], [1, 10, 2], [2, 9, 4]] },
     },
-    byDocRx: { '01': { 'code:MM042': { n: 4, wd: [4, 0, 0, 0, 0, 0, 0], hr: [[1, 9, 4]] } } },
+    byDocRx: { 'd:01': { 'code:MM042': { n: 4, wd: [4, 0, 0, 0, 0, 0, 0], hr: [[1, 9, 4]] } } },
   },
   prevVisits: {
     open: [4, 4, 4, 4, 4, 4, 0],
     all: { n: 50, wd: [30, 10, 0, 0, 0, 10, 0], mn: [[1, 53, 3], [1, 105, 2]] },
     byDoc: {},
     byRx: { [OPS_G1]: 8, [OPS_G2]: 0, 'code:MM042': 8 },
-    byDocRx: { '01': { 'code:MM042': 2 } },
+    byDocRx: { 'd:01': { 'code:MM042': 2 } },
   },
   perStaff: { hours: [9, 10, 11, 12, 13, 14, 15, 16, 17], values: [2.9, 4.1, 3.4, 1.6, null, 3, 2.9, 2.8, 2.2] },
   season: {
@@ -124,8 +124,8 @@ export const OPS_SLICE: OpsSlice = {
     ],
   },
   seasonBy: {
-    '2026-11': { all: 1050, byDoc: { '01': 150 }, byRx: { [OPS_G1]: 90, 'code:MM042': 90 }, byDocRx: { '01': { 'code:MM042': 30 } } },
-    '2025-11': { all: 1000, byDoc: { '01': 140 }, byRx: { [OPS_G1]: 80, 'code:MM042': 80 }, byDocRx: { '01': { 'code:MM042': 25 } } },
+    '2026-11': { all: 1050, byDoc: { 'd:01': 150 }, byRx: { [OPS_G1]: 90, 'code:MM042': 90 }, byDocRx: { 'd:01': { 'code:MM042': 30 } } },
+    '2025-11': { all: 1000, byDoc: { 'd:01': 140 }, byRx: { [OPS_G1]: 80, 'code:MM042': 80 }, byDocRx: { 'd:01': { 'code:MM042': 25 } } },
   },
   holiday: [
     { key: 'usual', name: '평소', days: 240, average: 95, vsUsual: null },

@@ -24,7 +24,7 @@ function scope(over: Partial<RevenueScope> = {}): RevenueScope {
 function main(over: Partial<RevenueMain> = {}): RevenueMain {
   return {
     ...scope(),
-    bands: { visits: [1, 1, 1, 0], amounts: [5_000, 20_000, 75_000, 0] },
+    bands: { counts: [1, 1, 1, 0], amounts: [5_000, 20_000, 75_000, 0] },
     nonPay: 30_000,
     mix: { t0123456789abcdef: [2, 70_000], none: [1, 30_000] },
     prevMix: null,
@@ -38,8 +38,8 @@ function totals(over: Partial<RevenueTotals> = {}): RevenueTotals {
     labels: ['11/2', '11/3'],
     all: main(),
     byRx: { t0123456789abcdef: scope(), 'code:641900010': scope({ prev: null }) },
-    byDoc: { D1: main({ nonPay: null }) },
-    byDocRx: { D1: { t0123456789abcdef: scope() } },
+    byDoc: { 'd:D1': main({ nonPay: null }) },
+    byDocRx: { 'd:D1': { t0123456789abcdef: scope() } },
     spread: { patients: 3, total: 100_000, top: [60_000, 60_000, 90_000] },
     ...over,
   }
@@ -66,14 +66,23 @@ describe('AC-10007.2 checkRevenueTotals', () => {
     ['내원이 음수', totals({ all: main({ visits: -1 }) })],
     ['내원이 정수 아님', totals({ all: main({ visits: 1.5 }) })],
     ['금액이 정수 아님', totals({ all: main({ rev: 10.5 }) })],
-    ['구간이 넷이 아님', totals({ all: main({ bands: { visits: [1, 1], amounts: [1, 1] } }) })],
+    ['구간이 넷이 아님', totals({ all: main({ bands: { counts: [1, 1], amounts: [1, 1] } }) })],
+    ['구간 칸 이름이 옛 꼴 visits', totals({ all: main({ bands: { visits: [1, 1, 1, 0], amounts: [1, 1, 1, 0] } as never }) })],
+    ['원장님 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', totals({ byDoc: { D1: main() } })],
+    ['원장님 × 처방 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', totals({ byDocRx: { D1: { t0123456789abcdef: scope() } } })],
     ['구성 칸이 [내원, 매출] 아님', totals({ all: main({ mix: { none: [1] as never } }) })],
-    ['원장님 × 처방이 이중 객체 아님', totals({ byDocRx: { D1: scope() as never } })],
+    ['원장님 × 처방이 이중 객체 아님', totals({ byDocRx: { 'd:D1': scope() as never } })],
     ['쏠림 위 몫이 셋이 아님', totals({ spread: { patients: 1, total: 1, top: [1] } })],
     ['앞 기간 칸 모자람', totals({ byRx: { g: scope({ prev: { rev: 1, visits: 1 } as never }) } })],
   ])('AC-10007.2: %s이면 거절한다', (_name, value) => {
     expect(checkRevenueTotals(value)).toBe(false)
     expect(validateBoardTotals(board(value))).toBeNull()
+  })
+
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 'd:' 열쇠면 받는다", () => {
+    const value = totals({ byDoc: { 'd:1234567': main() }, byDocRx: { 'd:1234567': { t0123456789abcdef: scope() } } })
+    expect(checkRevenueTotals(value)).toBe(true)
+    expect(validateBoardTotals(board(value))).not.toBeNull()
   })
 
   it('AC-10024.1: 차트번호 모양 원장님 열쇠·날짜 줄은 공통 검사가 막는다', () => {

@@ -1,5 +1,6 @@
 import { formatCount } from '@/components/charts/format'
 import { formatManWon, formatWon } from '@/components/revenue/money'
+import { docKey } from '@/lib/analytics/board/docKey'
 import type { RevenueMain, RevenueMix, RevenueScope } from '@/lib/analytics/board/revenue'
 import { compare } from '@/lib/revenue/summary'
 import type { BoardCtx, BoardNote, CardModel, Delta, Num, NumUnit, RxPick, TableModel, Viz } from '@/types/statsBoard'
@@ -79,9 +80,9 @@ function scopeOf(data: BoardData, ctx: BoardCtx): Got<RevenueScope> {
   if (bit === null) return { note: bitNote(data) }
   const key = rxKey(ctx.rx)
   if (ctx.doc === null) return key === null ? bit.all : (bit.byRx[key] ?? { note: NONE })
-  if (key === null) return bit.byDoc[ctx.doc] ?? { note: NONE }
+  if (key === null) return bit.byDoc[docKey(ctx.doc)] ?? { note: NONE }
   if (ctx.rx.kind === 'code') return { note: NONE }
-  return bit.byDocRx[ctx.doc]?.[key] ?? { note: NONE }
+  return bit.byDocRx[docKey(ctx.doc)]?.[key] ?? { note: NONE }
 }
 
 /** 전체 · 원장님 갈래(구간 · 비급여 · 구성이 있는 쪽) */
@@ -89,7 +90,7 @@ function mainOf(data: BoardData, ctx: BoardCtx): Got<RevenueMain> {
   const { bit } = slice(data)
   if (bit === null) return { note: bitNote(data) }
   if (ctx.doc === null) return bit.all
-  return bit.byDoc[ctx.doc] ?? { note: NONE }
+  return bit.byDoc[docKey(ctx.doc)] ?? { note: NONE }
 }
 
 /** 매출 날 줄 비교 쌍: 바로 전 기간 또는 작년 같은 때(없으면 null) */
@@ -350,7 +351,7 @@ const c3: ModelFn = (data, ctx) => {
 function c3Doc(data: BoardData, ctx: BoardCtx, doc: string): CardModel {
   const { bit } = slice(data)
   if (bit === null) return empty(bitNote(data))
-  const main = bit.byDoc[doc]
+  const main = bit.byDoc[docKey(doc)]
   if (main === undefined) return empty(NONE)
   if (main.nonPay === null) return empty(OLD_HELPER)
   if (main.rev <= 0) return empty(NONE)
@@ -452,7 +453,7 @@ const c9: ModelFn = (data, ctx) => {
 const c14: ModelFn = (data, ctx) => {
   const main = mainOf(data, ctx)
   if (isNote(main)) return empty(main.note)
-  const { visits, amounts } = main.bands
+  const { counts: visits, amounts } = main.bands
   const allVisits = sum(visits)
   if (allVisits === 0) return empty(NONE)
   const allAmounts = sum(amounts)
@@ -510,7 +511,7 @@ const c7: ModelFn = (data, ctx) => {
     if (days === null || main === null || V1 === null || V0 === null || bit.all.prevMix === null) return empty(NONE)
     side = { R1: main.now.total, R0: main.before.total, V1, V0, mix: bit.all.mix, prevMix: bit.all.prevMix, nowName: days.name, beforeName: main.name }
   } else {
-    const doc = bit.byDoc[ctx.doc]
+    const doc = bit.byDoc[docKey(ctx.doc)]
     if (doc === undefined || doc.prev === null || doc.prevMix === null) return empty(NONE)
     side = { R1: doc.rev, R0: doc.prev.rev, V1: doc.visits, V0: doc.prev.visits, mix: doc.mix, prevMix: doc.prevMix, nowName: data.period.name, beforeName: data.period.prevName }
   }

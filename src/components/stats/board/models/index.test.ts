@@ -32,7 +32,7 @@ const item = (id: string) => {
   return found
 }
 
-describe('AC-10001.1 모델 묶음: 97개 항목 모두 카드 모델 하나를 받는다', () => {
+describe('AC-10001.1 모델 묶음: 95개 항목 모두 카드 모델 하나를 받는다', () => {
   it('AC-10001.1: 모델이 없는 항목은 준비 중 빈 자리이고 있는 항목은 그 모델 답이다', () => {
     expect(NOT_READY).toEqual({ kind: 'empty', note: { title: '', text: '준비 중' } })
     expect(cardModel(item('c88'), DATA, ALL)).toEqual(OK)

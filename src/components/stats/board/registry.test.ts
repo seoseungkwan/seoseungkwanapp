@@ -89,39 +89,39 @@ const tabName = (id: BoardTabId) => BOARD_TABS.find((tab) => tab.id === id)?.nam
 const groupName = (id: string) => BOARD_GROUPS.find((group) => group.id === id)?.name
 const byTitle = (title: string) => BOARD_ITEMS.find((item) => item.title === title)
 
-// 요구사항 '시안과 다르게 정한 것' 5 · 6 · 9의 [?] 글(73은 사용자 지시로 뺌)
+// 요구사항 '시안과 다르게 정한 것' 5 · 6 · 9의 [?] 글(73 · 12 · 68 · 90 · 95는 사용자 지시로 뺌)
 const HOW_CHANGED: Record<string, (notes: string) => string> = {
   c39: () => '예약 탭에 잡힌 예약 날 ±3일 안에 그 환자가 온 몫이에요.',
   c66: () => '시행자별 도수·충격파 건수와 담당 매출을 모아요. […] → 표 복사로 직원 탭 급여 계산에 붙여 넣어요.',
   c92: (notes) => notes.replace('9곳', '{n}곳'),
 }
 
-describe('AC-10001.1 항목 목록: 97개 · id 겹침 없음 · 탭별 수', () => {
-  it('AC-10001.1: 모두 97개이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
-    expect(BOARD_ITEMS).toHaveLength(97)
+describe('AC-10001.1 항목 목록: 95개 · id 겹침 없음 · 탭별 수', () => {
+  it('AC-10001.1: 모두 95개이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
+    expect(BOARD_ITEMS).toHaveLength(95)
     const ids = BOARD_ITEMS.map((item) => item.id)
-    expect(new Set(ids).size).toBe(97)
+    expect(new Set(ids).size).toBe(95)
     for (const id of ids) expect(id).toMatch(/^c([0-9]{1,3}[a-d]?|RX)$/)
   })
 
-  it('AC-10001.1: 탭 차례와 탭별 수는 요약 9 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 12이다', () => {
+  it('AC-10001.1: 탭 차례와 탭별 수는 요약 8 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 11이다', () => {
     const counts = BOARD_TABS.map((tab) => [tab.name, itemsOf(tab.id).length])
     expect(counts).toEqual([
-      ['요약', 9],
+      ['요약', 8],
       ['매출', 16],
       ['환자', 15],
       ['재방문·이탈', 14],
       ['진료·처방', 9],
       ['원장님·치료사', 22],
-      ['운영·예약', 12],
+      ['운영·예약', 11],
     ])
     expect(counts).toEqual(noteTabCounts())
     expect(BOARD_TABS.map((tab) => tab.id)).toEqual(['summary', 'revenue', 'patients', 'retention', 'rx', 'people', 'ops'])
     expect(REPORT_TAB).toEqual({ id: 'report', name: '보고' })
   })
 
-  it('AC-10001.1: 뺀 항목 — 대기·머문 시간(73) · 남은 미수금 잔액(12) · 비트 시행 치료사(68)는 항목 · 위 4칸 · 틀 어디에도 없다', () => {
-    for (const id of ['c73', 'c12', 'c68'] as const) {
+  it('AC-10001.1: 뺀 항목 — 대기·머문 시간(73) · 남은 미수금 잔액(12) · 비트 시행 치료사(68) · 다음 달 예상 내원(90) · 비트 예약 안 옴률(95)은 항목 · 위 4칸 · 틀 어디에도 없다', () => {
+    for (const id of ['c73', 'c12', 'c68', 'c90', 'c95'] as const) {
       expect(itemById(id)).toBeUndefined()
       expect(Object.values(SUMMARY_CELLS).flat().map((cell) => cell.item)).not.toContain(id)
       expect(BOARD_TEMPLATES.flatMap((tpl) => tpl.items)).not.toContain(id)
@@ -155,8 +155,13 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다', () => {
       bit: item.bit,
     }))
     const notes = noteRows()
-    expect(notes).toHaveLength(97)
+    expect(notes).toHaveLength(95)
     expect(mine).toEqual(notes)
+  })
+
+  it('AC-10001.2: 줄면 좋은 카드(말 규칙: 안 옴률 · 인건비율 · 1회 신환 · 광고비 대비 신환 …)에 27 광고비 대비 신환이 든다', () => {
+    expect(itemById('c27')?.lowerIsBetter).toBe(true)
+    expect(BOARD_ITEMS.filter((item) => item.lowerIsBetter).map((item) => item.id)).toEqual(['c17', 'c16', 'c27', 'c32', 'c46', 'c52', 'c98'])
   })
 
   it('AC-10001.2: 항목의 묶음은 같은 탭의 묶음이다', () => {
@@ -165,14 +170,14 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다', () => {
 })
 
 describe('AC-10001.3 자료 출처별 수', () => {
-  it('AC-10001.3: 저장본 61 · 웹+서버 28 · 서버 표 새로 4 · 도우미 새 판 4 (네 가지, 비트 칸 확인 출처는 12 · 68과 함께 뺌)', () => {
+  it('AC-10001.3: 저장본 59 · 웹+서버 28 · 서버 표 새로 4 · 도우미 새 판 4 (네 가지, 비트 칸 확인 출처는 12 · 68과 함께 뺌)', () => {
     const count = (source: string) => BOARD_ITEMS.filter((item) => item.source === source).length
     expect({
       saved: count('saved'),
       web: count('web'),
       server: count('server'),
       helper: count('helper'),
-    }).toEqual({ saved: 61, web: 28, server: 4, helper: 4 })
+    }).toEqual({ saved: 59, web: 28, server: 4, helper: 4 })
     expect(Object.keys(SOURCE_NAME)).toEqual(['saved', 'web', 'server', 'helper'])
   })
 
@@ -207,7 +212,7 @@ describe('AC-10001.4 묶음 차례 · 묶음 안 카드 차례', () => {
 })
 
 describe('AC-10001.5 보고 틀 6개', () => {
-  it('AC-10001.5: 이름 · 기본 기간(주간 회의만 이번 달) · 항목과 차례가 notes.md 보고 틀 6개와 같다', () => {
+  it('AC-10001.5: 이름 · 기본 기간(주간 회의만 이번 달) · 항목과 차례가 notes.md 보고 틀 6개와 같다(주간 회의 8개 — 비트 예약 안 옴률 빠짐)', () => {
     const notes = bullets(section('화면에 나오는 글 (카드 밖)'), '보고 틀 6개').map((line) => {
       const match = /^(.+?) \((\d+)개(?:, 기본 (이번 달|지난달))?\): (.+)$/.exec(line)
       if (match === null) throw new Error(`틀 줄 모양이 다르다: ${line}`)
@@ -217,19 +222,19 @@ describe('AC-10001.5 보고 틀 6개', () => {
     })
     expect(BOARD_TEMPLATES.map(({ name, per, items }) => ({ name, per, items: [...items] }))).toEqual(notes)
     expect(BOARD_TEMPLATES.map((tpl) => tpl.id)).toEqual(['monthly', 'weekly', 'marketing', 'sentence', 'monthreport', 'injweek'])
-    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 9, 11, 6, 10, 6])
+    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 8, 11, 6, 10, 6])
   })
 })
 
 describe('AC-10001.6 항목마다 [?] 글', () => {
-  it('AC-10001.6: notes.md 카드 [?] 설명과 같다(시안과 다른 것 5 · 6 · 9의 세 카드는 requirements.md 글)', () => {
+  it('AC-10001.6: notes.md 카드 [?] 설명과 같다(시안과 다른 것 5 · 6 · 9의 세 카드는 requirements.md 글, 6 · 22 · 53a · 55는 Phase 2 셈대로 고친 notes.md 글)', () => {
     const notes = new Map<string, string>()
     for (const line of section('카드 [?] 설명 (어떻게 세나요?)').split('\n')) {
       if (!line.startsWith('- ')) continue
       const at = line.indexOf(': ')
       notes.set(line.slice(2, at), line.slice(at + 2))
     }
-    expect(notes.size).toBe(97)
+    expect(notes.size).toBe(95)
     for (const item of BOARD_ITEMS) {
       const text = notes.get(item.title)
       expect(text, `${item.id} ${item.title}의 [?] 글이 notes.md에 없다`).toBeDefined()
@@ -267,5 +272,10 @@ describe('AC-10001.7 탭마다 위 4칸', () => {
 
   it('AC-10001.7: 운영·예약 넷째 칸은 대기 시간 대신 예약하고 온 몫(97)이다', () => {
     expect(SUMMARY_CELLS.ops[3]).toEqual({ name: '예약하고 온 몫', item: 'c97', pick: 'num' })
+  })
+
+  it('AC-10001.7: 운영·예약 둘째 칸은 비트 예약 안 옴률(95) 대신 93의 마지막 다 찬 달 안 옴률이다', () => {
+    expect(SUMMARY_CELLS.ops[1]).toEqual({ name: '예약 안 옴률 ({month})', item: 'c93', pick: '안 옴률' })
+    expect(cellName(SUMMARY_CELLS.ops[1], { doctors: [], groups: [], month: '11월' })).toBe('예약 안 옴률 (11월)')
   })
 })

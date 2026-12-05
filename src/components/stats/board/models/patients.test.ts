@@ -3,6 +3,7 @@ import { sumClosed } from '@/components/stats/sections/SunapSection'
 import { statsRange, summaryCells, visitMix } from '@/components/stats/view'
 import { liteMix } from '@/lib/analytics/board/patients'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
+import { collectPatients } from '../collect/patients'
 import { itemById, itemsOf } from '../registry'
 import { cardModel } from './index'
 import { MODELS } from './patients'
@@ -131,7 +132,7 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     const physio = vizOf('c22', 'table', DATA, RX).table
     expect(physio.rowKeys?.every((key) => PT_GROUP_DEFS[0].codes.includes(key.slice(5)))).toBe(true)
     const doctor = vizOf('c22', 'table', DATA, DOC).table
-    expect(doctor.rows.map((row) => row[1])).toEqual((totals.byDoc.D1?.split ?? []).map(([, , n]) => n))
+    expect(doctor.rows.map((row) => row[1])).toEqual((totals.byDoc['d:D1']?.split ?? []).map(([, , n]) => n))
   })
 
   it('AC-10012.1: 21 연령·보험·동네 = patientMix(카드 안 [전체 | 신환]), 원장님을 고르면 그 원장님 칸', () => {
@@ -142,15 +143,15 @@ describe('AC-10012.1 이미 있는 카드는 지금 셈과 같다', () => {
     expect(okOf('c21').num).toEqual({ value: bit.mix.all.total.people, unit: '명', digits: 0 })
     expect(okOf('c21').compare).toBe(`환자 ${bit.mix.all.total.people}명 · 5명 넘는 묶음만 보여요`)
     expect(okOf('c21').phrase).toMatch(/^.+[이가] 가장 많아요 \(\d+(\.\d)?%\)$/)
-    expect(vizOf('c21', 'custom', DATA, DOC).data).toEqual(totals.byDoc.D1?.mix)
+    expect(vizOf('c21', 'custom', DATA, DOC).data).toEqual(totals.byDoc['d:D1']?.mix)
     expect(vizOf('c21', 'custom', DATA, RX).data).toEqual(totals.byRx[PHYSIO]?.mix)
     expect(model('c21', DATA, CODE)).toEqual({ kind: 'dim', why: 'rx' })
   })
 
   it('AC-10012.1: 거르기를 켜면 18 · 20 · 19는 Worker 합계의 그 칸 숫자다', () => {
-    expect(okOf('c18', DATA, DOC).num?.value).toBe(totals.byDoc.D1?.now[2])
+    expect(okOf('c18', DATA, DOC).num?.value).toBe(totals.byDoc['d:D1']?.now[2])
     expect(okOf('c20', DATA, RX).num?.value).toBe(totals.byRx[PHYSIO]?.now[3])
-    expect(okOf('c19', DATA, { ...DOC, rx: RX.rx }).num?.value).toBe(totals.byDocRx.D1?.[PHYSIO]?.now[0])
+    expect(okOf('c19', DATA, { ...DOC, rx: RX.rx }).num?.value).toBe(totals.byDocRx['d:D1']?.[PHYSIO]?.now[0])
     expect(okOf('c18', DATA, CODE).num?.value).toBe(totals.byRx['code:PT01']?.now[2])
   })
 })
@@ -164,7 +165,7 @@ describe('AC-10012.2 25 신환 요일·시간대', () => {
     expect(heat.unit).toBe('명')
     const max = Math.max(...totals.all.heat.flat())
     expect(okOf('c25').phrase).toMatch(new RegExp(`^[월화수목금토]요일 \\d+시에 신환이 가장 많아요 \\(${max}명\\)$`))
-    expect(vizOf('c25', 'heat', DATA, DOC).cells).toEqual(totals.byDoc.D1?.heat)
+    expect(vizOf('c25', 'heat', DATA, DOC).cells).toEqual(totals.byDoc['d:D1']?.heat)
   })
 })
 
@@ -201,7 +202,7 @@ describe('AC-10012.4 79 성별', () => {
     const stack = vizOf('c79', 'stack')
     expect(stack.labels).toEqual(['전체', '신환'])
     expect(stack.series.slice(0, 2).map((one) => one.name)).toEqual(['여성', '남성'])
-    const [df, dm, du] = totals.byDoc.D1!.sex!.all
+    const [df, dm, du] = totals.byDoc['d:D1']!.sex!.all
     expect(okOf('c79', DATA, DOC).phrase?.startsWith(`여성 ${floor1(df, df + dm + du)}%`)).toBe(true)
   })
 
@@ -262,10 +263,10 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
     expect(okOf('c82').phrase).toBe(`자보 환자 ${people}명 · 매출의 ${floor1(amount ?? 0, whole ?? 1)}%`)
   })
 
-  it('AC-10012.5: 84 = 1회 · 2–5회 · 6–20회 · 21회 넘게 사람 몫과 매출 몫(카드 부품 c84)', () => {
+  it('AC-10012.5·AC-10026.2: 84 = 1회 · 2–5회 · 6–20회 · 21회 넘게 사람 몫과 매출 몫(카드 부품 c84, 합계 칸 이름 cells)', () => {
     const viz = vizOf('c84', 'custom')
     expect(viz.key).toBe('c84')
-    const { people, amount, rows } = doc.tiers
+    const { people, amount, cells: rows } = doc.tiers
     expect(viz.data).toEqual({
       rows: ['1회', '2–5회', '6–20회', '21회 넘게'].map((label, i) => ({
         label,
@@ -279,8 +280,22 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
   })
 
   it('AC-10012.5: 원장님을 고르면 그 원장님 접수 칸으로 센다', () => {
-    const [people] = totals.doc.byDoc.D1!.auto
+    const [people] = totals.doc.byDoc['d:D1']!.auto
     expect(vizOf('c82', 'stat4', DATA, DOC).cells[0]?.num.value).toBe(people)
+  })
+})
+
+describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
+  it("AC-10026.1: 원장님 칸 열쇠는 'd:' + 코드이고, 숫자만 6자리 원장님 코드를 골라도 docKey로 읽어 같은 카드다", () => {
+    expect(Object.keys(totals.byDoc).sort()).toEqual(['d:D1', 'd:D2'])
+    const src = ptSources(Q30)
+    const swapped = JSON.parse(JSON.stringify(src.totals).replaceAll('"d:D1"', '"d:123456"')) as typeof src.totals
+    const renamed = { ...DATA, slices: { ...DATA.slices, patients: collectPatients({ ...src, totals: swapped }) } }
+    const NUM: BoardCtx = { ...ALL, doc: '123456' }
+    for (const item of PATIENTS) {
+      expect(cardModel(item, renamed, NUM), item.id).toEqual(cardModel(item, DATA, DOC))
+      expect(cardModel(item, renamed, { ...NUM, rx: RX.rx }), item.id).toEqual(cardModel(item, DATA, { ...DOC, rx: RX.rx }))
+    }
   })
 })
 

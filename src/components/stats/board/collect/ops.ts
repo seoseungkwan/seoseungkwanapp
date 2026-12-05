@@ -150,7 +150,7 @@ function seasonOf(src: BoardSources, days: SavedDays): OpsSeason {
 function seasonByOf(src: BoardSources): Record<string, OpsSeasonMonth> {
   const out: Record<string, OpsSeasonMonth> = {}
   for (const [month, totals] of Object.entries(src.months)) {
-    const visits = totals?.ops?.visits
+    const visits = totals?.ops?.arrivals
     if (visits === undefined || visits === null) continue
     out[month] = {
       all: visits.all.n,
@@ -196,8 +196,8 @@ export function collectOps(src: BoardSources): OpsSlice {
     heat,
     week: days === null ? null : weekOf(src, days),
     clinicHours: src.clinic.hours === null ? null : [...src.clinic.hours],
-    visits: ops?.visits ?? null,
-    prevVisits: ops?.prevVisits ?? null,
+    visits: ops?.arrivals ?? null,
+    prevVisits: ops?.prevArrivals ?? null,
     perStaff: perStaffOf(src, heat, src.schedule),
     season: days === null ? null : seasonOf(src, days),
     seasonBy: seasonByOf(src),

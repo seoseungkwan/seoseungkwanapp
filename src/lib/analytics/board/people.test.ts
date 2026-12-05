@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { doctorStats } from '@/lib/analytics/doctorStats'
 import { injWeekMonth } from '@/lib/analytics/injWeek'
 import { createPatientIds } from '@/lib/parsers/bit'
+import { validateBoardTotals } from '@/lib/payload/board'
 import type { RxGroupDef } from '@/types/analysis'
 import { toConsumptionRows, toFirstVisits, toPatientDays, toPatientPays, toStatsExtra, type StatsRowsData } from '@/workers/stats/helperData'
 import type { BoardAppt, BoardComputeInput } from './input'
@@ -298,5 +299,16 @@ describe('AC-10015.1 합계만 낸다(차트번호 · 환자별 날짜 줄 없�
     expect(text).not.toMatch(/"\d{5,}"/)
     for (const chart of ['100001', '100002', '100003', '100004']) expect(text).not.toContain(chart)
     expect(text).not.toMatch(/NaN|Infinity|undefined/)
+  })
+})
+
+describe('AC-10026.1 이름 없는 원장님 코드도 빠지지 않는다', () => {
+  it('AC-10026.1: 이름 표에 없는 숫자만 6자리 원장님 코드는 앞말을 붙인 이름 줄로 남고 저장본 검사가 board 줄을 버리지 않는다', () => {
+    const visits: Visit[] = [...NOV_VISITS, ['100002', '20261112', '1000', '123456']]
+    const totals = computePeople(input({ rows: rowsData({ ...NOV, visits, rx: NOV_RX, pays: NOV_PAYS, nonPays: NOV_NON_PAYS }) }))!
+    expect(docOf(totals, '원장님 123456')).toMatchObject({ visits: 1, patients: 1, days: 1 })
+    expect(JSON.stringify(totals)).not.toMatch(/"\d{5,}"/)
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: totals, ops: null })))
+    expect(board?.people?.docs.map((doc) => doc.name)).toContain('원장님 123456')
   })
 })

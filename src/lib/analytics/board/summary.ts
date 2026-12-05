@@ -1,21 +1,22 @@
 import { createPatientIds } from '@/lib/parsers/bit/patientIds'
 import type { DateRange } from '@/types/dates'
 import { dashed, toFirstVisits, toPatientDays, toPatientPays, toStatsExtra, type StatsRowsData } from '@/workers/stats/helperData'
-import { addDays, compareYmd, monthOf, monthRange, weekStartOf } from '../dates'
+import { addDays, addMonths, compareYmd, monthOf, monthRange, weekStartOf } from '../dates'
 import { groupMatches } from '../groupMatch'
+import { docKey } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 요약 탭 합계 셈(spec stats-board design.md §3 · REQ-10010, 환자 자료 구역 — Worker 안에서만).
-// 합계만 낸다: 숫자 · 묶음 열쇠 · 원장님 코드 · 'M/D' 글. 차트번호 · 환자별 날짜 줄은 내지 않는다.
+// 합계만 낸다: 숫자 · 묶음 열쇠 · 원장님 열쇠('d:' + 코드) · 'M/D' 글. 차트번호 · 환자별 날짜 줄은 내지 않는다.
 // - peer: 비슷한 병원과 견줄 지표 여섯(AC-10010.6). 칸 이름은 SQL 함수 stats_peer_medians가 읽는 이름 그대로다.
 //   visits = 기간 접수 건수 합, newPatients = 신환 날 수(통계 탭 신환 규칙), revenuePerVisit = 환자·날 진료비 합 ÷ 내원(원 미만 버림),
 //   perDay = 내원 ÷ 접수가 있는 날 수(소수 첫째 자리 버림),
 //   revisit30 = 기간 신환 가운데 자료 끝(불러온 끝 · 어제 중 이른 날) 30일 앞까지 온 사람이 30일 안에 다시 온 몫(%),
-//   onceRate = 기간 신환 가운데 첫 내원 달이 자료 끝까지 끝난 사람이 그 달 안에 다시 안 온 몫(%, 통계 탭 '그 달 1회 신환'과 같은 뜻).
+//   onceRate = 기간 신환 가운데 첫 내원 뒤 다음 달 말이 자료 끝까지 지난 사람이 그때까지 다시 안 온 몫(%, 32 1회 신환과 한 정의 — AC-10026.5).
 //   셀 대상이 없으면 null(지어내지 않음)
 // - week: 이번 주 월요일 ~ 어제 묶음마다 건수(AC-10010.2). 환자·날마다 그날 처방 코드로 묶음 규칙(groupMatches, 빼는 처방 · 조건 포함)을
 //   보아 맞으면 1건. 열쇠 = 통계 탭 묶음 열쇠(RxGroupDef.id = groupKey = stats_group_goals.grp). 불러온 줄이 이번 주를 덮지 않으면 null
-// - docs: 접수 원장님(접수 줄 진료의 코드)마다 지금 기간 · 비교 기간 내원 · 신환 · 매출(원장님 거르기용, AC-10010.1).
+// - docs: 접수 원장님(접수 줄 진료의 코드, 열쇠 key = docKey(코드))마다 지금 기간 · 비교 기간 내원 · 신환 · 매출(원장님 거르기용, AC-10010.1).
 //   내원 = 그 원장님 접수 줄 수, 신환 = 첫 내원일에 그 원장님 접수 줄이 있는 신환, 매출 = 환자·날 진료비를 그날 그 환자 접수 줄의
 //   null 아닌 가장 작은 진료의 코드에 더함(doctorStats와 같은 규칙). 금액 줄이 없는 답이면 매출 null, 접수 줄이 없는 옛 답이면 빈 목록
 
@@ -23,15 +24,13 @@ export const PEER_METRICS = ['visits', 'newPatients', 'revenuePerVisit', 'revisi
 export type PeerMetric = (typeof PEER_METRICS)[number]
 export type SummaryPeer = Record<PeerMetric, number | null>
 export type SummaryCount = { visits: number; newPatients: number; revenue: number | null }
-export type SummaryDoc = { code: string; now: SummaryCount; prev: SummaryCount | null }
+/** key = 원장님 열쇠 docKey(코드) — 모든 탭과 같은 꼴(AC-10026.1) */
+export type SummaryDoc = { key: string; now: SummaryCount; prev: SummaryCount | null }
 /** from · to = 'M/D', groups = 묶음 열쇠 → 이번 주 건수 */
 export type SummaryWeek = { from: string; to: string; groups: Record<string, number> }
 export type SummaryTotals = { peer: SummaryPeer; week: SummaryWeek | null; docs: SummaryDoc[] }
 
 const REVISIT_DAYS = 30
-const CODE_MAX = 40
-const CHART_LIKE = /^\d{5,}$/
-const storableCode = (code: string) => code.length > 0 && code.length <= CODE_MAX && !CHART_LIKE.test(code)
 
 const md = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`
 const inside = (day: string, range: DateRange) => compareYmd(day, range.from) >= 0 && compareYmd(day, range.to) <= 0
@@ -82,10 +81,11 @@ function peerOf(range: DateRange, end: string, visits: readonly Visit[], days: M
       const limit = addDays(first, REVISIT_DAYS)
       if (seen.some((day) => compareYmd(day, first) > 0 && compareYmd(day, limit) <= 0)) revisited++
     }
-    const monthEnd = monthRange(monthOf(first)).to
-    if (compareYmd(monthEnd, end) <= 0) {
+    // 1회 신환(32와 한 정의): 첫 내원 뒤 다음 달 말까지 다시 오지 않음. 다음 달 말이 자료 끝을 넘으면 아직 셀 수 없다
+    const nextEnd = monthRange(addMonths(monthOf(first), 1)).to
+    if (compareYmd(nextEnd, end) <= 0) {
       onceCohort++
-      if (!seen.some((day) => compareYmd(day, first) > 0 && compareYmd(day, monthEnd) <= 0)) once++
+      if (!seen.some((day) => compareYmd(day, first) > 0 && compareYmd(day, nextEnd) <= 0)) once++
     }
   }
 
@@ -166,9 +166,9 @@ function docsOf(input: BoardComputeInput, extra: NonNullable<ReturnType<typeof t
   })
   const now = tally(input.range)
   const prev = input.prev === null ? null : tally(input.prev)
-  // 저장 검사(payload/board/summary)를 못 지날 코드는 뺀다 — 한 줄 때문에 board 몸 전체가 버려지지 않게
-  const codes = [...new Set([...now.keys(), ...(prev?.keys() ?? [])])].filter(storableCode).sort()
-  return codes.map((code) => ({ code, now: countOf(now.get(code)), prev: prev === null ? null : countOf(prev.get(code)) }))
+  // 열쇠는 docKey — 숫자만 5자리 넘는 코드도 빼지 않는다(AC-10026.1)
+  const codes = [...new Set([...now.keys(), ...(prev?.keys() ?? [])])].filter((code) => code.length > 0).sort()
+  return codes.map((code) => ({ key: docKey(code), now: countOf(now.get(code)), prev: prev === null ? null : countOf(prev.get(code)) }))
 }
 
 export function computeSummary(input: BoardComputeInput): SummaryTotals | null {

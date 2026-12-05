@@ -1,11 +1,13 @@
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { formatManWon, formatWon } from '@/components/revenue/money'
 import type { Alert } from '@/lib/analytics/alerts'
+import { docKey } from '@/lib/analytics/board/docKey'
 import type { BoardCtx, BoardNote, CardModel, Delta, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelMap } from '../collect'
 import type { ChangeRow, CheckDay, GoalKey, GoalLine, SummarySlice } from '../collect/summary'
 
-// 요약 탭 카드 모델 아홉(spec stats-board REQ-10010 · AC-10009.4 · AC-10004.7). 순수 함수: 합계 조각(SummarySlice) + 거르기 → 카드 모델.
+// 요약 탭 카드 모델 여덟(spec stats-board REQ-10010 · AC-10009.4 · AC-10004.7). 순수 함수: 합계 조각(SummarySlice) + 거르기 → 카드 모델.
+// 원장님 칸은 고른 원장님 코드를 docKey로 바꿔 읽는다(AC-10026.1).
 // 72 · 85 · 87 · 88은 지금 셈(alerts · goalPace · reportData)과 같은 숫자를 조각에서 그대로 옮긴다. 거르기를 따를 수 없으면 dim,
 // 자료가 없으면 빈 자리 한 줄(숫자를 지어내지 않는다). 모든 글 · 숫자는 NaN · undefined · Infinity가 없게 만든다
 
@@ -20,9 +22,6 @@ const MINUS = '−'
 const DASH = '–'
 const LIST_MAX = 5
 const EARLY_FROM = 8
-const FACTOR_YEARS = 3
-const BACKTEST_MONTHS = 6
-const EPSILON = 1e-9
 
 const NOT_LOADED: BoardNote = { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' }
 const NO_SAVED: BoardNote = { title: '자료 없음', text: '저장된 숫자가 아직 없어요' }
@@ -33,8 +32,6 @@ const GOAL_UNREAD: BoardNote = { title: '', text: '목표를 읽지 못했어요
 const WEEK_NO_GOALS: BoardNote = { title: '', text: '설정에서 묶음마다 주 목표를 적으면 이번 주(월–토) 채운 만큼 보여요.' }
 const PEERS_FEW: BoardNote = { title: '', text: '견줄 병원이 아직 5곳보다 적어요' }
 const PEERS_UNREAD: BoardNote = { title: '', text: '비슷한 병원 숫자를 읽지 못했어요' }
-const NO_FORECAST: BoardNote = { title: '', text: '지난 해 같은 달 자료가 없어 예상할 수 없어요' }
-const DOC_NO_FORECAST: BoardNote = { title: '', text: '원장님별 예상은 지난 해 달 숫자가 없어 보이지 않아요' }
 
 const GOAL_NAME: Record<GoalKey, string> = { visits: '내원', newPatients: '신환', revenue: '매출' }
 
@@ -61,11 +58,11 @@ function delta(now: number, before: number | null, unit: NumUnit, better: 'up' |
   return { abs: now - before, pct: changePct(now, before), unit, rate: false, better }
 }
 
-/** 거르기에 맞는 달 줄(48달 또는 12달). 맞는 줄이 없으면 null */
+/** 거르기에 맞는 달 줄(12달). 맞는 줄이 없으면 null */
 function monthlySeries(slice: SummarySlice, ctx: BoardCtx): { months: string[]; values: (number | null)[] } | null {
   if (ctx.doc !== null) {
     if (ctx.rx.kind !== 'all') return null
-    const values = slice.docMonths.visits[ctx.doc]
+    const values = slice.docMonths.visits[docKey(ctx.doc)]
     return values === undefined ? null : { months: slice.docMonths.months, values }
   }
   const monthly = slice.monthly
@@ -167,7 +164,7 @@ function c89(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.rx.kind !== 'all') return dimRx
   const slice = sliceOf(data)
   if (ctx.doc !== null) {
-    const values = slice.docMonths.revenue[ctx.doc]
+    const values = slice.docMonths.revenue[docKey(ctx.doc)]
     if (values === undefined) return empty(NO_SAVED)
     const year = data.period.today.slice(0, 4)
     const months = slice.docMonths.months
@@ -193,68 +190,6 @@ function c89(data: BoardData, ctx: BoardCtx): CardModel {
     table: table(
       ['달', '누적 매출'],
       ytd.cum.flatMap((value, i) => (value === null ? [] : [[`${i + 1}월`, formatWon(value)]])),
-    ),
-  })
-}
-
-// ── 90 다음 달 예상 내원 ──────────────────────────────────
-
-const average = (values: readonly (number | null | undefined)[]) =>
-  values.every((value) => typeof value === 'number') ? (values as number[]).reduce((a, b) => a + b, 0) / values.length : null
-
-/** values[t]를 예상: 앞 셋째~다섯째(t−2 · t−3 · t−4) 달 평균 × 지난 해들(t − 12y)의 같은 달 ÷ 그 앞 석 달 평균의 평균 */
-function forecastAt(values: readonly (number | null)[], t: number): number | null {
-  const base = average([values[t - 2], values[t - 3], values[t - 4]])
-  if (base === null) return null
-  const factors: number[] = []
-  for (let y = 1; y <= FACTOR_YEARS; y++) {
-    const at = t - 12 * y
-    const same = values[at]
-    const before = average([values[at - 2], values[at - 3], values[at - 4]])
-    if (typeof same === 'number' && before !== null && before > 0) factors.push(same / before)
-  }
-  if (factors.length === 0) return null
-  return Math.floor(base * (factors.reduce((a, b) => a + b, 0) / factors.length) + EPSILON)
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
-}
-
-function c90(data: BoardData, ctx: BoardCtx): CardModel {
-  if (ctx.doc !== null) return empty(DOC_NO_FORECAST)
-  const series = monthlySeries(sliceOf(data), ctx)
-  if (series === null) return empty(NO_SAVED)
-  const { months, values } = series
-  const target = values.length // 다음 달(이번 달 = 끝 칸, 집계 중)
-  const forecast = forecastAt(values, target)
-  if (forecast === null) return empty(NO_FORECAST)
-  const errors: number[] = []
-  for (let back = 1; back <= BACKTEST_MONTHS; back++) {
-    const at = target - 1 - back
-    const actual = values[at]
-    const guess = forecastAt(values, at)
-    if (typeof actual === 'number' && guess !== null && guess > 0) errors.push(Math.abs(actual - guess) / guess)
-  }
-  const spread = median(errors)
-  const nextMonth = Number(months[months.length - 1]!.slice(5, 7)) % 12 + 1
-  const lastYear = values[target - 12]
-  const parts = [
-    ...(spread === null ? [] : [`예상 범위 ${formatCount(Math.round(forecast * (1 - spread)))}–${count(Math.round(forecast * (1 + spread)), '건')}`]),
-    ...(typeof lastYear === 'number' ? [`작년 ${nextMonth}월 ${count(lastYear, '건')}`] : []),
-  ]
-  const spark = [...values.slice(-13, -1), forecast]
-  return ok({
-    num: { value: forecast, unit: '건', digits: 0 },
-    delta: delta(forecast, typeof lastYear === 'number' ? lastYear : null, '건'),
-    compare: parts.length === 0 ? null : parts.join(' · '),
-    viz: { kind: 'spark', values: spark, partialLast: true },
-    table: table(
-      ['달', '내원'],
-      [...months.slice(-13, -1).map((month, i) => [monthName(month), spark[i] === null ? DASH : count(spark[i]!, '건')]), [`${nextMonth}월 예상`, count(forecast, '건')]],
     ),
   })
 }
@@ -286,7 +221,7 @@ const changeText = (row: ChangeRow, n: number) => (row.unit === '원' ? formatWo
 
 function docChanges(slice: SummarySlice, doc: string): ChangeRow[] | BoardNote {
   if (slice.docs === null) return NOT_LOADED
-  const line = slice.docs.find((one) => one.code === doc)
+  const line = slice.docs.find((one) => one.key === docKey(doc))
   if (line === undefined) return NO_SAVED
   if (line.prev === null) return NO_COMPARE
   const rows: ChangeRow[] = [
@@ -419,4 +354,4 @@ export function fillPeerHow(how: string, data: BoardData): string {
   return peers.kind === 'ok' ? how.replaceAll('{n}', formatCount(peers.n)) : how.replaceAll('{n}곳', '여러 곳')
 }
 
-export const MODELS: ModelMap = { c72, c85, c91, c89, c90, c101, c87, c88, c92 }
+export const MODELS: ModelMap = { c72, c85, c91, c89, c101, c87, c88, c92 }

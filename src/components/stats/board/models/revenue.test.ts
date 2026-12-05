@@ -146,7 +146,7 @@ describe('AC-10011.2 7 매출 증감 원인 나누기', () => {
 
   it('AC-10011.2: 원장님을 고르면 그 원장님 매출 · 내원 · 구성(Worker 합계)으로 나누고 합이 매출 차이와 같다', () => {
     const data = dataOf('q30d')
-    const doc = slice(data).bit!.byDoc.D1
+    const doc = slice(data).bit!.byDoc['d:D1']
     const steps = vizOf(ok('c7', data, ctxOf({ doc: 'D1' })).viz, 'waterfall').steps
     const want = expected(doc.rev, doc.prev!.rev, doc.visits, doc.prev!.visits, doc.mix, doc.prevMix!)
     expect(steps.map((step) => step.value)).toEqual([doc.prev!.rev, want.visitEffect, want.perEffect, want.mixEffect, doc.rev])
@@ -222,8 +222,8 @@ describe('AC-10011.5 14 · 13', () => {
     const bit = slice(data).bit!
     const bars = vizOf(ok('c14', data).viz, 'bars')
     expect(bars.labels).toEqual(['1만 미만', '1~3만', '3~10만', '10만 넘게'])
-    expect(bars.values).toEqual(bit.all.bands.visits)
-    expect(vizOf(ok('c14', data, ctxOf({ doc: 'D2' })).viz, 'bars').values).toEqual(bit.byDoc.D2.bands.visits)
+    expect(bars.values).toEqual(bit.all.bands.counts)
+    expect(vizOf(ok('c14', data, ctxOf({ doc: 'D2' })).viz, 'bars').values).toEqual(bit.byDoc['d:D2'].bands.counts)
   })
 
   it('AC-10011.5: 13 위 10% · 20% · 50% 환자가 낸 매출 몫', () => {
@@ -289,10 +289,23 @@ describe('처방 · 원장님 거르기', () => {
   it('원장님을 고르면 Worker 원장님 합계, 원장님 × 처방은 함께', () => {
     const data = dataOf('q30d')
     const bit = slice(data).bit!
-    expect(ok('c1', data, ctxOf({ doc: 'D1' })).num!.value).toBe(bit.byDoc.D1.rev)
+    expect(ok('c1', data, ctxOf({ doc: 'D1' })).num!.value).toBe(bit.byDoc['d:D1'].rev)
     const key = groupKey(data, '도수치료')
-    expect(ok('c1', data, ctxOf({ doc: 'D1', rx: { kind: 'group', key } })).num!.value).toBe(bit.byDocRx.D1[key].rev)
+    expect(ok('c1', data, ctxOf({ doc: 'D1', rx: { kind: 'group', key } })).num!.value).toBe(bit.byDocRx['d:D1'][key].rev)
     expect(model('c1', data, ctxOf({ doc: 'D1', rx: { kind: 'code', code: 'MT01' } })).kind).toBe('empty')
+  })
+
+  it("AC-10026.1: 원장님 칸 열쇠는 'd:' + 코드이고, 숫자만 6자리 원장님 코드를 골라도 docKey로 읽어 1 · 3 · 7 · 14가 같다", () => {
+    const data = dataOf('q30d')
+    expect(Object.keys(slice(data).bit!.byDoc).sort()).toEqual(['d:D1', 'd:D2'])
+    const src = revenueSources('q30d')
+    const swap = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('"d:D1"', '"d:123456"')) as T
+    const renamed = collectAll({ ...src, totals: swap(src.totals), months: swap(src.months) })
+    for (const id of ['c1', 'c3', 'c7', 'c14']) {
+      expect(model(id, renamed, ctxOf({ doc: '123456' })), id).toEqual(model(id, data, ctxOf({ doc: 'D1' })))
+    }
+    const key = groupKey(data, '도수치료')
+    expect(ok('c1', renamed, ctxOf({ doc: '123456', rx: { kind: 'group', key } })).num!.value).toBe(slice(data).bit!.byDocRx['d:D1'][key].rev)
   })
 
   it('처방 코드를 고르면 code: 열쇠', () => {
@@ -316,7 +329,7 @@ describe('처방 · 원장님 거르기', () => {
 
   it('3은 원장님을 고르면 Worker 비급여 합 ÷ 그 원장님 매출(0.18.0 전 도우미면 빈 자리)', () => {
     const data = dataOf('q30d')
-    const doc = slice(data).bit!.byDoc.D1
+    const doc = slice(data).bit!.byDoc['d:D1']
     const cells = vizOf(ok('c3', data, ctxOf({ doc: 'D1' })).viz, 'stat4').cells
     expect(cells.find((cell) => cell.label === '비급여')!.num.value).toBe(floor1((doc.nonPay! / doc.rev) * 100))
     const old = dataOf('q30d', { totals: revenueTotals('q30d', 6), helper: { version: '0.17.0', board: false } })

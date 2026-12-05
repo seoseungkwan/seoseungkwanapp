@@ -1,4 +1,5 @@
 import { formatCount } from '@/components/charts/format'
+import { docKey } from '@/lib/analytics/board/docKey'
 import { LEAD_NAMES, type OpsCount, type OpsMinCount } from '@/lib/analytics/board/ops'
 import { averageText, foldHours, foldWindow, VISIT_HOURS, withoutWeekdays } from '@/lib/analytics/visitHours'
 import { calendarRange } from '@/lib/clinic/format'
@@ -9,7 +10,8 @@ import type { BoardCtx, BoardNote, BoardPeriod, CardModel, Delta, NumUnit, Table
 import type { BoardData, ModelMap } from '../collect'
 import type { OpsSlice } from '../collect/ops'
 
-// 운영·예약 탭 카드 모델 12개(spec stats-board REQ-10016 · REQ-10004): 합계 조각 + 거르기 → 카드 모델, 순수.
+// 운영·예약 탭 카드 모델 11개(spec stats-board REQ-10016 · REQ-10004): 합계 조각 + 거르기 → 카드 모델, 순수.
+// 원장님 칸은 고른 원장님 코드를 docKey로 바꿔 읽는다(AC-10026.1).
 // 말 규칙: 내원 · 예약은 '건', 비율은 소수 첫째 자리 버림, 만 원은 버림, 비율 카드 변화는 %p, 앞 값이 0이면 변화 비율 없음.
 // 작년 같은 달 비교는 69(전체, 날마다 저장된 내원)만 — 다른 변화 카드는 비교 줄에 '작년 같은 달과는 견줄 수 없어요'
 
@@ -33,10 +35,11 @@ const READ_FAILED: BoardNote = { title: ERRORS['E-STATS-READ-FAILED'].what, text
 const READING: BoardNote = { title: '', text: '' }
 const NO_HOURS: BoardNote = { title: '병원 정보에 진료시간이 없어요', text: '설정의 병원 정보에서 진료시간을 넣으면 보여요.' }
 const NO_SCHEDULE: BoardNote = { title: '근무표가 없어요', text: '직원 탭 근무표에 기본 근무를 넣으면 보여요.' }
-const NO_BIT_APPTS: BoardNote = { title: '비트 예약은 통계 자료에 없어요', text: '환자 탭 [예약 문자] 명단의 지난 예약 · 안 오신 분에서 볼 수 있어요.' }
 
 const empty = (note: BoardNote): CardModel => ({ kind: 'empty', note })
 const DIM_RX: CardModel = { kind: 'dim', why: 'rx' }
+/** 고른 원장님의 칸 열쇠(전체면 null) */
+const docOf = (ctx: BoardCtx): string | null => (ctx.doc === null ? null : docKey(ctx.doc))
 
 /** 비트 자료(이 기간 board 합계)가 없을 때의 까닭 */
 function bitNote(data: BoardData, slice: OpsSlice): BoardNote {
@@ -107,9 +110,10 @@ function filtered(data: BoardData, slice: OpsSlice, ctx: BoardCtx): Cells | 'dim
   const visits = slice.visits
   if (visits === null) return null
   const key = rxKeyOf(ctx)
-  if (key === null) return ctx.doc === null ? fromMin(visits.all) : fromMin(visits.byDoc[ctx.doc])
+  const doc = docOf(ctx)
+  if (key === null) return doc === null ? fromMin(visits.all) : fromMin(visits.byDoc[doc])
   if (!knownRx(data, key, [visits.byRx])) return 'dim'
-  return ctx.doc === null ? fromHour(visits.byRx[key]) : fromHour(visits.byDocRx[ctx.doc]?.[key])
+  return doc === null ? fromHour(visits.byRx[key]) : fromHour(visits.byDocRx[doc]?.[key])
 }
 
 /** 거르기에 맞는 비교 기간 접수 건(비교 합계가 없으면 null) */
@@ -117,8 +121,9 @@ function filteredPrev(slice: OpsSlice, ctx: BoardCtx): number | null {
   const prev = slice.prevVisits
   if (prev === null) return null
   const key = rxKeyOf(ctx)
-  if (key === null) return ctx.doc === null ? prev.all.n : (prev.byDoc[ctx.doc]?.n ?? 0)
-  return ctx.doc === null ? (prev.byRx[key] ?? 0) : (prev.byDocRx[ctx.doc]?.[key] ?? 0)
+  const doc = docOf(ctx)
+  if (key === null) return doc === null ? prev.all.n : (prev.byDoc[doc]?.n ?? 0)
+  return doc === null ? (prev.byRx[key] ?? 0) : (prev.byDocRx[doc]?.[key] ?? 0)
 }
 
 const sum = (values: readonly number[]) => values.reduce((total, n) => total + n, 0)
@@ -252,7 +257,8 @@ function c75(data: BoardData, ctx: BoardCtx): CardModel {
   if (visits === null) return empty(bitNote(data, slice))
   const hours = slice.clinicHours
   if (hours === null || hours.every((day) => day === null)) return empty(NO_HOURS)
-  const pick = (v: { all: OpsMinCount; byDoc: Record<string, OpsMinCount> }) => (ctx.doc === null ? v.all : v.byDoc[ctx.doc])
+  const doc = docOf(ctx)
+  const pick = (v: { all: OpsMinCount; byDoc: Record<string, OpsMinCount> }) => (doc === null ? v.all : v.byDoc[doc])
   const values = outOfHours(pick(visits)?.mn ?? [], hours)
   const total = sum(values)
   const prev = slice.prevVisits === null ? null : sum(outOfHours(pick(slice.prevVisits)?.mn ?? [], hours))
@@ -329,6 +335,7 @@ function c77(data: BoardData, ctx: BoardCtx): CardModel {
   if (ctx.doc === null && ctx.rx.kind === 'all') return slice.season === null ? empty(NO_DATA) : seasonModel(slice.season.years, slice.season.values)
   const months = Object.values(slice.seasonBy)
   const key = rxKeyOf(ctx)
+  const doc = docOf(ctx)
   if (key !== null && !knownRx(data, key, [...months.map((m) => m.byRx), ...(slice.visits === null ? [] : [slice.visits.byRx])])) return DIM_RX
   if (months.length === 0) return empty(data.notes.uisarang ? UISARANG : NOT_HERE)
   const year = Number(data.period.today.slice(0, 4))
@@ -339,8 +346,8 @@ function c77(data: BoardData, ctx: BoardCtx): CardModel {
       const month = `${y}-${String(m + 1).padStart(2, '0')}`
       const saved = month >= current ? undefined : slice.seasonBy[month]
       if (saved === undefined) return null
-      if (key === null) return saved.byDoc[ctx.doc!] ?? 0
-      return ctx.doc === null ? (saved.byRx[key] ?? 0) : (saved.byDocRx[ctx.doc]?.[key] ?? 0)
+      if (key === null) return doc === null ? saved.all : (saved.byDoc[doc] ?? 0)
+      return doc === null ? (saved.byRx[key] ?? 0) : (saved.byDocRx[doc]?.[key] ?? 0)
     }),
   )
   return seasonModel(years, values)
@@ -380,6 +387,27 @@ function calendarOf(slice: OpsSlice): Exclude<OpsSlice['calendar'], 'reading' | 
 }
 const isNote = (value: object): value is BoardNote => Object.hasOwn(value, 'title')
 
+type MonthCounts = { total: number; cancel: number; moved: number; noshow: number }
+/** 93 마지막 다 찬 달 네 칸(예약 · 취소율 · 변경율 · 안 옴률, 앞 달과 견줌) — 운영·예약 위 4칸 둘째 '예약 안 옴률 ({month})'이 고른다(AC-10001.7) */
+function lastMonthCells(last: MonthCounts | null, before: MonthCounts | null): Viz | null {
+  if (last === null || last.total === 0) return null
+  const rated = before !== null && before.total > 0 ? before : null
+  const rate = (label: string, part: (m: MonthCounts) => number) => ({
+    label,
+    num: { value: pctOf(part(last), last.total), unit: '%' as const, digits: 1 as const },
+    delta: rated === null ? null : deltaOf(pctOf(part(last), last.total), pctOf(part(rated), rated.total), '%', 'down', true),
+  })
+  return {
+    kind: 'stat4',
+    cells: [
+      { label: '예약', num: { value: last.total, unit: '건', digits: 0 }, delta: before === null ? null : deltaOf(last.total, before.total, '건', 'up') },
+      rate('취소율', (m) => m.cancel),
+      rate('변경율', (m) => m.moved),
+      rate('안 옴률', (m) => m.noshow),
+    ],
+  }
+}
+
 function c93(data: BoardData): CardModel {
   const calendar = calendarOf(data.slices.ops)
   if (isNote(calendar)) return empty(calendar)
@@ -390,6 +418,7 @@ function c93(data: BoardData): CardModel {
     num: last === null ? null : { value: last.total, unit: '건', digits: 0 },
     delta: last === null || before === null ? null : deltaOf(last.total, before.total, '건', 'up'),
     viz: { kind: 'bars', labels: months.map((m) => monthName(m.month)), values: months.map((m) => m.total), unit: '건', partialLast: true },
+    alt: lastMonthCells(last, before),
     compare:
       last === null
         ? null
@@ -510,8 +539,4 @@ function c96(data: BoardData): CardModel {
   })
 }
 
-// ── 95 비트 예약 안 옴률 ──
-// 지금 셈(환자 탭 ReservationTool)은 도우미가 그때그때 읽는 비트 예약 명단이라 저장본 · board 합계 어디에도 없다 — 까닭 한 줄만
-const c95 = (): CardModel => empty(NO_BIT_APPTS)
-
-export const MODELS: ModelMap = { c70, c69, c75, c76, c77, c71, c95, c97, c98, c93, c94, c96 }
+export const MODELS: ModelMap = { c70, c69, c75, c76, c77, c71, c97, c98, c93, c94, c96 }

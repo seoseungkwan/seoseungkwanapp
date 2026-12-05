@@ -40,9 +40,9 @@ export type SummarySlice = {
   check: { kind: 'ok'; worked: number; complete: number; days: CheckDay[] } | { kind: 'missing' }
   /** 92: 받은 지표마다 우리 값(저장본 peer) · 가운데값 · 병원 수. n = 가장 큰 병원 수 */
   peers: { kind: 'ok'; n: number; rows: PeerRow[] } | { kind: 'few' } | { kind: 'missing' } | { kind: 'notLoaded' } | { kind: 'uisarang' }
-  /** 88 · 90: 이번 달까지 48달 내원(저장된 날 숫자 합, 날이 없는 달은 null). byRx 열쇠 = 묶음 열쇠 · 'code:' + 대문자 코드 */
+  /** 88: 이번 달까지 12달 내원(저장된 날 숫자 합, 날이 없는 달은 null). byRx 열쇠 = 묶음 열쇠 · 'code:' + 대문자 코드 */
   monthly: { months: string[]; all: (number | null)[]; byRx: Record<string, (number | null)[]> } | null
-  /** 88 · 89 원장님 거르기: 이번 달까지 12달 저장본 달 board의 원장님 내원 · 매출(그 달 board가 없으면 null) */
+  /** 88 · 89 원장님 거르기: 이번 달까지 12달 저장본 달 board의 원장님 내원 · 매출(그 달 board가 없으면 null). 열쇠 = docKey(코드) */
   docMonths: { months: string[]; visits: Record<string, (number | null)[]>; revenue: Record<string, (number | null)[]> }
   /** 87: 보는 기간 · 비교 기간 견줄 값(내원 · 신환 · 매출 · 묶음 건수) */
   changes: { kind: 'ok'; rows: ChangeRow[] } | { kind: 'missing' }
@@ -50,7 +50,6 @@ export type SummarySlice = {
   docs: SummaryDoc[] | null
 }
 
-const MONTHS_LONG = 48
 const MONTHS_SHORT = 12
 const AVERAGE_DAYS = 56
 const EARLY_DAY = 7
@@ -287,13 +286,13 @@ function peersOf(src: BoardSources): SummarySlice['peers'] {
   return { kind: 'ok', n: Math.max(...rows.map((row) => row.n)), rows }
 }
 
-// ── 88 · 90 달마다 내원 ───────────────────────────────────
+// ── 88 달마다 내원 ───────────────────────────────────
 
 function monthlyOf(src: BoardSources, groups: ReturnType<typeof namedGroups>): SummarySlice['monthly'] {
   if (src.days === null) return null
   const days = src.days
   const thisMonth = monthOf(src.period.today)
-  const months = Array.from({ length: MONTHS_LONG }, (_, i) => addMonths(thisMonth, i - (MONTHS_LONG - 1)))
+  const months = Array.from({ length: MONTHS_SHORT }, (_, i) => addMonths(thisMonth, i - (MONTHS_SHORT - 1)))
   const byMonth = new Map<string, DayPayload[]>()
   for (const row of daysIn(days, { from: monthRange(months[0]!).from, to: monthRange(thisMonth).to })) {
     const month = monthOf(row.day)
@@ -321,14 +320,14 @@ function docMonthsOf(src: BoardSources): SummarySlice['docMonths'] {
   const thisMonth = monthOf(src.period.today)
   const months = Array.from({ length: MONTHS_SHORT }, (_, i) => addMonths(thisMonth, i - (MONTHS_SHORT - 1)))
   const boards = months.map((month) => (src.months[month] as BoardTotals | undefined)?.summary ?? null)
-  const codes = [...new Set(boards.flatMap((board) => board?.docs.map((doc) => doc.code) ?? []))].sort()
+  const keys = [...new Set(boards.flatMap((board) => board?.docs.map((doc) => doc.key) ?? []))].sort()
   const visits: Record<string, (number | null)[]> = {}
   const revenue: Record<string, (number | null)[]> = {}
-  for (const code of codes) {
-    visits[code] = boards.map((board) => (board === null ? null : (board.docs.find((doc) => doc.code === code)?.now.visits ?? 0)))
-    revenue[code] = boards.map((board) => {
+  for (const key of keys) {
+    visits[key] = boards.map((board) => (board === null ? null : (board.docs.find((doc) => doc.key === key)?.now.visits ?? 0)))
+    revenue[key] = boards.map((board) => {
       if (board === null) return null
-      const doc = board.docs.find((one) => one.code === code)
+      const doc = board.docs.find((one) => one.key === key)
       return doc === undefined ? 0 : doc.now.revenue
     })
   }
@@ -373,6 +372,6 @@ export function collectSummary(src: BoardSources): SummarySlice {
     monthly: monthlyOf(src, groups),
     docMonths: docMonthsOf(src),
     changes: changesOf(src, groups, sales),
-    docs: src.totals?.summary?.docs.map((doc) => ({ code: doc.code, now: { ...doc.now }, prev: doc.prev === null ? null : { ...doc.prev } })) ?? null,
+    docs: src.totals?.summary?.docs.map((doc) => ({ key: doc.key, now: { ...doc.now }, prev: doc.prev === null ? null : { ...doc.prev } })) ?? null,
   }
 }

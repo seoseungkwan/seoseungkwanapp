@@ -155,7 +155,7 @@ export function rxSetOf(scale: number, plain = { visits: n(1000 * scale), plain:
 export const RX_TOTALS: RxTotals = {
   cohort: { from: '2026-10-06', to: '2026-11-04' },
   all: rxSetOf(1),
-  byDoc: { 'doc:01': rxSetOf(0.6), 'doc:02': rxSetOf(0.4) },
+  byDoc: { 'd:01': rxSetOf(0.6), 'd:02': rxSetOf(0.4) },
 }
 
 export function boardTotalsOf(rx: RxTotals | null): BoardTotals {
@@ -170,7 +170,7 @@ export function rxMonths(): Partial<Record<string, BoardTotals>> {
     if (month === '2026-03') continue
     const plain = { visits: 2000 + m * 10, plain: 400 - m * 7 }
     const doc = { visits: 1200 + m * 6, plain: 250 - m * 5 }
-    months[month] = boardTotalsOf({ cohort: null, all: rxSetOf(1, plain), byDoc: { 'doc:01': rxSetOf(0.6, doc) } })
+    months[month] = boardTotalsOf({ cohort: null, all: rxSetOf(1, plain), byDoc: { 'd:01': rxSetOf(0.6, doc) } })
   }
   return months
 }

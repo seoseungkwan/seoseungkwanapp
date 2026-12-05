@@ -8,6 +8,7 @@ import { toConsumptionRows, toFirstVisits, toPatientDays, toPatientPays, toStats
 import { addDays, compareYmd, diffDays, eachDay, monthOf, weekdayOf, weekStartOf } from '../dates'
 import { groupMatches } from '../groupMatch'
 import { patientMix, type MixInput, type VisitLine } from '../patientMix'
+import { docKey } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 환자 탭 합계 셈(spec stats-board REQ-10012 · design.md §3, 환자 자료 구역 — Worker 안에서만).
@@ -46,7 +47,8 @@ export type PatientsDoc = {
   ageRx: AgeRxRow[]
   insurance: InsRow[]
   auto: [patients: number, visits: number, amount: number | null, total: number | null]
-  tiers: { from: string; to: string; people: number; amount: number | null; rows: [people: number, amount: number | null][] }
+  // cells = 등급마다 [사람, 매출](칸 이름 'rows'는 환자 줄처럼 보여 바꿈, AC-10026.2)
+  tiers: { from: string; to: string; people: number; amount: number | null; cells: [people: number, amount: number | null][] }
 }
 export type PatientsTotals = {
   v: 1
@@ -57,7 +59,7 @@ export type PatientsTotals = {
   paysKnown: boolean
   all: PatientsCut
   byRx: Record<string, PatientsCut> // 묶음 열쇠 · 'code:' + 묶음에 든 코드
-  byDoc: Record<string, PatientsCut> // 접수 원장님 코드
+  byDoc: Record<string, PatientsCut> // 원장님 열쇠 docKey(접수 원장님 코드)
   byDocRx: Record<string, Record<string, PatientsCut>> // 원장님 → 묶음 열쇠
   doc: { all: PatientsDoc; byDoc: Record<string, PatientsDoc> } // 80 · 83 · 81 · 82 · 84(처방 거르기 없음)
 }
@@ -478,7 +480,7 @@ function docOf(ctx: Ctx, cut: Cut | null): PatientsDoc {
       ...span,
       people: perPerson.size,
       amount: paysKnown ? tierAmount : null,
-      rows: tiers.map((one): [number, number | null] => [one.people, paysKnown ? one.amount : null]),
+      cells: tiers.map((one): [number, number | null] => [one.people, paysKnown ? one.amount : null]),
     },
   }
 }
@@ -523,17 +525,18 @@ export function computePatients(input: BoardComputeInput): PatientsTotals | null
   for (const [key, cut] of groupCuts) byRx[key] = cutOf(ctx, cut, { mix: true, split: false })
   for (const code of codes) byRx[`code:${code}`] = cutOf(ctx, (day) => day.codes.includes(code), { mix: false, split: false })
 
-  const doctors = [...new Set([...now, ...(prev ?? [])].flatMap((day) => (day.doc === null || CHART_LIKE.test(day.doc) ? [] : [day.doc])))].sort()
+  // 열쇠는 docKey — 숫자만 5자리 넘는 코드도 빼지 않는다(AC-10026.1)
+  const doctors = [...new Set([...now, ...(prev ?? [])].flatMap((day) => (day.doc === null ? [] : [day.doc])))].sort()
   const byDoc: Record<string, PatientsCut> = {}
   const byDocRx: Record<string, Record<string, PatientsCut>> = {}
   const docs: Record<string, PatientsDoc> = {}
   for (const code of doctors) {
     const mine: Cut = (day) => day.doc === code
-    byDoc[code] = cutOf(ctx, mine, { mix: true, split: true })
+    byDoc[docKey(code)] = cutOf(ctx, mine, { mix: true, split: true })
     const inner: Record<string, PatientsCut> = {}
     for (const [key, cut] of groupCuts) inner[key] = cutOf(ctx, (day) => mine(day) && cut(day), { mix: true, split: false })
-    byDocRx[code] = inner
-    docs[code] = docOf(ctx, mine)
+    byDocRx[docKey(code)] = inner
+    docs[docKey(code)] = docOf(ctx, mine)
   }
 
   return {

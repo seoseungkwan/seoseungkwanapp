@@ -45,13 +45,21 @@ describe('AC-10007.2 진료·처방 board 칸 모양 검사', () => {
     expect(checkRxTotals(nullPrev)).toBe(true)
   })
 
-  it('AC-10007.2: 줄 열쇠는 묶음 열쇠(t + 16자리) · code: 코드, 원장님 열쇠는 doc: 코드, 짝 열쇠는 묶음>묶음이다', () => {
+  it("AC-10007.2·AC-10026.1: 줄 열쇠는 묶음 열쇠(t + 16자리) · code: 코드, 원장님 열쇠는 'd:' + 코드(옛 꼴 doc: · 맨 코드는 거절), 짝 열쇠는 묶음>묶음이다", () => {
     const badLine = copy()
     badLine.all.lines['PT01'] = Object.values(badLine.all.lines)[0]!
     expect(checkRxTotals(badLine)).toBe(false)
     const badDoc = copy()
     badDoc.byDoc['01'] = rxSetOf(0.1)
     expect(checkRxTotals(badDoc)).toBe(false)
+    const oldDoc = copy()
+    oldDoc.byDoc['doc:01'] = rxSetOf(0.1)
+    expect(checkRxTotals(oldDoc)).toBe(false)
+    expect(Object.keys(copy().byDoc).every((key) => key.startsWith('d:'))).toBe(true)
+    const numeric = copy()
+    numeric.byDoc = { 'd:123456': rxSetOf(0.1) }
+    expect(checkRxTotals(numeric)).toBe(true)
+    expect(validateBoardTotals(boardTotalsOf(numeric))).not.toBeNull()
     const badPair = copy()
     badPair.all.together.pairs['t0000000000000001'] = 1
     expect(checkRxTotals(badPair)).toBe(false)

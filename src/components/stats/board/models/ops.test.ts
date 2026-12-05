@@ -57,11 +57,13 @@ function expectClean(value: unknown, path: string): void {
   } else expect(value === null || typeof value === 'boolean', path).toBe(true)
 }
 
-describe('AC-10016.1 운영·예약 카드 12개가 모두 모델을 가진다', () => {
-  it('AC-10016.1: 운영·예약 탭 항목 12개(대기 시간 73 없음)에 모델이 하나씩 있다', () => {
+describe('AC-10016.1 운영·예약 카드 11개가 모두 모델을 가진다', () => {
+  it('AC-10016.1: 운영·예약 탭 항목 11개(대기 시간 73 · 비트 예약 안 옴률 95 없음)에 모델이 하나씩 있다', () => {
     const ids = itemsOf('ops').map((one) => one.id)
-    expect(ids).toHaveLength(12)
+    expect(ids).toHaveLength(11)
     expect(ids).not.toContain('c73')
+    expect(ids).not.toContain('c95')
+    expect(MODELS.c95).toBeUndefined()
     expect(Object.keys(MODELS).sort()).toEqual([...ids].sort())
   })
 })
@@ -293,19 +295,54 @@ describe('AC-10016.4 예약 vs 그냥 온 환자 · 놓친 매출 · 미리 잡�
   })
 })
 
-describe('AC-10016.1 95 비트 예약 안 옴률 · 위 4칸', () => {
-  it('AC-10016.1: 95는 저장본 · 도우미 합계에 비트 예약 대기 자료가 없어 빈 자리이고 까닭을 말한다', () => {
-    const got = run('c95')
-    expect(got.kind).toBe('empty')
-    expect(noteOf(got)).toBe('비트 예약은 통계 자료에 없어요')
+describe('AC-10001.7 운영·예약 위 4칸 · 93 마지막 다 찬 달 네 칸', () => {
+  it('AC-10001.7: 93은 마지막 다 찬 달(11월)의 예약 · 취소율 · 변경율 · 안 옴률 네 칸(stat4)을 alt로 더 낸다(앞 달과 견준 변화, 비율은 %p · 줄면 좋음)', () => {
+    const model = ok('c93')
+    expect(model.alt).toEqual({
+      kind: 'stat4',
+      cells: [
+        { label: '예약', num: { value: 1284, unit: '건', digits: 0 }, delta: { abs: 84, pct: 7, unit: '건', rate: false, better: 'up' } },
+        { label: '취소율', num: { value: 8.4, unit: '%', digits: 1 }, delta: { abs: 0.1, pct: null, unit: '%', rate: true, better: 'down' } },
+        { label: '변경율', num: { value: 5.1, unit: '%', digits: 1 }, delta: { abs: 0.1, pct: null, unit: '%', rate: true, better: 'down' } },
+        { label: '안 옴률', num: { value: 6.4, unit: '%', digits: 1 }, delta: { abs: 0.2, pct: null, unit: '%', rate: true, better: 'down' } },
+      ],
+    })
   })
 
-  it('AC-10016.1: 운영·예약 위 4칸(하루 평균 내원 · 예약 안 옴률 · 놓친 매출 · 예약하고 온 몫)은 그 카드 모델 num을 쓴다', () => {
+  it('AC-10001.7: 93 마지막 다 찬 달 예약이 0건이면 네 칸을 내지 않는다(alt null)', () => {
+    const calendar = SLICE.calendar as Exclude<OpsSlice['calendar'], string | null>
+    const months = calendar.months.map((m, i) => (i === calendar.months.length - 2 ? { ...m, total: 0, cancel: 0, moved: 0, noshow: 0 } : m))
+    expect(ok('c93', data({ calendar: { ...calendar, months } })).alt).toBeNull()
+  })
+
+  it('AC-10001.7: 운영·예약 위 4칸(하루 평균 내원 · 예약 안 옴률 (11월) · 놓친 매출 · 예약하고 온 몫) — 둘째 칸은 93 alt의 안 옴률이다', () => {
     const cells = SUMMARY_CELLS.ops
-    expect(cells.map((cell) => cell.item)).toEqual(['c69', 'c95', 'c98', 'c97'])
+    expect(cells.map((cell) => cell.item)).toEqual(['c69', 'c93', 'c98', 'c97'])
+    expect(cells[1]).toEqual({ name: '예약 안 옴률 ({month})', item: 'c93', pick: '안 옴률' })
     expect(ok('c69').num?.value).toBe(95)
+    const alt = ok('c93').alt
+    expect(alt?.kind === 'stat4' ? alt.cells.find((cell) => cell.label === cells[1]!.pick)?.num : null).toEqual({ value: 6.4, unit: '%', digits: 1 })
     expect(ok('c98').num?.value).toBe(410)
     expect(ok('c97').num?.value).toBe(54.8)
+  })
+})
+
+describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
+  // 시험 자료의 원장님 열쇠 'd:01'을 숫자만 6자리 코드 'd:123456'으로 바꿔도 그 원장님을 고르면 같은 카드다
+  const renamed = (): Partial<OpsSlice> => JSON.parse(JSON.stringify(SLICE).replaceAll('"d:01"', '"d:123456"')) as Partial<OpsSlice>
+  const NUM: BoardCtx = { ...ALL, doc: '123456' }
+
+  it("AC-10026.1: 시험 자료 원장님 칸 열쇠는 'd:' + 코드다", () => {
+    expect(Object.keys(SLICE.visits!.byDoc)).toEqual(['d:01'])
+    expect(Object.keys(SLICE.visits!.byDocRx)).toEqual(['d:01'])
+  })
+
+  it('AC-10026.1: 숫자만 6자리 원장님 코드를 골라도 docKey로 읽어 70 · 69 · 75 · 76 · 77이 같은 값이다', () => {
+    for (const id of ['c70', 'c69', 'c75', 'c76', 'c77']) {
+      expect(run(id, data(renamed()), NUM), id).toEqual(run(id, data(), DOC))
+      expect(run(id, data(renamed()), { ...NUM, rx: { kind: 'code', code: 'mm042' } }), id).toEqual(run(id, data(), DOC_CODE))
+    }
+    expect(vizOf(ok('c70', data(renamed()), NUM), 'heat').cells[0][0]).toBe(0.3)
   })
 })
 
@@ -314,7 +351,7 @@ describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', (
   const ctxs: BoardCtx[] = [ALL, DOC, RX, DOC_CODE, { ...ALL, cmp: 'yoy' }]
   const items = itemsOf('ops')
 
-  it.each(periods.map((period) => [period.key, period] as const))('AC-10004.7: %s 기간 · 거르기 다섯 · 12개 카드', (_key, period) => {
+  it.each(periods.map((period) => [period.key, period] as const))('AC-10004.7: %s 기간 · 거르기 다섯 · 11개 카드', (_key, period) => {
     for (const ctx of ctxs) for (const item of items) expectClean(cardModel(item, data({}, { period }), ctx), `${item.id} ${JSON.stringify(ctx)}`)
   })
 

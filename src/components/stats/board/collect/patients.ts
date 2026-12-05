@@ -2,6 +2,7 @@ import { liteMix, patientBuckets, type MixLite, type PatientsTotals, type SplitL
 import { addMonths, compareYmd, monthOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
+import type { PatientMix } from '@/types/stats'
 import type { BoardSources } from './index'
 
 // 환자 탭 모으기(spec stats-board REQ-10012 · design.md §2): 화면 자료(BoardSources) → 이 탭 카드 모델이 읽는 합계 조각(slice).
@@ -115,12 +116,26 @@ function adMonths(src: BoardSources): AdMonth[] {
   })
 }
 
+/** 비트 칸 환자층(21) 한쪽이 쓸 수 있는 모양인지 — 옛 저장본 · 빠진 칸이면 던지지 않고 mix만 비운다(AC-10026.3) */
+function isMix(value: unknown): value is PatientMix {
+  if (typeof value !== 'object' || value === null) return false
+  const mix = value as Partial<Record<keyof PatientMix, unknown>>
+  const total = mix.total as { people?: unknown } | null | undefined
+  return typeof total === 'object' && total !== null && typeof total.people === 'number' && Array.isArray(mix.age) && Array.isArray(mix.insurance) && Array.isArray(mix.town)
+}
+
+function mixOf(bit: BoardSources['bit']): PatientsSlice['mix'] {
+  const mix = bit?.mix as { all?: unknown; new?: unknown } | null | undefined
+  if (mix === null || mix === undefined || !isMix(mix.all) || !isMix(mix.new)) return null
+  return { all: liteMix(mix.all), new: liteMix(mix.new) }
+}
+
 export function collectPatients(src: BoardSources): PatientsSlice {
   const { bit, split, wide, sunap } = src
   const period = bit?.period ?? null
   return {
     days: daysOf(src),
-    mix: bit === null ? null : { all: liteMix(bit.mix.all), new: liteMix(bit.mix.new) },
+    mix: mixOf(bit),
     value: period === null ? null : { n: period.n, average: period.average, times: period.times },
     valueMonths: (wide?.values ?? []).map((one) => ({ month: one.month, n: one.n, average: one.average })),
     rsv: sunap === null ? null : typeof sunap.closed === 'string' ? sunap.closed : closedIn(src, src.period.range),

@@ -1,3 +1,4 @@
+import { docKey } from '@/lib/analytics/board/docKey'
 import type { MixLite, PatientsCut, PatientsDoc, PatientsTotals, SplitLite } from '@/lib/analytics/board/patients'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelMap } from '../collect'
@@ -89,16 +90,16 @@ const rxKey = (ctx: BoardCtx) => (ctx.rx.kind === 'group' ? ctx.rx.key : ctx.rx.
 function cutOf(totals: PatientsTotals, ctx: BoardCtx): PatientsCut | CardModel {
   const rx = rxKey(ctx)
   if (ctx.doc === null) return rx === null ? totals.all : (totals.byRx[rx] ?? note('', '처방 묶음에 든 코드만 나눠 볼 수 있어요'))
-  const doc = totals.byDoc[ctx.doc]
+  const doc = totals.byDoc[docKey(ctx.doc)]
   if (doc === undefined) return NO_DOCTOR
   if (rx === null) return doc
   if (ctx.rx.kind === 'code') return note('', '원장님과 함께 볼 때는 처방 묶음으로 골라 주세요')
-  return totals.byDocRx[ctx.doc]?.[rx] ?? note('', '이 처방 묶음은 나눠 셀 수 없어요')
+  return totals.byDocRx[docKey(ctx.doc)]?.[rx] ?? note('', '이 처방 묶음은 나눠 셀 수 없어요')
 }
 
 function docOf(totals: PatientsTotals, ctx: BoardCtx): PatientsDoc | CardModel {
   if (ctx.doc === null) return totals.doc.all
-  return totals.doc.byDoc[ctx.doc] ?? NO_DOCTOR
+  return totals.doc.byDoc[docKey(ctx.doc)] ?? NO_DOCTOR
 }
 
 // ── 18 · 20 · 19: 신환 · 90일초진 · 내원 ─────────────────
@@ -321,7 +322,7 @@ function splitCard(data: BoardData, ctx: BoardCtx): CardModel {
     if (isModel(totals)) return totals
     if (ctx.doc === null) lines = totals.all.split
     else {
-      const doc = totals.byDoc[ctx.doc]
+      const doc = totals.byDoc[docKey(ctx.doc)]
       if (doc === undefined) return NO_DOCTOR
       lines = doc.split
     }
@@ -565,7 +566,7 @@ function tierCard(data: BoardData, ctx: BoardCtx): CardModel {
   const { tiers } = doc
   if (tiers.people === 0) return NO_VISITS
   const rows = TIER_LABELS.map((label, i) => {
-    const [people, amount] = tiers.rows[i] ?? [0, null]
+    const [people, amount] = tiers.cells[i] ?? [0, null]
     return {
       label,
       people,

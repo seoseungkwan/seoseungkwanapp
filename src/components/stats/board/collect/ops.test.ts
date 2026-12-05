@@ -103,27 +103,27 @@ const CAL_ROWS: CalCountRow[] = [
 const opsOf = (ops: OpsTotals | null): BoardTotals => ({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops })
 
 const OPS: OpsTotals = {
-  visits: {
+  arrivals: {
     open: [1, 1, 0, 0, 0, 1, 0],
     all: { n: 4, wd: [2, 1, 0, 0, 0, 1, 0], mn: [[1, 53, 1], [1, 79, 1], [2, 57, 1], [6, 42, 1]] },
-    byDoc: { '01': { n: 2, wd: [1, 1, 0, 0, 0, 0, 0], mn: [[1, 53, 1], [2, 57, 1]] } },
+    byDoc: { 'd:01': { n: 2, wd: [1, 1, 0, 0, 0, 0, 0], mn: [[1, 53, 1], [2, 57, 1]] } },
     byRx: { t0000000000000001: { n: 2, wd: [2, 0, 0, 0, 0, 0, 0], hr: [[1, 8, 1], [1, 13, 1]] } },
-    byDocRx: { '01': { t0000000000000001: { n: 1, wd: [1, 0, 0, 0, 0, 0, 0], hr: [[1, 8, 1]] } } },
+    byDocRx: { 'd:01': { t0000000000000001: { n: 1, wd: [1, 0, 0, 0, 0, 0, 0], hr: [[1, 8, 1]] } } },
   },
-  prevVisits: null,
+  prevArrivals: null,
   appts: { visits: 10, booked: 6, noshow: 2, lost: 31000, lead: [1, 2, 3, 0, 1] },
   prevAppts: { visits: 8, booked: 4, noshow: 1, lost: 12000, lead: [0, 1, 1, 0, 0] },
 }
 
 const monthVisits = (n: number, doc: number, rx: number): OpsTotals => ({
-  visits: {
+  arrivals: {
     open: [0, 0, 0, 0, 0, 0, 0],
     all: { n, wd: [n, 0, 0, 0, 0, 0, 0], mn: [] },
-    byDoc: { '01': { n: doc, wd: [doc, 0, 0, 0, 0, 0, 0], mn: [] } },
+    byDoc: { 'd:01': { n: doc, wd: [doc, 0, 0, 0, 0, 0, 0], mn: [] } },
     byRx: { t0000000000000001: { n: rx, wd: [rx, 0, 0, 0, 0, 0, 0], hr: [] } },
-    byDocRx: { '01': { t0000000000000001: { n: 1, wd: [1, 0, 0, 0, 0, 0, 0], hr: [] } } },
+    byDocRx: { 'd:01': { t0000000000000001: { n: 1, wd: [1, 0, 0, 0, 0, 0, 0], hr: [] } } },
   },
-  prevVisits: null,
+  prevArrivals: null,
   appts: { visits: n, booked: 0, noshow: 0, lost: n * 100, lead: [0, 0, 0, 0, 0] },
   prevAppts: null,
 })
@@ -298,9 +298,9 @@ describe('AC-10016.3 직원 1명당 환자 · 계절 겹쳐 보기', () => {
 
   it('AC-10016.3: 77 거르기 = 저장본 달 열쇠(months) board 합계의 그 달 접수(전체 · 원장님 · 처방 · 원장님×처방)', () => {
     expect(collectOps(sources()).seasonBy).toEqual({
-      '2026-11': { all: 400, byDoc: { '01': 150 }, byRx: { t0000000000000001: 90 }, byDocRx: { '01': { t0000000000000001: 1 } } },
-      '2026-10': { all: 380, byDoc: { '01': 140 }, byRx: { t0000000000000001: 80 }, byDocRx: { '01': { t0000000000000001: 1 } } },
-      '2025-12': { all: 300, byDoc: { '01': 100 }, byRx: { t0000000000000001: 60 }, byDocRx: { '01': { t0000000000000001: 1 } } },
+      '2026-11': { all: 400, byDoc: { 'd:01': 150 }, byRx: { t0000000000000001: 90 }, byDocRx: { 'd:01': { t0000000000000001: 1 } } },
+      '2026-10': { all: 380, byDoc: { 'd:01': 140 }, byRx: { t0000000000000001: 80 }, byDocRx: { 'd:01': { t0000000000000001: 1 } } },
+      '2025-12': { all: 300, byDoc: { 'd:01': 100 }, byRx: { t0000000000000001: 60 }, byDocRx: { 'd:01': { t0000000000000001: 1 } } },
     })
     expect(collectOps(sources({ months: { '2026-11': opsOf(null) } })).seasonBy).toEqual({})
   })
@@ -310,7 +310,7 @@ describe('AC-10016.4 Worker 합계 · 놓친 매출 12달', () => {
   it('AC-10016.4: 이 기간 board 합계의 운영 칸(접수 나눔 · 예약)을 그대로 싣고, 없으면 null이다', () => {
     const slice = collectOps(sources())
     expect(slice.board).toBe(true)
-    expect(slice.visits).toEqual(OPS.visits)
+    expect(slice.visits).toEqual(OPS.arrivals)
     expect(slice.prevVisits).toBeNull()
     expect(slice.appts).toEqual(OPS.appts)
     expect(slice.prevAppts).toEqual(OPS.prevAppts)

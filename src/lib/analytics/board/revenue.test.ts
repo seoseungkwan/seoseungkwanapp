@@ -137,9 +137,10 @@ describe('computeRevenue 전체 · 기간 칸 (AC-10011.3 · AC-10011.5)', () =>
     expect(months.all.trend.at(-2)).toBe(50_000)
   })
 
-  it('AC-10011.5: 14 1회 진료비 구간 = 접수 있는 환자·날의 진료비로 1만 미만 · 1~3만 · 3~10만 · 10만 넘게', () => {
+  it('AC-10011.5·AC-10026.2: 14 1회 진료비 구간 = 접수 있는 환자·날의 진료비로 1만 미만 · 1~3만 · 3~10만 · 10만 넘게', () => {
     const { all } = totals()
-    expect(all.bands).toEqual({ visits: [1, 1, 2, 1], amounts: [8_000, 15_000, 80_000, 120_000] })
+    // 칸 이름 counts(내원 건수) — 'visits' 배열은 환자 줄처럼 보여 바꿨다(AC-10026.2)
+    expect(all.bands).toEqual({ counts: [1, 1, 2, 1], amounts: [8_000, 15_000, 80_000, 120_000] })
   })
 
   it('AC-10011.5: 13 매출 쏠림 = 기간 진료비 합 순으로 위 10% · 20% · 50%(사람 수 올림)가 낸 매출', () => {
@@ -158,13 +159,27 @@ describe('computeRevenue 전체 · 기간 칸 (AC-10011.3 · AC-10011.5)', () =>
 })
 
 describe('computeRevenue 처방 · 원장님 나눔 (AC-10011.3)', () => {
-  it('원장님 = 그 환자 그날 접수 줄의 가장 작은 진료의 코드, 내원은 그 원장님 접수 줄 수', () => {
+  it("AC-10026.1: 원장님 = 그 환자 그날 접수 줄의 가장 작은 진료의 코드(열쇠 'd:' + 코드), 내원은 그 원장님 접수 줄 수", () => {
     const { byDoc } = totals()
-    expect(Object.keys(byDoc).sort()).toEqual(['D1', 'D2'])
-    expect(byDoc.D1).toMatchObject({ rev: 185_000, visits: 4, days: 2, nonPay: 120_000 })
-    expect(byDoc.D2).toMatchObject({ rev: 38_000, visits: 3, days: 3, nonPay: 0 })
-    expect(byDoc.D1.prev).toEqual({ rev: 40_000, visits: 1, days: 1, wdDays: [0, 1, 0, 0, 0, 0, 0] })
-    expect(byDoc.D2.bands.visits).toEqual([1, 0, 1, 0])
+    expect(Object.keys(byDoc).sort()).toEqual(['d:D1', 'd:D2'])
+    expect(byDoc['d:D1']).toMatchObject({ rev: 185_000, visits: 4, days: 2, nonPay: 120_000 })
+    expect(byDoc['d:D2']).toMatchObject({ rev: 38_000, visits: 3, days: 3, nonPay: 0 })
+    expect(byDoc['d:D1'].prev).toEqual({ rev: 40_000, visits: 1, days: 1, wdDays: [0, 1, 0, 0, 0, 0, 0] })
+    expect(byDoc['d:D2'].bands.counts).toEqual([1, 0, 1, 0])
+  })
+
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 빠지지 않고 'd:' 열쇠로 나뉘며 저장본 검사를 지난다", () => {
+    const data = rows()
+    // D1 → 123456 · D2 → 234567(차례는 그대로라 그날 원장님도 그대로)
+    const code = (doc: string | null) => (doc === 'D1' ? '123456' : doc === 'D2' ? '234567' : doc)
+    data.extra!.visits = data.extra!.visits.map(([chart, day, time, ins, doc]) => [chart, day, time, ins, code(doc)])
+    const result = totals({ rows: data })
+    expect(Object.keys(result.byDoc).sort()).toEqual(['d:123456', 'd:234567'])
+    expect(result.byDoc['d:123456']).toMatchObject({ rev: 185_000, visits: 4 })
+    expect(result.byDoc['d:234567']).toMatchObject({ rev: 38_000, visits: 3 })
+    expect(Object.keys(result.byDocRx).sort()).toEqual(['d:123456', 'd:234567'])
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: result, patients: null, retention: null, rx: null, people: null, ops: null })))
+    expect(board?.revenue?.byDoc['d:234567']?.rev).toBe(38_000)
   })
 
   it('처방 묶음 · 코드(code: 앞말, 대문자) = 그 처방이 든 환자·날의 진료비', () => {
@@ -181,10 +196,10 @@ describe('computeRevenue 처방 · 원장님 나눔 (AC-10011.3)', () => {
 
   it('원장님 × 처방 묶음(코드는 나누지 않음)', () => {
     const { byDocRx } = totals()
-    expect(byDocRx.D1.gMT).toMatchObject({ rev: 170_000, visits: 2 })
-    expect(byDocRx.D1.gIJ).toMatchObject({ rev: 120_000, visits: 1 })
-    expect(byDocRx.D2.gIJ).toMatchObject({ rev: 38_000, visits: 2 })
-    expect(Object.keys(byDocRx.D2)).not.toContain('code:IJ01')
+    expect(byDocRx['d:D1'].gMT).toMatchObject({ rev: 170_000, visits: 2 })
+    expect(byDocRx['d:D1'].gIJ).toMatchObject({ rev: 120_000, visits: 1 })
+    expect(byDocRx['d:D2'].gIJ).toMatchObject({ rev: 38_000, visits: 2 })
+    expect(Object.keys(byDocRx['d:D2'])).not.toContain('code:IJ01')
   })
 })
 
@@ -200,7 +215,7 @@ describe('computeRevenue 자료 갈래', () => {
     delete data.extra!.nonPays
     const result = totals({ rows: data })
     expect(result.all.nonPay).toBeNull()
-    expect(result.byDoc.D1.nonPay).toBeNull()
+    expect(result.byDoc['d:D1'].nonPay).toBeNull()
   })
 
   it('불러온 줄이 앞 기간을 덮지 않으면 앞 기간 값은 null', () => {

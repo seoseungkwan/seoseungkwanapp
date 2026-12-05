@@ -1,7 +1,8 @@
+import { isDocKey } from '@/lib/analytics/board/docKey'
 import { OPS_BINS, OPS_FIRST_HOUR, OPS_LAST_HOUR, type OpsTotals } from '@/lib/analytics/board/ops'
 
 // 운영·예약 탭 board 합계 모양 검사(spec stats-board AC-10007.2 · REQ-10016, 환자 자료 구역). 공통 검사(차트번호 모양 글 · 날짜 줄 ·
-// 유한한 수)는 index.ts가 먼저 했다. 여기서는 정해 둔 열쇠 · 칸 수 · 범위만 본다 — 하나라도 틀리면 거짓(몸 전체를 버린다)
+// 유한한 수)는 index.ts가 먼저 했다. 여기서는 정해 둔 열쇠 · 칸 수 · 범위 · 원장님 칸 열쇠('d:' + 코드, AC-10026.1)만 본다 — 하나라도 틀리면 거짓(몸 전체를 버린다)
 
 type Obj = Record<string, unknown>
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -31,6 +32,7 @@ const isMinCount = (value: unknown) => isObj(value) && keysAre(value, ['n', 'wd'
 const isHourCount = (value: unknown) =>
   isObj(value) && keysAre(value, ['n', 'wd', 'hr']) && isCount(value.n) && isWeek(value.wd) && isCells(value.hr, OPS_FIRST_HOUR, OPS_LAST_HOUR)
 const isMap = (value: unknown, item: (x: unknown) => boolean) => isObj(value) && Object.entries(value).every(([key, x]) => isKey(key) && item(x))
+const isDocMap = (value: unknown, item: (x: unknown) => boolean) => isMap(value, item) && Object.keys(value as Obj).every(isDocKey)
 
 const VISIT_KEYS = ['open', 'all', 'byDoc', 'byRx', 'byDocRx'] as const
 
@@ -41,9 +43,9 @@ function isVisits(value: unknown): boolean {
     keysAre(value, VISIT_KEYS) &&
     isWeek(value.open) &&
     isMinCount(value.all) &&
-    isMap(value.byDoc, isMinCount) &&
+    isDocMap(value.byDoc, isMinCount) &&
     isMap(value.byRx, isHourCount) &&
-    isMap(value.byDocRx, (inner) => isMap(inner, isHourCount))
+    isDocMap(value.byDocRx, (inner) => isMap(inner, isHourCount))
   )
 }
 
@@ -54,9 +56,9 @@ function isPrevVisits(value: unknown): boolean {
     keysAre(value, VISIT_KEYS) &&
     isWeek(value.open) &&
     isMinCount(value.all) &&
-    isMap(value.byDoc, isMinCount) &&
+    isDocMap(value.byDoc, isMinCount) &&
     isMap(value.byRx, isCount) &&
-    isMap(value.byDocRx, (inner) => isMap(inner, isCount))
+    isDocMap(value.byDocRx, (inner) => isMap(inner, isCount))
   )
 }
 
@@ -80,9 +82,9 @@ export function checkOpsTotals(value: unknown): value is OpsTotals | null {
   if (value === null) return true
   return (
     isObj(value) &&
-    keysAre(value, ['visits', 'prevVisits', 'appts', 'prevAppts']) &&
-    isVisits(value.visits) &&
-    isPrevVisits(value.prevVisits) &&
+    keysAre(value, ['arrivals', 'prevArrivals', 'appts', 'prevAppts']) &&
+    isVisits(value.arrivals) &&
+    isPrevVisits(value.prevArrivals) &&
     isAppts(value.appts) &&
     isAppts(value.prevAppts)
   )

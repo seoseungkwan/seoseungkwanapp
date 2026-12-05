@@ -6,6 +6,7 @@ import { computePeople } from '@/lib/analytics/board/people'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { doctorRx } from '@/lib/analytics/doctorRx'
 import { doctorStats } from '@/lib/analytics/doctorStats'
+import { visitHours } from '@/lib/analytics/visitHours'
 import { createPatientIds } from '@/lib/parsers/bit'
 import type { RxGroupDef } from '@/types/analysis'
 import type { CalCountRow, CalSettings, CalSlotRow } from '@/types/calendar'
@@ -13,7 +14,7 @@ import type { DayPayload } from '@/types/payload'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SnapshotBitBody } from '@/types/snapshot'
 import type { Leave, StaffMember, WeekPlan } from '@/types/staff'
-import type { DoctorLines } from '@/types/stats'
+import type { DoctorLines, PatientMix } from '@/types/stats'
 import type { BoardPeriod, DoctorGoal } from '@/types/statsBoard'
 import type { SunapRates } from '@/types/sunap'
 import {
@@ -188,6 +189,16 @@ const RATES = (visits: number, first: number): SunapRates => ({
   ret_block: Math.trunc(visits / 6),
 })
 
+/** 비트 칸 환자층(21) — 원장님·치료사 탭은 쓰지 않지만 저장본 모양을 다 채워 다른 탭 모으기도 던지지 않게 한다(AC-10026.3) */
+const mixOf = (people: number, visits: number): PatientMix => ({
+  total: { people, visits },
+  compared: false,
+  age: [{ label: '40대', people, visits, share: 1, kind: 'row', previous: null }],
+  insurance: [{ label: '건강보험', people, visits, share: 1, kind: 'row', previous: null }],
+  city: [],
+  town: [],
+})
+
 function bitOf(range: { from: string; to: string }): SnapshotBitBody {
   const data = rowsData()
   const ids = createPatientIds()
@@ -195,8 +206,8 @@ function bitOf(range: { from: string; to: string }): SnapshotBitBody {
   toConsumptionRows(data, ids)
   return {
     v: 1,
-    mix: {} as SnapshotBitBody['mix'],
-    hours: {} as SnapshotBitBody['hours'],
+    mix: { all: mixOf(4, 9), new: mixOf(1, 1) },
+    hours: visitHours([], range.from, range.to),
     doctors: doctorStats({ ...range, visits: extra.visits, first: toFirstVisits(data, ids), doctors: extra.doctors, pays: toPatientPays(data, ids) }),
     sunap: { ...RATES(1200, 30), pt_n: 410 },
     sunapDoctors: {
@@ -239,13 +250,13 @@ function savedDays(): DayPayload[] {
       quality: 'valid',
       day: day.day,
       partial: false,
-      totals: {} as DayPayload['totals'],
+      totals: { patients: 4, newPatients: 1, returning: 3, unknown: 0 },
       rx: [
         { code: 'DS060', name: '도수치료 60분', type: '', patients: 1, newPatients: 1, returning: 0, monthOnce: once, onceDoctors: [{ name: day.doc === '01' ? '원장 A' : '원장 B', newPatients: 1, once }] },
         { code: 'PT1', name: '물리치료', type: '', patients: 3, newPatients: 0, returning: 3 },
       ],
       groups: [],
-      revisit: {} as DayPayload['revisit'],
+      revisit: { cohort: 1, within7: null, within14: null },
       monthOnceTo: compareYmd(end, DATA_TO) < 0 ? end : DATA_TO,
     }
   })

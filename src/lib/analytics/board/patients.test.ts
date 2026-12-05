@@ -74,7 +74,7 @@ describe('AC-10012.1 환자 탭 합계: 거르기 칸마다 내원 · 환자 · 
     const doctorOn = doctorOfDay(NOW)
     for (const { code } of PT_DOCTORS) {
       const mine = NOW.filter((line) => doctorOn.get(dayKey(line)) === code)
-      expect(got.byDoc[code]?.now, code).toEqual(counts(mine))
+      expect(got.byDoc[`d:${code}`]?.now, code).toEqual(counts(mine))
     }
     const [physio] = PT_GROUP_DEFS
     const codesOn = new Map<string, Set<string>>()
@@ -88,18 +88,19 @@ describe('AC-10012.1 환자 탭 합계: 거르기 칸마다 내원 · 환자 · 
     const drugLines = NOW.filter((line) => codesOn.get(dayKey(line))?.has('645300120'))
     expect(got.byRx['code:645300120']?.now).toEqual(counts(drugLines))
     const both = NOW.filter((line) => doctorOn.get(dayKey(line)) === 'D1' && physioLines.includes(line))
-    expect(got.byDocRx.D1?.[physio.id]?.now).toEqual(counts(both))
+    expect(got.byDocRx['d:D1']?.[physio.id]?.now).toEqual(counts(both))
   })
 
-  it('AC-10012.1: 처방 칸 열쇠는 묶음 열쇠와 묶음에 든 코드(code: 앞말)이고 원장님 × 처방은 묶음만이다', () => {
+  it("AC-10012.1·AC-10026.1: 처방 칸 열쇠는 묶음 열쇠와 묶음에 든 코드(code: 앞말)이고 원장님 열쇠는 'd:' + 코드, 원장님 × 처방은 묶음만이다", () => {
     const got = totals()
     const codes = [...new Set(PT_GROUP_DEFS.flatMap((group) => group.codes))]
     expect(Object.keys(got.byRx).sort()).toEqual([...PT_GROUP_DEFS.map((group) => group.id), ...codes.map((code) => `code:${code}`)].sort())
-    expect(Object.keys(got.byDoc).sort()).toEqual(['D1', 'D2'])
-    expect(Object.keys(got.byDocRx.D1 ?? {}).sort()).toEqual(PT_GROUP_DEFS.map((group) => group.id).sort())
+    expect(Object.keys(got.byDoc).sort()).toEqual(['d:D1', 'd:D2'])
+    expect(Object.keys(got.byDocRx['d:D1'] ?? {}).sort()).toEqual(PT_GROUP_DEFS.map((group) => group.id).sort())
     expect(got.byRx['code:645300120']?.mix).toBeNull()
     expect(got.byRx[PT_GROUP_DEFS[0].id]?.split).toBeNull()
-    expect(got.byDoc.D1?.split).not.toBeNull()
+    expect(got.byDoc['d:D1']?.split).not.toBeNull()
+    expect(Object.keys(got.doc.byDoc).sort()).toEqual(['d:D1', 'd:D2'])
   })
 
   it('AC-10012.1: 신환 1명당 매출(value)은 periodValue와 같은 대상 · 금액 · 내원이다', () => {
@@ -142,11 +143,15 @@ describe('AC-10012.1 환자 탭 합계: 거르기 칸마다 내원 · 환자 · 
     expect(months.indexOf('2026-12-05')).toBe(-1)
   })
 
-  it('AC-10012.1: 원장님 칸 열쇠에 차트번호 모양(숫자 5자리 이상) 코드는 두지 않는다', () => {
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 빠지지 않고 'd:' 열쇠로 나뉘며 저장본 검사가 board 줄을 버리지 않는다", () => {
     const people: FakePerson[] = [{ chart: 'A1', birth: null, area: null, sex: 'F' }]
-    const lines: FakeLine[] = [{ chart: 'A1', day: '2026-11-10', doc: '12345', codes: ['PT01'] }]
+    const lines: FakeLine[] = [{ chart: 'A1', day: '2026-11-10', doc: '123456', codes: ['PT01'] }]
     const got = computePatients(ptInput(fakeRows(people, lines, PT_LOADED), PT_RANGE, PT_PREV))
-    expect(got?.byDoc).toEqual({})
+    expect(Object.keys(got?.byDoc ?? {})).toEqual(['d:123456'])
+    expect(got?.byDoc['d:123456']?.now[0]).toBe(1)
+    expect(Object.keys(got?.doc.byDoc ?? {})).toEqual(['d:123456'])
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: null, patients: got, retention: null, rx: null, people: null, ops: null })))
+    expect(board?.patients?.byDoc['d:123456']?.now[0]).toBe(1)
   })
 
   it('AC-10012.1: 줄 차례가 달라도(접수 줄 · 사람 표 · 성별을 거꾸로) 같은 환자는 같은 번호로 이어져 합계가 같다', () => {
@@ -212,7 +217,7 @@ describe('AC-10012.4 79 성별', () => {
     expect(got.all.sex?.all).toEqual(tally(new Set(NOW.map((line) => line.chart))))
     expect(got.all.sex?.new).toEqual(tally(new Set(NOW.filter((line) => newDays.has(dayKey(line))).map((line) => line.chart))))
     const doctorOn = doctorOfDay(NOW)
-    expect(got.byDoc.D2?.sex?.all).toEqual(tally(new Set(NOW.filter((line) => doctorOn.get(dayKey(line)) === 'D2').map((line) => line.chart))))
+    expect(got.byDoc['d:D2']?.sex?.all).toEqual(tally(new Set(NOW.filter((line) => doctorOn.get(dayKey(line)) === 'D2').map((line) => line.chart))))
   })
 
   it('AC-10012.4: 0.18.0 미만 도우미 답(v6, 성별 줄 없음)이면 성별은 null이고 sexKnown은 거짓이다', () => {
@@ -220,7 +225,7 @@ describe('AC-10012.4 79 성별', () => {
     const got = computePatients(ptInput(v6, PT_RANGE, PT_PREV))
     expect(got?.sexKnown).toBe(false)
     expect(got?.all.sex).toBeNull()
-    expect(got?.byDoc.D1?.sex).toBeNull()
+    expect(got?.byDoc['d:D1']?.sex).toBeNull()
   })
 })
 
@@ -294,10 +299,10 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
     expect(doc?.auto).toEqual([1, 2, 40_000, 176_000])
   })
 
-  it('AC-10012.5: 84 = 최근 12달(불러온 범위 안) 내원 날 수 1회 · 2–5회 · 6–20회 · 21회 넘게의 [사람, 매출]', () => {
+  it('AC-10012.5·AC-10026.2: 84 = 최근 12달(불러온 범위 안) 내원 날 수 1회 · 2–5회 · 6–20회 · 21회 넘게의 [사람, 매출](칸 이름 cells — rows는 환자 줄처럼 보여 바꿈)', () => {
     expect(doc?.tiers.from).toBe(PT_LOADED.from)
     expect(doc?.tiers.to).toBe(PT_RANGE.to)
-    expect(doc?.tiers.rows).toEqual([
+    expect(doc?.tiers.cells).toEqual([
       [4, 4_000], // B1~B4
       [5, 63_000 + 42_000 + 64_000 + 10_000 + 13_000], // A1~A5
       [0, 0],
@@ -308,16 +313,16 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
   })
 
   it('AC-10012.5: 원장님 칸은 그 원장님 접수 날만 센다', () => {
-    expect(got?.doc.byDoc.D2?.insurance.find((row) => row[0] === '산재')).toEqual(['산재', 1, 2, 60_000])
-    expect(got?.doc.byDoc.D1?.insurance.find((row) => row[0] === '산재')).toEqual(['산재', 0, 0, 0])
+    expect(got?.doc.byDoc['d:D2']?.insurance.find((row) => row[0] === '산재')).toEqual(['산재', 1, 2, 60_000])
+    expect(got?.doc.byDoc['d:D1']?.insurance.find((row) => row[0] === '산재')).toEqual(['산재', 0, 0, 0])
   })
 
   it('AC-10012.5: 84 6–20회 · 21회 넘게도 센다', () => {
     const many: FakeLine[] = Array.from({ length: 25 }, (_, i) => ({ chart: 'B1', day: addDays('2026-10-01', i * 2), pay: 1_000 }))
     const six: FakeLine[] = Array.from({ length: 6 }, (_, i) => ({ chart: 'B2', day: addDays('2026-11-05', i), pay: 1_000 }))
     const tiers = computePatients(ptInput(fakeRows(people, [...many, ...six], PT_LOADED), PT_RANGE, PT_PREV))?.doc.all.tiers
-    expect(tiers?.rows[2]).toEqual([1, 6_000])
-    expect(tiers?.rows[3]).toEqual([1, 25_000])
+    expect(tiers?.cells[2]).toEqual([1, 6_000])
+    expect(tiers?.cells[3]).toEqual([1, 25_000])
   })
 
   it('AC-10012.5: 금액 줄이 없는 답이면 매출 칸은 null이다', () => {

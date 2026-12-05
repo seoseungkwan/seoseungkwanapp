@@ -7,6 +7,7 @@ import { addDays, addMonths, compareYmd, diffDays, monthOf, monthRange } from '.
 import { seenDays } from '../doctorRx'
 import { codesByDay, dropoffLines } from '../dropoff'
 import { doctorLabel } from '../injWeek'
+import { docKey, docLabel } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 재방문·이탈 탭 합계 셈(spec stats-board REQ-10013, design.md §3, 환자 자료 구역 — Worker 안에서만).
@@ -15,9 +16,8 @@ import type { BoardComputeInput } from './input'
 // 하루(환자·날)는 지금 셈(seenDays)과 같다 — 원장님 = 그날 null 아닌 가장 작은 진료의 코드, 처방 = 대문자, 묶음 = groupMatches.
 // 신환 첫날은 toFirstVisits(v5~ 신환 표시, 옛 답은 첫 내원일). 자료 끝 날(end) = 답의 끝 날과 어제 가운데 이른 날
 
-const DOC = 'd:'
-/** 원장님 열쇠: 진료의 코드가 숫자 5자리여도 차트번호 모양 검사에 걸리지 않게 앞말을 붙인다 */
-export const docKey = (code: string) => `${DOC}${code}`
+/** 원장님 열쇠는 모든 탭이 같은 docKey('d:' + 코드, AC-10026.1). 이 파일에서 부르던 이름도 그대로 내보낸다 */
+export { docKey }
 /** 처방 코드 열쇠(대문자). 묶음 열쇠('t' + 16자리)와 한 칸(byRx)에 같이 둔다 */
 export const codeRxKey = (code: string) => `code:${code.toUpperCase()}`
 /** 끊긴 환자의 마지막 내원에 묶음이 없을 때(진찰·약만) */
@@ -343,7 +343,7 @@ function fatesOf(mem: Mem, range: DateRange): FateSet {
   const all = new Map<string, FateRow>()
   const byRx = new Map<string, Map<string, FateRow>>()
   const to = earlier(range.to, mem.end)
-  const nameOf = (doc: string | null) => doctorLabel(mem.names, doc)
+  const nameOf = (doc: string | null) => docLabel(doctorLabel(mem.names, doc))
   const rowOf = (table: Map<string, FateRow>, name: string) => {
     let row = table.get(name)
     if (row === undefined) {

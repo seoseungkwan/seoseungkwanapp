@@ -104,6 +104,18 @@ describe('AC-10014.2 · AC-10014.3 처방별 한눈에(cRX)', () => {
     expect(m.table.rows[0]?.[6]).toBeNull()
   })
 
+  it("AC-10026.1: 원장님 칸 열쇠는 'd:' + 코드이고, 숫자만 6자리 원장님 코드를 골라도 docKey로 읽어 같은 카드다", () => {
+    expect(Object.keys(RX_TOTALS.byDoc).sort()).toEqual(['d:01', 'd:02'])
+    const src = rxSources()
+    const swap = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('"d:01"', '"d:123456"')) as T
+    const renamed = rxData({ ...src, totals: swap(src.totals), months: swap(src.months) })
+    const NUM: BoardCtx = { ...DOC, doc: '123456' }
+    for (const item of itemsOf('rx')) {
+      expect(model(item.id, renamed, NUM), item.id).toEqual(model(item.id, rxData(), DOC))
+      expect(model(item.id, renamed, { ...NUM, rx: { kind: 'group', key: RX_KEYS[2]! } }), item.id).toEqual(model(item.id, rxData(), { ...DOC, rx: { kind: 'group', key: RX_KEYS[2]! } }))
+    }
+  })
+
   it('AC-10005.2: 처방을 고르면 줄은 그대로이고 한 줄 글이 그 처방 숫자다(묶음 · 코드)', () => {
     expect(ok(model('cRX', rxData(), GROUP(1))).phrase).toBe('도수치료 · 환자 108명 · 내원 270건')
     expect(ok(model('cRX', rxData(), CODE)).phrase).toBe('DS060 도수치료 60분 · 환자 43명 · 내원 108건')

@@ -78,6 +78,9 @@ describe('AC-10021.1 chooseTemplate: 틀 고르기', () => {
     const weekly = chooseTemplate('weekly', {})
     expect(weekly).toEqual({ tpl: 'weekly', items: byOrder(templateOf('weekly').items), per: 'this', custom: null })
     expect(chooseTemplate('marketing', {}).per).toBe('last')
+    // 주간 회의 8개(비트 예약 안 옴률 95는 12-05 뺌)
+    expect(weekly.items).toHaveLength(8)
+    expect(weekly.items).not.toContain('c95')
     expect(chooseTemplate('injweek', { injweek: ['c56'] }).items).toEqual(['c56'])
   })
 })
@@ -102,9 +105,9 @@ describe('AC-10021.2·AC-10021.5 고르기 · 빼기', () => {
 })
 
 describe('AC-10021.2 matchItems: 항목 찾기', () => {
-  it('AC-10021.2: 빈 글이면 97개 모두다', () => {
-    expect(matchItems('')).toHaveLength(97)
-    expect(matchItems('   ')).toHaveLength(97)
+  it('AC-10021.2: 빈 글이면 95개 모두다', () => {
+    expect(matchItems('')).toHaveLength(95)
+    expect(matchItems('   ')).toHaveLength(95)
   })
 
   it('AC-10021.2: 카드 이름이나 탭 이름에 그 글이 든 항목이다(앞뒤 빈칸 무시 · 영문 대소문자 무시)', () => {

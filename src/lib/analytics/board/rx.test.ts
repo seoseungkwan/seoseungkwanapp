@@ -95,7 +95,7 @@ function totals(rows = rowsOf(VISITS), over: Partial<BoardComputeInput> = {}): R
 
 const all = (t: RxTotals): RxSet => t.all
 const doc = (t: RxTotals, code: string): RxSet => {
-  const found = t.byDoc[`doc:${code}`]
+  const found = t.byDoc[`d:${code}`]
   if (found === undefined) throw new Error(code)
   return found
 }
@@ -133,16 +133,25 @@ describe('AC-10014.3 처방별 한눈에: 묶음 · 코드 줄마다 환자 · �
     expect(all(t).lines[PT]?.prevVisits).toBeNull()
   })
 
-  it('AC-10014.3: 원장님별은 그날 접수 원장님(같은 날 여럿이면 가장 작은 코드)으로 나눈다', () => {
+  it("AC-10014.3·AC-10026.1: 원장님별은 그날 접수 원장님(같은 날 여럿이면 가장 작은 코드)으로 나누고 열쇠는 'd:' + 코드다", () => {
     const t = totals()
-    expect(Object.keys(t.byDoc).sort()).toEqual(['doc:01', 'doc:02'])
+    expect(Object.keys(t.byDoc).sort()).toEqual(['d:01', 'd:02'])
     expect(doc(t, '01').lines[PT]).toMatchObject({ patients: 2, newPatients: 1, visits: 2, returning: 1, prevVisits: 1, cohort: 1, back30: 1 })
     expect(doc(t, '02').lines[PT]).toMatchObject({ patients: 2, newPatients: 0, visits: 2, returning: 2, prevVisits: 0, cohort: 0 })
     expect(doc(t, '02').lines[IJ]).toMatchObject({ visits: 1, newPatients: 1, cohort: 1, once: 1 })
     const twoDoctors = rowsOf([{ chart: 'B1', day: '2026-11-10', doc: '02', codes: ['PT01'], first: '2026-01-01' }])
     twoDoctors.extra!.visits.push(['B1', '20261110', '1100', null, '01'])
     twoDoctors.patientDays[0]![2] = 2
-    expect(Object.keys(totals(twoDoctors).byDoc)).toEqual(['doc:01'])
+    expect(Object.keys(totals(twoDoctors).byDoc)).toEqual(['d:01'])
+  })
+
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 빠지지 않고 'd:' 열쇠로 나뉘며 저장본 검사가 board 줄을 버리지 않는다", () => {
+    const numeric = VISITS.map((v) => ({ ...v, doc: v.doc === '01' ? '123456' : v.doc === '02' ? '234567' : v.doc }))
+    const t = totals(rowsOf(numeric))
+    expect(Object.keys(t.byDoc).sort()).toEqual(['d:123456', 'd:234567'])
+    expect(t.byDoc['d:123456']).toEqual(doc(totals(), '01'))
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: t, people: null, ops: null })))
+    expect(board?.rx?.byDoc['d:234567']).toEqual(doc(totals(), '02'))
   })
 })
 

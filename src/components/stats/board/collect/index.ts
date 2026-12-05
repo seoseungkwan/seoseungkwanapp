@@ -129,6 +129,16 @@ function boardGroups(groups: readonly StatsRxGroup[]): BoardRxGroup[] {
     })
 }
 
+/** 탭 모으기 하나가 빠진 자료 칸 때문에 던져도 다른 탭은 그대로 — 던진 탭만 빈 자료(병원 이름 · 원장님 · 묶음 · 도우미 판은 그대로)로
+ *  다시 모아 그 탭 카드는 까닭 한 줄이 된다(AC-10026.3). 빈 자료에서도 던지면 그대로 던진다(모으기 잘못) */
+function safely<T>(collect: (src: BoardSources) => T, src: BoardSources): T {
+  try {
+    return collect(src)
+  } catch {
+    return collect({ ...blankSources(src.period), clinic: src.clinic, doctors: src.doctors, rxGroups: src.rxGroups, helper: src.helper })
+  }
+}
+
 export function collectAll(src: BoardSources): BoardData {
   return {
     period: src.period,
@@ -138,13 +148,13 @@ export function collectAll(src: BoardSources): BoardData {
       groups: boardGroups(src.rxGroups),
     },
     slices: {
-      summary: collectSummary(src),
-      revenue: collectRevenue(src),
-      patients: collectPatients(src),
-      retention: collectRetention(src),
-      rx: collectRx(src),
-      people: collectPeople(src),
-      ops: collectOps(src),
+      summary: safely(collectSummary, src),
+      revenue: safely(collectRevenue, src),
+      patients: safely(collectPatients, src),
+      retention: safely(collectRetention, src),
+      rx: safely(collectRx, src),
+      people: safely(collectPeople, src),
+      ops: safely(collectOps, src),
     },
     // 옛 도우미 = 이 기기 도우미 판을 알고 0.18.0 아래. 이 기기에 도우미가 없으면(저장본으로 봄) 옛 도우미라 하지 않는다
     notes: { helperOld: src.helper.version !== null && !src.helper.board, uisarang: src.clinic.emr === 'uisarang' },

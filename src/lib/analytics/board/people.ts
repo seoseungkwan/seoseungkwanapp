@@ -12,6 +12,7 @@ import {
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '../dates'
 import { groupMatches } from '../groupMatch'
 import { doctorLabel, injWeekMonth } from '../injWeek'
+import { docLabel } from './docKey'
 import type { BoardComputeInput } from './input'
 
 // 원장님·치료사 탭 새 합계 셈(spec stats-board REQ-10015, design.md §3, 환자 자료 구역 — Worker 'board' 일 안).
@@ -295,7 +296,10 @@ export function computePeople(input: BoardComputeInput): PeopleTotals | null {
   const nonPays = data.extra?.nonPays === undefined ? null : data.extra.nonPays.map(([chart, day, amount]) => ({ p: ids.idOf(chart), d: dashed(day), amount }))
   const { from, to } = input.range
   const inside = (d: string) => compareYmd(d, from) >= 0 && compareYmd(d, to) <= 0
-  const label = (doc: string | null) => doctorLabel(extra.doctors, doc)
+  // 이름 표에 없는 원장님은 코드를 이름 대신 쓰되 숫자만 5자리 넘으면 앞말을 붙인다(차트번호 모양이 아니게, AC-10026.1). 주차별 셈(injWeekMonth)도 같은 이름 표
+  const names = new Map(extra.doctors)
+  for (const { doc } of [...extra.visits, ...extra.doctorDays]) if (doc !== null && !names.get(doc)) names.set(doc, docLabel(doc))
+  const label = (doc: string | null) => doctorLabel(names, doc)
   const visits: Visit[] = extra.visits
 
   const recDoc = receptionDoctors(visits)
@@ -337,7 +341,7 @@ export function computePeople(input: BoardComputeInput): PeopleTotals | null {
   const inj = input.groups.map((def): PeopleInj => {
     const months: InjWeekMonth[] = []
     for (let month = monthOf(from); compareYmd(`${month}-01`, to) <= 0; month = addMonths(month, 1)) {
-      months.push(injWeekMonth({ range: input.range, month, rows, visits, days: patientDays, doctors: extra.doctors, doctorDays: extra.doctorDays, group: def }))
+      months.push(injWeekMonth({ range: input.range, month, rows, visits, days: patientDays, doctors: names, doctorDays: extra.doctorDays, group: def }))
     }
     return { group: def.id, sum: sumMonths(input, months), weeks: months.filter((month) => compareYmd(month.month, recentFrom) >= 0) }
   })

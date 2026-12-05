@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { monthlyReport } from '@/components/stats/report/reportData'
 import { buildAlerts } from '@/lib/analytics/alerts'
-import { addDays, addMonths, eachDay, weekdayOf } from '@/lib/analytics/dates'
+import { addDays, eachDay, weekdayOf } from '@/lib/analytics/dates'
 import { goalPace, statsDayValues } from '@/lib/analytics/goalPace'
 import type { BoardCtx, BoardPeriod, CardModel, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData, type BoardSlices } from '../collect'
@@ -18,7 +18,7 @@ const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
 const DAYS = sources().days!
 const REVENUE = sources().revenue!
 
-const SUMMARY_IDS = ['c72', 'c85', 'c91', 'c89', 'c90', 'c101', 'c87', 'c88', 'c92']
+const SUMMARY_IDS = ['c72', 'c85', 'c91', 'c89', 'c101', 'c87', 'c88', 'c92']
 const model = (id: string, data: BoardData, ctx: BoardCtx = ALL) => MODELS[id]!(data, ctx)
 function ok(card: CardModel): Extract<CardModel, { kind: 'ok' }> {
   if (card.kind !== 'ok') throw new Error(`ok가 아님: ${JSON.stringify(card)}`)
@@ -39,8 +39,8 @@ function dataWith(summary: SummarySlice, at: BoardPeriod = Q30, notes = { helper
   return { ...base, slices: { ...base.slices, summary } as BoardSlices, notes }
 }
 
-describe('AC-10010.1 요약 탭 모델 아홉', () => {
-  it('AC-10010.1: 요약 탭 항목 9개 모두 모델이 있고 그 밖 열쇠는 없다', () => {
+describe('AC-10010.1 요약 탭 모델 여덟', () => {
+  it('AC-10010.1: 요약 탭 항목 8개(90 뺌) 모두 모델이 있고 그 밖 열쇠는 없다', () => {
     expect(itemsOf('summary').map((item) => item.id)).toEqual(SUMMARY_IDS)
     expect(Object.keys(MODELS).sort()).toEqual([...SUMMARY_IDS].sort())
   })
@@ -119,7 +119,7 @@ describe('AC-10010.1 요약 탭 모델 아홉', () => {
     expect(card.alt?.kind).toBe('lines')
   })
 
-  it('AC-10010.1: 88 · 90은 처방 거르기(묶음 · 코드)를 따르고 원장님 거르기는 저장본 달 board로 따른다', () => {
+  it('AC-10010.1: 88은 처방 거르기(묶음 · 코드)를 따르고 원장님 거르기는 저장본 달 board로 따른다', () => {
     const data = collectAll(sources(Q30))
     const group = vizOf(model('c88', data, { ...ALL, rx: { kind: 'group', key: K1 } }), 'bars')
     expect(group.values[10]).toBe(workDays('2026-11-01', '2026-11-30').reduce((sum, day) => sum + payload(day).groups[0]!.patients, 0))
@@ -199,27 +199,36 @@ describe('AC-10010.3 89 올해 누적 매출', () => {
   })
 })
 
-describe('AC-10010.4 90 다음 달 예상 내원', () => {
-  // 달마다 100건, 1월만 150건, 9~11월(올해)만 110건 → 최근 3달 평균 110 × 지난 세 해 1월 흐름 1.5 = 165
-  const months = Array.from({ length: 48 }, (_, i) => addMonths('2023-01', i))
-  const value = (month: string) => (month.endsWith('-01') ? 150 : ['2026-09', '2026-10', '2026-11'].includes(month) ? 110 : 100)
+describe('AC-10001.1 90 다음 달 예상 내원은 뺐다', () => {
+  it('AC-10001.1: 90 모델이 없고 요약 조각의 달 합계는 12달만 둔다(90만 쓰던 48달은 지움)', () => {
+    expect(MODELS.c90).toBeUndefined()
+    expect(slice().monthly?.months).toHaveLength(12)
+    expect(slice().monthly?.months.at(-1)).toBe('2026-12')
+  })
+})
 
-  it('AC-10010.4: 예상 = 최근 3달 월평균 × 지난 해들 같은 달 흐름의 평균, 범위 = 지난 6달 예상이 틀린 비율의 가운데값', () => {
-    const monthly = { months, all: months.map(value), byRx: {} }
-    const card = ok(model('c90', dataWith(slice({ monthly }))))
-    expect(card.num).toEqual({ value: 165, unit: '건', digits: 0 })
-    expect(card.delta).toEqual({ abs: 15, pct: 10, unit: '건', rate: false, better: 'up' })
-    // 지난 6달(6~11월)을 그 앞 자료로 예상해 본 틀린 비율: 11월 7/103 · 10월 0.1 · 9월 0.1 · 8~6월 0 → 가운데값 (0 + 7/103) ÷ 2
-    // → 165 × (1 ± 0.0339…) = 159.4… – 170.6… → 반올림 159–171
-    expect(card.compare).toBe('예상 범위 159–171건 · 작년 1월 150건')
-    const spark = vizOf(card, 'spark')
-    expect(spark.values).toEqual([...months.slice(-13, -1).map(value), 165])
-    expect(spark.partialLast).toBe(true)
+describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
+  // 저장본 board 원장님 줄 열쇠 'd:D01'을 숫자만 6자리 코드 'd:123456'으로 바꿔도 그 원장님을 고르면 같은 숫자다
+  const swap = <T,>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll('"d:D01"', '"d:123456"')) as T
+  const renamed = (at: BoardPeriod) => {
+    const src = sources(at)
+    return { ...src, totals: swap(src.totals), months: swap(src.months) }
+  }
+  const D01: BoardCtx = { ...ALL, doc: 'D01' }
+  const NUM: BoardCtx = { ...ALL, doc: '123456' }
+
+  it("AC-10026.1: 요약 조각의 원장님 달 칸 · 원장님 줄 열쇠는 'd:' + 코드다", () => {
+    expect(Object.keys(slice().docMonths.visits)).toEqual(['d:D01'])
+    expect(Object.keys(slice().docMonths.revenue)).toEqual(['d:D01'])
+    expect(slice().docs?.map((doc) => doc.key)).toEqual(['d:D01'])
   })
 
-  it('AC-10010.4: 지난 해 자료가 하나도 없으면 빈 자리다', () => {
-    const monthly = { months, all: months.map((month) => (month >= '2026-01' ? value(month) : null)), byRx: {} }
-    expect(model('c90', dataWith(slice({ monthly }))).kind).toBe('empty')
+  it('AC-10026.1: 숫자만 6자리 원장님 코드를 골라도 docKey로 읽어 88 · 89 · 87이 같은 숫자다', () => {
+    const before = collectAll(sources(Q30))
+    const after = collectAll(renamed(Q30))
+    expect(vizOf(model('c88', after, NUM), 'bars').values).toEqual(vizOf(model('c88', before, D01), 'bars').values)
+    expect(ok(model('c89', after, NUM)).num).toEqual(ok(model('c89', before, D01)).num)
+    expect(ok(model('c87', after, NUM)).table).toEqual(ok(model('c87', before, D01)).table)
   })
 })
 
@@ -283,7 +292,7 @@ function clean(value: unknown, path: string): void {
   else if (typeof value === 'object' && value !== null) for (const [key, item] of Object.entries(value)) clean(item, `${path}.${key}`)
 }
 
-describe('AC-10004.7 요약 탭 카드 9개 × 기간 셋 × 거르기 셋: NaN · undefined · Infinity 없음', () => {
+describe('AC-10004.7 요약 탭 카드 8개 × 기간 셋 × 거르기 셋: NaN · undefined · Infinity 없음', () => {
   const periods = [Q30, M11, THIS]
   const ctxs: BoardCtx[] = [ALL, { ...ALL, rx: { kind: 'group', key: K1 } }, { ...ALL, doc: 'D01' }]
   it.each(periods.map((at) => [at.key, at] as const))('AC-10004.7: 기간 %s', (_key, at) => {

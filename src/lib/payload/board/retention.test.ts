@@ -63,3 +63,33 @@ describe('AC-10007.2 재방문·이탈 합계 모양', () => {
     expect(checkRetentionTotals(drop)).toBe(false)
   })
 })
+
+describe('AC-10026.1 원장님 열쇠 모양', () => {
+  it("AC-10026.1: 원장님으로 나눈 칸(fresh · again · gaps · dropoff · follow · lost · keep) 열쇠는 'd:' + 코드만 받는다(옛 꼴 맨 코드는 거절)", () => {
+    const t = good()
+    const docOf = (table: Record<string, unknown>) => Object.keys(table)[0]!
+    const cases: [string, (c: RetentionTotals) => void][] = [
+      ['fresh byDoc', (c) => (c.fresh.cur.byDoc = { D1: c.fresh.cur.all })],
+      ['fresh byDocRx', (c) => (c.fresh.cur.byDocRx = { D1: {} })],
+      ['again byDoc', (c) => (c.again.cur.byDoc = { D1: {} })],
+      ['gaps byDoc', (c) => (c.gaps.byDoc = { D1: {} })],
+      ['dropoff byDoc', (c) => (c.dropoff.byDoc = { D1: [] })],
+      ['follow byDoc', (c) => {
+        const cell = c.follow['2026-10']!
+        cell.byDoc = { D1: cell.all }
+      }],
+      ['lost byDoc', (c) => (c.lost.byDoc = { D1: {} })],
+      ['keep byDoc', (c) => (c.keep.cur.byDoc = { D1: { n: 1, kept: 0 } })],
+    ]
+    for (const [why, change] of cases) {
+      const c = structuredClone(t)
+      change(c)
+      expect(checkRetentionTotals(c), why).toBe(false)
+    }
+    const numeric = structuredClone(t)
+    const doc = docOf(numeric.keep.cur.byDoc)
+    numeric.keep.cur.byDoc = { 'd:123456': numeric.keep.cur.byDoc[doc]! }
+    expect(checkRetentionTotals(numeric)).toBe(true)
+    expect(validateBoardTotals(board(numeric))).not.toBeNull()
+  })
+})

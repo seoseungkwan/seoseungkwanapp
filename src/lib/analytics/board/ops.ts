@@ -3,6 +3,7 @@ import { groupMatches } from '@/lib/analytics/groupMatch'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { StatsRowsData } from '@/workers/stats/helperData'
+import { docKey } from './docKey'
 import type { BoardAppt, BoardComputeInput } from './input'
 
 // 운영·예약 탭 합계 셈(spec stats-board REQ-10016 · design.md §3, 환자 자료 구역 — Worker 'board' 일).
@@ -37,7 +38,8 @@ export type OpsAppts = {
   lost: number | null // 놓친 매출(원). 진료비 줄이 없는 도우미 답이면 null
   lead: number[] // 미리 잡은 날수 다섯 칸(LEAD_NAMES)
 }
-export type OpsTotals = { visits: OpsVisits | null; prevVisits: OpsPrevVisits | null; appts: OpsAppts | null; prevAppts: OpsAppts | null }
+/** 접수 합계 칸 이름은 arrivals · prevArrivals('visits' 객체 칸은 환자 줄처럼 보여 바꿈, AC-10026.2 — 'visits'는 숫자 칸에만) */
+export type OpsTotals = { arrivals: OpsVisits | null; prevArrivals: OpsPrevVisits | null; appts: OpsAppts | null; prevAppts: OpsAppts | null }
 
 /** 코드 나눔에 두는 접수 많은 코드 수(묶음 코드는 따로 늘 둔다) — 저장 몸 크기 */
 export const OPS_TOP_CODES = 30
@@ -46,7 +48,6 @@ export const OPS_FIRST_HOUR = 8
 export const OPS_LAST_HOUR = 20
 export const OPS_BINS = 144 // 하루 10분 칸 수
 
-const CHART_LIKE = /^\d{5,}$/
 const RECEIPT_TIME = /^(\d{2})(\d{2})$/
 
 const dashed = (day: string) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`
@@ -66,10 +67,10 @@ function minuteOf(time: string | null): number | null {
   return h < 24 && min < 60 ? h * 60 + min : null
 }
 
-/** 원장님 코드 — 비었거나 차트번호 모양(숫자만 5자리 이상)이면 나누지 않는다(저장 몸 검사가 버리는 모양) */
+/** 원장님 열쇠 docKey(코드) — 빈 코드면 나누지 않는다. 숫자만 5자리 넘는 코드도 'd:' 앞말이 붙어 빼지 않는다(AC-10026.1) */
 function docOf(doc: string | null): string | null {
   const code = doc?.trim() ?? ''
-  return code === '' || code.length > 40 || CHART_LIKE.test(code) ? null : code
+  return code === '' ? null : docKey(code)
 }
 
 type Line = { pd: string | null; day: string; w: number; minute: number | null; doc: string | null }
@@ -277,8 +278,8 @@ export function computeOps(input: BoardComputeInput): OpsTotals {
     if (hasPrev) prevVisits = prevVisitsOf(tallyLines(linesIn(rows, prev), keys, rxKeys))
   }
   return {
-    visits,
-    prevVisits,
+    arrivals: visits,
+    prevArrivals: prevVisits,
     appts: apptsOf(input, range),
     prevAppts: hasPrev && input.appts.some((appt) => appt.day >= prev.from && appt.day <= prev.to) ? apptsOf(input, prev) : null,
   }

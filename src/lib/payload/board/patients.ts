@@ -1,8 +1,9 @@
+import { isDocKey } from '@/lib/analytics/board/docKey'
 import type { InsuranceKind, PatientsTotals } from '@/lib/analytics/board/patients'
 
 // 환자 탭 board 합계 모양 검사(spec stats-board AC-10007.2, 환자 자료 구역). 공통 검사(열쇠 · 차트번호 모양 글 · 날짜 줄)는 index.ts가 먼저 한다.
 // null = 그 탭을 세지 못함(늘 받는다). 그 밖에는 lib/analytics/board/patients.ts PatientsTotals 모양만 받는다(열쇠가 꼭 맞고, 수는 정수,
-// 사람 · 건 수는 0 이상, 금액은 음수도 됨(환불)). 셈 파일을 불러오지 않으려 보험 종류 이름을 여기 다시 적는다(타입으로 맞춘다)
+// 사람 · 건 수는 0 이상, 금액은 음수도 됨(환불), 원장님 칸 열쇠는 'd:' + 코드(AC-10026.1)). 셈 파일을 불러오지 않으려 보험 종류 이름을 여기 다시 적는다(타입으로 맞춘다)
 
 const INSURANCE: ReadonlySet<string> = new Set<InsuranceKind>(['건강보험', '자동차보험', '산재', '의료급여', '그 밖'])
 const BUCKETS: ReadonlySet<string> = new Set<PatientsTotals['bucket']>(['day', 'week', 'month'])
@@ -25,6 +26,7 @@ const isYmd: Check = (x) => typeof x === 'string' && YMD.test(x)
 const tuple = (...checks: Check[]): Check => (x) => Array.isArray(x) && x.length === checks.length && checks.every((check, i) => check(x[i]))
 const listOf = (check: Check, length?: number): Check => (x) => Array.isArray(x) && (length === undefined || x.length === length) && x.every(check)
 const recordOf = (check: Check): Check => (x) => isFields(x) && Object.values(x).every(check)
+const docRecordOf = (check: Check): Check => (x) => isFields(x) && Object.entries(x).every(([key, item]) => isDocKey(key) && check(item))
 
 const isCountTuple = (n: number) => listOf(isCount, n)
 const isMixLite: Check = (x) =>
@@ -55,12 +57,12 @@ const isAgeRxRow = tuple(isText, isCount, isCount, recordOf(isCount))
 const isInsRow = tuple((x) => typeof x === 'string' && INSURANCE.has(x), isCount, isCount, orNull(isAmount))
 const isRevisit: Check = (x) => hasKeys(x, ['from', 'to', 'age', 'town']) && isYmd(x.from) && isYmd(x.to) && listOf(isBandRow)(x.age) && listOf(isBandRow)(x.town)
 const isTiers: Check = (x) =>
-  hasKeys(x, ['from', 'to', 'people', 'amount', 'rows']) &&
+  hasKeys(x, ['from', 'to', 'people', 'amount', 'cells']) &&
   isYmd(x.from) &&
   isYmd(x.to) &&
   isCount(x.people) &&
   orNull(isAmount)(x.amount) &&
-  listOf(tuple(isCount, orNull(isAmount)), TIERS)(x.rows)
+  listOf(tuple(isCount, orNull(isAmount)), TIERS)(x.cells)
 const isDoc: Check = (x) =>
   hasKeys(x, ['revisit', 'ageRx', 'insurance', 'auto', 'tiers']) &&
   isRevisit(x.revisit) &&
@@ -80,10 +82,10 @@ export function checkPatientsTotals(value: unknown): value is PatientsTotals | n
   return (
     cut(value.all) &&
     recordOf(cut)(value.byRx) &&
-    recordOf(cut)(value.byDoc) &&
-    recordOf(recordOf(cut))(value.byDocRx) &&
+    docRecordOf(cut)(value.byDoc) &&
+    docRecordOf(recordOf(cut))(value.byDocRx) &&
     hasKeys(value.doc, ['all', 'byDoc']) &&
     isDoc(value.doc.all) &&
-    recordOf(isDoc)(value.doc.byDoc)
+    docRecordOf(isDoc)(value.doc.byDoc)
   )
 }

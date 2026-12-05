@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CHART, fakeInput, GROUPS, INJ, OCT, PT, retentionPatients, SEP, DS, toDropoffInput, toInjMoreInput, END } from '@/components/stats/board/fixtures/retention'
 import { codesByDay, dropoffLines } from '@/lib/analytics/dropoff'
 import { injWeekMore } from '@/lib/analytics/injWeekMore'
+import { validateBoardTotals } from '@/lib/payload/board'
 import { checkRetentionTotals } from '@/lib/payload/board/retention'
 import { codeRxKey, computeRetention, docKey, sameRxAgain, type RetentionTotals } from './retention'
 
@@ -198,5 +199,36 @@ describe('AC-10024.1 합계만: 차트번호 · 환자별 날짜 줄이 없고 b
     expect(t?.fresh.cur.all).toEqual({ n: 0, d7: 0, d14: 0, d30: 0, later: 0 })
     expect(t?.dropoff.all).toEqual([])
     expect(checkRetentionTotals(t)).toBe(true)
+  })
+})
+
+describe('AC-10026.1 원장님 열쇠: 숫자만 5자리 넘는 원장님 코드도 빠지지 않는다', () => {
+  // 원장님 코드 D1 → 123456 · D2 → 234567(차례 그대로). 이름 표에는 옛 코드만 있어 이름 줄(34 행방)은 코드를 이름 대신 쓴다
+  const recoded = () =>
+    retentionPatients().map((p) => ({ ...p, visits: p.visits.map((v) => ({ ...v, doc: v.doc === 'D1' ? '123456' : v.doc === 'D2' ? '234567' : v.doc })) }))
+
+  it("AC-10026.1: byDoc 열쇠는 'd:' + 코드이고 값은 옛 코드일 때와 같으며 저장본 검사가 board 줄을 버리지 않는다", () => {
+    const t = computeRetention(fakeInput(recoded(), { range: OCT, prev: SEP }))!
+    const before = totals()
+    expect(Object.keys(t.fresh.cur.byDoc).sort()).toEqual(['d:123456', 'd:234567'])
+    expect(t.fresh.cur.byDoc['d:123456']).toEqual(before.fresh.cur.byDoc[D1])
+    expect(t.fresh.cur.byDoc['d:234567']).toEqual(before.fresh.cur.byDoc[D2])
+    expect(t.keep.cur.byDoc['d:234567']).toEqual(before.keep.cur.byDoc[D2])
+    expect(checkRetentionTotals(t)).toBe(true)
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: null, patients: null, retention: t, rx: null, people: null, ops: null })))
+    expect(board?.retention?.fresh.cur.byDoc['d:123456']).toEqual(before.fresh.cur.byDoc[D1])
+  })
+
+  it('AC-10026.1: 이름 없는 원장님 이름 줄은 코드에 앞말을 붙여 차트번호 모양이 아니다', () => {
+    const t = computeRetention(fakeInput(recoded(), { range: OCT, prev: SEP }))!
+    const names = t.fates.cur.all.map((row) => row.name)
+    expect(names).toContain('원장님 123456')
+    for (const name of names) expect(name).not.toMatch(/^\d{5,}$/)
+  })
+
+  it("AC-10026.1: 옛 꼴(맨 코드 열쇠)의 byDoc는 저장본 검사가 받지 않는다", () => {
+    const t = totals()
+    const raw = { ...t, keep: { ...t.keep, cur: { ...t.keep.cur, byDoc: { D2: t.keep.cur.byDoc[D2]! } } } }
+    expect(checkRetentionTotals(raw)).toBe(false)
   })
 })

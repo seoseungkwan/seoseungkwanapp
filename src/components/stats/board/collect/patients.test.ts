@@ -104,6 +104,20 @@ describe('AC-10004.6 자료가 없으면 빈 조각', () => {
   })
 })
 
+describe('AC-10026.3 비트 칸 mix가 빠지거나 모양이 틀려도 던지지 않는다', () => {
+  it('AC-10026.3: bit에 mix가 없거나 전체 · 신환 칸이 빠지면 환자층(mix)만 null이고 다른 칸은 그대로다', () => {
+    const src = ptSources(Q30)
+    const whole = collectPatients(src)
+    for (const mix of [undefined, {}, { all: src.bit!.mix.all }, { all: {}, new: {} }]) {
+      const bit = { ...src.bit!, mix } as unknown as NonNullable<typeof src.bit>
+      let got: ReturnType<typeof collectPatients> | undefined
+      expect(() => (got = collectPatients({ ...src, bit })), JSON.stringify(mix)).not.toThrow()
+      expect(got!.mix).toBeNull()
+      expect({ ...got!, mix: whole.mix }).toEqual(whole)
+    }
+  })
+})
+
 describe('AC-10007.2 slice에는 환자 자료가 없다', () => {
   it('AC-10007.2: 차트번호 · 생년월일 · 주소 글 · 날짜 줄 목록이 없다', () => {
     for (const key of ['q30d', 'm11', 'q12m'] as const) {

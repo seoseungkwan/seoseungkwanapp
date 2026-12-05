@@ -246,29 +246,32 @@ describe('AC-10010.6 92 비슷한 병원 평균', () => {
   })
 })
 
-describe('AC-10010.1 88 · 90 달마다 내원 · 87 달라진 것 · 원장님 달 숫자', () => {
-  it('AC-10010.1: 달마다 내원은 이번 달까지 48달, 저장된 날 숫자의 합(날이 없는 달은 null)이고 묶음 · 코드 줄도 있다', () => {
+describe('AC-10010.1 88 달마다 내원 · 87 달라진 것 · 원장님 달 숫자', () => {
+  it('AC-10010.1: 달마다 내원은 이번 달까지 12달(48달은 90만 썼다 — 90 뺌), 저장된 날 숫자의 합(날이 없는 달은 null)이고 묶음 · 코드 줄도 있다', () => {
     const slice = collectSummary(sources())
     if (slice.monthly === null) throw new Error('monthly')
-    expect(slice.monthly.months).toHaveLength(48)
+    expect(slice.monthly.months).toHaveLength(12)
     expect(slice.monthly.months.at(-1)).toBe('2026-12')
-    expect(slice.monthly.months[0]).toBe('2023-01')
+    expect(slice.monthly.months[0]).toBe('2026-01')
     const nov = workDays('2026-11-01', '2026-11-30')
     expect(slice.monthly.all.at(-2)).toBe(nov.reduce((sum, day) => sum + payload(day).totals.patients, 0))
-    expect(slice.monthly.all[0]).toBeNull()
+    const late = collectSummary(sources({ days: (sources().days ?? []).filter((row) => row.day >= '2026-06-01') })).monthly
+    expect(late?.all[0]).toBeNull()
+    expect(late?.all[5]).not.toBeNull()
     expect(slice.monthly.byRx[K1]!.at(-2)).toBe(nov.reduce((sum, day) => sum + payload(day).groups[0]!.patients, 0))
     expect(slice.monthly.byRx['code:DS060']!.at(-2)).toBe(nov.reduce((sum, day) => sum + payload(day).rx[0]!.patients, 0))
     expect(collectSummary(sources({ days: null })).monthly).toBeNull()
   })
 
-  it('AC-10010.1: 원장님 달 숫자는 저장본 달 board(months)의 docs에서, 그 달 board가 없으면 null', () => {
-    const month = (visits: number, revenue: number | null) => board(summaryTotals({ docs: [{ code: 'D01', now: { visits, newPatients: 1, revenue }, prev: null }] }))
+  it("AC-10010.1·AC-10026.1: 원장님 달 숫자는 저장본 달 board(months)의 docs에서('d:' + 코드 열쇠), 그 달 board가 없으면 null", () => {
+    const month = (visits: number, revenue: number | null) => board(summaryTotals({ docs: [{ key: 'd:D01', now: { visits, newPatients: 1, revenue }, prev: null }] }))
     const slice = collectSummary(sources({ months: { '2026-11': month(400, 2_000_000), '2026-10': month(380, null), '2026-12': board(summaryTotals({ docs: [] })) } }))
     expect(slice.docMonths.months).toHaveLength(12)
     expect(slice.docMonths.months.at(-1)).toBe('2026-12')
-    expect(slice.docMonths.visits.D01!.slice(-3)).toEqual([380, 400, 0])
-    expect(slice.docMonths.revenue.D01!.slice(-3)).toEqual([null, 2_000_000, 0])
-    expect(slice.docMonths.visits.D01![0]).toBeNull()
+    expect(Object.keys(slice.docMonths.visits)).toEqual(['d:D01'])
+    expect(slice.docMonths.visits['d:D01']!.slice(-3)).toEqual([380, 400, 0])
+    expect(slice.docMonths.revenue['d:D01']!.slice(-3)).toEqual([null, 2_000_000, 0])
+    expect(slice.docMonths.visits['d:D01']![0]).toBeNull()
   })
 
   it('AC-10010.1: 달라진 것 후보는 보는 기간 · 비교 기간의 내원 · 신환 · 매출 · 묶음 건수이고 원장님 줄은 board docs다', () => {

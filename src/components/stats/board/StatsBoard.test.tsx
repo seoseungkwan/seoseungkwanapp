@@ -73,20 +73,20 @@ afterEach(() => {
 })
 
 describe('AC-10002.1 탭 줄', () => {
-  it('AC-10002.1: 탭 줄은 요약 9 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 12 · 보고 {고른 수} 차례다', () => {
+  it('AC-10002.1: 탭 줄은 요약 8 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 11 · 보고 {고른 수} 차례다', () => {
     draw({ items: ['c1', 'c2', 'c18'] })
     const bar = screen.getByRole('tablist', { name: '통계 탭' })
     expect(within(bar).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      '요약 9',
+      '요약 8',
       '매출 16',
       '환자 15',
       '재방문·이탈 14',
       '진료·처방 9',
       '원장님·치료사 22',
-      '운영·예약 12',
+      '운영·예약 11',
       '보고 3',
     ])
-    expect(within(bar).getByRole('tab', { name: '요약 9' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(bar).getByRole('tab', { name: '요약 8' }).getAttribute('aria-selected')).toBe('true')
     expect(within(bar).getByRole('tab', { name: '보고 3' }).getAttribute('aria-selected')).toBe('false')
   })
 
@@ -120,16 +120,16 @@ describe('AC-10002.1 탭 줄', () => {
 describe('AC-10002.2 관점 탭 안 차례', () => {
   it('AC-10002.2: 탭 머리 → 위 4칸 → 묶음마다 제목 줄 · 카드 차례이고 처음엔 모두 펼쳐져 있다', () => {
     const { renderCard } = draw()
-    const panel = screen.getByRole('tabpanel', { name: '요약 9' })
+    const panel = screen.getByRole('tabpanel', { name: '요약 8' })
     expect(within(panel).getByRole('heading', { level: 2, name: '요약' })).toBeTruthy()
-    expect(within(panel).getByText('카드 9개 · 묶음 2개')).toBeTruthy()
+    expect(within(panel).getByText('카드 8개 · 묶음 2개')).toBeTruthy()
     const text = mainText(panel)
     const order = ['요약 위 4칸', '알림·목표', '평소와 다른 것', '묶음·주 단위 목표', '추세·점검', '올해 누적 매출', '비슷한 병원 평균과 견주기']
     const seen = order.map((name) => (name === '요약 위 4칸' ? text.indexOf('내원') : text.indexOf(name)))
     expect(seen.every((at) => at >= 0)).toBe(true)
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
     expect(foldButtons().map((button) => button.textContent)).toEqual(['접기', '접기'])
-    expect(renderCard.mock.calls.map(([item]) => item.id)).toEqual(['c72', 'c85', 'c91', 'c89', 'c90', 'c101', 'c87', 'c88', 'c92'])
+    expect(renderCard.mock.calls.map(([item]) => item.id)).toEqual(['c72', 'c85', 'c91', 'c89', 'c101', 'c87', 'c88', 'c92'])
     expect(renderCard.mock.calls[0]!.slice(1, 3)).toEqual([ALL, 'stats'])
   })
 

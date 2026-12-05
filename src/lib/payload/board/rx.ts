@@ -1,16 +1,16 @@
 import { isYmd } from '@/lib/analytics/dates'
 import { BODY_PARTS } from '@/lib/analytics/board/bodyParts'
+import { isDocKey } from '@/lib/analytics/board/docKey'
 import { DX_MIN_PATIENTS, DX_TOP, type RxTotals } from '@/lib/analytics/board/rx'
 
 // 진료·처방 탭 board 합계 모양 검사(spec stats-board AC-10007.2 · AC-10024.1, 환자 자료 구역). 공통 검사(index.ts)가 먼저 지난 값만 온다.
-// 열쇠는 정해 둔 것만, 수는 0 이상 정수(매출 금액만 음수 정수 가능), 줄 열쇠는 묶음 열쇠 · 'code:' 코드, 원장님 열쇠는 'doc:' 코드,
+// 열쇠는 정해 둔 것만, 수는 0 이상 정수(매출 금액만 음수 정수 가능), 줄 열쇠는 묶음 열쇠 · 'code:' 코드, 원장님 열쇠는 'd:' + 코드(docKey, AC-10026.1),
 // 상병 부위는 아홉 칸이 표 차례 그대로, 기타 코드는 환자 5명 이상만 10개까지다
 
 type Fields = Record<string, unknown>
 
 const GROUP_KEY = /^t[0-9a-f]{16}$/
 const CODE_KEY = /^code:[^\s]{1,40}$/
-const DOC_KEY = /^doc:[^\s]{1,20}$/
 const MAX_LINES = 2000
 const MAX_DOCTORS = 50
 
@@ -85,5 +85,5 @@ export function checkRxTotals(value: unknown): value is RxTotals | null {
   const { byDoc } = value
   if (!isFields(byDoc)) return false
   const doctors = Object.entries(byDoc)
-  return doctors.length <= MAX_DOCTORS && doctors.every(([key, set]) => DOC_KEY.test(key) && checkSet(set))
+  return doctors.length <= MAX_DOCTORS && doctors.every(([key, set]) => isDocKey(key) && checkSet(set))
 }

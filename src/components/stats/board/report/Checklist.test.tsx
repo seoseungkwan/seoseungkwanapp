@@ -37,16 +37,16 @@ const search = () => screen.getByRole('searchbox', { name: '항목 찾기' }) as
 const box = (name: string, within0: HTMLElement = document.body) => within(within0).getByRole('checkbox', { name }) as HTMLInputElement
 
 describe('AC-10021.2 Checklist: 위 칸', () => {
-  it('AC-10021.2: 항목 찾기 칸 · {n} / 97 고름 · [모두] [모두 빼기] · 비트 꼬리표 설명이 있다', () => {
+  it('AC-10021.2: 항목 찾기 칸 · {n} / 95 고름 · [모두] [모두 빼기] · 비트 꼬리표 설명이 있다', () => {
     draw()
     expect(search().placeholder).toBe('항목 찾기 (예: 재방문)')
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '15 / 97 고름')).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '15 / 95 고름')).toBeTruthy()
     expect(screen.getByRole('button', { name: '모두' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '모두 빼기' })).toBeTruthy()
     expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === '비트 비트 PC에서 연 날 저장본에만 있는 항목')).toBeTruthy()
   })
 
-  it('AC-10021.2: [모두]는 97개 모두, [모두 빼기]는 97개 모두 빼기로 부른다', () => {
+  it('AC-10021.2: [모두]는 95개 모두, [모두 빼기]는 95개 모두 빼기로 부른다', () => {
     const { onPick } = draw()
     fireEvent.click(screen.getByRole('button', { name: '모두' }))
     expect(onPick).toHaveBeenLastCalledWith(ALL, true)
@@ -60,13 +60,13 @@ describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
     draw()
     const heads = screen.getAllByRole('button', { name: / \d+ \/ \d+$/ })
     expect(heads.map((head) => head.textContent)).toEqual([
-      '요약 2 / 9',
+      '요약 2 / 8',
       '매출 6 / 16',
       '환자 2 / 15',
       '재방문·이탈 3 / 14',
       '진료·처방 0 / 9',
       '원장님·치료사 1 / 22',
-      '운영·예약 1 / 12',
+      '운영·예약 1 / 11',
     ])
     expect(heads.every((head) => head.getAttribute('aria-expanded') === 'true')).toBe(true)
   })
@@ -129,11 +129,11 @@ describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
 
   it('AC-10021.2: 고르면 수 · 머리 · 묶음 표시가 바로 바뀐다', () => {
     render(<Live start={[]} />)
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '0 / 97 고름')).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '0 / 95 고름')).toBeTruthy()
     fireEvent.click(box('구성 모두 고르기', tabBox('진료·처방')))
     // 진료·처방 구성 = 묶음별 추세 · 치료 건수 · 진료만 온 비율
     expect(tabHead(/^진료·처방 /).textContent).toBe('진료·처방 3 / 9')
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '3 / 97 고름')).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '3 / 95 고름')).toBeTruthy()
     expect(box('구성 모두 고르기', tabBox('진료·처방')).checked).toBe(true)
   })
 })

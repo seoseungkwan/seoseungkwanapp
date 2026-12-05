@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { RxGroupDef } from '@/types/analysis'
 import type { StatsRowsData } from '@/workers/stats/helperData'
+import { validateBoardTotals } from '@/lib/payload/board'
 import type { BoardComputeInput } from './input'
+import { computeRetention } from './retention'
 import { PEER_METRICS, computeSummary } from './summary'
 
 // 요약 탭 합계 셈(stats-board design.md §3, 환자 자료 구역): 비슷한 병원 지표 여섯(peer) · 이번 주 묶음 건수(week) ·
@@ -131,16 +133,16 @@ describe('AC-10010.6 computeSummary: 비슷한 병원과 견줄 지표 여섯(pe
     expect(Object.keys(computeSummary(input())!.peer)).toEqual([...PEER_METRICS])
   })
 
-  it('AC-10010.6: 11월 — 내원(접수 건수) 7 · 신환 3 · 건당 진료비 23,571원(버림) · 하루 평균 1.1건 · 30일 재방문율 50.0% · 그 달 1회 신환 66.6%', () => {
+  it('AC-10010.6·AC-10026.5: 11월 — 내원(접수 건수) 7 · 신환 3 · 건당 진료비 23,571원(버림) · 하루 평균 1.1건 · 30일 재방문율 50.0% · 1회 신환은 다음 달 말(12/31)이 아직 안 와 null', () => {
     const { peer } = computeSummary(input())!
     // 내원 = 11월 접수 1+2+1+1+1+1, 진료한 날 6일 → 7 ÷ 6 = 1.16… → 1.1
     // 매출 30,000+50,000+20,000+15,000+40,000+10,001 = 165,001 → ÷ 7 = 23,571.57… → 23,571
     // 30일 재방문: 자료 끝 12/4 − 30일 = 11/4까지 온 신환 A · B 가운데 A만 30일 안에 다시 옴 → 50.0 (D는 아직 30일이 안 지나 빠짐)
-    // 그 달 1회 신환(통계 탭 '그 달 1회 신환'과 같은 뜻): 첫 내원 달이 끝난 신환 A · B · D 가운데 그 달 안에 다시 안 온 B · D → 2 ÷ 3 = 66.6…
-    expect(peer).toEqual({ visits: 7, newPatients: 3, revenuePerVisit: 23_571, revisit30: 50, onceRate: 66.6, perDay: 1.1 })
+    // 1회 신환(32와 같은 정의): 첫 내원 뒤 다음 달 말까지 — 11월 신환은 12/31까지 봐야 해 자료 끝(12/4) 안에 다 지난 사람이 없다 → null
+    expect(peer).toEqual({ visits: 7, newPatients: 3, revenuePerVisit: 23_571, revisit30: 50, onceRate: null, perDay: 1.1 })
   })
 
-  it('AC-10010.6: 10월 — 신환 E가 10/20에 다시 와 30일 재방문율 100.0% · 그 달 1회 신환 0.0%', () => {
+  it('AC-10010.6·AC-10026.5: 10월 — 신환 E가 10/20에 다시 와 30일 재방문율 100.0% · 1회 신환 0.0%(다음 달 말 11/30이 자료 끝 안)', () => {
     const { peer } = computeSummary(input({ range: { from: '2026-10-01', to: '2026-10-31' }, prev: null }))!
     expect(peer).toEqual({ visits: 3, newPatients: 1, revenuePerVisit: 12_333, revisit30: 100, onceRate: 0, perDay: 1 })
   })
@@ -166,10 +168,10 @@ describe('AC-10010.2 computeSummary: 이번 주(월~어제) 묶음 건수(week)'
     expect(computeSummary(input({ rows: { ...DATA, from: '2026-12-01' } }))!.week).toBeNull()
   })
 
-  it('AC-10010.6: 이번 달 신환은 그 달이 끝나지 않아 1회 신환을 셀 수 없다(null)', () => {
+  it('AC-10010.6·AC-10026.5: 다음 달 말이 자료 끝 뒤인 신환은 1회 신환을 셀 수 없다(null)', () => {
     const { peer } = computeSummary(input({ range: { from: '2026-11-05', to: '2026-12-04' }, prev: null }))!
-    // 11/5~12/4 신환은 D(11/20) 하나 — 11월이 끝나 대상이고 다시 안 옴 → 100.0. 12월 신환은 없다
-    expect(peer.onceRate).toBe(100)
+    // 11/5~12/4 신환은 D(11/20) 하나 — 다음 달 말 12/31이 자료 끝(12/4) 뒤라 아직 셀 수 없다. 12월 신환은 없다
+    expect(peer.onceRate).toBeNull()
     const dec = computeSummary(input({ range: { from: '2026-12-01', to: '2026-12-04' }, prev: null }))!
     expect(dec.peer.onceRate).toBeNull()
     expect(dec.peer.revisit30).toBeNull()
@@ -177,19 +179,23 @@ describe('AC-10010.2 computeSummary: 이번 주(월~어제) 묶음 건수(week)'
 })
 
 describe('AC-10010.1 computeSummary: 접수 원장님별 내원 · 신환 · 매출(원장님 거르기용, 지금 기간 · 비교 기간)', () => {
-  it('AC-10010.1: 매출은 환자·날 진료비를 그날 접수 원장님에게, 신환은 첫 내원 날 접수 원장님에게 센다', () => {
+  it("AC-10010.1·AC-10026.1: 매출은 환자·날 진료비를 그날 접수 원장님에게, 신환은 첫 내원 날 접수 원장님에게 센다(열쇠 = 'd:' + 코드)", () => {
     expect(computeSummary(input())!.docs).toEqual([
-      { code: 'D01', now: { visits: 4, newPatients: 1, revenue: 75_001 }, prev: { visits: 2, newPatients: 1, revenue: 30_000 } },
-      { code: 'D02', now: { visits: 3, newPatients: 2, revenue: 90_000 }, prev: { visits: 1, newPatients: 0, revenue: 7_000 } },
+      { key: 'd:D01', now: { visits: 4, newPatients: 1, revenue: 75_001 }, prev: { visits: 2, newPatients: 1, revenue: 30_000 } },
+      { key: 'd:D02', now: { visits: 3, newPatients: 2, revenue: 90_000 }, prev: { visits: 1, newPatients: 0, revenue: 7_000 } },
     ])
   })
 
-  it('AC-10010.1: 저장 검사를 못 지날 원장님 코드(숫자만 5자리 넘음 · 40자 넘음)는 빼고 낸다 — board 몸 전체가 버려지지 않게', () => {
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 빼지 않고 'd:' 열쇠로 내며 저장본 검사가 board 줄을 버리지 않는다", () => {
     const odd: StatsRowsData = {
       ...DATA,
-      extra: { ...DATA.extra!, visits: [...VISITS, [A, '20261111', '0900', '건강보험', '12345'], [B, '20261112', '0900', '건강보험', 'X'.repeat(41)]] },
+      extra: { ...DATA.extra!, visits: [...VISITS, [A, '20261111', '0900', '건강보험', '123456']] },
     }
-    expect(computeSummary(input({ rows: odd }))!.docs.map((doc) => doc.code)).toEqual(['D01', 'D02'])
+    const summary = computeSummary(input({ rows: odd }))!
+    expect(summary.docs.map((doc) => doc.key)).toEqual(['d:123456', 'd:D01', 'd:D02'])
+    expect(summary.docs[0]!.now.visits).toBe(1)
+    const board = validateBoardTotals({ v: 1, summary, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
+    expect(board?.summary?.docs.map((doc) => doc.key)).toEqual(['d:123456', 'd:D01', 'd:D02'])
   })
 
   it('AC-10010.1: 비교 기간이 없으면 prev는 null이다', () => {
@@ -204,5 +210,37 @@ describe('AC-10010.1 computeSummary: 합계만 낸다(차트번호 · 날짜 줄
       expect(text).not.toMatch(CHART_LIKE)
       expect(text).not.toMatch(DAY_LIKE)
     }
+  })
+})
+
+describe('AC-10026.5 요약 탭 1회 신환 = 32 1회 신환(한 정의)', () => {
+  // 그 기간 신환 가운데 첫 내원 뒤 다음 달 말까지 다시 오지 않은 몫. 32는 재방문·이탈 합계의 달 칸(follow)으로 센다.
+  // 자료 끝을 2027-01-04로 늘려 11월 신환도 다음 달 말(12/31)까지 다 지나게 한다
+  const later = input({ today: '2027-01-05', rows: { ...DATA, to: '2027-01-04' } })
+  const followRate = (month: string, at: BoardComputeInput) => {
+    const cell = computeRetention({ ...at, range: { from: `${month}-01`, to: `${month}-${month.endsWith('10') ? '31' : '30'}` } })!.follow[month]!.all
+    expect(cell.partial).toBe(false)
+    return Math.floor(((cell.fresh - cell.back) * 1000) / cell.fresh) / 10
+  }
+
+  it('AC-10026.5: 11월 — 신환 A · B · D 가운데 다음 달 말까지 다시 안 온 B · D → 66.6%, 32의 11월 칸과 같다', () => {
+    const summary = computeSummary({ ...later, range: { from: '2026-11-01', to: '2026-11-30' } })!
+    expect(summary.peer.onceRate).toBe(66.6)
+    expect(summary.peer.onceRate).toBe(followRate('2026-11', later))
+  })
+
+  it('AC-10026.5: 10월 — 신환 E가 10/20에 다시 와 0.0%, 32의 10월 칸과 같다', () => {
+    const summary = computeSummary({ ...later, range: { from: '2026-10-01', to: '2026-10-31' } })!
+    expect(summary.peer.onceRate).toBe(0)
+    expect(summary.peer.onceRate).toBe(followRate('2026-10', later))
+  })
+
+  it('AC-10026.5: 그 달 안에는 안 왔지만 다음 달에 다시 온 신환은 1회 신환이 아니다(옛 그 달 1회 정의와 다른 곳)', () => {
+    // B가 12/10에 다시 옴 → 11월 신환 가운데 1회는 D 하나 → 33.3%
+    const back: StatsRowsData = { ...later.rows, patientDays: [...PATIENT_DAYS, [B, '20261210', 1, '20261103', 0, 0]] }
+    const at = { ...later, rows: back }
+    const summary = computeSummary({ ...at, range: { from: '2026-11-01', to: '2026-11-30' } })!
+    expect(summary.peer.onceRate).toBe(33.3)
+    expect(summary.peer.onceRate).toBe(followRate('2026-11', at))
   })
 })

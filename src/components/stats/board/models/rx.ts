@@ -1,5 +1,6 @@
 import { codeKey } from '@/components/stats/view'
 import { BODY_PARTS } from '@/lib/analytics/board/bodyParts'
+import { docKey } from '@/lib/analytics/board/docKey'
 import type { DxTotals, RxLineTotals, RxSet } from '@/lib/analytics/board/rx'
 import type { BoardCtx, BoardPeriod, CardModel, Delta, Num, TableModel } from '@/types/statsBoard'
 import type { BoardData, BoardRxGroup, ModelMap } from '../collect'
@@ -89,7 +90,7 @@ function setOf(data: BoardData, ctx: BoardCtx): RxSet | null {
   const totals = sliceOf(data).totals
   if (totals === null) return null
   if (ctx.doc === null) return totals.all
-  return totals.byDoc[`doc:${ctx.doc}`] ?? { ...EMPTY_SET, dx: totals.all.dx === null ? null : emptyDx() }
+  return totals.byDoc[docKey(ctx.doc)] ?? { ...EMPTY_SET, dx: totals.all.dx === null ? null : emptyDx() }
 }
 const emptyDx = (): DxTotals => ({ parts: BODY_PARTS.map((part) => ({ part: part.id, patients: 0, amount: 0, visits: 0, groups: {} })), other: { codes: [], restCodes: 0, restPatients: 0 } })
 
@@ -314,7 +315,7 @@ const plainShare = (plain: PlainTotals | null | undefined) => (plain === null ||
 
 type MonthPoint = { month: string; partial: boolean; plain: PlainTotals | null }
 function monthPoints(data: BoardData, ctx: BoardCtx): MonthPoint[] {
-  return sliceOf(data).months.map((m) => ({ month: m.month, partial: m.partial, plain: ctx.doc === null ? m.all : (m.byDoc[`doc:${ctx.doc}`] ?? null) }))
+  return sliceOf(data).months.map((m) => ({ month: m.month, partial: m.partial, plain: ctx.doc === null ? m.all : (m.byDoc[docKey(ctx.doc)] ?? null) }))
 }
 /** 마지막 다 찬 달과 그 앞 달(값이 있을 때만) */
 function lastFull(points: readonly MonthPoint[]): { now: MonthPoint; before: MonthPoint | null } | null {

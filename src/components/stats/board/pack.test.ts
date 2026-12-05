@@ -39,6 +39,6 @@ describe('AC-10002.6 카드 줄 짓기', () => {
     expect(shape(pack(revenue.filter((one) => one.group === 'r2')))).toEqual(['m2:c3,c4', 'm2:c9,c14'])
     const summary = itemsOf('summary')
     expect(shape(pack(summary.filter((one) => one.group === 's1')))).toEqual(['full:c72', 'm2:c85,c91'])
-    expect(shape(pack(summary.filter((one) => one.group === 's2')))).toEqual(['s3:c89,c90,c101', 'm2:c87,c88', 'full:c92'])
+    expect(shape(pack(summary.filter((one) => one.group === 's2')))).toEqual(['s3:c89,c101', 'm2:c87,c88', 'full:c92'])
   })
 })

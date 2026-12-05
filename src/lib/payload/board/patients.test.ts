@@ -37,10 +37,18 @@ describe('AC-10007.2 환자 탭 합계 모양 검사', () => {
       ['성별 셋이 아님', (t) => ((t.all as Record<string, unknown>).sex = { all: [1, 2], new: [0, 0, 0] })],
       ['환자층 글 자리에 수', (t) => ((t.all as Record<string, unknown>).mix = { all: { people: 1, age: [[3, 1]], insurance: [], town: [] }, new: { people: 0, age: [], insurance: [], town: [] } })],
       ['처방 줄 열쇠에 code: 앞말 없음', (t) => ((t.all as Record<string, unknown>).split = [['PT01', '물리치료', 1, 2]])],
-      ['원장님 칸이 칸 모양이 아님', (t) => (t.byDoc = { D1: { now: [0, 0, 0, 0] } })],
-      ['원장님 × 처방이 두 겹이 아님', (t) => (t.byDocRx = { D1: [1] })],
+      ['원장님 칸이 칸 모양이 아님', (t) => (t.byDoc = { 'd:D1': { now: [0, 0, 0, 0] } })],
+      ['원장님 × 처방이 두 겹이 아님', (t) => (t.byDocRx = { 'd:D1': [1] })],
+      ['원장님 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', (t) => (t.byDoc = { D1: t.all })],
+      ['원장님 × 처방 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', (t) => (t.byDocRx = { D1: {} })],
+      ['환자층 원장님 열쇠가 d: 앞말 없는 맨 코드(옛 꼴)', (t) => ((t.doc as Record<string, unknown>).byDoc = { D1: (t.doc as { all: unknown }).all })],
       ['보험 줄 이름', (t) => ((t.doc as { all: Record<string, unknown> }).all.insurance = [['국민연금', 1, 1, 0]])],
-      ['단골 줄 넷이 아님', (t) => ((t.doc as { all: { tiers: Record<string, unknown> } }).all.tiers.rows = [[1, 0]])],
+      ['단골 줄 넷이 아님', (t) => ((t.doc as { all: { tiers: Record<string, unknown> } }).all.tiers.cells = [[1, 0]])],
+      ['단골 칸 이름이 옛 꼴 rows', (t) => {
+        const tiers = (t.doc as { all: { tiers: Record<string, unknown> } }).all.tiers
+        tiers.rows = tiers.cells
+        delete tiers.cells
+      }],
       ['30일 무리 줄 모양', (t) => ((t.doc as { all: { revisit: Record<string, unknown> } }).all.revisit.age = [['30대', 5]])],
       ['자보 칸 넷이 아님', (t) => ((t.doc as { all: Record<string, unknown> }).all.auto = [1, 2, 3])],
     ]
@@ -65,5 +73,13 @@ describe('AC-10007.2 환자 탭 합계 모양 검사', () => {
     const t = copy()
     t.byDoc = { '123456': (t.all as object) }
     expect(validateBoardTotals(board(t))).toBeNull()
+  })
+
+  it("AC-10026.1: 숫자만 5자리 넘는 원장님 코드도 'd:' 열쇠면 받는다", () => {
+    const t = copy()
+    t.byDoc = { 'd:123456': t.all }
+    t.byDocRx = { 'd:123456': {} }
+    expect(checkPatientsTotals(t)).toBe(true)
+    expect(validateBoardTotals(board(t))).not.toBeNull()
   })
 })

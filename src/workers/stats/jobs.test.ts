@@ -709,6 +709,23 @@ function expectNoPatientInSplit(value: unknown) {
   for (const key of SPLIT_FORBIDDEN_KEYS) expect(keysIn(value)).not.toContain(key)
 }
 
+// board 답에도 합계 숫자 칸 visits(내원 건수 합 — 서버 stats_peer_medians와 같은 칸 이름)가 있다(AC-10026.2). split 검사처럼 visits만 빼고,
+// 그 값이 모두 숫자인지 따로 본다. 그 밖 금지 열쇠(FORBIDDEN_KEYS)는 그대로 없어야 한다
+const BOARD_FORBIDDEN_KEYS = FORBIDDEN_KEYS.filter((key) => key !== 'visits')
+function valuesAt(value: unknown, name: string): unknown[] {
+  if (Array.isArray(value)) return value.flatMap((item) => valuesAt(item, name))
+  if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([key, item]) => [...(key === name ? [item] : []), ...valuesAt(item, name)])
+  return []
+}
+function expectNoPatientInBoard(value: unknown) {
+  const texts = textsIn(value)
+  for (const id of CHARTS) expect(texts.some((text) => text.includes(id))).toBe(false)
+  for (const key of BOARD_FORBIDDEN_KEYS) expect(keysIn(value), key).not.toContain(key)
+  const visits = valuesAt(value, 'visits')
+  expect(visits.length).toBeGreaterThan(0)
+  for (const count of visits) expect(typeof count, 'visits 칸은 숫자').toBe('number')
+}
+
 const SPLIT_DAYS = [
   ['20260901', 2, 2, 2],
   ['20260902', 2, 2, 2],
@@ -3633,7 +3650,7 @@ describe('AC-10007.1 Worker 일: board', () => {
     expect(sent).toEqual([{ type: 'board-result', streamId: 'b1', totals: null }])
   })
 
-  it('AC-10007.1·AC-10024.1: 불러온 뒤면 board-result에 boardJob 합계를 보내고, 메모리를 바꾸지 않아 또 물어도 같다', async () => {
+  it('AC-10007.1·AC-10024.1·AC-10026.2: 불러온 뒤면 board-result에 boardJob 합계를 보내고, 메모리를 바꾸지 않아 또 물어도 같다(금지 열쇠 없음 · visits 칸은 숫자)', async () => {
     const { host, sent } = await loadedWith('s1', v6Json(), { groups: RX_OPTS.groups })
     const memory = host.memory()
     host.board(boardRequest('b1'))
@@ -3651,7 +3668,7 @@ describe('AC-10007.1 Worker 일: board', () => {
     expect(totals[2]).toEqual(totals[0])
     expect(totals[0]).not.toBeNull()
     expect(host.memory()).toBe(memory)
-    expectNoPatientData(sent)
+    expectNoPatientInBoard(sent)
   })
 
   it('AC-10007.1: 계산이 터져도 번호만 보낸다(예외 내용 없음)', async () => {
