@@ -165,8 +165,11 @@ const keyOfReq = (req: { from: string; to: string; previous?: DateRange | null }
   )?.key
 
 const markOf = (key: SnapshotKey, asOf: string): SnapshotMark => ({ key, part: 'bit', asOf, sig: SIG, span: span({ from: '2026-01-01', to: asOf }), updatedAt: '2026-12-02T00:10:00.000Z' })
-const ONLY_DAY = [markOf('q12m', LAST_END)] // 달마다 표시는 지금 것 → snap-day만
-const ONLY_MONTH = [markOf('q7d', Y)] // 매일 표시는 지금 것 → snap-month만
+const boardMarkOf = (key: SnapshotKey, asOf: string, over: Partial<SnapshotMark> = {}): SnapshotMark => ({ ...markOf(key, asOf), part: 'board', ...over })
+// 새 판으로 다 저장된 열쇠 = bit + board 표시(spec stats-board AC-10036.2 — board 없는 배포 전 bit 표시만이면 그 일을 한 번 더 한다)
+const savedOf = (key: SnapshotKey, asOf: string): SnapshotMark[] => [markOf(key, asOf), boardMarkOf(key, asOf)]
+const ONLY_DAY = savedOf('q12m', LAST_END) // 달마다 표시는 지금 것 → snap-day만
+const ONLY_MONTH = savedOf('q7d', Y) // 매일 표시는 지금 것 → snap-month만
 
 type Options = {
   plan?: MyUploadPlan
@@ -597,7 +600,7 @@ describe('AC-4203.5 오류 — 조각 오류 · 확인 필요 뒤에도 통째 �
 
 describe('AC-4203.6 읽기 — 표시·만든 줄을 다른 읽기와 함께, 없거나 실패면 통째 저장 일만 빠진다', () => {
   it('AC-4203.6 잠금 전에 표시·만든 줄을 다른 읽기 다섯과 함께 읽는다', async () => {
-    const { log, run, access } = setup({ snapMarks: [markOf('q7d', Y), markOf('q12m', LAST_END)] })
+    const { log, run, access } = setup({ snapMarks: [...ONLY_MONTH, ...ONLY_DAY] })
     await run()
     const reads = log.slice(0, log.findIndex((entry) => entry[0] === 'lock')).map((entry) => entry[0])
     expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks'])
@@ -668,7 +671,7 @@ describe('AC-10007.3 통째 저장 — board 줄 · ytd 열쇠', () => {
           { month: '2027-01', partial: true, dropoffAsOf: null },
         ],
       },
-      snapMarks: [{ ...markOf('q7d', fill.to), asOf: fill.to }],
+      snapMarks: savedOf('q7d', fill.to),
     })
     await run()
     const keys = keyRowsFn.mock.calls.map(([a]) => a.job.key)
@@ -742,5 +745,136 @@ describe('AC-10007.3 통째 저장 — board 줄 · ytd 열쇠', () => {
     expect(listAppts).toHaveBeenCalledExactlyOnceWith(client, DAY_READ.from, DAY_READ.to)
     expect(boardAsk.mock.calls[0]![1]).toEqual(boardReq('m12'))
     expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+  })
+})
+
+// ── 통째 저장 이어 하기(spec stats-board REQ-10036 AC-10036.1~10036.3, design.md §21) ──
+// 할 일을 정할 때 읽은 표시(snap.marks)에 그 열쇠의 bit 줄이 같은 서명 · 끝 날 ≥ 이번 읽기 끝이고 board 줄도 그렇게 있으면
+// 그 열쇠는 섹션 · split · board를 묻지 않고 건너뛴다(다음 열쇠부터 이어 한다). 서버 읽기는 늘지 않고 비트 읽기 범위도 그대로다
+const OTHER_SIG = 's1111111111111111'
+// 앞 돌기에서 저장한 줄 → 다음 돌기가 읽는 표시(저장 시각은 앞 돌기 시각, 배포 뒤)
+const marksOfSaves = (log: Entry[]): SnapshotMark[] =>
+  allSaves(log)
+    .flat()
+    .map((row) => ({ key: row.key, part: row.part, asOf: row.asOf, sig: row.sig, span: row.span, updatedAt: '2026-12-06T00:20:00.000Z' }))
+// split 요청에는 견줄 기간이 없어 12월의 ytd · q12m을 가르지 못한다 — 요청 그대로 견준다
+const splitAsked = (log: Entry[]) => log.filter((entry) => entry[0] === 'split').map((entry) => entry[1])
+
+describe('AC-10036.1 통째 저장 이어 하기 — bit · board가 다 저장된 열쇠는 건너뛴다', () => {
+  it('AC-10036.1 5분 한도로 멈춘 snap-month를 같은 날 다시 돌리면 앞에서 저장한 m01~m05는 묻지 않고 m06부터 이어 해 q12m까지 마친다', async () => {
+    const first = setup({
+      snapMarks: ONLY_MONTH,
+      sections: (req) => {
+        first.clock.now += MINUTE
+        return readyOf(req)
+      },
+    })
+    await first.run()
+    expect(savedKeys(first.log)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05'])
+    expect(boardKeys(first.log)).toEqual(['m01', 'm02', 'm03', 'm04', 'm05'])
+
+    const again = setup({ snapMarks: [...ONLY_MONTH, ...marksOfSaves(first.log)] })
+    await again.run()
+    const rest: SnapshotKey[] = ['m06', 'm07', 'm08', 'm09', 'm10', 'm11', 'ytd']
+    expect(askedKeys(again.log)).toEqual([...rest, 'q12m'])
+    expect(splitAsked(again.log)).toEqual([...rest, 'q12m'].map((key) => splitReq(key as SnapshotKey)))
+    expect(boardAsked(again.log)).toEqual([...rest, 'q12m'])
+    expect(savedKeys(again.log)).toEqual([...rest, 'all', 'q12m'])
+    expect(boardKeys(again.log)).toEqual([...rest, 'q12m'])
+    expect(reports(again.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-10036.1 snap-day도 같다 — 표시에 bit · board가 다 있는 m12 · q90d는 섹션 · split · board를 묻지 않고 q30d부터, all report는 그대로 저장한다', async () => {
+    const { log, run } = setup({ snapMarks: [...ONLY_DAY, ...savedOf('m12', Y), ...savedOf('q90d', Y)] })
+    await run()
+    expect(askedKeys(log)).toEqual(['q30d', 'q7d'])
+    expect(splitAsked(log)).toEqual([splitReq('q30d'), splitReq('q7d')])
+    expect(boardAsked(log)).toEqual(['q30d', 'q7d'])
+    expect(savedKeys(log)).toEqual(['q30d', 'all', 'q7d'])
+    expect(boardKeys(log)).toEqual(['q30d', 'q7d'])
+    expect(keyRowsFn.mock.calls.map(([a]) => a.job.key)).toEqual(['q30d', 'q7d'])
+  })
+
+  it('AC-10036.1 bit 줄만 있고 board 줄이 없거나, bit 서명이 다르거나, bit 끝 날 < 이번 읽기 끝이면 건너뛰지 않는다', async () => {
+    const { log, run } = setup({
+      snapMarks: [
+        ...ONLY_DAY,
+        markOf('m12', Y),
+        { ...markOf('q90d', Y), sig: OTHER_SIG },
+        boardMarkOf('q90d', Y, { sig: OTHER_SIG }),
+        markOf('q30d', '2026-12-01'),
+        boardMarkOf('q30d', '2026-12-01'),
+      ],
+    })
+    await run()
+    expect(askedKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+  })
+
+  it('AC-10036.1 board 줄이 그 bit 줄과 같은 저장이 아니면(서명이 다름 · 끝 날 < 이번 읽기 끝) 건너뛰지 않는다', async () => {
+    const { log, run } = setup({
+      snapMarks: [...ONLY_DAY, markOf('m12', Y), boardMarkOf('m12', Y, { sig: OTHER_SIG }), markOf('q90d', Y), boardMarkOf('q90d', '2026-12-01')],
+    })
+    await run()
+    expect(askedKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+  })
+
+  it('AC-10036.1 건너뛴 열쇠는 5분 한도 셈에 들지 않는다 — 이어 한 첫 열쇠부터 한도를 본다', async () => {
+    const env = setup({
+      snapMarks: [...ONLY_MONTH, ...(['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08'] as SnapshotKey[]).flatMap((key) => savedOf(key, LAST_END))],
+      sections: (req) => {
+        env.clock.now += 2 * MINUTE
+        return readyOf(req)
+      },
+    })
+    await env.run()
+    // m09(2분) → m10(4분) → m11(6분) 뒤 멈춤
+    expect(askedKeys(env.log)).toEqual(['m09', 'm10', 'm11'])
+    expect(savedKeys(env.log)).toEqual(['m09', 'm10', 'm11'])
+  })
+})
+
+describe('AC-10036.2 새 판 배포 전 bit 표시만 있는 날 — 통째 저장 일을 한 번 더 돌려 board를 채운다', () => {
+  it('AC-10036.2 (q7d, bit)가 지금 것이지만 board 줄이 없고 배포 전에 썼으면 snap-day를 돌려 열쇠마다 board를 저장하고, 다시 쓴 뒤(배포 뒤 시각)에는 돌지 않는다', async () => {
+    const oldDay = (['m12', 'q90d', 'q30d', 'q7d'] as SnapshotKey[]).map((key) => markOf(key, Y))
+    const { log, run } = setup({ snapMarks: [...ONLY_DAY, ...oldDay] })
+    await run()
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([DAY_READ])
+    expect(askedKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
+
+    // 그 일이 bit 줄을 다시 써 저장 시각이 배포 뒤면(board 줄을 세지 못해 없어도) 다시 돌지 않는다
+    const rewritten = oldDay.map((mark) => ({ ...mark, updatedAt: '2026-12-05T10:30:00.000Z' }))
+    const after = setup({ snapMarks: [...ONLY_DAY, ...rewritten] })
+    await after.run()
+    expect(names(after.log)).not.toContain('stats.rows')
+    expect(sectionsAsk).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('AC-10036.3 이어 하기 — 서버 읽기 · 비트 읽기 범위는 늘지 않는다', () => {
+  it('AC-10036.3 건너뛰어도 표시는 할 일을 정할 때 한 번만 읽고, 비트 읽기(2년) · Worker 남기기 · 예약 읽기는 한 번씩 그대로이며, 보내는 줄은 건너뛰지 않은 열쇠의 집계 줄뿐이다', async () => {
+    const done11 = (['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11'] as SnapshotKey[]).flatMap((key) => savedOf(key, LAST_END))
+    const { log, run, access } = setup({ snapMarks: [...ONLY_MONTH, ...done11] })
+    await run()
+    expect(access.readSnapshotMarks).toHaveBeenCalledTimes(1)
+    expect(access.readDoctorLines).toHaveBeenCalledTimes(1)
+    const reads = log.slice(0, log.findIndex((entry) => entry[0] === 'lock')).map((entry) => entry[0])
+    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks'])
+    expect(names(afterLock(log)).filter((name) => name.startsWith('read'))).toEqual(['readAppts'])
+    expect(log.filter((entry) => entry[0] === 'readAppts')).toEqual([['readAppts', MONTH_READ.from, MONTH_READ.to]])
+    expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([MONTH_READ])
+    expect(log.filter((entry) => entry[0] === 'load').map((entry) => entry[1])).toEqual([loadReq(MONTH_READ)])
+    expect(askedKeys(log)).toEqual(['ytd', 'q12m'])
+    expect(allSaves(log).flat().map((row) => `${row.key}/${row.part}`)).toEqual([
+      'ytd/bit',
+      'ytd/split',
+      'ytd/board',
+      'all/wide',
+      'q12m/bit',
+      'q12m/split',
+      'q12m/board',
+    ])
   })
 })

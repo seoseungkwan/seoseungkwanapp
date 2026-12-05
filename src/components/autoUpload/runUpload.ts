@@ -7,7 +7,7 @@ import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
 import type { BoardAppt } from '@/lib/analytics/board'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
-import { marksOfResult, progressOf, revenueSaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
+import { marksOfResult, progressOf, revenueSaved, snapKeySaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
 import { fillRange } from '@/lib/autoUpload/range'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
@@ -494,7 +494,7 @@ function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest
 async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
   const { access, bridge, worker, guard, ready, today, state } = run
   const groups = ready.groups!
-  const { sig, lines } = ready.snap!
+  const { sig, lines, marks } = ready.snap!
   const { read } = task
   const day = task.kind === 'snap-day'
   const { id } = await guard(bridge.stream('stats.rows', read))
@@ -542,14 +542,17 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     return true
   }
   const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')
-  const steps = rest.map((job) => () => keyStep(job, false))
+  // 이어 하기(spec stats-board AC-10036.1): 할 일을 정할 때 읽은 표시에 이번 읽기 끝까지 bit · board가 다 저장된 열쇠는
+  // 섹션 · split · board를 묻지 않고 건너뛴다(표시 열쇠도 같은 규칙). 건너뛴 열쇠는 단계에 넣지 않아 5분 한도 셈에도 들지 않는다
+  const todo = (job: SnapshotJob) => !snapKeySaved(marks, job.key, sig, read.to)
+  const steps = rest.filter(todo).map((job) => () => keyStep(job, false))
   if (day) {
     steps.push(async () => {
       await save(listOf(reportRow({ read, sig, report: view.report })))
       return true
     })
   }
-  if (last !== undefined) steps.push(() => keyStep(last, !day))
+  if (last !== undefined && todo(last)) steps.push(() => keyStep(last, !day))
   for (const [index, step] of steps.entries()) {
     if (index > 0 && run.over()) break
     if (!(await step())) break
