@@ -9,9 +9,11 @@ import type { StatsSunapShown } from '@/components/stats/sections/SunapSection'
 import type { StatsRevenue } from '@/components/stats/useStatsRevenue'
 import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import type { WideDays } from '@/components/stats/useWideDays'
-import { rangeOf, type StatsRange } from '@/components/stats/view'
+import { rangeOf, readSpan, type StatsRange } from '@/components/stats/view'
 import { addDays, compareYmd, monthOf } from '@/lib/analytics/dates'
 import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
+import { docLabel } from '@/lib/analytics/board/docKey'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BOARD_HELPER } from '@/lib/bridge/versions'
 import { laborCost } from '@/lib/staff/pay'
@@ -19,18 +21,20 @@ import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, type Pee
 import { listAppts } from '@/lib/storage/calendar'
 import { loadInventory } from '@/lib/storage/inventory'
 import { createRevenueStore } from '@/lib/storage/revenue'
+import { readSnapshots } from '@/lib/storage/snapshots'
 import { createStaffStore } from '@/lib/storage/staff'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
 import type { SavedRevenueDay } from '@/types/revenue'
-import type { SavedReport, SnapshotBitBody, SnapshotWideBody } from '@/types/snapshot'
+import type { SavedReport, SavedSnapshotRow, SnapshotBitBody, SnapshotWideBody } from '@/types/snapshot'
 import type { PayMonth } from '@/types/staff'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks } from '@/types/stats'
 import type { BoardPeriod } from '@/types/statsBoard'
 import { toBoardAppts } from '@/workers/statsClient'
 import { collectAll, type BoardData, type BoardSources, type StaffMonth } from './collect'
 import { collectSummary, type SummarySlice } from './collect/summary'
+import { boardPeriod, monthPeriodKey, statsChoiceOf, type PeriodPick } from './periods'
 
 // 통계 탭 화면 자료(spec stats-board TASK-21, design.md §2 · §6): 통계 화면이 이미 부른 훅들의 값(useStatsData 날 숫자 · useStatsRevenue ·
 // useStatsCalendar · useStatsGoals · useStatsSunap · useWideDays · useSavedSnapshot · useStatsRxGroups · useClinicProfile · 비트 섹션 답)과
@@ -130,7 +134,7 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
     goals: parts.goals,
     sunap: parts.sunap,
     rxGroups: groups.state === 'ready' ? groups.groups : [],
-    doctors: doctorsOf(totals),
+    doctors: doctorsOf(totals, bit),
     clinic: { name: parts.hospitalName, emr: emrOf(profile), hours: profile.state === 'ready' ? profile.profile.hours : null },
     staff: extras.staff,
     schedule: extras.schedule,
@@ -140,18 +144,51 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
   }
 }
 
-// 원장님 고르기 목록(AC-10026.1): board 합계 원장님 줄의 접수 원장님 코드. 코드 ↔ 이름 표는 board 합계에 없어 이름 자리에도 코드를 두고,
-// 숫자만 5자리 넘는 코드는 앞말을 붙여 차트번호 모양이 아니게 한다(docLabel과 같은 규칙). 줄 열쇠는 'd:' + 코드(TASK-22 docKey) — 합치기 전 판(code 칸)도 읽는다
+// 원장님 고르기 목록(AC-10026.1 · AC-10027.6): board 합계 원장님 줄('d:' + 접수 원장님 코드, 합치기 전 판은 code 칸)마다 이름을 붙인다.
+// 코드 ↔ 이름 짝은 화면에 없어서, 같은 기간 같은 셈(접수 원장님 내원 · 신환 — 비트 칸 원장님 표 · board 사람 탭 원장님 줄이 같은 규칙)이
+// 양쪽에서 한 줄뿐일 때만 그 이름이다: 비트 칸 원장님 표 이름 → 없으면 board 합계 원장님 이름 표(사람 탭) → 없으면 docLabel 글(숫자만 5자리 넘는
+// 코드는 앞말을 붙여 차트번호 모양이 아니게). '진료의 미지정' · 빈 이름은 쓰지 않고, 한 이름은 한 원장님에게만 붙인다
 const DOC_PREFIX = 'd:'
-const CHART_LIKE = /^\d{5,}$/
-function doctorsOf(totals: BoardTotals | null): BoardSources['doctors'] {
+type DocCount = { name: string; visits: number; newPatients: number }
+const countKey = (visits: number, newPatients: number) => `${visits}|${newPatients}`
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+// 같은 셈인 줄이 하나뿐인 이름(셈 글 → 이름). 둘 이상이면 어느 분인지 몰라 넣지 않는다
+function namesByCount(rows: readonly DocCount[]): Map<string, string> {
+  const seen = new Map<string, string | null>()
+  for (const row of rows) {
+    if (row.name.trim() === '' || row.name === NO_DOCTOR) continue
+    const key = countKey(row.visits, row.newPatients)
+    seen.set(key, seen.has(key) ? null : row.name)
+  }
+  return new Map([...seen].flatMap(([key, name]) => (name === null ? [] : [[key, name] as const])))
+}
+
+function doctorsOf(totals: BoardTotals | null, bit: Extract<BitSectionsView, { kind: 'ready' }> | null): BoardSources['doctors'] {
   const rows = (totals?.summary?.docs ?? []) as readonly unknown[]
-  const codes = rows.flatMap((row) => {
-    const { key, code } = row as { key?: unknown; code?: unknown }
-    if (typeof key === 'string' && key.startsWith(DOC_PREFIX)) return [key.slice(DOC_PREFIX.length)]
-    return typeof code === 'string' ? [code] : []
+  const docs = rows.flatMap((row) => {
+    const { key, code, now } = row as { key?: unknown; code?: unknown; now?: { visits?: unknown; newPatients?: unknown } | null }
+    const id = typeof key === 'string' && key.startsWith(DOC_PREFIX) ? key.slice(DOC_PREFIX.length) : typeof code === 'string' ? code : ''
+    if (id === '') return []
+    return [{ code: id, count: isCount(now?.visits) && isCount(now?.newPatients) ? countKey(now.visits, now.newPatients) : null }]
   })
-  return [...new Set(codes)].filter((code) => code !== '').map((code) => ({ code, name: CHART_LIKE.test(code) ? `원장님 ${code}` : code }))
+  const unique = docs.filter((doc, i) => docs.findIndex((other) => other.code === doc.code) === i)
+  const docCounts = new Map<string, number>()
+  for (const doc of unique) if (doc.count !== null) docCounts.set(doc.count, (docCounts.get(doc.count) ?? 0) + 1)
+  const bitRows = bit?.doctors.kind === 'table' ? bit.doctors.rows : []
+  const fromBit = namesByCount(bitRows.map((row) => ({ name: row.label, visits: row.visits, newPatients: row.newPatients })))
+  const people = (totals?.people?.docs ?? []) as readonly { name?: unknown; visits?: unknown; newPatients?: unknown }[]
+  const fromSaved = namesByCount(
+    people.flatMap((row) => (typeof row.name === 'string' && isCount(row.visits) && isCount(row.newPatients) ? [{ name: row.name, visits: row.visits, newPatients: row.newPatients }] : [])),
+  )
+  const used = new Set<string>()
+  return unique.map(({ code, count }) => {
+    const key = count !== null && docCounts.get(count) === 1 ? count : null
+    const name = key === null ? undefined : [fromBit.get(key), fromSaved.get(key)].find((one): one is string => one !== undefined && !used.has(one))
+    if (name === undefined) return { code, name: docLabel(code) }
+    used.add(name)
+    return { code, name }
+  })
 }
 
 const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to)
@@ -171,14 +208,93 @@ export function withYtd(data: BoardData, ytd: SummarySlice['ytd'] | null): Board
   return { ...data, slices: { ...data.slices, summary: { ...data.slices.summary, ytd } } }
 }
 
+// ── 받는 HTML 기간(AC-10027.2, design.md §12 'HTML 받기 연결') ──────────────
+
+/** 저장본 board 줄 하나 = 받는 HTML 기간 하나(고르기 · 합계 · 저장 시각) */
+export type SavedExport = { pick: PeriodPick; totals: BoardTotals; savedAt: string }
+
+const MONTH_KEY = /^m\d{2}$/
+
+/** 저장본 줄 → 받는 HTML 기간: 최근 30일 · 올해 누적(열쇠 board 줄) · 달마다(m01~m12 board 줄, 그 달 = 센 기간 첫날의 달, 새 달부터) */
+export function savedExports(rows: readonly SavedSnapshotRow[]): SavedExport[] {
+  const boards = rows.filter((row): row is Extract<SavedSnapshotRow, { part: 'board' }> => row.part === 'board')
+  const one = (key: 'q30d' | 'ytd'): SavedExport[] => {
+    const row = boards.find((board) => board.key === key)
+    return row === undefined ? [] : [{ pick: { key }, totals: row.body.totals, savedAt: row.updatedAt }]
+  }
+  const months = boards
+    .filter((row) => MONTH_KEY.test(row.key))
+    .sort((a, b) => compareYmd(b.span.from, a.span.from))
+    .map((row): SavedExport => ({ pick: { key: monthPeriodKey(monthOf(row.span.from)) } as PeriodPick, totals: row.body.totals, savedAt: row.updatedAt }))
+  return [...one('q30d'), ...one('ytd'), ...months]
+}
+
+/**
+ * 받는 HTML 기간 목록: 보는 기간 자료(main) → 더 줄 기간(보고 기간 등) → 저장본 기간마다 보고 기간 자료와 같은 길(reportSources: 그 기간 합계 · 그 기간 저장 매출,
+ * 보는 기간에만 맞는 비트 칸은 비움). 같은 기간 열쇠는 앞의 것 하나. 합계 · 숫자만 담는다(환자 줄 없음)
+ */
+export function exportSources(
+  main: BoardSources,
+  extra: readonly BoardSources[],
+  saved: readonly SavedExport[],
+  revenue: { days: readonly SavedRevenueDay[]; groups: RevenueInput['groups'] } | null,
+): BoardSources[] {
+  const today = main.period.today
+  const lastDay = addDays(today, -1)
+  const list: BoardSources[] = [main, ...extra]
+  for (const one of saved) {
+    const period = boardPeriod(one.pick, { today, savedAt: one.savedAt })
+    const range = rangeOf(today, statsChoiceOf(one.pick, today), false)
+    const span = readSpan(range)
+    const revenueIn: RevenueInput | null =
+      revenue === null
+        ? null
+        : {
+            range,
+            lastDay,
+            days: revenue.days.filter((day) => compareYmd(day.date, span.from) >= 0 && compareYmd(day.date, span.to) <= 0),
+            codes: [],
+            monthCodes: [],
+            groups: revenue.groups,
+            noDayCodes: false,
+          }
+    list.push(reportSources(main, period, { totals: one.totals, revenue: revenueIn }))
+  }
+  return list.filter((one, i) => list.findIndex((other) => other.period.key === one.period.key) === i)
+}
+
+/** 누를 때 한 번 읽어 받는 HTML 기간 목록을 만든다: 저장본(최근 30일 · 올해 누적 + 달마다 board 줄)과 그 기간들의 저장 매출. 읽기가 실패하면 그 부분 없이 */
+export async function readExportSources(main: BoardSources, extra: readonly BoardSources[]): Promise<BoardSources[]> {
+  let rows: SavedSnapshotRow[] = []
+  try {
+    rows = await readSnapshots(['q30d', 'ytd'])
+  } catch {
+    rows = []
+  }
+  const saved = savedExports(rows)
+  const today = main.period.today
+  const firsts = saved.map((one) => readSpan(rangeOf(today, statsChoiceOf(one.pick, today), false)).from)
+  if (firsts.length === 0) return exportSources(main, extra, saved, null)
+  const from = firsts.reduce((a, b) => earlier(a, b))
+  let days: SavedRevenueDay[] | null = null
+  try {
+    days = await createRevenueStore(supabaseBrowser()).loadDays({ from, to: addDays(today, -1) })
+  } catch {
+    days = null
+  }
+  return exportSources(main, extra, saved, days === null ? null : { days, groups: main.revenue?.groups ?? [] })
+}
+
 // ── 훅 ──────────────────────────────────────────────────
 
+type BoardAsk = (ask: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] }) => Promise<BoardTotals | null>
+
 export type BoardSourcesInput = Omit<BoardSourceParts, 'totals'> & {
-  /** 저장본 board 합계(고른 열쇠). 이 기기에서 불러왔으면 쓰지 않는다 */
+  /** 저장본 board 합계(고른 열쇠). 이 기기에서 불러왔으면 Worker 답이 null일 때만 쓴다(AC-10027.3) */
   snapTotals: BoardTotals | null
   /** 이 창에서 비트를 불러온 횟수(0이면 Worker 메모리에 진료 줄이 없다) */
   loads: number
-  board: ((ask: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] }) => Promise<BoardTotals | null>) | null
+  board: BoardAsk | null
   /** 내 병원 화면(관리자 보는 중이 아님) */
   own: boolean
   /** 비슷한 병원 가운데값 열쇠(저장본 열쇠와 같다). 직접 고른 기간이면 null */
@@ -197,6 +313,21 @@ const valueOf = <T>(result: PromiseSettledResult<T>): T | null => (result.status
 // 견줄 기간 첫날(없으면 기간 첫날) ~ 기간 끝: 예약 · 바뀐 날 · 휴가 · 급여 달을 이 범위로 읽는다
 function spanOf(period: BoardPeriod): DateRange {
   return { from: period.prev === null ? period.range.from : earlier(period.prev.from, period.range.from), to: period.range.to }
+}
+
+/**
+ * Worker board에 기간 · 견줄 기간 · 오늘과 그 기간 + 견줄 기간 예약 여섯 칸(toBoardAppts)을 실어 묻는다(AC-10007.4 · AC-10027.9 — 통계 탭 · 보고 미리 보기 같은 길).
+ * 예약을 못 읽으면 예약 없이 묻는다(예약 칸만 빈다). 환자 줄(예약 차트번호)은 Worker로만 간다
+ */
+export async function boardWithAppts(board: BoardAsk, ask: DateRange & { previous: DateRange | null; today: string }): Promise<BoardTotals | null> {
+  const first = ask.previous === null ? ask.from : earlier(ask.previous.from, ask.from)
+  let appts: BoardAppt[] = []
+  try {
+    appts = toBoardAppts(await listAppts(supabaseBrowser(), first, ask.to))
+  } catch {
+    appts = [] // 예약을 못 읽으면 예약 칸만 빈다
+  }
+  return board({ from: ask.from, to: ask.to, previous: ask.previous, today: ask.today, appts })
 }
 
 // 그달 급여 줄이 있는 달마다 저장된 달 줄(없으면 빈 줄) + 인건비 셈(laborCost)
@@ -222,7 +353,8 @@ function ytdOf(sources: BoardSources, days: readonly SavedRevenueDay[]): Summary
   return collectSummary({ ...sources, revenue, goals: null }).ytd
 }
 
-export function useBoardSources(input: BoardSourcesInput): { sources: BoardSources; data: BoardData } {
+/** sources · data와 출처: fromSaved = 이 창에서 불러왔지만 Worker board 답이 null이라(불러온 범위 밖) 저장본 합계로 그림(기간 줄 칩은 저장본 칩, AC-10027.3) */
+export function useBoardSources(input: BoardSourcesInput): { sources: BoardSources; data: BoardData; fromSaved: boolean } {
   const { period, loads, board, own, peerKey, snapTotals } = input
   const { today } = period
   const span = spanOf(period)
@@ -264,26 +396,18 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
     if (loads === 0 || board === null) return
     let alive = true
     const previous = prevFrom === null || prevTo === null ? null : { from: prevFrom, to: prevTo }
-    const from = previous === null ? period.range.from : earlier(previous.from, period.range.from)
-    void (async () => {
-      let appts: BoardAppt[] = []
-      try {
-        appts = toBoardAppts(await listAppts(supabaseBrowser(), from, period.range.to))
-      } catch {
-        appts = [] // 예약을 못 읽으면 예약 칸만 빈다
-      }
-      try {
-        const totals = await board({ from: period.range.from, to: period.range.to, previous, today, appts })
-        if (alive) setWorker({ ask, totals })
-      } catch {
-        if (alive) setWorker({ ask, totals: null })
-      }
-    })()
+    boardWithAppts(board, { from: period.range.from, to: period.range.to, previous, today }).then(
+      (totals) => alive && setWorker({ ask, totals }),
+      () => alive && setWorker({ ask, totals: null }),
+    )
     return () => {
       alive = false
     }
   }, [ask, loads, board, period.range.from, period.range.to, prevFrom, prevTo, today])
-  const totals = loads > 0 ? (worker?.ask === ask ? worker.totals : null) : snapTotals
+  // 불러왔으면 Worker 답, 그 답이 null(불러온 범위 밖 · 못 셈)이면 그 기간 저장본 합계(AC-10027.3). 안 불러왔으면 저장본 합계
+  const answered = loads > 0 && worker?.ask === ask ? worker : null
+  const fromSaved = answered !== null && answered.totals === null && snapTotals !== null
+  const totals = loads > 0 ? (answered === null ? null : (answered.totals ?? snapTotals)) : snapTotals
 
   // 직원 급여 · 근무표 · 재고: 내 병원 화면만, 견줄 기간 첫날 ~ 기간 끝
   const spanKey = `${span.from}|${span.to}`
@@ -374,5 +498,5 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
   const ytdKey = `${ytdRead.from}|${ytdRead.to}`
   const ytdShown = ytdDays !== null && ytdDays.key === ytdKey ? ytdDays.days : null
   const data = useMemo(() => withYtd(collectAll(sources), ytdShown === null ? null : ytdOf(sources, ytdShown)), [sources, ytdShown])
-  return { sources, data }
+  return { sources, data, fromSaved }
 }

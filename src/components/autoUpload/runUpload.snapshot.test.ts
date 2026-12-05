@@ -711,11 +711,13 @@ describe('AC-10007.3 통째 저장 — board 줄 · ytd 열쇠', () => {
     expect(boardAsked(log)).toEqual(['m12', 'q90d', 'q7d'])
   })
 
-  it('AC-10007.3: 예약 읽기가 실패하면 그 일의 board만 빠지고(묻지 않음) 열쇠 줄 저장·알리기는 그대로다', async () => {
+  // stats-board AC-10027.10이 바꿈: 예약 읽기가 실패해도 board는 건너뛰지 않고 예약 없이(appts: []) 세어 저장한다(예약 카드만 빈 값)
+  it('AC-10007.3·AC-10027.10: 예약 읽기가 실패하면 그 일의 board는 예약 없이(appts: []) 묻고 저장하며, 열쇠 줄 저장·알리기는 그대로다', async () => {
     const { log, run } = setup({ snapMarks: ONLY_DAY, appts: new Error('예약 읽기 실패') })
     await run()
-    expect(names(log)).not.toContain('board')
-    expect(boardSaves(log)).toEqual([])
+    expect(boardAsked(log)).toEqual([...DAY_ORDER, 'q7d'])
+    expect(boardAsk.mock.calls.map(([, req]) => req.appts)).toEqual([[], [], [], []])
+    expect(boardKeys(log)).toEqual([...DAY_ORDER, 'q7d'])
     expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
     expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
   })

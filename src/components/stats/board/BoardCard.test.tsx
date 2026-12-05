@@ -445,6 +445,29 @@ describe('AC-10005.4: 표 안 처방 줄은 고른 처방이면 파랗게', () =
   })
 })
 
+// 72 알림 줄 → 그 카드로(AC-10027.5): 카드 틀이 받은 onJump를 특수 부품(CustomProps.onJump)으로 넘긴다
+describe('AC-10027.5: 카드 틀 → 특수 부품 onJump', () => {
+  const ALERTS: Viz = {
+    kind: 'custom',
+    key: 'c72',
+    data: { rows: [{ kind: 'down', name: '내원', text: '내원 120건 · 평소보다 25% 적어요', range: '11/30~12/4' }] },
+    fallback: { head: ['알림', '기간'], rows: [['내원 120건 · 평소보다 25% 적어요', '11/30~12/4']], lefts: [0] },
+  }
+
+  it('AC-10027.5: 통계 탭 카드에 onJump를 주면 특수 부품 알림 줄을 눌러 그 줄 카드 id로 onJump를 부른다', () => {
+    const onJump = vi.fn()
+    card({ id: 'c72', model: ok({ num: null, phrase: '1가지가 평소와 달라요', delta: null, viz: ALERTS }), onJump })
+    fireEvent.click(screen.getByRole('button', { name: /내원 120건/ }))
+    expect(onJump).toHaveBeenCalledExactlyOnceWith('c19')
+  })
+
+  it('AC-10027.5: onJump가 없으면(보고 미리 보기) 알림 줄은 단추가 아니다', () => {
+    card({ id: 'c72', mode: 'preview', model: ok({ num: null, phrase: '1가지가 평소와 달라요', delta: null, viz: ALERTS }) })
+    expect(screen.queryByRole('button', { name: /내원 120건/ })).toBeNull()
+    expect(screen.getByText('내원 120건 · 평소보다 25% 적어요')).toBeTruthy()
+  })
+})
+
 describe('AC-10021.3 · AC-10022.5 바탕: 보고 미리 보기 · 받는 HTML 카드', () => {
   it('보고 미리 보기 카드는 [×](보고에서 빼기)만 있고 누르면 onRemove(id)다', () => {
     const onRemove = vi.fn()

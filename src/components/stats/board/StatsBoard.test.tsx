@@ -142,11 +142,12 @@ describe('AC-10002.2 관점 탭 안 차례', () => {
 })
 
 describe('AC-10002.3 차례 자리', () => {
-  it('AC-10002.3: 1280px 이상은 왼쪽 200px 차례 + 본문 두 칸, 그보다 좁으면 한 칸(차례가 칩 줄)이다', () => {
+  // 1024px(lg) — '시안과 다르게 정한 것' 16(시안 1280px, 화면 규칙 시험이 xl:을 허락하지 않음, AC-10027.4)
+  it('AC-10002.3: 1024px 이상은 왼쪽 200px 차례 + 본문 두 칸, 그보다 좁으면 한 칸(차례가 칩 줄)이다', () => {
     draw({ view: 'revenue' })
     const nav = screen.getByRole('navigation', { name: '매출 묶음' })
     const layout = nav.parentElement!
-    expect(tokens(layout)).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', 'xl:grid-cols-[200px_minmax(0,1fr)]']))
+    expect(tokens(layout)).toEqual(expect.arrayContaining(['grid', 'grid-cols-1', 'lg:grid-cols-[200px_minmax(0,1fr)]']))
   })
 })
 

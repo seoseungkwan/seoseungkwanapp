@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
@@ -20,15 +20,16 @@ import type { ErrorCode } from '@/types/errors'
 import type { PickSet } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
-import type { BoardViewId } from '@/types/statsBoard'
-import { collectAll, type BoardSources } from './board/collect'
+import type { BoardPeriod, BoardViewId } from '@/types/statsBoard'
+import { collectAll, type BoardData, type BoardSources } from './board/collect'
 import type { SummarySlice } from './board/collect/summary'
+import { setExportSource } from './board/export/download'
 import { PeriodLine } from './board/PeriodLine'
 import { boardPeriod, DEFAULT_PICK, periodChoices, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
-import { makeRenderCard, renderValue } from './board/renderCard'
+import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
 import { StatsBoard } from './board/StatsBoard'
-import { reportSources, useBoardSources, withYtd } from './board/useBoardSources'
+import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
@@ -56,7 +57,7 @@ import { useWideDays } from './useWideDays'
 import { rangeOf, type StatsRange } from './view'
 
 // 통계 화면 (stats REQ-514 → stats-board REQ-10025, design.md §4, 시안 docs/mockups/stats-board). 숫자·처방 이름은 React 상태와 Worker 메모리에만 둔다(AC-514.9).
-// 위에서부터: 제목 → 기간 줄(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩) → 불러오기 줄(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
+// 위에서부터: 제목 → 기간 줄(PeriodLine: 보는 기간 고르기 · 비교 글 · 자료 칩 · 비트 PC면 [이 기간 불러오기]) → 불러오기 줄(LoadControls: 오늘 진료 끝 · [이 기간 불러오기] · [더 불러오기] 판 ·
 // 파일, 비트 의원이고 보는 중이 아닐 때만) → 읽는 중 줄 · 상자 · 오류 카드 → 저장본 상자 · 확인 필요 경고 → 새 탭 틀(StatsBoard: 일곱 탭 + 보고).
 // 카드는 renderCard(registry 항목 + 모으기 결과 BoardData + MODELS → BoardCard)로 그린다. 화면 자료는 useBoardSources가 지금 훅들(useStatsData ·
 // useStatsRevenue · useStatsCalendar · useStatsGoals · useStatsSunap · useWideDays · useSavedSnapshot · useStatsRxGroups · useClinicProfile)과
@@ -93,6 +94,12 @@ function picksForLoad(): Promise<PickSet | null> {
 
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
+
+// 기간 줄 [이 기간 불러오기](AC-10027.7): 지금 보는 기간 불러오기('view')가 함께 덮을 board 기간 + 비교 기간
+function boardCover(period: BoardPeriod): DateRange {
+  const from = period.prev !== null && compareYmd(period.prev.from, period.range.from) < 0 ? period.prev.from : period.range.from
+  return { from, to: period.range.to }
+}
 
 // 처방별 표는 불러온 끝(오늘)을 넘겨 묻지 않는다(AC-509.4)
 function splitSpan(range: StatsRange): DateRange {
@@ -225,7 +232,9 @@ function UisLead({ periods, input, groups }: { periods: UisPeriodsView; input: N
 }
 
 // 보고 탭(AC-10021.6): 보고 기간(이번 달 · 지난달 · 직접)의 자료로 미리 보기 카드를 그린다. 보는 기간과 같으면 화면 자료 그대로,
-// 다르면 합계는 이 기기 Worker(불러왔으면) 또는 저장본 m 열쇠 board, 매출은 그 기간 저장된 매출이다. 보는 기간에만 맞는 비트 칸은 비운다(reportSources)
+// 다르면 합계는 이 기기 Worker(불러왔으면, 그 기간 + 견줄 기간 예약을 함께 실음 — AC-10027.9) 또는 저장본 m 열쇠 board, 매출은 그 기간 저장된 매출이다.
+// 불러왔어도 Worker 답이 null이면(불러온 범위 밖) 저장본 m 열쇠 board로 돌아간다(AC-10027.3). 보는 기간에만 맞는 비트 칸은 비운다(reportSources).
+// 그린 보고 기간 자료는 onSources로 화면에 알린다(받는 HTML 기간, AC-10027.2)
 type ReportPaneProps = {
   report: ReportControl
   main: BoardSources
@@ -240,9 +249,10 @@ type ReportPaneProps = {
   customOk: boolean
   readOnly: boolean
   onToast: (text: string) => void
+  onSources?: (sources: BoardSources | null) => void
 }
 
-function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast }: ReportPaneProps) {
+function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources }: ReportPaneProps) {
   const today = main.period.today
   const { per, custom } = report.state
   const pickKey = per === 'custom' && custom !== null ? `custom|${custom.from}|${custom.to}` : per === 'last' ? 'last' : 'this'
@@ -260,7 +270,7 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   useEffect(() => {
     if (loads === 0 || board === null) return
     let alive = true
-    board({ from: period.range.from, to: period.range.to, previous: period.prev, today }).then(
+    boardWithAppts(board, { from: period.range.from, to: period.range.to, previous: period.prev, today }).then(
       (totals) => alive && setAsked({ ask, totals }),
       () => alive && setAsked({ ask, totals: null }),
     )
@@ -268,7 +278,8 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
       alive = false
     }
   }, [ask, loads, board, period, today])
-  const totals = loads > 0 ? (asked?.ask === ask ? asked.totals : null) : pick.key === 'custom' ? null : (months[month] ?? null)
+  const savedMonth = pick.key === 'custom' ? null : (months[month] ?? null)
+  const totals = loads > 0 ? (asked?.ask === ask ? (asked.totals ?? savedMonth) : null) : savedMonth
   const { state: revenueState, days: revenueDays, codes, monthCodes, noDayCodes } = revenue
   // 보고 기간 자료는 바뀐 값이 있을 때만 다시 모은다(같은 기간이면 화면 자료 그대로)
   const sources = useMemo(() => {
@@ -279,6 +290,10 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
     return reportSources(main, period, { totals, revenue: revenueIn })
   }, [main, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes])
   const data = useMemo(() => withYtd(collectAll(sources), ytd), [sources, ytd])
+  useEffect(() => {
+    onSources?.(sources)
+  }, [onSources, sources])
+  useEffect(() => () => onSources?.(null), [onSources])
   const renderCard = useMemo(() => makeRenderCard({ data, items: report.state.items, readOnly: true, onToast }), [data, report.state.items, onToast])
   return <ReportTab report={report} clinicName={clinicName} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} />
 }
@@ -357,11 +372,15 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const loadable = state === 'ready' && !readOnly && !uis
   // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
   const unloadable = readOnly || (state !== 'ready' && state !== 'connecting')
-  // 통째 저장본(AC-4204.1 · AC-10006.1): (보는 중 또는 불러올 수 없음) · 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때만 고른 열쇠와 'all'을 읽는다
+  // 통째 저장본(AC-4204.1 · AC-10006.1): (보는 중 또는 불러올 수 없음) · 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
+  // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
   const snapOn = unloadable && !uis && loads === 0 && clinic.state === 'ready'
+  const snapBit = loads > 0 && !uis && !readOnly
   const want = useMemo(() => wantOf(pick, today), [pick, today])
-  const snap = useSavedSnapshot(snapOn, want, today)
-  const snapReady = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
+  const snap = useSavedSnapshot(snapOn || snapBit, want, today)
+  const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
+  // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
+  const snapReady = snapOn ? snapKey : null
   const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
   // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
@@ -418,7 +437,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes],
   )
   const sunapShown = useMemo(() => ({ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }), [sunap.closed, sunap.groups, sunap.reread])
-  const { sources, data: boardData } = useBoardSources({
+  const { sources, data: boardData, fromSaved } = useBoardSources({
     period,
     hospitalName,
     profile: clinic,
@@ -435,10 +454,10 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     checks: loads > 0 ? null : (snapReady?.checks ?? null),
     split: loads > 0 ? (answered?.view ?? null) : (snapReady?.split ?? null),
     lines: loads > 0 ? (bitAnswered?.lines ?? null) : (snapReady?.lines ?? null),
-    report: snap.kind === 'done' ? snap.report : null,
+    report: snapOn && snap.kind === 'done' ? snap.report : null,
     months: snapMonths,
     helperVersion,
-    snapTotals: snapReady?.board ?? null,
+    snapTotals: snapKey?.board ?? null,
     loads,
     board,
     own: !readOnly,
@@ -448,6 +467,28 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
     [boardData, report.state.items, report.toggle, readOnly, say],
   )
+  // 기간 줄 칩: 불러왔어도 Worker 답이 null이라 저장본 합계로 그리면 저장본 칩(AC-10027.3). 기간 범위는 그대로 둔다
+  const linePeriod = useMemo(() => (fromSaved && snapKey !== null ? { ...period, savedAt: snapKey.updatedAt } : period), [fromSaved, snapKey, period])
+
+  // 받는 HTML 기간(AC-10027.2): [HTML로 받기]를 누를 때 보는 기간 자료 · 보고 기간 자료 · 저장본 기간(최근 30일 · 달마다 · 올해 누적)과 코드 이름을 준다.
+  // 화면이 내려가면 푼다. 합계 · 숫자만 담는다(환자 줄 없음)
+  const exportRef = useRef<{ main: BoardSources; data: BoardData; report: BoardSources | null }>({ main: sources, data: boardData, report: null })
+  useEffect(() => {
+    exportRef.current.main = sources
+    exportRef.current.data = boardData
+  }, [sources, boardData])
+  const takeReportSources = useCallback((next: BoardSources | null) => {
+    exportRef.current.report = next
+  }, [])
+  useEffect(() => {
+    const held = exportRef
+    setExportSource(async () => {
+      const { main, data, report: shown } = held.current
+      const periods = await readExportSources(main, shown === null ? [] : [shown])
+      return { periods, codeNames: codeNamesOf(data) }
+    })
+    return () => setExportSource(null)
+  }, [])
 
   // 일은 한 번에 하나다: 불러오기·파일·[다시 저장]이 겹치면 늦게 끝난 저장이 더 새 숫자를 덮을 수 있다
   async function runJob(kind: StatsJob, work: () => Promise<unknown>, { keep = false }: { keep?: boolean } = {}) {
@@ -548,8 +589,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     setRevenueSyncs((n) => n + 1)
   }
 
+  // 지금 보는 기간('view')은 고른 board 기간 + 비교 기간도 덮는다(AC-10027.7)
   const loadFromBit = (closeToday: boolean, span: LoadSpan) => {
-    const plan = planLoad(today, range, span)
+    const plan = planLoad(today, range, span, boardCover(period))
     void runJob('bit', async () => {
       if (await readParts(plan, 0, closeToday, lastDayOf(today, closeToday))) await syncRevenue(plan.whole, closeToday)
     })
@@ -607,7 +649,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   return (
     <div data-st-canvas="">
       <h1 className="text-title font-semibold text-ink">통계</h1>
-      <PeriodLine period={period} choices={choices} onPick={setPick} loadedAt={loads > 0 ? loadedAt : null} canLoad={false} />
+      {/* 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 칩 뒤 [이 기간 불러오기] = 불러오기 줄 단추와 같은 일(AC-10027.7) */}
+      <PeriodLine
+        period={linePeriod}
+        choices={choices}
+        onPick={setPick}
+        loadedAt={loads > 0 ? loadedAt : null}
+        canLoad={loadable}
+        loading={job === 'bit'}
+        onLoad={() => loadFromBit(closeToday, 'view')}
+      />
       {loadRow && (
         <section aria-label="불러오기" className="mt-3 rounded-st bg-surface px-6 py-4 shadow-st-card" {...dropping}>
           <LoadControls
@@ -627,7 +678,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           />
           {state === 'ready' && (
             <div className="mt-3 border-t border-st-line pt-3">
-              <LoadHints today={today} range={range} closeToday={closeToday} />
+              <LoadHints today={today} range={range} closeToday={closeToday} cover={boardCover(period)} />
             </div>
           )}
         </section>
@@ -724,6 +775,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             customOk={loadable}
             readOnly={readOnly}
             onToast={say}
+            onSources={takeReportSources}
           />
         }
       />

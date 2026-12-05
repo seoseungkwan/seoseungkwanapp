@@ -71,7 +71,7 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
 }
 
 const CELL =
-  'relative min-w-0 cursor-pointer rounded-st px-5 py-3.5 text-left transition hover:bg-st-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
+  'relative min-w-0 cursor-pointer rounded-st px-5 py-4 text-left transition hover:bg-st-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 // 칸 사이 세로 줄(시안 .scell + .scell::before)
 const DIVIDER = "before:absolute before:top-3.5 before:bottom-3.5 before:left-0 before:w-px before:bg-st-line before:content-['']"
 

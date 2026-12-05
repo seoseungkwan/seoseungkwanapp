@@ -60,6 +60,40 @@ describe('AC-10010.1 72 평소와 다른 것', () => {
     draw('c72', { rows: [] })
     expect(screen.getByText('평소와 비슷해요')).toBeTruthy()
   })
+
+  // 알림 줄 → 그 줄 카드(AC-10027.5 · AC-10025.4): 예약 안 옴(!) → 운영·예약 94 종류별 예약, 내원 → 환자 19 일별 내원 구성,
+  // 신환 → 환자 18 신환 수, 처방 묶음 → 진료·처방 42 묶음별 추세
+  it('AC-10027.5·AC-10025.4: onJump를 주면 줄마다 그 줄 카드로 가는 단추이고 누르면 그 카드 id로 onJump를 부른다', () => {
+    const onJump = vi.fn()
+    const Part = CUSTOM.c72!
+    render(
+      <Part
+        data={{
+          rows: [
+            { kind: 'down', name: '내원', text: '내원 120건 · 평소보다 25% 적어요', range: '11/30~12/4' },
+            { kind: 'up', name: '신환', text: '신환 30명 · 평소보다 30% 많아요', range: '11/30~12/4' },
+            { kind: 'up', name: '도수치료', text: '도수치료 60건 · 평소보다 40% 많아요', range: '11/30~12/4' },
+            { kind: 'warn', name: '물리치료', text: '물리치료 예약 안 옴이 늘었어요', range: '11/30~12/4' },
+          ],
+        }}
+        fallback={FALLBACK}
+        ctx={CTX}
+        mode="stats"
+        readOnly={false}
+        onJump={onJump}
+      />,
+    )
+    const buttons = screen.getAllByRole('button')
+    expect(buttons).toHaveLength(4)
+    for (const button of buttons) fireEvent.click(button)
+    expect(onJump.mock.calls).toEqual([['c19'], ['c18'], ['c42'], ['c94']])
+    expect(screen.getByRole('button', { name: /신환 30명 · 평소보다 30% 많아요/ })).toBeTruthy()
+  })
+
+  it('AC-10027.5: onJump가 없으면 줄은 단추가 아니다(지금 그대로)', () => {
+    draw('c72', { rows: [{ kind: 'down', name: '내원', text: '내원 120건 · 평소보다 25% 적어요', range: '11/30~12/4' }] })
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 })
 
 const PACE = {

@@ -234,7 +234,8 @@ describe('AC-10022.1: 받지 못할 때는 알림 글(오류 번호)을 돌려�
   })
 
   it('AC-10022.2: 모으다 던지는 기간은 빼고 나머지로 만든다', async () => {
-    const broken = { ...source(OCT), revenue: { days: 'x' } } as unknown as BoardSources
+    // 탭 모으기 하나가 던지면 그 탭만 빈 자료다(AC-10026.3) — 기간 전체가 던지는 것은 원장님 목록처럼 모든 탭이 쓰는 칸이 깨진 때다
+    const broken = { ...source(OCT), doctors: null } as unknown as BoardSources
     setExportSource(async () => ({ periods: [source(Q30), broken] }))
     const { env, saved } = harness()
     expect(await downloadHtml({ fileName: FILE, template: TEMPLATE, period: Q30 }, env)).toBe(`${FILE} 파일을 받았어요`)

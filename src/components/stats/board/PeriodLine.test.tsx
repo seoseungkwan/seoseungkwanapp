@@ -108,12 +108,21 @@ describe('AC-10003.1 기간 줄 차례', () => {
     expect(screen.queryByRole('option', { name: '직접 고르기' })).toBeNull()
   })
 
-  it('AC-10003.1: 불러오는 동안 단추는 기다림 표시이고 다시 눌러도 부르지 않는다', () => {
+  it('AC-10003.1·AC-10027.7: 불러오는 동안 단추는 `불러오는 중…`으로 막히고(기다림 표시) 다시 눌러도 부르지 않는다', () => {
     const { onLoad } = draw({ loading: true })
-    const button = screen.getByRole('button', { name: '이 기간 불러오기' })
+    expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
+    const button = screen.getByRole('button', { name: '불러오는 중…' })
     expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(button)
     expect(onLoad).not.toHaveBeenCalled()
+  })
+
+  it('AC-10027.7: 단추는 저장본 칩 뒤에 있다', () => {
+    draw()
+    const chip = screen.getByText('비트 PC 저장본 12/5 08:55')
+    const button = screen.getByRole('button', { name: '이 기간 불러오기' })
+    expect(chip.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

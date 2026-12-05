@@ -120,7 +120,8 @@ describe('AC-8109.1 설정 탭의 설치 파일 작은 칸', () => {
   })
 
   // clinic-profile AC-6602.1: 맨 위는 '병원 정보' 칸이고, 이 칸은 그 바로 다음이다(옛 칸 자리 그대로)
-  it("AC-8109.1·AC-6602.1: 설정 화면(SettingsPage)은 제목·안쪽 메뉴 아래 맨 위 '병원 정보' 칸 바로 다음에 이 칸을 두고, 지금 칸들은 그 아래 그대로다", async () => {
+  // '통계 목표·광고비' 칸(stats-board TASK-18)은 '상병 연결표' 다음 · '시재금' 앞이다(stats-board AC-10027.4)
+  it("AC-8109.1·AC-6602.1·AC-10027.4: 설정 화면(SettingsPage)은 제목·안쪽 메뉴 아래 맨 위 '병원 정보' 칸 바로 다음에 이 칸을 두고, 지금 칸들은 그 아래 그대로다", async () => {
     render(<SettingsPage />)
     const install = await screen.findByRole('region', { name: TITLE })
     const nav = screen.getByRole('navigation', { name: '설정 안 메뉴' })
@@ -131,6 +132,7 @@ describe('AC-8109.1 설정 탭의 설치 파일 작은 칸', () => {
       '처방 규칙 칸',
       '병원 문구 칸',
       '상병 연결표 칸',
+      '통계 목표·광고비',
       '시재금 칸',
       '리비짓 칸',
       '데스크 계정 칸',

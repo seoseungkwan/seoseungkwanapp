@@ -16,6 +16,7 @@ import type { CardHooks, CardMode, RenderCard, RenderValue } from './StatsBoard'
 // 카드 거르기(ctx)는 카드 자리(CardSlot)가 쥔다 — 카드마다 처방 고르기를 바꾸면 그 카드만 다시 센다. 전체 처방 거르기가 바뀌면
 // StatsBoard가 카드 열쇠를 바꿔 새 자리로 다시 그린다. 흐린 카드(dim)는 거르기 없는 모델(base)을 흐리게 그린다(AC-10005.3).
 // 표 줄 누르기(onRow)는 묶음 줄 = 묶음 열쇠 그대로, 코드 줄 = 'code:' + 코드라 RxPick으로 바꿔 전체 처방 거르기(hooks.onRxPick)로 넘긴다.
+// 72 알림 줄 누르기는 hooks.onJump(그 줄 카드 id)를 카드 틀 → 특수 부품으로 넘긴다(AC-10027.5, 통계 탭만).
 // 92 [?] 글의 '{n}곳'은 받은 병원 수로 채운다(fillPeerHow). 보고에 넣기 · 빼기는 보고 고르기(useReport toggle) 하나를 쓴다
 
 export type CardEnv = {
@@ -78,6 +79,7 @@ function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
       onCtx={stats ? setCtx : undefined}
       onReport={stats && env.onReport !== undefined ? (id) => env.onReport?.(id) : undefined}
       onRow={onRow}
+      onJump={stats && hooks !== undefined ? hooks.onJump : undefined}
       onToast={env.onToast}
     />
   )

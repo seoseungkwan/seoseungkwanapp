@@ -6,6 +6,7 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { errorInfo, isErrorCode } from '@/lib/errors'
 import type { BridgeState } from '@/types/bridge'
+import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import { LOAD_SPANS, REVENUE_HINT, loadHint, planLoad, type LoadSpan } from './loadPlan'
 import { longDate } from './sections/parts'
@@ -227,9 +228,15 @@ export function LoadControls({ state, helloError, today, range, job, closeToday,
   )
 }
 
-// 기간 카드 셋째 줄(AC-9105.4): 지금 보는 기간을 불러올 때의 안내(loadHint 'view') · 오늘 진료 끝 글(체크를 바꾸면 바로 바뀜)
-export function LoadHints({ today, range, closeToday }: { today: string; range: StatsRange; closeToday: boolean }) {
-  const hint = useMemo(() => loadHint(today, range, planLoad(today, range, 'view')), [today, range])
+// 기간 카드 셋째 줄(AC-9105.4): 지금 보는 기간을 불러올 때의 안내(loadHint 'view') · 오늘 진료 끝 글(체크를 바꾸면 바로 바뀜).
+// cover = 'view'가 함께 덮는 board 기간 + 비교 기간(spec stats-board AC-10027.7) — 단추와 같은 계획으로 안내한다
+export function LoadHints({ today, range, closeToday, cover = null }: { today: string; range: StatsRange; closeToday: boolean; cover?: DateRange | null }) {
+  const coverFrom = cover?.from ?? null
+  const coverTo = cover?.to ?? null
+  const hint = useMemo(
+    () => loadHint(today, range, planLoad(today, range, 'view', coverFrom === null || coverTo === null ? null : { from: coverFrom, to: coverTo })),
+    [today, range, coverFrom, coverTo],
+  )
   const date = longDate(today)
   return (
     <div className={`flex items-start gap-2 ${HINT}`}>

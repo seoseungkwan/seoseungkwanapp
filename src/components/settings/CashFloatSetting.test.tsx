@@ -81,10 +81,11 @@ describe('AC-1608.1 설정 탭 현금 시재 칸', () => {
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
   })
 
-  it("AC-1608.1: 설정 화면은 '청구·연락' 패널들(상병 연결표 DxLinks) 바로 아래에 이 칸을 둔다", () => {
+  // 상병 연결표(DxLinks)와 이 칸 사이에 '통계 목표·광고비' 칸(stats-board TASK-18)이 든 지금 차례(stats-board AC-10027.4)
+  it("AC-1608.1·AC-10027.4: 설정 화면은 '청구·연락' 패널들(상병 연결표 DxLinks) · '통계 목표·광고비' 칸 바로 아래에 이 칸을 둔다", () => {
     const page = readFileSync(join(process.cwd(), 'src/components/settings/SettingsPage.tsx'), 'utf8')
     expect(page).toMatch(/import \{ CashFloatSetting \} from '\.\/CashFloatSetting'/)
-    expect(page).toMatch(/<DxLinks \/>\n\s*<CashFloatSetting \/>\n/)
+    expect(page).toMatch(/<DxLinks \/>\n\s*<StatsBoardSettings \/>\n\s*<CashFloatSetting \/>\n/)
   })
 })
 

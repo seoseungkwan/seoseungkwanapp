@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps, ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StatsTabId } from '@/components/stats/tabs/statsTabs'
 import { groupKey } from '@/components/stats/treatmentView'
 import { UIS_NA, UIS_WHY } from '@/components/stats/uisarang/texts'
 import type { WideDays } from '@/components/stats/useWideDays'
@@ -20,10 +19,10 @@ import { BitLoadContext } from './BitEmpty'
 import type { StatsCalendarShown } from './CalendarSection'
 import type { GoalRead } from './GoalSection'
 import { StatsCard } from './parts'
-import { MonthlyReportSection, ReportSection, type PickReport, type ReportData } from './ReportSection'
-import { StatsSections } from './StatsSections'
+import { MonthlyReportSection, ReportSection, reportTitle, type PickReport, type ReportData } from './ReportSection'
+import { HolidaySection } from './HolidaySection'
+import { VisitHoursSection } from './VisitHoursSection'
 import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
-import type { StatsRxGroupsView } from '@/components/stats/useStatsRxGroups'
 import { statsRange } from '@/components/stats/view'
 import { VISIT_HOURS } from '@/lib/analytics/visitHours'
 import { DEFAULT_HOURS, type Honorific } from '@/types/clinicProfile'
@@ -37,7 +36,7 @@ vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) })
 // 의사랑 의원 월간 보고서(uisarang-upload AC-8817.5)가 더 읽는 자리: 고른 달 처방·나이대 줄 · 덮은 날. 이 파일 안에서만 가짜다(나머지는 진짜 그대로)
 vi.mock('@/lib/storage/uisarang', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/uisarang')>()), readUisPeriods: vi.fn() }))
 vi.mock('@/lib/storage/stats', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/stats')>()), readCoverage: vi.fn() }))
-// 병원 정보 훅(clinic-profile AC-6606.1~3): 통계 틀(StatsSections)이 한 번 읽어 칸마다 넘긴다. 이 파일 안에서만 가짜다
+// 병원 정보 훅(clinic-profile AC-6606.1~3): 칸 부품이 부르면 이 값이다. 이 파일 안에서만 가짜다
 const clinic = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('@/components/clinic/useClinicProfile', () => ({ useClinicProfile: () => clinic.view }))
 // 통계 틀을 그릴 때 처방 골라 보기·처방별 추세 칸이 읽는 저장 코드(읽는 중에 머문다)
@@ -902,7 +901,7 @@ describe('AC-6108.1·AC-6108.2·AC-6108.3·AC-9109.3·AC-9104.6: 월간 보고�
 })
 
 // ── 의사랑 의원 월간 보고서 (uisarang-upload REQ-8817, design.md §10-6, 시안 ?s=monthly) ─────────────
-// StatsSections가 넘기는 uis(AC-8817.5)를 받아 고른 달 처방·나이대·덮은 날을 함께 읽고 의사랑 칸 셋을 그린다. 숫자·코드는 이 파일에서 지어낸 가짜다
+// 부르는 쪽이 넘기는 uis(AC-8817.5)를 받아 고른 달 처방·나이대·덮은 날을 함께 읽고 의사랑 칸 셋을 그린다. 숫자·코드는 이 파일에서 지어낸 가짜다
 describe('AC-8817.1~AC-8817.6: 의사랑 의원 월간 보고서 칸', () => {
   const G_DOSU: StatsRxGroup = { id: 'g1', name: '도수', codes: ['MM01'], sortOrder: 0 }
   // 의사랑 날 줄(묶음 숫자 없음). 10월 진료한 날 = 5일·6일, 9월 = 7일
@@ -1036,8 +1035,9 @@ describe('AC-6606.3: 보고 문장 칸 제목의 호칭', () => {
   })
 })
 
-describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinicProfile)를 한 번 읽어 칸마다 넘긴다', () => {
-  const GROUPS: StatsRxGroupsView = { state: 'ready', groups: [], suggested: false, saving: false, saveFailed: false, reread: () => undefined, save: async () => true, forLoad: async () => [] }
+// 병원 정보 → 칸 값(옛 통계 틀 StatsSections를 지우며 칸 부품을 바로 그린다, spec stats-board AC-10027.8): 틀이 하던 대로
+// 호칭은 늘 병원 정보 값(읽는 중 · 실패 · 줄 없음이면 기본값 원장님), 진료시간은 저장된 줄이 있을 때만, 휴진일은 늘 넘긴다
+describe('AC-6606.1·AC-6606.2·AC-6606.3·AC-10027.8: 병원 정보(호칭 · 진료시간 · 휴진일)를 칸마다 넘긴다', () => {
   const MIX: PatientMix = { total: { people: 10, visits: 12 }, compared: false, age: [], insurance: [], city: [], town: [] }
   const filled = (...values: number[]) => [...values, ...Array<number>(VISIT_HOURS.length - values.length).fill(0)]
   const BIT: BitSectionsView = {
@@ -1075,23 +1075,21 @@ describe('AC-6606.1·AC-6606.2·AC-6606.3: 통계 틀이 병원 정보(useClinic
   const WIDE_DAYS = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-09', '2026-11-10', '2026-11-12'].map((ymd) =>
     holidayDay(ymd, 90),
   )
-  // 고른 탭 하나만 보인다(stats-tabs AC-9101.2): 보고 카드는 보고 탭, 시간대별 접수 · 휴일에 따라는 진료 운영 탭
-  const statsEl = (tab: StatsTabId) => (
-    <StatsSections
-      input={{ days: [], covered: [], range: statsRange(TODAY, '30d') }}
-      saved={false}
-      split={null}
-      report={null}
-      hospitalName={HOSPITAL}
-      groups={GROUPS}
-      bit={BIT}
-      wide={{ state: 'ready', days: WIDE_DAYS, retry: vi.fn() }}
-      tab={tab}
-      onJump={() => undefined}
-      loadable={false}
-    />
-  )
-  const drawStats = (tab: StatsTabId = 'report') => render(statsEl(tab))
+  // 보고 카드(호칭 제목 카드 + 보고 칸) · 진료 운영 칸(시간대별 접수 · 휴일에 따라)
+  const statsEl = (tab: 'report' | 'ops') => {
+    const view = clinic.view as ClinicProfileView
+    return tab === 'report' ? (
+      <StatsCard id="stats-report" title={reportTitle(view.profile.honorific)}>
+        <ReportSection report={null} hospitalName={HOSPITAL} today={TODAY} saved={false} honorific={view.profile.honorific} />
+      </StatsCard>
+    ) : (
+      <>
+        <VisitHoursSection view={BIT} range={statsRange(TODAY, '30d')} hours={view.saved ? view.profile.hours : null} />
+        <HolidaySection today={TODAY} wide={{ state: 'ready', days: WIDE_DAYS, retry: vi.fn() }} closedDates={view.profile.closedDates} />
+      </>
+    )
+  }
+  const drawStats = (tab: 'report' | 'ops' = 'report') => render(statsEl(tab))
   const reportCard = () => document.getElementById('stats-report')!
   const holidayCells = () =>
     within(screen.getByRole('table', { name: '휴일에 따라 하루 평균 내원' }))

@@ -10,8 +10,8 @@ type FlowData = { labels: string[]; stay: number[]; back: number[]; fresh: numbe
 
 const PARTS = [
   { key: 'stay', name: '계속 다니는', fill: 'fill-accent', dot: 'bg-accent' },
-  { key: 'back', name: '돌아온', fill: 'fill-st-ret', dot: 'bg-st-ret' },
-  { key: 'fresh', name: '새로 온', fill: 'fill-st-up', dot: 'bg-st-up' },
+  { key: 'back', name: '돌아온', fill: 'fill-current text-st-ret', dot: 'bg-st-ret' },
+  { key: 'fresh', name: '새로 온', fill: 'fill-current text-st-up', dot: 'bg-st-up' },
 ] as const
 const LOST = { name: '끊긴', fill: 'fill-negative', dot: 'bg-negative' }
 

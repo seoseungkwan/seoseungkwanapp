@@ -14,7 +14,7 @@ import { runAnalysis } from '@/workers/runAnalysis'
 import type { SaveInput } from './useStatsData'
 
 // 파일 읽기 (stats REQ-514 AC-514.4·514.6). 파일 이름은 화면에만 보이고 Worker·서버로 가지 않는다.
-// 자료 고르기 상자 부품은 기간 카드(PeriodCard · LoadControls, stats-tabs REQ-9105)로 옮겼고, 여기에는 파일 읽기와 화면 일 타입만 남았다(stats-tabs design.md §5)
+// 자료 고르기 상자 부품은 불러오기 줄(LoadControls, stats-tabs REQ-9105 — 옛 기간 카드 PeriodCard는 stats-board AC-10027.8로 지움)로 옮겼고, 여기에는 파일 읽기와 화면 일 타입만 남았다(stats-tabs design.md §5)
 
 // 파일 길의 덮은 기간 상한. stats_coverage 제약(양 끝을 합쳐 800일)을 넘으면 saveStats가 아무것도 보내지 않아 [다시 저장]도 끝없이 실패한다
 const MAX_COVERED_DAYS = 800

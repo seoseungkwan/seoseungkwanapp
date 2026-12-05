@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StatsToc } from '../StatsToc'
 import { StatsTabBar, StatsTabPanel, panelDomId, tabDomId, type TabItem } from './StatsTabBar'
 
 // 탭 줄 부품 (stats-tabs TASK-2, design.md §2, 시안 docs/mockups/stats-tabs/index.html .stabs).
@@ -273,11 +272,12 @@ describe('AC-9101.5: 모양·붙는 자리는 지금 바로가기 띠 그대로'
     expect(tokens(nav).filter((t) => SEE_THROUGH.test(t) || SHADOW.test(t))).toEqual([])
   })
 
+  // 옛 바로가기 띠(StatsToc, stats-board AC-10027.8로 지움)의 nav 클래스 그대로
+  const TOC_NAV =
+    'sticky top-25.5 group-has-[[data-view-band]]/app:top-36.75 z-9 mt-5 -mx-6 border-b border-st-line bg-st-canvas px-6 py-2 max-md:top-23.5 max-md:mt-4 max-md:-mx-4 max-md:px-4 max-md:py-1.5'
   it('AC-9101.5: nav 클래스는 지금 바로가기 띠(StatsToc) nav 클래스를 모두 가진다(오른쪽 풀이 자리를 위한 줄 배치만 더함)', () => {
     const { nav } = draw()
-    const toc = render(<StatsToc />)
-    const tocNav = within(toc.container).getByRole('navigation', { name: '통계 바로가기' })
-    expect(tokens(nav)).toEqual(expect.arrayContaining(tokens(tocNav)))
+    expect(tokens(nav)).toEqual(expect.arrayContaining(TOC_NAV.split(' ')))
   })
 
   it('AC-9101.5: 탭 줄은 nav 안에서만 옆으로 밀린다(overflow-x-auto · min-w-0 · 스크롤 막대 숨김)', () => {

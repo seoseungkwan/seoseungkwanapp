@@ -9,12 +9,13 @@ import { ds } from '@/components/ui/classes'
 import { saveGoal } from '@/lib/storage/goals'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { GOAL_COUNT_MAX, GOAL_KEYS, GOAL_REVENUE_MAX, type Goal, type GoalKey } from '@/types/goals'
+import type { ItemId } from '@/types/statsBoard'
 import type { GoalLine } from '../collect/summary'
 import type { C101Data, C72Data, C85Data } from '../models/summary'
 import type { CustomMap, CustomProps } from './index'
 
 // 요약 탭 특수 부품(spec stats-board design.md §1 Viz 'custom' · REQ-10010 · AC-10009.4). 카드 모델이 준 data만 그린다.
-// - c72: 알림 줄(통계 요약 알림 칸과 같은 ▼ · ▲ · ! 표시와 색)
+// - c72: 알림 줄(통계 요약 알림 칸과 같은 ▼ · ▲ · ! 표시와 색). 통계 탭이면(onJump) 줄 전체가 그 줄 카드로 가는 단추다(AC-10027.5)
 // - c85: 목표 막대(지금까지 / 목표 · 채움, 세로줄 = 이번 달이 지나간 만큼)와 월말 예상. 자료가 없는 지표는 '모자라요'를 그리지 않는다.
 //   [목표 적기]는 통계 요약 GoalSection 편집을 그대로 옮겼다 — 저장은 lib/storage/goals saveGoal 하나, 저장되면 다시 읽지 않고 보낸 목표로 다시 그린다.
 //   읽기만(관리자 보는 중 · 미리 보기 · 받는 HTML)이면 단추를 그리지 않는다
@@ -38,20 +39,48 @@ function isC72(data: unknown): data is C72Data {
   )
 }
 
-function Alerts({ data }: CustomProps) {
+// 알림 줄 → 그 줄 카드(옛 요약 알림 갈 곳 alertJump와 같은 갈래): 예약 안 옴(!) → 운영·예약 94 종류별 예약,
+// 내원 → 환자 19 일별 내원 구성, 신환 → 환자 18 신환 수, 처방 묶음 → 진료·처방 42 묶음별 추세
+function alertCard(row: C72Data['rows'][number]): ItemId {
+  if (row.kind === 'warn') return 'c94'
+  if (row.name === '내원') return 'c19'
+  if (row.name === '신환') return 'c18'
+  return 'c42'
+}
+
+const ROW = 'flex items-baseline gap-2 text-body text-st-ink'
+const ROW_BUTTON = `${ROW} w-full cursor-pointer rounded-control px-1 -mx-1 py-0.5 text-left transition hover:bg-st-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`
+
+function AlertRow({ row }: { row: C72Data['rows'][number] }) {
+  return (
+    <>
+      <span aria-hidden="true" className={`w-4 shrink-0 text-center font-semibold ${TONE[row.kind]}`}>
+        {MARK[row.kind]}
+      </span>
+      <span className="min-w-0 flex-1">{row.text}</span>
+      <span className="shrink-0 text-small text-st-muted tabular-nums">{row.range}</span>
+    </>
+  )
+}
+
+function Alerts({ data, onJump }: CustomProps) {
   if (!isC72(data)) return null
   if (data.rows.length === 0) return <p className="text-body text-st-ink-2">{CALM}</p>
   return (
     <ul className="flex flex-col gap-1.5">
-      {data.rows.map((row, i) => (
-        <li key={i} className="flex items-baseline gap-2 text-body text-st-ink">
-          <span aria-hidden="true" className={`w-4 shrink-0 text-center font-semibold ${TONE[row.kind]}`}>
-            {MARK[row.kind]}
-          </span>
-          <span className="min-w-0 flex-1">{row.text}</span>
-          <span className="shrink-0 text-small text-st-muted tabular-nums">{row.range}</span>
-        </li>
-      ))}
+      {data.rows.map((row, i) =>
+        onJump === undefined ? (
+          <li key={i} className={ROW}>
+            <AlertRow row={row} />
+          </li>
+        ) : (
+          <li key={i}>
+            <button type="button" className={ROW_BUTTON} onClick={() => onJump(alertCard(row))}>
+              <AlertRow row={row} />
+            </button>
+          </li>
+        ),
+      )}
     </ul>
   )
 }

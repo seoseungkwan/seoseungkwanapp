@@ -71,7 +71,7 @@ function CostTable({ data, fallback, ctx }: CustomProps) {
                   <td className={ds.table.tdNum}>{row.amount}</td>
                   <td className={ds.table.tdNum}>{row.cost}</td>
                   <td className={ds.table.tdNum}>
-                    <span className="mr-2 inline-block h-1.5 w-16 overflow-hidden rounded-control bg-canvas align-middle" aria-hidden="true">
+                    <span className="mr-2 inline-block h-1.5 w-16 overflow-clip rounded-control bg-canvas align-middle" aria-hidden="true">
                       <span data-bar="" className="block h-full bg-accent" style={{ width: `${percentOf(row.rate, max)}%` }} />
                     </span>
                     {`${row.rate.toFixed(1)}%`}

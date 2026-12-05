@@ -124,8 +124,10 @@ function keepLevel(today: string, range: StatsRange, plan: LoadPlan): 0 | 1 | 2 
 
 // AC-8901.1: 지금 보는 기간 · 지금 계획의 조각 둘 이상 · 지금 보는 기간 끝 달의 말일 < 오늘이고,
 // (가) 지금 보는 기간 끝 < 가장 새 조각 첫날이고 지난 기간 계획의 담는 정도 ≥ 지금 계획의 담는 정도
-// 또는 (나) 지금 계획의 keepAt read는 지금 보는 범위를 못 담고 지난 기간 계획의 keepAt read는 담을 때 지난 기간 계획
-export function planLoad(today: string, range: StatsRange, span: LoadSpan): LoadPlan {
+// 또는 (나) 지금 계획의 keepAt read는 지금 보는 범위를 못 담고 지난 기간 계획의 keepAt read는 담을 때 지난 기간 계획.
+// cover(기간 줄 [이 기간 불러오기], spec stats-board AC-10027.7): 'view'면 고른 board 기간 + 비교 기간도 덮게 range.load 첫날을 그 첫날까지 당긴다
+export function planLoad(today: string, given: StatsRange, span: LoadSpan, cover: DateRange | null = null): LoadPlan {
+  const range = span === 'view' && cover !== null && compareYmd(cover.from, given.load.from) < 0 ? { ...given, load: { ...given.load, from: cover.from } } : given
   const normal = normalPlan(today, range, span)
   if (span !== 'view' || normal.parts.length < 2 || compareYmd(lastOf(monthOf(range.current.to)), today) >= 0) return normal
   if (compareYmd(range.current.to, normal.parts[0]!.save.from) < 0) {
