@@ -181,7 +181,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `BoardCard({ item, model, mode: 'stats' | 'preview' | 'report', ctx, onCtx, onMenu })`: 제목 줄 단추는 절대 위치(`.acts`), 제목 줄 오른쪽 여백 = 단추 수 × 28px. 작은 카드 처방 고르기는 깔때기 단추.
 - `Viz` 그림 높이: 작은 카드 48px, 중간 220px 안, 큰 카드는 그림마다. 집계 중 값은 빗금(SVG pattern) + 흐리게. 표 보기 머리 줄 고정, 첫 칸 왼쪽 맞춤(`lefts`).
 - `Delta`: 하나만 남긴다. 옛 `stats/sections/parts.tsx DeltaText`와 `charts/DeltaText.tsx`는 TASK-21에서 쓰는 곳이 없으면 지운다.
-- `StatsBoard({ view, onView, data: BoardData, items, renderCard, … })`: 탭 · 붙는 탭 줄 · 차례(1280px 기준) · 묶음 · 접기(`fold.ts`: localStorage 'stats-board-fold' try/catch) · 위 4칸 · 처방 띠. 카드 그리기는 `renderCard(item, ctx)`로 받는다(카드 틀과 따로 만들 수 있게).
+- `StatsBoard({ view, onView, data: BoardData, items, renderCard, … })`: 탭 · 붙는 탭 줄 · 차례(1024px `lg` 기준, '시안과 다르게 정한 것' 16) · 묶음 · 접기(`fold.ts`: localStorage 'stats-board-fold' try/catch) · 위 4칸 · 처방 띠. 카드 그리기는 `renderCard(item, ctx)`로 받는다(카드 틀과 따로 만들 수 있게).
 - 보고 탭: 고른 목록은 화면 상태(`useState`), 틀 저장만 `stats_report_templates`. 보고 탭 수 = 고른 수.
 - 내 병원 저장본 보기(REQ-10006)의 빈 칸 · 상태 글은 `snapshot/viewTexts.ts`에서 고른다: 관리자 보는 중이면 지금 글('그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요'), 내 병원이면 '의원 비트 PC가 웹앱을 처음 여는 날 저장돼요' 꼴(TASK-21).
 - 의사랑 의원 · 관리자 보는 중 · 비트 PC/아님 갈래는 BoardSources(clinic.emr · helper · totals 출처)로 모델이 정하고, 쓰기 단추는 `readOnly`면 그리지 않는다.
@@ -204,6 +204,19 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **금지 열쇠**: 환자 탭 tiers `rows` 등 jobs 검사에 걸리는 합계 칸 이름을 바꾼다(검사 · 모델 · 특수 부품 · 시험 자료 같이). `visits`는 AC-10026.2대로.
 - **모으기 튼튼히**: `collectAll`은 탭 collect를 하나씩 감싸 던지면 그 탭 slice를 빈 값으로 두고, `collectPatients`는 `bit.mix`가 없으면 mix 칸만 null로 둔다. 원장님·치료사 시험 자료는 빠진 칸을 채운다.
 - **1회 신환 한 정의**: 요약 탭 1회 신환(`peer.onceRate` 포함)을 32와 같은 셈(첫 내원 뒤 다음 달 말까지 다시 안 옴)으로 맞춘다.
+
+## 12. 검토 고침 (TASK-23)
+- **배포**: `.vercelignore`의 `scripts/` 바로 아래에 `!scripts/build-board-viewer.mjs`. Vercel 빌드의 `prebuild`가 이 스크립트로 `public/board-viewer.js`를 만든다. 배포 뒤 `/board-viewer.js` 200을 본다.
+- **HTML 받기 연결**: `StatsScreen`이 `useEffect`로 `setExportSource(async () => ({ periods, codeNames }))`를 걸고 정리 때 `setExportSource(null)`. periods = 저장본 q30d · m01~m12 · ytd(+직접 보고 기간)마다 `useBoardSources`와 같은 길로 만든 BoardSources.
+- **비트 PC 저장본 돌아가기**: `snapOn`과 별개로 m01~m12 board 줄 읽기(`readSnapshots`의 12달 board 요청)를 비트 PC에서도 켠다. `useBoardSources`는 Worker 답이 null이면 그 기간 저장본 합계(`snap.key.board`)를 totals로 쓰고 출처를 저장본으로 둔다. ReportPane도 같은 돌아가기.
+- **onJump**: `CardHooks.onJump`를 `renderCard` → `BoardCard` → `CustomProps.onJump`로 넘기고 `custom/summary.tsx` Alerts 줄 누르기가 부른다.
+- **원장님 이름**: `useBoardSources`의 원장님 목록은 비트 칸 `doctors`(코드 → 이름)를 먼저, 없으면 저장본 원장님 표 이름, 없으면 `docLabel`.
+- **기간 줄 불러오기**: `PeriodLine`의 `canLoad`(비트 PC · 도우미 준비) · `loading` · `onLoad`를 `StatsScreen`의 지금 `loadFromBit(closeToday, 'view')` 길에 잇고, `planLoad`의 'view'는 고른 board 기간(+비교 기간)을 덮는다. 지금 불러오기 줄은 남긴다.
+- **옛 칸 지우기**: `StatsToc.tsx` · `sections/StatsSections.tsx` · `PeriodCard.tsx`(앱 코드 부름 0)와 그 시험. 그것을 거쳐 그리던 시험은 칸 부품을 바로 그린다.
+- **ReportPane 예약**: board 요청에 `toBoardAppts(listAppts(그 기간 + 비교 기간))`.
+- **자동 올리기**: 예약 읽기 실패면 `appts: []`로 board를 센다.
+- **도우미 주석**: `StatsRows.cs` Diagnoses 주석을 지금 DxRowsSql(SQL에서 `UPPER(RTRIM())`, C#에서 점 빼기 · 합치기)과 맞춘다(SQL은 그대로).
+- **화면 규칙**: `custom/revenue.tsx` `overflow-clip`, `BoardToc.tsx` `lg:`.
 
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
