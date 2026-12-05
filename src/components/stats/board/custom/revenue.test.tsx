@@ -13,7 +13,8 @@ import { CUSTOM as REVENUE } from './revenue'
 afterEach(cleanup)
 
 const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
-const FALLBACK: TableModel = { head: ['처방 묶음', '매출', '재료 원가', '원가율'], rows: [['주사', '100만 원', '18만 원', '18.4%']], lefts: [0], rowKeys: ['tA'] }
+const HEAD = ['치료', '매출', '재료비', '매출 중 재료비 %']
+const FALLBACK: TableModel = { head: HEAD, rows: [['주사', '100만 원', '18만 원', '18.4%']], lefts: [0], rowKeys: ['tA'] }
 const DATA = {
   rows: [
     { key: 'tA', name: '주사', amount: '100만 원', cost: '18만 원', rate: 18.4 },
@@ -29,10 +30,10 @@ describe('AC-10011.6 16 치료별 재료 원가율 부품', () => {
     expect(CUSTOM['c16:cost']).toBe(Cost)
   })
 
-  it('AC-10011.6: 머리 칸 · 줄마다 묶음 · 매출 · 재료 원가 · 원가율(막대 + 글)', () => {
+  it('AC-10011.6: 머리 칸 · 줄마다 치료 · 매출 · 재료비 · 매출 중 재료비 %(막대 + 글)', () => {
     render(<Cost data={DATA} fallback={FALLBACK} ctx={ALL} mode="stats" readOnly={false} />)
     const table = screen.getByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['처방 묶음', '매출', '재료 원가', '원가율'])
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(HEAD)
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows.map((row) => within(row).getAllByRole('cell').map((td) => td.textContent))).toEqual([
       ['주사', '100만 원', '18만 원', '18.4%'],
@@ -64,6 +65,14 @@ describe('AC-10011.6 16 치료별 재료 원가율 부품', () => {
     const { container } = render(<Cost data={{ rows: [{ name: 1 }] }} fallback={FALLBACK} ctx={ALL} mode="report" readOnly />)
     expect(screen.getAllByRole('row').slice(1).map((row) => row.textContent)).toEqual(['주사100만 원18만 원18.4%'])
     expect(container.textContent).not.toMatch(/NaN|undefined|Infinity/)
+  })
+
+  it('AC-10034.1: 시험 자료 모델로 그리면 머리 칸이 쉬운 말(치료 · 매출 · 재료비 · 매출 중 재료비 %)', () => {
+    const data = collectAll(revenueSources('last'))
+    const model = cardModel(itemsOf('revenue').find((one) => one.id === 'c16')!, data, ALL)
+    if (model.kind !== 'ok' || model.viz?.kind !== 'custom') throw new Error('custom 그림이 아니다')
+    render(<Cost data={model.viz.data} fallback={model.viz.fallback} ctx={ALL} mode="stats" readOnly={false} />)
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(HEAD)
   })
 
   it('AC-10004.7: 시험 자료 모델의 data로 그려도 NaN · undefined · Infinity가 없다', () => {

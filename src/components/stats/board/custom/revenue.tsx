@@ -4,7 +4,7 @@ import type { CostData, CostRow } from '../models/revenue'
 import type { CustomMap, CustomProps } from './index'
 
 // 매출 탭 특수 부품(spec stats-board design.md §1 Viz 'custom', TASK-12).
-// c16:cost — 16 치료별 재료 원가율 표: 처방 묶음 · 매출 · 재료 원가 · 원가율(막대 + 글). 막대 폭은 가장 큰 원가율이 100%다.
+// c16:cost — 16 치료마다 재료비 표: 치료 · 매출 · 재료비 · 매출 중 재료비 %(막대 + 글, 머리 글은 모델 fallback.head). 막대 폭은 가장 큰 비율이 100%다.
 // 처방을 고르면 그 묶음 줄은 파랗게(data-picked), 나머지 줄은 흐리게(data-dim)(AC-10005.4). 자료 모양이 틀리면 fallback 표를 그대로 그린다
 
 const isRow = (value: unknown): value is CostRow => {
