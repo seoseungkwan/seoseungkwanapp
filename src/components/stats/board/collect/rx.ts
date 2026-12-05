@@ -1,7 +1,150 @@
+import { groupKey } from '@/components/stats/treatmentView'
+import { codeKey } from '@/components/stats/view'
+import type { RxTotals } from '@/lib/analytics/board/rx'
+import { addMonths, compareYmd, monthOf } from '@/lib/analytics/dates'
+import type { DateRange } from '@/types/dates'
+import type { DayPayload } from '@/types/payload'
 import type { BoardSources } from './index'
 
-// 진료·처방 탭 모으기(spec stats-board design.md §2): 화면 자료(BoardSources) → 이 탭 카드 모델이 읽는 합계 조각(slice).
-// slice는 합계만이다(받는 HTML이 그대로 담는다). Phase 1 빈 자리 — TASK-15가 채운다
-export type RxSlice = Record<string, never>
+// 진료·처방 탭 모으기(spec stats-board design.md §2): 화면 자료 → 이 탭 합계 조각. 받는 HTML에도 이 조각이 그대로 들어가므로 합계만 담는다.
+// - totals: board 합계의 진료·처방 칸(cRX · 44 · 46 · 47 · 48 · 49, 원장님별 포함)
+// - saved: 저장된 날 숫자(지금 stats_days)의 묶음 · 코드 합 — 42 · 45 · 43이 지금 처방별 추세 · 처방 골라 보기와 같은 숫자를 낸다
+// - months: 46 진료만 온 비율 12달(저장본 m 열쇠 board), amounts: 매출 코드 합(대소문자 합침)과 묶음 합, names: 코드 이름
+// 코드 열쇠는 'code:' + 대문자 코드(숫자만인 코드가 차트번호 모양 검사에 걸리지 않게)
 
-export const collectRx: (src: BoardSources) => RxSlice = () => ({})
+export type RxSavedLine = { count: number; newCount: number; returningCount: number; prev: number | null; yoy: number | null }
+export type RxSavedCode = RxSavedLine & { key: string; name: string }
+export type RxSaved = {
+  visits: number // 기간 내원 합(42 환자 대비의 밑수)
+  prevVisits: number | null
+  yoyVisits: number | null
+  groups: Record<string, RxSavedLine | null> // null = 기간 안 어느 날이 그 묶음 열쇠로 세지 않음(다시 불러오면 보여요)
+  codes: RxSavedCode[] // 건수 많은 차례
+}
+export type PlainTotals = { visits: number; plain: number }
+export type RxMonth = { month: string; partial: boolean; all: PlainTotals | null; byDoc: Record<string, PlainTotals> }
+export type RxSlice = {
+  totals: RxTotals | null
+  saved: RxSaved | null
+  months: RxMonth[]
+  amounts: Record<string, number> | null
+  names: Record<string, string>
+}
+
+const MAX_CODES = 200
+
+// 같은 날은 뒤의 것(통계 탭 rowsIn과 같다), 날 차례
+function rowsIn(days: readonly DayPayload[], range: DateRange): DayPayload[] {
+  const byDay = new Map<string, DayPayload>()
+  for (const row of days) if (compareYmd(row.day, range.from) >= 0 && compareYmd(row.day, range.to) <= 0) byDay.set(row.day, row)
+  return [...byDay.values()].sort((a, b) => compareYmd(a.day, b.day))
+}
+
+type Tally = { count: number; newCount: number; returningCount: number }
+const ZERO: Tally = { count: 0, newCount: 0, returningCount: 0 }
+const add = (a: Tally, line: { patients: number; newPatients: number; returning: number }): Tally => ({
+  count: a.count + line.patients,
+  newCount: a.newCount + line.newPatients,
+  returningCount: a.returningCount + line.returning,
+})
+
+function groupTallies(rows: readonly DayPayload[]): Map<string, Tally> {
+  const map = new Map<string, Tally>()
+  for (const row of rows) for (const line of row.groups) map.set(line.id, add(map.get(line.id) ?? ZERO, line))
+  return map
+}
+function codeTallies(rows: readonly DayPayload[]): Map<string, Tally> {
+  const map = new Map<string, Tally>()
+  for (const row of rows) for (const line of row.rx) map.set(codeKey(line.code), add(map.get(codeKey(line.code)) ?? ZERO, line))
+  return map
+}
+
+// 처방 든 묶음만, sortOrder 차례, 같은 열쇠는 처음 것 하나(collect/index boardGroups와 같은 규칙)
+function groupsOf(src: BoardSources): { key: string; codes: string[] }[] {
+  const seen = new Set<string>()
+  return [...src.rxGroups]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .flatMap((group) => {
+      if (group.codes.length === 0) return []
+      const key = groupKey(group.codes, group)
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ key, codes: [...group.codes] }]
+    })
+}
+
+function savedOf(src: BoardSources): RxSaved | null {
+  const days = src.days ?? []
+  const { range, prev, yoy } = src.period
+  const now = rowsIn(days, range)
+  if (now.length === 0) return null
+  const before = prev === null ? [] : rowsIn(days, prev)
+  const yearAgo = yoy === null ? [] : rowsIn(days, yoy)
+  const visitsOf = (rows: readonly DayPayload[]) => rows.reduce((sum, row) => sum + row.totals.patients, 0)
+  const nowGroups = groupTallies(now)
+  const prevGroups = before.length === 0 ? null : groupTallies(before)
+  const yoyGroups = yearAgo.length === 0 ? null : groupTallies(yearAgo)
+  const groups: Record<string, RxSavedLine | null> = {}
+  for (const { key } of groupsOf(src)) {
+    const keyed = now.every((row) => row.groups.some((line) => line.id === key))
+    const tally = nowGroups.get(key) ?? ZERO
+    groups[key] = keyed
+      ? { ...tally, prev: prevGroups === null ? null : (prevGroups.get(key)?.count ?? 0), yoy: yoyGroups === null ? null : (yoyGroups.get(key)?.count ?? 0) }
+      : null
+  }
+  const nowCodes = codeTallies(now)
+  const prevCodes = before.length === 0 ? null : codeTallies(before)
+  const yoyCodes = yearAgo.length === 0 ? null : codeTallies(yearAgo)
+  const names = latestNames(now)
+  const codes = [...nowCodes]
+    .map(([code, tally]): RxSavedCode => ({
+      key: `code:${code}`,
+      name: names.get(code) ?? code,
+      ...tally,
+      prev: prevCodes === null ? null : (prevCodes.get(code)?.count ?? 0),
+      yoy: yoyCodes === null ? null : (yoyCodes.get(code)?.count ?? 0),
+    }))
+    .sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .slice(0, MAX_CODES)
+  return {
+    visits: visitsOf(now),
+    prevVisits: before.length === 0 ? null : visitsOf(before),
+    yoyVisits: yearAgo.length === 0 ? null : visitsOf(yearAgo),
+    groups,
+    codes,
+  }
+}
+
+// 대문자 코드 → 가장 최근 날 이름(빈 이름이면 코드)
+function latestNames(rows: readonly DayPayload[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const row of rows) for (const line of row.rx) names.set(codeKey(line.code), line.name || line.code)
+  return names
+}
+
+function monthsOf(src: BoardSources): RxMonth[] {
+  const last = monthOf(src.period.today)
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = addMonths(last, i - 11)
+    const rx = src.months[month]?.rx ?? null
+    const byDoc: Record<string, PlainTotals> = {}
+    if (rx !== null) for (const [key, set] of Object.entries(rx.byDoc)) byDoc[key] = { ...set.plain }
+    return { month, partial: month === last, all: rx === null ? null : { ...rx.all.plain }, byDoc }
+  })
+}
+
+function amountsOf(src: BoardSources): Record<string, number> | null {
+  if (src.revenue === null) return null
+  const byCode = new Map<string, number>()
+  for (const line of src.revenue.codes) byCode.set(codeKey(line.code), (byCode.get(codeKey(line.code)) ?? 0) + line.amount)
+  const amounts: Record<string, number> = {}
+  for (const { key, codes } of groupsOf(src)) amounts[key] = [...new Set(codes.map(codeKey))].reduce((sum, code) => sum + (byCode.get(code) ?? 0), 0)
+  for (const [code, amount] of byCode) amounts[`code:${code}`] = amount
+  return amounts
+}
+
+export function collectRx(src: BoardSources): RxSlice {
+  const names: Record<string, string> = {}
+  for (const [code, name] of latestNames(rowsIn(src.days ?? [], { from: '0000-01-01', to: src.period.range.to }))) names[`code:${code}`] = name
+  return { totals: src.totals?.rx ?? null, saved: savedOf(src), months: monthsOf(src), amounts: amountsOf(src), names }
+}
