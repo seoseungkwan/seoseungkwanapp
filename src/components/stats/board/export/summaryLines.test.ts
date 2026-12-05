@@ -76,7 +76,8 @@ function rxTrendData(): BoardData {
 /** 묶음별 추세(c42) 표의 비교 칸에서 가장 큰 오름 · 가장 큰 내림 줄 */
 function trendExtremes(data: BoardData, ctx: BoardCtx = ALL) {
   const table = okModel('c42', data, ctx).table
-  const col = table.head.map((head) => head.endsWith(' 대비')).lastIndexOf(true)
+  // 비교 칸 머리는 쉬운 말로 '{비교}보다'(AC-10034.3, 옛 '… 대비')
+  const col = table.head.map((head) => head.endsWith('보다')).lastIndexOf(true)
   const rows = table.rows.flatMap((row) => {
     const cell = String(row[col] ?? '')
     const hit = /^([▲▼])\s*[+−]?([\d,.]+)%$/.exec(cell)
@@ -113,7 +114,7 @@ describe('AC-10022.3: 핵심 요약은 늘 네 줄', () => {
     expect(lineText(line)).toBe(`신환 ${numText('c18', data)} ${view.text} · 30일 안에 다시 온 신환 ${numText('c28', data)}`)
   })
 
-  it('AC-10034.7: 3줄 = 묶음별(c42) 비교 칸의 가장 많이 늘어난 처방 · 가장 많이 준 처방', () => {
+  it('AC-10034.7: 3줄 = 묶음별(c42) 비교 칸({비교}보다)의 가장 많이 늘어난 처방 · 가장 많이 준 처방', () => {
     const data = rxTrendData()
     const { up, down } = trendExtremes(data)
     expect(up).toBeDefined()

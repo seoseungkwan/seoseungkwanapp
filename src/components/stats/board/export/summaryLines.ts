@@ -58,11 +58,11 @@ function deltaPart(model: Ok | null): LinePart | null {
 
 type Trend = { name: string; value: number; text: string }
 
-/** 묶음별 추세 표의 비교 칸('▲ +12.3%' · '▼ −4.5%')에서 가장 큰 오름 · 내림 */
+/** 묶음별 표의 비교 칸('▲ +12.3%' · '▼ −4.5%')에서 가장 큰 오름 · 내림 */
 function trendOf(model: Ok | null): { up: Trend | null; down: Trend | null } {
   if (model === null) return { up: null, down: null }
-  // 비교 칸은 맨 뒤 '… 대비'('환자 대비'는 몫 칸)
-  const col = model.table.head.map((head) => head.endsWith(' 대비')).lastIndexOf(true)
+  // 비교 칸은 맨 뒤 '{비교}보다'(쉬운 말 AC-10034.3, 옛 '… 대비')
+  const col = model.table.head.map((head) => head.endsWith('보다') || head.endsWith(' 대비')).lastIndexOf(true)
   if (col < 0) return { up: null, down: null }
   let up: Trend | null = null
   let down: Trend | null = null
