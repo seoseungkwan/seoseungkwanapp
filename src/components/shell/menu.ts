@@ -5,6 +5,7 @@
 // 관리자 화면은 탭이 아니라 계정 메뉴의 [가입 승인](ADMIN_LINK)이다.
 // 입지 분석(/location)은 관리자만 보는 탭이라 MENU 밖 상수 LOCATION_TAB 하나다 — [더보기] 판이 관리자에게만 주소록 다음에 끼운다(specs/location AC-7901.1)
 // 자료실(/library)은 승인된 사람 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — [더보기] 판이 설정 바로 앞에, 데스크 탭 띠가 끝에 둔다(specs/library AC-8108.1)
+// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(예약 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
 export type MenuLabel =
   | '대시보드'
   | '통계'
@@ -21,6 +22,7 @@ export type MenuLabel =
   | '주소록'
   | '입지 분석'
   | '자료실'
+  | '공지사항'
   | '설정'
 export type MenuPath =
   | '/dashboard'
@@ -38,9 +40,27 @@ export type MenuPath =
   | '/contacts'
   | '/location'
   | '/library'
+  | '/announce'
   | '/settings'
 /** 기능 자신의 화면이 있는 주소. 다음 명세가 화면을 만들면 여기에 더한다 */
-export type MenuHref = '/dashboard' | '/stats' | '/claim' | '/notices' | '/patients' | '/sunap' | '/calendar' | '/ai-report' | '/forms' | '/staff' | '/inventory' | '/worklog' | '/contacts' | '/location' | '/library' | '/settings'
+export type MenuHref =
+  | '/dashboard'
+  | '/stats'
+  | '/claim'
+  | '/notices'
+  | '/patients'
+  | '/sunap'
+  | '/calendar'
+  | '/ai-report'
+  | '/forms'
+  | '/staff'
+  | '/inventory'
+  | '/worklog'
+  | '/contacts'
+  | '/location'
+  | '/library'
+  | '/announce'
+  | '/settings'
 
 export type MenuItem = {
   label: MenuLabel
@@ -100,6 +120,12 @@ export const LOCATION_TAB: MenuItem = { label: '입지 분석', path: '/location
 // [더보기] 판이 설정 바로 앞에 끼우고(관리자는 입지 분석 다음, MoreMenu.tsx), 데스크는 [더보기]가 없어 탭 띠 끝에 둔다(DESK_TABS)
 export const LIBRARY_TAB: MenuItem = { label: '자료실', path: '/library', href: '/library', ready: true, primary: false }
 
+// 공지사항 /announce — 관리자가 올린 글을 모든 의원의 원장이 읽는 탭(specs/announce REQ-2759 AC-2759.1).
+// 자료실처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 늘 보인다.
+// TabBar가 원장·관리자 탭 띠 맨 끝(예약 다음, [더보기] 왼쪽)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
+// 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-2759.4)
+export const ANNOUNCE_TAB: MenuItem = { label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false }
+
 // 관리자만, 계정 메뉴 첫 항목(REQ-304)
 export const ADMIN_LINK: { label: '가입 승인'; href: '/admin' } = { label: '가입 승인', href: '/admin' }
 
@@ -121,10 +147,10 @@ const DESK_EXTRA: readonly string[] = ['/claim/setup', '/settings/google-calenda
 /** 데스크가 열 수 있는 주소: 탭 띠 네 주소(세 탭·자료실)와 비트 PC 연결 화면·설정 › 구글 캘린더, 그 아래 */
 export const isDeskPath = (pathname: string) => [...DESK_TABS.map((item) => item.path), ...DESK_EXTRA].some((base) => isUnder(pathname, base))
 
-/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
+/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·ANNOUNCE_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
 export function currentMenuLabel(pathname: string): MenuLabel | null {
   let best: { label: MenuLabel; length: number } | null = null
-  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB]) {
+  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB, ANNOUNCE_TAB]) {
     for (const base of [item.path, ...(item.owns ?? [])]) {
       if (isUnder(pathname, base) && (best === null || base.length > best.length)) {
         best = { label: item.label, length: base.length }

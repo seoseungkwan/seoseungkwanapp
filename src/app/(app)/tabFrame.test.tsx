@@ -12,7 +12,7 @@ import { DASHBOARD_FEATURES, type FeatureStatus } from '@/components/dashboard/b
 import { BitDashboard } from '@/components/dashboard/live/BitDashboard'
 import { AppShell } from '@/components/shell/AppShell'
 import { PREVIEW_TABS } from '@/components/preview/sample'
-import { LIBRARY_TAB, LOCATION_TAB, MENU, MORE_MENU, TAB_ACCESS_MENU } from '@/components/shell/menu'
+import { ANNOUNCE_TAB, DESK_TABS, LIBRARY_TAB, LOCATION_TAB, MENU, MORE_MENU, PRIMARY_MENU, TAB_ACCESS_MENU } from '@/components/shell/menu'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { decideRoute } from '@/lib/auth/gate'
 import DashboardPage from './dashboard/page'
@@ -446,6 +446,78 @@ describe('자료실 탭 — 늘 보임, 목차·준비 중·관리자만 보는 
 
   it('AC-8108.3: /library와 그 아래는 관리자 경로가 아니다 — 승인된 원장·관리자·데스크 모두 연다(문지기 그대로), 대기 /pending, 로그인 안 함 /login', () => {
     for (const path of ['/library', '/library/x']) {
+      expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: true }), path).toBeNull()
+      expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: false }), path).toBeNull()
+      expect(decideRoute({ path, signedIn: true, hospital: 'desk', isAdmin: false }), path).toBeNull()
+      expect(decideRoute({ path, signedIn: true, hospital: 'pending', isAdmin: false }), path).toBe('/pending')
+      expect(decideRoute({ path, signedIn: false, hospital: 'unknown', isAdmin: false }), path).toBe('/login')
+    }
+  })
+})
+
+// specs/announce REQ-2759: 공지사항은 모든 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 탭 띠 맨 끝(예약 다음)에 두고,
+// 세 곳(menu · features · notReady)과 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)·미리보기 탭(PREVIEW_TABS)·[더보기] 판·데스크 탭 띠는 그대로다(자료실과 같은 모양)
+describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보는 탭 목록 그대로 (announce REQ-2759)', () => {
+  it('AC-2759.1: ANNOUNCE_TAB은 MENU 밖이라 여섯 곳이 그대로다 — MENU 14개, 목차 = MENU에서 대시보드를 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 12개, 미리보기 탭 = MENU 이름, 데스크 탭 띠 넷이고 어디에도 공지사항·/announce가 없다', () => {
+    expect(ANNOUNCE_TAB).toMatchObject({ label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false })
+    expect(MENU).toHaveLength(14)
+    expect(MENU).not.toContain(ANNOUNCE_TAB)
+    expect(PRIMARY_MENU).toHaveLength(8)
+    expect(PRIMARY_MENU).not.toContain(ANNOUNCE_TAB)
+    expect(MORE_MENU).not.toContain(ANNOUNCE_TAB)
+    expect(TAB_ACCESS_MENU).toHaveLength(12)
+    expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
+    expect(DESK_TABS.map((m) => m.label)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(DASHBOARD_FEATURES).toHaveLength(MENU.length - 1)
+    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(MENU.filter((m) => m.label !== '대시보드').map((m) => m.label))
+    expect([...PREVIEW_TABS]).toEqual(MENU.map((m) => m.label))
+    for (const names of [
+      MENU.map((m) => m.label as string),
+      DASHBOARD_FEATURES.map((f) => f.name as string),
+      NOT_READY_FEATURES.map((f) => f.name as string),
+      TAB_ACCESS_MENU.map((m) => m.label as string),
+      DESK_TABS.map((m) => m.label as string),
+      [...PREVIEW_TABS] as string[],
+    ]) {
+      expect(names).not.toContain('공지사항')
+    }
+    for (const paths of [
+      MENU.map((m) => m.path as string),
+      DASHBOARD_FEATURES.map((f) => f.href as string),
+      NOT_READY_FEATURES.map((f) => f.path as string),
+      TAB_ACCESS_MENU.map((m) => m.path as string),
+      DESK_TABS.map((m) => m.path as string),
+    ]) {
+      expect(paths).not.toContain('/announce')
+    }
+    expect(MORE_MENU.filter((m) => !m.ready)).toHaveLength(NOT_READY_FEATURES.length)
+  })
+
+  it('AC-2759.2: 원장·관리자 앱 틀 — 탭 띠 맨 끝(예약 다음)에 공지사항 링크(/announce)가 있고, /announce에서는 그 탭이 지금 탭이며 [더보기] 단추는 "더보기" 그대로다(판 머리 수는 원장 7·관리자 8 그대로)', () => {
+    const shellAs = (isAdmin: boolean) =>
+      renderToStaticMarkup(
+        <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={isAdmin}>
+          <p>본문</p>
+        </AppShell>,
+      )
+    const stripOf = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>\s*<span data-label="([^"]+)"/g)].map((m) => [m[2], m[1]])
+    for (const path of ['/dashboard', '/announce']) {
+      pathname.mockReturnValue(path)
+      for (const isAdmin of [false, true]) {
+        const html = shellAs(isAdmin)
+        const strip = stripOf(html)
+        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '공지사항'])
+        expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(['공지사항', '/announce'])
+        expect(plain(html), `${path} ${isAdmin}`).toContain('더보기')
+        expect(plain(html), `${path} ${isAdmin}`).not.toContain('더보기 · 공지사항')
+        const current = /<a\b[^>]*aria-current="page"[^>]*>\s*<span data-label="([^"]+)"/.exec(html)?.[1]
+        expect(current, `${path} ${isAdmin}`).toBe(path === '/announce' ? '공지사항' : '대시보드')
+      }
+    }
+  })
+
+  it('AC-2759.4: /announce와 그 아래는 관리자 경로가 아니다 — 승인된 원장·관리자·데스크 모두 문지기를 지나고(데스크는 앱 틀의 DeskGate가 막는다, DeskGate.test), 대기 /pending, 로그인 안 함 /login', () => {
+    for (const path of ['/announce', '/announce/x']) {
       expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: true }), path).toBeNull()
       expect(decideRoute({ path, signedIn: true, hospital: 'approved', isAdmin: false }), path).toBeNull()
       expect(decideRoute({ path, signedIn: true, hospital: 'desk', isAdmin: false }), path).toBeNull()

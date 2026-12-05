@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
-import { LIBRARY_TAB, MORE_MENU, PRIMARY_MENU, type MenuPath } from './menu'
+import { ANNOUNCE_TAB, LIBRARY_TAB, MORE_MENU, PRIMARY_MENU, type MenuPath } from './menu'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 
@@ -58,15 +58,17 @@ const openMore = async () => {
 const panelHead = () => (panel() as HTMLElement).querySelector('p') as HTMLElement
 
 const PRIMARY = PRIMARY_MENU.map((m) => m.label)
+// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
+const STRIP = [...PRIMARY, ANNOUNCE_TAB.label]
 // [더보기] 판(숨김 없음): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB — 숨기지 않는 탭, library AC-8108.2)
 const MORE = MORE_MENU.flatMap((m) => (m.path === '/settings' ? [LIBRARY_TAB.label, m.label] : [m.label]))
 const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
-  it('AC-7706.3: 숨긴 주요 메뉴(통계·환자)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다', () => {
+  it('AC-7706.3·AC-2759.2: 숨긴 주요 메뉴(통계·환자)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(맨 끝 공지사항은 남는다)', () => {
     render(<TabBar hidden={['/stats', '/patients']} />)
-    expect(stripLabels()).toEqual(['대시보드', '청구', '고시·공지', '업무일지', '수납일지', '예약'])
-    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/claim', '/notices', '/worklog', '/sunap', '/calendar'])
+    expect(stripLabels()).toEqual(['대시보드', '청구', '고시·공지', '업무일지', '수납일지', '예약', '공지사항'])
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/claim', '/notices', '/worklog', '/sunap', '/calendar', '/announce'])
     expect(within(nav()).queryByText('통계')).toBeNull()
     expect(within(nav()).queryByText('환자')).toBeNull()
   })
@@ -79,9 +81,9 @@ describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
     expect(within(nav()).queryByText(/안 읽은 관련 글/)).toBeNull()
   })
 
-  it('AC-7706.3·AC-8108.2: 12개 탭을 모두 숨겨도 대시보드는 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
+  it('AC-7706.3·AC-8108.2·AC-2759.2: 12개 탭을 모두 숨겨도 대시보드·공지사항은 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
     render(<TabBar hidden={ALL_TAB_ACCESS} />)
-    expect(stripLabels()).toEqual(['대시보드'])
+    expect(stripLabels()).toEqual(['대시보드', '공지사항'])
     await openMore()
     expect(panelLabels()).toEqual(['자료실', '설정'])
     expect(within(panelHead()).getByText('다른 메뉴 2개')).toBeTruthy()
@@ -141,6 +143,16 @@ describe('AC-7706.3 데스크 탭 띠 hidden', () => {
     expect(stripLabels()).toEqual(['업무일지', '수납일지', '예약', '자료실'])
   })
 
+  it('AC-2759.4: 데스크 — 숨김이 있어도 없어도 탭 띠에 공지사항이 없다', () => {
+    pathname.mockReturnValue('/sunap')
+    for (const hidden of [[], ['/worklog'], ALL_TAB_ACCESS] as MenuPath[][]) {
+      render(<TabBar desk hidden={hidden} />)
+      expect(stripLabels(), hidden.join()).not.toContain('공지사항')
+      expect(nav().querySelector('a[href="/announce"]'), hidden.join()).toBeNull()
+      cleanup()
+    }
+  })
+
   it('AC-8108.3: 데스크 — 세 데스크 탭을 모두 숨겨도 자료실 탭은 남는다(href /library)', () => {
     pathname.mockReturnValue('/library')
     render(<TabBar desk hidden={ALL_TAB_ACCESS} />)
@@ -159,7 +171,7 @@ describe('AC-7706.3 숨김이 없으면 지금과 같다', () => {
     pathname.mockReturnValue('/sunap')
     expect(renderToStaticMarkup(<TabBar desk hidden={[]} />)).toBe(renderToStaticMarkup(<TabBar desk />))
     render(<TabBar hidden={[]} />)
-    expect(stripLabels()).toEqual(PRIMARY)
+    expect(stripLabels()).toEqual(STRIP)
   })
 
   it('AC-7706.3: [더보기] 판 — hidden이 없을 때와 빈 목록일 때 판(머리 수·목록·클래스)이 같다', async () => {
@@ -222,13 +234,25 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     expect(panelLabels()).toEqual(['자료실', '설정'])
   })
 
+  it('AC-2759.2: 숨긴 탭이 있는 원장 앱 틀도 /announce 본문을 그린다(TabGate가 돌려보내지 않는다) — 탭 띠 끝 공지사항이 지금 탭이다', () => {
+    pathname.mockReturnValue('/announce')
+    render(shell({ hiddenTabs: ALL_TAB_ACCESS }))
+    expect(tabGate).toHaveBeenCalled()
+    expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(stripLabels()).toEqual(['대시보드', '공지사항'])
+    expect(stripLinks()[1]!.getAttribute('href')).toBe('/announce')
+    expect(stripLinks()[1]!.getAttribute('aria-current')).toBe('page')
+    expect(moreButton().textContent).toBe('더보기')
+  })
+
   it('AC-7706.3: 숨긴 탭이 있어도 계정 메뉴의 [가입 승인](관리자)은 그대로다', async () => {
     render(shell({ isAdmin: true, hiddenTabs: ALL_TAB_ACCESS }))
     const user = userEvent.setup()
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: /manager@example\.com/ }))
     const item = screen.getByRole('menuitem', { name: '가입 승인' })
     expect(item.getAttribute('href')).toBe('/admin')
-    expect(stripLabels()).toEqual(['대시보드'])
+    expect(stripLabels()).toEqual(['대시보드', '공지사항'])
   })
 })
 

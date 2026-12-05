@@ -1,9 +1,33 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { errorInfo } from '@/lib/errors'
 import type { ErrorCode } from '@/types/errors'
 import { ErrorCard } from './ErrorCard'
+
+// 채울 자리({file}·{size})가 있는 번호는 흉내 낸다 — lib/errors.ts에 번호를 더하는 갈래(spec announce TASK-2)를 기다리지 않는다(tasks.md TASK-3).
+// E-ANNOUNCE-FILE-SIZE 글은 spec announce requirements.md '화면 글자'의 너무 큰 파일 카드 그대로, E-FAKE-FILL은 채우기 규칙만 보려고 지어낸 번호다.
+// 나머지 번호는 진짜 글이다
+vi.mock('@/lib/errors', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/errors')>()
+  const fake: Record<string, { what: string; fix: string }> = {
+    'E-ANNOUNCE-FILE-SIZE': {
+      what: '{file} 파일이 너무 커요({size}). 붙이지 않았어요.',
+      fix: '한 파일에 50MB까지 붙일 수 있어요. 나눠서 압축하거나 더 작은 파일을 골라 주세요.',
+    },
+    'E-FAKE-FILL': { what: '{file}·{file}·{size}·{missing}·{constructor}', fix: '{file}은 그대로' },
+  }
+  return {
+    ...real,
+    errorInfo: (code: Parameters<typeof real.errorInfo>[0]) => fake[code] ?? real.errorInfo(code),
+  }
+})
+
+const FILE_SIZE = 'E-ANNOUNCE-FILE-SIZE' as string as ErrorCode
+const FAKE_FILL = 'E-FAKE-FILL' as string as ErrorCode
+const SIZE_FIX = '한 파일에 50MB까지 붙일 수 있어요. 나눠서 압축하거나 더 작은 파일을 골라 주세요.'
+
+const cardLines = () => [...screen.getByRole('alert').querySelectorAll('p')].map((p) => p.textContent)
 
 afterEach(cleanup)
 
@@ -62,6 +86,58 @@ describe('ErrorCard', () => {
     render(<ErrorCard code="E-PATIENTS-SOURCE" detail="row-unreadable" />)
     const number = within(screen.getByRole('alert')).getByText('오류 번호 E-PATIENTS-SOURCE (row-unreadable)')
     expect(number.tagName).toBe('P')
+  })
+
+  // spec announce REQ-2754 AC-2754.2, design.md 5절: 너무 큰 파일 카드의 무엇이에 파일 이름·크기를 넣는다
+  describe('AC-2754.2 fill — 무엇이 글의 {key}를 글자로 채운다', () => {
+    it('AC-2754.2: { file, size }를 주면 무엇이 글의 {file}·{size}만 바뀌고 어떻게 고치나·번호 줄은 그대로다', () => {
+      render(<ErrorCard code={FILE_SIZE} fill={{ file: '비트_사진_모음.zip', size: '63.4MB' }} />)
+      expect(cardLines()).toEqual([
+        '비트_사진_모음.zip 파일이 너무 커요(63.4MB). 붙이지 않았어요.',
+        SIZE_FIX,
+        '오류 번호 E-ANNOUNCE-FILE-SIZE',
+      ])
+    })
+
+    it('AC-2754.2: 채운 값은 HTML이 아니라 글자다(<b>·<img>도 글자 그대로 보인다)', () => {
+      const file = '<b>굵게</b><img src=x onerror=alert(1)>.zip'
+      render(<ErrorCard code={FILE_SIZE} fill={{ file, size: '<i>1.0MB</i>' }} />)
+      const card = screen.getByRole('alert')
+      expect(card.querySelector('b, i, img')).toBeNull()
+      const what = within(card).getByText(`${file} 파일이 너무 커요(<i>1.0MB</i>). 붙이지 않았어요.`)
+      expect(what.tagName).toBe('P')
+      expect(what.children).toHaveLength(0)
+    })
+
+    it('AC-2754.2: 값 속 $&·$1·{size} 같은 글도 그대로다(한 번에 한 번만 바꾼다)', () => {
+      render(<ErrorCard code={FILE_SIZE} fill={{ file: '$&_$1_$$_{size}.zip', size: '2KB' }} />)
+      expect(cardLines()[0]).toBe('$&_$1_$$_{size}.zip 파일이 너무 커요(2KB). 붙이지 않았어요.')
+    })
+
+    it('AC-2754.2: 같은 자리가 여럿이면 모두 채우고, 주지 않은 이름·물려받은 이름(constructor)은 그대로, 어떻게 고치나 글은 채우지 않는다', () => {
+      render(<ErrorCard code={FAKE_FILL} fill={{ file: 'a.zip', size: '1KB' }} />)
+      expect(cardLines()).toEqual(['a.zip·a.zip·1KB·{missing}·{constructor}', '{file}은 그대로', '오류 번호 E-FAKE-FILL'])
+    })
+
+    it('AC-2754.2: fill을 주지 않으면 지금 그대로다(무엇이 글을 바꾸지 않는다)', () => {
+      render(<ErrorCard code={FILE_SIZE} />)
+      expect(cardLines()).toEqual(['{file} 파일이 너무 커요({size}). 붙이지 않았어요.', SIZE_FIX, '오류 번호 E-ANNOUNCE-FILE-SIZE'])
+    })
+
+    it('AC-2754.2: 채울 자리가 없는 번호는 fill을 줘도 지금 글 그대로다', () => {
+      render(<ErrorCard code="E-AUTH-CALLBACK" fill={{ file: 'a.zip', size: '1KB' }} />)
+      expect(cardLines()).toEqual([
+        '구글 로그인을 마치지 못했어요',
+        '다시 시도해 보세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+        '오류 번호 E-AUTH-CALLBACK',
+      ])
+    })
+
+    it('AC-2754.2: 채운 카드도 모양·글 세 줄 차례가 같다(무엇이 small 600 negative)', () => {
+      render(<ErrorCard code={FILE_SIZE} fill={{ file: 'a.zip', size: '1KB' }} />)
+      const what = within(screen.getByRole('alert')).getByText('a.zip 파일이 너무 커요(1KB). 붙이지 않았어요.')
+      expect((what.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['text-small', 'font-semibold', 'text-negative']))
+    })
   })
 
   it('AC-012.2: 아이콘은 읽지 않는다(aria-hidden)', () => {

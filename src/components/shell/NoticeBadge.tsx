@@ -11,8 +11,9 @@ import { NOTICES_CHANGED, unreadCount } from '@/lib/storage/notices'
 // TabBar가 원장 탭 띠에만 놓는다 — 데스크 탭 띠에는 이 부품이 없어 읽지도 그리지도 않는다
 
 // 시안 .badge: 18px 높이·최소 18px 폭, accent 바탕에 흰 글자 600, 가운데. 이름과는 6px 띄운다(시안 .tab gap).
-// 모서리·간격은 앱 토큰만 쓴다(classes.test.ts AC-204.6): 모서리 rounded-control(칩·키 표시와 같다), 좌우 4px(px-1 — 시안 5px에 가장 가까운 간격 단계)
-const DOT =
+// 모서리·간격은 앱 토큰만 쓴다(classes.test.ts AC-204.6): 모서리 rounded-control(칩·키 표시와 같다), 좌우 4px(px-1 — 시안 5px에 가장 가까운 간격 단계).
+// 공지사항 탭 숫자(AnnounceBadge, specs/announce AC-2759.3)도 같은 모양이라 내보낸다
+export const BADGE_CLASS =
   'ml-1.5 inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-control bg-accent px-1 text-caption leading-4.5 font-semibold text-surface tabular-nums'
 
 export function NoticeBadge() {
@@ -46,7 +47,7 @@ export function NoticeBadge() {
   if (count === null || text === null) return null
   return (
     <>
-      <span aria-hidden="true" className={DOT}>
+      <span aria-hidden="true" className={BADGE_CLASS}>
         {text}
       </span>
       <span className="sr-only">{badgeLabel(count)}</span>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANNOUNCE_TAB,
   DESK_HOME,
   DESK_MENU,
   LIBRARY_TAB,
@@ -240,6 +241,31 @@ describe('AC-8108.1 자료실은 관리자만 보는 탭 목록 밖', () => {
   it('AC-8108.1: 데스크 첫 화면(deskHomeOf)은 자료실과 상관없다 — 자료실을 숨김에 넣어도 수납일지, 세 데스크 탭을 숨기면 null', () => {
     expect(deskHomeOf(['/library'])).toBe('/sunap')
     expect(deskHomeOf(['/worklog', '/sunap', '/calendar', '/library'])).toBeNull()
+  })
+})
+
+// 공지사항(announce AC-2759.1)은 MENU 밖 ANNOUNCE_TAB이라 '관리자만 보는 탭' 목록 밖 — 모든 원장에게 늘 보이는 탭이다(tab_access 줄이 없어도 숨기지 않음, 데스크는 DeskGate가 막음)
+describe('AC-2759.1 공지사항은 관리자만 보는 탭 목록 밖', () => {
+  it('AC-2759.1: TAB_ACCESS_MENU(12개 그대로)에 공지사항·/announce가 없다', () => {
+    expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
+    expect(TAB_ACCESS_MENU.map((item) => item.label as string)).not.toContain('공지사항')
+    expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
+  })
+
+  it('AC-2759.1: adminOnlyTabs는 /announce를 내지 않는다 — 줄이 하나도 없어도, /announce 관리자만 줄이 와도', () => {
+    expect(adminOnlyTabs([]) as string[]).not.toContain('/announce')
+    expect(adminOnlyTabs([...everyone(), { path: '/announce', adminOnly: true }])).toEqual([])
+  })
+
+  it.each(['/announce', '/announce/x'])('AC-2759.1: isHiddenPath(%s, 어떤 숨김)은 거짓이다(공지사항 탭 자리는 숨긴 탭 자리가 아니다)', (pathname) => {
+    expect(currentMenuLabel(pathname)).toBe('공지사항')
+    expect(isHiddenPath(pathname, [])).toBe(false)
+    expect(isHiddenPath(pathname, TAB_PATHS)).toBe(false)
+    expect(isHiddenPath(pathname, [...TAB_PATHS, '/dashboard', '/settings', '/library', '/announce'] as MenuPath[])).toBe(false)
+  })
+
+  it('AC-2759.1: 데스크 첫 화면(deskHomeOf)은 공지사항과 상관없다', () => {
+    expect(deskHomeOf(['/announce'] as MenuPath[])).toBe('/sunap')
   })
 })
 

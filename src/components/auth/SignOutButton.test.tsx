@@ -94,6 +94,51 @@ describe('SignOutButton', () => {
   })
 })
 
+// announce REQ-2758 AC-2758.3: [로그아웃]은 그 탭의 공지 '다음에 보기'(sessionStorage 한 키)를 지운다 — 로그아웃을 부르기 전에.
+// 다시 로그인하면 [다음에 보기]한 공지가 다시 뜬다. id는 지어낸 값이다
+describe('AC-2758.3 SignOutButton — 공지 다음에 보기 지우기', () => {
+  const LATER_KEY = 'ssk-announce-later'
+  const IDS = ['0b5c6d7e-1111-4a2b-8c3d-000000000001', '0b5c6d7e-1111-4a2b-8c3d-000000000002']
+
+  beforeEach(() => window.sessionStorage.setItem(LATER_KEY, JSON.stringify(IDS)))
+  afterEach(() => {
+    window.sessionStorage.clear()
+    vi.restoreAllMocks()
+  })
+
+  it('AC-2758.3: [로그아웃]을 누르면 signOut()을 부르기 전에 다음에 보기를 지우고 /login으로 간다(다른 sessionStorage 값은 그대로)', async () => {
+    window.sessionStorage.setItem('other-key', 'keep')
+    const seen: (string | null)[] = []
+    signOut.mockImplementation(async () => {
+      seen.push(window.sessionStorage.getItem(LATER_KEY))
+      return { error: null }
+    })
+    const user = userEvent.setup()
+    render(<SignOutButton />)
+    await user.click(screen.getByRole('button', { name: '로그아웃' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'))
+    expect(seen).toEqual([null])
+    expect(window.sessionStorage.getItem(LATER_KEY)).toBeNull()
+    expect(window.sessionStorage.getItem('other-key')).toBe('keep')
+  })
+
+  it('AC-2758.3: 그리기만 해서는 다음에 보기를 지우지 않는다', () => {
+    render(<SignOutButton />)
+    expect(window.sessionStorage.getItem(LATER_KEY)).toBe(JSON.stringify(IDS))
+  })
+
+  it('AC-2758.3: 브라우저 저장소가 막혀도(지우기가 던짐) 로그아웃하고 /login으로 간다', async () => {
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('저장소 막힘')
+    })
+    const user = userEvent.setup()
+    render(<SignOutButton />)
+    await user.click(screen.getByRole('button', { name: '로그아웃' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'))
+    expect(signOut).toHaveBeenCalledTimes(1)
+  })
+})
+
 // admin-view REQ-8006 AC-8006.5: 로그아웃도 보기 쿠키(ssk_view)를 지운다 — 로그아웃을 부르기 전에(다음 로그인이 남의 의원으로 이어지지 않게)
 describe('AC-8006.5 SignOutButton — 보기 쿠키 지우기', () => {
   const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'

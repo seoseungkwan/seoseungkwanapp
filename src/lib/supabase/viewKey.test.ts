@@ -107,6 +107,9 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
       'notice_ask_left',
       'notice_rule_alerts',
       'rule_change_alerts',
+      // spec announce AC-2754.3: 공지사항 목록·안 읽은 글 읽기
+      'announce_list',
+      'announce_unread',
       'desk_members',
       'my_desk',
       'my_signup_emr',
@@ -162,6 +165,52 @@ describe('AC-8302.6 VIEW_READ_RPCS — 저장할 주사 묶음 읽기·고르기
     const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{}' })
     expect(base).not.toHaveBeenCalled()
     expect(response.status).toBe(403)
+  })
+})
+
+// 공지사항(spec announce REQ-2754 AC-2754.3, design.md 1절 '보는 중'): 읽기 함수 둘만 보내고, 읽음·쓰기·지우기·읽은 의원 함수는 막는다
+describe('AC-2754.3 VIEW_READ_RPCS — 공지사항 읽기 함수', () => {
+  const READS = ['announce_list', 'announce_unread']
+  const WRITES = ['announce_mark_read', 'announce_save', 'announce_delete', 'announce_read_clinics']
+
+  it('AC-2754.3: announce_list·announce_unread는 있고 나머지 공지 함수 넷은 없다', () => {
+    for (const name of READS) expect(VIEW_READ_RPCS).toContain(name)
+    for (const name of WRITES) expect(VIEW_READ_RPCS).not.toContain(name)
+    expect(VIEW_READ_RPCS.filter((name) => name.startsWith('announce'))).toEqual(READS)
+  })
+
+  it('AC-2754.3: 앞서 정한 끝 두 이름(저장할 주사 묶음)은 그대로 끝에 있다', () => {
+    expect(VIEW_READ_RPCS.slice(-2)).toEqual(['auto_upload_inj_group', 'set_auto_upload_inj_group'])
+  })
+
+  it.each(READS)('AC-2754.3: 보는 중에도 POST /rest/v1/rpc/%s는 그대로 보낸다', async (name) => {
+    const base = vi.fn(async () => new Response('[]', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{"p_ids":null}' })
+    expect(base).toHaveBeenCalledOnce()
+    expect(response.status).toBe(200)
+  })
+
+  it.each([...WRITES, 'announce_listx', 'announce_unread_count'])('AC-2754.3: 보는 중 POST /rest/v1/rpc/%s는 보내지 않고 403이다', async (name) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/${name}`, { method: 'POST', body: '{}' })
+    expect(base).not.toHaveBeenCalled()
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('{"code":"E-VIEW-READONLY"}')
+  })
+
+  it('AC-2754.3: 보는 중 바구니 announce — 받기 서명은 보내고, 올리기 서명·지우기는 막는다', async () => {
+    const sign = vi.fn(async () => new Response('{}', { status: 200 }))
+    expect((await readOnlyFetch(sign)(`${BASE}/storage/v1/object/sign/announce/0f8fad5b-d9cb-469f-a165-70867728950e`, { method: 'POST' })).status).toBe(200)
+    expect(sign).toHaveBeenCalledOnce()
+    const blocked: [string, string][] = [
+      ['POST', '/storage/v1/object/upload/sign/announce/0f8fad5b-d9cb-469f-a165-70867728950e'],
+      ['DELETE', '/storage/v1/object/announce'],
+    ]
+    for (const [method, path] of blocked) {
+      const base = vi.fn(async () => new Response('{}', { status: 200 }))
+      expect((await readOnlyFetch(base)(`${BASE}${path}`, { method })).status).toBe(403)
+      expect(base).not.toHaveBeenCalled()
+    }
   })
 })
 

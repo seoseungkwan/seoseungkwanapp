@@ -1,7 +1,7 @@
 -- 통계 탭 관점별 정리(stats-board): 저장본 표 stats_snapshots 넓히기(기간 열쇠 ytd · 칸 board · board 몸 1,048,576바이트),
 -- 새 표 넷 stats_report_templates(보고 틀 이름·항목 차례) · stats_ad_costs(달·광고비) · stats_doctor_goals(달·원장님 코드·내원·신환·매출 목표)
 -- · stats_group_goals(묶음 열쇠·주 목표 건수), 정의자 함수 stats_peer_medians(비슷한 병원 가운데값)
--- (spec stats-board REQ-10008 AC-10008.1~5, design.md §6. 비슷한 병원 가운데값은 ADR-066)
+-- (spec stats-board REQ-10008 AC-10008.1~5, design.md §6. 비슷한 병원 가운데값은 ADR-068)
 --
 -- 실행: 운영자가 Supabase 관리 화면 → SQL Editor에 이 파일 전체를 붙여 한 번 실행한다(사용자가 OK한 뒤에만. 앱·CLI는 실행하지 않는다).
 -- 먼저 20261028000000_auth.sql(hospitals)·20261030000000_precheck_settings.sql(touch_updated_at())·

@@ -186,6 +186,35 @@ describe('AC-8108.3 데스크의 자료실(/library)', () => {
   })
 })
 
+// 데스크는 공지사항 탭이 없고 주소로 와도 막힌다 (announce AC-2759.4 — 데스크에게는 탭·숫자·창 모두 없음). DeskGate 코드는 그대로이고 지금 동작을 고정한다:
+// /announce는 데스크 주소(isDeskPath) 밖이라 막힌 화면이다(읽기 권한도 RLS가 원장·관리자만)
+describe('AC-2759.4 데스크의 공지사항(/announce)', () => {
+  it.each(['/announce', '/announce/x'])('AC-2759.4: %s는 isDeskPath가 거짓이고 DeskGate는 본문 대신 지금 막힌 화면(글·[수납일지로 가기] 그대로)을 그린다. 수납일지로 바꾸지 않는다', (path) => {
+    expect(isDeskPath(path)).toBe(false)
+    pathname.mockReturnValue(path)
+    render(gate())
+    expect(screen.queryByText('본문')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(TITLE)
+    expect(screen.getByText(LEAD).tagName).toBe('P')
+    const link = screen.getByRole('link', { name: '수납일지로 가기' })
+    expect(link.getAttribute('href')).toBe('/sunap')
+    expect(screen.getAllByRole('link')).toEqual([link])
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it('AC-2759.4: 데스크 탭을 숨겨도 /announce는 막힌 화면 그대로다', () => {
+    pathname.mockReturnValue('/announce')
+    render(
+      <DeskGate hidden={['/sunap']}>
+        <p>본문</p>
+      </DeskGate>,
+    )
+    expect(screen.queryByText('본문')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(TITLE)
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+})
+
 describe('AC-6306.2 RoleProvider·useDesk', () => {
   function Probe() {
     return <p>{useDesk() ? '데스크' : '원장'}</p>
