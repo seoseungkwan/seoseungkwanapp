@@ -15,7 +15,7 @@
 - AC: AC-10001.1, AC-10001.2, AC-10001.3, AC-10001.4, AC-10001.5, AC-10001.6, AC-10001.7, AC-10007.2, AC-10024.2
 - Files: src/types/statsBoard.ts, src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts, src/components/stats/board/collect/*.ts, src/components/stats/board/models/*.ts, src/components/stats/board/custom/*.tsx, src/components/stats/board/report/print.ts, src/components/stats/board/export/download.ts, src/lib/analytics/board/*.ts, src/lib/payload/board/*.ts, src/guardrails.test.ts
 - Tests: src/components/stats/board/registry.test.ts, src/components/stats/board/collect/index.test.ts, src/components/stats/board/models/index.test.ts, src/lib/analytics/board/index.test.ts, src/lib/payload/board/index.test.ts, src/guardrails.test.ts
-- TDD: required — `registry.test.ts`는 `docs/mockups/stats-board/notes.md` 표를 읽어 줄마다 견준다(73 이름과 [?] 글 넷은 requirements.md 글). 타입은 design.md §1~§3 그대로. 빈 자리: `collect/<탭>.ts`(slice 타입 `{}` · `collect<탭>` → `{}`), `models/<탭>.ts`(`MODELS = {}`), `custom/<탭>.tsx`(`CUSTOM = {}`), `lib/analytics/board/<탭>.ts`(`XTotals` · `computeX = () => null`), `lib/payload/board/<탭>.ts`(null만 받음), `report/print.ts`(`printReport` 던짐 없이 아무것도 안 함), `export/download.ts`(`downloadHtml` 같음). `<탭>` 여덟 = summary · revenue · patients · retention · rx · people · ops · bitCheck. 묶음 파일 `index`는 이 TASK만 고친다. `computeBoard`는 탭 셈이 던지면 그 탭만 null. 모델이 없는 항목은 `{ kind: 'empty', note: { title: '', text: '준비 중' } }`(Phase 2 뒤 0개여야 함 — TASK-21이 시험). 울타리 시험에 `lib/analytics/board`·`lib/payload/board`가 들어가는지 확인한다
+- TDD: required — `registry.test.ts`는 `docs/mockups/stats-board/notes.md` 표를 읽어 줄마다 견준다([?] 글 셋(39 · 66 · 92)은 requirements.md 글). 타입은 design.md §1~§3 그대로. 빈 자리: `collect/<탭>.ts`(slice 타입 `{}` · `collect<탭>` → `{}`), `models/<탭>.ts`(`MODELS = {}`), `custom/<탭>.tsx`(`CUSTOM = {}`), `lib/analytics/board/<탭>.ts`(`XTotals` · `computeX = () => null`), `lib/payload/board/<탭>.ts`(null만 받음), `report/print.ts`(`printReport` 던짐 없이 아무것도 안 함), `export/download.ts`(`downloadHtml` 같음). `<탭>` 여덟 = summary · revenue · patients · retention · rx · people · ops · bitCheck. 묶음 파일 `index`는 이 TASK만 고친다. `computeBoard`는 탭 셈이 던지면 그 탭만 null. 모델이 없는 항목은 `{ kind: 'empty', note: { title: '', text: '준비 중' } }`(Phase 2 뒤 0개여야 함 — TASK-21이 시험). 울타리 시험에 `lib/analytics/board`·`lib/payload/board`가 들어가는지 확인한다
 
 ## TASK-2: SQL — 저장본 넓히기 · 새 표 넷 · 비슷한 병원 함수
 - Phase: 1
@@ -41,13 +41,13 @@
 - Tests: src/components/stats/StatsScreen.test.tsx, supabase/statsSnapshots.rls.test.ts
 - TDD: required — 켜는 조건: (보는 중 또는 이 기기에서 불러올 수 없음) · 의사랑 아님 · 이 창 불러오기 0 · 병원 정보 읽음. 상태 줄은 켜졌으면 저장본 칸(`snapshotItems`)을 쓴다. RLS 시험은 지금 정책으로 원장 내 병원만 · 다른 병원 0줄을 못 박는다(SQL 바꾸지 않음)
 
-## TASK-5: 도우미 0.18.0 · stats.rows 답 v7 (48 · 49 · 59 · 73 · 79)
+## TASK-5: 도우미 0.18.0 · stats.rows 답 v7 (48 · 49 · 59 · 79)
 - Phase: 1
-- REQ: REQ-10018, REQ-10017, REQ-10024
-- AC: AC-10018.1, AC-10018.2, AC-10018.3, AC-10018.4, AC-10018.5, AC-10017.1, AC-10017.2, AC-10024.3
-- Files: helper/src/Precheck.Core/Stats/StatsSql.cs, helper/src/Precheck.Core/Stats/StatsRows.cs, helper/src/Precheck.Core/Stats/StatsPayload.cs, helper/src/Precheck.Core/Stats/StatsWaits.cs, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/workers/stats/helperData.ts, src/workers/stats/helperData.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, helper/tests/helper-stats-speed.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsRows.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsWaits.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, src/components/revisit/run/preview.test.ts
+- REQ: REQ-10018
+- AC: AC-10018.1, AC-10018.2, AC-10018.4, AC-10018.5
+- Files: helper/src/Precheck.Core/Stats/StatsSql.cs, helper/src/Precheck.Core/Stats/StatsRows.cs, helper/src/Precheck.Core/Stats/StatsPayload.cs, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/workers/stats/helperData.ts, src/workers/stats/helperData.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, helper/tests/helper-stats-speed.dotnet.test.ts, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsRows.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, src/components/revisit/run/preview.test.ts
 - Tests: helper/tests/stats-rows.dotnet.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts, helper/tests/helper-stats-speed.dotnet.test.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, src/workers/stats/helperData.test.ts
-- TDD: required — 가짜 DB로 새 문장 넷의 글자·IsAllowed·Sections 수, v7 열쇠 차례(doses 뒤 sexes · dx · nonPays · waits · waitSkips), v6 열쇠 값 그대로. `StatsWaits.Fold`는 분 셈(음수 'neg' · 180 넘음 'over' · 빈 시각 'none'), 같은 칸 더하기, 접수 줄을 내보내지 않음을 시험한다. 판 번호를 박은 시험은 0.18.0으로만 고친다. `helperData.ts`는 v6 · v7 둘 다 받고 `StatsRowsExtra`에 optional 다섯 칸(모양은 design.md §5) — Phase 2 탭 TASK가 이 타입을 쓴다
+- TDD: required — 가짜 DB로 새 문장 셋(성별 · 상병 · 비급여)의 글자·IsAllowed·Sections 수, v7 열쇠 차례(doses 뒤 sexes · dx · nonPays, 그 밖 열쇠 없음), v6 열쇠 값 그대로. 대기 시각 칸(OcmStrDtm 등)은 읽지 않는다(73 뺌). 판 번호를 박은 시험은 0.18.0으로만 고친다. `helperData.ts`는 v6 · v7 둘 다 받고 `StatsRowsExtra`에 optional 세 칸(모양은 design.md §5) — Phase 2 탭 TASK가 이 타입을 쓴다
 
 ## TASK-6: 카드 틀 · 증감 한 모양 · 그림
 - Phase: 2
@@ -137,13 +137,13 @@
 - Tests: src/lib/analytics/board/people.test.ts, src/lib/payload/board/people.test.ts, src/components/stats/board/collect/people.test.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx
 - TDD: required — 원장님 매출은 TASK-3의 고친 doctorStats 결과(저장본 bit `doctors`)를 쓴다. 53a~53d는 지금 doctorRx(저장본 rx 칸). 54 · 55는 지금 report/injRate · InjWeekPaper 셈을 import해 쓴다(그 파일은 고치지 않음). 원장님 줄 메모(DoctorLineEditor)는 custom으로 감싼다
 
-## TASK-17: 운영·예약 탭 13개 · 대기 시간 (73)
+## TASK-17: 운영·예약 탭 12개
 - Phase: 2
-- REQ: REQ-10016, REQ-10017, REQ-10004
-- AC: AC-10016.1, AC-10016.2, AC-10016.3, AC-10016.4, AC-10017.2, AC-10017.3, AC-10017.4, AC-10017.5, AC-10017.6, AC-10004.7
-- Files: src/lib/analytics/board/ops.ts, src/lib/analytics/board/ops.test.ts, src/lib/analytics/board/waits.ts, src/lib/analytics/board/waits.test.ts, src/lib/payload/board/ops.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.tsx, src/components/stats/board/custom/ops.test.tsx, src/components/stats/board/fixtures/ops.ts
-- Tests: src/lib/analytics/board/ops.test.ts, src/lib/analytics/board/waits.test.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.test.tsx
-- TDD: required — `waits.ts`: 칸 묶음 → 가운데값(⌈n/2⌉번째) · 30분 이상 몫 · 요일×시 칸(5건 미만 null) · 원장님별 · 뺀 수 · 시각 없음. 저장은 분 칸 묶음 합계(최대 181칸 × w/s × 원장님)이고 12달 선은 `months`. 진료시간·근무표가 없으면 75 · 76은 빈 자리
+- REQ: REQ-10016, REQ-10004
+- AC: AC-10016.1, AC-10016.2, AC-10016.3, AC-10016.4, AC-10004.7
+- Files: src/lib/analytics/board/ops.ts, src/lib/analytics/board/ops.test.ts, src/lib/payload/board/ops.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.tsx, src/components/stats/board/custom/ops.test.tsx, src/components/stats/board/fixtures/ops.ts
+- Tests: src/lib/analytics/board/ops.test.ts, src/lib/payload/board/ops.test.ts, src/components/stats/board/collect/ops.test.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/custom/ops.test.tsx
+- TDD: required — 12달 그림(77)은 `months`를 읽는다. 진료시간·근무표가 없으면 75 · 76은 빈 자리. 대기 시간(73)은 뺐다(카드 · 셈 파일 없음)
 
 ## TASK-18: 통계 설정 칸 (광고비 · 원장님별 목표 · 묶음 주 목표) · 새 표 읽기·쓰기
 - Phase: 2
