@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
@@ -236,6 +236,50 @@ describe('AC-001.2 환자 자료 구역: Supabase·lib/auth import 금지', SLOW
   it('안내는 lib/auth를 말한다', async () => {
     const messages = (await lint("import { gate } from '@/lib/auth/gate'", 'src/lib/analytics/probe.ts')).map((m) => m.message)
     expect(messages.join('\n')).toContain('lib/auth')
+  })
+})
+
+describe('AC-10024.2 통계 카드 셈(lib/analytics/board/**)·board 몸 검사(lib/payload/board/**)도 환자 자료 구역 울타리 아래 있다', SLOW, () => {
+  const BOARD_DIRS = ['src/lib/analytics/board', 'src/lib/payload/board']
+  const TABS = ['summary', 'revenue', 'patients', 'retention', 'rx', 'people', 'ops']
+
+  it.each(BOARD_DIRS)('AC-10024.2: %s 안에서 네트워크·console·브라우저 저장소가 막힌다', async (dir) => {
+    const filePath = `${dir}/probe.ts`
+    expect(await errorRules("fetch('x')", filePath)).toContain('no-restricted-globals')
+    expect(await errorRules("self.fetch('x')", filePath)).toContain('no-restricted-properties')
+    expect(await errorRules("new WebSocket('x')", filePath)).toContain('no-restricted-globals')
+    expect(await errorRules("navigator.sendBeacon('x')", filePath)).toContain('no-restricted-properties')
+    expect(await errorRules('console.log(1)', filePath)).toContain('no-console')
+    expect(await errorRules("localStorage.setItem('k', 'v')", filePath)).toContain('no-restricted-globals')
+    expect(await errorRules("indexedDB.open('x')", filePath)).toContain('no-restricted-globals')
+  })
+
+  it.each(BOARD_DIRS)('AC-10024.2: %s 안에서 React·Next·supabase·lib/auth·lib/storage import가 막힌다', async (dir) => {
+    const filePath = `${dir}/probe.ts`
+    for (const code of [
+      "import React from 'react'",
+      "import { NextResponse } from 'next/server'",
+      "import { createClient } from '@supabase/supabase-js'",
+      "import { supabaseBrowser } from '@/lib/supabase/browser'",
+      "import { gate } from '@/lib/auth/gate'",
+      "import { readDays } from '@/lib/storage/stats'",
+    ]) {
+      expect(await errorRules(code, filePath), code).toContain('no-restricted-imports')
+    }
+    expect(await errorRules("export const load = async () => await import('react')", filePath)).toContain('no-restricted-syntax')
+    expect(await errorRules('export const A = () => <div />', `${dir}/probe.tsx`)).toContain('no-restricted-syntax')
+  })
+
+  it('AC-10024.2: 실제 파일(묶음 index · input · 탭 일곱)이 있고 울타리 오류 없이 지난다', async () => {
+    const analytics = readdirSync(join(root, 'src/lib/analytics/board')).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    const payload = readdirSync(join(root, 'src/lib/payload/board')).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    for (const name of ['index.ts', 'input.ts', ...TABS.map((tab) => `${tab}.ts`)]) expect(analytics).toContain(name)
+    for (const name of ['index.ts', ...TABS.map((tab) => `${tab}.ts`)]) expect(payload).toContain(name)
+    const files = [...analytics.map((name) => `src/lib/analytics/board/${name}`), ...payload.map((name) => `src/lib/payload/board/${name}`)]
+    for (const file of files) {
+      const errors = (await lint(readFileSync(join(root, file), 'utf8'), file)).filter((m) => m.severity === 2)
+      expect(errors, file).toEqual([])
+    }
   })
 })
 
