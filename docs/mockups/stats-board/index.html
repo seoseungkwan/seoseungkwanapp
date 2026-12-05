@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통계 탭 관점별 정리 시안</title>
+<!--
+  통계 탭(/stats) 관점별 정리 + 보고 탭(체크한 것만) 시안. 한 파일(글꼴만 src/app/fonts/ Pretendard를 상대 경로로 불러옴).
+  탭 8: 요약 · 매출 · 환자 · 재방문·이탈 · 진료·처방 · 원장님·치료사 · 운영·예약 · 보고. 카드 100개(항목 목록 101개에서 합치고 나눔, notes.md).
+  ?s=summary|revenue|patients|retention|rx|people|ops|report · &fold=1 묶음 모두 접힘 · &new=1 새로 생기는 항목에 '새' 표시 · &t=monthly|weekly|marketing|sentence|monthreport|injweek 보고 틀
+  색·글자는 앱 토큰(src/app/globals.css :root, 통계 탭은 --st-*)만 쓴다. 숫자·이름은 모두 지어낸 값이다(샘플정형외과의원, 원장 A·원장 B, 치료사 1~3).
+  오늘은 2026-12-05 (토)로 고정. 어디로도 보내지 않는다. PC 화면만(폰 모양 없음). 받는 HTML 시안은 report.html.
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+:root { --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+/* 앱 토큰(src/app/globals.css :root · 통계 탭 --st-*) */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1; --st-line-2: #CBD3DF;
+  --st-f90: #0D9488; --st-ret: #6B89BF; --st-ref: #B7791F;
+  --st-h0: #F1F4F8; --st-h1: #DCE8FC; --st-h2: #B5CEF8; --st-h3: #7FA9F1; --st-h4: #3F7BE6; --st-h5: #1D4ED8;
+  --st-r: 14px; --st-r-sm: 8px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  --elev: 0 1px 2px rgb(17 24 39 / 6%), 0 6px 16px rgb(17 24 39 / 10%);
+  --mono: 'Cascadia Mono', Consolas, 'D2Coding', ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--st-canvas); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+svg { flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.mono { font-family: var(--mono); font-size: .92em; letter-spacing: -.01em; }
+.up { color: var(--positive); } .down { color: var(--negative); } .flat { color: var(--st-ink-2); }
+
+/* 단추 */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; }
+.btn:hover { background: var(--canvas); }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-strong); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; border-radius: var(--r); }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tbtn.sm { height: 28px; font-size: 12.5px; }
+.chev { transition: transform .15s; }
+[aria-expanded="true"] > .chev { transform: rotate(180deg); }
+.seg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.seg button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { background: var(--canvas); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.seg.sm button { height: 26px; padding: 0 9px; font-size: 12px; }
+.sel { height: 32px; padding: 0 28px 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%235B6B82' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center; appearance: none; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.toast { position: fixed; left: 50%; bottom: 28px; z-index: 50; transform: translateX(-50%); max-width: 640px; padding: 10px 16px; border-radius: 8px; background: var(--st-ink); color: #fff; font-size: 13.5px; line-height: 20px; box-shadow: var(--elev); }
+
+/* 카드 */
+.row { display: grid; gap: 16px; }
+.row + .row { margin-top: 16px; }
+.row.s3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.row.s4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.row.m2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.card { position: relative; min-width: 0; display: flex; flex-direction: column; border-radius: var(--st-r); background: var(--surface); padding: 16px 20px 16px; box-shadow: var(--st-card-shadow); scroll-margin-top: 180px; }
+.ch { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; }
+.ch h3 { margin-right: 2px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.ch-sp { flex: 1 1 0; min-width: 0; }
+.ptag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--st-h0); color: var(--st-muted); font-size: 11.5px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.ptag.fixed { background: #F5EEDF; color: #8A5A12; }
+.ptag.partial { background: repeating-linear-gradient(135deg, #FDF4E3 0 4px, #F6E3BD 4px 8px); color: #8A4B08; font-weight: 600; }
+.ptag.na { background: #EEF1F5; color: var(--st-muted); }
+.newb { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 600; }
+.acts { position: absolute; top: 0; right: -8px; display: inline-flex; align-items: center; gap: 0; }
+.acts .rxsel select { width: 28px; height: 28px; max-width: none; padding: 0; border: 0; border-radius: 6px; color: transparent; cursor: pointer; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%235B6B82' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M2.5 3h11l-4.25 5.25v4.5l-2.5-1.25V8.25z'/%3E%3C/svg%3E") no-repeat center; }
+.acts .rxsel select:hover { background-color: var(--st-canvas); }
+.acts .rxsel select.on { background-color: var(--accent-soft); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='%23DCE8FC' stroke='%231D4ED8' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M2.5 3h11l-4.25 5.25v4.5l-2.5-1.25V8.25z'/%3E%3C/svg%3E"); }
+.acts .rxsel option, .acts .rxsel optgroup { color: var(--ink); }
+.ptag.rxon { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.ib { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--st-muted); display: inline-grid; place-items: center; }
+.ib:hover { background: var(--st-canvas); color: var(--st-ink); }
+.ib.on, .ib[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+.rxsel select { height: 26px; max-width: 150px; padding: 0 22px 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r); appearance: none; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='none' stroke='%235B6B82' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 7px center; font-size: 12px; color: var(--st-ink-2); }
+.rxsel select.on { border-color: var(--accent); color: var(--accent-strong); background-color: var(--accent-soft); font-weight: 600; }
+.how { margin-top: 8px; padding: 10px 12px; border-radius: var(--st-r-sm); background: var(--st-canvas); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.hl { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.big { font-size: 28px; line-height: 36px; font-weight: 600; color: var(--st-ink); letter-spacing: -.01em; white-space: nowrap; }
+.big small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); }
+.phrase { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--st-ink); }
+.dl { font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.cseg { margin-left: auto; align-self: center; }
+.viz { margin-top: 12px; min-width: 0; }
+.viz.s { min-height: 56px; display: flex; flex-direction: column; justify-content: flex-end; }
+.viz.auto { min-height: 0; }
+.cmp { margin-top: auto; padding-top: 10px; font-size: 12.5px; line-height: 18px; color: var(--st-muted); }
+.card.dim { background: #FAFBFC; box-shadow: none; outline: 1px dashed var(--st-line-2); outline-offset: -1px; }
+.card.dim .hl, .card.dim .viz, .card.dim .cmp { opacity: .42; filter: grayscale(.6); }
+
+/* 그래프 부품 */
+.g-svg { display: block; overflow: visible; }
+.g-svg text { font-family: var(--ui); }
+.lg { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 6px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.lg span { display: inline-flex; align-items: center; gap: 6px; }
+.lg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.dn { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.dn > svg { flex: none; }
+.dn-l { flex: 1 1 220px; display: grid; gap: 4px; min-width: 0; }
+.dn-l li { display: grid; grid-template-columns: 10px minmax(56px, 1fr) auto 48px; gap: 8px; align-items: center; font-size: 13px; line-height: 22px; color: var(--st-ink-2); }
+.dn-l i { width: 10px; height: 10px; border-radius: 2px; }
+.dn-l b { font-weight: 600; color: var(--st-ink); text-align: right; }
+.dn-l em { font-style: normal; color: var(--st-muted); text-align: right; }
+.rk { display: grid; gap: 7px; }
+.rk-row { display: grid; grid-template-columns: var(--lw, 104px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 13px; line-height: 20px; }
+.rk-l { color: var(--st-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rk-t { height: 12px; border-radius: 3px; background: var(--st-h0); overflow: hidden; }
+.rk-f { display: block; height: 100%; border-radius: 3px; }
+.rk-v { min-width: 64px; text-align: right; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.rk-v small { margin-left: 4px; font-weight: 400; color: var(--st-muted); }
+.rk-row.fade { opacity: .38; }
+.rk-row.hi .rk-l { color: var(--st-ink); font-weight: 600; }
+.fn .rk-t { height: 18px; }
+.heat { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 12px; line-height: 16px; table-layout: fixed; }
+.heat th { padding: 0 2px; font-weight: 500; color: var(--st-muted); white-space: nowrap; text-align: center; }
+.heat tbody th { text-align: left; width: 64px; color: var(--st-ink-2); }
+.heat td { height: 26px; border-radius: 3px; text-align: center; color: var(--st-ink); white-space: nowrap; }
+.heat .h0 { background: var(--st-h0); } .heat .h1 { background: var(--st-h1); } .heat .h2 { background: var(--st-h2); }
+.heat .h3 { background: var(--st-h3); } .heat .h4 { background: var(--st-h4); color: #fff; } .heat .h5 { background: var(--st-h5); color: #fff; }
+.heat .h-na { color: var(--faint); background: transparent; }
+.heat tr.fade td { opacity: .3; }
+.heat.coh td.n { background: none; color: var(--st-ink-2); }
+.heat.coh thead th:first-child { width: 72px; text-align: left; }
+.pg { display: grid; gap: 12px; }
+.pg-t { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 20px; }
+.pg-t span { color: var(--st-ink-2); }
+.pg-t b { margin-left: auto; font-weight: 600; color: var(--st-ink); }
+.pg-t b small { font-weight: 400; color: var(--st-muted); }
+.pg-t em { width: 52px; text-align: right; font-style: normal; font-weight: 600; color: var(--st-ink-2); }
+.pg-bar { position: relative; height: 10px; margin-top: 4px; border-radius: 999px; background: var(--st-h0); }
+.pg-bar span { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
+.pg-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--st-ink); }
+.pg-note { font-size: 12.5px; line-height: 18px; color: var(--warning); }
+.st4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.st4 > div { padding: 10px 12px; border-radius: var(--st-r-sm); background: var(--st-canvas); min-width: 0; }
+.st4 > div > span { display: block; font-size: 12.5px; line-height: 18px; color: var(--st-ink-2); }
+.st4 > div > b { display: block; margin-top: 2px; font-size: 22px; line-height: 30px; font-weight: 600; color: var(--st-ink); }
+.st4 > div > b small { margin-left: 2px; font-size: 13px; color: var(--st-ink-2); }
+.st4 > div > em { font-style: normal; font-size: 12px; color: var(--st-muted); }
+.sp-bar { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--st-h0); }
+.sp-bar span { display: block; height: 100%; }
+.sp-l { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; font-size: 12px; line-height: 18px; color: var(--st-ink-2); }
+.sp-l span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sp-l i { width: 8px; height: 8px; border-radius: 2px; }
+.spr { display: grid; gap: 8px; }
+.spr-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; }
+.spr-l { color: var(--st-ink-2); white-space: nowrap; }
+.spr .sp-bar { height: 22px; }
+.spr .sp-bar span { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11.5px; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.mini { display: grid; gap: 6px; }
+.mini > div { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 12.5px; line-height: 18px; }
+.mini-l { color: var(--st-ink-2); white-space: nowrap; }
+.mini-t { height: 10px; border-radius: 3px; background: var(--st-h0); overflow: hidden; }
+.mini-t span { display: block; height: 100%; border-radius: 3px; }
+.mini b { min-width: 52px; text-align: right; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.al { display: grid; gap: 6px; }
+.al-row { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border: 1px solid var(--st-line); border-radius: var(--st-r-sm); font-size: 14px; line-height: 22px; color: var(--st-ink-2); }
+.al-row i { width: 14px; flex: none; font-style: normal; font-weight: 700; }
+.al-row.up i { color: var(--positive); } .al-row.down i { color: var(--negative); } .al-row.warn i { color: var(--warning); }
+.al-row b { color: var(--st-ink); font-weight: 600; }
+.al-row em { margin-left: auto; flex: none; font-style: normal; font-size: 12px; color: var(--st-muted); }
+.tl { display: grid; gap: 2px; }
+.tl li { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--st-line); font-size: 13.5px; line-height: 20px; color: var(--st-ink-2); }
+.tl li:last-child { border-bottom: 0; }
+.tl i { width: 12px; font-style: normal; font-size: 11px; }
+.tl b { margin-left: auto; font-weight: 600; }
+.tl span b { margin: 0; color: var(--st-ink); }
+.dots { display: flex; flex-wrap: wrap; gap: 5px; }
+.dots i { width: 12px; height: 12px; border-radius: 3px; background: #BFE3CB; }
+.dots i.w { background: #F2B65A; }
+.tw { min-width: 0; overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tbl th { height: 32px; padding: 0 10px; border-bottom: 1px solid var(--st-line-2); text-align: right; font-weight: 500; color: var(--st-muted); white-space: nowrap; }
+.tbl td { height: 34px; padding: 0 10px; border-bottom: 1px solid var(--st-line); text-align: right; white-space: nowrap; color: var(--st-ink); }
+.tbl .l { text-align: left; padding-left: 0; }
+.tbl tr.hi td { background: var(--accent-soft); font-weight: 600; }
+.tbl tr.fade td { color: var(--st-muted); }
+.tbl tr.tot td { font-weight: 600; border-top: 1px solid var(--st-line-2); border-bottom: 0; }
+.t-foot { margin-top: 8px; font-size: 12px; line-height: 18px; color: var(--st-muted); }
+.more-rows { margin-top: 4px; }
+.ib-bar { display: inline-block; width: 56px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--st-h0); vertical-align: middle; overflow: hidden; }
+.ib-bar i { display: block; height: 100%; background: var(--st-h4); }
+.pr { display: grid; gap: 10px; }
+.pr-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: center; font-size: 13px; }
+.pr-l { color: var(--st-ink-2); font-weight: 500; }
+.pr-bars { display: grid; gap: 3px; }
+.pr-b { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 8px; align-items: center; }
+.pr-b span { display: block; height: 10px; border-radius: 3px; }
+.pr-b b { font-size: 12.5px; font-weight: 600; color: var(--st-ink); text-align: right; }
+.cmpt { display: grid; gap: 6px; }
+.cmpt-h, .cmpt-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 64px; gap: 12px; align-items: center; font-size: 13px; }
+.cmpt-h { font-size: 12px; color: var(--st-muted); }
+.cmpt-h span:nth-child(2), .cmpt-h span:nth-child(3) { display: none; }
+.cmpt-l { color: var(--st-ink-2); }
+.cmpt-bars { display: grid; gap: 3px; }
+.cmpt-bars > div { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; align-items: center; }
+.cmpt-bars span { display: block; height: 10px; border-radius: 3px; }
+.cmpt-bars b { font-size: 12.5px; font-weight: 600; color: var(--st-ink); text-align: right; }
+.cmpt-row em { font-style: normal; font-size: 12px; font-weight: 600; text-align: right; }
+.tri { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; }
+.tri h4 { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--st-ink); }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12.5px; color: var(--st-ink-2); }
+.chip i { font-style: normal; color: var(--st-muted); }
+.rxt tr.grp td { font-weight: 600; }
+.rxt tr.code td { color: var(--st-ink-2); font-size: 12.5px; background: #FAFBFD; }
+.rxt tr.code td.l { padding-left: 26px; }
+.rxt tbody tr { cursor: pointer; }
+.rxt tbody tr:hover td { background: var(--st-canvas); }
+.rxt tr.hi td { background: var(--accent-soft); }
+.rxt th { padding: 0 4px; }
+.rxt th:first-child { padding-left: 0; }
+.sort { height: 30px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--st-muted); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.sort:hover { background: var(--st-canvas); color: var(--st-ink); }
+.sort.on { color: var(--accent-strong); font-weight: 600; }
+.xp { width: 20px; height: 20px; margin-right: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--st-muted); font-size: 11px; }
+.xp:hover { background: var(--st-line); }
+
+/* 묶음(그룹) */
+.grp { margin-top: 28px; }
+.grp-h { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-bottom: 12px; scroll-margin-top: 180px; }
+.grp-h h2 { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--st-ink); }
+.grp-h .gc { font-size: 12.5px; color: var(--st-muted); }
+.grp-h .fold { margin-left: auto; }
+.gkey { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 0; padding: 12px 18px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); font-size: 13.5px; line-height: 22px; color: var(--st-ink-2); }
+.gkey > span { padding: 0 16px; border-left: 1px solid var(--st-line); white-space: nowrap; }
+.gkey > span:first-child { padding-left: 0; border-left: 0; }
+.gkey b { margin-left: 4px; font-weight: 600; color: var(--st-ink); }
+.gkey .dl { margin-left: 4px; font-size: 12.5px; }
+.gkey .more { color: var(--st-muted); }
+
+/* 요약 4칸 */
+.sumrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.scell { position: relative; display: block; min-width: 0; padding: 14px 20px 14px; color: inherit; text-decoration: none; border-radius: var(--st-r); }
+.scell + .scell::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--st-line); }
+a.scell:hover { background: var(--st-canvas); }
+.scell .l { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--st-ink-2); }
+.scell .v { margin-top: 2px; font-size: 26px; line-height: 34px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.scell .v small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); }
+
+body { background: var(--surface); }
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mdesc { font-size: 13px; line-height: 20px; color: var(--muted); }
+.seglinks { display: flex; flex-wrap: wrap; gap: 4px; }
+.seglinks a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seglinks a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+/* 앱 틀 (머리줄 56 + 선 1 + 탭 44 + 선 1 = 102px, 붙음) */
+.apphead { position: sticky; top: 0; z-index: 20; }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; background: var(--surface); }
+.navbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.nav-in { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 24px; }
+.nav-in > :first-child { margin-left: -12px; }
+.nav-in a { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.nav-in a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.nav-in a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+main { background: var(--st-canvas); min-height: 100vh; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; min-width: 0; }
+.wrap h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+/* 기간 한 줄 */
+.pline { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); font-size: 13.5px; color: var(--st-ink-2); }
+.pline .pl-cap { font-weight: 600; color: var(--st-ink); }
+.pline .pl-r b { font-weight: 600; color: var(--st-ink); }
+.pline .vsep { width: 1px; height: 20px; background: var(--st-line); }
+.stchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--positive-soft); color: var(--positive); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.stchip i { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); }
+.pline .pl-sp { flex: 1; }
+/* 탭 줄 */
+.stabs { position: sticky; top: 102px; z-index: 15; margin: 16px -24px 0; padding: 8px 24px; display: flex; align-items: center; gap: 16px; background: var(--st-canvas); border-bottom: 1px solid var(--st-line); }
+.stabs-in { display: flex; flex: 1 1 auto; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.stab { height: 36px; padding: 0 14px; display: inline-flex; flex: none; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: none; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink-2); white-space: nowrap; }
+.stab:hover { background: var(--st-line); }
+.stab[aria-selected="true"] { background: var(--st-ink); color: #fff; }
+.stab .n { font-size: 11.5px; font-weight: 500; color: var(--st-muted); }
+.stab[aria-selected="true"] .n { color: #B8C4D8; }
+.stab.rep { margin-left: 6px; position: relative; }
+.stab.rep::before { content: ""; position: absolute; left: -5px; top: 9px; bottom: 9px; width: 1px; background: var(--st-line-2); }
+.plabel { flex: none; font-size: 12.5px; line-height: 18px; color: var(--st-muted); white-space: nowrap; }
+.plabel b { font-weight: 600; color: var(--st-ink-2); }
+/* 왼쪽 차례 + 본문 */
+.layout { margin-top: 20px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.toc { position: sticky; top: 172px; display: grid; gap: 2px; padding: 12px 8px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.toc-h { padding: 0 10px 6px; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--st-muted); }
+.toc a { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; font-size: 13.5px; font-weight: 500; color: var(--st-ink-2); text-decoration: none; }
+.toc a:hover { background: var(--st-canvas); }
+.toc a.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.toc a span { font-size: 12px; color: var(--st-muted); font-weight: 500; }
+.toc .toc-f { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--st-line); }
+.toc .toc-f .tbtn { width: 100%; justify-content: flex-start; padding: 0 10px; }
+.tabtop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.tabtop h2 { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--st-ink); }
+.tabtop .tc { font-size: 13px; color: var(--st-muted); }
+.tabtop .tbtn { margin-left: auto; }
+.rxban { margin-top: 16px; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: var(--st-r-sm); background: var(--accent-soft); color: var(--accent-strong); font-size: 13.5px; }
+.rxban b { font-weight: 600; }
+.rxban .tbtn { margin-left: auto; }
+@media (max-width: 1279px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .toc { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0; background: none; box-shadow: none; margin-bottom: 16px; }
+  .toc-h { padding: 0 4px 0 0; }
+  .toc a { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 13px; }
+  .toc .toc-f { margin: 0 0 0 auto; padding: 0; border: 0; }
+  .toc .toc-f .tbtn { width: auto; }
+}
+/* 더 보기 판 */
+.menu { position: absolute; z-index: 40; width: 200px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--elev); }
+.menu button { display: block; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r); background: none; text-align: left; font-size: 13.5px; color: var(--ink-2); }
+.menu button:hover { background: var(--canvas); color: var(--ink); }
+/* 보고 탭 */
+.rbar { margin-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.rbar label.f { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--st-ink); }
+.rbar .chg { font-size: 12.5px; font-weight: 600; color: var(--warning); }
+.rbar .rr { font-size: 13px; color: var(--st-muted); }
+.rbar .rr b { color: var(--st-ink); font-weight: 600; }
+.rbar .sp { flex: 1; }
+.rbar input[type="date"] { height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 13px; color: var(--ink-2); }
+.rlay { margin-top: 16px; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1279px) { .rlay { grid-template-columns: 280px minmax(0, 1fr); gap: 16px; } }
+.clist { position: sticky; top: 172px; display: flex; flex-direction: column; max-height: calc(100vh - 188px); border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.cl-top { padding: 14px 14px 10px; border-bottom: 1px solid var(--st-line); display: grid; gap: 8px; }
+.cl-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); color: var(--muted); }
+.cl-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 13.5px; color: var(--ink); }
+.cl-n { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--st-ink-2); }
+.cl-n b { font-size: 15px; font-weight: 600; color: var(--accent-strong); }
+.cl-n .tbtn { height: 24px; font-size: 12.5px; }
+.cl-leg { font-size: 12px; line-height: 18px; color: var(--st-muted); }
+.cl-b { overflow-y: auto; padding: 6px 6px 12px; }
+.cl-th { width: 100%; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font-size: 14px; color: var(--st-ink); }
+.cl-th:hover { background: var(--st-canvas); }
+.cl-th b { font-weight: 600; }
+.cl-th .cl-k { margin-left: auto; font-size: 12px; color: var(--st-muted); }
+.cl-th .cl-k.some { color: var(--accent-strong); font-weight: 600; }
+.cl-g { padding: 2px 0 6px 8px; }
+.cl-gh, .cl-i { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 13px; line-height: 18px; color: var(--st-ink-2); cursor: pointer; }
+.cl-gh { font-size: 12px; font-weight: 600; color: var(--st-muted); }
+.cl-i { padding-left: 22px; }
+.cl-i:hover, .cl-gh:hover { background: var(--st-canvas); }
+.cl-i span { flex: 1; min-width: 0; }
+.cl-gh input, .cl-i input { appearance: none; flex: none; width: 15px; height: 15px; margin: 0; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.cl-gh input:checked, .cl-i input:checked, .cl-gh input:indeterminate { border-color: var(--accent); background: var(--accent); }
+.cl-gh input:checked::after, .cl-i input:checked::after { content: ""; width: 8px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); }
+.cl-gh input:indeterminate::after { content: ""; width: 8px; height: 2px; background: #fff; }
+.bitm { flex: none; padding: 0 5px; border-radius: 3px; background: #E6F4F2; color: #0F766E; font-size: 10.5px; line-height: 16px; font-style: normal; font-weight: 600; }
+.paper { min-width: 0; border-radius: var(--st-r); background: #EEF1F5; padding: 20px; }
+.paper-h { padding: 18px 22px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.paper-h .ph-c { font-size: 12.5px; font-weight: 600; color: var(--st-muted); }
+.paper-h h2 { margin-top: 2px; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--st-ink); }
+.paper-h h2 em { margin-left: 8px; font-size: 13px; font-style: normal; font-weight: 600; color: var(--warning); }
+.paper-h p { margin-top: 4px; font-size: 13px; color: var(--st-ink-2); }
+.pgrp { margin-top: 20px; }
+.pgrp-h { margin-bottom: 10px; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.pgrp-h span { color: var(--st-muted); font-weight: 500; }
+.pempty { margin-top: 16px; padding: 48px 24px; border: 1px dashed var(--st-line-2); border-radius: var(--st-r); text-align: center; color: var(--st-muted); }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <b>시안 · 통계 탭 관점별 정리 + 체크한 것만 보는 보고</b>
+  <p class="mdesc">숫자는 모두 지어낸 값이에요. 카드 100개를 7개 탭 · 묶음으로 나눴고, 보고 탭은 왼쪽에서 고른 카드만 오른쪽에 보여요. 받는 HTML 파일 모양은 <a href="report.html">report.html</a>.</p>
+  <nav class="seglinks" id="seglinks" aria-label="시안 상태"></nav>
+</div></div>
+<header class="apphead">
+  <div class="top"><div class="top-in">
+    <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"></rect><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"></path></svg>샘플정형외과의원</div>
+    <div class="top-r"><span>2026년 12월 5일 (토) 15:20 (KST)</span><span class="acct">demo@example.com</span></div>
+  </div></div>
+  <nav class="navbar" aria-label="주 메뉴"><div class="nav-in"><a href="#">대시보드</a><a href="#" aria-current="page">통계</a><a href="#">청구</a><a href="#">환자</a><a href="#">매출</a><a href="#">더보기</a></div></nav>
+</header>
+<main><div class="wrap">
+  <h1>통계</h1>
+  <div class="pline" id="pline"></div>
+  <div class="stabs" role="tablist" aria-label="통계 탭" id="stabs"></div>
+  <div id="body"></div>
+</div></main>
+<div class="menu" id="menu" hidden role="menu"></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="sbHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#E3ECFB"/><line x1="0" y1="0" x2="0" y2="6" stroke="#8FB0EE" stroke-width="2.6"/></pattern></defs></svg>
+<script>
+/* stats-board 시안 공용 코어 — 자료(지어낸 값) · 그래프 · 항목 100개 · 카드 모양. index.html · report.html 둘 다 이 파일을 그대로 품는다. */
+const SB = (() => {
+'use strict';
+const PAL = ['#2563EB', '#0D9488', '#6B89BF', '#B7791F', '#8B5CF6', '#DB2777', '#64748B', '#0EA5E9'];
+const C_NEW = '#2563EB', C_F90 = '#0D9488', C_RET = '#A9BBD9', C_A = '#2563EB', C_B = '#0D9488';
+const nf = (n) => Math.round(n).toLocaleString('ko-KR');
+const f1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
+const man = (n) => { n = Math.round(n); const e = Math.floor(n / 10000), r = n % 10000; return e ? (r ? `${e}억 ${nf(r)}` : `${e}억`) : nf(r); };
+const FMT = { int: nf, f1, man, won: nf };
+const fmtV = (n, f, u) => (f === 'man' ? `${man(n)}만원` : `${FMT[f](n)}${u}`);
+const pct = (n) => `${f1(n)}%`;
+function jo(w, a, b) { const ch = String(w).trim().slice(-1); const code = ch.charCodeAt(0); let bat = null; if (code >= 0xAC00 && code <= 0xD7A3) bat = (code - 0xAC00) % 28; else if (/[0-9]/.test(ch)) bat = { 0: 21, 1: 8, 2: 0, 3: 16, 4: 0, 5: 0, 6: 1, 7: 8, 8: 8, 9: 0 }[ch]; else bat = /[LMNRlmnr]/.test(ch) ? 8 : 0; if (a === '으로') return bat && bat !== 8 ? '으로' : '로'; return bat ? a : b; }
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function h32(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const u01 = (k) => (h32(String(k)) % 100000) / 100000;
+const jr = (k) => u01(k) * 2 - 1;
+function fit(arr, total) {
+  total = Math.round(total); const s = arr.reduce((a, b) => a + b, 0) || 1;
+  const out = arr.map((v) => Math.max(0, Math.round((v * total) / s)));
+  let diff = total - out.reduce((a, b) => a + b, 0), i = out.length - 1, guard = 0;
+  while (diff !== 0 && guard++ < 5000) { const st = diff > 0 ? 1 : -1; if (out[i] + st >= 0) { out[i] += st; diff -= st; } i = (i - 1 + out.length) % out.length; }
+  return out;
+}
+
+/* ── 기간 ─────────────────────────────────────────── */
+// 2025-01 … 2026-12 달마다 내원 크기(11월 = 1.0, 12월은 12/1–12/4만)
+const MONTHF = [.80, .77, .90, .92, .94, .90, .95, .92, .93, .94, .93, .94, .86, .82, .97, .99, 1.0, .96, 1.02, .98, .99, 1.01, 1.0, .15];
+const PER = {};
+PER.r30 = { kind: 'r30', key: 'r30', label: '최근 30일', short: '최근 30일', range: '11/5–12/4', prev: '지난 30일', prevRange: '10/6–11/4', cur: '이번', f: 1, end: 23 };
+for (let i = 11; i < 24; i++) {
+  const y = 2025 + Math.floor(i / 12), m = (i % 12) + 1, key = `${y}-${String(m).padStart(2, '0')}`;
+  const last = new Date(y, m, 0).getDate(), partial = i === 23;
+  PER[key] = { kind: 'month', key, y, m, idx: i, label: `${y}년 ${m}월`, short: `${m}월`, range: partial ? `${m}/1–${m}/4` : `${m}/1–${m}/${last}`, prev: m === 1 ? '12월' : `${m - 1}월`, cur: `${m}월`, f: MONTHF[i], partial, end: i };
+}
+PER.ytd = { kind: 'ytd', key: 'ytd', label: '올해 누적', short: '올해', range: '1/1–12/4', prev: '작년 같은 때', cur: '올해', f: MONTHF.slice(12).reduce((a, b) => a + b, 0), end: 23 };
+const PER_SELECT = ['r30', '2026-12', '2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12', 'ytd'];
+
+const DOC = {
+  all: { v: 1, p: 1, n: 1, w: 1, r: 0, name: '전체' },
+  A: { v: 0.617, p: 0.632, n: 0.639, w: 0.633, r: 1.6, name: '원장 A' },
+  B: { v: 0.383, p: 0.393, n: 0.361, w: 0.367, r: -2.4, name: '원장 B' },
+};
+/* ── 처방 묶음·코드(지어낸 코드) ───────────────────── */
+const RXG = [
+  { k: 'pt', name: '물리치료', v: 1670, p: 742, n: 172, w: 1940, rv: [41.2, 55.0, 64.1], once: 29.4, dp: 1.8, codes: [['PT101', '표층열 치료', 0.55], ['PT102', '간섭파 전류', 0.30], ['PT103', '견인 치료', 0.15]] },
+  { k: 'ij', name: '주사', v: 588, p: 361, n: 96, w: 2480, rv: [33.5, 47.9, 58.8], once: 34.0, dp: -3.2, codes: [['IJ201', '관절강 주사', 0.45], ['IJ202', '통증 유발점 주사', 0.35], ['IJ301', '신경 차단술', 0.20]] },
+  { k: 'ds', name: '도수치료', v: 412, p: 129, n: 58, w: 3120, rv: [52.1, 66.8, 74.5], once: 18.2, dp: 14.1, codes: [['DS030', '도수치료 30분', 0.35], ['DS060', '도수치료 60분', 0.65]] },
+  { k: 'us', name: '초음파', v: 301, p: 248, n: 64, w: 1060, rv: [28.4, 42.6, 55.1], once: 38.7, dp: 4.6, codes: [['US010', '근골격 초음파', 0.7], ['US020', '초음파 유도', 0.3]] },
+  { k: 'sw', name: '체외충격파', v: 236, p: 98, n: 31, w: 1520, rv: [44.0, 61.2, 70.3], once: 21.6, dp: -11.3, codes: [['SW100', '체외충격파 저강도', 0.6], ['SW200', '체외충격파 고강도', 0.4]] },
+  { k: 'la', name: 'LA', v: 128, p: 96, n: 22, w: 150, rv: [26.6, 40.6, 53.1], once: 39.1, dp: 6.7, codes: [['LA001', 'LA 주사', 1]] },
+  { k: 'ca', name: 'C-arm', v: 64, p: 41, n: 9, w: 160, rv: [12.5, 25.0, 43.8], once: 46.9, dp: -8.6, codes: [['CA100', 'C-arm 유도 시술', 1]] },
+  { k: 'cr', name: '냉동치료', v: 41, p: 28, n: 6, w: 70, rv: [30.0, 45.0, 55.0], once: 40.0, dp: 2.5, codes: [['CR010', '냉동치료', 1]] },
+];
+const TOT = { v: 2471, p: 1236, n: 263, w: 12340, rv: [38.2, 51.6, 62.4], once: 31.8 };
+function rxName(rx) { return RXF(rx).name; }
+function RXF(rx) {
+  if (!rx || rx === 'all') return { v: 1, p: 1, n: 1, w: 1, rv: null, once: null, name: '처방 전체' };
+  const [t, k] = rx.split(':');
+  if (t === 'g') { const g = RXG.find((x) => x.k === k); return { v: g.v / TOT.v, p: g.p / TOT.p, n: g.n / TOT.n, w: g.w / TOT.w, rv: g.rv, once: g.once, name: g.name, g }; }
+  const g = RXG.find((x) => x.codes.some((c) => c[0] === k)); const c = g.codes.find((cc) => cc[0] === k); const fr = c[2];
+  return { v: (g.v * fr) / TOT.v, p: (g.p * Math.min(1, fr * 1.15)) / TOT.p, n: (g.n * fr) / TOT.n, w: (g.w * fr) / TOT.w, rv: g.rv.map((r, i) => r + jr(k + i) * 2), once: g.once + jr(k) * 2, name: `${c[0]} ${c[1]}`, g, code: c };
+}
+const DEF = { per: 'r30', doc: 'all', rx: 'all', cmp: 'prev' };
+const isDef = (c) => c.per === 'r30' && c.doc === 'all' && c.rx === 'all' && c.cmp === 'prev';
+const ck = (c) => `${c.per}|${c.doc}|${c.rx}|${c.cmp}`;
+function sc(c, base, q) { if (q === 'x') return base; const pf = PER[c.per].f; return base * pf * DOC[c.doc][q] * RXF(c.rx)[q]; }
+function scNoPer(c, base, q) { if (q === 'x') return base; return base * DOC[c.doc][q] * RXF(c.rx)[q]; }
+function rt(c, base, key, over) {
+  if (isDef(c)) return base;
+  let v = (over != null ? over : base) + DOC[c.doc].r * (over != null ? 0.5 : 1);
+  if (c.rx !== 'all' && over == null) v += jr(c.rx + key) * 3;
+  v += jr(ck(c) + key) * 1.2;
+  return Math.min(99.5, Math.max(0.5, v));
+}
+function gr(c, key, dp, dy) {
+  let b = c.cmp === 'yoy' ? (dy != null ? dy : dp * 0.6) : dp;
+  if (c.per !== 'r30' && c.cmp !== 'yoy') b = b * 0.45 + jr(c.per + key) * 4;
+  if (!isDef(c)) b += jr(ck(c) + key + 'g') * Math.max(1.2, Math.abs(b) * 0.25);
+  return b;
+}
+const rnd = (n, f) => (f === 'f1' ? Math.round(n * 10) / 10 : Math.round(n));
+function dlt(now, prev, f, u, up = true) {
+  const diff = now - prev; const dir = Math.abs(diff) < (f === 'f1' ? 0.05 : 0.5) ? 'flat' : diff > 0 ? 'up' : 'down';
+  const rate = u.startsWith('%'); const a = Math.abs(diff);
+  const absT = rate ? `${f1(a)}%p` : f === 'man' ? `${man(a)}만원` : `${FMT[f](a)}${u}`;
+  const pctT = rate || !prev ? '' : `${diff >= 0 ? '+' : '−'}${f1(Math.abs((diff / prev) * 100))}%`;
+  const good = up === null || dir === 'flat' ? null : (dir === 'up') === up;
+  return { dir, absT, pctT, good };
+}
+// 숫자 하나 + 비교: q = v 내원 · p 환자 · n 신환 · w 돈 · r 비율 · x 그대로
+function V(c, key, base, q, f, u, dp, dy, up = true, over) {
+  const now = q === 'r' ? rt(c, base, key, over) : sc(c, base, q);
+  const g = gr(c, key, dp, dy); const prev = q === 'r' ? now - g : now / (1 + g / 100);
+  const N = rnd(now, f), P = rnd(prev, f);
+  return { n: N, p: P, f, u, d: dlt(N, P, f, u, up) };
+}
+const prevLabel = (c) => (c.cmp === 'yoy' ? (PER[c.per].kind === 'month' ? '작년 같은 달' : '작년 같은 때') : PER[c.per].prev);
+const curLabel = (c) => PER[c.per].cur;
+const cmpLine = (c, x) => `${prevLabel(c)} ${fmtV(x.p, x.f, x.u)} → ${curLabel(c)} ${fmtV(x.n, x.f, x.u)}`;
+
+/* ── 날짜·달 묶음 ─────────────────────────────────── */
+function daysOf(c) {
+  const p = PER[c.per];
+  if (p.kind === 'ytd') return { labels: Array.from({ length: 12 }, (_, i) => `${i + 1}월`), w: MONTHF.slice(12), monthly: true, partial: 11 };
+  let s, e;
+  if (p.kind === 'r30') { s = new Date(2026, 10, 5); e = new Date(2026, 11, 4); } else { s = new Date(p.y, p.m - 1, 1); e = p.partial ? new Date(2026, 11, 4) : new Date(p.y, p.m, 0); }
+  const arr = [];
+  for (let d = new Date(s); d <= e; d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) arr.push(new Date(d));
+  return { labels: arr.map((d) => `${d.getMonth() + 1}/${d.getDate()}`), w: arr.map((d, i) => (d.getDay() === 6 ? 0.55 : 1) * (0.93 + u01(p.key + i) * 0.14)), monthly: false, partial: -1, dows: arr.map((d) => d.getDay()) };
+}
+function dser(c, total, key) { const D = daysOf(c); return { labels: D.labels, values: fit(D.w.map((w, i) => w * (0.9 + u01(key + c.per + i) * 0.2)), total), every: D.labels.length > 16 ? 3 : 1, partial: D.partial }; }
+function m12(c, base, key, opts = {}) {
+  const end = PER[c.per].end; const labels = [], values = []; let partial = -1;
+  for (let i = end - 11; i <= end; i++) {
+    const m = (i % 12) + 1; labels.push(`${m}월`);
+    let v = opts.rate ? base + jr(key + i) * (opts.spread ?? 1.6) + (opts.trend ?? 0) * (i - end) : scNoPer(c, base, opts.q ?? 'v') * MONTHF[i] * (1 + jr(key + i) * 0.03);
+    if (opts.rate && i === 23 && PER[c.per].end === 23) v = base + jr(key + 'p') * 3;
+    if (i === 23 && !opts.rate && opts.fullPartial) v = scNoPer(c, base, opts.q ?? 'v') * (1 + jr(key) * 0.02);
+    values.push(opts.rate ? Math.round(v * 10) / 10 : Math.round(v));
+    if (i === 23) partial = values.length - 1;
+  }
+  return { labels, values, partial };
+}
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+const HOURS = ['9시', '10시', '11시', '12시', '13시', '14시', '15시', '16시', '17시', '18시'];
+
+/* ── 그래프 ───────────────────────────────────────── */
+function svgw(W, H, inner) { return `<svg class="g-svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-height:${H}px" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${inner}</svg>`; }
+function vbars({ labels, values, fmt = nf, W = 456, H = 188, partial = -1, color = PAL[0], colors = null, every = 1, top = null, hi = -1, base = 0 }) {
+  const n = values.length; top = top ?? n <= 14;
+  const pl = 6, pr = 6, pt = top ? 20 : 8, pb = 22; const max = Math.max(...values, 1) * 1.06;
+  const cw = (W - pl - pr) / n, bw = Math.max(3, Math.min(cw * 0.62, 46));
+  let g = `<line x1="${pl}" x2="${W - pr}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="#CBD3DF"/>`;
+  values.forEach((v, i) => {
+    const h = Math.max(1, ((H - pt - pb) * v) / max), x = pl + cw * i + (cw - bw) / 2, y = H - pb - h;
+    const col = colors ? colors[i % colors.length] : color; const part = i === partial; const dim = hi >= 0 && i !== hi;
+    g += `<rect class="gb" style="--i:${i}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${part ? 'url(#sbHatch)' : col}"${part ? ` stroke="${col}" stroke-dasharray="3 2"` : ''}${dim ? ' opacity=".35"' : ''}/>`;
+    if (top) g += `<text class="gf" style="--i:${i}" x="${(x + bw / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="11" fill="#3B4A63">${fmt(v)}</text>`;
+    if (i % every === 0) g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${labels[i]}</text>`;
+  });
+  return svgw(W, H, g);
+}
+function legend(items) { return `<div class="lg">${items.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`; }
+function linechart({ labels, series, fmt = nf, W = 456, H = 160, every = 1, partial = -1, leg = true, yfmt }) {
+  const pl = 46, pr = 12, pt = 10, pb = 22; const all = series.flatMap((s) => s.values.filter((v) => v != null));
+  let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.18 || mx * 0.1 || 1; mn = Math.max(0, mn - pad); mx += pad;
+  const n = labels.length; const X = (i) => pl + ((W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))); const Y = (v) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn));
+  let g = '';
+  for (let k = 0; k <= 2; k++) { const v = mn + ((mx - mn) * k) / 2, y = Y(v); g += `<line x1="${pl}" x2="${W - pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#E5EAF1"/><text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#5B6B82">${(yfmt || fmt)(v)}</text>`; }
+  series.forEach((s, si) => {
+    const pts = s.values.map((v, i) => (v == null ? null : [X(i), Y(v)]));
+    const solid = pts.filter((p, i) => p && (partial < 0 || i < partial));
+    if (solid.length > 1) g += `<path class="gl" pathLength="1" d="M${solid.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L')}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (partial > 0 && pts[partial] && pts[partial - 1]) g += `<path class="gf" d="M${pts[partial - 1][0].toFixed(1)},${pts[partial - 1][1].toFixed(1)}L${pts[partial][0].toFixed(1)},${pts[partial][1].toFixed(1)}" stroke="${s.color}" stroke-width="2" stroke-dasharray="4 3" fill="none"/>`;
+    const lastI = pts.reduce((a, p, i) => (p ? i : a), -1);
+    if (lastI >= 0) g += `<circle class="gf" cx="${pts[lastI][0].toFixed(1)}" cy="${pts[lastI][1].toFixed(1)}" r="3.5" fill="#fff" stroke="${s.color}" stroke-width="2"/>`;
+    void si;
+  });
+  labels.forEach((l, i) => { if (i % every === 0 || i === n - 1) g += `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${l}</text>`; });
+  return (leg && series.length > 1 ? legend(series) : '') + svgw(W, H, g);
+}
+function groupbars({ labels, series, fmt = nf, W = 456, H = 160, top = true }) {
+  const pl = 6, pr = 6, pt = top ? 18 : 8, pb = 22; const max = Math.max(...series.flatMap((s) => s.values.filter((v) => v != null)), 1) * 1.08;
+  const n = labels.length, cw = (W - pl - pr) / n, gw = Math.min(cw * 0.74, 120), bw = gw / series.length;
+  let g = `<line x1="${pl}" x2="${W - pr}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="#CBD3DF"/>`; let k = 0;
+  labels.forEach((l, i) => {
+    series.forEach((s, si) => { const v = s.values[i]; if (v == null) return; const h = Math.max(1, ((H - pt - pb) * v) / max), x = pl + cw * i + (cw - gw) / 2 + bw * si, y = H - pb - h;
+      g += `<rect class="gb" style="--i:${k++}" x="${(x + 1).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${s.color}"/>`;
+      if (top && n * series.length <= 12) g += `<text class="gf" x="${(x + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="#3B4A63">${fmt(v)}</text>`; });
+    g += `<text x="${(pl + cw * i + cw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${l}</text>`;
+  });
+  return legend(series) + svgw(W, H, g);
+}
+function stackbars({ labels, series, W = 960, H = 200, every = 1, partial = -1 }) {
+  const pl = 6, pr = 6, pt = 8, pb = 22; const tot = labels.map((_, i) => series.reduce((a, s) => a + s.values[i], 0)); const max = Math.max(...tot, 1) * 1.06;
+  const n = labels.length, cw = (W - pl - pr) / n, bw = Math.max(3, Math.min(cw * 0.66, 40));
+  let g = `<line x1="${pl}" x2="${W - pr}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="#CBD3DF"/>`; let k = 0;
+  labels.forEach((l, i) => { let y0 = H - pb; const x = pl + cw * i + (cw - bw) / 2;
+    series.forEach((s) => { const h = ((H - pt - pb) * s.values[i]) / max; y0 -= h; g += `<rect class="gb" style="--i:${k++ % 40}" x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" fill="${i === partial ? 'url(#sbHatch)' : s.color}"/>`; });
+    if (i % every === 0) g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${l}</text>`; });
+  return legend(series) + svgw(W, H, g);
+}
+function divbars({ labels, pos, neg, W = 960, H = 220, partial = -1 }) {
+  const pl = 44, pr = 6, pt = 8, pb = 22; const up = labels.map((_, i) => pos.reduce((a, s) => a + s.values[i], 0)); const mxU = Math.max(...up) * 1.05, mxD = Math.max(...neg.values) * 1.2;
+  const span = H - pt - pb, zero = pt + (span * mxU) / (mxU + mxD); const n = labels.length, cw = (W - pl - pr) / n, bw = Math.min(cw * 0.6, 40);
+  let g = `<line x1="${pl}" x2="${W - pr}" y1="${zero.toFixed(1)}" y2="${zero.toFixed(1)}" stroke="#8A97AB"/><text x="${pl - 6}" y="${(zero + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#5B6B82">0</text>`; let k = 0;
+  labels.forEach((l, i) => { const x = pl + cw * i + (cw - bw) / 2; let y0 = zero;
+    pos.forEach((s) => { const h = ((zero - pt) * s.values[i]) / mxU; y0 -= h; g += `<rect class="gb" style="--i:${k++ % 40}" x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${i === partial ? 'url(#sbHatch)' : s.color}"/>`; });
+    const hn = ((H - pb - zero) * neg.values[i]) / mxD; g += `<rect class="gbn" style="--i:${k++ % 40}" x="${x.toFixed(1)}" y="${zero.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, hn).toFixed(1)}" fill="${i === partial ? 'url(#sbHatch)' : neg.color}"/>`;
+    g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${l}</text>`; });
+  return legend([...pos, neg]) + svgw(W, H, g);
+}
+function donut({ parts, center, sub, fmt = nf, unit = '' }) {
+  const tot = parts.reduce((a, p) => a + p.v, 0) || 1; let acc = 0; let arcs = '';
+  parts.forEach((p, i) => { const len = (p.v / tot) * 100; arcs += `<circle class="gf" style="--i:${i * 3}" cx="60" cy="60" r="46" fill="none" stroke="${p.c}" stroke-width="18" pathLength="100" stroke-dasharray="${Math.max(0, len - 0.6).toFixed(2)} ${(100 - len + 0.6).toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}" transform="rotate(-90 60 60)"/>`; acc += len; });
+  return `<div class="dn"><svg viewBox="0 0 120 120" width="150" height="150" aria-hidden="true">${arcs}<text x="60" y="58" text-anchor="middle" font-size="15" font-weight="600" fill="#172B4D">${esc(center)}</text><text x="60" y="75" text-anchor="middle" font-size="10" fill="#5B6B82">${esc(sub || '')}</text></svg><ul class="dn-l">${parts.map((p) => `<li><i style="background:${p.c}"></i><span>${esc(p.l)}</span><b>${fmt(p.v)}${unit}</b><em>${f1((p.v / tot) * 100)}%</em></li>`).join('')}</ul></div>`;
+}
+function waterfall({ steps, fmt = nf, W = 456, H = 188 }) {
+  const pl = 6, pr = 6, pt = 20, pb = 22; let run = 0; const bars = steps.map((s) => { if (s.kind === 'total') { run = s.v; return { a: 0, b: s.v, s }; } const a = run; run += s.v; return { a, b: run, s }; });
+  const mx = Math.max(...bars.map((b) => Math.max(b.a, b.b))) * 1.04, mn = Math.min(...bars.filter((b) => b.s.kind !== 'total').map((b) => Math.min(b.a, b.b))) * 0.9;
+  const Y = (v) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn)); const n = steps.length, cw = (W - pl - pr) / n, bw = Math.min(cw * 0.56, 52);
+  let g = '';
+  bars.forEach((b, i) => { const x = pl + cw * i + (cw - bw) / 2; const y1 = Y(Math.max(b.a, b.b)), y2 = b.s.kind === 'total' ? H - pb : Y(Math.min(b.a, b.b)); const col = b.s.kind === 'total' ? '#6B89BF' : b.s.v >= 0 ? '#15803D' : '#C2410C';
+    g += `<rect class="gb" style="--i:${i}" x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(2, y2 - y1).toFixed(1)}" rx="2" fill="${col}"/>`;
+    g += `<text class="gf" x="${(x + bw / 2).toFixed(1)}" y="${(y1 - 6).toFixed(1)}" text-anchor="middle" font-size="11" fill="#3B4A63">${b.s.kind === 'total' ? fmt(b.s.v) : `${b.s.v >= 0 ? '+' : '−'}${fmt(Math.abs(b.s.v))}`}</text>`;
+    g += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${b.s.l}</text>`; });
+  g += `<line x1="${pl}" x2="${W - pr}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="#CBD3DF"/>`;
+  return svgw(W, H, g);
+}
+function heat({ rows, cols, vals, fmt = (v) => f1(v), max, hiRow = -1, empty = '–' }) {
+  const mx = max ?? Math.max(...vals.flat().filter((v) => v != null), 1); let k = 0;
+  return `<table class="heat"><thead><tr><th></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r, ri) => `<tr${hiRow >= 0 && hiRow !== ri ? ' class="fade"' : ''}><th>${r}</th>${vals[ri].map((v) => { if (v == null) return `<td class="h-na">${empty}</td>`; const b = Math.min(5, Math.floor((v / mx) * 5.999)); return `<td class="gf h${b}" style="--i:${k++ % 60}">${fmt(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function rank({ items, max, color = PAL[0], hi = null, lw = 104 }) {
+  const mx = max ?? Math.max(...items.map((x) => x.v), 1);
+  return `<div class="rk" style="--lw:${lw}px">${items.map((x, i) => `<div class="rk-row${hi && x.k !== hi ? ' fade' : ''}${hi && x.k === hi ? ' hi' : ''}"><span class="rk-l">${esc(x.l)}</span><span class="rk-t"><span class="rk-f gw" style="--i:${i};width:${Math.max(1.5, (x.v / mx) * 100).toFixed(1)}%;background:${x.c || color}"></span></span><span class="rk-v">${x.t}</span></div>`).join('')}</div>`;
+}
+function funnel({ steps }) {
+  return `<div class="rk fn" style="--lw:56px">${steps.map((s, i) => `<div class="rk-row"><span class="rk-l">${s.l}</span><span class="rk-t"><span class="rk-f gw" style="--i:${i};width:${s.pct}%;background:${PAL[0]};opacity:${(1 - i * 0.13).toFixed(2)}"></span></span><span class="rk-v">${f1(s.pct)}% <small>${nf(s.n)}명</small></span></div>`).join('')}</div>`;
+}
+function progress({ items, note }) {
+  return `<div class="pg">${items.map((x, i) => { const p = (x.cur / x.goal) * 100; return `<div class="pg-row"><div class="pg-t"><span>${esc(x.l)}</span><b>${x.curT} <small>/ ${x.goalT}</small></b><em class="${p >= 100 ? 'up' : ''}">${f1(p)}%</em></div><div class="pg-bar"><span class="gw" style="--i:${i};width:${Math.min(100, p).toFixed(1)}%"></span>${x.pace ? `<i style="left:${Math.min(100, x.pace).toFixed(1)}%" title="이맘때 있어야 할 자리"></i>` : ''}</div></div>`; }).join('')}${note ? `<p class="pg-note">${note}</p>` : ''}</div>`;
+}
+function stat4({ cells }) { return `<div class="st4">${cells.map((x) => `<div><span>${esc(x.l)}</span><b><span class="cnt" data-to="${x.n}" data-f="${x.f || 'int'}">${(FMT[x.f || 'int'])(x.n)}</span><small>${x.u || ''}</small></b>${x.s ? `<em>${x.s}</em>` : ''}</div>`).join('')}</div>`; }
+function split({ parts, fmt = (v) => `${f1(v)}%` }) {
+  const tot = parts.reduce((a, p) => a + p.v, 0) || 1;
+  return `<div class="sp"><div class="sp-bar">${parts.map((p, i) => `<span class="gw" style="--i:${i};width:${((p.v / tot) * 100).toFixed(2)}%;background:${p.c}"></span>`).join('')}</div><div class="sp-l">${parts.map((p) => `<span><i style="background:${p.c}"></i>${esc(p.l)} ${fmt(p.v)}</span>`).join('')}</div></div>`;
+}
+function splitRows({ rows, colors, names }) {
+  return `${legend(names.map((n, i) => ({ name: n, color: colors[i] })))}<div class="spr">${rows.map((r, ri) => `<div class="spr-row"><span class="spr-l">${esc(r.l)}</span><div class="sp-bar">${r.v.map((v, i) => `<span class="gw" style="--i:${ri * 3 + i};width:${v}%;background:${colors[i]}" title="${names[i]} ${f1(v)}%">${v >= 12 ? `${f1(v)}%` : ''}</span>`).join('')}</div></div>`).join('')}</div>`;
+}
+function mini({ rows, max }) { const mx = max ?? Math.max(...rows.map((r) => r.v), 1); return `<div class="mini">${rows.map((r, i) => `<div><span class="mini-l">${esc(r.l)}</span><span class="mini-t"><span class="gw" style="--i:${i};width:${((r.v / mx) * 100).toFixed(1)}%;background:${r.c || PAL[i]}"></span></span><b>${r.t}</b></div>`).join('')}</div>`; }
+function spark(values, { partial = -1, color = PAL[0] } = {}) {
+  const W = 285, H = 48, n = values.length; const mx = Math.max(...values), mn = Math.min(...values); const X = (i) => 2 + ((W - 8) * i) / (n - 1), Y = (v) => 4 + (H - 10) * (1 - (v - mn) / (mx - mn || 1));
+  const pts = values.map((v, i) => [X(i), Y(v)]); const solid = partial > 0 ? pts.slice(0, partial) : pts;
+  const d = `M${solid.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L')}`; const area = `${d}L${solid[solid.length - 1][0].toFixed(1)},${H}L${solid[0][0].toFixed(1)},${H}Z`;
+  const last = pts[pts.length - 1];
+  return `<svg class="g-svg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" aria-hidden="true"><path class="gf" d="${area}" fill="${color}" fill-opacity=".08"/><path class="gf" d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>${partial > 0 ? `<path d="M${pts[partial - 1][0].toFixed(1)},${pts[partial - 1][1].toFixed(1)}L${last[0].toFixed(1)},${last[1].toFixed(1)}" stroke="${color}" stroke-width="1.6" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" fill="none"/>` : ''}</svg>`;
+}
+function alerts({ rows }) { return `<div class="al">${rows.map((r, i) => `<div class="al-row gf ${r.dir}" style="--i:${i * 4}"><i>${r.dir === 'up' ? '▲' : r.dir === 'down' ? '▼' : '!'}</i><span>${r.t}</span><em>${r.r}</em></div>`).join('')}</div>`; }
+function textlist({ rows }) { return `<ul class="tl">${rows.map((r, i) => `<li class="gf" style="--i:${i * 4}"><i class="${r.good === false ? 'down' : r.good === true ? 'up' : 'flat'}">${r.dir === 'up' ? '▲' : '▼'}</i><span>${r.t}</span><b class="${r.good === false ? 'down' : r.good === true ? 'up' : 'flat'}">${r.p}</b></li>`).join('')}</ul>`; }
+function dots({ days, warn }) { return `<div class="dots">${days.map((d, i) => `<i class="gf${i === warn ? ' w' : ''}" style="--i:${i}" title="${d}"></i>`).join('')}</div>`; }
+function table({ cols, rows, foot, limit = 10, mono = [], lefts = [0], hiRow = -1, total = null, wide = false, id = '' }) {
+  const shown = rows.slice(0, limit); const more = rows.length > limit;
+  return `<div class="tw${wide ? ' wide' : ''}"><table class="tbl"><thead><tr>${cols.map((c, i) => `<th${lefts.includes(i) ? ' class="l"' : ''}>${c}</th>`).join('')}</tr></thead><tbody>${shown.map((r, ri) => `<tr${hiRow >= 0 ? (ri === hiRow ? ' class="hi"' : ' class="fade"') : ''}>${r.map((c, i) => `<td${lefts.includes(i) ? ' class="l"' : ''}${mono.includes(i) ? ' style="font-family:var(--mono)"' : ''}>${c}</td>`).join('')}</tr>`).join('')}${total ? `<tr class="tot">${total.map((c, i) => `<td${i === 0 ? ' class="l"' : ''}>${c}</td>`).join('')}</tr>` : ''}</tbody></table>${more ? `<button type="button" class="tbtn sm more-rows" data-more="${id}">모두 보기 (${rows.length})</button>` : ''}${foot ? `<p class="t-foot">${foot}</p>` : ''}</div>`;
+}
+function cohort({ cols, rows }) {
+  const all = rows.flatMap((r) => r.vals.filter((v) => v != null)); const mx = Math.max(...all); let k = 0;
+  return `<table class="heat coh"><thead><tr><th>첫 내원 달</th><th>신환</th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr><th>${r.l}</th><td class="n">${nf(r.n)}명</td>${r.vals.map((v) => (v == null ? '<td class="h-na">·</td>' : `<td class="gf h${Math.min(5, Math.floor((v / mx) * 5.999))}" style="--i:${k++}">${f1(v)}%</td>`)).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function paired({ rows, names, colors }) {
+  return `${legend(names.map((n, i) => ({ name: n, color: colors[i] })))}<div class="pr">${rows.map((r, ri) => `<div class="pr-row"><span class="pr-l">${esc(r.l)}</span><div class="pr-bars">${[r.a, r.b].map((v, i) => `<div class="pr-b"><span class="gw" style="--i:${ri * 2 + i};width:${v}%;background:${colors[i]}"></span><b>${f1(v)}%</b></div>`).join('')}</div></div>`).join('')}</div>`;
+}
+function compare({ rows }) {
+  return `<div class="cmpt"><div class="cmpt-h"><span></span><span>우리 병원</span><span>가운데값</span><span></span></div>${rows.map((r, i) => { const mx = Math.max(r.a, r.b) * 1.1; const better = r.up ? r.a >= r.b : r.a <= r.b; return `<div class="cmpt-row"><span class="cmpt-l">${r.l}</span><div class="cmpt-bars"><div><span class="gw" style="--i:${i * 2};width:${((r.a / mx) * 100).toFixed(1)}%;background:${PAL[0]}"></span><b>${r.fa}</b></div><div><span class="gw" style="--i:${i * 2 + 1};width:${((r.b / mx) * 100).toFixed(1)}%;background:#B8C3D4"></span><b>${r.fb}</b></div></div><em class="${better ? 'up' : 'down'}">${better ? '좋아요' : '낮아요'}</em></div>`; }).join('')}</div>`;
+}
+
+/* 표 보기용 묶음 만들기: 그래프와 같은 자료에서 표를 만든다 */
+const K = {
+  bars(o) { return { viz: (W) => vbars({ ...o, W }), tab: { cols: [o.lh || '구분', o.vh || '값'], rows: o.labels.map((l, i) => [l, (o.fmt || nf)(o.values[i])]) }, alt: o.trend ? (W) => linechart({ labels: o.labels, series: [{ name: o.vh || '값', color: o.color || PAL[0], values: o.values }], fmt: o.fmt || nf, W, H: 188, every: o.every || 1, partial: o.partial ?? -1 }) : null }; },
+  lines(o) { return { viz: (W) => linechart({ ...o, W }), tab: { cols: [o.lh || '달', ...o.series.map((s) => s.name)], rows: o.labels.map((l, i) => [l, ...o.series.map((s) => (s.values[i] == null ? '–' : (o.fmt || nf)(s.values[i])))]) }, alt: o.trend ? (W) => (o.series.length > 1 ? groupbars({ labels: o.labels, series: o.series, fmt: o.fmt || nf, W, top: false }) : vbars({ labels: o.labels, values: o.series[0].values.map((v) => v ?? 0), fmt: o.fmt || nf, W, partial: o.partial ?? -1, color: o.series[0].color, every: o.every || 1 })) : null }; },
+  rank(o) { return { viz: () => rank(o), tab: { cols: [o.lh || '구분', o.vh || '값'], rows: o.items.map((x) => [x.l, x.t]) } }; },
+  table(o) { return { viz: () => table(o), tab: null }; },
+  heat(o) { return { viz: () => heat(o), tab: { cols: ['', ...o.cols], rows: o.rows.map((r, i) => [r, ...o.vals[i].map((v) => (v == null ? '–' : (o.fmt || ((x) => f1(x)))(v)))]) } }; },
+};
+
+/* ── 항목 100개 ───────────────────────────────────── */
+const TABS = [
+  { id: 'summary', name: '요약' }, { id: 'revenue', name: '매출' }, { id: 'patients', name: '환자' }, { id: 'retention', name: '재방문·이탈' },
+  { id: 'rx', name: '진료·처방' }, { id: 'people', name: '원장님·치료사' }, { id: 'ops', name: '운영·예약' },
+];
+const GROUPS = {
+  summary: [{ id: 's1', name: '알림·목표' }, { id: 's2', name: '추세·점검' }],
+  revenue: [{ id: 'r1', name: '한눈에' }, { id: 'r2', name: '구성' }, { id: 'r3', name: '원인·효율' }, { id: 'r4', name: '비용·수금' }],
+  patients: [{ id: 'p1', name: '신환 유입' }, { id: 'p2', name: '환자층' }, { id: 'p3', name: '보험·자보' }, { id: 'p4', name: '단골' }],
+  retention: [{ id: 't1', name: '재방문' }, { id: 't2', name: '치료 완주' }, { id: 't3', name: '이탈·흐름' }, { id: 't4', name: '약속 지킴' }],
+  rx: [{ id: 'x0', name: '처방별' }, { id: 'x1', name: '구성' }, { id: 'x2', name: '골라 보기' }, { id: 'x3', name: '조합·흐름' }, { id: 'x4', name: '진단·부위' }],
+  people: [{ id: 'd1', name: '원장님 · 환자·매출' }, { id: 'd2', name: '원장님 · 진료' }, { id: 'd3', name: '치료사' }],
+  ops: [{ id: 'o1', name: '진료 시간' }, { id: 'o2', name: '예약' }],
+};
+const SRC = { now: '저장본(지금 있음)', web: '웹이 계산해 저장본에 더함(웹+서버)', srv: '서버 표 새로', hlp: '도우미 새 판', hlpd: '도우미 새 판 + 비트 칸 확인 필요' };
+const I = [];
+const add = (o) => I.push({ rx: false, doc: false, bit: false, trend: false, per: null, chk: false, ...o });
+const S = (c, x) => ({ val: x, d: x.d });
+const groupsShare = (c) => RXG.map((g) => ({ g, v: sc(c, g.v, 'v') / RXF('g:' + g.k).v * (c.rx === 'all' ? 1 : 1) }));
+void groupsShare;
+
+// 요약
+add({ id: 'c72', cat: '72', tab: 'summary', g: 's1', t: '평소와 다른 것', size: 'L', per: '이번 주', st: 'a', src: 'now', how: '이번 주(12/1–12/4)를 지난 4주의 같은 요일 평균과 견줘요. 20% 넘게 달라진 것만 보여요.',
+  make: () => ({ hl: { ph: '4가지가 평소와 달라요' }, cmp: '12/1–12/4 · 지난 4주 같은 요일 평균과 비교', viz: () => alerts({ rows: [
+    { dir: 'up', t: '신환 <b>71명</b> · 지난 4주 평균 52명보다 36.5% 많아요', r: '신환' },
+    { dir: 'down', t: '체외충격파 <b>41건</b> · 지난 4주 평균 58건보다 29.3% 적어요', r: '처방' },
+    { dir: 'warn', t: '예약 취소 <b>19건</b> · 지난 4주 평균 11건보다 많아요', r: '예약' },
+    { dir: 'up', t: '도수치료 <b>98건</b> · 지난 4주 평균 84건보다 16.7% 많아요', r: '처방' }] }),
+    tab: { cols: ['알림', '이번 주', '지난 4주 평균', '차이'], rows: [['신환', '71명', '52명', '+36.5%'], ['체외충격파', '41건', '58건', '−29.3%'], ['예약 취소', '19건', '11건', '+72.7%'], ['도수치료', '98건', '84건', '+16.7%']] } }) });
+add({ id: 'c85', cat: '85', tab: 'summary', g: 's1', t: '목표·월말 예상', size: 'M', per: (c) => (PER[c.per].kind === 'month' && !PER[c.per].partial ? `${PER[c.per].m}월` : '이번 달'), st: 'a', src: 'now', how: '목표는 설정에서 달마다 적어요. 월말 예상은 지난 8주 같은 요일 평균에 남은 진료일(공휴일·휴진 빼고)을 곱해 더해요. 7일이 지나야 보여요. 지난 달을 고르면 그 달 목표를 얼마나 채웠는지 보여요.',
+  make: (c) => { const P = PER[c.per];
+    if (P.kind === 'month' && !P.partial) { const f = P.f; const rows = [['내원', 2471 * f, 2500, '건'], ['신환', 263 * f, 250, '명'], ['총매출', 12340 * f, 12500, '만원']]; const done = rows.filter((r) => r[1] >= r[2]).length;
+      return { hl: { ph: `${P.m}월 목표 3가지 가운데 ${done}가지를 채웠어요` }, viz: () => progress({ items: rows.map(([l, cur, goal, u]) => ({ l, cur, goal, curT: u === '만원' ? `${man(cur)}만원` : `${nf(cur)}${u}`, goalT: u === '만원' ? `${man(goal)}만원` : `${nf(goal)}${u}` })) }), tab: { cols: ['목표', '실적', '목표', '채움'], rows: rows.map(([l, cur, goal, u]) => [l, u === '만원' ? `${man(cur)}만원` : `${nf(cur)}${u}`, u === '만원' ? `${man(goal)}만원` : `${nf(goal)}${u}`, pct((cur / goal) * 100)]) } }; }
+    return { tags: ['집계 중'], hl: { ph: '12/1–12/4 · 4일 지났어요' }, viz: () => progress({ items: [
+    { l: '내원', cur: 412, goal: 2500, curT: '412건', goalT: '2,500건', pace: 16 }, { l: '신환', cur: 46, goal: 250, curT: '46명', goalT: '250명', pace: 16 }, { l: '총매출', cur: 2060, goal: 12500, curT: '2,060만원', goalT: '1억 2,500만원', pace: 16 }], note: '월말 예상은 12/8부터 보여 줘요 (7일이 지나야 믿을 만해요)' }),
+    tab: { cols: ['목표', '지금', '목표', '채움'], rows: [['내원', '412건', '2,500건', '16.5%'], ['신환', '46명', '250명', '18.4%'], ['총매출', '2,060만원', '1억 2,500만원', '16.5%']] } }; } });
+add({ id: 'c91', cat: '91', tab: 'summary', g: 's1', t: '묶음·주 단위 목표', size: 'M', per: '이번 주', st: 'c', src: 'srv', how: '설정에서 묶음마다 주 목표를 적으면 이번 주(월–토) 채운 만큼 보여요.',
+  make: () => ({ tags: ['집계 중'], hl: { ph: '초음파만 90%를 넘었어요' }, viz: () => progress({ items: [
+    { l: '도수치료', cur: 98, goal: 110, curT: '98건', goalT: '110건', pace: 67 }, { l: '체외충격파', cur: 41, goal: 60, curT: '41건', goalT: '60건', pace: 67 }, { l: '주사', cur: 131, goal: 150, curT: '131건', goalT: '150건', pace: 67 }, { l: '초음파', cur: 66, goal: 70, curT: '66건', goalT: '70건', pace: 67 }] }),
+    tab: { cols: ['묶음', '이번 주', '목표', '채움'], rows: [['도수치료', '98건', '110건', '89.1%'], ['체외충격파', '41건', '60건', '68.3%'], ['주사', '131건', '150건', '87.3%'], ['초음파', '66건', '70건', '94.3%']] } }) });
+add({ id: 'c89', cat: '89', tab: 'summary', g: 's2', t: '올해 누적 매출', size: 'S', per: '올해', st: 'b저장', src: 'now', rx: true, doc: true, how: '1/1부터 어제까지 매출을 작년 같은 날짜까지와 견줘요.',
+  make: (c) => { const n = Math.round(134200 * DOC[c.doc].w * RXF(c.rx).w); const p = Math.round(n / (1 + gr(c, 'c89', 8.1, 8.1) / 100)); return { hl: { val: { n, f: 'man', u: '만원' }, d: dlt(n, p, 'man', '만원') }, cmp: `작년 같은 때 ${man(p)}만원`, viz: () => spark(m12({ ...c, per: 'r30' }, 12340, 'c89', { q: 'w' }).values.map((v, i, a) => a.slice(0, i + 1).reduce((x, y) => x + y, 0)), { partial: 11 }) }; } });
+add({ id: 'c90', cat: '90', tab: 'summary', g: 's2', t: '다음 달 예상 내원', size: 'S', per: '1월', st: 'b저장', src: 'now', rx: true, doc: true, how: '지난 3년 1월의 흐름과 최근 석 달 추세로 셈해요. 범위는 지난 예상이 틀린 만큼이에요.',
+  make: (c) => { const n = Math.round(2380 * DOC[c.doc].v * RXF(c.rx).v); const p = Math.round(n / 1.075); return { hl: { val: { n, f: 'int', u: '건' }, d: dlt(n, p, 'int', '건') }, cmp: `예상 범위 ${nf(n * 0.945)}–${nf(n * 1.055)}건 · 작년 1월 ${nf(p)}건`, viz: () => spark([...m12({ ...c, per: '2026-11' }, 2471, 'c90').values, n], { partial: 12 }) }; } });
+add({ id: 'c101', cat: '101', tab: 'summary', g: 's2', t: '자료 점검', size: 'S', st: 'b저장', src: 'now', how: '진료한 날마다 내원·매출 숫자가 다 저장됐는지 봐요. 노란 점은 확인할 날이에요.',
+  make: (c) => { const D = daysOf({ ...c, per: 'r30' }); return { hl: { ph: '빠진 날 없음' }, cmp: '확인할 날 1일: 11/21 (매출만 있음)', viz: () => dots({ days: D.labels, warn: D.labels.indexOf('11/21') }) }; } });
+add({ id: 'c87', cat: '87', tab: 'summary', g: 's2', t: '달라진 것', size: 'M', st: 'a', src: 'now', rx: false, doc: true, how: '보는 기간을 비교 기간과 견줘 가장 크게 달라진 숫자 5개를 모아요. 최근 30일 기본 화면에서는 모두 10% 넘게 달라진 것들이에요.',
+  make: (c) => { const rows = [V(c, 'k1', 263, 'n', 'int', '명', 23.5, 13.9), V(c, 'k2', 412, 'v', 'int', '건', 14.1, 9.0), V(c, 'k3', 74, 'p', 'int', '명', 13.8, 6.0), V(c, 'k4', 12340, 'w', 'man', '만원', 10.0, 6.4), V(c, 'k5', 236, 'v', 'int', '건', -11.3, -4.0)];
+    const names = ['신환', '도수치료', '자보 환자', '총매출', '체외충격파'];
+    const list = rows.map((x, i) => ({ dir: x.d.dir === 'down' ? 'down' : 'up', good: x.d.good, t: `${names[i]} <b>${fmtV(x.n, x.f, x.u)}</b>`, p: x.d.pctT || x.d.absT }));
+    return { hl: { ph: `크게 달라진 것 ${list.length}개` }, cmp: `${prevLabel(c)}${jo(prevLabel(c), '과', '와')} 비교`, viz: () => textlist({ rows: list }), tab: { cols: ['항목', curLabel(c), '변화'], rows: list.map((r, i) => [names[i], fmtV(rows[i].n, rows[i].f, rows[i].u), r.p]) } }; } });
+add({ id: 'c88', cat: '88', tab: 'summary', g: 's2', t: '내원 흐름 12달', size: 'M', per: '최근 12달', st: 'a', src: 'now', rx: true, doc: true, trend: true, how: '달마다 접수 건수예요(한 사람이 두 번 오면 2건). 이번 달은 아직 집계 중이라 빗금으로 보여요.',
+  make: (c) => { const s = m12(c, 2471, 'c88'); const last = s.partial >= 0 ? s.values[s.partial - 1] : s.values[s.values.length - 1]; return { tags: s.partial >= 0 ? ['집계 중'] : [], hl: { ph: `${s.partial >= 0 ? s.labels[s.partial - 1] : s.labels[s.labels.length - 1]} ${nf(last)}건${s.partial >= 0 ? ' · 12월은 집계 중' : ''}` }, ...K.bars({ labels: s.labels, values: s.values, partial: s.partial, top: false, vh: '내원(건)', lh: '달', trend: true }) }; } });
+add({ id: 'c92', cat: '92', tab: 'summary', g: 's2', t: '비슷한 병원 평균과 견주기', size: 'L', st: 'c', src: 'srv', how: '이 웹앱을 쓰는 정형외과 9곳의 가운데값이에요. 다른 병원 이름은 보이지 않아요.',
+  make: () => { const rows = [{ l: '신환 1명당 매출', a: 28.4, b: 24.1, fa: '28.4만원', fb: '24.1만원', up: true }, { l: '30일 재방문율', a: 62.4, b: 57.0, fa: '62.4%', fb: '57.0%', up: true }, { l: '건당 진료비', a: 49940, b: 45200, fa: '49,940원', fb: '45,200원', up: true }, { l: '비급여 몫', a: 38.2, b: 34.5, fa: '38.2%', fb: '34.5%', up: true }, { l: '1회 신환', a: 31.8, b: 35.2, fa: '31.8%', fb: '35.2%', up: false }, { l: '예약 안 옴률', a: 6.2, b: 7.8, fa: '6.2%', fb: '7.8%', up: false }];
+    return { hl: { ph: '6가지 모두 가운데값보다 좋아요' }, cmp: '정형외과 9곳 가운데값 · 다른 병원 이름은 보이지 않아요', viz: () => compare({ rows }), tab: { cols: ['항목', '우리 병원', '가운데값'], rows: rows.map((r) => [r.l, r.fa, r.fb]) } }; } });
+
+// 매출
+add({ id: 'c1', cat: '1', tab: 'revenue', g: 'r1', t: '총매출·하루 평균', size: 'S', st: 'a', src: 'now', rx: true, doc: true, how: '비트 수납 금액(공단부담 포함 총진료비)을 더해요. 하루 평균은 진료한 날로 나눠요.',
+  make: (c) => { const x = V(c, 'c1', 12340, 'w', 'man', '만원', 10.0, 6.4); const s = dser(c, x.n, 'rev'); const days = s.labels.length; return { hl: { val: x, d: x.d }, cmp: `하루 평균 ${man(x.n / days)}만원 · 진료일 ${days}${daysOf(c).monthly ? '달' : '일'}`, viz: () => spark(s.values) }; } });
+add({ id: 'c5', cat: '5', tab: 'revenue', g: 'r1', t: '건당 진료비', size: 'S', st: 'a', src: 'now', rx: true, doc: true, how: '총매출을 내원 건수로 나눠요.',
+  make: (c) => { const r = RXF(c.rx), d = DOC[c.doc]; const base = 49940 * (r.w / r.v) * (d.w / d.v); const n = Math.round(base * (isDef(c) ? 1 : 1 + jr(ck(c) + 'c5') * 0.02)); const p = Math.round(n / (1 + gr(c, 'c5', 7.4, 4.1) / 100)); return { hl: { val: { n, f: 'won', u: '원' }, d: dlt(n, p, 'won', '원') }, cmp: `${prevLabel(c)} ${nf(p)}원 → ${curLabel(c)} ${nf(n)}원`, viz: () => spark(m12(c, 46, 'c5', { rate: true, spread: 0.6, trend: 0.32 }).values) }; } });
+add({ id: 'c15', cat: '15', tab: 'revenue', g: 'r1', t: '진료 1시간당 매출', size: 'S', st: 'b저장', src: 'now', doc: true, how: '총매출을 병원 정보에 적은 진료시간(점심 빼고)으로 나눠요.',
+  make: (c) => { const hours = Math.round(235 * PER[c.per].f); const w = sc(c, 12340, 'w'); const n = Math.round((w / hours) * 10) / 10; const p = Math.round((n / (1 + gr(c, 'c15', 6.3, 4.0) / 100)) * 10) / 10; return { hl: { val: { n, f: 'f1', u: '만원' }, d: dlt(n, p, 'f1', '만원') }, cmp: `진료시간 ${nf(hours)}시간 기준`, viz: () => spark(m12(c, 50, 'c15', { rate: true, spread: 1, trend: 0.25 }).values) }; } });
+add({ id: 'c2', cat: '2', tab: 'revenue', g: 'r1', t: '매출 추이', size: 'L', st: 'a', src: 'now', rx: true, doc: true, trend: true, how: '진료한 날마다 매출이에요. 일요일·휴진일은 빼요.',
+  make: (c) => { const tot = sc(c, 12340, 'w'); const s = dser(c, tot, 'rev'); const mi = s.values.indexOf(Math.max(...s.values)); return { hl: { ph: `하루 평균 ${man(tot / s.labels.length)}만원 · 가장 높은 날 ${s.labels[mi]} ${man(s.values[mi])}만원` }, ...K.bars({ labels: s.labels, values: s.values, every: s.every === 1 ? 1 : 2, top: false, W: 960, H: 200, vh: '매출(만원)', lh: '날', trend: true, fmt: man, partial: s.partial }) }; } });
+add({ id: 'c3', cat: '3', tab: 'revenue', g: 'r2', t: '급여·비급여·기타', size: 'M', st: 'a', src: 'now', doc: true, how: '공단부담·본인부담(급여), 비급여, 기타로 나눠요.',
+  make: (c) => { const k = sc(c, 1, 'w'); const parts = [{ l: '공단부담', v: 4610 * k, c: PAL[0] }, { l: '본인부담', v: 2960 * k, c: '#6B89BF' }, { l: '비급여', v: 4710 * k * (1 + (isDef(c) ? 0 : jr(ck(c)) * 0.05)), c: PAL[3] }, { l: '기타', v: 60 * k, c: '#94A3B8' }]; const tot = parts.reduce((a, p) => a + p.v, 0); const nb = (parts[2].v / tot) * 100; const x = { n: Math.round(nb * 10) / 10 }; const p = x.n - gr(c, 'c3', 1.4, 2.3);
+    return { hl: { ph: `비급여 ${f1(nb)}%`, d: dlt(x.n, Math.round(p * 10) / 10, 'f1', '%', null) }, cmp: `작년 같은 때 비급여 ${f1(nb - 2.3)}%`, viz: () => donut({ parts, center: `${man(tot)}`, sub: '만원', fmt: man, unit: '만' }), tab: { cols: ['구분', '매출', '몫'], rows: parts.map((p2) => [p2.l, `${man(p2.v)}만원`, pct((p2.v / tot) * 100)]) } }; } });
+add({ id: 'c4', cat: '4', tab: 'revenue', g: 'r2', t: '치료별 매출', size: 'M', st: 'a', src: 'now', rx: true, doc: true, how: '처방 묶음마다 처방 금액을 더해요. 한 내원에 여러 묶음이 있으면 각 묶음에 나눠 더해요.',
+  make: (c) => { const k = sc({ ...c, rx: 'all' }, 1, 'w'); const base = [['ds', '도수치료', 3120], ['ij', '주사', 2480], ['pt', '물리치료', 1940], ['sw', '체외충격파', 1520], ['jc', '진찰료', 1320], ['us', '초음파', 1060], ['yk', '약제', 520], ['et', '그 밖 3개', 380]]; const items = base.map(([kk, l, v], i) => ({ k: kk, l, v: v * k, t: `${man(v * k)}만원`, c: PAL[i % 8] }));
+    const hi = c.rx !== 'all' ? RXF(c.rx).g.k : null; const top = items[0]; return { hl: { ph: hi ? `${RXF(c.rx).g.name} ${man(items.find((x) => x.k === hi)?.v || 0)}만원` : `${top.l}가 가장 많아요 · ${f1((top.v / (12340 * k)) * 100)}%` }, ...K.rank({ items, hi, lh: '묶음', vh: '매출' }) }; } });
+add({ id: 'c9', cat: '9', tab: 'revenue', g: 'r2', t: '처방 단가 추이', size: 'M', per: '최근 12달', st: 'b저장', src: 'now', rx: true, trend: true, how: '처방 코드마다 1건 평균 금액이에요. 값을 올리거나 할인한 효과가 보여요.',
+  make: (c) => { const g = c.rx !== 'all' ? RXF(c.rx).g : null; const defs = g ? g.codes.slice(0, 3).map((cd, i) => [cd[1], (g.w / g.v) * 1e4 * (0.8 + i * 0.25), PAL[i]]) : [['도수치료 60분', 100000, PAL[0]], ['체외충격파 고강도', 60000, PAL[1]], ['관절강 주사', 45000, PAL[3]]];
+    const series = defs.map(([n, b, col], i) => ({ name: n, color: col, values: m12(c, b, 'c9' + i, { rate: true, spread: b * 0.004, trend: b * 0.0036 * (i === 1 ? 0.1 : 1) }).values.map((v) => Math.round(v / 100) * 100) }));
+    const f = series[0].values; const ch = ((f[f.length - 1] - f[0]) / f[0]) * 100; return { hl: { ph: `${series[0].name} 1건 평균 ${ch >= 0 ? '▲' : '▼'} ${f1(Math.abs(ch))}%` }, ...K.lines({ labels: m12(c, 1, 'x').labels, series, fmt: (v) => `${f1(v / 10000)}만`, yfmt: (v) => `${f1(v / 10000)}만`, H: 150, trend: true }) }; } });
+add({ id: 'c14', cat: '14', tab: 'revenue', g: 'r2', t: '1회 진료비 구간', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '내원 한 번에 낸 진료비로 건수를 나눠요.',
+  make: (c) => { const v = fit([612, 1104, 598, 157].map((x, i) => x * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.06))), sc(c, 2471, 'v')); const lo = ((v[0] + v[1]) / v.reduce((a, b) => a + b, 0)) * 100; return { hl: { ph: `3만 원 아래 ${f1(lo)}%` }, cmp: '매출 몫: 1만 미만 4.1% · 1~3만 18.9% · 3~10만 41.0% · 10만+ 36.0%', ...K.bars({ labels: ['1만 미만', '1~3만', '3~10만', '10만 넘게'], values: v, colors: [PAL[2], PAL[0], PAL[1], PAL[3]], vh: '내원(건)', lh: '구간' }) }; } });
+add({ id: 'c7', cat: '7', tab: 'revenue', g: 'r3', t: '매출 증감 원인 나누기', size: 'M', st: 'b저장', src: 'now', doc: true, how: '앞 기간에서 이번 기간까지 달라진 매출을 환자 수 · 건당 진료비 · 치료 구성 세 가지로 나눠요.',
+  make: (c) => { const k = sc(c, 1, 'w'); const a = Math.round(270 * k * (1 + jr(ck(c) + 'a') * (isDef(c) ? 0 : 0.4))), b = Math.round(560 * k * (1 + jr(ck(c) + 'b') * (isDef(c) ? 0 : 0.3))), d = Math.round(290 * k * (1 + jr(ck(c) + 'd') * (isDef(c) ? 0 : 0.4))); const now = Math.round(12340 * k); const prev = now - a - b - d;
+    const steps = [{ l: prevLabel(c), v: prev, kind: 'total' }, { l: '환자 수', v: a }, { l: '건당 진료비', v: b }, { l: '치료 구성', v: d }, { l: curLabel(c), v: now, kind: 'total' }]; const big = [['환자 수', a], ['건당 진료비', b], ['치료 구성', d]].sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))[0];
+    return { hl: { ph: `${big[0]}${jo(big[0], '이', '가')} 가장 크게 올렸어요 (+${man(big[1])}만원)` }, viz: (W) => waterfall({ steps, fmt: man, W }), tab: { cols: ['단계', '만원'], rows: steps.map((s) => [s.l, s.kind === 'total' ? man(s.v) : `${s.v >= 0 ? '+' : '−'}${man(Math.abs(s.v))}`]) } }; } });
+add({ id: 'c8', cat: '8', tab: 'revenue', g: 'r3', t: '요일별 매출·건당', size: 'M', st: 'b저장', src: 'now', rx: true, doc: true, how: '요일마다 매출을 더해요. 건당 진료비는 그 요일 매출 ÷ 내원이에요.',
+  make: (c) => { const v = fit([2640, 2210, 2050, 2180, 2320, 940].map((x, i) => x * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.05))), sc(c, 12340, 'w')); const mi = v.indexOf(Math.max(...v)); return { hl: { ph: `${['월', '화', '수', '목', '금', '토'][mi]}요일 ${man(v[mi])}만원이 가장 많아요` }, cmp: '건당 진료비는 토요일이 가장 낮아요 (41,200원)', ...K.bars({ labels: ['월', '화', '수', '목', '금', '토'], values: v, fmt: man, vh: '매출(만원)', lh: '요일', color: PAL[0] }) }; } });
+add({ id: 'c74', cat: '74', tab: 'revenue', g: 'r3', t: '시간대별 매출', size: 'M', st: 'b비트', src: 'web', bit: true, rx: true, doc: true, how: '접수 시각으로 시간대를 나눠 매출을 더해요.',
+  make: (c) => { const v = fit([1420, 1890, 1560, 640, 820, 1510, 1480, 1420, 1060, 540].map((x, i) => x * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.06))), sc(c, 12340, 'w')); const mi = v.indexOf(Math.max(...v)); return { hl: { ph: `${HOURS[mi]}대가 가장 높아요 · ${man(v[mi])}만원` }, ...K.bars({ labels: HOURS.map((h) => h.replace('시', '')), values: v, fmt: man, top: false, vh: '매출(만원)', lh: '시', color: PAL[1] }) }; } });
+add({ id: 'c13', cat: '13', tab: 'revenue', g: 'r3', t: '매출 쏠림', size: 'M', st: 'b비트', src: 'web', bit: true, how: '환자를 낸 진료비 순으로 줄 세워 위에서부터 몫을 더해요.',
+  make: (c) => { const p = Math.round(sc(c, 1236, 'p')); const j = isDef(c) ? 0 : jr(ck(c)) * 1.5; const items = [['상위 10%', 41.2 + j], ['상위 20%', 58.6 + j], ['상위 50%', 84.3 + j / 2], ['전체', 100]].map(([l, v], i) => ({ l, v, t: pct(v), c: i === 3 ? '#B8C3D4' : PAL[0] })); return { hl: { ph: `상위 10% 환자가 매출의 ${f1(items[0].v)}%` }, cmp: `환자 ${nf(p)}명 기준 · 상위 10% = ${nf(p / 10)}명`, ...K.rank({ items, max: 100, lh: '환자', vh: '매출 몫' }) }; } });
+add({ id: 'c10', cat: '10', tab: 'revenue', g: 'r4', t: '결제 수단 비율', size: 'S', st: 'b저장', src: 'now', doc: true, how: '수납한 돈을 카드·계좌·현금으로 나눠요.',
+  make: (c) => { const k = isDef(c) ? 0 : jr(ck(c)) * 2; const parts = [{ l: '카드', v: 71.2 + k, c: PAL[0] }, { l: '계좌', v: 19.6 - k / 2, c: PAL[1] }, { l: '현금', v: 9.2 - k / 2, c: PAL[3] }]; const n = Math.round(parts[0].v * 10) / 10; return { hl: { ph: `카드 ${f1(n)}%`, d: dlt(n, Math.round((n - gr(c, 'c10', 1.4, 3.0)) * 10) / 10, 'f1', '%', null) }, viz: () => split({ parts }), tab: { cols: ['수단', '몫'], rows: parts.map((p) => [p.l, pct(p.v)]) } }; } });
+add({ id: 'c11', cat: '11', tab: 'revenue', g: 'r4', t: '미수금 받은 돈', size: 'S', st: 'b저장', src: 'now', how: '보는 기간에 받은 지난 미수금이에요.',
+  make: (c) => { const x = V(c, 'c11', 320, 'w', 'man', '만원', -11.1, 4.0, null); return { hl: { val: x, d: x.d }, cmp: cmpLine(c, x), viz: () => spark(m12(c, 330, 'c11', { rate: true, spread: 40 }).values) }; } });
+add({ id: 'c12', cat: '12', tab: 'revenue', g: 'r4', t: '남은 미수금 잔액', size: 'S', st: 'd', src: 'hlpd', how: '아직 받지 못한 미수금 합이에요. 90일 넘은 것을 따로 세요.',
+  make: (c) => { const x = V(c, 'c12', 1180, 'x', 'man', '만원', 8.3, 12.0, false); return { hl: { val: x, d: x.d }, cmp: '90일 넘은 것 260만원', viz: () => spark(m12(c, 1100, 'c12', { rate: true, spread: 30, trend: 8 }).values) }; } });
+add({ id: 'c17', cat: '17', tab: 'revenue', g: 'r4', t: '매출 대비 인건비율', size: 'S', st: 'b저장', src: 'now', how: '직원 탭 급여 합 ÷ 총매출이에요.',
+  make: (c) => { const n = isDef(c) ? 31.6 : Math.round((31.6 + jr(ck(c) + 'c17') * 2) * 10) / 10; const p = Math.round((n - gr(c, 'c17', -1.2, -0.8)) * 10) / 10; return { hl: { val: { n, f: 'f1', u: '%' }, d: dlt(n, p, 'f1', '%', false) }, cmp: '급여 3,900만원 ÷ 매출 1억 2,340만원', viz: () => spark(m12(c, 32.4, 'c17', { rate: true, spread: 0.8, trend: -0.06 }).values) }; } });
+add({ id: 'c16', cat: '16', tab: 'revenue', g: 'r4', t: '치료별 재료 원가율', size: 'L', st: 'b저장', src: 'now', rx: true, how: '재고 탭에 적은 단가 × 쓴 양을 그 묶음 매출로 나눠요. 단가를 적은 묶음만 보여요.',
+  make: (c) => { const k = sc({ ...c, rx: 'all' }, 1, 'w'); const rows0 = [['ij', '주사', 2480, 456, 0.6], ['pt', '물리치료', 1940, 132, -0.2], ['sw', '체외충격파', 1520, 64, 0], ['us', '초음파', 1060, 21, 0.1], ['ds', '도수치료', 3120, 34, 0], ['la', 'LA', 150, 18, 1.0], ['cr', '냉동치료', 70, 9, -0.4]];
+    const hi = c.rx !== 'all' ? rows0.findIndex((r) => r[0] === RXF(c.rx).g.k) : -1; const rows = rows0.map(([, l, w, m, d]) => [l, `${man(w * k)}만원`, `${man(m * k)}만원`, `<span class="ib-bar"><i style="width:${Math.min(100, (m / w) * 500)}%"></i></span>${pct((m / w) * 100)}`, d === 0 ? '–' : `<span class="${d > 0 ? 'down' : 'up'}">${d > 0 ? '▲' : '▼'} ${f1(Math.abs(d))}%p</span>`]);
+    return { hl: { ph: '주사 원가율 18.4%가 가장 높아요' }, cmp: '재고 탭에 단가를 적은 7개 묶음만 셈', ...K.table({ cols: ['처방 묶음', '매출', '재료 원가', '원가율', prevLabel(c)], rows, hiRow: hi }) }; } });
+
+// 환자
+add({ id: 'c18', cat: '18', tab: 'patients', g: 'p1', t: '신환 수', size: 'S', st: 'a', src: 'now', rx: true, doc: true, how: '비트 신환 표시가 있는 첫 내원을 세요(사람 수).',
+  make: (c) => { const x = V(c, 'c18', 263, 'n', 'int', '명', 23.5, 13.9); return { hl: { val: x, d: x.d }, cmp: cmpLine(c, x), viz: () => spark(dser(c, x.n, 'new').values) }; } });
+add({ id: 'c20', cat: '20', tab: 'patients', g: 'p1', t: '90일초진', size: 'S', st: 'a', src: 'now', rx: true, doc: true, how: '90일 넘게 안 오다가 다시 온 환자예요(사람 수).',
+  make: (c) => { const x = V(c, 'c20', 98, 'n', 'int', '명', -5.8, 2.0); return { hl: { val: x, d: x.d }, cmp: cmpLine(c, x), viz: () => spark(dser(c, x.n, 'f90').values, { color: C_F90 }) }; } });
+add({ id: 'c6', cat: '6', tab: 'patients', g: 'p1', t: '신환 1명당 매출', size: 'S', st: 'a', src: 'now', rx: true, doc: true, how: '보는 기간 신환이 다음 달 말까지 낸 진료비를 신환 수로 나눠요.',
+  make: (c) => { const r = RXF(c.rx); const n = Math.round(28.4 * (r.w / r.n) ** 0.5 * (isDef(c) ? 1 : 1 + jr(ck(c) + 'c6') * 0.05) * 10) / 10; const p = Math.round((n / (1 + gr(c, 'c6', 8.0, 5.0) / 100)) * 10) / 10; return { hl: { val: { n, f: 'f1', u: '만원' }, d: dlt(n, p, 'f1', '만원') }, cmp: '내원 평균 4.2회 · 다음 달 말까지 낸 진료비', viz: () => spark(m12(c, 26, 'c6', { rate: true, spread: 0.8, trend: 0.2 }).values) }; } });
+add({ id: 'c23', cat: '23', tab: 'patients', g: 'p1', t: '신환 예약률', size: 'S', st: 'a', src: 'now', doc: true, how: '신환 가운데 다음 예약을 잡고 간 몫이에요. 수납일지를 마감한 날만 세요.',
+  make: (c) => { const x = V(c, 'c23', 64.3, 'r', 'f1', '%', 2.1, 3.0); return { hl: { val: x, d: x.d }, cmp: '수납일지 마감한 22일 기준', viz: () => spark(m12(c, 62, 'c23', { rate: true, spread: 1.4, trend: 0.2 }).values) }; } });
+add({ id: 'c25', cat: '25', tab: 'patients', g: 'p1', t: '신환 요일·시간대', size: 'M', st: 'b비트', src: 'web', bit: true, rx: true, doc: true, how: '신환 첫 접수 시각을 요일 × 시로 나눠 세요(사람 수).',
+  make: (c) => { const hw = [2.2, 3.0, 2.4, 0.9, 1.2, 2.0, 1.9, 1.7, 1.0], dw = [1.15, 1.0, 0.95, 0.97, 1.02, 0.7]; const w = []; dw.forEach((d, di) => hw.forEach((h, hi) => w.push(di === 5 && hi > 3 ? 0 : d * h * (0.85 + u01('c25' + di + hi + c.rx) * 0.3)))); const f = fit(w, sc(c, 263, 'n')); const vals = dw.map((_, di) => hw.map((__, hi) => (di === 5 && hi > 3 ? null : f[di * 9 + hi]))); let mx = -1, at = [0, 0]; vals.forEach((r, i) => r.forEach((v, j) => { if (v != null && v > mx) { mx = v; at = [i, j]; } }));
+    return { hl: { ph: `${['월', '화', '수', '목', '금', '토'][at[0]]}요일 ${HOURS[at[1]]}에 신환이 가장 많아요 (${mx}명)` }, ...K.heat({ rows: ['월', '화', '수', '목', '금', '토'], cols: HOURS.slice(0, 9).map((h) => h.replace('시', '')), vals, fmt: (v) => nf(v) }) }; } });
+add({ id: 'c27', cat: '27', tab: 'patients', g: 'p1', t: '광고비 대비 신환', size: 'M', st: 'c', src: 'srv', trend: true, how: '설정에 달마다 적은 광고비 ÷ 그 달 신환이에요.',
+  make: (c) => { const s = m12(c, 5.4, 'c27', { rate: true, spread: 0.4, trend: -0.05 }); const labels = s.labels.slice(6), values = s.values.slice(6).map((v, i, a) => (i === a.length - 1 && !isDef(c) ? v : i === a.length - 1 ? 4.6 : v)); const n = values[values.length - (s.partial >= 0 ? 2 : 1)]; const p = values[values.length - (s.partial >= 0 ? 3 : 2)];
+    return { hl: { val: { n, f: 'f1', u: '만원' }, d: dlt(n, p, 'f1', '만원', false) }, cmp: '광고비 1,210만원 ÷ 신환 263명 · 광고비는 직접 적어요', ...K.bars({ labels, values, fmt: f1, partial: s.partial >= 0 ? labels.length - 1 : -1, vh: '1명당 광고비(만원)', lh: '달', color: PAL[4], trend: true }) }; } });
+add({ id: 'c19', cat: '19', tab: 'patients', g: 'p1', t: '일별 내원 구성', size: 'L', st: 'a', src: 'now', rx: true, doc: true, trend: false, how: '진료한 날마다 신환 · 90일초진 · 재진 내원 건수예요.',
+  make: (c) => { const v = sc(c, 2471, 'v'), n = sc(c, 263, 'n'), f = sc(c, 98, 'n'); const s = dser(c, v, 'vis'); const nn = fit(s.values.map((x, i) => x * (0.09 + u01('n' + i) * 0.04)), n), ff = fit(s.values.map((x, i) => x * (0.03 + u01('f' + i) * 0.02)), f); const rr = s.values.map((x, i) => Math.max(0, x - nn[i] - ff[i]));
+    const series = [{ name: '신환', color: C_NEW, values: nn }, { name: '90일초진', color: C_F90, values: ff }, { name: '재진', color: C_RET, values: rr }];
+    return { hl: { ph: `내원 ${nf(v)}건 = 신환 ${nf(n)} · 90일초진 ${nf(f)} · 재진 ${nf(v - n - f)}` }, viz: (W) => stackbars({ labels: s.labels, series, W, H: 200, every: s.every === 1 ? 1 : 2, partial: s.partial }), tab: { cols: ['날', '신환', '90일초진', '재진', '합계'], rows: s.labels.map((l, i) => [l, nn[i], ff[i], rr[i], s.values[i]]) } }; } });
+add({ id: 'c22', cat: '22', tab: 'patients', g: 'p1', t: '처방별 신환·재진', size: 'L', st: 'a', src: 'now', bit: true, rx: true, doc: true, how: '그 묶음을 받은 신환(사람 수)과 재진(내원 건수, 90일초진 포함)을 세요.',
+  make: (c) => { const cc = { ...c, rx: 'all' }; const rows0 = RXG.map((g) => { const n = Math.round(sc(cc, g.n, 'n')), r = Math.round(sc(cc, g.v - g.n, 'v')); return [g.k, g.name, n, r, (n / (n + r)) * 100, Math.round(n / (1 + (g.dp + 9) / 100))]; }); const hi = c.rx !== 'all' ? RXG.findIndex((g) => g.k === RXF(c.rx).g.k) : -1;
+    return { hl: { ph: `신환이 가장 많이 받은 처방: 물리치료 (${nf(rows0[0][2])}명)` }, ...K.table({ cols: ['처방 묶음', '신환 (명)', '재진 (건, 90일초진 포함)', '신환 몫', `${prevLabel(c)} 신환`], rows: rows0.map((r) => [r[1], nf(r[2]), nf(r[3]), pct(r[4]), nf(r[5])]), hiRow: hi }) }; } });
+add({ id: 'c21', cat: '21+78', tab: 'patients', g: 'p2', t: '연령·보험·동네', size: 'L', st: 'a', src: 'now', bit: true, rx: true, doc: true, seg: ['전체', '신환'], how: '보는 기간에 온 환자(사람 수)를 연령대 · 보험 · 동네로 나눠요. 5명 넘는 묶음만 보여요.',
+  make: (c, s = 0) => { const j = (k) => (isDef(c) ? 0 : jr(ck(c) + k) * 1.2); const A = s ? [14.1, 18.2, 22.1, 20.4, 15.8, 9.4] : [9.8, 12.4, 18.6, 24.6, 21.3, 13.3]; const B = s ? [81.4, 11.0, 2.3, 5.3] : [84.2, 6.0, 1.7, 8.1]; const D = s ? [19.8, 15.2, 13.9, 8.4, 9.1, 33.6] : [22.4, 18.1, 12.6, 9.8, 7.2, 29.9];
+    const mk = (labels, vals, col) => labels.map((l, i) => ({ l, v: vals[i] + j(l), t: pct(vals[i] + j(l)), c: col }));
+    const age = mk(['20대 이하', '30대', '40대', '50대', '60대', '70대 이상'], A, PAL[0]), ins = mk(['건강보험', '자동차보험', '산재', '의료급여'], B, PAL[1]), dong = mk(['중앙동', '남산동', '신도시동', '강변동', '역전동', '그 밖'], D, PAL[3]);
+    const topA = age.reduce((a, b) => (b.v > a.v ? b : a)); const pp = Math.round(sc(c, s ? 263 : 1236, s ? 'n' : 'p'));
+    return { hl: { ph: `${s ? '신환은 ' : ''}${topA.l}${jo(topA.l, '이', '가')} 가장 많아요 (${f1(topA.v)}%)` }, cmp: `${s ? '신환' : '환자'} ${nf(pp)}명 · 5명 넘는 묶음만 보여요`, viz: () => `<div class="tri"><div><h4>연령대</h4>${rank({ items: age, max: 30, lw: 72 })}</div><div><h4>보험</h4>${rank({ items: ins, max: 100, lw: 72 })}</div><div><h4>동네</h4>${rank({ items: dong, max: 40, lw: 72 })}</div></div>`, tab: { cols: ['묶음', '값', '몫'], rows: [...age.map((x) => ['연령대', x.l, x.t]), ...ins.map((x) => ['보험', x.l, x.t]), ...dong.map((x) => ['동네', x.l, x.t])] } }; } });
+add({ id: 'c79', cat: '79', tab: 'patients', g: 'p2', t: '성별', size: 'M', st: 'c', src: 'hlp', rx: true, doc: true, how: '보는 기간에 온 환자(사람 수)를 성별로 나눠요.',
+  make: (c) => { const j = isDef(c) ? 0 : jr(ck(c)) * 3; const rows = [{ l: '전체', v: [61.2 + j, 38.8 - j] }, { l: '신환', v: [58.6 + j, 41.4 - j] }, { l: '도수 받은 환자', v: [72.4 + j / 2, 27.6 - j / 2] }]; return { hl: { ph: `여성 ${f1(rows[0].v[0])}% · 신환은 여성 ${f1(rows[1].v[0])}%` }, viz: () => splitRows({ rows, colors: ['#DB2777', '#2563EB'], names: ['여성', '남성'] }), tab: { cols: ['무리', '여성', '남성'], rows: rows.map((r) => [r.l, pct(r.v[0]), pct(r.v[1])]) } }; } });
+add({ id: 'c80', cat: '80', tab: 'patients', g: 'p2', t: '연령·동네별 재방문율·1명당 매출', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, seg: ['연령대', '동네'], how: '묶음마다 30일 재방문율과 1명당 매출을 견줘요. 5명 넘는 묶음만 보여요.',
+  make: (c, s = 0) => { const j = (k) => (isDef(c) ? 0 : jr(ck(c) + k) * 2); const L = s ? ['중앙동', '남산동', '신도시동', '강변동', '역전동', '그 밖'] : ['20대 이하', '30대', '40대', '50대', '60대', '70대 이상']; const R = s ? [64.2, 61.8, 58.0, 66.1, 60.4, 57.3] : [58.2, 59.6, 61.0, 63.4, 71.3, 66.0]; const W2 = s ? [29.0, 27.4, 25.1, 30.6, 26.0, 24.8] : [21.4, 23.0, 26.8, 29.9, 31.2, 27.5];
+    const best = R.indexOf(Math.max(...R)); return { hl: { ph: `${L[best]} 재방문율이 가장 높아요 (${f1(R[best] + j(L[best]))}%)` }, ...K.table({ cols: [s ? '동네' : '연령대', '30일 재방문율', '1명당 매출'], rows: L.map((l, i) => [l, `<span class="ib-bar"><i style="width:${R[i] + j(l)}%"></i></span>${pct(R[i] + j(l))}`, `${f1(W2[i])}만원`]) }) }; } });
+add({ id: 'c83', cat: '83', tab: 'patients', g: 'p2', t: '연령대별 많이 받는 치료', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '연령대마다 내원 가운데 그 묶음을 받은 몫이에요.',
+  make: (c) => { const vals = [[48, 41, 12, 18, 9], [55, 33, 15, 16, 11], [63, 21, 22, 12, 13], [69, 14, 27, 9, 14], [74, 8, 31, 6, 12], [71, 4, 38, 3, 9]].map((r, i) => r.map((v, k) => v + (isDef(c) ? 0 : jr(ck(c) + i + k) * 2))); return { hl: { ph: '20대 이하는 도수, 70대 이상은 주사를 많이 받아요' }, ...K.heat({ rows: ['20대 이하', '30대', '40대', '50대', '60대', '70대 이상'], cols: ['물리', '도수', '주사', '충격파', '초음파'], vals, fmt: (v) => `${Math.round(v)}%`, max: 75 }) }; } });
+add({ id: 'c81', cat: '81', tab: 'patients', g: 'p3', t: '보험 종류별 매출·건당', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '접수 보험 종류로 내원과 매출을 나눠요.',
+  make: (c) => { const k = sc(c, 1, 'v'), kw = sc(c, 1, 'w'); const R = [['건강보험', 2104, 9680], ['자동차보험', 168, 1860], ['산재', 41, 410], ['의료급여', 158, 390]]; const tw = 12340 * kw;
+    return { hl: { ph: '자보 건당 110,700원 · 건보의 2.4배' }, ...K.table({ cols: ['보험', '내원', '매출', '건당', '몫'], rows: R.map(([l, v, w]) => [l, `${nf(v * k)}건`, `${man(w * kw)}만원`, `${nf(Math.round((w / v) * 1e4 / 100) * 100)}원`, pct(((w * kw) / tw) * 100)]) }) }; } });
+add({ id: 'c82', cat: '82', tab: 'patients', g: 'p3', t: '자보 따로 보기', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '자동차보험 환자만 모아 봐요.',
+  make: (c) => { const n = Math.round(sc(c, 74, 'p')), w = Math.round(sc(c, 1860, 'w')); return { hl: { ph: `자보 환자 ${nf(n)}명 · 매출의 ${f1((w / sc(c, 12340, 'w')) * 100)}%` }, viz: () => stat4({ cells: [{ l: '자보 환자', n, u: '명', s: '▲ 9명' }, { l: '자보 매출', n: w, f: 'man', u: '만원', s: '매출의 15.1%' }, { l: '평균 다닌 기간', n: 23, u: '일' }, { l: '도수 받은 비율', n: 62.2, f: 'f1', u: '%' }] }), tab: { cols: ['항목', '값'], rows: [['자보 환자', `${n}명`], ['자보 매출', `${man(w)}만원`], ['평균 다닌 기간', '23일'], ['도수 받은 비율', '62.2%']] } }; } });
+add({ id: 'c84', cat: '84', tab: 'patients', g: 'p4', t: '단골 등급', size: 'L', per: '최근 12달', st: 'b비트', src: 'web', bit: true, doc: true, how: '최근 12달 내원 횟수로 환자를 나눠 사람 몫과 매출 몫을 견줘요.',
+  make: (c) => { const j = isDef(c) ? 0 : jr(ck(c)) * 1.5; const rows = [{ l: '1회', a: 38.2 + j, b: 9.6 }, { l: '2–5회', a: 34.1 - j, b: 22.3 }, { l: '6–20회', a: 20.9, b: 36.7 + j }, { l: '21회 넘게', a: 6.8, b: 31.4 - j }]; return { hl: { ph: `1년에 21번 넘게 온 환자 ${f1(rows[3].a)}%가 매출의 ${f1(rows[3].b)}%` }, viz: () => paired({ rows, names: ['사람 몫', '매출 몫'], colors: ['#94A3B8', PAL[0]] }), tab: { cols: ['등급', '사람 몫', '매출 몫'], rows: rows.map((r) => [r.l, pct(r.a), pct(r.b)]) } }; } });
+
+// 재방문·이탈
+const rv = (c) => { const r = RXF(c.rx).rv || TOT.rv; return r.map((v, i) => Math.round(rt(c, v, 'rv' + i, RXF(c.rx).rv ? v : null) * 10) / 10); };
+add({ id: 'c28', cat: '28', tab: 'retention', g: 't1', t: '신환 재방문율 7·14·30일', size: 'M', st: 'a', src: 'now', rx: true, doc: true, how: '30일이 지난 같은 신환 무리로 7·14·30일 안에 다시 온 몫을 세요. 그래서 30일이 늘 14일보다 커요.',
+  make: (c) => { const v = rv(c); const n0 = Math.round(sc(c, 213, 'n')); const p = Math.round((v[2] - gr(c, 'c28', 3.1, 2.0)) * 10) / 10; return { hl: { val: { n: v[2], f: 'f1', u: '%' }, d: dlt(v[2], p, 'f1', '%') }, cmp: `같은 신환 무리로 셈: 30일이 지난 신환 ${nf(n0)}명`, ...K.bars({ labels: ['7일 안', '14일 안', '30일 안'], values: v, fmt: pct, colors: ['#93B4F0', '#5A8DEB', PAL[0]], vh: '다시 온 몫', lh: '기간' }) }; } });
+add({ id: 'c29', cat: '29', tab: 'retention', g: 't1', t: '첫 재방문까지 날수', size: 'M', st: 'a', src: 'now', rx: true, doc: true, how: '다시 온 신환이 첫 내원 뒤 며칠 만에 왔는지 나눠요.',
+  make: (c) => { const v = [31.0, 27.4, 17.8, 12.6, 11.2].map((x, i) => Math.round((x + (isDef(c) ? 0 : jr(ck(c) + i) * 2)) * 10) / 10); return { hl: { ph: `다시 온 신환의 ${f1(v[0] + v[1])}%가 7일 안에 왔어요` }, ...K.bars({ labels: ['1–3일', '4–7일', '8–14일', '15–30일', '30일 넘게'], values: v, fmt: pct, color: PAL[1], vh: '몫', lh: '날수' }) }; } });
+add({ id: 'c41', cat: '41', tab: 'retention', g: 't1', t: '회차 사이 간격', size: 'L', st: 'b비트', src: 'web', bit: true, rx: true, doc: true, how: '같은 묶음을 다시 받기까지 걸린 날수의 가운데값이에요.',
+  make: (c) => { const R = [['ds', '도수치료', [6.2, 6.8, 7.1, 7.4]], ['sw', '체외충격파', [7.4, 7.0, 7.2, 7.9]], ['ij', '주사', [9.8, 11.2, 12.4, 13.0]], ['pt', '물리치료', [3.1, 3.4, 3.6, 3.9]], ['us', '초음파', [8.2, 9.1, 9.6, 10.4]]]; const hi = c.rx !== 'all' ? R.findIndex((r) => r[0] === RXF(c.rx).g.k) : -1; const j = (k) => (isDef(c) ? 0 : jr(ck(c) + k) * 0.6);
+    return { hl: { ph: '주사는 회차가 갈수록 간격이 길어져요' }, ...K.table({ cols: ['묶음', '1→2회', '2→3회', '3→4회', '4→5회', '평균'], rows: R.map(([k, l, a]) => [l, ...a.map((v, i) => `${f1(v + j(k + i))}일`), `${f1(a.reduce((x, y) => x + y, 0) / 4)}일`]), hiRow: hi }) }; } });
+add({ id: 'c30', cat: '30', tab: 'retention', g: 't1', t: '같은 처방 재방문', size: 'L', st: 'a', src: 'web', chk: true, bit: true, rx: true, doc: true, how: '그 묶음을 받은 신환이 7·14·30일 안에 같은 묶음을 다시 받은 몫이에요.',
+  make: (c) => { const cc = { ...c, rx: 'all' }; const hi = c.rx !== 'all' ? RXG.findIndex((g) => g.k === RXF(c.rx).g.k) : -1; return { hl: { ph: '도수치료 신환의 74.5%가 30일 안에 다시 받았어요' }, ...K.table({ cols: ['묶음', '신환', '7일', '14일', '30일'], rows: RXG.map((g) => [g.name, `${nf(sc(cc, g.n, 'n'))}명`, ...g.rv.map((v, i) => pct(rt(cc, v - 6 + i, g.k + i)))]), hiRow: hi }) }; } });
+const FN = { all: [100, 61.2, 44.0, 27.3, 9.1], ds: [100, 78.4, 66.1, 48.2, 21.0], ij: [100, 58.0, 39.5, 20.1, 4.2], sw: [100, 74.2, 60.3, 41.0, 12.5] };
+add({ id: 'c31', cat: '31+26', tab: 'retention', g: 't2', t: '몇 번까지 받나', size: 'M', st: 'a', src: 'now', chk: true, bit: true, rx: true, doc: true, seg: ['전체 신환', '도수', '주사', '충격파'], how: '신환이 첫 내원부터 몇 번째 내원까지 왔는지 남은 몫이에요.',
+  make: (c, s = 0) => { const key = c.rx !== 'all' ? RXF(c.rx).g.k : ['all', 'ds', 'ij', 'sw'][s]; const base = FN[key] || FN.all.map((v, i) => (i ? v * (0.85 + u01(key) * 0.3) : 100)); const n0 = Math.round(c.rx !== 'all' ? sc(c, 263, 'n') : sc(c, [263, 58, 96, 31][s], 'n')); const steps = ['1회', '2회', '3회', '5회', '10회'].map((l, i) => { const p2 = i ? Math.max(1, base[i] + (isDef(c) ? 0 : jr(ck(c) + key + i) * 2)) : 100; return { l, pct: p2, n: Math.round((n0 * p2) / 100) }; });
+    return { hl: { ph: `2회째에 가장 많이 빠져요 (${f1(100 - steps[1].pct)}%)` }, cmp: `${c.rx !== 'all' ? rxName(c.rx) : ['전체', '도수치료', '주사', '체외충격파'][s]} 신환 ${nf(n0)}명`, viz: () => funnel({ steps }), tab: { cols: ['회차', '남은 몫', '사람'], rows: steps.map((x) => [x.l, pct(x.pct), `${x.n}명`]) } }; } });
+add({ id: 'c32', cat: '32', tab: 'retention', g: 't2', t: '1회 신환', size: 'M', per: '최근 12달', st: 'a', src: 'now', rx: true, doc: true, trend: true, how: '첫 내원 뒤 다음 달 말까지 다시 오지 않은 신환의 몫이에요.',
+  make: (c) => { const o = RXF(c.rx).once ?? TOT.once; const s = m12(c, o + 1.5, 'c32', { rate: true, spread: 0.9, trend: -0.15 }); const li = s.partial >= 0 ? s.partial - 1 : s.values.length - 1; const n = isDef(c) ? 31.8 : s.values[li]; s.values[li] = n; const p = s.values[li - 1];
+    return { tags: s.partial >= 0 ? ['집계 중'] : [], hl: { val: { n, f: 'f1', u: '%' }, d: dlt(n, p, 'f1', '%', false) }, cmp: '첫 내원 뒤 다음 달 말까지 다시 오지 않은 신환 몫', ...K.bars({ labels: s.labels, values: s.values, fmt: f1, partial: s.partial, top: false, color: PAL[2], vh: '1회 신환(%)', lh: '달', trend: true }) }; } });
+add({ id: 'c33', cat: '33', tab: 'retention', g: 't3', t: '신환 따라가기', size: 'M', per: '지난달 신환', st: 'a', src: 'now', chk: true, rx: true, doc: true, how: '지난달 신환을 다음 달 말까지 따라가 봐요.',
+  make: (c) => { const r = rt(c, 68.4, 'c33'); return { hl: { ph: `지난달 신환 ${nf(sc(c, 251, 'n'))}명` }, viz: () => stat4({ cells: [{ l: '다음 달 말까지 다시 온 율', n: Math.round(r * 10) / 10, f: 'f1', u: '%' }, { l: '평균 내원', n: 4.2, f: 'f1', u: '회' }, { l: '묶음 바꾼 율', n: 22.7, f: 'f1', u: '%' }, { l: '평균 재방문 간격', n: 6.1, f: 'f1', u: '일' }] }), tab: { cols: ['항목', '값'], rows: [['다음 달 말까지 다시 온 율', pct(r)], ['평균 내원', '4.2회'], ['묶음 바꾼 율', '22.7%'], ['평균 재방문 간격', '6.1일']] } }; } });
+add({ id: 'c34', cat: '34', tab: 'retention', g: 't3', t: '신환 행방', size: 'M', st: 'a', src: 'now', chk: true, rx: true, how: '신환이 다음에 누구에게 왔는지 나눠요.',
+  make: (c) => { const j = isDef(c) ? 0 : jr(ck(c)) * 3; const rows = [{ l: '전체', v: [71.0 + j, 6.0, 23.0 - j] }, { l: '원장 A 신환', v: [74.2 + j, 4.8, 21.0 - j] }, { l: '원장 B 신환', v: [65.3 + j, 8.1, 26.6 - j] }]; return { hl: { ph: `같은 원장님께 다시 온 신환 ${f1(rows[0].v[0])}%` }, viz: () => splitRows({ rows, colors: [PAL[0], PAL[3], '#CBD3DF'], names: ['같은 원장님', '다른 원장님', '안 옴'] }), tab: { cols: ['무리', '같은 원장님', '다른 원장님', '안 옴'], rows: rows.map((r) => [r.l, ...r.v.map(pct)]) } }; } });
+add({ id: 'c35', cat: '35', tab: 'retention', g: 't3', t: '다니는 환자 수 추이', size: 'M', per: '최근 12달', st: 'b비트', src: 'web', bit: true, trend: true, how: '달마다 최근 90일 안에 한 번이라도 온 환자 수예요.',
+  make: (c) => { const s = m12(c, 3300, 'c35', { rate: true, spread: 18, trend: 24 }); if (isDef(c)) { s.values[10] = 3418; s.values[9] = 3272; } const li = s.partial >= 0 ? s.partial - 1 : s.values.length - 1; const n = s.values[li], p = s.values[li - 1];
+    return { hl: { val: { n, f: 'int', u: '명' }, d: dlt(n, p, 'int', '명') }, cmp: '최근 90일 안에 한 번이라도 온 환자', ...K.lines({ labels: s.labels, series: [{ name: '다니는 환자', color: PAL[0], values: s.values }], partial: s.partial, H: 150, trend: true }) }; } });
+add({ id: 'c38', cat: '38', tab: 'retention', g: 't3', t: '끊긴 환자의 마지막 치료', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '90일 넘게 안 온 환자가 마지막에 받은 치료를 나눠요.',
+  make: (c) => { const j = (i) => (isDef(c) ? 0 : jr(ck(c) + i) * 1.5); const items = [['물리치료만', 34.4], ['주사', 21.2], ['진찰·약만', 18.9], ['도수치료', 12.7], ['체외충격파', 8.0], ['그 밖', 4.8]].map(([l, v], i) => ({ l, v: v + j(i), t: pct(v + j(i)), c: PAL[i] })); return { hl: { ph: `끊긴 환자의 ${f1(items[0].v)}%가 물리치료만 받고 끊겼어요` }, ...K.rank({ items, max: 40, lh: '마지막 치료', vh: '몫' }) }; } });
+add({ id: 'c36', cat: '36', tab: 'retention', g: 't3', t: '환자 흐름표', size: 'L', per: '최근 12달', st: 'b비트', src: 'web', bit: true, how: '달마다 새로 온 · 돌아온 · 계속 다니는 · 끊긴(90일 넘게 안 온) 환자 수예요.',
+  make: (c) => { const L = m12(c, 1, 'x').labels; const mk = (arr, k) => arr.map((v, i) => Math.round(v * (isDef(c) ? 1 : 1 + jr(ck(c) + k + i) * 0.04))); const nw = mk([231, 214, 248, 252, 260, 241, 266, 249, 255, 262, 251, 41], 'n'), bk = mk([88, 82, 95, 97, 99, 92, 101, 96, 97, 100, 96, 15], 'b'), co = mk([842, 836, 851, 860, 871, 866, 880, 874, 879, 886, 889, 820], 'c'), ch = mk([205, 221, 198, 201, 207, 215, 203, 211, 209, 204, 212, 30], 'h'); const pa = PER[c.per].end === 23 ? 11 : -1;
+    return { tags: pa >= 0 ? ['집계 중'] : [], hl: { ph: `${L[10]}: 새로 옴 ${nw[10]} · 돌아옴 ${bk[10]} · 끊김 ${ch[10]}명` }, viz: (W) => divbars({ labels: L, pos: [{ name: '계속 다님', color: '#B8C7E0', values: co }, { name: '돌아옴', color: C_F90, values: bk }, { name: '새로 옴', color: C_NEW, values: nw }], neg: { name: '끊김', color: '#E8875A', values: ch }, W, partial: pa }), tab: { cols: ['달', '새로 옴', '돌아옴', '계속 다님', '끊김'], rows: L.map((l, i) => [l, nw[i], bk[i], co[i], ch[i]]) } }; } });
+add({ id: 'c37', cat: '37', tab: 'retention', g: 't3', t: '신환 달별 남은 비율표', size: 'L', st: 'b비트', src: 'web', bit: true, how: '첫 내원 달마다 신환이 1·2·3·6달 뒤에도 온 몫이에요. 아직 오지 않은 달은 점으로 둬요.',
+  make: (c) => { const j = (k) => (isDef(c) ? 0 : jr(ck(c) + k) * 1.5); const rows = [['5월', 260, [52.3, 38.1, 30.4, 18.2]], ['6월', 241, [50.8, 37.0, 29.1, null]], ['7월', 266, [53.6, 39.8, 31.2, null]], ['8월', 249, [54.2, 40.6, 32.4, null]], ['9월', 255, [52.9, 39.0, null, null]], ['10월', 262, [55.1, null, null, null]], ['11월', 251, [null, null, null, null]]].map(([l, n, v]) => ({ l, n, vals: v.map((x, i) => (x == null ? null : x + j(l + i))) }));
+    return { hl: { ph: '8월 신환이 3달 뒤에도 가장 많이 남았어요 (32.4%)' }, viz: () => cohort({ cols: ['1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'], rows }), tab: { cols: ['첫 내원 달', '신환', '1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'], rows: rows.map((r) => [r.l, `${r.n}명`, ...r.vals.map((v) => (v == null ? '·' : pct(v)))]) } }; } });
+add({ id: 'c39', cat: '39', tab: 'retention', g: 't4', t: 'F/U 약속 지킴률', size: 'M', st: 'b비트', src: 'web', chk: true, bit: true, doc: true, how: '차트에 적은 F/U 날 ±3일 안에 온 몫이에요.',
+  make: (c) => { const n = Math.round(rt(c, 69.8, 'c39') * 10) / 10; const items = [['원장 A', 72.4], ['원장 B', 65.1], ['도수치료', 81.2], ['물리치료', 68.4], ['주사', 63.0]].map(([l, v], i) => ({ l, v: rt(c, v, 'f' + i), t: pct(rt(c, v, 'f' + i)), c: i < 2 ? [C_A, C_B][i] : '#94A3B8' })); return { hl: { val: { n, f: 'f1', u: '%' }, d: dlt(n, Math.round((n - gr(c, 'c39', 1.8, 2.4)) * 10) / 10, 'f1', '%') }, cmp: `F/U 적은 내원 ${nf(sc(c, 412, 'v'))}건`, ...K.rank({ items, max: 100, lh: '무리', vh: '지킴률' }) }; } });
+add({ id: 'c40', cat: '40', tab: 'retention', g: 't4', t: '안 온 예약 뒤 다시 옴', size: 'M', st: 'b', src: 'web', chk: true, how: '예약에 안 온 환자가 그 뒤에 다시 온 몫이에요.',
+  make: (c) => { const v = [31.2, 46.3, 58.0].map((x, i) => Math.round(rt(c, x, 'c40' + i) * 10) / 10); const n = Math.round(sc(c, 82, 'x') * PER[c.per].f); return { hl: { val: { n: v[1], f: 'f1', u: '% (14일)' }, d: dlt(v[1], Math.round((v[1] - gr(c, 'c40', 3.0, 1.0)) * 10) / 10, 'f1', '%') }, cmp: `안 온 예약 ${nf(n)}건 · 30일 안에도 안 온 환자는 환자 탭 명단에 있어요`, ...K.bars({ labels: ['7일 안', '14일 안', '30일 안'], values: v, fmt: pct, colors: ['#F5C38B', '#EFA055', '#E8875A'], vh: '다시 온 몫', lh: '기간' }) }; } });
+
+// 진료·처방
+function rxRows(c) {
+  const cc = { ...c, rx: 'all' }; const per = (x, q) => sc(cc, x, q);
+  return RXG.map((g) => { const p = per(g.p, 'p'), n = per(g.n, 'n'), v = per(g.v, 'v'), w = per(g.w, 'w'); const r = g.rv.map((x, i) => rt(cc, x, g.k + 'r' + i, x)); const once = rt(cc, g.once, g.k + 'o', g.once);
+    const codes = g.codes.map(([cd, nm, fr]) => { const pc = p * Math.min(1, fr * 1.15), nc = n * fr, vc = v * fr, wc = w * fr; return { cd, nm, p: pc, n: nc, re: vc - nc, v: vc, w: wc, per: (wc / vc) * 1e4, r: r.map((x, i) => x + jr(cd + i) * 2), once: once + jr(cd) * 2, d: g.dp + jr(cd + 'd') * 3 }; });
+    return { k: g.k, name: g.name, p, n, re: v - n, v, w, per: (w / v) * 1e4, r, once, d: g.dp, codes }; });
+}
+function rxTableHTML(c, st) {
+  const rows = rxRows(c); const sortKey = st.sort || 'v', dir = st.dir || -1; const val = (r) => (sortKey === 'name' ? r.name : sortKey === 'r30' ? r.r[2] : r[sortKey]);
+  rows.sort((a, b) => (sortKey === 'name' ? a.name.localeCompare(b.name) * -dir : (val(a) - val(b)) * dir));
+  const cols = [['name', '처방'], ['p', '환자'], ['n', '신환'], ['re', '재진'], ['v', '내원(건)'], ['w', '매출'], ['per', '건당'], ['r7', '7일'], ['r14', '14일'], ['r30', '30일'], ['once', '1회 비율'], ['d', `${st.prevLabel || '지난달'} 대비`]];
+  const line = (r, code) => `<tr class="${code ? 'code' : 'grp'}${st.active === (code ? `c:${r.cd}` : `g:${r.k}`) ? ' hi' : ''}" data-rxrow="${code ? `c:${r.cd}` : `g:${r.k}`}" tabindex="0"><td class="l">${code ? `<span class="mono">${r.cd}</span> ${esc(r.nm)}` : `<button type="button" class="xp" data-xp="${r.k}" aria-expanded="${st.open?.has(r.k) ? 'true' : 'false'}" aria-label="${r.name} 코드 펼치기">${st.open?.has(r.k) ? '▾' : '▸'}</button>${esc(r.name)}`}</td><td>${nf(r.p)}명</td><td>${nf(r.n)}명</td><td>${nf(r.re)}건</td><td>${nf(r.v)}건</td><td>${man(r.w)}만원</td><td>${nf(Math.round(r.per / 100) * 100)}원</td><td>${pct(r.r[0])}</td><td>${pct(r.r[1])}</td><td>${pct(r.r[2])}</td><td>${pct(r.once)}</td><td><span class="${r.d >= 0 ? 'up' : 'down'}">${r.d >= 0 ? '▲' : '▼'} ${f1(Math.abs(r.d))}%</span></td></tr>`;
+  let body = ''; let count = 0; const limit = st.all ? 999 : 10;
+  for (const r of rows) { if (count < limit) body += line(r, false); count++; if (st.open?.has(r.k)) for (const cd of r.codes) { if (count < limit) body += line(cd, true); count++; } }
+  return `<div class="tw wide"><table class="tbl rxt"><thead><tr>${cols.map(([k, t], i) => `<th${i === 0 ? ' class="l"' : ''}><button type="button" class="sort${sortKey === k ? ' on' : ''}" data-sort="${k}">${t}${sortKey === k ? (dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead><tbody>${body}</tbody></table>${count > 10 ? `<button type="button" class="tbtn sm" data-rxall="1">${st.all ? '10줄만 보기' : `모두 보기 (${count})`}</button>` : ''}<p class="t-foot">줄을 누르면 그 처방으로 봐요 · ▸ 를 누르면 코드가 펼쳐져요 · 머리 칸을 누르면 줄 세우기</p></div>`;
+}
+add({ id: 'cRX', cat: '새', tab: 'rx', g: 'x0', t: '처방별 한눈에', size: 'L', st: 'b', src: 'web', bit: true, rx: true, doc: true, how: '묶음과 코드마다 환자·내원·매출과 재방문율·1회 비율을 한 표에 모았어요. 재방문율·1회 비율은 비트 PC가 계산해 저장본에 넣어요.',
+  make: (c) => ({ hl: { ph: '처방 8묶음 · 코드 17개' }, viz: () => '', rxTable: true, tab: { cols: ['처방', '환자', '신환', '재진', '내원', '매출', '건당', '7일', '14일', '30일', '1회 비율'], rows: rxRows(c).map((r) => [r.name, `${nf(r.p)}명`, `${nf(r.n)}명`, `${nf(r.re)}건`, `${nf(r.v)}건`, `${man(r.w)}만원`, `${nf(r.per)}원`, pct(r.r[0]), pct(r.r[1]), pct(r.r[2]), pct(r.once)]) } }) });
+add({ id: 'c42', cat: '42', tab: 'rx', g: 'x1', t: '묶음별 추세', size: 'L', st: 'a', src: 'now', rx: true, doc: true, how: '묶음마다 신환(사람)과 재진(건)을 세고, 환자 가운데 그 묶음을 받은 몫을 견줘요.',
+  make: (c) => { const cc = { ...c, rx: 'all' }; const hi = c.rx !== 'all' ? RXG.findIndex((g) => g.k === RXF(c.rx).g.k) : -1; return { hl: { ph: '도수치료가 가장 많이 늘었어요 (▲ 14.1%)' }, ...K.table({ cols: ['묶음', '신환 (명)', '재진 (건)', '환자 대비', prevLabel(c)], rows: RXG.map((g) => { const pp = (sc(cc, g.p, 'p') / sc(cc, 1236, 'p')) * 100; return [g.name, nf(sc(cc, g.n, 'n')), nf(sc(cc, g.v - g.n, 'v')), `<span class="ib-bar"><i style="width:${pp}%"></i></span>${pct(pp)}`, `<span class="${g.dp >= 0 ? 'up' : 'down'}">${g.dp >= 0 ? '▲' : '▼'} ${f1(Math.abs(g.dp))}%</span>`]; }), hiRow: hi }) }; } });
+add({ id: 'c45', cat: '45', tab: 'rx', g: 'x1', t: '치료 건수', size: 'M', st: 'a', src: 'now', rx: true, doc: true, how: '묶음마다 처방 건수를 세요.',
+  make: (c) => { const cc = { ...c, rx: 'all' }; const items = RXG.map((g, i) => ({ k: g.k, l: g.name, v: sc(cc, g.v, 'v'), t: `${nf(sc(cc, g.v, 'v'))}건`, c: PAL[i] })); const hi = c.rx !== 'all' ? RXF(c.rx).g.k : null; return { hl: { ph: hi ? `${RXF(c.rx).g.name} ${items.find((x) => x.k === hi).t}` : `물리치료 ${items[0].t}이 가장 많아요` }, ...K.rank({ items, hi, lh: '묶음', vh: '건수' }) }; } });
+add({ id: 'c46', cat: '46', tab: 'rx', g: 'x1', t: '진료만 온 비율', size: 'M', per: '최근 12달', st: 'b비트', src: 'web', bit: true, doc: true, trend: true, how: '치료 없이 진찰·약만 받은 내원의 몫이에요. 낮을수록 치료를 많이 받은 거예요.',
+  make: (c) => { const s = m12(c, 19.6, 'c46', { rate: true, spread: 0.7, trend: -0.1 }); const li = s.partial >= 0 ? s.partial - 1 : s.values.length - 1; if (isDef(c)) s.values[li] = 18.6; const n = s.values[li], p = s.values[li - 1];
+    return { tags: s.partial >= 0 ? ['집계 중'] : [], hl: { val: { n, f: 'f1', u: '%' }, d: dlt(n, p, 'f1', '%', false) }, cmp: `치료 없이 진찰·약만 받은 내원 ${nf(sc(c, 2471, 'v') * n / 100)}건`, ...K.bars({ labels: s.labels, values: s.values, fmt: f1, partial: s.partial, top: false, color: '#94A3B8', vh: '진료만(%)', lh: '달', trend: true }) }; } });
+add({ id: 'c43', cat: '43', tab: 'rx', g: 'x2', t: '처방 골라 보기', size: 'L', st: 'a', src: 'web', chk: true, bit: true, rx: true, doc: true, how: '보고 싶은 처방 코드를 골라 건수·신환·재진을 견줘요. 고른 코드는 다음에도 남아요.',
+  make: (c) => { const cc = { ...c, rx: 'all' }; const pick = [['DS060', '도수치료 60분', 'ds', 0.65], ['SW200', '체외충격파 고강도', 'sw', 0.4], ['IJ201', '관절강 주사', 'ij', 0.45]]; const rows = pick.map(([cd, nm, gk, fr]) => { const g = RXG.find((x) => x.k === gk); const v = sc(cc, g.v * fr, 'v'), n = sc(cc, g.n * fr, 'n'); return [`<span class="mono">${cd}</span>`, nm, `${nf(v)}건`, `${nf(n)}명`, `${nf(v - n)}건`, `<span class="${g.dp >= 0 ? 'up' : 'down'}">${g.dp >= 0 ? '▲' : '▼'} ${f1(Math.abs(g.dp + jr(cd)))}%</span>`]; });
+    return { hl: { ph: `고른 처방 3개 · ${nf(rows.reduce((a, r) => a + parseInt(r[2].replace(/,/g, ''), 10), 0))}건` }, viz: () => `<div class="chips">${pick.map(([cd, nm]) => `<span class="chip"><span class="mono">${cd}</span> ${nm}<i aria-hidden="true">×</i></span>`).join('')}<button type="button" class="tbtn sm">+ 처방 고르기</button></div>${table({ cols: ['코드', '이름', '건수', '신환', '재진', prevLabel(c)], rows, lefts: [0, 1] })}`, tab: null }; } });
+add({ id: 'c44', cat: '44', tab: 'rx', g: 'x3', t: '함께 받은 치료', size: 'M', st: 'a', src: 'web', chk: true, bit: true, rx: true, doc: true, how: '줄의 치료를 받은 날 칸의 치료도 함께 받은 몫이에요.',
+  make: (c) => { const ks = ['pt', 'ds', 'ij', 'sw', 'us']; const vals = [[null, 14, 22, 9, 12], [61, null, 18, 24, 8], [48, 11, null, 7, 31], [52, 37, 12, null, 6], [44, 9, 58, 5, null]].map((r, i) => r.map((v, k) => (v == null ? null : v + (isDef(c) ? 0 : jr(ck(c) + i + k) * 3)))); const hi = c.rx !== 'all' ? ks.indexOf(RXF(c.rx).g.k) : -1;
+    return { hl: { ph: '도수치료 받은 날 61%는 물리치료도 받아요' }, ...K.heat({ rows: ['물리치료', '도수치료', '주사', '체외충격파', '초음파'], cols: ['물리', '도수', '주사', '충격파', '초음파'], vals, fmt: (v) => `${Math.round(v)}%`, max: 65, hiRow: hi }) }; } });
+add({ id: 'c47', cat: '47', tab: 'rx', g: 'x3', t: '치료 넘어감 흐름', size: 'M', st: 'b비트', src: 'web', bit: true, rx: true, doc: true, how: '신환이 첫 치료 뒤 다음 내원에 다른 묶음으로 바꾼 몫이에요.',
+  make: (c) => { const R = [['ij', '주사', '도수치료', 18.2], ['pt', '물리치료', '도수치료', 12.4], ['pt', '물리치료', '주사', 9.8], ['ij', '주사', '체외충격파', 7.6], ['ds', '도수치료', '체외충격파', 6.1], ['us', '초음파', '주사', 5.4]]; const f = c.rx !== 'all' ? RXF(c.rx).g.k : null; const rows = (f ? R.filter((r) => r[0] === f) : R); const use = rows.length ? rows : R;
+    return { hl: { ph: f && rows.length ? `${rows[0][1]} 받은 신환 ${f1(rows[0][3])}%가 다음에 ${rows[0][2]}로` : '주사 받은 신환 18.2%가 다음에 도수치료로 넘어가요' }, ...K.table({ cols: ['첫 치료', '다음 치료', '몫'], lefts: [0, 1], rows: use.map((r) => [r[1], `→ ${r[2]}`, `<span class="ib-bar"><i style="width:${r[3] * 4}%"></i></span>${pct(r[3] + (isDef(c) ? 0 : jr(ck(c) + r[2]) * 1))}`]) }) }; } });
+add({ id: 'c48', cat: '48', tab: 'rx', g: 'x4', t: '상병·부위별 환자·매출', size: 'M', st: 'c', src: 'hlp', doc: true, how: '주 상병 코드를 부위로 묶어 환자(사람)와 매출을 세요.',
+  make: (c) => { const k = sc(c, 1, 'p'), kw = sc(c, 1, 'w'); const R = [['허리', 412, 3480], ['무릎', 298, 2610], ['어깨', 241, 2240], ['목', 196, 1620], ['손목·손', 88, 610], ['발목·발', 74, 520]]; const items = R.map(([l, p, w], i) => ({ l, v: p * k, t: `${nf(p * k)}명 · ${man(w * kw)}만원`, c: PAL[i] })); return { hl: { ph: `허리 환자가 가장 많아요 (${f1((412 / 1236) * 100)}%)` }, ...K.rank({ items, lw: 64, lh: '부위', vh: '환자 · 매출' }) }; } });
+add({ id: 'c49', cat: '49', tab: 'rx', g: 'x4', t: '진단 × 치료 짝', size: 'M', st: 'c', src: 'hlp', doc: true, how: '부위마다 내원 가운데 그 묶음을 받은 몫이에요.',
+  make: (c) => { const vals = [[71, 28, 24, 12, 9], [58, 12, 41, 18, 22], [62, 19, 38, 26, 14], [74, 31, 18, 6, 8], [52, 6, 33, 9, 28], [55, 4, 29, 15, 19]].map((r, i) => r.map((v, k) => v + (isDef(c) ? 0 : jr(ck(c) + i + k) * 2))); return { hl: { ph: '무릎 환자는 주사를, 목 환자는 도수를 많이 받아요' }, ...K.heat({ rows: ['허리', '무릎', '어깨', '목', '손목·손', '발목·발'], cols: ['물리', '도수', '주사', '충격파', '초음파'], vals, fmt: (v) => `${Math.round(v)}%`, max: 75 }) }; } });
+
+// 원장님·치료사
+const duoT = (a, b, u, f = nf) => [{ l: '원장 A', v: a, t: `${f(a)}${u}`, c: C_A }, { l: '원장 B', v: b, t: `${f(b)}${u}`, c: C_B }];
+add({ id: 'c24', cat: '24', tab: 'people', g: 'd1', t: '신환 원장님 나눔', size: 'S', st: 'a', src: 'now', rx: true, how: '신환 첫 내원의 접수 원장님으로 나눠요.',
+  make: (c) => { const a = Math.round(sc({ ...c, doc: 'all' }, 168, 'n')), b = Math.round(sc({ ...c, doc: 'all' }, 95, 'n')); return { hl: { val: { n: a + b, f: 'int', u: '명' } }, cmp: `원장 A ${a}명 · 원장 B ${b}명`, viz: () => split({ parts: [{ l: '원장 A', v: a, c: C_A }, { l: '원장 B', v: b, c: C_B }], fmt: (v) => `${f1((v / (a + b)) * 100)}%` }), tab: { cols: ['원장님', '신환'], rows: [['원장 A', `${a}명`], ['원장 B', `${b}명`]] } }; } });
+add({ id: 'c56', cat: '56', tab: 'people', g: 'd1', t: '진료일 하루당 진료비', size: 'S', st: 'a', src: 'now', chk: true, how: '원장님 매출 ÷ 그 원장님이 진료한 날수예요.',
+  make: (c) => { const k = PER[c.per].f; const a = Math.round(312 * (isDef(c) ? 1 : 1 + jr(ck(c) + 'a') * 0.04)), b = Math.round(216 * (isDef(c) ? 1 : 1 + jr(ck(c) + 'b') * 0.04)); return { hl: { ph: '원장 A가 하루 96만원 더 많아요' }, cmp: `진료일: 원장 A ${Math.round(25 * k)}일 · 원장 B ${Math.round(21 * k)}일`, viz: () => mini({ rows: duoT(a, b, '만원') }), tab: { cols: ['원장님', '하루당 진료비'], rows: [['원장 A', `${a}만원`], ['원장 B', `${b}만원`]] } }; } });
+add({ id: 'c58', cat: '58', tab: 'people', g: 'd1', t: '오래 다니는 환자', size: 'S', st: 'b비트', src: 'web', bit: true, how: '6달 넘게 꾸준히 다니는 환자를 담당 원장님으로 나눠요.',
+  make: (c) => { const a = Math.round(214 * (isDef(c) ? 1 : 1 + jr(ck(c) + 'a') * 0.05)), b = Math.round(96 * (isDef(c) ? 1 : 1 + jr(ck(c) + 'b') * 0.05)); return { hl: { ph: `6달 넘게 다니는 환자 ${a + b}명` }, cmp: '최근 6달 매달 한 번 넘게 온 환자', viz: () => mini({ rows: duoT(a, b, '명') }), tab: { cols: ['원장님', '환자'], rows: [['원장 A', `${a}명`], ['원장 B', `${b}명`]] } }; } });
+add({ id: 'c59', cat: '59', tab: 'people', g: 'd1', t: '원장님별 비급여 몫', size: 'S', st: 'c', src: 'hlp', how: '원장님 매출 가운데 비급여 몫이에요.',
+  make: (c) => { const a = Math.round(rt(c, 41.2, 'a') * 10) / 10, b = Math.round(rt(c, 33.0, 'b') * 10) / 10; return { hl: { ph: '원장 A가 8.2%p 높아요' }, cmp: '전체 38.2%', viz: () => mini({ rows: duoT(a, b, '%', f1), max: 60 }), tab: { cols: ['원장님', '비급여 몫'], rows: [['원장 A', pct(a)], ['원장 B', pct(b)]] } }; } });
+add({ id: 'c50', cat: '50', tab: 'people', g: 'd1', t: '원장님별 환자·매출', size: 'L', st: 'a', src: 'now', bit: true, rx: true, how: '내원과 매출 모두 접수 원장님으로 나눠요(수납 원장님과 다르면 접수 원장님을 따라요). 두 원장님께 모두 온 환자는 한 번만 세요.',
+  make: (c) => { const R = [['원장 A', 781, 168, 1524, 7810], ['원장 B', 486, 95, 947, 4530]]; const k = (q) => sc({ ...c, doc: 'all' }, 1, q); const rows = R.map(([l, p, n, v, w]) => [l, `${nf(p * k('p'))}명`, `${nf(n * k('n'))}명`, `${nf(v * k('v'))}건`, `${man(w * k('w'))}만원`, `${nf(Math.round(((w * k('w')) / (v * k('v'))) * 1e4 / 10) * 10)}원`, pct((w / 12340) * 100)]);
+    return { hl: { ph: `원장 A 매출 ${man(7810 * k('w'))}만원 · 원장 B ${man(4530 * k('w'))}만원` }, ...K.table({ cols: ['원장님', '환자', '신환', '내원', '매출', '건당 진료비', '매출 몫'], rows, total: ['합계', `${nf(1236 * k('p'))}명 (겹침 31명)`, `${nf(263 * k('n'))}명`, `${nf(2471 * k('v'))}건`, `${man(12340 * k('w'))}만원`, `${nf(49940)}원`, '100%'] }) }; } });
+add({ id: 'c51', cat: '51', tab: 'people', g: 'd1', t: '원장님별 예약·전환', size: 'L', st: 'a', src: 'now', how: '수납일지 마감한 날의 예약 표시로 세요.',
+  make: () => ({ hl: { ph: '신환 예약률: 원장 A 66.1% · 원장 B 61.1%' }, ...K.table({ cols: ['원장님', '신환', '신환 예약률', '90일초진', '90일 예약률', 'Block 전환'], rows: [['원장 A', '168명', '66.1%', '62명', '58.0%', '41.2%'], ['원장 B', '95명', '61.1%', '36명', '52.8%', '35.6%']] }) }) });
+add({ id: 'c52', cat: '52', tab: 'people', g: 'd1', t: '원장님별 1회 신환', size: 'M', per: '최근 6달', st: 'a', src: 'now', rx: true, how: '달마다 원장님 신환 가운데 다시 오지 않은 몫이에요.',
+  make: (c) => { const L = ['6월', '7월', '8월', '9월', '10월', '11월']; const A = [30.8, 31.4, 29.9, 30.2, 29.0, 29.6], B = [37.1, 36.4, 35.9, 36.8, 35.2, 35.6]; const j = (k) => (isDef(c) ? 0 : jr(ck(c) + k) * 2); return { hl: { ph: '11월: 원장 A 29.6% · 원장 B 35.6%' }, ...K.table({ cols: ['달', '원장 A', '원장 B'], rows: L.map((l, i) => [l, pct(A[i] + j('a' + i)), pct(B[i] + j('b' + i))]) }) }; } });
+add({ id: 'c60', cat: '60', tab: 'people', g: 'd1', t: '원장님별 목표', size: 'M', per: '11월', st: 'c', src: 'srv', how: '설정에서 원장님마다 달 목표를 적으면 채운 만큼 보여요.',
+  make: () => ({ hl: { ph: '원장 B 매출 목표를 넘었어요 (100.7%)' }, viz: () => progress({ items: [{ l: '원장 A 내원', cur: 1524, goal: 1600, curT: '1,524건', goalT: '1,600건' }, { l: '원장 A 매출', cur: 7810, goal: 8000, curT: '7,810만원', goalT: '8,000만원' }, { l: '원장 B 내원', cur: 947, goal: 1000, curT: '947건', goalT: '1,000건' }, { l: '원장 B 매출', cur: 4530, goal: 4500, curT: '4,530만원', goalT: '4,500만원' }] }), tab: { cols: ['목표', '채움'], rows: [['원장 A 내원', '95.3%'], ['원장 A 매출', '97.6%'], ['원장 B 내원', '94.7%'], ['원장 B 매출', '100.7%']] } }) });
+add({ id: 'c53a', cat: '53', tab: 'people', g: 'd2', t: '원장님별 F/U 적은 몫', size: 'M', per: '최근 6달', st: 'a', src: 'now', chk: true, trend: true, how: '원장님 내원 가운데 차트에 F/U 날을 적은 몫이에요.',
+  make: () => ({ hl: { ph: 'F/U 적은 내원: 원장 A 28.4% · 원장 B 19.7%' }, ...K.lines({ labels: ['6월', '7월', '8월', '9월', '10월', '11월'], series: [{ name: '원장 A', color: C_A, values: [26.1, 27.0, 27.8, 28.0, 27.5, 28.4] }, { name: '원장 B', color: C_B, values: [18.2, 18.9, 19.4, 19.0, 19.9, 19.7] }], fmt: (v) => `${f1(v)}%`, yfmt: (v) => `${Math.round(v)}%`, H: 150, trend: true }) }) });
+add({ id: 'c53b', cat: '53', tab: 'people', g: 'd2', t: '원장님별 신환 재방문', size: 'M', st: 'a', src: 'now', chk: true, rx: true, how: '원장님 신환이 7·14·30일 안에 다시 온 몫이에요(같은 신환 무리).',
+  make: (c) => { const A = [40.1, 53.8, 64.9].map((v, i) => rt({ ...c, doc: 'all' }, v, 'a' + i)), B = [35.0, 47.9, 58.1].map((v, i) => rt({ ...c, doc: 'all' }, v, 'b' + i)); return { hl: { ph: `30일 재방문: 원장 A ${f1(A[2])}% · 원장 B ${f1(B[2])}%` }, viz: (W) => groupbars({ labels: ['7일 안', '14일 안', '30일 안'], series: [{ name: '원장 A', color: C_A, values: A }, { name: '원장 B', color: C_B, values: B }], fmt: (v) => `${f1(v)}%`, W, H: 170 }), tab: { cols: ['기간', '원장 A', '원장 B'], rows: ['7일 안', '14일 안', '30일 안'].map((l, i) => [l, pct(A[i]), pct(B[i])]) } }; } });
+add({ id: 'c53c', cat: '53', tab: 'people', g: 'd2', t: '원장님별 처방 비교', size: 'L', st: 'a', src: 'now', chk: true, rx: true, how: '원장님 내원 가운데 그 묶음을 처방한 몫이에요.',
+  make: (c) => { const R = [['pt', 66.2, 69.7], ['ij', 27.4, 17.8], ['ds', 18.9, 13.1], ['us', 13.0, 10.8], ['sw', 10.4, 8.4], ['la', 5.6, 4.6], ['ca', 3.5, 1.1], ['cr', 1.8, 1.4]]; const hi = c.rx !== 'all' ? R.findIndex((r) => r[0] === RXF(c.rx).g.k) : -1; return { hl: { ph: '주사 처방: 원장 A가 9.6%p 많아요' }, ...K.table({ cols: ['묶음', '원장 A', '원장 B', '차이'], rows: R.map(([k, a, b]) => [RXG.find((g) => g.k === k).name, pct(a), pct(b), `<span class="flat">${a >= b ? '+' : '−'}${f1(Math.abs(a - b))}%p</span>`]), hiRow: hi }) }; } });
+add({ id: 'c53d', cat: '53', tab: 'people', g: 'd2', t: '원장님별 총투여량', size: 'M', st: 'a', src: 'now', chk: true, how: '보는 기간에 처방한 주사 약 양을 원장님마다 더해요.',
+  make: () => ({ hl: { ph: '주사 약 5가지 · 보는 기간 합계' }, ...K.table({ cols: ['약', '원장 A', '원장 B'], rows: [['트리암시놀론 (mg)', '1,840', '620'], ['히알루론산 (mL)', '412', '198'], ['리도카인 (mL)', '2,310', '1,140'], ['덱사메타손 (mg)', '186', '92'], ['케토롤락 (mg)', '3,450', '2,010']] }) }) });
+add({ id: 'c55', cat: '55', tab: 'people', g: 'd2', t: '여러 묶음 치료율', size: 'M', st: 'a', src: 'now', chk: true, how: '내원 한 번에 받은 묶음 수로 나눠요.',
+  make: () => ({ hl: { ph: '두 묶음 넘게 받은 내원: 원장 A 51.9%' }, ...K.table({ cols: ['원장님', '1묶음', '2묶음', '3묶음 넘게'], rows: [['원장 A', '48.1%', '34.2%', '17.7%'], ['원장 B', '55.6%', '30.1%', '14.3%'], ['전체', '50.9%', '32.6%', '16.5%']] }) }) });
+add({ id: 'c54', cat: '54', tab: 'people', g: 'd2', t: '주차별 치료율', size: 'L', per: '최근 5주', st: 'a', src: 'now', chk: true, how: '주마다 원장님 내원 가운데 주사·도수를 받은 몫이에요. 이번 주는 집계 중이에요.',
+  make: () => ({ tags: ['집계 중'], hl: { ph: '원장 A 주사율이 3주째 올라요' }, ...K.table({ cols: ['주', '원장 A 주사율', '원장 A 도수율', '원장 B 주사율', '원장 B 도수율'], rows: [['11/2–11/7', '25.8%', '18.1%', '17.4%', '12.6%'], ['11/9–11/14', '26.4%', '19.0%', '18.2%', '13.4%'], ['11/16–11/21', '27.9%', '18.6%', '17.1%', '12.9%'], ['11/23–11/28', '28.6%', '19.8%', '18.0%', '13.5%'], ['11/30–12/4 (집계 중)', '29.1%', '20.2%', '17.6%', '13.0%']] }) }) });
+add({ id: 'c57', cat: '57', tab: 'people', g: 'd2', t: '원장님별 시간대 부하', size: 'L', st: 'b비트', src: 'web', bit: true, rx: true, how: '원장님마다 시간대별 하루 평균 접수예요.',
+  make: (c) => { const k = sc({ ...c, doc: 'all' }, 1, 'v') / PER[c.per].f; const A = [9.1, 12.1, 9.6, 3.8, 5.2, 8.3, 7.9, 7.7, 5.8, 2.2], B = [5.3, 7.3, 5.6, 2.3, 3.0, 4.9, 4.6, 4.5, 3.4, 1.3]; return { hl: { ph: `원장 A 10시가 가장 바빠요 (하루 ${f1(12.1 * k)}건)` }, ...K.heat({ rows: ['원장 A', '원장 B'], cols: HOURS.map((h) => h.replace('시', '')), vals: [A.map((v) => v * k), B.map((v) => v * k)], fmt: (v) => f1(v) }) }; } });
+const trioT = (vals, u, f = nf) => vals.map((v, i) => ({ l: `치료사 ${i + 1}`, v, t: `${f(v)}${u}`, c: ['#8B5CF6', '#0EA5E9', '#B7791F'][i] }));
+add({ id: 'c62', cat: '62', tab: 'people', g: 'd3', t: '다시 예약 (14일 안)', size: 'S', st: 'a', src: 'now', how: '시행자마다 치료 뒤 14일 안에 다음 예약을 잡은 몫이에요.',
+  make: (c) => { const v = [58.2, 51.4, 47.9].map((x, i) => Math.round(rt(c, x, 'c62' + i) * 10) / 10); return { hl: { ph: '전체 52.8%' }, viz: () => mini({ rows: trioT(v, '%', f1), max: 80 }), tab: { cols: ['시행자', '다시 예약'], rows: v.map((x, i) => [`치료사 ${i + 1}`, pct(x)]) } }; } });
+add({ id: 'c67', cat: '67', tab: 'people', g: 'd3', t: '물리치료사 1시간당 건수', size: 'S', st: 'b저장', src: 'now', how: '물리치료 건수 ÷ 근무표의 물리치료사 근무 시간이에요.',
+  make: (c) => { const n = isDef(c) ? 4.2 : Math.round((4.2 + jr(ck(c)) * 0.3) * 10) / 10; return { hl: { val: { n, f: 'f1', u: '건' }, d: dlt(n, Math.round((n / (1 + gr(c, 'c67', 7.7, 5.0) / 100)) * 10) / 10, 'f1', '건') }, cmp: `물리치료 ${nf(sc(c, 1670, 'v'))}건 ÷ 근무 ${nf(398 * PER[c.per].f)}시간`, viz: () => spark(m12(c, 3.9, 'c67', { rate: true, spread: 0.12, trend: 0.03 }).values) }; } });
+add({ id: 'c65', cat: '65', tab: 'people', g: 'd3', t: '시행자별 담당 매출', size: 'S', st: 'b', src: 'web', chk: true, how: '시행자가 맡은 예약 환자의 그날 진료비를 더해요.',
+  make: (c) => { const k = sc(c, 1, 'w'); const v = [1840, 1610, 1070].map((x) => Math.round(x * k)); return { hl: { ph: `합계 ${man(v.reduce((a, b) => a + b, 0))}만원` }, viz: () => mini({ rows: trioT(v, '만원', man) }), tab: { cols: ['시행자', '담당 매출'], rows: v.map((x, i) => [`치료사 ${i + 1}`, `${man(x)}만원`]) } }; } });
+add({ id: 'c68', cat: '68', tab: 'people', g: 'd3', t: '비트에 적힌 시행 치료사', size: 'S', st: 'd', src: 'hlpd', how: '비트 처방 줄에 적힌 시행 치료사로 건수를 세요.',
+  make: (c) => { const k = sc(c, 1, 'v'); const v = [512, 468, 304].map((x) => Math.round(x * k)); return { hl: { ph: `처방 ${nf(v.reduce((a, b) => a + b, 0))}건` }, viz: () => mini({ rows: trioT(v, '건') }), tab: { cols: ['치료사', '건수'], rows: v.map((x, i) => [`치료사 ${i + 1}`, `${nf(x)}건`]) } }; } });
+add({ id: 'c61', cat: '61', tab: 'people', g: 'd3', t: '시행자별 예약·취소·변경·안 옴', size: 'L', st: 'a', src: 'now', how: '예약 탭의 시행자로 나눠요.',
+  make: (c) => { const k = PER[c.per].f; const R = [['치료사 1', 512, 41, 26, 29], ['치료사 2', 468, 38, 22, 31], ['치료사 3', 304, 29, 18, 22]]; const rows = R.map(([l, a, b, d, e]) => [l, `${nf(a * k)}건`, `${nf(b * k)}건`, `${nf(d * k)}건`, `${nf(e * k)}건`, pct((e / a) * 100)]); return { hl: { ph: `예약 ${nf(1284 * k)}건 · 안 옴률 6.4%` }, ...K.table({ cols: ['시행자', '예약', '취소', '변경', '안 옴', '안 옴률'], rows, total: ['합계', `${nf(1284 * k)}건`, `${nf(108 * k)}건`, `${nf(66 * k)}건`, `${nf(82 * k)}건`, '6.4%'] }) }; } });
+add({ id: 'c63', cat: '63', tab: 'people', g: 'd3', t: '시행자별 12달 예약 수', size: 'M', per: '최근 12달', st: 'a', src: 'now', trend: true, how: '달마다 시행자 예약 건수예요.',
+  make: (c) => { const L = m12(c, 1, 'x').labels; const ser = [[512, '#8B5CF6'], [468, '#0EA5E9'], [304, '#B7791F']].map(([b, col], i) => ({ name: `치료사 ${i + 1}`, color: col, values: m12(c, b / 1, 'c63' + i, { rate: true, spread: b * 0.04, trend: b * 0.004 }).values.map(Math.round) })); const pa = PER[c.per].end === 23 ? 11 : -1; return { tags: pa >= 0 ? ['집계 중'] : [], hl: { ph: '치료사 1 예약이 꾸준히 가장 많아요' }, ...K.lines({ labels: L, series: ser, partial: pa, H: 150, trend: true }) }; } });
+add({ id: 'c64', cat: '64', tab: 'people', g: 'd3', t: '빈자리', size: 'M', st: 'a', src: 'now', how: '예약 칸이 찬 정도예요. 진할수록 꽉 찼어요.',
+  make: () => { const vals = ['월', '화', '수', '목', '금', '토'].map((d, di) => HOURS.map((h, hi) => (di === 5 && hi > 3 ? null : Math.round(Math.min(100, 55 + u01('oc' + di + hi) * 45 - (hi === 3 ? 30 : 0) - (di === 3 && hi === 6 ? 18 : 0)))))); return { hl: { ph: '목요일 15시가 가장 비어요' }, ...K.heat({ rows: ['월', '화', '수', '목', '금', '토'], cols: HOURS.map((h) => h.replace('시', '')), vals, fmt: (v) => `${v}`, max: 100 }) }; } });
+add({ id: 'c66', cat: '66', tab: 'people', g: 'd3', t: '인센티브 실적 자동 채우기', size: 'L', st: 'b', src: 'web', chk: true, how: '시행자별 도수·충격파 건수와 담당 매출을 모아 직원 탭 급여 계산에 넘겨요.',
+  make: (c) => { const k = PER[c.per].f; return { hl: { ph: '직원 탭에 손으로 적던 실적을 그대로 채워요' }, ...K.table({ cols: ['시행자', '도수 건수', '충격파 건수', '담당 매출', '지난달'], rows: [['치료사 1', `${nf(188 * k)}건`, `${nf(74 * k)}건`, `${man(1840 * k)}만원`, '1,720만원'], ['치료사 2', `${nf(142 * k)}건`, `${nf(96 * k)}건`, `${man(1610 * k)}만원`, '1,650만원'], ['치료사 3', `${nf(82 * k)}건`, `${nf(66 * k)}건`, `${man(1070 * k)}만원`, '980만원']], foot: '[직원 탭 급여에 넣기]를 누르면 이 숫자가 그 달 실적 칸에 들어가요' }) }; } });
+
+// 운영·예약
+const HV = [14.2, 19.4, 15.1, 6.0, 8.2, 13.0, 12.4, 12.0, 9.1, 3.4];
+add({ id: 'c70', cat: '70', tab: 'ops', g: 'o1', t: '시간대별 접수', size: 'L', st: 'a', src: 'now', bit: true, rx: true, doc: true, how: '요일 × 시로 하루 평균 접수 건수예요.',
+  make: (c) => { const k = sc(c, 1, 'v') / PER[c.per].f; const dw = [1.0, 0.92, 0.88, 0.9, 0.95]; const vals = [...dw.map((d, di) => HV.map((h, hi) => Math.round(h * d * k * (1 + (di + hi) % 3 * 0.02) * 10) / 10)), HV.map((h, hi) => (hi > 3 ? null : Math.round([13.0, 15.8, 12.1, 6.2][hi] * k * 10) / 10))]; return { hl: { ph: `가장 붐비는 때: 월요일 10시 (하루 평균 ${f1(19.4 * k)}건)` }, ...K.heat({ rows: ['월', '화', '수', '목', '금', '토'], cols: HOURS, vals, fmt: (v) => f1(v) }) }; } });
+add({ id: 'c69', cat: '69', tab: 'ops', g: 'o1', t: '요일별 내원', size: 'M', st: 'a', src: 'now', rx: true, doc: true, how: '요일마다 하루 평균 접수 건수예요.',
+  make: (c) => { const k = sc(c, 1, 'v') / PER[c.per].f; const v = [112.4, 101.2, 96.8, 99.0, 103.6, 58.2].map((x, i) => Math.round(x * k * (1 + (isDef(c) ? 0 : jr(ck(c) + i) * 0.03)) * 10) / 10); return { hl: { ph: `월요일이 가장 많아요 (하루 ${f1(v[0])}건)` }, ...K.bars({ labels: ['월', '화', '수', '목', '금', '토'], values: v, fmt: f1, vh: '하루 평균(건)', lh: '요일' }) }; } });
+add({ id: 'c73', cat: '73', tab: 'ops', g: 'o1', t: '대기·머문 시간', size: 'M', st: 'c', src: 'hlp', doc: true, how: '접수부터 수납까지 걸린 시간의 가운데값이에요.',
+  make: (c) => { const v = [22, 19, 17, 17, 18, 14].map((x, i) => Math.round(x + (isDef(c) ? 0 : jr(ck(c) + i) * 1.5))); const n = isDef(c) ? 18 : Math.round(v.reduce((a, b) => a + b, 0) / 6); return { hl: { val: { n, f: 'int', u: '분' }, d: dlt(n, Math.round(n / (1 + gr(c, 'c73', -10, -6) / 100)), 'int', '분', false) }, cmp: '접수부터 수납까지 걸린 시간 (가운데값)', ...K.bars({ labels: ['월', '화', '수', '목', '금', '토'], values: v, fmt: (x) => `${x}분`, color: PAL[6], vh: '분', lh: '요일' }) }; } });
+add({ id: 'c75', cat: '75', tab: 'ops', g: 'o1', t: '진료시간 밖 접수', size: 'M', st: 'b비트', src: 'web', bit: true, doc: true, how: '병원 정보에 적은 진료시간 기준으로 문 열기 전 · 점심시간 · 닫기 30분 전에 들어온 접수예요.',
+  make: (c) => { const v = fit([42, 61, 88], sc(c, 191, 'v')); const x = V(c, 'c75', 191, 'v', 'int', '건', 6.1, 3.0, null); return { hl: { val: { n: v.reduce((a, b) => a + b, 0), f: 'int', u: '건' }, d: x.d }, cmp: '병원 정보의 진료시간 기준', ...K.bars({ labels: ['문 열기 전', '점심시간', '닫기 30분 전'], values: v, colors: ['#94A3B8', PAL[3], PAL[5]], vh: '접수(건)', lh: '때' }) }; } });
+add({ id: 'c76', cat: '76', tab: 'ops', g: 'o1', t: '직원 1명당 환자', size: 'M', st: 'b저장', src: 'now', how: '시간대별 접수 ÷ 근무표의 그 시간 근무 인원이에요.',
+  make: (c) => { const v = [2.9, 4.1, 3.4, 1.6, 1.9, 3.0, 2.9, 2.8, 2.2, 1.0].map((x, i) => Math.round((x + (isDef(c) ? 0 : jr(ck(c) + i) * 0.2)) * 10) / 10); return { hl: { ph: `10시에 직원 1명이 ${f1(v[1])}건을 맞아요` }, cmp: '근무표의 시간대별 인원 기준', ...K.bars({ labels: HOURS.map((h) => h.replace('시', '')), values: v, fmt: f1, color: PAL[2], vh: '1명당 접수(건)', lh: '시' }) }; } });
+add({ id: 'c77', cat: '77', tab: 'ops', g: 'o1', t: '계절 겹쳐 보기', size: 'M', per: '최근 3년', st: 'b저장', src: 'now', rx: true, doc: true, trend: true, how: '해마다 같은 달 내원을 겹쳐 봐요. 올해 12월은 집계 중이라 빼요.',
+  make: (c) => { const L = Array.from({ length: 12 }, (_, i) => `${i + 1}월`); const b = scNoPer(c, 2471, 'v'); const y24 = MONTHF.slice(0, 12).map((f, i) => Math.round(b * f * 0.93 * (1 + jr('y24' + i) * 0.02))), y25 = MONTHF.slice(0, 12).map((f, i) => Math.round(b * f * (1 + jr('y25' + i) * 0.02))), y26 = MONTHF.slice(12).map((f, i) => (i === 11 ? null : Math.round(b * f * (1 + jr('y26' + i) * 0.02))));
+    return { hl: { ph: '올해는 작년보다 달마다 5~9% 많아요' }, ...K.lines({ labels: L, series: [{ name: '2024년', color: '#CBD3DF', values: y24 }, { name: '2025년', color: '#8FA3C4', values: y25 }, { name: '2026년', color: PAL[0], values: y26 }], H: 150, every: 1, trend: true }) }; } });
+add({ id: 'c71', cat: '71', tab: 'ops', g: 'o1', t: '휴일 앞뒤', size: 'M', per: '최근 12달', st: 'a', src: 'now', how: '평소 날과 연휴 전날 · 다음 날의 하루 내원을 견줘요.',
+  make: () => ({ hl: { ph: '연휴 다음 날은 평소보다 38.1% 많아요' }, ...K.table({ cols: ['날', '하루 내원', '신환', '평소 대비'], rows: [['평소', '95.0건', '10.1명', '–'], ['연휴 전날', '118.6건', '12.4명', '<span class="up">+24.8%</span>'], ['연휴 다음 날', '131.2건', '14.9명', '<span class="up">+38.1%</span>']] }) }) });
+add({ id: 'c95', cat: '95', tab: 'ops', g: 'o2', t: '비트 예약 안 옴률', size: 'S', st: 'a', src: 'now', how: '비트 예약 가운데 그날 오지 않은 몫이에요.',
+  make: (c) => { const x = V(c, 'c95', 6.2, 'r', 'f1', '%', -0.4, -0.9, false); return { hl: { val: x, d: x.d }, cmp: cmpLine(c, x), viz: () => spark(m12(c, 6.8, 'c95', { rate: true, spread: 0.4, trend: -0.05 }).values, { color: PAL[5] }) }; } });
+add({ id: 'c97', cat: '97', tab: 'ops', g: 'o2', t: '예약 vs 그냥 온 환자', size: 'S', st: 'b', src: 'web', chk: true, how: '그날 내원 가운데 예약하고 온 몫이에요.',
+  make: (c) => { const n = Math.round(rt(c, 54.8, 'c97') * 10) / 10; return { hl: { val: { n, f: 'f1', u: '% 예약' }, d: dlt(n, Math.round((n - gr(c, 'c97', 1.6, 2.2)) * 10) / 10, 'f1', '%') }, viz: () => split({ parts: [{ l: '예약', v: n, c: PAL[0] }, { l: '그냥 옴', v: 100 - n, c: '#CBD3DF' }] }), tab: { cols: ['구분', '몫'], rows: [['예약', pct(n)], ['그냥 옴', pct(100 - n)]] } }; } });
+add({ id: 'c98', cat: '98', tab: 'ops', g: 'o2', t: '안 옴·취소로 놓친 매출', size: 'S', st: 'b', src: 'now', how: '안 온 예약 건수 × 그 종류 평균 진료비예요.',
+  make: (c) => { const x = V(c, 'c98', 410, 'x', 'man', '만원', -12.8, -6.0, false); x.n = Math.round(410 * PER[c.per].f * (isDef(c) ? 1 : 1 + jr(ck(c)) * 0.08)); return { hl: { val: x, d: x.d }, cmp: `안 온 예약 ${nf(82 * PER[c.per].f)}건 × 종류별 평균 진료비`, viz: () => spark(m12(c, 450, 'c98', { rate: true, spread: 30, trend: -4 }).values, { color: PAL[5] }) }; } });
+add({ id: 'c93', cat: '93', tab: 'ops', g: 'o2', t: '12달 예약·취소·안 옴', size: 'L', per: '최근 12달', st: 'a', src: 'now', trend: true, how: '예약 탭의 달마다 예약 건수예요. 아래 줄은 마지막 다 찬 달의 비율이에요.',
+  make: (c) => { const s = m12(c, 1284, 'c93', { q: 'x' }); const li = s.partial >= 0 ? s.partial - 1 : s.values.length - 1; const n = s.values[li]; return { tags: s.partial >= 0 ? ['집계 중'] : [], hl: { val: { n, f: 'int', u: '건' }, d: dlt(n, s.values[li - 1], 'int', '건') }, cmp: `${s.labels[li]} 취소율 8.4% · 변경율 5.1% · 안 옴률 6.4%`, ...K.bars({ labels: s.labels, values: s.values, partial: s.partial, W: 960, H: 180, color: PAL[4], vh: '예약(건)', lh: '달', trend: true }) }; } });
+add({ id: 'c94', cat: '94', tab: 'ops', g: 'o2', t: '종류별 예약', size: 'M', st: 'a', src: 'now', how: '예약 종류마다 예약 건수와 안 옴률이에요.',
+  make: (c) => { const k = PER[c.per].f; return { hl: { ph: '진료 예약 안 옴률이 가장 높아요 (8.1%)' }, ...K.table({ cols: ['종류', '예약', '취소', '안 옴률'], rows: [['도수', 412, 31, 4.4], ['자보도수', 96, 9, 7.3], ['충격파', 236, 18, 5.9], ['주사', 318, 26, 6.9], ['진료', 222, 24, 8.1]].map(([l, a, b, r]) => [l, `${nf(a * k)}건`, `${nf(b * k)}건`, pct(r)]) }) }; } });
+add({ id: 'c96', cat: '96', tab: 'ops', g: 'o2', t: '예약 미리 잡는 날수', size: 'M', st: 'b저장', src: 'now', how: '예약을 만든 날과 예약한 날 사이 날수예요.',
+  make: (c) => { const v = [18.2, 26.4, 22.1, 21.6, 11.7].map((x, i) => Math.round((x + (isDef(c) ? 0 : jr(ck(c) + i) * 1.5)) * 10) / 10); return { hl: { ph: `하루 전에 잡는 예약이 가장 많아요 (${f1(v[1])}%)` }, ...K.bars({ labels: ['당일', '1일 전', '2–3일 전', '4–7일 전', '8일 넘게'], values: v, fmt: pct, color: PAL[7], vh: '몫', lh: '미리 잡은 날' }) }; } });
+
+/* 항목 차례(탭 → 묶음 → 넣은 차례) */
+const ORDER = []; TABS.forEach((t) => GROUPS[t.id].forEach((g) => I.filter((it) => it.tab === t.id && it.g === g.id).forEach((it) => ORDER.push(it))));
+const BYID = Object.fromEntries(I.map((it) => [it.id, it]));
+const TEMPLATES = [
+  { id: 'monthly', name: '월말 원장님 보고', per: 'last', items: ['c1', 'c2', 'c5', 'c3', 'c4', 'c7', 'c18', 'c19', 'c28', 'c35', 'c31', 'c50', 'c85', 'c87', 'c93'] },
+  { id: 'weekly', name: '주간 회의', per: 'this', items: ['c72', 'c18', 'c69', 'c70', 'c61', 'c64', 'c98', 'c85', 'c95'] },
+  { id: 'marketing', name: '마케팅 점검', per: 'last', items: ['c18', 'c25', 'c21', 'c79', 'c27', 'c6', 'c28', 'c37', 'c22', 'c23', 'c84'] },
+  { id: 'sentence', name: '보고 문장', per: 'last', items: ['c18', 'c1', 'c45', 'c87', 'c28', 'c42'] },
+  { id: 'monthreport', name: '월간 보고서', per: 'last', items: ['c88', 'c1', 'c2', 'c18', 'c19', 'c28', 'c42', 'c50', 'c87', 'c3'] },
+  { id: 'injweek', name: '주차별 치료 현황', per: 'last', items: ['c54', 'c55', 'c56', 'c33', 'c34', 'c52'] },
+];
+
+/* ── 카드 ─────────────────────────────────────────── */
+const ICON = {
+  q: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M6.4 6.2a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.4-1.7 2.5"/><circle cx="8" cy="11.4" r=".5" fill="currentColor"/></svg>',
+  more: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>',
+  table: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1"/><path d="M2.25 6.25h11.5M2.25 9.75h11.5M6.25 2.75v10.5"/></svg>',
+  chart: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 13V8M6.5 13V4M10 13V7M13.5 13V2.5"/></svg>',
+  line: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 11 3.5-4 3 2.5 4.5-6"/></svg>',
+  bars: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 13V9M8 13V5M12 13V7"/></svg>',
+  chev: '<svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.75 6.25 3.25 3.25 3.25-3.25"/></svg>',
+};
+function deltaHTML(d) { if (!d) return ''; const cls = d.good === true ? 'up' : d.good === false ? 'down' : 'flat'; const ar = d.dir === 'up' ? '▲' : d.dir === 'down' ? '▼' : '–'; return `<span class="dl ${cls}">${ar} ${d.absT}${d.pctT ? ` ${d.pctT}` : ''}</span>`; }
+function bigHTML(v) { return `<b class="big"><span class="cnt" data-to="${v.n}" data-f="${v.f}">${FMT[v.f](v.n)}</span><small>${esc(v.u)}</small></b>`; }
+function rxSelectHTML(id, val) {
+  return `<label class="rxsel" title="처방으로 나눠 보기"><span class="sr-only">처방</span><select data-rxsel="${id}"${val !== 'all' ? ' class="on"' : ''}><option value="all"${val === 'all' ? ' selected' : ''}>처방 전체</option><optgroup label="묶음">${RXG.map((g) => `<option value="g:${g.k}"${val === `g:${g.k}` ? ' selected' : ''}>${g.name}</option>`).join('')}</optgroup><optgroup label="코드">${RXG.flatMap((g) => g.codes.map((cd) => `<option value="c:${cd[0]}"${val === `c:${cd[0]}` ? ' selected' : ''}>${cd[0]} ${cd[1]}</option>`)).join('')}</optgroup></select></label>`;
+}
+function tableHTML(tab) { return tab ? table({ cols: tab.cols, rows: tab.rows, limit: 12 }) : ''; }
+/** o: { ctx, mode: 'stats'|'preview'|'report', W, seg, view: 'chart'|'table', alt, newMark, rxPick, perLabel, howOpen, rxState } */
+function cardHTML(it, o) {
+  let c = { ...o.ctx }; const tags = [];
+  if (o.rxPick && it.rx) c.rx = o.rxPick;
+  let dim = false;
+  if (c.rx !== 'all' && !it.rx) { c.rx = 'all'; tags.push('처방별로 나눌 수 없는 항목'); dim = true; }
+  if (c.doc !== 'all' && !it.doc) { c.doc = 'all'; tags.push('원장님별로 나눌 수 없는 항목'); dim = true; }
+  const m = it.make(c, o.seg ?? 0);
+  const W = o.W || (it.size === 'L' ? 960 : 456);
+  const perT = typeof it.per === 'function' ? it.per(c) : it.per;
+  const per = perT ? `<span class="ptag fixed">${esc(perT)}</span>` : `<span class="ptag">${esc(o.perLabel || '보는 기간')}</span>`;
+  const mtags = (m.tags || []).map((t) => `<span class="ptag partial">${t}</span>`).join('');
+  const na = tags.map((t) => `<span class="ptag na">${t}</span>`).join('');
+  const nb = o.newMark && it.st !== 'a' ? '<span class="newb">새</span>' : '';
+  const rxOn = o.mode === 'stats' && it.rx && !m.rxTable; const rxs = rxOn ? rxSelectHTML(it.id, o.rxPick || 'all') : '';
+  const sIcon = rxOn && it.size === 'S'; const rxTag = sIcon && o.rxPick && o.rxPick !== 'all' ? `<span class="ptag rxon">${esc(rxName(o.rxPick))}</span>` : '';
+  const canTable = o.mode === 'report' && m.tab; const canAlt = o.mode === 'report' && it.trend && m.alt;
+  let acts = '';
+  if (o.mode === 'stats') acts = `<span class="acts">${sIcon ? rxs : ''}<button type="button" class="ib" data-how="${it.id}" aria-expanded="${o.howOpen ? 'true' : 'false'}" title="어떻게 세나요?" aria-label="어떻게 세나요?">${ICON.q}</button><button type="button" class="ib" data-menu="${it.id}" title="더 보기" aria-label="더 보기">${ICON.more}</button></span>`;
+  if (o.mode === 'report') acts = `<span class="acts">${canAlt ? `<button type="button" class="ib${o.alt ? ' on' : ''}" data-alt="${it.id}" title="${o.alt ? '막대로 보기' : '선으로 보기'}" aria-label="${o.alt ? '막대로 보기' : '선으로 보기'}">${o.alt ? ICON.bars : ICON.line}</button>` : ''}${canTable ? `<button type="button" class="ib${o.view === 'table' ? ' on' : ''}" data-tv="${it.id}" title="${o.view === 'table' ? '그래프로 보기' : '표로 보기'}" aria-label="${o.view === 'table' ? '그래프로 보기' : '표로 보기'}">${o.view === 'table' ? ICON.chart : ICON.table}</button>` : ''}<button type="button" class="ib" data-how="${it.id}" aria-expanded="${o.howOpen ? 'true' : 'false'}" title="어떻게 세나요?" aria-label="어떻게 세나요?">${ICON.q}</button></span>`;
+  const segH = it.seg ? `<div class="seg cseg" role="group" aria-label="${esc(it.t)} 나눠 보기">${it.seg.map((s, i) => `<button type="button" data-seg="${it.id}" data-i="${i}" aria-pressed="${i === (o.seg ?? 0) ? 'true' : 'false'}">${s}</button>`).join('')}</div>` : '';
+  const hl = m.hl || {};
+  const hlH = hl.val || hl.ph || segH ? `<div class="hl">${hl.val ? bigHTML(hl.val) : ''}${hl.ph ? `<span class="phrase">${hl.ph}</span>` : ''}${deltaHTML(hl.d || (hl.val && hl.val.d))}${segH}</div>` : '';
+  let body;
+  if (m.rxTable) body = rxTableHTML(c, { ...(o.rxState || {}), prevLabel: prevLabel(c), active: o.ctx.rx !== 'all' ? o.ctx.rx : o.rxState?.active });
+  else if (o.view === 'table' && m.tab) body = tableHTML(m.tab);
+  else body = o.alt && m.alt ? m.alt(W) : m.viz(W);
+  const how = `<div class="how"${o.howOpen ? '' : ' hidden'} id="how-${it.id}-${o.mode}">${esc(it.how || '')}</div>`;
+  const nBtn = (acts.match(/class="ib/g) || []).length + (sIcon ? 1 : 0) + (o.mode === 'preview' ? 1 : 0);
+  return `<article class="card ${it.size}${dim ? ' dim' : ''}" id="${o.mode}-${it.id}" data-id="${it.id}" data-w="${W}"><div class="ch" style="padding-right:${nBtn * 28 + (sIcon ? 6 : 0)}px"><h3>${esc(it.t)}</h3>${nb}${per}${rxTag}${mtags}${na}<span class="ch-sp"></span>${sIcon ? '' : rxs}${acts}</div>${how}${hlH}<div class="viz ${it.size.toLowerCase()}${m.rxTable ? ' auto' : ''}">${body}</div>${m.cmp ? `<p class="cmp">${m.cmp}</p>` : ''}</article>`;
+}
+/* 묶음 안 줄 짓기: S는 3(4)칸 띠, M은 둘씩(홀수면 마지막은 한 줄), L은 한 줄 */
+function rowsHTML(items, render) {
+  let html = '', buf = [], kind = null;
+  const flush = () => { if (!buf.length) return; if (kind === 'S') html += `<div class="row s${buf.length === 4 ? 4 : 3}">${buf.map((it) => render(it, 285)).join('')}</div>`; else for (let i = 0; i < buf.length; i += 2) { const p = buf.slice(i, i + 2); html += p.length === 2 ? `<div class="row m2">${p.map((it) => render(it, 456)).join('')}</div>` : `<div class="row">${render(p[0], 960)}</div>`; } buf = []; };
+  for (const it of items) { if (it.size === 'L') { flush(); kind = null; html += `<div class="row">${render(it, 960)}</div>`; continue; } if (kind !== it.size) { flush(); kind = it.size; } buf.push(it); }
+  flush(); return html;
+}
+function keyLine(it, ctx) { const c = { ...ctx }; if (c.rx !== 'all' && !it.rx) c.rx = 'all'; if (c.doc !== 'all' && !it.doc) c.doc = 'all'; const m = it.make(c, 0); const hl = m.hl || {}; return `${esc(it.t)} ${hl.val ? `<b>${fmtV(hl.val.n, hl.val.f, hl.val.u.startsWith('%') ? '%' : hl.val.u)}</b>` : ''}${hl.ph && !hl.val ? `<b>${hl.ph}</b>` : ''} ${deltaHTML(hl.d || (hl.val && hl.val.d))}`; }
+const SUMMARY = {
+  summary: [['내원', 'c88', (c) => V(c, 's1', 2471, 'v', 'int', '건', 2.4, 4.0)], ['신환', 'c18', (c) => V(c, 'c18', 263, 'n', 'int', '명', 23.5, 13.9)], ['총매출', 'c1', (c) => V(c, 'c1', 12340, 'w', 'man', '만원', 10.0, 6.4)], ['건당 진료비', 'c5', () => ({ n: 49940, f: 'won', u: '원', d: dlt(49940, 46498, 'won', '원') })]],
+  revenue: [['총매출', 'c1', (c) => V(c, 'c1', 12340, 'w', 'man', '만원', 10.0, 6.4)], ['하루 평균', 'c2', (c) => V(c, 's2', 475, 'w', 'man', '만원', 10.0, 6.4)], ['건당 진료비', 'c5', () => ({ n: 49940, f: 'won', u: '원', d: dlt(49940, 46498, 'won', '원') })], ['비급여 몫', 'c3', () => ({ n: 38.2, f: 'f1', u: '%', d: dlt(38.2, 36.8, 'f1', '%', null) })]],
+  patients: [['신환', 'c18', (c) => V(c, 'c18', 263, 'n', 'int', '명', 23.5, 13.9)], ['환자', 'c21', (c) => V(c, 's3', 1236, 'p', 'int', '명', 3.2, 2.0)], ['내원', 'c19', (c) => V(c, 's1', 2471, 'v', 'int', '건', 2.4, 4.0)], ['90일초진', 'c20', (c) => V(c, 'c20', 98, 'n', 'int', '명', -5.8, 2.0)]],
+  retention: [['30일 재방문율', 'c28', () => ({ n: 62.4, f: 'f1', u: '%', d: dlt(62.4, 59.3, 'f1', '%') })], ['다니는 환자', 'c35', () => ({ n: 3418, f: 'int', u: '명', d: dlt(3418, 3272, 'int', '명') })], ['끊긴 환자 (11월)', 'c36', () => ({ n: 212, f: 'int', u: '명', d: dlt(212, 230, 'int', '명', false) })], ['1회 신환', 'c32', () => ({ n: 31.8, f: 'f1', u: '%', d: dlt(31.8, 33.8, 'f1', '%', false) })]],
+  rx: [['치료 받은 내원', 'c46', () => ({ n: 81.4, f: 'f1', u: '%', d: dlt(81.4, 80.1, 'f1', '%') })], ['물리치료', 'c45', () => ({ n: 1670, f: 'int', u: '건', d: dlt(1670, 1640, 'int', '건') })], ['도수치료', 'c45', () => ({ n: 412, f: 'int', u: '건', d: dlt(412, 361, 'int', '건') })], ['주사', 'c45', () => ({ n: 588, f: 'int', u: '건', d: dlt(588, 607, 'int', '건') })]],
+  people: [['원장 A 매출', 'c50', () => ({ n: 7810, f: 'man', u: '만원', d: dlt(7810, 7090, 'man', '만원') })], ['원장 B 매출', 'c50', () => ({ n: 4530, f: 'man', u: '만원', d: dlt(4530, 4130, 'man', '만원') })], ['치료사 예약', 'c61', () => ({ n: 1284, f: 'int', u: '건', d: dlt(1284, 1279, 'int', '건') })], ['다시 예약 (14일)', 'c62', () => ({ n: 52.8, f: 'f1', u: '%', d: dlt(52.8, 51.6, 'f1', '%') })]],
+  ops: [['하루 평균 내원', 'c69', () => ({ n: 95.0, f: 'f1', u: '건', d: dlt(95.0, 92.8, 'f1', '건') })], ['예약 안 옴률', 'c95', () => ({ n: 6.2, f: 'f1', u: '%', d: dlt(6.2, 6.6, 'f1', '%', false) })], ['놓친 매출', 'c98', () => ({ n: 410, f: 'man', u: '만원', d: dlt(410, 470, 'man', '만원', false) })], ['대기 시간', 'c73', () => ({ n: 18, f: 'int', u: '분', d: dlt(18, 20, 'int', '분', false) })]],
+};
+return { jo, PAL, nf, f1, man, pct, esc, FMT, fmtV, PER, PER_SELECT, DOC, RXG, RXF, rxName, TOT, DEF, isDef, V, dlt, deltaHTML, bigHTML, prevLabel, curLabel, TABS, GROUPS, SRC, ITEMS: I, ORDER, BYID, TEMPLATES, ICON, cardHTML, rowsHTML, keyLine, SUMMARY, rxRows, rxTableHTML, jr, u01 };
+})();
+
+(() => {
+'use strict';
+const { esc, PER, TABS, GROUPS, ORDER, TEMPLATES, ICON, FMT, man } = SB;
+const Q = new URLSearchParams(location.search);
+const TABIDS = [...TABS.map((t) => t.id), 'report'];
+const st = {
+  tab: TABIDS.includes(Q.get('s')) ? Q.get('s') : 'summary', newMark: Q.get('new') === '1', folded: new Set(), per: 'r30',
+  rxCard: {}, view: {}, seg: {}, how: new Set(), rxAll: null, rxState: { sort: 'v', dir: -1, open: new Set(['ds']), all: false },
+  tpl: TEMPLATES.some((t) => t.id === Q.get('t')) ? Q.get('t') : 'monthly', checked: new Set(), rper: 'last', clOpen: new Set(TABS.map((t) => t.id)), q: '',
+};
+if (Q.get('fold') === '1') Object.values(GROUPS).flat().forEach((g) => st.folded.add(g.id));
+const applyTpl = (id) => { const t = TEMPLATES.find((x) => x.id === id); st.tpl = id; st.checked = new Set(t.items); st.rper = t.per; };
+applyTpl(st.tpl);
+const josa = (w) => { const ch = w.charCodeAt(w.length - 1); return ch >= 0xAC00 && ch <= 0xD7A3 && (ch - 0xAC00) % 28 ? '과' : '와'; };
+const PERS = [['r30', '최근 30일'], ['2026-12', '이번 달'], ['2026-11', '지난달'], ['ytd', '올해 누적']];
+const tabName = (id) => (id === 'report' ? '보고' : TABS.find((t) => t.id === id).name);
+const ctxOf = () => ({ per: st.per, doc: 'all', rx: 'all', cmp: 'prev' });
+const bigOf = (v) => (v.f === 'man' ? `${man(v.n)}<small>만원</small>` : `${FMT[v.f](v.n)}<small>${esc(v.u)}</small>`);
+let toastT; const toast = (m) => { const el = document.getElementById('toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); };
+
+function seglinks() {
+  const L = [['summary', '?s=summary', '요약'], ['revenue', '?s=revenue', '매출'], ['patients', '?s=patients', '환자'], ['retention', '?s=retention', '재방문·이탈'], ['rx', '?s=rx', '진료·처방'], ['people', '?s=people', '원장님·치료사'], ['ops', '?s=ops', '운영·예약'], ['report', '?s=report', '보고'], ['', '?s=revenue&fold=1', '매출 · 모두 접힘'], ['', '?s=revenue&new=1', '매출 · 새 항목 표시'], ['', '?s=report&t=weekly', '보고 · 주간 회의 틀']];
+  const cur = location.search || '?s=summary';
+  document.getElementById('seglinks').innerHTML = L.map(([, h, t]) => `<a href="${h}"${cur === h ? ' aria-current="true"' : ''}>${t}</a>`).join('');
+}
+function pline() {
+  const P = PER[st.per];
+  document.getElementById('pline').innerHTML = `<span class="pl-cap">보는 기간</span><select class="sel" id="persel" aria-label="보는 기간">${PERS.map(([k, t]) => `<option value="${k}"${k === st.per ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="pl-r"><b>${P.range}</b> · ${P.prev}${P.prevRange ? `(${P.prevRange})` : ''}${josa(P.prev)} 비교${P.partial ? ' · 이번 달은 집계 중' : ''}</span><span class="vsep"></span><span class="stchip"><i></i>비트 PC 저장본 12/5 08:55</span><span class="pl-sp"></span><button type="button" class="btn sm" data-toast="이 기간을 비트에서 다시 불러와요 (시안)">이 기간 불러오기</button>`;
+}
+function stabs() {
+  const P = PER[st.per];
+  document.getElementById('stabs').innerHTML = `<div class="stabs-in">${TABS.map((t) => `<button type="button" class="stab" role="tab" data-tab="${t.id}" aria-selected="${st.tab === t.id}">${t.name}<span class="n">${ORDER.filter((i) => i.tab === t.id).length}</span></button>`).join('')}<button type="button" class="stab rep" role="tab" data-tab="report" aria-selected="${st.tab === 'report'}">보고<span class="n">${st.checked.size}</span></button></div><span class="plabel"><b>${P.label === '최근 30일' ? '최근 30일' : P.label}</b> · ${P.range} · ${P.prev}${josa(P.prev)} 비교</span>`;
+}
+function card(it, W, ctx, mode = 'stats') {
+  return SB.cardHTML(it, { ctx, mode, W, seg: st.seg[it.id], view: st.view[it.id], newMark: st.newMark && mode === 'stats', rxPick: st.rxCard[it.id] || st.rxAll || 'all', perLabel: PER[ctx.per].short, howOpen: st.how.has(it.id), rxState: st.rxState });
+}
+function groupHTML(g, items, ctx) {
+  const folded = st.folded.has(g.id);
+  const head = `<div class="grp-h" id="g-${g.id}"><h2>${g.name}</h2><span class="gc">카드 ${items.length}개</span><button type="button" class="tbtn fold" data-fold="${g.id}" aria-expanded="${!folded}">${folded ? '펼치기' : '접기'}${ICON.chev}</button></div>`;
+  if (folded) return `<section class="grp folded" data-g="${g.id}">${head}<div class="gkey">${items.slice(0, 3).map((it) => `<span>${SB.keyLine(it, ctx)}</span>`).join('')}${items.length > 3 ? `<span class="more">외 ${items.length - 3}개</span>` : ''}</div></section>`;
+  return `<section class="grp" data-g="${g.id}">${head}${SB.rowsHTML(items, (it, W) => card(it, W, ctx))}</section>`;
+}
+function statsHTML() {
+  const tab = st.tab, groups = GROUPS[tab], items = ORDER.filter((i) => i.tab === tab), ctx = ctxOf();
+  const allFolded = groups.every((g) => st.folded.has(g.id));
+  const sum = SB.SUMMARY[tab].map(([l, id, f]) => { const v = f(ctx); return `<a class="scell" href="#stats-${id}"><div class="l">${l}</div><div class="v">${bigOf(v)}</div>${SB.deltaHTML(v.d)}</a>`; }).join('');
+  const toc = groups.map((g, i) => `<a href="#g-${g.id}" data-toc="${g.id}"${i === 0 ? ' class="on"' : ''}>${g.name}<span>${items.filter((x) => x.g === g.id).length}</span></a>`).join('');
+  const ban = st.rxAll ? `<div class="rxban">처방 <b>${esc(SB.rxName(st.rxAll))}</b>${SB.jo(SB.rxName(st.rxAll), '으로', '로')} 보는 중이에요 · 처방으로 나눌 수 있는 카드만 바뀌어요<button type="button" class="tbtn" data-rxclear>처방 전체로</button></div>` : '';
+  return `<div class="layout"><nav class="toc" aria-label="${tabName(tab)} 묶음"><p class="toc-h">${tabName(tab)} 묶음</p>${toc}<div class="toc-f"><button type="button" class="tbtn" data-foldall>${allFolded ? '모두 펼치기' : '모두 접기'}</button></div></nav><div class="col"><div class="tabtop"><h2>${tabName(tab)}</h2><span class="tc">카드 ${items.length}개 · 묶음 ${groups.length}개</span></div><div class="sumrow">${sum}</div>${ban}${groups.map((g) => groupHTML(g, items.filter((x) => x.g === g.id), ctx)).join('')}</div></div>`;
+}
+/* 보고 탭 */
+const rperKey = () => (st.rper === 'this' ? '2026-12' : '2026-11');
+const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+function rbarHTML() {
+  const t = TEMPLATES.find((x) => x.id === st.tpl); const changed = !sameSet(st.checked, new Set(t.items));
+  const P = PER[rperKey()];
+  const rr = st.rper === 'custom' ? `<input type="date" value="2026-11-01" aria-label="시작"> – <input type="date" value="2026-11-30" aria-label="끝">` : `<span class="rr"><b>${P.range}</b>${P.partial ? ' (집계 중)' : ''}</span>`;
+  return `<label class="f">보고 틀<select class="sel" id="tplsel">${TEMPLATES.map((x) => `<option value="${x.id}"${x.id === st.tpl ? ' selected' : ''}>${x.name}</option>`).join('')}</select></label>${changed ? '<span class="chg">· 바뀜</span>' : ''}<span class="seg" role="group" aria-label="보고 기간">${[['this', '이번 달'], ['last', '지난달'], ['custom', '직접']].map(([k, l]) => `<button type="button" data-rper="${k}" aria-pressed="${st.rper === k}">${l}</button>`).join('')}</span>${rr}<button type="button" class="btn sm" data-savetpl>틀로 저장</button><span class="sp"></span><button type="button" class="btn sm" data-dl="html">HTML로 받기</button><button type="button" class="btn sm primary" data-dl="pdf">PDF로 받기</button>`;
+}
+function clistHTML() {
+  const q = st.q.trim(); const match = (i) => !q || i.t.includes(q) || TABS.find((t) => t.id === i.tab).name.includes(q);
+  const body = TABS.map((tb) => {
+    const its = ORDER.filter((i) => i.tab === tb.id && match(i)); if (!its.length) return '';
+    const k = its.filter((i) => st.checked.has(i.id)).length; const open = !!q || st.clOpen.has(tb.id);
+    return `<section class="cl-tab"><button type="button" class="cl-th" data-cltab="${tb.id}" aria-expanded="${open}"><b>${tb.name}</b><span class="cl-k${k ? ' some' : ''}">${k} / ${its.length}</span>${ICON.chev}</button>${open ? GROUPS[tb.id].map((g) => { const gi = its.filter((i) => i.g === g.id); if (!gi.length) return ''; const gk = gi.filter((i) => st.checked.has(i.id)).length;
+      return `<div class="cl-g"><label class="cl-gh"><input type="checkbox" data-gall="${g.id}"${gk === gi.length ? ' checked' : ''}${gk > 0 && gk < gi.length ? ' data-mixed="1"' : ''} aria-label="${g.name} 모두 고르기"><span>${g.name}</span></label>${gi.map((i) => `<label class="cl-i"><input type="checkbox" data-ck="${i.id}"${st.checked.has(i.id) ? ' checked' : ''}><span>${esc(i.t)}</span>${i.bit ? '<i class="bitm" title="비트 PC에서 연 날 저장본에만 있어요">비트</i>' : ''}</label>`).join('')}</div>`; }).join('') : ''}</section>`;
+  }).join('');
+  return `<div class="cl-top"><label class="cl-search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.25 3.25"/></svg><input type="search" id="clq" placeholder="항목 찾기 (예: 재방문)" value="${esc(st.q)}" aria-label="항목 찾기"></label><div class="cl-n"><span><b>${st.checked.size}</b> / ${ORDER.length} 고름</span><span><button type="button" class="tbtn" data-ckall="1">모두</button><button type="button" class="tbtn" data-ckall="0">모두 빼기</button></span></div><p class="cl-leg"><i class="bitm">비트</i> 비트 PC에서 연 날 저장본에만 있는 항목</p></div><div class="cl-b" id="clb">${body || '<p class="cl-leg" style="padding:12px">찾는 항목이 없어요</p>'}</div>`;
+}
+function previewHTML() {
+  const t = TEMPLATES.find((x) => x.id === st.tpl); const changed = !sameSet(st.checked, new Set(t.items));
+  const per = rperKey(); const P = PER[per]; const ctx = { per, doc: 'all', rx: 'all', cmp: 'prev' };
+  const prevR = per === '2026-12' ? '11/1–11/4' : '10/1–10/31';
+  const head = `<header class="paper-h"><p class="ph-c">샘플정형외과의원</p><h2>${t.name}${changed ? '<em>· 바뀜</em>' : ''}</h2><p>${st.rper === 'custom' ? '11/1–11/30' : P.range}${P.partial ? ' (집계 중)' : ''} · 비교 ${prevR} · 12/5 (토) 만듦 · ${st.checked.size}개 항목</p></header>`;
+  if (!st.checked.size) return `${head}<div class="pempty">왼쪽에서 보고에 넣을 항목을 골라 주세요</div>`;
+  let html = head;
+  TABS.forEach((tb) => GROUPS[tb.id].forEach((g) => {
+    const its = ORDER.filter((i) => i.tab === tb.id && i.g === g.id && st.checked.has(i.id)); if (!its.length) return;
+    let rows = '', buf = [];
+    const flush = () => { for (let i = 0; i < buf.length; i += 2) { const p = buf.slice(i, i + 2); rows += p.length === 2 ? `<div class="row m2">${p.map((x) => pcard(x, 456, ctx)).join('')}</div>` : `<div class="row">${pcard(p[0], 960, ctx)}</div>`; } buf = []; };
+    its.forEach((it) => { if (it.size === 'L') { flush(); rows += `<div class="row">${pcard(it, 960, ctx)}</div>`; } else buf.push(it); }); flush();
+    html += `<section class="pgrp"><h3 class="pgrp-h"><span>${tb.name} ·</span> ${g.name}</h3>${rows}</section>`;
+  }));
+  return html;
+}
+function pcard(it, W, ctx) {
+  return card(it, W, ctx, 'preview').replace('<span class="ch-sp"></span>', `<span class="ch-sp"></span><span class="acts"><button type="button" class="ib" data-ck-rm="${it.id}" title="보고에서 빼기" aria-label="보고에서 빼기"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></span>`);
+}
+function reportHTML() { return `<div class="rbar" id="rbar">${rbarHTML()}</div><div class="rlay"><aside class="clist" id="clist" aria-label="보고에 넣을 항목">${clistHTML()}</aside><section class="paper" id="paper" aria-label="보고 미리 보기">${previewHTML()}</section></div>`; }
+function mixed() { document.querySelectorAll('[data-mixed]').forEach((el) => { el.indeterminate = true; }); }
+function renderReportParts() { const clb = document.getElementById('clb'); const sc = clb ? clb.scrollTop : 0; document.getElementById('rbar').innerHTML = rbarHTML(); document.getElementById('clist').innerHTML = clistHTML(); document.getElementById('clb').scrollTop = sc; document.getElementById('paper').innerHTML = previewHTML(); mixed(); stabs(); }
+function render() {
+  seglinks(); pline(); stabs();
+  document.getElementById('body').innerHTML = st.tab === 'report' ? reportHTML() : statsHTML();
+  mixed(); watchToc();
+}
+function rerenderCard(id) {
+  const el = document.getElementById(`${st.tab === 'report' ? 'preview' : 'stats'}-${id}`); if (!el) return;
+  const it = SB.BYID[id]; const W = +el.dataset.w || 456; const ctx = st.tab === 'report' ? { per: rperKey(), doc: 'all', rx: 'all', cmp: 'prev' } : ctxOf();
+  el.outerHTML = st.tab === 'report' ? pcard(it, W, ctx) : card(it, W, ctx);
+}
+let tocObs;
+function watchToc() {
+  if (tocObs) tocObs.disconnect(); if (st.tab === 'report') return;
+  tocObs = new IntersectionObserver((ents) => { ents.forEach((e) => { if (e.isIntersecting) { document.querySelectorAll('.toc a').forEach((a) => a.classList.toggle('on', a.dataset.toc === e.target.dataset.g)); } }); }, { rootMargin: '-200px 0px -60% 0px' });
+  document.querySelectorAll('.grp').forEach((g) => tocObs.observe(g));
+}
+function setTab(t) { st.tab = t; const u = new URL(location.href); u.searchParams.set('s', t); history.replaceState(null, '', u); render(); window.scrollTo({ top: 0 }); }
+const menu = document.getElementById('menu'); let menuFor = null;
+function openMenu(btn, id) {
+  const it = SB.BYID[id]; menuFor = id; const inR = st.checked.has(id);
+  menu.innerHTML = `<button type="button" role="menuitem" data-mact="view">${st.view[id] === 'table' ? '그래프로 보기' : '표로 보기'}</button><button type="button" role="menuitem" data-mact="copy">표 복사</button><button type="button" role="menuitem" data-mact="rep">${inR ? '보고에서 빼기' : '보고에 넣기'}</button>`;
+  void it; const r = btn.getBoundingClientRect(); menu.style.top = `${r.bottom + window.scrollY + 4}px`; menu.style.left = `${Math.min(r.right - 200, document.documentElement.clientWidth - 216) + window.scrollX}px`; menu.hidden = false;
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, a, label, tr[data-rxrow]'); if (!t) { menu.hidden = true; return; }
+  const d = t.dataset;
+  if (!t.closest('#menu') && !d.menu) menu.hidden = true;
+  if (d.tab) return setTab(d.tab);
+  if (d.toast) return toast(d.toast);
+  if (d.more !== undefined) return toast('모든 줄을 펼쳐 보여요 (시안)');
+  if (d.fold) { st.folded.has(d.fold) ? st.folded.delete(d.fold) : st.folded.add(d.fold); return render(); }
+  if (d.foldall !== undefined) { const gs = GROUPS[st.tab]; const all = gs.every((g) => st.folded.has(g.id)); gs.forEach((g) => (all ? st.folded.delete(g.id) : st.folded.add(g.id))); return render(); }
+  if (d.how) { const on = !st.how.has(d.how); on ? st.how.add(d.how) : st.how.delete(d.how); t.setAttribute('aria-expanded', on); const box = t.closest('.card').querySelector('.how'); if (box) box.hidden = !on; return; }
+  if (d.seg) { st.seg[d.seg] = +d.i; return rerenderCard(d.seg); }
+  if (d.menu) { e.stopPropagation(); return menu.hidden || menuFor !== d.menu ? openMenu(t, d.menu) : (menu.hidden = true); }
+  if (d.mact) { const id = menuFor; menu.hidden = true; if (d.mact === 'view') { st.view[id] = st.view[id] === 'table' ? 'chart' : 'table'; return rerenderCard(id); } if (d.mact === 'copy') return toast('표를 복사했어요 · 엑셀에 붙여 넣을 수 있어요'); if (d.mact === 'rep') { st.checked.has(id) ? st.checked.delete(id) : st.checked.add(id); stabs(); return toast(st.checked.has(id) ? `'${SB.BYID[id].t}' 카드를 보고에 넣었어요` : `'${SB.BYID[id].t}' 카드를 보고에서 뺐어요`); } }
+  if (d.xp) { e.stopPropagation(); st.rxState.open.has(d.xp) ? st.rxState.open.delete(d.xp) : st.rxState.open.add(d.xp); return rerenderCard('cRX'); }
+  if (d.sort) { if (st.rxState.sort === d.sort) st.rxState.dir *= -1; else { st.rxState.sort = d.sort; st.rxState.dir = d.sort === 'name' ? 1 : -1; } return rerenderCard('cRX'); }
+  if (d.rxall) { st.rxState.all = !st.rxState.all; return rerenderCard('cRX'); }
+  if (d.rxrow) { st.rxAll = st.rxAll === d.rxrow ? null : d.rxrow; st.rxCard = {}; st.rxState.active = st.rxAll; render(); if (st.rxAll) toast(`처방 ${SB.rxName(st.rxAll)}${SB.jo(SB.rxName(st.rxAll), '으로', '로')} 봐요 · 처방으로 나눌 수 있는 카드가 모두 바뀌었어요`); return; }
+  if (d.rxclear !== undefined) { st.rxAll = null; st.rxCard = {}; st.rxState.active = null; return render(); }
+  /* 보고 탭 */
+  if (d.cltab) { st.clOpen.has(d.cltab) ? st.clOpen.delete(d.cltab) : st.clOpen.add(d.cltab); return renderReportParts(); }
+  if (d.ckall) { if (d.ckall === '1') ORDER.forEach((i) => st.checked.add(i.id)); else st.checked.clear(); return renderReportParts(); }
+  if (d.ckRm) { st.checked.delete(d.ckRm); return renderReportParts(); }
+  if (d.rper) { st.rper = d.rper; return renderReportParts(); }
+  if (d.savetpl !== undefined) { const t = TEMPLATES.find((x) => x.id === st.tpl); t.items = [...st.checked]; renderReportParts(); return toast(`'${t.name}' 틀에 저장했어요 · 다음에 열어도 이대로 골라져 있어요`); }
+  if (d.dl) { const t = TEMPLATES.find((x) => x.id === st.tpl); const ym = rperKey(); const name = `샘플정형외과의원_${t.name.replace(/\s/g, '')}_${ym}.${d.dl}`; if (d.dl === 'html') { toast(`${name} 파일을 받았어요 · 시안에서는 report.html을 새 창으로 열어요`); window.open(`report.html?t=${st.tpl}`, '_blank'); } else toast(`${name} 파일을 받았어요 · 고른 ${st.checked.size}개 카드만 A4에 담겨요`); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.hidden = true; if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-rxrow]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.id === 'persel') { st.per = t.value; return render(); }
+  if (t.dataset.rxsel) { st.rxCard[t.dataset.rxsel] = t.value; return rerenderCard(t.dataset.rxsel); }
+  if (t.id === 'tplsel') { applyTpl(t.value); const u = new URL(location.href); u.searchParams.set('t', t.value); history.replaceState(null, '', u); return renderReportParts(); }
+  if (t.dataset.ck) { t.checked ? st.checked.add(t.dataset.ck) : st.checked.delete(t.dataset.ck); return renderReportParts(); }
+  if (t.dataset.gall) { const its = ORDER.filter((i) => i.g === t.dataset.gall && (!st.q || i.t.includes(st.q))); its.forEach((i) => (t.checked ? st.checked.add(i.id) : st.checked.delete(i.id))); return renderReportParts(); }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'clq') { st.q = e.target.value; const pos = e.target.selectionStart; document.getElementById('clist').innerHTML = clistHTML(); mixed(); const q = document.getElementById('clq'); q.focus(); q.setSelectionRange(pos, pos); } });
+render();
+})();
+</script>
+</body>
+</html>
