@@ -48,3 +48,33 @@ export function checkLine({ noChart, duplicate, noFirst }: StatsChecks): string 
 
 /** 저장한 보고 아래 안내 줄(AC-4205.2) */
 export const savedReportNote = (stamp: string) => `${stamp} 저장한 숫자예요. 오늘 보고는 그 병원 비트 PC에서만 볼 수 있어요.`
+
+// ── 누가 보나(spec stats-board AC-10006.2, '시안과 다르게 정한 것' 15) ──
+// 관리자 보는 중이면 위 글 그대로('그 병원 비트 PC…'), 우리 병원 원장이 비트 PC가 아닌 곳(휴대폰 · 다른 PC)에서 내 병원 저장본을 보면 내 병원 글('의원 비트 PC…')이다
+export type SnapshotWho = 'admin' | 'clinic'
+
+const forClinic = (text: string) => text.replaceAll('그 병원 비트 PC', '의원 비트 PC').replaceAll('그 병원 비트', '의원 비트').replaceAll('그 병원 화면과', '비트 PC 화면과')
+
+/** 상태 칸 글(저장본 없음 · 직접 고른 기간 · 옛 달 · 읽기 실패) */
+export function snapItemText(who: SnapshotWho, kind: SnapshotNoteKind): { main: string; rest: string } {
+  const text = SNAP_ITEM_TEXT[kind]
+  return who === 'admin' ? text : { main: forClinic(text.main), rest: forClinic(text.rest) }
+}
+
+/** 비트 칸 빈 자리 상자 글 */
+export function snapBoxText(who: SnapshotWho, kind: SnapshotNoteKind): { title: string; text: string } {
+  const box = SNAP_BOX[kind]
+  return who === 'admin' ? box : { title: forClinic(box.title), text: forClinic(box.text) }
+}
+
+/** 오래된 저장본 뒷글 */
+export const staleRest = (who: SnapshotWho) => (who === 'admin' ? STALE_REST : forClinic(STALE_REST))
+
+/** 확인 필요 경고 카드 제목 */
+export const checkTitle = (who: SnapshotWho) => (who === 'admin' ? CHECK_TITLE : forClinic(CHECK_TITLE))
+
+/** 확인 필요 경고 카드 글(0보다 큰 건수가 없으면 null) */
+export function checkText(who: SnapshotWho, checks: StatsChecks): string | null {
+  const line = checkLine(checks)
+  return line === null || who === 'admin' ? line : forClinic(line)
+}

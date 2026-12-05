@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { BoardCtx, BoardItem } from '@/types/statsBoard'
+import { opsData } from './fixtures/ops'
+import { cardModel, MODELS, NOT_READY } from './models'
+import { BOARD_ITEMS, BOARD_TABS, itemById, itemsOf } from './registry'
+import { codeNamesOf, makeRenderCard, renderValue, rxPickOf, type CardEnv } from './renderCard'
+import type { CardHooks } from './StatsBoard'
+
+// 카드 잇기(spec stats-board TASK-21, design.md §4): renderCard가 registry 항목 · 모으기 결과(BoardData) · MODELS를 BoardCard에 잇는다.
+// 카드 수 · 탭별 수는 registry(BOARD_ITEMS · BOARD_TABS · itemsOf)에서 읽는다 — 숫자를 박지 않는다
+
+const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
+const DATA = opsData()
+
+function env(over: Partial<CardEnv> = {}): CardEnv {
+  return { data: DATA, items: [], onReport: vi.fn(), readOnly: false, onToast: vi.fn(), ...over }
+}
+function hooks(): CardHooks {
+  return { onRxPick: vi.fn(), onJump: vi.fn() }
+}
+// 이 시험 자료(opsData)로 숫자가 나오는 운영·예약 카드 하나 · 처방으로 나눌 수 없는 카드 하나
+const okItem = (): BoardItem => itemsOf('ops').find((item) => cardModel(item, DATA, ALL).kind === 'ok')!
+const plainItem = (): BoardItem => itemsOf('ops').find((item) => !item.rx && cardModel(item, DATA, ALL).kind === 'ok')!
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('AC-10025.1 모델 없는 카드 0개', () => {
+  it('AC-10025.1: registry의 모든 항목(BOARD_ITEMS)이 MODELS에 모델을 갖고, 어느 카드도 준비 중 자리가 아니다', () => {
+    const missing = BOARD_ITEMS.filter((item) => MODELS[item.id] === undefined).map((item) => item.id)
+    expect(missing).toEqual([])
+    const notReady = BOARD_ITEMS.filter((item) => {
+      try {
+        return cardModel(item, DATA, ALL) === NOT_READY
+      } catch {
+        return false // 던지는 모델은 모으기 · 모델 쪽 시험이 본다 — 여기서는 '준비 중'만 센다
+      }
+    })
+    expect(notReady.map((item) => item.id)).toEqual([])
+  })
+
+  it('AC-10025.1: 탭별 카드 수의 합은 registry 항목 수와 같다(카드 수는 registry에서만 읽는다)', () => {
+    const sum = BOARD_TABS.reduce((total, tab) => total + itemsOf(tab.id).length, 0)
+    expect(sum).toBe(BOARD_ITEMS.length)
+  })
+})
+
+describe('AC-10025.1 renderCard — 통계 탭 카드', () => {
+  it('AC-10025.1: 통계 탭 카드는 그 항목 모델로 그린 BoardCard(id stats-{항목}, 제목)다', () => {
+    const item = okItem()
+    render(<>{makeRenderCard(env())(item, ALL, 'stats', hooks())}</>)
+    const card = document.getElementById(`stats-${item.id}`)!
+    expect(card).not.toBeNull()
+    expect(card.getAttribute('data-id')).toBe(item.id)
+    expect(within(card).getByRole('heading', { name: item.title })).toBeTruthy()
+    expect(card.textContent).not.toContain('준비 중')
+  })
+
+  it('AC-10025.1: [더 보기] › 보고에 넣기는 보고 고르기(toggle)를 그 항목으로 부르고 알림 글을 띄운다. 이미 넣었으면 보고에서 빼기다', () => {
+    const item = okItem()
+    const one = env()
+    const view = render(<>{makeRenderCard(one)(item, ALL, 'stats', hooks())}</>)
+    fireEvent.click(within(document.getElementById(`stats-${item.id}`)!).getByRole('button', { name: '더 보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '보고에 넣기' }))
+    expect(one.onReport).toHaveBeenCalledWith(item.id)
+    expect(one.onToast).toHaveBeenCalledWith(`'${item.title}' 카드를 보고에 넣었어요`)
+    view.unmount()
+
+    render(<>{makeRenderCard(env({ items: [item.id] }))(item, ALL, 'stats', hooks())}</>)
+    fireEvent.click(within(document.getElementById(`stats-${item.id}`)!).getByRole('button', { name: '더 보기' }))
+    expect(screen.getByRole('menuitem', { name: '보고에서 빼기' })).toBeTruthy()
+  })
+
+  it('AC-10025.2: 관리자 보는 중(readOnly)이면 카드에 보고에 넣기 · 빼기가 없다', () => {
+    const item = okItem()
+    render(<>{makeRenderCard(env({ readOnly: true, onReport: undefined }))(item, ALL, 'stats', hooks())}</>)
+    const card = document.getElementById(`stats-${item.id}`)!
+    const more = within(card).queryByRole('button', { name: '더 보기' })
+    if (more !== null) fireEvent.click(more)
+    expect(screen.queryByRole('menuitem', { name: /보고에/ })).toBeNull()
+  })
+
+  it('AC-10025.1: 처방으로 나눌 수 없는 카드에 처방 거르기가 걸리면 흐린 카드(data-dim)이고 거르기 없는 모델(base)을 흐리게 그린다', () => {
+    const item = plainItem()
+    const group = DATA.clinic.groups[0]!
+    render(<>{makeRenderCard(env())(item, { ...ALL, rx: { kind: 'group', key: group.key } }, 'stats', hooks())}</>)
+    const card = document.getElementById(`stats-${item.id}`)!
+    expect(card.getAttribute('data-dim')).not.toBeNull()
+    expect(card.querySelector('[data-part="headline"]')).not.toBeNull()
+  })
+
+  it("AC-10025.1: 92 [?] 글의 '{n}곳'은 받은 병원 수로 채운다(받은 가운데값이 없으면 '여러 곳')", () => {
+    const item = itemById('c92')!
+    render(<>{makeRenderCard(env())(item, ALL, 'stats', hooks())}</>)
+    fireEvent.click(within(document.getElementById('stats-c92')!).getByRole('button', { name: '어떻게 세나요?' }))
+    expect(document.getElementById('stats-c92')!.textContent).toContain('여러 곳')
+    expect(document.getElementById('stats-c92')!.textContent).not.toContain('{n}')
+  })
+
+  it('AC-10025.1: 보고 미리 보기 카드(preview)는 id preview-{항목}이고 [더 보기] 메뉴가 없다', () => {
+    const item = okItem()
+    render(<>{makeRenderCard(env())(item, ALL, 'preview')}</>)
+    const card = document.getElementById(`preview-${item.id}`)!
+    expect(card).not.toBeNull()
+    expect(within(card).queryByRole('button', { name: '더 보기' })).toBeNull()
+  })
+})
+
+describe('AC-10025.4 표 줄 → 처방 거르기', () => {
+  const groups = DATA.clinic.groups
+
+  it('AC-10025.4: 묶음 줄 열쇠(묶음 열쇠 그대로 · group:열쇠)는 그 묶음, code:코드는 그 코드, 모르는 열쇠는 null이다', () => {
+    const key = groups[0]!.key
+    expect(rxPickOf(key, groups)).toEqual({ kind: 'group', key })
+    expect(rxPickOf(`group:${key}`, groups)).toEqual({ kind: 'group', key })
+    expect(rxPickOf('code:MM042', groups)).toEqual({ kind: 'code', code: 'MM042' })
+    expect(rxPickOf('t9999999999999999', groups)).toBeNull()
+    expect(rxPickOf('', groups)).toBeNull()
+  })
+
+  it("AC-10025.4: 코드 이름은 진료·처방 모으기의 'code:' 열쇠 이름표에서 코드만 남겨 넘긴다", () => {
+    const data = { ...DATA, slices: { ...DATA.slices, rx: { ...DATA.slices.rx, names: { 'code:MM042': '물리치료 기본', 'code:DS060': '도수' } } } }
+    expect(codeNamesOf(data)).toEqual({ MM042: '물리치료 기본', DS060: '도수' })
+  })
+})
+
+describe('AC-10025.4 renderValue — 위 4칸 · 접힌 줄 값', () => {
+  it('AC-10025.4: 큰 숫자는 카드 틀 숫자 모양(만 단위 · 단위 글)과 변화 글이다', () => {
+    render(<>{renderValue({ num: { value: 1234, unit: '건', digits: 0 }, phrase: null, delta: { abs: 34, pct: 2.8, unit: '건', rate: false, better: 'up' } }, 'summary')}</>)
+    expect(document.body.textContent).toContain('1,234')
+    expect(document.body.textContent).toContain('건')
+    expect(document.body.textContent).toContain('▲')
+  })
+
+  it('AC-10025.4: 숫자가 없으면 한 줄 글을 그린다', () => {
+    render(<>{renderValue({ num: null, phrase: '목표 82%', delta: null }, 'fold')}</>)
+    expect(document.body.textContent).toBe('목표 82%')
+  })
+})

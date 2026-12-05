@@ -34,6 +34,7 @@ src/
 │   ├── common/LogoMark.tsx  # 로고 마크 한 곳(병원 십자 C③, 고정 두 색). 랜딩·앱 틀·인증 틀이 같이 쓴다 (ADR-018)
 │   ├── dashboard/briefing/  # 대시보드 브리핑(날짜 줄·큰 문장·연결 순서)·지금 바로 쓸 수 있어요·기능 목차(features.ts). 서버 컴포넌트(폰 아래 단추 StickyConnect만 클라이언트), 자료를 읽지 않고 연결 상태도 판정하지 않는다 (specs/tab-frame)
 │   ├── dashboard/inventory/ # 대시보드 재고 칸(InventoryAlertCard). 챙길 것이 있을 때만 그리고, 읽을 때 처음 분류를 넣지 않는다 (specs/inventory)
+│   ├── stats/board/     # 통계 탭 틀(StatsBoard)·카드 틀(BoardCard)·그림(viz)·항목 목록 하나(registry: 탭·묶음·카드·위 4칸·보고 틀)·모으기(collect: 화면 자료 → 탭마다 합계 slice)·모델(models: slice + 거르기 → CardModel, 순수)·특수 부품(custom)·보고 탭(report)·받는 HTML(export). 통계 화면(StatsScreen)은 useBoardSources(지금 훅 값 + 새 표 넷 · Worker board 합계 → BoardSources)와 renderCard(registry 항목 + BoardData + MODELS → BoardCard)로 잇는다. 카드 수는 registry에서만 읽는다 (ADR-065, specs/stats-board)
 │   ├── dashboard/summary/   # 대시보드 오늘 하루 분석·기간별 흐름·원장님 보고 문장(계산은 view.ts). 자료 읽는 자리는 source.ts 하나이고 지금은 늘 자료 없음 — 통계 명세가 진짜 읽기로 바꾼다 (specs/tab-frame)
 │   ├── revenue/         # 통계 매출 칸(stats/sections/RevenueSection)이 쓰는 매출 부품: 숫자 칸 줄·안내 줄·증감 글·급여 표·세 겹 막대·순위 막대(RevenueParts·RevenueSplit·MonthBars·TreatmentBars), 금액 글(money.ts), 보기 타입(types.ts). 매출 탭 화면은 지웠다 (specs/revenue, specs/stats-revenue)
 │   ├── ai-report/       # AI 리포트 탭 화면(AiReportScreen·ReportBody·UsageAside·RedoDialog)과 서버 경로 `GET/POST /api/ai/report`를 부르는 reportClient. 달·읽기·분석 상태는 화면에만 둔다 (specs/ai-report-screen)
@@ -73,6 +74,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 - 서버 코드는 `app/api/ai/` 하나. 나머지는 브라우저 + Supabase RLS (§0). 예외: 인증(콜백·middleware·페이지 guard)은 세션과 내 줄, 관리자만 보는 탭 목록, 보는 의원 한 줄(ADR-046)만 읽는다 (ADR-004·ADR-042·ADR-046)
 - 같은 효과면 코드 대신 DB 제약. 예: 급여 `final` 잠금, 승인 DB 함수
 - 통계: 원래 숫자는 `aggregate`, 비율·'집계 중' 판정은 `compare`, 저장 모양은 `payload` (`specs/stats-core/design.md`)
+- 통계 탭 카드: 모으기(collect) → 모델(model) → 그리기(BoardCard) 셋으로 나눈다. 그리기 입력은 합계 slice뿐이라 앱 화면 · 보고 미리 보기 · 받는 HTML이 같은 모델 · 그리기 코드를 쓴다. 차트번호 · 환자 이름 · 환자별 날짜는 slice에 넣지 않는다 (ADR-065, `specs/stats-board/design.md`)
 - 저장은 세기 숫자만. 비율은 읽을 때 계산한다
 - 날짜는 `lib/analytics/dates.ts` 한 곳에서 한국 날짜로. 시험도 `TZ=Asia/Seoul`
 - 오류 카드는 '무엇이 · 어떻게 고치나 · 번호'. 문구는 `lib/errors.ts` (§8)
@@ -83,6 +85,11 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 [통계] 파일 끌어다 놓기 → Worker: parse → aggregate → compare → 화면
        화면 → toMonthPayload·toDayPayloads + 덮은 기간 → validate → lib/storage/stats.ts → stats_months·stats_days·stats_coverage
 [매출] 통계 매출 칸 · `sales_day_codes`: 통계 [비트에서 불러오기] → 통계 조각 저장 뒤 같은 연결로 비트 PC 도우미 읽기(`revenue.days`, 빈 날만 31일 덩어리) → 확장 → lib/bridge → 집계만 → lib/storage(save_revenue_range) → sales_days·sales_day_codes(날마다 처방별 금액). 옛 달 합계 sales_codes는 읽기만 한다. 매출 탭은 없앴고 /revenue는 /stats로 넘긴다 (2026-11-14 바뀜, specs/stats-revenue)
+[통계 탭] 비트 PC: [이 기간 불러오기] → Worker(진료 줄은 Worker 메모리에만) → 섹션 답 + board 합계(예약 탭 예약 여섯 칸도 Worker로만) ─┐
+         다른 PC · 관리자 보는 중: stats_snapshots(고른 열쇠 + all + 달 열쇠 board 줄) → composeSnapshot ─────────────┤
+         + 저장 숫자(stats_days · sales_days) · 예약 수 · 목표 · 새 표 넷(stats_ad_costs · stats_doctor_goals · stats_group_goals · stats_peer_medians)
+         → useBoardSources → BoardSources → collectAll → BoardData(합계 slice) → 모델 → 카드 · 보고 미리 보기 · 받는 HTML(slice + 보기 꾸러미) · PDF(인쇄 창, body.board-print)
+         비슷한 병원 가운데값: 정의자 함수 stats_peer_medians(열쇠)가 다른 승인 병원 board 줄 peer 숫자의 가운데값 · 병원 수만 준다(5곳 미만이면 0줄, 이름 · id 없음) (ADR-066)
 [입력] 직원·급여·일일마감·보고 → 브라우저 → Supabase(RLS)
 [재고] 목록·세기·입고 확인·엑셀 넣기 → lib/storage/inventory.ts → Supabase(RLS 원장만) · DB 함수(지금 수량을 저장 순서로 맞춤)
        명세서 사진 → 브라우저가 줄임(JPEG, 긴 변 1,600px) → app/api/ai/inventory/invoice: 승인 확인 → DB에서 물품 이름·단위 → Claude API(사진 + 번호 목록)
@@ -188,6 +195,10 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 | `location_settings` · `location_candidates` · `location_listings` · `location_notes` · `location_photos` · `location_events` | 입지 분석: 설정(병원마다 한 줄, 점수 설정 `score_rule` jsonb 4,000바이트까지·DB 검사 함수 `location_score_rule_ok`로 모양·범위만 봄, 지금 의원 체외충격파 값, 지우기 없음) · 후보(고른 점 위도 33~39·경도 124~132, 이름 1~40자, 적은 주소 글 100자, 범위 300·500·700·1,000·1,500·2,000·3,000m, 상태 다섯, 층·넓이·간판·위반 건축물 고름, 비용·협상표·점검표·다 함 jsonb, 그날 값 `snapshot` 65,536바이트까지, 마지막 알림 확인 날) · 매물(링크 https만, 넓이·층·보증금·월세·권리금·관리비 원 정수, 중개사 = 주소록 업체) · 날짜별 메모 · 사진 줄(`<병원 id>/<후보 id>/<uuid>.jpg`, 후보마다 30줄, 트리거) · 새 경쟁 의원 알림(개업·폐업·같은 줄 한 번·본 시각만 고침). 바깥 키는 (`hospital_id`, 부모 id) 둘로, 후보를 지우면 메모·사진 줄·알림이 함께 지워지고 매물은 후보 칸만, 업체를 지우면 매물의 중개사 칸만 빈다. 관리자만(`my_hospital_id()` + `admins` 줄) 읽고 쓰며 데스크 정책은 없다. 카카오 결과는 두지 않는다. migration `20261122000000_location.sql` (ADR-043~045, specs/location) |
 | gcal_links · gcal_state · gcal_fixes · gcal_deletes · gcal_off_days · gsheet_settings · gsheet_months · gsheet_runs | 구글 캘린더·시트 잇기(ADR-052~054) |
 | `uis_periods` | 의사랑 의원이 올린 엑셀의 기간 숫자 한 줄: `kind`(`rx` 처방 코드별 처방량·총액 — 하루·월~일 한 주·1일~말일 한 달, `age` 나이대 수 — 하루)·`from_day`·`to_day`·`payload`(jsonb 객체, `v` = 1, 262,144바이트까지, 안 모양은 앱 `lib/payload/uisarang`)·`updated_at`. 환자 칸 없음. 원장 내 병원 읽기·넣기·고치기(upsert), 지우기 없음, 보는 중 정책 둘. 관리자 비교는 정의자 함수 `admin_uis_rows`(`uis_periods`·`clinic_emr`). migration `20261127000000_uisarang_upload.sql` (ADR-056) |
+| `stats_snapshots` | 통계 통째 저장본 한 줄: 병원 + 기간 열쇠(`q7d`·`q30d`·`q90d`·`q12m`·`m01`~`m12`·`ytd` 올해 누적(1월 1일 ~ 지난달 말일, 1월엔 없음)·`all`) + 칸(`bit`·`split`·`rx`·`wide`·`report`·`board` 합계). 몸은 Worker가 화면에 주는 합계 그대로이고 차트번호 · 환자 번호 · 환자별 날짜는 없다. 원장 내 병원 읽기·넣기·고치기, 보는 중 정책 둘, 데스크는 정의자 함수로 쓰기만, 지우기 없음 (ADR-061, specs/stats-snapshot · specs/stats-board) |
+| `stats_report_templates` | 통계 보고 탭 틀 저장: `hospital_id`·`tpl`(정해 둔 틀 여섯)·`items`(카드 항목 열쇠 목록, 100개까지)·`updated_at`. 고른 목록 자체는 화면 상태다 (specs/stats-board) |
+| `stats_ad_costs` · `stats_doctor_goals` · `stats_group_goals` | 통계 카드 입력 셋: 달마다 광고비(원) · 달마다 원장님 목표(원장님 이름 열쇠, 내원 · 신환 · 매출) · 처방 묶음 주 목표(통계 묶음 열쇠 groupKey). 네 표 모두 RLS 내 병원 + 관리자 보는 중 읽기 + 보는 중 쓰기 막음, 기본 권한 회수 뒤 필요한 것만 (specs/stats-board) |
+| 함수 `stats_peer_medians(p_key)` | 비슷한 병원 가운데값(정의자 함수): 부르는 병원(보는 중이면 보는 의원)을 뺀 다른 승인 병원의 같은 열쇠 board 줄 peer 숫자 칸마다 `percentile_disc(0.5)`와 병원 수. 5곳 미만이면 0줄. 병원 이름 · id는 주지 않는다. 실행은 authenticated만. migration `20261206000000_stats_board.sql` (ADR-066) |
 
 - Storage 버킷 `form-backgrounds`(내 배경 큰 그림, 공개 아님, 한 파일 3,000,000바이트·`image/jpeg`만). `storage.objects` 정책은 첫 폴더가 내 병원 id인 것만 읽기·지우기, 올리기는 거기에 더해 이름이 내 `form_backgrounds` 줄의 `path`와 같을 때만이다(고치기 없음). 버킷과 정책은 migration `20261115020000_form_backgrounds.sql`이 만든다 (ADR-029)
 - Storage 버킷 `clinic-logos`(병원 로고, 공개 아님, 한 파일 1,000,000바이트·`image/png`만): 첫 폴더가 내 병원 id인 것만 원장이 읽기·지우기, 올리기는 거기에 더해 이름이 내 `clinic_profiles.logo_path`와 같을 때만(고치기 없음, 데스크·다른 병원 못 함). migration `20261119000000_clinic_profile.sql` (ADR-033)
