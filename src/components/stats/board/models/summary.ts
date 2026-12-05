@@ -226,7 +226,8 @@ function c101(data: BoardData): CardModel {
   )
   return ok({
     phrase: `${formatCount(check.complete)}일은 내원·매출이 다 저장됐어요`,
-    compare: missing.length === 0 ? '빠진 날 없음' : `확인할 날 ${missing.length}일: ${missing.map(dayWhy).join(', ')}`,
+    // 꼬리 글 없음(AC-10037.6): 빠진 날은 아래 문장이 이미 적는다
+    compare: null,
     viz: { kind: 'sentences', rows: [checkSentence(check.worked, missing)] },
     table: fallback,
   })

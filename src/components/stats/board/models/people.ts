@@ -663,7 +663,7 @@ const c54: ModelFn = doctorCard(
     const cols = doctors.flatMap((doctor) => groups.map((group) => ({ doctor, group })))
     const today = data.period.today
     const counting = (week: Week) => week.to >= today
-    const label = (week: Week) => `${dayLabel(week.from)}–${dayLabel(week.to)}${counting(week) ? ' (집계 중)' : ''}`
+    const label = (week: Week) => `${dayLabel(week.from)}–${dayLabel(week.to)}${counting(week) ? ' (아직 세는 중)' : ''}`
     const rateText = (week: Week, doctor: string, group: PeopleInjGroup) => injPct(rateOfCell(week.cells.get(`${doctor}\u0000${group.key}`)))
     const table: TableModel = {
       head: ['주', ...cols.map(({ doctor, group }) => `${doctor} · ${group.name} 받은 비율`)],

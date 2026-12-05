@@ -533,14 +533,16 @@ const c37: ModelFn = card((data, _ctx, slice) => {
     const value = cells[i]![0] ?? null
     return value === null ? [] : [{ label: `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월 신환`, value, text: `${pctText(value)} 다음 달에도 왔어요`, max: 100 }]
   })
+  const table: TableModel = {
+    head: ['첫 내원 달', '신환', ...AFTER_COLS],
+    rows: rows.map(({ label }, i) => [label, people(rows[i]!.cohort.n), ...cells[i]!.map((value) => (value === null ? '·' : pctText(value)))]),
+    lefts: [0],
+  }
   return ok({
     phrase: lastAt < 0 ? null : `${rows[lastAt]!.label} 신환의 ${pctText(cells[lastAt]![0] ?? 0)}가 다음 달에도 왔어요`,
-    viz: bars.length === 0 ? null : { kind: 'hbars', rows: bars },
-    table: {
-      head: ['첫 내원 달', '신환', ...AFTER_COLS],
-      rows: rows.map(({ label }, i) => [label, people(rows[i]!.cohort.n), ...cells[i]!.map((value) => (value === null ? '·' : pctText(value)))]),
-      lefts: [0],
-    },
+    // 그릴 막대가 없으면(1달 뒤를 아직 모르는 달뿐) 그림 자리에 이 표(AC-10037.4) — 빈 카드가 아니게
+    viz: bars.length === 0 ? { kind: 'table', table, sortable: false, expandable: false, clickRows: false } : { kind: 'hbars', rows: bars },
+    table,
   })
 })
 
