@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardTabId, CardModel, Delta, ItemId } from '@/types/statsBoard'
+import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { collectAll, type BoardData } from './collect'
 import { opsData } from './fixtures/ops'
 import { ptPeriod, ptSources } from './fixtures/patients'
@@ -13,11 +14,12 @@ import { Q30, summarySources } from './fixtures/summary'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
 import { boardPeriod } from './periods'
-import { BOARD_TABS, itemById } from './registry'
+import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue } from './StatsBoard'
 import { SummaryRow, pickValue } from './SummaryRow'
 
-// 탭 위 4칸(spec stats-board AC-10002.7, 시안 notes.md '탭마다 위 4칸' · registry SUMMARY_CELLS).
+// 탭 위 4칸(spec stats-board AC-10002.7, 시안 notes.md '탭마다 위 4칸' · registry SUMMARY_CELLS, 칸 이름은 design.md §19 쉬운 말).
+// 원장님 탭은 카드 50의 doc1~doc4이고 그 병원 원장님 수보다 뒤 차례 칸은 그리지 않는다(AC-10032.2).
 // 숫자는 그 칸 카드 모델(cardModel)에서 다시 읽는다 — pick 'num'이면 모델 num, 아니면 모델이 내놓는 stat4 칸(이름 또는 docN·grpN 차례 이름).
 // 큰 숫자 · 변화 글 모양은 카드 틀(TASK-6 format · Delta)이 renderValue로 준다. 모델은 가짜로 바꾼다(탭 모델은 Phase 2 다른 TASK)
 
@@ -129,7 +131,7 @@ describe('AC-10002.7 탭 위 4칸', () => {
     })
     const { texts } = draw('revenue')
     expect(screen.getByRole('group', { name: '매출 위 4칸' })).toBeTruthy()
-    expect(texts).toEqual(['총매출123400000원 Δ1000', '하루 평균4750000원 Δ200', '건당 진료비49940원 Δ3442', '비급여 몫38.2% Δ1.4'])
+    expect(texts).toEqual(['총매출123400000원 Δ1000', '하루 평균 매출4750000원 Δ200', '한 번 평균 진료비49940원 Δ3442', '매출 중 비급여38.2% Δ1.4'])
     // 같은 카드(c1)는 모델을 한 번만 셈한다
     expect(model.mock.calls.filter(([item]) => item.id === 'c1')).toHaveLength(1)
     expect(model).toHaveBeenCalledWith(itemById('c5'), DATA, ALL)
@@ -138,24 +140,18 @@ describe('AC-10002.7 탭 위 4칸', () => {
   it('AC-10002.7: 한 줄 글(phrase)만 있는 모델은 그 글이고, 모델이 빈 자리이거나 칸이 없으면 –다', () => {
     useModels({ c19: ok({ phrase: '자료가 모자라요' }), c18: ok({ num: { value: 263, unit: '명', digits: 0 } }) })
     const { texts } = draw('patients')
-    expect(texts).toEqual(['신환263명', '환자–', '내원자료가 모자라요', '90일초진–'])
+    expect(texts).toEqual(['신환263명', '다녀간 환자–', '내원자료가 모자라요', '90일초진–'])
   })
 
   it('AC-10002.7: 원장님 · 묶음 · 달 이름 칸은 그 병원 이름으로 채우고 그 이름(또는 docN) stat4 칸 값을 쓴다', () => {
     const cell = (label: string, value: number) => ({ label, num: { value, unit: '원' as const, digits: 0 as const }, delta: null })
     useModels({
       c50: ok({ viz: { kind: 'stat4', cells: [cell('원장 A', 78100000), cell('doc2', 45300000)] } }),
-      c61: ok({ num: { value: 1284, unit: '건', digits: 0 } }),
       c45: ok({ viz: { kind: 'stat4', cells: [cell('물리치료', 1670), cell('도수치료', 412)] } }),
     })
-    expect(draw('people').texts).toEqual(['원장 A 매출78100000원', '원장 B 매출45300000원', '치료사 예약1284건', '다시 예약 (14일)–'])
+    expect(draw('people').texts).toEqual(['원장 A 매출78100000원', '원장 B 매출45300000원'])
     cleanup()
-    expect(draw('retention').texts.map((text) => text?.replace(/–$/, ''))).toEqual(['30일 재방문율', '다니는 환자', '끊긴 환자 (11월)', '1회 신환'])
-    cleanup()
-    // 원장님이 한 분이면 둘째 칸은 차례 이름에 –(모델에도 둘째 원장님 칸이 없다)
-    useModels({ c50: ok({ viz: { kind: 'stat4', cells: [cell('원장 A', 78100000)] } }) })
-    const one = { ...DATA, clinic: { ...DATA.clinic, doctors: [{ code: 'D1', name: '원장 A' }] } }
-    expect(draw('people', { data: one }).texts.slice(0, 2)).toEqual(['원장 A 매출78100000원', '원장님 2 매출–'])
+    expect(draw('retention').texts.map((text) => text?.replace(/–$/, ''))).toEqual(['30일 안에 다시 온 신환', '다니는 환자', '끊긴 환자 (11월)', '한 번만 온 신환'])
   })
 
   it('AC-10002.7: 처방 거르기로 흐린 카드는 처방 전체 값을 흐리게 보이고 그 까닭을 단다', () => {
@@ -169,7 +165,7 @@ describe('AC-10002.7 탭 위 4칸', () => {
     })
     const { cells, texts } = draw('revenue', { ctx: pick })
     expect(texts[0]).toBe('총매출40원')
-    expect(texts[3]).toBe('비급여 몫38.2%')
+    expect(texts[3]).toBe('매출 중 비급여38.2%')
     expect(cells[3]!.getAttribute('title')).toBe('처방별로 나눌 수 없는 항목')
     expect(cells[3]!.className).toContain('opacity-40')
     expect(cells[0]!.getAttribute('title')).toBeNull()
@@ -192,7 +188,11 @@ describe('AC-10002.7 탭 위 4칸', () => {
     const want = ['치료 받은 내원', 'grp1', 'grp2', 'grp3'].map((pick) => rxSummaryCell(data, ALL, pick))
     expect(want.every((one) => one !== null)).toBe(true)
     expect(cells.map((cell) => cell.querySelector('b')?.textContent)).toEqual(want.map((one) => `${one!.num.value}${one!.num.unit}${one!.delta === null ? '' : ` Δ${one!.delta.abs}`}`))
-    expect(cells.map((cell) => cell.firstElementChild?.textContent)).toEqual(['치료 받은 내원', ...data.clinic.groups.slice(0, 3).map((group) => group.name)])
+    const month = `${Number(addMonths(monthOf(data.period.today), -1).slice(5, 7))}월`
+    expect(cells.map((cell) => cell.firstElementChild?.textContent)).toEqual([
+      `치료 받은 내원 비율 (${month})`,
+      ...data.clinic.groups.slice(0, 3).map((group) => `${group.name} 처방 건수`),
+    ])
   })
 
   it('AC-10002.7: 진료·처방 탭에서 처방을 골라 흐린 칸(46)은 처방 전체 값을 흐리게 보인다', async () => {
@@ -227,5 +227,62 @@ describe('AC-10002.7 탭 위 4칸', () => {
     expect(pickValue(m, 'grp1', 'x')?.num?.value).toBe(3)
     expect(pickValue(m, 'y', null)).toBeNull()
     expect(pickValue(NOT_READY, 'num', null)).toBeNull()
+  })
+})
+
+describe('AC-10032.2 원장님 탭 위 칸: 원장님 수만큼', () => {
+  const won4 = (label: string, value: number) => ({ label, num: { value, unit: '원' as const, digits: 0 as const }, delta: null })
+  const DOCTORS = [
+    { code: 'D1', name: '원장 A' },
+    { code: 'D2', name: '원장 B' },
+    { code: 'D3', name: '원장 C' },
+    { code: 'D4', name: '원장 D' },
+    { code: 'D5', name: '원장 E' },
+  ]
+  const withDoctors = (n: number): BoardData => ({ ...DATA, clinic: { ...DATA.clinic, doctors: DOCTORS.slice(0, n) } })
+  const row = () => screen.getByRole('group')
+
+  beforeEach(() => {
+    useModels({
+      c50: ok({ viz: { kind: 'stat4', cells: [won4('원장 A', 400), won4('원장 B', 300), won4('원장 C', 200), won4('원장 D', 100)] } }),
+      c19: ok({ num: { value: 10, unit: '건', digits: 0 } }),
+    })
+  })
+
+  it('AC-10032.2: 위 칸은 카드 50의 {doc1} 매출 ~ {doc4} 매출이고 원장님이 넷 이상이면 네 칸 모두 그린다', () => {
+    expect(SUMMARY_CELLS.people.map((cell) => [cell.item, cell.pick])).toEqual([
+      ['c50', 'doc1'],
+      ['c50', 'doc2'],
+      ['c50', 'doc3'],
+      ['c50', 'doc4'],
+    ])
+    expect(draw('people', { data: withDoctors(5) }).texts).toEqual(['원장 A 매출400원', '원장 B 매출300원', '원장 C 매출200원', '원장 D 매출100원'])
+    expect(row().className).toContain('grid-cols-4')
+  })
+
+  it('AC-10032.2: 원장님 수보다 뒤 차례 칸은 그리지 않고 남은 칸이 줄을 나눈다(셋 · 둘 · 하나)', () => {
+    const names = (n: number) => SUMMARY_CELLS.people.slice(0, n).map((cell) => cellName(cell, { doctors: DOCTORS.slice(0, n).map((one) => one.name), groups: [], month: '' }))
+    for (const n of [3, 2, 1]) {
+      const { cells } = draw('people', { data: withDoctors(n) })
+      expect(cells.map((cell) => cell.firstElementChild?.textContent), `원장님 ${n}분`).toEqual(names(n))
+      expect(row().className).toContain(`grid-cols-${n}`)
+      expect(row().className).not.toContain('grid-cols-4')
+      cleanup()
+    }
+  })
+
+  it('AC-10032.2: 원장님 목록이 비어도 적어도 한 칸(원장님 1 매출)은 그린다', () => {
+    const { texts } = draw('people', { data: withDoctors(0) })
+    expect(texts).toEqual(['원장님 1 매출–'])
+    expect(row().className).toContain('grid-cols-1')
+  })
+
+  it('AC-10032.2: 다른 탭 위 칸은 원장님 수와 상관없이 그대로 4칸이다', () => {
+    for (const tab of BOARD_TABS.filter((one) => one.id !== 'people')) {
+      const { cells } = draw(tab.id, { data: withDoctors(1) })
+      expect(cells, tab.name).toHaveLength(4)
+      expect(row().className).toContain('grid-cols-4')
+      cleanup()
+    }
   })
 })

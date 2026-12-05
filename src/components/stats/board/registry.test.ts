@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import type { BoardTabId, ItemSize } from '@/types/statsBoard'
+import type { BoardTabId, ItemId, ItemSize, SummaryCell } from '@/types/statsBoard'
 import {
   BOARD_GROUPS,
   BOARD_ITEMS,
@@ -16,8 +16,12 @@ import {
   itemsOf,
 } from './registry'
 
-// 항목 목록(stats-board REQ-10001)을 승인 시안 메모(notes.md)와 줄마다 견준다. 메모를 고치면 이 시험이 목록을 따라오게 한다
-const NOTES = readFileSync(fileURLToPath(new URL('../../../../docs/mockups/stats-board/notes.md', import.meta.url)), 'utf8')
+// 항목 목록(stats-board REQ-10001)을 승인 시안 메모(notes.md)와 줄마다 견준다. 메모를 고치면 이 시험이 목록을 따라오게 한다.
+// 12-05 쉬운 말(REQ-10034)로 바뀐 글은 design.md §19 표 가운데 근거가 registry.ts인 줄의 '바꿀 글'이 이기고,
+// 치료사 묶음(d3 · 61~67)은 REQ-10032로 뺐다 → notes.md 줄에 §19 바꿀 글을 얹고 치료사 줄을 뺀 것과 목록을 견준다
+const read = (path: string) => readFileSync(fileURLToPath(new URL(`../../../../${path}`, import.meta.url)), 'utf8')
+const NOTES = read('docs/mockups/stats-board/notes.md')
+const DESIGN = read('specs/stats-board/design.md')
 
 /** '## 제목' 줄부터 다음 '## ' 줄 앞까지 */
 function section(title: string): string {
@@ -74,48 +78,131 @@ function noteRows(): NoteRow[] {
   return rows
 }
 
-/** '### 요약 (9개)' 머리의 탭 이름과 수 */
-function noteTabCounts(): [string, number][] {
-  return section('탭마다 카드 목록')
-    .split('\n')
-    .flatMap((line) => {
-      const head = TAB_HEAD.exec(line.trim())
-      return head === null ? [] : [[head[1], Number(head[2])] as [string, number]]
-    })
+// ── 치료사 묶음 빼기(REQ-10032): notes.md 원장님·치료사 표의 '치료사' 줄 7개 = 61~67 ──
+const GONE_GROUP = '치료사'
+const GONE: readonly ItemId[] = ['c61', 'c62', 'c63', 'c64', 'c65', 'c66', 'c67']
+const GONE_TITLES = noteRows()
+  .filter((row) => row.group === GONE_GROUP)
+  .map((row) => row.title)
+/** notes.md 줄 가운데 남은 88개 */
+const liveNoteRows = () => noteRows().filter((row) => row.group !== GONE_GROUP)
+
+// ── design.md §19 쉬운 말 표 가운데 근거가 registry.ts인 줄 ──
+type SpecRow = { part: 'A' | 'B' | 'C'; card: string; place: string; now: string; next: string }
+
+const unquote = (text: string) => text.replace(/^`([^`]*)`$/, '$1')
+
+function specRows(): SpecRow[] {
+  const start = DESIGN.indexOf('\n## 19.')
+  const end = DESIGN.indexOf('\n## 20.')
+  if (start < 0 || end < start) throw new Error('design.md에 §19 표가 없다')
+  const rows: SpecRow[] = []
+  let part: SpecRow['part'] | null = null
+  for (const line of DESIGN.slice(start, end).split('\n')) {
+    const head = /^### §19-([ABC]) /.exec(line)
+    if (head !== null) {
+      part = head[1] as SpecRow['part']
+      continue
+    }
+    if (part === null || !line.startsWith('|')) continue
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
+    if (cells.length !== 5 || !/registry\.ts/.test(cells[4])) continue
+    rows.push({ part, card: cells[0], place: cells[1], now: unquote(cells[2]), next: unquote(cells[3]) })
+  }
+  return rows
+}
+
+const SPEC = specRows()
+const CARD_HEAD = /^c?(\d+[a-d]?|RX)$/
+/** 카드 줄이면 항목 id('7' → c7 · 'c53a' · 'cRX'), 아니면 null */
+function idOf(row: SpecRow): ItemId | null {
+  const head = row.card.split(' ')[0] ?? ''
+  if (!CARD_HEAD.test(head)) return null
+  return head.startsWith('c') ? head : `c${head}`
+}
+/** 카드 줄 칸 이름 = '{번호} {옛 제목}' */
+const oldTitleOf = (row: SpecRow) => row.card.slice(row.card.indexOf(' ') + 1)
+const isTabRow = (row: SpecRow) => row.card.startsWith('(탭)')
+const isCardRow = (row: SpecRow) => idOf(row) !== null
+const isCellRow = (row: SpecRow) => !isCardRow(row) && row.place === '칸 이름'
+const isGroupRow = (row: SpecRow) => !isCardRow(row) && !isTabRow(row) && row.place === '제목'
+const groupIdOf = (row: SpecRow) => /\b([a-z]\d)\b/.exec(row.card)?.[1] ?? ''
+const tabIdOf = (row: SpecRow) => row.card.split(' ')[1] ?? ''
+
+// notes.md의 옛 탭 이름(BOARD_TABS 차례) · 위 칸 줄 이름 앞머리('원장님 위 칸 3')
+const TAB_IDS: readonly BoardTabId[] = ['summary', 'revenue', 'patients', 'retention', 'rx', 'people', 'ops']
+const NOTE_TAB: Readonly<Record<BoardTabId, string>> = {
+  summary: '요약',
+  revenue: '매출',
+  patients: '환자',
+  retention: '재방문·이탈',
+  rx: '진료·처방',
+  people: '원장님·치료사',
+  ops: '운영·예약',
+}
+const CELL_ROW_TAB: Readonly<Record<BoardTabId, string>> = { ...NOTE_TAB, people: '원장님' }
+function cellTabOf(row: SpecRow): BoardTabId {
+  const label = row.card.replace(/^\(위 칸\) /, '')
+  const tab = TAB_IDS.find((id) => label.startsWith(CELL_ROW_TAB[id]))
+  if (tab === undefined) throw new Error(`위 칸 줄의 탭을 모른다: ${row.card}`)
+  return tab
+}
+// AC-10034.4 탭 이름(원장님 = AC-10032.1)
+const NEW_TAB: Readonly<Record<BoardTabId, string>> = {
+  summary: '요약',
+  revenue: '매출',
+  patients: '환자',
+  retention: '재방문·끊김',
+  rx: '진료·처방',
+  people: '원장님',
+  ops: '운영·예약',
+}
+const newTabOfNote = (name: string) => NEW_TAB[TAB_IDS.find((id) => NOTE_TAB[id] === name) ?? 'summary']
+
+/** 옛 카드 제목 → §19 바꿀 제목 */
+const TITLE_NEXT = new Map(SPEC.filter((row) => isCardRow(row) && row.place === '제목').map((row) => [oldTitleOf(row), row.next]))
+const newTitle = (old: string) => TITLE_NEXT.get(old) ?? old
+/** 그 항목의 옛 제목(notes.md 이름) */
+const oldTitle = (id: ItemId) => SPEC.find((row) => idOf(row) === id && row.place === '제목')?.now ?? itemById(id)?.title ?? ''
+/** (탭 id, 옛 묶음 이름) → §19 바꿀 묶음 이름 */
+function newGroupName(tab: BoardTabId, old: string): string {
+  const row = SPEC.filter(isGroupRow).find((one) => one.now === old && BOARD_GROUPS.find((group) => group.id === groupIdOf(one))?.tab === tab)
+  return row?.next ?? old
 }
 
 const SIZE_WORD: Record<ItemSize, string> = { S: '작은', M: '중간', L: '큰' }
 const tabName = (id: BoardTabId) => BOARD_TABS.find((tab) => tab.id === id)?.name
 const groupName = (id: string) => BOARD_GROUPS.find((group) => group.id === id)?.name
-const byTitle = (title: string) => BOARD_ITEMS.find((item) => item.title === title)
+const byOldTitle = (title: string) => BOARD_ITEMS.find((item) => oldTitle(item.id) === title)
 
-// 요구사항 '시안과 다르게 정한 것' 5 · 6 · 9의 [?] 글(73 · 12 · 68 · 90 · 95는 사용자 지시로 뺌)
+// 요구사항 '시안과 다르게 정한 것' 5 · 9의 [?] 글(73 · 12 · 68 · 90 · 95는 사용자 지시로 뺌, 66은 REQ-10032로 뺌)
 const HOW_CHANGED: Record<string, (notes: string) => string> = {
   c39: () => '예약 탭에 잡힌 예약 날 ±3일 안에 그 환자가 온 몫이에요.',
-  c66: () => '시행자별 도수·충격파 건수와 담당 매출을 모아요. […] → 표 복사로 직원 탭 급여 계산에 붙여 넣어요.',
   c92: (notes) => notes.replace('9곳', '{n}곳'),
 }
 
-describe('AC-10001.1 항목 목록: 95개 · id 겹침 없음 · 탭별 수', () => {
-  it('AC-10001.1: 모두 95개이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
-    expect(BOARD_ITEMS).toHaveLength(95)
+describe('AC-10001.1 항목 목록: 88개 · id 겹침 없음 · 탭별 수', () => {
+  it('AC-10001.1 · AC-10032.1: 모두 88개이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
+    expect(BOARD_ITEMS).toHaveLength(88)
     const ids = BOARD_ITEMS.map((item) => item.id)
-    expect(new Set(ids).size).toBe(95)
+    expect(new Set(ids).size).toBe(88)
     for (const id of ids) expect(id).toMatch(/^c([0-9]{1,3}[a-d]?|RX)$/)
   })
 
-  it('AC-10001.1: 탭 차례와 탭별 수는 요약 8 · 매출 16 · 환자 15 · 재방문·이탈 14 · 진료·처방 9 · 원장님·치료사 22 · 운영·예약 11이다', () => {
+  it('AC-10001.1 · AC-10032.1: 탭 차례와 탭별 수는 요약 8 · 매출 16 · 환자 15 · 재방문·끊김 14 · 진료·처방 9 · 원장님 15 · 운영·예약 11이다', () => {
     const counts = BOARD_TABS.map((tab) => [tab.name, itemsOf(tab.id).length])
     expect(counts).toEqual([
       ['요약', 8],
       ['매출', 16],
       ['환자', 15],
-      ['재방문·이탈', 14],
+      ['재방문·끊김', 14],
       ['진료·처방', 9],
-      ['원장님·치료사', 22],
+      ['원장님', 15],
       ['운영·예약', 11],
     ])
-    expect(counts).toEqual(noteTabCounts())
+    // notes.md 탭 머리 수에서 치료사 줄을 뺀 수
+    const notes = liveNoteRows()
+    expect(counts).toEqual(TAB_IDS.map((id) => [NEW_TAB[id], notes.filter((row) => row.tab === NOTE_TAB[id]).length]))
     expect(BOARD_TABS.map((tab) => tab.id)).toEqual(['summary', 'revenue', 'patients', 'retention', 'rx', 'people', 'ops'])
     expect(REPORT_TAB).toEqual({ id: 'report', name: '보고' })
   })
@@ -137,10 +224,26 @@ describe('AC-10001.1 항목 목록: 95개 · id 겹침 없음 · 탭별 수', ()
     }
     expect(BOARD_GROUPS.length).toBe(BOARD_TABS.reduce((n, tab) => n + groupsOf(tab.id).length, 0))
   })
-
 })
 
-describe('AC-10001.2 notes.md 표와 줄마다 같다', () => {
+describe('AC-10032.1 치료사 묶음 빼기', () => {
+  it('AC-10032.1: 탭 people 이름은 원장님이고 묶음 치료사(d3)와 카드 61~67은 목록 · 위 칸 · 보고 틀 어디에도 없다', () => {
+    expect(tabName('people')).toBe('원장님')
+    expect(BOARD_GROUPS.map((group) => group.id)).not.toContain('d3')
+    expect(BOARD_GROUPS.map((group) => group.name)).not.toContain('치료사')
+    expect(groupsOf('people').map((group) => group.id)).toEqual(['d1', 'd2'])
+    expect(GONE_TITLES).toHaveLength(7)
+    for (const id of GONE) {
+      expect(itemById(id), id).toBeUndefined()
+      expect(Object.values(SUMMARY_CELLS).flat().map((cell) => cell.item)).not.toContain(id)
+      expect(BOARD_TEMPLATES.flatMap((tpl) => tpl.items)).not.toContain(id)
+    }
+    for (const title of GONE_TITLES) expect(BOARD_ITEMS.map((item) => item.title)).not.toContain(title)
+    expect(itemsOf('people')).toHaveLength(15)
+  })
+})
+
+describe('AC-10001.2 notes.md 표와 줄마다 같다(§19 바꿀 글 · 치료사 뺌 반영)', () => {
   it('AC-10001.2: 탭 · 묶음 · 카드 이름 · 목록 번호 · 크기 · 상태 · 자료 출처 · 처방별 · 원장님별 · 비트 표시가 표 차례대로 같다', () => {
     const mine: NoteRow[] = BOARD_ITEMS.map((item) => ({
       tab: tabName(item.tab) ?? '',
@@ -154,9 +257,13 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다', () => {
       doc: item.doc,
       bit: item.bit,
     }))
-    const notes = noteRows()
-    expect(notes).toHaveLength(95)
-    expect(mine).toEqual(notes)
+    expect(noteRows()).toHaveLength(95)
+    const want = liveNoteRows().map((row) => {
+      const tab = TAB_IDS.find((id) => NOTE_TAB[id] === row.tab) ?? 'summary'
+      return { ...row, tab: NEW_TAB[tab], group: newGroupName(tab, row.group), title: newTitle(row.title) }
+    })
+    expect(want).toHaveLength(88)
+    expect(mine).toEqual(want)
   })
 
   it('AC-10001.2: 줄면 좋은 카드(말 규칙: 안 옴률 · 인건비율 · 1회 신환 · 광고비 대비 신환 …)에 27 광고비 대비 신환이 든다', () => {
@@ -170,39 +277,40 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다', () => {
 })
 
 describe('AC-10001.3 자료 출처별 수', () => {
-  it('AC-10001.3: 저장본 59 · 웹+서버 28 · 서버 표 새로 4 · 도우미 새 판 4 (네 가지, 비트 칸 확인 출처는 12 · 68과 함께 뺌)', () => {
+  it('AC-10001.3: 저장본 54 · 웹+서버 26 · 서버 표 새로 4 · 도우미 새 판 4 (치료사 61~67 뺌: 저장본 5 · 웹+서버 2)', () => {
     const count = (source: string) => BOARD_ITEMS.filter((item) => item.source === source).length
     expect({
       saved: count('saved'),
       web: count('web'),
       server: count('server'),
       helper: count('helper'),
-    }).toEqual({ saved: 59, web: 28, server: 4, helper: 4 })
+    }).toEqual({ saved: 54, web: 26, server: 4, helper: 4 })
     expect(Object.keys(SOURCE_NAME)).toEqual(['saved', 'web', 'server', 'helper'])
   })
 
-  it('AC-10001.3: 출처 이름은 notes.md 자료 출처 표와 같고 표의 카드 수와 맞는다', () => {
+  it('AC-10001.3: 출처 이름은 notes.md 자료 출처 표와 같고 표의 카드 수에서 치료사 줄을 뺀 수와 맞는다', () => {
     const rows = section('자료 출처')
       .split('\n')
       .filter((line) => line.startsWith('|'))
       .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
       .filter((cells) => cells.length === 3 && cells[0] !== '자료 출처' && !/^-+$/.test(cells[0]))
     expect(rows.map((cells) => cells[0])).toEqual(Object.values(SOURCE_NAME))
+    const gone = noteRows().filter((row) => row.group === GONE_GROUP)
     for (const [name, , n] of rows) {
       const source = Object.entries(SOURCE_NAME).find(([, text]) => text === name)?.[0]
-      expect(BOARD_ITEMS.filter((item) => item.source === source)).toHaveLength(Number(n))
+      expect(BOARD_ITEMS.filter((item) => item.source === source)).toHaveLength(Number(n) - gone.filter((row) => row.source === name).length)
     }
   })
 })
 
 describe('AC-10001.4 묶음 차례 · 묶음 안 카드 차례', () => {
-  it('AC-10001.4: 탭마다 묶음 차례가 notes.md 표에 나온 차례와 같다(예: 진료·처방 = 처방별 · 구성 · 골라 보기 · 조합·흐름 · 진단·부위)', () => {
-    const notes = noteRows()
-    for (const tab of BOARD_TABS) {
-      const order = [...new Set(notes.filter((row) => row.tab === tab.name).map((row) => row.group))]
-      expect(groupsOf(tab.id).map((group) => group.name)).toEqual(order)
+  it('AC-10001.4: 탭마다 묶음 차례가 notes.md 표에 나온 차례와 같다(묶음 이름은 §19 바꿀 글, 예: 진료·처방 = 처방별 · 많이 한 치료 · 골라 보기 · 함께·다음에 받는 치료 · 아픈 부위)', () => {
+    const notes = liveNoteRows()
+    for (const id of TAB_IDS) {
+      const order = [...new Set(notes.filter((row) => row.tab === NOTE_TAB[id]).map((row) => newGroupName(id, row.group)))]
+      expect(groupsOf(id).map((group) => group.name)).toEqual(order)
     }
-    expect(groupsOf('rx').map((group) => group.name)).toEqual(['처방별', '구성', '골라 보기', '조합·흐름', '진단·부위'])
+    expect(groupsOf('rx').map((group) => group.name)).toEqual(['처방별', '많이 한 치료', '골라 보기', '함께·다음에 받는 치료', '아픈 부위'])
   })
 
   it('AC-10001.4: 목록 차례는 탭 → 묶음 → 표 차례라 묶음 안 카드가 한데 모여 있다', () => {
@@ -211,23 +319,31 @@ describe('AC-10001.4 묶음 차례 · 묶음 안 카드 차례', () => {
   })
 })
 
-describe('AC-10001.5 보고 틀 6개', () => {
-  it('AC-10001.5: 이름 · 기본 기간(주간 회의만 이번 달) · 항목과 차례가 notes.md 보고 틀 6개와 같다(주간 회의 8개 — 비트 예약 안 옴률 빠짐)', () => {
+describe('AC-10001.5 · AC-10032.3 보고 틀 6개', () => {
+  it('AC-10001.5 · AC-10032.3: 이름 · 기본 기간(주간 회의만 이번 달) · 항목과 차례가 notes.md 보고 틀 6개에서 치료사 카드를 뺀 것과 같다', () => {
     const notes = bullets(section('화면에 나오는 글 (카드 밖)'), '보고 틀 6개').map((line) => {
       const match = /^(.+?) \((\d+)개(?:, 기본 (이번 달|지난달))?\): (.+)$/.exec(line)
       if (match === null) throw new Error(`틀 줄 모양이 다르다: ${line}`)
       const titles = match[4].split(' · ')
       expect(titles).toHaveLength(Number(match[2]))
-      return { name: match[1], per: match[3] === '이번 달' ? 'this' : 'last', items: titles.map((title) => byTitle(title)?.id ?? `없음:${title}`) }
+      const live = titles.filter((title) => !GONE_TITLES.includes(title))
+      return { name: match[1], per: match[3] === '이번 달' ? 'this' : 'last', items: live.map((title) => byOldTitle(title)?.id ?? `없음:${title}`) }
     })
     expect(BOARD_TEMPLATES.map(({ name, per, items }) => ({ name, per, items: [...items] }))).toEqual(notes)
     expect(BOARD_TEMPLATES.map((tpl) => tpl.id)).toEqual(['monthly', 'weekly', 'marketing', 'sentence', 'monthreport', 'injweek'])
-    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 8, 11, 6, 10, 6])
+    expect(BOARD_TEMPLATES.map((tpl) => tpl.items.length)).toEqual([15, 6, 11, 6, 10, 6])
+  })
+
+  it('AC-10032.3: 주간 회의 기본 항목에 61 · 64가 없다', () => {
+    const weekly = BOARD_TEMPLATES.find((tpl) => tpl.id === 'weekly')!
+    expect(weekly.items).toEqual(['c72', 'c18', 'c69', 'c70', 'c98', 'c85'])
+    expect(weekly.items).not.toContain('c61')
+    expect(weekly.items).not.toContain('c64')
   })
 })
 
 describe('AC-10001.6 항목마다 [?] 글', () => {
-  it('AC-10001.6: notes.md 카드 [?] 설명과 같다(시안과 다른 것 5 · 6 · 9의 세 카드는 requirements.md 글, 6 · 22 · 53a · 55는 Phase 2 셈대로 고친 notes.md 글)', () => {
+  it('AC-10001.6: notes.md 카드 [?] 설명과 같고, §19 표에 도움말 줄이 있는 카드는 그 바꿀 글이다', () => {
     const notes = new Map<string, string>()
     for (const line of section('카드 [?] 설명 (어떻게 세나요?)').split('\n')) {
       if (!line.startsWith('- ')) continue
@@ -236,23 +352,103 @@ describe('AC-10001.6 항목마다 [?] 글', () => {
     }
     expect(notes.size).toBe(95)
     for (const item of BOARD_ITEMS) {
-      const text = notes.get(item.title)
+      const text = notes.get(oldTitle(item.id))
       expect(text, `${item.id} ${item.title}의 [?] 글이 notes.md에 없다`).toBeDefined()
-      const want = HOW_CHANGED[item.id]?.(text ?? '') ?? text
-      expect(item.how, item.id).toBe(want)
+      const now = HOW_CHANGED[item.id]?.(text ?? '') ?? text
+      const row = SPEC.find((one) => idOf(one) === item.id && one.place === '도움말')
+      // §19 '지금 글'은 지금 목록 글과 같아야 그 줄이 그 카드를 가리킨다
+      if (row !== undefined) expect(row.now, `${item.id} §19 지금 글`).toBe(now)
+      expect(item.how, item.id).toBe(row?.next ?? now)
     }
   })
 })
 
+describe('AC-10034.1 · AC-10034.2 · AC-10034.3 §19 표 가운데 근거가 registry.ts인 줄', () => {
+  it('AC-10034.1: §19 표의 registry.ts 줄은 카드 제목 · 도움말 · 묶음 · 위 칸 · 탭 줄로 모두 나뉜다', () => {
+    expect(SPEC.length).toBeGreaterThan(150)
+    for (const row of SPEC) {
+      const kinds = [isCardRow(row) && (row.place === '제목' || row.place === '도움말'), isTabRow(row), isGroupRow(row), isCellRow(row)]
+      expect(kinds.filter(Boolean), `${row.card} · ${row.place}`).toHaveLength(1)
+    }
+    expect(new Set(SPEC.map((row) => row.part))).toEqual(new Set(['A', 'B', 'C']))
+  })
+
+  const applied = (row: SpecRow) => {
+    const where = `${row.card} · ${row.place}`
+    if (isCardRow(row)) {
+      const item = itemById(idOf(row)!)
+      expect(item, where).toBeDefined()
+      expect(row.place === '제목' ? item!.title : item!.how, where).toBe(row.next)
+    } else if (isTabRow(row)) {
+      expect(tabName(tabIdOf(row) as BoardTabId), where).toBe(row.next)
+    } else if (isGroupRow(row)) {
+      expect(groupName(groupIdOf(row)), where).toBe(row.next)
+    } else {
+      const names = SUMMARY_CELLS[cellTabOf(row)].map((cell) => cell.name)
+      for (const next of row.next.split(' · ')) expect(names, where).toContain(next)
+      for (const now of row.now.split(' · ')) expect(names, where).not.toContain(now)
+    }
+  }
+
+  it('AC-10034.1: 요약 · 매출(§19-A) 제목 · 도움말 · 묶음 · 위 칸 이름이 바꿀 글이다', () => {
+    const rows = SPEC.filter((row) => row.part === 'A')
+    expect(rows.length).toBeGreaterThan(40)
+    rows.forEach(applied)
+  })
+
+  it('AC-10034.2: 환자 · 재방문(§19-B) 제목 · 도움말 · 묶음 · 위 칸 이름 · 탭 이름이 바꿀 글이다', () => {
+    const rows = SPEC.filter((row) => row.part === 'B')
+    expect(rows.length).toBeGreaterThan(50)
+    rows.forEach(applied)
+  })
+
+  it('AC-10034.3: 진료·처방 · 원장님 · 운영·예약(§19-C) 제목 · 도움말 · 묶음 · 위 칸 이름이 바꿀 글이다', () => {
+    const rows = SPEC.filter((row) => row.part === 'C')
+    expect(rows.length).toBeGreaterThan(60)
+    rows.forEach(applied)
+  })
+
+  it('AC-10034.4: 탭 이름은 요약 · 매출 · 환자 · 재방문·끊김 · 진료·처방 · 원장님 · 운영·예약 · 보고 차례다', () => {
+    expect([...BOARD_TABS.map((tab) => tab.name), REPORT_TAB.name]).toEqual(['요약', '매출', '환자', '재방문·끊김', '진료·처방', '원장님', '운영·예약', '보고'])
+  })
+})
+
 describe('AC-10001.7 탭마다 위 4칸', () => {
-  it('AC-10001.7: 이름 차례가 notes.md 탭마다 위 4칸과 같다(원장님 · 처방 묶음 이름 · 지난달은 그 병원 값으로 채움)', () => {
+  const names = { doctors: ['원장 A', '원장 B'], groups: ['물리치료', '도수치료', '주사'], month: '11월' }
+  const fill = (name: string) => cellName({ name, item: 'c1', pick: 'num' }, names)
+
+  it('AC-10001.7 · AC-10034.1~3: 이름 차례가 notes.md 탭마다 위 4칸에 §19 위 칸 바꿀 글을 얹은 것과 같다(원장님 · 처방 묶음 이름 · 지난달은 그 병원 값으로 채움)', () => {
     const notes = bullets(section('화면에 나오는 글 (카드 밖)'), '탭마다 위 4칸').map((line) => {
       const at = line.indexOf(': ')
-      return [line.slice(0, at), line.slice(at + 2).split(' · ')] as const
+      const tab = TAB_IDS.find((id) => NOTE_TAB[id] === line.slice(0, at)) ?? 'summary'
+      const pairs = SPEC.filter((row) => isCellRow(row) && cellTabOf(row) === tab).flatMap((row) => {
+        const nexts = row.next.split(' · ')
+        return row.now.split(' · ').map((now, i) => [fill(now), fill(nexts[i] ?? '')] as const)
+      })
+      const cells = line
+        .slice(at + 2)
+        .split(' · ')
+        .map((cell) => pairs.find(([now]) => now === cell)?.[1] ?? cell)
+      return [newTabOfNote(line.slice(0, at)), cells] as const
     })
-    const names = { doctors: ['원장 A', '원장 B'], groups: ['물리치료', '도수치료', '주사'], month: '11월' }
     const mine = BOARD_TABS.map((tab) => [tab.name, SUMMARY_CELLS[tab.id].map((cell) => cellName(cell, names))] as const)
     expect(mine).toEqual(notes)
+  })
+
+  it('AC-10034.1~3 · AC-10032.2: 위 칸 이름 틀은 탭마다 이 글이다', () => {
+    const raw = (tab: BoardTabId) => SUMMARY_CELLS[tab].map((cell) => cell.name)
+    expect(raw('summary')).toEqual(['내원', '신환', '총매출', '한 번 평균 진료비'])
+    expect(raw('revenue')).toEqual(['총매출', '하루 평균 매출', '한 번 평균 진료비', '매출 중 비급여'])
+    expect(raw('patients')).toEqual(['신환', '다녀간 환자', '내원', '90일초진'])
+    expect(raw('retention')).toEqual(['30일 안에 다시 온 신환', '다니는 환자', '끊긴 환자 ({month})', '한 번만 온 신환'])
+    expect(raw('rx')).toEqual(['치료 받은 내원 비율 ({month})', '{grp1} 처방 건수', '{grp2} 처방 건수', '{grp3} 처방 건수'])
+    expect(raw('people')).toEqual(['{doc1} 매출', '{doc2} 매출', '{doc3} 매출', '{doc4} 매출'])
+    expect(raw('ops')).toEqual(['하루 평균 내원', '예약하고 안 온 비율 ({month})', '예약 안 와서 놓친 매출', '예약하고 온 비율'])
+  })
+
+  it('AC-10032.2: 원장님 탭 위 칸은 카드 50의 doc1~doc4 네 칸이다', () => {
+    const want: SummaryCell[] = [1, 2, 3, 4].map((n) => ({ name: `{doc${n}} 매출`, item: 'c50', pick: `doc${n}` }))
+    expect(SUMMARY_CELLS.people).toEqual(want)
   })
 
   it('AC-10001.7: 칸마다 가리키는 카드가 목록에 있고 칸은 넷이다', () => {
@@ -267,20 +463,20 @@ describe('AC-10001.7 탭마다 위 4칸', () => {
 
   it('AC-10001.7: 원장님 · 묶음이 모자라면 차례 이름(원장님 2 · 묶음 3)으로 채운다', () => {
     expect(cellName(SUMMARY_CELLS.people[1], { doctors: ['원장 A'], groups: [], month: '11월' })).toBe('원장님 2 매출')
-    expect(cellName(SUMMARY_CELLS.rx[3], { doctors: [], groups: ['물리치료'], month: '11월' })).toBe('묶음 3')
+    expect(cellName(SUMMARY_CELLS.rx[3], { doctors: [], groups: ['물리치료'], month: '11월' })).toBe('묶음 3 처방 건수')
   })
 
-  it('AC-10002.7: 재방문·이탈 30일 재방문율 · 끊긴 환자 칸은 그 카드 큰 숫자(num = 28 30일 몫 · 36 마지막 다 찬 달 끊긴 수)를 읽는다', () => {
-    expect(SUMMARY_CELLS.retention[0]).toEqual({ name: '30일 재방문율', item: 'c28', pick: 'num' })
+  it('AC-10002.7: 재방문·끊김 30일 안에 다시 온 신환 · 끊긴 환자 칸은 그 카드 큰 숫자(num = 28 30일 몫 · 36 마지막 다 찬 달 끊긴 수)를 읽는다', () => {
+    expect(SUMMARY_CELLS.retention[0]).toEqual({ name: '30일 안에 다시 온 신환', item: 'c28', pick: 'num' })
     expect(SUMMARY_CELLS.retention[2]).toEqual({ name: '끊긴 환자 ({month})', item: 'c36', pick: 'num' })
   })
 
-  it('AC-10001.7: 운영·예약 넷째 칸은 대기 시간 대신 예약하고 온 몫(97)이다', () => {
-    expect(SUMMARY_CELLS.ops[3]).toEqual({ name: '예약하고 온 몫', item: 'c97', pick: 'num' })
+  it('AC-10001.7: 운영·예약 넷째 칸은 대기 시간 대신 예약하고 온 비율(97)이다', () => {
+    expect(SUMMARY_CELLS.ops[3]).toEqual({ name: '예약하고 온 비율', item: 'c97', pick: 'num' })
   })
 
-  it('AC-10001.7: 운영·예약 둘째 칸은 비트 예약 안 옴률(95) 대신 93의 마지막 다 찬 달 안 옴률이다', () => {
-    expect(SUMMARY_CELLS.ops[1]).toEqual({ name: '예약 안 옴률 ({month})', item: 'c93', pick: '안 옴률' })
-    expect(cellName(SUMMARY_CELLS.ops[1], { doctors: [], groups: [], month: '11월' })).toBe('예약 안 옴률 (11월)')
+  it('AC-10001.7 · AC-10034.3: 운영·예약 둘째 칸은 비트 예약 안 옴률(95) 대신 93의 마지막 다 찬 달 안 온 비율(93 칸 이름 안 온 비율)이다', () => {
+    expect(SUMMARY_CELLS.ops[1]).toEqual({ name: '예약하고 안 온 비율 ({month})', item: 'c93', pick: '안 온 비율' })
+    expect(cellName(SUMMARY_CELLS.ops[1], { doctors: [], groups: [], month: '11월' })).toBe('예약하고 안 온 비율 (11월)')
   })
 })

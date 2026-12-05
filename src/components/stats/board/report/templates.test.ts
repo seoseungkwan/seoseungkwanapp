@@ -76,14 +76,23 @@ describe('AC-10021.4 저장된 틀 · 바뀜', () => {
 })
 
 describe('AC-10021.1 chooseTemplate: 틀 고르기', () => {
-  it('AC-10021.1: 틀을 고르면 그 틀 항목과 기본 기간(주간 회의만 이번 달)이 되고 직접 기간은 지운다', () => {
+  it('AC-10021.1 · AC-10032.3: 틀을 고르면 그 틀 항목과 기본 기간(주간 회의만 이번 달)이 되고 직접 기간은 지운다', () => {
     const weekly = chooseTemplate('weekly', {})
     expect(weekly).toEqual({ tpl: 'weekly', items: byOrder(templateOf('weekly').items), per: 'this', custom: null, month: null })
     expect(chooseTemplate('marketing', {}).per).toBe('last')
-    // 주간 회의 8개(비트 예약 안 옴률 95는 12-05 뺌)
-    expect(weekly.items).toHaveLength(8)
+    // 주간 회의 6개(비트 예약 안 옴률 95는 12-05 뺌, 치료사 61 · 64는 REQ-10032로 뺌)
+    expect(weekly.items).toHaveLength(6)
     expect(weekly.items).not.toContain('c95')
+    expect(weekly.items).not.toContain('c61')
+    expect(weekly.items).not.toContain('c64')
     expect(chooseTemplate('injweek', { injweek: ['c56'] }).items).toEqual(['c56'])
+  })
+
+  it('AC-10032.3: 저장된 틀에 남은 61~67은 읽을 때 버린다(목록에 없는 id)', () => {
+    const saved = savedMap([{ tpl: 'weekly', items: ['c61', 'c72', 'c62', 'c63', 'c64', 'c18', 'c65', 'c66', 'c67'] }])
+    expect(templateItems('weekly', saved)).toEqual(['c72', 'c18'])
+    expect(chooseTemplate('weekly', saved).items).toEqual(['c72', 'c18'])
+    for (const id of ['c61', 'c62', 'c63', 'c64', 'c65', 'c66', 'c67']) expect(toggleItem(startReport({}), id)).toEqual(startReport({}))
   })
 })
 
@@ -107,18 +116,18 @@ describe('AC-10021.2·AC-10021.5 고르기 · 빼기', () => {
 })
 
 describe('AC-10021.2 matchItems: 항목 찾기', () => {
-  it('AC-10021.2: 빈 글이면 95개 모두다', () => {
-    expect(matchItems('')).toHaveLength(95)
-    expect(matchItems('   ')).toHaveLength(95)
+  it('AC-10021.2 · AC-10032.1: 빈 글이면 88개 모두다', () => {
+    expect(matchItems('')).toHaveLength(88)
+    expect(matchItems('   ')).toHaveLength(88)
   })
 
   it('AC-10021.2: 카드 이름이나 탭 이름에 그 글이 든 항목이다(앞뒤 빈칸 무시 · 영문 대소문자 무시)', () => {
     const ids = matchItems(' 재방문 ').map((item) => item.id)
-    expect(ids).toContain('c28') // 신환 재방문율 7·14·30일
-    expect(ids).toContain('c53b') // 원장님별 신환 재방문(원장님·치료사 탭)
-    expect(ids).toContain('c40') // 안 온 예약 뒤 다시 옴 — 탭 이름 '재방문·이탈'
+    expect(ids).toContain('c28') // 신환이 다시 오나요? — 탭 이름 '재방문·끊김'
+    expect(ids).toContain('c53b') // 원장님별 신환 재방문(원장님 탭)
+    expect(ids).toContain('c40') // 안 온 예약 뒤 다시 옴 — 탭 이름 '재방문·끊김'
     expect(ids).not.toContain('c1')
-    expect(matchItems('f/u').map((item) => item.id)).toEqual(['c39', 'c53a'])
+    expect(matchItems('block').map((item) => item.id)).toEqual(['c51']) // 원장님별 Block·물리치료 받은 내원
     expect(matchItems('없는 항목 이름')).toEqual([])
   })
 })
@@ -128,15 +137,15 @@ describe('AC-10021.3 previewSections: 미리 보기 묶음 · 줄', () => {
     const sections = previewSections(MONTHLY.items)
     expect(sections.map((section) => `${section.tabName} · ${section.group.name}`)).toEqual([
       '요약 · 알림·목표',
-      '요약 · 추세·점검',
+      '요약 · 흐름·비교·자료 확인',
       '매출 · 한눈에',
-      '매출 · 구성',
-      '매출 · 원인·효율',
-      '환자 · 신환 유입',
-      '재방문·이탈 · 재방문',
-      '재방문·이탈 · 치료 완주',
-      '재방문·이탈 · 이탈·흐름',
-      '원장님·치료사 · 원장님 · 환자·매출',
+      '매출 · 매출 나눠 보기',
+      '매출 · 왜 달라졌나·언제 많나',
+      '환자 · 신환·내원',
+      '재방문·끊김 · 재방문',
+      '재방문·끊김 · 끝까지 다니나',
+      '재방문·끊김 · 다니는 환자·끊긴 환자',
+      '원장님 · 환자·매출',
       '운영·예약 · 예약',
     ])
     const rows = Object.fromEntries(sections.map((section) => [section.group.id, section.rows.map((row) => row.map((item) => item.id))]))

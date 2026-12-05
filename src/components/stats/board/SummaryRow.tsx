@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
-import type { BoardCtx, BoardTabId, CardModel, ItemId, Viz } from '@/types/statsBoard'
+import type { BoardCtx, BoardTabId, CardModel, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
@@ -13,7 +13,8 @@ import type { RenderValue, ValueParts } from './StatsBoard'
 // 숫자는 따로 셈하지 않고 그 칸 카드 모델(cardModel)을 다시 읽는다 → 카드와 위 칸 숫자가 다르게 나오지 않는다.
 // pick 'num' = 모델 num(없으면 한 줄 글), 그 밖 = 모델이 내놓는 stat4 칸 이름(그림 · 다른 그림 · 카드 안 탭 어디든).
 // docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다.
-// 진료·처방 탭 칸(46 '치료 받은 내원' · 45 grpN)은 카드 그림에 stat4가 없어 그 모델 파일의 rxSummaryCell로 읽는다
+// 진료·처방 탭 칸(46 '치료 받은 내원' · 45 grpN)은 카드 그림에 stat4가 없어 그 모델 파일의 rxSummaryCell로 읽는다.
+// 원장님 탭(카드 50 doc1~doc4)은 그 병원 원장님 수보다 뒤 차례 칸을 그리지 않고(적어도 1칸) 남은 칸이 줄을 나눈다(AC-10032.2)
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -49,6 +50,17 @@ function aliasOf(pick: string, data: BoardData): string | null {
 
 type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null }
 
+/** 원장님 탭 docN 칸은 그 병원 원장님이 N분 이상일 때만(원장님 목록이 비어도 첫 칸은 남긴다) */
+function shownCells(tab: BoardTabId, data: BoardData): readonly SummaryCell[] {
+  const cells = SUMMARY_CELLS[tab]
+  if (tab !== 'people') return cells
+  const doctors = Math.max(data.clinic.doctors.length, 1)
+  return cells.filter((cell) => {
+    const doc = /^doc(\d)$/.exec(cell.pick)
+    return doc === null || Number(doc[1]) <= doctors
+  })
+}
+
 function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
   const models = new Map<ItemId, { model: CardModel; dim: 'rx' | 'doc' | null }>()
   const modelOf = (id: ItemId) => {
@@ -66,7 +78,7 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
   }
   const month = `${Number(addMonths(monthOf(data.period.today), -1).slice(5, 7))}월`
   const names = { doctors: data.clinic.doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
-  return SUMMARY_CELLS[tab].map((cell) => {
+  return shownCells(tab, data).map((cell) => {
     const { model, dim } = modelOf(cell.item)
     if (tab === 'rx') {
       // 카드가 빈 자리(불러오지 않음 등)면 칸도 –. 흐린 칸은 카드와 같이 처방 · 원장님 전체 값
@@ -81,6 +93,8 @@ const CELL =
   'relative min-w-0 cursor-pointer rounded-st px-5 py-4 text-left transition hover:bg-st-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 // 칸 사이 세로 줄(시안 .scell + .scell::before)
 const DIVIDER = "before:absolute before:top-3.5 before:bottom-3.5 before:left-0 before:w-px before:bg-st-line before:content-['']"
+// 칸 수만큼 줄을 나눈다(원장님 탭은 원장님 수에 따라 1~4칸)
+const COLS = ['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4'] as const
 
 type Props = { tab: BoardTabId; data: BoardData; ctx: BoardCtx; renderValue: RenderValue; onJump: (item: ItemId) => void }
 
@@ -88,7 +102,7 @@ export function SummaryRow({ tab, data, ctx, renderValue, onJump }: Props) {
   const cells = useMemo(() => cellsOf(tab, data, ctx), [tab, data, ctx])
   const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
   return (
-    <div role="group" aria-label={`${tabName} 위 4칸`} className="grid grid-cols-4 rounded-st bg-surface shadow-st-card">
+    <div role="group" aria-label={`${tabName} 위 4칸`} className={`grid ${COLS[cells.length - 1] ?? 'grid-cols-4'} rounded-st bg-surface shadow-st-card`}>
       {cells.map((cell, i) => (
         <button
           key={`${cell.item}:${i}`}
