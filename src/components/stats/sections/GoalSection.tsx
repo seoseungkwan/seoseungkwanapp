@@ -13,6 +13,7 @@ import { Section } from './parts'
 // 통계 요약 '이번 달 목표' 칸 (stats-insights REQ-6102 AC-6102.4·AC-6102.5, 시안 docs/mockups/stats-insights ②).
 // 목표가 있는 지표만 내원 → 신환 → 매출 줄: 지금까지 / 목표 · 달성률, 막대(달성률, 100%까지) + 오늘 세로줄(지나간 만큼), 이 속도면 월말 예상 · 예상률 · 모자람/넘김.
 // 셈은 goalPace(순수)가 한다. 내원·신환은 넓은 하루 읽기의 저장된 하루 숫자, 매출은 useStatsGoals의 하루 매출(sales_days 총액)이다.
+// 단위는 내원 '건'(접수 건수)·신환 '명'(stats-board AC-10009.1). 월말 예상은 남은 공휴일을 빼고 더한다(goalPace, AC-10009.3).
 // 목표 적기·고치기: 숫자 칸 셋(매출은 만 원), 빈 칸 = 목표 없음. 저장 실패는 lib/errors.ts의 목표 전용 문구(E-STATS-GOAL-SAVE-FAILED)를 보이고 적은 값은 그대로 둔다.
 // props만 받는다(읽기·저장은 부르는 쪽). 오늘 기준이고 위 기간 고르기와 상관없다
 
@@ -33,7 +34,7 @@ export type GoalSectionProps = StatsGoalsShown & {
 
 const TITLE = '이번 달 목표'
 const EMPTY = '이번 달 목표를 적어 두면 달성률을 보여 줘요'
-export const GOAL_NOTE = '세로줄은 이번 달이 지나간 만큼이에요. 월말 예상은 지금까지에 남은 날마다 지난 8주 같은 요일의 하루 평균을 더해요.'
+export const GOAL_NOTE = '세로줄은 이번 달이 지나간 만큼이에요. 월말 예상은 지금까지에 남은 날마다(공휴일은 빼고) 지난 8주 같은 요일의 하루 평균을 더해요.'
 const RETRY = '다시 읽기'
 const WRITE = '목표 적기'
 const EDIT = '목표 고치기'
@@ -41,13 +42,14 @@ const SAVE = '저장'
 const CANCEL = '취소'
 
 const NAME: Record<GoalKey, string> = { visits: '내원', newPatients: '신환', revenue: '매출' }
-const LABEL: Record<GoalKey, string> = { visits: '내원 (명)', newPatients: '신환 (명)', revenue: '매출 (만 원)' }
+const LABEL: Record<GoalKey, string> = { visits: '내원 (건)', newPatients: '신환 (명)', revenue: '매출 (만 원)' }
+const COUNT_UNIT: Record<Exclude<GoalKey, 'revenue'>, string> = { visits: '건', newPatients: '명' }
 const WON_PER_MAN = 10_000
 // 칸에 적는 단위(매출은 만 원)의 상한
 const INPUT_MAX: Record<GoalKey, number> = { visits: GOAL_COUNT_MAX, newPatients: GOAL_COUNT_MAX, revenue: GOAL_REVENUE_MAX / WON_PER_MAN }
 const badText = (key: GoalKey) => `0~${formatCount(INPUT_MAX[key])} 사이의 정수로 적어 주세요`
 
-const amountText = (key: GoalKey, n: number) => (key === 'revenue' ? formatManWon(n) : `${formatCount(n)}명`)
+const amountText = (key: GoalKey, n: number) => (key === 'revenue' ? formatManWon(n) : `${formatCount(n)}${COUNT_UNIT[key]}`)
 
 const BUTTON = `${ds.button.secondarySmall} max-md:w-full`
 const PRIMARY = `${ds.button.primarySmall} max-md:w-full`

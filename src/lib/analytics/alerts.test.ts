@@ -55,27 +55,27 @@ describe('AC-6101.1 이번 주와 앞선 4주의 같은 요일', () => {
     // 월: 이번 60, 평소 (100 + 100 + 120) ÷ 3 = 106.67 / 화: 이번 50, 평소 80 → 110 vs 186.67 → 41% 적음. 오늘(수) 줄은 세지 않는다
     const days = [...visits(MON, [60, 100, 100, 120, null]), ...visits(TUE, [50, 80, 80, 80, 80]), day(TODAY, { patients: 999 })]
     expect(buildAlerts({ today: TODAY, days })).toEqual([
-      { kind: 'down', name: '내원', text: '내원 · 이번 주 110명, 지난 4주 평균 187명보다 41% 적어요', range: RANGE },
+      { kind: 'down', name: '내원', text: '내원 · 이번 주 110건, 지난 4주 평균 187건보다 41% 적어요', range: RANGE },
     ])
   })
 
   it('AC-6101.1: 오늘이 월요일이면 이번 주는 지난 월요일 ~ 어제(일요일)의 한 주다', () => {
     const days = [...visits(MON, [60, 100, 100, 120, null]), ...visits(TUE, [50, 80, 80, 80, 80])]
     expect(buildAlerts({ today: '2026-11-23', days })).toEqual([
-      { kind: 'down', name: '내원', text: '내원 · 이번 주 110명, 지난 4주 평균 187명보다 41% 적어요', range: '11/16~11/22' },
+      { kind: 'down', name: '내원', text: '내원 · 이번 주 110건, 지난 4주 평균 187건보다 41% 적어요', range: '11/16~11/22' },
     ])
   })
 
   it('AC-6101.1: 앞선 4주에 저장된 날이 2일보다 적은 요일은 이번 주 쪽에서도 뺀다', () => {
     // 월은 앞선 4주에 하루뿐이라 빠진다: 화 50 vs 80만 → 38% 적음(월을 넣으면 60 vs 180 → 67%)
     const days = [...visits(MON, [10, 100, null, null, null]), ...visits(TUE, [50, 80, 80, 80, 80])]
-    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 50명, 지난 4주 평균 80명보다 38% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 50건, 지난 4주 평균 80건보다 38% 적어요'])
   })
 
   it('AC-6101.1: 이번 주에 저장되지 않은 날(줄 없음)은 0이 아니라 견주지 않는 날이다', () => {
     // 이번 주 월요일 줄이 없다: 화만 견준다(0으로 넣으면 50 vs 180 → 72%)
     const days = [...visits(MON, [null, 100, 100, 100, 100]), ...visits(TUE, [50, 80, 80, 80, 80])]
-    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 50명, 지난 4주 평균 80명보다 38% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 50건, 지난 4주 평균 80건보다 38% 적어요'])
   })
 
   it('AC-6101.1: 덜 끝난(partial) 줄은 저장된 날로 보지 않는다 — 이번 주에서도 앞선 4주에서도', () => {
@@ -86,32 +86,42 @@ describe('AC-6101.1 이번 주와 앞선 4주의 같은 요일', () => {
       day(TUE[0]!, { patients: 5, partial: true }),
       ...visits(TUE.slice(1), [80, 80, 80, 80]),
     ]
-    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60명, 지난 4주 평균 100명보다 40% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60건, 지난 4주 평균 100건보다 40% 적어요'])
   })
 
   it('AC-6101.1: 5주 전 같은 요일은 쓰지 않는다', () => {
     const days = [...visits(MON, [60, 100, 100, null, null]), day('2026-10-12', { patients: 1000 })]
-    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60명, 지난 4주 평균 100명보다 40% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60건, 지난 4주 평균 100건보다 40% 적어요'])
   })
 
   it('AC-6101.1: 같은 날 줄이 둘이면 뒤의 것을 쓴다', () => {
     const days = [...visits(MON, [100, 100, 100, 100, 100]), day(MON[0]!, { patients: 60 })]
-    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60명, 지난 4주 평균 100명보다 40% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual(['내원 · 이번 주 60건, 지난 4주 평균 100건보다 40% 적어요'])
   })
 })
 
-describe('AC-6101.2 수 지표 알림 (내원·신환 명, 묶음 건)', () => {
+describe('AC-10009.1 단위: 내원은 건, 신환은 명', () => {
+  it('AC-10009.1: 내원 알림 문장은 "건"(접수 건수)이고 신환은 "명" 그대로다', () => {
+    const days = series(MON, [60, 100, 100, 100, 100], (n) => ({ patients: n, newPatients: n / 5 }))
+    expect(texts(buildAlerts({ today: TODAY, days }))).toEqual([
+      '내원 · 이번 주 60건, 지난 4주 평균 100건보다 40% 적어요',
+      '신환 · 이번 주 12명, 지난 4주 평균 20명보다 40% 적어요',
+    ])
+  })
+})
+
+describe('AC-6101.2 수 지표 알림 (내원 건 · 신환 명, 묶음 건)', () => {
   it('AC-6101.2: 많으면 kind up · "많아요"', () => {
     expect(buildAlerts({ today: TODAY, days: visits(MON, [130, 100, 100, 100, 100]) })).toEqual([
-      { kind: 'up', name: '내원', text: '내원 · 이번 주 130명, 지난 4주 평균 100명보다 30% 많아요', range: RANGE },
+      { kind: 'up', name: '내원', text: '내원 · 이번 주 130건, 지난 4주 평균 100건보다 30% 많아요', range: RANGE },
     ])
   })
 
   it('AC-6101.2: 달라진 비율(반올림 정수 %)이 15 이상일 때만 — 15%는 알리고 14%는 알리지 않는다', () => {
-    expect(texts(buildAlerts({ today: TODAY, days: visits(MON, [85, 100, 100, 100, 100]) }))).toEqual(['내원 · 이번 주 85명, 지난 4주 평균 100명보다 15% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days: visits(MON, [85, 100, 100, 100, 100]) }))).toEqual(['내원 · 이번 주 85건, 지난 4주 평균 100건보다 15% 적어요'])
     expect(buildAlerts({ today: TODAY, days: visits(MON, [86, 100, 100, 100, 100]) })).toEqual([])
     // 14.5% → 15(반올림)
-    expect(texts(buildAlerts({ today: TODAY, days: visits(MON, [171, 200, 200, 200, 200]) }))).toEqual(['내원 · 이번 주 171명, 지난 4주 평균 200명보다 15% 적어요'])
+    expect(texts(buildAlerts({ today: TODAY, days: visits(MON, [171, 200, 200, 200, 200]) }))).toEqual(['내원 · 이번 주 171건, 지난 4주 평균 200건보다 15% 적어요'])
   })
 
   it('AC-6101.2: 평소 값이 10보다 작으면 비율이 커도 알리지 않고, 10이면 알린다(신환)', () => {
@@ -146,7 +156,7 @@ describe('AC-6101.2 수 지표 알림 (내원·신환 명, 묶음 건)', () => {
   it('AC-6101.2: n·m은 반올림 정수이고 천 단위 쉼표를 붙인다', () => {
     // 평소 (1000 + 1000 + 1001) ÷ 3 = 1000.33 → 1,000. 1234 ÷ 1000.33 − 1 = 23.36% → 23
     expect(texts(buildAlerts({ today: TODAY, days: visits(MON, [1234, 1000, 1000, 1001, null]) }))).toEqual([
-      '내원 · 이번 주 1,234명, 지난 4주 평균 1,000명보다 23% 많아요',
+      '내원 · 이번 주 1,234건, 지난 4주 평균 1,000건보다 23% 많아요',
     ])
   })
 })

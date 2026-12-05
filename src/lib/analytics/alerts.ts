@@ -7,7 +7,8 @@ import { addDays, compareYmd, eachDay, weekStartOf } from './dates'
 // 낸 줄에는 이름·숫자 글자만 있다(차트번호·환자 이름 없음).
 // 이번 주 = 어제가 든 주의 월요일 ~ 어제. 그 날들 각각을 앞선 4주의 같은 요일(7·14·21·28일 전)과 견준다.
 // 저장된 날 = 끝난(partial 아닌) 줄이 있는 날(같은 날이 둘이면 뒤의 것). 묶음은 그날 그 묶음 줄이 있어야(0건 줄 포함) 저장된 날이다.
-// 이번 주 날이 저장되지 않았거나, 그 요일이 앞선 4주에 저장된 날이 2일보다 적으면 그날은 양쪽에서 뺀다
+// 이번 주 날이 저장되지 않았거나, 그 요일이 앞선 4주에 저장된 날이 2일보다 적으면 그날은 양쪽에서 뺀다.
+// 단위: 내원(접수 건수)·묶음은 '건', 신환은 '명'(stats-board AC-10009.1)
 
 export type AlertKind = 'down' | 'up' | 'warn'
 // name = 문장 맨 앞 이름(화면이 굵게 그린다), text = 문장 전체, range = '{M/D}~{M/D}'(이번 주 첫날 ~ 어제)
@@ -34,7 +35,7 @@ const average = (values: readonly number[]) => values.reduce((sum, n) => sum + n
 
 function metricsOf(groups: readonly AlertGroup[]): Metric[] {
   return [
-    { name: '내원', unit: '명', value: (row) => row.totals.patients },
+    { name: '내원', unit: '건', value: (row) => row.totals.patients },
     { name: '신환', unit: '명', value: (row) => row.totals.newPatients },
     ...groups.map((group) => ({ name: group.name, unit: '건', value: (row: DayPayload) => row.groups.find((line) => line.id === group.id)?.patients ?? null })),
   ]
