@@ -14,15 +14,31 @@ import { Checklist } from './Checklist'
 import { filePeriod, reportFileName } from './fileName'
 import { Preview, type PreviewCard } from './Preview'
 import { printReport } from './print'
-import { chooseTemplate, isChanged, pickItems, rangeText, savedMap, startReport, templateOf, toggleItem, type ReportPer, type ReportState, type SavedTemplates } from './templates'
+import {
+  chooseTemplate,
+  isChanged,
+  moreMonths,
+  pickItems,
+  pickMonth,
+  rangeText,
+  savedMap,
+  startReport,
+  templateOf,
+  toggleItem,
+  type ReportPer,
+  type ReportState,
+  type SavedTemplates,
+} from './templates'
 
-// 보고 탭(spec stats-board REQ-10021, design.md §8, 시안 docs/mockups/stats-board/index.html?s=report · notes.md '보고 탭').
+// 보고 탭(spec stats-board REQ-10021 · REQ-10028, design.md §8 · §13, 시안 docs/mockups/stats-board/index.html?s=report · ?s=report&per=2026-10 · notes.md '보고 탭').
 // useReport — 고른 항목 · 틀 · 보고 기간은 이 창 상태다(틀 저장 전엔 서버에 안 감, AC-10021.5). 통계 화면이 한 번 부르고, 통계 탭 카드
 //   '보고에 넣기 / 보고에서 빼기'(toggle)와 탭 줄 '보고 {고른 수}'(state.items.length)도 같은 것을 쓴다. 처음에 저장된 틀을 읽어,
 //   그 사이 고르기를 시작하지 않았으면 저장된 틀로 고른다(AC-10021.4). 서버로 가는 것은 [틀로 저장]뿐이다.
-// ReportTab — 위 줄(보고 틀 · 바뀜 · [이번 달 | 지난달 | 직접] · 기간 글 · [틀로 저장] · [HTML로 받기] · [PDF로 받기]) + 왼쪽 320px 붙는
-//   체크 목록 + 오른쪽 미리 보기. 보고 기간 BoardPeriod와 카드 그리기는 부모가 report.state(per · custom)로 만들어 준다(그 달 자료 —
-//   이 기기에서 불러온 것 또는 저장본 m 열쇠, AC-10021.6). 직접 기간은 비트 PC에서만(시안과 다르게 정한 것 8).
+// ReportTab — 위 줄(보고 틀 · 바뀜 · [이번 달 | 지난달 | 직접] · [다른 달 ▾] · 기간 글 · [틀로 저장] · [HTML로 받기] · [PDF로 받기]) + 왼쪽 320px 붙는
+//   체크 목록 + 오른쪽 미리 보기. 보고 기간 BoardPeriod와 카드 그리기는 부모가 report.state(per · custom · month)로 만들어 준다(그 달 자료 —
+//   이 기기에서 불러온 것 또는 저장본 m 열쇠, AC-10021.6 · AC-10028.3). 직접 기간은 비트 PC에서만(시안과 다르게 정한 것 8).
+//   [다른 달 ▾]은 지난달 앞 10달(새 달부터), 저장본 board가 없는 달은 ' · 저장 안 됨'으로 고를 수 없다(savedMonths, AC-10028.1). 달을 고른 동안은
+//   세 단추가 눌리지 않고 고르기 칸이 눌린 모양(accent)이며, 세 단추를 누르거나 틀을 바꾸면 '다른 달'로 돌아간다(AC-10028.2).
 // [PDF로 받기]는 print.ts printReport({ 파일 이름(확장자 없이), 고른 수 }), [HTML로 받기]는 export/download.ts downloadHtml({ 파일 이름.html,
 //   지금 고른 틀, 보고 기간 })을 부르고 돌려준 글을 알림으로 띄운다(두 파일은 TASK-10 · TASK-20이 채운다). 관리자 보는 중(readOnly)은 [틀로 저장]이 없다
 
@@ -113,10 +129,16 @@ export type ReportTabProps = {
   customOk: boolean
   /** 관리자 보는 중: [틀로 저장]을 그리지 않는다 */
   readOnly: boolean
+  /** 저장본 board가 있는 달 'YYYY-MM'(다른 달 고르기에서 고를 수 있는 달, AC-10028.1) */
+  savedMonths: readonly string[]
 }
 
 const BAR = 'rbar mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-st bg-surface px-4 py-3 shadow-st-card'
-const SELECT = `h-8 cursor-pointer rounded-control border border-line-strong bg-surface px-2 text-small font-medium text-ink-2 ${ds.focusRing}`
+const SELECT_BOX = `h-8 cursor-pointer rounded-control border px-2 text-small ${ds.focusRing}`
+const SELECT = `${SELECT_BOX} border-line-strong bg-surface font-medium text-ink-2`
+const SELECT_ON = `${SELECT_BOX} border-accent-strong bg-accent-soft font-semibold text-accent-strong` // 다른 달을 고른 동안(SEG_ON과 같은 색)
+const OTHER_MONTH = '다른 달'
+const NOT_SAVED = ' · 저장 안 됨'
 const SEG = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
 const SEG_BUTTON = `h-7.5 cursor-pointer border-l border-line-strong px-3 text-small whitespace-nowrap first:border-l-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${ds.focusRing}`
 const SEG_ON = 'bg-accent-soft font-semibold text-accent-strong'
@@ -131,7 +153,7 @@ const errorLine = (code: ErrorCode) => {
   return `${what} · ${fix} · 오류 번호 ${code}`
 }
 
-export function ReportTab({ report, clinicName, period, renderCard, customOk, readOnly }: ReportTabProps) {
+export function ReportTab({ report, clinicName, period, renderCard, customOk, readOnly, savedMonths }: ReportTabProps) {
   const { state, saved, set } = report
   const { notice, say } = useShortNotice()
   const [saveFailed, setSaveFailed] = useState(false)
@@ -142,6 +164,8 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
   const template = templateOf(state.tpl)
   const changed = isChanged(state, saved)
   const custom = state.per === 'custom'
+  const pickedMonth = state.per === 'month' ? state.month : null
+  const months = moreMonths(period.today, savedMonths)
   const lastDay = addDays(period.today, -1)
   const range = state.custom ?? period.range
   const baseName = reportFileName(clinicName, template.name, filePeriod(custom, period.range))
@@ -156,7 +180,18 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
       say(CUSTOM_ONLY)
       return
     }
-    set((now) => (per === 'custom' ? { ...now, per, custom: now.custom ?? { from: period.range.from, to: minDay(period.range.to, lastDay) } } : { ...now, per }))
+    // 세 단추를 누르면 고른 달은 지운다(고르기 칸은 '다른 달'로, AC-10028.2)
+    set((now) =>
+      per === 'custom'
+        ? { ...now, per, month: null, custom: now.custom ?? { from: period.range.from, to: minDay(period.range.to, lastDay) } }
+        : { ...now, per, month: null },
+    )
+  }
+
+  // 다른 달 고르기: 첫 칸 '다른 달'(빈 값)은 고름이 아니다
+  const chooseMonth = (month: string) => {
+    if (month === '') return
+    set((now) => pickMonth(now, month))
   }
 
   // 날짜 칸: 빈 칸 · 하한 앞 · 끝난 날 뒤는 받지 않는다. 시작이 끝보다 뒤면 끝을 맞추고, 끝이 시작보다 앞이면 시작을 맞춘다
@@ -236,6 +271,19 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
             )
           })}
         </span>
+        <select
+          aria-label="다른 달 고르기"
+          className={pickedMonth === null ? SELECT : SELECT_ON}
+          value={pickedMonth ?? ''}
+          onChange={(event) => chooseMonth(event.target.value)}
+        >
+          <option value="">{OTHER_MONTH}</option>
+          {months.map((choice) => (
+            <option key={choice.month} value={choice.month} disabled={!choice.saved}>
+              {choice.saved ? choice.name : `${choice.name}${NOT_SAVED}`}
+            </option>
+          ))}
+        </select>
         {custom ? (
           <span className="inline-flex items-center gap-1 text-small text-st-muted">
             <input type="date" aria-label="시작" className={DATE} min={FIRST_DAY} max={lastDay} value={range.from} onChange={(event) => setFrom(event.target.value)} />

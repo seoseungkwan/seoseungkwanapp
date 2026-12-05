@@ -1,19 +1,23 @@
 import { BOARD_ITEMS, BOARD_TABS, BOARD_TEMPLATES, groupsOf, itemById } from '@/components/stats/board/registry'
-import { weekdayOf } from '@/lib/analytics/dates'
+import { addMonths, isMonth, monthOf, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { BoardCtx, BoardGroup, BoardItem, BoardTabId, BoardTemplate, ItemId, SavedTemplate, TemplateId } from '@/types/statsBoard'
 
-// 보고 탭 상태(spec stats-board REQ-10021, design.md §8): 틀 · 고른 항목 · 보고 기간. 순수 함수만 둔다(화면 · 받는 HTML이 같이 쓸 수 있게
+// 보고 탭 상태(spec stats-board REQ-10021 · REQ-10028, design.md §8 · §13): 틀 · 고른 항목 · 보고 기간. 순수 함수만 둔다(화면 · 받는 HTML이 같이 쓸 수 있게
 // 저장소 · 네트워크 import 없음). 고른 항목은 늘 통계 탭 차례(항목 목록 차례)로 두고, 바뀜은 차례가 아니라 무엇을 골랐는지로 본다.
-// 저장된 틀(stats_report_templates)이 있으면 그 틀의 기본 항목 대신 쓴다(AC-10021.4)
+// 저장된 틀(stats_report_templates)이 있으면 그 틀의 기본 항목 대신 쓴다(AC-10021.4). 보고 기간은 [이번 달 | 지난달 | 직접] 또는
+// '다른 달' 고르기의 한 달(per = 'month', 지난달 앞 10달 가운데 저장본 board가 있는 달, AC-10028.1·2)이다
 
-export type ReportPer = 'this' | 'last' | 'custom'
+export type ReportPer = 'this' | 'last' | 'custom' | 'month'
 export type ReportState = {
   tpl: TemplateId
   items: readonly ItemId[] // 고른 항목(통계 탭 차례)
   per: ReportPer
   custom: DateRange | null // per = 'custom'일 때 고른 기간
+  month: string | null // per = 'month'일 때 고른 달 'YYYY-MM'
 }
+/** 다른 달 고르기 한 칸: 달 'YYYY-MM' · 이름 '{YYYY}년 {M}월' · 저장본 board가 있음 */
+export type MonthChoice = { month: string; name: string; saved: boolean }
 /** 틀마다 저장된 항목(없는 틀은 기본 항목) */
 export type SavedTemplates = Partial<Record<TemplateId, readonly ItemId[]>>
 export type PreviewSection = { tab: BoardTabId; tabName: string; group: BoardGroup; rows: BoardItem[][] }
@@ -47,9 +51,27 @@ export function templateItems(tpl: TemplateId, saved: SavedTemplates): ItemId[] 
   return sortItems(saved[tpl] ?? templateOf(tpl).items)
 }
 
-/** 틀을 고른 상태: 그 틀 항목 · 그 틀 기본 기간(주간 회의만 이번 달) · 직접 기간 없음 */
+/** 틀을 고른 상태: 그 틀 항목 · 그 틀 기본 기간(주간 회의만 이번 달) · 직접 기간 · 고른 달 없음 */
 export function chooseTemplate(tpl: TemplateId, saved: SavedTemplates): ReportState {
-  return { tpl, items: templateItems(tpl, saved), per: templateOf(tpl).per, custom: null }
+  return { tpl, items: templateItems(tpl, saved), per: templateOf(tpl).per, custom: null, month: null }
+}
+
+const MORE_MONTHS = 10 // 다른 달 고르기: 지난달 앞 10달
+
+/** 다른 달 고르기 목록(AC-10028.1): 지난달 앞 10달, 새 달부터. 저장본 board가 없는 달은 saved = false(고를 수 없음) */
+export function moreMonths(today: string, savedMonths: readonly string[]): MonthChoice[] {
+  const saved = new Set(savedMonths)
+  const thisMonth = monthOf(today)
+  return Array.from({ length: MORE_MONTHS }, (_, i) => {
+    const month = addMonths(thisMonth, -2 - i)
+    return { month, name: `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`, saved: saved.has(month) }
+  })
+}
+
+/** 다른 달을 고른 상태(AC-10028.2): per = 'month' · 그 달. 틀 · 고른 항목 · 직접 기간은 그대로, 달 모양이 아니면 그대로 */
+export function pickMonth(state: ReportState, month: string): ReportState {
+  if (!isMonth(month)) return state
+  return { ...state, per: 'month', month }
 }
 
 /** 처음 상태 = 월말 원장님 보고 */
