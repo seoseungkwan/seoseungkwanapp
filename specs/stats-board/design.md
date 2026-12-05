@@ -1,7 +1,7 @@
 # 설계: 통계 탭 관점별 정리 + 체크 보고서 + HTML·PDF + 새 항목
 
 ## 개요
-- 카드 97개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
+- 카드 95개를 **항목 목록 하나**(registry)로 정하고, 통계 탭 · 보고 탭 · 받는 HTML이 모두 그 목록을 읽는다.
 - 카드 하나 = (1) **모으기**(collect: 화면이 가진 여러 자료 → 그 탭의 합계 조각 slice, 합계만) → (2) **모델**(model: slice + 거르기 → 카드 모델 CardModel, 순수) → (3) **그리기**(BoardCard + Viz, 공용 React). 받는 HTML은 기간마다 slice만 담고, 같은 모델·그리기 코드를 묶은 보기 꾸러미(viewer bundle)로 그 자리에서 그린다 → 앱 화면과 파일이 같은 모양.
 - 새로 세는 합계(웹+서버 28개 + 도우미 새 판 4개)는 **비트 PC Worker**가 환자 줄로 세고(`src/lib/analytics/board/<탭>.ts`, 환자 자료 구역), 저절로 올리기가 저장본 새 칸 `board`에 합계만 저장한다. 비트 PC가 아닌 곳은 그 저장본을 읽어 같은 slice를 만든다.
 - 일을 나눠 맡기 쉽게 탭마다 파일 다섯 벌(셈 · 검사 · 모으기 · 모델 · 특수 부품)을 따로 둔다. Phase 1이 빈 자리 파일과 묶음 파일(index)을 만들고, Phase 2 탭 일꾼은 자기 탭 파일만 채운다.
@@ -10,7 +10,7 @@
 ```
 src/types/statsBoard.ts                         공용 타입(아래 §1) — TASK-1
 src/components/stats/board/
-  registry.ts                                   항목 100 · 탭 · 묶음 · 틀 6 · 위 4칸 — TASK-1
+  registry.ts                                   항목 95 · 탭 · 묶음 · 틀 6 · 위 4칸 — TASK-1(90 · 95 지움은 TASK-22)
   collect/index.ts                              BoardSources · BoardData · collectAll — TASK-1
   collect/<탭>.ts                               탭 slice 타입 + collect<탭>() — 탭 TASK
   models/index.ts                               모델 묶음 MODELS — TASK-1
@@ -27,6 +27,7 @@ src/components/stats/board/
 src/lib/analytics/board/index.ts · input.ts     BoardComputeInput · BoardTotals · computeBoard — TASK-1
 src/lib/analytics/board/<탭>.ts                 탭 합계 셈(Worker 안) — 탭 TASK
 src/lib/analytics/board/bodyParts.ts            상병 → 부위 표 — TASK-15(진료·처방)
+src/lib/analytics/board/docKey.ts               원장님 열쇠 'd:' + 접수 원장님 코드(모든 탭 공용) — TASK-22
 src/lib/payload/board/index.ts · <탭>.ts         board 몸 검사 — TASK-1 / 탭 TASK
 src/workers/stats/board.ts                      Worker 일 'board' — TASK-7
 src/lib/storage/boardTables.ts                  새 표 넷 · peer 함수 읽기·쓰기 — TASK-18
@@ -114,7 +115,7 @@ export function collectAll(src: BoardSources): BoardData   // 탭 collect 일곱
 ```
 - 지금 없는 타입 이름(SavedDays · ClinicHours · StaffMonth · WorkSchedule · InventoryCost)은 TASK-1이 지금 훅·저장소가 주는 타입을 그대로 가리키게 맞춘다(새 모양을 만들지 않음). 새 표 타입(AdCost 등)은 TASK-1이 이 문서 §6 칸 그대로 `src/types/statsBoard.ts`에 둔다.
 - **slice는 합계만**: 숫자 · 묶음/코드/원장님/시행자 이름·코드 · 'YYYY-MM' 또는 'M/D' 글. 차트번호 · 환자 이름 · 생년월일 · 주소 · 환자별 날짜 줄은 넣지 않는다(받는 HTML이 그대로 담으므로). 탭 TASK 시험이 slice JSON을 훑는다.
-- slice 안 원장님·처방 나눔: 처방별 ○ 항목 값은 `byRx: { [groupKey | 'code:' + 코드]: V }`, 원장님별 ○ 값은 `byDoc: { [코드]: V }`, 둘 다 ○면 `byDocRx`. 모델이 ctx로 고른다.
+- slice 안 원장님·처방 나눔: 처방별 ○ 항목 값은 `byRx: { [groupKey | 'code:' + 코드]: V }`, 원장님별 ○ 값은 `byDoc: { ['d:' + 접수 원장님 코드]: V }`(모든 탭 같은 꼴, `src/lib/analytics/board/docKey.ts` 한 함수 — 숫자만 5자리 넘는 코드도 저장본 검사에 걸리지 않게), 둘 다 ○면 `byDocRx`. 모델이 ctx로 고른다(ctx.doc = 코드 → `docKey`). 원장님 목표는 이름 열쇠(§6), 원장님·치료사 탭의 원장님 표 줄은 지금 doctorStats처럼 이름 줄이다.
 
 ## 3. 새 합계 셈 (`src/lib/analytics/board/*`, 환자 자료 구역)
 ```ts
@@ -130,7 +131,7 @@ export type BoardTotals = { v: 1; summary: SummaryTotals | null; revenue: Revenu
 export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마다 compute<탭>(input) → 던지면 그 탭 null
 ```
 - 탭 합계 타입(`SummaryTotals` 등)과 `compute<탭>`은 `board/<탭>.ts`에 둔다. Phase 1 빈 자리는 `export type XTotals = Record<string, never>` · `computeX = () => null`.
-- 저장본 m 열쇠마다 그 달 합계가 따로 있으므로, 12달 그림(35 · 36 · 46 · 9 · 77)은 Worker가 12달을 한 번에 세지 않고 모델이 `months`를 읽는다. 이 기기 보기에서 months가 비면 그 그림만 `저장본이 쌓이면 보여요`가 아니라 지금 BitEmpty 글을 따른다.
+- 저장본 m 열쇠마다 그 달 합계가 따로 있으므로, 12달 그림(35 · 36 · 46 · 77, 9는 매출 탭 저장 `revenue.monthCodes`)은 Worker가 12달을 한 번에 세지 않고 모델이 `months`를 읽는다. 이 기기 보기에서 months가 비면 그 그림만 `저장본이 쌓이면 보여요`가 아니라 지금 BitEmpty 글을 따른다.
 
 ## 4. 저장본 넓히기 (TASK-7)
 - `src/types/snapshot.ts`: `SnapshotKey`에 `'ytd'`, `SnapshotPart`에 `'board'`, `SnapshotBoardBody = { v: 1; totals: BoardTotals }`.
@@ -139,7 +140,8 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `src/components/autoUpload/runUpload.ts`: 열쇠마다 섹션 답 다음 Worker `board` 일을 부르고 `boardRow`를 같이 저장. 예약(appts)은 `src/lib/storage/calendar.ts`의 지금 읽기 함수로 그 기간만 읽어 Worker에 넘긴다(서버로 다시 보내지 않음).
 - `src/components/stats/snapshot/compose.ts`: board 줄 → `SnapshotReady.board`, m 열쇠 board 줄 → `months`.
 - `src/workers/stats/board.ts` · `jobs.ts` · `stats.worker.ts` · `statsClient.ts` · `useStatsWorker.ts`: 일 이름 `'board'`, 입력 = 이미 받은 rows(그 기간) + groups + appts, 답 = BoardTotals.
-- 저장 횟수: 열쇠마다 줄 하나 더(지금 bit · split · rx에 board). 시간 늘어남은 위험 §11.
+- 저장 횟수: 열쇠마다 줄 하나 더(지금 bit · split · rx에 board). 시간 늘어남은 위험 2.
+- 고른 기간 '올해 누적'(BoardPeriodKey `ytd`)은 저장본 `ytd` 열쇠로 읽는다. 지금 기간 → 열쇠 함수(`snapshot/spans.ts keyOfChoice` · `lib/snapshot/keys.ts`)가 ytd를 모르므로 TASK-21이 잇는다(1월이면 ytd 없음).
 
 ## 5. 도우미 0.18.0 · 답 v7 (TASK-5)
 - `StatsSql.cs` 새 문장(Visits 글 뒤 SELECT, 모두 매개변수 SELECT 하나):
@@ -155,7 +157,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `stats_snapshots`: period_key 검사 `^(q7d|q30d|q90d|q12m|m(0[1-9]|1[0-2])|ytd|all)$`, part `('bit','split','rx','wide','report','board')`, 짝 검사 그대로, 몸 크기 case에 board 1,048,576. 제약은 이름으로 지우고 다시 만든다(두 번 실행 그대로).
 - `stats_report_templates(hospital_id default my_hospital_id(), tpl text check (tpl in 6개), items text[] not null check (cardinality ≤ 100 and 모든 항목 모양), updated_at default now(), pk (hospital_id, tpl))`.
 - `stats_ad_costs(hospital_id, month text 'YYYY-MM', amount bigint 0~100,000,000,000, pk (hospital_id, month))`.
-- `stats_doctor_goals(hospital_id, month, doctor text 1~20자, visits int, new_patients int, revenue bigint — stats_goals와 같은 범위, pk (hospital_id, month, doctor))`.
+- `stats_doctor_goals(hospital_id, month, doctor text 1~20자 = 원장님 이름(저장본 원장님 이름, TASK-18 설정 칸 열쇠), visits int, new_patients int, revenue bigint — stats_goals와 같은 범위, pk (hospital_id, month, doctor))`.
 - `stats_group_goals(hospital_id, grp text 1~40자, weekly int 0~100,000, pk (hospital_id, grp))`.
 - 네 표 모두: RLS 켬 → public·anon·authenticated 모두 revoke → authenticated에 select · insert/update(hospital_id·updated_at 빼고 칸만) · delete. 정책 = `my_hospital_id()` 내 병원 + 관리자 보는 중 읽기 + 보는 중 쓰기 막는 restrictive 정책(stats_snapshots와 같은 글자).
 - `stats_peer_medians(p_key text) returns table(metric text, median numeric, n int)` security definer, search_path ''. 부르는 병원 = 보는 중이면 `admin_view_hospital_id()` 아니면 `my_hospital_id()`(null이면 42501). 다른 승인 병원의 같은 열쇠 board 줄 `body->'totals'->'summary'->'peer'`의 숫자 칸(visits · newPatients · revenuePerVisit · revisit30 · onceRate · perDay)마다 `percentile_disc(0.5)`와 n. n < 5면 0줄. 실행은 authenticated만.
@@ -181,16 +183,27 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `Delta`: 하나만 남긴다. 옛 `stats/sections/parts.tsx DeltaText`와 `charts/DeltaText.tsx`는 TASK-21에서 쓰는 곳이 없으면 지운다.
 - `StatsBoard({ view, onView, data: BoardData, items, renderCard, … })`: 탭 · 붙는 탭 줄 · 차례(1280px 기준) · 묶음 · 접기(`fold.ts`: localStorage 'stats-board-fold' try/catch) · 위 4칸 · 처방 띠. 카드 그리기는 `renderCard(item, ctx)`로 받는다(카드 틀과 따로 만들 수 있게).
 - 보고 탭: 고른 목록은 화면 상태(`useState`), 틀 저장만 `stats_report_templates`. 보고 탭 수 = 고른 수.
+- 내 병원 저장본 보기(REQ-10006)의 빈 칸 · 상태 글은 `snapshot/viewTexts.ts`에서 고른다: 관리자 보는 중이면 지금 글('그 병원 비트 PC가 웹앱을 처음 여는 날 저장돼요'), 내 병원이면 '의원 비트 PC가 웹앱을 처음 여는 날 저장돼요' 꼴(TASK-21).
 - 의사랑 의원 · 관리자 보는 중 · 비트 PC/아님 갈래는 BoardSources(clinic.emr · helper · totals 출처)로 모델이 정하고, 쓰기 단추는 `readOnly`면 그리지 않는다.
 
 ## 9. 받는 HTML (TASK-20)
-- 보기 꾸러미: `scripts/build-board-viewer.mjs`가 esbuild(데브 의존성으로 고정 판)로 `src/components/stats/board/export/viewer.tsx`(React + models + BoardCard + Viz + ReportView)를 IIFE 하나로 묶어 `public/board-viewer.js`로 쓴다. `package.json` `prebuild`·`predev`가 부른다. 꾸러미에는 supabase · fetch · XMLHttpRequest · WebSocket · storage를 쓰는 모듈이 들어가지 않는다(시험이 글자를 훑음).
+- 보기 꾸러미: `scripts/build-board-viewer.mjs`가 esbuild(데브 의존성으로 고정 판)로 `src/components/stats/board/export/viewer.tsx`(React + models + BoardCard + Viz + ReportView)를 IIFE 하나로 묶어 `public/board-viewer.js`로 쓴다. `package.json` `prebuild`·`predev`가 부른다. 꾸러미에는 supabase · fetch · XMLHttpRequest · WebSocket · storage를 쓰는 모듈이 들어가지 않는다(시험이 글자를 훑음). 그래서 Supabase를 부르는 특수 부품(43 처방 골라 보기 `useRxPicks` · 85 목표 적기 · 요약 탭 custom 등 `custom/*`가 supabase · storage를 import하는 것)은 꾸러미의 CUSTOM에 넣지 않고 report 모드처럼 fallback 표로 그린다.
 - 받기(`download.ts`): (1) 저장본 줄을 모든 열쇠로 읽고(이 기기에서 불러온 기간이 있으면 그것도) 기간마다 BoardSources → `collectAll` → BoardData[] (2) `fetch('/board-viewer.js')`(같은 출처) 글 (3) `css.ts`가 지금 문서의 같은 출처 스타일 규칙 글을 모음 + 움직임 CSS(`anim.ts`) (4) `html.ts`가 `<!doctype html>` 한 장에 `<style>` · `<script type="application/json" id="board-data">`(`</`는 `<\/`로) · `<script>`꾸러미를 넣음 (5) Blob으로 받기, 이름은 REQ-10022.1.
 - 크기: 기간 최대 15개 × slice. 시험 자료(원장님 3 · 묶음 8 · 코드 40)로 5MB 이하를 시험한다.
 - 움직임 클래스: `.gb`(막대 scaleY) · `.gw`(가로 scaleX) · `.gl`(선 stroke-dashoffset, pathLength 1) · `.gf`(나타남) · `.cnt`(숫자 오름, IntersectionObserver). `body.anim`일 때만, `prefers-reduced-motion`과 인쇄는 이 클래스만 끈다.
 
 ## 10. PDF (TASK-10)
-- `printReport({ fileName, count })`: `document.title` 바꿈 → `body.classList.add('board-print')` → `window.print()` → 되돌림 → 알림. 인쇄 규칙은 `src/app/globals.css`에 `@page { size: A4 portrait; margin: 12mm }` · `.board-print` 아래 카드 `break-inside: avoid` · 묶음 제목 `break-after: avoid` · 체크 목록·단추 숨김 · 넓은 표 `font-size: 9pt`.
+- `printReport({ fileName, count })`: `document.title` 바꿈 → `body.classList.add('board-print')` → `window.print()` → 되돌림 → 알림.
+- 인쇄 규칙은 `src/app/globals.css` `@layer utilities` 안 `body.board-print` 아래에 둔다(지금 시험이 `@media print` 글을 막음): 이름 있는 쪽 `@page board { size: A4 portrait; margin: 12mm }` · 카드 `break-inside: avoid` · 묶음 제목 `break-after: avoid` · 체크 목록 · 단추 숨김 · 넓은 표 `font-size: 9pt`. 미리 보기 표시는 `data-board-preview` · `data-board-card` · `data-board-group-title` · `data-board-noprint`(TASK-9 · 10).
+- 지금 월간 보고서(`report/MonthlyReport.tsx`)의 인쇄 규칙은 `body:not(.board-print)`일 때만 걸리게 해 두 인쇄가 겹치지 않는다(TASK-21).
+
+## 11. 합친 뒤 맞추기 (TASK-22)
+- **90 · 95 지움**: registry 항목 · 주간 회의 틀(8개) · 모델(`models/summary.ts` c90 · `models/ops.ts` c95)과 이 둘만 쓰던 셈 · 검사 칸 · 시험 자료를 지운다. 운영·예약 위 4칸 둘째는 `{ name: '예약 안 옴률 ({month})', item: 'c93', pick: '안 옴률' }` — c93 모델이 stat4 `alt`(칸: 예약 · 취소율 · 변경율 · 안 옴률, 마지막 다 찬 달)를 낸다.
+- **registry 고침**: 27 `lowerIsBetter`(flags 'l'), [?] 글 6 · 22 · 53a · 55는 notes.md 글.
+- **원장님 열쇠**: `docKey(code) = 'd:' + code`를 `docKey.ts`로 옮기고(재방문·이탈 탭이 지금 export) 모든 탭 셈 · 검사 · 모델이 쓴다. 숫자만 5자리 넘는 코드를 빼던 갈래(요약 · 운영·예약)는 빼지 않는다.
+- **금지 열쇠**: 환자 탭 tiers `rows` 등 jobs 검사에 걸리는 합계 칸 이름을 바꾼다(검사 · 모델 · 특수 부품 · 시험 자료 같이). `visits`는 AC-10026.2대로.
+- **모으기 튼튼히**: `collectAll`은 탭 collect를 하나씩 감싸 던지면 그 탭 slice를 빈 값으로 두고, `collectPatients`는 `bit.mix`가 없으면 mix 칸만 null로 둔다. 원장님·치료사 시험 자료는 빠진 칸을 채운다.
+- **1회 신환 한 정의**: 요약 탭 1회 신환(`peer.onceRate` 포함)을 32와 같은 셈(첫 내원 뒤 다음 달 말까지 다시 안 옴)으로 맞춘다.
 
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
@@ -209,7 +222,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - **ADR 두 개 더함(TASK-21)**: ADR-065 통계 카드 모양 하나와 받는 HTML(합계만, 보기 꾸러미) · ADR-066 비슷한 병원 가운데값(5곳 이상 · 이름 없음). 번호는 합칠 때 다른 갈래와 겹치면 다음 수로.
 
 ## 위험 / 미해결 질문
-1. **작업 크기**: 카드 97개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
+1. **작업 크기**: 카드 95개를 모델로 옮기는 일이 크다. 탭 TASK 일곱이 함께 돌고, 지금 셈 함수는 다시 만들지 않고 부른다. 탭 TASK가 출처 자료(급여 · 재고 단가 · 근무표 등)를 찾지 못하면 그 카드는 빈 자리로 두고 보고하며 명세 고침으로 처리한다(지어내지 않음).
 2. **저절로 올리기 시간**: 열쇠마다 board 셈 + 저장 한 줄. 데이터가 큰 병원에서 저장 시간 초과(5분 한도·이어 하기)가 늘 수 있다 → TASK-7이 지금 속도 시험에 board를 더해 1.3배 안을 확인.
 3. **비트 DB 무거운 SQL**: 새 문장(성별 · 상병 · 비급여)은 속도 시험(REQ-10018.5)으로 지금 답의 1.5배 안을 확인한다. 글자 처리(상병 점 빼기 등)는 C#에서(비트 DB 메모리 701 두 번).
 4. **12 · 68 비트 칸**: 사용자 12-05 "DB보는건 그냥빼"로 뺐다(나중 후보, 다시 꺼내면 비트 칸 확인부터).
