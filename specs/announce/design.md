@@ -114,7 +114,7 @@ export async function downloadAnnounceFile(file: AnnounceFile): Promise<void>
 - 확인 = `unreadAnnouncementIds()` → null이면 아무것도 안 바꿈 → `announceLive.set(ids)` → 보는 중이면 끝 → `syncQueue`로 지금 창 맞춤 → `toFetch`가 있으면 `listAnnouncements(그 id)`(실패면 다음 확인) → `syncQueue(added)`
 - 띄우기: 창 상태가 열림이고 `document.querySelector('[aria-modal="true"]:not([data-announce-popup])')`가 없고 인쇄 중(`beforeprint`~`afterprint`)이 아니면 그린다. 막히면 `WAIT_MS`마다 다시 본다
 - [확인]: `markAnnouncementRead` → 로컬 숫자에서 빼고 `requestAnnounceCheck()` → index+1, 끝이면 `새 공지를 모두 읽었어요.` · [다음에 보기]·Esc: `addLater(queue[index..] id)` → 닫힘 → `다음에 웹앱을 켜면 다시 떠요.`
-- `AnnouncePopup`: 시안 `.dlg.pop`(폭 600, 내용 칸 최대 360 밀림), `role="dialog" aria-modal="true" data-announce-popup`, `print:hidden`, 바깥 누름 무시, Tab은 창 안, 열리면 [확인]에 초점
+- `AnnouncePopup`: 시안 `.dlg.pop`(폭 600, 내용 칸 최대 360 밀림), `role="dialog" aria-modal="true" data-announce-popup`, `print:hidden`, 바깥 누름 무시, Tab은 창 안, 열리면 [확인]에 초점(단 열릴 때 글 칸 — 글을 치는 `input`·`textarea`·`contenteditable` — 에 초점이 있었으면 창 자체 `tabIndex=-1`에 초점: 치던 스페이스·엔터가 [확인]을 누르지 않게, AC-2758.1)
 - `AppShell`: 데스크가 아니면 `<AnnounceLive viewing={viewing !== null} />`를 `OpenTabsAnswer` 다음에 그린다
 - `SignOutButton`: 로그아웃 전에 `clearLater()`
 
