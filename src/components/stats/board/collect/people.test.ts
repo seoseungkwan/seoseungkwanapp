@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { onceDoctorsView } from '@/components/stats/onceDoctorsView'
-import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
-import { rateSummary, monthTrend } from '@/lib/calendar/counts'
-import { occupancy } from '@/lib/calendar/occupancy'
-import { rebookRates } from '@/lib/calendar/rebook'
-import type { CalCountRow, CalSlotRow } from '@/types/calendar'
+import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { blankSources } from './index'
 import { collectPeople } from './people'
 import { PEOPLE_CHARTS, PEOPLE_KEYS, PEOPLE_PERIODS, PEOPLE_TODAY, peopleSources } from '../fixtures/people'
 
-// 원장님·치료사 탭 모으기(spec stats-board REQ-10015, design.md §2): 화면 자료 → 합계 slice. 숫자 · 이름은 모두 fixtures/people.ts의 지어낸 값이다
+// 원장님 탭 모으기(spec stats-board REQ-10015 · REQ-10032, design.md §2 · §17): 화면 자료 → 합계 slice. 숫자 · 이름은 모두 fixtures/people.ts의 지어낸 값이다
 
 const LAST = PEOPLE_PERIODS.last
 
@@ -22,7 +18,7 @@ describe('AC-10015.1 원장님 칸은 지금 셈 결과를 그대로 싣는다',
     expect(slice.single).toBe(false)
   })
 
-  it('AC-10015.1: 원장님별 예약·전환(51)은 bit sunapDoctors(sunapRates) 줄 그대로, 묶음을 안 골랐으면 nogroups', () => {
+  it('AC-10015.1: 원장님별 Block·물리치료(51)는 bit sunapDoctors(sunapRates) 줄 그대로, 묶음을 안 골랐으면 nogroups', () => {
     const src = peopleSources(LAST)
     const slice = collectPeople(src)
     expect(slice.sunap).toEqual({ state: 'ready', rows: src.bit!.sunapDoctors!.rows, total: src.bit!.sunapDoctors!.total })
@@ -62,37 +58,15 @@ describe('AC-10015.1 원장님 칸은 지금 셈 결과를 그대로 싣는다',
       expect(rows[i]!.docs).toEqual(view.doctors.map((name, at) => ({ name, newPatients: row.cells[at]!.newPatients, once: row.cells[at]!.once })))
     }
   })
+})
 
-  it('AC-10015.1: 시행자별 예약(61) · 다시 예약(62) · 12달(63) · 빈자리(64)는 지금 lib/calendar 셈을 기간에 맞춰 부른 값', () => {
-    const src = peopleSources(LAST)
-    const calendar = src.calendar!
-    const rows = calendar.rows as readonly CalCountRow[]
-    const slots = (calendar.slots as { rows: readonly CalSlotRow[] }).rows
-    const slice = collectPeople(src)
-    if (slice.calendar.state !== 'ready') throw new Error('예약 칸이 없다')
-    const inRange = (day: string, from: string, to: string) => day >= from && day <= to
-    expect(slice.calendar.rates).toEqual(rateSummary(rows.filter((row) => inRange(row.day, LAST.range.from, LAST.range.to))))
-    expect(slice.calendar.prevRates).toEqual(rateSummary(rows.filter((row) => inRange(row.day, LAST.prev!.from, LAST.prev!.to))))
-    const end = addDays(LAST.range.to, 14)
-    const today = end < PEOPLE_TODAY ? end : PEOPLE_TODAY
-    expect(slice.calendar.rebook).toEqual(rebookRates(slots.filter((row) => inRange(row.day, LAST.range.from, end)), today))
-    const months = Array.from({ length: 12 }, (_, i) => addMonths(monthOf(LAST.range.to), i - 11))
-    expect(slice.calendar.trend.months).toEqual(months)
-    for (const line of slice.calendar.trend.rows) {
-      expect(line.values).toEqual(monthTrend(rows.filter((row) => (row.staffId ?? '') === line.id), months).map((m) => m.total))
-    }
-    expect(slice.calendar.trend.rows.map((line) => line.name).slice(0, 2)).toEqual(['치료사 1', '치료사 2'])
-    const next = addDays(LAST.range.to, 1)
-    expect(slice.calendar.occupancy).toEqual(
-      occupancy({ rows: slots, offs: [], settings: calendar.settings!, today: next < PEOPLE_TODAY ? next : PEOPLE_TODAY, staffId: null }),
+describe('AC-10015.6 · AC-10032.1 · AC-10032.4 치료사 칸(예약 · 시행자 · 물리치료사 근무)은 모으지 않는다', () => {
+  it('AC-10015.6 · AC-10032.1 · AC-10032.4: slice 칸은 원장님 카드가 읽는 것만이고 calendar · staff · pt는 없다', () => {
+    const slice = collectPeople(peopleSources(LAST))
+    expect(Object.keys(slice).sort()).toEqual(
+      ['single', 'doctors', 'byRx', 'docs', 'prevDocs', 'nonPay', 'long', 'hours', 'once', 'doctorRx', 'inj', 'sunap', 'goals', 'catalog'].sort(),
     )
-  })
-
-  it('AC-10015.1: 예약을 읽는 중 · 못 읽음 · 없음은 그 상태만 싣는다', () => {
-    const src = peopleSources(LAST)
-    expect(collectPeople({ ...src, calendar: { ...src.calendar!, rows: 'reading' } }).calendar).toEqual({ state: 'reading' })
-    expect(collectPeople({ ...src, calendar: { ...src.calendar!, rows: 'failed' } }).calendar).toEqual({ state: 'failed' })
-    expect(collectPeople({ ...src, calendar: null }).calendar).toEqual({ state: 'none' })
+    for (const gone of ['calendar', 'staff', 'pt']) expect(slice, gone).not.toHaveProperty(gone)
   })
 })
 
@@ -129,25 +103,6 @@ describe('AC-10015.5 원장님별 목표(60) — 목표 달 · 이름으로 잇�
   })
 })
 
-describe('AC-10015.6 물리치료사 근무 시간(67) · 시행자 매출(65 · 66)', () => {
-  it('AC-10015.6: 물리치료 건수는 bit sunap pt_n, 근무 시간은 근무표 물리치료사만(점심 빼고, 하루 휴가 0, 반차 반)', () => {
-    const slice = collectPeople(peopleSources(LAST))
-    // 11월 평일 21일: 치료사 1 = 하루 480분(점심 1시간 뺌) − 11/10 하루 휴가, 치료사 2 = 하루 540분 − 11/12 오전 반차(270분). 간호사는 뺀다
-    expect(slice.pt).toEqual({ count: 410, minutes: 21 * 480 - 480 + 21 * 540 - 270 })
-  })
-
-  it('AC-10015.6: 시행자 이름은 예약 설정에서, 지난달 담당 매출은 그 달 저장본에서', () => {
-    const src = peopleSources(LAST)
-    const slice = collectPeople(src)
-    const people = src.totals!.people!
-    expect(slice.staff?.map((row) => row.id)).toEqual(people.staff.map((row) => row.staff))
-    const s1 = slice.staff!.find((row) => row.id === 's1')!
-    expect(s1.name).toBe('치료사 1')
-    expect(s1.amount).toBe(people.staff.find((row) => row.staff === 's1')!.amount)
-    expect(s1.prevAmount).toBe(src.months['2026-10']!.people!.staff.find((row) => row.staff === 's1')!.amount)
-  })
-})
-
 describe('AC-10015.1 slice는 합계만(차트번호 · 환자별 날짜 줄 없음)', () => {
   it.each(Object.entries(PEOPLE_PERIODS))('AC-10015.1: %s 기간 slice JSON에 지어낸 차트번호 · 차트 모양 글이 없다', (_key, period) => {
     const text = JSON.stringify(collectPeople(peopleSources(period)))
@@ -160,7 +115,6 @@ describe('AC-10015.1 slice는 합계만(차트번호 · 환자별 날짜 줄 없
     const slice = collectPeople(blankSources(LAST))
     expect(slice.doctors).toBeNull()
     expect(slice.docs).toBeNull()
-    expect(slice.calendar).toEqual({ state: 'none' })
     expect(slice.goals.rows).toEqual([])
     expect(slice.single).toBe(false)
   })

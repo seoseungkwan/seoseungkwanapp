@@ -7,7 +7,7 @@ import type { BoardCtx, TableModel } from '@/types/statsBoard'
 import type { CustomProps } from './index'
 import { CUSTOM } from './people'
 
-// 원장님·치료사 탭 특수 부품(spec stats-board design.md §1 custom, REQ-10015): 원장님 줄 만들기(DoctorLineEditor)를 감싼 53b · 53d.
+// 원장님 탭 특수 부품(spec stats-board design.md §1 custom, REQ-10015): 원장님 줄 만들기(DoctorLineEditor)를 감싼 53b · 53d.
 // 저장은 lib/storage/doctorLines(여기서는 가짜). 코드 · 이름은 모두 지어낸 값이다
 
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: vi.fn(() => ({})) }))
