@@ -305,3 +305,27 @@
 - Files: src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts
 - Tests: src/components/stats/board/models/revenue.test.ts
 - TDD: required — AC-10033.1 2줄 작은 글 끝 `{₩(B)}예요` → `{₩(B)}이에요` 한 곳만. TASK-37과 파일이 겹치지 않는다.
+
+## TASK-39: 비율 변화 이번 값 · 카드 17 문장 · 카드 7 작은 글 0 마디
+- Phase: 9
+- REQ: REQ-10037
+- AC: AC-10037.1, AC-10037.2, AC-10037.3
+- Files: src/types/statsBoard.ts, src/components/stats/board/format.ts, src/components/stats/board/format.test.ts, src/components/stats/board/models/revenue.ts, src/components/stats/board/models/revenue.test.ts
+- Tests: src/components/stats/board/format.test.ts, src/components/stats/board/models/revenue.test.ts
+- TDD: required — design.md §23.
+
+## TASK-40: 카드 37 빈 그림 · 카드 54 주 이름 · 카드 101 꼬리 글
+- Phase: 9
+- REQ: REQ-10037
+- AC: AC-10037.4, AC-10037.5, AC-10037.6
+- Files: src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/summary.ts, src/components/stats/board/models/summary.test.ts
+- Tests: src/components/stats/board/models/retention.test.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/summary.test.ts
+- TDD: required — design.md §23.
+
+## TASK-41: 위 칸 읽기 이름 · 기간 글 · 선 그림 눈금
+- Phase: 9
+- REQ: REQ-10037
+- AC: AC-10037.5, AC-10037.7, AC-10037.8
+- Files: src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Viz.test.tsx
+- Tests: src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/PeriodLine.test.tsx, src/components/stats/board/viz/Viz.test.tsx
+- TDD: required — design.md §23. 내 폴더에서 한다.

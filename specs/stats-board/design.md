@@ -695,6 +695,11 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - `format.ts` `deltaView(d, now?)`: `d.rate`이면 now가 있을 때 `{▲|▼} {앞}%→{이번}%`(이번 = now, 앞 = now − abs, 둘 다 소수 첫째 자리 아래 버림), 같으면 `– 그대로`, now가 없으면 `{▲|▼} {abs}`(단위 없음). 비율 아닌 변화(`▲ 50명 +23.4%`)는 그대로다.
 - `export/summaryLines.ts`도 비율 변화를 그리면 같은 `deltaView(d, now)`를 쓴다.
 
+## 23. 화면 확인 뒤 다듬기 (TASK-39 · TASK-40 · TASK-41)
+- TASK-39: `statsBoard.ts` `Delta`에 `now?: number`(선택)를 더하고, `format.ts` `deltaView(d, now)`는 `now ?? d.now`를 쓴다. `models/revenue.ts` 비율 변화(`rateDelta`)는 이번 값을 `now`로 넣는다. 카드 17은 `num: null`, phrase = §19-A 글. 카드 7 작은 글은 AC-10037.3.
+- TASK-40: `models/retention.ts` 카드 37 막대가 없으면 `viz` = 그 카드 표. `models/people.ts` 카드 54 주 이름 꼬리 `(아직 세는 중)`. `models/summary.ts` 카드 101 꼬리 글 null(빠진 날 문장을 그릴 때).
+- TASK-41: `SummaryRow.tsx` 화면 읽기 이름, `PeriodLine.tsx` · `export/ReportView.tsx` · `report/Preview.tsx` · `report/ReportTab.tsx` 기간 글, `viz/Charts.tsx` 선 그림 눈금(AC-10037.8).
+
 ## 데이터 흐름
 1. **비트 PC 보기**: [이 기간 불러오기] → 지금 Worker 섹션 답 + 새 일 'board'(같은 rows) → BoardSources(totals = 이 기기 답) → collectAll → 모델 → 카드.
 2. **비트 PC 저절로 올리기**: 열쇠마다 섹션 답 → keyRows(bit · split · rx) + boardRow → `stats_snapshots`(원장 길 upsert · 데스크 길 정의자 함수). 환자 줄은 Worker 밖으로 나가지 않는다.
