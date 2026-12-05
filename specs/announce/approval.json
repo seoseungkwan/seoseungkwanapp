@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "announce",
-  "approved_at": "2026-12-05T02:14:36Z",
+  "approved_at": "2026-12-05T05:01:12Z",
   "approved_via": "user-prompt",
   "session_id": "08bc4db2-1167-4193-b7e2-b54d0a8676d8",
-  "spec_sha256": "c79107a361f5ac86e7d2c23d5c109340a34ef2ddb7fbe73c72159f9c7212a8c9",
+  "spec_sha256": "04ccccd49b7ff595786f73969bc4c6eac2ffe272657fde6cbbd62a06487cc0b9",
   "scope": [
     "docs/ARCHITECTURE.md",
     "src/app/(app)/announce/page.test.tsx",
