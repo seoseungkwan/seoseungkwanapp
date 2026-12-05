@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { revisitRates, statsRange } from '@/components/stats/view'
+import type { RetentionTotals } from '@/lib/analytics/board/retention'
 import type { DropoffLine } from '@/types/stats'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
 import type { BoardData } from '../collect'
+import type { RetentionSlice } from '../collect/retention'
+import { lineText, summaryLines } from '../export/summaryLines'
 import { itemsOf } from '../registry'
 import { DS, INJ, OCT_PERIOD, PT, Q12, Q30, retentionBoard, retentionDays, TODAY, WIDE_DROPOFF } from '../fixtures/retention'
 import { MODELS } from './retention'
 
-// 재방문·이탈 탭 카드 모델 14개(stats-board REQ-10013 · REQ-10004): (BoardData, 거르기) → CardModel, 순수.
+// 재방문·끊김 탭 카드 모델 14개(stats-board REQ-10013 · REQ-10004 · 쉬운 말 REQ-10034 · 쉬운 그림 REQ-10035): (BoardData, 거르기) → CardModel, 순수.
 // 시험 자료는 fixtures/retention.ts(지어낸 환자 열두 명 · 지어낸 날 숫자 · 원장 A · 원장 B · 묶음 셋)
 
 const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
@@ -95,7 +98,7 @@ describe('AC-10013.1 28·29 신환 재방문: 지금 셈(revisitRates)과 같은
     if (rates.d30.kind !== 'rate' || rates.firstRevisit === null) throw new Error('시험 자료')
     const m = ok(model('c28', ALL, retentionBoard(Q30)))
     expect(m.num).toEqual({ value: rateOf(rates.d30.within, rates.d30.cohort), unit: '%', digits: 1 })
-    expect(m.compare).toBe(`같은 신환 무리로 셈: 30일이 지난 신환 ${rates.d30.cohort}명`)
+    expect(m.compare).toBe(`7·14·30일 모두 같은 신환 ${rates.d30.cohort}명(첫 내원 뒤 30일 지남)으로 셌어요`)
     const viz = m.viz as Extract<Viz, { kind: 'bars' }>
     expect(viz.labels).toEqual(['7일 안', '14일 안', '30일 안'])
     expect(viz.values[0]!).toBeLessThanOrEqual(viz.values[1]!)
@@ -127,11 +130,12 @@ describe('AC-10013.1 28·29 신환 재방문: 지금 셈(revisitRates)과 같은
 describe('AC-10013.2 41 회차 사이 간격 · 30 같은 처방 재방문: 묶음 줄 + 코드 펼침, 고른 처방 줄', () => {
   it('AC-10013.2: 41 표는 묶음마다 1→2 · 2→3 · 3→4 · 4→5회 간격과 가운데값, 묶음을 고르면 그 가운데값이 큰 숫자다', () => {
     const m = ok(model('c41'))
-    expect(m.table.head).toEqual(['묶음', '1→2회', '2→3회', '3→4회', '4→5회', '가운데값', '시작한 환자'])
+    expect(m.table.head).toEqual(['처방 묶음', '1→2회', '2→3회', '3→4회', '4→5회', '보통 걸린 날(가운데)', '새로 시작한 환자'])
     expect(m.table.rows[0]).toEqual(['도수치료', '3일', '7일', '14일', '11일', '9일', '4명'])
     expect(m.table.rowKeys?.[0]).toBe(`group:${DS}`)
     expect(m.table.children?.[`group:${DS}`]).toEqual([['DS060', '3일', '7일', '14일', '11일', '9일', '4명']])
-    expect(m.viz).toMatchObject({ kind: 'table', expandable: true })
+    // 그림은 묶음마다 가로 막대(AC-10035.2 · design.md §20), 표로 보기는 지금 표 그대로
+    expect(m.viz?.kind).toBe('hbars')
     expect(ok(model('c41', BY_GROUP)).num).toEqual({ value: 9, unit: '일', digits: 1 })
     expect(ok(model('c41', BOTH)).num).toEqual({ value: 9, unit: '일', digits: 1 })
     expect(ok(model('c41', BY_DOC)).table.rows[0]).toEqual(['도수치료', '26일', null, null, null, '26일', '2명'])
@@ -139,7 +143,7 @@ describe('AC-10013.2 41 회차 사이 간격 · 30 같은 처방 재방문: 묶�
 
   it('AC-10013.1: 30 표는 묶음마다 신환 · 7 · 14 · 30일 몫, 묶음을 고르면 그 30일 몫이 큰 숫자다', () => {
     const m = ok(model('c30'))
-    expect(m.table.head).toEqual(['묶음', '신환', '7일', '14일', '30일'])
+    expect(m.table.head).toEqual(['처방 묶음', '첫날 받은 신환', '7일 안', '14일 안', '30일 안'])
     expect(m.table.rows[0]).toEqual(['도수치료', '2명', '50.0%', '50.0%', '50.0%'])
     expect(ok(model('c30', BY_GROUP)).num).toEqual({ value: 50, unit: '%', digits: 1 })
     expect(ok(model('c30', BY_CODE)).num).toEqual({ value: 50, unit: '%', digits: 1 })
@@ -154,10 +158,13 @@ describe('AC-10013.1 31 몇 번까지 받나: 저장본 wide 줄(지금 dropoff)
     expect(tabs.map((tab) => tab.name)).toEqual(['도수치료', '주사'])
     const line = WIDE_DROPOFF[0]!
     const first = tabs[0]!.viz as Extract<Viz, { kind: 'hbars' }>
-    expect(first.rows.map((row) => row.label)).toEqual(['1회', '2회', '3회', '4회', '5회', '6회', '10회'])
-    expect(first.rows[1]?.value).toBe(rateOf(line.atLeast[1], line.n))
+    // 첫 줄(1번 이상 = 늘 100%)은 막대에서 뺀다(AC-10035.2 · design.md §20)
+    expect(first.rows.map((row) => row.label)).toEqual(['2번 이상', '3번 이상', '4번 이상', '5번 이상', '6번 이상', '10번 이상'])
+    expect(first.rows[0]?.value).toBe(rateOf(line.atLeast[1], line.n))
     // 묶음이 여럿일 때 머리 글 · 칸마다 글은 AC-10030.3(아래)
-    expect(tabs[0]!.note).toBe(`도수치료 신환 ${line.n}명 · ${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
+    expect(tabs[0]!.note).toBe(
+      `도수치료 신환 ${line.n}명 · ${line.drop + 1}번째 치료에 안 온 신환이 가장 많아요 (신환의 ${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`,
+    )
   })
 
   it('AC-10013.1: 묶음을 고르면 그 묶음 줄 하나, 원장님 · 코드는 board 합계 줄', () => {
@@ -186,55 +193,48 @@ const THREE: DropoffLine[] = [
   { group: PT, n: 4, atLeast: [4, 3, 3, 2, 1, 1], ten: 0, once: 1, average: 3.5, drop: 3 },
 ]
 
-describe('AC-10030.3 31 몇 번까지 받나: 묶음이 여럿이면 칸마다 글 · 머리 글은 가장 많이 빠지는 묶음', () => {
-  it('AC-10030.3: 칸마다 note = "{묶음} 신환 {n}명 · {k}회째에 가장 많이 빠져요 ({몫})"', () => {
+describe('AC-10030.3 31 몇 번까지 받나: 묶음이 여럿이면 칸마다 글 · 머리 글은 가장 많이 빠지는 묶음(AC-10034.2 §19-B 글)', () => {
+  it('AC-10034.2: 칸마다 note = "{묶음} 신환 {n}명 · {k}번째 치료에 안 온 신환이 가장 많아요 (신환의 {몫})"', () => {
     const m = ok(MODELS.c31!(withDropoff(THREE), ALL))
     const tabs = (m.viz as Extract<Viz, { kind: 'tabs' }>).tabs
     expect(tabs.map((tab) => [tab.name, tab.note])).toEqual([
-      ['도수치료', '도수치료 신환 10명 · 2회째에 가장 많이 빠져요 (30.0%)'],
-      ['주사', '주사 신환 8명 · 3회째에 가장 많이 빠져요 (50.0%)'],
-      ['물리치료', '물리치료 신환 4명 · 4회째에 가장 많이 빠져요 (25.0%)'],
+      ['도수치료', '도수치료 신환 10명 · 2번째 치료에 안 온 신환이 가장 많아요 (신환의 30.0%)'],
+      ['주사', '주사 신환 8명 · 3번째 치료에 안 온 신환이 가장 많아요 (신환의 50.0%)'],
+      ['물리치료', '물리치료 신환 4명 · 4번째 치료에 안 온 신환이 가장 많아요 (신환의 25.0%)'],
     ])
   })
 
-  it('AC-10030.3: 머리 글은 고른 칸과 상관없이 한 회차에 빠진 몫이 가장 큰 묶음이고, 꼬리 글(compare)은 없다', () => {
+  it('AC-10034.2: 머리 글은 고른 칸과 상관없이 한 회차에 빠진 몫이 가장 큰 묶음이고, 꼬리 글(compare)은 없다', () => {
     const m = ok(MODELS.c31!(withDropoff(THREE), ALL))
-    expect(m.phrase).toBe('3회째에 가장 많이 빠지는 묶음은 주사예요 (50.0%)')
+    expect(m.phrase).toBe('주사에서 3번째 치료에 안 온 신환이 가장 많아요 (주사 신환의 50.0%)')
     expect(m.compare).toBeNull()
     // 원장님을 골라도 묶음이 여럿이면 같은 꼴
     const byDoc = ok(model('c31', BY_DOC))
     expect(byDoc.viz?.kind).toBe('tabs')
-    expect(byDoc.phrase).toMatch(/^\d+회째에 가장 많이 빠지는 묶음은 .+(이에요|예요) \(\d+\.\d%\)$/)
+    expect(byDoc.phrase).toMatch(/^(.+)에서 \d+번째 치료에 안 온 신환이 가장 많아요 \(\1 신환의 \d+\.\d%\)$/)
     expect(byDoc.compare).toBeNull()
   })
 
-  it('AC-10030.3: 묶음 이름 끝 글자 받침에 따라 "이에요" / "예요"(영어 L · M · N · R과 단어 끝 k는 받침)', () => {
-    const cases: [string, string][] = [
-      ['체외충격파', '체외충격파예요'],
-      ['도수치료', '도수치료예요'],
-      ['신경차단술', '신경차단술이에요'],
-      ['C-arm', 'C-arm이에요'],
-      ['Block', 'Block이에요'],
-      ['SONO', 'SONO예요'],
-      ['기본PT', '기본PT예요'],
-      ['TPI 3', 'TPI 3이에요'],
-    ]
-    for (const [name, said] of cases) {
-      const m = ok(MODELS.c31!(withDropoff(THREE, { [INJ]: name }), ALL))
-      expect(m.phrase, name).toBe(`3회째에 가장 많이 빠지는 묶음은 ${said} (50.0%)`)
-    }
-  })
-
-  it('AC-10030.3: 묶음이 하나면 지금 그대로(머리 글 · 꼬리 글, 칸 없음)', () => {
+  it('AC-10034.2: 묶음이 하나면 머리 글 · 꼬리 글, 칸 없음', () => {
     const one = ok(MODELS.c31!(withDropoff([THREE[1]!]), ALL))
     expect(one.viz?.kind).toBe('hbars')
-    expect(one.phrase).toBe('3회째에 가장 많이 빠져요 (50.0%)')
+    expect(one.phrase).toBe('3번째 치료에 안 온 신환이 가장 많아요 (신환의 50.0%)')
     expect(one.compare).toBe('주사 신환 8명')
     const picked = ok(model('c31', BY_GROUP))
     const line = WIDE_DROPOFF[0]!
     expect(picked.viz?.kind).toBe('hbars')
-    expect(picked.phrase).toBe(`${line.drop + 1}회째에 가장 많이 빠져요 (${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
+    expect(picked.phrase).toBe(`${line.drop + 1}번째 치료에 안 온 신환이 가장 많아요 (신환의 ${rateOf(line.atLeast[line.drop - 1]! - line.atLeast[line.drop]!, line.n).toFixed(1)}%)`)
     expect(picked.compare).toBe(`도수치료 신환 ${line.n}명`)
+  })
+
+  it('AC-10034.7: 31 머리 글에 "{k}번째 치료에"가 있어 받는 HTML 핵심 요약 4줄이 /(\\d+)번째 치료에/로 읽는다(k = 가장 많이 빠진 회차)', () => {
+    const DROP = /(\d+)번째 치료에/
+    // 묶음 여럿 · 하나 · 고른 묶음 모두
+    expect(DROP.exec(ok(MODELS.c31!(withDropoff(THREE), ALL)).phrase ?? '')?.[1]).toBe('3')
+    expect(DROP.exec(ok(MODELS.c31!(withDropoff([THREE[0]!]), ALL)).phrase ?? '')?.[1]).toBe('2')
+    expect(DROP.exec(ok(model('c31', BY_GROUP)).phrase ?? '')?.[1]).toBe(String(WIDE_DROPOFF[0]!.drop + 1))
+    // 핵심 요약 4줄이 그 k를 그대로 쓴다
+    expect(lineText(summaryLines(withDropoff(THREE), ALL)[3]!)).toMatch(/ · 3번째 치료에 안 온 신환이 가장 많아요$/)
   })
 })
 
@@ -251,24 +251,37 @@ describe('AC-10013.1 32·33 1회 신환 · 신환 따라가기(지금 injCohort 
     if (m.delta !== null) expect(m.delta.better).toBe('down')
   })
 
-  it('AC-10013.1: 33은 지난달 신환 칸 넷(다음 달 말까지 다시 온 율 · 평균 내원 · 묶음 바꾼 율 · 평균 재방문 간격)', () => {
+  it('AC-10034.2: 33은 지난달 신환 칸 넷(이번 달 말까지 다시 온 비율 · 한 사람 평균 내원 · 다시 와서 새 치료 받은 비율 · 내원 사이 평균 날수)', () => {
     const m = ok(model('c33', ALL, retentionBoard(Q30)))
     expect(m.viz?.kind).toBe('stat4')
     const cells = (m.viz as Extract<Viz, { kind: 'stat4' }>).cells
-    expect(cells.map((cell) => cell.label)).toEqual(['다음 달 말까지 다시 온 율', '평균 내원', '묶음 바꾼 율', '평균 재방문 간격'])
+    const NAMES = ['이번 달 말까지 다시 온 비율', '한 사람 평균 내원', '다시 와서 새 치료 받은 비율', '내원 사이 평균 날수']
+    expect(cells.map((cell) => cell.label)).toEqual(NAMES)
+    expect(m.table.head).toEqual(['항목', '값'])
+    expect(m.table.rows.map((row) => row[0])).toEqual(NAMES)
     expect(m.phrase).toMatch(/^지난달 신환 \d+명$/)
   })
 })
 
 describe('AC-10013.1 34 신환 행방(지금 injWeekText 신환 행방 줄)', () => {
-  it('AC-10013.1: 전체 + 원장님 신환 줄마다 같은 원장님 · 다른 원장님 · 안 옴 몫', () => {
+  it('AC-10035.2: 원장님마다 한 줄 문장(같은 원장님께 다시 옴 · 다른 원장님 · 30일 안에 안 옴), 표는 전체 + 원장님 신환 줄', () => {
     const m = ok(model('c34'))
-    const viz = m.viz as Extract<Viz, { kind: 'stack' }>
-    expect(viz.labels).toEqual(['전체', '원장 A 신환', '원장 B 신환'])
-    expect(viz.series.map((s) => s.name)).toEqual(['같은 원장님', '다른 원장님', '안 옴'])
+    expect(m.viz).toEqual({
+      kind: 'sentences',
+      rows: [
+        { text: '원장 A 신환: 같은 원장님께 다시 옴 33.3% · 다른 원장님 33.3% · 30일 안에 안 옴 33.3%', tone: null, sub: null },
+        { text: '원장 B 신환: 같은 원장님께 다시 옴 50.0% · 다른 원장님 0.0% · 30일 안에 안 옴 50.0%', tone: null, sub: null },
+      ],
+    })
     // 전체 5명: 같은 2 · 다른 1 · 안 옴 2
-    expect(viz.series.map((s) => s.values[0])).toEqual([40, 20, 40])
-    expect(m.phrase).toBe('같은 원장님께 다시 온 신환 40.0%')
+    expect(m.table.head).toEqual(['누구 신환', '신환 수', '같은 원장님', '다른 원장님', '30일 안에 안 옴'])
+    expect(m.table.rows).toEqual([
+      ['전체', '5명', '40.0%', '20.0%', '40.0%'],
+      ['원장 A 신환', '3명', '33.3%', '33.3%', '33.3%'],
+      ['원장 B 신환', '2명', '50.0%', '0.0%', '50.0%'],
+    ])
+    expect(m.phrase).toBe('신환의 40.0%가 30일 안에 같은 원장님께 다시 왔어요')
+    expect(m.compare).toBe('첫 내원 뒤 30일이 지난 신환 5명')
   })
 })
 
@@ -282,9 +295,18 @@ describe('AC-10013.3 35·36 다니는 환자 · 환자 흐름(달 합계를 12�
     expect(m.tags).toContain('집계 중')
   })
 
-  it('AC-10013.3: 36은 특수 부품(c36:flow)이고 받는 HTML은 달 · 새로 온 · 돌아온 · 계속 다니는 · 끊긴 표를 그린다', () => {
+  it('AC-10035.2: 36은 12달 선 두 줄(새로 오거나 돌아온 환자 = 새로 온 + 돌아온 · 끊긴 환자), 표는 달 · 새로 온 · 돌아온 · 계속 다니는 · 끊긴 그대로', () => {
     const m = ok(model('c36', ALL, retentionBoard(Q12)))
-    expect(m.viz).toMatchObject({ kind: 'custom', key: 'c36:flow' })
+    expect(m.viz).toEqual({
+      kind: 'lines',
+      labels: ['1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월', '12월'],
+      series: [
+        { name: '새로 오거나 돌아온 환자', values: [0, 0, 1, 0, 1, 1, 1, 0, 1, 7, 2, 0] },
+        { name: '끊긴 환자', values: [0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0] },
+      ],
+      unit: '명',
+    })
+    expect(m.tags).toContain('집계 중')
     expect(m.table.head).toEqual(['달', '새로 온', '돌아온', '계속 다니는', '끊긴'])
     const oct = m.table.rows.find((row) => row[0] === '10월')
     expect(oct).toEqual(['10월', 5, 2, 1, 1])
@@ -292,14 +314,20 @@ describe('AC-10013.3 35·36 다니는 환자 · 환자 흐름(달 합계를 12�
 })
 
 describe('AC-10013.4 37 신환 달별 남은 비율표', () => {
-  it('AC-10013.4: 첫 내원 달 줄마다 1·2·3·6달 뒤 몫, 아직 오지 않은 달은 값 없음(표는 점)', () => {
+  it('AC-10035.2: 첫 내원 달마다 가로 막대 = 1달 뒤 비율(아직 모르는 달은 막대 없음), 2·3·6달 뒤는 표에만(아직 오지 않은 달은 점)', () => {
     const m = ok(model('c37', ALL, retentionBoard(Q12)))
-    expect(m.viz?.kind).toBe('heat')
-    const heat = m.viz as Extract<Viz, { kind: 'heat' }>
-    expect(heat.cols).toEqual(['1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'])
-    const oct = heat.rows.indexOf('10월')
-    expect(heat.cells[oct]).toEqual([40, null, null, null])
+    expect(m.viz).toEqual({
+      kind: 'hbars',
+      rows: [
+        { label: '2026년 3월 신환', value: 0, text: '0.0% 다음 달에도 왔어요', max: 100 },
+        { label: '2026년 7월 신환', value: 0, text: '0.0% 다음 달에도 왔어요', max: 100 },
+        { label: '2026년 9월 신환', value: 100, text: '100.0% 다음 달에도 왔어요', max: 100 },
+        { label: '2026년 10월 신환', value: 40, text: '40.0% 다음 달에도 왔어요', max: 100 },
+      ],
+    })
+    expect(m.table.head).toEqual(['첫 내원 달', '신환', '1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'])
     expect(m.table.rows.find((row) => row[0] === '10월')).toEqual(['10월', '5명', '40.0%', '·', '·', '·'])
+    expect(m.table.rows.find((row) => row[0] === '11월')).toEqual(['11월', '2명', '·', '·', '·', '·'])
   })
 })
 
@@ -341,13 +369,246 @@ describe('AC-10004.6 자료가 없는 카드는 까닭 한 줄', () => {
     }
   })
 
-  it('AC-10004.6: 자료가 없으면 지금 BitEmpty 상자 글(이 기기 = 불러오기 · 저장본 = 비트 PC)', () => {
-    const here = model('c41', ALL, retentionBoard(Q30, { empty: true }))
-    expect(here).toEqual({ kind: 'empty', note: { title: '이 기간은 아직 불러오지 않았어요', text: '[이 기간 불러오기]를 누르면 보여요.' } })
+  it('AC-10034.5: 아직 불러오지 않은 기간은 "이 기간 숫자가 아직 없어요" + 비트 PC · 다른 병원 안내', () => {
+    for (const id of IDS) {
+      expect(model(id, ALL, retentionBoard(Q30, { empty: true })), id).toEqual({
+        kind: 'empty',
+        note: {
+          title: '이 기간 숫자가 아직 없어요',
+          text: '비트 PC에서 [이 기간 불러오기]를 누르면 보여요. 다른 병원을 볼 때는 그 병원 비트 PC에서 웹앱을 열면 저장돼요.',
+        },
+      })
+    }
+  })
+
+  it('AC-10034.2: 저장본으로 보는 곳(비트 PC가 아닌 곳)의 빈 카드는 진료 기록을 병원 밖에 두지 않는다는 안내', () => {
     const saved = model('c41', ALL, retentionBoard({ ...Q30, savedAt: '2026-12-05T08:55:00+09:00' }, { empty: true }))
     expect(saved).toEqual({
       kind: 'empty',
-      note: { title: '비트 PC에서 불러오면 보여요', text: '진료 줄은 서버에 저장하지 않아서, 비트 PC에서 불러온 화면에서만 볼 수 있어요.' },
+      note: { title: '비트 PC에서 불러오면 보여요', text: '환자 한 명 한 명의 진료 기록은 병원 밖에 두지 않아서, 비트가 깔린 PC에서 불러와야 볼 수 있어요.' },
     })
+  })
+})
+
+// ── 쉬운 말(REQ-10034 · design.md §19-B) · 쉬운 그림(REQ-10035 · design.md §20) ─────────────
+
+/** 재방문 자료 한 조각을 바꾼 BoardData */
+function withSlice(patch: Partial<RetentionSlice>, period = OCT_PERIOD): BoardData {
+  const base = retentionBoard(period)
+  return { ...base, slices: { ...base.slices, retention: { ...base.slices.retention, ...patch } } }
+}
+/** board 합계 한 칸을 바꾼 BoardData */
+function withTotals(patch: Partial<RetentionTotals>, period = OCT_PERIOD): BoardData {
+  const base = retentionBoard(period)
+  const totals = base.slices.retention.totals
+  if (totals === null) throw new Error('시험 자료')
+  return withSlice({ totals: { ...totals, ...patch } }, period)
+}
+/** 묶음 이름을 바꾼 BoardData */
+function renamed(names: Readonly<Record<string, string>>, period = OCT_PERIOD): BoardData {
+  const base = retentionBoard(period)
+  return { ...base, clinic: { ...base.clinic, groups: base.clinic.groups.map((g) => ({ ...g, name: names[g.key] ?? g.name })) } }
+}
+const noteOf = (m: CardModel) => (m.kind === 'empty' ? m.note.text : `빈 카드가 아님: ${m.kind}`)
+
+describe('AC-10034.2 재방문·끊김 탭 글은 design.md §19-B "바꿀 글"이다', () => {
+  it('AC-10034.2: 28 머리 글 · 꼬리 글 · 표 머리', () => {
+    const m = ok(model('c28', ALL, retentionBoard(Q30)))
+    expect(m.phrase).toBe('첫 내원 뒤 30일이 지난 신환 60명 중 29명이 30일 안에 다시 왔어요')
+    expect(m.compare).toBe('7·14·30일 모두 같은 신환 60명(첫 내원 뒤 30일 지남)으로 셌어요')
+    expect(m.table.head).toEqual(['며칠 안에', '다시 온 신환', '다시 온 비율'])
+  })
+
+  it('AC-10034.2: 28 · 29 · 30 · 34 빈 카드는 "첫 내원 뒤 30일이 지난 신환이 아직 없어요"', () => {
+    const TEXT = '첫 내원 뒤 30일이 지난 신환이 아직 없어요'
+    const noFresh = withSlice({ revisit: { cur: { n: 0, d7: 0, d14: 0, d30: 0, later: 0 }, prev: null, yoy: null } })
+    expect(noteOf(MODELS.c28!(noFresh, ALL))).toBe(TEXT)
+    expect(noteOf(MODELS.c29!(noFresh, ALL))).toBe(TEXT)
+    expect(noteOf(MODELS.c30!(withTotals({ again: { cur: { all: {}, byDoc: {} }, prev: null } }), ALL))).toBe(TEXT)
+    expect(noteOf(MODELS.c34!(withTotals({ fates: { cur: { all: [], byRx: {} }, prev: null } }), ALL))).toBe(TEXT)
+  })
+
+  it('AC-10034.2: 29 머리 글(아무도 다시 안 옴) · 꼬리 글 · 표 머리', () => {
+    const m = ok(model('c29', ALL, retentionBoard(Q30)))
+    expect(m.compare).toBe('첫 내원 뒤 30일이 지난 신환 60명')
+    expect(m.table.head).toEqual(['다시 오기까지', '신환'])
+    const nobody = ok(MODELS.c29!(withSlice({ revisit: { cur: { n: 3, d7: 0, d14: 0, d30: 0, later: 0 }, prev: null, yoy: null } }), ALL))
+    expect(nobody.phrase).toBe('첫 내원 뒤 30일이 지난 신환이 아직 아무도 다시 오지 않았어요')
+  })
+
+  it('AC-10034.2: 41 머리 글 "{묶음}은/는 보통 {n}일 만에 다시 받아요" · 표 머리', () => {
+    const m = ok(model('c41', BY_GROUP))
+    expect(m.phrase).toBe('도수치료는 보통 9일 만에 다시 받아요')
+    expect(m.table.head).toEqual(['처방 묶음', '1→2회', '2→3회', '3→4회', '4→5회', '보통 걸린 날(가운데)', '새로 시작한 환자'])
+  })
+
+  it('AC-10034.2: 30 꼬리 글 · 표 머리', () => {
+    const m = ok(model('c30', BY_GROUP))
+    expect(m.compare).toBe('첫 내원 뒤 30일이 지난 신환으로 셌어요')
+    expect(m.table.head).toEqual(['처방 묶음', '첫날 받은 신환', '7일 안', '14일 안', '30일 안'])
+  })
+
+  it('AC-10034.2: 31 줄 이름 · 표 머리 · 빈 카드', () => {
+    const m = ok(model('c31'))
+    expect(m.table.head).toEqual(['묶음', '신환', '1번 이상', '2번 이상', '3번 이상', '4번 이상', '5번 이상', '6번 이상', '10번 이상', '평균 받은 횟수'])
+    expect(noteOf(MODELS.c31!(withDropoff([]), ALL))).toBe('치료를 마친 신환(마지막으로 받은 뒤 30일 지남)이 없어요')
+  })
+
+  it('AC-10034.2: 32 표 머리', () => {
+    expect(ok(model('c32', ALL, retentionBoard(Q12))).table.head).toEqual(['달', '신환', '한 번만 온 신환', '비율'])
+  })
+
+  it('AC-10034.2: 33 · 35 · 36 아직 저장되지 않은 칸 글', () => {
+    const base = retentionBoard(Q12).slices.retention
+    const blank = (key: 'follow' | 'flow') => Object.fromEntries(Object.entries(base.months).map(([month, entry]) => [month, { ...entry, [key]: null }]))
+    expect(noteOf(MODELS.c33!(withSlice({ months: blank('follow') }, Q12), ALL))).toBe('지난달 신환 숫자가 아직 저장되지 않았어요')
+    expect(noteOf(MODELS.c35!(withSlice({ months: blank('flow') }, Q12), ALL))).toBe('다니는 환자 숫자가 아직 저장되지 않았어요')
+    expect(noteOf(MODELS.c36!(withSlice({ months: blank('flow') }, Q12), ALL))).toBe('달마다 환자 숫자가 아직 저장되지 않았어요')
+  })
+
+  it('AC-10034.2: 36 머리 글 "{달}에 90일을 넘겨 끊긴 환자 {n}명"', () => {
+    expect(ok(model('c36', ALL, retentionBoard(Q12))).phrase).toBe('11월에 90일을 넘겨 끊긴 환자 0명')
+  })
+
+  it('AC-10034.2: 38 머리 글 · 표 머리 · 빈 카드', () => {
+    const july = { ...OCT_PERIOD, key: 'm07' as const, name: '7~8월', range: { from: '2026-07-01', to: '2026-08-31' } }
+    const m = ok(model('c38', ALL, retentionBoard(july)))
+    expect(m.phrase).toBe('끊긴 환자의 50.0%가 마지막에 도수치료를 받았어요')
+    expect(m.table.head).toEqual(['마지막 치료', '환자', '비율'])
+    expect(noteOf(model('c38'))).toBe('이 기간에 마지막으로 온 뒤 90일 넘게 안 온 환자가 없어요 · 최근 30일·90일은 늘 비어요. 더 긴 기간을 골라 주세요')
+  })
+
+  it('AC-10034.2: 39 머리 글 · 표 머리 · 빈 카드', () => {
+    const m = ok(model('c39'))
+    expect(m.phrase).toBe('예약 4건 중 2건은 예약 날 앞뒤 3일 안에 왔어요')
+    expect(m.table.head).toEqual(['나눈 기준', '예약', '지킨 예약', '비율'])
+    const none = withTotals({ keep: { cur: { all: { n: 0, kept: 0 }, byDoc: {}, byGrp: {} }, prev: null } })
+    expect(noteOf(MODELS.c39!(none, ALL))).toBe('이 기간에 셀 예약이 없어요')
+  })
+
+  it('AC-10034.2: 40 머리 글 · 표 머리 · 빈 카드', () => {
+    const m = ok(model('c40'))
+    expect(m.phrase).toBe('안 온 예약 가운데 1건은 14일 안에 환자가 다시 왔어요')
+    expect(m.table.head).toEqual(['며칠 안에', '안 온 예약', '다시 온 예약', '비율'])
+    const none = withTotals({ comeBack: { cur: { n7: 0, k7: 0, n14: 0, k14: 0, n30: 0, k30: 0 }, prev: null } })
+    expect(noteOf(MODELS.c40!(none, ALL))).toBe('이 기간에 안 온 예약이 없어요')
+  })
+
+  it('AC-10034.2: 탭 글 어디에도 피할 말(몫 · 가운데값 · 이탈 · 회째)이 없다', () => {
+    const texts = IDS.flatMap((id) =>
+      [Q30, OCT_PERIOD, Q12].flatMap((period) =>
+        [ALL, BY_GROUP, BY_DOC].map((ctx) => JSON.stringify(model(id, ctx, retentionBoard(period)))),
+      ),
+    )
+    for (const word of ['몫', '가운데값', '이탈', '회째']) expect(texts.filter((text) => text.includes(word)), word).toEqual([])
+  })
+})
+
+describe('AC-10034.6 비율 변화 글에 %p가 없다', () => {
+  it('AC-10034.6: 14개 × 기간 셋 × 거르기 · 견줄 때 어느 글에도 %p가 없다(변화는 Delta로만 넘기고 글은 format.ts deltaView가 쓴다)', () => {
+    const found = IDS.flatMap((id) =>
+      [Q30, OCT_PERIOD, Q12].flatMap((period) =>
+        [ALL, BY_GROUP, BY_DOC, YOY].flatMap((ctx) => {
+          const text = JSON.stringify(model(id, ctx, retentionBoard(period)))
+          return text.includes('%p') ? [`${id} ${period.key}`] : []
+        }),
+      ),
+    )
+    expect(found).toEqual([])
+  })
+})
+
+describe('AC-10035.2 쉬운 그림(design.md §20): 41 · 39', () => {
+  it('AC-10035.2: 41은 묶음마다 가로 막대 = 보통 걸린 날(가운데), 글 "보통 {n}일 만에 다시 받아요"', () => {
+    expect(ok(model('c41')).viz).toEqual({
+      kind: 'hbars',
+      rows: [
+        { label: '도수치료', value: 9, text: '보통 9일 만에 다시 받아요' },
+        { label: '주사', value: 10, text: '보통 10일 만에 다시 받아요' },
+        { label: '물리치료', value: 18, text: '보통 18일 만에 다시 받아요' },
+      ],
+    })
+    // 원장님을 고르면 그 원장님 줄
+    expect(ok(model('c41', BY_DOC)).viz).toEqual({
+      kind: 'hbars',
+      rows: [
+        { label: '도수치료', value: 26, text: '보통 26일 만에 다시 받아요' },
+        { label: '물리치료', value: 18, text: '보통 18일 만에 다시 받아요' },
+      ],
+    })
+  })
+
+  it('AC-10035.2: 39는 막대 바꾸는 단추(alt) 대신 카드 안 탭 [원장님별 · 치료별]', () => {
+    const m = ok(model('c39'))
+    expect(m.alt).toBeNull()
+    expect(m.viz).toEqual({
+      kind: 'tabs',
+      tabs: [
+        {
+          name: '원장님별',
+          viz: {
+            kind: 'hbars',
+            rows: [
+              { label: '원장 A', value: 0, text: '0/2건' },
+              { label: '원장 B', value: 100, text: '2/2건' },
+            ],
+          },
+        },
+        {
+          name: '치료별',
+          viz: {
+            kind: 'hbars',
+            rows: [
+              { label: '도수치료', value: 50, text: '1/2건' },
+              { label: '주사', value: 100, text: '1/1건' },
+              { label: '물리치료', value: 0, text: '0/1건' },
+            ],
+          },
+        },
+      ],
+    })
+    // 원장님을 고르면 나눌 막대가 없다
+    const byDoc = ok(model('c39', BY_DOC))
+    expect(byDoc.viz).toBeNull()
+    expect(byDoc.alt).toBeNull()
+  })
+
+  it('AC-10035.2: 31은 첫 줄(1번 이상)을 뺀 가로 막대, 글 "{명}명 ({비율})"', () => {
+    const line = WIDE_DROPOFF[0]!
+    const viz = ok(model('c31', BY_GROUP)).viz as Extract<Viz, { kind: 'hbars' }>
+    expect(viz.rows).toEqual([
+      { label: '2번 이상', value: 60, text: '6명 (60.0%)', max: 100 },
+      { label: '3번 이상', value: 40, text: '4명 (40.0%)', max: 100 },
+      { label: '4번 이상', value: 30, text: '3명 (30.0%)', max: 100 },
+      { label: '5번 이상', value: 20, text: '2명 (20.0%)', max: 100 },
+      { label: '6번 이상', value: 20, text: '2명 (20.0%)', max: 100 },
+      { label: '10번 이상', value: 10, text: '1명 (10.0%)', max: 100 },
+    ])
+    expect(line.n).toBe(10)
+  })
+})
+
+describe('AC-10035.3 묶음 이름 뒤 조사는 받침을 따른다', () => {
+  it('AC-10035.3: 41 머리 글 — 받침이 없으면 "는", 있으면 "은"(도수치료을 · 도수치료은이 아님)', () => {
+    const cases: [string, string][] = [
+      ['도수치료', '도수치료는'],
+      ['체외충격파', '체외충격파는'],
+      ['신경차단술', '신경차단술은'],
+      ['C-arm', 'C-arm은'],
+      ['Block', 'Block은'],
+      ['SONO', 'SONO는'],
+      ['TPI 3', 'TPI 3은'],
+    ]
+    for (const [name, said] of cases) {
+      const m = ok(MODELS.c41!(renamed({ [DS]: name }), BY_GROUP))
+      expect(m.phrase, name).toBe(`${said} 보통 9일 만에 다시 받아요`)
+      expect(m.phrase).not.toMatch(/치료[을은]/)
+    }
+  })
+
+  it('AC-10035.3: 38 머리 글 — 받침이 없으면 "를", 있으면 "을"', () => {
+    const july = { ...OCT_PERIOD, key: 'm07' as const, name: '7~8월', range: { from: '2026-07-01', to: '2026-08-31' } }
+    expect(ok(MODELS.c38!(renamed({ [DS]: '도수치료' }, july), ALL)).phrase).toBe('끊긴 환자의 50.0%가 마지막에 도수치료를 받았어요')
+    expect(ok(MODELS.c38!(renamed({ [DS]: '신경차단술' }, july), ALL)).phrase).toBe('끊긴 환자의 50.0%가 마지막에 신경차단술을 받았어요')
   })
 })
