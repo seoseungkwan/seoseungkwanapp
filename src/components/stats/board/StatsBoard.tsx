@@ -19,7 +19,9 @@ import { SummaryRow } from './SummaryRow'
 // 처방 거르기(통계 탭 전체)는 여기가 쥔다: 카드의 처방별 한눈에 줄 누르기가 hooks.onRxPick으로 온다. 원장님 거르기 · 작년 비교는 받는 HTML만이라 늘 전체 · 지난 기간이다.
 // 묶음 접기는 이 기기 저장소에 기억한다(fold.ts). 위 4칸 · 알림 줄 누르기는 hooks.onJump로 그 카드 탭을 고르고 접힌 묶음을 펴서 그 자리로 간다.
 // 원장님 체크 칸(REQ-10044, design.md §28): 화면이 docs(이름 · 뺀 목록 · 바꾸기, 상태는 useDocSkip)를 주면 탭 줄 바로 아래(모든 탭 · 보고 탭)에
-// 체크 줄을 그리고 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로)
+// 체크 줄을 그리고 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로).
+// 원장님 한 분(병원 자료 data.slices.people?.single === true, AC-10052.1 · design.md §32 '화면'): 원장님 탭은 원장님별 목표(c60)만 그리고
+// 위 칸 자리에 안내 카드를 둔다. 탭 줄 숫자 · 탭 머리 수 · 묶음 차례 · 묶음(카드가 있는 것만)은 그린 카드로 센다. 체크로는 정하지 않는다(AC-10052.2)
 
 export type CardMode = 'stats' | 'preview'
 /** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) */
@@ -67,6 +69,22 @@ type Props = {
 }
 
 const NO_SKIP: readonly string[] = []
+// 원장님 한 분이면 원장님 탭에 남기는 카드(나머지는 '원장님 한 분' 한 줄뿐이라 그리지 않음)
+const ONE_DOCTOR_KEEP: readonly ItemId[] = ['c60']
+const ONE_DOCTOR_NOTE = '원장님이 한 분이라 원장님별로 나눠 보는 카드는 접어 두었어요. 원장님이 두 분 이상이면 보여요.'
+
+/** people 조각이 없거나 single이 참이 아니면 한 분이 아니다(시험 자료 · 받은 자료에 조각이 없을 수 있어서) */
+const oneDoctor = (data: BoardData) => data.slices.people?.single === true
+
+function shownItems(tab: BoardTabId, single: boolean): BoardItem[] {
+  const items = itemsOf(tab)
+  return tab === 'people' && single ? items.filter((item) => ONE_DOCTOR_KEEP.includes(item.id)) : items
+}
+
+/** 통계 탭이 그리는 그 탭 카드: 원장님 한 분이면 원장님 탭은 ONE_DOCTOR_KEEP만, 그 밖은 registry 차례 그대로 */
+export function boardItems(tab: BoardTabId, data: BoardData): BoardItem[] {
+  return shownItems(tab, oneDoctor(data))
+}
 
 export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {}, docs }: Props) {
   const [rx, setRx] = useState<RxPick>(ALL_RX)
@@ -123,7 +141,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
 
   const hooks = useMemo<CardHooks>(() => ({ onRxPick, onJump }), [onRxPick, onJump])
 
-  const tabs = [...BOARD_TABS.map((tab) => ({ id: tab.id as BoardViewId, name: tab.name, count: itemsOf(tab.id).length })), { id: REPORT_TAB.id as BoardViewId, name: REPORT_TAB.name, count: items.length }]
+  const tabs = [...BOARD_TABS.map((tab) => ({ id: tab.id as BoardViewId, name: tab.name, count: boardItems(tab.id, data).length })), { id: REPORT_TAB.id as BoardViewId, name: REPORT_TAB.name, count: items.length }]
   const [nameOf, restOf] = splitPeriod(periodText(data.period), data.period.name)
 
   return (
@@ -197,8 +215,10 @@ type BodyProps = {
 
 function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hooks, lead, rxName: picked, onRxClear }: BodyProps) {
   const tabName = BOARD_TABS.find((one) => one.id === tab)?.name ?? ''
-  const groups = useMemo(() => groupsOf(tab), [tab])
-  const items = useMemo(() => itemsOf(tab), [tab])
+  const single = oneDoctor(data)
+  const items = useMemo(() => shownItems(tab, single), [tab, single])
+  // 카드가 하나도 없는 묶음은 묶음 칸 · 차례에서 빠진다(원장님 한 분이면 진료·치료)
+  const groups = useMemo(() => groupsOf(tab).filter((group) => items.some((item) => item.group === group.id)), [tab, items])
   const byGroup = useMemo(() => new Map(groups.map((group) => [group.id, items.filter((item) => item.group === group.id)])), [groups, items])
   const toc = useMemo<TocGroup[]>(() => groups.map((group) => ({ id: group.id, name: group.name, count: byGroup.get(group.id)?.length ?? 0 })), [groups, byGroup])
   const ids = groups.map((group) => group.id)
@@ -214,7 +234,7 @@ function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hook
             카드 {items.length}개 · 묶음 {groups.length}개
           </span>
         </div>
-        <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />
+        {tab === 'people' && single ? <OneDoctorNote /> : <SummaryRow tab={tab} data={data} ctx={ctx} renderValue={renderValue} onJump={hooks.onJump} />}
         {picked === null ? null : <RxBanner name={picked} onClear={onRxClear} />}
         {lead === null ? null : <div className="mt-8">{lead}</div>}
         {groups.map((group) => (
@@ -232,6 +252,30 @@ function TabBody({ tab, data, ctx, folded, onFold, renderCard, renderValue, hook
           />
         ))}
       </div>
+    </div>
+  )
+}
+
+// 원장님 한 분 안내 카드(시안 board-many-doctors .onebox — 정보 아이콘 + 글, 보드 카드 바탕 · 모서리 · 그림자)
+function OneDoctorNote() {
+  return (
+    <div className="flex items-center gap-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card">
+      <svg
+        aria-hidden="true"
+        width="18"
+        height="18"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        className="shrink-0 text-st-muted"
+      >
+        <circle cx="8" cy="8" r="6.25" />
+        <path d="M8 7.2v3.8" />
+        <circle cx="8" cy="5" r=".55" fill="currentColor" />
+      </svg>
+      <span>{ONE_DOCTOR_NOTE}</span>
     </div>
   )
 }

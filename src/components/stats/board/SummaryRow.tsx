@@ -2,7 +2,8 @@
 
 import { useMemo } from 'react'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
-import type { BoardCtx, BoardTabId, CardModel, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
+import type { BoardCtx, BoardTabId, CardModel, Delta, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
@@ -15,7 +16,8 @@ import type { RenderValue, ValueParts } from './StatsBoard'
 // docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다.
 // 진료·처방 탭 칸(46 '치료 받은 내원' · 45 grpN)은 카드 그림에 stat4가 없어 그 모델 파일의 rxSummaryCell로 읽는다.
 // 원장님 탭(카드 50 doc1~doc4)은 그 병원 원장님 수보다 뒤 차례 칸을 그리지 않고(적어도 1칸) 남은 칸이 줄을 나눈다(AC-10032.2).
-// 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 지운 목록으로 docN 칸 이름 · 값 · 칸 수를 정한다(AC-10044.4)
+// 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 지운 목록으로 docN 칸 이름 · 값 · 칸 수를 정한다(AC-10044.4).
+// 보이는 원장님(뺀 분 · 진료의 미지정 지움)이 다섯 분 이상이면 카드 50 원장님 매출 칸 가운데 큰 세 분 + '그 밖 {k}분 매출'(AC-10052.3)
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -57,6 +59,47 @@ function aliasOf(pick: string, data: BoardData, doctors: readonly { name: string
 
 type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null }
 
+// 원장님 다섯 분부터 위 칸(AC-10052.3): 카드 50 원장님 매출 칸(만원)에서 큰 세 분 + 그 밖 k분
+const DOC_CARD: ItemId = 'c50'
+const MANY_DOCTORS = 5
+const TOP_DOCTORS = 3
+
+/** 그 밖 칸 변화 = 칸 변화의 합(abs 합, 비율 = abs 합 ÷ |앞 기간 합| × 100의 소수 첫째 자리 0 쪽 버림). 변화 없는 칸이 하나라도 있으면 null */
+function sumDelta(cells: readonly Stat4Cell[]): Delta {
+  let abs = 0
+  let prev = 0
+  for (const cell of cells) {
+    if (cell.delta === null) return null
+    abs += cell.delta.abs
+    prev += cell.num.value - cell.delta.abs
+  }
+  const pct = prev === 0 ? null : Math.trunc((abs * 1000) / Math.abs(prev)) / 10 || 0
+  return { abs, pct, unit: '만원', rate: false, better: 'up' }
+}
+
+/** 값 큰 차례(같으면 병원 원장님 차례) 매출 칸 있는 분 → 매출 칸 없는 분(병원 차례, –) 앞 세 칸 + 나머지 합 칸 */
+function topCells(model: CardModel, doctors: readonly string[]): { name: string; value: ValueParts | null }[] {
+  const byName = new Map<string, Stat4Cell>()
+  if (model.kind === 'ok') {
+    for (const cell of [...stat4Cells(model.viz), ...stat4Cells(model.alt)]) {
+      if (doctors.includes(cell.label) && !byName.has(cell.label)) byName.set(cell.label, cell)
+    }
+  }
+  const valueOf = (name: string) => byName.get(name)?.num.value ?? 0
+  const ranked = [...doctors.filter((name) => byName.has(name)).sort((a, b) => valueOf(b) - valueOf(a)), ...doctors.filter((name) => !byName.has(name))]
+  const rest = ranked.slice(TOP_DOCTORS).flatMap((name) => byName.get(name) ?? [])
+  return [
+    ...ranked.slice(0, TOP_DOCTORS).map((name) => {
+      const cell = byName.get(name)
+      return { name: `${name} 매출`, value: cell === undefined ? null : { num: cell.num, phrase: null, delta: cell.delta } }
+    }),
+    {
+      name: `그 밖 ${ranked.length - TOP_DOCTORS}분 매출`,
+      value: rest.length === 0 ? null : { num: { value: rest.reduce((sum, cell) => sum + cell.num.value, 0), unit: '만원', digits: 0 }, phrase: null, delta: sumDelta(rest) },
+    },
+  ]
+}
+
 /** 원장님 탭 docN 칸은 그 병원 원장님이 N분 이상일 때만(원장님 목록이 비어도 첫 칸은 남긴다) */
 function shownCells(tab: BoardTabId, doctorCount: number): readonly SummaryCell[] {
   const cells = SUMMARY_CELLS[tab]
@@ -85,6 +128,13 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
   }
   const month = `${Number(addMonths(monthOf(data.period.today), -1).slice(5, 7))}월`
   const doctors = shownDoctors(data, ctx)
+  if (tab === 'people') {
+    const named = [...new Set(doctors.map((one) => one.name))].filter((name) => name !== NO_DOCTOR)
+    if (named.length >= MANY_DOCTORS) {
+      const { model, dim } = modelOf(DOC_CARD)
+      return topCells(model, named).map((cell) => ({ item: DOC_CARD, ...cell, dim }))
+    }
+  }
   const names = { doctors: doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
   return shownCells(tab, doctors.length).map((cell) => {
     const { model, dim } = modelOf(cell.item)

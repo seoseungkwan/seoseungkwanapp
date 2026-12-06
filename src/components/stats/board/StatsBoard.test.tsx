@@ -8,7 +8,7 @@ import { FOLD_KEY } from './fold'
 import { cardDomId, groupDomId } from './GroupBlock'
 import { cardModel } from './models'
 import { boardPeriod } from './periods'
-import { StatsBoard, type CardHooks, type RenderCard, type RenderValue } from './StatsBoard'
+import { StatsBoard, boardItems, type CardHooks, type RenderCard, type RenderValue } from './StatsBoard'
 
 // 통계 탭 틀(spec stats-board REQ-10002 · AC-10005.2, 시안 index.html stabs · statsHTML).
 // 탭 줄(붙음 · 오른쪽 기간 글) → 관점 탭: 차례 + 탭 머리 + 위 4칸 + 처방 띠 + 묶음들 / 보고 탭: 받은 보고 화면.
@@ -36,7 +36,7 @@ const renderValue: RenderValue = (value) => <b>{value.num === null ? value.phras
 const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 
 type Docs = { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
-type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs }
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData }
 function draw(over: Over = {}) {
   const onView = vi.fn()
   const onNotice = vi.fn()
@@ -46,7 +46,7 @@ function draw(over: Over = {}) {
   const props = (view: BoardViewId) => ({
     view,
     onView,
-    data: DATA,
+    data: over.data ?? DATA,
     items: over.items ?? ['c1', 'c2', 'c18'],
     renderCard,
     renderValue,
@@ -336,5 +336,96 @@ describe('AC-10044.1 · AC-10044.4 원장님 체크 줄', () => {
     expect(screen.getByText('원장 A · 원장 C 빼고 보기')).toBeTruthy()
     view.rerender(<StatsBoard {...props([])} />)
     expect('skip' in renderCard.mock.calls.at(-1)![1]).toBe(false)
+  })
+})
+
+// 원장님 한 분이면 원장님 탭 접기(spec stats-board REQ-10052 · AC-10052.1 · AC-10052.2, design.md §32 '화면', 시안 board-many-doctors ?n=1 · notes.md 정한 것 11).
+// 한 분 판단은 병원 자료 data.slices.people?.single === true로만 한다(people 조각이 없으면 한 분 아님 — 위 시험 자료 slices: {}가 그대로 지난다)
+describe('AC-10052.1 · AC-10052.2 원장님 한 분이면 원장님 탭 접기', () => {
+  const ONE_NOTE = '원장님이 한 분이라 원장님별로 나눠 보는 카드는 접어 두었어요. 원장님이 두 분 이상이면 보여요.'
+  const THREE = [
+    { code: 'D1', name: '원장 A' },
+    { code: 'D2', name: '원장 B' },
+    { code: 'D3', name: '원장 C' },
+  ]
+  const withPeople = (single: boolean, doctors: BoardData['clinic']['doctors'] = DATA.clinic.doctors): BoardData => ({
+    ...DATA,
+    clinic: { ...DATA.clinic, doctors },
+    slices: { people: { single } } as unknown as BoardData['slices'],
+  })
+  const SINGLE = withPeople(true)
+  const tabTexts = () => within(screen.getByRole('tablist', { name: '통계 탭' })).getAllByRole('tab').map((tab) => tab.textContent)
+
+  it('AC-10052.1: 원장님 탭 숫자는 그린 카드 수(1)이고 다른 탭 숫자 · 보고 탭 수는 그대로다', () => {
+    draw({ data: SINGLE, items: ['c1', 'c2', 'c18'] })
+    expect(tabTexts()).toEqual(['요약 8', '매출 16', '환자 15', '재방문·끊김 14', '진료·처방 9', '원장님 1', '운영·예약 11', '보고 3'])
+  })
+
+  it('AC-10052.1: 탭 머리는 카드 1개 · 묶음 1개, 왼쪽 묶음 목록은 환자·매출 하나(1), 그린 카드는 원장님별 목표(c60) 하나다', () => {
+    const { renderCard } = draw({ view: 'people', data: SINGLE })
+    const panel = screen.getByRole('tabpanel', { name: '원장님 1' })
+    expect(within(panel).getByText('카드 1개 · 묶음 1개')).toBeTruthy()
+    const nav = within(panel).getByRole('navigation', { name: '원장님 묶음' })
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual(['환자·매출 1'])
+    expect(within(panel).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['원장님', '환자·매출'])
+    expect(mainText(panel)).not.toContain('진료·치료')
+    expect([...new Set(renderCard.mock.calls.map(([item]) => item.id))]).toEqual(['c60'])
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['접기'])
+  })
+
+  it('AC-10052.1: 위 칸 자리에 안내 카드(정보 아이콘은 화면 읽기에서 숨김 + 글)를 두고 위 칸은 그리지 않는다', () => {
+    draw({ view: 'people', data: SINGLE })
+    const panel = screen.getByRole('tabpanel', { name: '원장님 1' })
+    expect(within(panel).queryByRole('group', { name: /^원장님 위/ })).toBeNull()
+    expect(model.mock.calls.some(([item]) => item.id === 'c50')).toBe(false)
+    const text = within(panel).getByText(ONE_NOTE)
+    const box = text.parentElement!
+    expect(box.textContent).toBe(ONE_NOTE)
+    expect(tokens(box)).toEqual(expect.arrayContaining(['rounded-st', 'bg-surface', 'shadow-st-card']))
+    const icon = box.querySelector('svg')!
+    expect(icon.getAttribute('aria-hidden')).toBe('true')
+    // 탭 머리 → 안내 카드 → 첫 묶음 차례
+    const main = mainText(panel)
+    expect(main.indexOf('카드 1개 · 묶음 1개')).toBeLessThan(main.indexOf(ONE_NOTE))
+    expect(main.indexOf(ONE_NOTE)).toBeLessThan(main.indexOf('환자·매출'))
+  })
+
+  it('AC-10052.1: [모두 접기]는 그린 묶음 하나만 접고 [모두 펼치기]가 된다', () => {
+    draw({ view: 'people', data: SINGLE })
+    fireEvent.click(screen.getByRole('button', { name: '모두 접기' }))
+    expect(foldButtons().map((button) => button.textContent)).toEqual(['펼치기'])
+    expect(screen.getByRole('button', { name: '모두 펼치기' })).toBeTruthy()
+    expect(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]')).toEqual(['d1'])
+  })
+
+  it('AC-10052.1: 다른 탭은 그대로다(매출 탭 카드 16장 · 위 4칸 · 안내 카드 없음, 보고 탭 화면)', () => {
+    const { renderCard, rerender } = draw({ view: 'revenue', data: SINGLE })
+    const panel = screen.getByRole('tabpanel', { name: '매출 16' })
+    expect(within(panel).getByText('카드 16개 · 묶음 4개')).toBeTruthy()
+    expect(within(panel).getByRole('group', { name: '매출 위 4칸' })).toBeTruthy()
+    expect(within(panel).queryByText(ONE_NOTE)).toBeNull()
+    expect(new Set(renderCard.mock.calls.map(([item]) => item.id)).size).toBe(16)
+    rerender('report')
+    expect(screen.getByRole('tabpanel', { name: '보고 3' }).textContent).toBe('보고 탭 안')
+  })
+
+  it('AC-10052.2: 원장님 두 분 이상(single 거짓)이면 체크로 한 분만 남겨도 카드 15장 · 묶음 둘 · 위 칸(남은 한 분 매출 한 칸)이 그대로다', () => {
+    const docs: Docs = { names: THREE.map((one) => one.name), skip: ['원장 B', '원장 C'], onToggle: vi.fn() }
+    const { renderCard } = draw({ view: 'people', data: withPeople(false, THREE), docs })
+    const panel = screen.getByRole('tabpanel', { name: '원장님 15' })
+    expect(within(panel).getByText('카드 15개 · 묶음 2개')).toBeTruthy()
+    const row = within(panel).getByRole('group', { name: '원장님 위 1칸' })
+    expect(within(row).getAllByRole('button').map((cell) => cell.firstElementChild?.textContent)).toEqual(['원장 A 매출'])
+    expect(within(panel).queryByText(ONE_NOTE)).toBeNull()
+    expect(new Set(renderCard.mock.calls.map(([item]) => item.id)).size).toBe(15)
+    expect(foldButtons()).toHaveLength(2)
+  })
+
+  it('AC-10052.1 · AC-10052.2: boardItems — single이면 원장님 탭은 c60만, single 거짓 · people 조각 없음 · 다른 탭은 itemsOf 그대로다', () => {
+    expect(boardItems('people', SINGLE).map((item) => item.id)).toEqual(['c60'])
+    expect(boardItems('people', withPeople(false))).toHaveLength(15)
+    expect(boardItems('people', DATA)).toHaveLength(15)
+    expect(boardItems('revenue', SINGLE)).toHaveLength(16)
+    expect(boardItems('retention', SINGLE)).toHaveLength(14)
   })
 })

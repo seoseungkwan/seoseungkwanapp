@@ -249,14 +249,19 @@ describe('AC-10032.2 원장님 탭 위 칸: 원장님 수만큼', () => {
     })
   })
 
-  it('AC-10032.2: 위 칸은 카드 50의 {doc1} 매출 ~ {doc4} 매출이고 원장님이 넷 이상이면 네 칸 모두 그린다', () => {
+  it('AC-10032.2 · AC-10052.4: 위 칸은 카드 50의 {doc1} 매출 ~ {doc4} 매출이고 원장님이 넷이면 네 칸 모두 그린다', () => {
     expect(SUMMARY_CELLS.people.map((cell) => [cell.item, cell.pick])).toEqual([
       ['c50', 'doc1'],
       ['c50', 'doc2'],
       ['c50', 'doc3'],
       ['c50', 'doc4'],
     ])
-    expect(draw('people', { data: withDoctors(5) }).texts).toEqual(['원장 A 매출400원', '원장 B 매출300원', '원장 C 매출200원', '원장 D 매출100원'])
+    expect(draw('people', { data: withDoctors(4) }).texts).toEqual(['원장 A 매출400원', '원장 B 매출300원', '원장 C 매출200원', '원장 D 매출100원'])
+    expect(row().className).toContain('grid-cols-4')
+  })
+
+  it('AC-10052.3: 원장님이 다섯이면 매출 큰 세 분 {이름} 매출 + 그 밖 2분 매출(나머지 매출 칸 합)이다', () => {
+    expect(draw('people', { data: withDoctors(5) }).texts).toEqual(['원장 A 매출400원', '원장 B 매출300원', '원장 C 매출200원', '그 밖 2분 매출100만원'])
     expect(row().className).toContain('grid-cols-4')
   })
 
@@ -331,5 +336,120 @@ describe('AC-10044.4 원장님 탭 위 칸: 뺀 원장님을 지운 목록', () 
     cleanup()
     const { cells } = draw('revenue', { data, ctx: { ...ALL, skip: ['원장 A', '원장 B', '원장 C'] } })
     expect(cells).toHaveLength(4)
+  })
+})
+
+// 원장님 다섯 분부터 위 칸(spec stats-board AC-10052.3 · AC-10052.4, design.md §32 '화면', 시안 board-many-doctors 정한 것 12):
+// 보이는 원장님(병원 원장님 − 체크로 뺀 분 − 진료의 미지정)이 다섯 이상이면 카드 50 원장님 매출 칸 가운데 큰 세 분 + 그 밖 {k}분 매출(합 · 변화 합)
+describe('AC-10052.3 원장님 다섯 분부터 위 칸: 큰 세 분 + 그 밖', () => {
+  // 지어낸 원장님 이름(시안 board-many-doctors와 같은 지어낸 이름)
+  const TEN = ['김하늘', '이바다', '박구름', '최노을', '정새벽', '한아침', '윤바람', '서이슬', '조달빛', '황보다온누리']
+  const doctorsOf = (names: readonly string[]) => names.map((name, i) => ({ code: `D${i + 1}`, name }))
+  const withNames = (names: readonly string[]): BoardData => ({ ...DATA, clinic: { ...DATA.clinic, doctors: doctorsOf(names) } })
+  const manDelta = (abs: number): Delta => ({ abs, pct: 1, unit: '만원', rate: false, better: 'up' })
+  /** 원장님 매출 칸(만원). abs null = 변화 없음 */
+  const cell = (label: string, value: number, abs: number | null) => ({ label, num: { value, unit: '만원' as const, digits: 0 as const }, delta: abs === null ? null : manDelta(abs) })
+  const row = () => screen.getByRole('group')
+
+  function drawTop(data: BoardData, ctx: BoardCtx = ALL) {
+    const onJump = vi.fn()
+    const seen = vi.fn<RenderValue>(renderValue)
+    render(<SummaryRow tab="people" data={data} ctx={ctx} renderValue={seen} onJump={onJump} />)
+    const cells = screen.getAllByRole('button')
+    return {
+      onJump,
+      cells,
+      names: cells.map((one) => one.firstElementChild?.textContent),
+      texts: cells.map((one) => one.textContent),
+      values: seen.mock.calls.map(([value]) => value),
+    }
+  }
+
+  it('AC-10052.3: 다섯 분 — 값 큰 차례(같으면 병원 원장님 차례) 세 칸 + 그 밖 2분 매출 = 나머지 값 합 · 변화 합 · 비율(0 쪽 버림)', () => {
+    useModels({
+      c50: ok({ alt: { kind: 'stat4', cells: [cell('김하늘', 300, 30), cell('이바다', 500, 50), cell('박구름', 100, -15), cell('최노을', 500, 0), cell('정새벽', 200, -20)] } }),
+    })
+    const { names, texts, values } = drawTop(withNames(TEN.slice(0, 5)))
+    expect(names).toEqual(['이바다 매출', '최노을 매출', '김하늘 매출', '그 밖 2분 매출'])
+    expect(texts).toEqual(['이바다 매출500만원 Δ50', '최노을 매출500만원 Δ0', '김하늘 매출300만원 Δ30', '그 밖 2분 매출300만원 Δ-35'])
+    // 앞 기간 합 = (200 + 20) + (100 + 15) = 335, 비율 = −35 ÷ 335 × 100 = −10.447… → −10.4(0 쪽 버림)
+    expect(values[3]).toEqual({ num: { value: 300, unit: '만원', digits: 0 }, phrase: null, delta: { abs: -35, pct: -10.4, unit: '만원', rate: false, better: 'up' } })
+    // 앞 세 칸은 카드 50 칸 값 · 변화 그대로
+    expect(values[0]).toEqual({ num: { value: 500, unit: '만원', digits: 0 }, phrase: null, delta: manDelta(50) })
+    expect(row().className).toContain('grid-cols-4')
+    expect(row().getAttribute('aria-label')).toBe('원장님 위 4칸')
+  })
+
+  it('AC-10052.3: 열 분 — 큰 세 분 + 그 밖 7분 매출(일곱 분 값 합 · 변화 합 · 비율)', () => {
+    useModels({ c50: ok({ viz: { kind: 'stat4', cells: TEN.map((name, i) => cell(name, (i + 1) * 100, 10)) } }) })
+    const { names, values } = drawTop(withNames(TEN))
+    expect(names).toEqual(['황보다온누리 매출', '조달빛 매출', '서이슬 매출', '그 밖 7분 매출'])
+    // 나머지 일곱 = 100 ~ 700 → 합 2800, 변화 합 70, 앞 기간 합 2730 → 70 ÷ 2730 × 100 = 2.56… → 2.5
+    expect(values[3]).toEqual({ num: { value: 2800, unit: '만원', digits: 0 }, phrase: null, delta: { abs: 70, pct: 2.5, unit: '만원', rate: false, better: 'up' } })
+  })
+
+  it('AC-10052.3: 그 밖 칸들 가운데 변화가 없는(null) 칸이 하나라도 있으면 넷째 변화는 없고, 앞 기간 합이 0이면 비율이 없다', () => {
+    useModels({ c50: ok({ alt: { kind: 'stat4', cells: [cell('김하늘', 900, 1), cell('이바다', 800, 1), cell('박구름', 700, 1), cell('최노을', 20, 5), cell('정새벽', 10, null)] } }) })
+    expect(drawTop(withNames(TEN.slice(0, 5))).values[3]).toEqual({ num: { value: 30, unit: '만원', digits: 0 }, phrase: null, delta: null })
+    cleanup()
+    useModels({ c50: ok({ alt: { kind: 'stat4', cells: [cell('김하늘', 900, 1), cell('이바다', 800, 1), cell('박구름', 700, 1), cell('최노을', 20, 20), cell('정새벽', 10, 10)] } }) })
+    expect(drawTop(withNames(TEN.slice(0, 5))).values[3]!.delta).toEqual({ abs: 30, pct: null, unit: '만원', rate: false, better: 'up' })
+  })
+
+  it('AC-10052.3: 매출 칸이 있는 원장님이 둘이면 그 둘이 값 차례로 앞, 셋째는 매출 칸 없는 원장님 병원 차례 – · 그 밖 k = 보이는 수 − 3', () => {
+    useModels({ c50: ok({ alt: { kind: 'stat4', cells: [cell('박구름', 50, 5), cell('김하늘', 80, 8)] } }) })
+    const five = drawTop(withNames(TEN.slice(0, 5)))
+    expect(five.texts).toEqual(['김하늘 매출80만원 Δ8', '박구름 매출50만원 Δ5', '이바다 매출–', '그 밖 2분 매출–'])
+    cleanup()
+    const ten = drawTop(withNames(TEN))
+    expect(ten.texts).toEqual(['김하늘 매출80만원 Δ8', '박구름 매출50만원 Δ5', '이바다 매출–', '그 밖 7분 매출–'])
+  })
+
+  it('AC-10052.3: 카드 50에 원장님 매출 칸(stat4)이 없으면 병원 차례 앞 세 분 + 그 밖 모두 –다', () => {
+    useModels({ c50: ok({ phrase: '내원 김하늘 10건' }) })
+    expect(drawTop(withNames(TEN)).texts).toEqual(['김하늘 매출–', '이바다 매출–', '박구름 매출–', '그 밖 7분 매출–'])
+    cleanup()
+    useModels({})
+    expect(drawTop(withNames(TEN.slice(0, 6))).texts).toEqual(['김하늘 매출–', '이바다 매출–', '박구름 매출–', '그 밖 3분 매출–'])
+  })
+
+  it('AC-10052.3: 진료의 미지정은 보이는 원장님으로 세지 않는다(넷 + 미지정이면 지금 네 칸, 다섯 + 미지정이면 그 밖 2분 · 미지정 칸 값은 앞 세 칸에 들지 않음)', () => {
+    useModels({
+      c50: ok({ alt: { kind: 'stat4', cells: [cell('진료의 미지정', 9999, 1), cell('김하늘', 300, 3), cell('이바다', 200, 2), cell('박구름', 100, 1), cell('최노을', 50, 5), cell('정새벽', 40, 4)] } }),
+    })
+    const four = drawTop(withNames([...TEN.slice(0, 4), '진료의 미지정']))
+    expect(four.names).toEqual(['김하늘 매출', '이바다 매출', '박구름 매출', '최노을 매출'])
+    cleanup()
+    const five = drawTop(withNames([...TEN.slice(0, 5), '진료의 미지정']))
+    expect(five.texts).toEqual(['김하늘 매출300만원 Δ3', '이바다 매출200만원 Δ2', '박구름 매출100만원 Δ1', '그 밖 2분 매출90만원 Δ9'])
+  })
+
+  it('AC-10052.3 · AC-10052.4: 체크로 빼서 보이는 원장님이 네 분이 되면 지금 {doc1}~{doc4}(남은 원장님 병원 차례)다', () => {
+    useModels({ c50: ok({ alt: { kind: 'stat4', cells: [cell('김하늘', 100, 1), cell('이바다', 500, 5), cell('박구름', 300, 3), cell('최노을', 200, 2), cell('정새벽', 400, 4)] } }) })
+    const { texts } = drawTop(withNames(TEN.slice(0, 5)), { ...ALL, skip: ['이바다'] })
+    expect(texts).toEqual(['김하늘 매출100만원 Δ1', '박구름 매출300만원 Δ3', '최노을 매출200만원 Δ2', '정새벽 매출400만원 Δ4'])
+    cleanup()
+    // 열 분에서 다섯 분을 빼면 남은 다섯 분으로 큰 세 분 + 그 밖 2분(뺀 분 값은 그 밖 합에 들지 않음)
+    useModels({ c50: ok({ viz: { kind: 'stat4', cells: TEN.map((name, i) => cell(name, (i + 1) * 100, 10)) } }) })
+    const shown = drawTop(withNames(TEN), { ...ALL, skip: TEN.slice(5) })
+    expect(shown.names).toEqual(['정새벽 매출', '최노을 매출', '박구름 매출', '그 밖 2분 매출'])
+    expect(shown.values[3]!.num).toEqual({ value: 300, unit: '만원', digits: 0 })
+  })
+
+  it('AC-10052.3: 칸을 누르면 모두 카드 50으로 간다', () => {
+    useModels({ c50: ok({ alt: { kind: 'stat4', cells: TEN.map((name, i) => cell(name, (i + 1) * 100, 10)) } }) })
+    const { cells, onJump } = drawTop(withNames(TEN))
+    cells.forEach((one) => fireEvent.click(one))
+    expect(onJump.mock.calls).toEqual([['c50'], ['c50'], ['c50'], ['c50']])
+  })
+
+  it('AC-10052.3: 처방 거르기로 흐린 카드 50이면 처방 전체 값으로 정하고 네 칸 모두 흐리게 그 까닭을 단다(지금 규칙 그대로)', () => {
+    useModels({
+      c50: (ctx) =>
+        ctx.rx.kind === 'all' ? ok({ alt: { kind: 'stat4', cells: TEN.map((name, i) => cell(name, (i + 1) * 100, 10)) } }) : { kind: 'dim', why: 'rx' },
+    })
+    const { cells, names } = drawTop(withNames(TEN), { ...ALL, rx: { kind: 'group', key: 'tDS' } })
+    expect(names).toEqual(['황보다온누리 매출', '조달빛 매출', '서이슬 매출', '그 밖 7분 매출'])
+    expect(cells.every((one) => one.className.includes('opacity-40') && one.getAttribute('title') === '처방별로 나눌 수 없는 항목')).toBe(true)
   })
 })
