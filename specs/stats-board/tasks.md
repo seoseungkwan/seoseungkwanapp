@@ -433,3 +433,11 @@
 - Files: src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/HBars.test.tsx, src/components/stats/board/viz/Viz.test.tsx
 - Tests: src/components/stats/board/viz/HBars.test.tsx
 - TDD: required — design.md §30. 지금 `Viz.test.tsx`의 가로 막대 시험(막대 길이 · 값 글)이 그대로 통과해야 한다(class를 보는 시험이 있어 바뀌면 그 줄만 고친다). jsdom은 컨테이너 쿼리를 계산하지 않으므로, 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1024 · 1440 사진을 찍어 `scrollWidth ≤ innerWidth`와 작은 카드 막대 두 줄을 확인한다(AC-10046.2).
+
+## TASK-55: 종이 안내 글 · 제목 초점 한 번 옮김 (검토 뒤 다듬기)
+- Phase: 20
+- REQ: REQ-10045
+- AC: AC-10045.6, AC-10045.7
+- Files: src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/board/GroupEditCard.tsx, src/components/stats/board/GroupEditCard.test.tsx, e2e/treatment-trend-privacy.spec.ts
+- Tests: src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/board/GroupEditCard.test.tsx
+- TDD: required — design.md §29 '12-06 검토 뒤'. 글 둘의 시험 기대값을 바꾸고, 초점 시험에 `preventScroll`을 본다. e2e는 주석만(옛 '처방' 탭 설명 → 진료·처방 · 처방 묶음).
