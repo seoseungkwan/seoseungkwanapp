@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { revisitRates, statsRange } from '@/components/stats/view'
-import type { RetentionTotals } from '@/lib/analytics/board/retention'
+import { docKey, type RetentionTotals } from '@/lib/analytics/board/retention'
 import type { DropoffLine } from '@/types/stats'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
 import type { BoardData } from '../collect'
@@ -264,14 +264,23 @@ describe('AC-10013.1 32·33 1회 신환 · 신환 따라가기(지금 injCohort 
 })
 
 describe('AC-10013.1 34 신환 행방(지금 injWeekText 신환 행방 줄)', () => {
-  it('AC-10035.2: 원장님마다 한 줄 문장(같은 원장님께 다시 옴 · 다른 원장님 · 30일 안에 안 옴), 표는 전체 + 원장님 신환 줄', () => {
+  it('AC-10051.1: 그림은 원장님 줄 표(머리 원장님 · 같은 원장님 · 다른 원장님 · 30일 안에 안 옴, 첫 칸 "{이름} · 신환 {n}명", 맨 아래 전체, split), 표 모델은 전체 + 원장님 신환 줄 그대로', () => {
     const m = ok(model('c34'))
     expect(m.viz).toEqual({
-      kind: 'sentences',
-      rows: [
-        { text: '원장 A 신환: 같은 원장님께 다시 옴 33.3% · 다른 원장님 33.3% · 30일 안에 안 옴 33.3%', tone: null, sub: null },
-        { text: '원장 B 신환: 같은 원장님께 다시 옴 50.0% · 다른 원장님 0.0% · 30일 안에 안 옴 50.0%', tone: null, sub: null },
-      ],
+      kind: 'table',
+      table: {
+        head: ['원장님', '같은 원장님', '다른 원장님', '30일 안에 안 옴'],
+        rows: [
+          ['원장 A · 신환 3명', '33.3%', '33.3%', '33.3%'],
+          ['원장 B · 신환 2명', '50.0%', '0.0%', '50.0%'],
+          ['전체 · 신환 5명', '40.0%', '20.0%', '40.0%'],
+        ],
+        lefts: [0],
+        split: true,
+      },
+      sortable: false,
+      expandable: false,
+      clickRows: false,
     })
     // 전체 5명: 같은 2 · 다른 1 · 안 옴 2
     expect(m.table.head).toEqual(['누구 신환', '신환 수', '같은 원장님', '다른 원장님', '30일 안에 안 옴'])
@@ -282,6 +291,174 @@ describe('AC-10013.1 34 신환 행방(지금 injWeekText 신환 행방 줄)', ()
     ])
     expect(m.phrase).toBe('신환의 40.0%가 30일 안에 같은 원장님께 다시 왔어요')
     expect(m.compare).toBe('첫 내원 뒤 30일이 지난 신환 5명')
+  })
+
+  it('AC-10051.1: 체크로 뺀 원장님 줄은 표에 없고, 맨 아래 전체 줄은 뺀 원장님까지 다 센 값이다', () => {
+    const m = ok(model('c34', { ...ALL, skip: ['원장 A'] }))
+    expect(m.viz).toEqual({
+      kind: 'table',
+      table: {
+        head: ['원장님', '같은 원장님', '다른 원장님', '30일 안에 안 옴'],
+        rows: [
+          ['원장 B · 신환 2명', '50.0%', '0.0%', '50.0%'],
+          ['전체 · 신환 5명', '40.0%', '20.0%', '40.0%'],
+        ],
+        lefts: [0],
+        split: true,
+      },
+      sortable: false,
+      expandable: false,
+      clickRows: false,
+    })
+    // 머리 글 · 꼬리 글은 그대로
+    expect(m.phrase).toBe(ok(model('c34')).phrase)
+    expect(m.compare).toBe(ok(model('c34')).compare)
+  })
+
+  it('AC-10051.1: 표 줄은 표 모델(누구 신환 표)의 원장님 줄 차례 + 맨 아래 전체이고 숫자가 같다(기간 셋 × 거르기)', () => {
+    for (const period of [Q30, OCT_PERIOD, Q12]) {
+      for (const ctx of [ALL, BY_GROUP, BY_CODE, { ...ALL, skip: ['원장 B'] }]) {
+        const m = model('c34', ctx, retentionBoard(period))
+        if (m.kind !== 'ok') continue
+        if (m.viz?.kind !== 'table') throw new Error(`34 그림이 표가 아님: ${JSON.stringify(m.viz)}`)
+        const [total, ...doctors] = m.table.rows
+        const expected = [...doctors, total!].map(([label, n, ...rates]) => [
+          `${label === '전체' ? '전체' : String(label).replace(/ 신환$/, '')} · 신환 ${n}`,
+          ...rates,
+        ])
+        expect(m.viz.table.rows, `${period.key} ${JSON.stringify(ctx)}`).toEqual(expected)
+      }
+    }
+  })
+})
+
+/** people 조각(single만 쓴다)을 얹은 BoardData — retentionBoard에는 people 조각이 없다 */
+function withPeople(single: boolean, data: BoardData = retentionBoard(OCT_PERIOD)): BoardData {
+  return { ...data, slices: { ...data.slices, people: { single } } as unknown as BoardData['slices'] }
+}
+const SINGLE_TEXT = '원장님이 한 분이라 나누어 볼 것이 없어요.'
+const ONE_DOCTOR: CardModel = {
+  kind: 'ok',
+  num: null,
+  phrase: '원장님 한 분',
+  delta: null,
+  viz: null,
+  alt: null,
+  compare: SINGLE_TEXT,
+  tags: [],
+  table: { head: ['원장님'], rows: [[SINGLE_TEXT]], lefts: [0] },
+}
+
+describe('AC-10051.2 34 원장님 한 분', () => {
+  it('AC-10051.2: data.slices.people.single이 참이면 원장님 탭 카드와 같은 "원장님 한 분" 모델이다(그림 없음)', () => {
+    expect(model('c34', ALL, withPeople(true))).toEqual(ONE_DOCTOR)
+    expect(model('c34', BY_GROUP, withPeople(true))).toEqual(ONE_DOCTOR)
+    expect(model('c34', { ...ALL, skip: ['원장 A'] }, withPeople(true))).toEqual(ONE_DOCTOR)
+  })
+
+  it('AC-10051.2: 자료 유무와 상관없이 — 아직 불러오지 않은 기간 · 30일이 지난 신환이 없어도 "원장님 한 분"', () => {
+    for (const period of [Q30, OCT_PERIOD, Q12]) {
+      expect(model('c34', ALL, withPeople(true, retentionBoard(period))), period.key).toEqual(ONE_DOCTOR)
+      expect(model('c34', ALL, withPeople(true, retentionBoard(period, { empty: true }))), period.key).toEqual(ONE_DOCTOR)
+    }
+    const noFresh = withTotals({ fates: { cur: { all: [], byRx: {} }, prev: null } })
+    expect(model('c34', ALL, withPeople(true, noFresh))).toEqual(ONE_DOCTOR)
+  })
+
+  it('AC-10051.2: 의사랑이면 의사랑 글이 이긴다', () => {
+    expect(model('c34', ALL, withPeople(true, retentionBoard(Q30, { uisarang: true })))).toEqual({
+      kind: 'empty',
+      note: { title: '', text: '의사랑 의원은 셀 수 없어요' },
+    })
+  })
+
+  it('AC-10051.2: people 조각이 없거나 single이 거짓이면 한 분이 아니다(표 그림)', () => {
+    const base = retentionBoard(OCT_PERIOD)
+    expect((base.slices as Partial<BoardData['slices']>).people).toBeUndefined()
+    expect(ok(model('c34', ALL, base)).viz?.kind).toBe('table')
+    expect(model('c34', ALL, withPeople(false))).toEqual(model('c34', ALL, base))
+  })
+
+  it('AC-10051.2: 재방문 탭의 다른 카드 13장은 single과 상관없이 같다', () => {
+    for (const id of IDS.filter((one) => one !== 'c34')) {
+      expect(model(id, ALL, withPeople(true)), id).toEqual(model(id, ALL))
+    }
+  })
+})
+
+describe('AC-10051.3 39 원장님별 탭은 보이는 원장님이 두 분 이상일 때만', () => {
+  const tabNames = (m: CardModel) => {
+    const viz = ok(m).viz
+    return viz?.kind === 'tabs' ? viz.tabs.map((tab) => tab.name) : null
+  }
+  const GROUP_BARS: Viz = {
+    kind: 'hbars',
+    rows: [
+      { label: '도수치료', value: 50, text: '1/2건' },
+      { label: '주사', value: 100, text: '1/1건' },
+      { label: '물리치료', value: 0, text: '0/1건' },
+    ],
+  }
+  /** 예약 셈이 원장 B(D2)에만 있는 BoardData */
+  function onlyDoctorB(): BoardData {
+    const totals = retentionBoard(OCT_PERIOD).slices.retention.totals
+    if (totals === null) throw new Error('시험 자료')
+    const cur = totals.keep.cur
+    return withTotals({ keep: { ...totals.keep, cur: { ...cur, byDoc: { [docKey('D2')]: cur.byDoc[docKey('D2')]! } } } })
+  }
+  const noGroups = (data: BoardData = retentionBoard(OCT_PERIOD)): BoardData => ({ ...data, clinic: { ...data.clinic, groups: [] } })
+
+  it('AC-10051.3: 원장님 두 분이면 탭 둘 [원장님별 · 치료별]', () => {
+    expect(tabNames(model('c39'))).toEqual(['원장님별', '치료별'])
+  })
+
+  it('AC-10051.3: 체크로 한 분만 남기면 원장님별 탭이 숨고, 남은 치료별 막대가 탭 단추 줄 없이 그림이다', () => {
+    const base = ok(model('c39'))
+    const m = ok(model('c39', { ...ALL, skip: ['원장 A'] }))
+    expect(m.viz).toEqual(GROUP_BARS)
+    // 큰 숫자 · 변화 · 머리 글 · 꼬리 글 · 표(남은 원장님 줄 포함)는 그대로
+    expect(m.num).toEqual(base.num)
+    expect(m.delta).toEqual(base.delta)
+    expect(m.phrase).toBe(base.phrase)
+    expect(m.compare).toBe(base.compare)
+    expect(m.table).toEqual({ ...base.table, rows: base.table.rows.filter((row) => row[0] !== '원장 A') })
+  })
+
+  it('AC-10051.3: 그 기간 예약 셈이 있는 원장님이 한 분이면 원장님별 탭 없이 치료별 막대만', () => {
+    const m = ok(model('c39', ALL, onlyDoctorB()))
+    expect(m.viz).toEqual(GROUP_BARS)
+    expect(m.table.rows.map((row) => row[0])).toEqual(['전체', '원장 B', '도수치료', '주사', '물리치료'])
+  })
+
+  it('AC-10051.3: 묶음이 없으면 원장님 두 분은 원장님별 막대만(탭 단추 줄 없음), 원장님 한 분이면 그림 없음', () => {
+    expect(ok(model('c39', ALL, noGroups())).viz).toEqual({
+      kind: 'hbars',
+      rows: [
+        { label: '원장 A', value: 0, text: '0/2건' },
+        { label: '원장 B', value: 100, text: '2/2건' },
+      ],
+    })
+    expect(ok(model('c39', { ...ALL, skip: ['원장 A'] }, noGroups())).viz).toBeNull()
+    expect(ok(model('c39', ALL, noGroups(onlyDoctorB()))).viz).toBeNull()
+  })
+
+  it('AC-10051.3: 원장님을 고르면(ctx.doc) 지금처럼 그림 없음', () => {
+    expect(ok(model('c39', BY_DOC)).viz).toBeNull()
+  })
+})
+
+// design.md §19 피할 말(models/people.test.ts AVOID와 같은 목록)
+const AVOID = /코호트|F\/U|부하|전환|몫|구성|추세|분포|지표|(?<!100)건당|시행자|이탈|퍼널|%p|중앙값|가운데값|누적|비중/
+describe('AC-10051.1 · AC-10051.2 · AC-10051.3 새 글에 §19 피할 말이 없다', () => {
+  it('AC-10051.1: 34 · 39 모델(표 · 한 분 · 탭 하나) 어디에도 피할 말이 없다', () => {
+    const models = [
+      model('c34'),
+      model('c34', { ...ALL, skip: ['원장 A'] }),
+      model('c34', ALL, withPeople(true)),
+      model('c39'),
+      model('c39', { ...ALL, skip: ['원장 A'] }),
+    ]
+    for (const m of models) expect(JSON.stringify(m)).not.toMatch(AVOID)
   })
 })
 

@@ -410,7 +410,12 @@ const FATES = [
   ['30일 안에 안 옴', 'none'],
 ] as const
 
+// 원장님 한 분(병원 자료 data.slices.people?.single === true — people 조각이 없으면 한 분 아님): 원장님 탭 카드와 같은 모양(AC-10051.2)
+const SINGLE_TEXT = '원장님이 한 분이라 나누어 볼 것이 없어요.'
+const ONE_DOCTOR = ok({ phrase: '원장님 한 분', compare: SINGLE_TEXT, table: { head: ['원장님'], rows: [[SINGLE_TEXT]], lefts: [0] } })
+
 const c34: ModelFn = card((data, ctx, slice) => {
+  if (data.slices.people?.single === true) return ONE_DOCTOR
   const totals = slice.totals
   if (totals === null) return null
   const set = finishedPair(data, totals.fates).cur
@@ -433,17 +438,22 @@ const c34: ModelFn = card((data, ctx, slice) => {
     .sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const lines: [string, typeof total][] = [['전체', total], ...ordered.map((row): [string, typeof total] => [`${row.name} 신환`, row])]
   const share = (x: typeof total, key: (typeof FATES)[number][1]) => pctText(rate(x[key], x.cohort) ?? 0)
+  const fateRow = (name: string, x: typeof total): Cell[] => [`${name} · 신환 ${people(x.cohort)}`, ...FATES.map(([, key]) => share(x, key))]
   return ok({
     phrase: `신환의 ${share(total, 'same')}가 30일 안에 같은 원장님께 다시 왔어요`,
     compare: total.waiting > 0 ? `아직 30일이 안 된 신환 ${total.waiting}명은 빼고 셌어요` : `첫 내원 뒤 30일이 지난 신환 ${total.cohort}명`,
-    // 원장님마다 한 줄 문장(design.md §20). 전체 줄은 머리 글 · 표에
+    // 원장님 줄 표(AC-10051.1, design.md §32): 첫 칸 두 줄 '{이름} · 신환 {n}명', 맨 아래 전체(뺀 원장님까지 다 센 값)
     viz: {
-      kind: 'sentences',
-      rows: ordered.map((row) => ({
-        text: `${row.name} 신환: 같은 원장님께 다시 옴 ${share(row, 'same')} · 다른 원장님 ${share(row, 'other')} · 30일 안에 안 옴 ${share(row, 'none')}`,
-        tone: null,
-        sub: null,
-      })),
+      kind: 'table',
+      table: {
+        head: ['원장님', ...FATES.map(([name]) => name)],
+        rows: [...ordered.map((row) => fateRow(row.name, row)), fateRow('전체', total)],
+        lefts: [0],
+        split: true,
+      },
+      sortable: false,
+      expandable: false,
+      clickRows: false,
     },
     table: {
       head: ['누구 신환', '신환 수', ...FATES.map(([name]) => name)],
@@ -599,17 +609,19 @@ const c39: ModelFn = card((data, ctx, slice) => {
     return c === undefined ? [] : [{ name: g.name, c }]
   })
   const row = (name: string, c: { n: number; kept: number }): Cell[] => [name, `${c.n}건`, `${c.kept}건`, pct(c.kept, c.n)]
-  // 그림 바꾸는 단추(alt) 대신 카드 안 탭 [원장님별 · 치료별](design.md §20). 원장님을 고르면 나눌 막대가 없다
+  // 그림 바꾸는 단추(alt) 대신 카드 안 탭 [원장님별 · 치료별](design.md §20). 원장님을 고르면 나눌 막대가 없다.
+  // 원장님별 탭은 보이는 원장님이 두 분 이상일 때만(AC-10051.3), 남은 탭이 하나면 탭 단추 줄 없이 그 막대를 그림으로
   const tabs: { name: string; viz: Viz }[] = []
   // 원장님 막대 길이 기준은 뺀 원장님까지 모든 원장님 가운데 가장 큰 값(doctorBars)
-  if (doc === null && doctors.length > 0) tabs.push({ name: '원장님별', viz: { kind: 'hbars', rows: doctorBars(every.map(({ name, c }) => bar(name, c)), ctx) } })
+  if (doc === null && doctors.length >= 2) tabs.push({ name: '원장님별', viz: { kind: 'hbars', rows: doctorBars(every.map(({ name, c }) => bar(name, c)), ctx) } })
   if (doc === null && groups.length > 0) tabs.push({ name: '치료별', viz: { kind: 'hbars', rows: groups.map(({ name, c }) => bar(name, c)) } })
+  const viz: Viz | null = tabs.length === 0 ? null : tabs.length === 1 ? tabs[0]!.viz : { kind: 'tabs', tabs }
   return ok({
     num: { value, unit: '%', digits: 1 },
     phrase: `예약 ${now.n}건 중 ${now.kept}건은 예약 날 앞뒤 3일 안에 왔어요`,
     delta: rateDelta(value, before === null ? null : rate(before.kept, before.n), 'up'),
     compare: ctx.cmp === 'yoy' ? NO_YOY : `예약 ${now.n}건`,
-    viz: tabs.length === 0 ? null : { kind: 'tabs', tabs },
+    viz,
     table: {
       head: ['나눈 기준', '예약', '지킨 예약', '비율'],
       rows: [row('전체', now), ...(doc === null ? [...doctors, ...groups].map(({ name, c }) => row(name, c)) : [])],
