@@ -26,6 +26,7 @@ import { collectAll, type BoardData, type BoardSources } from './board/collect'
 import type { SummarySlice } from './board/collect/summary'
 import { doctorNames, useDocSkip } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
+import { GroupEditCard } from './board/GroupEditCard'
 import { PeriodLine } from './board/PeriodLine'
 import { boardPeriod, DEFAULT_PICK, periodChoices, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
@@ -366,6 +367,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const report = useReport()
   const { notice, say } = useShortNotice()
   const [view, setView] = useState<BoardViewId>('summary')
+  // 보고 탭 종이 [묶음 고치기]에서 진료·처방 탭으로 옴(AC-10045.5): 탭마다 새로 그리는 처방 묶음 카드가 처음 그린 뒤 제목에 초점을 두고 끄는 한 번 쓰는 표시
+  const [rxFocus, setRxFocus] = useState(false)
+  const rxFocused = useCallback(() => setRxFocus(false), [])
 
   const [job, setJob] = useState<StatsJob | null>(null)
   const [actionError, setActionError] = useState<ErrorCode | null>(null)
@@ -814,7 +818,13 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         renderCard={renderCard}
         renderValue={renderValue}
         onNotice={say}
-        lead={uis && input !== null ? { patients: <UisLead periods={uisPeriods} input={input} groups={groups} /> } : {}}
+        lead={{
+          ...(uis && input !== null ? { patients: <UisLead periods={uisPeriods} input={input} groups={groups} /> } : {}),
+          // 처방 묶음 카드(AC-10045.1): 진료·처방 탭 첫 묶음 앞, 의사랑 아님(의사랑 처방 칸에 고치기가 이미 있음)
+          ...(uis
+            ? {}
+            : { rx: <GroupEditCard groups={groups} input={input} today={today} revision={data.revision} focusOnMount={rxFocus} onFocused={rxFocused} /> }),
+        }}
         docs={docs}
         report={
           <>
@@ -836,7 +846,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               skip={docSkip.skip}
             />
             {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑 아님. 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
-                [묶음 고치기]는 진료·처방 탭으로 옮기기만 한다(AC-10043.3) */}
+                [묶음 고치기]는 진료·처방 탭으로 옮기고 그 탭 처방 묶음 카드 제목에 초점을 둔다(AC-10043.3 · AC-10045.5) */}
             {!uis && injCard !== undefined && (
               <InjWeekSection
                 key={injCard.saved === undefined ? 'live' : 'saved'}
@@ -845,7 +855,10 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 loadedOn={injCard.loadedOn}
                 hospitalName={hospitalName}
                 groups={groups.groups}
-                onEditGroups={() => setView('rx')}
+                onEditGroups={() => {
+                  setRxFocus(true)
+                  setView('rx')
+                }}
                 saved={injCard.saved}
                 skip={docRow ? docSkip.skip : undefined}
               />
