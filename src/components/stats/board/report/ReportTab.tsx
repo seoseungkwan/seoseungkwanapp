@@ -9,6 +9,7 @@ import { errorInfo } from '@/lib/errors'
 import { readReportTemplates, saveReportTemplate } from '@/lib/storage/reportTemplates'
 import type { ErrorCode } from '@/types/errors'
 import type { BoardPeriod, ItemId, SavedTemplate, TemplateId } from '@/types/statsBoard'
+import { skipTag } from '../doctorSkip'
 import { downloadHtml } from '../export/download'
 import { Checklist } from './Checklist'
 import { filePeriod, reportFileName } from './fileName'
@@ -40,7 +41,9 @@ import {
 //   [다른 달 ▾]은 지난달 앞 10달(새 달부터), 저장본 board가 없는 달은 ' · 저장 안 됨'으로 고를 수 없다(savedMonths, AC-10028.1). 달을 고른 동안은
 //   세 단추가 눌리지 않고 고르기 칸이 눌린 모양(accent)이며, 세 단추를 누르거나 틀을 바꾸면 '다른 달'로 돌아간다(AC-10028.2).
 // [PDF로 받기]는 print.ts printReport({ 파일 이름(확장자 없이), 고른 수 }), [HTML로 받기]는 export/download.ts downloadHtml({ 파일 이름.html,
-//   지금 고른 틀, 보고 기간 })을 부르고 돌려준 글을 알림으로 띄운다(두 파일은 TASK-10 · TASK-20이 채운다). 관리자 보는 중(readOnly)은 [틀로 저장]이 없다
+//   지금 고른 틀, 보고 기간 })을 부르고 돌려준 글을 알림으로 띄운다(두 파일은 TASK-10 · TASK-20이 채운다). 관리자 보는 중(readOnly)은 [틀로 저장]이 없다.
+// 원장님 체크 칸(REQ-10044 AC-10044.6 · AC-10044.7): 통계 화면이 준 뺀 목록(skip)을 미리 보기 카드 ctx · 머리 꼬리표와 [HTML로 받기]에 넘긴다.
+//   [PDF로 받기]는 미리 보기를 그대로 인쇄하므로 같은 뺀 목록이다
 
 export type ReportStore = {
   read: () => Promise<SavedTemplate[]>
@@ -131,7 +134,11 @@ export type ReportTabProps = {
   readOnly: boolean
   /** 저장본 board가 있는 달 'YYYY-MM'(다른 달 고르기에서 고를 수 있는 달, AC-10028.1) */
   savedMonths: readonly string[]
+  /** 원장님 체크 칸에서 뺀 원장님 이름(없음 = 빈 목록, AC-10044.6) */
+  skip?: readonly string[]
 }
+
+const NO_SKIP: readonly string[] = []
 
 const BAR = 'rbar mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-st bg-surface px-4 py-3 shadow-st-card'
 const SELECT_BOX = `h-8 cursor-pointer rounded-control border px-2 text-small ${ds.focusRing}`
@@ -153,7 +160,7 @@ const errorLine = (code: ErrorCode) => {
   return `${what} · ${fix} · 오류 번호 ${code}`
 }
 
-export function ReportTab({ report, clinicName, period, renderCard, customOk, readOnly, savedMonths }: ReportTabProps) {
+export function ReportTab({ report, clinicName, period, renderCard, customOk, readOnly, savedMonths, skip = NO_SKIP }: ReportTabProps) {
   const { state, saved, set } = report
   const { notice, say } = useShortNotice()
   const [saveFailed, setSaveFailed] = useState(false)
@@ -230,7 +237,7 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
     if (downloading) return
     setDownloading(true)
     try {
-      const text = await downloadHtml({ fileName: `${baseName}.html`, template: { ...template, items: [...state.items] }, period })
+      const text = await downloadHtml({ fileName: `${baseName}.html`, template: { ...template, items: [...state.items] }, period, skip })
       if (text !== null) say(text)
     } catch {
       // 받기 실패의 알림 글은 download.ts가 돌려준다(TASK-20). 던지면 화면은 그대로 두고 다시 누를 수 있게만 한다
@@ -336,6 +343,8 @@ export function ReportTab({ report, clinicName, period, renderCard, customOk, re
           items={state.items}
           renderCard={renderCard}
           onRemove={(id) => set((now) => pickItems(now, [id], false))}
+          skip={skip}
+          skipTag={skipTag(skip)}
         />
       </div>
       <ShortNotice notice={notice} />

@@ -14,7 +14,7 @@ import { BAD_FILE, mountViewer, readPayload } from './viewer'
 const MONTHLY = BOARD_TEMPLATES.find((tpl) => tpl.id === 'monthly')!
 function payload(): ExportPayload {
   const data = collectAll(revenueSources('q30d', { period: { ...revenuePeriod('q30d'), savedAt: '2026-12-05T08:55:00+09:00' } }))
-  return { v: 1, template: { id: MONTHLY.id, name: MONTHLY.name, items: [...MONTHLY.items] }, start: 'q30d', periods: [data], codeNames: {}, keep: null }
+  return { v: 1, template: { id: MONTHLY.id, name: MONTHLY.name, items: [...MONTHLY.items] }, start: 'q30d', periods: [data], codeNames: {}, keep: null, skip: [] }
 }
 /** buildHtml이 만든 몸을 지금 문서에 넣는다(꾸러미 script는 빼고) */
 function load(text: string) {
@@ -78,5 +78,53 @@ describe('AC-10022.1: 파일 안 자료로 그린다', () => {
     expect(() => {
       unmount = mountViewer(document)
     }).not.toThrow()
+  })
+})
+
+// 원장님 체크 칸(spec stats-board AC-10044.7, design.md §28 화면 잇기): 파일 안 skip은 글자 배열로 거른다 —
+// 칸이 없는 옛 파일 · 배열이 아니면 빈 목록, 배열 안 글자 아닌 칸은 버린다. 받은 화면은 그 목록으로 그린다
+describe('AC-10044.7: 파일 안 뺀 원장님 목록 거르기', () => {
+  /** 파일 안 자료 글의 skip 칸만 바꾼다(undefined = 칸 지움) */
+  function withSkip(skip: unknown) {
+    load(buildHtml({ title: 't', css: '', script: '', payload: payload() }))
+    const node = document.querySelector('#board-data')!
+    const raw = JSON.parse(node.textContent!) as Record<string, unknown>
+    if (skip === undefined) delete raw.skip
+    else raw.skip = skip
+    node.textContent = JSON.stringify(raw)
+  }
+  const doctorButtons = () => {
+    const group = document.querySelector('[role="group"][aria-label="원장님"]')!
+    return [...group.querySelectorAll('button')].map((button) => button.textContent)
+  }
+
+  it('AC-10044.7: skip 칸이 없는 옛 파일은 빈 목록으로 읽고 지금처럼 그린다(원장님 단추 모두 · 꼬리표 없음)', () => {
+    withSkip(undefined)
+    expect(readPayload(document)?.skip).toEqual([])
+    act(() => {
+      unmount = mountViewer(document)
+    })
+    expect(doctorButtons()).toEqual(['전체', '원장 A', '원장 B'])
+    expect(document.getElementById('board-root')!.textContent).not.toContain('빼고 보기')
+  })
+
+  it('AC-10044.7: skip이 글자 배열이 아니면 빈 목록, 배열 안 글자 아닌 칸은 버린다', () => {
+    for (const bad of ['원장 B', 3, null, { name: '원장 B' }, true]) {
+      withSkip(bad)
+      expect(readPayload(document)?.skip, JSON.stringify(bad)).toEqual([])
+    }
+    withSkip(['원장 B', 7, null, { a: 1 }, ['원장 A'], '원장 C'])
+    expect(readPayload(document)?.skip).toEqual(['원장 B', '원장 C'])
+    // 나머지 자료는 그대로 읽는다
+    expect(readPayload(document)?.template.name).toBe(MONTHLY.name)
+  })
+
+  it('AC-10044.7: skip이 있으면 받은 화면은 그 원장님 단추를 빼고 머리에 꼬리표를 둔다', () => {
+    withSkip(['원장 B'])
+    act(() => {
+      unmount = mountViewer(document)
+    })
+    expect(doctorButtons()).toEqual(['전체', '원장 A'])
+    expect(document.querySelector('[data-part="cover"]')!.textContent).toContain('원장 B 빼고 보기')
   })
 })

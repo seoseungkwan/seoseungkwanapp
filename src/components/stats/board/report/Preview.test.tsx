@@ -150,3 +150,69 @@ describe('AC-10021.3 Preview: 고른 카드', () => {
     expect(shown()).toEqual([])
   })
 })
+
+// 원장님 체크 칸(spec stats-board REQ-10044 AC-10044.6 · AC-10044.9, design.md §28 화면 잇기, 시안 docs/mockups/board-doctor-check?s=report).
+// 보고 탭이 통계 화면의 뺀 목록(skip)과 꼬리표(skipTag)를 넘기면 미리 보기 카드를 그 skip으로 그리고 머리 아래 줄 뒤에 꼬리표를 둔다
+describe('AC-10044.6 · AC-10044.9 Preview: 원장님 체크', () => {
+  const META = '11/1–11/30 · 비교 10/1–10/31 · 12/5 (토) 만듦 · 2개 항목'
+
+  it('AC-10044.6: 꼬리표가 있으면 머리 아래 줄(범위 · 비교 · 만듦 · 항목 수) 바로 뒤에 같은 꼬리표를 두고, 없으면(null · 안 줌) 꼬리표가 없다', () => {
+    draw({ items: ['c1', 'c50'], skip: ['원장 C'], skipTag: '원장 C 빼고 보기' })
+    const head = paper().querySelector('header')!
+    const tag = within(head).getByText('원장 C 빼고 보기')
+    const line = tag.closest('p')!
+    expect(line.textContent).toBe(`${META}원장 C 빼고 보기`)
+    expect(line.firstChild?.textContent).toBe(META)
+    expect(line.lastElementChild).toBe(tag)
+    expect(tag.className).toContain('rounded-full')
+    expect(tag.className).toContain('bg-accent-soft')
+    cleanup()
+    draw({ items: ['c1', 'c50'], skipTag: null })
+    expect(within(paper().querySelector('header')!).queryByText(/빼고 보기/)).toBeNull()
+    expect(within(paper()).getByText(META)).toBeTruthy()
+    cleanup()
+    draw({ items: ['c1', 'c50'] })
+    expect(within(paper().querySelector('header')!).queryByText(/빼고 보기/)).toBeNull()
+  })
+
+  it('AC-10044.6: 뺀 목록(skip)을 주면 카드마다 그 skip을 실은 ctx로 그리고, 빈 목록이면 지금 ctx 그대로(skip 칸 없음)다', () => {
+    card.mockClear()
+    draw({ items: ['c1', 'c50'], skip: ['원장 A', '원장 C'], skipTag: '원장 A · 원장 C 빼고 보기' })
+    expect(card).toHaveBeenCalledTimes(2)
+    for (const [, ctx, mode] of card.mock.calls) {
+      expect(mode).toBe('preview')
+      expect(ctx).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 A', '원장 C'] })
+    }
+    cleanup()
+    card.mockClear()
+    draw({ items: ['c1', 'c50'], skip: [] })
+    for (const [, ctx] of card.mock.calls) {
+      expect(ctx).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+      expect('skip' in ctx).toBe(false)
+    }
+  })
+
+  it('AC-10044.9: 뺀 목록이 바뀌면 같은 카드 자리(같은 DOM)에서 새 skip으로 다시 그리고 꼬리표도 바뀐다', () => {
+    const props: PreviewProps = {
+      clinicName: '샘플정형외과의원',
+      templateName: '월말 원장님 보고',
+      changed: false,
+      period: LAST,
+      items: ['c1', 'c50'],
+      renderCard: card,
+      onRemove: vi.fn(),
+    }
+    const view = render(<Preview {...props} />)
+    const before = document.querySelector<HTMLElement>('[data-card="c50"]')!
+    expect(JSON.parse(before.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+    view.rerender(<Preview {...props} skip={['원장 C']} skipTag="원장 C 빼고 보기" />)
+    const after = document.querySelector<HTMLElement>('[data-card="c50"]')!
+    expect(after).toBe(before)
+    expect(JSON.parse(after.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 C'] })
+    expect(within(paper().querySelector('header')!).getByText('원장 C 빼고 보기')).toBeTruthy()
+    view.rerender(<Preview {...props} skip={[]} skipTag={null} />)
+    expect(document.querySelector('[data-card="c50"]')).toBe(before)
+    expect(JSON.parse(before.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+    expect(within(paper().querySelector('header')!).queryByText(/빼고 보기/)).toBeNull()
+  })
+})

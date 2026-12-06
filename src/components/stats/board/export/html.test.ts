@@ -10,7 +10,7 @@ import { buildHtml, byteLength, jsonForScript, MAX_BYTES, packPayload, trimCodes
 // 자료 글 안의 '</'는 '<\/'로 바꿔 script를 벗어나지 못한다. 5MB를 넘으면 코드 나눔을 상위 30코드로 줄인다(trimCodes). 숫자 · 이름은 지어낸 시험 자료다
 
 function payload(periods: BoardData[] = [rxData()]): ExportPayload {
-  return { v: 1, template: { id: 'monthly', name: '월말 원장님 보고', items: ['c1', 'c42'] }, start: periods[0]!.period.key, periods, codeNames: {}, keep: null }
+  return { v: 1, template: { id: 'monthly', name: '월말 원장님 보고', items: ['c1', 'c42'] }, start: periods[0]!.period.key, periods, codeNames: {}, keep: null, skip: [] }
 }
 function parse(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html')
@@ -124,5 +124,19 @@ describe('AC-10022.2: 크기 · 코드 줄이기', () => {
     const out = trimCodes([data], 30)
     expect(out.trimmed).toBe(false)
     expect(out.periods[0]).toEqual(data)
+  })
+})
+
+// 원장님 체크 칸(spec stats-board AC-10044.7, design.md §28 화면 잇기): 받은 때의 뺀 목록을 ExportPayload.skip(이름 배열)에 싣는다
+describe('AC-10044.7: 파일 안 뺀 원장님 목록', () => {
+  it('AC-10044.7: buildHtml은 payload.skip(이름 글자 그대로)을 자료 script에 싣고, 꾸러미가 읽는 모양(unpackPayload)도 그대로다', () => {
+    const p: ExportPayload = { ...payload(), skip: ['원장 B', '원장 <C>'] }
+    const html = buildHtml({ title: 't', css: '', script: '', payload: p })
+    const read = JSON.parse(parse(html).querySelector('script#board-data')!.textContent!) as ExportPayload
+    expect(read.skip).toEqual(['원장 B', '원장 <C>'])
+    expect(packPayload(p).skip).toEqual(['원장 B', '원장 <C>'])
+    expect(unpackPayload(read).skip).toEqual(['원장 B', '원장 <C>'])
+    const plain = JSON.parse(parse(buildHtml({ title: 't', css: '', script: '', payload: payload() })).querySelector('script#board-data')!.textContent!) as ExportPayload
+    expect(plain.skip).toEqual([])
   })
 })

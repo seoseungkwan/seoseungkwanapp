@@ -50,10 +50,10 @@ function fakeStore(saved: SavedTemplate[] = [], over: Partial<ReportStore> = {})
 // 저장본 board가 있는 달(StatsScreen snapMonths 열쇠) — 2026년 1월만 저장 안 됨
 const SAVED_MONTHS = ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02']
 
-type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean; savedMonths?: readonly string[] }
+type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean; savedMonths?: readonly string[]; skip?: readonly string[] }
 
 /** 부모 흉내: 보고 기간을 BoardPeriod로 바꾸고 그 기간 자료로 카드를 그린다. 통계 탭 '보고에 넣기'는 report.toggle */
-function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED_MONTHS }: HarnessProps) {
+function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED_MONTHS, skip }: HarnessProps) {
   const report = useReport(store)
   const { per, custom, month } = report.state
   const period: BoardPeriod =
@@ -75,7 +75,7 @@ function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED
       <button type="button" onClick={() => report.toggle('c42')}>
         통계 탭 어떤 치료가 늘었나요? 보고에 넣기
       </button>
-      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} />
+      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} skip={skip} />
     </>
   )
 }
@@ -459,5 +459,41 @@ describe('AC-10021.1 ReportTab: [PDF로 받기] · [HTML로 받기]', () => {
     await act(async () => {})
     expect(screen.queryByRole('status')).toBeNull()
     expect(within(bar()).getByRole('button', { name: 'HTML로 받기' }).getAttribute('aria-busy')).not.toBe('true')
+  })
+})
+
+// 원장님 체크 칸(spec stats-board REQ-10044 AC-10044.6 · AC-10044.7, design.md §28 화면 잇기): 통계 화면이 준 뺀 목록(skip)을
+// 미리 보기 ctx · 머리 꼬리표 · [HTML로 받기]에 넘긴다. [PDF로 받기]는 미리 보기를 그대로 인쇄하므로 같은 skip이다
+describe('AC-10044.6 · AC-10044.7 ReportTab: 원장님 체크', () => {
+  const previewHead = () => screen.getByRole('region', { name: '보고 미리 보기' }).querySelector('header')!
+  const ctxOf = (id: string) => JSON.parse(document.querySelector<HTMLElement>(`[data-card="${id}"]`)!.dataset.ctx!) as BoardCtx
+
+  it('AC-10044.6: 뺀 목록이 있으면 미리 보기 머리에 꼬리표 · 카드 ctx에 skip, 없으면(안 줌 · 빈 목록) 둘 다 없다', async () => {
+    await draw({ skip: ['원장 A', '원장 C'] })
+    expect(within(previewHead()).getByText('원장 A · 원장 C 빼고 보기')).toBeTruthy()
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 A', '원장 C'] })
+    cleanup()
+    await draw({ skip: [] })
+    expect(within(previewHead()).queryByText(/빼고 보기/)).toBeNull()
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+    cleanup()
+    await draw()
+    expect(within(previewHead()).queryByText(/빼고 보기/)).toBeNull()
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+  })
+
+  it('AC-10044.7: [HTML로 받기]는 받는 때의 뺀 목록(skip)을 downloadHtml에 넘기고, 없으면 빈 목록이다', async () => {
+    await draw({ skip: ['원장 C'] })
+    fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
+    await waitFor(() => expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1))
+    const [args] = hoisted.downloadHtml.mock.calls[0]! as [{ skip?: readonly string[] }]
+    expect(args.skip).toEqual(['원장 C'])
+    cleanup()
+    hoisted.downloadHtml.mockClear()
+    await draw()
+    fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
+    await waitFor(() => expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1))
+    const [plain] = hoisted.downloadHtml.mock.calls[0]! as [{ skip?: readonly string[] }]
+    expect(plain.skip).toEqual([])
   })
 })

@@ -109,6 +109,7 @@ body { margin: 0; background: var(--st-canvas); color: var(--ink); }
 .bv-meta { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13.5px; color: var(--st-ink-2); }
 .bv-meta b { font-weight: 600; color: var(--st-ink); }
 .bv-saved { display: inline-flex; align-items: center; gap: 4px; padding: 0 9px; border-radius: 999px; background: var(--positive-soft); color: var(--positive); font-size: 12.5px; font-weight: 600; }
+.bv-tag { display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .bv-key { padding: 14px 18px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); border: 1px solid var(--st-line); }
 .bv-key h2 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--st-muted); }
 .bv-key ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }

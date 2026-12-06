@@ -5,13 +5,19 @@ import { ReportView } from './ReportView'
 // 받은 파일 안 보기 꾸러미의 시작점(spec stats-board AC-10022.1 · AC-10022.3, design.md §9 보기 꾸러미).
 // scripts/build-board-viewer.mjs가 이 파일을 IIFE 하나로 묶고(public/board-viewer.js), 꾸러미는 mountViewer(document)를 부른다.
 // 파일 안 <script type="application/json" id="board-data">를 읽어 #board-root에 ReportView를 그린다. 네트워크 · 저장소를 쓰지 않는다.
-// 자료가 깨졌으면 던지지 않고 한 줄 안내를 보인다
+// 자료가 깨졌으면 던지지 않고 한 줄 안내를 보인다. 원장님 체크 칸 뺀 목록(skip, AC-10044.7)은 글자 배열로 거른다 — 칸이 없는 옛 파일 ·
+// 배열이 아니면 빈 목록, 배열 안 글자 아닌 칸은 버린다
 
 export const BAD_FILE = '파일 안 자료를 읽지 못했어요 · 웹앱 보고 탭에서 [HTML로 받기]를 다시 눌러 주세요'
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function isPayload(value: unknown): value is ExportPayload {
+/** 파일 안 skip 칸 → 이름 글자 배열(아니면 빈 목록) */
+function skipOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : []
+}
+
+function isPayload(value: unknown): value is Omit<ExportPayload, 'skip'> & { skip?: unknown } {
   if (!isObject(value) || value.v !== 1 || !isObject(value.template) || !Array.isArray(value.periods) || value.periods.length === 0) return false
   if (typeof value.template.name !== 'string' || !Array.isArray(value.template.items) || typeof value.start !== 'string') return false
   if (!isObject(value.codeNames) || !(value.keep === null || Array.isArray(value.keep))) return false
@@ -26,7 +32,7 @@ export function readPayload(doc: Document): ExportPayload | null {
   if (text.trim() === '') return null
   try {
     const value: unknown = JSON.parse(text)
-    return isPayload(value) ? unpackPayload(value) : null
+    return isPayload(value) ? unpackPayload({ ...value, skip: skipOf(value.skip) }) : null
   } catch {
     return null
   }

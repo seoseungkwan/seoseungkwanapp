@@ -20,6 +20,11 @@ export type ExportPayload = {
   codeNames: Record<string, string>
   /** 코드를 줄였으면 남긴 대문자 코드, 아니면 null */
   keep: string[] | null
+  /**
+   * 받은 때 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044 AC-10044.7, 없으면 []). download.ts는 늘 싣고, 칸이 없는 옛 파일은 꾸러미(viewer.tsx)가 []로 읽는다.
+   * 이 기능 전에 만든 자료 모양(시험 · e2e)도 그대로 받으려고 타입에서는 빠질 수 있게 둔다 — 없으면 빈 목록
+   */
+  skip?: string[]
 }
 
 export function byteLength(text: string): number {

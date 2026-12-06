@@ -5,6 +5,7 @@ import type { BoardData } from '../collect'
 import { rxName } from '../format'
 import { cardModel } from '../models'
 import { fillPeerHow } from '../models/summary'
+import { skipTag } from '../doctorSkip'
 import { BOARD_ITEMS, BOARD_TABS, itemById, itemsOf } from '../registry'
 import { dayText, previewSections, rangeText } from '../report/templates'
 import { startAnim, type AnimHandle } from './anim'
@@ -14,7 +15,9 @@ import { compareName, filterName, summaryLines, type SummaryLine } from './summa
 // 받은 HTML 화면(spec stats-board AC-10022.3 ~ AC-10022.7 · AC-10024.1, 시안 docs/mockups/stats-board/report.html).
 // 머리(병원 · 틀 · 기간 · 비교 · 저장본 기준 · 만든 날) + 핵심 요약 4줄 → 거르기 줄(달 · 비교 · 원장님 · 처방 · 코드 찾기 · [거르기 풀기] · [다시 재생])
 // → 보기 줄(관점 칩 · [보이는 카드 n / N ▾]) → 본문(탭 · 묶음 · 카드, 미리 보기와 같은 짝 줄) → 맨 아래 세 줄. 카드는 앱과 같은 BoardCard(report 모드).
-// 카드 수는 항목 목록(BOARD_ITEMS · itemsOf)에서 센다. 숨긴 카드는 그리지 않아 인쇄에도 보이는 카드만 나간다. 네트워크 · 저장소를 쓰지 않는다
+// 카드 수는 항목 목록(BOARD_ITEMS · itemsOf)에서 센다. 숨긴 카드는 그리지 않아 인쇄에도 보이는 카드만 나간다. 네트워크 · 저장소를 쓰지 않는다.
+// 받은 때 원장님 체크 칸에서 뺀 원장님(payload.skip, REQ-10044 AC-10044.7)은 ctx.skip으로 카드 · 핵심 요약을 그리고, 원장님 단추 줄에서 빼며,
+// 머리 줄 끝에 꼬리표 '{뺀 이름들} 빼고 보기'(bv-tag)를 둔다. 빈 목록이면 ctx에 skip 칸을 넣지 않는다(지금 ctx 모양 그대로). 한 분 보기(ctx.doc)는 그대로
 
 export type ReportViewProps = { payload: ExportPayload }
 
@@ -22,6 +25,7 @@ type View = 'tpl' | 'all' | 'custom' | BoardTabId
 type CodeChoice = { code: string; name: string }
 
 const ALL_RX: RxPick = { kind: 'all' }
+const NO_SKIP: readonly string[] = []
 const EMPTY_BODY = '보일 카드가 없어요 · 위 [카드 고르기]나 관점을 눌러 주세요'
 const FOOT_HOW = "숫자 옆 ?를 누르면 어떻게 셌는지 보여요. 내원은 '건'(한 사람이 두 번 오면 2건), 환자·신환은 '명'(사람 수)이에요."
 const FOOT_PRINT = '인쇄하거나 PDF로 저장하면 지금 보이는 카드만, 움직임 없이 담겨요.'
@@ -162,7 +166,10 @@ export function ReportView({ payload }: ReportViewProps) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cmp: BoardCtx['cmp'] = period.key === 'ytd' ? 'prev' : cmpPick
-  const ctx: BoardCtx = useMemo(() => ({ doc, rx, cmp }), [doc, rx, cmp])
+  // 칸이 없는 자료(옛 파일을 꾸러미 밖에서 넘김)도 빈 목록
+  const skip = Array.isArray(payload.skip) ? payload.skip : NO_SKIP
+  const ctx: BoardCtx = useMemo(() => (skip.length === 0 ? { doc, rx, cmp } : { doc, rx, cmp, skip }), [doc, rx, cmp, skip])
+  const tag = skipTag(skip)
   const names = useMemo(() => namesOf(data, payload.codeNames), [data, payload.codeNames])
   const codes = useMemo(() => codesOf(data, names, payload.keep), [data, names, payload.keep])
   const lines = useMemo(() => summaryLines(data, ctx), [data, ctx])
@@ -345,6 +352,7 @@ export function ReportView({ payload }: ReportViewProps) {
                 </span>
               ) : null}
               <span>{dayText(period.today)} 만듦</span>
+              {tag !== null ? <span className="bv-tag">{tag}</span> : null}
             </p>
           </div>
           <section className="bv-key" data-part="summary">
@@ -391,11 +399,13 @@ export function ReportView({ payload }: ReportViewProps) {
               <button type="button" aria-pressed={doc === null} onClick={() => setDoc(null)}>
                 전체
               </button>
-              {data.clinic.doctors.map((one) => (
-                <button key={one.code} type="button" aria-pressed={doc === one.code} onClick={() => setDoc(one.code)}>
-                  {one.name}
-                </button>
-              ))}
+              {data.clinic.doctors
+                .filter((one) => !skip.includes(one.name))
+                .map((one) => (
+                  <button key={one.code} type="button" aria-pressed={doc === one.code} onClick={() => setDoc(one.code)}>
+                    {one.name}
+                  </button>
+                ))}
             </span>
             <span className="bv-lab">처방</span>
             <select className={rx.kind === 'all' ? 'bv-sel' : 'bv-sel bv-on'} aria-label="처방" value={rxValue(rx)} onChange={(event) => pickRx(rxFrom(event.target.value))}>

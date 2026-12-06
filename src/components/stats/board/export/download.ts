@@ -8,8 +8,10 @@ import { buildHtml, byteLength, KEEP_CODES, MAX_BYTES, trimCodes, type ExportPay
 // (1) 화면(TASK-21)이 setExportSource로 준 저장본 기간마다 BoardSources → collectAll → 합계(BoardData)만 담는다(같은 범위는 하나, 15개까지, 보고 기간은 늘 남김)
 // (2) 같은 출처 '/board-viewer.js'(빌드 때 scripts/build-board-viewer.mjs가 만듦) 글 (3) css.ts 스타일 글(글꼴은 data:) (4) html.ts 한 장 (5) Blob으로 받기.
 // 5MB를 넘으면 코드 나눔을 상위 30코드로 줄이고 알림에 덧붙인다. 그래도 넘으면 글꼴을 뺀다. 돌려주는 글이 알림이다(받지 못하면 오류 번호 글)
+// 받는 때의 원장님 체크 칸 뺀 목록(args.skip)은 파일 자료 skip에 싣는다(AC-10044.7)
 
-export type DownloadArgs = { fileName: string; template: BoardTemplate; period: BoardPeriod }
+/** skip = 받는 때 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044 AC-10044.7, 없으면 빈 목록) */
+export type DownloadArgs = { fileName: string; template: BoardTemplate; period: BoardPeriod; skip?: readonly string[] }
 /** 담을 기간들: 저장본 열쇠마다(이 기기에서 불러온 기간 · 직접 고른 보고 기간이 있으면 그것도) BoardSources. codeNames = 대문자 코드 → 이름 */
 export type ExportSet = { periods: readonly BoardSources[]; codeNames?: Readonly<Record<string, string>> }
 export type ExportSource = () => Promise<ExportSet>
@@ -104,6 +106,7 @@ export async function downloadHtml(args: DownloadArgs, env: DownloadEnv = browse
     periods: list,
     codeNames: Object.fromEntries(Object.entries(set.codeNames ?? {}).map(([code, name]) => [code.toUpperCase(), name])),
     keep: null,
+    skip: [...(args.skip ?? [])],
   }
 
   let css = await safeCss(env.doc, env.loadFont, true)

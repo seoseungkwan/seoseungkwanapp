@@ -46,6 +46,9 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext, ty
 // 이름표 '원장님' + 이름마다 체크 칸(이름 목록 차례, 이름 둘 이상일 때만, 처음 모두 체크). 체크를 푼 이름(dropped)만 상태로 두고 실제 뺀 이름 = dropped ∩ 이름 목록 —
 // 그것이 이름 목록 모두면 모두 체크로 돌린다. 체크가 하나 남으면 그 칸은 누를 수 없다. 장마다 그 달 뺀 이름이 없으면 '전체', 그 달 체크한 분이 하나면 ctx.only,
 // 둘 이상이면 ctx.skip = 그 달 뺀 이름들(이름 목록 차례), 없으면 종이 대신 상자(인쇄 안 됨 · 장 수 0). 체크는 이 칸의 React 상태뿐 — 서버 · 브라우저 저장소에 쓰지 않는다
+// 통계 탭 원장님 체크 칸(spec stats-board REQ-10044 AC-10044.8, design.md §28): 통계 화면이 위 체크 줄의 뺀 목록을 skip prop으로 주면 자기 '원장님' 체크 줄을
+// 그리지 않고 dropped 대신 그 목록을 쓴다(장마다 규칙은 위와 같다). 그때는 '모두 빠지면 모두 체크로 되돌림'을 하지 않는다 — 위 체크 칸이 한 분은 남기지만
+// 그분이 이 종이에 없을 수 있어, 그 달 남은 이름이 없으면 상자다. skip prop이 없으면 지금 그대로다
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -190,9 +193,10 @@ type Props = {
   groups: readonly StatsRxGroup[] // 처방별 추세 묶음
   onEditGroups(): void // [묶음 고치기]: 처방 탭 '묶음별 추세'의 묶음 고치기로
   saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205 · treat-week REQ-1907)
+  skip?: readonly string[] // 있으면 통계 탭 원장님 체크 칸의 뺀 목록(stats-board AC-10044.8): 자기 체크 줄 없이 이것을 쓴다
 }
 
-export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved }: Props) {
+export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved, skip }: Props) {
   const ids = { month: useId(), span: useId(), memo: useId(), doctor: useId() }
   const [month, setMonth] = useState<string | null>(null)
   const [span, setSpan] = useState<Span>('one')
@@ -404,10 +408,12 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   }
   // '원장님' 체크 칸(doctor-check AC-2741.1): 이름 목록 = 보이는 장들의 이름, 둘 이상일 때만 칸.
   // 실제 뺀 이름 = dropped ∩ 이름 목록(이름 목록 차례). 그것이 이름 목록 모두면 모두 체크로 돌린다(AC-2741.3 — 이름 목록이 비면 그대로 둔다)
+  // 위 체크 칸이 뺀 목록을 주면(AC-10044.8) dropped 대신 그것을 쓰고, 자기 칸 · 모두 체크로 되돌리기는 없다
+  const outer = skip !== undefined
   const doctorNames = injDoctorNames(pages)
-  const doctorPick = doctorNames.length > 1
-  const cut = doctorNames.filter((name) => dropped.includes(name))
-  const allCut = doctorNames.length > 0 && cut.length === doctorNames.length
+  const doctorPick = !outer && doctorNames.length > 1
+  const cut = doctorNames.filter((name) => (skip ?? dropped).includes(name))
+  const allCut = !outer && doctorNames.length > 0 && cut.length === doctorNames.length
   if (allCut && dropped.length > 0) setDropped([])
   const off = allCut ? [] : cut
   // 체크한 이름(이름 목록 차례). 하나 남으면 그 칸은 누를 수 없다(AC-2741.2). single = 체크한 이름이 하나일 때 그 이름(상자 제목, AC-2742.5)

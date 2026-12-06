@@ -58,6 +58,7 @@ function payload(over: Partial<ExportPayload> = {}): ExportPayload {
     periods: [Q30_DATA, LAST_DATA],
     codeNames: { ...RX_CODE_NAMES },
     keep: null,
+    skip: [],
     ...over,
   }
 }
@@ -408,5 +409,55 @@ describe('AC-10022.7 · AC-10024.1: 인쇄 표시 · 네트워크 · 저장소 �
     const template: BoardTemplate = { ...MONTHLY, items: ['c1'] }
     const { container } = render(<ReportView payload={payload({ template: { id: template.id, name: template.name, items: [...template.items] }, start: 'q90d' })} />)
     expect(part(container, 'cover').textContent).toContain('최근 30일')
+  })
+})
+
+// 원장님 체크 칸(spec stats-board AC-10044.7, design.md §28 화면 잇기, 시안 docs/mockups/board-doctor-check?s=html).
+// 받은 화면은 ctx.skip = payload.skip으로 카드 · 핵심 요약을 그리고, 원장님 단추 줄에서 그 이름을 빼며, 머리에 같은 꼬리표를 둔다.
+// 시안에만 있던 것(맨 아래 안내 줄 · 단추 흐리게 보이기)은 넣지 않는다(범위 밖)
+describe('AC-10044.7: 받은 때의 뺀 원장님', () => {
+  const doctorButtons = (container: HTMLElement) => within(within(part(container, 'ctl')).getByRole('group', { name: '원장님' })).getAllByRole('button').map((button) => button.textContent)
+  const summary = (container: HTMLElement) => within(part(container, 'summary')).getAllByRole('listitem').map((li) => li.textContent)
+
+  it('AC-10044.7: skip이 없으면(빈 목록) 지금 그대로 — 원장님 단추 모두 · 꼬리표 없음 · 원장님 카드에 두 분 다 있다', () => {
+    const { container } = render(<ReportView payload={payload()} />)
+    expect(doctorButtons(container)).toEqual(['전체', '원장 A', '원장 B'])
+    expect(part(container, 'cover').textContent).not.toContain('빼고 보기')
+    expect(container.querySelector('.bv-tag')).toBeNull()
+    expect(card(container, 'c50')!.textContent).toContain('원장 A')
+    expect(card(container, 'c50')!.textContent).toContain('원장 B')
+  })
+
+  it('AC-10044.7: skip이 있으면 카드는 ctx.skip으로(뺀 이름 없음 · 병원 숫자 그대로), 원장님 단추에서 그 이름을 빼고, 머리에 꼬리표(bv-tag)를 둔다', () => {
+    const plain = render(<ReportView payload={payload()} />)
+    const plainC1 = card(plain.container, 'c1')!.querySelector('.cnt')!.textContent
+    const plainLines = summary(plain.container)
+    plain.unmount()
+    const { container } = render(<ReportView payload={payload({ skip: ['원장 B'] })} />)
+    expect(doctorButtons(container)).toEqual(['전체', '원장 A'])
+    const tag = part(container, 'cover').querySelector('.bv-tag')!
+    expect(tag.textContent).toBe('원장 B 빼고 보기')
+    expect(tag.closest('.bv-meta')).not.toBeNull()
+    // 원장님 카드(c50)에서 뺀 이름이 빠지고 남은 원장님은 그대로, 본문 어디에도 뺀 이름이 없다
+    expect(card(container, 'c50')!.textContent).toContain('원장 A')
+    expect(card(container, 'c50')!.textContent).not.toContain('원장 B')
+    expect(part(container, 'body').textContent).not.toContain('원장 B')
+    // 병원 숫자(총매출) · 핵심 요약은 그대로
+    expect(card(container, 'c1')!.querySelector('.cnt')!.textContent).toBe(plainC1)
+    expect(summary(container)).toEqual(plainLines)
+    // 두 분 이상 빼면 이름 목록 차례 · ' · '
+    cleanup()
+    const many = render(<ReportView payload={payload({ skip: ['원장 B', '원장 A'] })} />)
+    expect(part(many.container, 'cover').querySelector('.bv-tag')!.textContent).toBe('원장 B · 원장 A 빼고 보기')
+  })
+
+  it('AC-10044.7: skip이 있어도 한 분 보기(원장님 단추) 규칙은 그대로다', () => {
+    const { container } = render(<ReportView payload={payload({ skip: ['원장 B'] })} />)
+    fireEvent.click(within(part(container, 'ctl')).getByRole('button', { name: '원장 A' }))
+    const doc: BoardCtx = { ...ALL, doc: 'D1', skip: ['원장 B'] }
+    expect(card(container, 'c1')!.querySelector('.cnt')!.textContent).toBe(bigNumber(cardModel(itemById('c1')!, Q30_DATA, doc)))
+    expect(within(part(container, 'summary')).getByRole('heading').textContent).toBe('핵심 요약 · 원장 A')
+    fireEvent.click(within(part(container, 'ctl')).getByRole('button', { name: '전체' }))
+    expect(within(part(container, 'summary')).getByRole('heading').textContent).toBe('핵심 요약')
   })
 })

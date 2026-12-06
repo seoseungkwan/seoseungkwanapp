@@ -24,6 +24,7 @@ import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoade
 import type { BoardPeriod, BoardViewId } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from './board/collect'
 import type { SummarySlice } from './board/collect/summary'
+import { doctorNames, useDocSkip } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
 import { PeriodLine } from './board/PeriodLine'
 import { boardPeriod, DEFAULT_PICK, periodChoices, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
@@ -70,7 +71,9 @@ import { rangeOf, type StatsRange } from './view'
 // 지금 불러오기 기간(StatsChoice, statsChoiceOf)과 저장본 열쇠(wantOf — 올해 누적은 ytd)로 바꿔 쓴다.
 // 관리자 보는 중이거나 우리 병원 원장이 비트를 불러올 수 없는 곳(휴대폰·다른 PC)에서 열면(비트 의원, 이 창에서 안 불러옴) 그 병원 비트 PC가 저장한
 // 통째 저장본(stats-snapshot · stats-board REQ-10006)을 읽어 같은 카드를 그린다. 상자 글은 누가 보나(관리자 / 내 병원)에 맞춘다(AC-10006.2).
-// 의사랑 의원은 비트 칸 카드가 '의사랑 의원은 셀 수 없어요'(모델이 정함)이고, 올리기 칸은 기간 줄 아래 · 의사랑 엑셀 칸은 환자 탭 첫 묶음 앞(lead)이다(AC-10025.3)
+// 의사랑 의원은 비트 칸 카드가 '의사랑 의원은 셀 수 없어요'(모델이 정함)이고, 올리기 칸은 기간 줄 아래 · 의사랑 엑셀 칸은 환자 탭 첫 묶음 앞(lead)이다(AC-10025.3).
+// 원장님 체크 칸(stats-board REQ-10044, design.md §28 화면 잇기): 보는 기간 원장님 이름(doctorNames)으로 useDocSkip을 한 번 들고, 탭 틀(StatsBoard docs — 체크 줄 ·
+// 카드 ctx) · 보고 칸(ReportPane — 미리 보기 ctx · 머리 꼬리표 · 인쇄 · [HTML로 받기]) · 주차별 치료 현황 종이(체크 줄이 보일 때 — 이름 둘 이상 — 만 skip)에 같은 뺀 목록을 준다
 
 const FILE_NOTE = '파일 자료는 처방이 없는 접수와 같은 날 다시 접수한 건이 빠져 비트 PC 숫자보다 적을 수 있어요.' // 사용자가 승인한 문장(AC-514.7)
 const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어요'
@@ -254,9 +257,11 @@ type ReportPaneProps = {
   readOnly: boolean
   onToast: (text: string) => void
   onSources?: (sources: BoardSources | null) => void
+  /** 원장님 체크 칸에서 뺀 원장님 이름(미리 보기 · 꼬리표 · 인쇄 · [HTML로 받기], AC-10044.6 · AC-10044.7) */
+  skip: readonly string[]
 }
 
-function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources }: ReportPaneProps) {
+function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources, skip }: ReportPaneProps) {
   const today = main.period.today
   const { per, custom, month: pickedMonth } = report.state
   // 다른 달(AC-10028.2)은 저장본 달 열쇠 m{YYYY-MM}(boardPeriod · statsChoiceOf가 그 달 일별로 안다)
@@ -314,7 +319,7 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   }, [onSources, sources])
   useEffect(() => () => onSources?.(null), [onSources])
   const renderCard = useMemo(() => makeRenderCard({ data, items: report.state.items, readOnly: true, onToast }), [data, report.state.items, onToast])
-  return <ReportTab report={report} clinicName={clinicName} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} />
+  return <ReportTab report={report} clinicName={clinicName} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} skip={skip} />
 }
 
 export function StatsScreen({ hospitalName: myName, today }: { hospitalName: string; today: string }) {
@@ -511,6 +516,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
     [boardData, report.state.items, report.toggle, readOnly, say],
   )
+  // 원장님 체크 칸(AC-10044.1 · AC-10044.8): 보는 기간 원장님 이름 · 뺀 목록. 체크 줄은 이름이 둘 이상일 때만 보이고 그때만 종이에 skip을 준다
+  const docNames = useMemo(() => doctorNames(boardData), [boardData])
+  const docSkip = useDocSkip(docNames)
+  const docs = useMemo(() => ({ names: docSkip.names, skip: docSkip.skip, onToggle: docSkip.toggle }), [docSkip.names, docSkip.skip, docSkip.toggle])
+  const docRow = docSkip.names.length > 1
   // 기간 줄 칩: 불러왔어도 Worker 답이 null이라 저장본 합계로 그리면 저장본 칩(AC-10027.3). 기간 범위는 그대로 둔다
   const linePeriod = useMemo(() => (fromSaved && snapKey !== null ? { ...period, savedAt: snapKey.updatedAt } : period), [fromSaved, snapKey, period])
 
@@ -805,6 +815,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         renderValue={renderValue}
         onNotice={say}
         lead={uis && input !== null ? { patients: <UisLead periods={uisPeriods} input={input} groups={groups} /> } : {}}
+        docs={docs}
         report={
           <>
             <ReportPane
@@ -822,6 +833,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               readOnly={readOnly}
               onToast={say}
               onSources={takeReportSources}
+              skip={docSkip.skip}
             />
             {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑 아님. 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
                 [묶음 고치기]는 진료·처방 탭으로 옮기기만 한다(AC-10043.3) */}
@@ -835,6 +847,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 groups={groups.groups}
                 onEditGroups={() => setView('rx')}
                 saved={injCard.saved}
+                skip={docRow ? docSkip.skip : undefined}
               />
             )}
           </>

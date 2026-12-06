@@ -14,11 +14,14 @@ import { compareName, filterName, lineText, summaryLines } from './summaryLines'
 
 // 카드 31 머리 글은 진료·처방 쉬운 말 TASK가 `{k}번째 치료에 …`로 바꾼다 — 이 시험은 그 글을 직접 넣어 본다(AC-10034.7)
 const c31Phrase = vi.hoisted(() => ({ value: null as string | null }))
+// 요약이 카드 모델에 넘긴 ctx(원장님 체크 칸 skip을 그대로 넘기는지 본다, AC-10044.7)
+const modelCtx = vi.hoisted(() => ({ seen: [] as { id: string; ctx: BoardCtx }[] }))
 vi.mock('../models', async (load) => {
   const real = await load<typeof import('../models')>()
   return {
     ...real,
     cardModel: (...args: Parameters<typeof real.cardModel>) => {
+      modelCtx.seen.push({ id: args[0].id, ctx: args[2] })
       const model = real.cardModel(...args)
       return args[0].id === 'c31' && c31Phrase.value !== null && model.kind === 'ok' ? { ...model, phrase: c31Phrase.value } : model
     },
@@ -194,5 +197,31 @@ describe('AC-10022.4: 핵심 요약도 달 · 비교 · 거르기를 따른다',
     expect(filterName(withDoc, { ...ALL, doc: 'D1' })).toBe('원장 A')
     expect(filterName(withDoc, { ...ALL, doc: 'D1', rx: { kind: 'group', key: group.key } })).toBe('원장 A × 도수치료')
     expect(filterName(withDoc, { ...ALL, rx: { kind: 'code', code: 'DS060' } }, RX_CODE_NAMES)).toBe(`DS060 ${RX_CODE_NAMES.DS060}`)
+  })
+})
+
+// 원장님 체크 칸(spec stats-board AC-10044.7, design.md §28 화면 잇기): 받은 화면은 ctx.skip = payload.skip으로 핵심 요약을 그린다.
+// 요약은 카드 모델을 다시 읽으므로 그 ctx의 skip을 모델마다 그대로 넘긴다(병원 숫자 줄은 skip이 있어도 같다)
+describe('AC-10044.7: 핵심 요약도 뺀 원장님(ctx.skip)을 따른다', () => {
+  it('AC-10044.7: skip이 있으면 요약이 읽는 카드 모델(c1 · c18 · c28 · c42 · c32 · c31) 모두 그 skip을 받고, 병원 숫자 줄은 skip 없음과 같다', () => {
+    const data = revenueData()
+    const skip = [FIXTURE_DOCTORS[1]!.name]
+    modelCtx.seen.length = 0
+    const lines = summaryLines(data, { ...ALL, skip }).map(lineText)
+    expect(modelCtx.seen.map((one) => one.id)).toEqual(['c1', 'c18', 'c28', 'c42', 'c32', 'c31'])
+    for (const { id, ctx } of modelCtx.seen) expect(ctx.skip, id).toEqual(skip)
+    expect(lines).toEqual(summaryLines(data, ALL).map(lineText))
+    for (const line of lines) expect(line).not.toContain(skip[0]!)
+  })
+
+  it('AC-10044.7: 한 분 보기(ctx.doc)와 함께여도 skip을 넘기고, 원장님으로 나눌 수 없는 카드만 doc을 푼다', () => {
+    const data = revenueData()
+    const skip = [FIXTURE_DOCTORS[1]!.name]
+    const mine = numText('c1', data, { ...ALL, doc: FIXTURE_DOCTORS[0]!.code })
+    modelCtx.seen.length = 0
+    const doc: BoardCtx = { ...ALL, doc: FIXTURE_DOCTORS[0]!.code, skip }
+    expect(lineText(summaryLines(data, doc)[0]!)).toContain(`총매출 ${mine}`)
+    expect(modelCtx.seen.find((one) => one.id === 'c1')!.ctx.doc).toBe(FIXTURE_DOCTORS[0]!.code)
+    for (const { id, ctx } of modelCtx.seen) expect(ctx.skip, id).toEqual(skip)
   })
 })

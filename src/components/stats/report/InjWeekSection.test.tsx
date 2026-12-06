@@ -1949,4 +1949,69 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
   })
+
+  // 통계 탭 원장님 체크 칸(spec stats-board REQ-10044 AC-10044.8, design.md §28 화면 잇기): 통계 화면이 위 체크 줄의 뺀 목록을 skip prop으로 넘기면
+  // 종이는 자기 '원장님' 체크 줄을 그리지 않고 dropped 대신 그 목록을 쓴다 — 그 달 뺀 이름 = skip ∩ 그 달 이름, 한 분 남으면 ctx.only, 둘 이상이면 ctx.skip,
+  // 남은 이름이 없으면 AC-2742.5 상자(모두 체크로 되돌리지 않음). skip prop이 없으면 지금 그대로(위 시험들)
+  describe('AC-10044.8: 위 체크 칸의 뺀 목록(skip prop)', () => {
+    it("AC-10044.8: skip prop을 주면(빈 목록이어도) 자기 '원장님' 체크 줄이 없고, 빈 목록이면 종이는 모두 체크와 한 글자도 다르지 않다 — prop을 떼면 자기 줄이 돌아온다", async () => {
+      const ask = namedWorker({ '2026-10': [PARK, KIM] })
+      const { rerender } = draw({ ask })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      const before = papers().map((paper) => paper.textContent)
+      expect(doctorGroup()).not.toBeNull()
+      rerender({ skip: [] })
+      await waitFor(() => expect(doctorGroup()).toBeNull())
+      expect(within(part()).queryAllByRole('checkbox')).toEqual([])
+      expect(papers().map((paper) => paper.textContent)).toEqual(before)
+      rerender({ skip: undefined })
+      await waitFor(() => expect(doctorGroup()).not.toBeNull())
+      expect(checkedNames()).toEqual([PARK, KIM])
+    })
+
+    it('AC-10044.8: 그 달 뺀 이름 = skip ∩ 그 달 이름(종이에 없는 이름은 버림) — 하나 빼면 빼고 보기(ctx.skip), 한 분만 남으면 한 분만 보기(ctx.only), 바꾸면 그 자리에서 다시 그린다', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      const { rerender, props } = draw({ ask: namedWorker({ '2026-10': [PARK, KIM, LEE] }), skip: [KIM, '최노을 원장'] })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      expect(doctorGroup()).toBeNull()
+      expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} 빼고 보기`)
+      expect(rowNames(papers()[2]!, 'rates')).toEqual([PARK, LEE, '병원 전체'])
+      rerender({ skip: [LEE, KIM] })
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
+      expect(rowNames(papers()[2]!, 'rates')).toEqual([PARK, '병원 전체'])
+      rerender({ skip: [] })
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe('원장님 3명 통합'))
+      const calls = vi.mocked(props.ask).mock.calls.length
+      rerender({ skip: [PARK] })
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK} 빼고 보기`))
+      // 체크를 바꿔도 다시 묻지 않고 서버 · 저장소에 쓰지 않는다
+      expect(vi.mocked(props.ask).mock.calls.length).toBe(calls)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(setItem).not.toHaveBeenCalled()
+    })
+
+    it('AC-10044.8: 그 달 남은 이름이 없으면 AC-2742.5 상자이고 모두 체크로 되돌리지 않는다 — 종이 전체에 남은 분이 하나면 그 이름, 없으면 고른 원장님', async () => {
+      const { rerender } = draw({ ask: namedWorker({ '2026-09': [LEE], '2026-10': [PARK, KIM] }), skip: [PARK, KIM] })
+      await shown()
+      await waitFor(() => expect(pickedBox(10)).toBeTruthy())
+      expect(papers()).toHaveLength(0)
+      expect(pickedBox(10)!.parentElement?.querySelector('p')?.textContent).toBe(BOX_TEXT)
+      expect(doctorGroup()).toBeNull()
+      // 최근 3달(9월 이구름 · 10월 박바다 · 김하늘): 남은 분은 이구름 하나 → 10월 상자 제목은 그 이름, 9월은 뺀 이름이 없어 전체
+      fireEvent.click(spanButton('최근 3달'))
+      await waitFor(() => expect(missingBox(10, LEE)).toBeTruthy())
+      expect(pickedBox(10)).toBeNull()
+      expect(papers().length).toBeGreaterThan(0)
+      expect(papers()).toHaveLength(3)
+      expect(chipsOf(papers()[0]!)[2]).toBe('원장님 1명')
+      expect(missingBox(10, LEE)!.compareDocumentPosition(papers()[0]!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+      // 김하늘을 다시 넣으면(skip에서 뺌) 10월은 김하늘만 보기
+      rerender({ skip: [PARK] })
+      await waitFor(() => expect(missingBox(10, LEE)).toBeNull())
+      expect(papers().slice(-3).map((paper) => chipsOf(paper)[2])).toEqual([`${KIM}만 보기`, `${KIM}만 보기`, `${KIM}만 보기`])
+    })
+  })
 })

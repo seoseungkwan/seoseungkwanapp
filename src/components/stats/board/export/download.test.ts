@@ -242,3 +242,17 @@ describe('AC-10022.1: 받지 못할 때는 알림 글(오류 번호)을 돌려�
     expect(readPayload(saved[0]!.html).periods.map((one) => one.period.key)).toEqual(['q30d'])
   })
 })
+
+// 원장님 체크 칸(spec stats-board AC-10044.7, design.md §28 화면 잇기): 보고 탭이 준 뺀 목록을 파일 자료(ExportPayload.skip)에 싣는다
+describe('AC-10044.7: 받은 때의 뺀 원장님 목록', () => {
+  it('AC-10044.7: skip을 주면 파일 자료 skip이 그 이름 배열(새 배열)이고, 안 주면 빈 목록이다', async () => {
+    setExportSource(async () => ({ periods: [source(Q30), source(NOV)] }))
+    const { env, saved } = harness()
+    const skip = ['원장 B']
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST, skip }, env)
+    expect(readPayload(saved[0]!.html).skip).toEqual(['원장 B'])
+    expect(rawPayload(saved[0]!.html).skip).toEqual(['원장 B'])
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST }, env)
+    expect(readPayload(saved[1]!.html).skip).toEqual([])
+  })
+})
