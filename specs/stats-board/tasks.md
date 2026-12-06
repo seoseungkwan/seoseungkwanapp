@@ -449,3 +449,43 @@
 - Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/registry.ts
 - Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx
 - TDD: required — design.md §31. 모델 칸 글(n > 0 · n = 0 · q null)과 머리 글 · 꼬리 글, registry 제목 · 도움말 글은 people.test.ts(지금 AC-10034.3 머리 글 시험의 기대값도 새 글로), 두 줄 그리기(dose만 · fresh 그대로 · ` · ` 없는 글 한 줄)는 custom/people.test.tsx. 표 방향(원장님 줄)과 머리 `원장님`도 people.test.ts(지금 AC-10034.3 표 머리 기대값도 새 글로). registry 제목 · 도움말은 `registry.test.ts`가 design.md §19 표로 보므로 그 시험은 고치지 않는다(§19 표를 고친 것이 RED).
+
+## TASK-57: 원장님 색 12가지 — 토큰 · 그림 색 차례 · 주차별 종이 열 색
+- Phase: 22
+- REQ: REQ-10048
+- AC: AC-10048.1, AC-10048.2, AC-10048.3
+- Files: src/app/globals.css, src/app/theme.test.ts, src/components/ui/classes.test.ts, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Series.test.tsx, src/components/stats/report/InjWeekPaper.tsx, src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjRatePaper.test.tsx, src/components/stats/report/InjRatePaper.cohort.test.tsx
+- Tests: src/app/theme.test.ts, src/components/ui/classes.test.ts, src/components/stats/board/viz/Series.test.tsx, src/components/stats/report/InjWeekPaper.test.tsx, src/components/stats/report/InjRatePaper.test.tsx, src/components/stats/report/InjRatePaper.cohort.test.tsx
+- TDD: required — design.md §32 '색'. `theme.test.ts`는 통계 화면 색 토큰 표 `ST_COLOR_TOKENS`에 `st-doc-1`~`st-doc-12`를 더하고 '통계 화면 st-* 19색' 시험 이름 글을 31색으로 하며(지금 토큰 값 시험은 그대로 지나야 함), AC-10048.1 끝 문장 시험을 더한다 — 지금 `tailwindCss([...])` · `utility(css, selector)` 도우미로 실제 Tailwind를 돌려 `.text-st-doc-12` · `.stroke-st-doc-10` · `.fill-st-doc-10` 규칙이 `color: var(--st-doc-12)` · `stroke: var(--st-doc-10)` · `fill: var(--st-doc-10)`을 담는지 본다. `classes.test.ts`는 `ST_COLORS`에 `st-doc-1`~`st-doc-12`를 더하고(text · bg · border), `ST_TOKEN_UTILITY`가 `fill-st-*` · `stroke-st-*`를 잡으므로 `STATS_SCREEN_CLASSES`에 `fill-st-doc-*` · `stroke-st-doc-*` 열둘씩만 더한다(다른 st-* 토큰의 fill · stroke는 그대로 막힘 — 시험 하나로 `fill-st-f90`이 여전히 잡힘을 본다). 그 뒤 AC-204.6 규칙 시험이 Charts.tsx · InjWeekPaper.tsx를 지나야 한다. `Series.test.tsx`(새 파일): `SERIES` 열두 칸이 `text-st-doc-{n}` · `bg-st-doc-{n}` 차례이고 모두 다르며 `seriesAt(12)`가 1번, 선 그림 셋째 줄 `g`가 `text-st-doc-3`. 종이 시험 세 파일은 `CAT` 목록 · `bg-cat-1` · `bg-cat-2` · `bg-cat-1/28` 원장님 색 기대값을 `st-doc-*` 열 색으로 바꾸고, 원장님 열 분 종이의 점 색이 열 가지 모두 다름을 더한다(`FATE_BG` · `text-cat-5` 기대값은 그대로). `sections/DoctorBars.tsx` `CAT_FILL`은 고치지 않는다(범위 밖).
+
+## TASK-58: 표 두 줄 칸 · 칸 풍선 · 12줄 · 원장님 칸 색표 · 이름 안 끊는 막대 · 특수 부품 c55 · c60
+- Phase: 22
+- REQ: REQ-10049
+- AC: AC-10049.1, AC-10049.2, AC-10049.3, AC-10049.4, AC-10049.5, AC-10049.6, AC-10049.7, AC-10049.8
+- Files: src/types/statsBoard.ts, src/components/stats/board/viz/Table.tsx, src/components/stats/board/viz/Table.test.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/HBars.test.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx
+- Tests: src/components/stats/board/viz/Table.test.tsx, src/components/stats/board/viz/HBars.test.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/custom/people.test.tsx
+- TDD: required — design.md §32 '타입' · '그리기'. 타입(`split` · `tips` · `keepNames` · `docRows` · `RatesData` · `GoalsData`)은 이 TASK만 고친다(Phase 23 모델 TASK가 씀). `Table.test.tsx`: AC-10002.8 시험 셋을 12줄 · `12줄만 보기`로 바꾸고(25줄 → 12줄 + `모두 보기 (25)`, 12줄이면 단추 없음, 13줄이면 단추), 두 줄 칸(숫자 칸 윗줄 font-semibold · 이름 칸 윗줄 보통 · 아랫줄 text-caption text-st-muted · ` · ` 없는 칸 한 줄 · split 없으면 그대로), 줄 세우기가 첫 숫자로 되는지, tips가 줄 세우기 뒤에도 그 칸을 따라가는지, `split: true` 표는 값 칸이 모두 `–` · `0.0%`인 줄도 남기고(mode 'report' fallback · [표로 보기] 모두) split 없는 표는 지금처럼 접는지를 본다(AC-10049.1). `Viz.test.tsx`: `docRows` 칸 색표(이름 칸 w-23 · truncate · title, 칸 `3.0` · `29.6%`, title `{줄} · {칸} · {글}` · `… · 없음`)와 `docRows` 없음은 지금 기대값 그대로, mode 'report'에서 custom이 split fallback 표를 두 줄로 그리는지. `HBars.test.tsx`: `keepNames` 줄 class(좁을 때 이름 nowrap · 값 ml-auto · 막대 전체 폭, 넓을 때 지금 세 칸)와 없음은 지금 그대로. `custom/people.test.tsx`: 열쇠 넷, LineTable이 `split`을 따름(fresh 표도 split이면 두 줄 · dose도 split 없으면 한 줄), tips title, `c55:rates`(머리 · 막대 폭 · 병원 전체 굵게 · bg-st-ink-2 · null 값 글만 · 모양이 아니면 fallback), `c60:goals`(머리 · 초록 · title · 모양이 아니면 fallback), 저장소를 부르지 않음. 지금 Viz · Table · HBars 시험은 기대값을 바꾼 줄 말고 그대로 지나야 한다. jsdom은 컨테이너 쿼리를 계산하지 않으므로 class로 본다.
+
+## TASK-59: 원장님 한 분이면 원장님 탭 접기 · 다섯 분부터 위 칸 큰 세 분 + 그 밖
+- Phase: 22
+- REQ: REQ-10052
+- AC: AC-10052.1, AC-10052.2, AC-10052.3, AC-10052.4
+- Files: src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx
+- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/SummaryRow.test.tsx
+- TDD: required — design.md §32 '화면'. 한 분 판단은 `data.slices.people?.single === true`로 읽는다(지금 `StatsBoard.test.tsx` 자료는 `slices: {}`라 한 분 아님으로 그대로 지나야 함). `StatsBoard.test.tsx`: `slices.people.single: true`를 얹은 자료면 원장님 탭 숫자 1 · 탭 머리 `카드 1개 · 묶음 1개` · 왼쪽 묶음 목록 `환자·매출` 하나(숫자 1) · 안내 카드 글 그대로 · 위 칸 group 없음 · 그린 카드는 c60 하나, 다른 탭 숫자 · 보고 탭은 그대로, single 거짓이면 체크로 한 분만 남겨도 카드 15장 · 위 칸 그대로(`boardItems`도 직접 시험). `SummaryRow.test.tsx`(cardModel 가짜 그대로): 지금 'AC-10032.2: … 원장님이 넷 이상이면 네 칸 모두 그린다' 시험(`withDoctors(5)` → `원장 A~D 매출`, 옛 동작)은 원장님 네 분 자료(`withDoctors(4)`)로 바꿔 지금 기대값을 두고, 다섯 분 시험을 새로 더해 `원장 A · B · C 매출` + `그 밖 2분 매출`을 본다(AC-10037.7의 `withDoctors(5)` → `원장님 위 4칸`은 칸이 넷이라 그대로 지남). 그리고 보이는 원장님 다섯 · 열 분 → 칸 넷(값 큰 세 분 · 같은 값은 병원 차례 · `그 밖 2분 매출` · `그 밖 7분 매출` 값 합 · 변화 합 · 비율), 나머지에 변화 null이 하나면 넷째 변화 없음, 매출 칸이 있는 원장님이 셋보다 적으면(예 둘) 그 둘이 값 차례로 앞 · 셋째 자리는 매출 칸 없는 원장님 병원 차례 `–` · 그 밖 k = 보이는 수 − 3, 카드 50에 stat4가 없으면 병원 차례 앞 세 분 + 그 밖 모두 `–`, `진료의 미지정`은 세지 않음, 체크로 빼서 네 분이 되면 지금 `{doc1}~{doc4}`, 칸 누르면 `c50`. 시험 자료의 원장님 이름은 시험 파일 안에서 지어낸다(`fixtures/people.ts`는 Phase 23 TASK-61 몫이라 고치지 않음). 지금 StatsBoard 시험과, 위에서 바꾸는 한 시험 말고의 SummaryRow 시험은 그대로 지나야 한다.
+
+## TASK-60: 재방문·끊김 탭 — 신환 행방 표 · 원장님 한 분 · 예약 지킴 원장님별 탭
+- Phase: 23
+- REQ: REQ-10051
+- AC: AC-10051.1, AC-10051.2, AC-10051.3
+- Files: src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts
+- Tests: src/components/stats/board/models/retention.test.ts
+- TDD: required — design.md §32 '모델 — 재방문 탭'. TASK-58(`TableModel.split`)을 합친 뒤 내 폴더에서 한다. c34 표(머리 · 줄 차례 · 첫 칸 `{이름} · 신환 {n}명` · 맨 아래 `전체 · 신환 {n}명` · split · 체크로 뺀 분 없음), single이면 `원장님 한 분` 모델(의사랑이 이김 — 판단은 `data.slices.people?.single === true`, 시험 자료는 `retentionBoard`에 `slices.people.single: true`를 얹어 만든다; 지금 `retentionBoard`는 `slices: { retention }`뿐이라 people 조각이 없어 한 분 아님으로 보고 지금 시험이 그대로 지나야 함), c39 원장님 두 분 → 탭 둘 · 체크로 한 분만 남김(skip) → 탭 단추 없이 `치료별` 막대가 viz · 묶음 없음 + 원장님 한 분 → null. 지금 c34 문장 줄 시험은 새 표 기대값으로 바꾸고, `models/skip.test.ts`(TASK-61 몫)는 이 변화로 깨지지 않는다(SKIP_C는 원장님 둘이 남음).
+
+## TASK-61: 원장님 탭 카드 모델 — 막대 · 원장님 줄 표 · 칸 색표 · 특수 부품 자료
+- Phase: 23
+- REQ: REQ-10050
+- AC: AC-10050.1, AC-10050.2, AC-10050.3, AC-10050.4, AC-10050.5, AC-10050.6, AC-10050.7, AC-10050.8, AC-10050.9, AC-10050.10, AC-10050.11
+- Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/skip.ts, src/components/stats/board/models/skip.test.ts, src/components/stats/board/fixtures/people.ts
+- Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/models/skip.test.ts
+- TDD: required — design.md §32 '모델 — 원장님 탭'. TASK-58(타입 · `RatesData` · `GoalsData`)을 합친 뒤 내 폴더에서 한다. `doctorCard` 밖에서 한 분 판단을 새로 읽게 되면 `data.slices.people?.single === true`로 읽는다(`doctorCard` 안 `p.single`은 그대로). c52 tips 시험은 불러온 달 · 신환 0명 → `그 달 신환 없음`, 불러오지 않은 달 → 칸 `–` · tip null을 둘 다 본다. `people.test.ts`: c24 가로 막대(글 `{n}명 · {p}%` · keepNames · compare null), c52 · c53a · c53b 원장님 줄 표(머리 · 칸 글 · split · c52 tips), c53a 머리 글이 값 있는 원장님만, c53d split, c57 · c54 다섯 분 → heat(docRows · cols · 값) · 네 분 → 선, c55 custom 자료 · fallback · tips, c60 두 분 → `c60:goals`(목표 없음 · 숫자 모름 · 채움) · 한 분 → progress. 지금 AC-10034.3 c52 · c53b 칸 글 시험(`{n}% ({b}명 중 {a}명)` 정규식)과 c53a · c52 표 머리 `달` 기대값은 새 글로 바꾼다. `skip.test.ts`: c24 '체크 푼 원장님 조각' 시험을 '막대 글 p가 다 센 합으로 나눔 · 뺀 원장님 줄 없음 · max는 빼기 전 가장 큰 값'으로, '이미 max가 있는 비율 막대' 목록에서 c55를 빼고 c55 탭 그림이 `c55:rates`이고 `병원 전체` 줄 글이 skip과 상관없이 같음을 더하고, AC-10050.11의 다섯 분 문턱 시험(원장님 다섯 분 자료 · 한 분 뺌)을 더한다. 원장님 다섯 · 열 분 자료가 필요하면 `fixtures/people.ts`에 지어낸 이름 상수를 더한다. 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1 · 3 · 10분 × 1440 · 1024 사진을 찍어 가로 넘침 0 · 카드 밖 넘침 0을 확인한다(design.md §32 위험).

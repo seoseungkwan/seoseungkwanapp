@@ -798,3 +798,79 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - 표 방향(12-06 사용자 "원장이 10명이여도 다 보이는거지"): 원장님이 줄, 만든 줄(약·처방)이 칸. 머리 `['원장님', ...줄 이름]`(줄 이름 = `lines[row.line]?.name ?? '줄 {차례}'`), 줄은 `docCols(view, ctx)` 차례(체크로 뺀 원장님 없음), 칸은 줄마다 위 칸 글. 원장님이 열 분이어도 줄이 늘 뿐 옆으로 밀리지 않는다. `rowKeys` 없음.
 - `custom/people.tsx` `LineTable`: `split` 값(LinesPart kind='dose'일 때만 참)을 받아 숫자 칸 글을 첫 ` · `에서 나눠 `<span class="block font-semibold">` + `<span class="block text-caption text-muted">`로 그린다. 칸 class(`ds.table.tdNum`, 줄바꿈 없음)는 그대로라 좁으면 감싸개가 옆으로 밀린다. 받은 HTML은 fallback 표(한 줄 글)를 그대로 쓴다.
 - 위험: 줄 높이가 44px → 두 줄(약 50px)로 조금 커지고, 원장님 열 분이면 줄 열 개(약 500px)로 카드가 길어짐. 만든 줄이 많으면(대여섯 줄 넘게) 칸이 옆으로 밀림 — 줄은 병원이 몇 개만 만드는 것이라 받아들임.
+
+## 32. 원장님 1 · 3 · 10분 모두 깔끔하게 (TASK-57~61, REQ-10048~10052, 12-06)
+- 시안 docs/mockups/board-many-doctors(`?n=10|3|1`, `&w=1024`, `&tbl=1`, `&old=1`) · 승인은 notes.md(본 창이 목표 표 문턱만 4 → 2). 시안과 다르게 정한 것 셋: (1) 색은 원장님마다 고정하지 않고 §28대로 보이는 차례(범위 밖에 까닭), (2) 받은 HTML도 두 줄 칸(아래 '받은 HTML'), (3) 카드 표 합계 줄 굵게 · c34 머리 줄바꿈은 하지 않음(범위 밖). 원장님 체크 칸(REQ-10044)은 그대로다.
+- 문턱은 모두 '보이는 원장님 수'(체크로 뺀 분을 지운, 그 카드가 지금 줄을 그리는 목록)로 센다 — c57 · c54 · 위 칸 5분, c60 · c39 2분. 원장님 한 분 모양만 병원 자료 `PeopleSlice.single`(collect/people.ts `singleOf`, 지금 카드 `SINGLE` 판단과 같음)로 정한다. 원장님 탭 모델 밖(StatsBoard.tsx · models/retention.ts)은 이 값을 꼭 `data.slices.people?.single === true`로 읽는다 — `BoardSlices.people`은 타입으로는 꼭 있지만 지금 시험 자료에 people 조각이 없다(`fixtures/retention.ts` `retentionBoard`는 `slices: { retention }`뿐, `StatsBoard.test.tsx`는 `slices: {}`). 바로 `.single`을 읽으면 그 시험들이 깨지므로 조각이 없으면 '한 분 아님'으로 보고 지금 시험이 그대로 지난다. models/people.ts의 `doctorCard` 안 `p.single`은 조각이 있을 때만 불리므로 그대로다.
+
+### 타입 (`src/types/statsBoard.ts`, TASK-58)
+```ts
+export type TableModel = {
+  head: string[]; rows: (string | number | null)[][]; lefts: number[]; rowKeys?: string[]; children?: Record<string, (string | number | null)[][]>
+  split?: boolean                    // 칸 글을 첫 ' · '에서 두 줄로(AC-10049.1 · AC-10049.2)
+  tips?: (string | null)[][]         // 칸 풍선(td title), rows와 같은 모양(AC-10049.3)
+}
+// Viz 두 칸에 선택 칸 하나씩
+  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number }[]; keepNames?: boolean }        // AC-10049.6
+  | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit; docRows?: boolean }    // AC-10049.5
+// 원장님 탭 특수 부품 자료(모델이 만들고 custom/people.tsx가 그림 — 모델이 React 파일을 부르지 않게 타입은 여기)
+export type RateCell = { text: string; value: number | null; tip: string | null }
+export type RatesData = { rows: { name: string; total: boolean; fresh: RateCell; again: RateCell }[] }                 // 'c55:rates'
+export type GoalCell = { text: string; tip: string | null; good: boolean }
+export type GoalsData = { rows: { name: string; visits: GoalCell; newPatients: GoalCell; revenue: GoalCell }[] }        // 'c60:goals'
+```
+- 선택 칸이라 지금 모델 · 시험 자료 · 받은 HTML 자료는 그대로 맞다(받는 HTML은 slice만 담고 모델은 보기 꾸러미가 다시 만든다).
+
+### 그리기 (TASK-58)
+- `viz/Table.tsx`: 기본 `limit` 10 → 12(단추 글은 지금 틀 `${limit}줄만 보기` 그대로라 `12줄만 보기`). `export function SplitText({ text, strong }: { text: string; strong: boolean })` — 첫 ` · `가 없으면 글 그대로, 있으면 `<span class="block{strong ? ' font-semibold' : ''}">앞</span><span class="block text-caption text-st-muted">뒤</span>`. 칸 그리기에서 `table.split`이면 `<SplitText text={cellText(cell)} strong={!left} />`, 아니면 지금 `cellText(cell)`. `Line`에 `tips: (string | null)[]`(원래 줄 차례 i의 `table.tips?.[i]`)를 실어 줄 세우기 뒤에도 칸 title이 따라간다(펼친 코드 줄은 tips 없음). `table.split`이면 `keep`(`format.ts` `isZeroRow`, AC-10004.6)을 쓰지 않아 값 칸이 모두 0 · `–`인 원장님 줄도 남는다(AC-10049.1) — split 없는 표는 지금처럼 접는다. 칸 `whitespace-nowrap` · 높이 class는 두 줄이어도 그대로(`h-8.5`는 최소 높이처럼 늘어남).
+- `custom/people.tsx` `LineTable`: `split` prop 대신 `table.split`을 읽고 `SplitText`(viz/Table.tsx)를 쓴다(이름 칸 strong 거짓 · 숫자 칸 참 — 지금 `SplitCell`의 `text-muted`는 `text-st-muted`로 같아짐). `table.tips`도 `title`로. `LinesPart`는 `kind`로 두 줄을 정하지 않는다.
+- 새 부품 둘(같은 파일, `CUSTOM`에 열쇠 더함 → 원장님 탭 열쇠 넷):
+  - `'c55:rates'`: `ratesOf(data: unknown): RatesData | null`(모양 검사 — 지금 `catalogOf`처럼, 아니면 null → `LineTable fallback`). 표 class는 `LineTable`과 같은 `ds.table.*`. 값 칸 = `flex items-center gap-2`: 막대 바탕 `relative h-2 min-w-7 flex-1 overflow-clip bg-st-h0` + 채움(`absolute inset-y-0 left-0 bg-accent`, 병원 전체 줄 `bg-st-ink-2`, `style.width = min(100, value)%`) + 글 `min-w-11.5 text-right font-semibold`. value null이면 글만. 병원 전체 줄은 이름 칸 `font-semibold`. tip은 `td title`.
+  - `'c60:goals'`: `goalsOf(data: unknown): GoalsData | null`. 같은 `ds.table.*` 표, 값 칸 오른쪽 맞춤, `good`이면 `font-semibold text-positive`, tip은 `td title`.
+  - 둘 다 `mode`와 상관없이 같은 모양이고(받은 HTML은 Viz가 부품 대신 fallback 표를 그림 — 지금 규칙) 저장소 · 네트워크를 부르지 않는다.
+- `viz/Blocks.tsx`:
+  - `HeatBlock`: `viz.docRows`면 머리 첫 칸 `w-23`(92px), 줄 머리 `truncate` + `title={row}`, 칸 머리 `whitespace-normal break-keep`(아니면 지금 `whitespace-nowrap`), 칸 글 = `fmtNumber(v, 1) + (viz.unit === '%' ? '%' : '')`, title = `${row} · ${col} · ${칸 글}`(빈 칸 `… · 없음`). `docRows`가 없으면 지금 줄 그대로.
+  - `HBarsBlock`: `viz.keepNames`면 좁을 때 줄을 grid 대신 `flex flex-wrap items-baseline gap-x-2 gap-y-0.5`(이름 `whitespace-nowrap flex-[1_0_auto]`, 값 `ml-auto`, 막대 `basis-full` 맨 뒤) — 넓을 때(`@2xs:`)는 지금 grid 세 칸 그대로. 정확한 class는 일꾼이 Tailwind 4 컨테이너 변형으로 정한다(§30과 같은 방식). 막대 길이 · 값 글 · title · 용어 풀이는 그대로.
+- 이 절의 새 클래스는 AC-204.6 규칙 시험(classes.test.ts) 안이다: 간격은 `gap-2` · `gap-x-2` · `gap-y-0.5` · `px-4` · `py-3`(단계 안), 폭 · 높이(`w-23` · `min-w-7` · `min-w-11.5` · `h-2`)는 간격 규칙 밖, 모서리는 `rounded-st`만, 넘침은 `overflow-clip`(맨 `overflow-hidden` 금지), 글자는 `text-caption` · `text-small` · `text-positive` · `text-st-muted` · `text-st-ink-2`, 굵기는 `font-semibold`(600), 통계 화면 색은 `ST_COLORS` 안(`st-h0` · `st-ink-2` · `st-muted` · 새 `st-doc-*`). 일꾼이 다른 클래스를 쓰면 이 시험으로 확인한다.
+
+### 색 (TASK-57)
+- `globals.css`: `:root` 통계 화면 토큰 줄 아래 `--st-doc-1`~`--st-doc-12`(값은 AC-10048.1), `@theme inline`에 `--color-st-doc-1: var(--st-doc-1);` … 열둘. `theme.test.ts`의 통계 화면 색 토큰 표 `ST_COLOR_TOKENS`(지금 st-* 19색)에 열둘을 더하고 '통계 화면 st-* 19색' 시험 이름 글을 31색으로 — 이 표를 도는 지금 시험(`:root` 값 · `@theme inline` `--color-st-*: var(--st-*)` · 실제 Tailwind `bg-st-*`)이 새 열둘도 저절로 본다. 같은 파일에 실제 Tailwind 시험 하나를 더한다: 지금 `tailwindCss([...])` · `utility(css, selector)` 도우미로 `text-st-doc-12` · `stroke-st-doc-10` · `fill-st-doc-10`을 만들어 규칙 몸통이 `color: var(--st-doc-12)` · `stroke: var(--st-doc-10)` · `fill: var(--st-doc-10)`을 담는지 본다(AC-10048.1 끝 문장).
+- `src/components/ui/classes.test.ts`(AC-204.6 규칙 시험): 통계 화면 허용 색 `ST_COLORS`에 `st-doc-1`~`st-doc-12`를 더한다(→ `text-` · `bg-` · `border-` 허용, `/28` 같은 투명도는 지금처럼 통과). `ST_TOKEN_UTILITY`가 통계 화면 파일 밖이든 안이든 `fill-st-*` · `stroke-st-*`를 잡으므로, `STATS_SCREEN_CLASSES`에 `fill-st-doc-{1..12}` · `stroke-st-doc-{1..12}`를 따로 더한다(이 열두 토큰만 — 다른 st-* 토큰의 fill · stroke는 지금처럼 막힘). 그래야 `InjWeekPaper.tsx`의 `stroke-st-doc-*` · `fill-st-doc-*`가 규칙 시험을 지난다.
+- `viz/Charts.tsx` `SERIES` = `[{ text: 'text-st-doc-1', bg: 'bg-st-doc-1' }, … 12]`(글자 그대로 — Tailwind가 소스에서 클래스를 찾음). `seriesAt` · 쓰는 곳(선 · 쌓은 칸 · 원 그래프 · 범례)은 그대로.
+- `report/InjWeekPaper.tsx`: `DOT` · `LINE` · `FILL` · `SOFT` 네 목록을 `bg-st-doc-{1..10}` · `stroke-st-doc-{1..10}` · `fill-st-doc-{1..10}` · `bg-st-doc-{1..10}/28` 열 개씩으로(글자 그대로). `pick`(k mod 길이)은 그대로라 열 분까지 색이 겹치지 않는다. `FATE_BG` · `TONE_PILL` · 그 밖 `cat-*`는 그대로. 종이 시험 세 파일의 `CAT` 목록 · `bg-cat-1/2` 기대값을 새 열 색으로 바꾼다.
+- 주차별 종이 색은 `sections/DoctorBars.tsx` `CAT_FILL`이 아니라 종이 파일 안 네 목록이다(`CAT_FILL`은 지금 어디서도 그리지 않는 옛 `DoctorRxSection`만 씀). 그래서 종이 네 목록을 열로 늘리고 `CAT_FILL`은 그대로 둔다(범위 밖).
+
+### 모델 — 원장님 탭 (`models/people.ts`, TASK-61)
+- c24: viz = `{ kind: 'hbars', keepNames: true, rows: doctorBars(rows, ctx) }` — rows = 신환 > 0인 모든 원장님 줄마다 `{ label: 이름, value: n, text: '{n}명 · {p}%' }`(n = `formatCount`, p = `pctText(pct1(n, total))`), doctorBars가 뺀 원장님 줄을 지우고 skip이 있을 때만 max를 둔다. `compare: null`. 원 그래프 · `DROPPED_DOCTORS` 조각을 지운다(`models/skip.ts`의 `DROPPED_DOCTORS`도 쓰는 곳이 없어 지움).
+- c52 `table`: `{ head: ['원장님', ...once.months.map(monthLabel)], rows: names.map(name → [name, ...months.map(cell)]), lefts: [0], split: true, tips }` — cell = `'{rate.toFixed(1)}% · {formatCount(once)}/{cnt(newPatients, 명)}'` 또는 `–`, tip = AC-10050.3 — `그 달 신환 없음`은 `rows`에 그 달 줄이 있고(불러온 달) 그 원장님 신환이 0명(원장님 줄 없음 · 0)일 때만, 그 달 줄이 없으면(불러오지 않은 달) 칸 `–` · tip null.
+- c53a `table`: 원장님 줄(`cols`) × 달 칸, 칸 `pctText`. 머리 글은 `cols.filter(({ i }) => rateOf30(i, latest) !== null).slice(0, SHOWN)`.
+- c53b `table`(= fallback): `{ head: ['원장님', '7일 안', '14일 안', '30일 안'], rows: cols.map(({ doctor, i }) → [doctor, ...windows.map(w → 칸)]), lefts: [0], split: true }`, 칸 = 무리 > 0이면 `'{pctText(rateAt(w, i))} · {cnt(cohort, 명)} 중 {cnt(within, 명)}'`, 아니면 `–`. 자료(무리 · 안에 온 수)는 지금 `d7 · d14 · d30`의 `cohort.sum[i]` · `within.sum[i]` 그대로라 새 셈이 없다.
+- c53d `table`에 `split: true`만 더한다.
+- c57: `rows.length >= 5`(rows = 접수 있는 · 보이는 원장님 줄)이면 `viz = { kind: 'heat', rows: rows.map(r → r.name), cols: labels, cells, unit: '건', docRows: true }`, 아니면 지금 선.
+- c54: `doctors.length >= 5`(byClinic · shownDoc 뒤)이면 탭마다 `{ kind: 'heat', rows: doctors, cols: recent.map(label), cells: doctors.map(d → recent.map(week → textValue(rateText(week, d, group)))), unit: '%', docRows: true }`, 아니면 지금 선.
+- c55: 탭마다 `{ kind: 'custom', key: 'c55:rates', data, fallback }`(AC-10050.9). 칸은 `view.rows`의 `cells[g * 2]`(신환) · `cells[g * 2 + 1]`(재진), 막대 값 `textValue(cell.text)`, 풍선은 `cell.sub`(`{a}/{b}`)로.
+- c60: 목표가 하나라도 있는 보이는 원장님 이름(목표 줄 차례, 같은 이름 하나)이 둘 이상이면 `viz = { kind: 'custom', key: 'c60:goals', data, fallback }`(AC-10050.10), 아니면 지금 `progress`. 막대 · 표 · 가장 많이 채운 원장님은 지금 셈 그대로.
+- 원장님 다섯 분 이상 시험 자료는 `peopleSources(period, { doctors })`에 이름 다섯 · 열을 넘겨 만든다(지어낸 이름, 필요하면 `fixtures/people.ts`에 상수 하나).
+
+### 모델 — 재방문 탭 (`models/retention.ts`, TASK-60)
+- c34: `card` 안 맨 앞에서 `data.slices.people?.single === true`이면 원장님 한 분 모델(AC-10051.2, 글은 이 파일 상수). 그 밖 viz = `{ kind: 'table', table, sortable: false, expandable: false, clickRows: false }`, table = `{ head: ['원장님', '같은 원장님', '다른 원장님', '30일 안에 안 옴'], rows, lefts: [0], split: true }` — rows = `ordered` 줄마다 `['{이름} · 신환 {people(cohort)}', ...세 비율 share]` + 맨 아래 `['전체 · 신환 {people(total.cohort)}', ...세 비율]`. 문장 줄(sentences)은 지운다(§20 '34 신환 행방 → sentences' 줄은 이것이 이긴다).
+- c39: `doctors.length >= 2`일 때만 `원장님별` 탭. `tabs.length === 1`이면 `viz = tabs[0].viz`, 0이면 null, 그 밖 `{ kind: 'tabs', tabs }`.
+
+### 화면 (TASK-59)
+- `StatsBoard.tsx`: 파일 안 상수 `ONE_DOCTOR_KEEP: readonly ItemId[] = ['c60']`와 `export function boardItems(tab: BoardTabId, data: BoardData): BoardItem[]`(people · `data.slices.people?.single === true`이면 `itemsOf(tab)`을 KEEP으로 거름, 그 밖 `itemsOf(tab)`). 탭 줄 숫자(`tabs`)와 `TabBody`의 `items` · `groups`(카드가 하나 이상인 묶음만) · `toc` · 탭 머리 수가 이것을 쓴다(`useMemo` 의존에 `single`). `TabBody`는 `tab === 'people' && single`이면 `SummaryRow` 대신 안내 카드(`div` — `flex items-center gap-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card`류, 정보 아이콘 `aria-hidden`)를 그린다. `GroupBlock.tsx` · `BoardToc.tsx`는 받은 목록을 그리므로 고치지 않는다.
+- `SummaryRow.tsx`: `cellsOf`에서 `tab === 'people'`이고 보이는 원장님(`shownDoctors` − `진료의 미지정`) ≥ 5면 `topCells(model, doctors)`로 칸 넷을 만든다 — 카드 50 모델(지금 `modelOf('c50')`, 흐림이면 지금처럼 전체 값)의 stat4 칸 가운데 이름표가 보이는 원장님인 칸을 값 큰 차례(같으면 병원 원장님 차례)로 앞 자리에 채우고, 셋이 안 되면 매출 칸이 없는 보이는 원장님을 병원 원장님 차례로 남은 자리에 `–`로 채운다 + `그 밖 {k}분 매출`(k = 앞 세 칸 밖 보이는 원장님 수, 값 · 변화는 그 가운데 매출 칸이 있는 분만 더함 — 없으면 `–`, AC-10052.3, 변화 합은 작은 함수 `sumDelta(cells)`). 칸 `item`은 모두 `c50`(누르면 카드 50). 2~4분이면 지금 `shownCells` 그대로. 칸 수가 넷이라 `COLS`는 그대로.
+
+### 받은 HTML
+- 받은 HTML(`mode='report'`)도 통계 탭과 같은 `Table` · `HeatBlock` · `HBarsBlock` 부품이다. 특수 부품은 지금처럼 그리지 않고 fallback 표를 `Table`로 그리며, [표로 보기]도 `Table`(모델 `table`)이다. 그래서 `split` 표는 받은 HTML에서도 두 줄로 보인다 — 받는 자료(slice)와 표 글(`tableTsv` 복사 포함)은 한 줄 글 그대로다. Table에 모드를 넘겨 받은 HTML만 한 줄로 두는 길도 있으나(Viz · BoardCard에서 `mode === 'report'`를 넘기는 두 줄), 같은 표가 앱과 파일에서 다르게 보이고 코드가 늘어 가장 작은 길(모드 없음)을 골랐다(AC-10047.1 끝 문장을 AC-10049.1이 대신함).
+
+### 글 · 다른 절과의 관계
+- 새 화면 글은 시안 notes.md '새로 생긴 화면 글' 그대로이고 §19 피할 말이 없다. registry.ts(제목 · 도움말 · 묶음 · `SUMMARY_CELLS`)와 §19 표 가운데 registry.test.ts가 읽는 줄(근거 registry.ts)은 바뀌지 않는다 — registry.test.ts 그대로.
+- §19-C의 c52 · c53b '칸 이름' 줄(근거 models/people.ts)과 §20의 '34 신환 행방 → sentences' · '55 → hbars' · '57 · 54 → lines'(다섯 분 이상일 때) 줄은 이 절과 REQ-10050 · REQ-10051이 이긴다. §28의 'c24 원 그래프 `체크 푼 원장님` 조각'은 AC-10050.2가 이긴다.
+
+### 위험
+- `SERIES`는 원장님 그림만이 아니라 모든 여러 줄 · 쌓은 칸 · 원 그래프 색 차례라, 원장님 탭 밖 카드도 셋째 줄 · 칸 · 조각부터 색이 바뀐다(첫 둘은 같은 값). 열두 색은 시안이 dataviz 검사(밝기 · 색약 이웃 구분 · 바탕 대비 3:1)를 지났다. 원장님 그림만 따로 하려면 Viz 타입에 표시가 필요해 이번에는 하지 않는다.
+- 주차별 종이(인쇄물)의 원장님 색 2~5번이 바뀐다(1번 파랑은 같음) — 지난달 인쇄본과 색이 다르다.
+- `single`은 보는 기간 자료로 정해져(비트 원장님 표 · 처방 칸 · 원장님 합계), 짧은 기간에 한 분만 진료했으면 원장님 탭이 접힌다(지금 카드 '원장님 한 분' 규칙과 같은 판단).
+- `keepNames`는 이름이 그림 폭보다 길면(열 글자 넘게) 넘칠 수 있다 — 원장님 이름은 짧아 받아들임.
+- 원장님 줄 표가 길어진다(열 분이면 c52 · c53a · c53b · c53d · c34 열 줄, 두 줄 칸은 줄 높이 약 50px). 시안이 1440 · 1024에서 가로 넘침 0을 확인했다. jsdom은 폭을 계산하지 않으므로 Phase 23을 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1 · 3 · 10분 · 1440 · 1024를 찍어 `scrollWidth ≤ innerWidth` · 카드 밖 넘침 0을 확인한다.
+- 줄 접기: split 표(c52 · c53b · c53d · c34)는 값 칸이 모두 `–`인 원장님 줄도 접지 않는다(AC-10049.1). split 없는 원장님 줄 표(c53a 표 · c55 · c60 fallback)는 받은 HTML · [표로 보기]에서 지금처럼(AC-10004.6) 값 칸이 모두 `–`인 줄을 접는다 — 그 기간 자료가 전혀 없는 원장님 줄은 그 표에서 빠진다(특수 부품 `LineTable` · `c55:rates` · `c60:goals`는 다 그림).
