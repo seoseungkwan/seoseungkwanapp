@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { EXTENSION_ID } from '@/lib/bridge/extensionId'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
-import { borrowScreenCall, enterBackground } from './bitLane'
-import { INPUT_QUIET_MS, useBridge } from './useBridge'
+import { borrowScreenCall, enterBackground, enterScreen, leaveScreen, wantBackground } from './bitLane'
+import { INPUT_QUIET_MS, PARK_CHECK_MS, PARK_IDLE_MS, useBridge } from './useBridge'
 
 // 화면이 쓰는 통로 훅 (design.md 6-1, REQ-006). 진짜 connectScreenBridge·connectBridge에 가짜 chrome.runtime(Port)만 넣는다.
 // "새 도우미가 있어요"를 시험하려고 웹이 아는 최신 도우미만 0.4.0으로 올린다(막는 기준 MIN_HELPER는 그대로 0.3.0)
@@ -516,5 +516,329 @@ describe('useBridge: 화면 통로 빌려주기 (google-link AC-8513.4)', () => 
     renderHook(() => useBridge(), { wrapper: inView(VIEWING) })
     await act(async () => {})
     expect(borrowScreenCall()).toBeNull()
+  })
+})
+
+// ── stats-board: 쉬는 화면은 통로를 비켜 줌(REQ-10039, design.md 24절) ──
+// 저절로 올리기가 통로를 바라는(wantBackground) 동안 ready 화면의 통로가 2분 조용하면 15초마다 보다가 쉰다: 확장 연결만 닫고 차례에서 빠지며
+// 빌려주기를 거둔다. 훅 값(state·hello·helloError·helperUpdateAvailable)은 쉬는 동안·깨는 동안 그대로다.
+// 시계는 setInterval·Date만 흉내 낸다(약속·React·Worker 포트는 진짜로 돈다)
+type TestWorker = { postMessage: Mock<(message: unknown, transfer: Transferable[]) => void> }
+
+describe('useBridge: 쉬는 화면 (stats-board AC-10039)', () => {
+  let wants: (() => void) | null = null
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    vi.setSystemTime(new Date('2026-12-06T01:00:00Z'))
+  })
+  afterEach(() => {
+    cleanup()
+    wants?.()
+    wants = null
+    vi.useRealTimers()
+  })
+
+  /** 약속 사슬과 React 갱신을 다 돌린다(진짜 setTimeout 0) */
+  const flush = () =>
+    act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    })
+  const pass = async (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms)
+    })
+    await flush()
+  }
+  /** 통로가 풀려 있나(쉰 화면은 차례에서 빠짐) — 잡았으면 바로 놓는다 */
+  const laneFree = () => {
+    const release = enterBackground(vi.fn())
+    release?.()
+    return release !== null
+  }
+
+  async function readyScreen(worker?: TestWorker) {
+    const fake = fakeChrome()
+    const hook = renderHook(() => useBridge(worker ? { worker } : undefined))
+    expect(fake.port().last()).toMatchObject({ cmd: 'hello' })
+    helloOk(fake.port())
+    await flush()
+    expect(hook.result.current.state).toBe('ready')
+    return { fake, ...hook }
+  }
+
+  /** 쉬게 둔다: 바람을 걸고 2분 넘게 조용히 */
+  async function parked(worker?: TestWorker) {
+    const t = await readyScreen(worker)
+    wants = wantBackground()
+    await pass(PARK_IDLE_MS + PARK_CHECK_MS)
+    expect(t.fake.port().disconnected).toBe(true)
+    return t
+  }
+
+  it('AC-10039.1: 바람이 있고 통로 일이 2분 없으면 15초마다 보다가 쉰다 — 확장 연결만 닫고 차례에서 빠지며 빌려주기를 거둔다', async () => {
+    const worker = { postMessage: vi.fn() }
+    const { fake } = await readyScreen(worker)
+    expect(borrowScreenCall()).not.toBeNull()
+    expect(laneFree()).toBe(false)
+    wants = wantBackground()
+    await pass(PARK_IDLE_MS - PARK_CHECK_MS)
+    expect(fake.port().disconnected).toBe(false)
+    await pass(PARK_CHECK_MS * 2)
+    expect(fake.port().disconnected).toBe(true)
+    expect(fake.ports).toHaveLength(1)
+    expect(laneFree()).toBe(true)
+    expect(borrowScreenCall()).toBeNull()
+    // Worker 포트는 그대로(bridge-port를 다시 보내지 않음)
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10039.1: 바람이 없으면(그날 할 일이 끝남) 오래 조용해도 쉬지 않는다', async () => {
+    const { fake } = await readyScreen()
+    await pass(PARK_IDLE_MS * 3)
+    expect(fake.port().disconnected).toBe(false)
+    expect(laneFree()).toBe(false)
+  })
+
+  it('AC-10039.1: 답을 기다리는 call이 있으면 쉬지 않고, 답이 온 뒤 2분이 지나야 쉰다', async () => {
+    const { fake, result } = await readyScreen()
+    wants = wantBackground()
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await pass(PARK_IDLE_MS * 3)
+    expect(fake.port().disconnected).toBe(false)
+    answer(fake.port(), { type: 'error', code: 'E-BIT-NOT-FOUND' })
+    await checking
+    await pass(PARK_IDLE_MS - PARK_CHECK_MS)
+    expect(fake.port().disconnected).toBe(false)
+    await pass(PARK_CHECK_MS * 2)
+    expect(fake.port().disconnected).toBe(true)
+  })
+
+  it('AC-10039.1·AC-10039.7: 빌려준 부르기(수납 넣기 sheet.*)가 답을 기다리는 동안도 통로 일로 세어 쉬지 않는다', async () => {
+    const { fake } = await readyScreen()
+    wants = wantBackground()
+    act(() => {
+      void borrowScreenCall()!.call('sheet.status', {}).catch(() => undefined)
+    })
+    await pass(PARK_IDLE_MS * 3)
+    expect(fake.port().disconnected).toBe(false)
+  })
+
+  it('AC-10039.1: 2분 안에 통로 일이 있었으면 그 뒤 2분이 지나야 쉰다(15초 사이에 끝난 일도 셈)', async () => {
+    const { fake, result } = await readyScreen()
+    wants = wantBackground()
+    await pass(100_000)
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    answer(fake.port(), { type: 'error', code: 'E-BIT-NOT-FOUND' })
+    await checking
+    await pass(110_000)
+    expect(fake.port().disconnected).toBe(false)
+    await pass(30_000)
+    expect(fake.port().disconnected).toBe(true)
+  })
+
+  it('AC-10039.1: ready가 아닌 화면(도우미 없음)은 쉬지 않는다', async () => {
+    const fake = fakeChrome()
+    const { result } = renderHook(() => useBridge())
+    answer(fake.port(), { type: 'error', code: 'E-HELPER-MISSING' })
+    await flush()
+    expect(result.current.state).toBe('no-helper')
+    wants = wantBackground()
+    await pass(PARK_IDLE_MS * 3)
+    expect(fake.port().disconnected).toBe(false)
+  })
+
+  it('AC-10039.2: 쉬는 동안 훅 값(state·hello·helloError·helperUpdateAvailable)은 쉬기 전 그대로다', async () => {
+    const { result } = await readyScreen()
+    const before = result.current
+    wants = wantBackground()
+    await pass(PARK_IDLE_MS + PARK_CHECK_MS)
+    expect(laneFree()).toBe(true)
+    expect(result.current.state).toBe('ready')
+    expect(result.current.hello).toBe(before.hello)
+    expect(result.current.helloError).toBeNull()
+    expect(result.current.helperUpdateAvailable).toBe(before.helperUpdateAvailable)
+  })
+
+  it('AC-10039.3·AC-10039.2: 쉬는 동안 call을 부르면 다시 붙어 hello부터 묻고 ready면 그 call을 보낸다. 같은 hello면 훅 값은 그대로다', async () => {
+    const { fake, result } = await parked()
+    const before = result.current.hello
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await flush()
+    expect(fake.ports).toHaveLength(2)
+    expect(fake.port().sent).toHaveLength(1)
+    expect(fake.port().last()).toMatchObject({ cmd: 'hello' })
+    expect(result.current.state).toBe('ready')
+    expect(laneFree()).toBe(false)
+    helloOk(fake.port())
+    await flush()
+    expect(fake.port().last()).toMatchObject({ cmd: 'bit.check' })
+    answer(fake.port(), { type: 'error', code: 'E-BIT-NOT-FOUND' })
+    expect(((await checking) as BridgeError).code).toBe('E-BIT-NOT-FOUND')
+    expect(result.current.hello).toBe(before)
+    expect(result.current.state).toBe('ready')
+    expect(result.current.helloError).toBeNull()
+  })
+
+  it('AC-10039.3·AC-10039.2: 저절로 올리기가 통로를 쥐고 있으면 끊기를 알리고 놓인 뒤 붙는다. 기다리는 동안 훅 값은 그대로다', async () => {
+    const { fake, result } = await parked()
+    const before = result.current.hello
+    const stop = vi.fn()
+    const release = enterBackground(stop)!
+    expect(release).toEqual(expect.any(Function))
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.stream('stats.rows', { from: '2026-09-01', to: '2026-11-13' }).catch((e: unknown) => e)
+    })
+    await flush()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(fake.ports).toHaveLength(1)
+    expect(result.current.state).toBe('ready')
+    expect(result.current.hello).toBe(before)
+    act(() => release())
+    await flush()
+    expect(fake.ports).toHaveLength(2)
+    expect(fake.port().last()).toMatchObject({ cmd: 'hello' })
+    helloOk(fake.port())
+    await flush()
+    expect(fake.port().last()).toMatchObject({ cmd: 'stats.rows' })
+    answer(fake.port(), { type: 'end', count: 0, bytes: 0, sha256: '0'.repeat(64) })
+    expect(await checking).toEqual({ id: expect.any(String), count: 0 })
+    expect(result.current.hello).toBe(before)
+  })
+
+  it('AC-10039.3: 쉬는 동안 retry()는 새 Worker 포트 없이(attempt 그대로) 깨기만 하고, 깨어 ready면 빌려주기를 다시 건다', async () => {
+    const worker = { postMessage: vi.fn() }
+    const { fake, result } = await parked(worker)
+    expect(borrowScreenCall()).toBeNull()
+    act(() => result.current.retry())
+    await flush()
+    expect(fake.ports).toHaveLength(2)
+    expect(fake.port().last()).toMatchObject({ cmd: 'hello' })
+    expect(result.current.state).toBe('ready')
+    helloOk(fake.port())
+    await flush()
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+    expect(result.current.state).toBe('ready')
+    expect(borrowScreenCall()).toMatchObject({ helperVersion: '0.4.0', extensionVersion: '0.1.0' })
+  })
+
+  it('AC-10039.3: 깨어 받은 hello가 다르면(도우미 판) 새 값을 보인다', async () => {
+    const { fake, result } = await parked()
+    act(() => result.current.retry())
+    await flush()
+    helloOk(fake.port(), { ...HELLO, helperVersion: '0.3.0' })
+    await flush()
+    expect(result.current.state).toBe('ready')
+    expect(result.current.hello).toMatchObject({ helperVersion: '0.3.0' })
+    expect(result.current.helperUpdateAvailable).toBe(true)
+  })
+
+  it('AC-10039.3: 깨어 받은 hello가 ready가 아니면 그 상태를 보이고, 기다리던 call은 E-BRIDGE-DISCONNECTED로 끝난다', async () => {
+    const { fake, result } = await parked()
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await flush()
+    answer(fake.port(), { type: 'error', code: 'E-HELPER-MISSING' })
+    expect(((await checking) as BridgeError).code).toBe('E-BRIDGE-DISCONNECTED')
+    await flush()
+    expect(result.current.state).toBe('no-helper')
+    expect(borrowScreenCall()).toBeNull()
+  })
+
+  it('AC-10039.3: 깨어 보낸 hello가 오류면 helloError에 그 번호를 보이고, 기다리던 call도 그 번호로 끝난다', async () => {
+    const { fake, result } = await parked()
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await flush()
+    answer(fake.port(), { type: 'result', data: { ...HELLO, extra: 'x' } })
+    expect(((await checking) as BridgeError).code).toBe('E-BRIDGE-BAD-REPLY')
+    await flush()
+    expect(result.current.helloError).toBe('E-BRIDGE-BAD-REPLY')
+    expect(result.current.state).toBe('connecting')
+  })
+
+  it('AC-10039.3·AC-10039.4: 쉬는 동안 Worker가 send(bit.input)를 보내면 깨어 보내고, 쉬기 전에 건 onProgress가 새 연결의 진행 숫자를 받는다', async () => {
+    const worker = { postMessage: vi.fn() }
+    const { fake, result } = await parked(worker)
+    const seen: unknown[] = []
+    let off = () => {}
+    act(() => {
+      off = result.current.onProgress((p) => seen.push(p))
+    })
+    const workerPort = worker.postMessage.mock.calls[0][1][0] as MessagePort
+    workerPort.postMessage({ type: 'send', ticket: 1, cmd: 'bit.input', payload: '{"items":[]}' })
+    await vi.waitFor(() => expect(fake.ports).toHaveLength(2))
+    await flush()
+    helloOk(fake.port())
+    await flush()
+    expect(fake.port().last()).toMatchObject({ cmd: 'bit.input' })
+    const id = fake.port().last().id as string
+    act(() => fake.port().reply({ v: 1, id, type: 'progress', done: 1, total: 2 }))
+    expect(seen).toEqual([{ id, done: 1, total: 2 }])
+    off()
+    act(() => fake.port().reply({ v: 1, id, type: 'progress', done: 2, total: 2 }))
+    expect(seen).toHaveLength(1)
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+    workerPort.close()
+  })
+
+  it('AC-10039.5: 쉬는 동안 화면을 떠나면 통로 차례 수를 두 번 빼지 않고 Worker 포트를 닫는다', async () => {
+    const closing = vi.spyOn(MessagePort.prototype, 'close')
+    const worker = { postMessage: vi.fn() }
+    const { unmount } = await parked(worker)
+    // 다른 화면 하나가 차례에 있다
+    const other = vi.fn()
+    expect(enterScreen(other)).toBe(true)
+    closing.mockClear()
+    unmount()
+    expect(closing).toHaveBeenCalled()
+    closing.mockRestore()
+    expect(laneFree()).toBe(false)
+    leaveScreen(other)
+    expect(laneFree()).toBe(true)
+  })
+
+  it('AC-10039.5: 깨는 중(차례 기다림)에 화면을 떠나면 기다리던 call은 E-BRIDGE-DISCONNECTED로 끝나고, 놓여도 붙지 않으며 차례에서도 빠진다', async () => {
+    const { fake, result, unmount } = await parked()
+    const release = enterBackground(vi.fn())!
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await flush()
+    unmount()
+    expect(((await checking) as BridgeError).code).toBe('E-BRIDGE-DISCONNECTED')
+    act(() => release())
+    await flush()
+    expect(fake.ports).toHaveLength(1)
+    expect(laneFree()).toBe(true)
+  })
+
+  it('AC-10039.5: 깨는 중(hello 기다림)에 화면을 떠나면 기다리던 call은 E-BRIDGE-DISCONNECTED로 끝나고 차례에서 빠진다', async () => {
+    const { fake, result, unmount } = await parked()
+    let checking: Promise<unknown> = Promise.resolve()
+    act(() => {
+      checking = result.current.call('bit.check', {}).catch((e: unknown) => e)
+    })
+    await flush()
+    expect(fake.ports).toHaveLength(2)
+    unmount()
+    expect(((await checking) as BridgeError).code).toBe('E-BRIDGE-DISCONNECTED')
+    expect(fake.port().disconnected).toBe(true)
+    expect(laneFree()).toBe(true)
   })
 })

@@ -1,16 +1,37 @@
 // 화면이 쓰는 통로 입구(design.md 5절·6-1, AC-004.11) [환자 자료 구역]. 화면은 Worker 객체만 넘긴다.
 // 환자 자료 조각·end·abort와 Worker가 만든 보낼 글자(store.save·bit.input)는 여기서 만든 MessageChannel 포트로만
 // Worker와 오간다. 화면이 받는 것은 상태·숫자·검사한 답·진행 숫자·{id, count}·오류 번호뿐이고 send는 없다
-import type { Bridge, ChromeRuntimeLike, ChunkSink, PatientSendCommand } from '@/types/bridge'
+// 쉬는 화면(spec stats-board REQ-10039, design.md 24절): Worker 포트는 이 입구 하나가 사는 동안 하나다. 확장 연결(connectBridge)만
+// park()로 닫고(포트 그대로, AC-10039.1), 쉬는 동안 온 call·stream·hello·Worker send는 줄에 넣고 deps.wake(차례 잡기만)를 한 번 부른다.
+// 깸은 여기 한 곳이 맡는다: 참이면 같은 포트로 새 확장 연결을 열어 hello를 먼저 묻고(connectBridge는 ready 전 다른 명령을 거절), ready면
+// 줄을 온 차례대로 보내고 아니면 오류 번호로 끝낸다(상태만 다르면 E-BRIDGE-DISCONNECTED). hello 결과는 deps.onWoke로 넘긴다(AC-10039.3).
+// 쉬는 동안·깨는 동안 state()와 onState는 쉬기 전 값 그대로다(AC-10039.2). 진행 듣기는 연결이 바뀌어도 이어진다(AC-10039.4).
+// activity() = 보내는 중인 수와 마지막 일 시각(AC-10039.7)
+import type { Bridge, BridgeState, ChromeRuntimeLike, ChunkSink, HelloResult, PatientSendCommand, Progress } from '@/types/bridge'
 import { connectBridge } from './client'
 import { BridgeError, isRecord } from './protocol'
 
 export type WorkerLike = { postMessage(message: unknown, transfer: Transferable[]): void }
 /** 화면은 보낼 글자를 쥐지 않는다 */
 export type ScreenBridge = Omit<Bridge, 'send'>
+/** 이 통로의 일(AC-10039.7): 보내는 중인 수(답·끝·오류 전)와 마지막 일 시각(hello 답·보냄·답·진행 숫자, 없으면 연 때) */
+export type BridgeActivity = { pending: number; lastAt: number }
+/** 깨어 보낸 hello의 결과: 답 또는 오류 번호 */
+export type WokeResult = { hello: HelloResult } | { code: string }
+/** 쉬고 깨는 화면 입구(useBridge가 쓴다, AC-10039.1·AC-10039.3) */
+export type ParkingBridge = ScreenBridge & {
+  /** 확장 연결만 닫는다(Worker 포트 그대로) */
+  park(): void
+  /** 쉬는 중이거나 깨는 중(새 hello 답 전) */
+  parked(): boolean
+  /** 쉬는 중이면 빈 줄로 깸을 시작한다. 아니면 아무것도 안 한다 */
+  wake(): void
+  activity(): BridgeActivity
+}
 
 /** worker가 없으면(설치 화면) 조각은 울타리 안에서 버린다 */
 const DISCARD: ChunkSink = { chunk() {}, end() {}, abort() {} }
+const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
 
 // 통로 → Worker: {type: 'chunk'|'end'|'abort', …}
 function portSink(port: MessagePort): ChunkSink {
@@ -24,19 +45,140 @@ function portSink(port: MessagePort): ChunkSink {
 /** Worker가 붙인 표(어느 보내기의 답인지). 글자(64자 이하) 또는 정수 */
 const isTicket = (x: unknown): x is string | number =>
   (typeof x === 'string' && x.length >= 1 && x.length <= 64) || Number.isSafeInteger(x)
+const codeOf = (e: unknown) => (e instanceof BridgeError ? e.code : 'E-BRIDGE-REJECTED')
+
+/** 깨기를 기다리는 일: 깨어 ready면 go, 아니면 fail(번호) */
+type Queued = { go(bridge: Bridge): void; fail(code: string): void }
 
 export function connectScreenBridge(deps: {
   runtime: ChromeRuntimeLike | undefined
   worker?: WorkerLike
   newId?: () => string
-}): ScreenBridge {
+  /** 쉬는 동안 일이 오면 통로 차례를 잡는다. 잡으면 참, 정리되면 거짓(AC-10039.3) */
+  wake?: () => Promise<boolean>
+  /** 깨어 보낸 hello의 결과 */
+  onWoke?: (result: WokeResult) => void
+  now?: () => number
+}): ParkingBridge {
+  const now = deps.now ?? Date.now
   let port: MessagePort | null = null
   if (deps.worker) {
     const channel = new MessageChannel()
     port = channel.port1
     deps.worker.postMessage({ type: 'bridge-port' }, [channel.port2])
   }
-  const bridge = connectBridge({ runtime: deps.runtime, sink: port ? portSink(port) : DISCARD, newId: deps.newId })
+  const sink = port ? portSink(port) : DISCARD
+  const stateFns = new Set<(s: BridgeState) => void>()
+  const progressFns = new Set<(p: Progress) => void>()
+  let pending = 0
+  let lastAt = now()
+  const touch = () => {
+    lastAt = now()
+  }
+  /** 듣는 쪽에 마지막으로 알린 상태. 쉬는 동안·깨는 동안 state()는 이 값이다 */
+  let shown: BridgeState = 'connecting'
+  /** 쉬는 중·깨는 중(AC-10039.2) */
+  let resting = false
+  /** 깸을 시작했다(차례 기다림·hello 기다림) */
+  let waking = false
+  let closed = false
+  const queue: Queued[] = []
+
+  const deliver = (s: BridgeState) => {
+    if (s === shown) return
+    shown = s
+    for (const fn of [...stateFns]) fn(s)
+  }
+
+  // 확장 연결 하나를 연다(처음·깰 때). 같은 sink(Worker 포트)로 조각이 간다. 지금 연결의 상태·진행 숫자만 듣는 쪽에 넘긴다
+  const open = (): Bridge => {
+    const next = connectBridge({ runtime: deps.runtime, sink, newId: deps.newId })
+    next.onState((s) => {
+      if (next === conn && !resting) deliver(s)
+    })
+    next.onProgress((p) => {
+      if (next !== conn) return
+      touch()
+      for (const fn of [...progressFns]) fn(p)
+    })
+    return next
+  }
+  let conn = open()
+  shown = conn.state()
+
+  const failQueue = (code: string) => {
+    for (const item of queue.splice(0)) item.fail(code)
+  }
+
+  // 깸(AC-10039.3): 차례 잡기 → 새 연결 → hello 먼저 → ready면 줄을 온 차례대로, 아니면 번호로 끝냄
+  const startWake = () => {
+    if (!resting || waking || closed) return
+    waking = true
+    let asked: Promise<boolean>
+    try {
+      asked = deps.wake ? deps.wake() : Promise.resolve(true)
+    } catch {
+      asked = Promise.resolve(false)
+    }
+    void asked
+      .then(
+        (ok) => ok === true,
+        () => false,
+      )
+      .then((ok) => {
+        if (closed) return
+        if (!ok) {
+          waking = false
+          failQueue(DISCONNECTED)
+          return
+        }
+        const next = open()
+        conn = next
+        counted(next.hello()).then(
+          (hello) => {
+            if (closed || conn !== next) return
+            resting = false
+            waking = false
+            deliver(next.state())
+            deps.onWoke?.({ hello })
+            if (hello.state === 'ready') for (const item of queue.splice(0)) item.go(next)
+            else failQueue(DISCONNECTED)
+          },
+          (e: unknown) => {
+            if (closed || conn !== next) return
+            resting = false
+            waking = false
+            deliver(next.state())
+            const code = codeOf(e)
+            deps.onWoke?.({ code })
+            failQueue(code)
+          },
+        )
+      })
+  }
+
+  // 보내는 중으로 센다(답·끝·오류 전). 보낸 때·끝난 때가 마지막 일 시각이다(AC-10039.7)
+  function counted<T>(work: Promise<T>): Promise<T> {
+    pending += 1
+    touch()
+    const done = () => {
+      pending -= 1
+      touch()
+    }
+    work.then(done, done)
+    return work
+  }
+
+  /** 지금 연결로 보낸다. 쉬는 중이면 줄에 넣고 깬다 */
+  const request = <T,>(run: (bridge: Bridge) => Promise<T>): Promise<T> => {
+    if (!resting) return counted(run(conn))
+    const work = new Promise<T>((resolve, reject) => {
+      queue.push({ go: (bridge) => void run(bridge).then(resolve, reject), fail: (code) => reject(new BridgeError(code)) })
+    })
+    counted(work).catch(() => undefined)
+    startWake()
+    return work
+  }
 
   if (port) {
     const toWorker = port
@@ -45,28 +187,48 @@ export function connectScreenBridge(deps: {
       const m: unknown = event.data
       if (!isRecord(m) || m.type !== 'send' || !isTicket(m.ticket)) return
       const ticket = m.ticket
-      // cmd·payload는 bridge.send가 검사한다(store.save·bit.input, 글자만. 아니면 E-BRIDGE-REJECTED)
-      bridge.send(m.cmd as PatientSendCommand, m.payload as string).then(
+      // cmd·payload는 bridge.send가 검사한다(store.save·bit.input, 글자만. 아니면 E-BRIDGE-REJECTED). 쉬는 중이면 깨어 같은 포트로 답한다
+      request((bridge) => bridge.send(m.cmd as PatientSendCommand, m.payload as string)).then(
         (r) =>
           toWorker.postMessage(
             'id' in r ? { type: 'sent', ticket, ok: true, id: r.id, count: r.count } : { type: 'sent', ticket, ok: true },
           ),
-        (e: unknown) =>
-          toWorker.postMessage({ type: 'sent', ticket, ok: false, code: e instanceof BridgeError ? e.code : 'E-BRIDGE-REJECTED' }),
+        (e: unknown) => toWorker.postMessage({ type: 'sent', ticket, ok: false, code: codeOf(e) }),
       )
     }
   }
 
   return {
-    state: bridge.state,
-    onState: bridge.onState,
-    onProgress: bridge.onProgress,
-    hello: bridge.hello,
-    call: bridge.call,
-    stream: bridge.stream,
-    close() {
-      bridge.close()
-      port?.close()
+    state: () => (resting ? shown : conn.state()),
+    onState(fn) {
+      stateFns.add(fn)
+      return () => void stateFns.delete(fn)
     },
+    onProgress(fn) {
+      progressFns.add(fn)
+      return () => void progressFns.delete(fn)
+    },
+    hello: () => request((bridge) => bridge.hello()),
+    call: (cmd, args) => request((bridge) => bridge.call(cmd, args)),
+    stream: (cmd, args) => request((bridge) => bridge.stream(cmd, args)),
+    close() {
+      closed = true
+      resting = false
+      waking = false
+      conn.close()
+      port?.close()
+      failQueue(DISCONNECTED)
+      deliver(conn.state())
+    },
+    park() {
+      if (resting || closed) return
+      shown = conn.state()
+      resting = true
+      waking = false
+      conn.close()
+    },
+    parked: () => resting,
+    wake: startWake,
+    activity: () => ({ pending, lastAt }),
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { wantsLane } from '@/components/claim/bitLane'
 import { useBridge } from '@/components/claim/useBridge'
 import { addDays, compareYmd, diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
@@ -24,6 +25,8 @@ import { pastArrivalStep } from './gcal/pastArrival'
 // 지난 예약 도착 채우기(spec google-link AC-8536.1·AC-8536.2, design.md 13절): 이은 병원(opts.past.on)의 비트 PC면 60초마다 한 주씩
 // (gcal/pastArrival 계획 — 도우미 CAL_PAST_HELPER 이상은 1년, 아래 판은 62일 안만) 같은 calday 길로 읽어 같은 도착 셈(Worker past)으로 적고,
 // 어디까지 했는지 setArrivalProgress로 남긴다(다른 PC·다음에 이어 한다). 다 하면 onDone 한 번
+// 저절로 올리기가 통로를 바라고(wantsLane) 탭이 보이는 중이면 두 60초 시계는 그 차례를 건너뛴다 — 예약 탭도 2분 뒤 쉬고 저절로 올리기가 도는 동안
+// 다시 깨지 않게(spec stats-board AC-10039.8). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 읽는다. 기간을 바꿀 때의 첫 읽기·찾기는 그대로
 
 export const DAYS_POLL_MS = 60_000
 export const PAST_POLL_MS = 60_000
@@ -35,6 +38,9 @@ const MAX_DAYS = 42
 const REJECTED = 'E-BRIDGE-REJECTED'
 const FAILED = 'E-ANALYZE-FAILED'
 const NAME_MAX = 20
+
+/** 60초 시계가 이번 차례를 건너뛸까(AC-10039.8) */
+const yieldLane = () => wantsLane() && document.visibilityState === 'visible'
 
 type WorkerEventType = 'message' | 'error' | 'messageerror'
 export type CalendarWorkerHandle = WorkerLike & {
@@ -277,7 +283,9 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
   useEffect(() => {
     if (!pastOn) return
     void runPast()
-    const timer = setInterval(() => void runPast(), PAST_POLL_MS)
+    const timer = setInterval(() => {
+      if (!yieldLane()) void runPast()
+    }, PAST_POLL_MS)
     return () => clearInterval(timer)
   }, [pastOn, runPast])
 
@@ -288,7 +296,9 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
     const today = todayInKorea()
     const { from, to } = latest.current
     if (compareYmd(from, today) > 0 || compareYmd(to, today) < 0) return
-    const timer = setInterval(() => void runDays(), DAYS_POLL_MS)
+    const timer = setInterval(() => {
+      if (!yieldLane()) void runDays()
+    }, DAYS_POLL_MS)
     return () => clearInterval(timer)
   }, [bit, key, ready, runDays])
 

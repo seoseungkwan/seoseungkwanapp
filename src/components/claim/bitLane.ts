@@ -13,6 +13,8 @@
 // - 빌려준 화면이 없거나, 하나라도 보내는 중인 요청·스트림이 있거나(busy), 저절로 올리기가 통로를 쥐고 있으면 null이다.
 // - 빌린 부르기는 부를 때마다 다시 본다: 화면이 거뒀거나 그사이 바빠졌으면 화면 call을 부르지 않고 E-BRIDGE-BUSY로 끝난다(다음 차례에 다시).
 //   sheet.* 밖 명령은 E-BRIDGE-REJECTED로 끝난다. 오류는 번호(code)만 싣는다.
+// 통로 바람(spec stats-board REQ-10039 AC-10039.6, design.md 24절): 저절로 올리기가 화면에 밀린 뒤 다음 run이 끝날 때까지 wantBackground로 바람을 쥔다.
+// 쉬는 화면(useBridge)·예약 60초 다시 읽기는 wantsLane()으로 본다. 차례(enterBackground·waitBackground)와는 따로 센다
 // 네트워크·저장소·React·통로 코드가 없는 순수 모듈이다. 차례 상태는 이 쪽의 메모리에만 있다
 
 /** 화면 통로의 숫자 명령 부르기. 오류는 {code: 'E-…'}로 끝난다 */
@@ -42,6 +44,10 @@ export type BitLane = {
   lendScreenCall(lent: LentScreen): () => void
   /** 같은 쪽 화면이 빌려준 통로(sheet.* 만). 빌려준 화면이 없거나 바쁘거나 저절로 올리기가 쥐고 있으면 null */
   borrowScreenCall(): BorrowedCall | null
+  /** 저절로 올리기가 통로를 바란다(AC-10039.6). 돌려준 함수로 거둔다(두 번 불러도 한 번) */
+  wantBackground(): () => void
+  /** 거두지 않은 바람이 있으면 참 */
+  wantsLane(): boolean
 }
 
 /** 빌린 통로로 부를 수 있는 명령(수납 구글 시트 숫자 명령만) */
@@ -145,7 +151,21 @@ export function createBitLane(): BitLane {
     return { call, helperVersion: lent.helperVersion ?? null, extensionVersion: lent.extensionVersion ?? null }
   }
 
-  return { enterScreen, leaveScreen, enterBackground, waitBackground, lendScreenCall, borrowScreenCall }
+  // 거두지 않은 바람(AC-10039.6). 같은 쪽이 둘을 걸어도 따로 센다
+  const wants: object[] = []
+
+  const wantBackground = (): (() => void) => {
+    const token = {}
+    wants.push(token)
+    return () => {
+      const at = wants.indexOf(token)
+      if (at >= 0) wants.splice(at, 1)
+    }
+  }
+
+  const wantsLane = (): boolean => wants.length > 0
+
+  return { enterScreen, leaveScreen, enterBackground, waitBackground, lendScreenCall, borrowScreenCall, wantBackground, wantsLane }
 }
 
 // 앱이 쓰는 차례 하나(이 쪽 안의 모든 화면과 저절로 올리기가 같이 쓴다)
@@ -156,3 +176,5 @@ export const enterBackground = lane.enterBackground
 export const waitBackground = lane.waitBackground
 export const lendScreenCall = lane.lendScreenCall
 export const borrowScreenCall = lane.borrowScreenCall
+export const wantBackground = lane.wantBackground
+export const wantsLane = lane.wantsLane
