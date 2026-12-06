@@ -53,6 +53,14 @@ public class HelperStatsSpeedSqlTests
         StatsSql.PatientDaysSql, StatsSql.VisitSummarySql, StatsSql.VisitDaysSql,
     };
 
+    // 정상수납 매출 셋(spec stats-board REQ-10041): 원본 사본 글 끝에 이 한 덩어리만 붙는다
+    private const string MoneyHint = " OPTION (HASH JOIN)";
+
+    private static readonly string[] MoneyNormals =
+    {
+        StatsSql.DoctorMoneyNormalSql, StatsSql.PatientPayNormalSql, StatsSql.NonPayNormalSql,
+    };
+
     private static string Squash(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
 
     private static string Shape(IEnumerable<SqlParam> parameters) =>
@@ -74,7 +82,7 @@ public class HelperStatsSpeedSqlTests
         }
     }
 
-    [Fact(DisplayName = "AC-3401.2 그 밖의 비트 문장(진료 줄·보고 Patients·접수·사람 줄·매출 Patients·청구 목록)에는 HASH 낱말이 없다")]
+    [Fact(DisplayName = "AC-3401.2 AC-10041.5 그 밖의 비트 문장(진료 줄·보고 Patients·접수·사람 줄·매출 Patients·청구 목록)에는 HASH 낱말이 없다(정상수납 매출 셋 셋만 끝 ' OPTION (HASH JOIN)' 한 번 말고는 없음, 미수입금 셋은 없음)")]
     public void OtherStatementsHaveNoHashWord()
     {
         var others = Sql.All.Concat(StatsSql.All).Concat(StatsSql.Sections).Concat(RevenueSql.Parameters.Keys)
@@ -83,7 +91,18 @@ public class HelperStatsSpeedSqlTests
         {
             Assert.Contains(named, others);
         }
-        foreach (var sql in others) Assert.False(HasHashWord(sql));
+        foreach (var sql in MoneyNormals) Assert.Contains(sql, others);
+        foreach (var sql in others)
+        {
+            // 정상수납 매출 셋(spec stats-board AC-10041.1)은 끝 힌트 한 덩어리를 뗀 글에 HASH 낱말이 없다
+            if (!MoneyNormals.Contains(sql))
+            {
+                Assert.False(HasHashWord(sql));
+                continue;
+            }
+            Assert.EndsWith(MoneyHint, sql, StringComparison.Ordinal);
+            Assert.False(HasHashWord(sql.Substring(0, sql.Length - MoneyHint.Length)));
+        }
         foreach (var sql in HashedStatements) Assert.True(HasHashWord(sql));
     }
 

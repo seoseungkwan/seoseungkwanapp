@@ -452,20 +452,25 @@ ORDER BY Code,u.UidExpDte";
     private const string FinanceRowStartByPatientDay = "SELECT p.OrpOcmNum,p.OrpChtNum,LEFT(p.OrpAccDte,8) PaidDay,p.OrpTotAmt";
     private const string FinanceByPatientDay = "SELECT OrpChtNum,PaidDay,SUM(OrpTotAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
 
+    // 정상수납 매출 셋(원장님·환자·비급여) 글 끝에만 붙이는 잇기 힌트(spec stats-board AC-10041.1, design.md §26). 같은 글이 계획 탓에 달마다 14~24초 걸리던 것이
+    // 이 힌트만으로 0.3초 안팎(결과 같음, 의원 비트 DB 실측). 잇기 차례는 계획기에 두고 방식만 정한다. 미수입금 셋은 이미 빨라 붙이지 않는다.
+    // const여야 한다: static readonly면 아래 셋을 만들 때 아직 null이라 힌트가 소리 없이 빈다
+    private const string HashHint = " OPTION (HASH JOIN)";
+
     /// <summary>
     /// 정상수납 날·원장님 금액 [수납일, 진료의 코드, 총진료비](AC-2701.5). FinanceNormalSql 글에서 원래 도구 BusinessStats.ByDoctor와 같은 두 곳만 바꿨다:
-    /// NativeRows 줄에 진료의(OrpDtrCod)·수납일(OrpAccDte 앞 8자) 칸을 더하고, 끝 SELECT를 수납일·진료의로 묶은 OrpTotAmt 합으로.
+    /// NativeRows 줄에 진료의(OrpDtrCod)·수납일(OrpAccDte 앞 8자) 칸을 더하고, 끝 SELECT를 수납일·진료의로 묶은 OrpTotAmt 합으로. 끝에 HashHint(AC-10041.1).
     /// </summary>
-    public static readonly string DoctorMoneyNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByDoctorDay, FinanceByDoctorDay);
+    public static readonly string DoctorMoneyNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByDoctorDay, FinanceByDoctorDay) + HashHint;
 
     /// <summary>미수입금 날·원장님 금액: FinanceReceivableSql 글에서 DoctorMoneyNormalSql과 같은 두 곳만 바꿨다.</summary>
     public static readonly string DoctorMoneyReceivableSql = Regroup(FinanceReceivableSql, FinanceRowStartByDoctorDay, FinanceByDoctorDay);
 
     /// <summary>
     /// 정상수납 환자·날 금액 [차트번호, 수납일, 총진료비](spec stats-insights AC-6106.1). 원장님별 금액과 같은 기준 줄(NativeRows)에서 같은 두 곳만 바꿨다:
-    /// NativeRows 줄에 수납일(OrpAccDte 앞 8자) 칸을 더하고, 끝 SELECT를 차트번호·수납일로 묶은 OrpTotAmt 합으로. 글자 처리 없는 SUM/GROUP BY다.
+    /// NativeRows 줄에 수납일(OrpAccDte 앞 8자) 칸을 더하고, 끝 SELECT를 차트번호·수납일로 묶은 OrpTotAmt 합으로. 글자 처리 없는 SUM/GROUP BY다. 끝에 HashHint(AC-10041.1).
     /// </summary>
-    public static readonly string PatientPayNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByPatientDay, FinanceByPatientDay);
+    public static readonly string PatientPayNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByPatientDay, FinanceByPatientDay) + HashHint;
 
     /// <summary>미수입금 환자·날 금액: FinanceReceivableSql 글에서 PatientPayNormalSql과 같은 두 곳만 바꿨다.</summary>
     public static readonly string PatientPayReceivableSql = Regroup(FinanceReceivableSql, FinanceRowStartByPatientDay, FinanceByPatientDay);
@@ -475,9 +480,9 @@ ORDER BY Code,u.UidExpDte";
 
     /// <summary>
     /// 정상수납 환자·날 비급여 [차트번호, 수납일, 비급여 금액](spec stats-board AC-10018.2). PatientPayNormalSql과 같은 기준 줄·같은 묶음이고
-    /// 합하는 칸만 OrpNonAmt다(지금 보고 noncoveredAmount와 같은 칸).
+    /// 합하는 칸만 OrpNonAmt다(지금 보고 noncoveredAmount와 같은 칸). 끝에 HashHint(AC-10041.1).
     /// </summary>
-    public static readonly string NonPayNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByPatientDay, FinanceNonPayByPatientDay);
+    public static readonly string NonPayNormalSql = Regroup(FinanceNormalSql, FinanceRowStartByPatientDay, FinanceNonPayByPatientDay) + HashHint;
 
     /// <summary>미수입금 환자·날 비급여: FinanceReceivableSql 글에서 NonPayNormalSql과 같은 두 곳만 바꿨다.</summary>
     public static readonly string NonPayReceivableSql = Regroup(FinanceReceivableSql, FinanceRowStartByPatientDay, FinanceNonPayByPatientDay);

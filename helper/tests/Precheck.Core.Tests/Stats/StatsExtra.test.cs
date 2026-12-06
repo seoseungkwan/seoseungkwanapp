@@ -70,6 +70,7 @@ internal static class StatsExtraFake
 /// 환자·날 금액 SQL 둘(spec stats-insights AC-6106.1)의 글. 보고 금액 SQL(정상수납·미수입금)에서 원장님별 금액(ByDoctorDay)과 같은 두 곳만 바꾼다:
 /// NativeRows 줄 머리에 수납일(OrpAccDte 앞 8자) 칸을 더하고, 끝 SELECT를 차트번호·수납일로 묶은 OrpTotAmt 합으로. 원본 사본과의 대조는 StatsSql.test.cs가 한다.
 /// 기본 가짜 금액(StatsExtraFake.Answer)은 달마다 그 달 첫 수납일에 정상수납 차트 1 30,000원, 미수입금 차트 2 2,000원이다.
+/// 도우미 0.18.1(spec stats-board AC-10041.5)부터 정상수납 글만 끝에 HashHint를 한 번 붙인다(미수입금은 그대로).
 /// </summary>
 internal static class StatsPayFake
 {
@@ -77,7 +78,10 @@ internal static class StatsPayFake
     public const string RowStartByPatientDay = "SELECT p.OrpOcmNum,p.OrpChtNum,LEFT(p.OrpAccDte,8) PaidDay,p.OrpTotAmt";
     public const string Tail = "SELECT OrpChtNum,PaidDay,SUM(OrpTotAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
 
-    public static readonly string NormalSql = ByPatientDay(StatsSql.FinanceNormalSql);
+    /// <summary>정상수납 매출 셋 끝 힌트(spec stats-board AC-10041.1).</summary>
+    public const string HashHint = " OPTION (HASH JOIN)";
+
+    public static readonly string NormalSql = ByPatientDay(StatsSql.FinanceNormalSql) + HashHint;
 
     public static readonly string ReceivableSql = ByPatientDay(StatsSql.FinanceReceivableSql);
 
@@ -135,7 +139,8 @@ SELECT PatientId,VisitDay,Code,Qty FROM Doses ORDER BY PatientId,VisitDay,Code";
 
 /// <summary>
 /// 도우미 0.18.0 stats.rows v7 새 문장 셋(성별·상병·비급여, spec stats-board AC-10018.2)의 글과 기본 가짜 답. 비급여는 pays처럼 정상수납·미수입금 두 글이다. 글은 StatsSql 상수와 따로 적어 못 박는다:
-/// 성별 줄·상병 줄은 진료 줄 SQL과 같은 Visits 글 뒤에 SELECT 하나, 비급여 둘은 환자·날 금액 SQL(StatsPayFake)에서 끝 SELECT의 금액 칸만 OrpNonAmt로 바꾼 글이다.
+/// 성별 줄·상병 줄은 진료 줄 SQL과 같은 Visits 글 뒤에 SELECT 하나, 비급여 둘은 환자·날 금액 SQL(StatsPayFake)에서 끝 SELECT의 금액 칸만 OrpNonAmt로 바꾼 글이다
+/// (0.18.1부터 정상수납 비급여도 pays처럼 끝에 HashHint 한 번, spec stats-board AC-10041.5).
 /// 원본 사본·상병 추세 문장과의 대조는 StatsSql.test.cs가 한다. 기본 답은 진료 줄(StatsFake.Clinic)의 환자·날과 같고, 끝 칸에 가짜 이름·전화를 일부러 넣는다(싣지 않아야 한다).
 /// 비급여 기본 답은 달마다 그 달 첫 수납일에 정상수납 차트 1 12,000원, 미수입금 차트 2 500원이다. 상병 코드는 모두 지어낸 값이다.
 /// </summary>
@@ -154,7 +159,8 @@ WHERE v.PatientId IS NOT NULL AND i.OicElcCod<>''";
 
     public const string NonPayTail = "SELECT OrpChtNum,PaidDay,SUM(OrpNonAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
 
-    public static readonly string NonPayNormalSql = ByPatientDay(StatsSql.FinanceNormalSql);
+    // 정상수납만 끝에 힌트 한 번(spec stats-board AC-10041.5), 미수입금은 그대로
+    public static readonly string NonPayNormalSql = ByPatientDay(StatsSql.FinanceNormalSql) + StatsPayFake.HashHint;
 
     public static readonly string NonPayReceivableSql = ByPatientDay(StatsSql.FinanceReceivableSql);
 
@@ -1255,13 +1261,13 @@ public class StatsExtraPayloadTests
         Assert.Equal(0, pays.GetArrayLength());
     }
 
-    [Fact(DisplayName = "AC-6106.1 AC-6912.6 도우미 판은 0.18.0이다(웹 LATEST_HELPER 0.18.0·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
-    public void HelperVersionIsZeroEleven() => Assert.Equal("0.18.0", HelperVersion.Value);
+    [Fact(DisplayName = "AC-6106.1 AC-6912.6 AC-10042.2 도우미 판은 0.18.1이다(웹 LATEST_HELPER 0.18.1·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
+    public void HelperVersionIsZeroEleven() => Assert.Equal("0.18.1", HelperVersion.Value);
 
-    [Fact(DisplayName = "AC-9902.3 AC-10018.1 도우미 판은 0.18.0이고 그 판의 stats.rows 답은 v7이다(웹 LATEST_HELPER·BOARD_HELPER가 같은 판·MIN_HELPER 0.3.0 그대로인지는 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)")]
+    [Fact(DisplayName = "AC-9902.3 AC-10018.1 AC-10042.2 도우미 판은 0.18.1이고 그 판의 stats.rows 답은 v7이다(v7은 0.18.0에서 더함. 웹 LATEST_HELPER가 같은 판·BOARD_HELPER 0.18.0 ≤ LATEST·MIN_HELPER 0.3.0 그대로인지는 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)")]
     public void HelperVersionIsZeroSeventeen()
     {
-        Assert.Equal("0.18.0", HelperVersion.Value);
+        Assert.Equal("0.18.1", HelperVersion.Value);
         Assert.Equal(7, StatsPayload.Version);
     }
 
