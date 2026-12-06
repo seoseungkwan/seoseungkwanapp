@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, TableModel } from '@/types/statsBoard'
 import { Table } from './Table'
 
-// 카드 표 그림(stats-board TASK-6, design.md §8, 시안 index.html table · rxTableHTML): 처음 10줄 + `모두 보기 ({n})` ↔ `10줄만 보기`(AC-10002.8),
+// 카드 표 그림(stats-board TASK-6, design.md §8, 시안 index.html table · rxTableHTML): 처음 12줄 + `모두 보기 ({n})` ↔ `12줄만 보기`(AC-10049.4가 AC-10002.8의 10줄을 대신함),
 // 머리 칸 누르기 줄 세우기 · ▸ 펼치기 · 줄 누르기(onRow) · 고른 처방 줄 파랗게 나머지 흐리게(AC-10005.4) · 0인 줄 접기(AC-10004.6)
 
 afterEach(cleanup)
@@ -36,21 +36,28 @@ const RX: TableModel = {
   },
 }
 
-describe('AC-10002.8: 큰 표는 처음 10줄만', () => {
-  it('AC-10002.8: 25줄이면 10줄 + `모두 보기 (25)`, 누르면 다 보이고 `10줄만 보기`로 돌아간다', () => {
+describe('AC-10049.4: 큰 표는 처음 12줄만(AC-10002.8의 10줄을 대신함)', () => {
+  it('AC-10049.4 · AC-10002.8: 25줄이면 12줄 + `모두 보기 (25)`, 누르면 다 보이고 `12줄만 보기`로 돌아간다', () => {
     const { container } = render(<Table table={many(25)} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
-    expect(bodyRows(container)).toHaveLength(10)
+    expect(bodyRows(container)).toHaveLength(12)
     fireEvent.click(screen.getByRole('button', { name: '모두 보기 (25)' }))
     expect(bodyRows(container)).toHaveLength(25)
-    fireEvent.click(screen.getByRole('button', { name: '10줄만 보기' }))
-    expect(bodyRows(container)).toHaveLength(10)
+    fireEvent.click(screen.getByRole('button', { name: '12줄만 보기' }))
+    expect(bodyRows(container)).toHaveLength(12)
     expect(screen.getByRole('button', { name: '모두 보기 (25)' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '10줄만 보기' })).toBeNull()
   })
 
-  it('AC-10002.8: 10줄 이하면 단추가 없다', () => {
-    const { container } = render(<Table table={many(10)} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
-    expect(bodyRows(container)).toHaveLength(10)
-    expect(screen.queryByRole('button', { name: /모두 보기/ })).toBeNull()
+  it('AC-10049.4: 12줄이면 단추 없이 다 보인다(원장님 열 분 + 진료의 미지정 + 합계)', () => {
+    const { container } = render(<Table table={many(12)} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(bodyRows(container)).toHaveLength(12)
+    expect(screen.queryByRole('button', { name: /모두 보기|줄만 보기/ })).toBeNull()
+  })
+
+  it('AC-10049.4: 13줄이면 12줄 + `모두 보기 (13)`', () => {
+    const { container } = render(<Table table={many(13)} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(bodyRows(container)).toHaveLength(12)
+    expect(screen.getByRole('button', { name: '모두 보기 (13)' })).toBeTruthy()
   })
 
   it('AC-10002.8: 첫 칸(lefts)은 왼쪽 맞춤, 숫자 칸은 오른쪽 맞춤이고 숫자는 쉼표로 쓴다', () => {
@@ -238,5 +245,155 @@ describe('AC-10031.2: 표 머리 칸이 낱말이면 뜻이 뜬다', () => {
     fireEvent.click(screen.getByRole('button', { name: '신환 (명)' }))
     expect(firstCells(container)).toEqual(['주사', '도수'])
     expect(screen.getByRole('button', { name: '신환 (명)' }).closest('th')!.getAttribute('aria-sort')).toBe('descending')
+  })
+})
+
+// ── 두 줄 칸 · 칸 풍선 · split 표 줄 접기(REQ-10049, design.md §32 '그리기') ─────────
+
+const cls = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
+const DOCS: TableModel = {
+  head: ['원장님', '6월', '7월'],
+  rows: [
+    ['김하늘 · 신환 23명', '40.0% · 10/25명', '–'],
+    ['이바다', '5.0% · 1/20명', 7],
+    ['박구름 · 신환 4명', '100.0% · 3/3명', '0건'],
+    ['최노을', '–', '555.0 · 222건 · 한 번 평균 2.5'],
+  ],
+  lefts: [0],
+  split: true,
+  tips: [
+    [null, '신환 25명 중 10명이 다시 안 왔어요', null],
+    [null, '신환 20명 중 1명이 다시 안 왔어요', ''],
+    [null, '신환 3명 중 3명이 다시 안 왔어요', null],
+    [null, '그 달 신환 없음', null],
+  ],
+}
+const cellsOf = (container: HTMLElement, row: number) => [...bodyRows(container)[row]!.querySelectorAll('td')]
+
+describe('AC-10049.1: split 표는 칸 글을 첫 ` · `에서 두 줄로 그린다', () => {
+  it('AC-10049.1: 숫자 칸은 윗줄 block font-semibold · 아랫줄 block text-caption text-st-muted, 한 칸 안에 둘', () => {
+    const { container } = render(<Table table={DOCS} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    const td = cellsOf(container, 0)[1]!
+    const [top, sub] = [...td.children]
+    expect(top!.textContent).toBe('40.0%')
+    expect(cls(top)).toEqual(expect.arrayContaining(['block', 'font-semibold']))
+    expect(sub!.textContent).toBe('10/25명')
+    expect(cls(sub)).toEqual(expect.arrayContaining(['block', 'text-caption', 'text-st-muted']))
+    expect(td.children).toHaveLength(2)
+    expect(td.textContent).toBe('40.0%10/25명')
+  })
+
+  it('AC-10049.1: 이름 칸(lefts)의 윗줄은 지금 굵기(font-semibold 없음) · 아랫줄은 작은 흐린 글', () => {
+    const { container } = render(<Table table={DOCS} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    const [name] = cellsOf(container, 0)
+    const [top, sub] = [...name!.children]
+    expect(top!.textContent).toBe('김하늘')
+    expect(cls(top)).toContain('block')
+    expect(cls(top)).not.toContain('font-semibold')
+    expect(sub!.textContent).toBe('신환 23명')
+    expect(cls(sub)).toEqual(expect.arrayContaining(['block', 'text-caption', 'text-st-muted']))
+  })
+
+  it('AC-10049.1: 첫 ` · `에서만 나누고 뒤 나머지는 모두 아랫줄이다', () => {
+    const { container } = render(<Table table={DOCS} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    const td = cellsOf(container, 3)[2]!
+    expect([...td.children].map((el) => el.textContent)).toEqual(['555.0', '222건 · 한 번 평균 2.5'])
+  })
+
+  it('AC-10049.1: ` · `가 없는 칸(– · 숫자 · 0건 · 이름만)은 한 줄 글 그대로다', () => {
+    const { container } = render(<Table table={DOCS} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    const row1 = cellsOf(container, 1)
+    expect(row1[0]!.textContent).toBe('이바다')
+    expect(row1[0]!.children).toHaveLength(0)
+    expect(row1[2]!.textContent).toBe('7')
+    expect(row1[2]!.children).toHaveLength(0)
+    expect(cellsOf(container, 0)[2]!.textContent).toBe('–')
+    expect(cellsOf(container, 0)[2]!.children).toHaveLength(0)
+    expect(cellsOf(container, 2)[2]!.textContent).toBe('0건')
+    expect(cellsOf(container, 2)[2]!.children).toHaveLength(0)
+  })
+
+  it('AC-10049.1: split이 없거나 거짓이면 지금처럼 한 줄(칸 안에 나눈 글이 없다)', () => {
+    for (const split of [undefined, false]) {
+      const { container } = render(<Table table={{ ...DOCS, split }} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+      const td = cellsOf(container, 0)[1]!
+      expect(td.textContent, String(split)).toBe('40.0% · 10/25명')
+      expect(td.children, String(split)).toHaveLength(0)
+      expect(cellsOf(container, 0)[0]!.textContent).toBe('김하늘 · 신환 23명')
+      cleanup()
+    }
+  })
+
+  it('AC-10049.1: 줄 세우기는 칸 글 전체의 첫 숫자로 한다(두 줄이어도) · 빈 칸은 늘 아래', () => {
+    const { container } = render(<Table table={DOCS} sortable expandable={false} clickRows={false} ctx={ALL} />)
+    fireEvent.click(screen.getByRole('button', { name: '6월' }))
+    expect(bodyRows(container).map((tr) => tr.querySelector('td')!.textContent)).toEqual(['박구름신환 4명', '김하늘신환 23명', '이바다', '최노을'])
+    fireEvent.click(screen.getByRole('button', { name: '6월' }))
+    expect(bodyRows(container).map((tr) => tr.querySelector('td')!.textContent)).toEqual(['이바다', '김하늘신환 23명', '박구름신환 4명', '최노을'])
+  })
+})
+
+describe('AC-10049.3: 칸 풍선(tips)은 그 칸 td의 title', () => {
+  it('AC-10049.3: tips 글이 있으면 td title, null · 빈 글이면 title 없음', () => {
+    const { container } = render(<Table table={DOCS} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(bodyRows(container).map((tr) => [...tr.querySelectorAll('td')].map((td) => td.getAttribute('title')))).toEqual([
+      [null, '신환 25명 중 10명이 다시 안 왔어요', null],
+      [null, '신환 20명 중 1명이 다시 안 왔어요', null],
+      [null, '신환 3명 중 3명이 다시 안 왔어요', null],
+      [null, '그 달 신환 없음', null],
+    ])
+  })
+
+  it('AC-10049.3: 줄 세우기 뒤에도 풍선이 그 칸을 따라간다', () => {
+    const { container } = render(<Table table={DOCS} sortable expandable={false} clickRows={false} ctx={ALL} />)
+    fireEvent.click(screen.getByRole('button', { name: '6월' }))
+    expect(bodyRows(container).map((tr) => [tr.querySelector('td')!.textContent, tr.querySelectorAll('td')[1]!.getAttribute('title')])).toEqual([
+      ['박구름신환 4명', '신환 3명 중 3명이 다시 안 왔어요'],
+      ['김하늘신환 23명', '신환 25명 중 10명이 다시 안 왔어요'],
+      ['이바다', '신환 20명 중 1명이 다시 안 왔어요'],
+      ['최노을', '그 달 신환 없음'],
+    ])
+  })
+
+  it('AC-10049.3: 0 줄 접기 뒤에도 풍선이 그 칸을 따라간다(split 없는 표)', () => {
+    const table: TableModel = {
+      head: ['원장님', '신환', '재진'],
+      rows: [['김하늘', '–', '–'], ['이바다', '12.5%', '0.0%']],
+      lefts: [0],
+      tips: [[null, '김하늘 신환', null], [null, '이바다 신환 1/8명', '이바다 재진 0/4건']],
+    }
+    const { container } = render(<Table table={table} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(firstCells(container)).toEqual(['이바다'])
+    expect([...bodyRows(container)[0]!.querySelectorAll('td')].map((td) => td.getAttribute('title'))).toEqual([null, '이바다 신환 1/8명', '이바다 재진 0/4건'])
+  })
+
+  it('AC-10049.3: tips가 없으면 표 칸에 title이 없다(머리 칸 낱말 풀이는 그대로)', () => {
+    const { container } = render(<Table table={{ ...DOCS, tips: undefined }} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(container.querySelectorAll('tbody [title]')).toHaveLength(0)
+  })
+})
+
+describe('AC-10049.1: split 표는 값 칸이 모두 0 · – 인 원장님 줄도 접지 않는다', () => {
+  const ZERO: TableModel = {
+    head: ['원장님', '7일 안', '14일 안'],
+    rows: [['김하늘', '30.4% · 23명 중 7명', '–'], ['이바다', '–', '–'], ['박구름', '0.0%', 0]],
+    lefts: [0],
+  }
+
+  it('AC-10049.1: split: true면 모든 원장님 줄이 남는다', () => {
+    const { container } = render(<Table table={{ ...ZERO, split: true }} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(firstCells(container)).toEqual(['김하늘', '이바다', '박구름'])
+  })
+
+  it('AC-10049.1: split: true면 모든 줄이 – 여도 표를 그린다', () => {
+    const { container } = render(
+      <Table table={{ head: ['원장님', '7일 안'], rows: [['김하늘', '–'], ['이바다', null]], lefts: [0], split: true }} sortable={false} expandable={false} clickRows={false} ctx={ALL} />,
+    )
+    expect(firstCells(container)).toEqual(['김하늘', '이바다'])
+  })
+
+  it('AC-10049.1 · AC-10004.6: split이 없는 표는 지금처럼 접는다', () => {
+    const { container } = render(<Table table={ZERO} sortable={false} expandable={false} clickRows={false} ctx={ALL} />)
+    expect(firstCells(container)).toEqual(['김하늘'])
   })
 })

@@ -53,15 +53,19 @@ export type TableModel = {
   lefts: number[]
   rowKeys?: string[]
   children?: Record<string, (string | number | null)[][]>
+  /** 칸 글을 첫 ' · '에서 두 줄로 그림(AC-10049.1 · AC-10049.2). 이 표는 값 칸이 모두 0 · – 인 줄도 접지 않는다. 표 글 · 복사는 한 줄 그대로 */
+  split?: boolean
+  /** 칸 풍선(td title), rows와 같은 모양 — null · 빈 글이면 풍선 없음(AC-10049.3) */
+  tips?: (string | null)[][]
 }
 export type Viz =
   | { kind: 'spark'; values: (number | null)[]; partialLast: boolean }
   | { kind: 'bars'; labels: string[]; values: (number | null)[]; unit: NumUnit; partialLast: boolean; color?: string }
-  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number }[] }
+  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number }[]; keepNames?: boolean } // keepNames = 좁을 때 이름을 끊지 않음(AC-10049.6)
   | { kind: 'lines'; labels: string[]; series: { name: string; values: (number | null)[] }[]; unit: NumUnit }
   | { kind: 'stack'; labels: string[]; series: { name: string; values: number[] }[] }
   | { kind: 'donut'; parts: { name: string; value: number }[] }
-  | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit }
+  | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit; docRows?: boolean } // docRows = 줄 머리가 원장님 이름(AC-10049.5)
   | { kind: 'table'; table: TableModel; sortable: boolean; expandable: boolean; clickRows: boolean }
   | { kind: 'progress'; rows: { label: string; value: number; goal: number; unit: NumUnit }[] }
   | { kind: 'waterfall'; steps: { label: string; value: number }[] }
@@ -70,6 +74,16 @@ export type Viz =
   | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[] } // 카드 안 탭(21 전체|신환 등). note = 그 칸을 고르면 그림 아래 작은 글(31, REQ-10030)
   | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
   | { kind: 'sentences'; rows: { text: string; tone: 'good' | 'bad' | null; sub: string | null }[] } // 쉬운 문장 줄(REQ-10035): 앞 점 색 + 글, 아래 작은 글
+// 원장님 탭 특수 부품 자료(REQ-10049, design.md §32 '타입'). 모델(models/people.ts)이 만들고 custom/people.tsx가 그린다 —
+// 모델이 React 파일을 부르지 않게 타입은 여기. 받는 HTML은 부품 대신 fallback 표를 그린다
+/** 'c55:rates' 칸: 글(`27.5%` · `–`) · 막대 값(0~100, 없으면 null) · 풍선(없으면 null) */
+export type RateCell = { text: string; value: number | null; tip: string | null }
+/** 'c55:rates' 자료: 원장님 줄들 뒤 맨 아래 `병원 전체`(total 참) 줄, 칸은 신환(fresh) · 재진(again) */
+export type RatesData = { rows: { name: string; total: boolean; fresh: RateCell; again: RateCell }[] }
+/** 'c60:goals' 칸: 글(`{n}%` · `–`) · 풍선(없으면 null) · 목표를 채웠나(초록) */
+export type GoalCell = { text: string; tip: string | null; good: boolean }
+/** 'c60:goals' 자료: 원장님 줄마다 내원 · 신환 · 매출 칸 */
+export type GoalsData = { rows: { name: string; visits: GoalCell; newPatients: GoalCell; revenue: GoalCell }[] }
 export type BoardNote = { title: string; text: string }
 export type CardModel =
   | {

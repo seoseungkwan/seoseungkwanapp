@@ -111,3 +111,99 @@ describe('AC-10046.2: 통계 탭 · 보고 미리 보기 · 받은 HTML이 같�
     }
   })
 })
+
+// ── 이름 안 끊는 막대(REQ-10049 AC-10049.6, design.md §32 '그리기', 시안 board-many-doctors .hb.kw) ─────────
+// keepNames면 좁을 때(288px 미만) 줄이 flex 줄바꿈: 이름은 한 줄(nowrap · 남은 폭 채움), 값은 같은 줄 오른쪽 끝(안 들어가면 다음 줄 오른쪽),
+// 막대는 맨 뒤 전체 폭. 넓을 때(@2xs)는 AC-10046.1 세 칸 그대로
+
+const KEEP: VizModel = {
+  kind: 'hbars',
+  keepNames: true,
+  rows: [
+    { label: '김하늘', value: 41, text: '41명 · 28.4%' },
+    { label: '황보다온누리', value: 12, text: '12명 · 8.3%', max: 41 },
+  ],
+}
+
+describe('AC-10049.6: keepNames 가로 막대는 좁을 때 이름을 끊지 않는다', () => {
+  it('AC-10049.6: 줄은 좁을 때 flex 줄바꿈(사이 8px · 줄 사이 2px · 글 바닥 맞춤), 넓을 때 지금 세 칸(104px | 막대 | 값)', () => {
+    const { container } = render(<Viz viz={KEEP} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(cls(container.firstElementChild)).toEqual(expect.arrayContaining(['@container', 'grid', 'gap-2']))
+    const rows = rowsOf(container)
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(cls(row)).toEqual(
+        expect.arrayContaining([
+          'flex',
+          'flex-wrap',
+          'items-baseline',
+          'gap-x-2',
+          'gap-y-0.5',
+          'text-small',
+          '@2xs:grid',
+          '@2xs:grid-cols-[104px_minmax(0,1fr)_auto]',
+          '@2xs:items-center',
+          '@2xs:gap-x-3',
+          '@2xs:gap-y-0',
+        ]),
+      )
+      // 좁을 때 두 칸 격자가 아니다
+      expect(cls(row)).not.toContain('grid')
+      expect(cls(row)).not.toContain('grid-cols-[minmax(0,1fr)_auto]')
+    }
+  })
+
+  it('AC-10049.6: 이름은 좁을 때 줄바꿈 없음(nowrap) · 남은 폭을 채우고, 넓을 때 지금처럼 줄바꿈 됨', () => {
+    const { container } = render(<Viz viz={KEEP} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    const [label] = [...rowsOf(container)[1]!.children]
+    expect(label!.textContent).toBe('황보다온누리')
+    expect(cls(label!)).toEqual(expect.arrayContaining(['whitespace-nowrap', 'flex-[1_0_auto]', '@2xs:whitespace-normal', 'text-st-ink-2']))
+    expect(cls(label!)).not.toContain('truncate')
+  })
+
+  it('AC-10049.6: 값은 굵게 · 오른쪽 끝(ml-auto) · 넓을 때 맨 뒤 칸(@2xs:order-last)', () => {
+    const { container } = render(<Viz viz={KEEP} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    const [, value] = [...rowsOf(container)[0]!.children]
+    expect(value!.textContent).toBe('41명 · 28.4%')
+    expect(cls(value!)).toEqual(expect.arrayContaining(['ml-auto', 'font-semibold', 'whitespace-nowrap', 'text-right', '@2xs:order-last', '@2xs:min-w-16']))
+  })
+
+  it('AC-10049.6: 막대는 맨 뒤 · 좁을 때 그 아래 전체 폭(basis-full), 격자 칸 나누기(col-span-2)는 없다', () => {
+    const { container } = render(<Viz viz={KEEP} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    for (const row of rowsOf(container)) {
+      const bar = barOf(row)
+      expect(bar.parentElement).toBe(row)
+      expect(row.lastElementChild).toBe(bar)
+      expect(cls(bar)).toEqual(expect.arrayContaining(['basis-full', 'h-3', 'overflow-clip', 'bg-st-h0']))
+      expect(cls(bar)).not.toContain('col-span-2')
+    }
+  })
+
+  it('AC-10049.6: 막대 길이 · 값 글 · 줄 title · 차례 움직임은 keepNames가 없을 때와 같다', () => {
+    const { container } = render(<Viz viz={KEEP} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(rowsOf(container).map((row) => row.getAttribute('title'))).toEqual(['김하늘 · 41명 · 28.4%', '황보다온누리 · 12명 · 8.3%'])
+    const fills = [...container.querySelectorAll<HTMLElement>('.gw')]
+    expect(fills.map((el) => el.style.width)).toEqual(['100%', '29.3%'])
+    expect(fills.map((el) => el.style.getPropertyValue('--i'))).toEqual(['0', '1'])
+    cleanup()
+    const plain = render(<Viz viz={{ ...KEEP, keepNames: undefined }} size="S" ctx={ALL} mode="stats" readOnly={false} />)
+    expect([...plain.container.querySelectorAll<HTMLElement>('.gw')].map((el) => el.style.width)).toEqual(['100%', '29.3%'])
+    expect(rowsOf(plain.container).map((row) => row.getAttribute('title'))).toEqual(['김하늘 · 41명 · 28.4%', '황보다온누리 · 12명 · 8.3%'])
+  })
+
+  it('AC-10049.6: keepNames가 없거나 거짓이면 AC-10046.1 그대로(이름 줄바꿈 됨 · 좁을 때 두 칸 격자)', () => {
+    for (const keepNames of [undefined, false]) {
+      const { container } = render(<Viz viz={{ ...KEEP, keepNames }} size="S" ctx={ALL} mode="report" readOnly />)
+      for (const row of rowsOf(container)) {
+        expect(cls(row)).toEqual(expect.arrayContaining(['grid', 'grid-cols-[minmax(0,1fr)_auto]', '@2xs:grid-cols-[104px_minmax(0,1fr)_auto]']))
+        expect(cls(row)).not.toContain('flex-wrap')
+        const [label] = [...row.children]
+        expect(cls(label!)).not.toContain('whitespace-nowrap')
+        expect(cls(label!)).toEqual(expect.arrayContaining(['min-w-0', 'break-keep']))
+        expect(cls(barOf(row))).toEqual(expect.arrayContaining(['col-span-2', '@2xs:col-span-1']))
+        expect(cls(barOf(row))).not.toContain('basis-full')
+      }
+      cleanup()
+    }
+  })
+})
