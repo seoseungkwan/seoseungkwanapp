@@ -29,6 +29,7 @@ src/
 │   ├── inventory/       # 재고 순수 함수: 이름 맞추기(names)·쓴 양과 달별(usage)·챙길 것(alerts)·차례(order)·비트 코드 목록(bitCodes)·AI 질문과 답 검사(ai)·엑셀 양식과 미리 보기(excel). 환자 구역이 아니다 (specs/inventory)
 │   ├── gcal/            # 예약 맞춤, fetch는 client.ts만 (ADR-053·054, specs/google-link)
 │   ├── gsheet/          # 수납 넣기 계획·돌리기, 환자 자료 없음 (ADR-052, specs/google-link)
+│   ├── schedule/        # 일정 탭 순수 함수: 반복 펼치기·칸 자리(expand)·오른쪽 칸 값과 저장 계획(draft)·글자와 보기 기간(text). React·supabase·저장소·네트워크 없음, 환자 구역 아님. 저장은 lib/storage/schedule.ts (ADR-069, specs/schedule)
 │   └── folder/          # (예정) 비트 폴더 핸들만 브라우저 저장소에 (§5)
 ├── components/<화면>/  # 화면 컴포넌트. 앱 화면은 Tailwind 클래스(ui/classes.ts), landing/ = 랜딩(CSS Module)
 │   ├── common/LogoMark.tsx  # 로고 마크 한 곳(병원 십자 C③, 고정 두 색). 랜딩·앱 틀·인증 틀이 같이 쓴다 (ADR-018)
@@ -38,6 +39,7 @@ src/
 │   ├── dashboard/summary/   # 대시보드 오늘 하루 분석·기간별 흐름·원장님 보고 문장(계산은 view.ts). 자료 읽는 자리는 source.ts 하나이고 지금은 늘 자료 없음 — 통계 명세가 진짜 읽기로 바꾼다 (specs/tab-frame)
 │   ├── revenue/         # 통계 매출 칸(stats/sections/RevenueSection)이 쓰는 매출 부품: 숫자 칸 줄·안내 줄·증감 글·급여 표·세 겹 막대·순위 막대(RevenueParts·RevenueSplit·MonthBars·TreatmentBars), 금액 글(money.ts), 보기 타입(types.ts). 매출 탭 화면은 지웠다 (specs/revenue, specs/stats-revenue)
 │   ├── ai-report/       # AI 리포트 탭 화면(AiReportScreen·ReportBody·UsageAside·RedoDialog)과 서버 경로 `GET/POST /api/ai/report`를 부르는 reportClient. 달·읽기·분석 상태는 화면에만 둔다 (specs/ai-report-screen)
+│   ├── schedule/        # 일정 탭 화면(ScheduleScreen·도구 줄·월/주/일 보기·오른쪽 칸·반복/지우기 확인 창). 예약 탭(components/calendar)은 import하지 않고 모양만 옮김, 색은 예약 색판 토큰을 인라인 색 변수로, 폭 접두사 클래스 없음(PC 화면만) (ADR-069, specs/schedule)
 │   ├── inventory/       # 재고 탭 화면(InventoryScreen, 도구 넷: 목록·세기·들어온 기록·달별)과 엑셀 넣기·비트 코드 고르기·사진 줄이기(photo.ts)·두 AI 경로를 부르는 invoiceClient·columnsClient (specs/inventory)
 │   ├── worklog/         # 업무일지 화면. 엑셀 양식 `sheet.module.css`는 앱 화면의 유일한 CSS Module (docs/UI_GUIDE.md '업무일지 양식')
 │   ├── forms/           # 서식 화면(FormsScreen·NoticeList·NoticeEditor·PreviewPanel, 상태는 formsState)과 안내문 SVG(Poster). 그림 안의 테마 색·글꼴 PosterPretendard 700·900은 앱 토큰 예외 (ADR-028, docs/UI_GUIDE.md '토큰'). 환자 안내문: SVG(GuidePoster)·그림 16개와 AI 그림(guidePictures)·로고색 한 곳(guideColors)·화면(GuideWorkspace·GuideEditor, 상태는 guideState) (specs/forms-guide). 휴진 안내 '배경' 칸: ThemePicker·hook useBackgrounds·상태 backgroundState (specs/forms-themes). 그 아래 '글자 색' 칸: AccentPicker (specs/forms-accent)
@@ -202,6 +204,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 | `stats_snapshots` | 통계 통째 저장본 한 줄: 병원 + 기간 열쇠(`q7d`·`q30d`·`q90d`·`q12m`·`m01`~`m12`·`ytd` 올해 누적(1월 1일 ~ 지난달 말일, 1월엔 없음)·`all`) + 칸(`bit`·`split`·`rx`·`wide`·`report`·`board` 합계). 몸은 Worker가 화면에 주는 합계 그대로이고 차트번호 · 환자 번호 · 환자별 날짜는 없다. 원장 내 병원 읽기·넣기·고치기, 보는 중 정책 둘, 데스크는 정의자 함수로 쓰기만, 지우기 없음 (ADR-061, specs/stats-snapshot · specs/stats-board) |
 | `stats_report_templates` | 통계 보고 탭 틀 저장: `hospital_id`·`tpl`(정해 둔 틀 여섯)·`items`(카드 항목 열쇠 목록, 100개까지)·`updated_at`. 고른 목록 자체는 화면 상태다 (specs/stats-board) |
 | `stats_ad_costs` · `stats_doctor_goals` · `stats_group_goals` | 통계 카드 입력 셋: 달마다 광고비(원) · 달마다 원장님 목표(원장님 이름 열쇠, 내원 · 신환 · 매출) · 처방 묶음 주 목표(통계 묶음 열쇠 groupKey). 네 표 모두 RLS 내 병원 + 관리자 보는 중 읽기 + 보는 중 쓰기 막음, 기본 권한 회수 뒤 필요한 것만 (specs/stats-board) |
+| `schedule_events` | 일정 탭 일정 한 줄(= 한 번짜리 일정 또는 반복 묶음 하나, 원장 계정 = 의원 하나의 팀장 업무 일정, 환자 칸 없음): `title`(1~50자, 앞뒤 빈칸·제어 문자 없음)·`start_day`·`end_day`(31일까지)·`all_day`·`start_min`·`end_min`(0시부터 분, 하루 종일이면 비움, 시간 일정은 하루 안 5분 단위 00:00~24:00·끝 > 시작)·`repeat`(`none`·`week`·`month`)·`repeat_until`(끝, 비움 = 끝없음)·`skip_days`(뺀 회차 날 500개까지)·`color`(여섯)·`memo`(500자)·`created_at`·`updated_at`(고칠 때 DB가 적음). 한 의원 5,000줄(트리거 `schedule_events_cap`, 54000). 원장 내 병원(`my_hospital_id()`)만 읽기·넣기·고치기·지우기, 데스크 정책 없음, 보는 중 정책은 restrictive만(보기 ×). '이 일정만'·'앞으로 모두'는 부른 사람 권한 함수 `schedule_change(p_id, p_day, p_scope, p_event)` 한 번. migration `20261206100000_schedule.sql` (ADR-069, specs/schedule) |
 | 함수 `stats_peer_medians(p_key)` | 비슷한 병원 가운데값(정의자 함수): 부르는 병원(보는 중이면 보는 의원)을 뺀 다른 승인 병원의 같은 열쇠 board 줄 peer 숫자 칸마다 `percentile_disc(0.5)`와 병원 수. 5곳 미만이면 0줄. 병원 이름 · id는 주지 않는다. 실행은 authenticated만. migration `20261206000000_stats_board.sql` (ADR-066) |
 
 - Storage 버킷 `form-backgrounds`(내 배경 큰 그림, 공개 아님, 한 파일 3,000,000바이트·`image/jpeg`만). `storage.objects` 정책은 첫 폴더가 내 병원 id인 것만 읽기·지우기, 올리기는 거기에 더해 이름이 내 `form_backgrounds` 줄의 `path`와 같을 때만이다(고치기 없음). 버킷과 정책은 migration `20261115020000_form_backgrounds.sql`이 만든다 (ADR-029)
