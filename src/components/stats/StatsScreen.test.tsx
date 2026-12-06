@@ -425,16 +425,23 @@ describe('AC-10006.2 · AC-10003.3 · AC-10007.4 내 병원 저장본', () => {
     await waitFor(() => expect(readSnapshots).toHaveBeenCalled())
   }
 
-  it("AC-10027.3: 비트 PC에서 불러온 뒤에도 저장본 m 열쇠 board 줄을 읽어 기간 고르기 '저장본에 있는 달'이 채워진다", async () => {
+  it("AC-10027.3·AC-10040.4: 비트 PC는 연결 확인 전에는 저장본을 읽지 않고, 도우미가 준비되면 불러오기 전에 한 번 읽으며, 불러온 뒤 그 줄로 기간 고르기 '저장본에 있는 달'이 채워진다", async () => {
     vi.mocked(readSnapshots).mockResolvedValue([board('m09', SEP_SPAN)])
     const port = fakeChrome()
     draw()
-    expect(readSnapshots).not.toHaveBeenCalled() // 불러오기 전(이 기기에서 불러올 수 있음)에는 읽지 않는다(AC-4204.6)
-    await loadHere(port)
-    expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all'])
+    expect(readSnapshots).not.toHaveBeenCalled() // 연결 확인 중(connecting)은 이 기기에서 불러올 수 있는지 아직 모른다
+    sayHello(port)
+    // 불러오기 전(이 기기에서 불러올 수 있음)에도 보고 탭 '다른 달'용으로 읽는다(AC-10040.1 — AC-4204.6을 보고 탭에 한해 대신함). 보고 탭 밖에는 아직 쓰지 않는다
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    expect(periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')).toBeNull()
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(loadButton())
+    finishStream(port)
     await waitFor(() => expect(periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')).not.toBeNull())
     const months = [...periodSelect().querySelectorAll('optgroup[label="저장본에 있는 달"] option')].map((option) => (option as HTMLOptionElement).value)
     expect(months).toEqual([monthPeriodKey(SEP)])
+    // 불러온 뒤 다시 읽지 않고 이미 읽은 줄을 쓴다(AC-10040.3)
+    expect(readSnapshots).toHaveBeenCalledTimes(1)
     // 이 기기 자료로 그리므로 칩은 이 창 칩이다(Worker 답이 있음)
     await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
     expect(saveSnapshots).not.toHaveBeenCalled()
@@ -618,6 +625,153 @@ describe('AC-10028.3 · AC-10028.4 보고 탭 다른 달', () => {
     expect(window.print).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(pageText()).toContain(`${HOSPITAL}_월말원장님보고_2026-09.pdf로 저장돼요`))
   })
+})
+
+// ── 비트 PC 불러오기 전 보고 탭 저장본(REQ-10040) ── 도우미가 준비된 비트 PC(이 창에서 아직 안 불러옴)도 저장본을 읽어 보고 탭에만 쓴다.
+// 오늘 11월 13일 → 지난달 10월, 다른 달 고르기 2026-09 … 2025-12. 8월 · 9월 · 10월 board 줄이 저장돼 있다. 숫자는 모두 지어낸 값이다
+describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
+  const SAVED_AT = '2026-11-12T23:52:00Z' // 한국 11월 13일 08:52
+  const SIG = 's0123456789abcdef'
+  const AUG_SPAN = { from: '2026-08-01', to: '2026-08-31', prevFrom: '2026-07-01', prevTo: '2026-07-31' }
+  const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
+  const OCT_SPAN = { from: '2026-10-01', to: '2026-10-31', prevFrom: '2026-09-01', prevTo: '2026-09-30' }
+  const Q30_SPAN = { from: R30.current.from, to: '2026-11-12', prevFrom: R30.previous.from, prevTo: R30.previous.to }
+  // 96 '예약을 며칠 전에 잡나요?' 카드가 머리 글을 만드는 예약 합계(그 기간 board)
+  const withLead = (lead: [number, number, number, number, number]): BoardTotals => ({
+    ...EMPTY_TOTALS,
+    ops: { arrivals: null, prevArrivals: null, appts: { visits: 40, booked: 8, noshow: 1, lost: null, lead }, prevAppts: null },
+  })
+  // 8월 board: 36 '달마다 새로 온·돌아온·끊긴 환자'(12달 선)가 읽는 그 달 흐름만
+  const AUG_TOTALS = {
+    ...EMPTY_TOTALS,
+    retention: { follow: {}, flow: { '2026-08': { active: 30, fresh: 5, back: 3, stay: 22, lost: 4, partial: false } }, cohort: {} },
+  } as unknown as BoardTotals
+  const boardRow = (key: SavedSnapshotRow['key'], span: SavedSnapshotRow['span'], totals: BoardTotals): SavedSnapshotRow =>
+    ({ key, part: 'board', asOf: span.to, span, sig: SIG, body: { v: 1, totals }, updatedAt: SAVED_AT }) as SavedSnapshotRow
+  const MONTH_ROWS = [boardRow('m08', AUG_SPAN, AUG_TOTALS), boardRow('m09', SEP_SPAN, withLead([0, 1, 7, 0, 0])), boardRow('m10', OCT_SPAN, withLead([0, 0, 0, 6, 2]))]
+  const SEP_TOP = '2–3일 전에 잡는 예약이 가장 많아요 (전체 예약의 87.5%)'
+  const OCT_TOP = '4–7일 전에 잡는 예약이 가장 많아요 (전체 예약의 75.0%)'
+  const LEAD_ANY = '잡는 예약이 가장 많아요'
+  const FLOW = '새로 오거나 돌아온 환자 8명' // 36 12달 선의 8월 점(새로 온 5 + 돌아온 3)
+  // 최근 30일 열쇠 저장본(비트 칸 · 확인 필요 · 저장본 합계): 보고 탭 밖에 새면 저장 시각 칩 · 확인 필요 경고 · 96 머리 글이 보인다
+  const mixRow = (label: string, people: number): MixRow => ({ label, people, visits: people * 2, share: people / 30, kind: 'row', previous: null })
+  const MIX: PatientMix = { total: { people: 30, visits: 60 }, compared: false, age: [mixRow('가짜40대', 30)], insurance: [mixRow('가짜보험', 30)], city: [mixRow('가짜시', 30)], town: [mixRow('가짜동', 30)] }
+  const Q30_ROWS: SavedSnapshotRow[] = [
+    {
+      key: 'q30d',
+      part: 'bit',
+      asOf: Q30_SPAN.to,
+      span: Q30_SPAN,
+      sig: SIG,
+      body: {
+        v: 1,
+        mix: { all: MIX, new: MIX },
+        hours: { hours: [9], rows: [{ weekday: 1, openDays: 4, cells: [8] }], unknown: 0, peak: { weekday: 1, hour: 9, average: 2 } },
+        doctors: { kind: 'single' },
+        sunap: null,
+        sunapDoctors: null,
+        period: null,
+        checks: { noChart: 2, duplicate: 0, noFirst: 0 },
+      },
+      updatedAt: SAVED_AT,
+    },
+    boardRow('q30d', Q30_SPAN, withLead([5, 0, 0, 0, 0])),
+  ]
+  const monthSelect = () => screen.findByRole('combobox', { name: '다른 달 고르기' }) as Promise<HTMLSelectElement>
+  const optionOf = (select: HTMLSelectElement, month: string) => [...select.options].find((option) => option.value === month)!
+  const savedGroup = () => periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')
+  // 도우미가 준비된 비트 PC(불러오기 전): 연결 ready까지 가서 저장본을 한 번 읽는다
+  const openBitPc = async () => {
+    const port = fakeChrome()
+    draw()
+    sayHello(port)
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    return port
+  }
+
+  beforeEach(() => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readSnapshots).mockResolvedValue(MONTH_ROWS)
+    vi.mocked(readReportTemplates).mockResolvedValue([{ tpl: 'monthly', items: ['c36', 'c96'] }])
+  })
+
+  it('AC-10040.1·AC-10028.1: 불러오기 전에도 보고 탭 다른 달 고르기에서 저장된 달을 고를 수 있고, 지난달 · 고른 달 미리 보기와 여러 달 카드는 저장본으로 그린다', async () => {
+    const port = await openBitPc()
+    showTab('보고')
+    const select = await monthSelect()
+    await waitFor(() => expect(optionOf(select, '2026-09').disabled).toBe(false))
+    expect(optionOf(select, '2026-09').textContent).toBe('2026년 9월')
+    expect(optionOf(select, '2026-08').textContent).toBe('2026년 8월')
+    expect(optionOf(select, '2026-08').disabled).toBe(false)
+    expect(optionOf(select, '2026-07').textContent).toBe('2026년 7월 · 저장 안 됨')
+    expect(optionOf(select, '2026-07').disabled).toBe(true)
+    // 지난달(틀 기본 기간, 10월) 미리 보기 = 저장본 10월 합계 · 여러 달 카드(36 12달 선) = 저장본 12달
+    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(OCT_TOP))
+    await waitFor(() => expect(document.getElementById('preview-c36')!.textContent).toContain(FLOW))
+    // 고른 달 미리 보기 = 저장본 그 달 합계
+    fireEvent.change(select, { target: { value: '2026-09' } })
+    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(SEP_TOP))
+    expect(screen.getByRole('region', { name: '보고 미리 보기' }).textContent).toContain('9/1–9/30 · 비교 8/1–8/31')
+    // 불러오기를 누르지 않았다. 화면 글자는 그대로다(저장본 상자 없음)
+    expect(port.sent.some((message) => message.cmd === 'stats.rows')).toBe(false)
+    expect(pageText()).not.toContain('아직 저장된 비트 숫자가 없어요')
+  }, 30_000)
+
+  it('AC-10040.1: 위 보는 기간도 지난달이면(보고 기간 = 보는 기간) 보고 지난달 미리 보기가 비지 않고 저장본 그 달 합계 · 12달로 그린다', async () => {
+    await openBitPc()
+    fireEvent.change(periodSelect(), { target: { value: 'last' } })
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith(['m10', 'all']))
+    showTab('보고')
+    await waitFor(() => expect(document.getElementById('preview-c96')!.textContent).toContain(OCT_TOP))
+    await waitFor(() => expect(document.getElementById('preview-c36')!.textContent).toContain(FLOW))
+  }, 30_000)
+
+  it('AC-10040.2: 불러오기 전 보고 탭 밖은 저장본을 쓰지 않는다 — 저장 시각 칩 · 확인 필요 경고 · 저장본에 있는 달 · 12달 그림(36) · 저장본 합계(96)', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([...Q30_ROWS, ...MONTH_ROWS])
+    await openBitPc()
+    // 저장본을 다 읽었다(보고 탭은 쓴다)
+    showTab('보고')
+    const select = await monthSelect()
+    await waitFor(() => expect(optionOf(select, '2026-09').disabled).toBe(false))
+    expect(pageText()).not.toContain('비트 PC 저장본')
+    expect(pageText()).not.toContain('확인할 기록이 있어요')
+    expect(pageText()).not.toContain('가짜40대')
+    expect(savedGroup()).toBeNull()
+    showTab(BOARD_TABS.find((tab) => tab.id === 'retention')!.name)
+    await waitFor(() => expect(document.getElementById('stats-c36')).not.toBeNull())
+    expect(document.getElementById('stats-c36')!.textContent).not.toContain(FLOW)
+    showTab(BOARD_TABS.find((tab) => tab.id === 'ops')!.name)
+    await waitFor(() => expect(document.getElementById('stats-c96')).not.toBeNull())
+    expect(document.getElementById('stats-c96')!.textContent).not.toContain(LEAD_ANY)
+    expect(saveSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-10040.3: [이 기간 불러오기]로 불러와도 저장본을 다시 읽지 않고 이미 읽은 줄로 기간 고르기 저장본에 있는 달을 채운다', async () => {
+    const port = await openBitPc()
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledTimes(1))
+    expect(savedGroup()).toBeNull()
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
+    await waitFor(() => expect(savedGroup()).not.toBeNull())
+    const months = [...periodSelect().querySelectorAll('optgroup[label="저장본에 있는 달"] option')].map((option) => (option as HTMLOptionElement).value)
+    expect(months).toEqual([monthPeriodKey('2026-09'), monthPeriodKey('2026-08')])
+    expect(readSnapshots).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it("AC-10040.3: 저장본 읽기가 실패하면 '다른 달'은 모두 저장 안 됨이고 다른 화면은 그대로다(저장본 상자 · 오류 없음)", async () => {
+    vi.mocked(readSnapshots).mockRejectedValue(new Error('가짜 읽기 실패'))
+    await openBitPc()
+    showTab('보고')
+    const select = await monthSelect()
+    const months = [...select.options].filter((option) => option.value !== '')
+    expect(months).toHaveLength(10)
+    expect(months.every((option) => option.disabled && option.textContent!.endsWith(' · 저장 안 됨'))).toBe(true)
+    expect(pageText()).not.toContain('저장된 비트 숫자를 읽지 못했어요')
+    expect(pageText()).not.toContain('E-STATS-READ-FAILED')
+    expect(savedGroup()).toBeNull()
+  }, 30_000)
 })
 
 describe('AC-10025.3 의사랑 의원', () => {

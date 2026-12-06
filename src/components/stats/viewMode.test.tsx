@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
+import type { BoardTotals } from '@/lib/analytics/board'
+import { MIN_HELPER } from '@/lib/bridge/versions'
 import { readAdminRows } from '@/lib/storage/adminRows'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -108,6 +110,25 @@ function countedChrome() {
     },
   })
   return { connect, touched: () => touched }
+}
+
+const HELLO = { helperVersion: MIN_HELPER, protocol: 1, extensionVersion: '0.1.0', extensionProtocol: 1 }
+/** 도우미가 준비된 비트 PC: hello에 답해 연결이 ready가 되고, 매출 빈 날 읽기는 빈 답이다. 다른 명령에는 답하지 않는다 */
+function helloChrome() {
+  const fns: ((message: unknown) => void)[] = []
+  const reply = (message: unknown) => queueMicrotask(() => fns.forEach((fn) => fn(message)))
+  const port = {
+    postMessage: vi.fn((message: unknown) => {
+      const { id, cmd } = message as { id?: unknown; cmd?: unknown }
+      if (cmd === 'hello') reply({ v: 1, id, type: 'result', data: HELLO })
+      if (cmd === 'revenue.days') reply({ v: 1, id, type: 'result', data: { days: [], dayCodes: [] } })
+    }),
+    disconnect: vi.fn(),
+    onMessage: { addListener: (fn: (message: unknown) => void) => void fns.push(fn) },
+    onDisconnect: { addListener: vi.fn() },
+  }
+  vi.stubGlobal('chrome', { runtime: { connect: () => port } as unknown as ChromeRuntimeLike })
+  return port
 }
 
 const draw = (viewing: Viewing | null) =>
@@ -310,11 +331,32 @@ describe('AC-10006.2 · AC-10003.3 보는 중 통째 저장본', () => {
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음) · 의사랑 의원은 저장본을 읽지 않는다', async () => {
-    countedChrome()
+  it('AC-10040.4·AC-10040.2·AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음)은 연결 ready에서 저장본을 읽되 보고 탭 밖에는 쓰지 않고, 의사랑 의원은 저장본을 읽지 않는다', async () => {
+    // 그 병원 화면: 도우미가 준비돼 불러오기 단추가 눌리는 비트 PC, 이 창에서 아직 안 불러옴
+    const EMPTY: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+    const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
+    vi.mocked(readSnapshots).mockResolvedValue([
+      ...rows({ noChart: 3, duplicate: 1, noFirst: 0 }),
+      { key: 'm09', part: 'board', asOf: SEP_SPAN.to, span: SEP_SPAN, sig: SIG, body: { v: 1, totals: EMPTY }, updatedAt: SAVED_AT } as SavedSnapshotRow,
+    ])
+    helloChrome()
     const own = draw(null)
     await ready()
+    await waitFor(() => expect(within(screen.getByRole('region', { name: '불러오기' })).getByRole('button', { name: '이 기간 불러오기' }).getAttribute('aria-disabled')).toBeNull())
+    await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
+    // 보고 탭 '다른 달'은 읽은 저장본을 쓴다(AC-10040.1)
+    showTab('보고')
+    const months = (await screen.findByRole('combobox', { name: '다른 달 고르기' })) as HTMLSelectElement
+    await waitFor(() => expect([...months.options].find((option) => option.value === '2026-09')?.disabled).toBe(false))
+    // 보고 탭 밖은 지금 그대로다: 저장 시각 칩 · 확인 필요 경고 · 비트 칸 · 보는 기간의 저장본에 있는 달이 없다
+    expect(pageText()).not.toContain('비트 PC 저장본')
+    expect(pageText()).not.toContain('확인할 기록이 있어요')
+    expect(pageText()).not.toContain('가짜40대')
+    expect(screen.getByRole('combobox', { name: '보는 기간' }).querySelector('optgroup[label="저장본에 있는 달"]')).toBeNull()
+    for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
     own.unmount()
+    vi.mocked(readSnapshots).mockClear()
+    countedChrome()
     clinicOverride.view = { ...BIT_VIEW, profile: { ...defaultProfile(), emr: 'uisarang' } }
     draw(VIEWING)
     await ready()

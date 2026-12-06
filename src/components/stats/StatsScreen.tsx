@@ -299,8 +299,11 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
       revenueState === 'ready'
         ? { range, lastDay, days: revenueDays, codes, monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes }
         : null
-    return reportSources(main, period, { totals, revenue: revenueIn })
-  }, [main, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes])
+    // 불러오기 전(AC-10040.1): 비트 PC 화면 자료는 저장본을 쓰지 않으므로(AC-10040.2) 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다.
+    // 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다. 보는 중 · 불러올 수 없는 기기는 이미 같은 값이다
+    const base = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
+    return reportSources(base, period, { totals, revenue: revenueIn })
+  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes])
   const data = useMemo(() => withYtd(collectAll(sources), ytd), [sources, ytd])
   useEffect(() => {
     onSources?.(sources)
@@ -388,16 +391,20 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
   const snapOn = unloadable && !uis && loads === 0 && clinic.state === 'ready'
   const snapBit = loads > 0 && !uis && !readOnly
+  // 비트 PC 불러오기 전(AC-10040.1): 보고 탭 '다른 달' · 미리 보기용으로만 읽는다. 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
+  const snapList = loadable && loads === 0 && !uis && clinic.state === 'ready'
   const want = useMemo(() => wantOf(pick, today), [pick, today])
-  const snap = useSavedSnapshot(snapOn || snapBit, want, today)
+  const snap = useSavedSnapshot(snapOn || snapBit || snapList, want, today)
   const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
   // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
   const snapReady = snapOn ? snapKey : null
+  // 보고 탭은 읽은 12달 board 줄을 늘 쓰고, 보고 탭 밖(12달 그림 · 저장본에 있는 달 · 저장본 합계)은 snapOn · snapBit일 때만 쓴다(AC-10040.2)
   const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
+  const shownMonths = snapOn || snapBit ? snapMonths : NO_MONTHS
   // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
-  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(snapMonths), canCustom: loadable }), [today, snapMonths, loadable])
+  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(shownMonths), canCustom: loadable }), [today, shownMonths, loadable])
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous
@@ -467,9 +474,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     split: loads > 0 ? (answered?.view ?? null) : (snapReady?.split ?? null),
     lines: loads > 0 ? (bitAnswered?.lines ?? null) : (snapReady?.lines ?? null),
     report: snapOn && snap.kind === 'done' ? snap.report : null,
-    months: snapMonths,
+    months: shownMonths,
     helperVersion,
-    snapTotals: snapKey?.board ?? null,
+    snapTotals: snapOn || snapBit ? (snapKey?.board ?? null) : null,
     loads,
     board,
     own: !readOnly,
