@@ -381,7 +381,7 @@
 ## TASK-48: 비트 PC 보고 탭 '다른 달'을 불러오기 전에도
 - Phase: 15
 - REQ: REQ-10040
-- AC: AC-10040.1, AC-10040.2, AC-10040.3
-- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx
-- Tests: src/components/stats/StatsScreen.test.tsx
+- AC: AC-10040.1, AC-10040.2, AC-10040.3, AC-10040.4
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
+- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
 - TDD: required — design.md §25.

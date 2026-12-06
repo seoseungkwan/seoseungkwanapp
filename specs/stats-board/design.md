@@ -756,5 +756,5 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 ## 25. 비트 PC 보고 탭 '다른 달'을 불러오기 전에도 (TASK-48, REQ-10040, 12-06)
 - `StatsScreen`: `snapList = loadable && loads === 0 && !uis && clinic.state === 'ready'`를 더해 `useSavedSnapshot(snapOn || snapBit || snapList, …)`. 켜짐이 그대로라 불러오기를 눌러도 다시 읽지 않는다(AC-10040.3).
 - 쓰는 곳 나눔: 보고 탭(`ReportPane`의 `months`)에는 읽은 `snap.months`를 그대로 준다. 그 밖(`useBoardSources`의 `months` · `snapTotals`, `periodChoices`의 savedMonths)은 `snapOn || snapBit`일 때만 주고 아니면 지금처럼 빈 값(AC-10040.2). `snapReady`(= `snapOn ? snapKey : null`) · `snapNote`(snapOn만) · `savedAt`은 그대로.
-- `ReportPane`은 `loads === 0`이면 이미 `months[그 달]`로 그린다(폰과 같은 길) — 새 계산 없음.
-- 위험: 비트 PC가 통계 화면을 열 때마다 저장본 한 번 읽기(Supabase 읽기 1~2번, 줄 크기 한도 안). 데스크 계정은 표를 못 읽어 읽기 실패 → 지금과 같다.
+- `ReportPane`: `reportSources`는 보고 기간이 보는 기간과 같으면 `main`을 그대로 돌려주고, 보고 자료는 `main.months`를 이어받는다. 그런데 비트 PC 불러오기 전 `main`은 빈 months · 합계 null(AC-10040.2로 막음)이다. 그래서 `loads === 0`이면 `reportSources`에 넘기기 전에 바탕을 `{ ...main, months, totals: main.totals ?? savedMonth }`로 만든다(`months` = ReportPane이 받은 snap.months). 폰은 `main.months`가 이미 같고 `main.totals`가 있어 바뀌지 않는다. `useBoardSources.ts`는 고치지 않는다.
+- 위험: 비트 PC가 불러오기 전에 저장본을 읽는 때 = 통계 화면을 열 때 · 위 보는 기간을 바꿀 때(`wantOf`가 보는 기간 열쇠) · [다시 확인]으로 연결이 ready→connecting→ready를 오갈 때(Supabase 읽기 1~2번씩, 줄 크기 한도 안). 데스크 계정은 표를 못 읽어 읽기 실패 → 지금과 같다.
