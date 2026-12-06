@@ -27,22 +27,34 @@ const widthOf = (v: number, max: number) => (fin(v) && max > 0 ? `${Math.min(100
 
 const HBAR_ROW =
   'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-small @2xs:grid-cols-[104px_minmax(0,1fr)_auto] @2xs:gap-x-3 @2xs:gap-y-0'
+// 이름 안 끊는 막대(keepNames, AC-10049.6, 시안 board-many-doctors .hb.kw): 좁을 때는 flex 줄바꿈 — 이름은 한 줄로 남은 폭을 채우고,
+// 값은 같은 줄 오른쪽 끝(안 들어가면 다음 줄 오른쪽), 막대는 맨 뒤 전체 폭. 넓을 때(@2xs)는 위 세 칸 격자 그대로
+const KEEP = {
+  row: 'flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-small @2xs:grid @2xs:grid-cols-[104px_minmax(0,1fr)_auto] @2xs:items-center @2xs:gap-x-3 @2xs:gap-y-0',
+  label: ' flex-[1_0_auto] whitespace-nowrap @2xs:whitespace-normal',
+  value: ' ml-auto',
+  bar: 'basis-full h-3 overflow-clip bg-st-h0',
+}
 
 export function HBarsBlock({ viz }: { viz: HBars }) {
   if (viz.rows.length === 0) return null
   const top = Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0)))
+  const keep = viz.keepNames === true
   return (
     <div className="@container grid gap-2">
       {viz.rows.map((row, i) => {
         const max = fin(row.max) && row.max > 0 ? row.max : top
         const tip = termTip(row.label)
         return (
-          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className={HBAR_ROW}>
-            <span title={tip ?? undefined} className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${tip === null ? '' : ` ${TERM_CLASS}`}`}>
+          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className={keep ? KEEP.row : HBAR_ROW}>
+            <span
+              title={tip ?? undefined}
+              className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${keep ? KEEP.label : ''}${tip === null ? '' : ` ${TERM_CLASS}`}`}
+            >
               {row.label}
             </span>
-            <span className="text-right font-semibold whitespace-nowrap text-st-ink @2xs:order-last @2xs:min-w-16">{row.text}</span>
-            <span className="col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1">
+            <span className={`text-right font-semibold whitespace-nowrap text-st-ink @2xs:order-last @2xs:min-w-16${keep ? KEEP.value : ''}`}>{row.text}</span>
+            <span className={keep ? KEEP.bar : 'col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1'}>
               <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
             </span>
           </div>
@@ -54,6 +66,8 @@ export function HBarsBlock({ viz }: { viz: HBars }) {
 
 // ── 칸 그림(진할수록 큰 값, 여섯 단계) ───────────────────
 // 비율 칸 그림(unit %)은 칸 글을 늘 소수 첫째 자리(버림)로 — '29.0' · '16.6'이 한 그림에서 같은 모양
+// 원장님 칸 색표(docRows, AC-10049.5, 시안 board-many-doctors .heat.dh): 이름 칸 92px · 한 줄 말줄임 + 이름 title,
+// 칸 머리는 낱말 단위 줄바꿈, 칸 글은 늘 소수 첫째 자리(버림) + 단위 %일 때만 '%', 칸 title = '{이름} · {칸} · {칸 글}'
 
 const LEVEL = ['bg-st-h0 text-st-ink', 'bg-st-h1 text-st-ink', 'bg-st-h2 text-st-ink', 'bg-st-h3 text-st-ink', 'bg-st-h4 text-surface', 'bg-st-h5 text-surface'] as const
 
@@ -61,14 +75,15 @@ export function HeatBlock({ viz }: { viz: Heat }) {
   if (viz.rows.length === 0 || viz.cols.length === 0) return null
   const values = viz.cells.flat().filter(fin)
   const max = Math.max(0, ...values) || 1
+  const docs = viz.docRows === true
   let k = 0
   return (
     <table className="w-full table-fixed border-separate border-spacing-0.75 text-caption">
       <thead>
         <tr>
-          <th scope="col" className="w-16" />
+          <th scope="col" className={docs ? 'w-23' : 'w-16'} />
           {viz.cols.map((col, ci) => (
-            <th key={ci} scope="col" className="px-0.5 text-center font-medium whitespace-nowrap text-st-muted">
+            <th key={ci} scope="col" className={`px-0.5 text-center font-medium text-st-muted ${docs ? 'whitespace-normal break-keep' : 'whitespace-nowrap'}`}>
               {col}
             </th>
           ))}
@@ -77,7 +92,7 @@ export function HeatBlock({ viz }: { viz: Heat }) {
       <tbody>
         {viz.rows.map((row, ri) => (
           <tr key={ri}>
-            <th scope="row" className="px-0.5 text-left font-medium whitespace-nowrap text-st-ink-2">
+            <th scope="row" title={docs ? row : undefined} className={`px-0.5 text-left font-medium text-st-ink-2 ${docs ? 'truncate' : 'whitespace-nowrap'}`}>
               {row}
             </th>
             {viz.cols.map((col, ci) => {
@@ -90,9 +105,14 @@ export function HeatBlock({ viz }: { viz: Heat }) {
                 )
               }
               const level = Math.min(5, Math.max(0, Math.floor((v / max) * 5.999)))
-              const text = viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
+              const text = docs ? `${fmtNumber(v, 1)}${viz.unit === '%' ? '%' : ''}` : viz.unit === '%' ? fmtNumber(v, 1) : cellText(v)
               return (
-                <td key={ci} title={`${row} · ${col} · ${text}${viz.unit}`} className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`} style={order(k++ % 60)}>
+                <td
+                  key={ci}
+                  title={docs ? `${row} · ${col} · ${text}` : `${row} · ${col} · ${text}${viz.unit}`}
+                  className={`gf h-6.5 text-center whitespace-nowrap ${LEVEL[level]}`}
+                  style={order(k++ % 60)}
+                >
                   {text}
                 </td>
               )

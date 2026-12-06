@@ -49,6 +49,7 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
     { kind: 'hbars', rows: [{ label: '물리치료만', value: 34.4, text: '34.4%' }, { label: '주사', value: 21.2, text: '21.2%', max: 40 }] },
     { kind: 'hbars', rows: [{ label: '가', value: NAN, text: '–' }, { label: '나', value: INF, text: '–', max: 0 }] },
     { kind: 'hbars', rows: [] },
+    { kind: 'hbars', keepNames: true, rows: [{ label: '황보다온누리', value: NAN, text: '–' }, { label: '김하늘', value: 41, text: '41명 · 28.4%', max: INF }] },
   ],
   lines: [
     { kind: 'lines', labels: ['1월', '2월', '3월'], series: [{ name: '도수', values: [6.2, 6.8, 7.1] }, { name: '주사', values: [9.8, null, 12.4] }], unit: '원' },
@@ -73,6 +74,7 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
     { kind: 'heat', rows: ['월', '화'], cols: ['9시'], cells: [[NAN], [INF]], unit: '%' },
     { kind: 'heat', rows: [], cols: [], cells: [], unit: '' },
     { kind: 'heat', rows: ['월'], cols: ['9시', '10시', '11시'], cells: [[1]], unit: '명' },
+    { kind: 'heat', rows: ['김하늘', '황보다온누리'], cols: ['9시', '10시'], cells: [[3.47, NAN], [null, INF]], unit: '건', docRows: true },
   ],
   table: [
     { kind: 'table', table: { head: ['종류', '예약'], rows: [['도수', '412건'], ['주사', 318]], lefts: [0] }, sortable: true, expandable: false, clickRows: false },
@@ -813,5 +815,134 @@ describe('AC-10037.10: 선 그림 아래 이름표 맞춤', () => {
   it('AC-10037.10: 이름이 하나뿐이면 가운데 맞춤이다', () => {
     const { container } = render(<Viz viz={{ kind: 'lines', labels: ['11월'], series: [{ name: '원장 A', values: [10] }], unit: '%' }} size="L" ctx={ALL} mode="stats" readOnly={false} />)
     expect(xlabels(container)).toEqual([['11월', 'middle']])
+  })
+})
+
+// ── 원장님 칸 색표 · 받은 HTML 두 줄 표(REQ-10049 AC-10049.5 · AC-10049.1, design.md §32 '그리기' · '받은 HTML') ─────────
+
+describe('AC-10049.5: docRows 칸 색표(줄 = 원장님)', () => {
+  const DOC_HEAT: VizModel = {
+    kind: 'heat',
+    rows: ['김하늘', '황보다온누리'],
+    cols: ['9시', '10시', '11시'],
+    cells: [[3.47, 3, 0], [null, 12.04, 7.5]],
+    unit: '건',
+    docRows: true,
+  }
+  const DOC_RATE: VizModel = {
+    kind: 'heat',
+    rows: ['김하늘', '이바다'],
+    cols: ['11/1–11/7', '11/29–11/30 (아직 세는 중)'],
+    cells: [[29.68, null], [5, 100]],
+    unit: '%',
+    docRows: true,
+  }
+  const tokens = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
+
+  it('AC-10049.5: 이름 칸은 폭 92px(머리 첫 칸 w-23) · 한 줄 말줄임(truncate) · title = 이름', () => {
+    const { container } = render(<Viz viz={DOC_HEAT} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const corner = container.querySelector('thead th')!
+    expect(tokens(corner)).toContain('w-23')
+    expect(tokens(corner)).not.toContain('w-16')
+    const names = [...container.querySelectorAll('tbody th')]
+    expect(names.map((th) => th.textContent)).toEqual(['김하늘', '황보다온누리'])
+    expect(names.map((th) => th.getAttribute('title'))).toEqual(['김하늘', '황보다온누리'])
+    for (const th of names) expect(tokens(th)).toContain('truncate')
+  })
+
+  it('AC-10049.5: 칸 머리 글은 낱말 단위로 줄을 바꿀 수 있다(whitespace-normal · break-keep)', () => {
+    const { container } = render(<Viz viz={DOC_RATE} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const heads = [...container.querySelectorAll('thead th')].slice(1)
+    expect(heads.map((th) => th.textContent)).toEqual(['11/1–11/7', '11/29–11/30 (아직 세는 중)'])
+    for (const th of heads) {
+      expect(tokens(th)).toEqual(expect.arrayContaining(['whitespace-normal', 'break-keep']))
+      expect(tokens(th)).not.toContain('whitespace-nowrap')
+    }
+  })
+
+  it('AC-10049.5: 칸 글은 소수 첫째 자리 버림(3.4 · 3.0), 단위 건은 붙이지 않고 title = {줄} · {칸} · {글} · 빈 칸은 – · 없음', () => {
+    const { container } = render(<Viz viz={DOC_HEAT} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const cells = [...container.querySelectorAll('tbody td')]
+    expect(cells.map((td) => td.textContent)).toEqual(['3.4', '3.0', '0.0', '–', '12.0', '7.5'])
+    expect(cells.map((td) => td.getAttribute('title'))).toEqual([
+      '김하늘 · 9시 · 3.4',
+      '김하늘 · 10시 · 3.0',
+      '김하늘 · 11시 · 0.0',
+      '황보다온누리 · 9시 · 없음',
+      '황보다온누리 · 10시 · 12.0',
+      '황보다온누리 · 11시 · 7.5',
+    ])
+  })
+
+  it('AC-10049.5: 단위가 %면 칸 글 끝에 %(29.6%) · title도 같은 글', () => {
+    const { container } = render(<Viz viz={DOC_RATE} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const cells = [...container.querySelectorAll('tbody td')]
+    expect(cells.map((td) => td.textContent)).toEqual(['29.6%', '–', '5.0%', '100.0%'])
+    expect(cells.map((td) => td.getAttribute('title'))).toEqual([
+      '김하늘 · 11/1–11/7 · 29.6%',
+      '김하늘 · 11/29–11/30 (아직 세는 중) · 없음',
+      '이바다 · 11/1–11/7 · 5.0%',
+      '이바다 · 11/29–11/30 (아직 세는 중) · 100.0%',
+    ])
+  })
+
+  it('AC-10049.5: 진하기 여섯 단계 · 칸 높이 · 움직임 차례는 docRows가 없을 때와 같다', () => {
+    const { container } = render(<Viz viz={DOC_HEAT} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    const filled = [...container.querySelectorAll<HTMLElement>('tbody td.gf')]
+    expect(filled).toHaveLength(5)
+    expect(tokens(filled[3])).toContain('bg-st-h5')
+    expect(tokens(filled[2])).toContain('bg-st-h0')
+    expect(filled.map((td) => td.style.getPropertyValue('--i'))).toEqual(['0', '1', '2', '3', '4'])
+    for (const td of container.querySelectorAll('tbody td')) expect(tokens(td)).toContain('h-6.5')
+  })
+
+  it('AC-10049.5: docRows가 없으면 지금 그대로(머리 첫 칸 w-16 · 줄 머리 title 없음 · 칸 머리 한 줄 · 칸 글 · title 그대로)', () => {
+    const { container } = render(<Viz viz={{ ...DOC_HEAT, docRows: undefined }} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(tokens(container.querySelector('thead th'))).toContain('w-16')
+    for (const th of container.querySelectorAll('tbody th')) {
+      expect(th.getAttribute('title')).toBeNull()
+      expect(tokens(th)).not.toContain('truncate')
+    }
+    for (const th of [...container.querySelectorAll('thead th')].slice(1)) expect(tokens(th)).toContain('whitespace-nowrap')
+    expect([...container.querySelectorAll('tbody td')].map((td) => td.textContent)).toEqual(['3.4', '3', '0', '–', '12.0', '7.5'])
+    expect([...container.querySelectorAll('tbody td')].map((td) => td.getAttribute('title'))[0]).toBe('김하늘 · 9시 · 3.4건')
+  })
+})
+
+describe('AC-10049.1: 받은 HTML(report)도 split fallback 표를 두 줄로 그린다', () => {
+  const SPLIT_FALLBACK = {
+    head: ['원장님', '7일 안', '14일 안'],
+    rows: [
+      ['김하늘', '30.4% · 23명 중 7명', '–'],
+      ['이바다', '–', '–'],
+    ],
+    lefts: [0],
+    split: true,
+    tips: [[null, '김하늘 7일 안', null], [null, null, null]],
+  }
+
+  it('AC-10049.1 · AC-10049.3: report 모드 custom은 fallback 표를 두 줄 칸 · 칸 풍선으로 그리고 – 뿐인 원장님 줄도 남긴다', () => {
+    const viz: VizModel = { kind: 'custom', key: 'c85:goal', data: { n: 3 }, fallback: SPLIT_FALLBACK }
+    const { container } = render(<Viz viz={viz} size="M" ctx={ALL} mode="report" readOnly />)
+    expect(screen.queryByTestId('custom-part')).toBeNull()
+    const top = screen.getByText('30.4%')
+    expect(top.className.split(/\s+/)).toEqual(expect.arrayContaining(['block', 'font-semibold']))
+    const sub = screen.getByText('23명 중 7명')
+    expect(sub.className.split(/\s+/)).toEqual(expect.arrayContaining(['block', 'text-caption', 'text-st-muted']))
+    expect(top.closest('td')).toBe(sub.closest('td'))
+    expect(top.closest('td')!.getAttribute('title')).toBe('김하늘 7일 안')
+    expect([...container.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td')!.textContent)).toEqual(['김하늘', '이바다'])
+  })
+
+  it('AC-10049.1: 받은 HTML 글(서버 그리기)도 같은 두 줄 칸이다', () => {
+    const viz: VizModel = { kind: 'custom', key: '없는 부품', data: null, fallback: SPLIT_FALLBACK }
+    const html = renderToStaticMarkup(<Viz viz={viz} size="M" ctx={ALL} mode="report" readOnly />)
+    expect(html).toMatch(/<span class="block font-semibold">30\.4%<\/span><span class="block text-caption text-st-muted">23명 중 7명<\/span>/)
+  })
+
+  it('AC-10049.1: [표로 보기]와 같은 table 그림도 split이면 두 줄이다', () => {
+    const viz: VizModel = { kind: 'table', table: SPLIT_FALLBACK, sortable: false, expandable: false, clickRows: false }
+    render(<Viz viz={viz} size="M" ctx={ALL} mode="report" readOnly />)
+    expect(screen.getByText('23명 중 7명').className).toContain('text-st-muted')
   })
 })

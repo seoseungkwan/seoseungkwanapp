@@ -6,10 +6,26 @@ import type { BoardCtx, TableModel } from '@/types/statsBoard'
 import { cellNumber, cellText, isZeroRow, rxKey, type Cell } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
 
-// 카드 표 그림(stats-board TASK-6, 시안 index.html .tbl · rxTableHTML): 처음 10줄 + `모두 보기 ({n})` ↔ `10줄만 보기`(AC-10002.8),
+// 카드 표 그림(stats-board TASK-6, 시안 index.html .tbl · rxTableHTML): 처음 12줄 + `모두 보기 ({n})` ↔ `12줄만 보기`(AC-10049.4 — AC-10002.8의 10줄을 대신함),
 // 머리 칸 누르기 줄 세우기(이름 칸은 가나다, 숫자 칸은 큰 차례부터 · 빈 칸은 늘 아래) · ▸ 펼치기(children[줄 열쇠]) · 줄 누르기(onRow, 코드 줄은 'code:' + 첫 낱말),
 // 고른 처방 줄 파랗게 · 나머지 흐리게(AC-10005.4), 값 칸이 모두 0인 줄은 접는다(AC-10004.6). 칸 글은 format.cellText라 NaN이 없다(AC-10004.7)
 // 머리 칸 글이 낱말 목록에 있으면(뒤 ' (…)' 빼고) 점선 밑줄 + 뜻 title(REQ-10031 AC-10031.2), 쓰는 법 줄은 쉬운 말(§19-C, AC-10034.3)
+// split 표(REQ-10049, design.md §32)는 칸 글을 첫 ' · '에서 두 줄로 그리고(AC-10049.1) 값 칸이 모두 0 · –인 줄도 접지 않는다.
+// tips는 칸 풍선(td title) — 줄 세우기 · 0 줄 접기 뒤에도 그 칸을 따라간다(AC-10049.3). 줄 세우기 · 표 복사는 칸 글 전체(한 줄 글)를 쓴다
+
+const SEP = ' · '
+
+/** 두 줄 칸(AC-10049.1 · AC-10049.2): 첫 ` · ` 앞은 윗줄(숫자 칸이면 굵게), 뒤 나머지는 작은 흐린 아랫줄. ` · `가 없으면 글 그대로(한 줄) */
+export function SplitText({ text, strong }: { text: string; strong: boolean }) {
+  const cut = text.indexOf(SEP)
+  if (cut < 0) return <>{text}</>
+  return (
+    <>
+      <span className={strong ? 'block font-semibold' : 'block'}>{text.slice(0, cut)}</span>
+      <span className="block text-caption text-st-muted">{text.slice(cut + SEP.length)}</span>
+    </>
+  )
+}
 
 /** 머리 칸 글: 낱말이면 뜻 글 상자를 단 글, 아니면 글 그대로 */
 function HeadName({ name }: { name: string }) {
@@ -33,7 +49,8 @@ export type TableProps = {
   limit?: number
 }
 
-type Line = { cells: Cell[]; key: string | null; child: boolean; label: string; kids: Cell[][] }
+/** tips = 원래 줄 차례의 칸 풍선(줄 세우기 뒤에도 따라감), 펼친 코드 줄은 빈 목록 */
+type Line = { cells: Cell[]; key: string | null; child: boolean; label: string; kids: Cell[][]; tips: readonly (string | null)[] }
 type Sort = { col: number; dir: 1 | -1 }
 
 const collator = new Intl.Collator('ko', { numeric: true })
@@ -42,7 +59,7 @@ const codeKey = (first: Cell | undefined) => {
   return code && code !== '–' ? `code:${code}` : null
 }
 
-export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limit = 10 }: TableProps) {
+export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limit = 12 }: TableProps) {
   const [sort, setSort] = useState<Sort | null>(null)
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
@@ -50,13 +67,15 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
   const width = Math.max(table.head.length, ...table.rows.map((row) => row.length), 0)
   const pad = (cells: readonly Cell[]): Cell[] => Array.from({ length: width }, (_, i) => cells[i] ?? null)
   const lefts = new Set(table.lefts)
-  const keep = (cells: readonly Cell[]) => !isZeroRow(cells, table.lefts)
+  const split = table.split === true
+  // split 표는 보이는 원장님 줄을 다 남긴다(AC-10049.1) — 그 밖 표는 0 줄 접기(AC-10004.6)
+  const keep = (cells: readonly Cell[]) => split || !isZeroRow(cells, table.lefts)
 
   const base: Line[] = table.rows.flatMap((row, i) => {
     if (!keep(row)) return []
     const key = table.rowKeys?.[i] ?? null
     const kids = ((key !== null ? table.children?.[key] : undefined) ?? []).filter(keep)
-    return [{ cells: pad(row), key, child: false, label: cellText(row[0]), kids }]
+    return [{ cells: pad(row), key, child: false, label: cellText(row[0]), kids, tips: table.tips?.[i] ?? [] }]
   })
   if (width === 0 || base.length === 0) return null
 
@@ -75,7 +94,7 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
   const shown = all ? sorted : sorted.slice(0, limit)
   const lines: Line[] = shown.flatMap((line) =>
     expandable && line.key !== null && open.has(line.key)
-      ? [line, ...line.kids.map((kid) => ({ cells: pad(kid), key: codeKey(kid[0]), child: true, label: cellText(kid[0]), kids: [] }))]
+      ? [line, ...line.kids.map((kid) => ({ cells: pad(kid), key: codeKey(kid[0]), child: true, label: cellText(kid[0]), kids: [], tips: [] }))]
       : [line],
   )
 
@@ -154,8 +173,13 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
                   {line.cells.map((cell, col) => {
                     const left = lefts.has(col)
                     const first = col === 0 && expandable
+                    const tip = line.tips[col]
                     return (
-                      <td key={col} className={`h-8.5 border-b border-st-line px-2 whitespace-nowrap ${left ? 'pl-0 text-left' : 'text-right'}`}>
+                      <td
+                        key={col}
+                        title={typeof tip === 'string' && tip !== '' ? tip : undefined}
+                        className={`h-8.5 border-b border-st-line px-2 whitespace-nowrap ${left ? 'pl-0 text-left' : 'text-right'}`}
+                      >
                         {first && !line.child && line.key !== null && line.kids.length > 0 ? (
                           <button
                             type="button"
@@ -173,7 +197,7 @@ export function Table({ table, sortable, expandable, clickRows, ctx, onRow, limi
                         ) : first ? (
                           <span aria-hidden="true" className={`inline-block ${line.child ? 'w-8' : 'w-6'}`} />
                         ) : null}
-                        {cellText(cell)}
+                        {split ? <SplitText text={cellText(cell)} strong={!left} /> : cellText(cell)}
                       </td>
                     )
                   })}
