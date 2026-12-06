@@ -159,10 +159,16 @@ describe('AC-410.5: 잡는 페이지보다 구체적인 기존 주소는 모두 
     ['/admin/compare', 'src/app/(app)/admin/compare/page.tsx'], // 의원 비교(admin-view AC-8017.1)
     ['/library', 'src/app/(app)/library/page.tsx'], // 자료실(library AC-8105.1)
     ['/announce', 'src/app/(app)/announce/page.tsx'], // 공지사항(announce AC-2755.1)
+    ['/schedule', 'src/app/(app)/schedule/page.tsx'], // 일정(schedule AC-10111.5)
   ]
 
   it.each(ROUTES)('AC-410.5: %s는 자기 라우트 파일(%s)이 있다', (_path, file) => {
     expect(existsSync(join(ROOT, file)), file).toBe(true)
+  })
+
+  it('AC-10111.5: 라우트 표에 /schedule(일정)이 한 줄 있고 그 페이지 파일이 있다', () => {
+    expect(ROUTES.filter(([path]) => path === '/schedule')).toEqual([['/schedule', 'src/app/(app)/schedule/page.tsx']])
+    expect(existsSync(join(ROOT, 'src/app/(app)/schedule/page.tsx'))).toBe(true)
   })
 
   it('AC-4110.2: /revenue는 자기 라우트 파일이 없다(페이지·시험·폴더 모두). next.config가 /stats로 넘긴다', () => {
