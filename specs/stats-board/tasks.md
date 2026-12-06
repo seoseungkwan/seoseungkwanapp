@@ -385,3 +385,11 @@
 - Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
 - Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
 - TDD: required — design.md §25.
+
+## TASK-49: 매출 질문 셋을 해시 잇기로 · 도우미 0.18.1
+- Phase: 16
+- REQ: REQ-10041, REQ-10042
+- AC: AC-10041.1, AC-10041.2, AC-10041.3, AC-10041.4, AC-10041.5, AC-10042.1, AC-10042.2
+- Files: helper/src/Precheck.Core/Stats/StatsSql.cs, helper/tests/Precheck.Core.Tests/Stats/MoneyHash.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, helper/tests/Precheck.Core.Tests/HelperStatsSpeed/HelperStatsSpeedSql.test.cs, helper/tests/helper-stats-speed.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts
+- Tests: helper/tests/Precheck.Core.Tests/Stats/MoneyHash.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/HelperStatsSpeed/HelperStatsSpeedSql.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueDays.test.cs, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts
+- TDD: required — design.md §26. 도우미 C# 시험은 `PATH="$HOME/.dotnet:$PATH"`로 net10, 끝에 net48 빌드. AC-10041.4의 매출 탭 어림 합 시험은 `MoneyHash.test.cs`에 둔다(`RevenueDays.test.cs`는 다시 돌리기만).
