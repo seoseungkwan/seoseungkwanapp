@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-board",
-  "approved_at": "2026-12-05T23:52:47Z",
+  "approved_at": "2026-12-06T00:25:28Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "89827412ca2a8286ce2ef96b850caa2ae5d0c7a70113e1c3061f457595a3fc7e",
+  "spec_sha256": "fdbcaba5173938016230065a631bf6e1c4eee647a43f8f6e5d92815a0a8532c0",
   "scope": [
     ".gitignore",
     ".vercelignore",
@@ -57,6 +57,9 @@
     "src/components/claim/bitLane.ts",
     "src/components/claim/useBridge.test.ts",
     "src/components/claim/useBridge.ts",
+    "src/components/gsheet/auto/GoogleSheetAuto.test.tsx",
+    "src/components/gsheet/auto/GoogleSheetAuto.tsx",
+    "src/components/gsheet/auto/sheetAuto.ts",
     "src/components/revisit/run/preview.test.ts",
     "src/components/settings/CashFloatSetting.test.tsx",
     "src/components/settings/InstallFilesCard.test.tsx",
