@@ -84,6 +84,8 @@
 ### 예약 색판 (`--cal-*`, clinic-calendar · google-link)
 예약 탭(`components/calendar`)만 쓴다. 이름은 `types/calendar.ts`의 `CAL_COLORS`(구글 일정 색 11가지, 차례 = 구글 colorId 1~11), 색 고르는 차례는 `components/calendar/colors.ts`(종류 색 → 종류가 '시행자 색 따름'이면 시행자 색 → 목록에 없는 종류·시행자는 캘린더 기본 색). 클래스는 `colors.ts`의 `CAL_TONES`에서만 꺼낸다(ADR-055)
 
+일정 탭(`components/schedule`)도 여섯 색(공작·세이지·바나나·토마토·포도·흑연)을 인라인 색 변수로 쓴다(spec schedule — 이름은 `types/schedule.ts`의 `SCHEDULE_COLORS`, 색은 `lib/schedule/text.ts`의 `colorVars`가 `var(--cal-<이름>)`·`var(--cal-<이름>-on)`으로 준다. `CAL_TONES` 클래스는 빌리지 않는다)
+
 11색 + 캘린더 기본 색이고 아래 표 차례가 `CAL_COLORS`·설정 색판 차례다. 새 시행자 자동 색은 안 쓴 색 가운데 첫 색이다. 글자색은 색마다 `cal-<이름>-on`(검정 = `ink`, 흰 = `#FFFFFF`)
 
 | 토큰 | 값 | 이름 | 글자 |
