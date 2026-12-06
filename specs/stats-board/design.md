@@ -752,3 +752,9 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 3. **웹 배포**: 사용자 "배포해"(ssk-deploy). 새 웹은 v6 · v7 둘 다 받는다.
 4. **의원 PC에 0.18.0 설치**: 웹 배포 뒤(또는 같은 날 배포 다음). 옛 웹은 v7 답을 거절하므로 이 차례를 바꾸지 않는다.
 5. 설치 뒤 비트 PC에서 통계 탭을 한 번 열어 저절로 올리기가 board · ytd 줄을 저장하는지 관리자 화면에서 확인한다.
+
+## 25. 비트 PC 보고 탭 '다른 달'을 불러오기 전에도 (TASK-48, REQ-10040, 12-06)
+- `StatsScreen`: `snapList = loadable && loads === 0 && !uis && clinic.state === 'ready'`를 더해 `useSavedSnapshot(snapOn || snapBit || snapList, …)`. 켜짐이 그대로라 불러오기를 눌러도 다시 읽지 않는다(AC-10040.3).
+- 쓰는 곳 나눔: 보고 탭(`ReportPane`의 `months`)에는 읽은 `snap.months`를 그대로 준다. 그 밖(`useBoardSources`의 `months` · `snapTotals`, `periodChoices`의 savedMonths)은 `snapOn || snapBit`일 때만 주고 아니면 지금처럼 빈 값(AC-10040.2). `snapReady`(= `snapOn ? snapKey : null`) · `snapNote`(snapOn만) · `savedAt`은 그대로.
+- `ReportPane`은 `loads === 0`이면 이미 `months[그 달]`로 그린다(폰과 같은 길) — 새 계산 없음.
+- 위험: 비트 PC가 통계 화면을 열 때마다 저장본 한 번 읽기(Supabase 읽기 1~2번, 줄 크기 한도 안). 데스크 계정은 표를 못 읽어 읽기 실패 → 지금과 같다.

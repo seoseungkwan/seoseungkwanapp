@@ -377,3 +377,11 @@
 - Files: src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.ts, src/components/calendar/useCalendarWorker.test.ts, src/components/gsheet/auto/sheetAuto.ts, src/components/gsheet/auto/GoogleSheetAuto.tsx, src/components/gsheet/auto/GoogleSheetAuto.test.tsx
 - Tests: src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.test.ts, src/components/gsheet/auto/GoogleSheetAuto.test.tsx
 - TDD: required — design.md §24 TASK-47.
+
+## TASK-48: 비트 PC 보고 탭 '다른 달'을 불러오기 전에도
+- Phase: 15
+- REQ: REQ-10040
+- AC: AC-10040.1, AC-10040.2, AC-10040.3
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx
+- Tests: src/components/stats/StatsScreen.test.tsx
+- TDD: required — design.md §25.
