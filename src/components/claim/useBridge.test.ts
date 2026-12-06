@@ -841,4 +841,64 @@ describe('useBridge: 쉬는 화면 (stats-board AC-10039)', () => {
     expect(fake.port().disconnected).toBe(true)
     expect(laneFree()).toBe(true)
   })
+
+  // 마지막 검토 뒤 고침(TASK-47): 쉼은 저절로 올리기가 바랄 때만 이어진다 · 숨은 탭은 쉬지 않는다
+  const setVisibility = (value: DocumentVisibilityState) =>
+    Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+
+  it('AC-10039.11: 쉬는 화면은 바람이 있는 동안 그대로 쉬고, 바람이 없어지면 15초 확인에서 빈 줄로 스스로 깬다 — 다시 붙어 hello를 묻고 ready면 차례를 쥐고 빌려주기를 다시 건다', async () => {
+    const worker = { postMessage: vi.fn() }
+    const { fake, result } = await parked(worker)
+    const before = result.current.hello
+    await pass(PARK_CHECK_MS * 4)
+    expect(fake.ports).toHaveLength(1)
+    expect(laneFree()).toBe(true)
+    wants!()
+    wants = null
+    await pass(PARK_CHECK_MS)
+    expect(fake.ports).toHaveLength(2)
+    expect(fake.port().sent).toEqual([expect.objectContaining({ cmd: 'hello' })])
+    expect(laneFree()).toBe(false)
+    expect(result.current.state).toBe('ready')
+    helloOk(fake.port())
+    await flush()
+    expect(fake.port().sent).toHaveLength(1)
+    expect(result.current.state).toBe('ready')
+    expect(result.current.hello).toBe(before)
+    expect(borrowScreenCall()).toMatchObject({ helperVersion: '0.4.0', extensionVersion: '0.1.0' })
+    // Worker 포트는 그대로(bridge-port를 다시 보내지 않음)
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10039.11: 깬 뒤 바람이 다시 걸리면 2분 조용한 뒤 다시 쉰다', async () => {
+    const { fake } = await parked()
+    wants!()
+    wants = null
+    await pass(PARK_CHECK_MS)
+    helloOk(fake.port())
+    await flush()
+    expect(fake.ports).toHaveLength(2)
+    wants = wantBackground()
+    await pass(PARK_IDLE_MS + PARK_CHECK_MS)
+    expect(fake.port().disconnected).toBe(true)
+    expect(laneFree()).toBe(true)
+  })
+
+  it('AC-10039.12: 탭이 숨어 있으면 쉼 조건이 맞아도 쉬지 않고, 다시 보이면 다음 확인에서 쉰다', async () => {
+    try {
+      const { fake } = await readyScreen()
+      wants = wantBackground()
+      setVisibility('hidden')
+      await pass(PARK_IDLE_MS * 3)
+      expect(fake.port().disconnected).toBe(false)
+      expect(laneFree()).toBe(false)
+      expect(borrowScreenCall()).not.toBeNull()
+      setVisibility('visible')
+      await pass(PARK_CHECK_MS)
+      expect(fake.port().disconnected).toBe(true)
+      expect(laneFree()).toBe(true)
+    } finally {
+      setVisibility('visible')
+    }
+  })
 })

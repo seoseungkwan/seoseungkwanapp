@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { wantBackground } from '@/components/claim/bitLane'
-import { useBridge } from '@/components/claim/useBridge'
+import { PARK_IDLE_MS, useBridge } from '@/components/claim/useBridge'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { listAppts, setApptAuto } from '@/lib/storage/calendar'
 import { loadGcalState } from '@/lib/storage/gcal'
@@ -15,7 +15,11 @@ import { DAYS_POLL_MS, daysRange, findQuery, PAST_POLL_MS, useCalendarWorker, ty
 // 통로(useBridge)·Worker·저장 함수·시계는 흉내 낸다. 화면은 스트림을 열어 {id}·오류 번호만 Worker에 넘기고,
 // 찾은 사람·도착 auto·비트 예약 칸·오류 번호만 받는다. 받은 auto는 setApptAuto로 서버에 적는다
 
-vi.mock('@/components/claim/useBridge', () => ({ useBridge: vi.fn() }))
+// 사람 읽기 뒤 쉼 기준(PARK_IDLE_MS, AC-10039.10)만 진짜 값을 쓴다
+vi.mock('@/components/claim/useBridge', async (importOriginal) => ({
+  PARK_IDLE_MS: (await importOriginal<typeof import('@/components/claim/useBridge')>()).PARK_IDLE_MS,
+  useBridge: vi.fn(),
+}))
 const CLIENT = vi.hoisted(() => ({ fake: 'client' }))
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => CLIENT }))
 vi.mock('@/lib/storage/calendar', async (importOriginal) => ({
@@ -369,16 +373,19 @@ describe('AC-10039.8 통로 바람이 있으면 60초 다시 읽기를 건너뜀
     const { worker } = setup()
     await settle()
     expect(daysPosts(worker)).toHaveLength(1)
+    // 사람 읽기(기간을 그릴 때의 첫 읽기) 뒤 2분이 지난 뒤부터 건너뛴다(AC-10039.10)
+    await settle(PARK_IDLE_MS)
+    expect(daysPosts(worker)).toHaveLength(3)
     const reads = vi.mocked(listAppts).mock.calls.length
     wants = wantBackground()
     await settle(DAYS_POLL_MS * 3)
-    expect(daysPosts(worker)).toHaveLength(1)
+    expect(daysPosts(worker)).toHaveLength(3)
     expect(vi.mocked(listAppts).mock.calls.length).toBe(reads)
-    expect(streamsOf('calday')).toHaveLength(1)
+    expect(streamsOf('calday')).toHaveLength(3)
     wants()
     wants = null
     await settle(DAYS_POLL_MS)
-    expect(daysPosts(worker)).toHaveLength(2)
+    expect(daysPosts(worker)).toHaveLength(4)
   })
 
   it('AC-10039.8: 바람이 있어도 탭이 숨어 있으면 지금처럼 60초마다 읽는다(비트 창에 가린 접수 PC의 도착 auto)', async () => {
@@ -407,11 +414,68 @@ describe('AC-10039.8 통로 바람이 있으면 60초 다시 읽기를 건너뜀
     setup({ past: { on: true, onDone: vi.fn() } })
     await settle()
     expect(loadGcalState).toHaveBeenCalledTimes(1)
+    // 사람 읽기(기간을 그릴 때의 첫 읽기) 뒤 2분이 지난 뒤부터 건너뛴다(AC-10039.10)
+    await settle(PARK_IDLE_MS)
+    expect(loadGcalState).toHaveBeenCalledTimes(3)
     wants = wantBackground()
     await settle(PAST_POLL_MS * 2)
-    expect(loadGcalState).toHaveBeenCalledTimes(1)
+    expect(loadGcalState).toHaveBeenCalledTimes(3)
     setVisibility('hidden')
     await settle(PAST_POLL_MS)
+    expect(loadGcalState).toHaveBeenCalledTimes(4)
+  })
+
+  // 마지막 검토 뒤 고침(TASK-47): 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기·찾기)가 2분 안에 있었으면 바쁜 접수 PC라 어차피 쉬지 않는다 —
+  // 그동안은 60초 다시 읽기를 건너뛰지 않아 도착 auto를 멈추지 않는다
+  it('AC-10039.10: 바람이 있고 보이는 중이어도 기간을 그릴 때의 첫 읽기가 2분 안이면 60초 다시 읽기를 하고, 2분이 지나면 건너뛴다', async () => {
+    const { worker } = setup()
+    await settle()
+    wants = wantBackground()
+    expect(daysPosts(worker)).toHaveLength(1)
+    await settle(DAYS_POLL_MS)
+    expect(daysPosts(worker)).toHaveLength(2)
+    await settle(DAYS_POLL_MS * 2)
+    expect(daysPosts(worker)).toHaveLength(2)
+  })
+
+  it('AC-10039.10: 기간을 바꾼 첫 읽기 뒤 2분 동안은 다시 60초마다 읽는다', async () => {
+    const { worker, hook, onAuto } = setup({ view: 'day', from: '2026-11-18', to: '2026-11-18' })
+    await settle(PARK_IDLE_MS)
+    wants = wantBackground()
+    expect(daysPosts(worker)).toHaveLength(1)
+    hook.rerender({ ...WEEK, onAuto })
+    await settle()
+    expect(daysPosts(worker)).toHaveLength(2)
+    await settle(DAYS_POLL_MS)
+    expect(daysPosts(worker)).toHaveLength(3)
+    await settle(DAYS_POLL_MS * 2)
+    expect(daysPosts(worker)).toHaveLength(3)
+  })
+
+  it('AC-10039.10: 사람이 누른 찾기도 사람 읽기다 — 찾은 뒤 2분 동안은 60초 다시 읽기를 하고, 그 뒤 건너뛴다', async () => {
+    const { worker, hook } = setup()
+    await settle()
+    await settle(PARK_IDLE_MS)
+    wants = wantBackground()
+    await settle(DAYS_POLL_MS)
+    expect(daysPosts(worker)).toHaveLength(3)
+    act(() => hook.result.current.find('10231'))
+    await settle()
+    expect(streamsOf('calfind')).toHaveLength(1)
+    await settle(DAYS_POLL_MS)
+    expect(daysPosts(worker)).toHaveLength(4)
+    await settle(DAYS_POLL_MS * 2)
+    expect(daysPosts(worker)).toHaveLength(4)
+  })
+
+  it('AC-10039.10: 지난 예약 도착 채우기 60초 시계도 사람 읽기 뒤 2분 동안은 건너뛰지 않는다', async () => {
+    setup({ past: { on: true, onDone: vi.fn() } })
+    await settle()
+    wants = wantBackground()
+    expect(loadGcalState).toHaveBeenCalledTimes(1)
+    await settle(PAST_POLL_MS)
+    expect(loadGcalState).toHaveBeenCalledTimes(2)
+    await settle(PAST_POLL_MS * 2)
     expect(loadGcalState).toHaveBeenCalledTimes(2)
   })
 })

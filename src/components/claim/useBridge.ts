@@ -21,7 +21,8 @@ import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
 // 쉬는 화면(spec stats-board REQ-10039, design.md 24절): 저절로 올리기가 통로를 바라고(wantsLane) 이 통로가 ready인데 PARK_IDLE_MS 동안
 // 일이 없으면(PARK_CHECK_MS마다 봄) 확장 연결만 닫고 차례에서 빠지며 빌려주기를 거둔다(AC-10039.1). 깸은 workerSink가 맡고, 이 훅은 차례만
 // 다시 잡아 준다(wake). 쉬는 동안·깨는 동안 훅 값은 그대로고, 깨어 받은 hello가 같으면 두며 ready면 빌려주기를 다시 건다(AC-10039.2·AC-10039.3).
-// 진행 듣기는 이 훅이 함수 목록을 들고 연결마다 다시 잇는다(AC-10039.4). 쉬는 동안 정리되면 차례 수를 다시 빼지 않는다(AC-10039.5)
+// 진행 듣기는 이 훅이 함수 목록을 들고 연결마다 다시 잇는다(AC-10039.4). 쉬는 동안 정리되면 차례 수를 다시 빼지 않는다(AC-10039.5).
+// 쉬는 중 바람이 없어지면 다음 확인에서 스스로 깨고(AC-10039.11), 탭이 숨어 있으면 쉬지 않는다(AC-10039.12)
 
 export type UseBridge = {
   state: BridgeState
@@ -181,8 +182,15 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     // 쉼(AC-10039.1): 저절로 올리기가 바라고, ready이고, 보내는 중 0이고, 마지막 일이 PARK_IDLE_MS보다 앞이면
     const checkPark = () => {
       const opened = bridge
-      if (gone || opened === null || bridgeRef.current !== opened || opened.parked()) return
+      if (gone || opened === null || bridgeRef.current !== opened) return
+      // 쉼은 저절로 올리기가 바랄 때만 이어진다: 바람이 없어지면 빈 줄로 스스로 깬다(AC-10039.11)
+      if (opened.parked()) {
+        if (!wantsLane()) opened.wake()
+        return
+      }
       if (!wantsLane() || helloPending.current || opened.state() !== 'ready') return
+      // 숨은 탭에서는 저절로 올리기가 돌지 않아 쉬어도 쓸모가 없다(AC-10039.12)
+      if (document.visibilityState !== 'visible') return
       const { pending, lastAt } = opened.activity()
       if (pending > 0 || Date.now() - lastAt < PARK_IDLE_MS) return
       opened.park()

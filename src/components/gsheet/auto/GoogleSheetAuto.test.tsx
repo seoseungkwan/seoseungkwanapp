@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createBitLane } from '@/components/claim/bitLane'
+import { createBitLane, wantBackground } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { resetRunner } from '@/lib/gsheet/runner'
 import { fillStatus } from '@/lib/gsheet/status'
@@ -87,6 +87,10 @@ type Over = {
   viewing?: boolean
   noExtension?: boolean
   noLocks?: boolean
+  /** 저절로 올리기가 통로를 바람(bitLane.wantsLane, stats-board AC-10039.13) */
+  wants?: boolean
+  /** 탭이 숨어 있음 */
+  hidden?: boolean
 }
 
 /** 가짜 세상 하나: 서버 줄·통로·차례·잠금. sent = 도우미에 간 명령(뒤에서 붙은 통로든 빌린 화면 통로든) */
@@ -111,6 +115,7 @@ function world(over: Over = {}) {
   const saved = { settings: over.settings ?? SETTINGS, secretTag: over.secretTag === undefined ? TAG : over.secretTag }
   let clock = NOW
   const lock = { held: false }
+  const flags = { wants: over.wants ?? false, visible: !(over.hidden ?? false) }
   const deps: SheetAutoDeps = {
     viewing: vi.fn(() => over.viewing ?? false),
     loadSettings: vi.fn(async () => saved),
@@ -131,9 +136,12 @@ function world(over: Over = {}) {
       ? null
       : { request: vi.fn(async (_name: string, _options: { ifAvailable: true }, callback: (lock: unknown) => unknown) => callback(lock.held ? null : { name: SHEET_LOCK })) },
     now: () => clock,
+    wantsLane: vi.fn(() => flags.wants),
+    visible: vi.fn(() => flags.visible),
   }
   return {
     deps,
+    flags,
     bridge,
     sent,
     lane,
@@ -432,6 +440,43 @@ describe('GoogleSheetAuto 한 차례: 비트 통로 (AC-8513.4)', () => {
   })
 })
 
+// 쉼이 만든 틈은 저절로 올리기 것이다(stats-board REQ-10039 AC-10039.13, design.md 24절 TASK-47): 빌릴 화면 통로가 없고 저절로 올리기가 통로를 바라고
+// 탭이 보이는 중이면 뒤에서 잡지 않는다(기록 없이 다음 차례). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 넣는다
+describe('GoogleSheetAuto 한 차례: 쉬는 화면이 비켜 준 통로 (stats-board AC-10039.13)', () => {
+  it('AC-10039.13: 빌릴 화면 통로가 없고 바람이 있고 탭이 보이는 중이면 enterBackground로 잡지 않고 기록 없이 끝나며, 바람이 없어지면 다음 차례에 지금처럼 넣는다', async () => {
+    const w = world({ wants: true })
+    const auto = createSheetAuto(w.deps)
+    await auto.tick()
+    expect(w.deps.enterBackground).not.toHaveBeenCalled()
+    expect(w.deps.connect).not.toHaveBeenCalled()
+    expect(w.sent).toHaveLength(0)
+    expect(w.added).toHaveLength(0)
+    expect(fillStatus.get().pc).toBe('unknown')
+    w.flags.wants = false
+    await auto.tick()
+    expect(w.deps.enterBackground).toHaveBeenCalledTimes(1)
+    expect(w.fills()).toHaveLength(1)
+    expect(w.added).toHaveLength(1)
+  })
+
+  it('AC-10039.13: 바람이 있어도 탭이 숨어 있으면 지금처럼 뒤에서 잡아 넣는다', async () => {
+    const w = world({ wants: true, hidden: true })
+    await createSheetAuto(w.deps).tick()
+    expect(w.deps.enterBackground).toHaveBeenCalledTimes(1)
+    expect(w.fills()).toHaveLength(1)
+    expect(w.bridge.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10039.13: 바람이 있고 보이는 중이어도 같은 쪽 화면이 빌려준 통로가 있으면 지금처럼 그 통로로 넣는다', async () => {
+    const w = world({ wants: true })
+    const s = screen(w)
+    await createSheetAuto(w.deps).tick()
+    expect(s.call.mock.calls.map(([cmd]) => cmd)).toContain('sheet.fill')
+    expect(w.deps.enterBackground).not.toHaveBeenCalled()
+    expect(w.added).toHaveLength(1)
+  })
+})
+
 describe('GoogleSheetAuto 한 차례: 옛 도우미·옛 확장 (AC-8541.2)', () => {
   it.each([
     ['도우미 0.13.2', { helperVersion: '0.13.2', extensionVersion: '0.5.0' }, { helper: true, extension: false }],
@@ -573,6 +618,36 @@ describe('GoogleSheetAuto 부품 (AC-8540.1)', () => {
     render(<GoogleSheetAuto />)
     await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS + TICK_MS * 2))
     expect(storage.loadGsheetSettings).not.toHaveBeenCalled()
+  })
+
+  it('AC-10039.13: 저절로 올리기가 통로를 바라고(bitLane) 탭이 보이는 중이면 뒤에서 붙지 않고, 탭이 숨으면 다음 차례에 지금처럼 뒤에서 붙는다', async () => {
+    const setVisibility = (value: DocumentVisibilityState) =>
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+    vi.useFakeTimers({ now: NOW })
+    const connect = vi.fn(() => ({
+      onMessage: { addListener: () => {} },
+      onDisconnect: { addListener: () => {} },
+      postMessage: () => {},
+      disconnect: () => {},
+    }))
+    vi.stubGlobal('chrome', { runtime: { connect } })
+    const withdraw = wantBackground()
+    try {
+      setVisibility('visible')
+      const { unmount } = render(<GoogleSheetAuto />)
+      await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS))
+      expect(storage.loadGsheetSettings).toHaveBeenCalledTimes(1)
+      expect(connect).not.toHaveBeenCalled()
+      expect(fillStatus.get().pc).toBe('unknown')
+      setVisibility('hidden')
+      await act(() => vi.advanceTimersByTimeAsync(TICK_MS))
+      expect(storage.loadGsheetSettings).toHaveBeenCalledTimes(2)
+      expect(connect).toHaveBeenCalledTimes(1)
+      unmount()
+    } finally {
+      withdraw()
+      setVisibility('visible')
+    }
   })
 
   it('AC-8540.1: 떠나면(로그아웃) 더 깨지 않고 넣기 상태·그날 달 목록 표시를 처음으로 돌린다', async () => {

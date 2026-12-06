@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { Bridge, ChromeRuntimeLike, PortLike } from '@/types/bridge'
-import { connectScreenBridge, type ScreenBridge, type WorkerLike } from './workerSink'
+import { connectScreenBridge, type ScreenBridge, type WokeResult, type WorkerLike } from './workerSink'
 
 // 확장 쪽 가짜 Port(client.test.ts와 같은 모양)
 class FakePort implements PortLike {
@@ -237,7 +237,7 @@ describe('AC-004.11 화면 입구 connectScreenBridge: 조각·보낼 글자는 
 // ── stats-board: 쉬는 화면은 통로를 비켜 줌(REQ-10039, design.md 24절) ──
 // Worker 포트(MessageChannel)는 ScreenBridge 하나가 사는 동안 하나다. park()는 확장 연결만 닫고, 쉬는 동안 온 call·stream·Worker send는
 // 줄에 넣고 deps.wake(차례 잡기만)를 한 번 부른다. 참이면 같은 sink로 새 확장 연결을 열어 hello를 먼저 묻고 ready면 줄을 온 차례대로 보낸다
-function setupParking(over: { wake?: () => Promise<boolean> } = {}) {
+function setupParking(over: { wake?: () => Promise<boolean>; onWoke?: (result: WokeResult) => void } = {}) {
   const ports: FakePort[] = []
   const runtime: ChromeRuntimeLike = {
     connect() {
@@ -250,7 +250,7 @@ function setupParking(over: { wake?: () => Promise<boolean> } = {}) {
   let n = 0
   const clock = { now: 1_000 }
   const wake = vi.fn(over.wake ?? (async () => true))
-  const onWoke = vi.fn()
+  const onWoke = vi.fn(over.onWoke)
   const screen = connectScreenBridge({
     runtime,
     worker: w.worker,
@@ -264,7 +264,7 @@ function setupParking(over: { wake?: () => Promise<boolean> } = {}) {
   return { screen, ports, port: () => ports[ports.length - 1], ...w, clock, wake, onWoke, states }
 }
 
-async function readyParking(over: { wake?: () => Promise<boolean> } = {}) {
+async function readyParking(over: { wake?: () => Promise<boolean>; onWoke?: (result: WokeResult) => void } = {}) {
   const t = setupParking(over)
   const hello = t.screen.hello()
   t.port().reply({ v: 1, id: 'req-1', type: 'result', data: HELLO_DATA })
@@ -555,5 +555,84 @@ describe('AC-10039.5 쉬는 중·깨는 중 close()', () => {
     expect(t.port().disconnected).toBe(true)
     await settle()
     expect(t.onWoke).not.toHaveBeenCalled()
+  })
+})
+
+// 마지막 검토 뒤 고침(TASK-47): 깸 뒤 hello 결과를 듣는 쪽(상태 듣기 함수·onWoke)이 던져도 기다리던 줄은 다 보내거나 오류로 끝나고
+// 보내는 중 수가 남지 않는다
+describe('AC-10039.14 깸 뒤 듣는 쪽이 던져도 기다리던 것은 다 끝난다', () => {
+  const boom = () => {
+    throw new Error('듣는 쪽 오류')
+  }
+
+  it('AC-10039.14: onWoke가 던져도 ready면 기다리던 Worker send·call을 온 차례대로 보내고, 답이 오면 한 번씩 끝나며 보내는 중 수가 0이다', async () => {
+    const t = await readyParking({ onWoke: boom })
+    t.screen.park()
+    t.toBridge({ type: 'send', ticket: 't1', cmd: 'store.save', payload: SAVE_PAYLOAD })
+    await vi.waitFor(() => expect(t.wake).toHaveBeenCalledTimes(1))
+    const settled = vi.fn()
+    const p = t.screen.call('claim.dates', { from: '2026-10-01', to: '2026-10-02' })
+    p.then(settled, settled)
+    await vi.waitFor(() => expect(t.ports).toHaveLength(2))
+    await settle()
+    t.port().reply({ v: 1, id: 'req-2', type: 'result', data: HELLO_DATA })
+    await settle()
+    expect(t.onWoke).toHaveBeenCalledTimes(1)
+    expect(t.port().sent.map((m) => m.cmd)).toEqual(['hello', 'store.save', 'claim.dates'])
+    t.port().reply({ v: 1, id: 'req-3', type: 'result', data: { saved: true } })
+    t.port().reply({ v: 1, id: 'req-4', type: 'result', data: { days: [] } })
+    await expect(p).resolves.toEqual({ days: [] })
+    await vi.waitFor(() => expect(t.inbox).toHaveLength(1))
+    await settle()
+    expect(t.inbox).toEqual([{ type: 'sent', ticket: 't1', ok: true }])
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(t.screen.parked()).toBe(false)
+    expect(t.screen.activity().pending).toBe(0)
+  })
+
+  it('AC-10039.14: onWoke가 던져도 hello 오류면 기다리던 call·Worker send는 그 번호로 한 번씩 끝나고 보내는 중 수가 0이다', async () => {
+    const t = await readyParking({ onWoke: boom })
+    t.screen.park()
+    t.toBridge({ type: 'send', ticket: 't2', cmd: 'store.save', payload: SAVE_PAYLOAD })
+    await vi.waitFor(() => expect(t.wake).toHaveBeenCalledTimes(1))
+    const settled = vi.fn()
+    const p = t.screen.call('claim.dates', { from: '2026-10-01', to: '2026-10-02' })
+    p.then(settled, settled)
+    await vi.waitFor(() => expect(t.ports).toHaveLength(2))
+    await settle()
+    t.port().reply({ v: 1, id: 'req-2', type: 'result', data: { ...HELLO_DATA, extra: 'x' } })
+    await settle()
+    expect(settled).toHaveBeenCalledTimes(1)
+    await expect(p).rejects.toMatchObject({ code: 'E-BRIDGE-BAD-REPLY' })
+    await vi.waitFor(() => expect(t.inbox).toHaveLength(1))
+    await settle()
+    expect(t.inbox).toEqual([{ type: 'sent', ticket: 't2', ok: false, code: 'E-BRIDGE-BAD-REPLY' }])
+    expect(t.onWoke).toHaveBeenCalledWith({ code: 'E-BRIDGE-BAD-REPLY' })
+    expect(t.port().sent).toHaveLength(1)
+    expect(t.screen.activity().pending).toBe(0)
+  })
+
+  it('AC-10039.14: 상태 듣기 함수가 던져도(깨어 ready 아님) 기다리던 call·Worker send는 E-BRIDGE-DISCONNECTED로 한 번씩 끝나고 onWoke도 받으며 보내는 중 수가 0이다', async () => {
+    const t = await readyParking()
+    t.screen.onState(boom)
+    t.screen.park()
+    t.toBridge({ type: 'send', ticket: 't3', cmd: 'store.save', payload: SAVE_PAYLOAD })
+    await vi.waitFor(() => expect(t.wake).toHaveBeenCalledTimes(1))
+    const settled = vi.fn()
+    const p = t.screen.call('claim.dates', { from: '2026-10-01', to: '2026-10-02' })
+    p.then(settled, settled)
+    await vi.waitFor(() => expect(t.ports).toHaveLength(2))
+    await settle()
+    t.port().reply({ v: 1, id: 'req-2', type: 'error', code: 'E-HELPER-MISSING' })
+    await settle()
+    expect(settled).toHaveBeenCalledTimes(1)
+    await expect(p).rejects.toMatchObject({ code: 'E-BRIDGE-DISCONNECTED' })
+    await vi.waitFor(() => expect(t.inbox).toHaveLength(1))
+    await settle()
+    expect(t.inbox).toEqual([{ type: 'sent', ticket: 't3', ok: false, code: 'E-BRIDGE-DISCONNECTED' }])
+    expect(t.onWoke).toHaveBeenCalledWith({ hello: { state: 'no-helper', helperUpdateAvailable: false } })
+    expect(t.states.at(-1)).toBe('no-helper')
+    expect(t.screen.state()).toBe('no-helper')
+    expect(t.screen.activity().pending).toBe(0)
   })
 })

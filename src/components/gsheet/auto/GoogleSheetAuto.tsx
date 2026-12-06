@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { borrowScreenCall, enterBackground } from '@/components/claim/bitLane'
+import { borrowScreenCall, enterBackground, wantsLane } from '@/components/claim/bitLane'
 import { useReadOnly } from '@/components/shell/viewing'
 import { connectScreenBridge } from '@/lib/bridge/workerSink'
 import { resetRunner } from '@/lib/gsheet/runner'
@@ -47,6 +47,8 @@ function browserDeps(): SheetAutoDeps {
     },
     locks: locks ?? null,
     now: () => new Date(),
+    wantsLane,
+    visible: () => document.visibilityState === 'visible',
   }
 }
 

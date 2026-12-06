@@ -19,6 +19,8 @@ import type { GsheetRun, GsheetSaved } from '@/types/gsheet'
 //      물을 것도 할 일도 없으면 끝(통로를 건드리지 않는다).
 //   4. 통로: 같은 쪽 화면이 빌려준 통로(borrowScreenCall, sheet.* 만) → 없으면 enterBackground + 통로 열기(hello, 끝나면 닫고 놓음).
 //      화면이 쥐었는데 바쁘거나 아직 빌려주지 않았음·다른 탭이 쥠(hello busy)·E-BRIDGE-BUSY는 기록 없이 다음 차례.
+//      빌릴 화면 통로가 없고 저절로 올리기가 통로를 바라며(wantsLane) 탭이 보이는 중이면 enterBackground로 잡지 않고 기록 없이 다음 차례 —
+//      쉬는 화면이 만든 틈은 저절로 올리기 것이다(spec stats-board AC-10039.13). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 잡는다.
 //      확장 통로가 없는 브라우저·도우미 없음은 '보기만'.
 //   5. 도우미 < SHEET_HELPER 또는 확장 < SHEET_EXTENSION(판 글자를 모르면 옛 판으로 침)이면 sheet.*를 한 번도 부르지 않고 '보기만' + 옛 판 표시.
 //   6. 물을 때면 sheet.status → 도우미 secretTag = 서버 secret_tag면 '넣는 PC', 아니면 '보기만'(fillStatus.setPc).
@@ -57,6 +59,10 @@ export type SheetAutoDeps = {
   connect(): SheetBridge
   locks: SheetLocks | null
   now(): Date
+  /** 저절로 올리기가 통로를 바라나(bitLane.wantsLane, AC-10039.13) */
+  wantsLane(): boolean
+  /** 탭이 보이는 중(document.visibilityState === 'visible') */
+  visible(): boolean
 }
 
 type Lane = { call: LaneCall; helperVersion: string | null; extensionVersion: string | null; yielding(): boolean }
@@ -228,6 +234,7 @@ export function createSheetAuto(deps: SheetAutoDeps): { tick(): Promise<void>; s
       settle(false, saved, now)
       return
     }
+    if (deps.wantsLane() && deps.visible()) return
     await inBackground(saved, jobs, needProbe, now)
   }
 

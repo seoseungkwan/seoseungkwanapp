@@ -46,6 +46,14 @@ function portSink(port: MessagePort): ChunkSink {
 const isTicket = (x: unknown): x is string | number =>
   (typeof x === 'string' && x.length >= 1 && x.length <= 64) || Number.isSafeInteger(x)
 const codeOf = (e: unknown) => (e instanceof BridgeError ? e.code : 'E-BRIDGE-REJECTED')
+/** 깸 뒤 듣는 쪽(상태 듣기·onWoke)이 던져도 깸을 끝까지 마친다(AC-10039.14) */
+const quietly = (fn: () => void) => {
+  try {
+    fn()
+  } catch {
+    // 듣는 쪽 오류는 통로 일과 상관없다
+  }
+}
 
 /** 깨기를 기다리는 일: 깨어 ready면 go, 아니면 fail(번호) */
 type Queued = { go(bridge: Bridge): void; fail(code: string): void }
@@ -134,24 +142,25 @@ export function connectScreenBridge(deps: {
         }
         const next = open()
         conn = next
+        // 줄을 먼저 보내거나 끝낸 뒤 듣는 쪽에 알린다. 듣는 쪽이 던져도 줄·보내는 중 수는 남지 않는다(AC-10039.14)
         counted(next.hello()).then(
           (hello) => {
             if (closed || conn !== next) return
             resting = false
             waking = false
-            deliver(next.state())
-            deps.onWoke?.({ hello })
             if (hello.state === 'ready') for (const item of queue.splice(0)) item.go(next)
             else failQueue(DISCONNECTED)
+            quietly(() => deliver(next.state()))
+            quietly(() => deps.onWoke?.({ hello }))
           },
           (e: unknown) => {
             if (closed || conn !== next) return
             resting = false
             waking = false
-            deliver(next.state())
             const code = codeOf(e)
-            deps.onWoke?.({ code })
             failQueue(code)
+            quietly(() => deliver(next.state()))
+            quietly(() => deps.onWoke?.({ code }))
           },
         )
       })

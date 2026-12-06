@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { wantsLane } from '@/components/claim/bitLane'
-import { useBridge } from '@/components/claim/useBridge'
+import { PARK_IDLE_MS, useBridge } from '@/components/claim/useBridge'
 import { addDays, compareYmd, diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
@@ -26,7 +26,8 @@ import { pastArrivalStep } from './gcal/pastArrival'
 // (gcal/pastArrival 계획 — 도우미 CAL_PAST_HELPER 이상은 1년, 아래 판은 62일 안만) 같은 calday 길로 읽어 같은 도착 셈(Worker past)으로 적고,
 // 어디까지 했는지 setArrivalProgress로 남긴다(다른 PC·다음에 이어 한다). 다 하면 onDone 한 번
 // 저절로 올리기가 통로를 바라고(wantsLane) 탭이 보이는 중이면 두 60초 시계는 그 차례를 건너뛴다 — 예약 탭도 2분 뒤 쉬고 저절로 올리기가 도는 동안
-// 다시 깨지 않게(spec stats-board AC-10039.8). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 읽는다. 기간을 바꿀 때의 첫 읽기·찾기는 그대로
+// 다시 깨지 않게(spec stats-board AC-10039.8). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 읽는다. 기간을 바꿀 때의 첫 읽기·찾기는 그대로.
+// 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기·찾기)가 PARK_IDLE_MS 안이면 건너뛰지 않는다 — 바쁜 접수 PC는 어차피 쉬지 않으므로 도착 auto를 멈추지 않게(AC-10039.10)
 
 export const DAYS_POLL_MS = 60_000
 export const PAST_POLL_MS = 60_000
@@ -39,8 +40,9 @@ const REJECTED = 'E-BRIDGE-REJECTED'
 const FAILED = 'E-ANALYZE-FAILED'
 const NAME_MAX = 20
 
-/** 60초 시계가 이번 차례를 건너뛸까(AC-10039.8) */
-const yieldLane = () => wantsLane() && document.visibilityState === 'visible'
+/** 60초 시계가 이번 차례를 건너뛸까(AC-10039.8). humanAt = 마지막 사람 비트 읽기 때(AC-10039.10) */
+const yieldLane = (humanAt: number) =>
+  wantsLane() && document.visibilityState === 'visible' && Date.now() - humanAt >= PARK_IDLE_MS
 
 type WorkerEventType = 'message' | 'error' | 'messageerror'
 export type CalendarWorkerHandle = WorkerLike & {
@@ -136,6 +138,7 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
   const pastBusy = useRef(false) // 지난 주 하나를 묻는 중(답이나 오류가 올 때까지)
   const pastAt = useRef(0)
   const pastSent = useRef<{ slots: Map<string, { day: string; start: number }>; next: string; done: boolean } | null>(null)
+  const humanAt = useRef(Number.NEGATIVE_INFINITY) // 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기·찾기)를 한 때(AC-10039.10)
 
   const send = useCallback((message: CalendarScreenMessage) => worker.postMessage(message, []), [worker])
 
@@ -221,6 +224,7 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
         setFound(null)
         return
       }
+      humanAt.current = Date.now()
       const today = todayInKorea()
       void opened(stream('contact.targets', { kind: 'calfind', from: today, to: today, q })).then((targets) => {
         if (mine !== findFlow.current) return
@@ -284,7 +288,7 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
     if (!pastOn) return
     void runPast()
     const timer = setInterval(() => {
-      if (!yieldLane()) void runPast()
+      if (!yieldLane(humanAt.current)) void runPast()
     }, PAST_POLL_MS)
     return () => clearInterval(timer)
   }, [pastOn, runPast])
@@ -292,12 +296,13 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
   // 기간을 그릴 때(예약을 읽은 뒤) 한 번, 오늘이 든 기간이면 60초마다
   useEffect(() => {
     if (!bit || !ready) return
+    humanAt.current = Date.now()
     void runDays()
     const today = todayInKorea()
     const { from, to } = latest.current
     if (compareYmd(from, today) > 0 || compareYmd(to, today) < 0) return
     const timer = setInterval(() => {
-      if (!yieldLane()) void runDays()
+      if (!yieldLane(humanAt.current)) void runDays()
     }, DAYS_POLL_MS)
     return () => clearInterval(timer)
   }, [bit, key, ready, runDays])
