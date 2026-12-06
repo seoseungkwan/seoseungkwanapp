@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "schedule",
-  "approved_at": "2026-12-06T05:09:26Z",
+  "approved_at": "2026-12-06T07:25:35Z",
   "approved_via": "user-prompt",
   "session_id": "08bc4db2-1167-4193-b7e2-b54d0a8676d8",
-  "spec_sha256": "f0f6e9e2f5040baccedafd55c8f869cd246c8b8ebd8bee7144028f3b1527b7ee",
+  "spec_sha256": "771f8f02e7fd434e0497e3407149c2787c87d90f04779da5b4a0bca167d727f6",
   "scope": [
     "docs/ARCHITECTURE.md",
     "docs/UI_GUIDE.md",
