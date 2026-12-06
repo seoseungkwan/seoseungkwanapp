@@ -393,3 +393,27 @@
 - Files: helper/src/Precheck.Core/Stats/StatsSql.cs, helper/tests/Precheck.Core.Tests/Stats/MoneyHash.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs, helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs, helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs, helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs, helper/tests/Precheck.Core.Tests/HelperStatsSpeed/HelperStatsSpeedSql.test.cs, helper/tests/helper-stats-speed.dotnet.test.ts, helper/tests/stats-rows.dotnet.test.ts, helper/Directory.Build.props, src/lib/bridge/versions.ts, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts, helper/tests/input-wiring.dotnet.test.ts
 - Tests: helper/tests/Precheck.Core.Tests/Stats/MoneyHash.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsSql.test.cs, helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs, helper/tests/Precheck.Core.Tests/HelperStatsSpeed/HelperStatsSpeedSql.test.cs, helper/tests/Precheck.Core.Tests/Revenue/RevenueDays.test.cs, src/lib/bridge/handshake.test.ts, src/lib/bridge/protocol.test.ts, helper/tests/build.test.ts
 - TDD: required — design.md §26. 도우미 C# 시험은 `PATH="$HOME/.dotnet:$PATH"`로 net10, 끝에 net48 빌드. AC-10041.4의 매출 탭 어림 합 시험은 `MoneyHash.test.cs`에 둔다(`RevenueDays.test.cs`는 다시 돌리기만).
+
+## TASK-50: 보고 탭 주차별 치료 현황 종이 되살리기
+- Phase: 17
+- REQ: REQ-10043
+- AC: AC-10043.1, AC-10043.2, AC-10043.3, AC-10043.4
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/injPaper.test.tsx
+- Tests: src/components/stats/injPaper.test.tsx
+- TDD: required — design.md §27. 새 시험 파일 하나(지금 StatsScreen 시험의 가짜 · 도움 함수를 본떠 만든다). `StatsScreen.test.tsx` · `viewMode.test.tsx`가 그대로 통과해야 한다.
+
+## TASK-51: 원장님 체크 칸 — 상태 · 줄 · 카드 모델
+- Phase: 17
+- REQ: REQ-10044
+- AC: AC-10044.1, AC-10044.2, AC-10044.3, AC-10044.4, AC-10044.5, AC-10044.9
+- Files: src/types/statsBoard.ts, src/components/stats/board/doctorSkip.ts, src/components/stats/board/doctorSkip.test.ts, src/components/stats/board/DoctorCheckRow.tsx, src/components/stats/board/DoctorCheckRow.test.tsx, src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/renderCard.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/models/*.ts, src/components/stats/board/models/skip.test.ts, src/components/stats/board/custom/*.tsx, src/components/stats/board/fixtures/*.ts
+- Tests: src/components/stats/board/doctorSkip.test.ts, src/components/stats/board/DoctorCheckRow.test.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/models/skip.test.ts
+- TDD: required — design.md §28. 지금 모델 · custom · StatsBoard 시험이 그대로 통과해야 한다(skip 없음 = 지금과 같음).
+
+## TASK-52: 원장님 체크 칸 — 화면 잇기 · 보고 · PDF · HTML · 주차별 종이
+- Phase: 18
+- REQ: REQ-10044
+- AC: AC-10044.6, AC-10044.7, AC-10044.8, AC-10044.9
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/docSkipWiring.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/export/html.ts, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/download.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/viewer.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/css.ts, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx
+- Tests: src/components/stats/docSkipWiring.test.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/report/InjWeekSection.test.tsx
+- TDD: required — design.md §28 화면 잇기. TASK-50 · TASK-51을 합친 뒤 한다.
