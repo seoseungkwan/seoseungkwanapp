@@ -108,9 +108,10 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.16.1 = 0.16.0 + 리비짓 사람 줄 읽기의 차트번호 앞 빈칸 고침(revisit-sync TASK-19). 새 명령·새 칸 없음
   // 도우미 0.17.0 = 0.16.1 + stats.rows v6 처방 양 줄 doses(room-rx TASK-1). 새 명령 없음, MIN·다른 최소 판은 그대로
   // 도우미 0.18.0 = 0.17.0 + stats.rows v7 성별·상병·비급여 줄 sexes·dx·nonPays(stats-board TASK-5). 새 명령 없음, MIN·다른 최소 판은 그대로, 새 최소 판 BOARD_HELPER
-  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1 지금 값은 도우미 최소 0.3.0·최신 0.18.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  // 도우미 0.18.1 = 0.18.0 + 정상수납 매출 셋 OPTION (HASH JOIN)(stats-board TASK-49). 새 명령 · 새 칸 없음, MIN · BOARD는 그대로
+  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 지금 값은 도우미 최소 0.3.0·최신 0.18.1, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.18.0')
+    expect(LATEST_HELPER).toBe('0.18.1')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -121,8 +122,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1 도우미 0.18.0: LATEST_HELPER는 0.18.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.18.0')
+  it('AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 도우미 0.18.1: LATEST_HELPER는 0.18.1(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.18.1')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
@@ -130,13 +131,14 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   })
 
   // 통계 보드(stats-board) 새 열쇠 카드가 보는 최소 판. 이보다 낮으면 그 카드만 '도우미를 업데이트하면 보여요', 다른 것은 막지 않는다
-  it('AC-10018.1 BOARD_HELPER는 0.18.0 = LATEST_HELPER = helper/Directory.Build.props 판이고 MIN_HELPER 0.3.0·REVISIT_HELPER 0.16.0보다 높다(WEB_VERSIONS 칸은 그대로)', () => {
+  // 0.18.0을 내보낼 때 BOARD = LATEST였다. 0.18.1부터는 BOARD(0.18.0)가 LATEST 이하인지만 본다(stats-board AC-10042.2)
+  it('AC-10018.1·AC-10042.1 BOARD_HELPER는 0.18.0 그대로이고 LATEST_HELPER(= helper/Directory.Build.props 판) 이하이며 MIN_HELPER 0.3.0·REVISIT_HELPER 0.16.0보다 높다(WEB_VERSIONS 칸은 그대로)', () => {
     expect(BOARD_HELPER).toBe('0.18.0')
-    expect(BOARD_HELPER).toBe(LATEST_HELPER)
+    expect(compareVersions(BOARD_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(compareVersions(MIN_HELPER, BOARD_HELPER)).toBeLessThan(0)
     expect(compareVersions(REVISIT_HELPER, BOARD_HELPER)).toBeLessThan(0)
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(BOARD_HELPER)
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
   })
 

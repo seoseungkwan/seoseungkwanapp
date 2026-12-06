@@ -440,6 +440,11 @@ public class StatsSqlTests
     private const string MoneyRowStartByPatientDay = "SELECT p.OrpOcmNum,p.OrpChtNum,LEFT(p.OrpAccDte,8) PaidDay,p.OrpTotAmt";
     private const string PayTail = "SELECT OrpChtNum,PaidDay,SUM(OrpTotAmt) FROM NativeRows GROUP BY OrpChtNum,PaidDay";
 
+    // 정상수납 매출 셋(원장님·환자·비급여)만 그 글 끝에 붙는 힌트 한 덩어리(spec stats-board AC-10041.1·AC-10041.5). 미수입금 셋은 그대로다
+    private const string NormalHint = " OPTION (HASH JOIN)";
+
+    private static string HintOf(string kind) => kind == "normal" ? NormalHint : "";
+
     /// <summary>원본 사본의 Visits 부분(연결 조건 한 가지만 바꾼 글, 공백을 한 칸으로 줄인 글).</summary>
     private static string VisitsOfCopy()
     {
@@ -542,7 +547,7 @@ public class StatsSqlTests
         new object[] { "report-finance-receivable.sql", "receivable" },
     };
 
-    [Theory(DisplayName = "AC-2701.5 날·원장님 금액 SQL은 원본 FinanceNormal·FinanceReceivable 사본에서 NativeRows 줄에 진료의·수납일 칸을 더하고 끝 SELECT를 수납일·진료의 묶음 합으로 바꾼 두 곳만 다르다")]
+    [Theory(DisplayName = "AC-2701.5 AC-10041.5 날·원장님 금액 SQL은 원본 FinanceNormal·FinanceReceivable 사본에서 NativeRows 줄에 진료의·수납일 칸을 더하고 끝 SELECT를 수납일·진료의 묶음 합으로 바꾼 두 곳만 다르다(정상수납은 그 글 + 끝 ' OPTION (HASH JOIN)')")]
     [MemberData(nameof(MoneyPairs))]
     public void MoneyIsFinanceByDoctorDay(string file, string kind)
     {
@@ -552,13 +557,13 @@ public class StatsSqlTests
         var last = original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal);
         Assert.EndsWith("FROM NativeRows;", original);
 
-        var expected = original.Substring(0, last).Replace(MoneyRowStart, MoneyRowStartByDoctorDay) + MoneyTail;
+        var expected = original.Substring(0, last).Replace(MoneyRowStart, MoneyRowStartByDoctorDay) + MoneyTail + HintOf(kind);
         Assert.Equal(expected, Squash(sql));
-        Assert.EndsWith(MoneyTail, Squash(sql));
+        Assert.EndsWith(MoneyTail + HintOf(kind), Squash(sql));
         Assert.Equal(1, Count(Squash(sql), MoneyRowStartByDoctorDay));
     }
 
-    [Theory(DisplayName = "AC-6106.1 환자·날 금액 SQL은 원본 FinanceNormal·FinanceReceivable 사본에서 NativeRows 줄에 수납일 칸을 더하고 끝 SELECT를 차트번호·수납일로 묶은 OrpTotAmt 합으로 바꾼 두 곳만 다르고(원장님별 금액과 같은 기준 줄) StatsSql.Sections에 있다")]
+    [Theory(DisplayName = "AC-6106.1 AC-10041.5 환자·날 금액 SQL은 원본 FinanceNormal·FinanceReceivable 사본에서 NativeRows 줄에 수납일 칸을 더하고 끝 SELECT를 차트번호·수납일로 묶은 OrpTotAmt 합으로 바꾼 두 곳만 다르고(정상수납은 그 글 + 끝 ' OPTION (HASH JOIN)', 원장님별 금액과 같은 기준 줄) StatsSql.Sections에 있다")]
     [MemberData(nameof(MoneyPairs))]
     public void PaysAreFinanceByPatientDay(string file, string kind)
     {
@@ -567,7 +572,7 @@ public class StatsSqlTests
         Assert.Equal(1, Count(original, MoneyRowStart));
         Assert.EndsWith("FROM NativeRows;", original);
 
-        var expected = original.Substring(0, original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)).Replace(MoneyRowStart, MoneyRowStartByPatientDay) + PayTail;
+        var expected = original.Substring(0, original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)).Replace(MoneyRowStart, MoneyRowStartByPatientDay) + PayTail + HintOf(kind);
         Assert.Equal(expected, Squash(sql));
         Assert.Contains(sql, StatsSql.Sections);
         Assert.DoesNotContain(sql, StatsSql.All);
@@ -784,7 +789,7 @@ public class StatsSqlTests
         Assert.DoesNotMatch(new Regex(@"\bPbs", RegexOptions.None), sql);
     }
 
-    [Theory(DisplayName = "AC-10018.2 AC-10018.5 비급여 SQL은 환자·날 금액 SQL(pays)과 같은 수납 줄(원본 FinanceNormal·FinanceReceivable 사본, 줄 머리에 수납일)이고 끝 SELECT의 금액 칸만 OrpNonAmt다")]
+    [Theory(DisplayName = "AC-10018.2 AC-10018.5 AC-10041.5 비급여 SQL은 환자·날 금액 SQL(pays)과 같은 수납 줄(원본 FinanceNormal·FinanceReceivable 사본, 줄 머리에 수납일)이고 끝 SELECT의 금액 칸만 OrpNonAmt다(정상수납은 그 글 + 끝 ' OPTION (HASH JOIN)')")]
     [MemberData(nameof(MoneyPairs))]
     public void NonPaysAreFinanceNonCoveredByPatientDay(string file, string kind)
     {
@@ -792,7 +797,7 @@ public class StatsSqlTests
         Assert.Equal(kind == "normal" ? StatsBoardFake.NonPayNormalSql : StatsBoardFake.NonPayReceivableSql, sql);
 
         var original = Squash(FirstVisitJoin.ApplyTo(file, ReadOriginal(file)));
-        var expected = original.Substring(0, original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)).Replace(MoneyRowStart, MoneyRowStartByPatientDay) + NonPayTail;
+        var expected = original.Substring(0, original.LastIndexOf("SELECT SUM(", StringComparison.Ordinal)).Replace(MoneyRowStart, MoneyRowStartByPatientDay) + NonPayTail + HintOf(kind);
         Assert.Equal(expected, Squash(sql));
 
         // pays 글과는 끝 SELECT의 금액 칸만 다르다(같은 NativeRows 기준 줄, 그 줄에 OrpNonAmt가 있다)
@@ -801,7 +806,7 @@ public class StatsSqlTests
         Assert.Contains("p.OrpNonAmt", sql, StringComparison.Ordinal);
     }
 
-    [Fact(DisplayName = "AC-10018.5 v7 새 문장은 매개변수를 받는 SELECT 하나이고(성별·상병은 @from·@to Char(12)·@hospital VarChar(32), 비급여는 @day·@nextDay Char(8)·@hospital VarChar(32)) Sql.IsAllowed·ReadOnlyGuard를 지나며 HASH·감싼 칸 잇기·대기 시각 칸이 없고 청구 Sql.All·통계 All에는 없다")]
+    [Fact(DisplayName = "AC-10018.5 AC-10041.5 v7 새 문장은 매개변수를 받는 SELECT 하나이고(성별·상병은 @from·@to Char(12)·@hospital VarChar(32), 비급여는 @day·@nextDay Char(8)·@hospital VarChar(32)) Sql.IsAllowed·ReadOnlyGuard를 지나며 HASH(정상수납 비급여는 끝 ' OPTION (HASH JOIN)' 한 번 말고는)·감싼 칸 잇기·대기 시각 칸이 없고 청구 Sql.All·통계 All에는 없다")]
     public void BoardStatementsPassTheGuard()
     {
         string Shape(string sql) => string.Join(" ", StatsSql.ParametersOf(sql).Select(p => p.Name + ":" + p.Kind + "(" + p.Size + ")"));
@@ -822,7 +827,10 @@ public class StatsSqlTests
             Assert.Contains(sql, StatsSql.Sections);
             Assert.DoesNotContain(sql, StatsSql.All);
             Assert.DoesNotContain(sql, Sql.All);
-            Assert.DoesNotMatch(new Regex(@"\bHASH\b", RegexOptions.IgnoreCase), sql);
+            // 정상수납 비급여만 끝에 힌트 한 번(AC-10041.1), 그것을 뗀 글에는 HASH 낱말이 없다
+            var normal = sql == StatsSql.NonPayNormalSql;
+            if (normal) Assert.EndsWith(NormalHint, sql, StringComparison.Ordinal);
+            Assert.DoesNotMatch(new Regex(@"\bHASH\b", RegexOptions.IgnoreCase), normal ? sql.Substring(0, sql.Length - NormalHint.Length) : sql);
             Assert.DoesNotMatch(WrappedColumnJoin, sql);
             // 대기 시각(73, 뺌) 칸은 읽지 않는다
             Assert.DoesNotContain("OcmStrDtm", sql, StringComparison.Ordinal);
