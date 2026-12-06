@@ -346,7 +346,7 @@
 - AC-10039.10: Given 예약 60초 다시 읽기, When `wantsLane()` 참 · 보이는 중이어도 그 화면에서 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기 · 찾기)가 `PARK_IDLE_MS`(2분) 안에 있었으면, Then 건너뛰지 않고 읽는다(바쁜 접수 PC는 어차피 쉬지 않으므로 도착 auto를 멈추지 않는다). 사람 읽기가 `PARK_IDLE_MS`보다 앞이면 AC-10039.8대로 건너뛴다.
 - AC-10039.11: Given 쉬는 화면, When `PARK_CHECK_MS` 확인에서 `wantsLane()`이 거짓이면(저절로 올리기가 끝나 바람을 거둠), Then 빈 줄로 스스로 깬다(ScreenBridge `wake()`) — 쉼은 저절로 올리기가 바랄 때만 이어지고, 끝나면 화면이 다시 통로를 쥐어 빌려주기 · 구글 시트 넣기가 지금처럼 화면 통로를 빌린다.
 - AC-10039.12: Given 쉼 조건(AC-10039.1), When 탭이 숨어 있으면(`document.visibilityState !== 'visible'`), Then 쉬지 않는다(숨은 탭에서는 저절로 올리기가 돌지 않아 쉬어도 쓸모가 없고 도우미만 다시 켜진다).
-- AC-10039.13: Given 구글 시트 저절로 넣기, When 빌릴 화면 통로가 없고 `wantsLane()`이 참이면, Then enterBackground로 통로를 잡지 않고(기록 없이 다음 차례) 다음 30초에 다시 본다 — 쉼이 만든 틈은 저절로 올리기 것이다(넣기가 쥐면 깨는 화면이 넣기 끝까지 최대 2분 기다린다). 화면 통로 빌리기 · 바람이 없을 때는 지금 그대로다.
+- AC-10039.13: Given 구글 시트 저절로 넣기, When 빌릴 화면 통로가 없고 `wantsLane()`이 참이고 탭이 보이는 중이면(`document.visibilityState === 'visible'`, AC-10039.8과 같은 규칙), Then enterBackground로 통로를 잡지 않고(기록 없이 다음 차례) 다음 30초에 다시 본다 — 쉼이 만든 틈은 저절로 올리기 것이다(넣기가 쥐면 깨는 화면이 넣기 끝까지 최대 2분 기다린다). 화면 통로 빌리기 · 바람이 없을 때는 지금 그대로다.
 - AC-10039.14: Given 깸 뒤 hello 결과, When 진행 듣기 · 상태 듣기 함수나 `onWoke`가 던지면, Then 기다리던 것(call · stream · Worker send)은 그래도 다 보내거나 오류로 끝나고 보내는 중 수(`activity().pending`)가 남지 않는다.
 
 ## 범위 밖
