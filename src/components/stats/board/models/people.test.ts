@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { injRates } from '@/components/stats/report/injRate'
 import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { DoseRow } from '@/types/stats'
-import type { BoardCtx, CardModel, RxPick, Viz } from '@/types/statsBoard'
+import type { BoardCtx, CardModel, GoalsData, RatesData, RxPick, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData, type BoardSources } from '../collect'
+import type { PeopleOnceRow } from '../collect/people'
 import { itemsOf } from '../registry'
-import { PEOPLE_KEYS, PEOPLE_PERIODS, peopleSources } from '../fixtures/people'
+import { PEOPLE_DOCTORS_10, PEOPLE_DOCTORS_5, PEOPLE_KEYS, PEOPLE_PERIODS, peopleSources } from '../fixtures/people'
 import { cardModel, NOT_READY } from './index'
 import { MODELS } from './people'
 
@@ -205,19 +206,21 @@ describe('AC-10015.1 이미 있는 카드의 숫자는 지금 셈과 같다', ()
     expect(code.table.rowKeys![0]).toBe('code:DS060')
   })
 
-  it('AC-10015.1: 53b · 53d는 원장님 줄 만들기 부품(custom)으로 감싸고 받는 HTML용 표를 같이 낸다', () => {
-    const fresh = vizOf(ok(model('c53b')).viz, 'custom')
+  it('AC-10015.1 · AC-10050.5: 53b · 53d는 원장님 줄 만들기 부품(custom)으로 감싸고 받는 HTML용 표(원장님이 줄)를 같이 낸다', () => {
+    const data = dataOf()
+    const doctors = data.slices.people.doctorRx!.view.doctors
+    const fresh = vizOf(ok(model('c53b', data)).viz, 'custom')
     expect(fresh.key).toBe('c53b:lines')
-    expect(fresh.fallback.head[0]).toBe('기간')
-    expect(fresh.fallback.rows.map((row) => row[0])).toEqual(['7일 안', '14일 안', '30일 안'])
-    const dose = vizOf(ok(model('c53d')).viz, 'custom')
+    expect(fresh.fallback.head).toEqual(['원장님', '7일 안', '14일 안', '30일 안'])
+    expect(fresh.fallback.rows.map((row) => row[0])).toEqual(doctors)
+    const dose = vizOf(ok(model('c53d', data)).viz, 'custom')
     expect(dose.key).toBe('c53d:lines')
   })
 
-  it('AC-10015.1: 52 1회 신환은 줄면 좋은 카드라 표가 달마다 원장님 비율', () => {
+  it('AC-10015.1 · AC-10050.3: 52 1회 신환은 줄면 좋은 카드라 표가 원장님마다 최근 6달 비율', () => {
     const m = ok(model('c52'))
-    expect(m.table.head).toEqual(['달', '원장 A', '원장 B'])
-    expect(m.table.rows).toHaveLength(6)
+    expect(m.table.head).toEqual(['원장님', '6월', '7월', '8월', '9월', '10월', '11월'])
+    expect(m.table.rows.map((row) => row[0])).toEqual(['원장 A', '원장 B'])
   })
 })
 
@@ -290,10 +293,10 @@ describe('AC-10015.4 원장님별 매출 중 비급여 비율(59)', () => {
 })
 
 describe('AC-10015.5 원장님별 목표(60)', () => {
-  it('AC-10015.5: 그 달 목표 대비 채운 막대(내원 건 · 신환 명 · 매출 만원)', () => {
+  it('AC-10015.5 · AC-10050.10: 보이는 원장님이 한 분이면 그 달 목표 대비 채운 막대(내원 건 · 신환 명 · 매출 만원)', () => {
     const src = peopleSources(LAST)
     const doc = src.months['2026-11']!.people!.docs.find((row) => row.name === '원장 A')!
-    const m = ok(model('c60', dataOf(src)))
+    const m = ok(model('c60', dataOf(src), { ...ALL, skip: ['원장 B'] }))
     const progress = vizOf(m.viz, 'progress')
     expect(progress.rows.slice(0, 3)).toEqual([
       { label: '원장 A 내원', value: doc.visits, goal: 60, unit: '건' },
@@ -344,12 +347,12 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     expect(m.compare).toBe("괄호 안 %는 앞 네 칸은 내원 가운데, 뒤 세 칸은 칸 이름의 '중' 앞에 적힌 사람 가운데 비율이에요. 수납일지에서 고친 체크는 안 들어가요.")
   })
 
-  it('AC-10034.3: 52 머리 글 `{M월} 다시 안 온 신환: …` · 칸 `{n}% ({신환}명 중 {once}명)` · 꼬리 글', () => {
+  it('AC-10034.3 · AC-10050.3: 52 머리 글 `{M월} 다시 안 온 신환: …` · 칸 `{n}% · {once}/{신환}명` · 꼬리 글', () => {
     const m = ok(model('c52'))
     expect(m.phrase).toMatch(/^\d+월 다시 안 온 신환: 원장 A \d+\.\d% · 원장 B \d+\.\d%$/)
     const cells = m.table.rows.flatMap((row) => row.slice(1)).filter((cell) => cell !== '–')
     expect(cells.length).toBeGreaterThan(0)
-    for (const cell of cells) expect(cell).toMatch(/^\d+\.\d% \([\d,]+명 중 [\d,]+명\)$/)
+    for (const cell of cells) expect(cell).toMatch(/^\d+\.\d% · [\d,]+\/[\d,]+명$/)
     expect(m.compare).toBe('신환 가운데 그 달 말일까지 다시 오지 않은 사람 비율이에요. 줄수록 좋아요.')
   })
 
@@ -372,11 +375,12 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     expect(m.compare).toBe(`${name} 받은 뒤 30일 안에 다시 온 비율이에요.`)
   })
 
-  it('AC-10034.3: 53b 머리 글 `30일 안에 다시 온 신환: …` · 칸 `{n}% ({cohort}명 중 {within}명)` · 줄이 없을 때 안내 글', () => {
+  it('AC-10034.3 · AC-10050.5: 53b 머리 글 `30일 안에 다시 온 신환: …` · 칸 `{n}% · {cohort}명 중 {within}명` · 줄이 없을 때 안내 글', () => {
     const m = ok(model('c53b'))
     expect(m.phrase).toMatch(/^30일 안에 다시 온 신환: |^30일이 다 지난 신환이 없어 아직 셀 수 없어요$/)
     const cells = m.table.rows.flatMap((row) => row.slice(1)).filter((cell) => cell !== '–')
-    for (const cell of cells) expect(cell).toMatch(/^\d+\.\d% \([\d,]+명 중 [\d,]+명\)$/)
+    expect(cells.length).toBeGreaterThan(0)
+    for (const cell of cells) expect(cell).toMatch(/^\d+\.\d% · [\d,]+명 중 [\d,]+명$/)
     expect(model('c53b', dataOf(), ctxOf({ kind: 'code', code: 'PT1' }))).toEqual({
       kind: 'empty',
       note: {
@@ -507,45 +511,39 @@ describe('AC-10035.2 원장님 탭 쉬운 그림(design.md §20: 53c · 54 · 55
     }
   })
 
-  it('AC-10035.2: 55 → 묶음마다 탭, 탭 안은 `{원장님} 신환` · `{원장님} 재진` 가로 막대(표 칸 글 그대로)', () => {
+  it('AC-10035.2 · AC-10050.9: 55 → 묶음마다 탭, 탭 안은 특수 부품 `c55:rates`(원장님 줄 + 병원 전체, 칸 = 표 칸 글 그대로)', () => {
     const m = ok(model('c55'))
     const tabs = vizOf(m.viz, 'tabs')
     expect(tabs.tabs.map((tab) => tab.name)).toEqual(['주사', '도수', '충격파'].slice(0, tabs.tabs.length))
-    const doctorRows = m.table.rows.filter((row) => row[0] !== '병원 전체')
     for (const [g, tab] of tabs.tabs.entries()) {
-      const bars = vizOf(tab.viz, 'hbars')
-      const want = doctorRows.flatMap((row) =>
-        [
-          [`${row[0]} 신환`, row[1 + g * 2]],
-          [`${row[0]} 재진`, row[2 + g * 2]],
-        ].flatMap(([label, text]) => (text === '–' ? [] : [{ label, value: Number.parseFloat(String(text)), text, max: 100 }])),
-      )
-      expect(bars.rows).toEqual(want)
-      expect(bars.rows.length).toBeGreaterThan(0)
+      const part = vizOf(tab.viz, 'custom')
+      expect(part.key).toBe('c55:rates')
+      const data = part.data as RatesData
+      expect(data.rows.map((row) => [row.name, row.fresh.text, row.again.text])).toEqual(m.table.rows.map((row) => [row[0], row[1 + g * 2], row[2 + g * 2]]))
     }
   })
 
-  it('AC-10035.2: 52 → 마지막 다 찬 달의 원장님마다 가로 막대, 바꿔 볼 그림(alt) = 달마다 선', () => {
+  it('AC-10035.2 · AC-10050.3: 52 → 마지막 다 찬 달의 원장님마다 가로 막대, 바꿔 볼 그림(alt) = 달마다 선', () => {
     // 최근 30일: 12월은 아직 세는 중(settled 아님)이라 11월 막대
     for (const period of [LAST, PEOPLE_PERIODS.q30d]) {
       const data = dataOf(peopleSources(period))
       const m = ok(model('c52', data))
       const once = data.slices.people.once!
       const settled = [...once.all].reverse().find((row) => row.settled && row.docs.some((doc) => (doc.newPatients ?? 0) > 0))!
-      const label = `${Number(settled.month.slice(5, 7))}월`
-      const row = m.table.rows.find((line) => line[0] === label)!
+      const col = m.table.head.indexOf(`${Number(settled.month.slice(5, 7))}월`)
+      expect(col, period.key).toBeGreaterThan(0)
       const bars = vizOf(m.viz, 'hbars')
-      const want = ['원장 A', '원장 B'].flatMap((name, i) => {
-        const cell = String(row[i + 1])
+      const want = ['원장 A', '원장 B'].flatMap((name) => {
+        const cell = String(m.table.rows.find((row) => row[0] === name)![col])
         return cell === '–' ? [] : [{ label: name, value: Number.parseFloat(cell), text: cell.split(' ')[0], max: 100 }]
       })
       expect(bars.rows, period.key).toEqual(want)
       const lines = vizOf(m.alt, 'lines')
-      expect(lines.labels).toEqual(m.table.rows.map((line) => line[0]))
+      expect(lines.labels).toEqual(m.table.head.slice(1))
     }
   })
 
-  it('AC-10035.2: 53a → 마지막 다 찬 달의 원장님마다 가로 막대, 바꿔 볼 그림(alt) = 달마다 선', () => {
+  it('AC-10035.2 · AC-10050.4: 53a → 마지막 다 찬 달의 원장님마다 가로 막대, 바꿔 볼 그림(alt) = 달마다 선, 머리 글은 값 있는 원장님만', () => {
     // 최근 30일(11/5~12/4): 12월은 다 지나지 않아 머리 글은 12월이어도 막대는 11월
     const period = PEOPLE_PERIODS.q30d
     const per: Record<string, [number, number][]> = {
@@ -561,7 +559,7 @@ describe('AC-10035.2 원장님 탭 쉬운 그림(design.md §20: 53c · 54 · 55
     const data = dataOf(withInterval(peopleSources(period), per))
     const doctors = data.slices.people.doctorRx!.view.doctors
     const m = ok(model('c53a', data))
-    expect(m.phrase).toBe(`12월 30일 안에 다시 온 비율: ${doctors[0]} 20.0% · ${doctors[1]} –`)
+    expect(m.phrase).toBe(`12월 30일 안에 다시 온 비율: ${doctors[0]} 20.0%`)
     expect(vizOf(m.viz, 'hbars').rows).toEqual([
       { label: doctors[0], value: 30, text: '30.0%', max: 100 },
       { label: doctors[1], value: 25, text: '25.0%', max: 100 },
@@ -648,5 +646,284 @@ describe('AC-10047 원장님별 총 투여량 이름 · 건수 · 한 번 평균
     expect(m.phrase).toBe('약·처방 1가지 · 보는 기간 총 투여량')
     expect(m.compare).toBe('만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 한 번 평균은 총 투여량 ÷ 건이에요.')
     expect(ok(model('c53d', doseData(rows, false))).phrase).toBe('총 투여량 자료가 없어 처방 건수로 보여요')
+  })
+})
+
+// 원장님 1 · 3 · 10분 모두 깔끔하게(REQ-10050, design.md §32 '모델 — 원장님 탭'). 원장님 다섯 · 열 분 자료는 fixtures/people.ts의 지어낸 이름
+describe('AC-10050 원장님 탭 카드 — 원장님이 늘면 아래로 길어지고 다섯 분부터 칸 색표', () => {
+  const once = <T>(make: () => T) => {
+    let value: T | undefined
+    return () => (value ??= make())
+  }
+  const five = once(() => dataOf(peopleSources(LAST, { doctors: PEOPLE_DOCTORS_5 })))
+  const ten = once(() => dataOf(peopleSources(LAST, { doctors: PEOPLE_DOCTORS_10 })))
+  const skipOne = (names: string[]): BoardCtx => ({ ...ALL, skip: names })
+  const monthText = (month: string) => `${Number(month.slice(5, 7))}월`
+
+  it('AC-10050.2: 24 → 원장님마다 가로 막대(keepNames), 글 `{n}명 · {p}%`(p = 다 센 신환 합으로 나눠 소수 첫째 자리 버림), 꼬리 글 없음, 큰 숫자 · 표 그대로', () => {
+    const src = peopleSources(LAST)
+    const doctors = src.bit!.doctors
+    if (doctors.kind !== 'table') throw new Error('표가 아니다')
+    const total = doctors.total.newPatients
+    const m = ok(model('c24', dataOf(src)))
+    const bars = vizOf(m.viz, 'hbars')
+    expect(bars.keepNames).toBe(true)
+    const want = doctors.rows
+      .filter((row) => row.newPatients > 0)
+      .map((row) => ({ label: row.label, value: row.newPatients, text: `${row.newPatients}명 · ${(Math.trunc((row.newPatients / total) * 1000 + 1e-9) / 10).toFixed(1)}%` }))
+    expect(want.length).toBeGreaterThan(1)
+    expect(bars.rows).toEqual(want)
+    expect(m.compare).toBeNull()
+    expect(m.alt).toBeNull()
+    expect(m.num).toEqual({ value: total, unit: '명', digits: 0 })
+    expect(m.table).toEqual({ head: ['원장님', '신환'], rows: want.map((row) => [row.label, `${row.value}명`]), lefts: [0] })
+  })
+
+  it('AC-10050.2: 24 막대 글 예 `41명 · 2.9%` · 천 단위 쉼표 `1,234명 · 88.1%`, 신환 0명 원장님은 줄 없음', () => {
+    const data = dataOf()
+    const table = data.slices.people.doctors!
+    const counts = [41, 1234]
+    const rows = table.rows.map((row, k) => ({ ...row, newPatients: counts[k] ?? 0 }))
+    const m = ok(model('c24', withPeople(data, { doctors: { ...table, rows, total: { ...table.total, newPatients: 1400 } } })))
+    expect(vizOf(m.viz, 'hbars').rows).toEqual([
+      { label: rows[0]!.label, value: 41, text: '41명 · 2.9%' },
+      { label: rows[1]!.label, value: 1234, text: '1,234명 · 88.1%' },
+    ])
+  })
+
+  it('AC-10050.3: 52 표 = 원장님이 줄 · 최근 6달이 칸, 칸 `{n.n}% · {a}/{b}명`(없으면 `–`), split, 칸 풍선(비율 · 그 달 신환 없음 · 불러오지 않은 달과 모르는 칸은 null)', () => {
+    const data = dataOf()
+    const slice = data.slices.people.once!
+    const months = slice.months
+    expect(months).toHaveLength(6)
+    const row = (month: string, docs: PeopleOnceRow['docs']): PeopleOnceRow => ({ month, settled: true, docs })
+    const all: PeopleOnceRow[] = [
+      row(months[0]!, [
+        { name: '원장 A', newPatients: 25, once: 10 },
+        { name: '원장 B', newPatients: 1234, once: 617 },
+      ]),
+      // months[1]: 불러오지 않은 달(그 달 줄 없음)
+      row(months[2]!, [{ name: '원장 A', newPatients: 4, once: 1 }]), // 원장 B 줄 없음 = 그 달 신환 없음
+      row(months[3]!, [
+        { name: '원장 A', newPatients: 0, once: 0 }, // 신환 0명 = 그 달 신환 없음
+        { name: '원장 B', newPatients: 3, once: null }, // 다시 안 온 수를 모름
+      ]),
+      row(months[4]!, [
+        { name: '원장 A', newPatients: 2, once: 0 },
+        { name: '원장 B', newPatients: 2, once: 2 },
+      ]),
+      row(months[5]!, [
+        { name: '원장 A', newPatients: 5, once: 1 },
+        { name: '원장 B', newPatients: 4, once: 1 },
+      ]),
+    ]
+    const m = ok(model('c52', withPeople(data, { once: { ...slice, all } })))
+    expect(m.table.head).toEqual(['원장님', ...months.map(monthText)])
+    expect(m.table.lefts).toEqual([0])
+    expect(m.table.split).toBe(true)
+    expect(m.table.rows).toEqual([
+      ['원장 A', '40.0% · 10/25명', '–', '25.0% · 1/4명', '–', '0.0% · 0/2명', '20.0% · 1/5명'],
+      ['원장 B', '50.0% · 617/1,234명', '–', '–', '–', '100.0% · 2/2명', '25.0% · 1/4명'],
+    ])
+    expect(m.table.tips).toEqual([
+      [null, '신환 25명 중 10명이 다시 안 왔어요', null, '신환 4명 중 1명이 다시 안 왔어요', '그 달 신환 없음', '신환 2명 중 0명이 다시 안 왔어요', '신환 5명 중 1명이 다시 안 왔어요'],
+      [null, '신환 1,234명 중 617명이 다시 안 왔어요', null, '그 달 신환 없음', null, '신환 2명 중 2명이 다시 안 왔어요', '신환 4명 중 1명이 다시 안 왔어요'],
+    ])
+    // 머리 글 · 꼬리 글은 그대로
+    expect(m.phrase).toBe(`${monthText(months[5]!)} 다시 안 온 신환: 원장 A 20.0% · 원장 B 25.0%`)
+    expect(m.compare).toBe('신환 가운데 그 달 말일까지 다시 오지 않은 사람 비율이에요. 줄수록 좋아요.')
+  })
+
+  it('AC-10050.3: 52 원장님 열 분이면 표가 열 줄(병원 원장님 차례)이고 칸은 6달 그대로', () => {
+    const m = ok(model('c52', ten()))
+    expect(m.table.head).toHaveLength(7)
+    const names = PEOPLE_DOCTORS_10.map((doctor) => doctor.name)
+    const rows = m.table.rows.map((row) => String(row[0]))
+    expect(rows.length).toBeGreaterThanOrEqual(5)
+    expect(rows).toEqual(names.filter((name) => rows.includes(name)))
+    for (const row of m.table.tips!) expect(row).toHaveLength(7)
+  })
+
+  it('AC-10050.4: 53a 표 = 원장님이 줄 · 달이 칸(`{n.n}%` · `–`), 머리 글은 그 달 비율이 있는 원장님만', () => {
+    const data = dataOf(
+      withInterval(peopleSources(LAST), {
+        '2026-10': [
+          [4, 1],
+          [5, 2],
+        ],
+        '2026-11': [
+          [0, 0],
+          [10, 3],
+        ],
+      }),
+    )
+    const doctors = data.slices.people.doctorRx!.view.doctors
+    const m = ok(model('c53a', data))
+    expect(m.table).toEqual({
+      head: ['원장님', '10월', '11월'],
+      rows: [
+        [doctors[0], '25.0%', '–'],
+        [doctors[1], '40.0%', '30.0%'],
+      ],
+      lefts: [0],
+    })
+    expect(m.phrase).toBe(`11월 30일 안에 다시 온 비율: ${doctors[1]} 30.0%`)
+  })
+
+  it('AC-10050.5: 53b 표 = 원장님이 줄 · `7일 안` · `14일 안` · `30일 안`이 칸, 칸 `{n.n}% · {b}명 중 {a}명`(무리가 없으면 `–`), split', () => {
+    const data = dataOf()
+    const rx = data.slices.people.doctorRx!
+    const win = (cohort: number[], within: number[]) => ({ cohort: { sum: cohort, week: [], month: [] }, within: { sum: within, week: [], month: [] } })
+    const fresh = [{ line: null, d7: win([23, 0], [7, 0]), d14: win([1234, 0], [617, 0]), d30: win([23, 4], [10, 0]) }]
+    const m = ok(model('c53b', withPeople(data, { doctorRx: { ...rx, view: { ...rx.view, fresh } } })))
+    expect(m.table).toEqual({
+      head: ['원장님', '7일 안', '14일 안', '30일 안'],
+      rows: [
+        [rx.view.doctors[0], '30.4% · 23명 중 7명', '50.0% · 1,234명 중 617명', '43.4% · 23명 중 10명'],
+        [rx.view.doctors[1], '–', '–', '0.0% · 4명 중 0명'],
+      ],
+      lefts: [0],
+      split: true,
+    })
+    expect(vizOf(m.viz, 'custom').fallback).toEqual(m.table)
+    // 원장님 열 분이어도 칸은 넷 그대로, 줄이 는다
+    const many = ok(model('c53b', ten()))
+    expect(many.table.head).toEqual(['원장님', '7일 안', '14일 안', '30일 안'])
+    expect(many.table.rows.map((row) => row[0])).toEqual(ten().slices.people.doctorRx!.view.doctors)
+  })
+
+  it('AC-10050.6: 53d 표(fallback 포함)에 split: true', () => {
+    const m = ok(model('c53d'))
+    expect(m.table.split).toBe(true)
+    expect(vizOf(m.viz, 'custom').fallback.split).toBe(true)
+  })
+
+  it('AC-10050.7 · AC-10050.1: 57 접수 있는 보이는 원장님 다섯 분 이상 → 칸 색표(원장님 줄 · 9시~18시 · 선 값 · 건 · docRows), 바꿔 볼 그림 없음, 넷이면 선', () => {
+    const data = five()
+    const m = ok(model('c57', data))
+    const heat = vizOf(m.viz, 'heat')
+    expect(heat).toEqual({
+      kind: 'heat',
+      rows: m.table.rows.map((row) => row[0]),
+      cols: ['9시', '10시', '11시', '12시', '13시', '14시', '15시', '16시', '17시', '18시'],
+      cells: m.table.rows.map((row) => row.slice(1)),
+      unit: '건',
+      docRows: true,
+    })
+    expect([...heat.rows].sort()).toEqual(PEOPLE_DOCTORS_5.map((doctor) => doctor.name).sort())
+    expect(m.alt).toBeNull()
+    expect(m.compare).toBe('하루 평균 접수 건수예요. 9시 전 접수는 9시 칸, 18시 뒤 접수는 18시 칸에 넣었어요.')
+    expect(m.phrase).toMatch(/^.+ \d+시가 가장 바빠요 \(하루 평균 접수 \d+\.\d건\)$/)
+    // 한 분을 빼면 네 분 → 지금 선(값 같음)
+    const four = ok(model('c57', data, skipOne([heat.rows[0]!])))
+    const lines = vizOf(four.viz, 'lines')
+    expect(lines.series).toEqual(heat.rows.slice(1).map((name, r) => ({ name, values: heat.cells[r + 1] })))
+    // 원장님 열 분도 칸 색표(접수 있는 원장님 줄만)
+    const many = ok(model('c57', ten()))
+    expect(vizOf(many.viz, 'heat').rows).toEqual(many.table.rows.map((row) => row[0]))
+  })
+
+  it('AC-10050.8 · AC-10050.1: 54 보이는 원장님 다섯 분 이상 → 탭마다 칸 색표(원장님 줄 · 주 이름 칸 · 표 칸 % 값 · docRows), 넷이면 선', () => {
+    const data = five()
+    const names = PEOPLE_DOCTORS_5.map((doctor) => doctor.name)
+    const m = ok(model('c54', data))
+    const tabs = vizOf(m.viz, 'tabs')
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['주사', '도수'])
+    for (const tab of tabs.tabs) {
+      const cells = names.map((name) => {
+        const col = m.table.head.indexOf(`${name} · ${tab.name} 받은 비율`)
+        expect(col, name).toBeGreaterThan(0)
+        return m.table.rows.map((row) => (row[col] === '–' ? null : Number.parseFloat(String(row[col]))))
+      })
+      expect(tab.viz).toEqual({ kind: 'heat', rows: names, cols: m.table.rows.map((row) => row[0]), cells, unit: '%', docRows: true })
+    }
+    expect(m.compare).toBe('주마다 원장님 내원 가운데 그 묶음을 받은 비율이에요')
+    // 한 분을 빼면 네 분 → 지금 선
+    const four = ok(model('c54', data, skipOne([names[2]!])))
+    for (const tab of vizOf(four.viz, 'tabs').tabs) expect(vizOf(tab.viz, 'lines').series.map((s) => s.name)).toEqual(names.filter((_, k) => k !== 2))
+  })
+
+  it('AC-10050.9: 55 탭마다 특수 부품 c55:rates — 줄 = 지금 셈 원장님 줄 + 병원 전체, 칸 = 글 · 막대 값 · 풍선(`{이름} 신환 {a}/{b}명` · `{이름} 재진 {a}/{b}건`), fallback 표 · tips', () => {
+    const data = dataOf()
+    const m = ok(model('c55', data))
+    const tabs = vizOf(m.viz, 'tabs')
+    const inj = data.slices.people.inj!
+    const picked = tabs.tabs.map((tab) => inj.find((row) => row.name === tab.name)!)
+    const view = injRates(
+      { month: picked[0]!.sum, previous: null, fates: [], fees: null },
+      picked.map((row) => ({ name: row.name, month: row.sum })),
+      { hospitalName: '', groupName: picked[0]!.name, loadedOn: '', note: '' },
+    )
+    type Row = (typeof view.rows)[number]
+    const cellOf = (row: Row, cell: Row['cells'][number], what: string, unit: string) => ({
+      text: cell.text,
+      value: cell.text === '–' ? null : Number.parseFloat(cell.text),
+      tip: !row.total && cell.sub !== null ? `${row.name} ${what} ${cell.sub}${unit}` : null,
+    })
+    const tips: string[] = []
+    for (const [g, tab] of tabs.tabs.entries()) {
+      const part = vizOf(tab.viz, 'custom')
+      expect(part.key).toBe('c55:rates')
+      const rows = view.rows.map((row) => ({ name: row.name, total: row.total, fresh: cellOf(row, row.cells[g * 2]!, '신환', '명'), again: cellOf(row, row.cells[g * 2 + 1]!, '재진', '건') }))
+      expect(part.data).toEqual({ rows } satisfies RatesData)
+      expect(rows.at(-1)).toMatchObject({ name: '병원 전체', total: true, fresh: { tip: null }, again: { tip: null } })
+      expect(part.fallback).toEqual({
+        head: ['원장님', '신환', '재진'],
+        rows: rows.map((row) => [row.name, row.fresh.text, row.again.text]),
+        lefts: [0],
+        tips: rows.map((row) => [null, row.fresh.tip, row.again.tip]),
+      })
+      tips.push(...rows.flatMap((row) => [row.fresh.tip, row.again.tip]).filter((tip): tip is string => tip !== null))
+    }
+    expect(tips.some((tip) => /^원장 [AB] 신환 [\d,]+\/[\d,]+명$/.test(tip))).toBe(true)
+    expect(tips.some((tip) => /^원장 [AB] 재진 [\d,]+\/[\d,]+건$/.test(tip))).toBe(true)
+    // 머리 글 · 꼬리 글 · 넓은 표는 그대로
+    expect(m.table.head[0]).toBe('원장님')
+    expect(m.compare).toBe('신환·재진 가운데 그날 그 묶음을 받은 비율이에요(원장님은 접수 때 정한 원장님).')
+  })
+
+  it('AC-10050.10 · AC-10050.1: 60 목표 있는 보이는 원장님 두 분 이상 → 특수 부품 c60:goals(목표 없음 · 숫자 모름 · 채움), fallback 표 · 풍선, 머리 글 · 꼬리 글 · 표 그대로', () => {
+    const data = dataOf()
+    const goals = {
+      month: '2026-11',
+      rows: [
+        { name: '원장 A', goal: { visits: 430, newPatients: 50, revenue: null }, cur: { visits: 420, newPatients: 52, amount: 30_000_000 } },
+        { name: '원장 D', goal: { visits: null, newPatients: 0, revenue: null }, cur: { visits: 10, newPatients: 1, amount: 100_000 } }, // 목표 없음 → 줄 없음
+        { name: '원장 B', goal: { visits: 0, newPatients: 10, revenue: 30_000_000 }, cur: null },
+        { name: '원장 C', goal: { visits: 1200, newPatients: 8, revenue: 25_000_000 }, cur: { visits: 1300, newPatients: 8, amount: 24_999_999 } },
+      ],
+    }
+    const m = ok(model('c60', withPeople(data, { goals })))
+    const cell = (text: string, tip: string | null, good: boolean) => ({ text, tip, good })
+    const rows: GoalsData['rows'] = [
+      { name: '원장 A', visits: cell('97.6%', '420건 / 목표 430건', false), newPatients: cell('104.0%', '52명 / 목표 50명', true), revenue: cell('–', '목표 없음', false) },
+      { name: '원장 B', visits: cell('–', '목표 없음', false), newPatients: cell('–', null, false), revenue: cell('–', null, false) },
+      {
+        name: '원장 C',
+        visits: cell('108.3%', '1,300건 / 목표 1,200건', true),
+        newPatients: cell('100.0%', '8명 / 목표 8명', true),
+        revenue: cell('99.9%', '2,499만원 / 목표 2,500만원', false),
+      },
+    ]
+    const part = vizOf(m.viz, 'custom')
+    expect(part.key).toBe('c60:goals')
+    expect(part.data).toEqual({ rows })
+    expect(part.fallback).toEqual({
+      head: ['원장님', '내원', '신환', '매출'],
+      rows: rows.map((row) => [row.name, row.visits.text, row.newPatients.text, row.revenue.text]),
+      lefts: [0],
+      tips: rows.map((row) => [null, row.visits.tip, row.newPatients.tip, row.revenue.tip]),
+    })
+    expect(m.phrase).toBe('원장 C 내원 목표를 넘었어요 (108.3%)')
+    expect(m.compare).toBe('11월 목표를 얼마나 채웠나')
+    expect(m.table.head).toEqual(['목표', '채운 비율', '목표 숫자'])
+    // 한 분을 빼도 두 분 → c60:goals(뺀 분 줄 없음), 두 분을 빼 한 분만 보이면 목표 막대
+    const two = vizOf(ok(model('c60', withPeople(data, { goals }), skipOne(['원장 B']))).viz, 'custom')
+    expect((two.data as GoalsData).rows.map((row) => row.name)).toEqual(['원장 A', '원장 C'])
+    const one = ok(model('c60', withPeople(data, { goals }), skipOne(['원장 B', '원장 C'])))
+    expect(vizOf(one.viz, 'progress').rows.map((row) => row.label)).toEqual(['원장 A 내원', '원장 A 신환'])
+    // 목표 줄이 둘이어도 목표가 있는 원장님이 한 분이면 목표 막대
+    const lone = ok(model('c60', withPeople(data, { goals: { ...goals, rows: goals.rows.slice(0, 2) } })))
+    expect(lone.viz?.kind).toBe('progress')
   })
 })

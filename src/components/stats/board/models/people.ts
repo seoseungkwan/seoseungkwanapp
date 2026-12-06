@@ -1,6 +1,6 @@
 import { formatCount, truncatedOne } from '@/components/charts/format'
 import { rateOf } from '@/components/stats/monthOnceView'
-import { injRates } from '@/components/stats/report/injRate'
+import { injRates, type InjRateCell, type InjRateRow } from '@/components/stats/report/injRate'
 import { injPct } from '@/components/stats/report/injWeekText'
 import { sunapPct } from '@/components/stats/sunapView'
 import { doctorAmountsKnown, doctorShareText, NO_DOCTOR } from '@/lib/analytics/doctorStats'
@@ -8,10 +8,10 @@ import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { InjCell } from '@/types/injWeek'
 import type { DoctorRow, DoseRow } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
-import type { BoardCtx, CardModel, Delta, Num, NumUnit, TableModel, Viz } from '@/types/statsBoard'
+import type { BoardCtx, CardModel, Delta, GoalCell, GoalsData, Num, NumUnit, RateCell, RatesData, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
-import type { PeopleInjGroup, PeopleSlice } from '../collect/people'
-import { DROPPED_DOCTORS, doctorBars, shownDoc, skipOf } from './skip'
+import type { PeopleGoalRow, PeopleInjGroup, PeopleSlice } from '../collect/people'
+import { doctorBars, shownDoc, skipOf } from './skip'
 
 // 원장님 탭 카드 모델 15개(spec stats-board REQ-10015 · REQ-10004, 시안 docs/mockups/stats-board ?s=people). 순수 함수다.
 // 치료사 카드(61~67)는 뺐다(REQ-10032). 글은 design.md §19-C 쉬운 말, 53c · 54 · 55 · 52 · 53a · 57 그림은 §20(REQ-10035)이다.
@@ -20,6 +20,8 @@ import { DROPPED_DOCTORS, doctorBars, shownDoc, skipOf } from './skip'
 // 그 셈 글 그대로), 금액은 원 정수 · 만원은 버림. 자료가 없으면 까닭 한 줄(AC-10004.6 · AC-10034.5): 의사랑 · 옛 도우미 · 아직 숫자 없음 · 칸마다 안내.
 // 원장님 체크 칸(AC-10044.4 · AC-10044.5): 합계 · 몫 · 병원 숫자를 다 센 뒤 뺀 원장님(ctx.skip)의 줄 · 이름표 · 문장만 빼고(models/skip.ts),
 // 원장님끼리 견주는 글(위 셋 · 가장 바쁜 · 100건당 차이 · 가장 많이 채운)은 보이는 원장님끼리 고른다
+// 원장님이 많을 때(REQ-10050, design.md §32): 원장님 줄 표는 원장님이 줄이라 아래로 길어지고(c52 · c53a · c53b · c53d), 24는 가로 막대,
+// 55 · 60은 특수 부품 자료(c55:rates · c60:goals), 57 · 54는 보이는 원장님 다섯 분부터 칸 색표다. 문턱은 체크로 뺀 분을 지운 보이는 원장님 수로 센다
 
 type Ok = Extract<CardModel, { kind: 'ok' }>
 type People = PeopleSlice
@@ -31,6 +33,9 @@ const NO_SUNAP_GROUPS = '수납일지 설정에서 Block·물리치료 묶음을
 const NO_RX = '이 처방을 받은 내원이 이 기간에 없어요.'
 const NO_GROUPS = '처방 묶음이 아직 없어요. 처방 묶음을 만든 뒤 다시 불러오면 보여요.'
 const SHOWN = 3 // 한 줄 글에 이름을 넣는 원장님 수
+const HEAT_FROM = 5 // 57 · 54가 선 대신 칸 색표를 그리는 보이는 원장님 수(AC-10050.7 · AC-10050.8)
+const GOALS_FROM = 2 // 60이 목표 막대 대신 목표 표(c60:goals)를 그리는 목표 있는 보이는 원장님 수(AC-10050.10)
+const NO_GOAL = '목표 없음'
 
 const note = (text: string): CardModel => ({ kind: 'empty', note: { title: '', text } })
 // 아직 불러오지 않은 기간(AC-10034.5, 관리자 보기에서도 같은 글)
@@ -205,16 +210,12 @@ const c24: ModelFn = doctorCard(
     const all = found.rows.filter((row) => row.newPatients > 0)
     const total = found.total.newPatients
     if (total === 0) return note('이 기간에 신환이 없어요.')
-    // 뺀 원장님 신환은 한 조각으로 모아 조각 합 바탕(남은 원장님 몫)이 그대로이게
-    const show = shownDoc(ctx)
-    const rows = all.filter((row) => show(row.name))
-    const dropped = all.filter((row) => !show(row.name)).reduce((sum, row) => sum + row.newPatients, 0)
-    const parts = rows.map((row) => ({ name: row.name, value: row.newPatients }))
-    if (dropped > 0) parts.push({ name: DROPPED_DOCTORS, value: dropped })
+    // 가로 막대(AC-10050.2): 글 %는 뺀 원장님까지 다 센 신환 합(큰 숫자)으로 나누고, 뺀 원장님 줄은 doctorBars가 지운다(남은 막대 길이 그대로)
+    const rows = all.filter((row) => shownDoc(ctx)(row.name))
+    const bars = all.map((row) => ({ label: row.name, value: row.newPatients, text: `${cnt(row.newPatients, '명')} · ${pctText(pct1(row.newPatients, total))}` }))
     return ok({
       num: num(total, '명'),
-      viz: { kind: 'donut', parts },
-      compare: rows.map((row) => `${row.name} ${cnt(row.newPatients, '명')}`).join(' · '),
+      viz: { kind: 'hbars', keepNames: true, rows: doctorBars(bars, ctx) },
       table: { head: ['원장님', '신환'], rows: rows.map((row) => [row.name, cnt(row.newPatients, '명')]), lefts: [0] },
     })
   },
@@ -307,9 +308,14 @@ const c57: ModelFn = doctorCard(
     let best = { row: 0, col: 0, value: -1 }
     cells.forEach((line, r) => line.forEach((value, c) => (value > best.value ? (best = { row: r, col: c, value }) : undefined)))
     const labels = HOURS.map((h) => `${h}시`)
+    // 보이는 원장님(접수 있음) 다섯 분부터 칸 색표(AC-10050.7), 그 아래는 선
+    const viz: Viz =
+      rows.length >= HEAT_FROM
+        ? { kind: 'heat', rows: rows.map((row) => row.name), cols: labels, cells, unit: '건', docRows: true }
+        : { kind: 'lines', labels, series: rows.map((row, r) => ({ name: row.name, values: cells[r]! })), unit: '건' }
     return ok({
       phrase: best.value > 0 ? `${rows[best.row]!.name} ${HOURS[best.col]}시가 가장 바빠요 (하루 평균 접수 ${best.value.toFixed(1)}건)` : null,
-      viz: { kind: 'lines', labels, series: rows.map((row, r) => ({ name: row.name, values: cells[r]! })), unit: '건' },
+      viz,
       compare: '하루 평균 접수 건수예요. 9시 전 접수는 9시 칸, 18시 뒤 접수는 18시 칸에 넣었어요.',
       table: { head: ['원장님', ...labels], rows: rows.map((row, r) => [row.name, ...cells[r]!]), lefts: [0] },
     })
@@ -375,14 +381,24 @@ const c52: ModelFn = doctorCard(
       const doc = rows.find((row) => row.month === month)?.docs.find((item) => item.name === name)
       return doc === undefined ? { rate: null, doc } : { rate: rateOf(doc.newPatients, doc.once), doc }
     }
+    // 표(AC-10050.3): 원장님이 줄 · 달이 칸, 칸 `{n.n}% · {다시 안 온}/{신환}명`(두 줄), 칸 풍선은 비율 풀이 · 그 달 신환 없음
     const cell = (month: string, name: string) => {
       const { rate, doc } = rateAt(month, name)
-      return rate === null || doc === undefined ? '–' : `${rate.toFixed(1)}% (${cnt(doc.newPatients ?? 0, '명')} 중 ${cnt(doc.once ?? 0, '명')})`
+      return rate === null || doc === undefined ? '–' : `${rate.toFixed(1)}% · ${formatCount(doc.once ?? 0)}/${cnt(doc.newPatients ?? 0, '명')}`
+    }
+    const tip = (month: string, name: string): string | null => {
+      // 불러오지 않은 달(그 달 줄 없음)은 풍선 없음
+      if (!rows.some((row) => row.month === month)) return null
+      const { rate, doc } = rateAt(month, name)
+      if (rate !== null && doc !== undefined) return `신환 ${cnt(doc.newPatients ?? 0, '명')} 중 ${cnt(doc.once ?? 0, '명')}이 다시 안 왔어요`
+      return doc === undefined || doc.newPatients === 0 ? '그 달 신환 없음' : null
     }
     const table: TableModel = {
-      head: ['달', ...names],
-      rows: once.months.map((month) => [monthLabel(month), ...names.map((name) => cell(month, name))]),
+      head: ['원장님', ...once.months.map(monthLabel)],
+      rows: names.map((name) => [name, ...once.months.map((month) => cell(month, name))]),
       lefts: [0],
+      split: true,
+      tips: names.map((name) => [null, ...once.months.map((month) => tip(month, name))]),
     }
     const hasRate = (month: string) => names.some((name) => rateAt(month, name).rate !== null)
     const latest = [...once.months].reverse().find(hasRate)
@@ -419,6 +435,37 @@ const c52: ModelFn = doctorCard(
 )
 
 // ── 60 원장님별 목표 ──
+type GoalItem = [string, number | null, number | null, NumUnit]
+/** 목표 한 줄의 내원 · 신환 · 매출 [이름, 목표, 그 달 숫자(모르면 null), 단위] — 매출은 만원(버림) */
+const goalItems = (row: PeopleGoalRow): GoalItem[] => [
+  ['내원', row.goal.visits, row.cur?.visits ?? null, '건'],
+  ['신환', row.goal.newPatients, row.cur?.newPatients ?? null, '명'],
+  ['매출', row.goal.revenue === null ? null : man(row.goal.revenue), row.cur === null || row.cur.amount === null ? null : man(row.cur.amount), '만원'],
+]
+const hasGoal = (goal: number | null): goal is number => goal !== null && goal > 0
+/** 목표 표 칸(AC-10050.10): 목표 없음 · 숫자 모름 · 채운 비율 */
+function goalCell([, goal, cur, unit]: GoalItem): GoalCell {
+  if (!hasGoal(goal)) return { text: '–', tip: NO_GOAL, good: false }
+  if (cur === null) return { text: '–', tip: null, good: false }
+  return { text: pctText(pct1(cur, goal)), tip: `${cnt(cur, unit)} / 목표 ${cnt(goal, unit)}`, good: cur >= goal }
+}
+/** 목표 표 특수 부품(c60:goals): 원장님이 줄 · 내원 · 신환 · 매출이 칸 */
+function goalsViz(rows: readonly PeopleGoalRow[]): Viz {
+  const data: GoalsData = {
+    rows: rows.map((row) => {
+      const [visits, newPatients, revenue] = goalItems(row).map(goalCell) as [GoalCell, GoalCell, GoalCell]
+      return { name: row.name, visits, newPatients, revenue }
+    }),
+  }
+  const fallback: TableModel = {
+    head: ['원장님', '내원', '신환', '매출'],
+    rows: data.rows.map((row) => [row.name, row.visits.text, row.newPatients.text, row.revenue.text]),
+    lefts: [0],
+    tips: data.rows.map((row) => [null, row.visits.tip, row.newPatients.tip, row.revenue.tip]),
+  }
+  return { kind: 'custom', key: 'c60:goals', data, fallback }
+}
+
 const c60: ModelFn = (data, ctx) => {
   if (data.notes.uisarang) return UIS
   const goals = data.slices.people.goals
@@ -431,13 +478,8 @@ const c60: ModelFn = (data, ctx) => {
   let anyBar = false
   const show = shownDoc(ctx)
   for (const row of goals.rows) {
-    const items: [string, number | null, number | null, NumUnit][] = [
-      ['내원', row.goal.visits, row.cur?.visits ?? null, '건'],
-      ['신환', row.goal.newPatients, row.cur?.newPatients ?? null, '명'],
-      ['매출', row.goal.revenue === null ? null : man(row.goal.revenue), row.cur === null || row.cur.amount === null ? null : man(row.cur.amount), '만원'],
-    ]
-    for (const [what, goal, cur, unit] of items) {
-      if (goal === null || goal <= 0) continue
+    for (const [what, goal, cur, unit] of goalItems(row)) {
+      if (!hasGoal(goal)) continue
       anyLine = true
       if (cur !== null) anyBar = true
       if (!show(row.name)) continue
@@ -450,9 +492,16 @@ const c60: ModelFn = (data, ctx) => {
   if (!anyBar) return note(`${monthLabel(goals.month)} 자료를 불러오면 채운 만큼 보여요.`)
   const best = [...bars].sort((a, b) => b.value / b.goal - a.value / a.goal)[0]
   const fill = best === undefined ? '' : pctText(pct1(best.value, best.goal))
+  // 그 달 목표가 하나라도 있는 보이는 원장님(목표 줄 차례, 같은 이름 하나)이 두 분 이상이면 목표 표(AC-10050.10), 한 분이면 목표 막대
+  const seen = new Set<string>()
+  const goalRows = goals.rows.filter((row) => {
+    if (!show(row.name) || seen.has(row.name) || !goalItems(row).some(([, goal]) => hasGoal(goal))) return false
+    seen.add(row.name)
+    return true
+  })
   return ok({
     phrase: best === undefined ? null : best.value >= best.goal ? `${best.label} 목표를 넘었어요 (${fill})` : `${best.label} ${fill} 채웠어요`,
-    viz: { kind: 'progress', rows: bars },
+    viz: goalRows.length >= GOALS_FROM ? goalsViz(goalRows) : { kind: 'progress', rows: bars },
     compare: `${monthLabel(goals.month)} 목표를 얼마나 채웠나`,
     table: { head: ['목표', '채운 비율', '목표 숫자'], rows: lines, lefts: [0] },
   })
@@ -489,13 +538,15 @@ const c53a: ModelFn = doctorRxCard((view, _p, data, ctx) => {
       latest === undefined
         ? '30일이 다 지난 날이 없어 아직 셀 수 없어요'
         : `${monthLabel(latest.key)} 30일 안에 다시 온 비율: ${cols
+            .filter(({ i }) => rateOf30(i, latest) !== null)
             .slice(0, SHOWN)
             .map(({ doctor, i }) => `${doctor} ${pctText(rateOf30(i, latest))}`)
             .join(' · ')}`,
     viz: bars ?? lines,
     alt: bars === null ? null : lines,
     compare: `${name} 받은 뒤 30일 안에 다시 온 비율이에요.`,
-    table: { head: ['달', ...cols.map(({ doctor }) => doctor)], rows: months.map((m) => [monthLabel(m.key), ...cols.map(({ i }) => pctText(rateOf30(i, m)))]), lefts: [0] },
+    // 표(AC-10050.4): 원장님이 줄 · 달이 칸
+    table: { head: ['원장님', ...months.map((m) => monthLabel(m.key))], rows: cols.map(({ doctor, i }) => [doctor, ...months.map((m) => pctText(rateOf30(i, m)))]), lefts: [0] },
   })
 })
 
@@ -520,16 +571,18 @@ const c53b: ModelFn = doctorRxCard((view, p, data, ctx) => {
   const windows = [7, 14, 30] as const
   const cols = docCols(view, ctx)
   const rateAt = (w: (typeof windows)[number], i: number) => pct1(at(row[`d${w}`].within.sum, i), at(row[`d${w}`].cohort.sum, i))
+  // 표(AC-10050.5): 원장님이 줄 · 기간이 칸, 칸 `{n.n}% · {무리}명 중 {다시 온}명`(두 줄)
   const table: TableModel = {
-    head: ['기간', ...cols.map(({ doctor }) => doctor)],
-    rows: windows.map((w) => [
-      `${w}일 안`,
-      ...cols.map(({ i }) => {
+    head: ['원장님', ...windows.map((w) => `${w}일 안`)],
+    rows: cols.map(({ doctor, i }) => [
+      doctor,
+      ...windows.map((w) => {
         const cohort = at(row[`d${w}`].cohort.sum, i)
-        return cohort > 0 ? `${pctText(rateAt(w, i))} (${cnt(cohort, '명')} 중 ${cnt(at(row[`d${w}`].within.sum, i), '명')})` : '–'
+        return cohort > 0 ? `${pctText(rateAt(w, i))} · ${cnt(cohort, '명')} 중 ${cnt(at(row[`d${w}`].within.sum, i), '명')}` : '–'
       }),
     ]),
     lefts: [0],
+    split: true,
   }
   const shown = cols.map(({ doctor, i }) => ({ doctor, rate: rateAt(30, i) })).filter((item) => item.rate !== null)
   return ok({
@@ -603,7 +656,7 @@ const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
 const perOne = (q: number, n: number) => (Math.floor((q * 100) / n + 1e-9) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
 
 // 53d 원장님별 총 투여량(AC-10047.1): 원장님이 줄 · 만든 줄이 칸이라 원장님이 열 분이어도 옆으로 밀리지 않는다.
-// 칸 = `{양} · {n}건 · 한 번 평균 {r}`(n = 0이면 `0건`, 양 자료가 없으면 `{n}건`). 화면 부품이 첫 ` · `에서 두 줄로 나눈다(AC-10047.2)
+// 칸 = `{양} · {n}건 · 한 번 평균 {r}`(n = 0이면 `0건`, 양 자료가 없으면 `{n}건`). 표의 split으로 화면 부품이 첫 ` · `에서 두 줄로 나눈다(AC-10049.2)
 const doseCell = (row: DoseRow, i: number) => {
   const n = at(row.n.sum, i)
   const q = row.q.sum[i] ?? null
@@ -618,6 +671,7 @@ const c53d: ModelFn = doctorRxCard((view, p, _data, ctx) => {
     head: ['원장님', ...view.dose.map((row) => lines[row.line]?.name ?? `줄 ${row.line + 1}`)],
     rows: view.dose.length === 0 ? [] : cols.map(({ doctor, i }) => [doctor, ...view.dose.map((row) => doseCell(row, i))]),
     lefts: [0],
+    split: true, // 칸 글을 첫 ` · `에서 두 줄로(AC-10050.6 · AC-10049.2)
   }
   return ok({
     phrase: view.dose.length === 0 ? '아래에서 볼 약을 더하면 보여요' : view.hasDose ? `약·처방 ${view.dose.length}가지 · 보는 기간 총 투여량` : '총 투여량 자료가 없어 처방 건수로 보여요',
@@ -636,6 +690,13 @@ function pickGroups(groups: readonly PeopleInjGroup[], max: number): PeopleInjGr
   return [...new Set([...first, ...live])].slice(0, max)
 }
 
+/** 55 칸 하나: 글 = 지금 셈 칸 글, 막대 값 = 그 글의 수(모르면 null), 풍선 = 원장님 줄 분자/분모(병원 전체 줄 · 분자/분모 없는 칸은 null) */
+const rateCell = (row: InjRateRow, cell: InjRateCell, what: '신환' | '재진', unit: '명' | '건'): RateCell => ({
+  text: cell.text,
+  value: textValue(cell.text),
+  tip: row.total || cell.sub === null ? null : `${row.name} ${what} ${cell.sub}${unit}`,
+})
+
 const c55: ModelFn = doctorCard(
   (p, data, ctx) => {
     const groups = pickGroups(p.inj!, 3)
@@ -653,14 +714,21 @@ const c55: ModelFn = doctorCard(
       lefts: [0],
     }
     const doctorRows = view.rows.filter((row) => !row.total)
-    const bar = (label: string, text: string) => rateBar(label, textValue(text), text)
-    // 그림(§20): 묶음마다 탭, 탭 안은 '{원장님} 신환' · '{원장님} 재진' 가로 막대(값 = 지금 셈 칸 글)
+    // 그림(AC-10050.9): 묶음마다 탭, 탭 안은 특수 부품 c55:rates — 줄 = 지금 셈 원장님 줄 + 병원 전체, 칸 = [신환, 재진](글 · 막대 값 · 풍선)
     const viz: Viz = {
       kind: 'tabs',
-      tabs: groups.map((group, g) => ({
-        name: group.name,
-        viz: { kind: 'hbars', rows: doctorRows.flatMap((row) => [...bar(`${row.name} 신환`, row.cells[g * 2]!.text), ...bar(`${row.name} 재진`, row.cells[g * 2 + 1]!.text)]) },
-      })),
+      tabs: groups.map((group, g) => {
+        const data: RatesData = {
+          rows: view.rows.map((row) => ({ name: row.name, total: row.total, fresh: rateCell(row, row.cells[g * 2]!, '신환', '명'), again: rateCell(row, row.cells[g * 2 + 1]!, '재진', '건') })),
+        }
+        const fallback: TableModel = {
+          head: ['원장님', '신환', '재진'],
+          rows: data.rows.map((row) => [row.name, row.fresh.text, row.again.text]),
+          lefts: [0],
+          tips: data.rows.map((row) => [null, row.fresh.tip, row.again.tip]),
+        }
+        return { name: group.name, viz: { kind: 'custom', key: 'c55:rates', data, fallback } }
+      }),
     }
     return ok({
       phrase: `재진 중 ${groups[0]!.name} 받은 비율: ${doctorRows
@@ -716,12 +784,16 @@ const c54: ModelFn = doctorCard(
     }
     const last = recent.at(-1)!
     const first = cols[0]
-    // 그림(§20): 묶음마다 탭, 탭 안은 원장님마다 선(최근 주, 값 = 표 칸 글)
+    // 그림(§20): 묶음마다 탭, 탭 안은 원장님마다 선(최근 주, 값 = 표 칸 글). 보이는 원장님 다섯 분부터 칸 색표(AC-10050.8)
+    const values = (doctor: string, group: PeopleInjGroup) => recent.map((week) => textValue(rateText(week, doctor, group)))
     const viz: Viz = {
       kind: 'tabs',
       tabs: groups.map((group) => ({
         name: group.name,
-        viz: { kind: 'lines', labels: recent.map(label), series: doctors.map((doctor) => ({ name: doctor, values: recent.map((week) => textValue(rateText(week, doctor, group))) })), unit: '%' },
+        viz:
+          doctors.length >= HEAT_FROM
+            ? { kind: 'heat', rows: doctors, cols: recent.map(label), cells: doctors.map((doctor) => values(doctor, group)), unit: '%', docRows: true }
+            : { kind: 'lines', labels: recent.map(label), series: doctors.map((doctor) => ({ name: doctor, values: values(doctor, group) })), unit: '%' },
       })),
     }
     return ok({

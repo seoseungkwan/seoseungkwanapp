@@ -6,9 +6,6 @@ import type { BoardCtx, Viz } from '@/types/statsBoard'
 
 type HBarRow = Extract<Viz, { kind: 'hbars' }>['rows'][number]
 
-/** 원 그래프 24에서 뺀 원장님 줄을 합친 조각 이름 */
-export const DROPPED_DOCTORS = '체크 푼 원장님'
-
 /** 뺀 원장님 이름(없음 = 빈 목록) */
 export const skipOf = (ctx: BoardCtx): readonly string[] => ctx.skip ?? []
 
@@ -19,7 +16,7 @@ export function shownDoc(ctx: BoardCtx): (name: string) => boolean {
 }
 
 /**
- * max가 없는 원장님 가로 막대(이름표 = 원장님 이름): skip이 있으면 빼기 전 모든 막대 가운데 가장 큰 값을 max로 두고
+ * max가 없는 원장님 가로 막대(이름표 = 원장님 이름 — 24 신환 · 56 · 58 · 39 등): skip이 있으면 빼기 전 모든 막대 가운데 가장 큰 값을 max로 두고
  * 뺀 원장님 막대를 뺀다 — 남은 막대 길이가 체크를 바꿔도 그대로다. skip이 없으면 그대로
  */
 export function doctorBars(rows: HBarRow[], ctx: BoardCtx): HBarRow[] {
