@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { BoardCtx, CardModel, ItemId, Viz } from '@/types/statsBoard'
+import type { BoardCtx, CardModel, GoalsData, ItemId, RatesData, Viz } from '@/types/statsBoard'
+import { collectAll } from '../collect'
+import { PEOPLE_DOCTORS_5, PEOPLE_PERIODS, peopleSources } from '../fixtures/people'
 import { SKIP_DOCTORS, skipBoard } from '../fixtures/skip'
-import { BOARD_ITEMS } from '../registry'
+import { BOARD_ITEMS, itemsOf } from '../registry'
 import { cardModel } from './index'
 
 // 원장님 체크 칸 — 모든 카드 모델(spec stats-board AC-10044.4 · AC-10044.5, design.md §28).
@@ -11,7 +13,6 @@ import { cardModel } from './index'
 const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
 const DOCTOR_CARDS: readonly ItemId[] = ['c24', 'c50', 'c51', 'c52', 'c53a', 'c53b', 'c53c', 'c53d', 'c54', 'c55', 'c56', 'c57', 'c58', 'c59', 'c60', 'c34', 'c39']
 const TOTAL_ROWS = new Set(['합계', '병원 전체', '전체'])
-const DROPPED = '체크 푼 원장님'
 
 const data = skipBoard()
 type Ok = Extract<CardModel, { kind: 'ok' }>
@@ -107,26 +108,28 @@ describe('AC-10044.5 병원 숫자는 그대로', () => {
     for (const row of okOf(SKIP_C, 'c50').table.rows) expect(base, String(row[0])).toContainEqual(row)
   })
 
-  it("AC-10044.5: 원 그래프 24는 skip이 있으면 '체크 푼 원장님' 조각(뺀 원장님 신환 합)을 더해 조각 합이 그대로다", () => {
-    const parts = (models: Map<ItemId, CardModel>) => {
+  it('AC-10050.2 · AC-10044.5: 24 가로 막대는 뺀 원장님 줄이 없고, 글 p는 다 센 신환 합으로 나누며(남은 줄 글 그대로), max는 빼기 전 가장 큰 값이다', () => {
+    const bars = (models: Map<ItemId, CardModel>) => {
       const viz = okOf(models, 'c24').viz
-      if (viz?.kind !== 'donut') throw new Error('24는 원 그래프')
-      return viz.parts
+      if (viz?.kind !== 'hbars') throw new Error('24는 가로 막대')
+      return viz
     }
-    const sum = (list: { value: number }[]) => list.reduce((all, part) => all + part.value, 0)
-    const base = parts(BASE)
-    expect(base.some((part) => part.name === DROPPED)).toBe(false)
+    const base = bars(BASE)
+    expect(base.keepNames).toBe(true)
+    expect(base.rows.every((row) => row.max === undefined)).toBe(true)
+    // p = n ÷ 큰 숫자(뺀 원장님까지 다 센 신환 합)
+    const total = okOf(BASE, 'c24').num!.value
+    for (const row of base.rows) expect(row.text, row.label).toBe(`${row.value.toLocaleString('en-US')}명 · ${(Math.trunc((row.value / total) * 1000 + 1e-9) / 10).toFixed(1)}%`)
+    const top = Math.max(...base.rows.map((row) => row.value))
     for (const [models, names] of [
       [SKIP_C, ['원장 C']],
       [SKIP_AC, ['원장 A', '원장 C']],
     ] as const) {
-      const now = parts(models)
-      expect(sum(now)).toBe(sum(base))
-      const dropped = sum(base.filter((part) => (names as readonly string[]).includes(part.name)))
-      expect(dropped).toBeGreaterThan(0)
-      expect(now.filter((part) => part.name === DROPPED)).toEqual([{ name: DROPPED, value: dropped }])
-      // 남은 원장님 조각은 그대로
-      expect(now.filter((part) => part.name !== DROPPED)).toEqual(base.filter((part) => !(names as readonly string[]).includes(part.name)))
+      const now = bars(models)
+      const dropped = (label: string) => (names as readonly string[]).includes(label)
+      expect(base.rows.filter((row) => dropped(row.label)).length).toBe(names.length)
+      expect(now.keepNames).toBe(true)
+      expect(now.rows).toEqual(base.rows.filter((row) => !dropped(row.label)).map((row) => ({ ...row, max: top })))
     }
   })
 
@@ -147,8 +150,8 @@ describe('AC-10044.5 병원 숫자는 그대로', () => {
   })
 
   // 53a도 같은 비율 막대(rateBar)이지만 이 시험 자료에는 30일이 다 지난 달이 없어 선만 그린다
-  it('AC-10044.5: 이미 max가 있는 비율 막대(59 · 52 · 53c · 55)는 그대로 max 100이다', () => {
-    for (const id of ['c59', 'c52', 'c53c', 'c55']) {
+  it('AC-10044.5 · AC-10050.9: 이미 max가 있는 비율 막대(59 · 52 · 53c)는 그대로 max 100이다(55는 막대가 아닌 특수 부품)', () => {
+    for (const id of ['c59', 'c52', 'c53c']) {
       const bars = hbarsOf(okOf(SKIP_C, id))
       expect(bars.length, id).toBeGreaterThan(0)
       for (const viz of bars) expect(viz.rows.every((row) => row.max === 100), id).toBe(true)
@@ -159,6 +162,80 @@ describe('AC-10044.5 병원 숫자는 그대로', () => {
       return viz?.kind === 'tabs' ? viz.tabs.find((tab) => tab.name === '치료별') : undefined
     }
     expect(groupTab(SKIP_C)).toEqual(groupTab(BASE))
+  })
+})
+
+describe('AC-10050.9 · AC-10050.10 원장님 탭 특수 부품 자료도 뺀 원장님 없이 · 병원 숫자 그대로', () => {
+  it('AC-10050.9 · AC-10044.5: 55 탭 그림은 특수 부품 c55:rates이고, 병원 전체 줄은 skip과 상관없이 같으며 뺀 원장님 줄이 없다', () => {
+    const parts = (models: Map<ItemId, CardModel>) => {
+      const viz = okOf(models, 'c55').viz
+      if (viz?.kind !== 'tabs') throw new Error('55는 묶음 탭')
+      return viz.tabs.map((tab) => {
+        if (tab.viz.kind !== 'custom') throw new Error(`55 ${tab.name} 탭은 특수 부품`)
+        expect(tab.viz.key).toBe('c55:rates')
+        return { data: tab.viz.data as RatesData, fallback: tab.viz.fallback }
+      })
+    }
+    const base = parts(BASE)
+    expect(base.length).toBeGreaterThan(0)
+    for (const [models, names] of [
+      [SKIP_C, ['원장 C']],
+      [SKIP_AC, ['원장 A', '원장 C']],
+    ] as const) {
+      const now = parts(models)
+      expect(now.length).toBe(base.length)
+      now.forEach((part, t) => {
+        const was = base[t]!
+        expect(part.data.rows.at(-1)!.name).toBe('병원 전체')
+        expect(part.data.rows.filter((row) => row.total)).toEqual(was.data.rows.filter((row) => row.total))
+        expect(part.fallback.rows.at(-1)).toEqual(was.fallback.rows.at(-1))
+        expect(part.data.rows.map((row) => row.name)).toEqual(was.data.rows.map((row) => row.name).filter((name) => !(names as readonly string[]).includes(name)))
+      })
+    }
+  })
+
+  it('AC-10050.11 · AC-10050.10: 60은 목표 있는 보이는 원장님 두 분 이상이면 c60:goals(뺀 분 줄 없음), 한 분만 보이면 목표 막대', () => {
+    const goals = (models: Map<ItemId, CardModel>) => {
+      const viz = okOf(models, 'c60').viz
+      if (viz?.kind !== 'custom' || viz.key !== 'c60:goals') throw new Error(`60은 c60:goals: ${JSON.stringify(viz)}`)
+      return viz.data as GoalsData
+    }
+    expect(goals(BASE).rows.map((row) => row.name)).toEqual(['원장 A', '원장 B', '원장 C'])
+    expect(goals(SKIP_C).rows.map((row) => row.name)).toEqual(['원장 A', '원장 B'])
+    expect(okOf(SKIP_AC, 'c60').viz?.kind).toBe('progress')
+  })
+})
+
+describe('AC-10050.11 원장님 다섯 분 문턱은 보이는 원장님으로 센다', () => {
+  const FIVE = collectAll(peopleSources(PEOPLE_PERIODS.last, { doctors: PEOPLE_DOCTORS_5 }))
+  const NAMES = PEOPLE_DOCTORS_5.map((doctor) => doctor.name)
+  const PEOPLE = itemsOf('people')
+  const runFive = (skip?: readonly string[]) => new Map(PEOPLE.map((item) => [item.id, cardModel(item, FIVE, skip === undefined ? ALL : { ...ALL, skip })]))
+  /** 카드 안 그림 종류(탭이면 탭 안 그림들) */
+  const kinds = (model: Ok) => vizes(model).filter((viz) => viz.kind !== 'tabs').map((viz) => viz.kind)
+
+  it('AC-10050.11 · AC-10050.7 · AC-10050.8: 원장님 다섯 분이면 57 · 54는 칸 색표, 한 분을 빼 네 분이 되면 선', () => {
+    const all = runFive()
+    const four = runFive([NAMES[0]!])
+    for (const id of ['c57', 'c54'] as const) {
+      const heat = kinds(okOf(all, id))
+      expect(heat.length, id).toBeGreaterThan(0)
+      expect(heat.every((kind) => kind === 'heat'), id).toBe(true)
+      const lines = kinds(okOf(four, id))
+      expect(lines.length, id).toBeGreaterThan(0)
+      expect(lines.every((kind) => kind === 'lines'), id).toBe(true)
+    }
+  })
+
+  it('AC-10050.11 · AC-10044.4: 원장님 다섯 분 자료에서 한 분 · 두 분을 빼면 원장님 탭 모든 카드 JSON(칸 색표 · 특수 부품 포함)에 그 이름이 없다', () => {
+    const base = runFive()
+    for (const skip of [[NAMES[0]!], [NAMES[0]!, NAMES[3]!]]) {
+      const now = runFive(skip)
+      for (const name of skip) {
+        expect(PEOPLE.filter((item) => JSON.stringify(base.get(item.id)).includes(name)).length, name).toBeGreaterThan(0)
+        expect(PEOPLE.filter((item) => JSON.stringify(now.get(item.id)).includes(name)).map((item) => item.id), name).toEqual([])
+      }
+    }
   })
 })
 

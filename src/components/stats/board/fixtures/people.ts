@@ -39,6 +39,12 @@ export const PEOPLE_DOCTORS: PeopleDoctor[] = [
   { code: '01', name: '원장 A' },
   { code: '02', name: '원장 B' },
 ]
+/** 원장님 열 분(원장님 많을 때 시험, REQ-10050) — 시안 board-many-doctors와 같은 지어낸 이름 */
+export const PEOPLE_DOCTORS_10: PeopleDoctor[] = ['김하늘', '이바다', '박구름', '최노을', '정새벽', '한아침', '윤바람', '서이슬', '조달빛', '황보다온누리'].map(
+  (name, k) => ({ code: `1${String(k).padStart(2, '0')}`, name }),
+)
+/** 원장님 다섯 분(앞 다섯) — c57 · c54 칸 색표 문턱(AC-10050.7 · AC-10050.8) */
+export const PEOPLE_DOCTORS_5: PeopleDoctor[] = PEOPLE_DOCTORS_10.slice(0, 5)
 export const PEOPLE_RX_GROUPS: StatsRxGroup[] = [
   { id: 'g-dosu', name: '도수', codes: ['DS060'], sortOrder: 1 },
   { id: 'g-inj', name: '주사', codes: ['INJ1'], sortOrder: 2 },
