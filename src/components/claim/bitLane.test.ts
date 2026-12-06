@@ -363,3 +363,66 @@ describe('bitLane: 화면 통로 빌리기 (google-link AC-8513.4)', () => {
     expect(lane.borrowScreenCall()).toBeNull()
   })
 })
+
+// 통로 바람(spec stats-board REQ-10039 AC-10039.6, design.md 24절). 저절로 올리기가 화면에 밀린 뒤 다음 run이 끝날 때까지 바람을 쥐고,
+// 쉬는 화면(useBridge)·예약 60초 다시 읽기가 wantsLane()으로 본다. 차례(enterBackground·waitBackground) 규칙과는 따로다
+describe('bitLane: 통로 바람 wantBackground (stats-board AC-10039.6)', () => {
+  it('AC-10039.6: 바람이 없으면 wantsLane()은 거짓, 걸면 참, 돌려준 함수로 거두면 다시 거짓이다', () => {
+    const l = createBitLane()
+    expect(l.wantsLane()).toBe(false)
+    const revoke = l.wantBackground()
+    expect(l.wantsLane()).toBe(true)
+    revoke()
+    expect(l.wantsLane()).toBe(false)
+  })
+
+  it('AC-10039.6: 거두기는 두 번 불러도 한 번이고, 다른 바람이 남아 있으면 참이다', () => {
+    const l = createBitLane()
+    const first = l.wantBackground()
+    const second = l.wantBackground()
+    first()
+    first()
+    expect(l.wantsLane()).toBe(true)
+    second()
+    expect(l.wantsLane()).toBe(false)
+  })
+
+  it('AC-10039.6: 바람은 차례와 따로다 — 화면이 있으면 enterBackground는 그대로 null, 쥔 쪽이 없으면 그대로 잡는다', () => {
+    const l = createBitLane()
+    const revoke = l.wantBackground()
+    const screen = vi.fn()
+    expect(l.enterScreen(screen)).toBe(true)
+    expect(l.enterBackground(vi.fn())).toBeNull()
+    l.leaveScreen(screen)
+    const release = l.enterBackground(vi.fn())
+    expect(release).toEqual(expect.any(Function))
+    // 잡은 뒤에도 바람은 거둘 때까지 그대로(잡기로 거둬지지 않음)
+    expect(l.wantsLane()).toBe(true)
+    release!()
+    expect(l.wantsLane()).toBe(true)
+    revoke()
+    expect(l.wantsLane()).toBe(false)
+  })
+
+  it('AC-10039.6: waitBackground 기다림만으로는 바람이 아니다(쉼이 leaveScreen을 부르는 순간 비는 목록이라 신호로 쓰지 않음)', async () => {
+    const l = createBitLane()
+    const screen = vi.fn()
+    l.enterScreen(screen)
+    const onFree = vi.fn()
+    const stopWaiting = l.waitBackground(onFree)
+    expect(l.wantsLane()).toBe(false)
+    l.leaveScreen(screen)
+    await Promise.resolve()
+    expect(onFree).toHaveBeenCalledTimes(1)
+    expect(l.wantsLane()).toBe(false)
+    stopWaiting()
+  })
+
+  it('AC-10039.6: 앱이 쓰는 차례 하나로 wantBackground·wantsLane을 내보낸다', () => {
+    expect(lane.wantsLane()).toBe(false)
+    const revoke = lane.wantBackground()
+    expect(lane.wantsLane()).toBe(true)
+    revoke()
+    expect(lane.wantsLane()).toBe(false)
+  })
+})

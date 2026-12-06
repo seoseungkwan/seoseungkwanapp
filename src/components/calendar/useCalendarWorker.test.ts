@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { wantBackground } from '@/components/claim/bitLane'
 import { useBridge } from '@/components/claim/useBridge'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { listAppts, setApptAuto } from '@/lib/storage/calendar'
+import { loadGcalState } from '@/lib/storage/gcal'
 import type { BridgeState } from '@/types/bridge'
 import type { ApptAuto, CalAppt } from '@/types/calendar'
 import type { CalendarWorkerMessage } from '@/workers/calendar/messages'
-import { DAYS_POLL_MS, daysRange, findQuery, useCalendarWorker, type CalendarWorkerHandle } from './useCalendarWorker'
+import { DAYS_POLL_MS, daysRange, findQuery, PAST_POLL_MS, useCalendarWorker, type CalendarWorkerHandle } from './useCalendarWorker'
 
 // 예약 탭 비트 흐름(spec clinic-calendar AC-5905.6·AC-5905.7·AC-5905.8, design.md '흐름'·'다시 읽기').
 // 통로(useBridge)·Worker·저장 함수·시계는 흉내 낸다. 화면은 스트림을 열어 {id}·오류 번호만 Worker에 넘기고,
@@ -20,6 +22,12 @@ vi.mock('@/lib/storage/calendar', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/calendar')>()),
   listAppts: vi.fn(),
   setApptAuto: vi.fn(),
+}))
+// 지난 예약 도착 채우기(AC-10039.8 시험만 씀): 다 채운 상태로 두어 부를 때마다 한 번씩 읽기만 센다
+vi.mock('@/lib/storage/gcal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/gcal')>()),
+  loadGcalState: vi.fn(),
+  setArrivalProgress: vi.fn(),
 }))
 
 class FakeWorker implements CalendarWorkerHandle {
@@ -337,5 +345,73 @@ describe('AC-5905.7 도착 auto·비트 예약 칸', () => {
     await worker.reply({ type: 'error', op: 'days', code: 'E-BRIDGE-BAD-REPLY' })
     expect(setApptAuto).not.toHaveBeenCalled()
     expect(onAuto).not.toHaveBeenCalled()
+  })
+})
+
+// 저절로 올리기가 통로를 바라는 동안(stats-board REQ-10039 AC-10039.8, design.md 24절) 보이는 예약 탭은 60초 다시 읽기를 건너뛴다 —
+// 그래야 예약 탭도 2분 뒤 쉬고, 저절로 올리기가 도는 동안 다시 깨지 않는다. 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 읽는다
+describe('AC-10039.8 통로 바람이 있으면 60초 다시 읽기를 건너뜀', () => {
+  let wants: (() => void) | null = null
+  const setVisibility = (value: DocumentVisibilityState) =>
+    Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+
+  beforeEach(() => {
+    setVisibility('visible')
+    vi.mocked(loadGcalState).mockReset().mockResolvedValue({ arrivalUntil: null, arrivalDone: true } as never)
+  })
+  afterEach(() => {
+    wants?.()
+    wants = null
+    setVisibility('visible')
+  })
+
+  it('AC-10039.8: 바람이 있고 탭이 보이는 중이면 도착 auto 60초 다시 읽기를 건너뛰고, 바람을 거두면 다시 읽는다', async () => {
+    const { worker } = setup()
+    await settle()
+    expect(daysPosts(worker)).toHaveLength(1)
+    const reads = vi.mocked(listAppts).mock.calls.length
+    wants = wantBackground()
+    await settle(DAYS_POLL_MS * 3)
+    expect(daysPosts(worker)).toHaveLength(1)
+    expect(vi.mocked(listAppts).mock.calls.length).toBe(reads)
+    expect(streamsOf('calday')).toHaveLength(1)
+    wants()
+    wants = null
+    await settle(DAYS_POLL_MS)
+    expect(daysPosts(worker)).toHaveLength(2)
+  })
+
+  it('AC-10039.8: 바람이 있어도 탭이 숨어 있으면 지금처럼 60초마다 읽는다(비트 창에 가린 접수 PC의 도착 auto)', async () => {
+    const { worker } = setup()
+    await settle()
+    wants = wantBackground()
+    setVisibility('hidden')
+    await settle(DAYS_POLL_MS * 2)
+    expect(daysPosts(worker)).toHaveLength(3)
+  })
+
+  it('AC-10039.8: 바람이 있어도 기간을 바꿀 때의 첫 읽기와 사람이 누른 찾기는 그대로다', async () => {
+    const { worker, hook, onAuto } = setup()
+    await settle()
+    wants = wantBackground()
+    hook.rerender({ ...WEEK, onAuto, from: '2026-11-23', to: '2026-11-29' })
+    await settle()
+    expect(daysPosts(worker)).toHaveLength(2)
+    expect(streamsOf('calday').at(-1)).toEqual(['contact.targets', { kind: 'calday', from: '2026-11-23', to: '2026-11-29' }])
+    act(() => hook.result.current.find('10231'))
+    await settle()
+    expect(streamsOf('calfind')).toHaveLength(1)
+  })
+
+  it('AC-10039.8: 지난 예약 도착 채우기 60초 시계도 바람이 있고 보이는 중이면 건너뛰고, 숨으면 읽는다', async () => {
+    setup({ past: { on: true, onDone: vi.fn() } })
+    await settle()
+    expect(loadGcalState).toHaveBeenCalledTimes(1)
+    wants = wantBackground()
+    await settle(PAST_POLL_MS * 2)
+    expect(loadGcalState).toHaveBeenCalledTimes(1)
+    setVisibility('hidden')
+    await settle(PAST_POLL_MS)
+    expect(loadGcalState).toHaveBeenCalledTimes(2)
   })
 })

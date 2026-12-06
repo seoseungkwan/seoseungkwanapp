@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReadOnly } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { connectScreenBridge, type ScreenBridge, type WorkerLike } from '@/lib/bridge/workerSink'
+import { connectScreenBridge, type ParkingBridge, type ScreenBridge, type WokeResult, type WorkerLike } from '@/lib/bridge/workerSink'
 import type { BridgeState, ChromeRuntimeLike, HelloResult, Progress, SmallCommand } from '@/types/bridge'
-import { enterScreen, leaveScreen, lendScreenCall } from './bitLane'
+import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
 
 // 화면이 쓰는 통로 훅 (design.md 5절·6-1, REQ-006). 환자 자료 구역 밖이다: 화면은 connectScreenBridge에 크롬 runtime과 Worker 객체만 넘기고,
 // 상태·버전·검사한 답·진행 숫자만 받는다. 조각과 보낼 글자는 받지 않는다(send 없음 — 보낼 글자는 Worker가 통로 포트로 보낸다, AC-004.11).
@@ -18,6 +18,10 @@ import { enterScreen, leaveScreen, lendScreenCall } from './bitLane'
 // ready가 아니게 되거나 닫을 때 거둔다. busy = 이 화면이 보내는 중인 call·stream이 있음, 또는 Worker가 보낸 청구 입력(bit.input)의
 // 진행 숫자가 아직 끝(total)에 닿지 않았고 마지막 숫자가 INPUT_QUIET_MS 안에 왔음(멈춤 단추 등으로 끝 숫자가 안 오면 그 뒤 풀림).
 // 빌린 부르기는 이 훅의 call을 거치지 않아 busy로 세지 않는다. 보는 중에는 빌려주지 않는다
+// 쉬는 화면(spec stats-board REQ-10039, design.md 24절): 저절로 올리기가 통로를 바라고(wantsLane) 이 통로가 ready인데 PARK_IDLE_MS 동안
+// 일이 없으면(PARK_CHECK_MS마다 봄) 확장 연결만 닫고 차례에서 빠지며 빌려주기를 거둔다(AC-10039.1). 깸은 workerSink가 맡고, 이 훅은 차례만
+// 다시 잡아 준다(wake). 쉬는 동안·깨는 동안 훅 값은 그대로고, 깨어 받은 hello가 같으면 두며 ready면 빌려주기를 다시 건다(AC-10039.2·AC-10039.3).
+// 진행 듣기는 이 훅이 함수 목록을 들고 연결마다 다시 잇는다(AC-10039.4). 쉬는 동안 정리되면 차례 수를 다시 빼지 않는다(AC-10039.5)
 
 export type UseBridge = {
   state: BridgeState
@@ -56,12 +60,23 @@ const codeOf = (e: unknown) => (e instanceof BridgeError ? e.code : 'E-BRIDGE-RE
 
 /** 청구 입력 진행 숫자가 이만큼 오지 않으면 입력이 끝난 것으로 본다(빌려주기만 풀 뿐, 입력은 건드리지 않는다) */
 export const INPUT_QUIET_MS = 30_000
+/** 쉼 조건을 보는 간격과, 통로 일이 이만큼 없으면 쉰다(AC-10039.1) */
+export const PARK_CHECK_MS = 15_000
+export const PARK_IDLE_MS = 120_000
+
+/** 깨어 받은 hello가 앞 hello와 같은가(같으면 화면 값을 바꾸지 않는다, AC-10039.3) */
+const sameHello = (a: HelloResult | null, b: HelloResult) =>
+  a !== null &&
+  a.state === b.state &&
+  a.helperVersion === b.helperVersion &&
+  a.extensionVersion === b.extensionVersion &&
+  a.helperUpdateAvailable === b.helperUpdateAvailable
 
 /** worker는 같은 객체를 계속 넘긴다(바뀌면 새로 붙는다) */
 export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
   const worker = opts?.worker
   const readOnly = useReadOnly()
-  const bridgeRef = useRef<ScreenBridge | null>(null)
+  const bridgeRef = useRef<ParkingBridge | null>(null)
   /** hello를 기다리는 중. 통로는 hello 답을 주기 전에 상태부터 바꾼다 → 그동안 상태는 hello 답과 함께 바꿔 둘이 어긋나지 않게 한다 */
   const helloPending = useRef(false)
   const [attempt, setAttempt] = useState(0)
@@ -72,6 +87,12 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
   const waitingRef = useRef(0)
   /** 이 연결의 마지막 청구 입력 진행 숫자와 받은 때(빌려주기 busy) */
   const inputRef = useRef<{ done: number; total: number; at: number } | null>(null)
+  /** 화면이 건 진행 듣기(연결이 바뀌어도 이어진다, AC-10039.4) */
+  const progressFns = useRef(new Set<(p: Progress) => void>())
+  /** 쉬는 중·깨는 중이면 참(빌려주지 않음). 깨어 ready면 거짓으로 돌려 빌려주기를 다시 건다 */
+  const [resting, setResting] = useState(false)
+  /** 지금 빌려준 것을 거두는 함수(쉴 때 바로 거둔다) */
+  const lendRef = useRef<(() => void) | null>(null)
 
   /** 그 연결의 hello. 그동안 화면을 바꿨거나 새로 붙었으면 버린다. 끊긴 연결의 hello는 E-BRIDGE-DISCONNECTED로 거절된다 */
   const runHello = useCallback((bridge: ScreenBridge) => {
@@ -96,22 +117,59 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
   useEffect(() => {
     if (readOnly) return
     let gone = false
-    let bridge: ScreenBridge | null = null
+    let bridge: ParkingBridge | null = null
     let unsubscribe = () => {}
+    /** 통로 차례에 들어 있다(기다리는 중 포함). 쉬면 빠진다 */
+    let inLane = true
+    /** 깸이 차례를 기다리는 중(놓이면 참으로, 정리되면 거짓으로 끝낸다) */
+    let wakeWait: { onFree: () => void; resolve: (ok: boolean) => void } | null = null
+
+    // 깸(AC-10039.3): 차례만 잡는다(저절로 올리기가 쥐고 있으면 끊고 놓인 뒤). 새 연결·hello는 workerSink가 한다
+    const wake = () =>
+      new Promise<boolean>((resolve) => {
+        if (gone) return resolve(false)
+        inLane = true
+        const onFree = () => {
+          wakeWait = null
+          resolve(!gone)
+        }
+        if (enterScreen(onFree)) resolve(true)
+        else wakeWait = { onFree, resolve }
+      })
+
+    // 깨어 받은 hello: 같으면 화면 값을 두고, 다르면 새 값을 보인다. 오류면 그 번호를 보인다
+    const onWoke = (result: WokeResult) => {
+      if (gone || bridge === null || bridgeRef.current !== bridge) return
+      if ('code' in result) {
+        setHello(null)
+        setHelloError(result.code)
+        setState(bridge.state())
+      } else {
+        const next = result.hello
+        setHello((prev) => (sameHello(prev, next) ? prev : next))
+        setHelloError(null)
+        setState(next.state)
+      }
+      setResting(false)
+    }
+
     // 통로 차례가 비면 붙는다(바로, 또는 저절로 올리기가 놓은 뒤). 그 전에 떠났으면 붙지 않는다
     const connect = () => {
       if (gone) return
-      const opened = connectScreenBridge({ runtime: chromeRuntime(), worker })
+      const opened = connectScreenBridge({ runtime: chromeRuntime(), worker, wake, onWoke })
       bridge = opened
       bridgeRef.current = opened
       inputRef.current = null
+      setResting(false)
       setHello(null)
       setState(opened.state())
       const offState = opened.onState((s) => {
         if (bridgeRef.current === opened && !helloPending.current) setState(s)
       })
       const offProgress = opened.onProgress((p: Progress) => {
-        if (bridgeRef.current === opened) inputRef.current = { done: p.done, total: p.total, at: Date.now() }
+        if (bridgeRef.current !== opened) return
+        inputRef.current = { done: p.done, total: p.total, at: Date.now() }
+        for (const fn of [...progressFns.current]) fn(p)
       })
       unsubscribe = () => {
         offState()
@@ -119,6 +177,23 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
       }
       runHello(opened)
     }
+
+    // 쉼(AC-10039.1): 저절로 올리기가 바라고, ready이고, 보내는 중 0이고, 마지막 일이 PARK_IDLE_MS보다 앞이면
+    const checkPark = () => {
+      const opened = bridge
+      if (gone || opened === null || bridgeRef.current !== opened || opened.parked()) return
+      if (!wantsLane() || helloPending.current || opened.state() !== 'ready') return
+      const { pending, lastAt } = opened.activity()
+      if (pending > 0 || Date.now() - lastAt < PARK_IDLE_MS) return
+      opened.park()
+      lendRef.current?.()
+      lendRef.current = null
+      inLane = false
+      leaveScreen(connect)
+      setResting(true)
+    }
+    const parkTimer = setInterval(checkPark, PARK_CHECK_MS)
+
     if (enterScreen(connect)) connect()
     else {
       setHello(null)
@@ -126,18 +201,28 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     }
     return () => {
       gone = true
+      clearInterval(parkTimer)
       unsubscribe()
-      const opened: ScreenBridge | null = bridge
+      const opened: ParkingBridge | null = bridge
       if (opened !== null) {
         if (bridgeRef.current === opened) bridgeRef.current = null
         opened.close()
       }
-      leaveScreen(connect)
+      // 쉬는 동안은 이미 차례에서 빠졌다(두 번 빼지 않음, AC-10039.5). 깸이 차례를 기다리던 중이면 그 기다림을 뺀다
+      const waiting = wakeWait
+      wakeWait = null
+      waiting?.resolve(false)
+      if (inLane) leaveScreen(waiting?.onFree ?? connect)
     }
   }, [attempt, worker, runHello, readOnly])
 
   const retry = useCallback(() => {
     const bridge = bridgeRef.current
+    // 쉬는 중·깨는 중이면 새 Worker 포트 없이(attempt 그대로) 깨기만 한다(AC-10039.3)
+    if (bridge && bridge.parked()) {
+      bridge.wake()
+      return
+    }
     // 붙어 있으면 같은 연결로 다시 묻는다. 새로 붙으면 확장이 아직 옛 연결을 잡고 있어 다른 창(E-BRIDGE-BUSY)으로 볼 수 있다
     if (bridge && bridge.state() === 'ready') {
       setHello(null)
@@ -161,25 +246,37 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     return {
       call: ((cmd, args) => counted(bridgeRef.current?.call(cmd, args) ?? notOpen())) as ScreenBridge['call'],
       stream: ((cmd, args) => counted(bridgeRef.current?.stream(cmd, args) ?? notOpen())) as ScreenBridge['stream'],
-      onProgress: ((fn) => bridgeRef.current?.onProgress(fn) ?? (() => {})) as ScreenBridge['onProgress'],
+      // 진행 듣기는 이 훅이 들고 연결마다 다시 잇는다(AC-10039.4). 돌려준 함수로 끊는다
+      onProgress: ((fn) => {
+        const fns = progressFns.current
+        const mine = (p: Progress) => fn(p)
+        fns.add(mine)
+        return () => void fns.delete(mine)
+      }) as ScreenBridge['onProgress'],
       close: () => bridgeRef.current?.close(),
     }
   }, [])
 
-  // ready인 동안 숫자 명령 부르기를 빌려준다(빌린 쪽은 sheet.* 만 — bitLane이 거른다). ready가 아니게 되거나 닫으면 거둔다
+  // ready인 동안 숫자 명령 부르기를 빌려준다(빌린 쪽은 sheet.* 만 — bitLane이 거른다). ready가 아니게 되거나 닫으면 거둔다.
+  // 쉴 때는 쉼이 바로 거두고(lendRef), 깨어 ready면 resting이 풀려 다시 건다(AC-10039.3)
   useEffect(() => {
-    if (readOnly || state !== 'ready') return
+    if (readOnly || state !== 'ready' || resting) return
     const inputBusy = () => {
       const input = inputRef.current
       return input !== null && input.done < input.total && Date.now() - input.at < INPUT_QUIET_MS
     }
-    return lendScreenCall({
+    const revoke = lendScreenCall({
       call: (cmd, args) => bridgeRef.current?.call(cmd as SmallCommand, args as never) ?? notOpen(),
       busy: () => waitingRef.current > 0 || inputBusy(),
       helperVersion: hello?.helperVersion ?? null,
       extensionVersion: hello?.extensionVersion ?? null,
     })
-  }, [readOnly, state, hello])
+    lendRef.current = revoke
+    return () => {
+      revoke()
+      if (lendRef.current === revoke) lendRef.current = null
+    }
+  }, [readOnly, state, hello, resting])
 
   if (readOnly) return { state: 'no-extension', hello: VIEW_HELLO, helloError: null, helperUpdateAvailable: false, ...VIEW_COMMANDS, retry }
   return { state, hello, helloError, helperUpdateAvailable: hello?.helperUpdateAvailable ?? false, ...commands, retry }
