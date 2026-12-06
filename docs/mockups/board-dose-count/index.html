@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>원장님별 총 투여량 · 건수 시안</title>
 <!--
-  시안(board-dose-count): 원장님 탭 c53d 카드 이름을 '원장님별 총 투여량'으로 되돌리고, 표의 원장님 칸에 건수 · 1건당을 더한다.
+  시안(board-dose-count): 원장님 탭 c53d 카드 이름을 '원장님별 총 투여량'으로 되돌리고, 표의 원장님 칸에 건수 · 한 번 평균을 더한다.
   숫자·이름은 지어낸 값(가나다정형외과, 원장님 김하늘·이바다·박구름·최노을). 오늘 2026-12-06 (일). PC 화면만.
   상태: ?s=two(기본, 원장님 두 분) · ?s=ten(열 분) · ?s=four(네 분) · ?s=zero(한 분이 0건) · ?s=noqty(양 자료 없음, 지금 그대로) · ?s=html(받은 HTML 표) · ?s=old(지금 모양)
 -->
@@ -84,20 +84,20 @@ const DATA = S === 'ten'
 const one = (q) => (Math.trunc(q * 10 + 1e-9) / 10).toFixed(1)
 const count = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '건'
 const per = (q, n) => (n <= 0 ? '–' : (Math.floor((q * 100) / n + 1e-9) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 }))
-const cellText = (q, n) => (n === 0 ? '0건' : `${one(q)} · ${count(n)} · 1건당 ${per(q, n)}`)
+const cellText = (q, n) => (n === 0 ? '0건' : `${one(q)} · ${count(n)} · 한 번 평균 ${per(q, n)}`)
 
 function cell(q, n) {
   if (S === 'noqty') return `<td class="num">${count(n)}</td>`
   if (S === 'old') return `<td class="num">${one(q)}</td>`
   if (S === 'html') return `<td class="num new">${cellText(q, n)}</td>`
   if (n === 0) return `<td class="num new">0건</td>`
-  return `<td class="num new"><span class="top">${one(q)}</span><span class="sub">${count(n)} · 1건당 ${per(q, n)}</span></td>`
+  return `<td class="num new"><span class="top">${one(q)}</span><span class="sub">${count(n)} · 한 번 평균 ${per(q, n)}</span></td>`
 }
 
 const HELP_OLD = '원장님마다 고른 약을 얼마나 썼는지 봐요. 아래에서 더한 처방 코드마다 한 번 양에 일수를 곱해 원장님마다 더해요.'
 const HELP_NEW = '원장님마다 고른 약·처방의 총 투여량을 봐요. 아래에서 더한 처방 코드마다 투여량에 일수를 곱해 원장님마다 더해요. 시술처럼 한 번에 2~3씩 적는 코드는 총 투여량이 건수보다 커요.'
 const COMPARE_OLD = '만든 줄의 처방 코드 양(투여량 × 일수)을 원장님마다 더해요.'
-const COMPARE_NEW = '만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 1건당은 총 투여량 ÷ 건이에요.'
+const COMPARE_NEW = '만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 한 번 평균은 총 투여량 ÷ 건이에요.'
 const isOld = S === 'old'
 
 document.getElementById('card').innerHTML = `
@@ -115,12 +115,12 @@ document.getElementById('card').innerHTML = `
   <p class="compare">${isOld ? COMPARE_OLD : `<span class="new">${COMPARE_NEW}</span>`}</p>`
 
 document.getElementById('side').innerHTML = {
-  two: '<p><b>표 방향</b>: 원장님이 세로 줄(위에서 아래), 만든 줄(약·처방)이 가로 칸. 원장님이 많아도 아래로 늘어나 다 보여요.</p><p><b>카드 이름</b>: 원장님별 약 쓴 양 → <b>원장님별 총 투여량</b>(설명 글도 총 투여량).</p><p><b>원장님 칸</b>: 첫 줄 굵게 = 총 투여량 합계(지금과 같음, 소수 한 자리 버림).</p><p>둘째 줄 작게 = <b>{건수}건 · 1건당 {양 ÷ 건}</b>(1건당은 소수 둘째 자리까지 버림, 끝 0 뺌).</p><p>건 = 그 줄의 처방이 들어간 진료 건(환자·날 하나가 1건).</p>',
+  two: '<p><b>표 방향</b>: 원장님이 세로 줄(위에서 아래), 만든 줄(약·처방)이 가로 칸. 원장님이 많아도 아래로 늘어나 다 보여요.</p><p><b>카드 이름</b>: 원장님별 약 쓴 양 → <b>원장님별 총 투여량</b>(설명 글도 총 투여량).</p><p><b>원장님 칸</b>: 첫 줄 굵게 = 총 투여량 합계(지금과 같음, 소수 한 자리 버림).</p><p>둘째 줄 작게 = <b>{건수}건 · 한 번 평균 {양 ÷ 건}</b>(한 번 평균은 소수 둘째 자리까지 버림, 끝 0 뺌).</p><p>건 = 그 줄의 처방이 들어간 진료 건(환자·날 하나가 1건).</p>',
   ten: '<p>원장님 열 분이어도 줄이 열 개라 옆으로 밀리지 않고 다 보여요. 만든 줄(약·처방)이 많아 칸이 모자라면 그때만 표가 옆으로 밀려요.</p>',
   four: '<p>원장님 네 분: 줄 넷.</p>',
   zero: '<p>그 기간에 그 처방이 한 건도 없으면 <b>0건</b> 한 줄만.</p>',
   noqty: '<p>옛 도우미라 양 자료가 없으면 지금처럼 건수만. 머리 글만 총 투여량으로.</p>',
-  html: '<p>받은 HTML 파일의 표는 한 줄로 <b>{양} · {건수}건 · 1건당 {양 ÷ 건}</b>. 보고 미리 보기·PDF는 화면처럼 두 줄.</p>',
+  html: '<p>받은 HTML 파일의 표는 한 줄로 <b>{양} · {건수}건 · 한 번 평균 {양 ÷ 건}</b>. 보고 미리 보기·PDF는 화면처럼 두 줄.</p>',
   old: '<p>지금 모양: 이름 원장님별 약 쓴 양, 원장님이 가로 칸이라 많으면 옆으로 밀림, 양 합계만.</p>',
 }[S]
 </script>

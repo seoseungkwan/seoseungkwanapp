@@ -30,7 +30,19 @@ function catalogOf(data: unknown): RxLine[] {
 
 const cellText = (cell: string | number | null) => (cell === null ? DASH : typeof cell === 'number' ? (Number.isFinite(cell) ? cell.toLocaleString('en-US') : DASH) : cell)
 
-function LineTable({ table }: { table: TableModel }) {
+// 총 투여량 칸(AC-10047.2): 첫 ` · ` 앞(양)은 굵은 윗줄, 뒤(`{n}건 · 한 번 평균 {r}`)는 작은 흐린 아랫줄. ` · `가 없으면 지금처럼 한 줄
+function SplitCell({ text }: { text: string }) {
+  const cut = text.indexOf(' · ')
+  if (cut < 0) return <>{text}</>
+  return (
+    <>
+      <span className="block font-semibold">{text.slice(0, cut)}</span>
+      <span className="block text-caption text-muted">{text.slice(cut + 3)}</span>
+    </>
+  )
+}
+
+function LineTable({ table, split = false }: { table: TableModel; split?: boolean }) {
   const left = new Set(table.lefts)
   return (
     <div className="overflow-x-auto">
@@ -49,7 +61,7 @@ function LineTable({ table }: { table: TableModel }) {
             <tr key={table.rowKeys?.[r] ?? r}>
               {row.map((cell, i) => (
                 <td key={i} className={left.has(i) ? ds.table.td : ds.table.tdNum}>
-                  {cellText(cell)}
+                  {split && !left.has(i) && typeof cell === 'string' ? <SplitCell text={cell} /> : cellText(cell)}
                 </td>
               ))}
             </tr>
@@ -82,7 +94,7 @@ function LinesPart({ kind, data, fallback, mode, readOnly }: CustomProps & { kin
   return (
     <div className="grid min-w-0 gap-3">
       {write && <Editor kind={kind} catalog={catalogOf(data)} />}
-      <LineTable table={fallback} />
+      <LineTable table={fallback} split={kind === 'dose'} />
     </div>
   )
 }

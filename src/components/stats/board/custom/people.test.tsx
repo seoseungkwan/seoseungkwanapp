@@ -83,3 +83,33 @@ describe('AC-10015.1 원장님 줄 만들기 부품(53b · 53d)', () => {
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/)
   })
 })
+
+describe('AC-10047.2 총 투여량 칸 두 줄', () => {
+  const DOSE: TableModel = {
+    head: ['원장님', 'LA358'],
+    rows: [
+      ['원장 A', '555.0 · 222건 · 한 번 평균 2.5'],
+      ['원장 B', '0건'],
+    ],
+    lefts: [0],
+  }
+
+  it('AC-10047.2: 53d 칸은 첫 ` · ` 앞(양)을 굵은 윗줄, 뒤를 작은 흐린 아랫줄로 · ` · ` 없는 글과 원장님 이름은 한 줄', () => {
+    draw('c53d:lines', { fallback: DOSE, mode: 'preview', readOnly: true })
+    const top = screen.getByText('555.0')
+    expect(top.className).toContain('block')
+    expect(top.className).toContain('font-semibold')
+    const sub = screen.getByText('222건 · 한 번 평균 2.5')
+    expect(sub.className).toContain('block')
+    expect(sub.className).toContain('text-caption')
+    expect(sub.className).toContain('text-muted')
+    expect(top.closest('td')).toBe(sub.closest('td'))
+    expect(screen.getByText('0건').tagName).toBe('TD')
+    expect(screen.getByText('원장 A').tagName).toBe('TD')
+  })
+
+  it('AC-10047.2: 53b(신환 재방문) 표는 나누지 않는다', () => {
+    draw('c53b:lines', { fallback: { ...TABLE, rows: [['7일 안', '40.0% · 4/10명', '–']] }, mode: 'preview', readOnly: true })
+    expect(screen.getByText('40.0% · 4/10명').tagName).toBe('TD')
+  })
+})

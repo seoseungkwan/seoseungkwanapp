@@ -6,7 +6,7 @@ import { sunapPct } from '@/components/stats/sunapView'
 import { doctorAmountsKnown, doctorShareText, NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { InjCell } from '@/types/injWeek'
-import type { DoctorRow } from '@/types/stats'
+import type { DoctorRow, DoseRow } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
 import type { BoardCtx, CardModel, Delta, Num, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
@@ -599,24 +599,30 @@ const c53c: ModelFn = doctorRxCard((view, _p, data, ctx) => {
   return ok({ phrase, viz, compare: '원장님 내원 100건 가운데 그 치료를 처방한 건수(%)예요', table })
 })
 
+// 한 번 평균 = ⌊q × 100 ÷ n⌋ ÷ 100(소수 둘째 자리 버림 · 끝 0 뺌 · 천 단위 쉼표, room-rx AC-9905.9 '1건당'과 같은 셈). 부동소수 셈이 내려가지 않게 아주 작은 값을 더한다
+const perOne = (q: number, n: number) => (Math.floor((q * 100) / n + 1e-9) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
+
+// 53d 원장님별 총 투여량(AC-10047.1): 원장님이 줄 · 만든 줄이 칸이라 원장님이 열 분이어도 옆으로 밀리지 않는다.
+// 칸 = `{양} · {n}건 · 한 번 평균 {r}`(n = 0이면 `0건`, 양 자료가 없으면 `{n}건`). 화면 부품이 첫 ` · `에서 두 줄로 나눈다(AC-10047.2)
+const doseCell = (row: DoseRow, i: number) => {
+  const n = at(row.n.sum, i)
+  const q = row.q.sum[i] ?? null
+  if (q === null) return cnt(n, '건')
+  return n > 0 ? `${truncatedOne(q)} · ${formatCount(n)}건 · 한 번 평균 ${perOne(q, n)}` : '0건'
+}
+
 const c53d: ModelFn = doctorRxCard((view, p, _data, ctx) => {
   const lines = p.doctorRx!.lines.dose
   const cols = docCols(view, ctx)
   const table: TableModel = {
-    head: ['약·처방', ...cols.map(({ doctor }) => doctor)],
-    rows: view.dose.map((row) => [
-      lines[row.line]?.name ?? `줄 ${row.line + 1}`,
-      ...cols.map(({ i }) => {
-        const q = row.q.sum[i] ?? null
-        return q === null ? cnt(at(row.n.sum, i), '건') : truncatedOne(q)
-      }),
-    ]),
+    head: ['원장님', ...view.dose.map((row) => lines[row.line]?.name ?? `줄 ${row.line + 1}`)],
+    rows: view.dose.length === 0 ? [] : cols.map(({ doctor, i }) => [doctor, ...view.dose.map((row) => doseCell(row, i))]),
     lefts: [0],
   }
   return ok({
-    phrase: view.dose.length === 0 ? '아래에서 볼 약을 더하면 보여요' : view.hasDose ? `약·처방 ${view.dose.length}가지 · 보는 기간에 쓴 양 합계` : '양 자료가 없어 처방 건수로 보여요',
+    phrase: view.dose.length === 0 ? '아래에서 볼 약을 더하면 보여요' : view.hasDose ? `약·처방 ${view.dose.length}가지 · 보는 기간 총 투여량` : '총 투여량 자료가 없어 처방 건수로 보여요',
     viz: { kind: 'custom', key: 'c53d:lines', data: { catalog: p.catalog }, fallback: table },
-    compare: '만든 줄의 처방 코드 양(투여량 × 일수)을 원장님마다 더해요.',
+    compare: '만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 한 번 평균은 총 투여량 ÷ 건이에요.',
     table,
   })
 })

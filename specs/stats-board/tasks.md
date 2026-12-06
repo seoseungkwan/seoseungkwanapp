@@ -442,7 +442,7 @@
 - Tests: src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/board/GroupEditCard.test.tsx
 - TDD: required — design.md §29 '12-06 검토 뒤'. 글 둘의 시험 기대값을 바꾸고, 초점 시험에 `preventScroll`을 본다. e2e는 주석만(옛 '처방' 탭 설명 → 진료·처방 · 처방 묶음).
 
-## TASK-56: 원장님별 총 투여량 이름 · 건수 · 1건당
+## TASK-56: 원장님별 총 투여량 이름 · 건수 · 한 번 평균
 - Phase: 21
 - REQ: REQ-10047
 - AC: AC-10047.1, AC-10047.2, AC-10047.3

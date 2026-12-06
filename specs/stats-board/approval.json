@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-board",
-  "approved_at": "2026-12-06T10:33:07Z",
+  "approved_at": "2026-12-06T10:36:16Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "782c5ff75d5feb30783232f66dc9ecf9a447027f08279585b9e85ae3c6a41e07",
+  "spec_sha256": "3d934fa7797c5f2b698545a72edd4fbf97806c2ab4e90b8be193c7190c3321f0",
   "scope": [
     ".gitignore",
     ".vercelignore",

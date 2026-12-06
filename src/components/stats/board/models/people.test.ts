@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { injRates } from '@/components/stats/report/injRate'
 import { compareYmd, monthRange } from '@/lib/analytics/dates'
+import type { DoseRow } from '@/types/stats'
 import type { BoardCtx, CardModel, RxPick, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData, type BoardSources } from '../collect'
 import { itemsOf } from '../registry'
@@ -395,13 +396,13 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     expect(m.compare).toBe('원장님 내원 100건 가운데 그 치료를 처방한 건수(%)예요')
   })
 
-  it('AC-10034.3: 53d 표 머리 `약·처방` · 머리 글(줄 없음 · 줄 {n}가지)', () => {
+  it('AC-10034.3 · AC-10047.1 · AC-10047.3: 53d 표 머리 `원장님` · 머리 글(줄 없음 · 줄 {n}가지)', () => {
     const src = peopleSources(LAST)
     const m = ok(model('c53d', dataOf(src)))
-    expect(m.table.head[0]).toBe('약·처방')
+    expect(m.table.head[0]).toBe('원장님')
     const view = src.doctorRx
     if (view?.kind !== 'ready') throw new Error('원장님 진료가 없다')
-    expect(ok(model('c53d', dataOf({ ...src, doctorRx: { ...view, hasDose: true } }))).phrase).toBe(`약·처방 ${view.dose.length}가지 · 보는 기간에 쓴 양 합계`)
+    expect(ok(model('c53d', dataOf({ ...src, doctorRx: { ...view, hasDose: true } }))).phrase).toBe(`약·처방 ${view.dose.length}가지 · 보는 기간 총 투여량`)
     expect(ok(model('c53d', dataOf({ ...src, doctorRx: { ...view, dose: [] } }))).phrase).toBe('아래에서 볼 약을 더하면 보여요')
   })
 
@@ -592,5 +593,60 @@ describe('AC-10004.6 · AC-10034.5 자료가 없는 카드는 까닭 한 줄', (
     for (const id of ['c24', 'c50', 'c56', 'c58', 'c57', 'c53a', 'c55', 'c51']) {
       expect(model(id, data), id).toEqual({ kind: 'empty', note: NOT_LOADED })
     }
+  })
+})
+
+describe('AC-10047 원장님별 총 투여량 이름 · 건수 · 한 번 평균 · 원장님 세로 줄', () => {
+  const split = <T>(sum: T) => ({ sum, week: [] as T[], month: [] as { key: string; value: T }[] })
+  const ready = () => {
+    const src = peopleSources(LAST)
+    const view = src.doctorRx
+    if (view?.kind !== 'ready') throw new Error('원장님 진료가 없다')
+    expect(view.doctors).toHaveLength(2)
+    return { src, view }
+  }
+  const doseData = (dose: DoseRow[], hasDose = true) => {
+    const { src, view } = ready()
+    return dataOf({ ...src, doctorRx: { ...view, dose, hasDose } })
+  }
+
+  it('AC-10047.1: 원장님이 줄 · 만든 줄이 칸, 칸 글 `{양} · {n}건 · 한 번 평균 {r}` · 0건이면 `0건` · 양 자료가 없으면 `{n}건`', () => {
+    const { view } = ready()
+    const m = ok(
+      model(
+        'c53d',
+        doseData([
+          { line: 0, n: split([222, 0]), q: split<(number | null)[]>([555, 0]) },
+          { line: 0, n: split([21, 1234]), q: split<(number | null)[]>([51.5, 3085.5]) },
+          { line: 0, n: split([12, 3]), q: split<(number | null)[]>([null, null]) },
+        ]),
+      ),
+    )
+    expect(m.table.head).toEqual(['원장님', '주사 A 합', '주사 A 합', '주사 A 합'])
+    expect(m.table.rows).toEqual([
+      [view.doctors[0], '555.0 · 222건 · 한 번 평균 2.5', '51.5 · 21건 · 한 번 평균 2.45', '12건'],
+      [view.doctors[1], '0건', '3085.5 · 1,234건 · 한 번 평균 2.5', '3건'],
+    ])
+  })
+
+  it('AC-10047.1: 이름 없는 줄은 `줄 {차례}`, 만든 줄이 없으면 줄 없는 빈 표', () => {
+    const m = ok(model('c53d', doseData([{ line: 5, n: split([1, 0]), q: split<(number | null)[]>([2, 0]) }])))
+    expect(m.table.head).toEqual(['원장님', '줄 6'])
+    expect(ok(model('c53d', doseData([]))).table.rows).toEqual([])
+  })
+
+  it('AC-10047.1: 원장님 체크로 뺀 원장님은 줄이 없다', () => {
+    const { view } = ready()
+    const rows: DoseRow[] = [{ line: 0, n: split([2, 1]), q: split<(number | null)[]>([5, 2]) }]
+    const m = ok(model('c53d', doseData(rows), { ...ALL, skip: [view.doctors[0]!] }))
+    expect(m.table.rows).toEqual([[view.doctors[1], '2.0 · 1건 · 한 번 평균 2']])
+  })
+
+  it('AC-10047.3: 머리 글 · 꼬리 글이 총 투여량(띄어 씀)', () => {
+    const rows: DoseRow[] = [{ line: 0, n: split([2, 1]), q: split<(number | null)[]>([5, 2]) }]
+    const m = ok(model('c53d', doseData(rows)))
+    expect(m.phrase).toBe('약·처방 1가지 · 보는 기간 총 투여량')
+    expect(m.compare).toBe('만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 한 번 평균은 총 투여량 ÷ 건이에요.')
+    expect(ok(model('c53d', doseData(rows, false))).phrase).toBe('총 투여량 자료가 없어 처방 건수로 보여요')
   })
 })
