@@ -229,7 +229,7 @@ test.describe('처방별 추세 개인정보(실제 Supabase)', () => {
     // 1) 처음 넣기: 저장된 숫자가 생겨 [묶음 고치기]가 나오고, 찾기 목록에 파일의 처방이 든다.
     //    묶음별 추세는 위 탭 '처방'(stats-tabs AC-9102.1, 처음은 요약 탭이라 먼저 고른다) 처방 칸 첫 탭이다(stats-pc-ux AC-4003.2)
     await upload()
-    await page.getByRole('tab', { name: '처방', exact: true }).click()
+    await page.getByRole('tab', { name: /^진료·처방 \d+$/ }).click()
 
     // 2) 묶음 고치기: 첫 묶음에 처방 A를 넣고, 새 묶음(TEST_GROUP)을 만들어 처방 B를 넣고,
     //    그 묶음에 빼는 처방 C와 B의 조건(D와 같이 받으면 안 셈)을 더해 저장한다(group-exclude AC-3711.4~6)
@@ -238,7 +238,7 @@ test.describe('처방별 추세 개인정보(실제 Supabase)', () => {
     await expect(edit).not.toHaveAttribute('aria-disabled', 'true', SLOW)
     await edit.click()
     // 고치기 제목은 첫 탭 안 h3다(stats-pc-ux AC-4003.6)
-    const editHeading = page.getByRole('heading', { name: '묶음별 추세 · 묶음 고치기', level: 3 })
+    const editHeading = page.getByRole('heading', { name: '처방 묶음 · 묶음 고치기', level: 3 })
     await expect(editHeading).toBeVisible(SLOW)
 
     // 찾기 칸(넣는 처방·빼는 처방·조건 처방, 화면에 하나만 열림)에서 코드를 고른다
