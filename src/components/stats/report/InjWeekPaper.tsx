@@ -54,10 +54,10 @@ const PAPER_STYLE: CSSProperties = { fontSize: 10.5, lineHeight: 1.4, WebkitPrin
 const BODY = 'flex flex-col gap-3 px-6 pt-3 pb-2'
 const BODY_2 = 'flex flex-col gap-6 px-6 pt-4 pb-3'
 
-// 원장님 색(장의 원장님 줄 차례, cat-1~5). Tailwind가 클래스를 만들도록 글자 그대로 둔다
-const DOT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5'] as const
-const LINE = ['stroke-cat-1', 'stroke-cat-2', 'stroke-cat-3', 'stroke-cat-4', 'stroke-cat-5'] as const
-const FILL = ['fill-cat-1', 'fill-cat-2', 'fill-cat-3', 'fill-cat-4', 'fill-cat-5'] as const
+// 원장님 색(장의 원장님 줄 차례 k mod 10, 원장님 색 12가지의 앞 열 st-doc-1~10 — stats-board AC-10048.3). Tailwind가 클래스를 만들도록 글자 그대로 둔다
+const DOT = ['bg-st-doc-1', 'bg-st-doc-2', 'bg-st-doc-3', 'bg-st-doc-4', 'bg-st-doc-5', 'bg-st-doc-6', 'bg-st-doc-7', 'bg-st-doc-8', 'bg-st-doc-9', 'bg-st-doc-10'] as const
+const LINE = ['stroke-st-doc-1', 'stroke-st-doc-2', 'stroke-st-doc-3', 'stroke-st-doc-4', 'stroke-st-doc-5', 'stroke-st-doc-6', 'stroke-st-doc-7', 'stroke-st-doc-8', 'stroke-st-doc-9', 'stroke-st-doc-10'] as const
+const FILL = ['fill-st-doc-1', 'fill-st-doc-2', 'fill-st-doc-3', 'fill-st-doc-4', 'fill-st-doc-5', 'fill-st-doc-6', 'fill-st-doc-7', 'fill-st-doc-8', 'fill-st-doc-9', 'fill-st-doc-10'] as const
 const pick = <T,>(list: readonly T[], k: number) => list[((k % list.length) + list.length) % list.length]!
 
 // 대비 방향 색: 오름 빨강(st-up), 내림 파랑(accent-strong), 같음·견줄 수 없음 회색 — 2026-12-03 사용자 '상승 빨간'
@@ -73,7 +73,7 @@ const FATE_PART: Record<InjFateRow['parts'][number]['kind'], string> = {
   none: `${FATE_BG[2]} text-st-ink-2`,
 }
 // 2장 1회 신환 환자 쌓은 막대: 1회 = 원장님 색(흰 글), 다시 받음 = 원장님 색 28%(종이 흰 바탕 위 — 시안 color-mix 28% white, 진한 글)
-const SOFT = ['bg-cat-1/28', 'bg-cat-2/28', 'bg-cat-3/28', 'bg-cat-4/28', 'bg-cat-5/28'] as const
+const SOFT = ['bg-st-doc-1/28', 'bg-st-doc-2/28', 'bg-st-doc-3/28', 'bg-st-doc-4/28', 'bg-st-doc-5/28', 'bg-st-doc-6/28', 'bg-st-doc-7/28', 'bg-st-doc-8/28', 'bg-st-doc-9/28', 'bg-st-doc-10/28'] as const
 const onceTone = (kind: InjOnceRow['parts'][number]['kind'], color: number) => (kind === 'once' ? `${pick(DOT, color)} text-surface` : `${pick(SOFT, color)} text-st-ink-2`)
 // 짝 막대 글은 진한 막대가 이만큼 넘을 때만 막대 안 흰 글
 const ON_BAR = 0.35

@@ -198,7 +198,21 @@ const ST_COLOR_TOKENS: Record<string, string> = {
   // 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 2026-12-03 사용자 "상승 빨간으로 바꿔")
   'st-up': '#C81E1E',
   'st-up-soft': '#FDECEC',
+  // 원장님 색 12가지(stats-board REQ-10048 AC-10048.1, 시안 board-many-doctors '정한 것' 1) — 여러 줄 · 쌓은 칸 · 원 그래프 · 주차별 종이 원장님 색 차례
+  'st-doc-1': '#2563EB',
+  'st-doc-2': '#0D9488',
+  'st-doc-3': '#EA580C',
+  'st-doc-4': '#9F1239',
+  'st-doc-5': '#C026D3',
+  'st-doc-6': '#65A30D',
+  'st-doc-7': '#7C3AED',
+  'st-doc-8': '#B7791F',
+  'st-doc-9': '#0284C7',
+  'st-doc-10': '#92400E',
+  'st-doc-11': '#DB2777',
+  'st-doc-12': '#15803D',
 }
+const ST_DOC = Object.keys(ST_COLOR_TOKENS).filter((name) => name.startsWith('st-doc-'))
 // 글자 크기 여섯. 줄 높이 토큰은 없다(design.md 5-1) — Tailwind text-st-*는 크기만 주므로 쓰는 곳이 leading-*을 함께 준다
 const ST_TEXT_SIZES = [15, 17, 18, 22, 34, 40] as const
 const ST_CARD_SHADOW = '0 1px 2px rgb(23 43 77 / 0.04)'
@@ -431,7 +445,7 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     }
   })
 
-  it('AC-202.2·AC-4416.1·AC-8503.1: 색은 :root 색 토큰 전부(차트·항목 색, 통계 화면 st-* 19색(inj-week AC-8403.2 오름 빨강 둘 포함), 예약 색판 cal-* 11색·글자색·기본 색, 직원·지도 전용 색 포함)를 같은 이름으로 가리키고, 옛 색 별칭(ok·danger·warn)은 남지 않는다', () => {
+  it('AC-202.2·AC-4416.1·AC-8503.1: 색은 :root 색 토큰 전부(차트·항목 색, 통계 화면 st-* 31색(inj-week AC-8403.2 오름 빨강 둘 · stats-board AC-10048.1 원장님 색 12가지 포함), 예약 색판 cal-* 11색·글자색·기본 색, 직원·지도 전용 색 포함)를 같은 이름으로 가리키고, 옛 색 별칭(ok·danger·warn)은 남지 않는다', () => {
     const colors = themeDecls().filter(([name]) => name.startsWith('--color-') && name !== '--color-*')
     const names = colors.map(([name]) => name)
     expect(names.length, '같은 색 이름을 두 번 선언했다').toBe(new Set(names).size)
@@ -508,6 +522,27 @@ describe('AC-202.2: @theme inline은 토큰을 var()로만 가리킨다', () => 
     // 스위치·꼬리표의 둥근 끝(rounded-full)은 Tailwind 기본 이름이 그대로 만든다(토큰 없음)
     expect(utility(css, '.rounded-full')).not.toBeNull()
     for (const gone of ['.text-st-16', '.bg-st-blue', '.rounded-st-lg', '.shadow-st']) expect(utility(css, gone), gone).toBeNull()
+  }, 30_000)
+
+  it('AC-10048.1: 원장님 색 12가지 — layer 밖 :root에 --st-doc-1~12가 차례로 시안 값 한 번씩, @theme inline에 --color-st-doc-{n}: var(--st-doc-{n}) 열둘이 차례로 있다(16진수는 :root에만)', () => {
+    const want = ['#2563EB', '#0D9488', '#EA580C', '#9F1239', '#C026D3', '#65A30D', '#7C3AED', '#B7791F', '#0284C7', '#92400E', '#DB2777', '#15803D']
+    expect(ST_DOC).toEqual(want.map((_, k) => `st-doc-${k + 1}`))
+    const root = declarations(rootBodies().join('\n')).filter(([name]) => name.startsWith('--st-doc-'))
+    expect(root.map(([name, value]) => [name, upperHex(value)])).toEqual(want.map((hex, k) => [`--st-doc-${k + 1}`, hex]))
+    const theme = themeDecls().filter(([name]) => name.startsWith('--color-st-doc-'))
+    expect(theme).toEqual(want.map((_, k) => [`--color-st-doc-${k + 1}`, `var(--st-doc-${k + 1})`]))
+    // 지금 토큰 값은 그대로다
+    const all = Object.fromEntries(declarations(rootBodies().join('\n')).map(([name, value]) => [name, upperHex(value)]))
+    expect([all['--accent'], all['--st-f90'], all['--cat-1'], all['--cat-2'], all['--cat-3'], all['--cat-4'], all['--cat-5']]).toEqual(['#2563EB', '#0D9488', '#2563EB', '#0F766E', '#B45309', '#6D28D9', '#6B7280'])
+  })
+
+  it('AC-10048.1: 실제 Tailwind로 돌리면 bg-st-doc-1 · text-st-doc-12 · stroke-st-doc-10 · fill-st-doc-10이 var(--st-doc-…)를 쓰고, 없는 열셋째(text-st-doc-13)는 만들어지지 않는다', async () => {
+    const css = await tailwindCss(['bg-st-doc-1', 'text-st-doc-12', 'stroke-st-doc-10', 'fill-st-doc-10', 'text-st-doc-13'])
+    expect(utility(css, '.bg-st-doc-1')).toContain('background-color: var(--st-doc-1)')
+    expect(utility(css, '.text-st-doc-12')).toContain('color: var(--st-doc-12)')
+    expect(utility(css, '.stroke-st-doc-10')).toContain('stroke: var(--st-doc-10)')
+    expect(utility(css, '.fill-st-doc-10')).toContain('fill: var(--st-doc-10)')
+    expect(utility(css, '.text-st-doc-13')).toBeNull()
   }, 30_000)
 
   it('AC-202.2: 글꼴은 --font-sans: var(--font-ui) 하나다', () => {

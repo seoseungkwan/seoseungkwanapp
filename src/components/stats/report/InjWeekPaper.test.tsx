@@ -95,7 +95,8 @@ const one = (root: Element, name: string) => parts(root, name)[0]!
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
 const percent = (width: number) => `${Math.round(width * 10_000) / 100}%`
 const tdText = (td: InjTd) => `${td.lead ?? ''}${td.text}`
-const CAT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5']
+// 원장님 색 열 가지(stats-board AC-10048.3) — 장의 원장님 줄 차례 k mod 10
+const CAT = Array.from({ length: 10 }, (_, k) => `bg-st-doc-${k + 1}`)
 
 afterEach(cleanup)
 
@@ -200,7 +201,7 @@ describe('AC-1904.5 · AC-8403.2: 요약 칸 일곱', () => {
 })
 
 describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
-  it('AC-1904.5 · AC-1904.2 · AC-8403.3: 원장님마다 머리 = 색 점(줄 차례 cat) + 굵은 이름 + · M월 글(h5)과 오른쪽 두 값(값 600), 표 머리 열넷(accent-soft 바탕)', () => {
+  it('AC-1904.5 · AC-1904.2 · AC-8403.3: 원장님마다 머리 = 색 점(줄 차례 st-doc) + 굵은 이름 + · M월 글(h5)과 오른쪽 두 값(값 600), 표 머리 열넷(accent-soft 바탕)', () => {
     const view = viewOf()
     const rooms = parts(drawFirst(view), 'room')
     expect(rooms).toHaveLength(2)
@@ -254,7 +255,7 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     const first = kim[0]![4]!
     const bar = first.querySelector('[data-bar]') as HTMLElement
     expect(bar.style.width).toBe('75%')
-    expect(classes(bar)).toEqual(expect.arrayContaining(['bg-cat-1', 'opacity-15']))
+    expect(classes(bar)).toEqual(expect.arrayContaining(['bg-st-doc-1', 'opacity-15']))
     expect(first.textContent).toBe('75.0%')
     expect(classes(first)).toContain('font-semibold')
     // 2주차 신환 8(흐림): 흐린 글씨 · 더 옅은 막대
@@ -265,7 +266,7 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     expect(kim[4]![4]!.textContent).toBe('–')
     expect(kim[4]![4]!.querySelector('[data-bar]')).toBeNull()
     // 박바다는 둘째 색(재진치료율 칸)
-    expect(classes(rowsOf(1)[0]![10]!.querySelector('[data-bar]')!)).toContain('bg-cat-2')
+    expect(classes(rowsOf(1)[0]![10]!.querySelector('[data-bar]')!)).toContain('bg-st-doc-2')
     // 총합 줄은 막대 없음
     expect(kim.at(-1)!.some((td) => td.querySelector('[data-bar]') !== null)).toBe(false)
   })
@@ -281,18 +282,18 @@ describe('AC-8403.3 · AC-8403.4: 원장님 표', () => {
     expect(kim[0]![6]!.textContent).toBe('3')
     expect((thin.querySelector('[data-bar]') as HTMLElement).style.width).toBe('33.33%')
     expect(classes(thin)).toEqual(expect.arrayContaining(['font-normal', 'text-st-muted']))
-    expect(classes(thin.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-cat-1', 'opacity-5']))
+    expect(classes(thin.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-st-doc-1', 'opacity-5']))
     // 3주차 6/12 = 50.0%(굵게 · 옅은 막대 15)
     const bold = kim[2]![7]!
     expect(bold.textContent).toBe('50.0%')
     expect(classes(bold)).toContain('font-semibold')
     expect((bold.querySelector('[data-bar]') as HTMLElement).style.width).toBe('50%')
-    expect(classes(bold.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-cat-1', 'opacity-15']))
+    expect(classes(bold.querySelector('[data-bar]')!)).toEqual(expect.arrayContaining(['bg-st-doc-1', 'opacity-15']))
     // 5주차 신환 치료 0: – · 막대 없음
     expect(kim[4]![7]!.textContent).toBe('–')
     expect(kim[4]![7]!.querySelector('[data-bar]')).toBeNull()
     // 박바다 막대는 둘째 색
-    expect(classes(rowsOf(1)[0]![7]!.querySelector('[data-bar]')!)).toContain('bg-cat-2')
+    expect(classes(rowsOf(1)[0]![7]!.querySelector('[data-bar]')!)).toContain('bg-st-doc-2')
     // 총합 줄: 수 · 율 글만
     expect([kim.at(-1)![6]!.textContent, kim.at(-1)![7]!.textContent]).toEqual(['16', '44.4%'])
     // 한 주차 줄의 막대는 율 칸 셋
@@ -340,9 +341,9 @@ describe('AC-8403.3 · AC-8403.7: 같은 이름 원장님 둘', () => {
     const rooms = view.rooms.map((room) => room.color)
     expect(rooms).toEqual([0, 0])
     const lines = [...parts(paper, 'chart')[0]!.querySelectorAll('polyline')]
-    expect(lines.map((line) => classes(line).find((name) => name.startsWith('stroke-cat-')))).toEqual(['stroke-cat-1', 'stroke-cat-1'])
-    const legendDots = parts(parts(paper, 'chart')[0]!, 'legend-item').map((item) => classes(item.querySelector('[data-part="dot"]')!).find((name) => name.startsWith('bg-cat-')))
-    expect(legendDots).toEqual(['bg-cat-1', 'bg-cat-1'])
+    expect(lines.map((line) => classes(line).find((name) => name.startsWith('stroke-st-doc-')))).toEqual(['stroke-st-doc-1', 'stroke-st-doc-1'])
+    const legendDots = parts(parts(paper, 'chart')[0]!, 'legend-item').map((item) => classes(item.querySelector('[data-part="dot"]')!).find((name) => name.startsWith('bg-st-doc-')))
+    expect(legendDots).toEqual(['bg-st-doc-1', 'bg-st-doc-1'])
   })
 })
 
@@ -358,8 +359,8 @@ describe('AC-8403.7: 그래프 넷', () => {
       expect(within(chart).getByRole('heading', { level: 5 }).textContent).toBe(view.charts[i]!.name)
       const legend = parts(chart, 'legend-item')
       expect(legend.map((item) => item.textContent)).toEqual(['김하늘', '박바다'])
-      expect(classes(one(legend[0]!, 'dot'))).toContain('bg-cat-1')
-      expect(classes(one(legend[1]!, 'dot'))).toContain('bg-cat-2')
+      expect(classes(one(legend[0]!, 'dot'))).toContain('bg-st-doc-1')
+      expect(classes(one(legend[1]!, 'dot'))).toContain('bg-st-doc-2')
       const texts = [...svg.querySelectorAll('text')].map((t) => t.textContent)
       expect(texts).toEqual([...view.charts[i]!.ticks, '1주', '2주', '3주', '4주', '5주'])
     })
@@ -371,8 +372,8 @@ describe('AC-8403.7: 그래프 넷', () => {
     const svg = parts(drawFirst(view), 'chart')[0]!.querySelector('svg')!
     const lines = [...svg.querySelectorAll('polyline')]
     expect(lines).toHaveLength(2)
-    expect(classes(lines[0]!)).toContain('stroke-cat-1')
-    expect(classes(lines[1]!)).toContain('stroke-cat-2')
+    expect(classes(lines[0]!)).toContain('stroke-st-doc-1')
+    expect(classes(lines[1]!)).toContain('stroke-st-doc-2')
     // 김하늘 신환치료율: 5주차 분모 0 → 점 넷, 박바다 점 다섯
     const dots = [...svg.querySelectorAll('circle')]
     expect(dots).toHaveLength(9)
@@ -384,8 +385,8 @@ describe('AC-8403.7: 그래프 넷', () => {
     const full = parts(drawFirst(viewOf()), 'chart')[3]!.querySelector('svg')!
     const bars = [...full.querySelectorAll('rect')]
     expect(bars).toHaveLength(10)
-    expect(bars.filter((bar) => classes(bar).includes('fill-cat-1'))).toHaveLength(5)
-    expect(bars.filter((bar) => classes(bar).includes('fill-cat-2'))).toHaveLength(5)
+    expect(bars.filter((bar) => classes(bar).includes('fill-st-doc-1'))).toHaveLength(5)
+    expect(bars.filter((bar) => classes(bar).includes('fill-st-doc-2'))).toHaveLength(5)
     expect(full.querySelectorAll('polyline')).toHaveLength(0)
     cleanup()
     const partial = parts(drawFirst(viewOf(page(PARTIAL, OCT))), 'chart')
@@ -642,7 +643,7 @@ describe('AC-1905.1 · AC-1905.5: 2장 1회 신환 환자', () => {
     const o = view.compare.once
     const rows = parts(once, 'once-row')
     expect(rows).toHaveLength(2)
-    const soft = ['bg-cat-1/28', 'bg-cat-2/28']
+    const soft = ['bg-st-doc-1/28', 'bg-st-doc-2/28']
     rows.forEach((row, i) => {
       const r = o.rows[i]!
       expect(classes(row)).toEqual(expect.arrayContaining(['grid', 'grid-cols-[110px_1fr_96px]']))
@@ -712,5 +713,56 @@ describe("AC-1901.4: 묶음 이름에 '주사'가 없으면 그린 종이 두 �
       expect(paper.textContent).not.toContain('주사')
       expect(paper.outerHTML).not.toContain('주사')
     }
+  })
+})
+
+describe('AC-10048.3: 원장님 색 열 가지', () => {
+  const TEN_NAMES = ['김하늘', '이바다', '박구름', '최노을', '정새벽', '한아침', '윤바람', '서이슬', '조달빛', '황보다온누리', '가람']
+  const monthOfN = (n: number): InjWeekMonth => ({ ...NOV, doctors: TEN_NAMES.slice(0, n).map((name, k) => ({ ...(k % 2 === 0 ? KIM : PARK), name: `${name} 원장` })) })
+  const pageOfN = (n: number) =>
+    page(monthOfN(n), null, {
+      fates: TEN_NAMES.slice(0, n).map((name) => ({ ...FATES[0]!, name: `${name} 원장` })),
+      fees: TEN_NAMES.slice(0, n).map((name) => ({ ...FEES[0]!, name: `${name} 원장` })),
+    })
+  const drawAll = (view: InjPaperView) =>
+    render(
+      <>
+        <InjWeekPaper view={view} />
+        <InjComparePaper view={view} />
+      </>,
+    ).container
+  const docOf = (el: Element | null | undefined, prefix: string) => classes(el ?? document.createElement('i')).find((name) => name.startsWith(prefix) && !name.endsWith('/28'))
+  const TEN = (prefix: string) => Array.from({ length: 10 }, (_, k) => `${prefix}${k + 1}`)
+
+  it('AC-10048.3: 원장님 열 분이면 원장님 표 점 · 그래프 선 · 막대 · 범례 점 · 나란히 점 · 행방 점 · 1회 조각 · 옅은 조각 · 진료비 막대가 차례대로 st-doc-1~10 열 가지로 모두 다르다', () => {
+    const view = viewOf(pageOfN(10))
+    expect(view.rooms.map((room) => room.color)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    const root = drawAll(view)
+    const roomDots = parts(root, 'room').map((room) => docOf(one(room, 'dot'), 'bg-st-doc-'))
+    expect(roomDots).toEqual(TEN('bg-st-doc-'))
+    expect(new Set(roomDots).size).toBe(10)
+    const charts = parts(root, 'chart')
+    expect(charts).toHaveLength(4)
+    for (const chart of charts.slice(0, 3)) expect([...chart.querySelectorAll('polyline')].map((line) => docOf(line, 'stroke-st-doc-'))).toEqual(TEN('stroke-st-doc-'))
+    expect([...new Set([...charts[3]!.querySelectorAll('rect')].map((bar) => docOf(bar, 'fill-st-doc-')))]).toEqual(TEN('fill-st-doc-'))
+    for (const chart of charts) expect(parts(chart, 'legend-item').map((item) => docOf(item.querySelector('[data-part="dot"]'), 'bg-st-doc-'))).toEqual(TEN('bg-st-doc-'))
+    const sideDots = [...one(root, 'side').querySelectorAll('tbody tr')].map((tr) => docOf(tr.querySelector('[data-part="dot"]'), 'bg-st-doc-'))
+    expect(sideDots).toEqual(TEN('bg-st-doc-'))
+    expect(parts(root, 'fate-row').map((row) => docOf(one(one(row, 'who'), 'dot'), 'bg-st-doc-'))).toEqual(TEN('bg-st-doc-'))
+    // 행방 막대 같은 원장님 조각은 원장님 색이 아니다(FATE_BG 그대로)
+    for (const row of parts(root, 'fate-row')) expect(classes(one(row, 'same'))).toContain('bg-cat-1')
+    const onceRows = parts(root, 'once-row')
+    expect(onceRows.map((row) => docOf(one(row, 'once'), 'bg-st-doc-'))).toEqual(TEN('bg-st-doc-'))
+    expect(onceRows.map((row) => classes(one(row, 'again')).find((name) => name.endsWith('/28')))).toEqual(TEN('bg-st-doc-').map((name) => `${name}/28`))
+    expect(parts(root, 'fee-row').map((row) => docOf(parts(row, 'fee-bar')[0]!.querySelector('[data-bar]'), 'bg-st-doc-'))).toEqual(TEN('bg-st-doc-'))
+    // 옛 cat 원장님 색은 남지 않는다(행방 막대 · 변화 알약 말고)
+    expect(root.innerHTML).not.toMatch(/(?:stroke|fill)-cat-|bg-cat-[2-5]/)
+  })
+
+  it('AC-10048.3: 열한째 원장님(k = 10)은 k mod 10 → 다시 첫 색 st-doc-1', () => {
+    const view = viewOf(pageOfN(11))
+    expect(view.rooms.map((room) => room.color).at(-1)).toBe(10)
+    const roomDots = parts(drawAll(view), 'room').map((room) => docOf(one(room, 'dot'), 'bg-st-doc-'))
+    expect(roomDots).toEqual([...TEN('bg-st-doc-'), 'bg-st-doc-1'])
   })
 })

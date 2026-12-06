@@ -24,16 +24,21 @@ const WIDTH: Readonly<Record<ItemSize, number>> = { S: 285, M: 456, L: 960 }
 const BAR_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 188, L: 200 }
 const LINE_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 160, L: 200 }
 
-/** 여러 줄 · 쌓은 칸의 색 차례(글자색 = SVG currentColor, 바탕 = 범례 네모) */
+/** 여러 줄 · 쌓은 칸 · 원 그래프의 색 차례(글자색 = SVG currentColor, 바탕 = 범례 네모). 원장님 색 12가지(REQ-10048 AC-10048.2, design.md §32 '색') —
+ *  그림에 보이는 차례대로 붙고(원장님마다 고정하지 않음, §28) 열세 번째부터 1번 색이 다시 돈다. Tailwind가 클래스를 만들도록 글자 그대로 둔다 */
 export const SERIES = [
-  { text: 'text-accent', bg: 'bg-accent' },
-  { text: 'text-st-f90', bg: 'bg-st-f90' },
-  { text: 'text-st-ret', bg: 'bg-st-ret' },
-  { text: 'text-st-ref', bg: 'bg-st-ref' },
-  { text: 'text-cat-4', bg: 'bg-cat-4' },
-  { text: 'text-st-h3', bg: 'bg-st-h3' },
-  { text: 'text-cat-5', bg: 'bg-cat-5' },
-  { text: 'text-st-ref-2', bg: 'bg-st-ref-2' },
+  { text: 'text-st-doc-1', bg: 'bg-st-doc-1' },
+  { text: 'text-st-doc-2', bg: 'bg-st-doc-2' },
+  { text: 'text-st-doc-3', bg: 'bg-st-doc-3' },
+  { text: 'text-st-doc-4', bg: 'bg-st-doc-4' },
+  { text: 'text-st-doc-5', bg: 'bg-st-doc-5' },
+  { text: 'text-st-doc-6', bg: 'bg-st-doc-6' },
+  { text: 'text-st-doc-7', bg: 'bg-st-doc-7' },
+  { text: 'text-st-doc-8', bg: 'bg-st-doc-8' },
+  { text: 'text-st-doc-9', bg: 'bg-st-doc-9' },
+  { text: 'text-st-doc-10', bg: 'bg-st-doc-10' },
+  { text: 'text-st-doc-11', bg: 'bg-st-doc-11' },
+  { text: 'text-st-doc-12', bg: 'bg-st-doc-12' },
 ] as const
 export const seriesAt = (i: number) => SERIES[i % SERIES.length]!
 
