@@ -282,6 +282,37 @@ describe('AC-10106.3: 읽기', () => {
     setVisibility('visible')
     expect(list).toHaveBeenCalledTimes(1)
   })
+
+  it('AC-10106.3: 다음 달로 옮겨 읽는 동안 앞 달 일정이 새 달에 없어도 빈 달 카드를 띄우지 않고(판은 그대로), 답이 와서 정말 비었으면 띄운다', async () => {
+    list.mockResolvedValueOnce([SAVED]) // 12월 9일 하나뿐
+    await open()
+    expect(screen.queryByText('12월 일정이 아직 없어요')).toBeNull()
+    const jan = deferred<ScheduleEvent[]>()
+    list.mockReturnValueOnce(jan.promise)
+    press('다음 달')
+    expect(heading()).toBe('2027년 1월')
+    expect(screen.getByRole('region', { name: '월 보기' })).toBeTruthy()
+    expect(screen.queryByText('1월 일정이 아직 없어요')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => jan.resolve([]))
+    expect(screen.getByText('1월 일정이 아직 없어요')).toBeTruthy()
+  })
+
+  it('AC-10106.3: 다음 주로 옮겨 읽는 동안 앞 주 일정이 새 주에 없어도 빈 주 카드를 띄우지 않고(판은 그대로), 답이 와서 정말 비었으면 띄운다', async () => {
+    list.mockResolvedValueOnce([SAVED]).mockResolvedValueOnce([SAVED])
+    await open()
+    press('주')
+    await flush()
+    expect(screen.queryByText('이 주 일정이 아직 없어요')).toBeNull()
+    const next = deferred<ScheduleEvent[]>()
+    list.mockReturnValueOnce(next.promise)
+    press('다음 주')
+    expect(heading()).toBe('2026년 12월 14일 – 20일')
+    expect(screen.getByRole('region', { name: '주 보기' })).toBeTruthy()
+    expect(screen.queryByText('이 주 일정이 아직 없어요')).toBeNull()
+    await act(async () => next.resolve([]))
+    expect(screen.getByText('이 주 일정이 아직 없어요')).toBeTruthy()
+  })
 })
 
 describe('AC-10106.4: 읽기 실패', () => {
@@ -308,17 +339,74 @@ describe('AC-10106.4: 읽기 실패', () => {
     expect(notice()).toBeNull()
   })
 
-  it('AC-10106.4: 다시 읽기(창이 다시 보임)가 실패해도 실패 글이고, 다른 기간으로 옮기면 그 기간을 읽는다', async () => {
+  it('AC-10106.4: 그려진 뒤 창이 다시 보일 때 다시 읽기가 실패하면 그림을 그대로 두고 실패 글을 보이지 않으며, 다음에 다시 보일 때 또 읽는다', async () => {
+    await open()
+    list.mockRejectedValueOnce(new ScheduleStorageError('offline'))
+    setVisibility('visible')
+    await flush()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(within(screen.getByRole('region', { name: '월 보기' })).getByRole('button', { name: CLAIM })).toBeTruthy()
+
+    list.mockResolvedValueOnce(EVENTS.filter((event) => event.id !== 'e6'))
+    setVisibility('visible')
+    await flush()
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(lastRead()).toEqual([CLIENT, ...DEC])
+    expect(within(screen.getByRole('region', { name: '월 보기' })).queryByRole('button', { name: CLAIM })).toBeNull()
+  })
+
+  it('AC-10106.4: 그려진 뒤 창이 다시 보일 때 실패해도 기간을 바꾸면 그 기간을 읽는다', async () => {
     await open()
     list.mockRejectedValueOnce(new ScheduleStorageError('failed'))
     setVisibility('visible')
     await flush()
-    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(LOAD_FAILED)
+    expect(screen.queryByRole('alert')).toBeNull()
+    list.mockResolvedValueOnce([JAN_MEETING])
     press('다음 달')
     await flush()
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(lastRead()).toEqual([CLIENT, '2026-12-28', '2027-01-31'])
     expect(heading()).toBe('2027년 1월')
-    expect(screen.getByRole('region', { name: '월 보기' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '월 보기' })).getByRole('button', { name: '거래처 새해 인사 · 10:00–11:00' })).toBeTruthy()
+  })
+
+  it('AC-10106.4: 기간을 바꿔 읽기가 실패하면(앞 달 그림이 있어도) 실패 글이고, 그 기간이 그려지기 전이면 창이 다시 보일 때 실패도 실패 글이다', async () => {
+    await open()
+    list.mockRejectedValueOnce(new ScheduleStorageError('failed'))
+    press('다음 달')
+    await flush()
+    expect(heading()).toBe('2027년 1월')
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(LOAD_FAILED)
+    expect(screen.queryByRole('region', { name: '월 보기' })).toBeNull()
+
+    list.mockRejectedValueOnce(new ScheduleStorageError('offline'))
+    setVisibility('visible')
+    await flush()
+    expect(lastRead()).toEqual([CLIENT, '2026-12-28', '2027-01-31'])
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(LOAD_FAILED)
+  })
+
+  it('AC-10106.4: 처음 열 때 실패면 창이 다시 보일 때 또 실패해도 실패 글이다(그려 둔 그림이 없음)', async () => {
+    list.mockRejectedValueOnce(new ScheduleStorageError('offline')).mockRejectedValueOnce(new ScheduleStorageError('offline'))
+    render(<ScheduleScreen />)
+    expect((await screen.findByRole('alert')).querySelector('p')?.textContent).toBe(LOAD_FAILED)
+    setVisibility('visible')
+    await flush()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(LOAD_FAILED)
+    expect(screen.queryByRole('region', { name: '월 보기' })).toBeNull()
+  })
+
+  it('AC-10106.4: 저장 뒤 다시 읽기가 실패하면(그림이 있어도) 실패 글이다', async () => {
+    await open()
+    press('12월 9일 (수) 일정 추가')
+    type(titleBox(), '거래처 견적 보기')
+    list.mockRejectedValueOnce(new ScheduleStorageError('failed'))
+    await act(async () => fireEvent.click(within(drawer()).getByRole('button', { name: '저장' })))
+    await flush()
+    expect(addSchedule).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').querySelector('p')?.textContent).toBe(LOAD_FAILED)
   })
 })
 

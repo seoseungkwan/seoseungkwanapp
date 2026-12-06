@@ -130,3 +130,35 @@ describe('AC-10109.7·AC-10110.3: 실패 글', () => {
     expect(within(box()).queryByRole('alert')).toBeNull()
   })
 })
+
+// Tab 가두기: 브라우저는 고르기 묶음(라디오)에서 고른 하나에만 Tab이 멈춘다 — 그래서 창의 맨 앞은 '고른 고르기'다.
+// jsdom은 Tab 이동을 흉내 내지 않으므로 창이 keydown을 막고(preventDefault) 초점을 직접 옮겼는지로 본다
+describe('AC-10109.6·AC-10110.3: Tab은 창 안에서만', () => {
+  it("AC-10109.6: '앞으로 모두'를 고른 채 그 고르기에서 Shift+Tab이면 창 안 마지막 단추로, 마지막 단추에서 Tab이면 고른 고르기로 간다", () => {
+    open('edit')
+    const future = radio(/^앞으로 모두/)
+    fireEvent.click(future)
+    expect(future.checked).toBe(true)
+    future.focus()
+    const save = within(box()).getByRole('button', { name: '저장' })
+    expect(fireEvent.keyDown(future, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(save)
+    expect(fireEvent.keyDown(save, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(future)
+  })
+
+  it("AC-10110.3: 처음('이 일정만')이면 그 고르기가 맨 앞이고, 가운데 [취소]의 Tab은 막지 않는다(브라우저에 맡김)", () => {
+    open('delete')
+    const one = radio(/^이 일정만/)
+    const cancel = within(box()).getByRole('button', { name: '취소' })
+    const remove = within(box()).getByRole('button', { name: '지우기' })
+    one.focus()
+    expect(fireEvent.keyDown(one, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(remove)
+    expect(fireEvent.keyDown(remove, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(one)
+    cancel.focus()
+    expect(fireEvent.keyDown(cancel, { key: 'Tab' })).toBe(true)
+    expect(document.activeElement).toBe(cancel)
+  })
+})

@@ -286,3 +286,17 @@ describe('MonthView — 빈 달 (AC-10107.5)', () => {
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
   })
 })
+
+// 기간을 옮겨 읽는 동안 화면은 앞 기간 일정을 새 달에 펼쳐 넘긴다(AC-10106.3 앞 그림 유지) — 그 달에 걸린 것이 없다고 빈 달이라 하지 않는다
+describe('MonthView — 읽는 중 (AC-10106.3)', () => {
+  it('AC-10106.3·AC-10107.5: 지금 달을 읽는 중(loading)이면 일정이 없어도 빈 달 카드를 띄우지 않고 판·날짜 칸은 그대로이며, 다 읽어 비었으면 띄운다', () => {
+    const props = { onOpen: vi.fn(), onAdd: vi.fn(), onGoDay: vi.fn(), onAddButton: vi.fn() }
+    const { rerender } = render(<MonthView anchor={TODAY} today={TODAY} occs={[]} loading {...props} />)
+    expect(screen.queryByText('12월 일정이 아직 없어요')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '12월 15일 (화) 일정 추가' }))
+    expect(props.onAdd).toHaveBeenCalledWith('2026-12-15')
+    rerender(<MonthView anchor={TODAY} today={TODAY} occs={[]} loading={false} {...props} />)
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('12월 일정이 아직 없어요')
+  })
+})

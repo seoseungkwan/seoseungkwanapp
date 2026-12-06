@@ -19,6 +19,7 @@ import { useSchedule } from './useSchedule'
 // 일정 화면 /schedule (spec schedule REQ-10106, design.md 1·6절 ScheduleScreen, 승인 시안 docs/mockups/schedule/index.html ?s=month·week·day·add·loadfail).
 // 도구 줄 → (불러오기 실패 카드 | 월 보기 | 주·일 보기) + 오른쪽 칸(EventDrawer) + 짧은 알림. 1024px 이상은 앱 폭 제한을 푼다(data-wide-page).
 // 처음엔 한국 날짜 오늘이 든 달의 월 보기. 보기·보는 날·오늘/지금(1분마다 koreaNow, 지금 선)과 칸 상태를 쥔다. 읽기는 useSchedule(기간이 바뀔 때·저장 뒤·다시 보일 때).
+// 새 기간을 읽는 동안은 앞서 읽은 일정을 새 기간에 펼쳐 그리고(AC-10106.3), 판에 loading을 줘 빈 달·빈 주 카드를 띄우지 않는다.
 // 새 일정 기본(기본값 12): 월 칸 빈 곳·[일정 추가]는 오늘이면 지금 다음 정각(23:00까지), 아니면 09:00 · 주·일 빈 시간은 누른 30분 칸 · `+ 하루 종일`은 하루 종일.
 // 저장은 이 화면이 한다: 칸이 넘긴 계획(onRun(plan))에 화면이 쥔 칸 값(state.draft)을 붙여 lib/storage/schedule을 부른다 — 보기 칸에서 시작한 반복 지우기는 새 값 null.
 // 되면 'ok'(칸이 스스로 닫고 확인 창도 닫는다) → 다시 읽기 · 짧은 알림(plan.notice). 실패는 종류만 돌려주고 칸이 그 글을 보인다.
@@ -65,6 +66,7 @@ export function ScheduleScreen() {
   const { from, to } = viewRange(view, anchor)
   const data = useSchedule(from, to)
   const { events } = data
+  const loading = data.status === 'loading'
   const occs = useMemo(() => (events === null ? [] : occurrences(events, from, to)), [events, from, to])
   const days = view === 'day' ? [from] : Array.from({ length: 7 }, (_, i) => addDays(from, i))
 
@@ -126,7 +128,9 @@ export function ScheduleScreen() {
     // 처음 읽는 동안: 빈 달 카드를 띄우지 않고 판 자리만 둔다(글 없음 — 시안에 읽는 중 글이 없다)
     body = <div data-loading="" aria-busy="true" className="h-150 rounded-control border border-line bg-surface" />
   } else if (view === 'month') {
-    body = <MonthView anchor={anchor} today={today} occs={occs} onOpen={openDetail} onAdd={addOn} onGoDay={goDay} onAddButton={addFromButton} />
+    body = (
+      <MonthView anchor={anchor} today={today} occs={occs} loading={loading} onOpen={openDetail} onAdd={addOn} onGoDay={goDay} onAddButton={addFromButton} />
+    )
   } else {
     body = (
       <TimeView
@@ -135,6 +139,7 @@ export function ScheduleScreen() {
         today={today}
         nowMin={nowMin}
         occs={occs}
+        loading={loading}
         draftBox={draftBox}
         onOpen={openDetail}
         onAdd={(day, startMin) => openAdd(day, startMin)}

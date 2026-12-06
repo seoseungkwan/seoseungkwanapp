@@ -338,3 +338,16 @@ describe('TimeView — 빈 주 (AC-10108.6)', () => {
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
   })
 })
+
+// 기간을 옮겨 읽는 동안 화면은 앞 기간 일정을 새 주에 펼쳐 넘긴다(AC-10106.3 앞 그림 유지) — 그 주에 걸린 것이 없다고 빈 주라 하지 않는다
+describe('TimeView — 읽는 중 (AC-10106.3)', () => {
+  it('AC-10106.3·AC-10108.6: 지금 주를 읽는 중(loading)이면 일정이 없어도 빈 주 카드를 띄우지 않고 판은 그대로이며, 다 읽어 비었으면 띄운다', () => {
+    const p = props({ events: [] })
+    const { rerender } = render(<TimeView {...p} loading />)
+    expect(screen.getByRole('region', { name: '주 보기' })).toBeTruthy()
+    expect(screen.queryByText('이 주 일정이 아직 없어요')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+    rerender(<TimeView {...p} loading={false} />)
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('이 주 일정이 아직 없어요')
+  })
+})

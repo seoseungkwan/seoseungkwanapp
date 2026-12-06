@@ -326,3 +326,97 @@ describe('AC-10110.3: 반복 일정 지우기', () => {
     expect(onRun).toHaveBeenCalledWith({ kind: 'change', id: 'e1', day: '2026-12-07', scope: 'future', notice: '앞으로의 반복 일정을 모두 지웠어요.' })
   })
 })
+
+// 닫으면 연 곳으로 초점(design.md 6절 EventDrawer '닫히면 연 곳으로 초점'). 칸 안 제목 칸·[고치기]가 먼저 초점을 가져가도
+// 연 곳은 칸을 열기 전에 초점이 있던 단추다 — 화면처럼 칸 밖 단추로 연다
+function OpenerHarness({ initial }: { initial: EventDrawerState }) {
+  const [state, setState] = useState<EventDrawerState | null>(null)
+  return (
+    <>
+      <button type="button" onClick={() => setState(initial)}>
+        여는 단추
+      </button>
+      {state === null ? null : (
+        <EventDrawer
+          state={state}
+          onDraftChange={(draft) => setState((prev) => (prev && prev.kind !== 'detail' ? { ...prev, draft } : prev))}
+          onEdit={(occ: Occurrence) => setState({ kind: 'edit', draft: draftOf(occ), occ })}
+          onClose={() => {
+            onClose()
+            setState(null)
+          }}
+          onRun={onRun}
+        />
+      )}
+    </>
+  )
+}
+
+function openFrom(initial: EventDrawerState) {
+  render(<OpenerHarness initial={initial} />)
+  const opener = screen.getByRole('button', { name: '여는 단추' })
+  opener.focus()
+  fireEvent.click(opener)
+  return opener
+}
+
+describe('AC-10109.8·AC-10110.1: 칸이 닫히면 연 곳으로 초점', () => {
+  it.each([
+    ['[취소]', () => fireEvent.click(button('취소'))],
+    ['[닫기]', () => fireEvent.click(button('닫기'))],
+    ['뒤 흐림 누름', () => fireEvent.click(document.querySelector('[data-scrim="drawer"]')!)],
+    ['Esc', esc],
+  ])('AC-10109.8: 추가 칸을 %s로 닫으면 초점이 연 단추로 돌아간다(열 때는 제목 칸)', (_, close) => {
+    const opener = openFrom(addState())
+    expect(document.activeElement).toBe(titleBox())
+    close()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('AC-10109.5·AC-10109.8: 추가 칸 저장이 되어 닫혀도 초점이 연 단추로 돌아간다', async () => {
+    onRun.mockResolvedValue('ok')
+    const opener = openFrom(addState())
+    type(titleBox(), '업체 미팅')
+    await act(async () => fireEvent.click(saveButton()))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it.each([
+    ['[닫기]', () => fireEvent.click(button('닫기'))],
+    ['Esc', esc],
+  ])('AC-10110.1·AC-10109.8: 보기 칸을 %s로 닫으면 초점이 연 단추로 돌아간다(열 때는 [고치기])', (_, close) => {
+    const opener = openFrom({ kind: 'detail', occ: MEETING })
+    expect(document.activeElement).toBe(button('고치기'))
+    close()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('AC-10110.1·AC-10109.8: 보기 칸 → [고치기] → 고치기 칸 [취소]로 닫아도 처음 연 단추로 돌아간다', () => {
+    const opener = openFrom({ kind: 'detail', occ: MEETING })
+    fireEvent.click(button('고치기'))
+    expect(document.activeElement).toBe(titleBox())
+    fireEvent.click(button('취소'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('AC-10109.6·AC-10110.2: 확인 창에서 [저장]·[지우기]가 되어 칸·창이 함께 닫혀도 연 단추로 돌아간다', async () => {
+    onRun.mockResolvedValue('ok')
+    const opener = openFrom(editState(WEEKLY))
+    fireEvent.click(saveButton())
+    await act(async () => fireEvent.click(within(alertBox()).getByRole('button', { name: '저장' })))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+    cleanup()
+
+    const again = openFrom({ kind: 'detail', occ: MEETING })
+    fireEvent.click(button('지우기'))
+    await act(async () => fireEvent.click(within(alertBox()).getByRole('button', { name: '지우기' })))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(again)
+  })
+})

@@ -13,6 +13,7 @@ import { AllDayBar, EmptyCard, TimeBlock } from './items'
 // → 시간 표 0~24시(1시간 60px = 1분 1px, 30분 옅은 선, 높이 600px 안에서만 위아래). 처음·다른 날·다른 보기로 옮기면 08:00이 맨 위.
 // 겹치는 시간 일정은 timedPlaces대로 나란히(오른쪽 12px은 늘 비움), 오늘 열은 옅은 파랑 + 빨간 지금 선(지금 분은 화면이 1분마다 준다).
 // 빈 시간 누름 = 그 30분 칸(0:00~23:30)부터 추가(onAdd), 마우스 올림 = `+ {HH:MM}` 점선 칸. 추가·고치기 칸이 열린 동안은 그 자리 파란 점선(draftBox).
+// 빈 주 카드는 그 주를 아직 읽는 중(loading)이면 띄우지 않는다(화면이 앞 기간 일정을 펼쳐 넘기는 동안, AC-10106.3).
 // 판은 최소 폭 900px, 감싸개가 옆으로 밀린다(폰도 PC 모양 그대로)
 
 const WEEKDAY = ['', '월', '화', '수', '목', '금', '토', '일'] // weekdayOf: 1=월 … 7=일
@@ -43,6 +44,8 @@ export type TimeViewProps = {
   onGoDay: (day: string) => void
   /** 빈 주 카드의 [일정 추가] */
   onAddButton: () => void
+  /** 그 주·날을 아직 읽는 중(occs는 앞 기간에서 읽은 일정) — 빈 주 카드를 띄우지 않는다 */
+  loading?: boolean
 }
 
 // 누른 높이 → 30분에 맞춘 시각(표 밖이면 첫·마지막 칸)
@@ -53,7 +56,7 @@ function slotAt(event: MouseEvent<HTMLElement>): number {
 
 const onBlock = (event: MouseEvent<HTMLElement>) => event.target instanceof Element && event.target.closest('[data-block]') !== null
 
-export function TimeView({ mode, days, today, nowMin, occs, draftBox, onOpen, onAdd, onAddAllDay, onGoDay, onAddButton }: TimeViewProps) {
+export function TimeView({ mode, days, today, nowMin, occs, draftBox, onOpen, onAdd, onAddAllDay, onGoDay, onAddButton, loading = false }: TimeViewProps) {
   const [hover, setHover] = useState<{ day: string; start: number } | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const firstDay = days[0] ?? today
@@ -237,7 +240,7 @@ export function TimeView({ mode, days, today, nowMin, occs, draftBox, onOpen, on
           </div>
         </div>
 
-        {mode === 'week' && !hasAny ? (
+        {mode === 'week' && !hasAny && !loading ? (
           <EmptyCard title="이 주 일정이 아직 없어요" help="빈 칸을 누르면 그 시간으로 일정을 넣어요." at="week" onAdd={onAddButton} />
         ) : null}
       </section>

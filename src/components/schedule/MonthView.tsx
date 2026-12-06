@@ -13,7 +13,7 @@ import { MorePopover } from './MorePopover'
 // 월요일 시작, 그달을 덮는 주 전부(12월 = 11월 30일 ~ 1월 3일 다섯 줄). 칸 높이 최소 124px, 한 칸에 3줄까지(weekLanes(…, 3)) 넘치면 `+N개 더` 판.
 // 줄 차례는 byDay·weekLanes(하루 종일·긴 것 먼저 → 시작 시각), 여러 날 막대는 그 주 안에서 이어지고 주가 바뀌면 다음 줄에서 이어진다.
 // 날짜 숫자 = 그날 일 보기(onGoDay), 칸 빈 곳 = 그날 추가(onAdd — 기본 시작은 화면이 정함), 일정 = 일정 보기(onOpen).
-// 그달 날짜에 일정이 없으면 빈 달 카드(날짜 칸은 그대로 눌린다). 판은 최소 폭 900px, 감싸개가 옆으로 밀린다(폰도 PC 모양 그대로)
+// 그달 날짜에 일정이 없으면 빈 달 카드(날짜 칸은 그대로 눌린다) — 단 그달을 아직 읽는 중(loading)이면 띄우지 않는다(화면이 앞 달 일정을 펼쳐 넘기는 동안, AC-10106.3). 판은 최소 폭 900px, 감싸개가 옆으로 밀린다(폰도 PC 모양 그대로)
 
 const WEEK_HEAD = ['월', '화', '수', '목', '금', '토', '일']
 const MONTH_LANES = 3
@@ -30,9 +30,11 @@ export type MonthViewProps = {
   onGoDay: (day: string) => void
   /** 빈 달 카드의 [일정 추가] */
   onAddButton: () => void
+  /** 그달을 아직 읽는 중(occs는 앞 기간에서 읽은 일정) — 빈 달 카드를 띄우지 않는다 */
+  loading?: boolean
 }
 
-export function MonthView({ anchor, today, occs, onOpen, onAdd, onGoDay, onAddButton }: MonthViewProps) {
+export function MonthView({ anchor, today, occs, onOpen, onAdd, onGoDay, onAddButton, loading = false }: MonthViewProps) {
   const [popDay, setPopDay] = useState<string | null>(null)
   // 보는 날이 바뀌면(앞뒤·오늘) 열린 판을 닫는다(시안 step) — 그리는 동안 상태 맞추기
   const [popAnchor, setPopAnchor] = useState(anchor)
@@ -140,7 +142,7 @@ export function MonthView({ anchor, today, occs, onOpen, onAdd, onGoDay, onAddBu
             </div>
           )
         })}
-        {inMonth ? null : (
+        {inMonth || loading ? null : (
           <EmptyCard title={`${Number(anchor.slice(5, 7))}월 일정이 아직 없어요`} help="날짜 칸을 누르면 그날로 일정을 넣어요." at="month" onAdd={onAddButton} />
         )}
         {popDay === null ? null : (

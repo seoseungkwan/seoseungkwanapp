@@ -11,6 +11,8 @@ import type { ScheduleEvent } from '@/types/schedule'
 // 5초 묻기·Realtime은 없다(기본값 11 — 한 사람 일정). 읽기마다 번호를 세어 늦게 온 앞 답·떠난 뒤 답은 버린다.
 // 읽는 동안에는 앞서 읽은 일정(events)을 그대로 준다 — 화면이 지금 기간으로 펼쳐 그리므로 빈 판·읽는 중 글이 없다(처음 읽기만 events가 null).
 // 지금 기간의 마지막 읽기가 실패하면 failed(화면이 불러오기 실패 글). 같은 기간을 다시 읽어 되면 ready로 돌아오고, 다른 기간으로 옮기면 그 기간을 읽는 중이다.
+// 단 창이 다시 보일 때 읽기가 실패하고 그 기간 그림이 이미 그려져 있으면 그대로 둔다(AC-10106.4 — 예약 탭·공지사항 AC-2755.7과 같음).
+// 다음에 창이 다시 보일 때·기간을 바꿀 때 또 읽는다. 열 때·기간 바꿀 때·저장 뒤·[다시 불러오기] 실패는 그대로 failed다.
 // 실패 내용은 담지 않는다(저장 함수가 종류만 주고, 읽기 실패 글은 하나다). 병원 id는 다루지 않는다 — RLS가 내 병원 줄만 준다
 
 export type ScheduleData = {
@@ -37,9 +39,11 @@ export function useSchedule(from: string, to: string): ScheduleData {
   const flow = useRef(0)
   // 다시 보일 때·reload가 읽을 지금 기간
   const period = useRef({ from, to })
+  // 그려 둔 기간(마지막으로 읽기가 된 기간 = loaded.key) — 다시 보일 때 실패를 조용히 넘길지 고른다
+  const drawn = useRef<string | null>(null)
 
   const read = useCallback(
-    async (start: string, end: string) => {
+    async (start: string, end: string, quiet = false) => {
       const mine = ++flow.current
       const target = keyOf(start, end)
       // 다른 기간을 읽기 시작하면 앞 실패 표시는 지운다(같은 기간 다시 읽기는 될 때까지 실패 글 그대로)
@@ -47,10 +51,14 @@ export function useSchedule(from: string, to: string): ScheduleData {
       try {
         const events = await listSchedule(client, start, end)
         if (mine !== flow.current) return
+        drawn.current = target
         setLoaded({ key: target, events })
         setFailedKey(null)
       } catch {
-        if (mine === flow.current) setFailedKey(target)
+        if (mine !== flow.current) return
+        // 창이 다시 보일 때(quiet) 그 기간 그림이 이미 있으면 실패 글 없이 그림을 그대로 둔다(실패 글이 떠 있던 기간이면 그 글 그대로)
+        if (quiet && drawn.current === target) return
+        setFailedKey(target)
       }
     },
     [client],
@@ -63,7 +71,7 @@ export function useSchedule(from: string, to: string): ScheduleData {
 
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void read(period.current.from, period.current.to)
+      if (document.visibilityState === 'visible') void read(period.current.from, period.current.to, true)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {

@@ -1,7 +1,7 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
-import { keepTabInside, useEscape, useReturnFocus } from '@/components/library/dialogBits'
+import { useEffect, useId, useRef, useState } from 'react'
+import { keepTabInside, useEscape } from '@/components/library/dialogBits'
 import { canSave, deletePlan, draftProblems, savePlan, type RunPlan } from '@/lib/schedule/draft'
 import type { ScheduleErrorKind } from '@/lib/storage/schedule'
 import type { ChangeScope, Draft, Occurrence } from '@/types/schedule'
@@ -51,7 +51,16 @@ export function EventDrawer({ state, onDraftChange, onEdit, onClose, onRun }: Ev
     setError(null)
   }
 
-  useReturnFocus()
+  // 연 곳: 처음 그릴 때(자식 EventForm 제목 칸·EventDetail [고치기]의 초점 effect보다 먼저) 초점이 있던 요소.
+  // dialogBits useReturnFocus는 effect에서 잡아 자식이 옮긴 칸 안 요소를 연 곳으로 기억한다 — 여기서는 그리기 때 잡는다.
+  // 칸이 빠질 때(닫기·저장 됨) 그 요소가 아직 붙어 있으면 초점을 돌린다(보기 → 고치기로 바뀌어도 처음 연 곳 그대로)
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement))
+  useEffect(
+    () => () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    },
+    [opener],
+  )
   const close = () => {
     if (!sending.current) onClose()
   }
