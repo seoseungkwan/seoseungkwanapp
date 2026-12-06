@@ -602,10 +602,10 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | c53c 원장님별 처방 비교 | 칸 이름 | {n}%p | {n}건 | models/people.ts:498 · AC-10004.3(requirements.md:87) |
 | c53c 원장님별 처방 비교 | 머리 글 | {묶음}: {원장님} {n}%p 더 많아요 | {묶음}: {원장님} 쪽이 내원 100건마다 {n}건 더 처방해요 | models/people.ts:507 |
 | c53c 원장님별 처방 비교 | 꼬리 글 | 원장님 진료 100건 가운데 그 묶음을 처방한 몫 | 원장님 내원 100건 가운데 그 치료를 처방한 건수(%)예요 | models/people.ts:509 |
-| c53d 원장님별 총투여량 | 제목 | 원장님별 총투여량 | 원장님별 약 쓴 양 | registry.ts:189 · notes.md:245 · AC-10001.2 |
-| c53d 원장님별 총투여량 | 도움말 | 보는 기간에 처방한 주사 약 양을 원장님마다 더해요. | 원장님마다 고른 약을 얼마나 썼는지 봐요. 아래에서 더한 처방 코드마다 한 번 양에 일수를 곱해 원장님마다 더해요. | registry.ts:189 · notes.md:365 · AC-10001.6 |
-| c53d 원장님별 총투여량 | 표 머리 | 줄 | 약·처방 | models/people.ts:515 |
-| c53d 원장님별 총투여량 | 머리 글 | 총투여량 줄을 만들면 보여요 · 줄 {n}개 · 보는 기간 합계 | 아래에서 볼 약을 더하면 보여요 · 약·처방 {n}가지 · 보는 기간에 쓴 양 합계 | models/people.ts:526 |
+| c53d 원장님별 총투여량 | 제목 | 원장님별 총투여량 | 원장님별 총 투여량 | registry.ts:189 · notes.md:245 · AC-10001.2 |
+| c53d 원장님별 총투여량 | 도움말 | 보는 기간에 처방한 주사 약 양을 원장님마다 더해요. | 원장님마다 고른 약·처방의 총 투여량을 봐요. 아래에서 더한 처방 코드마다 투여량에 일수를 곱해 원장님마다 더해요. 시술처럼 한 번에 2~3씩 적는 코드는 총 투여량이 건수보다 커요. | registry.ts:189 · notes.md:365 · AC-10001.6 |
+| c53d 원장님별 총투여량 | 표 머리 | 줄 | 원장님 | models/people.ts:515 |
+| c53d 원장님별 총투여량 | 머리 글 | 총투여량 줄을 만들면 보여요 · 줄 {n}개 · 보는 기간 합계 | 아래에서 볼 약을 더하면 보여요 · 약·처방 {n}가지 · 보는 기간 총 투여량 | models/people.ts:526 |
 | c55 여러 묶음 치료율 | 제목 | 여러 묶음 치료율 | 원장님별 신환·재진 치료율 | registry.ts:190 · notes.md:246 · AC-10001.2 |
 | c55 여러 묶음 치료율 | 도움말 | 원장님마다 신환·재진 가운데 그날 처방 묶음(앞 3개)을 받은 몫이에요. | 원장님마다 신환·재진 환자가 그날 주사·도수 같은 치료를 얼마나 받았는지 봐요. 처방 묶음 앞 3개마다, 신환(또는 재진) 가운데 그날 그 묶음을 받은 비율을 세요. | registry.ts:190 · notes.md:366 · AC-10001.6 · 시안과 다르게 정한 것 15(requirements.md:43) |
 | c55 여러 묶음 치료율 | 표 머리 | {묶음} 신환 · {묶음} 재진 | 신환 중 {묶음} · 재진 중 {묶음} | models/people.ts:552 |
@@ -792,3 +792,9 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 ## 30. 좁은 카드 가로 막대 두 줄 (TASK-54, REQ-10046, 12-06)
 - `viz/Blocks.tsx` `HBarsBlock`: 뿌리 `div`에 `@container`, 줄은 `grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 @2xs:grid-cols-[104px_minmax(0,1fr)_auto] @2xs:gap-x-3 @2xs:gap-y-0`류, 막대 칸은 `col-span-2 order-last @2xs:col-span-1 @2xs:order-none`류(정확한 class는 일꾼이 Tailwind 4 컨테이너 변형으로 정함 — `@2xs` = 18rem). 값 칸 `min-w-16`은 넓을 때만. DOM 차례(이름 · 막대 · 값)는 그대로 둬도 되고, 화면 읽기 차례가 이름 → 값 → 막대가 되도록 바꿔도 된다.
 - 받은 HTML은 `readSheets`가 앱 CSS 규칙 글(컨테이너 규칙 포함)을 담으므로 따로 할 일 없음. 위험: 다른 카드(M · L, 보고 미리 보기 넓은 칸)는 288px 이상이라 지금 그대로.
+
+## 31. 원장님별 총 투여량 이름 · 건수 · 1건당 (TASK-56, REQ-10047, 12-06)
+- `models/people.ts` c53d: 칸 글은 AC-10047.1 그대로(q null → `{n}건`, n > 0 → `{양} · {n}건 · 1건당 {r}`, n = 0 → `0건`). `perOne`은 이 파일 안 작은 함수(⌊q × 100 ÷ n + 1e-9⌋ ÷ 100 → `toLocaleString('ko-KR', { maximumFractionDigits: 2 })`, `DoctorBars.perOneText`와 같은 셈이나 섹션 부품을 모델로 끌어오지 않으려고 따로 둠). 머리 글 · 꼬리 글과 `registry.ts` 제목 · 도움말은 AC-10047.3 글(§19 표의 c53d 제목 · 도움말 · 표 머리 · 머리 글 줄의 '바꿀 글' 칸도 이 글로 고쳤다 — `registry.test.ts`가 그 표로 registry 제목 · 도움말을 본다).
+- 표 방향(12-06 사용자 "원장이 10명이여도 다 보이는거지"): 원장님이 줄, 만든 줄(약·처방)이 칸. 머리 `['원장님', ...줄 이름]`(줄 이름 = `lines[row.line]?.name ?? '줄 {차례}'`), 줄은 `docCols(view, ctx)` 차례(체크로 뺀 원장님 없음), 칸은 줄마다 위 칸 글. 원장님이 열 분이어도 줄이 늘 뿐 옆으로 밀리지 않는다. `rowKeys` 없음.
+- `custom/people.tsx` `LineTable`: `split` 값(LinesPart kind='dose'일 때만 참)을 받아 숫자 칸 글을 첫 ` · `에서 나눠 `<span class="block font-semibold">` + `<span class="block text-caption text-muted">`로 그린다. 칸 class(`ds.table.tdNum`, 줄바꿈 없음)는 그대로라 좁으면 감싸개가 옆으로 밀린다. 받은 HTML은 fallback 표(한 줄 글)를 그대로 쓴다.
+- 위험: 줄 높이가 44px → 두 줄(약 50px)로 조금 커지고, 원장님 열 분이면 줄 열 개(약 500px)로 카드가 길어짐. 만든 줄이 많으면(대여섯 줄 넘게) 칸이 옆으로 밀림 — 줄은 병원이 몇 개만 만드는 것이라 받아들임.

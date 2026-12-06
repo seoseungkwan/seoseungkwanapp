@@ -441,3 +441,11 @@
 - Files: src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/board/GroupEditCard.tsx, src/components/stats/board/GroupEditCard.test.tsx, e2e/treatment-trend-privacy.spec.ts
 - Tests: src/components/stats/report/InjWeekSection.test.tsx, src/components/stats/board/GroupEditCard.test.tsx
 - TDD: required — design.md §29 '12-06 검토 뒤'. 글 둘의 시험 기대값을 바꾸고, 초점 시험에 `preventScroll`을 본다. e2e는 주석만(옛 '처방' 탭 설명 → 진료·처방 · 처방 묶음).
+
+## TASK-56: 원장님별 총 투여량 이름 · 건수 · 1건당
+- Phase: 21
+- REQ: REQ-10047
+- AC: AC-10047.1, AC-10047.2, AC-10047.3
+- Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.tsx, src/components/stats/board/custom/people.test.tsx, src/components/stats/board/registry.ts
+- Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/custom/people.test.tsx
+- TDD: required — design.md §31. 모델 칸 글(n > 0 · n = 0 · q null)과 머리 글 · 꼬리 글, registry 제목 · 도움말 글은 people.test.ts(지금 AC-10034.3 머리 글 시험의 기대값도 새 글로), 두 줄 그리기(dose만 · fresh 그대로 · ` · ` 없는 글 한 줄)는 custom/people.test.tsx. 표 방향(원장님 줄)과 머리 `원장님`도 people.test.ts(지금 AC-10034.3 표 머리 기대값도 새 글로). registry 제목 · 도움말은 `registry.test.ts`가 design.md §19 표로 보므로 그 시험은 고치지 않는다(§19 표를 고친 것이 RED).

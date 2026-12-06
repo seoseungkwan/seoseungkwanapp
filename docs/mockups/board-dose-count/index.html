@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>원장님별 총 투여량 · 건수 시안</title>
+<!--
+  시안(board-dose-count): 원장님 탭 c53d 카드 이름을 '원장님별 총 투여량'으로 되돌리고, 표의 원장님 칸에 건수 · 1건당을 더한다.
+  숫자·이름은 지어낸 값(가나다정형외과, 원장님 김하늘·이바다·박구름·최노을). 오늘 2026-12-06 (일). PC 화면만.
+  상태: ?s=two(기본, 원장님 두 분) · ?s=ten(열 분) · ?s=four(네 분) · ?s=zero(한 분이 0건) · ?s=noqty(양 자료 없음, 지금 그대로) · ?s=html(받은 HTML 표) · ?s=old(지금 모양)
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+:root {
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-soft: #EAF1FE;
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1;
+  --st-r: 14px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--st-canvas); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+h3, p { margin: 0; }
+.page { max-width: 1200px; margin: 0 auto; padding: 24px 24px 48px; }
+.note { margin-bottom: 16px; padding: 10px 14px; border: 1px dashed #B7C4D8; border-radius: 8px; background: #fff; color: var(--st-muted); font-size: 13px; line-height: 20px; }
+.note b { color: var(--st-ink); }
+.note a { color: var(--accent); margin-right: 10px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.card { min-width: 0; border-radius: var(--st-r); background: var(--surface); padding: 16px 20px; box-shadow: var(--st-card-shadow); }
+.head { display: flex; align-items: center; gap: 8px; }
+.head h3 { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.tag { padding: 0 6px; border-radius: 4px; background: #F1F4F8; color: var(--st-muted); font-size: 12px; line-height: 18px; }
+.help { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #F4F6F9; color: var(--st-ink-2); font-size: 12px; line-height: 18px; }
+.help b { display: block; color: var(--st-ink); font-weight: 600; }
+.phrase { margin-top: 12px; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.editor { margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: #F7F8FA; font-size: 13px; line-height: 20px; color: var(--ink-2); display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; align-items: center; }
+.editor .in { height: 30px; border: 1px solid var(--line-strong); border-radius: 4px; background: #fff; padding: 4px 8px; color: var(--faint); max-width: 220px; }
+.chip { display: inline-flex; gap: 6px; padding: 2px 10px; border: 1px solid var(--line-strong); border-radius: 4px; background: #fff; margin-right: 6px; }
+.chip i { font-style: normal; color: var(--accent); }
+.wrap { margin-top: 12px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+th { height: 40px; white-space: nowrap; border-bottom: 1px solid var(--line); padding: 0 12px; text-align: left; font-weight: 500; color: var(--muted); }
+td { height: 44px; white-space: nowrap; border-bottom: 1px solid var(--line); padding: 6px 12px; color: var(--ink); }
+th:first-child, td:first-child { padding-left: 20px; } th:last-child, td:last-child { padding-right: 20px; }
+th.num, td.num { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+.top { display: block; font-weight: 600; color: var(--ink); }
+.sub { display: block; font-size: 12px; line-height: 18px; color: var(--muted); }
+.compare { margin-top: 10px; color: var(--st-muted); font-size: 12px; line-height: 18px; }
+.side { color: var(--st-muted); font-size: 13px; line-height: 20px; }
+.side p + p { margin-top: 6px; }
+.new { background: #FFF7D6; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="note" id="note"></div>
+  <div class="grid">
+    <section class="card" id="card"></section>
+    <div class="card side" id="side"></div>
+  </div>
+</div>
+<script>
+const S = new URLSearchParams(location.search).get('s') || 'two'
+const STATES = { two: '원장님 두 분', ten: '원장님 열 분', four: '원장님 네 분', zero: '한 분이 0건', noqty: '양 자료 없음(옛 도우미)', html: '받은 HTML 표', old: '지금 모양' }
+document.getElementById('note').innerHTML = '<b>시안 · 원장님별 총 투여량(이름 · 건수 더함)</b> — 지어낸 숫자 · PC 화면만 · 노란 칸이 바뀐 곳<br>' +
+  Object.entries(STATES).map(([k, v]) => `<a href="?s=${k}">${k === S ? '<b>' + v + '</b>' : v}</a>`).join('')
+
+const TEN = ['김하늘', '이바다', '박구름', '최노을', '정새벽', '한아침', '윤바람', '서이슬', '조달빛', '강여름']
+const DOCS = S === 'ten' ? TEN : S === 'four' ? ['김하늘', '이바다', '박구름', '최노을'] : ['김하늘', '이바다']
+// 줄마다 원장님마다 [양 q, 건 n]
+const DATA = S === 'ten'
+  ? [['LA358', TEN.map((_, i) => [[555, 51.5, 130, 12, 302.5, 88, 40, 7.5, 0, 210][i], [222, 21, 52, 5, 121, 40, 16, 3, 0, 84][i]])],
+     ['주사약 묶음', TEN.map((_, i) => [[1240.5, 88, 302, 0, 410, 96, 150, 22, 18, 505][i], [410, 40, 151, 0, 205, 48, 75, 11, 9, 202][i]])]]
+  : S === 'four'
+  ? [['LA358', [[555, 222], [51.5, 21], [130, 52], [12, 5]]], ['주사약 묶음', [[1240.5, 410], [88, 40], [302, 151], [0, 0]]]]
+  : S === 'zero'
+  ? [['LA358', [[555, 222], [0, 0]]], ['주사약 묶음', [[1240.5, 410], [88, 40]]]]
+  : [['LA358', [[555, 222], [51.5, 21]]], ['주사약 묶음', [[1240.5, 410], [88, 40]]]]
+
+const one = (q) => (Math.trunc(q * 10 + 1e-9) / 10).toFixed(1)
+const count = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '건'
+const per = (q, n) => (n <= 0 ? '–' : (Math.floor((q * 100) / n + 1e-9) / 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 }))
+const cellText = (q, n) => (n === 0 ? '0건' : `${one(q)} · ${count(n)} · 1건당 ${per(q, n)}`)
+
+function cell(q, n) {
+  if (S === 'noqty') return `<td class="num">${count(n)}</td>`
+  if (S === 'old') return `<td class="num">${one(q)}</td>`
+  if (S === 'html') return `<td class="num new">${cellText(q, n)}</td>`
+  if (n === 0) return `<td class="num new">0건</td>`
+  return `<td class="num new"><span class="top">${one(q)}</span><span class="sub">${count(n)} · 1건당 ${per(q, n)}</span></td>`
+}
+
+const HELP_OLD = '원장님마다 고른 약을 얼마나 썼는지 봐요. 아래에서 더한 처방 코드마다 한 번 양에 일수를 곱해 원장님마다 더해요.'
+const HELP_NEW = '원장님마다 고른 약·처방의 총 투여량을 봐요. 아래에서 더한 처방 코드마다 투여량에 일수를 곱해 원장님마다 더해요. 시술처럼 한 번에 2~3씩 적는 코드는 총 투여량이 건수보다 커요.'
+const COMPARE_OLD = '만든 줄의 처방 코드 양(투여량 × 일수)을 원장님마다 더해요.'
+const COMPARE_NEW = '만든 줄의 처방 코드 총 투여량(투여량 × 일수)을 원장님마다 더해요. 건은 그 처방이 들어간 진료 건수, 1건당은 총 투여량 ÷ 건이에요.'
+const isOld = S === 'old'
+
+document.getElementById('card').innerHTML = `
+  <div class="head"><h3${isOld ? '' : ' class="new"'}>${isOld ? '원장님별 약 쓴 양' : '원장님별 총 투여량'}</h3><span class="tag">직접 고른 기간</span></div>
+  <div class="help"><b>어떻게 세나요?</b>${isOld ? HELP_OLD : `<span class="new">${HELP_NEW}</span>`}</div>
+  <p class="phrase">${isOld ? '약·처방 2가지 · 보는 기간에 쓴 양 합계' : `<span class="new">${S === 'noqty' ? '총 투여량 자료가 없어 처방 건수로 보여요' : '약·처방 2가지 · 보는 기간 총 투여량'}</span>`}</p>
+  ${S === 'html' ? '' : `<div class="editor"><span>줄 만들기</span><span>코드 찾기 <span class="in" style="display:inline-block;width:200px">코드나 이름</span></span><span>지금 줄</span><span><span class="chip">LA358 <i>빼기</i></span><span class="chip">주사약 묶음 <i>빼기</i></span></span></div>`}
+  <div class="wrap"><table>
+    ${isOld
+      ? `<thead><tr><th>약·처방</th>${DOCS.map((d) => `<th class="num">${d}</th>`).join('')}</tr></thead>
+    <tbody>${DATA.map(([name, cells]) => `<tr><td>${name}</td>${cells.map(([q, n]) => cell(q, n)).join('')}</tr>`).join('')}</tbody>`
+      : `<thead><tr><th class="new">원장님</th>${DATA.map(([name]) => `<th class="num">${name}</th>`).join('')}</tr></thead>
+    <tbody>${DOCS.map((d, i) => `<tr><td>${d}</td>${DATA.map(([, cells]) => cell(...cells[i])).join('')}</tr>`).join('')}</tbody>`}
+  </table></div>
+  <p class="compare">${isOld ? COMPARE_OLD : `<span class="new">${COMPARE_NEW}</span>`}</p>`
+
+document.getElementById('side').innerHTML = {
+  two: '<p><b>표 방향</b>: 원장님이 세로 줄(위에서 아래), 만든 줄(약·처방)이 가로 칸. 원장님이 많아도 아래로 늘어나 다 보여요.</p><p><b>카드 이름</b>: 원장님별 약 쓴 양 → <b>원장님별 총 투여량</b>(설명 글도 총 투여량).</p><p><b>원장님 칸</b>: 첫 줄 굵게 = 총 투여량 합계(지금과 같음, 소수 한 자리 버림).</p><p>둘째 줄 작게 = <b>{건수}건 · 1건당 {양 ÷ 건}</b>(1건당은 소수 둘째 자리까지 버림, 끝 0 뺌).</p><p>건 = 그 줄의 처방이 들어간 진료 건(환자·날 하나가 1건).</p>',
+  ten: '<p>원장님 열 분이어도 줄이 열 개라 옆으로 밀리지 않고 다 보여요. 만든 줄(약·처방)이 많아 칸이 모자라면 그때만 표가 옆으로 밀려요.</p>',
+  four: '<p>원장님 네 분: 줄 넷.</p>',
+  zero: '<p>그 기간에 그 처방이 한 건도 없으면 <b>0건</b> 한 줄만.</p>',
+  noqty: '<p>옛 도우미라 양 자료가 없으면 지금처럼 건수만. 머리 글만 총 투여량으로.</p>',
+  html: '<p>받은 HTML 파일의 표는 한 줄로 <b>{양} · {건수}건 · 1건당 {양 ÷ 건}</b>. 보고 미리 보기·PDF는 화면처럼 두 줄.</p>',
+  old: '<p>지금 모양: 이름 원장님별 약 쓴 양, 원장님이 가로 칸이라 많으면 옆으로 밀림, 양 합계만.</p>',
+}[S]
+</script>
+</body>
+</html>
