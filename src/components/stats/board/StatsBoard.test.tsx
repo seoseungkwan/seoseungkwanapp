@@ -35,7 +35,8 @@ const ALL: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
 const renderValue: RenderValue = (value) => <b>{value.num === null ? value.phrase : `${value.num.value}${value.num.unit}`}</b>
 const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 
-type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>> }
+type Docs = { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs }
 function draw(over: Over = {}) {
   const onView = vi.fn()
   const onNotice = vi.fn()
@@ -52,6 +53,7 @@ function draw(over: Over = {}) {
     report: <div>보고 탭 안</div>,
     onNotice,
     lead: over.lead ?? {},
+    docs: over.docs,
   })
   const view = render(<StatsBoard {...props(over.view ?? 'summary')} />)
   const rerender = (next: BoardViewId) => view.rerender(<StatsBoard {...props(next)} />)
@@ -251,5 +253,88 @@ describe('AC-10002.7 위 4칸 누르기 → 그 카드로', () => {
     expect(scroll).toHaveBeenCalledTimes(1)
     expect(scroll.mock.contexts[0]).toBe(document.getElementById(cardDomId('c19')))
     expect(document.getElementById(groupDomId('p1'))).not.toBeNull()
+  })
+})
+
+// 원장님 체크 칸(spec stats-board REQ-10044, design.md §28): 화면이 docs(이름 · 뺀 목록 · 바꾸기)를 넘기면 탭 줄 바로 아래(모든 탭 · 보고 탭) 체크 줄을 그리고,
+// 카드 · 위 4칸 · 접힌 줄에 넘기는 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로)
+describe('AC-10044.1 · AC-10044.4 원장님 체크 줄', () => {
+  const NAMES = ['원장 A', '원장 B', '원장 C']
+  const docs = (skip: readonly string[] = [], names: readonly string[] = NAMES): Docs => ({ names, skip, onToggle: vi.fn() })
+  const ctxOf = (renderCard: ReturnType<typeof draw>['renderCard']) => renderCard.mock.calls.at(-1)![1]
+
+  it('AC-10044.1: docs가 없으면 체크 줄이 없고 카드 ctx에 skip 칸이 없다', () => {
+    const { renderCard } = draw()
+    expect(screen.queryByRole('group', { name: '원장님 체크' })).toBeNull()
+    expect('skip' in ctxOf(renderCard)).toBe(false)
+  })
+
+  it('AC-10044.1: 이름이 둘 이상이면 관점 탭 줄 바로 아래 · 탭 안 앞에 체크 줄을 그린다(처음 모두 체크)', () => {
+    const { renderCard } = draw({ view: 'people', docs: docs() })
+    const row = screen.getByRole('group', { name: '원장님 체크' })
+    const strip = screen.getByRole('tablist', { name: '통계 탭' }).parentElement!
+    const panel = screen.getByRole('tabpanel', { name: '원장님 15' })
+    expect(strip.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(strip.contains(row)).toBe(false)
+    expect(row.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(panel.contains(row)).toBe(false)
+    expect((within(row).getAllByRole('checkbox') as HTMLInputElement[]).map((box) => box.checked)).toEqual([true, true, true])
+    // 뺀 이름이 없으면 ctx 모양은 지금 그대로
+    expect('skip' in ctxOf(renderCard)).toBe(false)
+    expect(ctxOf(renderCard)).toEqual(ALL)
+  })
+
+  it('AC-10044.1: 보고 탭에서도 탭 줄 아래 · 보고 화면 앞에 체크 줄이 있다', () => {
+    draw({ view: 'report', docs: docs(['원장 B']) })
+    const row = screen.getByRole('group', { name: '원장님 체크' })
+    const panel = screen.getByRole('tabpanel', { name: '보고 3' })
+    expect(row.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('원장 B 빼고 보기')).toBeTruthy()
+  })
+
+  it('AC-10044.1: 이름이 하나 이하면 줄이 없고 아무도 빼지 않는다', () => {
+    const { renderCard } = draw({ view: 'people', docs: docs([], ['원장 A']) })
+    expect(screen.queryByRole('group', { name: '원장님 체크' })).toBeNull()
+    expect('skip' in ctxOf(renderCard)).toBe(false)
+  })
+
+  it('AC-10044.2: 상자를 누르면 docs.onToggle(그 이름)을 부른다', () => {
+    const one = docs()
+    draw({ view: 'people', docs: one })
+    fireEvent.click(screen.getByRole('checkbox', { name: '원장 B' }))
+    expect(one.onToggle).toHaveBeenCalledExactlyOnceWith('원장 B')
+  })
+
+  it('AC-10044.4: 뺀 이름이 있으면 카드 · 위 4칸 · 접힌 줄 모델에 넘기는 ctx에 skip(뺀 이름 목록)을 싣는다', () => {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(['d2']))
+    const { renderCard } = draw({ view: 'people', docs: docs(['원장 C']) })
+    expect(ctxOf(renderCard)).toEqual({ ...ALL, skip: ['원장 C'] })
+    // 위 4칸(SummaryRow) · 접힌 묶음 줄(GroupBlock)은 cardModel을 이 ctx로 부른다
+    const calls = model.mock.calls.map(([item, , ctx]) => [item.id, ctx.skip] as const)
+    expect(calls.some(([id, skip]) => id === 'c50' && skip?.join() === '원장 C')).toBe(true)
+    expect(calls.every(([, skip]) => skip?.join() === '원장 C')).toBe(true)
+  })
+
+  it('AC-10044.9: 체크를 바꿔 docs가 바뀌면 탭을 다시 열지 않아도 새 skip으로 다시 그린다', () => {
+    const onView = vi.fn()
+    const renderCard = vi.fn<RenderCard>((item: BoardItem) => <article>{item.title}</article>)
+    const props = (skip: readonly string[]) => ({
+      view: 'people' as BoardViewId,
+      onView,
+      data: DATA,
+      items: [],
+      renderCard,
+      renderValue,
+      report: null,
+      onNotice: vi.fn(),
+      docs: docs(skip),
+    })
+    const view = render(<StatsBoard {...props([])} />)
+    expect('skip' in renderCard.mock.calls.at(-1)![1]).toBe(false)
+    view.rerender(<StatsBoard {...props(['원장 A', '원장 C'])} />)
+    expect(renderCard.mock.calls.at(-1)![1].skip).toEqual(['원장 A', '원장 C'])
+    expect(screen.getByText('원장 A · 원장 C 빼고 보기')).toBeTruthy()
+    view.rerender(<StatsBoard {...props([])} />)
+    expect('skip' in renderCard.mock.calls.at(-1)![1]).toBe(false)
   })
 })

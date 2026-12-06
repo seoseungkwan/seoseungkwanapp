@@ -46,6 +46,8 @@ export const DOCTORS = [
   { code: 'D1', name: '원장 A' },
   { code: 'D2', name: '원장 B' },
 ]
+/** 원장님 체크 칸 시험(원장님 셋): 셋째 원장님 원장 C와 그 환자 둘(THIRD_PATIENTS)을 더한 판 */
+export const DOCTORS3 = [...DOCTORS, { code: 'D3', name: '원장 C' }]
 
 export const CHART = {
   A: '10001',
@@ -90,7 +92,14 @@ export function retentionPatients(): FakePatient[] {
   ]
 }
 
+/** 셋째 원장님(D3) 환자: 10월 신환 둘(하나는 같은 원장님께, 하나는 다른 원장님께 다시 옴) — DOCTORS3 판에만 넣는다 */
+export const THIRD_PATIENTS: FakePatient[] = [
+  { chart: '10031', visits: [at('2026-10-06', 'D3', ['PT01'], true), at('2026-10-09', 'D3', ['PT01'])] },
+  { chart: '10032', visits: [at('2026-10-16', 'D3', ['DS060'], true), at('2026-10-21', 'D1', ['DS060'])] },
+]
+
 const appt = (chart: string, day: string, state: BoardAppt['state']): BoardAppt => ({ chart, day, staff: null, kind: null, state, made: null })
+// 예약은 그 판 환자 것만 넣는다(fakeInput이 거른다) — 셋째 원장님 환자 예약은 DOCTORS3 판에만 들어간다
 const APPTS: BoardAppt[] = [
   appt(CHART.L, '2026-10-12', 'came'),
   appt(CHART.E, '2026-10-24', 'came'),
@@ -99,12 +108,14 @@ const APPTS: BoardAppt[] = [
   appt(CHART.A, '2026-10-20', 'cancel'),
   appt(CHART.B, '2026-10-15', 'change'),
   appt(CHART.S, '2026-09-14', 'came'),
+  appt('10031', '2026-10-09', 'came'),
+  appt('10032', '2026-10-20', 'noshow'),
 ]
 
 const compact = (d: string) => d.replaceAll('-', '')
 
 /** 지어낸 환자 → 도우미 v5 답 모양(신환 표시 = fresh 날) */
-export function fakeRows(patients: readonly FakePatient[]): StatsRowsData {
+export function fakeRows(patients: readonly FakePatient[], doctors: readonly { code: string; name: string }[] = DOCTORS): StatsRowsData {
   const visits = patients.flatMap((p) => p.visits.map((v) => ({ chart: p.chart, ...v })))
   const firstOf = new Map(patients.map((p) => [p.chart, p.visits.find((v) => v.fresh === true)?.d ?? null]))
   const days = new Map<string, { visits: number; fresh: number; people: Set<string> }>()
@@ -132,20 +143,24 @@ export function fakeRows(patients: readonly FakePatient[]): StatsRowsData {
     extra: {
       visits: visits.map((v): [string, string, string, string, string | null] => [v.chart, compact(v.d), '0930', '건강보험', v.doc]),
       people: [],
-      doctors: DOCTORS.map(({ code, name }): [string, string] => [code, name]),
+      doctors: doctors.map(({ code, name }): [string, string] => [code, name]),
       doctorDays: [],
     },
   }
 }
 
 /** Worker 'board' 일 입력(그 환자들의 예약만) */
-export function fakeInput(patients: readonly FakePatient[], { range, prev }: { range: DateRange; prev: DateRange | null }): BoardComputeInput {
+export function fakeInput(
+  patients: readonly FakePatient[],
+  { range, prev }: { range: DateRange; prev: DateRange | null },
+  doctors: readonly { code: string; name: string }[] = DOCTORS,
+): BoardComputeInput {
   const charts = new Set(patients.map((p) => p.chart))
   return {
     range,
     prev,
     today: TODAY,
-    rows: fakeRows(patients),
+    rows: fakeRows(patients, doctors),
     groups: GROUPS,
     codeNames: CODE_NAMES,
     appts: APPTS.filter((a) => charts.has(a.chart)),
@@ -243,12 +258,14 @@ export const Q12: BoardPeriod = {
   today: TODAY,
 }
 
-const boardOf = (range: DateRange, prev: DateRange | null): BoardTotals => ({
+const boardOf = (range: DateRange, prev: DateRange | null, third = false): BoardTotals => ({
   v: 1,
   summary: null,
   revenue: null,
   patients: null,
-  retention: computeRetention(fakeInput(retentionPatients(), { range, prev })),
+  retention: computeRetention(
+    third ? fakeInput([...retentionPatients(), ...THIRD_PATIENTS], { range, prev }, DOCTORS3) : fakeInput(retentionPatients(), { range, prev }),
+  ),
   rx: null,
   people: null,
   ops: null,
@@ -268,18 +285,22 @@ export function monthTotals(): Partial<Record<string, BoardTotals>> {
 }
 
 const sourceCache = new Map<string, BoardSources>()
-/** 그 기간을 본 화면이 가진 자료(이 기간 board · 달 board · 날 숫자 · 저장본 wide) */
-export function retentionSources(period: BoardPeriod): BoardSources {
-  const key = JSON.stringify(period)
+/**
+ * 그 기간을 본 화면이 가진 자료(이 기간 board · 달 board · 날 숫자 · 저장본 wide).
+ * third = 원장님 셋 판(DOCTORS3 · THIRD_PATIENTS) — 이 기간 board만 바뀌고 달 board · 날 숫자는 그대로다
+ */
+export function retentionSources(period: BoardPeriod, opts: { third?: boolean } = {}): BoardSources {
+  const third = opts.third === true
+  const key = JSON.stringify([period, third])
   let src = sourceCache.get(key)
   if (src === undefined) {
     src = {
       ...blankSources(period),
-      totals: boardOf(period.range, period.prev),
+      totals: boardOf(period.range, period.prev, third),
       months: monthTotals(),
       wide: { v: 1, dropoff: WIDE_DROPOFF, values: null },
       days: retentionDays(),
-      doctors: DOCTORS,
+      doctors: third ? DOCTORS3 : DOCTORS,
       clinic: { name: '샘플정형외과의원', emr: 'bit', hours: null },
     }
     sourceCache.set(key, src)

@@ -26,6 +26,7 @@ import { blankSources, type BoardSources } from '../collect'
 
 // 원장님 탭 시험 자료(spec stats-board design.md 파일 지도 'fixtures/<탭>.ts'). 차트번호 · 이름 · 금액은 모두 지어낸 값이다.
 // 도우미 답(2026-05-01 ~ 2026-12-04, 환자 30명, 원장님 둘)을 지금 셈(doctorStats · doctorRx · computePeople)에 넣어 BoardSources를 만든다.
+// opts.doctors로 원장님 목록을 바꾸면(원장님 체크 칸 시험 — 셋 이상) 환자 i는 목록의 i % 원장님 수 번째 원장님이다(둘이면 지금 자료 그대로)
 // 치료사 카드(61~67)를 뺐으므로(REQ-10032) 예약 · 근무표 · 시행자 예약 자료는 없다
 
 export const PEOPLE_TODAY = '2026-12-05'
@@ -33,7 +34,8 @@ const DATA_FROM = '2026-05-01'
 const DATA_TO = '2026-12-04'
 const PATIENTS = 30
 
-export const PEOPLE_DOCTORS = [
+export type PeopleDoctor = { code: string; name: string }
+export const PEOPLE_DOCTORS: PeopleDoctor[] = [
   { code: '01', name: '원장 A' },
   { code: '02', name: '원장 B' },
 ]
@@ -116,19 +118,27 @@ function codesOf(i: number, day: string): string[] {
   return codes
 }
 
-const DAYS: Day[] = Array.from({ length: PATIENTS }, (_, n) => n + 1).flatMap((i) =>
-  visitDaysOf(i).map((day) => ({ chart: PEOPLE_CHARTS[i - 1]!, i, day, doc: i % 2 === 0 ? '01' : '02', codes: codesOf(i, day) })),
-)
+/** 환자 i의 원장님 = 목록의 i % 원장님 수 번째(둘이면 짝수 환자 '01' · 홀수 환자 '02') */
+const daysOf = (doctors: readonly PeopleDoctor[]): Day[] =>
+  Array.from({ length: PATIENTS }, (_, n) => n + 1).flatMap((i) =>
+    visitDaysOf(i).map((day) => ({ chart: PEOPLE_CHARTS[i - 1]!, i, day, doc: doctors[i % doctors.length]!.code, codes: codesOf(i, day) })),
+  )
+/** 목록에서 그 원장님 다음 원장님(끝이면 처음) — 둘이면 서로 */
+const nextDoc = (doctors: readonly PeopleDoctor[], code: string) => doctors[(doctors.findIndex((doctor) => doctor.code === code) + 1) % doctors.length]!.code
 const amountOf = ({ i, codes }: Day) => 10000 + i * 1000 + (codes.includes('DS060') ? 60000 : 0) + (codes.includes('INJ1') ? 20000 : 0)
 const nonPayOf = ({ codes }: Day) => (codes.includes('DS060') ? 60000 : 0) + (codes.includes('ESW1') ? 30000 : 0)
 
-function rowsData(over: { from?: string; nonPays?: boolean } = {}): StatsRowsData {
+type RowsOver = { from?: string; nonPays?: boolean; doctors?: readonly PeopleDoctor[] }
+
+function rowsData(over: RowsOver = {}): StatsRowsData {
+  const doctors = over.doctors ?? PEOPLE_DOCTORS
+  const days = daysOf(doctors)
   const visits: [string | null, string, string | null, string, string | null][] = []
-  for (const day of DAYS) {
+  for (const day of days) {
     visits.push([day.chart, ymd(day.day), `${pad(8 + ((day.i + Number(day.day.slice(8))) % 12))}30`, '건강보험', day.doc])
-    if (day.i % 7 === 0) visits.push([day.chart, ymd(day.day), `${pad(9 + (day.i % 9))}10`, '건강보험', day.doc === '01' ? '02' : '01'])
+    if (day.i % 7 === 0) visits.push([day.chart, ymd(day.day), `${pad(9 + (day.i % 9))}10`, '건강보험', nextDoc(doctors, day.doc)])
   }
-  for (let m = 0; m < 7; m++) visits.push([null, ymd(`${addMonths('2026-05', m)}-15`), '1100', '건강보험', '02'])
+  for (let m = 0; m < 7; m++) visits.push([null, ymd(`${addMonths('2026-05', m)}-15`), '1100', '건강보험', doctors[1]!.code])
   const nonPays = over.nonPays ?? true
   return {
     v: nonPays ? 7 : 6,
@@ -136,26 +146,26 @@ function rowsData(over: { from?: string; nonPays?: boolean } = {}): StatsRowsDat
     to: DATA_TO,
     summary: { visits: visits.length, patients: PATIENTS, newPatients: 20, noChart: 7, duplicate: 0, noFirst: 0 },
     days: [],
-    patientDays: DAYS.map((day) => {
+    patientDays: days.map((day) => {
       const first = firstOf(day.i)
       return [day.chart, ymd(day.day), day.i % 7 === 0 ? 2 : 1, ymd(first), 0, first === day.day ? 1 : 0]
     }),
     codes: CODE_NAMES,
-    rows: DAYS.flatMap((day) => day.codes.map((code): [string, string, string, string] => [day.chart, ymd(day.day), code, ymd(firstOf(day.i))])),
+    rows: days.flatMap((day) => day.codes.map((code): [string, string, string, string] => [day.chart, ymd(day.day), code, ymd(firstOf(day.i))])),
     report: { daily: [], monthly: [] },
     extra: {
       visits,
       people: PEOPLE_CHARTS.map((chart) => [chart, null, null]),
-      doctors: PEOPLE_DOCTORS.map(({ code, name }) => [code, name]),
-      doctorDays: DAYS.map((day) => [ymd(day.day), day.doc, amountOf(day)]),
-      pays: DAYS.map((day) => [day.chart, ymd(day.day), amountOf(day)]),
+      doctors: doctors.map(({ code, name }) => [code, name]),
+      doctorDays: days.map((day) => [ymd(day.day), day.doc, amountOf(day)]),
+      pays: days.map((day) => [day.chart, ymd(day.day), amountOf(day)]),
       doses: [],
-      ...(nonPays ? { sexes: [], dx: [], nonPays: DAYS.map((day): [string, string, number] => [day.chart, ymd(day.day), nonPayOf(day)]) } : {}),
+      ...(nonPays ? { sexes: [], dx: [], nonPays: days.map((day): [string, string, number] => [day.chart, ymd(day.day), nonPayOf(day)]) } : {}),
     },
   }
 }
 
-export function peopleInput(range: { from: string; to: string }, over: { from?: string; nonPays?: boolean } = {}): BoardComputeInput {
+export function peopleInput(range: { from: string; to: string }, over: RowsOver = {}): BoardComputeInput {
   return { range, prev: null, today: PEOPLE_TODAY, rows: rowsData(over), groups: DEFS, codeNames: {}, appts: [] }
 }
 
@@ -188,8 +198,16 @@ const mixOf = (people: number, visits: number): PatientMix => ({
   town: [],
 })
 
-function bitOf(range: { from: string; to: string }): SnapshotBitBody {
-  const data = rowsData()
+// 원장님별 Block·물리치료(51) 줄 숫자: 원장님 차례대로(둘이면 지금 자료 그대로)
+const SUNAP_SPLIT: [number, number][] = [
+  [700, 18],
+  [500, 12],
+  [300, 9],
+  [200, 6],
+]
+
+function bitOf(range: { from: string; to: string }, doctors: readonly PeopleDoctor[]): SnapshotBitBody {
+  const data = rowsData({ doctors })
   const ids = createPatientIds()
   const extra = toStatsExtra(data, ids)!
   toConsumptionRows(data, ids)
@@ -200,10 +218,10 @@ function bitOf(range: { from: string; to: string }): SnapshotBitBody {
     doctors: doctorStats({ ...range, visits: extra.visits, first: toFirstVisits(data, ids), doctors: extra.doctors, pays: toPatientPays(data, ids) }),
     sunap: { ...RATES(1200, 30), pt_n: 410 },
     sunapDoctors: {
-      rows: [
-        { code: '01', label: '원장 A', rates: RATES(700, 18) },
-        { code: '02', label: '원장 B', rates: RATES(500, 12) },
-      ],
+      rows: doctors.map((doctor, k) => {
+        const [visits, first] = SUNAP_SPLIT[k % SUNAP_SPLIT.length]!
+        return { code: doctor.code, label: doctor.name, rates: RATES(visits, first) }
+      }),
       total: RATES(1200, 30),
     },
     period: null,
@@ -211,8 +229,8 @@ function bitOf(range: { from: string; to: string }): SnapshotBitBody {
   }
 }
 
-function doctorRxOf(range: { from: string; to: string }) {
-  const data = rowsData()
+function doctorRxOf(range: { from: string; to: string }, doctors: readonly PeopleDoctor[]) {
+  const data = rowsData({ doctors })
   const ids = createPatientIds()
   const extra = toStatsExtra(data, ids)!
   return doctorRx({
@@ -229,8 +247,9 @@ function doctorRxOf(range: { from: string; to: string }) {
 }
 
 // 날 저장 줄(1회 신환 코드 보기 onceDoctorsView · 코드 찾기 목록): 도수 신환이 있는 날만
-function savedDays(): DayPayload[] {
-  return DAYS.filter((day) => day.codes.includes('DS060') && day.day === firstOf(day.i) && compareYmd(day.day, '2026-05-01') >= 0).map((day) => {
+function savedDays(doctors: readonly PeopleDoctor[]): DayPayload[] {
+  const nameOf = (code: string) => doctors.find((doctor) => doctor.code === code)!.name
+  return daysOf(doctors).filter((day) => day.codes.includes('DS060') && day.day === firstOf(day.i) && compareYmd(day.day, '2026-05-01') >= 0).map((day) => {
     const month = monthOf(day.day)
     const end = monthRange(month).to
     const once = day.i % 2
@@ -241,7 +260,7 @@ function savedDays(): DayPayload[] {
       partial: false,
       totals: { patients: 4, newPatients: 1, returning: 3, unknown: 0 },
       rx: [
-        { code: 'DS060', name: '도수치료 60분', type: '', patients: 1, newPatients: 1, returning: 0, monthOnce: once, onceDoctors: [{ name: day.doc === '01' ? '원장 A' : '원장 B', newPatients: 1, once }] },
+        { code: 'DS060', name: '도수치료 60분', type: '', patients: 1, newPatients: 1, returning: 0, monthOnce: once, onceDoctors: [{ name: nameOf(day.doc), newPatients: 1, once }] },
         { code: 'PT1', name: '물리치료', type: '', patients: 3, newPatients: 0, returning: 3 },
       ],
       groups: [],
@@ -256,38 +275,49 @@ const GOALS: DoctorGoal[] = [
   { month: '2026-11', doctor: '원장 B', visits: 50, newPatients: null, revenue: 2500000 },
   { month: '2026-12', doctor: '원장 A', visits: 10, newPatients: 2, revenue: 500000 },
 ]
+/** 셋째 원장님부터는 11월 내원 · 매출 목표 하나씩 더한다(둘이면 지금 목표 그대로) */
+const goalsOf = (doctors: readonly PeopleDoctor[]): DoctorGoal[] => [
+  ...GOALS,
+  ...doctors.slice(2).map((doctor): DoctorGoal => ({ month: '2026-11', doctor: doctor.name, visits: 40, newPatients: null, revenue: 2000000 })),
+]
 
 /** 저장본 m 열쇠마다(그 달 전체, 끝은 자료 끝 날까지) 원장님 탭 합계 */
-function monthTotals(): Partial<Record<string, BoardTotals>> {
+function monthTotals(doctors: readonly PeopleDoctor[]): Partial<Record<string, BoardTotals>> {
   const months: Partial<Record<string, BoardTotals>> = {}
   for (let month = monthOf(DATA_FROM); compareYmd(`${month}-01`, DATA_TO) <= 0; month = addMonths(month, 1)) {
     const { from, to } = monthRange(month)
-    months[month] = board(computePeople(peopleInput({ from, to: compareYmd(to, DATA_TO) < 0 ? to : DATA_TO })))
+    months[month] = board(computePeople(peopleInput({ from, to: compareYmd(to, DATA_TO) < 0 ? to : DATA_TO }, { doctors })))
   }
   return months
 }
 
 /**
  * 원장님 탭 BoardSources. longShort = 최근 6달 첫날을 덮지 못한 답(58 빈 자리),
- * noNonPay = 비급여 줄 없는 답(도우미 0.18.0 미만, 59 빈 자리)
+ * noNonPay = 비급여 줄 없는 답(도우미 0.18.0 미만, 59 빈 자리), doctors = 원장님 목록(없으면 원장 A · 원장 B)
  */
-export function peopleSources(p: BoardPeriod = PEOPLE_PERIODS.last, opts: { longShort?: boolean; noNonPay?: boolean } = {}): BoardSources {
+export function peopleSources(
+  p: BoardPeriod = PEOPLE_PERIODS.last,
+  opts: { longShort?: boolean; noNonPay?: boolean; doctors?: readonly PeopleDoctor[] } = {},
+): BoardSources {
+  const doctors = opts.doctors ?? PEOPLE_DOCTORS
   const to = compareYmd(p.range.to, DATA_TO) < 0 ? p.range.to : DATA_TO
   const range = { from: p.range.from, to }
-  const people = computePeople(peopleInput(range, { ...(opts.longShort ? { from: '2026-08-01' } : {}), ...(opts.noNonPay ? { nonPays: false } : {}) }))
+  const people = computePeople(
+    peopleInput(range, { ...(opts.longShort ? { from: '2026-08-01' } : {}), ...(opts.noNonPay ? { nonPays: false } : {}), ...(opts.doctors ? { doctors } : {}) }),
+  )
   return {
     ...blankSources(p),
     totals: board(people),
-    months: monthTotals(),
-    bit: bitOf(range),
-    doctorRx: doctorRxOf(range),
+    months: monthTotals(doctors),
+    bit: bitOf(range, doctors),
+    doctorRx: doctorRxOf(range, doctors),
     lines: PEOPLE_LINES,
-    days: savedDays(),
+    days: savedDays(doctors),
     sunap: { closed: [], groups: 'chosen', onReread: () => {} },
     rxGroups: PEOPLE_RX_GROUPS,
-    doctors: PEOPLE_DOCTORS,
+    doctors,
     clinic: { name: '시험 의원', emr: 'bit', hours: null },
-    server: { adCosts: [], doctorGoals: GOALS, groupGoals: [], peers: null },
+    server: { adCosts: [], doctorGoals: goalsOf(doctors), groupGoals: [], peers: null },
     helper: { version: '0.18.0', board: true },
   }
 }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardItem } from '@/types/statsBoard'
 import { opsData } from './fixtures/ops'
+import { skipBoard } from './fixtures/skip'
 import { cardModel, MODELS, NOT_READY } from './models'
 import { BOARD_ITEMS, BOARD_TABS, itemById, itemsOf } from './registry'
 import { codeNamesOf, makeRenderCard, renderValue, rxPickOf, type CardEnv } from './renderCard'
@@ -174,5 +175,35 @@ describe('AC-10025.4 renderValue — 위 4칸 · 접힌 줄 값', () => {
   it('AC-10025.4: 숫자가 없으면 한 줄 글을 그린다', () => {
     render(<>{renderValue({ num: null, phrase: '목표 82%', delta: null }, 'fold')}</>)
     expect(document.body.textContent).toBe('목표 82%')
+  })
+})
+
+// 원장님 체크 칸(spec stats-board AC-10044.9, design.md §28): 카드 자리(CardSlot)는 처음 받은 ctx를 쥐지만(카드마다 처방 고르기),
+// 뺀 원장님(skip)은 늘 지금 받은 ctx 값으로 모델을 그린다 — 체크를 바꾸면 탭을 다시 열지 않아도 그 자리에서 다시 그린다
+describe('AC-10044.9 renderCard — 체크를 바꾸면 그 자리에서 다시 그림', () => {
+  it('AC-10044.9: 같은 카드 자리에 skip이 달라진 ctx가 오면 새 skip으로 다시 그리고, skip이 빠지면 다시 모두 그린다', () => {
+    const data = skipBoard()
+    const item = itemById('c50')!
+    const draw = makeRenderCard(env({ data }))
+    const view = render(<>{draw(item, ALL, 'stats', hooks())}</>)
+    const card = () => document.getElementById('stats-c50')!
+    const first = card()
+    expect(first.textContent).toContain('원장 C')
+    view.rerender(<>{draw(item, { ...ALL, skip: ['원장 C'] }, 'stats', hooks())}</>)
+    expect(card()).toBe(first) // 새 자리가 아니라 같은 자리
+    expect(card().textContent).not.toContain('원장 C')
+    expect(card().textContent).toContain('원장 A')
+    view.rerender(<>{draw(item, ALL, 'stats', hooks())}</>)
+    expect(card().textContent).toContain('원장 C')
+  })
+
+  it('AC-10044.9: 보고 미리 보기 카드도 지금 ctx의 skip을 따른다', () => {
+    const data = skipBoard()
+    const item = itemById('c56')!
+    const draw = makeRenderCard(env({ data }))
+    const view = render(<>{draw(item, ALL, 'preview')}</>)
+    expect(document.getElementById('preview-c56')!.textContent).toContain('원장 C')
+    view.rerender(<>{draw(item, { ...ALL, skip: ['원장 C'] }, 'preview')}</>)
+    expect(document.getElementById('preview-c56')!.textContent).not.toContain('원장 C')
   })
 })
