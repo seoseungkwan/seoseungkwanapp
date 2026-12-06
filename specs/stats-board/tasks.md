@@ -417,3 +417,19 @@
 - Files: src/components/stats/StatsScreen.tsx, src/components/stats/docSkipWiring.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/export/html.ts, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/download.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/viewer.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/css.ts, src/components/stats/board/export/summaryLines.ts, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/report/InjWeekSection.tsx, src/components/stats/report/InjWeekSection.test.tsx
 - Tests: src/components/stats/docSkipWiring.test.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/summaryLines.test.ts, src/components/stats/report/InjWeekSection.test.tsx
 - TDD: required — design.md §28 화면 잇기. TASK-50 · TASK-51을 합친 뒤 한다.
+
+## TASK-53: 진료·처방 탭 처방 묶음 카드
+- Phase: 19
+- REQ: REQ-10045
+- AC: AC-10045.1, AC-10045.2, AC-10045.3, AC-10045.4, AC-10045.5
+- Files: src/components/stats/board/GroupEditCard.tsx, src/components/stats/board/GroupEditCard.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/groupEditWiring.test.tsx, e2e/treatment-trend-privacy.spec.ts
+- Tests: src/components/stats/board/GroupEditCard.test.tsx, src/components/stats/groupEditWiring.test.tsx
+- TDD: required — design.md §29. `TreatmentGroupEditor`는 고치지 않고 그대로 부른다. `StatsScreen.test.tsx` · `viewMode.test.tsx` · `injPaper.test.tsx` · `docSkipWiring.test.tsx`가 그대로 통과해야 한다. `e2e/treatment-trend-privacy.spec.ts`(묶음 저장 요청 칸 검사, AC-1213.4 · AC-3713.1/2)는 탭 이름 `진료·처방` · 고치기 제목 `처방 묶음 · 묶음 고치기`로만 고친다(실제 Supabase가 있어야 돌아 이 PC에서는 형식 검사 `npx tsc --noEmit -p .`만).
+
+## TASK-54: 좁은 카드 가로 막대 두 줄
+- Phase: 19
+- REQ: REQ-10046
+- AC: AC-10046.1, AC-10046.2
+- Files: src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/HBars.test.tsx, src/components/stats/board/viz/Viz.test.tsx
+- Tests: src/components/stats/board/viz/HBars.test.tsx
+- TDD: required — design.md §30. 지금 `Viz.test.tsx`의 가로 막대 시험(막대 길이 · 값 글)이 그대로 통과해야 한다(class를 보는 시험이 있어 바뀌면 그 줄만 고친다). jsdom은 컨테이너 쿼리를 계산하지 않으므로, 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1024 · 1440 사진을 찍어 `scrollWidth ≤ innerWidth`와 작은 카드 막대 두 줄을 확인한다(AC-10046.2).

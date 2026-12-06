@@ -770,7 +770,7 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 ## 27. 주차별 치료 현황 종이 되살리기 (TASK-50, REQ-10043, 12-06)
 - 12-05 TASK-21이 옛 탭 9개(`StatsSections`)를 새 탭 틀로 바꾸며 그 안의 `InjWeekSection` 부르기 · `injCard` · `useSavedInjWeek` · `useInjGroupPick` · `loadedOn`을 지웠고, TASK-23이 `StatsSections.tsx`를 지웠다. 부품 · 저장 · 저장본 읽기 코드는 남아 있다(저절로 저장은 계속 돎).
 - `StatsScreen`: 개편 전 `fafdaa36^` 줄 그대로 `loadedOn` 상태(`readParts` keepAt 조각에서 `setLoads` · `setLoadedAt`과 함께 `todayInKorea()`) · `savedInj` · `injWho` · `injPick` · `injCard`를 되살리고(`tab === 'report'` → `view === 'report'`), `StatsBoard`의 `report` 칸에 `<>{ReportPane}{!uis && injCard !== undefined && <InjWeekSection … />}</>`로 둔다. `onEditGroups = () => setView('rx')`.
-- 위험: 처방 묶음을 고치는 화면(`TreatmentGroupEditor`)이 새 탭 틀에 없다(개편 때 함께 빠짐). [묶음 고치기]는 진료·처방 탭으로 옮기기만 한다 — 묶음 고치기 되살리기는 범위 밖(사용자에게 따로 알림).
+- 위험: 처방 묶음을 고치는 화면(`TreatmentGroupEditor`)이 새 탭 틀에 없다(개편 때 함께 빠짐). [묶음 고치기]는 진료·처방 탭으로 옮기기만 한다 — 묶음 고치기는 §29(TASK-53)에서 진료·처방 탭 첫 묶음 앞(`lead.rx`) 카드로 되살린다.
 
 ## 28. 통계 탭 원장님 체크 칸 (TASK-51 · TASK-52, REQ-10044, 12-06)
 - 시안 docs/mockups/board-doctor-check(`?s=board|all|report|html`). 시안에만 있던 것 가운데 범위 밖에 적은 다섯은 넣지 않는다(지금 모양 그대로).
@@ -780,3 +780,14 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 - 화면 잇기(TASK-52): `StatsScreen`이 `useDocSkip(doctorNames(boardData))`를 들고(줄이 보일 때 — 이름 둘 이상 — 만 종이에 skip을 넘김) `StatsBoard docs` · `ReportPane`(미리 보기 ctx · 머리 꼬리표 · 인쇄 · [HTML로 받기]의 skip) · `InjWeekSection skip`에 넘긴다. `Preview`는 새 prop `skipTag?: string | null`을 머리 아래 줄 뒤에 둔다. `ExportPayload`에 `skip: string[]`, `buildHtml`/다운로드가 싣고 `viewer.tsx`가 받은 `skip`을 글자 배열로 거른 뒤(아니면 []) `ReportView`가 ctx · 단추 줄 · 머리 꼬리표에 쓴다. 꼬리표 모양은 `export/css.ts`에 있는 `bv-*` 글자 칸을 다시 쓰고, 없으면 css.ts에 하나 더한다.
 - 위험: 원장님 이름 출처 — `clinic.doctors`는 board 합계의 코드 → 이름(같은 셈이 둘이면 `docLabel(코드)`)이라 비트 원장님 표 이름과 다를 수 있고, board 합계가 없으면(옛 도우미) 목록이 비어 줄이 없다(그때는 빼기 없이 지금처럼). 보는 기간 밖에만 있는 원장님(c52 6달 · c60 목표)은 뺄 수 없다. 보고 · 받기 자료는 위 기간과 같은 원장님 목록을 쓴다.
 - 위험: 모델 수가 많다(원장님 줄 카드 15장 남짓 + 요약 · 재방문 · 진료·처방 · 운영 탭의 원장님 줄) → AC-10044.4의 '모든 카드 JSON에 뺀 이름 없음' 시험 하나가 빠진 곳을 잡는다. fixture는 원장님 셋 이상(없으면 fixture에 더함).
+
+## 29. 진료·처방 탭 처방 묶음 카드 (TASK-53, REQ-10045, 12-06)
+- 시안 docs/mockups/board-group-edit(`?s=rx|edit|saved|empty`). 새 부품 `src/components/stats/board/GroupEditCard.tsx` — props `{ groups: StatsRxGroupsView; input: StatsInput | null; today: string; revision: number }`. 안은 옛 `TreatmentTrendSection`의 고치기 부분만 옮긴다(editing · triedSave · 저장 글 상태 — `savedNote`는 쓰지 않고 AC-10045.4 고정 글, 초점 옮기기, `groupCodeLines`, lines/counts 메모, save/close). 표 · 다시 불러오기 안내 · 아래 안내는 옮기지 않는다(처방별 카드가 대신함). 카드 겉은 보드 카드와 같은 토큰(`bg-surface` · `rounded-st` · `shadow-st-card` 등, 시안 따름), 단추는 `ds.button.secondarySmall`.
+- 종이에서 올 때 초점(AC-10045.5): `StatsBoard`가 `TabBody key={view}`라 카드는 탭을 바꿀 때마다 새로 만들어진다. 그래서 한 번 쓰는 표시로 한다: `StatsScreen`의 `const [rxFocus, setRxFocus] = useState(false)`, 종이 `onEditGroups = () => { setRxFocus(true); setView('rx') }`, 카드에 `focusOnMount={rxFocus}` · `onFocused={() => setRxFocus(false)}`. 카드는 처음 그린 뒤(effect) `focusOnMount`면 제목(`tabIndex=-1`, 붙는 줄 아래로 가리지 않게 `GroupBlock`의 `SCROLL_MARGIN`과 같은 class)에 초점 + `scrollIntoView({ block: 'start' })` 뒤 `onFocused()`. 시험: 종이에서 옴 → 제목 초점, 그 뒤 다른 탭 → 진료·처방 탭 누름 → 제목 초점 아님.
+- 소스 검사: `GroupEditCard.test.tsx`에 옛 AC-1213.1과 같은 글 검사(브라우저 저장소 · 쿠키 · console · `fetch(` 없음)를 둔다.
+- `StatsScreen`: `lead`를 `{ ...(uis && input !== null ? { patients: <UisLead …/> } : {}), ...(uis ? {} : { rx: <GroupEditCard groups={groups} input={data.input} today={today} revision={data.revision} focusOnMount={rxFocus} onFocused={…} /> }) }`로. 다른 곳은 그대로.
+- 위험: 저장된 줄이 없는 의원은 훅이 불러온 날로 제안 묶음을 만들어 이름 줄에 보인다(빈 목록을 저장해도 제안이 다시 보임 — 지금 훅 동작 그대로). 저장 뒤 보드 카드 숫자는 불러올 때의 묶음으로 센 것이라 다시 불러와야 바뀐다 — 저장 글이 그것을 말한다. 고치기 부품 · 묶음 훅 · 저장 경로는 바꾸지 않는다.
+
+## 30. 좁은 카드 가로 막대 두 줄 (TASK-54, REQ-10046, 12-06)
+- `viz/Blocks.tsx` `HBarsBlock`: 뿌리 `div`에 `@container`, 줄은 `grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 @2xs:grid-cols-[104px_minmax(0,1fr)_auto] @2xs:gap-x-3 @2xs:gap-y-0`류, 막대 칸은 `col-span-2 order-last @2xs:col-span-1 @2xs:order-none`류(정확한 class는 일꾼이 Tailwind 4 컨테이너 변형으로 정함 — `@2xs` = 18rem). 값 칸 `min-w-16`은 넓을 때만. DOM 차례(이름 · 막대 · 값)는 그대로 둬도 되고, 화면 읽기 차례가 이름 → 값 → 막대가 되도록 바꿔도 된다.
+- 받은 HTML은 `readSheets`가 앱 CSS 규칙 글(컨테이너 규칙 포함)을 담으므로 따로 할 일 없음. 위험: 다른 카드(M · L, 보고 미리 보기 넓은 칸)는 288px 이상이라 지금 그대로.
