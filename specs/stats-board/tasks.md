@@ -369,3 +369,11 @@
 - Files: src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx
 - Tests: src/components/autoUpload/AutoUpload.test.tsx
 - TDD: required — design.md §24. TASK-45(bitLane wantBackground)를 합친 뒤 내 폴더에서 한다.
+
+## TASK-47: 마지막 검토 뒤 고침 — 예약 갱신 · 쉼 끝 · 숨은 탭 · 구글 시트 · 깸 줄
+- Phase: 14
+- REQ: REQ-10039
+- AC: AC-10039.10, AC-10039.11, AC-10039.12, AC-10039.13, AC-10039.14
+- Files: src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.ts, src/components/calendar/useCalendarWorker.test.ts, src/components/gsheet/auto/sheetAuto.ts, src/components/gsheet/auto/GoogleSheetAuto.tsx, src/components/gsheet/auto/GoogleSheetAuto.test.tsx
+- Tests: src/components/claim/useBridge.test.ts, src/lib/bridge/workerSink.test.ts, src/components/calendar/useCalendarWorker.test.ts, src/components/gsheet/auto/GoogleSheetAuto.test.tsx
+- TDD: required — design.md §24 TASK-47.
