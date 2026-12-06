@@ -47,7 +47,8 @@ const draw = (view: InjPaperView, rate: InjRateView) => render(<InjRatePaper vie
 const parts = (root: Element, name: string) => [...root.querySelectorAll(`[data-part="${name}"]`)] as HTMLElement[]
 const one = (root: Element, name: string) => parts(root, name)[0]!
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
-const CAT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5']
+// 원장님 색 열 가지(stats-board AC-10048.3) — 줄의 color k mod 10
+const CAT = Array.from({ length: 10 }, (_, k) => `bg-st-doc-${k + 1}`)
 
 afterEach(cleanup)
 

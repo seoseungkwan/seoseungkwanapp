@@ -729,7 +729,11 @@ const ST_COLORS = [
   'st-f90', 'st-ret', 'st-ref', 'st-ref-2', 'st-warn-ink',
   'st-h0', 'st-h1', 'st-h2', 'st-h3', 'st-h4', 'st-h5',
   'st-up', 'st-up-soft', // inj-week AC-8403.2 오름 빨강(주사치료 현황 종이 ▲)
+  // stats-board AC-10048.1 원장님 색 12가지(여러 줄 · 쌓은 칸 · 원 그래프 · 주차별 종이 원장님 색)
+  ...Array.from({ length: 12 }, (_, k) => `st-doc-${k + 1}`),
 ]
+// 원장님 색은 SVG 선 · 칠도 쓴다(주차별 종이 그래프, design.md §32 '색') — 이 열두 토큰만 fill · stroke를 허용하고 다른 st-* 토큰의 fill · stroke는 지금처럼 막는다
+const ST_DOC_SVG = ['fill', 'stroke'].flatMap((kind) => Array.from({ length: 12 }, (_, k) => `${kind}-st-doc-${k + 1}`))
 const ST_TEXT_SIZES = ['15', '17', '18', '22', '34', '40']
 // 움직임 이름 일곱(globals.css가 정의한다, design.md 5-3)
 const ST_MOTIONS = ['st-move-period', 'st-move-heat', 'st-move-toggle', 'st-donut', 'st-rise', 'st-tag-in', 'st-flash']
@@ -740,6 +744,7 @@ const STATS_SCREEN_CLASSES = new Set([
   'shadow-st-card',
   ...ST_TEXT_SIZES.map((size) => `text-st-${size}`),
   ...['text', 'bg', 'border'].flatMap((kind) => ST_COLORS.map((color) => `${kind}-${color}`)),
+  ...ST_DOC_SVG,
   ...ST_MOTIONS,
 ])
 // 통계 화면 파일의 클래스 하나에서 허용분을 뗀다: 경계 넷을 지우고, 허용 클래스(색 투명도 /N 포함)는 늘 통과하는 'block'으로 바꾼다.
@@ -1139,6 +1144,17 @@ describe('AC-4416.2·AC-4416.3: 규칙 — 통계 화면 예외는 정한 파일
     // 검사 자체가 잡는다
     for (const t of ['bg-st-f90', 'text-st-34', 'st-donut', 'max-[380px]:hidden', 'rounded-st-sm']) expect(usesStats(t), t).toBe(true)
     for (const t of ['bg-accent', 'text-small', 'stroke-current', 'max-md:hidden', 'rounded-control']) expect(usesStats(t), t).toBe(false)
+  })
+
+  it('AC-10048.1 · AC-4416.2: 통계 화면 파일은 원장님 색 st-doc-1~12의 text · bg(투명도 /28 포함) · border · fill · stroke를 쓰고, 다른 st-* 토큰의 fill · stroke(fill-st-f90 · stroke-st-ink)와 없는 열셋째(bg-st-doc-13)는 그대로 잡는다', () => {
+    const docs = Array.from({ length: 12 }, (_, k) => `st-doc-${k + 1}`)
+    const ok = docs.flatMap((doc) => [`text-${doc}`, `bg-${doc}`, `bg-${doc}/28`, `border-${doc}`, `fill-${doc}`, `stroke-${doc}`])
+    for (const file of ['src/components/stats/report/InjWeekPaper.tsx', 'src/components/stats/board/viz/Charts.tsx', 'src/components/revenue/B.tsx']) {
+      expect(fileBreaksIn(file, ok.join(' ')), file).toEqual([])
+      for (const bad of ['fill-st-f90', 'stroke-st-ink', 'fill-st-h3', 'bg-st-doc-13', 'fill-st-doc-13', 'stroke-st-doc']) expect(fileBreaksIn(file, bad).length, `${file}: ${bad}`).toBeGreaterThan(0)
+    }
+    // 목록 밖 파일은 원장님 색도 잡는다
+    for (const cls of ['bg-st-doc-1', 'text-st-doc-12', 'fill-st-doc-10', 'stroke-st-doc-10']) expect(fileBreaksIn('src/components/claim/x.tsx', cls), cls).toContain(`${cls} (통계 화면 토큰)`)
   })
 
   it('AC-4416.2: 움직임 이름 일곱은 globals.css가 정의하는 이름 그대로다', () => {

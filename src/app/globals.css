@@ -114,6 +114,18 @@
   --color-st-h5: var(--st-h5);
   --color-st-up: var(--st-up);
   --color-st-up-soft: var(--st-up-soft);
+  --color-st-doc-1: var(--st-doc-1);
+  --color-st-doc-2: var(--st-doc-2);
+  --color-st-doc-3: var(--st-doc-3);
+  --color-st-doc-4: var(--st-doc-4);
+  --color-st-doc-5: var(--st-doc-5);
+  --color-st-doc-6: var(--st-doc-6);
+  --color-st-doc-7: var(--st-doc-7);
+  --color-st-doc-8: var(--st-doc-8);
+  --color-st-doc-9: var(--st-doc-9);
+  --color-st-doc-10: var(--st-doc-10);
+  --color-st-doc-11: var(--st-doc-11);
+  --color-st-doc-12: var(--st-doc-12);
   --radius-st: var(--st-r);
   --radius-st-sm: var(--st-r-sm);
   --shadow-st-card: var(--st-card-shadow);
@@ -302,6 +314,20 @@
   /* 주차별 주사치료 현황 종이의 오름(▲) 빨강 — 글·옅은 바탕(inj-week AC-8403.2, 사용자 '상승 빨간'). 내림(▼)은 accent. 다른 통계 칸은 positive/negative 그대로 */
   --st-up: #C81E1E;
   --st-up-soft: #FDECEC;
+  /* 원장님 색 12가지(stats-board REQ-10048, 시안 board-many-doctors '정한 것' 1): 여러 줄 · 쌓은 칸 · 원 그래프 색 차례와 주차별 종이 원장님 색(앞 10색).
+     1 · 2번은 위 --accent · --st-f90과 같은 값, 앞 4색은 색이 약한 눈에도 잘 갈린다 */
+  --st-doc-1: #2563EB;
+  --st-doc-2: #0D9488;
+  --st-doc-3: #EA580C;
+  --st-doc-4: #9F1239;
+  --st-doc-5: #C026D3;
+  --st-doc-6: #65A30D;
+  --st-doc-7: #7C3AED;
+  --st-doc-8: #B7791F;
+  --st-doc-9: #0284C7;
+  --st-doc-10: #92400E;
+  --st-doc-11: #DB2777;
+  --st-doc-12: #15803D;
   --st-r: 14px;
   --st-r-sm: 8px;
   --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);

@@ -101,7 +101,8 @@ const one = (root: Element, name: string) => parts(root, name)[0]!
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
 const footNo = (sheet: Element) => one(sheet, 'foot').lastElementChild!.textContent
 const bandTitle = (sheet: Element) => within(one(sheet, 'band')).getByRole('heading', { level: 4 }).textContent
-const CAT = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5']
+// 원장님 색 열 가지(stats-board AC-10048.3) — 줄의 color k mod 10
+const CAT = Array.from({ length: 10 }, (_, k) => `bg-st-doc-${k + 1}`)
 
 afterEach(cleanup)
 
@@ -175,8 +176,10 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
         for (const td of tr.querySelectorAll('td')) expect(classes(td)).not.toContain('border-t')
       }
     })
-    // 여섯째 원장님(색 5)은 다시 첫 색
-    expect(classes(one(rows[5]!.querySelector('td')!, 'dot'))).toContain('bg-cat-1')
+    // 여섯째 원장님(색 5)은 여섯째 색(원장님 색이 열 가지라 다시 돌지 않음, AC-10048.3) — 일곱 분 점이 모두 다르다
+    expect(classes(one(rows[5]!.querySelector('td')!, 'dot'))).toContain('bg-st-doc-6')
+    const dots = rows.slice(0, 7).map((tr) => classes(one(tr.querySelector('td')!, 'dot')).find((name) => name.startsWith('bg-st-doc-')))
+    expect(new Set(dots).size).toBe(7)
   })
 
   it('AC-2575.1: 전환율 칸 = 글 + 옆 얇은 막대(원장님 줄 = 원장님 색, 병원 전체 = 진한 회색, 폭 = bar) + 아래 작은 글(옅은 · 9.5px). 다른 칸은 막대 · 작은 글 없음', () => {
@@ -213,7 +216,7 @@ describe('AC-2575.1: 신환 따라가기 절 — 구조', () => {
     // 병원 전체 막대 0.75 → 75%, 가나 원장 0.5 → 50%
     const totalBar = rows[3]!.querySelectorAll('td')[CONVERT + 1]!.querySelector('[data-bar]') as HTMLElement
     expect(totalBar.style.width).toBe('75%')
-    expect(classes(totalBar)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^bg-cat-/)]))
+    expect(classes(totalBar)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^bg-(?:cat|st-doc)-/)]))
     expect((rows[0]!.querySelectorAll('td')[CONVERT + 1]!.querySelector('[data-bar]') as HTMLElement).style.width).toBe('50%')
   })
 
