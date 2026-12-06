@@ -7,18 +7,23 @@ import { VIEW_HIDDEN_TABS, isAdminScreen, isViewBlockedPath } from './viewPaths'
 // 관리자 화면(/admin과 그 아래)은 의원과 상관없어 보는 중에도 띠·숨김이 없다. menu.ts는 읽기만 한다(고치지 않음)
 
 const HIDDEN = ['/calendar', '/patients', '/claim']
+// schedule AC-10111.4: 그 세 주소 다음 끝에 일정(/schedule, MENU 밖 SCHEDULE_TAB)이 더해졌다 — 앞 셋의 뜻·차례는 그대로
+const MENU_PART = (paths: readonly string[]) => paths.slice(0, 3)
 
 describe('AC-8007.3 VIEW_HIDDEN_TABS — 예약·환자·청구, MENU 차례', () => {
-  it('AC-8007.3: 예약·환자·청구 세 주소이고, 차례는 menu.ts MENU 차례다', () => {
+  it('AC-8007.3·AC-10111.4: 예약·환자·청구 세 주소이고, 차례는 menu.ts MENU 차례다(그다음 끝에 일정)', () => {
     const inMenuOrder = MENU.filter((item) => HIDDEN.includes(item.path)).map((item) => item.path)
     expect(inMenuOrder).toHaveLength(3)
-    expect([...VIEW_HIDDEN_TABS]).toEqual(inMenuOrder)
-    expect([...VIEW_HIDDEN_TABS].sort()).toEqual([...HIDDEN].sort())
+    expect(MENU_PART(VIEW_HIDDEN_TABS)).toEqual(inMenuOrder)
+    expect(MENU_PART(VIEW_HIDDEN_TABS).sort()).toEqual([...HIDDEN].sort())
+    expect(VIEW_HIDDEN_TABS.at(-1)).toBe('/schedule')
+    expect(VIEW_HIDDEN_TABS).toHaveLength(4)
   })
 
-  it('AC-8007.3: 세 주소는 MENU의 예약·환자·청구 탭이다', () => {
-    const labels = VIEW_HIDDEN_TABS.map((path) => MENU.find((item) => item.path === path)?.label)
+  it('AC-8007.3·AC-10111.4: 앞 세 주소는 MENU의 예약·환자·청구 탭이다(끝 /schedule은 MENU 밖)', () => {
+    const labels = MENU_PART(VIEW_HIDDEN_TABS).map((path) => MENU.find((item) => item.path === path)?.label)
     expect([...labels].sort()).toEqual(['예약', '청구', '환자'].sort())
+    expect(MENU.map((item) => item.path as string)).not.toContain('/schedule')
   })
 })
 

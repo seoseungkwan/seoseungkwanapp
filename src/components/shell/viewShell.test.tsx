@@ -30,7 +30,8 @@ const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다
 const KEY = '33333333-3333-4333-8333-333333333333'
 const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
 // 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '공지사항']
+// schedule AC-10111.2·AC-10111.4: 예약 다음·공지사항 앞에 일정이 끼고, 보는 중에는 일정도 빠진다(VIEW_HIDDEN_TABS 끝 /schedule) — 보는 중 띠는 그대로
+const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', '공지사항']
 const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 
 let cookie = ''
