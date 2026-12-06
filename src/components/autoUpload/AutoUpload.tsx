@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { enterBackground, waitBackground } from '@/components/claim/bitLane'
+import { enterBackground, waitBackground, wantBackground } from '@/components/claim/bitLane'
 import { useReadOnly } from '@/components/shell/viewing'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
@@ -162,6 +162,12 @@ export function AutoUpload(): null {
     let retries = 0
     // 마지막으로 건 다시 하기 길이 같은 날 이어 하기인가(AC-2501.8)
     let again = false
+    // 통로 바람(AC-10039.9): 화면에 밀린 뒤부터 다음 run이 lane-busy가 아닌 끝으로 끝날 때까지 쥔다(쉬는 화면 · 예약 60초가 본다)
+    let dropWant: (() => void) | null = null
+    const releaseWant = () => {
+      dropWant?.()
+      dropWant = null
+    }
     const start = () => {
       if (running || controller.signal.aborted) return
       // 기다리던 다른 시작 길은 이 시작으로 끝난다(AC-2501.2)
@@ -186,9 +192,11 @@ export function AutoUpload(): null {
           running = false
           if (controller.signal.aborted) return
           if (end !== 'lane-busy') {
+            releaseWant()
             cut = end === 'more' || document.visibilityState !== 'visible'
             return
           }
+          if (dropWant === null) dropWant = wantBackground()
           // 화면에 비켜 끝난 run을 같은 날 다시 하면 이어 하기다(AC-10038.1 — 그날 매출 · 통계를 이미 저장했어도 원장님별 · 달 묶음을 넣는다).
           // 날짜가 바뀐 뒤 시작하면 start가 지운다. 같은 날 다시 하기 수(retries)에는 들지 않는다
           again = true
@@ -230,6 +238,7 @@ export function AutoUpload(): null {
       clearTimeout(timer)
       clearTimeout(dayTimer)
       stopWaiting()
+      releaseWant()
       document.removeEventListener('visibilitychange', onVisible)
       controller.abort()
     }

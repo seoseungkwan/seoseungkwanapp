@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
+import { enterScreen, leaveScreen, wantsLane } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
@@ -714,6 +714,50 @@ describe('AC-8021.8 비트 화면이 통로를 쥐고 있으면 그만두지 않
     await wait(START_DELAY_MS * 3)
     expect(world.sent.length).toBe(sent)
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10039.9: 화면에 밀리기 전에는 바람이 없고, 밀리면 바람을 쥐어 15초 기다림 · 다시 도는 동안 wantsLane 참, 그 run이 끝나면 거둔다', async () => {
+    let doneLoad = () => {}
+    const leave = screenOn()
+    expect(wantsLane()).toBe(false)
+    await opened()
+    await settled()
+    expect(connectScreenBridge).not.toHaveBeenCalled()
+    expect(wantsLane()).toBe(true)
+    // 다시 도는 run의 첫 통계 읽기를 붙잡아 도는 동안을 본다
+    requestLoad.mockImplementationOnce(
+      (worker: unknown, req: DateRange) =>
+        new Promise((resolve) => {
+          doneLoad = () => resolve(view(worker, req))
+        }),
+    )
+    leave()
+    await wait(START_DELAY_MS - 1)
+    expect(wantsLane()).toBe(true)
+    await wait(1)
+    await vi.waitFor(() => expect(requestLoad).toHaveBeenCalled(), { timeout: 30_000, interval: 10 })
+    expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+    expect(wantsLane()).toBe(true)
+    doneLoad()
+    await untilReport()
+    await settled()
+    expect(wantsLane()).toBe(false)
+  })
+
+  it('AC-10039.9: 바람을 쥔 채 앱 틀을 떠나면 거둔다', async () => {
+    screenOn()
+    const { unmount } = await opened()
+    await settled()
+    expect(wantsLane()).toBe(true)
+    unmount()
+    expect(wantsLane()).toBe(false)
+  })
+
+  it('AC-10039.9: 화면에 밀리지 않고 끝난 run은 바람을 쥐지 않는다', async () => {
+    await opened()
+    await untilReport()
+    await settled()
+    expect(wantsLane()).toBe(false)
   })
 })
 
