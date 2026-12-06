@@ -21,24 +21,30 @@ const order = (i: number, extra?: CSSProperties) => ({ '--i': i, ...extra }) as 
 const widthOf = (v: number, max: number) => (fin(v) && max > 0 ? `${Math.min(100, Math.max(0, (v / max) * 100)).toFixed(1)}%` : '0%')
 
 // ── 가로 막대 ───────────────────────────────────────────
+// 그림 자리 폭으로 한 줄 · 두 줄(TASK-54, REQ-10046, design.md §30): 뿌리가 컨테이너, @2xs = 18rem(288px).
+// 288px 이상은 한 줄(이름 104px | 막대 | 값), 미만은 두 줄(윗줄 이름 ↔ 값, 아랫줄 막대 전체 폭).
+// 화면 읽기 차례는 이름 → 값 → 막대이고, 넓을 때 값 칸을 맨 뒤(order-last)로 보내 이름 | 막대 | 값으로 보인다
+
+const HBAR_ROW =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-small @2xs:grid-cols-[104px_minmax(0,1fr)_auto] @2xs:gap-x-3 @2xs:gap-y-0'
 
 export function HBarsBlock({ viz }: { viz: HBars }) {
   if (viz.rows.length === 0) return null
   const top = Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0)))
   return (
-    <div className="grid gap-2">
+    <div className="@container grid gap-2">
       {viz.rows.map((row, i) => {
         const max = fin(row.max) && row.max > 0 ? row.max : top
         const tip = termTip(row.label)
         return (
-          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className="grid grid-cols-[104px_minmax(0,1fr)_auto] items-center gap-3 text-small">
+          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className={HBAR_ROW}>
             <span title={tip ?? undefined} className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${tip === null ? '' : ` ${TERM_CLASS}`}`}>
               {row.label}
             </span>
-            <span className="h-3 overflow-clip bg-st-h0">
+            <span className="text-right font-semibold whitespace-nowrap text-st-ink @2xs:order-last @2xs:min-w-16">{row.text}</span>
+            <span className="col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1">
               <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
             </span>
-            <span className="min-w-16 text-right font-semibold whitespace-nowrap text-st-ink">{row.text}</span>
           </div>
         )
       })}
