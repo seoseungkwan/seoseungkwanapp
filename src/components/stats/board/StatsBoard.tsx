@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { BoardCtx, BoardItem, BoardTabId, BoardViewId, Delta, ItemId, Num, RxPick } from '@/types/statsBoard'
 import { BoardToc, type TocGroup } from './BoardToc'
 import type { BoardData } from './collect'
+import { DoctorCheckRow } from './DoctorCheckRow'
 import { foldAll, readFold, toggleFold, writeFold } from './fold'
 import { GroupBlock, cardDomId } from './GroupBlock'
 import { periodText } from './periods'
@@ -16,7 +17,9 @@ import { SummaryRow } from './SummaryRow'
 // + 첫 묶음 앞 자리(lead) + 묶음들(GroupBlock) / 보고 탭: 받은 보고 화면(report).
 // 카드는 renderCard(item, ctx, 'stats', hooks)로 받는다(카드 틀은 TASK-6, 잇기는 TASK-21). 고른 탭은 화면이 쥔다(view · onView).
 // 처방 거르기(통계 탭 전체)는 여기가 쥔다: 카드의 처방별 한눈에 줄 누르기가 hooks.onRxPick으로 온다. 원장님 거르기 · 작년 비교는 받는 HTML만이라 늘 전체 · 지난 기간이다.
-// 묶음 접기는 이 기기 저장소에 기억한다(fold.ts). 위 4칸 · 알림 줄 누르기는 hooks.onJump로 그 카드 탭을 고르고 접힌 묶음을 펴서 그 자리로 간다
+// 묶음 접기는 이 기기 저장소에 기억한다(fold.ts). 위 4칸 · 알림 줄 누르기는 hooks.onJump로 그 카드 탭을 고르고 접힌 묶음을 펴서 그 자리로 간다.
+// 원장님 체크 칸(REQ-10044, design.md §28): 화면이 docs(이름 · 뺀 목록 · 바꾸기, 상태는 useDocSkip)를 주면 탭 줄 바로 아래(모든 탭 · 보고 탭)에
+// 체크 줄을 그리고 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로)
 
 export type CardMode = 'stats' | 'preview'
 /** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) */
@@ -59,9 +62,13 @@ type Props = {
   onNotice: (text: string) => void
   /** 관점 탭 첫 묶음 앞 자리(예: 의사랑 의원 엑셀 카드는 환자 탭 첫 묶음 앞) */
   lead?: Partial<Record<BoardTabId, ReactNode>>
+  /** 원장님 체크 칸(없으면 줄 없음 · 아무도 빼지 않음) */
+  docs?: { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
 }
 
-export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {} }: Props) {
+const NO_SKIP: readonly string[] = []
+
+export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {}, docs }: Props) {
   const [rx, setRx] = useState<RxPick>(ALL_RX)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const [jump, setJump] = useState<ItemId | null>(null)
@@ -77,7 +84,9 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
     writeFold(next)
   }, [])
 
-  const ctx = useMemo<BoardCtx>(() => ({ doc: null, rx, cmp: 'prev' }), [rx])
+  // 줄이 보일 때(이름 둘 이상)만 뺀다
+  const skip = docs !== undefined && docs.names.length > 1 ? docs.skip : NO_SKIP
+  const ctx = useMemo<BoardCtx>(() => (skip.length === 0 ? { doc: null, rx, cmp: 'prev' } : { doc: null, rx, cmp: 'prev', skip }), [rx, skip])
 
   const groups = data.clinic.groups
   const onRxPick = useCallback(
@@ -142,6 +151,7 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
           {restOf}
         </span>
       </div>
+      {docs === undefined ? null : <DoctorCheckRow names={docs.names} skip={skip} onToggle={docs.onToggle} />}
       {view === REPORT_TAB.id ? (
         <div role="tabpanel" id={panelDomId} aria-labelledby={tabDomId(view)} className="mt-5">
           {report}

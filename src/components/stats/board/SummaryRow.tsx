@@ -14,7 +14,8 @@ import type { RenderValue, ValueParts } from './StatsBoard'
 // pick 'num' = 모델 num(없으면 한 줄 글), 그 밖 = 모델이 내놓는 stat4 칸 이름(그림 · 다른 그림 · 카드 안 탭 어디든).
 // docN · grpN 칸은 그 병원 N번째 원장님 · 처방 묶음 이름의 stat4 칸도 찾는다. 큰 숫자 · 변화 모양은 카드 틀이 renderValue로 준다.
 // 진료·처방 탭 칸(46 '치료 받은 내원' · 45 grpN)은 카드 그림에 stat4가 없어 그 모델 파일의 rxSummaryCell로 읽는다.
-// 원장님 탭(카드 50 doc1~doc4)은 그 병원 원장님 수보다 뒤 차례 칸을 그리지 않고(적어도 1칸) 남은 칸이 줄을 나눈다(AC-10032.2)
+// 원장님 탭(카드 50 doc1~doc4)은 그 병원 원장님 수보다 뒤 차례 칸을 그리지 않고(적어도 1칸) 남은 칸이 줄을 나눈다(AC-10032.2).
+// 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 지운 목록으로 docN 칸 이름 · 값 · 칸 수를 정한다(AC-10044.4)
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -39,10 +40,16 @@ export function pickValue(model: CardModel, pick: string, alias: string | null):
   return cell === undefined ? null : { num: cell.num, phrase: null, delta: cell.delta }
 }
 
-/** docN → N번째 원장님 이름, grpN → N번째 처방 묶음 이름 */
-function aliasOf(pick: string, data: BoardData): string | null {
+/** 위 칸이 차례로 세는 원장님: 병원 원장님 가운데 뺀 원장님(ctx.skip)을 지운 목록 */
+function shownDoctors(data: BoardData, ctx: BoardCtx): readonly { code: string; name: string }[] {
+  const skip = ctx.skip ?? []
+  return skip.length === 0 ? data.clinic.doctors : data.clinic.doctors.filter((doctor) => !skip.includes(doctor.name))
+}
+
+/** docN → N번째 원장님 이름(뺀 원장님 지운 목록), grpN → N번째 처방 묶음 이름 */
+function aliasOf(pick: string, data: BoardData, doctors: readonly { name: string }[]): string | null {
   const doc = /^doc(\d)$/.exec(pick)
-  if (doc !== null) return data.clinic.doctors[Number(doc[1]) - 1]?.name ?? null
+  if (doc !== null) return doctors[Number(doc[1]) - 1]?.name ?? null
   const grp = /^grp(\d)$/.exec(pick)
   if (grp !== null) return data.clinic.groups[Number(grp[1]) - 1]?.name ?? null
   return null
@@ -51,10 +58,10 @@ function aliasOf(pick: string, data: BoardData): string | null {
 type Shown = { item: ItemId; name: string; value: ValueParts | null; dim: 'rx' | 'doc' | null }
 
 /** 원장님 탭 docN 칸은 그 병원 원장님이 N분 이상일 때만(원장님 목록이 비어도 첫 칸은 남긴다) */
-function shownCells(tab: BoardTabId, data: BoardData): readonly SummaryCell[] {
+function shownCells(tab: BoardTabId, doctorCount: number): readonly SummaryCell[] {
   const cells = SUMMARY_CELLS[tab]
   if (tab !== 'people') return cells
-  const doctors = Math.max(data.clinic.doctors.length, 1)
+  const doctors = Math.max(doctorCount, 1)
   return cells.filter((cell) => {
     const doc = /^doc(\d)$/.exec(cell.pick)
     return doc === null || Number(doc[1]) <= doctors
@@ -77,15 +84,16 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
     return found
   }
   const month = `${Number(addMonths(monthOf(data.period.today), -1).slice(5, 7))}월`
-  const names = { doctors: data.clinic.doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
-  return shownCells(tab, data).map((cell) => {
+  const doctors = shownDoctors(data, ctx)
+  const names = { doctors: doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
+  return shownCells(tab, doctors.length).map((cell) => {
     const { model, dim } = modelOf(cell.item)
     if (tab === 'rx') {
       // 카드가 빈 자리(불러오지 않음 등)면 칸도 –. 흐린 칸은 카드와 같이 처방 · 원장님 전체 값
       const value = model.kind !== 'ok' ? null : rxSummaryCell(data, dim === null ? ctx : { ...ctx, rx: { kind: 'all' }, doc: null }, cell.pick)
       return { item: cell.item, name: cellName(cell, names), value: value === null ? null : { num: value.num, phrase: null, delta: value.delta }, dim }
     }
-    return { item: cell.item, name: cellName(cell, names), value: pickValue(model, cell.pick, aliasOf(cell.pick, data)), dim }
+    return { item: cell.item, name: cellName(cell, names), value: pickValue(model, cell.pick, aliasOf(cell.pick, data, doctors)), dim }
   })
 }
 

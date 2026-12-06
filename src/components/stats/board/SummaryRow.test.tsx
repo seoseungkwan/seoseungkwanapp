@@ -294,3 +294,42 @@ describe('AC-10032.2 원장님 탭 위 칸: 원장님 수만큼', () => {
     }
   })
 })
+
+// 원장님 체크 칸(spec stats-board AC-10044.4): 원장님 탭 위 칸 {doc1}~{doc4}는 뺀 이름을 지운 원장님 목록의 N번째이고 칸 수도 그 수까지다
+describe('AC-10044.4 원장님 탭 위 칸: 뺀 원장님을 지운 목록', () => {
+  const won4 = (label: string, value: number) => ({ label, num: { value, unit: '원' as const, digits: 0 as const }, delta: null })
+  const FOUR = [
+    { code: 'D1', name: '원장 A' },
+    { code: 'D2', name: '원장 B' },
+    { code: 'D3', name: '원장 C' },
+    { code: 'D4', name: '원장 D' },
+  ]
+  const data: BoardData = { ...DATA, clinic: { ...DATA.clinic, doctors: FOUR } }
+  const row = () => screen.getByRole('group')
+
+  beforeEach(() => {
+    useModels({ c50: ok({ viz: { kind: 'stat4', cells: [won4('원장 A', 400), won4('원장 C', 200), won4('원장 D', 100)] } }) })
+  })
+
+  it('AC-10044.4: 한 분을 빼면 칸 이름 · 값은 남은 원장님 차례이고 칸 수가 하나 준다', () => {
+    const { texts } = draw('people', { data, ctx: { ...ALL, skip: ['원장 B'] } })
+    expect(texts).toEqual(['원장 A 매출400원', '원장 C 매출200원', '원장 D 매출100원'])
+    expect(row().className).toContain('grid-cols-3')
+    expect(row().getAttribute('aria-label')).toBe('원장님 위 3칸')
+  })
+
+  it('AC-10044.4: 두 분을 빼면 두 칸, skip이 빈 목록이면 지금처럼 네 칸이다', () => {
+    expect(draw('people', { data, ctx: { ...ALL, skip: ['원장 A', '원장 B'] } }).texts).toEqual(['원장 C 매출200원', '원장 D 매출100원'])
+    cleanup()
+    const all = draw('people', { data, ctx: { ...ALL, skip: [] } }).texts
+    expect(all).toHaveLength(4)
+    expect(all[1]).toBe('원장 B 매출–')
+  })
+
+  it('AC-10044.4: 목록에 없는 이름의 skip은 칸에 아무 영향이 없고 다른 탭 위 칸은 그대로 4칸이다', () => {
+    expect(draw('people', { data, ctx: { ...ALL, skip: ['원장 Z'] } }).texts).toHaveLength(4)
+    cleanup()
+    const { cells } = draw('revenue', { data, ctx: { ...ALL, skip: ['원장 A', '원장 B', '원장 C'] } })
+    expect(cells).toHaveLength(4)
+  })
+})

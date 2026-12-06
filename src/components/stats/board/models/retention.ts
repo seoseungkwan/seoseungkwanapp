@@ -13,11 +13,13 @@ import type { DropoffLine } from '@/types/stats'
 import type { BoardCtx, BoardNote, CardModel, Delta, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
 import type { RetentionSlice, RevisitCounts } from '../collect/retention'
+import { doctorBars, shownDoc } from './skip'
 
 // 재방문·끊김 탭 카드 모델 14개(spec stats-board REQ-10013 · REQ-10004, design.md §1). (BoardData, 거르기) → CardModel, 순수.
 // 비율은 소수 첫째 자리 아래 버림, 비율 카드의 변화는 Delta(rate: true)로만 넘긴다 — 글('앞%→이번%')은 format.ts deltaView가 쓴다(AC-10034.6).
 // 화면 글은 design.md §19-B(REQ-10034), 쉬운 그림은 §20(REQ-10035). 거르기로 나눌 수 없는 항목의 흐림(dim)은 cardModel(models/index.ts)이 한다 —
-// 여기 모델은 따를 수 있는 거르기만 본다. 표 줄 열쇠는 'group:<묶음 열쇠>'(처방별 한눈에와 같은 꼴), 코드 줄은 children에 둔다
+// 여기 모델은 따를 수 있는 거르기만 본다. 표 줄 열쇠는 'group:<묶음 열쇠>'(처방별 한눈에와 같은 꼴), 코드 줄은 children에 둔다.
+// 원장님 체크 칸(AC-10044.4 · AC-10044.5): 34 · 39는 '전체'를 다 센 뒤 뺀 원장님(ctx.skip) 줄 · 막대 · 문장만 뺀다
 
 // ── 자료 없음 글 ─────────────────────────────────────────
 
@@ -425,7 +427,10 @@ const c34: ModelFn = card((data, ctx, slice) => {
   if (total.cohort === 0) return none(NO_FRESH)
   const names = data.clinic.doctors.map((d) => d.name)
   const rank = (name: string) => (names.includes(name) ? names.indexOf(name) : names.length)
-  const ordered = rows.filter((row) => row.cohort > 0).sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  const show = shownDoc(ctx)
+  const ordered = rows
+    .filter((row) => row.cohort > 0 && show(row.name))
+    .sort((a, b) => rank(a.name) - rank(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const lines: [string, typeof total][] = [['전체', total], ...ordered.map((row): [string, typeof total] => [`${row.name} 신환`, row])]
   const share = (x: typeof total, key: (typeof FATES)[number][1]) => pctText(rate(x[key], x.cohort) ?? 0)
   return ok({
@@ -584,10 +589,11 @@ const c39: ModelFn = card((data, ctx, slice) => {
   const value = rate(now.kept, now.n) ?? 0
   const before = ctx.cmp === 'yoy' || prev === null ? null : doc === null ? prev.all : (prev.byDoc[doc] ?? null)
   const bar = (label: string, c: { n: number; kept: number }) => ({ label, value: rate(c.kept, c.n) ?? 0, text: `${c.kept}/${c.n}건` })
-  const doctors = data.clinic.doctors.flatMap((d) => {
+  const every = data.clinic.doctors.flatMap((d) => {
     const c = cur.byDoc[docKey(d.code)]
     return c === undefined ? [] : [{ name: d.name, c }]
   })
+  const doctors = every.filter(({ name }) => shownDoc(ctx)(name))
   const groups = data.clinic.groups.flatMap((g) => {
     const c = cur.byGrp[g.key]
     return c === undefined ? [] : [{ name: g.name, c }]
@@ -595,7 +601,8 @@ const c39: ModelFn = card((data, ctx, slice) => {
   const row = (name: string, c: { n: number; kept: number }): Cell[] => [name, `${c.n}건`, `${c.kept}건`, pct(c.kept, c.n)]
   // 그림 바꾸는 단추(alt) 대신 카드 안 탭 [원장님별 · 치료별](design.md §20). 원장님을 고르면 나눌 막대가 없다
   const tabs: { name: string; viz: Viz }[] = []
-  if (doc === null && doctors.length > 0) tabs.push({ name: '원장님별', viz: { kind: 'hbars', rows: doctors.map(({ name, c }) => bar(name, c)) } })
+  // 원장님 막대 길이 기준은 뺀 원장님까지 모든 원장님 가운데 가장 큰 값(doctorBars)
+  if (doc === null && doctors.length > 0) tabs.push({ name: '원장님별', viz: { kind: 'hbars', rows: doctorBars(every.map(({ name, c }) => bar(name, c)), ctx) } })
   if (doc === null && groups.length > 0) tabs.push({ name: '치료별', viz: { kind: 'hbars', rows: groups.map(({ name, c }) => bar(name, c)) } })
   return ok({
     num: { value, unit: '%', digits: 1 },

@@ -38,7 +38,8 @@ export type SummaryCell = { name: string; item: ItemId; pick: string }
 // ── 거르기 ───────────────────────────────────────────────
 
 export type RxPick = { kind: 'all' } | { kind: 'group'; key: string } | { kind: 'code'; code: string }
-export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy' }
+/** skip = 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044, 없음 = 빈 목록). 원장님 줄 · 이름표 · 문장만 빼고 병원 숫자는 그대로 */
+export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy'; skip?: readonly string[] }
 
 // ── 카드 모델 ─────────────────────────────────────────────
 
