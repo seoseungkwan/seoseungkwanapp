@@ -363,6 +363,32 @@ describe('AC-10045.5 처음 그릴 때 초점(종이에서 옴)', () => {
     expect(onFocused).not.toHaveBeenCalled()
   })
 
+  it('AC-10045.7: 화면은 한 번만 옮긴다 — 제목 focus({ preventScroll: true }) 뒤 scrollIntoView({ block: start })', () => {
+    const order: string[] = []
+    const calls = stubScroll()
+    const realFocus = HTMLElement.prototype.focus
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      order.push('focus')
+      realFocus.call(this, options)
+    })
+    const scroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+      order.push('scroll')
+      scroll.call(this, arg)
+    }
+    try {
+      drawCard({ focusOnMount: true, onFocused: vi.fn() })
+      const headingFocus = focus.mock.contexts.indexOf(heading())
+      expect(headingFocus).toBeGreaterThanOrEqual(0)
+      expect(focus.mock.calls[headingFocus]).toEqual([{ preventScroll: true }])
+      expect(document.activeElement).toBe(heading())
+      expect(calls).toEqual([{ el: heading(), arg: { block: 'start' } }])
+      expect(order).toEqual(['focus', 'scroll'])
+    } finally {
+      focus.mockRestore()
+    }
+  })
+
   it('AC-10045.5: scrollIntoView가 없는 곳에서도 제목에 초점을 두고 onFocused를 부른다', () => {
     expect('scrollIntoView' in Element.prototype).toBe(false)
     const onFocused = vi.fn()

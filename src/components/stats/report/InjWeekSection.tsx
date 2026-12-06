@@ -96,9 +96,9 @@ const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_PLACEHOLDER = '예: 재진 상담 문구 다시 정하기'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
-const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
+const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [진료·처방] 탭 '처방 묶음'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
 // 저장본은 있는데 처방이 든 묶음이 없을 때(treat-week AC-1907.5): [묶음 고치기] 없음
-const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
+const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [진료·처방] 탭 '처방 묶음'에서 묶음을 만들면 다음 저장부터 보여요."
 const EDIT_GROUPS = '묶음 고치기'
 // 종이 아래 글(AC-8402.3, treat-print AC-2554.2·2554.3, treat-rate AC-2565.3, treat-cohort AC-2576.2): 달 수와 장 수(달마다 injSheetCount의 합 —
 // 원장님 셋 이상인 달은 장이 늘고, 여섯 이상이면 신환 따라가기가 따로 한 장). 한 달 글은 함께 담기와 상관없이 같다
@@ -191,7 +191,7 @@ type Props = {
   loadedOn: string // 마지막 비트 불러오기가 끝난 한국 날짜(종이 머리 'YYYY-MM-DD 불러옴')
   hospitalName: string
   groups: readonly StatsRxGroup[] // 처방별 추세 묶음
-  onEditGroups(): void // [묶음 고치기]: 처방 탭 '묶음별 추세'의 묶음 고치기로
+  onEditGroups(): void // [묶음 고치기]: 진료·처방 탭 '처방 묶음' 카드로(stats-board AC-10045.5)
   saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205 · treat-week REQ-1907)
   skip?: readonly string[] // 있으면 통계 탭 원장님 체크 칸의 뺀 목록(stats-board AC-10044.8): 자기 체크 줄 없이 이것을 쓴다
 }

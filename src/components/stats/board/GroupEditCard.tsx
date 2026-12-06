@@ -81,10 +81,11 @@ export function GroupEditCard({ groups, input, today, revision, focusOnMount = f
   })
 
   // 종이에서 옴(AC-10045.5): 처음 그린 뒤 제목에 초점 + 붙는 줄 아래 그 자리로. 고치기는 열지 않는다
+  // 초점은 화면을 옮기지 않게 두고 scrollIntoView만 옮겨 화면이 한 번만 움직인다(AC-10045.7)
   useEffect(() => {
     if (!focusOnMount) return
     const heading = headingRef.current
-    heading?.focus()
+    heading?.focus({ preventScroll: true })
     heading?.scrollIntoView?.({ block: 'start' })
     onFocused?.()
   }, [focusOnMount, onFocused])

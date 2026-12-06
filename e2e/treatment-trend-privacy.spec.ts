@@ -227,7 +227,7 @@ test.describe('처방별 추세 개인정보(실제 Supabase)', () => {
     }
 
     // 1) 처음 넣기: 저장된 숫자가 생겨 [묶음 고치기]가 나오고, 찾기 목록에 파일의 처방이 든다.
-    //    묶음별 추세는 위 탭 '처방'(stats-tabs AC-9102.1, 처음은 요약 탭이라 먼저 고른다) 처방 칸 첫 탭이다(stats-pc-ux AC-4003.2)
+    //    [묶음 고치기]는 위 탭 '진료·처방'(처음은 다른 탭이라 먼저 고른다) 첫 묶음 앞 '처방 묶음' 카드에 있다(stats-board AC-10045.1)
     await upload()
     await page.getByRole('tab', { name: /^진료·처방 \d+$/ }).click()
 
@@ -237,7 +237,7 @@ test.describe('처방별 추세 개인정보(실제 Supabase)', () => {
     await expect(edit).toBeVisible(SLOW)
     await expect(edit).not.toHaveAttribute('aria-disabled', 'true', SLOW)
     await edit.click()
-    // 고치기 제목은 첫 탭 안 h3다(stats-pc-ux AC-4003.6)
+    // 고치기 제목은 '처방 묶음' 카드의 h3 `처방 묶음 · 묶음 고치기`다(stats-board AC-10045.3)
     const editHeading = page.getByRole('heading', { name: '처방 묶음 · 묶음 고치기', level: 3 })
     await expect(editHeading).toBeVisible(SLOW)
 

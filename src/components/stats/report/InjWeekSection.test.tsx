@@ -27,7 +27,7 @@ const THREE_CAPTION = '최근 3달을 고르면 모두 9장이 인쇄돼요.'
 const MEMO = '총평에 직접 덧붙일 말'
 const MEMO_HINT = '이 칸은 저장되지 않아요. 인쇄할 때 총평 아래에 들어가요.'
 const NO_GROUP_TITLE = '처방 묶음이 없어요'
-const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
+const NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [진료·처방] 탭 '처방 묶음'의 [묶음 고치기]에서 묶음을 만들고 다시 불러오면 보여요."
 
 // ── 가짜 장(InjWeekPage) ──
 const cell = (n: number): InjCell => ({ days: n, fresh: 10 * n, freshInj: 8 * n, again: 50 * n, againInj: 30 * n, amount: 1_000_000 * n })
@@ -277,7 +277,7 @@ describe('AC-8402.4: 직접 덧붙일 말 칸', () => {
 describe('AC-8402.5 · AC-1901.1 · AC-1907.6: 묶음 없음 상자', () => {
   const box = () => within(part()).getByRole('heading', { name: NO_GROUP_TITLE }).parentElement!
 
-  it('AC-8402.5: 불러온 묶음이 없으면 종이 대신 상자 + [묶음 고치기]이고 [인쇄]는 aria-disabled, 직접 쓰는 칸이 없다', async () => {
+  it('AC-8402.5 · AC-10045.6: 불러온 묶음이 없으면 종이 대신 상자 + [묶음 고치기]이고 [인쇄]는 aria-disabled, 직접 쓰는 칸이 없다', async () => {
     const { props } = draw({ groups: [] })
     await shown()
     expect(within(box()).getByText(NO_GROUP_TEXT)).toBeTruthy()
@@ -288,7 +288,7 @@ describe('AC-8402.5 · AC-1901.1 · AC-1907.6: 묶음 없음 상자', () => {
     expect(props.onEditGroups).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-8402.5: Worker가 no-group이면 같은 상자이고 [인쇄]를 눌러도 인쇄하지 않는다', async () => {
+  it('AC-8402.5 · AC-10045.6: Worker가 no-group이면 같은 상자이고 [인쇄]를 눌러도 인쇄하지 않는다', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     draw({ ask: vi.fn<Ask>(async () => ({ kind: 'no-group' })) })
     await shown()
@@ -476,7 +476,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
   const unsavedTitle = (name: string) => `'${name}' 묶음은 아직 저장되지 않았어요`
   const ADMIN_UNSAVED = '그 병원 비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.'
   const CLINIC_UNSAVED = '비트 PC에서 웹앱을 열면(하루 한 번, 누를 것 없음) 이 묶음도 최근 3달이 저절로 저장돼요.'
-  const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [처방] 탭 '묶음별 추세'에서 묶음을 만들면 다음 저장부터 보여요."
+  const SAVED_NO_GROUP_TEXT = "치료율을 셀 처방 묶음이 있어야 해요. [진료·처방] 탭 '처방 묶음'에서 묶음을 만들면 다음 저장부터 보여요."
   const ADMIN_NOTE_OCT = '그 병원 비트 PC에서 11월 15일 07:52에 저장한 숫자예요 · 저장된 달: 2026년 9월 ~ 11월'
 
   // 저장본 한 달: to = 그 달 안 불러온 끝 날, savedAt = updated_at(ISO), grp = 그 줄의 묶음 열쇠(기본은 관절 주사)
@@ -857,7 +857,7 @@ describe('REQ-8205 · REQ-1907: 저장본 카드', () => {
     })
 
     it.each<InjWeekSavedView['who']>(['admin', 'clinic'])(
-      'AC-1907.5: (%s) 저장본은 있는데 처방이 든 묶음이 없으면 고르기 줄 = 누를 수 없는 묶음 없음 칸 하나이고 처방 묶음 없음 상자다([묶음 고치기] 없음)',
+      'AC-1907.5 · AC-10045.6: (%s) 저장본은 있는데 처방이 든 묶음이 없으면 고르기 줄 = 누를 수 없는 묶음 없음 칸 하나이고 처방 묶음 없음 상자다([묶음 고치기] 없음)',
       async (who) => {
         drawSaved(view(ROWS, who), { groups: [EMPTY] })
         await shown()
@@ -926,7 +926,7 @@ describe('AC-1901.1: 카드 글자', () => {
     expect(within(part()).getByRole('heading', { level: 4, name: '아직 저장된 치료 현황이 없어요' })).toBeTruthy()
   })
 
-  it("AC-1901.1: 비트 불러옴 묶음 없음 상자는 h4 '처방 묶음이 없어요' + 치료율 글 + [묶음 고치기]다", async () => {
+  it("AC-1901.1 · AC-10045.6: 비트 불러옴 묶음 없음 상자는 h4 '처방 묶음이 없어요' + 치료율 글 + [묶음 고치기]다", async () => {
     draw({ groups: [] })
     await shown()
     const box = within(part()).getByRole('heading', { level: 4, name: NO_GROUP_TITLE }).parentElement!
