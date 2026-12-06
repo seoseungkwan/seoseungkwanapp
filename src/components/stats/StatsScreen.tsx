@@ -9,7 +9,7 @@ import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
-import { addDays, compareYmd } from '@/lib/analytics/dates'
+import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
@@ -17,6 +17,7 @@ import { saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
+import type { InjWeekCardInput, InjWeekSavedView } from '@/types/injWeek'
 import type { PickSet } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
@@ -34,6 +35,7 @@ import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppe
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
 import { pickSetOf } from './pickSet'
+import { InjWeekSection } from './report/InjWeekSection'
 import { collectInjPages, otherInjGroups, saveInjGroup, saveRowsOf, TAB_SAVE_MONTHS } from './report/injWeekSaved'
 import { BitEmpty } from './sections/BitEmpty'
 import { longDate } from './sections/parts'
@@ -51,6 +53,8 @@ import { useStatsGoals } from './useStatsGoals'
 import { useStatsRevenue, type RevenueFailure } from './useStatsRevenue'
 import { FOR_LOAD_LIMIT_MS, useStatsRxGroups, type StatsRxGroupsView } from './useStatsRxGroups'
 import { useStatsSunap } from './useStatsSunap'
+import { useInjGroupPick } from './useInjGroupPick'
+import { useSavedInjWeek } from './useSavedInjWeek'
 import { useSavedSnapshot, type SavedSnapshotState } from './useSavedSnapshot'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 import { useWideDays } from './useWideDays'
@@ -382,6 +386,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [closeToday, setCloseToday] = useState(false)
   // 이 창에서 마지막으로 비트를 불러온 시각(기간 줄 칩 '이 창에 불러왔어요 · 오늘 {HH:MM}', AC-10003.3)
   const [loadedAt, setLoadedAt] = useState<string | null>(null)
+  // 같은 때의 한국 날짜(주차별 치료 현황 종이 머리 'YYYY-MM-DD 불러옴', inj-week AC-8403.1 · stats-board AC-10043.2). 불러오기 수(loads)와 함께 넘긴다
+  const [loadedOn, setLoadedOn] = useState<string | null>(null)
   const readOnly = useReadOnly()
   // 이 기기에서 비트를 불러올 수 있음: 연결 ready · 보는 중 아님 · 의사랑 아님
   const loadable = state === 'ready' && !readOnly && !uis
@@ -405,6 +411,25 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
   const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(shownMonths), canCustom: loadable }), [today, shownMonths, loadable])
+  // 주차별 치료 현황 종이(stats-board REQ-10043, 개편 전 fafdaa36^ 그대로). 저장본(inj-save AC-8205.1)은 이 창에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고
+  // 의사랑이 아니며 보고 탭일 때 읽는다(병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
+  const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && view === 'report')
+  const injWho = viewing !== null ? 'admin' : 'clinic'
+  // 저장본 종이의 처음 묶음(treat-week AC-1908.1·AC-1908.2): 관리자·그 병원 모두 고른 묶음을 읽는다(scope = 보는 의원 id, 아니면 빈 글). 고르기 저장은 없다
+  const injPick = useInjGroupPick(savedInj !== null, viewing?.hospitalId ?? '')
+  const groupsState = groups.state
+  const rereadGroups = groups.reread
+  // 종이 입력: 이 창에서 불러왔으면 살아 있는 묻기, 아니면 다 읽은 저장본, 둘 다 아니면 없음. 저장본은 고른 묶음과 처방 묶음을 다 읽을 때까지 없음.
+  // 처방 묶음 읽기가 실패했으면 그 오류 + 처방 묶음 다시 읽기(treat-week AC-1908.4). 저장본 읽기 실패가 이긴다(다시 읽기 없음)
+  const injCard = useMemo((): InjWeekCardInput | undefined => {
+    if (loads > 0 && loadedOn !== null) return { ask: injWeek, loads, loadedOn }
+    if (savedInj === null || injPick === 'off' || injPick === 'reading' || groupsState === 'reading') return undefined
+    const saved: InjWeekSavedView =
+      groupsState === 'read-failed' && savedInj.kind !== 'failed'
+        ? { who: injWho, state: { kind: 'failed', code: 'E-STATS-GROUP-READ-FAILED' }, chosen: injPick.chosen, retry: rereadGroups }
+        : { who: injWho, state: savedInj, chosen: injPick.chosen }
+    return { ask: injWeek, loads: 0, loadedOn: '', saved }
+  }, [injWeek, loads, loadedOn, savedInj, injWho, injPick, groupsState, rereadGroups])
 
   const { from: splitFrom, to: splitTo } = splitSpan(range)
   const { from: prevFrom, to: prevTo } = range.previous
@@ -560,6 +585,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         if (i === plan.keepAt) {
           setLoads((n) => n + 1)
           setLoadedAt(clockOf(new Date()))
+          setLoadedOn(todayInKorea())
         }
         if (view.quality !== 'valid' || view.months === null || view.days === null) {
           const note: Incomplete = { kind: 'bit', checks: view.checks, past: plan.past }
@@ -780,22 +806,38 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         onNotice={say}
         lead={uis && input !== null ? { patients: <UisLead periods={uisPeriods} input={input} groups={groups} /> } : {}}
         report={
-          <ReportPane
-            report={report}
-            main={sources}
-            ytd={boardData.slices.summary.ytd}
-            savedAt={savedAt}
-            months={snapMonths}
-            loads={loads}
-            board={loads > 0 ? board : null}
-            helperVersion={helperVersion}
-            groups={groups}
-            clinicName={hospitalName}
-            customOk={loadable}
-            readOnly={readOnly}
-            onToast={say}
-            onSources={takeReportSources}
-          />
+          <>
+            <ReportPane
+              report={report}
+              main={sources}
+              ytd={boardData.slices.summary.ytd}
+              savedAt={savedAt}
+              months={snapMonths}
+              loads={loads}
+              board={loads > 0 ? board : null}
+              helperVersion={helperVersion}
+              groups={groups}
+              clinicName={hospitalName}
+              customOk={loadable}
+              readOnly={readOnly}
+              onToast={say}
+              onSources={takeReportSources}
+            />
+            {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑 아님. 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
+                [묶음 고치기]는 진료·처방 탭으로 옮기기만 한다(AC-10043.3) */}
+            {!uis && injCard !== undefined && (
+              <InjWeekSection
+                key={injCard.saved === undefined ? 'live' : 'saved'}
+                ask={injCard.ask}
+                loads={injCard.loads}
+                loadedOn={injCard.loadedOn}
+                hospitalName={hospitalName}
+                groups={groups.groups}
+                onEditGroups={() => setView('rx')}
+                saved={injCard.saved}
+              />
+            )}
+          </>
         }
       />
       <ShortNotice notice={notice} />
