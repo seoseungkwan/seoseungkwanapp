@@ -20,6 +20,8 @@ import type { BitSectionsView, RxSplitView, StatsLoaded, StatsSunapGroups } from
 import { AnalyzeError } from '@/workers/runAnalysis'
 import { requestBoard, requestInjWeek, requestLoad, requestSections, requestSplit, toBoardAppts, type BoardApptSource } from '@/workers/statsClient'
 import { runUpload, RUN_MS, type RunDeps, type UploadAccess, type UploadGroups } from './runUpload'
+import type { SnapMode, SnapMonthMode } from './snapMode'
+import { splitReads } from '@/lib/snapshot/split'
 
 // 저절로 올리기 — 통째 저장 할 일 돌리기(spec stats-snapshot REQ-4203 AC-4203.3~4203.6, design.md §3 '읽기'·'일'·'오류').
 // 통로·Worker·저장소·시계·잠금·화면 숨김을 모두 가짜로 넣는다(진짜 Supabase·도우미에 붙지 않는다). 통로 차례는 진짜 createBitLane이다.
@@ -193,6 +195,8 @@ type Options = {
   savedLines?: SavedDoctorLine[] | Error
   /** 옛 호출: 통째 저장 세 칸이 없는 UploadAccess(없앨 칸 이름) */
   without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots' | 'readAppts')[]
+  /** 이 브라우저의 달마다 일 방식 기억(spec snap-split REQ-10302). 쓰기는 log에 ['mode', 달, 방식]으로 남긴다. 없으면 옛 호출 */
+  snapMode?: SnapMode
 }
 
 const savedRows = (range: DateRange): SavedSalesMark[] => eachDay(range).map((date) => ({ date, dayCodes: true, unconfirmed: false, roughTotal: null }))
@@ -330,6 +334,17 @@ function setup(o: Options = {}) {
     tab: TAB,
     page,
     signal: controller.signal,
+    ...(o.snapMode === undefined
+      ? {}
+      : {
+          snapMode: {
+            read: (month: string) => o.snapMode!.read(month),
+            write: (month: string, mode: SnapMonthMode | null) => {
+              log.push(['mode', month, mode])
+              o.snapMode!.write(month, mode)
+            },
+          },
+        }),
   } as unknown as RunDeps
 
   return { deps, log, worker, page, clock, controller, access: full, run: () => runUpload(deps) }
@@ -876,5 +891,226 @@ describe('AC-10036.3 이어 하기 — 서버 읽기 · 비트 읽기 범위는 
       'q12m/split',
       'q12m/board',
     ])
+  })
+})
+
+// 큰 의원의 달마다 통째 저장 — 2년이 너무 많으면 달 열쇠마다 나눠 읽기(spec snap-split REQ-10304, design.md 흐름).
+// 오늘 2026-12-03 → 이 달(읽은 끝의 달) = 2026-11. 기억은 가짜(달 · 방식 한 칸), 쓰기 차례는 log의 ['mode', 달, 방식]으로 본다
+describe('AC-10304 snap-month 나눠 읽기', () => {
+  const MONTH = '2026-11'
+  const SPLIT_ORDER: SnapshotKey[] = ['m11', 'm10', 'm09', 'm08', 'm07', 'm06', 'm05', 'm04', 'm03', 'm02', 'm01']
+  const windowsOf = (key: SnapshotKey) => splitReads(jobOf(key).span.from.slice(0, 7), LAST_END)
+  const wideOf = (key: SnapshotKey) => windowsOf(key)[0]
+  const narrowOf = (key: SnapshotKey) => windowsOf(key)[1]
+  const TOO_BIG = () => new BridgeError('E-STATS-TOO-BIG')
+  const fakeMode = (initial: SnapMonthMode | null = null, month = MONTH): SnapMode & { state: { month: string; mode: SnapMonthMode | null } } => {
+    const state = { month, mode: initial }
+    return {
+      state,
+      read: (asked) => (asked === state.month ? state.mode : null),
+      write: (m, mode) => {
+        state.month = m
+        state.mode = mode
+      },
+    }
+  }
+  const modeWrites = (log: Entry[]) => log.filter((entry) => entry[0] === 'mode')
+  const streamed = (log: Entry[]) => log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])
+  // 2년 읽기만 TOO-BIG, 그 밖 창은 tooBig에 든 창만 TOO-BIG
+  const bigStream =
+    (tooBig: DateRange[] = []) =>
+    async (range: DateRange) => {
+      if ((range.from === MONTH_READ.from && range.to === MONTH_READ.to) || tooBig.some((r) => r.from === range.from && r.to === range.to)) throw TOO_BIG()
+      return { id: `s-${range.from}`, count: 1 }
+    }
+  const splitSteps = (key: SnapshotKey): Entry[] => [['stats.rows', wideOf(key)], ['load', loadReq(wideOf(key))], ...keySteps(key, LAST_END)]
+  const MONTH_KEYS: SnapshotKey[] = [...SPLIT_ORDER].reverse()
+
+  it("AC-10304.1 기억이 없으면 'trying'을 쓰고 2년을 읽고, 2년 load를 마치면 기억을 지운 뒤 지금처럼 m01~m11 · ytd · wide · q12m을 저장한다", async () => {
+    const mode = fakeMode()
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: mode })
+    await run()
+    expect(log.filter((entry) => ['mode', 'stats.rows', 'load', 'readAppts'].includes(entry[0]))).toEqual([
+      ['mode', MONTH, 'trying'],
+      ['stats.rows', MONTH_READ],
+      ['load', loadReq(MONTH_READ)],
+      ['mode', MONTH, null],
+      ['readAppts', MONTH_READ.from, MONTH_READ.to],
+    ])
+    expect(savedKeys(log)).toEqual([...MONTH_ORDER, 'all', 'q12m'])
+    expect(mode.state.mode).toBeNull()
+  })
+
+  it("AC-10304.2·AC-10304.4·AC-10304.6·AC-10301.1 2년 읽기가 E-STATS-TOO-BIG이면 'split'을 쓰고 같은 일 안에서 예약을 2년 범위로 한 번 읽은 뒤 새 달부터 넓은 창마다 읽어 열쇠 줄 · board를 저장한다(ytd · q12m · wide 없음, 오류 아님)", async () => {
+    const mode = fakeMode()
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: mode, stream: bigStream() })
+    await run()
+    expect(log.slice(log.findIndex((entry) => entry[0] === 'mode'))).toEqual([
+      ['mode', MONTH, 'trying'],
+      ['stats.rows', MONTH_READ],
+      ['mode', MONTH, 'split'],
+      ['readAppts', MONTH_READ.from, MONTH_READ.to],
+      ...SPLIT_ORDER.flatMap(splitSteps),
+      ['report', TAB, DONE],
+      ['report', TAB, { ...DONE, done: true }],
+      ['close'],
+      ['terminate'],
+    ])
+    expect(wideOf('m11')).toEqual({ from: '2026-05-01', to: LAST_END })
+    expect(wideOf('m01')).toEqual({ from: '2025-07-01', to: LAST_END })
+    expect(askedKeys(log)).not.toContain('ytd')
+    expect(askedKeys(log)).not.toContain('q12m')
+    expect(wideRowFn).not.toHaveBeenCalled()
+    expect(mode.state.mode).toBe('split')
+  })
+
+  it("AC-10304.3 기억이 'trying'(앞 run이 2년 읽기를 마치지 못함)이면 2년을 읽지 않고 'split'을 쓰고 나눠 읽기만 한다", async () => {
+    const mode = fakeMode('trying')
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: mode })
+    await run()
+    expect(modeWrites(log)).toEqual([['mode', MONTH, 'split']])
+    expect(streamed(log)).toEqual(SPLIT_ORDER.map(wideOf))
+    expect(savedKeys(log)).toEqual(SPLIT_ORDER)
+  })
+
+  it("AC-10304.3·AC-10304.4 기억이 'split'이면 2년을 읽지 않고, 이미 bit · board가 저장된 달(m11~m06)은 건너뛰어 m05부터 새 달 차례로 한다", async () => {
+    const mode = fakeMode('split')
+    const saved = (['m11', 'm10', 'm09', 'm08', 'm07', 'm06'] as SnapshotKey[]).flatMap((key) => savedOf(key, LAST_END))
+    const { log, run } = setup({ snapMarks: [...ONLY_MONTH, ...saved], snapMode: mode })
+    await run()
+    expect(streamed(log)).toEqual(['m05', 'm04', 'm03', 'm02', 'm01'].map((key) => wideOf(key as SnapshotKey)))
+    expect(savedKeys(log)).toEqual(['m05', 'm04', 'm03', 'm02', 'm01'])
+    expect(boardKeys(log)).toEqual(['m05', 'm04', 'm03', 'm02', 'm01'])
+  })
+
+  it("AC-10304.3·AC-10303.1 기억이 'split'이고 지난 11달 달 열쇠가 다 저장됐으면 계획이 달마다 일을 넣지 않는다(q12m 표시가 없어도)", async () => {
+    const all = MONTH_KEYS.flatMap((key) => savedOf(key, LAST_END))
+    const { log, run } = setup({ snapMarks: [...ONLY_MONTH, ...all], snapMode: fakeMode('split') })
+    await run()
+    expect(streamed(log)).toEqual([])
+    expect(modeWrites(log)).toEqual([])
+    // 기억이 없으면(지금 규칙) q12m 표시가 없어 달마다 일이 돌고, 다 저장된 달 열쇠는 건너뛰어 ytd · q12m만 한다
+    const plain = setup({ snapMarks: [...ONLY_MONTH, ...all], snapMode: fakeMode() })
+    await plain.run()
+    expect(streamed(plain.log)).toEqual([MONTH_READ])
+    expect(askedKeys(plain.log)).toEqual(['ytd', 'q12m'])
+  })
+
+  it("AC-10304.3 2년 읽기가 TOO-BIG이 아닌 오류(E-BIT-READ-FAILED)면 지금처럼 그 오류로 다루고 기억은 'trying'으로 남는다", async () => {
+    const mode = fakeMode()
+    const { log, run } = setup({
+      snapMarks: ONLY_MONTH,
+      snapMode: mode,
+      stream: async (range) => {
+        if (range.from === MONTH_READ.from) throw new BridgeError('E-BIT-READ-FAILED')
+        return { id: `s-${range.from}`, count: 1 }
+      },
+    })
+    await run()
+    expect(modeWrites(log)).toEqual([['mode', MONTH, 'trying']])
+    expect(streamed(log)).toEqual([MONTH_READ])
+    expect(savedKeys(log)).toEqual([])
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: 'E-BIT-READ-FAILED', done: true })
+    expect(mode.state.mode).toBe('trying')
+  })
+
+  it("AC-10304.3 2년 load 도중 탭이 숨어 끊기면 기억은 'trying'으로 남는다(다음 run이 나눠 읽음)", async () => {
+    const mode = fakeMode()
+    const env = setup({
+      snapMarks: ONLY_MONTH,
+      snapMode: mode,
+      view: (req) => {
+        if (req.from === MONTH_READ.from) env.page.hide()
+        return viewOk(req)
+      },
+    })
+    await env.run()
+    expect(modeWrites(env.log)).toEqual([['mode', MONTH, 'trying']])
+    expect(savedKeys(env.log)).toEqual([])
+    expect(mode.state.mode).toBe('trying')
+  })
+
+  it('AC-10304.4 열쇠 줄의 asOf는 지난달 말일, checks는 그 창 load 답의 것이고, 예약 읽기는 한 번뿐이다', async () => {
+    const checksOf = (from: string) => ({ noChart: Number(from.slice(5, 7)), duplicate: 0, noFirst: 0 })
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: fakeMode('split'), view: (req) => ({ ...viewOk(req), checks: checksOf(req.from) }) })
+    await run()
+    const m11 = keyRowsFn.mock.calls.map(([a]) => a).find((a) => a.job.key === 'm11')!
+    expect(m11.asOf).toBe(LAST_END)
+    expect(m11.checks).toEqual(checksOf(wideOf('m11').from))
+    const m01 = keyRowsFn.mock.calls.map(([a]) => a).find((a) => a.job.key === 'm01')!
+    expect(m01.checks).toEqual(checksOf(wideOf('m01').from))
+    expect(log.filter((entry) => entry[0] === 'readAppts')).toEqual([['readAppts', MONTH_READ.from, MONTH_READ.to]])
+  })
+
+  it('AC-10304.5 넓은 창이 TOO-BIG이면 좁은 창으로 다시, 좁은 창도 TOO-BIG이면 그 달은 건너뛰고 다음 달로 가며 끝에 E-STATS-TOO-BIG을 알린다', async () => {
+    const { log, run } = setup({
+      snapMarks: ONLY_MONTH,
+      snapMode: fakeMode('split'),
+      stream: bigStream([wideOf('m02'), wideOf('m01'), narrowOf('m01')]),
+    })
+    await run()
+    expect(narrowOf('m02')).toEqual({ from: '2025-11-01', to: '2026-05-31' })
+    expect(streamed(log)).toEqual([...SPLIT_ORDER.slice(0, 9).map(wideOf), wideOf('m02'), narrowOf('m02'), wideOf('m01'), narrowOf('m01')])
+    expect(log.filter((entry) => entry[0] === 'load').map((entry) => (entry[1] as LoadReq).from)).toEqual([
+      ...SPLIT_ORDER.slice(0, 9).map((key) => wideOf(key).from),
+      narrowOf('m02').from,
+    ])
+    expect(savedKeys(log)).toEqual(SPLIT_ORDER.slice(0, 10))
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: 'E-STATS-TOO-BIG', done: true })
+  })
+
+  it('AC-10304.5 좁은 창으로 된 달은 오류가 아니다', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: fakeMode('split'), stream: bigStream([wideOf('m01')]) })
+    await run()
+    expect(savedKeys(log)).toEqual(SPLIT_ORDER)
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-10304.7 열쇠 사이마다 5분 한도를 보고 넘었으면 남은 달은 두고 끝낸다(기억은 split 그대로)', async () => {
+    const mode = fakeMode('split')
+    const env = setup({
+      snapMarks: ONLY_MONTH,
+      snapMode: mode,
+      sections: (req) => {
+        env.clock.now += MINUTE
+        return readyOf(req)
+      },
+    })
+    const end = await env.run()
+    expect(savedKeys(env.log)).toEqual(['m11', 'm10', 'm09', 'm08', 'm07'])
+    expect(streamed(env.log)).toEqual(['m11', 'm10', 'm09', 'm08', 'm07'].map((key) => wideOf(key as SnapshotKey)))
+    expect(end).toBe('more')
+    expect(mode.state.mode).toBe('split')
+  })
+
+  it('AC-10304.7 나눠 읽는 중 탭이 숨으면 그 자리에서 멈춘다', async () => {
+    const env = setup({
+      snapMarks: ONLY_MONTH,
+      snapMode: fakeMode('split'),
+      view: (req) => {
+        if (req.from === wideOf('m09').from) env.page.hide()
+        return viewOk(req)
+      },
+    })
+    await env.run()
+    expect(savedKeys(env.log)).toEqual(['m11', 'm10'])
+    expect(streamed(env.log)).toEqual([wideOf('m11'), wideOf('m10'), wideOf('m09')])
+  })
+
+  it('AC-10304.8 snapMode가 없는 옛 호출도 2년 읽기가 TOO-BIG이면 같은 일 안에서 나눠 읽는다(기억 쓰기 없음)', async () => {
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, stream: bigStream() })
+    await run()
+    expect(modeWrites(log)).toEqual([])
+    expect(streamed(log)).toEqual([MONTH_READ, ...SPLIT_ORDER.map(wideOf)])
+    expect(savedKeys(log)).toEqual(SPLIT_ORDER)
+    expect(reports(log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it("AC-10304.9 매일 일은 기억이 'split'이어도 지금과 같다(기억을 쓰지 않음)", async () => {
+    const { log, run } = setup({ snapMarks: ONLY_DAY, snapMode: fakeMode('split') })
+    await run()
+    expect(streamed(log)).toEqual([DAY_READ])
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(modeWrites(log)).toEqual([])
   })
 })

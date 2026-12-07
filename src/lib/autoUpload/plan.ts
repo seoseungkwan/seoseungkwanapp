@@ -1,7 +1,7 @@
 import { isCovered, mergeRanges } from '@/lib/analytics/coverage'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { planRevenue, savedMark } from '@/lib/revenue/sync'
-import { dayRead, lastMonthEnd, monthRead } from '@/lib/snapshot/keys'
+import { dayRead, lastMonthEnd, monthKeyOf, monthRead, ringMonths } from '@/lib/snapshot/keys'
 import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
@@ -56,8 +56,11 @@ export type PlanInput = {
    * all = 신환 따라가기 한 번 채우기(treat-cohort AC-2573.1): 참이면 세 달 × 열쇠 모두 할 달
    */
   inj?: { key: string; others?: readonly string[]; marks: readonly InjWeekMark[]; all?: boolean } | null
-  /** 통째 저장 서명(묶음·만든 줄 해시)과 저장 표시. null·없음 = 표시·만든 줄·묶음을 읽지 못함 → 통째 저장 일 없음 */
-  snap?: { sig: string; marks: readonly SnapshotMark[] } | null
+  /**
+   * 통째 저장 서명(묶음·만든 줄 해시)과 저장 표시. null·없음 = 표시·만든 줄·묶음을 읽지 못함 → 통째 저장 일 없음.
+   * split = 이 달은 달 열쇠마다 나눠 읽음(이 브라우저 기억이 'trying'·'split', spec snap-split AC-10303.1)
+   */
+  snap?: { sig: string; marks: readonly SnapshotMark[]; split?: boolean } | null
   /** 지금 고른 처방 열쇠(rx-month-once AC-4304.2). null = 고른 처방 없음, undefined = 못 읽음(고르기 조건은 보지 않음) */
   pickKey?: string | null
   /** 같은 날 이어 하기(spec upload-new-day AC-2502.2): 참이면 그날 처음 열기가 아니어도 치료 현황·통째 저장 일을 표시가 아직인 것만 넣는다 */
@@ -212,9 +215,11 @@ export function snapKeySaved(marks: readonly SnapshotMark[], key: SnapshotKey, s
  * 없거나 서명이 다르거나 끝 날이 모자라면(어제 · 지난달 말일) 하나씩. 다른 줄은 보지 않아 6달 읽기는 하루 한 번, 2년 읽기는 달마다 한 번이다.
  * 그 bit 줄이 지금 것이어도 같은 열쇠 board 줄이 없고 bit 줄 저장 시각이 BOARD_SINCE 앞이면 한 번 더 넣는다(AC-10036.2 — 그 일이 bit 줄을
  * 다시 쓰면 저장 시각이 그 뒤라 되풀이하지 않는다. 저장 시각을 모르면 이 규칙은 넣지 않는다).
+ * 나눠 읽는 달(snap.split, spec snap-split AC-10303.1)에는 q12m 표시가 생기지 않으므로 고리 안 지난 11달 달 열쇠가 모두 이번 읽기 끝까지
+ * bit · board 저장되면(snapKeySaved) snap-month는 끝이다. split이 없거나 거짓이면 지금 규칙 그대로다(AC-10303.2).
  * firstToday 판단은 uploadPlan이 한다
  */
-export function snapshotTasks(today: string, snap: { sig: string; marks: readonly SnapshotMark[] }): UploadTask[] {
+export function snapshotTasks(today: string, snap: { sig: string; marks: readonly SnapshotMark[]; split?: boolean }): UploadTask[] {
   const due = (key: 'q7d' | 'q12m', through: string) => {
     const mark = markOf(snap.marks, key, 'bit')
     if (!freshMark(mark, snap.sig, through)) return true
@@ -222,7 +227,9 @@ export function snapshotTasks(today: string, snap: { sig: string; marks: readonl
   }
   const tasks: UploadTask[] = []
   if (due('q7d', addDays(today, -1))) tasks.push({ kind: 'snap-day', read: dayRead(today) })
-  if (due('q12m', lastMonthEnd(today))) tasks.push({ kind: 'snap-month', read: monthRead(today) })
+  const monthTo = lastMonthEnd(today)
+  const splitDone = () => snap.split === true && ringMonths(today).slice(0, -1).every((month) => snapKeySaved(snap.marks, monthKeyOf(month), snap.sig, monthTo))
+  if (due('q12m', monthTo) && !splitDone()) tasks.push({ kind: 'snap-month', read: monthRead(today) })
   return tasks
 }
 

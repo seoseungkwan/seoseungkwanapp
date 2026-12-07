@@ -101,6 +101,20 @@ vi.mock('@/workers/statsClient', () => ({ createStatsWorker, requestLoad, reques
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks, saveInjWeeks, readInjWeeks: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice, saveInjGroupChoice: vi.fn() }))
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshotMarks: vi.fn(() => Promise.reject(new Error('표 없음'))), readSnapshots: vi.fn(), saveSnapshots: vi.fn() })) // 통째 저장 일은 빠짐(AutoUpload.snapshot.test.tsx가 봄)
+// 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1): 진짜 snapModeOf를 감싸 어떤 사용자 id로 만들었는지 · 무슨 달을 읽었는지만 적는다
+const { snapModeCalls } = vi.hoisted(() => ({ snapModeCalls: [] as { userId: string | null; reads: string[] }[] }))
+vi.mock('./snapMode', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./snapMode')>()
+  return {
+    ...real,
+    snapModeOf: (userId: string | null, storage?: Parameters<typeof real.snapModeOf>[1]) => {
+      const mode = real.snapModeOf(userId, storage)
+      const call = { userId, reads: [] as string[] }
+      snapModeCalls.push(call)
+      return { read: (month: string) => (call.reads.push(month), mode.read(month)), write: mode.write }
+    },
+  }
+})
 // 고른 처방 읽기(spec rx-month-once AC-4304.4)는 어떤 인자로 몇 번 불렀는지만 본다(stats_rx_picks 읽기 모양은 lib/storage/rxPicks 시험이 본다).
 // 기본은 고른 처방 없음([])
 const { readRxPicks } = vi.hoisted(() => ({ readRxPicks: vi.fn() }))
@@ -1135,5 +1149,29 @@ describe('AC-8021.1 앱 틀', () => {
     const source = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
     expect(source.match(/<AutoUpload \/>/g)).toHaveLength(1)
     expect(source).toContain("import { AutoUpload } from '@/components/autoUpload/AutoUpload'")
+  })
+})
+
+// 달마다 통째 저장 방식 기억(spec snap-split REQ-10305 AC-10305.1): 신환 따라가기 한 번 채우기와 같은 세션 사용자 id로 snapModeOf를 만들어
+// runUpload에 snapMode로 넘긴다 — runUpload는 계획 읽기 처음에 지난달 말일의 달로 기억을 읽는다. 사용자 id는 지어낸 값이다
+describe('AC-10305.1 AutoUpload — 달마다 일 방식 기억을 넘긴다', () => {
+  const lastMonth = () => monthOf(addDays(`${monthOf(todayInKorea())}-01`, -1))
+  beforeEach(() => {
+    snapModeCalls.length = 0
+  })
+
+  it('AC-10305.1 세션 사용자 id로 snapModeOf를 만들고 runUpload가 지난달 말일의 달로 그 기억을 읽는다', async () => {
+    world.userId = 'user-snap-a'
+    await opened()
+    await untilReport()
+    expect(snapModeCalls.map((call) => call.userId)).toEqual(['user-snap-a'])
+    expect(snapModeCalls[0]!.reads).toEqual([lastMonth()])
+  })
+
+  it('AC-10305.1 세션이 없으면 사용자 id null로 만든다(이 쪽 메모리 기억)', async () => {
+    await opened()
+    await untilReport()
+    expect(snapModeCalls.map((call) => call.userId)).toEqual([null])
+    expect(snapModeCalls[0]!.reads).toEqual([lastMonth()])
   })
 })

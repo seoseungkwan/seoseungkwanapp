@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "feature": "snap-split",
+  "approved_at": "2026-12-07T05:27:48Z",
+  "approved_via": "user-prompt",
+  "session_id": "1fcf573d-41b7-43ba-8f7d-cbd8cd8bcde1",
+  "spec_sha256": "387f3058ecbc1bf825900c74456803cbcf63610472e32e7399ae69d542f789b0",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/AutoUpload.tsx",
+    "src/components/autoUpload/runUpload.snapshot.test.ts",
+    "src/components/autoUpload/runUpload.ts",
+    "src/components/autoUpload/snapMode.test.ts",
+    "src/components/autoUpload/snapMode.ts",
+    "src/lib/autoUpload/plan.snapshot.test.ts",
+    "src/lib/autoUpload/plan.ts",
+    "src/lib/snapshot/split.test.ts",
+    "src/lib/snapshot/split.ts"
+  ]
+}

@@ -158,3 +158,48 @@ describe('AC-4203.1·AC-4203.2 uploadPlan — 통째 저장 할 일은 그날 �
     expect(uploadPlan({ ...base, snap: null })).toEqual(uploadPlan(base))
   })
 })
+
+// 큰 의원의 달마다 통째 저장 — 이 달 기억이 'trying'·'split'이면 snap.split 참(spec snap-split REQ-10303).
+// 나눠 읽는 달에는 q12m 표시가 생기지 않으므로 고리 안 지난 11달 달 열쇠(m01~m11, 오늘 12월)가 다 저장되면 그 달 일은 끝이다
+describe('AC-10303 snapshotTasks — split이면 지난 11달 달 열쇠가 다 저장되면 snap-month 없음', () => {
+  const MONTH_KEYS: SnapshotKey[] = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11']
+  const keySaved = (key: SnapshotKey, sig = SIG): SnapshotMark[] => [mark(key, 'bit', LAST_END, sig), mark(key, 'board', LAST_END, sig)]
+  const dayFresh = [mark('q7d', 'bit', Y), mark('q7d', 'board', Y)]
+  const allMonths = MONTH_KEYS.flatMap((key) => keySaved(key))
+  const splitSnap = (marks: SnapshotMark[]) => ({ sig: SIG, marks, split: true })
+
+  it('AC-10303.1 split 참 · 지난 11달 달 열쇠가 모두 bit · board 저장(같은 서명, 끝 날 = 지난달 말일)이면 q12m 표시가 없어도 snap-month는 없다', () => {
+    expect(snapshotTasks(TODAY, splitSnap([...dayFresh, ...allMonths]))).toEqual([])
+  })
+
+  it.each<[string, SnapshotMark[]]>([
+    ['한 달(m03)이 없음', MONTH_KEYS.filter((key) => key !== 'm03').flatMap((key) => keySaved(key))],
+    ['한 달(m11) board 표시가 없음', [...MONTH_KEYS.filter((key) => key !== 'm11').flatMap((key) => keySaved(key)), mark('m11', 'bit', LAST_END)]],
+    ['한 달(m06) 서명이 다름', [...MONTH_KEYS.filter((key) => key !== 'm06').flatMap((key) => keySaved(key)), ...keySaved('m06', OTHER_SIG)]],
+    [
+      '한 달(m01) 끝 날 < 지난달 말일',
+      [...MONTH_KEYS.filter((key) => key !== 'm01').flatMap((key) => keySaved(key)), mark('m01', 'bit', '2026-10-31'), mark('m01', 'board', '2026-10-31')],
+    ],
+  ])('AC-10303.1 split 참 · %s이면 snap-month 할 일 하나', (_name, marks) => {
+    expect(snapshotTasks(TODAY, splitSnap([...dayFresh, ...marks]))).toEqual([MONTH_TASK])
+  })
+
+  it('AC-10303.1 split 참이어도 q12m 표시가 지금 것(bit · board)이면 snap-month는 없다(지금 규칙)', () => {
+    expect(snapshotTasks(TODAY, splitSnap([...dayFresh, mark('q12m', 'bit', LAST_END), mark('q12m', 'board', LAST_END)]))).toEqual([])
+  })
+
+  it('AC-10303.2 split이 없거나 거짓이면 달 열쇠가 다 저장돼도 q12m 표시가 없으면 snap-month가 있다(지금 규칙)', () => {
+    expect(snapshotTasks(TODAY, { sig: SIG, marks: [...dayFresh, ...allMonths] })).toEqual([MONTH_TASK])
+    expect(snapshotTasks(TODAY, { sig: SIG, marks: [...dayFresh, ...allMonths], split: false })).toEqual([MONTH_TASK])
+  })
+
+  it('AC-10303.2 매일 일 규칙은 split과 상관없다 — (q7d, bit) 표시가 없으면 snap-day가 먼저 있다', () => {
+    expect(snapshotTasks(TODAY, splitSnap(allMonths))).toEqual([DAY_TASK])
+  })
+
+  it('AC-10303.1 uploadPlan은 입력 snap.split을 snapshotTasks에 그대로 넘긴다(그날 처음 열기 맨 끝)', () => {
+    const tasks = uploadPlan(input({ snap: splitSnap([...dayFresh, ...allMonths]) }))
+    expect(tasks.some((task) => task.kind === 'snap-month')).toBe(false)
+    expect(uploadPlan(input({ snap: { sig: SIG, marks: [...dayFresh, ...allMonths] } })).at(-1)).toEqual(MONTH_TASK)
+  })
+})
