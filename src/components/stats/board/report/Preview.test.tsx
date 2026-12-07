@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_TEMPLATES } from '@/components/stats/board/registry'
 import type { BoardCtx, BoardItem, BoardPeriod, ItemId } from '@/types/statsBoard'
 import { Preview, type PreviewProps } from './Preview'
+import { PREVIEW_CTX } from './templates'
 
 // 보고 탭 오른쪽 미리 보기(spec stats-board AC-10021.3, 시안 index.html?s=report, TASK-9).
 // 카드는 부모가 준 renderCard(item, ctx, 'preview')로 그린다(카드 틀은 TASK-6, 잇기는 TASK-21). 이름·숫자는 지어낸 값이다. 2026-12-05는 토요일이다
@@ -214,5 +215,60 @@ describe('AC-10044.6 · AC-10044.9 Preview: 원장님 체크', () => {
     expect(document.querySelector('[data-card="c50"]')).toBe(before)
     expect(JSON.parse(before.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
     expect(within(paper().querySelector('header')!).queryByText(/빼고 보기/)).toBeNull()
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board REQ-10053 AC-10053.14, design.md §33 '보고 · 받은 HTML').
+// 보고 탭이 통계 화면의 고른 묶음(picks)을 넘기면 미리 보기 카드를 그 picks로 그린다(원장님 체크 skip과 같은 길). 빈 객체 · 안 줌이면 PREVIEW_CTX 그대로
+describe('AC-10053.14 Preview: 묶음 고르기', () => {
+  it('AC-10053.14: picks에 칸이 있으면 카드마다 picks를 실은 ctx로 그리고(skip이 있으면 함께), 빈 객체 · 안 줌이면 PREVIEW_CTX 그대로다', () => {
+    card.mockClear()
+    draw({ items: ['c55', 'c54'], picks: { c55: ['체외충격파', '주사'] } })
+    expect(card).toHaveBeenCalledTimes(2)
+    for (const [, ctx, mode] of card.mock.calls) {
+      expect(mode).toBe('preview')
+      expect(ctx).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', picks: { c55: ['체외충격파', '주사'] } })
+    }
+    cleanup()
+    card.mockClear()
+    draw({ items: ['c55', 'c54'], skip: ['원장 C'], picks: { c54: ['도수치료'] } })
+    for (const [, ctx] of card.mock.calls) expect(ctx).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 C'], picks: { c54: ['도수치료'] } })
+    cleanup()
+    card.mockClear()
+    draw({ items: ['c55', 'c54'], picks: {} })
+    for (const [, ctx] of card.mock.calls) {
+      expect(ctx).toBe(PREVIEW_CTX)
+      expect('picks' in ctx).toBe(false)
+    }
+    cleanup()
+    card.mockClear()
+    draw({ items: ['c55', 'c54'], skip: ['원장 C'], picks: {} })
+    for (const [, ctx] of card.mock.calls) expect(ctx).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 C'] })
+    cleanup()
+    card.mockClear()
+    draw({ items: ['c55', 'c54'] })
+    for (const [, ctx] of card.mock.calls) expect(ctx).toBe(PREVIEW_CTX)
+  })
+
+  it('AC-10053.14: picks가 바뀌면 같은 카드 자리(같은 DOM)에서 새 picks로 다시 그린다', () => {
+    const props: PreviewProps = {
+      clinicName: '샘플정형외과의원',
+      templateName: '월말 원장님 보고',
+      changed: false,
+      period: LAST,
+      items: ['c55', 'c54'],
+      renderCard: card,
+      onRemove: vi.fn(),
+    }
+    const view = render(<Preview {...props} />)
+    const before = document.querySelector<HTMLElement>('[data-card="c55"]')!
+    expect(JSON.parse(before.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+    view.rerender(<Preview {...props} picks={{ c55: ['주사'] }} />)
+    const after = document.querySelector<HTMLElement>('[data-card="c55"]')!
+    expect(after).toBe(before)
+    expect(JSON.parse(after.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', picks: { c55: ['주사'] } })
+    view.rerender(<Preview {...props} picks={{}} />)
+    expect(document.querySelector('[data-card="c55"]')).toBe(before)
+    expect(JSON.parse(before.dataset.ctx!)).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
   })
 })

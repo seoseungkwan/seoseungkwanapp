@@ -18,6 +18,17 @@ import { cardModel } from '../models'
 import { BOARD_ITEMS, BOARD_TABS, BOARD_TEMPLATES, itemById, itemsOf } from '../registry'
 import type { ExportPayload } from './html'
 import { ReportView } from './ReportView'
+import { summaryLines } from './summaryLines'
+
+// 카드 · 핵심 요약에 넘기는 ctx를 엿보려고 모델 · 요약 함수를 진짜를 부르는 가짜로 감싼다(결과는 진짜 그대로 — AC-10053.15 시험)
+vi.mock('../models', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../models')>()
+  return { ...real, cardModel: vi.fn(real.cardModel) }
+})
+vi.mock('./summaryLines', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./summaryLines')>()
+  return { ...real, summaryLines: vi.fn(real.summaryLines) }
+})
 
 // 받는 HTML 화면(spec stats-board AC-10022.3 ~ AC-10022.7 · AC-10024.1, 시안 docs/mockups/stats-board/report.html).
 // 받은 파일 안에서 그 자리에서 그린다: 머리 · 핵심 요약 4줄 · 거르기 줄 · 보기 줄 · 본문 · 맨 아래 세 줄. 카드는 앱과 같은 BoardCard(report 모드)다.
@@ -459,5 +470,51 @@ describe('AC-10044.7: 받은 때의 뺀 원장님', () => {
     expect(within(part(container, 'summary')).getByRole('heading').textContent).toBe('핵심 요약 · 원장 A')
     fireEvent.click(within(part(container, 'ctl')).getByRole('button', { name: '전체' }))
     expect(within(part(container, 'summary')).getByRole('heading').textContent).toBe('핵심 요약')
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board AC-10053.15, design.md §33 '보고 · 받은 HTML'). 받은 화면은 payload.picks에 칸이 있으면 ctx.picks로 카드 · 핵심 요약을
+// 그린다(원장님 체크 skip과 같은 방식 — 칸이 없으면 ctx에 picks 칸을 넣지 않음). 고르기 단추는 없다(onPick 안 넘김).
+// c55 · c54 탭 이름이 고른 묶음인지는 모델(TASK-63)이 함께 있어야 하므로 TASK-66 groupPickWiring.test.tsx가 본다 — 여기서는 넘기는 ctx만 엿본다
+describe('AC-10053.15: 받은 때의 묶음 고르기', () => {
+  const INJWEEK = BOARD_TEMPLATES.find((tpl) => tpl.id === 'injweek')!
+  const tpl = { id: INJWEEK.id, name: INJWEEK.name, items: [...INJWEEK.items] }
+  const modelCtxs = () => vi.mocked(cardModel).mock.calls.map(([, , ctx]) => ctx)
+  const summaryCtxs = () => vi.mocked(summaryLines).mock.calls.map(([, ctx]) => ctx)
+  const pickButtons = (container: HTMLElement) => [...container.querySelectorAll('button')].filter((button) => button.textContent?.includes('묶음 고르기'))
+  beforeEach(() => {
+    vi.mocked(cardModel).mockClear()
+    vi.mocked(summaryLines).mockClear()
+  })
+
+  it('AC-10053.15: picks에 칸이 있으면 카드 · 핵심 요약에 넘기는 ctx에 payload의 picks가 있고(skip과 함께), 묶음 고르기 단추는 없다', () => {
+    const picks = { c55: ['체외충격파', '주사'], c54: ['도수치료'] }
+    const { container } = render(<ReportView payload={payload({ template: tpl, picks, skip: ['원장 B'] })} />)
+    expect(card(container, 'c55')).not.toBeNull()
+    expect(card(container, 'c54')).not.toBeNull()
+    const ids = vi.mocked(cardModel).mock.calls.map(([item]) => item.id)
+    expect(ids).toEqual(expect.arrayContaining(['c55', 'c54']))
+    expect(modelCtxs().length).toBeGreaterThan(0)
+    for (const ctx of modelCtxs()) {
+      expect(ctx.picks).toEqual({ c55: ['체외충격파', '주사'], c54: ['도수치료'] })
+      expect(ctx.skip).toEqual(['원장 B'])
+    }
+    expect(summaryCtxs().length).toBeGreaterThan(0)
+    for (const ctx of summaryCtxs()) expect(ctx.picks).toEqual({ c55: ['체외충격파', '주사'], c54: ['도수치료'] })
+    expect(pickButtons(container)).toEqual([])
+  })
+
+  it('AC-10053.15: 빈 picks · picks 칸이 없는 자료면 카드 · 핵심 요약 ctx에 picks 칸이 없다(지금 ctx 모양 그대로)', () => {
+    for (const over of [{ picks: {} }, {}] as Partial<ExportPayload>[]) {
+      vi.mocked(cardModel).mockClear()
+      vi.mocked(summaryLines).mockClear()
+      const { container, unmount } = render(<ReportView payload={payload({ template: tpl, ...over })} />)
+      expect(modelCtxs().length).toBeGreaterThan(0)
+      for (const ctx of modelCtxs()) expect('picks' in ctx).toBe(false)
+      expect(summaryCtxs().length).toBeGreaterThan(0)
+      for (const ctx of summaryCtxs()) expect(ctx).toEqual(ALL)
+      expect(pickButtons(container)).toEqual([])
+      unmount()
+    }
   })
 })

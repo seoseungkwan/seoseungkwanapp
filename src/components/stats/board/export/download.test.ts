@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BoardPeriod, BoardTemplate } from '@/types/statsBoard'
+import type { BoardPeriod, BoardTemplate, GroupPicks } from '@/types/statsBoard'
 import { errorInfo } from '@/lib/errors'
-import type { BoardSources } from '../collect'
+import { collectAll, type BoardData, type BoardSources } from '../collect'
 import { FIXTURE_CHART, revenuePeriod, revenueSources } from '../fixtures/revenue'
 import { CHART_LIKE, payload as dayPayload, strings, summarySources, workDays } from '../fixtures/summary'
 import { BOARD_TEMPLATES } from '../registry'
-import { downloadHtml, saveFile, setExportSource, type DownloadEnv } from './download'
+import { downloadHtml, filePicks, saveFile, setExportSource, type DownloadEnv } from './download'
 import { MAX_BYTES, byteLength, unpackPayload, type ExportPayload } from './html'
 
 // [HTML로 받기](spec stats-board AC-10022.1 · AC-10022.2 · AC-10024.1, design.md §9 받기 (1)~(5) · 위험 7).
@@ -254,5 +254,49 @@ describe('AC-10044.7: 받은 때의 뺀 원장님 목록', () => {
     expect(rawPayload(saved[0]!.html).skip).toEqual(['원장 B'])
     await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST }, env)
     expect(readPayload(saved[1]!.html).skip).toEqual([])
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board AC-10053.15, design.md §33 '보고 · 받은 HTML'): 보고 탭이 준 고른 묶음(picks)을 파일 자료(ExportPayload.picks)에 싣는다.
+// 그 파일에 담는 기간들의 처방 묶음 이름(clinic.groups[].name)에 있는 이름만 받은 차례로 남기고, 남은 이름이 없는 카드 칸은 뺀다
+// (그 의원에 없는 묶음 — 다른 의원 · 지운 묶음 — 이름은 파일에서 빠짐). 시험 묶음 이름: 도수치료 · 주사 · 물리치료 · 체외충격파(fixtures/revenue)
+describe('AC-10053.15: 받은 때의 묶음 고르기', () => {
+  /** 한 기간 자료에 지어낸 묶음 하나를 더한다 */
+  const withGroup = (data: BoardData, name: string): BoardData => ({ ...data, clinic: { ...data.clinic, groups: [...data.clinic.groups, { key: `k-${name}`, name, codes: ['TR01'] }] } })
+
+  it('AC-10053.15: picks를 주면 파일 자료 picks는 묶음 이름에 있는 이름만 받은 차례로 남긴 새 객체이고, 남은 이름이 없는 카드 칸은 없다', async () => {
+    setExportSource(async () => ({ periods: [source(Q30), source(NOV)] }))
+    const { env, saved } = harness()
+    const picks: GroupPicks = { c55: ['체외충격파', '다른 의원 묶음', '주사'], c54: ['지운 묶음'], c21: [] }
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST, picks }, env)
+    expect(readPayload(saved[0]!.html).picks).toEqual({ c55: ['체외충격파', '주사'] })
+    expect(rawPayload(saved[0]!.html).picks).toEqual({ c55: ['체외충격파', '주사'] })
+    // 받은 값은 그대로
+    expect(picks).toEqual({ c55: ['체외충격파', '다른 의원 묶음', '주사'], c54: ['지운 묶음'], c21: [] })
+  })
+
+  it('AC-10053.15: picks를 안 주거나 남은 칸이 없으면 파일 자료 picks는 빈 객체다', async () => {
+    setExportSource(async () => ({ periods: [source(Q30), source(NOV)] }))
+    const { env, saved } = harness()
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST }, env)
+    expect(rawPayload(saved[0]!.html).picks).toEqual({})
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST, picks: { c55: ['다른 의원 묶음'], c54: [] } }, env)
+    expect(rawPayload(saved[1]!.html).picks).toEqual({})
+    await downloadHtml({ fileName: FILE, template: TEMPLATE, period: LAST, picks: {} }, env)
+    expect(rawPayload(saved[2]!.html).picks).toEqual({})
+  })
+
+  it('AC-10053.15: filePicks는 담는 기간 어느 하나에라도 있는 묶음 이름을 남기고(받은 차례), 새 객체 · 새 배열이다', () => {
+    const q30 = collectAll(source(Q30))
+    const nov = withGroup(collectAll(source(NOV)), '견인치료')
+    const picks: GroupPicks = { c55: ['견인치료', '주사', '없는 묶음', '도수치료'], c54: ['주사', '체외충격파'] }
+    const out = filePicks(picks, [q30, nov])
+    expect(out).toEqual({ c55: ['견인치료', '주사', '도수치료'], c54: ['주사', '체외충격파'] })
+    expect(out).not.toBe(picks)
+    expect(out.c54).not.toBe(picks.c54)
+    // 그 기간을 담지 않으면 그 기간에만 있는 이름은 빠진다
+    expect(filePicks(picks, [q30])).toEqual({ c55: ['주사', '도수치료'], c54: ['주사', '체외충격파'] })
+    expect(filePicks(undefined, [q30])).toEqual({})
+    expect(filePicks({ c55: ['없는 묶음'] }, [q30])).toEqual({})
   })
 })

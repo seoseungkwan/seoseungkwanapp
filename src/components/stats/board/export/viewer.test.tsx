@@ -128,3 +128,51 @@ describe('AC-10044.7: 파일 안 뺀 원장님 목록 거르기', () => {
     expect(document.querySelector('[data-part="cover"]')!.textContent).toContain('원장 B 빼고 보기')
   })
 })
+
+// 원장님 탭 묶음 고르기(spec stats-board AC-10053.15, design.md §33 '보고 · 받은 HTML'): 파일 안 picks는 기억 읽기(cleanPicks)와 같은 규칙으로 거른다 —
+// 칸이 없는 옛 파일 · 객체가 아니면 빈 객체, 값이 배열이 아닌 칸은 버리고, 배열 안 글자 아닌 칸은 버린다. 받은 화면에는 묶음 고르기 단추가 없다
+describe('AC-10053.15: 파일 안 묶음 고르기 거르기', () => {
+  /** 파일 안 자료 글의 picks 칸만 바꾼다(undefined = 칸 지움) */
+  function withPicks(picks: unknown) {
+    load(buildHtml({ title: 't', css: '', script: '', payload: payload() }))
+    const node = document.querySelector('#board-data')!
+    const raw = JSON.parse(node.textContent!) as Record<string, unknown>
+    if (picks === undefined) delete raw.picks
+    else raw.picks = picks
+    node.textContent = JSON.stringify(raw)
+  }
+
+  it('AC-10053.15: picks 칸이 없는 옛 파일은 빈 객체로 읽고 지금처럼 그린다', () => {
+    withPicks(undefined)
+    expect(readPayload(document)?.picks).toEqual({})
+    act(() => {
+      unmount = mountViewer(document)
+    })
+    const root = document.getElementById('board-root')!
+    expect(root.textContent).not.toContain(BAD_FILE)
+    expect(root.querySelector('[data-part="cover"]')).not.toBeNull()
+  })
+
+  it('AC-10053.15: picks가 객체가 아니면(배열 · 글자 · 숫자 · null) 빈 객체, 값이 배열이 아닌 칸은 버리고 배열 안 글자 아닌 칸은 버린다', () => {
+    for (const bad of [['주사'], '주사', 3, null, true]) {
+      withPicks(bad)
+      expect(readPayload(document)?.picks, JSON.stringify(bad)).toEqual({})
+    }
+    withPicks({ c55: ['주사', 7, null, { a: 1 }, ['도수치료'], '도수치료'], c54: '주사', c21: { name: '주사' }, c56: null, c57: 3 })
+    expect(readPayload(document)?.picks).toEqual({ c55: ['주사', '도수치료'] })
+    // 나머지 자료는 그대로 읽는다
+    expect(readPayload(document)?.template.name).toBe(MONTHLY.name)
+    expect(readPayload(document)?.skip).toEqual([])
+  })
+
+  it('AC-10053.15: picks가 있으면 그대로 읽고 받은 화면을 그리며 묶음 고르기 단추는 없다', () => {
+    withPicks({ c55: ['체외충격파', '주사'], c54: ['도수치료'] })
+    expect(readPayload(document)?.picks).toEqual({ c55: ['체외충격파', '주사'], c54: ['도수치료'] })
+    act(() => {
+      unmount = mountViewer(document)
+    })
+    const root = document.getElementById('board-root')!
+    expect(root.textContent).not.toContain(BAD_FILE)
+    expect([...root.querySelectorAll('button')].filter((button) => button.textContent?.includes('묶음 고르기'))).toEqual([])
+  })
+})

@@ -140,3 +140,21 @@ describe('AC-10044.7: 파일 안 뺀 원장님 목록', () => {
     expect(plain.skip).toEqual([])
   })
 })
+
+// 원장님 탭 묶음 고르기(spec stats-board AC-10053.15, design.md §33 '보고 · 받은 HTML'): 받은 때의 고른 묶음을 ExportPayload.picks(카드 id → 이름 배열)에 싣는다.
+// 묶음 이름은 코드가 아니라 꼬리('code:')를 붙이지 않는다 — 숫자만인 이름도 그대로
+describe('AC-10053.15: 파일 안 묶음 고르기', () => {
+  it('AC-10053.15: buildHtml은 payload.picks를 자료 script에 그대로 싣고, packPayload · unpackPayload도 picks를 그대로 둔다', () => {
+    const picks = { c55: ['주사', '도수 <1>'], c54: ['641900010'] }
+    const p: ExportPayload = { ...payload(), picks }
+    const html = buildHtml({ title: 't', css: '', script: '', payload: p })
+    const read = JSON.parse(parse(html).querySelector('script#board-data')!.textContent!) as ExportPayload
+    expect(read.picks).toEqual({ c55: ['주사', '도수 <1>'], c54: ['641900010'] })
+    expect(packPayload(p).picks).toEqual({ c55: ['주사', '도수 <1>'], c54: ['641900010'] })
+    expect(unpackPayload(read).picks).toEqual({ c55: ['주사', '도수 <1>'], c54: ['641900010'] })
+    // 칸이 없는 자료는 칸 없이 그대로
+    const plain = JSON.parse(parse(buildHtml({ title: 't', css: '', script: '', payload: payload() })).querySelector('script#board-data')!.textContent!) as ExportPayload
+    expect('picks' in plain).toBe(false)
+    expect('picks' in unpackPayload(plain)).toBe(false)
+  })
+})
