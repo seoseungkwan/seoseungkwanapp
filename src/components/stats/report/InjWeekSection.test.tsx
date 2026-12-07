@@ -2349,6 +2349,35 @@ describe('REQ-10056: 맨 위 돈 세 칸 = 매출 탭(loadSales)', () => {
     expect(loadSales).toHaveBeenCalledWith({ from: '2026-09-01', to: '2026-10-31' })
   })
 
+  // 돈 세 칸 대비 글: '전월 대비 ' + 그 달 · 앞 달 매출 탭 셈의 늘어난 몫(종이 rel과 같은 글 — 소수 한 자리)
+  const deltaOf = (paper: Element) => [...paper.querySelectorAll('[data-part="kpi"]')].slice(4).map((kpi) => kpi.querySelector('[data-part="kpi-delta"]')?.textContent)
+  const grow = (now: number, before: number) => {
+    const d = ((now - before) / before) * 100
+    return `전월 대비 ${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}%`
+  }
+  const salesDelta = (rows: readonly SavedRevenueDay[], month: string) => {
+    const now = injSalesOf(rows, monthRange(month))!
+    const before = injSalesOf(rows, monthRange(addMonths(month, -1)))!
+    return [grow(now.daily, before.daily), grow(now.perVisit!, before.perVisit!), grow(now.total, before.total)]
+  }
+
+  it('AC-10056.4: 돈 세 칸 대비는 앞 달(9월)도 매출 탭 셈으로 견준다', async () => {
+    const rows = salesRows('2026-09-01', '2026-10-31')
+    draw({ ask: salesWorker(), loadSales: vi.fn(async () => rows) })
+    await shown()
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10')))
+    expect(deltaOf(weekPapers()[0]!)).toEqual(salesDelta(rows, '2026-10'))
+    expect(deltaOf(weekPapers()[0]!)).not.toContain('전월 대비 –')
+  })
+
+  it("AC-10056.4: 앞 달(9월) 매출 날이 하루 빠지면 10월 돈 세 칸 값은 매출 탭 셈이고 대비는 모두 '–'(종이 숫자와 섞지 않음)", async () => {
+    const rows = salesRows('2026-09-01', '2026-10-31').filter((row) => row.date !== '2026-09-10')
+    draw({ ask: salesWorker(), loadSales: vi.fn(async () => rows) })
+    await shown()
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10')))
+    expect(deltaOf(weekPapers()[0]!)).toEqual(['전월 대비 –', '전월 대비 –', '전월 대비 –'])
+  })
+
   it("AC-10056.4: 원장님 체크를 풀어도 '맨 위 요약' 병원 전체면 매출 탭 셈, [체크한 원장님만]이면 지금 그대로(남은 원장님 합 · 계산 글 문장 없음)", async () => {
     const rows = salesRows('2026-09-01', '2026-10-31')
     draw({ ask: salesWorker(), loadSales: vi.fn(async () => rows) })
