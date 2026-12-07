@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
-import type { BoardCtx, BoardItem, BoardPeriod, CardModel, ItemId, RxPick, Viz as VizModel } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardPeriod, CardModel, ItemId, OnGroupPick, RxPick, Viz as VizModel } from '@/types/statsBoard'
 import type { BoardRxGroup } from './collect'
 import { CUSTOM } from './custom'
 import { Delta } from './Delta'
@@ -38,6 +38,8 @@ export type BoardCardProps = {
   onToast?: (text: string) => void
   /** 통계 탭 카드만: 특수 부품 안 줄(72 알림 줄)이 가리키는 카드로 간다(CustomProps.onJump, AC-10027.5) */
   onJump?: (item: ItemId) => void
+  /** 통계 탭 카드만: 탭 그림 `묶음 고르기` 손잡이(c55 · c54, AC-10053.10). 흐린 카드 · [표로 보기]에는 단추가 없다 */
+  onPick?: OnGroupPick
 }
 
 type Ok = Extract<CardModel, { kind: 'ok' }>
@@ -176,7 +178,7 @@ function CardViz({ onJump, ...props }: VizProps & { onJump?: (item: ItemId) => v
 }
 
 export function BoardCard(props: BoardCardProps) {
-  const { item, model, mode, ctx, period, groups = [], codeNames, base, inReport = false, readOnly = false, onCtx, onReport, onRemove, onRow, onToast, onJump } = props
+  const { item, model, mode, ctx, period, groups = [], codeNames, base, inReport = false, readOnly = false, onCtx, onReport, onRemove, onRow, onToast, onJump, onPick } = props
   const [asTable, setAsTable] = useState(false)
   const [useAlt, setUseAlt] = useState(false)
   const [howOpen, setHowOpen] = useState(false)
@@ -446,7 +448,7 @@ export function BoardCard(props: BoardCardProps) {
         </div>
       ) : ok !== null && shown !== null ? (
         <div data-part="viz" className={cx('mt-3 min-w-0', vizBox(shown), faded)}>
-          <CardViz viz={shown} size={item.size} ctx={ctx} mode={mode} readOnly={readOnly || dim !== null} onRow={dim === null ? onRow : undefined} onJump={dim === null ? onJump : undefined} />
+          <CardViz viz={shown} size={item.size} ctx={ctx} mode={mode} readOnly={readOnly || dim !== null} onRow={dim === null ? onRow : undefined} onJump={dim === null ? onJump : undefined} onPick={dim === null ? onPick : undefined} />
         </div>
       ) : null}
 

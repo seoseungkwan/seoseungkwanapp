@@ -946,3 +946,69 @@ describe('AC-10049.1: 받은 HTML(report)도 split fallback 표를 두 줄로 �
     expect(screen.getByText('23명 중 7명').className).toContain('text-st-muted')
   })
 })
+
+// ── 원장님 탭 묶음 고르기(REQ-10053 · AC-10053.5 · AC-10053.7, design.md §33 '고르기 부품'): 탭 그림 pick + onPick이면 탭 줄 끝에 `묶음 고르기` ──
+// 손으로 만든 pick 칸 탭 그림(모델 아님). 묶음 이름은 지어낸 값이다
+const PICKED: VizModel = {
+  kind: 'tabs',
+  tabs: [
+    { name: '주사', viz: DROP(31) },
+    { name: '도수치료', viz: DROP(22) },
+  ],
+  pick: {
+    card: 'c54',
+    items: [
+      { name: '주사', none: false },
+      { name: '도수치료', none: false },
+      { name: '체외충격파', none: false },
+    ],
+    chosen: ['주사', '도수치료'],
+  },
+}
+const PICK_ONE: VizModel = { kind: 'tabs', tabs: [{ name: '체외충격파', viz: DROP(9) }], pick: { card: 'c55', items: [{ name: '주사', none: false }, { name: '체외충격파', none: false }], chosen: ['체외충격파'] } }
+const PICK_BUTTON = '묶음 고르기'
+
+describe('AC-10053.5 · AC-10053.7: 카드 안 탭 줄 `묶음 고르기`', () => {
+  it('AC-10053.5: pick + onPick이면 탭 줄 맨 끝(탭 단추 뒤)에 `묶음 고르기` 단추가 있고 줄은 items-center다', () => {
+    render(<Viz viz={PICKED} size="M" ctx={ALL} mode="stats" readOnly={false} onPick={() => {}} />)
+    const tab = screen.getByRole('button', { name: '주사' })
+    const row = tab.parentElement!
+    const pickButton = screen.getByRole('button', { name: PICK_BUTTON })
+    expect(row.contains(pickButton)).toBe(true)
+    expect(row.lastElementChild!.contains(pickButton)).toBe(true)
+    expect(classOf(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'gap-2', 'items-center']))
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['주사', '도수치료', PICK_BUTTON])
+  })
+
+  it('AC-10053.5: 탭이 하나여도 탭 줄(탭 단추 하나 + `묶음 고르기`)을 그린다', () => {
+    render(<Viz viz={PICK_ONE} size="M" ctx={ALL} mode="stats" readOnly={false} onPick={() => {}} />)
+    expect(screen.getByRole('button', { name: '체외충격파' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: PICK_BUTTON })).toBeTruthy()
+  })
+
+  it('AC-10053.5: pick이 없거나 onPick이 없으면 단추가 없고 탭 줄은 지금 그대로(items-center 없음)다', () => {
+    render(<Viz viz={MANY} size="M" ctx={ALL} mode="stats" readOnly={false} onPick={() => {}} />)
+    expect(screen.queryByRole('button', { name: PICK_BUTTON })).toBeNull()
+    expect(classOf(screen.getByRole('button', { name: '도수치료' }).parentElement!)).not.toContain('items-center')
+    cleanup()
+    render(<Viz viz={PICKED} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+    expect(screen.queryByRole('button', { name: PICK_BUTTON })).toBeNull()
+    const row = screen.getByRole('button', { name: '주사' }).parentElement!
+    expect(classOf(row)).not.toContain('items-center')
+    expect([...row.children].map((el) => el.textContent)).toEqual(['주사', '도수치료'])
+  })
+
+  it('AC-10053.7: 둘째 탭을 고른 뒤 체크를 바꾸면 onPick을 한 번 부르고 첫 탭이 보인다(창은 열린 채)', () => {
+    const onPick = vi.fn()
+    render(<Viz viz={PICKED} size="M" ctx={ALL} mode="stats" readOnly={false} onPick={onPick} />)
+    fireEvent.click(screen.getByRole('button', { name: '도수치료' }))
+    expect(screen.getByText('22명')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: PICK_BUTTON }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '체외충격파' }))
+    expect(onPick).toHaveBeenCalledExactlyOnceWith('c54', ['주사', '도수치료', '체외충격파'], ['주사', '도수치료', '체외충격파'])
+    expect(screen.getByRole('button', { name: '주사' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('31명')).toBeTruthy()
+    expect(screen.queryByText('22명')).toBeNull()
+    expect(screen.getByRole('group', { name: '보여 줄 묶음' })).toBeTruthy()
+  })
+})

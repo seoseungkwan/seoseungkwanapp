@@ -557,3 +557,60 @@ describe('AC-10021.3 · AC-10022.5 바탕: 보고 미리 보기 · 받는 HTML �
     expect(screen.queryByRole('button', { name: '막대로 보기' })).toBeNull()
   })
 })
+
+// ── 원장님 탭 묶음 고르기(REQ-10053 · AC-10053.10, design.md §33 '고르기 부품'): 카드 틀이 onPick을 그림(CardViz → Viz → Tabs)에 넘긴다 ──
+// 손으로 만든 pick 칸 탭 그림(cardModel 아님 — c55 · c54 모델의 pick은 TASK-63). 묶음 이름은 지어낸 값이다
+describe('AC-10053.10: 카드 틀 → 탭 그림 `묶음 고르기`', () => {
+  const PICK_TABS: Viz = {
+    kind: 'tabs',
+    tabs: [
+      { name: '주사', viz: BARS },
+      { name: '도수치료', viz: BARS },
+    ],
+    pick: {
+      card: 'c54',
+      items: [
+        { name: '주사', none: false },
+        { name: '도수치료', none: false },
+        { name: '체외충격파', none: false },
+      ],
+      chosen: ['주사', '도수치료'],
+    },
+  }
+  const picked = () => ok({ num: null, phrase: '11/30~12/4 김하늘 환자 가운데 주사 받은 비율 31%', delta: null, viz: PICK_TABS })
+  const PICK_BUTTON = '묶음 고르기'
+
+  it('AC-10053.10: 통계 탭 카드에 onPick을 주면 `묶음 고르기`가 있고 누른 체크가 onPick(card, 새 이름, 고를 수 있는 이름)에 닿는다', () => {
+    const onPick = vi.fn()
+    card({ id: 'c54', model: picked(), onPick })
+    fireEvent.click(screen.getByRole('button', { name: PICK_BUTTON }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '체외충격파' }))
+    expect(onPick).toHaveBeenCalledExactlyOnceWith('c54', ['주사', '도수치료', '체외충격파'], ['주사', '도수치료', '체외충격파'])
+  })
+
+  it('AC-10053.10: onPick이 없으면(통계 탭 · 보고 미리 보기 · 받은 HTML) 단추가 없다', () => {
+    for (const mode of ['stats', 'preview', 'report'] as const) {
+      card({ id: 'c54', mode, model: picked() })
+      expect(screen.getByRole('button', { name: '주사' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: PICK_BUTTON }), mode).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('AC-10053.10: 흐린 카드(dim)는 onPick을 줘도 단추가 없다', () => {
+    card({ id: 'c54', model: { kind: 'dim', why: 'rx' }, base: picked(), ctx: { ...ALL, rx: { kind: 'group', key: 'tDS' } }, onPick: () => {} })
+    expect(screen.getByRole('button', { name: '주사' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: PICK_BUTTON })).toBeNull()
+  })
+
+  it('AC-10053.10: [표로 보기] 중에는 탭 그림이 없어 단추도 없고, 그래프로 돌아오면 다시 있다', () => {
+    card({ id: 'c54', model: picked(), onPick: () => {} })
+    expect(screen.getByRole('button', { name: PICK_BUTTON })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '표로 보기' }))
+    expect(screen.queryByRole('button', { name: PICK_BUTTON })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '그래프로 보기' }))
+    expect(screen.getByRole('button', { name: PICK_BUTTON })).toBeTruthy()
+  })
+})
