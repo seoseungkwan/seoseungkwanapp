@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_TEMPLATES } from '@/components/stats/board/registry'
-import type { BoardCtx, BoardItem, BoardPeriod, SavedTemplate } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardPeriod, GroupPicks, SavedTemplate } from '@/types/statsBoard'
 import { boardPeriod, monthPeriodKey } from '../periods'
 import { ReportTab, useReport, type ReportStore } from './ReportTab'
 
@@ -50,10 +50,10 @@ function fakeStore(saved: SavedTemplate[] = [], over: Partial<ReportStore> = {})
 // 저장본 board가 있는 달(StatsScreen snapMonths 열쇠) — 2026년 1월만 저장 안 됨
 const SAVED_MONTHS = ['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02']
 
-type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean; savedMonths?: readonly string[]; skip?: readonly string[] }
+type HarnessProps = { store: ReportStore; customOk?: boolean; readOnly?: boolean; savedMonths?: readonly string[]; skip?: readonly string[]; picks?: GroupPicks }
 
 /** 부모 흉내: 보고 기간을 BoardPeriod로 바꾸고 그 기간 자료로 카드를 그린다. 통계 탭 '보고에 넣기'는 report.toggle */
-function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED_MONTHS, skip }: HarnessProps) {
+function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED_MONTHS, skip, picks }: HarnessProps) {
   const report = useReport(store)
   const { per, custom, month } = report.state
   const period: BoardPeriod =
@@ -75,7 +75,7 @@ function Harness({ store, customOk = true, readOnly = false, savedMonths = SAVED
       <button type="button" onClick={() => report.toggle('c42')}>
         통계 탭 어떤 치료가 늘었나요? 보고에 넣기
       </button>
-      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} skip={skip} />
+      <ReportTab report={report} clinicName={CLINIC} period={period} renderCard={renderCard} customOk={customOk} readOnly={readOnly} savedMonths={savedMonths} skip={skip} picks={picks} />
     </>
   )
 }
@@ -495,5 +495,42 @@ describe('AC-10044.6 · AC-10044.7 ReportTab: 원장님 체크', () => {
     await waitFor(() => expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1))
     const [plain] = hoisted.downloadHtml.mock.calls[0]! as [{ skip?: readonly string[] }]
     expect(plain.skip).toEqual([])
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board REQ-10053 AC-10053.14, design.md §33 '보고 · 받은 HTML'): 통계 화면이 준 고른 묶음(picks)을
+// 원장님 체크 skip과 같은 길로 미리 보기 카드 ctx와 [HTML로 받기]에 넘긴다. [PDF로 받기]는 미리 보기를 그대로 인쇄하므로 같은 picks다
+describe('AC-10053.14 ReportTab: 묶음 고르기', () => {
+  const ctxOf = (id: string) => JSON.parse(document.querySelector<HTMLElement>(`[data-card="${id}"]`)!.dataset.ctx!) as BoardCtx
+
+  it('AC-10053.14: picks에 칸이 있으면 미리 보기 카드 ctx에 picks(skip과 함께), 없으면(안 줌 · 빈 객체) picks 칸이 없다', async () => {
+    await draw({ picks: { c55: ['체외충격파', '주사'] } })
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', picks: { c55: ['체외충격파', '주사'] } })
+    cleanup()
+    await draw({ skip: ['원장 C'], picks: { c54: ['도수치료'] } })
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev', skip: ['원장 C'], picks: { c54: ['도수치료'] } })
+    cleanup()
+    await draw({ picks: {} })
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+    cleanup()
+    await draw()
+    expect(ctxOf('c50')).toEqual({ doc: null, rx: { kind: 'all' }, cmp: 'prev' })
+  })
+
+  it('AC-10053.14: [HTML로 받기]는 받는 때의 picks를 downloadHtml 인자 picks로 넘기고(skip과 함께), 안 주면 빈 객체다', async () => {
+    const picks: GroupPicks = { c55: ['주사'], c54: ['도수치료', '주사'] }
+    await draw({ skip: ['원장 C'], picks })
+    fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
+    await waitFor(() => expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1))
+    const [args] = hoisted.downloadHtml.mock.calls[0]! as [{ skip?: readonly string[]; picks?: GroupPicks }]
+    expect(args.picks).toEqual({ c55: ['주사'], c54: ['도수치료', '주사'] })
+    expect(args.skip).toEqual(['원장 C'])
+    cleanup()
+    hoisted.downloadHtml.mockClear()
+    await draw()
+    fireEvent.click(within(bar()).getByRole('button', { name: 'HTML로 받기' }))
+    await waitFor(() => expect(hoisted.downloadHtml).toHaveBeenCalledTimes(1))
+    const [plain] = hoisted.downloadHtml.mock.calls[0]! as [{ picks?: GroupPicks }]
+    expect(plain.picks).toEqual({})
   })
 })

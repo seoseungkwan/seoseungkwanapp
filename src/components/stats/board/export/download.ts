@@ -1,5 +1,5 @@
 import { errorInfo } from '@/lib/errors'
-import type { BoardPeriod, BoardPeriodKey, BoardTemplate } from '@/types/statsBoard'
+import type { BoardPeriod, BoardPeriodKey, BoardTemplate, GroupPicks, ItemId } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from '../collect'
 import { boardCss, exportCss, type FontLoader } from './css'
 import { buildHtml, byteLength, KEEP_CODES, MAX_BYTES, trimCodes, type ExportPayload } from './html'
@@ -8,10 +8,14 @@ import { buildHtml, byteLength, KEEP_CODES, MAX_BYTES, trimCodes, type ExportPay
 // (1) 화면(TASK-21)이 setExportSource로 준 저장본 기간마다 BoardSources → collectAll → 합계(BoardData)만 담는다(같은 범위는 하나, 15개까지, 보고 기간은 늘 남김)
 // (2) 같은 출처 '/board-viewer.js'(빌드 때 scripts/build-board-viewer.mjs가 만듦) 글 (3) css.ts 스타일 글(글꼴은 data:) (4) html.ts 한 장 (5) Blob으로 받기.
 // 5MB를 넘으면 코드 나눔을 상위 30코드로 줄이고 알림에 덧붙인다. 그래도 넘으면 글꼴을 뺀다. 돌려주는 글이 알림이다(받지 못하면 오류 번호 글)
-// 받는 때의 원장님 체크 칸 뺀 목록(args.skip)은 파일 자료 skip에 싣는다(AC-10044.7)
+// 받는 때의 원장님 체크 칸 뺀 목록(args.skip)은 파일 자료 skip에 싣는다(AC-10044.7).
+// 받는 때의 원장님 탭 묶음 고르기(args.picks)는 파일에 담는 기간들의 처방 묶음 이름에 있는 이름만 파일 자료 picks에 싣는다(AC-10053.15 — filePicks)
 
-/** skip = 받는 때 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044 AC-10044.7, 없으면 빈 목록) */
-export type DownloadArgs = { fileName: string; template: BoardTemplate; period: BoardPeriod; skip?: readonly string[] }
+/**
+ * skip = 받는 때 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044 AC-10044.7, 없으면 빈 목록),
+ * picks = 받는 때 원장님 탭 묶음 고르기에서 고른 묶음(REQ-10053 AC-10053.15, 없으면 빈 객체)
+ */
+export type DownloadArgs = { fileName: string; template: BoardTemplate; period: BoardPeriod; skip?: readonly string[]; picks?: GroupPicks }
 /** 담을 기간들: 저장본 열쇠마다(이 기기에서 불러온 기간 · 직접 고른 보고 기간이 있으면 그것도) BoardSources. codeNames = 대문자 코드 → 이름 */
 export type ExportSet = { periods: readonly BoardSources[]; codeNames?: Readonly<Record<string, string>> }
 export type ExportSource = () => Promise<ExportSet>
@@ -61,6 +65,20 @@ function pickPeriods(datas: readonly BoardData[], report: BoardPeriod): { list: 
   return { list: list.filter((one) => keep.has(one)), start: start.period.key }
 }
 
+/**
+ * 파일에 실을 고른 묶음: 카드마다 받은 이름 가운데 담는 기간들의 처방 묶음 이름(clinic.groups[].name)에 있는 이름만 받은 차례로(새 배열),
+ * 남은 이름이 없는 카드 칸은 뺀다(새 객체 — 그 의원에 없는 묶음 이름은 파일에서 빠짐, 원장님 체크 skip처럼 필요한 것만)
+ */
+export function filePicks(picks: GroupPicks | undefined, list: readonly BoardData[]): Record<ItemId, string[]> {
+  const names = new Set(list.flatMap((one) => one.clinic.groups.map((group) => group.name)))
+  const out: Record<ItemId, string[]> = {}
+  for (const [card, chosen] of Object.entries(picks ?? {})) {
+    const kept = (chosen ?? []).filter((name) => names.has(name))
+    if (kept.length > 0) out[card] = kept
+  }
+  return out
+}
+
 async function safeCss(doc: Document, load: FontLoader, fonts: boolean): Promise<string> {
   try {
     return await exportCss(doc, load, { fonts })
@@ -107,6 +125,7 @@ export async function downloadHtml(args: DownloadArgs, env: DownloadEnv = browse
     codeNames: Object.fromEntries(Object.entries(set.codeNames ?? {}).map(([code, name]) => [code.toUpperCase(), name])),
     keep: null,
     skip: [...(args.skip ?? [])],
+    picks: filePicks(args.picks, list),
   }
 
   let css = await safeCss(env.doc, env.loadFont, true)

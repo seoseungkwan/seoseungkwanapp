@@ -25,6 +25,11 @@ export type ExportPayload = {
    * 이 기능 전에 만든 자료 모양(시험 · e2e)도 그대로 받으려고 타입에서는 빠질 수 있게 둔다 — 없으면 빈 목록
    */
   skip?: string[]
+  /**
+   * 받은 때 원장님 탭 묶음 고르기에서 고른 묶음(카드 id → 이름 배열, REQ-10053 AC-10053.15). download.ts는 늘 싣고(파일에 담는 기간들의 묶음 이름에 있는
+   * 이름만), 칸이 없는 옛 파일은 꾸러미(viewer.tsx)가 {}로 읽는다. 묶음 이름은 코드가 아니라 mapCodes가 꼬리를 붙이지 않고 그대로 옮긴다
+   */
+  picks?: Record<ItemId, string[]>
 }
 
 export function byteLength(text: string): number {
