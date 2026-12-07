@@ -945,9 +945,9 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 - `report/ReportTab.tsx`: 새 선택 prop `picks?: GroupPicks`(없음 = `{}`), `Preview picks={picks}`, `downloadHtml({ …, skip, picks })`.
 - `report/Preview.tsx`: 새 선택 prop `picks?`. ctx = `PREVIEW_CTX` + (skip 있으면 `skip`) + (picks에 칸이 있으면 `picks`) — 둘 다 없으면 `PREVIEW_CTX` 그대로(지금 같음 시험 그대로). [PDF로 받기]는 이 미리 보기를 인쇄하므로 따로 할 일 없다.
 - `export/html.ts`: `ExportPayload`에 `picks?: Record<ItemId, string[]>`(skip처럼 옛 자료 모양도 받으려고 선택 칸). `mapCodes`는 `...payload`로 칸을 그대로 옮긴다(묶음 이름은 코드가 아니라 꼬리를 붙이지 않음).
-- `export/download.ts`: `DownloadArgs.picks?: GroupPicks`, 파일 자료에 `picks: 새 객체(칸마다 새 배열)`(없으면 `{}`).
+- `export/download.ts`: `DownloadArgs.picks?: GroupPicks`. 파일 자료 `picks` = 파일 안 이름만 남긴 새 객체: `const names = new Set(list.flatMap((one) => one.clinic.groups.map((group) => group.name)))`, 카드마다 `picks[card].filter((name) => names.has(name))`(받은 차례, 새 배열) — 빈 배열이 된 카드 칸은 넣지 않는다(없으면 `{}`). 원장님 체크 skip이 `actualSkip`(겹친 이름)만 실리는 것과 같은 까닭: 파일에는 그 의원에 필요한 것만. 작은 함수(`filePicks(picks, list)`)로 두고 download.test가 바로 본다.
 - `export/viewer.tsx`: `readPayload`가 `{ ...value, skip: skipOf(value.skip), picks: cleanPicks(value.picks) }`로 넘긴다(`isPayload`의 타입 꼴은 `Omit<ExportPayload, 'skip' | 'picks'> & { skip?: unknown; picks?: unknown }`).
-- `export/ReportView.tsx`: `const picks = payload.picks ?? NO_PICKS`(꾸러미 밖에서 옛 자료를 넘겨도 빈 객체), ctx = 지금 ctx + (picks에 칸이 있으면 `picks`). 카드 · 핵심 요약 · 탭 모두 그 ctx다. 고르기 단추는 없다(onPick 안 넘김).
+- `export/ReportView.tsx`: `const picks = payload.picks ?? NO_PICKS`(꾸러미 밖에서 옛 자료를 넘겨도 빈 객체), ctx = 지금 ctx + (picks에 칸이 있으면 `picks`). 카드 · 핵심 요약 · 탭 모두 그 ctx다. 고르기 단추는 없다(onPick 안 넘김). TASK-65 시험은 넘기는 ctx(예: `../models` `cardModel` 엿보기)만 보고, 받은 HTML에서 c55 · c54 탭 이름이 고른 묶음인지는 모델(TASK-63)이 함께 있어야 하므로 TASK-66 `groupPickWiring.test.tsx`가 본다.
 
 ### 잇기 (TASK-66)
 - `StatsBoard.tsx`: `CardHooks = { onRxPick; onJump; onPick?: OnGroupPick }`. 새 선택 prop `groupPick?: { picks: GroupPicks; onPick: OnGroupPick }`. `const picks = groupPick?.picks ?? NO_PICKS`, ctx = `{ doc: null, rx, cmp: 'prev' }` + (skip 있으면 `skip`) + (`Object.keys(picks).length > 0`이면 `picks`) — `useMemo` 의존에 `picks`. hooks = `{ onRxPick, onJump, ...(groupPick ? { onPick: groupPick.onPick } : {}) }`.
@@ -960,7 +960,7 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 
 ### 자료 흐름
 - 기억 → 통계 탭: `useGroupPick`(StatsScreen, 저장소) → picks → `StatsBoard` ctx.picks → `GroupBlock` → `renderCard` → `CardSlot`(늘 지금 picks로 ctx) → `cardModel` c55 · c54(`chosenOf`) → 탭 그림 `pick`.
-- 기억 → 보고: 같은 picks → `ReportPane` → `ReportTab` → `Preview` ctx.picks(미리 보기 · PDF), `downloadHtml` → `ExportPayload.picks` → 받은 파일 `viewer`(`cleanPicks`) → `ReportView` ctx.picks.
+- 기억 → 보고: 같은 picks → `ReportPane` → `ReportTab` → `Preview` ctx.picks(미리 보기 · PDF), `downloadHtml`(파일에 담는 기간들의 묶음 이름에 있는 이름만 · 빈 카드 칸 뺌) → `ExportPayload.picks` → 받은 파일 `viewer`(`cleanPicks`) → `ReportView` ctx.picks.
 - 체크 바꾸기: `GroupPicker` → `Tabs`(첫 탭으로) → `Viz` → `CardViz` → `BoardCard.onPick` → `hooks.onPick` → `useGroupPick.onPick`(`nextPicks` → 상태 · 저장소) → 위 두 흐름으로 다시 그림.
 
 ### 결정과 까닭
@@ -973,7 +973,7 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 ### 위험
 - 탭이 하나일 때 줄: `Tabs`는 지금도 탭이 하나면 줄을 그린다. 탭 하나를 줄 없이 풀어 그리는 곳은 모델(c39, AC-10051.3)이라 c55 · c54에는 해당이 없다 — 하나만 골라도 탭 단추 하나 + `묶음 고르기` 줄이다(시안).
 - 기억 열쇠: 의원마다 나누지 않는 한 열쇠다. 관리자가 다른 의원을 볼 때도 같은 기억을 쓰고, 이름이 겹치는 묶음(예: 두 의원 다 `도수치료`)은 그 의원에서도 고른 것으로 보인다. 쓸 때 `all`(그 화면의 고를 수 있는 이름)에 든 이름만 새 고름으로 바뀌고, 그 밖 이름(다른 의원 · 다른 기간 · 이 기간 없음 묶음)은 남는다.
-- 옛 HTML 파일: `picks` 칸이 없으면 빈 객체 → 처음 고름(지금 모양). 새 파일의 `picks`에는 이 브라우저 기억 모두(다른 의원 · 다른 카드 칸 포함, 처방 묶음 이름뿐 — 환자 정보 아님)가 들어간다. 모델은 그 파일 의원의 목록과 겹치는 이름만 쓴다.
+- 옛 HTML 파일: `picks` 칸이 없으면 빈 객체 → 처음 고름(지금 모양). 새 파일의 `picks`에는 그 파일에 담은 기간들의 처방 묶음 이름에 있는 이름만 들어간다(다른 의원 · 지운 묶음 이름은 빠짐 — 원장님 체크 skip처럼 필요한 것만). 그 안에서 이 기간 없음 묶음은 모델이 기간마다 다시 거른다.
 - 꾸러미 막은 글자: `viewer.tsx`가 `groupPick.ts`에서 `cleanPicks`만 가져와도 esbuild가 저장소 함수를 버려야 한다. `scripts/build-board-viewer.test.ts`가 깨지면 `cleanPicks`만 저장소 없는 곳으로 옮기는 명세 고침이 필요하다(일꾼은 고치지 말고 보고).
 - 다시 그림 품: 체크를 바꾸면 ctx가 바뀌어 그 탭 카드 모두가 모델을 다시 센다(원장님 체크와 같음). 한 번 누를 때 한 번이라 받아들임. 카드 열쇠(`{id}|{rxKey}`)에 picks가 없어 카드 안 탭 · 뜬 창 상태는 남는다.
 - 뜬 창이 카드 아래로 넘침: 카드 틀(`article`)은 넘침을 자르지 않고 창은 `z-30`이라 아래 카드 위에 뜬다. 묶음이 많으면(열 개 넘게) 창이 길어진다 — 묶음은 병원이 몇 개만 만드는 것이라 받아들임.
