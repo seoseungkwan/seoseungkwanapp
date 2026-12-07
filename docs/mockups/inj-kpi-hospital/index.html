@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>요약 칸 병원 전체 시안</title>
+<title>맨 위 요약 고르기 시안</title>
 <!--
-  보고 탭 주차별 치료 현황 종이 1장 맨 위 요약 칸 — 원장님을 빼도 병원 전체 숫자 (inj-kpi-hospital). 한 파일, 바깥 스크립트 없음.
-  ?s=after (기본, 바꾼 뒤: 두 분 뺌 · 요약 칸 병원 전체) | s=before (지금: 두 분 뺌 · 요약 칸 남은 분 합) | s=all (모두 체크 — 지금 그대로)
+  보고 탭 주차별 치료 현황 종이 1장 맨 위 요약 칸 — 원장님을 뺐을 때 '맨 위 요약'을 병원 전체 / 체크한 원장님만 가운데 고름 (inj-kpi-hospital). 한 파일, 바깥 스크립트 없음.
+  ?s=after (기본, 두 분 뺌 · [병원 전체] 고름 — 처음 값) | s=before (두 분 뺌 · [체크한 원장님만] 고름 = 지금 동작) | s=all (모두 체크 — 고르기 칸 없음, 지금 그대로)
   모양은 docs/mockups/board-many-doctors/index.html <style>을 옮겼다. 바뀐 곳은 연한 노란 바탕.
   숫자·이름은 모두 지어낸 값이다(가나다정형외과, 원장님 김하늘 · 이바다 · 박구름 · 정새벽, 박구름 · 정새벽을 뺌). PC 화면만.
 -->
@@ -588,6 +588,16 @@ html.nomark .nw .tw .stick th:first-child, html.nomark .nw .tw .stick td:first-c
 .psec th:first-child, .psec td:first-child { text-align: left; }
 .nwk { background: #FFF7D6; }
 .note2 { margin-top: 8px; font-size: 12.5px; color: var(--st-muted); }
+.ptools { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; font-size: 13px; color: var(--st-ink-2); }
+.ptools .tool { display: inline-flex; align-items: center; gap: 8px; }
+.ptools .tool.nwk { padding: 4px 8px; border-radius: 8px; }
+.segx { display: inline-flex; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); }
+.segx button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.segx button:first-child { border-left: 0; }
+.segx button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.pbtn { height: 30px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; }
+.mbox { display: inline-flex; align-items: center; gap: 6px; }
+.mbox b { min-width: 68px; text-align: center; }
 </style>
 </head>
 <body>
@@ -618,15 +628,17 @@ const kp = [
   [`${lead}총 진료비`, won(h[5]), '+6.5%'],
 ];
 const link = (s, label) => `<a href="?${s === 'after' ? '' : `s=${s}`}"${S === s ? ' aria-current="true"' : ''}>${label}</a>`;
-const mhead = `<div class="mhead"><div class="mhead-in"><b>시안 · 요약 칸은 늘 병원 전체</b><p class="mdesc">보고 탭 주차별 치료 현황 종이 1장 맨 위 요약 칸 일곱. 원장님 체크를 풀어도 요약 칸은 병원 전체 숫자 그대로이고, 아래 원장님 표·그래프에서만 빠져요. <span class="nw-t">노란 바탕</span>이 바뀐 곳. PC 화면만.</p><div class="mlinks"><span class="ml">상태</span><nav class="seglinks">${link('after', '두 분 뺌(바꾼 뒤)')}${link('before', '두 분 뺌(지금)')}${link('all', '모두 체크(그대로)')}</nav></div></div></div>`;
+const mhead = `<div class="mhead"><div class="mhead-in"><b>시안 · 맨 위 요약 고르기</b><p class="mdesc">원장님 체크를 풀면 종이 고르기 줄에 '맨 위 요약' 칸이 생겨요. [병원 전체](처음 값)면 1장 맨 위 요약 칸 일곱이 병원 전체 숫자 그대로이고 아래 원장님 표에서만 빠져요. [체크한 원장님만]이면 지금처럼 남은 원장님 합. <span class="nw-t">노란 바탕</span>이 바뀐 곳. PC 화면만.</p><div class="mlinks"><span class="ml">상태</span><nav class="seglinks">${link('after', '두 분 뺌 · 병원 전체(처음)')}${link('before', '두 분 뺌 · 체크한 원장님만')}${link('all', '모두 체크(그대로)')}</nav></div></div></div>`;
 const tag = off.length ? `<span class="dctag">${off.join(' · ')} 빼고 보기</span>` : '';
 const box = (n) => `<label class="dck${off.includes(n) ? ' off' : ''}"><input type="checkbox"${off.includes(n) ? '' : ' checked'}><span>${n}</span></label>`;
 const dcbar = `<div class="dcbar" role="group" aria-label="원장님 체크"><span class="lab">원장님</span>${NAMES.map(box).join('')}${tag}</div><p class="dcnote"><span>체크를 푼 원장님은 원장님별 표·그래프에서 빠져요. 병원 전체 숫자는 그대로예요.</span><span class="mem">이 브라우저에 기억해요</span></p>`;
 const chip = off.length ? `<span class="pchip cut">${off.join(' · ')} 빼고 보기</span>` : '<span class="pchip">전체</span>';
-const kpis = `<div class="kpis${S === 'after' ? ' nwk' : ''}">${kp.map(([l, v, d]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join('')}</div>`;
+const kpis = `<div class="kpis">${kp.map(([l, v, d]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join('')}</div>`;
 const rows = (n) => [1, 2, 3, 4, 5].map((w) => `<tr><td>${w}주차</td><td>${(CELL[n][4] / 5 + w % 2) | 0}</td><td>${(CELL[n][0] / 5 + w) | 0}</td><td>${(CELL[n][1] / 5 + w % 3) | 0}</td><td>${((CELL[n][1] / CELL[n][0]) * 100 + w).toFixed(1)}%</td></tr>`).join('');
 const sec = (n) => `<div class="psec"><h4><i style="background:${COLORS[n]}"></i>${n} · 주사 치료 현황</h4><table><thead><tr><th>구분</th><th>진료일수</th><th>신환</th><th>신환 치료</th><th>신환 치료율</th></tr></thead><tbody>${rows(n)}</tbody></table></div>`;
-const paper = `<div class="paper"><div class="pband"><h3>2026년 9월 주차별 치료 현황</h3><span class="pchip">2026.09.01 ~ 2026.09.30</span>${chip}</div>${kpis}<p class="note2">${S === 'before' ? '지금: 요약 칸이 남은 원장님(김하늘 · 이바다) 합이고 이름 앞 \'병원\'이 없어요.' : '요약 칸 = 병원 전체(뺀 원장님 포함). 아래 원장님 표는 남은 원장님만.'}</p>${NAMES.filter((n) => !off.includes(n)).map(sec).join('')}</div>`;
+const seg = off.length ? `<span class="tool nwk"><span id="kpi-lab">맨 위 요약</span><span class="segx" role="group" aria-labelledby="kpi-lab"><button type="button" aria-pressed="${S !== 'before'}">병원 전체</button><button type="button" aria-pressed="${S === 'before'}">체크한 원장님만</button></span></span>` : '';
+const tools = `<div class="ptools"><span class="tool">달 <span class="mbox"><button type="button" class="segx" style="height:30px;padding:0 8px">◀</button><b>9월</b><button type="button" class="segx" style="height:30px;padding:0 8px">▶</button></span></span><span class="tool">치료 묶음 <select style="height:30px"><option>주사</option></select></span><span class="tool">인쇄할 달 <span class="segx"><button type="button" aria-pressed="true">이 달만</button><button type="button" aria-pressed="false">최근 3달</button></span></span>${seg}<button type="button" class="pbtn">인쇄</button></div>`;
+const paper = `${tools}<div class="paper"><div class="pband"><h3>2026년 9월 주차별 치료 현황</h3><span class="pchip">2026.09.01 ~ 2026.09.30</span>${chip}</div>${kpis}<p class="note2">${S === 'before' ? '(시안 설명) 요약 칸 = 남은 원장님(김하늘 · 이바다) 합, 이름 앞 \'병원\'이 없어요.' : S === 'all' ? '(시안 설명) 모두 체크 — 지금 그대로.' : '(시안 설명) 요약 칸 = 병원 전체(뺀 원장님 포함). 아래 원장님 표는 남은 원장님만.'}</p>${NAMES.filter((n) => !off.includes(n)).map(sec).join('')}</div>`;
 const TABS = [['요약', 8], ['매출', 16], ['환자', 15], ['재방문·끊김', 14], ['진료·처방', 9], ['원장님', 15], ['운영·예약', 11]];
 const stabs = `<div class="stabs" role="tablist"><div class="stabs-in">${TABS.map(([t, n]) => `<button type="button" class="stab" role="tab" aria-selected="false">${t}<span class="n">${n}</span></button>`).join('')}<button type="button" class="stab rep" role="tab" aria-selected="true">보고<span class="n">6</span></button></div><span class="plabel"><b>최근 30일</b> · 11/7–12/6 · 지난 30일과 비교</span></div>`;
 document.getElementById('app').innerHTML = `${mhead}<main><div class="wrap"><h1>통계</h1>${stabs}${dcbar}${paper}</div></main>`;

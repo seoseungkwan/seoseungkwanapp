@@ -1000,15 +1000,19 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 - 되풀이 그림: 종이 효과는 이름 글이 바뀔 때만 부르고 세터는 같은 함수라 고리가 없다. 시험으로 '같은 목록은 한 번' · '내려가면 빈 목록'을 본다.
 - 종이 달을 바꿀 때 줄이 바뀌는 것(앞 달 · 다음 달)은 바란 동작이다.
 
-## 35. 주차별 치료 현황 1장 요약 칸은 늘 병원 전체 (TASK-68, REQ-10055, 12-07)
+## 35. 주차별 치료 현황 1장 '맨 위 요약' 고르기 (TASK-68, REQ-10055, 12-07)
 
-**까닭.** 원장님 체크를 풀면 `injPaper`가 남은 줄 장(`rest` · `one`)으로 요약 칸까지 셌다(doctor-pick · doctor-skip · doctor-check 설계). 물금 쪽 팀장님이 "첫페이지 맨위에 있는 데이터 총진료비 등 → 병원 전체 데이터"를 부탁했고, 위 체크 줄 아래 글('병원 전체 숫자는 그대로예요')과도 맞지 않았다.
+**까닭.** 원장님 체크를 풀면 `injPaper`가 남은 줄 장(`rest` · `one`)으로 요약 칸까지 셌다(doctor-pick · doctor-skip · doctor-check 설계). 물금 쪽 팀장님이 "첫페이지 맨위에 있는 데이터 총진료비 등 → 병원 전체 데이터"를 부탁했고, 첫 시안(늘 병원 전체)을 본 사용자가 "선택할수있게"를 원했다.
 
-**구성.** `src/components/stats/report/injWeekText.ts` `injPaper` 한 곳: `kpis: kpis(page.month.total, page.previous?.total ?? null, partial ? upTo : null, g, HOSPITAL_LEAD)` — 거르기 전 장(`page`)의 합과 늘 '병원 ' 앞말. `partial` · `upTo`는 그 달 범위라 거르기 전 · 뒤가 같다. 나머지(`band` · `review` · `rooms` · `charts` · `compare`)는 지금처럼 `seen`(거른 장)을 쓴다. `kpis` 함수 주석의 lead 설명을 고친다.
+**구성.**
+- `report/injWeekText.ts`: `InjPaperContext`에 `hospitalKpis?: boolean`. `injPaper`에서 `const kpiOf = ctx.hospitalKpis === true ? page : seen` — `kpis: kpis(kpiOf.month.total, kpiOf.previous?.total ?? null, partial ? upTo : null, g, ctx.hospitalKpis === true || (only === null && !cut) ? HOSPITAL_LEAD : '')`. `partial` · `upTo`는 그 달 범위라 거르기 전 · 뒤가 같다. 나머지(`band` · `review` · `rooms` · `charts` · `compare`)는 지금처럼 `seen`. `kpis` 주석 · 파일 머리 주석에 한 줄.
+- `report/InjWeekSection.tsx`: `const [kpiMode, setKpiMode] = useState<'hospital' | 'picked'>(readKpiMode)`(처음 그림에서 localStorage를 try로 읽음 — 없거나 다른 값이면 `'hospital'`), 단추 누르면 `setKpiMode` + `localStorage.setItem('ssk-stats-inj-kpi', value)`(try). `views`의 `pageCtx`(`only` · `skip`을 줄 때)에 `kpiMode === 'hospital' ? { hospitalKpis: true } : {}`를 더한다. 고르기 줄 `인쇄할 달` 칸 다음에 `{full && off.length > 0 && <div role="group" aria-label="맨 위 요약" className={TOOL}>…</div>}` — `함께 볼 묶음` 무리와 같은 짜임(이름표 `aria-hidden` 글 + `ds.segment.group` 안 단추 둘).
 
 **결정.**
-- 한 분만 보기도 같다(한 분만 남은 체크도 체크 줄 아래 글과 맞춤). 한 분 보고서의 그 원장님 숫자는 바로 아래 그 원장님 주차 표 · 총평 첫 줄(`{X}: …`)에 남는다.
-- 총평 첫 줄 숫자는 그대로 남은 원장님 합이다(앞말이 뺀 것을 알려 줌). 요약 칸과 총평 첫 줄 숫자가 달라지는 것은 받아들임.
-- 새 화면 글자는 없다(요약 칸 이름은 모두 체크 때 이름 그대로).
+- 처음 값 `병원 전체`(팀장님 부탁). 지금 동작은 `체크한 원장님만`으로 남는다.
+- 칸은 실제로 뺀 원장님이 있을 때만(둘이 같으면 고를 까닭이 없음).
+- 기억은 이 브라우저 한 곳(원장님 체크 `ssk-stats-doc-skip`처럼). 의원마다 따로 두지 않는다.
+- 총평 첫 줄 숫자는 고른 것과 상관없이 남은 원장님 합(앞말이 뺀 것을 알려 줌).
+- `injPaper`의 처음 값(`hospitalKpis` 없음)은 지금 동작이라 지금 `injWeekText` 시험은 그대로 통과한다. 바뀌는 것은 `InjWeekSection` 시험 가운데 뺀 상태의 요약 칸 기대(처음 값이 `병원 전체`라서)뿐이다.
 
-**위험.** 지금 시험 몇 개(요약 칸 = 남은 합 · 앞말 없음)가 이 REQ로 기대가 바뀐다 — 지우거나 약하게 하지 않고 '병원 합과 같다(값까지)'로 바꾸고 AC-10055.1을 이름에 더한다.
+**위험.** 처음 그림에서 localStorage를 읽으므로 서버 그림이 없다(통계 화면은 브라우저에서만 그림 — 받아들임). jsdom 시험은 저장소를 시험마다 비운다.
