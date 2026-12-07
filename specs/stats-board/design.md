@@ -999,3 +999,16 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 **위험.**
 - 되풀이 그림: 종이 효과는 이름 글이 바뀔 때만 부르고 세터는 같은 함수라 고리가 없다. 시험으로 '같은 목록은 한 번' · '내려가면 빈 목록'을 본다.
 - 종이 달을 바꿀 때 줄이 바뀌는 것(앞 달 · 다음 달)은 바란 동작이다.
+
+## 35. 주차별 치료 현황 1장 요약 칸은 늘 병원 전체 (TASK-68, REQ-10055, 12-07)
+
+**까닭.** 원장님 체크를 풀면 `injPaper`가 남은 줄 장(`rest` · `one`)으로 요약 칸까지 셌다(doctor-pick · doctor-skip · doctor-check 설계). 물금 쪽 팀장님이 "첫페이지 맨위에 있는 데이터 총진료비 등 → 병원 전체 데이터"를 부탁했고, 위 체크 줄 아래 글('병원 전체 숫자는 그대로예요')과도 맞지 않았다.
+
+**구성.** `src/components/stats/report/injWeekText.ts` `injPaper` 한 곳: `kpis: kpis(page.month.total, page.previous?.total ?? null, partial ? upTo : null, g, HOSPITAL_LEAD)` — 거르기 전 장(`page`)의 합과 늘 '병원 ' 앞말. `partial` · `upTo`는 그 달 범위라 거르기 전 · 뒤가 같다. 나머지(`band` · `review` · `rooms` · `charts` · `compare`)는 지금처럼 `seen`(거른 장)을 쓴다. `kpis` 함수 주석의 lead 설명을 고친다.
+
+**결정.**
+- 한 분만 보기도 같다(한 분만 남은 체크도 체크 줄 아래 글과 맞춤). 한 분 보고서의 그 원장님 숫자는 바로 아래 그 원장님 주차 표 · 총평 첫 줄(`{X}: …`)에 남는다.
+- 총평 첫 줄 숫자는 그대로 남은 원장님 합이다(앞말이 뺀 것을 알려 줌). 요약 칸과 총평 첫 줄 숫자가 달라지는 것은 받아들임.
+- 새 화면 글자는 없다(요약 칸 이름은 모두 체크 때 이름 그대로).
+
+**위험.** 지금 시험 몇 개(요약 칸 = 남은 합 · 앞말 없음)가 이 REQ로 기대가 바뀐다 — 지우거나 약하게 하지 않고 '병원 합과 같다(값까지)'로 바꾸고 AC-10055.1을 이름에 더한다.
