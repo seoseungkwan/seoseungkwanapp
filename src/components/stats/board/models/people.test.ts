@@ -1,10 +1,12 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { injRates } from '@/components/stats/report/injRate'
 import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { DoseRow } from '@/types/stats'
-import type { BoardCtx, CardModel, GoalsData, RatesData, RxPick, Viz } from '@/types/statsBoard'
+import type { BoardCtx, CardModel, GoalsData, GroupPicks, RatesData, RxPick, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData, type BoardSources } from '../collect'
-import type { PeopleOnceRow } from '../collect/people'
+import type { PeopleInjGroup, PeopleOnceRow } from '../collect/people'
 import { itemsOf } from '../registry'
 import { PEOPLE_DOCTORS_10, PEOPLE_DOCTORS_5, PEOPLE_KEYS, PEOPLE_PERIODS, peopleSources } from '../fixtures/people'
 import { cardModel, NOT_READY } from './index'
@@ -925,5 +927,205 @@ describe('AC-10050 원장님 탭 카드 — 원장님이 늘면 아래로 길어
     // 목표 줄이 둘이어도 목표가 있는 원장님이 한 분이면 목표 막대
     const lone = ok(model('c60', withPeople(data, { goals: { ...goals, rows: goals.rows.slice(0, 2) } })))
     expect(lone.viz?.kind).toBe('progress')
+  })
+})
+
+describe('AC-10053 원장님 탭 묶음 고르기 — c55 · c54 모델(고르기 목록 · 고른 묶음 · pick)', () => {
+  const base = dataOf()
+  const inj = base.slices.people.inj!
+  const groupOf = (name: string) => inj.find((row) => row.name === name)!
+  /** 지어낸 묶음: from 묶음 숫자 그대로, 이름 · 열쇠만 바꿈 */
+  const made = (from: string, name: string, key: string): PeopleInjGroup => ({ ...groupOf(from), name, key })
+  /** 이 기간 신환 + 재진 0인 묶음(none) */
+  const none = (group: PeopleInjGroup): PeopleInjGroup => ({ ...group, sum: { ...group.sum, total: { ...group.sum.total, fresh: 0, again: 0 } } })
+  // 받은 차례: 물리치료 · 도수 · '주사·도수 세트'(두 낱말) · 주사 · 무릎 보조기(none) · 도수(같은 이름 둘째 — 충격파 숫자)
+  const MIXED: PeopleInjGroup[] = [
+    groupOf('물리치료'),
+    groupOf('도수'),
+    made('충격파', '주사·도수 세트', 'k-mix'),
+    groupOf('주사'),
+    none(made('충격파', '무릎 보조기', 'k-none')),
+    made('충격파', '도수', 'k-dup'),
+  ]
+  const mixed = withPeople(base, { inj: MIXED })
+  const MIXED_LIST = [
+    { name: '주사·도수 세트', none: false },
+    { name: '주사', none: false },
+    { name: '도수', none: false },
+    { name: '물리치료', none: false },
+    { name: '무릎 보조기', none: true },
+  ]
+  const BASE_LIST = ['주사', '도수', '충격파', '물리치료'].map((name) => ({ name, none: false }))
+  const withPicks = (picks: GroupPicks, ctx: BoardCtx = ALL): BoardCtx => ({ ...ctx, picks })
+  const tabsOf = (m: CardModel) => vizOf(ok(m).viz, 'tabs')
+  /** 지금 셈(injRates)으로 그 묶음들의 표 줄 */
+  const ratesOf = (groups: PeopleInjGroup[]) =>
+    injRates(
+      { month: groups[0]!.sum, previous: null, fates: [], fees: null },
+      groups.map((row) => ({ name: row.name, month: row.sum })),
+      { hospitalName: '', groupName: groups[0]!.name, loadedOn: '', note: '' },
+    )
+  const rowsOf = (view: ReturnType<typeof ratesOf>) => view.rows.map((row) => [row.name, ...row.cells.map((cell) => cell.text)])
+  /** 54 표에서 그 칸 머리의 열 */
+  const column = (m: Extract<CardModel, { kind: 'ok' }>, head: string) => {
+    const col = m.table.head.indexOf(head)
+    expect(col, head).toBeGreaterThan(0)
+    return m.table.rows.map((row) => row[col])
+  }
+  const five = dataOf(peopleSources(LAST, { doctors: PEOPLE_DOCTORS_5 }))
+  const OTHERS = ITEMS.filter((item) => item.id !== 'c55' && item.id !== 'c54')
+
+  it('AC-10053.1 · AC-10053.4: 고르기 목록 = 주사 → 도수 → 나머지(받은 차례), 두 낱말 묶음은 주사 자리에 한 번, 같은 이름은 목록 차례 첫 묶음만, none = 이 기간 신환 + 재진 0', () => {
+    expect(tabsOf(model('c55', mixed)).pick).toEqual({ card: 'c55', items: MIXED_LIST, chosen: ['주사·도수 세트', '주사', '도수'] })
+    expect(tabsOf(model('c54', mixed)).pick).toEqual({ card: 'c54', items: MIXED_LIST, chosen: ['주사·도수 세트', '주사'] })
+    // 지금 시험 자료: 도수 · 주사 · 충격파 · 물리치료(받은 차례) → 주사 · 도수 · 충격파 · 물리치료
+    expect(tabsOf(model('c55')).pick).toEqual({ card: 'c55', items: BASE_LIST, chosen: ['주사', '도수', '충격파'] })
+    expect(tabsOf(model('c54')).pick).toEqual({ card: 'c54', items: BASE_LIST, chosen: ['주사', '도수'] })
+    // 같은 이름 '도수' 둘 → 목록 차례 첫 묶음(진짜 도수) 숫자로 그린다
+    const dosu = ok(model('c55', mixed, withPicks({ c55: ['도수'] })))
+    expect(rowsOf(ratesOf([groupOf('도수')]))).not.toEqual(rowsOf(ratesOf([groupOf('충격파')])))
+    expect(dosu.table.rows).toEqual(rowsOf(ratesOf([groupOf('도수')])))
+    // none 묶음은 목록 자리 그대로(주사가 든 이름이라 맨 앞)이고, 처음 고름은 그 줄을 건너뛴 앞 3 · 앞 2
+    const injNone = withPeople(base, { inj: [none(groupOf('주사')), groupOf('도수'), groupOf('충격파'), groupOf('물리치료')] })
+    const items = [{ name: '주사', none: true }, ...['도수', '충격파', '물리치료'].map((name) => ({ name, none: false }))]
+    expect(tabsOf(model('c55', injNone)).pick).toEqual({ card: 'c55', items, chosen: ['도수', '충격파', '물리치료'] })
+    expect(tabsOf(model('c54', injNone)).pick).toEqual({ card: 'c54', items, chosen: ['도수', '충격파'] })
+  })
+
+  it('AC-10053.4: c55 · c54 밖 카드의 탭 그림에는 pick이 없다', () => {
+    const tabs: string[] = []
+    for (const data of [base, mixed]) {
+      for (const item of OTHERS) {
+        for (const ctx of [ALL, GROUP, withPicks({ c55: ['도수'], c54: ['도수'], [item.id]: ['도수'] })]) {
+          const m = cardModel(item, data, ctx)
+          if (m.kind !== 'ok') continue
+          for (const viz of [m.viz, m.alt]) {
+            if (viz?.kind !== 'tabs') continue
+            tabs.push(item.id)
+            expect('pick' in viz, item.id).toBe(false)
+          }
+        }
+      }
+    }
+    expect(tabs).toContain('c53c')
+  })
+
+  it('AC-10053.2 · AC-10053.3: picks 없음 · 그 카드 칸 없음 · 빈 칸 · 겹침 없음(없는 이름 · none 이름만)이면 c55 앞 3 · c54 앞 2 — 모델이 지금과 같다', () => {
+    for (const data of [base, mixed, five]) {
+      for (const id of ['c55', 'c54'] as const) {
+        const plain = model(id, data)
+        const other = id === 'c55' ? 'c54' : 'c55'
+        const cases: GroupPicks[] = [{}, { c53c: ['물리치료'] }, { [other]: ['물리치료'] }, { [id]: [] }, { [id]: ['없는 묶음'] }, { [id]: ['무릎 보조기'] }, { [id]: ['무릎 보조기', '없는 묶음'] }]
+        for (const picks of cases) expect(model(id, data, withPicks(picks)), `${id} ${JSON.stringify(picks)}`).toEqual(plain)
+      }
+    }
+  })
+
+  it('AC-10053.2 · AC-10053.3: c55 picks가 있으면 고른 묶음만 목록 차례로 — 표 머리 · 표 줄(지금 셈) · 탭 이름 · 머리 글(고른 첫 묶음) · c55:rates 칸', () => {
+    const m = ok(model('c55', base, withPicks({ c55: ['물리치료', '충격파'] })))
+    const tabs = vizOf(m.viz, 'tabs')
+    expect(tabs.pick).toEqual({ card: 'c55', items: BASE_LIST, chosen: ['충격파', '물리치료'] })
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['충격파', '물리치료'])
+    expect(m.table.head).toEqual(['원장님', '신환 중 충격파', '재진 중 충격파', '신환 중 물리치료', '재진 중 물리치료'])
+    const view = ratesOf([groupOf('충격파'), groupOf('물리치료')])
+    expect(m.table.rows).toEqual(rowsOf(view))
+    const doctors = view.rows.filter((row) => !row.total)
+    expect(m.phrase).toBe(`재진 중 충격파 받은 비율: ${doctors.slice(0, 3).map((row) => `${row.name} ${row.cells[1]!.text}`).join(' · ')}`)
+    for (const [g, tab] of tabs.tabs.entries()) {
+      const part = vizOf(tab.viz, 'custom')
+      expect(part.key).toBe('c55:rates')
+      expect((part.data as RatesData).rows.map((row) => [row.name, row.fresh.text, row.again.text])).toEqual(m.table.rows.map((row) => [row[0], row[1 + g * 2], row[2 + g * 2]]))
+    }
+    expect(m.compare).toBe('신환·재진 가운데 그날 그 묶음을 받은 비율이에요(원장님은 접수 때 정한 원장님).')
+    // 넷 이상 고르면 넷 모두(목록 차례)
+    const four = ok(model('c55', base, withPicks({ c55: ['물리치료', '충격파', '도수', '주사'] })))
+    expect(vizOf(four.viz, 'tabs').tabs.map((tab) => tab.name)).toEqual(['주사', '도수', '충격파', '물리치료'])
+    expect(four.table.head).toHaveLength(9)
+    expect(four.table.rows).toEqual(rowsOf(ratesOf(['주사', '도수', '충격파', '물리치료'].map(groupOf))))
+    // none · 없는 이름이 섞이면 빠지고 남은 것만
+    const some = tabsOf(model('c55', mixed, withPicks({ c55: ['무릎 보조기', '없는 묶음', '물리치료'] })))
+    expect(some.pick?.chosen).toEqual(['물리치료'])
+    expect(some.tabs.map((tab) => tab.name)).toEqual(['물리치료'])
+  })
+
+  it('AC-10053.2 · AC-10053.3: c54 picks가 있으면 고른 묶음만 목록 차례로 — 표 머리 · 칸(그 묶음 주 자료) · 탭 이름 · 머리 글 · 다섯 분 칸 색표 · 집계 중 tags', () => {
+    const plain = ok(model('c54', base))
+    const m = ok(model('c54', base, withPicks({ c54: ['물리치료', '충격파'] })))
+    const tabs = vizOf(m.viz, 'tabs')
+    expect(tabs.pick).toEqual({ card: 'c54', items: BASE_LIST, chosen: ['충격파', '물리치료'] })
+    expect(tabs.tabs.map((tab) => tab.name)).toEqual(['충격파', '물리치료'])
+    expect(m.table.head).toEqual(['주', '원장 A · 충격파 받은 비율', '원장 A · 물리치료 받은 비율', '원장 B · 충격파 받은 비율', '원장 B · 물리치료 받은 비율'])
+    expect(m.table.rows.map((row) => row[0])).toEqual(plain.table.rows.map((row) => row[0]))
+    const last = m.table.rows.at(-1)!
+    expect(m.phrase).toBe(`${last[0]} 원장 A 환자 가운데 충격파 받은 비율 ${last[1]}`)
+    expect(m.compare).toBe('주마다 원장님 내원 가운데 그 묶음을 받은 비율이에요')
+    expect(m.tags).toEqual([])
+    for (const tab of tabs.tabs) {
+      const lines = vizOf(tab.viz, 'lines')
+      expect(lines.series.map((s) => s.name)).toEqual(['원장 A', '원장 B'])
+      for (const s of lines.series) expect(s.values.map((v) => (v === null ? '–' : pct(v)))).toEqual(column(m, `${s.name} · ${tab.name} 받은 비율`))
+    }
+    // 넷 고르면 넷 모두 — 각 묶음 칸은 그 묶음 주 자료(처음 고름 · 둘 고름의 같은 칸과 같음)
+    const four = ok(model('c54', base, withPicks({ c54: ['물리치료', '충격파', '도수', '주사'] })))
+    expect(vizOf(four.viz, 'tabs').tabs.map((tab) => tab.name)).toEqual(['주사', '도수', '충격파', '물리치료'])
+    for (const doctor of ['원장 A', '원장 B']) {
+      for (const [one, name] of [
+        [plain, '주사'],
+        [plain, '도수'],
+        [m, '충격파'],
+        [m, '물리치료'],
+      ] as const) {
+        expect(column(four, `${doctor} · ${name} 받은 비율`), `${doctor} ${name}`).toEqual(column(one, `${doctor} · ${name} 받은 비율`))
+      }
+    }
+    expect(column(m, '원장 A · 충격파 받은 비율')).not.toEqual(column(plain, '원장 A · 주사 받은 비율'))
+    // 오늘이 마지막 주 안이면 집계 중
+    const [month, day] = String(last[0]).split('–')[1]!.split('/').map(Number)
+    const today = `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    expect(ok(model('c54', { ...base, period: { ...base.period, today } }, withPicks({ c54: ['물리치료', '충격파'] }))).tags).toEqual(['집계 중'])
+    // 보이는 원장님 다섯 분 → 고른 묶음 탭마다 칸 색표
+    const heat = ok(model('c54', five, withPicks({ c54: ['물리치료', '충격파'] })))
+    const names = PEOPLE_DOCTORS_5.map((doctor) => doctor.name)
+    expect(vizOf(heat.viz, 'tabs').tabs.map((tab) => tab.name)).toEqual(['충격파', '물리치료'])
+    for (const tab of vizOf(heat.viz, 'tabs').tabs) {
+      const cells = names.map((name) => column(heat, `${name} · ${tab.name} 받은 비율`).map((cell) => (cell === '–' ? null : Number.parseFloat(String(cell)))))
+      expect(tab.viz).toEqual({ kind: 'heat', rows: names, cols: heat.table.rows.map((row) => row[0]), cells, unit: '%', docRows: true })
+    }
+  })
+
+  it('AC-10053.2: 고를 수 있는 묶음이 0이면 picks가 있어도 NO_GROUPS 그대로(고르기 없음)', () => {
+    const allNone = withPeople(base, { inj: inj.map(none) })
+    const empty = { kind: 'empty', note: { title: '', text: NO_GROUPS } }
+    for (const ctx of [ALL, withPicks({ c55: ['주사'], c54: ['주사'] })]) {
+      expect(model('c55', allNone, ctx)).toEqual(empty)
+      expect(model('c54', allNone, ctx)).toEqual(empty)
+    }
+  })
+
+  it('AC-10053.3 · AC-10044.5: skip과 picks를 같이 줘도 뺀 원장님 줄 · 이름이 없고 고른 묶음으로 그린다', () => {
+    const names = PEOPLE_DOCTORS_5.map((doctor) => doctor.name)
+    const picks: GroupPicks = { c55: ['물리치료', '충격파'], c54: ['물리치료', '충격파'] }
+    for (const id of ['c55', 'c54'] as const) {
+      expect(JSON.stringify(model(id, five, withPicks(picks))), id).toContain(names[1])
+      const m = ok(model(id, five, withPicks(picks, { ...ALL, skip: [names[1]!] })))
+      expect(JSON.stringify(m), id).not.toContain(names[1])
+      expect(JSON.stringify(m), id).toContain(names[0])
+      expect(vizOf(m.viz, 'tabs').pick?.chosen, id).toEqual(['충격파', '물리치료'])
+    }
+  })
+
+  it('AC-10053.17: 원장님 탭 다른 13장 모델은 picks가 있거나 없거나 같고, models/*.ts에서 picks를 읽는 곳은 people.ts뿐이다', () => {
+    expect(OTHERS).toHaveLength(13)
+    const picks: GroupPicks = Object.fromEntries(ITEMS.map((item) => [item.id, ['물리치료', '충격파']]))
+    for (const data of [base, mixed, five]) {
+      for (const item of OTHERS) {
+        for (const ctx of [ALL, GROUP, CODE, { ...ALL, skip: ['원장 B'] }]) expect(cardModel(item, data, withPicks(picks, ctx)), item.id).toEqual(cardModel(item, data, ctx))
+      }
+    }
+    const dir = join(process.cwd(), 'src/components/stats/board/models')
+    const readers = readdirSync(dir)
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .filter((file) => /\bpicks\b/.test(readFileSync(join(dir, file), 'utf8')))
+    expect(readers).toEqual(['people.ts'])
   })
 })
