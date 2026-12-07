@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BoardCtx, BoardItem, BoardViewId, CardModel } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardViewId, CardModel, GroupPicks, OnGroupPick } from '@/types/statsBoard'
 import type { BoardData } from './collect'
 import { FOLD_KEY } from './fold'
 import { cardDomId, groupDomId } from './GroupBlock'
@@ -36,7 +36,8 @@ const renderValue: RenderValue = (value) => <b>{value.num === null ? value.phras
 const tokens = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
 
 type Docs = { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
-type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData }
+type GroupPick = { picks: GroupPicks; onPick: OnGroupPick }
+type Over = { view?: BoardViewId; items?: string[]; lead?: Partial<Record<string, ReactNode>>; docs?: Docs; data?: BoardData; groupPick?: GroupPick }
 function draw(over: Over = {}) {
   const onView = vi.fn()
   const onNotice = vi.fn()
@@ -54,6 +55,7 @@ function draw(over: Over = {}) {
     onNotice,
     lead: over.lead ?? {},
     docs: over.docs,
+    groupPick: over.groupPick,
   })
   const view = render(<StatsBoard {...props(over.view ?? 'summary')} />)
   const rerender = (next: BoardViewId) => view.rerender(<StatsBoard {...props(next)} />)
@@ -427,5 +429,64 @@ describe('AC-10052.1 · AC-10052.2 원장님 한 분이면 원장님 탭 접기'
     expect(boardItems('people', DATA)).toHaveLength(15)
     expect(boardItems('revenue', SINGLE)).toHaveLength(16)
     expect(boardItems('retention', SINGLE)).toHaveLength(14)
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board REQ-10053 · AC-10053.10 · AC-10053.11, design.md §33 '잇기'): 화면이 groupPick(picks · onPick)을 주면
+// 카드 · 위 4칸 · 접힌 줄에 넘기는 ctx에 picks를 싣고(카드 칸이 하나라도 있을 때만 — skip과 같은 방식) hooks.onPick = 받은 onPick이다
+describe('AC-10053.10 · AC-10053.11 묶음 고르기 잇기', () => {
+  const ctxOf = (renderCard: ReturnType<typeof draw>['renderCard']) => renderCard.mock.calls.at(-1)![1]
+  const pickOf = (picks: GroupPicks = {}): GroupPick => ({ picks, onPick: vi.fn<OnGroupPick>() })
+
+  it('AC-10053.11: groupPick이 없으면 카드 ctx에 picks 칸이 없고(지금 ctx 그대로) hooks에 onPick이 없다', () => {
+    const { renderCard } = draw({ view: 'people' })
+    expect('picks' in ctxOf(renderCard)).toBe(false)
+    expect(ctxOf(renderCard)).toEqual(ALL)
+    expect('onPick' in lastHooks(renderCard)).toBe(false)
+  })
+
+  it('AC-10053.11 · AC-10053.10: 빈 picks면 ctx에 picks 칸이 없고(지금 ctx 그대로) hooks.onPick = 받은 onPick이다', () => {
+    const one = pickOf()
+    const { renderCard } = draw({ view: 'people', groupPick: one })
+    expect('picks' in ctxOf(renderCard)).toBe(false)
+    expect(ctxOf(renderCard)).toEqual(ALL)
+    expect(lastHooks(renderCard).onPick).toBe(one.onPick)
+    expect(model.mock.calls.every(([, , ctx]) => !('picks' in ctx))).toBe(true)
+  })
+
+  it('AC-10053.11: picks에 카드 칸이 있으면 카드 · 위 4칸 · 접힌 줄 모델에 넘기는 ctx에 picks(받은 객체 그대로)를 싣는다 — skip과 함께', () => {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(['d2']))
+    const picks: GroupPicks = { c55: ['도수치료'], c54: ['물리치료', '도수치료'] }
+    const docs: Docs = { names: ['원장 A', '원장 B'], skip: ['원장 B'], onToggle: vi.fn() }
+    const { renderCard } = draw({ view: 'people', groupPick: pickOf(picks), docs })
+    expect(ctxOf(renderCard)).toEqual({ ...ALL, skip: ['원장 B'], picks })
+    expect(ctxOf(renderCard).picks).toBe(picks)
+    const calls = model.mock.calls.map(([item, , ctx]) => [item.id, ctx.picks] as const)
+    expect(calls.some(([id]) => id === 'c50')).toBe(true)
+    expect(calls.every(([, one]) => one === picks)).toBe(true)
+  })
+
+  it('AC-10053.11: 체크를 바꿔 picks가 바뀌면 탭을 다시 열지 않아도 새 picks로 다시 그리고, 비면 picks 칸이 빠진다', () => {
+    const renderCard = vi.fn<RenderCard>((item: BoardItem) => <article>{item.title}</article>)
+    const onPick = vi.fn<OnGroupPick>()
+    const props = (picks: GroupPicks) => ({
+      view: 'people' as BoardViewId,
+      onView: vi.fn(),
+      data: DATA,
+      items: [],
+      renderCard,
+      renderValue,
+      report: null,
+      onNotice: vi.fn(),
+      groupPick: { picks, onPick },
+    })
+    const view = render(<StatsBoard {...props({})} />)
+    expect('picks' in renderCard.mock.calls.at(-1)![1]).toBe(false)
+    const next: GroupPicks = { c55: ['물리치료'] }
+    view.rerender(<StatsBoard {...props(next)} />)
+    expect(renderCard.mock.calls.at(-1)![1].picks).toBe(next)
+    expect((renderCard.mock.calls.at(-1)![3] as CardHooks).onPick).toBe(onPick)
+    view.rerender(<StatsBoard {...props({})} />)
+    expect('picks' in renderCard.mock.calls.at(-1)![1]).toBe(false)
   })
 })

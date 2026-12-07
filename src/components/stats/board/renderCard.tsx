@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
-import type { BoardCtx, BoardItem, CardModel, ItemId, RxPick } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, CardModel, GroupPicks, ItemId, RxPick } from '@/types/statsBoard'
 import { BoardCard } from './BoardCard'
 import type { BoardData, BoardRxGroup } from './collect'
 import { Delta } from './Delta'
@@ -19,6 +19,8 @@ import type { CardHooks, CardMode, RenderCard, RenderValue } from './StatsBoard'
 // 72 알림 줄 누르기는 hooks.onJump(그 줄 카드 id)를 카드 틀 → 특수 부품으로 넘긴다(AC-10027.5, 통계 탭만).
 // 92 [?] 글의 '{n}곳'은 받은 병원 수로 채운다(fillPeerHow). 보고에 넣기 · 빼기는 보고 고르기(useReport toggle) 하나를 쓴다.
 // 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 카드 자리가 쥔 ctx가 아니라 늘 지금 받은 ctx 값으로 모델을 그린다(AC-10044.9 — 체크를 바꾸면 그 자리에서 다시 그림)
+// 원장님 탭 묶음 고르기(ctx.picks, AC-10053.11)도 skip처럼 늘 지금 받은 값이다 — 카드 열쇠는 그대로라 카드 안 탭 · `묶음 고르기` 창이 남는다.
+// `묶음 고르기`(hooks.onPick)는 통계 탭 카드(mode stats · hooks 있음)에만 넘긴다 — 보는 중(readOnly · 보고에 넣기 없음)에도 고른다(AC-10053.10 · AC-10053.13)
 
 export type CardEnv = {
   data: BoardData
@@ -58,10 +60,19 @@ function withSkip(ctx: BoardCtx, skip: readonly string[] | undefined): BoardCtx 
   return rest
 }
 
+/** 쥔 ctx에 지금 받은 고른 묶음을 얹는다(카드 칸이 없으면 picks 칸 없이 — withSkip과 같은 꼴) */
+function withPicks(ctx: BoardCtx, picks: GroupPicks | undefined): BoardCtx {
+  if (picks !== undefined && Object.keys(picks).length > 0) return { ...ctx, picks }
+  if (ctx.picks === undefined) return ctx
+  const rest = { ...ctx }
+  delete rest.picks
+  return rest
+}
+
 function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
   const [held, setCtx] = useState(start)
   const { data } = env
-  const ctx = useMemo(() => withSkip(held, start.skip), [held, start.skip])
+  const ctx = useMemo(() => withPicks(withSkip(held, start.skip), start.picks), [held, start.skip, start.picks])
   const model = useMemo(() => cardModel(item, data, ctx), [item, data, ctx])
   const base = useMemo((): CardModel | undefined => (model.kind === 'dim' ? cardModel(item, data, { ...ctx, rx: ALL_RX, doc: null }) : undefined), [model, item, data, ctx])
   const how = item.id === 'c92' ? fillPeerHow(item.how, data) : undefined
@@ -91,6 +102,7 @@ function CardSlot({ item, start, mode, hooks, env, codeNames }: SlotProps) {
       onReport={stats && env.onReport !== undefined ? (id) => env.onReport?.(id) : undefined}
       onRow={onRow}
       onJump={stats && hooks !== undefined ? hooks.onJump : undefined}
+      onPick={stats && hooks !== undefined ? hooks.onPick : undefined}
       onToast={env.onToast}
     />
   )

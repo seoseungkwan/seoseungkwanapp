@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { BoardCtx, BoardItem, BoardTabId, BoardViewId, Delta, ItemId, Num, RxPick } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardTabId, BoardViewId, Delta, GroupPicks, ItemId, Num, OnGroupPick, RxPick } from '@/types/statsBoard'
 import { BoardToc, type TocGroup } from './BoardToc'
 import type { BoardData } from './collect'
 import { DoctorCheckRow } from './DoctorCheckRow'
@@ -22,10 +22,12 @@ import { SummaryRow } from './SummaryRow'
 // 체크 줄을 그리고 ctx에 skip을 싣는다 — 뺀 이름이 없으면 skip 칸을 넣지 않는다(지금 ctx 모양 그대로).
 // 원장님 한 분(병원 자료 data.slices.people?.single === true, AC-10052.1 · design.md §32 '화면'): 원장님 탭은 원장님별 목표(c60)만 그리고
 // 위 칸 자리에 안내 카드를 둔다. 탭 줄 숫자 · 탭 머리 수 · 묶음 차례 · 묶음(카드가 있는 것만)은 그린 카드로 센다. 체크로는 정하지 않는다(AC-10052.2)
+// 원장님 탭 묶음 고르기(REQ-10053, design.md §33 '잇기'): 화면이 groupPick(고른 묶음 picks · 바꾸기 onPick, 상태는 useGroupPick)을 주면 카드 칸이 하나라도
+// 있을 때만 ctx에 picks를 싣고(없거나 빈 객체면 지금 ctx 모양 그대로 — skip과 같은 방식) hooks.onPick으로 카드 안 `묶음 고르기`에 잇는다
 
 export type CardMode = 'stats' | 'preview'
-/** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) */
-export type CardHooks = { onRxPick: (pick: RxPick) => void; onJump: (item: ItemId) => void }
+/** 카드가 통계 탭 틀에 알리는 길: 처방별 한눈에 줄 누르기(onRxPick) · 다른 카드로 가기(onJump) · 원장님 탭 묶음 고르기(onPick, groupPick을 받았을 때만) */
+export type CardHooks = { onRxPick: (pick: RxPick) => void; onJump: (item: ItemId) => void; onPick?: OnGroupPick }
 /** 카드 하나 그리기. 통계 탭은 (item, ctx, 'stats', hooks), 보고 미리 보기는 (item, ctx, 'preview') */
 export type RenderCard = (item: BoardItem, ctx: BoardCtx, mode?: CardMode, hooks?: CardHooks) => ReactNode
 /** 위 4칸 · 접힌 묶음 줄의 값 하나(큰 숫자 또는 한 줄 글 + 변화) */
@@ -66,9 +68,12 @@ type Props = {
   lead?: Partial<Record<BoardTabId, ReactNode>>
   /** 원장님 체크 칸(없으면 줄 없음 · 아무도 빼지 않음) */
   docs?: { names: readonly string[]; skip: readonly string[]; onToggle: (name: string) => void }
+  /** 원장님 탭 묶음 고르기(없으면 아무것도 고르지 않음 · 카드에 `묶음 고르기` 없음) */
+  groupPick?: { picks: GroupPicks; onPick: OnGroupPick }
 }
 
 const NO_SKIP: readonly string[] = []
+const NO_PICKS: GroupPicks = {}
 // 원장님 한 분이면 원장님 탭에 남기는 카드(나머지는 '원장님 한 분' 한 줄뿐이라 그리지 않음)
 const ONE_DOCTOR_KEEP: readonly ItemId[] = ['c60']
 const ONE_DOCTOR_NOTE = '원장님이 한 분이라 원장님별로 나눠 보는 카드는 접어 두었어요. 원장님이 두 분 이상이면 보여요.'
@@ -86,7 +91,7 @@ export function boardItems(tab: BoardTabId, data: BoardData): BoardItem[] {
   return shownItems(tab, oneDoctor(data))
 }
 
-export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {}, docs }: Props) {
+export function StatsBoard({ view, onView, data, items, renderCard, renderValue, report, onNotice, lead = {}, docs, groupPick }: Props) {
   const [rx, setRx] = useState<RxPick>(ALL_RX)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
   const [jump, setJump] = useState<ItemId | null>(null)
@@ -104,7 +109,12 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
 
   // 줄이 보일 때(이름 둘 이상)만 뺀다
   const skip = docs !== undefined && docs.names.length > 1 ? docs.skip : NO_SKIP
-  const ctx = useMemo<BoardCtx>(() => (skip.length === 0 ? { doc: null, rx, cmp: 'prev' } : { doc: null, rx, cmp: 'prev', skip }), [rx, skip])
+  // 고른 묶음은 카드 칸이 하나라도 있을 때만 싣는다
+  const picks = groupPick?.picks ?? NO_PICKS
+  const ctx = useMemo<BoardCtx>(
+    () => ({ doc: null, rx, cmp: 'prev', ...(skip.length === 0 ? {} : { skip }), ...(Object.keys(picks).length === 0 ? {} : { picks }) }),
+    [rx, skip, picks],
+  )
 
   const groups = data.clinic.groups
   const onRxPick = useCallback(
@@ -139,7 +149,8 @@ export function StatsBoard({ view, onView, data, items, renderCard, renderValue,
     setJump(null)
   }, [jump, view, folded])
 
-  const hooks = useMemo<CardHooks>(() => ({ onRxPick, onJump }), [onRxPick, onJump])
+  const onPick = groupPick?.onPick
+  const hooks = useMemo<CardHooks>(() => (onPick === undefined ? { onRxPick, onJump } : { onRxPick, onJump, onPick }), [onRxPick, onJump, onPick])
 
   const tabs = [...BOARD_TABS.map((tab) => ({ id: tab.id as BoardViewId, name: tab.name, count: boardItems(tab.id, data).length })), { id: REPORT_TAB.id as BoardViewId, name: REPORT_TAB.name, count: items.length }]
   const [nameOf, restOf] = splitPeriod(periodText(data.period), data.period.name)

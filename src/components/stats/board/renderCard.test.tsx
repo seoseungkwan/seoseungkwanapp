@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { BoardCtx, BoardItem } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, GroupPicks, OnGroupPick } from '@/types/statsBoard'
 import { opsData } from './fixtures/ops'
 import { skipBoard } from './fixtures/skip'
 import { cardModel, MODELS, NOT_READY } from './models'
@@ -205,5 +206,107 @@ describe('AC-10044.9 renderCard — 체크를 바꾸면 그 자리에서 다시 
     expect(document.getElementById('preview-c56')!.textContent).toContain('원장 C')
     view.rerender(<>{draw(item, { ...ALL, skip: ['원장 C'] }, 'preview')}</>)
     expect(document.getElementById('preview-c56')!.textContent).not.toContain('원장 C')
+  })
+})
+
+// 원장님 탭 묶음 고르기(spec stats-board AC-10053.10 · AC-10053.11 · AC-10053.13, design.md §33 '잇기'): 카드 자리(CardSlot)는 처음 받은 ctx를 쥐어도
+// 고른 묶음(picks)은 skip처럼 늘 지금 받은 ctx 값으로 모델을 그린다. 카드 열쇠는 그대로라 카드 안 탭 줄의 `묶음 고르기` 창이 열린 채 남는다.
+// `묶음 고르기` 단추는 통계 탭 카드(mode stats · hooks 있음)에만 — 보는 중(readOnly · 보고에 넣기 없음)에도 있다. 시험 자료는 원장님 셋(skipBoard,
+// 처방 묶음 주사 · 도수 · 충격파 · 물리치료 — 고르기 목록 차례 주사 → 도수 → 충격파 → 물리치료)
+describe('AC-10053.10 · AC-10053.11 · AC-10053.13 renderCard — 묶음 고르기', () => {
+  const PICK_BUTTON = /^묶음 고르기/
+  const card = (mode: 'stats' | 'preview', id: string) => document.getElementById(`${mode}-${id}`)!
+  /** 카드 안 탭 줄 탭 이름(aria-pressed 단추) */
+  const tabNames = (el: HTMLElement) => [...el.querySelectorAll('button[aria-pressed]')].map((button) => button.textContent)
+  const pickButton = (el: HTMLElement) => within(el).queryByRole('button', { name: PICK_BUTTON })
+  const popup = (el: HTMLElement) => within(el).getByRole('group', { name: '보여 줄 묶음' })
+  const pickHooks = (onPick: OnGroupPick): CardHooks => ({ ...hooks(), onPick })
+
+  /** 통계 화면 흉내: 고른 묶음을 쥐고 picks가 있으면 ctx에 싣는다(StatsBoard와 같은 꼴) */
+  function Board({ item, env: one, onPick }: { item: BoardItem; env: CardEnv; onPick: (card: string, chosen: string[], all: string[]) => void }) {
+    const [picks, setPicks] = useState<GroupPicks>({})
+    const [draw] = useState(() => makeRenderCard(one))
+    const ctx: BoardCtx = Object.keys(picks).length === 0 ? ALL : { ...ALL, picks }
+    return (
+      <>
+        {draw(item, ctx, 'stats', {
+          ...hooks(),
+          onPick: (id, chosen, all) => {
+            onPick(id, chosen, all)
+            setPicks((now) => ({ ...now, [id]: chosen }))
+          },
+        })}
+      </>
+    )
+  }
+
+  it('AC-10053.11: 같은 카드 자리에 picks가 달라진 ctx가 오면 새 picks로 그 자리에서 다시 그리고, picks가 빠지면 처음 고름으로 돌아간다', () => {
+    const data = skipBoard()
+    const item = itemById('c55')!
+    const draw = makeRenderCard(env({ data }))
+    const view = render(<>{draw(item, ALL, 'stats', hooks())}</>)
+    const first = card('stats', 'c55')
+    expect(tabNames(first)).toEqual(['주사', '도수', '충격파'])
+    view.rerender(<>{draw(item, { ...ALL, picks: { c55: ['물리치료', '충격파'] } }, 'stats', hooks())}</>)
+    expect(card('stats', 'c55')).toBe(first) // 새 자리가 아니라 같은 자리
+    expect(tabNames(first)).toEqual(['충격파', '물리치료'])
+    view.rerender(<>{draw(item, ALL, 'stats', hooks())}</>)
+    expect(tabNames(card('stats', 'c55'))).toEqual(['주사', '도수', '충격파'])
+  })
+
+  it('AC-10053.11: 보고 미리 보기 카드도 지금 ctx의 picks를 따른다(단추는 없음)', () => {
+    const data = skipBoard()
+    const item = itemById('c54')!
+    const draw = makeRenderCard(env({ data }))
+    const view = render(<>{draw(item, ALL, 'preview')}</>)
+    expect(tabNames(card('preview', 'c54'))).toEqual(['주사', '도수'])
+    view.rerender(<>{draw(item, { ...ALL, picks: { c54: ['도수', '충격파'] } }, 'preview')}</>)
+    expect(tabNames(card('preview', 'c54'))).toEqual(['도수', '충격파'])
+    expect(pickButton(card('preview', 'c54'))).toBeNull()
+  })
+
+  it('AC-10053.10 · AC-10053.11: 통계 탭 카드의 `묶음 고르기`로 체크를 바꾸면 onPick이 불리고, 그 자리에서 다시 그리며 창은 열린 채다', () => {
+    const data = skipBoard()
+    const onPick = vi.fn<OnGroupPick>()
+    render(<Board item={itemById('c55')!} env={env({ data })} onPick={onPick} />)
+    const el = card('stats', 'c55')
+    fireEvent.click(pickButton(el)!)
+    fireEvent.click(within(popup(el)).getByRole('checkbox', { name: '물리치료' }))
+    expect(onPick).toHaveBeenCalledExactlyOnceWith('c55', ['주사', '도수', '충격파', '물리치료'], ['주사', '도수', '충격파', '물리치료'])
+    expect(card('stats', 'c55')).toBe(el)
+    expect(tabNames(el)).toEqual(['주사', '도수', '충격파', '물리치료'])
+    // 창은 열린 채이고 새 고름으로 체크가 다시 그려진다
+    expect(pickButton(el)!.getAttribute('aria-expanded')).toBe('true')
+    expect((within(popup(el)).getByRole('checkbox', { name: '물리치료' }) as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(within(popup(el)).getByRole('checkbox', { name: '주사' }))
+    expect(onPick).toHaveBeenLastCalledWith('c55', ['도수', '충격파', '물리치료'], ['주사', '도수', '충격파', '물리치료'])
+    expect(tabNames(el)).toEqual(['도수', '충격파', '물리치료'])
+    expect(popup(el)).toBeTruthy()
+  })
+
+  it('AC-10053.10: `묶음 고르기` 단추는 mode stats + hooks(onPick)일 때만 — hooks 없음 · onPick 없는 hooks · 보고 미리 보기는 단추가 없다', () => {
+    const data = skipBoard()
+    const item = itemById('c55')!
+    const draw = makeRenderCard(env({ data }))
+    const view = render(<>{draw(item, ALL, 'stats', pickHooks(vi.fn()))}</>)
+    expect(pickButton(card('stats', 'c55'))).not.toBeNull()
+    view.rerender(<>{draw(item, ALL, 'stats')}</>)
+    expect(pickButton(card('stats', 'c55'))).toBeNull()
+    view.rerender(<>{draw(item, ALL, 'stats', hooks())}</>)
+    expect(pickButton(card('stats', 'c55'))).toBeNull()
+    view.unmount()
+    render(<>{draw(item, ALL, 'preview', pickHooks(vi.fn()))}</>)
+    expect(pickButton(card('preview', 'c55'))).toBeNull()
+  })
+
+  it('AC-10053.13: 보는 중 카드(readOnly · 보고에 넣기 없음)도 mode stats · hooks.onPick이면 `묶음 고르기` 단추가 있고 체크를 바꾸면 onPick이 불린다', () => {
+    const data = skipBoard()
+    const onPick = vi.fn<OnGroupPick>()
+    render(<>{makeRenderCard(env({ data, readOnly: true, onReport: undefined }))(itemById('c54')!, ALL, 'stats', pickHooks(onPick))}</>)
+    const el = card('stats', 'c54')
+    expect(within(el).queryByRole('button', { name: /보고에/ })).toBeNull()
+    fireEvent.click(pickButton(el)!)
+    fireEvent.click(within(popup(el)).getByRole('checkbox', { name: '충격파' }))
+    expect(onPick).toHaveBeenCalledExactlyOnceWith('c54', ['주사', '도수', '충격파'], ['주사', '도수', '충격파', '물리치료'])
   })
 })
