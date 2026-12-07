@@ -38,8 +38,17 @@ export type SummaryCell = { name: string; item: ItemId; pick: string }
 // ── 거르기 ───────────────────────────────────────────────
 
 export type RxPick = { kind: 'all' } | { kind: 'group'; key: string } | { kind: 'code'; code: string }
-/** skip = 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044, 없음 = 빈 목록). 원장님 줄 · 이름표 · 문장만 빼고 병원 숫자는 그대로 */
-export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy'; skip?: readonly string[] }
+/** 원장님 탭 묶음 고르기(REQ-10053): 카드 id → 고른 처방 묶음 이름(차례는 쓰지 않음 — 모델이 목록 차례로 놓음) */
+export type GroupPicks = Readonly<Partial<Record<ItemId, readonly string[]>>>
+/**
+ * skip = 원장님 체크 칸에서 뺀 원장님 이름(REQ-10044, 없음 = 빈 목록). 원장님 줄 · 이름표 · 문장만 빼고 병원 숫자는 그대로.
+ * picks = 묶음 고르기 기억(REQ-10053, c55 · c54 모델만 읽음). 고른 카드가 없으면 칸이 없다
+ */
+export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy'; skip?: readonly string[]; picks?: GroupPicks }
+/** 탭 그림의 고르기 자료(REQ-10053): 목록(이름 · 이 기간 없음) · 고른 이름(목록 차례) */
+export type GroupPick = { card: ItemId; items: { name: string; none: boolean }[]; chosen: string[] }
+/** 고르기 손잡이: 카드 · 새 고른 이름(목록 차례) · 그 목록의 고를 수 있는 이름(none 아님 — 이 기간 없음 이름은 넣지 않음) */
+export type OnGroupPick = (card: ItemId, chosen: string[], all: string[]) => void
 
 // ── 카드 모델 ─────────────────────────────────────────────
 
@@ -71,7 +80,7 @@ export type Viz =
   | { kind: 'waterfall'; steps: { label: string; value: number }[] }
   | { kind: 'stat4'; cells: { label: string; num: Num; delta: Delta }[] }
   | { kind: 'list'; rows: { dir: 'up' | 'down' | 'flat'; text: string; pct: number | null }[]; foot: string } // flat · 버려서 0 = 화살표 없이 '– 0', pct null = 앞 값 0(비율 없음)
-  | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[] } // 카드 안 탭(21 전체|신환 등). note = 그 칸을 고르면 그림 아래 작은 글(31, REQ-10030)
+  | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[]; pick?: GroupPick } // 카드 안 탭(21 전체|신환 등). note = 그 칸을 고르면 그림 아래 작은 글(31, REQ-10030). pick = 묶음 고르기(c55 · c54만, REQ-10053)
   | { kind: 'custom'; key: string; data: unknown; fallback: TableModel } // 탭 특수 부품. 받는 HTML은 fallback 표
   | { kind: 'sentences'; rows: { text: string; tone: 'good' | 'bad' | null; sub: string | null }[] } // 쉬운 문장 줄(REQ-10035): 앞 점 색 + 글, 아래 작은 글
 // 원장님 탭 특수 부품 자료(REQ-10049, design.md §32 '타입'). 모델(models/people.ts)이 만들고 custom/people.tsx가 그린다 —
