@@ -985,16 +985,17 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 
 **구성.**
 - `board/doctorSkip.ts`: `withPaperNames(base: readonly string[], paper: readonly string[]): string[]` — `[...base, ...paper 가운데 base에 없고 NO_DOCTOR 아니고 trim 빈 글 아닌 것(차례, 한 번)]`. 순수 함수.
-- `report/InjWeekSection.tsx`: 선택 prop `onDoctors?: (names: string[]) => void`. `const docKey = injDoctorNames(pages).join('\u0000')`로 `useEffect(() => { onDoctors?.(docKey === '' ? [] : docKey.split('\u0000')) }, [docKey])`, 내려갈 때 `onDoctors?.([])`(정리 함수는 따로 마운트 효과에서). `onDoctors`는 ref로 쥐어 의존에서 뺀다(부르는 쪽이 새 함수를 줘도 다시 부르지 않게).
-- `StatsScreen.tsx`: `const [paperDocs, setPaperDocs] = useState<readonly string[]>([])`, `docNames = useMemo(() => withPaperNames(doctorNames(boardData), paperDocs), [boardData, paperDocs])`, `InjWeekSection onDoctors={setPaperDocs}`(상태 세터라 늘 같은 함수). `docRow` · `useDocSkip` · 종이 `skip`은 그대로 이 `docNames`를 따른다.
+- `report/InjWeekSection.tsx`: 선택 prop `onDoctors?: (names: string[]) => void`. `const docKey = injDoctorNames(pages).join('\u0000')`로 `useLayoutEffect(() => { onDoctorsRef.current?.(docKey === '' ? [] : docKey.split('\u0000')) }, [docKey])`, 내려갈 때 `onDoctorsRef.current?.([])`(정리는 따로 마운트 효과에서). `onDoctors`는 ref로 쥐어 의존에서 뺀다(부르는 쪽이 새 함수를 줘도 다시 부르지 않게). `useLayoutEffect`라 기간 원장님 0~1분일 때 종이 자기 체크 줄이 한 번 보였다 사라지는 깜빡임이 없다.
+- `StatsScreen.tsx`: `const [paperDocs, setPaperDocs] = useState<readonly string[]>([])`, `periodNames = useMemo(() => doctorNames(boardData), [boardData])`, `docNames = useMemo(() => withPaperNames(periodNames, view === 'report' ? paperDocs : []), [periodNames, view, paperDocs])`, `InjWeekSection onDoctors={setPaperDocs}`(상태 세터라 늘 같은 함수). `docRow` · `useDocSkip` · 종이 `skip`은 이 `docNames`를 따른다. 보고 칸(`ReportPane skip`)에는 `reportSkip = useMemo(() => actualSkip(docSkip.skip, periodNames), …)`를 준다(AC-10054.5).
 
-**흐름.** 보고 탭 → `StatsBoard`가 `report`를 그림 → 종이가 pages를 정함 → `onDoctors(names)` → `paperDocs` → `docNames` → `useDocSkip` → 체크 줄(`StatsBoard docs`) · 종이 `skip`. 다른 탭 → `report`를 그리지 않아 종이가 내려감 → `onDoctors([])` → 지금 줄.
+**흐름.** 보고 탭 → `StatsBoard`가 `report`를 그림 → 종이가 pages를 정함 → `onDoctors(names)` → `paperDocs` → `docNames` → `useDocSkip` → 체크 줄(`StatsBoard docs`) · 종이 `skip`(`docSkip.skip`) · 보고 칸(`reportSkip`). 다른 탭 → `view !== 'report'`라 그 첫 그림부터 `docNames` = 기간 이름(종이가 내려가며 `onDoctors([])`로 `paperDocs`도 비움).
 
 **결정.**
 - 종이 이름은 기간 이름 뒤에 붙인다(기간 원장님 차례가 흔들리지 않게).
-- 줄이 보이는 기준(둘 이상)은 더한 목록으로 센다. 기간 원장님 한 분 + 종이 원장님 한 분이면 위 줄이 생기고 종이 자기 줄은 없다(한 화면에 체크 줄 하나).
-- 보고 칸 미리 보기 카드 · 받은 HTML은 보는 기간 숫자라 그분 줄이 원래 없다. 그분을 빼도 그 카드들은 같다(skip에 없는 이름은 거르지 않음). 꼬리표에는 그분 이름이 나온다 — 종이가 그분을 뺐다는 뜻으로 받아들임.
+- 줄이 보이는 기준(둘 이상)은 더한 목록으로 센다. 기간 원장님 0~1분 + 종이 원장님이면 위 줄이 생기고 종이 자기 줄은 없다(한 화면에 체크 줄 하나). 지금 시험 하나의 기대가 이에 맞춰 바뀐다(AC-10054.3).
+- '한 분은 남아야 해요' 잠금 · '모두 빼면 아무도 안 뺌'은 줄 목록(더한 목록) 기준 그대로다. 그래서 보고 탭에서는 기간 원장님을 모두 풀고 종이 원장님만 남길 수 있다 — 그 경우 보고 칸에는 `actualSkip(…, 기간 이름)` = `[]`을 줘 빈 미리 보기 · 빈 받은 HTML을 막는다(AC-10054.5). 종이는 그 달 이름만 쓰므로 `docSkip.skip` 그대로 준다.
+- 보고 칸 미리 보기 카드 · 받은 HTML은 보는 기간 숫자라 종이에만 있는 분 줄이 원래 없다. 그분을 빼도 그 카드들은 같다(`actualSkip`이 그 이름을 거름). 위 줄 꼬리표에는 그분 이름이 나온다 — 종이가 그분을 뺐다는 뜻.
 
 **위험.**
-- 되풀이 그림: 종이 효과는 이름 글이 바뀔 때만 부르고 세터는 같은 함수라 고리가 없다. 시험으로 '같은 이름이면 한 번' · '내려가면 빈 목록'을 본다.
-- 종이 달을 바꿀 때 줄이 잠깐 바뀌는 것(앞 달 · 다음 달)은 바란 동작이다.
+- 되풀이 그림: 종이 효과는 이름 글이 바뀔 때만 부르고 세터는 같은 함수라 고리가 없다. 시험으로 '같은 목록은 한 번' · '내려가면 빈 목록'을 본다.
+- 종이 달을 바꿀 때 줄이 바뀌는 것(앞 달 · 다음 달)은 바란 동작이다.
