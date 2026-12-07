@@ -886,7 +886,7 @@ export type GroupPicks = Readonly<Partial<Record<ItemId, readonly string[]>>>
 export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy'; skip?: readonly string[]; picks?: GroupPicks }
 /** 탭 그림의 고르기 자료: 목록(이름 · 이 기간 없음) · 고른 이름(목록 차례) */
 export type GroupPick = { card: ItemId; items: { name: string; none: boolean }[]; chosen: string[] }
-/** 고르기 손잡이: 카드 · 새 고른 이름(목록 차례) · 목록 모든 이름 */
+/** 고르기 손잡이: 카드 · 새 고른 이름(목록 차례) · 그 목록의 고를 수 있는 이름(none 아님 — 이 기간 없음 이름은 넣지 않음) */
 export type OnGroupPick = (card: ItemId, chosen: string[], all: string[]) => void
 // Viz 탭 칸에 선택 칸 하나
   | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[]; pick?: GroupPick }
@@ -902,7 +902,7 @@ export function cleanPicks(value: unknown): Record<ItemId, string[]>
 /** 저장된 기억(JSON.parse → cleanPicks). 저장소가 막혔거나 글이 깨졌으면 {} */
 export function readGroupPick(): Record<ItemId, string[]>
 export function writeGroupPick(picks: GroupPicks): void
-/** 쓸 값: 그 카드 = (저장된 그 카드 이름 가운데 all에 없는 것, 저장 차례) + chosen, 다른 카드 칸 그대로(새 객체) */
+/** 쓸 값: 그 카드 = (저장된 그 카드 이름 가운데 all(고를 수 있는 이름)에 없는 것, 저장 차례) + chosen, 다른 카드 칸 그대로(새 객체) */
 export function nextPicks(stored: GroupPicks, card: ItemId, chosen: readonly string[], all: readonly string[]): Record<ItemId, string[]>
 /** 처음 그림은 {} · 그린 뒤 읽기(읽은 것이 비면 다시 그리지 않음). onPick = nextPicks → 상태 · 저장소 */
 export function useGroupPick(): { picks: GroupPicks; onPick: OnGroupPick }
@@ -934,8 +934,8 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
   - 단추: `type="button"` · `aria-expanded={open}` · `aria-haspopup="true"`, 글 `묶음 고르기` + `<Icon name="chev" size={14}>`(지금 아래 화살표, 열리면 `rotate-180`). 모양은 보고 탭 `TEXT_BUTTON`(ReportTab.tsx)과 같은 글 단추 — `inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-control px-1.5 text-small font-medium whitespace-nowrap text-accent underline-offset-3 hover:underline` + `ds.focusRing`(시안 `.gp-btn`: 30px · 좌우 6px · 13px · 500 · accent · 올리면 밑줄. 시안의 노란 바탕은 '바뀐 곳' 표시라 넣지 않음).
   - 뜬 창: `${ds.layer} absolute top-full right-0 z-30 mt-1 w-62 p-2`, `role="group"` · `aria-label="보여 줄 묶음"`(시안 `.gp-pop` 248px · 8px · 떠 있는 층). 머리 `보여 줄 묶음`(`px-2 pt-0.5 pb-1.5 text-caption text-st-muted`).
   - 줄: `label`(`flex h-8 w-full cursor-pointer items-center gap-2 rounded-st-sm px-2 text-small font-medium text-st-ink select-none hover:bg-st-canvas has-disabled:cursor-not-allowed has-disabled:text-st-muted has-disabled:hover:bg-transparent`류 — DoctorCheckRow `CHECK`와 같은 꼴) 안에 `ds.checkboxWrap` · `ds.checkbox` · `ds.checkboxMark`(Icon `check`) · 이름 · (none이면) `ml-auto text-caption text-st-muted` `이 기간 없음`. none 줄 = `disabled` · 체크 아님 · `title="이 기간 이 묶음을 받은 분이 없어요"`, 고른 것이 하나면 그 줄 = `disabled` · 체크 · `title="한 개는 남아야 해요"`. 줄 열쇠는 이름(목록에서 이름은 하나뿐 — AC-10053.1).
-  - 맨 아래: `mt-1.5 flex items-center gap-1 border-t border-st-line px-2 pt-2 pb-0.5 text-caption text-st-muted` 안에 책갈피 svg(12px, 시안 `ICON.mem` 길 `M4 2.5h8v11l-4-2.75-4 2.75z`, `aria-hidden`, `stroke="currentColor"`) + `이 브라우저에 기억해요`. 그림은 이 파일 안 svg(`StatsBoard.tsx` `OneDoctorNote`의 정보 그림과 같은 방식 — `Icon`에 책갈피가 없음). 글 모양은 DoctorCheckRow `이 브라우저에 기억해요`와 같은 caption · muted.
-  - 바꾸기: `toggle(name)` — none이거나 (고른 것 하나 · 그 이름)이면 아무것도 안 함, 아니면 `next = pick.items.map(name).filter(n => n === name ? !chosen.has(n) : chosen.has(n))` 뒤 `onPick(pick.card, next, pick.items.map(name))`.
+  - 맨 아래: `mt-1.5 border-t border-st-line px-2 pt-2 pb-0.5 text-caption text-st-muted` 한 줄에 글 `이 브라우저에 기억해요`만(그림 없음 — 원장님 체크 칸 `DoctorCheckRow`의 `MEMORY` 글 · `NOTE_LINE`의 `text-caption text-st-muted`와 같은 모양. 시안의 책갈피 그림은 넣지 않는다 — 12-07 본 창 결정, 시안 notes.md도 고침).
+  - 바꾸기: `toggle(name)` — none이거나 (고른 것 하나 · 그 이름)이면 아무것도 안 함, 아니면 `next = pick.items.map(name).filter(n => n === name ? !chosen.has(n) : chosen.has(n))` 뒤 `onPick(pick.card, next, pick.items.filter(i => !i.none).map(name))`(셋째 값은 고를 수 있는 이름만 — AC-10053.7).
   - 저장소 · 네트워크 · `groupPick.ts`를 부르지 않는다(받은 HTML 꾸러미에도 들어가는 파일이라).
 - `Viz.tsx` `Tabs`: `viz.pick !== undefined && onPick !== undefined`면 탭 줄에 `items-center`를 더하고 탭 단추 뒤에 `<GroupPicker pick={viz.pick} onPick={(card, chosen, all) => { setPick(0); onPick(card, chosen, all) }} />`. 아니면 지금 그대로. 탭 줄을 그리는 조건(탭 1개 이상)은 지금 그대로다(이미 탭이 하나여도 줄을 그림). `Viz`는 `onPick`을 `Tabs`에만 넘긴다.
 - `BoardCard.tsx`: `onPick` prop을 `CardViz`(→ `Viz`)에 `onPick={dim === null ? onPick : undefined}`로 넘긴다(`onJump`와 같은 자리). [표로 보기] 중에는 탭 그림이 없으므로 단추도 없다.
@@ -966,12 +966,13 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 ### 결정과 까닭
 - 이름으로 기억: 묶음 열쇠(`group.key`)는 코드 목록에서 만들어져 묶음 코드를 고치면 바뀐다. 사용자가 보는 것은 이름이고, 시안이 '묶음 이름을 바꾸면 고른 것에서 빠진다'로 정했다.
 - ctx로 넘김: 카드마다 상태를 카드 틀에 두면 보고 미리 보기 · 받은 HTML에 같은 고름을 보낼 길이 없다. 원장님 체크 skip과 같은 길(ctx · 보고 prop · 파일 자료)이라 새 길이 적다.
-- 고를 수 있는 것만 겹침: 이 기간 받은 분이 없는 묶음을 고른 채로 두면 빈 탭이 생긴다. 그런 묶음은 그 기간에만 빠지고 기억에는 남는다(쓸 때 지우지 않음 — 다만 아래 위험).
+- 고를 수 있는 것만 겹침: 이 기간 받은 분이 없는 묶음을 고른 채로 두면 빈 탭이 생긴다. 그런 묶음은 그 기간에만 빠지고 기억에는 남는다.
+- 쓸 때 넘기는 목록(`all`)은 고를 수 있는 이름만: 목록 모든 이름(이 기간 없음 줄 포함)을 넘기면, 이 기간 없음이라 잠시 빠진 기억 이름이 그 화면에서 다른 체크를 바꿀 때 기억에서 지워진다(사용자가 그 묶음을 푼 적이 없는데도). 고를 수 있는 이름만 넘기면 그 이름은 `all` 밖이라 `nextPicks`가 그대로 남기고, 그 묶음을 받은 분이 있는 기간으로 돌아가면 다시 고른 묶음으로 보인다('다른 기간 고른 것을 지우지 않는다'와 같은 뜻). 12-07 본 창 결정.
 - 단추는 통계 탭만: 보고 · HTML은 보는 곳이라 통계 탭에서 고른 것을 따른다(시안).
 
 ### 위험
 - 탭이 하나일 때 줄: `Tabs`는 지금도 탭이 하나면 줄을 그린다. 탭 하나를 줄 없이 풀어 그리는 곳은 모델(c39, AC-10051.3)이라 c55 · c54에는 해당이 없다 — 하나만 골라도 탭 단추 하나 + `묶음 고르기` 줄이다(시안).
-- 기억 열쇠: 의원마다 나누지 않는 한 열쇠다. 관리자가 다른 의원을 볼 때도 같은 기억을 쓰고, 이름이 겹치는 묶음(예: 두 의원 다 `도수치료`)은 그 의원에서도 고른 것으로 보인다. 쓸 때 `all`(그 화면 목록 이름 모두 — 이 기간 없음 줄 포함)에 든 이름은 새 고름으로 바뀐다. 그래서 이 기간 없음(none)이라 빠진 기억 이름은 그 화면에서 다른 체크를 바꾸면 기억에서도 지워진다(목록에 없는 이름만 남김). 받아들임 — 다시 고르면 된다.
+- 기억 열쇠: 의원마다 나누지 않는 한 열쇠다. 관리자가 다른 의원을 볼 때도 같은 기억을 쓰고, 이름이 겹치는 묶음(예: 두 의원 다 `도수치료`)은 그 의원에서도 고른 것으로 보인다. 쓸 때 `all`(그 화면의 고를 수 있는 이름)에 든 이름만 새 고름으로 바뀌고, 그 밖 이름(다른 의원 · 다른 기간 · 이 기간 없음 묶음)은 남는다.
 - 옛 HTML 파일: `picks` 칸이 없으면 빈 객체 → 처음 고름(지금 모양). 새 파일의 `picks`에는 이 브라우저 기억 모두(다른 의원 · 다른 카드 칸 포함, 처방 묶음 이름뿐 — 환자 정보 아님)가 들어간다. 모델은 그 파일 의원의 목록과 겹치는 이름만 쓴다.
 - 꾸러미 막은 글자: `viewer.tsx`가 `groupPick.ts`에서 `cleanPicks`만 가져와도 esbuild가 저장소 함수를 버려야 한다. `scripts/build-board-viewer.test.ts`가 깨지면 `cleanPicks`만 저장소 없는 곳으로 옮기는 명세 고침이 필요하다(일꾼은 고치지 말고 보고).
 - 다시 그림 품: 체크를 바꾸면 ctx가 바뀌어 그 탭 카드 모두가 모델을 다시 센다(원장님 체크와 같음). 한 번 누를 때 한 번이라 받아들임. 카드 열쇠(`{id}|{rxKey}`)에 picks가 없어 카드 안 탭 · 뜬 창 상태는 남는다.
