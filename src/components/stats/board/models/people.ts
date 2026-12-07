@@ -8,7 +8,7 @@ import { compareYmd, monthRange } from '@/lib/analytics/dates'
 import type { InjCell } from '@/types/injWeek'
 import type { DoctorRow, DoseRow } from '@/types/stats'
 import type { SunapRates } from '@/types/sunap'
-import type { BoardCtx, CardModel, Delta, GoalCell, GoalsData, Num, NumUnit, RateCell, RatesData, TableModel, Viz } from '@/types/statsBoard'
+import type { BoardCtx, CardModel, Delta, GoalCell, GoalsData, GroupPick, ItemId, Num, NumUnit, RateCell, RatesData, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelFn, ModelMap } from '../collect'
 import type { PeopleGoalRow, PeopleInjGroup, PeopleSlice } from '../collect/people'
 import { doctorBars, shownDoc, skipOf } from './skip'
@@ -682,13 +682,29 @@ const c53d: ModelFn = doctorRxCard((view, p, _data, ctx) => {
 })
 
 // ── 55 원장님별 신환·재진 치료율 · 54 주마다 주사·도수 받은 비율 ──
-const treated = (group: PeopleInjGroup) => group.sum.total.fresh + group.sum.total.again > 0
-/** 주사 · 도수 묶음을 먼저(이름으로), 나머지는 묶음 차례 */
-function pickGroups(groups: readonly PeopleInjGroup[], max: number): PeopleInjGroup[] {
-  const live = groups.filter(treated)
-  const first = ['주사', '도수'].flatMap((word) => live.filter((group) => group.name.includes(word)))
-  return [...new Set([...first, ...live])].slice(0, max)
+// 묶음 고르기(REQ-10053, design.md §33): 목록은 모든 묶음, 고른 묶음은 ctx.picks(그 카드 칸) ∩ 고를 수 있는 줄 — 없으면 앞 max개
+type PickRow = { group: PeopleInjGroup; none: boolean }
+/** 고르기 목록: 이름에 '주사' → '도수' → 나머지(받은 차례), 같은 묶음 · 같은 이름은 한 번. none = 이 기간 신환 + 재진 0 */
+function pickList(groups: readonly PeopleInjGroup[]): PickRow[] {
+  const first = ['주사', '도수'].flatMap((word) => groups.filter((group) => group.name.includes(word)))
+  const names = new Set<string>()
+  return [...new Set([...first, ...groups])].flatMap((group) => {
+    if (names.has(group.name)) return []
+    names.add(group.name)
+    return [{ group, none: group.sum.total.fresh + group.sum.total.again === 0 }]
+  })
 }
+/** 고른 묶음: picks(그 카드 칸) ∩ 고를 수 있는 줄 이름(목록 차례), 비면 고를 수 있는 줄 앞 max개 */
+function chosenOf(list: readonly PickRow[], picks: readonly string[] | undefined, max: number): PeopleInjGroup[] {
+  const live = list.filter((row) => !row.none).map((row) => row.group)
+  const picked = live.filter((group) => picks?.includes(group.name) === true)
+  return picked.length > 0 ? picked : live.slice(0, max)
+}
+const pickOf = (card: ItemId, list: readonly PickRow[], chosen: readonly PeopleInjGroup[]): GroupPick => ({
+  card,
+  items: list.map((row) => ({ name: row.group.name, none: row.none })),
+  chosen: chosen.map((group) => group.name),
+})
 
 /** 55 칸 하나: 글 = 지금 셈 칸 글, 막대 값 = 그 글의 수(모르면 null), 풍선 = 원장님 줄 분자/분모(병원 전체 줄 · 분자/분모 없는 칸은 null) */
 const rateCell = (row: InjRateRow, cell: InjRateCell, what: '신환' | '재진', unit: '명' | '건'): RateCell => ({
@@ -699,7 +715,8 @@ const rateCell = (row: InjRateRow, cell: InjRateCell, what: '신환' | '재진',
 
 const c55: ModelFn = doctorCard(
   (p, data, ctx) => {
-    const groups = pickGroups(p.inj!, 3)
+    const list = pickList(p.inj!)
+    const groups = chosenOf(list, ctx.picks?.c55, 3)
     if (groups.length === 0) return note(NO_GROUPS)
     // 뺀 원장님 줄은 지금 셈(injRates)의 빼고 보기로 뺀다 — '병원 전체' 줄은 숫자 그대로
     const skip = skipOf(ctx)
@@ -729,6 +746,7 @@ const c55: ModelFn = doctorCard(
         }
         return { name: group.name, viz: { kind: 'custom', key: 'c55:rates', data, fallback } }
       }),
+      pick: pickOf('c55', list, groups),
     }
     return ok({
       phrase: `재진 중 ${groups[0]!.name} 받은 비율: ${doctorRows
@@ -750,7 +768,8 @@ const rateOfCell = (cell: InjCell | null | undefined) => {
 }
 const c54: ModelFn = doctorCard(
   (p, data, ctx) => {
-    const groups = pickGroups(p.inj!, 2)
+    const list = pickList(p.inj!)
+    const groups = chosenOf(list, ctx.picks?.c54, 2)
     type Week = { from: string; to: string; cells: Map<string, InjCell | null> }
     const weeks = new Map<string, Week>()
     const names: string[] = []
@@ -795,6 +814,7 @@ const c54: ModelFn = doctorCard(
             ? { kind: 'heat', rows: doctors, cols: recent.map(label), cells: doctors.map((doctor) => values(doctor, group)), unit: '%', docRows: true }
             : { kind: 'lines', labels: recent.map(label), series: doctors.map((doctor) => ({ name: doctor, values: values(doctor, group) })), unit: '%' },
       })),
+      pick: pickOf('c54', list, groups),
     }
     return ok({
       // 머리 글엔 꼬리 없이 기간만(카드 꼬리표가 아직 세는 중을 알림, AC-10037.11)
