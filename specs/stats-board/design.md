@@ -1016,3 +1016,23 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 - `injPaper`의 처음 값(`hospitalKpis` 없음)은 지금 동작이라 지금 `injWeekText` 시험은 그대로 통과한다. 바뀌는 것은 `InjWeekSection` 시험 가운데 뺀 상태의 요약 칸 기대(처음 값이 `병원 전체`라서)뿐이다.
 
 **위험.** 처음 그림에서 localStorage를 읽으므로 서버 그림이 없다(통계 화면은 브라우저에서만 그림 — 받아들임). 시험 설정은 저장소를 비우지 않으므로 `InjWeekSection.test.tsx`에 `beforeEach(() => localStorage.clear())`를 더한다(앞 시험의 `'picked'`가 뒤 시험으로 넘어가지 않게). 저장소에는 누를 때만 쓴다 — 지금 시험(AC-2741.3 · AC-10044.8)이 그릴 때 `setItem`이 안 불리는지 본다. 위 줄 skip으로 모든 달이 상자인 때처럼 칸이 보여도 바뀌는 종이가 없는 경우는 받아들임(해 없음). 파일 머리 주석에 '맨 위 요약' 기억 한 줄을 더한다.
+
+## 36. 주차별 치료 현황 1장 맨 위 돈 세 칸 = 매출 탭 (TASK-69, REQ-10056, 12-07)
+
+**까닭.** 같은 의원 같은 달인데 종이 '병원 총 진료비'가 매출 탭 '총매출'보다 조금 적다(물금 11월 1,208,890원 · 0.27%). 둘 다 비트 총진료비(수납한 날)지만 종이는 원장님별로 나누려고 진료의가 없는 돈을 버리고(`helper/.../Stats/StatsRows.cs` `if (doctor == null) continue;`) 한 달을 한 번에 읽는다. 매출 탭은 하루씩 읽고 진료의가 없는 돈도 넣는다. 1회 진료비 나눗수도 다르다(종이 신환+재진 환자·날, 매출 탭 접수 건수). 사용자가 병원 전체일 때 매출 탭과 똑같게 하기로 했다.
+
+**구성.**
+- 새 `report/injSales.ts`(순수, 네트워크 · React 없음): `export type InjSales = { total: number; daily: number; perVisit: number | null }`, `injSalesOf(rows: readonly SavedRevenueDay[], span: DateRange): InjSales | null` — `byDay = new Map(rows.filter((r) => dayRevenue(r) !== null).map((r) => [r.date, r]))`, `eachDay(span).every((d) => byDay.has(d))`가 아니면 null, `sum = sumPeriod([...byDay.values()], span)`, `sum === null || sum.workDays === 0`이면 null, 아니면 `{ total: sum.total, daily: Math.floor(sum.total / sum.workDays), perVisit: perVisit(sum) }`(`lib/revenue/summary.ts`의 `dayRevenue` · `sumPeriod` · `perVisit`, `lib/analytics/dates.ts`의 `eachDay` — 통계 판 매출 카드와 같은 함수). `injSalesSpan(pages: readonly InjWeekPage[]): DateRange | null`.
+- `report/injWeekText.ts`: `InjPaperContext`에 `hospitalSales?: { now: InjSales; before: InjSales | null }`. `injPaper`에서 `const hospitalTop = hospitalKpis || (only === null && !cut)`, `const money = hospitalTop ? (ctx.hospitalSales ?? null) : null`. `kpis(…, hospitalTop ? HOSPITAL_LEAD : '', money)` — money가 있으면 일평균 · 1회 · 총 세 칸만 `money.now` 값 · `rel(now 값, money.before?.같은 값 ?? null)`(총 진료비의 덜 불러온 달 글은 그대로). `foot: money === null ? foot1(g) : `${foot1(g)} · ${SALES_FOOT}``(SALES_FOOT = `맨 위 병원 진료비 세 칸(일평균 진료비 · 1회 진료비 · 병원 총 진료비) = 매출 탭과 같은 셈(진료의가 없는 돈도 넣어요 · 일평균 = ÷ 진료한 날 · 1회 = ÷ 접수 건수)`). 파일 머리 주석 · `kpis` 주석에 한 줄.
+- `report/InjWeekSection.tsx`: prop 둘(`loadSales` · `salesRevision`). 장 계산(`pages`) 뒤 · 이른 return 앞에 `useEffect`: `loadSales`와 `injSalesSpan(pages)`가 있으면 `Promise.resolve().then(() => loadSales(span))`로 부르고(던짐도 거부로), 배열이면 `{ key, rows }`를, 아니면 · 실패면 `{ key, rows: null }`을 상태에 둔다(key = span 첫 날 · 끝 날 · salesRevision, 내려가거나 key가 바뀌면 늦게 온 답은 버림). 지금 key의 rows가 있을 때만 `ctxOf(page)`(장마다 바탕 ctx)에 `hospitalSales`를 더한다 — 그래서 `views`의 전체 · 빼고 보기 · 한 분 보기 ctx와 [인쇄]가 모두 받는다. `rateOf` · 신환 따라가기는 지금 ctx를 쓰되 `hospitalSales`를 읽지 않는다.
+- `StatsScreen.tsx`: 모듈 위 `const loadInjSales = (span: DateRange) => createRevenueStore(supabaseBrowser()).loadDays(span)`, `<InjWeekSection … loadSales={loadInjSales} salesRevision={revenueSyncs} />`.
+
+**결정.**
+- 매출 탭 셈을 그대로 부른다(같은 함수) — 숫자가 한 원도 다르지 않게.
+- 그 달 날짜가 하루라도 빠지면 지금처럼 원장님 합(틀리게 작은 숫자를 쓰지 않음). 앞 달만 빠지면 대비 '–'(종이 숫자와 섞지 않음).
+- 요약 칸 이름은 그대로(`일평균 진료비` · `1회 진료비` · `병원 총 진료비`). 바뀐 셈은 계산 글 한 문장으로 알린다(그 장에만).
+- 아래 원장님 표 진료비(몫)는 그대로라 다 더해도 맨 위보다 진료의가 없는 돈만큼 적을 수 있다(받아들임, 범위 밖).
+- 읽기 실패는 조용히 지금 그대로(종이는 이미 다른 숫자로 그려짐 — 오류 상자를 더하지 않음).
+- `salesRevision`: 비트 PC에서 불러오기 뒤 매출 읽기가 끝나면 어제까지 날이 채워지므로 다시 읽는다.
+
+**위험.** 읽기가 오기 전 잠깐 지금 숫자로 그렸다가 바뀐다(받아들임 — [인쇄]는 사람이 누름). 지금 `InjWeekSection` 시험은 `loadSales`를 주지 않아 그대로 통과한다. 통계 화면 시험의 `createRevenueStore` 가짜가 `loadDays`를 안 주거나 undefined를 주면 '배열이 아닌 답'으로 지금 그대로다.
