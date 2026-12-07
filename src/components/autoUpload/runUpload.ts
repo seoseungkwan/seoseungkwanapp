@@ -12,6 +12,8 @@ import { fillRange } from '@/lib/autoUpload/range'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks, UploadReport } from '@/lib/storage/autoUpload'
+import { lastMonthEnd } from '@/lib/snapshot/keys'
+import { splitReads } from '@/lib/snapshot/split'
 import { listAppts } from '@/lib/storage/calendar'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { RxGroupDef } from '@/types/analysis'
@@ -23,7 +25,7 @@ import type { MonthOnceAsk, PickSet } from '@/types/monthOnce'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { SnapshotMark, SnapshotRow } from '@/types/snapshot'
-import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
+import type { DoctorLines, StatsLoaded, StatsSunapGroups } from '@/types/stats'
 import type { SunapSettings } from '@/types/sunap'
 import {
   requestBoard,
@@ -35,6 +37,7 @@ import {
   type BoardApptSource,
   type WorkerLike,
 } from '@/workers/statsClient'
+import type { SnapMode, SnapMonthMode } from './snapMode'
 
 // 저절로 올리기 — 돌리기 한 번(spec admin-view REQ-8021 AC-8021.2~8021.7·AC-8021.11·AC-8024.7, design.md '저절로 올리기 — 돌리기').
 // 훅이 아니다(본보기 components/dashboard/live/readBitDays.ts). 저장소(원장 길·데스크 길 UploadAccess)·통로·Worker·시계·통로 차례·잠금·화면 숨김을
@@ -43,6 +46,7 @@ import {
 // 최근 넉 달을 Worker에 남긴 뒤 처방이 든 묶음마다 할 달 장(원장님 이름·숫자)만 물어 묶음마다 saveInjWeeks로 둔다(spec treat-week AC-1906.5).
 // 그 뒤 통계 통째 저장(spec stats-snapshot REQ-4203)은
 // 같은 통로로 6달·2년을 Worker에 남긴 뒤 기간 열쇠마다 화면과 같은 칸 답(묶음·원장님 이름·수·금액)만 물어 saveSnapshots로 둔다.
+// 2년이 도우미 상한을 넘는 큰 의원은 그 달에 한해 달 열쇠마다 작은 창으로 나눠 읽는다(spec snap-split REQ-10304, 이 브라우저 기억 snapMode).
 // 열쇠마다 통계 카드 새 합계(Worker 'board' 일, spec stats-board AC-10007.3)도 물어 board 줄로 따로 둔다 — 예약 탭 예약은 그 일의 읽은 범위만
 // 한 번 읽어 Worker에 여섯 칸만 넘기고(서버로 다시 보내지 않음), 달마다 일은 올해(ytd) 열쇠도 한다.
 // 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
@@ -113,6 +117,11 @@ export type RunDeps = {
   again?: boolean
   /** 신환 따라가기 한 번 채우기(treat-cohort AC-2573.2). due = 아직 안 함, done = inj-week 할 일을 다 마친 뒤 한 번 부름. 없으면 due 거짓 */
   injFill?: { due: boolean; done(): void }
+  /**
+   * 이 브라우저의 달마다 통째 저장 방식 기억(spec snap-split REQ-10302·AC-10304.1~3). 없으면(옛 호출) 기억 없이 2년을 읽고,
+   * 너무 많으면(E-STATS-TOO-BIG) 같은 일 안에서 나눠 읽는다(AC-10304.8)
+   */
+  snapMode?: SnapMode
 }
 
 // 매출·통계 덩어리 하나만 실패로 치는 번호(다음 일을 계속하고 마지막에 알린다). 그 밖 번호는 거기서 멈춘다
@@ -122,6 +131,7 @@ const GROUP_READ_FAILED: ErrorCode = 'E-STATS-GROUP-READ-FAILED'
 const HELPER_OLD: ErrorCode = 'E-HELPER-OLD'
 const HALT = Symbol('halt')
 const DATA_UNSURE = 'E-BIT-DATA-UNSURE'
+const TOO_BIG: ErrorCode = 'E-STATS-TOO-BIG'
 
 class TaskError extends Error {
   constructor(readonly code: ErrorCode) {
@@ -182,8 +192,11 @@ export async function pickAccess(accesses: readonly UploadAccess[]): Promise<{ a
   return null
 }
 
-/** 통째 저장 서명·표시·만든 줄(셋 다 읽었을 때만) */
-type SnapInput = { sig: string; marks: SnapshotMark[]; lines: DoctorLines }
+/**
+ * 통째 저장 서명·표시·만든 줄(셋 다 읽었을 때만). mode = 이 달(달마다 일 읽은 끝의 달) 기억(readAll 처음에 한 번 읽음),
+ * split = 그 기억이 'trying'·'split'(계획이 달 열쇠가 다 저장되면 끝으로 봄, spec snap-split AC-10303.1·AC-10304.3)
+ */
+type SnapInput = { sig: string; marks: SnapshotMark[]; lines: DoctorLines; mode: SnapMonthMode | null; split: boolean }
 
 type Ready = {
   fill: DateRange
@@ -219,6 +232,7 @@ export async function runUpload(deps: RunDeps): Promise<RunEnd> {
 async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] }) | null> {
   const { access, plan, today } = deps
   const fill = fillRange(today, plan.months)
+  const remembered = deps.snapMode?.read(monthOf(lastMonthEnd(today))) ?? null
   let sales: SavedSalesMark[]
   let coverage: DateRange[]
   let marks: StatsMarks
@@ -243,7 +257,7 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
     groups?.inj && injMarks !== null
       ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks, all: deps.injFill?.due === true }
       : null
-  const snap = snapOf(groups, snapRead)
+  const snap = snapOf(groups, snapRead, remembered)
   const planWith = (helperVersion: string | null) =>
     uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups), again: deps.again })
   const draft = planWith(null)
@@ -265,10 +279,10 @@ async function readSnapInputs(access: UploadAccess): Promise<SnapRead | null> {
 }
 
 // 셋(표시·만든 줄·묶음) 다 있을 때만 서명 = snapshotSig(처방 묶음, Block·물리치료 묶음, 만든 줄)
-function snapOf(groups: UploadGroups | null, read: SnapRead | null): SnapInput | null {
+function snapOf(groups: UploadGroups | null, read: SnapRead | null, mode: SnapMonthMode | null): SnapInput | null {
   if (groups === null || read === null) return null
   const lines = linesOfSaved(read.saved)
-  return { sig: snapshotSig(groups.rx, groups.sunap, lines), marks: read.marks, lines }
+  return { sig: snapshotSig(groups.rx, groups.sunap, lines), marks: read.marks, lines, mode, split: mode !== null }
 }
 
 const groupErrorOf = (ready: Ready) => (ready.groups === null ? GROUP_READ_FAILED : null)
@@ -378,7 +392,17 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
           await access.saveRevenue(task.range, result)
           for (const row of marksOfResult(result)) salesNow.set(row.date, row)
         } else if (isSnap(task)) {
-          await snapTask(task, { access, bridge, worker, guard, ready, today, state: snapState, over: () => halted || deps.now() - startedAt >= RUN_MS })
+          await snapTask(task, {
+            access,
+            bridge,
+            worker,
+            guard,
+            ready,
+            today,
+            state: snapState,
+            over: () => halted || deps.now() - startedAt >= RUN_MS,
+            mode: deps.snapMode ?? null,
+          })
         } else if (task.kind === 'inj-week') {
           // 통계 조각과 같은 읽기·Worker 계산(남김) 한 번 → jobs 차례로 묶음마다 할 달만 한 달씩 물어 ready 장만 그 묶음으로 저장
           // (통계 줄·덮은 기간은 저장하지 않는다). 묶음 사이마다 끊김·5분 한도를 보고 넘었으면 남은 묶음은 다음 날(AC-1906.5).
@@ -462,6 +486,8 @@ type SnapRun = {
   state: { only: boolean; off: boolean }
   /** 끊겼거나 5분 한도를 넘었는지(열쇠 사이마다 본다) */
   over: () => boolean
+  /** 이 브라우저의 달마다 일 방식 기억(없으면 null — 쓰지 않음, spec snap-split AC-10304.8) */
+  mode: SnapMode | null
 }
 
 const isSnap = (task: UploadTask): task is SnapTask => task.kind === 'snap-day' || task.kind === 'snap-month'
@@ -490,19 +516,22 @@ function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest
 // 차례: snap-day = 이번 달 m → q90d → q30d → all report → q7d, snap-month = 지난 11달 m(옛 달부터) → ytd → all wide(q12m 섹션 답) → q12m.
 // 섹션 답이 ready가 아님·줄이 검사에 걸림(빈 줄)·저장 조각 실패인 열쇠는 건너뛰고 이어 한다(표시 열쇠도 그래도 해 본다).
 // 열쇠 사이마다 끊김·5분 한도를 보고 넘었으면 남은 열쇠를 둔다. 'old-helper'면 이 일을 끝내고 남은 통째 저장 일도 건너뛰게 한다.
-// 건너뛴 저장 실패는 다 한 뒤 첫 오류를 던져 조각 오류 번호로 남긴다
+// 건너뛴 저장 실패는 다 한 뒤 첫 오류를 던져 조각 오류 번호로 남긴다.
+// 큰 의원(spec snap-split REQ-10304): snap-month는 이 달 기억이 'trying'·'split'이면 2년을 읽지 않고 나눠 읽는다(splitRun).
+// 기억이 없으면 'trying'을 쓰고 2년을 읽어, 다 읽으면 기억을 지우고 지금 흐름, E-STATS-TOO-BIG이면 'split'을 쓰고 나눠 읽는다.
+// 그 밖 오류·끊김은 지금처럼 던지고 기억은 'trying'으로 남는다(다음 run이 나눠 읽음). snap-day는 기억을 보지 않는다
 async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
-  const { access, bridge, worker, guard, ready, today, state } = run
+  const { access, bridge, worker, guard, ready, today, state, mode } = run
   const groups = ready.groups!
   const { sig, lines, marks } = ready.snap!
   const { read } = task
   const day = task.kind === 'snap-day'
-  const { id } = await guard(bridge.stream('stats.rows', read))
-  const view = await guard(
-    requestLoad(worker, { streamId: id, from: read.from, to: read.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }),
-  )
-  const appts = await guard(apptsOf(access, read))
   const failures: unknown[] = []
+  let appts: BoardAppt[] = []
+  const loadOf = async (range: DateRange): Promise<StatsLoaded> => {
+    const { id } = await guard(bridge.stream('stats.rows', range))
+    return guard(requestLoad(worker, { streamId: id, from: range.from, to: range.to, today, closeToday: false, keep: true, groups: groups.rx, sunap: groups.sunap }))
+  }
   const save = async (rows: readonly SnapshotRow[]) => {
     if (rows.length === 0) return
     try {
@@ -524,8 +553,8 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
       return null
     }
   }
-  // 열쇠 하나: 참 = 다음 열쇠로, 거짓 = 이 일을 끝냄(old-helper)
-  const keyStep = async (job: SnapshotJob, withWide: boolean): Promise<boolean> => {
+  // 열쇠 하나: 참 = 다음 열쇠로, 거짓 = 이 일을 끝냄(old-helper). checks = 그 열쇠를 센 load 답의 확인 건수
+  const keyStep = async (job: SnapshotJob, withWide: boolean, checks: StatsLoaded['checks']): Promise<boolean> => {
     const { span } = job
     const previous = span.prevFrom === null || span.prevTo === null ? null : { from: span.prevFrom, to: span.prevTo }
     const sections = await guard(requestSections(worker, { from: span.from, to: span.to, previous, sunap: groups.sunap, lines }))
@@ -536,23 +565,76 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     if (sections.kind !== 'ready') return true
     const split = await guard(requestSplit(worker, { from: span.from, to: span.to }))
     if (withWide) await save(listOf(wideRow({ read, sig, sections })))
-    const rows = keyRows({ job, asOf: read.to, sig, sections, split, checks: view.checks, lines })
+    const rows = keyRows({ job, asOf: read.to, sig, sections, split, checks, lines })
     await save(rows)
     if (rows.length > 0) await save(listOf(boardRow({ job, asOf: read.to, sig, totals: await boardOf(span, previous) })))
     return true
   }
-  const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')
   // 이어 하기(spec stats-board AC-10036.1): 할 일을 정할 때 읽은 표시에 이번 읽기 끝까지 bit · board가 다 저장된 열쇠는
   // 섹션 · split · board를 묻지 않고 건너뛴다(표시 열쇠도 같은 규칙). 건너뛴 열쇠는 단계에 넣지 않아 5분 한도 셈에도 들지 않는다
   const todo = (job: SnapshotJob) => !snapKeySaved(marks, job.key, sig, read.to)
-  const steps = rest.filter(todo).map((job) => () => keyStep(job, false))
+  const tooBig = (error: unknown) => error !== HALT && codeOf(error) === TOO_BIG
+
+  // 나눠 읽기(AC-10304.4~7): 예약은 2년 범위로 한 번, 지난 11달 달 열쇠 가운데 아직인 것만 새 달부터 열쇠마다 넓은 창 → (너무 많으면) 좁은 창으로
+  // 읽어 Worker에 남기고 그 열쇠 한 걸음. 두 창 다 너무 많으면 그 달은 건너뛰고 끝에 E-STATS-TOO-BIG. ytd · q12m · wide는 하지 않는다
+  const splitRun = async (): Promise<void> => {
+    appts = await guard(apptsOf(access, read))
+    const jobs = snapshotJobs(today, 'month')
+      .filter((job) => job.key.startsWith('m') && todo(job))
+      .sort((a, b) => compareYmd(b.span.from, a.span.from))
+    let skipped = false
+    for (const [index, job] of jobs.entries()) {
+      if (index > 0 && run.over()) break
+      let view: StatsLoaded | null = null
+      for (const window of splitReads(monthOf(job.span.from), read.to)) {
+        try {
+          view = await loadOf(window)
+          break
+        } catch (error) {
+          if (!tooBig(error)) throw error
+        }
+      }
+      if (view === null) {
+        skipped = true
+        continue
+      }
+      if (!(await keyStep(job, false, view.checks))) break
+    }
+    if (skipped) throw new TaskError(TOO_BIG)
+    if (failures.length > 0) throw failures[0]
+  }
+
+  let view: StatsLoaded
+  if (day) {
+    view = await loadOf(read)
+  } else {
+    const month = monthOf(read.to)
+    const remembered = ready.snap!.mode
+    if (remembered !== null) {
+      if (remembered === 'trying') mode?.write(month, 'split')
+      return splitRun()
+    }
+    mode?.write(month, 'trying')
+    try {
+      view = await loadOf(read)
+    } catch (error) {
+      if (!tooBig(error)) throw error
+      mode?.write(month, 'split')
+      return splitRun()
+    }
+    mode?.write(month, null)
+  }
+  appts = await guard(apptsOf(access, read))
+  const { rest, last } = orderedJobs(snapshotJobs(today, day ? 'day' : 'month'), day ? 'q7d' : 'q12m')
+  const checks = view.checks
+  const steps = rest.filter(todo).map((job) => () => keyStep(job, false, checks))
   if (day) {
     steps.push(async () => {
       await save(listOf(reportRow({ read, sig, report: view.report })))
       return true
     })
   }
-  if (last !== undefined && todo(last)) steps.push(() => keyStep(last, !day))
+  if (last !== undefined && todo(last)) steps.push(() => keyStep(last, !day, checks))
   for (const [index, step] of steps.entries()) {
     if (index > 0 && run.over()) break
     if (!(await step())) break

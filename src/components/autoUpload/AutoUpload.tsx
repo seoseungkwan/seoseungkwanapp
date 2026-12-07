@@ -23,6 +23,7 @@ import type { ChromeRuntimeLike } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
 import { cohortFillOf } from './cohortFill'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
+import { snapModeOf } from './snapMode'
 
 // 저절로 올리기 자리(spec admin-view REQ-8021 AC-8021.1·AC-8024.7, design.md '저절로 올리기 — 돌리기'). 앱 틀(AppShell)이 늘 그린다.
 // 아무것도 그리지 않는다(올리는 중 표시·완료 알림·오류 모두 없음). 쪽을 연 뒤 15초(첫 화면·대시보드 비트 읽기가 먼저) 기다리고,
@@ -37,6 +38,7 @@ import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, 
 // 시작할 때 기다리던 다른 시작 길(15초 시계·보이기 기다림·통로 풀림 기다림)은 모두 지운다(같은 날 두 번 돌지 않게, AC-2501.2).
 // 보는 중(useReadOnly·보기 쿠키)이거나 확장 통로가 없는 PC면 아무것도 하지 않는다. 원장 계획 → 데스크 계획 차례로 길을 고른다.
 // 신환 따라가기 한 번 채우기(spec treat-cohort AC-2573.3): 로그인 사용자 id(이 브라우저 세션)의 브라우저 저장소 표시를 injFill로 넘긴다
+// 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)도 같은 사용자 id로 만들어 snapMode로 넘긴다(큰 의원은 그 달 나눠 읽기)
 
 export const START_DELAY_MS = 15_000
 // 날짜 확인 사이(AC-2501.1)와 숨어서 끊긴 뒤 같은 날 다시 해 보는 수(AC-2501.8)
@@ -124,7 +126,10 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
   if (runtime === undefined) return 'ended'
   const picked = await pickAccess([OWNER, DESK])
   if (picked === null || signal.aborted) return 'ended'
-  const injFill = cohortFillOf(await sessionUserId())
+  // 같은 세션 사용자 id로 한 번 채우기 표시와 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)을 만든다
+  const userId = await sessionUserId()
+  const injFill = cohortFillOf(userId)
+  const snapMode = snapModeOf(userId)
   if (signal.aborted) return 'ended'
   return runUpload({
     access: picked.access,
@@ -144,6 +149,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
     signal,
     again,
     injFill,
+    snapMode,
   })
 }
 
