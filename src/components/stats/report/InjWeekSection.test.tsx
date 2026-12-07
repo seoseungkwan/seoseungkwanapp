@@ -2014,4 +2014,61 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
       expect(papers().slice(-3).map((paper) => chipsOf(paper)[2])).toEqual([`${KIM}만 보기`, `${KIM}만 보기`, `${KIM}만 보기`])
     })
   })
+
+  // 보고 탭 체크 줄에 종이 원장님도(spec stats-board REQ-10054 AC-10054.2, design.md §34): onDoctors를 주면 보이는 장의 원장님 이름 목록이 정해지거나
+  // 바뀔 때 그 목록으로 부른다(글이 그대로면 다시 부르지 않음), 내려가면 빈 목록. skip prop이 있든 없든 같다. onDoctors가 없으면 지금 그대로(위 시험들)
+  describe('AC-10054.2: 종이 원장님 알리기(onDoctors)', () => {
+    const named = (calls: readonly (readonly [string[]])[]) => calls.map(([names]) => names).filter((names) => names.length > 0)
+    const savedOf = (names: readonly string[]): InjWeekSavedView => ({
+      who: 'admin',
+      state: { kind: 'ready', rows: [{ month: '2026-10', grp: keyOf(JUSA), group: '관절 주사', savedAt: '2026-11-14T22:52:07Z', page: namedPage('2026-10', names) }] },
+    })
+
+    it('AC-10054.2: 저장본 종이에 원장님 셋이면 그 셋(장 차례)으로 한 번 부르고, 같은 자료로 다시 그리거나 새 onDoctors 함수를 줘도 더 부르지 않는다 — 내려가면 빈 목록', async () => {
+      const seen = vi.fn<(names: string[]) => void>()
+      const saved = savedOf([PARK, KIM, LEE])
+      const { rerender } = draw({ ask: worker(), loads: 0, loadedOn: '', groups: [JUSA], saved, onDoctors: (names) => seen(names) })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      expect(named(seen.mock.calls)).toEqual([[PARK, KIM, LEE]])
+      // 장이 없을 때 부른 빈 목록은 따로 센다(이름 있는 부르기 앞에만)
+      expect(seen.mock.calls.slice(0, -1).every(([names]) => names.length === 0)).toBe(true)
+      const calls = seen.mock.calls.length
+      rerender({ onDoctors: (names) => seen(names) })
+      rerender({ onDoctors: (names) => seen(names), saved: savedOf([PARK, KIM, LEE]) })
+      fireEvent.click(spanButton('최근 3달'))
+      fireEvent.click(spanButton('이 달만'))
+      await act(async () => undefined)
+      expect(papers()).toHaveLength(6)
+      expect(seen.mock.calls.length).toBe(calls)
+      cleanup()
+      expect(seen).toHaveBeenLastCalledWith([])
+      expect(named(seen.mock.calls)).toEqual([[PARK, KIM, LEE]])
+    })
+
+    it('AC-10054.2: 달을 바꿔 원장님이 바뀌면 새 목록으로 한 번 부른다', async () => {
+      const seen = vi.fn<(names: string[]) => void>()
+      draw({ ask: namedWorker({ '2026-09': [LEE, JUNG], '2026-10': [PARK, KIM] }), onDoctors: seen })
+      await shown()
+      await waitFor(() => expect(named(seen.mock.calls)).toEqual([[PARK, KIM]]))
+      fireEvent.click(prevButton())
+      await waitFor(() => expect(named(seen.mock.calls)).toEqual([[PARK, KIM], [LEE, JUNG]]))
+      expect(seen).toHaveBeenLastCalledWith([LEE, JUNG])
+      fireEvent.click(nextButton())
+      await waitFor(() => expect(named(seen.mock.calls)).toEqual([[PARK, KIM], [LEE, JUNG], [PARK, KIM]]))
+    })
+
+    it('AC-10054.2: skip prop이 있어도(종이에서 빼도) 보이는 장의 원장님 모두로 부른다 — skip을 바꿔도 다시 부르지 않는다', async () => {
+      const seen = vi.fn<(names: string[]) => void>()
+      const { rerender } = draw({ ask: namedWorker({ '2026-10': [PARK, KIM, LEE] }), skip: [KIM], onDoctors: seen })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      expect(doctorGroup()).toBeNull()
+      expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} 빼고 보기`)
+      expect(named(seen.mock.calls)).toEqual([[PARK, KIM, LEE]])
+      rerender({ skip: [KIM, LEE] })
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
+      expect(named(seen.mock.calls)).toEqual([[PARK, KIM, LEE]])
+    })
+  })
 })

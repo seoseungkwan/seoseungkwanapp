@@ -24,7 +24,7 @@ import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoade
 import type { BoardPeriod, BoardViewId, GroupPicks } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from './board/collect'
 import type { SummarySlice } from './board/collect/summary'
-import { doctorNames, useDocSkip } from './board/doctorSkip'
+import { actualSkip, doctorNames, useDocSkip, withPaperNames } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
 import { useGroupPick } from './board/groupPick'
@@ -84,6 +84,7 @@ const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어�
 
 const NO_DAYS: readonly DayPayload[] = []
 const NO_MONTHS: Partial<Record<string, BoardTotals>> = {}
+const NO_PAPER_DOCS: readonly string[] = []
 const UIS_READING: UisPeriodsView = { state: 'reading' }
 
 // 불러오기에 실을 고른 처방 묶음(rx-month-once AC-4303.1). 거절하지 않고 묶음 다시 읽기(forLoad)와 같은 한도(5초) 안에 늘 풀린다
@@ -526,10 +527,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     [boardData, report.state.items, report.toggle, readOnly, say],
   )
   // 원장님 체크 칸(AC-10044.1 · AC-10044.8): 보는 기간 원장님 이름 · 뺀 목록. 체크 줄은 이름이 둘 이상일 때만 보이고 그때만 종이에 skip을 준다
-  const docNames = useMemo(() => doctorNames(boardData), [boardData])
+  // 보고 탭이면 주차별 치료 현황 종이가 알린 원장님(onDoctors)을 기간 이름 뒤에 더한다(AC-10054.3, design.md §34). 다른 탭은 그 첫 그림부터 기간 이름만
+  const [paperDocs, setPaperDocs] = useState<readonly string[]>(NO_PAPER_DOCS)
+  const periodNames = useMemo(() => doctorNames(boardData), [boardData])
+  const shownPaperDocs = view === 'report' ? paperDocs : NO_PAPER_DOCS
+  const docNames = useMemo(() => withPaperNames(periodNames, shownPaperDocs), [periodNames, shownPaperDocs])
   const docSkip = useDocSkip(docNames)
   const docs = useMemo(() => ({ names: docSkip.names, skip: docSkip.skip, onToggle: docSkip.toggle }), [docSkip.names, docSkip.skip, docSkip.toggle])
   const docRow = docSkip.names.length > 1
+  // 보고 칸(미리 보기 · PDF · [HTML로 받기])에는 뺀 목록 ∩ 보는 기간 이름(그것이 기간 이름 모두면 []) — 종이 원장님만 남겨도 빈 미리 보기가 없게(AC-10054.5)
+  const reportSkip = useMemo(() => actualSkip(docSkip.skip, periodNames), [docSkip.skip, periodNames])
   // 원장님 탭 묶음 고르기(AC-10053.13): 통계 탭 카드 · 보고 칸이 같은 기억을 쓴다
   const groupPick = useGroupPick()
   // 기간 줄 칩: 불러왔어도 Worker 답이 null이라 저장본 합계로 그리면 저장본 칩(AC-10027.3). 기간 범위는 그대로 둔다
@@ -851,7 +858,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               readOnly={readOnly}
               onToast={say}
               onSources={takeReportSources}
-              skip={docSkip.skip}
+              skip={reportSkip}
               picks={groupPick.picks}
             />
             {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑 아님. 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
@@ -870,6 +877,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 }}
                 saved={injCard.saved}
                 skip={docRow ? docSkip.skip : undefined}
+                onDoctors={setPaperDocs}
               />
             )}
           </>

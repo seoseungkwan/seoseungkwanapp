@@ -47,6 +47,18 @@ export function doctorNames(data: Pick<BoardData, 'clinic'>): string[] {
   return [...new Set(data.clinic.doctors.map((doctor) => doctor.name))].filter((name) => name !== NO_DOCTOR)
 }
 
+/**
+ * 보고 탭 체크 줄 이름(stats-board REQ-10054 AC-10054.1, design.md §34): 보는 기간 이름(차례 그대로) 뒤에 주차별 치료 현황 종이 이름 가운데
+ * 기간에 없고 진료의 미지정 · 빈 글(앞뒤 빈칸만 포함)이 아닌 것을 받은 차례로 한 번씩 붙인다
+ */
+export function withPaperNames(base: readonly string[], paper: readonly string[]): string[] {
+  const names = [...base]
+  for (const name of paper) {
+    if (name !== NO_DOCTOR && name.trim() !== '' && !names.includes(name)) names.push(name)
+  }
+  return names
+}
+
 const SEP = '\u0000'
 
 /**

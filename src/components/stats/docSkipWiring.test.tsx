@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { addDays, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
@@ -36,7 +37,9 @@ import { statsRange } from './view'
 
 // 원장님 체크 칸 화면 잇기 (spec stats-board TASK-52, REQ-10044 AC-10044.6 · AC-10044.7 · AC-10044.8 · AC-10044.9, design.md §28 화면 잇기).
 // 통계 화면 전체로 본다: 위 체크 줄에서 원장님 한 분을 풀면 탭을 다시 열지 않아도 통계 탭 카드 · 보고 미리 보기 카드에서 그 이름이 빠지고,
-// 미리 보기 머리에 꼬리표가 붙고, [HTML로 받기] · 주차별 치료 현황 종이에 같은 뺀 목록이 간다. 원장님 이름이 있는 board 자료는
+// 미리 보기 머리에 꼬리표가 붙고, [HTML로 받기] · 주차별 치료 현황 종이에 같은 뺀 목록이 간다.
+// 보고 탭 체크 줄에 종이 원장님도(TASK-67, REQ-10054 AC-10054.3 · AC-10054.4 · AC-10054.5, design.md §34): 보고 탭에서는 종이에만 있는 원장님이 줄 뒤에 붙고,
+// 보고 칸에는 뺀 목록 ∩ 보는 기간 이름만 간다. 종이 자료는 이 파일 안에서 지어낸다(공용 자료 skipBoard는 그대로). 원장님 이름이 있는 board 자료는
 // 원장님 체크 칸 시험 자료(skipBoard — 원장 A · 원장 B · 원장 C)로 바꿔 끼운다(collectAll 가짜). 가짜 Worker · 가짜 저장은 injPaper.test ·
 // StatsScreen.test를 본떴다. 의원 · 처방 · 원장님 이름과 숫자는 모두 지어낸 값이다. 진짜 Supabase · 비트에 붙지 않는다
 
@@ -81,6 +84,18 @@ vi.mock('./board/collect', async (importOriginal) => {
     collectAll: (src: Parameters<typeof real.collectAll>[0]) => (board.data === null ? real.collectAll(src) : (board.data as ReturnType<typeof real.collectAll>)),
   }
 })
+// 원장님 체크 칸 상태 훅은 진짜를 돌리고, 그릴 때마다 받은 이름 목록을 적어 둔다(탭을 누르자마자 첫 그림의 줄 이름을 보려고 — AC-10054.3)
+const docNamesSeen = vi.hoisted(() => [] as string[][])
+vi.mock('./board/doctorSkip', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./board/doctorSkip')>()
+  return {
+    ...real,
+    useDocSkip: (names: readonly string[]) => {
+      docNamesSeen.push([...names])
+      return real.useDocSkip(names)
+    },
+  }
+})
 // 병원 정보 훅은 진짜를 돌리고(가짜 Supabase라 읽기 실패 = 비트 그대로, 'ready' 아님), 시험이 clinicOverride.view를 주면 그 값이다
 const clinicOverride = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('@/components/clinic/useClinicProfile', async (importOriginal) => {
@@ -100,7 +115,9 @@ const R30 = statsRange(TODAY, '30d')
 const PLAIN: RxGroup = { id: 'g0', name: '가짜 묶음', codes: ['A100'], sortOrder: 0 }
 const BIT_VIEW = { state: 'ready' as const, profile: defaultProfile(), saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined }
 const NAMES = SKIP_DOCTORS.map((doctor) => doctor.name) // 원장 A · 원장 B · 원장 C
-const [DOC_A, , DOC_C] = NAMES as [string, string, string]
+const [DOC_A, DOC_B, DOC_C] = NAMES as [string, string, string]
+// 주차별 치료 현황 종이(10월)에만 있는 원장님(보는 기간 원장님 셋에는 없음)
+const PAPER_ONLY = '원장 D'
 const TITLE = '주차별 치료 현황'
 const EMPTY_TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
 
@@ -176,6 +193,7 @@ const tabName = (id: string) => BOARD_TABS.find((tab) => tab.id === id)!.name
 const checkRow = () => screen.queryByRole('group', { name: '원장님 체크' })
 const checkBox = (name: string) => within(checkRow()!).getByRole('checkbox', { name }) as HTMLInputElement
 const toggle = (name: string) => fireEvent.click(checkBox(name))
+const rowNames = () => within(checkRow()!).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)
 const card = (mode: 'stats' | 'preview', id: string) => document.getElementById(`${mode}-${id}`)
 const previewHead = () => screen.getByRole('region', { name: '보고 미리 보기' }).querySelector('header')!
 // 종이 칸(InjWeekSection): 카드 밖이라 h2 제목의 section
@@ -346,7 +364,7 @@ describe('AC-10044.8 주차별 치료 현황 종이', () => {
     await waitFor(() => expect(chipOf(papers()[0]!)).toBe(`${DOC_C}만 보기`))
   }, 30_000)
 
-  it('AC-10044.8: 위 체크 줄이 없으면(원장님 이름 하나 이하) 종이에 skip을 넘기지 않아 종이는 지금처럼 자기 원장님 체크 줄을 그린다', async () => {
+  it('AC-10044.8 · AC-10054.3: 보는 기간 원장님이 없어도 종이 원장님을 더해 이름이 둘이면 위 체크 줄에 둘이 보이고 종이는 자기 원장님 체크 줄을 그리지 않는다', async () => {
     board.data = null
     clinicOverride.view = BIT_VIEW
     vi.mocked(readInjWeeks).mockResolvedValue([savedRow([DOC_A, DOC_C])])
@@ -355,8 +373,94 @@ describe('AC-10044.8 주차별 치료 현황 종이', () => {
     showTab('보고')
     await waitFor(() => expect(paperPart()).not.toBeNull())
     await waitFor(() => expect(papers().length).toBeGreaterThan(0))
+    await waitFor(() => expect(checkRow()).not.toBeNull())
+    expect(rowNames()).toEqual([DOC_A, DOC_C])
+    const part = paperPart()!
+    expect(within(part).queryByRole('group', { name: '원장님' })).toBeNull()
+    expect(within(part).queryAllByRole('checkbox')).toEqual([])
+    expect(chipOf(papers()[0]!)).toBe('원장님 2명 통합')
+    toggle(DOC_C)
+    await waitFor(() => expect(chipOf(papers()[0]!)).toBe(`${DOC_A}만 보기`))
+  }, 30_000)
+
+  it('AC-10044.8 · AC-10054.3: 위 체크 줄이 없으면(종이 원장님을 더해도 이름 하나 이하 — 진료의 미지정은 넣지 않음) 종이에 skip을 넘기지 않아 종이는 지금처럼 자기 원장님 체크 줄을 그린다', async () => {
+    board.data = null
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readInjWeeks).mockResolvedValue([savedRow([DOC_A, NO_DOCTOR])])
+    draw()
+    await ready()
+    showTab('보고')
+    await waitFor(() => expect(paperPart()).not.toBeNull())
+    await waitFor(() => expect(papers().length).toBeGreaterThan(0))
+    await settle()
     expect(checkRow()).toBeNull()
     const own = within(paperPart()!).getByRole('group', { name: '원장님' })
-    expect(within(own).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([DOC_A, DOC_C])
+    expect(within(own).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([DOC_A, NO_DOCTOR])
+  }, 30_000)
+})
+
+describe('AC-10054.3 · AC-10054.4 · AC-10054.5 보고 탭 체크 줄에 종이 원장님도', () => {
+  // 10월 종이: 보는 기간 원장님 셋 + 종이에만 있는 원장님 하나(종이 차례는 기간 차례와 다르다)
+  const PAPER = [DOC_B, PAPER_ONLY, DOC_A, DOC_C]
+
+  it('AC-10054.3 · AC-10054.4: 보고 탭 체크 줄은 기간 셋 뒤에 종이 이름 — 그 체크를 풀면 종이에서 빠지고 위 줄 꼬리표만 붙는다. 원장님 탭은 누르자마자 셋뿐이고 기억은 남아 돌아오면 풀린 채', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readInjWeeks).mockResolvedValue([savedRow(PAPER)])
+    draw()
+    await ready()
+    await waitFor(() => expect(checkRow()).not.toBeNull())
+    expect(rowNames()).toEqual(NAMES)
+    showTab('보고')
+    await waitFor(() => expect(card('preview', 'c50')).not.toBeNull())
+    await waitFor(() => expect(papers().length).toBeGreaterThan(0))
+    await waitFor(() => expect(rowNames()).toEqual([...NAMES, PAPER_ONLY]))
+    expect(within(paperPart()!).queryAllByRole('checkbox')).toEqual([])
+    expect(chipOf(papers()[0]!)).toBe('원장님 4명 통합')
+    // 종이에만 있는 원장님을 풀면: 종이에서 빠지고 위 줄 꼬리표, 미리 보기 머리에는 없음(보는 기간에 없는 분)
+    toggle(PAPER_ONLY)
+    await waitFor(() => expect(chipOf(papers()[0]!)).toBe(`${PAPER_ONLY} 빼고 보기`))
+    expect(within(checkRow()!).getByText(`${PAPER_ONLY} 빼고 보기`)).toBeTruthy()
+    expect(within(previewHead()).queryByText(/빼고 보기/)).toBeNull()
+    expect(localStorage.getItem(DOC_SKIP_KEY)).toBe(JSON.stringify([PAPER_ONLY]))
+    // 원장님 탭: 누른 뒤 그린 모든 그림(첫 그림 포함)의 줄 이름에 종이 이름이 없다
+    docNamesSeen.length = 0
+    showTab(tabName('people'))
+    expect(docNamesSeen.length).toBeGreaterThan(0)
+    for (const names of docNamesSeen) expect(names).toEqual(NAMES)
+    expect(rowNames()).toEqual(NAMES)
+    expect(within(checkRow()!).queryByText(/빼고 보기/)).toBeNull()
+    await settle()
+    expect(rowNames()).toEqual(NAMES)
+    // 기억은 지우지 않는다
+    expect(localStorage.getItem(DOC_SKIP_KEY)).toBe(JSON.stringify([PAPER_ONLY]))
+    // 보고 탭으로 돌아오면 그대로 풀려 있다
+    showTab('보고')
+    await waitFor(() => expect(rowNames()).toEqual([...NAMES, PAPER_ONLY]))
+    expect(checkBox(PAPER_ONLY).checked).toBe(false)
+    await waitFor(() => expect(chipOf(papers()[0]!)).toBe(`${PAPER_ONLY} 빼고 보기`))
+    expect(within(checkRow()!).getByText(`${PAPER_ONLY} 빼고 보기`)).toBeTruthy()
+  }, 30_000)
+
+  it('AC-10054.5: 보고 탭에서 기간 원장님 셋을 모두 풀고 종이 원장님만 남기면 보고 칸(미리 보기 · [HTML로 받기])이 받은 skip은 [] — 종이 skip에는 셋이 그대로', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readInjWeeks).mockResolvedValue([savedRow(PAPER)])
+    draw()
+    await ready()
+    showTab('보고')
+    await waitFor(() => expect(card('preview', 'c50')).not.toBeNull())
+    await waitFor(() => expect(rowNames()).toEqual([...NAMES, PAPER_ONLY]))
+    for (const name of NAMES) toggle(name)
+    // 종이: 셋이 빠져 종이에만 있는 원장님 한 분만 보기
+    await waitFor(() => expect(chipOf(papers()[0]!)).toBe(`${PAPER_ONLY}만 보기`))
+    expect(within(checkRow()!).getByText(`${NAMES.join(' · ')} 빼고 보기`)).toBeTruthy()
+    expect(checkBox(PAPER_ONLY).disabled).toBe(true)
+    // 보고 칸: 아무도 빼지 않은 미리 보기(꼬리표 없음 · 원장님 이름 그대로)
+    await settle()
+    expect(within(previewHead()).queryByText(/빼고 보기/)).toBeNull()
+    expect(card('preview', 'c50')!.textContent).toContain(DOC_A)
+    expect(card('preview', 'c50')!.textContent).toContain(DOC_C)
+    fireEvent.click(screen.getByRole('button', { name: 'HTML로 받기' }))
+    await waitFor(() => expect(exportFake.downloadHtml).toHaveBeenCalledTimes(1))
+    expect(exportFake.downloadHtml.mock.calls[0]![0].skip).toEqual([])
   }, 30_000)
 })

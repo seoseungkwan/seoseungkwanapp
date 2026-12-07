@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardData } from './collect'
-import { DOC_SKIP_KEY, actualSkip, doctorNames, readDocSkip, skipTag, useDocSkip, writeDocSkip } from './doctorSkip'
+import { DOC_SKIP_KEY, actualSkip, doctorNames, readDocSkip, skipTag, useDocSkip, withPaperNames, writeDocSkip } from './doctorSkip'
 
 // 원장님 체크 칸 상태(spec stats-board REQ-10044, design.md §28): 뺀 원장님 이름 목록을 이 브라우저 저장소 한 열쇠
 // 'ssk-stats-doc-skip'(이름 글자 배열 JSON)에 둔다. 서버에는 보내지 않는다. 실제 뺀 목록 = 저장된 이름 ∩ 지금 이름 목록(이름 목록 차례),
@@ -147,5 +147,30 @@ describe('AC-10044.2 · AC-10044.3 useDocSkip', () => {
     const first = result.current.skip
     rerender({ names: [...NAMES] })
     expect(result.current.skip).toBe(first)
+  })
+})
+
+// 보고 탭 체크 줄에 종이 원장님도(spec stats-board REQ-10054, design.md §34): 체크 줄 이름 = 보는 기간 이름(차례 그대로) + 종이 이름 가운데
+// 기간에 없고 진료의 미지정 · 빈 글이 아닌 것(받은 차례, 한 번씩)
+describe('AC-10054.1 withPaperNames', () => {
+  it('AC-10054.1: 기간 이름 차례 그대로 뒤에 종이에만 있는 이름을 받은 차례로 붙인다 — 겹치는 이름은 기간 자리 그대로', () => {
+    expect(withPaperNames(NAMES, ['원장 E', '원장 C', '원장 D', '원장 A'])).toEqual(['원장 A', '원장 B', '원장 C', '원장 E', '원장 D'])
+    expect(withPaperNames(NAMES, ['원장 C', '원장 A'])).toEqual(NAMES)
+    expect(withPaperNames([], ['원장 D', '원장 A'])).toEqual(['원장 D', '원장 A'])
+  })
+
+  it('AC-10054.1: 진료의 미지정 · 빈 글(앞뒤 빈칸만 포함)은 넣지 않고 같은 이름은 한 번만', () => {
+    expect(withPaperNames(NAMES, ['진료의 미지정', '', '  ', '원장 D', '원장 D', '	'])).toEqual([...NAMES, '원장 D'])
+    expect(withPaperNames(['원장 A'], ['진료의 미지정'])).toEqual(['원장 A'])
+  })
+
+  it('AC-10054.1: 종이 이름이 비면 기간 이름과 같은 배열 내용이고 받은 배열은 바꾸지 않는다', () => {
+    const base = [...NAMES]
+    const paper = ['원장 D']
+    expect(withPaperNames(base, [])).toEqual(NAMES)
+    expect(withPaperNames([], [])).toEqual([])
+    withPaperNames(base, paper)
+    expect(base).toEqual(NAMES)
+    expect(paper).toEqual(['원장 D'])
   })
 })

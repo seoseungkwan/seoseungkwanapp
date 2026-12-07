@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { Section } from '@/components/stats/sections/parts'
@@ -194,9 +194,13 @@ type Props = {
   onEditGroups(): void // [묶음 고치기]: 진료·처방 탭 '처방 묶음' 카드로(stats-board AC-10045.5)
   saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205 · treat-week REQ-1907)
   skip?: readonly string[] // 있으면 통계 탭 원장님 체크 칸의 뺀 목록(stats-board AC-10044.8): 자기 체크 줄 없이 이것을 쓴다
+  onDoctors?: (names: string[]) => void // 보이는 장의 원장님 이름이 정해지거나 바뀌면 · 내려가면 [](stats-board AC-10054.2): 보고 탭 체크 줄에 더한다
 }
 
-export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved, skip }: Props) {
+// 원장님 이름 목록을 글 하나로 견줄 때의 사이 글자(이름에 없는 글자)
+const NAME_SEP = '\u0000'
+
+export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved, skip, onDoctors }: Props) {
   const ids = { month: useId(), span: useId(), memo: useId(), doctor: useId() }
   const [month, setMonth] = useState<string | null>(null)
   const [span, setSpan] = useState<Span>('one')
@@ -352,6 +356,27 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     </label>
   )
 
+  // 저장본 상자(treat-week AC-1907.5 · 1907.3): 처방이 든 묶음이 없음 · 고른 묶음 줄이 없음. 이때 고르기 줄은 '치료 묶음' 칸 하나다
+  const savedBox = groupRows === null ? null : chosen === undefined ? 'no-group' : groupRows.length === 0 ? 'unsaved' : null
+  const full = savedBox === null
+  // 저장본 모드에는 비트 묶음 없음·기간 밖 상자가 없다(AC-8205.3)
+  const noGroup = saved === undefined && (key === null || shown?.kind === 'no-group')
+  const failed = full && !noGroup && shown?.kind === 'failed' ? shown.code : null
+  const outside = saved === undefined && !noGroup && failed === null && month !== null && info !== null && !info.available.includes(month)
+  const pages = full && !noGroup && failed === null && !outside && shown?.kind === 'ready' ? shown.pages : []
+
+  // 종이 원장님 알리기(stats-board REQ-10054 AC-10054.2, design.md §34): 보이는 장의 원장님 이름 글이 정해지거나 바뀌면 onDoctors(그 목록), 내려가면 onDoctors([]).
+  // 그리기 전에 알린다(useLayoutEffect — 위 체크 줄 · 자기 체크 줄이 한 번 보였다 사라지는 깜빡임이 없게). onDoctors는 ref로 쥐어 새 함수를 받아도 다시 부르지 않는다
+  const onDoctorsRef = useRef(onDoctors)
+  useLayoutEffect(() => {
+    onDoctorsRef.current = onDoctors
+  })
+  const docKey = saved !== undefined && state?.kind === 'failed' ? '' : injDoctorNames(pages).join(NAME_SEP)
+  useLayoutEffect(() => {
+    onDoctorsRef.current?.(docKey === '' ? [] : docKey.split(NAME_SEP))
+  }, [docKey])
+  useLayoutEffect(() => () => onDoctorsRef.current?.([]), [])
+
   // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드. 다시 읽기(retry — 처방 묶음 읽기 실패)가 오면 그 아래 [다시 읽기] 하나(treat-week AC-1907.7)
   if (saved !== undefined && state?.kind === 'failed') {
     const retry = saved.retry
@@ -389,14 +414,6 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   // 저장본은 답을 기다리는 동안에도 고르기 줄을 그린다(묶음을 바꿔도 칸이 그대로 남게)
   if (askKey !== null && (shown?.kind === 'hidden' || (shown === null && saved === undefined))) return null
 
-  // 저장본 상자(treat-week AC-1907.5 · 1907.3): 처방이 든 묶음이 없음 · 고른 묶음 줄이 없음. 이때 고르기 줄은 '치료 묶음' 칸 하나다
-  const savedBox = groupRows === null ? null : chosen === undefined ? 'no-group' : groupRows.length === 0 ? 'unsaved' : null
-  const full = savedBox === null
-  // 저장본 모드에는 비트 묶음 없음·기간 밖 상자가 없다(AC-8205.3)
-  const noGroup = saved === undefined && (key === null || shown?.kind === 'no-group')
-  const failed = full && !noGroup && shown?.kind === 'failed' ? shown.code : null
-  const outside = saved === undefined && !noGroup && failed === null && month !== null && info !== null && !info.available.includes(month)
-  const pages = full && !noGroup && failed === null && !outside && shown?.kind === 'ready' ? shown.pages : []
   const printable = pages.length > 0
   const prev = month === null || info === null ? null : ([...info.available].reverse().find((m) => m < month) ?? null)
   const next = month === null || info === null ? null : (info.available.find((m) => m > month) ?? null)
