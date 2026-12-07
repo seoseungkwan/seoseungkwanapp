@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
+import { ds } from '@/components/ui/classes'
 import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { InjCell, InjCohort, InjCohortCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
@@ -111,6 +112,9 @@ const paperGroup = (paper: Element) => {
 const requestsOf = (ask: Ask, g: StatsRxGroup) => vi.mocked(ask).mock.calls.map(([request]) => request).filter((request) => request.group === groupKey(g.codes, g))
 const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING
 const memo = () => within(part()).queryByRole('textbox', { name: MEMO }) as HTMLTextAreaElement | null
+
+// '맨 위 요약' 고른 값(stats-board AC-10055.4)은 이 브라우저 저장소에 남는다 — 앞 시험의 값이 뒤 시험으로 넘어가지 않게 비운다
+beforeEach(() => localStorage.clear())
 
 afterEach(() => {
   cleanup()
@@ -1619,6 +1623,12 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
   const missingBox = (M: number, name: string) => within(part()).queryByRole('heading', { level: 4, name: `${M}월에는 ${name} 진료가 없어요` })
   const pickedBox = (M: number) => within(part()).queryByRole('heading', { level: 4, name: `${M}월에는 고른 원장님 진료가 없어요` })
   const KPI_LABELS = ['신환 관절 주사 치료율', '재진 관절 주사 치료율', '1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '총 진료비']
+  // '맨 위 요약' 병원 전체(stats-board AC-10055.1): 이름 앞말 '병원 '
+  const HOSPITAL_KPI_LABELS = ['병원 신환 관절 주사 치료율', '병원 재진 관절 주사 치료율', '병원 1회 신환율', '하루 재진', '일평균 진료비', '1회 진료비', '병원 총 진료비']
+  // '맨 위 요약' 무리(stats-board AC-10055.3)와 그 단추
+  const kpiGroup = () => within(part()).queryByRole('group', { name: '맨 위 요약' })
+  const kpiButton = (name: '병원 전체' | '체크한 원장님만') => within(kpiGroup()!).getByRole('button', { name })
+  const pressedKpi = () => within(kpiGroup()!).getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)
 
   it("AC-2741.1: 이름이 둘 이상이면 '치료 묶음' 칸 바로 뒤에 이름표 '원장님'과 이름마다 체크 칸(글 = 이름, 장 차례 · 줄 차례로 한 번씩) — 처음은 모두 체크, 고르기 칸(select)은 없다", async () => {
     draw({ ask: namedWorker({ '2026-09': [LEE, PARK], '2026-10': [PARK, KIM], '2026-11': [KIM, LEE] }) })
@@ -1676,7 +1686,7 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
     expect(papers().map((paper) => paper.textContent)).toEqual(before)
   })
 
-  it("AC-2742.3 · AC-2741.2: 한 분만 체크면 1장 · 2장 · 원장님별 치료율 · 신환 따라가기가 한 분만 보기와 같다('{X}만 보기' · 요약 칸 · 총평 앞말 '{X}: ' · 표 줄 X + '병원 전체')", async () => {
+  it("AC-2742.3 · AC-2741.2 · AC-10055.3: 한 분만 체크면 1장 · 2장 · 원장님별 치료율 · 신환 따라가기가 한 분만 보기와 같다('{X}만 보기' · 요약 칸 · 총평 앞말 '{X}: ' · 표 줄 X + '병원 전체') — 요약 칸은 처음 '병원 전체', [체크한 원장님만]이면 X 합", async () => {
     draw({ ask: namedWorker({ '2026-10': [PARK, KIM, LEE] }) })
     await shown()
     await waitFor(() => expect(papers()).toHaveLength(6))
@@ -1684,6 +1694,11 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
     toggle(LEE)
     await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM}만 보기`))
     expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    // '맨 위 요약' 처음 값 [병원 전체](AC-10055.3): 요약 칸은 병원 이름 · 병원 합(박바다 + 김하늘 + 이구름 = cell(6) = 6,000,000원)
+    expect(kpisOf(papers()[0]!).map(([label]) => label)).toEqual(HOSPITAL_KPI_LABELS)
+    expect(kpisOf(papers()[0]!).at(-1)).toEqual(['병원 총 진료비', '6,000,000원'])
+    fireEvent.click(kpiButton('체크한 원장님만'))
+    await waitFor(() => expect(kpisOf(papers()[0]!).at(-1)).toEqual(['총 진료비', '2,000,000원']))
     const [week, compare, rates] = papers()
     expect(kpisOf(week!).map(([label]) => label)).toEqual(KPI_LABELS)
     // 김하늘 = 둘째 줄 → 총합 cell(2) = 2,000,000원(병원 6,000,000원이 아님)
@@ -1699,7 +1714,7 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
     expect(cohortFresh(rates!)).toEqual(['20명', '60명'])
   })
 
-  it("AC-2742.4: 둘 이상 체크하고 몇 분을 풀면 빼고 보기 — 꼬리표 '{뺀 이름들} 빼고 보기'(이름 목록 차례 · ' · '), 숫자 · 표 줄은 체크한 원장님만 + '병원 전체'(병원 그대로)", async () => {
+  it("AC-2742.4 · AC-10055.3: 둘 이상 체크하고 몇 분을 풀면 빼고 보기 — 꼬리표 '{뺀 이름들} 빼고 보기'(이름 목록 차례 · ' · '), 숫자 · 표 줄은 체크한 원장님만 + '병원 전체'(병원 그대로) — 요약 칸은 처음 '병원 전체', [체크한 원장님만]이면 남은 합", async () => {
     draw({ ask: namedWorker({ '2026-10': [PARK, KIM, LEE, JUNG] }) })
     await shown()
     await waitFor(() => expect(papers()).toHaveLength(6))
@@ -1714,6 +1729,11 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
     await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} · ${JUNG} 빼고 보기`))
     expect(checkedNames()).toEqual([PARK, LEE])
     expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+    // '맨 위 요약' 처음 값 [병원 전체](AC-10055.3): 요약 칸은 병원 이름 · 병원 합(넷 = cell(10) = 10,000,000원)
+    expect(kpisOf(papers()[0]!).map(([label]) => label)).toEqual(HOSPITAL_KPI_LABELS)
+    expect(kpisOf(papers()[0]!).at(-1)).toEqual(['병원 총 진료비', '10,000,000원'])
+    fireEvent.click(kpiButton('체크한 원장님만'))
+    await waitFor(() => expect(kpisOf(papers()[0]!).at(-1)).toEqual(['총 진료비', '4,000,000원']))
     const [week, compare, rates] = papers()
     expect(kpisOf(week!).map(([label]) => label)).toEqual(KPI_LABELS)
     // 남은 합 = 박바다 cell(1) + 이구름 cell(3) = 4,000,000원(병원 10,000,000원이 아님)
@@ -2069,6 +2089,195 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
       rerender({ skip: [KIM, LEE] })
       await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
       expect(named(seen.mock.calls)).toEqual([[PARK, KIM, LEE]])
+    })
+  })
+
+  // 1장 '맨 위 요약' 고르기(spec stats-board REQ-10055, design.md §35, 시안 docs/mockups/inj-kpi-hospital): 보이는 장에서 실제로 뺀 원장님이 있으면
+  // '인쇄할 달' 칸 바로 뒤에 무리 '맨 위 요약' — [병원 전체](처음 값) · [체크한 원장님만]. 병원 전체면 1장 요약 칸만 병원 합 · 앞말 '병원 '.
+  // 고른 값은 이 브라우저 저장소 'ssk-stats-inj-kpi'('hospital' · 'picked')에 누를 때만 쓴다
+  describe('REQ-10055: 맨 위 요약 고르기', () => {
+    const KPI_KEY = 'ssk-stats-inj-kpi'
+    // 1장에서 요약 칸을 뺀 글(머리 띠 · 원장님 표 · 총평 · 그래프 · 계산 글)
+    const textWithoutKpis = (paper: Element) => {
+      const copy = paper.cloneNode(true) as Element
+      for (const kpi of copy.querySelectorAll('[data-part="kpi"]')) kpi.remove()
+      return copy.textContent
+    }
+    const totalKpi = () => kpisOf(papers()[0]!).at(-1)
+    // 넷(박바다 cell(1) · 김하늘 cell(2) · 이구름 cell(3) · 정바람 cell(4)) — 병원 합 cell(10), 김하늘 · 정바람을 빼면 남은 합 cell(4)
+    const FOUR = { '2026-10': [PARK, KIM, LEE, JUNG] }
+    const dropTwo = async () => {
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      toggle(KIM)
+      toggle(JUNG)
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} · ${JUNG} 빼고 보기`))
+    }
+    const savedThree = (): InjWeekSavedView => ({
+      who: 'admin',
+      state: { kind: 'ready', rows: [{ month: '2026-10', grp: keyOf(JUSA), group: '관절 주사', savedAt: '2026-11-14T22:52:07Z', page: namedPage('2026-10', [PARK, KIM, LEE]) }] },
+    })
+
+    it('AC-10055.3: 뺀 이름이 없으면 무리가 없다 — 모두 체크 · skip prop 빈 목록 · 종이에 없는 이름만 뺌(요약 칸은 지금 그대로 병원)', async () => {
+      const { rerender } = draw({ ask: namedWorker({ '2026-10': [PARK, KIM, LEE] }) })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      expect(kpiGroup()).toBeNull()
+      expect(within(part()).queryByText('맨 위 요약')).toBeNull()
+      rerender({ skip: [] })
+      await act(async () => undefined)
+      expect(kpiGroup()).toBeNull()
+      rerender({ skip: ['최노을 원장'] })
+      await act(async () => undefined)
+      expect(kpiGroup()).toBeNull()
+      expect(kpisOf(papers()[0]!).map(([label]) => label)).toEqual(HOSPITAL_KPI_LABELS)
+      // 하나 빼면 생기고, 다시 비우면 없어진다
+      rerender({ skip: [KIM] })
+      await waitFor(() => expect(kpiGroup()).not.toBeNull())
+      rerender({ skip: [] })
+      await waitFor(() => expect(kpiGroup()).toBeNull())
+    })
+
+    it("AC-10055.3: 빼면 '인쇄할 달' 칸 바로 뒤에 무리(이름표 '맨 위 요약' + 누름 단추 둘 [병원 전체] · [체크한 원장님만], 인쇄할 달과 같은 모양) — 처음은 [병원 전체]가 눌림", async () => {
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      const group = kpiGroup()!
+      expect(within(part()).getByRole('group', { name: '인쇄할 달' }).parentElement!.nextElementSibling).toBe(group)
+      expect(group.nextElementSibling).toBe(within(part()).getByRole('group', { name: '함께 볼 묶음' }))
+      expect(group.textContent).toBe('맨 위 요약병원 전체체크한 원장님만')
+      expect(group.firstElementChild?.textContent).toBe('맨 위 요약')
+      expect(group.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+      expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['병원 전체', '체크한 원장님만'])
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      expect(kpiButton('체크한 원장님만').getAttribute('aria-pressed')).toBe('false')
+      expect(kpiButton('병원 전체').parentElement!.className).toBe(ds.segment.group)
+      expect(kpiButton('병원 전체').className).toBe(`${ds.segment.button} ${ds.segment.on}`)
+      expect(kpiButton('체크한 원장님만').className).toBe(`${ds.segment.button} ${ds.segment.off}`)
+      expect(spanButton('이 달만').className).toBe(kpiButton('병원 전체').className)
+      expect(spanButton('최근 3달').className).toBe(kpiButton('체크한 원장님만').className)
+    })
+
+    it('AC-10055.3 · AC-10055.2: [병원 전체]면 요약 칸은 병원 이름 · 병원 합, [체크한 원장님만]이면 남은 합 · 앞말 없음 — 요약 칸 밖 1장 · 2장 · 원장님별 치료율 · 신환 따라가기 글은 두 고르기에서 같다', async () => {
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      // 함께 볼 묶음 답(원장님별 치료율 칸)까지 받은 뒤 잰다
+      await act(async () => undefined)
+      expect(sheetKinds()).toEqual(['week', 'compare', 'rates'])
+      expect(kpisOf(papers()[0]!).map(([label]) => label)).toEqual(HOSPITAL_KPI_LABELS)
+      expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원'])
+      expect(roomsOf(papers()[0]!)).toEqual([`${PARK} · 10월 주차별 관절 주사 치료 현황`, `${LEE} · 10월 주차별 관절 주사 치료 현황`])
+      expect(reviewLead(papers()[0]!)).toMatch(new RegExp(`^${KIM} · ${JUNG} 빼고: `))
+      const week = textWithoutKpis(papers()[0]!)
+      const rest = papers()
+        .slice(1)
+        .map((paper) => paper.textContent)
+      fireEvent.click(kpiButton('체크한 원장님만'))
+      await waitFor(() => expect(totalKpi()).toEqual(['총 진료비', '4,000,000원']))
+      expect(pressedKpi()).toEqual(['체크한 원장님만'])
+      expect(kpisOf(papers()[0]!).map(([label]) => label)).toEqual(KPI_LABELS)
+      expect(textWithoutKpis(papers()[0]!)).toBe(week)
+      expect(papers().map((paper) => paper.textContent).slice(1)).toEqual(rest)
+      // 다시 [병원 전체]
+      fireEvent.click(kpiButton('병원 전체'))
+      await waitFor(() => expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원']))
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      expect(textWithoutKpis(papers()[0]!)).toBe(week)
+    })
+
+    it('AC-10055.3: 통계 화면처럼 skip prop을 줄 때도 같다 — 처음 [병원 전체] 병원 합, [체크한 원장님만]이면 남은 합, 한 분만 남아도 같고 [인쇄] 종이는 화면 종이 그대로', async () => {
+      const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+      const { rerender } = draw({ ask: namedWorker(FOUR), skip: [KIM, JUNG] })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(3))
+      expect(doctorGroup()).toBeNull()
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원'])
+      fireEvent.click(kpiButton('체크한 원장님만'))
+      await waitFor(() => expect(totalKpi()).toEqual(['총 진료비', '4,000,000원']))
+      // 한 분만 남김(ctx.only) — 고른 값은 그대로
+      rerender({ skip: [KIM, JUNG, LEE] })
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${PARK}만 보기`))
+      expect(pressedKpi()).toEqual(['체크한 원장님만'])
+      expect(totalKpi()).toEqual(['총 진료비', '1,000,000원'])
+      fireEvent.click(kpiButton('병원 전체'))
+      await waitFor(() => expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원']))
+      fireEvent.click(printButton())
+      expect(print).toHaveBeenCalledTimes(1)
+      expect([...document.querySelectorAll('html[data-print-mode="inj-week"] [data-print-inj]')]).toEqual(papers())
+      expect(kpisOf(papers()[0]!).at(-1)).toEqual(['병원 총 진료비', '10,000,000원'])
+    })
+
+    it('AC-10055.3: 저장본 종이(관리자 보기)에서도 칸이 보이고 같게 동작한다 — 묻기 · 서버에는 아무것도 하지 않는다', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      const { props } = draw({ ask: worker(), loads: 0, loadedOn: '', groups: [JUSA], saved: savedThree() })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      expect(kpiGroup()).toBeNull()
+      toggle(KIM)
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} 빼고 보기`))
+      expect(within(part()).getByRole('group', { name: '인쇄할 달' }).parentElement!.nextElementSibling).toBe(kpiGroup())
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      // 병원 합 cell(6), 남은 합 박바다 cell(1) + 이구름 cell(3)
+      expect(totalKpi()).toEqual(['병원 총 진료비', '6,000,000원'])
+      fireEvent.click(kpiButton('체크한 원장님만'))
+      await waitFor(() => expect(totalKpi()).toEqual(['총 진료비', '4,000,000원']))
+      expect(props.ask).not.toHaveBeenCalled()
+      expect(fetchSpy).not.toHaveBeenCalled()
+    })
+
+    it("AC-10055.4: 누르면 저장소 'ssk-stats-inj-kpi'에 'picked' · 'hospital'을 쓰고, 그릴 때는 쓰지 않는다", async () => {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem')
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      expect(setItem).not.toHaveBeenCalled()
+      fireEvent.click(kpiButton('체크한 원장님만'))
+      await waitFor(() => expect(pressedKpi()).toEqual(['체크한 원장님만']))
+      expect(setItem).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem(KPI_KEY)).toBe('picked')
+      fireEvent.click(kpiButton('병원 전체'))
+      await waitFor(() => expect(pressedKpi()).toEqual(['병원 전체']))
+      expect(setItem).toHaveBeenCalledTimes(2)
+      expect(localStorage.getItem(KPI_KEY)).toBe('hospital')
+    })
+
+    it("AC-10055.4: 저장소에 'picked'가 있으면 처음부터 [체크한 원장님만](저장본 종이도), 다른 값이면 [병원 전체]", async () => {
+      localStorage.setItem(KPI_KEY, 'picked')
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      expect(pressedKpi()).toEqual(['체크한 원장님만'])
+      expect(totalKpi()).toEqual(['총 진료비', '4,000,000원'])
+      cleanup()
+      draw({ ask: worker(), loads: 0, loadedOn: '', groups: [JUSA], saved: savedThree() })
+      await shown()
+      await waitFor(() => expect(papers()).toHaveLength(6))
+      toggle(KIM)
+      await waitFor(() => expect(chipsOf(papers()[0]!)[2]).toBe(`${KIM} 빼고 보기`))
+      expect(pressedKpi()).toEqual(['체크한 원장님만'])
+      expect(totalKpi()).toEqual(['총 진료비', '4,000,000원'])
+      cleanup()
+      localStorage.setItem(KPI_KEY, 'everything')
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원'])
+    })
+
+    it('AC-10055.4: 저장소 읽기가 던지면 [병원 전체], 쓰기가 던져도 화면은 고른 값으로 바뀐다', async () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('blocked')
+      })
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('blocked')
+      })
+      draw({ ask: namedWorker(FOUR) })
+      await dropTwo()
+      expect(pressedKpi()).toEqual(['병원 전체'])
+      expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원'])
+      fireEvent.click(kpiButton('체크한 원장님만'))
+      await waitFor(() => expect(totalKpi()).toEqual(['총 진료비', '4,000,000원']))
+      expect(pressedKpi()).toEqual(['체크한 원장님만'])
+      fireEvent.click(kpiButton('병원 전체'))
+      await waitFor(() => expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원']))
     })
   })
 })

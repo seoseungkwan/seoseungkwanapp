@@ -22,6 +22,7 @@ import { injOneDoctor, injSkipDoctor } from './injDoctor'
 // 꼬리표 글은 injViewChip 하나가 내고 원장님별 치료율 · 신환 따라가기가 같이 쓴다
 // 원장님 체크 칸(spec doctor-check AC-2742.4, design.md §1): ctx.skip은 뺀 이름 목록 — 꼬리표 '{이름들} 빼고 보기', 총평 앞말 '{이름들} 빼고: '
 // (이름들 = 받은 차례로 ' · '로 잇는다, 부르는 쪽이 이름 목록 차례로 준다). 빈 목록이면 '전체'와 같다
+// 1장 '맨 위 요약' 병원 전체(spec stats-board REQ-10055, design.md §35): ctx.hospitalKpis = true면 요약 칸 일곱만 거르기 전 장(병원 합 · 앞 달 병원 합, 앞말 '병원 ')으로 센다 — 그 밖은 지금처럼 거른 장
 
 /** 그 주 신환(또는 재진)이 이보다 적으면 그 치료율은 흐리고 전주 대비를 뺀다(AC-8403.4). 1회 신환율은 신환 치료가 이보다 적을 때 흐림(AC-1904.2) */
 export const INJ_THIN = 10
@@ -101,7 +102,8 @@ export type InjPaperView = {
 /**
  * savedAt = 저장본 종이의 저장 시각('YYYY-MM-DD HH:mm', 한국 시각). 있으면 머리 오른쪽 둘째 줄이 '… 저장'(inj-save AC-8205.5), 없으면 '{loadedOn} 불러옴'.
  * only = 그 원장님만 보기 이름(doctor-pick). 없으면 '전체'. 부르는 쪽은 그 달에 그 이름이 있는 장에만 준다(없으면 '전체'로 그린다).
- * skip = 뺀 이름 목록(doctor-skip · doctor-check). only와 함께 오지 않는다. 부르는 쪽은 그 달 원장님이 모두 뺀 이름인 장에는 주지 않는다(받으면 '전체'로 그린다)
+ * skip = 뺀 이름 목록(doctor-skip · doctor-check). only와 함께 오지 않는다. 부르는 쪽은 그 달 원장님이 모두 뺀 이름인 장에는 주지 않는다(받으면 '전체'로 그린다).
+ * hospitalKpis = true면 only · skip이 있어도 1장 요약 칸 일곱은 병원 전체(stats-board AC-10055.1). 없거나 false면 요약 칸도 거른 장
  */
 export type InjPaperContext = {
   hospitalName: string
@@ -111,6 +113,7 @@ export type InjPaperContext = {
   savedAt?: string
   only?: string
   skip?: readonly string[]
+  hospitalKpis?: boolean
 }
 
 const DASH = '–'
@@ -286,6 +289,9 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
   const cut = skip !== null && rest !== page
   const chip = only !== null ? injOnlyChip(only) : skip !== null ? skipChip(skip) : null
   const seen = one ?? rest ?? page
+  // 요약 칸을 셀 장: '맨 위 요약' 병원 전체(stats-board AC-10055.1)면 거르기 전 장, 아니면 거른 장
+  const hospitalKpis = ctx.hospitalKpis === true
+  const kpiOf = hospitalKpis ? page : seen
   const m = seen.month
   const prev = seen.previous
   const M = monthNo(`${m.month}-01`)
@@ -295,7 +301,7 @@ export function injPaper(page: InjWeekPage, ctx: InjPaperContext): InjPaperView 
 
   return {
     band: band(`${yearMonth(m)} 주차별 치료 현황`, m, ctx, true, chip),
-    kpis: kpis(m.total, prev?.total ?? null, partial ? upTo : null, g, only === null && !cut ? HOSPITAL_LEAD : ''),
+    kpis: kpis(kpiOf.month.total, kpiOf.previous?.total ?? null, partial ? upTo : null, g, hospitalKpis || (only === null && !cut) ? HOSPITAL_LEAD : ''),
     rooms: m.doctors.map((doc) => room(m, doc, sameName(prev, doc.name), M, partial, g)),
     review: review(m, prev, M, partial ? upTo : null, ctx.note, g, only ?? (cut ? `${skip} 빼고` : '병원'), only === null),
     doctors: m.doctors.map((d) => (d.name.endsWith(LEGEND_TAIL) ? d.name.slice(0, -LEGEND_TAIL.length) : d.name)),
@@ -350,7 +356,8 @@ function band(title: string, m: InjWeekMonth, ctx: InjPaperContext, merged: bool
 }
 
 // 요약 칸 일곱(AC-8403.2 · AC-1904.1 · AC-2561.1). 대비는 둥근 꼬리표 글(괄호 없음). upTo = 덜 불러온 달의 끝 날(총 진료비는 견주지 않음, 1회 신환율은 집계 중).
-// 앞 둘 이름에 묶음 이름(g). lead = 이름 앞말('병원 ', 한 분 보기 · 빼고 보기면 없음 — doctor-pick AC-2722.1 · doctor-skip AC-2732.1)
+// 앞 둘 이름에 묶음 이름(g). lead = 이름 앞말('병원 ', 한 분 보기 · 빼고 보기면 없음 — doctor-pick AC-2722.1 · doctor-skip AC-2732.1,
+// '맨 위 요약' 병원 전체면 병원 합에 '병원 ' — stats-board AC-10055.1)
 function kpis(h: InjCell, ph: InjCell | null, upTo: number | null, g: string, lead: string): InjKpi[] {
   const before = <T>(pick: (c: InjCell) => T) => (ph === null ? null : pick(ph))
   const partial = upTo !== null

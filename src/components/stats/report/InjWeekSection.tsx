@@ -49,6 +49,9 @@ import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext, ty
 // 통계 탭 원장님 체크 칸(spec stats-board REQ-10044 AC-10044.8, design.md §28): 통계 화면이 위 체크 줄의 뺀 목록을 skip prop으로 주면 자기 '원장님' 체크 줄을
 // 그리지 않고 dropped 대신 그 목록을 쓴다(장마다 규칙은 위와 같다). 그때는 '모두 빠지면 모두 체크로 되돌림'을 하지 않는다 — 위 체크 칸이 한 분은 남기지만
 // 그분이 이 종이에 없을 수 있어, 그 달 남은 이름이 없으면 상자다. skip prop이 없으면 지금 그대로다
+// 1장 '맨 위 요약' 고르기(spec stats-board REQ-10055, design.md §35, 시안 docs/mockups/inj-kpi-hospital): 보이는 장에서 실제로 뺀 이름(off)이 있으면 '인쇄할 달' 칸 바로 뒤에
+// 무리 '맨 위 요약' [병원 전체](처음 값) · [체크한 원장님만]. 병원 전체면 뺀 이름이 있는 달의 종이 ctx에 hospitalKpis: true. 고른 값은 이 브라우저 저장소
+// 'ssk-stats-inj-kpi'('hospital' · 'picked')에 누를 때만 쓰고(쓰기 오류 무시) 처음 그릴 때 읽는다(없거나 다른 값 · 읽기 오류면 병원 전체)
 
 export type InjWeekAsk = InjWeekAskFn
 
@@ -110,6 +113,22 @@ const printCaption = (months: number, sheets: number) =>
 const EXTRA_LABEL = '함께 볼 묶음'
 const EXTRA_MAX = 3
 const EXTRA_LOCKED = 'aria-disabled:cursor-default aria-disabled:text-st-muted aria-disabled:hover:bg-surface'
+// 1장 '맨 위 요약'(stats-board AC-10055.3 · AC-10055.4): 병원 전체(처음 값) · 체크한 원장님만, 이 브라우저 저장소 열쇠
+type KpiMode = 'hospital' | 'picked'
+const KPI_LABEL = '맨 위 요약'
+const KPI_CHOICES: readonly (readonly [KpiMode, string])[] = [
+  ['hospital', '병원 전체'],
+  ['picked', '체크한 원장님만'],
+]
+const KPI_KEY = 'ssk-stats-inj-kpi'
+// 처음 그릴 때 고른 값: 저장소가 'picked'면 체크한 원장님만, 없거나 다른 값 · 읽기 오류면 병원 전체
+function readKpiMode(): KpiMode {
+  try {
+    return localStorage.getItem(KPI_KEY) === 'picked' ? 'picked' : 'hospital'
+  } catch {
+    return 'hospital'
+  }
+}
 
 // 고르기 줄(시안 .tools): 넘치면 다음 줄
 const TOOLS = 'mt-3 flex flex-wrap items-center gap-x-4 gap-y-2'
@@ -208,6 +227,8 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [note, setNote] = useState('')
   // '원장님' 체크 칸에서 체크를 푼 이름(doctor-check AC-2741.2 · 2741.3). [] = 모두 체크
   const [dropped, setDropped] = useState<readonly string[]>([])
+  // '맨 위 요약' 고른 값(stats-board AC-10055.4): 저장소에는 누를 때만 쓴다
+  const [kpiMode, setKpiMode] = useState<KpiMode>(readKpiMode)
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
@@ -440,6 +461,17 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     if (off.includes(name)) setDropped(dropped.filter((other) => other !== name))
     else if (kept.length > 1) setDropped([...dropped, name])
   }
+  // '맨 위 요약' 단추(AC-10055.4): 화면은 고른 값으로 바뀌고, 저장소 쓰기 오류는 무시한다
+  const pickKpi = (value: KpiMode) => {
+    setKpiMode(value)
+    try {
+      localStorage.setItem(KPI_KEY, value)
+    } catch {
+      // 저장소를 못 써도 화면은 고른 값 그대로
+    }
+  }
+  // 병원 전체면 뺀 이름이 있는 달의 종이 ctx에 더한다(AC-10055.3)
+  const hospital = kpiMode === 'hospital' ? { hospitalKpis: true } : {}
   // 달마다 종이 보기 하나(그리기와 종이 아래 장 수에 같이 쓴다, AC-2742.6). 그 달 뺀 이름이 없으면 '전체'(AC-2742.1 · 2742.2),
   // 그 달 체크한 분이 하나면 ctx.only(AC-2742.3), 둘 이상이면 ctx.skip = 그 달 뺀 이름들(이름 목록 차례, AC-2742.4), 없으면 상자(AC-2742.5)
   const views = pages.map((page): Sheet => {
@@ -451,7 +483,7 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
     const stay = [...new Set(here.filter((name) => !off.includes(name)))]
     const [one] = stay
     if (one === undefined) return { month, missing: single === undefined ? NO_PICKED_TITLE(month) : NO_DOCTOR_TITLE(month, single) }
-    const pageCtx: InjPaperContext = stay.length === 1 ? { ...base, only: one } : { ...base, skip: out }
+    const pageCtx: InjPaperContext = stay.length === 1 ? { ...base, only: one, ...hospital } : { ...base, skip: out, ...hospital }
     return { month, page, ctx: pageCtx, view: injPaper(page, pageCtx) }
   })
   // 원장님별 치료율 보기(AC-2565.2): 고른 묶음(그 장) + 눌린 묶음마다 그 달 답(없으면 null → '–')
@@ -539,6 +571,24 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
               ))}
             </span>
           </span>
+        )}
+        {full && off.length > 0 && (
+          <div role="group" aria-label={KPI_LABEL} className={TOOL}>
+            <span aria-hidden="true">{KPI_LABEL}</span>
+            <span className={ds.segment.group}>
+              {KPI_CHOICES.map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={kpiMode === value}
+                  onClick={() => pickKpi(value)}
+                  className={`${ds.segment.button} ${kpiMode === value ? ds.segment.on : ds.segment.off}`}
+                >
+                  {name}
+                </button>
+              ))}
+            </span>
+          </div>
         )}
         {full && others.length > 0 && (
           <div role="group" aria-label={EXTRA_LABEL} className={TOOL}>
