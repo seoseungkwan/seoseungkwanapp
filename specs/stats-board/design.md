@@ -1015,4 +1015,4 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 - 총평 첫 줄 숫자는 고른 것과 상관없이 남은 원장님 합(앞말이 뺀 것을 알려 줌).
 - `injPaper`의 처음 값(`hospitalKpis` 없음)은 지금 동작이라 지금 `injWeekText` 시험은 그대로 통과한다. 바뀌는 것은 `InjWeekSection` 시험 가운데 뺀 상태의 요약 칸 기대(처음 값이 `병원 전체`라서)뿐이다.
 
-**위험.** 처음 그림에서 localStorage를 읽으므로 서버 그림이 없다(통계 화면은 브라우저에서만 그림 — 받아들임). jsdom 시험은 저장소를 시험마다 비운다.
+**위험.** 처음 그림에서 localStorage를 읽으므로 서버 그림이 없다(통계 화면은 브라우저에서만 그림 — 받아들임). 시험 설정은 저장소를 비우지 않으므로 `InjWeekSection.test.tsx`에 `beforeEach(() => localStorage.clear())`를 더한다(앞 시험의 `'picked'`가 뒤 시험으로 넘어가지 않게). 저장소에는 누를 때만 쓴다 — 지금 시험(AC-2741.3 · AC-10044.8)이 그릴 때 `setItem`이 안 불리는지 본다. 위 줄 skip으로 모든 달이 상자인 때처럼 칸이 보여도 바뀌는 종이가 없는 경우는 받아들임(해 없음). 파일 머리 주석에 '맨 위 요약' 기억 한 줄을 더한다.
