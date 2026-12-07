@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-board",
-  "approved_at": "2026-12-07T04:57:35Z",
+  "approved_at": "2026-12-07T07:06:00Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "4a6b7a4ee8d55ebe46d7f9da3268e2ccab789125fc5cad8ac9584421dd1cccee",
+  "spec_sha256": "a6f339b6a889193364f43c01125e1ff02cbffa0ef9296ce0e08c53b5c8ce10ec",
   "scope": [
     ".gitignore",
     ".vercelignore",
@@ -237,6 +237,8 @@
     "src/components/stats/report/InjWeekSection.tsx",
     "src/components/stats/report/MonthlyReport.test.tsx",
     "src/components/stats/report/MonthlyReport.tsx",
+    "src/components/stats/report/injSales.test.ts",
+    "src/components/stats/report/injSales.ts",
     "src/components/stats/report/injWeekText.test.ts",
     "src/components/stats/report/injWeekText.ts",
     "src/components/stats/report/reportData.test.ts",
