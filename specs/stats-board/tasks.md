@@ -489,3 +489,43 @@
 - Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/models/skip.ts, src/components/stats/board/models/skip.test.ts, src/components/stats/board/fixtures/people.ts
 - Tests: src/components/stats/board/models/people.test.ts, src/components/stats/board/models/skip.test.ts
 - TDD: required — design.md §32 '모델 — 원장님 탭'. TASK-58(타입 · `RatesData` · `GoalsData`)을 합친 뒤 내 폴더에서 한다. `doctorCard` 밖에서 한 분 판단을 새로 읽게 되면 `data.slices.people?.single === true`로 읽는다(`doctorCard` 안 `p.single`은 그대로). c52 tips 시험은 불러온 달 · 신환 0명 → `그 달 신환 없음`, 불러오지 않은 달 → 칸 `–` · tip null을 둘 다 본다. `people.test.ts`: c24 가로 막대(글 `{n}명 · {p}%` · keepNames · compare null), c52 · c53a · c53b 원장님 줄 표(머리 · 칸 글 · split · c52 tips), c53a 머리 글이 값 있는 원장님만, c53d split, c57 · c54 다섯 분 → heat(docRows · cols · 값) · 네 분 → 선, c55 custom 자료 · fallback · tips, c60 두 분 → `c60:goals`(목표 없음 · 숫자 모름 · 채움) · 한 분 → progress. 지금 AC-10034.3 c52 · c53b 칸 글 시험(`{n}% ({b}명 중 {a}명)` 정규식)과 c53a · c52 표 머리 `달` 기대값은 새 글로 바꾼다. `skip.test.ts`: c24 '체크 푼 원장님 조각' 시험을 '막대 글 p가 다 센 합으로 나눔 · 뺀 원장님 줄 없음 · max는 빼기 전 가장 큰 값'으로, '이미 max가 있는 비율 막대' 목록에서 c55를 빼고 c55 탭 그림이 `c55:rates`이고 `병원 전체` 줄 글이 skip과 상관없이 같음을 더하고, AC-10050.11의 다섯 분 문턱 시험(원장님 다섯 분 자료 · 한 분 뺌)을 더한다. 원장님 다섯 · 열 분 자료가 필요하면 `fixtures/people.ts`에 지어낸 이름 상수를 더한다. 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1 · 3 · 10분 × 1440 · 1024 사진을 찍어 가로 넘침 0 · 카드 밖 넘침 0을 확인한다(design.md §32 위험).
+
+## TASK-62: 묶음 고르기 — 타입 · 브라우저 기억 · c55 · c54 도움말
+- Phase: 24
+- REQ: REQ-10053
+- AC: AC-10053.4, AC-10053.12, AC-10053.16
+- Files: src/types/statsBoard.ts, src/components/stats/board/groupPick.ts, src/components/stats/board/groupPick.test.ts, src/components/stats/board/registry.ts, src/components/stats/board/registry.test.ts
+- Tests: src/components/stats/board/groupPick.test.ts, src/components/stats/board/registry.test.ts
+- TDD: required — design.md §33 '타입' · '기억' · '도움말 글'. 타입(`GroupPicks` · `BoardCtx.picks` · `GroupPick` · `OnGroupPick` · tabs `pick`)은 이 TASK만 고친다(Phase 25 세 TASK가 씀). `groupPick.test.ts`(새 파일, `doctorSkip.test.ts`를 본뜸): 열쇠 이름 `ssk-stats-group-pick`, `cleanPicks`(객체 아님 · 배열 · null · 글자 → {}, 값이 배열 아닌 칸 버림, 글자 아닌 칸 버림), `readGroupPick`(없음 · 깨진 JSON · getItem이 던짐 → {}), `writeGroupPick`(setItem이 던져도 조용함), `nextPicks`(그 카드 = 저장된 이름 가운데 all에 없는 것 + chosen · 다른 카드 칸 그대로 · 넘긴 객체를 바꾸지 않음), `useGroupPick`(처음 그림 {} → 그린 뒤 저장소 값, onPick이 상태와 저장소를 같이 바꿈, 저장소가 막혀도 상태는 바뀜), 저장소 밖 네트워크를 부르지 않음. `registry.test.ts`는 design.md §19-C c55 · c54 도움말 '바꿀 글'을 고친 것이 RED이므로 시험 파일은 고치지 않아도 된다(registry.ts의 두 `how`만 notes.md 글로 바꿔 GREEN). 지금 registry · 타입을 쓰는 시험이 그대로 지나야 한다(`npx tsc --noEmit -p .` 포함).
+
+## TASK-63: 묶음 고르기 — c55 · c54 모델(고르기 목록 · 고른 묶음 · pick 자료)
+- Phase: 25
+- REQ: REQ-10053
+- AC: AC-10053.1, AC-10053.2, AC-10053.3, AC-10053.4, AC-10053.17
+- Files: src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/fixtures/people.ts
+- Tests: src/components/stats/board/models/people.test.ts
+- TDD: required — design.md §33 '모델'. TASK-62(타입)를 합친 뒤 내 폴더에서 한다. `people.test.ts`: 목록 차례(주사 → 도수 → 나머지 받은 차례, '주사' · '도수'가 다 든 묶음은 한 번, 같은 이름 둘이면 첫 묶음만) · none(이 기간 신환 + 재진 0)을 c55 · c54 탭 그림 `pick.items`로 본다. picks 없음 · 그 카드 칸 없음 · 겹침 없음(없는 이름 · none 이름만) → c55 앞 3 · c54 앞 2(지금 기대값 그대로), picks가 있으면 고른 묶음만 목록 차례로(고른 이름 차례와 다르게 넣어 봄) — c55 표 머리 · 탭 이름 · 머리 글(고른 첫 묶음) · `c55:rates` 칸, c54 표 머리 · 탭 이름 · 머리 글 · 다섯 분 칸 색표 · `집계 중` tags, 넷 이상 고르면 넷 모두. 고를 수 있는 묶음 0 → NO_GROUPS 그대로. skip과 picks를 같이 줘도 뺀 원장님 줄 없음. AC-10053.17: 원장님 탭 다른 13장 모델이 picks 있음 · 없음에서 같고(toEqual), `models/*.ts` 글 검사로 `picks`를 읽는 곳이 people.ts뿐임을 본다. 시험 자료에 none 묶음 · 두 낱말 묶음이 필요하면 시험 파일 안에서 `p.inj`를 얹거나 `fixtures/people.ts`에 지어낸 묶음을 더한다. 지금 people · skip 시험(c55 · c54 기대값 포함)이 그대로 지나야 한다(`models/skip.test.ts`는 고치지 않음).
+
+## TASK-64: 묶음 고르기 — 고르기 부품 · 탭 줄 · 카드 틀 손잡이
+- Phase: 25
+- REQ: REQ-10053
+- AC: AC-10053.5, AC-10053.6, AC-10053.7, AC-10053.8, AC-10053.9, AC-10053.10
+- Files: src/components/stats/board/viz/GroupPicker.tsx, src/components/stats/board/viz/GroupPicker.test.tsx, src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/BoardCard.tsx, src/components/stats/board/BoardCard.test.tsx
+- Tests: src/components/stats/board/viz/GroupPicker.test.tsx, src/components/stats/board/viz/Viz.test.tsx, src/components/stats/board/BoardCard.test.tsx
+- TDD: required — design.md §33 '고르기 부품'. TASK-62(타입)를 합친 뒤 내 폴더에서 한다. `GroupPicker.test.tsx`(새 파일): 단추 글 `묶음 고르기` · aria-expanded(거짓 → 참) · aria-haspopup, 열면 role group `보여 줄 묶음` · 머리 글 · items 차례 줄 · 체크 = chosen, none 줄(disabled · 체크 아님 · `이 기간 없음` · title `이 기간 이 묶음을 받은 분이 없어요`), 고른 것 하나면 그 줄 disabled · title `한 개는 남아야 해요`, 체크를 바꾸면 onPick(card, items 차례 새 이름, 모든 이름) 한 번 · 창 열린 채, 막힌 상자는 onPick 없음, 밖 pointerdown · Esc(단추 초점)로 닫힘 · 창 안 누름은 열린 채, 맨 아래 `이 브라우저에 기억해요`와 aria-hidden 그림, 소스 검사(저장소 · 쿠키 · console · `fetch(` · `groupPick` import 없음). `Viz.test.tsx`: pick + onPick이면 탭 줄 끝에 단추(탭 하나여도 줄 + 단추), pick 없음 · onPick 없음이면 단추 없음(지금 탭 줄 그대로), 둘째 탭을 고른 뒤 체크를 바꾸면 첫 탭이 보임. `BoardCard.test.tsx`: mode stats에서 onPick을 주면 c55 꼴 탭 그림에 단추가 있고 누른 체크가 onPick에 닿음, onPick이 없거나(preview · report) 흐린 카드 · [표로 보기]면 단추 없음. 새 클래스는 `src/components/ui/classes.test.ts`(AC-204.6) · 지금 Viz · BoardCard 시험이 그대로 지나야 하고, `npx vitest run scripts/build-board-viewer.test.ts`(꾸러미 막은 글자)도 지나야 한다.
+
+## TASK-65: 묶음 고르기 — 보고 미리 보기 · PDF · 받은 HTML
+- Phase: 25
+- REQ: REQ-10053
+- AC: AC-10053.14, AC-10053.15
+- Files: src/components/stats/board/report/ReportTab.tsx, src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/Preview.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/export/html.ts, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/download.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/viewer.tsx, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx
+- Tests: src/components/stats/board/report/ReportTab.test.tsx, src/components/stats/board/report/Preview.test.tsx, src/components/stats/board/export/html.test.ts, src/components/stats/board/export/download.test.ts, src/components/stats/board/export/viewer.test.tsx, src/components/stats/board/export/ReportView.test.tsx
+- TDD: required — design.md §33 '보고 · 받은 HTML'. TASK-62(타입 · `cleanPicks`)를 합친 뒤 내 폴더에서 한다. 원장님 체크 skip 시험(AC-10044.6 · AC-10044.7)을 본떠: `Preview.test.tsx` picks가 비면 ctx = PREVIEW_CTX 그대로 · 있으면 renderCard가 받은 ctx에 picks(skip과 함께), `ReportTab.test.tsx` picks prop이 미리 보기 ctx와 downloadHtml 인자에 닿음, `download.test.ts` 파일 자료 picks가 받은 값(새 객체)이고 안 주면 `{}`, `html.test.ts` buildHtml · unpackPayload가 picks를 그대로 둠, `viewer.test.tsx` picks 없음(옛 파일) · 배열 · 글자 · 칸 값이 배열 아님 · 글자 아닌 칸 → 거른 값, `ReportView.test.tsx` picks가 있으면 c55(또는 c54) 탭 이름이 고른 묶음이고 `묶음 고르기` 단추가 없음, 빈 picks면 ctx에 칸 없음. 지금 보고 · 받기 시험과 `scripts/build-board-viewer.test.ts`(꾸러미에 `localStorage` 글자 없음 — `cleanPicks`만 가져옴)가 그대로 지나야 한다. 꾸러미 시험이 깨지면 고치지 말고 보고한다(design.md §33 위험).
+
+## TASK-66: 묶음 고르기 — 통계 탭 · 통계 화면 잇기
+- Phase: 26
+- REQ: REQ-10053
+- AC: AC-10053.10, AC-10053.11, AC-10053.13
+- Files: src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/renderCard.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/StatsScreen.tsx, src/components/stats/groupPickWiring.test.tsx
+- Tests: src/components/stats/board/StatsBoard.test.tsx, src/components/stats/board/renderCard.test.tsx, src/components/stats/groupPickWiring.test.tsx
+- TDD: required — design.md §33 '잇기'. Phase 25(TASK-63 · TASK-64 · TASK-65)를 모두 합친 뒤 본 폴더(갈래 feat-stats-board)에서 한다. `StatsBoard.test.tsx`: groupPick 없음 · 빈 picks면 renderCard가 받은 ctx에 picks 칸이 없음(지금 ctx 같음 시험 그대로), picks가 있으면 ctx.picks, hooks.onPick = 받은 onPick. `renderCard.test.tsx`: CardSlot이 처음 ctx를 쥐어도 새 picks로 그 자리에서 다시 그림(AC-10044.9 시험을 본뜸) · 카드 안 탭 줄의 `묶음 고르기` 창이 체크를 바꾼 뒤에도 열린 채(카드 열쇠 그대로), mode stats + hooks만 단추, preview는 단추 없음. `groupPickWiring.test.tsx`(새 파일, `docSkipWiring.test.tsx`의 가짜 · 도움 함수를 본뜸): 저장소에 `ssk-stats-group-pick`이 있으면 그린 뒤 원장님 탭 c55 · c54 탭 이름이 고른 묶음, 체크를 바꾸면 저장소 값이 nextPicks 규칙으로 바뀌고 보고 탭 미리 보기 카드도 같은 묶음, 저장소가 비면 지금 모양. `StatsScreen.test.tsx` · `viewMode.test.tsx` · `docSkipWiring.test.tsx` · `injPaper.test.tsx` · `groupEditWiring.test.tsx`가 그대로 지나야 한다. 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭(창 닫힘 · c54 창 엶 · 묶음 고른 뒤) 1440 · 1024 사진을 찍어 가로 넘침 0 · 카드 밖 넘침 0을 확인한다(design.md §33 위험).

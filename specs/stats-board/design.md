@@ -607,12 +607,12 @@ export function computeBoard(input: BoardComputeInput): BoardTotals   // 탭마�
 | c53d 원장님별 총투여량 | 표 머리 | 줄 | 원장님 | models/people.ts:515 |
 | c53d 원장님별 총투여량 | 머리 글 | 총투여량 줄을 만들면 보여요 · 줄 {n}개 · 보는 기간 합계 | 아래에서 볼 약을 더하면 보여요 · 약·처방 {n}가지 · 보는 기간 총 투여량 | models/people.ts:526 |
 | c55 여러 묶음 치료율 | 제목 | 여러 묶음 치료율 | 원장님별 신환·재진 치료율 | registry.ts:190 · notes.md:246 · AC-10001.2 |
-| c55 여러 묶음 치료율 | 도움말 | 원장님마다 신환·재진 가운데 그날 처방 묶음(앞 3개)을 받은 몫이에요. | 원장님마다 신환·재진 환자가 그날 주사·도수 같은 치료를 얼마나 받았는지 봐요. 처방 묶음 앞 3개마다, 신환(또는 재진) 가운데 그날 그 묶음을 받은 비율을 세요. | registry.ts:190 · notes.md:366 · AC-10001.6 · 시안과 다르게 정한 것 15(requirements.md:43) |
+| c55 여러 묶음 치료율 | 도움말 | 원장님마다 신환·재진 가운데 그날 처방 묶음(앞 3개)을 받은 몫이에요. | 원장님마다 신환·재진 환자가 그날 주사·도수 같은 치료를 얼마나 받았는지 봐요. [묶음 고르기]로 고른 처방 묶음마다(처음엔 주사·도수가 든 묶음부터 3개), 신환(또는 재진) 가운데 그날 그 묶음을 받은 비율을 세요. | registry.ts:190 · notes.md:366 · AC-10001.6 · 시안과 다르게 정한 것 15(requirements.md:43) · REQ-10053 AC-10053.16(docs/mockups/board-group-pick/notes.md) |
 | c55 여러 묶음 치료율 | 표 머리 | {묶음} 신환 · {묶음} 재진 | 신환 중 {묶음} · 재진 중 {묶음} | models/people.ts:552 |
 | c55 여러 묶음 치료율 | 머리 글 | {묶음} 재진치료율: {원장님} {n}% · … | 재진 중 {묶음} 받은 비율: {원장님} {n}% · … | models/people.ts:558 |
 | c55 여러 묶음 치료율 | 꼬리 글 | 신환·재진 가운데 그날 그 묶음을 받은 몫(원장님 = 접수할 때 정한 진료의) | 신환·재진 가운데 그날 그 묶음을 받은 비율이에요(원장님은 접수 때 정한 원장님). | models/people.ts:560 |
 | c54 주차별 치료율 | 제목 | 주차별 치료율 | 주마다 주사·도수 받은 비율 | registry.ts:191 · notes.md:247 · AC-10001.2 |
-| c54 주차별 치료율 | 도움말 | 주마다 원장님 내원 가운데 주사·도수를 받은 몫이에요. 이번 주는 집계 중이에요. | 원장님마다 주사·도수를 받은 환자 비율이 주마다 어떻게 바뀌는지 봐요. 주마다 그 원장님 신환·재진 가운데 그날 그 치료를 받은 비율이고, 이번 주는 아직 세는 중이에요. | registry.ts:191 · notes.md:367 · AC-10001.6 |
+| c54 주차별 치료율 | 도움말 | 주마다 원장님 내원 가운데 주사·도수를 받은 몫이에요. 이번 주는 집계 중이에요. | 원장님마다 주사·도수 같은 치료를 받은 환자 비율이 주마다 어떻게 바뀌는지 봐요. [묶음 고르기]로 고른 처방 묶음마다(처음엔 주사·도수가 든 묶음부터 2개), 주마다 그 원장님 신환·재진 가운데 그날 그 묶음을 받은 비율이고, 이번 주는 아직 세는 중이에요. | registry.ts:191 · notes.md:367 · AC-10001.6 · REQ-10053 AC-10053.16(docs/mockups/board-group-pick/notes.md) |
 | c54 주차별 치료율 | 표 머리 | {원장님} {묶음}율 | {원장님} · {묶음} 받은 비율 | models/people.ts:600 |
 | c54 주차별 치료율 | 머리 글 | {주}: {원장님} {묶음}율 {n}% | {주} {원장님} 환자 가운데 {묶음} 받은 비율 {n}% | models/people.ts:607 |
 | c54 주차별 치료율 | 꼬리 글 | 주마다 원장님 내원 가운데 그 묶음을 받은 몫 | 주마다 원장님 내원 가운데 그 묶음을 받은 비율이에요 | models/people.ts:609 |
@@ -874,3 +874,106 @@ export type GoalsData = { rows: { name: string; visits: GoalCell; newPatients: G
 - `keepNames`는 이름이 그림 폭보다 길면(열 글자 넘게) 넘칠 수 있다 — 원장님 이름은 짧아 받아들임.
 - 원장님 줄 표가 길어진다(열 분이면 c52 · c53a · c53b · c53d · c34 열 줄, 두 줄 칸은 줄 높이 약 50px). 시안이 1440 · 1024에서 가로 넘침 0을 확인했다. jsdom은 폭을 계산하지 않으므로 Phase 23을 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭 1 · 3 · 10분 · 1440 · 1024를 찍어 `scrollWidth ≤ innerWidth` · 카드 밖 넘침 0을 확인한다.
 - 줄 접기: split 표(c52 · c53b · c53d · c34)는 값 칸이 모두 `–`인 원장님 줄도 접지 않는다(AC-10049.1). split 없는 원장님 줄 표(c53a 표 · c55 · c60 fallback)는 받은 HTML · [표로 보기]에서 지금처럼(AC-10004.6) 값 칸이 모두 `–`인 줄을 접는다 — 그 기간 자료가 전혀 없는 원장님 줄은 그 표에서 빠진다(특수 부품 `LineTable` · `c55:rates` · `c60:goals`는 다 그림).
+
+## 33. 원장님 탭 묶음 고르기 (TASK-62~66, REQ-10053, 12-07)
+- 시안 docs/mockups/board-group-pick(`?s=closed|open|picked|old`, `&n=3`, `&w=1024`) · 승인은 notes.md(사용자 12-07 "자동으로 배포전까지만 해" + "보고 싶은 묶음만 골라 두기 (추천)"). 화면 글은 notes.md '결정' 그대로다.
+- 다른 묶음의 셈(`p.inj` — 처방 묶음마다 이 기간 합 · 끝 달 · 앞 달 주차)은 지금도 모두 모아져 있다. 지금은 모델이 그 가운데 몇 개를 저절로 고를 뿐이라 도우미 · SQL · 모으기(collect) 고칠 것이 없다. 고르기는 화면 상태(브라우저 기억)를 ctx로 모델에 넘기는 일이다.
+
+### 타입 (`src/types/statsBoard.ts`, TASK-62)
+```ts
+/** 원장님 탭 묶음 고르기(REQ-10053): 카드 id → 고른 처방 묶음 이름(차례는 쓰지 않음 — 모델이 목록 차례로 놓음) */
+export type GroupPicks = Readonly<Partial<Record<ItemId, readonly string[]>>>
+export type BoardCtx = { doc: string | null; rx: RxPick; cmp: 'prev' | 'yoy'; skip?: readonly string[]; picks?: GroupPicks }
+/** 탭 그림의 고르기 자료: 목록(이름 · 이 기간 없음) · 고른 이름(목록 차례) */
+export type GroupPick = { card: ItemId; items: { name: string; none: boolean }[]; chosen: string[] }
+/** 고르기 손잡이: 카드 · 새 고른 이름(목록 차례) · 목록 모든 이름 */
+export type OnGroupPick = (card: ItemId, chosen: string[], all: string[]) => void
+// Viz 탭 칸에 선택 칸 하나
+  | { kind: 'tabs'; tabs: { name: string; viz: Viz; note?: string }[]; pick?: GroupPick }
+```
+- 선택 칸이라 지금 모델 · 시험 자료 · 받은 HTML 자료는 그대로 맞다.
+
+### 기억 (`src/components/stats/board/groupPick.ts`, TASK-62)
+- `doctorSkip.ts`와 같은 꼴('use client', 저장소 읽기 · 쓰기는 try/catch).
+```ts
+export const GROUP_PICK_KEY = 'ssk-stats-group-pick'
+/** 아무 값 → 고르기 기억 모양: 객체(배열 · null 아님)가 아니면 {}, 값이 배열이 아닌 칸 버림, 배열 안 글자 아닌 칸 버림 */
+export function cleanPicks(value: unknown): Record<ItemId, string[]>
+/** 저장된 기억(JSON.parse → cleanPicks). 저장소가 막혔거나 글이 깨졌으면 {} */
+export function readGroupPick(): Record<ItemId, string[]>
+export function writeGroupPick(picks: GroupPicks): void
+/** 쓸 값: 그 카드 = (저장된 그 카드 이름 가운데 all에 없는 것, 저장 차례) + chosen, 다른 카드 칸 그대로(새 객체) */
+export function nextPicks(stored: GroupPicks, card: ItemId, chosen: readonly string[], all: readonly string[]): Record<ItemId, string[]>
+/** 처음 그림은 {} · 그린 뒤 읽기(읽은 것이 비면 다시 그리지 않음). onPick = nextPicks → 상태 · 저장소 */
+export function useGroupPick(): { picks: GroupPicks; onPick: OnGroupPick }
+```
+- `cleanPicks`는 받은 HTML 꾸러미(`viewer.tsx`)도 쓴다 — 거르기 규칙이 한 곳. 꾸러미는 `cleanPicks`만 쓰므로 esbuild가 저장소 함수를 버린다(지금 `ReportView`가 `doctorSkip.ts`에서 `skipTag`만 쓰는 것과 같은 길). `scripts/build-board-viewer.test.ts`(막은 글자 `localStorage` 검사)가 이것을 지킨다.
+- `onPick`은 `useCallback`(저장된 값에 기대), `picks`는 상태 객체 그대로 — 같은 기억이면 같은 객체라 카드를 다시 세지 않는다.
+
+### 모델 (`models/people.ts`, TASK-63)
+- `pickGroups`를 둘로 나눈다:
+```ts
+type PickRow = { group: PeopleInjGroup; none: boolean }
+/** 고르기 목록: 이름에 '주사' → '도수' → 나머지(받은 차례), 같은 묶음 · 같은 이름은 한 번. none = 이 기간 신환 + 재진 0(지금 treated의 반대) */
+function pickList(groups: readonly PeopleInjGroup[]): PickRow[]
+/** 고른 묶음: picks(그 카드 칸) ∩ 고를 수 있는 줄 이름(목록 차례), 비면 고를 수 있는 줄 앞 max개 */
+function chosenOf(list: readonly PickRow[], picks: readonly string[] | undefined, max: number): PeopleInjGroup[]
+const pickOf = (card: ItemId, list: readonly PickRow[], chosen: readonly PeopleInjGroup[]): GroupPick
+```
+- c55: `const list = pickList(p.inj!); const groups = chosenOf(list, ctx.picks?.c55, 3)` — 그 뒤는 지금 셈 그대로(groups가 고른 묶음). 탭 그림 `{ kind: 'tabs', tabs, pick: pickOf('c55', list, groups) }`.
+- c54: `chosenOf(list, ctx.picks?.c54, 2)`, 그 뒤 주 모으기 · 표 · 탭(선 · 칸 색표) · 머리 글 · tags는 지금 셈 그대로, 탭 그림에 `pick: pickOf('c54', list, groups)`.
+- 고를 수 있는 묶음이 0이면 `chosenOf`가 []라 지금 `note(NO_GROUPS)` 길 그대로(c54는 `recent.length === 0`도 그대로).
+- 시험 자료: 지금 fixture 묶음(주사 · 도수 · 충격파 …)에 '이 기간 없음' 묶음과 '주사' · '도수'가 다 든 묶음이 없으면 시험 파일 안에서 `p.inj`를 얹거나 `fixtures/people.ts`에 지어낸 묶음 하나를 더한다(지어낸 이름).
+
+### 고르기 부품 (`viz/GroupPicker.tsx` 새 파일 · `viz/Viz.tsx` · `BoardCard.tsx`, TASK-64)
+```ts
+export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroupPick }): JSX.Element
+// VizProps에 onPick?: OnGroupPick, BoardCardProps에 onPick?: OnGroupPick
+```
+- `GroupPicker`: 상태 `open`. 뿌리 `span`(`relative ml-auto`) 안에 단추와(열렸을 때) 뜬 창. 열린 동안만 document `pointerdown`(뿌리 밖이면 닫음 — BoardCard 메뉴와 같은 길)과 `keydown`(Escape면 닫고 단추에 초점)을 단다.
+  - 단추: `type="button"` · `aria-expanded={open}` · `aria-haspopup="true"`, 글 `묶음 고르기` + `<Icon name="chev" size={14}>`(지금 아래 화살표, 열리면 `rotate-180`). 모양은 보고 탭 `TEXT_BUTTON`(ReportTab.tsx)과 같은 글 단추 — `inline-flex h-7.5 cursor-pointer items-center gap-1 rounded-control px-1.5 text-small font-medium whitespace-nowrap text-accent underline-offset-3 hover:underline` + `ds.focusRing`(시안 `.gp-btn`: 30px · 좌우 6px · 13px · 500 · accent · 올리면 밑줄. 시안의 노란 바탕은 '바뀐 곳' 표시라 넣지 않음).
+  - 뜬 창: `${ds.layer} absolute top-full right-0 z-30 mt-1 w-62 p-2`, `role="group"` · `aria-label="보여 줄 묶음"`(시안 `.gp-pop` 248px · 8px · 떠 있는 층). 머리 `보여 줄 묶음`(`px-2 pt-0.5 pb-1.5 text-caption text-st-muted`).
+  - 줄: `label`(`flex h-8 w-full cursor-pointer items-center gap-2 rounded-st-sm px-2 text-small font-medium text-st-ink select-none hover:bg-st-canvas has-disabled:cursor-not-allowed has-disabled:text-st-muted has-disabled:hover:bg-transparent`류 — DoctorCheckRow `CHECK`와 같은 꼴) 안에 `ds.checkboxWrap` · `ds.checkbox` · `ds.checkboxMark`(Icon `check`) · 이름 · (none이면) `ml-auto text-caption text-st-muted` `이 기간 없음`. none 줄 = `disabled` · 체크 아님 · `title="이 기간 이 묶음을 받은 분이 없어요"`, 고른 것이 하나면 그 줄 = `disabled` · 체크 · `title="한 개는 남아야 해요"`. 줄 열쇠는 이름(목록에서 이름은 하나뿐 — AC-10053.1).
+  - 맨 아래: `mt-1.5 flex items-center gap-1 border-t border-st-line px-2 pt-2 pb-0.5 text-caption text-st-muted` 안에 책갈피 svg(12px, 시안 `ICON.mem` 길 `M4 2.5h8v11l-4-2.75-4 2.75z`, `aria-hidden`, `stroke="currentColor"`) + `이 브라우저에 기억해요`. 그림은 이 파일 안 svg(`StatsBoard.tsx` `OneDoctorNote`의 정보 그림과 같은 방식 — `Icon`에 책갈피가 없음). 글 모양은 DoctorCheckRow `이 브라우저에 기억해요`와 같은 caption · muted.
+  - 바꾸기: `toggle(name)` — none이거나 (고른 것 하나 · 그 이름)이면 아무것도 안 함, 아니면 `next = pick.items.map(name).filter(n => n === name ? !chosen.has(n) : chosen.has(n))` 뒤 `onPick(pick.card, next, pick.items.map(name))`.
+  - 저장소 · 네트워크 · `groupPick.ts`를 부르지 않는다(받은 HTML 꾸러미에도 들어가는 파일이라).
+- `Viz.tsx` `Tabs`: `viz.pick !== undefined && onPick !== undefined`면 탭 줄에 `items-center`를 더하고 탭 단추 뒤에 `<GroupPicker pick={viz.pick} onPick={(card, chosen, all) => { setPick(0); onPick(card, chosen, all) }} />`. 아니면 지금 그대로. 탭 줄을 그리는 조건(탭 1개 이상)은 지금 그대로다(이미 탭이 하나여도 줄을 그림). `Viz`는 `onPick`을 `Tabs`에만 넘긴다.
+- `BoardCard.tsx`: `onPick` prop을 `CardViz`(→ `Viz`)에 `onPick={dim === null ? onPick : undefined}`로 넘긴다(`onJump`와 같은 자리). [표로 보기] 중에는 탭 그림이 없으므로 단추도 없다.
+
+### 보고 · 받은 HTML (TASK-65)
+- 원장님 체크 skip이 가는 길(§28 화면 잇기) 그대로 picks를 보낸다.
+- `report/ReportTab.tsx`: 새 선택 prop `picks?: GroupPicks`(없음 = `{}`), `Preview picks={picks}`, `downloadHtml({ …, skip, picks })`.
+- `report/Preview.tsx`: 새 선택 prop `picks?`. ctx = `PREVIEW_CTX` + (skip 있으면 `skip`) + (picks에 칸이 있으면 `picks`) — 둘 다 없으면 `PREVIEW_CTX` 그대로(지금 같음 시험 그대로). [PDF로 받기]는 이 미리 보기를 인쇄하므로 따로 할 일 없다.
+- `export/html.ts`: `ExportPayload`에 `picks?: Record<ItemId, string[]>`(skip처럼 옛 자료 모양도 받으려고 선택 칸). `mapCodes`는 `...payload`로 칸을 그대로 옮긴다(묶음 이름은 코드가 아니라 꼬리를 붙이지 않음).
+- `export/download.ts`: `DownloadArgs.picks?: GroupPicks`, 파일 자료에 `picks: 새 객체(칸마다 새 배열)`(없으면 `{}`).
+- `export/viewer.tsx`: `readPayload`가 `{ ...value, skip: skipOf(value.skip), picks: cleanPicks(value.picks) }`로 넘긴다(`isPayload`의 타입 꼴은 `Omit<ExportPayload, 'skip' | 'picks'> & { skip?: unknown; picks?: unknown }`).
+- `export/ReportView.tsx`: `const picks = payload.picks ?? NO_PICKS`(꾸러미 밖에서 옛 자료를 넘겨도 빈 객체), ctx = 지금 ctx + (picks에 칸이 있으면 `picks`). 카드 · 핵심 요약 · 탭 모두 그 ctx다. 고르기 단추는 없다(onPick 안 넘김).
+
+### 잇기 (TASK-66)
+- `StatsBoard.tsx`: `CardHooks = { onRxPick; onJump; onPick?: OnGroupPick }`. 새 선택 prop `groupPick?: { picks: GroupPicks; onPick: OnGroupPick }`. `const picks = groupPick?.picks ?? NO_PICKS`, ctx = `{ doc: null, rx, cmp: 'prev' }` + (skip 있으면 `skip`) + (`Object.keys(picks).length > 0`이면 `picks`) — `useMemo` 의존에 `picks`. hooks = `{ onRxPick, onJump, ...(groupPick ? { onPick: groupPick.onPick } : {}) }`.
+- `renderCard.tsx`: `withSkip` 옆에 `withPicks(ctx, picks)`(칸이 있으면 얹고, 없으면 쥔 ctx의 picks 칸을 지움 — withSkip과 같은 꼴). `CardSlot`의 ctx = `withPicks(withSkip(held, start.skip), start.picks)`(의존 `held` · `start.skip` · `start.picks`). `BoardCard onPick={stats && hooks !== undefined ? hooks.onPick : undefined}`.
+- `src/components/stats/StatsScreen.tsx`: `const groupPick = useGroupPick()` 한 번, `StatsBoard groupPick={groupPick}`, `ReportPane`에 새 prop `picks={groupPick.picks}` → `ReportTab picks`.
+- 시험 파일 `src/components/stats/groupPickWiring.test.tsx`(새 파일 — `docSkipWiring.test.tsx`의 가짜 · 도움 함수를 본뜸).
+
+### 도움말 글 (`registry.ts`, TASK-62)
+- c55 · c54 `how`를 AC-10053.16 글(notes.md 그대로)로. §19-C 표 c55 · c54 '도움말' 줄의 '바꿀 글' 칸을 이 글로 고쳤다 — `registry.test.ts`(AC-10001.6 · AC-10034.3)가 그 칸으로 registry 도움말을 보므로 명세를 고친 지금 RED이고 registry.ts를 고치면 GREEN이다(registry.test.ts는 고치지 않음). 두 글에 §19 피할 말이 없다.
+
+### 자료 흐름
+- 기억 → 통계 탭: `useGroupPick`(StatsScreen, 저장소) → picks → `StatsBoard` ctx.picks → `GroupBlock` → `renderCard` → `CardSlot`(늘 지금 picks로 ctx) → `cardModel` c55 · c54(`chosenOf`) → 탭 그림 `pick`.
+- 기억 → 보고: 같은 picks → `ReportPane` → `ReportTab` → `Preview` ctx.picks(미리 보기 · PDF), `downloadHtml` → `ExportPayload.picks` → 받은 파일 `viewer`(`cleanPicks`) → `ReportView` ctx.picks.
+- 체크 바꾸기: `GroupPicker` → `Tabs`(첫 탭으로) → `Viz` → `CardViz` → `BoardCard.onPick` → `hooks.onPick` → `useGroupPick.onPick`(`nextPicks` → 상태 · 저장소) → 위 두 흐름으로 다시 그림.
+
+### 결정과 까닭
+- 이름으로 기억: 묶음 열쇠(`group.key`)는 코드 목록에서 만들어져 묶음 코드를 고치면 바뀐다. 사용자가 보는 것은 이름이고, 시안이 '묶음 이름을 바꾸면 고른 것에서 빠진다'로 정했다.
+- ctx로 넘김: 카드마다 상태를 카드 틀에 두면 보고 미리 보기 · 받은 HTML에 같은 고름을 보낼 길이 없다. 원장님 체크 skip과 같은 길(ctx · 보고 prop · 파일 자료)이라 새 길이 적다.
+- 고를 수 있는 것만 겹침: 이 기간 받은 분이 없는 묶음을 고른 채로 두면 빈 탭이 생긴다. 그런 묶음은 그 기간에만 빠지고 기억에는 남는다(쓸 때 지우지 않음 — 다만 아래 위험).
+- 단추는 통계 탭만: 보고 · HTML은 보는 곳이라 통계 탭에서 고른 것을 따른다(시안).
+
+### 위험
+- 탭이 하나일 때 줄: `Tabs`는 지금도 탭이 하나면 줄을 그린다. 탭 하나를 줄 없이 풀어 그리는 곳은 모델(c39, AC-10051.3)이라 c55 · c54에는 해당이 없다 — 하나만 골라도 탭 단추 하나 + `묶음 고르기` 줄이다(시안).
+- 기억 열쇠: 의원마다 나누지 않는 한 열쇠다. 관리자가 다른 의원을 볼 때도 같은 기억을 쓰고, 이름이 겹치는 묶음(예: 두 의원 다 `도수치료`)은 그 의원에서도 고른 것으로 보인다. 쓸 때 `all`(그 화면 목록 이름 모두 — 이 기간 없음 줄 포함)에 든 이름은 새 고름으로 바뀐다. 그래서 이 기간 없음(none)이라 빠진 기억 이름은 그 화면에서 다른 체크를 바꾸면 기억에서도 지워진다(목록에 없는 이름만 남김). 받아들임 — 다시 고르면 된다.
+- 옛 HTML 파일: `picks` 칸이 없으면 빈 객체 → 처음 고름(지금 모양). 새 파일의 `picks`에는 이 브라우저 기억 모두(다른 의원 · 다른 카드 칸 포함, 처방 묶음 이름뿐 — 환자 정보 아님)가 들어간다. 모델은 그 파일 의원의 목록과 겹치는 이름만 쓴다.
+- 꾸러미 막은 글자: `viewer.tsx`가 `groupPick.ts`에서 `cleanPicks`만 가져와도 esbuild가 저장소 함수를 버려야 한다. `scripts/build-board-viewer.test.ts`가 깨지면 `cleanPicks`만 저장소 없는 곳으로 옮기는 명세 고침이 필요하다(일꾼은 고치지 말고 보고).
+- 다시 그림 품: 체크를 바꾸면 ctx가 바뀌어 그 탭 카드 모두가 모델을 다시 센다(원장님 체크와 같음). 한 번 누를 때 한 번이라 받아들임. 카드 열쇠(`{id}|{rxKey}`)에 picks가 없어 카드 안 탭 · 뜬 창 상태는 남는다.
+- 뜬 창이 카드 아래로 넘침: 카드 틀(`article`)은 넘침을 자르지 않고 창은 `z-30`이라 아래 카드 위에 뜬다. 묶음이 많으면(열 개 넘게) 창이 길어진다 — 묶음은 병원이 몇 개만 만드는 것이라 받아들임.
+- jsdom은 자리를 계산하지 않으므로 TASK-66을 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭(창 닫힘 · 엶) 1440 · 1024 사진을 찍어 가로 넘침 0 · 카드 밖 넘침 0을 확인한다.
