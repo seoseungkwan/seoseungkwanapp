@@ -75,7 +75,8 @@ import { rangeOf, type StatsRange } from './view'
 // 통째 저장본(stats-snapshot · stats-board REQ-10006)을 읽어 같은 카드를 그린다. 상자 글은 누가 보나(관리자 / 내 병원)에 맞춘다(AC-10006.2).
 // 의사랑 의원은 비트 칸 카드가 '의사랑 의원은 셀 수 없어요'(모델이 정함)이고, 올리기 칸은 기간 줄 아래 · 의사랑 엑셀 칸은 환자 탭 첫 묶음 앞(lead)이다(AC-10025.3).
 // 원장님 체크 칸(stats-board REQ-10044, design.md §28 화면 잇기): 보는 기간 원장님 이름(doctorNames)으로 useDocSkip을 한 번 들고, 탭 틀(StatsBoard docs — 체크 줄 ·
-// 카드 ctx) · 보고 칸(ReportPane — 미리 보기 ctx · 머리 꼬리표 · 인쇄 · [HTML로 받기]) · 주차별 치료 현황 종이(체크 줄이 보일 때 — 이름 둘 이상 — 만 skip)에 같은 뺀 목록을 준다
+// 카드 ctx) · 주차별 치료 현황 종이(체크 줄이 보일 때 — 이름 둘 이상 — 만 skip)에 같은 뺀 목록을 준다. 보고 탭이면 이름에 종이 원장님을 더하고(REQ-10054),
+// 보고 칸(ReportPane — 미리 보기 ctx · 머리 꼬리표 · 인쇄 · [HTML로 받기])에는 뺀 목록 ∩ 보는 기간 이름(actualSkip — 모두면 빈 목록, AC-10054.5)을 준다
 // 원장님 탭 묶음 고르기(stats-board REQ-10053, design.md §33 '잇기'): useGroupPick을 한 번 들고 같은 고른 묶음 · 바꾸기를 탭 틀(StatsBoard groupPick — 카드 ctx ·
 // 카드 안 `묶음 고르기`)에, 같은 고른 묶음을 보고 칸(ReportPane → ReportTab picks — 미리 보기 ctx · [HTML로 받기])에 준다. 보는 중에도 고른다(이 브라우저 기억뿐)
 
@@ -262,7 +263,7 @@ type ReportPaneProps = {
   readOnly: boolean
   onToast: (text: string) => void
   onSources?: (sources: BoardSources | null) => void
-  /** 원장님 체크 칸에서 뺀 원장님 이름(미리 보기 · 꼬리표 · 인쇄 · [HTML로 받기], AC-10044.6 · AC-10044.7) */
+  /** 원장님 체크 칸에서 뺀 원장님 가운데 보는 기간 이름(미리 보기 · 꼬리표 · 인쇄 · [HTML로 받기], AC-10044.6 · AC-10044.7 · AC-10054.5) */
   skip: readonly string[]
   /** 원장님 탭 묶음 고르기에서 고른 묶음(미리 보기 · [HTML로 받기], AC-10053.13 · AC-10053.14) */
   picks: GroupPicks
