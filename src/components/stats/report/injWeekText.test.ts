@@ -1361,6 +1361,71 @@ describe('injPaper — 원장님 한 분 빼고 보기(ctx.skip)', () => {
       expect(view.compare.side?.rows.map((row) => row.cells[0]?.text)).toEqual(['김하늘 원장', '이구름 원장'])
     })
   })
+
+  // ── 1장 맨 위 돈 세 칸 = 매출 탭(spec stats-board REQ-10056, design.md §36): 요약 칸이 병원 전체면 ctx.hospitalSales로 돈 세 칸 · 계산 글 끝 한 문장 ──
+  describe('REQ-10056: 맨 위 돈 세 칸 = 매출 탭(ctx.hospitalSales)', () => {
+    const SALES_FOOT = '맨 위 병원 진료비 세 칸(일평균 진료비 · 1회 진료비 · 병원 총 진료비) = 매출 탭과 같은 셈(진료의가 없는 돈도 넣어요 · 일평균 = ÷ 진료한 날 · 1회 = ÷ 접수 건수)'
+    const NONE_DELTA = { text: '–', dir: null }
+    type Sales = { total: number; daily: number; perVisit: number | null }
+    const NOW: Sales = { total: 60_000_000, daily: 2_500_000, perVisit: 98_765 }
+    const BEFORE: Sales = { total: 50_000_000, daily: 2_000_000, perVisit: 100_000 }
+    type Ctx = typeof CTX & { skip?: readonly string[]; only?: string; hospitalKpis?: boolean }
+    const withSales = (ctx: Ctx, before: Sales | null = BEFORE, now: Sales = NOW) => ({ ...ctx, hospitalSales: { now, before } })
+    const moneyOf = (view: ReturnType<typeof injPaper>) => view.kpis.slice(4)
+    // 돈 세 칸 · 계산 글을 뺀 나머지(요약 칸 넷 · 머리 띠 · 총평 · 표 · 그래프 · 2장 등)
+    const restOf = (view: ReturnType<typeof injPaper>) => ({ ...view, kpis: view.kpis.slice(0, 4), foot: '' })
+    // 요약 칸이 병원 전체(앞말 '병원 ')인 장 · ctx: 전체 보기 · 뺀 이름이 그 달에 없음 · 병원 전체 고르기(뺀 이름 하나 · 둘 · 한 분만 보기)
+    const HOSPITAL: [string, InjWeekPage, Ctx][] = [
+      ['전체 보기', PAGE3, CTX],
+      ['뺀 이름이 그 달에 없음', page(NOV, OCT3), { ...CTX, skip: ['이구름 원장'] }],
+      ['병원 전체 · 뺀 이름 하나', PAGE3, { ...SKIP, hospitalKpis: true }],
+      ['병원 전체 · 뺀 이름 둘', PAGE4, { ...CTX, skip: [X, '최바람 원장'], hospitalKpis: true }],
+      ['병원 전체 · 한 분만 보기', PAGE, { ...CTX, only: X, hospitalKpis: true }],
+    ]
+
+    it.each(HOSPITAL)("AC-10056.2: (%s) 돈 세 칸 값 · 대비는 hospitalSales(now · before) — 칸 이름 '일평균 진료비' · '1회 진료비' · '병원 총 진료비' 그대로", (_name, p, ctx) => {
+      expect(moneyOf(injPaper(p, withSales(ctx)))).toEqual([
+        { label: '일평균 진료비', value: '2,500,000원', delta: { text: '▲ 25.0%', dir: 'up' } },
+        { label: '1회 진료비', value: '98,765원', delta: { text: '▼ 1.2%', dir: 'down' } },
+        { label: '병원 총 진료비', value: '60,000,000원', delta: { text: '▲ 20.0%', dir: 'up' } },
+      ])
+      expect(injPaper(p, withSales(ctx)).kpis.map((k) => k.label)).toEqual(injPaper(p, ctx).kpis.map((k) => k.label))
+    })
+
+    it.each(HOSPITAL)('AC-10056.2: (%s) 계산 글 끝에 매출 탭 한 문장, 나머지(요약 칸 넷 · 머리 띠 · 총평 · 원장님 표 · 그래프 · 2장)는 hospitalSales가 없을 때와 같다', (_name, p, ctx) => {
+      const view = injPaper(p, withSales(ctx))
+      const plain = injPaper(p, ctx)
+      expect(view.foot).toBe(`${plain.foot} · ${SALES_FOOT}`)
+      expect(restOf(view)).toEqual(restOf(plain))
+    })
+
+    it("AC-10056.2: before가 null이면 돈 세 칸 대비는 '–', now.perVisit이 null이면 1회 진료비는 '–'(대비도 '–')", () => {
+      expect(moneyOf(injPaper(PAGE3, withSales(CTX, null))).map((k) => k.delta)).toEqual([NONE_DELTA, NONE_DELTA, NONE_DELTA])
+      expect(moneyOf(injPaper(PAGE3, withSales(CTX, BEFORE, { ...NOW, perVisit: null })))[1]).toEqual({ label: '1회 진료비', value: '–', delta: NONE_DELTA })
+      expect(moneyOf(injPaper(PAGE3, withSales(CTX, { ...BEFORE, perVisit: null })))[1]).toEqual({ label: '1회 진료비', value: '98,765원', delta: NONE_DELTA })
+    })
+
+    it("AC-10056.2: 덜 불러온 달이면 총 진료비 대비는 '– (14일까지라 견주지 않아요)' 그대로이고 일평균 · 1회는 before와 견준다", () => {
+      const money = moneyOf(injPaper(page(PARTIAL, OCT), withSales(CTX)))
+      expect(money[2]).toEqual({ label: '병원 총 진료비', value: '60,000,000원', delta: { text: '– (14일까지라 견주지 않아요)', dir: null } })
+      expect(money[0]!.delta).toEqual({ text: '▲ 25.0%', dir: 'up' })
+    })
+
+    it('AC-10056.3: 요약 칸이 병원 전체가 아니면(체크한 원장님만으로 뺀 장 · 한 분만 보기) hospitalSales가 있어도 종이 전체가 지금과 같다', () => {
+      const cases: [InjWeekPage, Ctx][] = [
+        [PAGE3, SKIP],
+        [PAGE4, { ...CTX, skip: [X, '최바람 원장'] }],
+        [PAGE3, { ...SKIP, hospitalKpis: false }],
+        [PAGE, { ...CTX, only: X }],
+        [page(PARTIAL, OCT), { ...CTX, only: X }],
+      ]
+      for (const [p, ctx] of cases) expect(injPaper(p, withSales(ctx))).toEqual(injPaper(p, ctx))
+    })
+
+    it('AC-10056.3: hospitalSales가 없으면(undefined) 지금과 같다', () => {
+      for (const [, p, ctx] of HOSPITAL) expect(injPaper(p, { ...ctx, hospitalSales: undefined })).toEqual(injPaper(p, ctx))
+    })
+  })
 })
 
 describe('injViewChip — 머리 띠 셋째 꼬리표(원장님 칸)', () => {

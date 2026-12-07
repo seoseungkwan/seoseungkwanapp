@@ -14,7 +14,9 @@ import type { BoardTotals } from '@/lib/analytics/board'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
+import { createRevenueStore } from '@/lib/storage/revenue'
 import { readRxPicks } from '@/lib/storage/rxPicks'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekCardInput, InjWeekSavedView } from '@/types/injWeek'
@@ -86,6 +88,8 @@ const NOT_SAVED = '일부 기록을 확인하지 못해 저장하지 않았어�
 const NO_DAYS: readonly DayPayload[] = []
 const NO_MONTHS: Partial<Record<string, BoardTotals>> = {}
 const NO_PAPER_DOCS: readonly string[] = []
+// 주차별 치료 현황 1장 맨 위 돈 세 칸 = 매출 탭(stats-board AC-10056.5): 매출 탭과 같은 저장소 읽기(다른 의원을 보는 중이면 보기 열쇠로 그 의원 줄)
+const loadInjSales = (span: DateRange) => createRevenueStore(supabaseBrowser()).loadDays(span)
 const UIS_READING: UisPeriodsView = { state: 'reading' }
 
 // 불러오기에 실을 고른 처방 묶음(rx-month-once AC-4303.1). 거절하지 않고 묶음 다시 읽기(forLoad)와 같은 한도(5초) 안에 늘 풀린다
@@ -879,6 +883,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
                 saved={injCard.saved}
                 skip={docRow ? docSkip.skip : undefined}
                 onDoctors={setPaperDocs}
+                loadSales={loadInjSales}
+                salesRevision={revenueSyncs}
               />
             )}
           </>

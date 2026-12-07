@@ -24,6 +24,7 @@ import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
 import type { InjCell, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSpan } from '@/types/injWeek'
 import type { DayPayload } from '@/types/payload'
 import type { RxGroup } from '@/types/rxGroups'
+import type { SavedRevenueDay } from '@/types/revenue'
 import type { StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
@@ -462,5 +463,40 @@ describe('AC-10054.3 · AC-10054.4 · AC-10054.5 보고 탭 체크 줄에 종이
     fireEvent.click(screen.getByRole('button', { name: 'HTML로 받기' }))
     await waitFor(() => expect(exportFake.downloadHtml).toHaveBeenCalledTimes(1))
     expect(exportFake.downloadHtml.mock.calls[0]![0].skip).toEqual([])
+  }, 30_000)
+})
+
+// 주차별 치료 현황 1장 맨 위 돈 세 칸 = 매출 탭(TASK-69, REQ-10056 AC-10056.5, design.md §36): 통계 화면은 매출 탭과 같은 저장소 읽기를 종이에 준다
+describe('AC-10056.5 주차별 치료 현황 종이 맨 위 돈 세 칸 = 매출 탭', () => {
+  // 10월 날마다 1,000,000원 · 접수 10건(쉬는 날 없음) → 하루 평균 1,000,000 · 한 번 평균 100,000 · 총 31,000,000
+  function octoberSales(): SavedRevenueDay[] {
+    const rows: SavedRevenueDay[] = []
+    for (let date = '2026-10-01'; compareYmd(date, '2026-10-31') <= 0; date = addDays(date, 1)) {
+      const money = { total: 1_000_000, insurer: 1_000_000, noncovered: 0, copay: 0, otherTotal: 0, cash: 0, card: 1_000_000, transfer: 0, receivableIn: 0 }
+      rows.push({ date, visits: 10, newPatients: 0, returnVisits: 10, ...money, unconfirmed: false, splitUnconfirmed: false, dayCodes: true, roughTotal: null })
+    }
+    return rows
+  }
+  const moneyOf = (paper: Element) =>
+    [...paper.querySelectorAll('[data-part="kpi"]')].slice(4).map((kpi) => [kpi.querySelector('[data-part="kpi-label"]')?.textContent, kpi.querySelector('[data-part="kpi-value"]')?.textContent])
+
+  it('AC-10056.5: 종이가 보이면 매출 탭과 같은 저장소 loadDays를 종이 span(10/1 ~ 10/31)으로 부르고, 그 답이 1장 맨 위 돈 세 칸이 된다', async () => {
+    clinicOverride.view = BIT_VIEW
+    vi.mocked(readInjWeeks).mockResolvedValue([savedRow([DOC_A, DOC_C])])
+    const october = octoberSales()
+    revenueStore.loadDays.mockImplementation(async (range: { from: string; to: string }) => (range.from === '2026-10-01' && range.to === '2026-10-31' ? october : []))
+    draw()
+    await ready()
+    showTab('보고')
+    await waitFor(() => expect(papers().length).toBeGreaterThan(0))
+    await waitFor(() => expect(revenueStore.loadDays).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-31' }))
+    const week = () => papers().find((paper) => paper.getAttribute('data-sheet') === 'week')!
+    await waitFor(() =>
+      expect(moneyOf(week())).toEqual([
+        ['일평균 진료비', '1,000,000원'],
+        ['1회 진료비', '100,000원'],
+        ['병원 총 진료비', '31,000,000원'],
+      ]),
+    )
   }, 30_000)
 })

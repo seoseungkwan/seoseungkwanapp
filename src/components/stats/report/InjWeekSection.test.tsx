@@ -4,11 +4,14 @@ import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatsCard } from '@/components/stats/sections/parts'
 import { groupKey } from '@/components/stats/treatmentView'
+import { formatWon } from '@/components/revenue/money'
 import { ds } from '@/components/ui/classes'
 import { addDays, addMonths, compareYmd, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { InjCell, InjCohort, InjCohortCell, InjFate, InjFee, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekSpan, InjWeekView } from '@/types/injWeek'
+import type { SavedRevenueDay } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
+import { injSalesOf } from './injSales'
 import { InjWeekSection } from './InjWeekSection'
 
 // 주차별 치료 현황 카드 (spec inj-week REQ-8402 · REQ-8404 · AC-8405.5, design.md §6, 시안 docs/mockups/inj-week 3판).
@@ -2279,5 +2282,136 @@ describe('REQ-2741 · REQ-2742: 원장님 체크 칸', () => {
       fireEvent.click(kpiButton('병원 전체'))
       await waitFor(() => expect(totalKpi()).toEqual(['병원 총 진료비', '10,000,000원']))
     })
+  })
+})
+
+// ── 1장 맨 위 돈 세 칸 = 매출 탭(spec stats-board REQ-10056 AC-10056.4, design.md §36): loadSales가 준 매출 날 줄로 장마다 매출 탭 셈 ──
+describe('REQ-10056: 맨 위 돈 세 칸 = 매출 탭(loadSales)', () => {
+  const SALES_FOOT = '맨 위 병원 진료비 세 칸(일평균 진료비 · 1회 진료비 · 병원 총 진료비) = 매출 탭과 같은 셈(진료의가 없는 돈도 넣어요 · 일평균 = ÷ 진료한 날 · 1회 = ÷ 접수 건수)'
+  const KIM = '김하늘 원장'
+  const PARK = '박바다 원장'
+  // 원장님 둘(김하늘 cell(1) · 박바다 cell(2)), 병원 합 cell(3) — 지금 돈 세 칸: 3,000,000 ÷ 3일 · 3,000,000 ÷ (30 + 150) · 3,000,000
+  function salesMonth(month: string, to = monthRange(month).to): InjWeekMonth {
+    const base = fakeMonth(month, to)
+    const doctors = [KIM, PARK].map((name, k) => ({ name, weeks: base.weeks.map((w) => (w.loaded ? cell(k + 1) : null)), total: cell(k + 1) }))
+    return { ...base, doctors, total: cell(3) }
+  }
+  const PLAIN = [
+    ['일평균 진료비', '1,000,000원'],
+    ['1회 진료비', '16,666원'],
+    ['병원 총 진료비', '3,000,000원'],
+  ]
+  // 앞 달이 있는 장. 11월은 RANGE 끝 날(11-14)까지 불러온 덜 불러온 달
+  const salesPage = (month: string): InjWeekPage => ({ month: salesMonth(month, month === '2026-11' ? RANGE.to : undefined), previous: salesMonth(addMonths(month, -1)), ...MORE })
+  const salesWorker = () =>
+    vi.fn<Ask>(async ({ months }) => {
+      const asked = months.length === 0 ? [FALLBACK] : months
+      return { kind: 'ready', range: RANGE, available: AVAILABLE, pages: asked.filter((m) => AVAILABLE.includes(m)).map(salesPage) }
+    })
+  // 매출 날 줄: from ~ to 날마다 1,000,000 + 날 차례 × 1,234원 · 접수 10 + 날 차례 % 3건, 일요일은 쉬는 날(접수 0 · 금액 0)
+  function salesRows(from: string, to: string): SavedRevenueDay[] {
+    const rows: SavedRevenueDay[] = []
+    for (let date = from, i = 0; compareYmd(date, to) <= 0; date = addDays(date, 1), i++) {
+      const sunday = weekdayOf(date) === 7
+      const total = sunday ? 0 : 1_000_000 + i * 1_234
+      const money = { total, insurer: total, noncovered: 0, copay: 0, otherTotal: 0, cash: 0, card: total, transfer: 0, receivableIn: 0 }
+      rows.push({ date, visits: sunday ? 0 : 10 + (i % 3), newPatients: 0, returnVisits: 0, ...money, unconfirmed: false, splitUnconfirmed: false, dayCodes: true, roughTotal: null })
+    }
+    return rows
+  }
+  // 그 달 매출 탭 셈을 종이 글자로
+  const salesMoney = (rows: readonly SavedRevenueDay[], month: string) => {
+    const sales = injSalesOf(rows, monthRange(month))!
+    return [
+      ['일평균 진료비', formatWon(sales.daily)],
+      ['1회 진료비', formatWon(sales.perVisit!)],
+      ['병원 총 진료비', formatWon(sales.total)],
+    ]
+  }
+  const weekPapers = () => papers().filter((paper) => paper.getAttribute('data-sheet') === 'week')
+  const moneyOf = (paper: Element) =>
+    [...paper.querySelectorAll('[data-part="kpi"]')].slice(4).map((kpi) => [kpi.querySelector('[data-part="kpi-label"]')?.textContent, kpi.querySelector('[data-part="kpi-value"]')?.textContent])
+  const footOf = (paper: Element) => paper.querySelector('[data-part="foot"]')?.textContent ?? ''
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+  }
+
+  it('AC-10056.4: 답이 오면 1장 요약 칸 돈 셋이 매출 탭 셈이고 계산 글 끝에 한 문장 — loadSales는 앞 달 첫 날 ~ 그 달 끝 날로 한 번', async () => {
+    const rows = salesRows('2026-09-01', '2026-10-31')
+    const loadSales = vi.fn(async () => rows)
+    draw({ ask: salesWorker(), loadSales })
+    await shown()
+    await waitFor(() => expect(weekPapers()).toHaveLength(1))
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10')))
+    expect(salesMoney(rows, '2026-10')).not.toEqual(PLAIN)
+    expect(footOf(weekPapers()[0]!)).toContain(` · ${SALES_FOOT}`)
+    expect(loadSales).toHaveBeenCalledTimes(1)
+    expect(loadSales).toHaveBeenCalledWith({ from: '2026-09-01', to: '2026-10-31' })
+  })
+
+  it("AC-10056.4: 원장님 체크를 풀어도 '맨 위 요약' 병원 전체면 매출 탭 셈, [체크한 원장님만]이면 지금 그대로(남은 원장님 합 · 계산 글 문장 없음)", async () => {
+    const rows = salesRows('2026-09-01', '2026-10-31')
+    draw({ ask: salesWorker(), loadSales: vi.fn(async () => rows) })
+    await shown()
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10')))
+    fireEvent.click(within(within(part()).getByRole('group', { name: '원장님' })).getByRole('checkbox', { name: PARK }))
+    await waitFor(() => expect(within(part()).queryByRole('group', { name: '맨 위 요약' })).not.toBeNull())
+    expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10'))
+    expect(footOf(weekPapers()[0]!)).toContain(SALES_FOOT)
+    fireEvent.click(within(within(part()).getByRole('group', { name: '맨 위 요약' })).getByRole('button', { name: '체크한 원장님만' }))
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!).at(-1)).toEqual(['총 진료비', '1,000,000원']))
+    expect(footOf(weekPapers()[0]!)).not.toContain(SALES_FOOT)
+  })
+
+  it.each([
+    ['그 달 하루 매출 줄 없음', () => vi.fn(async () => salesRows('2026-09-01', '2026-10-31').filter((row) => row.date !== '2026-10-15'))],
+    ['읽기 거부', () => vi.fn(async (): Promise<SavedRevenueDay[]> => Promise.reject(new Error('read')))],
+    ['읽기 던짐', () => vi.fn((): Promise<SavedRevenueDay[]> => { throw new Error('read') })],
+    ['배열이 아닌 답', () => vi.fn(async () => undefined as unknown as SavedRevenueDay[])],
+  ])('AC-10056.4: (%s) 지금 그대로 — 돈 세 칸은 원장님 합, 계산 글 문장 없음, 오류 글 없음', async (_name, make) => {
+    const loadSales = make()
+    draw({ ask: salesWorker(), loadSales })
+    await shown()
+    await waitFor(() => expect(weekPapers()).toHaveLength(1))
+    await waitFor(() => expect(loadSales).toHaveBeenCalled())
+    await settle()
+    expect(moneyOf(weekPapers()[0]!)).toEqual(PLAIN)
+    expect(footOf(weekPapers()[0]!)).not.toContain(SALES_FOOT)
+    expect(within(part()).queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-10056.4: salesRevision이 바뀌면 다시 부르고, loadSales가 없으면 부르지 않고 지금 그대로', async () => {
+    const rows = salesRows('2026-09-01', '2026-10-31')
+    const loadSales = vi.fn(async () => rows)
+    const { rerender } = draw({ ask: salesWorker(), loadSales, salesRevision: 0 })
+    await shown()
+    await waitFor(() => expect(loadSales).toHaveBeenCalledTimes(1))
+    rerender({ salesRevision: 1 })
+    await waitFor(() => expect(loadSales).toHaveBeenCalledTimes(2))
+    expect(loadSales).toHaveBeenLastCalledWith({ from: '2026-09-01', to: '2026-10-31' })
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-10')))
+    cleanup()
+    draw({ ask: salesWorker() })
+    await shown()
+    await waitFor(() => expect(weekPapers()).toHaveLength(1))
+    await settle()
+    expect(moneyOf(weekPapers()[0]!)).toEqual(PLAIN)
+    expect(footOf(weekPapers()[0]!)).not.toContain(SALES_FOOT)
+  })
+
+  it('AC-10056.4: 최근 3달 — span은 8월 1일 ~ 11월 14일, 11월(14일까지 불러옴)은 매출이 13일까지라 지금 그대로이고 같은 답의 9월 · 10월 장은 매출 탭 셈', async () => {
+    const rows = salesRows('2026-08-01', '2026-11-13')
+    const loadSales = vi.fn(async () => rows)
+    draw({ ask: salesWorker(), loadSales })
+    await shown()
+    await waitFor(() => expect(weekPapers()).toHaveLength(1))
+    fireEvent.click(nextButton())
+    fireEvent.click(spanButton('최근 3달'))
+    await waitFor(() => expect(weekPapers()).toHaveLength(3))
+    await waitFor(() => expect(loadSales).toHaveBeenLastCalledWith({ from: '2026-08-01', to: '2026-11-14' }))
+    await waitFor(() => expect(moneyOf(weekPapers()[0]!)).toEqual(salesMoney(rows, '2026-09')))
+    expect(moneyOf(weekPapers()[1]!)).toEqual(salesMoney(rows, '2026-10'))
+    expect(moneyOf(weekPapers()[2]!)).toEqual(PLAIN)
+    expect(footOf(weekPapers()[2]!)).not.toContain(SALES_FOOT)
   })
 })

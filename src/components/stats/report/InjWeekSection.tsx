@@ -11,11 +11,13 @@ import { addMonths, monthOf } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjWeekAskFn, InjWeekMonth, InjWeekPage, InjWeekSaved, InjWeekSavedView, InjWeekView } from '@/types/injWeek'
+import type { SavedRevenueDay } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import { injCohort } from './injCohort'
 import { injDoctorNames } from './injDoctor'
 import { InjComparePaper, InjRatePaper, InjWeekPaper, injSheetCount } from './InjWeekPaper'
 import { injRates } from './injRate'
+import { injSalesOf, injSalesSpan } from './injSales'
 import { defaultInjGroup, injGroupChoice, savedAsk } from './injWeekSaved'
 import { injPaper, savedClock, savedMonths, savedStamp, type InjPaperContext, type InjPaperView } from './injWeekText'
 
@@ -214,12 +216,14 @@ type Props = {
   saved?: InjWeekSavedView // 있으면 저장본 카드(inj-save REQ-8205 · treat-week REQ-1907)
   skip?: readonly string[] // 있으면 통계 탭 원장님 체크 칸의 뺀 목록(stats-board AC-10044.8): 자기 체크 줄 없이 이것을 쓴다
   onDoctors?: (names: string[]) => void // 보이는 장의 원장님 이름이 정해지거나 바뀌면 · 내려가면 [](stats-board AC-10054.2): 보고 탭 체크 줄에 더한다
+  loadSales?: (span: DateRange) => Promise<readonly SavedRevenueDay[]> // 매출 탭과 같은 매출 날 줄 읽기(stats-board AC-10056.4): 1장 맨 위 돈 세 칸
+  salesRevision?: number // 바뀌면 매출 날 줄을 다시 읽는다(비트 매출 읽기가 끝난 횟수, AC-10056.4 · AC-10056.5)
 }
 
 // 원장님 이름 목록을 글 하나로 견줄 때의 사이 글자(이름에 없는 글자)
 const NAME_SEP = '\u0000'
 
-export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved, skip, onDoctors }: Props) {
+export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onEditGroups, saved, skip, onDoctors, loadSales, salesRevision }: Props) {
   const ids = { month: useId(), span: useId(), memo: useId(), doctor: useId() }
   const [month, setMonth] = useState<string | null>(null)
   const [span, setSpan] = useState<Span>('one')
@@ -231,6 +235,8 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const [kpiMode, setKpiMode] = useState<KpiMode>(readKpiMode)
   const [info, setInfo] = useState<{ range: DateRange; available: string[] } | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
+  // 매출 탭 매출 날 줄(stats-board AC-10056.4): 읽은 열쇠(span · salesRevision)와 줄. rows = null이면 읽기 실패 · 배열 아닌 답
+  const [sales, setSales] = useState<{ key: string; rows: readonly SavedRevenueDay[] | null } | null>(null)
   // 마지막으로 답을 받은 묻기(불러오기 수 · 묶음 열쇠 · 달). 같은 묻기를 되풀이하지 않는다
   const answered = useRef<string | null>(null)
   const papersBox = useRef<HTMLDivElement>(null)
@@ -398,6 +404,30 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   }, [docKey])
   useLayoutEffect(() => () => onDoctorsRef.current?.([]), [])
 
+  // 1장 맨 위 돈 세 칸 = 매출 탭(stats-board REQ-10056 AC-10056.4, design.md §36): 보이는 장들의 앞 달 첫 날 ~ 끝 날 매출 날 줄을 읽는다.
+  // span이나 salesRevision이 바뀌면 다시 읽고, 내려가거나 열쇠가 바뀐 뒤 늦게 온 답은 버린다. 던짐 · 거부 · 배열 아닌 답은 rows = null(지금 숫자 그대로)
+  const salesSpan = injSalesSpan(pages)
+  const salesKey = loadSales === undefined || salesSpan === null ? null : `${salesSpan.from}|${salesSpan.to}|${salesRevision ?? 0}`
+  useEffect(() => {
+    if (salesKey === null || loadSales === undefined) return
+    const [from, to] = salesKey.split('|')
+    let live = true
+    Promise.resolve()
+      .then(() => loadSales({ from: from!, to: to! }))
+      .then(
+        (rows) => {
+          if (live) setSales({ key: salesKey, rows: Array.isArray(rows) ? rows : null })
+        },
+        () => {
+          if (live) setSales({ key: salesKey, rows: null })
+        },
+      )
+    return () => {
+      live = false
+    }
+  }, [salesKey, loadSales])
+  const salesRows = sales !== null && sales.key === salesKey ? sales.rows : null
+
   // 저장본 읽기 실패(AC-8205.7): 고르기 줄 없이 오류 카드. 다시 읽기(retry — 처방 묶음 읽기 실패)가 오면 그 아래 [다시 읽기] 하나(treat-week AC-1907.7)
   if (saved !== undefined && state?.kind === 'failed') {
     const retry = saved.retry
@@ -440,9 +470,18 @@ export function InjWeekSection({ ask, loads, loadedOn, hospitalName, groups, onE
   const next = month === null || info === null ? null : (info.available.find((m) => m > month) ?? null)
   const ctx: InjPaperContext = { hospitalName, groupName: shown?.kind === 'ready' ? shown.groupName : groupName, loadedOn, note }
   // 장마다 그 장을 답한 저장본 줄(그 묶음 · 그 달)의 묶음 이름·저장 시각(AC-8205.5 · AC-1907.2)
+  // 그 장의 매출 탭 셈(AC-10056.4): 그 달 첫 날 ~ 끝 날 줄이 다 있을 때만(아니면 null — 지금 숫자), 앞 달은 모르면 null
+  const salesOf = (page: InjWeekPage): NonNullable<InjPaperContext['hospitalSales']> | null => {
+    if (salesRows === null) return null
+    const now = injSalesOf(salesRows, { from: page.month.from, to: page.month.to })
+    if (now === null) return null
+    return { now, before: page.previous === null ? null : injSalesOf(salesRows, { from: page.previous.from, to: page.previous.to }) }
+  }
   const ctxOf = (page: InjWeekPage): InjPaperContext => {
     const row = shown?.kind === 'ready' ? shown.rows?.find((r) => r.month === page.month.month) : undefined
-    return row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
+    const base = row === undefined ? ctx : { ...ctx, groupName: row.group, savedAt: savedStamp(row.savedAt) }
+    const hospitalSales = salesOf(page)
+    return hospitalSales === null ? base : { ...base, hospitalSales }
   }
   // '원장님' 체크 칸(doctor-check AC-2741.1): 이름 목록 = 보이는 장들의 이름, 둘 이상일 때만 칸.
   // 실제 뺀 이름 = dropped ∩ 이름 목록(이름 목록 차례). 그것이 이름 목록 모두면 모두 체크로 돌린다(AC-2741.3 — 이름 목록이 비면 그대로 둔다)
