@@ -978,3 +978,23 @@ export function GroupPicker({ pick, onPick }: { pick: GroupPick; onPick: OnGroup
 - 다시 그림 품: 체크를 바꾸면 ctx가 바뀌어 그 탭 카드 모두가 모델을 다시 센다(원장님 체크와 같음). 한 번 누를 때 한 번이라 받아들임. 카드 열쇠(`{id}|{rxKey}`)에 picks가 없어 카드 안 탭 · 뜬 창 상태는 남는다.
 - 뜬 창이 카드 아래로 넘침: 카드 틀(`article`)은 넘침을 자르지 않고 창은 `z-30`이라 아래 카드 위에 뜬다. 묶음이 많으면(열 개 넘게) 창이 길어진다 — 묶음은 병원이 몇 개만 만드는 것이라 받아들임.
 - jsdom은 자리를 계산하지 않으므로 TASK-66을 합친 뒤 본 창이 ssk-screen-check 하네스로 원장님 탭(창 닫힘 · 엶) 1440 · 1024 사진을 찍어 가로 넘침 0 · 카드 밖 넘침 0을 확인한다.
+
+## 34. 보고 탭 체크 줄에 종이 원장님도 (TASK-67, REQ-10054, 12-07)
+
+**까닭.** 체크 줄 이름(`doctorNames(boardData)`)은 보는 기간 원장님뿐인데, 보고 탭 주차별 치료 현황 종이(`InjWeekSection`)는 자기 달(예: 9월) 원장님을 그린다. 그 달에만 진료한 원장님은 줄에 없어 종이에서 뺄 수 없었다(사용자 12-07 "1에는 김남현있는데 2에는 없어"). 종이는 원장님 체크를 위 줄에 맡긴 뒤(AC-10044.8) 자기 체크 줄이 없다.
+
+**구성.**
+- `board/doctorSkip.ts`: `withPaperNames(base: readonly string[], paper: readonly string[]): string[]` — `[...base, ...paper 가운데 base에 없고 NO_DOCTOR 아니고 trim 빈 글 아닌 것(차례, 한 번)]`. 순수 함수.
+- `report/InjWeekSection.tsx`: 선택 prop `onDoctors?: (names: string[]) => void`. `const docKey = injDoctorNames(pages).join('\u0000')`로 `useEffect(() => { onDoctors?.(docKey === '' ? [] : docKey.split('\u0000')) }, [docKey])`, 내려갈 때 `onDoctors?.([])`(정리 함수는 따로 마운트 효과에서). `onDoctors`는 ref로 쥐어 의존에서 뺀다(부르는 쪽이 새 함수를 줘도 다시 부르지 않게).
+- `StatsScreen.tsx`: `const [paperDocs, setPaperDocs] = useState<readonly string[]>([])`, `docNames = useMemo(() => withPaperNames(doctorNames(boardData), paperDocs), [boardData, paperDocs])`, `InjWeekSection onDoctors={setPaperDocs}`(상태 세터라 늘 같은 함수). `docRow` · `useDocSkip` · 종이 `skip`은 그대로 이 `docNames`를 따른다.
+
+**흐름.** 보고 탭 → `StatsBoard`가 `report`를 그림 → 종이가 pages를 정함 → `onDoctors(names)` → `paperDocs` → `docNames` → `useDocSkip` → 체크 줄(`StatsBoard docs`) · 종이 `skip`. 다른 탭 → `report`를 그리지 않아 종이가 내려감 → `onDoctors([])` → 지금 줄.
+
+**결정.**
+- 종이 이름은 기간 이름 뒤에 붙인다(기간 원장님 차례가 흔들리지 않게).
+- 줄이 보이는 기준(둘 이상)은 더한 목록으로 센다. 기간 원장님 한 분 + 종이 원장님 한 분이면 위 줄이 생기고 종이 자기 줄은 없다(한 화면에 체크 줄 하나).
+- 보고 칸 미리 보기 카드 · 받은 HTML은 보는 기간 숫자라 그분 줄이 원래 없다. 그분을 빼도 그 카드들은 같다(skip에 없는 이름은 거르지 않음). 꼬리표에는 그분 이름이 나온다 — 종이가 그분을 뺐다는 뜻으로 받아들임.
+
+**위험.**
+- 되풀이 그림: 종이 효과는 이름 글이 바뀔 때만 부르고 세터는 같은 함수라 고리가 없다. 시험으로 '같은 이름이면 한 번' · '내려가면 빈 목록'을 본다.
+- 종이 달을 바꿀 때 줄이 잠깐 바뀌는 것(앞 달 · 다음 달)은 바란 동작이다.
