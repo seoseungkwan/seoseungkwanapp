@@ -941,7 +941,7 @@ describe('AC-10304 snap-month 나눠 읽기', () => {
     expect(mode.state.mode).toBeNull()
   })
 
-  it("AC-10304.2·AC-10304.4·AC-10304.6 2년 읽기가 E-STATS-TOO-BIG이면 'split'을 쓰고 같은 일 안에서 예약을 2년 범위로 한 번 읽은 뒤 새 달부터 넓은 창마다 읽어 열쇠 줄 · board를 저장한다(ytd · q12m · wide 없음, 오류 아님)", async () => {
+  it("AC-10304.2·AC-10304.4·AC-10304.6·AC-10301.1 2년 읽기가 E-STATS-TOO-BIG이면 'split'을 쓰고 같은 일 안에서 예약을 2년 범위로 한 번 읽은 뒤 새 달부터 넓은 창마다 읽어 열쇠 줄 · board를 저장한다(ytd · q12m · wide 없음, 오류 아님)", async () => {
     const mode = fakeMode()
     const { log, run } = setup({ snapMarks: ONLY_MONTH, snapMode: mode, stream: bigStream() })
     await run()
@@ -983,7 +983,7 @@ describe('AC-10304 snap-month 나눠 읽기', () => {
     expect(boardKeys(log)).toEqual(['m05', 'm04', 'm03', 'm02', 'm01'])
   })
 
-  it("AC-10304.3 기억이 'split'이고 지난 11달 달 열쇠가 다 저장됐으면 계획이 달마다 일을 넣지 않는다(q12m 표시가 없어도)", async () => {
+  it("AC-10304.3·AC-10303.1 기억이 'split'이고 지난 11달 달 열쇠가 다 저장됐으면 계획이 달마다 일을 넣지 않는다(q12m 표시가 없어도)", async () => {
     const all = MONTH_KEYS.flatMap((key) => savedOf(key, LAST_END))
     const { log, run } = setup({ snapMarks: [...ONLY_MONTH, ...all], snapMode: fakeMode('split') })
     await run()
