@@ -4,6 +4,7 @@
 import type { ClaimDayCountRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
+import type { MemoBook } from '@/types/memoBook'
 import type { AutoRule, LearnDraftLine, SlotWords, StyleChange } from '@/lib/precheck/memo/learn'
 import type { LearnKind, LearnRule, LearnWait } from '@/lib/precheck/memo/types'
 
@@ -419,6 +420,8 @@ export type DayCount = Pick<ClaimDayCountRow, 'visit_date' | 'need_memo' | 'ente
 export type UploadDayCount = DayCount & Pick<ClaimDayCountRow, 'visits'>
 /** Worker → 화면. load는 마지막 불러오기 번호, range는 고른 기간이고 진료가 없으면 rows가 비어 있다. 바뀐 날만 고르는 것과 진료 수를 붙이는 것은 화면이 한다(useCountsUpload) */
 export type DayCountsMessage = { type: 'dayCounts'; load: number; rows: DayCount[]; range: DateRange }
+/** Worker → 화면: 그 의원 지난 메모 한 장(specs/memo-book design.md 1-1 · 2절). 불러오기(load)마다 점검 답 뒤에 한 번. 화면이 서버에 올린다(useMemoBookUpload) */
+export type MemoBookMessage = { type: 'memoBook'; load: number; book: MemoBook }
 
 /** 설정 화면 '점검 규칙' 칸에 보일 규칙 하나(TASK-12가 쓴다) */
 export type RuleSummary = Pick<RuleDef, 'id' | 'title' | 'domain' | 'grade' | 'basis' | 'enabled_default'>
@@ -518,6 +521,8 @@ export type PrecheckToPort = { type: 'send'; ticket: number; cmd: 'store.save' |
 export type PrecheckToScreen =
   // 날짜별 건수: 건수가 바뀌었을 수 있다. 불러오기(점검)·성공한 비트 메모 다시 불러오기·입력이 끝날 때 그 답 바로 앞에 간다(AC-019.3·AC-019.4). 물음의 답이 아니라 번호가 없다
   | DayCountsMessage
+  // 지난 메모 한 장(specs/memo-book): 불러오기마다 첫 점검 답 뒤에 한 번. 같은 글 2명 이상만 글이 있고 차트번호 · 이름 · 진료 날짜는 없다
+  | MemoBookMessage
   // 조각이 다 오지 않음(abort·빠짐·SHA-256 다름). 그 id의 조각을 버렸다는 알림일 뿐, 성패 판단에 쓰지 않는다(PrecheckFromScreen 약속 6·7·8)
   | { type: 'partial'; id: string; code: 'E-CLAIM-PARTIAL' }
   | { type: 'month'; id: string; load: number; ok: true; visits: number; months: string[] }

@@ -25,7 +25,7 @@ import {
   type LineFact,
   type Phrases,
 } from './index'
-import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
+import { autoLearn, counterWaits, fromHits, holeCount, keptLearned, learnLines, lineSlots, personalTest, resting, revertedLearned, sameWhen, waitKey, type AutoLearnInput } from './learn'
 
 // 청구 메모 학습 순수 함수(specs/claim-learn design.md 2~5절). 학습은 엔진 글 위에 덧씌운다. 시험 글·코드·차트는 지어낸 값이다
 
@@ -425,6 +425,52 @@ describe('AC-9301.5 개인정보 거르기(personalHit)', () => {
 
   it('AC-9301.5: 메모 줄·차트 말은 거짓', () => {
     for (const text of [MBB, MBB_FROM, 'K-L grade 3', 'L4,5,S1', 'C-arm', 'PDRN 2cc 1.5']) expect(personalHit(text, ['홍길동', '12345']), text).toBe(false)
+  })
+})
+
+describe('AC-10501.3 개인정보 검사 한 번 다듬기(personalTest, specs/memo-book design.md 1-2)', () => {
+  const TEXTS = [
+    '연락 010-1234-5678',
+    '01012345678',
+    '02-123-4567',
+    '900101-1234567',
+    'a.b@clinic.kr',
+    '홍길동 님 MBB',
+    '홍 길동 MBB',
+    'HONG gil MBB',
+    '차트 12345 MBB',
+    '김 MBB',
+    MBB,
+    MBB_FROM,
+    'K-L grade 3',
+    'PDRN 2cc 1.5',
+    '',
+  ]
+  const LISTS: string[][] = [[], ['홍길동', '12345'], ['hong GIL'], ['김', '', ' '], ['홍 길 동']]
+
+  it('AC-10501.3: 돌려준 함수는 personalHit과 같은 판정이다(전화·주민번호·메일 모양, 2자 이상 금지어 · 띄어쓰기·대소문자 무시)', () => {
+    for (const forbidden of LISTS) {
+      const isPersonal = personalTest(forbidden)
+      for (const text of TEXTS) expect(isPersonal(text), `${text} / ${forbidden.join(',')}`).toBe(personalHit(text, forbidden))
+    }
+    expect(personalTest(['홍길동'])('홍 길동 님')).toBe(true)
+    expect(personalTest(['hong GIL'])('Hong gil 님')).toBe(true)
+    expect(personalTest(['김'])('김 MBB')).toBe(false)
+    expect(personalTest([])('a.b@clinic.kr')).toBe(true)
+  })
+
+  it('AC-10501.3: 금지어는 만들 때 한 번만 다듬고 돌려준 함수는 여러 번 써도 같은 답이다', () => {
+    let reads = 0
+    const forbidden = new Proxy(['홍길동'], {
+      get(target, prop, receiver) {
+        if (prop === '0') reads += 1
+        return Reflect.get(target, prop, receiver) as unknown
+      },
+    })
+    const isPersonal = personalTest(forbidden)
+    const answers = ['홍길동 MBB', 'MBB', '홍길동 MBB', '010-1234-5678', 'MBB'].map(isPersonal)
+    expect(answers).toEqual([true, false, true, true, false])
+    expect(reads).toBe(1)
   })
 })
 

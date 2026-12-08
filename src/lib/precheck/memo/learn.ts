@@ -837,14 +837,23 @@ const PHONE = /0\d{1,2}-?\d{3,4}-?\d{4}/
 const NATIONAL_ID = /\d{6}-?[1-4]\d{6}/
 const MAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/
 
+/**
+ * personalHit을 여러 글에 쓸 때(specs/memo-book design.md 1-2, AC-10501.3): 금지어를 한 번만 다듬고(띄어쓰기 지움 · 소문자, 2자 미만 버림)
+ * 글마다 personalHit과 같은 판정을 하는 함수를 돌려준다
+ */
+export function personalTest(forbidden: readonly string[]): (text: string) => boolean {
+  const words = [...new Set(forbidden.map((term) => squash(String(term ?? ''))))].filter((word) => word.length >= 2)
+  return (text) => {
+    if (PHONE.test(text) || NATIONAL_ID.test(text) || MAIL.test(text)) return true
+    if (!words.length) return false
+    const plain = squash(text)
+    return words.some((word) => plain.includes(word))
+  }
+}
+
 /** 학습에 저장하면 안 되는 글인가(AC-9301.5): 전화·주민번호·메일 모양, 또는 그 진료의 환자 이름·차트번호(2자 이상, 대소문자·띄어쓰기 무시) */
 export function personalHit(text: string, forbidden: readonly string[]): boolean {
-  if (PHONE.test(text) || NATIONAL_ID.test(text) || MAIL.test(text)) return true
-  const plain = squash(text)
-  return forbidden.some((term) => {
-    const word = squash(String(term ?? ''))
-    return word.length >= 2 && plain.includes(word)
-  })
+  return personalTest(forbidden)(text)
 }
 
 /** 저장하려는 병원 문구가 한도를 넘는가(AC-9304.3·AC-9403.5): 학습 300개 · 후보 100개 · 처음 학습 종류 2000개 · 설정 글자 200만 자. 서버의 크기 제약(pg_column_size)은 저장 실패로 알린다 */
