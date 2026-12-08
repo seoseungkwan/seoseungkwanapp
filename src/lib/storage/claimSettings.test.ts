@@ -8,6 +8,7 @@ import type { LearnRule, LearnWait, Phrases } from '@/lib/precheck/memo/types'
 import {
   SettingsError,
   addLearnKinds,
+  adminSavePhrases,
   applyStyleChange,
   dropLearnWaits,
   noteLearnDone,
@@ -1316,5 +1317,43 @@ describe('AC-9416.1·AC-9416.2 dropLearnWaits: 반대 증거로 후보 지우기
     const last = (sent[3].body as { phrases: Phrases }).phrases
     expect(last.learned).toEqual([{ ...a, miss: 1 }])
     expect(last.learnWait).toEqual([])
+  })
+})
+
+// ── 보는 중 관리자 병원 문구 저장(specs/memo-book design.md 6-2, AC-10505.2) ──────────────
+// 정의자 함수 하나만 부른다. 관리자 · 보기 확인 · 인자 검사는 함수가 한다(supabase/memoBook.rls.test.ts가 증명)
+describe('AC-10505.2 adminSavePhrases: 보는 의원 병원 문구만 정의자 함수로', () => {
+  type RpcCall = { fn: string; args: unknown }
+  function fakeRpc(answer: { data?: unknown; error?: unknown } | 'throw' = {}) {
+    const calls: RpcCall[] = []
+    const tables: string[] = []
+    const sb = {
+      rpc: (fn: string, args: unknown) => {
+        calls.push({ fn, args })
+        if (answer === 'throw') return Promise.reject(new Error(SECRET_MESSAGE))
+        return Promise.resolve({ data: answer.data ?? null, error: answer.error ?? null })
+      },
+      from: (table: string) => {
+        tables.push(table)
+        throw new Error('표를 바로 부르면 안 된다')
+      },
+    }
+    return { sb: sb as unknown as SupabaseClient, calls, tables }
+  }
+  const PHRASES = { TPL: { main: '{부위} 가짜 문구' }, CODEMAP: {}, CODEMAP_DEL: [] }
+
+  it("AC-10505.2: rpc('admin_save_hospital_phrases', { p_phrases }) 한 번만 부르고 표(상병 연결표 · 입력 방식)는 건드리지 않는다", async () => {
+    const { sb, calls, tables } = fakeRpc()
+    await expect(adminSavePhrases(sb, PHRASES)).resolves.toBeUndefined()
+    expect(calls).toEqual([{ fn: 'admin_save_hospital_phrases', args: { p_phrases: PHRASES } }])
+    expect(tables).toEqual([])
+  })
+
+  it.each([
+    ['DB가 오류로 답함(관리자 아님 · 보는 중 아님 42501)', { error: { code: '42501', message: SECRET_MESSAGE } }],
+    ['DB가 오류로 답함(모양 22023)', { error: { code: '22023', message: SECRET_MESSAGE } }],
+    ['네트워크 실패', 'throw'],
+  ] as const)('AC-10505.2: 실패(%s)는 지금처럼 E-SETTINGS-FAILED로 던진다', async (_name, answer) => {
+    expectSettingsFailed(await failure(adminSavePhrases(fakeRpc(answer).sb, PHRASES)))
   })
 })

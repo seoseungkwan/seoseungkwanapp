@@ -132,6 +132,14 @@ export async function writeHospitalSettings(sb: SupabaseClient, value: HospitalS
   await run(() => sb.from(HOSPITAL_TABLE).upsert({ phrases: value.phrases, dx_links: value.dxLinks }, { onConflict: 'hospital_id' }))
 }
 
+/**
+ * 관리자가 보는 중인 의원의 병원 문구(phrases)만 저장한다(specs/memo-book design.md 6-2, AC-10505.2). 정의자 함수 하나 — 관리자 · 보기 확인 ·
+ * 인자 검사(42501 · 22023)는 함수가 하고 상병 연결표 · 입력 방식은 그대로다(supabase/memoBook.rls.test.ts가 증명). 실패는 SettingsError(E-SETTINGS-FAILED)
+ */
+export async function adminSavePhrases(sb: SupabaseClient, phrases: object): Promise<void> {
+  await run(() => sb.rpc('admin_save_hospital_phrases', { p_phrases: phrases }))
+}
+
 // ── 병원 문구 시작·입력 방식 (spec clinic-profile design.md 9절·12절) ─────────────────────
 // 아래 셋은 던지지 않고 값으로 답한다(부르는 화면이 오류 칸·조용한 무시를 고른다). hospital_id는 몸통에 넣지 않는다 — 읽은 내 줄을 고를 때만 쓴다
 
