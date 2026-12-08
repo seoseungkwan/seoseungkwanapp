@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "claim-code-chars",
-  "approved_at": "2026-12-08T09:10:54Z",
+  "approved_at": "2026-12-08T09:14:12Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "389d78c41035d752c069799ebac2983d0ef30c97f5b195f7af64350dfef408cb",
+  "spec_sha256": "b82d4953e07fdd723a0e1c67edf1e3b500c90ebf28f4c948f312412cdab4d795",
   "scope": [
     "fixtures/precheck/golden/dx-check.json",
     "fixtures/precheck/golden/phrases-engine.json",
@@ -28,7 +28,9 @@
     "helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs",
     "helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs",
     "helper/tests/build.test.ts",
+    "helper/tests/claim-read.dotnet.test.ts",
     "helper/tests/input-wiring.dotnet.test.ts",
+    "helper/tests/protocol.dotnet.test.ts",
     "helper/tests/revisit-helper.dotnet.test.ts",
     "helper/tests/stats-rows.dotnet.test.ts",
     "scripts/precheck/golden/dx.mjs",
