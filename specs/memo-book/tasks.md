@@ -34,9 +34,9 @@
 ## TASK-4: Worker 보내기 · 화면이 받아 올리기
 - REQ: REQ-10502
 - AC: AC-10502.1, AC-10502.2, AC-10502.3
-- Files: src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/components/claim/useMemoBookUpload.ts, src/components/claim/useMemoBookUpload.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/memoBookGuard.test.ts
-- Tests: src/workers/precheck/jobs.test.ts, src/components/claim/useMemoBookUpload.test.ts, src/components/claim/ClaimScreen.test.tsx, src/memoBookGuard.test.ts
-- TDD: required — design.md 2 · 3 · 8절. `src/memoBookGuard.test.ts`는 진짜 Worker 일(`createPrecheckJobs`, 가짜 도우미 답) → `memoBook` 메시지 → `saveMemoBook` → 진짜 supabase-js(가짜 fetch)로 몸통을 본다(src/guardrails.test.ts AC-9316.2 틀). jobs.test는 지금 불러오기 · 점검 시험 꼴(가짜 도우미 답)로 `memoBook` 메시지 수 · 차례를 본다. useMemoBookUpload는 `saveMemoBook`을 흉내 내 받는 메시지 · 보는 중 안 함을 본다. ClaimScreen은 한 줄 부르기만(시험이 깨지면 흉내만 더함).
+- Files: src/workers/precheck/jobs.ts, src/workers/precheck/jobs.test.ts, src/components/claim/useMemoBookUpload.ts, src/components/claim/useMemoBookUpload.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/memoBookGuard.test.ts, src/workers/precheck/learnJobs.test.ts
+- Tests: src/workers/precheck/jobs.test.ts, src/components/claim/useMemoBookUpload.test.ts, src/components/claim/ClaimScreen.test.tsx, src/memoBookGuard.test.ts, src/workers/precheck/learnJobs.test.ts
+- TDD: required — design.md 2 · 3 · 8절. `src/memoBookGuard.test.ts`는 진짜 Worker 일(`createPrecheckJobs`, 가짜 도우미 답) → `memoBook` 메시지 → `saveMemoBook` → 진짜 supabase-js(가짜 fetch)로 몸통을 본다(src/guardrails.test.ts AC-9316.2 틀). jobs.test는 지금 불러오기 · 점검 시험 꼴(가짜 도우미 답)로 `memoBook` 메시지 수 · 차례를 본다. useMemoBookUpload는 `saveMemoBook`을 흉내 내 받는 메시지 · 보는 중 안 함을 본다. ClaimScreen은 한 줄 부르기만(시험이 깨지면 흉내만 더함). learnJobs.test의 불러오기 도우미(`loadAgain`)는 '마지막 메시지 = check'로 보던 것을 '마지막 check 메시지'로만 바꾼다(`memoBook`이 check 뒤에 오므로 — 마무리 전체 시험에서 찾음).
 - 차례: 3
 
 ## TASK-5: 화면 — [지난 메모] 묶음 · 보는 중 병원 문구 저장

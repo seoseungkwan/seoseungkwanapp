@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-book",
-  "approved_at": "2026-12-08T12:33:45Z",
+  "approved_at": "2026-12-08T12:36:39Z",
   "approved_via": "auto",
   "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
-  "spec_sha256": "b1fc61f7b5d07b9ee744d184012f5bd3a2b72d7b394fe839fac5dd8edb286d8c",
+  "spec_sha256": "d2f7cd89308c3212fa4de3750b20b36672897ffbc0d2fba46d5db328434397d7",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -54,6 +54,7 @@
     "src/types/precheck.ts",
     "src/workers/precheck/jobs.test.ts",
     "src/workers/precheck/jobs.ts",
+    "src/workers/precheck/learnJobs.test.ts",
     "supabase/memoBook.rls.test.ts",
     "supabase/migrations/20261208100000_memo_book.sql"
   ]
