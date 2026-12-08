@@ -50,7 +50,7 @@
 ## TASK-6: 문서 — ADR-070 · CLAUDE.md 예외 · 표 목록 · plan.md
 - REQ: REQ-10506
 - AC: AC-10506.1
-- Files: docs/ADR.md, CLAUDE.md, docs/ARCHITECTURE.md, plan.md, src/memoBookDocs.test.ts
-- Tests: src/memoBookDocs.test.ts
-- TDD: required — design.md 7절. 시험은 네 문서에 정해 둔 글(ADR.md 'ADR-070' 머리 · ADR-021 · ADR-046 '바뀜(ADR-070)', CLAUDE.md '예외 (ADR-070)' · `claim_memo_books` · `admin_save_hospital_phrases` · 'specs/memo-book', ARCHITECTURE.md `claim_memo_books` 줄, plan.md 'ADR-070')이 있는지만 본다.
+- Files: docs/ADR.md, CLAUDE.md, docs/ARCHITECTURE.md, plan.md, src/memoBookDocs.test.ts, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
+- Tests: src/memoBookDocs.test.ts, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
+- TDD: required — design.md 7절. 시험은 네 문서에 정해 둔 글(ADR.md 'ADR-070' 머리 · ADR-021 · ADR-046 '바뀜(ADR-070)', CLAUDE.md '예외 (ADR-070)' · `claim_memo_books` · `admin_save_hospital_phrases` · 'specs/memo-book', ARCHITECTURE.md `claim_memo_books` 줄, plan.md 'ADR-070')이 있는지만 본다. CLAUDE.md '- 예외 (' 줄 목록을 그대로 견주는 지금 시험 셋(googleLinkDocs AC-8501.2 · revisitDocs AC-9718.2 · sunapShareDocs AC-1108.2)은 목록 끝에 `'- 예외 (ADR-070)'` 한 칸만 더한다(revisit-sync · sunap-share가 한 꼴).
 - 차례: 1
