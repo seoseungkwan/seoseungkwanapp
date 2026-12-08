@@ -2328,3 +2328,40 @@ describe('AC-9315.2 저장 파일이 깨진 달', () => {
     expect(screen.queryByText(BAND)).toBeNull()
   })
 })
+
+// specs/memo-book AC-10502.2(design.md 3절, TASK-4): 청구 화면이 useMemoBookUpload를 불러 Worker의 지난 메모 한 장을 올린다. 장은 지어낸 것이다
+describe('AC-10502.2 지난 메모 올리기', () => {
+  const BOOK = {
+    v: 1 as const,
+    from: '2025-11-01',
+    to: '2026-10-31',
+    focusFrom: '2026-10-28',
+    focusTo: '2026-10-29',
+    memoVisits: 4,
+    groups: [{ codes: [{ c: 'ZZ101', n: '가짜 시술' }], v: 4, p: 2, memos: [{ t: '가짜 메모 글', v: 4, p: 2 }], once: { k: 0, v: 0 }, extra: 0 }],
+    extraGroups: 0,
+  }
+
+  it('AC-10502.2: Worker가 보낸 memoBook을 claim_memo_books에 { book, memo_visits, period_from, period_to }로 올리고 화면에는 아무 글도 띄우지 않는다', async () => {
+    const { worker } = show()
+    await screen.findByRole('table', { name: '진료한 날짜' })
+    act(() => worker.emit({ type: 'memoBook', load: 1, book: BOOK }))
+    await waitFor(() => expect(db.writes.filter((write) => write.table === 'claim_memo_books')).toHaveLength(1))
+    const write = db.writes.find((item) => item.table === 'claim_memo_books')!
+    expect(write.method).toBe('upsert')
+    expect(write.payload).toEqual({ book: BOOK, memo_visits: 4, period_from: '2025-11-01', period_to: '2026-10-31' })
+    expect(write.options).toEqual({ onConflict: 'hospital_id' })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-10502.2: 올리기가 실패해도 청구 화면에 오류를 띄우지 않는다', async () => {
+    db.writeFail = true
+    const { worker } = show()
+    await screen.findByRole('table', { name: '진료한 날짜' })
+    act(() => worker.emit({ type: 'memoBook', load: 1, book: BOOK }))
+    await waitFor(() => expect(db.writes.some((write) => write.table === 'claim_memo_books')).toBe(true))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('table', { name: '진료한 날짜' })).toBeTruthy()
+  })
+})

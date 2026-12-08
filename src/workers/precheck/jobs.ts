@@ -8,6 +8,7 @@ import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
 import { autoLearn, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
+import { buildMemoBook } from '@/lib/precheck/memoBook'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { runRules } from '@/lib/precheck/rules/engine'
@@ -426,6 +427,8 @@ export function createPrecheckJobs(deps: {
   let current: ClaimMonth | null = null
   /** 화면이 마지막으로 시작한 불러오기 번호. null이면 어떤 month도 쓰지 않는다(아직 loadStart가 없거나 번호가 틀렸다) */
   let latestLoad: number | null = null
+  /** 지난 메모 한 장을 보낸(만들기를 시작한) 불러오기 번호(specs/memo-book AC-10502.1). 불러오기마다 한 번이다: 다시 점검에는 다시 만들지 않는다 */
+  let bookSentFor: number | null = null
   /** 마지막 [자료 불러오기]에서 받은 비트 메모. 여기서 못 읽은 진료는 다시 불러오기가 성공해도 못 읽은 채다(AC-016.7) */
   let memosAtLoad: BitMemos | null = null
   /** 지금 비트 메모. 마지막 번호의 성공한 loadPart로만 통째로 바뀐다. 실패로는 바뀌지 않는다(AC-016.8) */
@@ -560,6 +563,31 @@ export function createPrecheckJobs(deps: {
     deps.post({ type: 'check', check, load, ok: true, view: view.value, usedCopy: fromServer ? null : settings })
     if (fromServer) saveCopy(settings)
     saveDirtyMonths() // 막힌 동안 남긴 고친 글이 있으면 달 칸이 다시 읽힌 지금 저장한다(AC-018.17)
+    postMemoBook() // 점검 답 · 도우미 저장을 늦추지 않게 맨 뒤에(specs/memo-book AC-10502.1)
+  }
+
+  /**
+   * 그 의원 지난 메모 한 장(specs/memo-book design.md 2절, AC-10502.1). 첫 점검 성공 뒤 불러오기마다 한 번 보낸다(화면이 서버에 올린다, useMemoBookUpload).
+   * 금지어는 불러온 기간 진료의 이름(2자 이상) · 차트번호(6자 이상, 앞 0을 뗀 글도): 짧은 차트번호 '30'이 '도수치료 30분'을 지우지 않게.
+   * 장이 null이면 보내지 않는다. 곁일이다: 만들다 난 오류는 버리고(원래 글은 환자 글자를 담을 수 있어 어디에도 싣지 않는다) 다음 불러오기에 다시 만든다
+   */
+  function postMemoBook() {
+    if (!current || latestLoad === null || bookSentFor === latestLoad) return
+    const load = latestLoad
+    bookSentFor = load
+    try {
+      const forbidden = new Set<string>()
+      for (const visit of current.visits) {
+        const name = visit.name.trim()
+        if (name.length >= 2) forbidden.add(name)
+        const chart = visit.chart.trim()
+        for (const value of [chart, chart.replace(/^0+(?=\d)/, '')]) if (value.length >= 6) forbidden.add(value)
+      }
+      const book = buildMemoBook({ history: current.history, catalog: current.catalog, range: current.historyRange, focus: current.period, forbidden: [...forbidden] })
+      if (book) deps.post({ type: 'memoBook', load, book })
+    } catch {
+      // 원래 글은 환자 글자를 담을 수 있어 어디에도 싣지 않는다. 장은 곁일이라 점검 · 메모 칸은 그대로다
+    }
   }
 
   // ── 달 칸 저장(AC-018.2·AC-018.17) ──

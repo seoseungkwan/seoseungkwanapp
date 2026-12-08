@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
 import type { Outcome } from '@/types/parse'
 import type { CatalogCode, CheckSettings, ClaimMemosJson, ClaimMonth, ClaimView, DxLink, InputSelection, MemoRowRaw, MemoScreenView, MemoState, MemoStateOptions, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, RuleDef, RuleUpdate, StoreLoadJson, StoreMonthJson, Tables, Visit } from '@/types/precheck'
 import { defaultPhrases, neutralPhrases, ourClinicPhrases, validatePhrases, type MemoCode, type Phrases } from '@/lib/precheck/memo'
 import { runRules } from '@/lib/precheck/rules/engine'
+import { buildMemoBook } from '@/lib/precheck/memoBook'
 import { checkMonth, claimView, loadMonth, loadStore, createPrecheckJobs, dxViews, memoViews, readCheckSettings, ruleList } from './jobs'
 import { loadTables } from './tables'
 
@@ -20,6 +21,12 @@ vi.mock('@/lib/precheck/memo', async (importOriginal) => {
 vi.mock('@/lib/precheck/rules/engine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/precheck/rules/engine')>()
   return { ...actual, runRules: vi.fn(actual.runRules) }
+})
+
+// 지난 메모 한 장도 그대로 만들고 무엇을 받았는지만 본다. 만들다 던지는 경우는 한 번만 흉내 낸다(specs/memo-book AC-10502.1)
+vi.mock('@/lib/precheck/memoBook', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/precheck/memoBook')>()
+  return { ...actual, buildMemoBook: vi.fn(actual.buildMemoBook) }
 })
 
 // Worker가 부르는 일(REQ-009). 통로 포트로 온 조각을 모아(assemble) 한 번만 풀고(loadMonth) 점검용 모양을 만든다.
@@ -4838,5 +4845,145 @@ describe('AC-9307.2 빈칸 후보: 메모 보기의 빈칸마다 후보 글(hole
     const view = await viewWith(ourClinicPhrases())
     const plain = view.table.find((row) => !row.holes)!
     expect(plain).not.toHaveProperty('holeChoices')
+  })
+})
+
+// ── 지난 메모 보내기(specs/memo-book design.md 2절, REQ-10502): 점검 답 뒤에 불러오기마다 한 번. 이력 메모 · 내원번호 · 날짜는 모두 지어낸 것이다 ──────────
+
+describe('AC-10502.1 점검 답 뒤에 불러오기마다 지난 메모 한 장을 한 번 보낸다', { timeout: 30_000 }, () => {
+  const MEMO_MONTH = FAKE('claim-month-memo.json')
+  const OCTOBER = { from: '2026-10-01', to: '2026-10-31' }
+  const SETTINGS: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [] }, phrases: ourClinicPhrases(), dxLinks: [] }
+  type HistoryRow = { v: string; p: string; d: string; c: string[]; m: string }
+  type BookMessage = Extract<PrecheckToScreen, { type: 'memoBook' }>
+  /** 2명이 같은 글: 짧은 차트번호 30이 있어도 지워지지 않아야 한다 */
+  const SHARED = '도수치료 30분 가상 시행'
+  /** 불러온 기간 환자 이름이 든 2명 글 · 6자 이상 차트번호가 든 2명 글 */
+  const NAMED = '가상환자05 보호자 동행 설명'
+  const CHARTED = '참고 차트 900007 가상 의뢰'
+  const SHARED_ROWS: HistoryRow[] = [
+    { v: 'hx01', p: '900002', d: '2026-05-11', c: ['LA358'], m: SHARED },
+    { v: 'hx02', p: '900003', d: '2026-06-12', c: ['LA358'], m: SHARED },
+  ]
+
+  /** 가짜 달에 이력 줄을 더한다. rename을 주면 그 차트번호를 모든 표에서 바꾼다 */
+  function withHistory(rows: HistoryRow[], rename?: [string, string]): string {
+    const text = rename ? MEMO_MONTH.replaceAll(`"${rename[0]}"`, `"${rename[1]}"`) : MEMO_MONTH
+    const raw = JSON.parse(text) as { history: unknown[]; counts: { history: number } }
+    raw.history.push(...rows)
+    raw.counts.history = raw.history.length
+    return JSON.stringify(raw)
+  }
+  async function loaded(text: string, load = 1) {
+    const posts: PrecheckToScreen[] = []
+    const sent: PrecheckToPort[] = []
+    const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables, toPort: (m) => sent.push(m) })
+    await loadInto(jobs, 'month', text, load)
+    posts.length = 0
+    return { jobs, posts, sent }
+  }
+  const askCheck = (jobs: Jobs, check: number, load = 1, settings: CheckSettings = SETTINGS) =>
+    jobs.fromScreen({ type: 'check', check, load, visible: OCTOBER, settings } satisfies PrecheckFromScreen)
+  const booksIn = (posts: readonly PrecheckToScreen[]) => posts.filter((m): m is BookMessage => m.type === 'memoBook')
+  const textsOf = (message: BookMessage) => message.book.groups.flatMap((group) => group.memos.map((memo) => memo.t))
+
+  beforeEach(() => {
+    vi.mocked(buildMemoBook).mockClear()
+  })
+
+  it('AC-10502.1: 불러오기의 첫 점검이 성공하면 check 답 뒤에 그 불러오기 번호로 memoBook을 한 번 보낸다(이름 · 차트번호 · 내원번호 · 진료 날짜 없이)', async () => {
+    const { jobs, posts } = await loaded(withHistory(SHARED_ROWS))
+    await askCheck(jobs, 1)
+    const types = posts.map((m) => m.type)
+    expect(posts.find((m) => m.type === 'check')).toMatchObject({ type: 'check', check: 1, load: 1, ok: true })
+    const books = booksIn(posts)
+    expect(books).toHaveLength(1)
+    expect(types.indexOf('memoBook')).toBeGreaterThan(types.indexOf('check'))
+    const [message] = books
+    expect(message.load).toBe(1)
+    // 장의 기간은 이력 기간 · 불러온 기간이다
+    const month = jobs.month()!
+    expect(message.book).toMatchObject({ v: 1, from: month.historyRange.from, to: month.historyRange.to, focusFrom: month.period.from, focusTo: month.period.to })
+    expect(textsOf(message)).toEqual([SHARED])
+    const text = JSON.stringify(message)
+    expect(text).not.toContain('가상환자')
+    expect(text).not.toMatch(/9\d{5}/)
+    for (const row of SHARED_ROWS) {
+      expect(text).not.toContain(row.v)
+      expect(text).not.toContain(row.d)
+    }
+  })
+
+  it('AC-10502.1: 같은 불러오기의 다시 점검(설정 바꿈)에는 보내지 않고, 새 불러오기의 점검에는 다시 한 번 보낸다', async () => {
+    const month = withHistory(SHARED_ROWS)
+    const { jobs, posts } = await loaded(month)
+    await askCheck(jobs, 1)
+    expect(booksIn(posts)).toHaveLength(1)
+    posts.length = 0
+    await askCheck(jobs, 2, 1, { ...SETTINGS, rules: { schema: 1, off: ['IJ-05'], on: [], grade: [] } })
+    expect(posts.find((m) => m.type === 'check')).toMatchObject({ check: 2, ok: true })
+    expect(booksIn(posts)).toHaveLength(0)
+    posts.length = 0
+    await loadInto(jobs, 'month2', month, 2)
+    await askCheck(jobs, 3, 2)
+    const books = booksIn(posts)
+    expect(books).toHaveLength(1)
+    expect(books[0].load).toBe(2)
+  })
+
+  it('AC-10502.1: 점검이 실패하면 보내지 않고, 그 불러오기의 다음 점검이 성공하면 그때 보낸다', async () => {
+    const { jobs, posts } = await loaded(withHistory(SHARED_ROWS))
+    // 모양이 틀린 설정 → E-SETTINGS-FAILED(화면 약속 밖이라 satisfies 없이 보낸다)
+    await jobs.fromScreen({ type: 'check', check: 1, load: 1, visible: OCTOBER, settings: { not: 'settings' } })
+    expect(posts.find((m) => m.type === 'check')).toMatchObject({ check: 1, ok: false })
+    expect(booksIn(posts)).toHaveLength(0)
+    await askCheck(jobs, 2)
+    expect(booksIn(posts)).toHaveLength(1)
+  })
+
+  it('AC-10502.1: 실을 묶음이 없어 장이 null이면 보내지 않는다(2명 글이 모두 금지어로 빠짐)', async () => {
+    const { jobs, posts } = await loaded(
+      withHistory([
+        { v: 'hx07', p: '900004', d: '2026-04-02', c: ['LA358'], m: NAMED },
+        { v: 'hx08', p: '900006', d: '2026-04-08', c: ['LA358'], m: NAMED },
+      ]),
+    )
+    await askCheck(jobs, 1)
+    expect(posts.find((m) => m.type === 'check')).toMatchObject({ ok: true })
+    expect(buildMemoBook).toHaveBeenCalledTimes(1)
+    expect(booksIn(posts)).toHaveLength(0)
+  })
+
+  it('AC-10502.1: 만들다 오류가 나도 점검 답은 이미 갔고, 아무것도 보내지 않으며 오류 글은 어디에도 싣지 않는다', async () => {
+    vi.mocked(buildMemoBook).mockImplementationOnce(() => {
+      throw new Error('가상환자02 900002 비밀 오류 글')
+    })
+    const { jobs, posts, sent } = await loaded(withHistory(SHARED_ROWS))
+    await expect(askCheck(jobs, 1)).resolves.toBeUndefined()
+    expect(buildMemoBook).toHaveBeenCalledTimes(1)
+    expect(posts.find((m) => m.type === 'check')).toMatchObject({ check: 1, ok: true })
+    expect(booksIn(posts)).toHaveLength(0)
+    expect(JSON.stringify(posts)).not.toContain('비밀 오류 글')
+    expect(JSON.stringify(sent)).not.toContain('비밀 오류 글')
+  })
+
+  it('AC-10502.1: 금지어는 불러온 기간 진료의 이름(2자 이상) · 차트번호(6자 이상)다. 그 글이 든 2명 글은 빠지고, 짧은 차트번호(30)는 "도수치료 30분"을 지우지 않는다', async () => {
+    const rows: HistoryRow[] = [
+      ...SHARED_ROWS,
+      { v: 'hx03', p: '900004', d: '2026-04-03', c: ['LA358'], m: NAMED },
+      { v: 'hx04', p: '900006', d: '2026-04-04', c: ['LA358'], m: NAMED },
+      { v: 'hx05', p: '900008', d: '2026-04-06', c: ['LA358'], m: CHARTED },
+      { v: 'hx06', p: '900009', d: '2026-04-07', c: ['LA358'], m: CHARTED },
+    ]
+    const { jobs, posts } = await loaded(withHistory(rows, ['900001', '30']))
+    expect(jobs.month()!.visits.some((visit) => visit.chart === '30')).toBe(true)
+    await askCheck(jobs, 1)
+    const forbidden = vi.mocked(buildMemoBook).mock.lastCall![0].forbidden
+    expect(forbidden).toEqual(expect.arrayContaining(['가상환자01', '가상환자05', '900007']))
+    expect(forbidden).not.toContain('30')
+    expect(forbidden.every((word) => word.length >= 2)).toBe(true)
+    const books = booksIn(posts)
+    expect(books).toHaveLength(1)
+    expect(textsOf(books[0])).toEqual([SHARED])
   })
 })

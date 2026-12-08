@@ -25,6 +25,7 @@ import { SettingsChangedBanner } from './SettingsChangedBanner'
 import { checkedAtText } from './setup/checkedAt'
 import type { UseBridge } from './useBridge'
 import { useCountsUpload } from './useCountsUpload'
+import { useMemoBookUpload } from './useMemoBookUpload'
 
 // 청구 화면(REQ-013, 목업 화면 2·3): 날짜 고르기 → 자료 불러오기 → 점검 결과. 차례와 번호는 claimLoad.ts, 계산은 Worker, 환자 줄은 rows/가 맡는다.
 // 환자 글자는 Worker가 보낸 보기 모양(ClaimView)으로만 이 탭 메모리에 있다. 저장소·주소·제목·로그·오류 카드에 두지 않는다.
@@ -225,6 +226,7 @@ export function ClaimScreen({
   /** 돌아와서 되살린 결과에 쓴 설정. 앱 안에서 돌아오면 창 초점 사건이 없어 그때 한 번 읽어 견준다 */
   const restoredUsed = useRef<CheckSettings | null>(null)
   const { hold, readMark, remember, lastUploadedAt, failed: countsFailed, synced: countsSynced, uploads } = useCountsUpload(channel.worker)
+  useMemoBookUpload(channel.worker) // 지난 메모 한 장(specs/memo-book AC-10502.2): Worker가 점검 답 뒤에 보내면 올린다. 화면 글 없음
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */
   const datesAsk = useRef(0)
   const datesNow = useRef(dates)
