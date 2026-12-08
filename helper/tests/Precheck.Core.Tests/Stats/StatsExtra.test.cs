@@ -1261,13 +1261,13 @@ public class StatsExtraPayloadTests
         Assert.Equal(0, pays.GetArrayLength());
     }
 
-    [Fact(DisplayName = "AC-6106.1 AC-6912.6 AC-10042.2 도우미 판은 0.18.1이다(웹 LATEST_HELPER 0.18.1·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
-    public void HelperVersionIsZeroEleven() => Assert.Equal("0.18.1", HelperVersion.Value);
+    [Fact(DisplayName = "AC-6106.1 AC-6912.6 AC-10042.2 도우미 판은 0.18.2이다(웹 LATEST_HELPER 0.18.2·VALUE_HELPER 0.11.0, MIN_HELPER 0.3.0 그대로는 handshake.test.ts가 본다)")]
+    public void HelperVersionIsZeroEleven() => Assert.Equal("0.18.2", HelperVersion.Value);
 
-    [Fact(DisplayName = "AC-9902.3 AC-10018.1 AC-10042.2 도우미 판은 0.18.1이고 그 판의 stats.rows 답은 v7이다(v7은 0.18.0에서 더함. 웹 LATEST_HELPER가 같은 판·BOARD_HELPER 0.18.0 ≤ LATEST·MIN_HELPER 0.3.0 그대로인지는 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)")]
+    [Fact(DisplayName = "AC-9902.3 AC-10018.1 AC-10042.2 도우미 판은 0.18.2이고 그 판의 stats.rows 답은 v7이다(v7은 0.18.0에서 더함. 웹 LATEST_HELPER가 같은 판·BOARD_HELPER 0.18.0 ≤ LATEST·MIN_HELPER 0.3.0 그대로인지는 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)")]
     public void HelperVersionIsZeroSeventeen()
     {
-        Assert.Equal("0.18.1", HelperVersion.Value);
+        Assert.Equal("0.18.2", HelperVersion.Value);
         Assert.Equal(7, StatsPayload.Version);
     }
 
