@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 · 병원 문구 — 그 의원 지난 메모 (memo-book 시안)</title>
+<!-- 2026-12-08 memo-book 시안. 관리자가 다른 의원을 보는 중에 설정 → 병원 문구 → [지난 메모]에서
+     그 의원이 비트에 써 온 청구 메모(처방 묶음별 글·횟수)를 보고, 그 의원 병원 문구를 고쳐 저장한다.
+     코드·이름·숫자·메모 글은 모두 가짜(환자 자료 없음). 모양은 memo-settings·admin-view 시안 그대로, 새 색 없음. PC 너비만. -->
+<style>
+:root{--canvas:#F7F8FA;--surface:#FFFFFF;--line:#E5E7EB;--line-strong:#D1D5DB;--muted:#6B7280;--ink-2:#374151;--ink:#111827;
+--accent:#2563EB;--accent-strong:#1D4ED8;--accent-soft:#EAF1FE;--positive:#15803D;--positive-soft:#ECF7EF;--warn:#B45309;--warn-soft:#FDF4E3;--r-control:4px;--r-float:8px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;background:#E9ECF1;color:var(--ink);font-size:14px;line-height:22px;word-break:keep-all}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+.mbar{background:#1F2937;color:#F9FAFB;font-size:12px;padding:8px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mbar a{color:#F9FAFB;border:1px solid #4B5563;border-radius:999px;padding:1px 10px;text-decoration:none}
+.mbar a.on{background:#F9FAFB;color:#111827;font-weight:600}
+.stage{padding:16px 0 48px;display:flex;justify-content:center}
+.frame{background:var(--surface);width:1200px;box-shadow:0 0 0 1px #CBD2DC}
+.top{border-bottom:1px solid var(--line);height:52px;display:flex;align-items:center;padding:0 24px;gap:8px;font-weight:600}
+.top i{width:20px;height:20px;border-radius:5px;background:var(--accent)}
+.view{background:var(--warn-soft);border-bottom:1px solid var(--line);height:40px;display:flex;align-items:center;gap:8px;padding:0 24px;font-size:13px;color:var(--ink-2)}
+.view b{color:var(--ink)}
+.view .ro{color:var(--warn);font-weight:600}
+main{padding:20px 24px 32px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;font-weight:600}
+.panel{border:1px solid var(--line);border-radius:var(--r-float);padding:20px;display:flex;flex-direction:column;gap:14px}
+.panel h2{font-size:15px;font-weight:600}
+.help{font-size:13px;color:var(--ink-2)}
+.muted{color:var(--muted);font-size:12px}
+.adm{border:1px solid #C7D8FB;background:var(--accent-soft);border-radius:var(--r-float);padding:10px 14px;font-size:13px;color:var(--ink-2)}
+.adm b{color:var(--ink)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tabs button{padding:8px 12px;color:var(--ink-2);font-weight:500}
+.tabs button.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--accent)}
+.tabs .cnt{display:inline-flex;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--canvas);border:1px solid var(--line);color:var(--ink-2);font-size:12px}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--ink-2)}
+.meta b{color:var(--ink);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.input{height:34px;border:1px solid var(--line-strong);border-radius:var(--r-control);padding:0 10px;background:#fff;width:320px}
+.btn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:var(--r-control);border:1px solid var(--line-strong);background:#fff;font-size:13px;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.small{height:28px;padding:0 8px}
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:var(--r-control);overflow:hidden}
+.seg button{height:32px;padding:0 12px;font-size:13px;color:var(--ink-2);border-left:1px solid var(--line-strong)}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--ink);color:#fff;font-weight:600}
+.grp{border:1px solid var(--line);border-radius:var(--r-float);overflow:hidden}
+.grp-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--canvas);border-bottom:1px solid var(--line)}
+.codes{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.code{font-weight:600;font-variant-numeric:tabular-nums}
+.cname{color:var(--muted);font-size:12px}
+.plus{color:var(--muted)}
+.grp-n{font-size:13px;color:var(--ink-2);white-space:nowrap;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-weight:500;color:var(--muted);text-align:left;padding:6px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
+th.n,td.n{text-align:right;width:88px;font-variant-numeric:tabular-nums}
+td{padding:8px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.memo{white-space:pre-wrap;font-family:ui-monospace,'Cascadia Mono',Consolas,'Malgun Gothic',monospace;font-size:13px;line-height:20px}
+.once{padding:8px 16px;font-size:12px;color:var(--muted);border-top:1px dashed var(--line);background:#fff}
+.more{padding:6px 16px 10px;border-top:1px solid var(--line)}
+.empty{border:1px dashed var(--line-strong);border-radius:var(--r-float);padding:28px;text-align:center;color:var(--ink-2);display:flex;flex-direction:column;gap:6px;align-items:center}
+.savebar{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.diff{border:1px solid var(--accent);border-radius:var(--r-float);padding:14px 16px;display:flex;flex-direction:column;gap:10px;background:#FBFCFF}
+.diff table td,.diff table th{padding:6px 8px}
+.ok{color:var(--positive);font-size:13px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:13px;font-weight:500;color:var(--ink-2)}
+.ctable td .input{width:100%;height:30px}
+.hl td{background:#FFFBF3}
+</style>
+</head>
+<body>
+<nav class="mbar" id="mbar" aria-label="시안 상태"></nav>
+<div class="stage"><div class="frame" id="app"></div></div>
+<script>
+const T = {
+  clinic: '하이튼튼재활의학과의원',
+  viewA: '보는 중', viewRo: '읽기만', viewHint: '이 의원 병원 문구만 고쳐서 저장할 수 있어요',
+  adm: '관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.',
+  tabLabel: '지난 메모',
+  bookHelp: (n) => `${n}이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.`,
+  ownHelp: '우리 의원이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.',
+  search: '코드나 메모 글로 찾기',
+  sortA: '많이 쓴 차례', sortB: '코드 차례',
+  once: (k, v) => `한 명에게만 쓴 메모 ${k}개 · 진료 ${v}번 (글은 보이지 않아요)`,
+  noProc: '시술 코드 없는 진료',
+  toCode: '이 코드 문구 고치기',
+  emptyA: '아직 올라온 메모가 없어요.',
+  emptyB: '이 의원 PC에서 청구 탭 [자료 불러오기]를 하면 지난 12개월 메모가 올라와요.',
+  save: '저장', saveHint: (n) => `${n} 설정으로 저장돼요.`,
+  diffT: (n) => `${n} 병원 문구에 저장할까요?`, diffGo: '이대로 저장', cancel: '취소',
+  saved: (n) => `저장했어요. ${n}이 다음에 만드는 메모부터 바뀌어요.`,
+};
+const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', T.tabLabel];
+const GROUPS = [
+  { codes: [['LA358', '요추 내측지 차단(가짜)'], ['MM101', '투시 유도(가짜)']], visits: 41, pts: 38,
+    memos: [['◈Rt MBB L4,5', 12, 12], ['◈Lt MBB L3,4,5', 9, 8], ['◈Bilateral MBB L4,5', 8, 7], ['◈Rt MBB L5,S1\n투시하 시행', 4, 3]], once: [5, 6] },
+  { codes: [['KK062', '관절강내 주사(가짜)'], ['HA001', '히알루론산(가짜)']], visits: 233, pts: 71,
+    memos: [['Rt knee 히알루론산 1차', 31, 31], ['Rt knee 히알루론산 2차', 29, 29], ['Lt knee 히알루론산 1차', 27, 27], ['Rt knee 히알루론산 3차', 25, 25], ['Lt knee 히알루론산 2차', 24, 24], ['Both knee 히알루론산 1차', 9, 9]],
+    more: 6, once: [2, 2] },
+  { codes: [['LA321', '경추 신경근 차단(가짜)']], visits: 18, pts: 16,
+    memos: [['◈Rt C6 SNRB', 7, 7], ['◈Lt C5,6 SNRB', 5, 4]], once: [4, 4] },
+  { codes: [['MM042', '도수치료(가짜)']], visits: 96, pts: 22,
+    memos: [['도수치료 30분', 61, 18], ['도수치료 20분', 30, 9]], once: [1, 5] },
+  { codes: null, visits: 12, pts: 11, memos: [['진료의뢰서 발급', 6, 6]], once: [3, 6] },
+];
+const STATES = [['admin', '관리자 · 다른 의원 보는 중'], ['save', '관리자 · [저장] 바뀐 부분'], ['saved', '관리자 · 저장함'], ['empty', '아직 안 올라옴'], ['own', '그 의원 자기 화면']];
+const s = new URLSearchParams(location.search).get('s') || 'admin';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+document.getElementById('mbar').innerHTML = '<b>memo-book 시안</b>' + STATES.map(([k, l]) => `<a href="?s=${k}" class="${k === s ? 'on' : ''}">${l}</a>`).join('');
+
+const admin = s !== 'own';
+const tabOn = s === 'save' || s === 'saved' ? '처방코드' : T.tabLabel;
+
+function group(g) {
+  const head = g.codes
+    ? g.codes.map(([c, n], i) => `${i ? '<span class="plus">+</span>' : ''}<span class="code">${c}</span><span class="cname">${esc(n)}</span>`).join(' ')
+    : `<span class="code">${T.noProc}</span>`;
+  const rows = g.memos.map(([m, v, p]) => `<tr><td><div class="memo">${esc(m)}</div></td><td class="n">${v}</td><td class="n">${p}</td></tr>`).join('');
+  return `<section class="grp">
+    <div class="grp-h"><div class="codes">${head}</div>
+      <div class="row"><span class="grp-n">메모 있는 진료 <b>${g.visits}</b>번 · 환자 ${g.pts}명</span>${g.codes ? `<button class="btn small" type="button">${T.toCode}</button>` : ''}</div></div>
+    <table><thead><tr><th>메모 글</th><th class="n">진료</th><th class="n">환자</th></tr></thead><tbody>${rows}</tbody></table>
+    ${g.more ? `<div class="more"><button class="btn small" type="button">${g.more}개 더 보기</button></div>` : ''}
+    <div class="once">${T.once(g.once[0], g.once[1])}</div>
+  </section>`;
+}
+
+function book() {
+  if (s === 'empty') return `<div class="empty"><b>${T.emptyA}</b><span class="help">${T.emptyB}</span></div>`;
+  return `<p class="help">${admin ? T.bookHelp(T.clinic) : T.ownHelp}</p>
+    <div class="meta"><span>진료 기간 <b>2025-12-08 ~ 2026-12-07</b></span><span>메모 있는 진료 <b>3,412</b>번 · 처방 묶음 <b>47</b>개</span><span class="muted">12월 8일 17:42에 올라옴</span></div>
+    <div class="row"><input class="input" placeholder="${T.search}" aria-label="${T.search}">
+      <div class="seg" role="group" aria-label="차례"><button class="on" type="button">${T.sortA}</button><button type="button">${T.sortB}</button></div></div>
+    ${GROUPS.map(group).join('')}
+    <div class="row"><button class="btn" type="button">처방 묶음 42개 더 보기</button></div>`;
+}
+
+function codesTab() {
+  const rows = [['LA358', '요추 내측지 차단(가짜)', '◈{좌우} MBB {레벨}', '◈{좌우} MBB {레벨}'], ['LA321', '경추 신경근 차단(가짜)', '', '◈{좌우} {레벨} SNRB'], ['KK062', '관절강내 주사(가짜)', '{부위} 히알루론산 {차수}차', '{부위} 히알루론산 {차수}차']];
+  return `<p class="help">처방코드마다 메모에 쓸 문구예요.</p>
+    <table class="ctable"><thead><tr><th>코드</th><th>이름</th><th>문구</th></tr></thead><tbody>
+    ${rows.map(([c, n, b, a]) => `<tr class="${b !== a ? 'hl' : ''}"><td class="code">${c}</td><td>${esc(n)}</td><td><input class="input" value="${esc(a)}"></td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+const diff = s === 'save' ? `<div class="diff" role="dialog" aria-label="${T.diffT(T.clinic)}">
+  <b>${T.diffT(T.clinic)}</b>
+  <table><thead><tr><th>묶음</th><th>칸</th><th>지금</th><th>바꿀 값</th></tr></thead><tbody>
+  <tr><td>처방코드</td><td>LA321 문구</td><td class="muted">(없음)</td><td class="memo">◈{좌우} {레벨} SNRB</td></tr>
+  </tbody></table>
+  <div class="row"><button class="btn primary" type="button">${T.diffGo}</button><button class="btn" type="button">${T.cancel}</button></div></div>` : '';
+
+const savebar = `<div class="savebar"><button class="btn primary" type="button">${T.save}</button>
+  ${admin ? `<span class="muted">${T.saveHint(T.clinic)}</span>` : ''}
+  ${s === 'saved' ? `<span class="ok" role="status">${T.saved(T.clinic)}</span>` : ''}</div>`;
+
+document.getElementById('app').innerHTML = `
+  <div class="top"><i></i>서승관 웹앱</div>
+  ${admin ? `<div class="view" role="status"><b>${T.clinic}</b> ${T.viewA} · <span class="ro">${T.viewRo}</span><span>· ${T.viewHint}</span></div>` : ''}
+  <main>
+    <h1>설정</h1>
+    <section class="panel">
+      <div><h2>병원 문구</h2><p class="help">청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div>
+      ${admin ? `<div class="adm"><b>${T.clinic}</b> · ${T.adm}</div>` : ''}
+      <div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" class="${t === tabOn ? 'on' : ''}" aria-selected="${t === tabOn}">${t}${t === T.tabLabel && s !== 'empty' ? '<span class="cnt">47</span>' : ''}</button>`).join('')}</div>
+      <div role="tabpanel" style="display:flex;flex-direction:column;gap:14px">${tabOn === T.tabLabel ? book() : codesTab()}</div>
+      ${diff}
+      ${savebar}
+    </section>
+  </main>`;
+</script>
+</body>
+</html>
