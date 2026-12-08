@@ -220,6 +220,7 @@ const ALL_CODES = [
   'E-ANNOUNCE-SAVE-FAILED',
   'E-ANNOUNCE-DOWNLOAD-FAILED',
   'E-ANNOUNCE-DELETE-FAILED',
+  'E-MEMO-BOOK-FAILED',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2288,5 +2289,30 @@ describe('AC-2754.1 공지사항 오류 번호 여섯', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(ANNOUNCE)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// 그 의원 지난 메모 읽기 실패(specs/memo-book design.md 6-5). 설정 → 병원 문구 [지난 메모]의 오류 카드와 [다시 불러오기](AC-10504.6)
+const MEMO_BOOK = {
+  'E-MEMO-BOOK-FAILED': { what: '지난 메모를 불러오지 못했어요', fix: '[다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.' },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-10504.6 지난 메모 읽기 오류 번호', () => {
+  it('AC-10504.6: E-MEMO-BOOK-FAILED는 번호가 있고 무엇이·어떻게 고치나가 design.md 6-5 글자 그대로다', () => {
+    expect(isErrorCode('E-MEMO-BOOK-FAILED')).toBe(true)
+    expect(ALL_CODES).toContain('E-MEMO-BOOK-FAILED')
+    expect(errorInfo('E-MEMO-BOOK-FAILED')).toEqual(MEMO_BOOK['E-MEMO-BOOK-FAILED'])
+  })
+
+  it('AC-10504.6: 이 명세가 더하는 번호는 이것 하나뿐이다(E-MEMO- 번호는 지금 E-MEMO-NO-SETTINGS와 이것 둘), 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-MEMO-')).sort()).toEqual(['E-MEMO-BOOK-FAILED', 'E-MEMO-NO-SETTINGS'])
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-10504.6: 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    expect(union).toContain("'E-MEMO-BOOK-FAILED'")
   })
 })

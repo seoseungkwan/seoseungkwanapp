@@ -107,5 +107,7 @@ export type ErrorCode =
   // 공지사항(specs/announce requirements.md '화면 글자'·기본값 9): 목록 읽기 · 너무 큰 파일 · 파일 다섯 넘음 · 저장 · 받기 · 지우기 실패
   | 'E-ANNOUNCE-READ-FAILED' | 'E-ANNOUNCE-FILE-SIZE' | 'E-ANNOUNCE-FILE-COUNT'
   | 'E-ANNOUNCE-SAVE-FAILED' | 'E-ANNOUNCE-DOWNLOAD-FAILED' | 'E-ANNOUNCE-DELETE-FAILED'
+  // 그 의원 지난 메모 읽기(lib/storage/memoBook.ts, specs/memo-book design.md 6-5): 설정 → 병원 문구 [지난 메모] 읽기 실패
+  | 'E-MEMO-BOOK-FAILED'
 
 export type ErrorInfo = { what: string; fix: string }

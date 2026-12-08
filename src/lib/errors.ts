@@ -874,6 +874,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '공지를 지우지 못했어요.',
     fix: '인터넷 연결을 확인하고 [지우기]를 다시 눌러 보세요. 계속되면 오류 번호와 함께 알려 주세요.',
   },
+  // 그 의원 지난 메모를 읽지 못함(specs/memo-book design.md 6-5, AC-10504.6). 설정 → 병원 문구 [지난 메모]의 오류 카드와 [다시 불러오기]. 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
+  'E-MEMO-BOOK-FAILED': {
+    what: '지난 메모를 불러오지 못했어요',
+    fix: '[다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
 }
 
 /**
