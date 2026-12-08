@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { cleanup, render, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ReadOnlyArea, ViewingProvider, WriteOnly, useReadOnly, useViewing, type Viewing } from './viewing'
+import { ReadOnlyArea, ViewWritable, ViewingProvider, WriteOnly, useReadOnly, useViewing, type Viewing } from './viewing'
 
 // 읽기만 바탕 (admin-view REQ-8007 AC-8007.1·AC-8007.2, design.md '읽기만 바탕').
 // 앱 틀이 보는 중이면 본문을 ViewingProvider로 감싸고, 화면은 useReadOnly()·<WriteOnly>로 쓰기 단추를 숨긴다.
@@ -223,6 +223,110 @@ describe('AC-8007.2 WriteOnly — 읽기만이면 아무것도, 아니면 childr
   })
 })
 
+// memo-book AC-10505.4: 보는 중 쓰기 구역(병원 문구만 관리자가 저장). 화면 숨김일 뿐이고 쓰기는 DB 함수 · 브라우저 거르기가 막는다
+describe('AC-10505.4 ViewWritable — 보는 중에도 그 안은 읽기만이 아니다', () => {
+  it('AC-10505.4: 보는 중이어도 ViewWritable 안은 useReadOnly()가 거짓이고 useViewing()은 보는 의원 그대로다', () => {
+    expect(
+      probe(
+        <ViewingProvider viewing={FAKE}>
+          <ViewWritable>
+            <Probe />
+          </ViewWritable>
+        </ViewingProvider>,
+      ),
+    ).toBe(`${FAKE.hospitalId}|${FAKE.name}/false`)
+  })
+
+  it('AC-10505.4: 보는 중 ViewWritable 밖(옆) 구역은 지금처럼 참이다', () => {
+    const { getAllByTestId } = render(
+      <ViewingProvider viewing={FAKE}>
+        <Probe />
+        <ViewWritable>
+          <Probe />
+        </ViewWritable>
+      </ViewingProvider>,
+    )
+    expect(getAllByTestId('probe').map((p) => p.textContent)).toEqual([`${FAKE.hospitalId}|${FAKE.name}/true`, `${FAKE.hospitalId}|${FAKE.name}/false`])
+  })
+
+  it('AC-10505.4: ReadOnlyArea 안이면 ViewWritable이 있어도(안팎 어느 쪽이든) 참이다', () => {
+    for (const tree of [
+      <ReadOnlyArea key="a">
+        <ViewWritable>
+          <Probe />
+        </ViewWritable>
+      </ReadOnlyArea>,
+      <ViewWritable key="b">
+        <ReadOnlyArea>
+          <Probe />
+        </ReadOnlyArea>
+      </ViewWritable>,
+      <ViewingProvider key="c" viewing={FAKE}>
+        <ViewWritable>
+          <ReadOnlyArea>
+            <Probe />
+          </ReadOnlyArea>
+        </ViewWritable>
+      </ViewingProvider>,
+    ]) {
+      expect(probe(tree)).toMatch(/\/true$/)
+    }
+  })
+
+  it('AC-10505.4: 보지 않을 때(Provider 없음 · viewing={null})는 ViewWritable이 있어도 지금과 같다(거짓)', () => {
+    expect(
+      probe(
+        <ViewWritable>
+          <Probe />
+        </ViewWritable>,
+      ),
+    ).toBe('null/false')
+    expect(
+      probe(
+        <ViewingProvider viewing={null}>
+          <ViewWritable>
+            <Probe />
+          </ViewWritable>
+        </ViewingProvider>,
+      ),
+    ).toBe('null/false')
+  })
+
+  it('AC-10505.4: 보는 중 ViewWritable 안의 WriteOnly는 children을 그리고, 밖의 WriteOnly는 그리지 않는다', () => {
+    const { getByTestId } = render(
+      <ViewingProvider viewing={FAKE}>
+        <div data-testid="out">
+          <WriteOnly>
+            <button type="button">처음 질문 다시 하기</button>
+          </WriteOnly>
+        </div>
+        <ViewWritable>
+          <div data-testid="in">
+            <WriteOnly>
+              <button type="button">저장</button>
+            </WriteOnly>
+          </div>
+        </ViewWritable>
+      </ViewingProvider>,
+    )
+    expect(getByTestId('out').innerHTML).toBe('')
+    expect(getByTestId('in').innerHTML).toBe('<button type="button">저장</button>')
+  })
+
+  it('AC-10505.4: ViewWritable은 감싸는 요소를 더하지 않는다(children 그대로)', () => {
+    const bare = render(<p className="a">본문</p>).container.innerHTML
+    cleanup()
+    const inWritable = render(
+      <ViewingProvider viewing={FAKE}>
+        <ViewWritable>
+          <p className="a">본문</p>
+        </ViewWritable>
+      </ViewingProvider>,
+    ).container.innerHTML
+    expect(inWritable).toBe(bare)
+  })
+})
+
 describe('AC-8007.1·AC-8007.2 viewing.tsx 소스 — React 문맥뿐(환자 줄 구역에서도 import)', () => {
   it('AC-8007.1·AC-8007.2: 첫 줄이 use client이고 import는 react 하나뿐이다', () => {
     expect(SRC.split('\n')[0]).toBe("'use client'")
@@ -255,8 +359,8 @@ describe('AC-8007.1·AC-8007.2 viewing.tsx 소스 — React 문맥뿐(환자 줄
     }
   })
 
-  it('AC-8007.1·AC-8007.2: 내보내는 것은 design.md의 여섯(Viewing·ViewingProvider·ReadOnlyArea·useViewing·useReadOnly·WriteOnly)뿐이다', () => {
+  it('AC-8007.1·AC-8007.2·AC-10505.4: 내보내는 것은 design.md의 여섯(Viewing·ViewingProvider·ReadOnlyArea·useViewing·useReadOnly·WriteOnly)과 memo-book의 ViewWritable뿐이다', () => {
     const names = [...SRC.matchAll(/^export\s+(?:type|const|function)\s+(\w+)/gm)].map((m) => m[1]).sort()
-    expect(names).toEqual(['ReadOnlyArea', 'Viewing', 'ViewingProvider', 'WriteOnly', 'useReadOnly', 'useViewing'].sort())
+    expect(names).toEqual(['ReadOnlyArea', 'Viewing', 'ViewingProvider', 'ViewWritable', 'WriteOnly', 'useReadOnly', 'useViewing'].sort())
   })
 })

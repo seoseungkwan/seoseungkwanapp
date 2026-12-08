@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { neutralPhrases } from '@/lib/precheck/memo'
 import { defaultProfile, loadClinicProfile, loadSignup, removeLogo, saveClinicProfile, uploadLogo } from '@/lib/storage/clinicProfile'
-import { readHospitalSettings, readRuleRows, startHospitalSettings, writeHospitalSettings, writeRuleSettings } from '@/lib/storage/claimSettings'
+import { adminSavePhrases, readHospitalSettings, readRuleRows, startHospitalSettings, writeHospitalSettings, writeRuleSettings } from '@/lib/storage/claimSettings'
 import { addDeskMember, listDeskMembers, removeDeskMember } from '@/lib/storage/desk'
 import { latestInstallFiles } from '@/lib/storage/installFiles'
 import { readRuleBadges } from '@/lib/storage/ruleChanges'
@@ -22,6 +22,7 @@ import { SettingsPage } from './SettingsPage'
 // '관리자만 보는 탭' 칸은 그리지 않는다. 데스크 계정 칸은 보는 의원의 데스크 메일 목록을 보이고, 설치 파일 작은 칸의 [자료실 열기](library AC-8109.1)는 그대로다.
 // 설치 파일 칸은 목록을 읽지 않는다(옛 받기 표·[비트 PC 연결 확인하러 가기 →]는 없다).
 // 찾기·거르기(규칙 찾기·묶음·등급, 처방코드 찾기·[전체 보기])와 병원 문구 묶음 단추·'메모 시험'은 읽기라 그대로다. viewing={null}이면 지금과 같다.
+// memo-book AC-10505.1: 병원 문구 칸(처방코드 · 학습 포함)만은 보는 중에도 열리고 [저장]이 있다(관리자가 그 의원 병원 문구만 고쳐 저장). 다른 칸은 그대로 읽기만이다.
 // 저장 함수·Worker·supabaseBrowser는 흉내다(실제 Supabase에 붙지 않는다). 이름·메일·번호는 모두 지어낸 것이다
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -54,7 +55,10 @@ vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({
   readHospitalSettings: vi.fn(),
   writeHospitalSettings: vi.fn(),
   startHospitalSettings: vi.fn(),
+  adminSavePhrases: vi.fn(),
 }))
+// 병원 문구 [지난 메모](memo-book AC-10504) 읽기 흉내: 올라온 장 없음
+vi.mock('@/lib/storage/memoBook', () => ({ readMemoBook: vi.fn(async () => null) }))
 vi.mock('@/lib/storage/ruleChanges', () => ({ readRuleBadges: vi.fn() }))
 vi.mock('@/components/stats/useRxCatalog', () => ({ useRxCatalog: () => ({ days: [], state: 'ready', open: () => {}, retry: () => {} }) }))
 vi.mock('@/lib/storage/worklogSettings', async (importOriginal) => ({
@@ -129,11 +133,11 @@ const PROFILE: ClinicProfile = {
 }
 const CREATED = '2026-11-17T01:00:00.000Z'
 const DESK_EMAIL = 'desk1@fake.test'
-const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess]
-/** 보는 중에도 눌리는 단추(읽기, 첫 화면): 없다 — 설치 파일 칸은 [자료실 열기] 링크 하나다(library AC-8109.1). 병원 문구 묶음 단추는 탭(role=tab)이다 */
+const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess, adminSavePhrases]
+/** 병원 문구 칸 밖에서 보는 중에도 눌리는 단추(읽기, 첫 화면): 없다 — 설치 파일 칸은 [자료실 열기] 링크 하나다(library AC-8109.1). 병원 문구 묶음 단추는 탭(role=tab)이다 */
 const READ_BUTTONS: string[] = []
-const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습']
-/** 보는 중에도 열린 칸(읽기): 점검 규칙 찾기·거르기 */
+const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모']
+/** 병원 문구 칸 밖에서 보는 중에도 열린 칸(읽기): 점검 규칙 찾기·거르기 */
 const READ_FIELDS = ['규칙 찾기', '묶음', '등급']
 
 beforeEach(() => {
@@ -158,11 +162,19 @@ afterEach(() => {
 const inView = (viewing: Viewing | null, children: ReactNode) => <ViewingProvider viewing={viewing}>{children}</ViewingProvider>
 const nameOf = (el: Element) => (el.getAttribute('aria-label') ?? el.getAttribute('placeholder') ?? el.textContent ?? '').trim()
 const isOff = (el: Element) => el.matches(':disabled') || (el as HTMLInputElement).readOnly === true
-const enabledButtons = () => screen.queryAllByRole('button').filter((b) => !isOff(b)).map(nameOf)
+/** 병원 문구 칸(memo-book AC-10505.1: 보는 중에도 그 칸만 열린다) */
+const phrasesRegion = () => screen.getByRole('region', { name: '병원 문구' })
+/** 병원 문구 칸 밖의 요소만 */
+const outsidePhrases = <T extends Element>(elements: T[]) => {
+  const phrases = phrasesRegion()
+  return elements.filter((el) => !phrases.contains(el))
+}
+const enabledButtons = () => outsidePhrases(screen.queryAllByRole('button')).filter((b) => !isOff(b)).map(nameOf)
 const openFields = (root: ParentNode = document.body) =>
   Array.from(root.querySelectorAll('input, select, textarea'))
     .filter((el) => !isOff(el))
     .map(nameOf)
+const openFieldsOutsidePhrases = () => outsidePhrases(Array.from(document.body.querySelectorAll('input, select, textarea'))).filter((el) => !isOff(el)).map(nameOf)
 
 /** 설정 화면을 그리고 칸마다 읽기가 끝날 때까지 기다린다 */
 async function open(viewing: Viewing | null) {
@@ -199,20 +211,32 @@ describe('AC-8011.3: 보는 중 설정', () => {
   })
 
   // '통계 목표·광고비' 칸(stats-board TASK-18)도 보는 중이면 [다시 읽기]를 포함해 눌리는 단추가 없다(stats-board AC-10027.4) — 이 시험의 가짜 연결은 그 표를 읽지 못한다
-  it('AC-8011.3·AC-8109.1·AC-9304.1·AC-10027.4: 쓰기 단추가 하나도 없다 — 눌리는 것은 병원 문구 묶음 탭뿐이다(끝에 학습 탭, 설치 파일 칸은 [자료실 열기] 링크)', async () => {
+  it('AC-8011.3·AC-8109.1·AC-9304.1·AC-10027.4·AC-10505.1: 병원 문구 칸 밖에는 쓰기 단추가 하나도 없다 — 병원 문구 묶음 탭은 끝에 학습 · 지난 메모, 설치 파일 칸은 [자료실 열기] 링크', async () => {
     await open(VIEWING)
     expect(enabledButtons().sort()).toEqual([...READ_BUTTONS].sort())
     const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')
     expect(tabs.filter((t) => !isOff(t)).map((t) => t.textContent)).toEqual(PHRASE_TABS)
     for (const word of ['저장', '다시 저장', '기본값으로', '되돌리기', '로고 고르기', '로고 바꾸기', '로고 빼기', '사람 더하기', '더하기', '줄 더하기', '기본 문구로 바로 시작']) {
-      expect(screen.queryByRole('button', { name: word }), word).toBeNull()
+      expect(outsidePhrases(screen.queryAllByRole('button', { name: word })), word).toEqual([])
     }
-    expect(screen.queryAllByRole('button', { name: /빼기$|위로$|아래로$/ })).toEqual([])
+    expect(outsidePhrases(screen.queryAllByRole('button', { name: /빼기$|위로$|아래로$/ }))).toEqual([])
   })
 
-  it('AC-8011.3: 입력 칸은 모두 막혀 값만 글자로 보인다 — 열린 칸은 점검 규칙 찾기·거르기뿐이다', async () => {
+  it("AC-10505.1: 병원 문구 칸만 열린다 — 안내 칸 · [저장] · '{의원 이름} 설정으로 저장돼요.'가 있고 '처음 질문 다시 하기'는 없다", async () => {
     await open(VIEWING)
-    expect(openFields().sort()).toEqual([...READ_FIELDS].sort())
+    const phrases = phrasesRegion()
+    expect(within(phrases).getByText((_, el) => el?.tagName === 'DIV' && el.textContent === '가짜다른의원 · 관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+    expect(within(phrases).getByRole('button', { name: '저장' }).matches(':disabled')).toBe(false)
+    expect(within(phrases).getByText('가짜다른의원 설정으로 저장돼요.')).toBeTruthy()
+    expect(within(phrases).queryByRole('link', { name: '처음 질문 다시 하기' })).toBeNull()
+    expect(phrases.querySelector('fieldset[disabled]')).toBeNull()
+    expect(openFields(phrases).length).toBeGreaterThan(0)
+    expect(Array.from(phrases.querySelectorAll('input, select, textarea')).filter(isOff)).toEqual([])
+  })
+
+  it('AC-8011.3·AC-10505.1: 병원 문구 칸 밖의 입력 칸은 모두 막혀 값만 글자로 보인다 — 열린 칸은 점검 규칙 찾기·거르기뿐이다', async () => {
+    await open(VIEWING)
+    expect(openFieldsOutsidePhrases().sort()).toEqual([...READ_FIELDS].sort())
     const clinic = screen.getByRole('region', { name: '병원 정보' })
     expect(within(clinic).getByDisplayValue('가짜다른의원')).toBeTruthy()
     expect(within(clinic).getByDisplayValue('031-123-4567')).toBeTruthy()
@@ -225,31 +249,25 @@ describe('AC-8011.3: 보는 중 설정', () => {
     expect((screen.getByRole('textbox', { name: '1번 줄 상병코드' }) as HTMLInputElement).readOnly).toBe(true)
   })
 
-  it('AC-8011.3: 병원 문구 묶음을 옮겨 다녀도 칸은 막혀 있다(메모 시험만 열림, 처방코드는 찾기·[전체 보기]만)', async () => {
+  it('AC-10505.1: 병원 문구 묶음을 옮겨 다녀도 칸은 열려 있다(막힌 칸 없음 — 그 의원 병원 문구만 관리자가 고친다, 지난 메모는 읽기 글만)', async () => {
     await open(VIEWING)
     const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')
     for (const tab of tabs) {
       fireEvent.click(tab)
       const name = tab.textContent ?? ''
       const panel = screen.getByRole('tabpanel')
-      const open = openFields(panel)
-      const pressable = within(panel)
-        .queryAllByRole('button')
-        .filter((b) => !isOff(b))
-        .map(nameOf)
-      if (name === '메모 시험') {
-        expect(open.length, name).toBeGreaterThan(0)
+      expect(panel.querySelector('fieldset[disabled]'), name).toBeNull()
+      expect(Array.from(panel.querySelectorAll('input, select, textarea')).filter(isOff), name).toEqual([])
+      if (name === '지난 메모') {
+        expect(within(panel).getByText('아직 올라온 메모가 없어요.'), name).toBeTruthy()
+        expect(within(panel).getByText('이 의원 PC에서 청구 탭 [자료 불러오기]를 하면 지난 12개월 메모가 올라와요.'), name).toBeTruthy()
         continue
       }
-      if (name === '처방코드') {
-        expect(open, name).toEqual(['코드나 이름으로 찾기'])
-        expect(pressable, name).toEqual(['전체 보기'])
-        expect(within(panel).queryByRole('button', { name: '새 코드 모두 제외' }), name).toBeNull()
-        continue
-      }
-      expect(open, name).toEqual([])
-      expect(pressable, name).toEqual([])
+      if (name === '처방코드') expect(openFields(panel), name).toContain('코드나 이름으로 찾기')
+      else if (name === '차트 줄임말') expect(within(panel).getByRole('button', { name: '+ 줄 더하기' }).matches(':disabled'), name).toBe(false) // 줄이 없는 의원: 칸 대신 줄 더하기
+      else expect(openFields(panel).length, name).toBeGreaterThan(0)
     }
+    expect(within(phrasesRegion()).getByRole('button', { name: '저장' })).toBeTruthy()
   })
 
   it('AC-8011.3: 데스크 계정 칸은 보는 의원의 데스크 메일 목록을 보이고 [더하기]·메일 칸·[빼기]가 없다', async () => {

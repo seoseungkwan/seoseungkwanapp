@@ -17,6 +17,9 @@ import { TemplateField } from './TemplateField'
 // 고치는 동안 표시와 자리가 그대로다. 통계 자료는 집계뿐이라 환자 자료가 아니다.
 // 약 줄(구분이 약이거나 비트 종류가 약)에는 '역할' 고르기가 있고 CODEMAP 줄 깃발(steroid·localAnesthetic·cartilage)로 쓴다(clinic-profile AC-6608.5, design.md 10절).
 // 보는 중(admin-view AC-8011.3)에는 [새 코드 모두 제외]를 그리지 않고(WriteOnly) 표 칸을 막는다(ReadOnlyFields). 찾기·[전체 보기]·[다시 읽기]는 읽기라 그대로다
+// (관리자가 병원 문구를 고치는 보는 중은 HospitalPhrases가 ViewWritable로 감싸 열린다, memo-book AC-10505.1)
+// 처음 찾기(find, memo-book AC-10504.5): [지난 메모]의 [이 코드 문구 고치기]가 그 코드로 찾기 칸을 채우고 '전체'로 넓혀 연다.
+// 묶음을 옮길 때마다 새로 그려지므로 처음 값만 쓴다(다른 묶음에 갔다 오면 지금처럼 빈 찾기 · 최근 3개월)
 
 export type CatalogState = 'idle' | 'reading' | 'ready' | 'failed'
 
@@ -41,9 +44,10 @@ export function CodesTab({
   state,
   today,
   onRetry,
-}: TabProps & { saved: Phrases; days: readonly DayPayload[]; state: CatalogState; today: string; onRetry(): void }) {
-  const [scope, setScope] = useState<'recent' | 'all'>('recent')
-  const [query, setQuery] = useState('')
+  find = null,
+}: TabProps & { saved: Phrases; days: readonly DayPayload[]; state: CatalogState; today: string; onRetry(): void; find?: string | null }) {
+  const [scope, setScope] = useState<'recent' | 'all'>(find ? 'all' : 'recent')
+  const [query, setQuery] = useState(find ?? '')
   const [editing, setEditing] = useState<string | null>(null)
   const searchId = useId()
   const ready = state === 'ready'

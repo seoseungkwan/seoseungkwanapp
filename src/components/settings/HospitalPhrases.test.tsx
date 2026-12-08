@@ -2,8 +2,10 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases, ourClinicPhrases, type LearnRule, type LearnWait } from '@/lib/precheck/memo'
+import type { MemoBook } from '@/types/memoBook'
 import type { DayPayload } from '@/types/payload'
 import { HospitalPhrases } from './HospitalPhrases'
 
@@ -68,6 +70,15 @@ vi.mock('@/lib/precheck/memo', async (importOriginal) => {
   }
 })
 
+// 지난 메모 읽기(memo-book AC-10504) · 보는 중 관리자 병원 문구 저장(AC-10505.2) 흉내. 자기 의원 저장(writeHospitalSettings)은 위 db 흉내 그대로다
+const memoBook = vi.hoisted(() => ({ read: vi.fn() }))
+vi.mock('@/lib/storage/memoBook', () => ({ readMemoBook: memoBook.read }))
+const admin = vi.hoisted(() => ({ save: vi.fn() }))
+vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/claimSettings')>()),
+  adminSavePhrases: admin.save,
+}))
+
 // 처방코드 묶음이 읽는 통계 날별 처방(memo-settings design.md §3). 집계뿐이고 코드·이름은 가짜다
 const stats = vi.hoisted(() => ({ fail: false, rows: [] as unknown[], calls: 0 }))
 vi.mock('@/lib/storage/stats', () => ({
@@ -102,11 +113,15 @@ beforeEach(() => {
   stats.fail = false
   stats.rows = []
   stats.calls = 0
+  memoBook.read.mockReset()
+  memoBook.read.mockResolvedValue(null)
+  admin.save.mockReset()
+  admin.save.mockResolvedValue(undefined)
 })
 afterEach(cleanup)
 
 type User = ReturnType<typeof userEvent.setup>
-const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습']
+const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모']
 /** 잠금 칸 글(AC-6607.1) */
 const BLOCKED_TEXT = '아직 병원 문구가 없어요. 처음 질문으로 우리 병원 메모 모양을 맞추거나, 기본 문구로 바로 시작할 수 있어요.'
 /** 학습 탭 '학습 없음' 글(claim-learn notes) */
@@ -120,7 +135,7 @@ async function saveAndConfirm(user: User, button = '저장') {
 const savedPhrases = () => (db.upserts[0] as { phrases: ReturnType<typeof ourClinicPhrases> }).phrases
 
 describe('AC-3007.1 묶음 단추', () => {
-  it("AC-3007.1·AC-6612.1·AC-9304.1: 묶음 단추 여덟 개('메모 시험' 앞에 '차트 줄임말', 뒤에 '학습')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다", async () => {
+  it("AC-3007.1·AC-6612.1·AC-9304.1·AC-10504.1: 묶음 단추 아홉 개('메모 시험' 앞에 '차트 줄임말', 뒤에 '학습', 마지막 '지난 메모')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다", async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     const tablist = await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -135,6 +150,7 @@ describe('AC-3007.1 묶음 단추', () => {
       '차트 줄임말': () => screen.getByRole('table', { name: '차트 줄임말' }),
       '메모 시험': () => screen.getByRole('button', { name: '메모 만들기' }),
       학습: () => screen.getByText(NO_LEARN_TEXT),
+      '지난 메모': () => screen.getByText('아직 올라온 메모가 없어요.'),
     }
     for (const name of TABS) {
       await openTab(user, name)
@@ -146,7 +162,7 @@ describe('AC-3007.1 묶음 단추', () => {
     expect(screen.queryByText('가입 보기 글')).toBeNull()
   })
 
-  it('AC-3007.1·AC-9304.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 학습)', async () => {
+  it('AC-3007.1·AC-9304.1·AC-10504.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 지난 메모, 그 앞은 학습)', async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -154,6 +170,8 @@ describe('AC-3007.1 묶음 단추', () => {
     await user.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: '시술별 문구와 약' }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: '지난 메모' }).getAttribute('aria-selected')).toBe('true')
+    await user.keyboard('{ArrowLeft}')
     expect(screen.getByRole('tab', { name: '학습' }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{ArrowLeft}')
     expect(screen.getByRole('tab', { name: '메모 시험' }).getAttribute('aria-selected')).toBe('true')
@@ -1173,5 +1191,201 @@ describe('claim-memo-tune 부위로 알아볼 차트 말 저장', () => {
     await user.click(screen.getByRole('button', { name: '저장' }))
     expect(await screen.findByText('바뀐 것이 없어요')).toBeTruthy()
     expect(db.upserts).toEqual([])
+  })
+})
+
+// ── memo-book TASK-5: [지난 메모] 묶음(REQ-10504) · 보는 중 관리자 병원 문구 저장(REQ-10505). 의원 이름 · 코드 · 메모 글은 지어낸 것이다 ─────────────
+describe('memo-book [지난 메모] 묶음', () => {
+  const VIEW: Viewing = { hospitalId: '33333333-3333-4333-8333-333333333333', name: '가짜튼튼의원' }
+  const BOOK: MemoBook = {
+    v: 1,
+    from: '2025-12-08',
+    to: '2026-12-07',
+    focusFrom: '2026-11-01',
+    focusTo: '2026-11-30',
+    memoVisits: 53,
+    groups: [
+      { codes: [{ c: 'LA358', n: '요추 내측지 차단(가짜)' }], v: 41, p: 38, memos: [{ t: '◈Rt MBB L4,5', v: 12, p: 12 }], once: { k: 5, v: 6 }, extra: 0 },
+      { codes: [], v: 12, p: 11, memos: [{ t: '진료의뢰서 발급', v: 6, p: 6 }], once: { k: 0, v: 0 }, extra: 0 },
+    ],
+    extraGroups: 0,
+  }
+  const STORED = { book: BOOK, updatedAt: '2026-12-08T08:42:00.000Z' }
+  const bookTab = () => screen.getByRole('tab', { name: /^지난 메모/ })
+  const inView = () => render(<ViewingProvider viewing={VIEW}>{<HospitalPhrases />}</ViewingProvider>)
+
+  it.each([
+    ['자기 의원', false],
+    ['보는 중', true],
+  ])("AC-10504.1: %s — 장이 있으면 '지난 메모' 뒤에 실은 묶음 수 칩(neutral, 화면 읽기 '처방 묶음 {n}개')이 붙는다", async (_, viewing) => {
+    memoBook.read.mockResolvedValue(STORED)
+    if (viewing) inView()
+    else render(<HospitalPhrases />)
+    const tab = await screen.findByRole('tab', { name: '지난 메모 처방 묶음 2개' })
+    const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')
+    expect(tabs.at(-1)).toBe(tab)
+    const chip = within(tab).getByText('2')
+    expect(chip.getAttribute('aria-hidden')).toBe('true')
+    expect(chip.className).toContain('bg-canvas')
+    expect(chip.className).toContain('border-line')
+    expect(within(tab).getByText('처방 묶음 2개').className).toContain('sr-only')
+    expect(memoBook.read).toHaveBeenCalledOnce()
+  })
+
+  it("AC-10504.1·AC-10504.6: 장이 없으면 칩이 없고, [지난 메모]를 열면 '아직 올라온 메모가 없어요.'(자기 의원 안내)", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await waitFor(() => expect(memoBook.read).toHaveBeenCalledOnce())
+    expect(bookTab().textContent).toBe('지난 메모')
+    await user.click(bookTab())
+    expect(await screen.findByText('아직 올라온 메모가 없어요.')).toBeTruthy()
+    expect(screen.getByText('청구 탭에서 [자료 불러오기]를 하면 지난 12개월 메모가 올라와요.')).toBeTruthy()
+  })
+
+  it("AC-10504.2: 읽는 중에는 '지난 메모를 읽는 중이에요…'이고, 읽히면 보는 의원 이름의 설명 글과 묶음이 보인다", async () => {
+    const user = userEvent.setup()
+    let done: (value: unknown) => void = () => {}
+    memoBook.read.mockReturnValue(new Promise((resolve) => (done = resolve)))
+    inView()
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await user.click(bookTab())
+    expect(screen.getByText('지난 메모를 읽는 중이에요…')).toBeTruthy()
+    done(STORED)
+    expect(await screen.findByText('가짜튼튼의원이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'LA358' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '늘 함께 나온 처방이 없는 메모' })).toBeTruthy()
+  })
+
+  it('AC-10504.6: 읽기 실패면 E-MEMO-BOOK-FAILED 오류 카드와 [다시 불러오기], 누르면 다시 읽어 묶음이 보인다', async () => {
+    const user = userEvent.setup()
+    memoBook.read.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(STORED)
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await user.click(bookTab())
+    expect(await screen.findByText('오류 번호 E-MEMO-BOOK-FAILED')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByRole('region', { name: 'LA358' })).toBeTruthy()
+    expect(memoBook.read).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('오류 번호 E-MEMO-BOOK-FAILED')).toBeNull()
+  })
+
+  it("AC-10504.5: [이 코드 문구 고치기]는 '처방코드' 묶음을 열고 첫 코드로 찾기 칸을 채워 '전체'로 넓힌다. 다른 묶음에 갔다 다시 열면 찾기 칸은 비어 있다", async () => {
+    const user = userEvent.setup()
+    memoBook.read.mockResolvedValue(STORED)
+    render(<HospitalPhrases />)
+    await screen.findByRole('tab', { name: '지난 메모 처방 묶음 2개' })
+    await user.click(bookTab())
+    await user.click(within(await screen.findByRole('region', { name: 'LA358' })).getByRole('button', { name: '이 코드 문구 고치기' }))
+    expect(screen.getByRole('tab', { name: '처방코드' }).getAttribute('aria-selected')).toBe('true')
+    expect((screen.getByRole('textbox', { name: '코드나 이름으로 찾기' }) as HTMLInputElement).value).toBe('LA358')
+    expect(screen.getByRole('button', { name: '최근 3개월만' })).toBeTruthy()
+    await openTab(user, '기본')
+    await openTab(user, '처방코드')
+    expect((screen.getByRole('textbox', { name: '코드나 이름으로 찾기' }) as HTMLInputElement).value).toBe('')
+    expect(screen.getByRole('button', { name: '전체 보기' })).toBeTruthy()
+  })
+})
+
+describe('memo-book 보는 중 관리자 병원 문구 저장', () => {
+  const VIEW: Viewing = { hospitalId: '33333333-3333-4333-8333-333333333333', name: '가짜튼튼의원' }
+  const NOTICE = '가짜튼튼의원 · 관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.'
+  const inView = () => render(<ViewingProvider viewing={VIEW}>{<HospitalPhrases />}</ViewingProvider>)
+  const noticeBox = () => screen.queryAllByText((_, element) => element?.textContent === NOTICE && element.tagName === 'DIV')
+  const isOff = (el: Element) => el.matches(':disabled') || (el as HTMLInputElement).readOnly === true
+
+  it("AC-10505.1: 보는 중이면 묶음 위에 안내 칸, 병원 문구 칸은 막히지 않고(처방코드 · 학습 포함) [저장]과 '{의원 이름} 설정으로 저장돼요.'가 보이며 '처음 질문 다시 하기'는 숨긴 채다", async () => {
+    const user = userEvent.setup()
+    inView()
+    const tablist = await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    const [notice] = noticeBox()
+    expect(notice).toBeTruthy()
+    expect(notice.className).toContain('bg-accent-soft')
+    expect(notice.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('link', { name: '처음 질문 다시 하기' })).toBeNull()
+    expect(document.querySelector('fieldset[disabled]')).toBeNull()
+    expect((screen.getByLabelText('줄 앞 기호') as HTMLInputElement).matches(':disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: '저장' }).matches(':disabled')).toBe(false)
+    expect(screen.getByText('가짜튼튼의원 설정으로 저장돼요.').className).toContain('text-muted')
+    for (const name of ['처방코드', '학습', '사유 문장']) {
+      await openTab(user, name)
+      const panel = screen.getByRole('tabpanel')
+      expect(panel.querySelector('fieldset[disabled]'), name).toBeNull()
+      const fields = Array.from(panel.querySelectorAll('input, select, textarea'))
+      expect(fields.length, name).toBeGreaterThan(0)
+      expect(fields.filter(isOff), name).toEqual([])
+    }
+  })
+
+  it("AC-10505.2: 보는 중 [저장]은 '{의원 이름} 병원 문구에 저장할까요?' 표(칸 · 단추 그대로)이고, [이대로 저장]은 다시 읽어 고친 칸만 얹은 뒤 adminSavePhrases로 phrases만 쓴다", async () => {
+    const user = userEvent.setup()
+    inView()
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    // 그사이 그 의원 PC가 고친 칸은 남는다(다시 읽기 · 고친 칸만 얹기)
+    const other = ourClinicPhrases()
+    other.TPL.drugUnit = '그 의원 단위'
+    db.row = { phrases: other, dx_links: [['LA358', 'M751', '가상 상병', 0, 's']] }
+    await user.clear(mark)
+    await user.type(mark, '★')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(within(diff).getByRole('heading', { name: '가짜튼튼의원 병원 문구에 저장할까요?' })).toBeTruthy()
+    expect(within(diff).queryByText('바뀐 부분을 확인해 주세요')).toBeNull()
+    expect(within(diff).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['칸', '전', '후'])
+    expect(within(diff).getAllByRole('button').map((b) => b.textContent)).toEqual(['이대로 저장', '더 고치기'])
+    expect(admin.save).not.toHaveBeenCalled()
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(admin.save).toHaveBeenCalledOnce())
+    const sent = admin.save.mock.calls[0][1] as ReturnType<typeof ourClinicPhrases>
+    expect(sent.TPL.mark).toBe('★')
+    expect(sent.TPL.drugUnit).toBe('그 의원 단위')
+    expect(sent).not.toHaveProperty('dx_links')
+    expect([db.upserts, db.inserts, db.updates]).toEqual([[], [], []])
+    expect(await screen.findByText('저장했어요. 가짜튼튼의원이 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+    expect(screen.queryByText('저장했어요. 다음에 만드는 메모부터 바뀌어요.')).toBeNull()
+  })
+
+  it('AC-10505.2: 보는 중에도 저장 전 검사는 그대로 — 틀린 칸이면 바뀐 부분 표 없이 adminSavePhrases를 부르지 않는다', async () => {
+    const user = userEvent.setup()
+    inView()
+    await screen.findByLabelText('줄 앞 기호')
+    await openTab(user, '사유 문장')
+    const interval = screen.getByLabelText('주사 간격 일수')
+    await user.clear(interval)
+    await user.type(interval, '0')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    expect(screen.queryByRole('region', { name: '바뀐 부분' })).toBeNull()
+    expect((await screen.findByLabelText('주사 간격 일수')).getAttribute('aria-invalid')).toBe('true')
+    expect(admin.save).not.toHaveBeenCalled()
+  })
+
+  it('AC-10505.2: 보는 중 저장이 실패하면 지금처럼 E-SETTINGS-FAILED와 [다시 저장]', async () => {
+    const user = userEvent.setup()
+    admin.save.mockRejectedValueOnce(new Error('x'))
+    inView()
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    await user.type(mark, '★')
+    await saveAndConfirm(user)
+    expect(await screen.findByText('오류 번호 E-SETTINGS-FAILED')).toBeTruthy()
+    await saveAndConfirm(user, '다시 저장')
+    await waitFor(() => expect(admin.save).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('저장했어요. 가짜튼튼의원이 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+    expect(db.upserts).toEqual([])
+  })
+
+  it("AC-10505.3: 보지 않는 자기 의원은 지금과 똑같다 — 안내 칸 · '설정으로 저장돼요' 없음, 제목 '바뀐 부분을 확인해 주세요', writeHospitalSettings, 지금 성공 글", async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    expect(noticeBox()).toEqual([])
+    expect(screen.queryByText(/설정으로 저장돼요\.$/)).toBeNull()
+    await user.type(mark, '★')
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    expect(within(diff).getByRole('heading', { name: '바뀐 부분을 확인해 주세요' })).toBeTruthy()
+    await user.click(within(diff).getByRole('button', { name: '이대로 저장' }))
+    await waitFor(() => expect(db.upserts).toHaveLength(1))
+    expect(admin.save).not.toHaveBeenCalled()
+    expect(screen.getByText('저장했어요. 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
   })
 })
