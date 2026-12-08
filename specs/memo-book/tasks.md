@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다.
 >
-> 차례(같은 단계는 나란히, 일꾼 폴더 따로): 1단계 TASK-1 ∥ TASK-2 ∥ TASK-6 → 2단계 TASK-3 → 3단계 TASK-4 ∥ TASK-5.
+> 차례(같은 단계는 나란히, 일꾼 폴더 따로): 1단계 TASK-1 ∥ TASK-2 ∥ TASK-6 → 2단계 TASK-3 → 3단계 TASK-4 ∥ TASK-5 → 4단계 TASK-7(화면 사진 뒤 다듬기).
 > 끝: ssk-finish-check — DB · 환자 자료 구역(Worker)을 건드리므로 **전체 시험**(나란히 + 차례로) · tsc · lint · build, 독립 검토 한 번. 화면 사진(ssk-screen-check, 합성 자료).
 > 배포 순서: 사용자가 SQL(`20261208100000_memo_book.sql`)을 넣음 → 표 확인 → 사용자가 "배포해". 도우미 새 판 없음.
 
@@ -54,3 +54,11 @@
 - Tests: src/memoBookDocs.test.ts, src/googleLinkDocs.test.ts, src/revisitDocs.test.ts, src/sunapShareDocs.test.ts
 - TDD: required — design.md 7절. 시험은 네 문서에 정해 둔 글(ADR.md 'ADR-070' 머리 · ADR-021 · ADR-046 '바뀜(ADR-070)', CLAUDE.md '예외 (ADR-070)' · `claim_memo_books` · `admin_save_hospital_phrases` · 'specs/memo-book', ARCHITECTURE.md `claim_memo_books` 줄, plan.md 'ADR-070')이 있는지만 본다. CLAUDE.md '- 예외 (' 줄 목록을 그대로 견주는 지금 시험 셋(googleLinkDocs AC-8501.2 · revisitDocs AC-9718.2 · sunapShareDocs AC-1108.2)은 목록 끝에 `'- 예외 (ADR-070)'` 한 칸만 더한다(revisit-sync · sunap-share가 한 꼴).
 - 차례: 1
+
+## TASK-7: 다듬기 — 의원 이름 조사 · 맨 위 띠 안내
+- REQ: REQ-10504, REQ-10505
+- AC: AC-10504.2, AC-10505.2, AC-10505.5
+- Files: src/components/settings/phrases/BookTab.tsx, src/components/settings/phrases/BookTab.test.tsx, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases.test.tsx, src/components/shell/ViewBand.tsx, src/components/shell/ViewBand.test.tsx, docs/UI_GUIDE.md
+- Tests: src/components/settings/phrases/BookTab.test.tsx, src/components/settings/HospitalPhrases.test.tsx, src/components/shell/ViewBand.test.tsx
+- TDD: required — 화면 사진에서 찾은 것. BookTab 설명 글 · HospitalPhrases 보는 중 성공 글의 '{의원 이름}이'를 `josa(이름, '이/가')`로(받침 있는 이름 · 없는 이름 둘 다 시험), ViewBand 안내 글 끝에 ' · 병원 문구는 고칠 수 있어요'(띠 글 칸은 길면 '…'로 자르므로 PC 1024 너비 사진에서 끝까지 보이는지 확인), docs/UI_GUIDE.md의 띠 글 줄도 맞춘다.
+- 차례: 4
