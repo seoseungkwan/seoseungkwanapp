@@ -19,13 +19,14 @@
 
 ## 2. 멈춘 단계 기록 (REQ-10202)
 
-- `BitErrors.cs` `BitException`: `public string? Step { get; }`과 생성자 `BitException(string code, string? step)`을 더한다. 기존 `BitException(string code)`는 `Step = null`.
+- `Protocol/Errors.cs` `HelperException`: `public string? Step { get; }`과 `protected HelperException(string code, string? step)`을 더한다(기존 `HelperException(string code)`는 `Step = null`). Dispatcher가 Bit를 부르지 않고 단계를 읽게 하려고 바탕 예외에 둔다.
+- `BitErrors.cs` `BitException`: 생성자 `BitException(string code, string? step) : base(code, step)`를 더한다. 단계를 다는 곳은 `ClaimMonthPayload` 하나뿐이다.
 - `ClaimSteps`(새 정적 클래스, `Precheck.Core.Protocol` — `LogLine.cs` 안, 기록 줄 규칙과 한자리): 상수 `Gate="gate"`, `Screens="screens"`, `History="history"`, `Trend="trend"`, `Catalog="catalog"`, `La="la"`, `Doctors="doctors"`와 `IsStep(string?)`. Claim이 Protocol을 부른다(지금도 `using Precheck.Core.Protocol`) — 아래 층이 위 층을 부르지 않는다.
 - `ClaimMonthPayload.Build`: 단계마다 `T Step<T>(string step, Func<T> read)`로 감싼다 — 안에서 `BitException e`가 나오고 `e.Step == null`이면 `throw new BitException(e.Code, step)`, 이미 단계가 있으면 그대로 다시 던진다. 다른 예외는 건드리지 않는다. 묶는 범위:
   - `gate`: `HospitalGate.Open(services)`
   - `screens`: `services.Screens` 없음(ExportFailed) · `StatsMenu.Parse(screens.ReadMenu)` · `login.Ensure` · `StatsAccess.Check`(지금의 `login.Forget()` 뒤 다시 던지기 그대로) · 표 셋 읽기
   - `history` · `trend` · `catalog` · `la` · `doctors`: 각 읽기 한 줄
-- `Dispatcher`: 생성자에 세 번째 인자 `Action<string?, string?, string?>? stepLog = null`. `catch (HelperException e)`에서 `failed = e.Code; step = (e as BitException)?.Step;`. 답 보내기(`Reply`)는 지금과 같은 오류 번호 하나. 기록은 `step != null && stepLog != null`이면 `stepLog(name, code, step)`, 아니면 지금처럼 `log?.Invoke(name, code)`(둘 중 하나만 — 한 번만 적힌다).
+- `Dispatcher`: 생성자에 세 번째 인자 `Action<string?, string?, string?>? stepLog = null`. `catch (HelperException e)`에서 `failed = e.Code; step = e.Step;`(단계는 claim.month의 BitException에만 달리므로 다른 오류는 null). 답 보내기(`Reply`)는 지금과 같은 오류 번호 하나. 기록은 `step != null && stepLog != null`이면 `stepLog(name, code, step)`, 아니면 지금처럼 `log?.Invoke(name, code)`(둘 중 하나만 — 한 번만 적힌다).
 - `LogLine.Format(at, cmd, code, step)` 겹이름: `step == null`이면 지금 세 칸 줄, 아니면 `… {ClaimSteps.IsStep(step) ? step : "invalid"}`를 덧붙인다. 지금 `Format(at, cmd, code)`는 그대로 둔다.
 - `DiagnosticLog.WriteStep(cmd, code, step)`: `Write`와 같은 파일 · 잠금 · 실패 무시, 줄만 `LogLine.Format(now, cmd, code, step)`.
 - `Program.cs`: `new Dispatcher(table, log.Write, log.WriteStep)`. 다른 길(`MessageLoop`·`InputParts`의 `log.Write`)은 그대로.

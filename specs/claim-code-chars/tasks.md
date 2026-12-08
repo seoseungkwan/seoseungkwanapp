@@ -18,7 +18,7 @@
 ## TASK-2: 도우미 기록 — claim.month 멈춘 단계
 - REQ: REQ-10202
 - AC: AC-10202.1, AC-10202.2, AC-10202.3
-- Files: helper/src/Precheck.Core/Bit/BitErrors.cs, helper/src/Precheck.Core/Claim/ClaimMonthPayload.cs, helper/src/Precheck.Core/Protocol/Dispatcher.cs, helper/src/Precheck.Core/Protocol/LogLine.cs, helper/src/Precheck.Helper/DiagnosticLog.cs, helper/src/Precheck.Helper/Program.cs, helper/tests/Precheck.Core.Tests/Protocol/LogLine.test.cs, helper/tests/Precheck.Core.Tests/Protocol/Dispatcher.test.cs, helper/tests/Precheck.Core.Tests/Claim/ClaimMonth.test.cs, helper/tests/revisit-helper.dotnet.test.ts
+- Files: helper/src/Precheck.Core/Protocol/Errors.cs, helper/src/Precheck.Core/Bit/BitErrors.cs, helper/src/Precheck.Core/Claim/ClaimMonthPayload.cs, helper/src/Precheck.Core/Protocol/Dispatcher.cs, helper/src/Precheck.Core/Protocol/LogLine.cs, helper/src/Precheck.Helper/DiagnosticLog.cs, helper/src/Precheck.Helper/Program.cs, helper/tests/Precheck.Core.Tests/Protocol/LogLine.test.cs, helper/tests/Precheck.Core.Tests/Protocol/Dispatcher.test.cs, helper/tests/Precheck.Core.Tests/Claim/ClaimMonth.test.cs, helper/tests/revisit-helper.dotnet.test.ts
 - Tests: helper/tests/Precheck.Core.Tests/Protocol/LogLine.test.cs, helper/tests/Precheck.Core.Tests/Protocol/Dispatcher.test.cs, helper/tests/Precheck.Core.Tests/Claim/ClaimMonth.test.cs
 - TDD: required — design.md 2절. ClaimMonth 시험은 가짜 비트(ClaimRig)에서 단계마다 SQL · 화면 하나를 실패시키고, `new Dispatcher(table, log, stepLog)`에 `BitCommands`를 붙여 기록 받은 (이름, 번호, 단계)와 웹 답(오류 번호 하나, 지금과 같음)을 본다. `revisit-helper.dotnet.test.ts`는 Program.cs 글 확인 한 줄만 바꾼다(net48 빌드라 끝 전체 시험에서 돈다).
 - 차례: 2
