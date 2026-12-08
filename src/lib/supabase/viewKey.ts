@@ -67,6 +67,8 @@ export const VIEW_READ_RPCS: readonly string[] = [
   'my_admin_view',
   'start_admin_view',
   'stop_admin_view',
+  // 보는 중 관리자 병원 문구 저장(spec memo-book AC-10503.4): 관리자 · 보는 의원만(함수가 본다), 그 의원 phrases만 쓴다
+  'admin_save_hospital_phrases',
   // 저장할 주사 묶음 읽기·고르기(spec inj-group AC-8302.6): 읽기는 보는 의원 것, 고르기는 관리자만(함수가 본다)
   'auto_upload_inj_group',
   'set_auto_upload_inj_group',

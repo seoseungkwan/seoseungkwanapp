@@ -121,9 +121,57 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
       'my_admin_view',
       'start_admin_view',
       'stop_admin_view',
+      // spec memo-book AC-10503.4: 보는 중 관리자 병원 문구 저장(관리자 · 보는 의원만, 함수가 본다)
+      'admin_save_hospital_phrases',
       'auto_upload_inj_group',
       'set_auto_upload_inj_group',
     ])
+  })
+})
+
+// 보는 중 관리자 병원 문구 저장(spec memo-book REQ-10503 AC-10503.4, design.md 5절): 정의자 함수 하나만 보내고,
+// 병원 문구 표·지난 메모 표에 바로 쓰기와 비슷한 이름 함수는 지금처럼 막는다
+describe('AC-10503.4 VIEW_READ_RPCS — 보는 중 관리자 병원 문구 저장', () => {
+  it('AC-10503.4: admin_save_hospital_phrases가 한 번 있고, 앞서 정한 끝 두 이름(저장할 주사 묶음)은 그대로 끝에 있다', () => {
+    expect(VIEW_READ_RPCS.filter((name) => name === 'admin_save_hospital_phrases')).toHaveLength(1)
+    expect(VIEW_READ_RPCS.slice(-2)).toEqual(['auto_upload_inj_group', 'set_auto_upload_inj_group'])
+  })
+
+  it('AC-10503.4: 보는 중에도 POST /rest/v1/rpc/admin_save_hospital_phrases는 그대로 보낸다', async () => {
+    const base = vi.fn(async () => new Response(null, { status: 204 }))
+    const init = { method: 'POST', body: '{"p_phrases":{"codes":{}}}' }
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/admin_save_hospital_phrases`, init)
+    expect(base).toHaveBeenCalledExactlyOnceWith(`${BASE}/rest/v1/rpc/admin_save_hospital_phrases`, init)
+    expect(response.status).toBe(204)
+  })
+
+  it('AC-10503.4: 보는 중에도 지난 메모 · 병원 문구 읽기(GET)는 그대로 보낸다', async () => {
+    for (const path of ['/rest/v1/claim_memo_books?select=book,updated_at', '/rest/v1/claim_hospital_settings?select=phrases,dx_links']) {
+      const base = vi.fn(async () => new Response('[]', { status: 200 }))
+      const response = await readOnlyFetch(base)(`${BASE}${path}`, { method: 'GET' })
+      expect(base, path).toHaveBeenCalledOnce()
+      expect(response.status).toBe(200)
+    }
+  })
+
+  it.each([
+    ['POST', '/rest/v1/claim_hospital_settings'],
+    ['POST', '/rest/v1/claim_hospital_settings?on_conflict=hospital_id'],
+    ['PATCH', '/rest/v1/claim_hospital_settings?hospital_id=eq.0f8fad5b-d9cb-469f-a165-70867728950e'],
+    ['POST', '/rest/v1/claim_memo_books?on_conflict=hospital_id'],
+    ['PATCH', '/rest/v1/claim_memo_books'],
+    ['DELETE', '/rest/v1/claim_memo_books'],
+    ['POST', '/rest/v1/rpc/admin_save_hospital_phrasesx'],
+    ['POST', '/rest/v1/rpc/admin_save_hospital_settings'],
+    ['POST', '/rest/v1/rpc/save_hospital_phrases'],
+    ['POST', '/rest/v1/rpc/admin_save_hospital_phrases/extra'],
+    ['PATCH', '/rest/v1/rpc/admin_save_hospital_phrases'],
+  ])('AC-10503.4: 보는 중 %s %s는 보내지 않고 403이다(다른 쓰기는 지금처럼 막음)', async (method, path) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}${path}`, { method, body: '{}' })
+    expect(base).not.toHaveBeenCalled()
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('{"code":"E-VIEW-READONLY"}')
   })
 })
 
