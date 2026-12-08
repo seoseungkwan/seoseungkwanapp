@@ -10,9 +10,9 @@
 ## TASK-1: 도우미 처방 목록 — 느낌표 받기, 틀린 줄 · 겹치는 다른 정의는 건너뛰기
 - REQ: REQ-10201
 - AC: AC-10201.1, AC-10201.2, AC-10201.3, AC-10201.4, AC-10201.5
-- Files: helper/src/Precheck.Core/Claim/CatalogRead.cs, helper/tests/Precheck.Core.Tests/Claim/CatalogRead.test.cs
-- Tests: helper/tests/Precheck.Core.Tests/Claim/CatalogRead.test.cs
-- TDD: required — design.md 1절. 지금 시험 `BadPrescriptionCatalog`의 '모양 틀림 · 겹치는 다른 정의 → 멈춤' 줄과 `La`의 '이름 제어 문자 → 멈춤' 단언은 이 명세가 바꾼 동작이라 '건너뛰기' 시험(AC-10201.2·.3·.5)으로 옮기고, '빈 목록 → 멈춤'은 AC-10201.4로 남긴다. 코드 · 이름은 가짜다.
+- Files: helper/src/Precheck.Core/Claim/CatalogRead.cs, helper/tests/Precheck.Core.Tests/Claim/CatalogRead.test.cs, helper/tests/Precheck.Core.Tests/Claim/ClaimMonth.test.cs
+- Tests: helper/tests/Precheck.Core.Tests/Claim/CatalogRead.test.cs, helper/tests/Precheck.Core.Tests/Claim/ClaimMonth.test.cs
+- TDD: required — design.md 1절. 지금 시험 `BadPrescriptionCatalog`의 '모양 틀림 · 겹치는 다른 정의 → 멈춤' 줄과 `La`의 '이름 제어 문자 → 멈춤' 단언은 이 명세가 바꾼 동작이라 '건너뛰기' 시험(AC-10201.2·.3·.5)으로 옮기고, '빈 목록 → 멈춤'은 AC-10201.4로 남긴다. `ClaimMonth.test.cs` `BadCatalogSendsOnlyError`는 이름을 '처방 목록이 다 틀려 비면 E-BIT-READ-FAILED'(AC-10201.4)로 고치고, `!아클펜` 줄 · 바른 줄이 든 처방 목록으로 `claim.month`가 끝까지 돌아 `!아클펜`이 목록에 실리는 시험(AC-10201.1, 이번 사고 재현)을 더한다. 코드 · 이름은 가짜다.
 - 차례: 1
 
 ## TASK-2: 도우미 기록 — claim.month 멈춘 단계
@@ -25,10 +25,10 @@
 
 ## TASK-3: 웹 코드 글자 — 느낌표 받기
 - REQ: REQ-10203
-- AC: AC-10203.1, AC-10203.2, AC-10203.3
-- Files: src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/phrases.test.ts, src/workers/precheck/learnJobs.ts, src/workers/precheck/learnJobs.test.ts
-- Tests: src/lib/precheck/memo/phrases.test.ts, src/workers/precheck/learnJobs.test.ts
-- TDD: required — design.md 3절. 오류 글은 AC-10203.1 글 그대로(한 글자도 같게).
+- AC: AC-10203.1, AC-10203.2, AC-10203.3, AC-10203.4
+- Files: src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/phrases.test.ts, src/workers/precheck/learnJobs.ts, src/workers/precheck/learnJobs.test.ts, src/lib/precheck/dx/recommend.ts, src/lib/precheck/dx/recommend.test.ts, src/lib/precheck/memo/golden.test.ts, fixtures/precheck/golden/phrases-engine.json, scripts/precheck/golden/phrases.mjs, fixtures/precheck/golden/dx-check.json, scripts/precheck/golden/dx.mjs
+- Tests: src/lib/precheck/memo/phrases.test.ts, src/workers/precheck/learnJobs.test.ts, src/lib/precheck/dx/recommend.test.ts, src/lib/precheck/memo/golden.test.ts
+- TDD: required — design.md 3절. 오류 글은 AC-10203.1 글 그대로(한 글자도 같게). 골든 두 파일은 `knownDiffs` 한 줄씩만 더하고(스크립트 `KNOWN_DIFFS`와 같은 글), 기대 오류 글 · 거절 줄은 원본 그대로 둔다. `golden.test.ts`는 옛 CODEMAP 오류 글 한 쌍만 새 글로 바꿔 견준다.
 - 차례: 3
 
 ## TASK-4: 도우미 0.18.2
