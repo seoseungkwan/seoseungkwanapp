@@ -386,7 +386,24 @@ public class ClaimMonthTests
         Assert.Equal(1, rig.Db.Disposed);
     }
 
-    [Fact(DisplayName = "AC-008.4 처방 목록 모양이 틀리면(원본 invalid_catalog·빈 목록) E-BIT-READ-FAILED 하나만")]
+    [Fact(DisplayName = "AC-10201.1 처방 목록에 느낌표 코드(!아클펜)와 틀린 줄이 섞여 있어도 claim.month는 끝까지 돌고 느낌표 코드가 목록에 실린다")]
+    public void ExclamationCatalogCompletes()
+    {
+        using var rig = NewRig();
+        rig.Db.Answer(Sql.PrescriptionCatalogSql, _ => new[]
+        {
+            new object?[] { "LA221", "신경차단술(가짜)", "LA221", "P", "1", "040001" },
+            new object?[] { "!아클펜", "아클펜정(가짜)", "", "I", "3", null },
+            new object?[] { "LA#1", "틀린 코드(가짜)", "", "I", "3", null },
+        });
+
+        var catalog = Dispatch.Join(Dispatch.Run(rig.Rig.Services, "claim.month", "2026-10-01", "2026-10-31")).GetProperty("catalog").GetProperty("codes");
+
+        Assert.Equal(new[] { "LA221", "!아클펜" }, catalog.EnumerateArray().Select(c => c.GetProperty("code").GetString()));
+        Assert.Equal("drug", catalog[1].GetProperty("kind").GetString());
+    }
+
+    [Fact(DisplayName = "AC-10201.4 처방 목록이 다 틀려(이름 틀린 코드는 빠짐) 비거나 처음부터 비면 E-BIT-READ-FAILED 하나만")]
     public void BadCatalogSendsOnlyError()
     {
         using (var rig = NewRig())

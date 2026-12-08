@@ -46,7 +46,8 @@ public sealed class LaCode
 
 /// <summary>
 /// 병원 처방 목록 읽기(원본 PrescriptionCatalog·LaCatalog): 처방 마스터(SeeMst)만 읽는다(처방·내원·환자 표는 읽지 않는다).
-/// 원본이 거절하던 것(모양 틀림·같은 코드의 다른 정의·한도 넘음·빈 목록)은 E-BIT-READ-FAILED.
+/// 한도 넘음·빈 목록은 원본처럼 E-BIT-READ-FAILED. 원본이 멈추던 틀린 줄·같은 코드의 다른 정의는 멈추지 않고 뺀다
+/// (claim-code-chars REQ-10201: 다른 의원 비트 코드 하나 때문에 청구 전체가 서지 않게. 정의를 고르지 않는 것은 그대로).
 /// </summary>
 public static class CatalogRead
 {
@@ -63,16 +64,23 @@ public static class CatalogRead
         var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["@today"] = ClaimText.Day(today) };
         var rows = new List<PrescriptionCode>();
         var seen = new Dictionary<string, PrescriptionCode>(StringComparer.OrdinalIgnoreCase);
+        var ambiguous = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in ReadOnlyGuard.Query(db, Sql.PrescriptionCatalogSql, args, Sql.PrescriptionCatalogTimeout))
         {
             string code = ClaimText.Cell(row, 0), name = ClaimText.Cell(row, 1), standard = ClaimText.Cell(row, 2);
             var kind = Classify(ClaimText.Cell(row, 3), ClaimText.Cell(row, 4), ClaimText.Cell(row, 5));
-            // 원본 invalid_catalog
-            if (!ValidCode(code, false) || !ValidCode(standard, true) || !ValidName(name)) throw Failed();
+            // 원본 invalid_catalog: 코드 글자가 틀리면 어느 코드인지 믿을 수 없어 그 줄만 뺀다(AC-10201.2)
+            if (!ValidCode(code, false)) continue;
+            // 코드는 바른데 정의(이름·표준코드)가 틀리면 그 코드를 통째로 뺀다: 같은 코드의 바른 줄 하나만 남겨 고르는 셈이 되지 않게(AC-10201.3)
+            if (!ValidCode(standard, true) || !ValidName(name))
+            {
+                ambiguous.Add(code);
+                continue;
+            }
             if (seen.TryGetValue(code, out var previous))
             {
-                // 원본 ambiguous_catalog: 겹치는 정의가 정렬 차례만으로 다른 약·시술을 고르면 안 된다
-                if (previous.Code != code || previous.Name != name || previous.StandardCode != standard || previous.Kind != kind) throw Failed();
+                // 원본 ambiguous_catalog: 겹치는 정의가 정렬 차례만으로 다른 약·시술을 고르면 안 된다 → 그 코드를 통째로 뺀다(AC-10201.3)
+                if (previous.Code != code || previous.Name != name || previous.StandardCode != standard || previous.Kind != kind) ambiguous.Add(code);
                 continue;
             }
             if (rows.Count >= MaximumPrescriptions) throw Failed();
@@ -80,7 +88,8 @@ public static class CatalogRead
             seen.Add(code, entry);
             rows.Add(entry);
         }
-        // 원본 empty_catalog
+        if (ambiguous.Count > 0) rows.RemoveAll(entry => ambiguous.Contains(entry.Code));
+        // 원본 empty_catalog(AC-10201.4)
         if (rows.Count == 0) throw Failed();
         return rows;
     }
@@ -95,8 +104,10 @@ public static class CatalogRead
         {
             var code = ClaimText.Cell(row, 0).ToUpperInvariant();
             var name = ClaimText.Cell(row, 1);
+            // 코드마다 첫 줄만 본다(원본): 첫 줄이 틀리면 그 코드는 빠진다
             if (!seen.Add(code)) continue;
-            if (!LaCodeShape.IsMatch(code) || !ValidLaName(name)) throw Failed();
+            // 모양이 틀린 줄은 멈추지 않고 뺀다(AC-10201.5)
+            if (!LaCodeShape.IsMatch(code) || !ValidLaName(name)) continue;
             if (!IsNerveBlockName(name)) continue;
             if (rows.Count >= MaximumLa) throw Failed();
             bool active;
@@ -106,7 +117,7 @@ public static class CatalogRead
             }
             catch (Exception e) when (e is FormatException || e is InvalidCastException)
             {
-                throw Failed();
+                continue;
             }
             rows.Add(new LaCode(code, name, active));
         }
@@ -137,7 +148,7 @@ public static class CatalogRead
             || value.Equals("prototype", StringComparison.OrdinalIgnoreCase)) return false;
         foreach (var ch in value)
         {
-            if (!char.IsLetter(ch) && !char.IsNumber(ch) && " ._+-*(),/".IndexOf(ch) < 0) return false;
+            if (!char.IsLetter(ch) && !char.IsNumber(ch) && " !._+-*(),/".IndexOf(ch) < 0) return false;
         }
         return true;
     }
