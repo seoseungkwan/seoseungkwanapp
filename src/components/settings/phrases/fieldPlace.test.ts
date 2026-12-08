@@ -34,6 +34,11 @@ describe('AC-9306.2 출처 표와 설정 화면 이름', () => {
     expect(Object.keys(PHRASE_TAB_LABELS).sort()).toEqual(TABS.map((tab) => tab.key).sort())
   })
 
+  it("AC-10504.1: 묶음 단추 마지막은 '지난 메모'(키 book)이고 출처 표 이름과 같다", () => {
+    expect(TABS.at(-1)).toEqual({ key: 'book', label: '지난 메모' })
+    expect(PHRASE_TAB_LABELS.book).toBe(TABS.at(-1)?.label)
+  })
+
   it('AC-9306.2: FIELD_PLACE의 탭 이름은 그 탭 키의 묶음 단추 이름과 같다', () => {
     for (const [field, place] of Object.entries(FIELD_PLACE)) {
       expect(TABS.find((tab) => tab.key === place.tab)?.label, field).toBe(place.tabLabel)

@@ -3,15 +3,17 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
-import { WriteOnly } from '@/components/shell/viewing'
+import { useViewing, ViewWritable, WriteOnly } from '@/components/shell/viewing'
 import { useRxCatalog } from '@/components/stats/useRxCatalog'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { fieldPlace, neutralPhrases, overLearnLimit, personalHit, validatePhrases, type LearnRule, type LearnWait, type PhraseDiffRow, type PhraseError, type Phrases, type PhraseTab } from '@/lib/precheck/memo'
-import { readHospitalSettings, startHospitalSettings, writeHospitalSettings } from '@/lib/storage/claimSettings'
+import { adminSavePhrases, readHospitalSettings, startHospitalSettings, writeHospitalSettings } from '@/lib/storage/claimSettings'
+import { readMemoBook } from '@/lib/storage/memoBook'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { buildCodeRows } from './codeCatalog'
 import { BasicTab } from './phrases/BasicTab'
+import { BookTab, type BookState } from './phrases/BookTab'
 import { CodesTab, undecidedCodes } from './phrases/CodesTab'
 import { ErrorList } from './phrases/fields'
 import { LearnTab } from './phrases/LearnTab'
@@ -33,8 +35,12 @@ import { ReadOnlyFields } from './ReadOnlyFields'
 // 병원 설정 줄이 없거나 검사를 지나지 못하면 잠금 칸이고 저장 단추가 없다(AC-018.18). 잠금 칸은 파란 안내 + [처음 질문 하기](/settings/first-run)·[기본 문구로 바로 시작](중립 기본 문구로
 // 줄을 만들고 다시 읽는다)이다(clinic-profile AC-6607.1·AC-6607.2, design.md 9절). Worker 답 없이 같은 판단을 한다. 환자 자료가 오지 않는다.
 // 묶음 '차트 줄임말'(chartWords, AC-6612.1)은 '메모 시험' 앞에 있다. 숨어 있던 칸(AC-6613)은 사유 문장·시술별 문구와 약 묶음에 있다.
-// 보는 중(admin-view AC-8011.3, 관리자가 다른 의원을 읽기만)에는 [처음 질문 다시 하기]·[처음 질문 하기]·[기본 문구로 바로 시작]·저장 줄을 그리지 않고(WriteOnly)
-// 고치는 묶음의 칸을 막는다(ReadOnlyFields, 처방코드 묶음은 그 안에서 표만). 묶음 단추·'메모 시험'(이 화면에서만 만들어 보는 글)은 그대로다
+// 보는 중(admin-view AC-8011.3, 관리자가 다른 의원을 읽기만)에는 [처음 질문 다시 하기]·[처음 질문 하기]·[기본 문구로 바로 시작]을 그리지 않는다(WriteOnly).
+// memo-book(AC-10505.1·AC-10505.2, ADR-070): 보는 중에도 묶음 단추 · 묶음 판 · 바뀐 부분 · 오류 · 저장 줄은 ViewWritable 안이라 열려 있고(머리의 '처음 질문 다시 하기'는 밖이라 숨긴 채),
+// 묶음 위에 관리자 안내 칸이 있다. [이대로 저장]은 같은 저장 순서(검사 · 다시 읽기 · 고친 칸만 얹기 · 한도 · 개인정보)를 거친 뒤 쓰기만 갈린다 —
+// 보는 중이면 정의자 함수 admin_save_hospital_phrases(adminSavePhrases, 그 의원 phrases만), 아니면 지금 writeHospitalSettings. 바뀐 부분 제목 · 성공 글만 보는 중 글이다
+// 묶음 '지난 메모'(memo-book AC-10504, 끝 묶음): 읽기가 끝나면 readMemoBook을 한 번 읽어(보는 중이면 그 의원 장) 묶음 수 칩과 BookTab에 준다.
+// [이 코드 문구 고치기]는 처방코드 묶음을 그 코드 찾기로 연다(find, 다른 묶음을 고르면 비운다)
 // 묶음 '학습'(claim-learn AC-9304.1, '메모 시험' 뒤): 학습 목록을 draft에서 켜고 끄고 고치고 지운다. 저장은 같은 [저장] → 바뀐 부분 표이고,
 // 쓸 때는 내가 고친·지운 학습만 그때 읽은 학습 목록에 얹는다(다른 PC가 더한 학습·센 남은 확인은 남는다). 학습이 한도를 넘으면 쓰지 않고 학습 묶음을 연다(AC-9304.3).
 // claim-memo-tune(design.md 7-2절): 고친 학습도 마지막 쓴 날·잇달아 고침은 그때 서버 값이고, 꺼져 보이던 학습을 켠 것만 내 값이다. 후보는 내가 지운 것만 지운다.
@@ -61,6 +67,7 @@ export const TABS: readonly { key: Tab; label: string }[] = [
   { key: 'words', label: '차트 줄임말' },
   { key: 'try', label: '메모 시험' },
   { key: 'learn', label: '학습' },
+  { key: 'book', label: '지난 메모' },
 ]
 
 const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'drugWrap', 'drugUnit', 'drugQty']
@@ -231,6 +238,13 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
   const [limitHit, setLimitHit] = useState(false)
   /** 저장이 학습의 개인정보 모양으로 막혔다(AC-9301.5) */
   const [personal, setPersonal] = useState(false)
+  /** 보는 의원(관리자가 그 의원 병원 문구를 고친다, memo-book AC-10505). 보지 않으면 null */
+  const viewing = useViewing()
+  /** 지난 메모 장(memo-book AC-10504) */
+  const [book, setBook] = useState<BookState>({ kind: 'loading' })
+  const bookAsked = useRef(false)
+  /** 처방코드 묶음을 열 때 찾기 칸에 넣을 코드([이 코드 문구 고치기], AC-10504.5) */
+  const [find, setFind] = useState<string | null>(null)
 
   const read = useCallback(async () => {
     setLoad({ kind: 'loading' })
@@ -253,6 +267,23 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
   useEffect(() => {
     void read()
   }, [read])
+
+  const readBook = useCallback(async () => {
+    setBook({ kind: 'loading' })
+    try {
+      const stored = await readMemoBook(supabaseBrowser())
+      setBook(stored ? { kind: 'ready', book: stored.book, updatedAt: stored.updatedAt } : { kind: 'none' })
+    } catch {
+      setBook({ kind: 'failed' })
+    }
+  }, [])
+
+  // 지난 메모는 병원 문구 읽기가 처음 끝났을 때 한 번 읽는다([다시 불러오기]는 BookTab이 부른다)
+  useEffect(() => {
+    if (load.kind !== 'ready' || bookAsked.current) return
+    bookAsked.current = true
+    void readBook()
+  }, [load.kind, readBook])
 
   const { open: openCatalog } = catalog
   useEffect(() => {
@@ -285,10 +316,17 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
 
   useEffect(() => () => clearTimeout(flashTimer.current), [])
 
-  /** 묶음 고르기(단추·글쇠). 주소로 연 학습 강조는 끝낸다 */
+  /** 묶음 고르기(단추·글쇠). 주소로 연 학습 강조와 처방코드 찾기 값은 끝낸다 */
   const pickTab = (key: Tab) => {
     setFlashLearn(null)
+    setFind(null)
     setTab(key)
+  }
+
+  /** [이 코드 문구 고치기](AC-10504.5): 처방코드 묶음을 그 코드 찾기 · 전체로 연다 */
+  const openCode = (code: string) => {
+    pickTab('codes')
+    setFind(code)
   }
 
   const recentRows = useMemo(() => (saved && catalog.state === 'ready' ? buildCodeRows(catalog.days, saved, today, 'recent') : []), [saved, catalog.state, catalog.days, today])
@@ -358,7 +396,10 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
       setErrors(checked.errors)
       setConfirm(null)
       const first = checked.errors.map((error) => tabOf(error.path)).find((key) => key !== null)
-      if (first) setTab(first)
+      if (first) {
+        setFind(null)
+        setTab(first)
+      }
       return
     }
     setErrors([])
@@ -398,7 +439,9 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
         setErrors(merged.errors)
         return
       }
-      await writeHospitalSettings(sb, { phrases: merged.value, dxLinks: now.dxLinks })
+      // 보는 중이면 그 의원 phrases만 정의자 함수로(AC-10505.2), 아니면 지금처럼 내 줄에 상병 연결표와 함께
+      if (viewing) await adminSavePhrases(sb, merged.value)
+      else await writeHospitalSettings(sb, { phrases: merged.value, dxLinks: now.dxLinks })
       opened.current = merged.value
       setSaved(merged.value)
       // 저장하는 동안 더 고친 것은 남긴다
@@ -441,7 +484,13 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
       )}
       {load.kind === 'blocked' && <StartChoice busy={starting} failed={startFailed} onStart={() => void start()} />}
       {load.kind === 'ready' && draft && (
-        <>
+        <ViewWritable>
+          {viewing && (
+            <div className="rounded-control border border-accent-soft bg-accent-soft px-4 py-3 text-small text-ink-2">
+              <b className="font-semibold text-ink">{viewing.name}</b>
+              {' · 관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.'}
+            </div>
+          )}
           <div role="tablist" aria-label="병원 문구 묶음" onKeyDown={onTabKeyDown} className="flex flex-wrap border-b border-line">
             {TABS.map((t) => {
               const on = t.key === tab
@@ -470,12 +519,21 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
                       <span className="sr-only">새 코드 {newCodes}개</span>
                     </>
                   )}
+                  {t.key === 'book' && book.kind === 'ready' && (
+                    <>
+                      {' '}
+                      <span aria-hidden="true" className={ds.chip.neutral}>
+                        {book.book.groups.length}
+                      </span>
+                      <span className="sr-only">처방 묶음 {book.book.groups.length}개</span>
+                    </>
+                  )}
                 </button>
               )
             })}
           </div>
           <div ref={panelRef} role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>
-            {tab !== 'codes' && tab !== 'try' && (
+            {tab !== 'codes' && tab !== 'try' && tab !== 'book' && (
               <ReadOnlyFields>
                 {tab === 'basic' && <BasicTab draft={draft} errors={errors} onChange={update} />}
                 {tab === 'proc' && <ProcTab draft={draft} errors={errors} onChange={update} />}
@@ -485,10 +543,19 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
                 {tab === 'learn' && <LearnTab draft={draft} errors={errors} onChange={update} today={today} flashId={flashLearn} limit={limitHit} />}
               </ReadOnlyFields>
             )}
-            {tab === 'codes' && <CodesTab draft={draft} saved={saved ?? draft} errors={errors} onChange={update} days={catalog.days} state={catalog.state} today={today} onRetry={catalog.retry} />}
+            {tab === 'codes' && <CodesTab draft={draft} saved={saved ?? draft} errors={errors} onChange={update} days={catalog.days} state={catalog.state} today={today} onRetry={catalog.retry} find={find} />}
             {tab === 'try' && <TryTab draft={draft} text={tryText} onText={setTryText} />}
+            {tab === 'book' && <BookTab state={book} viewingName={viewing?.name ?? null} onRetry={() => void readBook()} onOpenCode={openCode} />}
           </div>
-          {confirm && <SaveDiff rows={confirm.rows} busy={saving} onConfirm={() => void save(confirm.value)} onCancel={() => setConfirm(null)} />}
+          {confirm && (
+            <SaveDiff
+              rows={confirm.rows}
+              busy={saving}
+              title={viewing ? `${viewing.name} 병원 문구에 저장할까요?` : undefined}
+              onConfirm={() => void save(confirm.value)}
+              onCancel={() => setConfirm(null)}
+            />
+          )}
           {errors.length > 0 && (
             <div className="flex flex-col gap-1">
               <p className={ds.fieldError}>틀린 칸이 {errors.length}개 있어요. 칸 아래 글을 보고 고쳐 주세요.</p>
@@ -502,11 +569,16 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
               <button type="button" className={ds.button.primary} aria-busy={saving || undefined} onClick={askSave}>
                 {saveFailed ? '다시 저장' : '저장'}
               </button>
+              {viewing && <span className="text-caption text-muted">{`${viewing.name} 설정으로 저장돼요.`}</span>}
               {nothing && <span role="status" className="text-small text-ink-2">바뀐 것이 없어요</span>}
-              {savedNote && <span role="status" className="text-small text-ink-2">저장했어요. 다음에 만드는 메모부터 바뀌어요.</span>}
+              {savedNote && (
+                <span role="status" className="text-small text-ink-2">
+                  {viewing ? `저장했어요. ${viewing.name}이 다음에 만드는 메모부터 바뀌어요.` : '저장했어요. 다음에 만드는 메모부터 바뀌어요.'}
+                </span>
+              )}
             </div>
           </WriteOnly>
-        </>
+        </ViewWritable>
       )}
     </section>
   )

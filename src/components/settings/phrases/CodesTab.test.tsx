@@ -237,3 +237,40 @@ describe('AC-6608.5 약 역할 고르기', () => {
     expect(latest.CODEMAP.A55).toEqual({ n: '소론도정', k: 'drug', rg: null, steroid: true })
   })
 })
+
+// memo-book AC-10504.5: [지난 메모]의 [이 코드 문구 고치기]가 찾기 칸을 그 코드로 채워 '전체'로 넓혀 연다. CodesTab은 묶음을 옮길 때마다 새로 그려져 처음 값만 쓴다
+describe('AC-10504.5 처음 찾기(find)', () => {
+  function Found({ find }: { find?: string | null }) {
+    const [draft, setDraft] = useState(ourClinicPhrases)
+    return <CodesTab draft={draft} saved={draft} errors={[]} onChange={setDraft} days={DAYS} state="ready" today={TODAY} onRetry={() => {}} find={find} />
+  }
+
+  it('AC-10504.5: find를 주면 찾기 칸이 그 코드로 채워지고 전체 기간으로 넓혀 그 코드 줄만 보인다', () => {
+    render(<Found find="OLD1" />)
+    expect((screen.getByRole('textbox', { name: '코드나 이름으로 찾기' }) as HTMLInputElement).value).toBe('OLD1')
+    expect(screen.getByRole('button', { name: '최근 3개월만' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '전체 보기' })).toBeNull()
+    expect(screen.getByText(`저장된 통계 전체 기간에 처방된 코드와 사전 코드 ${DICTIONARY + 3}개`)).toBeTruthy()
+    expect(codes()).toEqual(['OLD1'])
+  })
+
+  it('AC-10504.5: find가 없거나 null이면 지금처럼 빈 찾기 칸 · 최근 3개월이다', () => {
+    for (const find of [undefined, null]) {
+      render(<Found find={find} />)
+      expect((screen.getByRole('textbox', { name: '코드나 이름으로 찾기' }) as HTMLInputElement).value).toBe('')
+      expect(screen.getByRole('button', { name: '전체 보기' })).toBeTruthy()
+      expect(codes()).not.toContain('OLD1')
+      cleanup()
+    }
+  })
+
+  it('AC-10504.5: 처음 값만 쓴다 — 찾기 칸을 지우고 고쳐도 그대로 남는다', async () => {
+    const user = userEvent.setup()
+    render(<Found find="KK090" />)
+    const box = screen.getByRole('textbox', { name: '코드나 이름으로 찾기' })
+    await user.clear(box)
+    await user.type(box, 'A55')
+    expect((box as HTMLInputElement).value).toBe('A55')
+    expect(codes()).toEqual(['A55'])
+  })
+})

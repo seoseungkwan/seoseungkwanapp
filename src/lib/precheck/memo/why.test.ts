@@ -66,8 +66,9 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
     ])
   })
 
-  it('AC-9306.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고, 모르는 칸은 null이다', () => {
-    expect(PHRASE_TAB_LABELS).toEqual({ basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습' })
+  it('AC-9306.1·AC-10504.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고(끝 탭은 memo-book의 지난 메모), 모르는 칸은 null이다', () => {
+    expect(PHRASE_TAB_LABELS).toEqual({ basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습', book: '지난 메모' })
+    expect(Object.keys(PHRASE_TAB_LABELS).at(-1)).toBe('book')
     expect(FIELD_PLACE.ts).toEqual({ ...PROC, label: '건초내주사' })
     expect(FIELD_PLACE.tsWords).toEqual({ ...PROC, label: '건초내주사로 알아볼 차트 말' })
     expect(FIELD_PLACE.itv).toEqual({ tab: 'reason', tabLabel: '사유 문장', label: '주사 간격 사유' })

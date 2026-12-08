@@ -8,9 +8,9 @@ import type { MemoCode, Phrases } from './types'
 // 두 곳이 같은지는 TASK-7의 fieldPlace.test.ts가 본다
 
 /** 설정 › 병원 문구의 탭 키(주소 ptab 값) */
-export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'try' | 'learn'
-/** 탭 키 → 탭 이름(설정 화면 TABS 그대로, '학습'은 claim-learn이 더하는 탭) */
-export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = { basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습' }
+export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'try' | 'learn' | 'book'
+/** 탭 키 → 탭 이름(설정 화면 TABS 그대로, '학습'은 claim-learn, 끝 '지난 메모'는 memo-book AC-10504.1이 더하는 탭 — 칸이 없어 FIELD_PLACE에는 없다) */
+export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = { basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습', book: '지난 메모' }
 
 /** 설정 칸 하나의 자리: 탭 키·탭 이름·칸 이름 */
 export type FieldPlace = { tab: PhraseTab; tabLabel: string; label: string }
