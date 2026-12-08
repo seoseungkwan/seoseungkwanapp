@@ -31,7 +31,7 @@ internal static class Program
         try
         {
             var table = CommandTable.LoadEmbedded();
-            var dispatcher = new Dispatcher(table, log.Write);
+            var dispatcher = new Dispatcher(table, log.Write, log.WriteStep);
             Hello.Register(dispatcher, table);
             BitCommands.Register(dispatcher, HelperServices.Create());
             Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create());

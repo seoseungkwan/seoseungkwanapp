@@ -70,36 +70,40 @@ public static class ClaimMonthPayload
         // 명령 표가 기간을 35일로 막지만 처리기도 원본 RxHistory 한도(400일)를 한 번 더 본다. 나눠 읽지 않는다
         if (from > to || (to - historyFrom).TotalDays > RxHistoryRead.MaximumDays) throw new ProtocolException(ErrorCodes.BadMessage);
 
-        using var hospital = HospitalGate.Open(services);
+        using var hospital = Step(ClaimSteps.Gate, () => HospitalGate.Open(services));
         var registration = hospital.Registration;
         var db = hospital.Db;
         var install = db.Target.InstallPath;
         var today = services.Today().Date;
         var trendFrom = today.AddDays(-TrendDaysBefore);
 
-        var screens = services.Screens ?? throw new BitException(BitErrors.ExportFailed);
-        var menu = StatsMenu.Parse(screens.ReadMenu(install));
-        var user = login.Ensure(services.Login, install);
-        try
+        var tables = Step(ClaimSteps.Screens, () =>
         {
-            StatsAccess.Check(db, user, registration.Scope, menu, StatsScreens.Keys);
-        }
-        catch (BitException)
-        {
-            login.Forget();
-            throw;
-        }
+            var screens = services.Screens ?? throw new BitException(BitErrors.ExportFailed);
+            var menu = StatsMenu.Parse(screens.ReadMenu(install));
+            var user = login.Ensure(services.Login, install);
+            try
+            {
+                StatsAccess.Check(db, user, registration.Scope, menu, StatsScreens.Keys);
+            }
+            catch (BitException)
+            {
+                login.Forget();
+                throw;
+            }
 
-        var tables = new List<IReadOnlyList<IReadOnlyDictionary<string, string>>>();
-        foreach (var key in StatsScreens.Keys)
-        {
-            tables.Add(GridRows.FromSheet(key, screens.Read(install, user, StatsScreens.Of(key), from, to, StatsScreens.ReadTimeout)));
-        }
-        var history = RxHistoryRead.Read(db, registration.Scope, historyFrom, from, to);
-        var trend = DxTrendRead.Read(db, registration.Scope, trendFrom, today);
-        var codes = CatalogRead.Prescriptions(db, today);
-        var la = CatalogRead.La(db, today);
-        var doctors = ReadDoctors(db, registration.Scope, from, to);
+            var read = new List<IReadOnlyList<IReadOnlyDictionary<string, string>>>();
+            foreach (var key in StatsScreens.Keys)
+            {
+                read.Add(GridRows.FromSheet(key, screens.Read(install, user, StatsScreens.Of(key), from, to, StatsScreens.ReadTimeout)));
+            }
+            return read;
+        });
+        var history = Step(ClaimSteps.History, () => RxHistoryRead.Read(db, registration.Scope, historyFrom, from, to));
+        var trend = Step(ClaimSteps.Trend, () => DxTrendRead.Read(db, registration.Scope, trendFrom, today));
+        var codes = Step(ClaimSteps.Catalog, () => CatalogRead.Prescriptions(db, today));
+        var la = Step(ClaimSteps.La, () => CatalogRead.La(db, today));
+        var doctors = Step(ClaimSteps.Doctors, () => ReadDoctors(db, registration.Scope, from, to));
 
         return Write(writer =>
         {
@@ -121,6 +125,22 @@ public static class ClaimMonthPayload
             Catalog(writer, codes, la);
             Doctors(writer, doctors);
         });
+    }
+
+    /// <summary>
+    /// 한 단계를 읽고, 비트 읽기 오류(BitException)면 그 단계 낱말을 달아 다시 던진다(claim-code-chars AC-10202.1).
+    /// 웹으로 가는 답(오류 번호 하나)은 그대로이고 단계는 도우미 기록에만 쓰인다. 이미 단계가 달린 오류·다른 예외는 그대로 둔다.
+    /// </summary>
+    private static T Step<T>(string step, Func<T> read)
+    {
+        try
+        {
+            return read();
+        }
+        catch (BitException e) when (e.Step == null)
+        {
+            throw new BitException(e.Code, step);
+        }
     }
 
     /// <summary>진료의 코드 길이 한도(통계 StatsExtra·Worker isCode와 같다). 넘으면 E-BIT-READ-FAILED.</summary>

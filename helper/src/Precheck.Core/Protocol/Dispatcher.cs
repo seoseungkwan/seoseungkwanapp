@@ -7,6 +7,7 @@ namespace Precheck.Core.Protocol;
 /// 메시지 하나를 봉투로 풀고 → v·명령 표로 검사하고 → 처리기를 부른다.
 /// 막히면 아무 처리기도 부르지 않고 error 답을 보낸다 (AC-001.1·AC-001.2).
 /// 기록(log)에는 명령 이름(표에 없으면 "unknown")과 오류 번호만 넘긴다 (AC-001.6).
+/// 오류에 멈춘 단계가 달려 있고 단계 받는 곳(stepLog)이 있으면 그쪽에 (이름, 번호, 단계)를 한 번만 넘긴다(claim-code-chars AC-10202.1·.3).
 /// </summary>
 public sealed class Dispatcher
 {
@@ -14,13 +15,15 @@ public sealed class Dispatcher
 
     private readonly CommandTable table;
     private readonly Action<string?, string?>? log;
+    private readonly Action<string?, string?, string?>? stepLog;
     private readonly Dictionary<string, Action<Request, IReplySink>> handlers =
         new Dictionary<string, Action<Request, IReplySink>>(StringComparer.Ordinal);
 
-    public Dispatcher(CommandTable table, Action<string?, string?>? log = null)
+    public Dispatcher(CommandTable table, Action<string?, string?>? log = null, Action<string?, string?, string?>? stepLog = null)
     {
         this.table = table ?? throw new ArgumentNullException(nameof(table));
         this.log = log;
+        this.stepLog = stepLog;
     }
 
     /// <summary>표에 있는 명령에만 처리기를 붙인다.</summary>
@@ -52,6 +55,7 @@ public sealed class Dispatcher
 
         var name = table.Has(request.Cmd) ? request.Cmd : UnknownName;
         string? failed = null;
+        string? step = null;
         try
         {
             if (request.V != table.Protocol) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
@@ -62,6 +66,7 @@ public sealed class Dispatcher
         catch (HelperException e)
         {
             failed = e.Code;
+            step = e.Step;
         }
         catch (Exception e)
         {
@@ -71,15 +76,16 @@ public sealed class Dispatcher
 
         if (failed != null)
         {
-            Reply(sink, request.Id, name, failed);
+            Reply(sink, request.Id, name, failed, step);
             return;
         }
         log?.Invoke(name, null);
     }
 
-    private void Reply(IReplySink sink, string id, string? name, string code)
+    private void Reply(IReplySink sink, string id, string? name, string code, string? step = null)
     {
-        log?.Invoke(name, code);
+        if (step != null && stepLog != null) stepLog(name, code, step);
+        else log?.Invoke(name, code);
         sink.Send(Envelope.Error(id, code));
     }
 

@@ -8,7 +8,7 @@ namespace Precheck.Helper;
 
 /// <summary>
 /// 진단 기록: %LOCALAPPDATA%\Seoseungkwan\PrecheckHelper\logs\helper-YYYYMMDD.log 에 LogLine 한 줄씩 (AC-001.6).
-/// 시각·명령 이름·오류 번호만 쓴다. 요청 내용·예외 글은 받지도 않는다. 기록이 안 되면 조용히 넘어간다
+/// 시각·명령 이름·오류 번호(claim.month 비트 읽기 오류면 정해 둔 단계 낱말 하나 더)만 쓴다. 요청 내용·예외 글은 받지도 않는다. 기록이 안 되면 조용히 넘어간다
 /// (표준 출력·표준 오류에는 아무것도 쓰지 않는다).
 /// </summary>
 internal sealed class DiagnosticLog
@@ -31,13 +31,18 @@ internal sealed class DiagnosticLog
         }
     }
 
-    public void Write(string? cmd, string? code)
+    public void Write(string? cmd, string? code) => Append(now => LogLine.Format(now, cmd, code));
+
+    /// <summary>claim.month가 멈춘 단계까지 한 줄(claim-code-chars AC-10202.1). 단계는 LogLine이 정해 둔 낱말로만 쓴다.</summary>
+    public void WriteStep(string? cmd, string? code, string? step) => Append(now => LogLine.Format(now, cmd, code, step));
+
+    private void Append(Func<DateTimeOffset, string> format)
     {
         if (folder == null) return;
         try
         {
             var now = DateTimeOffset.Now;
-            var line = LogLine.Format(now, cmd, code) + "\r\n";
+            var line = format(now) + "\r\n";
             var file = Path.Combine(folder, "helper-" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
             lock (gate)
             {

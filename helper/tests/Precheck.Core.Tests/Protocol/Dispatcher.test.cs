@@ -313,4 +313,51 @@ public class DispatcherTests
 
         Assert.Throws<ArgumentException>(() => dispatcher.Register("nope", (request, sink) => { }));
     }
+
+    private sealed class StepThrower : HelperException
+    {
+        public StepThrower(string code, string? step) : base(code, step) { }
+    }
+
+    [Fact(DisplayName = "AC-10202.1 단계가 달린 오류면 답은 오류 번호 하나 그대로이고 기록은 단계 받는 곳에 (이름, 번호, 단계) 한 번만")]
+    public void StepErrorGoesToStepLog()
+    {
+        var plain = new System.Collections.Generic.List<string>();
+        var steps = new System.Collections.Generic.List<string>();
+        var dispatcher = new Dispatcher(Table, (name, code) => plain.Add(name + " " + code), (name, code, step) => steps.Add(name + " " + code + " " + step));
+        dispatcher.Register("claim.month", (request, sink) => throw new Precheck.Core.Bit.BitException("E-BIT-READ-FAILED", "catalog"));
+
+        var reply = HandleOne(dispatcher, Requests.Envelope("claim.month", October, id: "r-1"));
+
+        AssertError(reply, "r-1", "E-BIT-READ-FAILED");
+        Assert.Equal(new[] { "claim.month E-BIT-READ-FAILED catalog" }, steps);
+        Assert.Empty(plain);
+    }
+
+    [Fact(DisplayName = "AC-10202.3 단계 없는 오류(비트 밖 HelperException·단계 없는 BitException)는 지금처럼 (이름, 번호) 기록, 단계 받는 곳은 부르지 않음")]
+    public void PlainErrorsKeepPlainLog()
+    {
+        var plain = new System.Collections.Generic.List<string>();
+        var steps = new System.Collections.Generic.List<string>();
+        var dispatcher = new Dispatcher(Table, (name, code) => plain.Add(name + " " + code), (name, code, step) => steps.Add(name + " " + code + " " + step));
+        dispatcher.Register("claim.month", (request, sink) => throw new HelperException("E-BRIDGE-BAD-REPLY"));
+        dispatcher.Register("claim.dates", (request, sink) => throw new Precheck.Core.Bit.BitException("E-BIT-READ-FAILED"));
+
+        AssertError(HandleOne(dispatcher, Requests.Envelope("claim.month", October, id: "r-1")), "r-1", "E-BRIDGE-BAD-REPLY");
+        AssertError(HandleOne(dispatcher, Requests.Envelope("claim.dates", October, id: "r-2")), "r-2", "E-BIT-READ-FAILED");
+
+        Assert.Equal(new[] { "claim.month E-BRIDGE-BAD-REPLY", "claim.dates E-BIT-READ-FAILED" }, plain);
+        Assert.Empty(steps);
+    }
+
+    [Fact(DisplayName = "AC-10202.3 단계 받는 곳을 주지 않은 Dispatcher는 단계가 달린 오류도 지금처럼 (이름, 번호)로 기록한다")]
+    public void NoStepLogFallsBack()
+    {
+        var plain = new System.Collections.Generic.List<string>();
+        var dispatcher = new Dispatcher(Table, (name, code) => plain.Add(name + " " + code));
+        dispatcher.Register("claim.month", (request, sink) => throw new StepThrower("E-BIT-READ-FAILED", "la"));
+
+        AssertError(HandleOne(dispatcher, Requests.Envelope("claim.month", October, id: "r-1")), "r-1", "E-BIT-READ-FAILED");
+        Assert.Equal(new[] { "claim.month E-BIT-READ-FAILED" }, plain);
+    }
 }

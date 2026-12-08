@@ -36,7 +36,17 @@ public class HelperException : Exception
         Code = code;
     }
 
+    /// <summary>오류 번호와 멈춘 단계(claim-code-chars AC-10202.1). 단계는 기록에만 쓰고 예외 메시지에는 싣지 않는다.</summary>
+    protected HelperException(string code, string? step)
+        : this(code)
+    {
+        Step = step;
+    }
+
     public string Code { get; }
+
+    /// <summary>멈춘 단계(정해 둔 낱말, ClaimSteps). claim.month 비트 읽기 오류에만 달린다. 없으면 null.</summary>
+    public string? Step { get; }
 }
 
 /// <summary>메시지 틀·봉투·명령 표 검사에서 막힌 것. 바른 요청 id를 알면 함께 싣는다(오류 답에 쓴다).</summary>

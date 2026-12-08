@@ -47,4 +47,7 @@ public static class BitErrors
 public sealed class BitException : HelperException
 {
     public BitException(string code) : base(code) { }
+
+    /// <summary>claim.month가 멈춘 단계를 단다(ClaimMonthPayload만, AC-10202.1).</summary>
+    public BitException(string code, string? step) : base(code, step) { }
 }

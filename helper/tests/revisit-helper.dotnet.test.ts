@@ -131,14 +131,14 @@ describe('REQ-9713 열쇠 창 · 열쇠 저장 · 등록 · 기록 줄', () => {
     expect(count(tests, 'DisplayName = "AC-9713.3')).toBeGreaterThanOrEqual(2)
   })
 
-  it('AC-9713.5 Program.cs는 메시지 고리 전에 RevisitCommands.Register 한 줄로 revisit.* 넷을 붙이고, 기록은 log.Write(이름, 번호)뿐', () => {
+  it('AC-9713.5 Program.cs는 메시지 고리 전에 RevisitCommands.Register 한 줄로 revisit.* 넷을 붙이고, 기록은 log.Write(이름, 번호) · log.WriteStep(이름, 번호, 정해 둔 단계)뿐', () => {
     const program = code('Precheck.Helper', 'Program.cs')
     expect(program).toContain('using Precheck.Core.Revisit;')
     expect(count(program, 'RevisitCommands.Register(')).toBe(1)
     const register = program.indexOf('RevisitCommands.Register(dispatcher, RevisitHelperServices.Create())')
     expect(register).toBeGreaterThan(-1)
     expect(register).toBeLessThan(program.indexOf('MessageLoop.Run('))
-    expect(program).toContain('new Dispatcher(table, log.Write)')
+    expect(program).toContain('new Dispatcher(table, log.Write, log.WriteStep)')
   })
 
   it('AC-9713.5 도우미 입구와 같은 표(embedded)에 revisit.* 넷이 모두 붙고 기록 줄은 (명령 이름, 오류 번호)뿐', () => {

@@ -468,4 +468,79 @@ public class ClaimMonthTests
             Assert.Empty(rig.Screens.Calls);
         }
     }
+
+    private static (string Error, List<string> Plain, List<string> Steps) RunLogged(BitServices services)
+    {
+        var plain = new List<string>();
+        var steps = new List<string>();
+        var dispatcher = new Dispatcher(CommandTable.LoadEmbedded(), (name, code) => plain.Add(name + " " + (code ?? "-")), (name, code, step) => steps.Add(name + " " + code + " " + step));
+        BitCommands.Register(dispatcher, services);
+        var replies = Dispatch.Run(dispatcher, "claim.month", "2026-10-01", "2026-10-31");
+        return (replies.Count == 1 && replies[0].GetProperty("type").GetString() == "error" ? Dispatch.OnlyError(replies) : "", plain, steps);
+    }
+
+    public static IEnumerable<object[]> FailingSteps()
+    {
+        yield return new object[] { "history", Sql.HistoryVisitSql };
+        yield return new object[] { "history", Sql.HistoryCodeSql };
+        yield return new object[] { "trend", Sql.TrendCountSql };
+        yield return new object[] { "trend", Sql.TrendPairsSql };
+        yield return new object[] { "trend", Sql.TrendVisitDxSql };
+        yield return new object[] { "catalog", Sql.PrescriptionCatalogSql };
+        yield return new object[] { "la", Sql.LaCatalogSql };
+        yield return new object[] { "doctors", StatsSql.VisitLinesSql };
+        yield return new object[] { "doctors", StatsSql.DoctorNamesSql };
+    }
+
+    [Theory(DisplayName = "AC-10202.1 claim.month 읽기 SQL이 실패하면 웹 답은 오류 번호 하나 그대로, 도우미 기록은 (claim.month, 번호, 멈춘 단계)")]
+    [MemberData(nameof(FailingSteps))]
+    public void SqlFailureLogsStep(string step, string sql)
+    {
+        using var rig = NewRig();
+        rig.Db.Fail(sql, "E-BIT-READ-FAILED");
+        var (error, plain, steps) = RunLogged(rig.Rig.Services);
+        Assert.Equal("E-BIT-READ-FAILED", error);
+        Assert.Equal(new[] { "claim.month E-BIT-READ-FAILED " + step }, steps);
+        Assert.Empty(plain);
+    }
+
+    [Fact(DisplayName = "AC-10202.1 병원 확인(gate)·통계 화면(screens)·처방 목록이 비어 멈춤(catalog)도 그 단계로 기록")]
+    public void GateScreensCatalogSteps()
+    {
+        using (var rig = NewRig(registered: false))
+        {
+            var (error, _, steps) = RunLogged(rig.Rig.Services);
+            Assert.Equal(new[] { "claim.month " + error + " gate" }, steps);
+        }
+        using (var rig = NewRig())
+        {
+            rig.Screens.Fail["47"] = "E-BIT-READ-FAILED";
+            Assert.Equal(new[] { "claim.month E-BIT-READ-FAILED screens" }, RunLogged(rig.Rig.Services).Steps);
+        }
+        using (var rig = NewRig())
+        {
+            rig.Screens.MenuFail = "E-BIT-EXPORT-FAILED";
+            Assert.Equal(new[] { "claim.month E-BIT-EXPORT-FAILED screens" }, RunLogged(rig.Rig.Services).Steps);
+        }
+        using (var rig = NewRig())
+        {
+            rig.Rig.Login.User = null;
+            Assert.Equal(new[] { "claim.month E-BIT-EXPORT-FAILED screens" }, RunLogged(rig.Rig.Services).Steps);
+        }
+        using (var rig = NewRig())
+        {
+            rig.Db.Answer(Sql.PrescriptionCatalogSql, _ => new object?[0][]);
+            Assert.Equal(new[] { "claim.month E-BIT-READ-FAILED catalog" }, RunLogged(rig.Rig.Services).Steps);
+        }
+    }
+
+    [Fact(DisplayName = "AC-10202.3 claim.month가 끝까지 되면 단계 기록 없이 지금처럼 (claim.month, -)")]
+    public void SuccessLogsPlain()
+    {
+        using var rig = NewRig();
+        var (error, plain, steps) = RunLogged(rig.Rig.Services);
+        Assert.Equal("", error);
+        Assert.Equal(new[] { "claim.month -" }, plain);
+        Assert.Empty(steps);
+    }
 }
