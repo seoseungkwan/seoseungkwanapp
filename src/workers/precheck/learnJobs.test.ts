@@ -196,7 +196,8 @@ async function loadAgain(made: Made, load: number, options: { settings?: CheckSe
   await stream(made, `store${load}`, storeJson(options.store ?? {}))
   await jobs.fromScreen({ type: 'loadPart', part: 'store', id: `store${load}`, load } satisfies PrecheckFromScreen)
   await jobs.fromScreen({ type: 'check', check: load, load, visible: DAY, settings: options.settings ?? SETTINGS } satisfies PrecheckFromScreen)
-  expect(posts.at(-1)).toMatchObject({ type: 'check', ok: true })
+  // 점검 답 뒤에 지난 메모 장(memoBook, memo-book AC-10502.1)이 올 수 있어 마지막 check 메시지를 본다
+  expect(posts.filter((m) => m.type === 'check').at(-1)).toMatchObject({ type: 'check', ok: true })
   posts.length = 0
   sent.length = 0
 }
