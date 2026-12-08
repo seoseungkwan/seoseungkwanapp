@@ -109,7 +109,6 @@ public static class CatalogRead
             // 모양이 틀린 줄은 멈추지 않고 뺀다(AC-10201.5)
             if (!LaCodeShape.IsMatch(code) || !ValidLaName(name)) continue;
             if (!IsNerveBlockName(name)) continue;
-            if (rows.Count >= MaximumLa) throw Failed();
             bool active;
             try
             {
@@ -119,6 +118,8 @@ public static class CatalogRead
             {
                 continue;
             }
+            // 한도는 바른 줄만 센다(AC-10201.5): '지금 유효'를 못 읽는 줄은 위에서 이미 빠졌다
+            if (rows.Count >= MaximumLa) throw Failed();
             rows.Add(new LaCode(code, name, active));
         }
         return rows;

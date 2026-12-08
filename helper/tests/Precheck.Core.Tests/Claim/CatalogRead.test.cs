@@ -240,5 +240,9 @@ public class CatalogReadTests
         Assert.Equal(CatalogRead.MaximumLa, CatalogRead.La(new FakeDb().Answer(Sql.LaCatalogSql, _ => Many(10000)), Today).Count);
         var over = new FakeDb().Answer(Sql.LaCatalogSql, _ => Many(10001));
         Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => CatalogRead.La(over, Today)).Code);
+
+        // 10,001번째 줄이 '지금 유효'를 못 읽는 줄이면 바른 줄이 아니므로 한도에 들지 않고 그 줄만 빠진다
+        var badLast = new FakeDb().Answer(Sql.LaCatalogSql, _ => Many(10000).Concat(new[] { new object?[] { "LA99999", "신경차단술(가짜)", "예" } }).ToArray());
+        Assert.Equal(CatalogRead.MaximumLa, CatalogRead.La(badLast, Today).Count);
     }
 }

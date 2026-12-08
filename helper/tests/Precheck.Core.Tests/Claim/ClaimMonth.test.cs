@@ -510,7 +510,8 @@ public class ClaimMonthTests
         using (var rig = NewRig(registered: false))
         {
             var (error, _, steps) = RunLogged(rig.Rig.Services);
-            Assert.Equal(new[] { "claim.month " + error + " gate" }, steps);
+            Assert.Equal("E-BIT-NOT-REGISTERED", error);
+            Assert.Equal(new[] { "claim.month E-BIT-NOT-REGISTERED gate" }, steps);
         }
         using (var rig = NewRig())
         {
