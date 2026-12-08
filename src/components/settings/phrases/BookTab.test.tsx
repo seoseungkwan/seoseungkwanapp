@@ -80,6 +80,12 @@ describe('AC-10504.2 [지난 메모] 머리 — 설명 · 기간 줄 · 찾기 �
     expect(screen.queryByText(/묶음만 보여요/)).toBeNull()
   })
 
+  it("AC-10504.2: 의원 이름 끝 글자 받침에 따라 '이' · '가'를 붙인다(받침 없는 이름은 '가')", () => {
+    show(ready(), '가짜정형외과')
+    expect(screen.getByText('가짜정형외과가 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.')).toBeTruthy()
+    expect(screen.queryByText(/가짜정형외과이 /)).toBeNull()
+  })
+
   it('AC-10504.2: 자기 의원이면 우리 의원 설명 글이다', () => {
     show(ready(), null)
     expect(screen.getByText('우리 의원이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.')).toBeTruthy()

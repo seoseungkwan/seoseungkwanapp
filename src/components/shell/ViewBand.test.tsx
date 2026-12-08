@@ -72,7 +72,7 @@ const band = () => screen.getByRole('status')
 const back = () => screen.getByRole('button', { name: '내 의원으로' })
 
 describe('AC-8006.2 ViewBand — 글·차례', () => {
-  it('AC-8006.2: 글은 "{의원 이름} 보는 중 · 읽기만" + "· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요" + [내 의원으로]이고 눈 아이콘이 맨 앞이다', () => {
+  it('AC-8006.2·AC-10505.5: 글은 "{의원 이름} 보는 중 · 읽기만" + "· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요" + [내 의원으로]이고 눈 아이콘이 맨 앞이다', () => {
     render(<ViewBand viewing={VIEWING} />)
     const root = band()
     expect(root.hasAttribute('data-view-band')).toBe(true)
@@ -83,10 +83,10 @@ describe('AC-8006.2 ViewBand — 글·차례', () => {
     expect(eye!.innerHTML).toBe(iconInner('eye'))
     expect(eye!.getAttribute('aria-hidden')).toBe('true')
     expect(title!.textContent).toBe('다라 정형외과의원 보는 중 · 읽기만')
-    expect(hint!.textContent).toBe('· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요')
+    expect(hint!.textContent).toBe('· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요')
     expect(button).toBe(back())
     expect(button!.getAttribute('type')).toBe('button')
-    expect(root.textContent).toBe('다라 정형외과의원 보는 중 · 읽기만· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요내 의원으로')
+    expect(root.textContent).toBe('다라 정형외과의원 보는 중 · 읽기만· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요내 의원으로')
   })
 
   it.each(['/admin', '/admin/compare'])('AC-8006.2: 관리자 화면 %s에서는 띠를 그리지 않는다', (path) => {

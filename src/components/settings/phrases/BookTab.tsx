@@ -3,6 +3,7 @@
 import { Fragment, useId, useMemo, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
+import { josa } from '@/lib/calendar/josa'
 import { MEMO_BOOK_LIMITS, type MemoBook, type MemoBookGroup } from '@/types/memoBook'
 
 // 설정 › 병원 문구 › [지난 메모](memo-book REQ-10504, design.md 6-3, 시안 docs/mockups/memo-book). 그 의원이 비트에 써 온 청구 메모(같은 글 2명 이상 · 누구 · 언제 없이)를
@@ -137,7 +138,7 @@ function BookView({ book, updatedAt, viewingName, onOpenCode }: { book: MemoBook
     <div className="flex flex-col gap-3">
       <p className="text-small text-ink-2">
         {viewingName
-          ? `${viewingName}이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.`
+          ? `${viewingName}${josa(viewingName, '이/가')} 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.`
           : '우리 의원이 비트에 써 온 청구 메모예요. 이름·차트번호·날짜는 없고, 환자 2명 이상에게 쓴 글만 보여요.'}
       </p>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-small text-ink-2">

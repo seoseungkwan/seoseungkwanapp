@@ -18,7 +18,7 @@ import type { Viewing } from './viewing'
 const TEXT = {
   watching: '보는 중',
   readOnly: '읽기만',
-  hint: '· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요',
+  hint: '· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요', // memo-book AC-10505.5
   back: '내 의원으로',
 }
 

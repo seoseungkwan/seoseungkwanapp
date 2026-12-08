@@ -7,6 +7,7 @@ import { useViewing, ViewWritable, WriteOnly } from '@/components/shell/viewing'
 import { useRxCatalog } from '@/components/stats/useRxCatalog'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
+import { josa } from '@/lib/calendar/josa'
 import { fieldPlace, neutralPhrases, overLearnLimit, personalHit, validatePhrases, type LearnRule, type LearnWait, type PhraseDiffRow, type PhraseError, type Phrases, type PhraseTab } from '@/lib/precheck/memo'
 import { adminSavePhrases, readHospitalSettings, startHospitalSettings, writeHospitalSettings } from '@/lib/storage/claimSettings'
 import { readMemoBook } from '@/lib/storage/memoBook'
@@ -573,7 +574,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
               {nothing && <span role="status" className="text-small text-ink-2">바뀐 것이 없어요</span>}
               {savedNote && (
                 <span role="status" className="text-small text-ink-2">
-                  {viewing ? `저장했어요. ${viewing.name}이 다음에 만드는 메모부터 바뀌어요.` : '저장했어요. 다음에 만드는 메모부터 바뀌어요.'}
+                  {viewing ? `저장했어요. ${viewing.name}${josa(viewing.name, '이/가')} 다음에 만드는 메모부터 바뀌어요.` : '저장했어요. 다음에 만드는 메모부터 바뀌어요.'}
                 </span>
               )}
             </div>

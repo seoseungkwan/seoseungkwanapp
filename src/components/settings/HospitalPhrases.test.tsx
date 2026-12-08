@@ -1345,6 +1345,17 @@ describe('memo-book 보는 중 관리자 병원 문구 저장', () => {
     expect(screen.queryByText('저장했어요. 다음에 만드는 메모부터 바뀌어요.')).toBeNull()
   })
 
+  it("AC-10505.2: 성공 글의 의원 이름 뒤 조사는 받침에 따라 — 받침 없이 끝나는 이름은 '가'", async () => {
+    const user = userEvent.setup()
+    render(<ViewingProvider viewing={{ ...VIEW, name: '가짜정형외과' }}>{<HospitalPhrases />}</ViewingProvider>)
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    await user.type(mark, '★')
+    await saveAndConfirm(user)
+    await waitFor(() => expect(admin.save).toHaveBeenCalledOnce())
+    expect(await screen.findByText('저장했어요. 가짜정형외과가 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+    expect(screen.queryByText(/가짜정형외과이 /)).toBeNull()
+  })
+
   it('AC-10505.2: 보는 중에도 저장 전 검사는 그대로 — 틀린 칸이면 바뀐 부분 표 없이 adminSavePhrases를 부르지 않는다', async () => {
     const user = userEvent.setup()
     inView()
