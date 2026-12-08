@@ -126,6 +126,10 @@ const KNOWN_DIFFS = [
     where: 'missingDx의 v.memos',
     why: '원본은 buildMemo 결과를 본다. 우리는 Visit에 메모가 없어 hasMemo로 받는다. 이 골든은 memoVisits의 진료에 메모가 있다고 두고 양쪽에 같은 값을 넣었다',
   },
+  {
+    where: 'readDxLinks 처방코드의 !',
+    why: '다른 의원 비트 처방 코드가 !로 시작한다(claim-code-chars). 원본은 거절하고 우리는 받는다. 골든의 거절 줄에는 !가 없다',
+  },
 ]
 
 // ── 원본 돌리기 ─────────────────────────────────────────

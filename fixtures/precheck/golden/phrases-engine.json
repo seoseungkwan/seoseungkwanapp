@@ -7,7 +7,8 @@
   "knownDiffs": [
     {"where":"procedureDrugs","why":"원본에 없는 칸(시술별 약, design.md 19-3). 원본 validate·defaults·diff 골든은 원본 칸만 보고, 이 칸은 phrases.test.ts가 따로 본다. validatePhrases는 이 칸이 없으면 거절하고(AC-014.8) defaultPhrases는 빈 칸을 준다"},
     {"where":"TPL.__codeHistory","why":"원본의 과거 코드 검토 기능을 옮기지 않았다. 그 칸이 있으면 원본이 그 기능을 못 불렀을 때와 같은 오류로 거절한다. 만드는 곳이 없어 실제로 오지 않는다"},
-    {"where":"validatePhrases 오류 모양","why":"원본 throw를 답으로 바꿨다: 원본 apply는 migrate가 던지면 멈춘다. 우리는 { path: \"설정\", message }로 돌려준다. 글자는 같다"}
+    {"where":"validatePhrases 오류 모양","why":"원본 throw를 답으로 바꿨다: 원본 apply는 migrate가 던지면 멈춘다. 우리는 { path: \"설정\", message }로 돌려준다. 글자는 같다"},
+    {"where":"validCode의 !","why":"다른 의원 비트 처방 코드가 !로 시작한다(claim-code-chars). 원본은 거절하고 우리는 받는다. CODEMAP 오류 글에도 !를 더했다(golden.test.ts가 옛 글을 새 글로 바꿔 견준다)"}
   ],
   "defaults": {
     "TPL": {

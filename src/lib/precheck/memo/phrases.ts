@@ -16,7 +16,7 @@ const hasControl = (value: string) => [...value].some((ch) => {
   return code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31)
 })
 const validCode = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= 40 && value === value.trim() && !banned.has(value.toLowerCase()) && /^[\p{L}\p{N} ._+*(),/-]+$/u.test(value)
+  typeof value === 'string' && value.length > 0 && value.length <= 40 && value === value.trim() && !banned.has(value.toLowerCase()) && /^[\p{L}\p{N} !._+*(),/-]+$/u.test(value)
 
 /** 원본 migrateSideConfig: 옛 좌우 규칙(1)을 2로 바꾼다. 받은 값은 고치지 않는다. 틀리면 던진다 */
 export function migratePhrases(value: unknown): unknown {
@@ -36,7 +36,7 @@ export function migratePhrases(value: unknown): unknown {
           !code ||
           code !== code.trim() ||
           code.length > 40 ||
-          !/^[\p{L}\p{N} ._+*(),/-]+$/u.test(code) ||
+          !/^[\p{L}\p{N} !._+*(),/-]+$/u.test(code) ||
           ['__proto__', 'constructor', 'prototype'].includes(code.toLowerCase()) ||
           seen.has(code.toUpperCase()) ||
           !['omit', 'quantity', 'keep'].includes(policy as string)
@@ -271,7 +271,7 @@ function validateOriginal(data: unknown): PhraseError[] {
   const seen = new Set<string>()
   if (codes.length > 12000) err('CODEMAP', '처방코드는 최대 12000개입니다.')
   for (const [code, item] of codes) {
-    if (!validCode(code) || seen.has(code.toUpperCase())) err(`CODEMAP.${code}`, '코드는 문자·숫자·공백·._+-*(),/ 40자 이내로 입력하고 앞뒤 공백과 대소문자만 다른 중복은 제외하세요.')
+    if (!validCode(code) || seen.has(code.toUpperCase())) err(`CODEMAP.${code}`, '코드는 문자·숫자·공백·!._+-*(),/ 40자 이내로 입력하고 앞뒤 공백과 대소문자만 다른 중복은 제외하세요.')
     seen.add(code.toUpperCase())
     if (!plain(item)) {
       err(`CODEMAP.${code}`, '코드 설정을 확인해 주세요.')

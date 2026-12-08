@@ -19,7 +19,7 @@ export const TOP = 3
 export const LIFT = 150 // 경향 배수(×100)가 150 미만이면 어느 처방에나 붙는 '흔한 상병'
 export const EX_SHARE = 700 // 과거 기록에서 70% 이상 배제상병으로 넣던 묶음은 '배제상병으로'. 원본 adopt의 기준이라 지금 쓰는 곳은 없고, AC-011.1이 상수로 둔다
 const MAX_RULES = 5000
-const RX = /^[0-9A-Za-z가-힣_.-]{1,20}$/
+const RX = /^[0-9A-Za-z가-힣_.!-]{1,20}$/ // 다른 의원 비트 처방 코드는 !로 시작하기도 한다(claim-code-chars AC-10203.4, knownDiffs)
 const DX = /^[A-Z][0-9A-Z]{2,7}$/
 const text = (value: unknown) => String(value ?? '').trim()
 const up = (value: unknown) => text(value).toUpperCase()

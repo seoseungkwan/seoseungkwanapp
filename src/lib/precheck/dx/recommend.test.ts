@@ -280,3 +280,14 @@ describe('AC-011.1 visitDxView: 진료 한 건의 보기 모양', () => {
     expect(view.needsCheck).toBe(true)
   })
 })
+
+describe('AC-10203.4 상병 연결표의 느낌표 처방 코드', () => {
+  it('AC-10203.4: 처방코드 !아클펜 줄을 받고(표 전체를 거절하지 않음), # 든 코드·21자 코드는 지금처럼 거절한다', () => {
+    expect(readDxLinks([['!아클펜', 'M5456', '요추 통증', 0, 's'], ['G6604', 'S6350', '', 0, 't']])).toEqual([
+      { rx: '!아클펜', dx: 'M5456', nm: '요추 통증', ex: false, src: 'staff' },
+      { rx: 'G6604', dx: 'S6350', nm: '', ex: false, src: 'table' },
+    ])
+    expect(() => readDxLinks([['LA#1', 'M5456', '', 0, 's']])).toThrow(TypeError)
+    expect(() => readDxLinks([['!' + 'A'.repeat(20), 'M5456', '', 0, 's']])).toThrow(TypeError)
+  })
+})

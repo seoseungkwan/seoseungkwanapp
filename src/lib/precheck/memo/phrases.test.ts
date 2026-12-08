@@ -446,7 +446,7 @@ describe('AC-9301.5 AC-9316.2 learned 검사', () => {
     ['차트 말 6개', [learnRow({ when: learnWhen({ chartWords: ['a', 'b', 'c', 'd', 'e', 'f'] }) })], 'learned.0.when.chartWords'],
     ['빈 차트 말', [learnRow({ when: learnWhen({ chartWords: [''] }) })], 'learned.0.when.chartWords'],
     ['21자 차트 말', [learnRow({ when: learnWhen({ chartWords: ['가'.repeat(21)] }) })], 'learned.0.when.chartWords'],
-    ['다른 시술 코드 모양', [learnRow({ when: learnWhen({ withCodes: ['KK 090!'] }) })], 'learned.0.when.withCodes'],
+    ['다른 시술 코드 모양', [learnRow({ when: learnWhen({ withCodes: ['KK 090#'] }) })], 'learned.0.when.withCodes'], // claim-code-chars: !는 받는 기호가 되어 #로
     ['원장님 코드가 숫자', [learnRow({ when: learnWhen({ doctors: [1] }) })], 'learned.0.when.doctors'],
   ])('AC-9301.5: 거절하는 값: %s', (_name, rows, path) => {
     const result = validatePhrases(withLearned(rows))
@@ -1036,5 +1036,42 @@ describe('AC-9420.11 원본 칸 검사·다른 새 칸과 함께', () => {
     const rows = [siteRow()]
     expect(diffPhrases(ourClinicPhrases(), withTpl({ siteWords: rows }))).toEqual([{ path: 'TPL.siteWords', label: '부위로 알아볼 차트 말', before: '(없음)', after: JSON.stringify(rows) }])
     expect(diffPhrases(ourClinicPhrases(), withTpl({ tsEach: true }))).toEqual([{ path: 'TPL.tsEach', label: '건초내주사 부위마다 한 줄', before: '(없음)', after: 'true' }])
+  })
+})
+
+describe('AC-10203.1·AC-10203.2 코드 칸의 느낌표(다른 의원 비트 처방 코드 !아클펜)', () => {
+  const withBang = () => {
+    const value = defaultPhrases()
+    const [, item] = Object.entries(value.CODEMAP)[0]
+    value.CODEMAP['!아클펜'] = { ...item }
+    value.CODEMAP_DEL = ['!에페신SR75']
+    value.TPL.sideByCode = { '!아클펜': 'omit' }
+    return value
+  }
+
+  it('AC-10203.1: 처방코드별 문구 열쇠·지운 코드·코드별 좌우 칸에 !로 시작하는 코드를 받는다', () => {
+    const result = validatePhrases(withBang())
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(Object.keys(result.value.CODEMAP)).toContain('!아클펜')
+      expect(result.value.CODEMAP_DEL).toEqual(['!에페신SR75'])
+      expect(result.value.TPL.sideByCode).toEqual({ '!아클펜': 'omit' })
+    }
+  })
+
+  it('AC-10203.1: # 든 코드는 지금처럼 거절하고, 오류 글에 받는 기호(!)를 적는다', () => {
+    const value = withBang()
+    value.CODEMAP['LA#1'] = { ...value.CODEMAP['!아클펜'] }
+    expect(validatePhrases(value)).toEqual({ ok: false, errors: [{ path: 'CODEMAP.LA#1', message: '코드는 문자·숫자·공백·!._+-*(),/ 40자 이내로 입력하고 앞뒤 공백과 대소문자만 다른 중복은 제외하세요.' }] })
+  })
+
+  it('AC-10203.2: 옛 코드별 좌우 설정(sideRuleVersion 1)의 !아클펜 열쇠를 옮긴다(던지지 않음), # 든 열쇠는 지금처럼 던진다', () => {
+    const value = defaultPhrases()
+    value.TPL.sideRuleVersion = 1
+    value.TPL.sideByCode = { '!아클펜': 'omit', '!라베건': 'keep' }
+    const migrated = migratePhrases(value) as { TPL: { sideByCode: Record<string, string> } }
+    expect(migrated.TPL.sideByCode).toEqual({ '!아클펜': 'omit' })
+    value.TPL.sideByCode = { 'LA#1': 'omit' }
+    expect(() => migratePhrases(value)).toThrow('이전 코드별 좌우 설정을 확인해 주세요.')
   })
 })

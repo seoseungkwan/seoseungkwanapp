@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { ourClinicPhrases, type Phrases } from '@/lib/precheck/memo'
 import { applyLearned, autoLearn, autoTemplate, slotWords, waitKey, type LearnContext, type Slots } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWait, LearnWhen, MemoVisit } from '@/lib/precheck/memo/types'
-import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson, VisitMemo } from '@/types/precheck'
+import type { CheckSettings, ClaimMemosJson, InputSelection, MemoRowRaw, MemoScreenView, PrecheckFromScreen, PrecheckToPort, PrecheckToScreen, StoreLoadJson, StoreMonthJson, Visit, VisitMemo } from '@/types/precheck'
 import { createPrecheckJobs } from './jobs'
-import { firstLearnKinds, learnSetup } from './learnJobs'
+import { firstLearnKinds, learnSetup, visitCodes } from './learnJobs'
 import { loadTables } from './tables'
 
 // 청구 메모 학습의 Worker 쪽(specs/claim-learn design.md 4·5·5-1·5-2·6·7·10절, TASK-5). 학습 함수(learn.ts)의 origins·autoTemplate·autoLearn과
@@ -1261,5 +1261,21 @@ describe('AC-9416.1·AC-9416.2 끝낼 때 반대 증거(learnUsed dropWaits)', {
     expect(text.split('\n')[0]).toBe('◈Rt MBB L4,5')
     await copied(made, M41, text)
     expect(postsOf(made, 'learnUsed')).toEqual([{ type: 'learnUsed', ids: [], dropWaits: [W.id] }])
+  })
+})
+
+describe('AC-10203.3 학습 조건 코드: 느낌표 코드', () => {
+  it('AC-10203.3: 처방 줄의 !아클펜도 조건 코드에 들어가고, # 든 코드는 지금처럼 빠진다', () => {
+    const visit = {
+      rx: [
+        { code: 'LA358', name: 'LA358', qty: 1 },
+        { code: '!아클펜', name: '아클펜정', qty: 1 },
+        { code: 'LA#1', name: '틀린 코드', qty: 1 },
+      ],
+    } as unknown as Visit
+    const { codes, withCodes } = visitCodes(visit, BIT_SETUP)
+    expect([...codes, ...withCodes]).toContain('!아클펜')
+    expect([...codes, ...withCodes]).toContain('LA358')
+    expect([...codes, ...withCodes]).not.toContain('LA#1')
   })
 })

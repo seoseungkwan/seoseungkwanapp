@@ -17,7 +17,7 @@ export type LearnSetup = { phrases: Phrases; rules: readonly LearnRule[]; words:
 export type VisitLearn = { visit: MemoVisit; engine: string; text: string; used: string[]; origins: LineOrigin[]; eligible: boolean }
 
 /** 학습 조건 처방 코드 모양(phrases.ts validCode와 같은 글자·길이, 대문자) */
-const CODE_SHAPE = /^[\p{L}\p{N} ._+*(),/-]{1,40}$/u
+const CODE_SHAPE = /^[\p{L}\p{N} !._+*(),/-]{1,40}$/u // 다른 의원 비트 처방 코드는 !로 시작하기도 한다(claim-code-chars AC-10203.3)
 const KIND_KEY_MAX = 120
 /** 처음 학습 종류마다 보일 비트 메모 모양 수(first-learn-bit AC-9921.3) */
 const FIRST_BIT_SHAPES = 3

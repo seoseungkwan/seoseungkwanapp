@@ -392,10 +392,21 @@ describe('AC-014.3 원본 claim_hospital_settings의 defaults·validate·diff와
     expect(phrasesGolden.migrate.some((c) => c.error)).toBe(true)
   })
 
+  // knownDiffs 'validCode의 !'(claim-code-chars AC-10203.1): 원본 CODEMAP 오류 글에 받는 기호 !를 더했다. 골든은 원본 글 그대로 두고 그 한 쌍만 바꿔 견준다
+  const CODE_ERROR_ORIGINAL = '코드는 문자·숫자·공백·._+-*(),/ 40자 이내로 입력하고 앞뒤 공백과 대소문자만 다른 중복은 제외하세요.'
+  const CODE_ERROR_OURS = '코드는 문자·숫자·공백·!._+-*(),/ 40자 이내로 입력하고 앞뒤 공백과 대소문자만 다른 중복은 제외하세요.'
+  const ours = (list: { path: string; message: string }[]) => list.map((e) => (e.message === CODE_ERROR_ORIGINAL ? { ...e, message: CODE_ERROR_OURS } : e))
+
+  it('AC-10203.1: 골든의 원본 CODEMAP 오류 글은 우리 글(!를 더함)로 바뀌어 견줘진다', () => {
+    const cases = phrasesGolden.validate.filter((c) => c.errors.some((e: { message: string }) => e.message === CODE_ERROR_ORIGINAL))
+    expect(cases.map((c) => c.name)).toEqual(['코드 이름 틀림', '코드 대소문자 겹침'])
+    expect(phrasesGolden.knownDiffs.map((d: { where: string }) => d.where)).toContain('validCode의 !')
+  })
+
   it.each(phrasesGolden.validate)('AC-014.3: validatePhrases($name)', ({ input, errors, value }) => {
     const result = validatePhrases(withDrugs(input))
     if (errors.length) {
-      expect(result).toEqual({ ok: false, errors })
+      expect(result).toEqual({ ok: false, errors: ours(errors) })
     } else {
       expect(result.ok).toBe(true)
       if (result.ok) expect(originalFields(result.value)).toEqual(value)
