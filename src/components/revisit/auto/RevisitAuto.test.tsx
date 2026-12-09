@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider } from '@/components/shell/viewing'
+import { fakeLoopback } from '@/lib/helperLink/fakeHelper.test.data'
 import type { RevisitPlan } from '@/types/revisit'
 import { RUNS_READ, RevisitAuto, START_DELAY_MS, TICK_MS } from './RevisitAuto'
 
@@ -122,7 +123,7 @@ describe('RevisitAuto 부품 (AC-9710.1 · AC-9710.6)', () => {
     // 시험 도구(Vite)는 Worker 주소 뒤에 ?worker_file…을 붙인다
     expect(FakeWorker.made[0].url).toMatch(/\/src\/workers\/revisit\.worker\.ts(\?|$)/)
     expect(FakeWorker.made[0].options).toEqual({ type: 'module' })
-    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime, worker: FakeWorker.made[0] })
+    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime, worker: FakeWorker.made[0], allowPrompt: false })
     expect(storage.claimRevisitRun).not.toHaveBeenCalled()
     expect(FakeWorker.made[0].terminate).toHaveBeenCalled()
     expect(container.innerHTML).toBe('')
@@ -165,6 +166,37 @@ describe('RevisitAuto 부품 (AC-9710.1 · AC-9710.6)', () => {
     render(<RevisitAuto />)
     await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS + TICK_MS * 2))
     expect(storage.loadRevisitPlan).not.toHaveBeenCalled()
+  })
+
+  it('AC-10804.5: 확장이 없고 크롬 허용이 granted면 계획을 읽고, 새 revisit Worker를 붙인 통로를 바로 잇기로 연다(크롬 허용은 묻지 않음)', async () => {
+    vi.useFakeTimers({ now: NOW })
+    vi.stubGlobal('chrome', undefined)
+    const loopback = fakeLoopback('granted')
+    try {
+      storage.loadRevisitPlan.mockResolvedValue(plan())
+      render(<RevisitAuto />)
+      await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS))
+      expect(storage.loadRevisitPlan).toHaveBeenCalledTimes(1)
+      expect(FakeWorker.made).toHaveLength(1)
+      expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined, worker: FakeWorker.made[0], direct: 'granted', allowPrompt: false })
+      expect(loopback.request).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
+  })
+
+  it.each(['prompt', 'denied'] as const)('AC-10804.5: 확장이 없고 크롬 허용이 %s면 서버 계획도 읽지 않는다(뒤에서 크롬 묻는 창을 띄우지 않음)', async (state) => {
+    vi.useFakeTimers({ now: NOW })
+    vi.stubGlobal('chrome', undefined)
+    const loopback = fakeLoopback(state)
+    try {
+      render(<RevisitAuto />)
+      await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS + TICK_MS * 2))
+      expect(storage.loadRevisitPlan).not.toHaveBeenCalled()
+      expect(sink.connectScreenBridge).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
   })
 
   it('AC-9710.6: 떠나면(앱 틀을 벗어남 · 로그아웃) 더 깨지 않는다', async () => {

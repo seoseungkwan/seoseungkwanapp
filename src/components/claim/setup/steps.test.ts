@@ -15,6 +15,7 @@ const check = (find: true | string, db: true | string, registration: true | stri
   ...more,
 })
 const input = (more: Partial<SetupInput>): SetupInput => ({
+  link: 'extension',
   state: 'ready',
   hello: HELLO,
   helloError: null,
@@ -155,6 +156,107 @@ describe('AC-412.5 단계 이름·설명 (시안 STEPS5·SDESC)', () => {
       for (const v of setupSteps(s)) {
         const text = [v.title, v.desc, v.note ?? '', v.chip.text].join(' ')
         expect(text, `${name} ${v.key}`).not.toMatch(/병원|니다\./)
+      }
+    }
+  })
+})
+
+// ── 확장 없이 바로 잇기(spec helper-direct REQ-10807, 시안 docs/mockups/helper-direct ?s=prompt·denied·nohelper·ready·updating) ──
+const DIRECT_HELLO: HelloResult = { state: 'ready', helperVersion: '0.19.0', link: 'direct', helperUpdateAvailable: false }
+const direct = (more: Partial<SetupInput>): SetupInput => input({ link: 'direct', hello: DIRECT_HELLO, ...more })
+const DIRECT = {
+  connecting: direct({ state: 'connecting', hello: null, check: null }),
+  asking: direct({ state: 'asking', hello: null, check: null }),
+  notAllowed: direct({ state: 'not-allowed', hello: { state: 'not-allowed', helperUpdateAvailable: false }, check: null }),
+  noHelper: direct({ state: 'no-helper', hello: { state: 'no-helper', helperUpdateAvailable: false }, check: null }),
+  ready: direct({}),
+  updating: direct({ hello: { ...DIRECT_HELLO, helperUpdateAvailable: true } }),
+  disconnected: direct({ state: 'disconnected', check: null }),
+  mismatch: direct({ check: check(true, true, 'E-BIT-HOSPITAL-MISMATCH') }),
+} satisfies Record<string, SetupInput>
+
+describe('AC-10807.1 확장 없을 때 다섯 단계 (시안 글 그대로)', () => {
+  it('AC-10807.1: 단계는 크롬에서 허용 → 도우미 설치 → 연결 → 비트 자료 읽기 → 요양기관기호 확인이고 설명은 시안 글 그대로다', () => {
+    const steps = setupSteps(DIRECT.ready)
+    expect(steps.map((s) => s.key)).toEqual(['allow', 'helper', 'link', 'bit', 'hospital'])
+    expect(steps.map((s) => s.title)).toEqual(['크롬에서 허용', '도우미 설치', '연결', '비트 자료 읽기', '요양기관기호 확인'])
+    expect(steps.map((s) => s.desc)).toEqual([
+      '처음 한 번, 크롬이 "이 기기의 다른 앱과 서비스에 접근"을 물어요. [허용]을 누르면 우리 사이트가 이 PC의 도우미와 이야기해요.',
+      '비트를 읽고 메모를 넣는 윈도우 프로그램이에요. 한 번만 설치하면 새 판은 저절로 바뀌어요. 설치할 때 윈도우가 경고를 띄워도 정상이에요.',
+      '우리 사이트와 도우미가 이어졌는지 봐요.',
+      '비트를 읽기만 해요. 비트 자료를 고치지 않아요.',
+      '요양기관기호(심평원이 우리 의원에 준 번호)로 이 PC의 비트가 우리 의원 것인지 봐요.',
+    ])
+  })
+
+  it.each<[keyof typeof DIRECT, unknown[][]]>([
+    ['connecting', [CHECKING, CHECKING, CHECKING, CHECKING, CHECKING]],
+    ['asking', [CHECKING, WAIT, WAIT, WAIT, WAIT]],
+    ['notAllowed', [TURN, WAIT, WAIT, WAIT, WAIT]],
+    ['noHelper', [DONE, TURN, WAIT, WAIT, WAIT]],
+    ['ready', [DONE, DONE, DONE, DONE, DONE]],
+    ['updating', [DONE, DONE, DONE, DONE, DONE]],
+    ['disconnected', [DONE, DONE, TURN, WAIT, WAIT]],
+    ['mismatch', [DONE, DONE, DONE, DONE, OTHER_CLINIC]],
+  ])('AC-10807.1: 확장 없이 %s 상태의 다섯 칩', (name, chips) => {
+    expect(chipsOf(DIRECT[name])).toEqual(chips)
+  })
+
+  it('AC-10807.2: 크롬이 묻는 중(asking)이면 1단계 "확인 중"에 묻는 중 안내(asking), 2~5단계는 "대기"다', () => {
+    const steps = setupSteps(DIRECT.asking)
+    expect(steps.map((s) => s.guide ?? null)).toEqual(['asking', null, null, null, null])
+    expect(steps.some(isRealProblem)).toBe(false)
+  })
+
+  it('AC-10807.3: 크롬이 막았으면(not-allowed) 1단계 "할 차례"에 다시 허용 안내(allow)이고 빨강이 아니다', () => {
+    const steps = setupSteps(DIRECT.notAllowed)
+    expect(steps.map((s) => s.guide ?? null)).toEqual(['allow', null, null, null, null])
+    expect(steps.some((s) => s.chip.tone === 'negative')).toBe(false)
+    expect(steps.some(isRealProblem)).toBe(false)
+  })
+
+  it('AC-10807.4: 허용됨 + 도우미 없음이면 1단계 "완료"(옆 글 없음), 2단계 "할 차례"에 바로 잇기 도우미 설치 안내다', () => {
+    const steps = setupSteps(DIRECT.noHelper)
+    expect(steps.map((s) => s.guide ?? null)).toEqual([null, 'install-helper-direct', null, null, null])
+    expect(steps[0].note).toBeUndefined()
+    expect(steps.some(isRealProblem)).toBe(false)
+  })
+
+  it('AC-10807.5: 다 됨이면 옆 글은 (없음) · "{판} · 새 판은 저절로 바뀌어요" · 이어졌어요 · 읽을 수 있어요 · 등록한 의원과 같아요', () => {
+    expect(setupSteps(DIRECT.ready).map((s) => s.note)).toEqual([
+      undefined,
+      '0.19.0 · 새 판은 저절로 바뀌어요',
+      '이어졌어요',
+      '읽을 수 있어요',
+      '등록한 의원과 같아요',
+    ])
+  })
+
+  it('AC-10807.5: 도우미가 최신보다 낮으면(곧 저절로 바뀜) 2단계 옆 글은 판 글자만이다', () => {
+    expect(setupSteps(DIRECT.updating)[1].note).toBe('0.19.0')
+  })
+
+  it('AC-10807.8: 확장 길은 단계 키·이름이 지금 그대로다(확장 설치 단계 포함)', () => {
+    const steps = setupSteps(STATES.allOk)
+    expect(steps.map((s) => s.key)).toEqual(['extension', 'helper', 'link', 'bit', 'hospital'])
+    expect(steps[0].title).toBe('크롬 확장 프로그램 설치')
+    expect(steps[1].note).toBe('버전 0.2.0')
+  })
+
+  it.each<[StepStatus, StepGuideKind, string]>([
+    ['checking', 'asking', '확인 중'],
+    ['bad', 'allow', '할 차례'],
+    ['bad', 'install-helper-direct', '할 차례'],
+  ])('AC-10807.2·AC-10807.3·AC-10807.4: %s + %s → accent "%s" 칩, 진짜 문제 아님', (status, guide, text) => {
+    expect(stepChip(status, guide)).toEqual({ text, tone: 'accent' })
+    expect(isRealProblem({ status, guide })).toBe(false)
+  })
+
+  it('AC-10807.1: 확장 없는 모든 상태에서 칩은 상태·안내 종류로만 정해지고 글에 "병원"·"니다."가 없다', () => {
+    for (const [name, s] of Object.entries(DIRECT)) {
+      for (const v of setupSteps(s)) {
+        expect(v.chip, `${name} ${v.key}`).toEqual(stepChip(v.status, v.guide))
+        expect([v.title, v.desc, v.note ?? ''].join(' '), `${name} ${v.key}`).not.toMatch(/병원|니다\./)
       }
     }
   })

@@ -4,9 +4,11 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { EXTENSION_ID } from '@/lib/bridge/extensionId'
+import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import { borrowScreenCall, enterBackground, enterScreen, leaveScreen, wantBackground } from './bitLane'
+import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import { INPUT_QUIET_MS, PARK_CHECK_MS, PARK_IDLE_MS, useBridge } from './useBridge'
 
 // 화면이 쓰는 통로 훅 (design.md 6-1, REQ-006). 진짜 connectScreenBridge·connectBridge에 가짜 chrome.runtime(Port)만 넣는다.
@@ -900,5 +902,139 @@ describe('useBridge: 쉬는 화면 (stats-board AC-10039)', () => {
     } finally {
       setVisibility('visible')
     }
+  })
+})
+
+// 확장 없이 바로 잇기(spec helper-direct REQ-10804 AC-10804.5·AC-10804.6, design.md 5.1). 진짜 connectHelper·connectScreenBridge·connectBridge에
+// 가짜 크롬 허용 상태(navigator.permissions)와 가짜 도우미 창구(전역 WebSocket)만 넣는다. 진짜 127.0.0.1에 붙지 않는다
+describe('useBridge: 확장 없이 바로 잇기 (helper-direct AC-10804.5·AC-10804.6)', () => {
+  let restoreLoopback = () => {}
+  const loopback = (state: LoopbackState) => {
+    const fake = fakeLoopback(state)
+    restoreLoopback = fake.restore
+    return fake
+  }
+  const helloDirect = (helperVersion = DIRECT_HELLO.helperVersion) => [{ type: 'result', data: { ...DIRECT_HELLO, helperVersion } }]
+  beforeEach(() => vi.stubGlobal('chrome', undefined))
+  afterEach(() => {
+    restoreLoopback()
+    restoreLoopback = () => {}
+  })
+
+  it('AC-10804.5: 확장이 없고 크롬 허용이 granted면 정해 둔 주소로 창구를 열고 hello로 ready다(link direct, 확장 판 없음)', async () => {
+    loopback('granted')
+    const helper = installFakeHelper({ answer: answerBy({ hello: helloDirect() }) })
+    const { result } = renderHook(() => useBridge())
+    expect(result.current.link).toBe('direct')
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(helper.sockets.map((s) => s.url)).toEqual([HELPER_URL])
+    expect(helper.cmds()).toEqual(['hello'])
+    expect(result.current.hello).toEqual({ state: 'ready', helperVersion: '0.19.0', link: 'direct', helperUpdateAvailable: false })
+  })
+
+  it.each([
+    ['prompt', 'no-helper'],
+    ['denied', 'not-allowed'],
+  ] as const)('AC-10804.5: 뒤에서 쓰는 화면(allowPrompt 없음)은 허용이 %s면 창구를 열지 않고(크롬이 묻지 않음) %s다', async (permission, state) => {
+    const fake = loopback(permission)
+    const helper = installFakeHelper({ answer: answerBy({ hello: helloDirect() }) })
+    const { result } = renderHook(() => useBridge())
+    await waitFor(() => expect(result.current.hello?.state).toBe(state))
+    expect(result.current.state).toBe(state)
+    expect(helper.sockets).toHaveLength(0)
+    expect(fake.request).not.toHaveBeenCalled()
+  })
+
+  it('AC-10804.6: 비트 PC 연결 화면(allowPrompt)은 허용이 prompt면 창구를 열어 크롬이 묻게 하고 그동안 asking, 허용되어 열리면 hello로 ready다', async () => {
+    loopback('prompt')
+    const helper = installFakeHelper({ connect: 'hold', answer: answerBy({ hello: helloDirect() }) })
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.state).toBe('asking'))
+    expect(helper.sockets).toHaveLength(1)
+    expect(result.current.hello).toBeNull()
+    act(() => helper.last().open())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(result.current.hello?.link).toBe('direct')
+  })
+
+  it('AC-10804.6: 비트 PC 연결 화면도 허용이 denied면 창구를 열지 않고 not-allowed다', async () => {
+    loopback('denied')
+    const helper = installFakeHelper()
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.hello?.state).toBe('not-allowed'))
+    expect(result.current.state).toBe('not-allowed')
+    expect(helper.sockets).toHaveLength(0)
+  })
+
+  it('AC-10804.6: 크롬이 묻다가 막혀 창구가 열리지 못하면(허용이 그대로 prompt이거나 denied) 도우미 없음이 아니라 not-allowed다', async () => {
+    const fake = loopback('prompt')
+    const helper = installFakeHelper({ connect: 'hold' })
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.state).toBe('asking'))
+    fake.set('denied')
+    act(() => helper.last().fail())
+    await waitFor(() => expect(result.current.state).toBe('not-allowed'))
+    expect(result.current.hello?.state).toBe('not-allowed')
+  })
+
+  it('AC-10804.6: 허용됐는데 창구가 열리지 못하면(도우미 없음) no-helper다', async () => {
+    loopback('granted')
+    const helper = installFakeHelper({ connect: 'fail' })
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.hello?.state).toBe('no-helper'))
+    expect(result.current.state).toBe('no-helper')
+    expect(helper.sockets).toHaveLength(1)
+  })
+
+  it('AC-10804.6: [다시 확인](retry)은 허용 상태를 새로 묻고 연다 — 막혀 있다가 허용으로 바꿨으면 ready다', async () => {
+    const fake = loopback('denied')
+    const helper = installFakeHelper({ answer: answerBy({ hello: helloDirect() }) })
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.state).toBe('not-allowed'))
+    fake.set('granted')
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(helper.sockets).toHaveLength(1)
+  })
+
+  it('AC-10804.6: 허용을 묻는 사이에 화면을 떠나면 창구를 열지 않는다', async () => {
+    const fake = loopback('granted')
+    const helper = installFakeHelper()
+    const { unmount } = renderHook(() => useBridge({ allowPrompt: true }))
+    unmount()
+    await waitFor(() => expect(fake.query).toHaveBeenCalled())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    })
+    expect(helper.sockets).toHaveLength(0)
+  })
+
+  it('AC-10804.1: 확장이 있으면 허용은 묻지 않고 지금처럼 확장으로 붙는다(link extension)', async () => {
+    const fake = loopback('granted')
+    const helper = installFakeHelper()
+    const chrome = fakeChrome()
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    expect(result.current.link).toBe('extension')
+    await waitFor(() => expect(chrome.port().sent).toHaveLength(1))
+    helloOk(chrome.port())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(fake.query).not.toHaveBeenCalled()
+    expect(helper.sockets).toHaveLength(0)
+  })
+
+  it('AC-10804.5: 허용을 물을 길이 없는 브라우저(Permissions API 없음)는 지금처럼 no-extension이고 link extension이다', async () => {
+    const helper = installFakeHelper()
+    const { result } = renderHook(() => useBridge({ allowPrompt: true }))
+    await waitFor(() => expect(result.current.hello?.state).toBe('no-extension'))
+    expect(result.current.link).toBe('extension')
+    expect(helper.sockets).toHaveLength(0)
+  })
+
+  it("AC-8513.4·AC-10806.1: 바로 잇기로 ready면 빌려줄 때 link 'direct'와 도우미 판(확장 판 없음)을 함께 준다", async () => {
+    loopback('granted')
+    installFakeHelper({ answer: answerBy({ hello: helloDirect() }) })
+    const { result } = renderHook(() => useBridge())
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(borrowScreenCall()).toMatchObject({ helperVersion: '0.19.0', extensionVersion: null, link: 'direct' })
   })
 })

@@ -9,10 +9,11 @@ vi.mock('@/components/claim/bitLane', () => lane)
 const sink = vi.hoisted(() => ({ connectScreenBridge: vi.fn() }))
 vi.mock('@/lib/bridge/workerSink', () => sink)
 
+import { fakeLoopback } from '@/lib/helperLink/fakeHelper.test.data'
 import { openRunLane, openScreenBridge, takeScreenTurn } from './lane'
 
 const RUNTIME = { connect: vi.fn() }
-const BRIDGE = { hello: vi.fn(), call: vi.fn(), stream: vi.fn(), close: vi.fn() }
+const BRIDGE = { hello: vi.fn(async () => ({ state: 'ready' })), call: vi.fn(async () => ({})), stream: vi.fn(), close: vi.fn() }
 
 class FakeWorker {
   static made: { url: string; options: unknown }[] = []
@@ -65,28 +66,63 @@ describe('takeScreenTurn — 화면 통로 차례 (AC-9703.2 · AC-9704.5 · AC-
   })
 })
 
-describe('openScreenBridge · openRunLane — 통로 · Worker (AC-9719.2)', () => {
-  it('AC-9719.2: 숫자 명령 통로는 Worker 없이 이 PC chrome.runtime으로 연다', () => {
-    expect(openScreenBridge()).toBe(BRIDGE)
-    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: RUNTIME })
+describe('openScreenBridge · openRunLane — 통로 · Worker (AC-9719.2 · helper-direct AC-10804.5)', () => {
+  it('AC-9719.2·AC-10804.1: 숫자 명령 통로는 Worker 없이 이 PC chrome.runtime으로 그 자리에서 연다(크롬 허용은 묻지 않음, allowPrompt 거짓)', async () => {
+    const bridge = openScreenBridge()
+    expect(Object.keys(bridge).sort()).toEqual(['call', 'close', 'hello', 'stream'])
+    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: RUNTIME, allowPrompt: false })
+    await expect(bridge.hello()).resolves.toEqual({ state: 'ready' })
+    expect(BRIDGE.hello).toHaveBeenCalledTimes(1)
+    bridge.close()
+    expect(BRIDGE.close).toHaveBeenCalledTimes(1)
   })
 
-  it('AC-9719.2: 확장이 없으면(chrome 없음) runtime undefined로 연다(통로가 no-extension을 준다)', () => {
+  it('AC-9719.2: 확장도 크롬 허용을 알 길도 없으면 runtime undefined로 연다(통로가 no-extension을 준다)', () => {
     vi.stubGlobal('chrome', undefined)
     openScreenBridge()
-    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined })
+    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined, allowPrompt: false })
   })
 
-  it('AC-9719.2: 넣기 통로는 새 revisit Worker(모듈)를 만들고 그 Worker를 붙인 통로를 준다. 화면 통로라 yielding은 준 함수를 따른다', () => {
+  it.each(['granted', 'prompt', 'denied'] as const)(
+    'AC-10804.5: 확장이 없으면 크롬 허용(%s)을 묻기만 하고 direct로 넘긴다(넣기 화면도 크롬 묻는 창을 띄우지 않음, allowPrompt 거짓)',
+    async (state) => {
+      vi.stubGlobal('chrome', undefined)
+      const loopback = fakeLoopback(state)
+      try {
+        const bridge = openScreenBridge()
+        await bridge.hello()
+        expect(sink.connectScreenBridge).toHaveBeenCalledTimes(1)
+        expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined, direct: state, allowPrompt: false })
+        expect(loopback.request).not.toHaveBeenCalled()
+      } finally {
+        loopback.restore()
+      }
+    },
+  )
+
+  it('AC-9719.2: 넣기 통로는 새 revisit Worker(모듈)를 만들고 그 Worker를 붙인 통로를 준다. 화면 통로라 yielding은 준 함수를 따른다', async () => {
     let gone = false
     const opened = openRunLane(() => gone)
     expect(FakeWorker.made).toHaveLength(1)
     expect(FakeWorker.made[0].url).toMatch(/revisit\.worker/)
     expect(FakeWorker.made[0].options).toEqual({ type: 'module' })
-    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: RUNTIME, worker: opened.worker })
-    expect(opened.bridge).toBe(BRIDGE)
+    expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: RUNTIME, worker: opened.worker, allowPrompt: false })
+    await opened.bridge.call('revisit.status', {})
+    expect(BRIDGE.call).toHaveBeenCalledWith('revisit.status', {})
     expect(opened.yielding()).toBe(false)
     gone = true
     expect(opened.yielding()).toBe(true)
+  })
+
+  it('AC-10804.5: 확장이 없고 크롬 허용이 granted면 넣기 통로도 바로 잇기로 그 Worker를 붙여 연다', async () => {
+    vi.stubGlobal('chrome', undefined)
+    const loopback = fakeLoopback('granted')
+    try {
+      const opened = openRunLane(() => false)
+      await opened.bridge.hello()
+      expect(sink.connectScreenBridge).toHaveBeenCalledWith({ runtime: undefined, worker: opened.worker, direct: 'granted', allowPrompt: false })
+    } finally {
+      loopback.restore()
+    }
   })
 })

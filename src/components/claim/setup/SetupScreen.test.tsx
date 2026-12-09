@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClinicProfileState, ClinicProfileView } from '@/components/clinic/useClinicProfile'
 import { RoleProvider } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { AUTO_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
+import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type HelperScript, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
 import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { EmrKind } from '@/types/clinicProfile'
@@ -1722,5 +1724,240 @@ describe('AC-9313.4 다시 등록 모양(?from=store)', () => {
     renderSetup()
     await screen.findByText('준비됨')
     expect(screen.queryByRole('button', { name: '처음 등록' })).toBeNull()
+  })
+})
+
+// ── 확장 없이 바로 잇기(spec helper-direct REQ-10807 · AC-10804.6, 시안 docs/mockups/helper-direct ?s=prompt·denied·nohelper·ready·updating·oldhelper·ext) ──
+// 진짜 useBridge({allowPrompt: true}) · connectHelper · connectBridge에 가짜 크롬 허용 상태(navigator.permissions)와 가짜 도우미 창구(전역 WebSocket)만 넣는다
+const DIRECT_TITLES = ['크롬에서 허용', '도우미 설치', '연결', '비트 자료 읽기', '요양기관기호 확인']
+const DIRECT_DESCS = [
+  '처음 한 번, 크롬이 "이 기기의 다른 앱과 서비스에 접근"을 물어요. [허용]을 누르면 우리 사이트가 이 PC의 도우미와 이야기해요.',
+  '비트를 읽고 메모를 넣는 윈도우 프로그램이에요. 한 번만 설치하면 새 판은 저절로 바뀌어요. 설치할 때 윈도우가 경고를 띄워도 정상이에요.',
+  '우리 사이트와 도우미가 이어졌는지 봐요.',
+  STEP_DESCS[3],
+  STEP_DESCS[4],
+]
+const DIRECT_KEEP = [KEEP[0], KEEP[1], '도우미는 이 비트 PC 한 대에만 설치해요.']
+const DIRECT_PC_TERMS = ['도우미', '요양기관기호', '마지막 확인']
+const ASKING_LINE = '주소창 아래에 뜬 크롬 창에서 [허용]을 눌러 주세요.'
+const ALLOW_GUIDE = "크롬이 막아 두었어요. 주소창 왼쪽 아이콘 → [사이트 설정]에서 '로컬 네트워크 액세스'를 [허용]으로 바꾼 뒤 [다시 확인]을 눌러 주세요."
+const INSTALL_DIRECT = '내려받은 파일을 풀고 install.cmd를 두 번 누르세요. 설치가 끝나면 도우미가 저절로 켜지고, 컴퓨터를 켤 때마다 저절로 켜져요.'
+// 시험은 웹이 아는 최신 도우미를 0.4.0으로 둔다(위 versions 가짜)
+const UPDATING_LINE = '도우미가 곧 저절로 새 판(0.4.0)으로 바뀌어요. 따로 할 일은 없어요.'
+const EXT_NOT_NEEDED = '이제 크롬 확장 프로그램은 없어도 돼요. 지우면 크롬이 처음 한 번 [허용]을 물어요.'
+const AUTO_NEXT = '이번 판을 설치하면 다음부터는 저절로 바뀌어요.'
+
+let restoreLoopback = () => {}
+/** 확장 없음 + 크롬 허용 상태 + 가짜 도우미 창구(hello는 바로 잇기 세 칸, bit.check는 다 됨) */
+function fakeDirect(permission: LoopbackState, more: Pick<HelperScript, 'connect'> & { helperVersion?: string } = {}) {
+  noExtension()
+  const loopback = fakeLoopback(permission)
+  restoreLoopback = loopback.restore
+  const hello = { type: 'result', data: { ...DIRECT_HELLO, helperVersion: more.helperVersion ?? DIRECT_HELLO.helperVersion } }
+  const helper = installFakeHelper({ connect: more.connect, answer: answerBy({ hello: [hello], 'bit.check': [ALL_OK] }) })
+  return { loopback, helper }
+}
+const chipText = (title: string) => chipOf(row(title))?.textContent
+/** 정보 한 줄(준비됨 줄 아래, 시안 '.line'): 지금 '새 도우미가 있어요' 줄과 같은 모양 */
+const INFO_LINE = 'flex flex-wrap items-center gap-2 rounded-control border border-line bg-surface px-4 py-3'
+
+describe('AC-10807 확장 없이 바로 잇는 비트 PC 연결 화면', () => {
+  afterEach(() => {
+    restoreLoopback()
+    restoreLoopback = () => {}
+  })
+
+  it('AC-10807.1: 확장 없이 열면 단계는 크롬에서 허용 → 도우미 설치 → 연결 → 비트 자료 읽기 → 요양기관기호 확인이고 설명은 시안 글 그대로다', async () => {
+    fakeDirect('granted')
+    renderSetup()
+    await screen.findByText('준비됨')
+    expect(rows().map((li) => within(li).getByRole('heading', { level: 3 }).textContent)).toEqual(DIRECT_TITLES)
+    expect(rows().map((li) => li.querySelector('p')?.textContent)).toEqual(DIRECT_DESCS)
+    expect(screen.getByText('5단계')).toBeTruthy()
+  })
+
+  it('AC-10807.2·AC-10804.6: 크롬이 묻는 중(asking)이면 창구를 열어 두고 1단계 "확인 중" 아래 상자 없는 한 줄, 2~5단계는 "대기"다', async () => {
+    const { helper } = fakeDirect('prompt', { connect: 'hold' })
+    renderSetup()
+    await waitFor(() => expect(chipText(DIRECT_TITLES[0])).toBe('확인 중'))
+    expect(helper.sockets).toHaveLength(1)
+    const first = row(DIRECT_TITLES[0])
+    expect(chipOf(first)?.getAttribute('class')).toBe(ds.chip.accent)
+    const line = within(first).getByText(ASKING_LINE)
+    expect(line.tagName).toBe('P')
+    hasAll(line, 'mt-3 text-body font-medium text-ink')
+    expect(guideOf(first)).toBeNull()
+    expect(within(first).queryAllByRole('button')).toHaveLength(0)
+    DIRECT_TITLES.slice(1).forEach((title, i) => {
+      expect(chipText(title), title).toBe('대기')
+      expect(row(title).textContent, title).toBe(`${i + 2}${title}대기${DIRECT_DESCS[i + 1]}`)
+    })
+    // 맨 위 안내(비트 PC의 크롬에서 열어요)는 확장 없이 처음일 때 보인다
+    expect(screen.getByText(NOTE[0])).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-10807.3: 크롬이 막았으면(not-allowed) 1단계 "할 차례" 안내 상자에 시안 글과 [다시 확인](보조), 창구는 열지 않고 빨강이 없다', async () => {
+    const { helper } = fakeDirect('denied')
+    renderSetup()
+    await waitFor(() => expectTurn(row(DIRECT_TITLES[0])))
+    const first = row(DIRECT_TITLES[0])
+    const guide = guideOf(first) as HTMLElement
+    expect(guide).toBeTruthy()
+    expect(guide.querySelector('p')?.textContent).toBe(ALLOW_GUIDE)
+    const again = within(guide).getByRole('button', { name: '다시 확인' })
+    hasAll(again, ds.button.secondary)
+    expect(within(guide).getAllByRole('button')).toEqual([again])
+    for (const title of DIRECT_TITLES.slice(1)) expect(chipText(title), title).toBe('대기')
+    expect(helper.sockets).toHaveLength(0)
+    expect(screen.getByText(NOTE[0])).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.querySelectorAll(`[class="${ds.chip.negative}"]`)).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('오류 번호')
+  })
+
+  it('AC-10807.3·AC-10804.6: 막혀 있다가 크롬에서 허용으로 바꾸고 [다시 확인]을 누르면 허용을 새로 알아 와 창구를 열고 준비됨이 된다', async () => {
+    const { loopback, helper } = fakeDirect('denied')
+    renderSetup()
+    await waitFor(() => expectTurn(row(DIRECT_TITLES[0])))
+    loopback.set('granted')
+    await userEvent.setup().click(within(row(DIRECT_TITLES[0])).getByRole('button', { name: '다시 확인' }))
+    await screen.findByText('준비됨')
+    expect(helper.sockets).toHaveLength(1)
+    expect(helper.cmds()).toEqual(['hello', 'bit.check'])
+  })
+
+  it('AC-10807.3·AC-10804.6: 크롬이 묻다가 막혀(차단) 창구가 열리지 못하면 도우미 설치가 아니라 1단계 다시 허용 안내다', async () => {
+    const { loopback, helper } = fakeDirect('prompt', { connect: 'hold' })
+    renderSetup()
+    await waitFor(() => expect(chipText(DIRECT_TITLES[0])).toBe('확인 중'))
+    loopback.set('denied')
+    act(() => helper.last().fail())
+    await waitFor(() => expectTurn(row(DIRECT_TITLES[0])))
+    expect(guideOf(row(DIRECT_TITLES[0]))?.querySelector('p')?.textContent).toBe(ALLOW_GUIDE)
+    expect(chipText(DIRECT_TITLES[1])).toBe('대기')
+  })
+
+  it('AC-10807.4: 허용됨 + 도우미 없음이면 1단계 "완료"(옆 글 없음), 2단계 "할 차례" 상자에 설치 글 → [도우미 내려받기](주)·옆 글 → [다시 확인](보조)', async () => {
+    const { helper } = fakeDirect('granted', { connect: 'fail' })
+    renderSetup()
+    await waitFor(() => expectTurn(row(DIRECT_TITLES[1])))
+    const first = row(DIRECT_TITLES[0])
+    expectMark(first, 'check', '1단계')
+    expect(first.textContent).toBe(`1${DIRECT_TITLES[0]}완료${DIRECT_DESCS[0]}`)
+    const guide = guideOf(row(DIRECT_TITLES[1])) as HTMLElement
+    expect(guide.querySelector('p')?.textContent).toBe(INSTALL_DIRECT)
+    await within(guide).findByText(HELPER_META)
+    const get = expectDownload(guide, '도우미 내려받기', HELPER_META)
+    const again = within(guide).getByRole('button', { name: '다시 확인' })
+    hasAll(again, ds.button.secondary)
+    expect(isBefore(get, again)).toBe(true)
+    // 확장 길의 순서 글(precheck-helper-버전.zip)은 없다
+    expect(guide.textContent).not.toContain('precheck-helper-버전.zip')
+    expect(primaries()).toEqual([get])
+    for (const title of DIRECT_TITLES.slice(2)) expect(chipText(title), title).toBe('대기')
+    expect(helper.sockets).toHaveLength(1)
+    expect(screen.getByText(NOTE[0])).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(get)
+    await waitFor(() => expect(installStore.download).toHaveBeenCalledWith(HELPER_FILE))
+  })
+
+  it("AC-10807.5: 바로 잇기 다 됨이면 다섯 단계 '완료'와 옆 글(없음 · 판 · 새 판은 저절로 바뀌어요 · 이어졌어요 · 읽을 수 있어요 · 등록한 의원과 같아요)", async () => {
+    fakeDirect('granted')
+    renderSetup()
+    await screen.findByText('준비됨')
+    for (const li of rows()) expectMark(li, 'check')
+    expect(rows().map((li) => li.textContent)).toEqual([
+      `1${DIRECT_TITLES[0]}완료${DIRECT_DESCS[0]}`,
+      `2${DIRECT_TITLES[1]}완료0.19.0 · 새 판은 저절로 바뀌어요${DIRECT_DESCS[1]}`,
+      `3${DIRECT_TITLES[2]}완료이어졌어요${DIRECT_DESCS[2]}`,
+      `4${DIRECT_TITLES[3]}완료읽을 수 있어요${DIRECT_DESCS[3]}`,
+      `5${DIRECT_TITLES[4]}완료등록한 의원과 같아요${DIRECT_DESCS[4]}`,
+    ])
+    expect(screen.queryByText(NOTE[0])).toBeNull()
+    expect(screen.queryByText('새 도우미가 있어요.')).toBeNull()
+    expect(screen.queryByText(UPDATING_LINE)).toBeNull()
+    expect(screen.queryByText(EXT_NOT_NEEDED)).toBeNull()
+  })
+
+  it("AC-10807.5: 바로 잇기면 '이 PC'에 크롬 확장 프로그램 줄이 없고, '이렇게 지켜요' 셋째 줄은 도우미만 말한다", async () => {
+    fakeDirect('granted')
+    renderSetup()
+    await screen.findByText('준비됨')
+    expect(Array.from(pcPanel().querySelectorAll('dt')).map((dt) => dt.textContent)).toEqual(DIRECT_PC_TERMS)
+    expect(pcValue('도우미').textContent).toBe('맞아요')
+    expect(pcValue('요양기관기호').textContent).toBe(`1234**** · ${CLINIC}`)
+    const keep = screen.getByRole('region', { name: '이렇게 지켜요' })
+    expect(within(keep).getAllByRole('listitem').map((li) => li.textContent)).toEqual(DIRECT_KEEP)
+  })
+
+  it('AC-10807.5: 도우미가 최신보다 낮으면 2단계 옆 글은 판만이고, 준비됨 줄 아래 "곧 저절로" 한 줄(단추 없음, 빨강 아님)이 지금 새 도우미 줄 자리에 있다', async () => {
+    fakeDirect('granted', { helperVersion: '0.3.0' })
+    renderSetup()
+    const ready = (await screen.findByText('준비됨')).parentElement as HTMLElement
+    expect(row(DIRECT_TITLES[1]).textContent).toBe(`2${DIRECT_TITLES[1]}완료0.3.0${DIRECT_DESCS[1]}`)
+    const info = screen.getByText(UPDATING_LINE)
+    hasAll(info, 'text-body text-ink')
+    const line = info.parentElement as HTMLElement
+    hasAll(line, INFO_LINE)
+    expect(line.textContent).toBe(UPDATING_LINE)
+    expect(within(line).queryAllByRole('button')).toHaveLength(0)
+    expect(isBefore(ready, line)).toBe(true)
+    expect(screen.queryByText('새 도우미가 있어요.')).toBeNull()
+    expect(screen.queryByRole('button', { name: '새 도우미 내려받기' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-10807.6: 확장 길 + 도우미 판 < AUTO_HELPER면 "새 도우미가 있어요" 줄 끝(내려받기 단추 앞)에 한 문장이 붙는다', async () => {
+    fakeExtension({ hello: helloWith({ helperVersion: '0.3.0' }) })
+    renderSetup()
+    await screen.findByText('준비됨')
+    const line = screen.getByText('새 도우미가 있어요.').parentElement as HTMLElement
+    const spans = Array.from(line.children).slice(0, 3)
+    expect(spans.map((el) => el.textContent)).toEqual(['새 도우미가 있어요.', '지금 도우미로도 그대로 쓸 수 있어요.', AUTO_NEXT])
+    expect(spans[2].getAttribute('class')).toBe(ds.help)
+    expect(await within(line).findByRole('button', { name: '새 도우미 내려받기' })).toBeTruthy()
+    expect(screen.queryByText(EXT_NOT_NEEDED)).toBeNull()
+  })
+
+  it('AC-10807.7: 확장 길 + 도우미 판 ≥ AUTO_HELPER면 준비됨 줄 아래 "확장 없어도 돼요" 한 줄(단추 없음, 빨강 아님)이고 단계 글은 그대로다', async () => {
+    fakeExtension({ hello: helloWith({ helperVersion: AUTO_HELPER }) })
+    renderSetup()
+    const ready = (await screen.findByText('준비됨')).parentElement as HTMLElement
+    const info = screen.getByText(EXT_NOT_NEEDED)
+    const line = info.parentElement as HTMLElement
+    hasAll(line, INFO_LINE)
+    expect(line.textContent).toBe(EXT_NOT_NEEDED)
+    expect(within(line).queryAllByRole('button')).toHaveLength(0)
+    expect(isBefore(ready, line)).toBe(true)
+    expect(screen.queryByText('새 도우미가 있어요.')).toBeNull()
+    expect(rows().map((li) => within(li).getByRole('heading', { level: 3 }).textContent)).toEqual(STEP_TITLES)
+    expect(row(STEP_TITLES[1]).textContent).toContain(`버전 ${AUTO_HELPER}`)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('AC-10807.7: 확장 길 + 도우미 판 < AUTO_HELPER(최신)면 "확장 없어도 돼요" 줄이 없다', async () => {
+    fakeExtension({ hello: HELLO })
+    renderSetup()
+    await screen.findByText('준비됨')
+    expect(screen.queryByText(EXT_NOT_NEEDED)).toBeNull()
+    expect(screen.queryByText(AUTO_NEXT)).toBeNull()
+  })
+
+  it("AC-10807.8: 확장이 있으면 크롬 허용 상태를 알 수 있어도 묻지 않고 단계·'이 PC'·'이렇게 지켜요'는 지금 그대로다", async () => {
+    const loopback = fakeLoopback('granted')
+    restoreLoopback = loopback.restore
+    const helper = installFakeHelper()
+    fakeExtension({ hello: HELLO })
+    renderSetup()
+    await screen.findByText('준비됨')
+    expect(rows().map((li) => within(li).getByRole('heading', { level: 3 }).textContent)).toEqual(STEP_TITLES)
+    expect(rows().map((li) => li.querySelector('p')?.textContent)).toEqual(STEP_DESCS)
+    expect(Array.from(pcPanel().querySelectorAll('dt')).map((dt) => dt.textContent)).toEqual(PC_TERMS)
+    const keep = screen.getByRole('region', { name: '이렇게 지켜요' })
+    expect(within(keep).getAllByRole('listitem').map((li) => li.textContent)).toEqual(KEEP)
+    expect(loopback.query).not.toHaveBeenCalled()
+    expect(helper.sockets).toHaveLength(0)
   })
 })
