@@ -6,7 +6,7 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { SunapScreen } from '@/components/sunap/SunapScreen'
 import { ds } from '@/components/ui/classes'
-import { compareVersions } from '@/lib/bridge/handshake'
+import { compareVersions, extensionOk } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { SHEET_EXTENSION, SHEET_HELPER } from '@/lib/bridge/versions'
 import { readStatus } from '@/lib/gsheet/reply'
@@ -65,6 +65,7 @@ const WEB_ROOT = 'flex flex-col gap-3'
 const STATE_CODE: Partial<Record<BridgeState, string>> = {
   'no-extension': 'E-EXT-MISSING',
   'no-helper': 'E-HELPER-MISSING',
+  'not-allowed': 'E-HELPER-MISSING', // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
   busy: 'E-BRIDGE-BUSY',
   'update-helper': OLD,
   'update-extension': OLD,
@@ -72,11 +73,13 @@ const STATE_CODE: Partial<Record<BridgeState, string>> = {
 }
 
 const isOld = (version: string | undefined, min: string) => typeof version !== 'string' || compareVersions(version, min) < 0
-/** hello를 기다리는 중(상태가 정해지지 않았고 hello 오류도 없음) */
-const connecting = (bridge: Pick<UseBridge, 'state' | 'helloError'>) => bridge.state === 'connecting' && bridge.helloError === null
+/** hello를 기다리는 중(상태가 정해지지 않았고 hello 오류도 없음). 크롬이 허용을 묻는 중(asking, 바로 잇기)도 같다 */
+const connecting = (bridge: Pick<UseBridge, 'state' | 'helloError'>) =>
+  (bridge.state === 'connecting' || bridge.state === 'asking') && bridge.helloError === null
+/** 바로 잇기(확장 없음)면 확장 판은 보지 않는다(extensionOk, spec helper-direct AC-10806.1) */
 const oldOf = (bridge: Pick<UseBridge, 'hello'>) => ({
   helper: isOld(bridge.hello?.helperVersion, SHEET_HELPER),
-  extension: isOld(bridge.hello?.extensionVersion, SHEET_EXTENSION),
+  extension: !extensionOk(bridge.hello, SHEET_EXTENSION),
 })
 
 /** 이 칸 통로로 도우미 수납 명령을 부르는 함수(언제나 같은 함수). 붙는 중이면 정해질 때까지 기다린다 */
@@ -150,7 +153,7 @@ function SheetTab() {
       fillStatus.setPc('viewer', { helper: state === 'update-helper', extension: state === 'update-extension' })
       return
     }
-    if (state === 'no-extension' || state === 'no-helper') {
+    if (state === 'no-extension' || state === 'no-helper' || state === 'not-allowed') {
       fillStatus.setPc('viewer')
       return
     }

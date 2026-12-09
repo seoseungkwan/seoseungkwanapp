@@ -23,8 +23,10 @@ import type { StatsRange } from './view'
 const HINT = 'text-small text-ink-2'
 const PRIVACY = '환자 개인정보는 의원 PC 밖으로 나가지 않아요. 서버에는 숫자만 저장해요.'
 const NO_BIT = '이 PC에서는 아직 비트에서 불러올 수 없어요'
+const NO_HELPER_LINE = '도우미 프로그램이 없어요. 비트 PC 연결 화면에서 설치하면 [이 기간 불러오기]가 생겨요.'
 const NO_BIT_LINE: Partial<Record<BridgeState, string>> = {
-  'no-helper': '도우미 프로그램이 없어요. 비트 PC 연결 화면에서 설치하면 [이 기간 불러오기]가 생겨요.',
+  'no-helper': NO_HELPER_LINE,
+  'not-allowed': NO_HELPER_LINE, // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
   'update-helper': '도우미 프로그램을 업데이트해야 해요. 비트 PC 연결 화면에서 업데이트하면 [이 기간 불러오기]가 다시 생겨요.',
   'update-extension': '크롬 확장 프로그램을 업데이트해야 해요. 비트 PC 연결 화면에서 업데이트하면 [이 기간 불러오기]가 다시 생겨요.',
 }

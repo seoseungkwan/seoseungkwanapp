@@ -37,12 +37,14 @@ function bridgeStatus(state: BridgeState, helloError: string | null): BitFillSta
       return null
     // 의원 PC를 열 때마다 거치므로 '연결 안 됨'을 잠깐 띄우지 않는다. hello가 오류로 멈추면 그 자리에 갇히지 않게 새 버전 안내
     case 'connecting':
+    case 'asking': // 크롬이 허용을 묻는 중(바로 잇기) — 연결 중과 같다
       return helloError ? 'setup-needed' : 'reading'
     case 'busy':
     case 'disconnected':
       return 'not-connected'
     case 'no-extension':
     case 'no-helper':
+    case 'not-allowed': // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
     case 'update-helper':
     case 'update-extension':
       return 'setup-needed'

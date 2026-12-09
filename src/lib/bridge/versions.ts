@@ -64,6 +64,12 @@ export const REVISIT_EXTENSION = '0.6.0'
  */
 export const BOARD_HELPER = '0.18.0'
 
+/**
+ * 스스로 새 판을 받아 바뀌는 첫 도우미(spec helper-direct REQ-10806 AC-10806.3, 창구 모드 · 바로 잇기 포함). 이보다 낮은 도우미는
+ * 사람이 이 판을 한 번 손으로 설치해야 그다음부터 저절로 바뀐다(연결 화면 안내 AC-10807.6·.7). 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const AUTO_HELPER = '0.19.0'
+
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 
 export const WEB_VERSIONS: WebVersions = {

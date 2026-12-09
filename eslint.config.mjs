@@ -25,6 +25,12 @@ const WINDOW_MESSAGE = '통로 코드는 창 사이 통신(postMessage·Broadcas
 const WINDOW_OBJECT_MESSAGE =
   '통로 코드는 창·문서 객체(window·self·globalThis·frames·document)와 eval·Function·Reflect를 쓸 수 없다(창 사이 통신·규칙 우회를 막는다)'
 const EXTENSION_ID_MESSAGE = '통로 코드는 확장에 extensionId.ts의 EXTENSION_ID로만 말한다(chrome.runtime.connect(EXTENSION_ID))'
+// 바로 잇기(spec helper-direct AC-10805.1, ADR-072): 도우미 창구에는 client.ts의 new WebSocket(HELPER_URL) 한 곳으로만 말한다
+const HELPER_URL_MESSAGE =
+  '통로 코드는 도우미 창구에 client.ts의 new WebSocket(HELPER_URL) 한 곳으로만 말한다(HELPER_URL은 helperUrl.ts에서만 만들고 같은 이름으로만 가져온다)'
+// 허용하는 한 자리: 부르는 이름이 WebSocket이고 인자가 정확히 하나, 그 인자가 이름 HELPER_URL
+const OPEN_HELPER =
+  "NewExpression[callee.type='Identifier'][callee.name='WebSocket'][arguments.length=1][arguments.0.type='Identifier'][arguments.0.name='HELPER_URL']"
 const WINDOW_OBJECTS = ['window', 'self', 'globalThis', 'frames', 'document']
 // 전역 객체를 꺼내거나(Function('return this')) 이름을 글자로 받아 꺼내는(Reflect.get) 길
 const ESCAPE_GLOBALS = ['eval', 'Function', 'Reflect']
@@ -64,8 +70,10 @@ const PATIENT_ROWS_IMPORT_MESSAGE = '환자 줄 화면은 supabase·lib/auth를 
 const PATIENT_ROWS_BLOCKED_IMPORT = /^@supabase\/|(^|\/)(supabase|auth)(\/|$)/
 
 // 환자 자료 구역 규칙(시험 파일도 같은 규칙 아래). node:*(시험이 가짜 파일 읽기)는 막지 않는다.
-// 같은 규칙 이름은 뒤 설정이 앞 설정을 통째로 덮으므로, 구역마다 이 함수로 목록 전체를 만든다
-function patientZoneRules({ bridge = false, declaresExtensionId = false } = {}) {
+// 같은 규칙 이름은 뒤 설정이 앞 설정을 통째로 덮으므로, 구역마다 이 함수로 목록 전체를 만든다.
+// opensHelper(lib/bridge/client.ts만): 전역 WebSocket 금지 대신 bridgeSyntax가 new WebSocket(HELPER_URL) 한 자리만 열어 둔다
+function patientZoneRules({ bridge = false, declaresExtensionId = false, declaresHelperUrl = false, opensHelper = false } = {}) {
+  const network = opensHelper ? NETWORK.filter((name) => name !== 'WebSocket') : NETWORK
   return {
     'no-restricted-imports': [
       'error',
@@ -112,11 +120,11 @@ function patientZoneRules({ bridge = false, declaresExtensionId = false } = {}) 
         message: '환자 자료 구역의 동적 import()는 글자로 고정한 경로만 쓴다',
       },
       { selector: 'JSXElement, JSXFragment', message: '환자 자료 구역은 JSX(React)를 쓸 수 없다' },
-      ...(bridge ? bridgeSyntax({ declaresExtensionId }) : [CLIENT_IMPORT_SYNTAX]),
+      ...(bridge ? bridgeSyntax({ declaresExtensionId, declaresHelperUrl, opensHelper }) : [CLIENT_IMPORT_SYNTAX]),
     ],
     'no-restricted-globals': [
       'error',
-      ...NETWORK.map((name) => ({ name, message: PATIENT_ZONE_MESSAGE })),
+      ...network.map((name) => ({ name, message: PATIENT_ZONE_MESSAGE })),
       ...STORAGE.map((name) => ({ name, message: STORAGE_MESSAGE })),
       // no-console은 console.x만 잡는다. const c = console 같은 우회를 막는다
       { name: 'console', message: CONSOLE_MESSAGE },
@@ -354,9 +362,30 @@ function gcalRules({ client = false } = {}) {
 }
 
 
-// 통로 코드만: 확장에 말을 거는 곳(connect·sendMessage)은 첫 인자가 EXTENSION_ID일 때만. 주입받은 runtime도 같다
-function bridgeSyntax({ declaresExtensionId }) {
+// 통로 코드만: 확장에 말을 거는 곳(connect·sendMessage)은 첫 인자가 EXTENSION_ID일 때만. 주입받은 runtime도 같다.
+// 도우미 창구 웹소켓은 client.ts의 new WebSocket(HELPER_URL) 한 자리만(AC-10805.1). 그 밖의 WebSocket 이름 쓰기(값으로 꺼내기·가리기·
+// 다른 인자·Reflect.construct)와 HELPER_URL 이름에 다른 값 담기는 막는다. globalThis.WebSocket 등은 no-restricted-properties·globals가 막는다
+function bridgeSyntax({ declaresExtensionId, declaresHelperUrl, opensHelper }) {
   return [
+    ...(opensHelper
+      ? [
+          { selector: `Identifier[name='WebSocket']:not(${OPEN_HELPER} > Identifier.callee)`, message: HELPER_URL_MESSAGE },
+          // client.ts 안의 HELPER_URL은 가져오기와 그 한 자리에만(그림자 변수·구조 분해·catch·다시 담기를 막는다)
+          {
+            selector: `Identifier[name='HELPER_URL']:not(ImportSpecifier > Identifier):not(${OPEN_HELPER} > Identifier.arguments)`,
+            message: HELPER_URL_MESSAGE,
+          },
+        ]
+      : [{ selector: "Identifier[name='WebSocket']", message: HELPER_URL_MESSAGE }]),
+    ...(declaresHelperUrl ? [] : [{ selector: "VariableDeclarator[id.name='HELPER_URL']", message: HELPER_URL_MESSAGE }]),
+    {
+      selector: "ImportDeclaration[source.value!=/^(\\.\\/|@\\/lib\\/bridge\\/)helperUrl$/] > ImportSpecifier[local.name='HELPER_URL']",
+      message: HELPER_URL_MESSAGE,
+    },
+    { selector: "ImportSpecifier[local.name='HELPER_URL'][imported.name!='HELPER_URL']", message: HELPER_URL_MESSAGE },
+    { selector: "ImportSpecifier[imported.name='HELPER_URL'][local.name!='HELPER_URL']", message: HELPER_URL_MESSAGE },
+    { selector: ":function > Identifier.params[name='HELPER_URL']", message: HELPER_URL_MESSAGE },
+    { selector: ":function > AssignmentPattern.params > Identifier.left[name='HELPER_URL']", message: HELPER_URL_MESSAGE },
     { selector: `CallExpression[callee.property.name=${CONNECT}]:not([arguments.0.name='EXTENSION_ID'])`, message: EXTENSION_ID_MESSAGE },
     { selector: `CallExpression[callee.name=${CONNECT}]:not([arguments.0.name='EXTENSION_ID'])`, message: EXTENSION_ID_MESSAGE },
     // connect·sendMessage는 그 자리에서 부르기만 한다. 값으로 꺼내(const c = runtime.connect·Reflect.apply(runtime.connect, …)·
@@ -433,15 +462,25 @@ const eslintConfig = [
     rules: claimRowsRules(),
   },
   {
-    // 통로 코드(lib/bridge): 환자 자료 구역 규칙 전부 + 창 사이 통신 금지 + 확장에는 EXTENSION_ID로만(AC-004.1)
+    // 통로 코드(lib/bridge): 환자 자료 구역 규칙 전부 + 창 사이 통신 금지 + 확장에는 EXTENSION_ID로만(AC-004.1) + 웹소켓 금지(AC-10805.1)
     files: ['src/lib/bridge/**'],
-    ignores: ['src/lib/bridge/extensionId.ts'],
+    ignores: ['src/lib/bridge/extensionId.ts', 'src/lib/bridge/helperUrl.ts', 'src/lib/bridge/client.ts'],
     rules: patientZoneRules({ bridge: true }),
   },
   {
     // EXTENSION_ID를 만드는 한 곳
     files: ['src/lib/bridge/extensionId.ts'],
     rules: patientZoneRules({ bridge: true, declaresExtensionId: true }),
+  },
+  {
+    // HELPER_URL을 만드는 한 곳(웹소켓은 여기서도 못 연다)
+    files: ['src/lib/bridge/helperUrl.ts'],
+    rules: patientZoneRules({ bridge: true, declaresHelperUrl: true }),
+  },
+  {
+    // 도우미 창구에 웹소켓을 여는 한 곳: new WebSocket(HELPER_URL)만(AC-10805.1). 다른 네트워크는 그대로 막힌다(AC-10805.2)
+    files: ['src/lib/bridge/client.ts'],
+    rules: patientZoneRules({ bridge: true, opensHelper: true }),
   },
   {
     // 통계 저장(AC-507.3). 이 파일만 — 다른 브랜치가 src/lib/storage/에 둘 파일에는 규칙을 씌우지 않는다.

@@ -11,6 +11,7 @@ import {
   PROTOCOL,
   SEND_COMMANDS,
   SMALL_COMMANDS,
+  checkHello,
   checkResult,
   isErrorCode,
   isPatient,
@@ -454,5 +455,39 @@ describe('AC-9715.3 checkResult — revisit.status·ping·link 답 모양', () =
     expect(checkResult('revisit.link', STATUS)).toBe(false)
     expect(checkResult('revisit.status', PING)).toBe(false)
     expect(checkResult('revisit.status', LINKED)).toBe(false)
+  })
+})
+
+describe('REQ-10806 hello 두 모양(spec helper-direct)', () => {
+  const EXT = { helperVersion: '0.18.2', protocol: 1, extensionVersion: '0.6.0', extensionProtocol: 1 }
+  const DIRECT = { helperVersion: '0.19.0', protocol: 1, link: 'direct' }
+
+  it('AC-10806.2: 확장 길 네 칸(helperVersion·protocol·extensionVersion·extensionProtocol)은 받고 link extension을 붙인다', () => {
+    expect(checkHello(EXT)).toEqual({ link: 'extension', ...EXT })
+  })
+
+  it('AC-10806.2: 바로 잇기 세 칸 {helperVersion, protocol, link: direct}는 받고 확장 판 칸이 없다', () => {
+    expect(checkHello(DIRECT)).toEqual({ link: 'direct', helperVersion: '0.19.0', protocol: 1 })
+  })
+
+  it.each([
+    ['두 칸(도우미 네이티브 답 그대로)', { helperVersion: '0.19.0', protocol: 1 }],
+    ['link가 direct가 아님', { ...DIRECT, link: 'extension' }],
+    ['link가 다른 글자', { ...DIRECT, link: 'DIRECT' }],
+    ['link가 글자가 아님', { ...DIRECT, link: true }],
+    ['바로 잇기 모양에 칸이 더 있음', { ...DIRECT, extensionVersion: '0.6.0' }],
+    ['바로 잇기 모양에 모르는 칸', { ...DIRECT, port: 47613 }],
+    ['확장 모양에 link까지', { ...EXT, link: 'direct' }],
+    ['확장 모양에 link extension까지', { ...EXT, link: 'extension' }],
+    ['확장 모양에서 칸 하나 빠짐', { helperVersion: '0.18.2', protocol: 1, extensionVersion: '0.6.0' }],
+    ['바로 잇기 도우미 판이 x.y.z가 아님', { ...DIRECT, helperVersion: 'v0.19' }],
+    ['바로 잇기 protocol이 정수가 아님', { ...DIRECT, protocol: '1' }],
+    ['확장 판이 x.y.z가 아님', { ...EXT, extensionVersion: '0.6' }],
+    ['확장 protocol이 정수가 아님', { ...EXT, extensionProtocol: 1.5 }],
+    ['배열', [DIRECT]],
+    ['null', null],
+    ['글자', 'direct'],
+  ])('AC-10806.2: %s이면 거절한다(null)', (_name, data) => {
+    expect(checkHello(data)).toBeNull()
   })
 })
