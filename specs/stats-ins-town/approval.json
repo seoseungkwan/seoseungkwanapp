@@ -1,0 +1,14 @@
+{
+  "status": "approved",
+  "feature": "stats-ins-town",
+  "approved_at": "2026-12-09T02:16:46Z",
+  "approved_via": "auto",
+  "session_id": "64f1bf4e-a59d-4550-be14-1f4eba5abf71",
+  "spec_sha256": "579fda9979ec0df125c04d2f3acbf6b5585e0e23b33a90298780ba80410b54c8",
+  "scope": [
+    "src/lib/analytics/board/patients.test.ts",
+    "src/lib/analytics/board/patients.ts",
+    "src/lib/analytics/patientMix.test.ts",
+    "src/lib/analytics/patientMix.ts"
+  ]
+}
