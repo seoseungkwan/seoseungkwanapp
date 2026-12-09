@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>청구메모 설정 저절로 만들기 — 시안 (memo-auto)</title>
+<!--
+  2026-12-10 memo-auto 시안. 설계: docs/superpowers/specs/2026-12-10-memo-auto-setup-design.md
+  ?s=first(기본) · few · changed · ask · warn · edit · settings · admin   (settings는 &v=1이면 관리자가 보는 중 띠)
+  색은 앱 토큰(src/app/globals.css :root) 값만 쓴다. 의원 이름·환자·차트번호·차트 글·숫자는 모두 지어낸 값이고, 어디로도 보내지 않는다.
+  모양은 claim-learn·memo-book·admin-view 시안과 실제 화면(MemoPanel·HospitalPhrases·AdminApplications)을 따랐다. PC 너비(1440·1024)만 그린다.
+-->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --warning: #B45309; --warning-soft: #FDF4E3; --positive: #15803D; --positive-soft: #EAF6EE; --negative: #B91C1C; --negative-soft: #FDECEC;
+  --r: 4px; --r-float: 8px;
+  --ui: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E9ECF0; color: var(--ink-2); font: 14px/22px var(--ui); word-break: keep-all; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+p { margin: 0; }
+.ic { flex-shrink: 0; display: block; }
+
+/* 시안 머리 (앱 밖) */
+.mhead { max-width: 1440px; margin: 0 auto; padding: 14px 12px 10px; display: grid; gap: 6px; }
+.mhead h1 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--ink); }
+.mhead p { font-size: 13px; }
+.seg { display: inline-flex; flex-wrap: wrap; justify-self: start; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.seg a { padding: 5px 12px; font-size: 13px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seg a + a { border-left: 1px solid var(--line-strong); }
+.seg a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.stage { padding: 0 12px 24px; }
+.frame { max-width: 1416px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-float); }
+
+/* 앱 틀 */
+.top { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.logo { width: 24px; height: 24px; border-radius: var(--r); background: var(--accent); }
+.cn { font-size: 16px; font-weight: 600; color: var(--ink); }
+.clock { font-size: 13px; color: var(--muted); }
+.acct { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 13px; background: var(--surface); }
+.viewband { min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 24px; background: var(--warning-soft); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.viewband b { color: var(--ink); font-weight: 600; }
+.viewband .ro { color: var(--warning); font-weight: 600; }
+.tabbar { height: 44px; display: flex; padding: 0 12px; border-bottom: 1px solid var(--line); overflow: hidden; }
+.tabbar a { display: flex; align-items: center; gap: 4px; padding: 0 12px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.tabbar a.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.main { padding: 16px 24px 28px; display: flex; flex-direction: column; gap: 12px; }
+.sp { flex: 1; }
+.small { font-size: 12px; line-height: 18px; color: var(--muted); }
+.cap { font-size: 12px; line-height: 18px; color: var(--muted); }
+
+/* 단추·칩 */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; text-decoration: none; }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.btn.pri { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+.btn.go { border-color: var(--positive); background: var(--positive); color: #fff; font-weight: 600; }
+.btn.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent-strong); font-weight: 500; }
+.btn.link:hover { text-decoration: underline; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.chip.neutral { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+.chip.positive { background: var(--positive-soft); color: var(--positive); }
+.chip.warning { background: var(--warning-soft); color: var(--warning); }
+.tok { color: var(--accent-strong); background: var(--accent-soft); border-radius: 3px; padding: 0 3px; font-weight: 600; }
+
+/* 청구 · 메모 단계 */
+.steps { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.steps b { display: inline-block; min-width: 18px; margin-right: 4px; border: 1px solid var(--line-strong); border-radius: 3px; text-align: center; font-size: 12px; line-height: 17px; font-weight: 500; }
+.steps .on { color: var(--ink); font-weight: 600; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 16px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--r); font-size: 13px; }
+.toolbar b { color: var(--ink); font-weight: 600; }
+.split { height: 600px; display: grid; grid-template-columns: 272px minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.list { border-right: 1px solid var(--line); overflow-y: auto; }
+.ghead { display: flex; justify-content: space-between; padding: 5px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: 13px; }
+.item:hover { background: var(--canvas); }
+.item.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.item .nm { color: var(--ink); font-weight: 600; }
+.item .ch { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dhead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.dhead .nm { font-size: 15px; font-weight: 600; color: var(--ink); }
+.cols { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(220px, 30%, 300px) minmax(0, 1fr) minmax(0, 1fr); }
+.cols > div { border-right: 1px solid var(--line); padding: 10px 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cols > div:last-child { border-right: 0; }
+.box { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; font-size: 13px; line-height: 21px; background: var(--surface); color: var(--ink); }
+.lbl { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+.mline { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hole { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 0 4px; border: 1px dashed var(--warning); border-radius: 3px; background: var(--warning-soft); color: var(--warning); font-weight: 600; font-size: 12px; }
+.hole .btn { height: 20px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.area { width: 100%; min-height: 84px; resize: vertical; border: 1px solid var(--accent); border-radius: var(--r); padding: 6px 8px; font: 13px/21px var(--ui); color: var(--ink); background: var(--surface); }
+.sec-t { font-size: 13px; font-weight: 600; color: var(--ink); }
+.sec-t span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid var(--line); font-size: 13px; }
+.tbl th, .tbl td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.tbl th { background: var(--canvas); color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+.tbl td.k { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.tbl td.k.proc { color: var(--ink); font-weight: 600; }
+.tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* 1024 근처에서 처방 칸이 좁으면 실제 화면처럼 표를 20rem 아래로 줄이지 않고 칸 안에서만 옆으로 민다 */
+.tbl.rx { min-width: 320px; }
+
+/* 학습 띠 (실제 LEARN_BLUE·LEARN_GRAY·LEARN_SAVED와 같은 모양) */
+.lb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-radius: var(--r); padding: 6px 12px; font-size: 13px; line-height: 20px; }
+.lb.blue { background: var(--accent-soft); color: var(--ink); }
+.lb.gray { background: var(--canvas); color: var(--ink-2); }
+.lb.ok { background: var(--positive-soft); color: var(--positive); }
+.lines { font-size: 12px; line-height: 18px; color: var(--ink-2); padding: 0 4px; overflow-wrap: anywhere; }
+
+/* 메모 설정 띠 (새) */
+.mband { border: 1px solid #C7D8FB; border-radius: var(--r); background: var(--surface); }
+.mband.warn { border-color: #F0D9B2; }
+.mb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; background: var(--accent-soft); color: var(--ink); font-size: 13px; line-height: 20px; border-radius: 3px; }
+.mband.open .mb-head { border-radius: 3px 3px 0 0; }
+.mb-head .ic { color: var(--accent-strong); }
+.mband.warn .mb-head { background: var(--warning-soft); }
+.mband.warn .mb-head .ic { color: var(--warning); }
+.mb-head .t { min-width: 0; flex: 1 1 420px; }
+.mb-head .t b { font-weight: 600; }
+.mb-head .t .s { display: block; font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mb-head .bts { display: flex; gap: 6px; }
+.mb-body { border-top: 1px solid var(--line); }
+.mb-body[hidden] { display: none; }
+.row4 { display: grid; grid-template-columns: 210px minmax(0, 1fr) 200px 168px; gap: 4px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 20px; align-items: start; }
+.row4:last-child { border-bottom: 0; }
+.row3 { display: grid; grid-template-columns: 210px minmax(0, 1fr) 260px; gap: 4px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 20px; align-items: start; }
+.row3:last-child { border-bottom: 0; }
+.what .k { display: block; font-size: 12px; line-height: 18px; color: var(--muted); }
+.what b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ba { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 2px 6px; min-width: 0; }
+.ba .l { font-size: 12px; color: var(--muted); }
+.ba .old { color: var(--ink-2); overflow-wrap: anywhere; }
+.ba .new { color: var(--ink); overflow-wrap: anywhere; }
+.ba .ex { grid-column: 2; font-size: 12px; line-height: 18px; color: var(--muted); }
+.why { color: var(--ink-2); }
+.why .s { display: block; font-size: 12px; line-height: 18px; color: var(--muted); }
+.act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.done { font-size: 12px; line-height: 18px; color: var(--ink-2); text-align: right; }
+.done b { display: block; font-weight: 600; color: var(--ink); }
+.answered { font-size: 12px; line-height: 18px; color: var(--positive); text-align: right; }
+.answered b { display: block; font-weight: 600; }
+.reverted .ba .new { text-decoration: line-through; color: var(--muted); }
+.reverted .what b, .reverted .why { color: var(--muted); }
+.q p + p { margin-top: 2px; }
+.q q { quotes: "‘" "’"; font-weight: 600; color: var(--ink); }
+.mb-foot { padding: 8px 14px; font-size: 12px; line-height: 18px; color: var(--muted); background: var(--canvas); border-top: 1px solid var(--line); border-radius: 0 0 3px 3px; }
+.toast { font-size: 13px; color: var(--ink-2); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px; }
+.example { display: grid; gap: 8px; padding-top: 4px; }
+.example .exh { font-size: 12px; font-weight: 600; color: var(--muted); }
+.example .exb { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; align-items: start; }
+
+/* 설정 */
+.h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+.panel { border: 1px solid var(--line); border-radius: var(--r); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.panel h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.help { font-size: 13px; color: var(--ink-2); }
+.adm { border: 1px solid var(--accent-soft); background: var(--accent-soft); border-radius: var(--r); padding: 10px 14px; font-size: 13px; color: var(--ink-2); }
+.adm b { color: var(--ink); font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tabs button { height: 40px; padding: 0 12px; border: 0; background: none; color: var(--ink-2); display: inline-flex; align-items: center; gap: 4px; }
+.tabs button.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.sec { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sec:first-child { padding-top: 0; border-top: 0; }
+.sec h3 { margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.swrow { display: flex; align-items: flex-start; gap: 16px; }
+.swrow .t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.swrow .t b { color: var(--ink); font-weight: 600; }
+.switch { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 6px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; font-weight: 600; color: var(--ink); }
+.switch i { width: 32px; height: 18px; border-radius: 9px; background: var(--line-strong); position: relative; }
+.switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+.switch[aria-checked="true"] i { background: var(--accent); }
+.switch[aria-checked="true"] i::after { left: 16px; }
+.meas { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 8px 32px; align-items: start; }
+.meas .big { font-size: 13px; color: var(--ink-2); }
+.meas .big b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+.bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); }
+.barlbl { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.look { border: 1px solid var(--line); border-radius: var(--r); }
+.look .row3 .ic { display: inline-block; vertical-align: -3px; margin-right: 4px; }
+.look .warnrow .what b { color: var(--warning); }
+.segf { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; }
+.segf button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: var(--surface); font-size: 13px; color: var(--ink-2); }
+.segf button:first-child { border-left: 0; }
+.segf button.on { background: var(--ink); color: #fff; font-weight: 600; }
+.dt { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; line-height: 20px; }
+.dt th { height: 40px; padding: 0 10px; text-align: left; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface); }
+.dt td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink); overflow-wrap: anywhere; }
+.dt td.sub { color: var(--muted); font-variant-numeric: tabular-nums; }
+.dt td .s { display: block; font-size: 12px; line-height: 18px; color: var(--muted); }
+.dt tr.reverted td { color: var(--muted); }
+.dt tr.reverted td.after { text-decoration: line-through; }
+.dt tr.grp td { background: var(--canvas); }
+.dt tr.grp td b { font-weight: 600; color: var(--ink); }
+.dt tr.inner td { background: #FBFCFD; }
+.dt .right { text-align: right; }
+
+/* 관리자 */
+.ahead { display: grid; gap: 2px; }
+.loc { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.subnav { display: flex; gap: 4px; }
+.subnav a { height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: var(--r); font-size: 13px; color: var(--ink-2); text-decoration: none; }
+.subnav a[aria-current="page"] { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+.intro { font-size: 13px; color: var(--ink-2); max-width: 640px; }
+.itabs { display: flex; border-bottom: 1px solid var(--line); }
+.itab { height: 40px; padding: 0 12px; border: 0; background: none; color: var(--ink-2); }
+.itab.on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.itab .n { margin-left: 4px; color: var(--muted); font-weight: 500; }
+.tnote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink-2); max-width: 880px; }
+.tnote .ic { margin-top: 3px; color: var(--muted); }
+.tnote b { color: var(--ink); font-weight: 600; }
+.atable { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.atable th { height: 40px; padding: 0 12px; text-align: left; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.atable td { height: 56px; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; color: var(--ink); }
+.atable tr:last-child td { border-bottom: 0; }
+.atable th:first-child, .atable td:first-child { padding-left: 20px; }
+.atable th:last-child, .atable td:last-child { padding-right: 20px; text-align: right; }
+.atable .num { text-align: right; font-variant-numeric: tabular-nums; }
+.atable td .s { display: block; font-size: 12px; line-height: 18px; color: var(--muted); }
+.atable td.hi { background: var(--warning-soft); }
+.atable td.hi .v { color: var(--warning); font-weight: 600; }
+.atable .sortb { border: 0; background: none; padding: 0; color: var(--ink); font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
+.vlink { border: 0; background: none; padding: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); font-weight: 600; text-decoration: none; }
+.vlink:hover { text-decoration: underline; }
+.mine { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 6px; }
+.v.none { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="mhead">
+  <h1>청구메모 설정 저절로 만들기 — 시안</h1>
+  <p>상태를 골라 보세요. 단추는 눌러 볼 수 있어요. 의원 이름·환자·차트 글·숫자는 모두 지어낸 값이에요. PC 화면만 그렸어요.</p>
+  <nav class="seg" id="nav" aria-label="시안 상태"></nav>
+</div>
+<div class="stage"><div class="frame" id="app"></div></div>
+<script>
+(() => {
+'use strict'
+const Q = new URLSearchParams(location.search)
+const STATES = [
+  ['first', '처음 만든 날'], ['few', '지난 메모 적음'], ['changed', '바뀐 것 펼침'], ['ask', '물음 두 가지'],
+  ['warn', '청구 기준 경고'], ['edit', '고친 자리 단추'], ['settings', '설정 · 저절로 바뀐 것'], ['admin', '관리자 · 의원 목록'],
+]
+const S = STATES.some(([k]) => k === Q.get('s')) ? Q.get('s') : 'first'
+
+const I = {
+  tune: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><path d="M12 17h.01"/>',
+  warn: '<path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.2h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.6 4.2-5.5 7.5-5.5s6.1 1.9 7.5 5.5"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  userCheck: '<circle cx="9" cy="8" r="4"/><path d="M2.5 20.5c1.2-3.4 3.6-5.3 6.5-5.3s5.3 1.9 6.5 5.3"/><path d="m16 11 2 2 4-4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  sortDown: '<path d="M12 5v14M7 14l5 5 5-5"/>',
+  memo: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+}
+const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const tpl = (t) => esc(t).replace(/\{[^}]+\}/g, (m) => `<span class="tok">${m}</span>`)
+
+// ───────── 지어낸 자료 ─────────
+const CLINIC = { first: '다라의원', few: '사아통증의학과의원', admin: '카타정형외과의원' }
+const clinicOf = (s) => CLINIC[s] || '가나정형외과의원'
+const EMAIL = { '다라의원': 'dara@example.com', '사아통증의학과의원': 'saa@example.com', '카타정형외과의원': 'kata@example.com', '가나정형외과의원': 'gana@example.com' }
+
+const memoA = {
+  few: '우측 무릎 퇴행성 관절염으로\n우측 무릎 관절강내주사 시행 히알루론산나트륨 1A',
+  changed: 'Rt knee 퇴행성 관절염으로\nRt knee IA 시행함 하이알 2차',
+}
+const P = {
+  A: { name: '환자A', chart: '10021', date: '12/09 (수)', chips: [['neutral', '새 메모']],
+    memo: () => memoA[S] || 'Rt knee 퇴행성 관절염으로\nRt knee IA 시행 하이알 2차',
+    lines: [['호소', 'Rt knee pain, 계단 내려갈 때 심함'], ['검사', '부종 없음, 굽힘 조금 막힘'], ['영상', 'X-ray K-L 3, 관절 사이 좁아짐'], ['진단', 'M17.1 무릎 퇴행성 관절염'], ['시술', 'Rt knee IA 하이알 #2'], ['계획', '1주 뒤 3차']],
+    rx: [['시술', 'KK090', '관절강내주사', '1'], ['약제', 'HY001', '히알루론산나트륨 주(가상)', '1'], ['기타', 'MM100', '물리치료 기본(가상)', '1']] },
+  B: { name: '환자B', chart: '10388', date: '12/09 (수)', chips: [['warning', '빈칸 1']],
+    memo: () => '요추 추간판 탈출증으로\n[좌우 확인] L4,5 MBB 시행 (C-arm guide 하에)',
+    lines: [['호소', 'LBP, 양쪽 엉덩이로 뻗침'], ['진단', 'M51.2 요추 추간판 탈출증'], ['시술', 'MBB L4,5 (C-arm)']],
+    rx: [['시술', 'LA358', '후지내측지신경차단술', '2'], ['약제', 'LD010', '리도카인 주(가상)', '1']] },
+  C: { name: '환자C', chart: '10452', date: '12/09 (수)', chips: [['neutral', '새 메모']],
+    memo: () => 'Rt knee 퇴행성 관절염으로\nRt knee IA 시행 하이알 2차',
+    edited: 'Rt knee 퇴행성 관절염으로\nRt knee IA 시행 하이알 2차, 초음파 유도 하',
+    lines: [['호소', 'Rt knee pain 2주째'], ['영상', 'X-ray K-L 2'], ['진단', 'M17.1 무릎 퇴행성 관절염'], ['시술', 'Rt knee IA 하이알 #2 (US guide)']],
+    rx: [['시술', 'KK090', '관절강내주사', '1'], ['약제', 'HY001', '히알루론산나트륨 주(가상)', '1'], ['시술', 'EB441', '초음파 유도(가상)', '1']] },
+  D: { name: '환자D', chart: '10577', date: '12/09 (수)', chips: [['neutral', '새 메모']],
+    memo: () => 'Rt knee 퇴행성 관절염으로\nRt knee IA 시행 하이알 2차',
+    edited: 'Lt knee 퇴행성 관절염으로\nLt knee IA 시행 하이알 2차',
+    lines: [['호소', '양쪽 무릎 아픔, 오늘은 왼쪽이 더 부음'], ['진단', 'M17.0 양쪽 무릎 퇴행성 관절염'], ['시술', 'knee IA 하이알 #2 (지난번 Rt)']],
+    rx: [['시술', 'KK090', '관절강내주사', '1'], ['약제', 'HY001', '히알루론산나트륨 주(가상)', '1']] },
+  E: { name: '환자E', chart: '10613', date: '12/08 (화)', chips: [['neutral', '새 메모']],
+    memo: () => S === 'changed' ? '우측 손목 건초염으로\nRt wrist TS 주사 시행 (트리암시놀론 10mg)' : '우측 손목 건초염으로\nRt wrist 건초내주사 시행 트리암시놀론 10mg',
+    lines: [['호소', 'Rt wrist pain, 엄지 쪽 누르면 아픔'], ['시술', '손목 TS 트리암 10']],
+    rx: [['시술', 'KK062', '건초내주사', '1'], ['약제', 'TR010', '트리암시놀론 주(가상)', '1']] },
+  G: { name: '환자G', chart: '10815', date: '12/08 (화)', chips: [['warning', '! 확인 필요']],
+    memo: () => '경추 신경근병증으로\nRt C5,6 SNRB 시행',
+    lines: [['호소', 'Rt 어깨·팔 저림'], ['시술', 'SNRB C5,6 Rt']],
+    rx: [['시술', 'LA321', '경추 신경근 차단술(가상)', '1']] },
+  H: { name: '환자H', chart: '10920', date: '12/05 (토)', chips: [['positive', '완료']], done: true,
+    memo: () => 'Lt shoulder 유착성 관절낭염으로\nLt shoulder IA 시행 하이알 1차',
+    lines: [['시술', 'Lt shoulder IA 하이알 #1']], rx: [['시술', 'KK090', '관절강내주사', '1']] },
+  J: { name: '환자J', chart: '11002', date: '12/04 (금)', chips: [['positive', '완료']], done: true,
+    memo: () => '요추 염좌로\n도수치료 30분', lines: [['처치', '도수 30분']], rx: [['기타', 'MM042', '도수치료(가상)', '1']] },
+}
+const LIST = ['B', 'A', 'C', 'D', 'E', 'G', 'H', 'J']
+
+// 바뀐 것(띠·설정 목록이 함께 씀)
+const CHG = [
+  { id: 'c1', kind: '처방 문구', what: 'KK062 건초내주사', before: '{좌우} {부위} 건초내주사 시행 {약}', after: '{좌우} {부위} TS 주사 시행 ({약})', ex: '예: Rt wrist TS 주사 시행 (트리암시놀론 10mg)', why: '진료 7번 중 6번 이렇게 고침', sub: '환자 5명' },
+  { id: 'c2', kind: '글 모양', what: '끝맺음', before: '… 시행', after: '… 시행함', ex: '예: Rt knee IA 시행함 하이알 2차', why: '진료 52번 중 40번 이렇게 고침', sub: '환자 38명 · 처방 9가지' },
+  { id: 'c3', kind: '차트 말', what: '차트에 ‘TS’', before: '부위를 빈칸으로 둠', after: '부위 손목(wrist)', ex: '', why: '진료 9번 중 8번 이렇게 고침', sub: '환자 6명' },
+]
+const FIRST = [
+  { id: 'f1', kind: '글 모양', what: '좌우 표기', before: '우측 / 좌측', after: 'Rt / Lt', ex: '', why: '지난 메모 1,240건 중 1,102건이 이렇게 씀', sub: '' },
+  { id: 'f2', kind: '처방 문구', what: 'KK090 관절강내주사', before: '{부위} 관절강내주사 시행 {약} {수량}', after: '{좌우} {부위} IA 시행 {약} {회차}차', ex: '예: Rt knee IA 시행 하이알 2차', why: '진료 214번 중 176번이 이렇게 씀', sub: '환자 61명' },
+  { id: 'f3', kind: '처방 문구', what: 'LA358 후지내측지신경차단술', before: '{좌우} {레벨} 내측지 신경차단술 시행', after: '{좌우} {레벨} MBB 시행 (C-arm guide 하에)', ex: '', why: '진료 96번 중 71번이 이렇게 씀', sub: '환자 40명' },
+  { id: 'f4', kind: '차트 말', what: '차트에 ‘TS’', before: '(없음)', after: '부위 손목(wrist)', ex: '', why: '진료 23번 중 21번이 짝', sub: '환자 15명' },
+]
+const ASKS = [
+  { id: 'a1', kind: '처방 문구 · 무릎 좌우 표기', what: 'KK090 관절강내주사',
+    q: '직원마다 다르게 써요: <q>Rt knee</q> 12번 / <q>우측 무릎</q> 9번 — 하나로 정해 주세요',
+    note: '정하기 전엔 많이 쓴 쪽으로 써요.',
+    btn: [['Rt knee로', '', '‘Rt knee’로 써요'], ['우측 무릎으로', '', '‘우측 무릎’으로 써요']] },
+  { id: 'a2', kind: '처방 문구 · 원장님이 정한 문구', what: 'LA358 후지내측지신경차단술',
+    q: '설정은 <q>MBB L4,5 Rt</q>인데 직원은 <q>MBB Rt L4,5</q>로 고쳐요(진료 7번 중 6번)',
+    note: '원장님이 직접 정한 문구라 저절로 바꾸지 않았어요.',
+    btn: [['고친 대로 바꾸기', '', '‘MBB Rt L4,5’로 바꿨어요'], ['그대로', '', '지금 설정 그대로 둬요']] },
+]
+const LOG = [
+  { ...CHG[0], date: '12/09', who: '저절로' },
+  { ...CHG[1], date: '12/09', who: '저절로' },
+  { ...CHG[2], date: '12/09', who: '저절로' },
+  { id: 'l4', date: '12/05', kind: '처방 문구', what: 'MM042 도수치료(가상)', before: '도수치료 {분}분', after: '도수치료 {분}분 시행함, 자세 교정 포함', why: '고친 자리에서 [앞으로도 이렇게]', sub: '환자C · 12/05 진료', who: '사람' },
+  { id: 'l5', date: '12/03', kind: '처방 문구', what: 'LA358 후지내측지신경차단술', before: '{좌우} {레벨} MBB 시행 (C-arm guide 하에)', after: 'MBB {레벨} {좌우}', why: '설정 화면에서 [저장]', sub: '', who: '사람' },
+  { id: 'l6', date: '12/02', kind: '글 모양', what: '레벨 띄어쓰기', before: 'L4,5', after: 'L4, 5', why: '진료 18번 중 14번 이렇게 고침', sub: '환자 11명', who: '저절로' },
+]
+
+// ───────── 상태 ─────────
+const st = {
+  sel: S === 'edit' ? 'C' : 'A',
+  open: S === 'changed',
+  closed: false,
+  undone: (S === 'changed' || S === 'settings') ? { c3: '12/10', l6: '12/03' } : {},
+  ans: {},
+  learn: null,
+  autoOn: true,
+  filter: 'all',
+  firstOpen: false,
+  view: S === 'settings' && Q.get('v') ? (Q.get('v') === '1' ? '가나정형외과의원' : Q.get('v')) : null,
+}
+
+// ───────── 앱 틀 ─────────
+const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '더보기']
+function shell(body, cur) {
+  const clinic = st.view ? CLINIC.admin : clinicOf(S)
+  return `<header class="top"><span class="logo" aria-hidden="true"></span><b class="cn">${esc(clinic)}</b><span class="sp"></span>
+      <span class="clock">12월 10일 (목) 오전 9:12</span>
+      <span class="acct">${ic('user')}<span>${EMAIL[clinic]}</span>${ic('down', 14)}</span></header>
+    ${st.view ? `<div class="viewband" role="status">${ic('eye')}<b>${esc(st.view)}</b> 보는 중 · <span class="ro">읽기만</span><span>· 예약·환자·청구 탭과 저장·고치기 단추는 숨겼어요 · 병원 문구는 고칠 수 있어요</span><span class="sp"></span><a class="btn sm" href="?s=admin">내 의원으로</a></div>` : ''}
+    <nav class="tabbar" aria-label="탭">${TABS.map((t) => `<a href="#" class="${t === cur ? 'on' : ''}">${t === '더보기' ? `${cur === '더보기' ? '더보기 · 설정' : '더보기'}${ic('down', 14)}` : t}</a>`).join('')}</nav>
+    <main class="main" id="main">${body}</main>`
+}
+
+// ───────── 청구 · 메모 단계 ─────────
+function memoHtml(text) {
+  return esc(text).replace('[좌우 확인]', '<span class="hole">[좌우 확인] <button class="btn" type="button">Rt</button><button class="btn" type="button">Lt</button><button class="btn" type="button">both</button></span>')
+}
+function list() {
+  const todo = LIST.filter((k) => !P[k].done)
+  const done = LIST.filter((k) => P[k].done)
+  const item = (k) => {
+    const p = P[k]
+    const chips = S === 'edit' && (k === 'C' || k === 'D') ? [['neutral', '고침']] : p.chips
+    return `<button type="button" class="item ${st.sel === k ? 'sel' : ''}" data-act="pick" data-id="${k}"><span class="nm">${p.name}</span><span class="ch">${p.chart}</span>${chips.map(([c, t]) => `<span class="chip ${c}">${t}</span>`).join('')}</button>`
+  }
+  return `<section class="list" aria-label="환자 목록">
+    <div class="ghead"><span>미완료</span><span class="small">22명</span></div>${todo.map(item).join('')}
+    <div class="ghead"><span>완료</span><span class="small">42명</span></div>${done.map(item).join('')}</section>`
+}
+function learnBand() {
+  if (st.learn === 'yes') return `<p class="lb ok" role="status">앞으로 이렇게 써요. 다음 환자 메모부터 바뀌어요. 설정 › 병원 문구 › 저절로 바뀐 것에서 되돌릴 수 있어요.</p>`
+  if (st.learn === 'once') return `<p class="lb gray" role="status">이번 고침만 저장했어요. 같은 고침이 여러 번 모이면 그때 반영돼요.</p>`
+  return `<div role="region" aria-label="저절로 학습" style="display:grid;gap:4px">
+      <div class="lb blue"><p>고친 대로 앞으로도 쓸까요?</p><span class="sp"></span>
+        <button type="button" class="btn sm pri" data-act="learn" data-v="yes">앞으로도 이렇게</button>
+        <button type="button" class="btn sm" data-act="learn" data-v="once">이번만</button></div>
+      <p class="lines">바꿈: Rt knee IA 시행 하이알 2차 → Rt knee IA 시행 하이알 2차, 초음파 유도 하</p>
+      <p class="small" style="padding:0 4px">안 누르면, 같은 고침이 여러 번 모일 때 저절로 반영돼요.</p>
+    </div>`
+}
+function sideOnlyBox(p) {
+  return `<div class="box"><div class="lbl">우리 메모 <span class="chip neutral">고침</span></div><div class="mline">${esc(p.edited)}</div></div>
+    <p class="lb gray small" style="color:var(--ink-2)">이 환자만 다른 좌우라 배우지 않아요.</p>`
+}
+function detail() {
+  const k = st.sel
+  const p = P[k]
+  const editing = S === 'edit' && k === 'C'
+  const sideOnly = S === 'edit' && k === 'D'
+  const chips = S === 'edit' && (k === 'C' || k === 'D') ? [['neutral', '고침']] : p.chips
+  let memo
+  if (editing) {
+    memo = `<div style="display:grid;gap:4px"><label class="lbl" for="edit-memo">우리 메모 · 고치는 중</label>
+        <textarea id="edit-memo" class="area" aria-label="${p.name} 우리 메모 고치기">${esc(p.edited)}</textarea></div>${learnBand()}`
+  } else if (sideOnly) {
+    memo = sideOnlyBox(p)
+  } else {
+    memo = `<div class="box"><div class="lbl">우리 메모</div><div class="mline">${memoHtml(p.memo())}</div></div>
+      <div><button type="button" class="btn sm">메모 고치기</button></div>`
+  }
+  return `<section class="detail" aria-label="고른 환자">
+    <div class="dhead"><span class="nm">${p.name}</span>${chips.map(([c, t]) => `<span class="chip ${c}">${t}</span>`).join('')}<span>${p.date}</span><span class="small">차트 ${p.chart}</span><span class="sp"></span><button type="button" class="btn sm">왜 이렇게?</button><span class="small">입력할 사람 ${LIST.indexOf(k) + 1} / 22</span></div>
+    <div class="cols">
+      <div>
+        <button type="button" class="btn go" style="height:36px">복사(완료)</button>
+        ${memo}
+        <div class="box"><div class="lbl">비트 메모</div><span class="small">비어 있어요</span></div>
+      </div>
+      <div><p class="sec-t">증상 · 차트 원문 <span>${p.lines.length}줄</span></p>
+        <table class="tbl"><colgroup><col style="width:44px"><col></colgroup><tbody>
+        ${p.lines.map(([kd, t]) => `<tr><td class="k ${kd === '시술' ? 'proc' : ''}">${kd}</td><td>${esc(t)}</td></tr>`).join('')}</tbody></table></div>
+      <div><p class="sec-t">처방내역 <span>${p.rx.length}개</span></p>
+        <table class="tbl rx"><colgroup><col style="width:44px"><col style="width:64px"><col><col style="width:68px"></colgroup>
+        <thead><tr><th>종류</th><th>코드</th><th>처방명</th><th class="num">총투여량</th></tr></thead><tbody>
+        ${p.rx.map(([kd, c, n, q]) => `<tr><td class="k ${kd === '시술' ? 'proc' : ''}">${kd}</td><td style="font-weight:600">${c}</td><td>${esc(n)}</td><td class="num">×${q}</td></tr>`).join('')}</tbody></table></div>
+    </div></section>`
+}
+function changeRow(r, opts = {}) {
+  const undone = st.undone[r.id]
+  return `<div class="row4 ${undone ? 'reverted' : ''}">
+    <div class="what"><span class="k">${r.kind}</span><b>${esc(r.what)}</b></div>
+    <div class="ba"><span class="l">전</span><span class="old">${tpl(r.before)}</span><span class="l">뒤</span><span class="new">${tpl(r.after)}</span>${r.ex ? `<span class="ex">${esc(r.ex)}</span>` : ''}</div>
+    <div class="why">${esc(r.why)}${r.sub ? `<span class="s">${esc(r.sub)}</span>` : ''}</div>
+    <div class="act">${undone ? `<p class="done" role="status"><b>되돌렸어요</b>다시 배우지 않아요</p>` : `<button type="button" class="btn sm" data-act="undo" data-id="${r.id}">되돌리기</button>`}</div>
+  </div>`
+}
+function askRow(a) {
+  const got = st.ans[a.id]
+  return `<div class="row3">
+    <div class="what"><span class="k">${a.kind}</span><b>${esc(a.what)}</b></div>
+    <div class="q"><p>${a.q}</p><p class="small">${a.note}</p></div>
+    <div class="act">${got !== undefined ? `<p class="answered" role="status"><b>정했어요</b>${a.btn[got][2]}. 다음 환자 메모부터 이렇게 나와요.</p>` : a.btn.map(([t, c], i) => `<button type="button" class="btn sm ${c}" data-act="ans" data-id="${a.id}" data-v="${i}">${t}</button>`).join('')}</div>
+  </div>`
+}
+const SETTINGS_LINK = '<a class="btn link" href="?s=settings">설정 › 병원 문구 › 저절로 바뀐 것</a>'
+function band() {
+  if (st.closed) return `<p class="toast" role="status">띠를 닫았어요. 바뀐 것은 ${SETTINGS_LINK}에서 다시 볼 수 있어요.</p>`
+  if (S === 'first') {
+    return `<section class="mband ${st.open ? 'open' : ''}" aria-label="메모 설정 알림">
+      <div class="mb-head">${ic('tune')}<p class="t"><b>지난 메모 1,240건으로 이 병원 메모 설정을 만들었어요.</b> 이번 기간 메모의 74%가 그대로 나와요(전에는 31%).</p>
+        <span class="bts"><button type="button" class="btn sm" data-act="toggle" aria-expanded="${st.open}">${st.open ? '접기' : '바뀐 것 보기'}</button><button type="button" class="btn sm" data-act="close">닫기</button></span></div>
+      <div class="mb-body" ${st.open ? '' : 'hidden'}>${FIRST.map((r) => changeRow(r)).join('')}
+        <p class="mb-foot">그 밖에 11개를 더 만들었어요. 모두 보기: ${SETTINGS_LINK} · 되돌리면 기본 문구로 돌아가고, 다시 배우지 않아요.</p></div>
+    </section>`
+  }
+  if (S === 'few') {
+    return `<section class="mband" aria-label="메모 설정 알림">
+      <div class="mb-head">${ic('info')}<p class="t"><b>지난 메모가 적어(18건) 설정을 만들지 못했어요.</b> 처음 질문으로 맞춰 주세요.
+        <span class="s">지금 메모는 기본 문구로 만들었어요. 메모 든 진료가 30건 넘게 모이면 다음 불러오기 때 다시 만들어 봐요.</span></p>
+        <span class="bts"><a class="btn sm pri" href="#first-run">처음 질문 하기</a></span></div>
+    </section>`
+  }
+  if (S === 'changed') {
+    return `<section class="mband ${st.open ? 'open' : ''}" aria-label="메모 설정 알림">
+      <div class="mb-head">${ic('tune')}<p class="t"><b>이번 불러오기부터 메모 설정 3개가 바뀌었어요.</b> 직원이 여러 번 똑같이 고친 것을 넣었어요. 넣어서 그대로 나오는 메모가 줄지 않을 때만 넣어요.</p>
+        <span class="bts"><button type="button" class="btn sm" data-act="toggle" aria-expanded="${st.open}">${st.open ? '접기' : '바뀐 것 보기'}</button><button type="button" class="btn sm" data-act="close">닫기</button></span></div>
+      <div class="mb-body" ${st.open ? '' : 'hidden'}>${CHG.map((r) => changeRow(r)).join('')}
+        <p class="mb-foot">되돌리면 바로 전 글로 돌아가고, 그 고침은 다시 배우지 않아요. 지난 기록은 ${SETTINGS_LINK}에 있어요.</p></div>
+    </section>`
+  }
+  if (S === 'ask') {
+    const left = ASKS.filter((a) => st.ans[a.id] === undefined).length
+    return `<section class="mband open" aria-label="메모 설정 물음">
+      <div class="mb-head">${ic('help')}<p class="t"><b>메모 설정을 정해 주세요${left ? ` · 물음 ${left}개` : ' · 다 정했어요'}</b> <span class="s">답하기 전에도 메모는 만들어져요. 이 띠는 정할 때까지 남아요.</span></p></div>
+      <div class="mb-body">${ASKS.map(askRow).join('')}</div>
+    </section>`
+  }
+  if (S === 'warn') {
+    return `<section class="mband warn" aria-label="청구 기준 경고">
+      <div class="mb-head">${ic('warn')}<p class="t"><b>이 병원 연골주사 메모엔 K-L 등급이 없어요.</b> 심사 때 물을 수 있어요. 메모는 병원에서 써 온 대로 둬요.
+        <span class="s">근거: 점검 규칙 ‘연골주사 메모의 K-L 등급·회차’ · 지난 KK090 메모 214건 중 0건에 있어요.</span></p>
+        <span class="bts"><a class="btn sm" href="?s=settings">설정 열기</a></span></div>
+    </section>`
+  }
+  return ''
+}
+function claimPage() {
+  const toolbar = `<div class="toolbar"><span><b>12/01 (화) – 12/09 (수)</b> · 메모 필요 64명 · 입력할 사람 22명</span><span class="sp"></span>
+    <button type="button" class="btn">비트 메모 전체 불러오기</button><button type="button" class="btn go">비트에 입력 (22명)</button></div>`
+  const example = S === 'edit' ? `<div class="example" aria-label="다른 환자 예">
+      <p class="exh">${st.sel === 'D' ? '환자C를 고르면 (처방 문구를 고친 환자)' : '환자D를 고르면 (좌우만 고친 환자) — 목록에서 눌러 볼 수 있어요'}</p>
+      <div class="exb"><div style="display:grid;gap:8px">${st.sel === 'D'
+        ? `<div class="box"><div class="lbl">우리 메모 · 고치는 중</div><div class="mline">${esc(P.C.edited)}</div></div>${learnBand()}`
+        : sideOnlyBox(P.D)}</div>
+        <p class="cap">${st.sel === 'D'
+          ? '좌우·부위·레벨·약처럼 그 환자 값만 바꾼 고침이 아니면 [앞으로도 이렇게]·[이번만]이 나와요.'
+          : '차트 말·처방은 같고 좌우(Rt → Lt)만 바뀐 고침이라 단추가 없어요. 부위·레벨·약 값만 바꾼 고침도 같아요. 다만 같은 차트 말에서 여러 번 같은 쪽으로 고치면 차트 말 규칙 후보가 돼요.'}</p></div>
+    </div>` : ''
+  return shell(`<div class="steps"><span><b>1</b>날짜 고르기</span><span><b>2</b>점검 결과</span><span class="on"><b>3</b>메모 확인</span></div>
+    ${band()}${toolbar}
+    <div class="split">${list()}${detail()}</div>${example}`, '청구')
+}
+
+// ───────── 설정 › 병원 문구 › 저절로 바뀐 것 ─────────
+const P_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
+function logRows() {
+  const f = st.filter
+  const rows = LOG.filter((r) => f === 'all' || (f === 'auto' && r.who === '저절로') || (f === 'hand' && r.who === '사람') || (f === 'undone' && st.undone[r.id]))
+  const html = rows.map((r) => {
+    const u = st.undone[r.id]
+    return `<tr class="${u ? 'reverted' : ''}"><td class="sub">${r.date}</td>
+      <td><span class="s">${r.kind}</span>${esc(r.what)}</td>
+      <td>${tpl(r.before)}</td><td class="after">${tpl(r.after)}</td>
+      <td>${esc(r.why)}${r.sub ? `<span class="s">${esc(r.sub)}</span>` : ''}</td>
+      <td>${r.who}${r.who === '사람' ? '<span class="s">이 칸은 저절로 안 바꿈</span>' : ''}</td>
+      <td class="right">${u ? `<span class="s" style="color:var(--ink-2)"><b style="display:block;font-weight:600;color:var(--ink)">되돌림 ${u}</b>다시 안 배움</span>` : `<button type="button" class="btn sm" data-act="undo" data-id="${r.id}">되돌리기</button>`}</td></tr>`
+  }).join('')
+  const group = (f === 'all' || f === 'auto') ? `<tr class="grp"><td class="sub">12/01</td><td colspan="5"><b>처음 만듦</b> · 지난 메모 2,105건으로 설정 15개를 만들었어요 · 그대로 나온 메모 31% → 68%</td>
+      <td class="right"><button type="button" class="btn sm" data-act="firstOpen" aria-expanded="${st.firstOpen}">${st.firstOpen ? '접기' : '15개 보기'}</button></td></tr>
+      ${st.firstOpen ? FIRST.map((r) => `<tr class="inner"><td class="sub">12/01</td><td><span class="s">${r.kind}</span>${esc(r.what)}</td><td>${tpl(r.before)}</td><td>${tpl(r.after)}</td><td>${esc(r.why)}</td><td>저절로</td><td class="right"><button type="button" class="btn sm">되돌리기</button></td></tr>`).join('') + '<tr class="inner"><td></td><td colspan="6" class="sub">그 밖에 11개 (시안에서는 줄였어요)</td></tr>' : ''}` : ''
+  return html + group || '<tr><td colspan="7" class="sub">이 조건에 맞는 바뀐 것이 없어요.</td></tr>'
+}
+function settingsPage() {
+  const FILT = [['all', '모두'], ['auto', '저절로'], ['hand', '사람'], ['undone', '되돌린 것']]
+  const viewing = st.view
+  const body = `<h1 class="h1">설정</h1>
+  <section class="panel" aria-labelledby="hp-title">
+    <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;display:grid;gap:4px"><h2 id="hp-title">병원 문구</h2><p class="help">청구메모에 들어가는 말을 우리 병원에 맞게 고쳐요. 저장하기 전까지 실제 메모는 바뀌지 않아요.</p></div><a class="btn sm" href="#first-run">처음 질문 다시 하기</a></div>
+    ${viewing ? `<div class="adm"><b>${esc(viewing)}</b> · 관리자로 이 의원 병원 문구를 고치고 있어요. 저장하면 이 의원이 다음에 만드는 메모부터 바뀌어요.</div>` : ''}
+    <div class="tabs" role="tablist" aria-label="병원 문구 묶음">${P_TABS.map((t) => `<button type="button" role="tab" class="${t === '저절로 바뀐 것' ? 'on' : ''}" aria-selected="${t === '저절로 바뀐 것'}">${t}${t === '지난 메모' ? ' <span class="chip neutral">47</span>' : ''}${t === '저절로 바뀐 것' ? ' <span class="chip warning">새 3</span>' : ''}</button>`).join('')}</div>
+    <div role="tabpanel" style="display:grid">
+      <div class="sec">
+        <div class="swrow"><div class="t"><b>메모 설정 저절로 맞추기</b>
+          <p class="help">청구 탭 [자료 불러오기] 때 비트에 들어간 메모와 우리 메모를 견줘, 직원이 여러 번 똑같이 고친 것을 병원 문구에 넣어요. 넣어서 그대로 나오는 메모가 줄어들면 넣지 않아요. 원장님이 직접 정한 칸은 바꾸지 않고 청구 탭에서 물어봐요.</p>
+          <p class="small">이 탭의 켜고 끄기와 [되돌리기]는 누르면 바로 저장돼요.${st.autoOn ? '' : ' 꺼 두면 지금 설정은 그대로 두고, 더 바꾸지 않아요. 고친 자리 [앞으로도 이렇게] 단추도 숨어요.'}</p></div>
+          <button type="button" class="switch" role="switch" aria-checked="${st.autoOn}" data-act="switch"><i></i>${st.autoOn ? '켜짐' : '꺼짐'}</button></div>
+      </div>
+      <div class="sec">
+        <h3>마지막으로 잰 것</h3>
+        <div class="meas">
+          <div style="display:grid;gap:6px">
+            <p class="big"><b>12월 9일 불러오기:</b> 진료 <b>412</b>번 중 <b>305</b>번(<b>74%</b>) 그대로 나옴</p>
+            <div class="bar" role="img" aria-label="그대로 나온 메모 74%, 처음 만들기 전 31%"><i style="width:74%"></i><u style="left:31%"></u></div>
+            <div class="barlbl"><span>0%</span><span>세로 줄 = 처음 만들기 전 31%</span><span>100%</span></div>
+          </div>
+          <dl class="kv"><dt>이번 달 고친 메모</dt><dd>26% · 진료 236번 중 63번</dd><dt>잰 진료</dt><dd>최근 30일 (11/10 ~ 12/09)</dd><dt>그대로 나옴이란</dt><dd style="color:var(--ink-2)">비트에 들어간 메모가 우리 메모와 같은 진료예요(줄 끝 빈칸·빈 줄은 안 봐요).</dd></dl>
+        </div>
+      </div>
+      <div class="sec">
+        <h3>살펴볼 것 <span class="chip warning">3</span></h3>
+        <div class="look">${ASKS.map(askRow).join('')}
+          <div class="row3 warnrow"><div class="what"><span class="k">청구 기준 경고</span><b>${ic('warn', 14)}K-L 등급 없음</b></div>
+            <div class="q"><p>이 병원 연골주사 메모엔 K-L 등급이 없어요. 심사 때 물을 수 있어요. 메모는 병원에서 써 온 대로 둬요.</p><p class="small">근거: 점검 규칙 ‘연골주사 메모의 K-L 등급·회차’ · 지난 KK090 메모 214건 중 0건에 있어요.</p></div>
+            <div class="act"><a class="btn sm" href="#proc">시술별 문구와 약에서 고치기</a></div></div>
+        </div>
+      </div>
+      <div class="sec">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><h3>바뀐 것</h3><span class="small">최근 200개까지 보여요</span><span class="sp"></span>
+          <div class="segf" role="group" aria-label="누가 바꿨나로 골라 보기">${FILT.map(([k, l]) => `<button type="button" class="${st.filter === k ? 'on' : ''}" aria-pressed="${st.filter === k}" data-act="filter" data-v="${k}">${l}</button>`).join('')}</div></div>
+        <table class="dt"><colgroup><col style="width:64px"><col style="width:17%"><col><col><col style="width:17%"><col style="width:140px"><col style="width:112px"></colgroup>
+          <thead><tr><th>날짜</th><th>무엇</th><th>전</th><th>뒤</th><th>근거</th><th>누가</th><th class="right">되돌리기</th></tr></thead>
+          <tbody>${logRows()}</tbody></table>
+        <p class="small">저절로 = 직원 고침을 보고 프로그램이 바꿈 · 사람 = 고친 자리 [앞으로도 이렇게]·물음 답·설정 [저장]으로 바꿈. 사람이 바꾼 칸은 프로그램이 다시 바꾸지 않아요. 되돌린 것은 다시 배우지 않아요.</p>
+      </div>
+    </div>
+  </section>`
+  return shell(body, '더보기')
+}
+
+// ───────── 관리자 › 가입 승인 › 승인 ─────────
+const CLIN = [
+  { name: '사아통증의학과의원', region: '경기', st: '메모 적음 · 처음 질문 기다림', sub: '지난 메모 18건', pct: 58, n: '진료 63번 중 37번', auto: 0, autoSub: '' },
+  { name: '마바재활의학과의원', region: '서울', st: '저절로 맞추는 중', sub: '물음 1개', pct: 41, n: '진료 188번 중 78번', auto: 6, autoSub: '' },
+  { name: '자차정형외과의원', region: '대구', st: '저절로 맞추는 중', sub: '경고 1개', pct: 33, n: '진료 291번 중 97번', auto: 2, autoSub: '' },
+  { name: '가나정형외과의원', region: '경남', st: '저절로 맞추는 중', sub: '물음 2개 · 경고 1개', pct: 26, n: '진료 236번 중 63번', auto: 4, autoSub: '되돌림 1' },
+  { name: '다라의원', region: '부산', st: '저절로 맞추는 중', sub: '12/10 처음 만듦', pct: 25, n: '진료 54번 중 14번', auto: 15, autoSub: '처음 만듦' },
+  { name: '카타정형외과의원', region: '경남', st: '꺼 둠 · 손으로 맞춤', sub: '', pct: 4, n: '진료 612번 중 27번', auto: null, autoSub: '', own: true },
+  { name: '파하의원', region: '울산', st: '아직 안 불러옴', sub: '', pct: null, n: '', auto: null, autoSub: '' },
+]
+function adminPage() {
+  const rows = CLIN.map((c) => {
+    const hi = c.pct !== null && c.pct >= 30
+    return `<tr>
+      <td><a class="vlink" href="?s=settings&v=${encodeURIComponent(c.name)}" title="${esc(c.name)} 화면을 읽기만 해요">${ic('eye', 14)}${esc(c.name)}</a>${c.own ? '<span class="mine">내 의원</span>' : ''}</td>
+      <td>${c.region}</td>
+      <td>${c.st}${c.sub ? `<span class="s">${c.sub}</span>` : ''}</td>
+      <td class="num ${hi ? 'hi' : ''}">${c.pct === null ? '<span class="v none">—</span>' : `<span class="v">${hi ? '! ' : ''}${c.pct}%</span><span class="s">${c.n}</span>`}</td>
+      <td class="num">${c.auto === null ? '<span class="v none">—</span>' : `${c.auto}개${c.autoSub ? `<span class="s">${c.autoSub}</span>` : ''}`}</td>
+      <td><a class="btn sm" href="?s=settings&v=${encodeURIComponent(c.name)}">보기</a></td></tr>`
+  }).join('')
+  const body = `<div class="ahead"><p class="loc">${ic('userCheck', 14)}관리자</p><h1 class="h1">가입 승인</h1></div>
+    <nav class="subnav" aria-label="관리자 안 메뉴"><a href="#" aria-current="page">가입 승인</a><a href="#">의원 비교</a></nav>
+    <p class="intro">승인하면 그 계정은 바로 대시보드를 쓸 수 있어요. 거절한 신청은 거절 탭에서 되돌릴 수 있어요. 승인 탭에서 관리자를 정하거나 뺄 수 있어요. 의원 이름을 누르면 그 의원 화면을 읽기만 할 수 있어요.</p>
+    <div class="itabs" role="tablist" aria-label="신청 상태"><button type="button" role="tab" class="itab" aria-selected="false">대기<span class="n">2</span></button><button type="button" role="tab" class="itab on" aria-selected="true">승인<span class="n">7</span></button><button type="button" role="tab" class="itab" aria-selected="false">거절<span class="n">1</span></button></div>
+    <p class="tnote">${ic('memo')}<span><b>이번 달 고친 메모</b> · 이번 달 진료 가운데 비트에 들어간 메모가 우리 프로그램이 만든 메모와 다른 진료의 몫이에요. 그 의원이 청구 탭에서 자료를 불러올 때 숫자만 올라와요. 30%가 넘으면 주황으로 보여요. <b>저절로 바뀐 것</b>은 이번 달에 프로그램이 바꾼 메모 설정 수예요. [보기]를 누르면 그 의원 설정 › 병원 문구 › 저절로 바뀐 것을 읽기만 해요(되돌리기는 돼요).</span></p>
+    <table class="atable"><colgroup><col><col style="width:84px"><col style="width:23%"><col style="width:170px"><col style="width:140px"><col style="width:96px"></colgroup>
+      <thead><tr><th>의원 이름</th><th>지역</th><th>메모 설정 상태</th><th class="num" aria-sort="descending"><button type="button" class="sortb">이번 달 고친 메모${ic('sortDown', 14)}</button></th><th class="num">저절로 바뀐 것</th><th>동작</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <p class="cap">실제 승인 표에는 신청일·채울 기간·저절로 올림·EMR·신청자 · 이메일·연락처·관리자 정하기 칸이 그대로 있어요. 이 시안은 새 칸 둘이 잘 보이게 그 칸들을 줄였어요.</p>`
+  return shell(body, null)
+}
+
+// ───────── 그리기 ─────────
+function render() {
+  const app = document.getElementById('app')
+  app.innerHTML = S === 'settings' ? settingsPage() : S === 'admin' ? adminPage() : claimPage()
+}
+document.getElementById('nav').innerHTML = STATES.map(([k, l]) => `<a href="?s=${k}" ${k === S ? 'aria-current="true"' : ''}>${l}</a>`).join('')
+document.getElementById('app').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]')
+  if (!b) { if (e.target.closest('a[href="#"], a[href^="#"]')) e.preventDefault(); return }
+  const act = b.dataset.act
+  if (act === 'pick') { st.sel = b.dataset.id; st.learn = null }
+  else if (act === 'toggle') st.open = !st.open
+  else if (act === 'close') st.closed = true
+  else if (act === 'undo') st.undone[b.dataset.id] = '12/10'
+  else if (act === 'ans') st.ans[b.dataset.id] = Number(b.dataset.v)
+  else if (act === 'learn') st.learn = b.dataset.v
+  else if (act === 'switch') st.autoOn = !st.autoOn
+  else if (act === 'filter') st.filter = b.dataset.v
+  else if (act === 'firstOpen') st.firstOpen = !st.firstOpen
+  render()
+})
+render()
+})()
+</script>
+</body>
+</html>
