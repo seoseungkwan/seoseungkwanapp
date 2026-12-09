@@ -1,5 +1,5 @@
 import type { BorrowedCall, LaneCall } from '@/components/claim/bitLane'
-import { compareVersions } from '@/lib/bridge/handshake'
+import { compareVersions, extensionOk } from '@/lib/bridge/handshake'
 import { SHEET_EXTENSION, SHEET_HELPER } from '@/lib/bridge/versions'
 import { planFills, isBusyCode } from '@/lib/gsheet/plan'
 import { readStatus } from '@/lib/gsheet/reply'
@@ -65,7 +65,8 @@ export type SheetAutoDeps = {
   visible(): boolean
 }
 
-type Lane = { call: LaneCall; helperVersion: string | null; extensionVersion: string | null; yielding(): boolean }
+/** link: 뒤에서 연 통로의 hello가 바로 잇기였으면 'direct'(확장 판을 보지 않는다, spec helper-direct AC-10806.1). 빌린 통로는 없다 */
+type Lane = { call: LaneCall; helperVersion: string | null; extensionVersion: string | null; link?: 'direct'; yielding(): boolean }
 
 const isOld = (version: string | null | undefined, min: string) => typeof version !== 'string' || compareVersions(version, min) < 0
 
@@ -140,7 +141,7 @@ export function createSheetAuto(deps: SheetAutoDeps): { tick(): Promise<void>; s
   /** 통로를 잡은 뒤: 판 확인 → (물을 때) 묻기 → 넣기 */
   async function withLane(lane: Lane, saved: GsheetSaved, jobs: FillJob[], needProbe: boolean, now: Date): Promise<void> {
     if (stopped || lane.yielding()) return
-    const old = { helper: isOld(lane.helperVersion, SHEET_HELPER), extension: isOld(lane.extensionVersion, SHEET_EXTENSION) }
+    const old = { helper: isOld(lane.helperVersion, SHEET_HELPER), extension: !extensionOk(lane, SHEET_EXTENSION) }
     if (old.helper || old.extension) {
       settle(false, saved, now, old)
       return
@@ -171,6 +172,7 @@ export function createSheetAuto(deps: SheetAutoDeps): { tick(): Promise<void>; s
           break
         case 'no-extension':
         case 'no-helper':
+        case 'not-allowed': // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
           settle(false, saved, now)
           return
         case 'update-helper':
@@ -184,6 +186,7 @@ export function createSheetAuto(deps: SheetAutoDeps): { tick(): Promise<void>; s
         call: bridge.call.bind(bridge),
         helperVersion: hello.helperVersion ?? null,
         extensionVersion: hello.extensionVersion ?? null,
+        link: hello.link,
         yielding: () => yielding,
       }
       await withLane(lane, saved, jobs, needProbe, now)

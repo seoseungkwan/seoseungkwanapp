@@ -7,7 +7,8 @@
 // 줄을 온 차례대로 보내고 아니면 오류 번호로 끝낸다(상태만 다르면 E-BRIDGE-DISCONNECTED). hello 결과는 deps.onWoke로 넘긴다(AC-10039.3).
 // 쉬는 동안·깨는 동안 state()와 onState는 쉬기 전 값 그대로다(AC-10039.2). 진행 듣기는 연결이 바뀌어도 이어진다(AC-10039.4).
 // activity() = 보내는 중인 수와 마지막 일 시각(AC-10039.7)
-import type { Bridge, BridgeState, ChromeRuntimeLike, ChunkSink, HelloResult, PatientSendCommand, Progress } from '@/types/bridge'
+// 바로 잇기(spec helper-direct AC-10804.2·.5·.6): 확장이 없을 때 쓸 허용 상태·묻기 허용(DirectOptions)을 connectBridge에 그대로 넘긴다(처음·깰 때 모두)
+import type { Bridge, BridgeState, ChromeRuntimeLike, ChunkSink, DirectOptions, HelloResult, PatientSendCommand, Progress } from '@/types/bridge'
 import { connectBridge } from './client'
 import { BridgeError, isRecord } from './protocol'
 
@@ -67,7 +68,7 @@ export function connectScreenBridge(deps: {
   /** 깨어 보낸 hello의 결과 */
   onWoke?: (result: WokeResult) => void
   now?: () => number
-}): ParkingBridge {
+} & DirectOptions): ParkingBridge {
   const now = deps.now ?? Date.now
   let port: MessagePort | null = null
   if (deps.worker) {
@@ -98,9 +99,9 @@ export function connectScreenBridge(deps: {
     for (const fn of [...stateFns]) fn(s)
   }
 
-  // 확장 연결 하나를 연다(처음·깰 때). 같은 sink(Worker 포트)로 조각이 간다. 지금 연결의 상태·진행 숫자만 듣는 쪽에 넘긴다
+  // 통로 연결 하나를 연다(처음·깰 때, 확장 길 또는 바로 잇기). 같은 sink(Worker 포트)로 조각이 간다. 지금 연결의 상태·진행 숫자만 듣는 쪽에 넘긴다
   const open = (): Bridge => {
-    const next = connectBridge({ runtime: deps.runtime, sink, newId: deps.newId })
+    const next = connectBridge({ runtime: deps.runtime, sink, newId: deps.newId, direct: deps.direct, allowPrompt: deps.allowPrompt })
     next.onState((s) => {
       if (next === conn && !resting) deliver(s)
     })

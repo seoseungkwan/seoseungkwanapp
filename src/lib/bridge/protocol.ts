@@ -108,17 +108,25 @@ export function readReply(msg: Rec): Reply | null {
   }
 }
 
-export type HelloData = { helperVersion: string; protocol: number; extensionVersion: string; extensionProtocol: number }
+/** 검사한 hello. link는 어느 길의 모양이었나(확장 길 네 칸 · 바로 잇기 세 칸, spec helper-direct AC-10806.2) */
+export type HelloData =
+  | { link: 'extension'; helperVersion: string; protocol: number; extensionVersion: string; extensionProtocol: number }
+  | { link: 'direct'; helperVersion: string; protocol: number }
 
-/** hello result: 도우미 {helperVersion, protocol} + 확장이 붙인 {extensionVersion, extensionProtocol} */
+const EXTENSION_HELLO = ['helperVersion', 'protocol', 'extensionVersion', 'extensionProtocol'] as const
+const DIRECT_HELLO = ['helperVersion', 'protocol', 'link'] as const
+
+/**
+ * hello result: 확장 길은 도우미 {helperVersion, protocol} + 확장이 붙인 {extensionVersion, extensionProtocol} 정확히 네 칸,
+ * 바로 잇기는 도우미 창구 {helperVersion, protocol, link: 'direct'} 정확히 세 칸. 다른 모양은 null.
+ * 어느 길로 온 답인지 맞는지는 통로(client.ts)가 본다
+ */
 export function checkHello(data: unknown): HelloData | null {
-  if (!isRecord(data) || !exactKeys(data, ['helperVersion', 'protocol', 'extensionVersion', 'extensionProtocol'])) return null
-  const ok =
-    isVersion(data.helperVersion) &&
-    isVersion(data.extensionVersion) &&
-    Number.isSafeInteger(data.protocol) &&
-    Number.isSafeInteger(data.extensionProtocol)
-  return ok ? (data as HelloData) : null
+  if (!isRecord(data) || !isVersion(data.helperVersion) || !Number.isSafeInteger(data.protocol)) return null
+  const helper = { helperVersion: data.helperVersion, protocol: data.protocol as number }
+  if (exactKeys(data, DIRECT_HELLO)) return data.link === 'direct' ? { link: 'direct', ...helper } : null
+  if (!exactKeys(data, EXTENSION_HELLO) || !isVersion(data.extensionVersion) || !Number.isSafeInteger(data.extensionProtocol)) return null
+  return { link: 'extension', ...helper, extensionVersion: data.extensionVersion, extensionProtocol: data.extensionProtocol as number }
 }
 
 /** bit.check 답: {steps, registered, institutionCode?}. 병원 이름은 도우미가 주지 않는다(hospitalName은 모르는 칸, AC-005.10) */

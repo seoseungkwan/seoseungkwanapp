@@ -116,6 +116,21 @@ export type BridgeState =
   | 'update-helper'
   | 'update-extension'
   | 'disconnected'
+  // 바로 잇기(spec helper-direct REQ-10804): 크롬이 '이 기기의 다른 앱' 허용을 묻는 중(연결 중과 같다) · 크롬에서 막혀 있음(도우미 없음과 같다)
+  | 'asking'
+  | 'not-allowed'
+
+/**
+ * 크롬의 루프백(이 기기) 접근 허용 상태(spec helper-direct design.md 5.1). 바깥(lib/helperLink)이 묻기만 해서 넘긴다.
+ * unknown = 크롬이 허용 이름을 모른다(옛 크롬, 묻는 창 없이 열린다)
+ */
+export type DirectPermission = 'granted' | 'prompt' | 'denied' | 'unknown'
+/**
+ * 확장이 없을 때 도우미 창구(HELPER_URL)로 바로 잇기(spec helper-direct AC-10804.5·.6).
+ * direct가 없으면(아직 잇지 않은 화면) 웹소켓을 열지 않는다(지금처럼 no-extension). denied면 열지 않고 not-allowed,
+ * prompt면 allowPrompt(비트 PC 연결 화면)일 때만 연다(묻는 동안 asking). 아니면 no-helper — 크롬 묻는 창을 띄우지 않는다
+ */
+export type DirectOptions = { direct?: DirectPermission; allowPrompt?: boolean }
 
 /** 환자 자료 조각을 받는 곳(Worker 전용 포트). 통로는 data를 풀지 않고 넘긴다 */
 export type ChunkSink = {
@@ -124,11 +139,16 @@ export type ChunkSink = {
   abort(id: string, code: string): void
 }
 
-/** hello 결과. 버전을 받지 못한 상태(no-extension·no-helper·busy)에는 버전 칸이 없다 */
+/** hello 결과. 버전을 받지 못한 상태(no-extension·no-helper·busy·not-allowed)에는 버전 칸이 없다 */
 export type HelloResult = {
   state: BridgeState
   helperVersion?: string
   extensionVersion?: string
+  /**
+   * 바로 잇기(도우미 창구 웹소켓)로 판을 맞췄으면 'direct'(spec helper-direct AC-10806.1, 확장 판 칸 없음).
+   * 확장 길은 지금 답 모양 그대로라 이 칸이 없다 — 없으면 확장 길이다
+   */
+  link?: 'direct'
   helperUpdateAvailable: boolean
 }
 

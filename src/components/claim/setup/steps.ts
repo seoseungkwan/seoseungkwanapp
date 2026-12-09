@@ -89,12 +89,14 @@ function decide(key: StepKey, { state, hello, helloError, check, checkError, che
   const helloFailed = state === 'connecting' && helloError !== null
   switch (key) {
     case 'extension':
-      if (state === 'connecting' && !helloFailed) return CHECKING
+      // 크롬이 허용을 묻는 중(asking, 바로 잇기)은 연결 중과 같다
+      if ((state === 'connecting' || state === 'asking') && !helloFailed) return CHECKING
       if (state === 'no-extension') return bad('E-EXT-MISSING', 'install-extension')
       if (state === 'update-extension') return bad('E-EXT-OLD', 'update-extension')
       return ok(version(hello?.extensionVersion))
     case 'helper':
-      if (state === 'no-helper') return bad('E-HELPER-MISSING', 'install-helper')
+      // 크롬에서 막힘(not-allowed, 바로 잇기)은 도우미 없음과 같다. 바로 잇기 단계·글은 helper-direct TASK-7이 바꾼다
+      if (state === 'no-helper' || state === 'not-allowed') return bad('E-HELPER-MISSING', 'install-helper')
       if (state === 'update-helper') return bad('E-HELPER-OLD', 'update-helper')
       return ok(version(hello?.helperVersion))
     case 'link':
