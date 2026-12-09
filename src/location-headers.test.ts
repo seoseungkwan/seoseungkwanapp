@@ -85,6 +85,7 @@ describe('AC-7916.2 /location 응답 머리', () => {
         SUPABASE,
         'https://script.google.com',
         'https://script.googleusercontent.com',
+        'ws://127.0.0.1:47613',
         'https://dapi.kakao.com',
         'https://rv.map.kakao.com',
         'https://ssl.kakaocdn.net',
