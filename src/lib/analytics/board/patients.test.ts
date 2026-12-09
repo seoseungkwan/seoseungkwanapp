@@ -335,6 +335,96 @@ describe('AC-10012.5 80 · 83 · 81 · 82 · 84', () => {
   })
 })
 
+describe('stats-ins-town REQ-10601 81 · 82 비트 의료급여 이름', () => {
+  it.each(['보호1종', '보호2종', '보호 1종', '행려', '행여'])('AC-10601.1: %s → 의료급여', (name) => {
+    expect(insuranceKind(name)).toBe('의료급여')
+  })
+
+  it.each<[string | null, string]>([
+    ['의료급여 2종', '의료급여'],
+    ['의료보호', '의료급여'],
+    ['건강보험', '건강보험'],
+    ['국민건강보험', '건강보험'],
+    ['자보-청구분', '자동차보험'],
+    ['산재-공단분', '산재'],
+    ['차상위 1종', '건강보험'],
+    ['일반', '그 밖'],
+    ['공상', '그 밖'],
+    [null, '그 밖'],
+  ])('AC-10601.2: %s → %s (지금과 같다)', (name, kind) => {
+    expect(insuranceKind(name)).toBe(kind)
+  })
+
+  it('AC-10601.3: 보호1종 접수는 81 의료급여 줄에 들고 그 밖에는 없다(82 자보는 그대로)', () => {
+    const people: FakePerson[] = [
+      { chart: 'H1', birth: '1960-01-01', area: null, sex: 'F' },
+      { chart: 'H2', birth: '1960-01-01', area: null, sex: 'M' },
+      { chart: 'H3', birth: '1960-01-01', area: null, sex: 'M' },
+    ]
+    const lines: FakeLine[] = [
+      { chart: 'H1', day: '2026-11-10', pay: 1_500, ins: '보호1종' },
+      { chart: 'H1', day: '2026-11-17', pay: 1_500, ins: '보호1종' },
+      { chart: 'H2', day: '2026-11-10', pay: 2_000, ins: '보호2종' },
+      { chart: 'H3', day: '2026-11-11', pay: 30_000, ins: '자보-청구분' },
+    ]
+    const doc = computePatients(ptInput(fakeRows(people, lines, PT_LOADED), PT_RANGE, PT_PREV))?.doc.all
+    expect(doc?.insurance).toEqual([
+      ['건강보험', 0, 0, 0],
+      ['자동차보험', 1, 1, 30_000],
+      ['산재', 0, 0, 0],
+      ['의료급여', 2, 3, 5_000],
+    ])
+    expect(doc?.auto).toEqual([1, 1, 30_000, 35_000])
+  })
+})
+
+describe('stats-ins-town REQ-10602 80 동네 = 21 규칙', () => {
+  // 사람마다 10/10(무리 칸 10/06–11/04)에 오고 11/05(26일 뒤, 보는 기간 첫날)에 다시 온다 → 무리 1 · 다시 옴 1 · 기간 매출 2,000
+  const twice = (chart: string): FakeLine[] => [
+    { chart, day: '2026-10-10', pay: 1_000, ins: '건강보험' },
+    { chart, day: '2026-11-05', pay: 2_000, ins: '건강보험' },
+  ]
+  const at = (charts: string[], area: string): FakePerson[] => charts.map((chart) => ({ chart, birth: '1990-01-01', area, sex: 'F' }))
+  const revisitOf = (people: FakePerson[]) =>
+    computePatients(ptInput(fakeRows(people, people.flatMap((one) => twice(one.chart)), PT_LOADED), PT_RANGE, PT_PREV))?.doc.all.revisit
+  // 같은 다라시 마바구 은행동을 시·도 꼴 셋으로 적은 5명
+  const SAME = [
+    ...at(['C1', 'C2', 'C3'], '경기도 다라시 마바구 은행동 1'),
+    ...at(['C4'], '경기 다라시 마바구 은행동 2'),
+    ...at(['C5'], '다라시 마바구 은행동 3'),
+  ]
+
+  it('AC-10602.1·AC-10602.2: 시·도 꼴이 달라도 한 줄, 시·구 없이 동부터 적은 주소는 동네 줄에 없고 연령 줄에는 든다', () => {
+    const got = revisitOf([...SAME, ...at(['D1', 'D2', 'D3', 'D4', 'D5', 'D6'], '은행동 7')])
+    expect(got?.town).toEqual([['은행동', 5, 5, 5, 10_000]])
+    expect(got?.age).toEqual([['30대', 11, 11, 11, 22_000]])
+    expect(got?.town.some(([label]) => label.includes('()'))).toBe(false)
+  })
+
+  it('AC-10602.3: 같은 동 이름이 다른 [구·시]에도 있으면 21과 같은 괄호 이름(1위 시 안의 구는 구 이름만, 다른 시는 시 이름)', () => {
+    const got = revisitOf([...SAME, ...at(['E1', 'E2', 'E3', 'E4', 'E5'], '경기 사아시 은행동 4'), ...at(['F1'], '경기 다라시 마바구 도로명로 5')])
+    expect(got?.town).toEqual([
+      ['은행동 (마바구)', 5, 5, 5, 10_000],
+      ['은행동 (사아시)', 5, 5, 5, 10_000],
+    ])
+  })
+
+  it('AC-10602.3: 5명이 안 돼 줄로 안 보이는 다른 시 같은 동도 괄호를 붙인다', () => {
+    const got = revisitOf([...SAME, ...at(['G1'], '경기 자차시 은행동 9')])
+    expect(got?.town).toEqual([['은행동 (마바구)', 5, 5, 5, 10_000]])
+  })
+
+  it('AC-10602.4: 나머지 규칙(5명 이상 · 무리 칸 · 다시 옴 · 1명당 매출 · 사람 많은 차례)은 그대로', () => {
+    const got = revisitOf([...SAME, ...at(['K1', 'K2', 'K3', 'K4', 'K5', 'K6'], '경기 다라시 마바구 하늘동 8'), ...at(['L1', 'L2', 'L3', 'L4'], '경기 다라시 마바구 바다동 9')])
+    expect(got?.from).toBe('2026-10-06')
+    expect(got?.to).toBe('2026-11-04')
+    expect(got?.town).toEqual([
+      ['하늘동', 6, 6, 6, 12_000],
+      ['은행동', 5, 5, 5, 10_000],
+    ])
+  })
+})
+
 describe('AC-10012.1 · AC-10007.2 합계에는 환자 자료가 없다', () => {
   it('AC-10007.2: 차트번호 · 생년월일 · 주소 글이 없고 board 몸 검사를 지난다', () => {
     const got = totals()

@@ -1,5 +1,4 @@
 import { createPatientIds } from '@/lib/parsers/bit/patientIds'
-import { toRegion } from '@/lib/parsers/region'
 import type { RxGroupDef } from '@/types/analysis'
 import type { PatientIds } from '@/types/consumption'
 import type { DateRange } from '@/types/dates'
@@ -7,7 +6,7 @@ import type { MixRow, PatientMix } from '@/types/stats'
 import { toConsumptionRows, toFirstVisits, toPatientDays, toPatientPays, toStatsExtra, type StatsExtra } from '@/workers/stats/helperData'
 import { addDays, compareYmd, diffDays, eachDay, monthOf, weekdayOf, weekStartOf } from '../dates'
 import { groupMatches } from '../groupMatch'
-import { patientMix, type MixInput, type VisitLine } from '../patientMix'
+import { patientMix, townNamer, townPlaceOf, type MixInput, type VisitLine } from '../patientMix'
 import { docKey } from './docKey'
 import type { BoardComputeInput } from './input'
 
@@ -71,7 +70,6 @@ const OPEN = 9 // 25 신환 요일·시간대 첫 칸(9시)
 const CLOSE = 17 // 마지막 칸(17시)
 const CHART_LIKE = /^\d{5,}$/
 const REST_LABEL = /^그 밖 ([\d,]+)곳$/
-const TOWN = /^[가-힣][가-힣0-9.·]*(동|읍|면|가)$/
 const BANDS = ['20대 이하', '30대', '40대', '50대', '60대', '70대 이상'] as const
 const TIER_EDGES = [1, 5, 20] // 1회 · 2–5회 · 6–20회 · 21회 넘게
 
@@ -131,7 +129,8 @@ export function insuranceKind(name: string | null): InsuranceKind {
   const text = (name ?? '').replace(/\s/g, '')
   if (text.includes('자동차') || text.includes('자보')) return '자동차보험'
   if (text.includes('산재')) return '산재'
-  if (text.includes('의료급여') || text.includes('의료보호')) return '의료급여'
+  // 비트 이름 '보호1종' · '보호2종' · '행여'(행려 환자)도 의료급여다(stats-ins-town AC-10601.1)
+  if (['의료급여', '의료보호', '보호', '행려', '행여'].some((word) => text.includes(word))) return '의료급여'
   if (text.includes('건강') || text.includes('건보') || text.includes('차상위') || text.includes('공단')) return '건강보험'
   return '그 밖'
 }
@@ -143,15 +142,6 @@ function bandOf(birth: string | null, day: string): string | null {
   const age = day.slice(5) < birth.slice(5) ? years - 1 : years
   if (!(age >= 0 && age <= 120)) return null
   return BANDS[Math.min(Math.max(Math.floor(age / 10) - 2, 0), BANDS.length - 1)] ?? null
-}
-
-// 주소 → 동네 열쇠(앞 행정 구역 + 동·읍·면). 동이 없으면 null
-function townOf(area: string | null): { key: string; town: string; city: string } | null {
-  const words = toRegion(area)?.split(' ') ?? []
-  const at = words.findIndex((word) => TOWN.test(word))
-  if (at < 0) return null
-  const city = words.slice(0, at).join(' ')
-  return { key: `${city}|${words[at]}`, town: words[at] ?? '', city }
 }
 
 // ── 환자·날 ──────────────────────────────────────────────
@@ -358,9 +348,14 @@ function revisitOf(ctx: Ctx, days: readonly Day[], cut: Cut | null, now: readonl
   const back = (p: number, d0: string) => (visitsOf.get(p) ?? []).some((d) => compareYmd(d, d0) > 0 && diffDays(d0, d) <= 30)
 
   type Tally = { people: Set<number>; cohort: number; back: number; amount: number }
-  const tallies = { age: new Map<string, Tally>(), town: new Map<string, Tally & { town: string; city: string }>() }
+  const tallies = { age: new Map<string, Tally>(), town: new Map<string, Tally>() }
   const ageOf = (p: number) => bandOf(ctx.extra.people.get(p)?.birth ?? null, range.to)
-  const townKey = (p: number) => townOf(ctx.extra.people.get(p)?.area ?? null)
+  // 동네 = 21(patientMix)과 같은 열쇠 · 이름(stats-ins-town REQ-10602). 80이 센 사람마다 한 번 구한다
+  const places = new Map<number, ReturnType<typeof townPlaceOf>>()
+  const placeOf = (p: number) => {
+    if (!places.has(p)) places.set(p, townPlaceOf(ctx.extra.people.get(p)?.area ?? null))
+    return places.get(p) ?? null
+  }
   const tally = <T extends Tally>(map: Map<string, T>, key: string, blank: () => T) => {
     const got = map.get(key) ?? blank()
     map.set(key, got)
@@ -371,8 +366,8 @@ function revisitOf(ctx: Ctx, days: readonly Day[], cut: Cut | null, now: readonl
     const out: Tally[] = []
     const age = ageOf(p)
     if (age !== null) out.push(tally(tallies.age, age, blank))
-    const town = townKey(p)
-    if (town !== null) out.push(tally(tallies.town, town.key, () => ({ ...blank(), town: town.town, city: town.city })))
+    const townKey = placeOf(p)?.townKey ?? null
+    if (townKey !== null) out.push(tally(tallies.town, townKey, blank))
     return out
   }
   for (const day of now) {
@@ -393,11 +388,15 @@ function revisitOf(ctx: Ctx, days: readonly Day[], cut: Cut | null, now: readonl
     const one = tallies.age.get(band)
     return one !== undefined && one.people.size >= MIN_GROUP ? [row(band, one)] : []
   })
-  const towns = [...tallies.town.values()].filter((one) => one.people.size >= MIN_GROUP)
-  const named = new Map<string, number>()
-  for (const one of towns) named.set(one.town, (named.get(one.town) ?? 0) + 1)
-  const town = towns
-    .map((one) => row((named.get(one.town) ?? 0) > 1 ? `${one.town} (${one.city})` : one.town, one))
+  // 이름은 5명 거르기 앞 열쇠 모두 · [구·시]가 있는 사람 모두로 짓는다(21 townLabeler와 같이, AC-10602.3)
+  const cityPeople = new Map<string, number>()
+  for (const place of places.values()) {
+    if (place !== null) cityPeople.set(place.cityKey, (cityPeople.get(place.cityKey) ?? 0) + 1)
+  }
+  const townName = townNamer(cityPeople, tallies.town.keys())
+  const town = [...tallies.town]
+    .filter(([, one]) => one.people.size >= MIN_GROUP)
+    .map(([key, one]) => row(townName(key), one))
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
   return { from, to, age, town }
 }

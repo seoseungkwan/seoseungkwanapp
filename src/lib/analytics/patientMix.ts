@@ -247,6 +247,20 @@ function townLabeler(town: Tally, cityLabel: (key: string) => string) {
   }
 }
 
+// 80(board/patients)이 21과 같은 동네 열쇠를 쓰게(stats-ins-town AC-10602.1·AC-10602.2).
+// 시·군·구를 못 찾으면 null(21의 '주소 없음'), 동이 없으면 townKey null(21의 '동 없는 주소')
+export function townPlaceOf(area: string | null): { cityKey: string; townKey: string | null } | null {
+  const place = placeOf(area)
+  return place === null ? null : { cityKey: cityKeyOf(place), townKey: place.town === null ? null : townKeyOf(place) }
+}
+
+// 21과 같은 [동] 화면 이름(AC-10602.3). cityPeople = [구·시] 열쇠 → 명(1위 시를 정함), townKeys = 이름을 붙일 [동] 열쇠 모두
+export function townNamer(cityPeople: ReadonlyMap<string, number>, townKeys: Iterable<string>): (townKey: string) => string {
+  const city: Tally = new Map([...cityPeople].map(([key, people]) => [key, { people, visits: 0 }]))
+  const town: Tally = new Map([...townKeys].map((key) => [key, ZERO]))
+  return townLabeler(town, cityLabeler(topCityOf(city), city.keys()))
+}
+
 // 고른 기간의 환자 구성. 견줄 기간(input.previous)이 있으면 같은 [전체|신환]·같은 묶음 열쇠로 지난 명을 채운다
 export function patientMix(input: MixInput, who: MixWho): PatientMix {
   const cache = new Map<number, Place | null>()

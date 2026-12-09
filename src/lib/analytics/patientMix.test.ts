@@ -9,6 +9,8 @@ import {
   mixDelta,
   mixShareText,
   patientMix,
+  townNamer,
+  townPlaceOf,
   type MixInput,
   type Person,
   type VisitLine,
@@ -717,5 +719,45 @@ describe('mix-city-label 동네 이름 겹침 구별', () => {
   it('AC-3901.4: [구·시]와 [동] 줄 이름이 겹치지 않는다', () => {
     const mix = patientMix(onePerPerson(SPLIT_PEOPLE), 'all')
     for (const rows of [mix.city, mix.town]) expect(new Set(labels(rows)).size).toBe(rows.length)
+  })
+})
+
+describe('stats-ins-town 80(board/patients)이 쓰는 21 동네 규칙', () => {
+  it('AC-10602.1·AC-10602.2: townPlaceOf는 21과 같은 [동] 열쇠 — 시·도 꼴은 보지 않고, 시·구 없으면 null, 동 없으면 townKey null', () => {
+    const one = { cityKey: '성남시 중원구', townKey: '성남시 중원구|은행동' }
+    expect(townPlaceOf('경기도 성남시 중원구 은행동 1')).toEqual(one)
+    expect(townPlaceOf('경기 성남시 중원구 은행동 2')).toEqual(one)
+    expect(townPlaceOf('성남시 중원구 은행동 3')).toEqual(one)
+    expect(townPlaceOf('은행동 12-3')).toBeNull()
+    expect(townPlaceOf('세종특별자치시 조치원읍 4')).toBeNull()
+    expect(townPlaceOf('경기 성남시 중원구 둔촌대로 5')).toEqual({ cityKey: '성남시 중원구', townKey: null })
+    expect(townPlaceOf(null)).toBeNull()
+  })
+
+  it('AC-10602.3: townNamer는 21 patientMix 동네 줄과 같은 이름을 낸다', () => {
+    const areas = [
+      '경기 성남시 중원구 은행동 1',
+      '경기 성남시 중원구 은행동 2',
+      '경기 시흥시 은행동 3',
+      '중원구 은행동 4',
+      '경기 성남시 수정구 양지동 5',
+      '경기 성남시 중원구 둔촌대로 6',
+      '은행동 7',
+    ]
+    const people: [number, Person][] = areas.map((area, i) => [i + 1, person(null, area)])
+    const shown = labels(patientMix(onePerPerson(people), 'all').town).filter((label) => label !== '동 없는 주소' && label !== '주소 없음')
+    const cityPeople = new Map<string, number>()
+    const townKeys = new Set<string>()
+    for (const place of areas.map(townPlaceOf)) {
+      if (place === null) continue
+      cityPeople.set(place.cityKey, (cityPeople.get(place.cityKey) ?? 0) + 1)
+      if (place.townKey !== null) townKeys.add(place.townKey)
+    }
+    const name = townNamer(cityPeople, townKeys)
+    expect([...townKeys].map(name).sort()).toEqual([...shown].sort())
+    expect(name('성남시 중원구|은행동')).toBe('은행동 (중원구)')
+    expect(name('시흥시|은행동')).toBe('은행동 (시흥시)')
+    expect(name('중원구|은행동')).toBe('은행동 (중원구(시 없음))')
+    expect(name('성남시 수정구|양지동')).toBe('양지동')
   })
 })
