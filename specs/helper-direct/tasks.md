@@ -43,13 +43,13 @@
 
 ## TASK-6: 도우미 창구 모드 (늘 켜짐·같은 사용자·비트 입력 이어 가기·크롬 창)
 - REQ: REQ-10801 (AC-10801.1·.4·.5), REQ-10802 (AC-10802.2·.3), REQ-10803
-- Files: helper/src/Precheck.Helper/Program.cs, helper/src/Precheck.Helper/Serve/**, helper/src/Precheck.Helper/Commands/InputCommands.cs, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Windows/LoopbackPeer.cs, helper/src/Precheck.Windows/AutoStart.cs, helper/src/Precheck.Windows/BrowserWindow.cs, helper/tests/Precheck.Windows.Tests/Serve/**, helper/tests/Precheck.Core.Tests/Input/HostSignal*, helper/tests/direct-helper.dotnet.test.ts
+- Files: helper/src/Precheck.Helper/Program.cs, helper/src/Precheck.Helper/Serve/**, helper/src/Precheck.Windows/Serve/**, helper/src/Precheck.Helper/Commands/InputCommands.cs, helper/src/Precheck.Core/Input/HostSignal.cs, helper/src/Precheck.Windows/LoopbackPeer.cs, helper/src/Precheck.Windows/AutoStart.cs, helper/src/Precheck.Windows/BrowserWindow.cs, helper/tests/Precheck.Windows.Tests/Serve/**, helper/tests/Precheck.Core.Tests/Input/HostSignal*, helper/tests/direct-helper.dotnet.test.ts
 - Tests: helper/tests/direct-helper.dotnet.test.ts
 - TDD: required
 
 ## TASK-7: 웹 화면 — 허용 상태 · 연결 화면 · 뒤에서 도는 화면
 - REQ: REQ-10804 (AC-10804.5·.6), REQ-10807
-- Files: src/lib/helperLink/**, src/components/claim/setup/**, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/gsheet/auto/GoogleSheetAuto.tsx, src/components/gsheet/auto/GoogleSheetAuto.test.tsx, src/components/revisit/auto/RevisitAuto.tsx, src/components/revisit/auto/RevisitAuto.test.tsx, src/components/revisit/settings/push/lane.ts, src/components/revisit/settings/push/lane.test.ts
+- Files: src/lib/helperLink/**, src/components/claim/setup/**, src/components/claim/bitLane.ts, src/components/claim/bitLane.test.ts, src/components/claim/useBridge.ts, src/components/claim/useBridge.test.ts, src/components/autoUpload/AutoUpload.tsx, src/components/autoUpload/AutoUpload.test.tsx, src/components/dashboard/live/readBitDays.ts, src/components/dashboard/live/readBitDays.test.ts, src/components/gsheet/auto/GoogleSheetAuto.tsx, src/components/gsheet/auto/GoogleSheetAuto.test.tsx, src/components/revisit/auto/RevisitAuto.tsx, src/components/revisit/auto/RevisitAuto.test.tsx, src/components/revisit/settings/push/lane.ts, src/components/revisit/settings/push/lane.test.ts
 - Tests: src/lib/helperLink/loopback.test.ts, src/lib/helperLink/connect.test.ts, src/components/claim/setup/SetupScreen.test.tsx, src/components/claim/setup/steps.test.ts
 - TDD: required
 - 메모: 시안 승인 뒤에만. 화면 글은 시안 글 그대로.
