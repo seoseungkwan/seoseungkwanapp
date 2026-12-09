@@ -71,7 +71,7 @@
 
 ## TASK-10: 기록 (ADR-072 · CLAUDE.md · ARCHITECTURE)
 - REQ: REQ-10812
-- Files: docs/ADR.md, CLAUDE.md, docs/ARCHITECTURE.md
+- Files: docs/ADR.md, CLAUDE.md, docs/ARCHITECTURE.md, src/googleLinkDocs.test.ts
 - Tests: 없음(글만)
 - TDD: exempt — 문서만 고친다
 

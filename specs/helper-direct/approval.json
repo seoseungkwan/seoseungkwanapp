@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-direct",
-  "approved_at": "2026-12-09T23:14:52Z",
+  "approved_at": "2026-12-09T23:44:39Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "1d6c1105d944c5d82a8ba6505bf0ade05106d5207a17a0511d60778eb937cf14",
+  "spec_sha256": "6bc3dfc6ea9adc2e69ee7dba5ba4b1c2f7eb86739a070d8592ac0372d2288ee3",
   "scope": [
     ".github/workflows/helper.yml",
     "CLAUDE.md",
@@ -70,6 +70,7 @@
     "src/components/revisit/settings/push/lane.ts",
     "src/components/stats/LoadControls.tsx",
     "src/components/worklog/useBitFill.ts",
+    "src/googleLinkDocs.test.ts",
     "src/guardrails.test.ts",
     "src/lib/bridge/client.test.ts",
     "src/lib/bridge/client.ts",
