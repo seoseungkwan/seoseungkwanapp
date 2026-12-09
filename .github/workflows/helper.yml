@@ -1,5 +1,7 @@
 # 청구 사전점검 도우미(윈도우) 시험·빌드·zip (specs/precheck/design.md 12절, REQ-002)
-# - 서명하지 않는다(ADR-016). 비밀값을 쓰지 않는다. 태그 릴리스도 이 실행의 기본 토큰(github.token)만 쓴다
+# - exe 코드 서명은 하지 않는다(ADR-016). 태그 릴리스는 이 실행의 기본 토큰(github.token)만 쓴다
+# - 비밀값은 판 내기 서명 열쇠 HELPER_SIGN_KEY 하나뿐이다(spec helper-direct AC-10811.1). 서명 단계 env에서만 읽고,
+#   도우미는 이 서명을 안의 공개 열쇠(helper/src/Precheck.Core/Update/UpdateKey.cs)로 확인한 새 판만 받는다
 # - action은 판을 고정한다. 움직이는 판(main 등)은 쓰지 않는다
 # - extension 일(TASK-3)은 크롬 확장 zip을 만든다. 태그 때 release 일이 도우미 zip과 함께 올린다
 name: helper
@@ -71,10 +73,78 @@ jobs:
           Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object { $_.FullName.Substring($stage.Length + 1) }
           Write-Output "만든 zip: dist/$zip"
 
+      # 판 내기 서명(spec helper-direct AC-10811.1, design.md 7.1): 비밀값 HELPER_SIGN_KEY(RSA 3072 PEM)로 zip에 RSA-SHA256(PKCS#1 v1.5) 서명을 해
+      # precheck-helper-<Version>.zip.sig(base64 한 줄)와 새 판 알림 파일 precheck-helper-latest.json({version, url, sha256, signature})을 만든다.
+      # 태그 빌드는 비밀값이 없으면 실패한다(서명 없는 판은 내지 않는다). 태그가 아닌 빌드는 비밀값이 없으면 서명 없이 넘어간다.
+      # 비밀 열쇠는 RUNNER_TEMP 임시 파일에만 잠깐 쓰고 이 단계의 finally에서 지운다. 열쇠 글자는 어디에도 찍지 않는다.
+      # 서명은 도우미 안 공개 열쇠(UpdateKey.cs)로 다시 확인한다. 비밀값이 다른 열쇠면 여기서 멈춘다(의원 도우미가 받지 않을 판을 내지 않게)
+      - name: 서명·알림 파일
+        env:
+          HELPER_SIGN_KEY: ${{ secrets.HELPER_SIGN_KEY }}
+        run: |
+          $props = [xml](Get-Content -Raw -LiteralPath 'helper/Directory.Build.props')
+          $version = $props.SelectSingleNode('/Project/PropertyGroup/Version').InnerText.Trim()
+          $zip = "dist/precheck-helper-$version.zip"
+          if (-not (Test-Path -LiteralPath $zip)) { throw "$zip 가 없다" }
+          if ([string]::IsNullOrWhiteSpace($env:HELPER_SIGN_KEY)) {
+            if ($env:GITHUB_REF_TYPE -eq 'tag') { throw '태그 빌드인데 비밀값 HELPER_SIGN_KEY가 비어 있다. 서명 없는 판은 내지 않는다' }
+            Write-Output '비밀값 HELPER_SIGN_KEY가 없어 서명·알림 파일 없이 넘어간다(태그가 아닌 빌드)'
+            exit 0
+          }
+          $opensslCommand = Get-Command openssl -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+          $opensslPath = if ($opensslCommand) { $opensslCommand.Source } else { 'C:\Program Files\Git\usr\bin\openssl.exe' }
+          if (-not (Test-Path -LiteralPath $opensslPath)) { throw 'openssl을 찾지 못했다' }
+          $keyFile = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetRandomFileName())
+          $sigBin = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetRandomFileName())
+          try {
+            [System.IO.File]::WriteAllText($keyFile, $env:HELPER_SIGN_KEY, (New-Object System.Text.UTF8Encoding($false)))
+            & $opensslPath dgst -sha256 -sign $keyFile -out $sigBin $zip
+            if ($LASTEXITCODE -ne 0) { throw "openssl 서명이 실패했다(코드 $LASTEXITCODE)" }
+          }
+          finally {
+            if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile -Force }
+          }
+          $sigBytes = [System.IO.File]::ReadAllBytes($sigBin)
+          Remove-Item -LiteralPath $sigBin -Force
+          if ($sigBytes.Length -ne 384) { throw "서명 길이가 RSA 3072(384바이트)가 아니다: $($sigBytes.Length)" }
+          $keySource = Get-Content -Raw -LiteralPath 'helper/src/Precheck.Core/Update/UpdateKey.cs'
+          $modulus = [regex]::Match($keySource, 'ModulusBase64 =\s*"([A-Za-z0-9+/=]+)"').Groups[1].Value
+          $exponent = [regex]::Match($keySource, 'ExponentBase64 = "([A-Za-z0-9+/=]+)"').Groups[1].Value
+          if (-not $modulus -or -not $exponent) { throw 'UpdateKey.cs에서 공개 열쇠를 읽지 못했다' }
+          $zipBytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $zip).Path)
+          $publicKey = New-Object System.Security.Cryptography.RSAParameters
+          $publicKey.Modulus = [Convert]::FromBase64String($modulus)
+          $publicKey.Exponent = [Convert]::FromBase64String($exponent)
+          $rsa = [System.Security.Cryptography.RSA]::Create()
+          try {
+            $rsa.ImportParameters($publicKey)
+            $ok = $rsa.VerifyData($zipBytes, $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+          }
+          finally {
+            $rsa.Dispose()
+          }
+          if (-not $ok) { throw '서명이 도우미 안 공개 열쇠(UpdateKey.cs)와 맞지 않는다. 비밀값 HELPER_SIGN_KEY가 다른 열쇠다' }
+          $sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          $signature = [Convert]::ToBase64String($sigBytes)
+          $dist = (Resolve-Path -LiteralPath 'dist').Path
+          [System.IO.File]::WriteAllText((Join-Path $dist "precheck-helper-$version.zip.sig"), $signature, (New-Object System.Text.UTF8Encoding($false)))
+          $latest = [ordered]@{
+            version = $version
+            url = "https://github.com/seoseungkwan/seoseungkwanapp/releases/download/helper-v$version/precheck-helper-$version.zip"
+            sha256 = $sha256
+            signature = $signature
+          }
+          $json = ($latest | ConvertTo-Json) + "`n"
+          [System.IO.File]::WriteAllText((Join-Path $dist 'precheck-helper-latest.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Output "만든 서명·알림 파일: dist/precheck-helper-$version.zip.sig, dist/precheck-helper-latest.json (sha256 $sha256)"
+
       - uses: actions/upload-artifact@v4
         with:
           name: precheck-helper
-          path: dist/precheck-helper-*.zip
+          path: |
+            dist/precheck-helper-*.zip
+            dist/precheck-helper-*.zip.sig
+            dist/precheck-helper-latest.json
           if-no-files-found: error
 
   # 크롬 확장 zip: 웹스토어에 올리는 것과 '압축 풀린 확장' 시험용(풀어서 그 폴더를 불러온다)
@@ -129,9 +199,14 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # 서명(.zip.sig)·새 판 알림 파일(precheck-helper-latest.json)이 없으면 릴리스를 만들지 않는다(spec helper-direct AC-10811.1).
+      # 알림 파일은 판 낼 때 사이트 public/helper-update/latest.json으로 옮겨 배포한다(design.md 7.1)
       - name: GitHub 릴리스 만들기
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/*.zip --verify-tag --title "$TAG" --notes "청구 사전점검 도우미 $TAG. precheck-helper zip을 모두 풀고 install.cmd를 누릅니다(zip 안 README.md). precheck-extension zip은 크롬 확장입니다(웹스토어 등록·압축 풀린 확장 시험용)."
+        run: |
+          test -f dist/precheck-helper-latest.json
+          ls dist/precheck-helper-*.zip.sig
+          gh release create "$TAG" dist/*.zip dist/*.zip.sig dist/precheck-helper-latest.json --verify-tag --title "$TAG" --notes "청구 사전점검 도우미 $TAG. precheck-helper zip을 모두 풀고 install.cmd를 누릅니다(zip 안 README.md). .zip.sig·precheck-helper-latest.json은 도우미가 스스로 새 판을 받을 때 확인하는 서명·알림 파일입니다. precheck-extension zip은 크롬 확장입니다(웹스토어 등록·압축 풀린 확장 시험용)."

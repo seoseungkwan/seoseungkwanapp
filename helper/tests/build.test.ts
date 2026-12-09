@@ -2,7 +2,7 @@
 // - YAML 해석 패키지는 넣지 않는다(package.json은 이 TASK 범위 밖). 이 workflow가 쓰는 YAML 모양
 //   (들여쓰기 맵·`- ` 목록·`[a, b]` 목록·블록 글자 `|`)만 읽는 작은 해석기를 둔다. 모르는 모양의 줄이 나오면 실패한다
 // - 윈도우에서 실제로 도는지는 Actions 실행과 의원 PC에서 본다. 이 시험은 파일끼리의 약속(이름·경로·권한·순서)만 본다
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -164,6 +164,13 @@ function packStep(root: YNode): YNode {
   return step
 }
 
+/** 판 내기 서명 단계(spec helper-direct AC-10811.1): openssl dgst로 zip에 서명하는 helper 일의 단계 */
+function signStep(root: YNode): YNode {
+  const step = helperSteps(root).find((s) => /openssl\S*\s+dgst\b|\$opensslPath dgst\b/.test(stepText(s)))
+  if (!step) throw new Error('helper 일에 zip 서명 단계(openssl dgst)가 없다')
+  return step
+}
+
 // ── PowerShell·프로젝트 파일 ──────────────────────────────────────────────────
 
 /** 주석(<# … #>, # 로 시작하는 줄)을 뺀 코드 */
@@ -255,9 +262,17 @@ describe('REQ-002 도우미 윈도우 빌드 (.github/workflows/helper.yml)', ()
     expect(text.match(/^\s*[\w-]+:\s*write\s*$/gm) ?? []).toHaveLength(1)
   })
 
-  it('AC-002.2 secrets.를 쓰지 않고, 릴리스는 이 실행의 기본 토큰(github.token)으로만 만든다', () => {
+  // helper-direct AC-10811.1부터 판 내기 서명 비밀값 HELPER_SIGN_KEY 하나만 쓴다(서명 단계 env 한 곳). 다른 비밀값은 여전히 없다
+  it('AC-002.2 AC-10811.1 비밀값은 HELPER_SIGN_KEY 하나를 서명 단계 env에서만 쓰고, 릴리스는 이 실행의 기본 토큰(github.token)으로만 만든다', () => {
     const { text, root } = workflow()
-    expect(text).not.toMatch(/secrets\./)
+    expect(text.match(/secrets\.[\w-]+/g) ?? []).toEqual(['secrets.HELPER_SIGN_KEY'])
+    expect(text.match(/HELPER_SIGN_KEY:/g) ?? []).toHaveLength(1)
+    expect(get(signStep(root), 'env', 'HELPER_SIGN_KEY').value).toBe('${{ secrets.HELPER_SIGN_KEY }}')
+    // 워크플로·일 전체 env에는 두지 않는다(다른 단계가 열쇠를 보지 않게)
+    expect(find(root, 'env')).toBeUndefined()
+    for (const job of get(root, 'jobs').children) {
+      expect(pairs(find(job, 'env') ?? { key: 'env', value: '', children: [] }).join('\n'), job.key ?? '').not.toContain('HELPER_SIGN_KEY')
+    }
 
     const steps = get(root, 'jobs', 'release', 'steps').children
     const create = steps.find((s) => /\bgh release create\b/.test(stepText(s)))
@@ -304,8 +319,173 @@ describe('REQ-002 도우미 윈도우 빌드 (.github/workflows/helper.yml)', ()
     expect(run).toContain("'helper/install/*'")
 
     const upload = helperSteps(root).find((s) => /^actions\/upload-artifact@/.test(stepText(s)))
-    expect(get(upload as YNode, 'with', 'path').value).toBe('dist/precheck-helper-*.zip')
+    // helper-direct AC-10811.1: 서명(.zip.sig)·알림 파일(precheck-helper-latest.json)도 함께 올린다(서명 열쇠가 없는 갈래 빌드는 zip만)
+    expect(get(upload as YNode, 'with', 'path').value.split('\n')).toEqual([
+      'dist/precheck-helper-*.zip',
+      'dist/precheck-helper-*.zip.sig',
+      'dist/precheck-helper-latest.json',
+    ])
     expect(get(upload as YNode, 'with', 'if-no-files-found').value).toBe('error')
+  })
+})
+
+// spec helper-direct TASK-8: 판 내기 서명(design.md 7.1). 도우미는 이 서명을 안의 공개 열쇠(UpdateKey.cs)로 확인한 판만 받는다(AC-10809.2)
+describe('REQ-10811 판 내기 서명·알림 파일 (.github/workflows/helper.yml)', () => {
+  const UPDATE_KEY = 'helper/src/Precheck.Core/Update/UpdateKey.cs'
+  const UPDATE_MANIFEST = 'helper/src/Precheck.Core/Update/UpdateManifest.cs'
+
+  function signRun(root: YNode): string {
+    return get(signStep(root), 'run').value
+  }
+
+  it('AC-10811.1 zip을 만든 뒤·올리기 전에 서명 단계가 돈다(건너뛰기·실패 삼키기 없음)', () => {
+    const { root } = workflow()
+    const steps = helperSteps(root)
+    const pack = steps.indexOf(packStep(root))
+    const sign = steps.indexOf(signStep(root))
+    const upload = steps.findIndex((s) => /^actions\/upload-artifact@/m.test(stepText(s)))
+    expect(sign).toBeGreaterThan(pack)
+    expect(upload).toBeGreaterThan(sign)
+    expect(keysOf(steps[sign])).not.toContain('if')
+    expect(keysOf(steps[sign])).not.toContain('continue-on-error')
+  })
+
+  it('AC-10811.1 비밀 열쇠로 openssl dgst -sha256 -sign(RSA PKCS#1 v1.5) 서명을 하고 base64 한 줄로 precheck-helper-<판>.zip.sig에 쓴다', () => {
+    const { root } = workflow()
+    const run = signRun(root)
+    // 판은 zip 단계와 같은 곳(Directory.Build.props)에서 읽고, 그 판 zip에 서명한다
+    expect(run).toContain(`$props = [xml](Get-Content -Raw -LiteralPath '${PROPS}')`)
+    expect(run).toContain("$version = $props.SelectSingleNode('/Project/PropertyGroup/Version').InnerText.Trim()")
+    expect(run).toContain('$zip = "dist/precheck-helper-$version.zip"')
+    expect(run).toMatch(/& \$opensslPath dgst -sha256 -sign \$keyFile -out \$sigBin \$zip\b/)
+    // PSS 등 다른 채우기로 바꾸지 않는다(도우미는 PKCS#1 v1.5만 받는다)
+    expect(run).not.toMatch(/-sigopt|rsa_padding_mode|pss/i)
+    expect(run).toMatch(/if \(\$LASTEXITCODE -ne 0\) \{ throw /)
+    // base64는 줄바꿈 없이(도우미 StrictBase64는 빈칸·줄바꿈을 받지 않는다)
+    expect(run).toContain('$signature = [Convert]::ToBase64String($sigBytes)')
+    expect(run).not.toMatch(/openssl\S*\s+(base64|enc)\b/)
+    expect(run).toContain('"precheck-helper-$version.zip.sig"')
+  })
+
+  it('AC-10811.1 태그 빌드는 비밀값이 비면 실패하고, 태그가 아닌 빌드만 서명 없이 넘어간다', () => {
+    const { root } = workflow()
+    const run = signRun(root)
+    const check = /if \(\[string\]::IsNullOrWhiteSpace\(\$env:HELPER_SIGN_KEY\)\) \{\n\s*if \(\$env:GITHUB_REF_TYPE -eq 'tag'\) \{ throw '[^'\n]+' \}\n[^\n]*\n\s*exit 0\n\s*\}/
+    expect(run).toMatch(check)
+    // 넘어가기(exit 0)는 그 한 곳뿐이고, 열쇠를 쓰기 전에 있다
+    expect(run.match(/\bexit\b/g) ?? []).toHaveLength(1)
+    expect(run.search(check)).toBeLessThan(run.indexOf('WriteAllText($keyFile'))
+  })
+
+  it('AC-10811.1 비밀 열쇠는 RUNNER_TEMP 임시 파일에만 쓰고 같은 단계의 finally에서 지우며, 어디에도 찍지 않는다', () => {
+    const { text, root } = workflow()
+    const run = signRun(root)
+    expect(run).toContain('$keyFile = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetRandomFileName())')
+    // 열쇠 값(env)을 읽는 줄은 비었나 보기·임시 파일 쓰기 둘뿐
+    const keyLines = run.split('\n').filter((line) => line.includes('$env:HELPER_SIGN_KEY'))
+    expect(keyLines).toEqual([
+      'if ([string]::IsNullOrWhiteSpace($env:HELPER_SIGN_KEY)) {',
+      '[System.IO.File]::WriteAllText($keyFile, $env:HELPER_SIGN_KEY, (New-Object System.Text.UTF8Encoding($false)))',
+    ])
+    // 임시 파일 쓰기·서명은 try 안, 지우기는 바로 뒤 finally 안
+    const tryAt = run.indexOf('try {')
+    const write = run.indexOf('WriteAllText($keyFile')
+    const sign = run.search(/dgst -sha256 -sign \$keyFile/)
+    const fin = run.indexOf('finally {')
+    const remove = run.indexOf('if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile -Force }')
+    expect(tryAt).toBeGreaterThanOrEqual(0)
+    expect(write).toBeGreaterThan(tryAt)
+    expect(sign).toBeGreaterThan(write)
+    expect(fin).toBeGreaterThan(sign)
+    expect(remove).toBeGreaterThan(fin)
+    // 열쇠 파일·열쇠 값을 화면에 내는 명령이 없다(이름만 적은 안내 글은 괜찮다)
+    for (const line of run.split('\n').filter((l) => /\$keyFile|\$env:HELPER_SIGN_KEY/.test(l))) {
+      expect(line).not.toMatch(/Write-(Output|Host|Verbose|Debug|Information)|\becho\b|Get-Content|\bcat\b|\btype\b|Out-|Set-Content|Add-Content|Tee-Object|>/)
+    }
+    expect(text).not.toMatch(/Set-PSDebug|set -x|Start-Transcript/)
+  })
+
+  it('AC-10811.1 서명은 도우미 안 공개 열쇠(UpdateKey.cs)로 다시 확인하고, 맞지 않으면 실패한다(다른 열쇠로 낸 판은 의원 도우미가 받지 않는다)', () => {
+    const { root } = workflow()
+    const run = signRun(root)
+    expect(run).toContain(`Get-Content -Raw -LiteralPath '${UPDATE_KEY}'`)
+    expect(run).toContain("$rsa.VerifyData($zipBytes, $sigBytes, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)")
+    expect(run).toMatch(/if \(-not \$ok\) \{ throw '[^']+' \}/)
+    expect(run.indexOf('VerifyData')).toBeLessThan(run.indexOf('precheck-helper-latest.json'))
+  })
+
+  it('AC-10811.1 알림 파일 precheck-helper-latest.json은 {version, url, sha256(소문자), signature} 네 칸이고 url은 UpdateManifest.ReleasePrefix 그대로다', () => {
+    const { root } = workflow()
+    const run = signRun(root)
+    const prefix = /public const string ReleasePrefix = "([^"]+)";/.exec(read(UPDATE_MANIFEST))?.[1]
+    expect(prefix).toBe('https://github.com/seoseungkwan/seoseungkwanapp/releases/download/helper-v')
+    const block = /\$latest = \[ordered\]@\{\n([\s\S]*?)\n\s*\}/.exec(run)
+    expect(block, '알림 파일 내용([ordered]@{ … })이 없다').not.toBeNull()
+    const lines = (block as RegExpExecArray)[1].split('\n').map((l) => l.trim())
+    expect(lines).toEqual([
+      'version = $version',
+      `url = "${prefix}$version/precheck-helper-$version.zip"`,
+      'sha256 = $sha256',
+      'signature = $signature',
+    ])
+    expect(run).toContain('$sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()')
+    expect(run).toMatch(/\$latest \| ConvertTo-Json\b/)
+    expect(run).toContain("'precheck-helper-latest.json'")
+  })
+
+  it('AC-10811.1 태그 릴리스는 zip과 함께 .zip.sig·precheck-helper-latest.json을 붙이고, 둘이 없으면 실패한다', () => {
+    const { root } = workflow()
+    const steps = get(root, 'jobs', 'release', 'steps').children
+    const create = steps.find((s) => /\bgh release create\b/.test(stepText(s)))
+    expect(create, 'release 일에 gh release create 단계가 없다').toBeDefined()
+    const run = get(create as YNode, 'run').value
+    expect(run).toMatch(/^test -f dist\/precheck-helper-latest\.json$/m)
+    expect(run).toMatch(/^ls dist\/precheck-helper-\*\.zip\.sig$/m)
+    expect(run).toMatch(/gh release create "\$TAG" dist\/\*\.zip dist\/\*\.zip\.sig dist\/precheck-helper-latest\.json --verify-tag\b/)
+    expect(run.search(/test -f dist\/precheck-helper-latest\.json/)).toBeLessThan(run.search(/gh release create/))
+  })
+
+  it('AC-10811.1 UpdateKey.cs는 RSA 3072 공개 열쇠(n·e base64)만 갖고 RSAParameters를 돌려준다(비밀 칸 없음)', async () => {
+    const source = read(UPDATE_KEY)
+    const n = /public const string ModulusBase64 =\s*"([A-Za-z0-9+/=]+)";/.exec(source)?.[1]
+    const e = /public const string ExponentBase64 = "([A-Za-z0-9+/=]+)";/.exec(source)?.[1]
+    expect(n, 'ModulusBase64가 없다').toBeDefined()
+    expect(e).toBe('AQAB')
+    const modulus = Buffer.from(n as string, 'base64')
+    expect(modulus.toString('base64')).toBe(n)
+    expect(modulus).toHaveLength(384)
+    expect(modulus[0] & 0x80).toBe(0x80)
+    expect(source).toMatch(/public static RSAParameters PublicKey\(\)/)
+    // 비밀 열쇠 칸(D·P·Q·DP·DQ·InverseQ)과 PEM 비밀 열쇠는 없다
+    expect(source).not.toMatch(/\b(D|P|Q|DP|DQ|InverseQ)\s*=/)
+    expect(source).not.toMatch(/PRIVATE KEY/)
+    // 노드 암호 모듈이 RSA 3072 공개 열쇠로 읽는다
+    const { createPublicKey } = await import('node:crypto')
+    const key = createPublicKey({
+      key: { kty: 'RSA', n: modulus.toString('base64url'), e: 'AQAB' },
+      format: 'jwk',
+    })
+    expect(key.asymmetricKeyType).toBe('rsa')
+    expect(key.asymmetricKeyDetails?.modulusLength).toBe(3072)
+  })
+
+  it('AC-10811.1 비밀 열쇠(PEM)는 저장소의 도우미·워크플로·사이트 파일에 없다', () => {
+    const roots = ['helper/install', 'helper/src', '.github', 'public']
+    const hits: string[] = []
+    const walk = (rel: string): void => {
+      const abs = path.join(ROOT, rel)
+      if (!existsSync(abs)) return
+      for (const entry of readdirSync(abs, { withFileTypes: true })) {
+        const child = `${rel}/${entry.name}`
+        if (entry.isDirectory()) {
+          if (!['bin', 'obj', 'node_modules'].includes(entry.name)) walk(child)
+        } else if (/\.(pem|key|cs|ps1|cmd|json|ya?ml|md|txt|sig)$/i.test(entry.name)) {
+          if (/PRIVATE KEY/.test(readFileSync(path.join(ROOT, child), 'latin1'))) hits.push(child)
+        }
+      }
+    }
+    for (const r of roots) walk(r)
+    expect(hits).toEqual([])
   })
 })
 

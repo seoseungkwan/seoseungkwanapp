@@ -1,6 +1,7 @@
 ﻿# 청구 사전점검 도우미 설치 (specs/precheck/design.md 12절, REQ-002 AC-002.4)
 # - 관리자 권한이 필요 없다. 이 윈도우 사용자의 폴더(%LOCALAPPDATA%)와 사용자 레지스트리(HKCU)만 쓴다
 # - 돌던 도우미를 먼저 끝내고 프로그램 파일을 덮어쓴다. data\(고치던 메모·완료 표시·등록 병원)와 logs\는 건드리지 않는다
+# - 끝에 윈도 시작 프로그램(사용자 레지스트리 Run)에 창구 모드 도우미(--serve)를 적고 바로 켠다(spec helper-direct AC-10802.1)
 # - 윈도우 PowerShell 5.1(윈도우 10·11 기본)에서 돈다. 한글 문구가 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
 # - 부르는 법: zip을 모두 푼 폴더에서 install.cmd를 누른다
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,9 @@ Set-StrictMode -Version 3.0
 $hostName = 'com.seoseungkwan.precheck'
 $helperName = 'PrecheckHelper'
 $regKey = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.seoseungkwan.precheck'
+# 윈도를 켤 때(이 사용자가 로그인할 때) 켜는 프로그램 자리. 도우미 AutoStart.cs(design.md 4.2)와 같은 값 이름이다
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runName = 'SeoseungkwanPrecheckHelper'
 $appSource = Join-Path $PSScriptRoot 'app'
 $template = Join-Path $PSScriptRoot 'host-manifest.json'
 
@@ -48,9 +52,18 @@ try {
     if (-not (Test-Path -LiteralPath $regKey)) { New-Item -Path $regKey -Force | Out-Null }
     Set-ItemProperty -LiteralPath $regKey -Name '(default)' -Value $manifestPath
 
+    # 5. 윈도를 켤 때마다 창구 모드 도우미가 켜지게 시작 프로그램에 적는다. 값은 따옴표로 감싼 exe 경로 + --serve
+    $runValue = '"' + $exePath + '" --serve'
+    if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+    New-ItemProperty -LiteralPath $runKey -Name $runName -Value $runValue -PropertyType String -Force | Out-Null
+
+    # 6. 지금 바로 창구 모드 도우미를 창 없이 켠다(다시 로그인하지 않아도 사이트가 바로 이어진다)
+    Start-Process -FilePath $exePath -ArgumentList '--serve' -WorkingDirectory $installDir -WindowStyle Hidden
+
     Write-Host ''
     Write-Host '도우미를 설치했습니다.' -ForegroundColor Green
     Write-Host "설치한 곳: $installDir"
+    Write-Host '도우미가 켜졌습니다. 컴퓨터를 켤 때마다 저절로 켜지고, 새 판도 저절로 받습니다.'
     Write-Host '크롬을 다시 켤 필요는 없습니다. 열어 둔 청구 화면이 있으면 새로고침(F5)하세요.'
 }
 catch {

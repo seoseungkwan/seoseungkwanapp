@@ -1,5 +1,5 @@
 ﻿# 청구 사전점검 도우미 지우기 (specs/precheck/design.md 12절, REQ-002 AC-002.4)
-# - 크롬 등록(사용자 레지스트리)과 프로그램 파일을 지운다. 관리자 권한이 필요 없다
+# - 크롬 등록·시작 프로그램 등록(사용자 레지스트리)과 프로그램 파일을 지운다. 관리자 권한이 필요 없다(spec helper-direct AC-10802.4)
 # - data\(고치던 메모·완료 표시·등록 병원)는 물어보고 '예'일 때만 지운다
 # - 윈도우 PowerShell 5.1에서 돈다. 한글 문구가 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
 # - 부르는 법: 이 파일을 오른쪽 클릭 → 'PowerShell에서 실행'
@@ -8,6 +8,8 @@ Set-StrictMode -Version 3.0
 
 $helperName = 'PrecheckHelper'
 $regKey = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.seoseungkwan.precheck'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runName = 'SeoseungkwanPrecheckHelper'
 
 $exitCode = 0
 try {
@@ -18,7 +20,7 @@ try {
     Set-Location -LiteralPath $env:TEMP
     [System.Environment]::CurrentDirectory = $env:TEMP
 
-    # 1. 돌던 도우미를 끝낸다(켜져 있으면 exe를 지울 수 없다). 이 윈도우 로그인의 것만 끈다
+    # 1. 돌던 도우미(창구 모드 포함)를 끝낸다(켜져 있으면 exe를 지울 수 없다). 이 윈도우 로그인의 것만 끈다
     $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
     $running = @(Get-Process -Name $helperName -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session })
     if ($running.Count -gt 0) {
@@ -27,14 +29,17 @@ try {
         $running | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
     }
 
-    # 2. 크롬 등록을 지운다
+    # 2. 시작 프로그램 값과 크롬 등록을 지운다. 창구 모드 도우미는 켜질 때 시작 프로그램 값을 다시 적으므로 끈 뒤에 지운다
+    if (Get-ItemProperty -LiteralPath $runKey -Name $runName -ErrorAction SilentlyContinue) {
+        Remove-ItemProperty -LiteralPath $runKey -Name $runName -Force
+    }
     if (Test-Path -LiteralPath $regKey) { Remove-Item -LiteralPath $regKey -Recurse -Force }
 
     # 3. 프로그램 파일(exe·DLL·등록 파일·진단 기록)을 지운다. data\는 여기서 빼고 아래에서 물어본다
     if (Test-Path -LiteralPath $installDir) {
         Get-ChildItem -LiteralPath $installDir -Force | Where-Object { $_.Name -ne 'data' } | Remove-Item -Recurse -Force
     }
-    Write-Host '도우미 프로그램과 크롬 등록을 지웠습니다.'
+    Write-Host '도우미 프로그램과 크롬 등록·시작 프로그램 등록을 지웠습니다.'
 
     # 4. data\는 물어보고 '예'일 때만 지운다. 그냥 엔터면 남긴다
     if (Test-Path -LiteralPath $dataDir) {
