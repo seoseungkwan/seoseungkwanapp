@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-direct",
-  "approved_at": "2026-12-09T22:40:33Z",
-  "approved_via": "user-prompt",
-  "session_id": "4361a688-c970-4ead-923b-1ab3008c756a",
-  "spec_sha256": "6db16cd4a54d12aa508945438fc6c91f4b74c0e6c687baf8e308aa1c09924d24",
+  "approved_at": "2026-12-09T22:54:32Z",
+  "approved_via": "auto",
+  "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
+  "spec_sha256": "7ca5420aedca6ed1131d2853f6b418cbfa4c9e8b35281aa61cdb05dee6a1b82f",
   "scope": [
     ".github/workflows/helper.yml",
     "CLAUDE.md",
@@ -82,12 +82,15 @@
     "src/lib/bridge/workerSink.ts",
     "src/lib/csp.test.ts",
     "src/lib/csp.ts",
+    "src/lib/forms/backgroundDocs.test.ts",
     "src/lib/helperLink/**",
     "src/lib/helperLink/connect.test.ts",
     "src/lib/helperLink/loopback.test.ts",
     "src/lib/helperUpdate/latestFile.test.ts",
+    "src/location-headers.test.ts",
     "src/middleware.test.ts",
     "src/middleware.ts",
+    "src/sunap-headers.test.ts",
     "src/types/bridge.ts",
     "없음(글만)"
   ]

@@ -35,7 +35,7 @@
 
 ## TASK-5: CSP · middleware 공개 경로
 - REQ: REQ-10805 (AC-10805.4), REQ-10811 (AC-10811.3)
-- Files: src/lib/csp.ts, src/lib/csp.test.ts, src/middleware.ts, src/middleware.test.ts
+- Files: src/lib/csp.ts, src/lib/csp.test.ts, src/middleware.ts, src/middleware.test.ts, src/sunap-headers.test.ts, src/location-headers.test.ts, src/lib/forms/backgroundDocs.test.ts
 - Tests: src/lib/csp.test.ts, src/middleware.test.ts
 - TDD: required
 
