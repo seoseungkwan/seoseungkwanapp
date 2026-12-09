@@ -67,4 +67,4 @@
 - nohelper 안내 상자는 지금 상자 차례(글 → 단추 줄)를 따른다.
 - prompt의 크롬 주소창·크롬 창 그림은 **예시 그림**이다(만들지 않음). 실제 크롬 창의 글·모양은 크롬 판마다 조금 다르다.
 
-승인: (대기)
+승인: 2026-12-10, 사용자가 시안 사진 4장(prompt·nohelper·ready·ext)을 본 뒤 `/sdd approve helper-direct` 입력(c96ab7cf)
