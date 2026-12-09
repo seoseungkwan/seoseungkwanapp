@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import commands from '../../src/lib/bridge/commands.json'
+import { OLD_ORIGIN } from './relay'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const MANIFEST = path.join(ROOT, 'extension', 'manifest.json')
@@ -63,7 +64,7 @@ describe('AC-003.1 extension/manifest.json', () => {
     const ec = readJson(MANIFEST).externally_connectable as Record<string, unknown>
     expect(Object.keys(ec)).toEqual(['matches'])
     expect(ec.matches).toEqual(['https://n-medi.vercel.app/*', 'https://seoseungkwanapp.vercel.app/*'])
-    expect(ec.matches).toEqual([`${commands.origin}/*`, 'https://seoseungkwanapp.vercel.app/*'])
+    expect(ec.matches).toEqual([`${commands.origin}/*`, `${commands.oldOrigin}/*`])
     for (const match of ec.matches as string[]) {
       expect(match.endsWith('/*'), match).toBe(true)
       const url = new URL(match.slice(0, -1))
@@ -73,6 +74,15 @@ describe('AC-003.1 extension/manifest.json', () => {
       expect(url.host, match).toBe(url.host.toLowerCase())
       expect(match).not.toMatch(/localhost|\*\.vercel\.app|^http:/)
     }
+  })
+
+  // spec helper-direct: 옛 주소는 명령 표 oldOrigin 하나에서 온다(확장 코드·manifest는 그대로, 도우미 창구도 같은 값을 받는다)
+  it('AC-10801.2: commands.json oldOrigin은 https://seoseungkwanapp.vercel.app이고 확장 relay OLD_ORIGIN·manifest 옛 주소 줄과 같다', () => {
+    expect(commands.oldOrigin).toBe('https://seoseungkwanapp.vercel.app')
+    expect(OLD_ORIGIN).toBe(commands.oldOrigin)
+    expect(commands.oldOrigin).not.toBe(commands.origin)
+    const ec = readJson(MANIFEST).externally_connectable as Record<string, unknown>
+    expect(ec.matches).toContain(`${commands.oldOrigin}/*`)
   })
 
   // google-link AC-8511.1: 수납 명령 여덟(sheet.*)을 담은 새 명령표로 다시 묶어 0.5.0으로 올렸다(주소는 그대로)
