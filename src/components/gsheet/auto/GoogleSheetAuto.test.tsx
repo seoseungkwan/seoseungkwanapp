@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane, wantBackground } from '@/components/claim/bitLane'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { resetRunner } from '@/lib/gsheet/runner'
+import { HELPER_URL } from '@/lib/bridge/helperUrl'
+import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fakeHelper.test.data'
 import { fillStatus } from '@/lib/gsheet/status'
 import type { HelloResult } from '@/types/bridge'
 import { DEFAULT_GSHEET_SETTINGS, type GsheetRun, type GsheetRunInput, type GsheetSettings } from '@/types/gsheet'
@@ -647,6 +649,40 @@ describe('GoogleSheetAuto 부품 (AC-8540.1)', () => {
     } finally {
       withdraw()
       setVisibility('visible')
+    }
+  })
+
+  it('AC-10804.5: 확장이 없고 크롬 허용이 granted면 크롬 허용은 묻지 않은 채 도우미 창구로 바로 붙어 hello 뒤 sheet.status를 묻는다', async () => {
+    vi.useFakeTimers({ now: NOW })
+    const loopback = fakeLoopback('granted')
+    try {
+      const helper = installFakeHelper({
+        answer: answerBy({ hello: [{ type: 'result', data: DIRECT_HELLO }], 'sheet.status': [{ type: 'result', data: statusReply() }] }),
+      })
+      const { unmount } = render(<GoogleSheetAuto />)
+      await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS))
+      await act(() => vi.advanceTimersByTimeAsync(10))
+      expect(helper.sockets.map((s) => s.url)).toEqual([HELPER_URL])
+      expect(helper.cmds().slice(0, 2)).toEqual(['hello', 'sheet.status'])
+      expect(loopback.request).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      loopback.restore()
+    }
+  })
+
+  it.each(['prompt', 'denied'] as const)('AC-10804.5: 확장이 없고 크롬 허용이 %s면 창구를 열지 않고 보기만 PC로 정한다', async (state) => {
+    vi.useFakeTimers({ now: NOW })
+    const loopback = fakeLoopback(state)
+    try {
+      const helper = installFakeHelper()
+      render(<GoogleSheetAuto />)
+      await act(() => vi.advanceTimersByTimeAsync(START_DELAY_MS))
+      expect(storage.loadGsheetSettings).toHaveBeenCalledTimes(1)
+      expect(fillStatus.get().pc).toBe('viewer')
+      expect(helper.sockets).toHaveLength(0)
+    } finally {
+      loopback.restore()
     }
   })
 

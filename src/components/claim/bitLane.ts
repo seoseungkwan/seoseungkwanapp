@@ -27,9 +27,11 @@ export type LentScreen = {
   /** 그 화면 hello의 도우미·확장 판 글자(옛 판이면 수납 넣기는 sheet.*를 부르지 않는다, AC-8541.2) */
   helperVersion?: string | null
   extensionVersion?: string | null
+  /** 그 화면 hello가 바로 잇기였으면 'direct'(확장 판을 보지 않는다, spec helper-direct AC-10806.1). 확장 길이면 없음 */
+  link?: 'direct'
 }
-/** 빌린 통로: sheet.* 부르기와 빌려준 화면의 판 글자(없으면 null) */
-export type BorrowedCall = { call: LaneCall; helperVersion: string | null; extensionVersion: string | null }
+/** 빌린 통로: sheet.* 부르기와 빌려준 화면의 판 글자(없으면 null). 바로 잇기 화면이 빌려줬으면 link 'direct'(확장 길이면 칸 없음) */
+export type BorrowedCall = { call: LaneCall; helperVersion: string | null; extensionVersion: string | null; link?: 'direct' }
 
 export type BitLane = {
   /** 화면이 붙기 전. 참이면 바로 붙고, 거짓이면 onFree가 불릴 때 붙는다 */
@@ -148,7 +150,9 @@ export function createBitLane(): BitLane {
       if (!lenders.includes(entry) || lent.busy()) return Promise.reject(laneError('E-BRIDGE-BUSY'))
       return lent.call(cmd, args)
     }
-    return { call, helperVersion: lent.helperVersion ?? null, extensionVersion: lent.extensionVersion ?? null }
+    const borrowed: BorrowedCall = { call, helperVersion: lent.helperVersion ?? null, extensionVersion: lent.extensionVersion ?? null }
+    if (lent.link === 'direct') borrowed.link = 'direct'
+    return borrowed
   }
 
   // 거두지 않은 바람(AC-10039.6). 같은 쪽이 둘을 걸어도 따로 센다

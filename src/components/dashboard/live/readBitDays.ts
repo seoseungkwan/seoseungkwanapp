@@ -2,7 +2,7 @@ import { enterScreen, leaveScreen } from '@/components/claim/bitLane'
 import { addDays } from '@/lib/analytics/dates'
 import { copyGroupDef } from '@/lib/analytics/groupDef'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { connectScreenBridge, type ScreenBridge } from '@/lib/bridge/workerSink'
+import { canReachHelper, openHelper, type HelperLane } from '@/lib/helperLink/connect'
 import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
 import type { ChromeRuntimeLike } from '@/types/bridge'
@@ -15,6 +15,8 @@ import { requestLoad, type WorkerLike } from '@/workers/statsClient'
 // 여기에는 상태·기간·요청 id와 Worker가 만든 일 숫자만 온다. 읽는 동안만 통로를 쥔다(useBridge는 화면이 떠 있는 내내 쥔다)
 // 비트 통로 차례(admin-view AC-8021.8, bitLane): 읽는 동안만 화면 차례에 든다. 저절로 올리기가 쥐고 있으면 끊기를 알리고 놓인 뒤에
 // Worker·통로를 만든다(쥔 쪽이 없으면 지금과 같은 차례로 바로). 기다리는 시간도 읽기 전체 시간 안이고, 떠나면 그 자리에서 차례에서 빠진다
+// 통로(spec helper-direct AC-10804.5): runtime(확장)을 주면 그 확장으로 지금처럼 그 자리에서 연다. 없으면 크롬 허용이 이미 된(granted) PC만
+// 바로 잇기로 읽고(크롬 묻는 창을 띄우지 않음), 아니면 Worker도 만들지 않고 not-ready다
 
 export const LOOKBACK_DAYS = 100
 export const READ_TIMEOUT_MS = 180_000
@@ -34,7 +36,7 @@ function failureCode(e: unknown): ErrorCode {
 }
 
 async function readThroughBridge(
-  bridge: ScreenBridge,
+  bridge: HelperLane,
   worker: StatsWorkerLike,
   today: string,
   groups: readonly RxGroupDef[],
@@ -54,6 +56,7 @@ async function readThroughBridge(
 }
 
 export async function readBitDays(deps: {
+  /** 확장 통로. 없으면 크롬 허용이 된 PC만 바로 잇기로 읽는다 */
   runtime: ChromeRuntimeLike | undefined
   createWorker: () => StatsWorkerLike
   today: string
@@ -64,11 +67,12 @@ export async function readBitDays(deps: {
   groups?: readonly RxGroupDef[]
 }): Promise<ReadResult> {
   const { runtime, createWorker, today, timeoutMs = READ_TIMEOUT_MS, signal } = deps
-  if (!runtime || signal?.aborted) return NOT_READY
+  if (signal?.aborted) return NOT_READY
+  if (!runtime && (!(await canReachHelper()) || signal?.aborted)) return NOT_READY
   const groups = (deps.groups ?? []).map(copyGroupDef)
 
   let worker: StatsWorkerLike | undefined
-  let bridge: ScreenBridge | undefined
+  let bridge: HelperLane | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let onAbort: (() => void) | undefined
   let closed = false
@@ -89,7 +93,7 @@ export async function readBitDays(deps: {
   }
   const start = (deadline: number): Promise<ReadResult> => {
     worker = createWorker()
-    bridge = connectScreenBridge({ runtime, worker })
+    bridge = openHelper({ allowPrompt: false, worker, runtime })
     return readThroughBridge(bridge, worker, today, groups, deadline)
   }
   try {

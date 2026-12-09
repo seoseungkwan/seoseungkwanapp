@@ -8,7 +8,9 @@ import { DownloadButton } from '@/components/install/DownloadButton'
 import { MENU } from '@/components/shell/menu'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
+import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
 import { EMR_WITH_RO, emrWaitTitle, type NonBitEmr } from '@/lib/clinic/emrText'
 import type { ResultOf } from '@/types/bridge'
 import { maskInstitution } from '../maskInstitution'
@@ -32,6 +34,11 @@ import { isRealProblem, setupSteps, type StepView } from './steps'
 // 읽는 중·읽기 실패·줄 없음은 'bit'처럼 지금 화면이다(AC-7104.2). 도우미 연결은 그대로 돌지만 화면에 쓰지 않는다
 // claim-learn(REQ-9313): 주소 ?from=claim&why=…(청구가 옮김)면 맨 위에 '청구에서 옴' 띠(까닭 한 줄). ?from=store(저장 파일이 다른 병원 것)면
 // 등록이 되어 있어도 요양기관기호 단계에 [처음 등록] 안내를 보이고, 등록한 뒤에 '준비됨'이다. 주소 글은 정해진 값만 받고 그대로 그리지 않는다
+// 확장 없이 바로 잇기(spec helper-direct REQ-10807 · AC-10804.6, 시안 docs/mockups/helper-direct): 이 화면만 크롬이 허용을 묻게 한다(useBridge allowPrompt).
+// 길이 direct면 단계·글은 steps.ts의 바로 잇기 다섯 단계이고, 맨 위 'PC의 크롬에서 열어요' 안내는 확장 없이 처음(묻는 중·막힘·도우미 없음)에 보인다.
+// '이 PC'에서 크롬 확장 줄을 빼고, '이렇게 지켜요' 셋째 줄은 도우미만 말한다. 위 안내 한 줄(지금 '새 도우미가 있어요' 자리·모양, 빨강·단추 없음):
+// 바로 잇기 + 도우미 < LATEST_HELPER → '곧 저절로', 확장 길 + 도우미 ≥ AUTO_HELPER → '확장 없어도 돼요'. 확장 길 + 도우미 < AUTO_HELPER의
+// '새 도우미가 있어요' 줄 끝에는 '다음부터는 저절로' 한 문장이 붙는다(design.md 6절)
 
 type Checked = { result: ResultOf<'bit.check'> | null; error: string | null; at: Date | null }
 const NOT_CHECKED: Checked = { result: null, error: null, at: null }
@@ -176,6 +183,11 @@ const Bad = ({ children }: { children: ReactNode }) => (
     {children}
   </dd>
 )
+/** 확장 없이 처음(크롬이 묻는 중·막힘·도우미 없음)이면 맨 위 'PC의 크롬에서 열어요' 안내를 보인다 */
+const DIRECT_FIRST: ReadonlySet<string> = new Set(['asking', 'not-allowed', 'no-helper'])
+/** 확장 길 도우미가 스스로 새 판으로 바뀌는 판(AUTO_HELPER) 이상인가 */
+const autoUpdates = (version: string | undefined) => version !== undefined && compareVersions(version, AUTO_HELPER) >= 0
+
 /** 확장·도우미 줄: 그 단계가 됐으면 맞아요, 버전이 안 맞으면 버전이 안 맞아요 */
 function VersionValue({ step }: { step: StepView }) {
   if (step.status === 'ok') return <Good>맞아요</Good>
@@ -196,7 +208,8 @@ export function SetupScreen({
   returnTo?: '/dashboard'
 }) {
   const desk = useDesk()
-  const { state, hello, helloError, helperUpdateAvailable, call, retry } = useBridge()
+  // 이 화면만 크롬이 허용을 묻게 한다(AC-10804.6). [다시 확인]은 새로 붙으며 허용을 다시 묻는다
+  const { state, hello, helloError, helperUpdateAvailable, call, retry, link } = useBridge({ allowPrompt: true })
   const [checked, setChecked] = useState<Checked>(NOT_CHECKED)
   const [working, setWorking] = useState<'check' | 'register' | null>(null)
   /** bit.register가 오류 번호로 끝났다(위 오류 상자에 보인다) */
@@ -252,6 +265,7 @@ export function SetupScreen({
   // 연결을 확인하는 동안은 막는다. hello가 오류 번호로 끝나 연결 중에 멈췄으면 [다시 확인]을 열어 둔다
   const disabled = working !== null || (state === 'connecting' && helloError === null)
   const steps = setupSteps({
+    link,
     state,
     hello,
     helloError,
@@ -259,7 +273,9 @@ export function SetupScreen({
     checkError: checked.error,
     checking: working === 'check',
   })
+  // 첫 단계는 확장 길이면 확장 설치, 바로 잇기면 크롬에서 허용
   const [extension, helper, , , hospital] = steps
+  const direct = link === 'direct'
   // 다시 등록 모양(AC-9313.4): 등록이 되어 있어도 요양기관기호 단계에 [처음 등록]. 등록한 뒤에야 '준비됨'이다
   const reRegister = from?.from === 'store' && !storeDone && hospital.status === 'ok'
   const allOk = steps.every((s) => s.status === 'ok') && !reRegister
@@ -272,6 +288,16 @@ export function SetupScreen({
   const institution = state === 'ready' ? checked.result?.institutionCode : undefined
   // 청구에서 옴 띠(AC-9313.1): 화면 맨 위
   const band = from?.from === 'claim' ? <ClaimReasonBand why={from.why} /> : null
+  // 위 안내 한 줄(AC-10807.5·AC-10807.7). 확장 길 + 새 판 도우미면 '새 도우미가 있어요' 줄 대신 이 줄이다
+  const extensionAuto = !direct && state === 'ready' && autoUpdates(hello?.helperVersion)
+  const infoLine = direct
+    ? helperUpdateAvailable
+      ? `도우미가 곧 저절로 새 판(${LATEST_HELPER})으로 바뀌어요. 따로 할 일은 없어요.`
+      : null
+    : extensionAuto
+      ? '이제 크롬 확장 프로그램은 없어도 돼요. 지우면 크롬이 처음 한 번 [허용]을 물어요.'
+      : null
+  const newHelperLine = !direct && helperUpdateAvailable && !extensionAuto
 
   // 비트가 아닌 병원: 머리 아래 안내 상자 하나(AC-7104.1). 모든 훅을 부른 뒤, 다른 창 카드보다 먼저
   if (emr !== 'bit') {
@@ -308,7 +334,7 @@ export function SetupScreen({
   return (
     <div className="flex flex-col gap-4 max-md:gap-3">
       {band}
-      {state === 'no-extension' && <PcNote />}
+      {(state === 'no-extension' || (direct && DIRECT_FIRST.has(state))) && <PcNote />}
       <Head desk={desk} />
 
       {alertCode && (
@@ -336,15 +362,24 @@ export function SetupScreen({
         </div>
       )}
 
-      {/* 새 도우미 안내 한 줄: 지금 도우미로도 그대로 쓸 수 있다 (AC-006.3, design.md 13절, 받기는 AC-5103.4) */}
-      {helperUpdateAvailable && (
+      {/* 새 도우미 안내 한 줄: 지금 도우미로도 그대로 쓸 수 있다 (AC-006.3, design.md 13절, 받기는 AC-5103.4).
+          이번 판부터는 스스로 새 판으로 바뀐다는 한 문장을 붙인다(helper-direct AC-10807.6) */}
+      {newHelperLine && (
         <div className={line}>
           <span className="text-body text-ink">새 도우미가 있어요.</span>
           <span className={ds.help}>지금 도우미로도 그대로 쓸 수 있어요.</span>
+          <span className={ds.help}>이번 판을 설치하면 다음부터는 저절로 바뀌어요.</span>
           {/* 웹앱 보관함에서 받는다(helper-download AC-5103.4). 이 장면의 주 단추는 [청구로 가기](데스크는 [수납일지로 가기])라 보조 */}
           <span className="ml-auto flex flex-wrap items-center gap-2 max-md:w-full">
             <DownloadButton kind="helper" label="새 도우미 내려받기" variant="secondary" />
           </span>
+        </div>
+      )}
+
+      {/* 바로 잇기 도우미가 곧 새 판으로 바뀜 · 확장 길에 새 판 도우미(확장 없어도 됨). 같은 자리·모양, 단추 없음 (AC-10807.5·AC-10807.7) */}
+      {infoLine && (
+        <div className={line}>
+          <span className="text-body text-ink">{infoLine}</span>
         </div>
       )}
 
@@ -365,7 +400,7 @@ export function SetupScreen({
                   no={i + 1}
                   step={step}
                   guide={
-                    step.status === 'bad' && step.guide && !isRealProblem(step) ? (
+                    step.guide && !isRealProblem(step) && (step.status === 'bad' || step.guide === 'asking') ? (
                       <StepGuide kind={step.guide} code={step.code} {...actions} />
                     ) : reRegister && step === hospital ? (
                       <StepGuide kind="register" {...actions} />
@@ -386,8 +421,13 @@ export function SetupScreen({
             </div>
             <div className={ds.panelBody}>
               <dl className="grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 text-small">
-                <dt className="text-muted">크롬 확장 프로그램</dt>
-                <VersionValue step={extension} />
+                {/* 바로 잇기에는 확장이 없다(시안 helper-direct: 그 줄을 뺀다) */}
+                {!direct && (
+                  <>
+                    <dt className="text-muted">크롬 확장 프로그램</dt>
+                    <VersionValue step={extension} />
+                  </>
+                )}
                 <dt className="text-muted">도우미</dt>
                 <VersionValue step={helper} />
                 <dt className="text-muted">요양기관기호</dt>
@@ -415,7 +455,7 @@ export function SetupScreen({
               <ul className="grid list-disc gap-2 pl-5 text-body text-ink-2 marker:text-muted">
                 <li>환자 자료는 이 PC 밖으로 나가지 않아요. 우리 사이트에는 건수와 설정만 가요.</li>
                 <li>비트는 읽기만 해요. 메모를 넣을 때만 이 PC에 확인 창이 뜨고, 거기서 [확인]을 눌러야 들어가요.</li>
-                <li>확장 프로그램과 도우미는 이 비트 PC 한 대에만 설치해요.</li>
+                <li>{direct ? '도우미는 이 비트 PC 한 대에만 설치해요.' : '확장 프로그램과 도우미는 이 비트 PC 한 대에만 설치해요.'}</li>
               </ul>
             </div>
           </section>
