@@ -60,6 +60,7 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 - [환자 구역] 네 곳과 `lib/patients`(환자 탭 계산)는 `eslint.config.mjs`가 네트워크·console·브라우저 저장소·React/Next/supabase/auth/storage import를 막는다. 시험 파일도 같다
 - 의사랑 엑셀 읽기 `lib/parsers/uisarang/`·`workers/uisarang.worker.ts`도 환자 구역이다(위 울타리 그대로). 아래쪽 표의 차트번호·이름·주민번호·전화·주소는 Worker 안에서 나이 띠로만 바뀌고, 파일 이름도 Worker·서버로 가지 않는다 (ADR-056, specs/uisarang-upload)
 - (예정, 청구 사전점검 ADR-016·020·021) `lib/bridge`(비트 자료 통로)·`lib/precheck`(청구 계산)도 환자 구역이다. 환자 줄을 그리는 `components/claim/rows`·`components/patients/rows`(환자 줄 울타리)는 네트워크·저장소·console·supabase를 못 쓴다. 저장소 밖에 `extension/`(크롬 확장)·`helper/`(윈도우 도우미, C#)·`.github/workflows/helper.yml`이 생긴다 — `specs/precheck/design.md` 3절
+- 도우미 두 길(ADR-072, `specs/helper-direct/design.md`): 크롬에 확장이 보이면 확장 길(ADR-016), 없으면 `lib/bridge/client.ts`가 `HELPER_URL`(`helperUrl.ts` ← `commands.json` `directUrl`)로 도우미 창구에 웹소켓을 연다(봉투·명령 표·답 모양은 같음). 크롬 허용 창은 비트 PC 연결 화면에서만 띄우고, 뒤에서 도는 화면은 허용됐을 때만 연다(`lib/helperLink/`, 구역 밖). 도우미 쪽: `helper/src/Precheck.Core/Direct/`(손잡기·프레임·세션) · `Precheck.Core/Update/`(알림 파일·판 비교·서명·zip 검사·상태·공개 열쇠 `UpdateKey.cs`) · `Precheck.Windows/Serve/`(창구 127.0.0.1:47613·하나만·창 없이 다시 켜기)·`LoopbackPeer.cs`(같은 윈도 사용자)·`AutoStart.cs`(시작 프로그램·호스트 등록 고침) · `Precheck.Windows/Update/`(받기·바꾸기·되돌리기). 새 판 알림 파일은 `public/helper-update/latest.json`(로그인 없이 보임), CSP `connect-src`에 `ws://127.0.0.1:47613` 하나
 - `lib/supabase/`(연결), `lib/auth/`(문지기·가입·관리자), `components/{auth,shell,dashboard,admin,common}/`, `supabase/migrations/`(SQL 편집기에 붙여 넣음) — `specs/auth/design.md`
 - 화면 컴포넌트 폴더: `src/components/<화면>/`. 페이지(`app/`)는 섹션을 놓기만 한다
 - 서식(휴진 안내): `components/forms/`(화면·안내문 SVG) · `lib/forms/`(순수 함수) · `lib/storage/formNotices.ts`(저장) · `public/poster/`(테마 그림·글꼴) · `app/api/ai/forms/`(AI 정리, ADR-028) — `specs/forms/design.md` 1절. 서식 두 폴더는 환자 자료 구역·브라우저 저장소를 쓰지 않는다(`src/lib/forms/rules.test.ts`)
@@ -122,6 +123,11 @@ specs/<기능ID>/          # SDD 명세·TDD 기록
 [백업] [백업 내려받기] → 브라우저가 내 병원 모든 표 읽기 → JSON 파일 하나
 [청구] (예정) 도우미(비트 DB·화면) → 확장 → lib/bridge(풀지 않음) → Worker → 화면(보기 모양, PC 메모리만)
        고친 메모·완료 표시 → 도우미가 그 PC에 암호화 저장. 서버에는 건수(정수)·설정만 (ADR-020·021)
+[도우미 통로] 확장 길: 페이지 ─chrome.runtime 포트─ 확장 ─네이티브 메시징─ 도우미(크롬이 켬) (확장이 보이는 의원, ADR-016)
+       바로 잇기: 페이지 ─WebSocket ws://127.0.0.1:47613─ 도우미 창구 모드(--serve, 윈도 켤 때 켬) (확장 없음, ADR-072)
+       창구는 루프백만 듣고 Origin·Host·같은 윈도 사용자를 본다. 두 길 모두 → lib/bridge → Worker (PC 안)
+[도우미 새 판] 도우미 창구 모드 ─https─ n-medi.vercel.app/helper-update/latest.json → github.com 릴리스 zip
+       → SHA-256 · RSA 서명(UpdateKey.cs) · zip 항목 검사 → 웹 연결 없고 쉴 때 *.old로 바꾸기 → 새 도우미 30초 안 준비 안 되면 되돌림·24시간 건너뜀 (ADR-072)
 [수납일지 시트] 비트 DB ──읽기만──> 도우미 0.14.0 ──HTTPS(주소 HMAC 확인)──> 수납 구글 코드 ──> 그 달 '일일 수납일지' 파일 · 웹앱 브라우저에는 숫자만(넣은 줄 수·결과) ──> Supabase gsheet_runs(숫자)·gsheet_months(파일 id)·gsheet_settings(설정) (ADR-052)
 [예약 캘린더] 웹앱 브라우저 (lib/gcal) <──fetch(text/plain, 비밀 글자)──> 예약 구글 코드 ──> 고른 캘린더 하나 · 로그인한 사용자 권한(RLS) ──> Supabase calendar_appts(+g_* 칸)·calendar_allday·gcal_*(연결·상태·고쳐야 할 것·지움 줄·off 날) (ADR-053)
 ```
