@@ -1,3 +1,4 @@
+import commands from './bridge/commands.json'
 import { supabaseOrigin } from './supabase/env'
 
 // 입지 분석(/location)만 더하는 카카오 지도 origin(specs/location design.md 13절 처음 목록, ADR-044). 와일드카드 없이 하나씩 적는다.
@@ -29,9 +30,12 @@ const KAKAO: Record<'script-src' | 'img-src' | 'connect-src', string[]> = {
 const GOOGLE_CONNECT = ['https://script.google.com', 'https://script.googleusercontent.com']
 // 수납일지 구글 시트 틀(/sunap 머리만, { sheetFrame: true }). 다른 경로는 frame-src가 없어 default-src 'self'를 따른다(바깥 틀 금지)
 const SHEET_FRAME = ['https://docs.google.com']
+// 확장이 없을 때 화면이 이 PC 도우미 창구에 바로 잇는 주소 하나 — 모든 경로 connect-src(specs/helper-direct design.md 5.3, ADR-072).
+// 값은 commands.json directUrl(ws://127.0.0.1:47613)에서만 읽는다. 별표·다른 번호 없이 이것 하나
+const HELPER_DIRECT = commands.directUrl
 
 // 브라우저가 쓸 수 있는 주소 목록(파일럿 그대로 + media-src). next.config.ts가 불러 쓴다
-// 연결 주소는 자기 자신('self')과 Supabase(로그인·병원) origin, 구글 코드 두 origin뿐이다. Supabase 주소가 없거나 잘못되면 Supabase만 빠진다(빌드는 된다)
+// 연결 주소는 자기 자신('self')과 Supabase(로그인·병원) origin, 구글 코드 두 origin, 바로 잇기 도우미 창구 하나뿐이다. Supabase 주소가 없거나 잘못되면 Supabase만 빠진다(빌드는 된다)
 // 구글 로그인은 페이지 이동이라 connect-src가 필요 없다. 글꼴은 next/font가 우리 쪽에서 낸다
 // 셋째 인자 { kakao: true }는 /location 경로 머리만 쓴다 — 위 카카오 origin을 그 지시어 끝에 더한다. 없거나 false면 옛 결과 그대로
 // 셋째 인자 { sheetFrame: true }는 /sunap 경로 머리만 쓴다 — 끝에 frame-src https://docs.google.com 한 줄을 더한다
@@ -47,7 +51,7 @@ export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: bo
     // 랜딩 영상·이미지는 public/에 둔다(plan.md §6-1)
     'media-src': ["'self'"],
     // 개발 서버의 새로 고침(HMR) 연결
-    'connect-src': ["'self'", ...(supabase ? [supabase] : []), ...GOOGLE_CONNECT, ...(isDev ? ['ws:'] : [])],
+    'connect-src': ["'self'", ...(supabase ? [supabase] : []), ...GOOGLE_CONNECT, HELPER_DIRECT, ...(isDev ? ['ws:'] : [])],
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],
