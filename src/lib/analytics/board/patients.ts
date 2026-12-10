@@ -279,6 +279,16 @@ function splitOf(ctx: Ctx, list: readonly Day[]): SplitLite[] {
     })
 }
 
+/**
+ * 카드 19 판정(신환 · 90일초진 · 재진 건, new-stay AC-10903.3도 같이 쓴다): 환자·날 하나에서 신환 표시면 신환 1건,
+ * 아니면 90일초진 접수 수만큼 90일초진, 나머지 접수가 재진이다
+ */
+export function visitKinds(isNew: boolean, first90: number, receptions: number): [fresh: number, first90: number, returning: number] {
+  const fresh = isNew ? 1 : 0
+  const f90 = isNew ? 0 : first90
+  return [fresh, f90, receptions - fresh - f90]
+}
+
 function cutOf(ctx: Ctx, cut: Cut | null, extras: { mix: boolean; split: boolean }): PatientsCut {
   const now = cut === null ? ctx.now : ctx.now.filter(cut)
   const prev = ctx.prev === null ? null : cut === null ? ctx.prev : ctx.prev.filter(cut)
@@ -289,11 +299,10 @@ function cutOf(ctx: Ctx, cut: Cut | null, extras: { mix: boolean; split: boolean
   for (const day of now) {
     const cell = series[ctx.buckets.indexOf(day.d)]
     if (cell !== undefined) {
-      const fresh = day.isNew ? 1 : 0
-      const f90 = day.isNew ? 0 : day.f90
+      const [fresh, f90, returning] = visitKinds(day.isNew, day.f90, day.receptions)
       cell[0] += fresh
       cell[1] += f90
-      cell[2] += day.receptions - fresh - f90
+      cell[2] += returning
     }
     if (day.isNew) {
       const seen = firstNew.get(day.p)

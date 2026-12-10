@@ -4,6 +4,7 @@ import { validateBoardTotals } from '@/lib/payload/board'
 import type { StatsRowsData } from '@/workers/stats/helperData'
 import type { BoardAppt, BoardComputeInput } from './input'
 import { computeOps, LEAD_NAMES, OPS_TOP_CODES, type OpsTotals } from './ops'
+import { stayTotals } from './stays'
 
 // 운영·예약 탭 Worker 셈(spec stats-board REQ-10016, design.md §3). 차트번호 · 시각 · 원장님이 든 접수 줄과 예약 탭 예약을
 // 합계(요일·10분 칸·시 칸 건수, 예약 있던 내원, 놓친 매출, 미리 잡은 날수)로만 바꾼다. 시험 자료의 차트번호·코드·금액은 지어낸 값이다.
@@ -256,7 +257,70 @@ describe('AC-10016.1 합계만 낸다: 차트번호 · 환자별 날짜 줄이 �
 describe('AC-10026.2 합계 칸 이름: 환자 줄처럼 보이는 visits 객체 칸은 arrivals', () => {
   it("AC-10026.2: 접수 합계는 arrivals · prevArrivals 칸에 두고 'visits' 열쇠는 숫자 칸(예약 있던 내원 수)에만 있다", () => {
     const got = totals()
-    expect(Object.keys(got).sort()).toEqual(['appts', 'arrivals', 'prevAppts', 'prevArrivals'])
+    expect(Object.keys(got).sort()).toEqual(['appts', 'arrivals', 'prevAppts', 'prevArrivals', 'prevStays', 'stays'])
     expect(typeof got.appts!.visits).toBe('number')
+  })
+})
+
+// 환자가 머문 시간(spec new-stay AC-10906.1 · AC-10903.6 · AC-10903.7): 운영 합계 네 칸 뒤에 stays · prevStays를 더한다.
+// 셈은 stays.ts(stayTotals)가 하고 여기서는 붙는 자리 · 견줄 기간 · 고른 코드가 가는지만 본다
+function withStays(over: Partial<StatsRowsData> = {}): StatsRowsData {
+  const base = rows()
+  return {
+    ...base,
+    v: 8,
+    extra: {
+      ...base.extra!,
+      sexes: [],
+      dx: [],
+      nonPays: [],
+      stays: [
+        ['100001', '20261102', '0850', 40],
+        ['100001', '20261102', '1310', null],
+        ['100002', '20261102', '1745', 25],
+        ['100003', '20261103', '0930', 70],
+        ['100004', '20261027', '1000', 15],
+      ],
+    },
+    ...over,
+  }
+}
+
+describe('AC-10906.1 · AC-10903.6 · AC-10903.7 운영 합계에 머문 시간 두 칸', () => {
+  it('AC-10906.1: 지금 네 칸 뒤에 stays · prevStays가 붙고 값은 그 기간 · 견줄 기간의 stayTotals다(고른 코드 그대로)', () => {
+    const stay = { view: ['MM042'], skip: ['DS060'] }
+    const got = totals({ rows: withStays(), stay })
+    expect(Object.keys(got)).toEqual(['arrivals', 'prevArrivals', 'appts', 'prevAppts', 'stays', 'prevStays'])
+    expect(got.stays).toEqual(stayTotals(withStays(), { from: '2026-11-02', to: '2026-11-08' }, stay))
+    expect(got.prevStays).toEqual(stayTotals(withStays(), { from: '2026-10-26', to: '2026-11-01' }, stay))
+    expect(got.stays!.all).toBe(4)
+    expect(got.prevStays!.all).toBe(1)
+  })
+
+  it('AC-10906.1: 고른 코드가 없으면 빈 코드로 센다(모든 내원)', () => {
+    const got = totals({ rows: withStays() })
+    expect(got.stays).toEqual(stayTotals(withStays(), { from: '2026-11-02', to: '2026-11-08' }, { view: [], skip: [] }))
+    expect(got.stays!.noView + got.stays!.withSkip).toBe(0)
+  })
+
+  it('AC-10903.6: 견줄 기간이 없거나 불러온 범위가 그 기간을 다 덮지 않으면 prevStays는 null이다', () => {
+    expect(totals({ rows: withStays(), prev: null }).prevStays).toBeNull()
+    expect(totals({ rows: withStays({ from: '2026-10-28' }) }).prevStays).toBeNull()
+    expect(totals({ rows: withStays({ from: '2026-10-28' }) }).stays).not.toBeNull()
+  })
+
+  it('AC-10903.7: 머문 시간 줄이 모름인 답(v7 이하 · v2)이면 stays · prevStays는 null이다', () => {
+    const v6 = totals()
+    expect(v6.stays).toBeNull()
+    expect(v6.prevStays).toBeNull()
+    const old = totals({ rows: rows({ v: 2, extra: undefined }) })
+    expect([old.stays, old.prevStays]).toEqual([null, null])
+  })
+
+  it('AC-10906.1: 머문 시간 두 칸이 붙은 합계도 저장본 board 검사를 지난다', () => {
+    const got = totals({ rows: withStays(), stay: { view: [], skip: ['INJ01'] } })
+    const board = validateBoardTotals(JSON.parse(JSON.stringify({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: got })))
+    expect(board?.ops?.stays).toEqual(got.stays)
+    expect(board?.ops?.prevStays).toEqual(got.prevStays)
   })
 })
