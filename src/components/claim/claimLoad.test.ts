@@ -716,6 +716,33 @@ describe('openClaimChannel: 확장이 있는 PC 크롬에서만 Worker를 만든
     vi.stubGlobal('Worker', undefined)
     expect(open()).toBeNull()
   })
+
+  // 확장 없이 바로 잇기(spec helper-direct AC-10813.2): 크롬 허용(granted·옛 크롬 unknown)은 물어야 알아 부르는 쪽(ClaimEntry)이 알아 와 reachable로 넘긴다
+  it('AC-10813.2·AC-013.12: chrome.runtime이 없어도 크롬 허용이 된 PC(reachable)면 Worker를 만들고, 같은 탭에서는 그 Worker 하나를 계속 쓴다', async () => {
+    const open = await freshTab()
+    vi.stubGlobal('Worker', FakeWorkerClass)
+    vi.stubGlobal('chrome', undefined)
+    const first = open({ reachable: true })
+    expect(first).not.toBeNull()
+    expect(open({ reachable: true })).toBe(first)
+    expect(FakeWorkerClass.made).toBe(1)
+  })
+
+  it('AC-10813.2·AC-013.8: 크롬 허용이 안 된 PC(reachable 아님 — prompt·denied)는 지금처럼 Worker를 만들지 않는다', async () => {
+    const open = await freshTab()
+    vi.stubGlobal('Worker', FakeWorkerClass)
+    vi.stubGlobal('chrome', undefined)
+    expect(open({ reachable: false })).toBeNull()
+    expect(open()).toBeNull()
+    expect(FakeWorkerClass.made).toBe(0)
+  })
+
+  it('AC-10813.2: 허용이 됐어도 Worker가 없는 곳(휴대폰·서버)이면 null이다', async () => {
+    const open = await freshTab()
+    vi.stubGlobal('chrome', undefined)
+    vi.stubGlobal('Worker', undefined)
+    expect(open({ reachable: true })).toBeNull()
+  })
 })
 
 describe('AC-018.24·AC-016.7 비트 메모 다시 불러오기', () => {

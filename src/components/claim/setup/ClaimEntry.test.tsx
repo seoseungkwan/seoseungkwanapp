@@ -2,21 +2,24 @@
 // /claim 입구가 청구 화면에 도우미 판을 넘기는지(spec clinic-profile REQ-6611 AC-6611.1, design.md 13절).
 // [뒤에 붙이기]는 도우미 판이 APPEND_HELPER(0.12.0) 이상일 때만 보이고 판을 모르면 숨기므로, 입구가 hello의 helperVersion을 넘겨야 한다.
 // 통로(useBridge)·Worker 통로·청구 화면은 모두 가짜다. 실제 확장·도우미·Supabase에 붙지 않는다
-import { act, cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeLoopback, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 
 const mocks = vi.hoisted(() => ({
   useBridge: vi.fn(),
   screenProps: [] as Record<string, unknown>[],
   channel: { worker: {} },
   replace: vi.fn(),
+  /** 청구 Worker 통로 만들기(가짜). 처음은 늘 통로를 준다(확장 있는 PC) */
+  openClaimChannel: vi.fn(),
 }))
 // Next처럼 같은 router를 늘 돌려준다(옮긴 주소를 본다)
 const router = vi.hoisted(() => ({ replace: (href: string) => mocks.replace(href) }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }))
 vi.mock('../useBridge', () => ({ useBridge: mocks.useBridge }))
-vi.mock('../claimLoad', () => ({ openClaimChannel: () => mocks.channel }))
+vi.mock('../claimLoad', () => ({ openClaimChannel: (...args: unknown[]) => mocks.openClaimChannel(...args) }))
 vi.mock('../OutsideCounts', () => ({ OutsideCounts: () => null }))
 vi.mock('../ClaimScreen', () => ({
   ClaimScreen: (props: Record<string, unknown>) => {
@@ -38,11 +41,15 @@ const bridge = (hello: { helperVersion: string } | null, state = 'ready', helloE
   onProgress: vi.fn(),
 })
 
+beforeEach(() => {
+  mocks.openClaimChannel.mockReset().mockImplementation(() => mocks.channel)
+})
 afterEach(() => {
   cleanup()
   mocks.screenProps.length = 0
   mocks.useBridge.mockReset()
   mocks.replace.mockReset()
+  vi.unstubAllGlobals()
 })
 
 describe('AC-6611.1 청구 화면에 도우미 판 넘기기', () => {
@@ -174,5 +181,62 @@ describe('AC-9315.1 일하는 중에 도우미가 멈추면 옮기지 않는다'
     render(<ClaimEntry />)
     await expect(lastScreen().reconnect!()).resolves.toBe(true)
     expect(retry).not.toHaveBeenCalled()
+  })
+})
+
+// 확장 없이 바로 잇기(spec helper-direct AC-10813.2): 확장이 없으면 청구 Worker 통로는 크롬 허용(granted·옛 크롬 unknown)을 물은 뒤 만든다.
+// 묻는 동안은 통로(useBridge)를 열지 않는다 — Worker 없이 열었다가 Worker를 받아 다시 열면 도우미 창구가 두 번째 연결을 바쁨으로 닫는다.
+// 허용은 가짜 navigator.permissions(fakeLoopback)이고 통로·Worker 통로는 가짜다
+describe('AC-10813.2 확장 없는 PC의 청구 Worker 통로', () => {
+  let loopback: ReturnType<typeof fakeLoopback> | null = null
+  const noExtension = (state: LoopbackState) => {
+    vi.stubGlobal('chrome', undefined)
+    loopback = fakeLoopback(state)
+    // 확장이 없으면 허용을 알려 주기(reachable) 전에는 통로가 없다(진짜 openClaimChannel과 같은 갈래)
+    mocks.openClaimChannel.mockImplementation((options?: { reachable?: boolean }) => (options?.reachable === true ? mocks.channel : null))
+    return loopback
+  }
+  afterEach(() => {
+    loopback?.restore()
+    loopback = null
+  })
+  const workers = () => mocks.useBridge.mock.calls.map(([options]) => (options as { worker?: unknown }).worker)
+
+  it.each<LoopbackState>(['granted', 'unsupported'])(
+    'AC-10813.2: 허용이 %s(unsupported = 옛 크롬 unknown)면 답이 온 뒤 Worker 통로를 만들어 그 Worker로만 통로를 연다 — 답 전에는 통로를 열지 않고 "확인하는 중"이다',
+    async (state) => {
+      const fake = noExtension(state)
+      mocks.useBridge.mockReturnValue(bridge(HELLO))
+      render(<ClaimEntry />)
+      expect(mocks.useBridge).not.toHaveBeenCalled()
+      expect(screen.getByRole('heading', { level: 1, name: '청구' })).toBeTruthy()
+      expect(screen.getByText('이 PC 연결을 확인하는 중…')).toBeTruthy()
+      await waitFor(() => expect(mocks.useBridge).toHaveBeenCalled())
+      expect(mocks.openClaimChannel).toHaveBeenLastCalledWith({ reachable: true })
+      expect(new Set(workers())).toEqual(new Set([mocks.channel.worker]))
+      expect(mocks.screenProps.at(-1)?.channel).toBe(mocks.channel)
+      expect(fake.request).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each<LoopbackState>(['prompt', 'denied'])('AC-10813.2: 허용이 %s면 지금처럼 Worker 통로 없이 통로를 연다(Worker를 만들지 않는다)', async (state) => {
+    const fake = noExtension(state)
+    mocks.useBridge.mockReturnValue(bridge(null, 'no-helper'))
+    render(<ClaimEntry />)
+    await waitFor(() => expect(mocks.useBridge).toHaveBeenCalled())
+    expect(new Set(workers())).toEqual(new Set([undefined]))
+    expect(mocks.openClaimChannel.mock.calls.some(([options]) => (options as { reachable?: boolean } | undefined)?.reachable === true)).toBe(false)
+    expect(fake.request).not.toHaveBeenCalled()
+  })
+
+  it('AC-10813.2·AC-013.12: 확장이 있으면 지금처럼 그 자리에서 Worker 통로를 만들어 넘기고 허용은 묻지 않는다', () => {
+    vi.stubGlobal('chrome', { runtime: {} })
+    loopback = fakeLoopback('granted')
+    mocks.useBridge.mockReturnValue(bridge(HELLO))
+    render(<ClaimEntry />)
+    expect(new Set(workers())).toEqual(new Set([mocks.channel.worker]))
+    expect(mocks.openClaimChannel).toHaveBeenCalledTimes(1)
+    expect(mocks.openClaimChannel).toHaveBeenCalledWith()
+    expect(loopback.query).not.toHaveBeenCalled()
   })
 })

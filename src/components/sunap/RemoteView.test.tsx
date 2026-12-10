@@ -145,7 +145,8 @@ describe('AC-5503.7 서버 숫자 화면의 예약률 아래 글', () => {
 
 // ── desk-setup REQ-7004: 수납일지 안내 칸에서 비트 PC 연결 화면(/claim/setup)으로. 데스크·원장 같다 ─────────
 describe('AC-7004 안내 칸의 연결 단추', () => {
-  const MORE = '이 PC에 비트가 깔려 있으면 확장·도우미를 깔고 연결해서 장부를 볼 수 있어요.'
+  // 확장 말을 뺀 글(spec helper-direct AC-10813.4 — 새로 까는 의원은 도우미 하나만 깐다)
+  const MORE = '이 PC에 비트가 깔려 있으면 도우미를 깔고 연결해서 장부를 볼 수 있어요.'
   // 자물쇠·제목·글이 든 안내 상자(제목 글자로 찾는다)
   const awayBox = (title: string) => screen.getByText(title).closest('section') as HTMLElement
 
@@ -156,6 +157,13 @@ describe('AC-7004 안내 칸의 연결 단추', () => {
       </RoleProvider>,
     )
   }
+
+  it.each([true, false])('AC-10813.4: device(desk=%s) 안내 상자 아래 한 줄은 확장 말 없이 "이 PC에 비트가 깔려 있으면 도우미를 깔고 연결해서 장부를 볼 수 있어요."다', (desk) => {
+    showAs('device', desk)
+    const box = awayBox('환자 장부는 접수 PC에서만 보여요')
+    expect(within(box).getByText('이 PC에 비트가 깔려 있으면 도우미를 깔고 연결해서 장부를 볼 수 있어요.').tagName).toBe('P')
+    expect(box.textContent).not.toContain('확장')
+  })
 
   it.each([true, false])('AC-7004.1: device(desk=%s) 안내 상자는 지금 제목·글 아래 한 줄과 링크 단추 [이 PC 연결하기](/claim/setup)가 있다', (desk) => {
     showAs('device', desk)
