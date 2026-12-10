@@ -202,7 +202,7 @@ describe('AC-10903.6 · AC-10903.7 견줄 기간과 모름', () => {
 })
 
 describe('AC-10903.8 결과에는 숫자와 null만 있다', () => {
-  it('AC-10903.8: 차트번호 · 진료일 · 처방 코드 · 내원별 값이 없고 칸마다 숫자 또는 null이다', () => {
+  it('AC-10903.8 · AC-10908.1: 차트번호 · 진료일 · 처방 코드 · 내원별 값이 없고 칸마다 숫자 또는 null이다', () => {
     const got = total(RANGE, { view: ['MM042'], skip: ['DS060'] })
     const leaves: unknown[] = []
     const walk = (value: unknown): void => {

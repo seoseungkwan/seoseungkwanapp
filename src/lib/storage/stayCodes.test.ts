@@ -238,7 +238,7 @@ describe('AC-10904.4 readStayCodes', () => {
 })
 
 describe('AC-10904.4 addStayCode', () => {
-  it('AC-10904.4 · AC-10908.3: 새 코드는 지금 코드를 읽은 뒤 kind·code 두 칸만 넣는다(앞뒤 빈칸 없앰·대문자)', async () => {
+  it('AC-10904.4 · AC-10908.1 · AC-10908.3: 새 코드는 지금 코드를 읽은 뒤 kind·code 두 칸만 넣는다(앞뒤 빈칸 없앰·대문자)', async () => {
     const { client, calls, rows } = fakeClient({ stored: [storedRow('skip', 'PT101')] })
     await expect(addStayCode('view', '  aa154 ', { client })).resolves.toBeUndefined()
     expect(calls.map((call) => call.op)).toEqual(['select', 'insert'])
