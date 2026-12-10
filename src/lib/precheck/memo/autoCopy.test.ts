@@ -78,6 +78,9 @@ const thoracic: Make = (i) => {
 /** 목 MBB 묶음 */
 const cervical: Make = (i) => ({ lines: ['목 통증', `경추부 통증 및 압통 호소로 C-arm guide 하에 ${S[i % 2]} C-MBB 4/5/6 시행(c)`], rx: [rx('LA358'), rx('LA251')], bit: `C-arm guide 하에 ${S[i % 2]}  C-MBB 4/5/6 , CPB 시행함` })
 
+/** 손목: 차트에는 UNB · CPB만, 비트 메모는 처방대로 팔 묶음 전체(AC-10721.6) */
+const wrist: Make = (i) => ({ lines: ['우측 손목 통증 - ulnar side', `${S[i % 2]} UNB, CPB 관절강내주사 시행함`, '다음주 f/u'], rx: [rx('KK090'), rx('LA251'), rx('LA346'), rx('LA347')], bit: `${S[i % 2]}  MNB, UNB, PIN, supf. RNB , ANB , CPB 관절강내주사 시행함` })
+
 const copyRows = () => [...rows('e', 12, 4, elbow), ...rows('k', 12, 4, knee), ...rows('s', 12, 4, shoulder)]
 const evidenceOf = (month: ClaimMonth): Evidence[] => month.visits.map((visit) => ({ visit, bit: visit.memosInBit[0] }))
 /** 사유 문장 없는 기본 문구 */
@@ -145,5 +148,13 @@ describe('AC-10720.5 지어낸 하이튼튼', () => {
     for (const row of month.visits.filter((visit) => /^[tc]/.test(visit.key))) expect(normMemo(out.get(row.key) ?? '')).toBe(normMemo(row.memosInBit[0]))
     expect(out.get('e00')).not.toContain('연골주사')
     expect(validatePhrases(result.phrases).ok).toBe(true)
+  })
+  it('AC-10721.6: 차트가 처방보다 적게 적은 날도 같은 모양이 되풀이되면 묶음 배우기로 비트 메모(처방대로)와 같아진다', async () => {
+    const month = monthOf([...copyRows(), ...rows('w', 9, 3, wrist)])
+    const engine = realEngine(month)
+    const result = await buildFirst({ month, phrases: neutralPhrases(), state: emptyState(), since: null, today: TODAY, forbidden: [], stop: () => false }, engine)
+    if (result.kind !== 'made') throw new Error(`made가 아님: ${result.kind}`)
+    const out = engine.render(result.phrases)
+    for (const row of month.visits.filter((visit) => /^w/.test(visit.key))) expect(normMemo(out.get(row.key) ?? '')).toBe(normMemo(row.memosInBit[0]))
   })
 })

@@ -145,10 +145,10 @@
 ## TASK-17: 차트 시술 줄 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으면 처방 이름 줄
 - Phase: 5
 - REQ: REQ-10721
-- AC: AC-10720.1, AC-10721.1, AC-10721.2, AC-10721.3, AC-10721.4, AC-10721.5
+- AC: AC-10720.1, AC-10721.1, AC-10721.2, AC-10721.3, AC-10721.4, AC-10721.5, AC-10721.6
 - Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.test.ts
 - Tests: src/lib/precheck/memo/chartCopy.test.ts
-- TDD: required — 이유 글(한글 앞 글, 좌우 말 남김) · '(t)' · '(LE:P) #3' · '#.편측' 떼기, '시행' 든 시술 줄만, 없으면 병원 문구, 여러 줄은 한 문장으로, 연골주사 날은 옮기지 않음.
+- TDD: required — 이유 글(한글 앞 글, 좌우 말 남김) · '(t)' · '(LE:P) #3' · '#.편측' 떼기, '시행' 든 시술 줄만, 없으면 병원 문구, 여러 줄은 한 문장으로, 연골주사 날은 옮기지 않음, 차트가 처방보다 적은 날은 묶음 배우기로 비트 모양.
 - 차례: 5
 
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)

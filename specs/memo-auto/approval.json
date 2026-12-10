@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-auto",
-  "approved_at": "2026-12-10T08:04:08Z",
+  "approved_at": "2026-12-10T08:20:37Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "eabc18dabe10171045b33ac71eda1a819a88cae6e6da25ab8c3f63331f050d01",
+  "spec_sha256": "270d1569259ccc86d2a8e156c09547ed135aafb2836dd8aecbee35e302290c08",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

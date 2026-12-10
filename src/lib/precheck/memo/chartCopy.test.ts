@@ -111,9 +111,9 @@ describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으
     expect(render(base('{차트시술}'), [knee]).get('k')).toBe('Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함')
   })
   it('AC-10721.2: 줄 끝의 (LE:P) · #3 같은 표시를 남지 않을 때까지 뗀다', () => {
-    const row: Row = { key: 'l', lines: ['좌측 팔꿈치 통증', 'Lt RNB, ANB, CPB, 신경간내 주사 시행 (LE:P) #3'], rx: elbow.rx }
+    const row: Row = { key: 'l', lines: ['좌측 팔꿈치 통증', 'Lt RNB, ANB, CPB, 신경간내 주사 시행 (LE:P) #3'], rx: [rx('LA251'), rx('LA346')] }
     expect(render(base('{차트시술}'), [row]).get('l')).toBe('Lt RNB, ANB, CPB, 신경간내 주사 시행')
-    const both: Row = { key: 'b2', lines: ['양측 팔꿈치 통증', 'BOTH  MNB, UNB, PIN, supf. RNB , CPB 시행함 #2'], rx: elbow.rx }
+    const both: Row = { key: 'b2', lines: ['양측 팔꿈치 통증', 'BOTH  MNB, UNB, PIN, supf. RNB , CPB 시행함 #2'], rx: [rx('LA251')] }
     expect(render(base('{차트시술}'), [both]).get('b2')).toBe('BOTH  MNB, UNB, PIN, supf. RNB , CPB 시행함')
   })
 
@@ -134,7 +134,7 @@ describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으
   })
 
   it('AC-10721.2: 앞 글 끝의 좌우 말은 남긴다', () => {
-    const row: Row = { key: 'z', lines: ['어깨 통증', '어깨 통증으로 좌측 PDNB C6,7 시행함'], rx: spine }
+    const row: Row = { key: 'z', lines: ['어깨 통증', '어깨 통증으로 좌측 PDNB C6,7 시행함'], rx: [rx('LA357')] }
     expect(render(base('{차트시술}'), [row]).get('z')).toBe('좌측 PDNB C6,7 시행함')
   })
 
