@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBitLane } from '@/components/claim/bitLane'
 import { partSave } from '@/components/stats/loadPlan'
-import { boardRow, keyRows, reportRow, wideRow } from '@/components/stats/snapshot/forSave'
+import { boardRow, keyRows, reportRow, snapshotSig, wideRow } from '@/components/stats/snapshot/forSave'
 import { defaultInjGroup, saveInjGroup } from '@/components/stats/report/injWeekSaved'
 import { groupDefs, groupKey } from '@/components/stats/treatmentView'
 import { compareYmd, eachDay, monthRange } from '@/lib/analytics/dates'
@@ -1396,5 +1396,57 @@ describe('AC-10027.10 통째 저장 — 예약 읽기가 실패해도 board 줄�
     expect(requestBoard).toHaveBeenCalled()
     for (const [, req] of vi.mocked(requestBoard).mock.calls) expect(req.appts).toEqual([])
     expect(saveSnapshots.mock.calls.some(([rows]) => rows[0]?.part === 'board')).toBe(true)
+  })
+})
+
+// ── 통째 저장 · 고른 처방 코드(spec new-stay AC-10906.3·AC-10906.4, design.md '저절로 올리기') ──
+// 고른 코드 읽기 칸(readStayCodes)이 없는 옛 호출은 코드 없이 세고 서명은 지금과 같다. 있으면 그 코드를 볼 · 뺄로 나눠 board 묻기에 싣고 서명에 넣는다.
+// 코드는 지어낸 값이다
+describe('AC-10906.3·AC-10906.4 통째 저장 — 고른 처방 코드(옛 호출 · 새 호출)', () => {
+  const TOTALS: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
+  const fakeRow = (key: string, part: string) => ({ key, part, asOf: Y, span: { from: Y, to: Y, prevFrom: null, prevTo: null }, sig: 's0123456789abcdef', body: { v: 1 } }) as unknown as SnapshotRow
+  const NO_LINES = { fresh: [], dose: [] }
+  const arrange = () => {
+    for (const fn of [requestSections, requestSplit, requestBoard, keyRows, boardRow, reportRow, wideRow]) vi.mocked(fn).mockReset()
+    vi.mocked(requestSections).mockImplementation(async () => ({ kind: 'ready' }) as unknown as BitSectionsView)
+    vi.mocked(requestSplit).mockResolvedValue({ kind: 'none' })
+    vi.mocked(requestBoard).mockResolvedValue(TOTALS)
+    vi.mocked(keyRows).mockImplementation((a) => [fakeRow(a.job.key, 'bit')])
+    vi.mocked(boardRow).mockImplementation((a) => (a.totals === null ? null : fakeRow(a.job.key, 'board')))
+    vi.mocked(reportRow).mockReturnValue(null)
+    vi.mocked(wideRow).mockReturnValue(null)
+    const env = setup()
+    const saveSnapshots = vi.fn(async (rows: readonly SnapshotRow[]) => ({ saved: rows.length }))
+    Object.assign(env.access, { readSnapshotMarks: async () => [], readDoctorLines: async () => [], saveSnapshots, readAppts: async () => [] })
+    return env
+  }
+
+  it('AC-10906.3·AC-10906.4: 고른 코드 읽기 칸이 없는 옛 호출이면 코드 없이(빈 볼 · 뺄) board를 묻고 서명은 지금과 같다', async () => {
+    const env = arrange()
+    await env.run()
+    expect(requestBoard).toHaveBeenCalled()
+    for (const [, req] of vi.mocked(requestBoard).mock.calls) expect(req.stay).toEqual({ view: [], skip: [] })
+    const sig = snapshotSig([G1], null, NO_LINES)
+    expect(vi.mocked(keyRows).mock.calls.length).toBeGreaterThan(0)
+    for (const [a] of vi.mocked(keyRows).mock.calls) expect(a.sig).toBe(sig)
+  })
+
+  it('AC-10906.3·AC-10906.4: readStayCodes가 준 코드를 볼 · 뺄로 나눠(만든 차례) board 묻기에 싣고 서명에 넣는다(도우미 0.13.2 = 새 도우미 아님)', async () => {
+    const env = arrange()
+    const readStayCodes = vi.fn(async () => [
+      { kind: 'skip' as const, code: 'MT20' },
+      { kind: 'view' as const, code: 'PT101' },
+      { kind: 'skip' as const, code: 'PT102' },
+    ])
+    Object.assign(env.access, { readStayCodes })
+    await env.run()
+    expect(readStayCodes).toHaveBeenCalledExactlyOnceWith()
+    const stay = { view: ['PT101'], skip: ['MT20', 'PT102'] }
+    expect(requestBoard).toHaveBeenCalled()
+    for (const [, req] of vi.mocked(requestBoard).mock.calls) expect(req.stay).toEqual(stay)
+    const sig = snapshotSig([G1], null, NO_LINES, { ...stay, on: false })
+    expect(sig).not.toBe(snapshotSig([G1], null, NO_LINES))
+    for (const [a] of vi.mocked(keyRows).mock.calls) expect(a.sig).toBe(sig)
+    for (const [a] of vi.mocked(boardRow).mock.calls) expect(a.sig).toBe(sig)
   })
 })

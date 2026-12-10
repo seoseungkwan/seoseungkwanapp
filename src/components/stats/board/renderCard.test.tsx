@@ -24,7 +24,12 @@ function hooks(): CardHooks {
 }
 // 이 시험 자료(opsData)로 숫자가 나오는 운영·예약 카드 하나 · 처방으로 나눌 수 없는 카드 하나
 const okItem = (): BoardItem => itemsOf('ops').find((item) => cardModel(item, DATA, ALL).kind === 'ok')!
-const plainItem = (): BoardItem => itemsOf('ops').find((item) => !item.rx && cardModel(item, DATA, ALL).kind === 'ok')!
+// 큰 숫자 줄(headline)이 있는 카드여야 하므로 숫자를 카드 안 부품이 그리는 카드(c102 등 viz custom)는 건너뛴다
+const plainItem = (): BoardItem =>
+  itemsOf('ops').find((item) => {
+    const model = cardModel(item, DATA, ALL)
+    return !item.rx && model.kind === 'ok' && model.viz?.kind !== 'custom'
+  })!
 
 afterEach(() => {
   cleanup()

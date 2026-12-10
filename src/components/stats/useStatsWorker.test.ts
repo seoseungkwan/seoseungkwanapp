@@ -1033,7 +1033,7 @@ describe('AC-10007.1 통계 카드 합계 묻기(board)', () => {
     })
     const message = fake.sent.at(-1) as Record<string, unknown>
     expect(message).toMatchObject({ type: 'board', ...ASKED })
-    expect(Object.keys(message).sort()).toEqual(['appts', 'from', 'previous', 'streamId', 'to', 'today', 'type'])
+    expect(Object.keys(message).sort()).toEqual(['appts', 'from', 'previous', 'stay', 'streamId', 'to', 'today', 'type'])
     expect(JSON.stringify(message)).not.toContain('가짜')
     fake.reply({ type: 'board-result', streamId: message.streamId as string, totals: TOTALS })
     await waitFor(() => expect(answer).toEqual(TOTALS))
@@ -1045,6 +1045,19 @@ describe('AC-10007.1 통계 카드 합계 묻기(board)', () => {
       void view.result.current.board({ from: ASKED.from, to: ASKED.to, today: TODAY }).catch(() => undefined)
     })
     expect(fake.sent.at(-1)).toMatchObject({ type: 'board', previous: null, appts: [] })
+  })
+
+  // 환자가 머문 시간(spec new-stay AC-10903.2 · design.md '묻기 잇기'): board 손잡이는 고른 처방 코드(볼 · 뺄)를 그대로 Worker 묻기에 싣는다
+  it('AC-10903.2: board에 준 고른 처방 코드가 Worker 묻기의 stay로 가고, 주지 않으면 빈 코드다', () => {
+    const { fake, view } = drawReady()
+    act(() => {
+      void view.result.current.board({ ...ASKED, stay: { view: ['MM042'], skip: ['DS060'] } }).catch(() => undefined)
+    })
+    expect(fake.sent.at(-1)).toMatchObject({ type: 'board', stay: { view: ['MM042'], skip: ['DS060'] } })
+    act(() => {
+      void view.result.current.board(ASKED).catch(() => undefined)
+    })
+    expect(fake.sent.at(-1)).toMatchObject({ type: 'board', stay: { view: [], skip: [] } })
   })
 
   it('AC-10007.1: 세 칸·board가 통로 포트를 받은 그 Worker 하나를 쓰고, 다시 그려도 같은 함수다', () => {

@@ -502,6 +502,133 @@ describe('AC-004.1 통로 코드: 창 사이 통신 금지, 확장에는 EXTENSI
   })
 })
 
+describe('AC-10805.1 바로 잇기: lib/bridge의 웹소켓은 client.ts의 new WebSocket(HELPER_URL) 한 곳뿐이다(spec helper-direct)', SLOW, () => {
+  const CLIENT = 'src/lib/bridge/client.ts'
+  const IMPORT = "import { HELPER_URL } from './helperUrl'\n"
+
+  it.each([
+    `${IMPORT}export const open = () => new WebSocket(HELPER_URL)`,
+    "import { HELPER_URL } from '@/lib/bridge/helperUrl'\nexport const open = () => new WebSocket(HELPER_URL)",
+  ])('AC-10805.1: client.ts에서 helperUrl.ts의 HELPER_URL 하나로 여는 것은 막히지 않는다 — %s', async (code) => {
+    expect(await lint(code, CLIENT)).toEqual([])
+  })
+
+  it('AC-10805.1: HELPER_URL은 helperUrl.ts에서만 commands.json으로 만든다', async () => {
+    const code = "import commands from './commands.json'\nexport const HELPER_URL: string = commands.directUrl"
+    expect(await lint(code, 'src/lib/bridge/helperUrl.ts')).toEqual([])
+    for (const file of [CLIENT, 'src/lib/bridge/workerSink.ts', 'src/lib/bridge/probe.ts', 'src/lib/bridge/probe.test.ts']) {
+      expect(await errorRules(code, file), file).toContain('no-restricted-syntax')
+    }
+  })
+
+  it.each([
+    // 다른 인자: 글자 주소·이어 붙인 주소·다른 이름
+    "new WebSocket('ws://127.0.0.1:47613')",
+    'new WebSocket(`ws://127.0.0.1:47613`)',
+    "export const open = (host: string) => new WebSocket('ws://' + host)",
+    `${IMPORT}export const open = () => new WebSocket(HELPER_URL + '/x')`,
+    `${IMPORT}const url = HELPER_URL\nexport const open = () => new WebSocket(url)`,
+    'export const open = (url: string) => new WebSocket(url)',
+    `${IMPORT}export const open = () => new WebSocket(HELPER_URL as string)`,
+    `${IMPORT}export const open = () => new WebSocket(HELPER_URL!)`,
+    `${IMPORT}export const open = () => new WebSocket(...[HELPER_URL])`,
+    `${IMPORT}export const open = () => new WebSocket(HELPER_URL, 'proto')`,
+    "import * as H from './helperUrl'\nexport const open = () => new WebSocket(H.HELPER_URL)",
+    // 괄호·쉼표로 감싸기, 값으로 꺼내기, 이름 가리기
+    "export const open = () => new (WebSocket)('ws://evil')",
+    `${IMPORT}export const open = () => new (0, WebSocket)(HELPER_URL)`,
+    `${IMPORT}const W = WebSocket\nexport const open = () => new W(HELPER_URL)`,
+    'export const W = WebSocket',
+    "export const has = typeof WebSocket === 'function'",
+    'export const proto = WebSocket.prototype',
+    `${IMPORT}const WebSocket = class {}\nexport const open = () => new WebSocket(HELPER_URL)`,
+    `${IMPORT}export const open = (WebSocket: new (url: string) => object) => new WebSocket(HELPER_URL)`,
+    `${IMPORT}export const open = () => Reflect.construct(WebSocket, [HELPER_URL])`,
+    // HELPER_URL 이름에 다른 값 담기
+    "const HELPER_URL = 'ws://evil'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "let HELPER_URL = 'ws://evil'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "const { HELPER_URL } = { HELPER_URL: 'ws://evil' }\nexport const open = () => new WebSocket(HELPER_URL)",
+    "import { HELPER_URL } from './other'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "import { HELPER_URL } from '../gcal/helperUrl'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "import { OTHER as HELPER_URL } from './helperUrl'\nexport const open = () => new WebSocket(HELPER_URL)",
+    "import { HELPER_URL as U } from './helperUrl'\nexport const open = () => new WebSocket(U)",
+    'export const open = (HELPER_URL: string) => new WebSocket(HELPER_URL)',
+    "export function open(HELPER_URL = 'ws://evil') { return new WebSocket(HELPER_URL) }",
+    'export function open() { try { return null } catch (HELPER_URL) { return new WebSocket(HELPER_URL) } }',
+    `${IMPORT}export function open() { HELPER_URL = 'ws://evil'; return new WebSocket(HELPER_URL) }`,
+  ])('AC-10805.1: client.ts의 우회 %s → no-restricted-syntax', async (code) => {
+    expect(await errorRules(code, CLIENT)).toContain('no-restricted-syntax')
+  })
+
+  it.each([
+    [`${IMPORT}export const open = () => new globalThis.WebSocket(HELPER_URL)`, 'no-restricted-properties'],
+    [`${IMPORT}export const open = () => new globalThis.WebSocket(HELPER_URL)`, 'no-restricted-globals'],
+    [`${IMPORT}export const open = () => new self.WebSocket(HELPER_URL)`, 'no-restricted-properties'],
+    [`${IMPORT}export const open = () => new window['WebSocket'](HELPER_URL)`, 'no-restricted-properties'],
+    [`${IMPORT}export const open = () => Reflect.construct(WebSocket, [HELPER_URL])`, 'no-restricted-globals'],
+  ])('AC-10805.1: client.ts의 우회 %s → %s', async (code, rule) => {
+    expect(await errorRules(code, CLIENT)).toContain(rule)
+  })
+
+  it.each(['src/lib/bridge/workerSink.ts', 'src/lib/bridge/protocol.ts', 'src/lib/bridge/probe.ts', 'src/lib/bridge/client.test.ts', 'src/lib/bridge/helperUrl.ts'])(
+    'AC-10805.1: client.ts 밖(%s)에서는 HELPER_URL로도 웹소켓을 열 수 없다',
+    async (file) => {
+      const rules = await errorRules(`${IMPORT}export const open = () => new WebSocket(HELPER_URL)`, file)
+      expect(rules).toContain('no-restricted-globals')
+      expect(await errorRules('export const W = WebSocket', file)).toContain('no-restricted-globals')
+    },
+  )
+
+  it.each(['src/lib/bridge/workerSink.ts', 'src/lib/bridge/probe.ts'])('AC-10805.1: client.ts 밖(%s)에서 WebSocket 이름을 가려 쓰는 것도 막힌다', async (file) => {
+    expect(await errorRules('const WebSocket = class {}\nexport const open = () => new WebSocket()', file)).toContain('no-restricted-syntax')
+  })
+
+  it('AC-10805.1: 환자 자료 구역의 다른 곳(lib/parsers·workers)은 HELPER_URL이 있어도 웹소켓을 열 수 없다', async () => {
+    const code = "import { HELPER_URL } from '@/lib/bridge/helperUrl'\nexport const open = () => new WebSocket(HELPER_URL)"
+    expect(await errorRules(code, 'src/lib/parsers/probe.ts')).toContain('no-restricted-globals')
+    expect(await errorRules(code, 'src/workers/probe.ts')).toContain('no-restricted-globals')
+  })
+
+  it('AC-10805.1: 실제 client.ts·helperUrl.ts는 울타리 오류 없이 지나고, lib/bridge 코드의 new WebSocket은 client.ts의 new WebSocket(HELPER_URL) 하나뿐이다', async () => {
+    for (const file of ['src/lib/bridge/client.ts', 'src/lib/bridge/helperUrl.ts']) {
+      const errors = (await lint(readFileSync(join(root, file), 'utf8'), file)).filter((m) => m.severity === 2)
+      expect(errors, file).toEqual([])
+    }
+    const sources = readdirSync(join(root, 'src/lib/bridge')).filter((name) => /\.ts$/.test(name) && !name.endsWith('.test.ts'))
+    const opens = sources.flatMap((name) =>
+      [...readFileSync(join(root, 'src/lib/bridge', name), 'utf8').matchAll(/new\s+WebSocket\s*\(([^)]*)\)/g)].map((m) => `${name}:${m[1]}`),
+    )
+    expect(opens).toEqual(['client.ts:HELPER_URL'])
+  })
+})
+
+describe('AC-10805.2 바로 잇기는 다른 네트워크 울타리를 풀지 않는다(client.ts·helperUrl.ts 포함)', SLOW, () => {
+  it.each(['src/lib/bridge/client.ts', 'src/lib/bridge/helperUrl.ts', 'src/lib/bridge/probe.ts'])('AC-10805.2: %s에서 fetch·XMLHttpRequest·EventSource·sendBeacon·importScripts가 막힌다', async (file) => {
+    for (const [code, rule] of [
+      ["fetch('x')", 'no-restricted-globals'],
+      ['new XMLHttpRequest()', 'no-restricted-globals'],
+      ["new EventSource('x')", 'no-restricted-globals'],
+      ["importScripts('x')", 'no-restricted-globals'],
+      ["navigator.sendBeacon('x')", 'no-restricted-properties'],
+      ["export const f = (n: Navigator) => n.sendBeacon('x')", 'no-restricted-properties'],
+      ["self.fetch('x')", 'no-restricted-properties'],
+      ["new globalThis.EventSource('x')", 'no-restricted-properties'],
+      ['console.log(1)', 'no-console'],
+      ["localStorage.setItem('k', 'v')", 'no-restricted-globals'],
+    ]) {
+      expect(await errorRules(code, file), `${file}: ${code}`).toContain(rule)
+    }
+  })
+
+  it('AC-10805.2: client.ts도 창 사이 통신·전역 꺼내기·확장 ID 규칙 아래 그대로 있다', async () => {
+    const CLIENT = 'src/lib/bridge/client.ts'
+    expect(await errorRules("window.postMessage('x', '*')", CLIENT)).toContain('no-restricted-properties')
+    expect(await errorRules("export const f = () => Function('return this')()", CLIENT)).toContain('no-restricted-globals')
+    expect(await errorRules("chrome.runtime.connect('abcdefghijklmnopabcdefghijklmnop')", CLIENT)).toContain('no-restricted-syntax')
+    expect(await errorRules("import React from 'react'", CLIENT)).toContain('no-restricted-imports')
+  })
+})
+
 describe('AC-004.2 src/lib/precheck/**도 환자 자료 구역 규칙 아래 있다', SLOW, () => {
   const PRECHECK = 'src/lib/precheck/probe.ts'
 

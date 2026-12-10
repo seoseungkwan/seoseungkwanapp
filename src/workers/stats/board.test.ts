@@ -74,6 +74,7 @@ describe('AC-10007.1 boardJob', () => {
       groups: GROUPS,
       codeNames: { MM042: '가짜 표층열', B4001: '가짜 혈액검사' },
       appts: APPTS,
+      stay: { view: [], skip: [] },
     })
     expect(input.rows).toBe(DATA)
   })
@@ -98,5 +99,21 @@ describe('AC-10007.1 boardJob', () => {
     expect(totals).toEqual(NO_TABS)
     expect(JSON.stringify(totals)).not.toContain(chartLike(2))
     expect(Object.keys(totals!)).toEqual(['v', ...BOARD_TOTALS_TABS])
+  })
+})
+
+// 환자가 머문 시간(spec new-stay AC-10903.2 · design.md '묻기 잇기'): 화면이 실은 볼 · 뺄 처방 코드가 computeBoard 입력까지 간다.
+// Worker가 받은 코드는 앞뒤 빈칸을 없앤 대문자로 한 번 더 맞추고, 글자가 아닌 것 · 빈 글자는 버린다. 코드는 모두 지어낸 값이다
+describe('AC-10903.2 boardJob — 고른 처방 코드', () => {
+  it('AC-10903.2: 묻기의 stay(볼 · 뺄 코드)를 대문자로 맞춰 computeBoard에 넘긴다', () => {
+    boardJob(memory(), { ...ASK, stay: { view: [' mm042 ', 'B4001'], skip: ['ds060'] } })
+    expect(vi.mocked(computeBoard).mock.lastCall![0].stay).toEqual({ view: ['MM042', 'B4001'], skip: ['DS060'] })
+  })
+
+  it('AC-10903.2: stay가 없거나 모양이 틀리면 빈 코드로 센다(모든 내원)', () => {
+    boardJob(memory(), ASK)
+    expect(vi.mocked(computeBoard).mock.lastCall![0].stay).toEqual({ view: [], skip: [] })
+    boardJob(memory(), { ...ASK, stay: { view: 'MM042', skip: [1, '', null] } as never })
+    expect(vi.mocked(computeBoard).mock.lastCall![0].stay).toEqual({ view: [], skip: [] })
   })
 })

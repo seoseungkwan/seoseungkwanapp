@@ -18,7 +18,7 @@ namespace Precheck.Core.Stats;
 /// PatientDaysSql만 원본에 없는 새 문장이다(Visits 글은 위 예외 말고 원본 그대로, 뒤의 SELECT만 새로 씀, AC-503.5).
 /// 모두 매개변수를 받는 SELECT 하나다. Bit/Sql.cs의 IsAllowed·ParametersOf가 이 목록도 보므로 ReadOnlyGuard를 지난다.
 /// 청구 목록 Sql.All에는 넣지 않는다. 비트 전용 세 칸(stats-bit-sections) 새 문장 다섯, 환자·날 금액 둘(stats-insights),
-/// 처방 양 줄 하나(room-rx DoseRowsSql), 성별·상병 줄·환자·날 비급여 둘(stats-board)은 All이 아니라 Sections 목록에 있다.
+/// 처방 양 줄 하나(room-rx DoseRowsSql), 성별·상병 줄·환자·날 비급여 둘(stats-board), 머문 시간 줄(new-stay StayRowsSql)은 All이 아니라 Sections 목록에 있다.
 /// </summary>
 public static class StatsSql
 {
@@ -425,6 +425,18 @@ SELECT v.PatientId,v.VisitDay,UPPER(RTRIM(i.OicElcCod)) DxCode,CASE WHEN i.OicIc
 FROM PeriodVisits v JOIN dbo.OicInf i ON i.OicOcmNum=v.VisitId
 WHERE v.PatientId IS NOT NULL AND i.OicElcCod<>''";
 
+    /// <summary>
+    /// 머문 시간 줄 [차트번호, 진료일, 접수 시각 OcmAcpDtm(12자), 그 내원 수납 완료 시각 | NULL](spec new-stay AC-10901.1), 내원(접수)마다 한 줄.
+    /// Visits 글 뒤에 SELECT 하나: 접수 표는 접수 번호(기본 키)로 다시 잇고, 수납 완료는 그 접수 번호(OrcOcmNum)의 OrcCod='RCV' 줄 전체에서 가장 늦은 OrcUpdDtm이다
+    /// (같은 날 수납 뒤 다른 날 미수 입금이 있으면 가장 늦은 것이 다른 날이라 머문 분이 null — 웹이 '뺀 건수'에 센다). 분 셈·모양 검사는 StatsExtra가 메모리에서 한다(ORDER BY 없음).
+    /// 수납 표에서 읽는 칸은 접수 번호·수납 코드·수납 시각뿐이고 금액·환자 표는 읽지 않는다(AC-10901.5).
+    /// </summary>
+    public const string StayRowsSql = Visits + @"
+SELECT v.PatientId,v.VisitDay,c.OcmAcpDtm,
+ (SELECT MAX(r.OrcUpdDtm) FROM dbo.OrcInf r WHERE r.OrcOcmNum=v.VisitId AND r.OrcCod='RCV') PaidDtm
+FROM PeriodVisits v JOIN dbo.OcmInf c ON c.OcmNum=v.VisitId
+WHERE v.PatientId IS NOT NULL";
+
     /// <summary>원장님 이름 SQL의 코드 자리 수(@d0~@d49). 코드가 더 많으면 나눠 부른다.</summary>
     public const int DoctorCodeSlots = 50;
 
@@ -560,6 +572,7 @@ ORDER BY Code,u.UidExpDte";
         [DxRowsSql] = VisitParams,
         [NonPayNormalSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
         [NonPayReceivableSql] = new[] { ReportDay, ReportNextDay, ReportHospital },
+        [StayRowsSql] = VisitParams,
     };
 
     /// <summary>지금 통계 SQL 목록(stats.rows v2까지의 문장, 원본 사본과 견주는 것들). 비트 전용 세 칸 문장은 Sections.</summary>
@@ -567,7 +580,7 @@ ORDER BY Code,u.UidExpDte";
 
     /// <summary>
     /// 비트 전용 세 칸 문장 목록(REQ-2701)과 환자·날 금액 둘(spec stats-insights AC-6106.1), 처방 양 줄(spec room-rx AC-9902.1),
-    /// 성별 줄·상병 줄·환자·날 비급여 둘(spec stats-board AC-10018.2). All과 겹치지 않는다.
+    /// 성별 줄·상병 줄·환자·날 비급여 둘(spec stats-board AC-10018.2), 머문 시간 줄(spec new-stay AC-10901.1). All과 겹치지 않는다.
     /// </summary>
     public static IReadOnlyCollection<string> Sections => SectionsAllowed.Keys;
 

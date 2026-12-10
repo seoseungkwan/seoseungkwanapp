@@ -7,11 +7,12 @@ import { BridgeError } from '@/lib/bridge/protocol'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import { listAppts } from '@/lib/storage/calendar'
 import { SnapshotStoreError } from '@/lib/storage/snapshots'
+import { StayCodeStoreError } from '@/lib/storage/stayCodes'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { BoardTotals } from '@/lib/analytics/board'
 import type { RxGroupDef } from '@/types/analysis'
 import type { HelloResult, ResultOf, StreamResult } from '@/types/bridge'
-import type { SavedDoctorLine } from '@/types/db'
+import type { SavedDoctorLine, SavedStayCode } from '@/types/db'
 import type { DateRange } from '@/types/dates'
 import type { InjGroup, InjWeekView } from '@/types/injWeek'
 import type { RevenueDayRow, RevenueDaysResult } from '@/types/revenue'
@@ -142,9 +143,11 @@ const apptsFor = (key: SnapshotKey) => {
   const { span: s } = jobOf(key)
   return BOARD_APPTS.filter((appt) => appt.day >= (s.prevFrom ?? s.from) && appt.day <= s.to)
 }
-const boardReq = (key: SnapshotKey) => {
+// 고른 처방 코드(spec new-stay AC-10906.3): 코드가 없으면 빈 볼 · 뺄 목록을 싣는다
+const NO_STAY = { view: [] as string[], skip: [] as string[] }
+const boardReq = (key: SnapshotKey, stay = NO_STAY) => {
   const { from, to, previous } = sectionsReq(key)
-  return { from, to, previous, today: TODAY, appts: apptsFor(key) }
+  return { from, to, previous, today: TODAY, appts: apptsFor(key), stay }
 }
 const boardRowOf = (key: SnapshotKey, asOf: string) => fakeRow(key, 'board', asOf, jobOf(key).span)
 const boardSteps = (key: SnapshotKey, asOf: string): Entry[] => [
@@ -194,7 +197,11 @@ type Options = {
   snapMarks?: SnapshotMark[] | Error
   savedLines?: SavedDoctorLine[] | Error
   /** 옛 호출: 통째 저장 세 칸이 없는 UploadAccess(없앨 칸 이름) */
-  without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots' | 'readAppts')[]
+  without?: ('readSnapshotMarks' | 'readDoctorLines' | 'saveSnapshots' | 'readAppts' | 'readStayCodes')[]
+  /** 고른 처방 코드 읽기 답(기본 없음 [], spec new-stay AC-10906.3) */
+  stayCodes?: SavedStayCode[] | Error
+  /** 도우미 hello 답(기본 HELLO_OK — 0.13.2) */
+  hello?: HelloResult
   /** 이 브라우저의 달마다 일 방식 기억(spec snap-split REQ-10302). 쓰기는 log에 ['mode', 달, 방식]으로 남긴다. 없으면 옛 호출 */
   snapMode?: SnapMode
 }
@@ -243,7 +250,7 @@ function setup(o: Options = {}) {
         .finally(() => pending.delete(reject))
     })
   const bridge = {
-    hello: vi.fn(() => tracked(async () => (log.push(['hello']), HELLO_OK))),
+    hello: vi.fn(() => tracked(async () => (log.push(['hello']), o.hello ?? HELLO_OK))),
     call: vi.fn((cmd: string, args: unknown) =>
       tracked(async () => {
         log.push([cmd, args])
@@ -294,6 +301,11 @@ function setup(o: Options = {}) {
       log.push(['readDoctorLines'])
       if (o.savedLines instanceof Error) throw o.savedLines
       return o.savedLines ?? SAVED_LINES
+    }),
+    readStayCodes: vi.fn(async () => {
+      log.push(['readStayCodes'])
+      if (o.stayCodes instanceof Error) throw o.stayCodes
+      return o.stayCodes ?? []
     }),
     saveSnapshots: vi.fn(async (rows: readonly SnapshotRow[]) => {
       log.push(['saveSnapshots', rows])
@@ -618,7 +630,7 @@ describe('AC-4203.6 읽기 — 표시·만든 줄을 다른 읽기와 함께, �
     const { log, run, access } = setup({ snapMarks: [...ONLY_MONTH, ...ONLY_DAY] })
     await run()
     const reads = log.slice(0, log.findIndex((entry) => entry[0] === 'lock')).map((entry) => entry[0])
-    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks'])
+    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks', 'readStayCodes'])
     expect(access.readSnapshotMarks).toHaveBeenCalledWith()
     expect(access.readDoctorLines).toHaveBeenCalledWith()
     // 두 표시 줄이 지금 것이면 통째 저장 일이 없다
@@ -876,7 +888,7 @@ describe('AC-10036.3 이어 하기 — 서버 읽기 · 비트 읽기 범위는 
     expect(access.readSnapshotMarks).toHaveBeenCalledTimes(1)
     expect(access.readDoctorLines).toHaveBeenCalledTimes(1)
     const reads = log.slice(0, log.findIndex((entry) => entry[0] === 'lock')).map((entry) => entry[0])
-    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks'])
+    expect([...reads].sort()).toEqual(['readCoverage', 'readDoctorLines', 'readGroups', 'readInjMarks', 'readSalesMarks', 'readSnapshotMarks', 'readStatsMarks', 'readStayCodes'])
     expect(names(afterLock(log)).filter((name) => name.startsWith('read'))).toEqual(['readAppts'])
     expect(log.filter((entry) => entry[0] === 'readAppts')).toEqual([['readAppts', MONTH_READ.from, MONTH_READ.to]])
     expect(log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])).toEqual([MONTH_READ])
@@ -1112,5 +1124,126 @@ describe('AC-10304 snap-month 나눠 읽기', () => {
     expect(streamed(log)).toEqual([DAY_READ])
     expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
     expect(modeWrites(log)).toEqual([])
+  })
+})
+
+// 환자가 머문 시간 카드의 고른 처방 코드(spec new-stay REQ-10906 AC-10906.3·AC-10906.4, design.md '저절로 올리기').
+// 통째 저장 일은 병원이 고른 볼 · 뺄 코드를 읽어 board 묻기에 싣고, 서명에 (볼 코드 · 뺄 코드 · 새 도우미 여부)를 넣는다.
+// 코드가 없고 도우미가 옛 판이면 서명은 지금과 같다. 코드는 지어낸 값이다
+describe('AC-10906.3·AC-10906.4 통째 저장 — 고른 처방 코드로 센 합계 · 서명', () => {
+  const STAY_SAVED: SavedStayCode[] = [
+    { kind: 'view', code: 'PT101' },
+    { kind: 'skip', code: 'MT20' },
+    { kind: 'view', code: 'AA154' },
+  ]
+  const STAY = { view: ['PT101', 'AA154'], skip: ['MT20'] }
+  const CODE_SIG = snapshotSig([G1], SUNAP_DEFS, LINES, { ...STAY, on: false })
+  const NEW_SIG = snapshotSig([G1], SUNAP_DEFS, LINES, { ...NO_STAY, on: true })
+  const helloOf = (helperVersion: string): HelloResult => ({ ...HELLO_OK, helperVersion })
+  const withSig = (marks: readonly SnapshotMark[], sig: string) => marks.map((mark) => ({ ...mark, sig }))
+  const streamedReads = (log: Entry[]) => log.filter((entry) => entry[0] === 'stats.rows').map((entry) => entry[1])
+  const ALL_SAVED: SnapshotKey[] = [...DAY_ORDER, 'all', 'q7d', ...MONTH_ORDER, 'all', 'q12m']
+
+  it('AC-10906.3 잠금 전에 만든 줄을 읽은 다음 고른 코드를 한 번 읽는다(원장 · 데스크 같은 모양, 인자 없음)', async () => {
+    const { log, run, access } = setup({ stayCodes: STAY_SAVED, snapMarks: ONLY_DAY })
+    await run()
+    const reads = names(log.slice(0, log.findIndex((entry) => entry[0] === 'lock')))
+    expect(reads).toContain('readStayCodes')
+    expect(reads.indexOf('readStayCodes')).toBeGreaterThan(reads.indexOf('readDoctorLines'))
+    expect(access.readStayCodes).toHaveBeenCalledExactlyOnceWith()
+    expect(names(afterLock(log))).not.toContain('readStayCodes')
+  })
+
+  it('AC-10906.3 고른 코드를 볼 · 뺄로 나눠 모든 board 묻기에 싣고, 그 코드가 든 서명으로 열쇠 줄 · board 줄을 만든다', async () => {
+    expect(CODE_SIG).not.toBe(SIG)
+    const { run } = setup({ stayCodes: STAY_SAVED })
+    await run()
+    expect(boardAsk).toHaveBeenCalled()
+    for (const [, req] of boardAsk.mock.calls) {
+      expect(req).toEqual(boardReq(keyOfReq(req)!, STAY))
+      expect(JSON.stringify(req.stay)).toBe(JSON.stringify(STAY))
+    }
+    expect(keyRowsFn.mock.calls.length).toBeGreaterThan(0)
+    for (const [a] of keyRowsFn.mock.calls) expect(a.sig).toBe(CODE_SIG)
+    for (const [a] of boardRowFn.mock.calls) expect(a.sig).toBe(CODE_SIG)
+    expect(reportRowFn.mock.calls.map(([a]) => a.sig)).toEqual([CODE_SIG])
+    expect(wideRowFn.mock.calls.map(([a]) => a.sig)).toEqual([CODE_SIG])
+  })
+
+  it('AC-10906.3 코드 읽기가 실패하면 이번 열기의 통째 저장 일만 없고 다른 일 · 알리기는 그대로 돈다(만든 줄 읽기 실패와 같음)', async () => {
+    const { log, run } = setup({ stayCodes: new StayCodeStoreError('E-STATS-STAY-READ-FAILED') })
+    await run()
+    expect(names(log)).toContain('readStayCodes')
+    expect(names(log).filter((name) => name === 'revenue.days' || name === 'stats.rows')).toEqual(['revenue.days'])
+    expect(names(log)).not.toContain('saveSnapshots')
+    expect(sectionsAsk).not.toHaveBeenCalled()
+    expect(boardAsk).not.toHaveBeenCalled()
+    expect(reports(log).at(-1)).toEqual({ ...DONE, error: null, done: true })
+  })
+
+  it('AC-10906.3 고른 코드 읽기 칸이 없는 옛 호출이면 코드 없이(빈 볼 · 뺄) 묻고 서명은 지금과 같다', async () => {
+    const { log, run } = setup({ without: ['readStayCodes'], snapMarks: ONLY_DAY })
+    await run()
+    expect(boardAsk).toHaveBeenCalledTimes(4)
+    for (const [, req] of boardAsk.mock.calls) expect(req).toEqual(boardReq(keyOfReq(req)!))
+    expect(keyRowsFn.mock.calls.map(([a]) => a.sig)).toEqual([SIG, SIG, SIG, SIG])
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+  })
+
+  it.each(['0.13.2', '0.19.0'])('AC-10906.4 코드가 없고 도우미가 옛 판(%s)이면 서명이 지금과 같아 지금 표시 그대로다 — 배포만으로 다시 저장하지 않는다', async (version) => {
+    expect(snapshotSig([G1], SUNAP_DEFS, LINES, { ...NO_STAY, on: false })).toBe(SIG)
+    const { log, run } = setup({ stayCodes: [], hello: helloOf(version), snapMarks: [...ONLY_MONTH, ...ONLY_DAY] })
+    await run()
+    expect(names(log)).toContain('readStayCodes')
+    expect(names(log)).toContain('hello')
+    expect(names(log)).not.toContain('stats.rows')
+    expect(sectionsAsk).not.toHaveBeenCalled()
+  })
+
+  it('AC-10906.4 고른 코드를 바꾸면 서명이 달라져 첫 통째 저장 때 매일 · 달마다 일이 모든 열쇠를 한 번 다시 저장한다', async () => {
+    expect(CODE_SIG).not.toBe(SIG)
+    const { log, run } = setup({ stayCodes: STAY_SAVED, snapMarks: [...ONLY_MONTH, ...ONLY_DAY] })
+    await run()
+    expect(streamedReads(log)).toEqual([DAY_READ, MONTH_READ])
+    expect(savedKeys(log)).toEqual(ALL_SAVED)
+  })
+
+  it('AC-10906.4 그 코드로 이미 저장한 표시면(같은 서명) 다시 저장하지 않는다', async () => {
+    expect(CODE_SIG).not.toBe(SIG)
+    const { log, run } = setup({ stayCodes: STAY_SAVED, snapMarks: withSig([...ONLY_MONTH, ...ONLY_DAY], CODE_SIG) })
+    await run()
+    expect(names(log)).not.toContain('stats.rows')
+  })
+
+  it.each(['0.20.0', '0.20.1', '1.0.0'])(
+    'AC-10906.4 도우미가 STAY_HELPER 이상(%s)이면 코드가 없어도 서명에 새 도우미가 들어가 첫 통째 저장 때 모든 열쇠를 한 번 다시 저장한다',
+    async (version) => {
+      expect(NEW_SIG).not.toBe(SIG)
+      const { log, run } = setup({ stayCodes: [], hello: helloOf(version), snapMarks: [...ONLY_MONTH, ...ONLY_DAY] })
+      await run()
+      expect(streamedReads(log)).toEqual([DAY_READ, MONTH_READ])
+      expect(savedKeys(log)).toEqual(ALL_SAVED)
+      for (const [a] of keyRowsFn.mock.calls) expect(a.sig).toBe(NEW_SIG)
+      for (const [a] of boardRowFn.mock.calls) expect(a.sig).toBe(NEW_SIG)
+      for (const [, req] of boardAsk.mock.calls) expect(req.stay).toEqual(NO_STAY)
+    },
+  )
+
+  it('AC-10906.4 판을 모르는 초안은 옛 판 서명으로 세지만 hello 뒤 그 판으로 다시 세어 할 일을 정한다 — 새 도우미로 이미 저장한 달 열쇠는 다시 하지 않는다', async () => {
+    expect(NEW_SIG).not.toBe(SIG)
+    const { log, run } = setup({ stayCodes: [], hello: helloOf('0.20.0'), snapMarks: withSig(ONLY_DAY, NEW_SIG) })
+    await run()
+    expect(streamedReads(log)).toEqual([DAY_READ])
+    expect(savedKeys(log)).toEqual([...DAY_ORDER, 'all', 'q7d'])
+    expect(keyRowsFn.mock.calls.map(([a]) => a.sig)).toEqual([NEW_SIG, NEW_SIG, NEW_SIG, NEW_SIG])
+    expect(reportRowFn.mock.calls.map(([a]) => a.sig)).toEqual([NEW_SIG])
+  })
+
+  it('AC-10906.4 이어 하기도 hello 뒤 판의 서명으로 본다 — 새 도우미 서명으로 다 저장된 달 열쇠는 건너뛴다', async () => {
+    const done11 = (['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10', 'm11'] as SnapshotKey[]).flatMap((key) => savedOf(key, LAST_END))
+    const { log, run } = setup({ stayCodes: [], hello: helloOf('0.20.0'), snapMarks: withSig([...ONLY_MONTH, ...done11], NEW_SIG) })
+    await run()
+    expect(streamedReads(log)).toEqual([MONTH_READ])
+    expect(askedKeys(log)).toEqual(['ytd', 'q12m'])
   })
 })

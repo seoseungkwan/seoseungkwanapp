@@ -137,13 +137,13 @@ describe('REQ-9902 도우미 0.17.0이 stats.rows 답 v6에 환자·날·처방 
     expectAc('AC-9902.2')
   })
 
-  it('AC-9902.3 도우미 판은 0.18.2이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
+  it('AC-9902.3 도우미 판은 0.20.0이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
     expectAc('AC-9902.3')
   })
 })
 
 describe('REQ-10018 도우미 0.18.0이 stats.rows 답 v7에 성별·상병·비급여 줄을 더한다 (spec stats-board, C# Precheck.Core.Tests.Stats)', () => {
-  it('AC-10018.1 답 v는 7이고 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 sexes · dx · nonPays를 이 차례로 더한다(대기 시각 칸 없음), 도우미 판은 0.18.2(v7은 0.18.0부터)', () => {
+  it('AC-10018.1 답 v는 7이고 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 sexes · dx · nonPays를 이 차례로 더한다(대기 시각 칸 없음), 도우미 판은 0.20.0(v7은 0.18.0부터, 0.20.0부터 v8)', () => {
     expectAc('AC-10018.1')
   })
 
@@ -159,5 +159,27 @@ describe('REQ-10018 도우미 0.18.0이 stats.rows 답 v7에 성별·상병·비
 describe('REQ-10041 도우미 0.18.1 정상수납 매출 셋 해시 잇기: 바뀐 것은 SQL 글뿐이다 (spec stats-board, C# MoneyHashReadTests)', () => {
   it('AC-10041.4 StatsExtra는 정상수납 셋을 같은 차례 · 매개변수 · 150초로 힌트 단 글로 부르고 stats.rows 답(v7 열쇠 · 값)과 revenue.days 어림 합(90초 · 값)은 지금과 같다', () => {
     expectAc('AC-10041.4')
+  })
+})
+
+describe('REQ-10901 도우미가 stats.rows 답 v8에 내원마다 머문 분을 보낸다 (spec new-stay, C# Precheck.Core.Tests.Stats)', () => {
+  it('AC-10901.1 새 SQL StayRowsSql은 Visits 글 + SELECT 하나로 내원마다 [차트번호, 진료일, 접수 OcmAcpDtm, 그 내원 RCV 줄 MAX(OrcUpdDtm)]을 읽고, 매개변수(@from·@to·@hospital)만 받으며 HASH·감싼 칸 잇기·OcmStrDtm 없이 관문을 지나 150초 제한으로 비급여 둘 뒤에 돈다', () => {
+    expectAc('AC-10901.1')
+  })
+
+  it('AC-10901.2 답 줄은 [차트번호, 진료일, 접수 시각 HHmm|null, 머문 분|null]이고 머문 분 = 수납 앞 12자 − 접수(분), 수납 없음·다른 날 수납·접수보다 앞·모양 틀림이면 null(접수 모양이 틀리면 시각 칸도 null)', () => {
+    expectAc('AC-10901.2')
+  })
+
+  it('AC-10901.3 답 v는 8이고 v7 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 stays 하나를 더하며, patientDays에 있는 (차트번호, 진료일) 쌍의 줄만 싣는다', () => {
+    expectAc('AC-10901.3')
+  })
+
+  it('AC-10901.4 머문 시간 줄이 StatsRows.MaxRows(700,000)보다 많으면 다른 통계 줄과 같이 E-STATS-TOO-BIG로 멈춘다', () => {
+    expectAc('AC-10901.4')
+  })
+
+  it('AC-10901.5 새 SQL이 읽는 칸은 차트번호·접수 번호·두 시각·병원 범위 칸뿐이고 이름·전화·주민번호·주소 칸은 읽지 않는다', () => {
+    expectAc('AC-10901.5')
   })
 })

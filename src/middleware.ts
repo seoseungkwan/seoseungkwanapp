@@ -23,7 +23,8 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   // _next/·favicon.ico·옛 landing/ 경로(그 그림은 landing-v2에서 뺐고 matcher는 그대로 둔다)·가짜 견본(public/fake-sample/)·그림·영상 파일은 거치지 않는다
+  // helper-update/(public/helper-update/latest.json): 도우미가 로그인 없이 새 판 알림 파일을 읽는다(specs/helper-direct design.md 5.3)
   matcher: [
-    '/((?!_next/|favicon\\.ico|landing/|fake-sample/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm)$).*)',
+    '/((?!_next/|favicon\\.ico|landing/|fake-sample/|helper-update/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|mp4|webm)$).*)',
   ],
 }

@@ -6,9 +6,12 @@ import { snapshotJobs, type SnapshotJob } from '@/components/stats/snapshot/span
 import { groupDefs } from '@/components/stats/treatmentView'
 import type { SaveInput } from '@/components/stats/useStatsData'
 import type { BoardAppt } from '@/lib/analytics/board'
+import type { StayCodes } from '@/lib/analytics/board/stays'
 import { addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { marksOfResult, progressOf, revenueSaved, snapKeySaved, uploadPlan, type UploadProgress, type UploadTask } from '@/lib/autoUpload/plan'
 import { fillRange } from '@/lib/autoUpload/range'
+import { compareVersions } from '@/lib/bridge/handshake'
+import { STAY_HELPER } from '@/lib/bridge/versions'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { isErrorCode } from '@/lib/errors'
 import type { MyUploadPlan, SavedSalesMark, StatsMarks, UploadReport } from '@/lib/storage/autoUpload'
@@ -17,7 +20,7 @@ import { splitReads } from '@/lib/snapshot/split'
 import { listAppts } from '@/lib/storage/calendar'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { RxGroupDef } from '@/types/analysis'
-import type { SavedDoctorLine } from '@/types/db'
+import type { SavedDoctorLine, SavedStayCode } from '@/types/db'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { InjGroup, InjWeekMark, InjWeekSaveRow } from '@/types/injWeek'
@@ -49,6 +52,7 @@ import type { SnapMode, SnapMonthMode } from './snapMode'
 // 2년이 도우미 상한을 넘는 큰 의원은 그 달에 한해 달 열쇠마다 작은 창으로 나눠 읽는다(spec snap-split REQ-10304, 이 브라우저 기억 snapMode).
 // 열쇠마다 통계 카드 새 합계(Worker 'board' 일, spec stats-board AC-10007.3)도 물어 board 줄로 따로 둔다 — 예약 탭 예약은 그 일의 읽은 범위만
 // 한 번 읽어 Worker에 여섯 칸만 넘기고(서버로 다시 보내지 않음), 달마다 일은 올해(ytd) 열쇠도 한다.
+// board 일에는 병원이 고른 볼 · 뺄 처방 코드(환자가 머문 시간 카드, spec new-stay AC-10906.3)를 싣고, 그 코드와 새 도우미 여부를 서명에 넣는다(AC-10906.4).
 // 서버로 가는 것은 집계 줄·진행 날짜·오류 번호·비트 표시(해시)뿐이다.
 // 확인 창·알림·console은 없고, 어디서 실패해도 던지지 않는다
 
@@ -81,6 +85,11 @@ export type UploadAccess = {
   readSnapshotMarks?(): Promise<SnapshotMark[]>
   /** 원장님 만든 줄(원장·데스크 같은 표 읽기). 서명과 원장님별 진료 요청에 싣는다 */
   readDoctorLines?(): Promise<SavedDoctorLine[]>
+  /**
+   * 환자가 머문 시간 카드의 고른 처방 코드(원장·데스크 같은 읽기 — 데스크는 읽기 정책, spec new-stay AC-10906.3). 서명과 board 요청에 싣는다.
+   * 읽기가 실패하면 이번 열기의 통째 저장 일만 없다. 없으면(옛 호출) 코드 없이 센다
+   */
+  readStayCodes?(): Promise<SavedStayCode[]>
   /** 통째 저장 줄 저장(열쇠 하나씩). 원장 = 표 upsert, 데스크 = desk_upsert_snapshots */
   saveSnapshots?(rows: readonly SnapshotRow[]): Promise<unknown>
   /**
@@ -193,10 +202,11 @@ export async function pickAccess(accesses: readonly UploadAccess[]): Promise<{ a
 }
 
 /**
- * 통째 저장 서명·표시·만든 줄(셋 다 읽었을 때만). mode = 이 달(달마다 일 읽은 끝의 달) 기억(readAll 처음에 한 번 읽음),
- * split = 그 기억이 'trying'·'split'(계획이 달 열쇠가 다 저장되면 끝으로 봄, spec snap-split AC-10303.1·AC-10304.3)
+ * 통째 저장 서명·표시·만든 줄·고른 처방 코드(다 읽었을 때만). mode = 이 달(달마다 일 읽은 끝의 달) 기억(readAll 처음에 한 번 읽음),
+ * split = 그 기억이 'trying'·'split'(계획이 달 열쇠가 다 저장되면 끝으로 봄, spec snap-split AC-10303.1·AC-10304.3).
+ * sig는 도우미 판에 따라 다르다(AC-10906.4) — 판을 모를 때(초안) 하나, hello 뒤 그 판으로 다시 센 하나
  */
-type SnapInput = { sig: string; marks: SnapshotMark[]; lines: DoctorLines; mode: SnapMonthMode | null; split: boolean }
+type SnapInput = { sig: string; marks: SnapshotMark[]; lines: DoctorLines; stay: StayCodes; mode: SnapMonthMode | null; split: boolean }
 
 type Ready = {
   fill: DateRange
@@ -204,7 +214,8 @@ type Ready = {
   coverage: DateRange[]
   marks: StatsMarks
   groups: UploadGroups | null
-  snap: SnapInput | null
+  /** 그 도우미 판의 통째 저장 입력(서명을 그 판으로 센다). 읽지 못했으면 null */
+  snapWith: (helperVersion: string | null) => SnapInput | null
   planWith: (helperVersion: string | null) => UploadTask[]
 }
 
@@ -257,32 +268,59 @@ async function readAll(deps: RunDeps): Promise<(Ready & { draft: UploadTask[] })
     groups?.inj && injMarks !== null
       ? { key: groups.inj.key, others: (groups.injOthers ?? []).map((group) => group.key), marks: injMarks, all: deps.injFill?.due === true }
       : null
-  const snap = snapOf(groups, snapRead, remembered)
+  const snapWith = (helperVersion: string | null) => snapOf(groups, snapRead, remembered, helperVersion)
   const planWith = (helperVersion: string | null) =>
-    uploadPlan({ today, months: plan.months, throughDay: plan.throughDay, sales, coverage, marks, groups: flags, helperVersion, inj, snap, pickKey: pickKeyOf(groups), again: deps.again })
+    uploadPlan({
+      today,
+      months: plan.months,
+      throughDay: plan.throughDay,
+      sales,
+      coverage,
+      marks,
+      groups: flags,
+      helperVersion,
+      inj,
+      snap: snapWith(helperVersion),
+      pickKey: pickKeyOf(groups),
+      again: deps.again,
+    })
   const draft = planWith(null)
   const firstToday = plan.throughDay === null || compareYmd(plan.throughDay, fill.to) < 0
   if (draft.length === 0 && !firstToday) return null
-  return { fill, sales, coverage, marks, groups, snap, planWith, draft }
+  return { fill, sales, coverage, marks, groups, snapWith, planWith, draft }
 }
 
-type SnapRead = { marks: SnapshotMark[]; saved: SavedDoctorLine[] }
+type SnapRead = { marks: SnapshotMark[]; saved: SavedDoctorLine[]; stay: StayCodes }
 
-// 통째 저장 표시 → 만든 줄(spec stats-snapshot AC-4203.6). 세 칸 가운데 하나라도 없는 옛 호출이거나 읽기가 실패하면 null(통째 저장 일만 빠진다).
-// 만든 줄은 표시를 읽은 뒤에만 읽는다 — 표가 아직 없는 의원(SQL 전)에 쓸데없는 읽기를 하지 않는다. 다른 읽기 다섯과는 함께 돈다
+// 통째 저장 표시 → 만든 줄 → 고른 처방 코드(spec stats-snapshot AC-4203.6, new-stay AC-10906.3). 세 칸 가운데 하나라도 없는 옛 호출이거나
+// 읽기가 하나라도 실패하면 null(통째 저장 일만 빠진다). 고른 코드 읽기 칸이 없는 옛 호출이면 코드 없음이다.
+// 만든 줄 · 코드는 표시를 읽은 뒤에만 읽는다 — 표가 아직 없는 의원(SQL 전)에 쓸데없는 읽기를 하지 않는다. 다른 읽기 다섯과는 함께 돈다
 async function readSnapInputs(access: UploadAccess): Promise<SnapRead | null> {
   if (!access.readSnapshotMarks || !access.readDoctorLines || !access.saveSnapshots) return null
   const marks = await access.readSnapshotMarks().catch(() => null)
   if (marks === null) return null
   const saved = await access.readDoctorLines().catch(() => null)
-  return saved === null ? null : { marks, saved }
+  if (saved === null) return null
+  const codes = access.readStayCodes ? await access.readStayCodes().catch(() => null) : []
+  return codes === null ? null : { marks, saved, stay: stayCodesOf(codes) }
 }
 
-// 셋(표시·만든 줄·묶음) 다 있을 때만 서명 = snapshotSig(처방 묶음, Block·물리치료 묶음, 만든 줄)
-function snapOf(groups: UploadGroups | null, read: SnapRead | null, mode: SnapMonthMode | null): SnapInput | null {
+/** 고른 코드 줄(만든 차례)을 볼 · 뺄 코드 글자로 나눈다 */
+const stayCodesOf = (codes: readonly SavedStayCode[]): StayCodes => ({
+  view: codes.filter((code) => code.kind === 'view').map((code) => code.code),
+  skip: codes.filter((code) => code.kind === 'skip').map((code) => code.code),
+})
+
+/** 머문 시간 줄을 보내는 도우미인지(STAY_HELPER 이상). 판을 모르면(초안) 거짓 */
+const stayOn = (helperVersion: string | null) => helperVersion !== null && compareVersions(helperVersion, STAY_HELPER) >= 0
+
+// 셋(표시·만든 줄·묶음) 다 있을 때만 서명 = snapshotSig(처방 묶음, Block·물리치료 묶음, 만든 줄, 고른 코드 + 새 도우미 여부).
+// 코드가 없고 옛 도우미(또는 판 모름)면 지금 서명과 같다(AC-10906.4)
+function snapOf(groups: UploadGroups | null, read: SnapRead | null, mode: SnapMonthMode | null, helperVersion: string | null): SnapInput | null {
   if (groups === null || read === null) return null
   const lines = linesOfSaved(read.saved)
-  return { sig: snapshotSig(groups.rx, groups.sunap, lines), marks: read.marks, lines, mode, split: mode !== null }
+  const sig = snapshotSig(groups.rx, groups.sunap, lines, { ...read.stay, on: stayOn(helperVersion) })
+  return { sig, marks: read.marks, lines, stay: read.stay, mode, split: mode !== null }
 }
 
 const groupErrorOf = (ready: Ready) => (ready.groups === null ? GROUP_READ_FAILED : null)
@@ -372,7 +410,9 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
       return byScreen ? 'lane-busy' : 'ended'
     }
 
+    // 할 일과 통째 저장 서명은 hello로 안 도우미 판으로 다시 센다(AC-10906.4)
     const tasks = ready.planWith(helperVersion)
+    const snap = ready.snapWith(helperVersion)
     const salesNow = new Map(ready.sales.map((row) => [row.date, row]))
     const coverageNow = [...ready.coverage]
     const progress = (): UploadProgress => progressOf(ready.fill, revenueSaved([...salesNow.values()], helperVersion), coverageNow)
@@ -398,6 +438,7 @@ async function session(deps: RunDeps, ready: Ready): Promise<RunEnd> {
             worker,
             guard,
             ready,
+            snap: snap!,
             today,
             state: snapState,
             over: () => halted || deps.now() - startedAt >= RUN_MS,
@@ -481,6 +522,8 @@ type SnapRun = {
   /** 통로·Worker 요청을 끊기와 겨루게 한다(session의 guard) */
   guard: <T>(work: Promise<T>) => Promise<T>
   ready: Ready
+  /** 이 열기 도우미 판으로 센 통째 저장 입력(서명 · 표시 · 만든 줄 · 고른 코드 · 기억) */
+  snap: SnapInput
   today: string
   /** old-helper면 off를 참으로 둔다(이 열기의 남은 통째 저장 일을 건너뜀) */
   state: { only: boolean; off: boolean }
@@ -521,9 +564,9 @@ function orderedJobs(jobs: readonly SnapshotJob[], mark: 'q7d' | 'q12m'): { rest
 // 기억이 없으면 'trying'을 쓰고 2년을 읽어, 다 읽으면 기억을 지우고 지금 흐름, E-STATS-TOO-BIG이면 'split'을 쓰고 나눠 읽는다.
 // 그 밖 오류·끊김은 지금처럼 던지고 기억은 'trying'으로 남는다(다음 run이 나눠 읽음). snap-day는 기억을 보지 않는다
 async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
-  const { access, bridge, worker, guard, ready, today, state, mode } = run
+  const { access, bridge, worker, guard, ready, snap, today, state, mode } = run
   const groups = ready.groups!
-  const { sig, lines, marks } = ready.snap!
+  const { sig, lines, marks, stay } = snap
   const { read } = task
   const day = task.kind === 'snap-day'
   const failures: unknown[] = []
@@ -542,12 +585,12 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     }
   }
   // 통계 카드 새 합계. 끊김(HALT)은 그대로 던지고, 그 밖 실패(옛 Worker·시간 초과 등)는 null — 그 열쇠 board만 건너뛴다.
-  // 예약은 그 열쇠 기간과 견줄 기간(첫날 ~ 끝 날)의 것만 싣는다
+  // 예약은 그 열쇠 기간과 견줄 기간(첫날 ~ 끝 날)의 것만, 고른 처방 코드(볼 · 뺄 글자만)는 늘 싣는다(new-stay AC-10906.3)
   const boardOf = async (span: SnapshotJob['span'], previous: DateRange | null) => {
     const first = span.prevFrom ?? span.from
     const inSpan = appts.filter((appt) => compareYmd(appt.day, first) >= 0 && compareYmd(appt.day, span.to) <= 0)
     try {
-      return await guard(requestBoard(worker, { from: span.from, to: span.to, previous, today, appts: inSpan }))
+      return await guard(requestBoard(worker, { from: span.from, to: span.to, previous, today, appts: inSpan, stay }))
     } catch (error) {
       if (error === HALT) throw error
       return null
@@ -609,7 +652,7 @@ async function snapTask(task: SnapTask, run: SnapRun): Promise<void> {
     view = await loadOf(read)
   } else {
     const month = monthOf(read.to)
-    const remembered = ready.snap!.mode
+    const remembered = snap.mode
     if (remembered !== null) {
       if (remembered === 'trying') mode?.write(month, 'split')
       return splitRun()

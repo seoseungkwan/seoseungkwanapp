@@ -5,7 +5,7 @@ import { enterBackground, waitBackground, wantBackground } from '@/components/cl
 import { useReadOnly } from '@/components/shell/viewing'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { connectScreenBridge } from '@/lib/bridge/workerSink'
+import { canReachHelper, openHelper } from '@/lib/helperLink/connect'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
@@ -14,12 +14,12 @@ import { readInjWeekMarks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { createRevenueStore } from '@/lib/storage/revenue'
 import { readSnapshotMarks, saveSnapshots } from '@/lib/storage/snapshots'
+import { readStayCodes } from '@/lib/storage/stayCodes'
 import { readCoverage, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { loadSunapSettings } from '@/lib/storage/sunap'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
-import type { ChromeRuntimeLike } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
 import { cohortFillOf } from './cohortFill'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
@@ -46,7 +46,7 @@ export const DAY_CHECK_MS = 5 * 60_000
 export const CUT_RETRIES = 3
 
 // 원장 길: TASK-17 함수 + 통계 탭과 같은 읽기·저장(RLS 내 병원). 주사치료 현황 표시·저장은 표(spec inj-save AC-8204.6),
-// 통계 통째 저장 표시·저장도 표, 만든 줄은 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6)
+// 통계 통째 저장 표시·저장도 표, 만든 줄 · 고른 처방 코드는 통계 탭과 같은 읽기(spec stats-snapshot AC-4203.6, new-stay AC-10906.3)
 const OWNER: UploadAccess = {
   readPlan: readMyUploadPlan,
   claim: claimUpload,
@@ -60,11 +60,12 @@ const OWNER: UploadAccess = {
   saveInjWeeks: (rows) => saveInjWeeks(rows),
   readSnapshotMarks: () => readSnapshotMarks(),
   readDoctorLines: () => readDoctorLines(),
+  readStayCodes: () => readStayCodes(),
   saveSnapshots: (rows) => saveSnapshots(rows),
 }
 
 // 데스크 길: 정의자 함수만(데스크는 매출·통계·주사치료 현황 값을 읽지 못하고 표에 바로 쓰지 않는다, REQ-8024·AC-8204.6).
-// 통계 통째 저장도 정의자 함수 둘(표시·쓰기), 만든 줄만 데스크 읽기 정책으로 표를 읽는다(spec stats-snapshot AC-4201.6·AC-4203.6)
+// 통계 통째 저장도 정의자 함수 둘(표시·쓰기), 만든 줄 · 고른 처방 코드만 데스크 읽기 정책으로 표를 읽는다(spec stats-snapshot AC-4201.6·AC-4203.6, new-stay AC-10906.3)
 const DESK: UploadAccess = {
   readPlan: readDeskUploadPlan,
   claim: deskClaimUpload,
@@ -78,6 +79,7 @@ const DESK: UploadAccess = {
   saveInjWeeks: (rows) => saveInjWeeks(rows, { desk: true }),
   readSnapshotMarks: () => readSnapshotMarks({ desk: true }),
   readDoctorLines: () => readDoctorLines(),
+  readStayCodes: () => readStayCodes(),
   saveSnapshots: (rows) => saveSnapshots(rows, { desk: true }),
 }
 
@@ -122,8 +124,8 @@ async function sessionUserId(): Promise<string | null> {
 
 async function startUpload(signal: AbortSignal, today: string, again: boolean): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
-  const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
-  if (runtime === undefined) return 'ended'
+  // 확장이 있거나 크롬 허용이 이미 된(granted) PC만 돈다. 뒤에서는 크롬 묻는 창을 띄우지 않는다(spec helper-direct AC-10804.5)
+  if (!(await canReachHelper())) return 'ended'
   const picked = await pickAccess([OWNER, DESK])
   if (picked === null || signal.aborted) return 'ended'
   // 같은 세션 사용자 id로 한 번 채우기 표시와 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)을 만든다
@@ -137,7 +139,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
     readGroups: readGroupsWithPicks,
     open: () => {
       const worker = createStatsWorker()
-      return { worker, bridge: connectScreenBridge({ runtime, worker }) }
+      return { worker, bridge: openHelper({ allowPrompt: false, worker }) }
     },
     lane: { enterBackground },
     locks: typeof navigator !== 'undefined' ? navigator.locks : undefined,

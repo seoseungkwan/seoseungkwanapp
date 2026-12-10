@@ -35,6 +35,7 @@ const REASON_TEXT: Record<Reason, string> = {
 
 const REASON_OF: Partial<Record<BridgeState, Reason>> = {
   'no-helper': 'no-helper',
+  'not-allowed': 'no-helper', // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
   'update-helper': 'update',
   'update-extension': 'update',
   disconnected: 'disconnected',

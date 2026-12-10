@@ -1781,3 +1781,153 @@ describe('AC-10018.4 parseStatsRows: v6 답과 v7 답(v6 열쇠 + sexes · dx ·
     }
   })
 })
+
+// ── 도우미 0.20.0의 v8 답(new-stay REQ-10902): v7 열쇠 그대로 + 맨 끝 stays ──
+// stays[[차트번호, 진료일, 접수 시각 HHmm | null, 머문 분 | null]] = 내원마다 한 줄. (차트번호, 진료일)은 접수 줄(patientDays)에 있다.
+// 머문 분 null = 수납 기록이 없거나 다른 날 수납했거나 시각이 이상한 내원. 시각·분은 모두 지어낸 값이다
+const STAYS = [
+  [chart(1), '20260901', '0930', 43],
+  [chart(1), '20260901', '1415', 0], // 같은 환자·날 두 번째 내원(건마다 한 줄)
+  [chart(1), '20260902', null, null],
+]
+const goodV8 = () => ({ ...goodV7(), v: 8, stays: STAYS.map((line) => [...line]) }) // 줄마다 새 배열(changedV8이 고쳐도 STAYS는 그대로)
+
+// goodV8()의 한 자리만 바꾼 JSON 글자
+function changedV8(path: ReadonlyArray<string | number>, value: unknown): string {
+  const draft = goodV8() as unknown
+  let at = draft as Record<string | number, unknown>
+  for (const key of path.slice(0, -1)) at = at[key] as Record<string | number, unknown>
+  const last = path[path.length - 1]
+  if (value === DROP) Reflect.deleteProperty(at, last)
+  else at[last] = value
+  return JSON.stringify(draft)
+}
+
+describe('AC-10902.1·AC-10902.2·AC-10902.3 parseStatsRows: v8 답(v7 열쇠 + stays)을 받고 v7 답도 그대로 받는다', () => {
+  it('AC-10902.1: 맞는 v8 답을 받고 머문 시간 줄은 extra.stays에 그대로 있으며, 새 칸 말고는 v7 답과 같게 읽힌다', () => {
+    const data = parseStatsRows(JSON.stringify(goodV8()), REQ)
+    expect(data.v).toBe(8)
+    expect(data.extra?.stays).toEqual(STAYS)
+    const v7 = parseStatsRows(JSON.stringify(goodV7()), REQ)
+    const { v, extra, ...rest } = data
+    const { v: v7v, extra: v7Extra, ...v7Rest } = v7
+    expect([v, v7v]).toEqual([8, 7])
+    expect(rest).toEqual(v7Rest)
+    const { stays, ...sameExtra } = extra!
+    expect(Array.isArray(stays)).toBe(true)
+    expect(sameExtra).toEqual(v7Extra)
+    const ids = () => createPatientIds()
+    expect(toStatsExtra(data, ids())).toEqual(toStatsExtra(v7, ids()))
+    expect(toPatientDays(data, ids())).toEqual(toPatientDays(v7, ids()))
+    expect(toConsumptionRows(data, ids())).toEqual(toConsumptionRows(v7, ids()))
+    expect(toFirstVisits(data, ids())).toEqual(toFirstVisits(v7, ids()))
+  })
+
+  it('AC-10902.3: v7 답(도우미 0.18.x·0.19.0)과 v2~v6 답은 지금처럼 받고 머문 시간 줄은 모름(열쇠 없음)이다', () => {
+    for (const reply of [goodV7(), goodV6(), goodPays(), goodV5(), goodV4(), goodV3(), good()]) {
+      const data = parseStatsRows(JSON.stringify(reply), REQ)
+      expect(data.extra === undefined || !Object.hasOwn(data.extra, 'stays')).toBe(true)
+      expect(data.extra?.stays).toBeUndefined()
+    }
+  })
+
+  it('AC-10902.3: v8인데 stays가 없거나, v7 이하 답에 stays가 있으면 모르는 열쇠라 거절한다. v9는 모르는 판이다', () => {
+    expect(codeOf(() => parseStatsRows(changedV8(['stays'], DROP), REQ))).toBe(BAD_REPLY)
+    for (const reply of [goodV7(), goodV6(), goodPays(), goodV5(), goodV4(), goodV3(), good()]) {
+      expect(codeOf(() => parseStatsRows(JSON.stringify({ ...reply, stays: STAYS }), REQ))).toBe(BAD_REPLY)
+    }
+    expect(codeOf(() => parseStatsRows(JSON.stringify({ ...goodV8(), v: 9 }), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10902.2: 앞뒤 공백만 다른 차트번호는 같은 환자이고, 처방 없는 접수(접수 줄에만 있는 환자·날)의 내원도 받는다', () => {
+    const draft = goodV8()
+    const withReceipt = {
+      ...draft,
+      patientDays: [...draft.patientDays, [chart(1), '20260905', 1, '20260901', 0, 0]],
+      stays: [...draft.stays, [` ${chart(1)} `, '20260905', '1000', 12]],
+    }
+    const data = parseStatsRows(JSON.stringify(withReceipt), REQ)
+    expect(data.extra?.stays).toHaveLength(4)
+    expect(data.extra?.stays?.[3]).toEqual([` ${chart(1)} `, '20260905', '1000', 12])
+  })
+
+  it.each<[string, ReadonlyArray<string | number>, unknown]>([
+    ['머문 시간 줄 없음(기간에 내원 없음)', ['stays'], []],
+    ['머문 분 0', ['stays', 0, 3], 0],
+    ['머문 분 1439', ['stays', 0, 3], 1439],
+    ['머문 분 모름(null)', ['stays', 0, 3], null],
+    ['접수 시각 모름(null)', ['stays', 0, 2], null],
+    ['접수 시각 0000', ['stays', 0, 2], '0000'],
+    ['접수 시각 2359', ['stays', 0, 2], '2359'],
+    ['접수 시각은 있고 머문 분만 모름', ['stays', 2], [chart(1), '20260902', '0800', null]],
+  ])('AC-10902.1: 받는다: %s', (_name, path, value) => {
+    expect(() => parseStatsRows(changedV8(path, value), REQ)).not.toThrow()
+  })
+
+  it.each<[string, ReadonlyArray<string | number>, unknown]>([
+    // 열쇠: v8은 v7 열쇠 + stays가 정확히 다 있어야 한다
+    ['sexes가 없음', ['sexes'], DROP],
+    ['dx가 없음', ['dx'], DROP],
+    ['nonPays가 없음', ['nonPays'], DROP],
+    ['pays가 없음', ['pays'], DROP],
+    ['모르는 열쇠', ['waits'], []],
+    // 목록
+    ['stays가 배열이 아님', ['stays'], { a: 1 }],
+    ['stays가 null', ['stays'], null],
+    ['줄이 배열이 아님', ['stays', 0], 'x'],
+    ['줄이 세 칸', ['stays', 0], [chart(1), '20260901', '0930']],
+    ['줄이 다섯 칸', ['stays', 0], [chart(1), '20260901', '0930', 43, 0]],
+    // 차트번호
+    ['차트번호가 숫자', ['stays', 0, 0], 900001],
+    ['차트번호가 null', ['stays', 0, 0], null],
+    ['차트번호가 빈 글자', ['stays', 0, 0], '  '],
+    ['차트번호가 접수 줄에 없음', ['stays', 0, 0], chart(9)],
+    // 진료일
+    ['진료일이 그 환자 접수 없는 날(기간 안)', ['stays', 0, 1], '20260905'],
+    ['진료일 모양이 틀림', ['stays', 0, 1], '2026-09-01'],
+    ['진료일이 기간 앞', ['stays', 0, 1], '20260831'],
+    ['진료일이 없는 날짜', ['stays', 0, 1], '20260931'],
+    ['진료일이 숫자', ['stays', 0, 1], 20260901],
+    // 접수 시각
+    ['접수 시각이 세 자', ['stays', 0, 2], '930'],
+    ['접수 시각에 쌍점', ['stays', 0, 2], '09:30'],
+    ['접수 시각이 다섯 자', ['stays', 0, 2], '09300'],
+    ['접수 시각이 숫자', ['stays', 0, 2], 930],
+    ['접수 시각이 빈 글자', ['stays', 0, 2], ''],
+    // 머문 분
+    ['머문 분이 음수', ['stays', 0, 3], -1],
+    ['머문 분이 1440(하루)', ['stays', 0, 3], 1440],
+    ['머문 분이 소수', ['stays', 0, 3], 1.5],
+    ['머문 분이 글자', ['stays', 0, 3], '43'],
+    ['머문 분이 참·거짓', ['stays', 0, 3], true],
+  ])('AC-10902.1·AC-10902.2: 불러오기 전체가 E-BRIDGE-BAD-REPLY: %s', (_name, path, value) => {
+    expect(codeOf(() => parseStatsRows(changedV8(path, value), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10902.1: 머문 시간 줄 수는 다른 줄과 같이 700,000까지 받고 하나 넘으면 거절한다', SLOW, () => {
+    const line = [chart(1), '20260901', '0930', 43]
+    const full = parseStatsRows(changedV8(['stays'], Array(MAX_STATS_ROWS).fill(line)), REQ)
+    expect(full.extra?.stays).toHaveLength(MAX_STATS_ROWS)
+    expect(codeOf(() => parseStatsRows(changedV8(['stays'], Array(MAX_STATS_ROWS + 1).fill(line)), REQ))).toBe(BAD_REPLY)
+  })
+
+  it('AC-10902.1: 머문 시간 줄 모양이 틀린 데다 두 배열이 어긋나도 모양을 먼저 봐서 E-BRIDGE-BAD-REPLY다', () => {
+    const noReceipts = { ...goodV8(), patientDays: [], sexes: [], dx: [], nonPays: [], stays: [] }
+    expect(codeOf(() => parseStatsRows(JSON.stringify({ ...noReceipts, stays: [[chart(1), '20260901', '0930', -1]] }), REQ))).toBe(BAD_REPLY)
+    expect(codeOf(() => parseStatsRows(JSON.stringify(noReceipts), REQ))).toBe(CHANGED)
+  })
+
+  it('AC-10902.1: 오류에 자료가 섞이지 않는다', () => {
+    for (const text of [changedV8(['stays', 0, 0], chart(7)), changedV8(['stays', 0, 2], `${chart(7)}`), changedV8(['stays', 0, 3], `${chart(7)}분`)]) {
+      let error: unknown
+      try {
+        parseStatsRows(text, REQ)
+      } catch (e) {
+        error = e
+      }
+      expect(error).toBeInstanceOf(StatsDataError)
+      expect((error as Error).message).toBe(BAD_REPLY)
+      expect(String((error as Error).stack)).not.toContain(chart(7))
+    }
+  })
+})

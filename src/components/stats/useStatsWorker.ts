@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useBridge } from '@/components/claim/useBridge'
 import type { BoardAppt } from '@/lib/analytics/board'
+import type { StayCodes } from '@/lib/analytics/board/stays'
 import { isErrorCode } from '@/lib/errors'
 import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
@@ -109,10 +110,18 @@ export function useStatsWorker() {
     [worker],
   )
 
-  // 통계 카드 새 합계(stats-board AC-10007.1): 기간·견줄 기간·오늘과 예약 여섯 칸(toBoardAppts)만 Worker로 간다. 답은 합계(또는 null)뿐이다
+  // 통계 카드 새 합계(stats-board AC-10007.1): 기간·견줄 기간·오늘과 예약 여섯 칸(toBoardAppts)·고른 처방 코드(볼 · 뺄, new-stay)만 Worker로 간다.
+  // 답은 합계(또는 null)뿐이다
   const board = useCallback(
-    async ({ from, to, previous, today, appts }: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] }) =>
-      requestBoard(worker.current(), { from, to, previous: previous ?? null, today, appts: appts ?? [] }),
+    async ({
+      from,
+      to,
+      previous,
+      today,
+      appts,
+      stay,
+    }: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[]; stay?: StayCodes }) =>
+      requestBoard(worker.current(), { from, to, previous: previous ?? null, today, appts: appts ?? [], stay }),
     [worker],
   )
 

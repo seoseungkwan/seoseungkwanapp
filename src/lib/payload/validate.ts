@@ -57,6 +57,8 @@ const RX_PICK_KEYS = ['code', 'name']
 const DOCTOR_LINE_KEYS = ['kind', 'name', 'codes']
 const MAX_LINE_NAME = 40
 const MAX_LINE_CODES = 30
+// 통계 '환자가 머문 시간' 고른 처방 코드(new-stay REQ-10904): 표 stats_stay_codes 칸 제약과 같은 한도
+const MAX_STAY_CODE = 40
 // 통계 합계 저장(admin-view REQ-8018): 날 줄 sunap(Block 전환 아홉 칸) · 달 줄 dropoff(몇 번까지 받나)
 const SUNAP_KEYS = ['visits', 'first_n', 'd90_n', 'ret_n', 'block_n', 'pt_n', 'first_block', 'd90_block', 'ret_block'] as const
 const DROPOFF_KEYS = ['asOf', 'lines']
@@ -443,6 +445,20 @@ export function validateDoctorLine(value: unknown): NewDoctorLine | null {
     if (!kept.includes(upper)) kept.push(upper)
   }
   return { kind, name, codes: kept }
+}
+
+/**
+ * 통계 '환자가 머문 시간' 고른 처방 코드 하나(new-stay AC-10904.4, 표 stats_stay_codes에 넣기 전·지우기 전·읽은 뒤).
+ * 앞뒤 빈칸을 없애고 대문자로 바꾼 글자가 1~40자(표 char_length처럼 글자 수로 셈)·제어 문자 없음·연락처 모양(전화·붙임표 주민번호·메일)
+ * 아님이면 그 글자, 아니면 null. 원장님 줄 코드 검사(validateDoctorLine)와 같은 규칙이고 길이만 40자다 —
+ * 붙여 쓴 13자리는 의약품 표준코드와 가를 수 없어 보지 않는다
+ */
+export function validateStayCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const code = value.trim().toUpperCase()
+  const length = [...code].length
+  if (length < 1 || length > MAX_STAY_CODE || CONTROL.test(code) || hasContact(code)) return null
+  return code
 }
 
 // ── 통계 비트 세 칸 달 합계(sections, spec stats-bit-ai AC-2902.2·AC-2903.2) ──

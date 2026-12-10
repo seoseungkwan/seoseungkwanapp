@@ -1,10 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useReadOnly } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { connectScreenBridge, type ParkingBridge, type ScreenBridge, type WokeResult, type WorkerLike } from '@/lib/bridge/workerSink'
-import type { BridgeState, ChromeRuntimeLike, HelloResult, Progress, SmallCommand } from '@/types/bridge'
+import type { ParkingBridge, ScreenBridge, WokeResult, WorkerLike } from '@/lib/bridge/workerSink'
+import { helperLinkKind, startHelper, type HelperLinkKind, type OpenedHelper } from '@/lib/helperLink/connect'
+import { queryLoopback } from '@/lib/helperLink/loopback'
+import type { BridgeState, HelloResult, Progress, SmallCommand } from '@/types/bridge'
 import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
 
 // 화면이 쓰는 통로 훅 (design.md 5절·6-1, REQ-006). 환자 자료 구역 밖이다: 화면은 connectScreenBridge에 크롬 runtime과 Worker 객체만 넘기고,
@@ -23,6 +25,11 @@ import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
 // 다시 잡아 준다(wake). 쉬는 동안·깨는 동안 훅 값은 그대로고, 깨어 받은 hello가 같으면 두며 ready면 빌려주기를 다시 건다(AC-10039.2·AC-10039.3).
 // 진행 듣기는 이 훅이 함수 목록을 들고 연결마다 다시 잇는다(AC-10039.4). 쉬는 동안 정리되면 차례 수를 다시 빼지 않는다(AC-10039.5).
 // 쉬는 중 바람이 없어지면 다음 확인에서 스스로 깨고(AC-10039.11), 탭이 숨어 있으면 쉬지 않는다(AC-10039.12)
+// 확장 없이 바로 잇기(spec helper-direct AC-10804.5·AC-10804.6, design.md 5.1): 통로는 helperLink/connect의 startHelper로 연다.
+// 확장이 있으면 지금처럼 그 자리에서, 없으면 크롬 허용 상태를 묻기만 한 뒤(묻는 창 없음) 연다 — 그사이 상태는 connecting이고, 떠나면 열지 않는다.
+// allowPrompt(비트 PC 연결 화면만 참)면 허용이 prompt일 때 창구를 열어 크롬이 묻게 하고(asking), 창구가 열리지 못해 도우미 없음(no-helper)이
+// 왔는데 허용이 아직 prompt·denied면(묻는 창에서 막았거나 닫음) 크롬에서 막힘(not-allowed)으로 보인다. 다른 화면(청구 등)은 묻지 않는다.
+// link = 이 브라우저가 붙는 길(확장이 있거나 허용을 물을 길이 없으면 extension). 서버 그림은 늘 extension이다(맞물림 어긋남 없음)
 
 export type UseBridge = {
   state: BridgeState
@@ -40,12 +47,14 @@ export type UseBridge = {
   close: ScreenBridge['close']
   /** 다시 확인: 붙어 있으면 같은 연결로 hello부터, 끊겼거나 막혔으면 새 연결로 */
   retry(): void
+  /** 붙는 길: 확장(지금 길) 또는 바로 잇기(spec helper-direct) */
+  link: HelperLinkKind
 }
 
-/** 크롬은 우리 확장(externally_connectable)이 있는 PC 크롬에서만 웹 페이지에 chrome.runtime을 준다 */
-function chromeRuntime(): ChromeRuntimeLike | undefined {
-  return (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
-}
+// 붙는 길은 이 브라우저가 정한다(사는 동안 바뀌지 않는다). 서버에서 그릴 때는 extension
+const noSubscribe = () => () => {}
+const linkNow = () => helperLinkKind()
+const linkOnServer = (): HelperLinkKind => 'extension'
 
 const notOpen = () => Promise.reject(new BridgeError('E-BRIDGE-REJECTED'))
 const missing = () => Promise.reject(new BridgeError('E-EXT-MISSING'))
@@ -71,12 +80,18 @@ const sameHello = (a: HelloResult | null, b: HelloResult) =>
   a.state === b.state &&
   a.helperVersion === b.helperVersion &&
   a.extensionVersion === b.extensionVersion &&
+  a.link === b.link &&
   a.helperUpdateAvailable === b.helperUpdateAvailable
 
-/** worker는 같은 객체를 계속 넘긴다(바뀌면 새로 붙는다) */
-export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
+/** worker는 같은 객체를 계속 넘긴다(바뀌면 새로 붙는다). allowPrompt는 비트 PC 연결 화면만 참(크롬이 허용을 묻게 한다) */
+export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean }): UseBridge {
   const worker = opts?.worker
+  const allowPrompt = opts?.allowPrompt === true
   const readOnly = useReadOnly()
+  // 보는 중에는 chrome.runtime을 건드리지 않는다(AC-8008.4)
+  const link = useSyncExternalStore(noSubscribe, readOnly ? linkOnServer : linkNow, linkOnServer)
+  /** 지금 연결이 바로 잇기 + allowPrompt: 도우미 없음이 오면 허용을 다시 본다 */
+  const askAgainRef = useRef(false)
   const bridgeRef = useRef<ParkingBridge | null>(null)
   /** hello를 기다리는 중. 통로는 hello 답을 주기 전에 상태부터 바꾼다 → 그동안 상태는 hello 답과 함께 바꿔 둘이 어긋나지 않게 한다 */
   const helloPending = useRef(false)
@@ -99,12 +114,25 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
   const runHello = useCallback((bridge: ScreenBridge) => {
     helloPending.current = true
     setHelloError(null)
+    const askAgain = askAgainRef.current
+    const show = (h: HelloResult) => {
+      if (bridgeRef.current !== bridge) return
+      helloPending.current = false
+      setHello(h)
+      setState(h.state)
+    }
     bridge.hello().then(
       (h) => {
         if (bridgeRef.current !== bridge) return
-        helloPending.current = false
-        setHello(h)
-        setState(h.state)
+        // 창구가 열리지 못했는데 크롬 허용이 아직 없으면(묻는 창에서 막음·닫음) 크롬에서 막힘이다(AC-10804.6). 허용됐으면 도우미 없음 그대로
+        if (askAgain && h.state === 'no-helper') {
+          void queryLoopback().then(
+            (permission) => show(permission === 'prompt' || permission === 'denied' ? { ...h, state: 'not-allowed' } : h),
+            () => show(h),
+          )
+          return
+        }
+        show(h)
       },
       (e: unknown) => {
         if (bridgeRef.current !== bridge) return
@@ -120,6 +148,8 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     let gone = false
     let bridge: ParkingBridge | null = null
     let unsubscribe = () => {}
+    /** 허용 상태를 묻는 중인 열기를 그만둔다(바로 잇기) */
+    let cancelOpen = () => {}
     /** 통로 차례에 들어 있다(기다리는 중 포함). 쉬면 빠진다 */
     let inLane = true
     /** 깸이 차례를 기다리는 중(놓이면 참으로, 정리되면 거짓으로 끝낸다) */
@@ -154,12 +184,12 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
       setResting(false)
     }
 
-    // 통로 차례가 비면 붙는다(바로, 또는 저절로 올리기가 놓은 뒤). 그 전에 떠났으면 붙지 않는다
-    const connect = () => {
+    // 통로를 연 뒤: 상태·진행을 듣고 hello를 묻는다
+    const attach = ({ bridge: opened, link: kind }: OpenedHelper) => {
       if (gone) return
-      const opened = connectScreenBridge({ runtime: chromeRuntime(), worker, wake, onWoke })
       bridge = opened
       bridgeRef.current = opened
+      askAgainRef.current = allowPrompt && kind === 'direct'
       inputRef.current = null
       setResting(false)
       setHello(null)
@@ -177,6 +207,15 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
         offProgress()
       }
       runHello(opened)
+    }
+
+    // 통로 차례가 비면 붙는다(바로, 또는 저절로 올리기가 놓은 뒤). 그 전에 떠났으면 붙지 않는다.
+    // 확장 길은 그 자리에서, 바로 잇기는 크롬 허용 상태를 물은 뒤 연다(그동안 connecting)
+    const connect = () => {
+      if (gone) return
+      setHello(null)
+      setState('connecting')
+      cancelOpen = startHelper({ allowPrompt, worker, wake, onWoke }, attach)
     }
 
     // 쉼(AC-10039.1): 저절로 올리기가 바라고, ready이고, 보내는 중 0이고, 마지막 일이 PARK_IDLE_MS보다 앞이면
@@ -209,6 +248,7 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     }
     return () => {
       gone = true
+      cancelOpen()
       clearInterval(parkTimer)
       unsubscribe()
       const opened: ParkingBridge | null = bridge
@@ -222,7 +262,7 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
       waiting?.resolve(false)
       if (inLane) leaveScreen(waiting?.onFree ?? connect)
     }
-  }, [attempt, worker, runHello, readOnly])
+  }, [attempt, worker, runHello, readOnly, allowPrompt])
 
   const retry = useCallback(() => {
     const bridge = bridgeRef.current
@@ -278,6 +318,7 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
       busy: () => waitingRef.current > 0 || inputBusy(),
       helperVersion: hello?.helperVersion ?? null,
       extensionVersion: hello?.extensionVersion ?? null,
+      link: hello?.link,
     })
     lendRef.current = revoke
     return () => {
@@ -286,6 +327,6 @@ export function useBridge(opts?: { worker?: WorkerLike }): UseBridge {
     }
   }, [readOnly, state, hello, resting])
 
-  if (readOnly) return { state: 'no-extension', hello: VIEW_HELLO, helloError: null, helperUpdateAvailable: false, ...VIEW_COMMANDS, retry }
-  return { state, hello, helloError, helperUpdateAvailable: hello?.helperUpdateAvailable ?? false, ...commands, retry }
+  if (readOnly) return { state: 'no-extension', hello: VIEW_HELLO, helloError: null, helperUpdateAvailable: false, ...VIEW_COMMANDS, retry, link: 'extension' }
+  return { state, hello, helloError, helperUpdateAvailable: hello?.helperUpdateAvailable ?? false, ...commands, retry, link }
 }

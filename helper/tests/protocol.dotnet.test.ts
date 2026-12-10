@@ -76,6 +76,15 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
   it('AC-9715.3 revisit.push는 환자 자료 명령이라 result로 답하려 하면 내보내지 않고 E-BRIDGE-BAD-REPLY, chunk … end만 나간다(store.save 예외를 넓히지 않음). revisit.status·ping·link는 result로 답한다', () => {
     expectAc('AC-9715.3')
   })
+
+  // spec helper-direct: 명령 표 맨 위에 바로 잇기 창구 주소(directUrl)와 옛 주소(oldOrigin)를 더한다(design.md 3절)
+  it('AC-10805.3 commands.json directUrl은 ws://127.0.0.1:47613이고 CommandTable이 ws://127.0.0.1:<1024~65535> 모양만 받아 DirectUrl·DirectPort로 싣는다(모르는 맨 위 열쇠는 그대로 막음)', () => {
+    expectAc('AC-10805.3')
+  })
+
+  it('AC-10801.2 창구가 받는 Origin은 표의 origin·oldOrigin(https://n-medi.vercel.app·https://seoseungkwanapp.vercel.app) 둘이고, oldOrigin은 origin과 같은 모양 규칙으로 검사한다', () => {
+    expectAc('AC-10801.2')
+  })
 })
 
 // 감싸개 공용 잠금 폴더(runDotnet.ts): 잡은 프로세스가 죽었거나, pid 파일 없이 오래 남은 폴더는 버린다.

@@ -1,4 +1,5 @@
 import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
+import type { StayCodes } from '@/lib/analytics/board/stays'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { copyGroupDef } from '@/lib/analytics/groupDef'
 import { shownStatus } from '@/lib/calendar/rules'
@@ -190,13 +191,14 @@ let lastBoard = 0
 
 // 통계 카드 새 합계(spec stats-board AC-10007.1, design.md §4). 기간·견줄 기간(from·to만, 없으면 null)·오늘과 예약 여섯 칸(차트·날·시행자·종류·
 // 상태·만든 날)만 새로 만들어 Worker로 간다(화면이 다른 칸을 넘겨도 안 감, 예약이 없으면 []). 예약은 Worker 안에서만 쓴다.
+// 고른 처방 코드(환자가 머문 시간 카드, new-stay)는 볼 · 뺄 두 목록의 글자만 새로 만들어 간다(없으면 빈 목록).
 // 답은 검사를 지난 합계뿐이다(Worker가 세지 못하면 null)
 export function requestBoard(
   worker: WorkerLike,
-  req: { from: string; to: string; previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] },
+  req: { from: string; to: string; previous?: DateRange | null; today: string; appts?: readonly BoardAppt[]; stay?: StayCodes },
   opts: { timeoutMs?: number } = {},
 ): Promise<BoardTotals | null> {
-  const { from, to, previous, today, appts = [] } = req
+  const { from, to, previous, today, appts = [], stay } = req
   lastBoard += 1
   const request: StatsBoardRequest = {
     type: 'board',
@@ -206,11 +208,13 @@ export function requestBoard(
     previous: previous ? { from: previous.from, to: previous.to } : null,
     today,
     appts: appts.map(copyAppt),
+    stay: { view: copyCodes(stay?.view), skip: copyCodes(stay?.skip) },
   }
   return ask(worker, request, (message) => (message.type === 'board-result' ? message.totals : undefined), opts.timeoutMs)
 }
 
 const copyAppt = ({ chart, day, staff, kind, state, made }: BoardAppt): BoardAppt => ({ chart, day, staff, kind, state, made })
+const copyCodes = (codes: unknown): string[] => (Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string') : [])
 
 /** 예약 탭 예약 한 건에서 Worker 예약 여섯 칸을 만드는 데 쓰는 칸(이름·메모·전화는 없어도 되고 있어도 버린다) */
 export type BoardApptSource = Pick<CalAppt, 'chart' | 'day' | 'staffId' | 'kindId' | 'status' | 'auto' | 'origDay' | 'gMoved' | 'createdAt'>

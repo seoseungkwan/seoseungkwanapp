@@ -16,6 +16,8 @@ export const CLAIM_WHY = {
   'update-helper': '도우미를 업데이트해야 해요',
   'update-extension': '확장을 업데이트해야 해요',
   disconnected: '도우미 연결이 끊겼어요',
+  // 크롬이 도우미 연결을 막음(spec helper-direct AC-10813.5, 시안 밖 글 — 명세 기본값)
+  'not-allowed': '크롬이 도우미 연결을 막아 두었어요',
 } as const
 export type ClaimWhy = keyof typeof CLAIM_WHY
 const isClaimWhy = (value: string | null): value is ClaimWhy => value !== null && Object.hasOwn(CLAIM_WHY, value)

@@ -8,6 +8,7 @@ import { ViewingProvider } from '@/components/shell/viewing'
 import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
+import { fakeLoopback } from '@/lib/helperLink/fakeHelper.test.data'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
@@ -331,6 +332,40 @@ describe('AC-8021.1 AutoUpload — 아무것도 그리지 않고, 조건이 다 
   })
 })
 
+// 확장 없이 바로 잇기(spec helper-direct AC-10804.5): 뒤에서 도는 저절로 올리기는 크롬 허용을 묻지 않는다.
+// 허용됨(granted)이면 바로 잇기로 열고, 아직 안 물음(prompt)·막힘(denied)이면 계획도 읽지 않는다(크롬 묻는 창이 뜨지 않게 창구를 열지 않음)
+describe('AC-10804.5 확장 없이 바로 잇기', () => {
+  it('AC-10804.5 확장이 없고 크롬 허용이 granted면 허용을 묻지 않은 채(allowPrompt 거짓) 바로 잇기로 열어 올린다', async () => {
+    delete (globalThis as { chrome?: unknown }).chrome
+    const loopback = fakeLoopback('granted')
+    try {
+      await opened()
+      await untilReport()
+      expect(connectScreenBridge).toHaveBeenCalledTimes(1)
+      expect(connectScreenBridge.mock.calls[0]).toEqual([
+        { runtime: undefined, worker: createStatsWorker.mock.results[0].value, direct: 'granted', allowPrompt: false },
+      ])
+      expect(loopback.request).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
+  })
+
+  it.each(['prompt', 'denied'] as const)('AC-10804.5 확장이 없고 크롬 허용이 %s면 계획도 읽지 않고 통로도 열지 않는다', async (state) => {
+    delete (globalThis as { chrome?: unknown }).chrome
+    const loopback = fakeLoopback(state)
+    try {
+      await opened()
+      await settled()
+      expect(world.sent).toEqual([])
+      expect(connectScreenBridge).not.toHaveBeenCalled()
+      expect(loopback.request).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
+  })
+})
+
 describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길', () => {
   it('AC-8021.1 원장이면 지금 읽기·저장 길로 올린다(데스크 함수는 부르지 않는다)', async () => {
     await opened()
@@ -344,7 +379,7 @@ describe('AC-8021.1·AC-8024.7 원장 길 · 데스크 길', () => {
     expect(tablesTouched()).toEqual(expect.arrayContaining(['stats_months.upsert', 'stats_days.upsert', 'stats_coverage.insert']))
     expect(connectScreenBridge).toHaveBeenCalledTimes(1)
     expect(createStatsWorker).toHaveBeenCalledTimes(1)
-    expect(connectScreenBridge.mock.calls[0]).toEqual([{ runtime: {}, worker: createStatsWorker.mock.results[0].value }])
+    expect(connectScreenBridge.mock.calls[0]).toEqual([{ runtime: {}, worker: createStatsWorker.mock.results[0].value, allowPrompt: false }])
     // 받은 요양기관번호는 어디로도 보내지 않는다(표시만)
     expect(JSON.stringify(world.sent)).not.toContain('19990001')
   })

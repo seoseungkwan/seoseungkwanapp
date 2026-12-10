@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, BoardItem, BoardPeriod, CardModel, Viz } from '@/types/statsBoard'
 import { BoardCard, type BoardCardProps } from './BoardCard'
 import type { BoardRxGroup } from './collect'
+import { opsData } from './fixtures/ops'
+import { MODELS } from './models/ops'
 import { itemById } from './registry'
+import { StayCodesContext } from './stay/context'
+import type { StayCodesView } from './stay/useStayCodes'
 
 // 카드 틀 하나(stats-board REQ-10004 · REQ-10005, design.md §8, 시안 index.html cardHTML): 제목 줄(제목 · 기간 꼬리표 · 상태 꼬리표 · [?] · […]) →
 // 큰 숫자(또는 한 줄 글) + 변화 → 그림 → 비교 한 줄. [?] 펼치기, […] 표로 보기 · 표 복사 · 보고에 넣기, 처방 고르기(중간·큰 = 처방 전체 ▾, 작은 = 깔때기),
@@ -513,6 +517,71 @@ describe('AC-10027.5: 카드 틀 → 특수 부품 onJump', () => {
     card({ id: 'c72', mode: 'preview', model: ok({ num: null, phrase: '1가지가 평소와 달라요', delta: null, viz: ALERTS }) })
     expect(screen.queryByRole('button', { name: /내원 120건/ })).toBeNull()
     expect(screen.getByText('내원 120건 · 평소보다 25% 적어요')).toBeTruthy()
+  })
+})
+
+// new-stay 102 환자가 머문 시간: 카드 틀 알림(onToast)을 특수 부품으로 넘기고(통계 탭 카드만), 꼬리 두 줄을 차례로 그린다
+describe('AC-10905.5 · AC-10905.11 · AC-10907.2: 카드 틀 → 102 부품 알림 · 꼬리 두 줄', () => {
+  const STAY = (() => {
+    const model = MODELS.c102!(opsData(), ALL)
+    if (model.kind !== 'ok') throw new Error('c102')
+    return model
+  })()
+  const TAIL1 = '환자 내원 120건 가운데 110건을 셌어요 · 수납 기록이 없거나 다른 날 수납한 10건은 뺐어요'
+  const TAIL2 = '접수부터 수납이 끝날 때까지예요. 수납 뒤 받는 물리치료 시간은 들어가지 않아요.'
+  const codes = (over: Partial<StayCodesView> = {}): StayCodesView => ({
+    state: 'ready',
+    view: [],
+    skip: [],
+    error: null,
+    busy: false,
+    add: vi.fn(async () => true),
+    remove: vi.fn(async () => true),
+    retry: vi.fn(),
+    ...over,
+  })
+  const stayCard = (props: Partial<BoardCardProps>, value: StayCodesView = codes()) =>
+    render(
+      <StayCodesContext.Provider value={value}>
+        <BoardCard item={item('c102')} model={STAY} mode="stats" ctx={ALL} period={PERIOD} onCtx={() => {}} onReport={() => {}} {...props} />
+      </StayCodesContext.Provider>,
+    )
+
+  it('AC-10905.5: 통계 탭 카드(onJump 있음)는 카드 틀 onToast를 부품으로 넘겨 넣기 알림을 띄운다', async () => {
+    const onToast = vi.fn()
+    const value = codes()
+    stayCard({ onToast, onJump: vi.fn() }, value)
+    fireEvent.change(screen.getByRole('searchbox', { name: '코드 찾기' }), { target: { value: '물리' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '뺄 코드에 넣기' }))
+    })
+    expect(value.add).toHaveBeenCalledWith('skip', 'MM042')
+    expect(onToast).toHaveBeenCalledWith('MM042 표층열 치료를 뺄 코드에 넣었어요 · 병원 설정에 저장했어요')
+  })
+
+  it('AC-10905.6: 보고 미리 보기 카드는 부품을 그리되 쓰기(찾기 줄)가 없다', () => {
+    stayCard({ mode: 'preview', onToast: vi.fn() }, codes({ view: ['MM042'] }))
+    expect(screen.getByRole('group', { name: '처방 코드 고르기' })).toBeTruthy()
+    expect(screen.queryByRole('searchbox', { name: '코드 찾기' })).toBeNull()
+  })
+
+  it('AC-10905.11: 비교 글의 줄바꿈은 꼬리 줄 여럿 — 첫 줄은 아래로 붙고 다음 줄은 바로 아래에 차례로 그린다', () => {
+    const { container } = stayCard({ onJump: vi.fn() })
+    const lines = [...container.querySelectorAll('[data-part="compare"]')]
+    expect(lines.map((line) => line.textContent)).toEqual([TAIL1, TAIL2])
+    expect(lines[0]!.className).toContain('mt-auto')
+    expect(lines[1]!.className).not.toContain('mt-auto')
+    expect(container.querySelector('[data-part="viz"]')!.compareDocumentPosition(lines[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('AC-10907.2: 받는 HTML 카드는 대체 표(머리 · 종류 네 줄)와 꼬리 첫 줄을 담고 코드 띠 · 고르기 · 그림은 담지 않는다', () => {
+    const { container } = stayCard({ mode: 'report' })
+    const table = screen.getByRole('table')
+    expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['환자', '가운데값(분)', '평균(분)', '건수', '1시간 넘게(%)'])
+    expect(container.textContent).toContain(TAIL1)
+    expect(screen.queryByRole('group', { name: '처방 코드 고르기' })).toBeNull()
+    expect(screen.queryByRole('group', { name: '환자 종류' })).toBeNull()
+    expect(container.querySelector('[data-part="charts"]')).toBeNull()
   })
 })
 

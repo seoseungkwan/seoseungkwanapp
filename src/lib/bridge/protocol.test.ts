@@ -11,6 +11,7 @@ import {
   PROTOCOL,
   SEND_COMMANDS,
   SMALL_COMMANDS,
+  checkHello,
   checkResult,
   isErrorCode,
   isPatient,
@@ -256,11 +257,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.18.2(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.20.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 LATEST_HELPER는 0.18.2이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.18.2')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 LATEST_HELPER는 0.20.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.20.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -274,7 +275,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.18.2보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.20.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -454,5 +455,39 @@ describe('AC-9715.3 checkResult — revisit.status·ping·link 답 모양', () =
     expect(checkResult('revisit.link', STATUS)).toBe(false)
     expect(checkResult('revisit.status', PING)).toBe(false)
     expect(checkResult('revisit.status', LINKED)).toBe(false)
+  })
+})
+
+describe('REQ-10806 hello 두 모양(spec helper-direct)', () => {
+  const EXT = { helperVersion: '0.18.2', protocol: 1, extensionVersion: '0.6.0', extensionProtocol: 1 }
+  const DIRECT = { helperVersion: '0.19.0', protocol: 1, link: 'direct' }
+
+  it('AC-10806.2: 확장 길 네 칸(helperVersion·protocol·extensionVersion·extensionProtocol)은 받고 link extension을 붙인다', () => {
+    expect(checkHello(EXT)).toEqual({ link: 'extension', ...EXT })
+  })
+
+  it('AC-10806.2: 바로 잇기 세 칸 {helperVersion, protocol, link: direct}는 받고 확장 판 칸이 없다', () => {
+    expect(checkHello(DIRECT)).toEqual({ link: 'direct', helperVersion: '0.19.0', protocol: 1 })
+  })
+
+  it.each([
+    ['두 칸(도우미 네이티브 답 그대로)', { helperVersion: '0.19.0', protocol: 1 }],
+    ['link가 direct가 아님', { ...DIRECT, link: 'extension' }],
+    ['link가 다른 글자', { ...DIRECT, link: 'DIRECT' }],
+    ['link가 글자가 아님', { ...DIRECT, link: true }],
+    ['바로 잇기 모양에 칸이 더 있음', { ...DIRECT, extensionVersion: '0.6.0' }],
+    ['바로 잇기 모양에 모르는 칸', { ...DIRECT, port: 47613 }],
+    ['확장 모양에 link까지', { ...EXT, link: 'direct' }],
+    ['확장 모양에 link extension까지', { ...EXT, link: 'extension' }],
+    ['확장 모양에서 칸 하나 빠짐', { helperVersion: '0.18.2', protocol: 1, extensionVersion: '0.6.0' }],
+    ['바로 잇기 도우미 판이 x.y.z가 아님', { ...DIRECT, helperVersion: 'v0.19' }],
+    ['바로 잇기 protocol이 정수가 아님', { ...DIRECT, protocol: '1' }],
+    ['확장 판이 x.y.z가 아님', { ...EXT, extensionVersion: '0.6' }],
+    ['확장 protocol이 정수가 아님', { ...EXT, extensionProtocol: 1.5 }],
+    ['배열', [DIRECT]],
+    ['null', null],
+    ['글자', 'direct'],
+  ])('AC-10806.2: %s이면 거절한다(null)', (_name, data) => {
+    expect(checkHello(data)).toBeNull()
   })
 })

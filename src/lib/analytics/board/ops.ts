@@ -5,12 +5,14 @@ import type { DateRange } from '@/types/dates'
 import type { StatsRowsData } from '@/workers/stats/helperData'
 import { docKey } from './docKey'
 import type { BoardAppt, BoardComputeInput } from './input'
+import { NO_STAY_CODES, stayTotals, type StayTotals } from './stays'
 
 // 운영·예약 탭 합계 셈(spec stats-board REQ-10016 · design.md §3, 환자 자료 구역 — Worker 'board' 일).
 // 접수 줄(차트번호 · 시각 · 원장님)과 예약 탭 예약을 합계로만 바꾼다. 답에는 차트번호 · 날짜 글이 없다:
 // - 접수: 요일(1=월 … 7=일)마다 건수와 [요일, 10분 칸(0~143), 건] · [요일, 시(8~20시로 접음), 건] 칸(건 있는 칸만)
 // - 예약: 내원 건 · 그날 그 환자 예약이 있던 건 · 안 온 예약 · 놓친 매출(원) · 미리 잡은 날수 다섯 칸
 // 시 칸은 시간대별 접수(visitHours)와 같은 규칙(HHmm 앞 두 자리, 8시 전은 8시 · 20시 뒤는 20시)이고 '문 연 날'도 같다(시각 있는 접수가 있던 날)
+// - 머문 시간(new-stay AC-10906.1): 네 칸 뒤 stays · prevStays — 셈은 stays.ts(도우미 v8 답이 아니면 null)
 
 /** 원장님 · 전체 접수: 10분 칸까지(진료시간 밖 접수 75 · 시간대별 접수 70) */
 export type OpsMinCount = { n: number; wd: number[]; mn: number[][] }
@@ -38,8 +40,18 @@ export type OpsAppts = {
   lost: number | null // 놓친 매출(원). 진료비 줄이 없는 도우미 답이면 null
   lead: number[] // 미리 잡은 날수 다섯 칸(LEAD_NAMES)
 }
-/** 접수 합계 칸 이름은 arrivals · prevArrivals('visits' 객체 칸은 환자 줄처럼 보여 바꿈, AC-10026.2 — 'visits'는 숫자 칸에만) */
-export type OpsTotals = { arrivals: OpsVisits | null; prevArrivals: OpsPrevVisits | null; appts: OpsAppts | null; prevAppts: OpsAppts | null }
+/**
+ * 접수 합계 칸 이름은 arrivals · prevArrivals('visits' 객체 칸은 환자 줄처럼 보여 바꿈, AC-10026.2 — 'visits'는 숫자 칸에만).
+ * stays · prevStays(환자가 머문 시간, new-stay AC-10906.1)는 새 판이 늘 쓰고 옛 저장 줄에는 없다
+ */
+export type OpsTotals = {
+  arrivals: OpsVisits | null
+  prevArrivals: OpsPrevVisits | null
+  appts: OpsAppts | null
+  prevAppts: OpsAppts | null
+  stays?: StayTotals | null
+  prevStays?: StayTotals | null
+}
 
 /** 코드 나눔에 두는 접수 많은 코드 수(묶음 코드는 따로 늘 둔다) — 저장 몸 크기 */
 export const OPS_TOP_CODES = 30
@@ -53,7 +65,8 @@ const RECEIPT_TIME = /^(\d{2})(\d{2})$/
 const dashed = (day: string) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`
 const plain = (ymd: string) => ymd.replaceAll('-', '')
 const chartKey = (chart: string) => chart.trim().replace(/^0+/, '')
-const dayKey = (chart: string, day: string) => `${chartKey(chart)}|${day}`
+/** 환자·날 열쇠(앞 0을 없앤 차트번호 | YYYYMMDD) — 머문 시간 셈(stays.ts)도 같은 열쇠로 접수 줄 · 처방을 잇는다 */
+export const dayKey = (chart: string, day: string) => `${chartKey(chart)}|${day}`
 const codeKey = (code: string) => `code:${code.toUpperCase()}`
 const week = () => [0, 0, 0, 0, 0, 0, 0]
 const covers = (rows: StatsRowsData, range: DateRange) => rows.from <= range.from && range.to <= rows.to
@@ -87,7 +100,7 @@ function linesIn(rows: StatsRowsData, range: DateRange): Line[] {
 }
 
 /** 환자·날 → 그날 받은 처방 코드(대문자) */
-function codesByDay(rows: StatsRowsData): Map<string, string[]> {
+export function codesByDay(rows: StatsRowsData): Map<string, string[]> {
   const out = new Map<string, Set<string>>()
   for (const [chart, day, code] of rows.rows) {
     const key = dayKey(chart, day)
@@ -277,10 +290,14 @@ export function computeOps(input: BoardComputeInput): OpsTotals {
     visits = visitsOf(tallyLines(lines, keys, rxKeys))
     if (hasPrev) prevVisits = prevVisitsOf(tallyLines(linesIn(rows, prev), keys, rxKeys))
   }
+  const stay = input.stay ?? NO_STAY_CODES
+  const stays = stayTotals(rows, range, stay)
   return {
     arrivals: visits,
     prevArrivals: prevVisits,
     appts: apptsOf(input, range),
     prevAppts: hasPrev && input.appts.some((appt) => appt.day >= prev.from && appt.day <= prev.to) ? apptsOf(input, prev) : null,
+    stays,
+    prevStays: hasPrev && stays !== null ? stayTotals(rows, prev, stay) : null,
   }
 }

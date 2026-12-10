@@ -18,7 +18,9 @@ import type { OlderDays, SummarySource } from '@/components/dashboard/summary/so
 import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
+import { HELPER_URL } from '@/lib/bridge/helperUrl'
 import { errorInfo } from '@/lib/errors'
+import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper, type LoopbackState } from '@/lib/helperLink/fakeHelper.test.data'
 import { loadInventory } from '@/lib/storage/inventory'
 import { listNotices, sourceStates, unreadCount } from '@/lib/storage/notices'
 import { nestedBoxes } from '@/testing/boxes'
@@ -383,6 +385,120 @@ describe('AC-601.6: 비트를 읽을 수 없는 곳', () => {
     for (const file of ['BitDashboard.tsx', 'ReadStatus.tsx']) {
       expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/HelperUpdateSteps|StepGuide|components\/claim/)
     }
+  })
+})
+
+// 확장 없이 바로 잇기(spec helper-direct AC-10813.1): 확장이 없어도 크롬 허용이 granted(또는 허용 이름을 모르는 옛 크롬 unknown)면 비트를 읽는다.
+// 허용은 물어야 알아(비동기) 붙은 뒤 답이 오면 읽기와 [비트에서 다시 읽기]가 생긴다(서버 그림·첫 그림은 지금처럼 연결 안내).
+// prompt·denied면 지금 확장 없을 때처럼 연결 안내이고 크롬 묻는 창을 띄우지 않는다. 허용은 가짜 navigator.permissions(fakeLoopback)이고
+// 창구(WebSocket)도 가짜다 — 진짜 127.0.0.1에 붙지 않는다
+describe('AC-10813.1: 확장 없이 바로 잇기 — 대시보드 비트 읽기', () => {
+  let loopback: ReturnType<typeof fakeLoopback> | null = null
+  /** 확장 없는 크롬 + 그 허용 상태 */
+  const allow = (state: LoopbackState) => {
+    notBitPc()
+    loopback = fakeLoopback(state)
+    return loopback
+  }
+  afterEach(() => {
+    loopback?.restore()
+    loopback = null
+  })
+  /** 허용 묻기 답과 그 뒤 일이 다 끝날 때까지(진짜 타이머 한 번) */
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+  const refresh = () => ({ refreshing: false, failed: false, onRefresh: vi.fn() })
+  const header = () => screen.getByRole('heading', { level: 1, name: HEADER_H1 }).parentElement as HTMLElement
+  const inHeader = (name: string) => within(header()).queryByRole('button', { name }) as HTMLButtonElement | null
+  const guideInHeader = () => within(header()).queryByRole('link', { name: CONNECT_GUIDE })
+
+  it.each<LoopbackState>(['granted', 'unsupported'])(
+    'AC-10813.1: 확장이 없고 크롬 허용이 %s(unsupported = 옛 크롬 unknown)면 허용 답이 온 뒤 runtime 없이 읽기를 부른다 — 크롬 묻는 창을 띄우지 않는다',
+    async (state) => {
+      const fake = allow(state)
+      draw()
+      // 허용 답 전: 읽지 않고 연결 전 모양 그대로
+      expect(readBitDays).not.toHaveBeenCalled()
+      expectBeforeConnect()
+      await settle()
+      expect(readBitDays).toHaveBeenCalledTimes(1)
+      const { deps } = reads[0]!
+      expect(deps.runtime).toBeUndefined()
+      expect(deps.today).toBe(TODAY)
+      expect(deps.createWorker).toBe(createStatsWorker)
+      expect(deps.signal?.aborted).toBe(false)
+      expect(bigLine().textContent).toBe(READ_H1)
+      await answer(days())
+      expectNumbersShown(64, 9, 55)
+      expect(fake.request).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each<LoopbackState>(['prompt', 'denied'])(
+    'AC-10813.1: 확장이 없고 크롬 허용이 %s면 읽지 않고 연결 전 모양 그대로다 — 창구를 열지 않고 크롬 묻는 창도 띄우지 않는다',
+    async (state) => {
+      const fake = allow(state)
+      const helper = installFakeHelper()
+      draw()
+      await settle()
+      expect(fake.query).toHaveBeenCalled()
+      expect(readBitDays).not.toHaveBeenCalled()
+      expect(helper.sockets).toHaveLength(0)
+      expect(fake.request).not.toHaveBeenCalled()
+      expectBeforeConnect()
+      noText(READ_H1)
+    },
+  )
+
+  it('AC-10813.1·AC-2701.7: 저장 숫자 화면 머리 줄 — 허용 답 전(첫 그림)은 "비트 PC 연결 안내"이고, granted 답이 오면 [비트에서 다시 읽기]로 바뀌며 누르면 다시 읽는다', async () => {
+    allow('granted')
+    const user = userEvent.setup({ advanceTimers: () => {} })
+    render(<BitDashboard today={TODAY} initial={SAVED} savedRefresh={refresh()} />)
+    expect(guideInHeader()).toBeTruthy()
+    expect(inHeader(BIT_REREAD)).toBeNull()
+    await settle()
+    await answer(NOT_READY)
+    expect(guideInHeader()).toBeNull()
+    const bit = inHeader(BIT_REREAD)!
+    expect(bit.disabled).toBe(false)
+    expect(inHeader(SAVED_REFRESH)).toBeTruthy()
+    await user.click(bit)
+    await settle()
+    expect(readBitDays).toHaveBeenCalledTimes(2)
+    expect(reads[1]!.deps.runtime).toBeUndefined()
+  })
+
+  it.each<LoopbackState>(['prompt', 'denied'])('AC-10813.1·AC-2701.7: 허용이 %s면 저장 숫자 화면 머리 줄은 답이 온 뒤에도 "비트 PC 연결 안내"다', async (state) => {
+    allow(state)
+    render(<BitDashboard today={TODAY} initial={SAVED} savedRefresh={refresh()} />)
+    await settle()
+    expect(guideInHeader()?.getAttribute('href')).toBe(CONNECT_CHECK)
+    expect(inHeader(BIT_REREAD)).toBeNull()
+    expect(readBitDays).not.toHaveBeenCalled()
+  })
+
+  it('AC-10813.1·AC-601.16: 읽은 뒤 허용이 막혔는데 [비트에서 다시 읽기]를 누르면 읽지 않고 "읽을 수 없음" 안내와 연결 안내로 바뀐다', async () => {
+    const fake = allow('granted')
+    const user = userEvent.setup({ advanceTimers: () => {} })
+    render(<BitDashboard today={TODAY} initial={SAVED} savedRefresh={refresh()} />)
+    await settle()
+    await answer(days())
+    fake.set('denied')
+    await user.click(inHeader(BIT_REREAD)!)
+    await settle()
+    expect(readBitDays).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status').textContent).toContain(UNREADABLE)
+    expect(guideInHeader()).toBeTruthy()
+    expect(inHeader(BIT_REREAD)).toBeNull()
+    expectNumbersShown(64, 9, 55) // 읽은 숫자는 그대로
+  })
+
+  it('AC-10813.1: 서버 그림은 허용과 상관없이 지금처럼 연결 안내이고 허용을 묻지도 읽지도 않는다', () => {
+    const fake = allow('granted')
+    const html = renderToStaticMarkup(<BitDashboard today={TODAY} initial={SAVED} savedRefresh={refresh()} />)
+    expect(html).toContain(CONNECT_GUIDE)
+    expect(html).not.toContain(BIT_REREAD)
+    expect(fake.query).not.toHaveBeenCalled()
+    expect(readBitDays).not.toHaveBeenCalled()
   })
 })
 
@@ -2102,7 +2218,11 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
 
     const port = new FakePort({ hello: result(HELLO_OK), 'bit.check': result(CHECK_OK), 'stats.rows': chunkEnd, ...script })
     vi.stubGlobal('chrome', { runtime: { connect: () => port } satisfies ChromeRuntimeLike })
+    return { port, ...statsWorker(view), commands: () => port.sent.map((request) => request.cmd) }
+  }
 
+  /** 가짜 통계 Worker: 통로 포트로 끝(end)을 받고 불러오기 요청이 오면 view로 답한다 */
+  function statsWorker(view: StatsLoaded) {
     const loads: StatsLoadRequest[] = []
     let ended = false
     const worker = {
@@ -2130,8 +2250,41 @@ describe('끝까지 잇기 (진짜 readBitDays)', () => {
     }
     vi.mocked(createStatsWorker).mockReset()
     vi.mocked(createStatsWorker).mockReturnValue(worker as unknown as StatsWorkerLike as Worker)
-    return { port, worker, loads, commands: () => port.sent.map((request) => request.cmd) }
+    return { worker, loads }
   }
+
+  // 확장 없이 바로 잇기(spec helper-direct AC-10813.1): 크롬 허용이 granted면 가짜 도우미 창구(WebSocket, HELPER_URL)로 같은 차례를 읽어 그린다
+  it('AC-10813.1: 확장이 없고 크롬 허용이 granted면 도우미 창구(HELPER_URL)로 hello → bit.check → stats.rows를 읽어 일 숫자를 그리고 창구를 닫는다', async () => {
+    const real = await vi.importActual<typeof import('./readBitDays')>('./readBitDays')
+    vi.mocked(readBitDays).mockImplementation(real.readBitDays)
+    vi.stubGlobal('chrome', undefined)
+    const loopback = fakeLoopback('granted')
+    try {
+      const helper = installFakeHelper({
+        answer: answerBy({
+          hello: [{ type: 'result', data: DIRECT_HELLO }],
+          'bit.check': [{ type: 'result', data: CHECK_OK }],
+          'stats.rows': [
+            { type: 'chunk', seq: 0, data: '{"visits":[]}' },
+            { type: 'end', count: 1, bytes: 13, sha256: 'a'.repeat(64) },
+          ],
+        }),
+      })
+      const t = statsWorker(VIEW)
+      draw()
+      await screen.findByText('오늘 지금까지 환자 64명이 왔습니다.')
+      expect(helper.cmds()).toEqual(['hello', 'bit.check', 'stats.rows'])
+      expect(helper.sockets).toHaveLength(1)
+      expect(helper.last()!.url).toBe(HELPER_URL)
+      expect(helper.last()!.phase).toBe('closed')
+      expect(t.loads[0]).toMatchObject({ from: '2026-07-25', to: TODAY, today: TODAY, closeToday: false })
+      expect(t.worker.terminate).toHaveBeenCalledTimes(1)
+      expect(loopback.request).not.toHaveBeenCalled()
+      expectOnlyAiRead()
+    } finally {
+      loopback.restore()
+    }
+  })
 
   it('AC-601.1·AC-601.8·AC-601.9: 열면 stats.rows(오늘 100일 전 ~ 오늘)를 Worker로 읽어 일 숫자만 그리고, 통로를 닫고 Worker를 끝내며, 서버 요청이 없다', async () => {
     const t = await wire()

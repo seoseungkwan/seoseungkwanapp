@@ -11,11 +11,13 @@ import { UisUpload } from '@/components/uisarang/UisUpload'
 import { useUisUpload } from '@/components/uisarang/useUisUpload'
 import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
+import { NO_STAY_CODES, type StayCodes } from '@/lib/analytics/board/stays'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
 import { createRevenueStore } from '@/lib/storage/revenue'
 import { readRxPicks } from '@/lib/storage/rxPicks'
+import { addStayCode, readStayCodes, removeStayCode } from '@/lib/storage/stayCodes'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
@@ -35,6 +37,8 @@ import { boardPeriod, DEFAULT_PICK, periodChoices, statsChoiceOf, wantOf, type P
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
 import { StatsBoard } from './board/StatsBoard'
+import { StayCodesContext } from './board/stay/context'
+import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
@@ -127,6 +131,7 @@ function splitSpan(range: StatsRange): DateRange {
 // 처방별 답 · 비트 세 칸 답. 어느 불러오기의 어느 기간 답인지 함께 둔다(앞 기간 숫자를 지금 숫자처럼 쓰지 않으려고)
 type SplitAnswer = DateRange & { loads: number; view: RxSplitView | null; error: ErrorCode | null }
 const DOCTOR_LINE_STORE: DoctorLineStore = { read: () => readDoctorLines(), add: (line) => addDoctorLine(line), remove: (id) => removeDoctorLine(id) }
+const STAY_STORE: StayCodeStore = { read: () => readStayCodes(), add: (kind, code) => addStayCode(kind, code), remove: (code) => removeStayCode(code) }
 type BitAnswer = DateRange & { loads: number; prevFrom: string; prevTo: string; lines: DoctorLines; view: BitSectionsView | null; error: ErrorCode | null }
 
 // 저장하지 않은 불러오기의 안내(비트는 확인 건수, 파일은 건수)
@@ -350,6 +355,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
   const { state, helloError, retry, load, split, sections, injWeek, board, revenueDays, helperVersion } = useStatsWorker()
+  // 102 환자가 머문 시간 고른 코드(new-stay design.md '화면'): 한 번 읽어 문맥으로 카드에 주고, Worker board 묻기(탭 · 보고 기간)에 얹는다.
+  // 읽기 전 · 실패면 빈 코드로 묻는다. 코드가 바뀌면 손잡이도 바뀌어 두 곳이 그 자리에서 다시 묻는다
+  const stayCodes = useStayCodes(STAY_STORE)
+  const stayReady = stayCodes.state === 'ready'
+  const stayAsk = useMemo<StayCodes>(() => (stayReady ? { view: [...stayCodes.view], skip: [...stayCodes.skip] } : NO_STAY_CODES), [stayReady, stayCodes.view, stayCodes.skip])
+  const boardAsk = useMemo<typeof board>(() => (ask) => board({ ...ask, stay: stayAsk }), [board, stayAsk])
   const groups = useStatsRxGroups(data.input?.days ?? NO_DAYS)
   const sunap = useStatsSunap(range, groups)
   const sunapDefs = sunap.defs
@@ -523,7 +534,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     helperVersion,
     snapTotals: snapOn || snapBit ? (snapKey?.board ?? null) : null,
     loads,
-    board,
+    board: boardAsk,
     own: !readOnly,
     peerKey: want.kind === 'key' ? want.key : null,
   })
@@ -724,7 +735,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     : {}
 
   // 통계 바탕(first90 AC-4411.1): 맨 바깥 표시 하나만 둔다(회색은 globals.css의 #main:has(이 표시)가 칠한다)
-  return (
+  const screen = (
     <div data-st-canvas="">
       <h1 className="text-title font-semibold text-ink">통계</h1>
       {/* 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 칩 뒤 [이 기간 불러오기] = 불러오기 줄 단추와 같은 일(AC-10027.7) */}
@@ -855,7 +866,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               savedAt={savedAt}
               months={snapMonths}
               loads={loads}
-              board={loads > 0 ? board : null}
+              board={loads > 0 ? boardAsk : null}
               helperVersion={helperVersion}
               groups={groups}
               clinicName={hospitalName}
@@ -893,4 +904,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       <ShortNotice notice={notice} />
     </div>
   )
+  // 102 카드 부품이 고른 코드를 읽고 쓰는 문맥(new-stay) — 탭 · 보고 미리 보기 카드가 함께 쓴다
+  return <StayCodesContext.Provider value={stayCodes}>{screen}</StayCodesContext.Provider>
 }

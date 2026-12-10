@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>시안 · 비트 PC 연결 — 확장 없이 도우미와 바로</title>
+<style>
+/* 글꼴: 앱과 같은 Pretendard 세 굵기(저장소 안 파일). 못 읽으면 맑은 고딕으로 그린다 */
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+/* 토큰: src/app/globals.css :root 그대로 */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --faint: #9CA3AF; --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3;
+  --font-ui: 'AppPretendard', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --r-control: 4px; --r-float: 8px;
+  --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: var(--surface); }
+body { color: var(--ink); font: 400 14px/22px var(--font-ui); word-break: keep-all; overflow-wrap: break-word; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol, li, dl, dt, dd { margin: 0; padding: 0; }
+button { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+svg.ic { display: block; flex: none; }
+
+/* ===== 시안 전용 띠 (실제 화면에는 없음) ===== */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { font-size: 15px; font-weight: 600; }
+.mhead .ex { margin-left: 6px; padding: 1px 7px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 600; }
+.mdesc { font-size: 13px; color: var(--muted); }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); white-space: nowrap; }
+.seg a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.seg .gap { width: 12px; }
+.mnote { font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mnote .mbtn { margin-left: 6px; padding: 0 8px; height: 22px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface); font-size: 12px; line-height: 20px; color: var(--ink-2); cursor: pointer; }
+/* 바뀌는 곳 표시(시안 전용) */
+body.mark .chg { outline: 2px dashed #D97706; outline-offset: 3px; border-radius: 2px; }
+body.mark .chg .chg { outline: none; }
+
+/* ===== 앱 틀 (AppShell·TabBar) ===== */
+.app { position: relative; }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand span { font-size: 16px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+.top-r { display: flex; align-items: center; gap: 16px; }
+.clock { font-size: 13px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+.acct { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; }
+.acct .ic { color: var(--muted); }
+.tabsbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.tabs-row { max-width: 1280px; margin: 0 auto; display: flex; }
+.strip { flex: 1; min-width: 0; display: flex; padding: 0 24px; }
+.strip > :first-child { margin-left: -12px; }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px; font-size: 14px; line-height: 22px; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-radius: var(--r-control); border: 0; background: none; }
+.tab.on { color: var(--ink); font-weight: 600; }
+.tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.morewrap { flex: none; display: flex; margin-right: 12px; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; }
+
+/* ===== 공용 모양 (components/ui/classes.ts ds) ===== */
+.col { display: flex; flex-direction: column; gap: 16px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.chip-n { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip-a { background: var(--accent-soft); color: var(--accent-strong); }
+.chip-pos { background: var(--positive-soft); color: var(--positive); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.btn-sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn-pri { background: var(--accent); color: var(--surface); }
+.btn-pri:hover { background: var(--accent-strong); }
+.btn-sec { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.btn-sec:hover { background: var(--canvas); }
+.meta { font-size: 13px; line-height: 20px; color: var(--muted); }
+.help { font-size: 12px; line-height: 16px; color: var(--muted); }
+.count { white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted); }
+.panel { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.p-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+.p-t { font-size: 16px; line-height: 24px; font-weight: 600; }
+.p-b { padding: 16px 20px 20px; }
+
+/* ===== 비트 PC 연결 (SetupScreen·StepGuide) ===== */
+.pcnote { margin-bottom: 4px; display: flex; gap: 8px; padding: 12px 16px; border-radius: var(--r-control); background: var(--accent-soft); color: var(--ink); }
+.pcnote .ic { margin-top: 2px; color: var(--accent-strong); }
+.pcnote b { font-weight: 600; }
+.pcnote p + p { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.head { display: flex; flex-direction: column; gap: 12px; }
+.h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.subnav { display: flex; border-bottom: 1px solid var(--line); }
+.sub { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.sub:first-child { margin-left: -12px; }
+.sub.on { color: var(--ink); font-weight: 600; }
+.sub.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
+.newb { border-radius: var(--r-float); background: var(--accent-soft); padding: 0 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--accent-strong); }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); }
+.line .right { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.steps { list-style: none; display: flex; flex-direction: column; }
+.step { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.step:last-child { border-bottom: 0; padding-bottom: 4px; }
+.num { grid-column: 1; grid-row: 1; align-self: start; margin-top: 1px; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--line-strong); border-radius: var(--r-control); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.st-t { grid-column: 2; grid-row: 1; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink); }
+.step.wait .st-t { color: var(--ink-2); }
+.st-s { grid-column: 3; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: flex-end; gap: 4px 8px; text-align: right; font-size: 13px; line-height: 20px; color: var(--ink-2); min-width: 0; }
+.st-d { grid-column: 2; grid-row: 2; margin-top: 2px; color: var(--ink-2); }
+.gbox { grid-column: 2 / 4; grid-row: 3; margin-top: 12px; padding: 16px; border-radius: var(--r-control); background: var(--canvas); }
+.gbox p { color: var(--ink-2); }
+.gline { grid-column: 2 / 4; grid-row: 3; margin-top: 12px; font-weight: 500; color: var(--ink); }
+.acts { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 12px; row-gap: 8px; font-size: 13px; line-height: 20px; }
+.kv dt { color: var(--muted); }
+.kv dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; color: var(--ink-2); }
+.kv dd.ok { color: var(--positive); font-weight: 500; }
+.keep { display: grid; gap: 8px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.keep li::marker { color: var(--muted); }
+
+/* ===== 예시 그림: 크롬 주소창과 크롬이 띄우는 창 (화면 코드 아님, ?s=prompt만) ===== */
+.fake { position: relative; z-index: 5; }
+.fbar { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 20px; background: #DEE1E6; border-bottom: 2px dashed #9CA3AF; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; }
+.fbar .addr { display: inline-flex; align-items: center; gap: 8px; height: 28px; width: 520px; padding: 0 12px; border-radius: 14px; background: #fff; font-size: 13px; color: #202124; }
+.fbar .addr .ic { color: #5F6368; }
+.fbar .tag, .bubble .tag { padding: 0 6px; border-radius: 4px; background: #4B5563; color: #fff; font-size: 11px; line-height: 18px; font-weight: 600; font-family: var(--font-ui); white-space: nowrap; }
+.bubble { position: absolute; top: 44px; left: 24px; width: 400px; padding: 12px 14px 10px; border: 2px dashed #9CA3AF; border-radius: 8px; background: #F1F3F4; box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); font-family: 'Segoe UI', 'Malgun Gothic', sans-serif; color: #202124; }
+.bubble .w1 { font-size: 13px; line-height: 18px; }
+.bubble .w2 { margin-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+.bubble .w2 .ic { color: #5F6368; }
+.bubble .w3 { margin-top: 10px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.bubble .w3 .tag { margin-right: auto; }
+.bubble .w3 span.b { display: inline-flex; align-items: center; height: 28px; padding: 0 14px; border-radius: 14px; font-size: 13px; font-weight: 500; border: 1px solid #DADCE0; background: #fff; color: #0B57D0; }
+.bubble .w3 span.go { background: #0B57D0; border-color: #0B57D0; color: #fff; }
+</style>
+</head>
+<body class="mark">
+<div class="mhead"><div class="mhead-in">
+  <div><b>비트 PC 연결 시안 — 크롬 확장 없이 도우미와 바로 이야기하기</b><span class="ex">시안 전용 띠</span>
+    <span class="mdesc">이 회색 띠는 시안에서만 보여요(만들지 않음). 아래 단추로 상황을 바꿔 보세요. 의원 이름·번호·시각·판 번호는 모두 지어낸 값이에요.</span></div>
+  <div class="seg" id="seg"></div>
+  <div class="mnote" id="mnote"></div>
+</div></div>
+
+<div class="app">
+  <div id="fake"></div>
+  <header class="top"><div class="top-in">
+    <div class="brand"><svg class="logo" aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg><span id="clinic"></span></div>
+    <div class="top-r"><span class="clock">2026년 12월 10일 (목) 10:24 (KST)</span><span class="acct" id="acct"></span></div>
+  </div></header>
+  <nav class="tabsbar" aria-label="메뉴"><div class="tabs-row"><div class="strip" id="tabs"></div><div class="morewrap" id="more"></div></div></nav>
+  <main id="main"></main>
+</div>
+
+<script>
+const CLINIC = '예시정형외과의원'
+const NOW = '12월 10일 (목) 10:24'
+const INST = '3123****' // 요양기관기호 뒤 4자리 가림(지어낸 번호)
+const HELPER_META = '0.19.0 · 1.2MB · 12월 9일 올림'
+
+// 아이콘(공용 Icon과 같은 그림, 16 칸)
+const ICONS = {
+  check: '<path d="m3.5 8.25 2.9 2.9 6.1-6.65"/>',
+  chev: '<path d="m4.75 6.25 3.25 3.25 3.25-3.25"/>',
+  user: '<circle cx="8" cy="5.5" r="2.75"/><path d="M2.75 14c.6-2.5 2.7-3.9 5.25-3.9s4.65 1.4 5.25 3.9"/>',
+  monitor: '<rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1"/><path d="M5.5 13.75h5M8 11.25v2.5"/>',
+}
+const ic = (n, s = 16) => `<svg class="ic" aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+// 단계 이름·설명
+// 확장 없이(새): 글자는 명세 그대로
+const DIRECT = [
+  ['크롬에서 허용', '처음 한 번, 크롬이 "이 기기의 다른 앱과 서비스에 접근"을 물어요. [허용]을 누르면 우리 사이트가 이 PC의 도우미와 이야기해요.'],
+  ['도우미 설치', '비트를 읽고 메모를 넣는 윈도우 프로그램이에요. 한 번만 설치하면 새 판은 저절로 바뀌어요. 설치할 때 윈도우가 경고를 띄워도 정상이에요.'],
+  ['연결', '우리 사이트와 도우미가 이어졌는지 봐요.'],
+  ['비트 자료 읽기', '비트를 읽기만 해요. 비트 자료를 고치지 않아요.'],
+  ['요양기관기호 확인', '요양기관기호(심평원이 우리 의원에 준 번호)로 이 PC의 비트가 우리 의원 것인지 봐요.'],
+]
+// 확장이 있을 때(지금 그대로, src/components/claim/setup/steps.ts)
+const EXT = [
+  ['크롬 확장 프로그램 설치', '크롬에 붙이는 작은 프로그램이에요. 우리 사이트와 도우미를 이어 줘요.'],
+  ['도우미 설치', '비트를 읽고 메모를 넣는 윈도우 프로그램이에요. 설치할 때 윈도우가 경고를 띄워도 정상이에요.'],
+  ['연결', '우리 사이트, 확장 프로그램, 도우미가 서로 이어졌는지 봐요.'],
+  ['비트 자료 읽기', '비트를 읽기만 해요. 비트 자료를 고치지 않아요.'],
+  ['요양기관기호 확인', '요양기관기호(심평원이 우리 의원에 준 번호)로 이 PC의 비트가 우리 의원 것인지 봐요.'],
+]
+// 확장 없이 새로 바뀌는 단계(바뀐 곳 표시용): 1번 전체, 2번·3번 설명
+const DIRECT_CHANGED = { 0: 'row', 1: 'desc', 2: 'desc' }
+
+// 칩: 지금 표(steps.ts stepChip) 그대로
+const CHIP = {
+  wait: '<span class="chip chip-n">대기</span>',
+  checking: '<span class="chip chip-a">확인 중</span>',
+  todo: '<span class="chip chip-a">할 차례</span>',
+  ok: `<span class="chip chip-pos">${ic('check', 12)}완료</span>`,
+}
+
+const retryBtn = '<button type="button" class="btn btn-sec">다시 확인</button>'
+
+// 안내(단계 줄 아래)
+const GUIDE = {
+  // 크롬이 묻는 중: 상자 없이 한 줄
+  prompt: '<p class="gline chg">주소창 아래에 뜬 크롬 창에서 [허용]을 눌러 주세요.</p>',
+  // 크롬이 막음: 안내 상자 + [다시 확인]
+  denied: `<div class="gbox chg"><p>크롬이 막아 두었어요. 주소창 왼쪽 아이콘 → [사이트 설정]에서 '로컬 네트워크 액세스'를 [허용]으로 바꾼 뒤 [다시 확인]을 눌러 주세요.</p>`
+        + `<div class="acts">${retryBtn}</div></div>`,
+  // 도우미 없음: 안내 상자 + [도우미 내려받기](주, 옆에 판·크기·올린 날) + [다시 확인]
+  helper: '<div class="gbox chg"><p>내려받은 파일을 풀고 install.cmd를 두 번 누르세요. 설치가 끝나면 도우미가 저절로 켜지고, 컴퓨터를 켤 때마다 저절로 켜져요.</p>'
+        + `<div class="acts"><button type="button" class="btn btn-pri">도우미 내려받기</button><span class="meta">${HELPER_META}</span>${retryBtn}</div></div>`,
+}
+
+// 상황 7가지
+// steps: [상태, 옆 글(note), 안내] · mode: direct(확장 없음) | ext(확장 있음)
+const OK_NOTES_EXT = (helperVer) => [['ok', '버전 0.6.0'], ['ok', `버전 ${helperVer}`], ['ok', '이어졌어요'], ['ok', '읽을 수 있어요'], ['ok', '등록한 의원과 같아요']]
+const STATES = {
+  prompt: {
+    label: '1 크롬이 묻는 중', mode: 'direct', first: true, bubble: true,
+    note: '확장 없이 처음 열었을 때예요. 크롬이 [허용]을 묻는 중이라 1단계가 "확인 중"이에요. 맨 위 회색 주소창과 왼쪽 위 회색 점선 상자는 크롬을 흉내 낸 <b>예시 그림</b>이에요(우리가 만드는 화면이 아님).',
+    steps: [['checking', null, 'prompt'], ['wait'], ['wait'], ['wait'], ['wait']],
+  },
+  denied: {
+    label: '2 크롬이 막음', mode: 'direct', first: true,
+    note: '크롬 창에서 [차단]을 눌렀거나 크롬 설정에서 막혀 있을 때예요. 빨강이 아니라 "할 차례"로 고치는 길을 알려요.',
+    steps: [['todo', null, 'denied'], ['wait'], ['wait'], ['wait'], ['wait']],
+  },
+  nohelper: {
+    label: '3 도우미 없음', mode: 'direct', first: true,
+    note: '크롬 허용은 됐는데 이 PC에 도우미가 아직 없을 때예요.',
+    steps: [['ok'], ['todo', null, 'helper'], ['wait'], ['wait'], ['wait']],
+  },
+  ready: {
+    label: '4 다 됨', mode: 'direct', ready: true,
+    note: '확장 없이 다섯 단계가 모두 된 모습이에요.',
+    steps: [['ok'], ['ok', '0.19.0 · 새 판은 저절로 바뀌어요', null, true], ['ok', '이어졌어요'], ['ok', '읽을 수 있어요'], ['ok', '등록한 의원과 같아요']],
+  },
+  updating: {
+    label: '5 새 판으로 바뀌는 중', mode: 'direct', ready: true,
+    info: '도우미가 곧 저절로 새 판(0.19.1)으로 바뀌어요. 따로 할 일은 없어요.',
+    note: '다 된 상태에서 도우미가 새 판을 찾았을 때예요. 빨강이 아닌 안내 한 줄만 보이고, 누를 단추가 없어요.',
+    steps: [['ok'], ['ok', '0.19.0', null, true], ['ok', '이어졌어요'], ['ok', '읽을 수 있어요'], ['ok', '등록한 의원과 같아요']],
+  },
+  oldhelper: {
+    label: '6 옛 도우미 · 확장 있음', mode: 'ext', ready: true, oldHelper: true,
+    note: '지금처럼 확장이 깔린 PC에 옛 도우미(0.18.2)가 있을 때예요. 단계 글은 지금 그대로이고, "새 도우미가 있어요" 줄 끝에 한 문장이 더해져요.',
+    steps: OK_NOTES_EXT('0.18.2'),
+  },
+  ext: {
+    label: '7 확장 있음 · 새 도우미', mode: 'ext', ready: true,
+    info: '이제 크롬 확장 프로그램은 없어도 돼요. 지우면 크롬이 처음 한 번 [허용]을 물어요.',
+    note: '확장이 깔린 PC에 새 도우미(0.19.0)가 있을 때예요. 지금처럼 확장으로 이어지고, 안내 한 줄만 더해져요.',
+    steps: OK_NOTES_EXT('0.19.0'),
+  },
+}
+
+const params = new URLSearchParams(location.search)
+const S = STATES[params.get('s')] ? params.get('s') : 'prompt'
+const st = STATES[S]
+if (params.get('mark') === '0') document.body.classList.remove('mark')
+
+// 시안 띠
+document.getElementById('seg').innerHTML = Object.entries(STATES)
+  .map(([k, v]) => `<a href="?s=${k}" title="s=${k}"${k === S ? ' aria-current="true"' : ''}>${esc(v.label)}</a>`).join('')
+const markOn = document.body.classList.contains('mark')
+document.getElementById('mnote').innerHTML = `<b>?s=${S}</b> · ${st.note} `
+  + `<span style="color:#92400E">노란 점선 = 지금 화면과 달라지는 곳(시안에서만 보임).</span>`
+  + `<a class="mbtn" href="?s=${S}${markOn ? '&mark=0' : ''}">${markOn ? '점선 끄기' : '점선 켜기'}</a>`
+
+// 앱 틀
+document.getElementById('clinic').textContent = CLINIC
+document.getElementById('acct').innerHTML = `${ic('user')}manager@example.com${ic('chev')}`
+document.getElementById('tabs').innerHTML = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
+  .map((t) => `<a href="#" class="tab">${t}</a>`).join('')
+document.getElementById('more').innerHTML = `<button type="button" class="tab on">더보기 · 설정${ic('chev')}</button>`
+
+// 본문
+const direct = st.mode === 'direct'
+const TEXT = direct ? DIRECT : EXT
+
+function stepRow(i) {
+  const [status, note, guide, noteChanged] = st.steps[i]
+  const [title, desc] = TEXT[i]
+  const ch = direct ? DIRECT_CHANGED[i] : undefined
+  const rowCls = `step${status === 'wait' ? ' wait' : ''}${ch === 'row' ? ' chg' : ''}`
+  const noteHtml = status === 'ok' && note ? `<span${noteChanged ? ' class="chg"' : ''}>${esc(note)}</span>` : ''
+  return `<li class="${rowCls}">`
+    + `<span class="num" aria-hidden="true">${i + 1}</span>`
+    + `<h3 class="st-t">${esc(title)}</h3>`
+    + `<div class="st-s">${CHIP[status]}${noteHtml}</div>`
+    + `<p class="st-d${ch === 'desc' ? ' chg' : ''}">${esc(desc)}</p>`
+    + (guide ? GUIDE[guide] : '')
+    + '</li>'
+}
+
+const allOk = st.steps.every((s) => s[0] === 'ok')
+const helperOk = st.steps[1][0] === 'ok'
+
+const pcNote = st.first
+  ? `<div class="pcnote">${ic('monitor')}<div><p><b>이 화면은 비트 PC의 크롬에서 열어요.</b></p>`
+    + '<p>비트 PC는 비트가 깔린 의원 PC예요. 집 PC나 휴대폰에서는 연결하지 않아도 돼요.</p></div></div>'
+  : ''
+
+const head = '<div class="head"><h1 class="h1">설정</h1><nav class="subnav" aria-label="설정 안 메뉴">'
+  + '<a href="#" class="sub">설정</a><a href="#" class="sub on" aria-current="page">비트 PC 연결</a>'
+  + '<a href="#" class="sub">구글 캘린더<span class="newb">새</span></a></nav></div>'
+
+const readyLine = allOk
+  ? `<div class="line"><span class="chip chip-pos">준비됨</span><span>이 PC에서 청구 화면을 쓸 수 있어요.</span>`
+    + `<span class="right"><span class="count">마지막 확인 ${NOW}</span><a href="#" class="btn btn-pri btn-sm">청구로 가기</a></span></div>`
+  : ''
+
+let infoLine = ''
+if (st.oldHelper) {
+  // 지금의 "새 도우미가 있어요" 줄 + 끝에 한 문장
+  infoLine = '<div class="line"><span>새 도우미가 있어요.</span><span class="help">지금 도우미로도 그대로 쓸 수 있어요.</span>'
+    + '<span class="help chg">이번 판을 설치하면 다음부터는 저절로 바뀌어요.</span>'
+    + `<span class="right"><button type="button" class="btn btn-sec">새 도우미 내려받기</button><span class="meta">${HELPER_META}</span></span></div>`
+} else if (st.info) {
+  infoLine = `<div class="line chg"><span>${esc(st.info)}</span></div>`
+}
+
+const steps = `<section class="panel"><div class="p-h"><h2 class="p-t">준비 순서</h2><span class="count">5단계</span></div>`
+  + `<div class="p-b"><ol class="steps">${[0, 1, 2, 3, 4].map(stepRow).join('')}</ol></div></section>`
+
+// 이 PC: 확장이 없으면 '크롬 확장 프로그램' 줄을 뺀다
+const NONE = '<dd>아직 없어요</dd>'
+const good = `<dd class="ok">${ic('check', 12)}맞아요</dd>`
+const kv = (direct ? '' : `<dt>크롬 확장 프로그램</dt>${good}`)
+  + `<dt>도우미</dt>${helperOk ? good : NONE}`
+  + `<dt>요양기관기호</dt>${allOk ? `<dd>${INST} · ${CLINIC}</dd>` : NONE}`
+  + `<dt>마지막 확인</dt>${allOk ? `<dd>${NOW}</dd>` : NONE}`
+const pc = `<section class="panel"><div class="p-h"><h2 class="p-t">이 PC</h2></div><div class="p-b"><dl class="kv${direct ? ' chg' : ''}">${kv}</dl></div></section>`
+const keep3 = direct
+  ? '<li class="chg">도우미는 이 비트 PC 한 대에만 설치해요.</li>'
+  : '<li>확장 프로그램과 도우미는 이 비트 PC 한 대에만 설치해요.</li>'
+const keep = '<section class="panel"><div class="p-h"><h2 class="p-t">이렇게 지켜요</h2></div><div class="p-b"><ul class="keep">'
+  + '<li>환자 자료는 이 PC 밖으로 나가지 않아요. 우리 사이트에는 건수와 설정만 가요.</li>'
+  + '<li>비트는 읽기만 해요. 메모를 넣을 때만 이 PC에 확인 창이 뜨고, 거기서 [확인]을 눌러야 들어가요.</li>'
+  + keep3 + '</ul></div></section>'
+
+document.getElementById('main').innerHTML = `<div class="col">${pcNote}${head}${readyLine}${infoLine}`
+  + `<div class="grid">${steps}<div class="side">${pc}${keep}</div></div></div>`
+
+// 예시 그림: 크롬 주소창과 크롬이 묻는 창(모양·글은 크롬 판마다 조금 달라요)
+if (st.bubble) {
+  ICONS.tune = '<path d="M2.5 5h6M11.5 5h2M2.5 11h2M7.5 11h6"/><circle cx="10" cy="5" r="1.5"/><circle cx="6" cy="11" r="1.5"/>'
+  document.getElementById('fake').innerHTML = '<div class="fake"><div class="fbar">'
+    + `<span class="addr">${ic('tune')}seoseungkwanapp.vercel.app/claim/setup</span>`
+    + '<span class="tag">예시 그림 · 크롬 주소창과 크롬이 띄우는 창 (우리가 만드는 화면 아님)</span></div>'
+    + '<div class="bubble"><p class="w1">seoseungkwanapp.vercel.app에서 다음 권한을 요청합니다</p>'
+    + `<p class="w2">${ic('monitor')}이 기기의 다른 앱과 서비스에 접근</p>`
+    + '<div class="w3"><span class="tag">예시 그림</span><span class="b">차단</span><span class="b go">허용</span></div></div></div>'
+}
+</script>
+</body>
+</html>

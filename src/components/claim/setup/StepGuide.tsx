@@ -12,6 +12,8 @@ import type { ProblemGuideKind, StepGuideKind } from './steps'
 // - HelperUpdateSteps: 도우미 업데이트 순서 글. 위 오류 상자(SetupAlert) 안에 넣는다
 // 단추는 기본 크기(36px), 768px 미만은 44px 전체 폭이다. 주 단추는 한 화면에 하나다
 // claim-learn(AC-9313.3): 확장 설치 안내 아래(상자 밖) "새로 고침" 한 줄과 [이 화면 새로 고침](보조) — 확장은 이 화면을 새로 열어야 알아본다. 상자 안 단추 둘은 그대로다
+// 확장 없이 바로 잇기(spec helper-direct AC-10807.2~.4, 시안 docs/mockups/helper-direct '.gline'·'.gbox'): 크롬이 묻는 중은 상자 없는 한 줄(body 500 ink),
+// 크롬에서 막힘은 상자(글 → [다시 확인]), 도우미 없음은 상자(글 → [도우미 내려받기]·옆 글 → [다시 확인]). 글은 시안 그대로
 
 type ActionProps = {
   storeUrl: string | null
@@ -67,6 +69,10 @@ export function ProblemActions({ kind, storeUrl, disabled, onRetry, onRegister }
 // 할 차례 안내 상자: 768px 미만은 번호 칸까지 전체(1~3), 이상은 이름 칸부터 끝까지(2~4). 단계 줄 격자의 넷째 줄(768px 이상 셋째 줄)
 const box =
   'col-start-1 col-end-3 row-start-4 mt-3 rounded-control bg-canvas p-4 max-md:p-3 md:col-start-2 md:col-end-4 md:row-start-3'
+/** 상자 대신 한 줄(시안 '.gline'): 상자와 같은 칸·위 12px, body 500 ink */
+const guideLine = 'col-start-1 col-end-3 row-start-4 mt-3 text-body font-medium text-ink md:col-start-2 md:col-end-4 md:row-start-3'
+/** 상자 안 글 한 단락(시안 '.gbox p') */
+const guideText = 'text-body text-ink-2'
 /** 상자 바로 아래 줄(같은 칸들, 다음 줄) */
 const belowBox = 'col-start-1 col-end-3 row-start-5 mt-2 flex flex-wrap items-center gap-2 md:col-start-2 md:col-end-4 md:row-start-4'
 
@@ -151,6 +157,29 @@ export function StepGuide({ kind, code, storeUrl, disabled, onRetry, onRegister 
       ]
       main = <RegisterButton label="처음 등록" disabled={disabled} onRegister={onRegister} />
       break
+    case 'asking':
+      return <p className={guideLine}>주소창 아래에 뜬 크롬 창에서 [허용]을 눌러 주세요.</p>
+    case 'allow':
+      return (
+        <div className={box}>
+          <p className={guideText}>
+            크롬이 막아 두었어요. 주소창 왼쪽 아이콘 → [사이트 설정]에서 &apos;로컬 네트워크 액세스&apos;를 [허용]으로 바꾼 뒤 [다시 확인]을 눌러 주세요.
+          </p>
+          <div className={actionsRow}>{retry}</div>
+        </div>
+      )
+    case 'install-helper-direct':
+      return (
+        <div className={box}>
+          <p className={guideText}>
+            내려받은 파일을 풀고 install.cmd를 두 번 누르세요. 설치가 끝나면 도우미가 저절로 켜지고, 컴퓨터를 켤 때마다 저절로 켜져요.
+          </p>
+          <div className={actionsRow}>
+            <DownloadButton kind="helper" label="도우미 내려받기" variant="primary" />
+            {retry}
+          </div>
+        </div>
+      )
     case 'retry': {
       const info = code && isErrorCode(code) ? errorInfo(code) : null
       return (

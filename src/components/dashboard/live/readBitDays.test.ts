@@ -4,6 +4,7 @@ import type { ChromeRuntimeLike, PortLike } from '@/types/bridge'
 import type { DayPayload } from '@/types/payload'
 import type { StatsLoaded, StatsLoadRequest, StatsWorkerMessage } from '@/types/stats'
 import { enterBackground } from '@/components/claim/bitLane'
+import { answerBy, DIRECT_HELLO, fakeLoopback, installFakeHelper } from '@/lib/helperLink/fakeHelper.test.data'
 import { requestLoad } from '@/workers/statsClient'
 import { LOOKBACK_DAYS, READ_TIMEOUT_MS, readBitDays, type StatsWorkerLike } from './readBitDays'
 
@@ -679,5 +680,47 @@ describe('readBitDays: 비트 통로 차례 (admin-view AC-8021.8)', () => {
     const release = enterBackground(vi.fn())
     expect(release).toEqual(expect.any(Function))
     release!()
+  })
+})
+
+// 확장 없이 바로 잇기(spec helper-direct AC-10804.5): runtime이 없어도 크롬 허용이 granted면 도우미 창구(가짜 WebSocket)로 읽는다.
+// 아직 안 물음(prompt)·막힘(denied)이면 창구를 열지 않는다(뒤에서 크롬 묻는 창을 띄우지 않음)
+describe('readBitDays: 확장 없이 바로 잇기 (helper-direct AC-10804.5)', () => {
+  it('AC-10804.5: runtime이 없고 크롬 허용이 granted면 도우미 창구로 hello → bit.check → stats.rows를 읽고 Worker에 넘긴 뒤 닫는다', async () => {
+    const loopback = fakeLoopback('granted')
+    try {
+      const helper = installFakeHelper({
+        answer: answerBy({
+          hello: [{ type: 'result', data: DIRECT_HELLO }],
+          'bit.check': [{ type: 'result', data: CHECK_OK }],
+          'stats.rows': [
+            { type: 'chunk', seq: 0, data: FAKE_CHUNK },
+            { type: 'end', count: 1, bytes: FAKE_CHUNK.length, sha256: SHA },
+          ],
+        }),
+      })
+      const fake = fakeWorker(loaded(VIEW))
+      await expect(readBitDays({ runtime: undefined, createWorker: () => fake.like, today: TODAY })).resolves.toEqual({ kind: 'days', days: [DAY] })
+      expect(helper.cmds()).toEqual(['hello', 'bit.check', 'stats.rows'])
+      expect(helper.sockets).toHaveLength(1)
+      expect(helper.last().phase).toBe('closed')
+      expect(fake.worker.terminate).toHaveBeenCalledTimes(1)
+      expect(loopback.request).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
+  })
+
+  it.each(['prompt', 'denied'] as const)('AC-10804.5: runtime이 없고 크롬 허용이 %s면 창구를 열지 않고 not-ready이며 Worker도 만들지 않는다', async (state) => {
+    const loopback = fakeLoopback(state)
+    try {
+      const helper = installFakeHelper()
+      const createWorker = vi.fn(() => fakeWorker(loaded(VIEW)).like)
+      await expect(readBitDays({ runtime: undefined, createWorker, today: TODAY })).resolves.toEqual({ kind: 'not-ready' })
+      expect(helper.sockets).toHaveLength(0)
+      expect(createWorker).not.toHaveBeenCalled()
+    } finally {
+      loopback.restore()
+    }
   })
 })

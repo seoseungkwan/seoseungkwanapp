@@ -274,7 +274,8 @@ public class MoneyHashReadTests
                 .Append(StatsSql.DoctorNamesSql)
                 .Concat(Months(StatsPayFake.NormalSql, StatsPayFake.ReceivableSql))
                 .Append(StatsDoseFake.Sql).Append(StatsBoardFake.SexSql).Append(StatsBoardFake.DxSql)
-                .Concat(Months(StatsBoardFake.NonPayNormalSql, StatsBoardFake.NonPayReceivableSql)),
+                .Concat(Months(StatsBoardFake.NonPayNormalSql, StatsBoardFake.NonPayReceivableSql))
+                .Append(StatsStayFake.Sql), // v8 머문 시간 줄(spec new-stay AC-10901.1)은 맨 끝에 한 번
             db.Sqls);
         var windows = new[] { "20260915 20261001", "20261001 20261021" };
         foreach (var sql in Normals)
@@ -311,16 +312,16 @@ public class MoneyHashReadTests
         }, result.NonPays.Select(p => new[] { p.Chart, p.Day, Cell(p.Amount) }));
     }
 
-    [Fact(DisplayName = "AC-10041.4 stats.rows 답은 지금과 같다: v 7 · 열쇠 차례 그대로, doctorDays · pays · nonPays 값 그대로이고 세션이 부른 정상수납 셋은 모두 힌트 단 글이다")]
+    [Fact(DisplayName = "AC-10041.4 stats.rows 답은 지금과 같다: v 8(spec new-stay AC-10901.3, v7 열쇠 뒤 맨 끝에 stays) · 열쇠 차례 그대로, doctorDays · pays · nonPays 값 그대로이고 세션이 부른 정상수납 셋은 모두 힌트 단 글이다")]
     public void StatsRowsReplyIsUnchanged()
     {
         using var rig = StatsFake.Clinic();
         rig.Session.Answer(MoneyHashFake.DoctorNormalSql, args => new[] { new object?[] { (string?)args["@day"], "D001 ", 50000m } });
         var root = Json.Parse(StatsRowsTests.Assemble(StatsRowsTests.Handle(rig, September)));
 
-        Assert.Equal(7, root.GetProperty("v").GetInt32());
+        Assert.Equal(8, root.GetProperty("v").GetInt32());
         Assert.Equal(
-            new[] { "v", "from", "to", "summary", "days", "patientDays", "codes", "rows", "report", "visits", "people", "doctors", "doctorDays", "pays", "doses", "sexes", "dx", "nonPays" },
+            new[] { "v", "from", "to", "summary", "days", "patientDays", "codes", "rows", "report", "visits", "people", "doctors", "doctorDays", "pays", "doses", "sexes", "dx", "nonPays", "stays" },
             Json.Keys(root));
         Assert.Equal(new[] { new[] { "20260901", "D001", "50000" }, new[] { "20260901", "D002", "1000" } }, Table(root.GetProperty("doctorDays")));
         Assert.Equal(new[] { new[] { StatsFake.Chart(1), "20260901", "30000" }, new[] { StatsFake.Chart(2), "20260901", "2000" } }, Table(root.GetProperty("pays")));

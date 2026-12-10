@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>환자가 머문 시간 카드 시안</title>
+<!--
+  통계 탭(/stats) › 운영·예약 › 언제 붐비나 묶음에 새 카드 102 '환자가 머문 시간'(new-stay) 시안. 한 파일(글꼴만 stats-board 시안처럼 src/app/fonts/를 상대 경로로 불러옴).
+  ?s=ready (기본: 처방 코드 안 고름) | filtered (볼 코드 1개 + 뺄 코드 2개) | old-helper (도우미 옛 판) | empty (이 기간 자료 없음)
+  &how=1 새 카드 [?] 설명을 열어 둠 · &type=0~3 전체·신환·90일초진·재진 · &q=글 코드 찾기 칸에 미리 넣어 둠
+  모양은 지금 앱(src/components/stats/board: BoardCard · Delta · viz/Charts BarsChart · viz/Blocks HeatBlock·Stat4Block·ProgressBlock · GroupBlock · pack)과
+  승인된 docs/mockups/stats-board/index.html 의 <style>을 따랐다. 옆 카드(70 · 69 · 75)는 지금 모양을 줄여 그렸다.
+  숫자 · 처방 코드는 모두 지어낸 값이다(샘플정형외과의원, 코드는 stats-board 시안의 가짜 코드). 오늘은 2026-12-10 (목)로 고정. 어디로도 보내지 않는다. PC 화면만(폰 모양 없음).
+  시안은 숫자를 네 가지(코드 안 고름 · 뺄 코드만 · 볼 코드만 · 둘 다)만 들고 있어, 어떤 코드를 골라도 그 경우의 숫자를 보인다.
+  '새 카드' 꼬리표와 노란 테두리는 시안에서만 보이는 표시다(앱에는 넣지 않음).
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+:root { --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+/* 앱 토큰(src/app/globals.css :root · 통계 탭 --st-*) */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1; --st-line-2: #CBD3DF;
+  --st-warn-ink: #975A16;
+  --st-h0: #F1F4F8; --st-h1: #DCE8FC; --st-h2: #B5CEF8; --st-h3: #7FA9F1; --st-h4: #3F7BE6; --st-h5: #1D4ED8;
+  --st-r: 14px; --st-r-sm: 8px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  --elev: 0 1px 2px rgb(17 24 39 / 6%), 0 6px 16px rgb(17 24 39 / 10%);
+  --mono: 'Cascadia Mono', Consolas, 'D2Coding', ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p { margin: 0; }
+svg { flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mdesc { font-size: 13px; line-height: 20px; color: var(--muted); }
+.seglinks { display: flex; flex-wrap: wrap; gap: 4px; }
+.seglinks a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seglinks a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+
+/* 앱 틀 */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+.navbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.nav-in { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 24px; }
+.nav-in > :first-child { margin-left: -12px; }
+.nav-in a { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.nav-in a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.nav-in a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+main { background: var(--st-canvas); }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; min-width: 0; }
+.wrap h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+
+/* 기간 줄 */
+.pline { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.pline .cap { font-weight: 600; color: var(--st-ink); }
+.pline b { font-weight: 600; color: var(--st-ink); }
+.sel { height: 32px; padding: 0 28px 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%235B6B82' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center; appearance: none; font-size: 13px; font-weight: 500; color: var(--st-ink-2); }
+.vsep { width: 1px; height: 20px; background: var(--st-line); }
+.stchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--positive-soft); color: var(--positive); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.stchip i { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); }
+.sp { flex: 1; }
+.btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; }
+.btn:hover { background: var(--canvas); }
+
+/* 탭 줄 */
+.stabs { margin: 16px -24px 0; padding: 8px 24px; display: flex; align-items: center; gap: 16px; background: var(--st-canvas); border-bottom: 1px solid var(--st-line); }
+.stabs-in { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.stab { height: 36px; padding: 0 14px; display: inline-flex; flex: none; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: none; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink-2); white-space: nowrap; }
+.stab:hover { background: var(--st-line); }
+.stab[aria-selected="true"] { background: var(--st-ink); color: #fff; }
+.stab .n { font-size: 11.5px; font-weight: 500; color: var(--st-muted); }
+.stab[aria-selected="true"] .n { color: #B8C4D8; }
+.stab.rep { margin-left: 6px; position: relative; }
+.stab.rep::before { content: ""; position: absolute; left: -5px; top: 9px; bottom: 9px; width: 1px; background: var(--st-line-2); }
+.plabel { flex: 1 1 0; min-width: 0; text-align: right; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.plabel b { font-weight: 600; color: var(--st-ink-2); }
+
+/* 왼쪽 차례 + 본문(lg 1024px부터 두 칸, 앱 StatsBoard TabBody와 같음) */
+.layout { margin-top: 20px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.toc { display: grid; gap: 2px; padding: 12px 8px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.toc-h { padding: 0 12px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--st-muted); }
+.toc a { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 34px; padding: 0 10px; border-radius: 6px; font-size: 13.5px; font-weight: 500; color: var(--st-ink-2); text-decoration: none; }
+.toc a:hover { background: var(--st-canvas); }
+.toc a.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.toc a span { font-size: 12px; color: var(--st-muted); font-weight: 500; }
+.toc-f { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--st-line); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; background: none; color: var(--accent); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; border-radius: var(--r); }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1023px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0; background: none; box-shadow: none; margin-bottom: 16px; }
+  .toc a { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 13px; }
+  .toc-f { margin: 0 0 0 auto; padding: 0; border: 0; }
+}
+.tabtop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.tabtop h2 { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--st-ink); }
+.tabtop span { font-size: 13px; color: var(--st-muted); }
+
+/* 위 4칸 */
+.sumrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.scell { position: relative; min-width: 0; padding: 14px 20px; }
+.scell + .scell::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--st-line); }
+.scell .l { display: block; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--st-ink-2); }
+.scell .v { margin-top: 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; white-space: nowrap; }
+.scell .v b { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--st-ink); }
+.scell .v b small { margin-left: 2px; font-size: 13px; color: var(--st-ink-2); }
+
+/* 묶음 */
+.grp { margin-top: 32px; }
+.grp-h { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 12px; }
+.grp-h h2 { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--st-ink); }
+.grp-h .gc { font-size: 12px; color: var(--st-muted); }
+.grp-h .tbtn { margin-left: auto; padding: 0; }
+.rows { display: flex; flex-direction: column; gap: 16px; }
+.row { display: grid; gap: 16px; }
+.row.m2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.row.full { grid-template-columns: minmax(0, 1fr); }
+.cut { padding: 14px 18px; border: 1px dashed var(--st-line-2); border-radius: var(--st-r); font-size: 13px; line-height: 20px; color: var(--st-muted); text-align: center; }
+
+/* 카드(BoardCard) */
+.card { position: relative; min-width: 0; display: flex; flex-direction: column; border-radius: var(--st-r); background: var(--surface); padding: 16px 20px; box-shadow: var(--st-card-shadow); }
+.card.mark { box-shadow: 0 0 0 2px #F6D58A, var(--st-card-shadow); }
+.head { display: flex; flex-wrap: wrap-reverse; align-items: flex-start; gap: 4px 6px; }
+.tl { display: flex; flex: 1 1 6rem; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 28px; }
+.tl h3 { margin-right: 2px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.tl .grow { flex: 1; min-width: 0; }
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; background: var(--st-h0); color: var(--st-muted); }
+.tag.new { border-radius: 4px; background: #FEF3C7; color: #92400E; font-weight: 600; }
+.acts { position: relative; margin-right: -8px; margin-left: auto; display: flex; flex: none; align-items: center; justify-content: flex-end; }
+.ib { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r); background: none; color: var(--st-muted); display: inline-grid; place-items: center; }
+.ib:hover { background: var(--st-canvas); color: var(--st-ink); }
+.ib[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+.rxs { height: 26px; max-width: 150px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 12px; color: var(--st-ink-2); }
+.how { margin-top: 8px; padding: 8px 12px; border-radius: var(--st-r-sm); background: var(--st-canvas); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.how b { display: block; font-weight: 600; color: var(--st-ink); }
+.hl { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.big { font-size: 28px; line-height: 36px; font-weight: 600; color: var(--st-ink); letter-spacing: -.01em; white-space: nowrap; }
+.big small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); }
+.phrase { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--st-ink); }
+.dl { font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.dl.cap { font-size: 12px; line-height: 16px; }
+.good { color: var(--positive); } .bad { color: var(--negative); }
+.note { margin-top: 6px; font-size: 14px; line-height: 22px; color: var(--st-ink-2); }
+.note b { margin-right: 4px; font-weight: 600; color: var(--st-ink); }
+.viz { margin-top: 12px; min-width: 0; }
+.cmp { margin-top: auto; padding-top: 12px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.cmp + .cmp { padding-top: 4px; margin-top: 0; }
+.g-svg { display: block; overflow: visible; }
+.g-svg text { font-family: var(--ui); }
+/* 열지도(HeatBlock) */
+.heat { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 3px; font-size: 12px; line-height: 16px; }
+.heat th { padding: 0 2px; font-weight: 500; color: var(--st-muted); text-align: center; white-space: nowrap; }
+.heat thead th:first-child { width: 64px; }
+.heat tbody th { text-align: left; color: var(--st-ink-2); }
+.heat td { height: 26px; text-align: center; white-space: nowrap; color: var(--st-ink); }
+.heat td.na { color: var(--st-muted); }
+.heat .h0 { background: var(--st-h0); } .heat .h1 { background: var(--st-h1); } .heat .h2 { background: var(--st-h2); }
+.heat .h3 { background: var(--st-h3); } .heat .h4 { background: var(--st-h4); color: #fff; } .heat .h5 { background: var(--st-h5); color: #fff; }
+
+/* ── 새 카드 안 ── */
+/* 처방 코드 고르기 띠(카드 제목 바로 아래) */
+.codes { margin-top: 10px; padding: 10px 12px; border-radius: var(--st-r-sm); background: var(--st-canvas); display: grid; gap: 8px; }
+.crow { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 10px; align-items: center; min-height: 28px; font-size: 13px; line-height: 20px; }
+.clab { font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.none { color: var(--st-muted); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px 0 9px; border: 1px solid; border-radius: 999px; font-size: 12.5px; line-height: 18px; white-space: nowrap; }
+.chip code { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.chip.view { border-color: #A9C2F5; background: var(--accent-soft); color: var(--accent-strong); }
+.chip.skip { border-color: #F1BFA5; background: var(--negative-soft); color: var(--negative); }
+.chip button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; display: inline-grid; place-items: center; }
+.chip button:hover { background: rgb(0 0 0 / 0.07); }
+.find { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.find label { position: relative; display: block; flex: 0 1 340px; min-width: 200px; }
+.find label svg { position: absolute; left: 9px; top: 7px; color: var(--st-muted); }
+.find input { width: 100%; height: 30px; padding: 0 10px 0 30px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; color: var(--st-ink); }
+.find input::placeholder { color: var(--faint); }
+.res-wrap:empty { display: none; }
+.res { margin-top: -2px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.res-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 36px; padding: 3px 6px 3px 10px; border-top: 1px solid var(--st-line); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.res-row:first-child { border-top: 0; }
+.res-row code { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--st-ink); }
+.res-row em { margin-left: 6px; font-style: normal; font-size: 12px; color: var(--st-muted); }
+.res-none { padding: 8px 10px; font-size: 13px; color: var(--st-muted); }
+.sbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 12px; line-height: 18px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.sbtn:hover:not(:disabled) { background: var(--canvas); }
+.sbtn.view:not(:disabled) { color: var(--accent-strong); }
+.sbtn.skip:not(:disabled) { color: var(--negative); }
+.sbtn:disabled { color: var(--faint); border-color: var(--line); }
+.csave { font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.hint { margin-top: 8px; display: flex; align-items: flex-start; gap: 6px; padding: 7px 12px; border-radius: var(--st-r-sm); background: var(--warning-soft); font-size: 13px; line-height: 20px; color: var(--st-warn-ink); }
+.hint svg { margin-top: 2px; }
+/* 위 네 칸(Stat4Block 모양) */
+.sub { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.cells { margin-top: 6px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.cell { min-width: 0; padding: 8px 12px; border: 0; border-radius: var(--st-r-sm); background: var(--st-canvas); text-align: left; box-shadow: inset 0 0 0 1px transparent; }
+.cell:hover { box-shadow: inset 0 0 0 1px var(--st-line-2); }
+.cell[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px #A9C2F5; }
+.cell .cl { display: block; font-size: 12px; line-height: 16px; color: var(--st-ink-2); }
+.cell[aria-pressed="true"] .cl { color: var(--accent-strong); font-weight: 600; }
+.cell .cv { margin-top: 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.cell .cv b { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.cell .cv b small { margin-left: 2px; font-size: 13px; font-weight: 600; color: var(--st-ink-2); }
+.cell .cs { display: block; font-size: 12px; line-height: 16px; color: var(--st-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 환자 종류 고르기(ds.segment) + 1시간 넘게(ProgressBlock 모양) */
+.trow { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.trow .tcap { font-size: 13px; color: var(--st-ink-2); }
+.seg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.seg button { height: 30px; padding: 0 12px; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { background: var(--canvas); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.over { margin-top: 12px; }
+.over-t { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 20px; }
+.over-t span { color: var(--st-ink-2); }
+.over-t b { margin-left: auto; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.over-t b small { margin-left: 4px; font-size: 13px; font-weight: 400; color: var(--st-muted); }
+.over-bar { position: relative; height: 10px; margin-top: 4px; overflow: clip; background: var(--st-h0); }
+.over-bar span { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+/* 요일별 · 시간대별 그림 둘 */
+.two { margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 1279px) { .two { grid-template-columns: minmax(0, 1fr); gap: 16px; } } /* 좁은 PC(1024px)에서는 그림 둘을 위아래로(글자가 작아지지 않게) */
+.two h4 { margin-bottom: 8px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--st-ink); }
+.two h4 span { margin-left: 4px; font-weight: 400; color: var(--st-muted); }
+.nobars { display: grid; place-items: center; min-height: 72px; padding: 12px; border: 1px dashed var(--st-line-2); border-radius: var(--st-r-sm); font-size: 13px; line-height: 20px; color: var(--st-muted); text-align: center; }
+.tabnote { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--st-muted); }
+
+.toast { position: fixed; left: 50%; bottom: 28px; z-index: 50; transform: translateX(-50%); max-width: 640px; padding: 10px 16px; border-radius: 8px; background: var(--st-ink); color: #fff; font-size: 13.5px; line-height: 20px; box-shadow: var(--elev); }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <b>시안 · 통계 › 운영·예약 › 언제 붐비나 묶음에 새 카드 '환자가 머문 시간'</b>
+  <p class="mdesc" id="mdesc"></p>
+  <nav class="seglinks" id="seglinks" aria-label="시안 상태"></nav>
+</div></div>
+<header>
+  <div class="top"><div class="top-in">
+    <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"></rect><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"></path></svg>샘플정형외과의원</div>
+    <div class="top-r"><span>2026년 12월 10일 (목) 09:20 (KST)</span><span class="acct">demo@example.com</span></div>
+  </div></div>
+  <nav class="navbar" aria-label="주 메뉴"><div class="nav-in"><a href="#">대시보드</a><a href="#" aria-current="page">통계</a><a href="#">청구</a><a href="#">환자</a><a href="#">매출</a><a href="#">더보기</a></div></nav>
+</header>
+<main><div class="wrap">
+  <h1>통계</h1>
+  <div class="pline">
+    <span class="cap">보는 기간</span>
+    <select class="sel" aria-label="보는 기간"><option>최근 30일</option><option>최근 7일</option><option>최근 90일</option><option>이번 달</option><option>지난달</option></select>
+    <span><b>11/10–12/9</b> · 지난 30일(10/11–11/9)과 비교</span>
+    <span class="vsep" aria-hidden="true"></span>
+    <span class="stchip"><i aria-hidden="true"></i>비트 PC 저장본 12/10 08:55</span>
+    <span class="sp"></span>
+    <button type="button" class="btn" data-toast="이 기간을 비트에서 다시 불러와요 (시안)">이 기간 불러오기</button>
+  </div>
+  <div class="stabs">
+    <div class="stabs-in" role="tablist" aria-label="통계 탭">
+      <button type="button" class="stab" role="tab" aria-selected="false">요약 <span class="n">8</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="false">매출 <span class="n">16</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="false">환자 <span class="n">15</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="false">재방문·끊김 <span class="n">14</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="false">진료·처방 <span class="n">9</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="false">원장님 <span class="n">15</span></button>
+      <button type="button" class="stab" role="tab" aria-selected="true">운영·예약 <span class="n">12</span></button>
+      <button type="button" class="stab rep" role="tab" aria-selected="false">보고 <span class="n">15</span></button>
+    </div>
+    <span class="plabel"><b>최근 30일</b> · 11/10–12/9 · 지난 30일과 비교</span>
+  </div>
+  <div class="layout">
+    <nav class="toc" aria-label="운영·예약 묶음">
+      <p class="toc-h">운영·예약 묶음</p>
+      <a href="#g-o1" class="on">언제 붐비나 <span>7</span></a>
+      <a href="#g-o1">예약 <span>5</span></a>
+      <div class="toc-f"><button type="button" class="tbtn">모두 접기</button></div>
+    </nav>
+    <div class="col" style="min-width:0">
+      <div class="tabtop"><h2>운영·예약</h2><span>카드 12개 · 묶음 2개</span></div>
+      <div class="sumrow" role="group" aria-label="운영·예약 위 4칸">
+        <div class="scell"><span class="l">하루 평균 내원</span><span class="v"><b>95<small>건</small></b><span class="dl good"><span aria-hidden="true">▲</span> 2건 +2.1%<span class="sr-only">늘어남</span></span></span></div>
+        <div class="scell"><span class="l">예약하고 안 온 비율 (11월)</span><span class="v"><b>6.2<small>%</small></b></span></div>
+        <div class="scell"><span class="l">예약 안 와서 놓친 매출</span><span class="v"><b>410<small>만원</small></b><span class="dl good"><span aria-hidden="true">▼</span> 60만원 −12.7%<span class="sr-only">줄어듦</span></span></span></div>
+        <div class="scell"><span class="l">예약하고 온 비율</span><span class="v"><b>54.8<small>%</small></b><span class="dl good"><span aria-hidden="true">▲</span> 52.9%→54.8%<span class="sr-only">늘어남</span></span></span></div>
+      </div>
+      <section class="grp" id="g-o1" aria-labelledby="g-o1-h">
+        <div class="grp-h"><h2 id="g-o1-h">언제 붐비나</h2><span class="gc">카드 7개</span><button type="button" class="tbtn" aria-expanded="true">접기<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:rotate(180deg)"><path d="m4 6 4 4 4-4"/></svg></button></div>
+        <div class="rows" id="rows"></div>
+      </section>
+    </div>
+  </div>
+</div></main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+(() => {
+'use strict';
+const Q = new URLSearchParams(location.search);
+const STATES = ['ready', 'filtered', 'old-helper', 'empty'];
+const S = STATES.includes(Q.get('s')) ? Q.get('s') : 'ready';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const nf = (n) => n.toLocaleString('en-US');
+const typeQ = Number(Q.get('type'));
+const st = {
+  how: new Set(Q.get('how') === '1' ? ['c102'] : []),
+  type: Number.isInteger(typeQ) && typeQ >= 0 && typeQ <= 3 ? typeQ : 0,
+  view: S === 'filtered' ? ['IJ201'] : [],
+  skip: S === 'filtered' ? ['PT101', 'PT102'] : [],
+  q: Q.get('q') || '',
+};
+
+/* ── 시안 머리 ─────────────────────────────── */
+const DESC = {
+  ready: '처방 코드를 고르지 않았을 때예요(모든 내원). 코드 찾기 칸에 \'물리\'나 \'PT\'를 넣어 보세요. 숫자 · 코드는 모두 지어낸 값이고, 노란 테두리와 \'새 카드\' 꼬리표는 시안에서만 보여요.',
+  filtered: '볼 코드 1개(IJ201 관절강 주사)와 뺄 코드 2개(물리치료 PT101 · PT102)를 고른 때예요. 숫자가 바뀌고 물리치료 알림 줄은 사라져요. 시안은 숫자를 네 가지(안 고름 · 뺄 코드만 · 볼 코드만 · 둘 다)만 들고 있어요.',
+  'old-helper': '비트 PC 도우미가 아직 옛 판일 때예요. 새 카드만 바꿔 그렸고, 옆 카드는 그대로예요.',
+  empty: '보는 기간에 셀 자료가 없을 때예요. 새 카드만 바꿔 그렸고, 옆 카드 숫자는 그대로 두었어요(시안).',
+};
+const LINKS = [['?s=ready', '코드 안 고름'], ['?s=filtered', '코드 고름'], ['?s=old-helper', '도우미 옛 판'], ['?s=empty', '자료 없음'], ['?s=ready&how=1&q=%EB%AC%BC%EB%A6%AC', '[?] 열고 코드 찾기'], ['?s=filtered&type=1', '코드 고름 · 신환'], ['?s=filtered&type=2', '코드 고름 · 90일초진']];
+document.getElementById('mdesc').textContent = DESC[S];
+const cur = location.search || '?s=ready';
+document.getElementById('seglinks').innerHTML = LINKS.map(([h, t]) => `<a href="${h}"${cur === h ? ' aria-current="true"' : ''}>${t}</a>`).join('');
+
+/* ── 아이콘(BoardCard ICON) ─────────────────── */
+const svgI = (size, inner, fill) => `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="${fill ? 'currentColor' : 'none'}"${fill ? '' : ' stroke="currentColor" stroke-width="1.5"'} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+const ICON = {
+  how: svgI(16, '<circle cx="8" cy="8" r="6.25"/><path d="M6.4 6.2a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.4-1.7 2.5"/><circle cx="8" cy="11.4" r=".5" fill="currentColor"/>'),
+  more: svgI(16, '<circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/>', true),
+  x: svgI(12, '<path d="m4 4 8 8M12 4l-8 8"/>'),
+  find: svgI(14, '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>'),
+  tip: svgI(14, '<circle cx="8" cy="8" r="6.25"/><path d="M8 7.2v4"/><circle cx="8" cy="4.9" r=".5" fill="currentColor"/>'),
+};
+
+/* ── 그림(viz/Charts BarsChart · viz/Blocks HeatBlock) ─ */
+const px = (v) => v.toFixed(1);
+const fin = (v) => typeof v === 'number' && Number.isFinite(v);
+/** M 크기(456×188) 막대 — labels · values(null = 막대 없이 이름만) · unit · partialLast */
+function bars({ labels, values, unit }) {
+  const n = Math.max(values.length, labels.length), W = 456, H = 188;
+  const top = n <= 14, pl = 6, pr = 6, pt = top ? 20 : 8, pb = 22;
+  const max = Math.max(0, ...values.filter(fin)) * 1.06 || 1;
+  const cw = (W - pl - pr) / n, bw = Math.max(3, Math.min(cw * 0.62, 46));
+  let g = `<line x1="${pl}" x2="${W - pr}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="#CBD3DF"/>`;
+  values.forEach((v, i) => {
+    const x = pl + cw * i + (cw - bw) / 2, label = labels[i] ?? '';
+    g += `<text x="${px(x + bw / 2)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5B6B82">${esc(label)}</text>`;
+    if (!fin(v)) return;
+    const h = Math.max(1, ((H - pt - pb) * Math.max(0, v)) / max), y = H - pb - h;
+    g += `<rect x="${px(x)}" y="${px(y)}" width="${px(bw)}" height="${px(h)}" rx="2" fill="#2563EB"><title>${esc(label)} · ${nf(v)}${unit}</title></rect>`;
+    if (top) g += `<text x="${px(x + bw / 2)}" y="${px(y - 6)}" text-anchor="middle" font-size="11" fill="#3B4A63">${nf(v)}</text>`;
+  });
+  return `<svg class="g-svg" viewBox="0 0 ${W} ${H}" width="100%" style="max-height:${H}px" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${g}</svg>`;
+}
+function heat({ rows, cols, cells, unit }) {
+  const max = Math.max(...cells.flat().filter(fin));
+  return `<table class="heat"><thead><tr><th scope="col"></th>${cols.map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r, ri) => `<tr><th scope="row">${r}</th>${cols.map((c, ci) => { const v = cells[ri][ci]; if (!fin(v)) return `<td class="na" title="${r} · ${c} · 없음">–</td>`; const lv = Math.min(5, Math.floor((v / max) * 5.999)); return `<td class="h${lv}" title="${r} · ${c} · ${v}${unit}">${v}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+/* ── 카드 틀(BoardCard) ─────────────────────── */
+const deltaHTML = (d, cap) => (d ? `<span class="dl${cap ? ' cap' : ''} ${d.good ? 'good' : 'bad'}"><span aria-hidden="true">${d.dir === 'up' ? '▲' : '▼'}</span> ${d.text}<span class="sr-only">${d.dir === 'up' ? '늘어남' : '줄어듦'}</span></span>` : '');
+const bigHTML = (n, u) => `<span class="big">${n}<small>${u}</small></span>`;
+function card(o) {
+  const tags = `<span class="tag">최근 30일</span>${o.isNew ? '<span class="tag new">새 카드</span>' : ''}`;
+  const howOpen = st.how.has(o.id);
+  const acts = `<div class="acts"><button type="button" class="ib" data-how="${o.id}" aria-expanded="${howOpen}" aria-controls="how-${o.id}" title="어떻게 세나요?" aria-label="어떻게 세나요?">${ICON.how}</button><button type="button" class="ib" data-more="${o.id}" title="더 보기" aria-label="더 보기">${ICON.more}</button></div>`;
+  const rxSel = o.rx ? '<span class="grow"></span><select class="rxs" aria-label="처방"><option>처방 전체</option><option>물리치료</option><option>주사</option><option>도수치료</option></select>' : '';
+  const head = `<div class="head"><div class="tl"><h3 id="t-${o.id}">${esc(o.title)}</h3>${tags}${rxSel}</div>${acts}</div>`;
+  const how = howOpen ? `<div class="how" id="how-${o.id}"><b>어떻게 세나요?</b>${esc(o.how)}</div>` : '';
+  return `<article class="card${o.isNew ? ' mark' : ''}" data-id="${o.id}" aria-labelledby="t-${o.id}">${head}${how}${o.body}</article>`;
+}
+
+/* ── 옆 카드(지금 모양을 줄여 그림, 숫자는 지어냄) ── */
+const WD = ['월', '화', '수', '목', '금', '토'];
+const HC = ['9시', '10시', '11시', '12시', '13시', '14시', '15시', '16시', '17시', '18시'];
+const HEAT = [
+  [11, 16, 15, 6, 9, 13, 12, 11, 9, 4],
+  [9, 13, 12, 5, 8, 11, 10, 9, 8, 3],
+  [8, 12, 12, 5, 7, 11, 10, 9, 7, 3],
+  [8, 12, 11, 5, 7, 10, 10, 9, 7, 3],
+  [9, 13, 12, 5, 8, 11, 10, 10, 8, 4],
+  [12, 15, 13, 2, null, null, null, null, null, null],
+];
+const NEIGHBORS = {
+  c70: () => card({ id: 'c70', title: '시간대별 접수', rx: true, how: '무슨 요일 몇 시에 환자가 많이 오는지 봐요. 요일·시간마다 접수 건수를 그 요일에 진료한 날수로 나눈 하루 평균이에요.',
+    body: `<div class="hl"><p class="phrase">가장 붐비는 때: 월요일 10시 (하루 평균 16건)</p></div><div class="viz">${heat({ rows: WD, cols: HC, cells: HEAT, unit: '건' })}</div><p class="cmp">가장 붐비는 때: 월요일 10시 · 월요일 11시 · 토요일 10시 / 가장 한가한 때: 토요일 12시 · 화요일 18시 · 수요일 18시</p>` }),
+  c69: () => card({ id: 'c69', title: '요일별 내원', rx: true, how: '무슨 요일에 환자가 많이 오는지 봐요. 요일마다 접수 건수를 그 요일에 진료한 날수로 나눈 하루 평균이에요.',
+    body: `<div class="hl">${bigHTML('95', '건')}${deltaHTML({ dir: 'up', good: true, text: '2건 +2.1%' })}</div><div class="viz">${bars({ labels: WD, values: [118, 96, 92, 90, 97, 77], unit: '건' })}</div><p class="cmp">하루 평균 내원 지난 30일 93건 → 최근 30일 95건</p>` }),
+  c75: () => card({ id: 'c75', title: '진료시간 밖 접수', how: "문 열기 전·점심시간·닫기 직전에 접수가 얼마나 들어오는지 봐요. 병원 정보에 적은 진료시간으로 나눠 세고, 닫은 뒤 접수도 '닫기 30분 전'에 넣어요.",
+    body: `<div class="hl">${bigHTML('191', '건')}${deltaHTML({ dir: 'up', good: true, text: '11건 +6.1%' })}</div><div class="viz">${bars({ labels: ['문 열기 전', '점심시간', '닫기 30분 전·닫은 뒤'], values: [42, 61, 88], unit: '건' })}</div><p class="cmp">병원 정보의 진료시간 기준</p>` }),
+};
+
+/* ── 새 카드 102: 환자가 머문 시간(new-stay) ───── */
+const TITLE = '환자가 머문 시간';
+const HOW = '환자가 병원에 와서 수납을 마칠 때까지 몇 분 있었는지 신환·90일초진·재진으로 나눠 봐요(줄면 좋아요). 비트 접수 시각부터 그 내원의 마지막 수납 시각까지 잰 시간을 줄 세운 가운데값이에요(절반은 이보다 빨리 갔어요). 볼 처방 코드를 고르면 그 코드가 든 내원만 세고, 뺄 처방 코드가 든 내원은 볼 코드가 있어도 빼요.';
+const OLD_HELPER = { title: '도우미를 업데이트하면 보여요', text: '비트 PC의 청구 도우미를 새 판으로 바꾸면 이 숫자를 셀 수 있어요.' }; // models/ops.ts OLD_HELPER
+const NO_DATA = { title: '자료 없음', text: '불러온 숫자에 이 기간 자료가 없어요.' }; // models/ops.ts NO_DATA
+const TYPES = ['전체', '신환', '90일초진', '재진'];
+const OVER_WHO = ['환자', '신환', '90일초진 환자', '재진 환자'];
+// 처방 코드(가짜, stats-board 시안 RXG와 같은 코드): [코드, 이름, 묶음]
+const CODES = [
+  ['PT101', '표층열 치료', '물리치료'], ['PT102', '간섭파 전류', '물리치료'], ['PT103', '견인 치료', '물리치료'],
+  ['IJ201', '관절강 주사', '주사'], ['IJ202', '통증 유발점 주사', '주사'], ['IJ301', '신경 차단술', '주사'],
+  ['DS030', '도수치료 30분', '도수치료'], ['DS060', '도수치료 60분', '도수치료'],
+  ['US010', '근골격 초음파', '초음파'], ['US020', '초음파 유도', '초음파'],
+  ['SW100', '체외충격파 저강도', '체외충격파'], ['SW200', '체외충격파 고강도', '체외충격파'], ['CR010', '냉동치료', '냉동치료'],
+];
+const codeOf = (c) => CODES.find((x) => x[0] === c);
+const eulReul = (w) => { const ch = w.charCodeAt(w.length - 1); return ch >= 0xAC00 && ch <= 0xD7A3 && (ch - 0xAC00) % 28 ? '을' : '를'; };
+// 숫자 네 벌(보는 기간 환자 내원 1,785건 = 센 내원 + 뺀 내원, 같은 환자가 여러 번 오면 따로 셈). t: 종류마다 [가운데값, 평균, 센 건수, 1시간 넘게 있었던 건수]
+const ALL = 1785, NO_PAY = 101;
+const SETS = {
+  none: { counted: 1684, noView: 0, withSkip: 0, prev: 46, t: [[43, 48, 1684, 362], [67, 71, 119, 68], [58, 62, 38, 17], [41, 46, 1527, 277]] },
+  skip: { counted: 792, noView: 0, withSkip: 892, prev: 63, t: [[61, 65, 792, 389], [68, 72, 98, 57], [60, 64, 29, 14], [59, 63, 665, 318]] },
+  view: { counted: 412, noView: 1272, withSkip: 0, prev: 55, t: [[52, 57, 412, 164], [70, 74, 52, 33], [59, 63, 15, 7], [49, 54, 345, 124]] },
+  both: { counted: 249, noView: 1272, withSkip: 163, prev: 69, t: [[66, 70, 249, 144], [72, 76, 37, 25], [63, 67, 11, 6], [65, 69, 201, 113]] },
+};
+const setOf = () => SETS[st.view.length ? (st.skip.length ? 'both' : 'view') : st.skip.length ? 'skip' : 'none'];
+// 요일 · 시간대 막대: 종류 가운데값 + 모양(분), 칸마다 건수는 무게로 나눔. 5건이 안 되는 칸은 막대 없이 비움
+const DAY = { shape: [7, -1, -3, -4, 2, -8], w: [1.25, 1.0, 0.95, 0.9, 1.0, 0.5] };
+const HOUR = { shape: [-6, 4, 9, 17, -2, 3, 1, -3, -10, -22], w: [0.7, 1.4, 1.3, 0.5, 0.8, 1.1, 1.0, 0.95, 0.75, 0.3] };
+const K = [1, 0.8, 0.7, 1.1];
+const MIN_PEOPLE = 5;
+function series(src, median, people, k) {
+  const sum = src.w.reduce((a, b) => a + b, 0);
+  return src.shape.map((s, i) => (Math.round((people * src.w[i]) / sum) >= MIN_PEOPLE ? Math.max(5, Math.round(median + s * k)) : null));
+}
+const rate1 = (part, whole) => Math.floor((part * 1000) / whole) / 10; // 소수 첫째까지 버림
+
+function chipHTML(kind, c) {
+  const [code, name] = codeOf(c);
+  return `<span class="chip ${kind}"><code>${code}</code>${esc(name)}<button type="button" data-del="${kind}" data-code="${code}" title="빼기" aria-label="${code} ${esc(name)} ${kind === 'view' ? '볼' : '뺄'} 코드에서 지우기">${ICON.x}</button></span>`;
+}
+function resultsHTML() {
+  const q = st.q.trim().toLowerCase();
+  if (q === '') return '';
+  const hit = CODES.filter(([c, n, g]) => c.toLowerCase().includes(q) || n.includes(q) || g.includes(q)).slice(0, 6);
+  if (hit.length === 0) return '<div class="res"><p class="res-none">맞는 코드가 없어요</p></div>';
+  return `<div class="res">${hit.map(([c, n, g]) => { const inV = st.view.includes(c), inS = st.skip.includes(c); return `<div class="res-row"><code>${c}</code><span>${esc(n)}<em>${esc(g)}</em></span><button type="button" class="sbtn view" data-add="view" data-code="${c}"${inV ? ' disabled' : ''}>${inV ? '볼 코드에 있어요' : '볼 코드에 넣기'}</button><button type="button" class="sbtn skip" data-add="skip" data-code="${c}"${inS ? ' disabled' : ''}>${inS ? '뺄 코드에 있어요' : '뺄 코드에 넣기'}</button></div>`; }).join('')}</div>`;
+}
+function codesHTML() {
+  return `<div class="codes" role="group" aria-label="처방 코드 고르기">`
+    + `<div class="crow"><span class="clab">볼 처방 코드</span><div class="chips">${st.view.length ? st.view.map((c) => chipHTML('view', c)).join('') : '<span class="none">고르지 않았어요 · 모든 내원을 봐요</span>'}</div></div>`
+    + `<div class="crow"><span class="clab">뺄 처방 코드</span><div class="chips">${st.skip.length ? st.skip.map((c) => chipHTML('skip', c)).join('') : '<span class="none">고르지 않았어요</span>'}</div></div>`
+    + `<div class="crow"><span class="clab">코드 찾기</span><div class="find"><label>${ICON.find}<span class="sr-only">코드 찾기</span><input type="search" id="find" value="${esc(st.q)}" placeholder="코드나 이름으로 찾기 (예: 물리치료, PT101)" autocomplete="off"></label></div><div class="res-wrap" id="res" style="grid-column:2">${resultsHTML()}</div></div>`
+    + '<p class="csave">고른 코드는 병원 설정으로 저장돼요. 비트 PC에서 다음에 불러올 때부터 모든 PC에 똑같이 보여요.</p>'
+    + '</div>'
+    + (st.skip.length ? '' : `<p class="hint">${ICON.tip}<span>물리치료 받는 재진은 먼저 수납해서 짧게 나와요. 물리치료 코드를 빼고 보면 더 정확해요.</span></p>`);
+}
+function newCard() {
+  if (S === 'old-helper' || S === 'empty') {
+    const n = S === 'old-helper' ? OLD_HELPER : NO_DATA;
+    return card({ id: 'c102', title: TITLE, isNew: true, how: HOW, body: `<p class="note"><b>${n.title}</b>${n.text}</p>` });
+  }
+  const set = setOf();
+  const [allMed] = set.t[0];
+  const diff = allMed - set.prev;
+  const pct = Math.trunc((diff * 1000) / set.prev) / 10;
+  const allDelta = { dir: diff < 0 ? 'down' : 'up', good: diff < 0, text: `${Math.abs(diff)}분 ${diff < 0 ? '−' : '+'}${Math.abs(pct)}%` };
+  const cells = TYPES.map((name, i) => {
+    const [med, avg, n] = set.t[i];
+    return `<button type="button" class="cell" data-type="${i}" aria-pressed="${i === st.type}"><span class="cl">${name}</span><span class="cv"><b>${med}<small>분</small></b>${i === 0 ? deltaHTML(allDelta, true) : ''}</span><span class="cs">평균 ${avg}분 · ${nf(n)}건</span></button>`;
+  }).join('');
+  const [med, , n, over] = set.t[st.type];
+  const overPct = rate1(over, n);
+  const day = series(DAY, med, n, K[st.type]);
+  const hour = series(HOUR, med, n, K[st.type]);
+  // 칸이 모두 5건 미만이면 그림 대신 한 줄, 몇 칸만 비면 그림 아래 한 줄
+  const allBlank = (v) => v.every((x) => x === null);
+  const blank = [day, hour].some((v) => !allBlank(v) && v.some((x) => x === null));
+  const chart = (labels, values) => (allBlank(values) ? `<p class="nobars">칸마다 내원이 ${MIN_PEOPLE}건이 안 돼서 막대를 그리지 않았어요</p>` : bars({ labels, values, unit: '분' }));
+  const drops = [`수납 기록이 없거나 다른 날 수납한 ${nf(NO_PAY)}건`, set.noView ? `볼 코드가 없는 ${nf(set.noView)}건` : '', set.withSkip ? `뺄 코드가 든 ${nf(set.withSkip)}건` : ''].filter(Boolean).join(', ');
+  const body = codesHTML()
+    + `<p class="sub">큰 숫자는 가운데값이에요(절반은 이보다 빨리 갔어요) · 전체는 지난 30일보다 ${Math.abs(diff)}분 ${diff < 0 ? '줄었어요' : '늘었어요'}</p>`
+    + `<div class="cells" role="group" aria-label="환자 종류별 가운데값">${cells}</div>`
+    + `<div class="trow"><span class="tcap">아래 그림은</span><div class="seg" role="group" aria-label="환자 종류">${TYPES.map((t, i) => `<button type="button" data-type="${i}" aria-pressed="${i === st.type}">${t}</button>`).join('')}</div></div>`
+    + `<div class="over" title="1시간 넘게 있었던 ${OVER_WHO[st.type]} · ${nf(over)}건 / ${nf(n)}건"><div class="over-t"><span>1시간 넘게 있었던 ${OVER_WHO[st.type]}</span><b>${overPct}%<small>${nf(over)}건</small></b></div><div class="over-bar" aria-hidden="true"><span style="width:${overPct}%"></span></div></div>`
+    + `<div class="two"><div><h4>요일별 가운데값<span>${TYPES[st.type]}</span></h4>${chart(WD, day)}</div><div><h4>시간대별 가운데값<span>${TYPES[st.type]} · 접수한 시각</span></h4>${chart(HC, hour)}</div></div>`
+    + (blank ? `<p class="tabnote">내원이 ${MIN_PEOPLE}건이 안 되는 칸은 막대 없이 비워 뒀어요</p>` : '')
+    + `<p class="cmp">환자 내원 ${nf(ALL)}건 가운데 ${nf(set.counted)}건을 셌어요 · ${drops}은 뺐어요</p>`
+    + '<p class="cmp">접수부터 수납이 끝날 때까지예요. 수납 뒤 받는 물리치료 시간은 들어가지 않아요.</p>';
+  return card({ id: 'c102', title: TITLE, isNew: true, how: HOW, body });
+}
+
+/* ── 줄 짓기(pack): 70(큰) → 102(큰, 새) → 69 · 75(중간 둘) → … ── */
+function render() {
+  document.getElementById('rows').innerHTML = [
+    `<div class="row full">${NEIGHBORS.c70()}</div>`,
+    `<div class="row full">${newCard()}</div>`,
+    `<div class="row m2">${NEIGHBORS.c69()}${NEIGHBORS.c75()}</div>`,
+    '<p class="cut">이 아래 카드 3개(직원 1명이 맡는 접수 · 해마다 같은 달 내원 견주기 · 연휴 앞뒤 날 내원)는 지금 그대로라 시안에서 뺐어요</p>',
+  ].join('');
+}
+render();
+
+let toastT;
+const toast = (m) => { const el = document.getElementById('toast'); el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); };
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'find') return;
+  st.q = e.target.value;
+  document.getElementById('res').innerHTML = resultsHTML();
+});
+document.addEventListener('click', (e) => {
+  const how = e.target.closest('[data-how]');
+  if (how) { const id = how.dataset.how; st.how.has(id) ? st.how.delete(id) : st.how.add(id); render(); return; }
+  const type = e.target.closest('[data-type]');
+  if (type) { st.type = Number(type.dataset.type); render(); return; }
+  const add = e.target.closest('[data-add]');
+  if (add) {
+    const c = add.dataset.code, kind = add.dataset.add, other = kind === 'view' ? 'skip' : 'view';
+    st[other] = st[other].filter((x) => x !== c); // 한 코드는 한쪽에만
+    if (!st[kind].includes(c)) st[kind].push(c);
+    st.q = ''; render();
+    toast(`${c} ${codeOf(c)[1]}${eulReul(codeOf(c)[1])} ${kind === 'view' ? '볼' : '뺄'} 코드에 넣었어요 · 병원 설정에 저장했어요 (시안)`);
+    return;
+  }
+  const del = e.target.closest('[data-del]');
+  if (del) { const kind = del.dataset.del; st[kind] = st[kind].filter((x) => x !== del.dataset.code); render(); return; }
+  if (e.target.closest('[data-more]')) { toast('더 보기: 표로 보기 · 표 복사 · 보고에 넣기 (시안)'); return; }
+  const t = e.target.closest('[data-toast]');
+  if (t) toast(t.dataset.toast);
+});
+})();
+</script>
+</body>
+</html>

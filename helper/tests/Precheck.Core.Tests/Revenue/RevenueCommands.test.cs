@@ -295,10 +295,10 @@ public class RevenueCommandsTests
         Assert.Equal(("revenue.days", (string?)"E-BIT-READ-FAILED"), Assert.Single(outcome.Log));
     }
 
-    [Fact(DisplayName = "AC-4101.5 AC-4405.3 AC-6912.6 AC-10042.2 도우미 판은 0.18.2이고 명령 표의 revenue.days는 그대로다(수납 명령 sheet.* 여덟·리비짓 명령 revisit.* 넷을 더해 명령 25개, revenue.days 새 인자 없음: from·to 날짜, 31일, 환자 아님)")]
+    [Fact(DisplayName = "AC-4101.5 AC-4405.3 AC-6912.6 AC-10042.2 도우미 판은 0.20.0이고 명령 표의 revenue.days는 그대로다(수납 명령 sheet.* 여덟·리비짓 명령 revisit.* 넷을 더해 명령 25개, revenue.days 새 인자 없음: from·to 날짜, 31일, 환자 아님)")]
     public void VersionAndCommandTableStay()
     {
-        Assert.Equal("0.18.2", HelperVersion.Value);
+        Assert.Equal("0.20.0", HelperVersion.Value);
 
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = table.RootElement.GetProperty("commands");
@@ -309,10 +309,10 @@ public class RevenueCommandsTests
         Assert.Equal(1, table.RootElement.GetProperty("protocol").GetInt32());
     }
 
-    [Fact(DisplayName = "AC-6912.6 AC-10042.2 도우미 판은 0.18.2이고 revenue.days 답의 칸 이름은 그대로다: {days, codes, dayCodes}, 날 줄 15칸, 코드 줄 4칸(새 칸 없음), 명령 25개·protocol 1")]
+    [Fact(DisplayName = "AC-6912.6 AC-10042.2 도우미 판은 0.20.0이고 revenue.days 답의 칸 이름은 그대로다: {days, codes, dayCodes}, 날 줄 15칸, 코드 줄 4칸(새 칸 없음), 명령 25개·protocol 1")]
     public void VersionAndReplyKeysStay()
     {
-        Assert.Equal("0.18.2", HelperVersion.Value);
+        Assert.Equal("0.20.0", HelperVersion.Value);
 
         using var rig = Ready();
         RevenueFake.Codes(rig.Session, RevenueFake.Code("MM101", 1, 1m, name: "가상 처방"));
@@ -345,10 +345,10 @@ public class RevenueCommandsTests
         Assert.Equal(DayKeys, Json.Keys(days[1]));
     }
 
-    [Fact(DisplayName = "AC-4405.3 AC-6912.6 AC-10042.2 판은 0.18.2이고 명령 목록은 그대로다(명령 25개·protocol 1, stats.rows·revenue.days 새 인자 없음)")]
+    [Fact(DisplayName = "AC-4405.3 AC-6912.6 AC-10042.2 판은 0.20.0이고 명령 목록은 그대로다(명령 25개·protocol 1, stats.rows·revenue.days 새 인자 없음)")]
     public void VersionIsZeroSevenAndCommandsStay()
     {
-        Assert.Equal("0.18.2", HelperVersion.Value);
+        Assert.Equal("0.20.0", HelperVersion.Value);
 
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
         var commands = table.RootElement.GetProperty("commands");

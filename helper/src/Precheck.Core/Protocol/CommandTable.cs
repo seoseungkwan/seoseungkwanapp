@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -18,17 +19,27 @@ public sealed class CommandTable
     private static readonly Regex ExtensionIdShape = new Regex(@"^[a-p]{32}\z", RegexOptions.CultureInvariant);
     private static readonly Regex HostNameShape = new Regex(@"^[a-z0-9_]+(?:\.[a-z0-9_]+)*\z", RegexOptions.CultureInvariant);
     private static readonly Regex OriginShape = new Regex(@"^https://[a-z0-9-]+(?:\.[a-z0-9-]+)+\z", RegexOptions.CultureInvariant);
-    private static readonly string[] RootKeys = { "protocol", "hostName", "origin", "extensionId", "extensionKey", "commands" };
+
+    /// <summary>바로 잇기 창구: 루프백 127.0.0.1의 번호 하나만(앞 0 없음, 번호 범위는 ReadDirectPort가 본다)</summary>
+    private static readonly Regex DirectUrlShape = new Regex(@"^ws://127\.0\.0\.1:(?<port>[1-9][0-9]{3,4})\z", RegexOptions.CultureInvariant);
+    private const int MinDirectPort = 1024;
+    private const int MaxDirectPort = 65535;
+
+    private static readonly string[] RootKeys =
+        { "protocol", "hostName", "origin", "oldOrigin", "directUrl", "extensionId", "extensionKey", "commands" };
 
     private readonly Dictionary<string, CommandSpec> commands;
     private readonly List<string> names;
 
-    private CommandTable(int protocol, string hostName, string origin, string extensionId, string extensionKey,
-        Dictionary<string, CommandSpec> commands, List<string> names)
+    private CommandTable(int protocol, string hostName, string origin, string oldOrigin, string directUrl, int directPort,
+        string extensionId, string extensionKey, Dictionary<string, CommandSpec> commands, List<string> names)
     {
         Protocol = protocol;
         HostName = hostName;
         Origin = origin;
+        OldOrigin = oldOrigin;
+        DirectUrl = directUrl;
+        DirectPort = directPort;
         ExtensionId = extensionId;
         ExtensionKey = extensionKey;
         this.commands = commands;
@@ -44,6 +55,15 @@ public sealed class CommandTable
 
     /// <summary>확장에 말할 수 있는 우리 사이트 origin 하나.</summary>
     public string Origin { get; }
+
+    /// <summary>우리 사이트 옛 주소(origin과 같은 모양). 바로 잇기 창구는 Origin·OldOrigin 둘만 받는다 (AC-10801.2).</summary>
+    public string OldOrigin { get; }
+
+    /// <summary>바로 잇기 창구 주소 ws://127.0.0.1:&lt;번호&gt; (웹 HELPER_URL과 같은 값, AC-10805.3).</summary>
+    public string DirectUrl { get; }
+
+    /// <summary>DirectUrl의 번호(1024~65535). 창구는 127.0.0.1의 이 번호에서만 듣는다.</summary>
+    public int DirectPort { get; }
 
     /// <summary>표에 적힌 차례대로의 명령 이름.</summary>
     public IReadOnlyCollection<string> Names => names;
@@ -163,6 +183,9 @@ public sealed class CommandTable
 
         var hostName = ReadString(root, "hostName", HostNameShape);
         var origin = ReadString(root, "origin", OriginShape);
+        var oldOrigin = ReadString(root, "oldOrigin", OriginShape);
+        var directUrl = ReadString(root, "directUrl", DirectUrlShape);
+        var directPort = ReadDirectPort(directUrl);
         var extensionId = ReadString(root, "extensionId", ExtensionIdShape);
         var extensionKey = ReadString(root, "extensionKey", null);
         try
@@ -186,7 +209,18 @@ public sealed class CommandTable
         }
         if (names.Count == 0) throw FieldSpec.Broken("commands");
 
-        return new CommandTable(protocol, hostName, origin, extensionId, extensionKey, commands, names);
+        return new CommandTable(protocol, hostName, origin, oldOrigin, directUrl, directPort, extensionId, extensionKey, commands, names);
+    }
+
+    private static int ReadDirectPort(string directUrl)
+    {
+        var digits = DirectUrlShape.Match(directUrl).Groups["port"].Value;
+        if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port < MinDirectPort || port > MaxDirectPort)
+        {
+            throw FieldSpec.Broken("directUrl");
+        }
+        return port;
     }
 
     private static string ReadString(JsonElement root, string name, Regex? shape)

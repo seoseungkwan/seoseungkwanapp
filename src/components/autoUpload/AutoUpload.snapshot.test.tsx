@@ -65,9 +65,11 @@ const h = vi.hoisted(() => {
     requestInjWeek: vi.fn(async () => ({ kind: 'none' })),
     requestSections: vi.fn(async () => ({ kind: 'ready' })),
     requestSplit: vi.fn(async () => ({ kind: 'none' })),
+    requestBoard: vi.fn(async () => null),
     readSnapshotMarks: vi.fn(),
     saveSnapshots: vi.fn(),
     readDoctorLines: vi.fn(),
+    readStayCodes: vi.fn(),
   }
 })
 vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: h.supabaseBrowser }))
@@ -78,11 +80,14 @@ vi.mock('@/workers/statsClient', () => ({
   requestInjWeek: h.requestInjWeek,
   requestSections: h.requestSections,
   requestSplit: h.requestSplit,
+  requestBoard: h.requestBoard,
 }))
 vi.mock('@/lib/storage/injWeeks', () => ({ readInjWeekMarks: vi.fn(async () => []), saveInjWeeks: vi.fn(async () => ({ saved: 0 })), readInjWeeks: vi.fn() }))
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(async () => null), saveInjGroupChoice: vi.fn() }))
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshotMarks: h.readSnapshotMarks, saveSnapshots: h.saveSnapshots, readSnapshots: vi.fn() }))
 vi.mock('@/lib/storage/doctorLines', () => ({ readDoctorLines: h.readDoctorLines, addDoctorLine: vi.fn(), removeDoctorLine: vi.fn() }))
+// 고른 처방 코드 읽기(spec new-stay AC-10906.3)는 어떤 인자로 불렀는지만 본다(stats_stay_codes 읽기 모양은 lib/storage/stayCodes 시험이 본다)
+vi.mock('@/lib/storage/stayCodes', () => ({ readStayCodes: h.readStayCodes, addStayCode: vi.fn(), removeStayCode: vi.fn() }))
 vi.mock('@/components/stats/snapshot/forSave', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/components/stats/snapshot/forSave')>()
   const row = (key: string, part: string, asOf: string) => ({ key, part, asOf, span: { from: asOf, to: asOf, prevFrom: null, prevTo: null }, sig: 's0123456789abcdef', body: { v: 1 } })
@@ -149,7 +154,10 @@ beforeEach(() => {
   h.saveSnapshots.mockImplementation(async (rows: readonly SnapshotRow[]) => ({ saved: rows.length }))
   h.readDoctorLines.mockReset()
   h.readDoctorLines.mockResolvedValue([])
+  h.readStayCodes.mockReset()
+  h.readStayCodes.mockResolvedValue([])
   h.requestSections.mockClear()
+  h.requestBoard.mockClear()
 })
 
 afterEach(() => {
@@ -212,7 +220,39 @@ describe('AC-4203.6 AutoUpload — 원장 길 · 데스크 길의 통째 저장 
     await settled()
     expect(h.readSnapshotMarks).not.toHaveBeenCalled()
     expect(h.readDoctorLines).not.toHaveBeenCalled()
+    expect(h.readStayCodes).not.toHaveBeenCalled()
     expect(h.saveSnapshots).not.toHaveBeenCalled()
     expect(h.world.sent).toEqual([])
+  })
+})
+
+// 환자가 머문 시간 카드의 고른 처방 코드(spec new-stay AC-10906.3): 원장 · 데스크 길 모두 같은 읽기(readStayCodes — 데스크는 읽기 정책)로
+// 고른 코드를 읽어 board 묻기에 싣는다. 읽기가 실패하면 통째 저장 일만 빠진다. 코드는 지어낸 값이다
+describe('AC-10906.3 AutoUpload — 원장 길 · 데스크 길의 고른 처방 코드', () => {
+  it.each<['owner' | 'desk']>([['owner'], ['desk']])('AC-10906.3 %s 길은 readStayCodes()로 고른 코드를 읽어 board 묻기마다 볼 · 뺄 코드로 싣는다', async (role) => {
+    h.world.role = role
+    h.readStayCodes.mockResolvedValue([
+      { kind: 'view', code: 'PT101' },
+      { kind: 'skip', code: 'MT20' },
+    ])
+    await opened()
+    await untilDone()
+    expect(h.readStayCodes).toHaveBeenCalledTimes(1)
+    expect(h.readStayCodes).toHaveBeenCalledWith()
+    expect(h.requestBoard).toHaveBeenCalled()
+    for (const call of h.requestBoard.mock.calls as unknown as [unknown, { stay?: unknown }][]) {
+      expect(call[1].stay).toEqual({ view: ['PT101'], skip: ['MT20'] })
+    }
+  })
+
+  it('AC-10906.3 고른 코드 읽기가 실패하면 통째 저장 일만 빠지고 지금 일은 그대로 돈다', async () => {
+    h.readStayCodes.mockRejectedValue(new Error('표 없음'))
+    await opened()
+    await untilDone()
+    expect(h.readStayCodes).toHaveBeenCalledTimes(1)
+    expect(h.saveSnapshots).not.toHaveBeenCalled()
+    expect(h.requestSections).not.toHaveBeenCalled()
+    expect(h.requestBoard).not.toHaveBeenCalled()
+    expect(h.world.sent.filter((call) => call.kind === 'rpc' && call.name === 'save_revenue_range').length).toBeGreaterThan(0)
   })
 })

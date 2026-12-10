@@ -5,7 +5,7 @@ import { PROTOCOL } from './protocol'
 /** 이보다 낮은 도우미는 막는다(update-helper) */
 export const MIN_HELPER = '0.3.0'
 /** 이보다 낮은 도우미는 쓰게 두되 "새 도우미가 있어요"를 보인다 */
-export const LATEST_HELPER = '0.18.2'
+export const LATEST_HELPER = '0.20.0'
 /** 이보다 낮은 확장은 막는다(update-extension) */
 export const MIN_EXTENSION = '0.1.0'
 /**
@@ -63,6 +63,17 @@ export const REVISIT_EXTENSION = '0.6.0'
  * '도우미를 업데이트하면 보여요'를 보인다(AC-10018.4). 다른 것은 막지 않는다(MIN_HELPER는 그대로)
  */
 export const BOARD_HELPER = '0.18.0'
+/**
+ * 통계 답 v8의 내원별 머문 시간 줄 extra.stays(spec new-stay REQ-10901)를 보내는 도우미. 카드 c102는 판 숫자가 아니라 줄이 있는지로 '모름'을 정하고,
+ * 이 값은 저절로 올리기 서명(새 도우미 여부, AC-10906.4)에 쓴다. 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const STAY_HELPER = '0.20.0'
+
+/**
+ * 스스로 새 판을 받아 바뀌는 첫 도우미(spec helper-direct REQ-10806 AC-10806.3, 창구 모드 · 바로 잇기 포함). 이보다 낮은 도우미는
+ * 사람이 이 판을 한 번 손으로 설치해야 그다음부터 저절로 바뀐다(연결 화면 안내 AC-10807.6·.7). 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const AUTO_HELPER = '0.19.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 
