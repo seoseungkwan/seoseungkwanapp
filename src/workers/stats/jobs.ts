@@ -21,6 +21,7 @@ import { monthValues, periodValue, type ValuePay } from '@/lib/analytics/patient
 import { sunapDoctors, sunapRates } from '@/lib/analytics/sunapRates'
 import { visitHours } from '@/lib/analytics/visitHours'
 import { createPatientIds } from '@/lib/parsers/bit'
+import { emptyUisStore, type UisStore } from '@/lib/parsers/uisarang/merge/store'
 import { fillGroupCounts } from '@/lib/payload/groupCounts'
 import { dropoffByMonth, sunapByDay, withDaySunap, withMonthDropoff } from '@/lib/payload/statSums'
 import { toDayPayloads } from '@/lib/payload/toDayPayloads'
@@ -50,6 +51,7 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import type { DoctorBreakdown } from '@/types/sunap'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest } from '@/types/uisMerge'
 import { createAssembler, StatsDataError } from './assemble'
 import { boardJob } from './board'
 import {
@@ -68,6 +70,7 @@ import {
   type StatsSummary,
   type VisitRow,
 } from './helperData'
+import { uisHapbonJob, uisMergeJob } from './uisMerge'
 
 // 통계 Worker의 일 [환자 자료 구역]. 시험은 이 함수들을 바로 부른다(stats.worker.ts는 포트와 잇기만 한다).
 // 화면에는 StatsLoaded(숫자·처방코드·처방 이름·날짜)만 가고, 진료 줄은 memory로 Worker 안에만 남는다. 접수 줄은 세는 데만 쓰고 남기지 않는다.
@@ -425,21 +428,28 @@ function pendingText(): PendingText {
   return { promise, resolve, reject }
 }
 
-// 통로 포트의 조각과 화면의 load를 잇는다. 둘은 다른 길로 오므로 load가 end보다 먼저 올 수 있다
-export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
+// 통로 포트의 조각과 화면의 load를 잇는다. 둘은 다른 길로 오므로 load가 end보다 먼저 올 수 있다.
+// 의사랑 의원은 통로 대신 파일 바이트로 uis-merge를 보낸다(uis-merge design.md §9): 합친 자료(창 메모리 uis)는 이 Worker 안에만 있고(AC-11107.5),
+// 합친 StatsRowsData로 만든 통계 메모리가 비트 불러오기와 같은 memory · bit 자리에 들어가 처방별 나눔 · 세 칸 · 주사치료 현황 · 보드가 같은 길로 답한다.
+// 비트 load가 오면 창 메모리를 비운다(두 자료가 섞이지 않게). send의 transfer는 합본 바이트를 옮겨 줄 때만 있다
+export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: Transferable[]) => void): {
   fromBridge(message: unknown): void
   load(request: StatsLoadRequest): Promise<void>
   split(request: StatsSplitRequest): void
   sections(request: StatsSectionsRequest): void
   injWeek(request: StatsInjWeekRequest): void
   board(request: StatsBoardRequest): void
+  uisMerge(request: StatsUisMergeRequest): void
+  uisHapbon(request: StatsUisHapbonRequest): void
   memory(): StatsMemory | null
+  uisStore(): UisStore
 } {
   const assembler = createAssembler()
   const texts = new Map<string, PendingText>()
   let memory: StatsMemory | null = null
   let bit: BitMemory | null = null
   let latest: string | null = null
+  let uis = emptyUisStore()
 
   const textOf = (id: string) => {
     let text = texts.get(id)
@@ -466,6 +476,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
 
     async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce }) {
       latest = streamId
+      uis = emptyUisStore()
       let reply: StatsWorkerMessage
       try {
         const text = await textOf(streamId).promise
@@ -532,6 +543,35 @@ export function createStatsHost(send: (message: StatsWorkerMessage) => void): {
       send(reply)
     },
 
+    // 의사랑 합치기(uis-merge AC-11109.1). 실패 · 70만 줄 넘음이면 번호만 보내고 창 메모리 · 통계 메모리는 앞 것 그대로다(AC-11108.10 · AC-11109.5)
+    uisMerge(request) {
+      const outcome = uisMergeJob(uis, request, loadJob)
+      if (!outcome.ok) {
+        send({ type: 'failed', streamId: request.streamId, code: outcome.code })
+        return
+      }
+      uis = outcome.store
+      if (outcome.loaded !== null) {
+        memory = outcome.loaded.memory
+        bit = outcome.loaded.bit
+      }
+      send({ type: 'uis-merged', streamId: request.streamId, reply: outcome.reply })
+    },
+
+    // 의사랑 합본 받기(uis-merge AC-11113.2): 창 메모리 전체로 만든 바이트를 transfer로 옮긴다. 메모리를 바꾸지 않는다
+    uisHapbon(request) {
+      let made: { bytes: ArrayBuffer; fileName: string }
+      try {
+        made = uisHapbonJob(uis, request)
+      } catch {
+        // 예외 메시지·스택에는 자료 조각이 섞일 수 있어 번호만 보낸다
+        send({ type: 'failed', streamId: request.streamId, code: 'E-ANALYZE-FAILED' })
+        return
+      }
+      send({ type: 'uis-hapbon-result', streamId: request.streamId, bytes: made.bytes, fileName: made.fileName }, [made.bytes])
+    },
+
     memory: () => memory,
+    uisStore: () => uis,
   }
 }

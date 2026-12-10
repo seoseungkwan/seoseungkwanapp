@@ -14,6 +14,7 @@ import type { InjWeekView } from '@/types/injWeek'
 import type { PickSet } from '@/types/monthOnce'
 import type { RevenueDaysResult } from '@/types/revenue'
 import type { BitSectionsView, RxSplitView, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
+import type { UisMergeReply } from '@/types/uisMerge'
 import { errorCodeOf, useStatsWorker } from './useStatsWorker'
 
 // Worker 하나 + 통로 (stats REQ-514 AC-514.3·514.8, design.md TASK-14). 진짜 useBridge·requestLoad에 가짜 chrome.runtime·가짜 Worker만 넣는다.
@@ -1071,5 +1072,91 @@ describe('AC-10007.1 통계 카드 합계 묻기(board)', () => {
     expect(createStatsWorker).toHaveBeenCalledTimes(1)
     view.rerender()
     expect(view.result.current.board).toBe(first)
+  })
+})
+
+// 의사랑 합치기(specs/uis-merge design.md §1 · §9, TASK-15): 통계 탭이 파일 바이트만(이름 없이) 같은 통계 Worker에 uis-merge로 보내고
+// 숫자뿐인 답을 받는다. [의사랑 합본 받기]는 uis-hapbon으로 바이트 · 이름을 받는다. 값은 모두 지어낸 것이다
+describe('AC-11109.1·AC-11113.2 의사랑 합치기 · 합본 받기(uisMerge · uisHapbon)', () => {
+  const REPLY: UisMergeReply = {
+    files: [{ status: 'read', kind: 'codes', count: 1 }],
+    notices: [],
+    coverage: { kinds: { rxlog: [], paid: [], dayppl: [], daysum: [], paysum: [] }, rxPeriods: [], codes: 1, worked: [], range: null },
+    codes: ['PT01'],
+    range: null,
+    save: { stats: [], revenue: [], periods: [], refused: [] },
+    rxPeriods: [],
+    codeDays: [],
+    view: null,
+  }
+  const file = (bytes: number[]) => new File([new Uint8Array(bytes)], '가짜환자_처방기록.xls')
+  const lastOf = (fake: ReturnType<typeof fakeWorker>, type: string) => {
+    const at = fake.sent.findLastIndex((message) => message.type === type)
+    return { message: fake.sent[at] as Record<string, unknown> & { streamId: string; files?: unknown[] }, transfer: fake.transfers[at] }
+  }
+
+  it('AC-11109.1: uisMerge는 같은 통계 Worker에 바이트(transfer) · 오늘 · 오늘 진료 끝 · 묶음만 보내고(파일 이름 없음) 받은 답을 돌려준다', async () => {
+    const { fake, view } = drawReady()
+    const groups: RxGroupDef[] = [{ id: 't00000000000000a1', codes: ['MM042'] }]
+    let answer: unknown = 'none'
+    act(() => {
+      void view.result.current.uisMerge({ files: [file([1, 2]), file([3])], today: TODAY, closeToday: true, groups: Promise.resolve(groups) }).then((reply) => (answer = reply))
+    })
+    await waitFor(() => expect(fake.sent.some((message) => message.type === 'uis-merge')).toBe(true))
+    const { message, transfer } = lastOf(fake, 'uis-merge')
+    expect(message).toMatchObject({ type: 'uis-merge', today: TODAY, closeToday: true, groups })
+    expect(message.files).toHaveLength(2)
+    expect(transfer).toHaveLength(2)
+    expect(JSON.stringify(message)).not.toContain('가짜')
+    expect(createStatsWorker).toHaveBeenCalledTimes(1)
+    fake.reply({ type: 'uis-merged', streamId: message.streamId, reply: REPLY })
+    await waitFor(() => expect(answer).toEqual(REPLY))
+  })
+
+  it('AC-11109.1: 고른 처방(picks)을 주면 monthOnce로 싣고, 묶음 · 고른 처방 읽기가 거절이면 없이 센다', async () => {
+    const { fake, view } = drawReady()
+    const picks: PickSet = { key: 'k1', codes: ['MM042'] }
+    act(() => {
+      void view.result.current.uisMerge({ files: [file([1])], today: TODAY, closeToday: false, groups: Promise.reject(new Error('가짜')), picks: Promise.resolve(picks) }).catch(() => undefined)
+    })
+    await waitFor(() => expect(fake.sent.some((message) => message.type === 'uis-merge')).toBe(true))
+    expect(lastOf(fake, 'uis-merge').message).toMatchObject({ groups: [], monthOnce: { picks } })
+    act(() => {
+      void view.result.current.uisMerge({ files: [file([1])], today: TODAY, closeToday: false, picks: Promise.reject(new Error('가짜')) }).catch(() => undefined)
+    })
+    await waitFor(() => expect(fake.sent.filter((message) => message.type === 'uis-merge')).toHaveLength(2))
+    expect(lastOf(fake, 'uis-merge').message).toMatchObject({ monthOnce: { picks: null } })
+  })
+
+  it('AC-11109.6: 100개 넘는 파일이면 Worker에 보내지 않고 E-UIS-TOO-MANY', async () => {
+    const { fake, view } = drawReady()
+    const files = Array.from({ length: 101 }, () => file([1]))
+    const failure: unknown = await view.result.current.uisMerge({ files, today: TODAY, closeToday: false }).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(errorCodeOf(failure)).toBe('E-UIS-TOO-MANY')
+    expect(fake.sent.some((message) => message.type === 'uis-merge')).toBe(false)
+  })
+
+  it('AC-11113.2: uisHapbon은 오늘 · 지금 시각만 보내고 바이트 · 이름을 돌려준다', async () => {
+    const { fake, view } = drawReady()
+    let answer: unknown = 'none'
+    act(() => {
+      void view.result.current.uisHapbon({ today: TODAY, nowHm: '09:30' }).then((made) => (answer = made))
+    })
+    const { message } = lastOf(fake, 'uis-hapbon')
+    expect(message).toMatchObject({ type: 'uis-hapbon', today: TODAY, nowHm: '09:30' })
+    const bytes = new Uint8Array([80, 75]).buffer
+    fake.reply({ type: 'uis-hapbon-result', streamId: message.streamId, bytes, fileName: '의사랑합본_20261101-20261130.xlsx' })
+    await waitFor(() => expect(answer).toEqual({ bytes, fileName: '의사랑합본_20261101-20261130.xlsx' }))
+  })
+
+  it('AC-11109.1: uisMerge · uisHapbon은 다시 그려도 같은 함수다', () => {
+    const { view } = drawReady()
+    const { uisMerge, uisHapbon } = view.result.current
+    view.rerender()
+    expect(view.result.current.uisMerge).toBe(uisMerge)
+    expect(view.result.current.uisHapbon).toBe(uisHapbon)
   })
 })

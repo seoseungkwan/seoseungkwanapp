@@ -1,11 +1,14 @@
+import type { RxGroupDef } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
+import type { MonthOnceAsk } from '@/types/monthOnce'
 import type { RevenueDayRow } from '@/types/revenue'
-import type { UisRefuseCode, UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
+import type { StatsLoaded, StatsSunapGroups } from '@/types/stats'
+import type { UisPlan, UisRefuseCode, UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
 
 // 의사랑 엑셀 합쳐 보기(specs/uis-merge design.md §2-3 · §3 · §5 · §9). 읽은 줄 · 창 메모리 · 덮은 날 · caps · 파일 결과의 모양.
 // 환자 줄 모양(RxlogRow · PaidRow · PersonRow · UisMergeRead · UisMergedSnapshot)은 통계 Worker 안에서만 쓴다 — 화면 답에는 싣지 않는다.
 // 화면 답에 가는 모양(UisCoverage · UisCaps · UisMergeFileResult · UisMergeNotice)은 날짜 · 숫자 · 종류 · 칸 이름만 있다.
-// Worker 메시지 모양(uis-merge · uis-hapbon 요청과 답)은 TASK-15가 여기에 더한다
+// Worker 메시지 모양(uis-merge · uis-hapbon 요청과 답, design.md §9)은 맨 아래에 있다 — StatsWorkerRequest · StatsWorkerMessage(types/stats.ts)가 묶는다
 
 /** 'YYYY-MM-DD' */
 export type Ymd = string
@@ -191,3 +194,44 @@ export type UisMergeFileResult =
  * 이번 번 파일이 졌어도 그 파일 줄에 붙는다. 화면 덧붙임 `{쉬운 이름} · {날 글}`
  */
 export type UisMergeNotice = { file: number; kind: FileKey; days: Ymd[] }
+
+// ── Worker 메시지(design.md §9) ──────────────────────────────────────────
+
+/** 화면이 바이트를 꺼내지 못한 파일 자리의 번호: 50MB 넘음 · 보안 프로그램 잠금 · 넣은 뒤 지워짐(지금 의사랑 칸과 같음) */
+export type UisFileFailure = Extract<UisRefuseCode, 'E-UIS-TOO-BIG' | 'E-UIS-UNREADABLE'>
+
+/**
+ * 화면 → 통계 Worker: 합치기. files = 넣은 차례 그대로 파일 바이트(transfer) 또는 꺼내지 못한 자리의 번호 — 파일 이름은 가지 않는다.
+ * today · closeToday · groups · sunap · monthOnce는 지금 비트 load와 같은 뜻(loadJob에 그대로 넘김). groups는 열쇠 · 코드만
+ */
+export type StatsUisMergeRequest = {
+  type: 'uis-merge'
+  streamId: string
+  files: Array<ArrayBuffer | UisFileFailure>
+  today: string
+  closeToday: boolean
+  groups?: RxGroupDef[]
+  sunap?: StatsSunapGroups
+  monthOnce?: MonthOnceAsk
+}
+
+/** 화면 → 통계 Worker: 창 메모리 전체로 합본 만들기. 합본 정보 '만든 때' = `{today} {nowHm}`(HH:MM) */
+export type StatsUisHapbonRequest = { type: 'uis-hapbon'; streamId: string; today: string; nowHm: string }
+
+/**
+ * 통계 Worker → 화면: 합친 결과(숫자 · 날짜 · 종류 · 처방 코드만 — 차트번호 · 이름 · 생년월일 · 동네 없음, AC-11109.2).
+ * files = 파일마다 결과(넣은 차례) · notices = E-UIS-REPLACED · coverage = 종류별 덮은 날 · codes = 처방 목록 사용자코드(복사용) ·
+ * range = 합친 범위 · save = 저장 계획(지금 UisPlan) · rxPeriods = 처방량 기간마다 코드별 합 · codeDays = [날, 코드, 처방 기록 건수] ·
+ * view = 지금 비트 load 답과 같은 StatsLoaded(덮은 날이 하나도 없으면 — 처방 목록만 — null)
+ */
+export type UisMergeReply = {
+  files: UisMergeFileResult[]
+  notices: UisMergeNotice[]
+  coverage: UisCoverage
+  codes: string[]
+  range: DateRange | null
+  save: UisPlan
+  rxPeriods: RxPeriod[]
+  codeDays: Array<[day: Ymd, code: string, count: number]>
+  view: StatsLoaded | null
+}

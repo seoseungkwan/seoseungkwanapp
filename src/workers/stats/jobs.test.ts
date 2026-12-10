@@ -37,6 +37,8 @@ import {
 import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
 import { boardJob } from './board'
 import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
+import { bookBytes, codesRows, paidRows, rxlogRows, TODAY as BOOK_TODAY } from '@/lib/parsers/uisarang/testBooks'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest } from '@/types/uisMerge'
 
 // 부른 인자를 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다(rx-month-once AC-4301.3)
 vi.mock('@/lib/analytics/aggregate', async (importOriginal) => {
@@ -3703,5 +3705,106 @@ describe('AC-10007.1 stats.worker.ts: board를 일에 잇는다', () => {
     const request: StatsBoardRequest = { type: 'board', streamId: 'b1', from: '2026-10-01', to: '2026-10-31', previous: null, today: TODAY, appts: [] }
     scope.onmessage?.({ data: request, ports: [] })
     expect(posted).toEqual([{ type: 'board-result', streamId: 'b1', totals: null }])
+  })
+})
+
+// ── 의사랑 합치기(specs/uis-merge design.md §9, TASK-15) ──────────────────────
+// 작은 가짜 꾸러미(testBooks): 처방 기록 이틀(11-02·03) · 환자별 수납 하루 · 처방 목록. 지금 비트 일(load · split · sections · board)은 위 시험이 그대로 본다
+const uisBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer as ArrayBuffer
+const uisFiles = () => [bookBytes(rxlogRows()), bookBytes(paidRows()), bookBytes(codesRows())].map(uisBuffer)
+const uisMergeRequest = (streamId: string, over: Partial<StatsUisMergeRequest> = {}): StatsUisMergeRequest => ({
+  type: 'uis-merge',
+  streamId,
+  files: uisFiles(),
+  today: BOOK_TODAY,
+  closeToday: false,
+  groups: [],
+  ...over,
+})
+const UIS_RANGE = { from: '2026-11-02', to: '2026-11-03' }
+
+describe('AC-11109.1 Worker 입구(createStatsHost): uis-merge · uis-hapbon', () => {
+  it('AC-11109.1: uis-merge → 받은 번호로 uis-merged 하나. 합친 자료가 통계 메모리가 되어 처방별 나눔 · 보드가 그 범위로 답한다', () => {
+    const { host, sent } = hostUnderTest()
+    host.uisMerge(uisMergeRequest('u1'))
+    expect(sent.map((m) => [m.type, m.streamId])).toEqual([['uis-merged', 'u1']])
+    const [message] = sent
+    if (message.type !== 'uis-merged') throw new Error(message.type)
+    expect(message.reply.range).toStrictEqual(UIS_RANGE)
+    expect(message.reply.view?.range).toStrictEqual(UIS_RANGE)
+    expect(host.memory()?.range).toStrictEqual(UIS_RANGE)
+    expect(host.uisStore().coverage().range).toStrictEqual(UIS_RANGE)
+
+    host.split({ type: 'split', streamId: 's1', ...UIS_RANGE })
+    const split = sent[1]
+    expect(split.type === 'split-result' && split.view.kind).toBe('split')
+    host.board({ type: 'board', streamId: 'b1', ...UIS_RANGE, previous: null, today: BOOK_TODAY, appts: [] })
+    const board = sent[2]
+    expect(board.type === 'board-result' && board.totals).not.toBeNull()
+  })
+
+  it('AC-11109.1: 비트 불러오기(load)가 오면 합친 의사랑 자료(창 메모리)를 비운다', async () => {
+    const { host } = hostUnderTest()
+    host.uisMerge(uisMergeRequest('u1'))
+    expect(host.uisStore().coverage().range).not.toBeNull()
+    bridgeMessages('s1', helperJson()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1'))
+    expect(host.uisStore().coverage().range).toBeNull()
+    expect(host.memory()?.range).toStrictEqual({ from: FROM, to: TODAY })
+  })
+
+  it('AC-11109.1: 의사랑 합치기는 비트 불러오기 답 · 메모리 셈을 바꾸지 않는다(합친 뒤 load도 지금과 같은 loaded)', async () => {
+    const plain = hostUnderTest()
+    bridgeMessages('s1', helperJson()).forEach((m) => plain.host.fromBridge(m))
+    await plain.host.load(loadRequest('s1'))
+
+    const mixed = hostUnderTest()
+    mixed.host.uisMerge(uisMergeRequest('u1'))
+    bridgeMessages('s1', helperJson()).forEach((m) => mixed.host.fromBridge(m))
+    await mixed.host.load(loadRequest('s1'))
+    expect(mixed.sent[1]).toStrictEqual(plain.sent[0])
+    expect(mixed.host.memory()).toStrictEqual(plain.host.memory())
+  })
+
+  it('AC-11113.2: uis-hapbon → uis-hapbon-result(바이트 · 합친 범위 이름), 바이트는 transfer 목록으로 보낸다', () => {
+    const transfers: Array<Transferable[] | undefined> = []
+    const sent: StatsWorkerMessage[] = []
+    const host = createStatsHost((message, transfer) => {
+      sent.push(message)
+      transfers.push(transfer)
+    })
+    host.uisMerge(uisMergeRequest('u1'))
+    const hapbon: StatsUisHapbonRequest = { type: 'uis-hapbon', streamId: 'h1', today: BOOK_TODAY, nowHm: '09:30' }
+    host.uisHapbon(hapbon)
+    const reply = sent[1]
+    if (reply.type !== 'uis-hapbon-result') throw new Error(reply.type)
+    expect(reply.streamId).toBe('h1')
+    expect(reply.fileName).toBe('의사랑합본_20261102-20261103.xlsx')
+    expect(reply.bytes).toBeInstanceOf(ArrayBuffer)
+    expect(transfers).toEqual([undefined, [reply.bytes]])
+  })
+})
+
+describe('AC-11109.1 stats.worker.ts: uis-merge · uis-hapbon을 일에 잇는다', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('AC-11109.1·AC-11113.2: 화면의 uis-merge → uis-merged, uis-hapbon → uis-hapbon-result(바이트는 transfer)', SLOW, async () => {
+    const posted: Array<{ message: StatsWorkerMessage; transfer: unknown }> = []
+    const scope = {
+      onmessage: null as ((event: { data: unknown; ports: readonly MessagePort[] }) => void) | null,
+      postMessage: (message: StatsWorkerMessage, ...rest: unknown[]) => posted.push({ message, transfer: rest[0] }),
+    }
+    vi.stubGlobal('self', scope)
+    await import('../stats.worker')
+    scope.onmessage?.({ data: uisMergeRequest('u1'), ports: [] })
+    expect(posted.map(({ message }) => [message.type, message.streamId])).toEqual([['uis-merged', 'u1']])
+    expect(posted[0].transfer).toBeUndefined()
+    scope.onmessage?.({ data: { type: 'uis-hapbon', streamId: 'h1', today: BOOK_TODAY, nowHm: '09:30' }, ports: [] })
+    const { message, transfer } = posted[1]
+    if (message.type !== 'uis-hapbon-result') throw new Error(message.type)
+    expect(transfer).toEqual([message.bytes])
   })
 })

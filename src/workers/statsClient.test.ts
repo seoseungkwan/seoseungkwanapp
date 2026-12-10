@@ -11,7 +11,10 @@ import type {
   StatsSplitRequest,
   StatsWorkerMessage,
 } from '@/types/stats'
+import { MAX_BYTES } from '@/lib/parsers/common'
+import type { UisMergeReply } from '@/types/uisMerge'
 import { AnalyzeError } from './runAnalysis'
+import { UIS_MAX_FILES, UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS } from './runUisarang'
 import {
   createStatsWorker,
   requestBoard,
@@ -19,7 +22,10 @@ import {
   requestLoad,
   requestSections,
   requestSplit,
+  requestUisHapbon,
+  requestUisMerge,
   STATS_TIMEOUT_MS,
+  UIS_HAPBON_TIMEOUT_MS,
   toBoardAppts,
   type WorkerLike,
 } from './statsClient'
@@ -976,5 +982,196 @@ describe('AC-10007.3 toBoardAppts', () => {
 
   it('AC-10007.3: 만든 시각이 날짜 모양이 아니면 made null', () => {
     expect(toBoardAppts([row({ createdAt: '' }), row({ createdAt: '가짜' })]).map((appt) => appt.made)).toEqual([null, null])
+  })
+})
+
+// ── 의사랑 합치기(specs/uis-merge design.md §9, TASK-15) ──────────────────────
+// 화면 → Worker: 파일 바이트(transfer, 이름 없이) · 오늘 · 오늘 진료 끝 · 묶음 열쇠와 코드. 답은 숫자뿐인 UisMergeReply다. 값은 모두 지어낸 것이다
+
+// 받은 transfer 목록도 적는 가짜 Worker
+function transferWorker() {
+  const sent: Record<string, unknown>[] = []
+  const transfers: Transferable[][] = []
+  const worker = {
+    onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
+    onerror: null as ((event: Event) => void) | null,
+    onmessageerror: null as ((event: MessageEvent) => void) | null,
+    postMessage: vi.fn((message: Record<string, unknown>, transfer: Transferable[] = []) => {
+      sent.push(message)
+      transfers.push(transfer)
+    }),
+    terminate: vi.fn(),
+  }
+  return {
+    worker,
+    sent,
+    transfers,
+    like: worker as unknown as WorkerLike,
+    reply: (data: StatsWorkerMessage) => worker.onmessage?.({ data } as MessageEvent<StatsWorkerMessage>),
+  }
+}
+
+const UIS_TODAY = '2026-12-10'
+const REPLY: UisMergeReply = {
+  files: [{ status: 'read', kind: 'codes', count: 2 }],
+  notices: [],
+  coverage: { kinds: { rxlog: [], paid: [], dayppl: [], daysum: [], paysum: [] }, rxPeriods: [], codes: 2, worked: [], range: null },
+  codes: ['PT01', 'IN03'],
+  range: null,
+  save: { stats: [], revenue: [], periods: [], refused: [] },
+  rxPeriods: [],
+  codeDays: [],
+  view: null,
+}
+const fileOf = (bytes: number[], name = '가짜환자_처방기록.xls') => new File([new Uint8Array(bytes)], name)
+/** 바이트를 꺼내면 안 되는 파일(크기만 있음) */
+const untouchable = (size: number) => ({ name: '가짜.xls', size, arrayBuffer: vi.fn(() => Promise.reject(new Error('가짜 내용'))) }) as unknown as File & { arrayBuffer: ReturnType<typeof vi.fn> }
+
+async function sentUisMerge(fake: ReturnType<typeof transferWorker>) {
+  await vi.waitFor(() => expect(fake.sent).toHaveLength(1))
+  return fake.sent[0] as Record<string, unknown> & { streamId: string; files: unknown[] }
+}
+
+describe('AC-11109.1 requestUisMerge — 파일 바이트만(이름 없이) transfer로 uis-merge', () => {
+  it('AC-11109.1: 바이트 · 오늘 · 오늘 진료 끝 · 묶음 열쇠와 코드만 간다. 바이트는 transfer, 파일 이름 · 묶음 이름은 가지 않는다', async () => {
+    const fake = transferWorker()
+    const groups = [{ id: 't00000000000000a1', codes: ['MM042'], name: '가짜 물리치료', sortOrder: 0 }]
+    const running = requestUisMerge(fake.like, { files: [fileOf([1, 2, 3]), fileOf([4, 5], '가짜환자_수납.xls')], today: UIS_TODAY, closeToday: true, groups })
+    const message = await sentUisMerge(fake)
+    expect(Object.keys(message).sort()).toEqual(['closeToday', 'files', 'groups', 'streamId', 'today', 'type'])
+    expect(message).toMatchObject({ type: 'uis-merge', today: UIS_TODAY, closeToday: true, groups: [{ id: 't00000000000000a1', codes: ['MM042'] }] })
+    expect(message.streamId).toMatch(/^uis-merge-\d+$/)
+    expect(message.files.map((buffer) => [...new Uint8Array(buffer as ArrayBuffer)])).toEqual([
+      [1, 2, 3],
+      [4, 5],
+    ])
+    expect(fake.transfers[0]).toHaveLength(2)
+    fake.transfers[0].forEach((buffer, i) => expect(buffer).toBe(message.files[i]))
+    expect(JSON.stringify(message)).not.toContain('가짜')
+    fake.reply({ type: 'uis-merged', streamId: message.streamId, reply: REPLY })
+    await expect(running).resolves.toEqual(REPLY)
+    expect(fake.worker.terminate).not.toHaveBeenCalled() // 창 메모리가 Worker에 남는다
+  })
+
+  it('AC-11109.1: 50MB 넘는 파일은 바이트를 꺼내지 않고 E-UIS-TOO-BIG, 못 꺼낸 파일은 E-UIS-UNREADABLE 자리로 간다(내용 · 이름 없음)', async () => {
+    const fake = transferWorker()
+    const big = untouchable(MAX_BYTES + 1)
+    const locked = untouchable(10)
+    void requestUisMerge(fake.like, { files: [big, fileOf([7]), locked], today: UIS_TODAY, closeToday: false }).catch(() => undefined)
+    const message = await sentUisMerge(fake)
+    expect(big.arrayBuffer).not.toHaveBeenCalled()
+    expect(message.files[0]).toBe('E-UIS-TOO-BIG')
+    expect(message.files[2]).toBe('E-UIS-UNREADABLE')
+    expect(fake.transfers[0]).toEqual([message.files[1]])
+    expect(message.groups).toEqual([])
+    expect(JSON.stringify(message)).not.toContain('가짜')
+  })
+
+  it('AC-11109.1: sunap · monthOnce는 열쇠 · 코드만 새로 만들어 싣고, 없으면 열쇠가 없다', async () => {
+    const fake = transferWorker()
+    const def = (id: string) => ({ id, codes: ['MM042'], name: '가짜 이름', sortOrder: 3 })
+    void requestUisMerge(fake.like, {
+      files: [fileOf([1])],
+      today: UIS_TODAY,
+      closeToday: false,
+      sunap: { block: def('t00000000000000b1'), pt: def('t00000000000000b2') },
+      monthOnce: { picks: { key: 'k1', codes: ['MM042'] } },
+    }).catch(() => undefined)
+    const message = await sentUisMerge(fake)
+    expect(message.sunap).toEqual({ block: { id: 't00000000000000b1', codes: ['MM042'] }, pt: { id: 't00000000000000b2', codes: ['MM042'] } })
+    expect(message.monthOnce).toEqual({ picks: { key: 'k1', codes: ['MM042'] } })
+    expect(JSON.stringify(message)).not.toContain('가짜')
+  })
+})
+
+describe('AC-11109.6 한 번에 100개 넘는 파일은 읽지 않는다', () => {
+  it('AC-11109.6: 101개면 바이트를 꺼내지 않고 Worker에 보내지 않고 E-UIS-TOO-MANY', async () => {
+    expect(UIS_MAX_FILES).toBe(100)
+    const fake = transferWorker()
+    const files = Array.from({ length: UIS_MAX_FILES + 1 }, () => untouchable(10))
+    const error = await failureOf(requestUisMerge(fake.like, { files, today: UIS_TODAY, closeToday: false }))
+    expect(error.code).toBe('E-UIS-TOO-MANY')
+    expect(fake.sent).toEqual([])
+    for (const file of files) expect(file.arrayBuffer).not.toHaveBeenCalled()
+  })
+
+  it('AC-11109.6: 딱 100개는 보낸다', async () => {
+    const fake = transferWorker()
+    void requestUisMerge(fake.like, { files: Array.from({ length: UIS_MAX_FILES }, (_, i) => fileOf([i])), today: UIS_TODAY, closeToday: false }).catch(() => undefined)
+    const message = await sentUisMerge(fake)
+    expect(message.files).toHaveLength(UIS_MAX_FILES)
+  })
+})
+
+describe('AC-11109.5 requestUisMerge — 시간 한도 · 실패 번호', () => {
+  it('AC-11109.5: 시간 한도는 30초 + 파일마다 3초다: 그 전에는 기다리고, 넘으면 E-ANALYZE-TIMEOUT', async () => {
+    expect([UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS]).toEqual([30_000, 3_000])
+    vi.useFakeTimers()
+    // 바로 바이트를 주는 파일 둘(시계와 상관없이 꺼내진다)
+    const quick = () => ({ name: '가짜.xls', size: 1, arrayBuffer: () => Promise.resolve(new Uint8Array([1]).buffer) }) as unknown as File
+    const fake = transferWorker()
+    const failure = failureOf(requestUisMerge(fake.like, { files: [quick(), quick()], today: UIS_TODAY, closeToday: false }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fake.sent).toHaveLength(1)
+    let settled = false
+    void failure.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(UIS_TIMEOUT_MS + 2 * UIS_TIMEOUT_PER_FILE_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await failure).code).toBe('E-ANALYZE-TIMEOUT')
+  })
+
+  it.each(['E-UIS-MERGE-BIG', 'E-ANALYZE-FAILED'])('AC-11109.5·AC-11108.10: failed %s → 그 번호로 reject', async (code) => {
+    const fake = transferWorker()
+    const failure = failureOf(requestUisMerge(fake.like, { files: [fileOf([1])], today: UIS_TODAY, closeToday: false }))
+    const message = await sentUisMerge(fake)
+    fake.reply({ type: 'failed', streamId: message.streamId, code })
+    expect((await failure).code).toBe(code)
+  })
+
+  it('AC-11109.5: 다른 일의 답(loaded 등)은 합치기 답으로 받지 않는다', async () => {
+    const fake = transferWorker()
+    let answer: unknown = 'none'
+    void requestUisMerge(fake.like, { files: [fileOf([1])], today: UIS_TODAY, closeToday: false }).then((reply) => (answer = reply))
+    const message = await sentUisMerge(fake)
+    fake.reply({ type: 'loaded', streamId: message.streamId, view: VIEW })
+    await Promise.resolve()
+    expect(answer).toBe('none')
+    fake.reply({ type: 'uis-merged', streamId: message.streamId, reply: REPLY })
+    await vi.waitFor(() => expect(answer).toEqual(REPLY))
+  })
+})
+
+describe('AC-11113.2 requestUisHapbon — 합본 바이트 · 이름 받기', () => {
+  it('AC-11113.2: 오늘 · 지금 시각만 가고 uis-hapbon-result의 바이트 · 이름으로 resolve', async () => {
+    const fake = transferWorker()
+    const running = requestUisHapbon(fake.like, { today: UIS_TODAY, nowHm: '09:30' })
+    const [message] = fake.sent as Array<Record<string, unknown> & { streamId: string }>
+    expect(Object.keys(message).sort()).toEqual(['nowHm', 'streamId', 'today', 'type'])
+    expect(message).toMatchObject({ type: 'uis-hapbon', today: UIS_TODAY, nowHm: '09:30' })
+    expect(message.streamId).toMatch(/^uis-hapbon-\d+$/)
+    const bytes = new Uint8Array([80, 75]).buffer
+    fake.reply({ type: 'uis-hapbon-result', streamId: message.streamId, bytes, fileName: '의사랑합본_20261101-20261130.xlsx' })
+    await expect(running).resolves.toEqual({ bytes, fileName: '의사랑합본_20261101-20261130.xlsx' })
+  })
+
+  it('AC-11113.2: 시간 한도는 60초다', async () => {
+    vi.useFakeTimers()
+    expect(UIS_HAPBON_TIMEOUT_MS).toBe(60_000)
+    const failure = failureOf(requestUisHapbon(transferWorker().like, { today: UIS_TODAY, nowHm: '09:30' }))
+    let settled = false
+    void failure.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(UIS_HAPBON_TIMEOUT_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await failure).code).toBe('E-ANALYZE-TIMEOUT')
+  })
+
+  it('AC-11113.2: failed면 그 번호로 reject', async () => {
+    const fake = transferWorker()
+    const failure = failureOf(requestUisHapbon(fake.like, { today: UIS_TODAY, nowHm: '09:30' }))
+    const [message] = fake.sent as Array<{ streamId: string }>
+    fake.reply({ type: 'failed', streamId: message.streamId, code: 'E-ANALYZE-FAILED' })
+    expect((await failure).code).toBe('E-ANALYZE-FAILED')
   })
 })

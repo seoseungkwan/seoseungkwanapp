@@ -4,6 +4,7 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { copyGroupDef } from '@/lib/analytics/groupDef'
 import { shownStatus } from '@/lib/calendar/rules'
 import { isErrorCode } from '@/lib/errors'
+import { MAX_BYTES } from '@/lib/parsers/common'
 import type { RxGroupDef } from '@/types/analysis'
 import type { CalAppt } from '@/types/calendar'
 import type { ErrorCode } from '@/types/errors'
@@ -23,13 +24,17 @@ import type {
   StatsSunapGroups,
   StatsWorkerMessage,
 } from '@/types/stats'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, UisFileFailure, UisMergeReply } from '@/types/uisMerge'
 import { AnalyzeError } from './runAnalysis'
+import { UIS_MAX_FILES, UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS } from './runUisarang'
 
 // 화면이 통계 Worker를 부르는 입구. Worker로는 기간·오늘·"오늘 진료 끝" 표시·통로 요청 id와 묶음 열쇠·코드만 간다(묶음 이름은 안 감).
 // 조각은 통로 포트로 따로 가고(lib/bridge/workerSink.ts), 화면에는 숫자만 돌아온다.
 // runAnalysis와 달리 일이 끝나도 Worker를 끝내지 않는다: 진료 줄이 Worker 메모리에 남고, Worker를 끝내는 것은 화면을 떠날 때다
 
 export const STATS_TIMEOUT_MS = 120_000
+/** 의사랑 합본 만들기 시간 한도(uis-merge design.md §9). 합치기는 지금 의사랑 칸과 같은 30초 + 파일마다 3초 */
+export const UIS_HAPBON_TIMEOUT_MS = 60_000
 
 export type WorkerLike = Pick<Worker, 'postMessage' | 'onmessage' | 'onerror' | 'onmessageerror'>
 
@@ -42,11 +47,20 @@ type Call = { reply(message: StatsWorkerMessage): void; fail(code: ErrorCode): v
 // 한 Worker를 불러오기와 기간 바꿈이 같이 쓰는데 듣는 자리는 하나다. 도는 일을 번호로 나눠 둬서 겹쳐도 저마다 제 답을 받는다
 const callsOf = new WeakMap<WorkerLike, Map<string, Call>>()
 
+// transfer = 옮겨 줄 바이트(의사랑 파일). 없으면 지금처럼 메시지 하나만 보낸다
 function ask<T>(
   worker: WorkerLike,
-  request: StatsLoadRequest | StatsSplitRequest | StatsSectionsRequest | StatsInjWeekRequest | StatsBoardRequest,
+  request:
+    | StatsLoadRequest
+    | StatsSplitRequest
+    | StatsSectionsRequest
+    | StatsInjWeekRequest
+    | StatsBoardRequest
+    | StatsUisMergeRequest
+    | StatsUisHapbonRequest,
   answerOf: (message: StatsWorkerMessage) => T | undefined,
   timeoutMs: number = STATS_TIMEOUT_MS,
+  transfer?: Transferable[],
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const calls = callsOf.get(worker) ?? new Map<string, Call>()
@@ -92,7 +106,8 @@ function ask<T>(
     worker.onmessageerror = failAll
 
     try {
-      worker.postMessage(request)
+      if (transfer === undefined) worker.postMessage(request)
+      else worker.postMessage(request, transfer)
     } catch {
       fail('E-ANALYZE-FAILED')
     }
@@ -211,6 +226,72 @@ export function requestBoard(
     stay: { view: copyCodes(stay?.view), skip: copyCodes(stay?.skip) },
   }
   return ask(worker, request, (message) => (message.type === 'board-result' ? message.totals : undefined), opts.timeoutMs)
+}
+
+let lastUisMerge = 0
+
+// 파일 하나의 바이트. 50MB 넘으면 꺼내지 않고, 못 꺼내면 예외 대신 그 번호(예외 내용·파일 이름은 옮기지 않는다 — 지금 의사랑 칸과 같은 규칙)
+async function fileSlot(file: File): Promise<ArrayBuffer | UisFileFailure> {
+  if (file.size > MAX_BYTES) return 'E-UIS-TOO-BIG'
+  try {
+    return await file.arrayBuffer()
+  } catch {
+    return 'E-UIS-UNREADABLE' // 보안 프로그램이 잠갔거나 넣은 뒤 지워진 파일
+  }
+}
+
+// 의사랑 엑셀 합치기(uis-merge AC-11109.1). 100개 넘으면 읽지 않고 E-UIS-TOO-MANY(AC-11109.6). 파일마다 바이트만 꺼내 transfer로 옮기고
+// 파일 이름은 Worker로 가지 않는다(결과[i]는 넣은 files[i]와 짝 — 이름은 화면이 붙인다). 오늘·오늘 진료 끝과 묶음·수납일지 묶음·고른 처방은
+// requestLoad와 같은 규칙으로 열쇠·코드만 새로 만들어 싣는다. 시간 한도는 30초 + 파일마다 3초(AC-11109.5). 답은 숫자뿐인 UisMergeReply다
+export async function requestUisMerge(
+  worker: WorkerLike,
+  req: {
+    files: readonly File[]
+    today: string
+    closeToday: boolean
+    groups?: readonly RxGroupDef[]
+    sunap?: StatsSunapGroups | null
+    monthOnce?: MonthOnceAsk
+  },
+  opts: { timeoutMs?: number } = {},
+): Promise<UisMergeReply> {
+  const { files, today, closeToday, groups = [], sunap, monthOnce } = req
+  if (files.length > UIS_MAX_FILES) throw new AnalyzeError('E-UIS-TOO-MANY')
+  const slots = await Promise.all(files.map(fileSlot))
+  lastUisMerge += 1
+  const request: StatsUisMergeRequest = {
+    type: 'uis-merge',
+    streamId: `uis-merge-${lastUisMerge}`,
+    files: slots,
+    today,
+    closeToday,
+    groups: groups.map(copyGroupDef),
+    ...(sunap ? { sunap: { block: copyGroupDef(sunap.block), pt: copyGroupDef(sunap.pt) } } : {}),
+    ...(monthOnce ? { monthOnce: copyMonthOnce(monthOnce) } : {}),
+  }
+  const transfer = [...new Set(slots.filter((slot): slot is ArrayBuffer => typeof slot !== 'string'))]
+  const timeoutMs = opts.timeoutMs ?? UIS_TIMEOUT_MS + UIS_TIMEOUT_PER_FILE_MS * files.length
+  return ask(worker, request, (message) => (message.type === 'uis-merged' ? message.reply : undefined), timeoutMs, transfer)
+}
+
+let lastUisHapbon = 0
+
+// 의사랑 합본 받기(uis-merge AC-11113.2). 오늘·지금 시각(HH:MM, 합본 정보 '만든 때')만 간다. 답은 Worker 창 메모리 전체로 만든 xlsx 바이트(transfer)와
+// 이름(의사랑합본_{시작}-{끝}.xlsx)이다 — 환자 줄이 든 파일이라 화면은 받자마자 saveFile에만 넘긴다. 시간 한도 60초
+export function requestUisHapbon(
+  worker: WorkerLike,
+  req: { today: string; nowHm: string },
+  opts: { timeoutMs?: number } = {},
+): Promise<{ bytes: ArrayBuffer; fileName: string }> {
+  const { today, nowHm } = req
+  lastUisHapbon += 1
+  const request: StatsUisHapbonRequest = { type: 'uis-hapbon', streamId: `uis-hapbon-${lastUisHapbon}`, today, nowHm }
+  return ask(
+    worker,
+    request,
+    (message) => (message.type === 'uis-hapbon-result' ? { bytes: message.bytes, fileName: message.fileName } : undefined),
+    opts.timeoutMs ?? UIS_HAPBON_TIMEOUT_MS,
+  )
 }
 
 const copyAppt = ({ chart, day, staff, kind, state, made }: BoardAppt): BoardAppt => ({ chart, day, staff, kind, state, made })

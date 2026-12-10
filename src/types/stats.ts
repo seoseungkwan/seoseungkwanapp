@@ -7,6 +7,7 @@ import type { InjWeekView, StatsInjWeekRequest } from './injWeek'
 import type { MonthOnceAsk } from './monthOnce'
 import type { DayPayload, MonthPayload, MonthSections } from './payload'
 import type { DoctorBreakdown, SunapRates } from './sunap'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, UisMergeReply } from './uisMerge'
 
 // 화면 ↔ 통계 Worker가 주고받는 모양. 화면이 받는 값에는 차트번호·환자 번호·진료 줄·접수 줄이 없다(AC-505.5)
 
@@ -229,7 +230,8 @@ export type StatsBoardRequest = {
   appts: BoardAppt[]
   stay?: StayCodes
 }
-// 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts)
+// 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts).
+// 의사랑 합치기 · 합본 만들기(StatsUisMergeRequest · StatsUisHapbonRequest, uis-merge design.md §9)는 파일 바이트(이름 없이) · 날짜만 싣는다(모양은 types/uisMerge.ts)
 export type StatsWorkerRequest =
   | { type: 'bridge-port' }
   | StatsLoadRequest
@@ -237,6 +239,8 @@ export type StatsWorkerRequest =
   | StatsSectionsRequest
   | StatsInjWeekRequest
   | StatsBoardRequest
+  | StatsUisMergeRequest
+  | StatsUisHapbonRequest
 
 // Worker → 화면. streamId는 화면이 준 요청 id를 돌려주는 것이다: 시간이 지나 포기한 앞 일의 늦은 답을 다음 일의 답으로 받지 않으려고.
 // code는 오류 번호뿐이다(예외 내용을 싣지 않는다)
@@ -246,4 +250,7 @@ export type StatsWorkerMessage =
   | { type: 'sections-result'; streamId: string; view: BitSectionsView }
   | { type: 'inj-week-result'; streamId: string; view: InjWeekView } // 원장님 이름·달·날짜 칸·숫자만(inj-week AC-8401.5)
   | { type: 'board-result'; streamId: string; totals: BoardTotals | null } // 합계만(검사를 지난 탭만, 못 세면 null — stats-board AC-10024.1)
+  | { type: 'uis-merged'; streamId: string; reply: UisMergeReply } // 숫자 · 날짜 · 종류 · 처방 코드만(uis-merge AC-11109.2)
+  // 합본 바이트(transfer)와 이름. 환자 줄이 든 파일이라 화면은 받자마자 saveFile에만 넘긴다(uis-merge AC-11113.2 · AC-11115.3)
+  | { type: 'uis-hapbon-result'; streamId: string; bytes: ArrayBuffer; fileName: string }
   | { type: 'failed'; streamId: string; code: string }

@@ -6,11 +6,12 @@ import { createStatsHost } from './stats/jobs'
 // tsconfig lib가 dom이라 Worker 전역 타입이 없다. 쓰는 두 가지만 적는다
 type WorkerScope = {
   onmessage: ((event: MessageEvent<StatsWorkerRequest>) => void) | null
-  postMessage(message: StatsWorkerMessage): void
+  postMessage(message: StatsWorkerMessage, transfer?: Transferable[]): void
 }
 
 const scope = self as unknown as WorkerScope
-const host = createStatsHost((message) => scope.postMessage(message))
+// transfer는 합본 바이트를 옮길 때만 있다. 그 밖 답은 지금처럼 메시지 하나로 보낸다
+const host = createStatsHost((message, transfer) => (transfer === undefined ? scope.postMessage(message) : scope.postMessage(message, transfer)))
 
 scope.onmessage = (event) => {
   const message = event.data
@@ -28,5 +29,9 @@ scope.onmessage = (event) => {
     host.injWeek(message)
   } else if (message.type === 'board') {
     host.board(message)
+  } else if (message.type === 'uis-merge') {
+    host.uisMerge(message)
+  } else if (message.type === 'uis-hapbon') {
+    host.uisHapbon(message)
   }
 }

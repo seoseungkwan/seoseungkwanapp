@@ -10,7 +10,16 @@ import type { DateRange } from '@/types/dates'
 import type { ErrorCode } from '@/types/errors'
 import type { PickSet } from '@/types/monthOnce'
 import type { DoctorLines, StatsSunapGroups } from '@/types/stats'
-import { createStatsWorker, requestBoard, requestInjWeek, requestLoad, requestSections, requestSplit } from '@/workers/statsClient'
+import {
+  createStatsWorker,
+  requestBoard,
+  requestInjWeek,
+  requestLoad,
+  requestSections,
+  requestSplit,
+  requestUisHapbon,
+  requestUisMerge,
+} from '@/workers/statsClient'
 
 // 통계 Worker 하나와 통로 (stats REQ-514, design.md TASK-14). 조각은 통로 포트로 Worker에만 가고(lib/bridge/workerSink.ts), 화면은 숫자만 받는다.
 // 진료 줄은 Worker 메모리에 남아 기간을 바꿀 때마다 처방별 신환·재진을 다시 센다. 화면을 떠나면 Worker를 끝낸다
@@ -125,6 +134,40 @@ export function useStatsWorker() {
     [worker],
   )
 
+  // 의사랑 엑셀 합치기(uis-merge AC-11109.1): 같은 통계 Worker에 파일 바이트만(이름 없이, transfer) · 오늘 · 오늘 진료 끝 · 묶음 열쇠와 코드가 간다.
+  // 의사랑 의원은 통로가 없어도 Worker를 만든다(worker.current()). 묶음 · 고른 처방은 load와 같은 약속으로 받고, 거절이면 묶음 없이 · 고른 처방 없이 센다.
+  // 답은 숫자뿐인 UisMergeReply다. 100개 넘는 파일은 읽지 않고 E-UIS-TOO-MANY(AC-11109.6)
+  const uisMerge = useCallback(
+    async ({
+      files,
+      today,
+      closeToday,
+      groups,
+      sunap,
+      picks,
+    }: {
+      files: readonly File[]
+      today: string
+      closeToday: boolean
+      groups?: Promise<readonly RxGroupDef[]>
+      sunap?: StatsSunapGroups | null
+      picks?: Promise<PickSet | null>
+    }) => {
+      // 거절을 지금 받아 두어 처리되지 않은 거절이 남지 않게 한다
+      const defs = (groups ?? Promise.resolve([])).catch((): readonly RxGroupDef[] => [])
+      const pickSet = picks?.catch((): PickSet | null => null)
+      const monthOnce = pickSet === undefined ? undefined : { picks: await pickSet }
+      return requestUisMerge(worker.current(), { files, today, closeToday, groups: await defs, sunap, monthOnce })
+    },
+    [worker],
+  )
+
+  // 의사랑 합본 받기(uis-merge AC-11113.2): 오늘 · 지금 시각만 Worker로 간다. 답은 창 메모리 전체로 만든 xlsx 바이트와 이름 — 화면은 받자마자 saveFile에만 넘긴다
+  const uisHapbon = useCallback(
+    async ({ today, nowHm }: { today: string; nowHm: string }) => requestUisHapbon(worker.current(), { today, nowHm }),
+    [worker],
+  )
+
   // 매출 빈 날 읽기(stats-revenue AC-4108.2): 통계가 쥔 이 연결의 call로 묻는다(새 연결 없음). 매출을 따로 useBridge로 붙이면 확장이 다른 창(E-BRIDGE-BUSY)으로 본다.
   // 도우미에는 from·to만 간다. 답은 통로가 검사한 숫자(날 줄·코드 줄·날 단위 처방 줄)이고 Worker로 가지 않는다
   const revenueDays = useCallback(({ from, to }: DateRange) => call('revenue.days', { from, to }), [call])
@@ -132,5 +175,5 @@ export function useStatsWorker() {
   // 연결된 도우미 판(first90 AC-4407.1): 매출 다시 읽을 날 고르기가 쓴다. 연결 전·hello 전은 null
   const helperVersion = hello?.helperVersion ?? null
 
-  return { state, helloError, retry, load, split, sections, injWeek, board, revenueDays, helperVersion }
+  return { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisHapbon, revenueDays, helperVersion }
 }
