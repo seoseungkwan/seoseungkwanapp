@@ -20,6 +20,8 @@ const LEVEL_CODES = new Set(['LA248', 'LA354', 'LA355', 'LA356', 'LA358', 'LA359
 /** 역할도 깃발도 없는 약의 연골주사 짐작(이름). 병원 약 이름은 createMemoEngine의 cartilageNames가 더한다 */
 /** 연골주사 약 이름 짐작. 효소 히알루로니다제(hyaluronidase)는 빼고(drugRoles.ts 'hyaluron(?!idase)'와 같은 뜻, memo-auto AC-10720.4) */
 const CARTILAGE_NAME = /아라간|히알(?!루?로니다제|우로니다제)|하이알(?!루?로니다제)|hyal(?!uronidase)|연골\s*주사/i
+/** 처방명이 연골주사 약 이름 짐작에 맞나(CARTILAGE_NAME). 저절로 만들기가 연골주사 약을 제외하지 않게 쓴다(memo-auto AC-10721.7) */
+export const cartilageDrugNamed = (name: string): boolean => CARTILAGE_NAME.test(name)
 /**
  * 연골주사 줄의 안쪽 표시(chart.ts 사전 '연골주사 = 아라간' 등). 차트의 그 병원 연골주사 약 이름도 이 글자로 읽는다(clinic-profile design.md 11절).
  * 메모 글에 이 글자를 쓰지 않는다: 약 이름 자리는 그날 처방한 연골주사 약 이름 → cartilageNames[0] → CARTILAGE_UNKNOWN 차례다
@@ -1910,12 +1912,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   const procWord = (name: string) => compiled(`(?<![A-Za-z0-9가-힣])${codeEscape(name)}(?![A-Za-z0-9가-힣])`)
   /** 시술 시작 말(AC-10721.1 · AC-10721.2) */
   const COPY_START = /C-?arm|Sono|신경간내|관절강내/i
-  /** 이유 글을 뗄 때 남기는 앞 글 끝의 좌우 말 */
-  const COPY_SIDE_TAIL = /(?<![A-Za-z가-힣])(?:Rt|Lt|Rt\.|Lt\.|Both|Bil|bilateral|양측|좌측|우측)\s*$/i
+  /** 이유 글의 끝말(AC-10721.2 가): 시술 앞 글에서 마지막으로 나오는 이것까지 뗀다 */
+  const COPY_REASON_END = /(?:으로|로|되어|하여|해서|위해|위하여|인해)\s+/g
   /** 한 줄 모드에서 마지막 줄 말고 떼는 끝 '시행(함)' */
   const COPY_DONE_END = /\s*시행(?:함|하였음|했음|하였다)?\.?\s*$/
   /**
-   * 옮길 줄 다듬기(AC-10721.2): 첫 시술 시작 자리 앞 글에 한글이 있으면 떼되 끝의 좌우 말은 남기고(이유 글),
+   * 옮길 줄 다듬기(AC-10721.2): 첫 시술 시작 자리 앞 글의 마지막 이유 끝말('으로' · '되어' 등)까지 떼고(이유 글. 약 이름 · '2차'는 남긴다),
    * 줄 끝 표시(첫 글자가 아닌 '#'부터 끝까지 · '(t)' · '(LE:P)')를 뗀다
    */
   function trimCopied(line: string, names: readonly string[]): string {
@@ -1925,11 +1927,8 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       return index < 0 ? Infinity : index
     }))
     if (Number.isFinite(at)) {
-      const before = out.slice(0, at)
-      if (/[가-힣]/.test(before)) {
-        const side = before.match(COPY_SIDE_TAIL)
-        out = out.slice(side && side.index !== undefined ? side.index : at)
-      }
+      const cut = [...out.slice(0, at).matchAll(COPY_REASON_END)].at(-1)
+      if (cut && cut.index !== undefined) out = out.slice(cut.index + cut[0].length)
     }
     return out.replace(/(\S)\s*#.*$/, '$1').replace(/(?:\s*\([A-Za-z:]{1,6}\))+\s*$/, '').trim()
   }

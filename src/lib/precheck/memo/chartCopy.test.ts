@@ -142,4 +142,10 @@ describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으
     const row: Row = { key: 'm', lines: ['back pain', 'r/o 흉추통', 'MBB, bilateral T4/5/6', 'T-PDNB, bilateral', '다음주'], rx: spine }
     expect(render(base('{차트시술}'), [row]).get('m')).toBe(render(base(''), [row]).get('m'))
   })
+  it('AC-10721.2: 약 이름 · 2차 같은 한글은 이유 글이 아니라 떼지 않는다', () => {
+    const row: Row = { key: 'h', lines: ['연골주사', 'Rt knee IA injection 비엠히알주 2차 관절강내 주사 시행함', 'Rt FNB, SNB 시행함'], rx: [rx('KK090'), rx('LA272'), rx('LA274')] }
+    // 하이튼튼처럼 KK090 이름이 '관절강내 주사'면 시술 시작 자리가 '관절강내'다
+    const named = setAt(base('{차트시술}'), '/CODEMAP/KK090/n', '관절강내 주사')
+    expect(render(named, [row]).get('h')).toBe('Rt knee IA injection 비엠히알주 2차 관절강내 주사, Rt FNB, SNB 시행함')
+  })
 })

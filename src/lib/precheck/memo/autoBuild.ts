@@ -3,7 +3,7 @@ import type { BuildResult, Change, ChangeKind, FieldEdit, FieldPath, MemoAutoSta
 import { AUTO_LIMITS } from '@/types/memoAuto'
 import type { ClaimMonth, History, Visit } from '@/types/precheck'
 import { autoLearnId, blockKey, canon, fieldPath, learnPath, ownerOf, sameValue, siteWordPath, valueAt, valueHash } from './autoFields'
-import { codeEvidence, unusedCodeDraft } from './autoCodes'
+import { cartilageDrugDraft, codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
 import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
 import { evidenceVisits, gate, measure, normMemo, procCodesOf, type AutoEngine, type Evidence, type GatePlace } from './autoMeasure'
@@ -671,6 +671,9 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
   const pre = makeRunner({ phrases: given, state: input.state, evidence: wide, engine, stop, today, forbidden, mode: 'first' })
   const codes = unusedCodeDraft({ evidence: wide, phrases: given, engine })
   if (codes && (await pre.add(codes)) === 'stopped') return { kind: 'stopped' }
+  // 연골주사 약(AC-10721.7): 제외 바로 뒤
+  const cartilage = cartilageDrugDraft({ evidence: wide, phrases: pre.phrases })
+  if (cartilage && (await pre.add(cartilage)) === 'stopped') return { kind: 'stopped' }
   const base = pre.phrases
   const evidence = evidenceVisits(month, base, [], engine)
   const before = measure(given, evidence, engine).same

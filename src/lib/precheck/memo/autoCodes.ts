@@ -2,6 +2,7 @@ import type { ClaimMonth, RxLine } from '@/types/precheck'
 import { enough, type Draft, type FieldSet } from './autoBuild'
 import { fieldPath } from './autoFields'
 import type { AutoEngine, Evidence } from './autoMeasure'
+import { cartilageDrugNamed } from './engine'
 import type { Phrases } from './types'
 
 // 메모에 안 쓰는 코드 제외(specs/memo-auto REQ-10718, design.md 4-4절). 순수 함수다.
@@ -83,8 +84,9 @@ export function unusedCodeDraft(input: { evidence: readonly Evidence[]; phrases:
       tally.set(key, item)
     }
   }
+  // 연골주사 약은 제외하지 않는다: cartilageDrugDraft가 따로 연골주사 약 줄로 넣는다(AC-10721.7)
   const picked = [...tally.values()]
-    .filter((item) => enough(item.visits.size, item.charts.size) && item.said * SAID_SHARE <= item.visits.size)
+    .filter((item) => enough(item.visits.size, item.charts.size) && item.said * SAID_SHARE <= item.visits.size && !cartilageDrugNamed(item.name))
     .sort((a, b) => b.visits.size - a.visits.size || a.key.localeCompare(b.key))
   if (!picked.length) return null
 
@@ -98,6 +100,125 @@ export function unusedCodeDraft(input: { evidence: readonly Evidence[]; phrases:
     what: `메모에 안 쓰는 코드 ${picked.length}개 제외`,
     before: '[코드 확인] 표시',
     after: `제외: ${picked.map((item) => item.short).join(', ')}`,
+    n: visits.size,
+    of: evidence.length,
+    p: charts.size,
+    sets,
+    touches: codes,
+    place: { kind: 'code', codes },
+  }
+}
+
+// ── 연골주사 약(AC-10721.7) ─────────────
+// 연골주사 약을 '제외'하면 엔진이 연골주사 날을 못 알아보고, 안 정한 약이면 연골주사 줄 대신 [약 확인]만 남는다(2026-12-10 하이튼튼 비엠히알주).
+// 그래서 사전에 없거나 제외인 연골주사 약은 연골주사 약 줄(cartilage 참)로, 그 진료 시술마다 시술별 약은 '빼기'(약 이름 안 씀)로 넣는다.
+// 비트 메모에 늘 같은 회차 조각('Rt 슬관절 콘쥬란 3회차')이 있으면 그 틀을 그 약 줄의 연골주사 문구로 넣고, 이름 짐작에 안 맞는 약(콘쥬란)은 이때만 고른다
+
+/** 연골주사 틀의 {좌우} 자리에 오는 말 */
+const SIDE_WORD = /(?<![A-Za-z가-힣])(?:Rt|Lt|Both|RT|LT|BOTH|rt|lt|both|우측|좌측|양측)\.?(?![A-Za-z가-힣])/
+const ROUND_WORD = /\d+(\s*회차)/
+/** 연골주사 문구 길이 한계 */
+const SHAPE_MAX = 60
+
+/** 사전 줄 열쇠(엔진 cm과 같은 찾기). 없으면 null */
+function keyOf(phrases: Phrases, code: string): string | null {
+  const map = phrases.CODEMAP ?? {}
+  return [code, code.trim(), upper(code), code.trim().toLowerCase()].find((key) => Object.hasOwn(map, key) && !!map[key]) ?? null
+}
+
+/** 엔진 procKeys와 같은 시술 열쇠: 사전 시술 줄(검토 전 아님)이면 표준 코드 또는 코드(대문자) */
+function procKey(phrases: Phrases, code: string): string | null {
+  const key = keyOf(phrases, code)
+  const row = key ? phrases.CODEMAP[key] : undefined
+  return row && row.k === 'proc' && row.pendingReview !== true ? upper(row.standardCode || code) : null
+}
+
+/** 비트 메모에서 그 약의 회차 조각을 틀로(첫 좌우 말 → {좌우}, 회차 앞 숫자 → {회차}). 없으면 null */
+function roundShape(bit: string, short: string, named: boolean): string | null {
+  const word = flat(short)
+  for (const piece of bit.split(/\n|,/)) {
+    const text = piece.replace(/\s+/g, ' ').trim()
+    if (!ROUND_WORD.test(text) || !((word.length >= 2 && flat(text).includes(word)) || (named && /연골/.test(text)))) continue
+    const shape = text.replace(SIDE_WORD, '{좌우}').replace(ROUND_WORD, '{회차}$1')
+    return shape.length <= SHAPE_MAX ? shape : null
+  }
+  return null
+}
+
+type Seen = { visits: Set<string>; charts: Set<string> }
+type CartTally = Tally & { named: boolean; procs: Set<string>; shapes: Map<string, Seen> }
+
+/** 가장 많은 회차 틀: 진료 3번 · 환자 2명 이상이고 그 코드 진료의 절반 넘게면. 없으면 null */
+function topShape(item: CartTally): string | null {
+  const [top] = [...item.shapes.entries()].sort((a, b) => b[1].visits.size - a[1].visits.size || a[0].localeCompare(b[0]))
+  return top && enough(top[1].visits.size, top[1].charts.size) && top[1].visits.size * 2 > item.visits.size ? top[0] : null
+}
+
+/**
+ * 연골주사 약(AC-10721.7): 넓은 증거에서 사전에 없거나 제외인 코드 가운데 이름 짐작에 맞고 비트 메모에 이름을 안 쓰는(5% 이하) 것,
+ * 또는 비트 메모에 늘 같은 회차 조각이 있는 것을 진료 3번 · 환자 2명 이상이면 묶어 바뀜 하나. 없으면 null
+ */
+export function cartilageDrugDraft(input: { evidence: readonly Evidence[]; phrases: Phrases }): Draft | null {
+  const { evidence, phrases } = input
+  const tally = new Map<string, CartTally>()
+  for (const { visit, bit } of evidence) {
+    const said = flat(bit)
+    const seen = new Set<string>()
+    for (const row of visit.rx) {
+      const key = upper(row.code)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      const at = keyOf(phrases, row.code)
+      const saved = at ? phrases.CODEMAP[at] : undefined
+      if (saved ? saved.k !== 'skip' : known(phrases, row.code)) continue
+      const name = String(row.name ?? '').trim() || String(saved?.n ?? '').trim()
+      const short = coreOf(name) || row.code.trim()
+      const named = cartilageDrugNamed(name) || cartilageDrugNamed(String(saved?.n ?? ''))
+      const item = tally.get(key) ?? { code: row.code.trim(), key, name, short, named, visits: new Set(), charts: new Set(), said: 0, procs: new Set(), shapes: new Map() }
+      item.visits.add(visit.key)
+      item.charts.add(visit.chart)
+      if (wordsOf(row).some((word) => said.includes(word))) item.said++
+      const shape = roundShape(bit, short, named)
+      if (shape) {
+        const counted = item.shapes.get(shape) ?? { visits: new Set(), charts: new Set() }
+        counted.visits.add(visit.key)
+        counted.charts.add(visit.chart)
+        item.shapes.set(shape, counted)
+      }
+      for (const other of visit.rx) {
+        const proc = procKey(phrases, other.code)
+        if (proc) item.procs.add(proc)
+      }
+      tally.set(key, item)
+    }
+  }
+  const picked = [...tally.values()]
+    .filter((item) => enough(item.visits.size, item.charts.size) && (item.named ? item.said * SAID_SHARE <= item.visits.size || !!topShape(item) : !!topShape(item)))
+    .sort((a, b) => b.visits.size - a.visits.size || a.key.localeCompare(b.key))
+  if (!picked.length) return null
+
+  const sets: FieldSet[] = []
+  const decided = new Set<string>()
+  for (const item of picked) {
+    const memo = topShape(item)
+    sets.push({ path: fieldPath('CODEMAP', keyOf(phrases, item.code) ?? item.code), after: { n: item.short, k: 'drug', rg: null, cartilage: true, ...(memo ? { cartilageMemo: memo } : {}) } })
+    for (const proc of [...item.procs].sort()) {
+      const path = fieldPath('procedureDrugs', proc, item.short)
+      const drugs = phrases.procedureDrugs ?? {}
+      if (decided.has(path) || (Object.hasOwn(drugs, proc) && Object.hasOwn(drugs[proc], item.short))) continue
+      decided.add(path)
+      sets.push({ path, after: { use: 'exclude' } })
+    }
+  }
+  const visits = new Set(picked.flatMap((item) => [...item.visits]))
+  const charts = new Set(evidence.filter((row) => visits.has(row.visit.key)).map((row) => row.visit.chart))
+  const codes = picked.map((item) => item.key)
+  return {
+    kind: 'line',
+    label: '처방코드',
+    what: `연골주사 약 ${picked.length}개`,
+    before: '[코드 확인] 표시 · 제외',
+    after: `연골주사 약: ${picked.map((item) => item.short).join(', ')}`,
     n: visits.size,
     of: evidence.length,
     p: charts.size,

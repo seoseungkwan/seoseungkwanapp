@@ -3,7 +3,7 @@ import { AUTO_LIMITS } from '@/types/memoAuto'
 import type { ClaimMonth } from '@/types/precheck'
 import { blockKey, canon, fieldPath, ownerOf, sameValue, setAt, valueAt, valueHash } from './autoFields'
 import { AUTO_RULES, badText, editOf, enough, leafSets, lineDraft, lineGroups, makeRunner, readEvidence, share, siteWordDrafts, tally, type Draft, type Reading, type Tally } from './autoBuild'
-import { codeEvidence, unusedCodeDraft } from './autoCodes'
+import { cartilageDrugDraft, codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
 import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
 import { evidenceRange, evidenceVisits, normMemo, type AutoEngine } from './autoMeasure'
@@ -260,6 +260,9 @@ export async function tuneLoad(input: TuneInput, engine: AutoEngine): Promise<Tu
   const pre = makeRunner({ phrases, state, evidence: wide, engine, stop, today, forbidden, mode: 'tune' })
   const codes = unusedCodeDraft({ evidence: wide, phrases, engine })
   if (codes && (await pre.add(codes)) === 'stopped') return quiet()
+  // 연골주사 약(AC-10721.7): 제외 바로 뒤
+  const cartilage = cartilageDrugDraft({ evidence: wide, phrases: pre.phrases })
+  if (cartilage && (await pre.add(cartilage)) === 'stopped') return quiet()
   const run = makeRunner({ phrases: pre.phrases, state: { ...state, origin: pre.origin, changes: [...state.changes, ...pre.changes] }, evidence, engine, stop, today, forbidden, mode: 'tune' })
   for (const draft of drafts) if ((await run.add(draft)) === 'stopped') return quiet()
   // 안 쓰는 사유 문장 빼기 → 차트 시술 줄 그대로(design.md 4-6절, AC-10720.2 · .3): 묶음 한 문장 앞

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import type { ClaimMonth, History, RxLine, Visit } from '@/types/precheck'
 import { buildFirst, type FieldSet } from './autoBuild'
-import { codeEvidence, unusedCodeDraft } from './autoCodes'
-import { setAt } from './autoFields'
+import { cartilageDrugDraft, codeEvidence, unusedCodeDraft } from './autoCodes'
+import { setAt, valueHash } from './autoFields'
 import { type AutoEngine } from './autoMeasure'
 import { emptyState } from './autoState'
 import { tuneLoad } from './autoTune'
@@ -140,5 +140,97 @@ describe('AC-10718.4 다듬기', () => {
     const { month, engine } = hospital()
     const tune = await tuneLoad({ month, phrases: clinic(), state: emptyState(), on: false, today: TODAY, forbidden: [], stop: () => false }, engine)
     expect(tune.pending).toEqual([])
+  })
+})
+
+describe('AC-10721.7 연골주사 약은 제외하지 않는다', () => {
+  const HYAL = rx('BMHYAL', '비엠히알주(프리필드)(히알루론산나트륨)_(20mg/2mL)')
+  const CART = { n: '비엠히알주', k: 'drug', rg: null, cartilage: true }
+  const PROCS = ['KK090', 'LA272', 'LA274', 'LA357']
+  /** 비트 메모 = 먹는 약은 빼고 비엠히알주는 연골주사 약(약 이름은 안 씀)으로 본 우리 메모 */
+  function cartilageHospital() {
+    const rows = rowsOf(36).map((row) => ({ ...row, rx: [...row.rx, HYAL] }))
+    let ideal = setAt(skipAll(clinic()), '/CODEMAP/BMHYAL', CART)
+    for (const proc of PROCS) ideal = setAt(ideal, `/procedureDrugs/${proc}/비엠히알주`, { use: 'exclude' })
+    const memos = realEngine(monthOf(rows, new Map())).render(ideal)
+    const month = monthOf(rows, new Map(rows.map((row) => [row.key, memos.get(row.key) ?? ''])))
+    return { month, engine: realEngine(month), memos }
+  }
+  const apply = (p: Phrases, sets: readonly FieldSet[]) => sets.reduce((acc, set) => setAt(acc, set.path, set.after), p)
+
+  it('AC-10721.7: 지어낸 비트 메모에는 연골주사 줄이 있고 약 이름 · [약 확인]은 없다', () => {
+    const { memos } = cartilageHospital()
+    expect(memos.get('v01')).toContain('연골주사')
+    expect(memos.get('v01')).not.toContain('[약 확인')
+    expect(memos.get('v01')).not.toContain('비엠히알주')
+  })
+  it('AC-10721.7: 사전에 없는 연골주사 약은 제외에서 빠지고, 연골주사 약 줄 + 시술마다 빼기로 따로 넣는다', () => {
+    const { month, engine } = cartilageHospital()
+    const evidence = codeEvidence(month)
+    const unused = unusedCodeDraft({ evidence, phrases: clinic(), engine })!
+    expect((unused.sets as readonly FieldSet[]).map((set) => set.path)).not.toContain('/CODEMAP/BMHYAL')
+    const draft = cartilageDrugDraft({ evidence, phrases: clinic() })!
+    expect(draft).toMatchObject({ kind: 'line', label: '처방코드', what: '연골주사 약 1개', n: 36, of: 36, p: 6, place: { kind: 'code', codes: ['BMHYAL'] } })
+    const sets = draft.sets as readonly FieldSet[]
+    expect(sets.find((set) => set.path === '/CODEMAP/BMHYAL')!.after).toEqual(CART)
+    expect(sets.filter((set) => set.path.startsWith('/procedureDrugs/')).map((set) => set.path).sort()).toEqual(PROCS.map((proc) => `/procedureDrugs/${proc}/비엠히알주`))
+    expect(sets.filter((set) => set.path.startsWith('/procedureDrugs/')).every((set) => JSON.stringify(set.after) === '{"use":"exclude"}')).toBe(true)
+  })
+  it('AC-10721.7: 이미 제외(k skip)가 된 연골주사 약도 바꾸고, 넣으면 우리 메모가 비트 메모와 같아진다', () => {
+    const { month, memos } = cartilageHospital()
+    const skipped = setAt(skipAll(clinic()), '/CODEMAP/BMHYAL', { n: HYAL.name, k: 'skip', rg: null })
+    const draft = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: skipped })!
+    const sets = draft.sets as readonly FieldSet[]
+    expect(sets.find((set) => set.path === '/CODEMAP/BMHYAL')!.after).toEqual(CART)
+    const ours = realEngine(month).render(apply(skipped, sets))
+    expect(ours.get('v01')).toBe(memos.get('v01'))
+  })
+  it('AC-10721.7: 이미 정한 시술별 약 칸은 그대로 둔다', () => {
+    const { month } = cartilageHospital()
+    const decided = setAt(clinic(), '/procedureDrugs/KK090/비엠히알주', { use: 'include', place: 'afterProc' })
+    const sets = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: decided })!.sets as readonly FieldSet[]
+    expect(sets.map((set) => set.path)).not.toContain('/procedureDrugs/KK090/비엠히알주')
+  })
+  it('AC-10721.7: 처음 만들기는 코드 제외 바로 뒤에 연골주사 약을 넣는다', async () => {
+    const { month, engine } = cartilageHospital()
+    const result = await buildFirst({ month, phrases: clinic(), state: emptyState(), since: null, today: TODAY, forbidden: [], stop: () => false }, engine)
+    if (result.kind !== 'made') throw new Error(`made가 아님: ${result.kind}`)
+    expect(result.changes[0]!.what).toMatch(/^메모에 안 쓰는 코드 \d개 제외$/)
+    expect(result.changes[1]!.what).toBe('연골주사 약 1개')
+    expect(result.phrases.CODEMAP.BMHYAL).toEqual(CART)
+  })
+  it('AC-10721.7: 다듬기는 제외가 된 연골주사 약을 pending에 넣는다', async () => {
+    const { month, engine } = cartilageHospital()
+    const row = { n: HYAL.name, k: 'skip', rg: null }
+    const skipped = setAt(skipAll(clinic()), '/CODEMAP/BMHYAL', row)
+    // 처음 만들기가 넣은 제외(프로그램 칸)라야 다듬기가 바꾼다
+    const state = { ...emptyState(), origin: { '/CODEMAP/BMHYAL': { who: 'auto' as const, v: valueHash(row, '/CODEMAP/BMHYAL') } } }
+    const tune = await tuneLoad({ month, phrases: skipped, state, on: true, today: TODAY, forbidden: [], stop: () => false }, engine)
+    expect(tune.pending.map((change) => change.what)).toContain('연골주사 약 1개')
+  })
+})
+
+describe('AC-10721.7 회차 조각이 있는 약(콘쥬란)', () => {
+  const CONJ = rx('CONJ', '콘쥬란(CONJURAN)/ 아티풀(ARTIFULL)/ 큐어란(CURERAN)(전규격)')
+  function conjuranHospital() {
+    const rows: Row[] = rowsOf(36).map((row, i) => ({ ...row, lines: ['Rt knee pain', 'Rt FNB', 'Rt SNB', `Rt knee IA 콘쥬란 ${(i % 3) + 1}차`], rx: [rx('LA274'), rx('LA272'), rx('KK090'), CONJ] }))
+    const bits = new Map(rows.map((row, i) => [row.key, `Rt 슬관절 콘쥬란 ${(i % 3) + 1}회차 , FNB, SNB 시행함\nK-L Grade (II/II)`]))
+    return monthOf(rows, bits)
+  }
+  it('AC-10721.7: 비트 메모에 늘 같은 회차 조각이 있으면 이름 짐작에 안 맞아도 연골주사 약 줄 + 그 문구로 넣는다', () => {
+    const month = conjuranHospital()
+    const draft = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })!
+    const sets = draft.sets as readonly FieldSet[]
+    expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toEqual({ n: '콘쥬란', k: 'drug', rg: null, cartilage: true, cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차' })
+    const phrases = sets.reduce((acc, set) => setAt(acc, set.path, set.after), clinic())
+    const ours = realEngine(month).render(phrases).get('v01') ?? ''
+    expect(ours).toContain('슬관절 콘쥬란 2회차')
+    expect(ours).not.toContain('[코드 확인')
+    expect(ours).not.toContain('[약 확인')
+  })
+  it('AC-10721.7: 회차 조각이 없는 다른 약은 고르지 않는다', () => {
+    const month = conjuranHospital()
+    for (const visit of month.visits) visit.memosInBit = ['FNB, SNB 시행함']
+    expect(cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })).toBeNull()
   })
 })
