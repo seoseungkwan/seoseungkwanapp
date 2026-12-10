@@ -427,7 +427,13 @@ export function BoardCard(props: BoardCardProps) {
         </div>
       ) : null}
 
-      {body?.kind === 'empty' ? (
+      {body?.kind === 'empty' && body.note.tone === 'need' ? (
+        // 넣을 엑셀이 모자라 아직 못 보는 카드 — 노란 글 상자(specs/uis-merge design.md §5-2, 시안 .cnote.need)
+        <p data-part="headline" data-tone="need" className={cx('mt-2 rounded-st-sm bg-warning-soft px-3 py-2 text-small text-st-ink-2', faded)}>
+          <b className="block font-semibold text-warning">{body.note.title}</b>
+          {body.note.text}
+        </p>
+      ) : body?.kind === 'empty' ? (
         <p data-part="headline" className={cx('mt-1.5 text-body text-st-ink-2', faded)}>
           {body.note.title !== '' ? <b className="mr-1 font-semibold text-st-ink">{body.note.title}</b> : null}
           {body.note.text}

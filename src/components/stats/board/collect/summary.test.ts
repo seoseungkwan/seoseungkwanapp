@@ -5,6 +5,7 @@ import { addDays, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
 import { goalPace, statsDayValues } from '@/lib/analytics/goalPace'
 import type { CalCountRow } from '@/types/calendar'
 import type { DayPayload } from '@/types/payload'
+import type { UisCaps } from '@/types/uisMerge'
 import {
   CHART_LIKE,
   DAY_LIKE,
@@ -287,6 +288,36 @@ describe('AC-10010.1 88 달마다 내원 · 87 달라진 것 · 원장님 달 �
     expect(slice.docs).toEqual(summaryTotals().docs)
     expect(collectSummary(sources({ period: { ...M11, prev: null } })).changes).toEqual({ kind: 'missing' })
     expect(collectSummary(sources({ totals: null })).docs).toBeNull()
+  })
+})
+
+describe('AC-11110.5 · AC-11110.7 의사랑 의원 91 · 92 · 87: 합친 자료가 있으면 비트 길, 없으면 지금 그대로', () => {
+  const CAPS: UisCaps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+  const uisarang = { name: 'x', emr: 'uisarang' as const, hours: null }
+  const server = { adCosts: [], doctorGoals: [], groupGoals: [{ grp: K1, weekly: 70 }], peers: [{ metric: 'visits', median: 650, n: 7 }] }
+
+  it('AC-11110.7: 합친 자료(uis)가 없으면(null · 칸 없음) 91 · 92는 uisarang이고 87은 묶음 줄을 건너뛴다', () => {
+    const noField: Partial<BoardSources> = sources({ server, period: M11, clinic: uisarang })
+    delete noField.uis
+    for (const src of [sources({ server, period: M11, clinic: uisarang, uis: null }), noField as BoardSources]) {
+      const slice = collectSummary(src)
+      expect(slice.week).toEqual({ kind: 'uisarang' })
+      expect(slice.peers).toEqual({ kind: 'uisarang' })
+      if (slice.changes.kind !== 'ok') throw new Error('changes')
+      expect(slice.changes.rows.map((row) => row.name)).toEqual(['내원', '신환'])
+    }
+  })
+
+  it('AC-11110.5: 합친 자료(uis)가 있으면 의사랑 의원도 91 · 92 · 87을 비트 의원과 같은 길로 모은다', () => {
+    const bit = collectSummary(sources({ server, period: M11 }))
+    const merged = collectSummary(sources({ server, period: M11, clinic: uisarang, uis: { caps: CAPS } }))
+    expect(merged.week).toEqual(bit.week)
+    expect(merged.week.kind).toBe('ok')
+    expect(merged.peers).toEqual(bit.peers)
+    expect(merged.peers.kind).toBe('ok')
+    expect(merged.changes).toEqual(bit.changes)
+    if (merged.changes.kind !== 'ok') throw new Error('changes')
+    expect(merged.changes.rows.map((row) => row.name)).toEqual(['내원', '신환', '도수치료', '주사'])
   })
 })
 

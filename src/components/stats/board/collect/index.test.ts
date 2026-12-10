@@ -14,17 +14,20 @@ import { blankSources, collectAll, type BoardSources } from './index'
 
 // 묶음 파일(stats-board design.md §2): collectAll은 탭 모으기 일곱을 부르고 병원 이름 · 원장님 · 처방 묶음 · 알림 두 가지만 더한다.
 // 묶음 파일만 보는 시험은 탭 모으기를 가짜로 바꾸고(mode.real 거짓), 합친 뒤 맞추기 시험(AC-10026.3 · AC-10026.4)은 진짜 모으기를 부른다(mode.real 참)
-const { calls, fake, mode } = vi.hoisted(() => {
+const { calls, fake, mode, seen } = vi.hoisted(() => {
   const calls: { tab: string; blank: boolean }[] = []
+  // 탭 모으기가 받은 합친 의사랑 자료(uis) — AC-11110.1 시험만 본다
+  const seen: { tab: string; uis: unknown }[] = []
   const mode = { real: false, throwOn: null as string | null }
   const fake = (tab: string) => (src: unknown) => {
-    const from = src as { clinic: { name: string }; totals: unknown; helper: { version: string | null } }
+    const from = src as { clinic: { name: string }; totals: unknown; helper: { version: string | null }; uis?: unknown }
     const blank = from.totals === null
     calls.push({ tab, blank })
+    seen.push({ tab, uis: from.uis })
     if (mode.throwOn === tab && !blank) throw new TypeError("Cannot read properties of undefined (reading 'total')")
     return { tab, saw: from.clinic.name, version: from.helper.version, blank }
   }
-  return { calls, fake, mode }
+  return { calls, fake, mode, seen }
 })
 vi.mock('./summary', async (importOriginal) => {
   const real = await importOriginal<typeof import('./summary')>()
@@ -75,6 +78,7 @@ function sources(over: Partial<BoardSources> = {}): BoardSources {
 
 beforeEach(() => {
   calls.length = 0
+  seen.length = 0
   mode.real = false
   mode.throwOn = null
 })
@@ -124,6 +128,26 @@ describe('AC-10001.1 묶음 파일 collectAll: 탭 일곱의 모으기를 모아
     expect(collectAll(sources({ clinic: { name: 'x', emr: 'uisarang', hours: null } })).notes.uisarang).toBe(true)
   })
 
+  it('AC-11110.7: 합친 의사랑 자료(uis)가 없으면 알림은 지금 그대로다(의사랑 의원 참 · uisCaps 칸 없음)', () => {
+    const uisarang = { name: 'x', emr: 'uisarang' as const, hours: null }
+    expect(collectAll(sources({ clinic: uisarang })).notes).toEqual({ helperOld: false, uisarang: true })
+    expect(collectAll(sources({ clinic: uisarang, uis: null })).notes).toEqual({ helperOld: false, uisarang: true })
+    const noField: Partial<BoardSources> = sources({ clinic: uisarang })
+    delete noField.uis
+    expect(collectAll(noField as BoardSources).notes).toEqual({ helperOld: false, uisarang: true })
+    expect('uisCaps' in collectAll(sources({ clinic: uisarang })).notes).toBe(false)
+  })
+
+  it('AC-11110.1: 합친 의사랑 자료(uis)가 있으면 의사랑 의원 알림은 거짓이고 notes.uisCaps가 그 caps다', () => {
+    const caps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: false, payNote: '최근 30일 일일수입통계 아래쪽 표가 없어요.', rxMonths: ['11월'] } as const
+    const notes = collectAll(sources({ clinic: { name: 'x', emr: 'uisarang', hours: null }, uis: { caps: { ...caps, rxMonths: ['11월'] } } })).notes
+    expect(notes).toEqual({ helperOld: false, uisarang: false, uisCaps: { ...caps, rxMonths: ['11월'] } })
+  })
+
+  it('AC-11110.1: blankSources의 uis는 null이다(합친 자료 없음)', () => {
+    expect(blankSources(PERIOD).uis).toBeNull()
+  })
+
   it('AC-10001.1: blankSources는 자료가 하나도 없는 모양이다(탭 시험 자료의 바탕)', () => {
     const blank = blankSources(PERIOD)
     expect(blank.period).toBe(PERIOD)
@@ -150,6 +174,14 @@ describe('AC-10026.3 collectAll은 탭 모으기 하나가 던져도 멈추지 �
       { tab: 'patients', blank: false },
       { tab: 'patients', blank: true },
     ])
+  })
+
+  it('AC-11110.1: 던진 탭을 빈 자료로 다시 모을 때도 합친 의사랑 자료(uis)는 그대로 넘긴다(의사랑 글로 돌아가지 않게)', () => {
+    mode.throwOn = 'summary'
+    const caps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] } as const
+    const uis = { caps: { ...caps, rxMonths: [] } }
+    collectAll({ ...loaded(), clinic: { name: '샘플정형외과의원', emr: 'uisarang', hours: null }, uis })
+    expect(seen.filter((one) => one.tab === 'summary').map((one) => one.uis)).toEqual([uis, uis])
   })
 
   it('AC-10026.3: 원장님 시험 자료처럼 bit에 mix가 없어도 던지지 않고 환자 탭 mix만 비운다(원장님 조각은 그대로)', () => {

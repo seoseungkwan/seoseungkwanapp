@@ -93,7 +93,8 @@ export type RatesData = { rows: { name: string; total: boolean; fresh: RateCell;
 export type GoalCell = { text: string; tip: string | null; good: boolean }
 /** 'c60:goals' 자료: 원장님 줄마다 내원 · 신환 · 매출 칸 */
 export type GoalsData = { rows: { name: string; visits: GoalCell; newPatients: GoalCell; revenue: GoalCell }[] }
-export type BoardNote = { title: string; text: string }
+/** tone 'need' = 넣을 엑셀이 모자라 아직 못 보는 카드(카드 틀이 노란 글 상자로 그림, specs/uis-merge design.md §5-2). 없으면 지금 까닭 한 줄 */
+export type BoardNote = { title: string; text: string; tone?: 'need' }
 export type CardModel =
   | {
       kind: 'ok'

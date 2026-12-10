@@ -19,6 +19,7 @@ import type { DayPayload } from '@/types/payload'
 import type { SavedRevenueDay } from '@/types/revenue'
 import type { StatsRxGroup } from '@/types/rxGroups'
 import type { BitSectionsView, DoctorLines, RxSplitView } from '@/types/stats'
+import type { UisCaps } from '@/types/uisMerge'
 import { boardPeriod } from './periods'
 import { boardSources, reportSources, useBoardSources, type BoardSourceParts, type BoardSourcesInput } from './useBoardSources'
 
@@ -274,6 +275,27 @@ describe('AC-10021 reportSources — 보고 기간 자료', () => {
   })
 })
 
+const CAPS: UisCaps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+
+describe('AC-11110.1 · AC-11110.9 합친 의사랑 자료(uis)', () => {
+  it('AC-11110.1: boardSources는 새 입력 uis를 그대로 BoardSources.uis로 넘기고, 없으면 null이다', () => {
+    const uis = { caps: CAPS }
+    expect(boardSources(parts({ profile: readyProfile('uisarang'), uis }), EXTRAS).uis).toBe(uis)
+    expect(boardSources(parts({ profile: readyProfile('uisarang'), uis: null }), EXTRAS).uis).toBeNull()
+    expect(boardSources(parts(), EXTRAS).uis).toBeNull()
+  })
+
+  it('AC-11110.9: 보고 기간이 보는 기간과 같으면 uis 그대로(위 탭과 같은 카드 모델), 다르면 그 기간 것(own.uis, 없으면 null)', () => {
+    const uis = { caps: CAPS }
+    const main = boardSources(parts({ profile: readyProfile('uisarang'), uis }), EXTRAS)
+    expect(reportSources(main, PERIOD, { totals: null, revenue: null }).uis).toBe(uis)
+    const last = boardPeriod({ key: 'last' }, { today: TODAY, savedAt: null })
+    expect(reportSources(main, last, { totals: null, revenue: null }).uis).toBeNull()
+    const own = { caps: { ...CAPS, pay: false } }
+    expect(reportSources(main, last, { totals: null, revenue: null, uis: own }).uis).toBe(own)
+  })
+})
+
 // ── 훅 ──────────────────────────────────────────────────
 
 const staffStore = {
@@ -405,6 +427,18 @@ describe('AC-10025.1 useBoardSources — 새 표 넷 · Worker 합계 · 89', ()
     expect(loadInventory).not.toHaveBeenCalled()
     expect(result.current.sources.staff).toBeNull()
     expect(result.current.sources.inventory).toBeNull()
+  })
+
+  it('AC-11110.1: 훅은 새 입력 uis를 그대로 넘겨 모은 자료의 notes.uisCaps가 그 caps다(없으면 지금 그대로)', async () => {
+    const uis = { caps: CAPS }
+    const { result } = renderHook(() => useBoardSources(input({ profile: readyProfile('uisarang'), uis })))
+    await act(async () => {})
+    expect(result.current.sources.uis).toBe(uis)
+    expect(result.current.data.notes).toEqual({ helperOld: false, uisarang: false, uisCaps: CAPS })
+    const none = renderHook(() => useBoardSources(input({ profile: readyProfile('uisarang') })))
+    await act(async () => {})
+    expect(none.result.current.sources.uis).toBeNull()
+    expect(none.result.current.data.notes).toEqual({ helperOld: false, uisarang: true })
   })
 
   it('AC-10025.1: 내 병원이면 재고 물품과 근무표(직원 · 기본 근무 · 바뀐 날 · 휴가)를 읽어 싣는다', async () => {

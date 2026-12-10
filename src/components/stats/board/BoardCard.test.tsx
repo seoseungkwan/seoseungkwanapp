@@ -335,6 +335,47 @@ describe('AC-10004.6: 자료가 없는 카드는 큰 숫자 자리에 까닭 한
   })
 })
 
+describe('AC-11110.3 · AC-11110.4: 모자란 파일 글(tone need)은 노란 글 상자', () => {
+  const NEED: CardModel = { kind: 'empty', note: { tone: 'need', title: '환자별 수납 엑셀을 넣으면 보여요', text: '11월 한 달 일일수입통계 아래쪽 표가 없어요.' } }
+
+  it('AC-11110.3: 노란 상자(warning-soft 바탕) 안에 제목(warning 색, 한 줄) · 글이고 그림 · 비교 줄이 없다', () => {
+    const { container } = card({ id: 'c14', model: NEED })
+    const parts = [...article(container).children].map((el) => el.getAttribute('data-part'))
+    expect(parts).toEqual(['head', 'headline'])
+    const box = part(container, 'headline')!
+    expect(box.getAttribute('data-tone')).toBe('need')
+    expect(box.className).toContain('bg-warning-soft')
+    expect(box.className).toContain('rounded-st-sm')
+    const title = box.querySelector('b')!
+    expect(title.textContent).toBe('환자별 수납 엑셀을 넣으면 보여요')
+    expect(title.className).toContain('text-warning')
+    expect(title.className).toContain('block')
+    expect(box.textContent).toBe('환자별 수납 엑셀을 넣으면 보여요11월 한 달 일일수입통계 아래쪽 표가 없어요.')
+  })
+
+  it('AC-11110.4: 처방량 글도 같은 노란 상자다', () => {
+    const { container } = card({ id: 'c4', model: { kind: 'empty', note: { tone: 'need', title: '처방량 엑셀을 넣으면 보여요', text: '처방마다 금액은 기간별처방통계에만 있어요. 11월 치가 없어요.' } } })
+    const box = part(container, 'headline')!
+    expect(box.className).toContain('bg-warning-soft')
+    expect(box.querySelector('b')!.textContent).toBe('처방량 엑셀을 넣으면 보여요')
+  })
+
+  it('AC-11110.1: tone이 없는 덮개 글(셀 수 없어요)은 지금 까닭 한 줄 모양 그대로다(노란 상자 아님)', () => {
+    const { container } = card({ id: 'c74', model: { kind: 'empty', note: { title: '의사랑 엑셀로는 셀 수 없어요', text: '접수 시각이 의사랑 엑셀에 없어요.' } } })
+    const line = part(container, 'headline')!
+    expect(line.getAttribute('data-tone')).toBeNull()
+    expect(line.className).not.toContain('bg-warning-soft')
+    expect(line.querySelector('b')!.className).not.toContain('text-warning')
+    expect(line.textContent).toBe('의사랑 엑셀로는 셀 수 없어요접수 시각이 의사랑 엑셀에 없어요.')
+  })
+
+  it('AC-11110.3: 노란 상자에 폰 전용 변형(max-md: · md: 등)이 없다', () => {
+    const { container } = card({ id: 'c14', model: NEED })
+    const box = part(container, 'headline')!
+    for (const el of [box, ...box.querySelectorAll('*')]) expect(el.className.toString()).not.toMatch(/(?:^|\s)(?:max-)?(?:sm|md|lg|xl):/)
+  })
+})
+
 describe('AC-10004.7: 카드 어디에도 NaN · undefined · Infinity 글자가 없다', () => {
   const NAN = Number.NaN
   const INF = Number.POSITIVE_INFINITY

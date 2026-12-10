@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, CardModel } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 import type { BoardData, ModelMap } from '../collect'
 import { BOARD_ITEMS, itemById } from '../registry'
 import { MODELS, NOT_READY, cardModel } from './index'
@@ -64,6 +65,48 @@ describe('AC-10001.1 모델 묶음: 항목(BOARD_ITEMS) 모두 카드 모델 하
     expect(cardModel(item('c101'), DATA, { ...ctx, rx: { kind: 'group', key: 'tx' } })).toEqual({ kind: 'dim', why: 'rx' })
     // 거르기가 다 꺼져 있으면 흐리게 하지 않는다
     expect(BOARD_ITEMS.map((one) => cardModel(one, DATA, ALL).kind)).not.toContain('dim')
+  })
+})
+
+describe('AC-11110.1 · AC-11110.3 합친 의사랑 자료 덮개(notes.uisCaps)는 모델 · 흐리게보다 먼저', () => {
+  const CAPS: UisCaps = {
+    time: false,
+    dx: false,
+    dose: false,
+    stay: false,
+    receivable: false,
+    nextRsv: false,
+    pay: false,
+    rxAmount: true,
+    payNote: '최근 30일 일일수입통계 아래쪽 표가 없어요.',
+    rxMonths: [],
+  }
+  const UIS = { notes: { helperOld: false, uisarang: false, uisCaps: CAPS } } as BoardData
+
+  it('AC-11110.1: 덮개 표에 있는 카드는 모델을 부르지 않고 덮개 글이다', () => {
+    const models = MODELS as ModelMap
+    const spy = vi.fn(() => OK)
+    models.c74 = spy
+    try {
+      expect(cardModel(item('c74'), UIS, ALL)).toEqual({ kind: 'empty', note: { title: '의사랑 엑셀로는 셀 수 없어요', text: '접수 시각이 의사랑 엑셀에 없어요.' } })
+      expect(spy).not.toHaveBeenCalled()
+      // 덮개가 없으면 그 모델을 그대로 부른다
+      expect(cardModel(item('c74'), DATA, ALL)).toEqual(OK)
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      delete models.c74
+    }
+  })
+
+  it('AC-11110.3: 덮개는 거르기 흐리게(dim)보다 먼저 본다 — 덮지 않는 카드는 지금 규칙 그대로', () => {
+    expect(cardModel(item('c14'), UIS, { ...ALL, rx: { kind: 'group', key: 'tx' } })).toEqual({
+      kind: 'empty',
+      note: { tone: 'need', title: '환자별 수납 엑셀을 넣으면 보여요', text: '최근 30일 일일수입통계 아래쪽 표가 없어요.' },
+    })
+    expect(cardModel(item('c3'), UIS, { ...ALL, rx: { kind: 'group', key: 'tx' } })).toEqual({ kind: 'dim', why: 'rx' })
+    const before = model.calls
+    expect(cardModel(item('c88'), UIS, ALL)).toEqual(OK)
+    expect(model.calls).toBe(before + 1)
   })
 })
 

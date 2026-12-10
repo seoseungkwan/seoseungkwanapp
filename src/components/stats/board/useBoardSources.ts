@@ -67,6 +67,11 @@ export type BoardSourceParts = {
   totals: BoardTotals | null
   months: Partial<Record<string, BoardTotals>>
   helperVersion: string | null
+  /**
+   * 합친 의사랑 자료(specs/uis-merge design.md §5-2): 화면이 Worker가 이 기간 보드를 답했을 때만 그 caps를 준다.
+   * 없거나 null이면 합친 자료 없음(의사랑 의원은 지금 의사랑 글 그대로)
+   */
+  uis?: BoardSources['uis']
 }
 /** 이 훅이 읽는 것 */
 export type BoardExtras = Pick<BoardSources, 'server' | 'staff' | 'schedule' | 'inventory'>
@@ -141,6 +146,7 @@ export function boardSources(parts: BoardSourceParts, extras: BoardExtras): Boar
     inventory: extras.inventory,
     server: extras.server,
     helper: { version, board: version !== null && compareVersions(version, BOARD_HELPER) >= 0 },
+    uis: parts.uis ?? null,
   }
 }
 
@@ -195,11 +201,16 @@ const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b 
 
 /**
  * 보고 기간 자료(AC-10021.6): 보는 기간과 같으면 그대로. 다르면 기간 · 합계 · 매출을 보고 기간 것으로 바꾸고,
- * 보는 기간에만 맞는 비트 칸(세 칸 · 처방별 신환·재진 · 원장님별 진료)은 비운다(그 기간 숫자가 아니다). 날 숫자 · 12달 · 서버 표는 그대로다
+ * 보는 기간에만 맞는 비트 칸(세 칸 · 처방별 신환·재진 · 원장님별 진료)은 비운다(그 기간 숫자가 아니다). 날 숫자 · 12달 · 서버 표는 그대로다.
+ * 합친 의사랑 자료(uis)도 보는 기간 것이라 다르면 보고 기간 것(own.uis, 없으면 null — 의사랑 글 그대로)으로 바꾼다(AC-11110.9)
  */
-export function reportSources(main: BoardSources, period: BoardPeriod, own: { totals: BoardTotals | null; revenue: RevenueInput | null }): BoardSources {
+export function reportSources(
+  main: BoardSources,
+  period: BoardPeriod,
+  own: { totals: BoardTotals | null; revenue: RevenueInput | null; uis?: BoardSources['uis'] },
+): BoardSources {
   if (sameSpan(main.period.range, period.range) && sameSpan(main.period.prev, period.prev)) return main
-  return { ...main, period, totals: own.totals, revenue: own.revenue, bit: null, split: null, doctorRx: null, lines: null }
+  return { ...main, period, totals: own.totals, revenue: own.revenue, bit: null, split: null, doctorRx: null, lines: null, uis: own.uis ?? null }
 }
 
 /** 89 올해 누적 칸만 바꿔 끼운다(보고 기간 자료도 같은 값을 쓴다) */
@@ -486,14 +497,15 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
     report,
     months,
     helperVersion,
+    uis,
   } = input
   const sources = useMemo(
     () =>
       boardSources(
-        { period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion },
+        { period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion, uis },
         { server: { ...tables, peers: peerRows }, ...shownMine },
       ),
-    [period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion, tables, peerRows, shownMine],
+    [period, hospitalName, profile, days, wide, revenue, range, lastDay, groups, sunap, calendar, goals, bit, checks, split, lines, report, totals, months, helperVersion, uis, tables, peerRows, shownMine],
   )
   const ytdKey = `${ytdRead.from}|${ytdRead.to}`
   const ytdShown = ytdDays !== null && ytdDays.key === ytdKey ? ytdDays.days : null
