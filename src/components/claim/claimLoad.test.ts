@@ -1,7 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { CheckSettings, ClaimView, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
-import { claimChannel, pressClaimLoad, runClaimCheck, runClaimExcel, runClaimLoad, runMemoReload, whileWorking, type KeptClaim, type LoadStep } from './claimLoad'
+import { emptyState } from '@/lib/precheck/memo/autoState'
+import type { BuildResult, TuneResult } from '@/types/memoAuto'
+import {
+  askMemoAutoBuild,
+  askMemoAutoTune,
+  claimChannel,
+  MEMO_AUTO_WAIT,
+  pressClaimLoad,
+  runClaimCheck,
+  runClaimExcel,
+  runClaimLoad,
+  runMemoReload,
+  sendMemoAutoOn,
+  whileWorking,
+  type KeptClaim,
+  type LoadStep,
+} from './claimLoad'
 
 // 화면이 Worker에 보내는 차례(약속 전문: types/precheck.ts PrecheckFromScreen, design.md 6-2). 가짜 통로·가짜 Worker로 본다
 
@@ -870,5 +886,94 @@ describe('AC-9315.2 저장 파일이 깨진 달', () => {
     await loadOnce(one, 1, DAY, 'E-STORE-BROKEN')
     await expect(loadOnce(fakeWorker(), 1)).resolves.toEqual({ status: 'ok', load: 1 })
     await expect(loadOnce(one, 2)).resolves.toEqual({ status: 'ok', load: 2, brokenMonths: ['2026-10'] })
+  })
+})
+
+describe('memo-auto 처음 만들기 · 다듬기 물음(AC-10711.1 · AC-10711.2, design.md 11-1)', () => {
+  const TODAY = '2026-12-10'
+  const MADE: BuildResult = { kind: 'few', memos: 18 }
+  const TUNED: TuneResult = { pending: [], asks: [], eval: { at: TODAY, from: '2026-12-01', to: TODAY, visits: 10, same: 4 }, months: {}, warns: [] }
+  afterEach(() => vi.useRealTimers())
+
+  it('AC-10711.1: sendMemoAutoOn은 memoAutoOn 하나만 보내고 답을 기다리지 않는다', () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    sendMemoAutoOn(channel, true)
+    sendMemoAutoOn(channel, false)
+    expect(worker.posted).toEqual([
+      { type: 'memoAutoOn', on: true },
+      { type: 'memoAutoOn', on: false },
+    ])
+  })
+
+  it('AC-10711.1: askMemoAutoBuild는 새 물음 번호로 memoAutoBuild를 보내고 같은 번호 · 같은 종류 답으로 끝난다(다른 번호 답은 버린다)', async () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const load = channel.startLoad()
+    const state = emptyState()
+    let done = false
+    const answer = askMemoAutoBuild(channel, { load, phrases: null, state, since: '2026-11-20', today: TODAY }).then((value) => {
+      done = true
+      return value
+    })
+    const sent = posted(worker, 'memoAutoBuild') as Extract<PrecheckFromScreen, { type: 'memoAutoBuild' }>[]
+    expect(sent).toEqual([{ type: 'memoAutoBuild', ask: expect.any(Number), load, phrases: null, state, since: '2026-11-20', today: TODAY }])
+    const ask = sent[0].ask
+    worker.emit({ type: 'memoAutoBuild', ask: ask + 1, load, ok: true, result: MADE })
+    worker.emit({ type: 'memoAutoTune', ask, load, ok: true, result: TUNED })
+    await tick()
+    expect(done).toBe(false)
+    worker.emit({ type: 'memoAutoBuild', ask, load, ok: true, result: MADE })
+    await expect(answer).resolves.toEqual({ type: 'memoAutoBuild', ask, load, ok: true, result: MADE })
+  })
+
+  it('AC-10711.1: askMemoAutoTune도 같다(켜고 끔 · 오늘 · 문구 · 기록을 싣는다). 물음 번호는 물을 때마다 새것이다', async () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const load = channel.startLoad()
+    const first = askMemoAutoTune(channel, { load, phrases: null, state: null, on: false, today: TODAY })
+    const second = askMemoAutoTune(channel, { load, phrases: null, state: null, on: true, today: TODAY })
+    const sent = posted(worker, 'memoAutoTune') as Extract<PrecheckFromScreen, { type: 'memoAutoTune' }>[]
+    expect(sent.map(({ on, phrases, state, today }) => ({ on, phrases, state, today }))).toEqual([
+      { on: false, phrases: null, state: null, today: TODAY },
+      { on: true, phrases: null, state: null, today: TODAY },
+    ])
+    expect(sent[1].ask).toBeGreaterThan(sent[0].ask)
+    worker.emit({ type: 'memoAutoTune', ask: sent[1].ask, load, ok: false })
+    worker.emit({ type: 'memoAutoTune', ask: sent[0].ask, load, ok: true, result: TUNED })
+    await expect(first).resolves.toEqual({ type: 'memoAutoTune', ask: sent[0].ask, load, ok: true, result: TUNED })
+    await expect(second).resolves.toEqual({ type: 'memoAutoTune', ask: sent[1].ask, load, ok: false })
+  })
+
+  it('AC-10711.2: Worker가 시작하지 못했으면(죽음) 보내지 않고 바로 ok: false다', async () => {
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const load = channel.startLoad()
+    worker.fire('error')
+    await expect(askMemoAutoBuild(channel, { load, phrases: null, state: null, since: null, today: TODAY })).resolves.toMatchObject({ type: 'memoAutoBuild', load, ok: false })
+    await expect(askMemoAutoTune(channel, { load, phrases: null, state: null, on: true, today: TODAY })).resolves.toMatchObject({ type: 'memoAutoTune', load, ok: false })
+    expect(posted(worker, 'memoAutoBuild')).toEqual([])
+    sendMemoAutoOn(channel, true)
+    expect(posted(worker, 'memoAutoOn')).toEqual([])
+  })
+
+  it('AC-10711.2: 답이 정한 시간 안에 오지 않으면 ok: false로 끝난다(점검이 기다리다 멈추지 않게). Worker 시간(60초 · 30초)보다 길다', async () => {
+    vi.useFakeTimers()
+    const worker = fakeWorker()
+    const channel = claimChannel(worker)
+    const load = channel.startLoad()
+    expect(MEMO_AUTO_WAIT.build).toBeGreaterThan(60_000)
+    expect(MEMO_AUTO_WAIT.tune).toBeGreaterThan(30_000)
+    let built: unknown = 'waiting'
+    void askMemoAutoBuild(channel, { load, phrases: null, state: null, since: null, today: TODAY }).then((value) => (built = value))
+    let tuned: unknown = 'waiting'
+    void askMemoAutoTune(channel, { load, phrases: null, state: null, on: true, today: TODAY }).then((value) => (tuned = value))
+    await vi.advanceTimersByTimeAsync(MEMO_AUTO_WAIT.tune - 1)
+    expect([built, tuned]).toEqual(['waiting', 'waiting'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tuned).toMatchObject({ type: 'memoAutoTune', load, ok: false })
+    expect(built).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(MEMO_AUTO_WAIT.build - MEMO_AUTO_WAIT.tune)
+    expect(built).toMatchObject({ type: 'memoAutoBuild', load, ok: false })
   })
 })

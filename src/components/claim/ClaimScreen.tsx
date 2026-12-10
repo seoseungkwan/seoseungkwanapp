@@ -18,6 +18,7 @@ import { ClaimError, ExcelError, SetupLink } from './ClaimError'
 import { pressClaimLoad, runClaimCheck, runClaimExcel, whileWorking, type CheckedClaim, type ClaimChannel, type ClaimOwner, type ClaimPage } from './claimLoad'
 import { buildDateList, dayLabel, defaultPeriod, listRange, type ClosedDays } from './dateList'
 import { DateStep, type CloseState, type DatesState, type LoadingStep } from './DateStep'
+import { AutoBand, hidesDefaultBand } from './memo/AutoBand'
 import { MemoPanel, type InputStage } from './memo/MemoPanel'
 import { StoreBlockedCard } from './memo/StoreBlockedCard'
 import { ResultStep } from './ResultStep'
@@ -25,6 +26,7 @@ import { SettingsChangedBanner } from './SettingsChangedBanner'
 import { checkedAtText } from './setup/checkedAt'
 import type { UseBridge } from './useBridge'
 import { useCountsUpload } from './useCountsUpload'
+import { useMemoAuto } from './useMemoAuto'
 import { useMemoBookUpload } from './useMemoBookUpload'
 
 // 청구 화면(REQ-013, 목업 화면 2·3): 날짜 고르기 → 자료 불러오기 → 점검 결과. 차례와 번호는 claimLoad.ts, 계산은 Worker, 환자 줄은 rows/가 맡는다.
@@ -116,7 +118,8 @@ function saveFile(bytes: ArrayBuffer, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
 
-type Run = { kind: 'idle' } | { kind: 'loading'; step: LoadingStep } | { kind: 'failed'; code: string; visible: DateRange }
+/** learn = 이 불러오기가 처음 만들기를 한다(진행 줄에 익히기 단계, memo-auto AC-10711.1) */
+type Run = { kind: 'idle' } | { kind: 'loading'; step: LoadingStep; learn?: true } | { kind: 'failed'; code: string; visible: DateRange }
 
 const HELPER_STOPPED = 'E-HELPER-STOPPED'
 /** '2026-10' → '2026년 10월' */
@@ -227,6 +230,9 @@ export function ClaimScreen({
   const restoredUsed = useRef<CheckSettings | null>(null)
   const { hold, readMark, remember, lastUploadedAt, failed: countsFailed, synced: countsSynced, uploads } = useCountsUpload(channel.worker)
   useMemoBookUpload(channel.worker) // 지난 메모 한 장(specs/memo-book AC-10502.2): Worker가 점검 답 뒤에 보내면 올린다. 화면 글 없음
+  // 메모 설정 저절로 맞추기(specs/memo-auto design.md 0 · 11-1): 새 불러오기의 점검 앞 · 뒤 차례와 메모 칸 띠. 띠 단추가 설정을 바꾸면 지금 결과를 다시 점검한다
+  const recheckNow = useRef<() => void>(() => {})
+  const { beforeCheck, afterCheck, bands: autoBands, revert: revertAuto, answer: answerAuto, close: closeAuto } = useMemoAuto(channel, { onChanged: () => recheckNow.current() })
   /** 날짜 목록을 마지막으로 물은 번호: 먼저 물은 답이 늦게 와도 새 답을 덮지 않게 */
   const datesAsk = useRef(0)
   const datesNow = useRef(dates)
@@ -375,10 +381,17 @@ export function ClaimScreen({
     }
   }, [channel])
 
-  /** 점검(AC-013.14). 설정은 그때 읽는다: 못 읽으면 null로 물어 Worker가 사본을 쓴다(AC-013.9). 실패하면 옛 결과를 보이지 않는다(AC-013.5). 떠나 있는 동안 답이 와도 맡긴 결과에 반영한다 */
+  /**
+   * 점검(AC-013.14). 설정은 그때 읽는다: 못 읽으면 null로 물어 Worker가 사본을 쓴다(AC-013.9). 실패하면 옛 결과를 보이지 않는다(AC-013.5). 떠나 있는 동안 답이 와도 맡긴 결과에 반영한다.
+   * fresh = 새 불러오기의 첫 점검(memo-auto AC-10711.1): 메모 설정 넣기 · 처음 만들기를 끝낸 뒤에 설정을 읽어(새 병원 문구로 점검) 성공하면 다듬기를 잇는다. [다시 점검]은 부르지 않는다
+   */
   const runCheck = useCallback(
-    async (load: number, visible: DateRange, owner: ClaimOwner | null) => {
+    async (load: number, visible: DateRange, owner: ClaimOwner | null, fresh = false) => {
       const press = channel.lastPress()
+      if (fresh) {
+        await beforeCheck(load, () => setRun((now) => (now.kind === 'loading' ? { kind: 'loading', step: 'learn', learn: true } : now)))
+        setRun((now) => (now.kind === 'loading' && now.learn ? { kind: 'loading', step: 'check', learn: true } : now))
+      }
       const settings = await readServerSettings()
       if (!onScreen.current) return // 떠난 뒤에는 새 번호를 받지 않는다. 맡긴 결과와 띠가 그대로라 돌아와 다시 누르면 된다
       const checked = await runClaimCheck(channel, load, visible, settings)
@@ -401,12 +414,13 @@ export function ClaimScreen({
       setSettingsStale(false)
       setExcelError(null)
       setRun({ kind: 'idle' })
+      if (fresh) void afterCheck(load)
       // [다시 점검]은 메모 칸에 머문다. 갈 단계는 지금 읽어 둔다: setPage의 함수는 다음 그리기 때 불려 그때는 afterLoad가 이미 'result'다(메모 칸에서 부른 불러오기가 메모 칸으로 돌아오게, AC-018.16·AC-9305.4)
       const nextPage = afterLoad.current
       afterLoad.current = 'result'
       setPage((now) => (now === 'memo' ? 'memo' : nextPage))
     },
-    [channel],
+    [channel, beforeCheck, afterCheck],
   )
 
   /** [자료 불러오기]·[다시 불러오기](AC-013.2). 모두 끝나고 답을 확인한 뒤에만 점검한다 */
@@ -429,7 +443,7 @@ export function ClaimScreen({
     setStoreStuck(loaded.stuckMonth === true)
     setBrokenMonths(loaded.brokenMonths ?? [])
     setRun({ kind: 'loading', step: 'check' })
-    await runCheck(loaded.load, visible, await readOwner(call))
+    await runCheck(loaded.load, visible, await readOwner(call), true)
   }
 
   /** 멈춤 안내·메모 칸의 [다시 불러오기](AC-9315.1): 도우미가 멈췄으면 다시 붙은 뒤 불러온다. 붙지 못하면 멈춤 안내를 그대로 둔다(받은 결과도 그대로) */
@@ -454,6 +468,11 @@ export function ClaimScreen({
     },
     [runCheck],
   )
+  const resultNow = useRef(result)
+  resultNow.current = result
+  recheckNow.current = () => {
+    if (resultNow.current) void recheck(resultNow.current)
+  }
 
   /** [엑셀 내려받기](AC-013.4) */
   async function downloadExcel() {
@@ -642,6 +661,7 @@ export function ClaimScreen({
           onCloseDates={(dates) => void closeDates(dates)}
           onReopen={(dates) => void reopenDates(dates)}
           loading={run.kind === 'loading' ? run.step : null}
+          learning={run.kind === 'loading' && run.learn === true}
           onLoad={() => {
             setClose((now) => ({ ...now, justSaved: [], failed: false })) // 불러오기를 시작하면 저장 알림을 거둔다
             void load(period)
@@ -738,6 +758,8 @@ export function ClaimScreen({
           }}
           openFirst={firstNext}
           onFirstOpened={() => setFirstNext(false)}
+          autoBand={autoBands && <AutoBand state={autoBands} onRevert={revertAuto} onAnswer={answerAuto} onClose={closeAuto} />}
+          hideDefaultBand={hidesDefaultBand(autoBands)}
         />
       )}
     </div>
