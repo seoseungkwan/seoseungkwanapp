@@ -10,8 +10,11 @@ import { listAdminHospitals, listApplications, setAdmin, setHospitalStatus, type
 import { listUploadStatus, setUploadMonths, type UploadRow } from '@/lib/auth/adminSync'
 import { listViewHospitals, setHospitalRegion, startAdminView, type ViewHospital } from '@/lib/auth/adminView'
 import { DEFAULT_FILL_MONTHS, fillChangedText } from '@/lib/autoUpload/range'
+import { readMemoAutoList, type MemoAutoListItem } from '@/lib/storage/memoAuto'
+import { supabaseBrowser } from '@/lib/supabase/browser'
 import { setViewKey } from '@/lib/supabase/viewKey'
 import { AdminNav } from './AdminNav'
+import { MemoAutoTds, sortRows, type MemoSortDir } from './MemoAutoCells'
 import { FillSelect, selectBox, UploadState } from './UploadCells'
 import {
   adminBadgeOf,
@@ -44,6 +47,9 @@ import {
 // 시안 docs/mockups/admin-view ?s=admin-list). 관리자 화면은 다른 의원을 보는 중이어도 숨김이 없다(읽기만 바탕을 쓰지 않는다, AC-8012.4).
 // '승인' 탭의 채울 기간·저절로 올림 칸·표 위 안내 줄·2차 칸 폭은 admin-view 2차(REQ-8022 AC-8022.2~8022.5, design.md '가입 승인 표 2차',
 // 시안 ?s=admin-list 2차): 상태는 admin_auto_upload_list()로 함께 읽고, 채울 기간은 DB 함수 set_auto_upload_months로만 바꾼 뒤 손에 든 값만 고친다.
+// '승인' 탭의 메모 설정 칸 셋 · 차례 · 안내 줄 · [보기]는 memo-auto(REQ-10714, design.md 11-5, 시안 docs/mockups/memo-auto ?s=admin): 숫자는
+// admin_memo_auto_list()로 함께 읽고(못 읽으면 세 칸 '—' · 지금 차례, 화면 오류 없음), 줄은 이번 달 고친 메모 높은 차례가 기본이다.
+// [보기]는 이름 단추와 같은 보기 시작 뒤 그 의원 설정 › 병원 문구 › 저절로 바뀐 것(/settings?ptab=auto)을 연다.
 // 앱 틀(위쪽 띠·탭 띠·<main>)은 (app)/layout의 AppShell이 준다
 
 // multi-admin requirements.md '화면 글자' INTRO 전체(지금 두 문장 끝에 한 문장을 더함) + admin-view 한 문장(시안 T.adminIntro)
@@ -55,6 +61,14 @@ const REGION_UNKNOWN_TIP = '병원 정보에 주소가 없어 지역을 몰라�
 const AUTO_NOTE_TITLE = '저절로 올림'
 const AUTO_NOTE =
   '의원 비트 PC에서 그날 처음 앱을 열면, 어제까지 아직 안 올라온 날의 매출·통계 숫자를 사이트에 올려요. 채울 기간이 길면 최근 달부터 한 번에 5분쯤씩 나눠 채우고, 다음에 열 때 이어서 채워요. 의원 화면에는 아무것도 보이지 않아요.'
+// '승인' 탭 메모 안내 줄(memo-auto AC-10714.4, 시안 ?s=admin .tnote). 두 이름은 굵게
+const MEMO_PCT = '이번 달 고친 메모'
+const MEMO_AUTO = '저절로 바뀐 것'
+const MEMO_NOTE_A =
+  ' · 이번 달 진료 가운데 비트에 들어간 메모가 우리 프로그램이 만든 메모와 다른 진료의 몫이에요. 그 의원이 청구 탭에서 자료를 불러올 때 숫자만 올라와요. 30%가 넘으면 주황으로 보여요. '
+const MEMO_NOTE_B = '은 이번 달에 프로그램이 바꾼 메모 설정 수예요. [보기]를 누르면 그 의원 설정 › 병원 문구 › 저절로 바뀐 것을 읽기만 해요(되돌리기는 돼요).'
+/** [보기]가 여는 곳(memo-auto AC-10714.5) */
+const MEMO_VIEW_HREF = '/settings?ptab=auto'
 
 // 확인 창 셋: 제목·본문·확인 단추 글자·확인 단추 모양만 다르다(multi-admin design.md 기본값 12).
 // 거절 창 문구는 시안에 없어 말끝만 "~요"로 바꾼다(ui-90 design.md '시안과 다른 점' 11). 정하기·빼기는 multi-admin '화면 글자' 그대로
@@ -122,6 +136,8 @@ const cell = {
   // 채울 기간 칸(고르기 상자 하나)·저절로 올림 칸(두 줄, admin-view AC-8022.3·AC-8022.4, '승인' 탭만): 지역 칸과 같은 몸 칸(새 폰 모양 없음)
   fill: `${ds.table.td} ${cellPhone}`,
   upload: `${ds.table.td} ${cellPhone}`,
+  // 메모 설정 칸 셋(memo-auto AC-10714.1, '승인' 탭만): 같은 몸 칸(새 폰 모양 없음). 숫자 칸 오른쪽 정렬 · 주황 바탕은 MemoAutoTds가 더한다
+  memo: `${ds.table.td} ${cellPhone}`,
   phone: `${ds.table.tdSub} ${cellPhone} tabular-nums md:text-body max-md:col-start-1 max-md:col-end-3 max-md:row-start-4 max-md:mt-1.5 max-md:text-muted`,
   action: `${ds.table.td} ${cellPhone} max-md:col-start-3 max-md:row-start-4 max-md:mt-1.5 max-md:ml-3 max-md:justify-self-end`,
 }
@@ -150,9 +166,10 @@ const COLUMNS: readonly { label: string; width: string }[] = [
   { label: '동작', width: 'w-37.5 md:text-right' },
 ]
 // '승인' 탭(admin-view 2차 AC-8022.2, 시안 notes.md '2차 모양 결정'): 칸 차례 신청일 · 의원 이름 · 지역 · 채울 기간 · 저절로 올림 · EMR ·
-// 신청자 · 이메일(한 칸) · 연락처 · 동작, 폭 112 · 184 · 108 · 88 · 248 · 60 · (남은 폭) · 132 · 144. 표 최소 폭 1232px — 1440은 다 보이고,
-// 더 좁으면 표만 옆으로 밀린다(그래서 폭마다 다른 칸 폭이 없다). 동작 144px에도 [관리자로 정하기]가 들어간다(140px이면 겨우 들어감)
-const APPROVED_COLUMNS: readonly { label: string; width: string }[] = [
+// 신청자 · 이메일(한 칸) · 연락처 · 동작, 폭 112 · 184 · 108 · 88 · 248 · 60 · (남은 폭) · 132 · 144. 더 좁으면 표만 옆으로 밀린다(그래서 폭마다 다른 칸 폭이 없다).
+// memo-auto AC-10714.1: 동작 앞에 메모 칸 셋 — 메모 설정 상태 192(가장 긴 '메모 적음 · 처음 질문 기다림'이 들어간다) · 이번 달 고친 메모 160(머리 글 +
+// 차례 화살표, '진료 1,240번 중 312번'이 들어간다) · 저절로 바뀐 것 112. 동작은 [보기] + [관리자로 정하기]가 들어가게 224. 표 최소 폭 1776px
+const APPROVED_COLUMNS: readonly { label: string; width: string; num?: true }[] = [
   { label: '신청일', width: 'w-28' },
   { label: '의원 이름', width: 'w-46' },
   { label: '지역', width: 'w-27' },
@@ -161,9 +178,16 @@ const APPROVED_COLUMNS: readonly { label: string; width: string }[] = [
   { label: 'EMR', width: 'w-15' },
   { label: '신청자 · 이메일', width: '' },
   { label: '연락처', width: 'w-33' },
-  { label: '동작', width: 'w-36 md:text-right' },
+  { label: '메모 설정 상태', width: 'w-48' },
+  { label: MEMO_PCT, width: 'w-40', num: true },
+  { label: MEMO_AUTO, width: 'w-28', num: true },
+  { label: '동작', width: 'w-56 md:text-right' },
 ]
-const APPROVED_MIN = 'md:min-w-308'
+const APPROVED_MIN = 'md:min-w-444'
+// 숫자 칸 머리(시안 th.num): 몸 칸처럼 오른쪽 정렬(ds 머리의 왼쪽 정렬을 바꾼다)
+const thNum = ds.table.th.replace('text-left', 'text-right')
+// '이번 달 고친 메모' 머리 단추(시안 .sortb): 바탕 · 테두리 없는 ink 600 글자 + 아래 화살표 14(낮은 차례면 뒤집음)
+const sortButton = `inline-flex cursor-pointer items-center gap-0.5 rounded-control font-semibold text-ink ${ds.focusRing} disabled:cursor-not-allowed disabled:opacity-40`
 
 // 그 병원의 채울 기간: 상태 목록의 months, 목록에 없는 줄(이 화면에서 막 승인한 줄)은 DB 기본값과 같은 2달
 const uploadMonthsOf = (uploads: ReadonlyMap<string, UploadRow>, hospitalId: string) => uploads.get(hospitalId)?.months ?? DEFAULT_FILL_MONTHS
@@ -301,6 +325,9 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   const [views, setViews] = useState<ViewHospital[]>([])
   // 저절로 올림 상태(admin_auto_upload_list: 병원 id마다 채울 기간·올라온 날·오류): 이것도 같이 온다(admin-view AC-8022.5)
   const [uploads, setUploads] = useState<ReadonlyMap<string, UploadRow>>(new Map())
+  // 메모 설정 저절로 맞추기 목록(admin_memo_auto_list, memo-auto AC-10714): 이것도 같이 온다. 못 읽으면 null(세 칸 '—', AC-10714.6)
+  const [memoList, setMemoList] = useState<ReadonlyMap<string, MemoAutoListItem> | null>(null)
+  const [memoSort, setMemoSort] = useState<MemoSortDir>('descending')
   const [loadError, setLoadError] = useState<{ error: unknown } | null>(null)
   const [tab, setTab] = useState<Tab>('pending')
   const [message, setMessage] = useState('')
@@ -319,13 +346,16 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
 
   useEffect(() => {
     let alive = true // 떠난 뒤 온 결과는 버린다
-    // 신청 목록·관리자 표시·보기 목록·저절로 올림 상태를 한 번씩 읽고, 넷 다 온 뒤에 탭·표를 그린다(틀린 단추·지역·채울 기간을 잠깐이라도 보이지 않게)
-    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus()]).then(
-      ([list, adminMarks, viewList, uploadList]) => {
+    // 신청 목록·관리자 표시·보기 목록·저절로 올림 상태·메모 설정 목록을 한 번씩 읽고, 다 온 뒤에 탭·표를 그린다(틀린 단추·지역·채울 기간을 잠깐이라도 보이지 않게).
+    // 메모 설정 목록만은 못 읽어도 화면을 멈추지 않는다(세 칸 '—', AC-10714.6)
+    const memo = readMemoAutoList(supabaseBrowser()).catch(() => null)
+    Promise.all([listApplications(), listAdminHospitals(), listViewHospitals(), listUploadStatus(), memo]).then(
+      ([list, adminMarks, viewList, uploadList, memoRows]) => {
         if (!alive) return
         setMarks(adminMarks)
         setViews(viewList)
         setUploads(uploadList)
+        setMemoList(memoRows)
         setRows(list)
       },
       (error: unknown) => {
@@ -439,12 +469,13 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
     )
 
   // 다른 의원 보기(admin-view AC-8012.1): 확인 창 없이 startAdminView → 보기 열쇠 쿠키(setViewKey) → /dashboard를 새로 연다
-  // (ViewPicker와 같은 흐름을 이 파일이 스스로 쓴다). 여는 동안 표는 막히고, 실패하면 E-VIEW-START 카드 + 초점은 누른 이름
-  const startView = async (row: Application, origin: HTMLElement) => {
+  // (ViewPicker와 같은 흐름을 이 파일이 스스로 쓴다). 여는 동안 표는 막히고, 실패하면 E-VIEW-START 카드 + 초점은 누른 단추.
+  // 동작 칸 [보기](memo-auto AC-10714.5)는 같은 흐름으로 /settings?ptab=auto를 연다
+  const startView = async (row: Application, origin: HTMLElement, to = '/dashboard') => {
     setBusy(true)
     try {
       setViewKey(await startAdminView(row.id))
-      window.location.assign('/dashboard')
+      window.location.assign(to)
     } catch {
       setMessage('')
       setFailed('E-VIEW-START')
@@ -473,13 +504,19 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   }
 
   // '승인' 탭 동작 칸(multi-admin AC-7703.3): 내 줄 흐린 글자 `내 계정` · 남이 보는 주 관리자 줄 빈칸(아무도 뺄 수 없다) ·
-  // 다른 관리자 [관리자 빼기] · 그 밖 [관리자로 정하기](둘 다 보조 작은 단추). '승인됨' 칩은 없다(탭이 이미 '승인'이다)
-  const approvedAction = (row: Application) => {
+  // 다른 관리자 [관리자 빼기] · 그 밖 [관리자로 정하기](둘 다 보조 작은 단추). '승인됨' 칩은 없다(탭이 이미 '승인'이다).
+  // 볼 수 있는 줄(이름 단추가 있는 줄)은 그 앞에 [보기](보조 작은 단추, memo-auto AC-10714.5)
+  const approvedAction = (row: Application, viewable: boolean) => {
     const role = adminRoleOf(marks, row.id)
-    if (role === 'owner') return null
+    if (role === 'owner' && !viewable) return null
     return (
       <div className="flex justify-end gap-2">
-        {role === 'mine' ? (
+        {viewable && (
+          <button type="button" disabled={busy} onClick={(e) => void startView(row, e.currentTarget, MEMO_VIEW_HREF)} className={ds.button.secondarySmall}>
+            보기
+          </button>
+        )}
+        {role === 'owner' ? null : role === 'mine' ? (
           <span className="text-small text-muted">내 계정</span>
         ) : (
           <button
@@ -496,9 +533,10 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
   }
 
   const counts = rows === null ? null : countByTab(rows)
-  const list = rows === null ? [] : rowsOf(rows, tab)
-  const label = TABS.find((t) => t.key === tab)?.label ?? ''
   const approvedTab = tab === 'approved'
+  // '승인' 탭 줄은 이번 달 고친 메모 차례('—'는 맨 아래, AC-10714.3). 다른 탭은 지금 차례(신청일 내림차순)
+  const list = rows === null ? [] : approvedTab ? sortRows(rowsOf(rows, tab), memoList, memoSort) : rowsOf(rows, tab)
+  const label = TABS.find((t) => t.key === tab)?.label ?? ''
   const columns = approvedTab ? APPROVED_COLUMNS : COLUMNS
   const today = todayInKorea() // 저절로 올림 칸의 채울 기간 첫날을 세는 한국 오늘
 
@@ -563,6 +601,18 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
               </span>
             </p>
           )}
+          {/* 그 아래 메모 안내 줄(memo-auto AC-10714.4, 시안 ?s=admin .tnote): 문서 아이콘 16 + 굵은 두 이름 · 안내 글. 모양은 위 줄과 같다 */}
+          {approvedTab && (
+            <p className="flex max-w-230 items-start gap-2 text-small text-ink-2">
+              <Icon name="doc" size={16} className="mt-0.5 shrink-0 text-muted" />
+              <span>
+                <b className="font-semibold text-ink">{MEMO_PCT}</b>
+                {MEMO_NOTE_A}
+                <b className="font-semibold text-ink">{MEMO_AUTO}</b>
+                {MEMO_NOTE_B}
+              </span>
+            </p>
+          )}
 
           {/* 완료 줄과 오류 카드는 같은 자리(탭 줄과 표 사이). 완료 줄 자리(role=status)는 늘 두고 글만 바꾼다 —
               새로 붙은 알림 자리는 화면 읽기가 놓칠 수 있다. 비면(:empty) 화면 밖으로 빼 자리를 차지하지 않는다(sr-only) */}
@@ -584,11 +634,26 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
               >
                 <thead className="max-md:hidden">
                   <tr>
-                    {columns.map((c) => (
-                      <th key={c.label} scope="col" className={`${ds.table.th} ${c.width}`}>
-                        {c.label}
-                      </th>
-                    ))}
+                    {columns.map((c) =>
+                      approvedTab && c.label === MEMO_PCT ? (
+                        // 이번 달 고친 메모 머리(AC-10714.3): 차례 단추. 누르면 높은 차례 ↔ 낮은 차례
+                        <th key={c.label} scope="col" aria-sort={memoSort} className={`${thNum} ${c.width}`}>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setMemoSort((now) => (now === 'descending' ? 'ascending' : 'descending'))}
+                            className={sortButton}
+                          >
+                            {c.label}
+                            <Icon name="arrowDown" size={14} className={`shrink-0${memoSort === 'ascending' ? ' rotate-180' : ''}`} />
+                          </button>
+                        </th>
+                      ) : (
+                        <th key={c.label} scope="col" className={`${'num' in c && c.num ? thNum : ds.table.th} ${c.width}`}>
+                          {c.label}
+                        </th>
+                      ),
+                    )}
                   </tr>
                 </thead>
                 <tbody className="max-md:flex max-md:flex-col">
@@ -684,10 +749,11 @@ export function AdminApplications({ top, bottom }: { top?: ReactNode; bottom?: R
                           <td className={cell.phone}>
                             {phoneText(row.phone)}
                           </td>
+                          {approvedTab && <MemoAutoTds item={memoList === null ? null : memoList.get(row.id)} today={today} cellClass={cell.memo} />}
                           <td className={cell.action}>
                             {/* 줄의 상태 칩은 없다(탭이 상태다) */}
                             {row.status === 'approved' ? (
-                              approvedAction(row)
+                              approvedAction(row, viewable)
                             ) : (
                               <div className="flex justify-end gap-2">
                                 {row.status === 'pending' ? (

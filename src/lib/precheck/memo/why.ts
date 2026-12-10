@@ -8,9 +8,23 @@ import type { MemoCode, Phrases } from './types'
 // 두 곳이 같은지는 TASK-7의 fieldPlace.test.ts가 본다
 
 /** 설정 › 병원 문구의 탭 키(주소 ptab 값) */
-export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'try' | 'learn' | 'book'
-/** 탭 키 → 탭 이름(설정 화면 TABS 그대로, '학습'은 claim-learn, 끝 '지난 메모'는 memo-book AC-10504.1이 더하는 탭 — 칸이 없어 FIELD_PLACE에는 없다) */
-export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = { basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습', book: '지난 메모' }
+export type PhraseTab = 'basic' | 'proc' | 'codes' | 'rules' | 'reason' | 'words' | 'try' | 'learn' | 'book' | 'auto'
+/**
+ * 탭 키 → 탭 이름(설정 화면 TABS 그대로, '학습'은 claim-learn, '지난 메모'는 memo-book AC-10504.1, 끝 '저절로 바뀐 것'은 memo-auto AC-10713.1이 더하는 탭 —
+ * 두 탭은 칸이 없어 FIELD_PLACE에는 없다)
+ */
+export const PHRASE_TAB_LABELS: Readonly<Record<PhraseTab, string>> = {
+  basic: '기본',
+  proc: '시술별 문구와 약',
+  codes: '처방코드',
+  rules: '표기 규칙',
+  reason: '사유 문장',
+  words: '차트 줄임말',
+  try: '메모 시험',
+  learn: '학습',
+  book: '지난 메모',
+  auto: '저절로 바뀐 것',
+}
 
 /** 설정 칸 하나의 자리: 탭 키·탭 이름·칸 이름 */
 export type FieldPlace = { tab: PhraseTab; tabLabel: string; label: string }
@@ -32,6 +46,8 @@ export const FIELD_PLACE: Readonly<Record<string, FieldPlace>> = {
   tsWords: place('proc', '건초내주사로 알아볼 차트 말'),
   itv: place('reason', '주사 간격 사유'),
   ia2: place('reason', '2부위 시술 사유'),
+  // 한 줄 문장 틀(TPL.sentence, memo-auto AC-10717.8): 기본 탭 칸. 메모 줄을 직접 만드는 칸이 아니라 LINE_FIELDS에는 없다
+  sentence: place('basic', '한 줄 문장 틀'),
 }
 /** 부위별 문구(byRegion) 칸 이름: 설정 화면 REGIONS의 한글 이름 */
 const REGION_LABELS: Readonly<Record<string, string>> = { shoulder: '어깨', cervical: '목(경추)', lumbar: '허리(요추)', knee: '무릎', ankle: '발목', elbow: '팔꿈치', wrist: '손목', hand: '손', hip: '고관절', chest: '갈비뼈', foot: '발', upper: '팔(상지)' }

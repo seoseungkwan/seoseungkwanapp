@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases, ourClinicPhrases, type LearnRule, type LearnWait } from '@/lib/precheck/memo'
+import type { Change, MemoAutoState } from '@/types/memoAuto'
 import type { MemoBook } from '@/types/memoBook'
 import type { DayPayload } from '@/types/payload'
 import { HospitalPhrases } from './HospitalPhrases'
@@ -79,6 +80,19 @@ vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({
   adminSavePhrases: admin.save,
 }))
 
+// 메모 설정 저절로 맞추기 저장소 흉내(memo-auto AC-10713): 읽기 · 깨진 줄 다시 쓰기 · 되돌리기 · 물음 답 · 켜고 끄기 · 본 것 적기 · 사람이 정한 칸 적기.
+// claimSettings의 writeHospitalSettings가 부르는 noteHandSave도 이 흉내다(AC-10713.8)
+const auto = vi.hoisted(() => ({ read: vi.fn(), reset: vi.fn(), revert: vi.fn(), answer: vi.fn(), setOn: vi.fn(), seen: vi.fn(), noteHand: vi.fn() }))
+vi.mock('@/lib/storage/memoAuto', () => ({
+  readMemoAuto: auto.read,
+  resetMemoAuto: auto.reset,
+  revertMemoAuto: auto.revert,
+  answerMemoAsk: auto.answer,
+  setMemoAutoOn: auto.setOn,
+  markMemoAutoSeen: auto.seen,
+  noteHandSave: auto.noteHand,
+}))
+
 // 처방코드 묶음이 읽는 통계 날별 처방(memo-settings design.md §3). 집계뿐이고 코드·이름은 가짜다
 const stats = vi.hoisted(() => ({ fail: false, rows: [] as unknown[], calls: 0 }))
 vi.mock('@/lib/storage/stats', () => ({
@@ -117,11 +131,14 @@ beforeEach(() => {
   memoBook.read.mockResolvedValue(null)
   admin.save.mockReset()
   admin.save.mockResolvedValue(undefined)
+  for (const fn of Object.values(auto)) fn.mockReset()
+  auto.read.mockResolvedValue(null)
+  auto.noteHand.mockResolvedValue(undefined)
 })
 afterEach(cleanup)
 
 type User = ReturnType<typeof userEvent.setup>
-const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모']
+const TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
 /** 잠금 칸 글(AC-6607.1) */
 const BLOCKED_TEXT = '아직 병원 문구가 없어요. 처음 질문으로 우리 병원 메모 모양을 맞추거나, 기본 문구로 바로 시작할 수 있어요.'
 /** 학습 탭 '학습 없음' 글(claim-learn notes) */
@@ -135,7 +152,7 @@ async function saveAndConfirm(user: User, button = '저장') {
 const savedPhrases = () => (db.upserts[0] as { phrases: ReturnType<typeof ourClinicPhrases> }).phrases
 
 describe('AC-3007.1 묶음 단추', () => {
-  it("AC-3007.1·AC-6612.1·AC-9304.1·AC-10504.1: 묶음 단추 아홉 개('메모 시험' 앞에 '차트 줄임말', 뒤에 '학습', 마지막 '지난 메모')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다", async () => {
+  it("AC-3007.1·AC-6612.1·AC-9304.1·AC-10504.1·AC-10713.1: 묶음 단추 열 개('메모 시험' 앞에 '차트 줄임말', 뒤에 '학습', '지난 메모', 마지막 '저절로 바뀐 것')로 나뉘고 저장 단추는 묶음과 상관없이 아래에 하나다('저절로 바뀐 것'은 저장 줄이 없다)", async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     const tablist = await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -151,18 +168,19 @@ describe('AC-3007.1 묶음 단추', () => {
       '메모 시험': () => screen.getByRole('button', { name: '메모 만들기' }),
       학습: () => screen.getByText(NO_LEARN_TEXT),
       '지난 메모': () => screen.getByText('아직 올라온 메모가 없어요.'),
+      '저절로 바뀐 것': () => screen.getByRole('switch', { name: '메모 설정 저절로 맞추기' }),
     }
     for (const name of TABS) {
       await openTab(user, name)
       expect(screen.getByRole('tab', { name }).getAttribute('aria-selected')).toBe('true')
-      expect(shown[name]()).toBeTruthy()
-      expect(screen.getAllByRole('button', { name: '저장' })).toHaveLength(1)
+      expect(await waitFor(() => shown[name]())).toBeTruthy()
+      expect(screen.queryAllByRole('button', { name: '저장' })).toHaveLength(name === '저절로 바뀐 것' ? 0 : 1)
     }
     expect(screen.queryByText('변경 기록')).toBeNull()
     expect(screen.queryByText('가입 보기 글')).toBeNull()
   })
 
-  it('AC-3007.1·AC-9304.1·AC-10504.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 지난 메모, 그 앞은 학습)', async () => {
+  it('AC-3007.1·AC-9304.1·AC-10504.1·AC-10713.1: 화살표 글쇠로 묶음을 옮긴다(처음에서 왼쪽은 마지막 묶음 저절로 바뀐 것, 그 앞은 지난 메모 · 학습)', async () => {
     const user = userEvent.setup()
     render(<HospitalPhrases />)
     await screen.findByRole('tablist', { name: '병원 문구 묶음' })
@@ -170,11 +188,11 @@ describe('AC-3007.1 묶음 단추', () => {
     await user.keyboard('{ArrowRight}')
     expect(screen.getByRole('tab', { name: '시술별 문구와 약' }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(screen.getByRole('tab', { name: '지난 메모' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: '저절로 바뀐 것' }).getAttribute('aria-selected')).toBe('true')
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('tab', { name: /^지난 메모/ }).getAttribute('aria-selected')).toBe('true')
     await user.keyboard('{ArrowLeft}')
     expect(screen.getByRole('tab', { name: '학습' }).getAttribute('aria-selected')).toBe('true')
-    await user.keyboard('{ArrowLeft}')
-    expect(screen.getByRole('tab', { name: '메모 시험' }).getAttribute('aria-selected')).toBe('true')
   })
 })
 
@@ -1223,7 +1241,7 @@ describe('memo-book [지난 메모] 묶음', () => {
     else render(<HospitalPhrases />)
     const tab = await screen.findByRole('tab', { name: '지난 메모 처방 묶음 2개' })
     const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')
-    expect(tabs.at(-1)).toBe(tab)
+    expect(tabs.at(-2)).toBe(tab)
     const chip = within(tab).getByText('2')
     expect(chip.getAttribute('aria-hidden')).toBe('true')
     expect(chip.className).toContain('bg-canvas')
@@ -1398,5 +1416,253 @@ describe('memo-book 보는 중 관리자 병원 문구 저장', () => {
     await waitFor(() => expect(db.upserts).toHaveLength(1))
     expect(admin.save).not.toHaveBeenCalled()
     expect(screen.getByText('저장했어요. 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+  })
+})
+
+// ── memo-auto: [저절로 바뀐 것] 묶음(REQ-10713, design.md 11-4). 저장소는 위 auto 흉내, 자료는 지어낸 값(틀 글 · 숫자만)
+describe('memo-auto [저절로 바뀐 것] 묶음', () => {
+  const VIEW: Viewing = { hospitalId: '44444444-4444-4444-8444-444444444444', name: '가짜튼튼의원' }
+  const inView = () => render(<ViewingProvider viewing={VIEW}>{<HospitalPhrases />}</ViewingProvider>)
+  const autoTab = () => screen.getByRole('tab', { name: /^저절로 바뀐 것/ })
+  const change = (id: string, over: Partial<Change> = {}): Change => ({
+    id,
+    at: '2026-12-09',
+    who: 'auto',
+    kind: 'line',
+    label: '처방 문구',
+    what: `${id} 문구`,
+    before: '{부위} 시행',
+    after: '{좌우} {부위} 시행',
+    n: 6,
+    of: 8,
+    p: 5,
+    edits: [{ path: '/TPL/drugUnit', before: 'mg', after: 'cc' }],
+    ...over,
+  })
+  const autoState = (over: Partial<MemoAutoState> = {}): MemoAutoState => ({
+    on: true,
+    origin: {},
+    changes: [change('c1'), change('c2'), change('c3', { seen: true }), change('h1', { who: 'hand', via: 'settings' }), change('r1', { kind: 'reset', label: '기록', what: '기록을 새로 시작함', edits: [], fixed: true })],
+    blocked: [],
+    pending: [],
+    asks: [],
+    lastEval: null,
+    months: {},
+    updatedAt: '2026-12-09T08:00:00.000Z',
+    ...over,
+  })
+  const seenAll = (state: MemoAutoState): MemoAutoState => ({ ...state, changes: state.changes.map((c) => ({ ...c, seen: true as const })) })
+
+  it("AC-10713.1: 안 본 저절로 바뀜(사람 줄 · 기록 줄 · 본 줄 빼고)이 있으면 '저절로 바뀐 것' 뒤에 주황 칩 '새 {n}'(화면 읽기 '안 본 바뀜 {n}개')", async () => {
+    auto.read.mockResolvedValue(autoState())
+    render(<HospitalPhrases />)
+    const tab = await screen.findByRole('tab', { name: '저절로 바뀐 것 안 본 바뀜 2개' })
+    const tabs = within(screen.getByRole('tablist', { name: '병원 문구 묶음' })).getAllByRole('tab')
+    expect(tabs.at(-1)).toBe(tab)
+    const chip = within(tab).getByText('새 2')
+    expect(chip.getAttribute('aria-hidden')).toBe('true')
+    expect(chip.className).toContain('bg-warning-soft')
+    expect(within(tab).getByText('안 본 바뀜 2개').className).toContain('sr-only')
+    expect(auto.read).toHaveBeenCalledOnce()
+    expect(auto.seen).not.toHaveBeenCalled()
+  })
+
+  it('AC-10713.1: 안 본 바뀜이 없으면 칩이 없다', async () => {
+    auto.read.mockResolvedValue(seenAll(autoState()))
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await waitFor(() => expect(auto.read).toHaveBeenCalledOnce())
+    expect(autoTab().textContent).toBe('저절로 바뀐 것')
+  })
+
+  it('AC-10713.1: /settings?ptab=auto(open auto)면 읽기가 끝난 뒤 저절로 바뀐 것 묶음을 연다', async () => {
+    auto.read.mockResolvedValue(seenAll(autoState()))
+    render(<HospitalPhrases open={{ tab: 'auto' }} />)
+    await waitFor(() => expect(autoTab().getAttribute('aria-selected')).toBe('true'))
+    expect(await screen.findByRole('switch', { name: '메모 설정 저절로 맞추기' })).toBeTruthy()
+  })
+
+  it('AC-10713.7: 자기 의원이 묶음을 열면 안 본 바뀜 번호로 markMemoAutoSeen → 받은 기록으로 칩이 사라진다', async () => {
+    const user = userEvent.setup()
+    const state = autoState()
+    auto.read.mockResolvedValue(state)
+    auto.seen.mockResolvedValue({ phrases: ourClinicPhrases(), state: seenAll(state) })
+    render(<HospitalPhrases />)
+    await user.click(await screen.findByRole('tab', { name: '저절로 바뀐 것 안 본 바뀜 2개' }))
+    await waitFor(() => expect(auto.seen).toHaveBeenCalledOnce())
+    expect(auto.seen.mock.calls[0][1]).toEqual(['c1', 'c2'])
+    await waitFor(() => expect(autoTab().textContent).toBe('저절로 바뀐 것'))
+    // 다른 묶음에 갔다 와도 다시 적지 않는다(안 본 것이 없다)
+    await openTab(user, '기본')
+    await user.click(autoTab())
+    expect(auto.seen).toHaveBeenCalledOnce()
+  })
+
+  it("AC-10713.7: 본 것 적기가 'done'이거나 실패해도 조용히 그대로(오류 카드 없음)", async () => {
+    const user = userEvent.setup()
+    auto.read.mockResolvedValue(autoState())
+    auto.seen.mockRejectedValue(new Error('x'))
+    render(<HospitalPhrases />)
+    await user.click(await screen.findByRole('tab', { name: '저절로 바뀐 것 안 본 바뀜 2개' }))
+    await waitFor(() => expect(auto.seen).toHaveBeenCalledOnce())
+    expect(screen.queryByText('오류 번호 E-MEMO-AUTO-FAILED')).toBeNull()
+    expect(screen.getByRole('switch', { name: '메모 설정 저절로 맞추기' })).toBeTruthy()
+  })
+
+  it('AC-10713.7: 관리자가 보는 중이면 본 것으로 적지 않고(칩 그대로), 스위치 · [되돌리기]가 보이고 막히지 않는다 — 맨 위 안내는 memo-book 안내 그대로', async () => {
+    const user = userEvent.setup()
+    auto.read.mockResolvedValue(autoState())
+    inView()
+    await user.click(await screen.findByRole('tab', { name: '저절로 바뀐 것 안 본 바뀜 2개' }))
+    const sw = await screen.findByRole('switch', { name: '메모 설정 저절로 맞추기' })
+    expect((sw as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getAllByRole('button', { name: '되돌리기' }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true)
+    expect(screen.getByText('가짜튼튼의원')).toBeTruthy()
+    expect(auto.seen).not.toHaveBeenCalled()
+    expect(autoTab().textContent).toContain('새 2')
+  })
+
+  it("AC-10713.7: 자기 의원 줄 모양이 틀리면('broken') resetMemoAuto(오늘)로 다시 쓴 줄을 보인다", async () => {
+    const user = userEvent.setup()
+    auto.read.mockResolvedValue('broken')
+    auto.reset.mockResolvedValue({ ...autoState({ changes: [change('r9', { kind: 'reset', label: '기록', what: '기록을 새로 시작함', edits: [], fixed: true, seen: true })] }), on: false })
+    render(<HospitalPhrases />)
+    await screen.findByRole('tablist', { name: '병원 문구 묶음' })
+    await waitFor(() => expect(auto.reset).toHaveBeenCalledOnce())
+    expect(auto.reset.mock.calls[0][1]).toBe(todayInKorea())
+    await user.click(autoTab())
+    expect((await screen.findByRole('switch', { name: '메모 설정 저절로 맞추기' })).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText('기록을 새로 시작함')).toBeTruthy()
+  })
+
+  it.each([
+    ['읽기 실패', () => auto.read.mockRejectedValueOnce(new Error('x')), false],
+    ['보는 중 broken', () => auto.read.mockResolvedValueOnce('broken'), true],
+  ])('AC-10713.7: %s면 E-MEMO-AUTO-FAILED 오류 카드와 [다시 불러오기] → 다시 읽으면 보인다(보는 중엔 다시 쓰지 않는다)', async (_label, fail, viewing) => {
+    const user = userEvent.setup()
+    auto.read.mockResolvedValue(seenAll(autoState()))
+    fail()
+    if (viewing) inView()
+    else render(<HospitalPhrases />)
+    await user.click(await screen.findByRole('tab', { name: /^저절로 바뀐 것/ }))
+    expect(await screen.findByText('오류 번호 E-MEMO-AUTO-FAILED')).toBeTruthy()
+    expect(auto.reset).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    expect(await screen.findByRole('switch', { name: '메모 설정 저절로 맞추기' })).toBeTruthy()
+    expect(auto.read).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('오류 번호 E-MEMO-AUTO-FAILED')).toBeNull()
+  })
+
+  it('AC-10713.2: 스위치는 바로 setMemoAutoOn(끔) → 받은 기록으로 꺼짐', async () => {
+    const user = userEvent.setup()
+    const state = seenAll(autoState())
+    auto.read.mockResolvedValue(state)
+    auto.setOn.mockResolvedValue({ phrases: ourClinicPhrases(), state: { ...state, on: false } })
+    render(<HospitalPhrases open={{ tab: 'auto' }} />)
+    const sw = await screen.findByRole('switch', { name: '메모 설정 저절로 맞추기' })
+    await user.click(sw)
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'))
+    expect(auto.setOn).toHaveBeenCalledOnce()
+    expect(auto.setOn.mock.calls[0][1]).toBe(false)
+    expect([db.upserts, admin.save.mock.calls]).toEqual([[], []])
+  })
+
+  it('AC-10713.6: [되돌리기]는 [저장] 없이 바로 revertMemoAuto → 받은 병원 문구로 칸 값을 바꾸되, 아직 저장 안 한 다른 칸 고침은 남는다', async () => {
+    const user = userEvent.setup()
+    const state = seenAll(autoState())
+    auto.read.mockResolvedValue(state)
+    const reverted = ourClinicPhrases()
+    reverted.TPL.drugUnit = '되돌린 단위'
+    auto.revert.mockResolvedValue({ phrases: reverted, state: { ...state, changes: state.changes.map((c) => (c.id === 'c1' ? { ...c, undone: todayInKorea() } : c)) } })
+    render(<HospitalPhrases />)
+    // 기본 묶음에서 줄 앞 기호를 고쳐 두고(저장 안 함) 저절로 바뀐 것에서 되돌린다
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    await user.clear(mark)
+    await user.type(mark, '★')
+    await user.click(autoTab())
+    const row = (await screen.findByText('c1 문구')).closest('tr') as HTMLElement
+    await user.click(within(row).getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(auto.revert).toHaveBeenCalledOnce())
+    expect(auto.revert.mock.calls[0][1]).toBe('c1')
+    await waitFor(() => expect(within(row).getAllByRole('cell')[6].textContent).toContain('되돌림'))
+    expect(db.upserts).toEqual([])
+    await openTab(user, '기본')
+    expect((screen.getByLabelText('줄 앞 기호') as HTMLInputElement).value).toBe('★')
+    expect((screen.getByLabelText('약 양 단위') as HTMLInputElement).value).toBe('되돌린 단위')
+    // 되돌린 값은 이미 저장된 값이다: [저장]의 바뀐 부분은 내가 고친 칸 하나뿐
+    await user.click(screen.getByRole('button', { name: '저장' }))
+    const diff = await screen.findByRole('region', { name: '바뀐 부분' })
+    const rows = within(within(diff).getByRole('table')).getAllByRole('row').slice(1)
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0].textContent)).toEqual(['줄머리 기호'])
+  })
+
+  it("AC-10713.6: 물음 단추는 바로 answerMemoAsk(번호, 고른 쪽) → 받은 병원 문구로 칸 값을 바꾸고 '정했어요'", async () => {
+    const user = userEvent.setup()
+    const ask = {
+      id: 'a1',
+      at: '2026-12-09',
+      kind: 'split' as const,
+      key: 'k1',
+      label: '처방 문구',
+      what: 'KK090 관절강내주사',
+      a: { text: 'Rt knee', n: 12, edits: [] },
+      b: { text: '우측 무릎', n: 9, edits: [] },
+      of: 21,
+    }
+    const state = seenAll(autoState({ asks: [ask] }))
+    auto.read.mockResolvedValue(state)
+    const answered = ourClinicPhrases()
+    answered.TPL.drugUnit = '답한 단위'
+    auto.answer.mockResolvedValue({ phrases: answered, state: { ...state, asks: [{ ...ask, answer: 'b', answered: todayInKorea() }] } })
+    render(<HospitalPhrases open={{ tab: 'auto' }} />)
+    await user.click(await screen.findByRole('button', { name: '우측 무릎으로' }))
+    await waitFor(() => expect(auto.answer).toHaveBeenCalledOnce())
+    expect(auto.answer.mock.calls[0].slice(1)).toEqual(['a1', 'b'])
+    expect(await screen.findByText('‘우측 무릎’으로 써요. 다음 환자 메모부터 이렇게 나와요.', { exact: false })).toBeTruthy()
+    await openTab(user, '기본')
+    expect((screen.getByLabelText('약 양 단위') as HTMLInputElement).value).toBe('답한 단위')
+  })
+
+  it("AC-10713.4: 경고 줄 [시술별 문구와 약에서 고치기]는 '시술별 문구와 약' 묶음을 연다", async () => {
+    const user = userEvent.setup()
+    const warn = { ruleId: 'HY-11', title: 'K-L 4등급 기록·무릎 X선 근거', target: '연골주사', need: 'K-L 등급', code: 'KK090', n: 214, k: 0 }
+    auto.read.mockResolvedValue(seenAll(autoState({ lastEval: { at: '2026-12-09', from: '2026-11-10', to: '2026-12-09', visits: 40, same: 30, first: null, warns: [warn] } })))
+    render(<HospitalPhrases open={{ tab: 'auto' }} />)
+    await user.click(await screen.findByRole('button', { name: '시술별 문구와 약에서 고치기' }))
+    expect(screen.getByRole('tab', { name: '시술별 문구와 약' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByLabelText('고칠 시술')).toBeTruthy()
+  })
+
+  it('AC-10713.8: 자기 의원 [저장]이 되면 저장 전 설정(그때 다시 읽은 값)을 before로 넘겨 사람이 정한 칸을 적는다 — 화면 글 · 순서는 그대로', async () => {
+    const user = userEvent.setup()
+    render(<HospitalPhrases />)
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    const other = ourClinicPhrases()
+    other.TPL.drugUnit = '그사이 단위'
+    db.row = { phrases: other, dx_links: [] }
+    await user.clear(mark)
+    await user.type(mark, '★')
+    await saveAndConfirm(user)
+    await waitFor(() => expect(auto.noteHand).toHaveBeenCalledOnce())
+    const [, before, after, via] = auto.noteHand.mock.calls[0]
+    expect(via).toBe('settings')
+    expect((before as ReturnType<typeof ourClinicPhrases>).TPL).toMatchObject({ mark: ourClinicPhrases().TPL.mark, drugUnit: '그사이 단위' })
+    expect((after as ReturnType<typeof ourClinicPhrases>).TPL).toMatchObject({ mark: '★', drugUnit: '그사이 단위' })
+    expect(after).toEqual(savedPhrases())
+    expect(screen.getByText('저장했어요. 다음에 만드는 메모부터 바뀌어요.')).toBeTruthy()
+  })
+
+  it('AC-10713.8: 보는 중 [저장]은 adminSavePhrases에 { before: 저장 전 그 의원 설정 }을 넘긴다', async () => {
+    const user = userEvent.setup()
+    inView()
+    const mark = await screen.findByLabelText('줄 앞 기호')
+    await user.clear(mark)
+    await user.type(mark, '★')
+    await saveAndConfirm(user)
+    await waitFor(() => expect(admin.save).toHaveBeenCalledOnce())
+    const [, sent, note] = admin.save.mock.calls[0] as [unknown, ReturnType<typeof ourClinicPhrases>, { before: ReturnType<typeof ourClinicPhrases> }]
+    expect(sent.TPL.mark).toBe('★')
+    expect(note.before.TPL.mark).toBe(ourClinicPhrases().TPL.mark)
+    expect(note.before).toEqual({ ...sent, TPL: { ...sent.TPL, mark: ourClinicPhrases().TPL.mark } })
   })
 })

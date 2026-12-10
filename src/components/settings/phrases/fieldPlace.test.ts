@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FIELD_PLACE, fieldPlace, ourClinicPhrases, PHRASE_TAB_LABELS, type Phrases } from '@/lib/precheck/memo'
 import { TABS } from '../HospitalPhrases'
+import { BasicTab } from './BasicTab'
 import { CodesTab } from './CodesTab'
 import { REGIONS } from './constants'
 import { ProcTab } from './ProcTab'
@@ -22,6 +23,7 @@ const draft = (): Phrases => ({ ...ourClinicPhrases(), TPL: { ...ourClinicPhrase
 /** 그 탭 화면을 그린다(칸이 있는 탭만) */
 function renderTab(tab: string) {
   const props = { draft: draft(), errors: [], onChange: noop }
+  if (tab === 'basic') return render(createElement(BasicTab, props))
   if (tab === 'proc') return render(createElement(ProcTab, props))
   if (tab === 'reason') return render(createElement(ReasonTab, props))
   if (tab === 'codes') return render(createElement(CodesTab, { ...props, saved: props.draft, days: [], state: 'failed', today: '2026-11-28', onRetry: noop }))
@@ -34,9 +36,20 @@ describe('AC-9306.2 출처 표와 설정 화면 이름', () => {
     expect(Object.keys(PHRASE_TAB_LABELS).sort()).toEqual(TABS.map((tab) => tab.key).sort())
   })
 
-  it("AC-10504.1: 묶음 단추 마지막은 '지난 메모'(키 book)이고 출처 표 이름과 같다", () => {
-    expect(TABS.at(-1)).toEqual({ key: 'book', label: '지난 메모' })
-    expect(PHRASE_TAB_LABELS.book).toBe(TABS.at(-1)?.label)
+  it("AC-10504.1·AC-10713.1: 묶음 단추는 '지난 메모'(키 book) 뒤 마지막이 '저절로 바뀐 것'(키 auto)이고 출처 표 이름과 같다", () => {
+    expect(TABS.slice(-2)).toEqual([
+      { key: 'book', label: '지난 메모' },
+      { key: 'auto', label: '저절로 바뀐 것' },
+    ])
+    expect(PHRASE_TAB_LABELS.book).toBe(TABS.at(-2)?.label)
+    expect(PHRASE_TAB_LABELS.auto).toBe(TABS.at(-1)?.label)
+  })
+
+  it("AC-10717.8: 칸 경로 /TPL/sentence의 자리는 기본 탭 '한 줄 문장 틀' — 기본 탭 화면의 그 이름 칸이다", () => {
+    const place = fieldPlace('sentence')
+    expect(place).toEqual({ tab: 'basic', tabLabel: TABS.find((tab) => tab.key === 'basic')?.label, label: '한 줄 문장 틀' })
+    renderTab('basic')
+    expect(screen.getByLabelText(place!.label)).toBeTruthy()
   })
 
   it('AC-9306.2: FIELD_PLACE의 탭 이름은 그 탭 키의 묶음 단추 이름과 같다', () => {
