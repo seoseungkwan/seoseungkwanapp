@@ -242,6 +242,15 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '만든 줄을 저장하지 못했어요',
     fix: '다시 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
   },
+  // 통계 '환자가 머문 시간' 고른 처방 코드 읽기·저장(lib/storage/stayCodes.ts, spec new-stay AC-10904.4·AC-10905.5). 카드 코드 띠 안 한 줄로 보인다
+  'E-STATS-STAY-READ-FAILED': {
+    what: '고른 코드를 읽지 못했어요',
+    fix: '[다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+  'E-STATS-STAY-SAVE-FAILED': {
+    what: '고른 코드를 저장하지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
   // 관리자 보는 의원 [보고] 탭 저장본 카드의 '주사 묶음' 칸 바꾸기 실패(spec inj-group AC-8302.5·AC-8304.2). 고르기 줄 끝 한 줄로 보인다
   'E-INJ-GROUP-SAVE-FAILED': {
     what: '저장할 주사 묶음을 바꾸지 못했어요',

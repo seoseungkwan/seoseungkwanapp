@@ -78,6 +78,20 @@ export type SavedDoctorLine = { id: string; kind: 'fresh' | 'dose'; name: string
 /** 더할 만든 줄(addDoctorLine·validateDoctorLine). id·차례는 DB가 정한다 */
 export type NewDoctorLine = Omit<SavedDoctorLine, 'id'>
 
+// 통계 '환자가 머문 시간' 고른 처방 코드(spec new-stay REQ-10904). 기준은 supabase/migrations/20261210100000_stats_stay_codes.sql.
+// 기본 열쇠 (hospital_id, code) — 한 코드는 한쪽에만 있다. 한 병원 한 종류 30개까지(넘게 넣으면 DB 54000)
+export type StayCodeKind = 'view' | 'skip' // view = 볼 처방 코드, skip = 뺄 처방 코드
+
+export type StatsStayCodeRow = {
+  hospital_id: string
+  kind: StayCodeKind
+  code: string // 1~40자, 제어 문자 없음. 앞뒤 빈칸 없앰·대문자·연락처 모양 거부는 앱 검사(validateStayCode)
+  created_at: string // 넣은 시각 = 고른 차례
+}
+
+/** 읽은 고른 코드(lib/storage/stayCodes.ts readStayCodes, 만든 차례). 넣는 줄도 이 두 칸뿐이다(AC-10908.3) */
+export type SavedStayCode = Pick<StatsStayCodeRow, 'kind' | 'code'>
+
 // 주사치료 현황 저장본(spec inj-save REQ-8201). 기준은 supabase/migrations/20261203100000_stats_inj_weeks.sql
 export type StatsInjWeekRow = { hospital_id: string; month: string; grp: string; loaded_to: string; page: unknown; updated_at: string }
 
