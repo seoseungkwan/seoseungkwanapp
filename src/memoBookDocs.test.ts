@@ -54,6 +54,16 @@ const designClaudeLine = () =>
 const designPlanTail = () => /관리자 보기 줄 끝에 '([^']+)'/.exec(design7())?.[1] ?? ''
 
 const NOTE_HEAD = '**바뀜(ADR-070)**: '
+// 뒤 기능(memo-auto, ADR-071)이 ADR-021 · ADR-046 끝과 plan.md 관리자 보기 줄 끝에 한 덩이씩 더 붙인다
+const LATER_NOTE_HEAD = '**바뀜(ADR-071)**: '
+const LATER_PLAN_TAIL = / \([^()]*ADR-071\)$/
+// 절의 '바뀜(ADR-070)' 줄 — 절 끝 줄이거나, 그 뒤에 뒤 기능의 '바뀜(ADR-071)' 줄만 있을 때. 아니면 ''
+function noteLine(body: string): string {
+  const lines = body.split('\n').filter((line) => line.trim() !== '')
+  const at = lines.findIndex((line) => line.startsWith(NOTE_HEAD))
+  if (at === -1) return ''
+  return lines.slice(at + 1).every((line) => line.startsWith(LATER_NOTE_HEAD)) ? lines[at]! : ''
+}
 // ADR-070 본문 머리(차례 그대로, 줄 앞) — ADR-060 · ADR-069와 같은 굵은 머리 꼴
 const ADR_LABELS = ['**맥락**: ', '**결정**:', '**이유**: ', '**대안**: ', '**트레이드오프**: '] as const
 // design.md 7절 · requirements 배경이 ADR-070에 적으라고 한 것
@@ -137,8 +147,8 @@ describe('AC-10506.1: docs/ADR.md ADR-070', () => {
     expect(adrSection(doc(), '070')).toContain(word)
   })
 
-  it.each(['021', '046'] as const)("AC-10506.1: ADR-%s 끝(마지막 줄)이 '바뀜(ADR-070)' 줄이다", (no) => {
-    const last = lastLine(adrSection(doc(), no))
+  it.each(['021', '046'] as const)("AC-10506.1: ADR-%s 끝(마지막 줄, 뒤 기능의 '바뀜(ADR-071)' 줄 앞)이 '바뀜(ADR-070)' 줄이다", (no) => {
+    const last = noteLine(adrSection(doc(), no))
     expect(last.startsWith(NOTE_HEAD)).toBe(true)
     expect(last.length).toBeGreaterThan(NOTE_HEAD.length + 10)
   })
@@ -147,14 +157,14 @@ describe('AC-10506.1: docs/ADR.md ADR-070', () => {
     const found = doc()
       .split('\n')
       .filter((line) => line.startsWith(NOTE_HEAD))
-    expect(found).toEqual([lastLine(adrSection(doc(), '021')), lastLine(adrSection(doc(), '046'))])
+    expect(found).toEqual([noteLine(adrSection(doc(), '021')), noteLine(adrSection(doc(), '046'))])
   })
 
   it("AC-10506.1: ADR-021 바뀜 줄은 지난 메모를 서버에 둠을, ADR-046 바뀜 줄은 보는 중 읽기 · 병원 문구 저장을 말한다", () => {
-    const at021 = lastLine(adrSection(doc(), '021'))
+    const at021 = noteLine(adrSection(doc(), '021'))
     expect(at021).toContain('claim_memo_books')
     expect(at021).toContain('12개월 이력')
-    const at046 = lastLine(adrSection(doc(), '046'))
+    const at046 = noteLine(adrSection(doc(), '046'))
     expect(at046).toContain('claim_memo_books')
     expect(at046).toContain('admin_save_hospital_phrases')
   })
@@ -219,12 +229,16 @@ describe('AC-10506.1: docs/ARCHITECTURE.md DB 표의 claim_memo_books 줄', () =
 describe('AC-10506.1: plan.md 2-1 관리자 보기 줄', () => {
   const section = () => subsectionStarting(read('plan.md'), '2-1. 로그인·승인')
 
-  it('AC-10506.1: 2-1 관리자 보기 줄은 하나이고 design 7절 글로 끝난다', () => {
+  it('AC-10506.1: 2-1 관리자 보기 줄은 하나이고 design 7절 글로 끝난다(뒤 기능의 ADR-071 덧붙임 한 덩이만 그 뒤에 올 수 있다)', () => {
     const found = section()
       .split('\n')
       .filter((line) => line.startsWith(PLAN_ADMIN_VIEW_START))
     expect(found).toHaveLength(1)
-    expect(found[0]!.endsWith(` ${designPlanTail()}`)).toBe(true)
+    const tail = ` ${designPlanTail()}`
+    const at = found[0]!.indexOf(tail)
+    expect(at).toBeGreaterThan(-1)
+    const rest = found[0]!.slice(at + tail.length)
+    expect(rest === '' || LATER_PLAN_TAIL.test(rest), rest).toBe(true)
     // 지금 글(ADR-046·047 표시)은 그대로 남는다
     expect(found[0]).toContain('**(사용자, 2026-11-24, ADR-046·047)**')
   })

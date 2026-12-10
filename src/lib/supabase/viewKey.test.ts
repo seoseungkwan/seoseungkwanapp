@@ -123,9 +123,64 @@ describe('AC-8004.3 VIEW_READ_RPCS — 보는 중에도 보내는 함수', () =>
       'stop_admin_view',
       // spec memo-book AC-10503.4: 보는 중 관리자 병원 문구 저장(관리자 · 보는 의원만, 함수가 본다)
       'admin_save_hospital_phrases',
+      // spec memo-auto AC-10709.6: 보는 중 관리자 병원 문구 + 메모 설정 저절로 맞추기 몇 칸 저장(관리자 · 보는 의원만, 함수가 본다)
+      'admin_save_memo_auto',
       'auto_upload_inj_group',
       'set_auto_upload_inj_group',
     ])
+  })
+})
+
+// 보는 중 관리자 메모 설정 저절로 맞추기 저장(spec memo-auto REQ-10709 AC-10709.6, design.md 10절): 정의자 함수 admin_save_memo_auto만
+// 더 보내고, 관리자 목록 함수 admin_memo_auto_list(관리자 화면에서만 부름)와 표에 바로 쓰기는 지금처럼 막는다
+describe('AC-10709.6 VIEW_READ_RPCS — 보는 중 관리자 메모 설정 저절로 맞추기 저장', () => {
+  it('AC-10709.6: admin_save_memo_auto가 admin_save_hospital_phrases 바로 뒤에 한 번 있고, admin_memo_auto_list는 없으며, 끝 두 이름(저장할 주사 묶음)은 그대로다', () => {
+    expect(VIEW_READ_RPCS.filter((name) => name === 'admin_save_memo_auto')).toHaveLength(1)
+    expect(VIEW_READ_RPCS.indexOf('admin_save_memo_auto')).toBe(VIEW_READ_RPCS.indexOf('admin_save_hospital_phrases') + 1)
+    expect(VIEW_READ_RPCS).not.toContain('admin_memo_auto_list')
+    expect(VIEW_READ_RPCS.filter((name) => name.includes('memo_auto'))).toEqual(['admin_save_memo_auto'])
+    expect(VIEW_READ_RPCS.slice(-2)).toEqual(['auto_upload_inj_group', 'set_auto_upload_inj_group'])
+  })
+
+  it('AC-10709.6: 보는 중에도 POST /rest/v1/rpc/admin_save_memo_auto는 그대로 보낸다', async () => {
+    const base = vi.fn(async () => new Response(null, { status: 204 }))
+    const init = { method: 'POST', body: '{"p_phrases":null,"p_auto":{"auto_on":false,"pending":[]}}' }
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/admin_save_memo_auto`, init)
+    expect(base).toHaveBeenCalledExactlyOnceWith(`${BASE}/rest/v1/rpc/admin_save_memo_auto`, init)
+    expect(response.status).toBe(204)
+  })
+
+  it('AC-10709.6: 보는 중에도 저절로 맞추기 기록 읽기(GET)는 그대로 보낸다', async () => {
+    const base = vi.fn(async () => new Response('[]', { status: 200 }))
+    const path = '/rest/v1/claim_memo_auto?select=auto_on,origin,changes,blocked,pending,asks,last_eval,months,updated_at'
+    const response = await readOnlyFetch(base)(`${BASE}${path}`, { method: 'GET' })
+    expect(base).toHaveBeenCalledOnce()
+    expect(response.status).toBe(200)
+  })
+
+  it.each([
+    ['POST', '/rest/v1/claim_memo_auto'],
+    ['PATCH', '/rest/v1/claim_memo_auto?hospital_id=eq.0f8fad5b-d9cb-469f-a165-70867728950e&updated_at=eq.2026-12-10T00%3A00%3A00Z'],
+    ['DELETE', '/rest/v1/claim_memo_auto'],
+    ['POST', '/rest/v1/rpc/admin_memo_auto_list'],
+    ['POST', '/rest/v1/rpc/admin_save_memo_autox'],
+    ['POST', '/rest/v1/rpc/save_memo_auto'],
+    ['POST', '/rest/v1/rpc/admin_save_memo_auto/extra'],
+    ['PATCH', '/rest/v1/rpc/admin_save_memo_auto'],
+  ])('AC-10709.6: 보는 중 %s %s는 보내지 않고 403이다(다른 쓰기는 지금처럼 막음)', async (method, path) => {
+    const base = vi.fn(async () => new Response('null', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}${path}`, { method, body: '{}' })
+    expect(base).not.toHaveBeenCalled()
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('{"code":"E-VIEW-READONLY"}')
+  })
+
+  it('AC-10709.6: 관리자 화면(/admin/applications)에서는 admin_memo_auto_list를 거르지 않고 보낸다', async () => {
+    vi.stubGlobal('location', { pathname: '/admin/applications' })
+    const base = vi.fn(async () => new Response('[]', { status: 200 }))
+    const response = await readOnlyFetch(base)(`${BASE}/rest/v1/rpc/admin_memo_auto_list`, { method: 'POST', body: '{}' })
+    expect(base).toHaveBeenCalledOnce()
+    expect(response.status).toBe(200)
   })
 })
 

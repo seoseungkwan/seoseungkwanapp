@@ -69,6 +69,9 @@ export const VIEW_READ_RPCS: readonly string[] = [
   'stop_admin_view',
   // 보는 중 관리자 병원 문구 저장(spec memo-book AC-10503.4): 관리자 · 보는 의원만(함수가 본다), 그 의원 phrases만 쓴다
   'admin_save_hospital_phrases',
+  // 보는 중 관리자 메모 설정 저절로 맞추기 저장(spec memo-auto AC-10709.6): 관리자 · 보는 의원만(함수가 본다), 그 의원 phrases와
+  // claim_memo_auto 몇 칸만 쓴다. 관리자 목록 admin_memo_auto_list는 관리자 화면(거르지 않음)에서만 불러 넣지 않는다
+  'admin_save_memo_auto',
   // 저장할 주사 묶음 읽기·고르기(spec inj-group AC-8302.6): 읽기는 보는 의원 것, 고르기는 관리자만(함수가 본다)
   'auto_upload_inj_group',
   'set_auto_upload_inj_group',
