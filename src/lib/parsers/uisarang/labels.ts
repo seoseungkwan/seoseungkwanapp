@@ -80,6 +80,23 @@ export function spanOf(labels: ReadonlyMap<string, Cell>): Shown | null {
   return span !== null && compareYmd(span.from, FIRST_DAY) >= 0 ? span : null
 }
 
+/** 합치기 모드에서 기간 글로 보는 라벨(이 차례로 첫 값 있는 것) — 처방 기록은 `[기 간]`, 의사랑 통계 화면은 `[조 회 일]` */
+const MERGE_SPAN_LABELS = [SPAN_LABEL, '기간'] as const
+
+/**
+ * 합치기 모드 위 꼬리 기간 글(specs/uis-merge design.md §2-2, AC-11103.5). 하루·주·달 제한은 없다.
+ * 라벨이 없거나 값이 비면 null(덮는 날은 줄 날짜로), 값을 못 읽거나 2020-01-01 앞이면 'bad'(E-UIS-DATE)
+ */
+export function mergeSpanOf(labels: ReadonlyMap<string, Cell>): Shown | null | 'bad' {
+  for (const name of MERGE_SPAN_LABELS) {
+    const value = labels.get(name)
+    if (value === undefined || value === null) continue
+    const span = parseSpanText(value)
+    return span !== null && compareYmd(span.from, FIRST_DAY) >= 0 ? span : 'bad'
+  }
+  return null
+}
+
 /**
  * 조회일 → 기간(design.md §3-3). 차례 DATE → PERIOD/ONE-DAY → FUTURE.
  * 기간별처방통계·위쪽 표는 하루·한 주·한 달, 일일수입통계·아래쪽 표는 하루만. 끝 날이 오늘(한국 날짜) 뒤면 FUTURE
