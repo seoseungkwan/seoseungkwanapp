@@ -109,5 +109,7 @@ export type ErrorCode =
   | 'E-ANNOUNCE-SAVE-FAILED' | 'E-ANNOUNCE-DOWNLOAD-FAILED' | 'E-ANNOUNCE-DELETE-FAILED'
   // 그 의원 지난 메모 읽기(lib/storage/memoBook.ts, specs/memo-book design.md 6-5): 설정 → 병원 문구 [지난 메모] 읽기 실패
   | 'E-MEMO-BOOK-FAILED'
+  // 메모 설정 저절로 맞추기 기록(claim_memo_auto)을 읽거나 저장하지 못함(specs/memo-auto design.md 11-6): 청구 탭 띠 · 설정 [저절로 바뀐 것]의 오류 카드
+  | 'E-MEMO-AUTO-FAILED'
 
 export type ErrorInfo = { what: string; fix: string }
