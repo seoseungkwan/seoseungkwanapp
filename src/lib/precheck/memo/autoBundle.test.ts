@@ -50,7 +50,7 @@ const cartilage =
     }
   }
 /** (가) 묶음 하나를 한 줄로 쓰는 병원: 묶음 진료 40번 · 환자 15명 */
-const sentenceClinic = (kl = 'K-L Grade (2/2)') => [...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, mbb), ...rows('k', 12, 5, cartilage(kl))]
+const sentenceClinic = (kl = 'X-ray 12/05') => [...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, mbb), ...rows('k', 12, 5, cartilage(kl))]
 /** (나) 시술마다 줄을 쓰는 병원(같은 묶음 진료 40번 · 줄 앞에 좌우를 적음) */
 const lineClinic = () => [
   ...rows('p', 16, 6, (i) => ({ ...pdnb(i), bit: `◈Rt PDNB L${5 - (i % 2)}\n◈Rt FNB\n◈Rt SNB\n◈Rt IA injection of - knee` })),
@@ -64,9 +64,13 @@ function clinic(): Phrases {
   p = setAt(p, '/CODEMAP/X89', { n: '하이알', k: 'drug', rg: 'knee', cartilage: true })
   p = setAt(p, '/procedureDrugs', { KK090: { 하이알: { use: 'include', place: 'afterProc' } }, LA274: { 하이알: { use: 'exclude' } }, LA272: { 하이알: { use: 'exclude' } } })
   p = setAt(p, '/TPL/kneeSetSkipIa', false)
+  // 엔진도 좌우 · 붙임표 레벨 · 영어 연골 좌우를 써야 학습 줄에 값이 글자로 남지 않는다(AC-10717.2)
+  p = setAt(p, '/TPL/levelSep', 'dash')
+  p = setAt(p, '/TPL/cartilageSideLang', 'en')
+  p = setAt(p, '/TPL/sideByCode', { LA357: 'keep' })
   return setAt(p, '/TPL/twoSiteRules', 'KK090 = LA274, LA272, LA357\nKK061 = LA358, LA357\nKK062')
 }
-const handOf = (p: Phrases) => [p.CODEMAP.X89, p.procedureDrugs, p.TPL.kneeSetSkipIa, p.TPL.twoSiteRules]
+const handOf = (p: Phrases) => [p.CODEMAP.X89, p.procedureDrugs, p.TPL.kneeSetSkipIa, p.TPL.twoSiteRules, p.TPL.levelSep, p.TPL.cartilageSideLang, p.TPL.sideByCode]
 
 function monthOf(list: Row[]): ClaimMonth {
   const visits: Visit[] = list.map((row) => ({ key: row.key, chart: row.chart, date: row.date, month: row.date.slice(0, 7), name: `가상${row.chart}`, lines: row.lines, hints: row.lines.map(() => null), rx: row.rx, dx: [], memosInBit: [row.bit] }))
@@ -168,10 +172,10 @@ describe('AC-10717.2 묶음 학습', () => {
       expect([PDNB_CODES, MBB_CODES, CART_CODES].some((codes) => covers(rule, codes))).toBe(true)
     }
     // 진료 수가 많은 묶음부터
-    expect(rules[0]).toMatchObject({ kind: 'replace', from: 'PDNB {레벨}, FNB, SNB, IA injection of - {부위} 시행함', to: 'Rt PDNB {레벨} FNB,SNB, 관절강내 주사 시행함', after: '' })
+    expect(rules[0]).toMatchObject({ kind: 'replace', from: '{좌우} PDNB {레벨}, FNB, SNB, IA injection of - {부위} 시행함', to: '{좌우} PDNB {레벨} FNB,SNB, 관절강내 주사 시행함', after: '' })
     expect(covers(rules[0], PDNB_CODES)).toBe(true)
     expect(rules[0].id).toBe(autoLearnId(rules[0], []))
-    expect(rules[1]).toMatchObject({ kind: 'replace', from: '{좌우} MBB {레벨}, PDNB, 신경간내주사 시행함', to: 'C-arm guide하 {좌우} MBB L4-5-S1, PDNB, 신경간내주사 시행함' })
+    expect(rules[1]).toMatchObject({ kind: 'replace', from: '{좌우} MBB {레벨}, PDNB, 신경간내주사 시행함', to: 'C-arm guide하 {좌우} MBB {레벨}, PDNB, 신경간내주사 시행함' })
     expect(covers(rules[1], MBB_CODES)).toBe(true)
   })
 
@@ -179,15 +183,15 @@ describe('AC-10717.2 묶음 학습', () => {
     const [draft] = draftsOf(sentenceClinic('K-L grade (2)/(2)'), clinic())
     const rounds = rulesOf(draft).filter((rule) => rule.from.includes('연골주사'))
     expect(rounds.map((rule) => rule.from).sort()).toEqual([1, 2, 3].map((round) => `{좌우} {부위} 강내 연골주사 ${round}회차, FNB, SNB 시행함`))
-    expect(rounds.map((rule) => rule.to).sort()).toEqual([1, 2, 3].map((round) => `Rt {부위} 연골주사 ${round}회차 , FNB, SNB 시행함`))
+    expect(rounds.map((rule) => rule.to).sort()).toEqual([1, 2, 3].map((round) => `{좌우} {부위} 연골주사 ${round}회차 , FNB, SNB 시행함`))
     for (const rule of rounds) expect(covers(rule, CART_CODES)).toBe(true)
   })
 
-  it('AC-10717.2 날짜 모양 줄(K-L Grade (2/2))처럼 걸러진 줄이 있어 대표 진료를 그대로 만들지 못하는 묶음은 그 묶음 학습을 모두 버린다', () => {
+  it('AC-10717.2 날짜 모양 줄(X-ray 12/05)처럼 걸러진 줄이 있어 대표 진료를 그대로 만들지 못하는 묶음은 그 묶음 학습을 모두 버린다', () => {
     const [draft] = draftsOf(sentenceClinic(), clinic())
     const rules = rulesOf(draft)
     expect(rules).toHaveLength(2)
-    expect(rules.some((rule) => /연골주사|2\/2/.test(JSON.stringify(rule)))).toBe(false)
+    expect(rules.some((rule) => /연골주사|12\/05/.test(JSON.stringify(rule)))).toBe(false)
   })
 
   it('AC-10717.2 바탕 학습 줄 수 + 넣을 줄 수가 학습 한도를 넘게 되면 그 뒤 묶음(진료가 적은 묶음)은 이번에 만들지 않는다', () => {
@@ -236,18 +240,18 @@ describe('AC-10717.3 틀과 학습 줄을 바뀜 하나로', () => {
     expect(draft.learn).toBeUndefined()
   })
 
-  it('AC-10717.3 처음 만들기는 같음 수가 바탕보다 3 이상 늘 때만 넣는다(학습 줄이 대표 진료의 Rt를 글자 그대로 써 2번만 같아지는 병원은 넣지 않음)', async () => {
+  it('AC-10717.2 엔진 메모에 좌우가 없어 학습 줄이 대표 진료의 Rt를 글자 그대로 쓰게 되는 병원(Rt 2번 + Lt 28번)은 묶음 학습도 틀도 넣지 않는다', async () => {
     const toLeft = (row: ReturnType<Make>) => ({ ...row, lines: row.lines.map((line) => line.replace(/\bRt\b/g, 'Lt')), bit: row.bit.replace(/\bRt\b/g, 'Lt') })
     const list = rows('p', 30, 6, (i) => (i < 2 ? pdnb(i) : toLeft(pdnb(i))))
-    expect(draftsOf(list, clinic())).toHaveLength(1)
-    const { result } = await build(list)
+    const noSide = setAt(clinic(), '/TPL/sideByCode', {})
+    expect(draftsOf(list, noSide)).toEqual([])
+    const { result } = await build(list, noSide)
     const changes = result.kind === 'made' ? result.changes : []
     expect(changes.some((change) => isSentence(change.what))).toBe(false)
-    expect((result.kind === 'made' ? result.phrases : clinic()).TPL.sentence ?? '').toBe('')
   })
 
   it('AC-10717.3 묶음 학습 후보가 하나도 없으면 틀도 넣지 않는다', () => {
-    expect(draftsOf(rows('k', 30, 10, cartilage('K-L Grade (2/2)')), clinic())).toEqual([])
+    expect(draftsOf(rows('k', 30, 10, cartilage('X-ray 12/05')), clinic())).toEqual([])
   })
 
   it('AC-10717.3 되돌리면 틀과 학습 줄이 함께 빠지고(바뀜 하나), 막은 열쇠로 다시 만들지 않는다', async () => {
@@ -285,7 +289,7 @@ describe('AC-10717.4 지금 틀로 학습 후보만', () => {
     }
     expect(drafts[0]).toMatchObject({
       what: 'KK090 IA 외 3개',
-      before: 'PDNB L4,5, FNB, SNB, IA injection of - knee 시행함',
+      before: 'Rt PDNB L4,5, FNB, SNB, IA injection of - knee 시행함',
       after: 'Rt PDNB L4,5 FNB,SNB, 관절강내 주사 시행함',
       n: 16,
       of: 16,
@@ -346,5 +350,27 @@ describe('AC-10717.6 지어낸 병원 둘(진짜 엔진)', () => {
     expect((out.learned ?? []).filter((rule) => rule.when.codes.length > 1)).toEqual([])
     expect(validatePhrases(out).ok).toBe(true)
     expect(handOf(out)).toEqual(handOf(start))
+  })
+})
+
+describe('AC-10704.12 K-L 등급 줄이 든 연골주사 묶음', () => {
+  it("AC-10704.12 'K-L Grade (2/2)' 줄은 날짜가 아니라서 연골주사 묶음도 회차마다 학습 줄이 생기고(K-L 틀이 같으면 K-L 줄은 배우지 않음) 그 코드를 모두 담는다", () => {
+    const [draft] = draftsOf(sentenceClinic('K-L Grade (2/2)'), setAt(clinic(), '/TPL/klg', 'K-L Grade ({KL1}/{KL2})'))
+    const knee = rulesOf(draft).filter((rule) => /연골주사/.test(rule.to))
+    for (const rule of knee) expect(covers(rule, CART_CODES)).toBe(true)
+    expect(knee.map((rule) => rule.to).sort()).toEqual([1, 2, 3].map((round) => `{좌우} {부위} 연골주사 ${round}회차 , FNB, SNB 시행함`))
+  })
+  it("AC-10717.2 K-L 틀이 달라 'K-L Grade (2/2)'가 글자로 남는 학습은 버린다 — 등급이 다른 환자에게 2/2를 쓰지 않는다", () => {
+    const [draft] = draftsOf(sentenceClinic('K-L Grade (2/2)'), clinic())
+    expect(rulesOf(draft).some((rule) => /연골주사|K-L/.test(rule.to))).toBe(false)
+  })
+})
+
+describe('AC-10717.2 글자로 남은 좌우 · 레벨 · 부위 값', () => {
+  it("AC-10717.2 엔진은 '우측'인데 비트는 'Rt'라 'Rt'가 글자로 남는 묶음은 학습을 모두 버린다 — Lt 진료에 Rt를 쓰지 않는다", () => {
+    const [draft] = draftsOf(sentenceClinic('K-L Grade (2/2)'), setAt(clinic(), '/TPL/cartilageSideLang', 'ko'))
+    const rules = rulesOf(draft)
+    expect(rules.some((rule) => /연골주사/.test(rule.to))).toBe(false)
+    expect(rules.every((rule) => !/(^|\s)(Rt|Lt|Both)(\s|$)/i.test(rule.to))).toBe(true)
   })
 })

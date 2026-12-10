@@ -275,7 +275,13 @@ function bundleMonth(): ClaimMonth {
   return { period: { from: '2026-10-15', to: '2026-11-30' }, visits: [...pdnb, ...mbbs], history: new Map(), historyRange: { from: '2025-12-01', to: '2026-11-30' }, rxByDay: new Map(), rxDayOrder: [], hasDx: false } as unknown as ClaimMonth
 }
 /** 그 병원이 손으로 정해 둔 칸(무릎 세트 IA 줄 · 2부위 규칙) */
-const bundleClinic = () => setAt(setAt(neutralPhrases(), '/TPL/kneeSetSkipIa', false), '/TPL/twoSiteRules', 'KK090 = LA274, LA272, LA357\nKK061 = LA358, LA357\nKK062')
+/** 엔진도 좌우 · 붙임표 레벨 · 영어 연골 좌우를 써야 학습 줄에 값이 글자로 남지 않는다(AC-10717.2) */
+const bundleClinic = () => {
+  let p = setAt(setAt(neutralPhrases(), '/TPL/kneeSetSkipIa', false), '/TPL/twoSiteRules', 'KK090 = LA274, LA272, LA357\nKK061 = LA358, LA357\nKK062')
+  p = setAt(p, '/TPL/levelSep', 'dash')
+  p = setAt(p, '/TPL/cartilageSideLang', 'en')
+  return setAt(p, '/TPL/sideByCode', { LA357: 'keep' })
+}
 /** 진짜 엔진(createMemoEngine + 학습 덧씌우기) */
 function realEngine(month: ClaimMonth): AutoEngine {
   type Out = { text: string; facts: LineFact[]; origins: ReturnType<typeof applyLearned>['origins'] }

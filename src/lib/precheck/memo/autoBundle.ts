@@ -45,6 +45,8 @@ export type BundleInput = {
 
 /** 빈 줄 없이 다듬은 메모 줄(normMemo) */
 const memoLines = (text: string) => normMemo(text).split('\n').filter(Boolean)
+/** 글에 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남았나(AC-10717.2) */
+const frozen = (text: string, words: SlotWords): boolean => !!text && toPattern(text, words) !== text
 /** 메모 줄마다 toPattern(좌우 · 레벨 · 부위 값을 칸으로) */
 const patternOf = (text: string, words: SlotWords) =>
   memoLines(text)
@@ -156,6 +158,8 @@ export function bundleDrafts(input: BundleInput): Draft[] {
     const { seen } = autoLearn({ shown, origins, edited: rep.bit, when, slotsOf: (line) => lineSlots(line, words), words, phrases: base, rules: learned, forbidden, facts, drugs: rep.drugs, used })
     const kept = seen.filter((rule) => covers(rule, group.codes))
     if (!kept.length || badText(kept, forbidden)) continue
+    // 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남은 학습은 다른 쪽 · 다른 레벨 진료에 틀린 값을 쓴다(AC-10717.2)
+    if (kept.some((rule) => frozen(rule.to, words) || frozen(rule.after, words))) continue
     const rules: LearnRule[] = []
     for (const row of kept) {
       const id = autoLearnId(row, [...learned, ...taken, ...rules])

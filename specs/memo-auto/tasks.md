@@ -90,11 +90,11 @@
 
 ## TASK-11: 날짜 모양 — 레벨 목록 · K-L 등급은 날짜가 아님
 - Phase: 4
-- REQ: REQ-10704
-- AC: AC-10704.12
-- Files: src/lib/precheck/memo/autoTemplate.ts, src/lib/precheck/memo/autoTemplate.test.ts
-- Tests: src/lib/precheck/memo/autoTemplate.test.ts
-- TDD: required — `hasDate`가 줄마다 (가) 1씩 늘어나는 '/' 숫자 셋 이상 (나) K-L · KL · grade 줄의 '(0~4/0~4)'를 떼고 `DATE_SHAPES`를 본다. 지금 AC-10704.9 · .6 시험은 그대로 지나야 한다.
+- REQ: REQ-10704, REQ-10717
+- AC: AC-10704.12, AC-10717.2
+- Files: src/lib/precheck/memo/autoTemplate.ts, src/lib/precheck/memo/autoTemplate.test.ts, src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoTune.test.ts
+- Tests: src/lib/precheck/memo/autoTemplate.test.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoTune.test.ts
+- TDD: required — autoBundle.ts는 AC-10717.2의 '글자로 남은 좌우 · 레벨 · 부위 값' 거르기를 더한다(묶음 시험의 지어낸 병원은 엔진도 좌우 · 붙임표 레벨 · 영어 연골 좌우를 쓰게 맞춘다 — autoTune.test 포함). autoBundle.test의 '걸러진 줄' 보기를 'K-L Grade (2/2)'에서 진짜 날짜 줄로 바꾸고, K-L 줄 연골주사 묶음이 이제 학습되는 시험을 더한다. `hasDate`가 줄마다 (가) 1씩 늘어나는 '/' 숫자 셋 이상 (나) K-L · KL · grade 줄의 '(0~4/0~4)'를 떼고 `DATE_SHAPES`를 본다. 지금 AC-10704.9 · .6 시험은 그대로 지나야 한다.
 - 차례: 4
 
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)

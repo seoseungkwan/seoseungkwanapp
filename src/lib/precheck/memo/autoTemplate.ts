@@ -168,7 +168,23 @@ export function templateFieldOf(phrases: Phrases, code: string, rxCodes: readonl
 
 /** 날짜 모양(AC-10704.6 (다)): 앞이 C · T · L · S인 'L4/5' · 'C5/6' 같은 레벨 표기는 날짜가 아니다 */
 export const DATE_SHAPES: readonly RegExp[] = [/(?<![CTLSctls\d])\d{1,2}\/\d{1,2}(?!\d)/, /\d{2,4}[-./]\d{1,2}[-./]\d{1,2}/, /\d{1,2}월\s*\d{1,2}일/]
-export const hasDate = (value: string): boolean => DATE_SHAPES.some((re) => re.test(value))
+/** 1씩 늘어나는 숫자 셋 이상을 '/'로 이은 레벨 목록(예 'C-MBB 4/5/6') — 날짜가 아니다(AC-10704.12 (가)) */
+const LEVEL_CHAIN = /(?<![\d/])\d{1,2}(?:\/\d{1,2}){2,}(?![\d/])/g
+/** K-L · KL · grade 줄의 괄호 등급 '(0~4/0~4)' — 날짜가 아니다(AC-10704.12 (나)) */
+const KL_LINE = /k-?l|grade/i
+const KL_GRADE = /\(\s*[0-4]\s*\/\s*[0-4]\s*\)/g
+const consecutive = (chain: string): boolean => chain.split('/').map(Number).every((n, i, all) => i === 0 || n === all[i - 1] + 1)
+/** 날짜 모양에서 뺄 글(레벨 목록 · K-L 등급)을 뗀 줄 */
+function withoutNonDates(line: string): string {
+  const levels = line.replace(LEVEL_CHAIN, (chain) => (consecutive(chain) ? ' ' : chain))
+  return KL_LINE.test(levels) ? levels.replace(KL_GRADE, ' ') : levels
+}
+/** 날짜 모양이 든 글인가(AC-10704.6 (다)) — 줄마다 레벨 목록 · K-L 등급을 떼고 본다(AC-10704.12) */
+export const hasDate = (value: string): boolean =>
+  value.split(/\r?\n/).some((line) => {
+    const rest = withoutNonDates(line)
+    return DATE_SHAPES.some((re) => re.test(rest))
+  })
 
 /** 칸 경로 → phrases.ts 점 경로('/TPL/byProc/MBB' → 'TPL.byProc.MBB') */
 export const dotPath = (path: FieldPath): string => parsePath(path).join('.')

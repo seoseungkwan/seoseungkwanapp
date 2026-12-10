@@ -224,3 +224,23 @@ describe('도움 함수', () => {
     expect(codeName(p, 'ZZ1')).toBe('ZZ1')
   })
 })
+
+describe('날짜 모양 예외 (AC-10704.12)', () => {
+  it('AC-10704.12 1씩 늘어나는 레벨 목록 · K-L 줄의 괄호 등급은 날짜가 아니다', () => {
+    expect(hasDate('C-arm guide 하에 Both C-MBB 4/5/6 , CPB , 신경간내주사 시행함')).toBe(false)
+    expect(hasDate('Lt T-MBB 4/5/6 , PDNB')).toBe(false)
+    expect(hasDate('K-L Grade (2/2)')).toBe(false)
+    expect(hasDate('KL grade (3/4)')).toBe(false)
+    expect(hasDate('K-L Grade (II/II)')).toBe(false)
+    expect(hasDate('양측 슬관절 연골주사 1회차 , FNB, SNB 시행함\nK-L Grade (2/2)')).toBe(false)
+  })
+  it('AC-10704.12 날짜는 그대로 날짜다', () => {
+    expect(hasDate('4/5')).toBe(true)
+    expect(hasDate('IA 12/05')).toBe(true)
+    expect(hasDate('(12/5) 시행')).toBe(true)
+    expect(hasDate('MBB 4/6/8')).toBe(true)
+    expect(hasDate('K-L grade 2 · 12/5')).toBe(true)
+    expect(hasDate('IA (2/2)')).toBe(true)
+    expect(hasDate('양측 IA (2/2)\nK-L Grade (2/2)')).toBe(true)
+  })
+})
