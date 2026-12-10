@@ -1,0 +1,1242 @@
+{
+  "note": "가짜 자료(fixtures/make-fake-uisarang.ts가 만듦). 실제 환자 자료가 아니다. 엑셀은 시험이 메모리에서 같은 씨앗으로 다시 만든다.",
+  "seed": 20261130,
+  "month": {
+    "from": "2026-11-01",
+    "to": "2026-11-30"
+  },
+  "today": "2026-12-10",
+  "doctors": ["원장 A", "원장 B"],
+  "counts": {
+    "patients": 300,
+    "newPatients": 120,
+    "noFirst": 180,
+    "visits": 919,
+    "rxRows": 2132,
+    "dupRxlog": 8,
+    "twoPayRows": 63,
+    "examOnly": 37,
+    "zeroCharts": 30,
+    "noBirth": 16,
+    "blankVisit": 18
+  },
+  "notInCodes": ["NEW01"],
+  "days": [
+    {
+      "day": "2026-11-02",
+      "patients": 31,
+      "newPatients": 4,
+      "first90": 2,
+      "total": 1352180
+    },
+    {
+      "day": "2026-11-03",
+      "patients": 29,
+      "newPatients": 5,
+      "first90": 3,
+      "total": 1295200
+    },
+    {
+      "day": "2026-11-04",
+      "patients": 29,
+      "newPatients": 4,
+      "first90": 0,
+      "total": 1382130
+    },
+    {
+      "day": "2026-11-05",
+      "patients": 31,
+      "newPatients": 8,
+      "first90": 1,
+      "total": 1484285
+    },
+    {
+      "day": "2026-11-06",
+      "patients": 37,
+      "newPatients": 9,
+      "first90": 1,
+      "total": 1801265
+    },
+    {
+      "day": "2026-11-07",
+      "patients": 18,
+      "newPatients": 2,
+      "first90": 0,
+      "total": 443635
+    },
+    {
+      "day": "2026-11-09",
+      "patients": 36,
+      "newPatients": 3,
+      "first90": 2,
+      "total": 1444100
+    },
+    {
+      "day": "2026-11-10",
+      "patients": 35,
+      "newPatients": 3,
+      "first90": 2,
+      "total": 1467465
+    },
+    {
+      "day": "2026-11-11",
+      "patients": 33,
+      "newPatients": 7,
+      "first90": 2,
+      "total": 1451505
+    },
+    {
+      "day": "2026-11-12",
+      "patients": 29,
+      "newPatients": 6,
+      "first90": 0,
+      "total": 1384680
+    },
+    {
+      "day": "2026-11-13",
+      "patients": 30,
+      "newPatients": 6,
+      "first90": 0,
+      "total": 1471205
+    },
+    {
+      "day": "2026-11-14",
+      "patients": 18,
+      "newPatients": 5,
+      "first90": 1,
+      "total": 971595
+    },
+    {
+      "day": "2026-11-16",
+      "patients": 32,
+      "newPatients": 4,
+      "first90": 0,
+      "total": 1226025
+    },
+    {
+      "day": "2026-11-17",
+      "patients": 35,
+      "newPatients": 7,
+      "first90": 0,
+      "total": 1296560
+    },
+    {
+      "day": "2026-11-18",
+      "patients": 42,
+      "newPatients": 6,
+      "first90": 0,
+      "total": 2147315
+    },
+    {
+      "day": "2026-11-19",
+      "patients": 55,
+      "newPatients": 6,
+      "first90": 0,
+      "total": 2505190
+    },
+    {
+      "day": "2026-11-20",
+      "patients": 40,
+      "newPatients": 2,
+      "first90": 0,
+      "total": 1747330
+    },
+    {
+      "day": "2026-11-21",
+      "patients": 24,
+      "newPatients": 5,
+      "first90": 0,
+      "total": 875610
+    },
+    {
+      "day": "2026-11-23",
+      "patients": 46,
+      "newPatients": 4,
+      "first90": 0,
+      "total": 2295245
+    },
+    {
+      "day": "2026-11-24",
+      "patients": 40,
+      "newPatients": 5,
+      "first90": 0,
+      "total": 2122600
+    },
+    {
+      "day": "2026-11-25",
+      "patients": 51,
+      "newPatients": 7,
+      "first90": 0,
+      "total": 2560885
+    },
+    {
+      "day": "2026-11-26",
+      "patients": 55,
+      "newPatients": 3,
+      "first90": 0,
+      "total": 2590270
+    },
+    {
+      "day": "2026-11-27",
+      "patients": 59,
+      "newPatients": 2,
+      "first90": 0,
+      "total": 2280600
+    },
+    {
+      "day": "2026-11-28",
+      "patients": 35,
+      "newPatients": 2,
+      "first90": 0,
+      "total": 1707760
+    },
+    {
+      "day": "2026-11-30",
+      "patients": 49,
+      "newPatients": 5,
+      "first90": 0,
+      "total": 2272770
+    }
+  ],
+  "rx": [
+    {
+      "code": "CA01",
+      "name": "C-arm 투시",
+      "newPatients": 9,
+      "returning": 13,
+      "total": 22,
+      "qty": 59,
+      "amount": 826000
+    },
+    {
+      "code": "CA02",
+      "name": "C-arm 신경차단술 요추",
+      "newPatients": 3,
+      "returning": 13,
+      "total": 16,
+      "qty": 43,
+      "amount": 1935000
+    },
+    {
+      "code": "CA03",
+      "name": "C-arm 신경차단술 경추",
+      "newPatients": 4,
+      "returning": 2,
+      "total": 6,
+      "qty": 14,
+      "amount": 672000
+    },
+    {
+      "code": "DR01",
+      "name": "드레싱 소",
+      "newPatients": 3,
+      "returning": 3,
+      "total": 6,
+      "qty": 18,
+      "amount": 55800
+    },
+    {
+      "code": "DR02",
+      "name": "부목 고정",
+      "newPatients": 3,
+      "returning": 0,
+      "total": 3,
+      "qty": 10,
+      "amount": 150000
+    },
+    {
+      "code": "ES1",
+      "name": "체외충격파 1000타",
+      "newPatients": 6,
+      "returning": 16,
+      "total": 22,
+      "qty": 52,
+      "amount": 3120000
+    },
+    {
+      "code": "ES2",
+      "name": "체외충격파 2000타",
+      "newPatients": 4,
+      "returning": 9,
+      "total": 13,
+      "qty": 28,
+      "amount": 2520000
+    },
+    {
+      "code": "ES3",
+      "name": "체외충격파 고에너지",
+      "newPatients": 4,
+      "returning": 3,
+      "total": 7,
+      "qty": 19,
+      "amount": 2280000
+    },
+    {
+      "code": "IN01",
+      "name": "근육주사",
+      "newPatients": 6,
+      "returning": 12,
+      "total": 18,
+      "qty": 47,
+      "amount": 84600
+    },
+    {
+      "code": "IN02",
+      "name": "정맥주사",
+      "newPatients": 5,
+      "returning": 3,
+      "total": 8,
+      "qty": 22,
+      "amount": 55000
+    },
+    {
+      "code": "IN03",
+      "name": "관절강내주사",
+      "newPatients": 10,
+      "returning": 19,
+      "total": 29,
+      "qty": 86,
+      "amount": 1032000
+    },
+    {
+      "code": "IN04",
+      "name": "연골주사 히알루론산",
+      "newPatients": 2,
+      "returning": 6,
+      "total": 8,
+      "qty": 29,
+      "amount": 812000
+    },
+    {
+      "code": "IN05",
+      "name": "TPI 통증유발점주사",
+      "newPatients": 6,
+      "returning": 6,
+      "total": 12,
+      "qty": 29,
+      "amount": 261000
+    },
+    {
+      "code": "IN06",
+      "name": "프롤로주사",
+      "newPatients": 2,
+      "returning": 11,
+      "total": 13,
+      "qty": 44,
+      "amount": 2200000
+    },
+    {
+      "code": "IN07",
+      "name": "콜라겐주사",
+      "newPatients": 3,
+      "returning": 2,
+      "total": 5,
+      "qty": 18,
+      "amount": 1440000
+    },
+    {
+      "code": "IN08",
+      "name": "말초신경차단 주사",
+      "newPatients": 2,
+      "returning": 5,
+      "total": 7,
+      "qty": 19,
+      "amount": 285000
+    },
+    {
+      "code": "LB01",
+      "name": "일반혈액검사",
+      "newPatients": 14,
+      "returning": 0,
+      "total": 14,
+      "qty": 14,
+      "amount": 39200
+    },
+    {
+      "code": "LB02",
+      "name": "골밀도검사",
+      "newPatients": 3,
+      "returning": 0,
+      "total": 3,
+      "qty": 3,
+      "amount": 36000
+    },
+    {
+      "code": "MT20",
+      "name": "도수치료 20분",
+      "newPatients": 8,
+      "returning": 11,
+      "total": 19,
+      "qty": 60,
+      "amount": 3000000
+    },
+    {
+      "code": "MT30",
+      "name": "도수치료 30분",
+      "newPatients": 8,
+      "returning": 11,
+      "total": 19,
+      "qty": 40,
+      "amount": 2800000
+    },
+    {
+      "code": "MT50",
+      "name": "도수치료 50분",
+      "newPatients": 1,
+      "returning": 3,
+      "total": 4,
+      "qty": 9,
+      "amount": 900000
+    },
+    {
+      "code": "NEW01",
+      "name": "가짜 신규주사",
+      "newPatients": 6,
+      "returning": 13,
+      "total": 19,
+      "qty": 21,
+      "amount": 630000
+    },
+    {
+      "code": "PT01",
+      "name": "물리치료 표층열",
+      "newPatients": 48,
+      "returning": 116,
+      "total": 164,
+      "qty": 393,
+      "amount": 412650
+    },
+    {
+      "code": "PT02",
+      "name": "물리치료 간섭파",
+      "newPatients": 29,
+      "returning": 68,
+      "total": 97,
+      "qty": 246,
+      "amount": 516600
+    },
+    {
+      "code": "PT03",
+      "name": "물리치료 경피신경자극",
+      "newPatients": 3,
+      "returning": 19,
+      "total": 22,
+      "qty": 55,
+      "amount": 104500
+    },
+    {
+      "code": "PT04",
+      "name": "물리치료 심층열",
+      "newPatients": 5,
+      "returning": 16,
+      "total": 21,
+      "qty": 54,
+      "amount": 86400
+    },
+    {
+      "code": "PT05",
+      "name": "물리치료 견인 경추",
+      "newPatients": 8,
+      "returning": 14,
+      "total": 22,
+      "qty": 56,
+      "amount": 134400
+    },
+    {
+      "code": "PT06",
+      "name": "물리치료 견인 요추",
+      "newPatients": 4,
+      "returning": 17,
+      "total": 21,
+      "qty": 51,
+      "amount": 132600
+    },
+    {
+      "code": "PT07",
+      "name": "물리치료 적외선",
+      "newPatients": 3,
+      "returning": 10,
+      "total": 13,
+      "qty": 34,
+      "amount": 30600
+    },
+    {
+      "code": "PT08",
+      "name": "물리치료 운동",
+      "newPatients": 3,
+      "returning": 12,
+      "total": 15,
+      "qty": 33,
+      "amount": 990000
+    },
+    {
+      "code": "RX01",
+      "name": "가짜정 10mg",
+      "newPatients": 8,
+      "returning": 44,
+      "total": 52,
+      "qty": 174,
+      "amount": 20880
+    },
+    {
+      "code": "RX02",
+      "name": "가짜캡슐 250mg",
+      "newPatients": 6,
+      "returning": 47,
+      "total": 53,
+      "qty": 165,
+      "amount": 14025
+    },
+    {
+      "code": "RX03",
+      "name": "가짜소염정 50mg",
+      "newPatients": 5,
+      "returning": 44,
+      "total": 49,
+      "qty": 156,
+      "amount": 23400
+    },
+    {
+      "code": "RX04",
+      "name": "가짜근이완정 5mg",
+      "newPatients": 5,
+      "returning": 39,
+      "total": 44,
+      "qty": 141,
+      "amount": 12690
+    },
+    {
+      "code": "RX05",
+      "name": "가짜위장정 100mg",
+      "newPatients": 7,
+      "returning": 41,
+      "total": 48,
+      "qty": 150,
+      "amount": 10500
+    },
+    {
+      "code": "RX06",
+      "name": "가짜파스 3매",
+      "newPatients": 6,
+      "returning": 41,
+      "total": 47,
+      "qty": 54,
+      "amount": 24300
+    },
+    {
+      "code": "RX07",
+      "name": "가짜연고 20g",
+      "newPatients": 6,
+      "returning": 44,
+      "total": 50,
+      "qty": 54,
+      "amount": 124200
+    },
+    {
+      "code": "RX08",
+      "name": "가짜진통정 325mg",
+      "newPatients": 2,
+      "returning": 36,
+      "total": 38,
+      "qty": 126,
+      "amount": 7560
+    },
+    {
+      "code": "US01",
+      "name": "초음파 어깨",
+      "newPatients": 6,
+      "returning": 0,
+      "total": 6,
+      "qty": 6,
+      "amount": 240000
+    },
+    {
+      "code": "XR01",
+      "name": "X-ray 요추 2매",
+      "newPatients": 25,
+      "returning": 2,
+      "total": 27,
+      "qty": 27,
+      "amount": 264600
+    },
+    {
+      "code": "XR02",
+      "name": "X-ray 경추 2매",
+      "newPatients": 37,
+      "returning": 5,
+      "total": 42,
+      "qty": 42,
+      "amount": 403200
+    },
+    {
+      "code": "XR03",
+      "name": "X-ray 무릎 2매",
+      "newPatients": 34,
+      "returning": 5,
+      "total": 39,
+      "qty": 39,
+      "amount": 347100
+    }
+  ],
+  "doctorTotals": [
+    {
+      "doctor": "원장 A",
+      "total": 22256370
+    },
+    {
+      "doctor": "원장 B",
+      "total": 19321035
+    }
+  ],
+  "doctorDays": [
+    ["2026-11-02", "원장 A", 565305],
+    ["2026-11-02", "원장 B", 786875],
+    ["2026-11-03", "원장 A", 446770],
+    ["2026-11-03", "원장 B", 848430],
+    ["2026-11-04", "원장 A", 752245],
+    ["2026-11-04", "원장 B", 629885],
+    ["2026-11-05", "원장 A", 887140],
+    ["2026-11-05", "원장 B", 597145],
+    ["2026-11-06", "원장 A", 1397855],
+    ["2026-11-06", "원장 B", 403410],
+    ["2026-11-07", "원장 A", 268660],
+    ["2026-11-07", "원장 B", 174975],
+    ["2026-11-09", "원장 A", 654760],
+    ["2026-11-09", "원장 B", 789340],
+    ["2026-11-10", "원장 A", 916015],
+    ["2026-11-10", "원장 B", 551450],
+    ["2026-11-11", "원장 A", 937465],
+    ["2026-11-11", "원장 B", 514040],
+    ["2026-11-12", "원장 A", 629610],
+    ["2026-11-12", "원장 B", 755070],
+    ["2026-11-13", "원장 A", 631400],
+    ["2026-11-13", "원장 B", 839805],
+    ["2026-11-14", "원장 A", 646360],
+    ["2026-11-14", "원장 B", 325235],
+    ["2026-11-16", "원장 A", 684275],
+    ["2026-11-16", "원장 B", 541750],
+    ["2026-11-17", "원장 A", 604195],
+    ["2026-11-17", "원장 B", 692365],
+    ["2026-11-18", "원장 A", 802225],
+    ["2026-11-18", "원장 B", 1345090],
+    ["2026-11-19", "원장 A", 1612915],
+    ["2026-11-19", "원장 B", 892275],
+    ["2026-11-20", "원장 A", 1133065],
+    ["2026-11-20", "원장 B", 614265],
+    ["2026-11-21", "원장 A", 390360],
+    ["2026-11-21", "원장 B", 485250],
+    ["2026-11-23", "원장 A", 1326125],
+    ["2026-11-23", "원장 B", 969120],
+    ["2026-11-24", "원장 A", 1082925],
+    ["2026-11-24", "원장 B", 1039675],
+    ["2026-11-25", "원장 A", 1545515],
+    ["2026-11-25", "원장 B", 1015370],
+    ["2026-11-26", "원장 A", 1419905],
+    ["2026-11-26", "원장 B", 1170365],
+    ["2026-11-27", "원장 A", 859875],
+    ["2026-11-27", "원장 B", 1420725],
+    ["2026-11-28", "원장 A", 844740],
+    ["2026-11-28", "원장 B", 863020],
+    ["2026-11-30", "원장 A", 1216665],
+    ["2026-11-30", "원장 B", 1056105]
+  ],
+  "ages": [
+    {
+      "day": "2026-11-02",
+      "bands": [0, 5, 5, 1, 7, 3, 2, 4, 2, 2],
+      "newBands": [0, 0, 2, 0, 2, 0, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-03",
+      "bands": [0, 3, 1, 4, 5, 3, 3, 3, 4, 3],
+      "newBands": [0, 1, 0, 0, 1, 0, 1, 0, 1, 1]
+    },
+    {
+      "day": "2026-11-04",
+      "bands": [1, 1, 3, 1, 5, 4, 4, 5, 3, 2],
+      "newBands": [0, 1, 1, 0, 0, 2, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-05",
+      "bands": [0, 2, 3, 3, 6, 4, 4, 6, 1, 2],
+      "newBands": [0, 1, 0, 0, 2, 2, 1, 2, 0, 0]
+    },
+    {
+      "day": "2026-11-06",
+      "bands": [0, 3, 4, 6, 4, 2, 2, 11, 2, 3],
+      "newBands": [0, 0, 0, 3, 0, 1, 0, 2, 1, 2]
+    },
+    {
+      "day": "2026-11-07",
+      "bands": [0, 3, 0, 2, 3, 1, 3, 5, 1, 0],
+      "newBands": [0, 0, 0, 1, 0, 0, 0, 1, 0, 0]
+    },
+    {
+      "day": "2026-11-09",
+      "bands": [0, 2, 2, 6, 5, 3, 6, 4, 3, 5],
+      "newBands": [0, 0, 0, 1, 1, 1, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-10",
+      "bands": [1, 0, 3, 6, 6, 6, 3, 7, 1, 2],
+      "newBands": [0, 0, 1, 0, 0, 1, 0, 1, 0, 0]
+    },
+    {
+      "day": "2026-11-11",
+      "bands": [1, 1, 5, 4, 5, 3, 4, 7, 2, 1],
+      "newBands": [1, 0, 2, 1, 1, 0, 1, 0, 1, 0]
+    },
+    {
+      "day": "2026-11-12",
+      "bands": [0, 5, 6, 5, 2, 0, 1, 7, 3, 0],
+      "newBands": [0, 1, 2, 1, 0, 0, 0, 1, 1, 0]
+    },
+    {
+      "day": "2026-11-13",
+      "bands": [0, 3, 3, 5, 5, 4, 4, 3, 3, 0],
+      "newBands": [0, 1, 0, 1, 1, 2, 0, 1, 0, 0]
+    },
+    {
+      "day": "2026-11-14",
+      "bands": [0, 3, 2, 3, 3, 0, 1, 3, 1, 2],
+      "newBands": [0, 0, 0, 1, 2, 0, 0, 1, 0, 1]
+    },
+    {
+      "day": "2026-11-16",
+      "bands": [0, 1, 3, 4, 4, 4, 3, 10, 3, 0],
+      "newBands": [0, 0, 0, 2, 0, 0, 0, 1, 1, 0]
+    },
+    {
+      "day": "2026-11-17",
+      "bands": [0, 6, 5, 4, 4, 3, 6, 6, 0, 1],
+      "newBands": [0, 2, 1, 1, 1, 0, 1, 1, 0, 0]
+    },
+    {
+      "day": "2026-11-18",
+      "bands": [1, 5, 6, 4, 6, 5, 4, 5, 3, 3],
+      "newBands": [0, 2, 0, 1, 1, 2, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-19",
+      "bands": [0, 8, 7, 5, 9, 7, 3, 7, 5, 4],
+      "newBands": [0, 3, 1, 0, 0, 0, 0, 0, 1, 1]
+    },
+    {
+      "day": "2026-11-20",
+      "bands": [2, 3, 5, 4, 8, 5, 2, 6, 2, 3],
+      "newBands": [1, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-21",
+      "bands": [2, 5, 1, 3, 3, 5, 1, 2, 1, 1],
+      "newBands": [1, 0, 0, 0, 1, 1, 1, 1, 0, 0]
+    },
+    {
+      "day": "2026-11-23",
+      "bands": [0, 5, 7, 7, 5, 6, 6, 5, 3, 2],
+      "newBands": [0, 0, 2, 0, 0, 0, 0, 0, 1, 1]
+    },
+    {
+      "day": "2026-11-24",
+      "bands": [1, 5, 9, 4, 4, 5, 2, 3, 3, 4],
+      "newBands": [0, 1, 1, 0, 0, 1, 2, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-25",
+      "bands": [0, 6, 3, 7, 8, 7, 4, 8, 3, 5],
+      "newBands": [0, 0, 0, 2, 2, 2, 1, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-26",
+      "bands": [3, 5, 5, 10, 6, 7, 5, 10, 2, 2],
+      "newBands": [1, 0, 0, 1, 1, 0, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-27",
+      "bands": [3, 8, 5, 10, 7, 6, 5, 8, 2, 5],
+      "newBands": [1, 0, 0, 0, 0, 0, 0, 0, 1, 0]
+    },
+    {
+      "day": "2026-11-28",
+      "bands": [2, 7, 2, 4, 4, 4, 2, 5, 3, 2],
+      "newBands": [0, 1, 0, 0, 0, 1, 0, 0, 0, 0]
+    },
+    {
+      "day": "2026-11-30",
+      "bands": [4, 3, 5, 6, 7, 5, 7, 8, 2, 2],
+      "newBands": [1, 0, 0, 0, 0, 0, 2, 2, 0, 0]
+    }
+  ],
+  "groups": [
+    {
+      "name": "도수",
+      "codes": ["MT20", "MT30", "MT50"]
+    },
+    {
+      "name": "충격파",
+      "codes": ["ES1", "ES2", "ES3"]
+    },
+    {
+      "name": "C-arm",
+      "codes": ["CA01", "CA02", "CA03"]
+    },
+    {
+      "name": "주사",
+      "codes": ["IN01", "IN02", "IN03", "IN04", "IN05", "IN06", "IN07", "IN08", "NEW01"]
+    },
+    {
+      "name": "물리",
+      "codes": ["PT01", "PT02", "PT03", "PT04", "PT05", "PT06", "PT07", "PT08"]
+    }
+  ],
+  "files": [
+    {
+      "name": "특정처방병명기록_202611.xls",
+      "kind": "rxlog",
+      "dated": null,
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "sha256": "8884291d952d02cb05aed4c2cfb7c5108c0a32e1a26b8fbafe473a1e73a58790"
+    },
+    {
+      "name": "일일수입통계_환자별_202611.xls",
+      "kind": "paid",
+      "dated": true,
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "sha256": "bac81445f66642d82809e0c6de6f974fa1b64a30f7e8259dd0a21570b9550470"
+    },
+    {
+      "name": "내원일별환자현황_환자_202611.xls",
+      "kind": "dayppl",
+      "dated": null,
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "sha256": "9e5e0869a6a090f8fad7d02bed1baf1b9f6c36f8381b004d073ec362d88de9b3"
+    },
+    {
+      "name": "기초자료_처방.xls",
+      "kind": "codes",
+      "dated": null,
+      "from": null,
+      "to": null,
+      "sha256": "3276b0c76e3fd8ef6856778839c367cd052dc52d7e825038e2a021532f9f76fc"
+    },
+    {
+      "name": "내원일별환자현황_202611.xls",
+      "kind": "daysum",
+      "dated": null,
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "sha256": "8905609e7b2e26f48fecc92992b864c899245a6467527bb231b154d5702e5a7e"
+    },
+    {
+      "name": "기간별처방통계_202611.xls",
+      "kind": "rxqty",
+      "dated": null,
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "sha256": "c6de86cc04ab7748a5ce10c13c687609adcb8929fe0cd78eabadf3d182c12676"
+    },
+    {
+      "name": "일일수입통계_20261102.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-02",
+      "to": "2026-11-02",
+      "sha256": "5a36d1bf2fd74e14d998f56905b72b98b3f346c4849f8a9be4715fae743f5375"
+    },
+    {
+      "name": "일일수입통계_20261103.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-03",
+      "to": "2026-11-03",
+      "sha256": "856989a4897047b6cc8765ff08f4b3ed23167f606b736c581851452f27fed89d"
+    },
+    {
+      "name": "일일수입통계_20261104.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-04",
+      "to": "2026-11-04",
+      "sha256": "2562bb7a301d7eae295747c73725e441003a15a360c5ab4c4f6092f1fe54568a"
+    },
+    {
+      "name": "일일수입통계_20261105.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-05",
+      "to": "2026-11-05",
+      "sha256": "7d6ed5e268dfe478f50246273d435ca1afc0be7819b1d62087110886cc8663f7"
+    },
+    {
+      "name": "일일수입통계_20261106.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-06",
+      "to": "2026-11-06",
+      "sha256": "c7395e2d0e5422b35de493f0672769abe5ea061711f47db35e2e953ac3be50cc"
+    },
+    {
+      "name": "일일수입통계_20261107.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-07",
+      "to": "2026-11-07",
+      "sha256": "3abf247124ec0bdab64f928840c5cc616240b54a8a42b99aa0ed6f5aec48daba"
+    },
+    {
+      "name": "일일수입통계_20261109.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-09",
+      "to": "2026-11-09",
+      "sha256": "eec21fe1205ced035d5e091ad644b591a63de8db8228cfbcf879b921eb47444a"
+    },
+    {
+      "name": "일일수입통계_20261110.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-10",
+      "to": "2026-11-10",
+      "sha256": "ca6aa609c1385469a33f263054376082d62d4c393ed8e8ee5f22ccd84f594395"
+    },
+    {
+      "name": "일일수입통계_20261111.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-11",
+      "to": "2026-11-11",
+      "sha256": "482de04fb37638f0cf930fa70e6b85a2b996ddb06f1e26a692230165686e050a"
+    },
+    {
+      "name": "일일수입통계_20261112.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-12",
+      "to": "2026-11-12",
+      "sha256": "bccd1b4efffa3ec2c56ad213988bc26d9a2ca93acbbcf1b8d2d56342cee1807f"
+    },
+    {
+      "name": "일일수입통계_20261113.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-13",
+      "to": "2026-11-13",
+      "sha256": "7a1bb1eaf17ff9f6e03d9185a5ff83b7e56be31769f9d569a0f9c11384f341c0"
+    },
+    {
+      "name": "일일수입통계_20261114.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-14",
+      "to": "2026-11-14",
+      "sha256": "4173175eb6b547e1b8bcf31c55ae28aeb784677c5ce5bfeab059b4cc4994b887"
+    },
+    {
+      "name": "일일수입통계_20261116.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-16",
+      "to": "2026-11-16",
+      "sha256": "f0ee221ed3e8d52931e4fc15b699c04af305654d1cd153cbcbf7f5b28fafaf98"
+    },
+    {
+      "name": "일일수입통계_20261117.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-17",
+      "to": "2026-11-17",
+      "sha256": "59ee6fa38c8c3550c0e35a5c199e5143508fa2852a640fdaf9b491af340f305b"
+    },
+    {
+      "name": "일일수입통계_20261118.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-18",
+      "to": "2026-11-18",
+      "sha256": "5f5571008cb5e3768da78191f10207d470bd2ca0a933ca1d7aa8c0742ffca10e"
+    },
+    {
+      "name": "일일수입통계_20261119.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-19",
+      "to": "2026-11-19",
+      "sha256": "e31e172263490024861de8bb470674d886bdb04b902a8e773da14543ea2075bf"
+    },
+    {
+      "name": "일일수입통계_20261120.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-20",
+      "to": "2026-11-20",
+      "sha256": "291456263daf568ee81a6b6d3ded01f01e2f964140a96b61e022063f22378d87"
+    },
+    {
+      "name": "일일수입통계_20261121.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-21",
+      "to": "2026-11-21",
+      "sha256": "b3ff7f897b3176f35ff530612c8ca1e081a57ed501aa96c13de31b7aa85853e1"
+    },
+    {
+      "name": "일일수입통계_20261123.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-23",
+      "to": "2026-11-23",
+      "sha256": "38928afdd4dd884814dc07a35119b4f4970529d72a987394734b4174c70b4c9e"
+    },
+    {
+      "name": "일일수입통계_20261124.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-24",
+      "to": "2026-11-24",
+      "sha256": "59b9199320ab913abd2654d6931d50323d2acfb02c5bdd5178f23701f523381c"
+    },
+    {
+      "name": "일일수입통계_20261125.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-25",
+      "to": "2026-11-25",
+      "sha256": "9f9cbbff4bc97520af86adec0fcb23aabebff10f7abb550d4d85237bc0ebe5b5"
+    },
+    {
+      "name": "일일수입통계_20261126.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-26",
+      "to": "2026-11-26",
+      "sha256": "0fc07260e860ba3741911951624830ffea73601a01b55ccc1921290c522f7a63"
+    },
+    {
+      "name": "일일수입통계_20261127.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-27",
+      "to": "2026-11-27",
+      "sha256": "fbdc4a740c27ba9e9c6a8b9ecad08f3c5864327776222d7de439ecdf3b1dc123"
+    },
+    {
+      "name": "일일수입통계_20261128.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-28",
+      "to": "2026-11-28",
+      "sha256": "70e1f8c83b49843a16658ac8832b5cc26b9a461f86096d86015fcf588ec02fc9"
+    },
+    {
+      "name": "일일수입통계_20261130.xls",
+      "kind": "paysum",
+      "dated": null,
+      "from": "2026-11-30",
+      "to": "2026-11-30",
+      "sha256": "8d966333e71c9d32fff175f226df17573a711ef87f100e7727f8602a6ca3d961"
+    },
+    {
+      "name": "일일수입통계_환자별_20261102.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-02",
+      "to": "2026-11-02",
+      "sha256": "edcbe4f651829599b513f8aae7b7ebf22ed6e5e4d24c79b039b79cfb85e4a7ee"
+    },
+    {
+      "name": "일일수입통계_환자별_20261103.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-03",
+      "to": "2026-11-03",
+      "sha256": "eb3f42683824c00c98ada9d29ee1af783861ba74aa0974d1f1b5b94e74d071c2"
+    },
+    {
+      "name": "일일수입통계_환자별_20261104.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-04",
+      "to": "2026-11-04",
+      "sha256": "86d2b4196ad5ada60e1c9096b070715d3f4f59fb5adf1e4a69987726fbd19b1f"
+    },
+    {
+      "name": "일일수입통계_환자별_20261105.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-05",
+      "to": "2026-11-05",
+      "sha256": "36660ec57d2806199102dfc73da0f0a87ea5819900047bcd26de35a3bed26207"
+    },
+    {
+      "name": "일일수입통계_환자별_20261106.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-06",
+      "to": "2026-11-06",
+      "sha256": "82fc99c59c2be346dedb1271c2dfe1abdb06d01d881c4a1cf2055b62d6d425d4"
+    },
+    {
+      "name": "일일수입통계_환자별_20261107.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-07",
+      "to": "2026-11-07",
+      "sha256": "fb56f389e01c79980d73cffbb7c5c70e16ba0a1c1ba7433c69784912c2c407c7"
+    },
+    {
+      "name": "일일수입통계_환자별_20261109.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-09",
+      "to": "2026-11-09",
+      "sha256": "05c025b14e88aba8f5cd657f32275d94223eebd341a2b329159f0bec9d951f2b"
+    },
+    {
+      "name": "일일수입통계_환자별_20261110.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-10",
+      "to": "2026-11-10",
+      "sha256": "094419b80298a883bc6580c2d384858f4402c5d6ed556180d94dcdff9e23261e"
+    },
+    {
+      "name": "일일수입통계_환자별_20261111.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-11",
+      "to": "2026-11-11",
+      "sha256": "065cf9f7f60bff508f4fb4b0e94c5e9d6c4b90b7ea2703900915dc5fc1a04f8b"
+    },
+    {
+      "name": "일일수입통계_환자별_20261112.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-12",
+      "to": "2026-11-12",
+      "sha256": "7e4f948d6763daa954b3e2a5bf3072bc18f8603ef3f1e14aca5e464808b2aef2"
+    },
+    {
+      "name": "일일수입통계_환자별_20261113.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-13",
+      "to": "2026-11-13",
+      "sha256": "9d9b85d04240c694ad9be0dcd9c4b833a4dc8f26f35e35de89667681384dcb4c"
+    },
+    {
+      "name": "일일수입통계_환자별_20261114.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-14",
+      "to": "2026-11-14",
+      "sha256": "cafa331601cb032f494e802ed9fe9e7ae687f8ebecbe430e3cf2980c301f6618"
+    },
+    {
+      "name": "일일수입통계_환자별_20261116.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-16",
+      "to": "2026-11-16",
+      "sha256": "dfb7e6a33e5b778954cf478bd74ba22eb18ea8843e3f3a56c68dbc1c8bee09a8"
+    },
+    {
+      "name": "일일수입통계_환자별_20261117.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-17",
+      "to": "2026-11-17",
+      "sha256": "1142a232ee1c540b6392c1bf32b56162bba48aacb2207fa1222e287e65b27f60"
+    },
+    {
+      "name": "일일수입통계_환자별_20261118.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-18",
+      "to": "2026-11-18",
+      "sha256": "f6462b404ed24084b3dc87f90e27fe0d6295274cbf82d7fb2b68d370adc1a200"
+    },
+    {
+      "name": "일일수입통계_환자별_20261119.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-19",
+      "to": "2026-11-19",
+      "sha256": "a9d1129701b9e0f57463b8acf96a4c01d2435341f85906871b0e12a7b92e6246"
+    },
+    {
+      "name": "일일수입통계_환자별_20261120.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-20",
+      "to": "2026-11-20",
+      "sha256": "da945b2c40487e753ad9befe1bb324869dfbc42bde1fe2b19c855f24044d319e"
+    },
+    {
+      "name": "일일수입통계_환자별_20261121.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-21",
+      "to": "2026-11-21",
+      "sha256": "f2f9a1c5593dfd0504f1a2a511b9ba9a074eed828145b8ac2480b985d139c2d5"
+    },
+    {
+      "name": "일일수입통계_환자별_20261123.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-23",
+      "to": "2026-11-23",
+      "sha256": "e7a33641ca294b9b9b41fc1498d1e7896c9ee70ad00076fa9b9c608d034db443"
+    },
+    {
+      "name": "일일수입통계_환자별_20261124.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-24",
+      "to": "2026-11-24",
+      "sha256": "185978f6c8e9e6de09505f17e7ad31fb6cdbf6bd1fa59fa99f256c3feb699bd6"
+    },
+    {
+      "name": "일일수입통계_환자별_20261125.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-25",
+      "to": "2026-11-25",
+      "sha256": "dea4050f1512d8ae0cd8875306d5cc443ccde434281dc90dc944d2d0754dac54"
+    },
+    {
+      "name": "일일수입통계_환자별_20261126.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-26",
+      "to": "2026-11-26",
+      "sha256": "429375d062d4326e416098260e7f3d2ecf66a4d8fae25f09c9991243ca888b1d"
+    },
+    {
+      "name": "일일수입통계_환자별_20261127.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-27",
+      "to": "2026-11-27",
+      "sha256": "e790fbea4e3f800bcfbb398f2ad49796668bd037be687b2b205b330e7d1fae4c"
+    },
+    {
+      "name": "일일수입통계_환자별_20261128.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-28",
+      "to": "2026-11-28",
+      "sha256": "c38b56d6b89df60406c9fa06510ff7566d7162ac3418bf1c7e1e307064397b51"
+    },
+    {
+      "name": "일일수입통계_환자별_20261130.xls",
+      "kind": "paid",
+      "dated": false,
+      "from": "2026-11-30",
+      "to": "2026-11-30",
+      "sha256": "ac7cd0c71e0da93b19a6f8b5c4a8ce98e9c692ed0cca44afadf2ef47643a52cd"
+    }
+  ]
+}

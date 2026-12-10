@@ -62,16 +62,20 @@ export const PATIENTS_HEADER = ['차트번호', '수진자명', '보험구분', 
 export const RSV_HEADER = ['예약일', '예약건수', '방문', '미방문'] as const
 export const RSV_PATIENTS_HEADER = ['예약일', '차트번호', '수진자명', '보험구분', '진료실', '주민등록번호', '전화번호', '주소', null, '방문여부'] as const
 
-/** 라벨 줄. span: 글자면 `[조 회 일] 글자` 한 칸, 숫자(엑셀 날짜)면 라벨 오른쪽 칸, null이면 없음. filter: null이면 외/입 구분 줄 없음 */
-export type TopOptions = { span?: string | number | null; filter?: string | null; extraLabels?: Row[] }
+/**
+ * 라벨 줄. span: 글자면 `[조 회 일] 글자` 한 칸, 숫자(엑셀 날짜)면 라벨 오른쪽 칸, null이면 없음. filter: null이면 외/입 구분 줄 없음.
+ * spanLabel: 기간 라벨 글자(기본 `조 회 일`, 처방 기록은 `기 간`)
+ */
+export type TopOptions = { span?: string | number | null; filter?: string | null; extraLabels?: Row[]; spanLabel?: string }
 
-function topRows(title: string, options: TopOptions, defaults: { span: string; filter: string | null }): Row[] {
+function topRows(title: string, options: TopOptions, defaults: { span: string | null; filter: string | null; spanLabel?: string }): Row[] {
   const span = options.span === undefined ? defaults.span : options.span
   const filter = options.filter === undefined ? defaults.filter : options.filter
+  const label = `[${options.spanLabel ?? defaults.spanLabel ?? '조 회 일'}]`
   const rows: Row[] = [[title]]
   if (filter !== null) rows.push([`[외/입 구분] ${filter}`])
-  if (typeof span === 'string') rows.push([`[조 회 일] ${span}`])
-  else if (typeof span === 'number') rows.push(['[조 회 일]', span])
+  if (typeof span === 'string') rows.push([`${label} ${span}`])
+  else if (typeof span === 'number') rows.push([label, span])
   rows.push(...(options.extraLabels ?? []), [])
   return rows
 }
@@ -196,8 +200,23 @@ export function visitsRows(options: VisitsOptions = {}): Row[] {
 
 // ── 내원일별 아래쪽 표 ────────────────────────────────────
 
-/** newText를 주면 신규환자 칸 글자 그대로, 아니면 isNew면 '신규' */
-export type PatientLine = { chart: Cell; rrn: Cell; isNew?: boolean; newText?: Cell; name?: string }
+/**
+ * newText를 주면 신규환자 칸 글자 그대로, 아니면 isNew면 '신규'.
+ * insurance·room·address·phone·mobile을 안 주면 지어낸 기본 글자, day는 날 칸 있는 판(dated)에서만 쓴다
+ */
+export type PatientLine = {
+  chart: Cell
+  rrn: Cell
+  isNew?: boolean
+  newText?: Cell
+  name?: string
+  insurance?: Cell
+  room?: Cell
+  address?: Cell
+  phone?: Cell
+  mobile?: Cell
+  day?: Cell
+}
 
 /** 그날(2026-11-03) 열일곱 명 — 이름·번호·전화·주소는 지어낸 것 */
 export const PATIENT_LINES: readonly PatientLine[] = [
@@ -220,27 +239,33 @@ export const PATIENT_LINES: readonly PatientLine[] = [
   { chart: '880092', rrn: '660708-2123456' }, // 60 → 60대
 ]
 
-export type PatientsOptions = TopOptions & { lines?: readonly PatientLine[]; repeatEvery?: number; blankEvery?: number; footer?: Row[] }
+/** 날 칸 있는 아래쪽 표(합치기 모드가 받는 판, specs/uis-merge design.md §2-2 — 의사랑에 이 칸이 있는지는 PC 확인 3) */
+export const PATIENTS_DATED_HEADER = ['내원일', ...PATIENTS_HEADER] as const
+
+/** dated: 맨 앞에 내원일 칸(PATIENTS_DATED_HEADER) */
+export type PatientsOptions = TopOptions & { lines?: readonly PatientLine[]; repeatEvery?: number; blankEvery?: number; footer?: Row[]; dated?: boolean }
 
 export function patientRows(options: PatientsOptions = {}): Row[] {
   const lines = options.lines ?? PATIENT_LINES
+  const header = options.dated === true ? PATIENTS_DATED_HEADER : PATIENTS_HEADER
   const body = lines.map((p) =>
-    lineOf(PATIENTS_HEADER, {
+    lineOf(header, {
+      내원일: p.day ?? null,
       차트번호: p.chart,
       수진자명: p.name ?? '김가짜',
-      보험구분: '건강보험',
-      진료실: '제1진료실',
+      보험구분: p.insurance !== undefined ? p.insurance : '건강보험',
+      진료실: p.room !== undefined ? p.room : '제1진료실',
       주민등록번호: p.rrn,
-      전화번호: '010-0000-0000',
-      주소: '서울시 가짜동 1-2',
-      휴대전화: '010-1111-2222',
+      전화번호: p.phone !== undefined ? p.phone : '010-0000-0000',
+      주소: p.address !== undefined ? p.address : '서울시 가짜동 1-2',
+      휴대전화: p.mobile !== undefined ? p.mobile : '010-1111-2222',
       신규환자: p.newText !== undefined ? p.newText : p.isNew === true ? '신규' : null,
     }),
   )
   return [
     ...topRows('내원일별환자현황', options, { span: '2026-11-03', filter: null }),
-    [...PATIENTS_HEADER],
-    ...bodyWith(PATIENTS_HEADER, body, options.repeatEvery, options.blankEvery),
+    [...header],
+    ...bodyWith(header, body, options.repeatEvery, options.blankEvery),
     ...(options.footer ?? []),
   ]
 }
@@ -268,4 +293,160 @@ export function rsvPatientRows(): Row[] {
       방문여부: '방문',
     }),
   ]
+}
+
+// ── 의사랑 합치기 새 종류(specs/uis-merge design.md §2-2) ─────────────
+// 칸 이름은 역할마다 이름 후보 가운데 하나씩 고른 짐작이다(의사랑 PC 확인 1·2·7 뒤 후보만 고친다).
+// 큰 한 달치는 fixtures/make-fake-uisarang.ts가 이 꾸러미로 만든다
+
+/** 특정처방병명 기록(진료실 Ctrl+F). 한 줄 = (내원일, 차트, 처방) */
+export const RXLOG_HEADER = ['내원일', '차트번호', '수진자명', '사용자코드', '처방명', '진료의', '초/재진', '진료실'] as const
+/** 일일수입통계 아래쪽 표(환자마다 수납). 날 칸 있는 판 */
+export const PAID_HEADER = [
+  '일자', '차트번호', '수진자명', '보험구분', '총진료비', '급여총액', '청구액', '본인부담금', '비급여', '진료수납액',
+  '현금수납액', '카드수납액', '현금영수증수납액',
+] as const
+/** 날 칸 없는 판(그날 하루 조회일) */
+export const PAID_UNDATED_HEADER = [
+  '차트번호', '수진자명', '보험구분', '총진료비', '급여총액', '청구액', '본인부담금', '비급여', '진료수납액',
+  '현금수납액', '카드수납액', '현금영수증수납액',
+] as const
+/** 기초자료 › 출력 › 처방 */
+export const CODES_HEADER = ['사용자코드', '청구코드', '명칭', '구분', '단가', '급비'] as const
+
+const SUM_TOTAL = '합계'
+const SUM_PART = '소계'
+
+/** 처방 기록 한 줄. visit = 초/재진 칸 글자(빈칸이면 null) */
+export type RxlogLine = { day: Cell; chart: Cell; code: Cell; name?: Cell; doctor?: Cell; visit?: Cell; room?: Cell; patient?: Cell }
+
+/** 이틀(2026-11-02·03). 같은 (차트, 날, 코드) 두 줄 · 앞 0 차트번호 · 숫자 차트번호 · 초/재진 빈칸을 일부러 넣었다 */
+export const RXLOG_LINES: readonly RxlogLine[] = [
+  { day: '2026-11-02', chart: '880077', code: 'PT01', name: '물리치료 표층열', doctor: '원장 A', visit: '초진', room: '원장 A', patient: '홍길동' },
+  { day: '2026-11-02', chart: '880077', code: 'IN03', name: '관절강내주사', doctor: '원장 A', visit: '초진', room: '원장 A', patient: '홍길동' },
+  { day: '2026-11-02', chart: '880077', code: 'IN03', name: '관절강내주사', doctor: '원장 A', visit: '초진', room: '원장 A', patient: '홍길동' },
+  { day: '2026-11-02', chart: '000881', code: 'MT30', name: '도수치료 30분', doctor: '원장 B', visit: '재진', room: '원장 B', patient: '김가짜' },
+  { day: '2026-11-03', chart: 880079, code: 'ES1', name: '체외충격파 1000타', doctor: '원장 B', visit: null, room: '원장 B', patient: '이가명' },
+  { day: '2026-11-03', chart: '880077', code: 'PT01', name: '물리치료 표층열', doctor: '원장 A', visit: '재진', room: '원장 A', patient: '홍길동' },
+]
+
+export type RxlogOptions = TopOptions & { lines?: readonly RxlogLine[]; repeatEvery?: number; blankEvery?: number }
+
+export function rxlogRows(options: RxlogOptions = {}): Row[] {
+  const lines = options.lines ?? RXLOG_LINES
+  const body = lines.map((l) =>
+    lineOf(RXLOG_HEADER, {
+      내원일: l.day,
+      차트번호: l.chart,
+      수진자명: l.patient ?? null,
+      사용자코드: l.code,
+      처방명: l.name ?? null,
+      진료의: l.doctor ?? null,
+      '초/재진': l.visit ?? null,
+      진료실: l.room ?? null,
+    }),
+  )
+  return [
+    ...topRows('특정처방병명 기록', options, { span: '2026-11-02 ~ 2026-11-03', filter: null, spanLabel: '기 간' }),
+    [...RXLOG_HEADER],
+    ...bodyWith(RXLOG_HEADER, body, options.repeatEvery, options.blankEvery),
+  ]
+}
+
+/** 환자별 수납 한 줄(돈은 원). day는 날 칸 있는 판에서만 쓴다 */
+export type PaidLine = {
+  day?: Cell
+  chart: Cell
+  patient?: Cell
+  insurance?: Cell
+  total: Cell
+  covered?: Cell
+  insurer?: Cell
+  copay?: Cell
+  noncovered?: Cell
+  paid?: Cell
+  cash?: Cell
+  card?: Cell
+  cashReceipt?: Cell
+}
+
+/** 하루(2026-11-02). 000881은 하루 두 줄(급여 · 비급여) — 칸마다 더하면 그날 그 환자 수납이다 */
+export const PAID_LINES: readonly PaidLine[] = [
+  { day: '2026-11-02', chart: '880077', patient: '홍길동', insurance: '건강보험', total: 30_000, covered: 30_000, insurer: 21_000, copay: 9_000, noncovered: 0, paid: 9_000, cash: 9_000, card: 0, cashReceipt: 9_000 },
+  { day: '2026-11-02', chart: '000881', patient: '김가짜', insurance: '건강보험', total: 12_900, covered: 12_900, insurer: 9_030, copay: 3_870, noncovered: 0, paid: 3_870, cash: 0, card: 3_870, cashReceipt: 0 },
+  { day: '2026-11-02', chart: '000881', patient: '김가짜', insurance: '건강보험', total: 70_000, covered: 0, insurer: 0, copay: 0, noncovered: 70_000, paid: 70_000, cash: 0, card: 70_000, cashReceipt: 0 },
+]
+
+const PAID_MONEY: ReadonlyArray<readonly [keyof PaidLine, string]> = [
+  ['total', '총진료비'],
+  ['covered', '급여총액'],
+  ['insurer', '청구액'],
+  ['copay', '본인부담금'],
+  ['noncovered', '비급여'],
+  ['paid', '진료수납액'],
+  ['cash', '현금수납액'],
+  ['card', '카드수납액'],
+  ['cashReceipt', '현금영수증수납액'],
+]
+
+/** dated: 날 칸 있는 판(기본 참) · subtotals: 날이 바뀔 때마다 소계 줄(날 칸 있는 판만) · total: 끝 합계 줄 */
+export type PaidOptions = TopOptions & { lines?: readonly PaidLine[]; dated?: boolean; subtotals?: boolean; total?: 'auto' | 'none'; repeatEvery?: number; blankEvery?: number }
+
+export function paidRows(options: PaidOptions = {}): Row[] {
+  const lines = options.lines ?? PAID_LINES
+  const dated = options.dated !== false
+  const header = dated ? PAID_HEADER : PAID_UNDATED_HEADER
+  const first = header[0] // 소계·합계 글자는 첫 칸(날 칸 없는 판은 차트번호 칸)에
+  const lineOfPaid = (l: PaidLine): Row =>
+    lineOf(header, { 일자: l.day ?? null, 차트번호: l.chart, 수진자명: l.patient ?? null, 보험구분: l.insurance ?? null, ...Object.fromEntries(PAID_MONEY.map(([key, name]) => [name, l[key] ?? null])) })
+  const sumRow = (label: string, group: readonly PaidLine[]): Row =>
+    lineOf(header, { [first]: label, ...Object.fromEntries(PAID_MONEY.map(([key, name]) => [name, truncSum(group.map((l) => l[key] ?? null))])) })
+  const body: Row[] = []
+  lines.forEach((l, i) => {
+    body.push(lineOfPaid(l))
+    const next = lines[i + 1]
+    if (dated && options.subtotals === true && (next === undefined || next.day !== l.day)) {
+      body.push(sumRow(SUM_PART, lines.filter((x) => x.day === l.day)))
+    }
+  })
+  const rows = [...topRows('일일수입통계', options, { span: '2026-11-02', filter: '전체' }), [...header], ...bodyWith(header, body, options.repeatEvery, options.blankEvery)]
+  if (options.total !== 'none') rows.push(sumRow(SUM_TOTAL, lines))
+  return rows
+}
+
+/** 처방 목록 한 줄. payKind = 급비 칸 글자 */
+export type CodeLine = { code: Cell; claim?: Cell; name: Cell; type?: Cell; price?: Cell; payKind?: Cell }
+
+export const CODE_LINES: readonly CodeLine[] = [
+  { code: 'PT01', claim: 'MM042', name: '물리치료 표층열', type: '물리치료', price: 1_050, payKind: '급여' },
+  { code: 'IN03', claim: 'LA201', name: '관절강내주사', type: '주사', price: 12_000, payKind: '급여' },
+  { code: 'MT30', claim: null, name: '도수치료 30분', type: '처치', price: 70_000, payKind: '비급여' },
+  { code: 'ES1', claim: null, name: '체외충격파 1000타', type: '처치', price: 60_000, payKind: '비급여' },
+]
+
+/** 처방 목록은 날을 덮지 않아 기본 조회일 줄이 없다 */
+export type CodesOptions = TopOptions & { lines?: readonly CodeLine[]; repeatEvery?: number; blankEvery?: number }
+
+export function codesRows(options: CodesOptions = {}): Row[] {
+  const lines = options.lines ?? CODE_LINES
+  const body = lines.map((l) =>
+    lineOf(CODES_HEADER, { 사용자코드: l.code, 청구코드: l.claim ?? null, 명칭: l.name, 구분: l.type ?? null, 단가: l.price ?? null, 급비: l.payKind ?? null }),
+  )
+  return [...topRows('처방', options, { span: null, filter: null }), [...CODES_HEADER], ...bodyWith(CODES_HEADER, body, options.repeatEvery, options.blankEvery)]
+}
+
+/**
+ * 여러 장 xlsx 바이트(의사랑 합본 시험용 — readGrid는 첫 장만 읽는다).
+ * 장 차례 그대로, 글자 칸은 글자 서식(`t:'s'`, `z:'@'`)이라 차트번호 앞 0이 남고, 빈 칸(null)은 칸을 만들지 않는다
+ */
+export function bookSheets(sheets: ReadonlyArray<readonly [name: string, rows: readonly Row[]]>): Uint8Array<ArrayBuffer> {
+  const book = XLSX.utils.book_new()
+  for (const [name, rows] of sheets) {
+    const sheet = XLSX.utils.aoa_to_sheet(rows.map((row) => [...row]))
+    for (const [ref, cell] of Object.entries(sheet)) {
+      if (!ref.startsWith('!') && (cell as XLSX.CellObject).t === 's') (cell as XLSX.CellObject).z = '@'
+    }
+    XLSX.utils.book_append_sheet(book, sheet, name)
+  }
+  return new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer)
 }
