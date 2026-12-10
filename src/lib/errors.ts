@@ -811,6 +811,28 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '저장된 의사랑 숫자를 읽지 못했어요',
     fix: '인터넷 연결을 확인하고 화면을 새로 고쳐 주세요',
   },
+  // 의사랑 엑셀 합쳐 보기(specs/uis-merge requirements.md '오류 번호' 표 글자 그대로, 끝 마침표 없음 — 위 E-UIS- 글과 같게).
+  // HAP-VERSION·HAP-SHEET·RXLOG-SHAPE는 파일을 받지 않음, REPLACED는 받고 덧붙임 `{쉬운 이름} · {날 글}`으로 알림, MERGE-BIG은 그 번 넣기 전체를 합치지 않음
+  'E-UIS-HAP-VERSION': {
+    what: '이 웹앱이 모르는 판의 의사랑 합본이에요',
+    fix: '화면을 새로 고친 뒤 다시 넣어 주세요. 그래도 같으면 그 기간 의사랑 엑셀을 다시 뽑아 넣어 주세요',
+  },
+  'E-UIS-HAP-SHEET': {
+    what: '의사랑 합본의 장이나 칸이 바뀌어 읽지 못했어요',
+    fix: '합본을 엑셀에서 고치지 말고 [의사랑 합본 받기]로 다시 받아 넣어 주세요',
+  },
+  'E-UIS-REPLACED': {
+    what: '같은 날 숫자가 다른 파일이 있어 한쪽으로 맞췄어요',
+    fix: '원본 엑셀을 합본보다, 나중에 넣은 것을 먼저 넣은 것보다 따라요. 틀렸다면 그 날을 의사랑에서 다시 뽑아 넣어 주세요',
+  },
+  'E-UIS-RXLOG-SHAPE': {
+    what: '처방 기록 엑셀의 칸 모양을 알아보지 못했어요',
+    fix: "진료실 Ctrl+F '특정처방병명 기록'에서 칸을 바꾸지 않고 다시 엑셀출력해 주세요",
+  },
+  'E-UIS-MERGE-BIG': {
+    what: '합친 진료 기록이 너무 많아요(70만 줄 넘음)',
+    fix: '창을 새로 열고 기간을 나눠 넣어 주세요',
+  },
   // 리비짓 넣기(specs/revisit-sync design.md 3-11 표 글자 그대로). 도우미가 주는 번호를 통로가 받으려면 여기 있어야 한다(isErrorCode)
   'E-REVISIT-KEY': {
     what: '리비짓이 열쇠를 받지 않았어요',

@@ -205,6 +205,11 @@ const ALL_CODES = [
   'E-UIS-UNREADABLE',
   'E-UIS-SAVE-FAILED',
   'E-UIS-READ-FAILED',
+  'E-UIS-HAP-VERSION',
+  'E-UIS-HAP-SHEET',
+  'E-UIS-REPLACED',
+  'E-UIS-RXLOG-SHAPE',
+  'E-UIS-MERGE-BIG',
   'E-REVISIT-KEY',
   'E-REVISIT-IP',
   'E-REVISIT-HOSPITAL',
@@ -2037,8 +2042,9 @@ describe('AC-8814.1 의사랑 엑셀 오류 번호 열다섯', () => {
     },
   )
 
-  it('AC-8814.1: 이 명세가 더하는 E-UIS- 번호는 표의 열다섯뿐이고, 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-UIS-')).sort()).toEqual(Object.keys(UIS).sort())
+  // uis-merge(specs/uis-merge requirements.md '오류 번호')가 다섯을 더해 E-UIS- 번호는 스물이 됐다 — 이 명세의 열다섯은 그대로다
+  it('AC-8814.1: 이 명세가 더하는 E-UIS- 번호는 표의 열다섯뿐이고(uis-merge 다섯 빼고), 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-UIS-')).sort()).toEqual([...Object.keys(UIS), ...Object.keys(UIS_MERGE)].sort())
     expect(Object.keys(UIS)).toHaveLength(15)
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
@@ -2049,8 +2055,9 @@ describe('AC-8814.1 의사랑 엑셀 오류 번호 열다섯', () => {
     expect(errorInfo('E-PARSE-TOO-BIG')).toEqual({ what: '파일이 너무 커요(50MB 또는 100만 줄 넘음)', fix: '기간을 줄여서 다시 뽑아 주세요' })
   })
 
+  // uis-merge가 받지 않음 번호 셋(UIS_MERGE_REFUSE)을 더했다 — 이 명세의 열둘은 그대로다
   it('AC-8814.1: Worker의 받지 않음 번호(UisRefuseCode) 열둘은 모두 E-UIS- 오류 번호이고 문구가 있다', () => {
-    expectTypeOf<(typeof UIS_REFUSE)[number]>().toEqualTypeOf<UisRefuseCode>()
+    expectTypeOf<(typeof UIS_REFUSE)[number] | (typeof UIS_MERGE_REFUSE)[number]>().toEqualTypeOf<UisRefuseCode>()
     for (const code of UIS_REFUSE) expect(Object.keys(UIS), code).toContain(code)
     expect(UIS_REFUSE).toHaveLength(12)
   })
@@ -2060,6 +2067,103 @@ describe('AC-8814.1 의사랑 엑셀 오류 번호 열다섯', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(UIS)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// 의사랑 엑셀 합쳐 보기 오류 번호(specs/uis-merge requirements.md '오류 번호' 표, TASK-1). 글은 그 표 글자 그대로다(끝 마침표 없음 — E-UIS- 글과 같게)
+const UIS_MERGE = {
+  'E-UIS-HAP-VERSION': {
+    what: '이 웹앱이 모르는 판의 의사랑 합본이에요',
+    fix: '화면을 새로 고친 뒤 다시 넣어 주세요. 그래도 같으면 그 기간 의사랑 엑셀을 다시 뽑아 넣어 주세요',
+  },
+  'E-UIS-HAP-SHEET': {
+    what: '의사랑 합본의 장이나 칸이 바뀌어 읽지 못했어요',
+    fix: '합본을 엑셀에서 고치지 말고 [의사랑 합본 받기]로 다시 받아 넣어 주세요',
+  },
+  'E-UIS-REPLACED': {
+    what: '같은 날 숫자가 다른 파일이 있어 한쪽으로 맞췄어요',
+    fix: '원본 엑셀을 합본보다, 나중에 넣은 것을 먼저 넣은 것보다 따라요. 틀렸다면 그 날을 의사랑에서 다시 뽑아 넣어 주세요',
+  },
+  'E-UIS-RXLOG-SHAPE': {
+    what: '처방 기록 엑셀의 칸 모양을 알아보지 못했어요',
+    fix: "진료실 Ctrl+F '특정처방병명 기록'에서 칸을 바꾸지 않고 다시 엑셀출력해 주세요",
+  },
+  'E-UIS-MERGE-BIG': {
+    what: '합친 진료 기록이 너무 많아요(70만 줄 넘음)',
+    fix: '창을 새로 열고 기간을 나눠 넣어 주세요',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+// 파일 하나를 받지 않는 번호 셋(design.md §11). E-UIS-REPLACED는 알림(받음 + 덧붙임), E-UIS-MERGE-BIG은 번 전체 오류라 여기 없다
+const UIS_MERGE_REFUSE = ['E-UIS-HAP-VERSION', 'E-UIS-HAP-SHEET', 'E-UIS-RXLOG-SHAPE'] as const satisfies readonly ErrorCode[]
+
+/** requirements.md '오류 번호' 표의 `| E-UIS-… | 무엇이 | 어떻게 고치나 |` 줄 */
+function specErrorRows(): Record<string, { what: string; fix: string }> {
+  const text = readFileSync(join(process.cwd(), 'specs/uis-merge/requirements.md'), 'utf8')
+  const rows: Record<string, { what: string; fix: string }> = {}
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\|\s*(E-UIS-[A-Z-]+)\s*\|(.*)\|(.*)\|\s*$/.exec(line)
+    if (m) rows[m[1]] = { what: m[2].trim(), fix: m[3].trim() }
+  }
+  return rows
+}
+
+describe('AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2 의사랑 합쳐 보기 오류 번호 다섯', () => {
+  it.each(Object.keys(UIS_MERGE) as Array<keyof typeof UIS_MERGE>)(
+    "AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2: %s는 번호가 있고 무엇이·어떻게 고치나가 requirements.md '오류 번호' 표 글자 그대로다(끝 마침표 없음)",
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(UIS_MERGE[code])
+      expect(errorInfo(code).what.endsWith('.'), code).toBe(false)
+      expect(errorInfo(code).fix.endsWith('.'), code).toBe(false)
+    },
+  )
+
+  it("AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2: 명세 표(specs/uis-merge requirements.md)를 읽어 견줘도 다섯 줄 모두 한 글자도 같다", () => {
+    expect(specErrorRows()).toStrictEqual(UIS_MERGE)
+  })
+
+  it('AC-11114.2: 합본 판 · 합본 장 번호는 서로 다른 글이다', () => {
+    expect(errorInfo('E-UIS-HAP-VERSION')).not.toEqual(errorInfo('E-UIS-HAP-SHEET'))
+    expect(errorInfo('E-UIS-HAP-SHEET').fix).toContain('[의사랑 합본 받기]')
+  })
+
+  it('AC-11107.2: 바꿈 알림은 원본 > 합본 · 나중 > 먼저 규칙을 말한다', () => {
+    expect(errorInfo('E-UIS-REPLACED').fix).toContain('원본 엑셀을 합본보다')
+    expect(errorInfo('E-UIS-REPLACED').fix).toContain('나중에 넣은 것을 먼저 넣은 것보다')
+  })
+
+  it('AC-11108.10: 70만 줄 한도를 글에 밝힌다', () => {
+    expect(errorInfo('E-UIS-MERGE-BIG').what).toContain('70만 줄')
+  })
+
+  it('AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2: 글은 다른 번호와 같은 말 규칙이다("니다."로 끝나지 않고 "병원"이 없다)', () => {
+    for (const code of Object.keys(UIS_MERGE) as Array<keyof typeof UIS_MERGE>) {
+      const { what, fix } = errorInfo(code)
+      expect(`${what} ${fix}`, code).not.toMatch(/니다\./)
+      expect(`${what} ${fix}`, code).not.toContain('병원')
+    }
+  })
+
+  it('AC-11103.4·AC-11114.2: 받지 않음 번호 셋은 UisRefuseCode(src/types/uisarang.ts)에 있고, 바꿈·한도 번호는 없다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/uisarang.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type UisRefuseCode ='), types.indexOf('export type UisFileResult'))
+    for (const code of UIS_MERGE_REFUSE) expect(union, code).toContain(`'${code}'`)
+    expect(union).not.toContain("'E-UIS-REPLACED'")
+    expect(union).not.toContain("'E-UIS-MERGE-BIG'")
+    for (const code of UIS_MERGE_REFUSE) expect(Object.keys(UIS_MERGE), code).toContain(code)
+  })
+
+  it('AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2: 지금 E-UIS- 열다섯의 글은 그대로다(uisarang-upload 표)', () => {
+    for (const code of Object.keys(UIS) as Array<keyof typeof UIS>) expect(errorInfo(code), code).toEqual(UIS[code])
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-11103.4·AC-11107.2·AC-11108.10·AC-11114.2: 다섯 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(UIS_MERGE)) expect(union).toContain(`'${code}'`)
   })
 })
 

@@ -1,4 +1,6 @@
+import { parseDateCell } from '@/lib/analytics/dates'
 import type { Cell, Grid } from '@/types/parse'
+import type { Ymd } from '@/types/uisMerge'
 
 // 의사랑 엑셀 칸 읽기 도움(specs/uisarang-upload design.md §3-4) [환자 자료 구역].
 // 칸 글자는 Worker 메모리에서만 견주고, 결과에는 숫자·종류·기간·처방 코드·처방명칭·머리 칸 이름만 남긴다
@@ -49,4 +51,41 @@ export function* bodyRows(sheet: Sheet): Generator<{ row: Cell[]; i: number; n: 
     const row = sheet.grid[i]
     if (!isHeaderRepeat(row, sheet.header)) yield { row, i, n: i + 1 }
   }
+}
+
+// ── 합치기 모드(specs/uis-merge design.md §2-2, TASK-1) ──────────────────────
+
+/** 숫자 칸에 든 YYYYMMDD(엑셀이 20261103을 숫자로 저장) — 엑셀 날짜 숫자(dates.ts 범위 2만~8만)와 겹치지 않는다 */
+const COMPACT_NUMBER_MIN = 10_000_000
+
+/**
+ * 날 칸 → 'YYYY-MM-DD'. YYYY-MM-DD · YYYYMMDD · YYYY.MM.DD · YYYY/MM/DD(뒤 시각은 버림) · 엑셀 날짜 숫자(글자여도)를 받는다.
+ * 숫자 칸에 든 YYYYMMDD 정수도 글자로 보고 읽는다. 못 읽거나 없는 날이면 null(달을 짐작하지 않음). 셈은 lib/analytics/dates.ts만
+ */
+export function dayOf(cell: Cell | undefined): Ymd | null {
+  if (typeof cell === 'number' && Number.isSafeInteger(cell) && cell >= COMPACT_NUMBER_MIN) return parseDateCell(String(cell))
+  return parseDateCell(cell)
+}
+
+/** 역할 → 칸 번호. 없으면 null, 한 역할에 칸이 둘 이상(후보 둘이 함께 · 같은 이름 두 칸)이면 'twice' */
+export type RoleHit = number | 'twice' | null
+
+/**
+ * 머리 줄에서 역할마다 칸 번호를 찾는다(design.md §2-2 표 '역할[후보 이름들]'). 칸 이름 전체가 후보와 같아야 맞고,
+ * 견줄 때는 머리 줄 · 후보 모두 빈칸을 뺀다(squash — 이미 squash한 머리 줄을 줘도 같다). 'twice'를 어느 번호로 막을지는 종류마다 다르다
+ * (처방 기록 E-UIS-RXLOG-SHAPE, 나머지 E-UIS-KIND)
+ */
+export function findRoles<R extends string>(
+  header: readonly (Cell | undefined)[],
+  spec: Readonly<Record<R, readonly string[]>>,
+): Record<R, RoleHit> {
+  const names = header.map(squash)
+  const hits = {} as Record<R, RoleHit>
+  for (const role of Object.keys(spec) as R[]) {
+    const wanted = new Set(spec[role].map((name) => squash(name)).filter((name) => name !== ''))
+    let hit: RoleHit = null
+    for (let at = 0; at < names.length; at++) if (wanted.has(names[at])) hit = hit === null ? at : 'twice'
+    hits[role] = hit
+  }
+  return hits
 }

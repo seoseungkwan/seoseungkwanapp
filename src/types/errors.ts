@@ -103,6 +103,8 @@ export type ErrorCode =
   | 'E-UIS-KIND' | 'E-UIS-PERIOD' | 'E-UIS-ONE-DAY' | 'E-UIS-DATE' | 'E-UIS-FUTURE' | 'E-UIS-FILTER'
   | 'E-UIS-COLUMN' | 'E-UIS-ROW' | 'E-UIS-TOTAL' | 'E-UIS-TWICE' | 'E-UIS-TOO-MANY' | 'E-UIS-TOO-BIG'
   | 'E-UIS-UNREADABLE' | 'E-UIS-SAVE-FAILED' | 'E-UIS-READ-FAILED'
+  // 의사랑 엑셀 합쳐 보기(specs/uis-merge requirements.md '오류 번호'): 파일 받지 않음 셋(합본 판 · 합본 장 · 처방 기록 칸 모양, UisRefuseCode) + 바꿈 알림 · 70만 줄 넘음(번 전체)
+  | 'E-UIS-HAP-VERSION' | 'E-UIS-HAP-SHEET' | 'E-UIS-RXLOG-SHAPE' | 'E-UIS-REPLACED' | 'E-UIS-MERGE-BIG'
   // 리비짓 넣기(specs/revisit-sync design.md 3-11): 열쇠 · 인터넷 주소 · 리비짓 번호 · 바쁨 · 닿지 못함 · 늦음 · 끝내지 못함 · 열쇠 없음 · 설정 읽기 · 설정 저장 · 꼬리표 판정
   | 'E-REVISIT-KEY' | 'E-REVISIT-IP' | 'E-REVISIT-HOSPITAL' | 'E-REVISIT-BUSY' | 'E-REVISIT-NET' | 'E-REVISIT-TIMEOUT'
   | 'E-REVISIT-FAILED' | 'E-REVISIT-NOKEY' | 'E-REVISIT-READ' | 'E-REVISIT-SAVE' | 'E-REVISIT-TAGS'

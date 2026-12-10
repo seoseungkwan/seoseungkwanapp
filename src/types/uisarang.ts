@@ -26,7 +26,10 @@ export type UisRead =
   | { kind: 'visits'; span: UisSpan; days: UisVisitDay[] }
   | { kind: 'visitPatients'; span: UisSpan; payload: UisAgePayload }
 
-/** 파일 하나를 받지 않은 번호. ErrorCode의 부분 집합이다(lib/errors.test.ts가 satisfies로 본다) */
+/**
+ * 파일 하나를 받지 않은 번호. ErrorCode의 부분 집합이다(lib/errors.test.ts가 satisfies로 본다).
+ * 끝 셋은 합치기 모드만(specs/uis-merge design.md §11): 합본 판 · 합본 장/칸 · 처방 기록 칸 모양
+ */
 export type UisRefuseCode =
   | 'E-UIS-KIND'
   | 'E-UIS-PERIOD'
@@ -40,6 +43,9 @@ export type UisRefuseCode =
   | 'E-UIS-TWICE'
   | 'E-UIS-TOO-BIG'
   | 'E-UIS-UNREADABLE'
+  | 'E-UIS-HAP-VERSION'
+  | 'E-UIS-HAP-SHEET'
+  | 'E-UIS-RXLOG-SHAPE'
 
 /** 파일마다의 결과(Worker 답, 파일 차례 그대로). columns = 빠진·겹친 머리 칸 이름, row = 빈 줄을 뺀 위에서의 차례(1부터) */
 export type UisFileResult =

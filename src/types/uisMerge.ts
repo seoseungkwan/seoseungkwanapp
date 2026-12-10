@@ -1,0 +1,193 @@
+import type { DateRange } from '@/types/dates'
+import type { RevenueDayRow } from '@/types/revenue'
+import type { UisRefuseCode, UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
+
+// 의사랑 엑셀 합쳐 보기(specs/uis-merge design.md §2-3 · §3 · §5 · §9). 읽은 줄 · 창 메모리 · 덮은 날 · caps · 파일 결과의 모양.
+// 환자 줄 모양(RxlogRow · PaidRow · PersonRow · UisMergeRead · UisMergedSnapshot)은 통계 Worker 안에서만 쓴다 — 화면 답에는 싣지 않는다.
+// 화면 답에 가는 모양(UisCoverage · UisCaps · UisMergeFileResult · UisMergeNotice)은 날짜 · 숫자 · 종류 · 칸 이름만 있다.
+// Worker 메시지 모양(uis-merge · uis-hapbon 요청과 답)은 TASK-15가 여기에 더한다
+
+/** 'YYYY-MM-DD' */
+export type Ymd = string
+
+/**
+ * 넣을 파일 표의 종류 열쇠(design.md §2-2): 처방 기록 · 환자별 수납 · 환자 목록 · 처방 목록 · 날 합계 · 처방량 · 매출 합계.
+ * 날 합계(daysum) · 처방량(rxqty) · 매출 합계(paysum)는 지금 의사랑 파서(visits · rx · income), 환자 목록(dayppl)은 지금 visitPatients를 넓힌 것
+ */
+export type FileKey = 'rxlog' | 'paid' | 'dayppl' | 'codes' | 'daysum' | 'rxqty' | 'paysum'
+
+/** (종류, 날) 단위로 덮는 종류(design.md §3-1) */
+export type UisDayKind = 'rxlog' | 'paid' | 'daysum' | 'paysum'
+
+/** 날을 덮는 종류(UisCoverage.kinds 열쇠) — 처방량은 기간 덩어리라 rxPeriods로 따로 */
+export type UisCoverKind = UisDayKind | 'dayppl'
+
+// ── 읽은 줄(design.md §2-3, Worker 안에서만) ──────────────────────────────
+
+/**
+ * 처방 기록(특정처방병명 기록) 한 줄 = (차트, 날, 사용자코드). first = 초/재진(초진 참 · 재진 거짓 · 모름 null).
+ * patient(수진자명)는 합본 첫 장 '성명' 칸 말고 어디에도 쓰지 않는다(AC-11103.6)
+ */
+export type RxlogRow = {
+  chart: string
+  day: Ymd
+  code: string
+  name: string | null
+  doctor: string | null
+  first: boolean | null
+  room: string | null
+  patient: string | null
+}
+
+/** 환자별 수납(일일수입통계 아래쪽 표) 한 줄 = (차트, 날). 금액은 원 미만을 버린 정수, 칸이 없으면 null(total은 꼭 있음) */
+export type PaidRow = {
+  chart: string
+  day: Ymd
+  insurance: string | null
+  total: number
+  covered: number | null
+  insurer: number | null
+  copay: number | null
+  noncovered: number | null
+  paid: number | null
+  cash: number | null
+  card: number | null
+  cashReceipt: number | null
+}
+
+/**
+ * 환자 목록(내원일별환자현황 아래쪽 표) 한 줄. day = 줄의 날(날 칸이 없고 덩어리가 하루면 그 날, 아니면 null).
+ * birth · sex는 주민번호에서, area는 주소에서 toRegion으로 만든 값 — 주민번호 · 주소 원문 · 전화는 읽은 자리에서 버린다
+ */
+export type PersonRow = {
+  chart: string
+  day: Ymd | null
+  birth: Ymd | null
+  sex: 'M' | 'F' | null
+  area: string | null
+  insurance: string | null
+  room: string | null
+  isNew: boolean
+}
+
+/** 처방 목록(기초자료 처방) 한 줄 */
+export type CodeRow = { code: string; claimCode: string | null; name: string; type: string | null; price: number | null; payKind: string | null }
+
+/** 처방량(기간별처방통계) 기간 하나 — 지금 rx 읽기 결과 그대로 */
+export type RxPeriod = { from: Ymd; to: Ymd; payload: UisRxPayload }
+
+/** 환자 목록 기간 덩어리(design.md §3-1) */
+export type UisPeopleSpan = { span: DateRange; rows: PersonRow[] }
+
+/**
+ * 합본 하나에서 읽은 것(design.md §7). covered = '합본 정보' 장의 날 종류별 덮은 날(이어진 덩어리, 줄이 없는 날도 덮음).
+ * dayppl · rxqty는 '합본 정보'에 적힌 기간 덩어리마다 하나(겹쳐도 그대로). codes가 빈 배열이면 처방 목록이 없는 합본
+ */
+export type HapbonParts = {
+  covered: Record<UisDayKind, DateRange[]>
+  rxlog: RxlogRow[]
+  paid: PaidRow[]
+  daysum: UisVisitDay[]
+  paysum: RevenueDayRow[]
+  dayppl: UisPeopleSpan[]
+  rxqty: RxPeriod[]
+  codes: CodeRow[]
+}
+
+/** 파일 하나를 합치기 모드로 읽은 것(design.md §2-3). dayppl은 날 칸이 없고 span이 하루면 줄 day = span.from */
+export type UisMergeRead =
+  | { kind: 'rxlog'; covered: DateRange; rows: RxlogRow[] }
+  | { kind: 'paid'; covered: DateRange; rows: PaidRow[] }
+  | { kind: 'dayppl'; span: DateRange; rows: PersonRow[] }
+  | { kind: 'codes'; rows: CodeRow[] }
+  | { kind: 'daysum'; span: UisSpan; days: UisVisitDay[] }
+  | { kind: 'rxqty'; span: UisSpan; payload: UisRxPayload }
+  | { kind: 'paysum'; span: UisSpan; row: RevenueDayRow }
+  | { kind: 'hapbon'; made: string; covered: DateRange; parts: HapbonParts }
+
+// ── 창 메모리(design.md §3, Worker 안에서만) ──────────────────────────────
+
+/**
+ * 덮는 단위의 주인(design.md §3-1). source = 원본 엑셀 'loose' · 합본 'hapbon', drop = 넣은 번 차례(창에서 0부터),
+ * made = 합본 정보 '만든 때'('YYYY-MM-DD HH:MM', 원본은 null). 같은 번 안 파일 차례는 열쇠가 아니다(AC-11107.4).
+ * 우선순위: 원본 > 합본 · 원본끼리 drop 큰 쪽 · 합본끼리 made 늦은 쪽(같으면 drop 큰 쪽)
+ */
+export type UisOwner = { source: 'loose' | 'hapbon'; drop: number; made: string | null }
+
+/** 날 종류마다 그 날의 줄 모양 */
+export type UisDayRows = { rxlog: RxlogRow[]; paid: PaidRow[]; daysum: UisVisitDay[]; paysum: RevenueDayRow[] }
+
+/** 주인이 붙은 환자 목록 덩어리 · 처방량 기간(다른 기간 덩어리는 겹쳐도 함께 둔다 — 셈 쪽이 주인 우선순위로 고른다) */
+export type UisOwnedPeople = UisPeopleSpan & { owner: UisOwner }
+export type UisOwnedRx = RxPeriod & { owner: UisOwner }
+
+/**
+ * 창 메모리를 한때 찍은 것(store.snapshot() — toStatsRows · 합본 쓰기 · 저장 계획이 읽음).
+ * days: 종류 → 날 → 그 날 줄. 열쇠가 있으면 그 날을 덮는다(0줄이어도 — 합본이 덮은 빈 날).
+ * dayppl: 환자 목록 덩어리들 = 신규 후보 · first를 정하는 이력(design.md §3-4). rxqty: 처방량 기간들. codes: 처방 목록(빈 배열 = 없음)
+ */
+export type UisMergedSnapshot = {
+  days: { [K in UisDayKind]: Record<Ymd, UisDayRows[K]> }
+  dayppl: UisOwnedPeople[]
+  rxqty: UisOwnedRx[]
+  codes: CodeRow[]
+}
+
+// ── 화면 답에 가는 모양(날짜 · 숫자 · 종류만) ──────────────────────────────
+
+/**
+ * 덮은 날(design.md §3-5). kinds = 종류마다 덮은 날 덩어리(dayppl은 덩어리 span의 합), rxPeriods = 처방량 기간들,
+ * codes = 처방 목록 코드 수, worked = 환자 1명 이상인 날(patientDays가 있는 날 ∪ 날 합계 인원수 > 0인 날), range = 합친 범위(없으면 null)
+ */
+export type UisCoverage = {
+  kinds: Record<UisCoverKind, DateRange[]>
+  rxPeriods: DateRange[]
+  codes: number
+  worked: Ymd[]
+  range: DateRange | null
+}
+
+/**
+ * 할 수 있는 것 표(design.md §5-1). 의사랑 엑셀에 없는 여섯은 늘 false.
+ * pay = 환자별 수납이 보는 범위의 셀 날을 다 덮음 · rxAmount = tileRx가 보는 범위를 다 덮음 ·
+ * payNote = `{기간 이름} 일일수입통계 아래쪽 표가 없어요.` · rxMonths = 처방량이 비는 달 `{M}월`(차례대로)
+ */
+export type UisCaps = {
+  time: false
+  dx: false
+  dose: false
+  stay: false
+  receivable: false
+  nextRsv: false
+  pay: boolean
+  rxAmount: boolean
+  payNote: string
+  rxMonths: string[]
+}
+
+/**
+ * 파일마다의 결과(Worker 답, 넣은 파일 차례 그대로 — design.md §9).
+ * read: 날 칸으로 덮는 종류는 covered(줄 날짜 또는 위 기간 글), 조회일 종류(날 합계 · 처방량 · 매출 합계)는 span(하루 · 한 주 · 한 달), 처방 목록은 count.
+ * hapbon: 합본이 덮은 범위. skipped: 예약환자통계(rsv) · 같은 번에 같은 엑셀(same).
+ * refused: kind는 알아본 종류(합본이면 'hapbon', 모르면 null), columns = 빠진·겹친 머리 칸 이름, row = 빈 줄을 뺀 줄 번호(1부터)
+ */
+export type UisMergeFileResult =
+  | { status: 'read'; kind: 'rxlog' | 'paid' | 'dayppl'; covered: DateRange }
+  | { status: 'read'; kind: 'daysum' | 'rxqty' | 'paysum'; span: UisSpan }
+  | { status: 'read'; kind: 'codes'; count: number }
+  | { status: 'hapbon'; from: Ymd; to: Ymd }
+  | { status: 'skipped'; why: 'rsv' | 'same'; kind: FileKey | 'rsv' | 'rsvPatients'; span: UisSpan | DateRange | null }
+  | {
+      status: 'refused'
+      code: UisRefuseCode
+      kind: FileKey | 'hapbon' | null
+      span: DateRange | null
+      columns?: string[]
+      row?: number
+    }
+
+/**
+ * 바꿈 알림(E-UIS-REPLACED, design.md §3-3): 이번 번 file(파일 차례)이 덮던 kind의 days가 다른 쪽 줄로 맞춰졌다.
+ * 이번 번 파일이 졌어도 그 파일 줄에 붙는다. 화면 덧붙임 `{쉬운 이름} · {날 글}`
+ */
+export type UisMergeNotice = { file: number; kind: FileKey; days: Ymd[] }
