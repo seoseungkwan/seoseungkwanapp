@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { Icon } from '@/components/common/Icon'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
@@ -9,6 +9,7 @@ import { diffDays } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { APPEND_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
+import { valueOnlyText } from '@/lib/precheck/memo/autoText'
 import { explainLines, matchPattern, neutralPhrases, slotWords, unfinished, validatePhrases, type LearnRule, type Phrases, type WhyLine } from '@/lib/precheck/memo'
 import type { DateRange } from '@/types/dates'
 import type { HandStats, InputResultView, InputSelection, InputWhat, LearnLineView, MemoScreenView, TargetRow } from '@/types/precheck'
@@ -47,6 +48,8 @@ import { useSplitKeys } from './useSplitKeys'
 // 원래 글로 되돌려 끈 학습은 잇달아 고침 '꺼짐' 다음에 노란 '꺼짐(되돌림)' 글
 // claim-memo-tune 11-29 저녁(시안 ?s=directedit·directedit-open·copiednext, REQ-9417·REQ-9418): 우리 메모 칸을 누르면 그 자리에서 고친다([메모 고치기] 없음) ·
 // 고치는 중 초록 단추는 고친 글을 반영한 뒤 그 글로 복사 · 복사가 되면 누른 때 보이던 목록의 다음 사람으로 가고 그 사람의 상태 줄에 '앞 사람 복사함'(copiedNote)을 한 번 보인다
+// memo-auto(design.md 11-2 · 11-3, 시안 docs/mockups/memo-auto ?s=first·few·changed·ask·warn·edit): 메모 칸 맨 위(단계 표시 아래 · 도구 줄 위)에 위가 넘긴 메모 설정 띠(autoBand)를 두고,
+// 적음 띠가 있으면 기본 문구 띠를 숨긴다(hideDefaultBand). 저절로 맞추기를 켠 병원의 학습 띠는 '고친 대로 앞으로도 쓸까요?' [앞으로도 이렇게]·[이번만] + 값만 고친 종류 회색 줄
 
 export type InputStage = 'pick' | 'wait' | 'run' | 'result'
 
@@ -69,6 +72,11 @@ const LEARN_GRAY = 'rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2'
 const LEARN_GRAY_ROW = 'flex flex-wrap items-center gap-2 rounded-control bg-canvas px-3 py-1.5 text-small text-ink-2'
 const AUTO_OFF_TEXT = '저절로 학습이 꺼져 있어요. 이 고침을 학습하려면 [학습하기]를 눌러 주세요.'
 const LEARN_WARN = 'rounded-control bg-warning-soft px-3 py-1.5 text-small text-warning'
+/** 고친 자리 단추(memo-auto AC-10712.1~.3, 시안 ?s=edit 글 그대로) */
+const ASK_TEXT = '고친 대로 앞으로도 쓸까요?'
+const ASK_NOTE = '안 누르면, 같은 고침이 여러 번 모일 때 저절로 반영돼요.'
+const ASK_SAVED_TEXT = '앞으로 이렇게 써요. 다음 환자 메모부터 바뀌어요. 설정 › 병원 문구 › 저절로 바뀐 것에서 되돌릴 수 있어요.'
+const ASK_ONCE_TEXT = '이번 고침만 저장했어요. 같은 고침이 여러 번 모이면 그때 반영돼요.'
 /** 처음 학습 '한 달 불러오기'(AC-9305.4): 불러온 기간이 이 날 수보다 짧으면 */
 const MONTH_HINT_DAYS = 7
 /** 보일 사람이 없을 때 왼쪽 글(AC-3101.7). 조건 안내가 있으면 그 글이 먼저다 */
@@ -125,6 +133,10 @@ export type MemoPanelProps = {
   /** 이 칸을 열면서 처음 학습을 연다(한 달을 불러온 뒤, AC-9305.4) */
   openFirst?: boolean
   onFirstOpened?(): void
+  /** 메모 설정 띠(memo-auto AC-10711.4~.9). ClaimScreen이 AutoBand로 그려 넘긴다. 메모 칸 맨 위(단계 표시 아래 · 도구 줄 위)에 선다 */
+  autoBand?: ReactNode
+  /** 지난 메모 적음 띠가 있으면 지금의 기본 문구 띠를 숨긴다(memo-auto AC-10711.5) */
+  hideDefaultBand?: boolean
 }
 
 /** 손 간 정도(claim-learn AC-9318.1, notes 글): p = k ÷ n 반올림 정수. n이 0이면 없다 */
@@ -171,11 +183,15 @@ function learnedOf(phrases: unknown): LearnRule[] {
 
 /** 줄 보기 한 줄(AC-9408.1, notes 글 그대로): 바꿈 '{옛 줄} → {새 줄}' · 더함 '더함: {새 줄}' · 뺌 '뺌: {옛 줄}' */
 const lineText = (line: LearnLineView) => (line.kind === 'add' ? `더함: ${line.new}` : line.kind === 'remove' ? `뺌: ${line.old}` : `${line.old} → ${line.new}`)
+/** 고친 자리 단추 띠의 줄 보기(memo-auto AC-10712.1): 바꿈은 '바꿈: ' 머리가 붙는다 */
+const askLineText = (line: LearnLineView) => (line.kind === 'replace' ? `바꿈: ${lineText(line)}` : lineText(line))
 
 /**
  * 학습 띠(claim-learn AC-9301.1·AC-9301.2·AC-9301.5·AC-9301.6·AC-9303.1, claim-memo-tune AC-9403.1·AC-9403.2·AC-9404.7·AC-9406.3·AC-9408.1·AC-9402.3·AC-9415.4·AC-9415.6·AC-9416.5, notes 글 그대로). 상세의 메모 칸 아래에 선다.
  * 차례(시안 ?s=band·learnoff·reverted): '후보' 또는 '저절로 학습'(끔이면 그 자리에 회색 '저절로 학습 꺼짐' + [학습하기]) → 줄 보기 → 값만 고침 → 개인정보 → 꺼짐(잇달아 고침) → 꺼짐(되돌림) → '전체에 적용' 물음.
- * [학습하기]는 [조건 바꾸기]와 같은 학습 창을 연다. 레벨 글자 띄어쓰기 물음의 둘째 단추는 [이번만]이다
+ * [학습하기]는 [조건 바꾸기]와 같은 학습 창을 연다. 레벨 글자 띄어쓰기 물음의 둘째 단추는 [이번만]이다.
+ * memo-auto(AC-10712.1~.5, 시안 ?s=edit): ask면 그 자리에 '고친 대로 앞으로도 쓸까요?' [앞으로도 이렇게](주 단추)·[이번만] → 줄 보기('바꿈: …') → 작은 글이고 후보·학습함·꺼짐 글은 없다.
+ * 된 뒤는 초록(askSaved)·회색(askOnce) 한 줄. 값만 고친 종류(valueKinds)가 있으면 지금 '값만 고친 줄 n개' 대신 회색 '이 환자만 다른 …라 배우지 않아요.'
  */
 function LearnBandView({
   band,
@@ -185,6 +201,8 @@ function LearnBandView({
   onStyleAll,
   onStyleLine,
   onStyleSkip,
+  onAskAlways,
+  onAskOnce,
 }: {
   band: LearnBand
   onOnce(): void
@@ -193,11 +211,38 @@ function LearnBandView({
   onStyleAll(index: number): void
   onStyleLine(index: number): void
   onStyleSkip(index: number): void
+  onAskAlways(): void
+  onAskOnce(): void
 }) {
   if (band.phase === 'saving') return null
   const lead = band.phase === 'learned' ? LEARNED_TEXT : band.phase === 'waiting' ? WAITING_TEXT : null
+  const valueKinds = 'valueKinds' in band ? (band.valueKinds ?? []) : []
   return (
     <div role="region" aria-label="저절로 학습" className="flex flex-col gap-1.5">
+      {band.phase === 'ask' && (
+        <>
+          <div className={LEARN_BLUE}>
+            <p>{ASK_TEXT}</p>
+            <span className="flex-1" />
+            <button type="button" className={ds.button.primarySmall} onClick={onAskAlways}>
+              앞으로도 이렇게
+            </button>
+            <button type="button" className={ds.button.secondarySmall} onClick={onAskOnce}>
+              이번만
+            </button>
+          </div>
+          {band.lines.length > 0 && (
+            <div className="flex flex-col gap-0.5 px-1 text-caption text-ink-2">
+              {band.lines.map((line, index) => (
+                <p key={index}>{askLineText(line)}</p>
+              ))}
+            </div>
+          )}
+          <p className="px-1 text-caption text-muted">{ASK_NOTE}</p>
+        </>
+      )}
+      {band.phase === 'askSaved' && <p className={LEARN_SAVED}>{ASK_SAVED_TEXT}</p>}
+      {band.phase === 'askOnce' && <p className={LEARN_GRAY}>{ASK_ONCE_TEXT}</p>}
       {lead && (
         <div className={LEARN_BLUE}>
           <p>{lead}</p>
@@ -236,7 +281,11 @@ function LearnBandView({
           </button>
         </div>
       )}
-      {'valueOnly' in band && band.valueOnly > 0 && <p className={LEARN_GRAY}>{`이 환자 값(좌우·부위·레벨·약)만 고친 줄 ${band.valueOnly}개는 학습하지 않았어요.`}</p>}
+      {valueKinds.length > 0 ? (
+        <p className={LEARN_GRAY}>{valueOnlyText(valueKinds)}</p>
+      ) : (
+        'valueOnly' in band && band.valueOnly > 0 && <p className={LEARN_GRAY}>{`이 환자 값(좌우·부위·레벨·약)만 고친 줄 ${band.valueOnly}개는 학습하지 않았어요.`}</p>
+      )}
       {'personal' in band && band.personal > 0 && <p className={LEARN_WARN}>{`전화번호·주민번호 같은 글이 있는 줄 ${band.personal}개는 학습하지 않았어요.`}</p>}
       {'off' in band &&
         band.off.map((name, index) => (
@@ -370,7 +419,7 @@ export function MemoPanel(props: MemoPanelProps) {
 
 function Panel(props: MemoPanelProps) {
   const { channel, stream, onProgress, load, check, visible, loadedAt, settingsStale, storeStuck, onStoreStuck, checkFresh, onLoadRange, onReload, onStage, flushRef, focusKey, savedMode, onModeChange, helperVersion, onDates, onBitReading } = props
-  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened } = props
+  const { phrases, onLearned, onLearning, onLoadMonth, openFirst = false, onFirstOpened, autoBand, hideDefaultBand = false } = props
   const kept = useRef(channel.keptMemo())
   const [selection, setSelection] = useState<InputSelection>(() => defaultSelection(visible, savedMode))
   const [view, setView] = useState<MemoScreenView | null>(null)
@@ -929,6 +978,8 @@ function Panel(props: MemoPanelProps) {
                   onStyleAll={(index) => void learned.styleAll(index)}
                   onStyleLine={(index) => learned.styleLine(index)}
                   onStyleSkip={(index) => learned.styleSkip(index)}
+                  onAskAlways={() => void learned.askAlways()}
+                  onAskOnce={learned.askOnce}
                 />
               )}
               {learned.drugBand && learned.drugBand.visitKey === key && <DrugBandView band={learned.drugBand} onAlways={() => void learned.drugAlways()} onOnce={learned.drugOnce} />}
@@ -948,8 +999,9 @@ function Panel(props: MemoPanelProps) {
   return (
     // data-wide-page(claim-memo-fit AC-4801.1): 이 칸이 있는 동안 앱 틀(AppShell·TabBar)이 1024px 이상에서 1280 폭 제한을 푼다
     <div data-wide-page="" className="flex flex-col gap-3">
+      {autoBand}
       {viewFailed}
-      {view.defaultPhrases && (
+      {view.defaultPhrases && !hideDefaultBand && (
         // 병원 문구가 없어 기본 문구로 만들었다(AC-9310.1): 잠그지 않고 메모 단계 위에 파란 띠
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-control bg-accent-soft px-4 py-3">
           <p className="text-small text-ink">아직 우리 병원 문구가 없어 기본 문구로 만들었어요. 처음 학습을 하면 우리 병원 메모 모양에 맞춰져요.</p>
