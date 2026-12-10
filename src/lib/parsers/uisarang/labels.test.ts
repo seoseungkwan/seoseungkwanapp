@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Cell, Grid } from '@/types/parse'
 import type { UisKind } from '@/types/uisarang'
-import { checkSpan, filtersOk, parseSpanText, readLabels } from './labels'
+import { checkSpan, filtersOk, mergeSpanOf, parseSpanText, readLabels } from './labels'
 import { readUisFile } from './readFile'
 import { bookBytes, incomeRows, patientRows, rxRows, TODAY, visitsRows } from './testBooks'
 
@@ -178,4 +178,34 @@ describe('AC-8802.3 파일에서의 차례: 종류 → 열 → 조회일(DATE �
       read: { kind: 'visits', span: { from: '2026-11-02', to: '2026-11-08', unit: 'week' } },
     })
   })
+})
+
+// ── 합치기 모드 위 꼬리 기간 글(specs/uis-merge design.md §2-2, TASK-11) ───────────────
+
+describe('AC-11103.1 · AC-11103.5 합치기 모드 기간 글: [조회일] 또는 [기간]', () => {
+  it('AC-11103.5: [기 간] · [조 회 일] 라벨 값 → 그 기간(하루·한 주·한 달이 아니어도)', () => {
+    expect(mergeSpanOf(readLabels([['특정처방병명 기록'], ['[기 간] 2026-11-02 ~ 2026-11-03'], ['내원일']], 2))).toStrictEqual({ from: '2026-11-02', to: '2026-11-03' })
+    expect(mergeSpanOf(labelsOf([['조회일', '2026-11-03']]))).toStrictEqual({ from: '2026-11-03', to: '2026-11-03' })
+    expect(mergeSpanOf(labelsOf([['기간', '2026-11-02 ~ 2026-11-05']]))).toStrictEqual({ from: '2026-11-02', to: '2026-11-05' })
+    expect(mergeSpanOf(labelsOf([['기간', 46328]]))).toStrictEqual({ from: '2026-11-02', to: '2026-11-02' })
+  })
+
+  it('AC-11103.5: 둘 다 있으면 [조회일] · 값이 빈 라벨은 없는 것과 같다', () => {
+    expect(mergeSpanOf(labelsOf([['기간', '2026-11-02'], ['조회일', '2026-11-03']]))).toStrictEqual({ from: '2026-11-03', to: '2026-11-03' })
+    expect(mergeSpanOf(labelsOf([['조회일', null], ['기간', '2026-11-02']]))).toStrictEqual({ from: '2026-11-02', to: '2026-11-02' })
+  })
+
+  it('AC-11103.5: 기간 라벨이 없으면 null(줄 날짜로 덮음) — 다른 라벨은 보지 않는다', () => {
+    expect(mergeSpanOf(labelsOf([]))).toBeNull()
+    expect(mergeSpanOf(labelsOf([['외/입구분', '전체'], ['출력일', '2026-11-27']]))).toBeNull()
+    expect(mergeSpanOf(labelsOf([['기간', null]]))).toBeNull()
+  })
+
+  it.each(['가나다', '2026-11', '2026-11-08 ~ 2026-11-02', '2019-12-31', '2019-12-30 ~ 2020-01-05'])(
+    'AC-11103.5: 기간 글 %j를 못 읽거나 2020년 앞이면 bad(E-UIS-DATE)',
+    (value) => {
+      expect(mergeSpanOf(labelsOf([['기간', value]]))).toBe('bad')
+      expect(mergeSpanOf(labelsOf([['조회일', value]]))).toBe('bad')
+    },
+  )
 })
