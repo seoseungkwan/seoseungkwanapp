@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "uis-merge",
-  "approved_at": "2026-12-10T14:39:03Z",
+  "approved_at": "2026-12-10T17:04:14Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "af643d7a6e50f8bccd6bf8a581b6ef2ec3fe81f56f7db257a74bf9c4628c5b76",
+  "spec_sha256": "0f02c8fe4f66783a90e1194325ac228883fab4d678c579919994bf87921ec071",
   "scope": [
     "docs/ADR.md",
     "fixtures/fake-uisarang/**",

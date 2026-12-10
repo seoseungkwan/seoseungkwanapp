@@ -190,7 +190,7 @@
 ## TASK-17: 끝까지 잇는 시험 · 합본 왕복 · 비트 파일 길 맞춰 보기 · ADR
 - Phase: 6
 - AC: AC-11107.4, AC-11110.5, AC-11112.6, AC-11113.4(비트 파일 길로 읽힘·처방별 신환·재진 같음), AC-11114.3, AC-11114.4, AC-11115.1, AC-11115.2, AC-11117.3
-- REQ: REQ-11107, REQ-11110, REQ-11113, REQ-11114, REQ-11115, REQ-11117
+- REQ: REQ-11107, REQ-11110, REQ-11112, REQ-11113, REQ-11114, REQ-11115, REQ-11117
 - Files: src/lib/parsers/uisarang/merge/integration.test.ts, src/workers/stats/uisMerge.integration.test.ts, docs/ADR.md
 - Tests: src/lib/parsers/uisarang/merge/integration.test.ts, src/workers/stats/uisMerge.integration.test.ts, src/guardrails.test.ts
 - TDD: required
