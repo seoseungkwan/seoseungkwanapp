@@ -142,6 +142,15 @@
 - TDD: required — `{차트시술}` 틀이 시술 줄 원래 글을 그대로 옮김(좌우 모양 안 입힘 · 시술 줄 없으면 줄마다), 히알루로니다제는 연골주사 아님, 사유를 안 쓰는 병원은 사유 칸 빼기 후보, 비트 메모가 차트 시술 줄인 병원은 '차트 시술 줄 그대로' 후보와 지어낸 하이튼튼 병원에서 묶음 진료가 글자까지 같아짐.
 - 차례: 5
 
+## TASK-17: 차트 시술 줄 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으면 처방 이름 줄
+- Phase: 5
+- REQ: REQ-10721
+- AC: AC-10720.1, AC-10721.1, AC-10721.2, AC-10721.3, AC-10721.4, AC-10721.5
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.test.ts
+- Tests: src/lib/precheck/memo/chartCopy.test.ts
+- TDD: required — 이유 글(한글 앞 글, 좌우 말 남김) · '(t)' · '(LE:P) #3' · '#.편측' 떼기, '시행' 든 시술 줄만, 없으면 병원 문구, 여러 줄은 한 문장으로, 연골주사 날은 옮기지 않음.
+- 차례: 5
+
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)
 - Phase: 5
 - REQ: REQ-10716

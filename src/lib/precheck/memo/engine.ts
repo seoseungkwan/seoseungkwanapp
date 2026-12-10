@@ -1893,14 +1893,64 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   const COPY_SLOT = '\uE000'
   /** 한 줄 문장 틀이 차트 시술 줄을 그대로 옮기나({차트시술}, memo-auto AC-10720.1) */
   const copiesChart = () => /\{차트시술\}/.test(text(TPL.sentence))
-  /** 차트 시술 줄(엔진이 시술 줄로 본 줄)의 원래 글을 차트 차례로: 한 줄 모드는 빈칸, 아니면 줄바꿈으로 잇는다 */
-  function chartProcText(v: MemoVisit): string {
-    return (v.items || [])
-      .filter((item) => item.k === 'proc')
-      .map((item) => text(item.raw).trim())
-      .filter(Boolean)
-      .join(TPL.lineJoin === 'oneLine' ? ' ' : '\n')
+  /** 그 진료 시술 코드의 메모 이름 · 보이는 이름 · 비트 이름(2자 이상, 겹침 없이, AC-10721.1) */
+  function procNamesOf(v: MemoVisit): string[] {
+    const out: string[] = []
+    for (const line of v.rx || []) {
+      const row = entry(line.code)
+      if (row?.k !== 'proc' || row.pendingReview === true) continue
+      for (const value of [row.n, row.displayName, row.bitName]) {
+        const name = text(value).trim()
+        if (name.length >= 2 && !out.includes(name)) out.push(name)
+      }
+    }
+    return out
   }
+  /** 시술 이름 낱말(앞뒤가 영문 · 숫자 · 한글이 아님, 대소문자 무시) */
+  const procWord = (name: string) => compiled(`(?<![A-Za-z0-9가-힣])${codeEscape(name)}(?![A-Za-z0-9가-힣])`)
+  /** 시술 시작 말(AC-10721.1 · AC-10721.2) */
+  const COPY_START = /C-?arm|Sono|신경간내|관절강내/i
+  /** 이유 글을 뗄 때 남기는 앞 글 끝의 좌우 말 */
+  const COPY_SIDE_TAIL = /(?<![A-Za-z가-힣])(?:Rt|Lt|Rt\.|Lt\.|Both|Bil|bilateral|양측|좌측|우측)\s*$/i
+  /** 한 줄 모드에서 마지막 줄 말고 떼는 끝 '시행(함)' */
+  const COPY_DONE_END = /\s*시행(?:함|하였음|했음|하였다)?\.?\s*$/
+  /**
+   * 옮길 줄 다듬기(AC-10721.2): 첫 시술 시작 자리 앞 글에 한글이 있으면 떼되 끝의 좌우 말은 남기고(이유 글),
+   * 줄 끝 표시(첫 글자가 아닌 '#'부터 끝까지 · '(t)' · '(LE:P)')를 뗀다
+   */
+  function trimCopied(line: string, names: readonly string[]): string {
+    let out = line
+    const at = Math.min(...[COPY_START, ...names.map(procWord)].map((re) => {
+      const index = out.search(re)
+      return index < 0 ? Infinity : index
+    }))
+    if (Number.isFinite(at)) {
+      const before = out.slice(0, at)
+      if (/[가-힣]/.test(before)) {
+        const side = before.match(COPY_SIDE_TAIL)
+        out = out.slice(side && side.index !== undefined ? side.index : at)
+      }
+    }
+    return out.replace(/(\S)\s*#.*$/, '$1').replace(/(?:\s*\([A-Za-z:]{1,6}\))+\s*$/, '').trim()
+  }
+  /**
+   * 옮길 차트 글(AC-10720.1 · REQ-10721). 연골주사 날은 옮기지 않는다(AC-10721.4).
+   * '시행'과 시술 말(처방 시술 이름 · C-arm · Sono · 신경간내 · 관절강내)이 든 차트 줄을 차트 차례로 골라(AC-10721.1) 다듬고,
+   * 한 줄 모드면 마지막 줄 말고 끝 '시행(함)'을 떼고 ', '로, 아니면 줄바꿈으로 잇는다(AC-10721.2 다). 고를 줄이 없으면 빈 글(병원 문구로 그린다)
+   */
+  function chartProcText(v: MemoVisit): string {
+    if (rxHasAra(v)) return ''
+    const names = procNamesOf(v)
+    const procish = (line: string) => COPY_START.test(line) || names.some((name) => procWord(name).test(line))
+    const lines = (v.items || [])
+      .map((item) => text(item.raw).trim())
+      .filter((line) => line && /시행/.test(line) && procish(line))
+      .map((line) => trimCopied(line, names))
+      .filter(Boolean)
+    if (TPL.lineJoin !== 'oneLine') return lines.join('\n')
+    return lines.map((line, i) => (i < lines.length - 1 ? line.replace(COPY_DONE_END, '') : line)).join(', ')
+  }
+
   function sentenceMemo(v: MemoVisit, body: unknown, reasons: string[]): string {
     const mark = text(markOf()).trim()
     const lines = text(body).split('\n').map((line) => line.trim()).filter(Boolean).map((line) => (mark && line.startsWith(mark) ? line.slice(mark.length).trim() : line))

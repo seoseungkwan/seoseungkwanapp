@@ -41,9 +41,9 @@ describe('AC-10720.1 한 줄 문장 틀의 {차트시술}', () => {
     expect(render(base('{차트시술}'), [elbow]).get('e')).toBe(ELBOW)
   })
 
-  it('AC-10720.1: 시술 줄이 둘이면 한 줄 모드는 빈칸, 줄 모드는 줄바꿈으로 차트 차례대로 잇는다', () => {
+  it('AC-10720.1: 시술 줄이 둘이면 한 줄 모드는 한 문장(AC-10721.2 다), 줄 모드는 줄바꿈으로 차트 차례대로 잇는다', () => {
     const two: Row = { key: 't', lines: ['무릎 통증', 'Rt PDNB L5 시행함', 'Rt FNB, SNB 시행함'], rx: [rx('LA357'), rx('LA274'), rx('LA272')] }
-    expect(render(base('{차트시술}'), [two]).get('t')).toBe('Rt PDNB L5 시행함 Rt FNB, SNB 시행함')
+    expect(render(base('{차트시술}'), [two]).get('t')).toBe('Rt PDNB L5, Rt FNB, SNB 시행함')
     expect(render(base('{차트시술}', 'lines'), [two]).get('t')).toBe('Rt PDNB L5 시행함\nRt FNB, SNB 시행함')
   })
 
@@ -88,5 +88,58 @@ describe('AC-10720.4 히알루로니다제는 연골주사 약이 아니다', ()
     expect(cartilageRound('히알루로니다제 2회차')).toBeNull()
     expect(cartilageRound('hyaluronidase 2회차')).toBeNull()
     expect(cartilageRound('히알루론산 2회차')).toBe(2)
+  })
+})
+
+describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으면 처방 이름 줄', () => {
+  const MBB = 'C-arm guide하 Both MBB L4-5-S1, PDNB 시행함'
+  const spine = [rx('LA357'), rx('LA358')]
+
+  it('AC-10721.2: 시술 시작 앞의 이유 글(…으로)과 끝의 (t) 표시를 뗀다', () => {
+    const row: Row = { key: 'a', lines: ['허리통증', '요추부 압통과 하지 방사통으로 C-arm guide하 Both MBB L4-5-S1, PDNB 시행함 (t)'], rx: spine }
+    expect(render(base('{차트시술}'), [row]).get('a')).toBe(MBB)
+  })
+
+  it('AC-10721.1: 시술 줄이 없으면 처방 시술 이름이 든 줄(영상 줄)을 옮기고 앞 글을 뗀다', () => {
+    const row: Row = { key: 'b', lines: ['허리부터 우측다리로', 'x-ray) both knee OA kl grade2/2* 요추부 압통과 하지 방사통으로 C-arm guide하 Both MBB L4-5-S1, PDNB 시행함(t)', '3일후 2차 주사 치료'], rx: spine }
+    expect(render(base('{차트시술}'), [row]).get('b')).toBe(MBB)
+  })
+
+  it('AC-10721.2: 이유 글이 없는 줄은 그대로다', () => {
+    expect(render(base('{차트시술}'), [elbow]).get('e')).toBe(ELBOW)
+    const knee: Row = { key: 'k', lines: ['무릎 통증', 'Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함'], rx: [rx('LA357'), rx('LA274'), rx('LA272'), rx('KK090')] }
+    expect(render(base('{차트시술}'), [knee]).get('k')).toBe('Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함')
+  })
+  it('AC-10721.2: 줄 끝의 (LE:P) · #3 같은 표시를 남지 않을 때까지 뗀다', () => {
+    const row: Row = { key: 'l', lines: ['좌측 팔꿈치 통증', 'Lt RNB, ANB, CPB, 신경간내 주사 시행 (LE:P) #3'], rx: elbow.rx }
+    expect(render(base('{차트시술}'), [row]).get('l')).toBe('Lt RNB, ANB, CPB, 신경간내 주사 시행')
+    const both: Row = { key: 'b2', lines: ['양측 팔꿈치 통증', 'BOTH  MNB, UNB, PIN, supf. RNB , CPB 시행함 #2'], rx: elbow.rx }
+    expect(render(base('{차트시술}'), [both]).get('b2')).toBe('BOTH  MNB, UNB, PIN, supf. RNB , CPB 시행함')
+  })
+
+  it('AC-10721.5: 처방에 없는 시술(IA) 줄은 옮기지 않고 처방 시술 이름이 든 줄만 옮기며 끝의 #.편측을 뗀다', () => {
+    const row: Row = { key: 's', lines: ['sono) Rt. shoulder', 'IA(Tt) subscap(t)', 'IA(t) subscap (pdrn)', 'IA(t) subscap pdrn', '어깨 주사', 'Rt  PDNB C6,7 SSNB, ANB , 신경간내 주사 시행함 #.편측', '일주일 후 f.u'], rx: [rx('LA357'), rx('LA346')] }
+    expect(render(base('{차트시술}'), [row]).get('s')).toBe('Rt  PDNB C6,7 SSNB, ANB , 신경간내 주사 시행함')
+  })
+
+  it('AC-10721.4: 연골주사 날은 차트 줄을 옮기지 않고 틀이 빈 글일 때처럼 그린다', () => {
+    const row: Row = { key: 'c', lines: ['무릎 통증', 'x-ray) both knee OA kl grade 2/2', '연골주사 BOTH knee IA injection 비엠히알주 2차 관절강내 주사 시행함', 'BOTH FNB, SNB 시행함'], rx: [rx('KK090'), rx('BMHA', '비엠히알주'), rx('LA274'), rx('LA272')] }
+    const out = render(base('{차트시술}'), [row]).get('c') ?? ''
+    expect(out).toBe(render(base(''), [row]).get('c'))
+    expect(out).toContain('연골주사 2회차')
+  })
+  it('AC-10721.2: 시행 문장 두 줄은 이유 글을 떼고 한 문장으로 잇는다(적기 줄은 뺀다)', () => {
+    const row: Row = { key: 'j', lines: ['괜찮아지고 있다', 'ESWT 는 효과가 좋다', '요추부 압통과 하지 방사통으로 C-arm guide하 LT MBB L4-5-S1, PDNB 시행함(t)', '환측 굴곡/신전근 부위 근막통 동반되어 신경간내주사 시행함', '3일후 3차 주사 치료'], rx: spine }
+    expect(render(base('{차트시술}'), [row]).get('j')).toBe('C-arm guide하 LT MBB L4-5-S1, PDNB, 신경간내주사 시행함')
+  })
+
+  it('AC-10721.2: 앞 글 끝의 좌우 말은 남긴다', () => {
+    const row: Row = { key: 'z', lines: ['어깨 통증', '어깨 통증으로 좌측 PDNB C6,7 시행함'], rx: spine }
+    expect(render(base('{차트시술}'), [row]).get('z')).toBe('좌측 PDNB C6,7 시행함')
+  })
+
+  it('AC-10721.1: 시행 문장 없이 적기만 한 날은 옮기지 않고 틀이 빈 글일 때처럼 그린다', () => {
+    const row: Row = { key: 'm', lines: ['back pain', 'r/o 흉추통', 'MBB, bilateral T4/5/6', 'T-PDNB, bilateral', '다음주'], rx: spine }
+    expect(render(base('{차트시술}'), [row]).get('m')).toBe(render(base(''), [row]).get('m'))
   })
 })

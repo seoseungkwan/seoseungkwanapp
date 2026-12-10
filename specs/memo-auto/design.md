@@ -142,6 +142,13 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - 저절로: `unusedReasonDrafts`(사유 칸마다) → `chartCopyDraft` 차례로 Runner(gate)에 넣는다. gate (가)~(라)는 그대로이고 '차트 시술 줄 그대로'는 그려 본 같음이 증거의 절반 이상일 때만 후보다. 넣은 뒤 묶음 한 문장(4-3)이 지금 틀 위에 묶음 학습(차트와 다르게 쓴 MBB 묶음)을 만든다. 묶음 학습의 굳은 값 검사(`frozen`)는 겹빈칸을 하나로 줄인 글과 견준다(손으로 친 겹빈칸이 '굳은 값'으로 잘못 걸려 MBB 묶음 학습이 모두 버려졌다 — 2026-12-10 지어낸 하이튼튼).
 - 히알루로니다제: 엔진 · `autoTemplate` · Worker `holeChoices`의 연골주사 이름 짐작에서 '히알' · 'hyal' 뒤가 효소 이름이면 빼는 부정 앞보기(`히알(?!루?로니다제|우로니다제)`, `hyal(?!uronidase)`)를 쓴다(`drugRoles.ts`와 같은 뜻).
 
+### 4-7. 옮길 때 고르기 · 다듬기 · 잇기 (엔진 `chartProcText`, REQ-10721)
+- 옮길 줄: '시행'이 들고 시술 말(처방 시술 이름 · C-arm · Sono · 신경간내 · 관절강내)이 든 차트 줄(종류 상관없이). 없으면 옮기지 않고 병원 문구로 그린다(적기만 한 날 — 'MBB, bilateral T4/5/6').
+- 다듬기: 첫 시술 시작 자리 앞 글에 한글이 있으면 떼되 끝의 좌우 말은 남기고(이유 글), 줄 끝 '#…' · '(t)' · '(LE:P)' 표시를 뗀다.
+- 잇기: 한 줄 모드면 마지막 줄 말고 끝 '시행(함)'을 떼고 ', '로 잇는다(하이튼튼 비트 메모는 한 문장에 '시행함' 하나).
+- 연골주사 날은 옮기지 않는다(엔진 모양: 회차 · K-L).
+- 하이튼튼은 차트 시술 문장 앞에 이유 글을 쓰고 끝에 표시를 달지만 청구 메모에는 시술 부분만 쓴다(사진 2026-12-10).
+
 ## 5. 다듬기 · 물음 (`src/lib/precheck/memo/autoTune.ts`, REQ-10705)
 - `tuneLoad(input, engine)`: `input = { month, phrases, state, on, today, forbidden, stop }`.
 - 증거 = `evidenceVisits(month, phrases, state.changes, engine)`. 진료마다 `normMemo` 같음이면 '같음'. 다르면 `learnLines`로 줄을 가른다: `style`이 있는 줄 → (가) 모양 — 열쇠 = 그 칸 경로 + 새 값; `skip === null`인 시술 줄 → (나) 틀 — 엔진 칸(`templateFieldOf`) + `toEngineTemplate` 틀(처음 만들기 3)과 같음); 그 밖 skip(value · hole · drug · many · space · revert · personal · empty)은 배우지 않는다(차트 말 짝만 AC-10705.6으로 셈).
