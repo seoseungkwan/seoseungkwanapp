@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { isRevenueDays } from '@/lib/bridge/revenueResult'
 import type { RevenueDayRow } from '@/types/revenue'
 import type { UisFileResult } from '@/types/uisarang'
+import { uisRevenueRow } from './money'
 import { readUisFile } from './readFile'
 import { bookBytes, gridRowOf, INCOME_HEADER, incomeRows, TODAY, type IncomeOptions } from './testBooks'
+import { INCOME_TOTAL } from './testBooks'
 
 // 일일수입통계 → 그날 매출 한 줄(design.md §4-1)
 
@@ -167,5 +169,31 @@ describe('AC-8803.7 보험구분 줄·현금영수증수납액은 쓰지 않는�
     })
     expect(row).toStrictEqual(ROW)
     expect(row.cash).toBe(151_660)
+  })
+})
+
+describe('AC-11112.2 일일수입통계 읽기는 맞춤 규칙 함수 uisRevenueRow(money.ts)를 부른다', () => {
+  const num = (cell: unknown): number | null => (typeof cell === 'number' ? Math.trunc(cell) : null)
+  it.each([
+    ['확인된 날', {}],
+    ['현금 없음 → 셀 수 없음', { 현금수납액: null }],
+    ['진료수납액 ≠ 현금 + 카드', { 진료수납액: 551_661 }],
+    ['진료수납액 없음', { 진료수납액: null }],
+    ['청구액 없음 → 나눔만', { 청구액: null }],
+    ['급여총액 다름 → 나눔만', { 급여총액: 1_114_001 }],
+    ['인원계 없음', { 인원계: null }],
+  ])('AC-11112.2: %s — 결과가 uisRevenueRow(조회일, 합계 줄 금액, 인원계)와 같다', (_, total) => {
+    const values: Record<string, unknown> = { ...INCOME_TOTAL, ...total }
+    const money = {
+      total: num(values['총진료비']),
+      covered: num(values['급여총액']),
+      insurer: num(values['청구액']),
+      copay: num(values['본인부담금']),
+      noncovered: num(values['비급여']),
+      paid: num(values['진료수납액']),
+      cash: num(values['현금수납액']),
+      card: num(values['카드수납액']),
+    }
+    expect(income({ total })).toStrictEqual(uisRevenueRow(DAY, money, num(values['인원계'])))
   })
 })
