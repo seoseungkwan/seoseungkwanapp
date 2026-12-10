@@ -5,13 +5,13 @@ import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ShortNotice, useShortNotice } from '@/components/library/ShortNotice'
+import { useDesk } from '@/components/shell/role'
 import { useReadOnly, useViewing, WriteOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
-import { UisUpload } from '@/components/uisarang/UisUpload'
-import { useUisUpload } from '@/components/uisarang/useUisUpload'
 import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { NO_STAY_CODES, type StayCodes } from '@/lib/analytics/board/stays'
+import { uisCapsOf } from '@/lib/analytics/uisCaps'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
@@ -51,11 +51,13 @@ import { longDate } from './sections/parts'
 import { useDoctorLines, type DoctorLineStore } from './sections/useDoctorLines'
 import { checkText, checkTitle, savedMain, savedRest, snapBoxText, staleRest, type SnapshotNoteKind, type SnapshotWho } from './snapshot/viewTexts'
 import { readFiles, type FileFailure, type FileIncomplete, type StatsJob } from './SourcePicker'
-import { stampOf } from './tabs/statsTabs'
+import { stampOf, uisMergeItem } from './tabs/statsTabs'
 import { UisAgeSection } from './uisarang/UisAgeSection'
 import { UisRxSection } from './uisarang/UisRxSection'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { useUisPeriods, type UisPeriodsView } from './uisarang/useUisPeriods'
+import { UisMergeBox } from './uismerge/UisMergeBox'
+import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk } from './uismerge/useUisMerge'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
 import { useStatsGoals } from './useStatsGoals'
@@ -354,7 +356,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const { todayDone } = data
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
-  const { state, helloError, retry, load, split, sections, injWeek, board, revenueDays, helperVersion } = useStatsWorker()
+  const { state, helloError, retry, load, split, sections, injWeek, board, uisMerge, uisHapbon, revenueDays, helperVersion } = useStatsWorker()
   // 102 환자가 머문 시간 고른 코드(new-stay design.md '화면'): 한 번 읽어 문맥으로 카드에 주고, Worker board 묻기(탭 · 보고 기간)에 얹는다.
   // 읽기 전 · 실패면 빈 코드로 묻는다. 코드가 바뀌면 손잡이도 바뀌어 두 곳이 그 자리에서 다시 묻는다
   const stayCodes = useStayCodes(STAY_STORE)
@@ -373,18 +375,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const goals = useStatsGoals(today, data.revision + revenueSyncs)
   // 비트 PC가 아니면(확장 없음·휴대폰·연결 전) call이 없어 저장된 매출만 읽는다(AC-4108.7)
   const revenue = useStatsRevenue({ range, today, lastDay, call: state === 'ready' ? revenueDays : null, helperVersion })
-  // 올리기 칸(uisarang-upload AC-8810.9): 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다
-  const upload = useUisUpload({
-    onSaved: () => {
-      data.reread()
-      revenue.reread()
-    },
-  })
-  const uisUploadSlot = (look: 'open' | 'folded') => (
-    <div className="mt-4">
-      <UisUpload look={look} upload={upload} place="stats" />
-    </div>
-  )
   const uisPeriods = useUisPeriods(uis ? range.current : null, data.revision) ?? UIS_READING
   const report = useReport()
   const { notice, say } = useShortNotice()
@@ -420,6 +410,28 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 같은 때의 한국 날짜(주차별 치료 현황 종이 머리 'YYYY-MM-DD 불러옴', inj-week AC-8403.1 · stats-board AC-10043.2). 불러오기 수(loads)와 함께 넘긴다
   const [loadedOn, setLoadedOn] = useState<string | null>(null)
   const readOnly = useReadOnly()
+  const desk = useDesk()
+  // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
+  // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
+  // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
+  const uisAsk: UisMergeAsk = {
+    merge: (files) => uisMerge({ files, today, closeToday, groups: groups.forLoad(), sunap: sunapDefs, picks: picksForLoad() }),
+    hapbon: uisHapbon,
+  }
+  const uisMerged = useUisMerge({
+    ask: uisAsk,
+    today,
+    onMerged: ({ nowHm, on }) => {
+      setLoads((n) => n + 1)
+      setLoadedAt(nowHm)
+      setLoadedOn(on)
+    },
+    onSaved: () => {
+      data.reread()
+      revenue.reread()
+    },
+  })
+  const uisNumbers = uisMerged.numbers
   // 이 기기에서 비트를 불러올 수 있음: 연결 ready · 보는 중 아님 · 의사랑 아님
   const loadable = state === 'ready' && !readOnly && !uis
   // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
@@ -441,6 +453,15 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
+  // 합친 자료가 보는 범위를 얼마나 덮나(uis-merge design.md §5-1): 칸 표 · 접기(state ok) · 기간 줄 상태. 합친 적이 없으면 빈 덮개로 센다
+  const uisCaps = useMemo(
+    () => uisCapsOf({ coverage: uisNumbers?.coverage ?? NO_COVERAGE, range: period.range, lastDay, periodName: period.name }),
+    [uisNumbers, period.range, period.name, lastDay],
+  )
+  // Worker 보드가 이 기간을 답할 때만 카드 덮개(caps)를 준다 — 아니면 지금 의사랑 글 그대로(AC-11109.4 · AC-11110.7)
+  const uisBoard = useMemo(() => (uis ? uisBoardOf(uisNumbers, { loads, period, lastDay }) : null), [uis, uisNumbers, loads, period, lastDay])
+  // 주사치료 현황 종이 문(AC-11116.1): 의사랑이면 이 창 합친 범위가 보는 기간을 덮을 때만
+  const uisPaper = uis && boardCovers(uisNumbers?.range ?? null, period.range)
   const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(shownMonths), canCustom: loadable }), [today, shownMonths, loadable])
   // 주차별 치료 현황 종이(stats-board REQ-10043, 개편 전 fafdaa36^ 그대로). 저장본(inj-save AC-8205.1)은 이 창에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고
   // 의사랑이 아니며 보고 탭일 때 읽는다(병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
@@ -507,10 +528,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 비트 칸 값: 이 창에서 불러왔으면 이 기간 세 칸 답(ready), 아니면 다 읽은 저장본
   const loadedBit = bitAnswered?.view?.kind === 'ready' ? bitAnswered.view : null
   const bit = loads > 0 ? loadedBit : (snapReady?.bit ?? null)
-  const revenueShown = useMemo(
-    () => ({ state: revenue.state, days: revenue.days, codes: revenue.codes, monthCodes: revenue.monthCodes, noDayCodes: revenue.noDayCodes }),
-    [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes],
-  )
+  // 합친 때(보드 덮개가 있을 때)만 처방 금액 입력을 합친 처방량으로 바꿔 넣는다(AC-11110.6 — 의사랑 날 줄 때문에 c4가 두 번 더해지지 않게)
+  const revenueShown = useMemo(() => {
+    const saved = { state: revenue.state, days: revenue.days, codes: revenue.codes, monthCodes: revenue.monthCodes, noDayCodes: revenue.noDayCodes }
+    return uisBoard === null || uisNumbers === null ? saved : uisRevenueShown(saved, uisNumbers, { view: period.range, lastDay })
+  }, [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes, uisBoard, uisNumbers, period.range, lastDay])
   const sunapShown = useMemo(() => ({ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }), [sunap.closed, sunap.groups, sunap.reread])
   const { sources, data: boardData, fromSaved } = useBoardSources({
     period,
@@ -537,6 +559,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     board: boardAsk,
     own: !readOnly,
     peerKey: want.kind === 'key' ? want.key : null,
+    uis: uisBoard,
   })
   const renderCard = useMemo(
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
@@ -715,12 +738,12 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const { reading, readFailed, input, saved, unsaved, saving } = data
   // 읽기에 성공하면 "저장했어요"는 할 일을 다했다(AC-514.11)
   if (savedUnread && !reading && !readFailed) setSavedUnread(false)
-  const canFold = readFailed || saved || input === null
   const revenueLine = revenue.progress === null ? null : revenueProgressText(revenue.progress.done, revenue.progress.total)
   const partLine = partAt === null ? null : progressText(partAt.plan, partAt.at)
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
   const snapNote = snapOn ? snapNoteOf(snap) : null
-  const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null
+  // 의사랑이 이 창에서 합쳐 통계 메모리에 줄이 있으면(loads > 0) 빈 글은 없다
+  const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null && !(uis && loads > 0)
   const loadRow = !uis && !readOnly
   // 불러오기 줄에 파일을 끌어다 놓으면 파일 불러오기(일 하나 규칙은 runJob이 맡는다)
   const dropping = loadRow
@@ -743,10 +766,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         period={linePeriod}
         choices={choices}
         onPick={setPick}
-        loadedAt={loads > 0 ? loadedAt : null}
+        loadedAt={!uis && loads > 0 ? loadedAt : null}
         canLoad={loadable}
         loading={job === 'bit'}
         onLoad={() => loadFromBit(closeToday, 'view')}
+        status={uis ? uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt }) : null}
       />
       {loadRow && (
         <section aria-label="불러오기" className="mt-3 rounded-st bg-surface px-6 py-4 shadow-st-card" {...dropping}>
@@ -772,9 +796,21 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           )}
         </section>
       )}
-      {/* 다른 의원을 보는 중(admin-view AC-8008.1)이면 올리기 칸·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만) */}
+      {/* 다른 의원을 보는 중(admin-view AC-8008.1 · uis-merge AC-11101.8)이면 합치기 칸·[이어서 불러오기]·[매출만 다시 읽기]·[다시 저장]이 없다(읽기만).
+          합치기 칸은 데스크 계정에도 없다(지금 의사랑 칸과 같음). 보는 범위를 합친 자료가 다 덮을 때만 접는다(AC-11102.6) */}
       <WriteOnly>
-        {uis && uisUploadSlot(canFold ? 'folded' : 'open')}
+        {uis && !desk && (
+          <div className="mt-4">
+            <UisMergeBox
+              look={uisCaps.state === 'ok' ? 'folded' : 'open'}
+              periodName={period.name}
+              rows={uisCaps.rows}
+              merge={uisMerged}
+              onCopy={copyText}
+              onNotice={say}
+            />
+          </div>
+        )}
         <WorkingLine job={job} progress={job === 'bit' ? (revenueLine ?? partLine) : null} />
         {run !== null && run.plan.parts.length > 1 && <LoadRunBox run={run} busy={job !== null || state !== 'ready'} onResume={resumeLoad} />}
         {revenueFailure !== null && revenueRun !== null && <RevenueFailBox failure={revenueFailure} busy={job !== null || state !== 'ready'} onRetry={rereadRevenue} />}
@@ -877,9 +913,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               skip={reportSkip}
               picks={groupPick.picks}
             />
-            {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑 아님. 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
+            {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑은 이 창 합친 자료가 보는 기간을 덮을 때만(uis-merge AC-11116.1). 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
                 [묶음 고치기]는 진료·처방 탭으로 옮기고 그 탭 처방 묶음 카드 제목에 초점을 둔다(AC-10043.3 · AC-10045.5) */}
-            {!uis && injCard !== undefined && (
+            {(!uis || uisPaper) && injCard !== undefined && (
               <InjWeekSection
                 key={injCard.saved === undefined ? 'live' : 'saved'}
                 ask={injCard.ask}

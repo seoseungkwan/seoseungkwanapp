@@ -74,6 +74,7 @@ vi.mock('@/lib/storage/goals', () => ({ loadGoal: vi.fn(), saveGoal: vi.fn() }))
 const TITLE = '의사랑 엑셀 올리기'
 const DROP = '파일을 여기에 끌어다 놓으세요'
 const HELP_OPEN = '도움말 보기'
+const MERGE_HELP_OPEN = '넣을 파일 보기'
 const START_H1 = '의사랑 엑셀을 올리면 숫자가 여기에 채워져요'
 const START_LEAD = '의사랑 통계에서 엑셀을 저장해 아래에 넣어 주세요. 그날 숫자와 보고 문장, 기간별 흐름이 채워져요. 업무일지·예약·서식은 그대로 쓸 수 있어요.'
 const CHANGE = '쓰는 EMR 바꾸기'
@@ -105,6 +106,13 @@ const box = () => screen.getByRole('region', { name: TITLE })
 const noBox = () => expect(screen.queryByRole('region', { name: TITLE })).toBeNull()
 const lookOf = (region: HTMLElement): UisUploadLook => {
   const folded = within(region).queryByRole('button', { name: HELP_OPEN }) !== null
+  const open = within(region).queryByText(DROP) !== null
+  expect(folded !== open, '접은 모양과 펼친 모양 중 하나').toBe(true)
+  return folded ? 'folded' : 'open'
+}
+// 통계 탭 합치기 칸(UisMergeBox): 접은 모양은 [넣을 파일 보기], 펼친 모양은 놓는 자리 글
+const mergeLookOf = (region: HTMLElement): UisUploadLook => {
+  const folded = within(region).queryByRole('button', { name: MERGE_HELP_OPEN }) !== null
   const open = within(region).queryByText(DROP) !== null
   expect(folded !== open, '접은 모양과 펼친 모양 중 하나').toBe(true)
   return folded ? 'folded' : 'open'
@@ -252,28 +260,30 @@ const pickerShown = () => screen.queryByRole('region', { name: '불러오기' })
 const periodLine = () => screen.getByRole('combobox', { name: '보는 기간' }).parentElement!
 
 describe('통계 탭 자리 (AC-8812.1 · AC-8810.6 · AC-8810.7)', () => {
-  it('AC-8812.1·AC-8810.6·AC-10027.4: 의사랑 · 저장 숫자 있음 — 비트·파일 고르기 칸 대신 접은 올리기 칸(흰 상자 + st 선) 하나가 기간 줄 바로 아래 · 탭 줄 앞에 있다', async () => {
+  it('AC-8812.1·AC-10027.4·AC-11102.6: 의사랑 · 저장 숫자 있음 · 이 창에 합친 자료 없음 — 비트·파일 고르기 칸 대신 펼친 합치기 칸(흰 상자 + st 선) 하나가 기간 줄 바로 아래 · 탭 줄 앞에 있다', async () => {
     statsReads(true)
     drawStats()
     await statsShown()
     expect(screen.getAllByRole('region', { name: TITLE })).toHaveLength(1)
-    expect(lookOf(box())).toBe('folded')
+    // 접기는 이 창에 합친 자료가 보는 기간을 다 덮을 때만(저장 숫자만으로는 접지 않음)
+    expect(mergeLookOf(box())).toBe('open')
     expect(box().className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-surface', 'border-st-line']))
     expect(pickerShown()).toBe(false)
     expect(periodLine().nextElementSibling!.contains(box())).toBe(true) // 기간 줄 다음 자리(위 여백 틀 안)
     expectOrder(periodLine(), box(), statsTabs())
   })
 
-  it('AC-8812.1·AC-8810.1·AC-10027.4: 의사랑 · 저장 숫자 없음 — 펼친 올리기 칸이고 빈 글 둘은 그대로다', async () => {
+  it('AC-8812.1·AC-10027.4·AC-11116.2: 의사랑 · 저장 숫자 없음 — 펼친 합치기 칸이고 빈 글 둘은 새 글이다', async () => {
     statsReads(false)
     drawStats()
     await statsShown()
-    await waitFor(() => expect(lookOf(box())).toBe('open'))
+    await waitFor(() => expect(mergeLookOf(box())).toBe('open'))
     expect(screen.getByText('아직 올린 의사랑 엑셀이 없어요')).toBeTruthy()
+    expect(screen.getByText('위 칸에 의사랑 엑셀을 넣으면 숫자가 채워져요.')).toBeTruthy()
     expect(pickerShown()).toBe(false)
   })
 
-  it('AC-8810.7: 다른 의원을 보는 중이면 통계 탭에 올리기 칸이 없다', async () => {
+  it('AC-8810.7·AC-11101.8: 다른 의원을 보는 중이면 통계 탭에 합치기 칸이 없다', async () => {
     statsReads(true)
     drawStats(viewingWrap)
     noBox()
@@ -282,7 +292,7 @@ describe('통계 탭 자리 (AC-8812.1 · AC-8810.6 · AC-8810.7)', () => {
     expect(pickerShown()).toBe(false)
   })
 
-  it('AC-8810.7: 데스크 계정이면 통계 탭에 올리기 칸이 없다', async () => {
+  it('AC-8810.7: 데스크 계정이면 통계 탭에 합치기 칸이 없다', async () => {
     statsReads(true)
     drawStats(deskWrap)
     await statsShown()
@@ -309,10 +319,12 @@ describe('잇는 코드 (AC-8810.9 · AC-8810.10)', () => {
     expect(text).toContain('uisUpload={(look) => <UisUpload look={look} upload={upload} />}')
   })
 
-  it('AC-8810.9: StatsScreen은 저장 뒤 data.reread()·revenue.reread()를 부르는 useUisUpload를 들고 null 자리 대신 통계 모양 UisUpload를 그린다', () => {
+  it('AC-8810.9·AC-11102.6: StatsScreen은 저장 뒤 data.reread()·revenue.reread()를 부르는 useUisMerge를 들고 옛 UisUpload 대신 합치기 칸(UisMergeBox)을 그리며, 접기는 uisCapsOf state ok일 때만이다', () => {
     const text = source('src/components/stats/StatsScreen.tsx')
-    expect(text).toMatch(/useUisUpload\(\{\s*onSaved: \(\) => \{\s*data\.reread\(\)\s*revenue\.reread\(\)\s*\},?\s*\}\)/)
-    expect(text).toContain('<UisUpload look={look} upload={upload} place="stats" />')
-    expect(text).not.toMatch(/uisUploadSlot: UisUploadSlot = \(\) => null/)
+    expect(text).toMatch(/useUisMerge\(\{[\s\S]*?onSaved: \(\) => \{\s*data\.reread\(\)\s*revenue\.reread\(\)\s*\}/)
+    expect(text).toContain('<UisMergeBox')
+    expect(text).toMatch(/look=\{uisCaps\.state === 'ok' \? 'folded' : 'open'\}/)
+    expect(text).not.toContain('useUisUpload(')
+    expect(text).not.toContain('<UisUpload')
   })
 })

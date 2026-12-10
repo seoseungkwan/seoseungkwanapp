@@ -864,9 +864,11 @@ describe('AC-10025.3 의사랑 의원', () => {
 
 describe('placement — 의사랑 올리기 칸 · 통계 바탕 표시(소스 글)', () => {
   const source = readFileSync(join(__dirname, 'StatsScreen.tsx'), 'utf8')
-  it('AC-10025.3: 올리기 칸은 지금 그대로(저장되면 날 숫자 · 매출 다시 읽기)이고 맨 바깥 표시는 data-st-canvas 하나다', () => {
-    expect(source).toMatch(/useUisUpload\(\{\s*onSaved: \(\) => \{\s*data\.reread\(\)\s*revenue\.reread\(\)\s*\},?\s*\}\)/)
-    expect(source).toContain('<UisUpload look={look} upload={upload} place="stats" />')
+  it('AC-10025.3·AC-11109.3: 통계 탭 칸은 합치기 칸(UisMergeBox, 저장되면 날 숫자 · 매출 다시 읽기)이고 옛 올리기 칸은 없으며, 맨 바깥 표시는 data-st-canvas 하나다', () => {
+    expect(source).toMatch(/useUisMerge\(\{[\s\S]*?onSaved: \(\) => \{\s*data\.reread\(\)\s*revenue\.reread\(\)\s*\}/)
+    expect(source).toContain('<UisMergeBox')
+    expect(source).not.toContain('useUisUpload(')
+    expect(source).not.toContain('<UisUpload')
     expect(source.match(/data-st-canvas/g)).toHaveLength(1)
   })
 })

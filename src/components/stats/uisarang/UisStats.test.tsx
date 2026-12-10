@@ -189,12 +189,12 @@ describe('통계 화면 · 의사랑 의원 (AC-8812.1 · AC-10025.3)', () => {
     expect(document.body.textContent).not.toContain(MIX_OLD_NOTE)
   })
 
-  it('AC-8812.1: 저장된 숫자가 없으면 화면 글자 빈 글 둘이고 비트 빈 글은 없다', async () => {
+  it('AC-8812.1·AC-11116.2: 저장된 숫자가 없으면 화면 글자 빈 글 둘(합치기 칸에 맞춘 새 글)이고 비트 빈 글은 없다', async () => {
     screenReads(false)
     drawScreen()
     await shown()
     await waitFor(() => expect(screen.getByText('아직 올린 의사랑 엑셀이 없어요')).toBeTruthy())
-    expect(screen.getByText('위 칸에 의사랑 통계 엑셀을 넣으면 숫자가 채워져요.')).toBeTruthy()
+    expect(screen.getByText('위 칸에 의사랑 엑셀을 넣으면 숫자가 채워져요.')).toBeTruthy()
     expect(document.body.textContent).not.toContain('아직 저장된 통계가 없어요')
     expect(pickerShown()).toBe(false)
   })

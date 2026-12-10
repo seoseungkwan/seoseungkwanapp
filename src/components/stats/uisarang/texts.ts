@@ -18,7 +18,7 @@ export const UIS_WHY = {
 
 /** 통계 화면 빈 글(저장된 숫자 없음) */
 export const UIS_EMPTY_TITLE = '아직 올린 의사랑 엑셀이 없어요'
-export const UIS_EMPTY_BODY = '위 칸에 의사랑 통계 엑셀을 넣으면 숫자가 채워져요.'
+export const UIS_EMPTY_BODY = '위 칸에 의사랑 엑셀을 넣으면 숫자가 채워져요.'
 
 /** 카드 옆 글 */
 export const UIS_RX_DESC = '처방량은 환자 수가 아니라 의사랑 총투여량의 합이에요'
