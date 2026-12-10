@@ -137,13 +137,13 @@ describe('REQ-9902 도우미 0.17.0이 stats.rows 답 v6에 환자·날·처방 
     expectAc('AC-9902.2')
   })
 
-  it('AC-9902.3 도우미 판은 0.18.2이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
+  it('AC-9902.3 도우미 판은 0.19.0이다(웹 LATEST_HELPER와 같은 판은 handshake.test.ts·input-wiring.dotnet.test.ts가 본다)', () => {
     expectAc('AC-9902.3')
   })
 })
 
 describe('REQ-10018 도우미 0.18.0이 stats.rows 답 v7에 성별·상병·비급여 줄을 더한다 (spec stats-board, C# Precheck.Core.Tests.Stats)', () => {
-  it('AC-10018.1 답 v는 7이고 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 sexes · dx · nonPays를 이 차례로 더한다(대기 시각 칸 없음), 도우미 판은 0.18.2(v7은 0.18.0부터)', () => {
+  it('AC-10018.1 답 v는 7이고 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 맨 끝에 sexes · dx · nonPays를 이 차례로 더한다(대기 시각 칸 없음), 도우미 판은 0.19.0(v7은 0.18.0부터)', () => {
     expectAc('AC-10018.1')
   })
 

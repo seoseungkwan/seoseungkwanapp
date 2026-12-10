@@ -636,3 +636,120 @@ describe('AC-10039.14 깸 뒤 듣는 쪽이 던져도 기다리던 것은 다 �
     expect(t.screen.activity().pending).toBe(0)
   })
 })
+
+// ── 바로 잇기(spec helper-direct REQ-10804): 화면 입구가 바로 잇기 옵션을 통로에 그대로 넘긴다(처음·깰 때) ──────────
+
+// 가짜 웹소켓(client.test.ts와 같은 모양): 전역 WebSocket 자리에 넣는다
+class FakeSocket {
+  static made: FakeSocket[] = []
+  readonly url: unknown
+  sent: string[] = []
+  closed = false
+  private isOpen = false
+  onopen: ((event: unknown) => void) | null = null
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onerror: ((event: unknown) => void) | null = null
+  onclose: ((event: unknown) => void) | null = null
+
+  constructor(url: unknown) {
+    this.url = url
+    FakeSocket.made.push(this)
+  }
+  send(text: unknown) {
+    if (!this.isOpen) throw new Error('InvalidStateError')
+    this.sent.push(text as string)
+  }
+  close() {
+    this.closed = true
+  }
+  open() {
+    this.isOpen = true
+    this.onopen?.({})
+  }
+  reply(m: unknown) {
+    this.onmessage?.({ data: JSON.stringify(m) })
+  }
+  last() {
+    return JSON.parse(this.sent[this.sent.length - 1]) as Record<string, unknown>
+  }
+}
+
+const DIRECT_HELLO = { helperVersion: '0.3.0', protocol: 1, link: 'direct' }
+const lastSocket = () => FakeSocket.made[FakeSocket.made.length - 1]
+
+describe('REQ-10804 connectScreenBridge가 바로 잇기 옵션을 통로에 넘긴다', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  const stub = () => {
+    FakeSocket.made = []
+    vi.stubGlobal('WebSocket', FakeSocket)
+  }
+
+  it('AC-10804.2: 확장이 없고 허용됨이면 HELPER_URL 웹소켓으로 잇고, 조각은 Worker 포트로만 간다(화면에는 {id, count})', async () => {
+    stub()
+    const w = fakeWorker()
+    let n = 0
+    const screen = connectScreenBridge({ runtime: undefined, worker: w.worker, newId: () => `req-${++n}`, direct: 'granted' })
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(lastSocket().url).toBe('ws://127.0.0.1:47613')
+    const hello = screen.hello()
+    lastSocket().open()
+    lastSocket().reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+    expect((await hello).state).toBe('ready')
+    const p = screen.stream('claim.month', { from: '2026-10-01', to: '2026-10-31' })
+    lastSocket().reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: CHUNK_0 })
+    lastSocket().reply({ v: 1, id: 'req-2', type: 'end', count: 1, bytes: 10, sha256: SHA })
+    await expect(p).resolves.toEqual({ id: 'req-2', count: 1 })
+    await vi.waitFor(() => expect(w.inbox).toHaveLength(2))
+    expect(w.inbox[0]).toEqual({ type: 'chunk', id: 'req-2', seq: 0, data: CHUNK_0 })
+  })
+
+  it('AC-10804.5: 뒤에서 도는 화면(allowPrompt 없음)은 prompt면 웹소켓을 열지 않고 no-helper, denied면 not-allowed', () => {
+    stub()
+    expect(connectScreenBridge({ runtime: undefined, direct: 'prompt' }).state()).toBe('no-helper')
+    expect(connectScreenBridge({ runtime: undefined, direct: 'denied' }).state()).toBe('not-allowed')
+    expect(connectScreenBridge({ runtime: undefined }).state()).toBe('no-extension')
+    expect(FakeSocket.made).toEqual([])
+  })
+
+  it('AC-10804.6: 연결 화면(allowPrompt)은 prompt여도 열고 묻는 동안 asking이다', () => {
+    stub()
+    const screen = connectScreenBridge({ runtime: undefined, direct: 'prompt', allowPrompt: true })
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(screen.state()).toBe('asking')
+  })
+
+  it('AC-10804.2·AC-10804.6: 쉬었다 깰 때도 같은 옵션으로 새 웹소켓을 열고 hello 먼저, ready면 기다리던 call을 보낸다', async () => {
+    stub()
+    const w = fakeWorker()
+    let n = 0
+    const wake = vi.fn(async () => true)
+    const screen = connectScreenBridge({
+      runtime: undefined,
+      worker: w.worker,
+      newId: () => `req-${++n}`,
+      wake,
+      direct: 'prompt',
+      allowPrompt: true,
+    })
+    const hello = screen.hello()
+    lastSocket().open()
+    lastSocket().reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+    await hello
+    screen.park()
+    expect(FakeSocket.made[0].closed).toBe(true)
+    const p = screen.call('claim.dates', { from: '2026-10-01', to: '2026-10-02' })
+    await vi.waitFor(() => expect(FakeSocket.made).toHaveLength(2))
+    expect(lastSocket().url).toBe('ws://127.0.0.1:47613')
+    lastSocket().open()
+    expect(lastSocket().last()).toEqual({ v: 1, id: 'req-2', cmd: 'hello', args: {} })
+    lastSocket().reply({ v: 1, id: 'req-2', type: 'result', data: DIRECT_HELLO })
+    await vi.waitFor(() => expect(lastSocket().sent).toHaveLength(2))
+    expect(lastSocket().last()).toEqual({ v: 1, id: 'req-3', cmd: 'claim.dates', args: { from: '2026-10-01', to: '2026-10-02' } })
+    lastSocket().reply({ v: 1, id: 'req-3', type: 'result', data: { days: [] } })
+    await expect(p).resolves.toEqual({ days: [] })
+    expect(wake).toHaveBeenCalledTimes(1)
+    expect(w.posted).toHaveLength(1)
+  })
+})

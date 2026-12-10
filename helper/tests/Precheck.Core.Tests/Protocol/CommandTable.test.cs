@@ -110,6 +110,33 @@ public class CommandTableTests
         Assert.DoesNotContain("*", table.Origin);
     }
 
+    // spec helper-direct: 바로 잇기 창구 주소(directUrl)와 옛 주소(oldOrigin)를 명령 표 맨 위 열쇠로 더한다(design.md 3절)
+    [Fact(DisplayName = "AC-10805.3 commands.json directUrl은 ws://127.0.0.1:47613이고 도우미 표가 DirectUrl·DirectPort(47613)로 싣는다")]
+    public void TableDirectUrl()
+    {
+        var table = CommandTable.Parse(CommandTable.EmbeddedBytes());
+
+        Assert.Equal("ws://127.0.0.1:47613", table.DirectUrl);
+        Assert.Equal(47613, table.DirectPort);
+
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
+        Assert.Equal(table.DirectUrl, doc.RootElement.GetProperty("directUrl").GetString());
+    }
+
+    [Fact(DisplayName = "AC-10801.2 창구가 받는 Origin은 표의 origin(https://n-medi.vercel.app)·oldOrigin(https://seoseungkwanapp.vercel.app) 둘뿐이다")]
+    public void TablePageOrigins()
+    {
+        var table = CommandTable.Parse(CommandTable.EmbeddedBytes());
+
+        Assert.Equal("https://seoseungkwanapp.vercel.app", table.OldOrigin);
+        Assert.Equal(new[] { "https://n-medi.vercel.app", "https://seoseungkwanapp.vercel.app" }, new[] { table.Origin, table.OldOrigin });
+        Assert.NotEqual(table.Origin, table.OldOrigin);
+
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
+        Assert.Equal(new[] { "protocol", "hostName", "origin", "oldOrigin", "directUrl", "extensionId", "extensionKey", "commands" },
+            Json.Keys(doc.RootElement));
+    }
+
     [Fact(DisplayName = "AC-001.3 extensionId는 extensionKey(공개키 DER)의 SHA-256 앞 32자를 a~p로 바꾼 것이다")]
     public void ExtensionIdMatchesKey()
     {
@@ -611,6 +638,8 @@ public class CommandTableTests
   ""protocol"": 1,
   ""hostName"": ""com.seoseungkwan.precheck"",
   ""origin"": ""https://seoseungkwanapp.vercel.app"",
+  ""oldOrigin"": ""https://old-app.vercel.app"",
+  ""directUrl"": ""ws://127.0.0.1:47613"",
   ""extensionId"": ""abcdefghijklmnopabcdefghijklmnop"",
   ""extensionKey"": ""AAAA"",
   ""commands"": {
@@ -659,5 +688,82 @@ public class CommandTableTests
         Assert.NotEqual(KindsTable, broken);
 
         Assert.Throws<InvalidDataException>(() => CommandTable.Parse(Encoding.UTF8.GetBytes(broken)));
+    }
+
+    // ---- 바로 잇기 열쇠(directUrl·oldOrigin, spec helper-direct) ---------------------------------------
+
+    [Theory(DisplayName = "AC-10805.3 directUrl은 ws://127.0.0.1:<1024~65535>만 받고 DirectPort로 번호를 준다")]
+    [InlineData("ws://127.0.0.1:47613", 47613)]
+    [InlineData("ws://127.0.0.1:1024", 1024)]
+    [InlineData("ws://127.0.0.1:65535", 65535)]
+    public void AcceptsDirectUrl(string url, int port)
+    {
+        var table = CommandTable.Parse(Encoding.UTF8.GetBytes(KindsTable.Replace("ws://127.0.0.1:47613", url)));
+
+        Assert.Equal(url, table.DirectUrl);
+        Assert.Equal(port, table.DirectPort);
+        Assert.Equal("https://old-app.vercel.app", table.OldOrigin);
+    }
+
+    [Theory(DisplayName = "AC-10805.3 directUrl 모양이 틀리면(다른 주소·wss·번호 없음·범위 밖·앞 0·경로·빈칸·글자 아님) 명령 표를 싣지 않는다")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://localhost:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://0.0.0.0:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.2:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://[::1]:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"wss://127.0.0.1:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"WS://127.0.0.1:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"http://127.0.0.1:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:1023\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:80\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:65536\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:99999999999\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:047613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:+4761\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:47613/\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:47613/x\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:*\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:47613 \"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\" ws://127.0.0.1:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://127.0.0.1:47613\\n\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"ws://user@127.0.0.1:47613\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "\"\"")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "47613")]
+    [InlineData("\"ws://127.0.0.1:47613\"", "null")]
+    [InlineData("\"directUrl\": \"ws://127.0.0.1:47613\",", "")]
+    public void RejectsBrokenDirectUrl(string find, string replace)
+    {
+        var broken = KindsTable.Replace(find, replace);
+        Assert.NotEqual(KindsTable, broken);
+
+        Assert.Throws<InvalidDataException>(() => CommandTable.Parse(Encoding.UTF8.GetBytes(broken)));
+    }
+
+    [Theory(DisplayName = "AC-10801.2 oldOrigin 모양이 origin 규칙(https·소문자·와일드카드·경로·번호 없음)과 다르면 명령 표를 싣지 않는다")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"https://*.vercel.app\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"http://old-app.vercel.app\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"https://Old-app.vercel.app\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"https://old-app.vercel.app/\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"https://old-app.vercel.app:443\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"https://localhost\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "\"\"")]
+    [InlineData("\"https://old-app.vercel.app\"", "[\"https://old-app.vercel.app\"]")]
+    [InlineData("\"oldOrigin\": \"https://old-app.vercel.app\",", "")]
+    public void RejectsBrokenOldOrigin(string find, string replace)
+    {
+        var broken = KindsTable.Replace(find, replace);
+        Assert.NotEqual(KindsTable, broken);
+
+        Assert.Throws<InvalidDataException>(() => CommandTable.Parse(Encoding.UTF8.GetBytes(broken)));
+    }
+
+    [Fact(DisplayName = "AC-10805.3 맨 위 열쇠는 정해 둔 여덟뿐이다(바로 잇기 열쇠를 더해도 모르는 열쇠는 그대로 막는다)")]
+    public void RejectsUnknownRootKey()
+    {
+        var extra = KindsTable.Replace("\"directUrl\":", "\"directPort\": 47613, \"directUrl\":");
+        Assert.NotEqual(KindsTable, extra);
+
+        Assert.Throws<InvalidDataException>(() => CommandTable.Parse(Encoding.UTF8.GetBytes(extra)));
     }
 }

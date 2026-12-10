@@ -48,13 +48,19 @@ afterEach(() => {
 })
 
 describe('AC-9313.1 청구에서 옴', () => {
-  it('AC-9313.1: 까닭 넷의 글은 시안 notes 그대로다', () => {
+  it('AC-9313.1 AC-10813.5: 까닭 다섯의 글은 시안 notes·명세 기본값 그대로다', () => {
     expect(CLAIM_WHY).toEqual({
       'no-helper': '도우미가 없어요',
       'update-helper': '도우미를 업데이트해야 해요',
       'update-extension': '확장을 업데이트해야 해요',
       disconnected: '도우미 연결이 끊겼어요',
+      'not-allowed': '크롬이 도우미 연결을 막아 두었어요',
     })
+  })
+
+  it('AC-10813.5: 크롬이 막음(not-allowed) 까닭 글은 "크롬이 도우미 연결을 막아 두었어요"이고 주소 why로 받는다', () => {
+    expect(CLAIM_WHY['not-allowed']).toBe('크롬이 도우미 연결을 막아 두었어요')
+    expect(readSetupFrom('?from=claim&why=not-allowed')).toEqual({ from: 'claim', why: 'not-allowed' })
   })
 
   it.each(Object.keys(CLAIM_WHY) as (keyof typeof CLAIM_WHY)[])('AC-9313.1: %s 띠는 "청구 점검을 하려면 … ({까닭})" 한 줄이고 노란 띠다', (why) => {

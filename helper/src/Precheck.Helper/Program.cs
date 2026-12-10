@@ -8,17 +8,38 @@ using Precheck.Core.Revenue;
 using Precheck.Core.Revisit;
 using Precheck.Core.Sheet;
 using Precheck.Helper.Commands;
+using Precheck.Helper.Serve;
+using Precheck.Windows.Serve;
 
 namespace Precheck.Helper;
 
 /// <summary>
-/// 크롬이 켜는 네이티브 메시징 도우미 입구. 크롬이 넘긴 첫 인자(호출 origin)를 보고, 표준 입력·출력으로
-/// 메시지 틀을 주고받는다(MessageLoop). 표준 출력에는 메시지 틀만 나간다 (AC-001.1·AC-001.3·AC-001.6).
+/// 도우미 입구. 두 모드(helper-direct design.md 1절):
+/// - 네이티브 모드: 크롬이 켜고 첫 인자로 호출 origin을 넘긴다. 표준 입력·출력으로 메시지 틀을 주고받는다(MessageLoop). 표준 출력에는 메시지 틀만 나간다 (AC-001.1·AC-001.3·AC-001.6).
+/// - 창구 모드(--serve): 윈도 로그인 때 켜져 127.0.0.1 창구에서 웹과 바로 잇는다(Serve/ServeHost, AC-10801·AC-10802).
 /// 명령 처리기: hello, 비트 명령, stats.rows, revenue.days, contact.targets(patients TASK-9), store.*, bit.input(TASK-35), 수납 구글 시트 sheet.*(google-link TASK-10), 리비짓 넣기 revisit.*(revisit-sync TASK-9). 다른 명령은 뒤 TASK가 붙인다
-/// (비트를 읽는 명령은 처음에 Commands/RequireHospital로 등록 병원을 다시 확인한다).
+/// (비트를 읽는 명령은 처음에 Commands/RequireHospital로 등록 병원을 다시 확인한다). 두 모드는 bit.input 말고 같은 표·같은 처리기(NewDispatcher)를 쓴다.
 /// </summary>
 internal static class Program
 {
+    /// <summary>
+    /// 두 모드가 같이 쓰는 처리기 묶음(bit.input 빼고). hello 답 모양은 모드를 따른다(네이티브 두 칸, 창구 세 칸 link:'direct', AC-10801.7).
+    /// onHello는 창구 모드의 새 판 확인이 붙는 자리다(TASK-9). 네이티브는 null.
+    /// </summary>
+    internal static Dispatcher NewDispatcher(CommandTable table, DiagnosticLog log, HelloMode mode, Action? onHello)
+    {
+        var dispatcher = new Dispatcher(table, log.Write, log.WriteStep);
+        Hello.Register(dispatcher, table, mode, onHello);
+        BitCommands.Register(dispatcher, HelperServices.Create());
+        Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create());
+        RevenueCommands.Register(dispatcher, HelperServices.Create());
+        ContactCommands.RegisterTargets(dispatcher, HelperServices.Create());
+        HelperStore.Register(dispatcher);
+        SheetCommands.Register(dispatcher, SheetHelperServices.Create());
+        RevisitCommands.Register(dispatcher, RevisitHelperServices.Create());
+        return dispatcher;
+    }
+
     private static int Main(string[] args)
     {
         // 표준 출력은 크롬과의 메시지 통로다. 어디서든 Console 글쓰기가 섞여 통로를 깨지 않게 버린다
@@ -28,18 +49,13 @@ internal static class Program
         var log = new DiagnosticLog();
         AppDomain.CurrentDomain.UnhandledException += (sender, e) => log.Write(null, ErrorCodes.Disconnected);
 
+        // 창구 모드: 크롬은 첫 인자로 호출 origin을 넘기므로 --serve와 섞이지 않는다
+        if (ServeArgs.IsServe(args)) return ServeHost.Run(args, log);
+
         try
         {
             var table = CommandTable.LoadEmbedded();
-            var dispatcher = new Dispatcher(table, log.Write, log.WriteStep);
-            Hello.Register(dispatcher, table);
-            BitCommands.Register(dispatcher, HelperServices.Create());
-            Precheck.Core.Stats.StatsCommands.Register(dispatcher, HelperServices.Create());
-            RevenueCommands.Register(dispatcher, HelperServices.Create());
-            ContactCommands.RegisterTargets(dispatcher, HelperServices.Create());
-            HelperStore.Register(dispatcher);
-            SheetCommands.Register(dispatcher, SheetHelperServices.Create());
-            RevisitCommands.Register(dispatcher, RevisitHelperServices.Create());
+            var dispatcher = NewDispatcher(table, log, HelloMode.Native, null);
 
             // 표준 입력은 따로 읽는다: 긴 명령 중에도 닫힘을 알아챈다(AC-017.9). 메시지는 지금처럼 하나씩 처리한다
             var signal = new HostSignal();

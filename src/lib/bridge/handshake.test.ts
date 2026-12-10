@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { checkVersions, compareVersions } from './handshake'
+import { checkVersions, compareVersions, extensionOk } from './handshake'
 import { PROTOCOL } from './protocol'
 import {
   APPEND_HELPER,
+  AUTO_HELPER,
   BOARD_HELPER,
   CAL_HELPER,
   LATEST_HELPER,
@@ -109,9 +110,9 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.17.0 = 0.16.1 + stats.rows v6 처방 양 줄 doses(room-rx TASK-1). 새 명령 없음, MIN·다른 최소 판은 그대로
   // 도우미 0.18.0 = 0.17.0 + stats.rows v7 성별·상병·비급여 줄 sexes·dx·nonPays(stats-board TASK-5). 새 명령 없음, MIN·다른 최소 판은 그대로, 새 최소 판 BOARD_HELPER
   // 도우미 0.18.1 = 0.18.0 + 정상수납 매출 셋 OPTION (HASH JOIN)(stats-board TASK-49). 새 명령 · 새 칸 없음, MIN · BOARD는 그대로
-  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 지금 값은 도우미 최소 0.3.0·최신 0.18.2, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  it('AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 지금 값은 도우미 최소 0.3.0·최신 0.19.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.18.2')
+    expect(LATEST_HELPER).toBe('0.19.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -122,8 +123,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 도우미 0.18.2: LATEST_HELPER는 0.18.2(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.18.2')
+  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 도우미 0.19.0: LATEST_HELPER는 0.19.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.19.0')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
@@ -233,5 +234,46 @@ describe('AC-004.4 웹 versions.ts 값', () => {
         helper: { version, protocol: PROTOCOL },
       }),
     ).toEqual({ status: 'update-helper' })
+  })
+})
+
+describe('REQ-10806 바로 잇기 판 확인(spec helper-direct)', () => {
+  it('AC-10806.1: link direct면 확장 판 확인을 하지 않는다(확장 칸 없이 ok)', () => {
+    expect(checkVersions({ web: WEB, link: 'direct', helper: ok('0.3.0') })).toEqual({ status: 'ok', helperUpdateAvailable: false })
+    expect(checkVersions({ web: WEB, link: 'direct', helper: ok('0.2.5') })).toEqual({ status: 'ok', helperUpdateAvailable: true })
+  })
+
+  it('AC-10806.1: link direct여도 도우미 판·protocol 확인은 그대로다', () => {
+    expect(checkVersions({ web: WEB, link: 'direct', helper: ok('0.1.9') })).toEqual({ status: 'update-helper' })
+    expect(checkVersions({ web: WEB, link: 'direct', helper: { version: '0.3.0', protocol: 2 } })).toEqual({ status: 'update-helper' })
+  })
+
+  it('AC-10806.1: link를 말하지 않거나 extension이면 지금처럼 확장 판부터 본다', () => {
+    expect(checkVersions({ web: WEB, extension: ok('0.1.0'), helper: ok('0.3.0') })).toEqual({ status: 'update-extension' })
+    expect(checkVersions({ web: WEB, link: 'extension', extension: ok('0.1.0'), helper: ok('0.3.0') })).toEqual({ status: 'update-extension' })
+  })
+
+  it('AC-10806.1: extensionOk — 바로 잇기(link direct)면 확장 판이 필요한 기능(SHEET_EXTENSION·REVISIT_EXTENSION)은 된다고 본다', () => {
+    expect(extensionOk({ link: 'direct' }, SHEET_EXTENSION)).toBe(true)
+    expect(extensionOk({ link: 'direct', extensionVersion: undefined }, REVISIT_EXTENSION)).toBe(true)
+    expect(extensionOk({ link: 'direct', extensionVersion: null }, '99.0.0')).toBe(true)
+  })
+
+  it('AC-10806.1: extensionOk — 확장 길은 판 글자가 기준 이상일 때만, 모르거나 읽을 수 없으면 옛 판으로 친다', () => {
+    expect(extensionOk({ extensionVersion: '0.6.0' }, REVISIT_EXTENSION)).toBe(true)
+    expect(extensionOk({ extensionVersion: '0.10.0' }, REVISIT_EXTENSION)).toBe(true)
+    expect(extensionOk({ link: 'extension', extensionVersion: '0.5.0' }, SHEET_EXTENSION)).toBe(true)
+    expect(extensionOk({ extensionVersion: '0.5.9' }, REVISIT_EXTENSION)).toBe(false)
+    expect(extensionOk({ extensionVersion: undefined }, SHEET_EXTENSION)).toBe(false)
+    expect(extensionOk({ extensionVersion: null }, SHEET_EXTENSION)).toBe(false)
+    expect(extensionOk({ extensionVersion: 'v0.6.0' }, SHEET_EXTENSION)).toBe(false)
+    expect(extensionOk({}, SHEET_EXTENSION)).toBe(false)
+    expect(extensionOk(null, SHEET_EXTENSION)).toBe(false)
+    expect(extensionOk(undefined, SHEET_EXTENSION)).toBe(false)
+  })
+
+  it('AC-10806.3: AUTO_HELPER(스스로 바뀌는 첫 도우미 판)는 0.19.0이고 MIN_HELPER보다 높다', () => {
+    expect(AUTO_HELPER).toBe('0.19.0')
+    expect(compareVersions(AUTO_HELPER, MIN_HELPER)).toBeGreaterThan(0)
   })
 })

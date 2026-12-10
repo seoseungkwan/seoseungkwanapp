@@ -26,7 +26,7 @@ const AWAY: Record<RemoteReason, { title: string; body: string; more?: string; l
   device: {
     title: '환자 장부는 접수 PC에서만 보여요',
     body: '이름·차트번호가 든 줄은 서버로 올리지 않아요. 고치거나 마감하려면 접수 PC에서 수납일지를 여세요.',
-    more: '이 PC에 비트가 깔려 있으면 확장·도우미를 깔고 연결해서 장부를 볼 수 있어요.',
+    more: '이 PC에 비트가 깔려 있으면 도우미를 깔고 연결해서 장부를 볼 수 있어요.', // 확장 말을 뺌(helper-direct AC-10813.4)
     link: '이 PC 연결하기',
   },
   'old-helper': {

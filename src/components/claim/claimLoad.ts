@@ -226,11 +226,13 @@ let sharedWorker: ClaimWorker | null = null
 
 /**
  * 청구 화면의 Worker(그 탭에 하나). 화면을 다시 그려도 그대로라 번호가 되풀이되지 않는다(AC-013.12).
- * 확장이 있는 PC 크롬에서만 만든다: 크롬은 우리 확장이 있을 때만 웹 페이지에 chrome.runtime을 준다. 휴대폰·확장 없는 곳·서버에서는 null이다(AC-013.8)
+ * 확장이 있는 PC 크롬에서 만든다: 크롬은 우리 확장이 있을 때만 웹 페이지에 chrome.runtime을 준다. 휴대폰·확장 없는 곳·서버에서는 null이다(AC-013.8).
+ * 확장이 없어도 크롬 허용이 된 PC(granted·옛 크롬 unknown)는 바로 잇기로 불러오므로 만든다(spec helper-direct AC-10813.2).
+ * 허용은 물어야 알아(비동기) 부르는 쪽이 canReachHelper로 알아 와 reachable로 넘긴다. prompt·denied면 넘기지 않아 지금처럼 null이다
  */
-export function openClaimChannel(): ClaimChannel | null {
+export function openClaimChannel(options?: { reachable?: boolean }): ClaimChannel | null {
   const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
-  if (!runtime || typeof Worker === 'undefined') return null
+  if ((!runtime && options?.reachable !== true) || typeof Worker === 'undefined') return null
   if (!sharedWorker) {
     try {
       sharedWorker = new Worker(new URL('../../workers/precheck.worker.ts', import.meta.url), { type: 'module' }) as ClaimWorker

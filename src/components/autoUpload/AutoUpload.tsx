@@ -5,7 +5,7 @@ import { enterBackground, waitBackground, wantBackground } from '@/components/cl
 import { useReadOnly } from '@/components/shell/viewing'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { connectScreenBridge } from '@/lib/bridge/workerSink'
+import { canReachHelper, openHelper } from '@/lib/helperLink/connect'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
@@ -20,7 +20,6 @@ import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import { loadSunapSettings } from '@/lib/storage/sunap'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
-import type { ChromeRuntimeLike } from '@/types/bridge'
 import { createStatsWorker } from '@/workers/statsClient'
 import { cohortFillOf } from './cohortFill'
 import { pickAccess, runUpload, uploadGroupsOf, type RunEnd, type UploadAccess, type UploadGroups } from './runUpload'
@@ -125,8 +124,8 @@ async function sessionUserId(): Promise<string | null> {
 
 async function startUpload(signal: AbortSignal, today: string, again: boolean): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
-  const runtime = (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
-  if (runtime === undefined) return 'ended'
+  // 확장이 있거나 크롬 허용이 이미 된(granted) PC만 돈다. 뒤에서는 크롬 묻는 창을 띄우지 않는다(spec helper-direct AC-10804.5)
+  if (!(await canReachHelper())) return 'ended'
   const picked = await pickAccess([OWNER, DESK])
   if (picked === null || signal.aborted) return 'ended'
   // 같은 세션 사용자 id로 한 번 채우기 표시와 달마다 통째 저장 방식 기억(spec snap-split AC-10305.1)을 만든다
@@ -140,7 +139,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
     readGroups: readGroupsWithPicks,
     open: () => {
       const worker = createStatsWorker()
-      return { worker, bridge: connectScreenBridge({ runtime, worker }) }
+      return { worker, bridge: openHelper({ allowPrompt: false, worker }) }
     },
     lane: { enterBackground },
     locks: typeof navigator !== 'undefined' ? navigator.locks : undefined,

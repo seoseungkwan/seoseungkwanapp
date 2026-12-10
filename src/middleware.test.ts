@@ -175,4 +175,28 @@ describe('config.matcher', () => {
   ])('AC-002.7 %s는 middleware를 거치지 않는다', (path) => {
     expect(matches(path)).toBe(false)
   })
+
+  // helper-direct REQ-10811(design.md 5.3): 도우미가 로그인 없이 새 판 알림 파일(public/helper-update/latest.json)을 읽는다
+  // → helper-update/ 아래는 middleware(로그인으로 돌리기)를 거치지 않는다
+  it.each(['/helper-update/latest.json', '/helper-update/latest.json?t=1'])(
+    'AC-10811.3 %s는 middleware를 거치지 않는다(로그인 안 해도 /login으로 돌리지 않고 파일을 준다)',
+    (path) => {
+      expect(matches(path)).toBe(false)
+    },
+  )
+
+  // 빼는 것은 helper-update/로 시작하는 경로뿐이다 — 비슷한 이름·다른 곳의 같은 이름·다른 화면은 그대로 거친다
+  it.each([
+    '/helper-update',
+    '/helper-updatex/latest.json',
+    '/x/helper-update/latest.json',
+    '/Helper-Update/latest.json',
+    '/dashboard',
+    '/login',
+    '/settings',
+    '/admin',
+    '/api/ai/analyze',
+  ])('AC-10811.3 %s는 그대로 middleware를 거친다', (path) => {
+    expect(matches(path)).toBe(true)
+  })
 })

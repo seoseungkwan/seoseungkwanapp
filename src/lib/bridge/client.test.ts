@@ -918,3 +918,382 @@ describe('AC-9715.3 리비짓 명령: 답 모양과 부르는 길', () => {
     expectTypeOf<SendResult<'revisit.push'>>().toEqualTypeOf<{ id: string; count: number }>()
   })
 })
+
+// ── 바로 잇기(spec helper-direct REQ-10804·REQ-10806): 확장이 없으면 도우미 창구 웹소켓 ──────────────────
+
+// 가짜 웹소켓: 전역 WebSocket 자리에 넣는다(vi.stubGlobal). 웹이 보낸 글을 모으고, 시험이 도우미 창구의 열림·답·끊김을 흉내 낸다
+class FakeSocket {
+  static made: FakeSocket[] = []
+  readonly url: unknown
+  readonly extra: unknown[]
+  sent: string[] = []
+  closed = false
+  private isOpen = false
+  onopen: ((event: unknown) => void) | null = null
+  onmessage: ((event: { data: unknown }) => void) | null = null
+  onerror: ((event: unknown) => void) | null = null
+  onclose: ((event: unknown) => void) | null = null
+
+  constructor(url: unknown, ...extra: unknown[]) {
+    this.url = url
+    this.extra = extra
+    FakeSocket.made.push(this)
+  }
+  // 진짜 웹소켓처럼 열리기 전 send는 던진다(InvalidStateError)
+  send(text: unknown) {
+    if (!this.isOpen) throw new Error('InvalidStateError: Still in CONNECTING state.')
+    this.sent.push(text as string)
+  }
+  close() {
+    this.closed = true
+  }
+  /** 창구가 받아 주었다 */
+  open() {
+    this.isOpen = true
+    this.onopen?.({})
+  }
+  /** 열리기 전 실패(도우미 없음·꺼짐·크롬 거절): 진짜 웹소켓은 error 다음 close */
+  fail() {
+    this.onerror?.({})
+    this.onclose?.({ code: 1006 })
+  }
+  /** 도우미가 글 메시지 하나를 보냈다 */
+  reply(m: unknown) {
+    this.onmessage?.({ data: typeof m === 'string' ? m : JSON.stringify(m) })
+  }
+  /** 열린 뒤 끊겼다 */
+  drop() {
+    this.isOpen = false
+    this.onclose?.({ code: 1006 })
+  }
+  sentJson(): Record<string, unknown>[] {
+    return this.sent.map((s) => JSON.parse(s) as Record<string, unknown>)
+  }
+  last() {
+    const all = this.sentJson()
+    return all[all.length - 1]
+  }
+}
+
+const DIRECT_HELLO = { helperVersion: LATEST_HELPER, protocol: 1, link: 'direct' }
+
+function setupDirect(opts: { direct?: 'granted' | 'prompt' | 'denied' | 'unknown'; allowPrompt?: boolean; runtime?: ChromeRuntimeLike } = {}) {
+  FakeSocket.made = []
+  vi.stubGlobal('WebSocket', FakeSocket)
+  const { sink, calls } = fakeSink()
+  let n = 0
+  const bridge = connectBridge({ runtime: opts.runtime, sink, newId: () => `req-${++n}`, direct: opts.direct, allowPrompt: opts.allowPrompt })
+  const states: BridgeState[] = []
+  bridge.onState((s) => states.push(s))
+  return { bridge, sink, calls, states, socket: () => FakeSocket.made[FakeSocket.made.length - 1] }
+}
+
+async function readyDirect(opts: { direct?: 'granted' | 'prompt' | 'unknown'; allowPrompt?: boolean } = { direct: 'granted' }) {
+  const t = setupDirect(opts)
+  const hello = t.bridge.hello()
+  t.socket().open()
+  t.socket().reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+  await hello
+  return t
+}
+
+describe('REQ-10804 웹 통로가 두 길 중 하나를 고른다', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('AC-10804.1: chrome.runtime이 있으면 지금처럼 확장 길(EXTENSION_ID)로 잇고 웹소켓은 열지 않는다(허용됨·묻기 허용이어도)', async () => {
+    const fake = fakeRuntime()
+    const t = setupDirect({ runtime: fake.runtime, direct: 'granted', allowPrompt: true })
+    expect(fake.ids).toEqual([EXTENSION_ID])
+    expect(FakeSocket.made).toEqual([])
+    expect(t.bridge.state()).toBe('connecting')
+    const hello = t.bridge.hello()
+    fake.ports[0].reply({ v: 1, id: 'req-1', type: 'result', data: HELLO_DATA })
+    await expect(hello).resolves.toEqual({ state: 'ready', helperVersion: LATEST_HELPER, extensionVersion: '0.1.0', helperUpdateAvailable: false })
+    expect(FakeSocket.made).toEqual([])
+  })
+
+  it('AC-10804.1: chrome.runtime이 있는데 확장이 곧바로 끊겨도(lastError) 바로 잇기로 넘어가지 않고 no-extension이다', async () => {
+    const fake = fakeRuntime()
+    const t = setupDirect({ runtime: fake.runtime, direct: 'granted' })
+    const hello = t.bridge.hello()
+    fake.drop(fake.ports[0], 'Could not establish connection. Receiving end does not exist.')
+    await expect(hello).resolves.toEqual({ state: 'no-extension', helperUpdateAvailable: false })
+    expect(FakeSocket.made).toEqual([])
+  })
+
+  it('AC-10804.2: 확장이 없고 허용됨이면 HELPER_URL(ws://127.0.0.1:47613)로 웹소켓 하나만 열고(다른 인자 없음) 상태는 connecting', () => {
+    const t = setupDirect({ direct: 'granted' })
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(t.socket().url).toBe('ws://127.0.0.1:47613')
+    expect(t.socket().extra).toEqual([])
+    expect(t.bridge.state()).toBe('connecting')
+  })
+
+  it('AC-10804.2: 열리기 전에 부른 hello는 열린 뒤 봉투 {v, id, cmd, args} JSON 글 하나로 보낸다', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    expect(t.socket().sent).toEqual([])
+    t.socket().open()
+    expect(t.socket().sent).toEqual([JSON.stringify({ v: 1, id: 'req-1', cmd: 'hello', args: {} })])
+    t.socket().reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+    await expect(hello).resolves.toEqual({ state: 'ready', helperVersion: LATEST_HELPER, link: 'direct', helperUpdateAvailable: false })
+    expect(t.bridge.state()).toBe('ready')
+    expect(t.states).toEqual(['ready'])
+  })
+
+  it('AC-10804.2: 크롬이 허용 이름을 모르면(unknown, 옛 크롬) 연다', async () => {
+    const t = await readyDirect({ direct: 'unknown' })
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(t.bridge.state()).toBe('ready')
+  })
+
+  it('AC-10804.2: 환자 자료 조각은 확장 길과 같이 순서를 보고 sink로 넘기고 부른 쪽에는 {id, count}만 준다', async () => {
+    const t = await readyDirect()
+    const p = t.bridge.stream('claim.month', { from: '2026-10-01', to: '2026-10-31' })
+    expect(t.socket().last()).toEqual({ v: 1, id: 'req-2', cmd: 'claim.month', args: { from: '2026-10-01', to: '2026-10-31' } })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: PATIENT_JSON_PART1 })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'chunk', seq: 1, data: PATIENT_JSON_PART2 })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'end', count: 2, bytes: 120, sha256: SHA })
+    const result = await p
+    expect(result).toEqual({ id: 'req-2', count: 2 })
+    expect(JSON.stringify(result)).not.toContain('가상환자01')
+    expect(t.calls).toEqual([
+      ['chunk', 'req-2', 0, PATIENT_JSON_PART1],
+      ['chunk', 'req-2', 1, PATIENT_JSON_PART2],
+      ['end', 'req-2', 2, 120, SHA],
+    ])
+  })
+
+  it('AC-10804.2: 조각 순서가 틀리면 E-BRIDGE-BAD-REPLY이고 sink.abort(확장 길과 같다)', async () => {
+    const t = await readyDirect()
+    const p = t.bridge.stream('sam.latest', {})
+    t.socket().reply({ v: 1, id: 'req-2', type: 'chunk', seq: 1, data: PATIENT_JSON_PART1 })
+    expect(await rejectCode(p)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.calls).toEqual([['abort', 'req-2', 'E-BRIDGE-BAD-REPLY']])
+  })
+
+  it('AC-10804.2: 숫자 명령 답 모양 검사·도우미 오류 번호·bit.input 진행 숫자가 확장 길과 같다', async () => {
+    const t = await readyDirect()
+    const register = t.bridge.call('bit.register', {})
+    t.socket().reply({ v: 1, id: 'req-2', type: 'result', data: { registered: true } })
+    await expect(register).resolves.toEqual({ registered: true })
+    const bad = t.bridge.call('bit.register', {})
+    t.socket().reply({ v: 1, id: 'req-3', type: 'result', data: { registered: true, extra: 1 } })
+    expect(await rejectCode(bad)).toBe('E-BRIDGE-BAD-REPLY')
+    const failed = t.bridge.call('bit.check', {})
+    t.socket().reply({ v: 1, id: 'req-4', type: 'error', code: 'E-BIT-NOT-FOUND' })
+    expect(await rejectCode(failed)).toBe('E-BIT-NOT-FOUND')
+    const seen: unknown[] = []
+    t.bridge.onProgress((x) => seen.push(x))
+    const input = t.bridge.send('bit.input', '{"items":[]}')
+    expect(t.socket().last()).toEqual({ v: 1, id: 'req-5', cmd: 'bit.input', args: { payload: '{"items":[]}' } })
+    t.socket().reply({ v: 1, id: 'req-5', type: 'progress', done: 1, total: 2 })
+    t.socket().reply({ v: 1, id: 'req-5', type: 'end', count: 0, bytes: 0, sha256: SHA })
+    await expect(input).resolves.toEqual({ id: 'req-5', count: 0 })
+    expect(seen).toEqual([{ id: 'req-5', done: 1, total: 2 }])
+  })
+
+  it('AC-10804.2: JSON이 아닌 글·글이 아닌 메시지는 버리고 연결은 그대로다', async () => {
+    const t = await readyDirect()
+    const p = t.bridge.call('bit.register', {})
+    t.socket().reply('{not json')
+    t.socket().onmessage?.({ data: new Uint8Array([1, 2, 3]) })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'result', data: { registered: false } })
+    await expect(p).resolves.toEqual({ registered: false })
+    expect(t.bridge.state()).toBe('ready')
+  })
+
+  it('AC-10804.2·AC-10806.2: 바로 잇기에 확장 모양(네 칸) hello가 오면 E-BRIDGE-BAD-REPLY로 거절한다', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    t.socket().open()
+    t.socket().reply({ v: 1, id: 'req-1', type: 'result', data: HELLO_DATA })
+    expect(await rejectCode(hello)).toBe('E-BRIDGE-BAD-REPLY')
+    expect(t.bridge.state()).toBe('connecting')
+  })
+
+  it('AC-10804.3: 웹소켓이 열리지 않으면(도우미 없음·꺼짐) no-helper, 기다리던 hello도 no-helper로 끝나고 다시 열지 않는다', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    t.socket().fail()
+    await expect(hello).resolves.toEqual({ state: 'no-helper', helperUpdateAvailable: false })
+    expect(t.bridge.state()).toBe('no-helper')
+    expect(t.states).toEqual(['no-helper'])
+    await expect(t.bridge.hello()).resolves.toEqual({ state: 'no-helper', helperUpdateAvailable: false })
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-HELPER-MISSING')
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(() => t.bridge.close()).not.toThrow()
+  })
+
+  it('AC-10804.3: new WebSocket이 던져도 no-helper이고 던지지 않는다', () => {
+    FakeSocket.made = []
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor() {
+          throw new Error('SecurityError')
+        }
+      },
+    )
+    const bridge = connectBridge({ runtime: undefined, sink: fakeSink().sink, direct: 'granted' })
+    expect(bridge.state()).toBe('no-helper')
+  })
+
+  it('AC-10804.4: 열려 있던 연결이 끊기면 기다리던 요청마다 E-HELPER-MISSING(조각 요청은 sink.abort), 상태는 disconnected', async () => {
+    const t = await readyDirect()
+    const small = t.bridge.call('bit.check', {})
+    const big = t.bridge.stream('claim.month', { from: '2026-10-01', to: '2026-10-31' })
+    const save = t.bridge.send('store.save', '{}')
+    t.socket().reply({ v: 1, id: 'req-3', type: 'chunk', seq: 0, data: PATIENT_JSON_PART1 })
+    t.socket().drop()
+    expect(await rejectCode(small)).toBe('E-HELPER-MISSING')
+    expect(await rejectCode(big)).toBe('E-HELPER-MISSING')
+    expect(await rejectCode(save)).toBe('E-HELPER-MISSING')
+    expect(t.calls).toEqual([
+      ['chunk', 'req-3', 0, PATIENT_JSON_PART1],
+      ['abort', 'req-3', 'E-HELPER-MISSING'],
+    ])
+    expect(t.bridge.state()).toBe('disconnected')
+    // 끊긴 뒤의 요청은 보내지 않는다(확장 길과 같다)
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-BRIDGE-DISCONNECTED')
+    expect(await rejectCode(t.bridge.hello())).toBe('E-BRIDGE-DISCONNECTED')
+  })
+
+  it('AC-10804.4: 오류(error) 다음 닫힘(close)이 와도 한 번만 끝낸다', async () => {
+    const t = await readyDirect()
+    const small = t.bridge.call('bit.check', {})
+    t.socket().fail()
+    expect(await rejectCode(small)).toBe('E-HELPER-MISSING')
+    expect(t.states).toEqual(['ready', 'disconnected'])
+  })
+
+  it('AC-10804.4: 창구가 E-BRIDGE-BUSY(id 빈 글자)를 주고 닫으면 busy이고 hello도 busy로 끝난다(확장 길과 같다)', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    t.socket().open()
+    t.socket().reply({ v: 1, id: '', type: 'error', code: 'E-BRIDGE-BUSY' })
+    t.socket().drop()
+    await expect(hello).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
+    expect(t.bridge.state()).toBe('busy')
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-BRIDGE-BUSY')
+    await expect(t.bridge.hello()).resolves.toEqual({ state: 'busy', helperUpdateAvailable: false })
+  })
+
+  it('AC-10804.4: close()는 웹소켓을 닫고 기다리던 요청을 E-BRIDGE-DISCONNECTED로 끝낸다(확장 길 close와 같다)', async () => {
+    const t = await readyDirect()
+    const big = t.bridge.stream('claim.memos', { from: '2026-10-01', to: '2026-10-31' })
+    t.bridge.close()
+    expect(t.socket().closed).toBe(true)
+    expect(await rejectCode(big)).toBe('E-BRIDGE-DISCONNECTED')
+    expect(t.calls).toEqual([['abort', 'req-2', 'E-BRIDGE-DISCONNECTED']])
+    expect(t.bridge.state()).toBe('disconnected')
+    // 닫은 뒤 늦게 온 닫힘·답은 버린다
+    t.socket().drop()
+    expect(t.states).toEqual(['ready', 'disconnected'])
+  })
+
+  it('AC-10804.4: 열리기 전에 close()해도 던지지 않고 기다리던 hello는 E-BRIDGE-DISCONNECTED, 늦게 열려도 아무것도 보내지 않는다', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    t.bridge.close()
+    expect(t.socket().closed).toBe(true)
+    expect(await rejectCode(hello)).toBe('E-BRIDGE-DISCONNECTED')
+    t.socket().open()
+    expect(t.socket().sent).toEqual([])
+    expect(t.bridge.state()).toBe('disconnected')
+  })
+
+  it('AC-10804.5: 뒤에서 도는 화면(allowPrompt 없음)은 허용 상태가 prompt면 웹소켓을 열지 않고 no-helper', async () => {
+    const t = setupDirect({ direct: 'prompt' })
+    expect(FakeSocket.made).toEqual([])
+    expect(t.bridge.state()).toBe('no-helper')
+    await expect(t.bridge.hello()).resolves.toEqual({ state: 'no-helper', helperUpdateAvailable: false })
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-HELPER-MISSING')
+    expect(() => t.bridge.close()).not.toThrow()
+  })
+
+  it.each([undefined, true])('AC-10804.5·AC-10804.6: 허용 상태가 denied면 (allowPrompt %s) 웹소켓을 열지 않고 not-allowed', async (allowPrompt) => {
+    const t = setupDirect({ direct: 'denied', allowPrompt })
+    expect(FakeSocket.made).toEqual([])
+    expect(t.bridge.state()).toBe('not-allowed')
+    await expect(t.bridge.hello()).resolves.toEqual({ state: 'not-allowed', helperUpdateAvailable: false })
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-HELPER-MISSING')
+  })
+
+  it('AC-10804.5: 바로 잇기 옵션을 넘기지 않은 화면(아직 잇지 않은 곳)은 웹소켓을 열지 않는다(지금처럼 no-extension)', async () => {
+    const t = setupDirect({})
+    expect(FakeSocket.made).toEqual([])
+    expect(t.bridge.state()).toBe('no-extension')
+    await expect(t.bridge.hello()).resolves.toEqual({ state: 'no-extension', helperUpdateAvailable: false })
+  })
+
+  it('AC-10804.6: 연결 화면(allowPrompt)은 prompt여도 웹소켓을 열고, 열리기 전까지 asking → 열리면 connecting → hello 뒤 ready', async () => {
+    const t = setupDirect({ direct: 'prompt', allowPrompt: true })
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(t.socket().url).toBe('ws://127.0.0.1:47613')
+    expect(t.bridge.state()).toBe('asking')
+    // 묻는 동안 명령은 보내지 않는다(연결 중과 같다)
+    expect(await rejectCode(t.bridge.call('bit.check', {}))).toBe('E-BRIDGE-REJECTED')
+    const hello = t.bridge.hello()
+    t.socket().open()
+    expect(t.bridge.state()).toBe('connecting')
+    t.socket().reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+    expect((await hello).state).toBe('ready')
+    expect(t.states).toEqual(['connecting', 'ready'])
+  })
+
+  it('AC-10804.6: 묻는 중에 크롬이 막으면(열리지 않음) no-helper', async () => {
+    const t = setupDirect({ direct: 'prompt', allowPrompt: true })
+    const hello = t.bridge.hello()
+    t.socket().fail()
+    await expect(hello).resolves.toEqual({ state: 'no-helper', helperUpdateAvailable: false })
+    expect(t.states).toEqual(['no-helper'])
+  })
+})
+
+describe('REQ-10806 바로 잇기 판 확인', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('AC-10806.1: 바로 잇기 hello는 확장 판을 보지 않고 도우미 판만 본다: 최신이면 ready + link direct, 확장 판 칸 없음', async () => {
+    const t = await readyDirect()
+    const again = t.bridge.hello()
+    t.socket().reply({ v: 1, id: 'req-2', type: 'result', data: DIRECT_HELLO })
+    const h = await again
+    expect(h).toEqual({ state: 'ready', helperVersion: LATEST_HELPER, link: 'direct', helperUpdateAvailable: false })
+    expect('extensionVersion' in h).toBe(false)
+  })
+
+  it('AC-10806.1: 바로 잇기 hello의 도우미가 최소보다 낮으면 update-helper, 최신보다 낮으면 ready + 새 도우미 알림', async () => {
+    const low = setupDirect({ direct: 'granted' })
+    const h1 = low.bridge.hello()
+    low.socket().open()
+    low.socket().reply({ v: 1, id: 'req-1', type: 'result', data: { ...DIRECT_HELLO, helperVersion: '0.0.9' } })
+    expect(await h1).toEqual({ state: 'update-helper', helperVersion: '0.0.9', link: 'direct', helperUpdateAvailable: false })
+    expect(low.bridge.state()).toBe('update-helper')
+
+    const older = setupDirect({ direct: 'granted' })
+    const h2 = older.bridge.hello()
+    older.socket().open()
+    older.socket().reply({ v: 1, id: 'req-1', type: 'result', data: { ...DIRECT_HELLO, helperVersion: '0.6.0' } })
+    expect(await h2).toEqual({ state: 'ready', helperVersion: '0.6.0', link: 'direct', helperUpdateAvailable: true })
+  })
+
+  it('AC-10806.1: 바로 잇기 hello의 protocol이 다르면 update-helper(확장이 없으니 update-extension은 나오지 않는다)', async () => {
+    const t = setupDirect({ direct: 'granted' })
+    const hello = t.bridge.hello()
+    t.socket().open()
+    t.socket().reply({ v: 1, id: 'req-1', type: 'result', data: { ...DIRECT_HELLO, protocol: 2 } })
+    expect((await hello).state).toBe('update-helper')
+  })
+
+  it('AC-10806.2: 확장 길에 바로 잇기 모양(세 칸) hello가 오면 E-BRIDGE-BAD-REPLY로 거절한다', async () => {
+    const t = setup()
+    const hello = t.bridge.hello()
+    t.port.reply({ v: 1, id: 'req-1', type: 'result', data: DIRECT_HELLO })
+    expect(await rejectCode(hello)).toBe('E-BRIDGE-BAD-REPLY')
+  })
+})

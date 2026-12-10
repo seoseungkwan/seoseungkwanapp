@@ -128,7 +128,7 @@ describe('AC-8504.1 모든 경로 connect-src에 구글 코드 두 origin', () =
     async (path) => {
       vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
       const csp = (await headersFor(path))['Content-Security-Policy']!
-      expect(directives(csp)['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT])
+      expect(directives(csp)['connect-src']).toEqual(["'self'", SUPABASE, ...GOOGLE_CONNECT, 'ws://127.0.0.1:47613'])
     },
   )
 })

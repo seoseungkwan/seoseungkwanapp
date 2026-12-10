@@ -118,7 +118,7 @@ public static class InputCommands
         {
             Chunker.Send(sink, request.Id, outcome.ToJson(services.NoAsk.IsOn));
         }
-        catch (Exception e) when (IsClosedOutput(e))
+        catch (Exception e) when (IsClosedOutput(e) || e is ReplyGoneException)
         {
             // 보낼 곳이 닫혔다. 결과는 이미 작업 저장에 있다
         }
@@ -194,14 +194,21 @@ public static class InputCommands
 
         public bool OutputClosed { get; private set; }
 
+        /// <summary>창구 연결이 끊겼다(AC-10803.1): 답만 그만 보내고 입력은 HostSignal(30분)이 정할 때까지 이어 간다</summary>
+        private bool replyGone;
+
         public void Report(int done, int total)
         {
             window ??= openWindow(total);
             window.Update(done, total);
-            if (OutputClosed) return;
+            if (OutputClosed || replyGone) return;
             try
             {
                 sink.Send(Envelope.Progress(requestId, done, total));
+            }
+            catch (ReplyGoneException)
+            {
+                replyGone = true;
             }
             catch (Exception e) when (IsClosedOutput(e))
             {

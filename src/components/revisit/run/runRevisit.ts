@@ -1,5 +1,5 @@
 import { addDays, addMonthsToDay, isYmd } from '@/lib/analytics/dates'
-import { compareVersions } from '@/lib/bridge/handshake'
+import { compareVersions, extensionOk } from '@/lib/bridge/handshake'
 import { REVISIT_EXTENSION, REVISIT_HELPER } from '@/lib/bridge/versions'
 import type { ScreenBridge } from '@/lib/bridge/workerSink'
 import { readPushReply, readStatus } from '@/lib/revisit/reply'
@@ -129,7 +129,8 @@ const isOld = (version: string | undefined, min: string) => typeof version !== '
 /** hello → 넣을 수 있으면 null, 아니면 그 끝(AC-9710.3 · AC-9704.4). 판 글자를 모르면 옛 판으로 친다 */
 export function helloGate(hello: HelloResult): RunOutcome | null {
   const helper = isOld(hello.helperVersion, REVISIT_HELPER)
-  const extension = isOld(hello.extensionVersion, REVISIT_EXTENSION)
+  // 바로 잇기(확장 없음)면 확장 판은 보지 않는다(spec helper-direct AC-10806.1)
+  const extension = !extensionOk(hello, REVISIT_EXTENSION)
   switch (hello.state) {
     case 'ready':
       return helper || extension ? { state: 'old', helper, extension } : null
@@ -139,6 +140,7 @@ export function helloGate(hello: HelloResult): RunOutcome | null {
       return { state: 'old', helper, extension: true }
     case 'no-extension':
     case 'no-helper':
+    case 'not-allowed': // 크롬에서 막힘(바로 잇기) — 도우미 없음과 같다
       return { state: 'no-helper' }
     default:
       return { state: 'lane-busy' }

@@ -13,7 +13,7 @@ import { ReportBlock } from '@/components/dashboard/summary/ReportBlock'
 import { isConnected, type OlderDays, type SummarySource } from '@/components/dashboard/summary/source'
 import { useReadOnly } from '@/components/shell/viewing'
 import { addDays, compareYmd } from '@/lib/analytics/dates'
-import type { ChromeRuntimeLike } from '@/types/bridge'
+import { canReachHelper, chromeRuntime } from '@/lib/helperLink/connect'
 import type { Honorific } from '@/types/clinicProfile'
 import type { ErrorCode } from '@/types/errors'
 import type { DayPayload } from '@/types/payload'
@@ -24,7 +24,7 @@ import { readBitDays, type ReadResult } from './readBitDays'
 import type { DashboardGroups } from './rxGroups'
 
 // 비트에서 읽어 대시보드를 그리는 화면 (bit-dashboard REQ-601, design.md '### 화면', 시안 docs/mockups/bit-dashboard/gen.py state_body).
-// 서버가 그린 첫 모양은 initial 그대로이고, 효과 안에서 chrome.runtime이 있을 때만 읽는다. 화면 상태에는 일 숫자만 담고 서버로 아무것도 보내지 않는다(AC-601.9).
+// 서버가 그린 첫 모양은 initial 그대로이고, 효과 안에서 chrome.runtime이 있거나 크롬 허용이 된(바로 잇기) 때만 읽는다. 화면 상태에는 일 숫자만 담고 서버로 아무것도 보내지 않는다(AC-601.9).
 // 고른 날은 여기 상태 하나다(design.md '### 날짜 고르기'). 주소·저장소에 두지 않아 새로 열면 오늘이고, 이미 읽은 숫자로 그려 비트를 다시 읽지 않는다(AC-605.6)
 // 통계 탭 묶음(groups)은 LiveDashboard가 읽어 넘긴다. 비트 읽기에 묶음 정의를 싣고(AC-606.7), 처방 상위는 그 묶음으로 센다(AC-606.1·AC-606.5).
 // 묶음을 아직 읽는 중('pending')이면 저장 숫자로 먼저 그리고 비트 읽기만 묶음이 끝날 때까지 미룬다(dashboard-ux AC-2701.2).
@@ -42,6 +42,9 @@ import type { DashboardGroups } from './rxGroups'
 //   그 읽기의 '읽는 중'·답·실패가 화면에 남지 않는다(AC-8811.9). 처음 날은 오늘 이하 가장 늦은 저장된 날(AC-8811.3), 머리 줄은 의사랑 모양(AC-8811.2),
 //   일별 현황·보고 문장·기간별 흐름은 셀 수 없는 칸만 안내(AC-8811.4·AC-8811.5), AI 요약은 지금 자리 그대로(AC-8811.8)다.
 //   올리기 칸은 uisUpload(그리는 함수, TASK-7이 LiveDashboard에서 넘김)로 머리 줄 아래(folded)·시작 칸(open)에 그린다. 보는 중이면 부르지 않는다(AC-8811.6)
+// 확장 없이 바로 잇기(spec helper-direct AC-10813.1): 확장이 없어도 크롬 허용이 granted(또는 옛 크롬 unknown)면 runtime 없이 읽는다(readBitDays가 창구로 잇는다).
+//   허용은 묻기만 하고(canReachHelper — 크롬 묻는 창 없음) 답이 온 뒤 읽는다. prompt·denied면 읽지 않아 지금 확장 없을 때처럼 연결 안내다.
+//   [비트에서 다시 읽기]를 보일지(bitReadable)도 그 답으로 바꾼다 — 서버 그림·첫 그림은 지금처럼 거짓이고 답이 오면 다시 그린다. 누를 때마다 다시 묻는다
 
 /** 묶음을 주지 않으면 묶음 없음 */
 const NO_GROUPS: DashboardGroups = { lines: [], defs: [] }
@@ -69,6 +72,9 @@ type Status =
   /** readAt: 비트에서 읽은 시각(저장 숫자면 null). reading: 숫자를 둔 채 다시 읽는 중. code: 다시 읽기 실패. unreadable: 직접 눌렀는데 이 PC에서 읽을 수 없음 */
   | { kind: 'data'; days: readonly DayPayload[]; readAt: number | null; reading: boolean; code: ErrorCode | null; unreadable: boolean }
 
+/** 이 PC에서 읽을 수 없음(확장 없고 크롬 허용도 안 됨) */
+const NOT_READY: ReadResult = { kind: 'not-ready' }
+
 function firstStatus(initial: SummarySource): Status {
   return isConnected(initial) ? { kind: 'data', days: initial.days, readAt: null, reading: false, code: null, unreadable: false } : { kind: 'idle' }
 }
@@ -84,13 +90,8 @@ function finishRead(status: Status, result: ReadResult, now: number, pressed: bo
   return code === null ? { kind: 'idle' } : { kind: 'failed', code }
 }
 
-/** 크롬은 우리 확장(externally_connectable)이 있는 PC 크롬에서만 웹 페이지에 chrome.runtime을 준다 */
-function chromeRuntime(): ChromeRuntimeLike | undefined {
-  return (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
-}
-
-// 이 브라우저에서 비트를 읽을 수 있는지(chrome.runtime 있음, AC-2701.7). 서버 그림은 모르므로 false(연결 안내)이고 붙은 뒤에 바꾼다(어긋남 없음).
-// 페이지가 떠 있는 동안 확장이 생기거나 없어지는 것은 따라가지 않는다(새로 열면 다시 본다)
+// 이 브라우저에서 확장으로 비트를 읽을 수 있는지(chrome.runtime 있음, AC-2701.7). 서버 그림은 모르므로 false(연결 안내)이고 붙은 뒤에 바꾼다(어긋남 없음).
+// 페이지가 떠 있는 동안 확장이 생기거나 없어지는 것은 따라가지 않는다(새로 열면 다시 본다). 확장이 없을 때 바로 잇기는 허용 답(directReach)으로 본다
 const noSubscribe = () => () => {}
 const hasRuntime = () => chromeRuntime() !== undefined
 const serverHasRuntime = () => false
@@ -172,7 +173,10 @@ export function BitDashboard({
     setShownInitial(initial)
     setStatus((current) => adoptSaved(current, initial))
   }
-  const bitReadable = useSyncExternalStore(noSubscribe, hasRuntime, serverHasRuntime)
+  const hasExtension = useSyncExternalStore(noSubscribe, hasRuntime, serverHasRuntime)
+  // 확장 없이 크롬 허용이 된 PC(AC-10813.1). 물어야 알아 처음은 거짓이다(서버 그림과 같다)
+  const [directReach, setDirectReach] = useState(false)
+  const bitReadable = hasExtension || directReach
   const readOnly = useReadOnly()
   const clinic = useClinicProfile()
   const honorific = clinic.profile.honorific
@@ -192,6 +196,17 @@ export function BitDashboard({
   })
   // 묶음 읽기가 끝났다(왔음·읽지 못함·10초 한도). 끝나기 전에는 비트 읽기를 시작하지 않는다(묶음 정의를 실어야 한다, AC-606.7·AC-2701.2)
   const groupsSettled = groups !== 'pending'
+  // 확장이 없으면 붙은 뒤 한 번 허용을 묻는다(크롬 묻는 창 없음). 읽기를 기다리는 동안에도 머리 줄 단추가 맞게 보인다
+  useEffect(() => {
+    if (chromeRuntime()) return
+    let live = true
+    void canReachHelper().then((reach) => {
+      if (live) setDirectReach(reach)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
   // 연 채 날이 지나 고른 날이 범위 밖이 되면 오늘로 돌아간다(AC-605.5).
   // 다른 의원을 보는 중이면 처음 날은 어제다: 저절로 올림은 어제까지라 오늘 숫자는 아직 없다(admin-view 시안 ?s=viewing — 11월 23일로 열림)
   // 의사랑 의원은 오늘 이하 가장 늦은 저장된 날로 연다(AC-8811.3: 엑셀은 진료를 마친 뒤 올려 오늘 줄이 없을 때가 많다)
@@ -210,15 +225,26 @@ export function BitDashboard({
     const pressed = pressedNow.current
     pressedNow.current = false
     const runtime = chromeRuntime()
-    if (!runtime) return
     const leaving = new AbortController()
-    setStatus(startRead)
-    void readBitDays({ runtime, createWorker: createStatsWorker, today, signal: leaving.signal, groups: groupDefs.current }).then((result) => {
-      // 떠났거나 개발 모드가 효과를 다시 돌렸다: 취소한 읽기의 답은 쓰지 않는다
-      if (leaving.signal.aborted) return
-      setStatus((current) => finishRead(current, result, Date.now(), pressed))
-      if (result.kind === 'days') bitLoaded.current?.()
-    })
+    const read = () => {
+      setStatus(startRead)
+      void readBitDays({ runtime, createWorker: createStatsWorker, today, signal: leaving.signal, groups: groupDefs.current }).then((result) => {
+        // 떠났거나 개발 모드가 효과를 다시 돌렸다: 취소한 읽기의 답은 쓰지 않는다
+        if (leaving.signal.aborted) return
+        setStatus((current) => finishRead(current, result, Date.now(), pressed))
+        if (result.kind === 'days') bitLoaded.current?.()
+      })
+    }
+    if (runtime) read()
+    else {
+      // 확장 없음(AC-10813.1): 크롬 허용을 묻기만 하고 granted·unknown이면 바로 잇기로 읽는다. 아니면 읽지 않는다(직접 눌렀으면 '읽을 수 없음')
+      void canReachHelper().then((reach) => {
+        if (leaving.signal.aborted) return
+        setDirectReach(reach)
+        if (reach) read()
+        else if (pressed) setStatus((current) => finishRead(current, NOT_READY, Date.now(), true))
+      })
+    }
     return () => leaving.abort()
   }, [today, attempt, groupsSettled, readOnly, isUis])
 

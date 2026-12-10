@@ -290,6 +290,20 @@ describe('bitLane: 화면 통로 빌리기 (google-link AC-8513.4)', () => {
     expect(Object.keys(borrowed).sort()).toEqual(['call', 'extensionVersion', 'helperVersion'])
   })
 
+  it("AC-10806.1: 바로 잇기 화면(hello link 'direct')이 빌려주면 빌린 통로에 link 'direct'가 함께 오고 확장 판은 null이다", () => {
+    const l = createBitLane()
+    l.lendScreenCall({ ...lent({ helperVersion: '0.19.0' }), extensionVersion: null, link: 'direct' })
+    const borrowed = l.borrowScreenCall()!
+    expect(borrowed).toMatchObject({ helperVersion: '0.19.0', extensionVersion: null, link: 'direct' })
+    expect(Object.keys(borrowed).sort()).toEqual(['call', 'extensionVersion', 'helperVersion', 'link'])
+  })
+
+  it('AC-10806.1: 확장 길 화면(link 없음)이 빌려주면 빌린 통로에 link 칸이 없다(지금 그대로)', () => {
+    const l = createBitLane()
+    l.lendScreenCall({ ...lent(), link: undefined })
+    expect('link' in l.borrowScreenCall()!).toBe(false)
+  })
+
   it('AC-8513.4: 화면이 보내는 중인 요청·스트림이 있으면(busy) 빌리지 않는다(null)', () => {
     const l = createBitLane()
     let busy = true
