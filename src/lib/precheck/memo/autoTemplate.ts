@@ -108,7 +108,7 @@ export function codeName(phrases: Phrases, code: string): string {
 }
 
 /** 연골주사 약 이름(엔진 CARTILAGE_NAME과 같은 말) */
-const CARTILAGE_NAME = /아라간|히알|하이알|hyal|연골\s*주사/i
+const CARTILAGE_NAME = /아라간|히알(?!루?로니다제|우로니다제)|하이알(?!루?로니다제)|hyal(?!uronidase)|연골\s*주사/i
 /** 그 진료 처방 가운데 연골주사 약 줄: 약 줄(k drug)이고 연골주사 표시가 참이거나, 표시가 없으면 이름이 연골주사 말 */
 function cartilageDrug(phrases: Phrases, rxCodes: readonly string[]): [string, MemoCode] | null {
   for (const code of rxCodes) {

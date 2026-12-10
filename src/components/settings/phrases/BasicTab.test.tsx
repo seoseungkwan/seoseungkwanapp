@@ -86,3 +86,11 @@ describe('AC-10717.7 한 줄 문장 틀 보기', () => {
     expect(document.body.textContent).toContain('보기: Rt MBB L4,5, FNB 시행함')
   })
 })
+
+describe('AC-10720.6 한 줄 문장 틀의 {차트시술}', () => {
+  it("AC-10720.6: 자동 채움 단추에 '{차트시술}'이 있고, '보기:'는 보기 값 'Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함'으로 채운다", () => {
+    render(<Harness start={withSentence('{차트시술}')} />)
+    within(screen.getByRole('group', { name: '한 줄 문장 틀 자동 채움 넣기' })).getByRole('button', { name: '{차트시술}' })
+    expect(document.body.textContent).toContain('보기: Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함')
+  })
+})

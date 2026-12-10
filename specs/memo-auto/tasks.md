@@ -133,6 +133,15 @@
 - TDD: required — 빈칸 진료가 증거에 듦, 저절로 맞추기만 빈칸 줄을 숫자 조건으로 배움(사람 고침은 그대로 건너뜀), firstDone 같음 0이면 다시(하루 한 번), 지어낸 묶음 병원에서 같음이 늘고 회차 숫자는 굳지 않음.
 - 차례: 5
 
+## TASK-16: 차트 시술 줄 그대로 · 안 쓰는 사유 문장 빼기 · 히알루로니다제
+- Phase: 5
+- REQ: REQ-10720
+- AC: AC-10720.1, AC-10720.2, AC-10720.3, AC-10720.4, AC-10720.5, AC-10720.6
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/phrases.ts, src/lib/precheck/memo/phrases.test.ts, src/lib/precheck/memo/autoTemplate.ts, src/workers/precheck/holeChoices.ts, src/workers/precheck/holeChoices.test.ts, src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.ts, src/lib/precheck/memo/autoCopy.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoTune.ts, src/lib/precheck/memo/autoTune.test.ts, src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoHoles.test.ts, src/lib/precheck/memo/autoCodes.test.ts, src/components/settings/phrases/constants.ts, src/components/settings/phrases/BasicTab.test.tsx
+- Tests: src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.test.ts, src/components/settings/phrases/BasicTab.test.tsx
+- TDD: required — `{차트시술}` 틀이 시술 줄 원래 글을 그대로 옮김(좌우 모양 안 입힘 · 시술 줄 없으면 줄마다), 히알루로니다제는 연골주사 아님, 사유를 안 쓰는 병원은 사유 칸 빼기 후보, 비트 메모가 차트 시술 줄인 병원은 '차트 시술 줄 그대로' 후보와 지어낸 하이튼튼 병원에서 묶음 진료가 글자까지 같아짐.
+- 차례: 5
+
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)
 - Phase: 5
 - REQ: REQ-10716

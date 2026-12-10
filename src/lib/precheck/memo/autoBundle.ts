@@ -45,8 +45,8 @@ export type BundleInput = {
 
 /** 빈 줄 없이 다듬은 메모 줄(normMemo) */
 const memoLines = (text: string) => normMemo(text).split('\n').filter(Boolean)
-/** 글에 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남았나(AC-10717.2) */
-const frozen = (text: string, words: SlotWords): boolean => !!text && toPattern(text, words) !== text
+/** 글에 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남았나(AC-10717.2). 빈칸 수는 견주지 않는다(손으로 친 겹빈칸, AC-10720.2) */
+const frozen = (text: string, words: SlotWords): boolean => !!text && toPattern(text, words) !== text.replace(/\s+/g, ' ').trim()
 /** 글 속 숫자: 칸 `{…}`을 빼고 아라비아 숫자 묶음, K-L · grade 줄이면 로마 숫자 I~IV 낱말도 */
 const numbersOf = (text: string): string[] =>
   text

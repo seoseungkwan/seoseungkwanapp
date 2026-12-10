@@ -136,6 +136,12 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - `learnLines({ …, holes: true })`(저절로 맞추기의 `readEvidence`만): 옛 줄 빈칸 표시 + 새 줄에 빈칸 표시 없음 + 새 줄 숫자가 모두 옛 줄에 있음이면 'hole'로 건너뛰지 않는다. 숫자 조건이 사람이 그 진료 값(레벨 · 회차)을 채운 고침을 막는다(값이 학습에 굳지 않게). 사람 고침 학습은 그대로.
 - `firstDone(state, today)`: 처음 만든 기록이 있고 visits > 0이고 (after > 0이거나, made 0이고 at이 오늘) — 같음 0으로 끝난 처음 만들기는 다음 불러오기에 다시 하되 아무것도 못 만들었으면 하루 한 번만.
 
+### 4-6. 차트 시술 줄 그대로 · 안 쓰는 사유 문장 빼기 (`src/lib/precheck/memo/autoCopy.ts` 새, 엔진, REQ-10720)
+- 까닭: 하이튼튼 세 번째 불러오기도 같음 0%. 비트 메모가 차트 시술 줄을 띄어쓰기까지 그대로 옮긴 글이었다(사진). 엔진은 줄을 다듬어(쉼표 앞 빈칸 지움 · '관절강내주사' → IA · 처방 이름 MRU 더함) 다시 짓는다. 2026-12-10 지어낸 병원(보내 준 지난 메모 모양 60번)도 지금 코드로 같음 0 → 0.
+- 엔진: 한 줄 문장 틀 칸(`TPL.sentence`)에 새 말 `{차트시술}`(이 칸에서만). 새 설정 칸을 만들지 않는다(ADR-071 '`phrases`에 새 칸 없음'). `sentenceMemo`가 시술 줄 원래 글을 채우고, `fullTextBody`는 이 틀이면 `styleSides`를 건너뛴다. 시술 줄이 없으면 줄 모드로 그린다(빈 메모 방지).
+- 저절로: `unusedReasonDrafts`(사유 칸마다) → `chartCopyDraft` 차례로 Runner(gate)에 넣는다. gate (가)~(라)는 그대로이고 '차트 시술 줄 그대로'는 그려 본 같음이 증거의 절반 이상일 때만 후보다. 넣은 뒤 묶음 한 문장(4-3)이 지금 틀 위에 묶음 학습(차트와 다르게 쓴 MBB 묶음)을 만든다. 묶음 학습의 굳은 값 검사(`frozen`)는 겹빈칸을 하나로 줄인 글과 견준다(손으로 친 겹빈칸이 '굳은 값'으로 잘못 걸려 MBB 묶음 학습이 모두 버려졌다 — 2026-12-10 지어낸 하이튼튼).
+- 히알루로니다제: 엔진 · `autoTemplate` · Worker `holeChoices`의 연골주사 이름 짐작에서 '히알' · 'hyal' 뒤가 효소 이름이면 빼는 부정 앞보기(`히알(?!루?로니다제|우로니다제)`, `hyal(?!uronidase)`)를 쓴다(`drugRoles.ts`와 같은 뜻).
+
 ## 5. 다듬기 · 물음 (`src/lib/precheck/memo/autoTune.ts`, REQ-10705)
 - `tuneLoad(input, engine)`: `input = { month, phrases, state, on, today, forbidden, stop }`.
 - 증거 = `evidenceVisits(month, phrases, state.changes, engine)`. 진료마다 `normMemo` 같음이면 '같음'. 다르면 `learnLines`로 줄을 가른다: `style`이 있는 줄 → (가) 모양 — 열쇠 = 그 칸 경로 + 새 값; `skip === null`인 시술 줄 → (나) 틀 — 엔진 칸(`templateFieldOf`) + `toEngineTemplate` 틀(처음 만들기 3)과 같음); 그 밖 skip(value · hole · drug · many · space · revert · personal · empty)은 배우지 않는다(차트 말 짝만 AC-10705.6으로 셈).

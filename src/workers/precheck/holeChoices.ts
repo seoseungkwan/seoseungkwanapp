@@ -10,7 +10,8 @@ export const PREV_MEMO_DAYS = 60
 const ROUND_MAX = 5
 const LEVEL_MAX = 5
 /** 연골주사 줄 낱말(엔진 CARTILAGE_SITE_WORD의 바탕과 같음). 병원 연골주사 약 이름은 terms로 더한다 */
-const CARTILAGE_WORD = /아라간|히알|하이알|hyal|연골\s*주사|\bIA\b|관절강|관절내/i
+/** 연골주사 말. 효소 히알루로니다제는 빼고(memo-auto AC-10720.4) */
+const CARTILAGE_WORD = /아라간|히알(?!루?로니다제|우로니다제)|하이알(?!루?로니다제)|hyal(?!uronidase)|연골\s*주사|\bIA\b|관절강|관절내/i
 const ROUND = /(\d+)\s*회차/
 /** 차트의 레벨: 척추 글자(C·T·L·S, 앞에 영문·숫자 없음) + 숫자들. 이음표·물결 뒤에는 척추 글자가 다시 올 수 있다(L5-S1), 쉼표·빗금 뒤는 숫자만(그 뒤 척추 글자는 새 레벨) */
 const LEVEL = /(?<![A-Za-z0-9])([CTLS])[ \t-]*(\d+(?:[ \t]*(?:[,/][ \t]*|[~-][ \t]*(?:[CTLS][ \t]*)?)\d+)*)(?!\d)/gi

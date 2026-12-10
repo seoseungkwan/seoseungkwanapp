@@ -18,7 +18,8 @@ const MISS_SITE = '[부위 확인]'
 const TEMPLATE_TOKENS = ['좌우', '한글방향', '영문방향', '레벨', '부위', '시술', '약제', 'KLG', '검사', '기간', '진단', '영상']
 const LEVEL_CODES = new Set(['LA248', 'LA354', 'LA355', 'LA356', 'LA358', 'LA359'])
 /** 역할도 깃발도 없는 약의 연골주사 짐작(이름). 병원 약 이름은 createMemoEngine의 cartilageNames가 더한다 */
-const CARTILAGE_NAME = /아라간|히알|하이알|hyal|연골\s*주사/i
+/** 연골주사 약 이름 짐작. 효소 히알루로니다제(hyaluronidase)는 빼고(drugRoles.ts 'hyaluron(?!idase)'와 같은 뜻, memo-auto AC-10720.4) */
+const CARTILAGE_NAME = /아라간|히알(?!루?로니다제|우로니다제)|하이알(?!루?로니다제)|hyal(?!uronidase)|연골\s*주사/i
 /**
  * 연골주사 줄의 안쪽 표시(chart.ts 사전 '연골주사 = 아라간' 등). 차트의 그 병원 연골주사 약 이름도 이 글자로 읽는다(clinic-profile design.md 11절).
  * 메모 글에 이 글자를 쓰지 않는다: 약 이름 자리는 그날 처방한 연골주사 약 이름 → cartilageNames[0] → CARTILAGE_UNKNOWN 차례다
@@ -228,7 +229,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
   /** 차트 줄이 연골주사 약을 말하나: 이름 짐작(CARTILAGE_NAME) 또는 그 병원 연골주사 약 이름 */
   const cartilageNamed = (value: unknown) => CARTILAGE_NAME.test(text(value)) || !!CARTILAGE_OWN?.test(text(value))
   /** 연골주사 부위 찾기 낱말: 원본 낱말 + 그 병원 연골주사 약 이름 */
-  const CARTILAGE_SITE_WORD = new RegExp([/아라간|히알|하이알|hyal|연골\s*주사|\bIA\b|관절강|관절내/.source, ...cartilageTerms.map(termSource)].join('|'), 'i')
+  const CARTILAGE_SITE_WORD = new RegExp([/아라간|히알(?!루?로니다제|우로니다제)|하이알(?!루?로니다제)|hyal(?!uronidase)|연골\s*주사|\bIA\b|관절강|관절내/.source, ...cartilageTerms.map(termSource)].join('|'), 'i')
 
   // 원본 catalogCache: 코드표에서 얻는 계산은 다시 하지 않는다
   const patterns = new Map<string, RegExp>()
@@ -1888,6 +1889,18 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       .map((line) => (names.some((name) => compiled(`(^|[^A-Z0-9가-힣])${codeEscape(name)}(?![A-Z0-9가-힣])`, 'i').test(line)) ? line.replace(/(^|[^A-Za-z0-9])([CTL])[ \t]+(?=\d)/g, '$1$2') : line))
       .join('\n')
   }
+  /** 옮긴 차트 글 자리표(차트 글에 나오지 않는 사용자 영역 글자) */
+  const COPY_SLOT = '\uE000'
+  /** 한 줄 문장 틀이 차트 시술 줄을 그대로 옮기나({차트시술}, memo-auto AC-10720.1) */
+  const copiesChart = () => /\{차트시술\}/.test(text(TPL.sentence))
+  /** 차트 시술 줄(엔진이 시술 줄로 본 줄)의 원래 글을 차트 차례로: 한 줄 모드는 빈칸, 아니면 줄바꿈으로 잇는다 */
+  function chartProcText(v: MemoVisit): string {
+    return (v.items || [])
+      .filter((item) => item.k === 'proc')
+      .map((item) => text(item.raw).trim())
+      .filter(Boolean)
+      .join(TPL.lineJoin === 'oneLine' ? ' ' : '\n')
+  }
   function sentenceMemo(v: MemoVisit, body: unknown, reasons: string[]): string {
     const mark = text(markOf()).trim()
     const lines = text(body).split('\n').map((line) => line.trim()).filter(Boolean).map((line) => (mark && line.startsWith(mark) ? line.slice(mark.length).trim() : line))
@@ -1907,8 +1920,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const levels = items.filter((item) => levelNames.some((name) => has(item, name))).map(levelOf).filter(Boolean)
     const sites = [...new Set((v.memos || []).map((memo) => siteName(memo.rg, '')).filter(Boolean))]
     const kl = (v.memos || []).map((memo) => text(memo.klTxt)).find(Boolean) || ''
-    const sentence = items.length ? fill(text(TPL.sentence), { 좌우: side, 시술목록: items.join(', '), 시술: [...new Set(named)].join(', '), 레벨: levels.join(', '), 부위: sites.join(', '), KLG: kl }) : ''
-    return [sentence, ...extra, ...reasons].filter((line) => text(line).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n')
+    const copied = copiesChart() ? chartProcText(v) : ''
+    // 옮긴 차트 글은 틀 채우기(fill)의 빈칸 다듬기를 받지 않게 자리표로 채운 뒤 넣는다(쉼표 앞 빈칸까지 그대로)
+    const values = { 좌우: side, 시술목록: items.join(', '), 시술: [...new Set(named)].join(', '), 레벨: levels.join(', '), 부위: sites.join(', '), KLG: kl, 차트시술: copied ? COPY_SLOT : '' }
+    const sentence = items.length || copied ? fill(text(TPL.sentence), values).split(COPY_SLOT).join(copied) : ''
+    // 옮긴 차트 글에 K-L 등급이 이미 있으면 엔진의 K-L 줄은 붙이지 않는다(AC-10720.1)
+    const klLines = copied && /k-?l/i.test(copied) ? [] : extra
+    return [sentence, ...klLines, ...reasons].filter((line) => text(line).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n')
   }
   function styleSides(t: unknown): string {
     const style = TPL.sideStyle && Object.hasOwn(SIDE_STYLES, TPL.sideStyle) ? SIDE_STYLES[TPL.sideStyle] : null
@@ -2086,8 +2104,12 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const checks = [...plan.checks, ...unplacedChecks(v, plan), ...codeChecks(v, lines.some((line) => procOut.has(line)))]
     const pl = patientLines(v)
     const body = TPL.levelTight === true ? tightLevels(formatLevels(base)) : formatLevels(base)
-    if (String(TPL.sentence || '').trim()) {
-      const sentence = gapify([styleSides(sentenceMemo(v, body, [])), ...checks, ...pl].filter((x) => String(x).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n'))
+    // {차트시술} 틀인데 시술 줄이 없는 진료는 줄마다 그린다(빈 메모 방지, AC-10720.1)
+    const copies = copiesChart()
+    if (String(TPL.sentence || '').trim() && (!copies || chartProcText(v))) {
+      // 차트 글을 그대로 옮긴 문장에는 좌우 표기 모양을 입히지 않는다
+      const said = sentenceMemo(v, body, [])
+      const sentence = gapify([copies ? said : styleSides(said), ...checks, ...pl].filter((x) => String(x).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n'))
       // 문장 모드는 줄 정보가 없다(진료 전체로 본다, AC-9405.3)
       noteFacts(v, sentence, null)
       return sentence

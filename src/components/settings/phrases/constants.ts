@@ -42,4 +42,4 @@ export const kindKo = (value: unknown): string => KINDS.find((k) => k.value === 
 export const PLACE_LABELS: Readonly<Record<DrugPlace, string>> = { afterProc: '시술 뒤', afterEnding: '끝맺음 뒤', ownLine: '따로 한 줄' }
 
 /** 문구 칸 아래 보기 한 줄의 값(AC-3008.3) */
-export const PREVIEW_VALUES: Readonly<Record<string, string>> = { 좌우: 'Rt', 부위: 'knee', 약제: '(triam)', 시술: 'MBB L4,5', 회차: '2', 레벨: '4,5', 시술목록: 'MBB L4,5, FNB' }
+export const PREVIEW_VALUES: Readonly<Record<string, string>> = { 좌우: 'Rt', 부위: 'knee', 약제: '(triam)', 시술: 'MBB L4,5', 회차: '2', 레벨: '4,5', 시술목록: 'MBB L4,5, FNB', 차트시술: 'Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함' }

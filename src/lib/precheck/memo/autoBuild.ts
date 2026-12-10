@@ -5,6 +5,7 @@ import type { ClaimMonth, History, Visit } from '@/types/precheck'
 import { autoLearnId, blockKey, canon, fieldPath, learnPath, ownerOf, sameValue, siteWordPath, valueAt, valueHash } from './autoFields'
 import { codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
+import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
 import { evidenceVisits, gate, measure, normMemo, procCodesOf, type AutoEngine, type Evidence, type GatePlace } from './autoMeasure'
 import {
   SHAPE_LABELS,
@@ -682,6 +683,10 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
     const draft = vote ? shapeDraft(key, vote as ShapeVote<typeof key>, run.phrases) : null
     if (draft && (await run.add(draft)) === 'stopped') return { kind: 'stopped' }
   }
+  // 안 쓰는 사유 문장 빼기 → 차트 시술 줄 그대로(4-6절, AC-10720.2 · .3): 모양 뒤, 처방 문구 앞
+  for (const draft of unusedReasonDrafts({ evidence, phrases: run.phrases, origin: run.origin, engine })) if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
+  const copy = chartCopyDraft({ evidence, phrases: run.phrases, origin: run.origin, engine })
+  if (copy && (await run.add(copy)) === 'stopped') return { kind: 'stopped' }
 
   const groups = lineGroups(read(), run.phrases)
   const lines = groups.flatMap((group) => {

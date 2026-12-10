@@ -61,10 +61,10 @@ export function migratePhrases(value: unknown): unknown {
 const regions = ['shoulder', 'cervical', 'lumbar', 'knee', 'ankle', 'elbow', 'wrist', 'hand', 'hip', 'chest', 'foot', 'upper']
 const baseTokens = ['좌우', '한글방향', '영문방향', '레벨', '부위', '시술', '약제', 'KLG', '검사', '기간', '진단', '영상']
 const fixedFallback = [{ token: 'C-arm' }, { token: 'Sono' }, { token: '시행함' }]
-const reservedTokens = new Set([...baseTokens, '회차', 'KL1', 'KL2', '투여량', '코드', '처방명', '표기', '골절', '시술목록'])
+const reservedTokens = new Set([...baseTokens, '회차', 'KL1', 'KL2', '투여량', '코드', '처방명', '표기', '골절', '시술목록', '차트시술'])
 const templateKeys = ['main', 'mainCentral', 'mainPeripheral', 'cpb', 'snb', 'ara', 'klg', 'iaAra', 'iaEtc', 'ts', 'itv', 'ia2', 'icnb', 'sentence']
 const procedureTemplate = (key: string) => ['main', 'mainCentral', 'mainPeripheral', 'cpb', 'snb', 'ts', 'iaEtc'].includes(key) || /^(byRegion|byProc)\./.test(key)
-const FIELD_TOKENS: Record<string, string[]> = { ara: ['회차'], klg: ['KL1', 'KL2'], iaAra: ['투여량'], iaEtc: ['투여량'], sentence: ['시술목록'] }
+const FIELD_TOKENS: Record<string, string[]> = { ara: ['회차'], klg: ['KL1', 'KL2'], iaAra: ['투여량'], iaEtc: ['투여량'], sentence: ['시술목록', '차트시술'] }
 
 type Rec = Record<string, unknown>
 
