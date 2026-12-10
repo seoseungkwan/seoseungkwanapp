@@ -188,7 +188,7 @@ export function bundleDrafts(input: BundleInput): Draft[] {
         what: `한 줄 문장 · 묶음 ${picked.length}개`,
         before: '줄마다 따로',
         after: sample,
-        ex: `예: ${sample}`,
+        // ex 없음: after가 이미 보기 글이라 같은 글이 두 번 보이지 않게(AC-10717.3)
         n: picked.reduce((sum, row) => sum + row.n, 0),
         of: bundles.length,
         p: new Set(bundles.map((reading) => reading.visit.chart)).size,

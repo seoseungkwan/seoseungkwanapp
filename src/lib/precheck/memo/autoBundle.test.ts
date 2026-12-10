@@ -228,7 +228,6 @@ describe('AC-10717.3 틀과 학습 줄을 바뀜 하나로', () => {
       what: '한 줄 문장 · 묶음 2개',
       before: '줄마다 따로',
       after: 'Rt IA, FNB, SNB 시행함',
-      ex: '예: Rt IA, FNB, SNB 시행함',
       n: 28,
       of: 40,
       p: 15,
@@ -237,6 +236,8 @@ describe('AC-10717.3 틀과 학습 줄을 바뀜 하나로', () => {
     })
     // 자리 증거는 학습을 만든 묶음의 코드가 든 진료로 센다('한 줄 문장 틀' 글은 우리 메모에 나오지 않아 칸 글로는 셀 수 없다)
     expect(draft.place).toEqual({ kind: 'code', codes: [...new Set([...PDNB_CODES, ...MBB_CODES])].sort() })
+    // 같은 보기 글이 두 번 보이지 않게 ex는 없다(AC-10717.3, 2026-12-10 화면 사진)
+    expect(draft.ex).toBeUndefined()
     expect(draft.learn).toBeUndefined()
   })
 

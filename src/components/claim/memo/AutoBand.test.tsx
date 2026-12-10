@@ -413,3 +413,21 @@ describe('AC-10711.9 띠 차례 · 색', () => {
     expect(container.innerHTML).toBe('')
   })
 })
+
+describe('AC-10716.3 화면 사진 고침', () => {
+  it('AC-10716.3 (가) 펼친 띠 목록은 줄(li)마다 아래 구분선이 있고 마지막 줄만 없다 — 줄 칸에는 선을 두지 않는다', async () => {
+    const { user } = draw({ first: { eval: FIRST_EVAL, changes: FIRST_CHANGES } })
+    await user.click(within(firstBand()).getByRole('button', { name: '바뀐 것 보기' }))
+    for (const row of rowsOf(firstBand())) {
+      expect(row.className).toContain('border-b')
+      expect(row.className).toContain('border-line')
+      expect(row.className).toContain('last:border-b-0')
+      expect((row.firstElementChild as HTMLElement).className).not.toContain('border-b')
+    }
+  })
+  it('AC-10716.3 (다) [처음 질문 하기] · [설정 열기] 단추 글자에 밑줄이 없다', () => {
+    draw({ few: 18, warns: [WARN] })
+    expect(screen.getByRole('link', { name: '처음 질문 하기' }).className).toContain('no-underline')
+    expect(screen.getByRole('link', { name: '설정 열기' }).className).toContain('no-underline')
+  })
+})

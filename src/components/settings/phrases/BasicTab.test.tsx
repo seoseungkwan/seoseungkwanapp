@@ -79,3 +79,10 @@ describe('AC-10717.7 한 줄 문장 틀 칸', () => {
     expect(field('한 줄 문장 틀').getAttribute('aria-invalid')).toBeNull()
   })
 })
+
+describe('AC-10717.7 한 줄 문장 틀 보기', () => {
+  it("AC-10717.7: '보기:' 미리 보기는 {시술목록}을 보기 값 'MBB L4,5, FNB'로 채운다", () => {
+    render(<Harness start={withSentence('{좌우} {시술목록} 시행함')} />)
+    expect(document.body.textContent).toContain('보기: Rt MBB L4,5, FNB 시행함')
+  })
+})

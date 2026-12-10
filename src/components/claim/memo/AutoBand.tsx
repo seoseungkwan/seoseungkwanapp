@@ -51,8 +51,8 @@ const HEAD_BLUE = `${HEAD} bg-accent-soft`
 const HEAD_WARN = `${HEAD} bg-warning-soft`
 const HEAD_TEXT = 'min-w-0 flex-1 basis-96'
 const SUB = 'block text-caption text-ink-2'
-const ROW4 = 'grid grid-cols-[210px_minmax(0,1fr)_200px_168px] items-start gap-x-4 gap-y-1 border-b border-line px-4 py-3 text-small last:border-b-0'
-const ROW3 = 'grid grid-cols-[210px_minmax(0,1fr)_260px] items-start gap-x-4 gap-y-1 border-b border-line px-4 py-3 text-small last:border-b-0'
+const ROW4 = 'grid grid-cols-[210px_minmax(0,1fr)_200px_168px] items-start gap-x-4 gap-y-1 px-4 py-3 text-small'
+const ROW3 = 'grid grid-cols-[210px_minmax(0,1fr)_260px] items-start gap-x-4 gap-y-1 px-4 py-3 text-small'
 const FOOT = 'border-t border-line bg-canvas px-4 py-2 text-caption text-muted'
 const LINK = 'font-medium text-accent-strong underline-offset-3 hover:underline'
 const DONE = 'text-right text-caption text-ink-2'
@@ -125,7 +125,7 @@ function ChangeRow({ change, state, onRevert }: { change: Change; state: RowStat
     )
   }
   return (
-    <li className="flex flex-col">
+    <li className="flex flex-col border-b border-line last:border-b-0">
       <div className={ROW4}>
         <div className="min-w-0">
           <span className="block text-caption text-muted">{change.label}</span>
@@ -167,7 +167,7 @@ function AskRow({ ask, state, onAnswer }: { ask: Ask; state: AskState | undefine
   // hand 물음: [고친 대로 바꾸기] = b(직원 고침) · [그대로] = a(지금 설정)
   const picks: ['a' | 'b', string][] = ask.kind === 'hand' ? [['b', a], ['a', b]] : [['a', a], ['b', b]]
   return (
-    <li className="flex flex-col">
+    <li className="flex flex-col border-b border-line last:border-b-0">
       <div className={ROW3}>
         <div className="min-w-0">
           <span className="block text-caption text-muted">{ask.label}</span>
@@ -298,7 +298,7 @@ export function AutoBand({
             <Lead text={warnLine(warn)} />
             <span className={SUB}>{`근거: 점검 규칙 ‘${warn.title}’ · 지난 ${warn.code} 메모 ${num(warn.n)}건 중 ${num(warn.k)}건에 있어요.`}</span>
           </p>
-          <Link href={SETTINGS_HREF} className={ds.button.secondarySmall}>
+          <Link href={SETTINGS_HREF} className={`${ds.button.secondarySmall} no-underline`}>
             설정 열기
           </Link>
         </div>
@@ -391,7 +391,7 @@ export function AutoBand({
             <Lead text={`지난 메모가 적어(${num(state.few)}건) 설정을 만들지 못했어요. 처음 질문으로 맞춰 주세요.`} />
             <span className={SUB}>지금 메모는 기본 문구로 만들었어요. 메모 든 진료가 30건 넘게 모이면 다음 불러오기 때 다시 만들어 봐요.</span>
           </p>
-          <Link href="/settings/first-run" className={ds.button.primarySmall}>
+          <Link href="/settings/first-run" className={`${ds.button.primarySmall} no-underline`}>
             처음 질문 하기
           </Link>
         </div>

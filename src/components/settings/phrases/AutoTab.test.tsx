@@ -427,3 +427,12 @@ describe('AC-10713.7 읽는 중 · 읽기 실패', () => {
     expect(rowTexts()).toEqual([['이 조건에 맞는 바뀐 것이 없어요.']])
   })
 })
+
+describe('AC-10716.3 화면 사진 고침', () => {
+  it("AC-10716.3 (나) '살펴볼 것' 목록 줄에는 목록 점이 없다(list-none)", () => {
+    draw(ready())
+    const items = within(section('살펴볼 것')).getAllByRole('listitem')
+    expect(items.length).toBeGreaterThan(0)
+    for (const item of items) expect(item.className).toContain('list-none')
+  })
+})

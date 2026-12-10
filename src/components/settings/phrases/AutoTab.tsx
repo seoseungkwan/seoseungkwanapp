@@ -48,7 +48,7 @@ const SMALL = 'text-caption text-muted'
 const SUB = 'block text-caption text-muted'
 // 살펴볼 것 한 줄(시안 .row3): 무엇 210 · 글 · 단추 260. 줄 사이 선은 목록 줄(LI)이 긋는다
 const ROW3 = 'grid grid-cols-[210px_minmax(0,1fr)_260px] items-start gap-x-4 gap-y-1 px-4 py-3 text-small'
-const LI = 'border-b border-line last:border-b-0'
+const LI = 'list-none border-b border-line last:border-b-0'
 const TH = 'h-10 whitespace-nowrap border-b border-line px-2.5 font-medium text-muted'
 const TD = 'border-b border-line px-2.5 py-2 align-top wrap-anywhere'
 const DONE = 'text-caption text-ink-2'
