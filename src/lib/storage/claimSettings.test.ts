@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SavedRuleSettings } from '@/types/precheck'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases, ourClinicPhrases, validatePhrases } from '@/lib/precheck/memo'
@@ -34,6 +34,11 @@ import {
   writeHospitalSettings,
   writeRuleSettings,
 } from './claimSettings'
+import { noteHandSave } from './memoAuto'
+
+// 사람이 정한 칸 적기(specs/memo-auto AC-10708.6)는 memoAuto.ts noteHandSave 하나가 한다 — 여기서는 흉내 내어 부른 차례 · 인자만 본다
+// (지금 시험의 가짜 클라이언트 호출 목록은 그대로다. 적기 자체는 memoAuto.test.ts가 본다)
+vi.mock('./memoAuto', () => ({ noteHandSave: vi.fn(() => Promise.resolve()) }))
 
 // 설정 읽기·쓰기 (precheck REQ-012 AC-012.5, 시험은 실제 Supabase에 붙지 않는다). 권한·RLS는 supabase/precheck.rls.test.ts가 진짜 Postgres로 본다.
 // 가짜 클라이언트는 받은 호출을 적어 두고 정해 둔 답을 준다. 'throw' = 네트워크 실패처럼 약속이 거절된다
@@ -1355,5 +1360,151 @@ describe('AC-10505.2 adminSavePhrases: 보는 의원 병원 문구만 정의자 
     ['네트워크 실패', 'throw'],
   ] as const)('AC-10505.2: 실패(%s)는 지금처럼 E-SETTINGS-FAILED로 던진다', async (_name, answer) => {
     expectSettingsFailed(await failure(adminSavePhrases(fakeRpc(answer).sb, PHRASES)))
+  })
+})
+
+// ── 사람이 정한 칸 적기(specs/memo-auto design.md 8-3, AC-10708.6) ──────────────
+// 병원 문구 쓰기가 성공한 뒤에만 noteHandSave(sb, 전, 뒤, via)를 한 번 부른다. 적기 실패는 삼키고, 셈 저장은 적지 않는다
+describe('AC-10708.6 저장 함수마다 성공 뒤 via가 맞는 noteHandSave 한 번', () => {
+  const note = vi.mocked(noteHandSave)
+  beforeEach(() => {
+    note.mockReset()
+    note.mockResolvedValue(undefined)
+  })
+  const PHRASES = { TPL: { main: '{부위} 가짜 문구' }, CODEMAP: {}, CODEMAP_DEL: [] }
+  const BEFORE = { TPL: { main: '{부위} 전 문구' }, CODEMAP: {}, CODEMAP_DEL: [] }
+  function rpcSb(answer: { error?: unknown } = {}) {
+    const calls: string[] = []
+    const sb = {
+      rpc: (fn: string) => {
+        calls.push(fn)
+        return Promise.resolve({ data: null, error: answer.error ?? null })
+      },
+    }
+    return { sb: sb as unknown as SupabaseClient, calls }
+  }
+
+  it("AC-10708.6: 설정 [저장] writeHospitalSettings에 before를 넘기면 저장 뒤 via 'settings'로 적는다", async () => {
+    const { sb, calls } = fakeSb()
+    let seen: string[] = []
+    note.mockImplementation(async () => {
+      seen = calls.map((call) => call.op)
+    })
+    await writeHospitalSettings(sb, { phrases: PHRASES, dxLinks: [] }, { before: BEFORE })
+    expect(note.mock.calls).toEqual([[sb, BEFORE, PHRASES, 'settings']])
+    expect(seen).toEqual(['upsert'])
+  })
+
+  it('AC-10708.6: before 없이 부르는 지금 곳은 그대로 — 적지 않는다. 저장 실패면 적지 않고 지금처럼 던진다', async () => {
+    const { sb, calls } = fakeSb()
+    await writeHospitalSettings(sb, { phrases: PHRASES, dxLinks: [] })
+    expect(calls).toHaveLength(1)
+    expect(note).not.toHaveBeenCalled()
+    expectSettingsFailed(await failure(writeHospitalSettings(fakeSb({ upsert: 'throw' }).sb, { phrases: PHRASES, dxLinks: [] }, { before: BEFORE })))
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it("AC-10708.6: 관리자 [저장] adminSavePhrases에 before를 넘기면 via 'admin', 없으면 적지 않는다", async () => {
+    const one = rpcSb()
+    await adminSavePhrases(one.sb, PHRASES, { before: BEFORE })
+    expect(one.calls).toEqual(['admin_save_hospital_phrases'])
+    expect(note.mock.calls).toEqual([[one.sb, BEFORE, PHRASES, 'admin']])
+    note.mockClear()
+    await adminSavePhrases(rpcSb().sb, PHRASES)
+    expect(note).not.toHaveBeenCalled()
+    expectSettingsFailed(await failure(adminSavePhrases(rpcSb({ error: { code: '42501' } }).sb, PHRASES, { before: BEFORE })))
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it("AC-10708.6: 처음 질문 startHospitalSettings는 성공하면 via 'first-run'(전 = 기본 문구와 견줌), 실패면 적지 않는다", async () => {
+    const { sb } = scriptedSb([{ data: null }, { data: null }])
+    expect(await startHospitalSettings(sb, NEUTRAL)).toBe('ok')
+    expect(note.mock.calls).toEqual([[sb, null, NEUTRAL, 'first-run']])
+    note.mockClear()
+    expect(await startHospitalSettings(scriptedSb(['throw']).sb, NEUTRAL)).toBe('failed')
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it("AC-10708.6: saveLearned([앞으로도 이렇게] · 학습 창 [저장])는 쓴 뒤 via 'learn'으로 서버에서 읽은 값 → 쓴 값을 적는다", async () => {
+    const server = serverPhrases([learnRule({ id: 'l000000aa', from: 'SNB' })])
+    const { sb, sent } = scriptedSb([rowOf(server), { data: null }])
+    let opsAtNote: string[] = []
+    note.mockImplementation(async () => {
+      opsAtNote = sent.map((call) => call.op)
+    })
+    const result = await saveLearned(sb, { add: [draft()] })
+    expect(result.ok).toBe(true)
+    expect(note.mock.calls).toEqual([[sb, server, written(sent), 'learn']])
+    expect(opsAtNote).toEqual(['select', 'update'])
+  })
+
+  it('AC-10708.6: 병원 문구 줄이 없어 처음 만들면 전은 null(기본 문구와 견줌)이고 한 번만 적는다(처음 질문으로 또 적지 않음)', async () => {
+    const { sb, sent } = scriptedSb([{ data: null }, { data: null }, { data: null }])
+    expect((await saveLearned(sb, { add: [draft()] })).ok).toBe(true)
+    expect(sent.map((call) => call.op)).toEqual(['select', 'select', 'insert'])
+    expect(note.mock.calls).toEqual([[sb, null, written(sent), 'learn']])
+  })
+
+  it("AC-10708.6: saveLearnEdit은 바로 학습(now)일 때만 via 'first-learn'으로 적고, 후보 → 학습(끈 병원)은 적지 않는다", async () => {
+    const plain = scriptedSb([rowOf(withWaits([], [waitRule()])), { data: null }])
+    expect((await saveLearnEdit(plain.sb, edit({ seen: [seenRule()] }))).ok).toBe(true)
+    expect(writes(plain.sent)).toHaveLength(1)
+    expect(note).not.toHaveBeenCalled()
+    const rule = learnRule()
+    const now = scriptedSb([rowOf(serverPhrases([rule])), { data: null }])
+    expect((await saveLearnEdit(now.sb, edit({ misses: [rule.id] }), { now: true })).ok).toBe(true)
+    expect(note.mock.calls).toEqual([[now.sb, serverPhrases([rule]), written(now.sent), 'first-learn']])
+  })
+
+  it("AC-10708.6: 학습 되돌리기 revertLearned · undoLearnEdit은 via 'revert-learn'", async () => {
+    const rule = learnRule()
+    const one = scriptedSb([rowOf(serverPhrases([rule])), { data: null }])
+    expect((await revertLearned(one.sb, { added: [rule.id], before: [] })).ok).toBe(true)
+    const undo: LearnUndo = { rules: [], added: [rule.id], waits: [], waitAdded: [] }
+    const two = scriptedSb([rowOf(serverPhrases([rule])), { data: null }])
+    expect((await undoLearnEdit(two.sb, undo)).ok).toBe(true)
+    expect(note.mock.calls.map((call) => [call[0], call[3]])).toEqual([
+      [one.sb, 'revert-learn'],
+      [two.sb, 'revert-learn'],
+    ])
+    expect(note.mock.calls[0][2]).toEqual(written(one.sent))
+  })
+
+  it("AC-10708.6: [모든 메모에] applyStyleChange는 via 'style', 약 [앞으로도] saveDrugChoice는 via 'drug'", async () => {
+    const style: StyleChange = { field: 'sideStyle', label: '좌우 표기', from: 'Lt', to: '좌측', patch: { TPL: { ...ourClinicPhrases().TPL, sideStyle: 'ko' } } }
+    const one = scriptedSb([rowOf(serverPhrases()), { data: null }])
+    expect(await applyStyleChange(one.sb, style)).toBe('ok')
+    const two = scriptedSb([rowOf(serverPhrases()), { data: null }])
+    expect(await saveDrugChoice(two.sb, [{ proc: 'KK090', drug: 'dexa', use: 'include' }])).toBe('ok')
+    expect(note.mock.calls).toEqual([
+      [one.sb, serverPhrases(), written(one.sent), 'style'],
+      [two.sb, serverPhrases(), written(two.sent), 'drug'],
+    ])
+  })
+
+  it('AC-10708.6: 바뀐 것이 없어 쓰지 않았거나(same) 저장이 실패하면 적지 않는다', async () => {
+    const style: StyleChange = { field: 'sideStyle', label: '좌우 표기', from: 'Lt', to: '좌측', patch: { TPL: { ...ourClinicPhrases().TPL, sideStyle: 'ko' } } }
+    const same = scriptedSb([rowOf({ ...serverPhrases(), TPL: { ...ourClinicPhrases().TPL, sideStyle: 'ko' } })])
+    expect(await applyStyleChange(same.sb, style)).toBe('ok')
+    expect(await saveLearned(scriptedSb([rowOf(serverPhrases()), { error: { message: SECRET_MESSAGE } }]).sb, { add: [draft()] })).toMatchObject({ ok: false })
+    expect(await saveLearned(scriptedSb([]).sb, { add: [draft({ to: PHONE })] })).toMatchObject({ ok: false, code: 'E-LEARN-PERSONAL' })
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it('AC-10708.6: 셈 저장(tickLearned · noteLearnDone · dropLearnWaits · addLearnKinds)은 적지 않는다', async () => {
+    const rule = learnRule({ left: 3 })
+    expect(await tickLearned(scriptedSb([rowOf(serverPhrases([rule])), { data: null }]).sb, [rule.id], 'done')).toBe('ok')
+    expect(await noteLearnDone(scriptedSb([rowOf(serverPhrases([rule])), { data: null }]).sb, [rule.id], TODAY)).toBe('ok')
+    expect(await dropLearnWaits(scriptedSb([rowOf(withWaits([], [waitRule()])), { data: null }]).sb, ['w0000000a'])).toBe('ok')
+    expect(await addLearnKinds(scriptedSb([rowOf(serverPhrases()), { data: null }]).sb, ['LA358|lumbar'])).toBe('ok')
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it('AC-10708.6: 적기가 실패해도(던져도) 원래 저장은 성공이다', async () => {
+    note.mockRejectedValue(new Error(SECRET_MESSAGE))
+    expect((await saveLearned(scriptedSb([rowOf(serverPhrases()), { data: null }]).sb, { add: [draft()] })).ok).toBe(true)
+    await expect(writeHospitalSettings(fakeSb().sb, { phrases: PHRASES, dxLinks: [] }, { before: BEFORE })).resolves.toBeUndefined()
+    expect(await startHospitalSettings(scriptedSb([{ data: null }, { data: null }]).sb, NEUTRAL)).toBe('ok')
+    expect(note).toHaveBeenCalledTimes(3)
   })
 })

@@ -5,12 +5,16 @@ import { overLearnLimit, personalHit, type AutoRule, type StyleChange } from '@/
 import type { DrugChoice, LearnRule, LearnWait, LearnWhen, Phrases } from '@/lib/precheck/memo/types'
 import type { ClaimHospitalSettingsRow, ClaimRuleSettingRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
+import type { HandVia } from '@/types/memoAuto'
 import type { DxLink, SavedRuleSettings } from '@/types/precheck'
+import { noteHandSave } from './memoAuto'
 
 // 청구 설정 읽기·쓰기(precheck REQ-012, design.md 8절). 브라우저 → Supabase, 서버 코드가 아니다(ADR-004·021). 환자 자료는 여기 오지 않는다.
 // 권한은 RLS가 막는다. hospital_id·updated_at은 DB가 정해 보내지 않는다(supabase/precheck.rls.test.ts가 증명).
 // 실패는 SettingsError 하나로 던진다. 오류 번호만 싣고 원래 오류 글은 옮기지 않는다 → 화면은 정해 둔 오류 카드만 보인다.
 // 문자 문구(message_templates)는 TASK-25가 이 파일에 더한다
+// 사람이 병원 문구를 바꾸는 저장은 쓰기가 성공한 뒤 그 칸을 '사람이 정함'으로 적는다(specs/memo-auto design.md 8-3, AC-10708.6 — noteHandSave 하나).
+// 적기 실패는 삼키고(원래 저장은 성공), 셈 저장(tickLearned · noteLearnDone · dropLearnWaits · addLearnKinds)은 적지 않는다
 
 const FAILED: ErrorCode = 'E-SETTINGS-FAILED'
 
@@ -84,6 +88,18 @@ export function withRulesFrom(base: SavedRuleSettings, from: SavedRuleSettings, 
   ])
 }
 
+/** 사람이 정한 칸 적기(AC-10708.6). 던지지 않는다 — 실패는 삼킨다 */
+async function noteHand(sb: SupabaseClient, before: object | null, after: object, via: HandVia): Promise<void> {
+  try {
+    await noteHandSave(sb, before, after, via)
+  } catch {
+    // 원래 저장은 성공이다. 화면에 알리지 않는다
+  }
+}
+
+/** 사람 적기 재료: before = 저장 전 병원 문구(줄이 없었으면 null — 기본 문구와 견줌). 주지 않으면 적지 않는다(지금 부르는 곳 그대로) */
+export type HandNote = { before?: object | null }
+
 // DB 부름 하나: 약속이 거절되거나(네트워크) 오류로 답하면 SettingsError. 원래 오류는 버린다
 async function run<T>(call: () => PromiseLike<{ data: T | null; error: unknown }>): Promise<T | null> {
   let result: { data: T | null; error: unknown }
@@ -128,16 +144,20 @@ export async function readHospitalSettings(sb: SupabaseClient): Promise<Hospital
   return row === null ? null : { phrases: row.phrases, dxLinks: row.dx_links }
 }
 
-export async function writeHospitalSettings(sb: SupabaseClient, value: HospitalSettings): Promise<void> {
+/** 병원 문구 · 상병 연결표 저장. note.before를 주면(설정 [저장]) 저장 뒤 via 'settings'로 사람이 정한 칸을 적는다(AC-10708.6) */
+export async function writeHospitalSettings(sb: SupabaseClient, value: HospitalSettings, note?: HandNote): Promise<void> {
   await run(() => sb.from(HOSPITAL_TABLE).upsert({ phrases: value.phrases, dx_links: value.dxLinks }, { onConflict: 'hospital_id' }))
+  if (note?.before !== undefined) await noteHand(sb, note.before, value.phrases, 'settings')
 }
 
 /**
  * 관리자가 보는 중인 의원의 병원 문구(phrases)만 저장한다(specs/memo-book design.md 6-2, AC-10505.2). 정의자 함수 하나 — 관리자 · 보기 확인 ·
- * 인자 검사(42501 · 22023)는 함수가 하고 상병 연결표 · 입력 방식은 그대로다(supabase/memoBook.rls.test.ts가 증명). 실패는 SettingsError(E-SETTINGS-FAILED)
+ * 인자 검사(42501 · 22023)는 함수가 하고 상병 연결표 · 입력 방식은 그대로다(supabase/memoBook.rls.test.ts가 증명). 실패는 SettingsError(E-SETTINGS-FAILED).
+ * note.before를 주면 저장 뒤 via 'admin'으로 사람이 정한 칸을 적는다(정의자 함수 admin_save_memo_auto, AC-10708.6)
  */
-export async function adminSavePhrases(sb: SupabaseClient, phrases: object): Promise<void> {
+export async function adminSavePhrases(sb: SupabaseClient, phrases: object, note?: HandNote): Promise<void> {
   await run(() => sb.rpc('admin_save_hospital_phrases', { p_phrases: phrases }))
+  if (note?.before !== undefined) await noteHand(sb, note.before, phrases, 'admin')
 }
 
 // ── 병원 문구 시작·입력 방식 (spec clinic-profile design.md 9절·12절) ─────────────────────
@@ -153,9 +173,17 @@ const hospitalIdOf = (data: unknown): string | null => {
 
 /**
  * [기본 문구로 바로 시작](AC-6607.2): 병원 문구 줄이 없으면 문구만 넣고(상병 연결표는 DB 기본값 []), 있으면 문구만 바꾼다(상병 연결표 그대로).
- * 다른 창이 먼저 줄을 만들었으면(23505) 덮어쓰지 않고 다시 읽어 그 줄이 있으면 'ok' — 부르는 쪽이 다시 읽어 그 줄을 쓴다
+ * 다른 창이 먼저 줄을 만들었으면(23505) 덮어쓰지 않고 다시 읽어 그 줄이 있으면 'ok' — 부르는 쪽이 다시 읽어 그 줄을 쓴다.
+ * 'ok'면 via 'first-run'으로 사람이 정한 칸을 적는다(저장 전 설정은 읽지 않으므로 기본 문구와 견줌, AC-10708.6)
  */
 export async function startHospitalSettings(sb: SupabaseClient, phrases: object): Promise<'ok' | 'failed'> {
+  const result = await startRow(sb, phrases)
+  if (result === 'ok') await noteHand(sb, null, phrases, 'first-run')
+  return result
+}
+
+/** 병원 문구 줄 넣기 · 바꾸기(사람 적기 없음 — 학습 저장이 줄을 처음 만들 때도 쓴다) */
+async function startRow(sb: SupabaseClient, phrases: object): Promise<'ok' | 'failed'> {
   try {
     const found = await sb.from(HOSPITAL_TABLE).select('hospital_id').maybeSingle()
     if (found.error) return 'failed'
@@ -239,6 +267,8 @@ function oneAtATime<T>(job: () => Promise<T>): Promise<T> {
 
 type Changed = { kind: 'write'; next: Phrases } | { kind: 'same' }
 type ChangeResult = { kind: 'ok'; next: Phrases } | { kind: 'same'; next: Phrases } | { kind: 'failed'; limit: boolean }
+/** 쓰기가 성공하면 이 via로 사람이 정한 칸을 적는다(없으면 적지 않음 — 셈 저장) */
+type NoteVia = HandVia | null
 
 /** 후보 목록 정리(AC-9403.5): 처음 본 날이 오늘보다 90일 넘게 전인 것을 빼고, 100개가 넘으면 처음 본 날이 오래된 것(같으면 목록 앞의 것)부터 뺀다 */
 function tidyWaitList(waits: readonly LearnWait[], today: string): { kept: LearnWait[]; dropped: LearnWait[] } {
@@ -268,9 +298,16 @@ function tidyWaits(phrases: Phrases, today: string): Phrases {
 
 /**
  * 내 줄의 phrases를 다시 읽어 change로 고쳐 phrases 한 칸만 쓴다. 줄이 없으면 기본 문구(neutralPhrases)에서 시작해 처음 만든다(AC-9310.3).
- * 쓰기 전에 오래된 후보를 지운다(AC-9403.5). 고친 문구가 한도를 넘거나 병원 문구 검사를 지나지 못하면 쓰지 않는다(병원 전체 메모가 잠기지 않게)
+ * 쓰기 전에 오래된 후보를 지운다(AC-9403.5). 고친 문구가 한도를 넘거나 병원 문구 검사를 지나지 못하면 쓰지 않는다(병원 전체 메모가 잠기지 않게).
+ * 썼고 via가 있으면 읽은 값(줄이 없었으면 null) → 쓴 값으로 사람이 정한 칸을 적는다(AC-10708.6, 실패는 삼킴)
  */
-async function changePhrases(sb: SupabaseClient, change: (phrases: Phrases) => Changed): Promise<ChangeResult> {
+async function changePhrases(sb: SupabaseClient, change: (phrases: Phrases) => Changed, via: NoteVia): Promise<ChangeResult> {
+  const result = await writeChange(sb, change)
+  if (result.kind === 'ok' && via !== null) await noteHand(sb, result.before, result.next, via)
+  return result.kind === 'ok' ? { kind: 'ok', next: result.next } : result
+}
+
+async function writeChange(sb: SupabaseClient, change: (phrases: Phrases) => Changed): Promise<{ kind: 'ok'; next: Phrases; before: Phrases | null } | Exclude<ChangeResult, { kind: 'ok' }>> {
   try {
     const found = await sb.from(HOSPITAL_TABLE).select('hospital_id, phrases').maybeSingle()
     if (found.error) return { kind: 'failed', limit: false }
@@ -286,9 +323,9 @@ async function changePhrases(sb: SupabaseClient, change: (phrases: Phrases) => C
     if (!validatePhrases(next).ok) return { kind: 'failed', limit: false }
     if (id !== null && raw !== null) {
       const written = await sb.from(HOSPITAL_TABLE).update({ phrases: next }).eq('hospital_id', id)
-      return written.error ? { kind: 'failed', limit: false } : { kind: 'ok', next }
+      return written.error ? { kind: 'failed', limit: false } : { kind: 'ok', next, before: structuredClone(raw) as Phrases }
     }
-    return (await startHospitalSettings(sb, next)) === 'ok' ? { kind: 'ok', next } : { kind: 'failed', limit: false }
+    return (await startRow(sb, next)) === 'ok' ? { kind: 'ok', next, before: null } : { kind: 'failed', limit: false }
   } catch {
     return { kind: 'failed', limit: false }
   }
@@ -442,7 +479,7 @@ export async function saveLearned(sb: SupabaseClient, change: LearnedChange): Pr
       const waits = Array.isArray(phrases.learnWait) ? phrases.learnWait : []
       if (waits.some((wait) => slots.has(slotKey(wait)))) next.learnWait = waits.filter((wait) => !slots.has(slotKey(wait))).map(waitOf)
       return { kind: 'write', next }
-    })
+    }, 'learn')
     if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
     return { ok: true, phrases: result.next, added, before }
   })
@@ -475,9 +512,10 @@ const idList = (ids: readonly unknown[] | undefined): string[] =>
  *    없으면 새 학습(켜짐·남은 확인 3·만든 날 오늘). 이 진료가 만든 후보면 그대로. 후보가 없으면 새 후보(처음 본 날 오늘). 조건이 하나도 없는 줄은 건너뛴다.
  * 3. 후보 정리: 90일 넘은 것·100개 넘는 오래된 것을 지운다.
  * 바뀌는 것이 없으면 쓰지 않는다. 개인정보 모양이 있으면 읽지도 쓰지도 않고 E-LEARN-PERSONAL, 한도·검사·네트워크 실패는 E-LEARN-SAVE.
- * 0·1에서 끈 학습도 손댄 학습이라 undoLearnEdit이 고치기 전 값으로 돌린다(AC-9416.4)
+ * 0·1에서 끈 학습도 손댄 학습이라 undoLearnEdit이 고치기 전 값으로 돌린다(AC-9416.4).
+ * opts.now = 처음 학습 [고치기]의 바로 학습 길(useLearned runNow)에서 부름 → 쓴 뒤 via 'first-learn'으로 사람이 정한 칸을 적는다. 그 밖(후보 → 학습, 끈 병원)은 적지 않는다(AC-10708.6)
  */
-export async function saveLearnEdit(sb: SupabaseClient, edit: LearnEdit): Promise<LearnEditResult> {
+export async function saveLearnEdit(sb: SupabaseClient, edit: LearnEdit, opts?: { now?: boolean }): Promise<LearnEditResult> {
   const seen = (edit?.seen ?? []).filter((rule) => hasWhen(rule?.when) || learnedPersonal(rule))
   const misses = [...new Set(edit?.misses ?? [])]
   const sameVisit = new Set(edit?.sameVisit ?? [])
@@ -572,7 +610,7 @@ export async function saveLearnEdit(sb: SupabaseClient, edit: LearnEdit): Promis
       if (Array.isArray(phrases.learned) || learned.length) next.learned = learned
       if (Array.isArray(phrases.learnWait) || tidy.kept.length) next.learnWait = tidy.kept
       return { kind: 'write', next }
-    })
+    }, opts?.now === true ? 'first-learn' : null)
     if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
     return { ok: true, phrases: result.next, ...out }
   })
@@ -608,7 +646,7 @@ export async function undoLearnEdit(sb: SupabaseClient, undo: LearnUndo): Promis
       if (Array.isArray(phrases.learned)) next.learned = learned.filter((rule) => !dropRules.has(rule.id)).map((rule) => ruleOf(before.find((old) => old.id === rule.id) ?? rule))
       if (Array.isArray(phrases.learnWait) || restore.length) next.learnWait = [...stay, ...restore].map(waitOf)
       return { kind: 'write', next }
-    })
+    }, 'revert-learn')
     if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
     return { ok: true, phrases: result.next, added: [], before: [] }
   })
@@ -623,7 +661,7 @@ export async function revertLearned(sb: SupabaseClient, saved: { added: readonly
       if (!learned.some((rule) => drop.has(rule.id) || saved.before.some((old) => old.id === rule.id))) return { kind: 'same' }
       const next = learned.filter((rule) => !drop.has(rule.id)).map((rule) => ruleOf(saved.before.find((old) => old.id === rule.id) ?? rule))
       return { kind: 'write', next: { ...phrases, learned: next } }
-    })
+    }, 'revert-learn')
     if (result.kind === 'failed') return { ok: false, code: LEARN_SAVE, limit: result.limit }
     return { ok: true, phrases: result.next, added: [], before: [] }
   })
@@ -648,7 +686,7 @@ export async function tickLearned(sb: SupabaseClient, ids: readonly string[], ho
         return { ...rule, left }
       })
       return moved ? { kind: 'write', next: { ...phrases, learned: next } } : { kind: 'same' }
-    })
+    }, null)
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
@@ -677,7 +715,7 @@ export async function noteLearnDone(sb: SupabaseClient, ids: readonly string[], 
         return kept
       })
       return moved ? { kind: 'write', next: { ...phrases, learned: next } } : { kind: 'same' }
-    })
+    }, null)
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
@@ -695,7 +733,7 @@ export async function dropLearnWaits(sb: SupabaseClient, ids: readonly string[])
       const waits = Array.isArray(phrases.learnWait) ? phrases.learnWait : []
       if (!waits.some((wait) => drop.has(wait?.id))) return { kind: 'same' }
       return { kind: 'write', next: { ...phrases, learnWait: waits.filter((wait) => !drop.has(wait?.id)).map(waitOf) } }
-    })
+    }, null)
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
@@ -709,7 +747,7 @@ export async function addLearnKinds(sb: SupabaseClient, keys: readonly string[])
       const known = Array.isArray(phrases.learnKinds) ? phrases.learnKinds : []
       const more = fresh.filter((key) => !known.includes(key))
       return more.length ? { kind: 'write', next: { ...phrases, learnKinds: [...known, ...more] } } : { kind: 'same' }
-    })
+    }, null)
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
@@ -735,7 +773,7 @@ export async function applyStyleChange(sb: SupabaseClient, change: StyleChange):
       const now = (phrases.TPL ?? {}) as Record<string, unknown>
       if (JSON.stringify(now[field]) === JSON.stringify(value)) return { kind: 'same' }
       return { kind: 'write', next: { ...phrases, TPL: { ...phrases.TPL, [field]: structuredClone(value) } } }
-    })
+    }, 'style')
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
@@ -775,7 +813,7 @@ export async function saveDrugChoice(sb: SupabaseClient, picks: readonly DrugPic
         moved = true
       }
       return moved ? { kind: 'write', next: { ...phrases, procedureDrugs: all } } : { kind: 'same' }
-    })
+    }, 'drug')
     return result.kind === 'failed' ? 'failed' : 'ok'
   })
 }
