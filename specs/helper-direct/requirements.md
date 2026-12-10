@@ -100,6 +100,7 @@
 - AC-10813.2: Given 확장 없음 + 허용 `granted`·`unknown`, When 청구 화면이 열리면, Then 청구 Worker 통로(`openClaimChannel`)를 만들어 바로 잇기로 불러온다. 허용이 `prompt`·`denied`이거나 Worker가 없으면(휴대폰 등) 지금처럼 통로 없음이다
 - AC-10813.3: Given 확장 없음, When 대시보드 연결 안내(`ConnectSteps`)가 보이면, Then 단계 이름은 비트 PC 연결 화면 바로 잇기 다섯 단계(`크롬에서 허용`·`도우미 설치`·`연결`·`비트 자료 읽기`·`요양기관기호 확인`)다. 확장이 있으면 지금 그대로다
 - AC-10813.4: Given 수납일지 원격 보기 안내(`RemoteView`), Then `more` 글은 `이 PC에 비트가 깔려 있으면 도우미를 깔고 연결해서 장부를 볼 수 있어요.`다(확장 말 뺌, 시안 밖 글 — 기본값)
+- AC-10813.5: Given 확장 없음 + 청구 화면, When 통로 상태가 `not-allowed`(크롬이 막음)면, Then 다른 까닭처럼 비트 PC 연결 화면(`/claim/setup?from=claim&why=not-allowed`)으로 옮기고 띠 까닭 글은 `크롬이 도우미 연결을 막아 두었어요`다(시안 밖 글 — 기본값)
 
 ## 범위 밖
 - 확장 코드 지우기, 웹스토어 내리기(나중에 사용자가 말하면)

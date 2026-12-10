@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-direct",
-  "approved_at": "2026-12-09T23:54:55Z",
+  "approved_at": "2026-12-10T00:21:10Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "e3ede0667b3f366f8a5bc972cedf3577c0fc330c875a14beca0a19ec8b1d4493",
+  "spec_sha256": "00571b7df52ee9dbfc2486f9d586336b7e8cb7fb1b9c00feb7c8f01d3eae52b7",
   "scope": [
     ".github/workflows/helper.yml",
     "CLAUDE.md",
