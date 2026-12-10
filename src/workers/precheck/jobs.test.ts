@@ -4987,3 +4987,202 @@ describe('AC-10502.1 점검 답 뒤에 불러오기마다 지난 메모 한 장�
     expect(textsOf(books[0])).toEqual([SHARED])
   })
 })
+
+// ── 메모 설정 저절로 맞추기(specs/memo-auto design.md 7절, TASK-5): 처음 만들기 · 다듬기 메시지. 환자 · 차트번호 · 메모는 모두 지어낸 것이다 ──────────
+
+describe('AC-10707.1 · AC-10707.2 · AC-10715.3 처음 만들기(memoAutoBuild) · 다듬기(memoAutoTune)', { timeout: 60_000 }, () => {
+  const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' }
+  const TODAY = '2026-12-10'
+  const SETTINGS: CheckSettings = { rules: { schema: 1, off: [], on: [], grade: [] }, phrases: neutralPhrases(), dxLinks: [] }
+  type Patient = { chart: string; name: string; keys: string[]; dates: string[] }
+  /**
+   * 지어낸 11월: 환자 6명이 9일 간격으로 허리 MBB를 세 번 받았고, 비트 메모는 모두 같은 모양 '◈MBB L3,4 Lt 시행함 (C-arm)'이다.
+   * 지난 1년 이력에는 다른 환자 30명의 같은 모양 메모가 있다(처음 만들기는 메모 30개 이상부터)
+   */
+  function autoMonth(): { text: string; patients: Patient[] } {
+    const raw = JSON.parse(FAKE('claim-month-memo.json'))
+    const patients: Patient[] = Array.from({ length: 6 }, (_, k) => ({
+      chart: `55100${k + 1}`,
+      name: `가상자동${k + 1}`,
+      keys: [0, 1, 2].map((j) => `kq${k + 1}${j}`),
+      dates: [0, 1, 2].map((j) => `2026-11-${String(2 + k + j * 9).padStart(2, '0')}`),
+    }))
+    const visits = patients.flatMap((p) => p.keys.map((key, j) => ({ key, p, date: p.dates[j] })))
+    const ymd = (date: string) => date.replaceAll('-', '')
+    raw.period = NOVEMBER
+    raw.historyRange = { from: '2025-12-01', to: '2026-11-30' }
+    raw.s83 = visits.flatMap(({ key, p, date }) => ['LBP 가상 통증', 'MBB L3,4 Lt'].map((line) => ({ 내원번호: key, 차트번호: p.chart, 환자명: p.name, 증상: line, 기록날짜: ymd(date) })))
+    raw.s83d = []
+    raw.s47 = visits.map(({ p, date }) => ({ 처방코드: 'LA358', 처방명칭: 'LA358', 차트번호: p.chart, 처방일자: ymd(date), 급여구분: '급여', 수량: '1' }))
+    raw.history = [
+      ...visits.map(({ key, p, date }) => ({ v: key, p: p.chart, d: date, c: ['LA358'], m: '◈MBB L3,4 Lt 시행함 (C-arm)' })),
+      ...Array.from({ length: 30 }, (_, k) => ({ v: `kh${k}`, p: `5520${String(k).padStart(2, '0')}`, d: `2026-0${1 + (k % 9)}-1${k % 9}`, c: ['LA358'], m: '◈MBB L4,5 Rt 시행함 (C-arm)' })),
+    ]
+    raw.counts = { s83: raw.s83.length, s83d: 0, s47: raw.s47.length, history: raw.history.length }
+    return { text: JSON.stringify(raw), patients }
+  }
+  const AUTO = autoMonth()
+  type BuildAnswer = Extract<PrecheckToScreen, { type: 'memoAutoBuild' }>
+  type TuneAnswer = Extract<PrecheckToScreen, { type: 'memoAutoTune' }>
+
+  async function loaded(options: { load?: () => Promise<Outcome<Tables>>; now?: () => number } = {}) {
+    const posts: PrecheckToScreen[] = []
+    const jobs = createPrecheckJobs({ post: (m) => posts.push(m), loadTables: options.load ?? loadTables, today: () => TODAY, ...(options.now ? { now: options.now } : {}) })
+    await loadInto(jobs, 'auto', AUTO.text, 1)
+    posts.length = 0
+    return { jobs, posts }
+  }
+  const askBuild = (jobs: Jobs, ask: number, load = 1) =>
+    jobs.fromScreen({ type: 'memoAutoBuild', ask, load, phrases: null, state: null, since: null, today: TODAY } satisfies PrecheckFromScreen)
+  const askTune = (jobs: Jobs, ask: number, load = 1) =>
+    jobs.fromScreen({ type: 'memoAutoTune', ask, load, phrases: null, state: null, on: true, today: TODAY } satisfies PrecheckFromScreen)
+  const askCheck = (jobs: Jobs, check: number, load = 1) => jobs.fromScreen({ type: 'check', check, load, visible: NOVEMBER, settings: SETTINGS } satisfies PrecheckFromScreen)
+  const buildsIn = (posts: readonly PrecheckToScreen[]) => posts.filter((m): m is BuildAnswer => m.type === 'memoAutoBuild')
+  const tunesIn = (posts: readonly PrecheckToScreen[]) => posts.filter((m): m is TuneAnswer => m.type === 'memoAutoTune')
+  /** 가짜 시계: 처음 한 번은 0, 그다음부터는 부를 때마다 step씩 간다 */
+  const clock = (step: number) => {
+    let t = -step
+    return () => (t += step)
+  }
+
+  it('AC-10707.1: 마지막 불러오기이고 표를 읽으면 처음 만들기를 끝까지 하고 ok: true와 결과를 답한다(ask · load는 물을 때 그대로, 답 없는 memoAutoOn)', async () => {
+    const { jobs, posts } = await loaded()
+    await jobs.fromScreen({ type: 'memoAutoOn', on: true } satisfies PrecheckFromScreen)
+    expect(posts).toEqual([])
+    await askBuild(jobs, 7)
+    const [answer, ...rest] = buildsIn(posts)
+    expect(rest).toEqual([])
+    expect(Object.keys(answer).sort()).toEqual(['ask', 'load', 'ok', 'result', 'type'])
+    expect(answer).toMatchObject({ type: 'memoAutoBuild', ask: 7, load: 1, ok: true, result: { kind: 'made', memos: 48, visits: 18, before: 0 } })
+    if (!answer.ok || answer.result.kind !== 'made') throw new Error('made가 아님')
+    const { result } = answer
+    expect(result.phrases.TPL.byProc?.MBB).toBe('MBB L{레벨} {좌우} 시행함 (C-arm)')
+    expect(result.changes.map((change) => [change.who, change.group, change.edits.map((edit) => edit.path)])).toEqual([['auto', 'first', ['/TPL/byProc/MBB']]])
+    expect(Object.keys(result.origin)).toEqual(['/TPL/byProc/MBB'])
+    expect(result.after).toBeGreaterThan(result.before)
+  })
+
+  it('AC-10707.1: 물은 load가 마지막 불러오기가 아니면(옛 번호 · 아직 없는 번호 · 달을 못 읽음) ok: false만 답한다', async () => {
+    const { jobs, posts } = await loaded()
+    await askBuild(jobs, 1, 2)
+    await loadStart(jobs, 2)
+    await askBuild(jobs, 2, 1)
+    await askBuild(jobs, 3, 2) // 2번 불러오기는 아직 달이 없다
+    expect(buildsIn(posts)).toStrictEqual([
+      { type: 'memoAutoBuild', ask: 1, load: 2, ok: false },
+      { type: 'memoAutoBuild', ask: 2, load: 1, ok: false },
+      { type: 'memoAutoBuild', ask: 3, load: 2, ok: false },
+    ])
+  })
+
+  it('AC-10707.1: 표를 못 읽으면 ok: false만(오류 번호 · 글 없이) 답한다', async () => {
+    const { jobs, posts } = await loaded({ load: async () => ({ ok: false, code: 'E-RULES-LOAD-FAILED' }) })
+    await askBuild(jobs, 4)
+    expect(buildsIn(posts)).toStrictEqual([{ type: 'memoAutoBuild', ask: 4, load: 1, ok: false }])
+  })
+
+  it('AC-10707.1: 만드는 사이 새 [자료 불러오기](loadStart)가 오면 ok: false만 답한다', async () => {
+    const { jobs, posts } = await loaded()
+    const building = askBuild(jobs, 5)
+    await loadStart(jobs, 2)
+    await building
+    expect(buildsIn(posts)).toStrictEqual([{ type: 'memoAutoBuild', ask: 5, load: 1, ok: false }])
+  })
+
+  it('AC-10707.1: 60초를 넘기면(가짜 시계) ok: false만 답하고, 시계가 넉넉하면 끝까지 한다', async () => {
+    const slow = await loaded({ now: clock(61_000) })
+    await askBuild(slow.jobs, 6)
+    expect(buildsIn(slow.posts)).toStrictEqual([{ type: 'memoAutoBuild', ask: 6, load: 1, ok: false }])
+    const fast = await loaded({ now: clock(0) })
+    await askBuild(fast.jobs, 6)
+    expect(buildsIn(fast.posts)).toMatchObject([{ ask: 6, ok: true, result: { kind: 'made' } }])
+  })
+
+  it('AC-10707.1: 모양이 틀린 물음(오늘 · 병원 문구 · 기록이 틀림)은 ok: false만 답하고, 번호가 틀리면 답하지 않는다', async () => {
+    const { jobs, posts } = await loaded()
+    const good = { type: 'memoAutoBuild', ask: 8, load: 1, phrases: null, state: null, since: null, today: TODAY }
+    await jobs.fromScreen({ ...good, today: '12월 10일' })
+    await jobs.fromScreen({ ...good, ask: 9, phrases: { TPL: '깨짐' } })
+    await jobs.fromScreen({ ...good, ask: 10, state: { on: '켬' } })
+    await jobs.fromScreen({ ...good, ask: 'x' })
+    expect(buildsIn(posts)).toStrictEqual([
+      { type: 'memoAutoBuild', ask: 8, load: 1, ok: false },
+      { type: 'memoAutoBuild', ask: 9, load: 1, ok: false },
+      { type: 'memoAutoBuild', ask: 10, load: 1, ok: false },
+    ])
+  })
+
+  it('AC-10707.2: 다듬기는 그 불러오기의 첫 점검이 성공한 뒤에만 한다(점검 전 · 새 불러오기의 점검 전이면 ok: false)', async () => {
+    const { jobs, posts } = await loaded()
+    await askTune(jobs, 1)
+    await askCheck(jobs, 1)
+    await loadInto(jobs, 'auto2', AUTO.text, 2)
+    await askTune(jobs, 2, 2)
+    await askTune(jobs, 3, 1)
+    expect(tunesIn(posts)).toStrictEqual([
+      { type: 'memoAutoTune', ask: 1, load: 1, ok: false },
+      { type: 'memoAutoTune', ask: 2, load: 2, ok: false },
+      { type: 'memoAutoTune', ask: 3, load: 1, ok: false },
+    ])
+  })
+
+  it('AC-10707.2: 점검 답 → 지난 메모 → 다듬기 답 차례이고, 다듬기 답에는 미룬 바뀜 · 잰 숫자 · 달마다 숫자 · 경고가 있다', async () => {
+    const { jobs, posts } = await loaded()
+    await askCheck(jobs, 1)
+    await askTune(jobs, 4)
+    expect(posts.map((m) => m.type).filter((type) => ['check', 'memoBook', 'memoAutoTune'].includes(type))).toEqual(['check', 'memoBook', 'memoAutoTune'])
+    const [answer] = tunesIn(posts)
+    expect(Object.keys(answer).sort()).toEqual(['ask', 'load', 'ok', 'result', 'type'])
+    if (!answer.ok) throw new Error('ok가 아님')
+    expect(Object.keys(answer.result).sort()).toEqual(['asks', 'eval', 'months', 'pending', 'warns'])
+    expect(answer.result.eval).toEqual({ at: TODAY, from: NOVEMBER.from, to: NOVEMBER.to, visits: 18, same: 0 })
+    expect(answer.result.months).toEqual({ '2026-11': { v: 18, e: 18 } })
+    expect(answer.result.pending.map((change) => change.edits.map((edit) => edit.path))).toEqual([['/TPL/byProc/MBB']])
+    expect(answer.result.asks).toEqual([])
+    for (const warn of answer.result.warns) expect(Object.keys(warn).sort()).toEqual(['code', 'k', 'n', 'need', 'ruleId', 'target', 'title'])
+  })
+
+  it('AC-10707.2: 다듬기가 30초를 넘기면 ok: false만 답한다(점검 답과 지난 메모는 이미 갔다)', async () => {
+    const { jobs, posts } = await loaded({ now: clock(31_000) })
+    await askCheck(jobs, 1)
+    await askTune(jobs, 5)
+    expect(posts.map((m) => m.type).filter((type) => ['check', 'memoBook', 'memoAutoTune'].includes(type))).toEqual(['check', 'memoBook', 'memoAutoTune'])
+    expect(tunesIn(posts)).toStrictEqual([{ type: 'memoAutoTune', ask: 5, load: 1, ok: false }])
+  })
+
+  it('AC-10707.2: 다듬는 사이 새 [자료 불러오기]가 오면 ok: false만 답한다', async () => {
+    const { jobs, posts } = await loaded()
+    await askCheck(jobs, 1)
+    const tuning = askTune(jobs, 6)
+    await loadStart(jobs, 2)
+    await tuning
+    expect(tunesIn(posts)).toStrictEqual([{ type: 'memoAutoTune', ask: 6, load: 1, ok: false }])
+  })
+
+  it('AC-10715.3: 두 답에는 정한 칸만 있고 이름 · 차트번호 · 내원번호 · 진료 날짜가 없다(날짜는 오늘 · 기간 두 끝 · 달만)', async () => {
+    const { jobs, posts } = await loaded()
+    await askBuild(jobs, 1)
+    await askCheck(jobs, 1)
+    await askTune(jobs, 2)
+    const answers = [...buildsIn(posts), ...tunesIn(posts)]
+    expect(answers.map((m) => [m.type, m.ok])).toEqual([
+      ['memoAutoBuild', true],
+      ['memoAutoTune', true],
+    ])
+    const text = JSON.stringify(answers)
+    for (const patient of AUTO.patients) {
+      expect(text).not.toContain(patient.name)
+      expect(text).not.toContain(patient.chart)
+      for (const key of patient.keys) expect(text).not.toContain(`"${key}"`)
+      for (const date of patient.dates) {
+        expect(text).not.toContain(date)
+        expect(text).not.toContain(date.replaceAll('-', ''))
+      }
+    }
+    expect(text).not.toContain('가상')
+    expect(text).not.toMatch(/55[12]0\d\d/)
+    expect(text).not.toContain('L3,4')
+    const dates = new Set(text.match(/\d{4}-\d{2}-\d{2}/g))
+    expect([...dates].every((date) => [TODAY, NOVEMBER.from, NOVEMBER.to].includes(date))).toBe(true)
+  })
+})

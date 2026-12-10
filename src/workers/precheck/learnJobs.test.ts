@@ -1280,3 +1280,137 @@ describe('AC-10203.3 학습 조건 코드: 느낌표 코드', () => {
     expect([...codes, ...withCodes]).not.toContain('LA#1')
   })
 })
+
+// ── memo-auto TASK-5(specs/memo-auto design.md 7절): 저절로 맞추기를 켠 병원의 고친 자리 물음(ask) · 값만 고친 칸 종류(valueKinds) ──────────
+
+describe('AC-10707.3 · AC-10707.4 memoAutoOn: 고친 자리 [앞으로도 이렇게] 재료와 값만 고친 칸 종류', { timeout: 60_000 }, () => {
+  const autoOn = (made: Made, on: boolean) => made.jobs.fromScreen({ type: 'memoAutoOn', on } satisfies PrecheckFromScreen)
+  const autos = (made: Made) => postsOf(made, 'learnAuto')
+  const VALUE_ONLY = '◈Lt MBB L3,4'
+
+  it('AC-10707.3: 켬을 받은 뒤 editMemo는 seen(후보) 대신 ask(지금 학습할 줄, 번호 · 날짜 없음)를 싣고 같은 진료 기록(sameVisit)은 적지 않는다', async () => {
+    const made = await ready()
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    await edit(made, M73, '◈Rt MBB L4,5')
+    await edit(made, M73, LEARNED_TEXT)
+    const sent = autos(made)
+    expect(sent[0]).toStrictEqual({
+      type: 'learnAuto',
+      visitKey: M73,
+      now: false,
+      ask: [MBB_SEEN],
+      misses: [],
+      style: [],
+      personal: 0,
+      valueOnly: 0,
+      lines: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: LEARNED_TEXT }],
+    })
+    // 되돌린 고침은 학습할 줄이 없어 보내지 않고, 같은 고침을 또 해도 후보 열쇠를 적지 않는다(후보가 없다)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toStrictEqual(sent[0])
+    for (const message of sent) {
+      expect(message).not.toHaveProperty('seen')
+      expect(message).not.toHaveProperty('sameVisit')
+      for (const rule of message.ask ?? []) {
+        expect(rule).not.toHaveProperty('id')
+        expect(rule).not.toHaveProperty('made')
+      }
+    }
+  })
+
+  it('AC-10707.3: 이미 있는 학습의 잇달아 고침(misses)과 개인정보 줄 수는 지금처럼 싣는다', async () => {
+    const made = await ready({ settings: withLearned([R]) })
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, M41, '◈Rt MBB L4,5 시행')
+    expect(autos(made)).toStrictEqual([
+      { type: 'learnAuto', visitKey: M41, now: false, ask: [{ ...MBB_SEEN, to: '{좌우} MBB {레벨} 시행' }], misses: [R.id], style: [], personal: 0, valueOnly: 0, lines: [{ kind: 'replace', old: LEARNED_TEXT, new: '◈Rt MBB L4,5 시행' }] },
+    ])
+    const plain = await ready()
+    await autoOn(plain, true)
+    await viewOf(plain)
+    await edit(plain, M73, `◈Rt MBB L4,5\n◈보호자 ${['010', '1234', '5678'].join('-')}`)
+    expect(autos(plain)).toStrictEqual([{ type: 'learnAuto', visitKey: M73, now: false, misses: [], style: [], personal: 1, valueOnly: 0, lines: [] }])
+  })
+
+  it('AC-10707.3: 저절로 학습을 끈 병원(memoRules.autoLearn 거짓)도 켬이면 autoOff 대신 ask다(사람이 [앞으로도 이렇게]를 눌러야 학습한다)', async () => {
+    const off: CheckSettings = { ...SETTINGS, phrases: { ...ourClinicPhrases(), memoRules: { autoLearn: false } } as Phrases }
+    const made = await ready({ settings: off })
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    const [message] = autos(made)
+    expect(message.ask).toEqual([MBB_SEEN])
+    expect(message).not.toHaveProperty('autoOff')
+    expect(message).not.toHaveProperty('seen')
+  })
+
+  it('AC-10707.3: 처음 학습 [고치기](via first)와 빈칸 단추(via hole)는 켬이어도 지금과 같다', async () => {
+    const made = await ready()
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT, 'first')
+    await edit(made, M41, LEARNED_TEXT, 'hole')
+    const sent = autos(made)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ visitKey: M73, now: true, seen: [MBB_SEEN], sameVisit: [] })
+    expect(sent[0]).not.toHaveProperty('ask')
+  })
+
+  it('AC-10707.3: on: false를 받았거나 받은 적이 없으면 지금과 똑같다(seen · sameVisit, ask · valueKinds 없음)', async () => {
+    const messages = async (on: boolean | null) => {
+      const made = await ready()
+      if (on !== null) await autoOn(made, on)
+      await viewOf(made)
+      await edit(made, M73, LEARNED_TEXT)
+      await edit(made, M41, VALUE_ONLY)
+      return autos(made)
+    }
+    const never = await messages(null)
+    expect(never).toStrictEqual([
+      { type: 'learnAuto', visitKey: M73, now: false, seen: [MBB_SEEN], misses: [], sameVisit: [], style: [], personal: 0, valueOnly: 0, lines: [{ kind: 'replace', old: '◈Rt MBB L4,5', new: LEARNED_TEXT }] },
+      { type: 'learnAuto', visitKey: M41, now: false, seen: [], misses: [], sameVisit: [], style: [], personal: 0, valueOnly: 1, lines: [] },
+    ])
+    expect(await messages(false)).toStrictEqual(never)
+  })
+
+  it('AC-10707.3: 켰다가 끄면 지금과 같고, 새 [자료 불러오기]는 켬 표시를 지운다(그 불러오기에 받은 적이 없으면 지금과 같다)', async () => {
+    const made = await ready()
+    await autoOn(made, true)
+    await autoOn(made, false)
+    await viewOf(made)
+    await edit(made, M73, LEARNED_TEXT)
+    expect(autos(made).map((m) => [m.visitKey, m.seen, m.ask])).toEqual([[M73, [MBB_SEEN], undefined]])
+    await autoOn(made, true)
+    await loadAgain(made, 2)
+    await viewOf(made)
+    await edit(made, M41, LEARNED_TEXT)
+    expect(autos(made).map((m) => [m.visitKey, m.seen, m.ask])).toEqual([[M41, [MBB_SEEN], undefined]])
+  })
+
+  it('AC-10707.4: 값만 고친 줄은 그 줄들이 다른 칸 종류(좌우 · 부위 · 레벨 · 약)를 나온 차례로 겹침 없이 valueKinds에 싣는다', async () => {
+    const made = await ready()
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, M73, VALUE_ONLY)
+    await edit(made, 'm03', '◈MBB C5,6 Lt\n◈ANB both\n\n◈ICNB Lt 2 level')
+    expect(autos(made)).toStrictEqual([
+      { type: 'learnAuto', visitKey: M73, now: false, misses: [], style: [], personal: 0, valueOnly: 1, lines: [], valueKinds: ['좌우', '레벨'] },
+      { type: 'learnAuto', visitKey: 'm03', now: false, misses: [], style: [], personal: 0, valueOnly: 2, lines: [], valueKinds: ['레벨', '좌우'] },
+    ])
+  })
+
+  it('AC-10707.4: 부위 값만 바꾼 줄은 부위, 그 진료 약 이름을 넣은 줄은 약이다', async () => {
+    const made = await ready()
+    await autoOn(made, true)
+    await viewOf(made)
+    await edit(made, 'm22', '◈IA injection of - knee(triam)')
+    await edit(made, 'm24', '◈3rd finger 건초내주사 시행(triam, 리도카인)')
+    expect(autos(made).map((m) => [m.visitKey, m.valueOnly, m.valueKinds, m.ask])).toEqual([
+      ['m22', 1, ['부위'], undefined],
+      ['m24', 1, ['약'], undefined],
+    ])
+  })
+})

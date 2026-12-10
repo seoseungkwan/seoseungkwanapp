@@ -1,12 +1,11 @@
 import { addDays, compareYmd, diffDays, isMonth, isYmd, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { dayCounts } from '@/lib/precheck/counts'
-import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
 import { dxContext, visitDxView } from '@/lib/precheck/dx/recommend'
 import { inputTargets, isPlainExclusion, isWriteStuck, NOT_ACCEPTED, NOT_DONE, reasonKind } from '@/lib/precheck/inputTargets'
 import { createMemoEngine, neutralPhrases, unfinished, validatePhrases, type MemoEngine, type PhraseCheck, type Phrases } from '@/lib/precheck/memo'
 import { RG_EN, SIDE_STYLES } from '@/lib/precheck/memo/chart'
 import { IA_REGIONS, type SiteChoice } from '@/lib/precheck/memo/engine'
-import { autoLearn, counterWaits, HOLE, holeCount, keptLearned, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
+import { autoLearn, counterWaits, HOLE, holeCount, keptLearned, learnLines, revertedLearned, waitKey, type LineOrigin } from '@/lib/precheck/memo/learn'
 import type { DrugChoice, MemoVisit } from '@/lib/precheck/memo/types'
 import { buildMemoBook } from '@/lib/precheck/memoBook'
 import { bitMemoOf, compareMemo, dayMemoCounts, inputPlan, isBlankMemo, joinedMemo, readBitMemos, replacesOf, trimMemoEnd, visitMemos } from '@/lib/precheck/memoCompare'
@@ -18,8 +17,9 @@ import type { ErrorCode } from '@/types/errors'
 import type { Outcome } from '@/types/parse'
 import type { BitMemos, ChartLine, ChartLineKind, CheckGroup, CheckSettings, CheckView, ClaimMonth, ClaimView, ClaimVisitView, DxLink, Grade, InputResultLine, InputResultView, InputSelection, InputTargets, InputWhat, LeftReason, MemoInput, MemoScreenView, MemoState, MemoStateOptions, MemoViews, PrecheckToPort, PrecheckToScreen, RuleSettings, RuleSummary, RxRow, SavedRuleSettings, StuckPerson, StuckView, TargetRow, TargetVisit, Tables, Visit, VisitDxView, VisitMemo, HoleChoice, DrugHoleUse, PrevFill } from '@/types/precheck'
 import { createAssembler } from './assemble'
+import { loadForbidden, runBuild, runTune, type AutoClock } from './autoJobs'
 import { levelHoleChoices, levelHoleHead, mainRegions, memoLineRegions, PREV_MEMO_DAYS, prevMemoOf, prevRoundOf, roundHoleChoices, siteHoleChoices } from './holeChoices'
-import { draftLines, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, visitCodes, visitDrugs, visitRegions, type LearnSetup, type VisitLearn } from './learnJobs'
+import { draftLines, drugTablesOf, firstLearnKinds, forbiddenOf, learnContext, learnEligible, learnedTags, learnInput, learnSetup, needsFacts, overlayVisit, usesLearning, valueKindsOf, visitCodes, visitDrugs, visitRegions, type DrugTables, type LearnSetup, type VisitLearn } from './learnJobs'
 import { loadTables as defaultLoadTables } from './tables'
 
 // 청구 Worker가 하는 일(design.md 6-2) [환자 자료 구역]. 시험은 이 파일을 바로 부른다(입구 precheck.worker.ts는 메시지만 잇는다).
@@ -190,21 +190,6 @@ type MemoExtra = {
   /** 지난 메모로 채운 연골주사 줄(claim-memo-tune REQ-9410)을 받을 곳과 그 달의 연골주사 약 이름을 받을 곳 */
   fillOut?: Map<string, PrevFill[]>
   cartilageOut?: (names: string[]) => void
-}
-
-/** 약 역할 표와 처방 목록의 연골주사 약 이름(clinic-profile design.md 10·11절). 점검(runRules 넷째 값)과 메모(tables.roles·cartilageNames)가 같은 표를 쓴다 */
-type DrugTables = { roles: Map<string, DrugRole | 'none'>; cartilageNames: string[] }
-
-/**
- * 처방코드(대문자) → 역할: 처방코드 탭에서 고른 역할 → 처방 목록 보험코드의 성분(AC-6608.2). 병원 문구가 검사를 지나지 못하면 고른 역할 없이 성분만 본다.
- * 지운 코드(CODEMAP_DEL)의 역할은 쓰지 않는다(메모 엔진처럼 사전에 없는 코드다). 연골주사 약 이름은 처방 목록에서 역할이 연골주사인 줄의 이름이고 쓰는 약(유효)이 먼저다(AC-6609.1)
- */
-function drugTablesOf(month: ClaimMonth, tables: Tables, phrases: Phrases | null): DrugTables {
-  const deleted = new Set(phrases?.CODEMAP_DEL ?? [])
-  const codemap = Object.fromEntries(Object.entries(phrases?.CODEMAP ?? {}).filter(([code]) => !deleted.has(code)))
-  const roles = drugRoles(month.catalog, tables.drugInfo ?? { map: {} }, codemap)
-  const cartilage = month.catalog.codes.filter((row) => roles.get(row.code.toUpperCase()) === 'cartilage')
-  return { roles, cartilageNames: [...cartilage.filter((row) => row.active), ...cartilage.filter((row) => !row.active)].map((row) => row.name) }
 }
 
 /** memoViews의 몸. 점검은 병원 문구 검사와 약 역할 표를 규칙과 나눠 쓴다(checkMonth) */
@@ -415,10 +400,13 @@ export function createPrecheckJobs(deps: {
   toPort?(message: PrecheckToPort): void
   /** 오늘(한국 날짜, YYYY-MM-DD). 학습 90일 쉼(claim-memo-tune AC-9406.4)이 본다. 시험만 날을 박는다 */
   today?: () => string
+  /** 지금 시각(ms). 저절로 맞추기 시간 재기(specs/memo-auto AC-10707.1 · .2)가 본다. 시험만 가짜 시계를 넣는다 */
+  now?: () => number
 }) {
   const assembler = createAssembler()
   const loadTables = deps.loadTables ?? defaultLoadTables
   const today = deps.today ?? todayInKorea
+  const now = deps.now ?? (() => Date.now())
   /**
    * 마지막으로 불러온 한 달 자료(점검·메모는 이것으로 한다). 화면의 loadStart·month로만 바뀐다.
    * 포트로 온 실패로는 비우지 않는다: 통로는 claim.memos·store.load·sam.latest·bit.input의 실패도 같은 abort로 보내고
@@ -469,6 +457,13 @@ export function createPrecheckJobs(deps: {
   const missFrom = new Map<string, Set<string>>()
   /** 진료마다 마지막 저절로 학습의 보이던 글·고친 글(학습 창 [조건 바꾸기]의 줄 차이, AC-9301.2). 새 loadStart가 지운다 */
   const lastLearn = new Map<string, { shown: string; edited: string; origins: LineOrigin[] }>()
+  /**
+   * 메모 설정 저절로 맞추기(specs/memo-auto design.md 7절). autoOn = 이 불러오기에서 받은 memoAutoOn(켜면 editMemo가 후보 대신 고친 자리 물음 ask를 싣는다, AC-10707.3).
+   * loadGen = loadStart마다 하나 는다(진행 중 처음 만들기 · 다듬기를 멈춘다). checkedLoad = 첫 점검이 성공한 불러오기 번호(다듬기는 그 뒤에만, AC-10707.2). 새 loadStart가 지운다
+   */
+  let autoOn = false
+  let loadGen = 0
+  let checkedLoad: number | null = null
 
   // ── 메모 칸(TASK-18). 모두 Worker 메모리에만 있다 ──
   /** 직접 확인 기록이 남은 사람의 승인: 내원번호 → 승인한 비트 글(AC-018.14). 풀 때는 지운다: visitMemos는 글이 같으면 다시 승인으로 치므로 남기면 X→Y→X에 되살아난다 */
@@ -560,6 +555,7 @@ export function createPrecheckJobs(deps: {
       for (const key of approved.keys()) if (shownNow.get(key) !== shownBefore.get(key)) approved.delete(key)
     }
     postDayCounts()
+    checkedLoad = load
     deps.post({ type: 'check', check, load, ok: true, view: view.value, usedCopy: fromServer ? null : settings })
     if (fromServer) saveCopy(settings)
     saveDirtyMonths() // 막힌 동안 남긴 고친 글이 있으면 달 칸이 다시 읽힌 지금 저장한다(AC-018.17)
@@ -576,14 +572,7 @@ export function createPrecheckJobs(deps: {
     const load = latestLoad
     bookSentFor = load
     try {
-      const forbidden = new Set<string>()
-      for (const visit of current.visits) {
-        const name = visit.name.trim()
-        if (name.length >= 2) forbidden.add(name)
-        const chart = visit.chart.trim()
-        for (const value of [chart, chart.replace(/^0+(?=\d)/, '')]) if (value.length >= 6) forbidden.add(value)
-      }
-      const book = buildMemoBook({ history: current.history, catalog: current.catalog, range: current.historyRange, focus: current.period, forbidden: [...forbidden] })
+      const book = buildMemoBook({ history: current.history, catalog: current.catalog, range: current.historyRange, focus: current.period, forbidden: loadForbidden(current.visits) })
       if (book) deps.post({ type: 'memoBook', load, book })
     } catch {
       // 원래 글은 환자 글자를 담을 수 있어 어디에도 싣지 않는다. 장은 곁일이라 점검 · 메모 칸은 그대로다
@@ -1390,10 +1379,13 @@ export function createPrecheckJobs(deps: {
    * 11-29 오후(design.md 11-3·11-4): reverted = 보이던 글에 쓰인 학습 가운데 고친 글이 엔진 글로 돌아간 학습(켬·끔 모두, 비지 않을 때만 싣는다, AC-9416.3).
    * 저절로 학습 끔(setup.autoLearn 거짓)이고 처음 학습 [고치기](now)가 아니면 후보 재료(seen·lines·sameVisit)를 비우고 valueOnly·personal은 0, 같은 진료 기록에 적지 않으며,
    * 원래 seen이 있으면 autoOff(참일 때만 싣는다, AC-9415.4). misses·reverted·style은 켬과 같다(AC-9415.5)
+   * 메모 설정 저절로 맞추기 켬(memoAutoOn, specs/memo-auto AC-10707.3 · .4)이고 now가 아니면: 후보 seen 대신 ask(지금 [앞으로도 이렇게]를 누르면 학습할 줄)를 싣고
+   * (저절로 학습 끔이어도 묻는다: 사람이 눌러야 학습한다) 같은 진료 기록 · autoOff는 없다. 값만 고친 줄이 있으면 그 칸 종류 valueKinds를 싣는다
    */
   function postLearnAuto(visit: Visit, learn: VisitLearn, setup: LearnSetup, engine: MemoEngine | null, shown: string, edited: string, now: boolean) {
     const facts = engine?.lineFacts(learn.visit) ?? []
-    const input = learnInput(learn, shown, edited, setup, { facts, drugs: visitDrugs(visit, setup) })
+    const drugs = visitDrugs(visit, setup)
+    const input = learnInput(learn, shown, edited, setup, { facts, drugs })
     lastLearn.set(visit.key, { shown: input.shown, edited, origins: [...input.origins] })
     const auto = autoLearn(input)
     const reverted = revertedLearned({ engine: learn.engine, origins: input.origins, used: input.used ?? [], rules: setup.rules, edited, ctx: learnContext(learn.visit, setup, { facts }), lineJoin: setup.lineJoin })
@@ -1403,13 +1395,16 @@ export function createPrecheckJobs(deps: {
       missFrom.set(id, from.add(visit.key))
       return true
     })
-    const learning = now || setup.autoLearn
+    const asking = autoOn && !now
+    const learning = now || setup.autoLearn || asking
     const autoOff = !learning && auto.seen.length > 0
-    const seen = learning ? auto.seen : []
+    const seen = learning && !asking ? auto.seen : []
+    const ask = asking ? auto.seen : []
     const personal = learning ? auto.personal : 0
     const valueOnly = learning ? auto.valueOnly : 0
+    const valueKinds = asking && valueOnly ? valueKindsOf(learnLines(input), setup.words, drugs) : []
     const sameVisit: string[] = []
-    if (!now && learning) {
+    if (!now && learning && !asking) {
       for (const rule of seen) {
         const key = waitKey(rule)
         const from = waitFrom.get(key)
@@ -1417,7 +1412,24 @@ export function createPrecheckJobs(deps: {
         else if (from === undefined) waitFrom.set(key, visit.key)
       }
     }
-    if (!seen.length && !misses.length && !reverted.length && !auto.style.length && !personal && !valueOnly && !autoOff) return
+    if (!seen.length && !ask.length && !misses.length && !reverted.length && !auto.style.length && !personal && !valueOnly && !autoOff) return
+    const lines = learning ? auto.lines : []
+    if (asking) {
+      deps.post({
+        type: 'learnAuto',
+        visitKey: visit.key,
+        now,
+        ...(ask.length ? { ask } : {}),
+        misses,
+        style: auto.style,
+        personal,
+        valueOnly,
+        lines,
+        ...(reverted.length ? { reverted } : {}),
+        ...(valueKinds.length ? { valueKinds } : {}),
+      })
+      return
+    }
     deps.post({
       type: 'learnAuto',
       visitKey: visit.key,
@@ -1428,10 +1440,32 @@ export function createPrecheckJobs(deps: {
       style: auto.style,
       personal,
       valueOnly,
-      lines: learning ? auto.lines : [],
+      lines,
       ...(reverted.length ? { reverted } : {}),
       ...(autoOff ? { autoOff: true } : {}),
     })
+  }
+
+  /**
+   * 처음 만들기 · 다듬기(specs/memo-auto design.md 7절, AC-10707.1 · .2). 어떤 경우에도 물을 때의 ask · load로 답한다: 답이 없으면 화면이 기다리다 멈춘다.
+   * 표를 기다린 뒤 번호를 본다(마지막 불러오기의 달이 있어야 한다). 다듬기는 그 불러오기의 첫 점검이 성공한 뒤에만이다(점검 답 · 지난 메모가 먼저 갔다).
+   * 하는 사이 새 loadStart가 오면 멈춘다. 실패 답에는 번호 · 글이 없다
+   */
+  async function runAuto(type: 'memoAutoBuild' | 'memoAutoTune', ask: number, load: number, m: Record<string, unknown>): Promise<void> {
+    const gen = loadGen
+    const fail = () => deps.post({ type, ask, load, ok: false })
+    const tables = await loadTables()
+    const month = current
+    if (!tables.ok || load !== latestLoad || !month || gen !== loadGen) return fail()
+    const clock: AutoClock = { now, replaced: () => gen !== loadGen }
+    if (type === 'memoAutoBuild') {
+      const answer = await runBuild({ month, tables: tables.value, phrases: m.phrases, state: m.state, since: m.since, today: m.today }, clock)
+      deps.post(answer.ok ? { type, ask, load, ok: true, result: answer.result } : { type, ask, load, ok: false })
+      return
+    }
+    if (checkedLoad !== load) return fail()
+    const answer = await runTune({ month, tables: tables.value, phrases: m.phrases, state: m.state, on: m.on, today: m.today }, clock)
+    deps.post(answer.ok ? { type, ask, load, ok: true, result: answer.result } : { type, ask, load, ok: false })
   }
 
   /**
@@ -1572,6 +1606,9 @@ export function createPrecheckJobs(deps: {
         // 새 불러오기 시작: 옛 달을 먼저 버린다. 통로가 문에서 거절하면(lib/bridge/client.ts request) abort도 오지 않는다
         latestLoad = isLoad(m.load) ? m.load : null
         current = null
+        loadGen++ // 진행 중 처음 만들기 · 다듬기를 멈춘다(답은 ok: false, specs/memo-auto AC-10707.1)
+        autoOn = false // 저절로 맞추기 켬은 불러오기마다 화면이 다시 알린다(AC-10711.1). 받지 않으면 지금과 같다
+        checkedLoad = null
         memosAtLoad = null
         bitMemos = null
         work = noWork()
@@ -1676,6 +1713,10 @@ export function createPrecheckJobs(deps: {
           }
           answer(stored)
         }
+      } else if (m.type === 'memoAutoOn' && typeof m.on === 'boolean') {
+        autoOn = m.on // 답은 없다. 다음 고침부터 본다(AC-10707.3)
+      } else if ((m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') && isLoad(m.ask) && isLoad(m.load)) {
+        await runAuto(m.type, m.ask, m.load, m)
       } else if (m.type === 'ruleList') {
         const tables = await loadTables()
         deps.post(tables.ok ? { type: 'ruleList', ok: true, rules: ruleList(tables.value) } : { type: 'ruleList', ok: false, code: tables.code })
