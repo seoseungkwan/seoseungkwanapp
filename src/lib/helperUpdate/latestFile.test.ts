@@ -6,14 +6,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { LATEST_HELPER } from '@/lib/bridge/versions'
+import { AUTO_HELPER, LATEST_HELPER } from '@/lib/bridge/versions'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const LATEST_FILE = 'public/helper-update/latest.json'
 const MANIFEST_CS = 'helper/src/Precheck.Core/Update/UpdateManifest.cs'
-
-/** versions.ts의 AUTO_HELPER(스스로 바뀌는 첫 도우미 판, AC-10806.3)와 같은 값. 이 갈래에는 아직 AUTO_HELPER가 없어 여기 둔다 */
-const AUTO_HELPER_MIRROR = '0.19.0'
 
 const KEYS = ['version', 'url', 'sha256', 'signature']
 
@@ -75,9 +72,9 @@ describe('REQ-10811 사이트의 새 판 알림 파일 (public/helper-update/lat
 
   it('AC-10811.2 LATEST_HELPER가 스스로 바뀌는 첫 판(AUTO_HELPER) 이상이면 파일이 있고, 판이 LATEST_HELPER와 같고, 모양이 AC-10808.2와 같다', () => {
     const file = path.join(ROOT, LATEST_FILE)
-    const required = atLeast(LATEST_HELPER, AUTO_HELPER_MIRROR)
+    const required = atLeast(LATEST_HELPER, AUTO_HELPER)
     if (!existsSync(file)) {
-      expect(required, `LATEST_HELPER ${LATEST_HELPER} ≥ ${AUTO_HELPER_MIRROR}인데 ${LATEST_FILE}이 없다(릴리스의 precheck-helper-latest.json을 옮긴다)`).toBe(false)
+      expect(required, `LATEST_HELPER ${LATEST_HELPER} ≥ ${AUTO_HELPER}인데 ${LATEST_FILE}이 없다(릴리스의 precheck-helper-latest.json을 옮긴다)`).toBe(false)
       return
     }
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8').replace(/^﻿/, ''))
