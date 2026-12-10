@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- Phase:`, `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 같은 단계 TASK끼리는 Files가 겹치지 않는다(일꾼마다 따로 폴더 · 갈래).
 >
-> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 ∥ TASK-10 → 4단계 TASK-8 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리).
+> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 ∥ TASK-10 → 4단계 TASK-8 ∥ TASK-11 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리).
 > 끝: ssk-finish-check — DB · 환자 자료 구역(Worker)을 건드리므로 **전체 시험**(나란히 + 차례로) · tsc · lint · build, 독립 검토 한 번. 화면 사진(ssk-screen-check, 합성 자료, PC 1440 · 1024만).
 > 배포 순서: 사용자가 SQL(`20261210100000_memo_auto.sql`)을 넣음 → 표 · 함수 · 우리 의원 끈 줄 확인 → 사용자가 "배포해". 도우미 · 확장 새 판 없음.
 
@@ -86,6 +86,15 @@
 - Files: src/components/claim/useMemoAuto.ts, src/components/claim/useMemoAuto.test.ts, src/components/claim/ClaimScreen.tsx, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/components/claim/DateStep.tsx, src/components/claim/DateStep.test.tsx
 - Tests: src/components/claim/useMemoAuto.test.ts, src/components/claim/ClaimScreen.test.tsx, src/components/claim/claimLoad.test.ts, src/components/claim/DateStep.test.tsx
 - TDD: required — design.md 0 · 11-1절. useMemoAuto는 저장소 · 통로를 흉내 내 차례(줄 읽기 → memoAutoOn → pending 넣기 → 처음 만들기 → 저장 → 그다음에야 점검 → 다듬기 → 저장)와 실패 갈래(AC-10711.2: 만들기 실패 · stopped · 저장 실패 · 'changed' 한 번 다시)를 본다. 끈 병원 · 데스크 · 보는 중(AC-10711.3), [다시 점검]은 넣기 · 만들기 · 다듬기를 안 부름, 띠 [되돌리기] · 물음 답 성공 뒤 다시 점검. ClaimScreen.test는 저장소 흉내만 더해 지금 시험이 그대로 지나게 한다. DateStep은 'learn' 단계 라벨과 처음 만들기 때만 보임.
+- 차례: 4
+
+## TASK-11: 날짜 모양 — 레벨 목록 · K-L 등급은 날짜가 아님
+- Phase: 4
+- REQ: REQ-10704
+- AC: AC-10704.12
+- Files: src/lib/precheck/memo/autoTemplate.ts, src/lib/precheck/memo/autoTemplate.test.ts
+- Tests: src/lib/precheck/memo/autoTemplate.test.ts
+- TDD: required — `hasDate`가 줄마다 (가) 1씩 늘어나는 '/' 숫자 셋 이상 (나) K-L · KL · grade 줄의 '(0~4/0~4)'를 떼고 `DATE_SHAPES`를 본다. 지금 AC-10704.9 · .6 시험은 그대로 지나야 한다.
 - 차례: 4
 
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)
