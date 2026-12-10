@@ -78,7 +78,7 @@
 ## TASK-11: 확장만 보던 남은 자리 (대시보드 비트 읽기·청구 통로·연결 안내 글)
 - REQ: REQ-10813
 - Files: src/components/dashboard/live/BitDashboard.tsx, src/components/dashboard/live/BitDashboard.test.tsx, src/components/claim/claimLoad.ts, src/components/claim/claimLoad.test.ts, src/components/claim/setup/**, src/components/dashboard/briefing/ConnectSteps.tsx, src/components/dashboard/briefing/ConnectSteps.test.tsx, src/components/sunap/RemoteView.tsx, src/components/sunap/RemoteView.test.tsx
-- Tests: src/components/dashboard/live/BitDashboard.test.tsx, src/components/claim/claimLoad.test.ts, src/components/dashboard/briefing/ConnectSteps.test.tsx, src/components/sunap/RemoteView.test.tsx
+- Tests: src/components/dashboard/live/BitDashboard.test.tsx, src/components/claim/claimLoad.test.ts, src/components/dashboard/briefing/ConnectSteps.test.tsx, src/components/sunap/RemoteView.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/setup/SetupAlert.test.tsx
 - TDD: required
 
 # Phase 5 (TASK 아님 — 이 PC 실제 확인)

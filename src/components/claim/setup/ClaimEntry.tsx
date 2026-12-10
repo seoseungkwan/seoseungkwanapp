@@ -28,9 +28,10 @@ import { BusyCard, claimSetupHref, type ClaimWhy } from './SetupAlert'
 // Worker를 만든다(prompt·denied면 지금처럼 Worker 없음). 묻는 동안은 통로를 열지 않고 '확인하는 중' 모양만 그린다 — Worker 없이 열었다가
 // Worker를 받아 다시 열면 도우미 창구가 두 번째 연결을 바쁨으로 닫기 때문이다. 확장 PC·서버·보는 중은 지금처럼 그 자리에서 정한다
 
-const TO_SETUP: ReadonlySet<BridgeState> = new Set(['no-helper', 'update-helper', 'update-extension', 'disconnected'])
+const TO_SETUP: ReadonlySet<BridgeState> = new Set(['no-helper', 'update-helper', 'update-extension', 'disconnected', 'not-allowed'])
 /** 옮길 까닭: 상태 그대로, hello가 오류 번호로 끝나 연결 중에 멈춘 것은 끊김이다 */
-const whyOf = (state: BridgeState): ClaimWhy => (state === 'no-helper' || state === 'update-helper' || state === 'update-extension' ? state : 'disconnected')
+const whyOf = (state: BridgeState): ClaimWhy =>
+  state === 'no-helper' || state === 'update-helper' || state === 'update-extension' || state === 'not-allowed' ? state : 'disconnected'
 
 const titleClass = 'text-title font-semibold text-ink'
 const frameClass = 'flex flex-col gap-4 max-md:gap-3'

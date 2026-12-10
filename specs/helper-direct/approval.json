@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "helper-direct",
-  "approved_at": "2026-12-10T00:21:10Z",
+  "approved_at": "2026-12-10T00:21:58Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "00571b7df52ee9dbfc2486f9d586336b7e8cb7fb1b9c00feb7c8f01d3eae52b7",
+  "spec_sha256": "10aa99bfba7364ae906720e668df5703b01da1ecfccd190a59135560122a6503",
   "scope": [
     ".github/workflows/helper.yml",
     "CLAUDE.md",
@@ -53,6 +53,8 @@
     "src/components/claim/claimLoad.test.ts",
     "src/components/claim/claimLoad.ts",
     "src/components/claim/setup/**",
+    "src/components/claim/setup/ClaimEntry.test.tsx",
+    "src/components/claim/setup/SetupAlert.test.tsx",
     "src/components/claim/setup/SetupScreen.test.tsx",
     "src/components/claim/setup/steps.test.ts",
     "src/components/claim/setup/steps.ts",

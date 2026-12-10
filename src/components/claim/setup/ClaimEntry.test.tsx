@@ -85,6 +85,14 @@ describe('AC-9313.1 청구에서 연결 화면으로 옮길 때 까닭을 싣는
   })
 })
 
+describe('AC-10813.5 크롬이 도우미 연결을 막은 PC', () => {
+  it('AC-10813.5: 통로가 not-allowed면 /claim/setup?from=claim&why=not-allowed로 옮긴다', () => {
+    mocks.useBridge.mockReturnValue(bridge(null, 'not-allowed'))
+    render(<ClaimEntry />)
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/claim/setup?from=claim&why=not-allowed')
+  })
+})
+
 describe('AC-9313.2 연결 확인 중', () => {
   it('AC-9313.2: 연결을 확인하는 동안 제목 아래 "이 PC 연결을 확인하는 중…"이 보이고, 붙으면 사라진다', () => {
     mocks.useBridge.mockReturnValue(bridge(null, 'connecting'))
