@@ -16,6 +16,7 @@ import { loadInventory } from '@/lib/storage/inventory'
 import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readSnapshotMarks, readSnapshots, saveSnapshots } from '@/lib/storage/snapshots'
+import { readStayCodes, removeStayCode } from '@/lib/storage/stayCodes'
 import { createStaffStore } from '@/lib/storage/staff'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import { listStatsRxGroups, saveStatsRxGroups } from '@/lib/storage/statsRxGroups'
@@ -33,6 +34,7 @@ import { createStatsWorker } from '@/workers/statsClient'
 import { setExportSource } from './board/export/download'
 import { cardDomId } from './board/GroupBlock'
 import { boardPeriod, DEFAULT_PICK, monthPeriodKey } from './board/periods'
+import { OPS_PREV_STAYS, OPS_SLICE, OPS_STAYS } from './board/fixtures/ops'
 import { BOARD_TABS, itemById, itemsOf, SUMMARY_CELLS } from './board/registry'
 import { startReport } from './board/report/templates'
 import { StatsScreen } from './StatsScreen'
@@ -63,6 +65,13 @@ vi.mock('@/lib/storage/injWeeks', () => ({ saveInjWeeks: vi.fn(), readInjWeeks: 
 vi.mock('@/lib/storage/injGroup', () => ({ readInjGroupChoice: vi.fn(), saveInjGroupChoice: vi.fn() }))
 vi.mock('@/lib/storage/snapshots', () => ({ readSnapshots: vi.fn(), saveSnapshots: vi.fn(), readSnapshotMarks: vi.fn(), SnapshotStoreError: class extends Error {} }))
 vi.mock('@/lib/storage/reportTemplates', () => ({ readReportTemplates: vi.fn(), saveReportTemplate: vi.fn() }))
+// 102 환자가 머문 시간 고른 코드(new-stay): 기본은 고른 코드 없음
+vi.mock('@/lib/storage/stayCodes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/stayCodes')>()),
+  readStayCodes: vi.fn(),
+  addStayCode: vi.fn(),
+  removeStayCode: vi.fn(),
+}))
 // 새 표 넷 · 직원 · 재고 저장소(useBoardSources가 읽는다). 기본은 빈 표 · 가운데값 없음
 vi.mock('@/lib/storage/boardTables', () => ({ loadAdCosts: vi.fn(), loadDoctorGoals: vi.fn(), loadGroupGoals: vi.fn(), readPeerMedians: vi.fn() }))
 vi.mock('@/lib/storage/staff', () => ({ createStaffStore: vi.fn() }))
@@ -242,6 +251,8 @@ beforeEach(() => {
   vi.mocked(readInjGroupChoice).mockResolvedValue(null)
   vi.mocked(readSnapshots).mockResolvedValue([])
   vi.mocked(readReportTemplates).mockResolvedValue([])
+  vi.mocked(readStayCodes).mockResolvedValue([])
+  vi.mocked(removeStayCode).mockResolvedValue(undefined)
   vi.mocked(readUisPeriods).mockResolvedValue([])
   vi.mocked(readUisHave).mockResolvedValue({ covered: [], worked: [], income: [], rx: [], age: [] })
   vi.mocked(loadAdCosts).mockResolvedValue([])
@@ -346,6 +357,63 @@ describe('AC-10003.3 · AC-10007.4 이 기기에서 불러오기', () => {
     // 불러온 뒤에도 저장본 12달 board 줄(고른 열쇠 + all과 함께 오는 m01~m12)을 읽는다(AC-10027.3). 저장 · 저장 표시 읽기는 없다
     await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
     expect(saveSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+})
+
+// new-stay 102 환자가 머문 시간: 화면이 고른 코드를 한 번 읽어 Worker board 묻기에 싣고(읽기 전 · 실패면 빈 코드), 코드가 바뀌면 다시 묻는다
+describe('AC-10905.5 · AC-10906.5 고른 코드 → Worker board 묻기', () => {
+  const stayOf = (message: StatsBoardRequest) => message.stay
+  const boards = (sent: StatsWorkerRequest[]) => sent.filter((message): message is StatsBoardRequest => message.type === 'board')
+  async function loaded(sent: StatsWorkerRequest[]) {
+    const port = fakeChrome()
+    draw()
+    sayHello(port)
+    await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(boards(sent).length).toBeGreaterThan(0))
+  }
+
+  it('AC-10905.5: 읽은 고른 코드(볼 · 뺄)를 board 묻기 stay에 싣는다', async () => {
+    vi.mocked(readStayCodes).mockResolvedValue([
+      { kind: 'view', code: 'IJ201' },
+      { kind: 'skip', code: 'PT101' },
+    ])
+    const { sent } = fakeWorker()
+    await loaded(sent)
+    await waitFor(() => expect(boards(sent).map(stayOf)).toContainEqual({ view: ['IJ201'], skip: ['PT101'] }))
+    expect(readStayCodes).toHaveBeenCalledTimes(1)
+  }, 30_000)
+
+  it('AC-10905.5: 코드 읽기가 실패하면 숫자는 코드 없이 센다(stay 빈 코드)', async () => {
+    vi.mocked(readStayCodes).mockRejectedValue(new Error('읽기 실패'))
+    const { sent } = fakeWorker()
+    await loaded(sent)
+    await waitFor(() => expect(boards(sent).length).toBeGreaterThan(0))
+    expect(boards(sent).every((message) => JSON.stringify(stayOf(message)) === JSON.stringify({ view: [], skip: [] }))).toBe(true)
+  }, 30_000)
+
+  it('AC-10905.5 · AC-10906.5: 운영·예약 102 카드 띠에 고른 코드가 보이고, 칩 ×로 지우면 저장 뒤 다시 읽어 새 코드로 다시 묻는다', async () => {
+    vi.mocked(readStayCodes).mockResolvedValueOnce([{ kind: 'view', code: 'IJ201' }]).mockResolvedValue([])
+    const totals: BoardTotals = {
+      ...EMPTY_TOTALS,
+      ops: { arrivals: OPS_SLICE.visits!, prevArrivals: null, appts: OPS_SLICE.appts!, prevAppts: null, stays: OPS_STAYS, prevStays: OPS_PREV_STAYS },
+    }
+    const { sent } = fakeWorker({ board: totals })
+    await loaded(sent)
+    await waitFor(() => expect(boards(sent).map(stayOf)).toContainEqual({ view: ['IJ201'], skip: [] }))
+    showTab('운영·예약')
+    const card = await waitFor(() => {
+      const found = document.getElementById('stats-c102')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    const chip = await waitFor(() => within(card).getByRole('button', { name: 'IJ201 볼 코드에서 지우기' }))
+    const before = boards(sent).length
+    fireEvent.click(chip)
+    await waitFor(() => expect(removeStayCode).toHaveBeenCalledWith('IJ201'))
+    await waitFor(() => expect(boards(sent).slice(before).map(stayOf)).toContainEqual({ view: [], skip: [] }))
+    await waitFor(() => expect(within(card).getByText('고르지 않았어요 · 모든 내원을 봐요')).toBeTruthy())
   }, 30_000)
 })
 

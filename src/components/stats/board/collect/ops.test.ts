@@ -12,6 +12,7 @@ import type { DayPayload } from '@/types/payload'
 import type { SnapshotBitBody } from '@/types/snapshot'
 import type { StaffMember, WeekPlan } from '@/types/staff'
 import type { BoardPeriod } from '@/types/statsBoard'
+import { OPS_PREV_STAYS, OPS_STAYS } from '../fixtures/ops'
 import { blankSources, type BoardSources } from './index'
 import { collectOps } from './ops'
 
@@ -353,5 +354,37 @@ describe('AC-10016.1 합계만: 조각에 차트번호 · 환자별 날짜가 �
     const slice = collectOps(sources({ totals: opsOf(real) }))
     expectTotalsOnly(slice)
     expect(JSON.stringify(slice)).not.toContain('123456')
+  })
+})
+
+// ── new-stay: 102 환자가 머문 시간 · 코드 찾기 목록 ──
+describe('AC-10905.2 · AC-10906.5 102 머문 시간 모으기', () => {
+  it('AC-10906.5: 이 기간 board 합계(불러온 자료든 저장본 board 줄이든)의 stays · prevStays를 그대로 싣고, 열쇠가 있고 null이 아니면 known이다', () => {
+    const slice = collectOps(sources({ totals: opsOf({ ...OPS, stays: OPS_STAYS, prevStays: OPS_PREV_STAYS }) }))
+    expect(slice.stay).toEqual({ now: OPS_STAYS, prev: OPS_PREV_STAYS, known: true })
+    const noPrev = collectOps(sources({ totals: opsOf({ ...OPS, stays: OPS_STAYS, prevStays: null }) }))
+    expect(noPrev.stay).toEqual({ now: OPS_STAYS, prev: null, known: true })
+  })
+
+  it('AC-10905.2: 옛 저장 줄(stays 열쇠 없음) · 옛 도우미(stays null)는 known 거짓, board 합계가 없으면 stay는 null이다', () => {
+    expect(collectOps(sources()).stay).toEqual({ now: null, prev: null, known: false })
+    expect(collectOps(sources({ totals: opsOf({ ...OPS, stays: null, prevStays: null }) })).stay).toEqual({ now: null, prev: null, known: false })
+    expect(collectOps(sources({ totals: null })).stay).toBeNull()
+    expect(collectOps(sources({ totals: opsOf(null) })).stay).toBeNull()
+  })
+
+  it('AC-10905.4: 코드 찾기 목록(catalog)은 원장님 줄 만들기와 같은 rxCatalog — 불러온 날 처방 코드 · 이름(코드마다 하나, 뒤의 날 이름, 이름 차례), 불러온 날이 없으면 빈 목록', () => {
+    const rxDay = (ymd: string, rx: { code: string; name: string }[]): DayPayload => ({
+      ...day(ymd, 10),
+      rx: rx.map(({ code, name }) => ({ code, name, type: '', patients: 1, newPatients: 0, returning: 1 })),
+    })
+    const days = [rxDay('2026-11-10', [{ code: 'MM042', name: '옛 이름' }, { code: 'DS060', name: '도수치료 60분' }]), rxDay('2026-11-11', [{ code: 'mm042', name: '표층열 치료' }])]
+    const slice = collectOps(sources({ days }))
+    // 이름 차례(rxCatalog)
+    expect(slice.catalog).toEqual([
+      { code: 'DS060', name: '도수치료 60분' },
+      { code: 'mm042', name: '표층열 치료' },
+    ])
+    expect(collectOps(sources({ days: null })).catalog).toEqual([])
   })
 })

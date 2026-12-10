@@ -1,7 +1,10 @@
 import { formatCount } from '@/components/charts/format'
+import { codeKey } from '@/components/stats/view'
 import { docKey } from '@/lib/analytics/board/docKey'
 import { LEAD_NAMES, type OpsCount, type OpsMinCount } from '@/lib/analytics/board/ops'
+import { STAY_FIRST_HOUR, STAY_LAST_HOUR, type StayBar, type StayTotals } from '@/lib/analytics/board/stays'
 import { averageText, foldHours, foldWindow, VISIT_HOURS, withoutWeekdays } from '@/lib/analytics/visitHours'
+import { josa } from '@/lib/calendar/josa'
 import { calendarRange } from '@/lib/clinic/format'
 import { ERRORS } from '@/lib/errors'
 import type { DayHours } from '@/types/clinicProfile'
@@ -9,8 +12,9 @@ import type { VisitHours } from '@/types/stats'
 import type { BoardCtx, BoardNote, BoardPeriod, CardModel, Delta, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelMap } from '../collect'
 import type { OpsSlice } from '../collect/ops'
+import type { StayCardData, StayCatalogRow, StayCellView, StayChartView, StayKindView } from '../stay/types'
 
-// 운영·예약 탭 카드 모델 11개(spec stats-board REQ-10016 · REQ-10004): 합계 조각 + 거르기 → 카드 모델, 순수.
+// 운영·예약 탭 카드 모델 12개(spec stats-board REQ-10016 · REQ-10004, 102는 new-stay REQ-10905): 합계 조각 + 거르기 → 카드 모델, 순수.
 // 원장님 칸은 고른 원장님 코드를 docKey로 바꿔 읽는다(AC-10026.1).
 // 말 규칙: 내원 · 예약은 '건', 비율은 소수 첫째 자리 버림, 만 원은 버림, 비율 카드 변화는 delta rate(Delta가 앞%→이번%로 씀, AC-10034.6),
 // 앞 값이 0이면 변화 비율 없음. 화면 글은 design.md §19-C 쉬운 말(AC-10034.3).
@@ -562,4 +566,129 @@ function c96(data: BoardData): CardModel {
   })
 }
 
-export const MODELS: ModelMap = { c70, c69, c75, c76, c77, c71, c97, c98, c93, c94, c96 }
+// ── 102 환자가 머문 시간(new-stay REQ-10905 · AC-10907.2) ──
+// 원장님 · 처방 거르기는 따르지 않는다(registry에 r · d 없음 → 고르면 흐린 자리, 숫자 그대로, AC-10905.13).
+// 가운데값은 버림 정수 분, 평균 = 합 ÷ 건수 버림, 1시간 넘게 = over ÷ n 소수 첫째까지 버림. 변화는 전체 칸만 두 기간 화면 숫자로(줄면 좋음)
+
+const STAY_TYPES = ['전체', '신환', '90일초진', '재진'] as const
+const STAY_WHO = ['환자', '신환', '90일초진 환자', '재진 환자'] as const
+const STAY_HOURS = Array.from({ length: STAY_LAST_HOUR - STAY_FIRST_HOUR + 1 }, (_, i) => `${STAY_FIRST_HOUR + i}시`)
+const STAY_MIN_BAR = 5 // 내원이 이보다 적은 칸은 막대 없음
+const STAY_SUB = '큰 숫자는 가운데값이에요(절반은 이보다 빨리 갔어요)'
+const STAY_TAIL2 = '접수부터 수납이 끝날 때까지예요. 수납 뒤 받는 물리치료 시간은 들어가지 않아요.'
+const STAY_HEAD = ['환자', '가운데값(분)', '평균(분)', '건수', '1시간 넘게(%)']
+
+export type StayView = {
+  none: boolean
+  sub: string
+  cells: StayCellView[]
+  kinds: StayKindView[]
+  /** 꼬리 첫 줄(AC-10905.11) */
+  tail: string
+  table: TableModel
+}
+
+/** 화면 가운데값(버림 정수 분). 0건이면 null */
+const shownMed = (type: StayTotals['types'][number] | undefined): number | null =>
+  type === undefined || type.n === 0 || type.med === null ? null : Math.floor(type.med)
+const barOf = (bar: StayBar | undefined): number | null => (bar === undefined || bar.n < STAY_MIN_BAR || bar.med === null ? null : Math.floor(bar.med))
+
+function staySub(cur: number | null, prev: number | null, period: BoardPeriod, ctx: BoardCtx): string {
+  if (ctx.cmp === 'yoy') return `${STAY_SUB} · ${NO_YOY}`
+  if (cur === null || prev === null) return STAY_SUB
+  const diff = cur - prev
+  const name = period.prevName
+  if (diff === 0) return `${STAY_SUB} · 전체는 ${name}${josa(name, '와/과')} 같아요`
+  return `${STAY_SUB} · 전체는 ${name}보다 ${Math.abs(diff)}분 ${diff < 0 ? '줄었어요' : '늘었어요'}`
+}
+
+function stayTail(now: StayTotals): string {
+  const counted = now.types[0]?.n ?? 0
+  const drops = [
+    now.noPay > 0 ? `수납 기록이 없거나 다른 날 수납한 ${countText(now.noPay)}` : '',
+    now.noView > 0 ? `볼 코드가 없는 ${countText(now.noView)}` : '',
+    now.withSkip > 0 ? `뺄 코드가 든 ${countText(now.withSkip)}` : '',
+  ].filter((text) => text !== '')
+  const head = `환자 내원 ${countText(now.all)} 가운데 ${countText(counted)}을 셌어요`
+  return drops.length === 0 ? head : `${head} · ${drops.join(', ')}은 뺐어요`
+}
+
+/** 102 글 · 숫자 만들기(순수): 이 기간 · 견줄 기간 합계 + 기간 + 거르기(견주기만 봄) */
+export function stayView(stay: { now: StayTotals; prev: StayTotals | null }, period: BoardPeriod, ctx: BoardCtx): StayView {
+  const { now } = stay
+  const prev = period.prev === null ? null : stay.prev
+  const yoy = ctx.cmp === 'yoy'
+  const cur = shownMed(now.types[0])
+  const before = shownMed(prev?.types[0])
+  const none = (now.types[0]?.n ?? 0) === 0
+  const cells: StayCellView[] = none
+    ? []
+    : STAY_TYPES.map((name, k) => {
+        const type = now.types[k]!
+        return {
+          name,
+          med: shownMed(type),
+          foot: type.n === 0 ? countText(0) : `평균 ${Math.floor(type.sum / type.n)}분 · ${countText(type.n)}`,
+          delta: k === 0 && !yoy ? deltaOf(cur, before, '분', 'down') : null,
+        }
+      })
+  const sunday = (now.days[0]?.[6]?.n ?? 0) >= STAY_MIN_BAR
+  const dayLabels = WEEKDAYS.slice(0, sunday ? 7 : 6)
+  const chart = (labels: readonly string[], bars: readonly StayBar[] | undefined): StayChartView => ({
+    labels: [...labels],
+    values: labels.map((_, i) => barOf(bars?.[i])),
+  })
+  const kinds: StayKindView[] = none
+    ? []
+    : STAY_TYPES.map((_, k) => {
+        const { n, over } = now.types[k]!
+        const label = `1시간 넘게 있었던 ${STAY_WHO[k]}`
+        return {
+          over: { label, pct: pctText(over, n), width: n === 0 ? 0 : pctOf(over, n), count: countText(over), tip: `${label} · ${countText(over)} / ${countText(n)}` },
+          days: chart(dayLabels, now.days[k]),
+          hours: chart(STAY_HOURS, now.hours[k]),
+        }
+      })
+  return {
+    none,
+    sub: staySub(cur, before, period, ctx),
+    cells,
+    kinds,
+    tail: stayTail(now),
+    table: {
+      head: [...STAY_HEAD],
+      rows: STAY_TYPES.map((name, k) => {
+        const type = now.types[k]!
+        return [name, shownMed(type), type.n === 0 ? null : Math.floor(type.sum / type.n), type.n, type.n === 0 ? null : pctOf(type.over, type.n)]
+      }),
+      lefts: [0],
+    },
+  }
+}
+
+/** 코드 찾기 목록: 코드 · 이름 + 그 코드가 든 처방 묶음의 첫 이름 */
+function stayCatalog(data: BoardData, slice: OpsSlice): StayCatalogRow[] {
+  return slice.catalog.map(({ code, name }) => {
+    const group = data.clinic.groups.find((one) => one.codes.some((item) => codeKey(item) === codeKey(code)))
+    return { code, name, group: group?.name ?? '' }
+  })
+}
+
+function c102(data: BoardData, ctx: BoardCtx): CardModel {
+  const slice = data.slices.ops
+  const stay = slice.stay
+  if (data.notes.uisarang || !slice.board || stay === null) return empty(bitNote(data, slice))
+  if (!stay.known || stay.now === null) return empty(OLD_HELPER)
+  const now = stay.now
+  const counted = now.types[0]?.n ?? 0
+  if (now.all === 0 || (counted === 0 && now.noView + now.withSkip === 0)) return empty(NO_DATA)
+  const view = stayView({ now, prev: stay.prev }, data.period, ctx)
+  const card: StayCardData = { none: view.none, sub: view.sub, cells: view.cells, kinds: view.kinds, catalog: stayCatalog(data, slice) }
+  return ok({
+    viz: { kind: 'custom', key: 'c102', data: card, fallback: view.table },
+    compare: view.none ? view.tail : `${view.tail}\n${STAY_TAIL2}`,
+    table: view.table,
+  })
+}
+
+export const MODELS: ModelMap = { c70, c102, c69, c75, c76, c77, c71, c97, c98, c93, c94, c96 }

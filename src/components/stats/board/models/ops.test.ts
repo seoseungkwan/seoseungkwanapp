@@ -5,10 +5,12 @@ import { DEFAULT_HOURS } from '@/types/clinicProfile'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
 import { blankSources, collectAll, type BoardData } from '../collect'
 import type { OpsSlice } from '../collect/ops'
-import { OPS_G1, OPS_HEAT, OPS_MONTHS, OPS_PERIODS, OPS_SLICE, opsData } from '../fixtures/ops'
-import { itemsOf, SUMMARY_CELLS } from '../registry'
+import type { StayTotals } from '@/lib/analytics/board/stays'
+import type { StayCardData } from '../stay/types'
+import { OPS_G1, OPS_HEAT, OPS_MONTHS, OPS_PERIODS, OPS_PREV_STAYS, OPS_SLICE, OPS_STAYS, opsData } from '../fixtures/ops'
+import { itemById, itemsOf, SUMMARY_CELLS } from '../registry'
 import { cardModel } from './index'
-import { MODELS } from './ops'
+import { MODELS, stayView } from './ops'
 
 // 운영·예약 탭 카드 모델(spec stats-board REQ-10016 · REQ-10004): 합계 조각(OpsSlice) + 거르기 → 카드 모델, 순수.
 // 이미 있는 카드(70 · 69 · 71 · 93 · 94)의 숫자는 지금 셈(visitHours · 요일별 · holidayEffect · calendarCounts)과 같다.
@@ -57,10 +59,11 @@ function expectClean(value: unknown, path: string): void {
   } else expect(value === null || typeof value === 'boolean', path).toBe(true)
 }
 
-describe('AC-10016.1 운영·예약 카드 11개가 모두 모델을 가진다', () => {
-  it('AC-10016.1: 운영·예약 탭 항목 11개(대기 시간 73 · 비트 예약 안 옴률 95 없음)에 모델이 하나씩 있다', () => {
+describe('AC-10016.1 운영·예약 카드 12개가 모두 모델을 가진다', () => {
+  it('AC-10016.1 · AC-10905.1: 운영·예약 탭 항목 12개(대기 시간 73 · 비트 예약 안 옴률 95 없음, 102 환자가 머문 시간 더함)에 모델이 하나씩 있다', () => {
     const ids = itemsOf('ops').map((one) => one.id)
-    expect(ids).toHaveLength(11)
+    expect(ids).toHaveLength(12)
+    expect(ids).toContain('c102')
     expect(ids).not.toContain('c73')
     expect(ids).not.toContain('c95')
     expect(MODELS.c95).toBeUndefined()
@@ -434,7 +437,7 @@ describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', (
   const ctxs: BoardCtx[] = [ALL, DOC, RX, DOC_CODE, { ...ALL, cmp: 'yoy' }]
   const items = itemsOf('ops')
 
-  it.each(periods.map((period) => [period.key, period] as const))('AC-10004.7: %s 기간 · 거르기 다섯 · 11개 카드', (_key, period) => {
+  it.each(periods.map((period) => [period.key, period] as const))('AC-10004.7: %s 기간 · 거르기 다섯 · 12개 카드', (_key, period) => {
     for (const ctx of ctxs) for (const item of items) expectClean(cardModel(item, data({}, { period }), ctx), `${item.id} ${JSON.stringify(ctx)}`)
   })
 
@@ -456,5 +459,157 @@ describe('AC-10004.7 어느 칸에도 NaN · undefined · Infinity가 없다', (
         expectClean(cardModel(item, blank, ctx), `빈 ${item.id}`)
         expectClean(cardModel(item, data({}, { notes: { helperOld: true, uisarang: true } }), ctx), `의사랑 ${item.id}`)
       }
+  })
+})
+
+// ── new-stay: 102 환자가 머문 시간(REQ-10905 · AC-10907.2) ──
+describe('AC-10905 102 환자가 머문 시간 모델', () => {
+  const SUB = '큰 숫자는 가운데값이에요(절반은 이보다 빨리 갔어요)'
+  const TAIL2 = '접수부터 수납이 끝날 때까지예요. 수납 뒤 받는 물리치료 시간은 들어가지 않아요.'
+  const stayData = (now: StayTotals | null, prev: StayTotals | null = OPS_PREV_STAYS, period = Q30) =>
+    data({ stay: { now, prev, known: now !== null } }, { period })
+  const typeOf = (one: StayTotals, i: number, over: Partial<StayTotals['types'][number]>): StayTotals => ({
+    ...one,
+    types: one.types.map((type, k) => (k === i ? { ...type, ...over } : type)),
+  })
+  const cardOf = (model: Ok): StayCardData => {
+    const viz = vizOf(model, 'custom')
+    expect(viz.key).toBe('c102')
+    return viz.data as StayCardData
+  }
+
+  it('AC-10905.2: 머문 시간이 모름(옛 도우미 · 옛 저장 줄)이면 도우미 업데이트 글, 불러온 자료도 저장본도 없으면 운영·예약 다른 카드와 같은 비트 PC 글, 의사랑이면 의사랑 글이다', () => {
+    const old = run('c102', data({ stay: { now: null, prev: null, known: false } }))
+    expect(old).toEqual({ kind: 'empty', note: { title: '도우미를 업데이트하면 보여요', text: '비트 PC의 청구 도우미를 새 판으로 바꾸면 이 숫자를 셀 수 있어요.' } })
+    const away = run('c102', data({ board: false, stay: null }))
+    expect(noteOf(away)).toBe(noteOf(run('c70', data({ board: false, heat: null, visits: null }))))
+    expect(noteOf(away)).toBe('비트 PC에서 불러오면 보여요')
+    expect(noteOf(run('c102', data({}, { notes: { helperOld: false, uisarang: true } })))).toBe('의사랑 의원은 셀 수 없어요')
+    expect(noteOf(run('c102', collectAll(blankSources(Q30))))).toBe('비트 PC에서 불러오면 보여요')
+  })
+
+  it('AC-10905.2: 환자 내원(all)이 0이거나, 센 내원이 0건인데 코드로 뺀 내원도 없으면 자료 없음 글이다', () => {
+    const zero: StayTotals = { ...OPS_STAYS, all: 0, noPay: 0, types: OPS_STAYS.types.map(() => ({ n: 0, med: null, sum: 0, over: 0 })) }
+    const want = { kind: 'empty', note: { title: '자료 없음', text: '불러온 숫자에 이 기간 자료가 없어요.' } }
+    expect(run('c102', stayData(zero))).toEqual(want)
+    expect(run('c102', stayData({ ...zero, all: 7, noPay: 7 }))).toEqual(want)
+  })
+
+  it('AC-10905.12: 센 내원이 0건이고 코드로 뺀 내원이 있으면 띠를 그릴 custom 그림(none)이고 비교 글은 꼬리 첫 줄만이다', () => {
+    const none: StayTotals = { ...OPS_STAYS, noView: 110, types: OPS_STAYS.types.map(() => ({ n: 0, med: null, sum: 0, over: 0 })) }
+    const model = ok('c102', stayData(none))
+    expect(cardOf(model).none).toBe(true)
+    expect(model.compare).toBe('환자 내원 120건 가운데 0건을 셌어요 · 수납 기록이 없거나 다른 날 수납한 10건, 볼 코드가 없는 110건은 뺐어요')
+    const skip: StayTotals = { ...none, noView: 0, withSkip: 110 }
+    expect(ok('c102', stayData(skip)).compare).toBe('환자 내원 120건 가운데 0건을 셌어요 · 수납 기록이 없거나 다른 날 수납한 10건, 뺄 코드가 든 110건은 뺐어요')
+  })
+
+  it('AC-10905.7: 띠 아래 한 줄 — 견줄 기간 전체 가운데값(화면 숫자)보다 줄면 줄었어요 · 늘면 늘었어요 · 같으면 {prevName}와(과) 같아요', () => {
+    expect(cardOf(ok('c102')).sub).toBe(`${SUB} · 전체는 지난 30일보다 3분 줄었어요`)
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, OPS_PREV_STAYS, M11))).sub).toBe(`${SUB} · 전체는 10월보다 3분 줄었어요`)
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, typeOf(OPS_PREV_STAYS, 0, { med: 40 })))).sub).toBe(`${SUB} · 전체는 지난 30일보다 3분 늘었어요`)
+    // 43.5 → 화면 43, 43.9 → 화면 43: 화면 숫자가 같으면 같아요(받침 있으면 과)
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, typeOf(OPS_PREV_STAYS, 0, { med: 43.9 })))).sub).toBe(`${SUB} · 전체는 지난 30일과 같아요`)
+    const week = { ...Q30, key: 'q7d' as const, name: '최근 7일', prevName: '지난주' }
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, typeOf(OPS_PREV_STAYS, 0, { med: 43 }), week))).sub).toBe(`${SUB} · 전체는 지난주와 같아요`)
+  })
+
+  it('AC-10905.7: 견줄 기간이 없거나 견줄 기간 가운데값이 없으면 뒤 글이 없고, 작년과 견주기면 작년 같은 달과는 견줄 수 없어요다', () => {
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, null))).sub).toBe(SUB)
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, OPS_PREV_STAYS, YTD))).sub).toBe(SUB)
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, typeOf(OPS_PREV_STAYS, 0, { n: 0, med: null, sum: 0, over: 0 })))).sub).toBe(SUB)
+    expect(cardOf(ok('c102', data(), { ...ALL, cmp: 'yoy' })).sub).toBe(`${SUB} · 작년 같은 달과는 견줄 수 없어요`)
+  })
+
+  it('AC-10905.8: 네 칸은 전체 · 신환 · 90일초진 · 재진, 가운데값 버림 정수(0건이면 null) · 평균(합 ÷ 건수 버림) · 건수이고 변화는 전체 칸에만(줄면 좋음)', () => {
+    const view = cardOf(ok('c102'))
+    expect(view.cells).toEqual([
+      { name: '전체', med: 43, foot: '평균 47분 · 110건', delta: { abs: -3, pct: -6.5, unit: '분', rate: false, better: 'down' } },
+      { name: '신환', med: 67, foot: '평균 71분 · 12건', delta: null },
+      { name: '90일초진', med: null, foot: '0건', delta: null },
+      { name: '재진', med: 41, foot: '평균 44분 · 98건', delta: null },
+    ])
+    expect(cardOf(ok('c102', data(), { ...ALL, cmp: 'yoy' })).cells[0]!.delta).toBeNull()
+    expect(cardOf(ok('c102', stayData(OPS_STAYS, null))).cells[0]!.delta).toBeNull()
+    const big = typeOf(OPS_STAYS, 0, { n: 1234, sum: 61700 })
+    expect(cardOf(ok('c102', stayData(big))).cells[0]!.foot).toBe('평균 50분 · 1,234건')
+  })
+
+  it('AC-10905.9: 종류마다 1시간 넘게 줄 — 이름 · {pct}%(소수 첫째까지 버림) · {over}건 · 막대 너비 · 풍선, 0건이면 –', () => {
+    const kinds = cardOf(ok('c102')).kinds
+    expect(kinds.map((kind) => kind.over)).toEqual([
+      { label: '1시간 넘게 있었던 환자', pct: '20.0%', width: 20, count: '22건', tip: '1시간 넘게 있었던 환자 · 22건 / 110건' },
+      { label: '1시간 넘게 있었던 신환', pct: '58.3%', width: 58.3, count: '7건', tip: '1시간 넘게 있었던 신환 · 7건 / 12건' },
+      { label: '1시간 넘게 있었던 90일초진 환자', pct: '–', width: 0, count: '0건', tip: '1시간 넘게 있었던 90일초진 환자 · 0건 / 0건' },
+      { label: '1시간 넘게 있었던 재진 환자', pct: '15.3%', width: 15.3, count: '15건', tip: '1시간 넘게 있었던 재진 환자 · 15건 / 98건' },
+    ])
+  })
+
+  it('AC-10905.10: 그림 둘 — 요일 월~토(전체 일요일 내원 5건 이상이면 일), 시간대 9시~18시, 막대는 칸 가운데값 버림 정수이고 5건이 안 되는 칸은 null', () => {
+    const kinds = cardOf(ok('c102')).kinds
+    expect(kinds[0]!.days).toEqual({ labels: ['월', '화', '수', '목', '금', '토'], values: [47, 42, 41, 40, 44, null] })
+    expect(kinds[0]!.hours).toEqual({ labels: ['9시', '10시', '11시', '12시', '13시', '14시', '15시', '16시', '17시', '18시'], values: [40, 45, 47, 38, 42, 44, 43, 41, 39, null] })
+    expect(kinds[1]!.days.values.every((value) => value === null)).toBe(true)
+    expect(kinds[2]!.hours.values.every((value) => value === null)).toBe(true)
+    // 일요일: 그 기간 전체 종류 일요일 내원이 5건 이상이면 모든 종류 그림 끝에 일
+    const sunday: StayTotals = { ...OPS_STAYS, days: OPS_STAYS.days.map((row, k) => row.map((cell, i) => (i === 6 ? { n: k === 0 ? 5 : 1, med: 31.5 } : cell))) }
+    const withSun = cardOf(ok('c102', stayData(sunday))).kinds
+    expect(withSun[0]!.days).toEqual({ labels: ['월', '화', '수', '목', '금', '토', '일'], values: [47, 42, 41, 40, 44, null, 31] })
+    expect(withSun[3]!.days.labels).toHaveLength(7)
+    expect(withSun[3]!.days.values[6]).toBeNull()
+  })
+
+  it('AC-10905.11: 꼬리 — 첫 줄은 센 건 · 0이 아닌 뺀 것만 쉼표로, 둘째 줄은 수납 뒤 물리치료 글(비교 글은 두 줄)', () => {
+    expect(ok('c102').compare).toBe(`환자 내원 120건 가운데 110건을 셌어요 · 수납 기록이 없거나 다른 날 수납한 10건은 뺐어요\n${TAIL2}`)
+    const drops: StayTotals = { ...OPS_STAYS, all: 1785, noPay: 0, noView: 1272, withSkip: 403 }
+    expect(ok('c102', stayData(drops)).compare).toBe(`환자 내원 1,785건 가운데 110건을 셌어요 · 볼 코드가 없는 1,272건, 뺄 코드가 든 403건은 뺐어요\n${TAIL2}`)
+    const clean: StayTotals = { ...OPS_STAYS, all: 110, noPay: 0 }
+    expect(ok('c102', stayData(clean)).compare).toBe(`환자 내원 110건 가운데 110건을 셌어요\n${TAIL2}`)
+  })
+
+  it('AC-10907.2: 대체 표(받는 HTML · 표로 보기)는 머리 환자 · 가운데값(분) · 평균(분) · 건수 · 1시간 넘게(%)와 종류 네 줄이다', () => {
+    const model = ok('c102')
+    const want = {
+      head: ['환자', '가운데값(분)', '평균(분)', '건수', '1시간 넘게(%)'],
+      rows: [
+        ['전체', 43, 47, 110, 20],
+        ['신환', 67, 71, 12, 58.3],
+        ['90일초진', null, null, 0, null],
+        ['재진', 41, 44, 98, 15.3],
+      ],
+      lefts: [0],
+    }
+    expect(model.table).toEqual(want)
+    expect(vizOf(model, 'custom').fallback).toEqual(want)
+    expect([model.num, model.phrase, model.delta, model.alt]).toEqual([null, null, null, null])
+  })
+
+  it('AC-10905.4: 찾기 목록은 코드 찾기 목록(catalog) + 그 코드가 든 처방 묶음의 첫 이름(대소문자 없이, 없으면 빈 글)이다', () => {
+    expect(cardOf(ok('c102')).catalog).toEqual([
+      { code: 'MM042', name: '표층열 치료', group: '물리치료' },
+      { code: 'DS060', name: '도수치료 60분', group: '도수치료' },
+      { code: 'IJ201', name: '관절강 주사', group: '' },
+      { code: 'PT101', name: '간섭파 전류', group: '' },
+    ])
+    expect(cardOf(ok('c102', data({ catalog: [{ code: 'ds060', name: '도수' }] }))).catalog).toEqual([{ code: 'ds060', name: '도수', group: '도수치료' }])
+  })
+
+  it('AC-10905.13: 원장님 체크 칸 · 원장님 고르기 · 처방 고르기를 바꿔도 모델 숫자는 같고, 카드는 흐린 자리(거르기 없음)다', () => {
+    const base = run('c102')
+    for (const ctx of [DOC, RX, DOC_CODE, { ...ALL, skip: ['01'] }]) expect(run('c102', data(), ctx), JSON.stringify(ctx)).toEqual(base)
+    const item = itemById('c102')!
+    expect(cardModel(item, data(), DOC)).toEqual({ kind: 'dim', why: 'doc' })
+    expect(cardModel(item, data(), RX)).toEqual({ kind: 'dim', why: 'rx' })
+    expect(cardModel(item, data(), { ...ALL, skip: ['01'] })).toEqual(base)
+  })
+
+  it('AC-10905.7 · AC-10905.8: stayView는 합계 둘 · 기간 · 거르기만 받는 순수 함수이고 모델 custom 자료와 같은 글을 낸다', () => {
+    const view = stayView({ now: OPS_STAYS, prev: OPS_PREV_STAYS }, Q30, ALL)
+    const card = cardOf(ok('c102'))
+    expect(view.sub).toBe(card.sub)
+    expect(view.cells).toEqual(card.cells)
+    expect(view.kinds).toEqual(card.kinds)
+    expect(view.tail).toBe('환자 내원 120건 가운데 110건을 셌어요 · 수납 기록이 없거나 다른 날 수납한 10건은 뺐어요')
+    expect(view.none).toBe(false)
   })
 })
