@@ -338,6 +338,39 @@ describe('AC-4202.7 snapshotSig · linesOfSaved', () => {
     expect(snapshotSig(RX, SUNAP, LINES)).toBe(sig)
   })
 
+  // 환자가 머문 시간 카드(spec new-stay AC-10906.4): 고른 볼·뺄 코드(지어낸 코드)와 새 도우미 여부(도우미 ≥ STAY_HELPER)를 서명에 넣는다
+  it('AC-10906.4 고른 코드가 없고 새 도우미가 아니면(stay 없음 · 빈 코드 + on 거짓) 서명은 지금 글 그대로다(배포만으로 다시 저장하지 않음)', () => {
+    const now = fnv(JSON.stringify({ v: 2, rx: [G1, G2], block: G1, pt: G2, lines: LINES }))
+    expect(snapshotSig(RX, SUNAP, LINES)).toBe(now)
+    expect(snapshotSig(RX, SUNAP, LINES, { view: [], skip: [], on: false })).toBe(now)
+  })
+
+  it('AC-10906.4 코드가 하나라도 있거나 새 도우미면 JSON 맨 끝에 stay { view, skip, on }이 들어간다', () => {
+    const base = { v: 2, rx: [G1, G2], block: G1, pt: G2, lines: LINES }
+    expect(snapshotSig(RX, SUNAP, LINES, { view: ['PT101', 'AA154'], skip: ['MT20'], on: false })).toBe(
+      fnv(JSON.stringify({ ...base, stay: { view: ['PT101', 'AA154'], skip: ['MT20'], on: false } })),
+    )
+    expect(snapshotSig(RX, SUNAP, LINES, { view: [], skip: ['MT20'], on: false })).toBe(fnv(JSON.stringify({ ...base, stay: { view: [], skip: ['MT20'], on: false } })))
+    expect(snapshotSig(RX, SUNAP, LINES, { view: [], skip: [], on: true })).toBe(fnv(JSON.stringify({ ...base, stay: { view: [], skip: [], on: true } })))
+  })
+
+  it('AC-10906.4 볼 코드 · 뺄 코드 · 새 도우미 여부가 바뀌면 서명도 바뀐다', () => {
+    const sig = snapshotSig(RX, SUNAP, LINES, { view: ['PT101'], skip: ['MT20'], on: false })
+    expect(sig).not.toBe(snapshotSig(RX, SUNAP, LINES))
+    expect(snapshotSig(RX, SUNAP, LINES, { view: ['MT20'], skip: ['PT101'], on: false })).not.toBe(sig)
+    expect(snapshotSig(RX, SUNAP, LINES, { view: ['PT101', 'AA154'], skip: ['MT20'], on: false })).not.toBe(sig)
+    expect(snapshotSig(RX, SUNAP, LINES, { view: ['PT101'], skip: ['MT20'], on: true })).not.toBe(sig)
+    expect(snapshotSig(RX, SUNAP, LINES, { view: [], skip: [], on: true })).not.toBe(snapshotSig(RX, SUNAP, LINES))
+    expect(snapshotSig(RX, SUNAP, LINES, { view: ['PT101'], skip: ['MT20'], on: false })).toBe(sig)
+  })
+
+  it('AC-10906.4 서명에는 처방 코드 글자와 참거짓만 들어가고 넘긴 목록은 바꾸지 않는다', () => {
+    const stay = { view: ['PT101'], skip: ['MT20'], on: true }
+    const copy = structuredClone(stay)
+    snapshotSig(RX, SUNAP, LINES, stay)
+    expect(stay).toEqual(copy)
+  })
+
   it('AC-4202.7 linesOfSaved는 저장된 만든 줄을 차례 그대로 fresh·dose의 이름·코드로 나눈다', () => {
     const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
     const saved: SavedDoctorLine[] = [

@@ -23,9 +23,21 @@ const REST_LABEL = /^그 밖 ([\d,]+)곳$/
 
 const comma = (n: number) => n.toLocaleString('en-US')
 
-/** 저장 줄 판·처방 묶음 열쇠 차례·Block·물리치료 묶음 열쇠(없으면 null)·만든 줄의 JSON 글 → 's' + 16진 16자 */
-export function snapshotSig(rx: readonly RxGroupDef[], sunap: StatsSunapGroups | null, lines: DoctorLines): string {
-  const text = JSON.stringify({ v: SAVE_VERSION, rx: rx.map((group) => group.id), block: sunap?.block.id ?? null, pt: sunap?.pt.id ?? null, lines })
+/**
+ * 환자가 머문 시간 카드(spec new-stay AC-10906.4)가 서명에 넣는 것: 병원이 고른 볼 · 뺄 처방 코드(글자만, 고른 차례)와
+ * 도우미가 STAY_HELPER 이상인지(on — 머문 시간 줄을 보내는 판)
+ */
+export type SigStay = { view: readonly string[]; skip: readonly string[]; on: boolean }
+
+/**
+ * 저장 줄 판·처방 묶음 열쇠 차례·Block·물리치료 묶음 열쇠(없으면 null)·만든 줄의 JSON 글 → 's' + 16진 16자.
+ * stay는 코드가 하나라도 있거나 on이 참일 때만 맨 끝에 { view, skip, on }으로 넣는다 — 코드가 없고 옛 도우미면 지금 글 그대로다
+ * (배포만으로 다시 저장하지 않음). SAVE_VERSION은 그대로다
+ */
+export function snapshotSig(rx: readonly RxGroupDef[], sunap: StatsSunapGroups | null, lines: DoctorLines, stay?: SigStay): string {
+  const base = { v: SAVE_VERSION, rx: rx.map((group) => group.id), block: sunap?.block.id ?? null, pt: sunap?.pt.id ?? null, lines }
+  const quiet = stay === undefined || (stay.view.length === 0 && stay.skip.length === 0 && !stay.on)
+  const text = JSON.stringify(quiet ? base : { ...base, stay: { view: [...stay.view], skip: [...stay.skip], on: stay.on } })
   let hash = FNV_OFFSET
   for (const byte of new TextEncoder().encode(text)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * FNV_PRIME)
   return `s${hash.toString(16).padStart(SIG_DIGITS, '0')}`
