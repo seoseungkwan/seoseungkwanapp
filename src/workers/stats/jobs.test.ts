@@ -34,7 +34,8 @@ import {
   toStatsExtra,
   toVisitRows,
 } from './helperData'
-import { requestInjWeek, requestLoad, requestSections, type WorkerLike } from '../statsClient'
+import { AnalyzeError } from '../runAnalysis'
+import { requestBoard, requestInjWeek, requestLoad, requestSections, requestUisMerge, type WorkerLike } from '../statsClient'
 import { boardJob } from './board'
 import { createStatsHost, injWeekJob, loadJob, sectionsJob, splitJob, type BitMemory } from './jobs'
 import { bookBytes, codesRows, paidRows, rxlogRows, TODAY as BOOK_TODAY } from '@/lib/parsers/uisarang/testBooks'
@@ -3806,5 +3807,102 @@ describe('AC-11109.1 stats.worker.ts: uis-merge · uis-hapbon을 일에 잇는�
     const { message, transfer } = posted[1]
     if (message.type !== 'uis-hapbon-result') throw new Error(message.type)
     expect(transfer).toEqual([message.bytes])
+  })
+})
+
+// ── 시간 한도를 넘긴 합치기(uis-merge AC-11109.5) ──────────────────────────
+// 화면이 시간 한도로 포기해도 Worker는 일을 끝낸다. 화면은 받은 답만 '합친 것'으로 알기 때문에, Worker도 화면이 받지 못한 합치기를
+// 남겨 두면 안 된다: 화면이 uis-settle(took false)로 알리면 그 합치기 앞의 창 메모리 · 통계 메모리로 되돌린다
+
+describe('AC-11109.5 화면이 받지 못한 합치기는 Worker 메모리에 남지 않는다(uis-settle)', () => {
+  it('AC-11109.5: took false면 그 합치기 앞(마지막으로 받은 합치기)의 창 메모리 · 통계 메모리로 되돌리고, took true · 다른 번호는 그대로 둔다', () => {
+    const { host } = hostUnderTest()
+    host.uisMerge(uisMergeRequest('u1', { files: [uisBuffer(bookBytes(rxlogRows()))] }))
+    host.uisSettle({ type: 'uis-settle', streamId: 'u1', took: true })
+    const store = host.uisStore()
+    const memory = host.memory()
+    expect(memory?.range).toStrictEqual(UIS_RANGE)
+
+    host.uisMerge(uisMergeRequest('u2'))
+    expect(host.uisStore()).not.toBe(store)
+    host.uisSettle({ type: 'uis-settle', streamId: 'u9', took: false }) // 다른 번호는 아무것도 바꾸지 않는다
+    expect(host.memory()).not.toBe(memory)
+    host.uisSettle({ type: 'uis-settle', streamId: 'u2', took: false })
+    expect(host.uisStore()).toBe(store)
+    expect(host.memory()).toBe(memory)
+    host.uisSettle({ type: 'uis-settle', streamId: 'u1', took: false }) // 이미 받은 번호를 뒤늦게 물러도 그대로
+    expect(host.uisStore()).toBe(store)
+  })
+
+  it('AC-11109.5: 비트 불러오기(load)가 온 뒤에는 앞 합치기를 되돌리지 않는다(비트 자료를 덮지 않음)', async () => {
+    const { host } = hostUnderTest()
+    host.uisMerge(uisMergeRequest('u1'))
+    bridgeMessages('s1', helperJson()).forEach((m) => host.fromBridge(m))
+    await host.load(loadRequest('s1'))
+    const loaded = host.memory()
+    host.uisSettle({ type: 'uis-settle', streamId: 'u1', took: false })
+    expect(host.memory()).toBe(loaded)
+    expect(host.uisStore().coverage().range).toBeNull()
+  })
+})
+
+describe('AC-11109.5 느린 PC: 시간 한도를 넘긴 뒤 같은 파일을 다시 넣는다(화면 입구 → stats.worker.ts → Worker 일)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  // 진짜 Worker 입구(stats.worker.ts) 앞에 선 가짜 Worker. 요청은 구조화 복제로 넘기고, slow면 Worker 답을 붙잡아 두었다가 late로 늦게 준다
+  async function slowWorker() {
+    let slow = false
+    const held: StatsWorkerMessage[] = []
+    const worker = {
+      onmessage: null as ((event: MessageEvent<StatsWorkerMessage>) => void) | null,
+      onerror: null,
+      onmessageerror: null,
+      postMessage: (request: unknown) => scope.onmessage?.({ data: structuredClone(request), ports: [] }),
+    }
+    const deliver = (message: StatsWorkerMessage) => worker.onmessage?.({ data: structuredClone(message) } as MessageEvent<StatsWorkerMessage>)
+    const scope = {
+      onmessage: null as ((event: { data: unknown; ports: readonly MessagePort[] }) => void) | null,
+      postMessage: (message: StatsWorkerMessage) => (slow ? held.push(message) : queueMicrotask(() => deliver(message))),
+    }
+    vi.stubGlobal('self', scope)
+    await import('../stats.worker')
+    return {
+      like: worker as unknown as WorkerLike,
+      setSlow: (on: boolean) => (slow = on),
+      late: () => held.splice(0).forEach(deliver),
+    }
+  }
+  const smallFiles = () => [bookBytes(rxlogRows()), bookBytes(paidRows()), bookBytes(codesRows())].map((bytes, i) => new File([bytes], `가짜${i}.xls`))
+  const ask = { today: BOOK_TODAY, closeToday: false }
+
+  it('AC-11109.5: 시간 한도를 넘긴 합치기는 Worker에 남지 않고(그 사이 보드도 합친 자료 없음), 같은 파일을 다시 넣으면 저장 계획이 다시 나온다', SLOW, async () => {
+    const reference = hostUnderTest()
+    reference.host.uisMerge(uisMergeRequest('r1'))
+    const fresh = reference.sent[0]
+    if (fresh.type !== 'uis-merged') throw new Error(fresh.type)
+    expect(fresh.reply.save.revenue.length).toBeGreaterThan(0)
+
+    const w = await slowWorker()
+    w.setSlow(true)
+    const timedOut = await requestUisMerge(w.like, { files: smallFiles(), ...ask }, { timeoutMs: 1 }).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(timedOut).toBeInstanceOf(AnalyzeError)
+    expect((timedOut as AnalyzeError).code).toBe('E-ANALYZE-TIMEOUT')
+    w.setSlow(false)
+    w.late() // 늦게 온 답은 화면이 받지 않는다
+
+    // 화면은 합친 자료가 없다고 안다 — Worker 보드도 합친 자료 없이 답한다(반쯤 바뀐 메모리가 아님)
+    expect(await requestBoard(w.like, { ...UIS_RANGE, today: BOOK_TODAY })).toBeNull()
+
+    const again = await requestUisMerge(w.like, { files: smallFiles(), ...ask })
+    expect(again.notices).toEqual([])
+    expect(again.save).toStrictEqual(fresh.reply.save) // 같은 숫자라 건너뛰지 않고 저장 계획이 다시 나온다
+    expect(again.coverage).toStrictEqual(fresh.reply.coverage)
+    expect(await requestBoard(w.like, { ...UIS_RANGE, today: BOOK_TODAY })).not.toBeNull()
   })
 })

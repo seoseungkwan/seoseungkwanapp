@@ -4,6 +4,8 @@ import type { CodeRow, PaidRow, PersonRow, RxlogRow, UisMergedSnapshot, UisOwned
 import type { UisVisitDay } from '@/types/uisarang'
 import { paidRevenueRow } from '../money'
 import { FAKE_TEXTS } from '../testBooks'
+import { settleMergeBatch } from './batch'
+import { emptyUisStore } from './store'
 import { derivePatientDays, peopleOf, toStatsRows, type StatsRowsV8, type UisPatientDay } from './toStatsRows'
 
 // 합친 의사랑 자료(창 메모리 snapshot) → 비트 도우미 답과 같은 StatsRowsData v8(specs/uis-merge design.md §3-4 · §4, TASK-7).
@@ -495,5 +497,21 @@ describe('peopleOf · derivePatientDays (합본 쓰기 · 저장 계획이 같�
       codes: [...BASE_CODES].reverse(),
     })
     expect(built(backward)).toEqual(built(forward))
+  })
+})
+
+describe('AC-11108.1 · AC-11109.4 from · to = 창 메모리 합친 범위(한 함수)', () => {
+  // 1월에 11월 처방 기록 + 12월 처방량만 넣은 창: Worker 통계 메모리 범위(from · to)와 화면이 받는 coverage().range가 같아야
+  // 지난달(12월) 보드를 Worker가 답하는지 화면이 똑같이 안다
+  it('AC-11108.1 · AC-11109.4: 11월 처방 기록 + 12월 처방량만 → from · to = coverage().range = 11-01 ~ 12-31', () => {
+    const store = emptyUisStore().add(
+      settleMergeBatch([
+        { status: 'read', read: { kind: 'rxlog', covered: NOV, rows: [rx('880077', '2026-11-02', 'PT01')] } },
+        { status: 'read', read: { kind: 'rxqty', span: { from: '2026-12-01', to: '2026-12-31', unit: 'month' }, payload: MONTH_RX.payload } },
+      ]).drop,
+    )
+    const data = built(store.snapshot())
+    expect({ from: data.from, to: data.to }).toStrictEqual(store.coverage().range)
+    expect(data).toMatchObject({ from: '2026-11-01', to: '2026-12-31' })
   })
 })

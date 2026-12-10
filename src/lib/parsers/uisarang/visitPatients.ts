@@ -19,7 +19,8 @@ const CHART = /^\d{1,12}$/
 const RRN_HEAD = /^\d{7}$/
 const NEW = '신규'
 const NO_BIRTH_AT = AGE_BANDS.length // 열째 칸 = 생년월일 없음
-const ROWS = AGE_BANDS.length + 1
+/** 나이대 칸 수: 10살 띠 아홉 + 열째 칸(생년월일 없음) */
+export const AGE_ROWS = AGE_BANDS.length + 1
 
 function isChart(cell: Cell | undefined): boolean {
   if (typeof cell === 'number') return Number.isSafeInteger(cell) && cell >= 0 && String(cell).length <= 12
@@ -38,8 +39,11 @@ function rrnOf(cell: Cell | undefined): { birth: Ymd | null; sex: 'M' | 'F' | nu
   return { birth: isYmd(birth) ? birth : null, sex: Number(head[6]) % 2 === 1 ? 'M' : 'F' }
 }
 
-// 생년월일 → 그날 만 나이의 10살 띠 자리. 생년월일이 없거나 그날 뒤면 열째 칸
-function bandOf(birth: Ymd | null, day: string): number {
+/**
+ * 나이대 규칙 하나(specs/uisarang-upload design.md §4-4 · specs/uis-merge design.md §8): 생년월일 → 그날 만 나이의 10살 띠 자리(80살 넘으면 마지막 띠).
+ * 생년월일이 없거나 그날 뒤면 열째 칸. 옛 칸 · 합치기 모드 하루 · 합치기 저장 계획(lib/payload/uisMerge.ts)이 모두 이 함수를 쓴다
+ */
+export function ageBandOf(birth: Ymd | null, day: string): number {
   if (birth === null || compareYmd(birth, day) > 0) return NO_BIRTH_AT
   const age = Math.floor((ymdNumber(day) - ymdNumber(birth)) / 10000)
   return Math.min(Math.floor(age / 10), AGE_BANDS.length - 1)
@@ -47,10 +51,10 @@ function bandOf(birth: Ymd | null, day: string): number {
 
 // 그날 환자들 → 나이대 저장 모양(검사를 못 지나면 null)
 function agePayloadOf(people: ReadonlyArray<{ birth: Ymd | null; isNew: boolean }>, day: string): UisAgePayload | null {
-  const bands = Array<number>(ROWS).fill(0)
-  const newBands = Array<number>(ROWS).fill(0)
+  const bands = Array<number>(AGE_ROWS).fill(0)
+  const newBands = Array<number>(AGE_ROWS).fill(0)
   for (const p of people) {
-    const at = bandOf(p.birth, day)
+    const at = ageBandOf(p.birth, day)
     bands[at]++
     if (p.isNew) newBands[at]++
   }

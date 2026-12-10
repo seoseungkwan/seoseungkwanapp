@@ -217,6 +217,21 @@ function rangesOf(days: readonly Ymd[]): DateRange[] {
   return ranges
 }
 
+/**
+ * 합친 범위(design.md §3-5 · §4, AC-11108.1): 날을 덮는 모든 것 — 날 종류 열쇠 · 환자 목록 덩어리 · 처방량 기간 — 의 처음 ~ 끝. 없으면 null.
+ * 화면이 받는 coverage().range · Worker 통계 메모리 범위(toStatsRows from · to) · 합본 기간이 모두 이 함수다 — 셋이 다르면 화면은 옛 의사랑 글을
+ * 그리는데 Worker 보드는 그 기간을 답하는 일이 생긴다(AC-11109.4)
+ */
+export function mergedRange(snapshot: UisMergedSnapshot): DateRange | null {
+  const ends: Ymd[] = []
+  for (const days of Object.values(snapshot.days)) ends.push(...Object.keys(days))
+  for (const { span } of snapshot.dayppl) ends.push(span.from, span.to)
+  for (const { from, to } of snapshot.rxqty) ends.push(from, to)
+  if (ends.length === 0) return null
+  ends.sort(byText)
+  return { from: ends[0], to: ends[ends.length - 1] }
+}
+
 function coverageOf(state: State): UisCoverage {
   const peopleDays = new Set<Ymd>()
   for (const { rows: chunk } of state.dayppl.values()) for (const d of eachDay(chunk.span)) peopleDays.add(d)
@@ -229,7 +244,6 @@ function coverageOf(state: State): UisCoverage {
   }
   const worked = new Set(visitsOf(state).keys())
   for (const slot of state.days.daysum.values()) for (const row of slot.rows) if (row.patients > 0) worked.add(row.day)
-  const all = Object.values(covered).flat().sort(byText)
   return {
     kinds: {
       rxlog: rangesOf(covered.rxlog),
@@ -244,7 +258,7 @@ function coverageOf(state: State): UisCoverage {
     }),
     codes: state.codes?.rows.length ?? 0,
     worked: [...worked].sort(byText),
-    range: all.length === 0 ? null : { from: all[0], to: all[all.length - 1] },
+    range: mergedRange(snapshotOf(state)),
   }
 }
 

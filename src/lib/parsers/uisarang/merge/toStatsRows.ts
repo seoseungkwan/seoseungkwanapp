@@ -3,6 +3,7 @@ import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { PaidRow, PersonRow, UisMergedSnapshot, UisOwnedPeople, Ymd } from '@/types/uisMerge'
 import { MAX_STATS_ROWS, type StatsRowsData, type StatsRowsExtra } from '@/workers/stats/helperData'
 import { paidMoney } from '../money'
+import { mergedRange } from './store'
 
 // 합친 의사랑 자료(창 메모리 snapshot) → 비트 도우미 답과 같은 StatsRowsData v8(specs/uis-merge design.md §3-4 · §4) [환자 자료 구역].
 // 결과는 JSON.stringify → loadJob → 지금 parseStatsRows가 다시 검사한다. from · to는 YYYY-MM-DD, 줄 안 날짜 칸만 YYYYMMDD.
@@ -184,17 +185,6 @@ export function derivePatientDays(snapshot: UisMergedSnapshot): UisPatientDay[] 
   return linesFrom(snapshot, visits, peopleFrom(snapshot, visits))
 }
 
-/** 날을 덮는 모든 종류(날 종류 열쇠 · 환자 목록 덩어리 · 처방량 기간)의 처음 · 끝. 없으면 null */
-function rangeOf(snapshot: UisMergedSnapshot): { from: Ymd; to: Ymd } | null {
-  const ends: Ymd[] = []
-  for (const days of Object.values(snapshot.days)) ends.push(...Object.keys(days))
-  for (const { span } of snapshot.dayppl) ends.push(span.from, span.to)
-  for (const { from, to } of snapshot.rxqty) ends.push(from, to)
-  if (ends.length === 0) return null
-  ends.sort(cmp)
-  return { from: ends[0], to: ends[ends.length - 1] }
-}
-
 /** 처방 목록 명칭 → 처방 기록 처방명 → 처방량 처방명칭 → 코드 그대로. 이름이 여럿이면 글자 차례 첫째(차례와 상관없게) */
 function codesOf(snapshot: UisMergedSnapshot): StatsRowsData['codes'] {
   const listed = new Map<string, string>()
@@ -227,7 +217,7 @@ function reportOf(to: Ymd): StatsRowsData['report'] {
  * 처방 기록 줄 또는 (차트, 날)이 70만 줄을 넘으면 만들기 전에 E-UIS-MERGE-BIG
  */
 export function toStatsRows(snapshot: UisMergedSnapshot): UisRowsResult | null {
-  const range = rangeOf(snapshot)
+  const range = mergedRange(snapshot) // 화면 coverage().range · 합본 기간과 같은 함수(AC-11109.4)
   if (range === null) return null
   let rxlogCount = 0
   for (const rows of Object.values(snapshot.days.rxlog)) rxlogCount += rows.length

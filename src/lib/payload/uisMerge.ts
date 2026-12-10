@@ -1,8 +1,8 @@
 import { addDays, compareYmd } from '@/lib/analytics/dates'
-import { AGE_BANDS } from '@/lib/analytics/patientMix'
 import { derivePatientDays, peopleOf } from '@/lib/parsers/uisarang/merge/toStatsRows'
 import type { UisChanged, UisChangedDay } from '@/lib/parsers/uisarang/merge/store'
 import { paidRevenueRow } from '@/lib/parsers/uisarang/money'
+import { AGE_ROWS, ageBandOf } from '@/lib/parsers/uisarang/visitPatients'
 import { toUisDayPayload, uisUnitOf, validateUisAgePayload, validateUisRxPayload } from '@/lib/payload/uisarang'
 import { validateDayPayload } from '@/lib/payload/validate'
 import { REVENUE_DAY_KEYS, type RevenueDayRow } from '@/types/revenue'
@@ -13,14 +13,12 @@ import type { UisMergedSnapshot, Ymd } from '@/types/uisMerge'
 // 지금 의사랑 저장과 같은 UisPlan 모양 — 화면이 지금 saveUisPlan으로 stats_days(uisarang) · sales_days · uis_periods에 보낸다(새 SQL 없음).
 // 이번 넣기로 새로 덮이거나 바뀐 것(store.changed)만 보낸다(AC-11112.4). 줄마다 그 줄을 낸 이번 번 파일 차례(changed가 준 것)가 붙는다.
 // 보내는 값은 날 숫자 · 매출 줄 · 처방 코드별 숫자 · 나이대 칸 수뿐이다 — 차트번호 · 이름 · 생년월일 · 동네 · 파일 이름은 없다.
-// 사람 값 · newMark는 TASK-7(peopleOf · derivePatientDays), 환자별 수납 매출 줄은 TASK-4(paidRevenueRow)를 그대로 쓴다
+// 사람 값 · newMark는 TASK-7(peopleOf · derivePatientDays), 환자별 수납 매출 줄은 TASK-4(paidRevenueRow), 나이대 규칙은 visitPatients.ts(ageBandOf)를 그대로 쓴다
 
 export type UisMergeSaveInput = { snapshot: UisMergedSnapshot; changed: UisChanged }
 
 /** stats_coverage 제약(to_day − from_day < 800)과 같다 — 이어진 날 합계 덩어리를 이 안으로 나눈다 */
 const MAX_COVERED_DAYS = 800
-const NO_BIRTH_AT = AGE_BANDS.length // 열째 칸 = 생년월일 없음(그날 뒤 생년월일 포함)
-const AGE_ROWS = AGE_BANDS.length + 1
 
 const byNumber = (a: number, b: number) => a - b
 const filesOf = (lists: Iterable<readonly number[]>): number[] => [...new Set([...lists].flat())].sort(byNumber)
@@ -103,15 +101,6 @@ function rxOf(snapshot: UisMergedSnapshot, changed: UisChanged['rxqty'], refused
 
 // ── 나이대 → uis_periods age ────────────────────────────
 
-const ymdNumber = (ymd: Ymd) => Number(ymd.replaceAll('-', ''))
-
-/** 그날 만 나이의 10살 띠 자리 — 지금 visitPatients.ts 나이대 규칙과 같다. 생년월일이 없거나 그날 뒤면 열째 칸 */
-function bandOf(birth: Ymd | null, day: Ymd): number {
-  if (birth === null || compareYmd(birth, day) > 0) return NO_BIRTH_AT
-  const age = Math.floor((ymdNumber(day) - ymdNumber(birth)) / 10000)
-  return Math.min(Math.floor(age / 10), AGE_BANDS.length - 1)
-}
-
 /**
  * 나이대를 다시 셀 날(changed.age — 환자 목록이 덮은 날)마다 그날 patientDays 환자로 하루 줄(AC-11112.3).
  * 칸 합 = 그날 환자 수(생년월일 없음은 열째 칸), newBands = 그날 newMark 환자. 그날 환자가 0명이면 줄이 없다
@@ -132,7 +121,7 @@ function ageOf(snapshot: UisMergedSnapshot, changed: readonly UisChangedDay[], r
     const bands = Array<number>(AGE_ROWS).fill(0)
     const newBands = Array<number>(AGE_ROWS).fill(0)
     for (const line of lines) {
-      const at = bandOf(persons.get(line.chart)?.birth ?? null, day)
+      const at = ageBandOf(persons.get(line.chart)?.birth ?? null, day) // 나이대 규칙은 visitPatients.ts 하나
       bands[at] += 1
       if (line.newMark) newBands[at] += 1
     }

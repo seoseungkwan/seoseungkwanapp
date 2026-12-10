@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeFakeUisarang, UIS_FAKE_MONTH, UIS_FAKE_TODAY, type UisFakeFile, type UisFakeMonth } from '../../../fixtures/make-fake-uisarang'
 import { eachDay } from '@/lib/analytics/dates'
+import { uisCapsOf } from '@/lib/analytics/uisCaps'
 import { readHapbon } from '@/lib/parsers/uisarang/hapbon/read'
 import { emptyUisStore } from '@/lib/parsers/uisarang/merge/store'
 import { toStatsRows } from '@/lib/parsers/uisarang/merge/toStatsRows'
 import { readUisFile } from '@/lib/parsers/uisarang/readFile'
-import { bookBytes, codesRows, paidRows, rxlogRows, TODAY as BOOK_TODAY, type RxlogLine } from '@/lib/parsers/uisarang/testBooks'
+import { bookBytes, codesRows, paidRows, rxlogRows, rxRows, TODAY as BOOK_TODAY, type RxlogLine } from '@/lib/parsers/uisarang/testBooks'
 import type { StatsWorkerMessage } from '@/types/stats'
 import type { StatsUisMergeRequest, UisMergeReply } from '@/types/uisMerge'
+import { boardJob } from './board'
 import { createStatsHost, loadJob } from './jobs'
 import { uisHapbonJob, uisMergeJob, type UisMergeOutcome } from './uisMerge'
 
@@ -420,5 +422,31 @@ describe('AC-11115.2 새 Worker 파일은 환자 자료 구역 규칙을 지킨�
     expect(results).toHaveLength(files.length)
     const errors = results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`))
     expect(errors).toEqual([])
+  })
+})
+
+describe('AC-11109.4 화면과 Worker가 같은 합친 범위를 본다(처방량 기간도 든다)', () => {
+  // 1월에 11월 합본 + 12월 처방량(기간별처방통계)만 넣고 지난달(12월)을 본다. 화면은 답의 range로 보드 덮개 · 의사랑 글을 고르고(boardCovers),
+  // Worker 보드는 통계 메모리 범위(view.range)로 답한다 — 둘이 다르면 화면은 옛 의사랑 글을 그리는데 Worker는 0명 합계를 준다
+  const JAN = '2027-01-15'
+  const DECEMBER = { from: '2026-12-01', to: '2026-12-31' }
+
+  it('AC-11109.4 · AC-11108.1: 11월 합본 + 12월 처방량만 → 답의 합친 범위 = 통계 메모리 범위 = 11-01 ~ 12-31, 12월 보드를 Worker가 답하고 화면 셈도 그 범위 안으로 본다', SLOW, () => {
+    const hapbon = uisHapbonJob(mergedMonth().store, { today: UIS_FAKE_TODAY, nowHm: '18:00' })
+    const december = bufferOf(bookBytes(rxRows({ span: '2026-12-01 ~ 2026-12-31' })))
+    const outcome = mustMerge(uisMergeJob(emptyUisStore(), askOf([hapbon.bytes, december], { today: JAN }), loadJob))
+    expect(outcome.reply.files.map((file) => file.status)).toEqual(['hapbon', 'read'])
+
+    expect(outcome.reply.range).toStrictEqual({ from: MONTH.from, to: DECEMBER.to })
+    expect(outcome.reply.range).toStrictEqual(outcome.reply.view?.range)
+    expect(outcome.reply.coverage.range).toStrictEqual(outcome.reply.range)
+    const totals = boardJob(outcome.loaded?.bit ?? null, { ...DECEMBER, previous: null, today: JAN, appts: [] })
+    expect(totals).not.toBeNull()
+
+    // 화면 셈(uisCapsOf): 12월은 합친 범위 안인데 일한 날이 없다 — 환자별 수납 카드는 0명 숫자가 아니라 '환자별 수납 엑셀을 넣으면 보여요'
+    const view = uisCapsOf({ coverage: outcome.reply.coverage, range: DECEMBER, lastDay: DECEMBER.to, periodName: '지난달' })
+    expect(view.state).toBe('part')
+    expect(view.caps.pay).toBe(false)
+    expect(view.missing).toEqual(expect.arrayContaining(['rxlog', 'paid', 'dayppl', 'daysum']))
   })
 })

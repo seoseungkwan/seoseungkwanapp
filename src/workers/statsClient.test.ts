@@ -1142,6 +1142,40 @@ describe('AC-11109.5 requestUisMerge — 시간 한도 · 실패 번호', () => 
   })
 })
 
+describe('AC-11109.5 requestUisMerge — 받았는지 Worker에 알린다(uis-settle, 답 없음)', () => {
+  const settleOf = (fake: ReturnType<typeof transferWorker>) => fake.sent.filter((message) => message.type === 'uis-settle')
+
+  it('AC-11109.5: 답을 받으면 그 번호로 uis-settle took true를 보내고 답을 돌려준다', async () => {
+    const fake = transferWorker()
+    const running = requestUisMerge(fake.like, { files: [fileOf([1])], today: UIS_TODAY, closeToday: false })
+    const message = await sentUisMerge(fake)
+    expect(settleOf(fake)).toEqual([])
+    fake.reply({ type: 'uis-merged', streamId: message.streamId, reply: REPLY })
+    await expect(running).resolves.toEqual(REPLY)
+    expect(settleOf(fake)).toEqual([{ type: 'uis-settle', streamId: message.streamId, took: true }])
+  })
+
+  it('AC-11109.5: 시간 한도를 넘기면 E-ANALYZE-TIMEOUT과 함께 uis-settle took false를 보내고, 늦게 온 답은 받지 않는다', async () => {
+    const fake = transferWorker()
+    const failure = failureOf(requestUisMerge(fake.like, { files: [fileOf([1])], today: UIS_TODAY, closeToday: false }, { timeoutMs: 5 }))
+    expect((await failure).code).toBe('E-ANALYZE-TIMEOUT')
+    const message = fake.sent[0] as { type: string; streamId: string }
+    expect(message.type).toBe('uis-merge')
+    expect(settleOf(fake)).toEqual([{ type: 'uis-settle', streamId: message.streamId, took: false }])
+    fake.reply({ type: 'uis-merged', streamId: message.streamId, reply: REPLY })
+    expect(settleOf(fake)).toHaveLength(1)
+  })
+
+  it('AC-11109.5: Worker가 failed로 답해도 took false를 보낸다(되돌릴 것이 없으면 Worker가 그대로 둔다)', async () => {
+    const fake = transferWorker()
+    const failure = failureOf(requestUisMerge(fake.like, { files: [fileOf([1])], today: UIS_TODAY, closeToday: false }))
+    const message = await sentUisMerge(fake)
+    fake.reply({ type: 'failed', streamId: message.streamId, code: 'E-UIS-MERGE-BIG' })
+    expect((await failure).code).toBe('E-UIS-MERGE-BIG')
+    expect(settleOf(fake)).toEqual([{ type: 'uis-settle', streamId: message.streamId, took: false }])
+  })
+})
+
 describe('AC-11113.2 requestUisHapbon — 합본 바이트 · 이름 받기', () => {
   it('AC-11113.2: 오늘 · 지금 시각만 가고 uis-hapbon-result의 바이트 · 이름으로 resolve', async () => {
     const fake = transferWorker()

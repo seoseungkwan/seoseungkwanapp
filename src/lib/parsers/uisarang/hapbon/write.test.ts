@@ -421,3 +421,22 @@ describe('의사랑 합본 쓰기 · 가짜 한 달 원본 엑셀', () => {
     expect(back.codes).toEqual(snapshot.codes)
   })
 })
+
+describe('AC-11113.2 · AC-11109.4 합본 기간 = 창 메모리 합친 범위(한 함수)', () => {
+  it('AC-11113.2 · AC-11109.4: 11월 처방 기록 + 12월 처방량만 → 합본 이름 · 합본 정보 기간 = coverage().range = 11-01 ~ 12-31', () => {
+    const store = emptyUisStore().add(
+      settleMergeBatch([
+        { status: 'read', read: { kind: 'rxlog', covered: NOV, rows: [rx('880077', '2026-11-02', 'PT01')] } },
+        {
+          status: 'read',
+          read: { kind: 'rxqty', span: { from: '2026-12-01', to: '2026-12-31', unit: 'month' }, payload: { v: 1, rows: [{ code: 'PT01', name: '물리치료', qty: 3, amount: 9_000 }], total: 9_000 } },
+        },
+      ]).drop,
+    )
+    const range = store.coverage().range
+    const { bytes, fileName } = writeHapbon(store.snapshot(), { made: MADE, today: '2027-01-15' })
+    expect(fileName).toBe(`의사랑합본_${range?.from.replaceAll('-', '')}-${range?.to.replaceAll('-', '')}.xlsx`)
+    expect(fileName).toBe('의사랑합본_20261101-20261231.xlsx')
+    expect(rowsOf(bytes, '합본 정보')[2]).toEqual(['기간', range?.from, range?.to])
+  })
+})

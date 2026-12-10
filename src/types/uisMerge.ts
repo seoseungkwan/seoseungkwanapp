@@ -140,7 +140,8 @@ export type UisMergedSnapshot = {
 
 /**
  * 덮은 날(design.md §3-5). kinds = 종류마다 덮은 날 덩어리(dayppl은 덩어리 span의 합), rxPeriods = 처방량 기간들,
- * codes = 처방 목록 코드 수, worked = 환자 1명 이상인 날(patientDays가 있는 날 ∪ 날 합계 인원수 > 0인 날), range = 합친 범위(없으면 null)
+ * codes = 처방 목록 코드 수, worked = 환자 1명 이상인 날(patientDays가 있는 날 ∪ 날 합계 인원수 > 0인 날),
+ * range = 합친 범위(날 종류 · 환자 목록 · 처방량 기간의 처음 ~ 끝 — merge/store.ts mergedRange, Worker 통계 메모리 범위와 같음. 없으면 null)
  */
 export type UisCoverage = {
   kinds: Record<UisCoverKind, DateRange[]>
@@ -214,6 +215,12 @@ export type StatsUisMergeRequest = {
   sunap?: StatsSunapGroups
   monthOnce?: MonthOnceAsk
 }
+
+/**
+ * 화면 → 통계 Worker: 그 합치기(streamId)의 답을 화면이 받았나(AC-11109.5). 답은 없다. 화면이 시간 한도를 넘겨 포기했거나 실패로 끝났으면
+ * took false — Worker는 그 합치기가 바꾼 창 메모리 · 통계 메모리를 그 앞 상태로 되돌린다(화면이 아는 '합친 것'과 같게). took true면 되돌릴 앞 상태를 버린다
+ */
+export type StatsUisSettleRequest = { type: 'uis-settle'; streamId: string; took: boolean }
 
 /** 화면 → 통계 Worker: 창 메모리 전체로 합본 만들기. 합본 정보 '만든 때' = `{today} {nowHm}`(HH:MM) */
 export type StatsUisHapbonRequest = { type: 'uis-hapbon'; streamId: string; today: string; nowHm: string }
