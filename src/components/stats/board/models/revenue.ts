@@ -707,6 +707,12 @@ const c13: ModelFn = (data, ctx) => {
 // ── 10 결제 수단 비율 · 11 미수금 받은 돈 ──────────────────
 
 const payTotal = (pay: NonNullable<RevenueDaySums['pay']>) => pay.card + pay.transfer + pay.cash
+// 합친 의사랑 자료로 그린 10은 카드 아래 마지막 줄에 의사랑 셈 방법 한 줄(specs/uis-merge design.md §5-2, AC-11110.8)
+const UIS_TRANSFER = '계좌이체는 의사랑에서 현금에 들어 있어요.'
+
+/** 합친 의사랑 자료(notes.uisCaps)가 있으면 비교 줄 아래 마지막 줄로 의사랑 계좌이체 글을 더한다 */
+const uisLine = (data: BoardData, compare: string | null) =>
+  (data.notes.uisCaps ?? null) === null ? compare : compare === null || compare === '' ? UIS_TRANSFER : `${compare}\n${UIS_TRANSFER}`
 
 const c10: ModelFn = (data, ctx) => {
   if (ctx.doc !== null) return dimDoc
@@ -728,7 +734,7 @@ const c10: ModelFn = (data, ctx) => {
     phrase: `받은 돈의 ${pctText(card)}가 카드예요`,
     delta: before === null ? null : rateDelta(card, before, 'up'),
     viz: { kind: 'donut', parts },
-    compare: before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name}엔 카드 ${pctText(before)}였어요`,
+    compare: uisLine(data, before === null || pair === null ? (ctx.cmp === 'yoy' ? NO_YOY : null) : `${pair.name}엔 카드 ${pctText(before)}였어요`),
     table: {
       head: ['내는 방법', '금액', '받은 돈 중 %'],
       rows: parts.map((part) => [part.name, formatManWon(part.value), pctText(share(part.value, whole))]),

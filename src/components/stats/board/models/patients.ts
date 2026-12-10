@@ -133,6 +133,10 @@ function flowCompare(data: BoardData, ctx: BoardCtx, flow: Flow, now: number, pr
   return `${compareName(data, ctx)} ${comma(prev)}${unit} → ${data.period.name} ${comma(now)}${unit}`
 }
 
+// 합친 의사랑 자료로 그린 20은 숫자 아래 마지막 줄에 의사랑 셈 방법 한 줄(specs/uis-merge design.md §5-2, AC-11110.8)
+const UIS_F90 = "90일초진은 의사랑 '초진' 가운데 신환이 아닌 접수로 셌어요."
+const withUisF90 = (compare: string | null) => (compare === null || compare === '' ? UIS_F90 : `${compare}\n${UIS_F90}`)
+
 function countCard(pick: 'new' | 'f90') {
   return (data: BoardData, ctx: BoardCtx): CardModel => {
     const flow = flowOf(data, ctx)
@@ -144,11 +148,12 @@ function countCard(pick: 'new' | 'f90') {
     const prev = flow.prev === null ? null : of(flow.prev)
     const values = flow.series.map(([n, f]) => (pick === 'new' ? n : f))
     const name = pick === 'new' ? '신환' : '90일초진'
+    const compare = flowCompare(data, ctx, flow, now, prev, '명')
     return ok({
       num: num(now, '명'),
       delta: countDelta(now, prev, '명'),
       viz: { kind: 'spark', values, partialLast: data.period.partial },
-      compare: flowCompare(data, ctx, flow, now, prev, '명'),
+      compare: pick === 'f90' && (data.notes.uisCaps ?? null) !== null ? withUisF90(compare) : compare,
       table: { head: [BUCKET_HEAD[flow.bucket], name], rows: flow.labels.map((label, i) => [label, values[i] ?? null]), lefts: [0] },
     })
   }

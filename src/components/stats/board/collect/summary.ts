@@ -60,6 +60,9 @@ const inside = (day: string, range: DateRange) => compareYmd(day, range.from) >=
 const minYmd = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
 const maxYmd = (a: string, b: string) => (compareYmd(a, b) >= 0 ? a : b)
 const pctOf = (value: number, goal: number) => (goal > 0 ? Math.floor((value * 100) / goal) : 100)
+// 의사랑 의원인데 합친 의사랑 자료(uis)가 없음 — 91 · 92는 의사랑 글, 87은 묶음 줄을 건너뛴다. 합친 자료가 있으면 비트 길(specs/uis-merge design.md §5-2).
+// uis는 선택 칸이라 칸이 없는 시험 자료 · 저장본 길도 '없음'으로 본다
+const uisOnly = (src: BoardSources) => src.clinic.emr === 'uisarang' && (src.uis ?? null) === null
 
 /** 처방 든 묶음만, sortOrder 차례, 같은 열쇠는 처음 것(통계 탭 · 알림 칸과 같은 규칙) */
 function namedGroups(groups: readonly StatsRxGroup[]): { key: string; name: string; codes: string[] }[] {
@@ -210,7 +213,7 @@ function goalOf(src: BoardSources, sales: Sales): SummarySlice['goal'] {
 // ── 91 묶음 · 주 단위 목표 ─────────────────────────────────
 
 function weekOf(src: BoardSources, groups: ReturnType<typeof namedGroups>): SummarySlice['week'] {
-  if (src.clinic.emr === 'uisarang') return { kind: 'uisarang' }
+  if (uisOnly(src)) return { kind: 'uisarang' }
   const goals = new Map(src.server.groupGoals.map((row) => [row.grp, row.weekly]))
   const named = groups.filter((group) => goals.has(group.key))
   if (named.length === 0) return { kind: 'noGoals' }
@@ -273,7 +276,7 @@ function checkOf(src: BoardSources): SummarySlice['check'] {
 // ── 92 비슷한 병원 ────────────────────────────────────────
 
 function peersOf(src: BoardSources): SummarySlice['peers'] {
-  if (src.clinic.emr === 'uisarang') return { kind: 'uisarang' }
+  if (uisOnly(src)) return { kind: 'uisarang' }
   const peers = src.server.peers
   if (peers === null) return { kind: 'missing' }
   if (peers.length === 0) return { kind: 'few' }
@@ -350,7 +353,7 @@ function changesOf(src: BoardSources, groups: ReturnType<typeof namedGroups>, sa
   const salesNow = salesIn(sales, range)
   const salesBefore = salesIn(sales, prev)
   if (salesNow !== null && salesBefore !== null) rows.push({ name: '매출', unit: '원', now: salesNow, before: salesBefore })
-  if (src.clinic.emr !== 'uisarang') {
+  if (!uisOnly(src)) {
     for (const { key, name } of groups) {
       if (!keyedIn(days, range, key) || !keyedIn(days, prev, key)) continue
       rows.push({ name, unit: '건', now: groupSum(now, key), before: groupSum(before, key) })

@@ -13,6 +13,7 @@ import type { SavedReport, SnapshotBitBody, SnapshotWideBody } from '@/types/sna
 import type { DayChange, Leave, PayMonth, StaffMember, WeekPlan } from '@/types/staff'
 import type { DoctorLines, DoctorRxView, RxSplit } from '@/types/stats'
 import type { AdCost, BoardCtx, BoardPeriod, CardModel, DoctorGoal, GroupGoal, ItemId, PeerMedian } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 import { collectOps, type OpsSlice } from './ops'
 import { collectPatients, type PatientsSlice } from './patients'
 import { collectPeople, type PeopleSlice } from './people'
@@ -64,6 +65,11 @@ export type BoardSources = {
   inventory: InventoryCost[] | null
   server: { adCosts: AdCost[]; doctorGoals: DoctorGoal[]; groupGoals: GroupGoal[]; peers: PeerMedian[] | null }
   helper: { version: string | null; board: boolean } // board = 0.18.0 이상
+  /**
+   * 합친 의사랑 자료(specs/uis-merge design.md §5-2): 화면이 Worker가 이 기간 보드를 답했을 때만(합친 범위가 보는 기간을 덮음) 그 기간 caps를 준다.
+   * 없거나 null이면 합친 자료 없음 — 의사랑 의원은 지금 의사랑 글 그대로(AC-11110.7). 칸이 없는 시험 자료 · 저장본 길도 그대로 쓰게 선택 칸이다
+   */
+  uis?: { caps: UisCaps } | null
 }
 
 export type BoardSlices = {
@@ -81,7 +87,11 @@ export type BoardData = {
   period: BoardPeriod
   clinic: { name: string; doctors: { code: string; name: string }[]; groups: BoardRxGroup[] }
   slices: BoardSlices
-  notes: { helperOld: boolean; uisarang: boolean }
+  /**
+   * uisarang = 의사랑 의원인데 합친 의사랑 자료가 없음(모델이 '의사랑 의원은 셀 수 없어요'). uisCaps = 합친 의사랑 자료의 caps(있을 때만 칸이 있다 —
+   * 카드 모델 묶음이 덮개 표를 먼저 본다, design.md §5-2)
+   */
+  notes: { helperOld: boolean; uisarang: boolean; uisCaps?: UisCaps | null }
 }
 
 export type ModelFn = (data: BoardData, ctx: BoardCtx) => CardModel
@@ -112,6 +122,7 @@ export function blankSources(period: BoardPeriod): BoardSources {
     inventory: null,
     server: { adCosts: [], doctorGoals: [], groupGoals: [], peers: null },
     helper: { version: null, board: false },
+    uis: null,
   }
 }
 
@@ -129,14 +140,22 @@ function boardGroups(groups: readonly StatsRxGroup[]): BoardRxGroup[] {
     })
 }
 
-/** 탭 모으기 하나가 빠진 자료 칸 때문에 던져도 다른 탭은 그대로 — 던진 탭만 빈 자료(병원 이름 · 원장님 · 묶음 · 도우미 판은 그대로)로
+/** 탭 모으기 하나가 빠진 자료 칸 때문에 던져도 다른 탭은 그대로 — 던진 탭만 빈 자료(병원 이름 · 원장님 · 묶음 · 도우미 판 · 합친 의사랑 자료는 그대로)로
  *  다시 모아 그 탭 카드는 까닭 한 줄이 된다(AC-10026.3). 빈 자료에서도 던지면 그대로 던진다(모으기 잘못) */
 function safely<T>(collect: (src: BoardSources) => T, src: BoardSources): T {
   try {
     return collect(src)
   } catch {
-    return collect({ ...blankSources(src.period), clinic: src.clinic, doctors: src.doctors, rxGroups: src.rxGroups, helper: src.helper })
+    return collect({ ...blankSources(src.period), clinic: src.clinic, doctors: src.doctors, rxGroups: src.rxGroups, helper: src.helper, uis: src.uis ?? null })
   }
+}
+
+/** 의사랑 의원 알림 · 합친 의사랑 자료 caps(design.md §5-2). 합친 자료가 없으면 지금 모양 그대로(uisCaps 칸 없음, AC-11110.7) */
+function notesOf(src: BoardSources): BoardData['notes'] {
+  const helperOld = src.helper.version !== null && !src.helper.board
+  const caps = src.uis?.caps ?? null
+  if (caps === null) return { helperOld, uisarang: src.clinic.emr === 'uisarang' }
+  return { helperOld, uisarang: false, uisCaps: caps }
 }
 
 export function collectAll(src: BoardSources): BoardData {
@@ -156,7 +175,8 @@ export function collectAll(src: BoardSources): BoardData {
       people: safely(collectPeople, src),
       ops: safely(collectOps, src),
     },
-    // 옛 도우미 = 이 기기 도우미 판을 알고 0.18.0 아래. 이 기기에 도우미가 없으면(저장본으로 봄) 옛 도우미라 하지 않는다
-    notes: { helperOld: src.helper.version !== null && !src.helper.board, uisarang: src.clinic.emr === 'uisarang' },
+    // 옛 도우미 = 이 기기 도우미 판을 알고 0.18.0 아래. 이 기기에 도우미가 없으면(저장본으로 봄) 옛 도우미라 하지 않는다.
+    // 의사랑 의원 = 의사랑인데 합친 의사랑 자료가 없음(있으면 비트 길로 그리고 uisCaps 덮개만)
+    notes: notesOf(src),
   }
 }

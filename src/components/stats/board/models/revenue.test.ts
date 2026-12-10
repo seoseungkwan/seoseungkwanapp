@@ -6,6 +6,7 @@ import { revenueCells, revenueTabs } from '@/components/stats/revenueView'
 import type { RevenueMix } from '@/lib/analytics/board/revenue'
 import { compare } from '@/lib/revenue/summary'
 import type { BoardCtx, BoardItem, CardModel, RxPick, Viz } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 import { collectAll, type BoardData, type BoardSources } from '../collect'
 import { REVENUE_FIXTURE_KEYS, revenueInput, revenueSources, revenueTotals, type RevenueFixtureKey } from '../fixtures/revenue'
 import { deltaText } from '../format'
@@ -474,6 +475,18 @@ describe('AC-10011.6 10 · 11 · 17 · 16', () => {
     expect(vizOf(card.viz, 'donut').parts.map((part) => part.name)).toEqual(['카드', '계좌이체', '현금'])
     expect(card.table.head).toEqual(['내는 방법', '금액', '받은 돈 중 %'])
     expect(card.table.rows.map((row) => row[0])).toEqual(['카드', '계좌이체', '현금'])
+  })
+
+  it('AC-11110.8: 합친 의사랑 자료로 그린 10은 카드 아래 마지막 줄이 `계좌이체는 의사랑에서 현금에 들어 있어요.`다(숫자 · 비교 줄은 그대로)', () => {
+    const caps: UisCaps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+    const plain = ok('c10', dataOf('q30d'))
+    const merged = ok('c10', dataOf('q30d', { uis: { caps } }))
+    expect(merged.num).toEqual(plain.num)
+    expect(merged.compare).toBe(`${plain.compare}\n계좌이체는 의사랑에서 현금에 들어 있어요.`)
+    expect(plain.compare).not.toContain('계좌이체는 의사랑')
+    // 작년 같은 때와 견줄 때도 마지막 줄
+    const alone = ok('c10', dataOf('q30d', { uis: { caps } }), ctxOf({ cmp: 'yoy' }))
+    expect(alone.compare?.split('\n').at(-1)).toBe('계좌이체는 의사랑에서 현금에 들어 있어요.')
   })
 
   it('AC-10011.6: 11 받은 미수금 합', () => {

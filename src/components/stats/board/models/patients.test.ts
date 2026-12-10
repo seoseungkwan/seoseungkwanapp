@@ -3,6 +3,7 @@ import { sumClosed } from '@/components/stats/sections/SunapSection'
 import { statsRange, summaryCells, visitMix } from '@/components/stats/view'
 import { liteMix, type PatientsDoc, type PatientsTotals } from '@/lib/analytics/board/patients'
 import type { BoardCtx, CardModel, Viz } from '@/types/statsBoard'
+import type { UisCaps } from '@/types/uisMerge'
 import type { BoardData } from '../collect'
 import { collectPatients, type PatientsSlice } from '../collect/patients'
 import { itemById, itemsOf } from '../registry'
@@ -468,6 +469,25 @@ describe('AC-10034.2 환자 탭 쉬운 말(§19-B models/patients 자리)', () =
     const yoy: BoardCtx = { ...DOC, cmp: 'yoy' }
     expect(okOf('c18', DATA, yoy).compare).toBe('원장님·처방을 골라 볼 때는 작년 같은 때와 견줄 수 없어요')
     expect(okOf('c20', DATA, { ...RX, cmp: 'yoy' }).compare).toBe('원장님·처방을 골라 볼 때는 작년 같은 때와 견줄 수 없어요')
+  })
+})
+
+describe('AC-11110.8 합친 의사랑 자료로 그린 20 90일초진', () => {
+  const CAPS: UisCaps = { time: false, dx: false, dose: false, stay: false, receivable: false, nextRsv: false, pay: true, rxAmount: true, payNote: '', rxMonths: [] }
+  const UIS: BoardData = { ...DATA, notes: { ...DATA.notes, uisCaps: CAPS } }
+  const F90 = "90일초진은 의사랑 '초진' 가운데 신환이 아닌 접수로 셌어요."
+
+  it("AC-11110.8: 20은 숫자 아래 마지막 줄이 `90일초진은 의사랑 '초진' 가운데 신환이 아닌 접수로 셌어요.`다(숫자 · 비교 줄은 그대로)", () => {
+    const plain = okOf('c20')
+    const merged = okOf('c20', UIS)
+    expect(merged.num).toEqual(plain.num)
+    expect(merged.compare).toBe(plain.compare === null ? F90 : `${plain.compare}\n${F90}`)
+    expect(okOf('c20', UIS, { ...RX, cmp: 'yoy' }).compare).toBe(`원장님·처방을 골라 볼 때는 작년 같은 때와 견줄 수 없어요\n${F90}`)
+  })
+
+  it('AC-11110.8: 합친 자료가 없는 20 · 합친 자료의 18 신환에는 그 글이 없다', () => {
+    expect(okOf('c20').compare ?? '').not.toContain(F90)
+    expect(okOf('c18', UIS).compare ?? '').not.toContain(F90)
   })
 })
 
