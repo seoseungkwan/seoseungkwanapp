@@ -165,7 +165,7 @@ describe('창구 모드 배선 (글자 · 빌드)', () => {
 
   it('AC-10803.1 AC-10803.2 창구 연결마다 창구 hello · 새 신호 · 크롬 창을 다루는 bit.input을 붙인다(네이티브와 같은 명령 표)', () => {
     const host = code('Precheck.Helper', 'Serve', 'ServeHost.cs')
-    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello: null)')
+    expect(host).toContain('Program.NewDispatcher(table, log, HelloMode.Direct, onHello)')
     expect(host).toContain('ServeInputCommands.Register(dispatcher, signal, BrowserWindow.ForDesktop(), log.Write)')
     const input = code('Precheck.Helper', 'Commands', 'InputCommands.cs')
     expect(input).toContain('InputCommands.Register(dispatcher, ')
