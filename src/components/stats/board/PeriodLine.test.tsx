@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardPeriod } from '@/types/statsBoard'
+import { uisMergeItem, type StatusItem } from '../tabs/statsTabs'
 import { PeriodLine } from './PeriodLine'
 import { boardPeriod, periodChoices, type PeriodPick } from './periods'
 
@@ -14,7 +15,7 @@ const at = (pick: PeriodPick, savedAt: string | null = SAVED_AT) => boardPeriod(
 
 afterEach(cleanup)
 
-function draw(o: { period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; loading?: boolean } = {}) {
+function draw(o: { period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; loading?: boolean; status?: StatusItem | null } = {}) {
   const canLoad = o.canLoad ?? true
   const onPick = vi.fn()
   const onLoad = vi.fn()
@@ -27,6 +28,7 @@ function draw(o: { period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | 
       canLoad={canLoad}
       loading={o.loading ?? false}
       onLoad={onLoad}
+      {...(o.status === undefined ? {} : { status: o.status })}
     />,
   )
   return { onPick, onLoad, line: view.container.firstElementChild as HTMLElement, select: screen.getByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement }
@@ -145,5 +147,62 @@ describe('AC-10003.3 저장본 칩', () => {
     const { line } = draw({ period: at({ key: 'q30d' }, null), loadedAt: null })
     expect(line.textContent).not.toContain('저장본')
     expect(line.textContent).not.toContain('불러왔어요')
+  })
+})
+
+// 의사랑 합친 자료(spec uis-merge REQ-11111, design.md §6-3, 시안 index.html pline() · .sitem).
+// 의사랑이면 화면이 loadedAt={null}(비트 칩 없음)과 status={uisMergeItem(...)}을 준다. 칩 자리 뒤에 가는 줄 + 점 + 굵은 이름 + 글 + 흐린 뒷글
+describe('AC-11111 기간 줄 의사랑 합친 자료', () => {
+  const uis = (period: BoardPeriod, status: StatusItem) => draw({ period, canLoad: false, loadedAt: null, status })
+  const NOV_PERIOD = at({ key: 'last' }, null)
+  const itemOf = () => screen.getByText('의사랑 합친 자료').parentElement as HTMLElement
+  const dotOf = (item: HTMLElement) => item.querySelector('i[aria-hidden="true"]') as HTMLElement
+
+  it('AC-11111.1: 의사랑이면 상태 하나 `의사랑 합친 자료`가 범위 글 뒤에 있고 비트 칩(`이 창에 불러왔어요 · …`)은 없다', () => {
+    const { line } = uis(NOV_PERIOD, uisMergeItem({ state: 'none', missing: [], mergedAt: null }))
+    const text = line.textContent ?? ''
+    expect(text).toContain('의사랑 합친 자료')
+    expect(text.indexOf('11/1–11/30')).toBeLessThan(text.indexOf('의사랑 합친 자료'))
+    expect(text).not.toContain('불러왔어요')
+    expect(text).not.toContain('저장본')
+    expect(screen.queryByRole('button', { name: '이 기간 불러오기' })).toBeNull()
+    expect(screen.getAllByText('의사랑 합친 자료')).toHaveLength(1)
+    // 칩 자리와 같이 앞에 가는 세로 줄이 있다(시안 .vsep)
+    expect(itemOf().previousElementSibling?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('AC-11111.1: status를 주지 않거나 null이면 지금 그림 그대로다(상태 칸 없음 · 비트 칩 그대로)', () => {
+    const { line } = draw({ period: at({ key: 'q30d' }, null), loadedAt: '15:20' })
+    expect(line.textContent).not.toContain('의사랑 합친 자료')
+    expect(screen.getByText('이 창에 불러왔어요 · 오늘 15:20')).toBeTruthy()
+    cleanup()
+    const again = draw({ period: at({ key: 'q30d' }, null), loadedAt: null, status: null })
+    expect(again.line.textContent).not.toContain('의사랑 합친 자료')
+  })
+
+  it('AC-11111.2: 겹치는 합친 범위가 없으면 빈(회색) 점 + `아직 넣지 않았어요` + 회색 ` · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요`', () => {
+    uis(NOV_PERIOD, uisMergeItem({ state: 'none', missing: [], mergedAt: null }))
+    const item = itemOf()
+    expect(item.textContent).toBe('의사랑 합친 자료 아직 넣지 않았어요 · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요')
+    expect(screen.getByText('의사랑 합친 자료').tagName).toBe('B')
+    const rest = screen.getByText(' · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요', { normalizer: (one) => one })
+    expect(rest.className).toContain('text-st-muted')
+    expect(dotOf(item).className).toContain('bg-faint')
+    expect(dotOf(item).className).toContain('rounded-full')
+  })
+
+  it('AC-11111.3: 다 합쳤으면 초록 점 + `이 창에 합쳤어요` + ` · 오늘 {HH:MM}`', () => {
+    uis(NOV_PERIOD, uisMergeItem({ state: 'ok', missing: [], mergedAt: '14:20' }))
+    const item = itemOf()
+    expect(item.textContent).toBe('의사랑 합친 자료 이 창에 합쳤어요 · 오늘 14:20')
+    expect(screen.getByText(' · 오늘 14:20', { normalizer: (one) => one }).className).toContain('text-st-muted')
+    expect(dotOf(item).className).toContain('bg-positive')
+  })
+
+  it('AC-11111.4: 일부만이면 노란 점 + `일부만 있어요` + ` · {모자란 이름들} 엑셀이 없어요`(시안 예)', () => {
+    uis(NOV_PERIOD, uisMergeItem({ state: 'part', missing: ['paid', 'rxqty'], mergedAt: '14:20' }))
+    const item = itemOf()
+    expect(item.textContent).toBe('의사랑 합친 자료 일부만 있어요 · 환자별 수납·처방량 엑셀이 없어요')
+    expect(dotOf(item).className).toContain('bg-warning')
   })
 })

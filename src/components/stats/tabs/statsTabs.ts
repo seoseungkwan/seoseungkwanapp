@@ -1,7 +1,9 @@
 import { compareYmd, eachDay, todayInKorea } from '@/lib/analytics/dates'
 import type { Alert } from '@/lib/analytics/alerts'
+import type { UisMergeState } from '@/lib/analytics/uisCaps'
 import type { BridgeState } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
+import type { FileKey } from '@/types/uisMerge'
 import type { SnapshotBox } from '../sections/BitEmpty'
 import { longDate } from '../sections/parts'
 import { bitState, type BitSectionsShown } from '../sections/PatientMixSection'
@@ -178,6 +180,31 @@ export function bitItem(a: { bit: BitSectionsShown; loading: boolean; bridge: Br
   if (bit.kind === 'none') return item('none', '이 기간은 아직 불러오지 않았어요', ` · ${BIT_SECTIONS} 이 기간을 불러오면 보여요`)
   if (bit.kind === 'old-helper') return item('none', '도우미를 업데이트하면 보여요')
   return item('ok', '이 창에 불러왔어요', a.loadedAt === null ? '' : ` · 오늘 ${a.loadedAt}`)
+}
+
+// ── 기간 줄 '의사랑 합친 자료' (uis-merge REQ-11111, design.md §6-3, 시안 docs/mockups/uis-merge index.html T.sItem) ──
+
+const UIS_MERGE_NAME = '의사랑 합친 자료'
+// '일부만'의 없는 파일 쉬운 이름(시안 FILES), 차례도 시안 차례. 매출 합계(paysum)는 넣지 않는다(환자별 수납이 대신함)
+const UIS_FILE_NAMES: ReadonlyArray<readonly [FileKey, string]> = [
+  ['rxlog', '처방 기록'],
+  ['paid', '환자별 수납'],
+  ['dayppl', '환자 목록'],
+  ['codes', '처방 목록'],
+  ['daysum', '날 합계'],
+  ['rxqty', '처방량'],
+]
+
+/**
+ * 기간 줄 '의사랑 합친 자료' 칸(AC-11111.1~4). state · missing(모자란 종류 열쇠)은 uisCapsOf 답 그대로, mergedAt = 이 창에서 마지막으로 합친 시각 'HH:MM'.
+ * none `아직 넣지 않았어요` · part `일부만 있어요 · {없는 파일 이름들} 엑셀이 없어요` · ok `이 창에 합쳤어요 · 오늘 {HH:MM}`
+ */
+export function uisMergeItem(a: { state: UisMergeState; missing: readonly FileKey[]; mergedAt: string | null }): StatusItem {
+  const item = (tone: StatusTone, main: string, rest: string): StatusItem => ({ tone, name: UIS_MERGE_NAME, main, rest })
+  if (a.state === 'none') return item('none', '아직 넣지 않았어요', ' · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요')
+  if (a.state === 'ok') return item('ok', '이 창에 합쳤어요', a.mergedAt === null ? '' : ` · 오늘 ${a.mergedAt}`)
+  const names = UIS_FILE_NAMES.filter(([key]) => a.missing.includes(key)).map(([, name]) => name)
+  return item('part', '일부만 있어요', names.length === 0 ? '' : ` · ${names.join('·')} 엑셀이 없어요`)
 }
 
 // ── 보는 의원 통째 저장본 (stats-snapshot REQ-4204, design.md §4) ─────────────────

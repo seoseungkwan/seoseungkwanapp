@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { BridgeState } from '@/types/bridge'
 import type { DateRange } from '@/types/dates'
 import type { BitSectionsView, DoctorsView, DoctorTable, PatientMix } from '@/types/stats'
+import type { FileKey, UisCoverage } from '@/types/uisMerge'
+import { uisCapsOf } from '@/lib/analytics/uisCaps'
+import { eachDay, weekdayOf } from '@/lib/analytics/dates'
 import { bitState, type BitSectionsShown } from '../sections/PatientMixSection'
 import { rangeOf } from '../view'
 import {
@@ -18,6 +21,7 @@ import {
   showDots,
   stampOf,
   tabsFor,
+  uisMergeItem,
   type Cover,
   type StatsTabId,
 } from './statsTabs'
@@ -361,5 +365,85 @@ describe('stampOf (AC-9106.3)', () => {
     expect(stampOf('2026-11-13T09:42:00.123+00:00')).toBe('11월 13일 18:42')
     expect(stampOf('2026-12-01T15:00:00Z')).toBe('12월 2일 00:00')
     expect(stampOf('2026-11-25T09:05:00+09:00')).toBe('11월 25일 09:05')
+  })
+})
+
+// 기간 줄 '의사랑 합친 자료' 칸(spec uis-merge REQ-11111, design.md §6-3, 시안 index.html T.sItem). 모자란 종류는 열쇠(uisCapsOf missing)로 받아
+// 시안 쉬운 이름으로 바꾼다. 차례는 시안 차례(처방 기록 · 환자별 수납 · 환자 목록 · 처방 목록 · 날 합계 · 처방량), 매출 합계는 넣지 않는다
+describe('기간 줄 `의사랑 합친 자료` 칸 (AC-11111)', () => {
+  const NAME = '의사랑 합친 자료'
+
+  it('AC-11111.1: 칸 이름은 `의사랑 합친 자료` 하나다', () => {
+    for (const state of ['none', 'part', 'ok'] as const) expect(uisMergeItem({ state, missing: ['paid'], mergedAt: '14:20' }).name).toBe(NAME)
+  })
+
+  it('AC-11111.2: none → 빈 점 `아직 넣지 않았어요` · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요', () => {
+    expect(uisMergeItem({ state: 'none', missing: ['rxlog', 'paid', 'dayppl', 'codes', 'daysum', 'rxqty'], mergedAt: null })).toEqual({
+      tone: 'none',
+      name: NAME,
+      main: '아직 넣지 않았어요',
+      rest: ' · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요',
+    })
+  })
+
+  it('AC-11111.3: ok → 초록 `이 창에 합쳤어요` · 오늘 {HH:MM}(마지막으로 합친 시각, 없으면 뒷글 없음)', () => {
+    expect(uisMergeItem({ state: 'ok', missing: [], mergedAt: '14:20' })).toEqual({ tone: 'ok', name: NAME, main: '이 창에 합쳤어요', rest: ' · 오늘 14:20' })
+    expect(uisMergeItem({ state: 'ok', missing: [], mergedAt: '09:05' }).rest).toBe(' · 오늘 09:05')
+    expect(uisMergeItem({ state: 'ok', missing: [], mergedAt: null })).toEqual({ tone: 'ok', name: NAME, main: '이 창에 합쳤어요', rest: '' })
+  })
+
+  it('AC-11111.4: part → 노란 `일부만 있어요` · {모자란 이름들}(·로 이음) 엑셀이 없어요 — 시안 예', () => {
+    expect(uisMergeItem({ state: 'part', missing: ['paid', 'rxqty'], mergedAt: '14:20' })).toEqual({
+      tone: 'part',
+      name: NAME,
+      main: '일부만 있어요',
+      rest: ' · 환자별 수납·처방량 엑셀이 없어요',
+    })
+  })
+
+  it('AC-11111.4: 열쇠를 쉬운 이름으로 바꾸고 시안 차례로 잇는다(받은 차례와 상관없음 · 겹친 열쇠는 한 번 · 매출 합계는 넣지 않음)', () => {
+    const all: FileKey[] = ['paysum', 'rxqty', 'daysum', 'codes', 'dayppl', 'paid', 'rxlog', 'paid']
+    expect(uisMergeItem({ state: 'part', missing: all, mergedAt: null }).rest).toBe(' · 처방 기록·환자별 수납·환자 목록·처방 목록·날 합계·처방량 엑셀이 없어요')
+    expect(uisMergeItem({ state: 'part', missing: ['codes'], mergedAt: null }).rest).toBe(' · 처방 목록 엑셀이 없어요')
+    expect(uisMergeItem({ state: 'part', missing: ['daysum', 'rxlog'], mergedAt: null }).rest).toBe(' · 처방 기록·날 합계 엑셀이 없어요')
+    // 모자란 이름이 하나도 없으면(매출 합계뿐) 뒷글을 비운다
+    expect(uisMergeItem({ state: 'part', missing: ['paysum'], mergedAt: null })).toEqual({ tone: 'part', name: NAME, main: '일부만 있어요', rest: '' })
+  })
+
+  describe('uisCapsOf 답을 그대로 넣으면(화면이 쓰는 길)', () => {
+    const NOV = { from: '2026-11-01', to: '2026-11-30' }
+    const WORKED = eachDay(NOV).filter((day) => weekdayOf(day) !== 7)
+    const coverage = (over: Partial<UisCoverage> = {}): UisCoverage => ({
+      kinds: { rxlog: [NOV], paid: [NOV], dayppl: [NOV], daysum: [NOV], paysum: [] },
+      rxPeriods: [NOV],
+      codes: 40,
+      worked: WORKED,
+      range: NOV,
+      ...over,
+    })
+    const itemOf = (cov: UisCoverage, range: DateRange) => {
+      const view = uisCapsOf({ coverage: cov, range, lastDay: '2026-12-10', periodName: '지난달' })
+      return uisMergeItem({ state: view.state, missing: view.missing, mergedAt: '14:20' })
+    }
+
+    it('AC-11111.3: 지난달(11월)을 11월 합친 자료가 다 덮으면 `이 창에 합쳤어요 · 오늘 14:20`', () => {
+      expect(itemOf(coverage(), NOV)).toEqual({ tone: 'ok', name: NAME, main: '이 창에 합쳤어요', rest: ' · 오늘 14:20' })
+    })
+
+    it('AC-11111.4: 환자별 수납 · 처방량이 없으면 시안 글 `일부만 있어요 · 환자별 수납·처방량 엑셀이 없어요`', () => {
+      const got = itemOf(coverage({ kinds: { rxlog: [NOV], paid: [], dayppl: [NOV], daysum: [NOV], paysum: [] }, rxPeriods: [] }), NOV)
+      expect(got).toEqual({ tone: 'part', name: NAME, main: '일부만 있어요', rest: ' · 환자별 수납·처방량 엑셀이 없어요' })
+    })
+
+    it('AC-11111.3 · AC-11111.4: 기본 `최근 30일`이 11월 합친 자료와 걸치면 합친 범위 밖 날 때문에 `일부만 있어요`(처방 목록 말고 모두 모자람)', () => {
+      const got = itemOf(coverage(), { from: '2026-11-11', to: '2026-12-10' })
+      expect(got).toEqual({ tone: 'part', name: NAME, main: '일부만 있어요', rest: ' · 처방 기록·환자별 수납·환자 목록·날 합계·처방량 엑셀이 없어요' })
+    })
+
+    it('AC-11111.2: 보는 범위와 겹치는 합친 범위가 없으면 `아직 넣지 않았어요`', () => {
+      expect(itemOf(coverage(), { from: '2026-12-01', to: '2026-12-10' }).main).toBe('아직 넣지 않았어요')
+      const empty: UisCoverage = { kinds: { rxlog: [], paid: [], dayppl: [], daysum: [], paysum: [] }, rxPeriods: [], codes: 0, worked: [], range: null }
+      expect(itemOf(empty, NOV).main).toBe('아직 넣지 않았어요')
+    })
   })
 })
