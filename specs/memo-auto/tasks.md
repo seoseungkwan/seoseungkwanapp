@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- Phase:`, `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 같은 단계 TASK끼리는 Files가 겹치지 않는다(일꾼마다 따로 폴더 · 갈래).
 >
-> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 → 4단계 TASK-8 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리).
+> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 ∥ TASK-10 → 4단계 TASK-8 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리).
 > 끝: ssk-finish-check — DB · 환자 자료 구역(Worker)을 건드리므로 **전체 시험**(나란히 + 차례로) · tsc · lint · build, 독립 검토 한 번. 화면 사진(ssk-screen-check, 합성 자료, PC 1440 · 1024만).
 > 배포 순서: 사용자가 SQL(`20261210100000_memo_auto.sql`)을 넣음 → 표 · 함수 · 우리 의원 끈 줄 확인 → 사용자가 "배포해". 도우미 · 확장 새 판 없음.
 
@@ -63,11 +63,20 @@
 
 ## TASK-6: 설정 [저절로 바뀐 것] · 관리자 승인 탭 칸
 - Phase: 3
-- REQ: REQ-10713, REQ-10714
-- AC: AC-10713.1, AC-10713.2, AC-10713.3, AC-10713.4, AC-10713.5, AC-10713.6, AC-10713.7, AC-10713.8, AC-10714.1, AC-10714.2, AC-10714.3, AC-10714.4, AC-10714.5, AC-10714.6
+- REQ: REQ-10713, REQ-10714, REQ-10717
+- AC: AC-10713.1, AC-10713.2, AC-10713.3, AC-10713.4, AC-10713.5, AC-10713.6, AC-10713.7, AC-10713.8, AC-10714.1, AC-10714.2, AC-10714.3, AC-10714.4, AC-10714.5, AC-10714.6, AC-10717.8
 - Files: src/components/settings/phrases/AutoTab.tsx, src/components/settings/phrases/AutoTab.test.tsx, src/components/settings/HospitalPhrases.tsx, src/components/settings/HospitalPhrases.test.tsx, src/lib/precheck/memo/why.ts, src/lib/precheck/memo/why.test.ts, src/components/settings/phrases/fieldPlace.test.ts, src/components/settings/SettingsPage.tsx, src/app/(app)/settings/page.test.tsx, src/components/admin/AdminApplications.tsx, src/components/admin/AdminApplications.test.tsx, src/components/admin/MemoAutoCells.tsx, src/components/admin/MemoAutoCells.test.tsx
 - Tests: src/components/settings/phrases/AutoTab.test.tsx, src/components/settings/HospitalPhrases.test.tsx, src/lib/precheck/memo/why.test.ts, src/components/settings/phrases/fieldPlace.test.ts, src/app/(app)/settings/page.test.tsx, src/components/admin/AdminApplications.test.tsx, src/components/admin/MemoAutoCells.test.tsx
 - TDD: required — design.md 11-4 · 11-5절, 시안 settings · admin 상태. TASK-4 저장소 함수(`readMemoAuto` · `revertMemoAuto` · `answerMemoAsk` · `setMemoAutoOn` · `markMemoAutoSeen` · `readMemoAutoList` · `writeHospitalSettings`의 `before`)는 흉내 낸다. 글은 TASK-1 `autoText.ts`. 깨진 줄은 자기 의원이면 `resetMemoAuto` 뒤 그 줄, 보는 중이면 오류 카드(AC-10713.7). `fixed` · `reset` 줄은 [되돌리기] 없이 그 글. 관리자 표는 정렬(높은 차례 기본 · 머리 단추로 번갈아 · '—' 맨 아래) · 30% 주황 · 목록 읽기 실패면 '—'를 본다. SettingsPage · page.test는 `PhraseTab`에 'auto'가 더해져 타입 · 시험이 깨질 때만 고친다.
+- 차례: 3
+
+## TASK-10: 묶음 한 문장 — 묶음 학습 · 한 줄 문장 틀 후보 · 기본 탭 칸
+- Phase: 3
+- REQ: REQ-10717
+- AC: AC-10717.1, AC-10717.2, AC-10717.3, AC-10717.4, AC-10717.5, AC-10717.6, AC-10717.7
+- Files: src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoTune.ts, src/lib/precheck/memo/autoTune.test.ts, src/components/settings/phrases/BasicTab.tsx, src/components/settings/phrases/BasicTab.test.tsx
+- Tests: src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoTune.test.ts, src/components/settings/phrases/BasicTab.test.tsx
+- TDD: required — design.md 4-3 · 11-7절. 진짜 엔진(`createMemoEngine`)으로 지어낸 하이튼튼 꼴 병원(AC-10717.6 (가) — 'Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함' · '{좌우} 슬관절 연골주사 N회차 , FNB, SNB 시행함' + 'K-L Grade (2/2)' 줄, 회차마다 다른 묶음)과 줄마다 쓰는 기본 병원을 만들어 본다. learn.ts · engine.ts는 고치지 않는다(`autoLearn` · `toPattern` · `learnPath` · `autoLearnId`를 부른다). `Draft.minGain`은 autoBuild.ts에서 더하고 `makeRunner`가 본다(지금 시험 그대로 지나야 함). BasicTab 시험은 칸 이름 · 도움 글 · 고치면 draft · 비우면 빈 글 · 틀린 토큰 오류 글.
 - 차례: 3
 
 ## TASK-8: 청구 탭 차례 — 불러오기 때 넣기 · 처음 만들기 · 다듬기 잇기

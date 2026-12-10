@@ -117,6 +117,15 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - 6) 거르기(AC-10704.6 — 칸 값과 보이는 글 모두, 날짜 모양 포함) → 7) 재기(AC-10704.7, `gate`) → 결과. `made`의 `origin`은 넣은 칸마다 `{ who: 'auto', v }`. 근거 수 `of`는 그 코드 진료 수(모양은 모든 표), `p`는 환자 수(차트번호 수 — 숫자만 남김).
 - 모양 · 처방 문구 · 차트 말 후보의 칸이 하나라도 'blank'가 아니면 버린다(설계 6.2-8). 학습 줄은 새 줄이라 늘 빈 칸이다(같은 자리 'hand' 학습이 있으면 AC-10704.6 (바)로 버림).
 
+### 4-3. 묶음 한 문장 (`src/lib/precheck/memo/autoBundle.ts` 새, 순수, REQ-10717)
+- 까닭: 하이튼튼처럼 처방 묶음 하나를 한 줄로 쓰는 병원('Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함')은 처방 하나뿐인 진료가 적어 4-2의 3)이 거의 아무것도 못 만든다. 엔진에는 이미 한 줄 문장 칸(`TPL.sentence`, 토큰 `{시술목록}`)이 있어 옛 화면도 그 칸을 거절하지 않는다. 2026-12-10 조사: 그 칸 + 묶음마다 학습 한 줄로 그 병원 지난 메모 1,200건 중 86%가 글자까지 같아짐(지어낸 진료).
+- `bundleDrafts(input, mode: 'first' | 'tune'): Draft[]` — 재료는 `readEvidence` 결과 · 바탕 설정 · state · 엔진 · 금지어 · 오늘.
+  - 1) 틀: `TPL.sentence`가 빈 글이 아니면 T = 그 틀(S 없음, AC-10717.4). 비었고 'hand'가 아니면 AC-10717.1 조건으로 S를 만든다. 조건이 안 맞으면 빈 목록.
+  - 2) 묶음 학습: 바탕 + T로 `engine.render`(학습 덧씌움 포함) → (시술 코드 모음, `toPattern(우리 메모)`)로 나눔 → 1등 비트 모양 · 3번 · 2명 · 60% → 대표 진료 하나로 `autoLearn` → `when.codes ⊇ 묶음 코드`인 seen만 → AC-10704.6 거르기 → 학습 한도까지.
+  - 3) 바뀜: S가 있으면 S + 학습 줄 전부를 Draft 하나(`sets` = `/TPL/sentence` + 줄마다 `learnPath(id)`, kind 'shape', AC-10717.3 — gate 뒤 같음 수가 3 이상 늘어야 함, `Draft`에 `minGain?: number`를 더해 `makeRunner`가 본다). S가 없으면 학습 줄마다 Draft 하나(kind 'line', label '묶음 문장', AC-10717.4).
+- 차례: `buildFirst`는 차트 말(4-2의 5) 뒤에, `tuneLoad`는 지금 후보들 뒤에 `bundleDrafts`를 돌려 `run.add`에 넣는다. 둘 다 같은 Runner(gate · 거르기 · origin)를 쓴다.
+- 'hand' 학습과 부딪는 줄(AC-10704.6 (바))은 그 줄만 버린다(S 묶음이면 남은 줄로 다시 잰다).
+
 ## 5. 다듬기 · 물음 (`src/lib/precheck/memo/autoTune.ts`, REQ-10705)
 - `tuneLoad(input, engine)`: `input = { month, phrases, state, on, today, forbidden, stop }`.
 - 증거 = `evidenceVisits(month, phrases, state.changes, engine)`. 진료마다 `normMemo` 같음이면 '같음'. 다르면 `learnLines`로 줄을 가른다: `style`이 있는 줄 → (가) 모양 — 열쇠 = 그 칸 경로 + 새 값; `skip === null`인 시술 줄 → (나) 틀 — 엔진 칸(`templateFieldOf`) + `toEngineTemplate` 틀(처음 만들기 3)과 같음); 그 밖 skip(value · hole · drug · many · space · revert · personal · empty)은 배우지 않는다(차트 말 짝만 AC-10705.6으로 셈).
@@ -206,6 +215,10 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - `MemoAutoCells.tsx`: `statusCell(row)` · `pctCell(row)` · `autoCell(row)` · `sortRows(rows, list, dir)` — 순수 글 정하기 + 칸 그리기. `AdminApplications`는 승인 탭에서 `readMemoAutoList`를 한 번 부르고 `APPROVED_COLUMNS`의 '동작' 앞에 세 칸(너비 w-40 · w-30 · w-28)을 더한다(`APPROVED_MIN`을 그만큼 넓힘).
 - [보기]: 지금 이름 단추의 `startView(row, origin)`에 갈 곳 인자를 더해 `/settings?ptab=auto`로.
 
+### 11-7. 기본 탭 '한 줄 문장 틀' 칸 (`src/components/settings/phrases/BasicTab.tsx`, REQ-10717.7 · .8)
+- '줄 나눔' 고르기 바로 아래에 `TemplateField`(사유 문장 탭과 같은 부품 — 토큰 조각 · 오류 글) 한 칸: label '한 줄 문장 틀', path 'TPL.sentence', 도움 글 '(비우면 시술마다 줄을 나눠요 · 예: {좌우} {시술목록} 시행함)'. 값은 `withTpl(draft, 'sentence', value)`.
+- `why.ts` `FIELD_PLACE`에 `TPL.sentence` → 기본 탭 '한 줄 문장 틀'(TASK-6).
+
 ### 11-6. 오류 글 (`src/types/errors.ts`, `src/lib/errors.ts` — TASK-1이 만든다)
 - `'E-MEMO-AUTO-FAILED'`: 무엇 '메모 설정 저절로 맞추기 기록을 읽거나 저장하지 못했어요', 어떻게 '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.' 이 기능의 새 오류 번호는 이것 하나이고, 2단계 TASK-4 · TASK-7이 따로 컴파일되도록 1단계에서 넣는다.
 
@@ -231,6 +244,8 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - 켜고 끄기는 다음 [자료 불러오기]부터 청구 탭(띠 · [앞으로도 이렇게])에 반영된다. 시안의 '숨어요'는 그때부터다.
 - 처음 만듦 띠의 '그 밖에 {n}개를 더 만들었어요' 줄은 바뀜이 4개 넘을 때만 보인다.
 - 띠 '이번 기간 메모의 {a}%가 그대로 나와요(전에는 {b}%)'의 % 숫자는 증거 진료로 잰 버림 값이다(설정 탭 막대와 같은 셈).
+
+- 기본 탭 '한 줄 문장 틀' 칸은 시안에 없다: 이미 있는 칸(엔진 `TPL.sentence`)을 옆 칸과 같은 모양으로 꺼낸 것이라 시안을 따로 만들지 않았다(2026-12-10, 사용자에게 하이튼튼 설정 안내 중 '오늘 기능과 함께'로 알림).
 
 ## 14. 시험
 - 순수(TASK-1 · 3): `autoFields.test.ts`(경로 · 주인 · 해시 · lastTouch · byProc 열쇠의 코드, AC-10701.1 · .2 · .4) · `autoMeasure.test.ts`(normMemo · 증거 — 빈 메모 · 빈칸 표시 진료 뺌, gate — 11-29 회귀 AC-10702.4, 바뀜 없음 · 증거 4번 후보 뺌 AC-10702.6) · `autoState.test.ts`(AC-10703 전부 — 넣다 막히면 멈춤, 큰 값 big · fixed, 바이트 자르기) · `autoText.test.ts`(화면 글). 
