@@ -219,9 +219,9 @@ describe('처방 문구', () => {
     expect((await build(two)).kind).toBe('none')
   })
 
-  it('AC-10704.9 (가) 빈칸 줄을 채운 고침은 틀 고침이 아니다', async () => {
-    const specs = many(6, () => ({ code: 'LA358', side: 'rt', level: '4,5', hole: true, bit: '◈Rt MBB L4,5 Rt' }))
-    expect(await build(specs)).toMatchObject({ kind: 'none', visits: 0 })
+  it('AC-10704.9 (가) · AC-10719.2 빈칸 줄을 채운 고침은 틀 고침이 아니다(빈칸 진료는 증거에 들지만 채운 좌우가 글자로 남아 배우지 않음)', async () => {
+    const specs = many(6, () => ({ code: 'LA358', level: '4,5', hole: true, bit: '◈Rt MBB L4,5' }))
+    expect(await build(specs)).toMatchObject({ kind: 'none', visits: 6 })
   })
 
   it('AC-10704.9 (나) 그 진료 약 이름만 더한 고침은 후보가 되지 않는다', async () => {

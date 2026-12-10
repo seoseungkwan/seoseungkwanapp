@@ -393,13 +393,19 @@ describe('AC-10703.6 한도로 자르기', () => {
   })
 })
 
-describe('AC-10718.5 firstDone', () => {
-  it('AC-10718.5: 처음 만든 기록이 없거나 visits 0이면 거짓, visits가 있으면 참', () => {
-    const first = { at: '2026-12-10', memos: 980, made: 0, visits: 0, before: 0, after: 0 }
-    const evalOf = (f: typeof first | null) => ({ at: '2026-12-10', from: '2026-09-30', to: '2026-10-31', visits: 0, same: 0, first: f, warns: [] })
-    expect(firstDone(emptyState())).toBe(false)
-    expect(firstDone({ ...emptyState(), lastEval: evalOf(null) })).toBe(false)
-    expect(firstDone({ ...emptyState(), lastEval: evalOf(first) })).toBe(false)
-    expect(firstDone({ ...emptyState(), lastEval: evalOf({ ...first, visits: 12 }) })).toBe(true)
+describe('AC-10718.5 · AC-10719.3 firstDone', () => {
+  const first = { at: '2026-12-10', memos: 980, made: 0, visits: 0, before: 0, after: 0 }
+  const evalOf = (f: typeof first | null) => ({ at: '2026-12-10', from: '2026-09-30', to: '2026-10-31', visits: 0, same: 0, first: f, warns: [] })
+  const done = (f: typeof first | null, today = '2026-12-10') => firstDone({ ...emptyState(), lastEval: evalOf(f) }, today)
+  it('AC-10718.5: 처음 만든 기록이 없거나 visits 0이면 거짓, visits와 같음이 있으면 참', () => {
+    expect(firstDone(emptyState(), '2026-12-10')).toBe(false)
+    expect(done(null)).toBe(false)
+    expect(done(first)).toBe(false)
+    expect(done({ ...first, made: 3, visits: 12, after: 4 })).toBe(true)
+  })
+  it('AC-10719.3: visits가 있어도 같음(after)이 0이면 거짓 — 다만 아무것도 못 만들었고(made 0) 오늘 만든 기록이면 참(하루 한 번)', () => {
+    expect(done({ ...first, made: 1, visits: 12, after: 0 })).toBe(false)
+    expect(done({ ...first, made: 0, visits: 12, after: 0 })).toBe(true)
+    expect(done({ ...first, made: 0, visits: 12, after: 0 }, '2026-12-11')).toBe(false)
   })
 })

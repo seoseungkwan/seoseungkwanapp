@@ -37,8 +37,6 @@ export type GateResult =
   | { stopped: true }
   | { stopped: false; added: GateCandidate[]; dropped: { id: string; why: DropWhy }[]; before: number; after: number; phrases: Phrases; visits: number }
 
-/** 빈칸 표시 줄([좌우 확인] · [약 확인: …] · [코드 확인: …]) — learn.ts HOLE_LINE과 같은 모양(그 파일은 내보내지 않아 여기 둔다) */
-const HOLE_LINE = /\[[^\]\n]*확인[^\]\n]*\]/
 /** 이력 메모는 500자에서 잘리므로 500자는 잘렸을 수 있다 */
 const BIT_MAX = 500
 
@@ -58,7 +56,7 @@ export function normMemo(text: string): string {
 const rxCodes = (visit: Visit) => [...new Set(visit.rx.map((row) => upper(row.code)))]
 
 /**
- * 증거 진료(AC-10701.5): 빈 글 아닌 비트 메모가 정확히 하나이고 500자 미만 · 지금 설정으로 만든 우리 메모가 빈 글이 아니고 빈칸 표시가 없음 ·
+ * 증거 진료(AC-10701.5 · AC-10719.1): 빈 글 아닌 비트 메모가 정확히 하나이고 500자 미만 · 지금 설정으로 만든 우리 메모가 빈 글이 아님(빈칸 표시가 있어도 든다 — 같음은 될 수 없다) ·
  * 그 진료 처방 코드에 닿는 마지막 바뀐 날이 없거나 진료 날이 그보다 늦음 — 셋을 다 맞는 진료만, 진료 차례 그대로
  */
 export function evidenceVisits(month: Pick<ClaimMonth, 'period' | 'visits'>, phrases: Phrases, changes: readonly Change[], engine: AutoEngine): Evidence[] {
@@ -69,7 +67,7 @@ export function evidenceVisits(month: Pick<ClaimMonth, 'period' | 'visits'>, phr
     const memos = visit.memosInBit.filter((memo) => memo.trim() !== '')
     if (memos.length !== 1 || memos[0].length >= BIT_MAX) continue
     const text = ours.get(visit.key) ?? ''
-    if (normMemo(text) === '' || HOLE_LINE.test(text)) continue
+    if (normMemo(text) === '') continue
     const last = touch(rxCodes(visit))
     if (last !== null && visit.date <= last) continue
     out.push({ visit, bit: memos[0] })

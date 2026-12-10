@@ -92,10 +92,10 @@ describe('AC-10701.5 증거 진료', () => {
     expect(got.map((row) => row.bit)).toEqual(['IA 시행함', 'IA 시행', 'x'.repeat(499)])
   })
 
-  it('AC-10701.5: 우리 메모가 비었거나 빈칸 표시([… 확인 …])가 남은 진료는 빠진다', () => {
+  it('AC-10701.5 · AC-10719.1: 우리 메모가 빈 진료만 빠지고 빈칸 표시([… 확인 …])가 남은 진료는 증거에 든다', () => {
     const visits = ['1', '2', '3', '4', '5'].map((key) => visit(key, '2026-11-03', ['KK090'], 'IA 시행'))
     const engine = fixed({ '1': 'IA 시행', '2': '  \n ', '3': '[좌우 확인] knee IA 시행', '4': 'IA [약 확인: 하이알]', '5': 'LA358 [코드 확인: 새 처방]' })
-    expect(evidenceVisits(month(visits), neutralPhrases(), [], engine).map((row) => row.visit.key)).toEqual(['1'])
+    expect(evidenceVisits(month(visits), neutralPhrases(), [], engine).map((row) => row.visit.key)).toEqual(['1', '3', '4', '5'])
   })
 
   it('AC-10701.5: 그 진료 코드에 닿는 마지막 바뀐 날 이후 진료만 증거다(그날 진료와 그 전은 옛 설정으로 만든 메모)', () => {

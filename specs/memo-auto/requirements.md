@@ -21,7 +21,7 @@
 - AC-10701.2: Given 병원 문구 · 칸 주인 기록 `origin` · 기본 문구 `neutralPhrases()`, When `ownerOf(phrases, origin, path)`를 물으면, Then `origin[path]`가 `{ who: 'hand' }`이면 `'hand'`, 아니면 지금 값이 기본 문구의 그 칸과 `sameValue`이면 `'blank'`(채울 수 있는 빈 칸), 아니면 `origin[path]`가 `{ who: 'auto', v }`이고 `v === valueHash(지금 값)`이면 `'auto'`, 그 밖(기본값과 다르고 프로그램이 쓴 값도 아님)은 `'hand'`다. 그래서 `origin`이 빈 병원(배포 때 이미 손본 물금 · 김해 등)은 기본값과 다른 칸과 이미 있는 학습 줄이 모두 `'hand'`다(설계 6.10-2).
 - AC-10701.3: Given 두 메모 글, When `normMemo`로 바꿔 견주면, Then `\r\n` · `\r`은 `\n`, 탭은 빈칸, 줄마다 앞뒤 빈칸을 떼고 이어진 빈칸은 하나로, 빈 줄은 빼고 `\n`으로 이은 글이 같을 때만 '같음'이다. 글자 · 줄 차례 · 대소문자는 그대로 본다.
 - AC-10701.4: Given 바뀜 기록 `changes`, When `touchedCodes(path, phrases)`와 `lastTouch(changes, codes)`를 구하면, Then `/CODEMAP/{코드}/…` · `/procedureDrugs/{코드}/…` · `/TPL/sideByCode/{코드}` · `/TPL/procedureTypes/{코드}`는 그 코드(대문자), `/TPL/byProc/{열쇠}`는 CODEMAP에서 `templateKey` 또는 이름 `n`이 그 열쇠인 코드들(없으면 모든 코드), `/learned/@번호`는 그 학습의 `when.codes`(비었으면 모든 코드), `/TPL/siteWords/@…`는 그 줄 `codes`, 그 밖 칸(`/TPL/main` · `/TPL/iaEtc` 등 함께 쓰는 틀 포함)은 모든 코드에 닿는다. `lastTouch`는 그 코드들 가운데 하나에라도 닿는 바뀜(`edits`의 경로로 봄)의 `at`과 `undone` 날 가운데 가장 늦은 날이고 없으면 `null`이다.
-- AC-10701.5: Given 이번 불러오기 진료(`ClaimMonth.visits`, 차트 글이 있는 기간), When `evidenceVisits(month, phrases, changes, engine)`로 고르면, Then (가) 비트 메모(`memosInBit`) 가운데 빈 글이 아닌 것이 정확히 하나이고 그 길이가 500자 미만(이력 메모는 500자에서 잘리므로 500자는 잘렸을 수 있음) (나) 지금 설정으로 만든 우리 메모가 빈 글이 아니고 빈칸 표시(`[… 확인 …]` 모양, learn.ts `HOLE_LINE`)가 없음 (다) 그 진료 처방 코드에 닿는 `lastTouch`가 `null`이거나 진료 날이 그 날보다 늦음 — 셋을 다 맞는 진료만 증거다((다)의 그 전 진료는 옛 설정으로 만든 메모라 쓰지 않음, 설계 6.10-1). 결과 진료마다 비트 메모 한 글을 붙인다. 잰 기간 두 끝(`from` · `to`)은 불러온 차트 기간(`ClaimMonth.period`)의 두 끝이다.
+- AC-10701.5: Given 이번 불러오기 진료(`ClaimMonth.visits`, 차트 글이 있는 기간), When `evidenceVisits(month, phrases, changes, engine)`로 고르면, Then (가) 비트 메모(`memosInBit`) 가운데 빈 글이 아닌 것이 정확히 하나이고 그 길이가 500자 미만(이력 메모는 500자에서 잘리므로 500자는 잘렸을 수 있음) (나) 지금 설정으로 만든 우리 메모가 빈 글이 아님(빈칸 표시 `[… 확인 …]`가 있어도 든다 — REQ-10719) (다) 그 진료 처방 코드에 닿는 `lastTouch`가 `null`이거나 진료 날이 그 날보다 늦음 — 셋을 다 맞는 진료만 증거다((다)의 그 전 진료는 옛 설정으로 만든 메모라 쓰지 않음, 설계 6.10-1). 결과 진료마다 비트 메모 한 글을 붙인다. 잰 기간 두 끝(`from` · `to`)은 불러온 차트 기간(`ClaimMonth.period`)의 두 끝이다.
 
 ### REQ-10702: 재 보고 나아질 때만 바꾼다 (순수 함수, 설계 6.1)
 - AC-10702.1: Given 증거 진료와 글 만들기 꼴 `AutoEngine`(`render(phrases) → Map<진료 번호, 우리 메모 글>` · `facts(phrases, 진료 번호) → 줄 정보`), When `measure(phrases, evidence, engine)`로 재면, Then `{ visits: 증거 수, same: normMemo가 비트 메모와 같은 수 }`다. 우리 메모 글은 엔진 글에 학습을 덧씌운 글이다(완료했거나 비트 메모가 있어도 덧씌운다 — 그때 화면에 나왔을 글).
@@ -160,11 +160,19 @@
 - AC-10718.5: Given 청구 탭 [자료 불러오기](켬, 원장 계정), When `lastEval.first`가 있으나 `visits`가 0이면, Then 처음 만든 기록이 없는 것과 같이 처음 만들기(진행 줄 · `memoAutoBuild` · `saveFirstBuild`)를 다시 한다. 다시 만든 결과는 `lastEval.first`를 새 값으로 바꾼다. 다른 PC가 그 사이 만든 `first`의 `visits`가 0보다 크면 그만둔다. 순수 함수 `firstDone(state)` = `lastEval.first`가 있고 `visits` > 0.
 - AC-10718.6: Given 지어낸 병원(사전에 없는 먹는 약 셋이 시술 진료마다 붙고 비트 메모엔 약 이름이 없음 · 다른 약 하나는 비트 메모에 이름이 늘 있음), When `buildFirst`를 부르면, Then 먹는 약 셋은 `k: 'skip'`으로 제외되고 비트 메모에 쓰는 약은 그대로(코드 확인 표시 남음)이며, 제외 뒤 증거 진료가 0보다 크고 같음 수가 바탕보다 늘어난다.
 
+### REQ-10719: 빈칸 표시가 남은 진료도 배우는 재료로 (순수 함수 + 청구 탭 차례, 설계 4-5 — 2026-12-10 하이튼튼 두 번째 불러오기)
+하이튼튼은 차트 시술 문장을 줄여 한 문장으로 쓰고(예 'C-arm guide 하에 Lt T-MBB 4/5/6 , PDNB , 신경간내 주사 시행함') 레벨 없는 PDNB · 회차 없는 연골주사를 쓰지 않아, 우리 메모마다 '[레벨 확인]' · '[회차 확인]'이 남아 증거 진료가 거의 없었다(코드 제외 뒤에도 같음 0%).
+- AC-10719.1: Given 이번 진료, When `evidenceVisits`로 고르면, Then 우리 메모에 빈칸 표시가 있어도 (가) · (나) · (다)를 맞으면 증거다(AC-10701.5 (나) 고침). 빈칸 표시가 있는 진료는 우리 메모가 비트 메모와 같을 수 없으므로 '같음'이 아니다.
+- AC-10719.2: Given 저절로 맞추기가 증거를 읽을 때(`readEvidence` → `learnLines`에 `holes: true`), When 엔진 줄(옛 줄)에 빈칸 표시가 있는 줄을 비트 줄로 바꾸면, Then 새 줄에 빈칸 표시가 없고 새 줄의 숫자(글자 안 숫자 묶음)가 모두 옛 줄에도 있으면 다른 학습 줄과 같은 규칙으로 줄 후보가 된다. 숫자는 개수로 센다(옛 줄 'MBB 4-5-6'의 5로 'PDNB L5'를 통과시키지 않음). 그렇게 만든 줄 후보의 새 문장 틀(to)에 칸이 되지 못한 좌우 · 레벨 · 부위 값(`toPattern(to) ≠ to`)이나 줄 틀(from)에 없는 숫자가 글자로 남으면 그것도 'hole'로 건너뛴다(빈칸을 그 진료 값으로 채운 고침 — AC-10704.9 (가)는 그대로). 그 밖(새 줄에 빈칸 표시가 있거나 옛 줄에 없는 숫자가 있음 — 사람이 그 진료 값을 채운 것)은 지금처럼 'hole'로 건너뛴다. 묶음 한 문장(`bundleDrafts`의 `autoLearn`)도 `holes: true`로 부른다. 사람이 고친 글을 배우는 길(`holes` 없음)은 그대로 'hole'로 건너뛴다.
+- AC-10719.3: Given 청구 탭 [자료 불러오기](켬), When `lastEval.first`가 있고 `visits` > 0이나 `after`가 0이면, Then 처음 만들기를 다시 한다. 다만 그 `first`가 `made` 0이고 `at`이 오늘이면 다시 하지 않는다(하루 한 번). `firstDone(state, today)`가 이것을 정한다(AC-10718.5를 넓힘).
+- AC-10719.4: Given 지어낸 병원(한 줄 · 기호 없음, PDNB 줄은 '{시술} {레벨} 시행함'이라 차트에 레벨이 없으면 '[레벨 확인]'. 허리 MBB 묶음은 차트 시술 줄에 이유 글이 붙고 비트 메모는 'C-arm guide 하에 Both MBB L4-5-S1 , PDNB , 신경간내 주사 시행함'처럼 줄여 한 문장 · 등 MBB 묶음은 비트 메모가 레벨을 '4/5/6'처럼 엔진('4-5-6')과 다르게 씀 · PDNB만 한 진료는 비트 메모에만 'PDNB L5'로 레벨을 채움), When `buildFirst`, Then 우리 메모마다 '[레벨 확인]'이 있어도 모두 증거이고, 허리 묶음 진료가 비트 메모와 같아져 같음이 바탕(0)보다 늘며, 만든 학습의 to에 숫자가 글자로 없고(등 MBB 레벨 · 채운 PDNB 레벨이 굳지 않음) PDNB만 한 진료에는 '[레벨 확인]'이 남는다.
+
 ## 시안과 다른 점
 - design.md '화면 글 · 시안과 다른 점(기본값)'에 모았다.
 
 ## 범위 밖
 - 차트 글 · 메모를 서버나 AI로 보내 규칙 짐작하기(11-28 결정), 12개월 차트 따로 읽기(느림), 도우미 새 판.
+- (REQ-10719는 증거 · 줄 후보 규칙만 넓힌다. 새 칸 · 새 화면 없음)
 - 처음 보는 처방 코드(CODEMAP에 없거나 `pendingReview`)의 새 CODEMAP 줄 만들기 — 저절로 만들기는 CODEMAP(REQ-10718의 '메모에 안 쓰는 코드 제외' 줄만 예외) · 시술별 약 · 메모 규칙 · 차트 줄임말을 쓰지 않는다. 그런 진료는 지금처럼 기본 문구이고 처방코드 탭 '새 n' 칩이 알린다(설계 6.9-15).
 - 직원 계정 나누기, 데스크 계정의 저절로 맞추기.
 - 우리 의원 설정 저절로 바꾸기(꺼 둔 채, 숫자만 잼).

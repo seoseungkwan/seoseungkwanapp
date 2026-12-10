@@ -144,7 +144,7 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
         } catch {
           return
         }
-        if (firstDone(s.state)) {
+        if (firstDone(s.state, s.today)) {
           s.built = 'done'
           return
         }
@@ -180,7 +180,7 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
       }
       if (replaced()) return
       const s: Session = { load, today, on: state.on, state, phrases: held.phrases, built: 'none' }
-      if (s.on && !firstDone(state)) {
+      if (s.on && !firstDone(state, today)) {
         onLearn?.()
         await buildFirst(sb, s, held, replaced)
       }

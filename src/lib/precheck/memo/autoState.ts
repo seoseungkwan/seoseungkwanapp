@@ -350,5 +350,12 @@ function trimOrigin(origin: Record<FieldPath, OriginMark>, limit: number): Recor
   return Object.fromEntries(keys.filter((key) => !drop.has(key)).map((key) => [key, origin[key]]))
 }
 
-/** 처음 만들기를 마쳤나(AC-10718.5): 처음 만든 기록이 있고 그때 잰 증거 진료가 있다. 0번이면 다음 불러오기에 다시 만든다 */
-export const firstDone = (state: Pick<MemoAutoState, 'lastEval'>): boolean => (state.lastEval?.first?.visits ?? 0) > 0
+/**
+ * 처음 만들기를 마쳤나(AC-10718.5 · AC-10719.3): 처음 만든 기록이 있고 그때 잰 증거 진료가 있으며 같음(after)도 있다.
+ * 같음이 0이면 다음 불러오기에 다시 만들되, 아무것도 못 만든(made 0) 오늘 기록이면 오늘은 다시 하지 않는다(하루 한 번)
+ */
+export function firstDone(state: Pick<MemoAutoState, 'lastEval'>, today: string): boolean {
+  const first = state.lastEval?.first
+  if (!first || first.visits <= 0) return false
+  return first.after > 0 || (first.made === 0 && first.at === today)
+}

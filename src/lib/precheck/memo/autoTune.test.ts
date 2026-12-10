@@ -225,22 +225,22 @@ describe('결과', () => {
     ...many(2, () => ({ code: 'LA358', side: 'rt', level: '4,5', hole: true, bit: '◈MBB L4,5 Rt' }), 'h'),
   ]
 
-  it('AC-10705.7 결과는 { pending, asks, eval, months, warns }이고 months는 증거 진료만 진료 달마다 센다', async () => {
+  it('AC-10705.7 · AC-10719.1 결과는 { pending, asks, eval, months, warns }이고 months는 증거 진료(빈칸 진료 포함)만 진료 달마다 센다', async () => {
     const result = await tune(specs())
     expect(Object.keys(result).sort()).toEqual(['asks', 'eval', 'months', 'pending', 'warns'])
-    expect(result.months).toEqual({ '2026-10': { v: 3, e: 3 }, '2026-11': { v: 4, e: 2 } })
-    expect(result.eval).toEqual({ at: '2026-12-10', from: '2026-10-15', to: '2026-11-30', visits: 7, same: 2 })
+    expect(result.months).toEqual({ '2026-10': { v: 3, e: 3 }, '2026-11': { v: 6, e: 4 } })
+    expect(result.eval).toEqual({ at: '2026-12-10', from: '2026-10-15', to: '2026-11-30', visits: 9, same: 2 })
     expect(result.pending).toHaveLength(1)
   })
 
-  it('AC-10705.7 on이 거짓이면 pending · asks · warns는 비고 eval · months만 센다', async () => {
+  it('AC-10705.7 · AC-10719.1 on이 거짓이면 pending · asks · warns는 비고 eval · months만 센다', async () => {
     const result = await tune(specs(), { on: false })
     expect(result).toEqual({
       pending: [],
       asks: [],
       warns: [],
-      eval: { at: '2026-12-10', from: '2026-10-15', to: '2026-11-30', visits: 7, same: 2 },
-      months: { '2026-10': { v: 3, e: 3 }, '2026-11': { v: 4, e: 2 } },
+      eval: { at: '2026-12-10', from: '2026-10-15', to: '2026-11-30', visits: 9, same: 2 },
+      months: { '2026-10': { v: 3, e: 3 }, '2026-11': { v: 6, e: 4 } },
     })
   })
 

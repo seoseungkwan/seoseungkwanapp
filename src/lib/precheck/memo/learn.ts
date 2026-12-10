@@ -561,8 +561,36 @@ export type AutoLearnInput = {
   drugs?: readonly string[]
   /** 보이던 글에 쓰인 학습 번호(덧씌우기의 used). 줄 뺌 학습이 뺀 줄을 다시 넣었는지 본다(AC-9406.1) */
   used?: readonly string[]
+  /**
+   * 저절로 맞추기(memo-auto readEvidence)만 참: 빈칸 표시가 있는 옛 줄도 새 줄에 빈칸 표시가 없고 새 줄 숫자가 모두 옛 줄에 있으면 배운다(AC-10719.2).
+   * 사람이 고친 글을 배우는 길은 비워 둔다(지금처럼 'hole')
+   */
+  holes?: true
 }
 
+/** 글 안 숫자 묶음 */
+const digitsOf = (value: string) => value.match(/\d+/g) ?? []
+/**
+ * 빈칸 표시 줄을 저절로 맞추기가 배워도 되나(AC-10719.2): 새 줄에 빈칸 표시가 없고 새 줄 숫자가 모두 옛 줄에 있다(사람이 그 진료 값을 채운 고침이 아님).
+ * 같은 숫자를 옛 줄보다 많이 쓰면 채운 것이다(옛 줄 'MBB 4-5-6'의 5로 'PDNB L5'를 통과시키지 않게 개수로 센다)
+ */
+function holeFree(old: string, next: string): boolean {
+  if (HOLE_LINE.test(next)) return false
+  const left = new Map<string, number>()
+  for (const digit of digitsOf(old)) left.set(digit, (left.get(digit) ?? 0) + 1)
+  for (const digit of digitsOf(next)) {
+    const n = left.get(digit) ?? 0
+    if (n <= 0) return false
+    left.set(digit, n - 1)
+  }
+  return true
+}
+/** 틀 글의 숫자(칸 `{…}` 밖)가 모두 다른 틀 글에도 있나 */
+function numbersIn(text: string, other: string): boolean {
+  const outside = (value: string) => digitsOf(value.replace(/\{[^}]+\}/g, ' '))
+  const have = new Set(outside(other))
+  return outside(text).every((digit) => have.has(digit))
+}
 /** 한 줄 학습 칸으로 쓸 수 있는 글인가(phrases.ts 검사와 같게: 줄바꿈·탭·제어문자 없이 300자까지) */
 const fitsLine = (value: string) => value.length <= LINE_MAX && !/[\u0000-\u001f]/.test(value)
 /** 빈칸 여럿을 하나로 모은 글(AC-9404.2) */
@@ -640,7 +668,7 @@ function drafts(input: AutoLearnInput): Draft[] {
       const origin = originOf(diff.old)
       const rule = ruleOf(origin?.rule ?? null)
       if (rule && diff.kind === 'remove') line.miss = rule.id
-      if (HOLE_LINE.test(diff.old)) return skip('hole')
+      if (HOLE_LINE.test(diff.old) && !(input.holes && diff.kind === 'replace' && holeFree(diff.old, diff.new))) return skip('hole')
       if (diff.kind === 'replace') {
         if (spaced(diff.old) === spaced(diff.new)) return skip('space')
         // 그 진료 약 이름을 넣은 고침은 모양 고침이 아니다(부위 글자 뒤에 '(dexa)'를 붙인 것을 부위 표기로 읽지 않게)
@@ -670,6 +698,8 @@ function drafts(input: AutoLearnInput): Draft[] {
     if (fields.some((value) => personalHit(value, input.forbidden))) return skip('personal')
     const needs = line.kind === 'add' ? line.to.trim() : line.kind === 'remove' ? line.from.trim() : line.from.trim() && line.to.trim()
     if (!needs || !fields.every(fitsLine)) return skip('empty')
+    // 빈칸 표시 줄에서 배운 틀에 칸이 되지 못한 좌우 · 레벨 · 부위 값이나 숫자가 글자로 남으면 다른 진료에 그 값을 쓴다(AC-10719.2)
+    if (diff.kind !== 'add' && HOLE_LINE.test(diff.old) && (toPattern(line.to, words) !== line.to || !numbersIn(line.to, line.from))) return skip('hole')
     return { line, base, diff }
   })
 }

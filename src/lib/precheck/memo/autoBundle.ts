@@ -166,7 +166,7 @@ export function bundleDrafts(input: BundleInput): Draft[] {
     const facts = engine.facts(base, rep.visit.key)
     const used = [...new Set(origins.map((row) => row.rule).filter((id): id is string => !!id))]
     const when = { codes: [...rep.procs], regions: [], chartWords: [], withCodes: [], doctors: [] }
-    const { seen } = autoLearn({ shown, origins, edited: rep.bit, when, slotsOf: (line) => lineSlots(line, words), words, phrases: base, rules: learned, forbidden, facts, drugs: rep.drugs, used })
+    const { seen } = autoLearn({ shown, origins, edited: rep.bit, when, slotsOf: (line) => lineSlots(line, words), words, phrases: base, rules: learned, forbidden, facts, drugs: rep.drugs, used, holes: true })
     const kept = seen.filter((rule) => covers(rule, group.codes))
     if (!kept.length || badText(kept, forbidden)) continue
     // 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남은 학습은 다른 쪽 · 다른 레벨 진료에 틀린 값을 쓴다(AC-10717.2)

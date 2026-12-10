@@ -957,3 +957,23 @@ describe('REQ-9416 되돌림(revertedLearned)', () => {
     expect(JSON.stringify({ shown, rules })).toBe(before)
   })
 })
+
+describe('AC-10719.2 저절로 맞추기만 빈칸 표시 줄을 배운다', () => {
+  const HOLED = '◈Lt T-MBB 4-5-6 시행 (p), PDNB [레벨 확인] 시행함'
+  const holed = (engine: string, edited: string) => learnLines({ ...inputOf(engine, edited), holes: true }).map((line) => line.skip)
+  it('AC-10719.2: holes면 새 줄에 빈칸 표시가 없고 숫자가 모두 옛 줄에 있을 때 줄 후보다', () => {
+    expect(holed(HOLED, 'Lt T-MBB 4-5-6 , PDNB 시행함')).toEqual([null])
+  })
+  it('AC-10719.2: 배운 틀(to)에 칸이 되지 못한 숫자 · 좌우가 글자로 남으면(레벨을 4/5/6처럼 다르게 씀 · 빈 좌우를 채움) 건너뛴다', () => {
+    expect(holed(HOLED, 'Lt T-MBB 4/5/6 , PDNB 시행함')).toEqual(['hole'])
+    expect(holed('◈[좌우 확인] SSNB', 'Rt SSNB')).toEqual(['hole'])
+  })
+  it('AC-10719.2: holes여도 새 줄에 옛 줄에 없는 숫자(채운 값)가 있거나 빈칸 표시가 남으면 건너뛴다', () => {
+    expect(holed(HOLED, 'Lt T-MBB 4/5/6 , PDNB L5 시행함')).toEqual(['hole'])
+    expect(holed(HOLED, 'Lt T-MBB 4/5/6 , PDNB [레벨 확인]')).toEqual(['hole'])
+    expect(holed('◈우측 슬관절 강내 연골주사 [회차 확인]', '◈우측 슬관절 강내 연골주사 2회차')).toEqual(['hole'])
+  })
+  it('AC-10719.2: 사람이 고친 글(holes 없음)은 그대로 건너뛴다', () => {
+    expect(skips(HOLED, 'Lt T-MBB 4/5/6 , PDNB 시행함')).toEqual(['hole'])
+  })
+})

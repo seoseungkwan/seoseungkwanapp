@@ -124,6 +124,15 @@
 - TDD: required — 지어낸 병원(사전에 없는 먹는 약 · 비트 메모에 없음)에서 제외 바뀜 하나, 비트 메모에 쓰는 약은 그대로, 제외 뒤 증거 > 0. `firstDone`이 visits 0이면 거짓, 청구 탭이 다시 만든다.
 - 차례: 5
 
+## TASK-15: 빈칸 표시가 남은 진료도 배우는 재료로
+- Phase: 5
+- REQ: REQ-10719
+- AC: AC-10719.1, AC-10719.2, AC-10719.3, AC-10719.4
+- Files: src/lib/precheck/memo/autoMeasure.ts, src/lib/precheck/memo/autoMeasure.test.ts, src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/learn.ts, src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoHoles.test.ts, src/lib/precheck/memo/autoTune.test.ts, src/lib/precheck/memo/autoBundle.test.ts, src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoState.ts, src/lib/precheck/memo/autoState.test.ts, src/components/claim/useMemoAuto.ts, src/components/claim/useMemoAuto.test.ts
+- Tests: src/lib/precheck/memo/autoMeasure.test.ts, src/lib/precheck/memo/learn.test.ts, src/lib/precheck/memo/autoHoles.test.ts, src/lib/precheck/memo/autoState.test.ts, src/components/claim/useMemoAuto.test.ts
+- TDD: required — 빈칸 진료가 증거에 듦, 저절로 맞추기만 빈칸 줄을 숫자 조건으로 배움(사람 고침은 그대로 건너뜀), firstDone 같음 0이면 다시(하루 한 번), 지어낸 묶음 병원에서 같음이 늘고 회차 숫자는 굳지 않음.
+- 차례: 5
+
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)
 - Phase: 5
 - REQ: REQ-10716

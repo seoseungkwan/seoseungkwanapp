@@ -131,6 +131,11 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - 지금 증거는 빈칸 표시가 든 진료를 빼므로(AC-10701.5) 이 후보만 넓은 증거로 잰다: 넣기 전엔 그 진료들에 '[코드 확인]'이 남아 같음이 없고, 넣은 뒤 같아진 진료가 생긴다. 넣은 뒤 증거를 다시 고른다.
 - 처음 만들기에서 증거가 0번이면(`firstDone` 거짓) 다음 불러오기에 다시 만든다(AC-10718.5).
 
+### 4-5. 빈칸 표시가 남은 진료도 재료로 (REQ-10719)
+- `evidenceVisits`는 우리 메모의 빈칸 표시로 진료를 빼지 않는다. 빈칸이 있는 진료는 '같음'이 될 수 없어 바탕 같음 수에 들지 않고, 그 줄을 병원 글로 바꾼 후보만 같음을 늘린다.
+- `learnLines({ …, holes: true })`(저절로 맞추기의 `readEvidence`만): 옛 줄 빈칸 표시 + 새 줄에 빈칸 표시 없음 + 새 줄 숫자가 모두 옛 줄에 있음이면 'hole'로 건너뛰지 않는다. 숫자 조건이 사람이 그 진료 값(레벨 · 회차)을 채운 고침을 막는다(값이 학습에 굳지 않게). 사람 고침 학습은 그대로.
+- `firstDone(state, today)`: 처음 만든 기록이 있고 visits > 0이고 (after > 0이거나, made 0이고 at이 오늘) — 같음 0으로 끝난 처음 만들기는 다음 불러오기에 다시 하되 아무것도 못 만들었으면 하루 한 번만.
+
 ## 5. 다듬기 · 물음 (`src/lib/precheck/memo/autoTune.ts`, REQ-10705)
 - `tuneLoad(input, engine)`: `input = { month, phrases, state, on, today, forbidden, stop }`.
 - 증거 = `evidenceVisits(month, phrases, state.changes, engine)`. 진료마다 `normMemo` 같음이면 '같음'. 다르면 `learnLines`로 줄을 가른다: `style`이 있는 줄 → (가) 모양 — 열쇠 = 그 칸 경로 + 새 값; `skip === null`인 시술 줄 → (나) 틀 — 엔진 칸(`templateFieldOf`) + `toEngineTemplate` 틀(처음 만들기 3)과 같음); 그 밖 skip(value · hole · drug · many · space · revert · personal · empty)은 배우지 않는다(차트 말 짝만 AC-10705.6으로 셈).

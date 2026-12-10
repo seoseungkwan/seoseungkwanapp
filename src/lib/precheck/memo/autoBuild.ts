@@ -122,7 +122,7 @@ export function readEvidence(evidence: readonly Evidence[], phrases: Phrases, en
     const origins = engine.origins(phrases, visit.key)
     const when: LearnWhen = { codes: procs, regions: [], chartWords: [], withCodes: [], doctors: [] }
     const used = [...new Set(origins.map((row) => row.rule).filter((id): id is string => !!id))]
-    const lines = same ? [] : learnLines({ shown, origins, edited: bit, when, slotsOf, words, phrases, rules: phrases.learned ?? [], forbidden, facts, drugs, used })
+    const lines = same ? [] : learnLines({ shown, origins, edited: bit, when, slotsOf, words, phrases, rules: phrases.learned ?? [], forbidden, facts, drugs, used, holes: true })
     const doctor = visit.doctors?.length === 1 ? visit.doctors[0] : null
     const line = code ? codeLineOf(code, { same, lines }, facts, origins) : null
     return { visit, bit, shown, same, code, procs, rx, drugs, doctor, lines, line }

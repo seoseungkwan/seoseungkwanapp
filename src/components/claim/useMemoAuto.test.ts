@@ -601,3 +601,18 @@ describe('AC-10718.5 처음 만들기 재료가 0번이면 다시 만들기', ()
     expect(worker.of('memoAutoBuild')).toHaveLength(2)
   })
 })
+
+describe('AC-10719.3 처음 만들기 같음이 0이면 다시 만들기', () => {
+  it('AC-10719.3: first가 visits > 0 · after 0 · made > 0이면 다시 만든다', async () => {
+    store.readMemoAuto.mockResolvedValue(st({ lastEval: lastEval({ first: { ...FIRST, made: 1, after: 0 } }) }))
+    const { worker, before } = start()
+    await before()
+    expect(worker.of('memoAutoBuild')).toHaveLength(1)
+  })
+  it('AC-10719.3: 오늘 아무것도 못 만든 기록(made 0 · after 0 · at 오늘)이면 다시 만들지 않는다', async () => {
+    store.readMemoAuto.mockResolvedValue(st({ lastEval: lastEval({ first: { ...FIRST, at: TODAY, made: 0, after: 0 } }) }))
+    const { worker, before } = start()
+    await before()
+    expect(worker.of('memoAutoBuild')).toEqual([])
+  })
+})
