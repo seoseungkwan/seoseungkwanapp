@@ -743,3 +743,96 @@ describe('design.md 1절 울타리', () => {
     expect(text).not.toMatch(/\btickLearned\b/)
   })
 })
+
+describe('memo-auto REQ-10712 고친 자리 단추(저절로 맞추기를 켠 병원)', () => {
+  /** 저절로 맞추기를 켠 병원의 learnAuto(specs/memo-auto design.md 7절): 후보(seen) 대신 ask */
+  const asked = (over: Record<string, unknown> = {}): PrecheckToScreen => auto({ seen: [], ask: [AUTO], ...over })
+
+  it('AC-10712.1: ask가 있으면 아무것도 저장하지 않고 띠가 ask(그 학습할 줄 · 줄 보기)다. 후보 · 학습함 · 꺼짐 띠가 아니다', async () => {
+    const { worker, onLearning, now } = start()
+    await worker.emit(asked({ lines: [LINE], autoOff: true }))
+    expect(store.saveLearnEdit).not.toHaveBeenCalled()
+    expect(store.saveLearned).not.toHaveBeenCalled()
+    expect(now().band).toEqual({ visitKey: 'v1', phase: 'ask', ask: [AUTO], ...NOTE, lines: [LINE] })
+    expect(onLearning).not.toHaveBeenCalled()
+  })
+
+  it('AC-10712.2: [앞으로도 이렇게]는 saveLearned({ add: ask })로 바로 학습하고 띠가 askSaved이며 새 학습 쪽을 onLearning으로 넘긴다(다시 점검 없음)', async () => {
+    const { worker, onSaved, onLearning, now } = start()
+    await worker.emit(asked({ lines: [LINE] }))
+    await act(async () => now().askAlways())
+    expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { add: [AUTO] })
+    expect(store.saveLearnEdit).not.toHaveBeenCalled()
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'askSaved', ...NOTE, lines: [LINE] }))
+    expect(onLearning).toHaveBeenCalledWith(ourClinicPhrases())
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('AC-10712.2: 저장이 실패하면 지금처럼 E-LEARN-SAVE · E-LEARN-PERSONAL 실패 띠이고 [다시 저장]은 같은 것을 다시 저장해 askSaved가 된다', async () => {
+    const { worker, onLearning, now } = start()
+    await worker.emit(asked())
+    store.saveLearned.mockResolvedValueOnce({ ok: false, code: 'E-LEARN-PERSONAL', limit: false })
+    await act(async () => now().askAlways())
+    await waitFor(() => expect(now().band).toMatchObject({ visitKey: 'v1', phase: 'failed', code: 'E-LEARN-PERSONAL' }))
+    expect(onLearning).not.toHaveBeenCalled()
+    store.saveLearned.mockResolvedValueOnce({ ok: false, code: 'E-LEARN-SAVE', limit: false })
+    await act(async () => now().retry())
+    await waitFor(() => expect(now().band).toMatchObject({ phase: 'failed', code: 'E-LEARN-SAVE' }))
+    await act(async () => now().retry())
+    expect(store.saveLearned).toHaveBeenCalledTimes(3)
+    for (const call of store.saveLearned.mock.calls) expect(call).toEqual([{ fake: 'sb' }, { add: [AUTO] }])
+    await waitFor(() => expect(now().band).toMatchObject({ visitKey: 'v1', phase: 'askSaved' }))
+    expect(onLearning).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10712.3: [이번만]은 아무것도 저장하지 않고 띠가 askOnce다', async () => {
+    const { worker, onLearning, now } = start()
+    await worker.emit(asked({ personal: 1 }))
+    act(() => now().askOnce())
+    expect(now().band).toEqual({ visitKey: 'v1', phase: 'askOnce', ...NOTE, personal: 1 })
+    for (const fn of Object.values(store)) expect(fn).not.toHaveBeenCalled()
+    expect(onLearning).not.toHaveBeenCalled()
+  })
+
+  it('AC-10712.3: ask 띠가 아니면 [앞으로도 이렇게] · [이번만]은 아무것도 하지 않는다', async () => {
+    const { worker, now } = start()
+    await worker.emit(auto({ seen: [], personal: 1 }))
+    const before = now().band
+    await act(async () => now().askAlways())
+    act(() => now().askOnce())
+    expect(store.saveLearned).not.toHaveBeenCalled()
+    expect(now().band).toEqual(before)
+  })
+
+  it('AC-10712.4: valueKinds가 있으면 띠 덧붙임에 싣는다. ask 없이 valueKinds만 있으면 저장 없이 덧붙임(note) 띠다', async () => {
+    const { worker, now } = start()
+    await worker.emit(auto({ seen: [], valueKinds: ['좌우', '레벨'], valueOnly: 2 }))
+    expect(store.saveLearnEdit).not.toHaveBeenCalled()
+    expect(now().band).toEqual({ visitKey: 'v1', phase: 'note', ...NOTE, valueOnly: 2, valueKinds: ['좌우', '레벨'] })
+    await worker.emit(asked({ valueKinds: ['약'] }))
+    expect(now().band).toEqual({ visitKey: 'v1', phase: 'ask', ask: [AUTO], ...NOTE, valueKinds: ['약'] })
+    await act(async () => now().askAlways())
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'askSaved', ...NOTE, valueKinds: ['약'] }))
+  })
+
+  it('AC-10712.5: ask와 함께 잇달아 고침 · 되돌림이 오면 그것은 지금처럼 saveLearnEdit로 저장하고, 띠는 ask에 끈 학습 이름을 싣는다', async () => {
+    const { worker, onLearning, now } = start()
+    const phrases = { ...ourClinicPhrases(), learned: [{ ...OLD, name: 'KK062 · 손목', on: false, off: 'edited' as const }, { ...OLD, id: 'l0000a003', name: 'KK090 · 무릎', on: false, off: 'reverted' as const }] }
+    store.saveLearnEdit.mockResolvedValueOnce(edited({ phrases, waited: 0, off: [OLD.id], reverted: ['l0000a003'] }))
+    await worker.emit(asked({ misses: [OLD.id], reverted: ['l0000a003'], sameVisit: ['k1'] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [], misses: [OLD.id], sameVisit: ['k1'], reverted: ['l0000a003'] })
+    expect(store.saveLearned).not.toHaveBeenCalled()
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'ask', ask: [AUTO], ...NOTE, off: ['KK062 · 손목'], reverted: ['KK090 · 무릎'] }))
+    expect(onLearning).toHaveBeenCalledWith(phrases)
+    await act(async () => now().askAlways())
+    expect(store.saveLearned).toHaveBeenCalledWith({ fake: 'sb' }, { add: [AUTO] })
+    await waitFor(() => expect(now().band).toMatchObject({ phase: 'askSaved', off: ['KK062 · 손목'], reverted: ['KK090 · 무릎'] }))
+  })
+
+  it('AC-10712.5: 저절로 맞추기를 끈 병원(ask 없는 learnAuto)은 지금과 똑같이 후보를 saveLearnEdit로 저장하고 후보 띠다', async () => {
+    const { worker, now } = start()
+    await worker.emit(auto({ lines: [LINE] }))
+    expect(store.saveLearnEdit).toHaveBeenCalledWith({ fake: 'sb' }, { seen: [AUTO], misses: [], sameVisit: [] })
+    await waitFor(() => expect(now().band).toEqual({ visitKey: 'v1', phase: 'waiting', ...NOTE, lines: [LINE] }))
+  })
+})

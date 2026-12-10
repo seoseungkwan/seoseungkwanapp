@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,7 @@ import type { ErrorCode } from '@/types/errors'
 import type { ClaimView, ClaimVisitView, InputResultView, MemoScreenView, MemoTableRow, PrecheckFromScreen, PrecheckToScreen, StuckView, TargetRow } from '@/types/precheck'
 import { claimChannel } from '../claimLoad'
 import { ClaimScreen } from '../ClaimScreen'
+import { MemoPanel } from './MemoPanel'
 
 // 메모 칸(REQ-018, memo-split 두 칸 보기). 가짜 통로·가짜 Worker·가짜 클립보드로 청구 화면을 처음부터 지나 메모 확인까지 간다. 이름·번호·글은 지어낸 것이다. 실제 Worker·확장·도우미·브라우저는 없다
 
@@ -2859,5 +2861,160 @@ describe('claim-memo-tune 빈칸 [빼기] (REQ-9419)', () => {
     const two = await toMemo(firstOf(holed('m', '●MBB L4,5 Rt\n●[좌우 확인]', [{ hole: '[좌우 확인]', choices: SIDE }])))
     await removeIn(two.user, '빈칸 1 [좌우 확인]')
     await waitFor(() => expect(two.worker.of('editMemo')).toEqual([{ type: 'editMemo', visitKey: 'm', text: '●MBB L4,5 Rt\n●', via: 'hole' }]))
+  })
+})
+
+describe('memo-auto REQ-10711 메모 설정 띠 자리', () => {
+  const DEFAULT_BAND = '아직 우리 병원 문구가 없어 기본 문구로 만들었어요. 처음 학습을 하면 우리 병원 메모 모양에 맞춰져요.'
+  /** 메모 칸만 바로 그린다(띠는 ClaimScreen이 AutoBand로 그려 넘긴다 — TASK-8) */
+  function panel(over: { autoBand?: ReactNode; hideDefaultBand?: boolean } = {}, view: MemoScreenView = memoView({ defaultPhrases: true })) {
+    const worker = fakeWorker(() => view)
+    return render(
+      <MemoPanel
+        channel={claimChannel(worker)}
+        stream={vi.fn() as never}
+        load={1}
+        check={1}
+        visible={PERIOD}
+        loadedAt="09:00"
+        memoBlocked={null}
+        settingsStale={false}
+        storeStuck={false}
+        onStoreStuck={() => {}}
+        checkFresh={() => Promise.resolve(true)}
+        onLoadRange={() => {}}
+        onReload={() => {}}
+        {...over}
+      />,
+    )
+  }
+
+  it('AC-10711.4: autoBand는 메모 칸 맨 위(단계 표시 아래) · 도구 줄 위에 선다', async () => {
+    panel({ autoBand: <section aria-label="띠 시험">띠</section> })
+    const tools = await screen.findByRole('region', { name: '입력 도구' })
+    const band = screen.getByRole('region', { name: '띠 시험' })
+    expect(band.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 메모 칸 맨 위 칸(data-wide-page)의 첫 요소다
+    const top = tools.closest('[data-wide-page]')!
+    expect(top.firstElementChild).toBe(band)
+  })
+
+  it('AC-10711.5: hideDefaultBand면 기본 문구 띠를 숨기고, 없으면 지금처럼 보인다', async () => {
+    panel({ autoBand: <section aria-label="띠 시험">적음</section>, hideDefaultBand: true })
+    await screen.findByRole('region', { name: '입력 도구' })
+    expect(screen.queryByText(DEFAULT_BAND)).toBeNull()
+    cleanup()
+    panel()
+    await screen.findByRole('region', { name: '입력 도구' })
+    expect(screen.getByText(DEFAULT_BAND)).toBeTruthy()
+  })
+})
+
+describe('memo-auto REQ-10712 고친 자리 단추', () => {
+  const WHEN = { codes: ['LA358'], regions: ['lumbar'], chartWords: [], withCodes: [], doctors: [] }
+  const ASK = { name: 'LA358 · 허리', kind: 'replace' as const, from: '우리 메모 a', to: '우리 메모 a더', after: '', when: WHEN, on: true, left: 3 }
+  const RULE = { ...ASK, id: 'l0000a001', made: '2026-10-28' }
+  const LINES = [
+    { kind: 'replace', old: '우리 메모 a', new: '우리 메모 a더' },
+    { kind: 'add', old: '', new: '◈가상 더한 줄' },
+    { kind: 'remove', old: '◈가상 뺀 줄', new: '' },
+  ]
+  /** 저절로 맞추기를 켠 병원의 learnAuto(design.md 7절): 후보 대신 ask */
+  const learnAuto = (over: Record<string, unknown> = {}): PrecheckToScreen =>
+    ({ type: 'learnAuto', visitKey: 'a', now: false, seen: [], ask: [ASK], misses: [], sameVisit: [], style: [], personal: 0, valueOnly: 0, lines: LINES, ...over }) as unknown as PrecheckToScreen
+  const band = () => within(detail()).getByRole('region', { name: '저절로 학습' })
+  const QUESTION = '고친 대로 앞으로도 쓸까요?'
+  const SAVED = '앞으로 이렇게 써요. 다음 환자 메모부터 바뀌어요. 설정 › 병원 문구 › 저절로 바뀐 것에서 되돌릴 수 있어요.'
+  const ONCE = '이번 고침만 저장했어요. 같은 고침이 여러 번 모이면 그때 반영돼요.'
+
+  async function editAndAsk(over: Record<string, unknown> = {}) {
+    const made = await toMemo(live(memoView()))
+    await openMemo(made.user)
+    await made.user.type(screen.getByRole('textbox', { name: '가상환자a 우리 메모 고치기' }), '더')
+    await made.user.tab()
+    await waitFor(() => expect(made.worker.of('editMemo')).toHaveLength(1))
+    await act(async () => made.worker.emit(learnAuto(over)))
+    return made
+  }
+
+  it("AC-10712.1: ask가 오면 학습 띠 자리에 파란 줄 '고친 대로 앞으로도 쓸까요?' + [앞으로도 이렇게](주 단추) [이번만], 줄 보기(바꿈: · 더함: · 뺌:), 작은 글이다. 후보 · 학습함 · 꺼짐 글은 없다", async () => {
+    await editAndAsk({ autoOff: true })
+    const question = await within(band()).findByText(QUESTION)
+    expect((question.parentElement!.getAttribute('class') ?? '').split(/\s+/)).toContain('bg-accent-soft')
+    const always = within(band()).getByRole('button', { name: '앞으로도 이렇게' })
+    expect(always.className.split(/\s+/)).toContain('bg-accent')
+    expect(within(band()).getByRole('button', { name: '이번만' }).className.split(/\s+/)).toContain('bg-surface')
+    const first = within(band()).getByText('바꿈: 우리 메모 a → 우리 메모 a더')
+    expect([...first.parentElement!.children].map((line) => line.textContent)).toEqual(['바꿈: 우리 메모 a → 우리 메모 a더', '더함: ◈가상 더한 줄', '뺌: ◈가상 뺀 줄'])
+    expect(within(band()).getByText('안 누르면, 같은 고침이 여러 번 모일 때 저절로 반영돼요.')).toBeTruthy()
+    expect(band().textContent).not.toContain('고친 줄을 적어 두었어요')
+    expect(band().textContent).not.toContain('학습했어요')
+    expect(band().textContent).not.toContain('저절로 학습이 꺼져 있어요')
+    expect(within(band()).queryByRole('button', { name: '이번만 고친 거예요' })).toBeNull()
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+    expect(learnStore.saveLearned).not.toHaveBeenCalled()
+  })
+
+  it('AC-10712.2: [앞으로도 이렇게]는 saveLearned({ add: ask })로 바로 학습하고 초록 글을 보이며, 새 학습을 learnRules로 Worker에 넘긴다(다시 점검 없음)', async () => {
+    learnStore.saveLearned.mockResolvedValueOnce({ ok: true, phrases: { learned: [RULE] }, added: ['l0000a001'], before: [] })
+    const { user, worker } = await editAndAsk()
+    await user.click(await within(band()).findByRole('button', { name: '앞으로도 이렇게' }))
+    expect(learnStore.saveLearned).toHaveBeenCalledWith(expect.anything(), { add: [ASK] })
+    const saved = await within(band()).findByText(SAVED)
+    expect(saved.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-positive-soft', 'text-positive']))
+    expect(within(band()).queryByText(QUESTION)).toBeNull()
+    await waitFor(() => expect(worker.of('learnRules')).toEqual([{ type: 'learnRules', learned: [RULE], learnWait: [] }]))
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-10712.2: 저장이 실패하면 지금처럼 오류 카드와 [다시 저장]이고, 누르면 다시 저장해 초록 글이 된다', async () => {
+    learnStore.saveLearned.mockResolvedValueOnce({ ok: false, code: 'E-LEARN-PERSONAL', limit: false })
+    const { user } = await editAndAsk()
+    await user.click(await within(band()).findByRole('button', { name: '앞으로도 이렇게' }))
+    await waitFor(() => expect(within(band()).getByText('오류 번호 E-LEARN-PERSONAL')).toBeTruthy())
+    await user.click(within(band()).getByRole('button', { name: '다시 저장' }))
+    await within(band()).findByText(SAVED)
+    expect(learnStore.saveLearned).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-10712.3: [이번만]은 아무것도 더 저장하지 않고 회색 글이다', async () => {
+    const { user } = await editAndAsk()
+    await user.click(await within(band()).findByRole('button', { name: '이번만' }))
+    const once = within(band()).getByText(ONCE)
+    expect(once.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-canvas', 'text-ink-2']))
+    expect(within(band()).queryByText(QUESTION)).toBeNull()
+    expect(learnStore.saveLearned).not.toHaveBeenCalled()
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+  })
+
+  it("AC-10712.4: valueKinds가 있으면 단추 없이 회색 '이 환자만 다른 {종류}{라|이라} 배우지 않아요.'이고, ask 없이 valueKinds만 있으면 이 줄만 보인다", async () => {
+    await editAndAsk({ ask: [], lines: [], valueKinds: ['좌우', '레벨'], valueOnly: 2 })
+    const line = await within(band()).findByText('이 환자만 다른 좌우·레벨이라 배우지 않아요.')
+    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-canvas', 'text-ink-2']))
+    expect([...band().children].map((element) => element.textContent)).toEqual(['이 환자만 다른 좌우·레벨이라 배우지 않아요.'])
+    expect(within(band()).queryByRole('button')).toBeNull()
+    expect(learnStore.saveLearnEdit).not.toHaveBeenCalled()
+  })
+
+  it('AC-10712.4: ask와 valueKinds가 함께 오면 물음 줄과 값만 고침 줄이 함께 보인다(받침 없는 마지막 종류는 라)', async () => {
+    await editAndAsk({ valueKinds: ['부위'] })
+    await within(band()).findByText(QUESTION)
+    expect(within(band()).getByText('이 환자만 다른 부위라 배우지 않아요.')).toBeTruthy()
+  })
+
+  it('AC-10712.5: ask와 함께 잇달아 고침이 오면 지금처럼 저장하고 지금 글(두 번 잇달아 고쳐져서 껐어요)을 물음 띠와 함께 보인다', async () => {
+    learnStore.saveLearnEdit.mockResolvedValueOnce({ ok: true, phrases: { learned: [{ ...RULE, id: 'l0000a009', name: 'KK062 · 손목', on: false, off: 'edited' }] }, waited: 0, learned: [], off: ['l0000a009'], undo: { rules: [], added: [], waits: [], waitAdded: [] } })
+    await editAndAsk({ misses: ['l0000a009'] })
+    await within(band()).findByText(QUESTION)
+    expect(learnStore.saveLearnEdit).toHaveBeenCalledWith(expect.anything(), { seen: [], misses: ['l0000a009'], sameVisit: [] })
+    expect(within(band()).getByText('‘KK062 · 손목’ 학습은 두 번 잇달아 고쳐져서 껐어요. 설정 › 병원 문구 › 학습에서 다시 켤 수 있어요.')).toBeTruthy()
+  })
+
+  it('AC-10712.5: 저절로 맞추기를 끈 병원(ask 없는 learnAuto)의 학습 띠는 지금 그대로 후보 글과 [이번만 고친 거예요] · [조건 바꾸기]다', async () => {
+    await editAndAsk({ ask: undefined, seen: [ASK] })
+    await within(band()).findByText('고친 줄을 적어 두었어요. 다른 진료에서 한 번 더 똑같이 고치면 그때부터 저절로 이렇게 써요.')
+    expect(within(band()).getByRole('button', { name: '이번만 고친 거예요' })).toBeTruthy()
+    expect(within(band()).queryByText(QUESTION)).toBeNull()
+    expect(within(band()).getByText('우리 메모 a → 우리 메모 a더')).toBeTruthy()
   })
 })
