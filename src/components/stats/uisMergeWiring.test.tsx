@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveFile } from '@/components/patients/saveFile'
+import { formatManWon } from '@/components/revenue/money'
 import { RoleProvider } from '@/components/shell/role'
 import { ViewingProvider, type Viewing } from '@/components/shell/viewing'
 import type { BoardTotals } from '@/lib/analytics/board'
@@ -345,6 +346,44 @@ describe('합친 뒤 — 보는 범위가 합친 범위와 걸침 (AC-11109.4 ·
     showTab(BOARD_TABS.find((tab) => tab.id === 'patients')!.name)
     await settle()
     await waitFor(() => expect(boardPanel().textContent).toContain(UIS_OLD_NOTE))
+  })
+})
+
+// 보고 탭(AC-11110.9): 보고 기간이 보는 기간과 다르면 보고 칸이 그 기간을 Worker에 따로 묻는다. 그 기간이 합친 범위 안이면 위 탭과 같은 합친 자료 모델로 그린다
+describe('보고 탭 — 보고 기간이 보는 기간과 다름 (AC-11110.9 · AC-11110.7)', () => {
+  const TIME_NOTE = '접수 시각이 의사랑 엑셀에 없어요.'
+  const TOP_RX = '가장 많은 치료는 가짜 주사'
+  const partOf = (mode: 'preview' | 'stats', id: string, part: 'headline' | 'viz') =>
+    document.getElementById(`${mode}-${id}`)?.querySelector(`[data-part="${part}"]`)?.textContent ?? ''
+  const reportPer = (name: string) => within(screen.getByRole('group', { name: '보고 기간' })).getByRole('button', { name })
+
+  it('AC-11110.9·AC-11110.7: 보는 기간(최근 30일)이 합친 범위와 걸쳐도 보고 기간(지난달)이 합친 범위 안이면 보고 미리 보기 카드는 위 탭과 같은 합친 자료 모델(덮개 글 · 처방 금액 한 번)이고, 합친 범위 밖 보고 기간은 지금 의사랑 글이다', async () => {
+    vi.mocked(readReportTemplates).mockResolvedValue([{ tpl: 'monthly', items: ['c4', 'c74'] }])
+    const { sent } = fakeWorker()
+    draw()
+    await ready()
+    showTab('보고')
+    await waitFor(() => expect(partOf('preview', 'c74', 'headline')).toContain(UIS_OLD_NOTE))
+    drop([file('가짜_합본.xlsx')])
+    // 보는 기간은 걸침(지금 의사랑 길), 보고 기간 11월은 Worker에 따로 묻는다
+    await waitFor(() => expect(periodLine().textContent).toContain('일부만 있어요'))
+    await waitFor(() => expect(sent.some((message) => message.type === 'board' && message.from === NOV.from && message.to === NOV.to)).toBe(true))
+    await waitFor(() => expect(partOf('preview', 'c74', 'headline')).toContain(TIME_NOTE))
+    expect(partOf('preview', 'c74', 'headline')).not.toContain(UIS_OLD_NOTE)
+    await waitFor(() => expect(partOf('preview', 'c4', 'headline')).toContain(TOP_RX))
+    // 처방 금액은 처방량 기간 합 한 번(달 합계를 한 번 더 더하지 않음)
+    expect(partOf('preview', 'c4', 'viz')).toContain(formatManWon(50_000))
+    expect(partOf('preview', 'c4', 'viz')).not.toContain(formatManWon(100_000))
+    const shown = { c4: partOf('preview', 'c4', 'headline'), c74: partOf('preview', 'c74', 'headline') }
+    // 합친 범위 밖 보고 기간(이번 달 12월)은 지금 의사랑 글 그대로
+    fireEvent.click(reportPer('이번 달'))
+    await waitFor(() => expect(partOf('preview', 'c74', 'headline')).toContain(UIS_OLD_NOTE))
+    // 위 탭을 지난달로 보면 같은 카드 글이다(같은 카드 모델, 새 글 없음)
+    pickLastMonth()
+    await waitFor(() => expect(periodLine().textContent).toContain('이 창에 합쳤어요'))
+    showTab(BOARD_TABS.find((tab) => tab.id === 'revenue')!.name)
+    await waitFor(() => expect(partOf('stats', 'c74', 'headline')).toBe(shown.c74))
+    await waitFor(() => expect(partOf('stats', 'c4', 'headline')).toBe(shown.c4))
   })
 })
 

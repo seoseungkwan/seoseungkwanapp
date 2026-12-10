@@ -57,7 +57,7 @@ import { UisRxSection } from './uisarang/UisRxSection'
 import { UIS_EMPTY_BODY, UIS_EMPTY_TITLE } from './uisarang/texts'
 import { useUisPeriods, type UisPeriodsView } from './uisarang/useUisPeriods'
 import { UisMergeBox } from './uismerge/UisMergeBox'
-import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk } from './uismerge/useUisMerge'
+import { boardCovers, copyText, NO_COVERAGE, uisBoardOf, uisRevenueShown, useUisMerge, type UisMergeAsk, type UisMergedNumbers } from './uismerge/useUisMerge'
 import { useStatsCalendar } from './useStatsCalendar'
 import { useStatsData, type SavedLatest } from './useStatsData'
 import { useStatsGoals } from './useStatsGoals'
@@ -278,9 +278,11 @@ type ReportPaneProps = {
   skip: readonly string[]
   /** 원장님 탭 묶음 고르기에서 고른 묶음(미리 보기 · [HTML로 받기], AC-10053.13 · AC-10053.14) */
   picks: GroupPicks
+  /** 이 창 의사랑 합친 숫자(의사랑 의원이 합쳤을 때만, 아니면 null — uis-merge AC-11110.9) */
+  uisNumbers: UisMergedNumbers | null
 }
 
-function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources, skip, picks }: ReportPaneProps) {
+function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVersion, groups, clinicName, customOk, readOnly, onToast, onSources, skip, picks, uisNumbers }: ReportPaneProps) {
   const today = main.period.today
   const { per, custom, month: pickedMonth } = report.state
   // 다른 달(AC-10028.2)은 저장본 달 열쇠 m{YYYY-MM}(boardPeriod · statsChoiceOf가 그 달 일별로 안다)
@@ -320,18 +322,27 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
   }, [ask, loads, board, period, today])
   const savedMonth = pick.key === 'custom' ? null : (months[month] ?? null)
   const totals = loads > 0 ? (asked?.ask === ask ? (asked.totals ?? savedMonth) : null) : savedMonth
+  // 합친 의사랑 자료(uis-merge AC-11110.9 · design.md §5-2): 이 보고 기간을 Worker가 따로 답했고(합친 범위가 그 기간을 덮음) 합친 숫자가 있을 때만
+  // 위 탭과 같은 caps · 처방 금액 입력(uisRevenueShown — c4 두 번 더하기 막기)을 쓴다. 아니면 null — 지금 의사랑 글 그대로(AC-11110.7)
+  const workerAnswered = loads > 0 && asked?.ask === ask && asked.totals !== null
+  const uisOwn = useMemo(
+    () => (workerAnswered ? uisBoardOf(uisNumbers, { loads, period, lastDay }) : null),
+    [workerAnswered, uisNumbers, loads, period, lastDay],
+  )
   const { state: revenueState, days: revenueDays, codes, monthCodes, noDayCodes } = revenue
   // 보고 기간 자료는 바뀐 값이 있을 때만 다시 모은다(같은 기간이면 화면 자료 그대로)
   const sources = useMemo(() => {
+    const saved = { state: revenueState, days: revenueDays, codes, monthCodes, noDayCodes }
+    const shown = uisOwn === null || uisNumbers === null ? saved : uisRevenueShown(saved, uisNumbers, { view: period.range, lastDay })
     const revenueIn =
       revenueState === 'ready'
-        ? { range, lastDay, days: revenueDays, codes, monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes }
+        ? { range, lastDay, days: shown.days, codes: shown.codes, monthCodes: shown.monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes: shown.noDayCodes }
         : null
     // 불러오기 전(AC-10040.1): 비트 PC 화면 자료는 저장본을 쓰지 않으므로(AC-10040.2) 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다.
     // 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다. 보는 중 · 불러올 수 없는 기기는 이미 같은 값이다
     const base = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
-    return reportSources(base, period, { totals, revenue: revenueIn })
-  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes])
+    return reportSources(base, period, { totals, revenue: revenueIn, uis: uisOwn })
+  }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers])
   const data = useMemo(() => withYtd(collectAll(sources), ytd), [sources, ytd])
   useEffect(() => {
     onSources?.(sources)
@@ -912,6 +923,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
               onSources={takeReportSources}
               skip={reportSkip}
               picks={groupPick.picks}
+              uisNumbers={uis ? uisNumbers : null}
             />
             {/* 주차별 치료 현황 종이(AC-10043.1): 보고 칸 아래 전체 폭, 의사랑은 이 창 합친 자료가 보는 기간을 덮을 때만(uis-merge AC-11116.1). 살아 있는 종이와 저장본 종이가 바뀌면 상태를 새로 시작한다(key).
                 [묶음 고치기]는 진료·처방 탭으로 옮기고 그 탭 처방 묶음 카드 제목에 초점을 둔다(AC-10043.3 · AC-10045.5) */}
