@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>의사랑 엑셀 합쳐 보기 시안</title>
+<!--
+  의사랑 엑셀 합쳐 보기(uis-merge) 시안. 의사랑 의원 직원이 의사랑 엑셀을 한꺼번에 끌어다 놓으면 이 PC 브라우저(Worker) 안에서
+  (차트번호, 내원일)로 하나로 합쳐 비트 의원과 같은 통계 카드를 채운다. [의사랑 합본 받기]는 합친 것을 엑셀 하나로 이 PC에 저장하고,
+  다음에는 그 합본 하나만 넣으면 된다. 결정·상태·글자 목록은 notes.md.
+  ?s=upload(기본) · partial · full(&t=summary|revenue|patients|retention|rx|people|ops) · download · hapbon
+  색·글자는 앱 토큰(src/app/globals.css :root, 통계 탭 --st-*)만 쓴다. 파일 이름·숫자·이름은 모두 지어낸 값이다.
+  오늘은 2026-12-10 (목) 14:20으로 고정, 보는 기간은 11월 한 달. 어디로도 보내지 않는다. PC 화면만(폰 모양 없음).
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1; --st-line-2: #CBD3DF;
+  --st-f90: #0D9488; --st-ret: #6B89BF; --st-ref: #B7791F;
+  --st-h0: #F1F4F8; --st-h1: #DCE8FC; --st-h2: #B5CEF8; --st-h3: #7FA9F1; --st-h4: #3F7BE6; --st-h5: #1D4ED8;
+  --st-r: 14px; --st-r-sm: 8px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+svg { flex: none; }
+
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mhead .ex { margin-left: 6px; padding: 1px 7px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 600; }
+.mdesc { font-size: 13px; color: var(--muted); }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seg a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.mnote { font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mnote b { font-size: 12px; }
+.mark-new { outline: 2px dashed #F59E0B; outline-offset: 3px; }
+.mtag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mlegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); }
+.mlegend span { display: inline-flex; align-items: center; gap: 6px; }
+.mlegend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+
+/* 앱 틀 */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; white-space: nowrap; background: var(--surface); }
+.navbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.nav-in { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 24px; }
+.nav-in > :first-child { margin-left: -12px; }
+.nav-in a { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.nav-in a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.nav-in a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+main { background: var(--st-canvas); min-height: 100vh; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; min-width: 0; }
+.wrap > h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+
+/* 단추 · 칩 · 오류 */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; text-decoration: none; }
+.btn:hover:not(:disabled) { background: var(--canvas); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; border-radius: var(--r); }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tbtn:disabled { color: var(--faint); text-decoration: none; cursor: not-allowed; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.chip.neutral { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip.pos { background: var(--positive-soft); color: var(--positive); }
+.chip.neg { background: var(--negative-soft); color: var(--negative); }
+.chip.warn { background: var(--warning-soft); color: var(--warning); }
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* 기간 줄 */
+.pline { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); font-size: 13.5px; color: var(--st-ink-2); }
+.pline .cap { font-weight: 600; color: var(--st-ink); }
+.pline .pick { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 13px; color: var(--ink); }
+.pline .vsep { width: 1px; height: 20px; background: var(--st-line); }
+.sitem { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.sitem i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.sitem i.ok { background: var(--positive); } .sitem i.part { background: var(--warning); } .sitem i.none { background: var(--faint); }
+.sitem b { font-weight: 600; color: var(--st-ink); }
+.sitem span.r { color: var(--st-muted); }
+
+/* 올리기 칸 */
+.ubox { margin-top: 16px; border: 1px solid var(--st-line); border-radius: var(--st-r-sm); background: var(--surface); padding: 16px 20px; display: grid; gap: 14px; min-width: 0; }
+.uhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.uhead h2 { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.uhead .grow { flex: 1; min-width: 0; color: var(--ink-2); font-size: 13px; }
+.uhelp { color: var(--ink-2); max-width: 90ch; }
+.ftab { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.ftab caption { text-align: left; padding-bottom: 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.ftab th { height: 32px; padding: 0 10px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.ftab td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink); }
+.ftab th:first-child, .ftab td:first-child { padding-left: 0; }
+.ftab td.nm b { font-weight: 600; }
+.ftab td.nm .sub { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
+.ftab td.path { color: var(--ink-2); }
+.ftab td.st { white-space: nowrap; }
+.ftab td.act { text-align: right; white-space: nowrap; }
+.ftab tr.later td { color: var(--muted); background: #FAFBFC; }
+.ftab tr.later td.nm b { color: var(--ink-2); }
+.ftab tr.hap td { background: #F8FAFF; }
+.ftab tr.guide td { padding: 0 10px 12px 0; border-bottom: 1px solid var(--line); }
+.guide-in { padding: 12px 16px; border-radius: var(--r); background: var(--canvas); display: grid; gap: 6px; }
+.guide-in h4 { font-size: 13px; font-weight: 600; color: var(--ink); }
+.guide-in ol { display: grid; gap: 4px; }
+.guide-in li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 6px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.guide-in li em { font-style: normal; font-weight: 600; color: var(--accent-strong); }
+.guide-in .gfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; color: var(--muted); }
+.stx { display: inline-flex; align-items: center; gap: 6px; }
+.stx i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.stx i.ok { background: var(--positive); } .stx i.part { background: var(--warning); } .stx i.none { background: var(--faint); }
+.stx span { color: var(--ink-2); }
+.ftab tr.laterh td { padding: 14px 0 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.uerp { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: var(--r); background: var(--warning-soft); color: var(--warning); font-size: 13px; line-height: 20px; font-weight: 500; }
+.uerp svg { margin-top: 2px; }
+.ubottom { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: stretch; }
+.udrop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; min-height: 96px; padding: 16px; border: 1.5px dashed var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink-2); }
+.udrop.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.udrop svg { color: var(--muted); }
+.hapbox { display: grid; align-content: center; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--canvas); }
+.hapbox p { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.hapbox.line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; }
+.upriv { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.uwork { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--r); background: var(--canvas); color: var(--ink-2); }
+.spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.res { display: grid; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
+.res-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.res-h b { font-weight: 600; color: var(--ink); }
+.res-h span { font-size: 13px; color: var(--muted); }
+.rrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); align-items: start; }
+.rrow:last-child { border-bottom: 0; }
+.rrow .nm { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rrow .kd { display: block; font-size: 13px; line-height: 20px; color: var(--muted); }
+.miss { display: grid; gap: 6px; padding: 12px 16px; border-radius: var(--r); background: var(--warning-soft); }
+.miss b { font-weight: 600; color: var(--ink); }
+.miss p, .miss li { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.miss li span { color: var(--ink-2); }
+.memo { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.memo svg { margin-top: 2px; color: var(--muted); }
+.okline { display: flex; align-items: center; gap: 6px; color: var(--positive); font-weight: 500; }
+.okline span.f { color: var(--ink-2); font-weight: 400; }
+
+/* 합본 안 모습(시안 설명용) */
+.peek { margin-top: 16px; border: 1px dashed var(--line-strong); border-radius: var(--st-r-sm); background: var(--surface); padding: 14px 18px; display: grid; gap: 10px; min-width: 0; }
+.peek h3 { font-size: 14px; font-weight: 600; color: var(--ink); }
+.sheets { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--line); }
+.sheets span { padding: 4px 12px; border: 1px solid var(--line); border-bottom: 0; margin-right: -1px; font-size: 12px; color: var(--ink-2); background: var(--canvas); }
+.sheets span.on { background: var(--surface); font-weight: 600; color: var(--ink); }
+.xl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 16px; }
+.xl td { height: 22px; padding: 0 6px; border: 1px solid #E3E6EA; white-space: nowrap; color: var(--ink); }
+.xl tr.hd td { background: #F1F3F6; font-weight: 600; }
+.xl td.blank { background: repeating-linear-gradient(135deg, #FAFBFC 0 4px, #F1F3F6 4px 8px); color: var(--faint); }
+.xl td.rn { width: 28px; text-align: center; color: var(--faint); background: #F7F8FA; }
+.xlw { min-width: 0; overflow-x: auto; }
+.peek .leg { font-size: 12px; color: var(--muted); }
+
+/* 통계 탭 줄 · 카드 */
+.stabs { margin: 18px 0 0; display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--st-line); padding-bottom: 8px; overflow-x: auto; }
+.stab { height: 36px; padding: 0 14px; display: inline-flex; flex: none; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: none; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink-2); white-space: nowrap; }
+.stab:hover { background: var(--st-line); }
+.stab[aria-selected="true"] { background: var(--st-ink); color: #fff; }
+.stab .n { font-size: 11.5px; font-weight: 500; color: var(--st-muted); }
+.stab[aria-selected="true"] .n { color: #B8C4D8; }
+.grp { margin-top: 24px; }
+.grp-h { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.grp-h h2 { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--st-ink); }
+.grp-h .gc { font-size: 12.5px; color: var(--st-muted); }
+.row { display: grid; gap: 16px; }
+.row + .row { margin-top: 16px; }
+.row.S { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.row.M { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.row.L { grid-template-columns: minmax(0, 1fr); }
+.card { position: relative; min-width: 0; display: flex; flex-direction: column; border-radius: var(--st-r); background: var(--surface); padding: 16px 20px; box-shadow: var(--st-card-shadow); }
+.ch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 26px; }
+.ch h3 { margin-right: 2px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.ptag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--st-h0); color: var(--st-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.ptag.fixed { background: #F5EEDF; color: #8A5A12; }
+.big { margin-top: 6px; font-size: 26px; line-height: 34px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.big small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); }
+.cmp { margin-top: auto; padding-top: 8px; font-size: 12.5px; line-height: 18px; color: var(--st-muted); }
+.viz { margin-top: 10px; min-width: 0; }
+.cnote { margin-top: 10px; padding: 10px 12px; border-radius: var(--st-r-sm); background: var(--st-canvas); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.cnote b { display: block; font-weight: 600; color: var(--st-ink); }
+.cnote.need { background: var(--warning-soft); }
+.cnote.need b { color: var(--warning); }
+.card.na .ch h3 { color: var(--st-ink-2); }
+.rk { display: grid; gap: 7px; }
+.rk-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(72px, auto); gap: 10px; align-items: center; font-size: 12.5px; line-height: 18px; }
+.rk-l { color: var(--st-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rk-t { height: 10px; border-radius: 3px; background: var(--st-h0); overflow: hidden; }
+.rk-t span { display: block; height: 100%; border-radius: 3px; background: var(--st-h4); }
+.rk-v { text-align: right; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.cols { display: flex; align-items: flex-end; gap: 4px; height: 84px; border-bottom: 1px solid var(--st-line); }
+.cols i { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: var(--st-h3); display: block; }
+.cols i.now { background: repeating-linear-gradient(135deg, #E3ECFB 0 3px, #8FB0EE 3px 6px); }
+.cols-x { display: flex; gap: 4px; margin-top: 3px; }
+.cols-x span { flex: 1; min-width: 0; text-align: center; font-size: 10.5px; color: var(--st-muted); white-space: nowrap; overflow: hidden; }
+.stk { display: grid; gap: 8px; }
+.stk-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; }
+.stk-row > span { color: var(--st-ink-2); white-space: nowrap; }
+.sp { display: flex; height: 16px; border-radius: 4px; overflow: hidden; background: var(--st-h0); }
+.sp i { display: block; height: 100%; }
+.sp-l { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; font-size: 12px; color: var(--st-ink-2); }
+.sp-l span { display: inline-flex; align-items: center; gap: 5px; }
+.sp-l i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 18px; }
+.tbl th { height: 30px; padding: 0 8px; border-bottom: 1px solid var(--st-line-2); text-align: right; font-weight: 500; color: var(--st-muted); white-space: nowrap; }
+.tbl td { height: 30px; padding: 0 8px; border-bottom: 1px solid var(--st-line); text-align: right; white-space: nowrap; color: var(--st-ink); }
+.tbl .l { text-align: left; padding-left: 0; }
+.tbl tr:last-child td { border-bottom: 0; }
+.heat { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 11.5px; table-layout: fixed; }
+.heat th { font-weight: 500; color: var(--st-muted); white-space: nowrap; }
+.heat tbody th { text-align: left; width: 64px; color: var(--st-ink-2); }
+.heat td { height: 22px; border-radius: 3px; text-align: center; color: var(--st-ink); }
+.h0 { background: var(--st-h0); } .h1 { background: var(--st-h1); } .h2 { background: var(--st-h2); } .h3 { background: var(--st-h3); } .h4 { background: var(--st-h4); color: #fff !important; } .h5 { background: var(--st-h5); color: #fff !important; }
+.al { display: grid; gap: 6px; }
+.al li { display: flex; align-items: baseline; gap: 10px; padding: 6px 12px; border: 1px solid var(--st-line); border-radius: var(--st-r-sm); font-size: 13px; color: var(--st-ink-2); }
+.al li i { font-style: normal; font-weight: 700; width: 12px; }
+.al li.up i { color: var(--positive); } .al li.down i { color: var(--negative); }
+.al li b { color: var(--st-ink); font-weight: 600; }
+.pg { display: grid; gap: 10px; }
+.pg-t { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.pg-t span { color: var(--st-ink-2); }
+.pg-t b { margin-left: auto; font-weight: 600; color: var(--st-ink); }
+.pg-bar { height: 8px; margin-top: 4px; border-radius: 999px; background: var(--st-h0); overflow: hidden; }
+.pg-bar span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.tri { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 28px; }
+.tri h4 { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--st-ink); }
+.textv { margin-top: 8px; font-size: 14px; color: var(--st-ink-2); }
+.textv b { color: var(--positive); font-weight: 600; }
+.rep-pane { margin-top: 20px; padding: 32px; border-radius: var(--st-r); background: var(--surface); color: var(--st-ink-2); box-shadow: var(--st-card-shadow); }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <div><b>의사랑 엑셀 합쳐 보기 시안</b><span class="ex">예시</span> <span class="mdesc">파일 이름·숫자·이름은 모두 지어낸 값이에요. 오늘은 12월 10일 (목) 14:20, 보는 기간은 11월 한 달로 정해 두었어요. 노란 점선과 노란 꼬리표는 시안에서만 보이는 표시예요(만들지 않음).</span></div>
+  <div class="seg" id="seg"></div>
+  <div class="mnote" id="mnote"></div>
+  <div class="mlegend" id="mlegend" hidden>
+    <span><i style="outline:2px dashed #F59E0B;outline-offset:-2px"></i>의사랑 의원에서 이번에 새로 보이거나 더 채워지는 카드</span>
+    <span><i style="background:var(--st-canvas);border:1px solid var(--st-line-2)"></i>의사랑 엑셀로는 셀 수 없어 까닭만 보이는 카드</span>
+    <span><i style="background:var(--warning-soft)"></i>엑셀이 모자라 아직 못 보는 카드</span>
+  </div>
+</div></div>
+
+<header>
+  <div class="top"><div class="top-in">
+    <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg><span>가나정형외과의원</span></div>
+    <div class="top-r"><time>2026년 12월 10일 (목) 14:20 (KST)</time><span class="acct">계정</span></div>
+  </div></div>
+  <nav class="navbar" aria-label="주 메뉴"><div class="nav-in"><a href="#">대시보드</a><a href="#" aria-current="page">통계</a><a href="#">청구</a><a href="#">고시·공지</a><a href="#">환자</a><a href="#">업무일지</a><a href="#">수납일지</a><a href="#">예약</a><a href="#">더보기</a></div></nav>
+</header>
+<main><div class="wrap" id="main"></div></main>
+
+<script>
+/* ───────── 상태 ───────── */
+const STATES = [
+  ['upload', '처음 · 넣을 파일', "의사랑 의원 통계 탭에서 아직 아무 엑셀도 넣지 않았을 때예요. 올리기 칸에 넣을 파일 목록이 있고, 줄마다 [뽑는 법]을 누르면 의사랑에서 어디를 눌러 저장하는지 보여요(맨 위 '처방 기록'만 펼쳐 두었어요). 아래쪽 '다음 단계에 쓸 파일'은 지금 넣지 않아도 돼요."],
+  ['partial', '일부만 넣음', "처방 기록·환자 목록·처방 목록·위쪽 표 둘은 넣었는데 환자별 수납과 처방량 엑셀이 없을 때예요. 있는 것으로 셀 수 있는 카드는 채워지고, 돈이 필요한 카드는 '환자별 수납 엑셀을 넣으면 보여요'라고 알려요(환자 탭)."],
+  ['full', '다 넣음 · 통계', "11월 엑셀을 모두 넣었을 때예요. 비트 의원과 같은 카드가 채워지고, 의사랑 엑셀에 없는 것(접수 시각·상병·환자마다 투여량)만 까닭을 보여요. 위 탭을 눌러 다른 탭도 볼 수 있어요."],
+  ['download', '의사랑 합본 받기', "[의사랑 합본 받기]를 누른 뒤예요. 합친 것을 엑셀 하나로 이 PC에 저장했어요. 아래 점선 상자는 그 엑셀 안이 어떻게 생겼는지 보여 주는 시안 설명이에요(화면에 만들지 않음)."],
+  ['hapbon', '합본 하나만 넣음', '다음 날 다른 창에서, 지난번에 받은 의사랑 합본 두 개(9~10월 · 11월)만 넣었을 때예요. 엑셀 여러 개를 다시 뽑지 않아도 숫자가 모두 돌아와요.'],
+]
+const Q = new URLSearchParams(location.search)
+let S = Q.get('s'); if (!STATES.some(x => x[0] === S)) S = 'upload'
+const TABS = [['summary', '요약'], ['revenue', '매출'], ['patients', '환자'], ['retention', '재방문·끊김'], ['rx', '진료·처방'], ['people', '원장님'], ['ops', '운영·예약']]
+const st = { tab: Q.get('t') || (S === 'partial' ? 'patients' : 'summary'), open: new Set(S === 'upload' ? ['rxlog'] : []), help: false, drag: false }
+if (!TABS.some(x => x[0] === st.tab)) st.tab = 'summary'
+document.getElementById('seg').innerHTML = STATES.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === S}">${t}</a>`).join('')
+const cur = STATES.find(x => x[0] === S)
+document.getElementById('mnote').innerHTML = `<b>${cur[1]}</b> — ${cur[2]}`
+
+/* ───────── 화면 글자(notes.md '화면 글자'와 같다) ───────── */
+const T = {
+  title: '의사랑 엑셀 올리기',
+  help: '의사랑에서 저장한 엑셀과 지난번에 받은 의사랑 합본을 모두 여기에 끌어다 놓거나 [파일 고르기]를 눌러요. 한꺼번에 넣으면 이 PC 안에서 하나로 합쳐요.',
+  listCap: p => `넣을 파일 · ${p}에 있는지`,
+  colFile: '파일', colWhere: '의사랑에서 뽑는 곳', colHave: p => p,
+  laterCap: '다음 단계에 쓸 파일 · 지금은 넣지 않아도 돼요',
+  guideOpen: '뽑는 법', guideClose: '뽑는 법 접기',
+  guideHead: '의사랑에서 이렇게 뽑아요',
+  copyCodes: '처방 코드 복사', copyHint: '처방 목록을 먼저 넣으면 눌려요.', copyReady: '처방 코드 412개를 복사할 수 있어요.',
+  erp: 'ERP 마감일지를 채우기 전에 여기에 먼저 올려 주세요. 마감일지 도우미는 엑셀을 읽은 뒤 지워요.',
+  drop: '파일을 여기에 끌어다 놓으세요', dropping: '놓으면 이 PC 안에서 합쳐요', pick: '파일 고르기',
+  privacy: '환자 개인정보는 의원 PC 밖으로 나가지 않아요. 서버에는 숫자만 저장해요.',
+  hapBtn: '의사랑 합본 받기',
+  hapLine: '합친 엑셀 하나를 이 PC에만 저장하고, 다음에는 이 파일 하나만 넣으면 돼요.',
+  hapNone: '엑셀을 넣어 합치면 눌려요.',
+  hapDone: name => `의사랑 합본을 이 PC에 저장했어요 · ${name}`,
+  folded: '엑셀이나 의사랑 합본을 끌어다 놓거나 [파일 고르기]를 눌러요.',
+  helpOpen: '넣을 파일 보기', helpClose: '넣을 파일 접기',
+  allHaveFold: p => `${p} · 넣을 파일이 모두 있어요`,
+  reading: n => `파일 ${n}개를 이 PC 안에서 읽고 합치는 중이에요.`,
+  resHead: n => `방금 넣은 파일 ${n}개`,
+  memory: '합친 자료는 이 창을 닫으면 사라져요. 다음에는 [의사랑 합본 받기]로 받은 파일 하나만 넣으면 돼요.',
+  missHead: '아직 없는 파일',
+  missDesc: '이번에 넣은 날 가운데 아래 파일이 아직 없어요. 같은 날 엑셀을 더 넣으면 채워져요.',
+  st: { all: '모두 있어요', none: '없어요', part: (n, m) => `${n}일 가운데 ${m}일 있어요`, list: n => `있어요 · 처방 ${n}개`, opt: '환자별 수납 합으로 채워요', later: '다음 단계' },
+  na: '의사랑 엑셀로는 셀 수 없어요',
+  later: ['다음 단계에서 보여요', '다음 예약은 의사랑 예약 현황 엑셀을 넣는 다음 단계에서 셀 수 있어요.'],
+  why: {
+    time: '접수 시각이 의사랑 엑셀에 없어요.',
+    stay: '접수·수납 시각이 의사랑 엑셀에 없어요.',
+    dx: '상병(아픈 곳)이 의사랑 엑셀에 없어요.',
+    dose: "환자마다 투여량이 의사랑 엑셀에 없어요. 처방량 합은 환자 탭 맨 위 '묶음별 처방량'에서 봐요.",
+    recv: '미수금으로 받은 돈이 의사랑 엑셀에 따로 없어요.',
+  },
+  need: { pay: ['환자별 수납 엑셀을 넣으면 보여요', '11월 한 달 일일수입통계 아래쪽 표가 없어요.'], rxamt: ['처방량 엑셀을 넣으면 보여요', '처방마다 금액은 기간별처방통계에만 있어요. 11월 치가 없어요.'] },
+  transfer: '계좌이체는 의사랑에서 현금에 들어 있어요.',
+  f90: "90일초진은 의사랑 '초진' 가운데 신환이 아닌 접수로 셌어요.",
+  pName: '11월 한 달',
+  sItemName: '의사랑 합친 자료',
+  sItem: { none: ['아직 넣지 않았어요', ' · 엑셀을 넣으면 원장님별·나이대·재방문 등이 보여요'], part: ['일부만 있어요', ' · 환자별 수납·처방량 엑셀이 없어요'], ok: ['이 창에 합쳤어요', ' · 오늘 14:20'] },
+  empty: ['아직 올린 의사랑 엑셀이 없어요', '위 칸에 의사랑 엑셀을 넣으면 숫자가 채워져요.'],
+}
+
+/* 넣을 파일(차례 고정). key · 쉬운 이름 · 의사랑 이름 · 뽑는 곳 · 뽑는 법 · 새로? · 단계 */
+const FILES = [
+  { k: 'rxlog', name: '처방 기록', uis: '특정처방병명 기록', where: '진료실 › Ctrl+F', fresh: true,
+    steps: ["진료실 화면에서 <em>Ctrl+F</em>를 눌러 '특정처방병명 기록'을 열어요.", '처방 칸에 처방 코드를 붙여 넣어요. 아래 [처방 코드 복사]를 누르면 처방 목록의 코드가 모두 복사돼요.', "'전체 진료의'에 체크하고 기간(예: 11월 1일~30일)을 고른 뒤 조회해요.", "표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요. 사유를 묻는 창이 뜨면 '통계'처럼 적고 [확인]을 눌러요."], copy: true },
+  { k: 'paid', name: '환자별 수납', uis: '일일수입통계 아래쪽 표', where: '통계 › 수입통계 › 일일수입통계', fresh: true,
+    steps: ["통계 › 수입통계 › 일일수입통계를 열고 단위를 '일'로, 기간을 그 달 1일~말일로 골라 조회해요.", '아래쪽 표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요. 사유를 묻는 창이 뜨면 적고 [확인]을 눌러요.'] },
+  { k: 'dayppl', name: '환자 목록', uis: '내원일별환자현황 아래쪽 표', where: '통계 › 인원통계 › 내원일별환자현황', fresh: false,
+    steps: ['통계 › 인원통계 › 내원일별환자현황을 열고 기간을 골라 조회해요.', "위쪽 표 맨 아래 '합계' 줄을 누르면 아래쪽 표에 그 기간 환자가 모두 나와요.", '아래쪽 표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요. 사유를 묻는 창이 뜨면 적고 [확인]을 눌러요.'] },
+  { k: 'codes', name: '처방 목록', uis: '기초자료 처방', where: '기초자료 › 출력 › 처방', fresh: true, once: true,
+    steps: ['기초자료 › 출력 › 처방을 열어요.', "'모두'를 고르고 <em>엑셀출력</em>으로 저장해요. 처방을 새로 만들었을 때만 다시 넣으면 돼요."] },
+  { k: 'daysum', name: '날 합계', uis: '내원일별환자현황 위쪽 표', where: '통계 › 인원통계 › 내원일별환자현황', fresh: false,
+    steps: ['통계 › 인원통계 › 내원일별환자현황을 열고 기간을 골라 조회해요.', '위쪽 표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요.'] },
+  { k: 'rxqty', name: '처방량', uis: '기간별처방통계', where: '통계 › 진료통계 › 기간별처방통계', fresh: false,
+    steps: ['통계 › 진료통계 › 기간별처방통계를 열고 조회일을 하루·한 주(월~일)·한 달(1일~말일) 가운데 하나로 골라요.', '위쪽 표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요.'] },
+  { k: 'paysum', name: '매출 합계', uis: '일일수입통계 위쪽 표', where: '통계 › 수입통계 › 일일수입통계', fresh: false, optional: true,
+    steps: ['환자별 수납이 있으면 넣지 않아도 돼요. 그 합으로 날마다 매출을 채워요.', '넣는다면: 조회일(하루)을 골라 조회한 뒤 위쪽 표 위에서 마우스 오른쪽 단추를 누르고 <em>엑셀출력</em>으로 저장해요.'] },
+]
+const LATER = [
+  { k: 'rsv', name: '예약 목록', where: '통계 › 인원통계 › 예약환자통계 (아래쪽 표)', use: '예약 문자 명단 · 리비짓 · 다음 예약 잡고 간 신환' },
+  { k: 'recv', name: '접수 목록', where: '외래접수 › 접수 화면 (의사랑 PC에서 확인)', use: '시간대별 접수 · 머문 시간 · 수납일지' },
+  { k: 'claim', name: '청구 명세서', where: '보험청구 (의사랑 PC에서 확인)', use: '청구 사전점검' },
+]
+const HAP = { k: 'hap', name: '의사랑 합본', uis: '지난번에 받은 합본', where: '이 웹앱 [의사랑 합본 받기]' }
+const HAVE = {
+  upload: { rxlog: 'none', paid: 'none', dayppl: 'none', codes: 'none', daysum: 'none', paysum: 'none', rxqty: 'none' },
+  partial: { rxlog: 'all', paid: 'none', dayppl: 'all', codes: 'list', daysum: 'all', paysum: 'all', rxqty: 'none' },
+  full: { rxlog: 'all', paid: 'all', dayppl: 'all', codes: 'list', daysum: 'all', paysum: 'opt', rxqty: 'all' },
+}
+HAVE.download = HAVE.full; HAVE.hapbon = HAVE.full
+
+/* ───────── 그림 ───────── */
+const ICON = {
+  upload: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v8M5 7.5l3 3 3-3M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg>',
+  bigfile: '<svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5z"/><path d="M9.5 1.5V5H13M5.5 9.5h5M5.5 12h3"/></svg>',
+  warn: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1.75 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6h.01"/></svg>',
+  lock: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  check: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>',
+  info: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.2v4M8 4.9h.01"/></svg>',
+  chev: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>',
+  chevUp: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>',
+  cal: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg>',
+  copy: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M11 5V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h2"/></svg>',
+}
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/* ───────── 올리기 칸 ───────── */
+function statusCell(k) {
+  const v = HAVE[S][k]
+  if (v === 'all') return `<span class="stx"><i class="ok"></i><span>${T.st.all}</span></span>`
+  if (v === 'opt') return `<span class="stx"><i class="ok"></i><span>${T.st.opt}</span></span>`
+  if (v === 'list') return `<span class="stx"><i class="ok"></i><span>${T.st.list(412)}</span></span>`
+  return `<span class="stx"><i class="none"></i><span>${T.st.none}</span></span>`
+}
+function guideRow(f, cols) {
+  const copyOn = HAVE[S].codes !== 'none'
+  const foot = f.copy ? `<div class="gfoot"><button class="btn sm" ${copyOn ? '' : 'disabled'}>${ICON.copy}${T.copyCodes}</button><span>${copyOn ? T.copyReady : T.copyHint}</span></div>` : ''
+  return `<tr class="guide"><td colspan="${cols}"><div class="guide-in"><h4>${T.guideHead} · ${f.uis}</h4><ol>${f.steps.map((s, i) => `<li><span>${'①②③④⑤'[i]}</span><span>${s}</span></li>`).join('')}</ol>${foot}</div></td></tr>`
+}
+function fileTable() {
+  const rows = FILES.map(f => {
+    const open = st.open.has(f.k)
+    const tags = `${f.fresh ? ' <span class="mtag">새로 받는 파일</span>' : ''}${f.once ? ' <span class="chip neutral">처음 한 번</span>' : ''}${f.optional ? ' <span class="chip neutral">없어도 돼요</span>' : ''}`
+    return `<tr><td class="nm"><b>${f.name}</b>${tags}<span class="sub">${f.uis}</span></td><td class="path">${f.where}</td><td class="st">${statusCell(f.k)}</td>
+      <td class="act"><button class="tbtn" data-act="guide" data-k="${f.k}" aria-expanded="${open}">${open ? T.guideClose + ICON.chevUp : T.guideOpen + ICON.chev}</button></td></tr>${open ? guideRow(f, 4) : ''}`
+  }).join('')
+  const hap = `<tr class="hap"><td class="nm"><b>${HAP.name}</b> <span class="mtag">새로</span><span class="sub">${HAP.uis}</span></td><td class="path">${HAP.where}</td><td class="st"><span class="stx"><span style="color:var(--muted)">넣으면 그 기간 파일이 모두 채워져요</span></span></td><td></td></tr>`
+  const later = LATER.map(l => `<tr class="later"><td class="nm"><b>${l.name}</b> <span class="chip neutral">${T.st.later}</span><span class="sub">${l.use}</span></td><td class="path">${l.where}</td><td class="st">–</td><td></td></tr>`).join('')
+  return `<table class="ftab"><caption>${T.listCap(T.pName)}</caption>
+    <colgroup><col style="width:30%"><col style="width:34%"><col style="width:24%"><col style="width:12%"></colgroup>
+    <thead><tr><th>${T.colFile}</th><th>${T.colWhere}</th><th>${T.colHave(T.pName)}</th><th></th></tr></thead>
+    <tbody>${hap}${rows}</tbody>
+    <tbody><tr class="laterh"><td colspan="4">${T.laterCap}</td></tr>${later}</tbody></table>`
+}
+const erpHtml = () => `<p class="uerp">${ICON.warn}<span>${T.erp}</span></p>`
+const privHtml = () => `<p class="upriv">${ICON.lock}${T.privacy}</p>`
+function hapBox(on, line = false) {
+  return `<div class="hapbox ${line ? 'line' : ''} mark-new"><div><button class="btn ${on ? 'primary' : ''}" data-act="hap" ${on ? '' : 'disabled'}>${ICON.down}${T.hapBtn}</button></div><p>${T.hapLine}</p>${on ? '' : `<p style="color:var(--muted)">${T.hapNone}</p>`}</div>`
+}
+function resultsHtml(rows, miss) {
+  const n = k => rows.filter(r => r.st === k).length
+  const counts = [['저장', n('saved')], ['받지 않음', n('refused')], ['건너뜀', n('skipped')]].filter(([, c]) => c > 0).map(([t, c]) => `${t} ${c}개`).join(' · ')
+  const body = rows.map(r => `<div class="rrow"><div><span class="nm">${esc(r.nm)}</span><span class="kd">${esc(r.kd)}</span></div><span class="chip pos">저장함</span></div>`).join('')
+  const after = miss && miss.length
+    ? `<div class="miss"><b>${T.missHead}</b><p>${T.missDesc}</p><ul>${miss.map(([k, d]) => `<li>${k} <span>· ${d}</span></li>`).join('')}</ul></div>`
+    : ''
+  return `<div class="res"><div class="res-h"><b>${T.resHead(rows.length)}</b><span>${counts}</span></div>${body}</div>${after}<p class="memo mark-new">${ICON.info}<span>${T.memory}</span></p>`
+}
+function openBox({ rows = null, miss = null, merged = false } = {}) {
+  const drop = `<div class="udrop ${st.drag ? 'on' : ''}" data-drop>${ICON.bigfile}<span>${st.drag ? T.dropping : T.drop}</span><button class="btn primary" data-act="pick">${ICON.upload}${T.pick}</button></div>`
+  return `<section class="ubox" aria-label="${T.title}">
+    <div class="uhead"><h2>${T.title}</h2></div>
+    <p class="uhelp mark-new">${T.help}</p>
+    <div class="mark-new">${fileTable()}</div>
+    ${erpHtml()}
+    <div class="ubottom">${drop}${hapBox(merged)}</div>
+    ${rows ? resultsHtml(rows, miss) : ''}
+    ${privHtml()}
+  </section>`
+}
+function foldedBox({ rows = null, done = null } = {}) {
+  return `<section class="ubox" aria-label="${T.title}" data-drop>
+    <div class="uhead"><h2>${T.title}</h2><span class="grow">${T.folded}</span>
+      <button class="btn sm" data-act="pick">${ICON.upload}${T.pick}</button>
+      <button class="tbtn" data-act="help" aria-expanded="${st.help}">${st.help ? T.helpClose + ICON.chevUp : T.helpOpen + ICON.chev}</button></div>
+    <p class="okline mark-new">${ICON.check}<span>${T.allHaveFold(T.pName)}</span></p>
+    ${erpHtml()}
+    ${st.help ? `<p class="uhelp">${T.help}</p>${fileTable()}${privHtml()}` : ''}
+    ${hapBox(true, true)}
+    ${done ? `<p class="okline mark-new">${ICON.check}<span>${done}</span></p>` : ''}
+    ${rows ? resultsHtml(rows, null) : ''}
+  </section>`
+}
+
+/* ───────── 기간 줄 ───────── */
+function pline() {
+  const k = S === 'upload' ? 'none' : S === 'partial' ? 'part' : 'ok'
+  const [main, rest] = T.sItem[k]
+  const saved = S === 'upload' ? ['none', '아직 없어요', ''] : ['ok', '이 기간 모두 있어요', ' · 마지막 저장 12월 10일 14:20 · 의사랑 엑셀']
+  return `<div class="pline"><span class="cap">보는 기간</span><span class="pick">${ICON.cal}11월 한 달 (11월 1일~30일)${ICON.chev}</span><span class="vsep"></span>
+    <span class="sitem"><i class="${saved[0]}"></i><b>저장된 숫자</b> ${saved[1]}<span class="r">${saved[2]}</span></span><span class="vsep"></span>
+    <span class="sitem mark-new"><i class="${k}"></i><b>${T.sItemName}</b> ${main}<span class="r">${rest}</span></span></div>`
+}
+
+/* ───────── 카드 목록(registry.ts BOARD_ITEMS 차례) ─────────
+   st: same = 지금도 보임 · new = 새로 보임 · more = 더 채워짐 · na:<까닭> = 셀 수 없음
+   need: 일부만 넣음 상태에서 모자란 파일(pay = 환자별 수납, rxamt = 처방량) */
+const GR = ['도수치료', '체외충격파', '주사', '물리치료', 'C-arm 블록']
+const DOC = ['원장 A', '원장 B']
+const C = [
+  // 요약
+  ['c72', 's1', '평소와 다른 것', 'L', 'week', 'more', 'alerts'],
+  ['c85', 's1', '목표를 얼마나 채웠나요?', 'M', 'goalMonth', 'same', 'goal'],
+  ['c91', 's1', '치료별 이번 주 목표', 'M', 'week', 'new', 'goalGrp'],
+  ['c89', 's2', '올해 매출 합계', 'S', 'year', 'same', ['10억 4,820', '만 원', '작년 이맘때보다 +6.1%']],
+  ['c101', 's2', '빠진 자료 있나요?', 'S', 'view', 'same', 'nomiss'],
+  ['c87', 's2', '크게 달라진 숫자', 'M', 'view', 'more', 'changes'],
+  ['c88', 's2', '달마다 내원 건수', 'M', 'm12', 'same', 'cols12'],
+  ['c92', 's2', '다른 정형외과와 견주면?', 'L', 'view', 'new', 'peers', 'pay'],
+  // 매출
+  ['c1', 'r1', '총매출·하루 평균', 'S', 'view', 'same', ['9,684', '만 원', '하루 평균 387만 원']],
+  ['c5', 'r1', '한 번 올 때 평균 진료비', 'S', 'view', 'same', ['7.5', '만 원', '10월보다 +3.2%']],
+  ['c15', 'r1', '진료 1시간당 매출', 'S', 'view', 'same', ['41.3', '만 원', '진료시간 234시간']],
+  ['c2', 'r1', '매출 흐름', 'L', 'view', 'same', 'days'],
+  ['c3', 'r2', '급여·비급여·기타', 'M', 'view', 'same', 'paysplit'],
+  ['c4', 'r2', '치료별 매출', 'M', 'view', 'new', 'grpAmt', 'rxamt'],
+  ['c9', 'r2', '처방 한 건 값 흐름', 'M', 'm12', 'new', 'cols12', 'rxamt'],
+  ['c14', 'r2', '한 번에 낸 진료비별 내원', 'M', 'view', 'new', 'bands', 'pay'],
+  ['c7', 'r3', '매출이 왜 늘고 줄었나요?', 'M', 'view', 'new', 'why', 'pay'],
+  ['c8', 'r3', '무슨 요일에 매출이 많나요?', 'M', 'view', 'same', 'week'],
+  ['c74', 'r3', '시간대별 매출', 'M', 'view', 'na:time'],
+  ['c13', 'r3', '매출이 몇몇 환자에게 몰렸나요?', 'M', 'view', 'new', 'spread', 'pay'],
+  ['c10', 'r4', '카드·계좌이체·현금 얼마씩?', 'S', 'view', 'same', ['카드 72', '%', 'transfer']],
+  ['c11', 'r4', '밀린 진료비(미수금) 받은 돈', 'S', 'view', 'na:recv'],
+  ['c17', 'r4', '매출 가운데 직원 급여는 몇 %?', 'S', 'view', 'same', ['31.4', '%', '10월 급여 기준']],
+  ['c16', 'r4', '치료마다 재료비는 매출의 몇 %?', 'L', 'view', 'new', 'matTbl', 'rxamt'],
+  // 환자
+  ['c18', 'p1', '신환 수', 'S', 'view', 'same', ['214', '명', '10월보다 +12명']],
+  ['c20', 'p1', '90일초진', 'S', 'view', 'new', ['96', '명', 'f90']],
+  ['c6', 'p1', '신환 1명당 매출', 'S', 'view', 'new', ['14.2', '만 원', '이 기간 안에 낸 진료비'], 'pay'],
+  ['c23', 'p1', '다음 예약 잡고 간 신환', 'S', 'view', 'later:rsv'],
+  ['c25', 'p1', '신환이 많이 오는 요일·시간', 'M', 'view', 'na:time'],
+  ['c27', 'p1', '신환 1명당 광고비', 'M', 'm6', 'same', 'cols6'],
+  ['c19', 'p1', '신환·90일초진·재진 내원', 'L', 'view', 'more', 'kinds'],
+  ['c22', 'p1', '처방별 신환·재진', 'L', 'view', 'new', 'rxSplit'],
+  ['c21', 'p2', '연령·보험·동네', 'L', 'view', 'new', 'mix'],
+  ['c79', 'p2', '성별', 'M', 'view', 'new', 'sex'],
+  ['c80', 'p2', '연령·동네별 재방문율·1명당 매출', 'M', 'view', 'new', 'ageTbl', 'pay'],
+  ['c83', 'p2', '연령대별 많이 받는 치료', 'M', 'view', 'new', 'ageHeat'],
+  ['c81', 'p3', '보험 종류별 매출·한 번 평균 진료비', 'M', 'view', 'new', 'insTbl', 'pay'],
+  ['c82', 'p3', '자보 따로 보기', 'M', 'view', 'new', 'auto', 'pay'],
+  ['c84', 'p4', '자주 오는 환자가 내는 매출', 'L', 'm12', 'new', 'tiers', 'pay'],
+  // 재방문·끊김
+  ['c28', 't1', '신환이 다시 오나요? (7·14·30일 안)', 'M', 'view', 'new', 'revisit'],
+  ['c29', 't1', '신환이 며칠 만에 다시 오나', 'M', 'view', 'new', 'gapCols'],
+  ['c41', 't1', '같은 치료 사이 며칠 걸리나', 'L', 'view', 'new', 'gapTbl'],
+  ['c30', 't1', '같은 치료 다시 받으러 오나', 'L', 'view', 'new', 'againTbl'],
+  ['c31', 't2', '치료를 몇 번까지 받나', 'M', 'view', 'new', 'dropTbl'],
+  ['c32', 't2', '한 번만 온 신환', 'M', 'm12', 'new', 'cols12'],
+  ['c33', 't3', '지난달 신환, 그 뒤 어땠나', 'M', 'lastMonthNew', 'new', 'fate'],
+  ['c34', 't3', '신환은 다음에 어느 원장님께 왔나', 'M', 'view', 'new', 'nextDoc'],
+  ['c35', 't3', '다니는 환자 수 (달마다)', 'M', 'm12', 'new', 'cols12'],
+  ['c38', 't3', '끊긴 환자의 마지막 치료', 'M', 'view', 'new', 'grpBars'],
+  ['c36', 't3', '달마다 새로 온·돌아온·끊긴 환자', 'L', 'm12', 'new', 'flow'],
+  ['c37', 't3', '신환이 몇 달 뒤에도 오나 (첫 내원 달마다)', 'L', 'view', 'new', 'cohort'],
+  ['c39', 't4', '예약한 날에 왔나요', 'M', 'view', 'new', 'keep'],
+  ['c40', 't4', '안 온 예약 뒤 다시 옴', 'M', 'view', 'new', 'comeback'],
+  // 진료·처방
+  ['cRX', 'x0', '처방별 한눈에', 'L', 'view', 'new', 'rxAll', 'rxamt'],
+  ['c42', 'x1', '어떤 치료가 늘었나요?', 'L', 'view', 'new', 'grpTrend'],
+  ['c45', 'x1', '치료 건수', 'M', 'view', 'new', 'grpBars'],
+  ['c46', 'x1', '진찰·약만 받고 간 비율', 'M', 'm12', 'new', 'cols12'],
+  ['c43', 'x2', '처방 골라 보기', 'L', 'view', 'new', 'pickTbl'],
+  ['c44', 'x3', '함께 받은 치료', 'M', 'view', 'new', 'together'],
+  ['c47', 'x3', '신환이 다음 번에 바꾼 치료', 'M', 'view', 'new', 'switchTbl'],
+  ['c48', 'x4', '아픈 부위별 환자·매출', 'M', 'view', 'na:dx'],
+  ['c49', 'x4', '부위마다 많이 받는 치료', 'M', 'view', 'na:dx'],
+  // 원장님
+  ['c24', 'd1', '원장님별 신환', 'S', 'view', 'new', ['원장 A 131', '명', '원장 B 83명']],
+  ['c56', 'd1', '원장님 하루 평균 매출', 'S', 'view', 'new', ['원장 A 231', '만 원', '원장 B 176만 원'], 'pay'],
+  ['c58', 'd1', '오래 다니는 환자', 'S', 'view', 'new', ['원장 A 88', '명', '원장 B 41명']],
+  ['c59', 'd1', '원장님별 매출 중 비급여 비율', 'S', 'view', 'new', ['원장 A 38', '%', '원장 B 29%'], 'pay'],
+  ['c50', 'd1', '원장님별 환자·매출', 'L', 'view', 'new', 'docTbl', 'pay'],
+  ['c51', 'd1', '원장님별 Block·물리치료 받은 내원', 'L', 'view', 'new', 'docBlock'],
+  ['c52', 'd1', '원장님별 1회 신환', 'M', 'm6', 'new', 'docLines'],
+  ['c60', 'd1', '원장님별 목표', 'M', 'goalMonth', 'new', 'docGoal', 'pay'],
+  ['c53a', 'd2', '치료 뒤 30일 안에 다시 왔나요?', 'M', 'm6', 'new', 'docLines'],
+  ['c53b', 'd2', '원장님별 신환 재방문', 'M', 'view', 'new', 'docRevisit'],
+  ['c53c', 'd2', '원장님별 처방 비교', 'L', 'view', 'new', 'docRx'],
+  ['c53d', 'd2', '원장님별 총 투여량', 'M', 'view', 'na:dose'],
+  ['c55', 'd2', '원장님별 신환·재진 치료율', 'M', 'view', 'new', 'docRate'],
+  ['c54', 'd2', '주마다 주사·도수 받은 비율', 'L', 'w5', 'new', 'docWeeks'],
+  ['c57', 'd2', '원장님별 바쁜 시간', 'L', 'view', 'na:time'],
+  // 운영·예약
+  ['c70', 'o1', '시간대별 접수', 'L', 'view', 'na:time'],
+  ['c102', 'o1', '환자가 머문 시간', 'L', 'view', 'na:stay'],
+  ['c69', 'o1', '요일별 내원', 'M', 'view', 'same', 'week'],
+  ['c75', 'o1', '진료시간 밖 접수', 'M', 'view', 'na:time'],
+  ['c76', 'o1', '직원 1명이 맡는 접수', 'M', 'view', 'na:time'],
+  ['c77', 'o1', '해마다 같은 달 내원 견주기', 'M', 'y3', 'same', 'years'],
+  ['c71', 'o1', '연휴 앞뒤 날 내원', 'M', 'm12', 'same', 'holiday'],
+  ['c97', 'o2', '예약하고 온 비율', 'S', 'view', 'new', ['41', '%', '예약 탭 예약으로 셌어요']],
+  ['c98', 'o2', '예약하고 안 와서 놓친 매출', 'S', 'view', 'new', ['186', '만 원', '안 온 예약 27건'], 'pay'],
+  ['c93', 'o2', '12달 예약·취소·안 옴', 'L', 'm12', 'same', 'cols12'],
+  ['c94', 'o2', '종류별 예약', 'M', 'view', 'same', 'rsvKinds'],
+  ['c96', 'o2', '예약을 며칠 전에 잡나요?', 'M', 'view', 'new', 'lead'],
+]
+const GROUPS = {
+  s1: ['summary', '알림·목표'], s2: ['summary', '흐름·비교·자료 확인'],
+  r1: ['revenue', '한눈에'], r2: ['revenue', '매출 나눠 보기'], r3: ['revenue', '왜 달라졌나·언제 많나'], r4: ['revenue', '비용·받은 돈'],
+  p1: ['patients', '신환·내원'], p2: ['patients', '어떤 환자가 오나'], p3: ['patients', '보험·자보'], p4: ['patients', '단골'],
+  t1: ['retention', '재방문'], t2: ['retention', '끝까지 다니나'], t3: ['retention', '다니는 환자·끊긴 환자'], t4: ['retention', '예약 지킴'],
+  x0: ['rx', '처방별'], x1: ['rx', '많이 한 치료'], x2: ['rx', '골라 보기'], x3: ['rx', '함께·다음에 받는 치료'], x4: ['rx', '아픈 부위'],
+  d1: ['people', '환자·매출'], d2: ['people', '진료·치료'],
+  o1: ['ops', '언제 붐비나'], o2: ['ops', '예약'],
+}
+const PER = { view: ['11월 한 달', ''], week: ['이번 주', 'fixed'], goalMonth: ['이번 달', 'fixed'], year: ['올해', 'fixed'], m12: ['최근 12달', 'fixed'], m6: ['최근 6달', 'fixed'], lastMonthNew: ['지난달 신환', 'fixed'], y3: ['최근 3년', 'fixed'], w5: ['최근 5주', 'fixed'] }
+
+/* 작은 그림(지어낸 값) */
+const rk = (rows, unit = '') => `<div class="rk">${rows.map(([l, v, w]) => `<div class="rk-row"><span class="rk-l">${l}</span><span class="rk-t"><span style="width:${w}%"></span></span><span class="rk-v">${v}${unit}</span></div>`).join('')}</div>`
+const cols = (vals, labels, nowLast = false) => { const mx = Math.max(...vals); return `<div class="cols">${vals.map((v, i) => `<i class="${nowLast && i === vals.length - 1 ? 'now' : ''}" style="height:${Math.max(4, Math.round(v / mx * 100))}%"></i>`).join('')}</div><div class="cols-x">${labels.map(l => `<span>${l}</span>`).join('')}</div>` }
+const stack = vals => { const mx = Math.max(...vals); return `<div class="cols">${vals.map((v, i) => { const h = Math.round(v / mx * 100); const n = 8 + (i * 7) % 5, f = 4 + (i * 3) % 3; return `<i style="height:${h}%;background:linear-gradient(to top, var(--st-h4) 0 ${n}%, var(--st-f90) ${n}% ${n + f}%, var(--st-ret) ${n + f}% 100%)"></i>` }).join('')}</div><div class="cols-x">${vals.map((_, i) => `<span>${i + 1}</span>`).join('')}</div>` }
+const M12 = ['12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월', '9월', '10월', '11월']
+const COL = ['var(--st-h4)', 'var(--st-f90)', 'var(--st-ret)', 'var(--st-ref)', 'var(--st-h2)']
+const sp = segs => `<div class="sp">${segs.map(([, w], i) => `<i style="width:${w}%;background:${COL[i]}"></i>`).join('')}</div><div class="sp-l">${segs.map(([l, w], i) => `<span><i style="background:${COL[i]}"></i>${l} ${w}%</span>`).join('')}</div>`
+const tbl = (head, rows) => `<div style="overflow-x:auto"><table class="tbl"><thead><tr>${head.map((h, i) => `<th class="${i ? '' : 'l'}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? '' : 'l'}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+const heat = (cols_, rows) => `<table class="heat"><thead><tr><th></th>${cols_.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, vs]) => `<tr><th>${l}</th>${vs.map(v => `<td class="h${Math.min(5, Math.floor(v / 12))}">${v}%</td>`).join('')}</tr>`).join('')}</tbody></table>`
+const big = (v, u, c) => `<p class="big">${v}<small>${u}</small></p>${c ? `<p class="cmp">${c === 'transfer' ? T.transfer : c === 'f90' ? T.f90 : c}</p>` : ''}`
+const VIZ = {
+  alerts: () => `<ul class="al"><li class="up"><i>↑</i><span><b>체외충격파</b> 이번 주 64건 · 평소보다 +22%</span></li><li class="down"><i>↓</i><span><b>신환</b> 이번 주 38명 · 평소보다 −17%</span></li><li class="up"><i>↑</i><span><b>도수치료</b> 이번 주 51건 · 평소보다 +16%</span></li></ul>`,
+  goal: () => `<div class="pg"><div><p class="pg-t"><span>매출</span><b>2,960만 원 / 1억 원</b></p><div class="pg-bar"><span style="width:30%"></span></div></div><div><p class="pg-t"><span>신환</span><b>61명 / 220명</b></p><div class="pg-bar"><span style="width:28%"></span></div></div></div>`,
+  goalGrp: () => `<div class="pg">${[['도수치료', '51 / 60건', 85], ['체외충격파', '64 / 70건', 91], ['주사', '88 / 110건', 80]].map(([l, v, w]) => `<div><p class="pg-t"><span>${l}</span><b>${v}</b></p><div class="pg-bar"><span style="width:${w}%"></span></div></div>`).join('')}</div>`,
+  nomiss: () => `<p class="textv"><b>빠진 날 없어요</b><br>진료한 25일 모두 내원·매출이 있어요.</p>`,
+  changes: () => rk([['체외충격파 건수', '+18%', 72], ['신환', '+6%', 30], ['도수치료 건수', '−9%', 40], ['총매출', '+4%', 22]]),
+  cols12: () => cols([210, 230, 198, 260, 251, 240, 233, 248, 262, 270, 266, 281], M12),
+  cols6: () => cols([3.1, 2.8, 3.4, 2.9, 2.6, 2.4], ['6월', '7월', '8월', '9월', '10월', '11월']),
+  peers: () => rk([['신환 수', '214명 · 보통 180명', 80], ['한 번 평균 진료비', '7.5만 · 보통 6.9만', 70], ['30일 안 다시 옴', '46% · 보통 41%', 60]]),
+  days: () => cols([3.1, 4.2, 4.0, 3.6, 4.4, 2.1, 3.9, 4.1, 3.8, 4.0, 4.6, 2.3, 4.0, 4.3, 3.7, 3.9, 4.5, 2.2, 3.8, 4.4, 4.1, 3.6, 4.2, 2.0, 4.1], Array.from({ length: 25 }, (_, i) => `${i + 1}`)),
+  paysplit: () => sp([['급여', 58], ['비급여', 39], ['기타', 3]]),
+  grpAmt: () => rk([['도수치료', '2,140만', 90], ['체외충격파', '1,610만', 68], ['주사', '980만', 41], ['물리치료', '620만', 26]]),
+  bands: () => rk([['1만 원 미만', '1,204건', 90], ['1만~3만 원', '640건', 48], ['3만~10만 원', '298건', 22], ['10만 원 넘게', '96건', 7]]),
+  why: () => rk([['내원 건수 달라짐', '+210만', 40], ['한 번에 낸 돈 달라짐', '+168만', 32]], ''),
+  week: () => cols([4.6, 4.1, 3.9, 4.0, 4.3, 2.2], ['월', '화', '수', '목', '금', '토']),
+  spread: () => rk([['위 10% 환자', '매출의 34%', 34], ['위 20% 환자', '매출의 52%', 52], ['위 50% 환자', '매출의 81%', 81]]),
+  matTbl: () => tbl(['치료', '매출', '재료비', '비율'], [['체외충격파', '1,610만', '96만', '6.0%'], ['주사', '980만', '210만', '21.4%'], ['C-arm 블록', '420만', '61만', '14.5%']]),
+  kinds: () => stack([92, 88, 94, 90, 97, 51, 89, 93, 91, 95, 99, 49, 90, 96, 92, 94, 98, 50, 91, 95, 93, 90, 96, 47, 94]) + `<div class="sp-l"><span><i style="background:var(--st-h4)"></i>신환</span><span><i style="background:var(--st-f90)"></i>90일초진</span><span><i style="background:var(--st-ret)"></i>재진</span></div>`,
+  rxSplit: () => tbl(['처방', '받은 사람', '신환', '재진'], [['ESWT 1부위', '118명', '41명', '77명'], ['도수 30분', '96명', '22명', '74명'], ['carm', '61명', '19명', '42명'], ['mm010 100/100', '58명', '12명', '46명']]),
+  mix: () => `<div class="tri"><div><h4>연령</h4>${rk([['50대', '228명', 80], ['60대', '201명', 70], ['40대', '166명', 58], ['70대', '120명', 42]])}</div><div><h4>보험</h4>${rk([['건강보험', '702명', 92], ['자동차보험', '61명', 9], ['의료급여', '28명', 4], ['산재', '9명', 1]])}</div><div><h4>동네</h4>${rk([['역삼동', '182명', 64], ['삼성동', '121명', 42], ['서초동', '97명', 34], ['잠실동', '66명', 23]])}</div></div>`,
+  sex: () => `<div class="stk"><div class="stk-row"><span>전체</span><div>${sp([['여성', 61], ['남성', 39]])}</div></div><div class="stk-row"><span>신환</span><div>${sp([['여성', 57], ['남성', 43]])}</div></div></div>`,
+  ageTbl: () => tbl(['나이·동네', '30일 안 다시 옴', '1명당 매출'], [['50대', '48%', '19.1만'], ['60대', '52%', '21.4만'], ['역삼동', '46%', '17.8만']]),
+  ageHeat: () => heat(['도수', '충격파', '주사', '물리'], [['40대', [38, 22, 18, 41]], ['50대', [31, 29, 24, 45]], ['60대', [19, 33, 36, 52]], ['70대', [8, 21, 44, 61]]]),
+  insTbl: () => tbl(['보험', '매출', '한 번 평균'], [['건강보험', '7,820만', '6.9만'], ['자동차보험', '1,240만', '15.2만'], ['의료급여', '310만', '4.1만']]),
+  auto: () => `<div class="stk"><div class="stk-row"><span>사람</span><b>61명</b></div><div class="stk-row"><span>내원</span><b>412건</b></div><div class="stk-row"><span>진료비</span><b>1,240만 원 · 매출의 12.8%</b></div></div>`,
+  tiers: () => tbl(['12달에 온 횟수', '사람', '매출'], [['1~2번', '58%', '19%'], ['3~9번', '31%', '38%'], ['10번 넘게', '11%', '43%']]),
+  revisit: () => rk([['7일 안', '28%', 28], ['14일 안', '37%', 37], ['30일 안', '46%', 46]]),
+  gapCols: () => cols([31, 22, 14, 9, 6, 4], ['1~3일', '4~7일', '8~14일', '15~21일', '22~30일', '30일 넘게']),
+  gapTbl: () => tbl(['치료', '가운데 날수', '사람'], [['체외충격파', '7일', '84명'], ['도수치료', '6일', '61명'], ['주사', '14일', '73명']]),
+  againTbl: () => tbl(['첫날 치료', '7일', '14일', '30일'], [['체외충격파', '31%', '44%', '55%'], ['도수치료', '36%', '48%', '58%'], ['주사', '12%', '24%', '39%']]),
+  dropTbl: () => tbl(['치료', '2번 이상', '5번 이상', '10번 이상'], [['체외충격파', '61%', '28%', '9%'], ['도수치료', '68%', '33%', '12%']]),
+  fate: () => rk([['다시 안 옴', '41%', 41], ['2~3번 옴', '33%', 33], ['4번 넘게 옴', '26%', 26]]),
+  nextDoc: () => sp([['같은 원장님', 52], ['다른 원장님', 9], ['안 옴', 39]]),
+  grpBars: () => rk([['도수치료', '214건', 88], ['체외충격파', '196건', 80], ['주사', '172건', 70], ['물리치료', '1,120건', 100]]),
+  flow: () => cols([310, 298, 305, 322, 318, 309, 301, 315, 330, 336, 329, 341], M12) + `<div class="sp-l"><span><i style="background:var(--st-h4)"></i>새로 온</span><span><i style="background:var(--st-f90)"></i>돌아온</span><span><i style="background:var(--st-ret)"></i>계속 다니는</span><span><i style="background:var(--st-ref)"></i>끊긴</span></div>`,
+  cohort: () => heat(['1달 뒤', '2달 뒤', '3달 뒤', '6달 뒤'], [['6월', [38, 24, 18, 11]], ['7월', [41, 26, 19, 12]], ['8월', [36, 22, 17, 0]], ['9월', [40, 25, 0, 0]]]),
+  keep: () => sp([['예약 날 앞뒤 3일 안에 옴', 78], ['안 옴', 22]]),
+  comeback: () => rk([['7일 안', '24%', 24], ['14일 안', '33%', 33], ['30일 안', '45%', 45]]),
+  rxAll: () => tbl(['처방', '받은 사람', '매출', '7일 안 다시 받음', '한 번만 받음'], [['ESWT 1부위', '118명', '1,240만', '31%', '22%'], ['도수 30분', '96명', '1,920만', '36%', '18%'], ['carm', '61명', '420만', '9%', '58%']]),
+  grpTrend: () => tbl(['치료', '신환', '재진', '앞 기간보다', '내원 100건마다'], [['도수치료', '22명', '192건', '+8%', '8.1건'], ['체외충격파', '41명', '155건', '+18%', '7.4건'], ['주사', '19명', '153건', '−4%', '6.5건']]),
+  pickTbl: () => tbl(['고른 처방', '건수', '신환', '재진'], [['ESWT 1부위', '196건', '41명', '155건'], ['CRYO 대관절', '48건', '9명', '39건']]),
+  together: () => heat(['도수', '충격파', '주사', '물리'], [['도수', [100, 21, 9, 64]], ['충격파', [23, 100, 12, 58]], ['주사', [8, 11, 100, 72]]]),
+  switchTbl: () => tbl(['첫날', '다음에 바꾼 치료', '비율'], [['물리치료', '체외충격파', '18%'], ['주사', '도수치료', '11%']]),
+  docTbl: () => tbl(['원장님', '환자', '내원', '신환', '매출'], [['원장 A', '702명', '1,402건', '131명', '5,620만'], ['원장 B', '498명', '918건', '83명', '4,064만'], ['합계', '1,163명', '2,320건', '214명', '9,684만']]),
+  docBlock: () => tbl(['원장님', '내원', 'Block', '물리치료', '둘 다'], [['원장 A', '1,402건', '9.8%', '46%', '3.1%'], ['원장 B', '918건', '6.2%', '49%', '1.9%']]),
+  docLines: () => rk([['원장 A', '18%', 18], ['원장 B', '24%', 24]]),
+  docGoal: () => `<div class="pg"><div><p class="pg-t"><span>원장 A 매출</span><b>1,720만 / 5,500만</b></p><div class="pg-bar"><span style="width:31%"></span></div></div><div><p class="pg-t"><span>원장 B 매출</span><b>1,240만 / 4,500만</b></p><div class="pg-bar"><span style="width:28%"></span></div></div></div>`,
+  docRevisit: () => tbl(['원장님', '7일', '14일', '30일'], [['원장 A', '30%', '39%', '48%'], ['원장 B', '25%', '34%', '43%']]),
+  docRx: () => heat(['도수', '충격파', '주사', '물리', 'C-arm'], [['원장 A', [11, 9, 5, 49, 3]], ['원장 B', [4, 6, 9, 46, 1]]]),
+  docRate: () => tbl(['원장님', '신환 주사', '재진 주사', '신환 도수', '재진 도수'], [['원장 A', '24%', '12%', '16%', '9%'], ['원장 B', '31%', '15%', '8%', '5%']]),
+  docWeeks: () => tbl(['원장님 · 묶음', '10/27주', '11/3주', '11/10주', '11/17주', '11/24주'], [['원장 A · 주사', '14%', '15%', '13%', '16%', '15%'], ['원장 B · 주사', '18%', '17%', '19%', '20%', '18%']]),
+  years: () => cols([248, 262, 281], ['2024년 11월', '2025년 11월', '2026년 11월']),
+  holiday: () => rk([['연휴 전날', '하루 118명', 92], ['연휴 다음 날', '하루 127명', 100], ['평소 날', '하루 93명', 73]]),
+  rsvKinds: () => tbl(['예약 종류', '예약', '안 온 비율'], [['도수', '212건', '6%'], ['충격파', '180건', '9%'], ['재진', '402건', '14%']]),
+  lead: () => rk([['당일', '21%', 21], ['1~3일 전', '44%', 44], ['4~7일 전', '25%', 25], ['8일 넘게', '10%', 10]]),
+}
+function cardHtml([id, , title, size, per, stt, viz, need]) {
+  const [pl, pc] = PER[per]
+  const head = `<div class="ch"><h3>${title}</h3><span class="ptag ${pc}">${pl}</span>${stt === 'new' ? ' <span class="mtag">새로 보임</span>' : stt === 'more' ? ' <span class="mtag">더 채워짐</span>' : ''}</div>`
+  if (stt.startsWith('later:')) return `<article class="card na">${head}<p class="cnote"><b>${T.later[0]}</b>${T.later[1]}</p></article>`
+  if (stt.startsWith('na:')) return `<article class="card na">${head}<p class="cnote"><b>${T.na}</b>${T.why[stt.slice(3)]}</p></article>`
+  if (S === 'partial' && need) { const [h, t] = T.need[need]; return `<article class="card">${head}<p class="cnote need"><b>${h}</b>${t}</p></article>` }
+  const body = Array.isArray(viz) ? big(...viz) : `<div class="viz">${VIZ[viz]()}</div>`
+  return `<article class="card ${stt === 'new' || stt === 'more' ? 'mark-new' : ''}">${head}${body}</article>`
+}
+function board() {
+  const counts = Object.fromEntries(TABS.map(([k]) => [k, C.filter(c => GROUPS[c[1]][0] === k).length]))
+  const tabs = `<div class="stabs" role="tablist" aria-label="통계 탭">${TABS.map(([k, n]) => `<button class="stab" role="tab" data-act="tab" data-k="${k}" aria-selected="${k === st.tab}">${n}<span class="n">${counts[k]}</span></button>`).join('')}<button class="stab" role="tab" aria-selected="false" data-act="tab" data-k="report">보고</button></div>`
+  if (st.tab === 'report') return tabs + `<div class="rep-pane">보고 탭은 지금 그대로예요. 고른 카드가 위 탭과 같은 숫자로 채워져요.</div>`
+  const groups = Object.entries(GROUPS).filter(([, [t]]) => t === st.tab)
+  const body = groups.map(([g, [, name]]) => {
+    const cards = C.filter(c => c[1] === g)
+    const rows = []
+    for (const c of cards) { const last = rows[rows.length - 1]; const cap = { S: 4, M: 2, L: 1 }[c[3]]; if (last && last.size === c[3] && last.items.length < cap) last.items.push(c); else rows.push({ size: c[3], items: [c] }) }
+    return `<section class="grp"><div class="grp-h"><h2>${name}</h2><span class="gc">${cards.length}개</span></div>${rows.map(r => `<div class="row ${r.size}">${r.items.map(cardHtml).join('')}</div>`).join('')}</section>`
+  }).join('')
+  return tabs + body
+}
+
+/* ───────── 합본 안 모습(시안 설명용) ───────── */
+function peek() {
+  const H = ['처방코드', '처방명칭', '유형', '차트번호', '성명', '투여량', '투여일수', '총투여량', '단가', '금액', '급/비', '처방일자', '주민번호', '전화번호', '휴대폰', '외래/입원', '원내/원외', '이메일', '우편번호', '주소', '주치의', '초재진구분', '주상병']
+  const BL = new Set(['유형', '투여량', '투여일수', '총투여량', '단가', '금액', '급/비', '주민번호', '전화번호', '휴대폰', '원내/원외', '이메일', '우편번호', '주상병'])
+  const rows = [
+    ['AA154', '초진진찰료', '', '10231', '김가나', '', '', '', '', '', '', '2026-11-03', '', '', '', '외래', '', '', '', '서울 강남구 역삼동', '원장 A', '신환', ''],
+    ['ESWT 1부위', '체외충격파 1부위', '', '10231', '김가나', '', '', '', '', '', '', '2026-11-03', '', '', '', '외래', '', '', '', '서울 강남구 역삼동', '원장 A', '신환', ''],
+    ['carm', 'C-arm 유도 신경차단', '', '8807', '이다라', '', '', '', '', '', '', '2026-11-03', '', '', '', '외래', '', '', '', '서울 서초구 서초동', '원장 B', '재진', ''],
+  ]
+  const xl = `<div class="xlw"><table class="xl"><tbody>
+    <tr><td class="rn">1</td><td colspan="23">환자별 소모 통계</td></tr>
+    <tr><td class="rn">2</td><td colspan="23">기간: 2026-11-01 ~ 2026-11-30</td></tr>
+    <tr><td class="rn">3</td><td colspan="23"></td></tr>
+    <tr class="hd"><td class="rn">4</td>${H.map(h => `<td>${h}</td>`).join('')}</tr>
+    ${rows.map((r, i) => `<tr><td class="rn">${5 + i}</td>${r.map((c, j) => `<td class="${BL.has(H[j]) ? 'blank' : ''}">${c}</td>`).join('')}</tr>`).join('')}
+  </tbody></table></div>`
+  const sheets = ['환자별 소모 통계', '내원', '환자', '처방 목록', '날 합계', '처방량', '합본 정보']
+  return `<section class="peek"><h3>시안 설명 · 받은 엑셀 안 (만들지 않음)</h3>
+    <div class="sheets">${sheets.map((s, i) => `<span class="${i ? '' : 'on'}">${s}</span>`).join('')}</div>${xl}
+    <p class="leg">첫 장은 비트 '환자별 소모 통계'와 같은 칸·차례·이름이에요. 빗금 칸은 의사랑 엑셀에 없거나(투여량·금액·상병 등) 일부러 비운 칸(주민번호·전화·휴대폰·이메일·우편번호)이에요. 주소는 동까지만 넣어요. 돈·나이·성별은 둘째 장부터 들어 있어요.</p></section>`
+}
+
+/* ───────── 화면 ───────── */
+const R = {
+  partial: [
+    { nm: '특정처방병명기록_11월.xls', kd: '처방 기록 (특정처방병명 기록) · 11월 1일 ~ 11월 30일' },
+    { nm: '처방목록.xls', kd: '처방 목록 (기초자료 처방) · 412개' },
+    { nm: '내원일별_아래_11월.xls', kd: '환자 목록 (내원일별환자현황 아래쪽 표) · 11월 1일 ~ 11월 30일' },
+    { nm: '내원일별_위_11월.xls', kd: '날 합계 (내원일별환자현황 위쪽 표) · 11월 한 달' },
+    { nm: '일일수입통계_1103.xls 외 24개', kd: '매출 합계 (일일수입통계 위쪽 표) · 11월 진료한 25일' },
+  ],
+  hapbon: [
+    { nm: '의사랑합본_20260901-20261031.xlsx', kd: '의사랑 합본 · 9월 1일 ~ 10월 31일' },
+    { nm: '의사랑합본_20261101-20261130.xlsx', kd: '의사랑 합본 · 11월 1일 ~ 11월 30일' },
+  ],
+}
+function render() {
+  const top = `<h1>통계</h1>${pline()}`
+  let box = '', after = ''
+  if (S === 'upload') {
+    box = openBox()
+    after = `<div style="margin-top:24px"><p style="font-size:18px;font-weight:600;color:var(--ink)">${T.empty[0]}</p><p style="margin-top:4px;color:var(--ink-2)">${T.empty[1]}</p></div>`
+  } else if (S === 'partial') {
+    box = openBox({ rows: R.partial, miss: [['환자별 수납 (일일수입통계 아래쪽 표)', '11월 3일~29일'], ['처방량 (기간별처방통계)', '11월 3일~29일']], merged: true })
+    after = board()
+  } else if (S === 'full') {
+    box = foldedBox(); after = board()
+  } else if (S === 'download') {
+    box = foldedBox({ done: T.hapDone('의사랑합본_20261101-20261130.xlsx') }) + peek(); after = board()
+  } else if (S === 'hapbon') {
+    box = foldedBox({ rows: R.hapbon }); after = board()
+  }
+  document.getElementById('main').innerHTML = top + box + after
+  document.getElementById('mlegend').hidden = S === 'upload'
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return
+  const a = t.dataset.act
+  if (a === 'tab') { st.tab = t.dataset.k; render() }
+  else if (a === 'guide') { const k = t.dataset.k; st.open.has(k) ? st.open.delete(k) : st.open.add(k); render() }
+  else if (a === 'help') { st.help = !st.help; render() }
+  else if (a === 'hap') { location.search = '?s=download' }
+})
+document.addEventListener('dragover', e => { if (e.target.closest('[data-drop]')) { e.preventDefault(); if (!st.drag) { st.drag = true; render() } } })
+document.addEventListener('dragleave', e => { if (st.drag && !e.relatedTarget) { st.drag = false; render() } })
+document.addEventListener('drop', e => { if (e.target.closest('[data-drop]')) { e.preventDefault(); location.search = '?s=partial' } })
+render()
+</script>
+</body>
+</html>
