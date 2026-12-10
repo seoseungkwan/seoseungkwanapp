@@ -38,8 +38,8 @@ type Props = {
 }
 
 // 시안 .ftab th · td(첫 칸 왼쪽 여백 없음)
-const TH = 'h-8 whitespace-nowrap border-b border-line px-2.5 text-left font-medium text-muted first:pl-0'
-const CELL = 'border-b border-line px-2.5 py-2 align-top first:pl-0'
+const TH = 'h-8 whitespace-nowrap border-b border-line px-2 text-left font-medium text-muted first:pl-0'
+const CELL = 'border-b border-line px-2 py-2 align-top first:pl-0'
 const NAME = `${CELL} text-left font-normal text-ink`
 const SUB = 'block text-caption text-muted'
 // 상태 점(시안 .stx i): ok 초록 · part 노랑 · none 회색
@@ -125,7 +125,7 @@ export function FileTable({ periodName, rows, open, onToggle, codes, onCopy, onN
                       onClick={() => onToggle(file.key)}
                     >
                       {opened ? UM_GUIDE_CLOSE : UM_GUIDE_OPEN}
-                      <Icon name="chev" size={14} className={`shrink-0 transition-transform ${opened ? 'rotate-180' : ''}`} />
+                      <Icon name="chev" size={14} className={`shrink-0 transition ${opened ? 'rotate-180' : ''}`} />
                     </button>
                   </td>
                 </tr>
@@ -136,7 +136,7 @@ export function FileTable({ periodName, rows, open, onToggle, codes, onCopy, onN
         </tbody>
         <tbody>
           <tr>
-            <td colSpan={4} className="pt-3.5 pb-1.5 text-caption font-semibold text-muted">
+            <td colSpan={4} className="pt-3 pb-1.5 text-caption font-semibold text-muted">
               {UM_LATER_CAP}
             </td>
           </tr>

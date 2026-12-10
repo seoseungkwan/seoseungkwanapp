@@ -19,8 +19,8 @@ export function HapbonBox({ merged, busy, line, onGet }: { merged: boolean; busy
     <div
       className={
         line
-          ? 'flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-control bg-canvas px-3.5 py-2.5'
-          : 'grid content-center gap-2 rounded-control bg-canvas px-4 py-3.5'
+          ? 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-canvas px-3 py-2'
+          : 'grid content-center gap-2 rounded-control bg-canvas px-4 py-3'
       }
     >
       <div>

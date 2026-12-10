@@ -41,7 +41,7 @@ function CopyCodes({ codes, onCopy, onNotice }: Pick<Props, 'codes' | 'onCopy' |
 export function GuideRow({ id, file, codes, onCopy, onNotice }: Props) {
   return (
     <tr id={id}>
-      <td colSpan={4} className="border-b border-line pr-2.5 pb-3">
+      <td colSpan={4} className="border-b border-line pr-2 pb-3">
         <div className="grid gap-1.5 rounded-control bg-canvas px-4 py-3">
           <h4 className="text-small font-semibold text-ink">{umGuideHead(file.uis)}</h4>
           <ol className="grid list-none gap-1">

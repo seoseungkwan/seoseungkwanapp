@@ -68,11 +68,11 @@ export type UisMergeBoxProps = {
 
 const ACCEPT = '.xls,.xlsx,.csv'
 // 통계 탭 흰 상자 + st 선(시안 .ubox)
-const BOX = 'grid min-w-0 gap-3.5 rounded-st-sm border border-st-line bg-surface px-5 py-4'
+const BOX = 'grid min-w-0 gap-3 rounded-st-sm border border-st-line bg-surface px-5 py-4'
 
 function ErpLine() {
   return (
-    <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3.5 py-2.5 text-small font-medium text-warning">
+    <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2 text-small font-medium text-warning">
       <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
       <span>{UM_ERP}</span>
     </p>
@@ -91,7 +91,7 @@ function PrivacyLine() {
 function WorkLine({ reading }: { reading: number | null }) {
   if (reading === null) return null
   return (
-    <p role="status" className="flex items-center gap-2.5 rounded-control bg-canvas px-4 py-3 text-body text-ink-2">
+    <p role="status" className="flex items-center gap-2 rounded-control bg-canvas px-4 py-3 text-body text-ink-2">
       <ReadSpin />
       {umReading(reading)}
     </p>
@@ -206,7 +206,7 @@ export function UisMergeBox({ look, periodName, rows, merge, onCopy, onNotice }:
               onClick={() => setHelpOpen((open) => !open)}
             >
               {helpOpen ? UM_HELP_CLOSE : UM_HELP_OPEN}
-              <Icon name="chev" size={14} className={`shrink-0 transition-transform ${helpOpen ? 'rotate-180' : ''}`} />
+              <Icon name="chev" size={14} className={`shrink-0 transition ${helpOpen ? 'rotate-180' : ''}`} />
             </button>
           </div>
           <p className="flex items-center gap-1.5 text-body font-medium text-positive">
@@ -215,7 +215,7 @@ export function UisMergeBox({ look, periodName, rows, merge, onCopy, onNotice }:
           </p>
           <ErpLine />
           {helpOpen && (
-            <div id={helpId} className="grid min-w-0 gap-3.5">
+            <div id={helpId} className="grid min-w-0 gap-3">
               <p className="max-w-[90ch] text-body text-ink-2">{UM_HELP}</p>
               {table}
               <PrivacyLine />
