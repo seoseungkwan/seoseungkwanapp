@@ -9,10 +9,14 @@ import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
 import { fieldPlace, neutralPhrases, overLearnLimit, personalHit, validatePhrases, type LearnRule, type LearnWait, type PhraseDiffRow, type PhraseError, type Phrases, type PhraseTab } from '@/lib/precheck/memo'
+import { emptyState } from '@/lib/precheck/memo/autoState'
 import { adminSavePhrases, readHospitalSettings, startHospitalSettings, writeHospitalSettings } from '@/lib/storage/claimSettings'
+import { answerMemoAsk, markMemoAutoSeen, readMemoAuto, resetMemoAuto, revertMemoAuto, setMemoAutoOn, type MemoAutoResult } from '@/lib/storage/memoAuto'
 import { readMemoBook } from '@/lib/storage/memoBook'
 import { supabaseBrowser } from '@/lib/supabase/browser'
+import type { MemoAutoState } from '@/types/memoAuto'
 import { buildCodeRows } from './codeCatalog'
+import { AutoTab, type AutoAnswerOutcome, type AutoLoad, type AutoRevertOutcome } from './phrases/AutoTab'
 import { BasicTab } from './phrases/BasicTab'
 import { BookTab, type BookState } from './phrases/BookTab'
 import { CodesTab, undecidedCodes } from './phrases/CodesTab'
@@ -51,6 +55,10 @@ import { ReadOnlyFields } from './ReadOnlyFields'
 // 학습이면 학습 묶음의 그 학습 줄, 칸을 못 찾거나 칸이 없으면 묶음으로만 내려간다. 주소 값은 SettingsPage의 phraseOpenOf가 정해진 키만 골라 준다
 // 학습의 글 칸(이름·줄 틀·새 문장·앞 줄 틀·차트에 쓴 말)에 전화·주민번호·메일 모양이 있으면(AC-9301.5) [저장]은 바뀐 부분 표로 가지 않고
 // 학습 묶음의 그 학습 줄을 강조하며 E-LEARN-PERSONAL 오류 칸이다(이 화면에는 진료가 없어 환자 이름·차트번호 목록 없이 글 모양만 본다)
+// 묶음 '저절로 바뀐 것'(memo-auto REQ-10713, design.md 11-4, 끝 묶음): 읽기가 끝나면 readMemoAuto를 한 번 읽어(보는 중이면 그 의원 줄) '새 n' 칩과 AutoTab에 준다.
+// 자기 의원 줄 모양이 틀리면 resetMemoAuto로 다시 쓴 줄, 보는 중 깨진 줄 · 읽기 실패는 오류 카드. 자기 의원이 이 묶음을 열면 안 본 바뀜을 본 것으로 적는다(보는 중은 적지 않음).
+// 이 묶음의 켜고 끄기 · [되돌리기] · 물음 답은 누르면 바로 저장이라 아래 저장 줄을 그리지 않는다. 되돌리기 · 답이 되면 받은 병원 문구로 칸 값을 바꾸되
+// 아직 저장 안 한 다른 칸 고침은 얹어 남긴다(withAllChanges). [저장]은 저장 전 설정을 before로 넘겨 사람이 정한 칸을 적는다(AC-10713.8)
 
 type Load = { kind: 'loading' } | { kind: 'failed' } | { kind: 'blocked' } | { kind: 'ready' }
 type Tab = PhraseTab
@@ -69,6 +77,7 @@ export const TABS: readonly { key: Tab; label: string }[] = [
   { key: 'try', label: '메모 시험' },
   { key: 'learn', label: '학습' },
   { key: 'book', label: '지난 메모' },
+  { key: 'auto', label: '저절로 바뀐 것' },
 ]
 
 const BASIC_KEYS = ['mark', 'sideStyle', 'cartilageSideLang', 'levelSep', 'lineJoin', 'drugWrap', 'drugUnit', 'drugQty']
@@ -168,6 +177,9 @@ function withAllChanges(now: Phrases, before: Phrases, after: Phrases, today: st
   return result
 }
 
+/** 안 본 저절로 바뀜(AC-10713.1): 프로그램이 바꾼 줄 가운데 기록 다시 시작 줄 · 본 줄을 뺀 것 */
+const unseenOf = (state: MemoAutoState) => state.changes.filter((change) => change.who === 'auto' && change.kind !== 'reset' && !change.seen)
+
 /** 주소로 연 칸 강조(2초, design.md 8절). 칸 묶음에 원래 없던 클래스만 더했다 뺀다 */
 const FLASH = ['rounded-control', 'bg-accent-soft', 'outline-2', 'outline-offset-2', 'outline-accent'] as const
 const FLASH_MS = 2000
@@ -246,6 +258,11 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
   const bookAsked = useRef(false)
   /** 처방코드 묶음을 열 때 찾기 칸에 넣을 코드([이 코드 문구 고치기], AC-10504.5) */
   const [find, setFind] = useState<string | null>(null)
+  /** 메모 설정 저절로 맞추기 기록(memo-auto AC-10713) */
+  const [auto, setAuto] = useState<AutoLoad>({ kind: 'loading' })
+  const autoAsked = useRef(false)
+  /** 본 것으로 적으려 한 바뀜 번호(한 번만 적는다) */
+  const seenAsked = useRef(new Set<string>())
 
   const read = useCallback(async () => {
     setLoad({ kind: 'loading' })
@@ -285,6 +302,43 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
     bookAsked.current = true
     void readBook()
   }, [load.kind, readBook])
+
+  /** 저절로 맞추기 기록 읽기(AC-10713.7): 줄 없음 = 빈 기록, 자기 의원 깨진 줄 = 다시 쓴 줄, 보는 중 깨진 줄 · 실패 = 오류 카드 */
+  const readAuto = useCallback(async () => {
+    setAuto({ kind: 'loading' })
+    try {
+      const sb = supabaseBrowser()
+      const got = await readMemoAuto(sb)
+      if (got === 'broken' && viewing) throw new Error('broken')
+      const state = got === 'broken' ? await resetMemoAuto(sb, today) : got
+      setAuto({ kind: 'ready', state: state ?? emptyState() })
+    } catch {
+      setAuto({ kind: 'failed' })
+    }
+  }, [viewing, today])
+
+  // 저절로 맞추기 기록도 병원 문구 읽기가 처음 끝났을 때 한 번 읽는다('새 n' 칩)
+  useEffect(() => {
+    if (load.kind !== 'ready' || autoAsked.current) return
+    autoAsked.current = true
+    void readAuto()
+  }, [load.kind, readAuto])
+
+  // 자기 의원이 이 묶음을 열면 안 본 바뀜을 본 것으로 적는다(AC-10713.7). 보는 중은 적지 않는다. 실패 · 'done'은 조용히 그대로
+  useEffect(() => {
+    if (tab !== 'auto' || viewing || auto.kind !== 'ready') return
+    const ids = unseenOf(auto.state)
+      .map((change) => change.id)
+      .filter((id) => !seenAsked.current.has(id))
+    if (ids.length === 0) return
+    for (const id of ids) seenAsked.current.add(id)
+    markMemoAutoSeen(supabaseBrowser(), ids).then(
+      (result) => {
+        if (result !== 'done') setAuto({ kind: 'ready', state: result.state })
+      },
+      () => {},
+    )
+  }, [tab, viewing, auto])
 
   const { open: openCatalog } = catalog
   useEffect(() => {
@@ -353,6 +407,58 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
     const key = TABS[moves[event.key]].key
     pickTab(key)
     tabRefs.current[key]?.focus()
+  }
+
+  /**
+   * 저절로 맞추기 단추가 저장한 결과(AC-10713.6): 기록을 바꾸고, 받은 병원 문구를 이제 서버와 맞춘 값으로 둔다.
+   * 칸 값은 받은 값 위에 아직 저장 안 한 고침(그때 읽은 값 → 지금 칸 값)만 얹는다. 열려 있던 비교 표는 옛 값이라 닫는다
+   */
+  const takeAuto = (result: MemoAutoResult) => {
+    setAuto({ kind: 'ready', state: result.state })
+    const checked = validatePhrases(result.phrases)
+    const before = opened.current
+    if (!checked.ok || !before) return
+    opened.current = checked.value
+    setSaved(checked.value)
+    setConfirm(null)
+    setDraft((current) => (current ? withAllChanges(checked.value, before, current, today) : current))
+  }
+
+  /** 그사이 다른 PC가 한 일('done')이면 기록만 조용히 다시 읽는다(실패는 그대로 둔다) */
+  const rereadAuto = async () => {
+    try {
+      const got = await readMemoAuto(supabaseBrowser())
+      if (got !== 'broken') setAuto({ kind: 'ready', state: got ?? emptyState() })
+    } catch {
+      // 지금 기록 그대로
+    }
+  }
+
+  /** 스위치(AC-10713.2): 바로 setMemoAutoOn(줄이 없으면 새 줄). 실패는 AutoTab이 오류 카드로 */
+  const toggleAuto = async (on: boolean) => {
+    takeAuto(await setMemoAutoOn(supabaseBrowser(), on))
+  }
+
+  /** [되돌리기](AC-10713.6): 바로 revertMemoAuto */
+  const revertAuto = async (id: string): Promise<AutoRevertOutcome> => {
+    const result = await revertMemoAuto(supabaseBrowser(), id)
+    if (typeof result === 'string') {
+      if (result === 'done') void rereadAuto()
+      return result
+    }
+    takeAuto(result)
+    return 'ok'
+  }
+
+  /** 물음 답(AC-10713.6): 바로 answerMemoAsk */
+  const answerAuto = async (id: string, pick: 'a' | 'b'): Promise<AutoAnswerOutcome> => {
+    const result = await answerMemoAsk(supabaseBrowser(), id, pick)
+    if (result === 'done') {
+      void rereadAuto()
+      return 'done'
+    }
+    takeAuto(result)
+    return 'ok'
   }
 
   /** [기본 문구로 바로 시작](AC-6607.2): 중립 기본 문구로 줄을 만들거나(있으면 문구만 바꾼다) 다른 창이 만든 줄을 쓰고, 다시 읽어 '기본' 묶음을 연다 */
@@ -440,9 +546,10 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
         setErrors(merged.errors)
         return
       }
-      // 보는 중이면 그 의원 phrases만 정의자 함수로(AC-10505.2), 아니면 지금처럼 내 줄에 상병 연결표와 함께
-      if (viewing) await adminSavePhrases(sb, merged.value)
-      else await writeHospitalSettings(sb, { phrases: merged.value, dxLinks: now.dxLinks })
+      // 보는 중이면 그 의원 phrases만 정의자 함수로(AC-10505.2), 아니면 지금처럼 내 줄에 상병 연결표와 함께.
+      // 저장 전 설정(그때 다시 읽은 값)을 before로 넘겨 사람이 정한 칸을 적는다(memo-auto AC-10713.8)
+      if (viewing) await adminSavePhrases(sb, merged.value, { before: latest.value })
+      else await writeHospitalSettings(sb, { phrases: merged.value, dxLinks: now.dxLinks }, { before: latest.value })
       opened.current = merged.value
       setSaved(merged.value)
       // 저장하는 동안 더 고친 것은 남긴다
@@ -456,6 +563,7 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
   }
 
   const unplaced = errors.filter((error) => tabOf(error.path) === null)
+  const unseen = auto.kind === 'ready' ? unseenOf(auto.state).length : 0
 
   return (
     <section aria-labelledby="hospital-phrases-title" className={`${ds.panel} flex flex-col gap-4 p-5 max-md:p-4`}>
@@ -529,12 +637,21 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
                       <span className="sr-only">처방 묶음 {book.book.groups.length}개</span>
                     </>
                   )}
+                  {t.key === 'auto' && unseen > 0 && (
+                    <>
+                      {' '}
+                      <span aria-hidden="true" className={ds.chip.warning}>
+                        새 {unseen}
+                      </span>
+                      <span className="sr-only">안 본 바뀜 {unseen}개</span>
+                    </>
+                  )}
                 </button>
               )
             })}
           </div>
           <div ref={panelRef} role="tabpanel" id={panelId} aria-labelledby={tabId(tab)}>
-            {tab !== 'codes' && tab !== 'try' && tab !== 'book' && (
+            {tab !== 'codes' && tab !== 'try' && tab !== 'book' && tab !== 'auto' && (
               <ReadOnlyFields>
                 {tab === 'basic' && <BasicTab draft={draft} errors={errors} onChange={update} />}
                 {tab === 'proc' && <ProcTab draft={draft} errors={errors} onChange={update} />}
@@ -547,38 +664,54 @@ export function HospitalPhrases({ open = null }: { open?: PhraseOpen | null } = 
             {tab === 'codes' && <CodesTab draft={draft} saved={saved ?? draft} errors={errors} onChange={update} days={catalog.days} state={catalog.state} today={today} onRetry={catalog.retry} find={find} />}
             {tab === 'try' && <TryTab draft={draft} text={tryText} onText={setTryText} />}
             {tab === 'book' && <BookTab state={book} viewingName={viewing?.name ?? null} onRetry={() => void readBook()} onOpenCode={openCode} />}
+            {tab === 'auto' && (
+              <AutoTab
+                load={auto}
+                today={today}
+                onRetry={() => void readAuto()}
+                onToggle={toggleAuto}
+                onRevert={revertAuto}
+                onAnswer={answerAuto}
+                onOpenProc={() => pickTab('proc')}
+              />
+            )}
           </div>
-          {confirm && (
-            <SaveDiff
-              rows={confirm.rows}
-              busy={saving}
-              title={viewing ? `${viewing.name} 병원 문구에 저장할까요?` : undefined}
-              onConfirm={() => void save(confirm.value)}
-              onCancel={() => setConfirm(null)}
-            />
-          )}
-          {errors.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <p className={ds.fieldError}>틀린 칸이 {errors.length}개 있어요. 칸 아래 글을 보고 고쳐 주세요.</p>
-              <ErrorList errors={unplaced} />
-            </div>
-          )}
-          {personal && <ErrorCard code="E-LEARN-PERSONAL" />}
-          {saveFailed && <ErrorCard code="E-SETTINGS-FAILED" />}
-          <WriteOnly>
-            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-              <button type="button" className={ds.button.primary} aria-busy={saving || undefined} onClick={askSave}>
-                {saveFailed ? '다시 저장' : '저장'}
-              </button>
-              {viewing && <span className="text-caption text-muted">{`${viewing.name} 설정으로 저장돼요.`}</span>}
-              {nothing && <span role="status" className="text-small text-ink-2">바뀐 것이 없어요</span>}
-              {savedNote && (
-                <span role="status" className="text-small text-ink-2">
-                  {viewing ? `저장했어요. ${viewing.name}${josa(viewing.name, '이/가')} 다음에 만드는 메모부터 바뀌어요.` : '저장했어요. 다음에 만드는 메모부터 바뀌어요.'}
-                </span>
+          {/* '저절로 바뀐 것' 묶음은 누르면 바로 저장이라 아래 저장 줄(비교 표 · 오류 · [저장])을 그리지 않는다(design.md 11-4) */}
+          {tab !== 'auto' && (
+            <>
+              {confirm && (
+                <SaveDiff
+                  rows={confirm.rows}
+                  busy={saving}
+                  title={viewing ? `${viewing.name} 병원 문구에 저장할까요?` : undefined}
+                  onConfirm={() => void save(confirm.value)}
+                  onCancel={() => setConfirm(null)}
+                />
               )}
-            </div>
-          </WriteOnly>
+              {errors.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className={ds.fieldError}>틀린 칸이 {errors.length}개 있어요. 칸 아래 글을 보고 고쳐 주세요.</p>
+                  <ErrorList errors={unplaced} />
+                </div>
+              )}
+              {personal && <ErrorCard code="E-LEARN-PERSONAL" />}
+              {saveFailed && <ErrorCard code="E-SETTINGS-FAILED" />}
+              <WriteOnly>
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                  <button type="button" className={ds.button.primary} aria-busy={saving || undefined} onClick={askSave}>
+                    {saveFailed ? '다시 저장' : '저장'}
+                  </button>
+                  {viewing && <span className="text-caption text-muted">{`${viewing.name} 설정으로 저장돼요.`}</span>}
+                  {nothing && <span role="status" className="text-small text-ink-2">바뀐 것이 없어요</span>}
+                  {savedNote && (
+                    <span role="status" className="text-small text-ink-2">
+                      {viewing ? `저장했어요. ${viewing.name}${josa(viewing.name, '이/가')} 다음에 만드는 메모부터 바뀌어요.` : '저장했어요. 다음에 만드는 메모부터 바뀌어요.'}
+                    </span>
+                  )}
+                </div>
+              </WriteOnly>
+            </>
+          )}
         </ViewWritable>
       )}
     </section>

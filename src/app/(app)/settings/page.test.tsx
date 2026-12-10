@@ -285,7 +285,7 @@ describe('AC-9306.2 주소로 병원 문구 탭·칸 열기', () => {
 
   it('AC-9306.2: 탭은 병원 문구 탭 키만 받는다(모르는 키·여럿·물려받은 이름이면 null)', () => {
     expect(phraseOpenOf({})).toBeNull()
-    for (const tab of ['basic', 'proc', 'codes', 'rules', 'reason', 'words', 'try', 'learn']) expect(phraseOpenOf({ ptab: tab }), tab).toEqual({ tab })
+    for (const tab of ['basic', 'proc', 'codes', 'rules', 'reason', 'words', 'try', 'learn', 'book', 'auto']) expect(phraseOpenOf({ ptab: tab }), tab).toEqual({ tab })
     expect(phraseOpenOf({ ptab: 'nope' })).toBeNull()
     expect(phraseOpenOf({ ptab: ['proc', 'reason'] })).toBeNull()
     expect(phraseOpenOf({ ptab: '__proto__' })).toBeNull()
@@ -302,6 +302,16 @@ describe('AC-9306.2 주소로 병원 문구 탭·칸 열기', () => {
     expect(phraseOpenOf({ ptab: 'proc', field: 'byRegion.nope' })).toEqual({ tab: 'proc' })
     expect(phraseOpenOf({ ptab: 'proc', field: ['ts', 'main'] })).toEqual({ tab: 'proc' })
     expect(phraseOpenOf({ ptab: 'proc', field: `byProc.${'가'.repeat(80)}` })).toEqual({ tab: 'proc' })
+  })
+
+  it("AC-10713.1: /settings?ptab=auto는 병원 문구 '저절로 바뀐 것' 묶음으로 바로 연다(칸 · 학습 번호는 버린다)", async () => {
+    expect((await route({ ptab: 'auto' })).props.open).toEqual({ tab: 'auto' })
+    expect(phraseOpenOf({ ptab: 'auto', field: 'ts', learn: 'l0000abcd' })).toEqual({ tab: 'auto' })
+  })
+
+  it("AC-10717.8: 기본 탭 '한 줄 문장 틀' 칸(sentence)은 기본 탭 주소에서만 받는다", () => {
+    expect(phraseOpenOf({ ptab: 'basic', field: 'sentence' })).toEqual({ tab: 'basic', field: 'sentence' })
+    expect(phraseOpenOf({ ptab: 'proc', field: 'sentence' })).toEqual({ tab: 'proc' })
   })
 
   it("AC-9306.2: 학습 번호는 학습 탭에서 'l' + 16진수 8자 모양일 때만 받는다(환자 값 모양은 버린다)", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RxLine, Visit } from '@/types/precheck'
 import { explainLines, FIELD_PLACE, fieldPlace, fullText, ourClinicPhrases, PHRASE_TAB_LABELS, prepareVisit, type Phrases } from './index'
+import { emptyState, noteHand } from './autoState'
 
 // 메모 줄마다 출처(claim-learn REQ-9306, design.md 8절). 차트·메모 글은 지어낸 값이다
 
@@ -66,9 +67,20 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
     ])
   })
 
-  it('AC-9306.1·AC-10504.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고(끝 탭은 memo-book의 지난 메모), 모르는 칸은 null이다', () => {
-    expect(PHRASE_TAB_LABELS).toEqual({ basic: '기본', proc: '시술별 문구와 약', codes: '처방코드', rules: '표기 규칙', reason: '사유 문장', words: '차트 줄임말', try: '메모 시험', learn: '학습', book: '지난 메모' })
-    expect(Object.keys(PHRASE_TAB_LABELS).at(-1)).toBe('book')
+  it('AC-9306.1·AC-10504.1·AC-10713.1: 칸 표(FIELD_PLACE)는 설정 화면 탭·칸 이름이고(지난 메모 뒤 끝 탭은 memo-auto의 저절로 바뀐 것), 모르는 칸은 null이다', () => {
+    expect(PHRASE_TAB_LABELS).toEqual({
+      basic: '기본',
+      proc: '시술별 문구와 약',
+      codes: '처방코드',
+      rules: '표기 규칙',
+      reason: '사유 문장',
+      words: '차트 줄임말',
+      try: '메모 시험',
+      learn: '학습',
+      book: '지난 메모',
+      auto: '저절로 바뀐 것',
+    })
+    expect(Object.keys(PHRASE_TAB_LABELS).slice(-2)).toEqual(['book', 'auto'])
     expect(FIELD_PLACE.ts).toEqual({ ...PROC, label: '건초내주사' })
     expect(FIELD_PLACE.tsWords).toEqual({ ...PROC, label: '건초내주사로 알아볼 차트 말' })
     expect(FIELD_PLACE.itv).toEqual({ tab: 'reason', tabLabel: '사유 문장', label: '주사 간격 사유' })
@@ -76,6 +88,24 @@ describe('REQ-9306 [왜 이렇게?] 줄마다 출처', () => {
     expect(fieldPlace('byProc.MBB')).toEqual({ ...PROC, label: 'MBB' })
     expect(fieldPlace('CODEMAP.KK062.memo')).toEqual({ tab: 'codes', tabLabel: '처방코드', label: 'KK062 코드별 메모 문구' })
     for (const field of ['nope', 'byRegion.moon', 'CODEMAP.KK062', '__proto__']) expect(fieldPlace(field)).toBeNull()
+  })
+
+  it("AC-10717.8: 칸 경로 /TPL/sentence(키 sentence)는 기본 탭 '한 줄 문장 틀'이다", () => {
+    const BASIC = { tab: 'basic', tabLabel: '기본', label: '한 줄 문장 틀' }
+    expect(FIELD_PLACE.sentence).toEqual(BASIC)
+    expect(fieldPlace('sentence')).toEqual(BASIC)
+    // 바뀜 · 물음의 무엇 이름은 칸 경로 /TPL/sentence를 fieldPlace로 찾는다(autoState noteHand — 그 밖 TPL 칸은 '글 모양' · 칸 이름)
+    const before = clinic()
+    const after = clinic((p) => {
+      p.TPL.sentence = '{좌우} {시술목록} 시행함'
+    })
+    const [change] = noteHand(before, after, emptyState(), 'settings', '2026-12-10').changes
+    expect(change).toMatchObject({ kind: 'shape', label: '글 모양', what: '한 줄 문장 틀', edits: [{ path: '/TPL/sentence' }] })
+  })
+
+  it('AC-10713.1: 끝 탭 auto(저절로 바뀐 것)에는 칸이 없어 FIELD_PLACE에 그 탭 칸이 없다', () => {
+    expect(Object.values(FIELD_PLACE).filter((place) => place.tab === 'auto')).toEqual([])
+    expect(fieldPlace('auto')).toBeNull()
   })
 
   it('AC-9306.3: 출처를 찾아도 메모 글은 그대로이고, 줄은 메모의 빈 줄 아닌 줄 그대로다', () => {
