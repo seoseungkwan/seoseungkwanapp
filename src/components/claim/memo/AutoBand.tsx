@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
+import { Icon, type IconName } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { josa } from '@/lib/calendar/josa'
 import { askAnswered, askButtons, askQuestion, firstLine, fixedText, num, whyText } from '@/lib/precheck/memo/autoText'
@@ -43,8 +44,9 @@ const SETTINGS_NAME = '설정 › 병원 문구 › 저절로 바뀐 것'
 const NOT_REVERTED = '그 뒤에 이 칸을 고쳐서 되돌리지 않았어요.'
 
 // 띠 모양(시안 .mband · .mb-head · .row4 · .row3 · .mb-foot을 토큰으로)
-const BAND = 'min-w-0 rounded-control border border-line bg-surface'
-const HEAD = 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control px-4 py-2 text-small text-ink'
+const BAND = 'min-w-0 overflow-clip rounded-control border border-line bg-surface'
+// 모서리는 띠(BAND)가 잘라 준다 — 머리는 모서리 없이(열린 띠도 아래 줄과 이어짐)
+const HEAD = 'flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 text-small text-ink'
 const HEAD_BLUE = `${HEAD} bg-accent-soft`
 const HEAD_WARN = `${HEAD} bg-warning-soft`
 const HEAD_TEXT = 'min-w-0 flex-1 basis-96'
@@ -55,52 +57,13 @@ const FOOT = 'border-t border-line bg-canvas px-4 py-2 text-caption text-muted'
 const LINK = 'font-medium text-accent-strong underline-offset-3 hover:underline'
 const DONE = 'text-right text-caption text-ink-2'
 
-/** 띠 기호(시안 I.tune · I.help · I.warn · I.info 그대로, 24 칸). 늘 꾸밈이고 색은 놓는 자리가 정한다 */
-const GLYPHS = {
-  tune: (
-    <>
-      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
-      <circle cx="15" cy="7" r="2" />
-      <circle cx="9" cy="17" r="2" />
-    </>
-  ),
-  help: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6" />
-      <path d="M12 17h.01" />
-    </>
-  ),
-  warn: (
-    <>
-      <path d="M12 3.5 2.5 20h19L12 3.5z" />
-      <path d="M12 10v4.5M12 17.2h.01" />
-    </>
-  ),
-  info: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v5.5M12 7.8h.01" />
-    </>
-  ),
-} as const
+/** 띠 기호: 공용 Icon(AC-408.2 — 청구 소스는 직접 그린 svg를 쓰지 않음). 시안 tune · help · warn · info를 가까운 공용 그림으로. 늘 꾸밈이고 색은 놓는 자리가 정한다 */
+const GLYPHS = { tune: 'reload', help: 'info', warn: 'alert', info: 'info' } as const satisfies Record<string, IconName>
 function Glyph({ name, className }: { name: keyof typeof GLYPHS; className: string }) {
   return (
-    <svg
-      aria-hidden="true"
-      data-icon={name}
-      className={`shrink-0 ${className}`}
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {GLYPHS[name]}
-    </svg>
+    <span data-icon={name} className={`inline-flex shrink-0 ${className}`}>
+      <Icon name={GLYPHS[name]} />
+    </span>
   )
 }
 
@@ -309,7 +272,7 @@ export function AutoBand({
     const left = state.asks.filter((ask) => !ask.answer && !(asks[ask.id] && 'pick' in asks[ask.id]!)).length
     bands.push(
       <section key="asks" aria-label="메모 설정 물음" className={BAND}>
-        <div className={`${HEAD_BLUE} rounded-b-none`}>
+        <div className={HEAD_BLUE}>
           <Glyph name="help" className="text-accent-strong" />
           <p className={HEAD_TEXT}>
             <b className="font-semibold">{`메모 설정을 정해 주세요 · ${left > 0 ? `물음 ${left}개` : '다 정했어요'}`}</b>
@@ -350,7 +313,7 @@ export function AutoBand({
       const isOpen = open.changed
       bands.push(
         <section key="changed" aria-label="바뀐 메모 설정" className={BAND}>
-          <div className={`${HEAD_BLUE} ${isOpen ? 'rounded-b-none' : ''}`}>
+          <div className={HEAD_BLUE}>
             <Glyph name="tune" className="text-accent-strong" />
             <p className={HEAD_TEXT}>
               <Lead text={`이번 불러오기부터 메모 설정 ${num(changed.length)}개가 바뀌었어요. 직원이 여러 번 똑같이 고친 것을 넣었어요. 넣어서 그대로 나오는 메모가 줄지 않을 때만 넣어요.`} />
@@ -390,7 +353,7 @@ export function AutoBand({
       const more = first.changes.length - SHOWN
       bands.push(
         <section key="first" aria-label="처음 만든 메모 설정" className={BAND}>
-          <div className={`${HEAD_BLUE} ${isOpen ? 'rounded-b-none' : ''}`}>
+          <div className={HEAD_BLUE}>
             <Glyph name="tune" className="text-accent-strong" />
             <p className={HEAD_TEXT}>
               <Lead text={firstLine(first.eval)} />

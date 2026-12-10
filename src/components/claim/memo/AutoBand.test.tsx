@@ -372,7 +372,7 @@ describe('AC-10711.8 청구 기준 경고 띠', () => {
     for (const band of bands) {
       const head = band.firstElementChild as HTMLElement
       expect(head.className.split(/\s+/)).toContain('bg-warning-soft')
-      expect(head.querySelector('svg[data-icon="warn"]')).not.toBeNull()
+      expect(head.querySelector('[data-icon="warn"] svg')).not.toBeNull()
     }
   })
 })
