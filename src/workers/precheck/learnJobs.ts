@@ -1,6 +1,8 @@
-import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LineOrigin, type SlotWords } from '@/lib/precheck/memo/learn'
+import { drugRoles, type DrugRole } from '@/lib/precheck/drugRoles'
+import { applyLearned, learnLines, lineSlots, LEARN_REGIONS, regionLabel, slotWords, toPattern, type AutoLearnInput, type LearnContext, type LearnDraftLine, type LearnSkip, type LineOrigin, type SlotKey, type SlotWords } from '@/lib/precheck/memo/learn'
 import type { LearnRule, LearnWhen, LineFact, MemoCode, MemoVisit, Phrases } from '@/lib/precheck/memo/types'
-import type { FirstLearnBit, FirstLearnKind, LearnedTag, Visit, VisitMemo } from '@/types/precheck'
+import type { ValueKind } from '@/types/memoAuto'
+import type { ClaimMonth, FirstLearnBit, FirstLearnKind, LearnedTag, Tables, Visit, VisitMemo } from '@/types/precheck'
 
 // 청구 메모 학습의 Worker 쪽 셈(specs/claim-learn design.md 4·5·5-1·7절) [환자 자료 구역]. 순수 함수만 있다: 메시지를 받고 보내는 것은 jobs.ts다.
 // 학습은 엔진 글 위에 덧씌운다. 엔진 글·학습 글·출처는 진료마다 Worker 메모리에만 있다
@@ -178,6 +180,50 @@ export function learnInput(learn: VisitLearn, shown: string, edited: string, set
 /** 학습 창의 줄 차이(AC-9301.2): 저절로 학습과 같은 셈 */
 export function draftLines(learn: VisitLearn, shown: string, edited: string, setup: LearnSetup, extra: LearnInputExtra = {}): LearnDraftLine[] {
   return learnLines(learnInput(learn, shown, edited, setup, extra))
+}
+
+/** 값만 고친 줄로 세는 건너뜀(autoLearn valueOnly와 같은 셋): 값만 · 두 값 · 약 넣음 */
+const VALUE_SKIPS: ReadonlySet<LearnSkip> = new Set<LearnSkip>(['value', 'many', 'drug'])
+/** 약 이름 견주기 글(learn.ts 약 넣음 셈과 같은 꼴): 빈칸을 떼고 소문자 */
+const squashed = (text: string) => text.replace(/\s+/g, '').toLowerCase()
+
+/**
+ * 값만 고친 줄의 다른 칸 종류(specs/memo-auto AC-10707.4): 값만 · 두 값 · 약 넣음으로 학습하지 않은 줄마다 옛 줄 · 새 줄의 바뀌는 칸(좌우 · 부위 · 레벨)이
+ * 다르면 그 칸, 그 진료 약 이름(2자 이상)이 한쪽에만 있으면 '약'. 나온 차례로 겹침 없이. 글 · 값은 싣지 않는다(종류만)
+ */
+export function valueKindsOf(lines: readonly LearnDraftLine[], words: SlotWords, drugs: readonly string[]): ValueKind[] {
+  const names = [...new Set(drugs.map(squashed).filter((name) => name.length >= 2))]
+  const out: ValueKind[] = []
+  const add = (kind: ValueKind) => {
+    if (!out.includes(kind)) out.push(kind)
+  }
+  for (const line of lines) {
+    if (!line.skip || !VALUE_SKIPS.has(line.skip)) continue
+    if (line.old.trim() && line.new.trim()) {
+      const before = lineSlots(line.old, words)
+      const after = lineSlots(line.new, words)
+      for (const key of new Set([...Object.keys(before), ...Object.keys(after)] as SlotKey[])) if (before[key] !== after[key]) add(key)
+    }
+    const old = squashed(line.old)
+    const next = squashed(line.new)
+    if (names.some((name) => old.includes(name) !== next.includes(name))) add('약')
+  }
+  return out
+}
+
+/** 약 역할 표와 처방 목록의 연골주사 약 이름(clinic-profile design.md 10·11절). 점검(runRules 넷째 값) · 메모(tables.roles · cartilageNames) · 저절로 맞추기(memo-auto)가 같은 표를 쓴다 */
+export type DrugTables = { roles: Map<string, DrugRole | 'none'>; cartilageNames: string[] }
+
+/**
+ * 처방코드(대문자) → 역할: 처방코드 탭에서 고른 역할 → 처방 목록 보험코드의 성분(AC-6608.2). 병원 문구가 검사를 지나지 못하면 고른 역할 없이 성분만 본다.
+ * 지운 코드(CODEMAP_DEL)의 역할은 쓰지 않는다(메모 엔진처럼 사전에 없는 코드다). 연골주사 약 이름은 처방 목록에서 역할이 연골주사인 줄의 이름이고 쓰는 약(유효)이 먼저다(AC-6609.1)
+ */
+export function drugTablesOf(month: ClaimMonth, tables: Tables, phrases: Phrases | null): DrugTables {
+  const deleted = new Set(phrases?.CODEMAP_DEL ?? [])
+  const codemap = Object.fromEntries(Object.entries(phrases?.CODEMAP ?? {}).filter(([code]) => !deleted.has(code)))
+  const roles = drugRoles(month.catalog, tables.drugInfo ?? { map: {} }, codemap)
+  const cartilage = month.catalog.codes.filter((row) => roles.get(row.code.toUpperCase()) === 'cartilage')
+  return { roles, cartilageNames: [...cartilage.filter((row) => row.active), ...cartilage.filter((row) => !row.active)].map((row) => row.name) }
 }
 
 /** 처음 학습 종류 열쇠(design.md 7절): 시술 코드(정렬) + '|' + 부위 키(정렬), 120자까지 */
