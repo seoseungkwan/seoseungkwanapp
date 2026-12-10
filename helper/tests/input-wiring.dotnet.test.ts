@@ -127,13 +127,14 @@ describe('REQ-035 도우미 배선 (글자·빌드)', () => {
   // 0.17.0 = 0.16.1 + stats.rows v6 처방 양 줄 doses(room-rx TASK-1). 새 명령 없음, MIN은 그대로 0.3.0
   // 0.18.0 = 0.17.0 + stats.rows v7 성별·상병·비급여 줄 sexes·dx·nonPays(stats-board TASK-5). 새 명령 없음, MIN은 그대로 0.3.0, 새 최소 판 BOARD_HELPER 0.18.0
   // 0.18.1 = 0.18.0 + 정상수납 매출 셋 OPTION (HASH JOIN)(stats-board TASK-49). 새 명령 · 새 칸 없음, MIN · BOARD는 그대로
-  // 0.19.0 = 0.18.2 + 창구 모드(확장 없이 바로 잇기)·스스로 새 판(helper-direct). 새 명령 없음, MIN · BOARD는 그대로, AUTO_HELPER = 이 판
-  it('AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.19.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
+  // 0.19.0 = 0.18.2 + 창구 모드(확장 없이 바로 잇기)·스스로 새 판(helper-direct). 새 명령 없음, MIN · BOARD는 그대로, AUTO_HELPER = 0.19.0
+  // 0.20.0 = 0.19.0 + stats.rows v8 머문 시간 줄 stays(new-stay). 새 명령 없음, MIN · BOARD · AUTO 그대로, STAY_HELPER = 이 판
+  it('AC-005.16·AC-035.7·AC-3402.2·AC-4101.5·AC-4405.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.1·AC-6912.6·AC-8511.1·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1 릴리스: 도우미 Version과 웹 LATEST_HELPER가 같은 판 0.20.0, BOARD_HELPER는 0.18.0(LATEST 이하), REVISIT_HELPER는 0.16.0이고 MIN_HELPER는 0.3.0이다', () => {
     const props = readFileSync(path.join(ROOT, 'helper', 'Directory.Build.props'), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.19.0')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.0')
     const versions = readFileSync(path.join(ROOT, 'src', 'lib', 'bridge', 'versions.ts'), 'utf8')
     expect(versions).toContain("MIN_HELPER = '0.3.0'")
-    expect(versions).toContain("LATEST_HELPER = '0.19.0'")
+    expect(versions).toContain("LATEST_HELPER = '0.20.0'")
     expect(versions).toContain("BOARD_HELPER = '0.18.0'")
     // 0.18.0을 내보낼 때 BOARD = LATEST였다. 0.18.1부터는 BOARD가 LATEST 이하인지만 본다(stats-board AC-10042.2)
     expect(compareVersions(BOARD_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
