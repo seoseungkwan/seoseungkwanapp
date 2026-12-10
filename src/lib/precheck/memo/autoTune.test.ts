@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import type { Ask, MemoAutoState, TuneResult } from '@/types/memoAuto'
 import type { ClaimMonth, RxLine, Visit } from '@/types/precheck'
-import { blockKey, setAt, siteWordPath } from './autoFields'
+import { blockKey, isLearnPath, setAt, siteWordPath } from './autoFields'
 import type { AutoEngine } from './autoMeasure'
 import { answerAsk, applyPending, emptyState } from './autoState'
 import { templateFieldOf } from './autoTemplate'
 import { tuneLoad } from './autoTune'
 import { SIDE_STYLES, wordRe } from './chart'
 import { FIXED_FALLBACK, SITE_FALLBACK } from './engine'
-import { neutralPhrases, validatePhrases } from './index'
+import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
 import { applyLearned, slotWords } from './learn'
 import type { LineFact, Phrases } from './types'
 
@@ -259,5 +259,94 @@ describe('결과', () => {
     for (const out of [applied.phrases, answered.phrases]) {
       expect(Object.keys(out).every((key) => ['TPL', 'CODEMAP', 'CODEMAP_DEL', 'procedureDrugs', 'memoRules', 'chartWords', 'learned', 'learnKinds', 'learnWait'].includes(key))).toBe(true)
     }
+  })
+})
+
+// ── 묶음 한 문장(REQ-10717) · 진짜 엔진 ─────────────
+
+/** 묶음 하나를 한 줄로 쓰는 병원의 진료(PDNB 묶음 18번 · MBB 묶음 12번, 지어낸 것) */
+function bundleMonth(): ClaimMonth {
+  const visit = (key: string, chart: string, date: string, lines: string[], codes: string[], bit: string): Visit => ({ key, chart, date, month: date.slice(0, 7), name: `가상${chart}`, lines, hints: lines.map(() => null), rx: codes.map((code) => rx(code)), dx: [], memosInBit: [bit] })
+  const pdnb = Array.from({ length: 18 }, (_, i) => {
+    const level = `L${5 - (i % 2)}`
+    return visit(`p${i}`, `P${i % 6}`, addDays('2026-10-15', i * 2), ['Rt knee pain', `Rt PDNB ${level}`, 'Rt FNB', 'Rt SNB', 'Rt knee IA'], ['LA357', 'LA274', 'LA272', 'KK090'], `Rt PDNB ${level} FNB,SNB, 관절강내 주사 시행함`)
+  })
+  const mbbs = Array.from({ length: 12 }, (_, i) => visit(`m${i}`, `M${i % 4}`, addDays('2026-10-15', i * 3), ['LBP', 'Both MBB L4-5-S1', 'PDNB', '신경간내주사'], ['LA358', 'LA357', 'KK061'], 'C-arm guide하 Both MBB L4-5-S1, PDNB, 신경간내주사 시행함'))
+  return { period: { from: '2026-10-15', to: '2026-11-30' }, visits: [...pdnb, ...mbbs], history: new Map(), historyRange: { from: '2025-12-01', to: '2026-11-30' }, rxByDay: new Map(), rxDayOrder: [], hasDx: false } as unknown as ClaimMonth
+}
+/** 그 병원이 손으로 정해 둔 칸(무릎 세트 IA 줄 · 2부위 규칙) */
+const bundleClinic = () => setAt(setAt(neutralPhrases(), '/TPL/kneeSetSkipIa', false), '/TPL/twoSiteRules', 'KK090 = LA274, LA272, LA357\nKK061 = LA358, LA357\nKK062')
+/** 진짜 엔진(createMemoEngine + 학습 덧씌우기) */
+function realEngine(month: ClaimMonth): AutoEngine {
+  type Out = { text: string; facts: LineFact[]; origins: ReturnType<typeof applyLearned>['origins'] }
+  const cache = new Map<string, Map<string, Out>>()
+  const run = (p: Phrases) => {
+    const key = JSON.stringify(p)
+    const hit = cache.get(key)
+    if (hit) return hit
+    const engine = createMemoEngine(p, {})
+    const out = new Map<string, Out>()
+    for (const v of engine.analyzeMonth(month)) {
+      const facts = engine.lineFacts(v)
+      const ctx = { codes: new Set(v.rx.map((row) => row.code.toUpperCase())), regions: new Set(facts.flatMap((fact) => fact.regions)), chartText: v.lines.join('\n'), doctors: v.doctors ?? [], words: slotWords(p), facts }
+      const learned = applyLearned(engine.fullText(v), p.learned ?? [], ctx, p.TPL.lineJoin, 'origins')
+      out.set(v.key, { text: learned.text, facts, origins: learned.origins })
+    }
+    cache.set(key, out)
+    return out
+  }
+  return {
+    render: (p) => new Map([...run(p)].map(([key, row]) => [key, row.text])),
+    facts: (p, key) => run(p).get(key)?.facts ?? [],
+    origins: (p, key) => run(p).get(key)?.origins ?? [],
+  }
+}
+async function tuneBundle(opts: { phrases?: Phrases; state?: MemoAutoState; on?: boolean } = {}): Promise<TuneResult> {
+  const month = bundleMonth()
+  return tuneLoad({ month, phrases: opts.phrases ?? bundleClinic(), state: opts.state ?? emptyState(), on: opts.on ?? true, today: '2026-12-10', forbidden: [], stop: () => false }, realEngine(month))
+}
+const isSentence = (what: string) => what.startsWith('한 줄 문장')
+
+describe('묶음 한 문장 다듬기', () => {
+  it('AC-10717.5 다듬기도 같은 조건 · 같은 거르기로 틀과 학습 줄을 바뀜 하나로 만들어 다음에 넣을 것에 둔다', async () => {
+    const start = bundleClinic()
+    const result = await tuneBundle({ phrases: start })
+    expect(result.eval).toMatchObject({ visits: 30, same: 0 })
+    const sentence = result.pending.filter((change) => isSentence(change.what))
+    expect(sentence).toHaveLength(1)
+    expect(sentence[0]).toMatchObject({ who: 'auto', at: '2026-12-10', kind: 'shape', label: '글 모양', what: '한 줄 문장 · 묶음 2개', n: 30, of: 30, p: 10 })
+    expect(sentence[0].group).toBeUndefined()
+    expect(sentence[0].edits[0]).toEqual({ path: '/TPL/sentence', before: '', after: '{좌우} {시술목록} 시행함' })
+    expect(sentence[0].edits.length).toBeGreaterThan(1)
+    expect(sentence[0].edits.slice(1).every((edit) => isLearnPath(edit.path))).toBe(true)
+    const applied = applyPending(start, { ...emptyState(), pending: result.pending }, '2026-12-10')
+    expect(applied.applied.map((change) => change.id)).toContain(sentence[0].id)
+    expect(applied.phrases.TPL.sentence).toBe('{좌우} {시술목록} 시행함')
+    expect(validatePhrases(applied.phrases).ok).toBe(true)
+  })
+
+  it("AC-10717.5 틀 칸이 'hand'면 틀도 묶음 학습도 만들지 않는다", async () => {
+    const result = await tuneBundle({ state: { ...emptyState(), origin: { '/TPL/sentence': { who: 'hand' } } } })
+    expect(result.pending.some((change) => isSentence(change.what) || change.label === '묶음 문장')).toBe(false)
+  })
+
+  it('AC-10717.5 on이 거짓이면 묶음 후보도 만들지 않는다(셈만)', async () => {
+    const result = await tuneBundle({ on: false })
+    expect(result.pending).toEqual([])
+    expect(result.eval).toMatchObject({ visits: 30, same: 0 })
+  })
+
+  it('AC-10717.5 틀이 이미 있으면 묶음마다 학습 줄 바뀜(묶음 문장)만 다음에 넣을 것에 둔다', async () => {
+    const start = setAt(bundleClinic(), '/TPL/sentence', '{좌우} {시술목록} 시행함')
+    const result = await tuneBundle({ phrases: start })
+    expect(result.pending.some((change) => isSentence(change.what))).toBe(false)
+    const bundle = result.pending.filter((change) => change.label === '묶음 문장')
+    expect(bundle).toHaveLength(2)
+    for (const change of bundle) {
+      expect(change).toMatchObject({ kind: 'line', who: 'auto' })
+      expect(change.edits).toHaveLength(1)
+      expect(isLearnPath(change.edits[0].path)).toBe(true)
+    }
+    expect(bundle.map((change) => change.what)).toEqual(['KK090 IA 외 3개', 'KK061 신경간내주사 외 2개'])
   })
 })

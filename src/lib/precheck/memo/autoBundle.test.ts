@@ -1,0 +1,350 @@
+import { describe, expect, it } from 'vitest'
+import { addDays } from '@/lib/analytics/dates'
+import type { BuildResult, MemoAutoState } from '@/types/memoAuto'
+import type { ClaimMonth, History, RxLine, Visit } from '@/types/precheck'
+import { buildFirst, readEvidence, type Draft, type FieldSet } from './autoBuild'
+import { BUNDLE_RULES, bundleDrafts } from './autoBundle'
+import { autoLearnId, blockKey, isLearnPath, learnPath, setAt } from './autoFields'
+import { evidenceVisits, measure, type AutoEngine } from './autoMeasure'
+import { emptyState, revertChange } from './autoState'
+import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
+import { applyLearned, slotWords } from './learn'
+import type { LearnRule, LineFact, Phrases } from './types'
+
+// 묶음 한 문장(specs/memo-auto design.md 4-3절, REQ-10717). 진짜 엔진(createMemoEngine + 학습 덧씌우기)으로 잰다.
+// 진료 · 차트 · 이름 · 차트번호 · 메모는 모두 지어낸 것이다
+
+const TODAY = '2026-12-10'
+const rx = (code: string, name = code): RxLine => ({ code, name, qty: 1, benefit: true, pay: '급여' })
+
+// ── 지어낸 진료 ─────────────
+
+type Row = { key: string; chart: string; date: string; lines: string[]; rx: RxLine[]; bit: string }
+type Make = (i: number) => Pick<Row, 'lines' | 'rx' | 'bit'>
+
+/** 같은 묶음 진료 n번: 차트 charts명이 돌아가며 온다. 같은 환자는 (사흘 × charts)일 뒤에 와 주사 간격 사유가 붙지 않는다 */
+function rows(prefix: string, n: number, charts: number, make: Make): Row[] {
+  return Array.from({ length: n }, (_, i) => ({ key: `${prefix}${String(i).padStart(2, '0')}`, chart: `${prefix.toUpperCase()}${i % charts}`, date: addDays('2026-09-01', i * 3), ...make(i) }))
+}
+
+const PDNB_CODES = ['KK090', 'LA272', 'LA274', 'LA357']
+const MBB_CODES = ['KK061', 'LA357', 'LA358']
+const CART_CODES = ['KK090', 'LA272', 'LA274']
+
+/** 무릎 세트 + PDNB(레벨 L4 · L5): 'Rt PDNB L5 FNB,SNB, 관절강내 주사 시행함' */
+const pdnb: Make = (i) => {
+  const level = `L${5 - (i % 2)}`
+  return { lines: ['Rt knee pain', `Rt PDNB ${level}`, 'Rt FNB', 'Rt SNB', 'Rt knee IA'], rx: [rx('LA357'), rx('LA274'), rx('LA272'), rx('KK090')], bit: `Rt PDNB ${level} FNB,SNB, 관절강내 주사 시행함` }
+}
+/** 'C-arm guide하 Both MBB L4-5-S1, PDNB, 신경간내주사 시행함' */
+const mbb: Make = () => ({ lines: ['LBP', 'Both MBB L4-5-S1', 'PDNB', '신경간내주사'], rx: [rx('LA358'), rx('LA357'), rx('KK061')], bit: 'C-arm guide하 Both MBB L4-5-S1, PDNB, 신경간내주사 시행함' })
+/** 'Rt 슬관절 연골주사 N회차 , FNB, SNB 시행함' + K-L 줄. 회차(1 · 2 · 3)가 진료마다 다르다 */
+const cartilage =
+  (kl: string, end = '시행함'): Make =>
+  (i) => {
+    const round = (i % 3) + 1
+    return {
+      lines: ['Rt knee OA', 'KLG 2/2', `하이알 Rt knee ${round}차`, 'Rt FNB', 'Rt SNB'],
+      rx: [rx('KK090'), rx('X89', '하이알주'), rx('LA274'), rx('LA272')],
+      bit: `Rt 슬관절 연골주사 ${round}회차 , FNB, SNB ${end}\n${kl}`,
+    }
+  }
+/** (가) 묶음 하나를 한 줄로 쓰는 병원: 묶음 진료 40번 · 환자 15명 */
+const sentenceClinic = (kl = 'K-L Grade (2/2)') => [...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, mbb), ...rows('k', 12, 5, cartilage(kl))]
+/** (나) 시술마다 줄을 쓰는 병원(같은 묶음 진료 40번 · 줄 앞에 좌우를 적음) */
+const lineClinic = () => [
+  ...rows('p', 16, 6, (i) => ({ ...pdnb(i), bit: `◈Rt PDNB L${5 - (i % 2)}\n◈Rt FNB\n◈Rt SNB\n◈Rt IA injection of - knee` })),
+  ...rows('m', 12, 4, (i) => ({ ...mbb(i), bit: '◈Both MBB L4,5,S1\n◈PDNB\n◈신경간내주사' })),
+  ...rows('k', 12, 5, (i) => ({ ...cartilage('')(i), bit: `◈우측 슬관절 강내 연골주사 ${(i % 3) + 1}회차\n◈Rt FNB\n◈Rt SNB\n◈K-L grade (2)/(2)` })),
+]
+
+/** 두 병원이 손으로 정해 둔 칸(연골주사약 · 시술별 약 · 무릎 세트 IA 줄 · 2부위 규칙) — 'hand' 칸이라 저절로 만들기가 건드리지 않는다 */
+function clinic(): Phrases {
+  let p = neutralPhrases()
+  p = setAt(p, '/CODEMAP/X89', { n: '하이알', k: 'drug', rg: 'knee', cartilage: true })
+  p = setAt(p, '/procedureDrugs', { KK090: { 하이알: { use: 'include', place: 'afterProc' } }, LA274: { 하이알: { use: 'exclude' } }, LA272: { 하이알: { use: 'exclude' } } })
+  p = setAt(p, '/TPL/kneeSetSkipIa', false)
+  return setAt(p, '/TPL/twoSiteRules', 'KK090 = LA274, LA272, LA357\nKK061 = LA358, LA357\nKK062')
+}
+const handOf = (p: Phrases) => [p.CODEMAP.X89, p.procedureDrugs, p.TPL.kneeSetSkipIa, p.TPL.twoSiteRules]
+
+function monthOf(list: Row[]): ClaimMonth {
+  const visits: Visit[] = list.map((row) => ({ key: row.key, chart: row.chart, date: row.date, month: row.date.slice(0, 7), name: `가상${row.chart}`, lines: row.lines, hints: row.lines.map(() => null), rx: row.rx, dx: [], memosInBit: [row.bit] }))
+  const rxByDay: ClaimMonth['rxByDay'] = new Map()
+  const history: History = new Map()
+  for (const v of visits) {
+    rxByDay.set(v.chart, (rxByDay.get(v.chart) ?? new Map<string, RxLine[]>()).set(v.date, v.rx))
+    history.set(v.chart, (history.get(v.chart) ?? new Map<string, { codes: string[]; memo: string }>()).set(v.date, { codes: v.rx.map((row) => row.code), memo: v.memosInBit[0] }))
+  }
+  return { period: { from: '2026-09-01', to: '2026-10-31' }, visits, history, historyRange: { from: '2025-11-01', to: '2026-10-31' }, rxByDay, rxDayOrder: [], hasDx: false } as unknown as ClaimMonth
+}
+
+/** 진짜 엔진(createMemoEngine + 학습 덧씌우기)으로 채운 AutoEngine — Worker와 같은 일을 시험 안에서 한다 */
+function realEngine(month: ClaimMonth): AutoEngine {
+  type Out = { text: string; facts: LineFact[]; origins: ReturnType<typeof applyLearned>['origins'] }
+  const cache = new Map<string, Map<string, Out>>()
+  const run = (p: Phrases) => {
+    const key = JSON.stringify(p)
+    const hit = cache.get(key)
+    if (hit) return hit
+    const engine = createMemoEngine(p, {})
+    const out = new Map<string, Out>()
+    for (const v of engine.analyzeMonth(month)) {
+      const facts = engine.lineFacts(v)
+      const ctx = { codes: new Set(v.rx.map((row) => row.code.toUpperCase())), regions: new Set(facts.flatMap((fact) => fact.regions)), chartText: v.lines.join('\n'), doctors: v.doctors ?? [], words: slotWords(p), facts }
+      const learned = applyLearned(engine.fullText(v), p.learned ?? [], ctx, p.TPL.lineJoin, 'origins')
+      out.set(v.key, { text: learned.text, facts, origins: learned.origins })
+    }
+    cache.set(key, out)
+    return out
+  }
+  return {
+    render: (p) => new Map([...run(p)].map(([key, row]) => [key, row.text])),
+    facts: (p, key) => run(p).get(key)?.facts ?? [],
+    origins: (p, key) => run(p).get(key)?.origins ?? [],
+  }
+}
+
+function draftsOf(list: Row[], phrases: Phrases, state: MemoAutoState = emptyState()): Draft[] {
+  const month = monthOf(list)
+  const engine = realEngine(month)
+  const evidence = evidenceVisits(month, phrases, state.changes, engine)
+  return bundleDrafts({ reads: readEvidence(evidence, phrases, engine, []), phrases, state, engine, forbidden: [], today: TODAY })
+}
+async function build(list: Row[], phrases = clinic(), state = emptyState()) {
+  const month = monthOf(list)
+  const engine = realEngine(month)
+  const result = await buildFirst({ month, phrases, state, since: null, today: TODAY, forbidden: [], stop: () => false }, engine)
+  return { result, month, engine }
+}
+function asMade(result: BuildResult) {
+  if (result.kind !== 'made') throw new Error(`made가 아님: ${result.kind}`)
+  return result
+}
+const setsOf = (draft: Draft) => draft.sets as readonly FieldSet[]
+const rulesOf = (draft: Draft) => setsOf(draft).flatMap((set) => (isLearnPath(set.path) ? [set.after as LearnRule] : []))
+const covers = (rule: LearnRule, codes: readonly string[]) => codes.every((code) => rule.when.codes.some((item) => item.toUpperCase() === code))
+const isSentence = (what: string) => what.startsWith('한 줄 문장')
+
+// ── 틀 만들기 조건 ─────────────
+
+describe('AC-10717.1 한 줄 문장 틀', () => {
+  it('AC-10717.1 묶음 진료 30번 이상 · 줄을 묶어 쓴 진료 60% 이상 · 틀 칸이 비었으면 틀 하나를 만들고 끝 낱말 1등(60% 이상)을 붙인다', () => {
+    expect(BUNDLE_RULES).toMatchObject({ visits: 30, share: 60, ending: 60, gain: 3 })
+    const drafts = draftsOf(sentenceClinic(), clinic())
+    expect(drafts).toHaveLength(1)
+    expect(setsOf(drafts[0])[0]).toEqual({ path: '/TPL/sentence', after: '{좌우} {시술목록} 시행함' })
+    // 경계: 묶음 진료가 딱 30번이어도 만든다
+    expect(draftsOf([...rows('p', 18, 6, pdnb), ...rows('m', 12, 4, mbb)], clinic())).toHaveLength(1)
+  })
+
+  it('AC-10717.1 끝 낱말 1등이 60% 미만이면 {좌우} {시술목록}만', () => {
+    const list = [...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, (i) => ({ ...mbb(i), bit: mbb(i).bit.replace(/시행함$/, '시행') })), ...rows('k', 12, 5, cartilage('K-L grade (2)/(2)', '마침'))]
+    const drafts = draftsOf(list, clinic())
+    expect(drafts).toHaveLength(1)
+    expect(setsOf(drafts[0])[0]).toEqual({ path: '/TPL/sentence', after: '{좌우} {시술목록}' })
+  })
+
+  it("AC-10717.1 묶음 진료 30번 미만 · 줄마다 쓴 진료가 많음 · 틀 칸이 'hand' — 하나라도 안 맞으면 틀도 묶음 학습도 없다", () => {
+    expect(draftsOf([...rows('p', 17, 6, pdnb), ...rows('m', 12, 4, mbb)], clinic())).toEqual([])
+    expect(draftsOf(lineClinic(), clinic())).toEqual([])
+    const hand: MemoAutoState = { ...emptyState(), origin: { '/TPL/sentence': { who: 'hand' } } }
+    expect(draftsOf(sentenceClinic(), clinic(), hand)).toEqual([])
+  })
+})
+
+// ── 묶음 학습 ─────────────
+
+describe('AC-10717.2 묶음 학습', () => {
+  it('AC-10717.2 묶음마다 대표 진료 하나로 autoLearn — 학습 줄은 그 묶음 코드를 모두 담고 on · left 0 · 오늘 · autoLearnId 번호다', () => {
+    const [draft] = draftsOf(sentenceClinic('K-L grade (2)/(2)'), clinic())
+    const rules = rulesOf(draft)
+    // PDNB 묶음 1 · MBB 묶음 1 · 연골주사 묶음은 회차마다 1
+    expect(rules).toHaveLength(5)
+    expect(setsOf(draft).slice(1).map((set) => set.path)).toEqual(rules.map((rule) => learnPath(rule.id)))
+    for (const rule of rules) {
+      expect(rule).toMatchObject({ on: true, left: 0, made: TODAY })
+      expect(rule.id).toMatch(/^l[0-9a-f]{8}$/)
+      expect([PDNB_CODES, MBB_CODES, CART_CODES].some((codes) => covers(rule, codes))).toBe(true)
+    }
+    // 진료 수가 많은 묶음부터
+    expect(rules[0]).toMatchObject({ kind: 'replace', from: 'PDNB {레벨}, FNB, SNB, IA injection of - {부위} 시행함', to: 'Rt PDNB {레벨} FNB,SNB, 관절강내 주사 시행함', after: '' })
+    expect(covers(rules[0], PDNB_CODES)).toBe(true)
+    expect(rules[0].id).toBe(autoLearnId(rules[0], []))
+    expect(rules[1]).toMatchObject({ kind: 'replace', from: '{좌우} MBB {레벨}, PDNB, 신경간내주사 시행함', to: 'C-arm guide하 {좌우} MBB L4-5-S1, PDNB, 신경간내주사 시행함' })
+    expect(covers(rules[1], MBB_CODES)).toBe(true)
+  })
+
+  it('AC-10717.2 회차처럼 학습 칸이 아닌 값이 다르면 우리 메모 모양이 달라 다른 묶음이 된다(회차마다 학습 한 줄)', () => {
+    const [draft] = draftsOf(sentenceClinic('K-L grade (2)/(2)'), clinic())
+    const rounds = rulesOf(draft).filter((rule) => rule.from.includes('연골주사'))
+    expect(rounds.map((rule) => rule.from).sort()).toEqual([1, 2, 3].map((round) => `{좌우} {부위} 강내 연골주사 ${round}회차, FNB, SNB 시행함`))
+    expect(rounds.map((rule) => rule.to).sort()).toEqual([1, 2, 3].map((round) => `Rt {부위} 연골주사 ${round}회차 , FNB, SNB 시행함`))
+    for (const rule of rounds) expect(covers(rule, CART_CODES)).toBe(true)
+  })
+
+  it('AC-10717.2 날짜 모양 줄(K-L Grade (2/2))처럼 걸러진 줄이 있어 대표 진료를 그대로 만들지 못하는 묶음은 그 묶음 학습을 모두 버린다', () => {
+    const [draft] = draftsOf(sentenceClinic(), clinic())
+    const rules = rulesOf(draft)
+    expect(rules).toHaveLength(2)
+    expect(rules.some((rule) => /연골주사|2\/2/.test(JSON.stringify(rule)))).toBe(false)
+  })
+
+  it('AC-10717.2 바탕 학습 줄 수 + 넣을 줄 수가 학습 한도를 넘게 되면 그 뒤 묶음(진료가 적은 묶음)은 이번에 만들지 않는다', () => {
+    const filler: LearnRule[] = Array.from({ length: 299 }, (_, i) => ({
+      id: `l${i.toString(16).padStart(8, '0')}`,
+      name: 'ZZ999',
+      kind: 'replace',
+      from: `옛 줄 ${i}`,
+      to: `새 줄 ${i}`,
+      after: '',
+      when: { codes: ['ZZ999'], regions: [], chartWords: [], withCodes: [], doctors: [] },
+      on: false,
+      left: 0,
+      made: '2026-01-01',
+    }))
+    const phrases: Phrases = { ...clinic(), learned: filler }
+    expect(validatePhrases(phrases).ok).toBe(true)
+    const [draft] = draftsOf(sentenceClinic(), phrases)
+    const rules = rulesOf(draft)
+    expect(rules).toHaveLength(1)
+    expect(covers(rules[0], PDNB_CODES)).toBe(true)
+    expect(draft.what).toBe('한 줄 문장 · 묶음 1개')
+  })
+})
+
+// ── 바뀜 하나 · 재기 · 되돌리기 ─────────────
+
+describe('AC-10717.3 틀과 학습 줄을 바뀜 하나로', () => {
+  it('AC-10717.3 틀과 학습 줄 모두가 바뀜 하나 — 글 모양 · 한 줄 문장 · 묶음 수 · 보기 값으로만 채운 글 · 근거 수 · 늘어야 할 같음 수 3', () => {
+    const [draft] = draftsOf(sentenceClinic(), clinic())
+    expect(draft).toMatchObject({
+      kind: 'shape',
+      label: '글 모양',
+      what: '한 줄 문장 · 묶음 2개',
+      before: '줄마다 따로',
+      after: 'Rt IA, FNB, SNB 시행함',
+      ex: '예: Rt IA, FNB, SNB 시행함',
+      n: 28,
+      of: 40,
+      p: 15,
+      touches: 'all',
+      minGain: 3,
+    })
+    // 자리 증거는 학습을 만든 묶음의 코드가 든 진료로 센다('한 줄 문장 틀' 글은 우리 메모에 나오지 않아 칸 글로는 셀 수 없다)
+    expect(draft.place).toEqual({ kind: 'code', codes: [...new Set([...PDNB_CODES, ...MBB_CODES])].sort() })
+    expect(draft.learn).toBeUndefined()
+  })
+
+  it('AC-10717.3 처음 만들기는 같음 수가 바탕보다 3 이상 늘 때만 넣는다(학습 줄이 대표 진료의 Rt를 글자 그대로 써 2번만 같아지는 병원은 넣지 않음)', async () => {
+    const toLeft = (row: ReturnType<Make>) => ({ ...row, lines: row.lines.map((line) => line.replace(/\bRt\b/g, 'Lt')), bit: row.bit.replace(/\bRt\b/g, 'Lt') })
+    const list = rows('p', 30, 6, (i) => (i < 2 ? pdnb(i) : toLeft(pdnb(i))))
+    expect(draftsOf(list, clinic())).toHaveLength(1)
+    const { result } = await build(list)
+    const changes = result.kind === 'made' ? result.changes : []
+    expect(changes.some((change) => isSentence(change.what))).toBe(false)
+    expect((result.kind === 'made' ? result.phrases : clinic()).TPL.sentence ?? '').toBe('')
+  })
+
+  it('AC-10717.3 묶음 학습 후보가 하나도 없으면 틀도 넣지 않는다', () => {
+    expect(draftsOf(rows('k', 30, 10, cartilage('K-L Grade (2/2)')), clinic())).toEqual([])
+  })
+
+  it('AC-10717.3 되돌리면 틀과 학습 줄이 함께 빠지고(바뀜 하나), 막은 열쇠로 다시 만들지 않는다', async () => {
+    const { result, month, engine } = await build(sentenceClinic())
+    const made = asMade(result)
+    const change = made.changes.find((row) => isSentence(row.what))!
+    const learned = change.edits.filter((edit) => isLearnPath(edit.path))
+    expect(learned.length).toBeGreaterThan(0)
+    const back = revertChange(made.phrases, { ...emptyState(), origin: made.origin, changes: made.changes }, change.id, '2026-12-11')
+    if (typeof back === 'string') throw new Error(back)
+    expect(back.phrases.TPL.sentence).toBe('')
+    for (const edit of learned) expect((back.phrases.learned ?? []).some((rule) => learnPath(rule.id) === edit.path)).toBe(false)
+    for (const edit of change.edits) expect(back.state.blocked).toContain(blockKey(edit))
+    const again = await buildFirst({ month, phrases: back.phrases, state: back.state, since: null, today: '2026-12-11', forbidden: [], stop: () => false }, engine)
+    const changes = again.kind === 'made' ? again.changes : []
+    expect(changes.some((row) => isSentence(row.what) || row.label === '묶음 문장')).toBe(false)
+    expect((again.kind === 'made' ? again.phrases : back.phrases).TPL.sentence).toBe('')
+  })
+})
+
+// ── 지금 틀이 있을 때 ─────────────
+
+describe('AC-10717.4 지금 틀로 학습 후보만', () => {
+  const withSentence = () => setAt(clinic(), '/TPL/sentence', '{좌우} {시술목록} 시행함')
+
+  it('AC-10717.4 TPL.sentence가 이미 있으면(사람이 정한 칸이어도) 틀은 만들지 않고 묶음마다 학습 줄 바뀜 하나씩(묶음 문장)', () => {
+    const drafts = draftsOf(sentenceClinic('K-L grade (2)/(2)'), withSentence())
+    expect(drafts).toHaveLength(5)
+    for (const draft of drafts) {
+      expect(setsOf(draft)).toHaveLength(1)
+      expect(setsOf(draft)[0]).toEqual({ path: learnPath(draft.learn!.id), after: draft.learn })
+      expect(draft).toMatchObject({ kind: 'line', label: '묶음 문장' })
+      expect(draft.ex).toBeUndefined()
+      expect(draft.minGain).toBeUndefined()
+    }
+    expect(drafts[0]).toMatchObject({
+      what: 'KK090 IA 외 3개',
+      before: 'PDNB L4,5, FNB, SNB, IA injection of - knee 시행함',
+      after: 'Rt PDNB L4,5 FNB,SNB, 관절강내 주사 시행함',
+      n: 16,
+      of: 16,
+      p: 6,
+      touches: PDNB_CODES,
+      place: { kind: 'code', codes: PDNB_CODES },
+    })
+    expect(drafts[1]).toMatchObject({ what: 'KK061 신경간내주사 외 2개', n: 12, of: 12, p: 4, touches: MBB_CODES })
+    expect(drafts.slice(2).map((draft) => [draft.what, draft.n, draft.of, draft.p])).toEqual([1, 2, 3].map(() => ['KK090 IA 외 2개', 4, 4, 4]))
+  })
+
+  it('AC-10717.4 처음 만들기는 그 학습 줄을 넣고, 사람이 정한 틀은 그대로다', async () => {
+    const start = withSentence()
+    const made = asMade((await build(sentenceClinic(), start)).result)
+    const bundle = made.changes.filter((change) => change.label === '묶음 문장')
+    expect(bundle.length).toBeGreaterThanOrEqual(2)
+    for (const change of bundle) expect(change).toMatchObject({ kind: 'line', group: 'first', who: 'auto' })
+    expect(made.changes.some((change) => isSentence(change.what))).toBe(false)
+    expect(made.phrases.TPL.sentence).toBe('{좌우} {시술목록} 시행함')
+    expect(made.after).toBeGreaterThan(made.before)
+  })
+})
+
+// ── 지어낸 병원 둘 ─────────────
+
+describe('AC-10717.6 지어낸 병원 둘(진짜 엔진)', () => {
+  it("AC-10717.6 (가) 묶음 하나를 한 줄로 쓰는 병원: 바뀜에 '한 줄 문장'이 있고 묶음 진료 같음 수가 늘며 학습 줄은 모두 그 묶음 코드를 담는다", async () => {
+    const start = clinic()
+    const { result, month, engine } = await build(sentenceClinic(), start)
+    const made = asMade(result)
+    expect(made.changes.filter((change) => isSentence(change.what))).toHaveLength(1)
+    expect(made.phrases.TPL.sentence).toBe('{좌우} {시술목록} 시행함')
+    // 증거는 모두 묶음 진료다
+    const evidence = evidenceVisits(month, start, [], engine)
+    expect(evidence).toHaveLength(40)
+    expect(made.visits).toBe(40)
+    expect(made.before).toBe(measure(start, evidence, engine).same)
+    expect(made.after).toBe(measure(made.phrases, evidence, engine).same)
+    expect(made.after - made.before).toBeGreaterThanOrEqual(BUNDLE_RULES.gain)
+    expect(made).toMatchObject({ before: 0, after: 28 })
+    const rules = made.phrases.learned ?? []
+    expect(rules.length).toBeGreaterThan(0)
+    for (const rule of rules) expect([PDNB_CODES, MBB_CODES, CART_CODES].some((codes) => covers(rule, codes))).toBe(true)
+    // 연골주사 묶음은 K-L 줄을 지우지 않는다
+    const ours = engine.render(made.phrases)
+    for (const row of evidence.filter((item) => item.visit.key.startsWith('k'))) expect(ours.get(row.visit.key)).toContain('K-L grade')
+    expect(validatePhrases(made.phrases).ok).toBe(true)
+    expect(handOf(made.phrases)).toEqual(handOf(start))
+  })
+
+  it('AC-10717.6 (나) 시술마다 줄을 쓰는 병원: 한 줄 문장도 묶음 학습도 생기지 않는다', async () => {
+    const start = clinic()
+    const { result } = await build(lineClinic(), start)
+    const out = result.kind === 'made' ? result.phrases : start
+    const changes = result.kind === 'made' ? result.changes : []
+    expect(changes.some((change) => isSentence(change.what) || change.label === '묶음 문장')).toBe(false)
+    expect(out.TPL.sentence ?? '').toBe('')
+    expect((out.learned ?? []).filter((rule) => rule.when.codes.length > 1)).toEqual([])
+    expect(validatePhrases(out).ok).toBe(true)
+    expect(handOf(out)).toEqual(handOf(start))
+  })
+})

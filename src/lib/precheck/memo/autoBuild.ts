@@ -3,6 +3,7 @@ import type { BuildResult, Change, ChangeKind, FieldEdit, FieldPath, MemoAutoSta
 import { AUTO_LIMITS } from '@/types/memoAuto'
 import type { ClaimMonth, History, Visit } from '@/types/precheck'
 import { autoLearnId, blockKey, canon, fieldPath, learnPath, ownerOf, sameValue, siteWordPath, valueAt, valueHash } from './autoFields'
+import { bundleDrafts } from './autoBundle'
 import { evidenceVisits, gate, measure, normMemo, procCodesOf, type AutoEngine, type Evidence, type GatePlace } from './autoMeasure'
 import {
   SHAPE_LABELS,
@@ -194,6 +195,8 @@ export type Draft = {
   touches: string[] | 'all'
   place: GatePlace
   learn?: LearnRule
+  /** gate를 지난 뒤 같음 수가 바탕보다 이만큼 늘어야 넣는다(묶음 한 문장, AC-10717.3). 없으면 gate만 본다 */
+  minGain?: number
 }
 
 /** 칸 고침 한 줄(before · after가 없음이면 칸을 두지 않는다) */
@@ -615,6 +618,7 @@ export function makeRunner(input: {
       const result = await gate({ base: phrases, candidates: [{ id, edits, touches: draft.touches, place: draft.place, change: shown }], evidence, engine, stop })
       if (result.stopped) return 'stopped'
       if (!result.added.length) return 'dropped'
+      if (draft.minGain !== undefined && result.after - result.before < draft.minGain) return 'dropped'
       phrases = result.phrases
       for (const edit of edits) {
         origin[edit.path] = { who: 'auto', v: valueHash(edit.after, edit.path) }
@@ -650,7 +654,7 @@ function memoCount(history: History): number {
 }
 
 /**
- * 처음 만들기(AC-10704): 메모 수가 30 미만이면 few. 모양 → 처방 문구(진료 많은 코드부터) → 원장님마다 → 차트 말(차트 말 줄 → 차트 말 학습) 차례로
+ * 처음 만들기(AC-10704): 메모 수가 30 미만이면 few. 모양 → 처방 문구(진료 많은 코드부터) → 원장님마다 → 차트 말(차트 말 줄 → 차트 말 학습) → 묶음 한 문장(AC-10717) 차례로
  * 후보를 만들어 거르고 하나씩 재어 넣는다. 처방 문구 · 원장님마다 · 차트 말은 앞 단계까지 넣은 설정으로 다시 읽어 만든다(학습 from이 바뀐 엔진 줄과 맞게).
  * 넣은 것이 있으면 made, 없으면 none, 멈추면 stopped. 받은 값은 고치지 않는다
  */
@@ -687,6 +691,9 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
   for (const draft of doctorDrafts(groups, read(), run.phrases, month.doctorNames, today)) if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
   for (const draft of siteWordDrafts(read(), run.phrases, 'first')) if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
   for (const draft of chartWordDrafts(groups, read(), run.phrases, today)) if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
+  // 묶음 한 문장(4-3절): 차트 말 뒤에, 앞 단계까지 넣은 설정으로 다시 읽어 만든다
+  for (const draft of bundleDrafts({ reads: read(), phrases: run.phrases, state: { origin: run.origin, blocked: input.state.blocked }, engine, forbidden, today }))
+    if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
 
   if (!run.changes.length) return { kind: 'none', memos, visits: evidence.length, before }
   return { kind: 'made', phrases: run.phrases, changes: run.changes, origin: run.origin, memos, visits: evidence.length, before, after: measure(run.phrases, evidence, engine).same }

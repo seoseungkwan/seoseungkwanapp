@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import type { BuildResult, Change, MemoAutoState } from '@/types/memoAuto'
 import type { ClaimMonth, History, RxLine, Visit } from '@/types/precheck'
-import { buildFirst, shapeVotes } from './autoBuild'
+import { buildFirst, makeRunner, shapeVotes, type Draft } from './autoBuild'
 import { blockKey, learnPath, setAt, siteWordPath, valueHash } from './autoFields'
-import type { AutoEngine } from './autoMeasure'
+import { evidenceVisits, type AutoEngine } from './autoMeasure'
 import { emptyState } from './autoState'
 import { templateFieldOf } from './autoTemplate'
 import { SIDE_STYLES, wordRe } from './chart'
@@ -384,6 +384,48 @@ describe('거르기와 재기', () => {
     const same = many(6, () => ({ code: 'LA358', side: 'rt', level: '4,5', bit: '◈MBB L4,5 Rt' }))
     expect(await build(same)).toEqual({ kind: 'none', memos: 36, visits: 6, before: 6 })
     expect(await build(mbb(), { stop: () => true })).toEqual({ kind: 'stopped' })
+  })
+})
+
+// ── 늘어야 하는 같음 수(묶음 한 문장, REQ-10717) ─────────────
+
+describe('Draft.minGain', () => {
+  const specs = () => many(6, (i) => ({ code: 'LA358', side: 'rt', level: '4,5', bit: i < 5 ? '◈MBB L4,5 Rt 시행함' : '◈MBB L4,5 Rt' }))
+  const after = 'MBB L{레벨} {좌우} 시행함'
+  const draft = (minGain?: number): Draft => ({
+    kind: 'line',
+    label: '처방 문구',
+    what: 'LA358 MBB',
+    before: '{시술}',
+    after,
+    n: 5,
+    of: 6,
+    p: 3,
+    sets: [{ path: '/TPL/byProc/MBB', after }],
+    touches: ['LA358'],
+    place: { kind: 'code', codes: ['LA358'] },
+    ...(minGain === undefined ? {} : { minGain }),
+  })
+  async function add(minGain?: number) {
+    const rows = specs()
+    const engine = fakeEngine(rows)
+    const evidence = evidenceVisits(monthOf(rows), base(), [], engine)
+    const run = makeRunner({ phrases: base(), state: emptyState(), evidence, engine, stop: () => false, today: '2026-12-10', forbidden: [], mode: 'first' })
+    return { result: await run.add(draft(minGain)), run }
+  }
+
+  it('AC-10717.3 minGain이 있으면 gate를 지나도 같음 수가 바탕보다 그만큼 늘어야 넣는다(1 → 5, 4 늚)', async () => {
+    const short = await add(5)
+    expect(short.result).toBe('dropped')
+    expect(short.run.changes).toEqual([])
+    expect(short.run.phrases.TPL.byProc?.MBB).toBeUndefined()
+    const enough = await add(4)
+    expect(enough.result).toBe('added')
+    expect(enough.run.phrases.TPL.byProc?.MBB).toBe(after)
+  })
+
+  it('AC-10717.3 minGain이 없으면 지금처럼 gate만 본다', async () => {
+    expect((await add()).result).toBe('added')
   })
 })
 

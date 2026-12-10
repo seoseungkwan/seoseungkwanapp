@@ -1,9 +1,13 @@
 'use client'
 
+import { Fragment } from 'react'
+import { ds } from '@/components/ui/classes'
 import type { PhraseTemplates } from '@/lib/precheck/memo'
+import { TemplateField } from './TemplateField'
 import { CheckField, errorOf, SelectField, TextField, withTpl, type TabProps } from './fields'
 
-// '기본' 묶음(memo-settings AC-3007.1, 시안 #basic): 메모 모양. 지난 화면의 '메모 모양' 칸 그대로다
+// '기본' 묶음(memo-settings AC-3007.1, 시안 #basic): 메모 모양. 지난 화면의 '메모 모양' 칸 그대로다.
+// '줄 나눔' 바로 아래 '한 줄 문장 틀'(memo-auto AC-10717.7): 비우면 엔진이 시술마다 줄을 나눈다
 
 type Key = keyof PhraseTemplates
 
@@ -24,7 +28,15 @@ export function BasicTab({ draft, errors, onChange }: TabProps) {
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         {SHAPE_SELECTS.map(({ key, label, options }) => (
-          <SelectField key={key} label={label} value={String(draft.TPL[key] ?? options[0].value)} options={options} error={errorOf(errors, `TPL.${String(key)}`)} onChange={(value) => set(key, value)} />
+          <Fragment key={key}>
+            <SelectField label={label} value={String(draft.TPL[key] ?? options[0].value)} options={options} error={errorOf(errors, `TPL.${String(key)}`)} onChange={(value) => set(key, value)} />
+            {key === 'lineJoin' ? (
+              <div className="flex flex-col gap-1 md:col-span-2">
+                <TemplateField label="한 줄 문장 틀" path="TPL.sentence" value={String(draft.TPL.sentence ?? '')} draft={draft} error={errorOf(errors, 'TPL.sentence')} onChange={(value) => set('sentence', value)} />
+                <p className={ds.help}>(비우면 시술마다 줄을 나눠요 · 예: {'{좌우} {시술목록} 시행함'})</p>
+              </div>
+            ) : null}
+          </Fragment>
         ))}
         <TextField label="약 양 단위" value={String(draft.TPL.drugUnit ?? '')} error={errorOf(errors, 'TPL.drugUnit')} onChange={(value) => set('drugUnit', value)} />
       </div>
