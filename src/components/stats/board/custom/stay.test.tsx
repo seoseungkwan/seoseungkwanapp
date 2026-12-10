@@ -250,10 +250,10 @@ describe('AC-10905.7 ~ AC-10905.10 숫자 · 고르기 · 그림', () => {
     expect(within(seg).getByRole('button', { name: '재진' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('AC-10905.10: 요일별 가운데값(곁글 {종류}) · 시간대별 가운데값(곁글 {종류} · 접수한 시각) 막대가 나란히(1280px보다 좁으면 위아래), 몇 칸만 비면 그림 아래 한 줄', () => {
+  it('AC-10905.10: 요일별 가운데값(곁글 {종류}) · 시간대별 가운데값(곁글 {종류} · 접수한 시각) 막대가 나란히(1200px보다 좁으면 위아래), 몇 칸만 비면 그림 아래 한 줄', () => {
     draw()
     const two = document.querySelector('[data-part="charts"]') as HTMLElement
-    expect(two.className).toContain('min-[1280px]:grid-cols-2')
+    expect(two.className).toContain('min-[1200px]:grid-cols-2')
     const heads = within(two).getAllByRole('heading', { level: 4 })
     expect(heads.map((head) => head.textContent)).toEqual(['요일별 가운데값전체', '시간대별 가운데값전체 · 접수한 시각'])
     expect(two.querySelectorAll('svg')).toHaveLength(2)

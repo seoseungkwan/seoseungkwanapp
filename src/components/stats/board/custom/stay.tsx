@@ -32,13 +32,13 @@ const NONE = '고른 코드에 맞는 내원이 없어요'
 const NO_BARS = `칸마다 내원이 ${MIN_BAR}건이 안 돼서 막대를 그리지 않았어요`
 const SOME_BLANK = `내원이 ${MIN_BAR}건이 안 되는 칸은 막대 없이 비워 뒀어요`
 
-const ROW = 'grid min-h-7 grid-cols-[92px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1.5 text-small'
+const ROW = 'grid min-h-7 grid-cols-[92px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-small'
 const ROW_LABEL = 'font-semibold whitespace-nowrap text-st-ink'
 const CHIP_TONE: Readonly<Record<StayCodeKind, string>> = {
   view: 'border-accent/30 bg-accent-soft text-accent-strong',
   skip: 'border-negative/30 bg-negative-soft text-negative',
 }
-const PICK_BUTTON = `h-6.5 cursor-pointer rounded-control border border-line-strong bg-surface px-2.25 text-caption font-medium whitespace-nowrap hover:bg-canvas disabled:cursor-default disabled:border-line disabled:text-faint disabled:hover:bg-surface ${ds.focusRing}`
+const PICK_BUTTON = `h-6.5 cursor-pointer rounded-control border border-line-strong bg-surface px-2 text-caption font-medium whitespace-nowrap hover:bg-canvas disabled:cursor-default disabled:border-line disabled:text-muted disabled:hover:bg-surface ${ds.focusRing}`
 const PICK_TONE: Readonly<Record<StayCodeKind, string>> = { view: 'text-accent-strong', skip: 'text-negative' }
 const TEXT_BUTTON = `inline-flex cursor-pointer items-center rounded-control text-small font-medium whitespace-nowrap text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
 const SEG_GROUP = 'inline-flex flex-none overflow-clip rounded-control border border-line-strong bg-surface'
@@ -92,7 +92,7 @@ export function StayCard({ data, fallback, ctx, mode, readOnly, onToast }: Custo
       ) : (
         <>
           {write && ready && codes.skip.length === 0 ? (
-            <p className="mt-2 flex items-start gap-1.5 rounded-st-sm bg-warning-soft px-3 py-1.75 text-small text-st-warn-ink">
+            <p className="mt-2 flex items-start gap-1.5 rounded-st-sm bg-warning-soft px-3 py-2 text-small text-st-warn-ink">
               <span className="mt-0.5">{ICON.tip}</span>
               <span>{HINT}</span>
             </p>
@@ -136,7 +136,7 @@ function CodeStrip({
     return list.map((code) => {
       const name = nameOf(code)
       return (
-        <span key={code} data-chip={kind} className={cx('inline-flex h-6.5 items-center gap-1.5 rounded-full border pl-2.25 text-caption whitespace-nowrap', write ? 'pr-0.5' : 'pr-2.25', CHIP_TONE[kind])}>
+        <span key={code} data-chip={kind} className={cx('inline-flex h-6.5 items-center gap-1.5 rounded-full border pl-2 text-caption whitespace-nowrap', write ? 'pr-0.5' : 'pr-2', CHIP_TONE[kind])}>
           <code className="font-mono font-semibold">{code}</code>
           {name}
           {write ? (
@@ -160,7 +160,7 @@ function CodeStrip({
   const has = (kind: StayCodeKind, code: string) => (kind === 'view' ? codes.view : codes.skip).some((one) => codeKey(one) === codeKey(code))
 
   return (
-    <div role="group" aria-label="처방 코드 고르기" className="grid gap-2 rounded-st-sm bg-st-canvas px-3 py-2.5">
+    <div role="group" aria-label="처방 코드 고르기" className="grid gap-2 rounded-st-sm bg-st-canvas px-3 py-3">
       <div className={ROW}>
         <span className={ROW_LABEL}>볼 처방 코드</span>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">{chips('view', codes.view, '고르지 않았어요 · 모든 내원을 봐요')}</div>
@@ -181,15 +181,15 @@ function CodeStrip({
               onChange={(event) => setQuery(event.target.value)}
               placeholder="코드나 이름으로 찾기 (예: 물리치료, PT101)"
               autoComplete="off"
-              className={`h-7.5 w-full rounded-control border border-line-strong bg-surface pr-2.5 pl-7.5 text-small text-st-ink placeholder:text-faint ${ds.focusRing}`}
+              className={`h-7.5 w-full rounded-control border border-line-strong bg-surface pr-3 pl-8 text-small text-st-ink placeholder:text-muted ${ds.focusRing}`}
             />
           </label>
           {q === '' ? null : hits.length === 0 ? (
-            <p className="col-start-2 rounded-control border border-line bg-surface px-2.5 py-2 text-small text-st-muted">맞는 코드가 없어요</p>
+            <p className="col-start-2 rounded-control border border-line bg-surface px-3 py-2 text-small text-st-muted">맞는 코드가 없어요</p>
           ) : (
-            <ul className="col-start-2 overflow-hidden rounded-control border border-line bg-surface">
+            <ul className="col-start-2 overflow-clip rounded-control border border-line bg-surface">
               {hits.map((row) => (
-                <li key={row.code} className="grid min-h-9 grid-cols-[64px_minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-st-line py-0.75 pr-1.5 pl-2.5 text-small text-st-ink-2 first:border-t-0">
+                <li key={row.code} className="grid min-h-9 grid-cols-[64px_minmax(0,1fr)_auto_auto] items-center gap-2 border-t border-st-line py-1 pr-1.5 pl-3 text-small text-st-ink-2 first:border-t-0">
                   <code className="font-mono text-caption font-semibold text-st-ink">{row.code}</code>
                   <span className="min-w-0">
                     {row.name}
@@ -250,7 +250,7 @@ function Numbers({ data, type, onType }: { data: StayCardData; type: number; onT
               onClick={() => onType(i)}
               className={cx(
                 'min-w-0 cursor-pointer rounded-st-sm px-3 py-2 text-left',
-                on ? 'bg-accent-soft ring-1 ring-accent/30 ring-inset' : 'bg-st-canvas hover:ring-1 hover:ring-st-line-2 hover:ring-inset',
+                on ? 'bg-accent-soft ring-1 ring-accent/30 ring-inset' : 'bg-st-canvas hover:ring-1 hover:ring-line-strong hover:ring-inset',
                 ds.focusRing,
               )}
             >
@@ -299,7 +299,7 @@ function Numbers({ data, type, onType }: { data: StayCardData; type: number; onT
           <span className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${Math.min(100, Math.max(0, kind.over.width))}%` }} />
         </div>
       </div>
-      <div data-part="charts" className="mt-4 grid gap-4 min-[1280px]:grid-cols-2 min-[1280px]:gap-6">
+      <div data-part="charts" className="mt-4 grid gap-4 min-[1200px]:grid-cols-2 min-[1200px]:gap-6">
         <Chart title="요일별 가운데값" side={name} chart={kind.days} />
         <Chart title="시간대별 가운데값" side={`${name} · 접수한 시각`} chart={kind.hours} />
       </div>
