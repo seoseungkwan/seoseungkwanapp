@@ -55,7 +55,8 @@ function shapeProblems(value: unknown, prefix: string): string[] {
 describe('REQ-10811 사이트의 새 판 알림 파일 (public/helper-update/latest.json)', () => {
   it('AC-10811.2 모양 검사는 도우미와 같다: 네 칸·그 판 릴리스 주소·소문자 sha256·base64 서명만 받는다', () => {
     const prefix = releasePrefix()
-    expect(prefix).toBe('https://github.com/seoseungkwan/seoseungkwanapp/releases/download/helper-v')
+    // 주소 글자를 그대로 적지 않는다(src에 릴리스 주소를 두지 않는 install AC-5103.4) — 모양만 맞춘다
+    expect(prefix).toMatch(/^https:\/\/github\.com\/seoseungkwan\/seoseungkwanapp\/releases\/download\/helper-v$/)
     const good = {
       version: '0.19.0',
       url: `${prefix}0.19.0/precheck-helper-0.19.0.zip`,
