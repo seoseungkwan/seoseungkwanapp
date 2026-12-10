@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP 마감 탭 시안</title>
+<link rel="icon" href="data:,">
+<!--
+  웹앱 새 탭 'ERP 마감'(erp-tab) 시안. 한 파일(글꼴만 src/app/fonts/ Pretendard를 상대 경로로 불러옴 — 저장소 뿌리에서 띄워야 글꼴이 보임).
+  ?s=bit-empty | bit-loading | bit-ready(기본) | bit-no-helper(&v=old|missing) | settings(&emr=bit|uis) | uis-empty | uis-ready | error
+  줄 차례·이름은 승인된 ERP 입력 목록 시안(feat-erp-copy-list docs/mockups/erp-copy-list, extension-erp/src/cells.ts planCells, ERP 화면 차례)과
+  의사랑판(feat-erp-uisarang extension-erp/src/uisSheet.ts UIS_SHEET_FIELDS) 그대로. 모양은 앱 토큰(src/app/globals.css :root)·ds(components/ui/classes.ts)·
+  앱 틀(AppShell·TabBar)과 승인 시안 docs/mockups/new-stay(코드 칩)·uisarang-upload(놓는 칸·오류 카드)·schedule(탭 줄)을 따랐다.
+  숫자·처방 코드·예약 메모는 모두 지어낸 값(환자 정보 없음, 우리 의원 코드 아님). 오늘은 2026-12-10 (목) 14:20으로 고정. 어디로도 보내지 않는다.
+  PC 화면만(폰 모양 없음). 맨 위 회색 머리와 노란 점선은 시안 표시라 만들지 않는다.
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+/* 앱 토큰(src/app/globals.css :root) */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3; --r: 4px; --r-float: 8px;
+  --elev: 0 1px 2px rgb(17 24 39 / 6%), 0 6px 16px rgb(17 24 39 / 10%);
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, 'D2Coding', ui-monospace, monospace;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); word-break: keep-all; font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+svg { flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.nw { white-space: nowrap; }
+
+/* 시안 머리(앱 밖, 만들지 않음) */
+.mhead { background: #E9ECF0; border-bottom: 1px solid var(--line-strong); }
+.mhead-in { padding: 12px 24px; display: grid; gap: 6px; }
+.mhead b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.mhead .ex { margin-left: 6px; padding: 1px 7px; border-radius: 4px; background: #FEF3C7; color: #92400E; font-size: 12px; font-weight: 600; }
+.mdesc { font-size: 13px; color: var(--muted); }
+.seglinks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.seglinks a { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 18px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.seglinks a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.seglinks .cap { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.mnote { font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mark-new { outline: 2px dashed #F59E0B; outline-offset: -3px; }
+
+/* 앱 틀(AppShell · TabBar) — 넓은 화면(data-wide-page)이라 1024px 이상은 1280 제한을 푼다 */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; background: var(--surface); }
+.tabsbar { position: relative; background: var(--surface); border-bottom: 1px solid var(--line); }
+.tabs-in { max-width: 1280px; margin: 0 auto; display: flex; }
+.tabs { display: flex; min-width: 0; flex: 1; padding: 0 24px; overflow-x: auto; scrollbar-width: thin; }
+.tabs > :first-child { margin-left: -12px; }
+.tabs a, .more { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; flex: none; border: 0; background: none; border-radius: var(--r); }
+.tabs a:hover, .more:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.tabs a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.morewrap { position: relative; display: flex; flex: none; margin-right: 12px; }
+.badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 2px; padding: 0 4px; border-radius: var(--r); background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; font-weight: 600; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+main > * { min-width: 0; }
+@media (min-width: 1024px) { .top-in, .tabs-in, main { max-width: none; } }
+
+/* 단추(ds.button) · 단추 묶음(ds.segment) · 칩(ds.chip) */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; text-decoration: none; transition: background-color .15s; }
+.btn:hover:not(:disabled) { background: var(--canvas); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .4; }
+.btn.sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.btn.primary { border-color: transparent; background: var(--accent); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); }
+.tbtn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; border-radius: var(--r); text-decoration: none; }
+.tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.segg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.segg a, .segg button { height: 30px; padding: 0 12px; display: inline-flex; align-items: center; border: 0; border-left: 1px solid var(--line-strong); background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; text-decoration: none; }
+.segg > :first-child { border-left: 0; }
+.segg a:hover, .segg button:hover { background: var(--canvas); }
+.segg [aria-pressed="true"], .segg [aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; flex: none; }
+.chip.neutral { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip.accent { background: var(--accent-soft); color: var(--accent-strong); }
+.chip.warning { background: var(--warning-soft); color: var(--warning); }
+.chip.positive { background: var(--positive-soft); color: var(--positive); }
+
+/* 쪽 머리 */
+.phead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.phead h1 { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--ink); }
+.phead .sub { margin-top: 2px; color: var(--ink-2); }
+.src { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.src svg { color: var(--muted); }
+
+/* 안내 띠 · 안내 상자 */
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-radius: var(--r); background: var(--warning-soft); color: var(--ink); }
+.band .t { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 420px; min-width: 0; }
+.band .t svg { margin-top: 3px; color: var(--warning); }
+.band b { font-weight: 600; }
+.band p + p { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.info { display: flex; gap: 8px; max-width: 720px; padding: 12px 16px; border-radius: var(--r); background: var(--accent-soft); color: var(--ink); }
+.info > svg { margin-top: 3px; color: var(--accent-strong); }
+.info b { font-weight: 600; }
+.info .s { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.info .acts { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 기간 줄 */
+.ctrl { display: flex; flex-direction: column; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.ctrl .row1 { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ctrl label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.ctrl input[type="date"] { height: 36px; width: 156px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 14px; color: var(--ink); }
+.ctrl input[type="date"]:disabled { background: var(--canvas); color: var(--muted); }
+.ctrl .tilde { padding-bottom: 7px; color: var(--muted); }
+.ctrl .quick { display: inline-flex; gap: 4px; margin: 0 8px 2px 4px; }
+.ctrl .gap { flex: 1 1 8px; }
+.help { font-size: 12px; line-height: 16px; color: var(--muted); }
+.help.why { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--negative); }
+
+/* 세는 중 */
+.work { max-width: 560px; padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--r); display: grid; gap: 10px; }
+.work .l1 { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.work .cnt { margin-left: auto; font-size: 16px; line-height: 24px; font-weight: 600; }
+.work .s { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.prog { height: 8px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
+.spin { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 오류 카드(SetupAlert 모양: 무엇이 · 어떻게 · 번호) */
+.errc { display: flex; align-items: flex-start; gap: 8px; max-width: 720px; padding: 12px 16px; border-radius: var(--r); background: var(--negative-soft); }
+.errc > svg { margin-top: 3px; color: var(--negative); }
+.errc .w { font-weight: 600; color: var(--negative); }
+.errc .f { margin-top: 2px; color: var(--ink-2); }
+.errc .d { margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.errc .no { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.errc .acts { margin-top: 12px; display: flex; gap: 8px; }
+
+/* 목록 위 */
+.sum { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 4px 16px; }
+.sum b { font-weight: 600; }
+.sum .s { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.sum .made { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+.warns { display: flex; flex-direction: column; gap: 4px; padding: 10px 16px; border-radius: var(--r); background: var(--warning-soft); font-size: 13px; line-height: 20px; color: var(--ink); max-width: 980px; }
+.warns .h { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--warning); }
+.warns li { display: flex; gap: 8px; }
+.warns li b { flex: none; font-weight: 600; }
+.slide { font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: -8px; }
+
+/* 목록 표: 표 상자 안에서만 옆·아래로 밀림, 항목 칸은 왼쪽에, 날짜 줄은 위에 붙음 */
+.tbox { width: fit-content; max-width: 100%; max-height: calc(100vh - 230px); min-height: 320px; overflow: auto; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); }
+.tbl { border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 20px; }
+.tbl th, .tbl td { border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl thead th { position: sticky; top: 0; z-index: 3; height: 50px; padding: 4px 10px; background: var(--canvas); border-bottom: 1px solid var(--line-strong); text-align: right; vertical-align: middle; font-weight: 600; color: var(--ink); }
+.tbl thead th.lab { left: 0; z-index: 4; text-align: left; font-weight: 500; color: var(--muted); }
+.tbl thead th .wd { font-weight: 400; color: var(--muted); }
+.tbl thead th.sun .wd { color: var(--negative); }
+.tbl thead th .zt { display: block; font-size: 11px; line-height: 14px; font-weight: 500; color: var(--muted); }
+.tbl thead th .zt.warn { color: var(--warning); font-weight: 600; }
+.tbl th.lab { position: sticky; left: 0; z-index: 2; width: 320px; min-width: 320px; max-width: 320px; padding: 0 10px 0 24px; background: var(--surface); border-right: 1px solid var(--line-strong); text-align: left; font-weight: 400; }
+.tbl td { min-width: 84px; padding: 1px 3px; text-align: right; background: var(--surface); }
+.lw { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nm { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.nm .cl { color: var(--muted); }
+tr.s1 th.lab, tr.s1 td { height: 34px; background: var(--line); }
+tr.s1 th.lab { padding-left: 12px; font-size: 14px; font-weight: 600; color: var(--ink); }
+tr.s2 th.lab, tr.s2 td { height: 30px; background: var(--canvas); }
+tr.s2 th.lab { padding-left: 12px; font-weight: 600; color: var(--ink-2); }
+tr.s2 th.lab .sub { margin-left: 6px; font-weight: 400; color: var(--muted); }
+tr.r th.lab { height: 32px; }
+tr.g > * { border-top: 1px solid var(--line-strong); }
+tr.r:hover th.lab, tr.r:hover td { background: #F6F9FF; }
+tr.off .nm { color: var(--ink-2); }
+td.na { background: var(--canvas); }
+.nt { display: inline-block; padding-right: 9px; font-size: 11px; line-height: 16px; color: var(--muted); cursor: help; }
+.nt.warn { color: var(--warning); font-weight: 500; }
+.tag { cursor: help; }
+.v { display: block; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 3px; background: none; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.v:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 1px #BFD3FB; color: var(--accent-strong); }
+.v:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.v.done { background: var(--positive-soft); color: var(--positive); }
+.v.done::before { content: '✓'; font-size: 11px; margin-right: 5px; }
+.v.now { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-strong); font-weight: 600; }
+td.z .v:not(.done):not(.now) { color: var(--muted); }
+
+/* 빈 칸 까닭 */
+.legend { display: flex; flex-direction: column; gap: 8px; max-width: 980px; padding-top: 12px; border-top: 1px solid var(--line); }
+.legend h2 { font-size: 14px; line-height: 22px; font-weight: 600; }
+.legend li { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: 12px; align-items: start; color: var(--ink-2); }
+.legend li .chip { justify-self: start; margin-top: 1px; cursor: default; }
+.legend .lmore { padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--ink-2); display: grid; gap: 2px; }
+.foot { font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* 의사랑 엑셀 넣기 칸(uisarang-upload 올리기 칸 모양) */
+.ubox { border-radius: var(--r); background: var(--canvas); padding: 16px 20px; display: grid; gap: 12px; min-width: 0; }
+.ubox h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.ubox .uhelp { color: var(--ink-2); }
+.ufiles { width: 100%; max-width: 900px; border-collapse: collapse; font-size: 13px; line-height: 20px; background: var(--surface); border: 1px solid var(--line); }
+.ufiles th { height: 32px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.ufiles td { height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+.ufiles td.n { width: 36px; color: var(--muted); }
+.ufiles tr:last-child td { border-bottom: 0; }
+.uperiod { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.udrop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; min-height: 96px; padding: 16px; border: 1.5px dashed var(--line-strong); border-radius: var(--r); background: var(--surface); color: var(--ink-2); }
+.udrop.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.udrop svg { color: var(--muted); }
+.upriv { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.ubar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-radius: var(--r); background: var(--canvas); }
+.ubar h2 { font-size: 15px; line-height: 22px; font-weight: 600; white-space: nowrap; }
+.ubar .grow { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.ubar .grow b { font-weight: 600; color: var(--ink); }
+.ok { color: var(--positive); font-weight: 600; }
+.miss { color: var(--warning); font-weight: 600; }
+
+/* 코드 설정 */
+.lead2 { max-width: 860px; color: var(--ink-2); }
+.srcline { font-size: 13px; line-height: 20px; color: var(--muted); }
+.sset { padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.sset h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.sset .about { max-width: 860px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.srows { margin-top: 8px; display: grid; }
+.srow { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 6px 20px; padding: 10px 0; border-top: 1px solid var(--line); }
+.srow:first-child { border-top: 0; }
+.sl b { display: block; font-weight: 600; color: var(--ink); }
+.sl span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
+.sc { display: grid; gap: 6px; min-width: 0; }
+.line2 { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 10px; align-items: start; }
+.line2 .k { padding-top: 3px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; min-width: 0; }
+.none { font-size: 13px; color: var(--muted); }
+.cchip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px 0 9px; border: 1px solid #A9C2F5; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
+.cchip code { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.cchip button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; display: inline-grid; place-items: center; }
+.cchip button:hover { background: rgb(0 0 0 / 0.07); }
+.nameq { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.nameq input { height: 30px; width: 180px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 13px; color: var(--ink); background: var(--surface); }
+.find { display: grid; gap: 4px; max-width: 640px; }
+.find label { position: relative; display: block; }
+.find label svg { position: absolute; left: 9px; top: 7px; color: var(--muted); }
+.find input { width: 100%; height: 30px; padding: 0 10px 0 30px; border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent); border-radius: var(--r); background: var(--surface); font-size: 13px; color: var(--ink); }
+.res { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.res-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 34px; padding: 2px 6px 2px 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.res-row:first-child { border-top: 0; }
+.res-row code { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink); }
+.res-row .cnt { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.res-none { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.sbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); font-size: 12px; line-height: 18px; font-weight: 500; color: var(--accent-strong); white-space: nowrap; }
+.sbtn:hover:not(:disabled) { background: var(--canvas); }
+.sbtn:disabled { color: var(--muted); border-color: var(--line); background: var(--canvas); cursor: default; }
+.radios { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 6px; }
+.radios label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.radios input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.adv { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.savebar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); background: var(--surface); }
+.savebar .grow { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.savebar .grow b { font-weight: 600; color: var(--warning); }
+
+/* 쪽지 */
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: var(--r); background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; box-shadow: var(--elev); }
+.toast b { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.toast b::before { content: '✓'; display: inline-flex; justify-content: center; align-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--positive); color: #fff; font-size: 11px; }
+.toast.bad b::before { content: '!'; background: var(--negative); }
+.toast span { color: #D1D5DB; }
+</style>
+</head>
+<body>
+<div class="mhead"><div class="mhead-in">
+  <div><b>ERP 마감 탭 시안</b><span class="ex">예시</span> <span class="mdesc">숫자 · 처방 코드 · 예약 메모는 모두 지어낸 값이에요(환자 정보 없음). 오늘은 12월 10일 (목) 14:20으로 정해 두었어요. 이 회색 머리와 노란 점선은 시안 표시라 만들지 않아요. PC 화면만 그렸어요.</span></div>
+  <div class="seglinks" id="seg"></div>
+  <div class="seglinks" id="seg2"></div>
+  <div class="mnote" id="mnote"></div>
+</div></div>
+
+<header class="top"><div class="top-in">
+  <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg><span>샘플정형외과의원</span></div>
+  <div class="top-r"><time>2026년 12월 10일 (목) 14:20 (KST)</time><span class="acct">계정<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span></div>
+</div></header>
+<nav class="tabsbar" aria-label="메뉴"><div class="tabs-in" id="tabs"></div></nav>
+<main id="main"></main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(() => {
+'use strict'
+const $ = (s, r = document) => r.querySelector(s)
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const pad = (n) => String(n).padStart(2, '0')
+const TODAY = '2026-12-10'
+const NOW = '2026-12-10 14:20'
+const WD = ['일', '월', '화', '수', '목', '금', '토']
+const toUTC = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)) }
+const fromUTC = (t) => `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`
+const dow = (s) => toUTC(s).getUTCDay()
+const md = (s) => { const [, m, d] = s.split('-').map(Number); return `${m}/${d}` }
+const mdw = (s) => `${md(s)} (${WD[dow(s)]})`
+const comma = (n) => n.toLocaleString('ko-KR')
+function datesBetween(a, b) { const out = []; for (let t = toUTC(a); fromUTC(t) <= b; t = new Date(t.getTime() + 864e5)) out.push(fromUTC(t)); return out }
+
+/* ───────── 그림 ───────── */
+const ICON = {
+  chev: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>',
+  warn: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1.75 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6h.01"/></svg>',
+  err: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg>',
+  monitor: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg>',
+  info: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.2v4M8 4.9h.01"/></svg>',
+  lock: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  upload: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v8M5 7.5l3 3 3-3M2.5 10v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/></svg>',
+  bigfile: '<svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" aria-hidden="true"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5z"/><path d="M9.5 1.5V5H13M5.5 9.5h5M5.5 12h3"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>',
+  x: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+  file: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9.5 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5z"/><path d="M9.5 1.5V5H13"/></svg>',
+}
+
+/* ───────── 상태 고르기(시안 머리) ───────── */
+const STATES = [
+  ['bit-empty', '비트 · 처음 열기', "비트 의원 원장 계정(팀장)이 탭을 처음 연 모습이에요. 탭 줄에서 'ERP 마감'은 일정 바로 오른쪽(노란 점선)이에요. 코드를 한 번도 고르지 않아 위에 노란 띠가 있어요. 기간을 고르고 [목록 만들기]를 누르면 세는 중 → 목록 차례로 가요(시안에서도 눌러 볼 수 있어요)."],
+  ['bit-loading', '비트 · 세는 중', '11월 한 달(30일)을 세는 중이에요. 도우미가 하루씩 세어서 하루에 2초쯤 걸려요. 기간 칸과 단추는 막혀요. [그만두기]를 누르면 처음 모습으로 돌아가요.'],
+  ['bit-ready', '비트 · 목록', "11월 한 달 목록이에요. 줄 = ERP 칸(ERP 화면 차례, 업무일지 1 · 2), 열 = 날짜. 숫자 칸을 누르면 복사되고 아래 쪽지가 떠요(11/2 씨암 · SONO는 앞서 복사해서 초록 ✓, 도수상담은 방금 복사해서 파란 테두리). 표 상자 안에서만 옆 · 아래로 밀리고 항목 칸과 날짜 줄은 붙어 있어요. 일요일은 '진료 0건'(흐린 숫자), 11/3은 '확인할 것'(환불), 11/5 미수입금은 '셀 수 없음', 수술 · 기타2~4 · 예약 기타는 코드를 고르지 않아 비어 있어요."],
+  ['bit-no-helper', '비트 · 도우미 옛 판 / 연결 안 됨', '이 PC의 도우미가 ERP 마감 숫자를 셀 수 없을 때예요. 아래 단추로 두 가지를 바꿔 볼 수 있어요. 코드 설정은 서버에 저장돼서 도우미 없이도 열려요.'],
+  ['settings', '코드 설정 (처음)', "[코드 설정]을 누른 모습이에요. 병원마다 처방 코드가 달라 처음에는 모두 비어 있어요. 씨암에 코드 하나를 막 넣고 'CA'로 더 찾는 중이에요. [+ 코드 넣기]·[넣기]·칩의 ×·[저장]을 눌러 볼 수 있어요. 아래 단추로 의사랑 의원 모양(건수 코드 · 매출 코드 따로)도 볼 수 있어요."],
+  ['uis-empty', '의사랑 · 처음 열기', '의사랑 의원이 탭을 연 모습이에요. 기간 칸 대신 엑셀을 놓는 칸이 있어요. 날마다 넣을 의사랑 통계 엑셀 6개를 보여 줘요. 점선 상자에 엑셀을 끌어다 놓거나 [파일 고르기]를 누르면 목록이 돼요.'],
+  ['uis-ready', '의사랑 · 목록', "12/7 ~ 12/9 엑셀 17개를 넣은 모습이에요(12/9 예약환자통계 아래쪽 표가 빠짐). 같은 표인데 의사랑에 없는 칸은 '의사랑에 없음', ERP에서 손으로 적는 칸(MOU 감액 · 지출 · 신환경로 · 상담-전환률)은 '직접 입력' 줄로 끼워 보여 줘요."],
+  ['error', '오류', "비트에서 세다가 멈춘 모습이에요. 앱 오류 카드 모양(무엇이 · 어떻게 고치나 · 오류 번호) 그대로예요. 글은 앱에 이미 있는 E-BIT-READ-FAILED 글이에요."],
+]
+const Q = new URLSearchParams(location.search)
+let S = Q.get('s'); if (!STATES.some((x) => x[0] === S)) S = 'bit-ready'
+const V = Q.get('v') === 'missing' ? 'missing' : 'old'
+const EMR = S.startsWith('uis') || (S === 'settings' && Q.get('emr') === 'uis') ? 'uis' : 'bit'
+$('#seg').innerHTML = '<span class="cap">화면</span>' + STATES.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === S}">${t}</a>`).join('')
+const SUB = {
+  'bit-no-helper': [['old', '도우미가 옛 판', 'v=old'], ['missing', '이 PC에 도우미 연결 안 됨', 'v=missing']],
+  settings: [['bit', '비트 의원', 'emr=bit'], ['uis', '의사랑 의원', 'emr=uis']],
+  'bit-ready': [['0', '쪽지 없이', 'toast=0'], ['1', '방금 복사한 쪽지 보이기', 'toast=1']],
+}
+if (SUB[S]) {
+  const now = S === 'settings' ? EMR : S === 'bit-ready' ? (Q.get('toast') === '1' ? '1' : '0') : V
+  $('#seg2').innerHTML = '<span class="cap">바꿔 보기</span>' + SUB[S].map(([k, t, q]) => `<a href="?s=${S}&${q}" aria-current="${k === now}">${t}</a>`).join('')
+} else $('#seg2').hidden = true
+const cur = STATES.find((x) => x[0] === S)
+$('#mnote').innerHTML = `<b>${cur[1]}</b> — ${esc(cur[2])}`
+
+/* ───────── 탭 줄(원장 · 관리자 탭 띠 + 새 탭) ───────── */
+const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항']
+const badge = (n) => `<span class="badge">${n}</span>`
+$('#tabs').innerHTML = `<div class="tabs">${TABS.map((t) => `<a href="#" ${t === 'ERP 마감' ? 'aria-current="page" class="mark-new"' : ''}>${t}${t === '고시·공지' ? badge(3) : t === '공지사항' ? badge(1) : ''}</a>`).join('')}</div><div class="morewrap"><button class="more" type="button">더보기${ICON.chev}</button></div>`
+
+/* ───────── ERP 줄 이름(cells.ts · types.ts 그대로) ───────── */
+const GROUP_NAMES = { carm: '씨암', sono: 'SONO', arthro: '관절조영', manual: '도수', eswt: '충격파', pt: '물리치료', etc1: '기타1', etc2: '기타2', etc3: '기타3', etc4: '기타4', manualConsult: '도수상담', lipus: '리푸스', nail: '손발톱케어', ct: 'CT', surgery: '수술', eswtStd: 'ESWT Standard', eswtRadial: 'ESWT Radial', injection: '주사', ptVisit: '물리치료내원' }
+const RSV_ROWS = ['injection', 'followup', 'manual', 'eswt', 'clinic', 'etc']
+const RSV_NAMES = { injection: '주사', followup: '경과', manual: '도수', eswt: '충격파', clinic: '진료예약', etc: '기타(수액,드레싱등)' }
+const PATIENT_ROWS = [['신환', 'new'], ['90일초진', 'first90'], ['재진', 'return'], ['물리치료내원', 'ptVisit'], ['진찰료 산정안함', 'noExamFee'], ['합계', 'total']]
+const CARE_ROWS = [['씨암', 'carm'], ['SONO', 'sono'], ['도수상담', 'manualConsult'], ['도수치료', 'manual'], ['충격파(체충)', 'eswt'], ['관절조영술', 'arthro'], ['리푸스', 'lipus'], ['손발톱케어', 'nail'], ['CT', 'ct'], ['수술', 'surgery']]
+const MONEY_ROWS = [['외래 총매출', 'total'], ['청구액(-)', 'insurer'], ['미수입금(+)', 'receivableIn'], ['미수발생(-)', 'unpaidNew'], ['비급여', 'noncovered'], ['감액', 'discount'], ['장애인기금(-)', 'disabledFund'], ['진료수납액', 'received'], ['카드수납액(-)', 'card'], ['현금수납액(-)', 'cash'], ['계좌이체액(-)', 'transfer'], ['현불/환불(-)', 'refund']]
+const INPATIENT_ROWS = ['청구', '비급여', '본인부담금', '수납액']
+const RSV_COLS = [['총갯수', 'total'], ['내원', 'visited'], ['변경', 'changed'], ['취소', 'canceled']]
+const THREE_COLS = [['신환', 'new'], ['90일초진', 'first90'], ['재진', 'return']]
+const ETC_KEYS = ['etc1', 'etc2', 'etc3', 'etc4']
+const COUNT_ROWS = [['씨암(주사)', 'carm'], ['SONO(주사)', 'sono'], ['관절조영', 'arthro'], ['도수', 'manual'], ['충격파', 'eswt']]
+const AGE_ROWS = [['10대미만', '0'], ['10대', '10'], ['20대', '20'], ['30대', '30'], ['40대', '40'], ['50대', '50'], ['60대', '60'], ['70대', '70'], ['80대', '80'], ['90대', '90']]
+const SALES_ROWS = [['씨암', 'carm'], ['SONO', 'sono'], ['관절조영', 'arthro'], ['도수', 'manual'], ['충격파', 'eswt'], ['물리치료', 'pt']]
+
+/* ───────── 빈 칸 까닭 ───────── */
+const WHY = {
+  unpicked: { tag: '코드를 고르지 않음', cell: '코드 안 고름', tone: 'warning', help: '코드 설정에서 코드를 고르지 않은 줄이라 비워 두었어요. 직접 넣거나 [코드 설정]에서 코드를 고른 뒤 목록을 다시 만들어 주세요.' },
+  unknown: { tag: '비트로 셀 수 없음', cell: '셀 수 없음', tone: 'neutral', help: '비트로 셀 수 없어 비워 두었어요. 직접 넣어 주세요.' },
+  none: { tag: '의사랑에 없음', cell: '의사랑에 없음', tone: 'neutral', help: '의사랑 통계 합계로는 셀 수 없는 칸이라 비워 두었어요. 직접 넣어 주세요. 계좌이체는 현금수납액에 들어 있고, 내원하지 않은 환자의 미수 · 환불은 일일수입통계에 빠져요.' },
+  direct: { tag: '직접 입력', cell: '직접 입력', tone: 'accent', help: 'ERP에서 손으로 적는 칸이에요. 비트 · 의사랑 숫자로는 채우지 않아 자리만 보여 줘요.' },
+  missing: { tag: '못 읽음', cell: '못 읽음', tone: 'warning', help: '그날 엑셀이 없어 비워 두었어요. 그 엑셀을 더 넣거나 직접 넣어 주세요.' },
+}
+
+/* ───────── 비트: 시안 설정과 지어낸 하루 숫자 ───────── */
+const PICK = { carm: 1, sono: 1, arthro: 1, manual: 1, eswt: 1, pt: 1, etc1: 1, etc2: 0, etc3: 0, etc4: 0, manualConsult: 1, lipus: 1, nail: 1, ct: 1, surgery: 0, eswtStd: 1, eswtRadial: 1, injection: 1, ptVisit: 1 }
+const ETC_NAMES = { etc1: '크라이오', etc2: '', etc3: '', etc4: '' }
+const RSV_PICK = { injection: 1, followup: 1, manual: 1, eswt: 1, clinic: 1, etc: 0 }
+const NO_RECV = new Set(['2026-11-05']) // 미수입금(+)을 비트로 셀 수 없는 날(예시)
+const REFUND_DAY = '2026-11-03'
+function rng(s) { let a = 0; for (const c of s) a = (Math.imul(a, 31) + c.charCodeAt(0)) | 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const won = (x) => Math.round(x / 100) * 100
+const spreadAges = (n) => { const w = [0.02, 0.04, 0.06, 0.09, 0.13, 0.2, 0.22, 0.15, 0.07, 0.02]; const out = w.map((x) => Math.floor(n * x)); let left = n - out.reduce((a, b) => a + b, 0); const order = [6, 5, 7, 4, 3, 8, 2, 1, 9, 0]; for (let i = 0; left > 0; i++, left--) out[order[i % 10]]++; return out }
+const bitCache = {}
+function bitDay(date) {
+  if (bitCache[date]) return bitCache[date]
+  const r = rng('erp-tab-' + date)
+  const w = dow(date)
+  const zero = w === 0
+  const k = zero ? 0 : w === 6 ? 0.55 : 1
+  const int = (lo, hi) => (zero ? 0 : Math.round((lo + r() * (hi - lo)) * k))
+  const patients = { new: int(4, 12), first90: int(3, 9), return: int(55, 95), ptVisit: int(20, 40), noExamFee: int(2, 8) }
+  patients.total = patients.new + patients.first90 + patients.return + patients.ptVisit + patients.noExamFee
+  const groups = {}
+  const G = (key, lo, hi, price) => {
+    const p = int(lo, hi)
+    const nw = Math.min(p, Math.round(p * (0.08 + r() * 0.1)))
+    const f90 = Math.min(p - nw, Math.round(p * (0.06 + r() * 0.08)))
+    groups[key] = { patients: p, new: nw, first90: f90, return: p - nw - f90, total: won(p * price * (0.9 + r() * 0.3)) }
+  }
+  G('carm', 14, 28, 43000); G('sono', 8, 18, 36000); G('arthro', 0, 3, 82000); G('manual', 14, 28, 98000); G('eswt', 10, 24, 68000); G('pt', 55, 85, 8200)
+  G('etc1', 2, 8, 20000); G('etc2', 1, 5, 15000); G('etc3', 0, 0, 0); G('etc4', 0, 0, 0)
+  G('manualConsult', 2, 6, 0); G('lipus', 0, 4, 30000); G('nail', 0, 2, 25000); G('ct', 0, 3, 60000); G('surgery', 0, 1, 0)
+  const std = Math.round(groups.eswt.patients * (0.5 + r() * 0.2))
+  groups.eswtStd = { patients: std }; groups.eswtRadial = { patients: groups.eswt.patients - std }
+  const injNew = int(1, 5)
+  const injection = { firstTime: int(3, 9), newPatients: injNew, newLines: injNew + int(0, 3) }
+  const aNew = spreadAges(patients.new), aF90 = spreadAges(patients.first90), aRet = spreadAges(patients.return)
+  const ages = {}; AGE_ROWS.forEach(([, band], i) => { ages[band] = { new: aNew[i], first90: aF90[i], return: aRet[i] } })
+  const total = zero ? 0 : won((3.0e6 + r() * 2.6e6) * k)
+  const insurer = won(total * (0.5 + r() * 0.08))
+  const noncovered = won(total * (0.24 + r() * 0.08))
+  const receivableIn = zero || r() < 0.5 ? 0 : won(20000 + r() * 130000)
+  const unpaidNew = zero || r() < 0.6 ? 0 : won(10000 + r() * 90000)
+  const discount = zero ? 0 : won(r() * 60000)
+  const disabledFund = zero || r() < 0.7 ? 0 : won(1000 + r() * 9000)
+  const received = total - insurer + receivableIn - unpaidNew - discount - disabledFund
+  const refund = date === REFUND_DAY ? 33000 : 0
+  const card = won(received * (0.72 + r() * 0.08))
+  const cash = won(received * (0.04 + r() * 0.05))
+  const transfer = received - card - cash - refund
+  const money = { total, insurer, receivableIn: NO_RECV.has(date) ? null : receivableIn, unpaidNew, noncovered, discount, disabledFund, received, card, cash, transfer, refund }
+  const rsv = {}
+  const R = (key, lo, hi) => { const t = int(lo, hi); const ch = Math.min(t, int(0, 3)); const ca = Math.min(t - ch, int(0, 4)); const no = Math.min(t - ch - ca, int(0, 2)); rsv[key] = { total: t, visited: t - ch - ca - no, changed: ch, canceled: ca } }
+  R('injection', 6, 16); R('followup', 10, 24); R('manual', 12, 26); R('eswt', 8, 20); R('clinic', 4, 12); R('etc', 1, 5)
+  const rsvPatients = Math.max(0, RSV_ROWS.reduce((s, key) => s + (RSV_PICK[key] ? rsv[key].total : 0), 0) - int(2, 6))
+  return (bitCache[date] = { date, zero, patients, groups, ages, money, inpatientVisits: 0, rsv, rsvPatients, injection, warn: date === REFUND_DAY })
+}
+const BIT_WARN = (d) => `환불 ${comma(d.money.refund)}원이 있어요. 금액을 확인해 주세요.`
+
+/* ───────── 칸 계획(비트: cells.ts planCells, 업무일지 1은 ERP 화면 차례) ───────── */
+const put = (value, ok = true) => {
+  if (!ok) return { why: 'unpicked' }
+  if (typeof value !== 'number' || !Number.isFinite(value)) return { why: 'unknown' }
+  return { v: String(Math.trunc(value) || 0) }
+}
+const etcRow = (key, picked, names) => ({ row: (names[key] || '').trim() || GROUP_NAMES[key], ok: !!picked[key] })
+function rowsBuilder() {
+  const L = []
+  let sec = ''
+  return {
+    L,
+    s1: (text) => L.push({ t: 's1', text }),
+    s2: (text, sub, short) => { sec = short || text; L.push({ t: 's2', text, sub }) },
+    row: (name, col, get) => L.push({ t: 'row', name, col, get, sec }),
+  }
+}
+function bitRows() {
+  const { L, s1, s2, row } = rowsBuilder()
+  s1('업무일지 1')
+  s2('진료 · 치료현황', '', '치료현황'); CARE_ROWS.forEach(([n, key]) => row(n, null, (d) => put(d.groups[key].patients, !!PICK[key])))
+  s2('외래 수입'); MONEY_ROWS.forEach(([n, key]) => row(n, null, (d) => put(d.money[key])))
+  s2('입원수입'); INPATIENT_ROWS.forEach((n) => row(n, null, (d) => put(d.inpatientVisits === 0 ? 0 : null)))
+  s2('환자현황'); PATIENT_ROWS.forEach(([n, key]) => row(n, null, (d) => put(d.patients[key], key === 'ptVisit' ? !!PICK.ptVisit : true)))
+  s1('업무일지 2')
+  s2('예약'); RSV_ROWS.forEach((key) => RSV_COLS.forEach(([c, f]) => row(RSV_NAMES[key], c, (d) => put(d.rsv[key][f], !!RSV_PICK[key]))))
+  row('실예약환자수', null, (d) => put(d.rsvPatients))
+  s2('치료별 신환/90일초진/재진 건수', '', '치료별 건수')
+  ;[...COUNT_ROWS.map(([n, key]) => ({ row: n, key, ok: !!PICK[key] })), ...ETC_KEYS.map((key) => ({ key, ...etcRow(key, PICK, ETC_NAMES) }))]
+    .forEach(({ row: n, key, ok }) => THREE_COLS.forEach(([c, f]) => row(n, c, (d) => put(d.groups[key][f], ok))))
+  s2('연령별 신환/90일초진/재진', '', '연령별'); AGE_ROWS.forEach(([n, band]) => THREE_COLS.forEach(([c, f]) => row(n, c, (d) => put(d.ages[band][f]))))
+  s2('운영 지표')
+  row('도수 총금액', null, (d) => put(d.groups.manual.total, !!PICK.manual))
+  row('충격파 총금액', null, (d) => put(d.groups.eswt.total, !!PICK.eswt))
+  row('ESWT Standard', null, (d) => put(d.groups.eswtStd.patients, !!PICK.eswtStd))
+  row('ESWT Radial', null, (d) => put(d.groups.eswtRadial.patients, !!PICK.eswtRadial))
+  row('주사1회환자', null, (d) => put(d.injection.firstTime, !!PICK.injection))
+  row('신환주사환자', null, (d) => put(d.injection.newPatients, !!PICK.injection))
+  row('신환주사건수', null, (d) => put(d.injection.newLines, !!PICK.injection))
+  s2('치료별 매출', '금액(원)')
+  ;[...SALES_ROWS.map(([n, key]) => ({ row: n, key, ok: !!PICK[key] })), ...ETC_KEYS.map((key) => ({ key, ...etcRow(key, PICK, ETC_NAMES) }))]
+    .forEach(({ row: n, key, ok }) => row(n, null, (d) => put(d.groups[key].total, ok)))
+  return L
+}
+
+/* ───────── 의사랑: 시안 설정 · 지어낸 하루 숫자 · 줄(uisSheet.ts UIS_SHEET_FIELDS 차례) ───────── */
+const UIS_COUNT = { carm: 1, sono: 1, arthro: 1, manual: 1, eswt: 1, manualConsult: 1, lipus: 1, nail: 1, ct: 1, surgery: 0, eswtStd: 1, eswtRadial: 1, ptVisit: 1 }
+const UIS_SALES = { carm: 1, sono: 1, arthro: 1, manual: 1, eswt: 1, pt: 1, etc1: 1, etc2: 0, etc3: 0, etc4: 0 }
+const UIS_DAYS = ['2026-12-07', '2026-12-08', '2026-12-09']
+const UIS_MISSING = { '2026-12-09': 'rsvPatients' }
+const UIS_REPORTS = [
+  ['income', '수입통계', '일일수입통계', '표 하나', true, false],
+  ['rx', '진료통계', '기간별처방통계', '위쪽 표', true, false],
+  ['visits', '인원통계', '내원일별환자현황', '위쪽 표', false, false],
+  ['visitPatients', '인원통계', '내원일별환자현황', '아래쪽 표', true, true],
+  ['rsv', '인원통계', '예약환자통계', '위쪽 표', false, false],
+  ['rsvPatients', '인원통계', '예약환자통계', '아래쪽 표', true, true],
+]
+const uisCache = {}
+function uisDay(date) {
+  if (uisCache[date]) return uisCache[date]
+  const r = rng('uis-' + date)
+  const int = (lo, hi) => Math.round(lo + r() * (hi - lo))
+  const care = { carm: int(14, 26), sono: int(8, 16), manualConsult: int(2, 6), manual: int(14, 26), eswt: int(10, 22), arthro: int(0, 3), lipus: int(0, 4), nail: int(0, 2), ct: int(0, 3), surgery: 0 }
+  const std = Math.round(care.eswt * 0.6)
+  const first = int(6, 11), again = int(78, 96), ptVisit = int(22, 34)
+  const total = first + again + int(0, 4)
+  const patients = { new: int(4, 8), return: again - ptVisit, ptVisit, noExamFee: total - first - again, total }
+  const fee = won(4.6e6 + r() * 1.1e6), noncovered = won(fee * (0.22 + r() * 0.06)), insurer = won((fee - noncovered) * 0.7)
+  const received = fee - insurer
+  let card = won(received * 0.8); let cash = received - card
+  if (date === '2026-12-08') cash -= 2500
+  const money = { total: fee, insurer, noncovered, received, card, cash }
+  const aNew = spreadAges(patients.new), aRet = spreadAges(total - patients.new)
+  const ages = {}; AGE_ROWS.forEach(([, band], i) => { ages[band] = { new: aNew[i], return: aRet[i] } })
+  const sales = { carm: won(care.carm * 43000), sono: won(care.sono * 36000), arthro: won(care.arthro * 82000), manual: won(care.manual * 98000), eswt: won(care.eswt * 68000), pt: won(int(60, 80) * 8200), etc1: won(int(2, 6) * 20000) }
+  const rsvTotal = int(34, 44), rsvVisited = rsvTotal - int(3, 7)
+  return (uisCache[date] = { date, care, std, patients, money, ages, sales, rsvTotal, rsvVisited, rsvPatients: UIS_MISSING[date] === 'rsvPatients' ? null : rsvTotal - int(1, 4) })
+}
+const uisPut = (value, ok = true) => (!ok ? { why: 'unpicked' } : { v: String(Math.trunc(value) || 0) })
+const NONE = () => ({ why: 'none' })
+const DIRECT = () => ({ why: 'direct' })
+function uisRows() {
+  const { L, s1, s2, row } = rowsBuilder()
+  s1('업무일지 1')
+  s2('진료 · 치료현황', '', '치료현황'); CARE_ROWS.forEach(([n, key]) => row(n, null, (d) => uisPut(d.care[key], !!UIS_COUNT[key])))
+  s2('외래 수입')
+  const UIS_MONEY = { total: 1, insurer: 1, noncovered: 1, received: 1, card: 1, cash: 1 }
+  MONEY_ROWS.forEach(([n, key]) => {
+    row(n, null, UIS_MONEY[key] ? (d) => uisPut(d.money[key]) : NONE)
+    if (key === 'discount') row('MOU 감액', null, DIRECT)
+  })
+  s2('입원수입'); INPATIENT_ROWS.forEach((n) => row(n, null, NONE))
+  s2('지출'); ['현금', '카드', 'FREE'].forEach((n) => row(n, null, DIRECT))
+  s2('환자현황')
+  PATIENT_ROWS.forEach(([n, key]) => row(n, null, key === 'first90' ? NONE : (d) => uisPut(d.patients[key], key === 'ptVisit' ? !!UIS_COUNT.ptVisit : true)))
+  s2('신환경로'); ['지인소개', '간판', '인터넷', '홍보물', '기타'].forEach((n) => row(n, null, DIRECT))
+  s1('업무일지 2')
+  s2('예약'); RSV_ROWS.forEach((key) => RSV_COLS.forEach(([c]) => row(RSV_NAMES[key], c, NONE)))
+  row('실예약환자수', null, (d) => (d.rsvPatients === null ? { why: 'missing', note: '예약환자통계 아래쪽 표가 없어 비워 두었어요.' } : uisPut(d.rsvPatients)))
+  s2('치료별 신환/90일초진/재진 건수', '', '치료별 건수')
+  ;[...COUNT_ROWS.map(([n]) => n), ...ETC_KEYS.map((key) => (key === 'etc1' ? '크라이오' : GROUP_NAMES[key]))].forEach((n) => THREE_COLS.forEach(([c]) => row(n, c, NONE)))
+  s2('상담-전환률'); ['도수치료', '체외충격파', '기타'].forEach((n) => ['상담건수', '예약건수', '실행건수'].forEach((c) => row(n, c, DIRECT)))
+  s2('연령별 신환/90일초진/재진', '', '연령별'); AGE_ROWS.forEach(([n, band]) => THREE_COLS.forEach(([c, f]) => row(n, c, f === 'first90' ? NONE : (d) => uisPut(d.ages[band][f]))))
+  s2('운영 지표')
+  row('도수 총금액', null, (d) => uisPut(d.sales.manual, !!UIS_SALES.manual))
+  row('충격파 총금액', null, (d) => uisPut(d.sales.eswt, !!UIS_SALES.eswt))
+  row('ESWT Standard', null, (d) => uisPut(d.std, !!UIS_COUNT.eswtStd))
+  row('ESWT Radial', null, (d) => uisPut(d.care.eswt - d.std, !!UIS_COUNT.eswtRadial))
+  ;['주사1회환자', '신환주사환자', '신환주사건수'].forEach((n) => row(n, null, NONE))
+  s2('치료별 매출', '금액(원)')
+  ;[...SALES_ROWS.map(([n, key]) => [n, key]), ...ETC_KEYS.map((key) => [key === 'etc1' ? '크라이오' : GROUP_NAMES[key], key])].forEach(([n, key]) => row(n, null, (d) => uisPut(d.sales[key] ?? 0, !!UIS_SALES[key])))
+  return L
+}
+const UIS_WARNS = (d) => d.date === '2026-12-08' ? [`진료수납액(${comma(d.money.received)}원)이 현금 + 카드(${comma(d.money.cash + d.money.card)}원)와 달라요.`] : d.date === '2026-12-09' ? ['예약환자통계 아래쪽 표가 없어 실예약환자수를 비워 두었어요.'] : []
+
+/* ───────── 화면 상태 ───────── */
+const st = {
+  view: S === 'settings' ? 'settings' : 'list',
+  phase: { 'bit-empty': 'empty', 'bit-loading': 'loading', 'bit-ready': 'ready', 'bit-no-helper': 'nohelper', 'uis-empty': 'empty', 'uis-ready': 'ready', error: 'error', settings: 'ready' }[S],
+  firstTime: S === 'bit-empty' || S === 'uis-empty' || S === 'settings',
+  from: S === 'bit-empty' ? TODAY : '2026-11-01',
+  to: S === 'bit-empty' ? TODAY : '2026-11-30',
+  dates: [],
+  copied: new Set(),
+  current: null,
+  drag: false,
+  // 코드 설정
+  picks: EMR === 'uis' ? { 'carm:count': ['CA101'] } : { carm: ['CA101'] },
+  etcNames: { etc1: '', etc2: '', etc3: '', etc4: '' },
+  overlap: 'both',
+  open: EMR === 'uis' ? 'carm:count' : 'carm',
+  q: 'CA',
+  dirty: true,
+}
+let timer = null
+
+const main = $('#main')
+const listHref = EMR === 'uis' ? '?s=uis-ready' : '?s=bit-ready'
+function headHtml() {
+  return `<div class="phead">
+    <div><h1>ERP 마감</h1><p class="sub">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 숫자 칸을 누르면 복사돼요.</p></div>
+    <nav class="segg" aria-label="ERP 마감 안 메뉴"><a href="${listHref}" ${st.view === 'list' ? 'aria-current="page"' : ''}>입력 목록</a><a href="?s=settings&emr=${EMR}" ${st.view === 'settings' ? 'aria-current="page"' : ''}>코드 설정</a></nav>
+  </div>
+  <p class="src">${EMR === 'bit'
+    ? `<span class="chip neutral">비트</span>숫자는 이 PC의 도우미가 비트에서 세요. 환자 이름 · 차트번호는 이 PC 밖으로 나가지 않아요.`
+    : `<span class="chip neutral">의사랑</span>넣은 의사랑 통계 엑셀을 이 PC 브라우저 안에서 읽어요. 엑셀은 서버로 보내지 않아요.`}</p>`
+}
+const firstBand = () => st.firstTime ? `<div class="band"><div class="t">${ICON.warn}<div><p><b>처음 한 번 코드를 골라 주세요</b></p><p>처방 코드는 병원마다 달라서 처음에는 비어 있어요. 고르지 않으면 치료별 줄이 비어 나와요.</p></div></div>${st.view === 'list' ? `<a class="btn sm" href="?s=settings&emr=${EMR}">코드 설정 열기</a>` : ''}</div>` : ''
+
+/* ── 기간 줄(비트) ── */
+function ctrlHtml() {
+  const busy = st.phase === 'loading'
+  const off = busy || st.phase === 'nohelper'
+  return `<section class="ctrl" aria-label="기간">
+    <div class="row1">
+      <label>시작일<input type="date" id="from" value="${st.from}" max="${TODAY}" ${busy ? 'disabled' : ''}></label>
+      <span class="tilde">~</span>
+      <label>끝일<input type="date" id="to" value="${st.to}" max="${TODAY}" ${busy ? 'disabled' : ''}></label>
+      <span class="quick"><button type="button" class="btn sm" data-q="yday" ${busy ? 'disabled' : ''}>어제</button><button type="button" class="btn sm" data-q="this" ${busy ? 'disabled' : ''}>이번 달</button><button type="button" class="btn sm" data-q="last" ${busy ? 'disabled' : ''}>지난달</button></span>
+      <button type="button" class="btn primary" id="make" ${off ? 'disabled' : ''}>목록 만들기</button>
+      <button type="button" class="btn" id="xlsx" ${st.phase === 'ready' ? '' : 'disabled'}>${ICON.down}엑셀로 받기</button>
+    </div>
+    <p class="help" id="help">오늘 뒤 날짜는 고를 수 없어요 · 하루에 2초쯤 걸려요(한 달이면 1분쯤)</p>
+  </section>`
+}
+
+/* ── 표(비트 · 의사랑 같이) ── */
+function tableHtml(rows, days, { warnDay = () => false, headSub = () => '' } = {}) {
+  const dates = Object.keys(days)
+  let h = '<table class="tbl"><thead><tr><th class="lab" scope="col">항목</th>'
+  for (const d of dates) {
+    const z = days[d].zero
+    const sub = z ? '<span class="zt">진료 0건</span>' : warnDay(d) ? '<span class="zt warn">확인할 것</span>' : headSub(d)
+    h += `<th scope="col" class="${dow(d) === 0 ? 'sun' : ''}"${z ? ` title="${d}에는 비트 진료가 한 건도 없어요."` : ''}>${md(d)} <span class="wd">(${WD[dow(d)]})</span>${sub}</th>`
+  }
+  h += '</tr></thead><tbody>'
+  let id = 0, prev = null, first = true
+  const used = new Set()
+  for (const r of rows) {
+    if (r.t === 's1') { h += `<tr class="s1"><th class="lab" scope="colgroup">${esc(r.text)}</th><td colspan="${dates.length}"></td></tr>`; prev = null; continue }
+    if (r.t === 's2') { h += `<tr class="s2"><th class="lab" scope="colgroup">${esc(r.text)}${r.sub ? `<span class="sub">${esc(r.sub)}</span>` : ''}</th><td colspan="${dates.length}"></td></tr>`; prev = null; first = true; continue }
+    const cells = dates.map((d) => r.get(days[d]))
+    cells.forEach((c) => c.why && used.add(c.why))
+    const kinds = new Set(cells.map((c) => c.why || 'v'))
+    const rowWhy = kinds.size === 1 && !kinds.has('v') ? cells[0].why : null
+    const g = r.col && r.name !== prev && !first ? ' g' : ''
+    prev = r.name; first = false
+    const label = `${r.sec} ${r.name}${r.col ? ' ' + r.col : ''}`
+    h += `<tr class="r${g}${rowWhy ? ' off' : ''}"><th class="lab" scope="row"><div class="lw"><span class="nm">${esc(r.name)}${r.col ? ` <span class="cl">${esc(r.col)}</span>` : ''}</span>${rowWhy ? `<span class="chip ${WHY[rowWhy].tone} tag" title="${esc(WHY[rowWhy].help)}">${WHY[rowWhy].tag}</span>` : ''}</div></th>`
+    cells.forEach((c, i) => {
+      const d = dates[i]
+      const zc = days[d].zero ? ' z' : ''
+      if (c.v !== undefined) {
+        const key = `${id}|${d}`
+        h += `<td class="${zc}"><button type="button" class="v${st.copied.has(key) ? ' done' : ''}${st.current === key ? ' now' : ''}" data-k="${key}" data-v="${c.v}" data-l="${esc(md(d) + ' · ' + label)}" title="누르면 복사돼요">${c.v}</button></td>`
+      } else if (rowWhy) h += `<td class="na${zc}"></td>`
+      else h += `<td class="na${zc}"><span class="nt${WHY[c.why].tone === 'warning' ? ' warn' : ''}" title="${esc(c.note || WHY[c.why].help)}">${WHY[c.why].cell}</span></td>`
+    })
+    h += '</tr>'
+    id++
+  }
+  return { html: h + '</tbody></table>', rowCount: id, used }
+}
+function legendHtml(used, extra) {
+  const order = ['unpicked', 'unknown', 'missing', 'none', 'direct'].filter((w) => used.has(w))
+  return `<section class="legend"><h2>빈 칸 까닭</h2><ul>${order.map((w) => `<li><span class="chip ${WHY[w].tone}">${WHY[w].tag}</span><span>${esc(WHY[w].help)}</span></li>`).join('')}</ul>${extra ? `<div class="lmore">${extra}</div>` : ''}</section>`
+}
+function warnsHtml(lines) {
+  if (!lines.length) return ''
+  return `<section class="warns" aria-label="확인할 것"><p class="h">${ICON.warn}확인할 것 ${lines.length}가지</p><ul>${lines.map(([d, t]) => `<li><b>${mdw(d)}</b><span>${esc(t)}</span></li>`).join('')}</ul></section>`
+}
+const foot = (extra = '') => `<p class="foot">이 화면은 ERP를 건드리지 않아요. 숫자는 직접 붙여 넣고, 저장은 ERP에서 직접 눌러요.${extra}</p>`
+const slideHtml = '<p class="slide" id="slide" hidden>표를 옆으로 밀면 다른 날짜가 보여요. 항목 칸은 왼쪽에 그대로 있어요.</p>'
+
+function bitReadyHtml() {
+  const days = Object.fromEntries(st.dates.map((d) => [d, bitDay(d)]))
+  const t = tableHtml(bitRows(), days, { warnDay: (d) => days[d].warn })
+  const warns = st.dates.filter((d) => days[d].warn).map((d) => [d, BIT_WARN(days[d])])
+  return `<div class="sum">
+      <div><p><b>${st.dates[0]} ~ ${st.dates[st.dates.length - 1]}</b> · ${st.dates.length}일 · 날마다 ${t.rowCount}칸</p>
+      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
+      <p class="made">목록을 만든 때 ${NOW}</p>
+    </div>
+    ${warnsHtml(warns)}
+    ${slideHtml}
+    <div class="tbox" id="tbox">${t.html}</div>
+    ${legendHtml(t.used, '<p>씨암 · SONO를 같이 받은 진료 23건은 코드 설정대로 둘 다에 넣었어요.</p>')}
+    ${foot()}`
+}
+
+/* ── 비트 상태들 ── */
+function bitHtml() {
+  let body = ''
+  if (st.phase === 'empty') {
+    body = `<div class="info">${ICON.info}<div><p><b>기간을 고르고 [목록 만들기]를 눌러 주세요.</b></p>
+      <p class="s">이 PC의 도우미가 날마다 비트 숫자를 세어 ERP 화면 차례대로 표를 만들어요. 줄은 ERP 칸, 열은 날짜예요.</p>
+      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요.</p></div></div>${foot()}`
+  } else if (st.phase === 'loading') {
+    const n = st.dates.length, k = st.done ?? 12
+    const left = (n - k) * 2
+    body = `<div class="work" aria-live="polite">
+      <p class="l1"><span class="spin" aria-hidden="true"></span>비트에서 읽는 중이에요<span class="cnt">${k}/${n}일</span></p>
+      <div class="prog"><i style="width:${Math.round((k / n) * 100)}%"></i></div>
+      <p class="s">${mdw(st.dates[Math.min(k, n - 1)])} 세는 중 · 남은 시간 약 ${left >= 60 ? `${Math.floor(left / 60)}분 ${left % 60}초` : `${left}초`}</p>
+      <div><button type="button" class="btn sm" id="stop">그만두기</button></div>
+    </div>`
+  } else if (st.phase === 'ready') {
+    body = bitReadyHtml()
+  } else if (st.phase === 'nohelper') {
+    body = V === 'old'
+      ? `<div class="info">${ICON.monitor}<div><p><b>도우미를 업데이트하면 보여요</b></p>
+          <p class="s">새 도우미가 비트에서 ERP 마감 숫자를 세어 와요. 비트 PC 연결 화면에서 업데이트할 수 있어요.</p>
+          <div class="acts"><a class="btn" href="#" data-toast="비트 PC 연결 화면으로 가요(시안)">${ICON.monitor}비트 PC 연결</a></div></div></div>`
+      : `<div class="info">${ICON.monitor}<div><p><b>비트 PC 연결을 마치면 숫자를 세어 와요</b></p>
+          <p class="s">ERP 마감 목록은 도우미가 깔린 비트 PC에서 만들 수 있어요. 코드 설정은 어느 PC에서나 할 수 있어요.</p>
+          <div class="acts"><a class="btn" href="#" data-toast="비트 PC 연결 화면으로 가요(시안)">${ICON.monitor}비트 PC 연결</a></div></div></div>`
+  } else if (st.phase === 'error') {
+    body = `<div class="errc" role="alert">${ICON.err}<div>
+      <p class="w">비트 자료를 읽지 못했어요</p>
+      <p class="f">잠시 뒤 다시 해 주세요. 계속되면 비트가 업데이트됐을 수 있으니 오류 번호와 함께 문의해 주세요.</p>
+      <p class="d">11/14 (토)를 세다 멈췄어요. 목록은 만들지 않았어요.</p>
+      <p class="no">오류 번호 E-BIT-READ-FAILED</p>
+      <div class="acts"><button type="button" class="btn primary" id="retry">다시 만들기</button></div>
+    </div></div>${foot()}`
+  }
+  return `${firstBand()}${ctrlHtml()}<div id="stage" style="display:flex;flex-direction:column;gap:16px">${body}</div>`
+}
+
+/* ── 의사랑 상태들 ── */
+function reportRows() {
+  return UIS_REPORTS.map(([, menu, name, table, must, person], i) => `<tr><td class="n">${i + 1}</td><td>${menu} › <b style="font-weight:600">${name}</b></td><td>${table}</td><td>${must ? '<span class="chip accent">꼭</span>' : '<span class="chip neutral">있으면 좋음</span>'}</td><td>${person ? '<span class="chip warning">환자 정보 있음</span>' : ''}</td></tr>`).join('')
+}
+function uisHtml() {
+  if (st.phase === 'empty') {
+    return `${firstBand()}<section class="ubox" aria-label="의사랑 엑셀 넣기" data-drop>
+      <h2>의사랑 엑셀 넣기</h2>
+      <p class="uhelp">ERP 마감할 날의 의사랑 통계 엑셀을 여기에 끌어다 놓거나 [파일 고르기]를 눌러요. 여러 날을 한 번에 넣어도 돼요(날마다 한 열).</p>
+      <table class="ufiles"><thead><tr><th></th><th>의사랑 통계 메뉴 › 보고서</th><th>표</th><th>꼭?</th><th></th></tr></thead><tbody>${reportRows()}</tbody></table>
+      <p class="uperiod">날마다 위 엑셀을 저장해요. 조회일은 하루, 외/입 구분은 '전체'로 두고 [검색]한 뒤 표 오른쪽 위 초록 엑셀 단추로 저장해 주세요. 아래쪽 표는 그날 줄을 누른 뒤 저장해요.</p>
+      <div class="udrop ${st.drag ? 'on' : ''}" data-drop>${ICON.bigfile}<span>${st.drag ? '놓으면 이 PC 안에서 읽어요' : '파일을 여기에 끌어다 놓으세요'}</span><button type="button" class="btn primary" data-act="pick">${ICON.upload}파일 고르기</button></div>
+      <p class="upriv">${ICON.lock}엑셀은 이 PC 브라우저 안에서만 읽고 서버로 보내지 않아요. 4 · 6번에는 환자 정보가 있으니 다 쓴 뒤 직접 지워 주세요.</p>
+    </section>${foot()}`
+  }
+  const days = Object.fromEntries(UIS_DAYS.map((d) => [d, uisDay(d)]))
+  const t = tableHtml(uisRows(), days, { headSub: (d) => UIS_MISSING[d] ? '<span class="zt warn">엑셀 5/6</span>' : '<span class="zt">엑셀 6/6</span>' })
+  const warns = UIS_DAYS.flatMap((d) => UIS_WARNS(days[d]).map((w) => [d, w]))
+  const rsvLine = UIS_DAYS.map((d) => `${md(d)} ${days[d].rsvTotal}건(내원 ${days[d].rsvVisited})`).join(' · ')
+  return `<section class="ubar" aria-label="의사랑 엑셀 넣기" data-drop>
+      <h2>의사랑 엑셀</h2>
+      <span class="grow"><b>17개</b>를 읽었어요 · ${mdw(UIS_DAYS[0])} ~ ${mdw(UIS_DAYS[2])} · 3일 · <span class="miss">12/9 1개 없음</span></span>
+      <button type="button" class="btn sm" data-act="pick">${ICON.upload}엑셀 더 넣기</button>
+      <button type="button" class="btn sm" id="xlsx">${ICON.down}엑셀로 받기</button>
+    </section>
+    <div class="sum">
+      <div><p><b>${UIS_DAYS[0]} ~ ${UIS_DAYS[2]}</b> · 3일 · 날마다 ${t.rowCount}칸(직접 입력 18칸 포함)</p>
+      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
+      <p class="made">목록을 만든 때 ${NOW}</p>
+    </div>
+    ${warnsHtml(warns)}
+    <div class="tbox" id="tbox">${t.html}</div>
+    ${legendHtml(t.used, `<p>진료 · 치료현황 · ESWT · 물리치료내원 줄은 고른 코드의 총투여량(처방량)을 더한 값이에요. 비트처럼 환자 수가 아니에요.</p><p>예약은 의사랑에 종류가 없어 비워 두었어요. 예약환자통계 합계: ${rsvLine}</p>`)}
+    ${foot()}`
+}
+
+/* ── 코드 설정 ── */
+const CODES = [
+  ['CA101', '씨암 유도 신경차단술', 2314], ['CA102', '씨암 유도 경막외 주사', 1102], ['CA103', '씨암 유도 후관절 주사', 88],
+  ['US101', '초음파 유도 관절 주사', 1876], ['US102', '초음파 유도 신경차단', 640], ['AR101', '관절 조영술', 212],
+  ['MT101', '도수치료 30분', 3021], ['MT102', '도수치료 50분', 944], ['MC101', '도수 상담', 410],
+  ['SW101', '체외충격파 일반', 1630], ['SW102', '체외충격파 고에너지', 512],
+  ['PT101', '표층열 치료', 9120], ['PT102', '간섭파 전류', 8874], ['PT103', '경피 전기 신경자극', 7311],
+  ['LP101', '저강도 초음파 치료', 356], ['NC101', '손발톱 관리', 97], ['CT101', 'CT 촬영', 143], ['IV101', '영양 수액', 688], ['CR101', '냉동 치료', 265],
+]
+const MEMOS = [['1', '주사'], ['2', '경과'], ['3', '도수'], ['4', '충격파'], ['5', '진료'], ['6', '수액'], ['7', '드레싱']]
+const nameOf = (code) => (CODES.find((c) => c[0] === code) || [code, ''])[1]
+const SECTIONS_BIT = [
+  { title: '치료별 건수 · 매출', about: '그날 고른 코드 가운데 하나라도 받은 환자 수를 건수로, 고른 코드 처방 금액의 합을 매출로 채워요.', rows: [
+    ['carm', '업무일지 1 씨암 · 업무일지 2 씨암(주사) 건수 · 매출'], ['sono', '업무일지 1 SONO · 업무일지 2 SONO(주사) 건수 · 매출'],
+    ['arthro', '업무일지 1 관절조영술 · 업무일지 2 관절조영 건수 · 매출'], ['manual', '업무일지 1 도수치료 · 업무일지 2 도수 건수 · 매출 · 도수 총금액'],
+    ['eswt', '업무일지 1 충격파(체충) · 업무일지 2 충격파 건수 · 매출 · 충격파 총금액'], ['pt', '업무일지 2 물리치료 매출'],
+    ['etc1', '업무일지 2 이 이름 줄의 건수 · 매출'], ['etc2', '업무일지 2 이 이름 줄의 건수 · 매출'], ['etc3', '업무일지 2 이 이름 줄의 건수 · 매출'], ['etc4', '업무일지 2 이 이름 줄의 건수 · 매출']] },
+  { title: '진료 · 치료현황만', about: '고른 코드를 받은 환자 수를 업무일지 1 진료 · 치료현황에 채워요.', rows: [
+    ['manualConsult', '업무일지 1 도수상담'], ['lipus', '업무일지 1 리푸스'], ['nail', '업무일지 1 손발톱케어'], ['ct', '업무일지 1 CT'], ['surgery', '업무일지 1 수술']] },
+  { title: '운영 지표', about: '주사1회환자는 그날 고른 주사를 맞았고 그 전 비트 기록에 고른 주사가 없는 환자예요.', rows: [
+    ['eswtStd', '업무일지 2 ESWT Standard'], ['eswtRadial', '업무일지 2 ESWT Radial'], ['injection', '업무일지 2 주사1회환자 · 신환주사환자 · 신환주사건수']] },
+  { title: '환자현황', about: '고른 코드를 받은 환자(신환 · 90일초진 아님)를 물리치료내원으로 세고, 재진 · 진찰료 산정안함에서 빼요.', rows: [['ptVisit', '업무일지 1 환자현황 물리치료내원']] },
+]
+// 의사랑: 건수 코드와 매출 코드를 따로(uisSettings.ts counts 13 · sales 10). 예약 · 주사 · 읽지 않을 처방 없음
+const UIS_BOTH = ['carm', 'sono', 'arthro', 'manual', 'eswt']
+const UIS_SALES_ONLY = ['pt', 'etc1', 'etc2', 'etc3', 'etc4']
+const SECTIONS_UIS = [
+  { title: '치료별 건수 · 매출', about: '건수는 고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에, 매출은 고른 코드의 총액을 더해 업무일지 2 치료별 매출에 채워요. 총투여량은 환자 수가 아니라 처방한 양이라, 건수에는 한 번에 1씩 나가는 코드만 고르세요.', rows: SECTIONS_BIT[0].rows },
+  { title: '진료 · 치료현황만', about: '고른 코드의 총투여량을 더해 업무일지 1 진료 · 치료현황에 채워요.', rows: SECTIONS_BIT[1].rows },
+  { title: '운영 지표', about: '고른 코드의 총투여량을 더해 채워요. 주사1회환자 · 신환주사환자 · 신환주사건수는 의사랑 합계로 셀 수 없어 직접 넣어요.', rows: SECTIONS_BIT[2].rows.slice(0, 2) },
+  { title: '환자현황', about: '고른 코드의 총투여량을 물리치료내원으로 채우고, 일일수입통계 재진수에서 빼서 재진을 채워요.', rows: SECTIONS_BIT[3].rows },
+]
+const linesOf = (key) => EMR === 'bit' ? [[key, '']] : UIS_BOTH.includes(key) ? [[key + ':count', '건수로 셀 코드'], [key + ':sales', '매출로 셀 코드']] : UIS_SALES_ONLY.includes(key) ? [[key + ':sales', '매출로 셀 코드']] : [[key + ':count', '건수로 셀 코드']]
+function findHtml(lineKey) {
+  const q = st.q.trim().toLowerCase()
+  const isRsv = lineKey.startsWith('rsv:')
+  const have = st.picks[lineKey] || []
+  let body
+  if (isRsv) {
+    const hit = MEMOS.filter(([n, name]) => !q || n.includes(q) || name.includes(q))
+    body = hit.length ? hit.map(([n, name]) => `<div class="res-row"><code>메모 ${n}</code><span>${esc(name)}</span><span class="cnt"></span><button type="button" class="sbtn" data-add="${lineKey}" data-code="${n}" ${have.includes(n) ? 'disabled' : ''}>${have.includes(n) ? '넣었어요' : '넣기'}</button></div>`).join('') : '<p class="res-none">맞는 예약 메모가 없어요.</p>'
+  } else {
+    const hit = q.length < 1 ? [] : CODES.filter(([c, n]) => c.toLowerCase().includes(q) || n.toLowerCase().includes(q)).slice(0, 6)
+    const tail = (c, n) => EMR === 'bit' ? `지난 1년 ${comma(n)}회` : lineKey.endsWith(':sales') ? `총액 ${comma(n * 41000)}원` : `총투여량 ${comma(n)}`
+    body = q.length < 1 ? '<p class="res-none">코드나 이름을 넣어 찾아요.</p>' : hit.length ? hit.map(([c, n, k]) => `<div class="res-row"><code>${c}</code><span>${esc(n)}</span><span class="cnt">${tail(c, k)}</span><button type="button" class="sbtn" data-add="${lineKey}" data-code="${c}" ${have.includes(c) ? 'disabled' : ''}>${have.includes(c) ? '넣었어요' : '넣기'}</button></div>`).join('') : '<p class="res-none">맞는 코드가 없어요.</p>'
+  }
+  return `<div class="find"><label>${ICON.search}<input type="search" id="findq" value="${esc(st.q)}" placeholder="${isRsv ? '메모 번호나 이름으로 찾기' : '코드나 이름으로 찾기'}" aria-label="찾기" autocomplete="off"></label><div class="res" id="res">${body}</div></div>`
+}
+function chipsHtml(lineKey) {
+  const have = st.picks[lineKey] || []
+  const isRsv = lineKey.startsWith('rsv:')
+  const chips = have.map((c) => isRsv
+    ? `<span class="cchip"><code>메모 ${c}</code>${esc((MEMOS.find((m) => m[0] === c) || ['', ''])[1])}<button type="button" data-del="${lineKey}" data-code="${c}" aria-label="메모 ${c} 빼기">${ICON.x}</button></span>`
+    : `<span class="cchip"><code>${c}</code>${esc(nameOf(c))}<button type="button" data-del="${lineKey}" data-code="${c}" aria-label="${c} 빼기">${ICON.x}</button></span>`).join('')
+  const open = st.open === lineKey
+  return `<div class="chips">${chips || '<span class="none">고르지 않았어요</span>'}${open ? '' : `<button type="button" class="tbtn" data-open="${lineKey}">${ICON.plus}${isRsv ? '메모 넣기' : '코드 넣기'}</button>`}</div>${open ? findHtml(lineKey) : ''}`
+}
+function rowHtml(key, where) {
+  const etc = key.startsWith('etc')
+  const name = etc ? `기타${key.slice(3)}` : GROUP_NAMES[key]
+  const lines = linesOf(key)
+  const nameIn = etc ? `<div class="nameq">ERP 줄 이름<input type="text" data-etc="${key}" value="${esc(st.etcNames[key])}" placeholder="예: 크라이오" maxlength="20"></div>` : ''
+  const body = EMR === 'bit' ? chipsHtml(lines[0][0]) : lines.map(([lk, cap]) => `<div class="line2"><span class="k">${cap}</span><div class="sc">${chipsHtml(lk)}</div></div>`).join('')
+  return `<div class="srow"><div class="sl"><b>${name}</b><span>${esc(where)}</span></div><div class="sc">${nameIn}${body}</div></div>`
+}
+function settingsHtml() {
+  const secs = EMR === 'bit' ? SECTIONS_BIT : SECTIONS_UIS
+  const src = EMR === 'bit'
+    ? '코드 찾기는 이 PC 도우미가 읽은 지난 1년 처방 코드(1,284개)에서 찾아요. 예약 메모는 비트 예약 메모 목록에서 골라요.'
+    : '코드 찾기는 넣은 기간별처방통계 엑셀의 처방 코드(186개)에서 찾아요. 새 코드가 생기면 그 엑셀을 [입력 목록]에 다시 넣어 주세요.'
+  let h = `${firstBand()}<p class="lead2">ERP 줄마다 셀 ${EMR === 'bit' ? '비트' : '의사랑'} 처방 코드를 고르세요. 여러 개를 고를 수 있어요. 코드를 고르지 않은 줄은 목록에서 비워 두고 까닭을 붙여요.</p><p class="srcline">${src}</p>`
+  for (const s of secs) {
+    h += `<section class="sset"><h2>${s.title}</h2><p class="about">${esc(s.about)}</p><div class="srows">${s.rows.map(([k, w]) => rowHtml(k, w)).join('')}</div>`
+    if (EMR === 'bit' && s.title === '치료별 건수 · 매출') h += `<p class="adv">씨암 · SONO '매출로 셀 코드'와 '읽지 않을 처방' 규칙은 지금 확장 설정 그대로 옮겨요. <button type="button" class="tbtn" data-toast="자세한 규칙 칸이 펼쳐져요(시안에서는 그리지 않음)">자세한 규칙 열기${ICON.chev}</button></p>`
+    h += '</section>'
+  }
+  if (EMR === 'bit') {
+    h += `<section class="sset"><h2>예약</h2><p class="about">ERP 예약 표 줄마다 비트 예약 메모 번호를 고르세요. 고른 번호들의 예약을 더해 총갯수 · 내원 · 변경 · 취소를 채워요. 실예약환자수는 늘 채워요.</p><div class="srows">${RSV_ROWS.map((k) => `<div class="srow"><div class="sl"><b>${RSV_NAMES[k]}</b><span>업무일지 2 예약 ${RSV_NAMES[k]} 줄</span></div><div class="sc">${chipsHtml('rsv:' + k)}</div></div>`).join('')}</div></section>
+    <section class="sset"><h2>씨암 · SONO를 같이 받은 진료</h2><p class="about">한 진료에 씨암 코드와 SONO 코드가 둘 다 있을 때 어디에 넣을지 골라요.</p>
+      <div class="radios" role="radiogroup">${[['both', '둘 다에 넣기'], ['carm', '씨암에만'], ['sono', 'SONO에만']].map(([v, t]) => `<label><input type="radio" name="ov" value="${v}" ${st.overlap === v ? 'checked' : ''}>${t}</label>`).join('')}</div></section>`
+  }
+  h += `<div class="savebar"><p class="grow">${st.dirty ? '<b>저장하지 않은 바뀜이 있어요.</b> ' : ''}고른 코드는 병원 설정으로 저장돼요. 어느 PC에서 열어도 같아요.</p><button type="button" class="btn primary" id="save" ${st.dirty ? '' : 'disabled'}>저장</button></div>`
+  return h
+}
+
+/* ───────── 그리기 ───────── */
+function render() {
+  if (st.view === 'list' && EMR === 'bit' && st.phase !== 'empty') st.dates = datesBetween(st.from, st.to)
+  const body = st.view === 'settings' ? settingsHtml() : EMR === 'bit' ? bitHtml() : uisHtml()
+  main.innerHTML = headHtml() + body
+  const box = $('#tbox'), sl = $('#slide')
+  if (box && sl) sl.hidden = box.scrollWidth <= box.clientWidth + 1
+}
+
+/* ───────── 쪽지 ───────── */
+const toast = $('#toast')
+let toastTimer = null
+function showToast(head, tail = '', { stay = false, bad = false } = {}) {
+  clearTimeout(toastTimer)
+  toast.className = 'toast' + (bad ? ' bad' : '')
+  toast.innerHTML = `<b>${esc(head)}</b>${tail ? `<span>${esc(tail)}</span>` : ''}`
+  toast.hidden = false
+  if (!stay) toastTimer = setTimeout(() => { toast.hidden = true }, 1800)
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true } catch (_) {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'
+    document.body.append(ta); ta.select(); let ok = false
+    try { ok = document.execCommand('copy') } catch (_) { ok = false }
+    ta.remove(); return ok
+  }
+}
+
+/* ───────── 눌러 보기 ───────── */
+function startMaking() {
+  const a = $('#from').value, b = $('#to').value
+  const why = !a || !b ? '시작일과 끝일을 골라 주세요.' : a > b ? '시작일이 끝일보다 뒤예요.' : b > TODAY ? '오늘 뒤 날짜는 고를 수 없어요.' : ''
+  if (why) { const h = $('#help'); h.className = 'help why'; h.textContent = why; return }
+  st.from = a; st.to = b; st.firstTime = false; st.phase = 'loading'; st.done = 0
+  render()
+  const n = st.dates.length
+  const step = Math.max(40, Math.min(300, 2400 / n))
+  clearInterval(timer)
+  timer = setInterval(() => {
+    st.done++
+    if (st.done < n) { render(); return }
+    clearInterval(timer)
+    st.phase = 'ready'; st.copied = new Set(); st.current = null
+    render()
+  }, step)
+}
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('button, a')
+  if (!el) return
+  if (el.matches('.tabs a, .more')) { ev.preventDefault(); return }
+  if (el.dataset.toast) { ev.preventDefault(); showToast(el.dataset.toast); return }
+  if (el.matches('button.v')) {
+    const ok = await copyText(el.dataset.v)
+    if (!ok) { showToast('복사하지 못했어요. 다시 눌러 주세요.', '', { bad: true }); return }
+    if (st.current) { st.copied.add(st.current); const old = document.querySelector(`[data-k="${st.current}"]`); if (old) { old.classList.remove('now'); old.classList.add('done') } }
+    st.current = el.dataset.k
+    el.classList.remove('done'); el.classList.add('now')
+    showToast('복사했어요', `${el.dataset.l} · ${el.dataset.v}`)
+    return
+  }
+  if (el.id === 'make' || el.id === 'retry') { startMaking(); return }
+  if (el.id === 'stop') { clearInterval(timer); st.phase = 'empty'; render(); return }
+  if (el.id === 'xlsx') {
+    const [a, b] = EMR === 'uis' ? [UIS_DAYS[0], UIS_DAYS[2]] : [st.dates[0], st.dates[st.dates.length - 1]]
+    showToast('엑셀 파일을 받았어요', `ERP마감일지_입력목록_${a}_${b}.xlsx`); return
+  }
+  if (el.dataset.q) {
+    const t = toUTC(TODAY)
+    const y = t.getUTCFullYear(), m = t.getUTCMonth()
+    if (el.dataset.q === 'yday') { st.from = st.to = fromUTC(new Date(t.getTime() - 864e5)) }
+    if (el.dataset.q === 'this') { st.from = fromUTC(new Date(Date.UTC(y, m, 1))); st.to = TODAY }
+    if (el.dataset.q === 'last') { st.from = fromUTC(new Date(Date.UTC(y, m - 1, 1))); st.to = fromUTC(new Date(Date.UTC(y, m, 0))) }
+    $('#from').value = st.from; $('#to').value = st.to
+    return
+  }
+  if (el.dataset.act === 'pick') { location.search = '?s=uis-ready'; return }
+  if (el.dataset.open) { st.open = el.dataset.open; st.q = ''; render(); $('#findq')?.focus(); return }
+  if (el.dataset.add) { const k = el.dataset.add; st.picks[k] = [...(st.picks[k] || []), el.dataset.code]; st.dirty = true; const q = st.q; render(); const i = $('#findq'); if (i) { i.focus(); i.setSelectionRange(q.length, q.length) } return }
+  if (el.dataset.del) { const k = el.dataset.del; st.picks[k] = (st.picks[k] || []).filter((c) => c !== el.dataset.code); st.dirty = true; render(); return }
+  if (el.id === 'save') { st.dirty = false; st.firstTime = false; st.open = null; render(); showToast('저장했어요', '어느 PC에서 열어도 이 코드로 세요'); return }
+})
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'findq') { st.q = ev.target.value; const tmp = document.createElement('div'); tmp.innerHTML = findHtml(st.open); $('#res').innerHTML = $('#res', tmp).innerHTML; return }
+  if (ev.target.dataset.etc) { st.etcNames[ev.target.dataset.etc] = ev.target.value; if (!st.dirty) { st.dirty = true; const g = $('.savebar .grow'); if (g) g.innerHTML = '<b>저장하지 않은 바뀜이 있어요.</b> 고른 코드는 병원 설정으로 저장돼요. 어느 PC에서 열어도 같아요.'; $('#save').disabled = false } }
+})
+document.addEventListener('change', (ev) => { if (ev.target.name === 'ov') { st.overlap = ev.target.value; st.dirty = true; $('#save').disabled = false } })
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && st.open) { st.open = null; render() } })
+document.addEventListener('dragover', (ev) => { if (ev.target.closest('[data-drop]')) { ev.preventDefault(); if (!st.drag && S === 'uis-empty') { st.drag = true; render() } } })
+document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget && st.drag) { st.drag = false; render() } })
+document.addEventListener('drop', (ev) => { if (ev.target.closest('[data-drop]')) { ev.preventDefault(); location.search = '?s=uis-ready' } })
+window.addEventListener('resize', () => { const box = $('#tbox'), sl = $('#slide'); if (box && sl) sl.hidden = box.scrollWidth <= box.clientWidth + 1 })
+
+/* ───────── 처음 그리기 ───────── */
+if (S === 'bit-ready') {
+  // 11/2 씨암 · SONO를 앞서 복사했고, 방금 도수상담을 복사함(줄 번호 0 · 1 · 2)
+  st.copied = new Set(['0|2026-11-02', '1|2026-11-02']); st.current = '2|2026-11-02'
+}
+if (S === 'uis-ready') st.firstTime = false
+render()
+if (S === 'bit-ready' && Q.get('toast') === '1') { const b = document.querySelector(`[data-k="${st.current}"]`); if (b) showToast('복사했어요', `${b.dataset.l} · ${b.dataset.v}`, { stay: true }) }
+})()
+</script>
+</body>
+</html>
