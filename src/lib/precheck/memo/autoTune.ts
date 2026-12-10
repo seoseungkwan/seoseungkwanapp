@@ -5,7 +5,7 @@ import { blockKey, canon, fieldPath, ownerOf, sameValue, setAt, valueAt, valueHa
 import { AUTO_RULES, badText, editOf, enough, leafSets, lineDraft, lineGroups, makeRunner, readEvidence, share, siteWordDrafts, tally, type Draft, type Reading, type Tally } from './autoBuild'
 import { cartilageDrugDraft, codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
-import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
+import { chartCopyDraft, copyAddDraft, copyEndingDraft, unusedReasonDrafts } from './autoCopy'
 import { evidenceRange, evidenceVisits, normMemo, type AutoEngine } from './autoMeasure'
 import { SHAPE_LABELS, SHAPE_SAMPLES, codeName, fillSample, shapeChangeText } from './autoTemplate'
 import { memoWarns, type MustMatch } from './autoWarn'
@@ -269,6 +269,11 @@ export async function tuneLoad(input: TuneInput, engine: AutoEngine): Promise<Tu
   for (const draft of unusedReasonDrafts({ evidence, phrases: run.phrases, origin: run.origin, engine })) if ((await run.add(draft)) === 'stopped') return quiet()
   const copy = chartCopyDraft({ evidence, phrases: run.phrases, origin: run.origin, engine })
   if (copy && (await run.add(copy)) === 'stopped') return quiet()
+  // 끝맺음 · 처방에 있으면 이름 넣기(AC-10721.10): 차트 시술 줄 그대로 바로 뒤
+  for (const make of [copyEndingDraft, copyAddDraft]) {
+    const draft = make({ evidence, phrases: run.phrases, origin: run.origin, engine })
+    if (draft && (await run.add(draft)) === 'stopped') return quiet()
+  }
   // 묶음 한 문장(design.md 4-3절, AC-10717.5): 지금 후보들 뒤에, 넣은 후보까지 얹은 설정으로 다시 읽어 만든다
   const bundleReads = run.phrases === pre.phrases && pre.phrases === phrases ? reads : readEvidence(evidence, run.phrases, engine, forbidden)
   const bundle = bundleDrafts({ reads: bundleReads, phrases: run.phrases, state: { origin: run.origin, blocked: state.blocked }, engine, forbidden, today })

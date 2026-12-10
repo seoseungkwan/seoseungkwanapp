@@ -5,7 +5,7 @@ import type { ClaimMonth, History, Visit } from '@/types/precheck'
 import { autoLearnId, blockKey, canon, fieldPath, learnPath, ownerOf, sameValue, siteWordPath, valueAt, valueHash } from './autoFields'
 import { cartilageDrugDraft, codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
-import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
+import { chartCopyDraft, copyAddDraft, copyEndingDraft, unusedReasonDrafts } from './autoCopy'
 import { evidenceVisits, gate, measure, normMemo, procCodesOf, type AutoEngine, type Evidence, type GatePlace } from './autoMeasure'
 import {
   SHAPE_LABELS,
@@ -690,6 +690,11 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
   for (const draft of unusedReasonDrafts({ evidence, phrases: run.phrases, origin: run.origin, engine })) if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
   const copy = chartCopyDraft({ evidence, phrases: run.phrases, origin: run.origin, engine })
   if (copy && (await run.add(copy)) === 'stopped') return { kind: 'stopped' }
+  // 끝맺음 · 처방에 있으면 이름 넣기(AC-10721.10): 차트 시술 줄 그대로 바로 뒤
+  for (const make of [copyEndingDraft, copyAddDraft]) {
+    const draft = make({ evidence, phrases: run.phrases, origin: run.origin, engine })
+    if (draft && (await run.add(draft)) === 'stopped') return { kind: 'stopped' }
+  }
 
   const groups = lineGroups(read(), run.phrases)
   const lines = groups.flatMap((group) => {

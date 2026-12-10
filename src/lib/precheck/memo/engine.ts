@@ -1946,8 +1946,31 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       .filter((line) => line && /시행/.test(line) && procish(line))
       .map((line) => trimCopied(line, names))
       .filter(Boolean)
-    if (TPL.lineJoin !== 'oneLine') return lines.join('\n')
-    return lines.map((line, i) => (i < lines.length - 1 ? line.replace(COPY_DONE_END, '') : line)).join(', ')
+    if (!lines.length) return ''
+    // 끝맺음: 틀에 끝맺음이 있으면 떼고 틀이 붙인다(AC-10721.8). 처방에 있는데 옮긴 글에 없는 add 시술 이름은 맨 끝, 끝맺음 앞(AC-10721.9)
+    const last = lines[lines.length - 1]!
+    const ending = copyEnding() ? '' : (last.match(COPY_DONE_END) || [''])[0]
+    const bare = lines.map((line, i) => (TPL.lineJoin === 'oneLine' || i === lines.length - 1 ? line.replace(COPY_DONE_END, '') : line))
+    const extra = missingProcNames(v, lines.join('\n'))
+    if (TPL.lineJoin === 'oneLine') return [...bare, ...extra].join(', ') + ending
+    return [...bare.slice(0, -1), [bare[bare.length - 1]!, ...extra].join(', ')].join('\n') + ending
+  }
+  /** 문장 틀의 {차트시술} 뒤 끝맺음('시행'으로 시작할 때만, AC-10721.8). 없으면 빈 글 */
+  function copyEnding(): string {
+    const tail = text(TPL.sentence).split('{차트시술}').slice(1).join('')
+    return /^\s*시행/.test(tail) ? tail.trim() : ''
+  }
+  /** 사전 시술 줄 add가 참인 처방 코드 가운데 이름(메모 · 보이는 · 비트 이름)이 글에 없는 것의 메모 이름(AC-10721.9) */
+  function missingProcNames(v: MemoVisit, body: string): string[] {
+    const out: string[] = []
+    for (const row of v.rx) {
+      const o = entry(row.code)
+      if (!o || o.k !== 'proc' || o.add !== true || o.pendingReview === true || row.benefit === false || !text(o.n).trim()) continue
+      const names = [o.n, o.displayName, o.bitName].map((name) => text(name).trim()).filter((name) => name.length >= 2)
+      if (out.includes(text(o.n).trim()) || names.some((name) => compiled(`(?<![A-Za-z0-9가-힣])${codeEscape(name)}(?![A-Za-z0-9가-힣])`, 'i').test(body))) continue
+      out.push(text(o.n).trim())
+    }
+    return out
   }
 
   /**
@@ -1972,7 +1995,7 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
       .map((item) => text(item.raw).replace(/\s*#.*$/, '').trim())
       .filter((line) => /시행/.test(line))
       .map((line) => (line.match(/시행(?:함|하였음|했음|하였다)?\.?$/) || [''])[0])
-    const ending = endings.filter(Boolean).at(-1) ?? ''
+    const ending = copyEnding() || (endings.filter(Boolean).at(-1) ?? '')
     return [styleSides(items.join(', ') + (ending ? ` ${ending}` : '')), ...kl].join('\n')
   }
 

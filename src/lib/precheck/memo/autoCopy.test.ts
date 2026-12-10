@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '@/lib/analytics/dates'
 import type { ClaimMonth, History, RxLine, Visit } from '@/types/precheck'
 import { buildFirst } from './autoBuild'
-import { chartCopyDraft, unusedReasonDrafts } from './autoCopy'
-import { setAt } from './autoFields'
+import { chartCopyDraft, copyAddDraft, copyEndingDraft, unusedReasonDrafts } from './autoCopy'
+import { setAt, valueHash } from './autoFields'
 import { normMemo, type AutoEngine, type Evidence } from './autoMeasure'
 import { emptyState } from './autoState'
 import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
@@ -156,5 +156,39 @@ describe('AC-10720.5 지어낸 하이튼튼', () => {
     if (result.kind !== 'made') throw new Error(`made가 아님: ${result.kind}`)
     const out = engine.render(result.phrases)
     for (const row of month.visits.filter((visit) => /^w/.test(visit.key))) expect(normMemo(out.get(row.key) ?? '')).toBe(normMemo(row.memosInBit[0]))
+  })
+})
+
+describe('AC-10721.10 끝맺음 · 처방에 있으면 이름 넣기 배우기', () => {
+  // 등 MBB 묶음: 차트는 'T-MBB 4/5/6 시행(t)'(PDNB 없음), 비트는 '…T-MBB 4/5/6 , PDNB 시행함'
+  const month = () => monthOf(rows('t', 12, 4, thoracic))
+  const evidenceOf = (m: ClaimMonth): Evidence[] => m.visits.map((visit) => ({ visit, bit: visit.memosInBit[0]! }))
+  const copying = setAt(neutralPhrases(), '/TPL/sentence', '{차트시술}')
+  const origin = { '/TPL/sentence': { who: 'auto' as const, v: valueHash('{차트시술}', '/TPL/sentence') } }
+  it('AC-10721.10 (가): 비트 메모 끝맺음이 늘 시행함이면 틀을 {차트시술} 시행함으로', () => {
+    const m = month()
+    const draft = copyEndingDraft({ evidence: evidenceOf(m), phrases: copying, origin, engine: realEngine(m) })!
+    expect(draft).toMatchObject({ what: '끝맺음', sets: [{ path: '/TPL/sentence', after: '{차트시술} 시행함' }] })
+  })
+  it('AC-10721.10 (가): 사람이 고친 틀은 건드리지 않는다', () => {
+    const m = month()
+    expect(copyEndingDraft({ evidence: evidenceOf(m), phrases: copying, origin: {}, engine: realEngine(m) })).toBeNull()
+  })
+  it('AC-10721.10 (나): 우리 메모에 없는 PDNB를 비트 메모엔 늘 쓰면 LA357 줄 add를 참으로', () => {
+    const m = month()
+    const draft = copyAddDraft({ evidence: evidenceOf(m), phrases: copying, origin, engine: realEngine(m) })!
+    expect(draft).toMatchObject({ what: '처방에 있으면 이름 넣기 1개', sets: [{ path: '/CODEMAP/LA357/add', after: true }] })
+  })
+  it('AC-10721.10: 둘을 넣으면 우리 메모가 비트 메모처럼 끝에 PDNB 시행함', () => {
+    const m = month()
+    const phrases = setAt(setAt(copying, '/TPL/sentence', '{차트시술} 시행함'), '/CODEMAP/LA357/add', true)
+    expect(realEngine(m).render(phrases).get('t01')).toBe('C-arm guide 하에 Lt T-MBB 3/4/5, PDNB 시행함')
+  })
+  it('AC-10721.10: 처음 만들기가 끝맺음과 이름 넣기를 넣는다', async () => {
+    const m = monthOf([...rows('e', 9, 3, elbow), ...rows('k', 9, 3, knee), ...rows('s', 9, 3, shoulder), ...rows('t', 9, 3, thoracic)])
+    const result = await buildFirst({ month: m, phrases: null, state: emptyState(), since: null, today: TODAY, forbidden: [], stop: () => false }, realEngine(m))
+    if (result.kind !== 'made') throw new Error(`made가 아님: ${result.kind}`)
+    expect(result.phrases.TPL.sentence).toBe('{차트시술} 시행함')
+    expect(result.phrases.CODEMAP.LA357!.add).toBe(true)
   })
 })

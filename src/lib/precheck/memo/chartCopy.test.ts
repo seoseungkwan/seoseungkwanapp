@@ -156,3 +156,21 @@ describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으
     expect(render(named, [row]).get('h')).toBe('Rt knee IA injection 비엠히알주 2차 관절강내 주사, Rt FNB, SNB 시행함')
   })
 })
+
+describe('AC-10721.8 · AC-10721.9 끝맺음 · 처방에 있으면 이름 넣기', () => {
+  const shoulderRow: Row = { key: 'h', lines: ['어깨 통증', '어깨 통증으로 좌측 PDNB C6,7 시행'], rx: [rx('LA357')] }
+  it('AC-10721.8: 틀 끝맺음이 있으면 차트 끝 시행을 떼고 틀 끝맺음을 쓴다', () => {
+    expect(render(base('{차트시술} 시행함'), [shoulderRow]).get('h')).toBe('좌측 PDNB C6,7 시행함')
+  })
+  it('AC-10721.8: 틀이 {차트시술}뿐이면 차트 끝맺음 그대로', () => {
+    expect(render(base('{차트시술}'), [shoulderRow]).get('h')).toBe('좌측 PDNB C6,7 시행')
+  })
+  const mbb: Row = { key: 'm', lines: ['허리 통증', 'C-arm guide하 LT MBB L4-5-S1 시행함'], rx: [rx('LA358'), rx('LA357')] }
+  it('AC-10721.9: add 참인 처방 시술 이름이 옮긴 글에 없으면 맨 끝(끝맺음 앞)에 덧붙인다', () => {
+    expect(render(setAt(base('{차트시술}'), '/CODEMAP/LA357/add', true), [mbb]).get('m')).toBe('C-arm guide하 LT MBB L4-5-S1, PDNB 시행함')
+    expect(render(setAt(base('{차트시술} 시행함'), '/CODEMAP/LA357/add', true), [mbb]).get('m')).toBe('C-arm guide하 LT MBB L4-5-S1, PDNB 시행함')
+  })
+  it('AC-10721.9: add 칸이 없으면 덧붙이지 않는다', () => {
+    expect(render(base('{차트시술}'), [mbb]).get('m')).toBe('C-arm guide하 LT MBB L4-5-S1 시행함')
+  })
+})

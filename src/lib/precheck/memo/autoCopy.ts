@@ -98,3 +98,99 @@ export function unusedReasonDrafts(input: CopyInput): Draft[] {
   }
   return out
 }
+
+// ── 끝맺음 · 처방에 있으면 이름 넣기(AC-10721.10) ─────────────
+
+/** 기준: 끝맺음은 증거의 60% 이상 같을 때 · 이름 넣기는 빠진 진료의 80% 이상 비트 메모에 쓸 때 */
+const ENDING_SHARE = 60
+const ADD_SHARE = 80
+const ENDING = /시행(?:함|하였음|했음|하였다)?\.?$/
+const KL_LINE = /^K-?L\s*grade/i
+const nameRe = (name: string) => new RegExp(`(?<![A-Za-z0-9가-힣])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9가-힣])`, 'i')
+
+/** 비트 메모 마지막 줄(K-L 줄 빼고)의 끝맺음 '시행…'. 없으면 null */
+function bitEnding(bit: string): string | null {
+  const lines = bit.split('\n').map((line) => line.trim()).filter((line) => line && !KL_LINE.test(line))
+  const found = lines.length ? lines[lines.length - 1]!.match(ENDING) : null
+  return found ? found[0] : null
+}
+
+/**
+ * 끝맺음(AC-10721.10 가): 틀이 '{차트시술}'뿐(사람 칸 아님)이고 비트 메모 끝맺음이 진료 3번 · 환자 2명 이상 · 60% 이상 같으면
+ * 틀을 '{차트시술} 끝맺음'으로 하는 바뀜 하나. 없으면 null
+ */
+export function copyEndingDraft(input: CopyInput): Draft | null {
+  const { evidence, phrases, origin } = input
+  if (!evidence.length || String(phrases.TPL.sentence ?? '').trim() !== COPY_TEMPLATE || ownerOf(phrases, origin, SENTENCE) === 'hand') return null
+  const tally = new Map<string, Evidence[]>()
+  for (const row of evidence) {
+    const ending = bitEnding(row.bit)
+    if (ending) tally.set(ending, [...(tally.get(ending) ?? []), row])
+  }
+  const [top] = [...tally.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+  if (!top || !enough(top[1].length, chartsOf(top[1])) || !share(top[1].length, evidence.length, ENDING_SHARE)) return null
+  const codes = [...new Set(evidence.flatMap((row) => procCodesOf(row.visit.rx.map((line) => line.code), phrases)))].sort()
+  return {
+    kind: 'shape',
+    label: '글 모양',
+    what: '끝맺음',
+    before: '차트 끝맺음 그대로',
+    after: top[0],
+    n: top[1].length,
+    of: evidence.length,
+    p: chartsOf(top[1]),
+    sets: [{ path: SENTENCE, after: `${COPY_TEMPLATE} ${top[0]}` }],
+    touches: 'all',
+    place: { kind: 'code', codes },
+  }
+}
+
+/** 사전 줄 열쇠(엔진 cm과 같은 찾기). 없으면 null */
+function codeKey(phrases: Phrases, code: string): string | null {
+  const map = phrases.CODEMAP ?? {}
+  return [code, code.trim(), code.trim().toUpperCase(), code.trim().toLowerCase()].find((key) => Object.hasOwn(map, key) && !!map[key]) ?? null
+}
+
+/**
+ * 처방에 있으면 이름 넣기(AC-10721.10 나): '{차트시술}' 틀에서 처방 시술 코드(사전 proc, add 칸 없음, 급여)의 메모 이름이 우리 메모에 없는 진료를 코드마다 세어,
+ * 비트 메모에 그 이름이 있는 진료가 진료 3번 · 환자 2명 이상 · 80% 이상이면 그 코드 줄 add를 참으로 묶은 바뀜 하나. 없으면 null
+ */
+export function copyAddDraft(input: CopyInput): Draft | null {
+  const { evidence, phrases, engine } = input
+  if (!evidence.length || !String(phrases.TPL.sentence ?? '').includes(COPY_TEMPLATE)) return null
+  const ours = engine.render(phrases)
+  const tally = new Map<string, { key: string; name: string; said: Evidence[]; missing: number }>()
+  for (const row of evidence) {
+    const memo = ours.get(row.visit.key) ?? ''
+    const seen = new Set<string>()
+    for (const line of row.visit.rx) {
+      const key = codeKey(phrases, line.code)
+      const entry = key ? phrases.CODEMAP[key] : undefined
+      if (!key || !entry || seen.has(key) || entry.k !== 'proc' || entry.add !== undefined || entry.pendingReview === true || line.benefit === false) continue
+      const name = String(entry.n ?? '').trim()
+      if (name.length < 2 || nameRe(name).test(memo)) continue
+      seen.add(key)
+      const item = tally.get(key) ?? { key, name, said: [], missing: 0 }
+      item.missing++
+      if (nameRe(name).test(row.bit)) item.said.push(row)
+      tally.set(key, item)
+    }
+  }
+  const picked = [...tally.values()].filter((item) => enough(item.said.length, chartsOf(item.said)) && share(item.said.length, item.missing, ADD_SHARE)).sort((a, b) => a.key.localeCompare(b.key))
+  if (!picked.length) return null
+  const rows = [...new Set(picked.flatMap((item) => item.said))]
+  const codes = picked.map((item) => item.key.toUpperCase())
+  return {
+    kind: 'line',
+    label: '처방코드',
+    what: `처방에 있으면 이름 넣기 ${picked.length}개`,
+    before: '차트에 없으면 빠짐',
+    after: `넣기: ${picked.map((item) => item.name).join(', ')}`,
+    n: rows.length,
+    of: evidence.length,
+    p: chartsOf(rows),
+    sets: picked.map((item) => ({ path: `/CODEMAP/${item.key}/add` as FieldPath, after: true })),
+    touches: codes,
+    place: { kind: 'code', codes },
+  }
+}

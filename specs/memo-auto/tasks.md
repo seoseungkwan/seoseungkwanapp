@@ -145,9 +145,9 @@
 ## TASK-17: 차트 시술 줄 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으면 처방 이름 줄
 - Phase: 5
 - REQ: REQ-10721
-- AC: AC-10720.1, AC-10721.1, AC-10721.2, AC-10721.3, AC-10721.4, AC-10721.5, AC-10721.6, AC-10721.7
-- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.test.ts, src/lib/precheck/memo/autoCodes.ts, src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoTune.ts
-- Tests: src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCodes.test.ts
+- AC: AC-10720.1, AC-10721.1, AC-10721.2, AC-10721.3, AC-10721.4, AC-10721.5, AC-10721.6, AC-10721.7, AC-10721.8, AC-10721.9, AC-10721.10
+- Files: src/lib/precheck/memo/engine.ts, src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCopy.test.ts, src/lib/precheck/memo/autoCodes.ts, src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoTune.ts, src/lib/precheck/memo/autoCopy.ts
+- Tests: src/lib/precheck/memo/chartCopy.test.ts, src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoCopy.test.ts
 - TDD: required — 이유 글(이유 끝말까지, 약 이름 · '2차'는 남김) · '(t)' · '(LE:P) #3' · '#.편측' 떼기, '시행' 든 시술 줄만, 없으면 병원 문구, 여러 줄은 한 문장으로, 연골주사 날은 옮기지 않음, 차트가 처방보다 적은 날은 묶음 배우기로 비트 모양, 연골주사 약은 제외하지 않고 연골주사 약 줄 + 시술별 약 빼기로.
 - 차례: 5
 
