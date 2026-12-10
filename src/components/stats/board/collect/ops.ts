@@ -1,11 +1,15 @@
 import { weekdayBuckets } from '@/components/dashboard/summary/view'
+import { rxCatalog } from '@/components/stats/rxPickView'
+import type { RxLine } from '@/components/stats/view'
 import type { OpsAppts, OpsPrevVisits, OpsVisits } from '@/lib/analytics/board/ops'
+import type { StayTotals } from '@/lib/analytics/board/stays'
 import { addMonths, compareYmd, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
 import { holidayEffect, type HolidayRow } from '@/lib/analytics/holidayEffect'
 import { foldHours, foldWindow, VISIT_HOURS } from '@/lib/analytics/visitHours'
 import { monthTrend, rateSummary } from '@/lib/calendar/counts'
 import type { MonthRate } from '@/lib/calendar/shapes'
 import { calendarRange } from '@/lib/clinic/format'
+import { validateRxPick } from '@/lib/payload/validate'
 import { shiftOn } from '@/lib/staff/schedule'
 import type { DayHours } from '@/types/clinicProfile'
 import type { DateRange } from '@/types/dates'
@@ -15,6 +19,7 @@ import type { BoardSources, SavedDays, WorkSchedule } from './index'
 // 운영·예약 탭 모으기(spec stats-board design.md §2 · REQ-10016): 화면 자료 → 합계 조각. 받는 HTML이 그대로 담으므로 합계만이다.
 // 이미 있는 카드는 지금 셈을 그대로 부른다 — 70 visitHours(저장본 bit 칸) · 69 weekdayBuckets · 71 holidayEffect · 93 monthTrend · 94 rateSummary.
 // 새 칸: 76 직원 1명당(근무표) · 77 계절(날마다 저장된 내원 · 저장본 달 열쇠 board) · 98 놓친 매출 12달 · Worker 합계(접수 나눔 · 예약)
+// · 102 환자가 머문 시간(new-stay: board 합계 stays · prevStays 그대로 + 코드 찾기 목록 catalog = 원장님 줄 만들기와 같은 rxCatalog)
 
 const WEEKDAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'] as const
 
@@ -30,6 +35,8 @@ export type OpsSeasonMonth = { all: number; byDoc: Record<string, number>; byRx:
 export type OpsKindRow = { label: string; total: number; cancel: number; moved: number; noshow: number }
 /** 93 · 94: months = 이번 달을 넣은 12달(monthTrend), kinds = 보는 기간 종류별(rateSummary.byKind), current = 이번 달 'YYYY-MM' */
 export type OpsCalendar = { months: MonthRate[]; kinds: OpsKindRow[]; current: string }
+/** 102: 이 기간 · 견줄 기간 머문 시간 합계. known = board 합계에 stays 열쇠가 있고 null이 아님(아니면 옛 저장 줄 · 옛 도우미) */
+export type OpsStay = { now: StayTotals | null; prev: StayTotals | null; known: boolean }
 
 export type OpsSlice = {
   board: boolean // 이 기간 board 합계의 운영 칸이 있다
@@ -46,6 +53,8 @@ export type OpsSlice = {
   appts: OpsAppts | null
   prevAppts: OpsAppts | null
   lostMonths: { labels: string[]; values: (number | null)[] } | null
+  stay: OpsStay | null // board 합계의 운영 칸이 없으면 null
+  catalog: RxLine[] // 102 코드 찾기 목록(코드 · 이름)
 }
 
 const MANWON = 10_000
@@ -206,5 +215,13 @@ export function collectOps(src: BoardSources): OpsSlice {
     appts: ops?.appts ?? null,
     prevAppts: ops?.prevAppts ?? null,
     lostMonths: lostMonthsOf(src),
+    stay: ops === null ? null : stayOf(ops.stays, ops.prevStays),
+    catalog: rxCatalog(src.days ?? [], [], (line) => validateRxPick(line) !== null),
   }
+}
+
+/** 102: stays 열쇠가 없으면(옛 저장 줄) undefined, 옛 도우미면 null — 둘 다 모름 */
+function stayOf(now: StayTotals | null | undefined, prev: StayTotals | null | undefined): OpsStay {
+  if (now === undefined || now === null) return { now: null, prev: null, known: false }
+  return { now, prev: prev ?? null, known: true }
 }

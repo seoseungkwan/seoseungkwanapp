@@ -170,11 +170,11 @@ const altLabel = (target: VizModel) => (target.kind === 'lines' || target.kind =
 // ── 카드 ────────────────────────────────────────────────
 
 // 그림: 특수 부품에 갈 곳(onJump)을 줄 때만 그 부품을 바로 그린다(받는 HTML · 부품 없음은 Viz가 fallback 표). 그 밖은 Viz 그대로
-function CardViz({ onJump, ...props }: VizProps & { onJump?: (item: ItemId) => void }) {
+function CardViz({ onJump, onToast, ...props }: VizProps & { onJump?: (item: ItemId) => void; onToast?: (text: string) => void }) {
   const { viz, ctx, mode, readOnly } = props
   const Part = onJump !== undefined && viz.kind === 'custom' && mode !== 'report' && Object.hasOwn(CUSTOM, viz.key) ? CUSTOM[viz.key] : undefined
   if (Part === undefined || viz.kind !== 'custom') return <Viz {...props} />
-  return <Part data={viz.data} fallback={viz.fallback} ctx={ctx} mode={mode} readOnly={readOnly} onJump={onJump} />
+  return <Part data={viz.data} fallback={viz.fallback} ctx={ctx} mode={mode} readOnly={readOnly} onJump={onJump} onToast={onToast} />
 }
 
 export function BoardCard(props: BoardCardProps) {
@@ -448,15 +448,28 @@ export function BoardCard(props: BoardCardProps) {
         </div>
       ) : ok !== null && shown !== null ? (
         <div data-part="viz" className={cx('mt-3 min-w-0', vizBox(shown), faded)}>
-          <CardViz viz={shown} size={item.size} ctx={ctx} mode={mode} readOnly={readOnly || dim !== null} onRow={dim === null ? onRow : undefined} onJump={dim === null ? onJump : undefined} onPick={dim === null ? onPick : undefined} />
+          <CardViz
+            viz={shown}
+            size={item.size}
+            ctx={ctx}
+            mode={mode}
+            readOnly={readOnly || dim !== null}
+            onRow={dim === null ? onRow : undefined}
+            onJump={dim === null ? onJump : undefined}
+            onToast={dim === null ? onToast : undefined}
+            onPick={dim === null ? onPick : undefined}
+          />
         </div>
       ) : null}
 
-      {ok !== null && ok.compare !== null && ok.compare !== '' ? (
-        <p data-part="compare" className={cx('mt-auto pt-3 text-caption text-st-muted', faded)}>
-          {ok.compare}
-        </p>
-      ) : null}
+      {ok !== null && ok.compare !== null && ok.compare !== ''
+        ? ok.compare.split('\n').map((line, i) => (
+            // 꼬리 줄이 여럿이면(102 머문 시간 두 줄) 첫 줄만 카드 아래로 붙이고 다음 줄은 바로 아래에(시안 .cmp + .cmp)
+            <p key={i} data-part="compare" className={cx(i === 0 ? 'mt-auto pt-3' : 'pt-1', 'text-caption text-st-muted', faded)}>
+              {line}
+            </p>
+          ))
+        : null}
     </article>
   )
 }

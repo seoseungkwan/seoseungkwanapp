@@ -7,7 +7,7 @@ import type { ItemId } from '@/types/statsBoard'
 import { Checklist } from './Checklist'
 
 // 보고 탭 왼쪽 체크 목록(spec stats-board AC-10021.2, 시안 docs/mockups/stats-board/index.html?s=report, TASK-9).
-// props만 받는다(고른 것은 부모 상태). 글자는 notes.md '보고 탭' 그대로다(탭 · 묶음 · 카드 이름은 design.md §19 쉬운 말, 치료사 61~67은 뺌 → 88개)
+// props만 받는다(고른 것은 부모 상태). 글자는 notes.md '보고 탭' 그대로다(탭 · 묶음 · 카드 이름은 design.md §19 쉬운 말, 치료사 61~67은 뺌 → 88개, new-stay 102 더함 → 89개)
 
 afterEach(cleanup)
 
@@ -38,19 +38,19 @@ const search = () => screen.getByRole('searchbox', { name: '항목 찾기' }) as
 const box = (name: string, within0: HTMLElement = document.body) => within(within0).getByRole('checkbox', { name }) as HTMLInputElement
 
 describe('AC-10021.2 Checklist: 위 칸', () => {
-  it('AC-10021.2 · AC-10032.1: 항목 찾기 칸 · {n} / 88 고름 · [모두] [모두 빼기] · 비트 꼬리표 설명이 있다', () => {
+  it('AC-10021.2 · AC-10032.1 · AC-10907.1: 항목 찾기 칸 · {n} / 89 고름 · [모두] [모두 빼기] · 비트 꼬리표 설명이 있다', () => {
     draw()
     expect(search().placeholder).toBe('항목 찾기 (예: 재방문)')
-    expect(N).toBe(88)
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '15 / 88 고름')).toBeTruthy()
+    expect(N).toBe(89)
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '15 / 89 고름')).toBeTruthy()
     expect(screen.getByRole('button', { name: '모두' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '모두 빼기' })).toBeTruthy()
     expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === '비트 비트 PC에서 연 날 저장본에만 있는 항목')).toBeTruthy()
   })
 
-  it('AC-10021.2 · AC-10032.1: [모두]는 88개 모두, [모두 빼기]는 88개 모두 빼기로 부른다', () => {
+  it('AC-10021.2 · AC-10032.1 · AC-10907.1: [모두]는 89개 모두, [모두 빼기]는 89개 모두 빼기로 부른다', () => {
     const { onPick } = draw()
-    expect(ALL).toHaveLength(88)
+    expect(ALL).toHaveLength(89)
     fireEvent.click(screen.getByRole('button', { name: '모두' }))
     expect(onPick).toHaveBeenLastCalledWith(ALL, true)
     fireEvent.click(screen.getByRole('button', { name: '모두 빼기' }))
@@ -59,7 +59,7 @@ describe('AC-10021.2 Checklist: 위 칸', () => {
 })
 
 describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
-  it('AC-10021.2 · AC-10032.1 · AC-10034.4: 탭마다 {탭} {고른 수} / {전체} 머리가 통계 탭 차례로 있고 처음엔 모두 펼쳐져 있다', () => {
+  it('AC-10021.2 · AC-10032.1 · AC-10034.4 · AC-10907.1: 탭마다 {탭} {고른 수} / {전체} 머리가 통계 탭 차례로 있고 처음엔 모두 펼쳐져 있다(운영·예약 12)', () => {
     draw()
     const heads = screen.getAllByRole('button', { name: / \d+ \/ \d+$/ })
     expect(heads.map((head) => head.textContent)).toEqual([
@@ -69,7 +69,7 @@ describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
       '재방문·끊김 3 / 14',
       '진료·처방 0 / 9',
       '원장님 1 / 15',
-      '운영·예약 1 / 11',
+      '운영·예약 1 / 12',
     ])
     expect(heads.every((head) => head.getAttribute('aria-expanded') === 'true')).toBe(true)
   })
@@ -106,6 +106,20 @@ describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
     expect(screen.getAllByText('비트')).toHaveLength(BOARD_ITEMS.filter((item) => item.bit).length + 1)
   })
 
+  it('AC-10907.1: 운영·예약 › 언제 붐비나에 환자가 머문 시간이 시간대별 접수 바로 다음에 있고 비트 꼬리표가 없다', () => {
+    draw([])
+    const ops = tabBox('운영·예약')
+    const names = within(ops)
+      .getAllByRole('checkbox')
+      .map((el) => el.getAttribute('aria-label') ?? el.closest('label')?.textContent ?? '')
+    const at = names.findIndex((name) => name.includes('시간대별 접수'))
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(names[at + 1]).toContain('환자가 머문 시간')
+    const row = box('환자가 머문 시간', ops).closest('label')!
+    expect(within(row).queryByText('비트')).toBeNull()
+    expect(within(ops).getAllByRole('checkbox').filter((el) => !(el.getAttribute('aria-label') ?? '').endsWith('모두 고르기'))).toHaveLength(12)
+  })
+
   it('AC-10021.2 · AC-10034.1: 묶음 칸은 모두 고르면 체크, 일부면 반쯤 표시, 없으면 빈 칸이다', () => {
     draw()
     const revenue = tabBox('매출')
@@ -132,11 +146,11 @@ describe('AC-10021.2 Checklist: 탭 · 묶음 · 항목', () => {
 
   it('AC-10021.2 · AC-10032.1: 고르면 수 · 머리 · 묶음 표시가 바로 바뀐다', () => {
     render(<Live start={[]} />)
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '0 / 88 고름')).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '0 / 89 고름')).toBeTruthy()
     fireEvent.click(box('많이 한 치료 모두 고르기', tabBox('진료·처방')))
     // 진료·처방 많이 한 치료 = 어떤 치료가 늘었나요? · 치료 건수 · 진찰·약만 받고 간 비율
     expect(tabHead(/^진료·처방 /).textContent).toBe('진료·처방 3 / 9')
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '3 / 88 고름')).toBeTruthy()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '3 / 89 고름')).toBeTruthy()
     expect(box('많이 한 치료 모두 고르기', tabBox('진료·처방')).checked).toBe(true)
   })
 })

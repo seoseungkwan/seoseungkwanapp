@@ -21,6 +21,8 @@ export type CustomProps = {
   readOnly: boolean
   /** 통계 탭 카드만: 부품 안 줄이 가리키는 카드로 간다(그 카드 탭 고르기 · 묶음 펴기 · 그 카드로, AC-10027.5). 없으면 누르는 것이 없다 */
   onJump?: (item: ItemId) => void
+  /** 통계 탭 카드만: 카드 틀 알림(102 코드 넣기 알림, new-stay AC-10905.5). 없으면 알림이 없다 */
+  onToast?: (text: string) => void
 }
 export type CustomPart = (props: CustomProps) => ReactNode
 export type CustomMap = Readonly<Record<string, CustomPart>>

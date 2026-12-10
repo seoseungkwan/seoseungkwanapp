@@ -116,9 +116,9 @@ describe('AC-10021.2·AC-10021.5 고르기 · 빼기', () => {
 })
 
 describe('AC-10021.2 matchItems: 항목 찾기', () => {
-  it('AC-10021.2 · AC-10032.1: 빈 글이면 88개 모두다', () => {
-    expect(matchItems('')).toHaveLength(88)
-    expect(matchItems('   ')).toHaveLength(88)
+  it('AC-10021.2 · AC-10032.1 · AC-10907.1: 빈 글이면 89개 모두다', () => {
+    expect(matchItems('')).toHaveLength(89)
+    expect(matchItems('   ')).toHaveLength(89)
   })
 
   it('AC-10021.2: 카드 이름이나 탭 이름에 그 글이 든 항목이다(앞뒤 빈칸 무시 · 영문 대소문자 무시)', () => {

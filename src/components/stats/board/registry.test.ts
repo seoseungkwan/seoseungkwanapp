@@ -84,7 +84,7 @@ const GONE: readonly ItemId[] = ['c61', 'c62', 'c63', 'c64', 'c65', 'c66', 'c67'
 const GONE_TITLES = noteRows()
   .filter((row) => row.group === GONE_GROUP)
   .map((row) => row.title)
-/** notes.md 줄 가운데 남은 88개 */
+/** notes.md 줄 가운데 남은 89개(new-stay c102 포함) */
 const liveNoteRows = () => noteRows().filter((row) => row.group !== GONE_GROUP)
 
 // ── design.md §19 쉬운 말 표 가운데 근거가 registry.ts인 줄 ──
@@ -175,23 +175,29 @@ const tabName = (id: BoardTabId) => BOARD_TABS.find((tab) => tab.id === id)?.nam
 const groupName = (id: string) => BOARD_GROUPS.find((group) => group.id === id)?.name
 const byOldTitle = (title: string) => BOARD_ITEMS.find((item) => oldTitle(item.id) === title)
 
+// new-stay AC-10905.1 [?] 글(시안 docs/mockups/new-stay 글 그대로)
+const STAY_HOW =
+  '환자가 병원에 와서 수납을 마칠 때까지 몇 분 있었는지 신환·90일초진·재진으로 나눠 봐요(줄면 좋아요). 비트 접수 시각부터 그 내원의 마지막 수납 시각까지 잰 시간을 줄 세운 가운데값이에요(절반은 이보다 빨리 갔어요). 볼 처방 코드를 고르면 그 코드가 든 내원만 세고, 뺄 처방 코드가 든 내원은 볼 코드가 있어도 빼요.'
+
 // 요구사항 '시안과 다르게 정한 것' 5 · 9의 [?] 글(73 · 12 · 68 · 90 · 95는 사용자 지시로 뺌, 66은 REQ-10032로 뺌)
 const HOW_CHANGED: Record<string, (notes: string) => string> = {
   c39: () => '예약 탭에 잡힌 예약 날 ±3일 안에 그 환자가 온 몫이에요.',
   c92: (notes) => notes.replace('9곳', '{n}곳'),
   // AC-10037.9: 점 그림을 문장으로 바꿔 '노란 점' 말을 뺌
   c101: () => '진료한 날마다 내원·매출 숫자가 다 저장됐는지 봐요. 빠진 날이 있으면 그 날짜를 적어 줘요.',
+  // AC-10905.1: 102 [?] 글은 new-stay 시안 글(notes.md 줄은 짧은 설명)
+  c102: () => STAY_HOW,
 }
 
-describe('AC-10001.1 항목 목록: 88개 · id 겹침 없음 · 탭별 수', () => {
-  it('AC-10001.1 · AC-10032.1: 모두 88개이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
-    expect(BOARD_ITEMS).toHaveLength(88)
+describe('AC-10001.1 항목 목록: 89개 · id 겹침 없음 · 탭별 수', () => {
+  it('AC-10001.1 · AC-10032.1 · AC-10905.1: 모두 89개(c102 더함)이고 id가 겹치지 않으며 DB 항목 모양(c + 숫자[a-d] 또는 cRX)이다', () => {
+    expect(BOARD_ITEMS).toHaveLength(89)
     const ids = BOARD_ITEMS.map((item) => item.id)
-    expect(new Set(ids).size).toBe(88)
+    expect(new Set(ids).size).toBe(89)
     for (const id of ids) expect(id).toMatch(/^c([0-9]{1,3}[a-d]?|RX)$/)
   })
 
-  it('AC-10001.1 · AC-10032.1: 탭 차례와 탭별 수는 요약 8 · 매출 16 · 환자 15 · 재방문·끊김 14 · 진료·처방 9 · 원장님 15 · 운영·예약 11이다', () => {
+  it('AC-10001.1 · AC-10032.1 · AC-10905.1: 탭 차례와 탭별 수는 요약 8 · 매출 16 · 환자 15 · 재방문·끊김 14 · 진료·처방 9 · 원장님 15 · 운영·예약 12이다', () => {
     const counts = BOARD_TABS.map((tab) => [tab.name, itemsOf(tab.id).length])
     expect(counts).toEqual([
       ['요약', 8],
@@ -200,7 +206,7 @@ describe('AC-10001.1 항목 목록: 88개 · id 겹침 없음 · 탭별 수', ()
       ['재방문·끊김', 14],
       ['진료·처방', 9],
       ['원장님', 15],
-      ['운영·예약', 11],
+      ['운영·예약', 12],
     ])
     // notes.md 탭 머리 수에서 치료사 줄을 뺀 수
     const notes = liveNoteRows()
@@ -259,18 +265,18 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다(§19 바꿀 글 · 치료�
       doc: item.doc,
       bit: item.bit,
     }))
-    expect(noteRows()).toHaveLength(95)
+    expect(noteRows()).toHaveLength(96)
     const want = liveNoteRows().map((row) => {
       const tab = TAB_IDS.find((id) => NOTE_TAB[id] === row.tab) ?? 'summary'
       return { ...row, tab: NEW_TAB[tab], group: newGroupName(tab, row.group), title: newTitle(row.title) }
     })
-    expect(want).toHaveLength(88)
+    expect(want).toHaveLength(89)
     expect(mine).toEqual(want)
   })
 
-  it('AC-10001.2: 줄면 좋은 카드(말 규칙: 안 옴률 · 인건비율 · 1회 신환 · 광고비 대비 신환 …)에 27 광고비 대비 신환이 든다', () => {
+  it('AC-10001.2 · AC-10905.1: 줄면 좋은 카드(말 규칙: 안 옴률 · 인건비율 · 1회 신환 · 광고비 대비 신환 · 머문 시간 …)에 27 광고비 대비 신환 · 102 환자가 머문 시간이 든다', () => {
     expect(itemById('c27')?.lowerIsBetter).toBe(true)
-    expect(BOARD_ITEMS.filter((item) => item.lowerIsBetter).map((item) => item.id)).toEqual(['c17', 'c16', 'c27', 'c32', 'c46', 'c52', 'c98'])
+    expect(BOARD_ITEMS.filter((item) => item.lowerIsBetter).map((item) => item.id)).toEqual(['c17', 'c16', 'c27', 'c32', 'c46', 'c52', 'c102', 'c98'])
   })
 
   it('AC-10001.2: 항목의 묶음은 같은 탭의 묶음이다', () => {
@@ -279,14 +285,14 @@ describe('AC-10001.2 notes.md 표와 줄마다 같다(§19 바꿀 글 · 치료�
 })
 
 describe('AC-10001.3 자료 출처별 수', () => {
-  it('AC-10001.3: 저장본 54 · 웹+서버 26 · 서버 표 새로 4 · 도우미 새 판 4 (치료사 61~67 뺌: 저장본 5 · 웹+서버 2)', () => {
+  it('AC-10001.3 · AC-10907.3: 저장본 54 · 웹+서버 26 · 서버 표 새로 4 · 도우미 새 판 5 (치료사 61~67 뺌: 저장본 5 · 웹+서버 2, 102 더함: 도우미 새 판 1)', () => {
     const count = (source: string) => BOARD_ITEMS.filter((item) => item.source === source).length
     expect({
       saved: count('saved'),
       web: count('web'),
       server: count('server'),
       helper: count('helper'),
-    }).toEqual({ saved: 54, web: 26, server: 4, helper: 4 })
+    }).toEqual({ saved: 54, web: 26, server: 4, helper: 5 })
     expect(Object.keys(SOURCE_NAME)).toEqual(['saved', 'web', 'server', 'helper'])
   })
 
@@ -352,7 +358,7 @@ describe('AC-10001.6 항목마다 [?] 글', () => {
       const at = line.indexOf(': ')
       notes.set(line.slice(2, at), line.slice(at + 2))
     }
-    expect(notes.size).toBe(95)
+    expect(notes.size).toBe(96)
     for (const item of BOARD_ITEMS) {
       const text = notes.get(oldTitle(item.id))
       expect(text, `${item.id} ${item.title}의 [?] 글이 notes.md에 없다`).toBeDefined()
@@ -487,6 +493,63 @@ describe('AC-10001.7 탭마다 위 4칸', () => {
     )
     expect(itemById('c54')?.how).toBe(
       '원장님마다 주사·도수 같은 치료를 받은 환자 비율이 주마다 어떻게 바뀌는지 봐요. [묶음 고르기]로 고른 처방 묶음마다(처음엔 주사·도수가 든 묶음부터 2개), 주마다 그 원장님 신환·재진 가운데 그날 그 묶음을 받은 비율이고, 이번 주는 아직 세는 중이에요.',
+    )
+  })
+})
+
+// ── new-stay: 카드 102 '환자가 머문 시간'(REQ-10905 · REQ-10907) ──
+describe('AC-10905.1 · AC-10907.3 카드 102 환자가 머문 시간', () => {
+  it('AC-10905.1: c102는 운영·예약 묶음 o1(언제 붐비나)의 c70 바로 뒤, 큰 카드 · 상태 c · 도우미 새 판 · 줄면 좋은 카드만(처방별 · 원장님별 · 비트 표시 없음) · 보는 기간이다', () => {
+    const item = itemById('c102')
+    expect(item).toEqual({
+      id: 'c102',
+      cat: '102',
+      tab: 'ops',
+      group: 'o1',
+      title: '환자가 머문 시간',
+      size: 'L',
+      status: 'c',
+      source: 'helper',
+      rx: false,
+      doc: false,
+      bit: false,
+      period: 'view',
+      how: STAY_HOW,
+      lowerIsBetter: true,
+    })
+    const ids = itemsOf('ops').map((one) => one.id)
+    expect(ids.slice(0, 3)).toEqual(['c70', 'c102', 'c69'])
+    expect(groupName('o1')).toBe('언제 붐비나')
+    // 12-05에 뺀 73 번호는 다시 쓰지 않는다
+    expect(itemById('c73')).toBeUndefined()
+  })
+
+  it('AC-10907.3: notes.md 운영·예약 표에 c102 줄이 70 줄 바로 다음에 있다', () => {
+    const lines = section('탭마다 카드 목록').split('\n')
+    const at70 = lines.findIndex((line) => line.startsWith('| 진료 시간 | 시간대별 접수 | 70 |'))
+    expect(at70).toBeGreaterThan(0)
+    expect(lines[at70 + 1]).toBe('| 진료 시간 | 환자가 머문 시간 | 102 | 큰 | c | 도우미 새 판 |  |  |  |')
+  })
+
+  it('AC-10907.3: notes.md 탭 카드 수는 운영·예약 12 · 합계 96이고 탭 머리 수가 표 줄 수와 같다', () => {
+    const body = section('탭마다 카드 목록')
+    expect(body).toContain('| 운영·예약 | 12 |')
+    expect(body).toContain('| **합계** | **96** |')
+    expect(body).toContain('### 운영·예약 (12개)')
+    const heads = body.split('\n').flatMap((line) => {
+      const head = TAB_HEAD.exec(line.trim())
+      return head === null ? [] : [[head[1], Number(head[2])] as const]
+    })
+    for (const [tab, n] of heads) expect(noteRows().filter((row) => row.tab === tab), tab).toHaveLength(n)
+  })
+
+  it("AC-10907.3: notes.md 자료 출처 '도우미 새 판'은 5개이고 [?] 설명 줄이 있다", () => {
+    const helper = section('자료 출처')
+      .split('\n')
+      .find((line) => line.startsWith('| 도우미 새 판 |'))
+    expect(helper?.trim().endsWith('| 5 |')).toBe(true)
+    expect(section('카드 [?] 설명 (어떻게 세나요?)')).toContain(
+      '- 환자가 머문 시간: 접수부터 그 내원의 마지막 수납까지 잰 분을 줄 세운 가운데값이에요. 볼·뺄 처방 코드로 거른 내원만 세요.',
     )
   })
 })
