@@ -3,8 +3,10 @@ import type { DateRange } from '@/types/dates'
 import type { RevenueDayRow } from '@/types/revenue'
 import type { CodeRow, FileKey, HapbonParts, PaidRow, PersonRow, RxlogRow, UisMergeNotice, UisMergeRead } from '@/types/uisMerge'
 import type { UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
+import { writeHapbon } from '../hapbon/write'
 import { settleMergeBatch, type UisMergeFileIn } from './batch'
 import { emptyUisStore, type UisChanged, type UisStore } from './store'
+import { toStatsRows } from './toStatsRows'
 
 // 창 메모리(UisStore, specs/uis-merge design.md §3-1 · §3-3 · §3-5, TASK-6). 읽은 줄은 손으로 만들고 같은 번 정리(batch)를 거쳐 넣는다
 
@@ -293,7 +295,8 @@ describe('AC-11114.4 여러 합본과 원본을 함께 · 덮은 날', () => {
       rxPeriods: [span(N(1), N(30)), span(N(2), N(8))],
       codes: 2,
       worked: [N(2), N(4), N(5)],
-      range: span(N(2), N(9)),
+      // 합친 범위 = 날 종류 · 덩어리(환자 목록 · 처방량)의 처음 ~ 끝(design.md §3-5) — 처방량 한 달(11-01 ~ 11-30)도 든다
+      range: span(N(1), N(30)),
     })
   })
 
@@ -316,6 +319,26 @@ describe('AC-11114.4 여러 합본과 원본을 함께 · 덮은 날', () => {
       ],
       codes: [code('MT30')],
     })
+  })
+})
+
+describe('AC-11109.4 · AC-11108.1 합친 범위는 하나 — 화면(coverage) · Worker 통계 메모리(toStatsRows) · 합본 기간이 같다', () => {
+  // 1월에 11월 합본 + 12월 처방량만 넣은 창. 처방량도 날을 덮는 종류라 합친 범위에 든다(design.md §3-5 · §4)
+  const DECEMBER: UisSpan = { from: '2026-12-01', to: '2026-12-31', unit: 'month' }
+  const november = hapbon(MADE_OLD, span(N(1), N(30)), { rxlog: [rx('100', N(2), 'MT30')] }, { rxlog: [span(N(1), N(30))] })
+
+  it('AC-11109.4 · AC-11108.1: 11월 합본 + 12월 처방량만 → coverage().range = 11-01 ~ 12-31 = toStatsRows from · to = 합본 이름의 기간', () => {
+    const s = put(EMPTY, [november, rxqty(DECEMBER, payload(2))])
+    const whole = span(N(1), '2026-12-31')
+    expect(s.coverage().range).toStrictEqual(whole)
+    const rows = toStatsRows(s.snapshot())
+    if (rows === null || !rows.ok) throw new Error('StatsRowsData 없음')
+    expect({ from: rows.data.from, to: rows.data.to }).toStrictEqual(whole)
+    expect(writeHapbon(s.snapshot(), { made: MADE_NEW, today: '2027-01-15' }).fileName).toBe('의사랑합본_20261101-20261231.xlsx')
+  })
+
+  it('AC-11109.4: 처방량만 넣은 창도 그 기간이 합친 범위다(날 종류가 없어도)', () => {
+    expect(put(EMPTY, [rxqty(DECEMBER, payload(2))]).coverage().range).toStrictEqual(span('2026-12-01', '2026-12-31'))
   })
 })
 

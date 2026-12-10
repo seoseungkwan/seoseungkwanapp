@@ -3,6 +3,7 @@ import { toRegion } from '@/lib/parsers/region'
 import type { DateRange } from '@/types/dates'
 import type { RevenueDayRow } from '@/types/revenue'
 import type { CodeRow, PaidRow, UisMergedSnapshot, Ymd } from '@/types/uisMerge'
+import { mergedRange } from '../merge/store'
 import { derivePatientDays, peopleOf, type UisPatientDay } from '../merge/toStatsRows'
 import { paidMoney, type UisMoney } from '../money'
 import { writeBook, type BookValue } from './book'
@@ -43,17 +44,6 @@ const keyOf = (chart: string, day: Ymd): string => `${chart}|${day}`
 const given = (text: string | null): string | null => (text === null || text === '' ? null : text)
 const regionOf = (area: string | null): string | null => (area === null ? null : toRegion(area))
 const flag = (on: boolean): number => (on ? 1 : 0)
-
-/** 합친 범위: 날 종류 열쇠 · 환자 목록 덩어리 · 처방량 기간의 처음 ~ 끝(toStatsRows의 from · to와 같은 범위). 없으면 null */
-export function hapbonRange(snapshot: UisMergedSnapshot): DateRange | null {
-  const ends: Ymd[] = []
-  for (const days of Object.values(snapshot.days)) ends.push(...Object.keys(days))
-  for (const { span } of snapshot.dayppl) ends.push(span.from, span.to)
-  for (const { from, to } of snapshot.rxqty) ends.push(from, to)
-  if (ends.length === 0) return null
-  ends.sort(cmp)
-  return { from: ends[0], to: ends[ends.length - 1] }
-}
 
 /** 날들 → 이어진 덩어리(날 차례) */
 function rangesOf(days: readonly Ymd[]): DateRange[] {
@@ -273,7 +263,7 @@ function infoSheet({ snapshot, range }: Shared, made: string): Row[] {
 
 /** 창 메모리 전체 → 합본 바이트와 파일 이름(의사랑합본_{시작}-{끝}.xlsx). 덮은 날이 없으면 기간은 오늘 하루 */
 export function writeHapbon(snapshot: UisMergedSnapshot, { made, today }: HapbonWriteOptions): HapbonBytes {
-  const range = hapbonRange(snapshot) ?? { from: today, to: today }
+  const range = mergedRange(snapshot) ?? { from: today, to: today } // 합친 범위(화면 coverage().range · toStatsRows from · to와 같은 함수)
   const lines = derivePatientDays(snapshot)
   const paidBy = new Map<string, PaidRow[]>()
   for (const rows of Object.values(snapshot.days.paid)) {

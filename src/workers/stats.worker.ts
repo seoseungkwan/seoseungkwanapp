@@ -31,6 +31,8 @@ scope.onmessage = (event) => {
     host.board(message)
   } else if (message.type === 'uis-merge') {
     host.uisMerge(message)
+  } else if (message.type === 'uis-settle') {
+    host.uisSettle(message)
   } else if (message.type === 'uis-hapbon') {
     host.uisHapbon(message)
   }

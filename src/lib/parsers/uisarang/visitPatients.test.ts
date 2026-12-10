@@ -25,7 +25,7 @@ import {
   type PatientsOptions,
   type Row,
 } from './testBooks'
-import { PEOPLE_EXTRA_HEAD, readVisitPeopleMerge } from './visitPatients'
+import { AGE_ROWS, ageBandOf, PEOPLE_EXTRA_HEAD, readVisitPeopleMerge } from './visitPatients'
 
 // 내원일별 아래쪽 표 → 그날 나이대 수(design.md §4-4). 환자 글자는 모두 지어낸 것이다
 
@@ -110,6 +110,20 @@ describe('AC-8806.2 주민등록번호 앞 일곱 자 → 그날 만 나이 10�
       bands: [0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
       newBands: [0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
     })
+  })
+})
+
+describe('AC-11112.3 · AC-8806.2 나이대 규칙은 한 곳(ageBandOf) — 옛 칸 · 합치기 모드 · 합치기 저장 계획이 같은 함수를 쓴다', () => {
+  it('AC-11112.3 · AC-8806.2: ageBandOf(생년월일, 그날) = 그날 만 나이 10살 띠 자리, 80살 넘으면 마지막 띠, 생년월일 없음 · 그날 뒤면 열째 칸', () => {
+    expect(AGE_ROWS).toBe(BANDS.length)
+    expect(ageBandOf(null, DAY)).toBe(AGE_BANDS.length)
+    expect(ageBandOf('2026-11-04', DAY)).toBe(AGE_BANDS.length) // 그날 뒤 생년월일
+    expect(ageBandOf(DAY, DAY)).toBe(0)
+    expect(ageBandOf('2016-11-04', DAY)).toBe(0) // 만 9살(생일 하루 전)
+    expect(ageBandOf('2016-11-03', DAY)).toBe(1) // 만 10살
+    expect(ageBandOf('1986-11-03', DAY)).toBe(4) // 만 40살
+    expect(ageBandOf('1945-11-03', DAY)).toBe(AGE_BANDS.length - 1) // 만 81살
+    expect(ageBandOf('1800-01-01', DAY)).toBe(AGE_BANDS.length - 1)
   })
 })
 

@@ -51,7 +51,7 @@ import type {
   StatsWorkerMessage,
 } from '@/types/stats'
 import type { DoctorBreakdown } from '@/types/sunap'
-import type { StatsUisHapbonRequest, StatsUisMergeRequest } from '@/types/uisMerge'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest } from '@/types/uisMerge'
 import { createAssembler, StatsDataError } from './assemble'
 import { boardJob } from './board'
 import {
@@ -431,7 +431,8 @@ function pendingText(): PendingText {
 // 통로 포트의 조각과 화면의 load를 잇는다. 둘은 다른 길로 오므로 load가 end보다 먼저 올 수 있다.
 // 의사랑 의원은 통로 대신 파일 바이트로 uis-merge를 보낸다(uis-merge design.md §9): 합친 자료(창 메모리 uis)는 이 Worker 안에만 있고(AC-11107.5),
 // 합친 StatsRowsData로 만든 통계 메모리가 비트 불러오기와 같은 memory · bit 자리에 들어가 처방별 나눔 · 세 칸 · 주사치료 현황 · 보드가 같은 길로 답한다.
-// 비트 load가 오면 창 메모리를 비운다(두 자료가 섞이지 않게). send의 transfer는 합본 바이트를 옮겨 줄 때만 있다
+// 비트 load가 오면 창 메모리를 비운다(두 자료가 섞이지 않게). send의 transfer는 합본 바이트를 옮겨 줄 때만 있다.
+// 합치기 답을 화면이 받았는지는 화면이 uis-settle로 알린다: 받지 못했으면(시간 한도 · 실패) 그 합치기 앞 상태로 되돌린다(AC-11109.5)
 export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: Transferable[]) => void): {
   fromBridge(message: unknown): void
   load(request: StatsLoadRequest): Promise<void>
@@ -440,6 +441,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   injWeek(request: StatsInjWeekRequest): void
   board(request: StatsBoardRequest): void
   uisMerge(request: StatsUisMergeRequest): void
+  uisSettle(request: StatsUisSettleRequest): void
   uisHapbon(request: StatsUisHapbonRequest): void
   memory(): StatsMemory | null
   uisStore(): UisStore
@@ -450,6 +452,8 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
   let bit: BitMemory | null = null
   let latest: string | null = null
   let uis = emptyUisStore()
+  // 화면이 아직 받았다고 알리지 않은 마지막 합치기(streamId)와 그 앞 창 메모리 · 통계 메모리. 화면이 받지 못했으면 이것으로 되돌린다(AC-11109.5)
+  let undo: { streamId: string; uis: UisStore; memory: StatsMemory | null; bit: BitMemory | null } | null = null
 
   const textOf = (id: string) => {
     let text = texts.get(id)
@@ -477,6 +481,7 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
     async load({ streamId, from, to, today, closeToday, groups, keep, sunap, monthOnce }) {
       latest = streamId
       uis = emptyUisStore()
+      undo = null // 비트 자료가 들어오면 앞 합치기로 되돌리지 않는다
       let reply: StatsWorkerMessage
       try {
         const text = await textOf(streamId).promise
@@ -543,19 +548,33 @@ export function createStatsHost(send: (message: StatsWorkerMessage, transfer?: T
       send(reply)
     },
 
-    // 의사랑 합치기(uis-merge AC-11109.1). 실패 · 70만 줄 넘음이면 번호만 보내고 창 메모리 · 통계 메모리는 앞 것 그대로다(AC-11108.10 · AC-11109.5)
+    // 의사랑 합치기(uis-merge AC-11109.1). 실패 · 70만 줄 넘음이면 번호만 보내고 창 메모리 · 통계 메모리는 앞 것 그대로다(AC-11108.10 · AC-11109.5).
+    // 바꾸기 전 상태를 undo에 둔다 — 화면이 시간 한도로 이 답을 받지 못하면 uis-settle(took false)로 되돌린다
     uisMerge(request) {
       const outcome = uisMergeJob(uis, request, loadJob)
       if (!outcome.ok) {
         send({ type: 'failed', streamId: request.streamId, code: outcome.code })
         return
       }
+      undo = { streamId: request.streamId, uis, memory, bit }
       uis = outcome.store
       if (outcome.loaded !== null) {
         memory = outcome.loaded.memory
         bit = outcome.loaded.bit
       }
       send({ type: 'uis-merged', streamId: request.streamId, reply: outcome.reply })
+    },
+
+    // 합치기 답을 화면이 받았나(uis-merge AC-11109.5). 마지막 합치기의 번호가 아니면(이미 정함 · 비트 불러오기 뒤) 아무것도 바꾸지 않는다.
+    // took false = 화면은 그 합치기를 모른다 → 그 앞 창 메모리 · 통계 메모리로. 같은 파일을 다시 넣으면 새로 덮은 것으로 보고 저장 계획이 다시 나온다
+    uisSettle({ streamId, took }) {
+      if (undo === null || undo.streamId !== streamId) return
+      if (!took) {
+        uis = undo.uis
+        memory = undo.memory
+        bit = undo.bit
+      }
+      undo = null
     },
 
     // 의사랑 합본 받기(uis-merge AC-11113.2): 창 메모리 전체로 만든 바이트를 transfer로 옮긴다. 메모리를 바꾸지 않는다

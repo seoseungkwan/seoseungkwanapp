@@ -24,7 +24,7 @@ import type {
   StatsSunapGroups,
   StatsWorkerMessage,
 } from '@/types/stats'
-import type { StatsUisHapbonRequest, StatsUisMergeRequest, UisFileFailure, UisMergeReply } from '@/types/uisMerge'
+import type { StatsUisHapbonRequest, StatsUisMergeRequest, StatsUisSettleRequest, UisFileFailure, UisMergeReply } from '@/types/uisMerge'
 import { AnalyzeError } from './runAnalysis'
 import { UIS_MAX_FILES, UIS_TIMEOUT_MS, UIS_TIMEOUT_PER_FILE_MS } from './runUisarang'
 
@@ -242,7 +242,9 @@ async function fileSlot(file: File): Promise<ArrayBuffer | UisFileFailure> {
 
 // 의사랑 엑셀 합치기(uis-merge AC-11109.1). 100개 넘으면 읽지 않고 E-UIS-TOO-MANY(AC-11109.6). 파일마다 바이트만 꺼내 transfer로 옮기고
 // 파일 이름은 Worker로 가지 않는다(결과[i]는 넣은 files[i]와 짝 — 이름은 화면이 붙인다). 오늘·오늘 진료 끝과 묶음·수납일지 묶음·고른 처방은
-// requestLoad와 같은 규칙으로 열쇠·코드만 새로 만들어 싣는다. 시간 한도는 30초 + 파일마다 3초(AC-11109.5). 답은 숫자뿐인 UisMergeReply다
+// requestLoad와 같은 규칙으로 열쇠·코드만 새로 만들어 싣는다. 시간 한도는 30초 + 파일마다 3초(AC-11109.5). 답은 숫자뿐인 UisMergeReply다.
+// 끝나면 답을 받았는지 uis-settle로 Worker에 알린다(AC-11109.5): 시간 한도를 넘겨 포기해도 Worker는 일을 끝내 메모리를 바꾸므로,
+// 받지 못했으면(took false) Worker가 그 앞 상태로 되돌려 화면과 Worker가 같은 '합친 것'을 본다. 알림은 다음 요청보다 먼저 가고 답이 없다
 export async function requestUisMerge(
   worker: WorkerLike,
   req: {
@@ -271,7 +273,23 @@ export async function requestUisMerge(
   }
   const transfer = [...new Set(slots.filter((slot): slot is ArrayBuffer => typeof slot !== 'string'))]
   const timeoutMs = opts.timeoutMs ?? UIS_TIMEOUT_MS + UIS_TIMEOUT_PER_FILE_MS * files.length
-  return ask(worker, request, (message) => (message.type === 'uis-merged' ? message.reply : undefined), timeoutMs, transfer)
+  const settle = (took: boolean) => {
+    const message: StatsUisSettleRequest = { type: 'uis-settle', streamId: request.streamId, took }
+    try {
+      worker.postMessage(message)
+    } catch {
+      // 보내지 못하면 Worker가 없거나 망가진 것 — 되돌릴 메모리도 없다
+    }
+  }
+  let reply: UisMergeReply
+  try {
+    reply = await ask(worker, request, (message) => (message.type === 'uis-merged' ? message.reply : undefined), timeoutMs, transfer)
+  } catch (error) {
+    settle(false)
+    throw error
+  }
+  settle(true)
+  return reply
 }
 
 let lastUisHapbon = 0

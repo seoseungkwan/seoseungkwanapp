@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { addDays, diffDays, eachDay } from '@/lib/analytics/dates'
 import { AGE_BANDS } from '@/lib/analytics/patientMix'
 import { readGrid } from '@/lib/parsers/common'
@@ -7,7 +7,7 @@ import { emptyUisStore, type UisChanged, type UisStore } from '@/lib/parsers/uis
 import { paidRevenueRow } from '@/lib/parsers/uisarang/money'
 import { readUisFile } from '@/lib/parsers/uisarang/readFile'
 import { bookBytes, FAKE_TEXTS, PATIENTS_HEADER, patientRows, TODAY } from '@/lib/parsers/uisarang/testBooks'
-import { readVisitPeopleMerge } from '@/lib/parsers/uisarang/visitPatients'
+import { ageBandOf, readVisitPeopleMerge } from '@/lib/parsers/uisarang/visitPatients'
 import { toUisDayPayload, validateUisAgePayload } from '@/lib/payload/uisarang'
 import { validateDayPayload } from '@/lib/payload/validate'
 import type { DateRange } from '@/types/dates'
@@ -15,6 +15,12 @@ import type { RevenueDayRow } from '@/types/revenue'
 import type { UisAgePayload, UisPlan, UisRxPayload, UisSpan, UisVisitDay } from '@/types/uisarang'
 import type { PaidRow, PersonRow, RxlogRow, UisMergedSnapshot, UisMergeRead } from '@/types/uisMerge'
 import { planMergeSave } from './uisMerge'
+
+// 나이대 규칙(ageBandOf)을 누가 부르는지 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다
+vi.mock('@/lib/parsers/uisarang/visitPatients', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/parsers/uisarang/visitPatients')>()
+  return { ...real, ageBandOf: vi.fn(real.ageBandOf) }
+})
 
 // 합친 의사랑 자료의 저장 계획(specs/uis-merge design.md §8, TASK-10). 지금 UisPlan 모양 · 지금 saveUisPlan이 보낸다(새 SQL 없음).
 // 시험 자료는 손으로 만든 읽은 줄을 같은 번 정리(settleMergeBatch) → 창 메모리(UisStore)에 넣어 snapshot · changed를 만든다
@@ -307,6 +313,16 @@ describe('AC-11112.3 나이대: 환자 목록이 덮은 날마다 그날 patient
     ])
     for (const entry of ages(plan)) expect(validateUisAgePayload(entry.payload)).toStrictEqual(entry.payload)
     expect(ageOn(plan, N(9)).patients).toBe(2)
+  })
+
+  it('AC-11112.3: 나이대 칸은 visitPatients.ts의 나이대 규칙(ageBandOf) 하나로 센다 — 두 벌이 따로 바뀔 수 없다', () => {
+    vi.mocked(ageBandOf).mockClear()
+    const plan = planOf(drops([dayppl(NOV, [who('880077', { birth: '1990-01-01' }), who('880078', { birth: null })]), rxlog(span(N(2)), [rx('880077', N(2), 'PT01'), rx('880078', N(2), 'PT01')])]))
+    expect(ageOn(plan, N(2)).bands).toStrictEqual(bandsAt([[3, 1], [NO_BIRTH_AT, 1]]))
+    expect(vi.mocked(ageBandOf).mock.calls).toEqual([
+      ['1990-01-01', N(2)],
+      [null, N(2)],
+    ])
   })
 
   it('AC-11112.3: 환자 목록이 덮지 않은 날은 나이대 줄이 없다', () => {
