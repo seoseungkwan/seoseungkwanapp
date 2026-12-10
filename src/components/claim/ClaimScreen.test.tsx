@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RoleProvider } from '@/components/shell/role'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { ERRORS, EXCEL_FAILED, errorInfo } from '@/lib/errors'
 import type { DayCount } from '@/types/bridge'
+import type { Ask, BuildResult, Change, FirstEval, LastEval, MemoAutoState, TuneResult } from '@/types/memoAuto'
 import type { CheckSettings, ClaimView, ClaimVisitView, Finding, Grade, MemoScreenView, PrecheckFromScreen, PrecheckToScreen } from '@/types/precheck'
 import { claimChannel } from './claimLoad'
 import { SETUP_CODES } from './ClaimError'
@@ -92,6 +94,23 @@ vi.mock('@/lib/supabase/browser', () => ({
     },
   }),
 }))
+
+/**
+ * 메모 설정 저절로 맞추기 저장소(specs/memo-auto, TASK-8). 기본은 표가 아직 없는 것처럼 줄 읽기가 실패해 아무것도 하지 않는다(design.md 9절 관문) —
+ * 그래서 아래 지금 시험들은 저절로 맞추기 없이 그대로 돈다. memo-auto 시험만 답을 바꾼다
+ */
+const auto = vi.hoisted(() => ({
+  readMemoAuto: vi.fn(),
+  resetMemoAuto: vi.fn(),
+  applyPendingNow: vi.fn(),
+  readFirstEntered: vi.fn(),
+  saveFirstBuild: vi.fn(),
+  saveTune: vi.fn(),
+  revertMemoAuto: vi.fn(),
+  answerMemoAsk: vi.fn(),
+  markMemoAutoSeen: vi.fn(),
+}))
+vi.mock('@/lib/storage/memoAuto', () => auto)
 
 // ── 가짜 자료 ──────────
 
@@ -232,6 +251,8 @@ const pills = () => within(screen.getByRole('group', { name: '환자 거르기' 
 const namesInList = () => within(screen.getByRole('table', { name: '환자' })).getAllByRole('button').map((b) => b.textContent)
 
 beforeEach(() => {
+  for (const fn of Object.values(auto)) fn.mockReset()
+  auto.readMemoAuto.mockRejectedValue(new Error('E-MEMO-AUTO-FAILED'))
   db.rules = []
   db.hospital = null
   db.counts = COUNTS
@@ -2363,5 +2384,228 @@ describe('AC-10502.2 지난 메모 올리기', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('table', { name: '진료한 날짜' })).toBeTruthy()
+  })
+})
+
+describe('memo-auto 불러오기 차례 · 띠(REQ-10711, design.md 0 · 11-1)', () => {
+  // 가짜 Worker라 병원 문구는 모양을 보지 않는다: 지금 문구(OLD)와 처음 만들기가 만든 문구(NEW)를 나눠 볼 수만 있으면 된다
+  const OLD_P = { tag: 'old' }
+  const NEW_P = { tag: 'new' }
+  const LEARN = '지난 메모로 이 병원 쓰는 법 익히기'
+  const FIRST: FirstEval = { at: '2026-12-10', memos: 1240, made: 2, visits: 412, before: 128, after: 305 }
+  const change = (id: string, over: Partial<Change> = {}): Change => ({
+    id,
+    at: '2026-12-10',
+    who: 'auto',
+    kind: 'line',
+    label: '처방 문구',
+    what: 'KK062 건초내주사',
+    before: '{좌우} 가상주사',
+    after: '{좌우} {부위} 가상주사',
+    n: 6,
+    of: 7,
+    p: 5,
+    edits: [{ path: '/CODEMAP/KK062/memo', before: 'a', after: 'b' }],
+    ...over,
+  })
+  const OPEN: Ask = { id: 'a1', at: '2026-12-09', kind: 'split', key: 'k1', label: '글 모양', what: '좌우 표기', a: { text: 'Rt knee', n: 12, edits: [] }, b: { text: '우측 무릎', n: 9, edits: [] }, of: 21 }
+  const MADE_CHANGES = [change('c1', { group: 'first' }), change('c2', { group: 'first', what: 'KK090 가상연골' })]
+  const MADE = { kind: 'made', phrases: NEW_P, changes: MADE_CHANGES, origin: {}, memos: 1240, visits: 412, before: 128, after: 305 } as unknown as BuildResult
+  const lastEval = (over: Partial<LastEval> = {}): LastEval => ({ at: '2026-12-09', from: '2026-12-01', to: '2026-12-09', visits: 100, same: 40, first: null, warns: [], ...over })
+  const st = (over: Partial<MemoAutoState> = {}): MemoAutoState => ({ on: true, origin: {}, changes: [], blocked: [], pending: [], asks: [], lastEval: null, months: {}, updatedAt: '2026-12-09T02:00:00+00:00', ...over })
+  const MADE_STATE = st({ changes: MADE_CHANGES, lastEval: lastEval({ first: FIRST }) })
+  const TUNED: TuneResult = { pending: [], asks: [], eval: { at: '2026-12-10', from: '2026-10-28', to: '2026-10-29', visits: 3, same: 1 }, months: {}, warns: [] }
+  const MEMO_VIEW: MemoScreenView = {
+    period: VIEW.period,
+    memoBlocked: null,
+    noAsk: false,
+    targets: { problem: null, range: VIEW.period, code: null, batch: [], left: [], chips: [], typedOverChip: false, replacing: 0 },
+    table: [],
+    stuck: null,
+    bit: { has: false, count: 0, period: null },
+  }
+  const autoWorker = (over: Parameters<typeof fakeWorker>[0] = {}) =>
+    fakeWorker({
+      memoView: (m) => ({ type: 'memoView', ask: m.ask, ok: true, view: MEMO_VIEW }),
+      memoAutoBuild: (m) => ({ type: 'memoAutoBuild', ask: m.ask, load: m.load, ok: true, result: MADE }),
+      memoAutoTune: (m) => ({ type: 'memoAutoTune', ask: m.ask, load: m.load, ok: true, result: TUNED }),
+      ...over,
+    })
+  /** 저절로 맞추기에 드는 Worker 메시지 차례 */
+  const flow = (worker: Fake) => worker.posted.map((m) => m.type).filter((type) => ['memoAutoOn', 'memoAutoBuild', 'check', 'memoAutoTune'].includes(type))
+  async function toMemo(worker: Fake) {
+    const made = await toResult(worker)
+    await made.user.click(screen.getByRole('button', { name: '다음: 메모 확인' }))
+    await screen.findByRole('region', { name: '입력 방식' })
+    return made
+  }
+
+  beforeEach(() => {
+    db.hospital = { phrases: OLD_P, dx_links: [], updated_at: '2026-12-09T01:00:00+00:00' }
+    auto.readMemoAuto.mockReset()
+    auto.readMemoAuto.mockResolvedValue(null)
+    auto.readFirstEntered.mockResolvedValue('2026-11-20')
+    auto.applyPendingNow.mockResolvedValue({ phrases: OLD_P, applied: [] })
+    auto.saveFirstBuild.mockImplementation(() => {
+      db.hospital = { phrases: NEW_P, dx_links: [], updated_at: '2026-12-10T01:00:00+00:00' }
+      return Promise.resolve({ phrases: NEW_P, state: MADE_STATE })
+    })
+    auto.saveTune.mockImplementation(() => Promise.resolve(MADE_STATE))
+    auto.markMemoAutoSeen.mockResolvedValue('done')
+  })
+
+  it(`AC-10711.1: 켠 병원의 처음 불러오기는 memoAutoOn → memoAutoBuild → (새 문구 저장) → check(새 문구) → memoAutoTune 차례이고, 만드는 동안 진행 줄에 '${LEARN}'가 하는 중이다`, async () => {
+    let held: Extract<PrecheckFromScreen, { type: 'memoAutoBuild' }> | null = null
+    const worker = autoWorker({ memoAutoBuild: (m) => ((held = m), null) })
+    show(worker)
+    await userEvent.setup().click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    expect((await screen.findByText(LEARN)).textContent).toBe(`${LEARN} 하는 중`)
+    await waitFor(() => expect(held).not.toBeNull())
+    expect(worker.of('check')).toEqual([]) // 만들기 답 전에는 점검하지 않는다
+    expect(held!.phrases).toEqual(OLD_P)
+    await act(async () => worker.emit({ type: 'memoAutoBuild', ask: held!.ask, load: held!.load, ok: true, result: MADE }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    await waitFor(() => expect(auto.saveTune).toHaveBeenCalledTimes(1))
+    expect(flow(worker)).toEqual(['memoAutoOn', 'memoAutoBuild', 'check', 'memoAutoTune'])
+    expect(worker.of('check')[0].settings?.phrases).toEqual(NEW_P) // 새 설정으로 점검한다
+    expect(worker.of('memoAutoTune')[0]).toMatchObject({ phrases: NEW_P, state: MADE_STATE, on: true })
+  })
+
+  it('AC-10711.1·AC-10711.4: 메모 확인 단계 맨 위(도구 줄 위)에 처음 만든 띠가 있다', async () => {
+    await toMemo(autoWorker())
+    const band = await screen.findByRole('region', { name: '처음 만든 메모 설정' })
+    expect(band.textContent).toContain('지난 메모 1,240건으로 이 병원 메모 설정을 만들었어요. 이번 기간 메모의 74%가 그대로 나와요(전에는 31%).')
+    expect(band.compareDocumentPosition(screen.getByRole('region', { name: '입력 방식' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it(`AC-10711.1: 처음 만든 기록이 있는 병원은 만들지 않고 진행 줄에 '${LEARN}'가 없다`, async () => {
+    auto.readMemoAuto.mockResolvedValue(st({ lastEval: lastEval({ first: FIRST }) }))
+    let held = false
+    const worker = autoWorker({ check: () => ((held = true), null) })
+    show(worker)
+    await userEvent.setup().click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await waitFor(() => expect(held).toBe(true))
+    expect(screen.queryByText(LEARN)).toBeNull()
+    expect(flow(worker)).toEqual(['memoAutoOn', 'check'])
+    expect(auto.saveFirstBuild).not.toHaveBeenCalled()
+  })
+
+  it('AC-10711.2: 처음 만들기가 ok: false면 지금 설정으로 점검하고 메모 확인 단계에 띠가 없다', async () => {
+    auto.saveTune.mockImplementation(() => Promise.resolve(st())) // 만들지 못했으니 다듬기가 쓴 줄에도 처음 만든 기록이 없다
+    const worker = autoWorker({ memoAutoBuild: (m) => ({ type: 'memoAutoBuild', ask: m.ask, load: m.load, ok: false }) })
+    await toMemo(worker)
+    await waitFor(() => expect(auto.saveTune).toHaveBeenCalledTimes(1))
+    expect(auto.saveFirstBuild).not.toHaveBeenCalled()
+    expect(worker.of('check')[0].settings?.phrases).toEqual(OLD_P)
+    expect(screen.queryByRole('region', { name: /메모 설정/ })).toBeNull()
+  })
+
+  it('AC-10711.2: 줄 읽기가 실패하면(표가 아직 없음) 저절로 맞추기 메시지 없이 지금처럼 점검한다', async () => {
+    auto.readMemoAuto.mockRejectedValue(new Error('E-MEMO-AUTO-FAILED'))
+    const worker = autoWorker()
+    await toResult(worker)
+    expect(flow(worker)).toEqual(['check'])
+    expect(worker.of('check')[0].settings?.phrases).toEqual(OLD_P)
+  })
+
+  it('AC-10711.3: 끈 병원은 memoAutoOn{on:false} · 만들기 없음 · 점검 뒤 memoAutoTune{on:false} → saveTune이고 띠가 없다', async () => {
+    auto.readMemoAuto.mockResolvedValue(st({ on: false, changes: [change('x1')] }))
+    const worker = autoWorker()
+    await toMemo(worker)
+    await waitFor(() => expect(auto.saveTune).toHaveBeenCalledTimes(1))
+    expect(flow(worker)).toEqual(['memoAutoOn', 'check', 'memoAutoTune'])
+    expect(worker.of('memoAutoOn')).toEqual([{ type: 'memoAutoOn', on: false }])
+    expect(worker.of('memoAutoTune')[0]).toMatchObject({ on: false })
+    expect(screen.queryByRole('region', { name: /메모 설정/ })).toBeNull()
+  })
+
+  it('AC-10711.3: 데스크 계정이면 저절로 맞추기를 하지 않는다(줄 읽기도 없음)', async () => {
+    const worker = autoWorker()
+    const link = bridge()
+    render(
+      <RoleProvider desk>
+        <ClaimScreen channel={claimChannel(worker)} call={link.call as never} stream={link.stream as never} />
+      </RoleProvider>,
+    )
+    await userEvent.setup().click(await screen.findByRole('button', { name: '자료 불러오기' }))
+    await screen.findByRole('heading', { level: 2, name: '환자' })
+    expect(flow(worker)).toEqual(['check'])
+    expect(auto.readMemoAuto).not.toHaveBeenCalled()
+  })
+
+  it('AC-10711.1: [다시 점검]은 줄 읽기 · 넣기 · 만들기 · 다듬기를 부르지 않는다', async () => {
+    auto.readMemoAuto.mockResolvedValue(st({ lastEval: lastEval({ first: FIRST }) }))
+    const worker = autoWorker()
+    const { user } = await toResult(worker)
+    await waitFor(() => expect(auto.saveTune).toHaveBeenCalledTimes(1))
+    db.rules = [{ rule_id: 'IJ-05', enabled: false, grade: null, updated_at: '2026-10-28T00:00:00+00:00' }]
+    window.dispatchEvent(new Event('focus'))
+    await screen.findByText('설정이 바뀌었어요, 다시 점검하세요')
+    await user.click(screen.getByRole('button', { name: '다시 점검' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(flow(worker)).toEqual(['memoAutoOn', 'check', 'memoAutoTune', 'check'])
+    expect(auto.readMemoAuto).toHaveBeenCalledTimes(1)
+    expect(auto.saveTune).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-10711.6: 띠 [되돌리기]가 되면 그 줄이 되돌렸어요가 되고, 불러오기 없이 새 설정으로 다시 점검한다', async () => {
+    const CHANGED = change('x1')
+    auto.readMemoAuto.mockResolvedValue(st({ changes: [CHANGED], lastEval: lastEval({ first: FIRST }) }))
+    auto.saveTune.mockImplementation(() => Promise.resolve(st({ changes: [CHANGED], lastEval: lastEval({ first: FIRST }) })))
+    auto.revertMemoAuto.mockImplementation(() => {
+      db.hospital = { phrases: NEW_P, dx_links: [], updated_at: '2026-12-10T02:00:00+00:00' }
+      return Promise.resolve({ phrases: NEW_P, state: st({ changes: [{ ...CHANGED, undone: '2026-12-10' }], lastEval: lastEval({ first: FIRST }) }) })
+    })
+    const worker = autoWorker()
+    const { user } = await toMemo(worker)
+    const band = await screen.findByRole('region', { name: '바뀐 메모 설정' })
+    await user.click(within(band).getByRole('button', { name: '바뀐 것 보기' }))
+    await user.click(within(band).getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(auto.revertMemoAuto).toHaveBeenCalledWith(expect.anything(), 'x1')
+    expect(worker.of('check')[1].settings?.phrases).toEqual(NEW_P)
+    expect(worker.of('loadStart')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: '바뀐 메모 설정' })).getByText('되돌렸어요')).toBeTruthy()
+  })
+
+  it("AC-10711.6: 되돌리기가 'changed'면 그 글이고 다시 점검하지 않는다", async () => {
+    auto.readMemoAuto.mockResolvedValue(st({ changes: [change('x1')], lastEval: lastEval({ first: FIRST }) }))
+    auto.saveTune.mockImplementation(() => Promise.resolve(st({ changes: [change('x1')], lastEval: lastEval({ first: FIRST }) })))
+    auto.revertMemoAuto.mockResolvedValue('changed')
+    const worker = autoWorker()
+    const { user } = await toMemo(worker)
+    const band = await screen.findByRole('region', { name: '바뀐 메모 설정' })
+    await user.click(within(band).getByRole('button', { name: '바뀐 것 보기' }))
+    await user.click(within(band).getByRole('button', { name: '되돌리기' }))
+    expect(await within(band).findByText('그 뒤에 이 칸을 고쳐서 되돌리지 않았어요.')).toBeTruthy()
+    expect(worker.of('check')).toHaveLength(1)
+  })
+
+  it('AC-10711.7: 물음 답이 되면 정했어요가 되고 다시 점검한다', async () => {
+    auto.readMemoAuto.mockResolvedValue(st({ asks: [OPEN], lastEval: lastEval({ first: FIRST }) }))
+    auto.saveTune.mockImplementation(() => Promise.resolve(st({ asks: [OPEN], lastEval: lastEval({ first: FIRST }) })))
+    auto.answerMemoAsk.mockResolvedValue({ phrases: NEW_P, state: st({ asks: [{ ...OPEN, answer: 'a', answered: '2026-12-10' }], lastEval: lastEval({ first: FIRST }) }) })
+    const worker = autoWorker()
+    const { user } = await toMemo(worker)
+    const band = await screen.findByRole('region', { name: '메모 설정 물음' })
+    await user.click(within(band).getByRole('button', { name: 'Rt knee로' }))
+    await waitFor(() => expect(worker.of('check')).toHaveLength(2))
+    expect(auto.answerMemoAsk).toHaveBeenCalledWith(expect.anything(), 'a1', 'a')
+    expect(within(screen.getByRole('region', { name: '메모 설정 물음' })).getByText('정했어요')).toBeTruthy()
+  })
+
+  it('AC-10711.5: 처음 만들기가 few이고 병원 문구 줄이 없으면 적음 띠가 있고 기본 문구 띠는 숨는다', async () => {
+    db.hospital = null
+    auto.saveFirstBuild.mockResolvedValue({ phrases: null, state: st({ lastEval: lastEval({ few: 18 }) }) })
+    auto.saveTune.mockImplementation(() => Promise.resolve(st({ lastEval: lastEval({ few: 18 }) })))
+    const worker = autoWorker({
+      memoView: (m) => ({ type: 'memoView', ask: m.ask, ok: true, view: { ...MEMO_VIEW, defaultPhrases: true } }),
+      memoAutoBuild: (m) => ({ type: 'memoAutoBuild', ask: m.ask, load: m.load, ok: true, result: { kind: 'few', memos: 18 } }),
+    })
+    await toMemo(worker)
+    const band = await screen.findByRole('region', { name: '메모 설정 알림' })
+    expect(band.textContent).toContain('지난 메모가 적어(18건) 설정을 만들지 못했어요. 처음 질문으로 맞춰 주세요.')
+    expect(screen.queryByText(/아직 우리 병원 문구가 없어 기본 문구로 만들었어요/)).toBeNull()
   })
 })

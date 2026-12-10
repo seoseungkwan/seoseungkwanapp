@@ -80,6 +80,33 @@ describe('AC-9311.2 목록 밖 기간', () => {
   })
 })
 
+describe('AC-10711.1 처음 만들기 진행 단계(memo-auto design.md 11-1)', () => {
+  const LEARN = '지난 메모로 이 병원 쓰는 법 익히기'
+  const loadingAt = (loading: 'month' | 'memos' | 'store' | 'learn' | 'check', learning?: boolean) => {
+    const on = { onPeriod: vi.fn(), onLoad: vi.fn(), onStop: vi.fn(), onRetryDates: vi.fn(), onCloseDates: vi.fn(), onReopen: vi.fn() }
+    render(<DateStep dates={{ kind: 'ready', rows: ROWS, countsFailed: false }} period={{ from: '2026-10-28', to: '2026-10-29' }} loading={loading} {...(learning === undefined ? {} : { learning })} close={CLOSE} {...on} />)
+  }
+  const steps = () => within(screen.getByRole('status')).getAllByRole('listitem').map((item) => item.textContent)
+
+  it(`AC-10711.1: 처음 만들기를 하는 불러오기면 '점검' 앞에 '${LEARN}' 단계가 있고, 그 단계가 하는 중이면 앞 단계는 다 받음 · 점검은 기다리는 중이다`, () => {
+    loadingAt('learn', true)
+    expect(steps()).toEqual(['이 기간 자료와 12개월 이력 다 받음', '비트 메모 다 받음', '저장한 작업 다 받음', `${LEARN} 하는 중`, '점검 기다리는 중'])
+  })
+
+  it('AC-10711.1: 만든 뒤 점검으로 넘어가면 익히기 단계는 앞 단계(다 받음)이고 점검이 하는 중이다', () => {
+    loadingAt('check', true)
+    expect(steps()).toEqual(['이 기간 자료와 12개월 이력 다 받음', '비트 메모 다 받음', '저장한 작업 다 받음', `${LEARN} 다 받음`, '점검 하는 중'])
+  })
+
+  it('AC-10711.1: 처음 만들기를 하지 않는 불러오기는 단계 줄이 지금 그대로다(익히기 줄 없음)', () => {
+    loadingAt('check')
+    expect(steps()).toEqual(['이 기간 자료와 12개월 이력 다 받음', '비트 메모 다 받음', '저장한 작업 다 받음', '점검 하는 중'])
+    cleanup()
+    loadingAt('month', false)
+    expect(steps()).toEqual(['이 기간 자료와 12개월 이력 하는 중', '비트 메모 기다리는 중', '저장한 작업 기다리는 중', '점검 기다리는 중'])
+  })
+})
+
 describe('AC-9311.3 오늘 포함', () => {
   const at = (ymd: string) => {
     vi.useFakeTimers({ toFake: ['Date'] })

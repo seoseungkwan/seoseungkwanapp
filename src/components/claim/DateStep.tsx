@@ -16,7 +16,8 @@ import type { LoadStep } from './claimLoad'
 // 목업의 '이어서 하기'(쓰다 멈춘 사람)와 달마다 '진료가 없는 날' 줄은 그리지 않는다: 앞은 TASK-18의 자료이고 뒤는 진료 0건인 날을 빼면(AC-013.1) 알 수 없다
 
 export type DatesState = { kind: 'loading' } | { kind: 'failed'; code: string } | { kind: 'ready'; rows: DateRow[]; countsFailed: boolean }
-export type LoadingStep = LoadStep | 'check'
+/** 진행 단계. learn = 처음 만들기(memo-auto design.md 11-1): 처음 만들기를 하는 불러오기에서만 '점검' 앞에 보인다 */
+export type LoadingStep = LoadStep | 'learn' | 'check'
 
 /** 끝난 날짜는 처음에 이만큼만 보인다(목업 [끝난 날짜 더 보기]) */
 const FINISHED_SHOWN = 3
@@ -191,12 +192,17 @@ const STEPS: { step: LoadingStep; label: string }[] = [
   { step: 'month', label: '이 기간 자료와 12개월 이력' },
   { step: 'memos', label: '비트 메모' },
   { step: 'store', label: '저장한 작업' },
+  { step: 'learn', label: '지난 메모로 이 병원 쓰는 법 익히기' },
   { step: 'check', label: '점검' },
 ]
 
-/** 진행 상태(목업 '불러오는 중'). 비트에서 몇 달을 읽었는지는 도우미가 알리지 않아 단계로만 보인다 */
-function LoadingBox({ step, onStop }: { step: LoadingStep; onStop(): void }) {
-  const at = STEPS.findIndex((item) => item.step === step)
+/**
+ * 진행 상태(목업 '불러오는 중'). 비트에서 몇 달을 읽었는지는 도우미가 알리지 않아 단계로만 보인다.
+ * 처음 만들기 단계(memo-auto AC-10711.1)는 그 불러오기가 처음 만들기를 할 때만 줄에 든다(다른 불러오기의 단계 줄은 지금 그대로)
+ */
+function LoadingBox({ step, learning, onStop }: { step: LoadingStep; learning: boolean; onStop(): void }) {
+  const steps = STEPS.filter((item) => item.step !== 'learn' || learning || step === 'learn')
+  const at = steps.findIndex((item) => item.step === step)
   return (
     <div role="status" className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -204,7 +210,7 @@ function LoadingBox({ step, onStop }: { step: LoadingStep; onStop(): void }) {
         <span className="text-small font-semibold text-ink">비트에서 읽는 중</span>
       </div>
       <ul className="flex list-none flex-col gap-0.5 text-small text-ink-2">
-        {STEPS.map((item, index) => (
+        {steps.map((item, index) => (
           <li key={item.step}>
             {item.label} <span className="font-medium text-ink">{index < at ? '다 받음' : index === at ? '하는 중' : '기다리는 중'}</span>
           </li>
@@ -221,7 +227,25 @@ function LoadingBox({ step, onStop }: { step: LoadingStep; onStop(): void }) {
   )
 }
 
-function PeriodPanel({ rows, listed, period, onPeriod, loading, onLoad, onStop }: { rows: readonly DateRow[]; listed: boolean; period: DateRange; onPeriod(next: DateRange): void; loading: LoadingStep | null; onLoad(): void; onStop(): void }) {
+function PeriodPanel({
+  rows,
+  listed,
+  period,
+  onPeriod,
+  loading,
+  learning,
+  onLoad,
+  onStop,
+}: {
+  rows: readonly DateRow[]
+  listed: boolean
+  period: DateRange
+  onPeriod(next: DateRange): void
+  loading: LoadingStep | null
+  learning: boolean
+  onLoad(): void
+  onStop(): void
+}) {
   const fromId = useId()
   const toId = useId()
   const problem = checkPeriod(period)
@@ -273,7 +297,7 @@ function PeriodPanel({ rows, listed, period, onPeriod, loading, onLoad, onStop }
           </div>
         )}
         {loading ? (
-          <LoadingBox step={loading} onStop={onStop} />
+          <LoadingBox step={loading} learning={learning} onStop={onStop} />
         ) : (
           <div className="flex flex-col gap-2">
             <button type="button" className={ds.button.primary} disabled={problem !== null} onClick={onLoad}>
@@ -292,6 +316,7 @@ export function DateStep({
   period,
   onPeriod,
   loading,
+  learning = false,
   onLoad,
   onStop,
   onRetryDates,
@@ -306,6 +331,8 @@ export function DateStep({
   period: DateRange
   onPeriod(next: DateRange): void
   loading: LoadingStep | null
+  /** 이 불러오기가 처음 만들기를 하나(memo-auto AC-10711.1): 참이면 진행 줄에 '지난 메모로 이 병원 쓰는 법 익히기'를 점검 앞에 보인다 */
+  learning?: boolean
   onLoad(): void
   onStop(): void
   onRetryDates(): void
@@ -339,7 +366,7 @@ export function DateStep({
           </div>
         )}
       </section>
-      <PeriodPanel rows={rows} listed={dates.kind === 'ready'} period={period} onPeriod={onPeriod} loading={loading} onLoad={onLoad} onStop={onStop} />
+      <PeriodPanel rows={rows} listed={dates.kind === 'ready'} period={period} onPeriod={onPeriod} loading={loading} learning={learning} onLoad={onLoad} onStop={onStop} />
     </div>
   )
 }

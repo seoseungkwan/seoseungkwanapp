@@ -18,8 +18,8 @@ export type ClaimWorker = {
 
 type CheckAnswer = Extract<PrecheckToScreen, { type: 'check' }>
 type ExcelAnswer = Extract<PrecheckToScreen, { type: 'excel' }>
-type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'inputStart' | 'inputDone' | 'inputExcel' }>
-type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'inputExcel' } | { type: 'loadPart' }>
+type Answer = Extract<PrecheckToScreen, { type: 'month' | 'loadPart' | 'check' | 'excel' | 'memoView' | 'inputStart' | 'inputDone' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' }>
+type Asked = Extract<PrecheckFromScreen, { type: 'month' | 'check' | 'excel' | 'memoView' | 'inputExcel' | 'memoAutoBuild' | 'memoAutoTune' } | { type: 'loadPart' }>
 export type MemoSaveAnswer = Extract<PrecheckToScreen, { type: 'memoSave' }>
 export type MemoViewAnswer = Extract<PrecheckToScreen, { type: 'memoView' }>
 
@@ -27,14 +27,14 @@ export type MemoViewAnswer = Extract<PrecheckToScreen, { type: 'memoView' }>
 function askedKey(m: Asked): string {
   if (m.type === 'loadPart') return 'run' in m ? `${m.part}:${m.load}:${m.run}` : `${m.part}:${m.load}`
   if (m.type === 'month') return `month:${m.load}`
-  if (m.type === 'memoView' || m.type === 'inputExcel') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
   return `${m.type}:${m.check}`
 }
 function answerKey(m: PrecheckToScreen): string | null {
   if (m.type === 'month') return `month:${m.load}`
   if (m.type === 'loadPart') return m.run === undefined ? `${m.part}:${m.load}` : `${m.part}:${m.load}:${m.run}`
   if (m.type === 'check' || m.type === 'excel') return `${m.type}:${m.check}`
-  if (m.type === 'memoView' || m.type === 'inputExcel') return `${m.type}:${m.ask}`
+  if (m.type === 'memoView' || m.type === 'inputExcel' || m.type === 'memoAutoBuild' || m.type === 'memoAutoTune') return `${m.type}:${m.ask}`
   if (m.type === 'inputStart' || m.type === 'inputDone') return `${m.type}:${m.run}`
   return null
 }
@@ -68,14 +68,14 @@ export type ClaimChannel = {
   /** 비트 메모 다시 불러오기 번호(load와 같은 곳, AC-018.24). 화면을 다시 그려도 되풀이되지 않는다 */
   nextRun(): number
   lastRun(): number | null
-  /** 메모 칸 물음 번호(memoView·입력 묶음·입력 엑셀) */
+  /** 메모 칸 물음 번호(memoView·입력 묶음·입력 엑셀·메모 설정 처음 만들기 · 다듬기) */
   nextAsk(): number
   /** 물음을 보내고 그 번호의 답을 기다린다 */
   ask<A extends Answer>(message: Asked): Promise<A>
   /** 입력 묶음을 시킨다. 시작 답과 끝 답을 함께 기다린다 */
   startInput(run: number, what: InputWhat, selection: InputSelection): { started: Promise<Extract<PrecheckToScreen, { type: 'inputStart' }>>; finished: Promise<Extract<PrecheckToScreen, { type: 'inputDone' }>> }
-  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone) */
-  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' }>): void
+  /** 답이 없는 메시지(editMemo·memoApprove·memoSaveRetry·memoCopied·memoUndone·memoAutoOn) */
+  tell(message: Extract<PrecheckFromScreen, { type: 'editMemo' | 'memoApprove' | 'memoSaveRetry' | 'memoCopied' | 'memoUndone' | 'memoAutoOn' }>): void
   /** 저장 결과(memoSave)를 듣는다 */
   onSave(fn: (answer: MemoSaveAnswer) => void): () => void
   /** 입력 중인가. 입력하는 동안 떠나면 결과가 오지 않으므로 맡긴 결과를 버린다(AC-013.6) */
@@ -402,3 +402,48 @@ export const runClaimExcel = (channel: ClaimChannel, check: number): Promise<Exc
 
 /** [엑셀로 저장](AC-018.15): 누를 때만 Worker가 만든다 */
 export const runInputExcel = (channel: ClaimChannel) => channel.ask<Extract<Answer, { type: 'inputExcel' }>>({ type: 'inputExcel', ask: channel.nextAsk() })
+
+// ── 메모 설정 저절로 맞추기(specs/memo-auto design.md 7 · 11-1절) ──────────
+
+type AutoBuildAnswer = Extract<PrecheckToScreen, { type: 'memoAutoBuild' }>
+type AutoTuneAnswer = Extract<PrecheckToScreen, { type: 'memoAutoTune' }>
+export type MemoAutoBuildAsk = Omit<Extract<PrecheckFromScreen, { type: 'memoAutoBuild' }>, 'type' | 'ask'>
+export type MemoAutoTuneAsk = Omit<Extract<PrecheckFromScreen, { type: 'memoAutoTune' }>, 'type' | 'ask'>
+
+/**
+ * 화면이 답을 기다리는 가장 긴 시간(ms). Worker가 스스로 멈추는 시간(만들기 60초 · 다듬기 30초)에 표 읽기 몫을 더했다.
+ * 점검은 처음 만들기 답 뒤에야 가므로, 어떤 까닭으로 답이 오지 않아도 불러오기가 거기서 멈추지 않게 한다(그때는 만들지 못한 것과 같다)
+ */
+export const MEMO_AUTO_WAIT = { build: 90_000, tune: 60_000 } as const
+
+/** 켜고 끄기 표시(답 없음). 새 loadStart가 Worker의 표시를 지우므로 불러올 때마다 보낸다(AC-10711.1) */
+export function sendMemoAutoOn(channel: ClaimChannel, on: boolean): void {
+  channel.tell({ type: 'memoAutoOn', on })
+}
+
+/** 답 또는 시간 넘음(null). 답이 먼저 오면 시계를 거둔다 */
+async function within<A>(answer: Promise<A>, waitMs: number): Promise<A | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), waitMs)
+  })
+  try {
+    return await Promise.race([answer, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 처음 만들기(memoAutoBuild, AC-10711.1). 결과에는 틀 글 · 숫자만 있다. 실패 · Worker 죽음 · 시간 넘음은 ok: false */
+export async function askMemoAutoBuild(channel: ClaimChannel, payload: MemoAutoBuildAsk, waitMs: number = MEMO_AUTO_WAIT.build): Promise<AutoBuildAnswer> {
+  const ask = channel.nextAsk()
+  const answer = await within(channel.ask<AutoBuildAnswer>({ type: 'memoAutoBuild', ask, ...payload }), waitMs)
+  return answer?.type === 'memoAutoBuild' && answer.ok ? answer : { type: 'memoAutoBuild', ask, load: payload.load, ok: false }
+}
+
+/** 다듬기 · 재기(memoAutoTune, AC-10711.1 · .3). 점검이 성공한 뒤에만 묻는다(Worker도 그때만 답한다). 실패 · 시간 넘음은 ok: false */
+export async function askMemoAutoTune(channel: ClaimChannel, payload: MemoAutoTuneAsk, waitMs: number = MEMO_AUTO_WAIT.tune): Promise<AutoTuneAnswer> {
+  const ask = channel.nextAsk()
+  const answer = await within(channel.ask<AutoTuneAnswer>({ type: 'memoAutoTune', ask, ...payload }), waitMs)
+  return answer?.type === 'memoAutoTune' && answer.ok ? answer : { type: 'memoAutoTune', ask, load: payload.load, ok: false }
+}
