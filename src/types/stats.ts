@@ -1,4 +1,5 @@
 import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
+import type { StayCodes } from '@/lib/analytics/board/stays'
 import type { RxGroupDef } from './analysis'
 import type { ClinicReportNumbers } from './clinicReport'
 import type { DateRange } from './dates'
@@ -216,7 +217,8 @@ export type StatsSectionsRequest = {
   lines?: DoctorLines | null
 }
 // 통계 카드 새 합계 묻기(spec stats-board AC-10007.1, design.md §4). streamId는 requestBoard가 정한 일 번호(board-N)다.
-// previous = 견줄 기간(from·to만, 없으면 null), appts = 예약 탭 예약 여섯 칸(차트·날·시행자·종류·상태·만든 날 — Worker 안에서만 쓴다)
+// previous = 견줄 기간(from·to만, 없으면 null), appts = 예약 탭 예약 여섯 칸(차트·날·시행자·종류·상태·만든 날 — Worker 안에서만 쓴다),
+// stay = 환자가 머문 시간 카드의 볼 · 뺄 처방 코드(병원 설정, new-stay design.md '묻기 잇기' — 처방 코드 글자만, 없으면 빈 코드)
 export type StatsBoardRequest = {
   type: 'board'
   streamId: string
@@ -225,6 +227,7 @@ export type StatsBoardRequest = {
   previous: DateRange | null
   today: string
   appts: BoardAppt[]
+  stay?: StayCodes
 }
 // 주차별 주사치료 현황 묻기(StatsInjWeekRequest, inj-week AC-8401.1)는 달 글자·묶음 열쇠만 싣는다(모양은 types/injWeek.ts)
 export type StatsWorkerRequest =

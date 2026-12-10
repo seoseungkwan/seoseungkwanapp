@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { OpsTotals } from '@/lib/analytics/board/ops'
+import type { StayTotals } from '@/lib/analytics/board/stays'
 import { validateBoardTotals } from './index'
 import { checkOpsTotals } from './ops'
 
@@ -86,5 +87,46 @@ describe('AC-10016.1 운영·예약 합계 모양 검사', () => {
     const body = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: good() }
     expect(validateBoardTotals(body)).toEqual(body)
     expect(validateBoardTotals({ ...body, ops: broken((v) => (v.appts!.lead = [])) })).toBeNull()
+  })
+})
+
+// 환자가 머문 시간(spec new-stay AC-10906.1): 새 판은 네 칸 뒤에 stays · prevStays를 쓰고, 옛 저장 줄에는 두 칸이 없다.
+// 검사는 둘 다 받고 하나만 있으면 거절한다. 두 칸 속 모양은 payload/board/stays.ts가 본다. 숫자는 모두 지어낸 값이다
+function stayGood(): StayTotals {
+  const bars = (length: number) => Array.from({ length }, () => ({ n: 0, med: null }))
+  return {
+    all: 3,
+    noPay: 1,
+    noView: 0,
+    withSkip: 1,
+    types: [{ n: 1, med: 33, sum: 33, over: 0 }, { n: 0, med: null, sum: 0, over: 0 }, { n: 0, med: null, sum: 0, over: 0 }, { n: 1, med: 33, sum: 33, over: 0 }],
+    days: [bars(7).map((one, i) => (i === 2 ? { n: 1, med: 33 } : one)), bars(7), bars(7), bars(7).map((one, i) => (i === 2 ? { n: 1, med: 33 } : one))],
+    hours: [bars(10), bars(10), bars(10), bars(10)],
+  }
+}
+
+describe('AC-10906.1 운영 합계의 머문 시간 두 칸(옛 줄 · 새 줄)', () => {
+  it('AC-10906.1: 두 칸이 없는 옛 줄과 두 칸이 있는 새 줄(값 또는 null)을 모두 받는다', () => {
+    expect(checkOpsTotals(good())).toBe(true)
+    expect(checkOpsTotals({ ...good(), stays: null, prevStays: null })).toBe(true)
+    expect(checkOpsTotals({ ...good(), stays: stayGood(), prevStays: null })).toBe(true)
+    expect(checkOpsTotals({ ...good(), stays: stayGood(), prevStays: stayGood() })).toBe(true)
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['stays만 있음', { stays: null }],
+    ['prevStays만 있음', { prevStays: null }],
+    ['stays 모양이 틀림', { stays: { ...stayGood(), all: 4 }, prevStays: null }],
+    ['prevStays 모양이 틀림', { stays: null, prevStays: { ...stayGood(), types: [] } }],
+    ['stays가 배열', { stays: [], prevStays: null }],
+    ['두 칸에 모르는 열쇠까지', { stays: null, prevStays: null, codes: [] }],
+  ])('AC-10906.1: %s이면 거절한다', (_name, extra) => {
+    expect(checkOpsTotals({ ...good(), ...extra })).toBe(false)
+  })
+
+  it('AC-10906.1: board 몸 검사(validateBoardTotals)가 두 칸이 있는 운영 합계를 받고, 두 칸 모양이 틀리면 몸 전체를 버린다', () => {
+    const body = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: { ...good(), stays: stayGood(), prevStays: stayGood() } }
+    expect(validateBoardTotals(body)).toEqual(body)
+    expect(validateBoardTotals({ ...body, ops: { ...body.ops, prevStays: { ...stayGood(), noPay: -1 } } })).toBeNull()
   })
 })

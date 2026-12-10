@@ -63,6 +63,11 @@ export const REVISIT_EXTENSION = '0.6.0'
  * '도우미를 업데이트하면 보여요'를 보인다(AC-10018.4). 다른 것은 막지 않는다(MIN_HELPER는 그대로)
  */
 export const BOARD_HELPER = '0.18.0'
+/**
+ * 통계 답 v8의 내원별 머문 시간 줄 extra.stays(spec new-stay REQ-10901)를 보내는 도우미. 카드 c102는 판 숫자가 아니라 줄이 있는지로 '모름'을 정하고,
+ * 이 값은 저절로 올리기 서명(새 도우미 여부, AC-10906.4)에 쓴다. 다른 것은 막지 않는다(MIN_HELPER는 그대로)
+ */
+export const STAY_HELPER = '0.20.0'
 
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 

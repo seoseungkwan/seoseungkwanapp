@@ -880,7 +880,7 @@ describe('AC-10007.1 requestBoard — 가짜 Worker', () => {
     void requestBoard(fake.like, { ...ASKED, appts: [appt], previous: { ...ASKED.previous, name: '가짜 이름' } as never, hospitalName: '가짜의원' } as never)
     const streamId = boardIdOf(fake)
     expect(streamId).toMatch(/^board-\d+$/)
-    expect(fake.sent).toEqual([{ type: 'board', streamId, from: ASKED.from, to: ASKED.to, previous: ASKED.previous, today: ASKED.today, appts: [APPT] }])
+    expect(fake.sent).toEqual([{ type: 'board', streamId, from: ASKED.from, to: ASKED.to, previous: ASKED.previous, today: ASKED.today, appts: [APPT], stay: { view: [], skip: [] } }])
     const sent = fake.sent[0] as { appts: unknown[] }
     expect(sent.appts[0]).not.toBe(appt)
     expect(JSON.stringify(fake.sent)).not.toContain('가짜')
@@ -889,7 +889,21 @@ describe('AC-10007.1 requestBoard — 가짜 Worker', () => {
   it('AC-10007.1: 견줄 기간·예약이 없으면 previous null · appts []', () => {
     const fake = fakeWorker()
     void requestBoard(fake.like, { from: ASKED.from, to: ASKED.to, today: ASKED.today })
-    expect(fake.sent).toEqual([{ type: 'board', streamId: boardIdOf(fake), from: ASKED.from, to: ASKED.to, previous: null, today: ASKED.today, appts: [] }])
+    expect(fake.sent).toEqual([{ type: 'board', streamId: boardIdOf(fake), from: ASKED.from, to: ASKED.to, previous: null, today: ASKED.today, appts: [], stay: { view: [], skip: [] } }])
+  })
+
+  // 환자가 머문 시간(spec new-stay AC-10903.2 · design.md '묻기 잇기'): 고른 처방 코드(볼 · 뺄)도 새로 만들어 싣는다. 처방 코드 글자만 간다
+  it('AC-10903.2: 고른 처방 코드는 볼 · 뺄 두 목록의 글자만 새로 만들어 가고, 주지 않으면 빈 목록이다', () => {
+    const fake = fakeWorker()
+    const view = ['MM042']
+    const stay = { view, skip: ['DS060', 7, null], name: '가짜 이름' }
+    void requestBoard(fake.like, { ...ASKED, stay } as never)
+    const sent = fake.sent[0] as { stay: { view: string[]; skip: string[] } }
+    expect(sent.stay).toEqual({ view: ['MM042'], skip: ['DS060'] })
+    expect(sent.stay.view).not.toBe(view)
+    expect(JSON.stringify(fake.sent)).not.toContain('가짜')
+    void requestBoard(fake.like, { ...ASKED, stay: { view: 'MM042' } } as never)
+    expect((fake.sent[1] as { stay: unknown }).stay).toEqual({ view: [], skip: [] })
   })
 
   it('AC-10007.1: board-result의 합계로 resolve(못 센 답 null도), 듣기를 떼고 Worker는 끝내지 않는다. 번호는 다른 일과 겹치지 않는다', async () => {
