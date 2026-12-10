@@ -583,7 +583,7 @@ public class StatsSqlTests
         Assert.Equal(Squash(doctor).Replace(MoneyRowStartByDoctorDay, MoneyRowStartByPatientDay).Replace(MoneyTail, PayTail), Squash(sql));
     }
 
-    [Fact(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 AC-10018.5 새 문장 열둘(비트 전용 세 칸 다섯 + 환자·날 금액 둘 + 처방 양 줄 + v7 성별·상병·비급여 둘)은 모두 매개변수를 받는 SELECT 하나(; · 주석 · 쓰기·실행 낱말 없음)이고 Sql.IsAllowed·ReadOnlyGuard를 지나며 청구 Sql.All에는 없다")]
+    [Fact(DisplayName = "AC-2701.6 AC-6106.1 AC-9902.1 AC-10018.5 AC-10901.1 새 문장 열셋(비트 전용 세 칸 다섯 + 환자·날 금액 둘 + 처방 양 줄 + v7 성별·상병·비급여 둘 + v8 머문 시간 줄)은 모두 매개변수를 받는 SELECT 하나(; · 주석 · 쓰기·실행 낱말 없음)이고 Sql.IsAllowed·ReadOnlyGuard를 지나며 청구 Sql.All에는 없다")]
     public void SectionStatementsAreGuardedSelects()
     {
         // 처방 표 OdrInf는 처방 양 줄(spec room-rx AC-9902.1)만, 상병 표 OicInf는 상병 줄(spec stats-board AC-10018.2)만 읽는다
@@ -596,6 +596,7 @@ public class StatsSqlTests
             StatsSql.VisitLinesSql, StatsSql.PeopleSql, StatsSql.DoctorNamesSql, StatsSql.DoctorMoneyNormalSql, StatsSql.DoctorMoneyReceivableSql,
             StatsPayFake.NormalSql, StatsPayFake.ReceivableSql, StatsDoseFake.Sql,
             StatsBoardFake.SexSql, StatsBoardFake.DxSql, StatsBoardFake.NonPayNormalSql, StatsBoardFake.NonPayReceivableSql,
+            StatsStayFake.Sql,
         };
         Assert.Equal(sections.OrderBy(sql => sql, StringComparer.Ordinal), StatsSql.Sections.OrderBy(sql => sql, StringComparer.Ordinal));
 
@@ -628,6 +629,7 @@ public class StatsSqlTests
         ReadOnlyGuard.Require(StatsBoardFake.DxSql, VisitArgs());
         ReadOnlyGuard.Require(StatsBoardFake.NonPayNormalSql, MoneyArgs());
         ReadOnlyGuard.Require(StatsBoardFake.NonPayReceivableSql, MoneyArgs());
+        ReadOnlyGuard.Require(StatsStayFake.Sql, VisitArgs());
     }
 
     [Fact(DisplayName = "AC-2701.6 AC-6106.1 새 문장 매개변수 표: 접수·사람 줄은 @from·@to Char(12)·@hospital VarChar(32), 금액(원장님별·환자·날)은 @day·@nextDay Char(8)·@hospital VarChar(32), 이름은 @d0~@d49 VarChar(40)")]
@@ -660,10 +662,10 @@ public class StatsSqlTests
         Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(StatsPayFake.NormalSql, withFrom)).Code);
     }
 
-    [Fact(DisplayName = "AC-2701.7 AC-6106.1 AC-9902.1 AC-10018.5 새 문장(환자·날 금액 둘·처방 양 줄·v7 성별·상병·비급여 둘 포함 열둘)은 StatsSql.Sections에만 있고 지금 통계 SQL 목록(StatsSql.All)과 그 문장 글은 그대로다")]
+    [Fact(DisplayName = "AC-2701.7 AC-6106.1 AC-9902.1 AC-10018.5 AC-10901.1 새 문장(환자·날 금액 둘·처방 양 줄·v7 성별·상병·비급여 둘·v8 머문 시간 줄 포함 열셋)은 StatsSql.Sections에만 있고 지금 통계 SQL 목록(StatsSql.All)과 그 문장 글은 그대로다")]
     public void SectionsAreSeparateFromAll()
     {
-        Assert.Equal(12, StatsSql.Sections.Count);
+        Assert.Equal(13, StatsSql.Sections.Count);
         Assert.Empty(StatsSql.Sections.Intersect(StatsSql.All));
         Assert.Equal(14, StatsSql.All.Count);
         // 금액 SQL은 보고 금액 SQL 글을 고치지 않고 따로 만든 글이다
@@ -852,5 +854,72 @@ public class StatsSqlTests
         var withFrom = MoneyArgs();
         withFrom["@from"] = "202609010000";
         Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(StatsSql.NonPayNormalSql, withFrom)).Code);
+    }
+
+    // ---- new-stay: v8 머문 시간 줄(REQ-10901) ---------------------------------------------------------
+
+    // design.md '도우미 (REQ-10901)'의 SELECT 글(공백을 한 칸으로 줄인 글 기준). 앞의 Visits 부분은 진료 줄·접수 줄 SQL과 같은 원본 사본 글이다
+    private const string StaySelect = "SELECT v.PatientId,v.VisitDay,c.OcmAcpDtm,"
+        + " (SELECT MAX(r.OrcUpdDtm) FROM dbo.OrcInf r WHERE r.OrcOcmNum=v.VisitId AND r.OrcCod='RCV') PaidDtm"
+        + " FROM PeriodVisits v JOIN dbo.OcmInf c ON c.OcmNum=v.VisitId WHERE v.PatientId IS NOT NULL";
+
+    [Fact(DisplayName = "AC-10901.1 머문 시간 줄 SQL(StatsSql.Sections에 있는 글)은 원본 사본의 Visits 부분(공백만 다름) 뒤에 접수 시각 OcmAcpDtm과 그 내원(OrcOcmNum = 접수 번호) OrcCod='RCV' 줄의 MAX(OrcUpdDtm)을 읽는 정해 둔 SELECT 하나를 이은 글이다(차례·묶음·첫 내원 잇기 없음)")]
+    public void StayRowsIsVisitsPlusSelect()
+    {
+        var sql = StatsStayFake.Sql;
+        Assert.Contains(sql, StatsSql.Sections);
+        Assert.Equal(VisitsOfCopy() + " " + StaySelect, Squash(sql));
+
+        var select = Squash(sql).Substring(VisitsOfCopy().Length);
+        Assert.DoesNotContain("ORDER BY", select, StringComparison.Ordinal);
+        Assert.DoesNotContain("GROUP BY", select, StringComparison.Ordinal);
+        Assert.DoesNotContain("FirstVisits", select, StringComparison.Ordinal);
+        // 수납 시각을 읽는 통계 문장은 이것 하나다
+        Assert.Single(StatsSql.All.Concat(StatsSql.Sections), statement => statement.Contains("OrcUpdDtm"));
+    }
+
+    [Fact(DisplayName = "AC-10901.1 머문 시간 줄 SQL은 매개변수(@from·@to Char(12)·@hospital VarChar(32), 지금 통계 자료 SQL과 같은 표)만 받는 SELECT 하나이고 Sql.IsAllowed·ReadOnlyGuard를 지나며 HASH 힌트·감싼 칸 잇기·대기 시각 칸(OcmStrDtm)이 없고 청구 Sql.All·통계 All에는 없다, 고친 글·처방 코드 매개변수는 막는다")]
+    public void StayRowsPassesTheGuard()
+    {
+        var sql = StatsStayFake.Sql;
+        AssertSingleSelect(sql, sql);
+        Assert.True(StatsSql.IsAllowed(sql));
+        Assert.True(Sql.IsAllowed(sql));
+        Assert.Contains(sql, StatsSql.Sections);
+        Assert.DoesNotContain(sql, StatsSql.All);
+        Assert.DoesNotContain(sql, Sql.All);
+        Assert.Equal("@from:Char(12) @to:Char(12) @hospital:VarChar(32)", string.Join(" ", StatsSql.ParametersOf(sql).Select(p => p.Name + ":" + p.Kind + "(" + p.Size + ")")));
+        Assert.Same(StatsSql.ParametersOf(StatsSql.VisitLinesSql), StatsSql.ParametersOf(sql));
+        Assert.Same(StatsSql.ParametersOf(sql), Sql.ParametersOf(sql));
+        var used = Regex.Matches(sql, @"@[A-Za-z][A-Za-z0-9]*").Cast<Match>().Select(m => m.Value).Distinct().OrderBy(n => n, StringComparer.Ordinal);
+        Assert.Equal(new[] { "@from", "@hospital", "@to" }, used);
+
+        Assert.DoesNotMatch(new Regex(@"\bHASH\b", RegexOptions.IgnoreCase), sql);
+        Assert.DoesNotContain("OPTION", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(WrappedColumnJoin, sql);
+        Assert.DoesNotContain("OcmStrDtm", sql, StringComparison.Ordinal);
+
+        ReadOnlyGuard.Require(sql, VisitArgs());
+        Assert.False(Sql.IsAllowed(sql + " "));
+        Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(sql + " ", VisitArgs())).Code);
+        var withCode = VisitArgs();
+        withCode["@c0"] = "MM042";
+        Assert.Equal("E-BIT-READ-FAILED", Assert.Throws<BitException>(() => ReadOnlyGuard.Require(sql, withCode)).Code);
+    }
+
+    [Fact(DisplayName = "AC-10901.5 머문 시간 줄 SQL이 읽는 표는 접수(OcmInf)·진료과(DepMst, 병원 범위)·수납(OrcInf)뿐이고, Visits 뒤 SELECT가 읽는 칸은 차트번호·진료일·접수 번호·접수 시각·수납 번호·수납 코드·수납 시각뿐이다(환자 표·이름·전화·주민번호·주소·금액 칸 없음)")]
+    public void StayRowsReadsOnlyKeysAndTimes()
+    {
+        var sql = StatsStayFake.Sql;
+        Assert.Contains(sql, StatsSql.Sections);
+
+        var tables = Regex.Matches(sql, @"dbo\.[A-Za-z]+").Cast<Match>().Select(m => m.Value).Distinct().OrderBy(n => n, StringComparer.Ordinal);
+        Assert.Equal(new[] { "dbo.DepMst", "dbo.OcmInf", "dbo.OrcInf" }, tables);
+
+        var select = Squash(sql).Substring(VisitsOfCopy().Length);
+        var columns = Regex.Matches(select, @"\b[a-z]\.([A-Za-z]+)").Cast<Match>().Select(m => m.Groups[1].Value).Distinct().OrderBy(n => n, StringComparer.Ordinal);
+        Assert.Equal(new[] { "OcmAcpDtm", "OcmNum", "OrcCod", "OrcOcmNum", "OrcUpdDtm", "PatientId", "VisitDay", "VisitId" }, columns);
+        Assert.DoesNotMatch(new Regex(@"\bPbs", RegexOptions.None), sql);
+        Assert.DoesNotMatch(new Regex(@"Amt\b", RegexOptions.None), sql);
     }
 }

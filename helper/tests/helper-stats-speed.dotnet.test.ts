@@ -75,3 +75,16 @@ describe('REQ-10041 정상수납 매출 셋은 원본 사본 글 끝에 OPTION (
     expect(run.code, tail(run.output)).toBe(0)
   })
 })
+
+// spec new-stay TASK-1: stats.rows v8 새 문장(머문 시간 줄, OrcInf를 접수 번호로 찾는 하위 질의 하나). 2년 기간 실제 시간 재기는 의원 비트 DB에서만 할 수 있어
+// (design.md '위험' — 느리면 r.OrcAccDte >= LEFT(@from,8) 조건만 더한다), 여기서는 느려지는 모양이 없는지를 글자로 본다(C# StatsSqlTests)
+describe('REQ-10901 v8 머문 시간 줄 SQL은 느려지는 모양 없이 관문을 지난다 (C# StatsSqlTests)', () => {
+  it('AC-10901.1 새 문장은 Visits 글 + SELECT 하나이고 매개변수만 받으며 HASH 힌트·OPTION·감싼 칸 잇기·OcmStrDtm이 없고 허용 목록·관문을 지난다', () => {
+    expectAc('AC-10901.1')
+    expect(run.code, tail(run.output)).toBe(0)
+  })
+
+  it('AC-10901.5 새 문장이 읽는 표는 OcmInf·DepMst·OrcInf뿐이고 환자 표(PbsInf)·금액 칸은 읽지 않는다', () => {
+    expectAc('AC-10901.5')
+  })
+})

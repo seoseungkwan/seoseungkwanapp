@@ -29,11 +29,13 @@ namespace Precheck.Core.Stats;
 /// v7(spec stats-board AC-10018.1, 도우미 0.18.0)은 v6 열쇠를 같은 차례·같은 값으로 쓴 뒤 doses 뒤 맨 끝에 열쇠 셋을 이 차례로 더한다:
 ///   sexes[[차트번호, 'M'|'F'|null]], dx[[차트번호, 진료일, 상병 코드(대문자·점 없음), 주상병 1|0]], nonPays[[차트번호, 수납일, 비급여 금액(원 단위 정수)]].
 ///   세 열쇠 모두 접수 줄 patientDays에 있는 환자의 줄만 싣는다(dx는 그 환자·진료일 쌍이 있어야 한다).
+/// v8(spec new-stay AC-10901.3, 판 낼 때 도우미 0.20.0)은 v7 열쇠를 같은 차례·같은 값으로 쓴 뒤 nonPays 뒤 맨 끝에 열쇠 하나를 더한다:
+///   stays[[차트번호, 진료일, 접수 시각 HHmm|null, 머문 분(0~1439 정수)|null]]. 접수 줄 patientDays에 있는 (차트번호, 진료일) 쌍의 줄만 싣는다(dx와 같은 거르기).
 /// 줄은 객체보다 작은 배열이다. 다 만든 글자를 Chunker가 나눠 보낸다.
 /// </summary>
 public static class StatsPayload
 {
-    public const int Version = 7;
+    public const int Version = 8;
 
     public static string Build(string from, string to, StatsRowsResult rows, StatsReportResult report, StatsExtraResult extra)
     {
@@ -151,6 +153,7 @@ public static class StatsPayload
     /// v7 열쇠 sexes·dx·nonPays(spec stats-board AC-10018.1·10018.2): 읽은 차례 그대로. 접수 줄 patientDays와 새 줄은 따로 도는 SQL이라 그 사이에
     /// 접수가 바뀌면 접수 줄에 없는 환자(dx는 환자·진료일)의 줄이 올 수 있다. 웹은 그런 줄이 하나라도 있으면 답 전체를 거절하므로 접수 줄에 있는 것만 싣는다.
     /// nonPays도 접수 줄 환자만이다: 원장님별 비급여 몫(AC-10015.4)은 접수 원장님으로 나누므로 기간 접수가 없는 환자(지난 미수 입금만)는 쓰지 않는다.
+    /// v8 열쇠 stays(spec new-stay AC-10901.3)도 같은 까닭으로 dx처럼 접수 줄에 있는 (차트번호, 진료일) 쌍의 줄만 싣는다.
     /// </summary>
     private static void WriteBoard(Utf8JsonWriter writer, IReadOnlyList<StatsPatientDay> patientDays, StatsExtraResult extra)
     {
@@ -195,6 +198,20 @@ public static class StatsPayload
             writer.WriteStringValue(pay.Chart);
             writer.WriteStringValue(pay.Day);
             writer.WriteNumberValue(pay.Amount);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+
+        writer.WriteStartArray("stays");
+        foreach (var stay in extra.Stays)
+        {
+            if (!pairs.Contains((stay.Chart, stay.Day))) continue;
+            writer.WriteStartArray();
+            writer.WriteStringValue(stay.Chart);
+            writer.WriteStringValue(stay.Day);
+            WriteText(writer, stay.Time);
+            if (stay.Minutes == null) writer.WriteNullValue();
+            else writer.WriteNumberValue(stay.Minutes.Value);
             writer.WriteEndArray();
         }
         writer.WriteEndArray();

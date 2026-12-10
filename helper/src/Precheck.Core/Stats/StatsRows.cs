@@ -439,8 +439,31 @@ public sealed class StatsDxLine
 }
 
 /// <summary>
+/// 머문 시간 줄 [차트번호, 진료일 YYYYMMDD, 접수 시각 HHmm|null, 머문 분|null](spec new-stay AC-10901.2). 내원(접수)마다 한 줄.
+/// 머문 분은 접수부터 그 내원의 마지막 수납(RCV)까지의 분이고, 잴 수 없으면(수납 없음·다른 날 수납·접수보다 앞·시각 모양 틀림) null이다.
+/// </summary>
+public sealed class StatsStay
+{
+    public StatsStay(string chart, string day, string? time, int? minutes)
+    {
+        Chart = chart;
+        Day = day;
+        Time = time;
+        Minutes = minutes;
+    }
+
+    public string Chart { get; }
+
+    public string Day { get; }
+
+    public string? Time { get; }
+
+    public int? Minutes { get; }
+}
+
+/// <summary>
 /// 비트 전용 세 칸 자료 전부(stats.rows v3의 visits·people·doctors·doctorDays)와 v5의 환자·날 금액 pays, v6의 처방 양 줄 doses,
-/// v7의 성별 줄 sexes·상병 줄 dx·환자·날 비급여 nonPays(spec stats-board).
+/// v7의 성별 줄 sexes·상병 줄 dx·환자·날 비급여 nonPays(spec stats-board), v8의 머문 시간 줄 stays(spec new-stay).
 /// </summary>
 public sealed class StatsExtraResult
 {
@@ -453,7 +476,8 @@ public sealed class StatsExtraResult
         IReadOnlyList<StatsDoseLine> doses,
         IReadOnlyList<StatsSexLine> sexes,
         IReadOnlyList<StatsDxLine> dx,
-        IReadOnlyList<StatsPatientPay> nonPays)
+        IReadOnlyList<StatsPatientPay> nonPays,
+        IReadOnlyList<StatsStay> stays)
     {
         Visits = visits ?? throw new ArgumentNullException(nameof(visits));
         People = people ?? throw new ArgumentNullException(nameof(people));
@@ -464,6 +488,7 @@ public sealed class StatsExtraResult
         Sexes = sexes ?? throw new ArgumentNullException(nameof(sexes));
         Dx = dx ?? throw new ArgumentNullException(nameof(dx));
         NonPays = nonPays ?? throw new ArgumentNullException(nameof(nonPays));
+        Stays = stays ?? throw new ArgumentNullException(nameof(stays));
     }
 
     public IReadOnlyList<StatsVisitLine> Visits { get; }
@@ -484,12 +509,15 @@ public sealed class StatsExtraResult
 
     /// <summary>환자·날 비급여 [차트번호, 수납일, 비급여 금액(원)]. pays와 같은 모양·같은 묶음이다.</summary>
     public IReadOnlyList<StatsPatientPay> NonPays { get; }
+
+    /// <summary>머문 시간 줄(spec new-stay AC-10901.2). 읽은 차례 그대로다.</summary>
+    public IReadOnlyList<StatsStay> Stays { get; }
 }
 
 /// <summary>
 /// 비트 전용 세 칸 자료 읽기(REQ-2701). 등록 확인을 마친 세션으로 접수 줄 → 사람 줄 → 달마다 날·원장님 금액(정상수납 → 미수입금) → 원장님 이름
 /// → 달마다 환자·날 금액(정상수납 → 미수입금, spec stats-insights AC-6106.1) → 처방 양 줄(spec room-rx AC-9902.1)
-/// → 성별 줄 → 상병 줄 → 달마다 환자·날 비급여(정상수납 → 미수입금, spec stats-board AC-10018.2) 차례로 읽는다.
+/// → 성별 줄 → 상병 줄 → 달마다 환자·날 비급여(정상수납 → 미수입금, spec stats-board AC-10018.2) → 머문 시간 줄(spec new-stay AC-10901.1) 차례로 읽는다.
 /// SQL은 StatsSql.Sections 문장만 ReadOnlyGuard로, 시간 제한은 지금 통계 자료 SQL과 같은 150초다.
 /// 하나라도 막히면 BitException(번호만)으로 멈춘다: 반쪽 자료를 돌려주지 않는다. 값 모양이 틀리면 E-BIT-READ-FAILED다.
 /// 환자 표에서는 차트번호·생년월일·주소·성별만 읽고, 주소는 앞부분(AddressHead)만 남긴다.
@@ -511,6 +539,9 @@ public static class StatsExtra
 
     /// <summary>접수 시각 HHmm의 가장 큰 값(Worker LAST_TIME과 같다).</summary>
     private const int LastTime = 2359;
+
+    /// <summary>비트 시각 글 YYYYMMDDHHMM의 길이(OcmAcpDtm·OrcUpdDtm char(12)).</summary>
+    private const int StampLength = 12;
 
     /// <param name="from">기간 첫날 YYYY-MM-DD(명령 표가 검사한 값)</param>
     /// <param name="to">기간 끝날 YYYY-MM-DD(그날 포함)</param>
@@ -568,13 +599,55 @@ public static class StatsExtra
         foreach (var day in doctorDays) codes.Add(day.Doctor);
         var doctors = DoctorNames(db, codes);
 
-        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액, 그 뒤 처방 양 줄, 그 뒤 v7 성별·상병·비급여 줄은 맨 끝에 읽는다
+        // 지금 읽기 차례를 바꾸지 않으려고 환자·날 금액, 그 뒤 처방 양 줄, 그 뒤 v7 성별·상병·비급여 줄, 그 뒤 v8 머문 시간 줄은 맨 끝에 읽는다
         var pays = PatientSums(db, hospitalScope, first, last, StatsSql.PatientPayNormalSql, StatsSql.PatientPayReceivableSql);
         var doses = Doses(db, visitArgs);
         var sexes = Sexes(db, visitArgs);
         var dx = Diagnoses(db, visitArgs);
         var nonPays = PatientSums(db, hospitalScope, first, last, StatsSql.NonPayNormalSql, StatsSql.NonPayReceivableSql);
-        return new StatsExtraResult(visits, people, doctors, doctorDays, pays, doses, sexes, dx, nonPays);
+        var stays = Stays(db, visitArgs);
+        return new StatsExtraResult(visits, people, doctors, doctorDays, pays, doses, sexes, dx, nonPays, stays);
+    }
+
+    /// <summary>
+    /// 머문 시간 줄(spec new-stay AC-10901.1·10901.2·10901.4): 접수 줄과 같은 매개변수·150초로 한 번 읽는다. 줄 수가 StatsRows.MaxRows를 넘으면 E-STATS-TOO-BIG(건너뛰기 전 줄 수).
+    /// 차트번호가 비었으면 환자가 없어 빼고, 진료일이 없으면 E-BIT-READ-FAILED. 읽은 차례 그대로 둔다(같은 환자·날의 줄 세우기는 웹이 접수 시각으로 한다).
+    /// 접수 시각 칸은 접수 OcmAcpDtm(12자 YYYYMMDDHHMM)의 9~12자리, 접수 모양이 틀리면 null. 머문 분은 StayMinutes.
+    /// </summary>
+    private static List<StatsStay> Stays(IBitDb db, Dictionary<string, object?> visitArgs)
+    {
+        var rows = ReadOnlyGuard.Query(db, StatsSql.StayRowsSql, visitArgs, StatsSql.DataTimeout);
+        if (rows.Count > StatsRows.MaxRows) throw new BitException(StatsErrors.TooBig);
+        var stays = new List<StatsStay>(rows.Count);
+        foreach (var row in rows)
+        {
+            var chart = OrNull(Text(StatsRows.Cell(row, 0)));
+            var day = Text(StatsRows.Cell(row, 1)) ?? throw new BitException(BitErrors.ReadFailed);
+            var received = Stamp(Text(StatsRows.Cell(row, 2)));
+            var paid = Text(StatsRows.Cell(row, 3));
+            if (chart == null) continue;
+            stays.Add(new StatsStay(chart, day, received?.ToString("HHmm", CultureInfo.InvariantCulture), StayMinutes(day, received, paid)));
+        }
+        return stays;
+    }
+
+    /// <summary>
+    /// 머문 분(AC-10901.2): 수납 완료 시각(앞 12자 YYYYMMDDHHMM) − 접수 시각의 분(정수). 수납 완료 시각이 없거나, 그 날짜(앞 8자)가 진료일과 다르거나,
+    /// 접수보다 앞이거나, 두 시각 가운데 하나라도 모양이 틀리면 null. 같은 날 안이라 값은 0~1439다.
+    /// </summary>
+    private static int? StayMinutes(string day, DateTime? received, string? paid)
+    {
+        if (received == null || paid == null || paid.Length < StampLength) return null;
+        var done = Stamp(paid.Substring(0, StampLength));
+        if (done == null || !string.Equals(paid.Substring(0, 8), day, StringComparison.Ordinal) || done.Value < received.Value) return null;
+        return (int)(done.Value - received.Value).TotalMinutes;
+    }
+
+    /// <summary>시각 글 YYYYMMDDHHMM(정확히 12자 ASCII 숫자, 있는 날짜·시각)일 때만 그 시각, 아니면 null.</summary>
+    private static DateTime? Stamp(string? text)
+    {
+        if (text == null || text.Length != StampLength || !IsAsciiDigits(text)) return null;
+        return DateTime.TryParseExact(text, "yyyyMMddHHmm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : (DateTime?)null;
     }
 
     /// <summary>
