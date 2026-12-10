@@ -28,6 +28,8 @@ export type ErrorCode =
   | 'E-STATS-GOAL-SAVE-FAILED'
   // 통계 '원장님별 진료' 만든 줄 읽기·저장(lib/storage/doctorLines.ts, spec room-rx AC-9904.4)
   | 'E-STATS-LINE-READ-FAILED' | 'E-STATS-LINE-SAVE-FAILED'
+  // 통계 '환자가 머문 시간' 고른 처방 코드 읽기·저장(lib/storage/stayCodes.ts, spec new-stay AC-10904.4)
+  | 'E-STATS-STAY-READ-FAILED' | 'E-STATS-STAY-SAVE-FAILED'
   // 관리자 보는 의원 카드에서 저장할 주사 묶음 바꾸기(lib/storage/injGroup.ts, spec inj-group AC-8302.5)
   | 'E-INJ-GROUP-SAVE-FAILED'
   // 점검 표 불러오기(Worker의 import(), TASK-7)

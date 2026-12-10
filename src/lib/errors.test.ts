@@ -62,6 +62,8 @@ const ALL_CODES = [
   'E-STATS-GOAL-SAVE-FAILED',
   'E-STATS-LINE-READ-FAILED',
   'E-STATS-LINE-SAVE-FAILED',
+  'E-STATS-STAY-READ-FAILED',
+  'E-STATS-STAY-SAVE-FAILED',
   'E-INJ-GROUP-SAVE-FAILED',
   'E-RULES-LOAD-FAILED',
   'E-SETTINGS-FAILED',
@@ -2314,5 +2316,40 @@ describe('AC-10504.6 지난 메모 읽기 오류 번호', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     expect(union).toContain("'E-MEMO-BOOK-FAILED'")
+  })
+})
+
+// spec new-stay REQ-10904: 통계 '환자가 머문 시간' 고른 처방 코드 읽기·저장(lib/storage/stayCodes.ts)의 번호 둘. 글은 design.md '설정 표' 그대로
+const STAY_CODES = {
+  'E-STATS-STAY-READ-FAILED': {
+    what: '고른 코드를 읽지 못했어요',
+    fix: '[다시 읽기]를 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+  'E-STATS-STAY-SAVE-FAILED': {
+    what: '고른 코드를 저장하지 못했어요',
+    fix: '다시 눌러 주세요. 계속되면 오류 번호를 관리자에게 알려 주세요.',
+  },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-10904.4 고른 코드 오류 번호 둘', () => {
+  it.each(Object.keys(STAY_CODES) as Array<keyof typeof STAY_CODES>)(
+    "AC-10904.4: %s는 번호가 있고 무엇이·어떻게 고치나가 design.md '설정 표' 글자 그대로다",
+    (code) => {
+      expect(isErrorCode(code), code).toBe(true)
+      expect(ALL_CODES, code).toContain(code)
+      expect(errorInfo(code)).toEqual(STAY_CODES[code])
+    },
+  )
+
+  it('AC-10904.4: 이 명세가 더하는 E-STATS-STAY- 번호는 이 둘뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-STATS-STAY-')).sort()).toEqual(Object.keys(STAY_CODES).sort())
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-10904.4: 두 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(STAY_CODES)) expect(union).toContain(`'${code}'`)
   })
 })

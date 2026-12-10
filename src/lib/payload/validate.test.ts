@@ -23,6 +23,7 @@ import {
   validateMonthSections,
   validateRxPick,
   validateSnapshotRow,
+  validateStayCode,
 } from './validate'
 
 // board 몸 검사가 validateBoardTotals를 부르는지 보려고 흉내(spy)로 감싼다. 하는 일은 진짜 함수 그대로다(spec stats-board AC-10007.2)
@@ -2193,5 +2194,79 @@ describe('AC-10007.1·AC-10007.2 validateSnapshotRow — board 칸 · ytd 열쇠
     expect(validateSnapshotRow(boardRow(exact))).not.toBeNull()
     vi.mocked(validateBoardTotals).mockImplementationOnce((value) => value as BoardTotals)
     expect(validateSnapshotRow(boardRow(padded(SNAPSHOT_BOARD_BYTES - base + 1)))).toBeNull()
+  })
+})
+
+// ── 통계 '환자가 머문 시간' 고른 처방 코드(new-stay REQ-10904) ──────────────────
+// 처방 코드는 모두 지어낸 것이다
+describe('AC-10904.4 validateStayCode', () => {
+  it('AC-10904.4: 앞뒤 빈칸을 없애고 대문자로 바꾼 글자를 돌려준다', () => {
+    expect(validateStayCode('AA154')).toBe('AA154')
+    expect(validateStayCode('  pt101 ')).toBe('PT101')
+    expect(validateStayCode('\tmm010\n')).toBe('MM010')
+    expect(validateStayCode('Pt 101')).toBe('PT 101')
+  })
+
+  it('AC-10904.4: 1~40자를 받는다(표 char_length처럼 글자 수로 센다)', () => {
+    expect(validateStayCode('A')).toBe('A')
+    expect(validateStayCode('X'.repeat(40))).toBe('X'.repeat(40))
+    expect(validateStayCode(long(40))).toBe(long(40))
+    expect(validateStayCode('😀'.repeat(40))).toBe('😀'.repeat(40))
+    expect(validateStayCode('X'.repeat(41))).toBeNull()
+    expect(validateStayCode(long(41))).toBeNull()
+    expect(validateStayCode('😀'.repeat(41))).toBeNull()
+    expect(validateStayCode(`  ${'X'.repeat(40)}  `)).toBe('X'.repeat(40))
+  })
+
+  it('AC-10904.4: 빈 글자·빈칸뿐인 글자는 거부한다', () => {
+    expect(validateStayCode('')).toBeNull()
+    expect(validateStayCode('   ')).toBeNull()
+    expect(validateStayCode('\n\t')).toBeNull()
+  })
+
+  it('AC-10904.4: 대문자로 바꾸어 40자를 넘는 코드는 거부한다', () => {
+    expect(validateStayCode('ß'.repeat(20))).toBe('SS'.repeat(20))
+    expect(validateStayCode('ß'.repeat(21))).toBeNull()
+  })
+
+  it.each([
+    ['탭', '\t'],
+    ['줄바꿈', '\n'],
+    ['캐리지 리턴', '\r'],
+    ['NUL', '\u0000'],
+    ['단위 구분', '\u001f'],
+    ['DEL', '\u007f'],
+    ['C1 제어', '\u0085'],
+    ['줄 나눔', ' '],
+    ['문단 나눔', ' '],
+  ])('AC-10904.4: 코드 가운데에 제어 문자(%s)가 있으면 거부한다', (_, char) => {
+    expect(validateStayCode(`AA${char}154`)).toBeNull()
+  })
+
+  it.each([
+    ['전화(붙임표)', '010-1234-5678'],
+    ['전화(붙여 씀)', '01012345678'],
+    ['지역 전화', '02-123-4567'],
+    ['주민번호', idLike()],
+    ['메일', 'fake@example.com'],
+  ])('AC-10904.4: %s 모양이면 거부한다', (_, text) => {
+    expect(validateStayCode(text)).toBeNull()
+    expect(validateStayCode(` ${text} `)).toBeNull()
+  })
+
+  it('AC-10904.4: 13자리 의약품 표준코드·9자리 EDI 코드는 받는다(붙여 쓴 13자리는 보지 않는다)', () => {
+    expect(validateStayCode(joinedIdLike())).toBe(joinedIdLike())
+    expect(validateStayCode(['880612', '1012345'].join(''))).toBe(['880612', '1012345'].join(''))
+    expect(validateStayCode('643503420')).toBe('643503420')
+  })
+
+  it.each([
+    ['숫자', 154],
+    ['null', null],
+    ['undefined', undefined],
+    ['배열', ['AA154']],
+    ['객체', { code: 'AA154' }],
+  ])('AC-10904.4: 글자가 아니면(%s) 거부한다', (_, value) => {
+    expect(validateStayCode(value)).toBeNull()
   })
 })
