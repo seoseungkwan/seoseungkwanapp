@@ -71,6 +71,11 @@ public static class DirectSession
                 dispatcher.Handle(message, sink);
             }
         }
+        catch (ReplyGoneException)
+        {
+            // 명령 도중 연결이 끊겼다(AC-10801.8): 다시 켜지 않고 자리를 놓는다. 기록은 Dispatcher가 명령 이름과 남겼다
+            return SessionEnd.Closed;
+        }
         catch (CommandCrashedException)
         {
             // Dispatcher가 명령 이름과 함께 이미 기록했다

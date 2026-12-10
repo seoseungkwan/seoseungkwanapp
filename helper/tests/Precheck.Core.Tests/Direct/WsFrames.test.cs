@@ -296,15 +296,17 @@ public class WsFramesTests
         Assert.Equal(Envelope.Progress("a-1", 1, 2), frames[1].Payload);
     }
 
-    [Fact(DisplayName = "AC-10801.6 WsSink는 끊긴 연결에 쓸 때 던지지 않는다")]
-    public void SinkSwallowsBrokenConnection()
+    [Fact(DisplayName = "AC-10801.8 WsSink는 끊긴 연결에 쓰면 ReplyGoneException(IOException 아님 — bit.input은 닫힘으로 보지 않는다)을 던지고 아무것도 쓰지 않는다")]
+    public void SinkThrowsReplyGoneOnBrokenConnection()
     {
         var (connection, stream) = Open(new byte[0]);
         stream.FailWrites = true;
         var sink = new WsSink(connection);
 
-        sink.Send(Envelope.Progress("a-1", 1, 2));
-        sink.Send(Envelope.Progress("a-1", 2, 2));
+        Assert.Throws<ReplyGoneException>(() => sink.Send(Envelope.Progress("a-1", 1, 2)));
+        Assert.Throws<ReplyGoneException>(() => sink.Send(Envelope.Progress("a-1", 2, 2)));
         Assert.Empty(stream.Output.ToArray());
+        Assert.False(typeof(System.IO.IOException).IsAssignableFrom(typeof(ReplyGoneException)));
+        Assert.False(typeof(ObjectDisposedException).IsAssignableFrom(typeof(ReplyGoneException)));
     }
 }

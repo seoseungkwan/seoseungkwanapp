@@ -68,6 +68,12 @@ public sealed class Dispatcher
             failed = e.Code;
             step = e.Step;
         }
+        catch (ReplyGoneException)
+        {
+            // 창구 연결이 끊겼다(AC-10801.8): 처리기 버그가 아니다. 이 명령만 멈추고 세션이 자리를 놓는다
+            log?.Invoke(name, ErrorCodes.Disconnected);
+            throw;
+        }
         catch (Exception e)
         {
             log?.Invoke(name, ErrorCodes.Disconnected);

@@ -352,7 +352,73 @@ public sealed class DirectServerTests : IDisposable
         }
     }
 
-    [Fact(DisplayName = "AC-10803.1 처리기가 도는 중 연결이 끊기면 처리기는 끝까지 돌고(답은 버림) 그 연결 신호에 끊김이 남되 30분 전에는 닫힘이 아니다, 끝날 때까지 새 연결은 바쁨")]
+    /// <summary>bit.input처럼: 끊긴 연결의 답(ReplyGoneException)은 버리고 일을 이어 간다(AC-10803.1)</summary>
+    private static void KeepSending(IReplySink sink, byte[] reply)
+    {
+        try
+        {
+            sink.Send(reply);
+        }
+        catch (ReplyGoneException)
+        {
+        }
+    }
+
+    [Fact(DisplayName = "AC-10801.8 bit.input이 아닌 명령이 도는 중 연결이 끊기면 그 명령은 다음 답에서 멈추고 자리를 놓아 새 연결이 곧바로 hello를 받는다(바쁨 아님, 다시 켜기 없음)")]
+    public void LossStopsOtherCommandsAndFreesTheSeat()
+    {
+        var port = Ports.Free();
+        var stopped = new ManualResetEventSlim(false);
+        var slow = 1;
+
+        Dispatcher Factory(HostSignal signal)
+        {
+            var dispatcher = new Dispatcher(Table, Log);
+            dispatcher.Register(Hello.Name, (request, sink) =>
+            {
+                if (Interlocked.Exchange(ref slow, 0) == 0)
+                {
+                    sink.Send(Envelope.Result(request.Id, new { link = "direct" }));
+                    return;
+                }
+                try
+                {
+                    for (var i = 0; i < 1000; i++)
+                    {
+                        sink.Send(Envelope.Progress(request.Id, i % 500, 500));
+                        Thread.Sleep(20);
+                    }
+                }
+                finally
+                {
+                    stopped.Set();
+                }
+            });
+            return dispatcher;
+        }
+
+        var server = Server(port, Factory);
+        server.Start();
+
+        var (first, head) = WsClient.Open(port, Table);
+        Assert.StartsWith("HTTP/1.1 101 ", head);
+        first.SendText(WsClient.Envelope(Table, "hello", "slow-1"));
+        Assert.NotNull(first.ReadText());
+        first.Abort();
+
+        Assert.True(stopped.Wait(10_000), "끊긴 뒤에도 명령이 멈추지 않았다");
+        Assert.True(Wait.For(() => !server.HasActiveSession));
+
+        var (second, head2) = WsClient.Open(port, Table);
+        using (second)
+        {
+            Assert.StartsWith("HTTP/1.1 101 ", head2);
+            AssertHello(second, "after");
+        }
+        Assert.Equal(0, Volatile.Read(ref crashes));
+    }
+
+    [Fact(DisplayName = "AC-10803.1 처리기가 도는 중 연결이 끊기면 처리기는 (bit.input처럼 끊긴 답을 버리면) 끝까지 돌고(답은 버림) 그 연결 신호에 끊김이 남되 30분 전에는 닫힘이 아니다, 끝날 때까지 새 연결은 바쁨")]
     public void LossDuringCommandKeepsHandlerRunning()
     {
         var port = Ports.Free();
@@ -376,17 +442,17 @@ public sealed class DirectServerTests : IDisposable
                 seen = signal;
                 for (var i = 0; i < 500 && !signal.ConnectionLost; i++)
                 {
-                    sink.Send(Envelope.Progress(request.Id, i, 500));
+                    KeepSending(sink, Envelope.Progress(request.Id, i, 500));
                     Thread.Sleep(20);
                 }
                 if (signal.ConnectionLost) lost.Set();
                 release.Wait(15_000);
                 for (var i = 0; i < 5; i++)
                 {
-                    sink.Send(Envelope.Progress(request.Id, i, 5));
+                    KeepSending(sink, Envelope.Progress(request.Id, i, 5));
                     sendsAfterLoss++;
                 }
-                sink.Send(Envelope.Result(request.Id, new { link = "direct" }));
+                KeepSending(sink, Envelope.Result(request.Id, new { link = "direct" }));
                 finished.Set();
             });
             return dispatcher;

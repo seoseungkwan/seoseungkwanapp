@@ -312,28 +312,51 @@ public class DirectSessionTests
         Assert.Equal(new[] { "hello ok" }, rig.Log);
     }
 
-    [Fact(DisplayName = "AC-10801.6 처리기 도중 연결이 끊겨도 답 쓰기는 조용히 버리고 처리기는 끝까지 돈다")]
-    public void WritesAfterDisconnectAreDropped()
+    [Fact(DisplayName = "AC-10801.8 처리기 도중 연결이 끊기면 다음 답 쓰기에서 멈추고(뒤 일은 하지 않음) Closed로 끝난다: 1011도 다시 켜기도 없고, 기록은 명령 이름과 E-BRIDGE-DISCONNECTED, 뒤에 온 명령은 받지 않는다")]
+    public void LossStopsTheCommandAndEndsClosed()
     {
         var rig = new Rig();
         DuplexStream? seen = null;
-        var finished = false;
+        var reached = 0;
         rig.OnSam = (request, sink) =>
         {
             sink.Send(Precheck.Core.Protocol.Envelope.Progress(request.Id, 1, 3));
+            reached = 1;
             seen!.FailWrites = true;
             sink.Send(Precheck.Core.Protocol.Envelope.Progress(request.Id, 2, 3));
+            reached = 2;
             Chunker.Send(sink, request.Id, "{\"rows\":[]}");
-            finished = true;
+            reached = 3;
         };
 
-        var outcome = RunSession(rig, Session(Client.TextFrame(Req("sam.latest", "{}", "s-1")), Client.Hello("h-9")),
+        var outcome = RunSession(rig, Session(Client.TextFrame(Req("sam.latest", "{}", "s-1")), Client.TextFrame(Req("claim.dates", "{}", "c-1"))),
             prepare: stream => seen = stream);
 
-        Assert.True(finished);
+        Assert.Equal(1, reached);
         Assert.Equal(SessionEnd.Closed, outcome.End);
         var only = Assert.Single(outcome.Output.Frames);
         Assert.Equal("progress", Parse(only).GetProperty("type").GetString());
+        Assert.Equal(new[] { "sam.latest" }, rig.Calls);
+        Assert.Equal(new[] { "sam.latest E-BRIDGE-DISCONNECTED" }, rig.Log);
+    }
+
+    [Fact(DisplayName = "AC-10801.8 끊긴 뒤 처리기가 오류 번호로 끝나 오류 답을 쓰려 해도 Closed로 끝난다(Crashed 아님)")]
+    public void LossThenErrorReplyEndsClosed()
+    {
+        var rig = new Rig();
+        DuplexStream? seen = null;
+        rig.OnSam = (request, sink) =>
+        {
+            seen!.FailWrites = true;
+            throw new HelperException("E-BIT-NOT-FOUND");
+        };
+
+        var outcome = RunSession(rig, Session(Client.TextFrame(Req("sam.latest", "{}", "s-1")), Client.TextFrame(Req("claim.dates", "{}", "c-1"))),
+            prepare: stream => seen = stream);
+
+        Assert.Equal(SessionEnd.Closed, outcome.End);
+        Assert.Empty(outcome.Output.Frames);
+        Assert.Equal(new[] { "sam.latest" }, rig.Calls);
     }
 
     [Fact(DisplayName = "AC-10801.6 처리기가 뜻밖의 예외로 죽으면 그 연결만 1011로 닫고 Crashed(기록은 명령 이름과 E-BRIDGE-DISCONNECTED)")]

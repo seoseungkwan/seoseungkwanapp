@@ -112,12 +112,16 @@ public class HostSignalKeepTests
         public void Dispose() { }
     }
 
-    /// <summary>끊긴 웹소켓의 WsSink처럼: 던지지 않고 버린다.</summary>
+    /// <summary>끊긴 웹소켓의 WsSink처럼: 쓰지 못하고 ReplyGoneException을 던진다(AC-10801.8).</summary>
     private sealed class DroppingSink : IReplySink
     {
         public int Dropped;
 
-        public void Send(byte[] utf8Json) => Dropped++;
+        public void Send(byte[] utf8Json)
+        {
+            Dropped++;
+            throw new ReplyGoneException();
+        }
     }
 
     private sealed class Harness : IDisposable

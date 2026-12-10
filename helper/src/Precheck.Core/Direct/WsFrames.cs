@@ -329,7 +329,8 @@ public sealed class WsConnection
 /// <summary>
 /// 창구의 답 받는 곳: 답 봉투 하나 = 글 프레임 하나(AC-10801.6). 크기 한도는 네이티브(StreamSink)와 같아
 /// 머리 4바이트 포함 1,000,000바이트를 넘는 답은 던진다(환자 자료는 Chunker가 이미 그 아래로 자른다).
-/// 끊긴 연결에 쓰면 조용히 버린다.
+/// 끊긴 연결에 쓰면 ReplyGoneException을 던진다(AC-10801.8): 명령은 멈추고 세션은 자리를 놓는다.
+/// bit.input만 그것을 받아 넘기고 끝까지 이어 간다(AC-10803.1).
 /// </summary>
 public sealed class WsSink : IReplySink
 {
@@ -347,6 +348,6 @@ public sealed class WsSink : IReplySink
         {
             throw new ArgumentException("메시지가 머리 포함 1,000,000바이트를 넘는다", nameof(utf8Json));
         }
-        connection.SendText(utf8Json);
+        if (!connection.SendText(utf8Json)) throw new ReplyGoneException();
     }
 }
