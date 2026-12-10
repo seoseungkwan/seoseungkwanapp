@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AUTO_LIMITS, type Ask, type Change, type MemoAutoState } from '@/types/memoAuto'
 import { blockKey, ownerOf, valueAt, valueHash } from './autoFields'
-import { answerAsk, applyPending, emptyState, noteHand, revertChange, stateBytes, tidyState } from './autoState'
+import { answerAsk, applyPending, emptyState, firstDone, noteHand, revertChange, stateBytes, tidyState } from './autoState'
 import { neutralPhrases, validatePhrases } from './phrases'
 import type { LearnRule, Phrases } from './types'
 
@@ -390,5 +390,16 @@ describe('AC-10703.6 한도로 자르기', () => {
     expect(stateBytes(cut)).toBeLessThanOrEqual(AUTO_LIMITS.bytes)
     expect(cut.blocked).toEqual(blocked.slice(0, cut.blocked.length))
     expect(cut.blocked.length).toBeLessThan(500)
+  })
+})
+
+describe('AC-10718.5 firstDone', () => {
+  it('AC-10718.5: 처음 만든 기록이 없거나 visits 0이면 거짓, visits가 있으면 참', () => {
+    const first = { at: '2026-12-10', memos: 980, made: 0, visits: 0, before: 0, after: 0 }
+    const evalOf = (f: typeof first | null) => ({ at: '2026-12-10', from: '2026-09-30', to: '2026-10-31', visits: 0, same: 0, first: f, warns: [] })
+    expect(firstDone(emptyState())).toBe(false)
+    expect(firstDone({ ...emptyState(), lastEval: evalOf(null) })).toBe(false)
+    expect(firstDone({ ...emptyState(), lastEval: evalOf(first) })).toBe(false)
+    expect(firstDone({ ...emptyState(), lastEval: evalOf({ ...first, visits: 12 }) })).toBe(true)
   })
 })

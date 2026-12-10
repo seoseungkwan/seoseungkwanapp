@@ -7,7 +7,7 @@ import { useViewing } from '@/components/shell/viewing'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { neutralPhrases } from '@/lib/precheck/memo'
 import { sameValue } from '@/lib/precheck/memo/autoFields'
-import { emptyState } from '@/lib/precheck/memo/autoState'
+import { emptyState, firstDone } from '@/lib/precheck/memo/autoState'
 import type { Phrases } from '@/lib/precheck/memo/types'
 import { answerMemoAsk, applyPendingNow, markMemoAutoSeen, readFirstEntered, readMemoAuto, resetMemoAuto, revertMemoAuto, saveFirstBuild, saveTune, type MemoAutoResult } from '@/lib/storage/memoAuto'
 import { supabaseBrowser } from '@/lib/supabase/browser'
@@ -144,7 +144,7 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
         } catch {
           return
         }
-        if (s.state.lastEval?.first) {
+        if (firstDone(s.state)) {
           s.built = 'done'
           return
         }
@@ -180,7 +180,7 @@ export function useMemoAuto(channel: ClaimChannel, options: { onChanged?(): void
       }
       if (replaced()) return
       const s: Session = { load, today, on: state.on, state, phrases: held.phrases, built: 'none' }
-      if (s.on && !state.lastEval?.first) {
+      if (s.on && !firstDone(state)) {
         onLearn?.()
         await buildFirst(sb, s, held, replaced)
       }

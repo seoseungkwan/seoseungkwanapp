@@ -349,3 +349,6 @@ function trimOrigin(origin: Record<FieldPath, OriginMark>, limit: number): Recor
   }
   return Object.fromEntries(keys.filter((key) => !drop.has(key)).map((key) => [key, origin[key]]))
 }
+
+/** 처음 만들기를 마쳤나(AC-10718.5): 처음 만든 기록이 있고 그때 잰 증거 진료가 있다. 0번이면 다음 불러오기에 다시 만든다 */
+export const firstDone = (state: Pick<MemoAutoState, 'lastEval'>): boolean => (state.lastEval?.first?.visits ?? 0) > 0

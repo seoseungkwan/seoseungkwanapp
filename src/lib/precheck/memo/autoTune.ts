@@ -3,6 +3,7 @@ import { AUTO_LIMITS } from '@/types/memoAuto'
 import type { ClaimMonth } from '@/types/precheck'
 import { blockKey, canon, fieldPath, ownerOf, sameValue, setAt, valueAt, valueHash } from './autoFields'
 import { AUTO_RULES, badText, editOf, enough, leafSets, lineDraft, lineGroups, makeRunner, readEvidence, share, siteWordDrafts, tally, type Draft, type Reading, type Tally } from './autoBuild'
+import { codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
 import { evidenceRange, evidenceVisits, normMemo, type AutoEngine } from './autoMeasure'
 import { SHAPE_LABELS, SHAPE_SAMPLES, codeName, fillSample, shapeChangeText } from './autoTemplate'
@@ -253,13 +254,18 @@ export async function tuneLoad(input: TuneInput, engine: AutoEngine): Promise<Tu
   const reads = readEvidence(evidence, phrases, engine, forbidden)
   const asks: AskDraft[] = []
   const drafts = [...shapeParts(reads, phrases, state, asks), ...lineParts(reads, phrases, state, asks), ...wordParts(reads, phrases, state, asks)]
-  const run = makeRunner({ phrases, state, evidence, engine, stop, today, forbidden, mode: 'tune' })
+  // 메모에 안 쓰는 코드 제외(AC-10718.4): 넓은 증거로 먼저 재어 pending 맨 앞에(다음 불러오기에 넣음)
+  const wide = codeEvidence(month)
+  const pre = makeRunner({ phrases, state, evidence: wide, engine, stop, today, forbidden, mode: 'tune' })
+  const codes = unusedCodeDraft({ evidence: wide, phrases, engine })
+  if (codes && (await pre.add(codes)) === 'stopped') return quiet()
+  const run = makeRunner({ phrases: pre.phrases, state: { ...state, origin: pre.origin, changes: [...state.changes, ...pre.changes] }, evidence, engine, stop, today, forbidden, mode: 'tune' })
   for (const draft of drafts) if ((await run.add(draft)) === 'stopped') return quiet()
   // 묶음 한 문장(design.md 4-3절, AC-10717.5): 지금 후보들 뒤에, 넣은 후보까지 얹은 설정으로 다시 읽어 만든다
-  const bundleReads = run.phrases === phrases ? reads : readEvidence(evidence, run.phrases, engine, forbidden)
+  const bundleReads = run.phrases === pre.phrases && pre.phrases === phrases ? reads : readEvidence(evidence, run.phrases, engine, forbidden)
   const bundle = bundleDrafts({ reads: bundleReads, phrases: run.phrases, state: { origin: run.origin, blocked: state.blocked }, engine, forbidden, today })
   for (const draft of bundle) if ((await run.add(draft)) === 'stopped') return quiet()
 
   const warns = input.warn ? memoWarns({ evidence, engine, phrases, history: month.history, codesOf: input.warn.codesOf, rules: input.warn.rules }) : []
-  return { pending: run.changes.slice(0, AUTO_LIMITS.pending), asks: settleAsks(asks, state, today, forbidden), eval: evalRow, months, warns }
+  return { pending: [...pre.changes, ...run.changes].slice(0, AUTO_LIMITS.pending), asks: settleAsks(asks, state, today, forbidden), eval: evalRow, months, warns }
 }

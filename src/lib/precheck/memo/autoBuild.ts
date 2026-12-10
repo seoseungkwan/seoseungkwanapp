@@ -3,6 +3,7 @@ import type { BuildResult, Change, ChangeKind, FieldEdit, FieldPath, MemoAutoSta
 import { AUTO_LIMITS } from '@/types/memoAuto'
 import type { ClaimMonth, History, Visit } from '@/types/precheck'
 import { autoLearnId, blockKey, canon, fieldPath, learnPath, ownerOf, sameValue, siteWordPath, valueAt, valueHash } from './autoFields'
+import { codeEvidence, unusedCodeDraft } from './autoCodes'
 import { bundleDrafts } from './autoBundle'
 import { evidenceVisits, gate, measure, normMemo, procCodesOf, type AutoEngine, type Evidence, type GatePlace } from './autoMeasure'
 import {
@@ -663,10 +664,16 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
   const memos = memoCount(month.history)
   if (memos < AUTO_RULES.memos) return { kind: 'few', memos }
   if (stop()) return { kind: 'stopped' }
-  const base = input.phrases ?? neutralPhrases()
+  const given = input.phrases ?? neutralPhrases()
+  // 0) 메모에 안 쓰는 코드 제외(AC-10718.3): '[코드 확인]'이 든 진료도 드는 넓은 증거로 먼저 재고, 넣었으면 그 설정으로 증거를 다시 고른다
+  const wide = codeEvidence(month)
+  const pre = makeRunner({ phrases: given, state: input.state, evidence: wide, engine, stop, today, forbidden, mode: 'first' })
+  const codes = unusedCodeDraft({ evidence: wide, phrases: given, engine })
+  if (codes && (await pre.add(codes)) === 'stopped') return { kind: 'stopped' }
+  const base = pre.phrases
   const evidence = evidenceVisits(month, base, [], engine)
-  const before = measure(base, evidence, engine).same
-  const run = makeRunner({ phrases: base, state: input.state, evidence, engine, stop, today, forbidden, mode: 'first' })
+  const before = measure(given, evidence, engine).same
+  const run = makeRunner({ phrases: base, state: { ...input.state, origin: pre.origin, changes: [...input.state.changes, ...pre.changes] }, evidence, engine, stop, today, forbidden, mode: 'first' })
   const read = () => readEvidence(evidence, run.phrases, engine, forbidden)
 
   const votes = shapeVotes(month.history, input.since)
@@ -695,6 +702,7 @@ export async function buildFirst(input: BuildInput, engine: AutoEngine): Promise
   for (const draft of bundleDrafts({ reads: read(), phrases: run.phrases, state: { origin: run.origin, blocked: input.state.blocked }, engine, forbidden, today }))
     if ((await run.add(draft)) === 'stopped') return { kind: 'stopped' }
 
-  if (!run.changes.length) return { kind: 'none', memos, visits: evidence.length, before }
-  return { kind: 'made', phrases: run.phrases, changes: run.changes, origin: run.origin, memos, visits: evidence.length, before, after: measure(run.phrases, evidence, engine).same }
+  const changes = [...pre.changes, ...run.changes]
+  if (!changes.length) return { kind: 'none', memos, visits: evidence.length, before }
+  return { kind: 'made', phrases: run.phrases, changes, origin: run.origin, memos, visits: evidence.length, before, after: measure(run.phrases, evidence, engine).same }
 }

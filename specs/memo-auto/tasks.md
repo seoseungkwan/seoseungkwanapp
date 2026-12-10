@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- Phase:`, `- REQ:`, `- AC:`, `- Files:`(수정 범위), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 같은 단계 TASK끼리는 Files가 겹치지 않는다(일꾼마다 따로 폴더 · 갈래).
 >
-> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 ∥ TASK-10 → 4단계 TASK-8 ∥ TASK-11 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리) · TASK-12(화면 사진 고침) · TASK-13(검토 고침).
+> 차례(같은 단계는 나란히): 1단계 TASK-1 ∥ TASK-2 → 2단계 TASK-3 ∥ TASK-4 ∥ TASK-7 → 3단계 TASK-5 ∥ TASK-6 ∥ TASK-10 → 4단계 TASK-8 ∥ TASK-11 → 5단계 TASK-9(실제 자료 숫자 확인 · 마무리) · TASK-12(화면 사진 고침) · TASK-13(검토 고침) · TASK-14(메모에 안 쓰는 코드 제외 · 다시 만들기).
 > 끝: ssk-finish-check — DB · 환자 자료 구역(Worker)을 건드리므로 **전체 시험**(나란히 + 차례로) · tsc · lint · build, 독립 검토 한 번. 화면 사진(ssk-screen-check, 합성 자료, PC 1440 · 1024만).
 > 배포 순서: 사용자가 SQL(`20261210100000_memo_auto.sql`)을 넣음 → 표 · 함수 · 우리 의원 끈 줄 확인 → 사용자가 "배포해". 도우미 · 확장 새 판 없음.
 
@@ -113,6 +113,15 @@
 - Files: src/lib/precheck/memo/autoBundle.ts, src/lib/precheck/memo/autoBundle.test.ts, src/components/settings/viewMode.test.tsx
 - Tests: src/lib/precheck/memo/autoBundle.test.ts, src/components/settings/viewMode.test.tsx
 - TDD: required — 학습 줄 to · after에 from에 없는 숫자가 있으면 그 묶음을 버림(등급 2 진료 10번 · 3 진료 2번 병원에서 'K-L grade 2' 학습 없음, 등급 3 진료 글 그대로). 보는 중 설정 시험의 묶음 목록에 '저절로 바뀐 것'(끝), 그 묶음은 켜고 끄기가 열려 있다.
+- 차례: 5
+
+## TASK-14: 메모에 안 쓰는 코드 제외 · 재료 0번이면 다시 만들기
+- Phase: 5
+- REQ: REQ-10718
+- AC: AC-10718.1, AC-10718.2, AC-10718.3, AC-10718.4, AC-10718.5, AC-10718.6
+- Files: src/lib/precheck/memo/autoCodes.ts, src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoBuild.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoTune.ts, src/lib/precheck/memo/autoTune.test.ts, src/lib/precheck/memo/autoState.ts, src/lib/precheck/memo/autoState.test.ts, src/lib/precheck/memo/autoBundle.test.ts, src/components/claim/useMemoAuto.ts, src/components/claim/useMemoAuto.test.ts
+- Tests: src/lib/precheck/memo/autoCodes.test.ts, src/lib/precheck/memo/autoBuild.test.ts, src/lib/precheck/memo/autoTune.test.ts, src/lib/precheck/memo/autoState.test.ts, src/components/claim/useMemoAuto.test.ts
+- TDD: required — 지어낸 병원(사전에 없는 먹는 약 · 비트 메모에 없음)에서 제외 바뀜 하나, 비트 메모에 쓰는 약은 그대로, 제외 뒤 증거 > 0. `firstDone`이 visits 0이면 거짓, 청구 탭이 다시 만든다.
 - 차례: 5
 
 ## TASK-9: 실제 자료 숫자 확인 · 마무리 (전체 검사 · 화면 사진 · 독립 검토)

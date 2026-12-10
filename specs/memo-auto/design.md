@@ -126,6 +126,11 @@ DB 칸 이름은 `auto_on` · `last_eval`(스네이크), 앱 모양은 `on` · `
 - 차례: `buildFirst`는 차트 말(4-2의 5) 뒤에, `tuneLoad`는 지금 후보들 뒤에 `bundleDrafts`를 돌려 `run.add`에 넣는다. 둘 다 같은 Runner(gate · 거르기 · origin)를 쓴다.
 - 'hand' 학습과 부딪는 줄(AC-10704.6 (바))은 그 줄만 버린다(S 묶음이면 남은 줄로 다시 잰다).
 
+### 4-4. 메모에 안 쓰는 코드 제외 (`src/lib/precheck/memo/autoCodes.ts` 새, 순수, REQ-10718)
+- 넓은 증거(`codeEvidence`: 비트 메모 하나 · 500자 미만, 빈칸 표시 있어도 듦)에서 사전에 없는 급여 코드의 '[코드 확인]'이 든 진료와 비트 메모에 그 약 이름 · 코드가 든 진료를 센다. 5% 이하로만 쓰는 코드는 CODEMAP `{ n, k: 'skip', rg: null }`(처방코드 탭 '제외'와 같음)로 묶어 바뀜 하나.
+- 지금 증거는 빈칸 표시가 든 진료를 빼므로(AC-10701.5) 이 후보만 넓은 증거로 잰다: 넣기 전엔 그 진료들에 '[코드 확인]'이 남아 같음이 없고, 넣은 뒤 같아진 진료가 생긴다. 넣은 뒤 증거를 다시 고른다.
+- 처음 만들기에서 증거가 0번이면(`firstDone` 거짓) 다음 불러오기에 다시 만든다(AC-10718.5).
+
 ## 5. 다듬기 · 물음 (`src/lib/precheck/memo/autoTune.ts`, REQ-10705)
 - `tuneLoad(input, engine)`: `input = { month, phrases, state, on, today, forbidden, stop }`.
 - 증거 = `evidenceVisits(month, phrases, state.changes, engine)`. 진료마다 `normMemo` 같음이면 '같음'. 다르면 `learnLines`로 줄을 가른다: `style`이 있는 줄 → (가) 모양 — 열쇠 = 그 칸 경로 + 새 값; `skip === null`인 시술 줄 → (나) 틀 — 엔진 칸(`templateFieldOf`) + `toEngineTemplate` 틀(처음 만들기 3)과 같음); 그 밖 skip(value · hole · drug · many · space · revert · personal · empty)은 배우지 않는다(차트 말 짝만 AC-10705.6으로 셈).

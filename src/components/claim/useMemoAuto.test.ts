@@ -582,3 +582,22 @@ describe('AC-10711.6 · AC-10711.7 띠 단추 → 저장 → 다시 점검', () 
     expect(now().bands).toBeNull()
   })
 })
+
+describe('AC-10718.5 처음 만들기 재료가 0번이면 다시 만들기', () => {
+  it('AC-10718.5: lastEval.first가 있으나 visits 0이면 진행 익히기 · memoAutoBuild · saveFirstBuild를 다시 한다', async () => {
+    store.readMemoAuto.mockResolvedValue(st({ lastEval: lastEval({ first: { ...FIRST, made: 0, visits: 0, before: 0, after: 0 } }) }))
+    const { worker, onLearn, before } = start()
+    await before()
+    expect(onLearn).toHaveBeenCalledOnce()
+    expect(worker.of('memoAutoBuild')).toHaveLength(1)
+    expect(store.saveFirstBuild).toHaveBeenCalledOnce()
+  })
+  it("AC-10718.5: 'changed' 뒤 다시 읽은 줄의 first가 visits 0이면 그만두지 않고 다시 만든다", async () => {
+    const empty = st({ lastEval: lastEval({ first: { ...FIRST, made: 0, visits: 0, before: 0, after: 0 } }) })
+    store.readMemoAuto.mockResolvedValue(empty)
+    store.saveFirstBuild.mockResolvedValueOnce('changed')
+    const { worker, before } = start()
+    await before()
+    expect(worker.of('memoAutoBuild')).toHaveLength(2)
+  })
+})

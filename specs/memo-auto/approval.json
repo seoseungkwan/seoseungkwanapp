@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-auto",
-  "approved_at": "2026-12-10T03:05:46Z",
+  "approved_at": "2026-12-10T03:59:38Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "12bdccc148403868c3bfd28e11067408381d15b0de5f023f2dd63a20f099f047",
+  "spec_sha256": "8b63e4ce44828c05aa3b83337788678293858b254c4a49a3c910dd50fcc1ee09",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -48,6 +48,8 @@
     "src/lib/precheck/memo/autoBuild.ts",
     "src/lib/precheck/memo/autoBundle.test.ts",
     "src/lib/precheck/memo/autoBundle.ts",
+    "src/lib/precheck/memo/autoCodes.test.ts",
+    "src/lib/precheck/memo/autoCodes.ts",
     "src/lib/precheck/memo/autoFields.test.ts",
     "src/lib/precheck/memo/autoFields.ts",
     "src/lib/precheck/memo/autoMeasure.test.ts",
