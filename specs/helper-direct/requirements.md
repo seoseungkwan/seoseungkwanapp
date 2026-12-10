@@ -28,6 +28,7 @@
 - AC-10801.5: Given 이미 한 연결이 붙어 있을 때, When 두 번째 연결이 오면, Then 두 번째에 `{v,id:'',type:'error',code:'E-BRIDGE-BUSY'}`를 보내고 닫는다(확장과 같은 뜻)
 - AC-10801.6: Given 붙은 연결, When 명령 봉투(`{v,id,cmd,args}`)가 오면, Then 네이티브 모드와 같은 명령 표·같은 검사·같은 답(result·chunk·end·progress·error)을 웹소켓 글 메시지 하나씩으로 보낸다
 - AC-10801.7: Given 창구 모드, When `hello`를 받으면, Then 답 `data`는 정확히 `{helperVersion, protocol, link:'direct'}`다
+- AC-10801.8: Given 창구 모드에서 `bit.input`이 아닌 명령(통계·비트 읽기 등)이 도는 중, When 웹 연결이 끊기면, Then 그 명령은 다음 답을 보내려 할 때 멈추고 연결 자리를 놓아 새 연결이 곧바로 붙는다(바쁨 아님). 도우미를 다시 켜지 않는다(확장 길에서 크롬이 도우미를 끄는 것과 같은 뜻, 검토에서 찾음 2026-12-10)
 
 ### REQ-10802: 도우미가 늘 켜져 있기
 - AC-10802.1: Given 설치(`install.cmd`), When 끝나면, Then 윈도 시작 프로그램(HKCU Run `SeoseungkwanPrecheckHelper`)에 `"<설치 폴더>\PrecheckHelper.exe" --serve`가 있고 창구 모드 도우미가 켜져 있다

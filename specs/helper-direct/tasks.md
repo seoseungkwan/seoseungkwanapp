@@ -81,6 +81,12 @@
 - Tests: src/components/dashboard/live/BitDashboard.test.tsx, src/components/claim/claimLoad.test.ts, src/components/dashboard/briefing/ConnectSteps.test.tsx, src/components/sunap/RemoteView.test.tsx, src/components/claim/setup/ClaimEntry.test.tsx, src/components/claim/setup/SetupAlert.test.tsx
 - TDD: required
 
+## TASK-12: 끊긴 연결의 명령은 멈추고 자리를 놓기 (bit.input만 이어 가기)
+- REQ: REQ-10801, REQ-10803
+- Files: helper/src/Precheck.Core/Protocol/ReplySink.cs, helper/src/Precheck.Core/Protocol/Dispatcher.cs, helper/src/Precheck.Core/Direct/**, helper/src/Precheck.Core/Input/InputCommands.cs, helper/tests/Precheck.Core.Tests/Direct/**, helper/tests/Precheck.Core.Tests/Input/HostSignal*, helper/tests/Precheck.Windows.Tests/Serve/**
+- Tests: helper/tests/direct-core.dotnet.test.ts, helper/tests/direct-helper.dotnet.test.ts
+- TDD: required
+
 # Phase 5 (TASK 아님 — 이 PC 실제 확인)
 - 도우미 갈래 빌드 zip 설치 → 크롬 허용 창 → 연결 화면 다섯 단계 → 비트 읽기 → 시험용 알림 파일(로컬)로 새 판 바꾸기·되돌리기 → 확장 있는 크롬 프로필에서 확장 길 그대로인지.
 - 마무리 검사는 ssk-finish-check(도우미 새 판이라 전체 시험 포함), 독립 검토는 마지막에 한 번.
