@@ -60,6 +60,11 @@ vi.mock('@/lib/storage/claimSettings', async (importOriginal) => ({
 // 병원 문구 [지난 메모](memo-book AC-10504) 읽기 흉내: 올라온 장 없음
 vi.mock('@/lib/storage/memoBook', () => ({ readMemoBook: vi.fn(async () => null) }))
 vi.mock('@/lib/storage/ruleChanges', () => ({ readRuleBadges: vi.fn() }))
+// 병원 문구 [저절로 바뀐 것](memo-auto AC-10713.7) 읽기 흉내: 줄 없음 = 빈 기록
+vi.mock('@/lib/storage/memoAuto', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/memoAuto')>()),
+  readMemoAuto: vi.fn(async () => null),
+}))
 vi.mock('@/components/stats/useRxCatalog', () => ({ useRxCatalog: () => ({ days: [], state: 'ready', open: () => {}, retry: () => {} }) }))
 vi.mock('@/lib/storage/worklogSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/worklogSettings')>()),
@@ -136,7 +141,7 @@ const DESK_EMAIL = 'desk1@fake.test'
 const WRITES = [saveClinicProfile, uploadLogo, removeLogo, writeRuleSettings, writeHospitalSettings, startHospitalSettings, saveCashFloatSetting, addDeskMember, removeDeskMember, saveTabAccess, adminSavePhrases]
 /** 병원 문구 칸 밖에서 보는 중에도 눌리는 단추(읽기, 첫 화면): 없다 — 설치 파일 칸은 [자료실 열기] 링크 하나다(library AC-8109.1). 병원 문구 묶음 단추는 탭(role=tab)이다 */
 const READ_BUTTONS: string[] = []
-const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모']
+const PHRASE_TABS = ['기본', '시술별 문구와 약', '처방코드', '표기 규칙', '사유 문장', '차트 줄임말', '메모 시험', '학습', '지난 메모', '저절로 바뀐 것']
 /** 병원 문구 칸 밖에서 보는 중에도 열린 칸(읽기): 점검 규칙 찾기·거르기 */
 const READ_FIELDS = ['규칙 찾기', '묶음', '등급']
 
@@ -263,10 +268,17 @@ describe('AC-8011.3: 보는 중 설정', () => {
         expect(within(panel).getByText('이 의원 PC에서 청구 탭 [자료 불러오기]를 하면 지난 12개월 메모가 올라와요.'), name).toBeTruthy()
         continue
       }
+      // 저절로 바뀐 것(memo-auto AC-10713.1 · AC-10709.4): 칸 대신 켜고 끄기 · 거르기 단추 — 관리자가 보는 중에도 정의자 함수로 바꾼다
+      if (name === '저절로 바뀐 것') {
+        expect(within(panel).getByRole('switch').matches(':disabled'), name).toBe(false)
+        continue
+      }
       if (name === '처방코드') expect(openFields(panel), name).toContain('코드나 이름으로 찾기')
       else if (name === '차트 줄임말') expect(within(panel).getByRole('button', { name: '+ 줄 더하기' }).matches(':disabled'), name).toBe(false) // 줄이 없는 의원: 칸 대신 줄 더하기
       else expect(openFields(panel).length, name).toBeGreaterThan(0)
     }
+    // 저장 줄은 '저절로 바뀐 것'(누르면 바로 저장)만 없고 다른 묶음에는 있다
+    fireEvent.click(tabs[0]!)
     expect(within(phrasesRegion()).getByRole('button', { name: '저장' })).toBeTruthy()
   })
 

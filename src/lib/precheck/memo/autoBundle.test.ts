@@ -6,7 +6,8 @@ import { buildFirst, readEvidence, type Draft, type FieldSet } from './autoBuild
 import { BUNDLE_RULES, bundleDrafts } from './autoBundle'
 import { autoLearnId, blockKey, isLearnPath, learnPath, setAt } from './autoFields'
 import { evidenceVisits, measure, type AutoEngine } from './autoMeasure'
-import { emptyState, revertChange } from './autoState'
+import { applyPending, emptyState, revertChange } from './autoState'
+import { tuneLoad } from './autoTune'
 import { createMemoEngine, neutralPhrases, validatePhrases } from './index'
 import { applyLearned, slotWords } from './learn'
 import type { LearnRule, LineFact, Phrases } from './types'
@@ -373,5 +374,42 @@ describe('AC-10717.2 글자로 남은 좌우 · 레벨 · 부위 값', () => {
     const rules = rulesOf(draft)
     expect(rules.some((rule) => /연골주사/.test(rule.to))).toBe(false)
     expect(rules.every((rule) => !/(^|\s)(Rt|Lt|Both)(\s|$)/i.test(rule.to))).toBe(true)
+  })
+})
+
+// 2026-12-10 독립 검토: 칸이 아닌 숫자(K-L 등급)가 학습 줄에 글자로 굳어 다른 등급 진료에 쓰이던 것
+/** 연골주사 묶음: 차트 KLG 2/2 진료 10번 · 3/3 진료 2번, 비트는 'K-L grade {등급}'(숫자 하나) */
+const gradeCart: Make = (i) => {
+  const grade = i % 5 === 4 ? 3 : 2
+  return {
+    lines: ['Rt knee OA', `KLG ${grade}/${grade}`, '하이알 Rt knee 1차', 'Rt FNB', 'Rt SNB'],
+    rx: [rx('KK090'), rx('X89', '하이알주'), rx('LA274'), rx('LA272')],
+    bit: `Rt 슬관절 연골주사 1회차 , FNB, SNB 시행함\nK-L grade ${grade}`,
+  }
+}
+const gradeClinic = () => [...rows('p', 16, 6, pdnb), ...rows('m', 12, 4, mbb), ...rows('k', 12, 5, gradeCart)]
+const digitsOf = (text: string) => text.replace(/\{[^}]+\}/g, ' ').match(/\d+/g) ?? []
+
+describe('AC-10717.2 학습 줄에 굳은 숫자', () => {
+  it('AC-10717.2 to · after에 from에 없는 숫자(K-L 등급)가 글자로 있는 묶음 학습은 만들지 않는다', () => {
+    const drafts = draftsOf(gradeClinic(), setAt(clinic(), '/TPL/klg', 'K-L grade {KL1}/{KL2}'))
+    const rules = drafts.flatMap(rulesOf)
+    for (const rule of rules) {
+      const have = new Set(digitsOf(rule.from))
+      expect([...digitsOf(rule.to), ...digitsOf(rule.after)].filter((n) => !have.has(n)), `${rule.from} → ${rule.to}`).toEqual([])
+    }
+    expect(rules.some((rule) => /K-L grade \d/.test(rule.to))).toBe(false)
+  })
+  it('AC-10717.2 지금 틀로 다듬기(AC-10717.4 · .5)를 넣은 뒤에도 등급 3 진료 메모에 등급 2가 쓰이지 않는다', async () => {
+    let phrases = setAt(clinic(), '/TPL/klg', 'K-L grade {KL1}/{KL2}')
+    phrases = setAt(phrases, '/TPL/sentence', '{좌우} {시술목록} 시행함')
+    phrases = setAt(phrases, '/TPL/mark', '')
+    const month = monthOf(gradeClinic())
+    const engine = realEngine(month)
+    const tune = await tuneLoad({ month, phrases, state: emptyState(), on: true, today: TODAY, forbidden: [], stop: () => false }, engine)
+    const out = engine.render(applyPending(phrases, { ...emptyState(), pending: tune.pending }, TODAY).phrases)
+    const threes = month.visits.filter((visit) => visit.lines[1] === 'KLG 3/3')
+    expect(threes.length).toBe(2)
+    for (const visit of threes) expect(out.get(visit.key) ?? '', visit.key).not.toContain('K-L grade 2')
   })
 })

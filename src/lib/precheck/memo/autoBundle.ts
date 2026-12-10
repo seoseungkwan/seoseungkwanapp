@@ -47,6 +47,17 @@ export type BundleInput = {
 const memoLines = (text: string) => normMemo(text).split('\n').filter(Boolean)
 /** 글에 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남았나(AC-10717.2) */
 const frozen = (text: string, words: SlotWords): boolean => !!text && toPattern(text, words) !== text
+/** 글 속 숫자: 칸 `{…}`을 빼고 아라비아 숫자 묶음, K-L · grade 줄이면 로마 숫자 I~IV 낱말도 */
+const numbersOf = (text: string): string[] =>
+  text
+    .replace(/\{[^}]+\}/g, ' ')
+    .split('\n')
+    .flatMap((line) => [...(line.match(/\d+/g) ?? []), ...(/k-?l|grade/i.test(line) ? (line.match(/\b(?:IV|I{1,3})\b/g) ?? []) : [])])
+/** 학습 줄 to · after에 from에 없는 숫자가 글자로 있나 — 진료마다 다른 값(K-L 등급 등)이 굳어 다른 진료에 쓰인다(AC-10717.2) */
+const newNumber = (rule: Pick<AutoRule, 'from' | 'to' | 'after'>): boolean => {
+  const have = new Set(numbersOf(rule.from))
+  return [rule.to, rule.after].some((text) => numbersOf(text ?? '').some((n) => !have.has(n)))
+}
 /** 메모 줄마다 toPattern(좌우 · 레벨 · 부위 값을 칸으로) */
 const patternOf = (text: string, words: SlotWords) =>
   memoLines(text)
@@ -160,6 +171,8 @@ export function bundleDrafts(input: BundleInput): Draft[] {
     if (!kept.length || badText(kept, forbidden)) continue
     // 칸이 되지 못한 좌우 · 레벨 · 부위 값이 글자로 남은 학습은 다른 쪽 · 다른 레벨 진료에 틀린 값을 쓴다(AC-10717.2)
     if (kept.some((rule) => frozen(rule.to, words) || frozen(rule.after, words))) continue
+    // 칸이 아닌 숫자(K-L 등급 등)가 글자로 굳은 학습도 다른 진료에 틀린 값을 쓴다(AC-10717.2, 2026-12-10 독립 검토)
+    if (kept.some(newNumber)) continue
     const rules: LearnRule[] = []
     for (const row of kept) {
       const id = autoLearnId(row, [...learned, ...taken, ...rules])

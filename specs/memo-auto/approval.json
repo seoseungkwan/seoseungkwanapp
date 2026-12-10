@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "memo-auto",
-  "approved_at": "2026-12-10T02:46:56Z",
+  "approved_at": "2026-12-10T03:05:46Z",
   "approved_via": "auto",
   "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
-  "spec_sha256": "3425c2aa025f34c2da3dccc3274d9be73c9107b47371174ad2fc8a237400bbd3",
+  "spec_sha256": "12bdccc148403868c3bfd28e11067408381d15b0de5f023f2dd63a20f099f047",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -40,6 +40,7 @@
     "src/components/settings/phrases/BasicTab.tsx",
     "src/components/settings/phrases/constants.ts",
     "src/components/settings/phrases/fieldPlace.test.ts",
+    "src/components/settings/viewMode.test.tsx",
     "src/googleLinkDocs.test.ts",
     "src/lib/errors.test.ts",
     "src/lib/errors.ts",
