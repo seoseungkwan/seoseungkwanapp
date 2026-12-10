@@ -879,6 +879,12 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '지난 메모를 불러오지 못했어요',
     fix: '[다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
   },
+  // 메모 설정 저절로 맞추기 기록(claim_memo_auto)을 읽거나 저장하지 못함(specs/memo-auto design.md 11-6, AC-10708.5).
+  // 청구 탭 띠의 [되돌리기] · 물음 답, 설정 [저절로 바뀐 것]의 오류 카드. 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
+  'E-MEMO-AUTO-FAILED': {
+    what: '메모 설정 저절로 맞추기 기록을 읽거나 저장하지 못했어요',
+    fix: '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
+  },
 }
 
 /**

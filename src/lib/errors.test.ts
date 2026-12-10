@@ -221,6 +221,7 @@ const ALL_CODES = [
   'E-ANNOUNCE-DOWNLOAD-FAILED',
   'E-ANNOUNCE-DELETE-FAILED',
   'E-MEMO-BOOK-FAILED',
+  'E-MEMO-AUTO-FAILED',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2304,8 +2305,9 @@ describe('AC-10504.6 지난 메모 읽기 오류 번호', () => {
     expect(errorInfo('E-MEMO-BOOK-FAILED')).toEqual(MEMO_BOOK['E-MEMO-BOOK-FAILED'])
   })
 
-  it('AC-10504.6: 이 명세가 더하는 번호는 이것 하나뿐이다(E-MEMO- 번호는 지금 E-MEMO-NO-SETTINGS와 이것 둘), 그 밖 번호 수는 그대로다', () => {
-    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-MEMO-')).sort()).toEqual(['E-MEMO-BOOK-FAILED', 'E-MEMO-NO-SETTINGS'])
+  // memo-auto(specs/memo-auto design.md 11-6)가 E-MEMO-AUTO-FAILED 하나를 더해 E-MEMO- 번호는 셋이 됐다
+  it('AC-10504.6: 이 명세가 더하는 번호는 이것 하나뿐이다(E-MEMO- 번호는 E-MEMO-NO-SETTINGS · 이것 · memo-auto의 E-MEMO-AUTO-FAILED), 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-MEMO-')).sort()).toEqual(['E-MEMO-AUTO-FAILED', 'E-MEMO-BOOK-FAILED', 'E-MEMO-NO-SETTINGS'])
     expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
   })
 
@@ -2314,5 +2316,30 @@ describe('AC-10504.6 지난 메모 읽기 오류 번호', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     expect(union).toContain("'E-MEMO-BOOK-FAILED'")
+  })
+})
+
+// 메모 설정 저절로 맞추기 기록 읽기 · 저장 실패(specs/memo-auto design.md 11-6). 청구 탭 띠 · 설정 [저절로 바뀐 것]의 오류 카드
+const MEMO_AUTO = {
+  'E-MEMO-AUTO-FAILED': { what: '메모 설정 저절로 맞추기 기록을 읽거나 저장하지 못했어요', fix: '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.' },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-10708.5 메모 설정 저절로 맞추기 오류 번호', () => {
+  it('AC-10708.5: E-MEMO-AUTO-FAILED는 번호가 있고 무엇이 · 어떻게 고치나가 design.md 11-6 글자 그대로다', () => {
+    expect(isErrorCode('E-MEMO-AUTO-FAILED')).toBe(true)
+    expect(ALL_CODES).toContain('E-MEMO-AUTO-FAILED')
+    expect(errorInfo('E-MEMO-AUTO-FAILED')).toEqual(MEMO_AUTO['E-MEMO-AUTO-FAILED'])
+  })
+
+  it('AC-10708.5: 이 기능의 새 오류 번호는 이것 하나뿐이다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-MEMO-AUTO'))).toEqual(['E-MEMO-AUTO-FAILED'])
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-10708.5: 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    expect(union).toContain("'E-MEMO-AUTO-FAILED'")
   })
 })

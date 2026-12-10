@@ -5,8 +5,9 @@ import type { ClaimDayCountRow } from '@/types/db'
 import type { ErrorCode } from '@/types/errors'
 import type { DateRange } from '@/types/dates'
 import type { MemoBook } from '@/types/memoBook'
+import type { BuildResult, MemoAutoState, TuneResult, ValueKind } from '@/types/memoAuto'
 import type { AutoRule, LearnDraftLine, SlotWords, StyleChange } from '@/lib/precheck/memo/learn'
-import type { LearnKind, LearnRule, LearnWait } from '@/lib/precheck/memo/types'
+import type { LearnKind, LearnRule, LearnWait, Phrases } from '@/lib/precheck/memo/types'
 
 /** 결과 등급(원본 grade) */
 export type Grade = '확인필요' | '알림' | '참고'
@@ -367,6 +368,8 @@ export type HandStats = { need: number; learned: number; edited: number }
  * sameVisit = 이 진료가 이미 만든 후보의 열쇠, valueOnly = 값만 고쳐 학습하지 않은 줄 수, lines = 띠 '줄 보기'(그 진료 글, 화면에만).
  * 11-29 오후(design.md 11-4, 있을 때만 싣는다): reverted = 원래 글로 되돌려 끌 학습 번호(비지 않을 때만), autoOff = 저절로 학습이 꺼져 학습할 수 있는 줄을 학습하지 않음(참일 때만, 회색 띠).
  * 옛 칸 add·update는 TASK-7이 화면을 새 칸으로 옮긴 뒤 지웠다(줄 고침은 seen으로만 온다)
+ * memo-auto(design.md 7절, 있을 때만 싣는다): ask = 저절로 맞추기가 켜져 있을 때 후보(seen) 대신 싣는 '앞으로도 이렇게' 물음 재료(지금 학습할 줄, 번호 · 날짜 없음),
+ * valueKinds = 값만 고친 줄의 다른 칸 종류(좌우 · 부위 · 레벨 · 약)
  */
 export type LearnAutoMessage = {
   type: 'learnAuto'
@@ -381,6 +384,8 @@ export type LearnAutoMessage = {
   lines?: LearnLineView[]
   reverted?: string[]
   autoOff?: boolean
+  ask?: AutoRule[]
+  valueKinds?: ValueKind[]
 }
 /** 학습 띠 '줄 보기' 한 줄(claim-memo-tune AC-9408.1): 할 일과 그 진료의 옛 줄·새 줄 글. 환자 글자가 있어 화면에만 둔다 */
 export type LearnLineView = { kind: LearnKind; old: string; new: string }
@@ -513,6 +518,14 @@ export type PrecheckFromScreen =
    * autoLearn은 병원 문구의 memoRules.autoLearn이고 그 칸이 있을 때만 싣는다(REQ-9415, 없으면 켬)
    */
   | { type: 'learnRules'; learned: LearnRule[]; learnWait: LearnWait[]; autoLearn?: boolean }
+  /**
+   * 메모 설정 저절로 맞추기(specs/memo-auto design.md 7절): memoAutoOn = 켜고 끄기 표시(다음 메모부터, 답 없음),
+   * memoAutoBuild = 처음 만들기(since = 우리 프로그램이 메모를 넣기 시작한 날), memoAutoTune = 다듬기 · 재기. 둘의 답은 같은 type 하나이고 ask · load는 물을 때 보낸 그대로다.
+   * 새 loadStart는 진행 중인 만들기 · 다듬기를 멈춘다(답은 ok: false)
+   */
+  | { type: 'memoAutoOn'; on: boolean }
+  | { type: 'memoAutoBuild'; ask: number; load: number; phrases: Phrases | null; state: MemoAutoState | null; since: string | null; today: string }
+  | { type: 'memoAutoTune'; ask: number; load: number; phrases: Phrases | null; state: MemoAutoState | null; on: boolean; today: string }
 
 /** Worker → 통로 포트: 도우미에 보낼 글자(design.md 6-1). 화면을 지나지 않는다. 결과는 포트로 {type: 'sent', ticket, ok, …} */
 export type PrecheckToPort = { type: 'send'; ticket: number; cmd: 'store.save' | 'bit.input'; payload: string }
@@ -555,3 +568,8 @@ export type PrecheckToScreen =
   | { type: 'firstLearn'; total: number; kinds: FirstLearnKind[] }
   | { type: 'learnUsed'; ids: string[]; dropWaits?: string[] }
   | { type: 'drugHole'; visitKey: string; ok: boolean; ask?: DrugHoleAsk }
+  // 메모 설정 저절로 맞추기(specs/memo-auto design.md 7절): 만들기 · 다듬기 답. 결과에는 틀 글 · 숫자만 있고 차트 원문 · 이름 · 차트번호 · 진료 날짜는 없다
+  | { type: 'memoAutoBuild'; ask: number; load: number; ok: true; result: BuildResult }
+  | { type: 'memoAutoBuild'; ask: number; load: number; ok: false }
+  | { type: 'memoAutoTune'; ask: number; load: number; ok: true; result: TuneResult }
+  | { type: 'memoAutoTune'; ask: number; load: number; ok: false }
