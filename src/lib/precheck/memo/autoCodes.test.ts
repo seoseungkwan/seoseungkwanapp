@@ -221,12 +221,18 @@ describe('AC-10721.7 회차 조각이 있는 약(콘쥬란)', () => {
     const month = conjuranHospital()
     const draft = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })!
     const sets = draft.sets as readonly FieldSet[]
-    expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toEqual({ n: '콘쥬란', k: 'drug', rg: null, cartilage: true, cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차' })
+    expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toEqual({ n: '콘쥬란', k: 'drug', rg: null, cartilage: true, cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차\nK-L Grade (II/II)' })
     const phrases = sets.reduce((acc, set) => setAt(acc, set.path, set.after), clinic())
     const ours = realEngine(month).render(phrases).get('v01') ?? ''
     expect(ours).toContain('슬관절 콘쥬란 2회차')
     expect(ours).not.toContain('[코드 확인')
     expect(ours).not.toContain('[약 확인')
+  })
+  it('AC-10721.7: K-L 줄이 환자마다 다르면 문구에 붙이지 않는다', () => {
+    const month = conjuranHospital()
+    month.visits.forEach((visit, i) => (visit.memosInBit = [visit.memosInBit[0]!.replace('(II/II)', i % 2 ? '(III/III)' : '(II/II)')]))
+    const sets = cartilageDrugDraft({ evidence: codeEvidence(month), phrases: clinic() })!.sets as readonly FieldSet[]
+    expect(sets.find((set) => set.path === '/CODEMAP/CONJ')!.after).toMatchObject({ cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차' })
   })
   it('AC-10721.7: 회차 조각이 없는 다른 약은 고르지 않는다', () => {
     const month = conjuranHospital()

@@ -122,11 +122,18 @@ describe('AC-10721 옮길 때 이유 글 · 끝 표시 떼기, 시술 칸 없으
     expect(render(base('{차트시술}'), [row]).get('s')).toBe('Rt  PDNB C6,7 SSNB, ANB , 신경간내 주사 시행함')
   })
 
-  it('AC-10721.4: 연골주사 날은 차트 줄을 옮기지 않고 틀이 빈 글일 때처럼 그린다', () => {
+  it('AC-10721.4: 연골주사 날은 차트 줄을 옮기지 않고 엔진 줄로 한 문장(연골주사 먼저 · 차트의 시행함, 확인 표시는 뒤)', () => {
     const row: Row = { key: 'c', lines: ['무릎 통증', 'x-ray) both knee OA kl grade 2/2', '연골주사 BOTH knee IA injection 비엠히알주 2차 관절강내 주사 시행함', 'BOTH FNB, SNB 시행함'], rx: [rx('KK090'), rx('BMHA', '비엠히알주'), rx('LA274'), rx('LA272')] }
     const out = render(base('{차트시술}'), [row]).get('c') ?? ''
-    expect(out).toBe(render(base(''), [row]).get('c'))
-    expect(out).toContain('연골주사 2회차')
+    expect(out).not.toContain('관절강내 주사')
+    expect(out).toMatch(/^[^,\n]*연골주사 2회차, /)
+    expect(out).toBe('양측 슬관절 강내 연골주사 2회차, FNB, SNB 시행함 [코드 확인: 비엠히알주]')
+  })
+  it('AC-10721.4: 연골주사 약 문구에 K-L 줄이 있으면 문장 다음 줄에 둔다(콘쥬란)', () => {
+    let p = setAt(base('{차트시술}'), '/CODEMAP/CONJ', { n: '콘쥬란', k: 'drug', rg: null, cartilage: true, cartilageMemo: '{좌우} 슬관절 콘쥬란 {회차}회차\nK-L Grade (II/II)' })
+    for (const proc of ['KK090', 'LA272', 'LA274']) p = setAt(p, `/procedureDrugs/${proc}/콘쥬란`, { use: 'exclude' })
+    const row: Row = { key: 'k', lines: ['무릎 통증', 'Rt knee IA injection 콘쥬란 3차 관절강내 주사 시행함', 'Rt FNB, SNB 시행함'], rx: [rx('KK090'), rx('CONJ', '콘쥬란(CONJURAN)'), rx('LA274'), rx('LA272')] }
+    expect(render(p, [row]).get('k')).toMatch(/^\S+ 슬관절 콘쥬란 3회차, FNB, SNB 시행함\nK-L Grade \(II\/II\)$/)
   })
   it('AC-10721.2: 시행 문장 두 줄은 이유 글을 떼고 한 문장으로 잇는다(적기 줄은 뺀다)', () => {
     const row: Row = { key: 'j', lines: ['괜찮아지고 있다', 'ESWT 는 효과가 좋다', '요추부 압통과 하지 방사통으로 C-arm guide하 LT MBB L4-5-S1, PDNB 시행함(t)', '환측 굴곡/신전근 부위 근막통 동반되어 신경간내주사 시행함', '3일후 3차 주사 치료'], rx: spine }

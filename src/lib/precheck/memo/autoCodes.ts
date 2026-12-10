@@ -1,5 +1,5 @@
 import type { ClaimMonth, RxLine } from '@/types/precheck'
-import { enough, type Draft, type FieldSet } from './autoBuild'
+import { enough, share, type Draft, type FieldSet } from './autoBuild'
 import { fieldPath } from './autoFields'
 import type { AutoEngine, Evidence } from './autoMeasure'
 import { cartilageDrugNamed } from './engine'
@@ -117,6 +117,10 @@ export function unusedCodeDraft(input: { evidence: readonly Evidence[]; phrases:
 /** 연골주사 틀의 {좌우} 자리에 오는 말 */
 const SIDE_WORD = /(?<![A-Za-z가-힣])(?:Rt|Lt|Both|RT|LT|BOTH|rt|lt|both|우측|좌측|양측)\.?(?![A-Za-z가-힣])/
 const ROUND_WORD = /\d+(\s*회차)/
+/** K-L 줄(엔진 문장 모드와 같은 알아보기) */
+const KL_LINE = /^K-?L\s*grade/i
+/** K-L 줄은 그 코드 진료의 이만큼(%) 넘게 똑같아야 붙인다 */
+const KL_SHARE = 90
 /** 연골주사 문구 길이 한계 */
 const SHAPE_MAX = 60
 
@@ -146,12 +150,30 @@ function roundShape(bit: string, short: string, named: boolean): string | null {
 }
 
 type Seen = { visits: Set<string>; charts: Set<string> }
-type CartTally = Tally & { named: boolean; procs: Set<string>; shapes: Map<string, Seen> }
+type CartTally = Tally & { named: boolean; procs: Set<string>; shapes: Map<string, Seen>; kls: Map<string, Seen> }
+
+/** 셈에 진료 하나 더하기 */
+function count(map: Map<string, Seen>, key: string, visit: { key: string; chart: string }) {
+  const seen = map.get(key) ?? { visits: new Set(), charts: new Set() }
+  seen.visits.add(visit.key)
+  seen.charts.add(visit.chart)
+  map.set(key, seen)
+}
+
+/** 비트 메모의 K-L 줄(빈칸 하나로). 없으면 null */
+function klLine(bit: string): string | null {
+  const line = bit.split('\n').map((row) => row.replace(/\s+/g, ' ').trim()).find((row) => KL_LINE.test(row))
+  return line && line.length <= SHAPE_MAX ? line : null
+}
 
 /** 가장 많은 회차 틀: 진료 3번 · 환자 2명 이상이고 그 코드 진료의 절반 넘게면. 없으면 null */
 function topShape(item: CartTally): string | null {
-  const [top] = [...item.shapes.entries()].sort((a, b) => b[1].visits.size - a[1].visits.size || a[0].localeCompare(b[0]))
-  return top && enough(top[1].visits.size, top[1].charts.size) && top[1].visits.size * 2 > item.visits.size ? top[0] : null
+  const most = (map: Map<string, Seen>) => [...map.entries()].sort((a, b) => b[1].visits.size - a[1].visits.size || a[0].localeCompare(b[0]))[0]
+  const top = most(item.shapes)
+  if (!top || !enough(top[1].visits.size, top[1].charts.size) || top[1].visits.size * 2 <= item.visits.size) return null
+  // 그 코드 진료 거의 모두(90% 이상)가 똑같은 K-L 줄을 쓰면 다음 줄로 붙인다. 환자마다 다르면 붙이지 않는다
+  const kl = most(item.kls)
+  return kl && enough(kl[1].visits.size, kl[1].charts.size) && share(kl[1].visits.size, item.visits.size, KL_SHARE) ? `${top[0]}\n${kl[0]}` : top[0]
 }
 
 /**
@@ -174,17 +196,14 @@ export function cartilageDrugDraft(input: { evidence: readonly Evidence[]; phras
       const name = String(row.name ?? '').trim() || String(saved?.n ?? '').trim()
       const short = coreOf(name) || row.code.trim()
       const named = cartilageDrugNamed(name) || cartilageDrugNamed(String(saved?.n ?? ''))
-      const item = tally.get(key) ?? { code: row.code.trim(), key, name, short, named, visits: new Set(), charts: new Set(), said: 0, procs: new Set(), shapes: new Map() }
+      const item = tally.get(key) ?? { code: row.code.trim(), key, name, short, named, visits: new Set(), charts: new Set(), said: 0, procs: new Set(), shapes: new Map(), kls: new Map() }
       item.visits.add(visit.key)
       item.charts.add(visit.chart)
       if (wordsOf(row).some((word) => said.includes(word))) item.said++
       const shape = roundShape(bit, short, named)
-      if (shape) {
-        const counted = item.shapes.get(shape) ?? { visits: new Set(), charts: new Set() }
-        counted.visits.add(visit.key)
-        counted.charts.add(visit.chart)
-        item.shapes.set(shape, counted)
-      }
+      if (shape) count(item.shapes, shape, visit)
+      const kl = klLine(bit)
+      if (kl) count(item.kls, kl, visit)
       for (const other of visit.rx) {
         const proc = procKey(phrases, other.code)
         if (proc) item.procs.add(proc)

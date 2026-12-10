@@ -1950,6 +1950,32 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     return lines.map((line, i) => (i < lines.length - 1 ? line.replace(COPY_DONE_END, '') : line)).join(', ')
   }
 
+  /**
+   * {차트시술} 틀의 연골주사 날 한 문장(AC-10721.4): 연골주사 줄 먼저, 나머지 시술 줄 뒤에 ', '로(줄 끝 '시행(함)'은 떼고),
+   * 차트 '시행' 줄의 마지막 끝맺음을 문장 끝에, K-L 줄은 다음 줄에(그날 연골주사 약 문구에 K-L 줄이 있으면 그 줄만). 시술 줄이 없으면 빈 글
+   */
+  function araSentence(v: MemoVisit, body: string): string {
+    const mark = text(markOf()).trim()
+    const strip = (line: string) => (mark && line.startsWith(mark) ? line.slice(mark.length).trim() : line)
+    const lines = body.split('\n').map((line) => strip(line.trim())).filter(Boolean)
+    const isKl = (line: string) => /^K-?L\s*grade/i.test(line)
+    const own = cartilageDrugs(v).flatMap((row) => ownTemplate(row).split('\n')).map((line) => line.trim()).filter(isKl)
+    const kl = [...new Set(lines.filter(isKl).filter((line) => !own.length || own.includes(line)))]
+    const pieces = new Set([...cartilageOut].flatMap((line) => line.split('\n')).map((line) => strip(line.trim())))
+    const isCart = (line: string) => pieces.has(line) || /\d+\s*회차|\[회차 확인\]/.test(line)
+    const rest = lines.filter((line) => !isKl(line))
+    const items = [...rest.filter(isCart), ...rest.filter((line) => !isCart(line))]
+      .map((line) => line.replace(/\s*시행(?:함|하였음|했음|하였다)?\s*[.。]?$/, '').trim())
+      .filter(Boolean)
+    if (!items.length) return ''
+    const endings = (v.items || [])
+      .map((item) => text(item.raw).replace(/\s*#.*$/, '').trim())
+      .filter((line) => /시행/.test(line))
+      .map((line) => (line.match(/시행(?:함|하였음|했음|하였다)?\.?$/) || [''])[0])
+    const ending = endings.filter(Boolean).at(-1) ?? ''
+    return [styleSides(items.join(', ') + (ending ? ` ${ending}` : '')), ...kl].join('\n')
+  }
+
   function sentenceMemo(v: MemoVisit, body: unknown, reasons: string[]): string {
     const mark = text(markOf()).trim()
     const lines = text(body).split('\n').map((line) => line.trim()).filter(Boolean).map((line) => (mark && line.startsWith(mark) ? line.slice(mark.length).trim() : line))
@@ -2155,6 +2181,13 @@ export function createMemoEngine(phrases: Phrases, tables: MemoTables) {
     const body = TPL.levelTight === true ? tightLevels(formatLevels(base)) : formatLevels(base)
     // {차트시술} 틀인데 시술 줄이 없는 진료는 줄마다 그린다(빈 메모 방지, AC-10720.1)
     const copies = copiesChart()
+    // {차트시술} 틀의 연골주사 날은 엔진 줄로 한 문장(AC-10721.4)
+    const ara = copies && rxHasAra(v) ? araSentence(v, body) : ''
+    if (ara) {
+      const sentence = gapify([ara, ...checks, ...pl].filter((x) => String(x).trim()).join(TPL.lineJoin === 'oneLine' ? ' ' : '\n'))
+      noteFacts(v, sentence, null)
+      return sentence
+    }
     if (String(TPL.sentence || '').trim() && (!copies || chartProcText(v))) {
       // 차트 글을 그대로 옮긴 문장에는 좌우 표기 모양을 입히지 않는다
       const said = sentenceMemo(v, body, [])
