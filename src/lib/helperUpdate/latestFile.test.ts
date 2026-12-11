@@ -71,7 +71,7 @@ describe('REQ-10811 사이트의 새 판 알림 파일 (public/helper-update/lat
     expect(shapeProblems({ ...good, version: 'v0.19.0' }, prefix)).not.toEqual([])
   })
 
-  it('AC-10811.2 LATEST_HELPER가 스스로 바뀌는 첫 판(AUTO_HELPER) 이상이면 파일이 있고, 판이 LATEST_HELPER와 같고, 모양이 AC-10808.2와 같다', () => {
+  it('AC-10811.2 AC-11203.3 LATEST_HELPER가 스스로 바뀌는 첫 판(AUTO_HELPER) 이상이면 파일이 있고, 판이 LATEST_HELPER와 같고, 모양이 AC-10808.2와 같다', () => {
     const file = path.join(ROOT, LATEST_FILE)
     const required = atLeast(LATEST_HELPER, AUTO_HELPER)
     if (!existsSync(file)) {
