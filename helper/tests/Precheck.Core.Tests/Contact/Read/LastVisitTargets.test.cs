@@ -237,17 +237,67 @@ public class LastVisitTargetsTests
         // 센 접수·환자 셈·마지막 진료 처방 조건은 장기 미방문 SQL 글 그대로(오늘 0시 → 내일 0시, Lapsed → LastVisits만 다름)
         Assert.Equal(Between(lapsed, "WITH AllVisits AS (", "), Lapsed AS (").Replace("@today", "@until"), Between(sql, "WITH AllVisits AS (", "), LastVisits AS ("));
         Assert.Equal(Between(lapsed, "LastRx AS (", ") SELECT ").Replace("FROM Lapsed l", "FROM LastVisits l"), Between(sql, "LastRx AS (", ") SELECT "));
-        Assert.Contains("LastRx AS ( SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq FROM LastVisits l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId "
+        Assert.Contains("LastRx AS ( SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq FROM LastVisits l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId "
             + "WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>'' )", sql, StringComparison.Ordinal);
 
         // 칸 차례: 차트번호·마지막 내원일·날 수·처방코드·처방 이름(그날 쓰던 SeeMst 이름)
         Assert.Contains(") SELECT l.PatientId,l.LastDay,l.Days, UPPER(RTRIM(x.OdrCod)) RxCode, "
             + "(SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName "
-            + "FROM LastVisits l LEFT JOIN LastRx x ON x.PatientId=l.PatientId ORDER BY ", sql, StringComparison.Ordinal);
+            + "FROM LastVisits l LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId ORDER BY ", sql, StringComparison.Ordinal);
         Assert.EndsWith("ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq", sql, StringComparison.Ordinal);
         Assert.Equal(1, Count(sql, "d.DepHspNum=@hospital"));
         Assert.NotEqual(ListSql.LapsedSql, ListSql.LastVisitSql);
     }
+
+    // ── spec list-sql-speed REQ-11202: 마지막 내원 SQL도 환자마다 다시 묶지 않게 ─────────────
+
+    [Fact(DisplayName = "AC-11202.1 lastvisit SQL 이음: LastVisits↔AllVisits는 INNER HASH JOIN, 처방 OdrInf는 INNER LOOP JOIN, 끝 SELECT의 LastRx는 LEFT HASH JOIN")]
+    public void LastVisitSqlJoinHints()
+    {
+        var sql = Squash(ListSql.LastVisitSql);
+
+        Assert.Contains("FROM LastVisits l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId ", sql, StringComparison.Ordinal);
+        Assert.Contains("FROM LastVisits l LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId ORDER BY ", sql, StringComparison.Ordinal);
+        Assert.Equal(2, Count(sql, "HASH JOIN"));
+        Assert.Equal(1, Count(sql, "LOOP JOIN"));
+    }
+
+    [Fact(DisplayName = "AC-11202.2 lastvisit SQL: 이음 낱말 셋을 되돌리면 운영 판(dda9a3b0) 글과 한 글자도 같다")]
+    public void LastVisitSqlSameAsLiveButHints()
+    {
+        var sql = ListSql.LastVisitSql;
+        var reverted =
+        sql.Replace("INNER HASH JOIN AllVisits v", "JOIN AllVisits v").Replace("INNER LOOP JOIN dbo.OdrInf o", "JOIN dbo.OdrInf o").Replace("LEFT HASH JOIN LastRx x", "LEFT JOIN LastRx x").Replace("\r\n", "\n");
+        Assert.Equal(LiveLastVisitSql.Replace("\r\n", "\n"), reverted);
+        Assert.Equal(ListSql.ParametersOf(ListSql.LastVisitSql).Select(p => p.Name), new[] { "@from", "@to", "@until", "@hospital" });
+    }
+
+    /// <summary>2026-12-11 운영 판(dda9a3b0)의 ListSql.LastVisitSql 글 그대로(list-sql-speed 전)</summary>
+    private const string LiveLastVisitSql = @"WITH AllVisits AS (
+ SELECT c.OcmNum VisitId,NULLIF(RTRIM(c.OcmChtNum),'') PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmAcpDtm VisitDtm
+ FROM dbo.OcmInf c
+ WHERE c.OcmAcpDtm<@until AND c.OcmPatTyp='O'
+   AND c.OcmComStt IN ('WN','HN','TN','PN') AND c.OcmRsuYon<>'O'
+   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)
+), Patients AS (
+ SELECT PatientId,MAX(VisitDay) LastDay,COUNT(DISTINCT VisitDay) Days
+ FROM AllVisits WHERE PatientId IS NOT NULL GROUP BY PatientId
+), LastVisits AS (
+ SELECT PatientId,LastDay,Days FROM Patients WHERE LastDay BETWEEN @from AND @to
+), LastRx AS (
+ SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq
+ FROM LastVisits l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
+ JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>''
+)
+SELECT l.PatientId,l.LastDay,l.Days,
+ UPPER(RTRIM(x.OdrCod)) RxCode,
+ (SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte
+  ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName
+FROM LastVisits l
+LEFT JOIN LastRx x ON x.PatientId=l.PatientId
+ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
     [Fact(DisplayName = "AC-9714.1 lastvisit SQL은 이름·전화·주민번호를 읽지 않는다: PbsInf·RsvInf 없음, 접수·처방·처방 이름 칸만, 주소·메모·생일 없음")]
     public void ReadsNoNameOrPhone()

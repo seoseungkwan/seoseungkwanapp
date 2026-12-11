@@ -84,6 +84,18 @@ describe('REQ-2801 도우미 예약·장기 미방문 읽기 (C# Precheck.Core.T
     expectAc('AC-2801.3')
   })
 
+  it('AC-11201.1 장기 미방문 SQL 이음: Lapsed↔AllVisits INNER HASH JOIN · 처방 INNER LOOP JOIN · 끝 LastRx LEFT HASH JOIN (spec list-sql-speed)', () => {
+    expectAc('AC-11201.1')
+  })
+
+  it('AC-11201.2 장기 미방문 SQL: 이음 낱말 셋을 되돌리면 운영 판(dda9a3b0) 글과 한 글자도 같다', () => {
+    expectAc('AC-11201.2')
+  })
+
+  it('AC-11201.3 같은 가짜 DB 답이면 장기 미방문 답(rows · 오류 번호)은 지금과 같다 — AC-2801.3 답 시험이 그대로 통과', () => {
+    expectAc('AC-2801.3')
+  })
+
   it('AC-2801.4 전화는 휴대전화 → 집 전화 → 빈 글(앞뒤 빈칸 뺌), 주민번호·주소·메모는 읽지 않는다', () => {
     expectAc('AC-2801.4')
   })

@@ -37,4 +37,17 @@ describe('REQ-9714 도우미 contact.targets lastvisit 마지막 내원 줄 (C# 
   it('AC-9714.2 틀린 기간(to > 오늘·from > to·1,100일 넘음)은 비트를 건드리지 않고 E-HELPER-BAD-MESSAGE, 300,000줄 넘음은 E-BIT-READ-FAILED, SQL은 허용 목록 글자 그대로만', () => {
     expectAc('AC-9714.2')
   })
+
+  it('AC-11202.1 lastvisit SQL 이음: LastVisits↔AllVisits INNER HASH JOIN · 처방 INNER LOOP JOIN · 끝 LastRx LEFT HASH JOIN (spec list-sql-speed)', () => {
+    expectAc('AC-11202.1')
+  })
+
+  it('AC-11202.2 lastvisit SQL: 이음 낱말 셋을 되돌리면 운영 판(dda9a3b0) 글과 한 글자도 같다', () => {
+    expectAc('AC-11202.2')
+  })
+
+  it('AC-11202.3 같은 가짜 DB 답이면 마지막 내원 답은 지금과 같다 — AC-9714.1 · AC-9714.2 답 시험이 그대로 통과', () => {
+    expectAc('AC-9714.1')
+    expectAc('AC-9714.2')
+  })
 })

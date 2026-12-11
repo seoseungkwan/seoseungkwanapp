@@ -18,7 +18,9 @@ namespace Precheck.Core.Contact;
 /// </summary>
 public static class ListSql
 {
-    /// <summary>명단 SQL 시간 제한. 장기 미방문은 모든 내원 내력을 훑는다(원래 도구와 같음).</summary>
+    /// <summary>명단 SQL 시간 제한. 장기 미방문은 모든 내원 내력을 훑는다(원래 도구와 같음).
+    /// 장기 미방문 · 마지막 내원 SQL은 이음 세 곳에 HASH · LOOP를 적는다(spec list-sql-speed): SQL Server가 명단 환자 수를 1명으로 어림해
+    /// 환자마다 묶기 전체를 다시 하는 계획을 골라 150초를 넘겼다(2026-12-11 의원 비트: 20명 8초 → 힌트로 전체 1.5초). 힌트는 결과를 바꾸지 않는다.</summary>
     public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(150);
 
     /// <summary>
@@ -70,8 +72,8 @@ ORDER BY c.OcmAcpDtm,c.OcmNum";
  SELECT PatientId,LastDay,Days FROM Patients WHERE Days>=2 AND LastDay BETWEEN @from AND @to
 ), LastRx AS (
  SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq
- FROM Lapsed l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
- JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ FROM Lapsed l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
+ INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
  WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>''
 )
 SELECT l.PatientId,b.PbsPatNam,b.PbsCelPhn,b.PbsPhnNum,l.LastDay,l.Days,
@@ -84,7 +86,7 @@ SELECT l.PatientId,b.PbsPatNam,b.PbsCelPhn,b.PbsPhnNum,l.LastDay,l.Days,
   ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName
 FROM Lapsed l
 LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId
-LEFT JOIN LastRx x ON x.PatientId=l.PatientId
+LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId
 ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
     /// <summary>
@@ -107,8 +109,8 @@ ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
  SELECT PatientId,LastDay,Days FROM Patients WHERE LastDay BETWEEN @from AND @to
 ), LastRx AS (
  SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq
- FROM LastVisits l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
- JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ FROM LastVisits l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
+ INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
  WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>''
 )
 SELECT l.PatientId,l.LastDay,l.Days,
@@ -116,7 +118,7 @@ SELECT l.PatientId,l.LastDay,l.Days,
  (SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte
   ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName
 FROM LastVisits l
-LEFT JOIN LastRx x ON x.PatientId=l.PatientId
+LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId
 ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
     private static readonly SqlParam Hospital = new SqlParam("@hospital", SqlParamKind.VarChar, 32);

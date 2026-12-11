@@ -362,17 +362,72 @@ public class ListTargetsTests
         Assert.Contains("Lapsed AS ( SELECT PatientId,LastDay,Days FROM Patients WHERE Days>=2 AND LastDay BETWEEN @from AND @to )", sql, StringComparison.Ordinal);
 
         // 마지막 내원일의 센 접수에 붙은 처방(원래 도구 VisitHours.CodeRowsSql과 같은 조건)
-        Assert.Contains("LastRx AS ( SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq FROM Lapsed l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId "
+        Assert.Contains("LastRx AS ( SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq FROM Lapsed l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId "
             + "WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>'' )", sql, StringComparison.Ordinal);
 
         // 칸 차례: 차트번호·이름·휴대전화·집 전화·마지막 내원일·날 수·예약 있음·처방코드·처방 이름
         Assert.Contains(") SELECT l.PatientId,b.PbsPatNam,b.PbsCelPhn,b.PbsPhnNum,l.LastDay,l.Days, CASE WHEN EXISTS(SELECT 1 FROM dbo.OcmInf w WHERE w.OcmChtNum=l.PatientId AND w.OcmAcpDtm>=@today AND w.OcmPatTyp='O' AND w.OcmComStt IN ('WR','NR') AND "
             + Hospital("w") + ") THEN 1 ELSE 0 END Reserved, UPPER(RTRIM(x.OdrCod)) RxCode, "
             + "(SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName "
-            + "FROM Lapsed l LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId LEFT JOIN LastRx x ON x.PatientId=l.PatientId", sql, StringComparison.Ordinal);
+            + "FROM Lapsed l LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId", sql, StringComparison.Ordinal);
         Assert.EndsWith("ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq", sql, StringComparison.Ordinal);
         Assert.Equal(2, Count(sql, "d.DepHspNum=@hospital"));
     }
+
+    // ── spec list-sql-speed REQ-11201: 환자마다 다시 묶지 않게 이음 방법을 적는다 ─────────────
+
+    [Fact(DisplayName = "AC-11201.1 장기 미방문 SQL 이음: Lapsed↔AllVisits는 INNER HASH JOIN, 처방 OdrInf는 INNER LOOP JOIN, 끝 SELECT의 LastRx는 LEFT HASH JOIN(이름·전화 PbsInf는 그대로 LEFT JOIN)")]
+    public void LapsedSqlJoinHints()
+    {
+        var sql = Squash(ListSql.LapsedSql);
+
+        Assert.Contains("FROM Lapsed l INNER HASH JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay INNER LOOP JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId ", sql, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId LEFT HASH JOIN LastRx x ON x.PatientId=l.PatientId ORDER BY ", sql, StringComparison.Ordinal);
+        Assert.Equal(2, Count(sql, "HASH JOIN"));
+        Assert.Equal(1, Count(sql, "LOOP JOIN"));
+    }
+
+    [Fact(DisplayName = "AC-11201.2 장기 미방문 SQL: 이음 낱말 셋을 되돌리면 운영 판(dda9a3b0) 글과 한 글자도 같다(칸·조건·매개변수·차례 그대로)")]
+    public void LapsedSqlSameAsLiveButHints()
+    {
+        var sql = ListSql.LapsedSql;
+        var reverted =
+        sql.Replace("INNER HASH JOIN AllVisits v", "JOIN AllVisits v").Replace("INNER LOOP JOIN dbo.OdrInf o", "JOIN dbo.OdrInf o").Replace("LEFT HASH JOIN LastRx x", "LEFT JOIN LastRx x").Replace("\r\n", "\n");
+        Assert.Equal(LiveLapsedSql.Replace("\r\n", "\n"), reverted);
+        Assert.Equal(ListSql.ParametersOf(ListSql.LapsedSql).Select(p => p.Name), new[] { "@from", "@to", "@today", "@hospital" });
+    }
+
+    /// <summary>2026-12-11 운영 판(dda9a3b0)의 ListSql.LapsedSql 글 그대로(list-sql-speed 전)</summary>
+    private const string LiveLapsedSql = @"WITH AllVisits AS (
+ SELECT c.OcmNum VisitId,NULLIF(RTRIM(c.OcmChtNum),'') PatientId,LEFT(c.OcmAcpDtm,8) VisitDay,c.OcmAcpDtm VisitDtm
+ FROM dbo.OcmInf c
+ WHERE c.OcmAcpDtm<@today AND c.OcmPatTyp='O'
+   AND c.OcmComStt IN ('WN','HN','TN','PN') AND c.OcmRsuYon<>'O'
+   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=c.OcmDepCod AND d.DepHspNum=@hospital
+               AND LEFT(c.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)
+), Patients AS (
+ SELECT PatientId,MAX(VisitDay) LastDay,COUNT(DISTINCT VisitDay) Days
+ FROM AllVisits WHERE PatientId IS NOT NULL GROUP BY PatientId
+), Lapsed AS (
+ SELECT PatientId,LastDay,Days FROM Patients WHERE Days>=2 AND LastDay BETWEEN @from AND @to
+), LastRx AS (
+ SELECT v.PatientId,o.OdrCod,v.VisitDtm,v.VisitId,o.OdrSeq
+ FROM Lapsed l JOIN AllVisits v ON v.PatientId=l.PatientId AND v.VisitDay=l.LastDay
+ JOIN dbo.OdrInf o ON o.OdrOcmNum=v.VisitId
+ WHERE o.OdrDelFlg='N' AND o.OdrCanYon='N' AND o.OdrOutCod<>'99' AND RTRIM(ISNULL(o.OdrCod,''))<>''
+)
+SELECT l.PatientId,b.PbsPatNam,b.PbsCelPhn,b.PbsPhnNum,l.LastDay,l.Days,
+ CASE WHEN EXISTS(SELECT 1 FROM dbo.OcmInf w WHERE w.OcmChtNum=l.PatientId AND w.OcmAcpDtm>=@today AND w.OcmPatTyp='O'
+   AND w.OcmComStt IN ('WR','NR')
+   AND EXISTS(SELECT 1 FROM dbo.DepMst d WHERE d.DepCod=w.OcmDepCod AND d.DepHspNum=@hospital
+               AND LEFT(w.OcmAcpDtm,8) BETWEEN d.DepAdpDte AND d.DepExpDte)) THEN 1 ELSE 0 END Reserved,
+ UPPER(RTRIM(x.OdrCod)) RxCode,
+ (SELECT TOP 1 s.SeeKorNam FROM dbo.SeeMst s WHERE s.SeeOdrCod=x.OdrCod AND l.LastDay BETWEEN s.SeeAdpDte AND s.SeeExpDte
+  ORDER BY s.SeeAdpDte DESC,s.SeeExpDte DESC) RxName
+FROM Lapsed l
+LEFT JOIN dbo.PbsInf b ON b.PbsChtNum=l.PatientId
+LEFT JOIN LastRx x ON x.PatientId=l.PatientId
+ORDER BY l.PatientId,x.VisitDtm,x.VisitId,x.OdrSeq";
 
     // ── AC-2801.4 전화 고르기·읽지 않는 칸 ───────────────────────────────
 
