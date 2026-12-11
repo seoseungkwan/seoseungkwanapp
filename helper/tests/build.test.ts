@@ -603,13 +603,13 @@ describe('REQ-002 도우미 설치 파일 (helper/install/)', () => {
 describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코드 싣기)', () => {
   const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
 
-  it('AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.20.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.0')
+  it('AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.20.1이다(수납 구글 코드는 0.14.0부터 실림)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.1')
   })
 
   // claim-learn 0.15.0은 확장을 올리지 않았다. revisit-sync 0.16.0은 명령 표에 리비짓 명령 넷을 더해 확장도 0.6.0으로 다시 묶는다. 0.16.1·0.17.0·0.18.0·0.18.1은 명령 표가 그대로라 확장도 0.6.0 그대로
-  it('AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.20.0와 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 명령 표 그대로)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.0')
+  it('AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.20.1와 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 명령 표 그대로)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.1')
     expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.6.0')
   })
 
@@ -617,6 +617,11 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
     const table = JSON.parse(read(COMMANDS)) as { commands: Record<string, { args: Record<string, { values?: string[] }> }> }
     expect(Object.keys(table.commands).filter((c) => c.startsWith('revisit.'))).toEqual(['revisit.status', 'revisit.link', 'revisit.ping', 'revisit.push'])
     expect(table.commands['contact.targets'].args.kind.values).toContain('lastvisit')
+  })
+
+  it('AC-11203.2 Precheck.Core.csproj의 System.Text.Json 판은 10.0.16이다(10.0.14는 높은 위험 보안 알림 GHSA-jhxf-6qff-p2jg — NU1903이 경고를 오류로 바꿔 빌드를 막음), 이 패키지를 적은 곳은 Core 하나다', () => {
+    expect(read(CORE_CSPROJ)).toMatch(/<PackageReference Include="System\.Text\.Json" Version="10\.0\.16" \/>/)
+    expect(read(CORE_CSPROJ)).not.toContain('Version="10.0.14"')
   })
 
   it('AC-8511.2 Precheck.Core.csproj가 google-code/sheet/Code.gs를 LogicalName SheetCode.gs로 싣는다(명령 표 commands.json 싣기는 그대로)', () => {
