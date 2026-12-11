@@ -1,0 +1,31 @@
+{
+  "status": "approved",
+  "feature": "list-sql-speed",
+  "approved_at": "2026-12-11T01:30:51Z",
+  "approved_via": "auto",
+  "session_id": "9e77e352-1abd-4e0c-b719-ebfefaeae539",
+  "spec_sha256": "51b5e74b5e525f7f91a4600e60a524a37ea0cf049881d8cc8ce98022a3afeaa9",
+  "scope": [
+    "helper/Directory.Build.props",
+    "helper/src/Precheck.Core/Contact/ListSql.cs",
+    "helper/src/Precheck.Core/Precheck.Core.csproj",
+    "helper/tests/Precheck.Core.Tests/Calendar/CalendarTargets.test.cs",
+    "helper/tests/Precheck.Core.Tests/Contact/Read/LastVisitTargets.test.cs",
+    "helper/tests/Precheck.Core.Tests/Contact/Read/ListTargets.test.cs",
+    "helper/tests/Precheck.Core.Tests/Revenue/RevenueCommands.test.cs",
+    "helper/tests/Precheck.Core.Tests/Sheet/SheetCommands.test.cs",
+    "helper/tests/Precheck.Core.Tests/Stats/StatsExtra.test.cs",
+    "helper/tests/Precheck.Core.Tests/Stats/StatsReport.test.cs",
+    "helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs",
+    "helper/tests/build.test.ts",
+    "helper/tests/contact-read.dotnet.test.ts",
+    "helper/tests/input-wiring.dotnet.test.ts",
+    "helper/tests/lastvisit-read.dotnet.test.ts",
+    "helper/tests/stats-rows.dotnet.test.ts",
+    "public/helper-update/latest.json",
+    "src/lib/bridge/handshake.test.ts",
+    "src/lib/bridge/protocol.test.ts",
+    "src/lib/bridge/versions.ts",
+    "src/lib/helperUpdate/latestFile.test.ts"
+  ]
+}
