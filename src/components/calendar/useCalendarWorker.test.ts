@@ -47,6 +47,12 @@ class FakeWorker implements CalendarWorkerHandle {
   removeEventListener(type: string, listener: (event: Event) => void) {
     this.listeners.get(type)?.delete(listener)
   }
+  /** Worker가 멈춤(스크립트를 못 불러옴) */
+  async fail() {
+    await act(async () => {
+      for (const listener of [...(this.listeners.get('error') ?? [])]) listener(new Event('error', { cancelable: true }))
+    })
+  }
   async reply(message: CalendarWorkerMessage) {
     await act(async () => {
       for (const listener of [...(this.listeners.get('message') ?? [])]) listener(new MessageEvent('message', { data: message }))
@@ -477,5 +483,99 @@ describe('AC-10039.8 통로 바람이 있으면 60초 다시 읽기를 건너뜀
     expect(loadGcalState).toHaveBeenCalledTimes(2)
     await settle(PAST_POLL_MS * 2)
     expect(loadGcalState).toHaveBeenCalledTimes(2)
+  })
+})
+
+// 예약 더하기 판 '카톡 안내'(spec kakao-alimtalk AC-11316.1 · AC-11316.2, TASK-13). 통로가 하나라 도우미 kakao 물음도 예약 Worker로 주고받고 표 번호(ticket)로 맞춘다
+describe('AC-11316.2 카톡 안내 물음', () => {
+  const KEEP = { do: 'keep', appt: '00000000-0000-4000-8000-000000000001', phone: '01012345678' } as const
+  const PEOPLE = { do: 'people' as const, charts: ['1042'], appts: [] }
+  const asksOf = (worker: FakeWorker) => worker.posted.filter((m) => (m as { type: string }).type === 'kakao')
+
+  it.each([
+    ['ready', '0.21.0', true],
+    ['ready', '0.20.1', false],
+    ['connecting', '0.21.0', false],
+    ['no-extension', undefined, false],
+  ] as const)('AC-11316.2: 통로 %s · 도우미 %s → 카톡 안내 비트 PC %s (0.21.0 이상만)', async (state, version, bit) => {
+    link(state, version)
+    const { hook } = setup()
+    await settle()
+    expect(hook.result.current.kakaoBit).toBe(bit)
+  })
+
+  it('AC-11316.2: 물음은 contact.targets {kind: kakao, from = to = 오늘, ask}로만 가고, Worker에는 표 번호 · 무슨 일인지 · 스트림 id만 간다(번호 없음)', async () => {
+    link('ready', '0.21.0')
+    const { worker, hook } = setup()
+    await settle()
+    const answer = hook.result.current.askKakao(KEEP)
+    await settle()
+    expect(streamsOf('kakao')).toEqual([['contact.targets', { kind: 'kakao', from: '2026-11-17', to: '2026-11-17', ask: KEEP }]])
+    expect(asksOf(worker)).toEqual([{ type: 'kakao', ticket: 1, do: 'keep', targets: { id: expect.any(String) } }])
+    expect(JSON.stringify(worker.posted)).not.toContain('01012345678')
+    await worker.reply({ type: 'kakao', ticket: 1, ok: true, reply: { do: 'keep', ok: true } })
+    expect(await answer).toEqual({ ok: true, reply: { do: 'keep', ok: true } })
+  })
+
+  it('AC-11316.2: 답 차례가 바뀌어도 표 번호로 맞추고, 찾기 · 도착 셈 결과를 건드리지 않는다', async () => {
+    link('ready', '0.21.0')
+    const { worker, hook, onAuto } = setup()
+    await settle()
+    const first = hook.result.current.askKakao(PEOPLE)
+    const second = hook.result.current.askKakao(KEEP)
+    await settle()
+    await worker.reply({ type: 'kakao', ticket: 99, ok: false, code: 'E-ANALYZE-FAILED' })
+    await worker.reply({ type: 'kakao', ticket: 2, ok: true, reply: { do: 'keep', ok: false } })
+    await worker.reply({ type: 'kakao', ticket: 1, ok: true, reply: { do: 'people', people: [], kept: [] } })
+    expect([await first, await second]).toEqual([
+      { ok: true, reply: { do: 'people', people: [], kept: [] } },
+      { ok: true, reply: { do: 'keep', ok: false } },
+    ])
+    expect(hook.result.current.found).toBeNull()
+    expect(onAuto).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no-extension', undefined, 'E-BRIDGE-DISCONNECTED'],
+    ['ready', '0.20.1', 'E-HELPER-OLD'],
+  ] as const)('AC-11316.2: 통로 %s · 도우미 %s이면 묻지 않고 %s로 끝낸다', async (state, version, code) => {
+    link(state, version)
+    const { hook } = setup()
+    await settle()
+    expect(await hook.result.current.askKakao(KEEP)).toEqual({ ok: false, code })
+    expect(streamsOf('kakao')).toEqual([])
+  })
+
+  it('AC-11316.2: 스트림이 거절되면 그 번호를 Worker에 싣고 답으로 끝낸다', async () => {
+    link('ready', '0.21.0')
+    stream.mockImplementation(async (_cmd: string, args: { kind: string }) => {
+      if (args.kind === 'kakao') throw new BridgeError('E-HELPER-BAD-MESSAGE')
+      return { id: 'd1', count: 1 }
+    })
+    const { worker, hook } = setup()
+    await settle()
+    const answer = hook.result.current.askKakao(PEOPLE)
+    await settle()
+    expect(asksOf(worker)).toEqual([{ type: 'kakao', ticket: 1, do: 'people', targets: { code: 'E-HELPER-BAD-MESSAGE' } }])
+    await worker.reply({ type: 'kakao', ticket: 1, ok: false, code: 'E-HELPER-BAD-MESSAGE' })
+    expect(await answer).toEqual({ ok: false, code: 'E-HELPER-BAD-MESSAGE' })
+  })
+
+  it('AC-11316.2: Worker가 멈추거나 화면을 떠나면 기다리던 물음은 실패로 끝난다(멈춰 있지 않음)', async () => {
+    link('ready', '0.21.0')
+    const { worker, hook } = setup()
+    await settle()
+    const broken = hook.result.current.askKakao(PEOPLE)
+    await settle()
+    await worker.fail()
+    expect(await broken).toEqual({ ok: false, code: 'E-ANALYZE-FAILED' })
+    expect(await hook.result.current.askKakao(PEOPLE)).toEqual({ ok: false, code: 'E-ANALYZE-FAILED' })
+
+    const again = setup()
+    await settle()
+    const left = again.hook.result.current.askKakao(PEOPLE)
+    await settle()
+    again.hook.unmount()
+    expect(await left).toEqual({ ok: false, code: 'E-ANALYZE-FAILED' })
   })
 })

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CalAllDay } from '@/lib/calendar/shapes'
-import type { CalAppt, CalSettings } from '@/types/calendar'
+import { DEFAULT_CAL_SETTINGS, type CalAppt, type CalSettings } from '@/types/calendar'
 import { AddPanel, Drawer, draftOf, newDraft, type AddDraft } from './AddPanel'
 
 // 예약 더하기·고치기 판 (spec clinic-calendar AC-5905.2·AC-5905.6, 시안 ?s=new·phone-new·overlap-warn·off-warn).
@@ -592,5 +592,35 @@ describe('AC-8550.2: Drawer 제목 옆 작은 글(titleNote)', () => {
     const heading = within(screen.getByRole('dialog', { name: '예약 더하기' })).getByRole('heading', { level: 2 })
     expect(heading.textContent).toBe('예약 더하기')
     expect(heading.querySelector('small')).toBeNull()
+  })
+})
+
+// 카톡 안내 자리(spec kakao-alimtalk REQ-11316, TASK-13). 카톡알림을 안 켠 의원의 판은 이 자리가 생기기 전과 글자까지 같다 —
+// 아래 두 글과 요소 수는 자리를 넣기 전 코드가 그린 판의 것이다
+describe('AC-11316.1: 카톡 안내 자리(kakao)', () => {
+  const KINDS = '종류도수 30분자보도수 30분충격파 15분주사 10분진료 10분길이 종류를 고르면 그 종류의 기본 길이가 들어가요 · 5분씩 바꿔요'
+  const NEW_PANEL = `예약 더하기비트 PC예요. 이름이나 차트번호를 적으면 비트에서 찾아 나머지 하나를 채워요.날짜11월 18일 (수)시작1430처럼 쳐도 돼요 · 5분 단위이름차트번호 신환이면 비워요담당 (시행자)(가) 한○○${KINDS}−30분+15:00 – 15:30메모 선택이름·담당·종류 칸을 채우면 저장할 수 있어요취소저장`
+  const EDIT_PANEL = `예약 고치기날짜11월 18일 (수)시작1430처럼 쳐도 돼요 · 5분 단위이름차트번호 신환이면 비워요비트 PC에서는 자동으로 채워져요날짜나 시작 시간을 바꾸면 예약표에 '변경'으로 보이고 처음 시간이 남아요. 길이·담당·종류·메모만 바꾸면 표시하지 않아요.담당 (시행자)(가) 한○○${KINDS}−30분+14:00 – 14:30메모 선택목·어깨취소저장`
+  // 기본 설정(8~19시)으로 그린다: 시작 고르기 목록이 요소 수에 든다
+  const PLAIN = { ...DEFAULT_CAL_SETTINGS, staff: [SETTINGS.staff[0]!] }
+  const panel = () => screen.getByRole('dialog')
+
+  it.each([
+    ['안 줌', {}],
+    ['null', { kakao: null }],
+  ])('AC-11316.1: 자리가 %s이면 더하기 · 고치기 판의 글 · 요소 수가 전과 같다', (_, given) => {
+    draw({ settings: PLAIN, appts: [], allday: [], ...given })
+    expect([panel().textContent, panel().querySelectorAll('*').length]).toEqual([NEW_PANEL, 229])
+    cleanup()
+    draw({ mode: 'edit', start: draftOf(appt({})), settings: PLAIN, appts: [], allday: [], bit: false, ...given })
+    expect([panel().textContent, panel().querySelectorAll('*').length]).toEqual([EDIT_PANEL, 233])
+  })
+
+  it('AC-11316.1: 자리는 메모 바로 아래이고 경고 위다', () => {
+    draw({ start: { ...READY, start: 840 }, kakao: <p>카톡 자리</p> })
+    const memo = screen.getByLabelText(/메모/).parentElement!
+    const slot = screen.getByText('카톡 자리')
+    expect(memo.nextElementSibling).toBe(slot)
+    expect(slot.nextElementSibling?.contains(screen.getByRole('alert'))).toBe(true)
   })
 })
