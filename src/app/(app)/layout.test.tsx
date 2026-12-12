@@ -402,7 +402,7 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     render(await AppLayout({ children: page }))
     expect(shellProps().hiddenTabs).toEqual(['/erp'])
     expect(tabsOf()).not.toContain('ERP 마감')
-    expect(tabsOf()).toContain('카톡알림')
+    expect(tabsOf()).toContain('예약') // 다른 탭은 그대로다
     expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
     cleanup()
     router.replace.mockClear()
