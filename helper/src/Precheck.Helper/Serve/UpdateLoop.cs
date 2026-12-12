@@ -5,6 +5,7 @@ using Precheck.Core.Input;
 using Precheck.Core.Protocol;
 using Precheck.Core.Update;
 using Precheck.Helper.Commands;
+using Precheck.Windows.Erp;
 using Precheck.Windows.Serve;
 using Precheck.Windows.Update;
 
@@ -61,7 +62,8 @@ internal sealed class UpdateLoop
 
         var applier = new UpdateApplier(install, new UpdateFiles(), new UpdateApplyParts
         {
-            HasActiveSession = () => server.HasActiveSession,
+            // ERP 창이 열려 있으면 웹 연결이 있는 것처럼 미룬다(10분 뒤 다시). 창 맡은 도우미가 옛 exe로 돌고 있고, 바꾸면 exe가 쓰이는 중이라 실패한다(erp-tab AC-11416.7)
+            HasActiveSession = () => server.HasActiveSession || ErpWindowHost.IsOpen(),
             TryWorkLock = () => WorkLock.TryAcquire(TimeSpan.Zero),
             StopListening = server.Stop,
             StartListening = server.Start,
