@@ -402,14 +402,14 @@ function uisRaw(): CompareRaw {
 }
 
 describe('AC-8813.1 isUisClinic — 의사랑 의원은 admin_uis_rows(clinic_emr)의 emr이 uisarang', () => {
-  it('AC-8813.1: emr이 uisarang이면 참, 그 밖 EMR·줄 없음(함수가 아직 없는 DB)·종류 열쇠 없음(열여덟 종류만 만든 값)이면 거짓', () => {
+  it('AC-8813.1: emr이 uisarang이면 참, 그 밖 EMR·줄 없음(함수가 아직 없는 DB)·종류 열쇠 없음(의사랑 두 종류 없이 만든 값)이면 거짓', () => {
     expect(isUisClinic(uisRaw())).toBe(true)
     for (const emr of ['bit', 'egis', 'other', null]) expect(isUisClinic({ ...empty(), clinic_emr: [{ emr }] })).toBe(false)
     expect(isUisClinic(empty())).toBe(false)
-    const eighteen = empty() as Partial<CompareRaw>
-    delete eighteen.clinic_emr
-    delete eighteen.uis_periods
-    expect(isUisClinic(eighteen as CompareRaw)).toBe(false)
+    const without = empty() as Partial<CompareRaw>
+    delete without.clinic_emr
+    delete without.uis_periods
+    expect(isUisClinic(without as CompareRaw)).toBe(false)
   })
 })
 
@@ -431,7 +431,7 @@ describe('AC-8813.2 compareSales — 매출·환자 수 한 줄', () => {
     expect(compareSales(raw, OCT)).toMatchObject({ visits: 200, newPatients: 20, returnVisits: 180 })
   })
 
-  it('AC-8813.7: 열여덟 종류만 만든 값(새 두 종류 열쇠 없음)도 비트 의원으로 그대로 센다', () => {
+  it('AC-8813.7: 의사랑 두 종류 열쇠가 없는 값도 비트 의원으로 그대로 센다', () => {
     const raw = octoberRaw() as Partial<CompareRaw>
     delete raw.clinic_emr
     delete raw.uis_periods
@@ -483,6 +483,26 @@ describe('AC-8813.3 representative — 의사랑 의원 대표 숫자', () => {
     const raw = octoberRaw()
     raw.stats_days = raw.stats_days.map((row) => ({ ...row, source: 'uisarang' }))
     expect(representative(raw, OCT).revisit30.text).toBe('40.0%')
+  })
+})
+
+describe('AC-12516.4 고른 달 줄만 읽어도 세 표 숫자가 같다', () => {
+  /** load.ts가 읽는 모양: 앞 달 줄이 없다 */
+  const october = (raw: CompareRaw): CompareRaw => {
+    const inMonth = (row: Record<string, unknown>) => [row.day, row.work_date, row.month, row.from_day].every((day) => typeof day !== 'string' || day.startsWith(OCT))
+    return Object.fromEntries(Object.entries(raw).map(([kind, rows]) => [kind, rows.filter(inMonth)])) as CompareRaw
+  }
+
+  it.each([
+    ['비트', octoberRaw],
+    ['의사랑', uisRaw],
+  ] as const)('AC-12516.4: %s 의원 — 앞 달 줄이 있어도 없어도 대표 숫자 여덟과 매출·환자 수 한 줄이 같다', (_name, make) => {
+    const raw = make()
+    const only = october(raw)
+    expect(only.sales_days.length).toBeLessThan(raw.sales_days.length)
+    expect(only.stats_days.length).toBeLessThan(raw.stats_days.length)
+    expect(representative(only, OCT)).toEqual(representative(raw, OCT))
+    expect(compareSales(only, OCT)).toEqual(compareSales(raw, OCT))
   })
 })
 

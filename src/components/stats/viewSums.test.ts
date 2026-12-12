@@ -1,13 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { formatRate } from '@/components/charts/format'
-import { compareStatsInput } from '@/components/admin/compare/statsInput'
-import type { CompareKind, CompareRaw } from '@/lib/admin/compare/load'
 import { diffDays, eachDay, weekdayOf } from '@/lib/analytics/dates'
 import { rxVisitHeadline } from '@/lib/analytics/rxVisitSplit'
 import { readAdminRows, type AdminRow } from '@/lib/storage/adminRows'
 import type { DayPayload } from '@/types/payload'
-import { SUNAP_TOTAL_KEYS, type SunapRates } from '@/types/sunap'
-import { sunapPct } from './sunapView'
+import type { SunapRates } from '@/types/sunap'
 import { groupKey } from './treatmentView'
 import { rangeOf, statsRange, type StatsInput, type StatsRange } from './view'
 import { readViewMonths, sumSpan, viewSums, wholeMonths } from './viewSums'
@@ -128,22 +124,6 @@ describe('보는 중 통계 비트 전용 칸 — 저장 합계 셈 (AC-8025.1)'
     expect(split.split).toMatchObject({ from: '2026-10-01', to: '2026-10-31', visits: 270, patients: 270, newPatients: 54, returning: 216, invalidCodes: 0 })
     expect(split.headline).toBe('2026-10-01 ~ 2026-10-31 (31일) · 외래 환자 270명 (신환 54명 · 재진 216명) · 내원 270건')
     expect(split.headline).toBe(rxVisitHeadline(split.split))
-  })
-
-  it('AC-8025.1: 의원 비교(TASK-13 compareStatsInput)와 같은 셈 — 같은 저장 줄로 10월 Block 전환 비율·몇 번까지 받나 1번·2번·3번 이상이 같다', () => {
-    const kinds: CompareKind[] = ['stats_days', 'stats_months', 'stats_day_totals', 'stats_coverage', 'stats_rx_groups', 'stats_goals', 'sales_days', 'sales_code_totals', 'sales_codes', 'sunap_settings', 'sunap_days', 'calendar_settings', 'calendar_allday', 'calendar_counts', 'clinic_profiles', 'staff_members', 'staff_pay', 'staff_settings']
-    const raw = Object.fromEntries(kinds.map((kind) => [kind, []])) as unknown as CompareRaw
-    raw.stats_days = DAYS.map((row) => ({ day: row.day, partial: false, source: 'bit', payload: row, updated_at: `${row.day}T12:00:00Z` }))
-    raw.stats_months = [monthRow('2026-10').row]
-    raw.stats_coverage = [{ from_day: '2026-09-01', to_day: LAST }]
-    raw.stats_rx_groups = [{ id: '00000000-0000-4000-8000-0000000000a1', name: '가짜 묶음', codes: ['MM001'], out_codes: [], cond: [], sort_order: 0 }]
-    const zero = Object.fromEntries(SUNAP_TOTAL_KEYS.map((key) => [key, 0]))
-    raw.sunap_days = [{ work_date: '2026-10-05', closed_at: '2026-10-05T10:00:00Z', late: false, ...zero, first_n: 4, rsv_first: 3, d90_n: 2, rsv_d90: 1 }]
-    const cells = compareStatsInput(raw, '2026-10')
-    const sums = viewSums(inputOf(OCT), LAST, MONTHS)
-    expect(cells.sunap?.[2]).toEqual({ label: 'Block 전환', value: sunapPct(sums.sunap!.first_block, sums.sunap!.first_n).replace(/%$/, ''), unit: '%' })
-    const ours = sums.dropoff![0]!
-    expect(cells.patients.dropoff?.map((bar) => bar.text)).toEqual([0, 1, 2].map((i) => `${formatRate(ours.atLeast[i]! / ours.n)}%`))
   })
 
   it("AC-8025.1: 달 줄은 readAdminRows('stats_months', [보는 의원], 달 1일, 말일)로 12달씩 나눠 읽고(한 번 400일 아래), 다른 의원 줄은 버린다", async () => {

@@ -1,37 +1,33 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { COMPARE_KINDS, compareRanges } from '@/lib/admin/compare/load'
+import { COMPARE_KINDS } from '@/lib/admin/compare/load'
 import { compareMonths } from '@/lib/admin/compare/months'
 import { payByJob } from '@/lib/admin/compare/pay'
+import { monthRange } from '@/lib/analytics/dates'
 import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
 import { readCompareFirstMonth } from '@/lib/auth/adminSync'
 import { readAdminRows, type AdminRow, type AdminRowKind } from '@/lib/storage/adminRows'
 import { DEFAULT_PAY_ITEMS } from '@/types/staff'
-import { compareStatsInput } from './statsInput'
+import type { ComparePick } from './stats/Picks'
 import { useCompareData } from './useCompareData'
 
-// 의원 비교 불러오기 훅(spec admin-view REQ-8017 AC-8017.2·AC-8017.3, REQ-8023 AC-8023.4, design.md '의원 비교 — 불러오기와 한도'·'의원 비교 달 10년').
-// 브라우저 함수 셋(의원 목록·가장 이른 달·admin_rows)은 흉내 낸다 — 진짜 Supabase에 붙지 않는다. 계산(load·rank·pay·statsInput)은 진짜를 쓴다.
+// 의원 비교 옛 세 표 불러오기 훅(spec admin-view REQ-8017 AC-8017.2, REQ-8023 AC-8023.4, compare-all REQ-12508 · REQ-12516).
+// 브라우저 함수 셋(의원 목록·가장 이른 달·admin_rows)은 흉내 낸다 — 진짜 Supabase에 붙지 않는다. 계산(load·rank·pay)은 진짜를 쓴다.
 // 의원·주소·금액은 모두 지어낸 것이다. 오늘 = 2026-11-24(화), 지난달 = 2026년 10월
 
 vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn() }))
 vi.mock('@/lib/auth/adminSync', () => ({ readCompareFirstMonth: vi.fn() }))
 vi.mock('@/lib/storage/adminRows', () => ({ readAdminRows: vi.fn() }))
-// 나란히 보기 입력을 만들었는지 세려고 진짜를 감싼다
-vi.mock('./statsInput', async (original) => {
-  const real = await original<typeof import('./statsInput')>()
-  return { ...real, compareStatsInput: vi.fn(real.compareStatsInput) }
-})
 
 const list = vi.mocked(listViewHospitals)
 const firstMonth = vi.mocked(readCompareFirstMonth)
 const read = vi.mocked(readAdminRows)
-const sideInput = vi.mocked(compareStatsInput)
 
 const TODAY = '2026-11-24'
 const OCT = '2026-10'
 const SEP = '2026-09'
+const NOTHING: ReadonlySet<string> = new Set()
 
 const hospital = (id: string, name: string, address: string | null, extra: Partial<ViewHospital> = {}): ViewHospital => ({
   hospitalId: id,
@@ -95,7 +91,7 @@ function rowsFor(kind: AdminRowKind, id: string, to: string): AdminRow[] {
   return rows.map((row) => ({ hospitalId: id, row }))
 }
 
-// 의원마다 문을 둔다: 문을 열기 전까지 그 의원의 읽기 열여덟은 끝나지 않는다
+// 의원마다 문을 둔다: 문을 열기 전까지 그 의원의 읽기 열둘은 끝나지 않는다
 type Gate = { open(): void; fail(): void; promise: Promise<void> }
 let gates: Map<string, Gate>
 let held: boolean
@@ -116,7 +112,7 @@ function gateOf(key: string): Gate {
 }
 const gateKey = (id: string, month: string) => `${id}|${month}`
 
-/** 읽기를 부른 (의원, 달) 차례 — 같은 (의원, 달)의 열여덟 번은 한 번으로 센다 */
+/** 읽기를 부른 (의원, 달) 차례 — 같은 (의원, 달)의 열두 번은 한 번으로 센다 */
 const readOrder = () => {
   const seen: string[] = []
   for (const [, ids, , to] of read.mock.calls) {
@@ -126,7 +122,7 @@ const readOrder = () => {
   return seen
 }
 const readsOf = (id: string, month: string) => read.mock.calls.filter(([, ids, , to]) => ids[0] === id && (to as string).slice(0, 7) === month)
-/** 그 (의원, 달)을 몇 번 불러왔나(종류 열여덟을 한 번으로) */
+/** 그 (의원, 달)을 몇 번 불러왔나(종류 열둘을 한 번으로) */
 const loadsOf = (id: string, month: string) => readsOf(id, month).length / COMPARE_KINDS.length
 
 const open = async (id: string, month = OCT) => {
@@ -154,7 +150,6 @@ beforeEach(() => {
     if (held) await gateOf(gateKey(ids[0]!, to.slice(0, 7))).promise
     return rowsFor(kind, ids[0]!, to)
   })
-  sideInput.mockClear()
 })
 
 afterEach(cleanup)
@@ -166,26 +161,26 @@ const mount = async () => {
 }
 type Hook = Awaited<ReturnType<typeof mount>>
 const allDone = async (hook: Hook) => waitFor(() => expect(hook.result.current.reading).toBe(false))
-const pick = async (hook: Hook, region: string, month = hook.result.current.pick.month) => {
+const change = async (hook: Hook, next: Partial<ComparePick>) => {
   await act(async () => {
-    hook.result.current.setPick({ region: region as never, month })
+    hook.result.current.setPick({ ...hook.result.current.pick, ...next })
   })
 }
+const pick = (hook: Hook, region: string, month = hook.result.current.month) => change(hook, { region: region as never, span: { kind: 'month', month } })
 
 describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
-  it('AC-8017.2: listViewHospitals를 한 번 부르고, 전체면 승인된 의원 모두(내 의원 포함)를 의원마다 종류 열여덟 · compareRanges(고른 달) 기간 · [그 의원 하나]로 readAdminRows에 읽는다', async () => {
+  it('AC-8017.2: listViewHospitals를 한 번 부르고, 전체면 승인된 의원 모두(내 의원 포함)를 의원마다 종류 열둘 · 고른 달 1일 ~ 말일 · [그 의원 하나]로 readAdminRows에 읽는다', async () => {
     const hook = await mount()
     await allDone(hook)
     expect(list).toHaveBeenCalledTimes(1)
-    expect(hook.result.current.pick).toEqual({ region: '전체', month: OCT })
-    expect(hook.result.current.count).toBe(5)
-    const ranges = compareRanges(OCT)
+    expect(hook.result.current.month).toBe(OCT)
+    expect(hook.result.current.rows).toHaveLength(5)
     for (const h of ALL) {
       const calls = readsOf(h.hospitalId, OCT)
       expect(calls.map(([kind]) => kind).sort()).toEqual([...COMPARE_KINDS].sort())
       for (const [kind, ids, from, to] of calls) {
         expect(ids).toEqual([h.hospitalId])
-        expect({ from, to }).toEqual(ranges[kind as keyof typeof ranges])
+        expect({ from, to }, kind).toEqual(monthRange(OCT))
       }
     }
     expect(read).toHaveBeenCalledTimes(ALL.length * COMPARE_KINDS.length)
@@ -206,7 +201,9 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     )
     expect(rows).toHaveLength(5)
     for (const row of rows) expect(row.sales?.total).toBe(TOTAL[row.id])
-    expect(hook.result.current.unknownRegion).toBe(true)
+    // 고르기 · 새 표가 받는 의원 목록: 승인된 의원 모두(지역을 거르기 전), 같은 지역 글
+    expect(hook.result.current.hospitals).toEqual(expect.arrayContaining(rows.map(({ id, name, own, region }) => ({ id, name, own, region }))))
+    expect(hook.result.current.hospitals).toHaveLength(5)
   })
 
   it('AC-8017.2: 월급 칸 = 그 의원 직원·급여 줄과 급여 항목(설정 줄이 없으면 기본 항목)으로 payByJob — 이름·연락처 없이 직군·고용 형태·들어온 날만 쓴다', async () => {
@@ -285,12 +282,11 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     await allDone(hook)
     await pick(hook, '서울')
     expect(hook.result.current.rows.map((row) => row.id).sort()).toEqual(['h-da', 'h-ga'])
-    expect(hook.result.current.count).toBe(2)
     await pick(hook, '지역 모름')
     expect(hook.result.current.rows.map((row) => row.id)).toEqual(['h-sa'])
     await pick(hook, '제주')
     expect(hook.result.current.rows).toEqual([])
-    expect(hook.result.current.count).toBe(0)
+    expect(hook.result.current.noPick).toBe(false) // 그 지역에 의원이 없다 — '고른 의원 없음'이 아니다
     // 지난달(9월)로 가면 그 달을 새로 읽고, 10월로 돌아오면 다시 읽지 않는다
     await pick(hook, '전체', SEP)
     await allDone(hook)
@@ -315,7 +311,7 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     expect(hook.result.current.rows.map((row) => row.id)).toEqual(['h-ma'])
   })
 
-  it('AC-8017.2: 읽기에 실패한 의원만 failed — 다른 의원 칸은 그대로이고, retry는 그 의원만 다시 읽는다', async () => {
+  it('AC-8017.2: 읽기에 실패한 의원만 failed — 다른 의원 칸은 그대로이고, retryFailed는 그 의원만 다시 읽는다', async () => {
     held = true
     const hook = await mount()
     await fail('h-da')
@@ -329,7 +325,7 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     gates.delete(gateKey('h-da', OCT))
     held = false
     await act(async () => {
-      hook.result.current.retry('h-da')
+      hook.result.current.retryFailed()
     })
     await allDone(hook)
     expect(hook.result.current.failed).toEqual([])
@@ -368,42 +364,71 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
   })
 })
 
-describe('AC-8017.3 나란히 보기 입력은 지역을 골랐을 때만', () => {
-  it('AC-8017.3: 전체면 나란히 보기 입력(compareStatsInput)을 만들지 않고 side가 빈 목록이다', async () => {
+describe('AC-12508.1·AC-12508.4·AC-12516.2·AC-12516.3 고르기 — 기간 · 견줄 의원이 옛 세 표에', () => {
+  it('AC-12508.1: 처음은 지역 전체 · 한 달(지난달) · 뺀 의원 없음이고, 고르기 · 의원 목록은 바뀔 때만 새 값이다', async () => {
     const hook = await mount()
+    const { pick: first, hospitals } = hook.result.current
+    expect(first).toEqual({ region: '전체', span: { kind: 'month', month: OCT }, off: NOTHING })
+    expect([hook.result.current.month, hook.result.current.fixed, hook.result.current.noPick]).toEqual([OCT, false, false])
     await allDone(hook)
-    expect(sideInput).not.toHaveBeenCalled()
-    expect(hook.result.current.side).toEqual([])
+    // 의원이 하나씩 와도 새 표(StatsSection)에 주는 두 값은 그대로다 — 다시 셈하지 않게
+    expect(hook.result.current.pick).toBe(first)
+    expect(hook.result.current.hospitals).toBe(hospitals)
+    await change(hook, { off: new Set(['h-da']) })
+    expect(hook.result.current.hospitals).toBe(hospitals)
   })
 
-  it('AC-8017.3: 전체에서 읽은 뒤 지역을 고르면 다시 읽지 않고 그 지역 의원 칸 값만 만든다(내 의원·지역 글 포함)', async () => {
+  it('AC-12516.2: 기간이 한 달이 아니면 지난달 줄 그대로이고(fixed 참) 같은 달이라 다시 읽지 않는다. 다른 달을 보다 바꿔도 지난달이다', async () => {
     const hook = await mount()
     await allDone(hook)
-    await pick(hook, '서울')
-    await waitFor(() => expect(hook.result.current.side.every((clinic) => typeof clinic.cells === 'object')).toBe(true))
-    const side = hook.result.current.side
-    expect(side.map((clinic) => [clinic.id, clinic.name, clinic.region, clinic.own]).sort()).toEqual([
-      ['h-da', '다라 정형외과의원', '서울', false],
-      ['h-ga', '가나 정형외과의원', '서울', true],
-    ])
-    expect(sideInput).toHaveBeenCalledTimes(2)
-    expect(sideInput.mock.calls.every(([, month]) => month === OCT)).toBe(true)
-    for (const h of ALL) expect(loadsOf(h.hospitalId, OCT)).toBe(1)
-    // 다시 전체 → 서울로 와도 또 만들지 않는다
-    await pick(hook, '전체')
-    await pick(hook, '서울')
-    expect(sideInput).toHaveBeenCalledTimes(2)
+    const rows = hook.result.current.rows
+    for (const kind of ['q7d', 'q30d', 'q90d', 'q12m', 'ytd'] as const) {
+      await change(hook, { span: { kind } })
+      expect([hook.result.current.month, hook.result.current.fixed], kind).toEqual([OCT, true])
+      expect(hook.result.current.rows, kind).toEqual(rows)
+    }
+    await pick(hook, '전체', SEP)
+    await allDone(hook)
+    expect([hook.result.current.month, hook.result.current.fixed]).toEqual([SEP, false])
+    await change(hook, { span: { kind: 'q30d' } })
+    expect([hook.result.current.month, hook.result.current.fixed, hook.result.current.reading]).toEqual([OCT, true, false])
+    for (const h of ALL) expect([loadsOf(h.hospitalId, OCT), loadsOf(h.hospitalId, SEP)], h.name).toEqual([1, 1])
   })
 
-  it('AC-8017.3: 지역을 고른 채 읽으면 읽는 동안은 reading, 끝난 의원은 칸 값, 실패한 의원은 failed', async () => {
+  it('AC-12508.4·AC-12516.3: 뺀 의원은 줄에 없고, 지역을 바꿔도 빠진 채다. 다시 넣어도 또 읽지 않는다', async () => {
+    const hook = await mount()
+    await allDone(hook)
+    await change(hook, { off: new Set(['h-da', 'h-ma']) })
+    expect(hook.result.current.rows.map((row) => row.id).sort()).toEqual(['h-ga', 'h-ja', 'h-sa'])
+    await change(hook, { region: '서울' })
+    expect(hook.result.current.rows.map((row) => row.id)).toEqual(['h-ga'])
+    await change(hook, { off: NOTHING })
+    expect(hook.result.current.rows.map((row) => row.id).sort()).toEqual(['h-da', 'h-ga'])
+    for (const h of ALL) expect(loadsOf(h.hospitalId, OCT), h.name).toBe(1)
+  })
+
+  it('AC-12516.3: 지역에 의원이 있는데 하나도 안 골랐을 때만 noPick이 참이고, 그때는 읽는 중도 아니다', async () => {
     held = true
     const hook = await mount()
-    await pick(hook, '서울')
-    expect(hook.result.current.side.map((clinic) => clinic.cells)).toEqual(['reading', 'reading'])
-    await open('h-ga')
+    expect([hook.result.current.noPick, hook.result.current.reading]).toEqual([false, true])
+    await change(hook, { off: new Set(ALL.map((h) => h.hospitalId)) })
+    expect([hook.result.current.rows, hook.result.current.noPick, hook.result.current.reading]).toEqual([[], true, false])
+    await change(hook, { region: '제주' })
+    expect([hook.result.current.rows, hook.result.current.noPick]).toEqual([[], false])
+  })
+
+  it('AC-12516.3: 시작하기 전에 뺀 의원은 읽지 않고, 다시 넣으면 그때 읽는다. 못 읽은 의원도 빼면 실패 목록에서 빠진다', async () => {
+    held = true
+    const hook = await mount()
+    await change(hook, { off: new Set(['h-sa', 'h-ja', 'h-da']) })
     await fail('h-da')
-    await waitFor(() => expect(hook.result.current.side.find((clinic) => clinic.id === 'h-da')!.cells).toBe('failed'))
-    expect(typeof hook.result.current.side.find((clinic) => clinic.id === 'h-ga')!.cells).toBe('object')
+    for (const id of ['h-ga', 'h-ma']) await open(id)
+    await allDone(hook)
+    expect(readOrder()).toEqual([gateKey('h-ga', OCT), gateKey('h-da', OCT), gateKey('h-ma', OCT)])
+    expect(hook.result.current.failed).toEqual([])
+    await change(hook, { off: new Set(['h-ja']) })
+    expect(hook.result.current.failed).toEqual([{ id: 'h-da', name: '다라 정형외과의원' }])
+    expect(readOrder()).toEqual([gateKey('h-ga', OCT), gateKey('h-da', OCT), gateKey('h-ma', OCT), gateKey('h-sa', OCT)])
   })
 })
 
@@ -452,19 +477,16 @@ describe('AC-8023.4 가장 이른 달 한 번 읽기', () => {
     expect(list).toHaveBeenCalledTimes(2)
   })
 
-  it('AC-8023.4: 아주 옛 달을 골라도 의원마다 읽는 기간은 compareRanges(그 달) 그대로다(두 달·휴일 칸 12달)', async () => {
+  it('AC-8023.4·AC-12516.4: 아주 옛 달을 골라도 의원마다 그 달 1일 ~ 말일만 읽는다', async () => {
     firstMonth.mockResolvedValue('2016-11')
     const hook = await mount()
     await allDone(hook)
     const old = '2017-01'
     await pick(hook, '전체', old)
     await allDone(hook)
-    const ranges = compareRanges(old)
     const calls = readsOf('h-ga', old)
     expect(calls).toHaveLength(COMPARE_KINDS.length)
-    for (const [kind, , from, to] of calls) expect({ from, to }).toEqual(ranges[kind as keyof typeof ranges])
-    expect(ranges.stats_days).toEqual({ from: '2016-12-01', to: '2017-01-31' })
-    expect(ranges.stats_day_totals).toEqual({ from: '2016-02-02', to: '2017-01-31' })
+    for (const [kind, , from, to] of calls) expect({ from, to }, kind).toEqual({ from: '2017-01-01', to: '2017-01-31' })
   })
 })
 
@@ -496,7 +518,7 @@ function withUis(kind: AdminRowKind, id: string, to: string): AdminRow[] {
 // readAdminRows가 함수 없음(PGRST202·42883)에 다는 표시와 같은 모양의 가짜 오류
 const missing = () => Object.assign(new Error('함수 없음(가짜)'), { missing: true })
 
-describe('AC-8813.1·AC-8813.2 의사랑 의원 — 표 줄·나란히 보기 칸에 의사랑 표시', () => {
+describe('AC-8813.1·AC-8813.2 의사랑 의원 — 표 줄에 의사랑 표시', () => {
   it('AC-8813.1·AC-8813.2: clinic_emr이 uisarang인 의원만 uis 참이고, 매출·환자 수는 총진료비 = sales_days · 내원·신환·재진·하루 평균 = 날 숫자', async () => {
     read.mockImplementation(async (kind, ids, _from, to) => withUis(kind, ids[0]!, to))
     const hook = await mount()
@@ -509,21 +531,6 @@ describe('AC-8813.1·AC-8813.2 의사랑 의원 — 표 줄·나란히 보기 �
     const ga = rows.find((row) => row.id === 'h-ga')!
     expect(ga.uis).toBe(false)
     expect(ga.sales).toMatchObject({ total: TOTAL['h-ga'], visits: 200, newPatients: 20, returnVisits: 180 })
-  })
-
-  it('AC-8813.1: 지역을 고르면 나란히 보기 의원 칸에도 uis가 있다(전체에서 읽은 뒤 골라도)', async () => {
-    read.mockImplementation(async (kind, ids, _from, to) => withUis(kind, ids[0]!, to))
-    const hook = await mount()
-    await allDone(hook)
-    await pick(hook, '서울')
-    await waitFor(() => expect(hook.result.current.side.every((clinic) => typeof clinic.cells === 'object')).toBe(true))
-    const side = hook.result.current.side
-    expect(side.map((clinic) => [clinic.id, clinic.uis]).sort()).toEqual([
-      ['h-da', true],
-      ['h-ga', false],
-    ])
-    const da = side.find((clinic) => clinic.id === 'h-da')!
-    expect(typeof da.cells === 'object' && da.cells.uis).toBe(true)
   })
 })
 
@@ -541,9 +548,6 @@ describe('AC-8813.7 admin_uis_rows 함수가 DB에 없을 때 — 의원 비교�
       expect(row.uis).toBe(false)
       expect(row.sales?.total).toBe(TOTAL[row.id])
     }
-    await pick(hook, '서울')
-    await waitFor(() => expect(hook.result.current.side.every((clinic) => typeof clinic.cells === 'object')).toBe(true))
-    expect(hook.result.current.side.every((clinic) => clinic.uis === false)).toBe(true)
   })
 
   it('AC-8813.7: 새 두 종류의 그 밖 오류는 지금처럼 그 의원만 읽기 실패', async () => {
@@ -557,7 +561,7 @@ describe('AC-8813.7 admin_uis_rows 함수가 DB에 없을 때 — 의원 비교�
     expect(hook.result.current.rows.find((row) => row.id === 'h-ga')!.sales?.total).toBe(TOTAL['h-ga'])
   })
 
-  it('AC-8813.7: 지금 열여덟 종류의 함수 없음은 받아 주지 않는다(그 의원 읽기 실패)', async () => {
+  it('AC-8813.7: admin_rows 종류의 함수 없음은 받아 주지 않는다(그 의원 읽기 실패)', async () => {
     read.mockImplementation(async (kind, ids, _from, to) => {
       if (kind === 'stats_days' && ids[0] === 'h-ja') throw missing()
       return rowsFor(kind, ids[0]!, to)
