@@ -229,6 +229,16 @@ const ALL_CODES = [
   'E-ANNOUNCE-DELETE-FAILED',
   'E-MEMO-BOOK-FAILED',
   'E-MEMO-AUTO-FAILED',
+  'E-KAKAO-NOKEY',
+  'E-KAKAO-KEY',
+  'E-KAKAO-MONEY',
+  'E-KAKAO-SENDER',
+  'E-KAKAO-NET',
+  'E-KAKAO-FAILED',
+  'E-KAKAO-LIMIT',
+  'E-KAKAO-AGAIN',
+  'E-KAKAO-READ',
+  'E-KAKAO-SAVE',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2482,5 +2492,47 @@ describe('AC-10904.4 고른 코드 오류 번호 둘', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const code of Object.keys(STAY_CODES)) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// 카톡알림 오류 번호 열(specs/kakao-alimtalk design.md 7절 표). 글은 표에서 그대로 읽어 견준다(옮겨 적기 실수를 잡으려고)
+const KAKAO_ROWS = [
+  ...readFileSync(join(process.cwd(), 'specs/kakao-alimtalk/design.md'), 'utf8')
+    .replace(/\r\n/g, '\n')
+    .matchAll(/^\| (E-KAKAO-[A-Z]+) \| ([^|]+) \| ([^|]+) \|$/gm),
+].map((m) => [m[1]!, { what: m[2]!, fix: m[3]! }] as const)
+
+describe('AC-11320.2 카톡알림 오류 번호 열', () => {
+  it('AC-11320.2: design.md 7절 표에서 번호 열을 찾는다', () => {
+    expect(KAKAO_ROWS.map(([code]) => code)).toEqual([
+      'E-KAKAO-NOKEY',
+      'E-KAKAO-KEY',
+      'E-KAKAO-MONEY',
+      'E-KAKAO-SENDER',
+      'E-KAKAO-NET',
+      'E-KAKAO-FAILED',
+      'E-KAKAO-LIMIT',
+      'E-KAKAO-AGAIN',
+      'E-KAKAO-READ',
+      'E-KAKAO-SAVE',
+    ])
+  })
+
+  it.each(KAKAO_ROWS)('AC-11320.2: %s는 번호가 있고 무엇이·어떻게가 design.md 7절 글자 그대로다', (code, info) => {
+    expect(isErrorCode(code), code).toBe(true)
+    expect(ALL_CODES, code).toContain(code)
+    expect(errorInfo(code as ErrorCode)).toEqual(info)
+  })
+
+  it('AC-11320.2: E-KAKAO- 번호는 이 열뿐이고, 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-KAKAO-')).sort()).toEqual(KAKAO_ROWS.map(([code]) => code).sort())
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-11320.2: 열이 모두 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const [code] of KAKAO_ROWS) expect(union).toContain(`'${code}'`)
   })
 })
