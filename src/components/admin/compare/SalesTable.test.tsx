@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REPRESENTATIVE, type CompareRow, type Representative } from '@/lib/admin/compare/rank'
 import { SalesTable } from './SalesTable'
+import { oldTablesMonth } from './stats/period'
 
 // 의원 비교 매출·환자 수 표(spec admin-view REQ-8015 AC-8015.4·AC-8015.6, REQ-8023 AC-8023.3, design.md '화면 글자' 매출·환자 수).
 // 글·자리는 승인된 시안(docs/mockups/admin-view ?s=compare) 그대로. 의원·숫자는 모두 지어낸 것이다
@@ -96,5 +97,76 @@ describe('AC-8015.6 매출·환자 수 빈 자료', () => {
     ).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getByText('2024년 7월 · 저장된 숫자 · 총진료비는 수납한 날 기준')).toBeTruthy()
+  })
+})
+
+// ── 선택 칸 둘(spec compare-all REQ-12516): fixed = 달이 아닌 기간을 골라 지난달로 센 표, noPick = 견줄 의원을 하나도 안 고름 ──
+const DESC = '2026년 11월 · 저장된 숫자 · 총진료비는 수납한 날 기준'
+const FIXED = `${DESC} · 달로만 세는 표라 2026년 11월 숫자예요`
+const PICK = '고른 의원 없음 · 위에서 견줄 의원을 하나 이상 골라 주세요.'
+const cardText = (container: HTMLElement) => container.querySelector('section')!.textContent
+const desc = () => screen.getByRole('heading', { level: 2 }).nextElementSibling!.textContent
+const note = () => [...document.querySelectorAll('p')].map((p) => p.textContent)
+
+describe('AC-12516.1 선택 칸을 주지 않으면 지금 화면 글자 그대로', () => {
+  it('AC-12516.1: 매출 표 카드 글 전체(설명 · 머리 · 줄 · 아래 줄)가 한 글자도 다르지 않다', () => {
+    const { container } = render(<SalesTable month="2026-11" region="전체" rows={[SAA, DARA, GANA]} />)
+    expect(cardText(container)).toBe(
+      `매출·환자 수${DESC}` +
+        '의원총진료비내원 수신환재진하루 평균 내원' +
+        '가나 정형외과의원내 의원서울1억 3,261만 원3,412건286명3,002건136.4건' +
+        '다라 정형외과의원서울1억 1,082만 원2,986건241명2,745건119.5건' +
+        '사아 재활의학과의원경기–––––' +
+        '전체 3곳 · 숫자 있는 2곳 합2억 4,343만 원6,398건527명5,747건의원 평균 127.9건',
+    )
+  })
+
+  it('AC-12516.1: 빈 자리 둘(의원 없음 · 자료 없음)의 카드 글도 그대로', () => {
+    const none = render(<SalesTable month="2026-11" region="제주" rows={[]} />)
+    expect(cardText(none.container)).toBe(`매출·환자 수${DESC}의원 없음 · 제주에 승인된 의원이 없어요. 지역을 바꾸거나 전체로 봐 주세요.`)
+    none.unmount()
+    const blank = render(<SalesTable month="2026-11" region="경기" rows={[SAA]} />)
+    expect(cardText(blank.container)).toBe(`매출·환자 수${DESC}자료 없음 · 2026년 11월에 저장된 숫자가 있는 의원이 없어요. 의원 PC에서 그 달 통계를 불러와 저장하면 채워져요.`)
+  })
+})
+
+describe('AC-12516.2 달이 아닌 기간 — 지난달 숫자 + 달 안내', () => {
+  it('AC-12516.2: 설명 뒤에 달 안내가 붙고, 표(칸 · 숫자 · 차례 · 아래 줄)는 한 달일 때와 같다', () => {
+    const plain = render(<SalesTable month="2026-11" region="전체" rows={[SAA, GANA, DARA]} />)
+    const before = plain.container.querySelector('table')!.outerHTML
+    plain.unmount()
+    render(<SalesTable {...oldTablesMonth({ kind: 'q12m' }, '2026-12-12')} region="전체" rows={[SAA, GANA, DARA]} />)
+    expect(desc()).toBe(FIXED)
+    expect(table().outerHTML).toBe(before)
+  })
+
+  it('AC-12516.2: 빈 자리에도 달 안내가 붙고, 한 달(fixed 거짓)이면 붙지 않는다', () => {
+    const blank = render(<SalesTable month="2026-11" fixed region="경기" rows={[SAA]} />)
+    expect(desc()).toBe(FIXED)
+    blank.unmount()
+    render(<SalesTable {...oldTablesMonth({ kind: 'month', month: '2026-11' }, '2026-12-12')} region="전체" rows={[GANA]} />)
+    expect(desc()).toBe(DESC)
+  })
+})
+
+describe('AC-12516.3 고른 의원 없음', () => {
+  it('AC-12516.3: 하나도 안 골랐으면 `고른 의원 없음`이고 표가 없다(카드 자리는 그대로)', () => {
+    const { container } = render(<SalesTable month="2026-11" region="서울" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(desc()).toBe(DESC)
+    expect(container.querySelector('section')!.id).toBe('cmp-sales')
+  })
+
+  it('AC-12516.3: 달이 아닌 기간이면 달 안내와 함께 나온다', () => {
+    render(<SalesTable month="2026-11" fixed region="전체" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(desc()).toBe(FIXED)
+  })
+
+  it('AC-12516.3: 뺀 의원을 거른 줄만 주면 그 의원 줄이 없고 아래 줄도 남은 의원만 더한다', () => {
+    render(<SalesTable month="2026-11" region="전체" rows={[SAA, GANA, DARA].filter((one) => one.id !== DARA.id)} noPick={false} />)
+    expect(bodyRows().map((tr) => tr.querySelector('[data-name]')?.textContent)).toEqual(['가나 정형외과의원', '사아 재활의학과의원'])
+    expect(cellTexts(footRow()).slice(0, 2)).toEqual(['전체 2곳 · 숫자 있는 1곳 합', '1억 3,261만 원'])
   })
 })

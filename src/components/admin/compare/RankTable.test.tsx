@@ -9,6 +9,7 @@ import type { PayByJob } from '@/lib/admin/compare/pay'
 import { REPRESENTATIVE, type CompareRow, type RepKey, type Representative } from '@/lib/admin/compare/rank'
 import { STAFF_JOBS } from '@/types/staff'
 import { RankTable } from './RankTable'
+import { oldTablesMonth } from './stats/period'
 
 // 의원 비교 순위 표(spec admin-view REQ-8015 AC-8015.2·AC-8015.5·AC-8015.6, REQ-8023 AC-8023.3, design.md '대표 숫자 표'·'화면 글자' 의원 순위).
 // 글·자리는 승인된 시안(docs/mockups/admin-view ?s=compare·empty·empty&e=month) 그대로. 의원·숫자는 모두 지어낸 것이다
@@ -284,7 +285,7 @@ describe('AC-8015.5 넓은 표 — 표 칸만 옆으로, 폰 전용 모양 없�
   it.each([
     'src/lib/admin/compare/rank.ts',
     'src/lib/admin/compare/months.ts',
-    'src/components/admin/compare/ComparePickers.tsx',
+    'src/components/admin/compare/stats/Picks.tsx',
     'src/components/admin/compare/RankTable.tsx',
     'src/components/admin/compare/PayTable.tsx',
     'src/components/admin/compare/SalesTable.tsx',
@@ -317,5 +318,83 @@ describe('AC-8015.6 빈 자료', () => {
     expect(names()).toEqual(['가나 정형외과의원', '사아 재활의학과의원'])
     const cells = [...bodyRows()[1]!.children].slice(1).map((cell) => cell.textContent)
     expect(cells).toEqual(COLUMNS.map(() => '–'))
+  })
+})
+
+// ── 선택 칸 둘(spec compare-all REQ-12516): fixed = 달이 아닌 기간을 골라 지난달로 센 표, noPick = 견줄 의원을 하나도 안 고름 ──
+const cardText = (container: HTMLElement) => container.querySelector('section')!.textContent
+const desc = () => screen.getByRole('heading', { level: 2 }).nextElementSibling!.textContent
+const note = () => [...document.querySelectorAll('p')].map((p) => p.textContent)
+
+describe('AC-12516.1 선택 칸을 주지 않으면 지금 화면 글자 그대로', () => {
+  const HEAD = '의원매출·환자 수직군별 평균 월급통계 대표 숫자총진료비내원 수신환재진하루 평균 내원간호사간호조무사물리치료사방사선사원무기타비급여 비율신환 재방문율 (30일)신환 예약률Block 전환율예약 수가장 많은 나이대목표 달성률3번 이상 받은 비율'
+
+  it('AC-12516.1: 순위 표 카드 글 전체(설명 · 머리 · 줄 · 아래 글)가 한 글자도 다르지 않다', () => {
+    const { container } = render(<RankTable month="2026-11" region="전체" rows={[SAA, GANA]} />)
+    expect(cardText(container)).toBe(
+      '의원 순위2026년 11월 · 칸 이름을 누르면 그 숫자로 줄을 세워요. 한 번 더 누르면 거꾸로예요.' +
+        HEAD +
+        '1가나 정형외과의원내 의원서울1억 3,261만 원3,412건286명3,002건136.4건252만 원–––––31.4%46.2%38.5%22.1%412건50대 · 24.1%102.0%41.3%' +
+        '2사아 재활의학과의원경기–––––––––––––––––––' +
+        FOOT,
+    )
+  })
+
+  it('AC-12516.1: 빈 자리 둘(의원 없음 · 자료 없음)의 카드 글도 그대로 — 설명은 달만', () => {
+    const none = render(<RankTable month="2026-11" region="제주" rows={[]} />)
+    expect(cardText(none.container)).toBe('의원 순위2026년 11월의원 없음 · 제주에 승인된 의원이 없어요. 지역을 바꾸거나 전체로 봐 주세요.')
+    none.unmount()
+    const blank = render(<RankTable month="2026-11" region="경기" rows={[SAA]} />)
+    expect(cardText(blank.container)).toBe('의원 순위2026년 11월자료 없음 · 2026년 11월에 저장된 숫자가 있는 의원이 없어요. 의원 PC에서 그 달 통계를 불러와 저장하면 채워져요.')
+  })
+})
+
+describe('AC-12516.2 달이 아닌 기간 — 지난달 숫자 + 달 안내', () => {
+  it('AC-12516.2: 설명이 `칸 이름을 …` 대신 달 안내이고, 표(칸 · 숫자 · 차례 · 아래 글)는 한 달일 때와 같다', () => {
+    const plain = render(<RankTable month="2026-11" region="전체" rows={ROWS} />)
+    const before = plain.container.querySelector('table')!.outerHTML
+    plain.unmount()
+    render(<RankTable {...oldTablesMonth({ kind: 'q30d' }, '2026-12-12')} region="전체" rows={ROWS} />)
+    expect(desc()).toBe('2026년 11월 · 달로만 세는 표라 2026년 11월 숫자예요')
+    expect(table().outerHTML).toBe(before)
+    expect(note()).toEqual([FOOT])
+  })
+
+  it('AC-12516.2: 달 안내가 붙어도 칸 이름을 누르면 줄을 세운다', async () => {
+    render(<RankTable month="2026-11" fixed region="전체" rows={ROWS} />)
+    await userEvent.click(within(table()).getByRole('button', { name: '신환' }))
+    expect(names()).toEqual(['마바 정형외과의원', '다라 정형외과의원', '가나 정형외과의원', '사아 재활의학과의원'])
+  })
+
+  it('AC-12516.2: 빈 자리에도 달 안내가 붙고, 한 달(fixed 거짓)이면 붙지 않는다', () => {
+    const blank = render(<RankTable month="2026-11" fixed region="경기" rows={[SAA]} />)
+    expect(desc()).toBe('2026년 11월 · 달로만 세는 표라 2026년 11월 숫자예요')
+    blank.unmount()
+    render(<RankTable {...oldTablesMonth({ kind: 'month', month: '2026-10' }, '2026-12-12')} region="전체" rows={ROWS} />)
+    expect(desc()).toBe('2026년 10월 · 칸 이름을 누르면 그 숫자로 줄을 세워요. 한 번 더 누르면 거꾸로예요.')
+  })
+})
+
+describe('AC-12516.3 고른 의원 없음', () => {
+  const PICK = '고른 의원 없음 · 위에서 견줄 의원을 하나 이상 골라 주세요.'
+
+  it('AC-12516.3: 하나도 안 골랐으면 `고른 의원 없음`이고 표 · 아래 글이 없다(카드 자리는 그대로)', () => {
+    const { container } = render(<RankTable month="2026-11" region="서울" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(desc()).toBe('2026년 11월')
+    expect(container.querySelector('section')!.id).toBe('cmp-rank')
+  })
+
+  it('AC-12516.3: 달이 아닌 기간이면 달 안내와 함께 나온다', () => {
+    render(<RankTable month="2026-11" fixed region="전체" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(desc()).toBe('2026년 11월 · 달로만 세는 표라 2026년 11월 숫자예요')
+  })
+
+  it('AC-12516.3: 뺀 의원을 거른 줄만 주면 그 의원 줄이 없고 순위 번호는 남은 의원끼리 매긴다', () => {
+    render(<RankTable month="2026-11" region="전체" rows={ROWS.filter((row) => row.id !== GANA.id)} noPick={false} />)
+    expect(names()).toEqual(['다라 정형외과의원', '마바 정형외과의원', '사아 재활의학과의원'])
+    expect(bodyRows()[0]!.children[0]!.textContent).toBe('1다라 정형외과의원서울')
   })
 })
