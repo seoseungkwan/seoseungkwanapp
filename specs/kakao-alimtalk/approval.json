@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T11:36:05Z",
+  "approved_at": "2026-12-12T11:38:10Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "5f3c8bae7f3382f2a768380b60d374ecec5478920e1ce9b95b715ab1d107c045",
+  "spec_sha256": "e3f459f08a810ce51843d60899a9d97e70c8e48469c8874d047c19cee72fc463",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",

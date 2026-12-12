@@ -161,7 +161,7 @@
 ## TASK-20: 3차 DB · 저장 층 · 셈 ('지난 예정일 안내' 문구 · 지난 예정일 줄 만들기)
 - REQ: REQ-11301, REQ-11302, REQ-11305, REQ-11319, REQ-11321
 - AC: AC-11301.4, AC-11302.9, AC-11305.1, AC-11319.2, AC-11321.5, AC-11321.6
-- Files: supabase/migrations/20261212120000_kakao_late.sql, supabase/kakaoLate.rls.test.ts, supabase/kakao.rls.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/template.ts, src/lib/kakao/template.test.ts, src/lib/kakao/when.ts, src/lib/kakao/when.test.ts, src/lib/kakao/view.ts, src/lib/kakao/view.test.ts, src/components/kakao/panes/settings/model.ts, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/SettingsPane.test.tsx
+- Files: src/types/kakao.ts, supabase/migrations/20261212120000_kakao_late.sql, supabase/kakaoLate.rls.test.ts, supabase/kakao.rls.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/template.ts, src/lib/kakao/template.test.ts, src/lib/kakao/when.ts, src/lib/kakao/when.test.ts, src/lib/kakao/view.ts, src/lib/kakao/view.test.ts, src/components/kakao/panes/settings/model.ts, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/SettingsPane.test.tsx
 - Tests: supabase/kakaoLate.rls.test.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/template.test.ts, src/lib/kakao/when.test.ts, src/lib/kakao/view.test.ts, src/components/kakao/panes/TemplatePane.test.tsx
 - TDD: required — design.md 3-7. 앞 migration 모두 → 이 파일 → 한 번 더. 이미 켠 의원의 고친 문구가 그대로, 문구 20개인 의원에서도 파일이 실패하지 않음, 지난 예정일 줄이 보낼 날 표에 보임
 - 차례: 3차 Phase 1

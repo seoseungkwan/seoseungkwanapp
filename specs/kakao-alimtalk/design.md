@@ -117,7 +117,8 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 ### 3-7. 3차 (정기 주사 골라 보내기 · 완료 · 문구 고치기 · 환자 탭 안으로, 2026-12-12)
 **SQL** `supabase/migrations/20261212120000_kakao_late.sql`(앞 파일은 고치지 않는다, 두 번 돌려도 그대로, 예약 탭 표 · 트리거는 안 건드림)
 - `kakao_start()`를 같은 몸통에 문구 하나(`late`, `지난 예정일 안내`, builtin, sort 3 — `inj`와 같은 차례값이라 id 차례로 바로 뒤)를 더해 다시 만든다. 이미 켠 의원에는 `insert … select … from kakao_settings … on conflict do nothing`(문구가 이미 20개인 의원은 건너뜀 — 미리 보기는 앱의 처음 글로 보이고 보내기는 22023)
-- `kakao_add_late(p_send date, p_when 'pre'|'day'|'now', p_items jsonb)` → `{made, appt, again}`. 항목 `{chart ^[0-9]{1,10}$, day YYYY-MM-DD(오늘 − 730 ~ 오늘 + 366), template}` 200개까지. `now`면 p_send는 null이어야 하고 보낼 때 = now(), 아니면 `p_send`(오늘·내일) + 설정의 전날·당일 시각이 now()보다 뒤여야 한다. `day` 칸 = 예정일이라 `{예약일시}`와 고유 열쇠가 그 예정일이다(같은 예정일로 두 번 안 감). 한 사람 한 줄(먼저 온 것), 그날 산 예약이 있으면 뺌, 겹침·되살림·끝의 settle은 `kakao_add_one`과 같다. `kakao_who(false)` → `kakao_lock`, 권한은 public·anon·authenticated 거둔 뒤 authenticated만 execute
+- 단계에 `late`를 더한다(`kakao_msgs_stage_check`·`kakao_msgs_no_name`을 새 목록으로 갈아 끼움 — 표 · 줄 · 고유 열쇠는 그대로). 예정일 전 안내 `one`과 열쇠가 달라 예정일이 지난 뒤 한 번 더 보낼 수 있다. 예약 트리거의 다시 맞추기는 지난 날을 건너뛰므로 `late` 줄을 건드리지 않는다
+- `kakao_add_late(p_send date, p_when 'pre'|'day'|'now', p_items jsonb)` → `{made, appt, again}`. 항목 `{chart ^[0-9]{1,10}$, day YYYY-MM-DD(오늘 − 730 ~ 오늘 + 366), template}` 200개까지. `now`면 p_send는 null이어야 하고 보낼 때 = now(), 아니면 `p_send`(오늘·내일) + 설정의 전날·당일 시각이 now()보다 뒤여야 한다. `day` 칸 = 예정일이라 `{예약일시}`와 고유 열쇠가 그 예정일이고, 단계는 예정일이 오늘보다 앞이면 `late` 아니면 `one`이다(같은 예정일 · 같은 단계로 두 번 안 감). 한 사람 한 줄(먼저 온 것), 그날 산 예약이 있으면 뺌, 겹침·되살림·끝의 settle은 `kakao_add_one`과 같다. `kakao_who(false)` → `kakao_lock`, 권한은 public·anon·authenticated 거둔 뒤 authenticated만 execute
 
 **셈** `when.ts`: `nextDue(stage, times, now)` → `{day, at}`(그 시각의 다음 차례: 오늘 또는 내일) · `sentDay('2026-12-14')` → `12월 14일`. `view.ts`: `listDay(msg)` = 오실 날이 보낼 날(한국)보다 앞이면 보낼 날, 아니면 오실 날 — `waitDay` · `waitGroups`가 이것으로 고른다. `src/lib/patients/recallSend.ts`(환자 자료 구역): 고른 줄 → 사람마다 한 줄 · 지난/앞으로 · 휴대폰 아님 수 · 서버로 갈 항목. `kakaoPick.ts`에서 정기 주사 갈래는 뺀다(F/U만)
 
@@ -144,7 +145,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 | skip | `보내지 않음` | `보내지 않기를 눌렀어요` |
 | cancel | `취소함` | cancel `예약을 취소해서 같이 취소했어요` · moved `예약을 옮겨서 새 날짜로 다시 맞췄어요` · came `이미 오셔서 보내지 않았어요` · noshow `안 오신 예약이라 보내지 않았어요` · gone `구글 캘린더에서 지워져서 취소했어요` · appt `예약이 생겨서 예약 안내로 보내요` · kind `이 종류는 보내지 않기로 했어요` |
 
-`문구` 칸: ok `확정 안내` · pre `전날 안내` · day `당일 안내` · one `예정일 안내` · test `시험`.
+`문구` 칸: ok `확정 안내` · pre `전날 안내` · day `당일 안내` · one `예정일 안내` · late `지난 예정일 안내` · test `시험`.
 
 ## 5. 결정과 트레이드오프
 - **트리거에서 만들기** ↔ 화면에서 만들기: 구글 맞추기·다른 PC가 바꿔도 빠지지 않는 쪽. 값은 예약 저장에 일이 조금 붙는 것(3-2)
