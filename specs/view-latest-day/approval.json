@@ -1,0 +1,12 @@
+{
+  "status": "approved",
+  "feature": "view-latest-day",
+  "approved_at": "2026-12-12T11:22:07Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "acc280ef484efbbc9a2e2d0c4b0d89ca1e331bf2e2ee0f4f135c9374e46db2d8",
+  "scope": [
+    "src/components/dashboard/live/BitDashboard.test.tsx",
+    "src/components/dashboard/live/BitDashboard.tsx"
+  ]
+}
