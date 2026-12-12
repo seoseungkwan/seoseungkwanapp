@@ -128,7 +128,7 @@ function Notes({ notes }: { notes: readonly ViewNote[] }) {
     <ul role="status" className="grid gap-0.5 border-t border-st-line pt-2">
       {notes.map(({ tone, text }) => (
         <li key={text} className="flex gap-2">
-          <i aria-hidden="true" className={`mt-1.75 size-1.5 shrink-0 rounded-full ${tone === 'warn' ? 'bg-warning' : 'bg-st-line-2'}`} />
+          <i aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${tone === 'warn' ? 'bg-warning' : 'bg-st-line-2'}`} />
           <span>{noteText(text)}</span>
         </li>
       ))}
