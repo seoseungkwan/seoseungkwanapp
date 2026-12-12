@@ -244,14 +244,15 @@ begin
    where m.hospital_id = p_hospital and m.person = x.person and m.day = x.day and m.stage = 'one' and m.state = 'wait'
      and exists (select 1 from public.kakao_alive(p_hospital, v_days) v where v.person = m.person and v.day = m.day);
 
-  -- 산 예약이 하나도 안 남은 짝: 대기 줄 취소. 까닭은 그날 남은 예약 가운데 마지막으로 고친 것, 예약 줄이 없으면(옮김·지움) moved
+  -- 산 예약이 하나도 안 남은 짝: 대기 줄 취소. 까닭은 그날 남은 예약 가운데 마지막으로 고친 것, 그날 예약 줄이 없으면 그 예약이 다른 날에 있을 때 moved(옮김), 지워졌으면 cancel
   update public.kakao_msgs m
      set state = 'cancel', done_at = now(),
          why = coalesce((select case when a.status <> 'auto' then a.status when a.auto is not null then a.auto else 'gone' end
                            from public.calendar_appts a
                           where a.hospital_id = p_hospital and a.day = m.day and public.kakao_person(a.chart, a.name) = m.person
                           order by a.updated_at desc, a.id
-                          limit 1), 'moved')
+                          limit 1),
+                        case when exists (select 1 from public.calendar_appts a where a.id = m.appt_id and a.hospital_id = p_hospital) then 'moved' else 'cancel' end)
     from unnest(v_persons, v_days) as x (person, day)
    where m.hospital_id = p_hospital and m.person = x.person and m.day = x.day and m.stage in ('ok', 'pre', 'day') and m.state = 'wait'
      and not exists (select 1 from public.kakao_alive(p_hospital, v_days) v where v.person = m.person and v.day = m.day);

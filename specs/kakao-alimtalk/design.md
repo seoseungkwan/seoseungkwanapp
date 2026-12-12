@@ -60,7 +60,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 - `kakao_replan(p_hospital, p_persons text[], p_days date[])` — (사람, 날) 짝마다. 살아 있는 예약 = `status='auto' and auto is null and not g_gone`
   1. 설정 줄이 없거나 꺼짐이면 끝. 오늘(서울)보다 이른 날은 건너뜀
   2. 살아 있는 예약이 있으면: 이른 시작, 종류 쉼표, 그 예약 id, 단계마다 문구 = `kind_map`(이른 예약부터 null 아닌 첫 값, 종류 칸이 없으면 `pre`·`day`). 문구가 있고 줄이 없으면 `due_at > now()`일 때만 insert(`on conflict do nothing`). `wait`면 시각·종류·문구·예약 id만 고침(`due_at` 그대로). `cancel`이고 `due_at > now()`면 `wait`로. 그 밖(`skip`·끝난 상태)은 그대로. 문구가 없어진 단계(종류가 `보내지 않음`)의 대기 줄은 `cancel`/`kind`. 같은 사람·날의 `one` 대기 줄은 `cancel`/`appt`
-  3. 없으면 `pre`·`day`·`ok` 대기 줄을 `cancel`로, why = 남은 예약의 `cancel|came|noshow|gone`, 줄이 없으면 `moved`
+  3. 없으면 `pre`·`day`·`ok` 대기 줄을 `cancel`로, why = 남은 예약의 `cancel|came|noshow|gone`, 줄이 없으면 그 예약이 다른 날에 있으면 `moved`, 지워졌으면 `cancel`
 - `kakao_rekey(...)` — 같은 예약·같은 날에 사람 열쇠만 바뀌고(신환 → 차트번호) 옛 사람의 다른 산 예약이 없으며 새 열쇠 줄이 없으면 열쇠·차트·이름만 바꾼다. replan보다 먼저
 - `kakao_settle(p_hospital)` — `due_at <= now()`인 줄을 이른 차례로: going 10분 넘음 → `unsure` · 어제 이전 대기 줄 중 그날이 `paused_day`면 `held` · 'rec'이면 그날 끝난 수 < 한도(또는 `resumed_day`=그날)일 때 `rec`(done_at = due_at), 한도면 `paused_day` · 'me'이면 2시간 넘음 → `late`, 오늘 시험 문자 10건이면 `rec`/`me-cap` · 1년 지난 줄 지움 · 병원 줄 하나를 `for update`로 잡아 나란히 안 돈다
 
@@ -76,7 +76,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 | `kakao_resume()` | 둘 다 | `resumed_day` = 오늘, `paused_day` null, settle |
 | `kakao_link(p_pc)` | 원장 | pc_tag·seen_at. 다른 PC에서 넣으면 그 PC로 옮겨짐 |
 | `kakao_claim(p_pc, p_test bool)` | 둘 다 | mode 'me'·enabled·pc_tag 같음·멈춤 아님·오늘 시험 문자 < 10일 때만. `for update skip locked`로 하나를 `going`(mode 'me'). p_test면(원장) `test` 줄을 만들어 바로 차지. 줄 + 문구 body를 json, 없으면 null |
-| `kakao_report(p_id, p_pc, p_arrived bool, p_type, p_code)` | 둘 다 | `going`·`unsure`만 → `arrived`·`sent`·`fail`, 안 보냄 + `E-KAKAO-NET`이면 `unsure`(code도 남김) |
+| `kakao_report(p_id, p_pc, p_arrived bool, p_type, p_code)` | 둘 다 | `going`·`unsure`만 → `arrived`·`sent`·`fail`, 안 보냄 + `E-KAKAO-NET`이면 `unsure`(code도 남김). 부르는 쪽은 안 보냈으면(`sent: false`) `p_type`을 null로 준다 |
 
 모두 병원 = `coalesce(my_hospital_id(), my_desk_hospital_id())`, 없거나 `admin_view_hospital_id()`가 있으면 42501, 틀린 값 22023.
 

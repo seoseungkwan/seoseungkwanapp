@@ -486,8 +486,8 @@ describe('AC-11309.4 무엇이 실패해도 예약은 저장된다', SLOW, () =>
         'c:8 +3 day cancel/moved',
         'c:8 +5 pre wait',
         'c:8 +5 day wait',
-        'c:9 +3 pre cancel/moved',
-        'c:9 +3 day cancel/moved',
+        'c:9 +3 pre cancel/cancel',
+        'c:9 +3 day cancel/cancel',
       ])
     },
   )
@@ -733,7 +733,7 @@ describe('AC-11310.2 취소', SLOW, () => {
     expect(await rows('select count(*)::int as n from public.kakao_msgs where done_at is null')).toEqual([{ n: 0 }])
   })
 
-  it('AC-11310.2: 예약 줄을 지우면 취소함이 되고, 남은 산 예약이 있으면 그대로 대기다', async () => {
+  it('AC-11310.2: 예약 줄을 지우면 취소함(옮긴 것이 아니라 cancel)이 되고, 남은 산 예약이 있으면 그대로 대기다', async () => {
     await become(A)
     const one = await addAppt()
     const two = await addAppt({ start_min: 900 })
@@ -741,7 +741,7 @@ describe('AC-11310.2 취소', SLOW, () => {
     expect(await brief()).toEqual(['c:1042 +3 pre wait', 'c:1042 +3 day wait'])
     await become(A)
     await db.query('delete from public.calendar_appts where id = $1', [two])
-    expect(await brief()).toEqual(['c:1042 +3 pre cancel/moved', 'c:1042 +3 day cancel/moved'])
+    expect(await brief()).toEqual(['c:1042 +3 pre cancel/cancel', 'c:1042 +3 day cancel/cancel'])
   })
 
   it('AC-11310.2: 다른 날로 옮기면 옛 날 줄은 취소(moved)되고 새 날 줄이 생긴다', async () => {
