@@ -205,3 +205,43 @@
 - Tests: src/components/shell/tabAccess.test.ts, src/components/shell/hiddenTabs.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/patients/PatientsEntry.test.tsx
 - TDD: required — 환자가 숨으면 늘 같이 숨음, 저장은 환자와 같은 값, 새로 저장하기 전에는 아무에게도 더 열리지 않음. TASK-24의 '환자 탭만 숨은 원장은 맨 위 탭' 길은 이제 없어 걷어 낸다
 - 차례: TASK-24 뒤
+
+## TASK-26: 4차 바탕 — SQL · 모양 · 저장 층 · 순수 셈 · 오류 번호
+- REQ: REQ-11327, REQ-11324, REQ-11325, REQ-11326
+- AC: AC-11327.1, AC-11327.2, AC-11327.3, AC-11324.6, AC-11325.1, AC-11325.5, AC-11326.2, AC-11326.3
+- Files: supabase/migrations/20261213110000_kakao_talk.sql, supabase/kakaoTalk.rls.test.ts, supabase/kakao.rls.test.ts, supabase/kakaoLate.rls.test.ts, src/types/kakao.ts, src/types/errors.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/lib/kakao/talk.ts, src/lib/kakao/talk.test.ts, src/lib/kakao/reply.ts, src/lib/kakao/reply.test.ts, src/lib/kakao/template.ts, src/lib/kakao/template.test.ts, src/lib/kakao/view.ts, src/lib/kakao/view.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/workers/kakao/**, src/components/kakao/panes/settings/model.ts, src/components/kakao/panes/SettingsPane.test.tsx, src/components/kakao/useKakao.test.ts
+- Tests: supabase/kakaoTalk.rls.test.ts, src/lib/kakao/talk.test.ts, src/lib/kakao/reply.test.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/view.test.ts
+- TDD: required — 두 번 실행, 권한(원장 · 데스크 · 다른 병원 · 보는 중 · anon), 이어지지 않은 문구의 시험 차지 거절, 빈칸 짝 · 글 바꾸기, 답 모양 검사
+- 차례: 4차 Phase 1
+
+## TASK-27: 4차 도우미 0.23.0 — 채널 · 문구 읽기 · 시험 알림톡 · 카톡만 보내는 열쇠
+- REQ: REQ-11325, REQ-11323, REQ-11313, REQ-11320
+- AC: AC-11325.1, AC-11325.2, AC-11325.3, AC-11325.4, AC-11325.5, AC-11325.6, AC-11323.2, AC-11313.3, AC-11320.4
+- Files: helper/Directory.Build.props, helper/src/Precheck.Core/Kakao/**, helper/src/Precheck.Windows/KakaoKeyWindow.cs, helper/src/Precheck.Windows/SolapiHttpTransport.cs, helper/src/Precheck.Helper/Commands/KakaoHelperServices.cs, helper/tests/Precheck.Core.Tests/Kakao/**, helper/tests/Precheck.Core.Tests/Bit/**, helper/tests/Precheck.Windows.Tests/**, helper/tests/kakao-core.dotnet.test.ts, helper/tests/kakao-helper.dotnet.test.ts, helper/tests/build.test.ts, src/lib/bridge/versions.ts, src/lib/bridge/protocol.test.ts, src/lib/bridge/handshake.test.ts
+- Tests: helper/tests/kakao-core.dotnet.test.ts, helper/tests/kakao-helper.dotnet.test.ts, src/lib/bridge/protocol.test.ts
+- TDD: required — 받는 번호 칸이 오면 거절, 보낸 몸통의 `to`가 늘 시험 번호, 주소 다섯 밖 거절, 문자와 같은 하루 10건, 옛 열쇠 파일 읽기, 보내는 번호 빈 열쇠로 문자는 거절
+- 차례: 4차 Phase 1 (TASK-26과 나란히)
+
+## TASK-28: 4차 화면 — 솔라피 연결 세 줄 · 시험 카톡 · 저절로 나가기
+- REQ: REQ-11323, REQ-11326
+- AC: AC-11323.1, AC-11323.2, AC-11323.3, AC-11323.4, AC-11323.5, AC-11326.1, AC-11326.2, AC-11326.3, AC-11326.4
+- Files: src/components/kakao/panes/SettingsPane.tsx, src/components/kakao/panes/SettingsPane.test.tsx, src/components/kakao/panes/settings/**, src/components/kakao/auto/**, src/components/kakao/useKakaoHelper.ts, src/components/kakao/useKakaoHelper.test.ts, src/components/kakao/useSolapi.ts, src/components/kakao/useSolapi.test.ts, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/rows/LogRows.tsx, src/components/kakao/rows/LogRows.test.tsx, src/components/kakao/panes/LogPane.tsx, src/components/kakao/panes/LogPane.test.tsx
+- Tests: src/components/kakao/panes/SettingsPane.test.tsx, src/components/kakao/panes/settings/SolapiCard.test.tsx, src/components/kakao/auto/kakaoAuto.test.ts, src/components/kakao/useSolapi.test.ts
+- TDD: required — 시안 `?s=ka0|ka` 글 그대로, 채널 하나면 저절로 · 여럿이면 고르기, 낮은 도우미 안내, 잠긴 칸은 저장을 부르지 않음
+- 차례: 4차 Phase 2
+
+## TASK-29: 4차 화면 — 문구 탭에서 솔라피 문구 고르기 · 미리 보기 제목
+- REQ: REQ-11324
+- AC: AC-11324.1, AC-11324.2, AC-11324.3, AC-11324.4, AC-11324.5, AC-11324.6
+- Files: src/components/kakao/panes/TemplatePane.tsx, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/template/**, src/components/kakao/TalkBubble.tsx, src/components/kakao/TalkBubble.test.tsx, src/components/kakao/TalkPreview.tsx, src/components/kakao/TalkPreview.test.tsx, src/components/kakao/panes/WaitPane.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx
+- Tests: src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/TalkPreview.test.tsx
+- TDD: required — 시안 `?s=kat|katno` 글 그대로, 안 통과한 문구는 못 고름, 짝이 덜 맞으면 저장 안 함, 이은 문구에 [문구 고치기] 없음
+- 차례: 4차 Phase 2 (TASK-28과 나란히, KakaoScreen은 TASK-28이 고친다)
+
+## TASK-30: 4차 문서 · 도우미 새 판 알림 파일
+- REQ: REQ-11320, REQ-11325
+- AC: AC-11320.3, AC-11325.6
+- Files: docs/ADR.md, CLAUDE.md, src/kakaoDocs.test.ts, public/helper-update/latest.json, specs/kakao-alimtalk/**
+- Tests: src/kakaoDocs.test.ts
+- TDD: skip — 문서 글과 릴리스 뒤 알림 파일(글 대조는 kakaoDocs.test.ts)
+- 차례: 문서는 Phase 1, latest.json은 도우미 0.23.0 릴리스 뒤

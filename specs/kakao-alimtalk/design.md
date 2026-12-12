@@ -133,6 +133,40 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 - 숨김은 `shell/menu.ts` 한 곳: `adminOnlyTabs`는 `/kakao`와 `/patients`(`accessPath`) 줄이 둘 다 거짓일 때만 카톡알림을 보인다. 설정 목록에는 줄이 없고 [저장]이 둘을 같은 값으로 보낸다. `shell/role.tsx`의 `HiddenTabsProvider` · `useHiddenTabs()`(AppShell이 본문을 감쌈)로 환자 탭 도구 줄도 안다. `/kakao` 페이지는 `KakaoGate`: 데스크면 `KakaoScreen`, 원장이면 환자 탭 주소로 `replace`
 - 카톡알림 도구는 열려 있는 동안만 붙인다(다른 도구로 가면 떼고, 다시 열면 새로 읽는다 — 지금 `/kakao`를 오갈 때와 같다). 떠날 때 환자 탭의 카톡 설정 · 문구(`useKakaoSetup`)를 다시 읽는다
 
+### 3-8. 4차 (진짜 카톡 잇기 — 시험 번호로만, 2026-12-13)
+시안 `?s=ka0|ka|kat|katno`(승인 2026-12-13 "좋아"). 환자에게 보내기는 여전히 없다.
+
+모양(`src/types/kakao.ts`)
+```ts
+export type KakaoSmsType = 'SMS' | 'LMS' | 'ATA'
+export type KakaoTalkLink = { channelId: string; vars: Record<string, KakaoSlot>; title: string | null; sub: string | null } // vars: 솔라피 빈칸 이름('#{ }' 뺀 글) → 우리 칸
+// KakaoTemplate에 talk: KakaoTalkLink | null, KakaoSettings에 channelId · channelName: string | null
+export type SolapiChannel = { id: string; name: string; searchId: string }
+export type SolapiTemplate = { id: string; channelId: string; name: string; state: 'ok' | 'wait' | 'reject' | 'off'; content: string; title: string | null; sub: string | null }
+// ask: { do: 'talks' } → { channels, templates }
+// ask: { do: 'talk'; id; channel; template; vars: [빈칸 이름, 값][]; name? | chart? } → send와 같은 답(type 'ATA')
+```
+- `vars` 값에 `{환자명}`이 남아 있으면 도우미가 가린 이름으로 채운다(문자와 같은 길). 나머지 칸은 웹이 채운다(`fillForHelper`)
+- 이은 문구의 `body`는 솔라피 글의 `#{빈칸}`을 짝지은 `{우리 칸}`으로 바꾼 글이다 → 지금 미리 보기 · 채우기 코드가 그대로 된다. 실제로 나가는 글은 솔라피가 `templateId` + 빈칸 값으로 만든다(글을 보내지 않아 어긋날 수 없다). 천 자가 넘으면 고를 수 없다
+- 순수 셈 `src/lib/kakao/talk.ts`: `blanksOf(content)`(빈칸 이름 차례대로, 겹치면 하나) · `autoMap(blanks)`(이름이 같은 것만) · `toBody(content, vars)` · `templateMark(template, solapi)`('ok'|'noblank'|'wait'|'none') · `talkVars(template, values)`
+- `sendAsk`(settings/model.ts) 한 자리가 이은 문구면 `talk`, 아니면 `send`를 만든다
+
+도우미 0.23.0
+- `KakaoKey.Sender`는 빈 글을 받는다(카톡만). 파일 판(v:1)은 그대로, 빈 글이면 `status.sender` null. `KakaoKeyForm.CanTest`는 보내는 번호가 비었거나 발신번호 꼴
+- 창 글: 안내 둘째 줄 `카톡만 보낼 열쇠면 보내는 번호를 비워 두세요. 문자까지 보낼 열쇠면 허용 IP에 이 PC 인터넷 주소를 꼭 넣어 주세요.`, 칸 이름 `보내는 번호 (문자까지 보낼 때만)`
+- `SolapiUrls`에 더하는 것(글자 그대로): `GET /kakao/v2/channels?limit=100` · `GET /kakao/v2/templates?limit=100[&startKey=…]`(목록, 2쪽까지) · `GET /kakao/v2/templates?templateId=…&limit=1`(보내기 직전 한 개). 채널 · 문구 번호 꼴 `^[A-Za-z0-9_-]{1,64}$`
+- 답 읽기: 채널 `channelList[]{channelId, searchId, channelName?}`(이름이 없으면 searchId), 문구 `templateList[]{templateId, channelId, name, status, content, emphasizeType, emphasizeTitle, emphasizeSubtitle, isHidden, buttons}`. `APPROVED` → ok, `PENDING`·`INSPECTING` → wait, `REJECTED` → reject, 숨김 · 그림(IMAGE) · 목록(ITEM_LIST) 강조 · 모르는 상태 → off. 이름 · 글이 비거나 글이 1,000자를 넘으면 off
+- `SolapiApi.SendTalk(key, channelId, templateId, vars)`: ① 그 문구를 다시 읽어 ok이고 채널이 같으며 빈칸 이름이 보낼 값과 꼭 같은지 본다(아니면 보내지 않고 `E-KAKAO-TEMPLATE`) ② `POST /messages/v4/send-many/detail` 한 번: `{"messages":[{"to": 시험 번호, "type":"ATA", "kakaoOptions":{"pfId": 채널 번호, "templateId", "variables":{"#{이름}": 값}, "disableSms":true[, "title": 강조 제목][, "buttons": 문구에 있던 단추 그대로]}}], "allowDuplicates":false, "strict":true}` — `from` · `text` 없음. 강조 제목은 `emphasizeType`이 `TEXT`일 때만(1055 · 1059), 제목의 빈칸도 채운다. 단추는 `buttonName·buttonType·linkMo·linkPc·linkAnd·linkIos` 글자 칸만 옮긴다(1046) ③ 도착 보기는 문자와 같은 `Watch`(답의 `messageList`는 messageId 열쇠 객체, `statusCode`로만 판단)
+- 출처(2026-12-13): solapi.com/developers/api/messages · msgstatus, 공식 SDK(solapi-nodejs `kakaoOption.ts` · `kakaoAlimtalkTemplate.ts`, solapi-kotlin). 보내기 칸 이름은 `channelId`가 아니라 `pfId`다
+- 상태 번호 → `E-KAKAO-TALK`: 1041·1042·1043·1046·1055·1057·1059·3101·3103·3104·3105·3106·3107. 돈 · 열쇠 · 발신번호는 있던 그대로
+- 열쇠에 필요한 권한: `message:send-ata` · `kakao:read` · `message:read` · `cash:read`(solapi.com/developers/api/authority, 2026-12-13). 알림톡만이면 허용 IP가 필요 없다
+
+SQL `20261213110000_kakao_talk.sql`
+- `alter table … add column if not exists`: `kakao_settings.channel_id text`(꼴 검사) · `channel_name text`(≤40), `kakao_templates.talk jsonb`(객체, 4,096바이트 이하, `solapi_id`와 함께 있거나 함께 없음). 원장 update · insert 칸 권한에 더함
+- `kakao_msgs_msg_type_check`를 `('SMS','LMS','ATA')`로 바꿈, `kakao_report`도 같은 셋
+- `kakao_claim`은 답에 `solapi_id` · `talk`를 더함(모양은 그대로, 부르는 쪽이 모르면 무시), `kakao_claim_talk(p_pc text, p_template text)`는 원장만 · 그 문구가 이어졌을 때만 시험 줄을 만든다
+- 전에 손으로 적은 `solapi_id`(talk 없음)는 null로 비운다(시험판에서 쓰인 적 없음)
+
 ## 4. 상태 → 결과 · 설명
 | 상태 | 칩 | 설명 |
 |---|---|---|
@@ -172,6 +206,8 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 | E-KAKAO-AGAIN | 이미 보낸 문자예요 | 보낸 기록에서 확인해 주세요 |
 | E-KAKAO-READ | 카톡알림을 불러오지 못했어요 | 인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요 |
 | E-KAKAO-SAVE | 카톡알림을 저장하지 못했어요 | 다시 눌러 주세요 |
+| E-KAKAO-TALK | 카톡을 보내지 못했어요 | 시험 번호가 카톡을 쓰는 번호인지, 문구 탭에 통과한 문구가 이어져 있는지 확인해 주세요 |
+| E-KAKAO-TEMPLATE | 이 문구는 아직 카톡으로 보낼 수 없어요 | 카카오 심사를 통과한 문구를 문구 탭에서 골라 주세요 |
 
 ## 8. 문서 글 (TASK-1이 그대로 옮긴다)
 ### ADR-075: 예약 카톡은 DB가 보낼 줄을 만들고 비트 PC 도우미가 보낸다 — 전화번호는 서버에 없음 · 시험판은 시험 번호로만
@@ -181,7 +217,13 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 **결과**: 보내는 PC가 꺼져 있으면 시험 문자가 안 나간다(2시간 넘으면 안 보냄). 실제 발송은 솔라피 예약발송으로 이 약점을 줄이는 다음 명세에서 연다.
 
 CLAUDE.md `- 예외 (ADR-071)` 줄 다음:
-`- 예외 (ADR-075): 카톡알림(`specs/kakao-alimtalk`)만 — 예약 줄 트리거가 보낼 줄(`kakao_msgs`: 이름·차트번호·오실 날·종류·문구·상태, RLS 그 병원 원장·데스크, 관리자 보기 없음)을 만든다. 환자 전화번호는 서버에 두지 않고 비트 PC 도우미가 비트에서 읽어 가린 글만 화면에 준다(신환이 적은 번호는 그 PC DPAPI에만). 환자 탭에서 만든 줄은 차트번호만 둔다. 시험판은 도우미가 그 PC에 저장된 시험 번호로만 솔라피(`api.solapi.com`만) 문자를 보낸다(하루 10건, 이름 가운데 가림). 솔라피 열쇠는 도우미 창에서만 넣고 DPAPI로만 둔다. 1년 지난 줄은 DB가 지운다`
+`- 예외 (ADR-075): 카톡알림(`specs/kakao-alimtalk`)만 — 예약 줄 트리거가 보낼 줄(`kakao_msgs`: 이름·차트번호·오실 날·종류·문구·상태, RLS 그 병원 원장·데스크, 관리자 보기 없음)을 만든다. 환자 전화번호는 서버에 두지 않고 비트 PC 도우미가 비트에서 읽어 가린 글만 화면에 준다(신환이 적은 번호는 그 PC DPAPI에만). 환자 탭에서 만든 줄은 차트번호만 둔다. 시험판은 도우미가 그 PC에 저장된 시험 번호로만 솔라피(`api.solapi.com`만) 문자 · 알림톡을 보낸다(하루 10건, 이름 가운데 가림). 솔라피 열쇠는 도우미 창에서만 넣고 DPAPI로만 둔다. 1년 지난 줄은 DB가 지운다`
+
+### ADR-080: 시험 카톡(알림톡)은 솔라피 문구 번호와 빈칸 값으로 보내고, 채널 · 문구는 도우미가 솔라피에서 읽어 고르게 한다
+**맥락**: 2026-12-13 사용자 "카톡실제로 보내보자" · "웹앱이랑 어떻게 연동해". 솔라피에 채널과 문구를 올려 카카오 심사를 기다리는 중이다(시안 `docs/mockups/kakao-alimtalk` 4차).
+**결정**: 도우미 0.23.0이 저장된 열쇠로 솔라피의 채널 · 문구 목록을 읽기만 해 화면에 주고, 사람이 우리 문구마다 통과한 솔라피 문구 하나와 빈칸 짝을 고른다. 보낼 때는 글이 아니라 문구 번호와 빈칸 값만 보낸다. 받는 번호는 지금처럼 그 PC에 저장된 시험 번호뿐이고 하루 10건 셈을 문자와 같이 쓴다. 보내는 번호가 빈 열쇠(카톡만)를 받는다 — 알림톡만 보내는 열쇠는 솔라피가 허용 IP를 요구하지 않는다.
+**대안**: 문구 번호를 손으로 붙여 넣기(번호 · 글이 어긋나기 쉬움) · 채운 글을 통째로 보내기(한 글자만 달라도 카카오가 거절) · 서버에서 보내기(열쇠와 전화번호가 서버에 생김).
+**결과**: 이은 문구의 글은 앱에서 못 고친다(솔라피에서 새로 심사). 문자로 대신 보내기는 꺼 둔다. 환자에게 보내기는 여전히 없다 — 내 번호로 받아 보고 리비짓 끄는 날을 정한 뒤 새 명세에서 연다.
 
 ## 9. 기본값 (시안에 없거나 시안과 다르게 정한 것)
 1. `시험 번호`는 웹에서 적지 못하는 읽기 칸이다(시안은 입력 칸). 바꾸기는 도우미 창([열쇠 바꾸기]) — 웹이 받는 번호를 못 정하게
