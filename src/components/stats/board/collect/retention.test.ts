@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { statsRange, revisitRates } from '@/components/stats/view'
+import { addMonthsToDay, eachDay } from '@/lib/analytics/dates'
+import type { DayPayload } from '@/types/payload'
+import type { BoardPeriod } from '@/types/statsBoard'
 import { CHART, DOCTORS, monthTotals, Q12, Q30, OCT_PERIOD, retentionDays, retentionSources, WIDE_DROPOFF } from '../fixtures/retention'
 import { blankSources } from './index'
 import { collectRetention } from './retention'
@@ -55,6 +58,47 @@ describe('AC-10013.1 31 · 이 기간 합계 · 12달 달 합계', () => {
     // 이 기간 합계가 없으면 저장본 달로 같은 칸을 채운다(같은 달은 같은 정의라 값도 같다)
     const savedOnly = collectRetention({ ...src, totals: null })
     expect(savedOnly.months['2026-10']).toEqual(slice.months['2026-10'])
+  })
+})
+
+describe('AC-12610.2 31 하루 · 한 주 · 한 달은 보는 쪽 기간으로 센 줄', () => {
+  it('AC-12610.2: 단위가 있으면 이 기간 합계의 줄이고, 합계가 없으면 저장본 줄을 대신 쓰지 않고 비운다', () => {
+    for (const span of ['day', 'week', 'month'] as const) {
+      const src = retentionSources({ ...OCT_PERIOD, span })
+      const slice = collectRetention(src)
+      expect(slice.dropoff).toEqual(src.totals?.retention?.dropoff.all)
+      expect(slice.dropoff).not.toEqual(WIDE_DROPOFF)
+      // 두 줄의 모양이 같다(카드 모델이 어느 쪽이든 그대로 읽는다)
+      expect(Object.keys(slice.dropoff![0]!).sort()).toEqual(Object.keys(WIDE_DROPOFF[0]!).sort())
+      expect(collectRetention({ ...src, totals: null }).dropoff).toBeNull()
+    }
+  })
+
+  it('AC-12610.2: 여러 날이면 지금 그대로 저장본 줄이다(작년 같은 때와 볼 때도)', () => {
+    expect(collectRetention(retentionSources(OCT_PERIOD)).dropoff).toEqual(WIDE_DROPOFF)
+    expect(collectRetention(retentionSources({ ...OCT_PERIOD, vs: 'year' })).dropoff).toEqual(WIDE_DROPOFF)
+  })
+})
+
+describe('AC-12610.3 28 최근 30일 · 작년 같은 때', () => {
+  // 지금 무리 = 30일이 지난 신환(10/6 ~ 11/4). 작년 같은 날짜에 하루 3명(지어낸 값)
+  const YEAR = { from: addMonthsToDay('2026-10-06', -12), to: addMonthsToDay('2026-11-04', -12) }
+  const yearDays = eachDay(YEAR).map((day): DayPayload => ({ ...retentionDays()[0]!, day, revisit: { cohort: 3, within7: 1, within14: 1, within30: 2, after30: 0 } }))
+  const days = [...yearDays, ...retentionDays().filter((row) => row.day > YEAR.to)]
+  const year: BoardPeriod = { ...Q30, prev: { from: '2025-11-05', to: '2025-12-04' }, prevName: '작년 같은 때', vs: 'year' }
+
+  it('AC-12610.3: 견줄 무리는 30일이 지난 신환 묶음의 작년 같은 날짜이고, 보는 쪽 무리는 지금과 같다', () => {
+    const base = { ...retentionSources(Q30), days }
+    const got = collectRetention({ ...base, period: year }).revisit
+    expect(got?.prev).toMatchObject({ n: yearDays.length * 3, d7: yearDays.length, d30: yearDays.length * 2 })
+    expect(got?.cur).toEqual(collectRetention(base).revisit?.cur)
+  })
+
+  it('AC-12610.3: 바로 앞과 볼 때와 30일이 아닌 기간은 지금 그대로다', () => {
+    const base = { ...retentionSources(Q30), days }
+    expect(collectRetention(base).revisit?.prev).toEqual(collectRetention(retentionSources(Q30)).revisit?.prev)
+    const month: BoardPeriod = { ...OCT_PERIOD, prev: { from: '2025-11-05', to: '2025-12-04' } }
+    expect(collectRetention({ ...base, period: { ...month, vs: 'year' } }).revisit).toEqual(collectRetention({ ...base, period: month }).revisit)
   })
 })
 
