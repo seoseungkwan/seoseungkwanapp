@@ -105,6 +105,15 @@ describe('AC-13002.4 readManual: 화면과 따로 읽기', () => {
     expect(await state(readManual(textFile('안내.txt')).done)).toBe('다른 오류')
   })
 
+  it('AC-13002.4: PDF 부품(pdf.js)이 일꾼 자리에서 스스로 보내는 인사말은 흘려듣는다', async () => {
+    const { done } = readManual(textFile('안내.pdf'))
+    last().reply({ step: 'ready' })
+    last().reply({ sourceName: 'worker', targetName: 'main', action: 'ready', data: {} } as unknown as ReadReply)
+    expect(await state(done)).toBe('기다림')
+    last().reply({ step: 'done', sections: [{ title: '가', body: '나' }] })
+    expect(await state(done)).toBe(1)
+  })
+
   it('AC-13002.4: 까닭을 받으면 그 까닭으로 멈춘다', async () => {
     const { done } = readManual(textFile('안내.hwp'))
     last().reply({ step: 'ready' })

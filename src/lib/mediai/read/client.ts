@@ -37,7 +37,8 @@ export function readManual(file: File): { done: Promise<SectionDraft[]>; stop():
     worker.addEventListener('message', ({ data }: MessageEvent<ReadReply>) => {
       if (data.step === 'ready') ready = true
       else if (data.step === 'done') end(() => resolve(data.sections))
-      else fail(data.problem)
+      else if (data.step === 'failed') fail(data.problem)
+      // 그 밖의 글은 PDF 부품(pdf.js)이 Worker 안에서 스스로 보내는 인사말이다
     })
     stop = () => end(() => {})
     worker.postMessage(file)
