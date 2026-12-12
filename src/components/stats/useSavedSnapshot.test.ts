@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readSnapshots } from '@/lib/storage/snapshots'
 import type { ClinicReportNumbers } from '@/types/clinicReport'
 import type { SavedSnapshotRow, SnapshotWant } from '@/types/snapshot'
+import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { composeSnapshot } from './snapshot/compose'
 import { useSavedSnapshot } from './useSavedSnapshot'
 
@@ -213,5 +214,54 @@ describe('useSavedSnapshot — board · months (AC-10007.4)', () => {
     expect(readSnapshots).toHaveBeenCalledWith(['all'])
     expect(view.result.current).toEqual(doneOf(rows, CUSTOM))
     expect(view.result.current).toMatchObject({ kind: 'done', months: { '2026-10': TOTALS, '2026-11': TOTALS } })
+  })
+})
+
+// 저절로 올리기가 끝난 신호(spec saved-first REQ-12702): 앞 저장본을 보인 채 한 번 더 읽는다
+describe('useSavedSnapshot — 다시 읽기 신호 (AC-12702.2)', () => {
+  it('AC-12702.2: 신호가 오면 같은 열쇠를 한 번 더 읽고, 그동안 앞 저장본을 그대로 보이다가 새 값으로 바꾼다', async () => {
+    const next = deferred<SavedSnapshotRow[]>()
+    vi.mocked(readSnapshots).mockResolvedValueOnce([OTHER_ROW]).mockReturnValueOnce(next.promise)
+    const view = draw(true, Q30)
+    await waitFor(() => expect(view.result.current).toEqual(doneOf([OTHER_ROW], Q30)))
+    act(() => tellSnapshotsSaved())
+    expect(readSnapshots).toHaveBeenCalledTimes(2)
+    expect(readSnapshots).toHaveBeenLastCalledWith(['q30d', 'all'])
+    expect(view.result.current).toEqual(doneOf([OTHER_ROW], Q30))
+    await act(async () => next.resolve([REPORT_ROW]))
+    expect(view.result.current).toEqual(doneOf([REPORT_ROW], Q30))
+  })
+
+  it('AC-12702.2: 다시 읽기가 실패하면 앞 저장본을 그대로 둔다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValueOnce([REPORT_ROW]).mockRejectedValueOnce(new Error('가짜 실패'))
+    const view = draw(true, Q30)
+    await waitFor(() => expect(view.result.current.kind).toBe('done'))
+    act(() => tellSnapshotsSaved())
+    await settle()
+    expect(readSnapshots).toHaveBeenCalledTimes(2)
+    expect(view.result.current).toEqual(doneOf([REPORT_ROW], Q30))
+  })
+
+  it('AC-12702.2: 처음 읽기가 실패한 뒤 신호가 오면 다시 읽어 저장본을 보인다', async () => {
+    vi.mocked(readSnapshots).mockRejectedValueOnce(new Error('가짜 실패')).mockResolvedValueOnce([REPORT_ROW])
+    const view = draw(true, Q30)
+    await waitFor(() => expect(view.result.current).toEqual({ kind: 'fail' }))
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(view.result.current).toEqual(doneOf([REPORT_ROW], Q30)))
+  })
+
+  it('AC-12702.2: 꺼져 있거나 화면을 떠난 뒤에는 신호가 와도 읽지 않는다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([REPORT_ROW])
+    const off = draw(false, Q30)
+    act(() => tellSnapshotsSaved())
+    await settle()
+    expect(readSnapshots).not.toHaveBeenCalled()
+    off.unmount()
+    const on = draw(true, Q30)
+    await waitFor(() => expect(on.result.current.kind).toBe('done'))
+    on.unmount()
+    act(() => tellSnapshotsSaved())
+    await settle()
+    expect(readSnapshots).toHaveBeenCalledTimes(1)
   })
 })

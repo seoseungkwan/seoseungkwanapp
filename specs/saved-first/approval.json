@@ -1,0 +1,20 @@
+{
+  "status": "approved",
+  "feature": "saved-first",
+  "approved_at": "2026-12-12T11:32:47Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "0fe8e1e5b7fd3cd8c2d706e825ac68f8c2454e4f4df15c66fc4c3543ec43ad2c",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/AutoUpload.tsx",
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/board/periods.test.ts",
+    "src/components/stats/board/periods.ts",
+    "src/components/stats/useSavedSnapshot.test.ts",
+    "src/components/stats/useSavedSnapshot.ts",
+    "src/components/stats/viewMode.test.tsx",
+    "src/lib/snapshot/savedSignal.ts"
+  ]
+}
