@@ -85,7 +85,8 @@ export function startPage(win: Window, job: FillJob, signal: (word: Signal) => v
           return 'skip' in found && found.skip === 'notFound' ? [shortPlace(where)] : []
         }),
       async fill(date) {
-        await fillAll(doc, planOf(date))
+        const { skipped } = await fillAll(doc, planOf(date))
+        return skipped.map(({ where, skip }) => ({ place: shortPlace(where), why: skip }))
       },
       save: (which) => pressSave(doc, which),
       gone: () => flow !== f || !at(win, CLOSING.pathname),
@@ -104,7 +105,7 @@ export function startPage(win: Window, job: FillJob, signal: (word: Signal) => v
     f.phase = 'paused'
     f.run = run
     const total = days.open.length
-    const none: RunSummary = { from: days.from, to: days.to, total, saved: [], skipped: [], failed: [], remaining: days.open }
+    const none: RunSummary = { from: days.from, to: days.to, total, saved: [], skipped: [], failed: [], kept: [], remaining: days.open }
     dock.show({ kind: 'blocked', block, run: run ?? none })
   }
 
@@ -168,7 +169,7 @@ export function startPage(win: Window, job: FillJob, signal: (word: Signal) => v
         if (f?.phase !== 'confirm' || !f.scan) return
         const { from, to, fill, zero, empty } = f.scan
         const skipped = [...zero.map((date) => ({ date, why: 'zero' as const })), ...empty.map((date) => ({ date, why: 'empty' as const }))]
-        void fillFlow(f, fill, { from, to, total: fill.length, saved: [], skipped, failed: [], remaining: [...fill] })
+        void fillFlow(f, fill, { from, to, total: fill.length, saved: [], skipped, failed: [], kept: [], remaining: [...fill] })
         return
       }
       case 'stop':

@@ -2,12 +2,14 @@
 // 시안에 없는 안내(살펴보는 중 · 멈춤)는 feat-erp-pick 갈래 rangeView.ts의 글에 이름만 바꾼 것이다
 // - 글은 모두 textContent로만 넣는다(쪽지의 병원 이름 · 칸 이름도 꼬리표로 읽지 않는다). 숫자·날짜·칸 이름만 보이고 환자 정보는 없다
 // - 모양(class)은 dock.ts 스타일 하나에 있다
-import type { Block, FailWhy, RangeAction, RangeView, RunSummary, ScanSummary } from './rangeTypes'
+import type { Block, FailWhy, KeptCell, RangeAction, RangeView, RunSummary, ScanSummary } from './rangeTypes'
 
 /** 날짜 목록에 보이는 가장 많은 날 수 */
 export const LIST_MAX = 10
 /** 멈춤 안내에 보이는 못 찾은 칸 이름 수 */
 export const PLACES_MAX = 5
+/** 결과 줄에 보이는 넣지 못한 칸 줄 수 */
+export const KEPT_MAX = 5
 
 const TITLE = '웹앱 숫자 채우기'
 
@@ -81,6 +83,8 @@ export const RANGE_TEXT = {
     dateChanged: {
       what: '채우는 동안 ERP 마감 일자가 바뀌어 멈췄어요.',
       how: '그날은 저장하지 않았어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.',
+      /** 그날 업무일지 1을 저장한 뒤 바뀌었다 */
+      howW1: '그날은 업무일지 1만 저장했어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.',
     },
     readOnly: { what: '이 화면은 읽기 전용이라 저장할 수 없어요(본사 열람 등).', how: '저장할 수 있는 계정으로 로그인해 주세요.' },
     todayOnly: {
@@ -119,9 +123,19 @@ export const RANGE_TEXT = {
       load: 'ERP가 그날을 불러오지 못했어요.',
       w1Error: 'ERP가 업무일지 1 저장 오류를 알렸어요.',
       w1Timeout: 'ERP가 업무일지 1을 저장했다는 답을 주지 않았어요.',
+      w1Missing: 'ERP 업무일지 1 저장 단추를 누르지 못했어요.',
       w2Error: 'ERP가 업무일지 2 저장 오류를 알렸어요(업무일지 1은 저장됨).',
       w2Timeout: 'ERP가 업무일지 2를 저장했다는 답을 주지 않았어요(업무일지 1은 저장됨).',
+      w2Missing: 'ERP 업무일지 2 저장 단추를 누르지 못했어요(업무일지 1은 저장됨).',
     } satisfies Record<FailWhy, string>,
+    kept: (place: string, why: string, list: string) => `넣지 못한 칸 — ${place}: ${why} (${list})`,
+    keptWhy: {
+      therapist: '치료사별로 적는 줄이라 그대로 뒀어요',
+      locked: '잠긴 칸이라 그대로 뒀어요',
+      notFound: '화면에서 찾지 못했어요',
+    } satisfies Record<KeptCell['why'], string>,
+    keptMore: (n: number) => `넣지 못한 칸이 ${count(n)}가지 더 있어요.`,
+    keptHow: '이 칸은 ERP에서 직접 확인해 주세요.',
   },
   /** dayList: 확정한 날 뒤에 붙는다 */
   confirmed: ' 확정',
@@ -188,7 +202,22 @@ function placeList(places: readonly string[]): string {
   return names.length > PLACES_MAX ? shown + RANGE_TEXT.blocked.cellsMissing.more(names.length - PLACES_MAX) : shown
 }
 
+/** 넣지 못한 칸: 칸 이름 · 까닭마다 한 줄(날짜는 한 번씩), 5줄까지 쓰고 넘으면 몇 가지 더 있는지 */
+function keptLines(kept: RunSummary['kept']): string[] {
+  const { result } = RANGE_TEXT
+  const groups = new Map<string, KeptCell & { dates: Set<string> }>()
+  for (const { date, place, why } of kept) {
+    const key = `${why} ${place}`
+    const group = groups.get(key) ?? { place, why, dates: new Set<string>() }
+    group.dates.add(date)
+    groups.set(key, group)
+  }
+  const lines = [...groups.values()].map((g) => result.kept(g.place, result.keptWhy[g.why], dayList([...g.dates])))
+  return lines.length > KEPT_MAX ? [...lines.slice(0, KEPT_MAX), result.keptMore(lines.length - KEPT_MAX)] : lines
+}
+
 function blockText(block: Block): { what: string; how: string } {
+  if (block.kind === 'dateChanged' && block.w1Saved) return { what: RANGE_TEXT.blocked.dateChanged.what, how: RANGE_TEXT.blocked.dateChanged.howW1 }
   if (block.kind !== 'cellsMissing') return RANGE_TEXT.blocked[block.kind]
   const { what, how } = RANGE_TEXT.blocked.cellsMissing
   return { what: what(block.places.length), how: how(placeList(block.places)) }
@@ -237,7 +266,7 @@ export function renderRange(doc: Document, view: RangeView, act: (action: RangeA
   }
 
   /**
-   * 결과 줄: 진료 0건 · 넣을 숫자 없음 · 저장하지 않은 입력이 남은 날(할 일) · 저장 못 한 날. 줄이 없으면 null.
+   * 결과 줄: 진료 0건 · 넣을 숫자 없음 · 저장하지 않은 입력이 남은 날(할 일) · 저장 못 한 날 · 넣지 못한 칸(할 일). 줄이 없으면 null.
    * 저장 못 한 날이 하루면 시안처럼 한 줄, 여러 날이면 날마다 까닭 한 줄과 끝에 할 일 한 번
    */
   const results = (run: RunSummary) => {
@@ -261,6 +290,7 @@ export function renderRange(doc: Document, view: RangeView, act: (action: RangeA
         small(again),
       )
     }
+    if (run.kept.length > 0) rows.push(...keptLines(run.kept).map(plain), small(result.keptHow))
     return rows.some(Boolean) ? h('div', { class: 'check' }, ...rows) : null
   }
 

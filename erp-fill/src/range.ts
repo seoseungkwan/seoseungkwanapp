@@ -7,7 +7,7 @@
 // - 두 저장 앞에서 마감 일자를 다시 본다. 부품이 던지면(뜻밖의 오류) 그때까지의 결과로 멈춘다. 멈춤은 모두 그날을 남은 날 맨 앞에 둔다
 // - 결과는 돌려주기만 하고 어디에도 저장하지 않는다
 import type { FillDay } from '../../src/lib/erp/fillJob'
-import type { Block, FailWhy, JournalState, LoadResult, RunSummary, SaveResult, ScanSummary } from './rangeTypes'
+import type { Block, FailWhy, JournalState, KeptCell, LoadResult, RunSummary, SaveResult, ScanSummary } from './rangeTypes'
 
 /** 쪽지의 날을 나눈 것: from·to = 쪽지 첫 날·끝 날 · open = ERP에서 열 날 */
 export type JobDays = { from: string; to: string; open: string[]; zero: string[]; empty: string[] }
@@ -32,8 +32,8 @@ export type RangeDeps = {
   dateIs(date: string): boolean
   /** 그날 넣을 칸 중 화면에서 찾지 못한 칸마다 짧은 이름. 칸은 바꾸지 않는다 */
   missingCells(date: string): string[]
-  /** 그날 값이 있는 칸만 넣는다 */
-  fill(date: string): Promise<void>
+  /** 그날 값이 있는 칸만 넣는다. 돌려주는 것은 ERP가 넣을 수 없게 둔 칸(나머지는 넣었다) */
+  fill(date: string): Promise<KeptCell[]>
   save(which: 'w1' | 'w2'): Promise<SaveResult>
   /** 화면을 떠났으면 true: 곧바로 조용히 끝낸다(아무 안내 없음) */
   gone(): boolean
@@ -83,12 +83,14 @@ export async function scanRange(
   return deps.gone() ? { gone: true } : { scan }
 }
 
-const failWhy = (which: 'w1' | 'w2', result: SaveResult): FailWhy =>
-  result === 'timeout' ? (which === 'w1' ? 'w1Timeout' : 'w2Timeout') : which === 'w1' ? 'w1Error' : 'w2Error'
+const FAIL_WHY = {
+  w1: { error: 'w1Error', timeout: 'w1Timeout', missing: 'w1Missing' },
+  w2: { error: 'w2Error', timeout: 'w2Timeout', missing: 'w2Missing' },
+} satisfies Record<'w1' | 'w2', Record<Exclude<SaveResult, 'ok'>, FailWhy>>
 
 /**
  * 채우기(AC-11417.3): 날마다 채우고 두 저장을 확인한다. 불러오지 못함·저장 실패는 그날만 failed에 넣고 다음 날로,
- * 되살린 입력 띠는 skipped. 멈출 일·마감 일자 바뀜(채우기 전·두 저장 전)·못 찾은 칸·뜻밖의 오류면 그날을 남은 날 맨 앞에 두고 'blocked'.
+ * 되살린 입력 띠는 skipped, 저장한 날에 넣지 못한 칸은 kept. 멈출 일·마감 일자 바뀜(채우기 전·두 저장 전)·못 찾은 칸·뜻밖의 오류면 그날을 남은 날 맨 앞에 두고 'blocked'.
  * stop()은 날짜를 바꾸기 전에 본다(지금 날은 저장 확인까지 끝냄). prior(이어서 하기)가 있으면 그 결과에 더하고 total·기간은 그대로.
  * onProgress(저장한 날 수, 지금 날)는 날마다 시작할 때 부른다
  */
@@ -106,6 +108,7 @@ export async function runRange(
     saved: [...(prior?.saved ?? [])],
     skipped: [...(prior?.skipped ?? [])],
     failed: [...(prior?.failed ?? [])],
+    kept: [...(prior?.kept ?? [])],
     remaining: [...days],
   }
   /** 그날 차례가 끝났다(남은 날에서 뺀다) */
@@ -139,26 +142,27 @@ export async function runRange(
       if (!deps.dateIs(date)) return halt({ kind: 'dateChanged' })
       const places = deps.missingCells(date)
       if (places.length > 0) return halt({ kind: 'cellsMissing', places })
-      await deps.fill(date)
+      const kept = await deps.fill(date)
       if (deps.gone()) return { gone: true }
       // 저장 단추는 그날 화면일 때만 누른다(다른 날에 저장하지 않게)
       if (!deps.dateIs(date)) return halt({ kind: 'dateChanged' })
       const w1 = await deps.save('w1')
       if (deps.gone()) return { gone: true }
       if (w1 !== 'ok') {
-        run.failed.push({ date, why: failWhy('w1', w1) })
+        run.failed.push({ date, why: FAIL_WHY.w1[w1] })
         done()
         continue
       }
-      if (!deps.dateIs(date)) return halt({ kind: 'dateChanged' })
+      if (!deps.dateIs(date)) return halt({ kind: 'dateChanged', w1Saved: true })
       const w2 = await deps.save('w2')
       if (deps.gone()) return { gone: true }
       if (w2 !== 'ok') {
-        run.failed.push({ date, why: failWhy('w2', w2) })
+        run.failed.push({ date, why: FAIL_WHY.w2[w2] })
         done()
         continue
       }
       run.saved.push(date)
+      run.kept.push(...kept.map((cell) => ({ date, ...cell })))
       done()
       // 2 저장 뒤 ERP가 그날을 다시 불러온다: 다음 날 날짜를 바꾸기 전에 끝나게 기다린다(결과는 보지 않음)
       await deps.waitLoaded(date)

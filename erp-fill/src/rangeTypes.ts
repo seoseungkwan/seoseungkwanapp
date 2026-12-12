@@ -1,4 +1,5 @@
 // ERP 채우기(spec erp-tab) 공용 타입과 시간 상수 — design.md 6-3 · 6-4
+import type { Skip } from './fill'
 
 /** 날짜를 바꾼 뒤 그날이 다 그려지기까지 기다리는 한도 */
 export const LOAD_TIMEOUT_MS = 30_000
@@ -18,13 +19,17 @@ export type Block =
   | { kind: 'noSaveBar' }
   | { kind: 'readOnly' }
   | { kind: 'noSaveButton' }
-  | { kind: 'dateChanged' }
+  /** w1Saved = 그날 업무일지 1은 이미 저장했다 */
+  | { kind: 'dateChanged'; w1Saved?: true }
   /** places = 못 찾은 칸마다 짧은 이름(같은 이름이 겹칠 수 있다) */
   | { kind: 'cellsMissing'; places: string[] }
   | { kind: 'unexpected' }
 /** zero 진료 0건 · empty 넣을 숫자가 하나도 없음 · draft ERP에 저장하지 않은 입력이 남음 */
 export type SkipWhy = 'zero' | 'empty' | 'draft'
-export type FailWhy = 'load' | 'w1Error' | 'w1Timeout' | 'w2Error' | 'w2Timeout'
+/** …Missing 저장 단추가 없거나 막혀 누르지 못함 */
+export type FailWhy = 'load' | 'w1Error' | 'w1Timeout' | 'w1Missing' | 'w2Error' | 'w2Timeout' | 'w2Missing'
+/** 채웠지만 넣지 못한 칸(짧은 이름): therapist 치료사별 입력 줄 · locked 잠긴 칸 · notFound 채우는 순간 화면에서 사라짐 */
+export type KeptCell = { place: string; why: Skip }
 
 export type ScanSummary = {
   from: string
@@ -46,6 +51,8 @@ export type RunSummary = {
   saved: string[]
   skipped: { date: string; why: SkipWhy }[]
   failed: { date: string; why: FailWhy }[]
+  /** 저장한 날에 넣지 못한 칸(같은 이름이 하루에 겹칠 수 있다) */
+  kept: ({ date: string } & KeptCell)[]
   remaining: string[]
 }
 

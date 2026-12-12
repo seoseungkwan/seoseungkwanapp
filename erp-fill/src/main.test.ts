@@ -212,6 +212,22 @@ describe('AC-11417.3 덮어쓰고 저장', () => {
     expect(t.signals).toEqual(['running', 'idle'])
   })
 
+  it('AC-11417.10: 치료사별 입력 줄 · 잠긴 칸은 그대로 두고 나머지를 저장하며, 끝 안내에 그 칸 이름 · 까닭 · 날짜가 나온다', async () => {
+    const t = start({ page: { therapistRows: true, lockedKeys: ['NEW_PATIENT'] }, days: [N3, N4] })
+    await approve()
+    await wait(20_000)
+    expect(saved(t.page)).toEqual(both(N3, N4))
+    expect(t.page.saves[0].state.NEW_PATIENT).toBe('')
+    expect(t.page.saves[0].state.TOTAL_FEE).toBe(EXPECTED.TOTAL_FEE)
+    expect(title()).toBe('웹앱 숫자 채우기 · 끝')
+    expect(lines().filter((line) => line.startsWith('넣지 못한 칸')).sort()).toEqual([
+      '넣지 못한 칸 — 치료현황 도수치료: 치료사별로 적는 줄이라 그대로 뒀어요 (11/3 · 11/4)',
+      '넣지 못한 칸 — 치료현황 충격파(체충): 치료사별로 적는 줄이라 그대로 뒀어요 (11/3 · 11/4)',
+      '넣지 못한 칸 — 환자현황 신환: 잠긴 칸이라 그대로 뒀어요 (11/3 · 11/4)',
+    ])
+    expect(lines()).toContain('이 칸은 ERP에서 직접 확인해 주세요.')
+  })
+
   it('AC-11417.3: 넣을 숫자가 하나도 없는 날은 열지도 저장하지도 않고 끝 안내에 적는다(빈 마감일지가 생기지 않게)', async () => {
     const t = start({ days: [N3, { date: N4, values: CELLS.map(() => null) }] })
     await approve()

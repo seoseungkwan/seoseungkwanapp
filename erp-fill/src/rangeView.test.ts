@@ -60,7 +60,7 @@ function scan(o: Partial<ScanSummary> = {}): ScanSummary {
 }
 const confirmView = (o: Partial<ScanSummary> = {}): RangeView => ({ kind: 'confirm', hospital: HOSPITAL, scan: scan(o) })
 function run(o: Partial<RunSummary> = {}): RunSummary {
-  return { from: NOV(1), to: NOV(30), total: 25, saved: [], skipped: [], failed: [], remaining: [], ...o }
+  return { from: NOV(1), to: NOV(30), total: 25, saved: [], skipped: [], failed: [], kept: [], remaining: [], ...o }
 }
 
 function draw(view: RangeView) {
@@ -283,7 +283,9 @@ describe('AC-11417.5 AC-11417.9 결과 줄(멈춤 · 끝이 같이 씀)', () => 
     ['w1Timeout', 'ERP가 업무일지 1을 저장했다는 답을 주지 않았어요.'],
     ['w2Error', 'ERP가 업무일지 2 저장 오류를 알렸어요(업무일지 1은 저장됨).'],
     ['w2Timeout', 'ERP가 업무일지 2를 저장했다는 답을 주지 않았어요(업무일지 1은 저장됨).'],
-  ])("AC-11417.5: 저장 못 한 날이 하루면 '저장 못 한 날 1일 — {M/D}: {까닭 %s} 웹앱에서 그날만 골라 다시 채워 주세요.' 한 줄이다", (why, line) => {
+    ['w1Missing', 'ERP 업무일지 1 저장 단추를 누르지 못했어요.'],
+    ['w2Missing', 'ERP 업무일지 2 저장 단추를 누르지 못했어요(업무일지 1은 저장됨).'],
+  ])("AC-11417.5 AC-11417.11: 저장 못 한 날이 하루면 '저장 못 한 날 1일 — {M/D}: {까닭 %s} 웹앱에서 그날만 골라 다시 채워 주세요.' 한 줄이다", (why, line) => {
     const p = draw({ kind: 'end', run: run({ saved: FILL.slice(1), failed: [{ date: NOV(2), why }] }) })
     expect(text(p.$('.check .bad'))).toBe('저장 못 한 날 1일')
     expect(p.check()).toEqual([`저장 못 한 날 1일 — 11/2: ${line} ${AGAIN} ${DRAFT_HINT}`])
@@ -317,6 +319,54 @@ describe('AC-11417.5 AC-11417.9 결과 줄(멈춤 · 끝이 같이 씀)', () => 
     ])
     expect(p.$$('.check b').map(text)).toEqual(['5일', '1일', '2일'])
     for (const line of [AGAIN, DRAFT_HOW, DRAFT_HINT, '저장하지 않은 입력이 남은 날']) expect(DESIGN + MOCKUP).toContain(line)
+  })
+})
+
+describe('AC-11417.10 넣지 못한 칸(결과 줄 맨 끝)', () => {
+  const ASK = '이 칸은 ERP에서 직접 확인해 주세요.'
+
+  it('AC-11417.10: 칸 이름 · 까닭마다 한 줄에 날짜를 모으고(같은 칸은 하루에 한 번), 끝에 직접 확인하라는 글이 있다', () => {
+    const p = draw({
+      kind: 'end',
+      run: run({
+        saved: FILL,
+        kept: [
+          { date: NOV(3), place: '치료현황 도수치료', why: 'therapist' },
+          { date: NOV(2), place: '치료현황 도수치료', why: 'therapist' },
+          { date: NOV(2), place: '예약 경과', why: 'locked' },
+          { date: NOV(2), place: '예약 경과', why: 'locked' },
+          { date: NOV(4), place: 'ESWT Radial', why: 'notFound' },
+        ],
+      }),
+    })
+    expect(p.check()).toEqual([
+      '넣지 못한 칸 — 치료현황 도수치료: 치료사별로 적는 줄이라 그대로 뒀어요 (11/2 · 11/3)',
+      '넣지 못한 칸 — 예약 경과: 잠긴 칸이라 그대로 뒀어요 (11/2)',
+      '넣지 못한 칸 — ESWT Radial: 화면에서 찾지 못했어요 (11/4)',
+      ASK,
+    ])
+    expect(p.$$('.check > *').map((c) => c.className)).toEqual(['', '', '', 'small'])
+    expect(p.$$('.check b')).toEqual([])
+    for (const line of ['치료사별로 적는 줄이라 그대로 뒀어요', '잠긴 칸이라 그대로 뒀어요', '화면에서 찾지 못했어요', '넣지 못한 칸 — ', ASK]) {
+      expect(DESIGN).toContain(line)
+    }
+  })
+
+  it("AC-11417.10: 5줄까지 쓰고 넘으면 '넣지 못한 칸이 {n}가지 더 있어요.'이고, 저장 못 한 날 뒤에 온다", () => {
+    const kept = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ date: NOV(2), place: `가 ${n}`, why: 'therapist' as const }))
+    const p = draw({ kind: 'stopped', run: run({ saved: [NOV(2)], failed: [{ date: NOV(3), why: 'load' }], kept, remaining: [NOV(4)] }) })
+    const lines = p.check()
+    expect(lines).toHaveLength(1 + 5 + 1 + 1)
+    expect(lines[0]).toMatch(/^저장 못 한 날 1일/)
+    expect(lines[5]).toBe('넣지 못한 칸 — 가 5: 치료사별로 적는 줄이라 그대로 뒀어요 (11/2)')
+    expect(lines.slice(6)).toEqual(['넣지 못한 칸이 2가지 더 있어요.', ASK])
+  })
+
+  it('AC-11417.10: 멈춘 안내에도 보이고, 칸 이름은 글자로만 그린다', () => {
+    const kept = [{ date: NOV(2), place: '<b>칸</b>', why: 'locked' as const }]
+    const p = draw({ kind: 'blocked', block: { kind: 'dialog' }, run: run({ saved: [NOV(2)], kept, remaining: [NOV(3)] }) })
+    expect(p.check()).toEqual(['넣지 못한 칸 — <b>칸</b>: 잠긴 칸이라 그대로 뒀어요 (11/2)', ASK])
+    expect(p.$('.check b')).toBeNull()
   })
 })
 
@@ -380,6 +430,13 @@ describe('AC-11417.4 멈춘 까닭(blocked, design.md 6-4 표)', () => {
       '그날은 저장하지 않았어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.',
       true,
     ],
+    [
+      'dateChanged(업무일지 1 저장 뒤)',
+      { kind: 'dateChanged', w1Saved: true },
+      '채우는 동안 ERP 마감 일자가 바뀌어 멈췄어요.',
+      '그날은 업무일지 1만 저장했어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.',
+      true,
+    ],
     ['readOnly', { kind: 'readOnly' }, '이 화면은 읽기 전용이라 저장할 수 없어요(본사 열람 등).', '저장할 수 있는 계정으로 로그인해 주세요.', false],
     [
       'todayOnly',
@@ -409,7 +466,7 @@ describe('AC-11417.4 멈춘 까닭(blocked, design.md 6-4 표)', () => {
       "이 창을 새로 고치면(F5) 처음부터 다시 살펴봐요. 저장한 날은 '이미 적어 둔 날'로 보여요.",
       false,
     ],
-  ])('AC-11417.4: %s는 무엇 · 어떻게 · 저장한 날과 남은 날, [이어서 하기]는 그 자리에서 고칠 수 있을 때만', (_kind, block, what, how, resume) => {
+  ])('AC-11417.4 AC-11417.11: %s는 무엇 · 어떻게 · 저장한 날과 남은 날, [이어서 하기]는 그 자리에서 고칠 수 있을 때만', (_kind, block, what, how, resume) => {
     const p = draw(blocked(block))
     expect(p.kids().slice(0, 3).map(text)).toEqual([what, how, '1일 저장했어요. 남은 24일은 하지 않았어요.'])
     expect(p.classes()).toEqual(['lead', 'small', '', 'acts'])
@@ -418,7 +475,7 @@ describe('AC-11417.4 멈춘 까닭(blocked, design.md 6-4 표)', () => {
 
   it('AC-11417.4: 멈춤 표의 새 글이 design.md 6-4절 그대로다', () => {
     const { blocked: b } = RANGE_TEXT
-    for (const line of [b.dialog.how, b.readOnly.how, b.todayOnly.what, b.todayOnly.how, b.unexpected.what, b.unexpected.how]) expect(DESIGN).toContain(line)
+    for (const line of [b.dateChanged.howW1, b.dialog.how, b.readOnly.how, b.todayOnly.what, b.todayOnly.how, b.unexpected.what, b.unexpected.how]) expect(DESIGN).toContain(line)
   })
 
   it("AC-11417.4: 못 찾은 칸 이름은 같은 이름을 한 번만, 5개까지 쓰고 넘으면 ' 외 n개'다", () => {

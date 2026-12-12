@@ -61,10 +61,14 @@ public sealed class BrowserProcess : IErpBrowser
         return Path.Combine(dataDirectory, Folder, kind);
     }
 
-    /// <summary>켜는 인자. 두 손잡이는 브라우저가 읽을 관 · 쓸 관이다.</summary>
+    /// <summary>
+    /// 켜는 인자. 두 손잡이는 브라우저가 읽을 관 · 쓸 관이다.
+    /// 뒤 셋은 ERP 창이 가려지거나 내려가도 크롬이 그 창의 시계를 늦추지 않게 한다(늦추면 기다림마다 약 1초라 채우기가 몇 배로 느려진다).
+    /// </summary>
     public static string Arguments(string profileFolder, string readHandle, string writeHandle) =>
         "\"--user-data-dir=" + profileFolder + "\" --remote-debugging-pipe --remote-debugging-io-pipes=" + readHandle + "," + writeHandle
-        + " --no-first-run --no-default-browser-check --hide-crash-restore-bubble about:blank";
+        + " --no-first-run --no-default-browser-check --hide-crash-restore-bubble"
+        + " --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding about:blank";
 
     /// <summary>켠다. 켜지 못하면 null. 말이 통하는지(Browser.getVersion)는 부르는 쪽이 본다.</summary>
     public static IErpBrowser? Start(BrowserChoice choice, string dataDirectory)

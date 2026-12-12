@@ -209,6 +209,10 @@ describe.runIf(ON_WINDOWS)('REQ-11416 ERP 창 윈도우 부분 (C# Precheck.Wind
     expectAc(windows, 'AC-11416.3')
   })
 
+  it('AC-11416.9 가려지거나 내려간 ERP 창의 시계를 크롬이 늦추지 않게 켠다', () => {
+    expectAc(windows, 'AC-11416.9')
+  })
+
   it('AC-11416.5 채우는 중이면 부르는 쪽까지 E-ERP-BUSY다', () => {
     expectAc(windows, 'AC-11416.5')
   })

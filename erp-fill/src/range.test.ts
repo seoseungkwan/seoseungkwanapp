@@ -10,6 +10,7 @@ import {
   type Block,
   type FailWhy,
   type JournalState,
+  type KeptCell,
   type LoadResult,
   type RunSummary,
   type SaveResult,
@@ -27,6 +28,8 @@ type Fake = {
   dateIs?: boolean[]
   /** 화면에서 찾지 못한 칸의 짧은 이름(기본 없음) */
   missing?: string[]
+  /** 채웠지만 ERP가 넣을 수 없게 둔 칸(기본 없음) */
+  kept?: KeptCell[]
 }
 
 /** all = dateIs·missingCells를 부른 것도 calls에 적는다(기본은 적지 않는다) */
@@ -79,6 +82,7 @@ function fakeDeps(days: Record<string, Fake> = {}, o: { all?: boolean } = {}) {
     },
     async fill(date) {
       note(`fill ${date}`)
+      return days[date]?.kept ?? []
     },
     async save(which) {
       note(`save ${which}`)
@@ -197,7 +201,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
       [1, D[1]],
     ])
     expect(out).toEqual({
-      run: { from: D[0], to: D[1], total: 2, saved: [D[0], D[1]], skipped: [], failed: [], remaining: [] },
+      run: { from: D[0], to: D[1], total: 2, saved: [D[0], D[1]], skipped: [], failed: [], kept: [], remaining: [] },
       outcome: 'end',
     })
   })
@@ -214,12 +218,12 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
     ['load error', { load: ['error'] }, 'load'],
     ['load timeout', { load: ['timeout'] }, 'load'],
     ['w1 error', { w1: 'error' }, 'w1Error'],
-    ['w1 missing', { w1: 'missing' }, 'w1Error'],
+    ['w1 missing', { w1: 'missing' }, 'w1Missing'],
     ['w1 timeout', { w1: 'timeout' }, 'w1Timeout'],
     ['w2 error', { w2: 'error' }, 'w2Error'],
-    ['w2 missing', { w2: 'missing' }, 'w2Error'],
+    ['w2 missing', { w2: 'missing' }, 'w2Missing'],
     ['w2 timeout', { w2: 'timeout' }, 'w2Timeout'],
-  ])('AC-11417.5: %s 이면 그날은 저장 못 한 날(%s)이고 다음 날로 간다', async (_name, fake, why) => {
+  ])('AC-11417.5 AC-11417.11: %s 이면 그날은 저장 못 한 날(%s)이고 다음 날로 간다', async (_name, fake, why) => {
     const f = fakeDeps({ [D[0]]: fake })
     const out = await runRange(D.slice(0, 2), f.deps, () => {}, never)
     expect(out).toMatchObject({ run: { saved: [D[1]], failed: [{ date: D[0], why }], remaining: [] }, outcome: 'end' })
@@ -247,7 +251,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
     const f = fakeDeps({ [D[1]]: fake })
     const out = await runRange(D.slice(0, 3), f.deps, () => {}, never)
     expect(out).toEqual({
-      run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], remaining: [D[1], D[2]] },
+      run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], kept: [], remaining: [D[1], D[2]] },
       outcome: 'blocked',
       block,
     })
@@ -264,7 +268,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
     const out = await runRange(D.slice(0, 3), f.deps, () => {}, () => stop)
     expect(f.calls).toEqual(fullDay(D[0]))
     expect(out).toEqual({
-      run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], remaining: [D[1], D[2]] },
+      run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], kept: [], remaining: [D[1], D[2]] },
       outcome: 'stopped',
     })
   })
@@ -277,6 +281,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
       saved: ['2026-09-28'],
       skipped: [{ date: '2026-09-29', why: 'zero' }],
       failed: [{ date: '2026-09-30', why: 'w1Timeout' }],
+      kept: [],
       remaining: [D[0], D[1], D[2]],
     }
     const f = fakeDeps({ [D[1]]: { draft: true }, [D[2]]: { w2: 'error' } })
@@ -295,6 +300,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
           { date: '2026-09-30', why: 'w1Timeout' },
           { date: D[2], why: 'w2Error' },
         ],
+        kept: [],
         remaining: [],
       },
       outcome: 'end',
@@ -305,7 +311,7 @@ describe('AC-11417.3 runRange: 하루씩 채우고 저장', () => {
   })
 
   it('AC-11417.6: 이어서 하기의 진행은 앞에서 저장한 날 수부터 센다', async () => {
-    const prior: RunSummary = { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], remaining: [D[1], D[2]] }
+    const prior: RunSummary = { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], kept: [], remaining: [D[1], D[2]] }
     const progress: [number, string][] = []
     await runRange(prior.remaining, fakeDeps().deps, (saved, current) => progress.push([saved, current]), never, prior)
     expect(progress).toEqual([
@@ -360,7 +366,7 @@ const dayCalls = (calls: string[], date: string) => {
 const touched = (calls: string[]) => calls.filter((c) => c.startsWith('fill') || c.startsWith('save'))
 /** D[0]을 저장한 뒤 D[1]에서 멈춘 결과(그날은 남은 날 맨 앞) */
 const stoppedAt1 = (block: Block) => ({
-  run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], remaining: [D[1], D[2]] },
+  run: { from: D[0], to: D[2], total: 3, saved: [D[0]], skipped: [], failed: [], kept: [], remaining: [D[1], D[2]] },
   outcome: 'blocked',
   block,
 })
@@ -380,7 +386,8 @@ describe('AC-11417.4 runRange: 멈춤(날짜 바뀜·못 찾은 칸·저장 단�
   ])('AC-11417.4: %s 마감 일자가 그날이 아니면 dateChanged로 멈추고 그날은 남은 날 맨 앞, 그 뒤 차례는 부르지 않는다', async (_at, dateIs, did) => {
     const f = fakeDeps({ [D[1]]: { dateIs } }, { all: true })
     const out = await runRange(D.slice(0, 3), f.deps, () => {}, never)
-    expect(out).toEqual(stoppedAt1({ kind: 'dateChanged' }))
+    // 업무일지 1을 이미 저장했으면 그것도 알린다(AC-11417.11)
+    expect(out).toEqual(stoppedAt1(did.includes('save w1') ? { kind: 'dateChanged', w1Saved: true } : { kind: 'dateChanged' }))
     const day = dayCalls(f.calls, D[1])
     expect(touched(day)).toEqual(did)
     expect(day.at(-1)).toBe(`dateIs ${D[1]}`)
@@ -390,13 +397,13 @@ describe('AC-11417.4 runRange: 멈춤(날짜 바뀜·못 찾은 칸·저장 단�
   it('AC-11417.4 AC-11417.6: dateChanged 뒤 이어서 하기는 그날부터 다시 채우고 두 저장을 한다', async () => {
     const f = fakeDeps({ [D[1]]: { dateIs: [true, true, false, true] } }, { all: true })
     const first = await runRange(D.slice(0, 3), f.deps, () => {}, never)
-    expect(first).toEqual(stoppedAt1({ kind: 'dateChanged' }))
+    expect(first).toEqual(stoppedAt1({ kind: 'dateChanged', w1Saved: true }))
     if (!('run' in first)) throw new Error('멈춤 결과가 아니다')
     const before = f.calls.length
     const again = await runRange(first.run.remaining, f.deps, () => {}, never, first.run)
     expect(f.calls.slice(before)).toEqual([...checkedDay(D[1]), ...checkedDay(D[2])])
     expect(again).toEqual({
-      run: { from: D[0], to: D[2], total: 3, saved: [D[0], D[1], D[2]], skipped: [], failed: [], remaining: [] },
+      run: { from: D[0], to: D[2], total: 3, saved: [D[0], D[1], D[2]], skipped: [], failed: [], kept: [], remaining: [] },
       outcome: 'end',
     })
   })
@@ -447,6 +454,45 @@ describe('AC-11417.4 runRange: 멈춤(날짜 바뀜·못 찾은 칸·저장 단�
       const out = flow === 'run' ? await runRange(D.slice(0, 2), f.deps, () => {}, never) : await scanRange(openDays(D.slice(0, 2)), f.deps, () => {})
       expect(out).toEqual({ gone: true })
     }
+  })
+})
+
+describe('AC-11417.10 넣지 못한 칸', () => {
+  const manual: KeptCell = { place: '치료현황 도수치료', why: 'therapist' }
+  const fresh: KeptCell = { place: '환자현황 신환', why: 'locked' }
+
+  it('AC-11417.10: 저장한 날의 넣지 못한 칸만 날짜와 함께 모으고, 저장은 그대로 한다', async () => {
+    const f = fakeDeps({ [D[0]]: { kept: [manual, fresh] }, [D[1]]: { kept: [manual], w2: 'error' }, [D[2]]: { kept: [manual] } })
+    const out = await runRange(D.slice(0, 3), f.deps, () => {}, never)
+    expect(out).toMatchObject({
+      outcome: 'end',
+      run: {
+        saved: [D[0], D[2]],
+        failed: [{ date: D[1], why: 'w2Error' }],
+        kept: [
+          { date: D[0], ...manual },
+          { date: D[0], ...fresh },
+          { date: D[2], ...manual },
+        ],
+      },
+    })
+  })
+
+  it('AC-11417.10 AC-11417.6: 멈춘 날의 것은 넣지 않고, 이어서 하면 앞 결과에 더한다(같은 날이 두 번 들지 않음)', async () => {
+    const f = fakeDeps({ [D[0]]: { kept: [manual] }, [D[1]]: { kept: [manual], dateIs: [true, true, false, true] } })
+    const first = await runRange(D.slice(0, 2), f.deps, () => {}, never)
+    if (!('run' in first)) throw new Error('멈춤 결과가 아니다')
+    expect(first.run.kept).toEqual([{ date: D[0], ...manual }])
+    const again = await runRange(first.run.remaining, f.deps, () => {}, never, first.run)
+    expect(again).toMatchObject({
+      outcome: 'end',
+      run: {
+        kept: [
+          { date: D[0], ...manual },
+          { date: D[1], ...manual },
+        ],
+      },
+    })
   })
 })
 

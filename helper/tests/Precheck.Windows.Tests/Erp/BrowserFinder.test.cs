@@ -80,13 +80,14 @@ public class BrowserFinderTests
         }
     }
 
-    [Fact(DisplayName = "AC-11416.2 AC-11416.3 켜는 인자: 도우미 전용 자리 · 관 두 손잡이뿐이고 포트를 열지 않는다")]
+    [Fact(DisplayName = "AC-11416.2 AC-11416.3 AC-11416.9 켜는 인자: 도우미 전용 자리 · 관 두 손잡이뿐이고 포트를 열지 않는다 · 안 보이는 창의 시계를 늦추지 않는다")]
     public void Arguments()
     {
         var line = BrowserProcess.Arguments(@"C:\Users\홍 길동\AppData\Local\Seoseungkwan\PrecheckHelper\data\erp-browser\chrome", "120", "124");
 
         Assert.Equal("\"--user-data-dir=C:\\Users\\홍 길동\\AppData\\Local\\Seoseungkwan\\PrecheckHelper\\data\\erp-browser\\chrome\""
-            + " --remote-debugging-pipe --remote-debugging-io-pipes=120,124 --no-first-run --no-default-browser-check --hide-crash-restore-bubble about:blank", line);
+            + " --remote-debugging-pipe --remote-debugging-io-pipes=120,124 --no-first-run --no-default-browser-check --hide-crash-restore-bubble"
+            + " --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding about:blank", line);
         Assert.DoesNotContain("--remote-debugging-port", line);
     }
 

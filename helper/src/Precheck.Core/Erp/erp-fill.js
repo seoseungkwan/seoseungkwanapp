@@ -103,6 +103,7 @@ var sskErpFillStart = (() => {
   // erp-fill/src/rangeView.ts
   var LIST_MAX = 10;
   var PLACES_MAX = 5;
+  var KEPT_MAX = 5;
   var TITLE = "웹앱 숫자 채우기";
   function count(n) {
     return n.toLocaleString("ko-KR");
@@ -171,7 +172,9 @@ var sskErpFillStart = (() => {
       },
       dateChanged: {
         what: "채우는 동안 ERP 마감 일자가 바뀌어 멈췄어요.",
-        how: "그날은 저장하지 않았어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요."
+        how: "그날은 저장하지 않았어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.",
+        /** 그날 업무일지 1을 저장한 뒤 바뀌었다 */
+        howW1: "그날은 업무일지 1만 저장했어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요."
       },
       readOnly: { what: "이 화면은 읽기 전용이라 저장할 수 없어요(본사 열람 등).", how: "저장할 수 있는 계정으로 로그인해 주세요." },
       todayOnly: {
@@ -210,9 +213,19 @@ var sskErpFillStart = (() => {
         load: "ERP가 그날을 불러오지 못했어요.",
         w1Error: "ERP가 업무일지 1 저장 오류를 알렸어요.",
         w1Timeout: "ERP가 업무일지 1을 저장했다는 답을 주지 않았어요.",
+        w1Missing: "ERP 업무일지 1 저장 단추를 누르지 못했어요.",
         w2Error: "ERP가 업무일지 2 저장 오류를 알렸어요(업무일지 1은 저장됨).",
-        w2Timeout: "ERP가 업무일지 2를 저장했다는 답을 주지 않았어요(업무일지 1은 저장됨)."
-      }
+        w2Timeout: "ERP가 업무일지 2를 저장했다는 답을 주지 않았어요(업무일지 1은 저장됨).",
+        w2Missing: "ERP 업무일지 2 저장 단추를 누르지 못했어요(업무일지 1은 저장됨)."
+      },
+      kept: (place, why, list) => `넣지 못한 칸 — ${place}: ${why} (${list})`,
+      keptWhy: {
+        therapist: "치료사별로 적는 줄이라 그대로 뒀어요",
+        locked: "잠긴 칸이라 그대로 뒀어요",
+        notFound: "화면에서 찾지 못했어요"
+      },
+      keptMore: (n) => `넣지 못한 칸이 ${count(n)}가지 더 있어요.`,
+      keptHow: "이 칸은 ERP에서 직접 확인해 주세요."
     },
     /** dayList: 확정한 날 뒤에 붙는다 */
     confirmed: " 확정",
@@ -255,7 +268,20 @@ var sskErpFillStart = (() => {
     const shown = names.slice(0, PLACES_MAX).join(" · ");
     return names.length > PLACES_MAX ? shown + RANGE_TEXT.blocked.cellsMissing.more(names.length - PLACES_MAX) : shown;
   }
+  function keptLines(kept) {
+    const { result } = RANGE_TEXT;
+    const groups = /* @__PURE__ */ new Map();
+    for (const { date, place, why } of kept) {
+      const key = `${why} ${place}`;
+      const group = groups.get(key) ?? { place, why, dates: /* @__PURE__ */ new Set() };
+      group.dates.add(date);
+      groups.set(key, group);
+    }
+    const lines = [...groups.values()].map((g) => result.kept(g.place, result.keptWhy[g.why], dayList([...g.dates])));
+    return lines.length > KEPT_MAX ? [...lines.slice(0, KEPT_MAX), result.keptMore(lines.length - KEPT_MAX)] : lines;
+  }
   function blockText(block) {
+    if (block.kind === "dateChanged" && block.w1Saved) return { what: RANGE_TEXT.blocked.dateChanged.what, how: RANGE_TEXT.blocked.dateChanged.howW1 };
     if (block.kind !== "cellsMissing") return RANGE_TEXT.blocked[block.kind];
     const { what, how } = RANGE_TEXT.blocked.cellsMissing;
     return { what: what(block.places.length), how: how(placeList(block.places)) };
@@ -316,6 +342,7 @@ var sskErpFillStart = (() => {
           small(again)
         );
       }
+      if (run.kept.length > 0) rows.push(...keptLines(run.kept).map(plain), small(result.keptHow));
       return rows.some(Boolean) ? h("div", { class: "check" }, ...rows) : null;
     };
     function confirm(hospital, scan) {
@@ -901,7 +928,10 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     }
     return deps.gone() ? { gone: true } : { scan };
   }
-  var failWhy = (which, result) => result === "timeout" ? which === "w1" ? "w1Timeout" : "w2Timeout" : which === "w1" ? "w1Error" : "w2Error";
+  var FAIL_WHY = {
+    w1: { error: "w1Error", timeout: "w1Timeout", missing: "w1Missing" },
+    w2: { error: "w2Error", timeout: "w2Timeout", missing: "w2Missing" }
+  };
   async function runRange(days, deps, onProgress, stop, prior) {
     const run = {
       from: prior?.from ?? days[0] ?? "",
@@ -910,6 +940,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       saved: [...prior?.saved ?? []],
       skipped: [...prior?.skipped ?? []],
       failed: [...prior?.failed ?? []],
+      kept: [...prior?.kept ?? []],
       remaining: [...days]
     };
     const done = () => {
@@ -940,25 +971,26 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         if (!deps.dateIs(date)) return halt({ kind: "dateChanged" });
         const places = deps.missingCells(date);
         if (places.length > 0) return halt({ kind: "cellsMissing", places });
-        await deps.fill(date);
+        const kept = await deps.fill(date);
         if (deps.gone()) return { gone: true };
         if (!deps.dateIs(date)) return halt({ kind: "dateChanged" });
         const w1 = await deps.save("w1");
         if (deps.gone()) return { gone: true };
         if (w1 !== "ok") {
-          run.failed.push({ date, why: failWhy("w1", w1) });
+          run.failed.push({ date, why: FAIL_WHY.w1[w1] });
           done();
           continue;
         }
-        if (!deps.dateIs(date)) return halt({ kind: "dateChanged" });
+        if (!deps.dateIs(date)) return halt({ kind: "dateChanged", w1Saved: true });
         const w2 = await deps.save("w2");
         if (deps.gone()) return { gone: true };
         if (w2 !== "ok") {
-          run.failed.push({ date, why: failWhy("w2", w2) });
+          run.failed.push({ date, why: FAIL_WHY.w2[w2] });
           done();
           continue;
         }
         run.saved.push(date);
+        run.kept.push(...kept.map((cell) => ({ date, ...cell })));
         done();
         await deps.waitLoaded(date);
       }
@@ -1009,7 +1041,8 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
           return "skip" in found && found.skip === "notFound" ? [shortPlace(where)] : [];
         }),
         async fill(date) {
-          await fillAll(doc, planOf(date));
+          const { skipped } = await fillAll(doc, planOf(date));
+          return skipped.map(({ where, skip }) => ({ place: shortPlace(where), why: skip }));
         },
         save: (which) => save(doc, which),
         gone: () => flow !== f || !at(win, CLOSING.pathname)
@@ -1024,7 +1057,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       f.phase = "paused";
       f.run = run;
       const total = days.open.length;
-      const none = { from: days.from, to: days.to, total, saved: [], skipped: [], failed: [], remaining: days.open };
+      const none = { from: days.from, to: days.to, total, saved: [], skipped: [], failed: [], kept: [], remaining: days.open };
       dock.show({ kind: "blocked", block, run: run ?? none });
     }
     async function scanFlow(f) {
@@ -1081,7 +1114,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
           if (f?.phase !== "confirm" || !f.scan) return;
           const { from, to, fill, zero, empty } = f.scan;
           const skipped = [...zero.map((date) => ({ date, why: "zero" })), ...empty.map((date) => ({ date, why: "empty" }))];
-          void fillFlow(f, fill, { from, to, total: fill.length, saved: [], skipped, failed: [], remaining: [...fill] });
+          void fillFlow(f, fill, { from, to, total: fill.length, saved: [], skipped, failed: [], kept: [], remaining: [...fill] });
           return;
         }
         case "stop":
