@@ -133,3 +133,11 @@
 - Tests: src/lib/helperUpdate/latestFile.test.ts
 - TDD: exempt — 코드가 아니라 릴리스가 서명해 준 파일(`precheck-helper-latest.json`)을 옮기기만 한다. TASK-6부터 이 TASK까지는 `latestFile.test.ts`의 '판이 LATEST_HELPER와 같다'가 실패하는 것이 맞다(배포 전에 초록)
 - 차례: Phase 5 (사용자가 배포하라고 한 뒤, 도우미 0.21.0 릴리스 다음)
+
+## TASK-17: 마무리 검토 뒤 고침 (앞자리 0 차트번호 · 말풍선 색)
+- REQ: REQ-11302, REQ-11310, REQ-11316
+- AC: AC-11302.4, AC-11310.4, AC-11316.4
+- Files: src/components/calendar/KakaoBox.tsx, src/components/calendar/CalendarScreen.test.tsx, src/components/kakao/TalkBubble.tsx, src/components/kakao/TalkBubble.test.tsx, src/app/globals.css, src/app/theme.test.ts, docs/UI_GUIDE.md
+- Tests: src/components/calendar/CalendarScreen.test.tsx, src/components/kakao/TalkBubble.test.tsx, src/app/theme.test.ts
+- TDD: required — 예약 판의 사람 열쇠도 DB `kakao_person`처럼 앞자리 0을 뗀다(눌러 둔 보내지 않기가 풀리지 않게). 말풍선 색은 승인된 시안의 카카오 색 셋을 전용 토큰 `talk-*`로 두고 `TalkBubble`만 쓴다
+- 차례: 마무리 검토 뒤, TASK-16 앞

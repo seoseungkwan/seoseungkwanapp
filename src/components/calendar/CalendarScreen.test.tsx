@@ -1590,6 +1590,19 @@ describe('AC-11316 카톡 안내', () => {
       await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre']))
     })
 
+    it('AC-11310.4·AC-11316.4: 차트번호 앞자리가 0인 예약도 눌러 둔 보내지 않기가 보이고, 다른 줄만 바꿔 저장해도 풀리지 않는다', async () => {
+      db.appts = BASE_APPTS.map((one) => (one.id === 'a4' ? { ...one, chart: '0030117' } : one))
+      on()
+      vi.mocked(listKakaoDue).mockResolvedValue([row('pre', { chart: '0030117', state: 'skip' }), row('day', { chart: '0030117' })])
+      await open()
+      const panel = openEdit(/송○○/)
+      await waitFor(() => expect(box()).not.toBeNull())
+      expect(boxText()).toContain('전날 안내내일 20:00 · 보내지 않음되돌리기당일 안내11월 19일 08:00보내지 않기')
+      press(panel, '당일 안내 보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
+    })
+
     it('AC-11316.4: 보낼 줄을 못 읽으면 칸이 없고 저장해도 카톡 쪽을 부르지 않는다', async () => {
       on()
       vi.mocked(listKakaoDue).mockRejectedValue(new KakaoStorageError('failed'))

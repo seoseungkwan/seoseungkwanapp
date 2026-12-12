@@ -30,6 +30,13 @@ describe('TalkBubble', () => {
     expect(marks[0]!.parentElement!.className).toContain('whitespace-pre-line')
   })
 
+  it('AC-11302.4: 색은 승인된 시안의 카카오 색이다(바탕 talk-bg · 알림톡 도착 줄 talk-head · 채운 칸 talk-mark)', () => {
+    const { container } = bubble()
+    expect(screen.getByText('알림톡 도착').className.split(' ')).toContain('bg-talk-head')
+    for (const mark of container.querySelectorAll('mark')) expect(mark.className.split(' ')).toContain('bg-talk-mark')
+    expect(screen.getByText('알림톡 도착').parentElement!.parentElement!.className.split(' ')).toContain('bg-talk-bg')
+  })
+
   it('AC-11305.4: 글은 글자로만 그린다(HTML로 풀지 않음)', () => {
     const { container } = render(<TalkBubble title="이렇게 보여요" clinic="가나" parts={[{ text: '<b>굵게</b>', filled: false }, { text: '<img src=x>', filled: true }]} />)
     expect(container.querySelector('b, img')).toBeNull()

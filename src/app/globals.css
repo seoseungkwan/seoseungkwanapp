@@ -177,6 +177,10 @@
   --color-staff-dot: var(--staff-dot);
   --color-map-other: var(--map-other);
   --color-map-other-ring: var(--map-other-ring);
+  /* 카톡 말풍선 미리 보기 전용(TalkBubble만 쓴다, UI_GUIDE '카톡 말풍선') */
+  --color-talk-bg: var(--talk-bg);
+  --color-talk-head: var(--talk-head);
+  --color-talk-mark: var(--talk-mark);
 }
 
 /* 앱 초기화: 앱 화면 뿌리(.app-ui) 안에만. 랜딩에는 닿지 않는다 */
@@ -385,6 +389,10 @@
   --staff-dot: #EA580C;
   --map-other: #A78BFA;
   --map-other-ring: #7C3AED;
+  /* 카톡 말풍선 미리 보기(승인된 시안 값): 대화 바탕 · '알림톡 도착' 줄 · 저절로 채운 칸. components/kakao/TalkBubble.tsx만 쓴다 */
+  --talk-bg: #BACEE0;
+  --talk-head: #FEE500;
+  --talk-mark: #FFF3B0;
 }
 
 /* 통계 화면 휴대폰(768px 미만) 값: 카드 모서리와 큰 숫자만 줄인다. 다른 토큰은 바꾸지 않는다 */

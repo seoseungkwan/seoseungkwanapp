@@ -154,8 +154,8 @@ export type ApptKakao = {
   save(apptId: string, taken: KakaoTake): Promise<boolean>
 }
 
-/** 사람 열쇠(DB kakao_person과 같다): 차트번호가 있으면 차트번호, 없으면 이름 */
-const personOf = (chart: string | null, name: string) => (chart?.trim() ? `c:${chart.trim()}` : `n:${name.trim()}`)
+/** 사람 열쇠(DB kakao_person과 같다): 차트번호가 있으면 앞자리 0을 뗀 차트번호(0123과 123은 한 분), 없으면 이름 */
+const personOf = (chart: string | null, name: string) => (chart?.trim() ? `c:${chart.trim().replace(/^0+(?=.)/, '')}` : `n:${name.trim()}`)
 /** 보낼 줄이 있을 수 있는 예약(DB kakao_alive와 같다): 취소 · 왔음 · 안 옴 · 구글에서 지워짐이 아님 */
 const isAlive = (appt: CalAppt) => appt.status === 'auto' && appt.auto === null && !appt.gGone
 

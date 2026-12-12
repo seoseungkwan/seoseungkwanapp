@@ -277,6 +277,8 @@ const LEAVE_SOFT_TOKENS: Record<string, string> = Object.fromEntries(
   Object.keys(LEAVE_COLOR_TOKENS).map((name) => [`${name}-soft`, `color-mix(in srgb, var(--${name}) 13%, var(--surface))`]),
 )
 const STAFF_MAP_TOKENS: Record<string, string> = { 'staff-dot': '#EA580C', 'map-other': '#A78BFA', 'map-other-ring': '#7C3AED' }
+// 카톡 말풍선 미리 보기 전용(kakao-alimtalk design.md 9절 12, 승인된 시안 .talk 값). components/kakao/TalkBubble.tsx만 쓴다
+const TALK_TOKENS: Record<string, string> = { 'talk-bg': '#BACEE0', 'talk-head': '#FEE500', 'talk-mark': '#FFF3B0' }
 const CAL_ALL: Record<string, string> = {
   ...CAL_COLOR_TOKENS,
   ...CAL_ON_TOKENS,
@@ -284,6 +286,7 @@ const CAL_ALL: Record<string, string> = {
   ...LEAVE_COLOR_TOKENS,
   ...LEAVE_SOFT_TOKENS,
   ...STAFF_MAP_TOKENS,
+  ...TALK_TOKENS,
 }
 const CAL_TOKENS: Record<string, string> = Object.fromEntries(Object.entries(CAL_ALL).map(([name, value]) => [`--${name}`, value]))
 // 옛 20색 이름(calendar-colors) — :root·@theme·만든 CSS 어디에도 없다(lavender는 새 11색에도 있는 이름이라 뺀다)
@@ -643,6 +646,21 @@ describe('AC-8503.1: 예약 색판 --cal-* 11색·글자색·캘린더 기본 �
     expect(utility(css, '.border-leave-sick')).toContain('border-color: var(--leave-sick)')
     expect(utility(css, '.bg-staff-dot')).toContain('background-color: var(--staff-dot)')
     expect(utility(css, '.bg-map-other')).toContain('background-color: var(--map-other)')
+  }, 30_000)
+})
+
+describe('AC-11302.4: 카톡 말풍선 색 셋은 시안 값이고 TalkBubble만 쓴다', () => {
+  it('AC-11302.4: :root에 --talk-bg·--talk-head·--talk-mark가 시안 값으로 한 번씩 있고 Tailwind 색 이름이 된다', async () => {
+    for (const [name, value] of Object.entries(TALK_TOKENS)) expect(globals().split(`--${name}: ${value};`).length - 1, name).toBe(1)
+    const css = await tailwindCss(Object.keys(TALK_TOKENS).map((name) => `bg-${name}`))
+    for (const name of Object.keys(TALK_TOKENS)) expect(utility(css, `.bg-${name}`)).toContain(`background-color: var(--${name})`)
+  }, 30_000)
+
+  it('AC-11302.4: 화면 소스에서 talk-* 색을 쓰는 파일은 TalkBubble.tsx 하나다', () => {
+    const files = readdirSync(join(ROOT, 'src'), { recursive: true, encoding: 'utf8' })
+      .map((name) => `src/${name.replace(/\\/g, '/')}`)
+      .filter((name) => /\.(tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'src/app/globals.css')
+    expect(files.filter((name) => /\btalk-(bg|head|mark)\b/.test(read(name)))).toEqual(['src/components/kakao/TalkBubble.tsx'])
   }, 30_000)
 })
 
