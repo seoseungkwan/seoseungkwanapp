@@ -1215,7 +1215,7 @@ describe('AC-10906.3·AC-10906.4 통째 저장 — 고른 처방 코드로 센 �
     expect(names(log)).not.toContain('stats.rows')
   })
 
-  it.each(['0.20.0', '0.20.1', '1.0.0'])(
+  it.each(['0.20.0', '0.21.0', '1.0.0'])(
     'AC-10906.4 도우미가 STAY_HELPER 이상(%s)이면 코드가 없어도 서명에 새 도우미가 들어가 첫 통째 저장 때 모든 열쇠를 한 번 다시 저장한다',
     async (version) => {
       expect(NEW_SIG).not.toBe(SIG)

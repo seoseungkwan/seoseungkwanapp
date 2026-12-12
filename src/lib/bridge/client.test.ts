@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import type { BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SendResult, SheetCommand } from '@/types/bridge'
+import type { ArgsOf, BridgeState, ChromeRuntimeLike, ChunkSink, PortLike, ResultOf, SendResult, SheetCommand } from '@/types/bridge'
 import { connectBridge } from './client'
 import { EXTENSION_ID } from './extensionId'
 import { BridgeError } from './protocol'
@@ -1250,6 +1250,61 @@ describe('REQ-10804 웹 통로가 두 길 중 하나를 고른다', () => {
     t.socket().fail()
     await expect(hello).resolves.toEqual({ state: 'no-helper', helperUpdateAvailable: false })
     expect(t.states).toEqual(['no-helper'])
+  })
+})
+
+// spec kakao-alimtalk TASK-6(design.md 3-5): 카톡알림은 새 명령 없이 contact.targets {kind:'kakao', ask}로 오간다. 확장 길·바로 잇기 모두 같다
+describe('AC-11315.1 카톡알림 ask는 두 길 모두 contact.targets 봉투 그대로 간다', () => {
+  const SEND: ArgsOf<'contact.targets'> = {
+    kind: 'kakao',
+    from: '2026-12-12',
+    to: '2026-12-12',
+    ask: { do: 'send', id: '11111111-2222-4333-8444-555555555555', text: '{환자명}님, 가상의원 예약은 내일 10:00예요.', name: '가상환자01' },
+  }
+  const ANSWER = '{"v":1,"kind":"kakao","do":"send","sent":true,"arrived":false,"type":"SMS","code":null}'
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('AC-11315.1 확장 길: ask를 풀거나 고치지 않고 args에 그대로 넣고, 답 조각은 sink로만 간다', async () => {
+    const t = await ready()
+    const p = t.bridge.stream('contact.targets', SEND)
+    expect(t.port.last()).toEqual({ v: 1, id: 'req-2', cmd: 'contact.targets', args: SEND })
+    t.port.reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: ANSWER })
+    t.port.reply({ v: 1, id: 'req-2', type: 'end', count: 1, bytes: ANSWER.length, sha256: SHA })
+    await expect(p).resolves.toEqual({ id: 'req-2', count: 1 })
+    expect(t.calls).toEqual([
+      ['chunk', 'req-2', 0, ANSWER],
+      ['end', 'req-2', 1, ANSWER.length, SHA],
+    ])
+  })
+
+  it('AC-11315.1 바로 잇기: 같은 봉투가 JSON 글 하나로 가고 답도 같다', async () => {
+    const t = await readyDirect()
+    const p = t.bridge.stream('contact.targets', SEND)
+    expect(t.socket().last()).toEqual({ v: 1, id: 'req-2', cmd: 'contact.targets', args: SEND })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: ANSWER })
+    t.socket().reply({ v: 1, id: 'req-2', type: 'end', count: 1, bytes: ANSWER.length, sha256: SHA })
+    await expect(p).resolves.toEqual({ id: 'req-2', count: 1 })
+  })
+
+  // 시험 문자는 길게 약 80초(POST 30초 + 도착 보기 20초 + 마지막 보기 30초) 걸린다. 통로에는 요청마다의 시간 한도가 없다
+  it.each(['확장 길', '바로 잇기'])('AC-11315.1 %s: 답이 2분 뒤에 와도 통로가 먼저 끊지 않는다', async (way) => {
+    const t = way === '확장 길' ? await ready() : await readyDirect()
+    const link = 'port' in t ? t.port : t.socket()
+    vi.useFakeTimers()
+    let settled = false
+    const p = t.bridge.stream('contact.targets', SEND).finally(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(settled).toBe(false)
+    expect(t.bridge.state()).toBe('ready')
+    link.reply({ v: 1, id: 'req-2', type: 'chunk', seq: 0, data: ANSWER })
+    link.reply({ v: 1, id: 'req-2', type: 'end', count: 1, bytes: ANSWER.length, sha256: SHA })
+    await expect(p).resolves.toEqual({ id: 'req-2', count: 1 })
   })
 })
 
