@@ -548,7 +548,7 @@ public class CalendarTargetsTests
         var commands = table.RootElement.GetProperty("commands");
         Assert.Equal(new[]
         {
-            "bit.check", "bit.input", "bit.register", "claim.dates", "claim.memos", "claim.month", "contact.targets", "hello", "revenue.days",
+            "bit.check", "bit.input", "bit.register", "claim.dates", "claim.memos", "claim.month", "closing.codes", "closing.day", "closing.findCodes", "contact.targets", "erp.open", "hello", "revenue.days",
             "revisit.link", "revisit.ping", "revisit.push", "revisit.status", "sam.latest",
             "sheet.catalog", "sheet.code", "sheet.fill", "sheet.import", "sheet.link", "sheet.months", "sheet.ping", "sheet.status",
             "stats.rows", "store.load", "store.save",
