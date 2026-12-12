@@ -21,7 +21,8 @@ const isSlot = (word: string): word is KakaoSlot => (SLOTS as readonly string[])
 /** DB char_length처럼 코드포인트로 센 글자 수 */
 const lengthOf = (text: string) => [...text].length
 
-// 시안 docs/mockups/kakao-alimtalk/index.html의 TM 다섯 글 그대로. SQL 씨앗(kakao_start)과 같은 글이다
+// 시안 docs/mockups/kakao-alimtalk/index.html의 TM 여섯 글 그대로. SQL 씨앗(kakao_start)과 같은 글이다.
+// late는 inj와 sort가 같고 id 차례로 바로 뒤다(이미 켠 의원의 fu 차례를 바꾸지 않으려고)
 export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
   {
     id: 'ok',
@@ -56,6 +57,14 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     sort: 3,
   },
   {
+    id: 'late',
+    name: '지난 예정일 안내',
+    body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n주사 치료 예정일이 지나 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.',
+    solapiId: null,
+    builtin: true,
+    sort: 3,
+  },
+  {
     id: 'fu',
     name: '진료 예정일 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n진료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.',
@@ -75,6 +84,7 @@ export function templateWhen(id: string, times: { preAt: string; dayAt: string }
     case 'day':
       return `당일 ${times.dayAt}`
     case 'inj':
+    case 'late':
     case 'fu':
       return '환자 탭에서 보낼 때'
     default:

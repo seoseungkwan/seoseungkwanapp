@@ -89,7 +89,7 @@ describe('AC-11301.4 시작 — 설정 줄이 없는 의원', () => {
     expect(startKakao).toHaveBeenCalledTimes(1)
     expect(result.current.status).toBe('ready')
     expect(result.current.data).toMatchObject({ settings: SETTINGS, due: DUE })
-    expect(result.current.data!.templates.map((t) => t.id)).toEqual(['ok', 'pre', 'day', 'inj', 'fu'])
+    expect(result.current.data!.templates.map((t) => t.id)).toEqual(['ok', 'pre', 'day', 'inj', 'late', 'fu'])
   })
 
   it('AC-11301.4: 데스크가 먼저 열면 시작하지 않고 notStarted다. 원장이 시작한 뒤 1분 안에 저절로 보인다', async () => {

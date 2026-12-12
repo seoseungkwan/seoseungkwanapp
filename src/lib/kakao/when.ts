@@ -52,6 +52,16 @@ export function dueAtOf(day: string, stage: 'pre' | 'day', times: { preAt: strin
   return stage === 'pre' ? `${addDays(day, -1)}T${times.preAt}:00+09:00` : `${day}T${times.dayAt}:00+09:00`
 }
 
+/** 전날 · 당일 시각의 다음 차례: 오늘 그 시각 전이면 오늘, 아니면 내일(AC-11321.4). day = 보낼 날, at = 보낼 때(한국 시각 ISO 글) */
+export function nextDue(stage: 'pre' | 'day', times: { preAt: string; dayAt: string }, now: Date): { day: string; at: string } {
+  const today = todayInKorea(now)
+  const on = (day: string) => ({ day, at: `${day}T${stage === 'pre' ? times.preAt : times.dayAt}:00+09:00` })
+  return isPast(on(today).at, now) ? on(addDays(today, 1)) : on(today)
+}
+
+/** 표시한 날 글 '12월 14일'(오늘이어도 날짜로) */
+export const sentDay = monthDay
+
 /** 그 때가 되었거나 지났나(DB는 due_at > now()인 줄만 만든다) */
 export function isPast(at: string | Date, now: Date): boolean {
   return new Date(at).getTime() <= now.getTime()

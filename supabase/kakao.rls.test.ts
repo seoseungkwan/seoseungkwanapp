@@ -603,7 +603,8 @@ describe('AC-11301.4 처음 열기', SLOW, () => {
     expect(made).toMatchObject({ enabled: true, mode: 'rec', pre_at: '20:00:00', day_at: '08:00:00', confirm_default: true, day_limit: 300, kind_map: {}, pc_tag: null, paused_day: null, plan_failed_at: null })
     expect(await states(HB)).toEqual(['1042 pre wait', '1042 day wait', '2000 pre wait', '2000 day wait'])
     const mock = read('../docs/mockups/kakao-alimtalk/index.html')
-    const texts = [...mock.matchAll(/\{ id: '(\w+)', name: '([^']+)', when: '[^']+', body: '([^']+)' \}/g)].map((m, i) => ({
+    // '지난 예정일 안내'(late)는 다음 migration이 더한다(kakaoLate.rls.test.ts)
+    const texts = [...mock.matchAll(/\{ id: '(\w+)', name: '([^']+)', when: '[^']+', body: '([^']+)' \}/g)].filter((m) => m[1] !== 'late').map((m, i) => ({
       id: m[1],
       name: m[2],
       body: String(m[3]).replaceAll('\\n', '\n'),

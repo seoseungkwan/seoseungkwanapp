@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_TEMPLATES, SLOTS, checkTemplate, fillForHelper, fillTemplate, slotsOf, templateValues, templateWhen } from './template'
 
 // 카톡알림 문구(spec kakao-alimtalk REQ-11305, design.md 3-1 template.ts). 이름·전화·병원 이름은 모두 지어낸 값이다.
-// 처음 문구 다섯은 승인된 시안 docs/mockups/kakao-alimtalk/index.html의 TM에서 그대로 읽어 견준다(옮겨 적기 실수를 잡으려고)
+// 처음 문구 여섯은 승인된 시안 docs/mockups/kakao-alimtalk/index.html의 TM에서 그대로 읽어 견준다(옮겨 적기 실수를 잡으려고)
 
 const MOCKUP = readFileSync(join(process.cwd(), 'docs/mockups/kakao-alimtalk/index.html'), 'utf8')
 const TM = [...MOCKUP.matchAll(/\{ id: '(\w+)', name: '([^']+)', when: '([^']+)', body: '([^']+)' \}/g)].map((m) => ({
@@ -18,18 +18,19 @@ const TIMES = { preAt: '20:00', dayAt: '08:00' }
 const VALUES = templateValues({ name: '김하늘', hospital: '○○정형외과의원', tel: '0510000000', day: '2026-12-15', start: 600, kinds: '도수' })
 const textOf = (parts: readonly { text: string }[]) => parts.map((p) => p.text).join('')
 
-describe('AC-11305.1 처음 문구 다섯', () => {
-  it('AC-11305.1: 시안 TM에서 문구 다섯을 찾는다', () => {
-    expect(TM.map((t) => t.id)).toEqual(['ok', 'pre', 'day', 'inj', 'fu'])
+describe('AC-11305.1 처음 문구 여섯', () => {
+  it('AC-11305.1: 시안 TM에서 문구 여섯을 찾는다', () => {
+    expect(TM.map((t) => t.id)).toEqual(['ok', 'pre', 'day', 'inj', 'late', 'fu'])
   })
 
   it('AC-11305.1: DEFAULT_TEMPLATES의 id·이름·글은 시안 TM 글 그대로고 차례도 같다', () => {
     expect(DEFAULT_TEMPLATES.map(({ id, name, body }) => ({ id, name, body }))).toEqual(TM.map(({ id, name, body }) => ({ id, name, body })))
   })
 
-  it('AC-11305.1: 다섯은 기본 문구(builtin)고 솔라피 문구 번호가 비었으며 sort가 차례대로다', () => {
+  it('AC-11305.1: 여섯은 기본 문구(builtin)고 솔라피 문구 번호가 비었으며, DB가 주는 차례(sort · id)로 놓아도 시안 차례다', () => {
     expect(DEFAULT_TEMPLATES.every((t) => t.builtin && t.solapiId === null)).toBe(true)
-    expect(DEFAULT_TEMPLATES.map((t) => t.sort)).toEqual([0, 1, 2, 3, 4])
+    expect(DEFAULT_TEMPLATES.map((t) => t.sort)).toEqual([0, 1, 2, 3, 3, 4])
+    expect([...DEFAULT_TEMPLATES].sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1))).toEqual(DEFAULT_TEMPLATES)
   })
 
   it('AC-11305.1: 이름 아래 글은 시안 그대로고(예약을 넣을 때 · 전날 20:00 · 당일 08:00 · 환자 탭에서 보낼 때) 전날·당일 시각은 설정을 따른다', () => {
@@ -46,7 +47,7 @@ describe('AC-11305.1 처음 문구 다섯', () => {
 describe('AC-11305.3 문구 검사', () => {
   const LENGTH = '이름은 1~20자, 글은 1~1,000자로 적어 주세요'
 
-  it('AC-11305.3: 처음 문구 다섯은 검사를 지난다', () => {
+  it('AC-11305.3: 처음 문구 여섯은 검사를 지난다', () => {
     for (const t of DEFAULT_TEMPLATES) expect(checkTemplate(t), t.id).toBeNull()
   })
 

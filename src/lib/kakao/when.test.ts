@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apptLabel, dayWord, dueAtOf, dueLabel, isPast, stampLabel, visitLabel } from './when'
+import { apptLabel, dayWord, dueAtOf, dueLabel, isPast, nextDue, sentDay, stampLabel, visitLabel } from './when'
 
 // 카톡알림 때 글(spec kakao-alimtalk design.md 3-1 when.ts). 오늘 = 2026-12-14(월) 14:20 한국 시각(시안과 같음).
 // DB 시각은 UTC로 오므로 한국 날짜로 바뀌는 자리(밤 12시 앞뒤)를 함께 본다
@@ -41,6 +41,23 @@ describe('AC-11302.1 보낼 때 글', () => {
     expect(isPast('2026-12-14T14:20:01+09:00', NOW)).toBe(false)
     expect(isPast(dueAtOf('2026-12-15', 'pre', TIMES), NOW)).toBe(false)
     expect(isPast(dueAtOf('2026-12-14', 'day', TIMES), NOW)).toBe(true)
+  })
+})
+
+describe('AC-11321.4 정기 주사 카톡의 보낼 때', () => {
+  it('AC-11321.4: 전날 · 당일 시각의 다음 차례다 — 오늘 그 시각 전이면 오늘, 됐거나 지났으면 내일이다(한국 시각)', () => {
+    expect(nextDue('pre', TIMES, NOW)).toEqual({ day: '2026-12-14', at: '2026-12-14T20:00:00+09:00' })
+    expect(nextDue('day', TIMES, NOW)).toEqual({ day: '2026-12-15', at: '2026-12-15T08:00:00+09:00' })
+    expect(nextDue('day', TIMES, new Date('2026-12-14T07:59:59+09:00')).day).toBe('2026-12-14')
+    expect(nextDue('day', TIMES, new Date('2026-12-14T08:00:00+09:00')).day).toBe('2026-12-15')
+    expect(nextDue('pre', { preAt: '19:30', dayAt: '08:00' }, new Date('2026-12-31T23:00:00+09:00'))).toEqual({ day: '2027-01-01', at: '2027-01-01T19:30:00+09:00' })
+    expect(dueLabel(nextDue('pre', TIMES, NOW).at, NOW)).toBe('오늘 20:00')
+    expect(dueLabel(nextDue('day', TIMES, NOW).at, NOW)).toBe('내일 08:00')
+  })
+
+  it('AC-11321.3: sentDay는 표시한 날 글 12월 14일이다(오늘이어도)', () => {
+    expect(sentDay('2026-12-14')).toBe('12월 14일')
+    expect(sentDay('2026-01-05')).toBe('1월 5일')
   })
 })
 

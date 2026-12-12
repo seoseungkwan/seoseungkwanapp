@@ -11,12 +11,12 @@ import type { KakaoHelper } from '../../useKakaoHelper'
 
 export type Clinic = { name: string; tel: string | null }
 
-/** 시안 예시 값: 내일 10:00에 오실 김하늘님 · 도수. 예정일 문구(inj · fu)는 시각이 없다. 미리 보기와 시험 문자가 같은 값이다 */
+/** 시안 예시 값: 내일 10:00에 오실 김하늘님 · 도수. 예정일 문구(inj · late · fu)는 시각이 없고, 지난 예정일은 열흘 전이다. 미리 보기와 시험 문자가 같은 값이다 */
 const SAMPLE_NAME = '김하늘'
-const NO_CLOCK: readonly string[] = ['inj', 'fu']
+const NO_CLOCK: readonly string[] = ['inj', 'late', 'fu']
 export function sampleValues(template: string, clinic: Clinic, today: string): KakaoValues {
   const start = NO_CLOCK.includes(template) ? null : 600
-  return templateValues({ name: SAMPLE_NAME, hospital: clinic.name, tel: clinic.tel, day: addDays(today, 1), start, kinds: '도수' })
+  return templateValues({ name: SAMPLE_NAME, hospital: clinic.name, tel: clinic.tel, day: addDays(today, template === 'late' ? -10 : 1), start, kinds: '도수' })
 }
 
 /**
