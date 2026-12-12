@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { rangeOf, readSpan } from '@/components/stats/view'
 import { addDays, monthOf } from '@/lib/analytics/dates'
 import type { BoardAppt, BoardTotals } from '@/lib/analytics/board'
+import { rebaseTotals } from '@/lib/analytics/board/rebase'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians, type PeerKey } from '@/lib/storage/boardTables'
 import { listAppts } from '@/lib/storage/calendar'
 import { loadInventory } from '@/lib/storage/inventory'
@@ -17,7 +18,7 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import { toBoardAppts } from '@/workers/statsClient'
 import { collectAll, type BoardData, type BoardSources } from './collect'
 import { statsChoiceOf } from './periods'
-import { boardSources, earlier, exportSources, savedExports, spanOf, staffMonths, withYtd, ytdOf, ytdSpan, type BoardSourceParts } from './sources'
+import { boardSources, earlier, exportSources, sameSpan, savedExports, spanOf, staffMonths, withYtd, ytdOf, ytdSpan, type BoardSourceParts } from './sources'
 
 // 통계 탭 화면 자료(spec stats-board TASK-21, design.md §2 · §6): 통계 화면이 이미 부른 훅들의 값(useStatsData 날 숫자 · useStatsRevenue ·
 // useStatsCalendar · useStatsGoals · useStatsSunap · useWideDays · useSavedSnapshot · useStatsRxGroups · useClinicProfile · 비트 섹션 답)과
@@ -53,7 +54,7 @@ export async function readExportSources(main: BoardSources, extra: readonly Boar
 
 // ── 훅 ──────────────────────────────────────────────────
 
-type BoardAsk = (ask: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] }) => Promise<BoardTotals | null>
+export type BoardAsk = (ask: DateRange & { previous?: DateRange | null; today: string; appts?: readonly BoardAppt[] }) => Promise<BoardTotals | null>
 
 export type BoardSourcesInput = Omit<BoardSourceParts, 'totals'> & {
   /** 저장본 board 합계(고른 열쇠). 이 기기에서 불러왔으면 Worker 답이 null일 때만 쓴다(AC-10027.3) */
@@ -65,6 +66,11 @@ export type BoardSourcesInput = Omit<BoardSourceParts, 'totals'> & {
   own: boolean
   /** 비슷한 병원 가운데값 열쇠(저장본 열쇠와 같다). 직접 고른 기간이면 null */
   peerKey: PeerKey | null
+  /**
+   * 비교할 쪽을 골랐을 때(spec stats-compare design.md §7). askPrev = Worker에 물을 때 견줄 날들, savedPrev = 저장본 합계가 견준 날들,
+   * totals = 고른 상대의 합계(saved = 그 합계가 저장본). 합계가 견준 상대가 period.prev와 다르면 비교 칸을 totals로 바꿔 끼운다. 없으면 지금 그대로
+   */
+  against?: { askPrev: DateRange | null; savedPrev: DateRange | null; totals: BoardTotals | null; saved: boolean }
 }
 
 type Tables = Omit<BoardSources['server'], 'peers'>
@@ -77,22 +83,34 @@ const valueOf = <T>(result: PromiseSettledResult<T>): T | null => (result.status
 
 /**
  * Worker board에 기간 · 견줄 기간 · 오늘과 그 기간 + 견줄 기간 예약 여섯 칸(toBoardAppts)을 실어 묻는다(AC-10007.4 · AC-10027.9 — 통계 탭 · 보고 미리 보기 같은 길).
- * 예약을 못 읽으면 예약 없이 묻는다(예약 칸만 빈다). 환자 줄(예약 차트번호)은 Worker로만 간다
+ * 예약을 못 읽으면 예약 없이 묻는다(예약 칸만 빈다). 환자 줄(예약 차트번호)은 Worker로만 간다.
+ * apart = 견줄 기간을 사람이 골랐을 때(멀거나 뒤일 수 있음): 두 기간 예약을 따로 읽어 사이는 읽지 않는다(stats-compare AC-12605.4)
  */
-export async function boardWithAppts(board: BoardAsk, ask: DateRange & { previous: DateRange | null; today: string }): Promise<BoardTotals | null> {
-  const first = ask.previous === null ? ask.from : earlier(ask.previous.from, ask.from)
+export async function boardWithAppts(board: BoardAsk, ask: DateRange & { previous: DateRange | null; today: string }, apart = false): Promise<BoardTotals | null> {
+  const { from, to, previous } = ask
+  const spans: DateRange[] = previous === null ? [{ from, to }] : apart ? [previous, { from, to }] : [{ from: earlier(previous.from, from), to }]
   let appts: BoardAppt[] = []
   try {
-    appts = toBoardAppts(await listAppts(supabaseBrowser(), first, ask.to))
+    appts = (await Promise.all(spans.map((span) => listAppts(supabaseBrowser(), span.from, span.to)))).flatMap((rows) => toBoardAppts(rows))
   } catch {
     appts = [] // 예약을 못 읽으면 예약 칸만 빈다
   }
-  return board({ from: ask.from, to: ask.to, previous: ask.previous, today: ask.today, appts })
+  return board({ from, to, previous, today: ask.today, appts })
 }
 
-/** sources · data와 출처: fromSaved = 이 창에서 불러왔지만 Worker board 답이 null이라(불러온 범위 밖) 저장본 합계로 그림(기간 줄 칩은 저장본 칩, AC-10027.3) */
-export function useBoardSources(input: BoardSourcesInput): { sources: BoardSources; data: BoardData; fromSaved: boolean } {
-  const { period, loads, board, own, peerKey, snapTotals } = input
+// 합계의 비교 칸을 고른 상대로(stats-compare AC-12606.1 ~ 4). 최근 30일 재방문은 '30일이 지난 신환 묶음'이 비교 칸에 들어 있어 그대로 둔다
+function rebased(raw: BoardTotals | null, period: BoardSources['period'], against: BoardSourcesInput['against'], fromWorker: boolean): BoardTotals | null {
+  if (raw === null || against === undefined) return raw
+  const compared = !fromWorker ? against.savedPrev : against.saved ? null : against.askPrev
+  return sameSpan(compared, period.prev) ? raw : rebaseTotals(raw, against.totals, period.key === 'q30d')
+}
+
+/**
+ * has · settled = 보는 쪽 합계가 있음 · 이 창 Worker 답을 다 받음(안 불러왔으면 늘 참).
+ * sources · data와 출처: fromSaved = 이 창에서 불러왔지만 Worker board 답이 null이라(불러온 범위 밖) 저장본 합계로 그림(기간 줄 칩은 저장본 칩, AC-10027.3)
+ */
+export function useBoardSources(input: BoardSourcesInput): { sources: BoardSources; data: BoardData; fromSaved: boolean; has: boolean; settled: boolean } {
+  const { period, loads, board, own, peerKey, snapTotals, against } = input
   const { today } = period
   const span = spanOf(period)
 
@@ -125,26 +143,30 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
   const peerRows = peerKey !== null && peers?.key === peerKey ? peers.rows : null
 
   // 이 기기 Worker 합계: 불러온 뒤 기간 · 견줄 기간이 바뀔 때마다. 예약 여섯 칸(toBoardAppts)만 Worker로 간다
-  const prevFrom = period.prev?.from ?? null
-  const prevTo = period.prev?.to ?? null
-  const ask = `${loads}|${period.range.from}|${period.range.to}|${prevFrom}|${prevTo}|${today}`
+  const askPrev = against === undefined ? period.prev : against.askPrev
+  const prevFrom = askPrev?.from ?? null
+  const prevTo = askPrev?.to ?? null
+  const apart = against !== undefined
+  const ask = `${loads}|${period.range.from}|${period.range.to}|${prevFrom}|${prevTo}|${today}|${apart}`
   const [worker, setWorker] = useState<{ ask: string; totals: BoardTotals | null } | null>(null)
   useEffect(() => {
     if (loads === 0 || board === null) return
     let alive = true
     const previous = prevFrom === null || prevTo === null ? null : { from: prevFrom, to: prevTo }
-    boardWithAppts(board, { from: period.range.from, to: period.range.to, previous, today }).then(
+    boardWithAppts(board, { from: period.range.from, to: period.range.to, previous, today }, apart).then(
       (totals) => alive && setWorker({ ask, totals }),
       () => alive && setWorker({ ask, totals: null }),
     )
     return () => {
       alive = false
     }
-  }, [ask, loads, board, period.range.from, period.range.to, prevFrom, prevTo, today])
+  }, [ask, loads, board, period.range.from, period.range.to, prevFrom, prevTo, today, apart])
   // 불러왔으면 Worker 답, 그 답이 null(불러온 범위 밖 · 못 셈)이면 그 기간 저장본 합계(AC-10027.3). 안 불러왔으면 저장본 합계
   const answered = loads > 0 && worker?.ask === ask ? worker : null
   const fromSaved = answered !== null && answered.totals === null && snapTotals !== null
-  const totals = loads > 0 ? (answered === null ? null : (answered.totals ?? snapTotals)) : snapTotals
+  const raw = loads > 0 ? (answered === null ? null : (answered.totals ?? snapTotals)) : snapTotals
+  const fromWorker = answered !== null && answered.totals !== null
+  const totals = useMemo(() => rebased(raw, period, against, fromWorker), [raw, period, against, fromWorker])
 
   // 직원 급여 · 근무표 · 재고: 내 병원 화면만, 견줄 기간 첫날 ~ 기간 끝
   const spanKey = `${span.from}|${span.to}`
@@ -236,5 +258,5 @@ export function useBoardSources(input: BoardSourcesInput): { sources: BoardSourc
   const ytdKey = `${ytdRead.from}|${ytdRead.to}`
   const ytdShown = ytdDays !== null && ytdDays.key === ytdKey ? ytdDays.days : null
   const data = useMemo(() => withYtd(collectAll(sources), ytdShown === null ? null : ytdOf(sources, ytdShown)), [sources, ytdShown])
-  return { sources, data, fromSaved }
+  return { sources, data, fromSaved, has: totals !== null, settled: loads === 0 || answered !== null }
 }

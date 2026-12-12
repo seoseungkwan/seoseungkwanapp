@@ -451,3 +451,68 @@ describe('AC-10025.1 useBoardSources — 새 표 넷 · Worker 합계 · 89', ()
     expect(result.current.sources.staff).toEqual([])
   })
 })
+
+describe('REQ-12606 · REQ-12607 useBoardSources — 고른 상대로 비교 칸', () => {
+  // 비교 칸 바꾸기 자체는 rebase.test.ts가 본다. 여기서는 언제 누구로 바꾸는지만(원장님 줄의 앞 값으로) 본다
+  const docs = (now: number, prev: number | null): BoardTotals => ({
+    ...emptyBoardTotals(),
+    summary: {
+      docs: [{ key: 'd:1', now: { visits: now, newPatients: 0, revenue: null }, prev: prev === null ? null : { visits: prev, newPatients: 0, revenue: null } }],
+      peer: { visits: null, newPatients: null, revenuePerVisit: null, revisit30: null, onceRate: null, perDay: null },
+      week: null,
+    } as never,
+  })
+  const prevOf = (totals: BoardTotals | null) => totals?.summary?.docs[0]?.prev?.visits ?? null
+  const YEAR = { from: '2025-11-05', to: '2025-12-04' }
+  const YEAR_PERIOD = { ...PERIOD, prev: YEAR, prevName: '작년 같은 때', vs: 'year' as const }
+
+  it('AC-12605.3: 비교할 쪽을 주지 않으면 합계를 바꾸지 않는다(같은 값 그대로)', async () => {
+    const totals = docs(10, 7)
+    const ask = input({ loads: 1, board: vi.fn(async () => totals) })
+    const { result } = renderHook(() => useBoardSources(ask))
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(result.current.sources.totals).toBe(totals)
+    expect(result.current.has).toBe(true)
+  })
+
+  it('AC-12606.1: Worker가 다른 기간과 견준 합계면 고른 상대 합계로 비교 칸을 바꾼다. 상대를 못 받았으면 비운다(AC-12606.2)', async () => {
+    const board = vi.fn(async () => docs(10, 7))
+    const against = { askPrev: PERIOD.prev, savedPrev: PERIOD.prev, totals: docs(4, null), saved: false }
+    const { result, rerender } = renderHook((props: BoardSourcesInput) => useBoardSources(props), { initialProps: input({ period: YEAR_PERIOD, loads: 1, board, against }) })
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(board).toHaveBeenCalledWith(expect.objectContaining({ previous: PERIOD.prev }))
+    expect(prevOf(result.current.sources.totals)).toBe(4)
+    rerender(input({ period: YEAR_PERIOD, loads: 1, board, against: { ...against, totals: null } }))
+    expect(prevOf(result.current.sources.totals)).toBeNull()
+  })
+
+  it('AC-12606.4: 이미 고른 상대와 견준 합계면 비교 칸을 그대로 쓴다(저장본 · Worker)', async () => {
+    const saved = docs(10, 7)
+    const against = { askPrev: PERIOD.prev, savedPrev: PERIOD.prev, totals: docs(4, null), saved: true }
+    const { result } = renderHook(() => useBoardSources(input({ snapTotals: saved, against })))
+    expect(result.current.sources.totals).toBe(saved)
+    const worker = docs(20, 8)
+    const ask = input({ loads: 1, board: vi.fn(async () => worker), against: { ...against, saved: false } })
+    const live = renderHook(() => useBoardSources(ask))
+    await waitFor(() => expect(live.result.current.settled).toBe(true))
+    expect(live.result.current.sources.totals).toBe(worker)
+  })
+
+  it('AC-12606.1: 상대가 저장본이면(불러온 범위 밖) Worker 합계의 빈 비교 칸에 그 저장본을 넣는다', async () => {
+    const against = { askPrev: PERIOD.prev, savedPrev: null, totals: docs(4, null), saved: true }
+    const ask = input({ loads: 1, board: vi.fn(async () => docs(10, null)), against })
+    const { result } = renderHook(() => useBoardSources(ask))
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(prevOf(result.current.sources.totals)).toBe(4)
+  })
+
+  it('AC-12605.4: 비교할 쪽을 골랐으면 예약을 쪽마다 제 기간만 읽는다(사이를 읽지 않음, 비교할 쪽이 뒤여도)', async () => {
+    const later = { from: '2026-12-05', to: '2026-12-05' }
+    const day = { ...PERIOD, range: { from: '2026-06-01', to: '2026-06-01' }, prev: later, span: 'day' as const }
+    const against = { askPrev: later, savedPrev: null, totals: null, saved: false }
+    const ask = input({ period: day, loads: 1, board: vi.fn(async () => docs(1, 2)), against })
+    const { result } = renderHook(() => useBoardSources(ask))
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect(vi.mocked(listAppts).mock.calls.map((call) => call.slice(1))).toEqual([['2026-12-05', '2026-12-05'], ['2026-06-01', '2026-06-01']])
+  })
+})

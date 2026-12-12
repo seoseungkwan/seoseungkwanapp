@@ -183,7 +183,7 @@ function doctorsOf(totals: BoardTotals | null, bit: Extract<BitSectionsView, { k
   })
 }
 
-const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to)
+export const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to)
 
 /**
  * 다른 기간 것으로 바꿀 값. bit · checks · split · lines = 그 기간 비트 세 칸 · 확인할 자료 · 처방별 신환·재진 · 만든 줄이 있을 때만
