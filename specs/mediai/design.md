@@ -95,8 +95,10 @@ export type Block = { kind: 'head' | 'para' | 'row'; text: string }
 export type ReadProblem = 'kind' | 'locked' | 'picture' | 'font' | 'empty' | 'big' | 'long'
 export class ReadError extends Error { readonly problem: ReadProblem }
 export async function readBlocks(name: string, bytes: Uint8Array): Promise<Block[]>   // read/index.ts. 머리 바이트로 종류를 본다(이름은 txt 가름에만)
+export function readManual(file: File): { done: Promise<SectionDraft[]>; stop(): void }            // read/client.ts. 화면은 이것만 부른다
 export function splitSections(blocks: readonly Block[], docName: string): SectionDraft[]
 ```
+- 읽기와 나누기는 Web Worker(`read/worker.ts`)에서 한다. 깨진 hwp · xls는 SheetJS 안에서 끝없이 돌 수 있어(2026-12-13 검토에서 재현) 화면에서 바로 읽지 않는다. `readManual`이 60초를 넘기거나 `stop()`을 부르면 Worker를 끝내고, 넘긴 것과 Worker가 죽은 것은 `ReadError('kind')`다. Worker 부품을 못 받은 것(인터넷 끊김)은 `ReadError`가 아닌 오류다.
 - docx: `word/document.xml`(문단 모양 `Heading`/`제목`/outlineLvl = head, 표 `w:tbl`). hwpx: `Contents/section*.xml`(문단 · `hp:tbl`). XML은 `DOMParser` 없이 가벼운 훑기로 읽는다(시험이 node 환경). xlsx: 시트 이름 = head, 첫 채운 줄 = 머리 줄. txt: UTF-8, 아니면 CP949(`TextDecoder('euc-kr')`).
 - hwp(5.x): `XLSX.CFB.read` → `FileHeader`(압축 · 암호 비트) → `BodyText/Section*`을 fflate `inflateSync`(raw) → 레코드(태그 67 문단 글, 71 제어 머리 `tbl `, 72 목록 머리 = 칸 자리). 제어 글자(0~31)는 폭대로 건너뛴다. 암호 · 배포용 문서는 `locked`, 3.x는 `kind`.
 - pdf: `unpdf`(동적 import) `getDocumentProxy` → 쪽마다 글 조각의 y로 줄을 만들고, 줄 사이가 넓으면 문단을 나눈다. 쪽 번호만 있는 줄은 뺀다. 글자가 쪽마다 평균 10자보다 적으면 `picture`. 글자표(CMap)가 파일 밖에 있는 글꼴을 쓰는 PDF는 글자가 조용히 빠진다(2026-12-13 확인): `BinaryDataFactory`를 우리 것으로 끼워 `kind === 'cMapUrl'` 부름이 한 번이라도 오면 `font`로 멈춘다(unpdf 1.9.1의 pdf.js에는 `CMapReaderFactory`가 없음). 못 읽은 글자(U+FFFD · 사용자 영역)가 한 쪽 글자의 1할을 넘어도 `font`. `picture`보다 먼저 본다. 글자표 파일을 사이트에 두지 않는다.
@@ -132,7 +134,7 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
 - 속도: 이 PC에서 읽기가 1초에 45토큰쯤이라 넣는 글이 길면 답이 1분 가까이 늦는다. 그래서 꼭지 500자 · 합 1,000자로 묶는다. 시험 메뉴얼에는 500자를 채운 꼭지도 넣어 시간을 잰다.
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
-- 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
+- 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답 적기가 모양 문제로 거절되면(`E-MEDIAI-SAVE`) 같은 답을 되풀이하지 않고 그 질문을 버린다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
 
 ## 6. 저장 함수 (`lib/storage/mediai.ts`)
 `MediaiError(code)` 하나로 바꾼다. 번호: `E-MEDIAI-ASK` `E-MEDIAI-LIMIT` `E-MEDIAI-READ` `E-MEDIAI-SAVE` `E-MEDIAI-LOGIN`(글은 requirements '화면 글자', `lib/errors.ts` · `types/errors.ts`).

@@ -34,8 +34,8 @@
 - Phase: 1
 - AC: AC-13002.1, AC-13002.2, AC-13002.3, AC-13002.4
 - REQ: REQ-13002
-- Files: src/lib/mediai/read/index.ts, src/lib/mediai/read/types.ts, src/lib/mediai/read/xml.ts, src/lib/mediai/read/docx.ts, src/lib/mediai/read/hwpx.ts, src/lib/mediai/read/hwp.ts, src/lib/mediai/read/xlsx.ts, src/lib/mediai/read/pdf.ts, src/lib/mediai/read/txt.ts, src/lib/mediai/read/table.ts, src/lib/mediai/read/read.test.ts, src/lib/mediai/read/hwp.test.ts, src/lib/mediai/read/pdf.test.ts, src/lib/mediai/read/samples.test.data.ts, src/lib/mediai/split.ts, src/lib/mediai/split.test.ts
-- Tests: src/lib/mediai/read/read.test.ts, src/lib/mediai/read/hwp.test.ts, src/lib/mediai/read/pdf.test.ts, src/lib/mediai/split.test.ts
+- Files: src/lib/mediai/read/index.ts, src/lib/mediai/read/types.ts, src/lib/mediai/read/xml.ts, src/lib/mediai/read/docx.ts, src/lib/mediai/read/hwpx.ts, src/lib/mediai/read/hwp.ts, src/lib/mediai/read/xlsx.ts, src/lib/mediai/read/pdf.ts, src/lib/mediai/read/txt.ts, src/lib/mediai/read/table.ts, src/lib/mediai/read/read.test.ts, src/lib/mediai/read/hwp.test.ts, src/lib/mediai/read/pdf.test.ts, src/lib/mediai/read/samples.test.data.ts, src/lib/mediai/read/worker.ts, src/lib/mediai/read/client.ts, src/lib/mediai/read/client.test.ts, src/lib/mediai/split.ts, src/lib/mediai/split.test.ts
+- Tests: src/lib/mediai/read/read.test.ts, src/lib/mediai/read/hwp.test.ts, src/lib/mediai/read/pdf.test.ts, src/lib/mediai/read/client.test.ts, src/lib/mediai/split.test.ts
 - TDD: required — design.md 4절. 시험 파일은 코드로 만든다(zip은 fflate, hwp는 CFB로 직접 짠 레코드, pdf는 짧은 글자 PDF와, 글자표가 파일 밖에 있는 `UniKS-UCS2-H` 글꼴 PDF 둘: 모두 그 글꼴인 것과 한 쪽만 그 글꼴이고 다른 쪽은 잘 읽히는 것). 저장소에 실제 문서를 넣지 않는다. 이 PC에 한글 · 워드가 있으면 그것으로 만든 지어낸 문서를 저장소 밖에서 한 번 더 읽어 본다.
 
 ## TASK-3: 찾기 · 답 · 검사 · 엔진과 정확도 시험
