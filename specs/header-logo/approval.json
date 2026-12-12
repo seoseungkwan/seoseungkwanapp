@@ -1,0 +1,24 @@
+{
+  "status": "approved",
+  "feature": "header-logo",
+  "approved_at": "2026-12-12T11:08:58Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "13ffdbec8fbe1fcb61edbc9a99824efb50b9d724e49c13a8e6b21e308bf3ccf9",
+  "scope": [
+    "docs/ADR.md",
+    "docs/UI_GUIDE.md",
+    "src/components/settings/ClinicProfileCard.test.tsx",
+    "src/components/settings/ClinicProfileCard.tsx",
+    "src/components/shell/AppShell.tsx",
+    "src/components/shell/HospitalBrand.test.tsx",
+    "src/components/shell/HospitalBrand.tsx",
+    "src/components/shell/shell.test.tsx",
+    "src/components/shell/viewShell.test.tsx",
+    "src/lib/storage/clinicProfile.test.ts",
+    "src/lib/storage/clinicProfile.ts",
+    "src/types/clinicProfile.ts",
+    "supabase/deskLogo.rls.test.ts",
+    "supabase/migrations/20261212120000_desk_logo.sql"
+  ]
+}
