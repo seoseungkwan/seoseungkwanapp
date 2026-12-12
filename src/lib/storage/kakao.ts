@@ -202,21 +202,15 @@ export async function loadKakao(): Promise<KakaoData | null> {
   return { settings, templates: rows.flatMap((found) => toTemplate(found) ?? []) }
 }
 
-/** 오늘부터 그날(보낼 날)까지의 대기 · 보내는 중 줄과 '보내지 않기'를 누른 줄(되돌리려고), 보낼 때 차례로 */
-export async function listKakaoDue(to: string): Promise<KakaoMsg[]> {
+/** 오늘부터 그날(보낼 날)까지의 대기 · 보내는 중 줄과 '보내지 않기'를 누른 줄(되돌리려고), 보낼 때 차례로. visit = 그 오실 날의 줄만 */
+export async function listKakaoDue(to: string, visit?: string): Promise<KakaoMsg[]> {
   const today = todayInKorea()
   requirePeriod(today, to)
-  const rows = await readPages((client, first, last) =>
-    client
-      .from(MSGS)
-      .select(MSG_COLUMNS)
-      .in('state', ['wait', 'going', 'skip'])
-      .gte('due_day', today)
-      .lte('due_day', to)
-      .order('due_at', ASC)
-      .order('id', ASC)
-      .range(first, last),
-  )
+  if (visit !== undefined && !isDay(visit)) throw failed()
+  const rows = await readPages((client, first, last) => {
+    const due = client.from(MSGS).select(MSG_COLUMNS).in('state', ['wait', 'going', 'skip']).gte('due_day', today).lte('due_day', to)
+    return (visit === undefined ? due : due.eq('day', visit)).order('due_at', ASC).order('id', ASC).range(first, last)
+  })
   return rows.flatMap((row) => toMsg(row) ?? [])
 }
 
