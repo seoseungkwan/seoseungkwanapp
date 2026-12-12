@@ -480,3 +480,66 @@ describe('AC-5904.3 모양이 틀린 답·도우미 오류는 오류 번호만',
     for (const message of h.all('error')) expect(Object.keys(message).sort()).toEqual(['code', 'op', 'type'])
   })
 })
+
+// ── kakao-alimtalk: 예약 더하기 판 '카톡 안내' ──────────────────
+
+describe('AC-11316.2 예약 Worker의 kakao 답(통로가 하나라 예약 Worker가 함께 받는다)', () => {
+  const APPT_ID = '3f2b8c1a-6789-4012-8345-67890123abcd'
+  const PEOPLE = { v: 1, kind: 'kakao', do: 'people', people: [['1101', '가상환자21', '010-****-1101', 'm']], kept: [[APPT_ID, '010-****-7777']] }
+  const PEOPLE_VIEW = {
+    do: 'people',
+    people: [{ chart: '1101', name: '가상환자21', mask: '010-****-1101', kind: 'm' }],
+    kept: [{ apptId: APPT_ID, mask: '010-****-7777' }],
+  }
+
+  it('AC-11316.2: people은 가린 번호 · 신환이 적어 둔 가린 번호를, keep은 됐는지만 표 번호와 함께 준다', async () => {
+    const h = harness()
+    const people = h.newId()
+    h.deliver(people, PEOPLE)
+    expect(await h.ask({ type: 'kakao', ticket: 11, do: 'people', targets: { id: people } })).toEqual({ type: 'kakao', ticket: 11, ok: true, reply: PEOPLE_VIEW })
+    const keep = h.newId()
+    h.deliver(keep, { v: 1, kind: 'kakao', do: 'keep', ok: true })
+    expect(await h.ask({ type: 'kakao', ticket: 12, do: 'keep', targets: { id: keep } })).toEqual({ type: 'kakao', ticket: 12, ok: true, reply: { do: 'keep', ok: true } })
+  })
+
+  it('AC-11315.4: 적은 전체 번호가 답에 되돌아오면 통째로 거절하고 번호만 준다. 거절된 스트림은 그 번호', async () => {
+    const h = harness()
+    for (const reply of [
+      { v: 1, kind: 'kakao', do: 'keep', ok: true, phone: '01012347777' },
+      { ...PEOPLE, kept: [[APPT_ID, '010-1234-7777']] },
+      FIND,
+    ]) {
+      const id = h.newId()
+      h.deliver(id, reply)
+      const what = 'do' in reply ? reply.do : 'people'
+      expect(await h.ask({ type: 'kakao', ticket: 1, do: what, targets: { id } })).toEqual({ type: 'kakao', ticket: 1, ok: false, code: BAD })
+    }
+    expect(await h.ask({ type: 'kakao', ticket: 2, do: 'keep', targets: { code: 'E-HELPER-BAD-MESSAGE' } })).toEqual({
+      type: 'kakao',
+      ticket: 2,
+      ok: false,
+      code: 'E-HELPER-BAD-MESSAGE',
+    })
+  })
+
+  it('AC-11316.2: kakao와 find · days는 서로의 답을 버리지 않는다', async () => {
+    const h = harness()
+    const ids = { find: h.newId(), days: h.newId(), one: h.newId(), two: h.newId() }
+    h.handler.onScreen({ type: 'find', targets: { id: ids.find } })
+    h.handler.onScreen({ type: 'days', targets: { id: ids.days }, now: NOW, appts: APPTS })
+    h.handler.onScreen({ type: 'kakao', ticket: 1, do: 'people', targets: { id: ids.one } })
+    h.handler.onScreen({ type: 'kakao', ticket: 2, do: 'people', targets: { id: ids.two } })
+    h.deliver(ids.two, { ...PEOPLE, people: [], kept: [] })
+    h.deliver(ids.one, PEOPLE)
+    h.deliver(ids.days, DAY)
+    h.deliver(ids.find, FIND)
+    await until(() => h.posted.length >= 4, '네 답')
+    expect(h.all('found')).toHaveLength(1)
+    expect(h.all('days')).toHaveLength(1)
+    expect(h.all('error')).toEqual([])
+    expect([...h.all('kakao')].sort((a, b) => a.ticket - b.ticket)).toEqual([
+      { type: 'kakao', ticket: 1, ok: true, reply: PEOPLE_VIEW },
+      { type: 'kakao', ticket: 2, ok: true, reply: { do: 'people', people: [], kept: [] } },
+    ])
+  })
+})

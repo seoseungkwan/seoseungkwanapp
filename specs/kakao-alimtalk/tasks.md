@@ -73,9 +73,9 @@
 ## TASK-9: 도우미 윈도 — 솔라피 전송 · 열쇠 창 · 잇기
 - REQ: REQ-11308, REQ-11313
 - AC: AC-11308.1, AC-11308.4, AC-11313.1, AC-11313.2
-- Files: helper/src/Precheck.Windows/SolapiHttpTransport.cs, helper/src/Precheck.Windows/KakaoKeyWindow.cs, helper/src/Precheck.Helper/Commands/KakaoHelperServices.cs, helper/src/Precheck.Helper/Program.cs, helper/tests/Precheck.Windows.Tests/**, helper/tests/kakao-helper.dotnet.test.ts
-- Tests: helper/tests/kakao-helper.dotnet.test.ts
-- TDD: required — Revisit 것과 같은 방법(가짜 서버 127.0.0.1, 소스 글자 검사): 주소 막기·넘겨주기 안 따라감·30초, 창 글·[시험] 전 [저장] 막힘·비밀 칸 가림·한 번에 하나, 네이티브·창구 두 방식 모두 `kakao` 이어짐
+- Files: helper/src/Precheck.Windows/SolapiHttpTransport.cs, helper/src/Precheck.Windows/KakaoKeyWindow.cs, helper/src/Precheck.Helper/Commands/KakaoHelperServices.cs, helper/src/Precheck.Helper/Program.cs, helper/tests/Precheck.Windows.Tests/**, helper/tests/kakao-helper.dotnet.test.ts, helper/tests/contact-read.dotnet.test.ts
+- Tests: helper/tests/kakao-helper.dotnet.test.ts, helper/tests/contact-read.dotnet.test.ts
+- TDD: required — Revisit 것과 같은 방법(가짜 서버 127.0.0.1, 소스 글자 검사): 주소 막기·넘겨주기 안 따라감·30초, 창 글·[시험] 전 [저장] 막힘·비밀 칸 가림·한 번에 하나, 네이티브·창구 두 방식 모두 `kakao` 이어짐. `contact-read` 시험은 `Program.cs` 이음 줄의 기대 글자만 새 인자에 맞춘다(다른 검사는 그대로)
 - 차례: Phase 3 (TASK-6 뒤)
 
 ## TASK-10: 탭 · 주소 · 화면 틀

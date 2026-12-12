@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T04:53:43Z",
+  "approved_at": "2026-12-12T05:08:33Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "90f32748e868a90ae3d701dfa0939d17bae89c3bc68406dc4d0c8ac0f29c132d",
+  "spec_sha256": "0fc907fc0b709ede46338c63c3b3a85431e984723f28d7099cff6cfd9ae7c42e",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -30,6 +30,7 @@
     "helper/tests/Precheck.Core.Tests/Sunap/SunapTargets.test.cs",
     "helper/tests/Precheck.Windows.Tests/**",
     "helper/tests/build.test.ts",
+    "helper/tests/contact-read.dotnet.test.ts",
     "helper/tests/input-wiring.dotnet.test.ts",
     "helper/tests/kakao-core.dotnet.test.ts",
     "helper/tests/kakao-helper.dotnet.test.ts",
