@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { findByWords } from '@/lib/mediai/rank'
+import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/storage/mediai'
+import { privacyProblem } from '@/lib/worklog/notes'
+import type { Cite, Section } from '@/types/mediai'
+import { papersOf, type PaperState } from './Paper'
+import { ASK, errorLine } from './texts'
+
+// 묻고 기다리고 보이기(specs/mediai REQ-13005, design.md 7절 useAsk).
+// 물으면 1.5초마다 답을 보고, AI 컴퓨터가 꺼졌거나 정한 시간 안에 답이 없으면 질문을 거두고 글자로 찾은 원문을 보인다.
+// 새로 묻거나 화면을 떠나면 차례(turn)가 늘어 늦게 온 것은 모두 버리고, 기다리던 질문은 서버에서도 거둔다.
+// 질문 · 답 · 원문은 이 화면의 메모리에만 있다
+
+const LOOK_EVERY = 1500
+const WAIT_MS = 90_000
+/** 물을 때 앞에 기다리는 사람이 있었으면 */
+const WAIT_BEHIND_MS = 170_000
+/** 보내기 · 원문 받기가 이만큼 멈춰 있으면 실패로 본다 */
+const STUCK_MS = 30_000
+/** 꺼졌을 때 찾기에 쓰는 원문이 이보다 오래됐으면 다시 받는다 */
+const STALE_MS = 5 * 60_000
+
+export type Talk = {
+  question: string
+  /** 누른 자주 묻는 것의 꼭지 id */
+  top: string | null
+  step: 'wait' | 'answer' | 'check' | 'none' | 'off' | 'failed'
+  /** answer의 답 · failed의 까닭 */
+  text: string
+  ahead: number
+  /** 남기기에 쓸 질문 번호(none) */
+  id: string | null
+  paper: PaperState
+}
+
+const LATE = Symbol('late')
+/** ms 안에 오지 않으면 LATE. run은 실패하지 않는 약속이다 */
+const within = <T>(run: Promise<T>, ms: number) =>
+  new Promise<T | typeof LATE>((resolve) => {
+    const timer = setTimeout(() => resolve(LATE), ms)
+    void run.then((value) => {
+      clearTimeout(timer)
+      resolve(value)
+    })
+  })
+const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const quietDrop = (id: string) => void dropQuestion(id).catch(() => {})
+
+/** 글자나 숫자가 든 두 글자부터 물을 수 있다(DB도 같다) */
+const askable = (text: string) => Array.from(text).length >= 2 && /[\p{L}\p{N}]/u.test(text)
+
+export function useAsk(onPower: (on: boolean) => void) {
+  const [box, setBoxText] = useState('')
+  const [isPrivate, setPrivate] = useState(false)
+  const [talk, setTalk] = useState<Talk | null>(null)
+  const turn = useRef(0)
+  /** 지금 기다리는 질문 글과 서버의 번호(보내는 중이면 번호가 아직 없다) */
+  const waiting = useRef<{ question: string; id: string | null } | null>(null)
+  const book = useRef<{ at: number; list: Promise<Section[]> } | null>(null)
+  /** 보이는 답의 근거(원문을 다시 불러올 때 쓴다) */
+  const cited = useRef<readonly Cite[]>([])
+
+  const stopWaiting = useCallback(() => {
+    if (waiting.current?.id) quietDrop(waiting.current.id)
+    waiting.current = null
+  }, [])
+  useEffect(
+    () => () => {
+      turn.current += 1
+      stopWaiting()
+    },
+    [stopWaiting],
+  )
+
+  function setBox(text: string) {
+    setBoxText(text)
+    setPrivate(false)
+  }
+
+  /** 받아 둔 원문. maxAge보다 오래됐으면 다시 받고, 못 받은 것은 담아 두지 않는다 */
+  async function sections(maxAge = Infinity): Promise<Section[]> {
+    if (book.current === null || Date.now() - book.current.at >= maxAge) book.current = { at: Date.now(), list: listSections() }
+    const mine = book.current
+    const list = await within(
+      mine.list.catch(() => null),
+      STUCK_MS,
+    )
+    if (list !== null && list !== LATE) return list
+    if (book.current === mine) book.current = null
+    throw new Error('sections')
+  }
+
+  /** 근거 꼭지를 원문 칸에. 받아 둔 원문에 없으면(그사이 메뉴얼이 바뀜) 한 번 다시 받는다 */
+  async function showPapers(mine: number, cites: readonly Cite[]) {
+    cited.current = cites
+    let paper: PaperState = 'failed'
+    try {
+      let list = await sections()
+      if (cites.some(({ id }) => !list.some((section) => section.id === id))) list = await sections(0)
+      paper = papersOf(list, cites)
+    } catch {
+      // 답은 그대로 두고 원문 칸이 알린다
+    }
+    if (mine === turn.current) setTalk((now) => now && { ...now, paper })
+  }
+
+  async function ask(text: string, top: string | null) {
+    const question = text.trim()
+    if (!askable(question)) return
+    if (privacyProblem(question)) {
+      setPrivate(true)
+      return
+    }
+    if (waiting.current?.question === question) return
+    setPrivate(false)
+    stopWaiting()
+    const mine = ++turn.current
+    const now = { question, id: null as string | null }
+    waiting.current = now
+    const base: Talk = { question, top, step: 'wait', text: '', ahead: 0, id: null, paper: 'blank' }
+    const show = (next: Partial<Talk>) => setTalk({ ...base, ...next })
+    /** 답 없이 끝남. 비어 있는 입력칸에 질문을 되돌려 다시 누를 수 있게 한다 */
+    const fail = (reason: string) => {
+      waiting.current = null
+      show({ step: 'failed', text: reason })
+      if (top === null) setBoxText((typed) => (typed.trim() === '' ? question : typed))
+    }
+    show({})
+
+    const sending = askQuestion(question)
+    const sent = await within(
+      sending.then(
+        (value) => ({ value, error: null }),
+        (error: unknown) => ({ value: null, error }),
+      ),
+      STUCK_MS,
+    )
+    if (mine !== turn.current || sent === LATE) {
+      sending.then(({ id }) => quietDrop(id)).catch(() => {}) // 늦게 접수된 질문도 거둔다
+      if (mine === turn.current) fail(errorLine(null, 'E-MEDIAI-ASK'))
+      return
+    }
+    if (sent.value === null) return fail(errorLine(sent.error, 'E-MEDIAI-ASK'))
+
+    const { id, ahead } = sent.value
+    now.id = id
+    if (ahead > 0) show({ ahead })
+    setBoxText((typed) => (typed.trim() === question ? '' : typed))
+
+    const until = Date.now() + (ahead > 0 ? WAIT_BEHIND_MS : WAIT_MS)
+    while (Date.now() < until) {
+      const seen = await within(
+        readMine(id).catch(() => undefined), // 한두 번 못 읽어도 이어서 본다
+        until - Date.now(),
+      )
+      if (mine !== turn.current) return
+      if (seen === null) return fail(errorLine(null, 'E-MEDIAI-ASK'))
+      if (seen === LATE) break
+      if (seen !== undefined) {
+        onPower(seen.on)
+        if (seen.state === 'gone') return fail(ASK.stopped)
+        if (seen.state === 'done' && seen.verdict) {
+          waiting.current = null
+          const { kind, answer, cites } = seen.verdict
+          if (kind === 'none') return show({ step: 'none', id, paper: [] })
+          show({ step: kind, text: answer })
+          return showPapers(mine, cites)
+        }
+        if (!seen.on) break
+        show({ ahead: seen.ahead })
+      }
+      await rest(Math.max(0, Math.min(LOOK_EVERY, until - Date.now())))
+      if (mine !== turn.current) return
+    }
+
+    // AI가 답할 수 없음: 거두고 글자로 찾는다
+    stopWaiting()
+    let list: Section[]
+    try {
+      list = await sections(STALE_MS)
+    } catch {
+      if (mine === turn.current) fail(errorLine(null, 'E-MEDIAI-ASK'))
+      return
+    }
+    if (mine !== turn.current) return
+    const found = findByWords(question, list).map((section) => ({ id: section.id, quotes: [] }))
+    show({ step: 'off', paper: papersOf(list, found) })
+  }
+
+  return { box, setBox, isPrivate, talk, ask, readPapers: () => showPapers(turn.current, cited.current) }
+}
