@@ -18,6 +18,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import { CAL_COLORS, type CalColor } from '@/types/calendar'
 import {
   CLINIC_ADDRESS_MAX,
+  CLINIC_LOGO_CHANGED,
   CLINIC_NAME_MAX,
   CLOSED_DATES_MAX,
   EMR_KINDS,
@@ -383,6 +384,8 @@ function ProfileForm({ view }: { view: ClinicProfileView }) {
       setStoredLogo(false)
       setLogo((now) => (now === sent ? { kind: 'none' } : now))
     }
+    // 바뀌었을 때만 앱 왼쪽 위 로고(HospitalBrand)가 새로 읽는다 (spec header-logo AC-12601.5)
+    if (sent.kind === 'new' || sent.kind === 'removed') window.dispatchEvent(new Event(CLINIC_LOGO_CHANGED))
     return true
   }
 

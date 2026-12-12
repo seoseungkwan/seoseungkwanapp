@@ -290,7 +290,8 @@ describe('AC-8006.5 AppShell — 남은 보기 쿠키', () => {
 
 describe('AC-8006.7 AppShell — 폰 전용 모양 없음 · 토큰 색만', () => {
   it('AC-8006.7: AppShell의 max-md: 클래스 수는 이 기능 전과 같다(9개) — 새 폰 전용 모양이 없다', () => {
-    const source = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
+    // 이름 글자 줄은 HospitalBrand로 옮겼다(header-logo) — 둘을 합쳐 센다
+    const source = ['AppShell.tsx', 'HospitalBrand.tsx'].map((name) => readFileSync(join(process.cwd(), 'src/components/shell', name), 'utf8')).join('\n')
     expect(source.match(/max-md:/g) ?? []).toHaveLength(9)
     expect(source).not.toMatch(/\[#|\b(?:rgba?|hsla?|oklch|color-mix)\(/)
   })

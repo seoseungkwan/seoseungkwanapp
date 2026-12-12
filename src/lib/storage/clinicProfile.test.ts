@@ -8,6 +8,7 @@ import {
   defaultProfile,
   downloadLogo,
   loadClinicProfile,
+  loadLogo,
   loadSignup,
   loadSignupEmr,
   normalizeLogo,
@@ -572,6 +573,32 @@ describe('AC-6604.3 로고 받기(downloadLogo)', () => {
     const { client, calls } = fakeClient()
     for (const path of ['', '../x.png', `${HOSPITAL}/a.png`, `${HOSPITAL}/${NEW_ID}.jpg`, `x/${HOSPITAL}/${NEW_ID}.png`]) expect(await downloadLogo(client, path), path).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe('AC-12601.1 · AC-12601.3 내 병원 로고 읽기(loadLogo, header-logo)', () => {
+  const row = (logo_path: unknown) => fakeClient((call) => (call.kind === 'table' ? { data: { logo_path } } : okReply(call)))
+
+  it('AC-12601.1: 로고 이름 한 칸만 읽고 그 파일을 받아 data 글로 준다', async () => {
+    const { client, calls } = row(OLD_PATH)
+    expect(await loadLogo(client)).toBe(`data:image/png;base64,${Buffer.from(PNG).toString('base64')}`)
+    expect(calls).toEqual([
+      { kind: 'table', table: TABLE, op: 'select', columns: ['logo_path'], filters: [], single: true },
+      { kind: 'storage', bucket: BUCKET, op: 'download', path: OLD_PATH },
+    ])
+  })
+
+  it('AC-12601.3: 줄이나 로고가 없으면 파일을 받지 않고 null이다', async () => {
+    for (const { client, calls } of [row(null), row(7), fakeClient(() => ({ data: null }))]) {
+      expect(await loadLogo(client)).toBeNull()
+      expect(calls).toHaveLength(1)
+    }
+  })
+
+  it('AC-12601.3: 읽기 실패 · 던짐 · 파일 받기 실패는 null이다', async () => {
+    expect(await loadLogo(fakeClient(() => ({ error: RAW_ERROR })).client)).toBeNull()
+    expect(await loadLogo(fakeClient(() => 'throw').client)).toBeNull()
+    expect(await loadLogo(fakeClient((call) => (call.kind === 'table' ? { data: { logo_path: OLD_PATH } } : { error: RAW_ERROR })).client)).toBeNull()
   })
 })
 

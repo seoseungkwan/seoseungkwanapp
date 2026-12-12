@@ -358,6 +358,17 @@ export async function downloadLogo(client: Pick<SupabaseClient, 'storage'>, path
   }
 }
 
+/** 내 병원 로고(앱 왼쪽 위, spec header-logo AC-12601.1): logo_path 한 칸만 읽고 있으면 받는다. 줄 · 로고 없음, 읽기 실패는 null */
+export async function loadLogo(client: LogoClient): Promise<string | null> {
+  try {
+    const { data, error } = await client.from(TABLE).select('logo_path').maybeSingle<ReadRow>()
+    if (error || !isRecord(data) || !isFilled(data.logo_path)) return null
+    return await downloadLogo(client, data.logo_path)
+  } catch {
+    return null
+  }
+}
+
 /**
  * 고른 그림 파일(PNG·JPEG·WEBP)을 긴 변 1,200px 안으로 줄여(키우지 않음) PNG로 다시 만든다(브라우저, AC-6602.6).
  * 다시 만든 PNG가 1,000,000바이트를 넘으면 'too-big', 읽지 못하면 'unreadable'(다른 형식은 열어 보지도 않는다)
