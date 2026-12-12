@@ -18,6 +18,7 @@ import { offText } from './rows/parts'
 // 반차 휴무(spec staff AC-7616)는 담당 칩이 '오전 휴무'·'오후 휴무'이고, 경고는 화면이 넘긴 noon(그 요일 병원 점심 시작) 앞뒤 반나절만이다.
 // [저장]은 onSave로 칸만 넘긴다(이름·메모 앞뒤 빈칸 빼고, 빈 차트번호는 null). 서버에 넣는 일은 화면이 한다
 // 시작은 쳐서 넣는 글 칸이다(spec calendar-colors AC-6002.2~4): 읽히면 바로 draft.start, 못 읽는 동안은 저장을 막고 벗어나면 오류 글
+// 메모 아래 '카톡 안내'는 화면이 넣는 kakao 자리다(spec kakao-alimtalk REQ-11316, KakaoBox). 안 주면 판은 그 자리가 없던 때와 같다
 
 const START_ERROR = { format: '시간을 14:30처럼 적어 주세요', step: '5분 단위로 적어 주세요 (예: 14:30)' } as const
 const LEN_MIN = 5
@@ -128,14 +129,14 @@ export const optionButton = (pressed: boolean) =>
     pressed ? 'border-accent bg-accent-soft font-semibold text-accent-strong ring-1 ring-accent ring-inset' : 'border-line-strong bg-surface text-ink hover:bg-canvas'
   }`
 /** 칸 이름 줄(시안 .field > label·.lb, 13px 600) */
-const LABEL = 'flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-small font-semibold text-ink'
-const HINT = 'text-caption font-normal text-muted'
+export const LABEL = 'flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-small font-semibold text-ink'
+export const HINT = 'text-caption font-normal text-muted'
 const FIELD =
   'w-full min-w-0 rounded-control border px-2 text-body text-ink placeholder:text-muted focus-visible:border-accent focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent max-md:text-lead'
 const TONE = 'border-line-strong bg-surface'
 // 비트에서 채운 칸(시안 .inp.filled): 옅은 초록
 const inputOf = (filled: boolean) => `${FIELD} h-10 max-md:h-11 ${filled ? 'border-positive bg-positive-soft' : TONE}`
-const INPUT = inputOf(false)
+export const INPUT = inputOf(false)
 /** 안내 한 줄(아이콘 + 12px muted) */
 export function InfoLine({ children }: { children: string }) {
   return (
@@ -180,6 +181,8 @@ type AddPanelProps = {
   settingsHref?: string
   /** 시행자 없는 예약의 고치기 판: 담당 맨 앞 '없음'(그대로 저장하면 시행자 세 칸 null, google-link AC-8532.5) */
   allowNoStaff?: boolean
+  /** 메모 아래 '카톡 안내' 자리(카톡알림을 켠 의원만 화면이 그린다) */
+  kakao?: ReactNode
 }
 
 /** 예약 더하기·고치기 판 */
@@ -203,6 +206,7 @@ export function AddPanel({
   onSettings,
   settingsHref,
   allowNoStaff = false,
+  kakao,
 }: AddPanelProps) {
   const ids = useId()
   const set = (patch: Partial<AddDraft>) => onDraft({ ...draft, ...patch })
@@ -508,6 +512,8 @@ export function AddPanel({
           onChange={(event) => set({ memo: event.target.value })}
         />
       </div>
+
+      {kakao}
 
       {warned && (
         <div className="grid gap-2">

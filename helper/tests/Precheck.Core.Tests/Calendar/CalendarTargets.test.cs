@@ -541,7 +541,7 @@ public class CalendarTargetsTests
     }
 
     // google-link AC-8511.1: 수납 명령 여덟(sheet.*)을 더했다. contact.targets 모양은 그대로
-    [Fact(DisplayName = "AC-5903.4 명령 표: contact.targets kind 값에 calfind·calday(revisit-sync가 lastvisit을 더함), args에 선택 칸 q(글자 1~20)만 더했고 명령 이름 목록(13개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개)·protocol 1은 그대로다")]
+    [Fact(DisplayName = "AC-5903.4 명령 표: contact.targets kind 값에 calfind·calday(revisit-sync가 lastvisit을, kakao-alimtalk가 kakao와 선택 칸 ask를 더함), args에 선택 칸 q(글자 1~20)만 더했고 명령 이름 목록(13개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개)·protocol 1은 그대로다")]
     public void CommandTableAddsKindsAndQ()
     {
         using var table = JsonDocument.Parse(CommandTable.EmbeddedBytes());
@@ -554,8 +554,8 @@ public class CalendarTargetsTests
             "stats.rows", "store.load", "store.save",
         }, commands.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         var args = commands.GetProperty("contact.targets").GetProperty("args");
-        Assert.Equal(new[] { "kind", "from", "to", "q" }, Json.Keys(args));
-        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit" },
+        Assert.Equal(new[] { "kind", "from", "to", "q", "ask" }, Json.Keys(args));
+        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit", "kakao" },
             args.GetProperty("kind").GetProperty("values").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.Equal("{\"type\":\"string\",\"min\":1,\"max\":20,\"optional\":true}", JsonSerializer.Serialize(args.GetProperty("q")));
         Assert.Equal(1100, commands.GetProperty("contact.targets").GetProperty("maxDays").GetInt32());
@@ -564,8 +564,8 @@ public class CalendarTargetsTests
 
     // ── AC-5903.5 판 ───────────────────────────────────────────────
 
-    [Fact(DisplayName = "AC-5903.5 AC-6912.6 AC-8511.6 AC-10042.2 도우미 판은 0.20.1이다(예약 탭 비트 읽기는 0.10.0부터, 지난 도착 400일은 0.14.0부터. 웹 LATEST_HELPER·CAL_PAST_HELPER 0.14.0·CAL_HELPER 0.10.0, MIN·SUNAP·LIST 그대로는 handshake.test.ts가 본다)")]
-    public void HelperVersionIsZeroEleven() => Assert.Equal("0.20.1", HelperVersion.Value);
+    [Fact(DisplayName = "AC-5903.5 AC-6912.6 AC-8511.6 AC-10042.2 도우미 판은 0.21.0이다(예약 탭 비트 읽기는 0.10.0부터, 지난 도착 400일은 0.14.0부터. 웹 LATEST_HELPER·CAL_PAST_HELPER 0.14.0·CAL_HELPER 0.10.0, MIN·SUNAP·LIST 그대로는 handshake.test.ts가 본다)")]
+    public void HelperVersionIsZeroEleven() => Assert.Equal("0.21.0", HelperVersion.Value);
 
     [Fact(DisplayName = "AC-8511.6 calday 시작 한도는 오늘−400일(CalendarTargets.BackDays), 한 번에 42일 한도는 그대로")]
     public void DayBackDaysIsFourHundred()

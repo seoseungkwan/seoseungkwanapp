@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import commands from './commands.json'
 import { EXTENSION_ID } from './extensionId'
 import type { ArgsOf, CallCommand, CommandName, PatientSendCommand, ResultOf, SheetCommand } from '@/types/bridge'
+import type { KakaoAsk } from '@/types/kakao'
 import type { RevisitLink, RevisitPing, RevisitStatus } from '@/types/revisit'
 import {
   BridgeError,
@@ -22,6 +23,7 @@ import {
 import {
   CAL_HELPER,
   CAL_PAST_HELPER,
+  KAKAO_HELPER,
   LATEST_HELPER,
   MIN_EXTENSION,
   MIN_HELPER,
@@ -116,16 +118,18 @@ describe('AC-004.5·AC-004.6·AC-004.9 명령 표 읽기', () => {
   // spec patients-bit-lists: 새 명단 둘은 명령 이름을 더하지 않고 contact.targets의 kind 값만 더한다(크롬 확장은 명령 이름만 본다)
   // spec clinic-calendar: 예약 탭 비트 찾기·접수와 비트 예약도 kind 값(calfind·calday)과 선택 칸 q만 더한다(확장 새 판 없음)
   // spec revisit-sync AC-9715.1: 리비짓 꼬리표 판정용 마지막 내원 줄도 kind 값(lastvisit)만 더한다(다른 칸 그대로)
-  it('AC-2801.5·AC-4902.1·AC-5903.4·AC-9715.1 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit이고 칸은 kind·from·to + 선택 q(글자 1~20), 명령 이름은 그대로(환자 자료 조각 명령)다', () => {
+  // spec kakao-alimtalk AC-11315.1: 카톡알림도 kind 값(kakao)과 선택 칸 ask(json 객체)만 더한다(확장 새 판 없음)
+  it('AC-2801.5·AC-4902.1·AC-5903.4·AC-9715.1·AC-11315.1 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit·kakao이고 칸은 kind·from·to + 선택 q(글자 1~20)·ask(json 객체), 명령 이름은 그대로(환자 자료 조각 명령)다', () => {
     const targets = commands.commands['contact.targets']
     expect(targets.args.kind).toEqual({
       type: 'enum',
-      values: ['followup', 'injection', 'lapsed', 'reservation', 'sunap', 'calfind', 'calday', 'lastvisit'],
+      values: ['followup', 'injection', 'lapsed', 'reservation', 'sunap', 'calfind', 'calday', 'lastvisit', 'kakao'],
     })
     const lastvisit: ArgsOf<'contact.targets'> = { kind: 'lastvisit', from: '2024-12-01', to: '2026-11-30' }
     expect(Object.keys(lastvisit)).toEqual(['kind', 'from', 'to'])
-    expect(Object.keys(targets.args)).toEqual(['kind', 'from', 'to', 'q'])
+    expect(Object.keys(targets.args)).toEqual(['kind', 'from', 'to', 'q', 'ask'])
     expect((targets.args as Record<string, unknown>).q).toEqual({ type: 'string', min: 1, max: 20, optional: true })
+    expect((targets.args as Record<string, unknown>).ask).toEqual({ type: 'json', of: 'object', optional: true })
     expect(targets.maxDays).toBe(1100)
     expect(COMMANDS).toContain('contact.targets')
     expect(PATIENT_COMMANDS).toContain('contact.targets')
@@ -257,11 +261,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.20.1(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.21.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 LATEST_HELPER는 0.20.1이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.20.1')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 LATEST_HELPER는 0.21.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.21.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -275,7 +279,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.20.1보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.21.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -290,6 +294,58 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판
     expect(CAL_HELPER).toBe('0.10.0')
     expect(SHEET_HELPER.localeCompare('0.13.2', undefined, { numeric: true })).toBeGreaterThan(0)
     expect(SHEET_EXTENSION.localeCompare('0.4.0', undefined, { numeric: true })).toBeGreaterThan(0)
+  })
+})
+
+// spec kakao-alimtalk TASK-6(REQ-11315, design.md 3-5): 새 명령 이름 없이 contact.targets kind 'kakao' + 선택 칸 ask. 확장은 명령 이름만 보므로 0.6.0 그대로다
+describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · 도우미 0.21.0', () => {
+  const root = new URL('../../../', import.meta.url)
+  const TODAY = '2026-12-12'
+  const ID = '11111111-2222-4333-8444-555555555555'
+
+  it('AC-11315.1 명령 이름 목록은 25개 그대로다: kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
+    const names = Object.keys(commands.commands)
+    expect(names).toHaveLength(25)
+    expect(names.filter((name) => /kakao|solapi/i.test(name))).toEqual([])
+    const kinds = names.filter((name) => JSON.stringify((commands.commands as Record<string, unknown>)[name]).includes('"kakao"'))
+    expect(kinds).toEqual(['contact.targets'])
+    expect(commands.protocol).toBe(1)
+  })
+
+  it('AC-11315.1 명령 표에 전화번호·열쇠 칸이 없다(ask 안쪽은 도우미 KakaoAsk가 칸마다 본다)', () => {
+    const targets = JSON.stringify(commands.commands['contact.targets'])
+    expect(targets).not.toMatch(/phone|apiKey|secret|"to":\{"type":"string"/i)
+  })
+
+  it('AC-11315.1 types/bridge.ts: kind kakao는 ask와 함께만, 다른 kind에는 ask가 없다(타입 검사 — tsc)', () => {
+    const period = { from: TODAY, to: TODAY }
+    const asks: KakaoAsk[] = [
+      { do: 'status' },
+      { do: 'link' },
+      { do: 'ping' },
+      { do: 'people', charts: ['900001'], appts: [ID] },
+      { do: 'keep', appt: ID, phone: null },
+      { do: 'send', id: ID, text: '{환자명}님', chart: '900001' },
+    ]
+    const args = asks.map((ask): ArgsOf<'contact.targets'> => ({ kind: 'kakao', ...period, ask }))
+    expect(args.map((a) => (a.kind === 'kakao' ? a.ask.do : null))).toEqual(['status', 'link', 'ping', 'people', 'keep', 'send'])
+    // @ts-expect-error kakao에는 ask가 꼭 있다
+    const without: ArgsOf<'contact.targets'> = { kind: 'kakao', ...period }
+    // @ts-expect-error 다른 kind에는 ask가 없다
+    const other: ArgsOf<'contact.targets'> = { kind: 'lapsed', ...period, ask: { do: 'status' } }
+    expect([without.kind, other.kind]).toEqual(['kakao', 'lapsed'])
+  })
+
+  it('AC-11315.3 KAKAO_HELPER는 0.21.0 = LATEST_HELPER = helper/Directory.Build.props이고 MIN_HELPER 0.3.0·MIN_EXTENSION 0.1.0·확장 판 0.6.0은 그대로다', () => {
+    expect(KAKAO_HELPER).toBe('0.21.0')
+    expect(KAKAO_HELPER).toBe(LATEST_HELPER)
+    const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(KAKAO_HELPER)
+    expect(MIN_HELPER).toBe('0.3.0')
+    expect(MIN_EXTENSION).toBe('0.1.0')
+    expect(REVISIT_EXTENSION).toBe('0.6.0')
+    const manifest = JSON.parse(readFileSync(new URL('extension/manifest.json', root), 'utf8')) as { version: string }
+    expect(manifest.version).toBe('0.6.0')
   })
 })
 

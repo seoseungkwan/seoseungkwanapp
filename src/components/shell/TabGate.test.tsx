@@ -150,7 +150,7 @@ describe('AC-7706.4 AppShell hiddenTabs — 본문 돌려보내기', () => {
   })
 
   it('AC-7706.4: 데스크 — 세 데스크 탭을 모두 숨기면 /dashboard는 지금 막힌 화면이고 바꾸지 않는다', () => {
-    shellAt('/dashboard', { desk: true, hiddenTabs: ['/worklog', '/sunap', '/calendar'] })
+    shellAt('/dashboard', { desk: true, hiddenTabs: ['/worklog', '/sunap', '/calendar', '/kakao'] })
     expect(within(main()).getByRole('heading', { level: 1 }).textContent).toBe('데스크 계정은 볼 수 없는 화면이에요')
     expect(router.replace).not.toHaveBeenCalled()
   })

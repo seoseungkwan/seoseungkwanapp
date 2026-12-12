@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('AC-8006.3 ViewGate — 예약·환자·청구 주소는 대시보드로', () => {
-  it.each(['/calendar', '/patients', '/claim', '/claim/setup', '/calendar/2026-11', '/patients/x/y', '/claim/memo'])(
+  it.each(['/calendar', '/kakao', '/patients', '/claim', '/claim/setup', '/calendar/2026-11', '/patients/x/y', '/claim/memo'])(
     'AC-8006.3: %s이면 본문을 그리지 않고 router.replace("/dashboard")를 한 번 부른다(글 없음)',
     (path) => {
       pathname.mockReturnValue(path)

@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_TEMPLATES as KAKAO_TEMPLATES } from '@/lib/kakao/template'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, NO_CLINIC_INFO, type ClinicInfo } from '@/lib/patientMessages/fill'
 import { REVISIT_DEFAULTS, type ClosedInfo } from '@/lib/patients/revisit'
+import { addOne, listDayPeople } from '@/lib/storage/kakao'
 import type { RecallCoverage, RecallFilters, RecallRow, RecallView } from '@/types/patients'
 import { filterRecall } from '@/workers/patients/jobs'
+import type { KakaoSetup } from './KakaoPanel'
 import { RecallTool } from './RecallTool'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 import type { RevisitSettings } from './useRevisitSettings'
@@ -38,6 +41,9 @@ vi.mock('./saveFile', () => ({
     saved.calls.push({ bytes, name })
   },
 }))
+
+// [카톡 보내기](spec kakao-alimtalk REQ-11317)의 저장 층. 요청 글자 전체는 KakaoPanel.test.tsx가 본다
+vi.mock('@/lib/storage/kakao', () => ({ addOne: vi.fn(), listDayPeople: vi.fn(), loadKakao: vi.fn() }))
 
 // 환자 줄 부품을 비워 도구 몸통에 환자 값이 남지 않는지 본다
 const stub = vi.hoisted(() => ({ rows: false }))
@@ -97,7 +103,7 @@ const flush = () =>
   })
 
 type Revisit = { settings: RevisitSettings; closed: ClosedInfo }
-type SetupOptions = { view?: RecallView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo; revisit?: Revisit }
+type SetupOptions = { view?: RecallView; storeCode?: string; active?: boolean; manualFilter?: boolean; clinic?: ClinicInfo; revisit?: Revisit; kakao?: KakaoSetup }
 
 function setup(options: SetupOptions = {}) {
   let view = options.view ?? VIEW
@@ -131,6 +137,7 @@ function setup(options: SetupOptions = {}) {
       reload={reload}
       head={(summary) => <div data-testid="head">{summary}</div>}
       revisit={options.revisit}
+      kakao={options.kakao}
     />
   )
   const utils = render(element(options.active ?? true))
@@ -878,5 +885,83 @@ describe('AC-9603 리비짓 사용 · AC-9604.1 펼침 (spec patients-excel)', (
     setup({ view: { rows: [row('오늘분', TODAY, '오늘', { revisit: true }), row('이달분', '2026-11-20', '16일 남음')], coverage: COVERAGE } })
     expect(within(box('오늘분').closest('tr')!).getByText('리비짓에 넣음')).toBeTruthy()
     expect(within(box('이달분').closest('tr')!).queryByText('리비짓에 넣음')).toBeNull()
+  })
+})
+
+// ── spec kakao-alimtalk TASK-14: [카톡 보내기] ─────────────
+const KAKAO: KakaoSetup = {
+  settings: {
+    enabled: true,
+    mode: 'rec',
+    preAt: '20:00',
+    dayAt: '08:00',
+    confirmDefault: true,
+    dayLimit: 300,
+    kindMap: {},
+    pcTag: null,
+    seenAt: null,
+    pausedDay: null,
+    resumedDay: null,
+  },
+  templates: [...KAKAO_TEMPLATES],
+  clinic: { name: '가나정형외과의원', tel: '0510000000' },
+}
+const kakaoButton = () => screen.queryByRole('button', { name: '카톡 보내기' })
+const kakaoPanel = () => screen.queryByRole('region', { name: '카톡 보내기' })
+
+describe('AC-11317 [카톡 보내기] (spec kakao-alimtalk)', () => {
+  const KAKAO_VIEW: RecallView = {
+    rows: [
+      row('문지호', TOMORROW, '1일 남음', { chart: '412', phone: '010-0000-3301', last: '2026-05-05' }),
+      row('오지환', TOMORROW, '1일 남음', { chart: '1290', phone: '010-0000-3307' }),
+      row('이달분', '2026-11-20', '16일 남음', { chart: '9', phone: '010-0000-3309' }),
+    ],
+    coverage: COVERAGE,
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${TODAY}T14:20:00+09:00`))
+    vi.mocked(listDayPeople).mockReset().mockResolvedValue({ appts: ['1290'], made: [] })
+    vi.mocked(addOne).mockReset().mockResolvedValue({ made: 1, appt: 0, again: 0 })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('AC-11317.1 카톡알림을 안 켠 의원(kakao 없음)은 단추도 칸도 없다', () => {
+    const t = setup({ revisit: REVISIT_ON })
+    expect(kakaoButton()).toBeNull()
+    expect(t.container.textContent).not.toContain('카톡 보내기')
+    expect(listDayPeople).not.toHaveBeenCalled()
+  })
+
+  it('AC-11317.1 켠 의원은 [리비짓 캘린더용 엑셀] 바로 뒤에 있고, 누르면 단추 줄 아래 · 표 위에 `주사` · `근거` 칸이 있는 표가 펼쳐진다', async () => {
+    const { user } = setupUser()
+    setup({ revisit: REVISIT_ON, kakao: KAKAO, view: KAKAO_VIEW })
+    expect(kakaoButton()!.previousElementSibling).toBe(revisitButton())
+    expect(kakaoPanel()).toBeNull()
+    const list = screen.getByRole('table')
+    await user.click(kakaoButton()!)
+    await flush()
+    expect(kakaoButton()!.getAttribute('aria-expanded')).toBe('true')
+    expect(before(kakaoButton()!, kakaoPanel()!)).toBe(true)
+    expect(before(kakaoPanel()!, list)).toBe(true)
+    const region = within(kakaoPanel()!)
+    expect(region.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['고르기', '받는 분', '휴대폰', '주사', '문구', '근거'])
+    expect(region.getByText('6개월마다 · 마지막 5월 5일')).toBeTruthy()
+    expect(region.getByText('예약 있음 · 저절로 나가요')).toBeTruthy()
+  })
+
+  it('AC-11317.4 문구는 늘 주사 예정일 안내(inj)이고, 보내도 명단의 연락함 표시는 바꾸지 않는다', async () => {
+    const { user } = setupUser()
+    const t = setup({ kakao: KAKAO, view: KAKAO_VIEW })
+    await user.click(kakaoButton()!)
+    await flush()
+    await user.click(within(kakaoPanel()!).getByRole('button', { name: '1명 오늘 20:00에 보내기' }))
+    await flush()
+    expect(vi.mocked(addOne).mock.calls).toEqual([[TOMORROW, 'pre', [{ chart: '412', template: 'inj' }]]])
+    expect(t.marks()).toEqual([])
+    const contacted = screen.getAllByRole('checkbox', { name: / 연락함$/ }) as HTMLInputElement[]
+    expect(contacted.filter((one) => one.checked)).toEqual([])
   })
 })

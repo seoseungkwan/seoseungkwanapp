@@ -3,17 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { wantsLane } from '@/components/claim/bitLane'
 import { PARK_IDLE_MS, useBridge } from '@/components/claim/useBridge'
+import type { KakaoAnswer } from '@/components/kakao/useKakaoHelper'
 import { addDays, compareYmd, diffDays, todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { CAL_HELPER } from '@/lib/bridge/versions'
+import { CAL_HELPER, KAKAO_HELPER } from '@/lib/bridge/versions'
 import type { WorkerLike } from '@/lib/bridge/workerSink'
 import type { BitGhost } from '@/lib/calendar/shapes'
 import { listAppts, setApptAuto } from '@/lib/storage/calendar'
 import { loadGcalState, setArrivalProgress } from '@/lib/storage/gcal'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ApptAuto, CalAppt } from '@/types/calendar'
+import type { KakaoAsk, KakaoReplyOf } from '@/types/kakao'
 import type { BitPerson, CalendarDayAppt, CalendarScreenMessage, CalendarStreamRef, CalendarWorkerMessage } from '@/workers/calendar/messages'
+import type { KakaoWorkerMessage } from '@/workers/kakao/messages'
 import type { CalView } from './CalendarToolbar'
 import { pastArrivalStep } from './gcal/pastArrival'
 
@@ -28,6 +31,8 @@ import { pastArrivalStep } from './gcal/pastArrival'
 // 저절로 올리기가 통로를 바라고(wantsLane) 탭이 보이는 중이면 두 60초 시계는 그 차례를 건너뛴다 — 예약 탭도 2분 뒤 쉬고 저절로 올리기가 도는 동안
 // 다시 깨지 않게(spec stats-board AC-10039.8). 숨은 탭은 저절로 올리기가 돌지 않으므로 지금처럼 읽는다. 기간을 바꿀 때의 첫 읽기·찾기는 그대로.
 // 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기·찾기)가 PARK_IDLE_MS 안이면 건너뛰지 않는다 — 바쁜 접수 PC는 어차피 쉬지 않으므로 도착 auto를 멈추지 않게(AC-10039.10)
+// 예약 더하기 판 '카톡 안내'(spec kakao-alimtalk AC-11316.2): 통로가 하나라 도우미 kakao 물음(askKakao)도 여기서 열고 예약 Worker 답을 받는다.
+// 물음마다 표 번호(ticket)로 답을 맞춘다 — 찾기·도착 셈과 서로 버리지 않는다. 신환 번호(keep)는 도우미에 여는 스트림에만 실리고 Worker·상태에는 없다
 
 export const DAYS_POLL_MS = 60_000
 export const PAST_POLL_MS = 60_000
@@ -38,6 +43,8 @@ const AHEAD_DAYS = 92
 const MAX_DAYS = 42
 const REJECTED = 'E-BRIDGE-REJECTED'
 const FAILED = 'E-ANALYZE-FAILED'
+const NOT_LINKED = 'E-BRIDGE-DISCONNECTED'
+const OLD = 'E-HELPER-OLD'
 const NAME_MAX = 20
 
 /** 60초 시계가 이번 차례를 건너뛸까(AC-10039.8). humanAt = 마지막 사람 비트 읽기 때(AC-10039.10) */
@@ -61,6 +68,10 @@ export type CalendarWorkerApi = {
   found: CalendarFound | null
   /** 비트에서 찾기(q는 findQuery를 지난 값). null = 결과 지우기 */
   find(q: string | null): void
+  /** 카톡 안내 물음을 낼 수 있는 비트 PC(도우미 0.21.0 이상 연결) */
+  kakaoBit: boolean
+  /** 도우미 kakao 물음(가린 번호 찾기·이 PC 표시·신환 번호 넣기). 늘 답으로 끝난다(던지지 않음) */
+  askKakao<A extends KakaoAsk>(ask: A): Promise<KakaoAnswer<A>>
 }
 
 export type CalendarWorkerOpts = {
@@ -119,7 +130,9 @@ export function useCalendarWorkerObject(): Worker | null {
 export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWorkerOpts): CalendarWorkerApi {
   const { state, hello, stream } = useBridge({ worker })
   const version = hello?.helperVersion
-  const bit = state === 'ready' && version !== undefined && compareVersions(version, CAL_HELPER) >= 0
+  const linked = state === 'ready'
+  const bit = linked && version !== undefined && compareVersions(version, CAL_HELPER) >= 0
+  const kakaoBit = linked && version !== undefined && compareVersions(version, KAKAO_HELPER) >= 0
   const client = useMemo(() => supabaseBrowser(), [])
   const key = `${opts.view}|${opts.from}|${opts.to}`
   const ready = opts.view === 'month' || opts.appts !== null
@@ -140,9 +153,23 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
   const pastSent = useRef<{ slots: Map<string, { day: string; start: number }>; next: string; done: boolean } | null>(null)
   const humanAt = useRef(Number.NEGATIVE_INFINITY) // 사람이 낸 비트 읽기(기간을 바꿀 때의 첫 읽기·찾기)를 한 때(AC-10039.10)
 
+  const kakaoTicket = useRef(0)
+  const kakaoWaiting = useRef(new Map<number, (message: KakaoWorkerMessage) => void>()) // 답을 기다리는 카톡 물음(표 번호 → 끝내기)
+  const broken = useRef(false) // Worker가 멈췄다 — 카톡 물음을 내도 답이 오지 않는다
+
   const send = useCallback((message: CalendarScreenMessage) => worker.postMessage(message, []), [worker])
 
   useEffect(() => {
+    const waiting = kakaoWaiting.current
+    broken.current = false
+    const endKakao = (message: KakaoWorkerMessage) => {
+      const end = waiting.get(message.ticket)
+      waiting.delete(message.ticket)
+      end?.(message)
+    }
+    const failKakao = () => {
+      for (const ticket of [...waiting.keys()]) endKakao({ type: 'kakao', ticket, ok: false, code: FAILED })
+    }
     const applyDays = async (message: Extract<CalendarWorkerMessage, { type: 'days' }>) => {
       if (sentKey.current !== null) setGhostView({ key: sentKey.current, ghosts: message.ghosts })
       const slots = sentSlots.current
@@ -191,6 +218,8 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
         void applyDays(message)
       } else if (message.type === 'past') {
         void applyPast(message)
+      } else if (message.type === 'kakao') {
+        endKakao(message)
       } else if (message.type === 'error' && message.op === 'find') {
         const q = asked.current
         if (q !== null) setFound({ q, code: message.code })
@@ -200,9 +229,11 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
       }
       // days 오류는 오류 번호뿐이다: 서버에 아무것도 적지 않고 다음 60초에 다시 묻는다
     }
-    // 스크립트를 못 불러옴·잡히지 않은 예외: 찾던 것은 오류로 끝낸다
+    // 스크립트를 못 불러옴·잡히지 않은 예외: 찾던 것과 카톡 물음은 오류로 끝낸다
     const onFail = (event: Event) => {
       event.preventDefault()
+      if (event.type === 'error') broken.current = true
+      failKakao()
       const q = asked.current
       if (q !== null) setFound({ q, code: FAILED })
     }
@@ -213,6 +244,7 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
       worker.removeEventListener('message', onMessage)
       worker.removeEventListener('error', onFail)
       worker.removeEventListener('messageerror', onFail)
+      failKakao()
     }
   }, [client, worker])
 
@@ -233,6 +265,24 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
       })
     },
     [send, stream],
+  )
+
+  const askKakao = useCallback(
+    async <A extends KakaoAsk>(ask: A): Promise<KakaoAnswer<A>> => {
+      if (!kakaoBit) return { ok: false, code: linked ? OLD : NOT_LINKED }
+      if (broken.current) return { ok: false, code: FAILED }
+      const ticket = ++kakaoTicket.current
+      const answer = new Promise<KakaoWorkerMessage>((resolve) => kakaoWaiting.current.set(ticket, resolve))
+      const today = todayInKorea()
+      void opened(stream('contact.targets', { kind: 'kakao', from: today, to: today, ask })).then((targets) => {
+        // 그 사이 Worker가 멈췄거나 화면을 떠났으면 이미 실패로 끝났다
+        if (kakaoWaiting.current.has(ticket)) send({ type: 'kakao', ticket, do: ask.do, targets })
+      })
+      const message = await answer
+      // 답의 do는 Worker가 물은 일과 맞춰 본 뒤에만 준다(workers/kakao/answer)
+      return message.ok ? { ok: true, reply: message.reply as KakaoReplyOf<A['do']> } : { ok: false, code: message.code }
+    },
+    [kakaoBit, linked, send, stream],
   )
 
   const runDays = useCallback(async () => {
@@ -308,7 +358,7 @@ export function useCalendarWorker(worker: CalendarWorkerHandle, opts: CalendarWo
   }, [bit, key, ready, runDays])
 
   const ghosts = bit && ghostView !== null && ghostView.key === key ? ghostView.ghosts : NO_GHOSTS
-  return { bit, ghosts, found: bit ? found : null, find }
+  return { bit, ghosts, found: bit ? found : null, find, kakaoBit, askKakao }
 }
 
 const NO_GHOSTS: BitGhost[] = []

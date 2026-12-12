@@ -7,7 +7,8 @@ import type { CopyNotice } from './CopyButton'
 import { saveFile } from './saveFile'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 
-// [엑셀로 받기] 한 부품(spec patients-excel AC-9601.1~9601.4, design.md 3-5)과 [리비짓 캘린더용 엑셀] 펼침 단추(AC-9603.2).
+// [엑셀로 받기] 한 부품(spec patients-excel AC-9601.1~9601.4, design.md 3-5)과 [리비짓 캘린더용 엑셀] 펼침 단추(AC-9603.2),
+// [카톡 보내기] 펼침 단추(spec kakao-alimtalk AC-11317.1).
 // 화면은 줄을 들고 있다가 보내지 않는다: 지금 고르기만 실어 Worker에 파일을 달라고 하고(excel), Worker가 같은 거르기로 표 줄을 다시 만들어
 // 차트번호를 더한 xlsx 바이트로 답한다. 같은 tool·ask 답만 받아 그 PC에 내려받는다(saveFile). 결과는 onResult로 넘겨 도구의 알림 줄이 그린다.
 // 서버·브라우저 저장소로 가는 것은 없다. 새 단추라 휴대폰 전용 모양을 따로 두지 않는다(도구의 단추 묶음 모양을 그대로 따른다)
@@ -92,6 +93,25 @@ export function RevisitButton({ open, onToggle }: { open: boolean; onToggle(): v
     <button type="button" aria-expanded={open} className={ds.button.secondarySmall} onClick={() => onToggle()}>
       <Icon name="cal" />
       리비짓 캘린더용 엑셀
+    </button>
+  )
+}
+
+/** 말풍선 그림(시안 docs/mockups/kakao-alimtalk의 ICP.talk 그대로). [카톡 보내기]와 그 칸의 보내는 단추가 쓴다. 늘 꾸밈이다 */
+export function TalkIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 2.75c-3.3 0-6 2-6 4.6 0 1.6 1.1 3 2.7 3.9l-.5 2.2 2.5-1.6c.4.1.9.1 1.3.1 3.3 0 6-2 6-4.6s-2.7-4.6-6-4.6z" />
+    </svg>
+  )
+}
+
+/** [카톡 보내기]: 카톡 칸을 펼치고 접는다(spec kakao-alimtalk AC-11317.1 · 11318.1). 카톡알림을 켠 의원만 도구가 그린다 */
+export function KakaoButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
+  return (
+    <button type="button" aria-expanded={open} className={ds.button.primarySmall} onClick={() => onToggle()}>
+      <TalkIcon />
+      카톡 보내기
     </button>
   )
 }

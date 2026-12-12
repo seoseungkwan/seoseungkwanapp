@@ -108,6 +108,15 @@
 - 빗금(안 옴·비트 예약 칸)은 그라데이션이 아니라 SVG 45° 선이다(차트 빗금과 같은 방식)
 - 직원·지도 전용 토큰: 직원 탭 휴가 칩(`components/staff/labels.ts`)은 `leave-annual` `#2563EB`·`leave-half` `#0F766E`·`leave-family` `#7C3AED`·`leave-sick` `#DB2777`·`leave-maternity` `#166534`·`leave-unpaid` `#6B7280`과 옅은 바탕 `leave-*-soft`(13% + `surface`), 근무표 바꾼 날 점(`components/staff/schedule/WeekTable.tsx`)은 `staff-dot` `#EA580C`, 입지 분석 지도 둘레 다른 과 의원 점(`components/location/map/KakaoMap.tsx`)은 `map-other` `#A78BFA` 바탕 + `map-other-ring` `#7C3AED`/50 테두리를 쓴다 — 옛 예약 색 값 그대로라 그 화면은 바뀌지 않고, 예약 색판(`cal-*`)은 빌리지 않는다. 클래스 이름은 그 파일에 통째로 적는다
 
+### 카톡 말풍선 (`--talk-*`, kakao-alimtalk)
+카톡 미리 보기 말풍선(`components/kakao/TalkBubble.tsx`)만 쓴다. 실제 카톡처럼 보이게 하는 색이라 다른 화면에 쓰지 않는다(승인된 시안 값)
+
+| 토큰 | 값 | 쓰는 곳 |
+|------|------|------|
+| `talk-bg` | `#BACEE0` | 대화 바탕. 위 글은 `ink-2` |
+| `talk-head` | `#FEE500` | `알림톡 도착` 줄. 글은 `ink` |
+| `talk-mark` | `#FFF3B0` | 저절로 채운 칸의 칠. 글은 `ink` |
+
 ### 대비 (흰 바탕)
 - 글자 색 ink·ink-2·muted·accent·negative·warning은 4.5:1 이상이다. positive는 옅은 바탕 위에서 4.58:1로 겨우 넘는다 → 칩 글자는 500 이상
 - `chart-3`(재진 막대)·`chart-prev`·`faint`는 3:1이 안 된다. 차트 값은 늘 글자와 화면 읽기 표로도 준다

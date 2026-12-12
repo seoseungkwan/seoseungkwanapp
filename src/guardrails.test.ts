@@ -1730,6 +1730,130 @@ describe('AC-8524.3 components/gcalSettings/**/rows/**(구글 캘린더 설정 �
   })
 })
 
+describe('AC-11320.1 components/kakao/rows/**(카톡알림 환자 줄 화면: 보낼 카톡 · 보낸 기록 줄)는 components/calendar/rows와 같은 울타리다', SLOW, () => {
+  const ROWS = 'src/components/kakao/rows/Probe.tsx'
+
+  it.each([
+    ["fetch('x')", 'no-restricted-globals'],
+    ["window.fetch('x')", 'no-restricted-properties'],
+    ['new XMLHttpRequest()', 'no-restricted-globals'],
+    ["new WebSocket('x')", 'no-restricted-globals'],
+    ["new EventSource('x')", 'no-restricted-globals'],
+    ["navigator.sendBeacon('x')", 'no-restricted-properties'],
+    ['console.log(1)', 'no-console'],
+    ['const c = console; c.log(1)', 'no-restricted-globals'],
+    ['globalThis.console.log(1)', 'no-restricted-properties'],
+    ["localStorage.setItem('k', 'v')", 'no-restricted-globals'],
+    ["sessionStorage.getItem('k')", 'no-restricted-globals'],
+    ["indexedDB.open('x')", 'no-restricted-globals'],
+    ["window.localStorage.setItem('k', 'v')", 'no-restricted-properties'],
+    ["import { supabaseBrowser } from '@/lib/supabase/browser'", 'no-restricted-imports'],
+    ["import { createClient } from '@supabase/supabase-js'", 'no-restricted-imports'],
+    ["import { readKakao } from '@/lib/storage/kakao'", 'no-restricted-imports'],
+    ["import x from '../../../lib/storage/kakao'", 'no-restricted-imports'],
+    ["import { gate } from '@/lib/auth/gate'", 'no-restricted-imports'],
+    ["import { connectScreenBridge } from '@/lib/bridge/workerSink'", 'no-restricted-imports'],
+    ["import { connectBridge } from '@/lib/bridge/client'", 'no-restricted-imports'],
+    ["import type { Found } from '@/workers/kakao/messages'", 'no-restricted-imports'],
+    ["import x from '../../../workers/kakao/handler'", 'no-restricted-imports'],
+    ["import * as Sentry from '@sentry/nextjs'", 'no-restricted-imports'],
+    ["export const load = async () => await import('@/lib/supabase/browser')", 'no-restricted-syntax'],
+    ["export const load = async () => await import('@/lib/storage/kakao')", 'no-restricted-syntax'],
+    ["export const load = async () => await import('@/lib/bridge/workerSink')", 'no-restricted-syntax'],
+    ["export const load = async () => await import('@/workers/kakao/handler')", 'no-restricted-syntax'],
+    ['export const load = async (name: string) => await import(name)', 'no-restricted-syntax'],
+  ])('AC-11320.1: %s → %s', async (code, rule) => {
+    expect(await errorRules(code, ROWS)).toContain(rule)
+  })
+
+  it('AC-11320.1: JSX · react · 카톡알림 셈(lib/kakao) · 타입 · 같은 폴더 부품 · 공통 모양 import는 된다(줄은 props로 받는다)', async () => {
+    const code = [
+      "import { useState } from 'react'",
+      "import { phoneView, whoView, type KakaoPhones } from '@/lib/kakao/view'",
+      "import { dueLabel } from '@/lib/kakao/when'",
+      "import type { KakaoMsg } from '@/types/kakao'",
+      "import { Cell } from './parts'",
+      "import { ds } from '@/components/ui/classes'",
+      'export function Rows({ msgs, phones, now }: { msgs: KakaoMsg[]; phones: KakaoPhones | null; now: Date }) {',
+      '  const [open] = useState(false)',
+      '  return <div className={ds.panel}>{open ? msgs.map((m) => <Cell key={m.id} title={dueLabel(m.dueAt, now)}>{whoView(m, phones).name}{phoneView(m, phones).text}</Cell>) : null}</div>',
+      '}',
+    ].join('\n')
+    expect(await lint(code, ROWS)).toEqual([])
+  })
+
+  it('AC-11320.1: 하위 폴더 · 시험 파일도 같은 울타리이고, 안내는 components/kakao/rows를 말하며 예약표 그리기 부품 안내는 그대로다', async () => {
+    expect(await errorRules("fetch('x')", 'src/components/kakao/rows/sub/Probe.tsx')).toContain('no-restricted-globals')
+    expect(await errorRules('console.log(1)', 'src/components/kakao/rows/Probe.test.tsx')).toContain('no-console')
+    expect(await errorRules("import x from '@/workers/kakao/messages'", 'src/components/kakao/rows/Probe.test.tsx')).toContain('no-restricted-imports')
+    for (const code of ["fetch('x')", "import x from '@/lib/bridge/protocol'"]) {
+      expect((await lint(code, ROWS)).map((m) => m.message).join('\n')).toContain('components/kakao/rows')
+      const calendar = (await lint(code, 'src/components/calendar/rows/Probe.tsx')).map((m) => m.message).join('\n')
+      expect(calendar).toContain('components/calendar/rows')
+      expect(calendar).not.toContain('components/kakao')
+    }
+  })
+})
+
+describe('AC-11320.1 components/kakao/** · app/(app)/kakao/**: 오류 보고 패키지 · lib/bridge/client.ts 금지(환자 화면 폴더와 같다)', SLOW, () => {
+  const FILES = ['src/components/kakao/Probe.tsx', 'src/components/kakao/settings/Probe.tsx', 'src/components/kakao/rows/Probe.tsx', 'src/app/(app)/kakao/page.tsx']
+  const BLOCKED = [
+    ["import * as Sentry from '@sentry/nextjs'", 'no-restricted-imports'],
+    ["import { track } from '@vercel/analytics'", 'no-restricted-imports'],
+    ["import { SpeedInsights } from '@vercel/speed-insights/next'", 'no-restricted-imports'],
+    ["export const load = async () => await import('@sentry/nextjs')", 'no-restricted-syntax'],
+    ["export const load = async () => await import('@vercel/analytics')", 'no-restricted-syntax'],
+    ["import { connectBridge } from '@/lib/bridge/client'", 'no-restricted-imports'],
+    ["import { connectBridge } from '../../lib/bridge/client'", 'no-restricted-imports'],
+    ["export const load = async () => await import('@/lib/bridge/client')", 'no-restricted-syntax'],
+  ] as const
+
+  it.each(FILES.flatMap((filePath) => BLOCKED.map(([code, rule]) => [code, filePath, rule] as const)))('AC-11320.1: %s (%s) → %s', async (code, filePath, rule) => {
+    expect(await errorRules(code, filePath)).toContain(rule)
+  })
+
+  it('AC-11320.1: rows 밖 카톡알림 화면은 서버 저장 · 통로 입구를 import할 수 있다', async () => {
+    const code = [
+      "import { readKakao } from '@/lib/storage/kakao'",
+      "import { supabaseBrowser } from '@/lib/supabase/browser'",
+      "import type { ScreenBridge } from '@/lib/bridge/workerSink'",
+      'export const parts = [readKakao, supabaseBrowser] as const',
+      'export type Bridge = ScreenBridge',
+    ].join('\n')
+    expect(await lint(code, 'src/components/kakao/Probe.tsx')).toEqual([])
+  })
+})
+
+// ── AC-11320.4 시험판에는 환자에게 보내는 길이 없다(specs/kakao-alimtalk). 도우미(C#) 쪽은 helper 시험이 같은 것을 본다 ──────────
+describe('AC-11320.4 웹 · SQL 소스에 알림톡 · 솔라피 예약발송 · 환자에게 보내기 방식이 없다', () => {
+  const TEST_FILE = /\.(test|spec)\.tsx?$/
+  const sources = (dir: string, ext: RegExp) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .map((name) => `${dir}/${name.replace(/\\/g, '/')}`)
+      .filter((name) => ext.test(name) && !TEST_FILE.test(name))
+      .map((name) => ({ name, text: readFileSync(join(root, name), 'utf8') }))
+  /** 알림톡(kakaoOptions) · 예약발송(scheduledDate)은 어디에도, 'live' 방식은 카톡알림 소스(경로나 글에 kakao)에 없어야 한다 */
+  const found = ({ name, text }: { name: string; text: string }) => [
+    ...(/kakaoOptions/i.test(text) ? ['kakaoOptions'] : []),
+    ...(/scheduledDate/i.test(text) ? ['scheduledDate'] : []),
+    ...(/kakao/i.test(name + text) && /(['"`])live\1/.test(text) ? ['live'] : []),
+  ]
+
+  it('AC-11320.4: 찾기 자체가 맞다(넣으면 걸리고, 다른 기능의 live는 걸리지 않는다)', () => {
+    expect(found({ name: 'src/lib/kakao/x.ts', text: 'const body = { kakaoOptions: {}, scheduledDate: at }' })).toEqual(['kakaoOptions', 'scheduledDate'])
+    expect(found({ name: 'supabase/migrations/x.sql', text: "alter table public.kakao_settings add check (mode in ('rec', 'me', 'live'))" })).toEqual(['live'])
+    expect(found({ name: 'src/components/kakao/x.tsx', text: 'save({ mode: "live" })' })).toEqual(['live'])
+    expect(found({ name: 'supabase/migrations/rule.sql', text: "state in ('live', 'old')" })).toEqual([])
+  })
+
+  it('AC-11320.4: 실제 웹 · SQL 소스에는 하나도 없다', () => {
+    const all = [...sources('src', /\.tsx?$/), ...sources('supabase', /\.(sql|ts)$/)]
+    expect(all.map((file) => file.name)).toEqual(expect.arrayContaining(['src/types/kakao.ts', 'src/lib/kakao/reply.ts', 'src/lib/kakao/template.ts']))
+    expect(all.filter((file) => file.name.endsWith('.sql')).length).toBeGreaterThan(0)
+    expect(all.flatMap((file) => found(file).map((word) => `${file.name}: ${word}`))).toEqual([])
+  })
+})
+
 // ── AC-9316.2 청구 메모 학습 저장 요청(specs/claim-learn design.md 2절 '학습 모양', TASK-5) ──────────
 // 진짜 Worker가 고친 메모로 만든 학습(learnAuto) → 진짜 supabase-js가 만든 요청 몸통. 손으로 만든 학습이 아니다
 

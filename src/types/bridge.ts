@@ -1,5 +1,6 @@
 // 웹 ↔ 확장 ↔ 도우미 메시지 모양(design.md 4-2·6-1, REQ-004). 명령 이름은 src/lib/bridge/commands.json과 같다
 // (protocol.test.ts가 맞춰 본다)
+import type { KakaoAsk } from './kakao'
 import type { RevenueDaysResult } from './revenue'
 import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
 
@@ -48,10 +49,14 @@ export type ArgsMap = {
   'store.load': { months?: string[]; settings?: boolean; contact?: boolean }
   'sam.latest': Empty
   // lastvisit: 리비짓 꼬리표 판정용 마지막 내원 줄(spec revisit-sync). types/patients.ts의 TargetsKind(환자 탭 조각 kind)는 그대로다
-  'contact.targets': Period & {
-    kind: 'followup' | 'injection' | 'lapsed' | 'reservation' | 'sunap' | 'calfind' | 'calday' | 'lastvisit'
-    q?: string
-  }
+  // kakao: 카톡알림 여섯 일(spec kakao-alimtalk design.md 3-5). ask는 이 kind에만 있고 꼭 있다(도우미가 어긋나면 E-HELPER-BAD-MESSAGE).
+  // from·to는 명령 표의 날짜 칸을 채우는 한국 오늘이고 도우미는 쓰지 않는다
+  'contact.targets':
+    | (Period & {
+        kind: 'followup' | 'injection' | 'lapsed' | 'reservation' | 'sunap' | 'calfind' | 'calday' | 'lastvisit'
+        q?: string
+      })
+    | (Period & { kind: 'kakao'; ask: KakaoAsk })
   'stats.rows': Period
   'revenue.days': Period
   'sheet.status': Empty

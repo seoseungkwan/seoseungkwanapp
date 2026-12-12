@@ -44,17 +44,17 @@ const EMAIL = 'manager@example.com'
 const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
 const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 
-const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
+const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
 // 원장·관리자 탭 띠: 주요 메뉴 여덟 + 일정(예약 바로 다음) + 공지사항 — 열
 const STRIP = [...PRIMARY, '일정', '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/announce']
-const DESK_STRIP = ['업무일지', '수납일지', '예약', '자료실']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/announce']
+const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
 // 보는 중: 청구·환자·예약·일정이 빠진다(공지사항은 수납일지 다음)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-// '관리자만 보는 탭' 12개(MENU 차례, 대시보드·설정 뺌)
-const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// '관리자만 보는 탭' 13개(MENU 차례, 대시보드·설정 뺌)
+const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 // SCHEDULE_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
 const scheduleTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).SCHEDULE_TAB
@@ -98,7 +98,7 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
       expect(list.map((m) => m.path as string)).not.toContain('/schedule')
       expect(list).not.toContain(scheduleTab())
     }
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => m.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
@@ -122,7 +122,7 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
     expect(isHiddenPath(path, [...TAB_PATHS, '/dashboard', '/settings', '/library', '/announce', '/schedule'] as MenuPath[])).toBe(false)
   })
 
-  it('AC-10111.1: adminOnlyTabs는 그대로다 — 줄이 없으면 12개 모두, /schedule 관리자만 줄이 와도 /schedule을 내지 않는다. 데스크 첫 화면도 그대로', () => {
+  it('AC-10111.1: adminOnlyTabs는 그대로다 — 줄이 없으면 13개 모두, /schedule 관리자만 줄이 와도 /schedule을 내지 않는다. 데스크 첫 화면도 그대로', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
     const everyone = TAB_PATHS.map((path) => ({ path, adminOnly: false }))
     expect(adminOnlyTabs([...everyone, { path: '/schedule', adminOnly: true }])).toEqual([])
@@ -132,13 +132,13 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
 })
 
 describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () => {
-  it.each([false, true])('AC-10111.2: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + 공지사항 — 일정은 예약 바로 다음·공지사항 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-10111.2: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + 공지사항 — 일정은 카톡알림 바로 다음·공지사항 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(STRIP)
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(STRIP_HREFS)
     const link = scheduleLink()
     expect(link.getAttribute('href')).toBe('/schedule')
-    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '예약' }))
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '카톡알림' }))
     expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: /^공지사항/ }))
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(link.getAttribute('class')).toBe(within(strip()).getByRole('link', { name: '청구' }).getAttribute('class'))
@@ -165,9 +165,9 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-10111.2: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 12개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-10111.2: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 13개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={['/calendar']} />)
-    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '일정', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '카톡알림', '일정', '공지사항'])
     cleanup()
     render(<TabBar hidden={TAB_PATHS} />)
     expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
@@ -201,7 +201,7 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
 })
 
 describe('일정 탭 — 데스크 (schedule AC-10111.3)', () => {
-  it('AC-10111.3: 데스크 탭 띠는 넷 그대로(업무일지·수납일지·예약·자료실) — 숨김이 있어도 없어도 일정 탭이 없다. /schedule에서는 지금 탭이 없다', () => {
+  it('AC-10111.3: 데스크 탭 띠는 다섯 그대로(업무일지·수납일지·예약·카톡알림·자료실) — 숨김이 있어도 없어도 일정 탭이 없다. /schedule에서는 지금 탭이 없다', () => {
     for (const path of ['/sunap', '/schedule']) {
       for (const hidden of [[], ['/worklog'], TAB_PATHS] as MenuPath[][]) {
         pathname.mockReturnValue(path)
@@ -232,7 +232,7 @@ describe('일정 탭 — 데스크 (schedule AC-10111.3)', () => {
     }
   })
 
-  it('AC-10111.3: 데스크 앱 틀은 /schedule에서 본문 대신 막힌 화면이고 탭 띠는 넷 그대로다', () => {
+  it('AC-10111.3: 데스크 앱 틀은 /schedule에서 본문 대신 막힌 화면이고 탭 띠는 다섯 그대로다', () => {
     pathname.mockReturnValue('/schedule')
     render(shell({ desk: true }))
     expect(within(screen.getByRole('main')).queryByText('일정 본문')).toBeNull()
@@ -243,8 +243,8 @@ describe('일정 탭 — 데스크 (schedule AC-10111.3)', () => {
 })
 
 describe('일정 탭 — 관리자가 다른 의원 보는 중 (schedule AC-10111.4)', () => {
-  it('AC-10111.4: VIEW_HIDDEN_TABS는 지금 셋(청구·환자·예약, MENU 차례) 다음 끝에 /schedule이다', () => {
-    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/schedule'])
+  it('AC-10111.4: VIEW_HIDDEN_TABS는 지금 넷(청구·환자·예약·카톡알림, MENU 차례) 다음 끝에 /schedule이다', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule'])
   })
 
   it('AC-10111.4: 보는 중 막는 주소에 /schedule과 그 아래가 든다(/schedules·/staff/schedule은 아님)', () => {

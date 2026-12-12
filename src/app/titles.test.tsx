@@ -64,7 +64,7 @@ describe('AC-402.2: 입구 페이지의 탭 이름', () => {
   })
 })
 
-// 앱 페이지 22개 (탭 14개 + /claim/setup + /admin + 관리자만 보는 /location·/admin/compare + 모두 보는 /library + 설정 › 구글 캘린더 /settings/google-calendar + 원장·관리자의 /announce·/schedule). 매출 탭은 없다(/revenue는 next.config가 /stats로 넘긴다, stats-revenue AC-4110.2)
+// 앱 페이지 23개 (탭 15개 + /claim/setup + /admin + 관리자만 보는 /location·/admin/compare + 모두 보는 /library + 설정 › 구글 캘린더 /settings/google-calendar + 원장·관리자의 /announce·/schedule). 매출 탭은 없다(/revenue는 next.config가 /stats로 넘긴다, stats-revenue AC-4110.2)
 // /location·/library·/announce·/schedule은 MENU 밖이라 글자로 더한다(같은 Phase의 LOCATION_TAB·LIBRARY_TAB·ANNOUNCE_TAB·SCHEDULE_TAB을 부르지 않음, location TASK-44 · library TASK-3 · announce TASK-4 · schedule TASK-6)
 const APP_PAGES: Array<{ path: string; title: string; load: () => Promise<{ metadata?: Metadata }> }> = [
   { path: '/dashboard', title: '대시보드', load: () => import('./(app)/dashboard/page') },
@@ -79,6 +79,7 @@ const APP_PAGES: Array<{ path: string; title: string; load: () => Promise<{ meta
   { path: '/worklog', title: '업무일지', load: () => import('./(app)/worklog/page') },
   { path: '/sunap', title: '수납일지', load: () => import('./(app)/sunap/page') },
   { path: '/calendar', title: '예약', load: () => import('./(app)/calendar/page') }, // 예약 탭(clinic-calendar AC-5905.10)
+  { path: '/kakao', title: '카톡알림', load: () => import('./(app)/kakao/page') }, // 카톡알림 탭(kakao-alimtalk AC-11301.2)
   { path: '/claim', title: '청구', load: () => import('./(app)/claim/page') },
   { path: '/patients', title: '환자', load: () => import('./(app)/patients/page') }, // 화면이 있는 탭(patients AC-610.1)
   { path: '/claim/setup', title: '비트 PC 연결', load: () => import('./(app)/claim/setup/page') },
@@ -98,14 +99,14 @@ describe('AC-402.4: 앱 페이지의 탭 이름', () => {
     expect(await staticTitle(load)).toBe(title)
   })
 
-  it('AC-402.4·AC-4110.1·AC-4907.2·AC-5905.10·AC-7901.2·AC-8017.1·AC-8105.1·AC-8540.4·AC-2755.1·AC-10111.5: 앱 페이지 표는 MENU의 탭 주소와 /claim/setup·/admin·/location·/admin/compare·/library·/settings/google-calendar·/announce·/schedule이 빠짐없이 있고(MENU 밖 주소 8개), 22개의 탭 이름은 모두 다르다(매출 없음)', async () => {
+  it('AC-402.4·AC-4110.1·AC-4907.2·AC-5905.10·AC-7901.2·AC-8017.1·AC-8105.1·AC-8540.4·AC-2755.1·AC-10111.5·AC-11301.2: 앱 페이지 표는 MENU의 탭 주소와 /claim/setup·/admin·/location·/admin/compare·/library·/settings/google-calendar·/announce·/schedule이 빠짐없이 있고(MENU 밖 주소 8개), 23개의 탭 이름은 모두 다르다(매출 없음)', async () => {
     const outside = ['/claim/setup', '/admin', '/location', '/admin/compare', '/library', '/settings/google-calendar', '/announce', '/schedule']
     expect(APP_PAGES.map((p) => p.path).sort()).toEqual([...MENU.map((m) => m.path), ...outside].sort())
     expect(APP_PAGES.filter((p) => !MENU.some((m) => m.path === p.path))).toHaveLength(8)
     const titles = await Promise.all(APP_PAGES.map(({ load }) => staticTitle(load)))
-    expect(titles).toHaveLength(22)
+    expect(titles).toHaveLength(23)
     expect(titles.every((t) => typeof t === 'string' && t !== '')).toBe(true)
-    expect(new Set(titles).size).toBe(22)
+    expect(new Set(titles).size).toBe(23)
     expect(titles).not.toContain('매출')
   })
 
@@ -114,6 +115,12 @@ describe('AC-402.4: 앱 페이지의 탭 이름', () => {
     expect(metadata.title).toBe('일정')
     expect(notReadyFeature('/schedule' as NotReadyPath)).toBeUndefined()
     expect(APP_PAGES.filter((p) => p.path === '/schedule').map((p) => p.title)).toEqual(['일정'])
+  })
+
+  it('AC-11301.2: /kakao 페이지의 metadata.title은 페이지가 직접 적은 "카톡알림"이다(?s= 안 탭도 같은 이름)', async () => {
+    const { metadata } = await import('./(app)/kakao/page')
+    expect(metadata.title).toBe('카톡알림')
+    expect(notReadyFeature('/kakao' as NotReadyPath)).toBeUndefined()
   })
 
   it('AC-2755.1: /announce 페이지의 metadata.title은 준비 중 자료가 아니라 페이지가 직접 적은 "공지사항"이다(글 읽기 ?id=도 같은 쪽이라 같은 이름)', async () => {

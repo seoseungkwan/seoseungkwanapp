@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBridge } from '@/components/claim/useBridge'
+import { ViewingProvider } from '@/components/shell/viewing'
 import {
   addAllDay,
   addAppt,
@@ -18,6 +19,7 @@ import {
   updateAppt,
 } from '@/lib/storage/calendar'
 import { loadClinicProfile } from '@/lib/storage/clinicProfile'
+import { afterSave, KakaoStorageError, listKakaoDue, loadKakao } from '@/lib/storage/kakao'
 import { requestPull, sendAppt, syncNow } from '@/lib/gcal/loop'
 import { resetGcalStatus, setGcalStatus } from '@/lib/gcal/status'
 import { deleteGcalFix, listGcalFixes, loadGcalState, loadGcalView, loadOffNames, setArrivalProgress, setFixState, skipGcalFixes } from '@/lib/storage/gcal'
@@ -26,6 +28,7 @@ import type { BridgeState } from '@/types/bridge'
 import type { CalAllDay } from '@/lib/calendar/shapes'
 import { DEFAULT_CAL_SETTINGS, type ApptDraft, type CalAppt, type CalSettings } from '@/types/calendar'
 import type { ClinicProfile, DayHours } from '@/types/clinicProfile'
+import type { KakaoMsg, KakaoReply, KakaoSettings } from '@/types/kakao'
 import type { CalendarWorkerMessage } from '@/workers/calendar/messages'
 import { CalendarScreen } from './CalendarScreen'
 import { GHOST_NOTE } from './rows/GhostBlock'
@@ -76,6 +79,14 @@ vi.mock('@/lib/gcal/loop', async (importOriginal) => ({
 vi.mock('@/lib/storage/clinicProfile', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/clinicProfile')>()),
   loadClinicProfile: vi.fn(),
+}))
+
+// 카톡알림(spec kakao-alimtalk REQ-11316). 기본은 안 켠 의원(loadKakao null) → 지금 화면 그대로
+vi.mock('@/lib/storage/kakao', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/kakao')>()),
+  loadKakao: vi.fn(),
+  listKakaoDue: vi.fn(),
+  afterSave: vi.fn(),
 }))
 
 // 가짜 Worker: 화면이 보낸 메시지를 모으고, 시험이 Worker 답을 넣는다
@@ -249,6 +260,9 @@ beforeEach(() => {
   vi.mocked(syncNow).mockReset().mockResolvedValue({ ok: true, changed: 0, sent: 0, at: '2026-11-17T05:37:00.000Z' })
   vi.mocked(sendAppt).mockReset().mockResolvedValue({ ok: true, did: 'sent' })
   resetGcalStatus()
+  vi.mocked(loadKakao).mockReset().mockResolvedValue(null)
+  vi.mocked(listKakaoDue).mockReset().mockResolvedValue([])
+  vi.mocked(afterSave).mockReset().mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -1238,5 +1252,379 @@ describe('google-link 예약 탭', () => {
     expect(dialog('고쳐야 할 구글 예약 1개 · 전체 2개')).toBeTruthy()
     expect(screen.getByRole('button', { name: '고쳐야 할 구글 예약 2개' })).toBeTruthy()
     expect(document.querySelectorAll('[data-block="fix"]')).toHaveLength(1)
+  })
+})
+
+// ── 예약 더하기 · 고치기 판 '카톡 안내'(spec kakao-alimtalk REQ-11316, 시안 ?s=add|addnew, TASK-13) ──────────
+describe('AC-11316 카톡 안내', () => {
+  const TAG = '00112233445566aa'
+  const KAKAO: KakaoSettings = {
+    enabled: true,
+    mode: 'rec',
+    preAt: '20:00',
+    dayAt: '08:00',
+    confirmDefault: true,
+    dayLimit: 300,
+    kindMap: { visit: { pre: null, day: null } },
+    pcTag: TAG,
+    seenAt: null,
+    pausedDay: null,
+    resumedDay: null,
+  }
+  const NEXT = '2026-11-18' // 내일
+  const NEW_ID = `new-${NEXT}`
+  const PHONE = '010-1234-5678'
+  const FAILED_TEXT = '예약은 저장했어요. 카톡 안내는 맞추지 못했어요.'
+  const on = (over: Partial<KakaoSettings> = {}) => vi.mocked(loadKakao).mockResolvedValue({ settings: { ...KAKAO, ...over }, templates: [] })
+  const box = () => screen.queryByRole('group', { name: '카톡 안내' })
+  const boxText = () => text(box()!)
+  const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+  type Asked = { kind: string; ask: { do: string } }
+  const asks = () => stream.mock.calls.flatMap(([, args]) => ((args as Asked).kind === 'kakao' ? [(args as Asked).ask] : []))
+  const asksOf = (what: string) => asks().filter((one) => one.do === what)
+  const postedOf = (what: string) => postsOf('kakao').filter((m) => (m as { do: string }).do === what) as { ticket: number }[]
+  /** 그 일의 마지막 물음에 도우미 답을 넣는다 */
+  async function helper(answer: KakaoReply) {
+    await waitFor(() => expect(postedOf(answer.do).length).toBeGreaterThan(0))
+    await reply({ type: 'kakao', ticket: postedOf(answer.do).at(-1)!.ticket, ok: true, reply: answer })
+  }
+  const status = (pcTag: string) => helper({ do: 'status', linked: true, pcTag, sender: null, test: null, sentToday: 0 })
+
+  const put = (panel: HTMLElement, name: string | RegExp, value: string) => fireEvent.change(within(panel).getByLabelText(name), { target: { value } })
+  const press = (panel: HTMLElement, name: string | RegExp) => fireEvent.click(within(panel).getByRole('button', { name }))
+  const save = (panel: HTMLElement) => press(panel, /저장$/)
+  /** 내일 예약 더하기 판 */
+  function openTomorrow() {
+    const panel = openAdd()
+    put(panel, '날짜', NEXT)
+    return panel
+  }
+  /** 예약표에서 예약을 눌러 자세히 → [고치기] */
+  function openEdit(name: RegExp) {
+    fireEvent.click(block(name))
+    press(screen.getByRole('dialog'), '고치기')
+    return dialog('예약 고치기')
+  }
+
+  describe('AC-11316.1 예약 더하기', () => {
+    it('AC-11316.1: 켠 의원은 메모 아래에 카톡 안내 칸이 있고, 비트에서 찾은 가린 번호가 보인다', async () => {
+      on()
+      link('ready', '0.21.0')
+      await open()
+      const panel = openTomorrow()
+      put(panel, /차트번호/, '1042')
+      await waitFor(() => expect(asksOf('people')).toEqual([{ do: 'people', charts: ['1042'], appts: [] }]))
+      await helper({ do: 'people', people: [{ chart: '1042', name: '김하늘', mask: '010-****-1101', kind: 'm' }], kept: [] })
+      expect(boxText()).toBe(
+        '카톡 안내시험 중 · 기록만받는 번호 010-****-1101 비트에서 찾았어요저장하면 확정 안내 바로 보내기전날 안내오늘 20:00보내지 않기당일 안내내일 08:00보내지 않기예약을 옮기면 새 시간으로 다시 맞추고, 취소하면 같이 취소돼요.',
+      )
+      expect(within(panel).getByLabelText(/메모/).parentElement!.nextElementSibling).toBe(box())
+      expect(within(panel).getByRole<HTMLInputElement>('checkbox').checked).toBe(true)
+    })
+
+    it('AC-11316.1: 확정 안내 처음 값은 설정이고, 이미 지난 때 · 보내지 않는 종류의 줄은 없다. 지난 날이면 칸이 없다', async () => {
+      on({ confirmDefault: false, mode: 'me' })
+      await open()
+      const panel = openAdd() // 오늘 10:50 — 전날 20:00 · 오늘 08:00이 지났다
+      await waitFor(() => expect(box()).not.toBeNull())
+      expect(boxText()).toContain('시험 중 · 내 번호로만')
+      expect(within(panel).getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
+      expect(screen.queryByText('전날 안내')).toBeNull()
+      expect(screen.queryByText('당일 안내')).toBeNull()
+      put(panel, '날짜', NEXT)
+      expect(screen.getByText('전날 안내')).toBeTruthy()
+      press(panel, /^진료/)
+      expect(screen.queryByText('전날 안내')).toBeNull()
+      put(panel, '날짜', '2026-11-16')
+      expect(box()).toBeNull()
+    })
+
+    it('AC-11302.6: 비트 PC가 아니면 받는 번호는 비트 PC에서 보여요이고 도우미에 묻지 않는다', async () => {
+      on()
+      await open()
+      const panel = openTomorrow()
+      put(panel, /차트번호/, '1042')
+      await waitFor(() => expect(boxText()).toContain('받는 번호 비트 PC에서 보여요'))
+      expect(stream).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('AC-11316.1 안 켠 의원 · 읽기 실패 · 보는 중은 판이 지금과 같다', () => {
+    const plain = (el: Element) => el.outerHTML.replace(/[«_:]r[0-9a-z]+[»_:]/g, 'ID')
+    /** 더하기 판과 고치기 판의 그린 모양 */
+    async function panels(viewing = false) {
+      render(
+        <ViewingProvider viewing={viewing ? { hospitalId: 'h2', name: '다른의원' } : null}>
+          <CalendarScreen initialToday={TODAY} />
+        </ViewingProvider>,
+      )
+      await waitFor(() => expect(document.querySelector('[data-slot-day]')).not.toBeNull())
+      const panel = openTomorrow()
+      await tick()
+      const add = plain(panel)
+      press(panel, '취소')
+      const edit = openEdit(/^30117 송○○/)
+      await tick()
+      const shapes = { add, edit: plain(edit) }
+      cleanup()
+      return shapes
+    }
+
+    it('AC-11316.1: 안 켠 의원 · 꺼 둔 의원 · 읽기 실패 · 다른 의원 보는 중이 모두 똑같고 카톡 글이 없다', async () => {
+      const off = await panels()
+      expect(off.add + off.edit).not.toContain('카톡')
+      on({ enabled: false })
+      expect(await panels()).toEqual(off)
+      vi.mocked(loadKakao).mockRejectedValue(new KakaoStorageError('failed'))
+      expect(await panels()).toEqual(off)
+      vi.mocked(loadKakao).mockClear()
+      on()
+      expect(await panels(true)).toEqual(off)
+      expect(loadKakao).not.toHaveBeenCalled()
+      expect(await panels()).not.toEqual(off) // 켠 의원은 다르다(시험이 늘 통과하는 것이 아님)
+    })
+
+    it('AC-11316.3: 안 켠 의원은 저장해도 카톡 쪽을 부르지 않고 알림 글도 그대로다', async () => {
+      link('ready', '0.21.0')
+      await open()
+      const panel = openTomorrow()
+      fillBasics(panel)
+      save(panel)
+      expect(await screen.findByText('11월 18일 (수) 10:50 예약을 넣었어요. 다른 PC에도 몇 초 안에 보여요.')).toBeTruthy()
+      expect(afterSave).not.toHaveBeenCalled()
+      expect(asks()).toEqual([])
+    })
+  })
+
+  describe('AC-11316.2 신환 휴대폰', () => {
+    /** 신환(차트번호 없음) 내일 예약 판. tag = 이 PC 도우미의 표시 */
+    async function openNew(tag = TAG) {
+      on()
+      link('ready', '0.21.0')
+      await open()
+      const panel = openTomorrow()
+      fillBasics(panel, '강민재')
+      await status(tag)
+      return panel
+    }
+
+    it('AC-11316.2: 보내는 PC면 휴대폰 칸이 있고, 적은 번호는 예약을 저장한 뒤 도우미 keep으로만 간다(서버 요청 · Worker · 주소 · console에 없음)', async () => {
+      const fetched = vi.spyOn(globalThis, 'fetch')
+      const logs = (['log', 'info', 'warn', 'error'] as const).map((name) => vi.spyOn(console, name))
+      const panel = await openNew()
+      expect(boxText()).toContain('휴대폰 신환이라 비트에 번호가 없어요이 PC에만 두고, 차트번호가 생기면 비트 번호로 바꿔요. 비워도 예약은 저장돼요.')
+      put(panel, /^휴대폰/, PHONE)
+      expect(asksOf('keep')).toEqual([])
+      save(panel)
+      await waitFor(() => expect(asksOf('keep')).toEqual([{ do: 'keep', appt: NEW_ID, phone: '01012345678' }]))
+      await helper({ do: 'keep', ok: true })
+      const order = [vi.mocked(addAppt), vi.mocked(afterSave), stream].map((fn) => fn.mock.invocationCallOrder.at(-1)!)
+      expect(order).toEqual([...order].sort((a, b) => a - b)) // 예약 → 확정 안내 → 번호
+      const sent = JSON.stringify([
+        vi.mocked(addAppt).mock.calls,
+        vi.mocked(afterSave).mock.calls,
+        vi.mocked(sendAppt).mock.calls,
+        fake.posted,
+        logs.map((log) => log.mock.calls),
+        Object.entries(localStorage),
+        document.documentElement.outerHTML,
+        location.href,
+      ])
+      expect(sent).toContain('강민재')
+      for (const part of [PHONE, '01012345678', '1234-5678']) expect(sent).not.toContain(part)
+      expect(fetched).not.toHaveBeenCalled()
+      expect(screen.queryByText(FAILED_TEXT)).toBeNull()
+      for (const spy of [fetched, ...logs]) spy.mockRestore()
+    })
+
+    it('AC-11316.2: 비워 두면 예약 · 확정 안내만 저장하고 keep은 없다', async () => {
+      const panel = await openNew()
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith(NEW_ID, true, []))
+      await tick()
+      expect(asksOf('keep')).toEqual([])
+    })
+
+    it('AC-11316.3: 휴대폰 꼴이 아니어도 예약은 저장되고, 번호는 어디에도 안 가며 정해진 글만 보인다', async () => {
+      const panel = await openNew()
+      put(panel, /^휴대폰/, '051-123-4567')
+      save(panel)
+      expect(await screen.findByText(FAILED_TEXT)).toBeTruthy()
+      expect(addAppt).toHaveBeenCalledTimes(1)
+      expect(afterSave).toHaveBeenCalledExactlyOnceWith(NEW_ID, true, [])
+      expect(asksOf('keep')).toEqual([])
+    })
+
+    it.each([
+      ['도우미가 못 넣음', { ok: true, reply: { do: 'keep', ok: false } }],
+      ['통로 오류', { ok: false, code: 'E-BRIDGE-REJECTED' }],
+    ] as const)('AC-11316.3: keep이 안 되면(%s) 예약은 저장된 채 정해진 글이다', async (_, answer) => {
+      const panel = await openNew()
+      put(panel, /^휴대폰/, PHONE)
+      save(panel)
+      await waitFor(() => expect(postedOf('keep')).toHaveLength(1))
+      await reply({ type: 'kakao', ticket: postedOf('keep')[0]!.ticket, ...answer })
+      expect(await screen.findByText(FAILED_TEXT)).toBeTruthy()
+      expect(block(/^강민재 주사 \(가\) 10:50/)).toBeTruthy()
+    })
+
+    it('AC-11316.2: 보내는 PC가 아니면 칸이 없고 보내는 PC에서 넣을 수 있다고 알린다', async () => {
+      const panel = await openNew('ffffffffffffffff')
+      expect(boxText()).toContain('받는 번호 번호 없음 보내는 PC에서 넣을 수 있어요')
+      expect(within(panel).queryByLabelText(/^휴대폰/)).toBeNull()
+    })
+  })
+
+  describe('AC-11316.3 저장', () => {
+    async function openReady() {
+      on()
+      await open()
+      const panel = openTomorrow()
+      await waitFor(() => expect(box()).not.toBeNull())
+      fillBasics(panel)
+      return panel
+    }
+
+    it('AC-11316.3: 예약을 저장한 뒤 확정 안내 · 보내지 않기를 한 번에 저장한다', async () => {
+      const panel = await openReady()
+      press(panel, '당일 안내 보내지 않기')
+      fireEvent.click(within(panel).getByRole('checkbox'))
+      expect(afterSave).not.toHaveBeenCalled()
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith(NEW_ID, false, ['day']))
+      expect(vi.mocked(addAppt).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(afterSave).mock.invocationCallOrder[0]!)
+    })
+
+    it('AC-11316.3: 카톡 쪽 저장이 실패해도 예약은 저장되고 판이 닫힌 채 정해진 글만 보인다', async () => {
+      const panel = await openReady()
+      vi.mocked(afterSave).mockRejectedValue(new KakaoStorageError('offline'))
+      save(panel)
+      expect(await screen.findByText(FAILED_TEXT)).toBeTruthy()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(block(/^이○○ 주사 \(가\) 10:50/)).toBeTruthy()
+    })
+
+    it('AC-11316.3: 예약 저장이 막히거나 실패하면 카톡 쪽은 부르지 않고 판이 남는다', async () => {
+      const panel = await openReady()
+      vi.mocked(addAppt).mockResolvedValueOnce('blocked')
+      save(panel)
+      expect(await screen.findByText('이름이나 메모에 전화번호·주민번호·메일 같은 글자가 있어 저장하지 않았어요.')).toBeTruthy()
+      vi.mocked(addAppt).mockRejectedValueOnce(new CalendarStorageError('failed'))
+      save(panel)
+      expect(await screen.findByText('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.')).toBeTruthy()
+      expect(afterSave).not.toHaveBeenCalled()
+      expect(box()).not.toBeNull()
+    })
+
+    it('AC-11316.3: 판을 닫고 새로 열면 앞 판에서 고른 것이 남지 않는다', async () => {
+      const first = await openReady()
+      press(first, '전날 안내 보내지 않기')
+      fireEvent.click(within(first).getByRole('checkbox'))
+      press(first, '취소')
+      const second = openTomorrow()
+      expect(within(second).getByRole<HTMLInputElement>('checkbox').checked).toBe(true)
+      expect(within(second).getByRole('button', { name: '전날 안내 보내지 않기' })).toBeTruthy()
+    })
+  })
+
+  describe('AC-11316.4 예약 고치기', () => {
+    const row = (stage: 'pre' | 'day', over: Partial<KakaoMsg> = {}): KakaoMsg => ({
+      id: `k-${stage}`,
+      person: 'c:30117',
+      chart: '30117',
+      name: '송○○',
+      day: '2026-11-19',
+      stage,
+      start: 660,
+      kinds: '주사',
+      template: stage,
+      dueAt: stage === 'pre' ? '2026-11-18T11:00:00+00:00' : '2026-11-18T23:00:00+00:00',
+      state: 'wait',
+      why: null,
+      type: null,
+      code: null,
+      doneAt: null,
+      apptId: 'a4',
+      ...over,
+    })
+    /** 11월 19일 예약(전날 안내는 보내지 않기를 눌러 둠)의 고치기 판 */
+    async function openSkipped() {
+      on()
+      vi.mocked(listKakaoDue).mockResolvedValue([row('pre', { state: 'skip' }), row('day'), row('day', { person: 'c:9', state: 'skip' }), row('pre', { day: '2026-11-25' })])
+      await open()
+      const panel = openEdit(/^30117 송○○/)
+      await waitFor(() => expect(box()).not.toBeNull())
+      return panel
+    }
+
+    it('AC-11316.4: 확정 안내 체크 없이 지금 상태의 두 줄만 있다(다른 분 · 다른 날 줄은 보지 않는다)', async () => {
+      await openSkipped()
+      expect(listKakaoDue).toHaveBeenCalledExactlyOnceWith('2026-11-19')
+      expect(boxText()).toBe(
+        '카톡 안내시험 중 · 기록만전날 안내내일 20:00 · 보내지 않음되돌리기당일 안내11월 19일 08:00보내지 않기예약을 옮기면 새 시간으로 다시 맞추고, 취소하면 같이 취소돼요.',
+      )
+    })
+
+    it('AC-11316.4: 줄을 바꾸고 저장하면 예약 저장 뒤 그대로 저장한다(확정 안내 없음)', async () => {
+      const panel = await openSkipped()
+      press(panel, '당일 안내 보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
+      expect(vi.mocked(updateAppt).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(afterSave).mock.invocationCallOrder[0]!)
+    })
+
+    it('AC-11316.4: 카톡 쪽을 안 바꿨으면 저장해도 부르지 않는다(사람이 눌러 둔 보내지 않기를 풀지 않음)', async () => {
+      const panel = await openSkipped()
+      put(panel, /메모/, '무릎')
+      save(panel)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(updateAppt).toHaveBeenCalledTimes(1)
+      expect(afterSave).not.toHaveBeenCalled()
+    })
+
+    it('AC-11316.4: 다른 날로 옮기면 새 시각으로 보이고, 눌러 둔 보내지 않기는 옮긴 날에도 이어진다', async () => {
+      const panel = await openSkipped()
+      put(panel, '날짜', '2026-11-20')
+      expect(boxText()).toContain('전날 안내11월 19일 20:00 · 보내지 않음되돌리기당일 안내11월 20일 08:00보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre']))
+    })
+
+    it('AC-11310.4·AC-11316.4: 차트번호 앞자리가 0인 예약도 눌러 둔 보내지 않기가 보이고, 다른 줄만 바꿔 저장해도 풀리지 않는다', async () => {
+      db.appts = BASE_APPTS.map((one) => (one.id === 'a4' ? { ...one, chart: '0030117' } : one))
+      on()
+      vi.mocked(listKakaoDue).mockResolvedValue([row('pre', { chart: '0030117', state: 'skip' }), row('day', { chart: '0030117' })])
+      await open()
+      const panel = openEdit(/송○○/)
+      await waitFor(() => expect(box()).not.toBeNull())
+      expect(boxText()).toContain('전날 안내내일 20:00 · 보내지 않음되돌리기당일 안내11월 19일 08:00보내지 않기')
+      press(panel, '당일 안내 보내지 않기')
+      save(panel)
+      await waitFor(() => expect(afterSave).toHaveBeenCalledExactlyOnceWith('a4', false, ['pre', 'day']))
+    })
+
+    it('AC-11316.4: 보낼 줄을 못 읽으면 칸이 없고 저장해도 카톡 쪽을 부르지 않는다', async () => {
+      on()
+      vi.mocked(listKakaoDue).mockRejectedValue(new KakaoStorageError('failed'))
+      await open()
+      const panel = openEdit(/^30117 송○○/)
+      await waitFor(() => expect(listKakaoDue).toHaveBeenCalled())
+      await tick()
+      expect(box()).toBeNull()
+      put(panel, '날짜', '2026-11-20')
+      save(panel)
+      await waitFor(() => expect(updateAppt).toHaveBeenCalledTimes(1))
+      await tick()
+      expect(afterSave).not.toHaveBeenCalled()
+    })
+
+    it('AC-11316.4: 취소한 예약은 보낼 줄이 없으니 칸도 없다', async () => {
+      on()
+      await open()
+      openEdit(/^18842 문○○/)
+      await tick()
+      expect(box()).toBeNull()
+      expect(listKakaoDue).not.toHaveBeenCalled()
+    })
   })
 })

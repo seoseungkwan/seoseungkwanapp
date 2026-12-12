@@ -3,9 +3,10 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Icon } from '@/components/common/Icon'
+import { ds } from '@/components/ui/classes'
 import type { FollowupFilters, RecallFilters } from '@/types/patients'
 import type { CopyNotice } from './CopyButton'
-import { ExcelButton, RevisitButton } from './ExcelButton'
+import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 
 // [엑셀로 받기] 한 부품(spec patients-excel AC-9601.1~9601.4, design.md 3-5). 지금 고르기를 실어 Worker에 파일을 달라고 하고(excel),
@@ -191,5 +192,21 @@ describe('ExcelButton: 받기 (AC-9601.3·9601.4)', () => {
     expect(t.listeners.size).toBe(1)
     t.unmount()
     expect(t.listeners.size).toBe(0)
+  })
+})
+
+describe('KakaoButton: 환자 탭 [카톡 보내기] (spec kakao-alimtalk AC-11317.1)', () => {
+  it('AC-11317.1 파란 작은 단추이고 펼침(aria-expanded)을 알리며 누르면 onToggle을 부른다', async () => {
+    const user = userEvent.setup()
+    const onToggle = vi.fn()
+    const { rerender, container } = render(<KakaoButton open={false} onToggle={onToggle} />)
+    const button = screen.getByRole('button', { name: '카톡 보내기' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.className).toBe(ds.button.primarySmall)
+    expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    await user.click(button)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    rerender(<KakaoButton open onToggle={onToggle} />)
+    expect(screen.getByRole('button', { name: '카톡 보내기' }).getAttribute('aria-expanded')).toBe('true')
   })
 })
