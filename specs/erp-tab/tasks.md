@@ -46,7 +46,7 @@
 - Phase: 2
 - AC: AC-11403.1, AC-11403.2, AC-11403.3, AC-11403.4, AC-11403.5, AC-11403.6
 - REQ: REQ-11403
-- Files: supabase/migrations/20261212100000_erp_settings.sql, supabase/erpSettings.rls.test.ts, src/lib/storage/erpSettings.ts, src/lib/storage/erpSettings.test.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/types/errors.ts
+- Files: supabase/migrations/20261212110000_erp_settings.sql, supabase/erpSettings.rls.test.ts, src/lib/storage/erpSettings.ts, src/lib/storage/erpSettings.test.ts, src/lib/errors.ts, src/lib/errors.test.ts, src/types/errors.ts
 - Tests: supabase/erpSettings.rls.test.ts, src/lib/storage/erpSettings.test.ts, src/lib/errors.test.ts
 - TDD: required
 - 메모: 본은 `20261201100000_revisit_settings.sql` · 그 RLS 시험 · `revisitSettings.ts`. design.md 3절 표 · 8절 오류 글. 파일은 LF.

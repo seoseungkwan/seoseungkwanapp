@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-tab",
-  "approved_at": "2026-12-12T05:25:57Z",
+  "approved_at": "2026-12-12T07:58:30Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7f6a11136239e6887a5998fd299f29b89c6ea1ab299cf9a60882409142ed6b38",
+  "spec_sha256": "965d6f9159cf5a4b16df7887856c04ad89e496fe0e574571dbb62a1b5a4d37eb",
   "scope": [
     "CLAUDE.md",
     "docs/ARCHITECTURE.md",
@@ -153,7 +153,7 @@
     "src/workers/runErpUis.test.ts",
     "src/workers/runErpUis.ts",
     "supabase/erpSettings.rls.test.ts",
-    "supabase/migrations/20261212100000_erp_settings.sql",
+    "supabase/migrations/20261212110000_erp_settings.sql",
     "tsconfig.json",
     "vitest.config.ts"
   ]

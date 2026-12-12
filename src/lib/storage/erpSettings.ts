@@ -44,7 +44,7 @@ export async function loadErpSettings(client: Client): Promise<ErpSettingsRow> {
   return { bit: result.data?.bit ?? null, uis: result.data?.uis ?? null }
 }
 
-// 몸통은 칸 하나(bit 또는 uis)뿐이다(아래 두 함수만 부른다). 칸 권한도 이 둘뿐이다(20261212100000_erp_settings.sql)
+// 몸통은 칸 하나(bit 또는 uis)뿐이다(아래 두 함수만 부른다). 칸 권한도 이 둘뿐이다(20261212110000_erp_settings.sql)
 async function upsertOne(client: Client, body: { bit?: BitErpSettings; uis?: UisErpSettings }): Promise<void> {
   let result: { error: unknown }
   try {

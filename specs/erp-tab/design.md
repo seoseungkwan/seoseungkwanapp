@@ -25,7 +25,7 @@ ErpList → 표 · 복사 · 엑셀
 | `src/types/erp.ts` | 설정 · 목록 · 의사랑 읽은 것 모양 |
 | `src/lib/erp/` | 설정 검사 · 칸 계획 · 목록 · 엑셀 · 쪽지(`fillJob.ts`). 환자 자료 없음 |
 | `src/lib/parsers/uisarang/erp/` · `src/workers/erpUis*` | 의사랑 엑셀 ERP 읽기(환자 자료 구역) |
-| `src/lib/storage/erpSettings.ts` · `supabase/migrations/20261212100000_erp_settings.sql` | 설정 저장 |
+| `src/lib/storage/erpSettings.ts` · `supabase/migrations/20261212110000_erp_settings.sql` | 설정 저장 |
 | `src/components/erp/` · `src/app/(app)/erp/page.tsx` | 화면 |
 
 새 패키지 없음(묶기는 이미 있는 `esbuild`). 새 서버 경로 없음. CSP 바뀜 없음(도우미 창구 주소는 이미 열려 있다). 새 크롬 확장 없음, 청구 확장 그대로.
@@ -49,7 +49,7 @@ ErpList → 표 · 복사 · 엑셀
 
 ### 2-4. 웹 통로
 - `src/types/bridge.ts`: `SmallCommand` · 인자 · 답 표에 넷. `src/lib/bridge/protocol.ts` `checkResult`가 `src/lib/bridge/closingResult.ts`의 `isClosingDay` · `isClosingCodes` · `isFoundCodes`를 부른다(`main.ts readDay`의 검사를 옮기되 `overlap.shared`는 꼭). 날짜가 부른 날과 같은지는 부르는 쪽(`useBitList`)이 본다 → 다르면 `E-BRIDGE-BAD-REPLY`
-- `versions.ts`: `ERP_HELPER = '0.21.0'`(다른 상수와 같은 꼴의 설명 줄)
+- `versions.ts`: `ERP_HELPER = '0.22.0'`(다른 상수와 같은 꼴의 설명 줄)
 - **늘 바로 잇기**: `lib/helperLink/connect.ts`의 `HelperOptions`와 `useBridge`에 `route?: 'auto' | 'direct'`(처음 값 auto = 지금 그대로). `direct`면 `chrome.runtime`이 있어도 쓰지 않고 허용 상태를 물어 창구로 연다(허용을 물을 길이 없는 브라우저는 auto와 같다). 청구 확장의 명령 표에는 새 명령이 없어 확장 길로는 못 보내기 때문이다 — 이렇게 하면 확장을 올리지 않아도 된다. `lib/bridge`(환자 자료 구역)의 길 고르는 코드는 고치지 않는다(runtime을 넘기지 않을 뿐)
 
 ## 3. 설정 (`src/types/erp.ts`, `src/lib/erp/settings.ts`)
@@ -75,7 +75,7 @@ export type UisErpSettings = {
 - 옮길 본: `extension-erp/src/settings.ts`(`normalize` · `toGroups` · `overlapAsks` · [저장] 검사), 의사랑 `uisSettings.ts`. 처음 값(CARM1 등)은 옮기지 않는다 — 빈 값이다
 - 칸이 null이면 '저장한 적 없음'(처음 한 번 띠). 저장 함수가 그 사실을 함께 준다
 
-### 표 `erp_settings` (`supabase/migrations/20261212100000_erp_settings.sql`)
+### 표 `erp_settings` (`supabase/migrations/20261212110000_erp_settings.sql`)
 `revisit_settings` migration을 본으로 쓴다(머리 주석 · 두 번 실행 · 권한 거두기 · 정책 글자 같음).
 - 칸: `hospital_id uuid` PK(기본 `my_hospital_id()`, `hospitals` 삭제 때 같이 삭제) · `bit jsonb null` · `uis jsonb null` · `updated_at`
 - 제약(칸마다): `bit is null or (jsonb_typeof(bit)='object' and bit->>'v'='1' and octet_length(bit::text) <= 65536) is true`
@@ -277,7 +277,7 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 - 다른 병원 ERP에 넣는 실수는 병원 이름 줄로 사람이 본다. ERP 화면 글자로 저절로 견주지는 않는다(이름 쓰는 법이 달라 헛막음이 생김)
 - 다른 갈래(feat-kakao-alimtalk · feat-compare-all · feat-reception-sound)와 겹칠 파일: `errors.ts` · `types/errors.ts` · `docs/ADR.md` · `docs/ARCHITECTURE.md` · 탭 띠 시험 · `commands.json`. 합칠 때 둘 다 남기고 도우미 판 번호는 판 낼 때 다시 정한다
 
-## 12. 배포 순서 (사용자가 말할 때만)
-1. 사용자가 SQL Editor에 `20261212100000_erp_settings.sql` 붙이기 → Claude가 밖에서 확인
-2. 도우미 0.21.0 판(+ `LATEST_HELPER` · 새 판 알림 파일) — 0.19.0부터 깔린 PC는 스스로 바뀐다. 의사랑 의원 PC는 도우미를 처음 한 번 깐다
+## 12. 배포 순서 (전체 시험 · 독립 검토 뒤)
+1. 카톡알림(도우미 0.21.0)이 올라간 운영 판을 합침 → `20261212110000_erp_settings.sql` 넣기(`run-sql.mjs plan` → `run`) → 밖에서 확인
+2. 도우미 0.22.0 판(+ `LATEST_HELPER` · 새 판 알림 파일) — 0.19.0부터 깔린 PC는 스스로 바뀐다. 의사랑 의원 PC는 도우미를 처음 한 번 깐다
 3. 사이트 배포 → 의원 PC에서 하루치로 첫 확인

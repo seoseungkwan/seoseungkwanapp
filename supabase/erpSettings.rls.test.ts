@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 // 병원·사람·메일·설정 값은 모두 지어낸 것이다(환자 자료는 없다)
 const fileOf = (rel: string) => fileURLToPath(new URL(rel, import.meta.url))
 const read = (rel: string) => readFileSync(fileOf(rel), 'utf-8')
-const FILE_NAME = '20261212100000_erp_settings.sql'
+const FILE_NAME = '20261212110000_erp_settings.sql'
 // 지금 모든 migration(이 파일보다 앞 이름), 파일 이름 차례
 const CHAIN_NAMES = readdirSync(fileOf('./migrations/'))
   .filter((name) => name.endsWith('.sql') && name < FILE_NAME)

@@ -145,8 +145,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   })
 
   // ERP 마감 탭(erp-tab)이 보는 최소 판. 명령은 이 판부터 있지만 판을 내는 것은 배포 때라 지금은 LATEST보다 높다(그동안 탭은 도우미 업데이트 안내)
-  it('AC-11402.3 ERP_HELPER는 0.21.0이고 AUTO_HELPER 0.19.0보다 높다. LATEST_HELPER 0.20.1·helper/Directory.Build.props·MIN_HELPER 0.3.0·확장 manifest 0.6.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
-    expect(ERP_HELPER).toBe('0.21.0')
+  it('AC-11402.3 ERP_HELPER는 0.22.0이고 AUTO_HELPER 0.19.0보다 높다. LATEST_HELPER 0.20.1·helper/Directory.Build.props·MIN_HELPER 0.3.0·확장 manifest 0.6.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
+    expect(ERP_HELPER).toBe('0.22.0')
     expect(compareVersions(AUTO_HELPER, ERP_HELPER)).toBeLessThan(0)
     expect(LATEST_HELPER).toBe('0.20.1')
     expect(MIN_HELPER).toBe('0.3.0')
