@@ -218,7 +218,7 @@ export function stateView(msg: Pick<KakaoMsg, 'state' | 'why' | 'type' | 'code'>
     case 'going':
       return need ? { tone: 'negative', label: '번호 필요', note: '' } : { tone: 'warning', label: '시험 대기', note: '' }
     case 'rec':
-      return { tone: 'warning', label: '기록만', note: msg.why === 'me-cap' ? '시험 문자는 하루 10건까지라 기록만 남겼어요' : '시험 중이라 보내지 않았어요' }
+      return { tone: 'warning', label: '기록만', note: msg.why === 'me-cap' ? '시험은 하루 10건까지라 기록만 남겼어요' : '시험 중이라 보내지 않았어요' }
     case 'sent':
     case 'arrived': {
       const what = msg.type === 'ATA' ? '카톡' : '문자'

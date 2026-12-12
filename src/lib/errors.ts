@@ -924,7 +924,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   },
   'E-KAKAO-KEY': {
     what: '솔라피가 열쇠를 받아 주지 않아요',
-    fix: '솔라피에서 열쇠를 확인하고 [열쇠 바꾸기]를 눌러 주세요',
+    fix: '솔라피에서 열쇠의 권한과 허용 IP를 확인하고 [열쇠 바꾸기]를 눌러 주세요',
   },
   'E-KAKAO-MONEY': {
     what: '솔라피에 남은 돈이 없어요',
@@ -939,15 +939,15 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     fix: '인터넷 연결을 확인해 주세요',
   },
   'E-KAKAO-FAILED': {
-    what: '문자를 보내지 못했어요',
-    fix: '잠시 뒤 [시험 문자 보내기]로 다시 해 보세요',
+    what: '보내지 못했어요',
+    fix: '잠시 뒤 시험 보내기를 다시 해 보세요',
   },
   'E-KAKAO-LIMIT': {
-    what: '시험 문자는 하루 10건까지예요',
+    what: '시험으로 보내는 것은 하루 10건까지예요',
     fix: '내일 다시 보내 주세요',
   },
   'E-KAKAO-AGAIN': {
-    what: '이미 보낸 문자예요',
+    what: '이미 보낸 시험이에요',
     fix: '보낸 기록에서 확인해 주세요',
   },
   'E-KAKAO-READ': {

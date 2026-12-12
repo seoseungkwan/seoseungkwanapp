@@ -275,7 +275,7 @@ describe('AC-11304.2 기록 요약', () => {
 describe('AC-11304.3 상태 → 결과 · 설명(design.md 4절 표)', () => {
   it.each([
     [{ state: 'rec' }, 'warning', '기록만', '시험 중이라 보내지 않았어요'],
-    [{ state: 'rec', why: 'me-cap' }, 'warning', '기록만', '시험 문자는 하루 10건까지라 기록만 남겼어요'],
+    [{ state: 'rec', why: 'me-cap' }, 'warning', '기록만', '시험은 하루 10건까지라 기록만 남겼어요'],
     [{ state: 'sent', type: 'SMS' }, 'positive', '문자 보냄', '시험 문자 · 18원'],
     [{ state: 'arrived', type: 'LMS' }, 'positive', '문자 도착', '시험 문자 · 45원'],
     [{ state: 'sent', type: null }, 'positive', '문자 보냄', '시험 문자'],
