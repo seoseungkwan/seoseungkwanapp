@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T12:39:52Z",
+  "approved_at": "2026-12-12T14:00:35Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "191e12b3fee61c737d267e3170cf7601e23866986ce9ccf4a9d7151b32bb8759",
+  "spec_sha256": "62fb99df172523cf939927cc23a79662e9cb095c7b3993ead9e92f442e9a4c18",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -127,6 +127,7 @@
     "src/components/preview/sample.test.ts",
     "src/components/preview/sample.ts",
     "src/components/settings/TabAccessSettings.test.tsx",
+    "src/components/settings/TabAccessSettings.tsx",
     "src/components/shell/**",
     "src/components/shell/*.test.ts",
     "src/components/shell/*.test.tsx",

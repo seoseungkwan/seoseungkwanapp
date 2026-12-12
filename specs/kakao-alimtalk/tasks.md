@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다(TASK-6만 명령 표·판이 도우미·웹 시험에 함께 걸려 한 TASK다).
 >
-> **할 순서**: Phase 1(TASK-1~5, 나란히) → Phase 2(TASK-6·7·8, 나란히) → Phase 3(TASK-9·10, 나란히) → Phase 4(TASK-11~15, 나란히) → 도우미 릴리스 뒤 Phase 5(TASK-16) → 3차(TASK-20·21·24 나란히 → 22 → 23). 같은 Phase 안에서는 파일이 겹치지 않는다.
+> **할 순서**: Phase 1(TASK-1~5, 나란히) → Phase 2(TASK-6·7·8, 나란히) → Phase 3(TASK-9·10, 나란히) → Phase 4(TASK-11~15, 나란히) → 도우미 릴리스 뒤 Phase 5(TASK-16) → 3차(TASK-20·21·24 나란히 → 22 → 23) → TASK-25. 같은 Phase 안에서는 파일이 겹치지 않는다.
 > 시험 자료는 모두 지어낸 값, 진짜 비트·솔라피에 붙지 않는다. 화면은 PC 모양만. 일꾼은 SQL을 실행하지 않고(사용자가 붙임) 열쇠를 보지 않는다. 전체 시험은 다 합친 뒤 한 번.
 
 ## TASK-1: ADR-075 · CLAUDE.md 예외 줄
@@ -197,3 +197,11 @@
 - Tests: src/components/shell/shell.test.tsx, src/components/shell/hiddenTabs.test.tsx, src/components/shell/scheduleTab.test.tsx, src/components/shell/erpTab.test.tsx, src/components/kakao/KakaoTool.test.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/kakao/useKakaoHelper.test.ts, src/components/patients/PatientsEntry.test.tsx, src/components/patients/tools.test.ts, src/workers/patients/handler.test.ts
 - TDD: required — design.md 3-7. 환자 탭에서 통로를 하나만 여는 것(useBridge 한 번), 비트 PC가 아니어도 열림, 명단을 다시 읽지 않음, 데스크 · 환자 탭이 숨은 원장은 맨 위 탭 그대로, 카톡알림이 숨은 원장은 도구 줄에도 없음
 - 차례: 3차 Phase 1 (일꾼 폴더에서 나란히)
+
+## TASK-25: 설정 '관리자만 보는 탭'에서 카톡알림을 환자 아래로
+- REQ: REQ-11301
+- AC: AC-11301.1
+- Files: src/components/settings/TabAccessSettings.tsx, src/components/settings/TabAccessSettings.test.tsx
+- Tests: src/components/settings/TabAccessSettings.test.tsx
+- TDD: required — 보이는 차례와 이름 옆 글만 바뀐다. 저장하는 값 · 차례와 숨김 규칙은 그대로
+- 차례: TASK-24 뒤

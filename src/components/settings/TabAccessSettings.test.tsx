@@ -27,7 +27,9 @@ vi.mock('@/lib/supabase/browser', () => ({
 
 const TITLE = '관리자만 보는 탭'
 const DESC = '켜 둔 탭은 관리자 계정에만 보여요. 다른 원장 계정과 데스크 계정에서는 메뉴에서 사라지고, 주소로 들어와도 대시보드로 돌아가요. 새로 생긴 탭은 처음에 켜져 있어요.'
-const NAMES = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'ERP 마감', 'AI 리포트', '서식', '직원', '재고', '주소록']
+// 보이는 차례: 카톡알림은 환자 탭 안에 있어 환자 바로 아래다(kakao-alimtalk AC-11301.1). 저장은 PATHS(MENU 차례) 그대로다
+const KAKAO_NOTE = '환자 탭 안 · 데스크는 맨 위 메뉴'
+const NAMES = ['통계', '청구', '고시·공지', '환자', '카톡알림', '업무일지', '수납일지', '예약', 'ERP 마감', 'AI 리포트', '서식', '직원', '재고', '주소록']
 const PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 const SAVED_NOTE = '저장했어요.'
 // 지금 탭 14개(erp-tab AC-11409.4로 ERP 마감이 든다) 모두 '모두에게'
@@ -140,7 +142,8 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
     const user = await renderReady()
     const list = within(section()).getByRole('list')
     const items = within(list).getAllByRole('listitem')
-    expect(items.map((li) => li.textContent)).toEqual(NAMES)
+    const textOf = (name: string) => (name === '카톡알림' ? name + KAKAO_NOTE : name)
+    expect(items.map((li) => li.textContent)).toEqual(NAMES.map(textOf))
     expect(boxes()).toHaveLength(14)
     NAMES.forEach((name, at) => {
       const input = box(name)
@@ -151,7 +154,7 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
       expect(label).toBeTruthy()
       expect(label.parentElement).toBe(items[at])
       expect(items[at]!.children).toHaveLength(1)
-      expect(label.textContent).toBe(name)
+      expect(label.textContent).toBe(textOf(name))
     })
     // 이름 글자를 눌러도 체크가 바뀐다
     expect(box('통계').checked).toBe(false)
@@ -198,19 +201,29 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
 })
 
 describe('AC-11301.1 카톡알림 칸', () => {
-  it('AC-11301.1: 예약 다음에 카톡알림 칸이 있고, 저장된 줄이 없으면 관리자만으로 켜져 있다', async () => {
-    await renderReady(SEED.filter((row) => row.path !== '/kakao'))
+  it('AC-11301.1: 환자 바로 아래에 한 칸 들여 있고 어디에 있는지 적는다(이름은 카톡알림, 글은 설명). 저장된 줄이 없으면 관리자만으로 켜져 있고, 저장은 전과 같다', async () => {
+    const user = await renderReady(SEED.filter((row) => row.path !== '/kakao'))
     const names = boxes().map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent)
-    expect(names[names.indexOf('예약') + 1]).toBe('카톡알림')
+    expect(names[names.indexOf('환자') + 1]).toBe('카톡알림')
     expect(checkedNames()).toEqual(['카톡알림'])
+    const note = within(section()).getByText(KAKAO_NOTE)
+    expect(box('카톡알림').getAttribute('aria-describedby')).toBe(note.id)
+    expect(box('환자').getAttribute('aria-describedby')).toBeNull()
+    expect(tokens(classOf(box('카톡알림').closest('label')!))).toContain('pl-9')
+    expect(tokens(classOf(box('환자').closest('label')!))).not.toContain('pl-9')
+    // 환자를 켜고 꺼도 카톡알림은 따로다
+    await user.click(box('환자'))
+    expect(checkedNames()).toEqual(['환자', '카톡알림'])
+    await user.click(saveButton())
+    await waitFor(() => expect(store.save).toHaveBeenCalledExactlyOnceWith(['/patients', '/kakao'], PATHS.filter((path) => path !== '/patients' && path !== '/kakao')))
   })
 })
 
 describe('AC-11409.4 ERP 마감 칸', () => {
-  it('AC-11409.4: 카톡알림 다음·AI 리포트 앞에 ERP 마감 칸이 있고, 저장된 줄이 없으면(지금 DB) 체크돼 있다. 풀고 [저장]하면 /erp가 모두에게로 간다', async () => {
+  it('AC-11409.4: 예약 다음·AI 리포트 앞에 ERP 마감 칸이 있고, 저장된 줄이 없으면(지금 DB) 체크돼 있다. 풀고 [저장]하면 /erp가 모두에게로 간다', async () => {
     const user = await renderReady(SEED.filter((row) => row.path !== '/erp'))
     const names = boxes().map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent)
-    expect(names.slice(names.indexOf('ERP 마감') - 1, names.indexOf('ERP 마감') + 2)).toEqual(['카톡알림', 'ERP 마감', 'AI 리포트'])
+    expect(names.slice(names.indexOf('ERP 마감') - 1, names.indexOf('ERP 마감') + 2)).toEqual(['예약', 'ERP 마감', 'AI 리포트'])
     expect(checkedNames()).toEqual(['ERP 마감'])
     await user.click(box('ERP 마감'))
     expect(box('ERP 마감').checked).toBe(false)
@@ -354,7 +367,8 @@ describe('AC-7707.5 클래스(시안 settings.html)', () => {
     expect(list.getAttribute('aria-labelledby')).toBe(within(section()).getByRole('heading', { level: 2 }).id)
     for (const li of within(list).getAllByRole('listitem')) {
       sameClasses(li, ITEM)
-      sameClasses(li.firstElementChild as Element, LABEL)
+      // 카톡알림만 환자 아래로 한 칸 들인다(kakao-alimtalk AC-11301.1)
+      sameClasses(li.firstElementChild as Element, li.contains(box('카톡알림')) ? LABEL.replace('px-3', 'pl-9 pr-3') : LABEL)
     }
     for (const input of boxes()) {
       sameClasses(input, ds.checkbox)
