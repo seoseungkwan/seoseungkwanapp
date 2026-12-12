@@ -121,5 +121,7 @@ export type ErrorCode =
   // ERP 마감 탭(specs/erp-tab design.md 8절): 코드 설정 읽기 · 저장 · 도우미 erp.open(크롬·엣지 없음 · 채우는 중 · 창 못 엶 · 쪽지 모양) · closing.day 오늘 뒤 날짜
   | 'E-ERP-SETTINGS-READ' | 'E-ERP-SETTINGS-SAVE' | 'E-ERP-NO-BROWSER' | 'E-ERP-BUSY' | 'E-ERP-OPEN' | 'E-ERP-JOB'
   | 'E-CLOSING-FUTURE-DATE'
+  // MediAi(specs/mediai design.md 6절): 질문 보내기 · 하루 한도 · 읽기 · 저장 · AI 컴퓨터 창 로그인 풀림
+  | 'E-MEDIAI-ASK' | 'E-MEDIAI-LIMIT' | 'E-MEDIAI-READ' | 'E-MEDIAI-SAVE' | 'E-MEDIAI-LOGIN'
 
 export type ErrorInfo = { what: string; fix: string }

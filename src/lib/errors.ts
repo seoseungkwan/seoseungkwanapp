@@ -988,6 +988,27 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '오늘 뒤 날짜는 셀 수 없어요',
     fix: '이 PC 날짜가 맞는지 확인하고 오늘까지만 골라 주세요.',
   },
+  // MediAi(specs/mediai requirements.md '화면 글자')
+  'E-MEDIAI-ASK': {
+    what: '물어보지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 눌러 주세요.',
+  },
+  'E-MEDIAI-LIMIT': {
+    what: '오늘은 더 물어볼 수 없어요',
+    fix: '내일 다시 물어봐 주세요.',
+  },
+  'E-MEDIAI-READ': {
+    what: '불러오지 못했어요',
+    fix: '[다시 불러오기]를 눌러 주세요.',
+  },
+  'E-MEDIAI-SAVE': {
+    what: '저장하지 못했어요',
+    fix: '잠시 뒤 다시 눌러 주세요.',
+  },
+  'E-MEDIAI-LOGIN': {
+    what: '로그인이 풀렸어요',
+    fix: '바탕화면의 MediAi 켜기를 눌러 다시 로그인해 주세요. 로그인한 뒤 한 번 더 누르면 이어져요.',
+  },
 }
 
 /**
