@@ -227,7 +227,7 @@ const customOf = ({ from, to }: DateRange): StatsChoice => ({ kind: 'custom', un
 const baseOf = (name: string, span: DateRange, today: string, more: Pick<ViewBase, 'pair' | 'want'> & { key: BoardPeriod['key']; unit?: SpanUnit }): ViewBase => ({
   pair: more.pair,
   want: more.want,
-  choice: { kind: 'against', of: customOf(span), base: { ...span, name } },
+  choice: { kind: 'against', of: customOf(span), base: { ...span, name }, name },
   period: {
     key: more.key,
     name,
@@ -272,7 +272,7 @@ function spanPlan(view: ViewPick, unit: SpanUnit, clock: SpanClock, savedAt: str
   const of: StatsChoice = unit === 'month' && sameSpan(a.range, monthRange(a.value)) ? { kind: 'month', unit: 'day', month: a.value } : customOf(a.range)
   return {
     unit,
-    choice: { kind: 'against', of, base: { ...b.range, name: b.name } },
+    choice: { kind: 'against', of, base: { ...b.range, name: b.name }, name: a.name },
     want: keyed.a?.want ?? { kind: 'custom' },
     period: { key: keyed.a?.key ?? 'custom', name: a.name, range: a.range, prev: b.range, prevName: b.name, yoy: null, partial: false, savedAt, today, span: unit },
     askPrev: b.range,

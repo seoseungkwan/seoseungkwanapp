@@ -55,8 +55,19 @@ export function matchNames(now: readonly string[], was: readonly string[]): Name
 
 const at = <T>(list: readonly T[], i: number | null): T | null => (i === null ? null : (list[i] ?? null))
 
+/**
+ * 하루 · 한 주의 요일 막대는 두 쪽 날짜에 있는 요일만: 안 끝난 주의 수~토나 하루 볼 때 다른 요일이 '0'으로 보이지 않게.
+ * 요일 이름이 아닌 막대 · 한 달 · 여러 날은 그대로(모든 요일이 들어 있다)
+ */
+function datedOnly(slots: NameSlot[], view: PairView): NameSlot[] {
+  if ((view.span !== 'day' && view.span !== 'week') || !slots.every((slot) => WEEKDAYS.includes(slot.label))) return slots
+  const days = [...eachDay(view.now), ...(view.was === null ? [] : eachDay(view.was))]
+  const seen = new Set(days.map((day) => WEEKDAYS[weekdayOf(day) - 1]))
+  return slots.filter((slot) => seen.has(slot.label))
+}
+
 function pairBars(now: Of<'bars'>, was: Of<'bars'>, view: PairView): Viz {
-  const slots = matchNames(now.labels, was.labels)
+  const slots = datedOnly(matchNames(now.labels, was.labels), view)
   return {
     ...now,
     labels: slots.map((slot) => slot.label),

@@ -70,6 +70,20 @@ describe('AC-12609.2 이름 맞추기', () => {
     expect(viz).toEqual(bars(['월', '화', '토', '일'], [12, 9, 4, null], { color: 'st-ret', prev: { name: '10월', nowName: '11월', values: [10, null, 3, 1] } }))
   })
 
+  it('AC-12609.2: 하루 · 한 주는 두 쪽 날짜에 없는 요일을 그리지 않는다(안 온 요일이 0으로 보이지 않게)', () => {
+    const six = ['월', '화', '수', '목', '금', '토']
+    const now = bars(six, [7, 6, 0, 0, 0, 0])
+    const was = bars(six, [8, 5, 0, 0, 0, 0])
+    const cut: PairView = { ...WEEKS, now: { from: '2026-11-30', to: '2026-12-01' }, was: { from: '2026-10-19', to: '2026-10-20' } }
+    expect(pairViz('c8', now, was, cut)).toEqual(bars(['월', '화'], [7, 6], { prev: { name: '10/19 주', nowName: '11/30 주', values: [8, 5] } }))
+    expect(as(pairViz('c8', bars(six, [0, 0, 0, 0, 6, 0]), bars(six, [0, 0, 0, 0, 5, 0]), DAYS), 'bars').labels).toEqual(['금'])
+    // 요일이 다른 두 날이면 두 요일 모두, 온 주의 쉰 날은 0 그대로
+    const other: PairView = { ...DAYS, was: { from: '2026-12-01', to: '2026-12-01' } }
+    expect(as(pairViz('c8', bars(six, [0, 0, 0, 0, 6, 0]), bars(six, [0, 5, 0, 0, 0, 0]), other), 'bars').labels).toEqual(['화', '금'])
+    expect(as(pairViz('c8', now, was, WEEKS), 'bars').labels).toEqual(six)
+    expect(as(pairViz('c8', now, was, { ...cut, span: undefined }), 'bars').labels).toEqual(six)
+  })
+
   it('AC-12609.2: 집계 중 표시는 마지막 칸이 그대로 지금 쪽 마지막 칸일 때만 남는다', () => {
     const now = bars(['9시', '10시'], [3, 4], { partialLast: true })
     expect(as(pairViz('c74', now, bars(['9시', '10시'], [1, 2]), MONTHS), 'bars').partialLast).toBe(true)

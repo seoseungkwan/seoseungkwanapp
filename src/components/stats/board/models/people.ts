@@ -352,12 +352,9 @@ const c51: ModelFn = (data, ctx) => {
     rows: [...shown.map((row) => [row.label, ...sunapCells(row.rates)]), ['합계', ...sunapCells(sunap.total)]],
     lefts: [0],
   }
+  const named = shown.filter((row) => row.code !== null).slice(0, SHOWN)
   return ok({
-    phrase: `신환 중 Block 받은 비율: ${shown
-      .filter((row) => row.code !== null)
-      .slice(0, SHOWN)
-      .map((row) => `${row.label} ${sunapPct(row.rates.first_block, row.rates.first_n)}`)
-      .join(' · ')}`,
+    phrase: named.length === 0 ? null : `신환 중 Block 받은 비율: ${named.map((row) => `${row.label} ${sunapPct(row.rates.first_block, row.rates.first_n)}`).join(' · ')}`,
     viz: tableViz(table),
     compare: "괄호 안 %는 앞 네 칸은 내원 가운데, 뒤 세 칸은 칸 이름의 '중' 앞에 적힌 사람 가운데 비율이에요. 수납일지에서 고친 체크는 안 들어가요.",
     table,

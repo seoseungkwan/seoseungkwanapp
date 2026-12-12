@@ -1086,6 +1086,16 @@ describe('AC-12605.2 비교할 쪽을 고른 기간 불러오기(stats-compare)'
     expect(plan.parts).toHaveLength(1)
   })
 
+  it('AC-12605.2: 안내 글은 고른 날 · 주 이름으로 부르고 조사도 맞다', () => {
+    const hint = (name: string, base: string) => {
+      const range = rangeOf(TODAY, { kind: 'against', of: week, base: { from: '2026-10-26', to: '2026-11-01', name: base }, name }, false)
+      return loadHint(TODAY, range, planLoad(TODAY, range, 'view'))
+    }
+    expect(hint('12/1 (화)', '11/24 (화)')).toContain('지금 보는 기간(12/1 (화))과 비교할 11/24 (화)가 든 ')
+    expect(hint('12/4 (금)', '11/27 (금)')).toContain('비교할 11/27 (금)이 든 ')
+    expect(hint('11/30 주', '11/23 주')).toContain('지금 보는 기간(11/30 주)과 비교할 11/23 주가 든 ')
+  })
+
   it('AC-12605.2: 오래된 보는 쪽에 더 뒤 상대를 골라도 남길 조각이 둘을 다 담는다', () => {
     const range = against({ kind: 'month', unit: 'day', month: '2024-03' }, { from: '2025-06-01', to: '2025-06-30' })
     const plan = planLoad(TODAY, range, 'view', { from: '2024-03-01', to: '2025-06-30' })

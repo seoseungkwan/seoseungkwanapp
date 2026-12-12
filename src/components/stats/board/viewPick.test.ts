@@ -198,9 +198,18 @@ describe('REQ-12602 날짜 규칙', () => {
 describe('AC-12605.2 · AC-12607.1 훅에 줄 고르기', () => {
   it('AC-12605.2: 다 찬 달은 달 고르기, 자른 달 · 주 · 하루는 그 날들이고 Worker에는 고른 상대로 묻는다', () => {
     const full = plan(setA(open('month'), 'month', '2026-11', clock))
-    expect(full.choice).toEqual({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' } })
+    expect(full.choice).toEqual({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' }, name: '11월' })
     expect(full.askPrev).toEqual({ from: '2026-10-01', to: '2026-10-31' })
     expect(plan(open('month')).choice).toMatchObject({ of: { kind: 'custom', from: '2026-12-01', to: '2026-12-11' } })
+  })
+
+  it('AC-12603.5: 하루 · 한 주 · 한 달의 이름이 화면 자료에도 그대로 간다(직접 고른 기간이라고 부르지 않는다)', () => {
+    for (const unit of ['day', 'week', 'month'] as const) {
+      const { period, choice, base } = plan(open(unit))
+      expect(rangeOf(TODAY, choice, false).name).toBe(period.name)
+      expect(rangeOf(TODAY, base!.choice, false).name).toBe(base!.period.name)
+    }
+    expect(rangeOf(TODAY, plan(setCmp(START_VIEW, 'year')).choice, false).name).toBe('최근 30일')
   })
 
   it('AC-12607.1: 비교할 쪽은 비교 없는 그 날들만의 기간이다', () => {

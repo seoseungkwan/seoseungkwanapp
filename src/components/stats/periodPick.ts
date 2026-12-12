@@ -14,8 +14,9 @@ export type PickUnit = 'day' | 'week' | 'month'
 export type StatsPick = { kind: 'month'; unit: 'day' | 'week'; month: string } | { kind: 'year'; year: string } | { kind: 'custom'; unit: PickUnit; from: string; to: string }
 // 빠른 단추(글자 그대로) 또는 고른 기간
 export type StatsChoice = StatsPeriod | StatsPick
-// 비교할 쪽까지 고른 기간(spec stats-compare design.md §3): of = 보는 기간, base = 견줄 날들. 바로 앞 · 작년 비교 대신 이것 하나와 견준다
-export type StatsAgainst = { kind: 'against'; of: StatsChoice; base: { from: string; to: string; name: string } }
+// 비교할 쪽까지 고른 기간(spec stats-compare design.md §3): of = 보는 기간, base = 견줄 날들. 바로 앞 · 작년 비교 대신 이것 하나와 견준다.
+// name = 보는 쪽을 부르는 이름('12/1 (화)' · '11/30 주'), 없으면 of의 이름
+export type StatsAgainst = { kind: 'against'; of: StatsChoice; base: { from: string; to: string; name: string }; name?: string }
 export type StatsView = StatsChoice | StatsAgainst
 export type CustomCheck = { kind: 'ok'; days: number } | { kind: 'error' | 'warn'; text: string; days?: number }
 export type ReportRx = { name: string; count: number }
@@ -55,10 +56,11 @@ const compareOf = (today: string, span: DateRange, name: string, why: string): C
 
 // 비교할 쪽을 고른 기간(stats-compare AC-12605.1 · AC-12605.2): 바로 앞 자리에 고른 상대를 두고 작년 비교는 뺀다.
 // 불러올 범위는 두 쪽 가운데 앞 쪽이 든 달 1일부터다(상대가 보는 쪽보다 뒤일 수도 있다)
-export function againstRange(today: string, of: StatsRange, base: StatsAgainst['base']): StatsRange {
+export function againstRange(today: string, of: StatsRange, base: StatsAgainst['base'], name = of.name): StatsRange {
   const first = compareYmd(base.from, of.current.from) < 0 ? base.from : of.current.from
   return {
     ...of,
+    name,
     previous: compareOf(today, { from: base.from, to: base.to }, base.name, base.name),
     lastYear: null,
     load: { from: monthRange(monthOf(first)).from, to: today },
@@ -183,9 +185,10 @@ export function checkCustom(from: string, to: string, unit: PickUnit, lastDay: s
 
 // ── 고른 기간 보고 ────────────────────────────────────────
 
-// 끝 글자에 받침이 있는지(조사 '은/는'·'과/와'). 한글이 아니면 받침이 있다고 본다
+// 끝 글자에 받침이 있는지(조사 '은/는'·'과/와'). 한글이 아니면 받침이 있다고 본다. 닫는 괄호는 떼고 본다('12/1 (화)'는 '화')
 export function hasFinal(word: string): boolean {
-  const code = word.charCodeAt(word.length - 1) - 0xac00
+  const bare = word.replace(/\)+$/, '')
+  const code = bare.charCodeAt(bare.length - 1) - 0xac00
   return code < 0 || code > 11171 || code % 28 !== 0
 }
 

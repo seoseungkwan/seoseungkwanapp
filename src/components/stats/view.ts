@@ -184,7 +184,7 @@ export function statsRange(today: string, period: StatsPeriod): StatsRange {
 
 // 빠른 단추는 statsRange, 고른 기간은 pickRange(periodPick.ts는 이 파일에서 타입만 불러와 실행 순환이 없다)
 export function rangeOf(today: string, choice: StatsView, todayDone: boolean): StatsRange {
-  if (typeof choice !== 'string' && choice.kind === 'against') return againstRange(today, rangeOf(today, choice.of, todayDone), choice.base)
+  if (typeof choice !== 'string' && choice.kind === 'against') return againstRange(today, rangeOf(today, choice.of, todayDone), choice.base, choice.name)
   return typeof choice === 'string' ? statsRange(today, choice) : pickRange(today, choice, todayDone)
 }
 

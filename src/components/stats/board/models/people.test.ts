@@ -349,6 +349,14 @@ describe('AC-10034.3 원장님 탭 글은 design.md §19-C 바꿀 글이다', ()
     expect(m.compare).toBe("괄호 안 %는 앞 네 칸은 내원 가운데, 뒤 세 칸은 칸 이름의 '중' 앞에 적힌 사람 가운데 비율이에요. 수납일지에서 고친 체크는 안 들어가요.")
   })
 
+  it('AC-10034.3: 51 원장님 코드가 있는 줄이 없으면 머리 글이 없다(`비율:` 뒤가 비지 않게)', () => {
+    const data = dataOf(peopleSources(LAST))
+    const sunap = data.slices.people.sunap
+    if (sunap.state !== 'ready') throw new Error('수납일지 숫자가 아니다')
+    const nameless = { ...data, slices: { ...data.slices, people: { ...data.slices.people, sunap: { ...sunap, rows: sunap.rows.map((row) => ({ ...row, code: null })) } } } }
+    expect(ok(model('c51', nameless)).phrase).toBeNull()
+  })
+
   it('AC-10034.3 · AC-10050.3: 52 머리 글 `{M월} 다시 안 온 신환: …` · 칸 `{n}% · {once}/{신환}명` · 꼬리 글', () => {
     const m = ok(model('c52'))
     expect(m.phrase).toMatch(/^\d+월 다시 안 온 신환: 원장 A \d+\.\d% · 원장 B \d+\.\d%$/)
