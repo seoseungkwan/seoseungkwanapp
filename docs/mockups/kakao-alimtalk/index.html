@@ -341,6 +341,18 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .rv { border: 1px solid var(--line); border-radius: var(--r-float); padding: 18px 20px; display: grid; gap: 14px; }
 .foot-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 4px; }
 .frame.tall { min-height: 900px; }
+.dpk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dpk-k { font-size: 13px; line-height: 20px; font-weight: 600; margin-right: 6px; }
+.ui .dpk .st { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-control); color: var(--ink-2); }
+.ui .dpk .st:not(:disabled):hover { background: var(--canvas); }
+.ui .dpk .st:disabled { color: var(--line-strong); cursor: default; }
+.dpk .dt { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control); font-size: 14px; line-height: 22px; font-weight: 600; cursor: pointer; }
+.dpk .dt:hover { background: var(--canvas); }
+.dpk .dt small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.dpk .dt input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dpk .dt input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.dpk .btn { margin-left: 4px; }
+.dpk .sp { flex: 1; }
 </style>
 </head>
 <body>
@@ -369,7 +381,10 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     down: '<path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.25h10.5"/>',
     talk: '<path d="M8 2.75c-3.3 0-6 2-6 4.6 0 1.6 1.1 3 2.7 3.9l-.5 2.2 2.5-1.6c.4.1.9.1 1.3.1 3.3 0 6-2 6-4.6s-2.7-4.6-6-4.6z"/>',
     x: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
-    plus: '<path d="M8 3v10M3 8h10"/>'
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    left: '<path d="M10 3.5 5.5 8l4.5 4.5"/>',
+    right: '<path d="M6 3.5 10.5 8 6 12.5"/>',
+    dn: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>'
   };
   function ic(n) { return '<svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + ICP[n] + '</svg>'; }
   function btn(cls, label, icon, attr) { return '<button type="button" class="btn ' + cls + '"' + (attr || '') + '>' + (icon ? ic(icon) : '') + label + '</button>'; }
@@ -410,16 +425,37 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     { g: 'b', name: '박서준', chart: '2213', ph: '010-****-1102', time: '11:00', kind: '충격파', t: 'day' },
     { g: 'b', name: '임태오', chart: '3388', ph: '010-****-3388', time: '17:30', kind: '도수', t: 'day' }
   ];
-  function at(time) { return '12월 15일 (화) ' + time; }
+  /* 오실 날마다 [예약 줄, 전체 수]. 14 = 오늘(월), 15 = 내일. 20일(일)은 예약 없음. 오늘 08:00은 이미 나갔다 */
+  var DAYS = {
+    14: [[], 0], 15: [null, 26],
+    16: [[['정가온', '2871', '09:30', '주사'], ['김하늘', '1042', '10:00', '도수'], ['문지호', '', '11:30', '도수'], ['백도현', '1920', '14:00', '충격파']], 21],
+    17: [[['서은우', '3056', '09:00', '도수'], ['박서준', '2213', '11:00', '충격파'], ['윤채원', '2541', '14:30', '도수'], ['한지우', '4001', '16:00', '주사']], 18],
+    18: [[['송지아', '1675', '09:30', '도수'], ['임태오', '3388', '10:30', '도수'], ['배수아', '3305', '15:00', '주사'], ['정가온', '2871', '17:00', '도수']], 24],
+    19: [[['최유나', '3120', '09:00', '도수'], ['이도윤', '587', '10:00', '충격파']], 2],
+    20: [[], 0], 21: [[['김하늘', '1042', '10:00', '도수'], ['서은우', '3056', '11:00', '도수']], 2]
+  };
+  var WD = { 14: '월', 15: '화', 16: '수', 17: '목', 18: '금', 19: '토', 20: '일', 21: '월' };
+  function dayFull(d) { return '12월 ' + d + '일 (' + WD[d] + ')'; }
+  function dayWord(d) { return d === 14 ? '오늘' : d === 15 ? '내일' : '12월 ' + d + '일'; }
+  function rowsOf(d) {
+    if (d === 15) return Q;
+    return ['pre', 'day'].reduce(function (all, t) {
+      return all.concat(DAYS[d][0].filter(function (r) { return t === 'pre' || r[1]; }).map(function (r) {
+        return { g: t === 'pre' ? 'a' : 'b', name: r[0], chart: r[1], ph: r[1] ? '010-****-' + (r[1] + '0').slice(0, 4) : '', time: r[2], kind: r[3], t: t };
+      }));
+    }, []);
+  }
+  function at(time) { return dayFull(S.d) + ' ' + time; }
 
   var STATES = [
-    ['카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
+    ['카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['waitday', '보낼 카톡 · 다른 날'], ['waitnone', '보낼 카톡 · 예약 없는 날'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
     ['예약 탭', [['add', '예약 더하기'], ['addnew', '예약 더하기 · 신환']]],
     ['환자 탭', [['fu', 'F/U 명단'], ['recall', '정기 주사 명단'], ['lapsed', '장기 미방문 명단']]]
   ];
-  var S = { s: 'wait', row: 0, t: 'pre', mode: 'rec' };
+  var S = { s: 'wait', row: 0, t: 'pre', mode: 'rec', d: 15 };
+  var START = { waitday: 17, waitnone: 20 };
   var q = new URLSearchParams(location.search).get('s');
-  if (q) S.s = q;
+  if (q) { S.s = q; S.d = START[q] || 15; }
 
   function tabs(cur) {
     return '<div class="a-hdr"><span class="clinic">' + HOSP + '</span></div><div class="a-tabs">' +
@@ -440,11 +476,11 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   /* ---------- 보낼 카톡 ---------- */
   function qTable(g) {
     return '<div class="tbw"><table class="tb"><thead><tr><th>받는 분</th><th>휴대폰</th><th>예약</th><th>문구</th><th>상태</th><th></th></tr></thead><tbody>' +
-      Q.map(function (r, i) {
+      rowsOf(S.d).map(function (r, i) {
         if (r.g !== g) return '';
         return '<tr class="pickable' + (i === S.row ? ' cur' : '') + '" data-row="' + i + '"><td>' + strong(r.name) + '<span class="s2">' + (r.chart ? '차트 ' + r.chart : '신환') + '</span></td>' +
           '<td class="sub">' + (r.ph || '<span style="color:var(--negative)">번호 없음</span>') + '</td>' +
-          '<td>내일 ' + r.time + '<span class="s2">' + r.kind + '</span></td><td class="sub">' + tm(r.t).name.replace('예약 ', '') + '</td>' +
+          '<td>' + dayWord(S.d) + ' ' + r.time + '<span class="s2">' + r.kind + '</span></td><td class="sub">' + tm(r.t).name.replace('예약 ', '') + '</td>' +
           '<td>' + (r.ph ? chip('w', '시험 대기') : chip('r', '번호 필요')) + '</td>' +
           '<td class="num">' + (r.ph ? '<button type="button" class="tbtn">보내지 않기</button>' : btn('btn-sec btn-sm', '번호 넣기')) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
@@ -452,20 +488,37 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   function tile(k, v, unit, s, warn) {
     return '<div class="tile' + (warn ? ' warnt' : '') + '"><p class="tile-k">' + k + '</p><p class="tile-v">' + v + '<small>' + unit + '</small></p><p class="tile-s">' + s + '</p></div>';
   }
+  /* 오실 날 고르기: 대시보드 날짜 고르기와 같은 꼴. 오늘보다 앞은 없다(지난 것은 보낸 기록) */
+  function dayPick() {
+    var d = S.d;
+    return '<div class="dpk new" role="group" aria-label="오실 날 고르기"><span class="dpk-k">오실 날</span>' +
+      '<button type="button" class="st" aria-label="이전 날" data-d="' + (d - 1) + '"' + (d <= 14 ? ' disabled' : '') + '>' + ic('left') + '</button>' +
+      '<label class="dt"><span>' + dayFull(d) + '</span>' + (d < 16 ? '<small>' + dayWord(d) + '</small>' : '') + ic('dn') + '<input type="date" aria-label="오실 날" min="2026-12-14" max="2026-12-21" value="2026-12-' + d + '"></label>' +
+      '<button type="button" class="st" aria-label="다음 날" data-d="' + (d + 1) + '"' + (d >= 21 ? ' disabled' : '') + '>' + ic('right') + '</button>' +
+      (d !== 15 ? '<button type="button" class="btn btn-sec btn-sm" data-d="15">내일로</button>' : '') +
+      '<span class="sp"></span><button type="button" class="tbtn" data-go="log">지난 카톡은 보낸 기록에서 보기</button></div>';
+  }
   function wait() {
-    var top = modeBar(), r = Q[S.row];
-    if (S.s === 'pcoff') top += '<div class="errbox w"><div class="eh">' + ic('warn') + '<b>보내는 PC가 6시간째 연결되지 않았어요</b></div><p>그 사이 바꾸거나 취소한 예약 <b>3건</b>이 아직 반영되지 않았어요. 접수 PC를 켜고 웹앱을 열면 바로 맞춰져요.</p><p>급하면 환자분께 전화로 알려 주세요: 김하늘(시간 바꿈) · 박서준(취소) · 임태오(취소)</p></div>';
+    var d = S.d, Rs = rowsOf(d), total = DAYS[d][1], need = Rs.filter(function (r) { return r.t === 'pre' && !r.ph; }).length;
+    var top = modeBar(), r = Rs[S.row], preWhen = dayWord(d - 1) + ' 20:00', dayWhen = dayWord(d) + ' 08:00';
+    if (S.s === 'pcoff') top += '<div class="errbox w"><div class="eh">' + ic('warn') + '<b>보내는 PC가 6시간째 연결되지 않았어요</b></div><p>접수 PC를 켜고 웹앱을 열면 바로 맞춰져요.</p></div>';
     if (S.s === 'limit') top += '<div class="errbox"><div class="eh">' + ic('warn') + '<b>오늘 300건을 넘어서 멈췄어요</b></div><p>평소에는 하루 56건쯤이에요. 예약이 잘못 들어왔는지 먼저 확인해 주세요. 확인 전에는 더 보내지 않아요.</p><div class="acts">' + btn('btn-sec btn-sm', '오늘 목록 보기') + btn('btn-pri btn-sm', '확인했어요, 이어서 보내기') + '</div></div>';
+    function more(g) {
+      var left = total - Rs.filter(function (x) { return x.g === g; }).length;
+      return left > 0 ? '<p class="hint" style="padding:8px"><button type="button" class="tbtn">나머지 ' + left + '건 더 보기</button></p>' : '';
+    }
+    top += dayPick();
+    if (!Rs.length) {
+      return page('wait', top + '<p style="color:var(--muted)">' + (d === 14 ? '오늘 오실 분께 보낼 카톡이 더 없어요. 이미 나간 것은 보낸 기록에 있어요.' : '이 날은 보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.') + '</p>');
+    }
     return page('wait', top + '<div class="tiles">' +
-      tile('오늘 20:00', '26', '건', '내일 오실 분 · 전날 안내') +
-      tile('내일 08:00', '26', '건', '내일 오실 분 · 당일 안내') +
-      tile('번호가 필요한 분', '1', '명', '신환이라 비트에 번호가 없어요', true) +
+      tile(preWhen, total, '건', dayWord(d) + ' 오실 분 · 전날 안내') +
+      tile(dayWhen, total, '건', dayWord(d) + ' 오실 분 · 당일 안내') +
+      tile('번호가 필요한 분', need, '명', '신환이라 비트에 번호가 없어요', need > 0) +
       tile('오늘 기록한 수', S.s === 'limit' ? '300' : '30', '/ 300건', '300건을 넘으면 저절로 멈춰요') + '</div>' +
       '<div class="cols"><div>' +
-      '<div class="grp" style="padding-top:4px"><h3>오늘 20:00에 보낼 전날 안내</h3><span class="hint">26건 · 번호 필요 1명</span></div>' + qTable('a') +
-      '<p class="hint" style="padding:8px"><button type="button" class="tbtn">나머지 23건 더 보기</button></p>' +
-      '<div class="grp"><h3>내일 08:00에 보낼 당일 안내</h3><span class="hint">26건</span></div>' + qTable('b') +
-      '<p class="hint" style="padding:8px"><button type="button" class="tbtn">나머지 23건 더 보기</button></p></div>' +
+      '<div class="grp" style="padding-top:4px"><h3>' + preWhen + '에 보낼 전날 안내</h3><span class="hint">' + total + '건' + (need ? ' · 번호 필요 ' + need + '명' : '') + '</span></div>' + qTable('a') + more('a') +
+      '<div class="grp"><h3>' + dayWhen + '에 보낼 당일 안내</h3><span class="hint">' + total + '건</span></div>' + qTable('b') + more('b') + '</div>' +
       bubble(r.name + '님께 갈 카톡', fill(r.t, { name: r.name, at: at(r.time), kind: r.kind })) + '</div>');
   }
 
@@ -579,14 +632,20 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     $('app').innerHTML = s === 'log' ? log() : s === 'tmpl' ? tmpl() : s === 'set' ? set() : s === 'add' ? add(false) : s === 'addnew' ? add(true) : p === 'patients' ? patients() : wait();
   }
   document.addEventListener('click', function (e) {
-    var inner = e.target.closest('button'), b = e.target.closest('[data-go],[data-row],[data-t],[data-mode]');
+    var inner = e.target.closest('button'), b = e.target.closest('[data-go],[data-row],[data-t],[data-mode],[data-d]');
     if (!b || (b.dataset.row && inner)) return;
     e.preventDefault();
-    if (b.dataset.go) { S.s = b.dataset.go; S.row = 0; }
+    if (b.dataset.go) { S.s = b.dataset.go; S.row = 0; S.d = START[S.s] || 15; }
+    else if (b.dataset.d) { if (!b.disabled) { S.d = +b.dataset.d; S.row = 0; } }
     else if (b.dataset.row) S.row = +b.dataset.row;
     else if (b.dataset.t) S.t = b.dataset.t;
     else if (b.dataset.mode !== 'live') S.mode = b.dataset.mode;
     render();
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.type !== 'date' || !e.target.value) return;
+    var d = +e.target.value.slice(8);
+    if (DAYS[d]) { S.d = d; S.row = 0; render(); }
   });
   render();
 })();
