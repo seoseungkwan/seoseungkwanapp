@@ -32,6 +32,8 @@ const SPAN_MONTHS: Record<'1y' | '2y', number> = { '1y': 12, '2y': 24 }
 const SPAN_TAG: Record<'1y' | '2y', string> = { '1y': '(1년)', '2y': '(2년)' }
 const QUICK_DAYS = 100 // 이 날 수 이하 한 번 읽기는 '빨리 끝나요'
 const HALF_MINUTE_DAYS = 400 // 이 날 수 이하는 '30초쯤', 그 위는 '1분쯤'. 나눠 읽으면 조각당 1분으로 친다(어림)
+/** 한 번 읽기에 걸리는 시간 어림(비교할 쪽 안내 줄, stats-compare AC-12604.2) */
+export const waitText = (days: number) => (days <= QUICK_DAYS ? '금방 끝나요' : days <= HALF_MINUTE_DAYS ? '30초쯤 걸려요' : '1분쯤 걸려요')
 
 // save = 저장할 날들(달 1일 ~ 말일), read = 도우미에 묻는 범위(save에 이웃 조각 쪽으로 31일씩 더함)
 export type LoadPart = { save: DateRange; read: DateRange }

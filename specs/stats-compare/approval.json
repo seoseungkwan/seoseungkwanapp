@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-compare",
-  "approved_at": "2026-12-12T11:57:32Z",
+  "approved_at": "2026-12-12T12:06:49Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "7a8202086fdab7773ab72c5f72e606ba3bea6ade3e7e5113eec156331a25f364",
+  "spec_sha256": "ede28531ca27ecd5228d38d398b0d885f58278858f43b524c07bf95848a065d0",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
