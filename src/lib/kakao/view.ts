@@ -1,4 +1,4 @@
-import { addDays, todayInKorea } from '@/lib/analytics/dates'
+import { todayInKorea } from '@/lib/analytics/dates'
 import { errorInfo, isErrorCode } from '@/lib/errors'
 import type { KakaoKept, KakaoMsg, KakaoPerson, KakaoSettings, KakaoSmsType, KakaoStage, KakaoState } from '@/types/kakao'
 import { dayWord, dueAtOf, dueLabel, isPast, koreaParts } from './when'
@@ -60,14 +60,14 @@ export type KakaoWaitGroup = { key: string; stage: KakaoStage; dueAt: string; ti
 
 const isWaiting = (msg: KakaoMsg) => msg.state === 'wait' || msg.state === 'going'
 
-type DueMsg = { msg: KakaoMsg; day: string; minute: number }
+type DueMsg = { msg: KakaoMsg; minute: number }
 
 /** 아직 보낼 줄 + 시각 전인 '보내지 않기' 줄(되돌릴 수 있음). 보낼 때를 못 읽는 줄은 뺀다 */
 function dueMsgs(msgs: readonly KakaoMsg[], now: Date): DueMsg[] {
   return msgs.flatMap((msg) => {
     if (!isWaiting(msg) && !(msg.state === 'skip' && !isPast(msg.dueAt, now))) return []
-    const due = koreaParts(msg.dueAt)
-    return due === null ? [] : [{ msg, day: due.day, minute: Math.floor(new Date(msg.dueAt).getTime() / 60_000) }]
+    const minute = Math.floor(new Date(msg.dueAt).getTime() / 60_000)
+    return Number.isNaN(minute) ? [] : [{ msg, minute }]
   })
 }
 
@@ -101,19 +101,17 @@ function grouped(due: readonly DueMsg[], phones: KakaoPhones | null, now: Date):
     })
 }
 
-/** 오늘 · 내일에 보낼 묶음을 이른 차례로. 오늘 · 내일이 비면 가장 가까운 날의 묶음(AC-11302.2) */
-export function waitGroups(msgs: readonly KakaoMsg[], phones: KakaoPhones | null, now: Date): KakaoWaitGroup[] {
-  const due = dueMsgs(msgs, now)
+/** 처음 보일 오실 날: 남은 줄 가운데 가장 이른 날(AC-11302.7). 확정 안내 · 시험 줄은 만들자마자 처리되어 세지 않는다. 없으면 null */
+export function waitDay(msgs: readonly KakaoMsg[], now: Date): string | null {
   const today = todayInKorea(now)
-  const tomorrow = addDays(today, 1)
-  const near = due.filter(({ day }) => day === today || day === tomorrow)
-  if (near.length > 0) return grouped(near, phones, now)
-  const next = due
-    .map(({ day }) => day)
-    .filter((day) => day > tomorrow)
-    .sort()[0]
+  const days = dueMsgs(msgs, now).flatMap(({ msg }) => (msg.stage === 'ok' || msg.stage === 'test' || msg.day < today ? [] : [msg.day]))
+  return days.sort()[0] ?? null
+}
+
+/** 그날(day = 오실 날) 오실 분께 보낼 묶음을 이른 차례로(AC-11302.2) */
+export function waitGroups(msgs: readonly KakaoMsg[], phones: KakaoPhones | null, now: Date, day: string): KakaoWaitGroup[] {
   return grouped(
-    due.filter(({ day }) => day === next),
+    dueMsgs(msgs, now).filter(({ msg }) => msg.day === day),
     phones,
     now,
   )
@@ -129,30 +127,28 @@ type TileInput = {
   done: number
   settings: Pick<KakaoSettings, 'preAt' | 'dayAt' | 'dayLimit'>
   now: Date
+  /** 고른 오실 날 */
+  day: string
 }
 
-/** 전날 · 당일 칸: 그 단계의 가장 가까운 묶음. 없으면 다음 차례 시각에 0건 */
-function stageTile(stage: 'pre' | 'day', { msgs, settings, now }: TileInput): KakaoTile {
-  const today = todayInKorea(now)
-  const waiting = dueMsgs(msgs, now).filter(({ msg, day }) => msg.stage === stage && isWaiting(msg) && day >= today)
-  const first = waiting.sort((a, b) => a.minute - b.minute)[0]
-  // 오늘 나갈 줄이 오시는 날(전날 안내는 내일, 당일 안내는 오늘). 그 시각이 지났으면 하루 뒤
-  const usual = stage === 'pre' ? addDays(today, 1) : today
-  const next = isPast(dueAtOf(usual, stage, settings), now) ? addDays(usual, 1) : usual
-  const visit = first?.msg.day ?? next
+/** 전날 · 당일 칸: 그날 오실 분의 남은 줄 수. 줄이 없으면 설정 시각에 0건이고, 그 시각이 지났으면 그렇다고 적는다 */
+function stageTile(stage: 'pre' | 'day', { msgs, settings, now, day }: TileInput): KakaoTile {
+  const waiting = dueMsgs(msgs, now).filter(({ msg }) => msg.stage === stage && msg.day === day && isWaiting(msg))
+  const dueAt = waiting.sort((a, b) => a.minute - b.minute)[0]?.msg.dueAt ?? dueAtOf(day, stage, settings)
+  const over = waiting.length === 0 && isPast(dueAt, now)
   return {
-    label: dueLabel(first?.msg.dueAt ?? dueAtOf(next, stage, settings), now),
-    value: comma(waiting.filter(({ minute }) => minute === first?.minute).length),
+    label: dueLabel(dueAt, now),
+    value: comma(waiting.length),
     unit: '건',
-    sub: `${dayWord(visit, today)} 오실 분 · ${STAGE_LABEL[stage]}`,
+    sub: `${dayWord(day, todayInKorea(now))} 오실 분 · ${STAGE_LABEL[stage]}${over ? ' · 시각 지남' : ''}`,
     warn: false,
   }
 }
 
 /** 보낼 카톡 맨 위 네 칸(AC-11302.1) */
 export function waitTiles(input: TileInput): KakaoTile[] {
-  const { msgs, phones, done, settings, now } = input
-  const shown = waitGroups(msgs, phones, now).flatMap((group) => group.rows)
+  const { msgs, phones, done, settings, now, day } = input
+  const shown = waitGroups(msgs, phones, now, day).flatMap((group) => group.rows)
   const need = new Set(shown.filter((msg) => isWaiting(msg) && phoneView(msg, phones).need).map((msg) => msg.person)).size
   const limit = comma(settings.dayLimit)
   return [

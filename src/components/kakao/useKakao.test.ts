@@ -118,16 +118,16 @@ describe('AC-11302.1 읽는 것 — 앞 7일 보낼 줄, 오늘 기록한 수', 
     expect(vi.mocked(tickKakao).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(listKakaoDue).mock.invocationCallOrder[0]!)
     expect(listKakaoDue).toHaveBeenCalledExactlyOnceWith('2026-12-21')
     expect(listKakaoLog).toHaveBeenCalledExactlyOnceWith('2026-12-14', '2026-12-14')
-    expect(result.current.data).toMatchObject({ done: 2, usual: null })
+    expect(result.current.data).toMatchObject({ done: 2, usual: null, until: '2026-12-21' })
     expect(result.current.data!.now.getTime()).toBe(new Date('2026-12-14T14:20:00+09:00').getTime())
   })
 
-  it('AC-11302.2: 앞 7일에 보낼 묶음이 없으면 1년 뒤까지 더 읽는다(가장 가까운 날의 묶음을 보이려고)', async () => {
+  it('AC-11302.7: 앞 7일에 보낼 줄이 없으면 1년 뒤까지 더 읽는다(가장 이른 오실 날을 처음 날로 보이려고)', async () => {
     const far = [msg('m9', { dueAt: '2027-02-01T11:00:00+00:00', day: '2027-02-02' })]
     vi.mocked(listKakaoDue).mockImplementation(async (to) => (to === '2026-12-21' ? [] : far))
     const { result } = await setup()
     expect(vi.mocked(listKakaoDue).mock.calls).toEqual([['2026-12-21'], ['2027-12-15']])
-    expect(result.current.data!.due).toEqual(far)
+    expect(result.current.data).toMatchObject({ due: far, until: '2027-12-15' })
   })
 
   it('AC-11303.2: 오늘 한도로 멈췄으면 지난 7일 하루 평균(반올림)을 하루에 한 번만 읽는다. 이어서 보내기를 눌렀으면 읽지 않는다', async () => {

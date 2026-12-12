@@ -82,7 +82,7 @@ export function KakaoScreen({ tab, logToday = false }: { tab: KakaoTab; logToday
 type LoadedProps = { tab: KakaoTab; desk: boolean; logToday: boolean; worker: KakaoWorkerHandle; data: KakaoLoaded; kakao: KakaoData }
 
 function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
-  const { settings, templates, due, done, usual, now, version } = data
+  const { settings, templates, due, until, done, usual, now, version } = data
   const { refresh, setSettings, putTemplate } = kakao
   const helper = useKakaoHelper(worker)
   const { name, profile } = useClinicProfile()
@@ -102,12 +102,14 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
           settings={settings}
           templates={templates}
           due={due}
+          until={until}
           done={done}
           usual={usual}
           now={now}
           clinic={clinic}
           helper={helper}
           refresh={refresh}
+          logHref={hrefOf('log')}
           todayLogHref={TODAY_LOG}
         />
       ) : (

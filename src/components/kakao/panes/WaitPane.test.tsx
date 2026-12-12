@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { phonesOf } from '@/lib/kakao/view'
-import { KakaoStorageError, resume, skip } from '@/lib/storage/kakao'
+import { KakaoStorageError, listKakaoDue, resume, skip } from '@/lib/storage/kakao'
 import { nestedBoxes } from '@/testing/boxes'
 import type { KakaoMsg, KakaoSettings } from '@/types/kakao'
 import type { KakaoHelper } from '../useKakaoHelper'
@@ -12,7 +12,7 @@ import { WaitPane, type WaitPaneProps } from './WaitPane'
 // 안 탭 '보낼 카톡'(spec kakao-alimtalk REQ-11302 · AC-11303.2 · AC-11303.3, 시안 ?s=wait|pcoff|limit, TASK-11).
 // 저장 층과 도우미는 흉내 낸다. 이름 · 차트번호 · 번호는 모두 지어낸 것이다. 오늘 = 2026-12-14(월) 14:20(시안과 같은 때)
 
-vi.mock('@/lib/storage/kakao', async (original) => ({ ...(await original<object>()), skip: vi.fn(), resume: vi.fn() }))
+vi.mock('@/lib/storage/kakao', async (original) => ({ ...(await original<object>()), skip: vi.fn(), resume: vi.fn(), listKakaoDue: vi.fn() }))
 
 const NOW = new Date('2026-12-14T14:20:00+09:00')
 const TAG = '00112233445566aa'
@@ -76,12 +76,14 @@ const pane = (over: Partial<WaitPaneProps> = {}, settings: Partial<KakaoSettings
     settings={{ ...SETTINGS, ...settings }}
     templates={[...DEFAULT_TEMPLATES]}
     due={DUE}
+    until="2026-12-21"
     done={30}
     usual={null}
     now={NOW}
     clinic={{ name: '가나정형외과의원', tel: '0510000000' }}
     helper={helper()}
     refresh={refresh}
+    logHref="/kakao?s=log"
     todayLogHref="/kakao?s=log&p=today"
     {...over}
   />
@@ -89,6 +91,7 @@ const pane = (over: Partial<WaitPaneProps> = {}, settings: Partial<KakaoSettings
 const draw = (...given: Parameters<typeof pane>) => render(pane(...given))
 const PRE = '오늘 20:00에 보낼 전날 안내'
 const DAY = '내일 08:00에 보낼 당일 안내'
+const NONE = '이 날은 보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.'
 const names = (table: string) => within(screen.getByRole('table', { name: table })).getAllByRole('row').slice(1).map((tr) => tr.querySelector('button')!.textContent)
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
 
@@ -127,11 +130,157 @@ describe('AC-11302.2 묶음', () => {
     expect(screen.getAllByRole('button', { name: /더 보기$/ }).map((b) => b.textContent)).toEqual(['나머지 1건 더 보기'])
   })
 
-  it('AC-11302.2: 보낼 줄이 없으면 빈 화면 글이고 미리 보기가 없다(design.md 9절 6)', () => {
-    draw({ due: [] })
-    expect(screen.getByText('보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.')).toBeTruthy()
+  it('AC-11302.2: 보낼 줄이 없으면 빈 화면 글이고 요약 칸 · 미리 보기가 없다(design.md 9절 6)', () => {
+    const { container } = draw({ due: [] })
+    expect(screen.getByText(NONE)).toBeTruthy()
+    expect(container.querySelector('[data-tile]')).toBeNull()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByText(/님께 갈 카톡/)).toBeNull()
+  })
+})
+
+describe('AC-11302.7 오실 날 고르기', () => {
+  // 12월 17일(목) 오실 분 둘. 앞 7일 안이라 이미 읽은 줄이다
+  const THU = [line('pre', 0, { id: 'thu-pre', day: '2026-12-17', dueAt: '2026-12-16T11:00:00+00:00' }), line('day', 1, { id: 'thu-day', day: '2026-12-17', dueAt: '2026-12-16T23:00:00+00:00' })]
+  const shown = () => (screen.getByLabelText('오실 날') as HTMLInputElement).value
+  const choose = (value: string) => fireEvent.change(screen.getByLabelText('오실 날'), { target: { value } })
+  const heads = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+
+  it('AC-11302.7: 처음은 다음에 보낼 줄이 있는 오실 날이고, 다른 날 줄은 섞이지 않는다', () => {
+    draw({ due: [...THU, ...DUE] })
+    expect(shown()).toBe('2026-12-15')
+    expect(heads()).toEqual([PRE, DAY])
+    cleanup()
+    draw({ due: THU })
+    expect(shown()).toBe('2026-12-17')
+    cleanup()
+    draw({ due: [] })
+    expect(shown()).toBe('2026-12-15')
+  })
+
+  it('AC-11302.7: 다음 날 · 달력으로 날을 바꾸면 묶음 · 요약 · 미리 보기가 그날 것이고, [내일로]로 돌아온다. 새로 읽지 않는다', () => {
+    const { container } = draw({ due: [...DUE, ...THU] })
+    fireEvent.click(screen.getByRole('button', { name: '다음 날' }))
+    expect(shown()).toBe('2026-12-16')
+    expect(screen.getByText(NONE)).toBeTruthy()
+    choose('2026-12-17')
+    expect(heads()).toEqual(['12월 16일 20:00에 보낼 전날 안내', '12월 17일 08:00에 보낼 당일 안내'])
+    expect([...container.querySelectorAll('[data-tile]')].slice(0, 2).map((tile) => [...tile.querySelectorAll('p')].map((p) => p.textContent))).toEqual([
+      ['12월 16일 20:00', '1건', '12월 17일 오실 분 · 전날 안내'],
+      ['12월 17일 08:00', '1건', '12월 17일 오실 분 · 당일 안내'],
+    ])
+    expect(screen.getByText('김하늘님께 갈 카톡')).toBeTruthy()
+    expect(container.textContent).toContain('예약 일시: 12월 17일 (목) 10:00')
+    fireEvent.click(screen.getByRole('button', { name: '내일로' }))
+    expect(heads()).toEqual([PRE, DAY])
+    expect(listKakaoDue).not.toHaveBeenCalled()
+  })
+
+  it('AC-11302.2: 오늘을 고르면 남은 것이 없다는 글이 다르다', () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: '이전 날' }))
+    expect(shown()).toBe('2026-12-14')
+    expect(screen.getByText('오늘 오실 분께 보낼 카톡이 더 없어요. 지난 것은 보낸 기록에 있어요.')).toBeTruthy()
+  })
+
+  it('AC-11302.7: 다음 날 · 이전 날로 처음 날에 돌아오면 고르지 않은 것과 같다(시각이 지나면 저절로 넘어간다)', () => {
+    const { rerender } = draw({ due: [...DUE, ...THU] })
+    fireEvent.click(screen.getByRole('button', { name: '다음 날' }))
+    fireEvent.click(screen.getByRole('button', { name: '이전 날' }))
+    expect(shown()).toBe('2026-12-15')
+    rerender(pane({ due: THU, now: new Date('2026-12-15T09:00:00+09:00') }))
+    expect(shown()).toBe('2026-12-17')
+  })
+
+  it('AC-11302.7: 고르지 않았으면 시각이 지날 때 저절로 다음 날이 되고, 골라 둔 날은 지난 날이 될 때까지 그대로다', () => {
+    const { rerender } = draw({ due: [...DUE, ...THU] })
+    const next = { due: THU, now: new Date('2026-12-15T09:00:00+09:00') }
+    rerender(pane(next))
+    expect(shown()).toBe('2026-12-17')
+    choose('2026-12-16')
+    rerender(pane(next))
+    expect(shown()).toBe('2026-12-16')
+    rerender(pane({ due: THU, now: new Date('2026-12-17T07:00:00+09:00') }))
+    expect(shown()).toBe('2026-12-17')
+  })
+})
+
+describe('AC-11302.8 앞 7일보다 먼 날', () => {
+  const FAR = [line('pre', 1, { id: 'far-pre', day: '2026-12-30', dueAt: '2026-12-29T11:00:00+00:00' })]
+  const choose = (value: string) => fireEvent.change(screen.getByLabelText('오실 날'), { target: { value } })
+  const TITLE = '12월 29일 20:00에 보낼 전날 안내'
+  const WAITING = '보낼 카톡을 불러오는 중이에요'
+
+  it('AC-11302.8: 읽은 끝을 넘는 날만 따로 읽고, 읽는 동안 빈 날로 보이지 않는다. 가린 번호도 찾는다', async () => {
+    vi.mocked(listKakaoDue).mockResolvedValue(FAR)
+    const look = vi.fn()
+    const help = helper({ look })
+    draw({ helper: help })
+    choose('2026-12-21')
+    expect(listKakaoDue).not.toHaveBeenCalled()
+    choose('2026-12-30')
+    expect(screen.getByRole('status').textContent).toBe(WAITING)
+    expect(screen.queryByText(NONE)).toBeNull()
+    await flush()
+    expect(listKakaoDue).toHaveBeenCalledExactlyOnceWith('2026-12-30', '2026-12-30')
+    expect(names(TITLE)).toEqual(['박서준'])
+    expect(look).toHaveBeenCalledWith(FAR)
+  })
+
+  it('AC-11302.8: 못 읽으면 E-KAKAO-READ이고 [다시 불러오기]로 다시 읽는다', async () => {
+    vi.mocked(listKakaoDue).mockRejectedValueOnce(new KakaoStorageError('offline')).mockResolvedValue(FAR)
+    const { container } = draw()
+    choose('2026-12-30')
+    await flush()
+    expect(container.textContent).toContain('E-KAKAO-READ')
+    expect(screen.queryByText(NONE)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '다시 불러오기' }))
+    await flush()
+    expect(names(TITLE)).toEqual(['박서준'])
+  })
+
+  it('AC-11302.8: 다른 날로 옮긴 뒤 온 앞 날의 답은 쓰지 않는다', async () => {
+    let late!: (rows: KakaoMsg[]) => void
+    vi.mocked(listKakaoDue).mockImplementation((to) => (to === '2026-12-30' ? new Promise((resolve) => (late = resolve)) : Promise.resolve([])))
+    draw()
+    choose('2026-12-30')
+    choose('2026-12-31')
+    await flush()
+    late(FAR)
+    await flush()
+    expect(screen.getByText(NONE)).toBeTruthy()
+  })
+
+  it('AC-11302.8: 먼 날을 떠났다가 다시 고르면 처음처럼 다시 읽는다. 옛 빈 날 · 옛 표로 보이지 않고, 못 읽으면 오류다', async () => {
+    vi.mocked(listKakaoDue).mockResolvedValueOnce([]).mockResolvedValueOnce(FAR).mockRejectedValueOnce(new KakaoStorageError('offline'))
+    const { container } = draw()
+    const home = () => fireEvent.click(screen.getByRole('button', { name: '내일로' }))
+    choose('2026-12-30')
+    await flush()
+    expect(screen.getByText(NONE)).toBeTruthy()
+    home()
+    choose('2026-12-30')
+    expect(screen.getByRole('status').textContent).toBe(WAITING)
+    expect(screen.queryByText(NONE)).toBeNull()
+    await flush()
+    expect(names(TITLE)).toEqual(['박서준'])
+    home()
+    choose('2026-12-30')
+    expect(screen.queryByRole('table', { name: TITLE })).toBeNull()
+    await flush()
+    expect(container.textContent).toContain('E-KAKAO-READ')
+  })
+
+  it('AC-11302.8: 화면을 다시 읽으면(now) 먼 날도 다시 읽되 앞 표는 그대로 둔다. 그때 실패해도 표가 남는다', async () => {
+    vi.mocked(listKakaoDue).mockResolvedValueOnce(FAR).mockRejectedValueOnce(new KakaoStorageError('offline'))
+    const { rerender } = draw()
+    choose('2026-12-30')
+    await flush()
+    rerender(pane({ now: new Date('2026-12-14T14:21:00+09:00') }))
+    expect(names(TITLE)).toEqual(['박서준'])
+    await flush()
+    expect(listKakaoDue).toHaveBeenCalledTimes(2)
+    expect(names(TITLE)).toEqual(['박서준'])
   })
 })
 
