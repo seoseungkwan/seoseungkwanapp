@@ -63,17 +63,18 @@ const PRIMARY = PRIMARY_MENU.map((m) => m.label).filter((label) => label !== '�
 // 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
 // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB — 관리자만 보는 탭 목록 밖이라 숨김에 들지 않음)
 // erp-tab AC-11409.1: 일정 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB — 일정과 달리 관리자만 보는 탭 목록에는 든다, AC-11409.4)
-const STRIP = [...PRIMARY, '일정', 'ERP 마감', ANNOUNCE_TAB.label]
+// mediai AC-13007.1: 일정 다음·ERP 마감 앞에 MediAi(MENU 밖 MEDIAI_TAB — ERP 마감처럼 관리자만 보는 탭 목록에 든다, AC-13007.2)
+const STRIP = [...PRIMARY, '일정', 'MediAi', 'ERP 마감', ANNOUNCE_TAB.label]
 // [더보기] 판(숨김 없음): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB — 숨기지 않는 탭, library AC-8108.2)
 const MORE = MORE_MENU.flatMap((m) => (m.path === '/settings' ? [LIBRARY_TAB.label, m.label] : [m.label]))
-const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
-  it('AC-7706.3·AC-2759.2·AC-10111.2·AC-11409.1: 숨긴 주요 메뉴(통계·청구)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(일정·ERP 마감·맨 끝 공지사항은 남는다)', () => {
+  it('AC-7706.3·AC-2759.2·AC-10111.2·AC-11409.1·AC-13007.1: 숨긴 주요 메뉴(통계·청구)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(일정·MediAi·ERP 마감·맨 끝 공지사항은 남는다)', () => {
     render(<TabBar hidden={['/stats', '/claim']} />)
-    // schedule AC-10111.2·erp-tab AC-11409.1: 예약 다음에 일정·ERP 마감이 낀다
-    expect(stripLabels()).toEqual(['대시보드', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항'])
-    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/erp', '/announce'])
+    // schedule AC-10111.2·mediai AC-13007.1·erp-tab AC-11409.1: 예약 다음에 일정·MediAi·ERP 마감이 낀다
+    expect(stripLabels()).toEqual(['대시보드', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'MediAi', 'ERP 마감', '공지사항'])
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/announce'])
     expect(within(nav()).queryByText('통계')).toBeNull()
     expect(within(nav()).queryByText('청구')).toBeNull()
   })
@@ -97,9 +98,9 @@ describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
     expect(within(nav()).queryByText(/안 읽은 관련 글/)).toBeNull()
   })
 
-  it('AC-7706.3·AC-8108.2·AC-2759.2·AC-10111.2·AC-11409.4: 14개 탭을 모두 숨겨도 대시보드·일정·공지사항은 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
+  it('AC-7706.3·AC-8108.2·AC-2759.2·AC-10111.2·AC-11409.4·AC-13007.2: 15개 탭을 모두 숨겨도 대시보드·일정·공지사항은 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
     render(<TabBar hidden={ALL_TAB_ACCESS} />)
-    // schedule AC-10111.2: 일정은 관리자만 보는 탭 목록 밖이라 남는다(ERP 마감은 목록에 들어 빠진다, erp-tab AC-11409.4)
+    // schedule AC-10111.2: 일정은 관리자만 보는 탭 목록 밖이라 남는다(MediAi·ERP 마감은 목록에 들어 빠진다, mediai AC-13007.2·erp-tab AC-11409.4)
     expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
     await openMore()
     expect(panelLabels()).toEqual(['자료실', '설정'])
@@ -277,7 +278,7 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     expect(tabGate).toHaveBeenCalled()
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
     expect(router.replace).not.toHaveBeenCalled()
-    // schedule AC-10111.2: 대시보드와 공지사항 사이에 일정이 남아 공지사항은 셋째다(ERP 마감은 빠진다, erp-tab AC-11409.4)
+    // schedule AC-10111.2: 대시보드와 공지사항 사이에 일정이 남아 공지사항은 셋째다(MediAi·ERP 마감은 빠진다, mediai AC-13007.2·erp-tab AC-11409.4)
     expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
     expect(stripLinks()[2]!.getAttribute('href')).toBe('/announce')
     expect(stripLinks()[2]!.getAttribute('aria-current')).toBe('page')
@@ -290,7 +291,7 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     await user.click(within(screen.getByRole('banner')).getByRole('button', { name: /manager@example\.com/ }))
     const item = screen.getByRole('menuitem', { name: '가입 승인' })
     expect(item.getAttribute('href')).toBe('/admin')
-    // schedule AC-10111.2: 일정도 남는다(ERP 마감은 빠진다, erp-tab AC-11409.4)
+    // schedule AC-10111.2: 일정도 남는다(MediAi·ERP 마감은 빠진다, mediai AC-13007.2·erp-tab AC-11409.4)
     expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
   })
 })
