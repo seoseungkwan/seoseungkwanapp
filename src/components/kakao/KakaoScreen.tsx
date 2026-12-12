@@ -1,28 +1,30 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { saveKakaoBody } from '@/lib/storage/kakao'
 import type { KakaoSettings } from '@/types/kakao'
 import { LogPane } from './panes/LogPane'
 import { SettingsPane } from './panes/SettingsPane'
 import { TemplatePane } from './panes/TemplatePane'
 import { WaitPane } from './panes/WaitPane'
+import type { SaveBody } from './TalkPreview'
 import { useKakao, type KakaoData, type KakaoLoaded } from './useKakao'
-import { useKakaoHelper, useKakaoWorker, type KakaoWorkerHandle } from './useKakaoHelper'
+import { useKakaoHelper, useKakaoWorker, type KakaoHelper, type KakaoWorkerHandle } from './useKakaoHelper'
 
 // 카톡알림 화면 틀(spec kakao-alimtalk REQ-11301 · AC-11303.1, 시안 docs/mockups/kakao-alimtalk ?s=wait|log|tmpl|set).
 // 제목 · 안 탭(주소 ?s=) · 시험 중 띠 · 시작 안내 · 읽기를 맡고, 판 넷(panes/*)에 값만 준다. 데스크는 앞 두 탭만이다.
 // 자료는 useKakao 한 번, 비트 PC 통로는 useKakaoHelper 한 번 — 안 탭을 옮겨도 다시 읽거나 다시 잇지 않는다. 모양은 PC 하나다
+// KakaoView가 화면이고, KakaoScreen은 그것을 /kakao에서 자기 Worker · 자기 통로로 연다(데스크와 환자 탭이 숨겨진 원장). 원장은 환자 탭 안에서 연다(KakaoTool, AC-11301.5)
 
 export type KakaoTab = 'wait' | 'log' | 'tmpl' | 'set'
 
-const hrefOf = (tab: KakaoTab) => `/kakao?s=${tab}`
-const TODAY_LOG = `${hrefOf('log')}&p=today`
+const pageHref = (tab: KakaoTab) => `/kakao?s=${tab}`
 
 const TABS: readonly { tab: KakaoTab; label: string; owner?: true }[] = [
   { tab: 'wait', label: '보낼 카톡' },
@@ -38,16 +40,58 @@ const subIdle = `${subBase} font-medium text-ink-2 hover:text-ink`
 const subCurrent = `${subBase} font-semibold text-ink after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-accent`
 
 export function KakaoScreen({ tab, logToday = false }: { tab: KakaoTab; logToday?: boolean }) {
+  const worker = useKakaoWorker()
+  return <KakaoView tab={tab} logToday={logToday} heading="h1" hrefOf={pageHref} withHelper={worker && ((draw) => <OwnHelper worker={worker} draw={draw} />)} />
+}
+
+function OwnHelper({ worker, draw }: { worker: KakaoWorkerHandle; draw: DrawPanes }): ReactNode {
+  return draw(useKakaoHelper(worker))
+}
+
+/** 도우미를 받아 판을 그린다 */
+export type DrawPanes = (helper: KakaoHelper) => ReactNode
+type Heading = 'h1' | 'h2'
+
+type ViewProps = {
+  tab: KakaoTab
+  logToday: boolean
+  /** 화면 제목이면 h1, 환자 탭 안이면 h2(그 탭의 다른 도구 머리와 같은 글자) */
+  heading: Heading
+  /** 안 탭 주소 */
+  hrefOf(tab: KakaoTab): string
+  /** 도우미를 만들어 판을 그리는 부품. 자료를 읽은 뒤에만 그린다(그때 통로를 연다). Worker가 아직 없으면 null */
+  withHelper: ((draw: DrawPanes) => ReactNode) | null
+}
+
+const TITLE: Record<Heading, string> = { h1: 'text-title font-semibold text-ink', h2: 'text-subtitle font-semibold text-ink' }
+
+/** 제목과 몸통 자리 */
+export function KakaoFrame({ heading: Title, children }: { heading: Heading; children: ReactNode }) {
+  return (
+    <div className="grid gap-4">
+      <Title className={TITLE[Title]}>카톡알림</Title>
+      {children}
+    </div>
+  )
+}
+
+export function KakaoReading() {
+  return (
+    <p role="status" className="text-body text-muted">
+      카톡알림을 불러오는 중이에요
+    </p>
+  )
+}
+
+export function KakaoView({ tab, logToday, heading, hrefOf, withHelper }: ViewProps) {
   const desk = useDesk()
   const kakao = useKakao(desk)
-  const worker = useKakaoWorker()
   const tabs = TABS.filter(({ owner }) => !desk || !owner)
   const current = tabs.some((one) => one.tab === tab) ? tab : 'wait'
   const { status, data } = kakao
 
   return (
-    <div className="grid gap-4">
-      <h1 className="text-title font-semibold text-ink">카톡알림</h1>
+    <KakaoFrame heading={heading}>
       {status === 'notStarted' ? (
         <p className="text-body text-ink-2">원장 계정으로 카톡알림을 한 번 열면 시작돼요.</p>
       ) : (
@@ -66,28 +110,26 @@ export function KakaoScreen({ tab, logToday = false }: { tab: KakaoTab; logToday
                 다시 불러오기
               </button>
             </div>
-          ) : data === null || worker === null ? (
-            <p role="status" className="text-body text-muted">
-              카톡알림을 불러오는 중이에요
-            </p>
+          ) : data === null || withHelper === null ? (
+            <KakaoReading />
           ) : (
-            <Loaded tab={current} desk={desk} logToday={logToday} worker={worker} data={data} kakao={kakao} />
+            withHelper((helper) => <Loaded tab={current} desk={desk} logToday={logToday} hrefOf={hrefOf} helper={helper} data={data} kakao={kakao} />)
           )}
         </>
       )}
-    </div>
+    </KakaoFrame>
   )
 }
 
-type LoadedProps = { tab: KakaoTab; desk: boolean; logToday: boolean; worker: KakaoWorkerHandle; data: KakaoLoaded; kakao: KakaoData }
+type LoadedProps = Pick<ViewProps, 'tab' | 'logToday' | 'hrefOf'> & { desk: boolean; helper: KakaoHelper; data: KakaoLoaded; kakao: KakaoData }
 
-function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
+function Loaded({ tab, desk, logToday, hrefOf, helper, data, kakao }: LoadedProps) {
   const { settings, templates, due, until, done, usual, now, version } = data
   const { refresh, setSettings, putTemplate } = kakao
-  const helper = useKakaoHelper(worker)
   const { name, profile } = useClinicProfile()
   const clinic = { name, tel: profile.phone }
   const { look } = helper
+  const saveBody: SaveBody = async (template, body) => putTemplate(await saveKakaoBody(template.id, body))
   // 보낼 줄의 가린 번호를 비트 PC 도우미에 찾아 달라고 한다(이미 물은 것은 빼고, 비트 PC가 아니면 아무것도 안 함)
   useEffect(() => look(due), [look, due])
 
@@ -95,7 +137,7 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
   if (tab === 'set') return <SettingsPane settings={settings} clinic={clinic} helper={helper} onSettings={setSettings} refresh={refresh} />
   return (
     <>
-      <TestStrip mode={settings.mode} desk={desk} />
+      <TestStrip mode={settings.mode} setHref={desk ? null : hrefOf('set')} />
       {tab === 'wait' ? (
         <WaitPane
           desk={desk}
@@ -110,7 +152,8 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
           helper={helper}
           refresh={refresh}
           logHref={hrefOf('log')}
-          todayLogHref={TODAY_LOG}
+          todayLogHref={`${hrefOf('log')}&p=today`}
+          saveBody={desk ? undefined : saveBody}
         />
       ) : (
         <LogPane startToday={logToday} now={now} version={version} helper={helper} />
@@ -119,15 +162,15 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
   )
 }
 
-/** 시험 중 띠(AC-11303.1) — 보낼 카톡 · 보낸 기록 맨 위. 방식은 원장만 바꾼다 */
-function TestStrip({ mode, desk }: { mode: KakaoSettings['mode']; desk: boolean }) {
+/** 시험 중 띠(AC-11303.1) — 보낼 카톡 · 보낸 기록 맨 위. 방식은 원장만 바꾼다(데스크는 setHref null) */
+function TestStrip({ mode, setHref }: { mode: KakaoSettings['mode']; setHref: string | null }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-warning/40 bg-warning-soft px-3 py-2 text-small text-ink-2">
       <Icon name="alert" />
       <b className="font-semibold text-ink">{mode === 'me' ? '시험 중 · 내 번호로만 보내요' : '시험 중 · 기록만 남겨요'}</b>
       <span>환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.</span>
-      {!desk && (
-        <Link href={hrefOf('set')} className={`${ds.textButton} ml-auto no-underline`}>
+      {setHref !== null && (
+        <Link href={setHref} className={`${ds.textButton} ml-auto no-underline`}>
           보내기 방식 바꾸기
         </Link>
       )}

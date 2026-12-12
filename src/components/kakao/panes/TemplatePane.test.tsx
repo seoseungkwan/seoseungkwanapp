@@ -86,13 +86,14 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('AC-11305.1 문구 목록', () => {
-  it('AC-11305.1: 다섯 문구가 이름 · 보낼 때 · 심사 전 칩으로 차례대로 있고 [문구 더하기]가 있다. 전날 · 당일 시각은 설정을 따른다', async () => {
+  it('AC-11305.1: 여섯 문구가 이름 · 보낼 때 · 심사 전 칩으로 차례대로 있고 [문구 더하기]가 있다. 전날 · 당일 시각은 설정을 따른다', async () => {
     await draw({ settings: { preAt: '19:30', dayAt: '07:00' } })
     expect(within(list()).getAllByRole('button').map((b) => [...b.children].map((line) => line.textContent))).toEqual([
       ['예약 확정 안내심사 전', '예약을 넣을 때'],
       ['예약 전날 안내심사 전', '전날 19:30'],
       ['예약 당일 안내심사 전', '당일 07:00'],
       ['주사 예정일 안내심사 전', '환자 탭에서 보낼 때'],
+      ['지난 예정일 안내심사 전', '환자 탭에서 보낼 때'],
       ['진료 예정일 안내심사 전', '환자 탭에서 보낼 때'],
     ])
     expect(screen.getByRole('button', { name: '문구 더하기' })).toBeTruthy()
@@ -100,7 +101,7 @@ describe('AC-11305.1 문구 목록', () => {
 
   it('AC-11305.1: 더한 문구도 심사 전 칩과 함께 목록에 있다', async () => {
     await draw({ templates: [...DEFAULT_TEMPLATES, MORE] })
-    expect(within(list()).getAllByRole('button')).toHaveLength(6)
+    expect(within(list()).getAllByRole('button')).toHaveLength(7)
     expect(item('도수 전날 안내').textContent).toBe('도수 전날 안내심사 전')
   })
 
@@ -143,6 +144,8 @@ describe('AC-11305.2 고치기', () => {
     expect(marks()).toEqual(['김하늘', '가나정형외과의원', '12월 15일 (화) 10:00', '도수', '051-000-0000'])
     fireEvent.click(item('주사 예정일 안내'))
     expect(marks()).toEqual(['김하늘', '가나정형외과의원', '12월 15일 (화)', '051-000-0000'])
+    fireEvent.click(item('지난 예정일 안내'))
+    expect(marks()).toEqual(['김하늘', '가나정형외과의원', '12월 4일 (금)', '051-000-0000'])
     type(bodyBox(), '{환자명}님 <b>안녕</b>')
     expect(marks()).toEqual(['김하늘'])
     expect(container.querySelector('mark')!.parentElement!.textContent).toBe('김하늘님 <b>안녕</b>')

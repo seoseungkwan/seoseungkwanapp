@@ -97,19 +97,15 @@ export function RevisitButton({ open, onToggle }: { open: boolean; onToggle(): v
   )
 }
 
-/** 말풍선 그림(시안 docs/mockups/kakao-alimtalk의 ICP.talk 그대로). [카톡 보내기]와 그 칸의 보내는 단추가 쓴다. 늘 꾸밈이다 */
+/** 말풍선 그림(Icon의 talk). [카톡 보내기]와 그 칸의 보내는 단추가 쓴다. 늘 꾸밈이다 */
 export function TalkIcon() {
-  return (
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M8 2.75c-3.3 0-6 2-6 4.6 0 1.6 1.1 3 2.7 3.9l-.5 2.2 2.5-1.6c.4.1.9.1 1.3.1 3.3 0 6-2 6-4.6s-2.7-4.6-6-4.6z" />
-    </svg>
-  )
+  return <Icon name="talk" />
 }
 
 /** [카톡 보내기]: 카톡 칸을 펼치고 접는다(spec kakao-alimtalk AC-11317.1 · 11318.1). 카톡알림을 켠 의원만 도구가 그린다 */
-export function KakaoButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
+export function KakaoButton({ open, disabled = false, onToggle }: { open: boolean; /** 정기 주사: 고른 분이 없음(AC-11321.2) */ disabled?: boolean; onToggle(): void }) {
   return (
-    <button type="button" aria-expanded={open} className={ds.button.primarySmall} onClick={() => onToggle()}>
+    <button type="button" aria-expanded={open} aria-disabled={disabled || undefined} className={ds.button.primarySmall} onClick={() => !disabled && onToggle()}>
       <TalkIcon />
       카톡 보내기
     </button>

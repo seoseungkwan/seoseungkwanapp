@@ -6,7 +6,7 @@ import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import type { KakaoPickRow } from '@/lib/patients/kakaoPick'
 import { KakaoPickPreview, KakaoPickRows } from './KakaoPickRows'
 
-// 환자 탭 [카톡 보내기] 칸의 환자 줄과 미리 보기(spec kakao-alimtalk AC-11317.1 · 11317.2, 시안 ?s=fu · ?s=recall, TASK-14). 이름 · 번호는 지어낸 것이다
+// 환자 탭 [카톡 보내기] 칸의 환자 줄과 미리 보기(spec kakao-alimtalk AC-11317.1 · 11317.2, 시안 ?s=fu · ?s=picksend, TASK-14 · 23). 이름 · 번호는 지어낸 것이다
 
 afterEach(cleanup)
 
@@ -29,22 +29,18 @@ const ROWS = [
 ]
 const NAMES = { inj: '주사 예정일', fu: '진료 예정일' }
 
-function setup(tool: 'followup' | 'recall' = 'followup', off: ReadonlySet<string> = new Set()) {
+function setup(off: ReadonlySet<string> = new Set()) {
   const onPick = vi.fn()
-  const view = render(<KakaoPickRows tool={tool} rows={ROWS} off={off} templateNames={NAMES} onPick={onPick} />)
+  const view = render(<KakaoPickRows rows={ROWS} off={off} templateNames={NAMES} onPick={onPick} />)
   return { ...view, onPick }
 }
 const line = (name: string) => screen.getByText(name).closest('tr')!
 const box = (name: string) => screen.getByRole('checkbox', { name: `${name} 고르기` }) as HTMLInputElement
 
 describe('KakaoPickRows', () => {
-  it('AC-11317.1 표 머리: F/U는 `구분` · `원장님이 쓴 말`, 정기 주사는 `주사` · `근거`다', () => {
-    const heads = () => screen.getAllByRole('columnheader').map((th) => th.textContent)
+  it('AC-11317.1 표 머리가 시안 글 그대로다', () => {
     setup()
-    expect(heads()).toEqual(['고르기', '받는 분', '휴대폰', '구분', '문구', '원장님이 쓴 말'])
-    cleanup()
-    setup('recall')
-    expect(heads()).toEqual(['고르기', '받는 분', '휴대폰', '주사', '문구', '근거'])
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['고르기', '받는 분', '휴대폰', '구분', '문구', '원장님이 쓴 말'])
   })
 
   it('AC-11317.1 줄: 이름과 차트번호 · 가린 번호 · 구분 · 문구 이름 · 원장님이 쓴 말', () => {
@@ -76,7 +72,7 @@ describe('KakaoPickRows', () => {
     await user.click(box('박민서'))
     expect(t.onPick.mock.calls).toEqual([['2204', false]])
     cleanup()
-    const u = setup('followup', new Set(['2204']))
+    const u = setup(new Set(['2204']))
     expect(box('박민서').checked).toBe(false)
     await user.click(box('박민서'))
     expect(u.onPick.mock.calls).toEqual([['2204', true]])
@@ -86,9 +82,18 @@ describe('KakaoPickRows', () => {
 })
 
 describe('KakaoPickPreview', () => {
+  it('AC-11321.4 같은 글을 받는 분이 둘 이상이면 제목 뒤에 `(같은 글 N명)`이다. 한 분이면 없다', () => {
+    const template = DEFAULT_TEMPLATES.find((t) => t.id === 'late')!
+    const preview = (count: number) => <KakaoPickPreview name="문지호" count={count} day="2026-10-08" template={template} clinic={{ name: '가나정형외과의원', tel: null }} />
+    const { container, rerender } = render(preview(2))
+    expect(container.querySelector('p')!.textContent).toBe('문지호님께 갈 카톡 (같은 글 2명)')
+    rerender(preview(1))
+    expect(container.querySelector('p')!.textContent).toBe('문지호님께 갈 카톡')
+  })
+
   it('AC-11317.1 오른쪽 미리 보기: `{이름}님께 갈 카톡`과 채운 글(예정일은 시각 없이)', () => {
-    const body = DEFAULT_TEMPLATES.find((t) => t.id === 'inj')!.body
-    const { container } = render(<KakaoPickPreview row={ROWS[1]!} day="2026-12-15" body={body} clinic={{ name: '가나정형외과의원', tel: '0510000000' }} />)
+    const template = DEFAULT_TEMPLATES.find((t) => t.id === 'inj')!
+    const { container } = render(<KakaoPickPreview name="박민서" day="2026-12-15" template={template} clinic={{ name: '가나정형외과의원', tel: '0510000000' }} />)
     expect(screen.getByText('박민서님께 갈 카톡')).toBeTruthy()
     expect(container.textContent).toContain('안녕하세요 박민서님, 가나정형외과의원입니다.\n\n주사 치료 예정일을 알려 드립니다.\n\n▶ 예정일: 12월 15일 (화)\n\n시간을 정하시려면 051-000-0000로 전화 주세요.')
   })

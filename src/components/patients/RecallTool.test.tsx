@@ -6,7 +6,7 @@ import { DEFAULT_TEMPLATES as KAKAO_TEMPLATES } from '@/lib/kakao/template'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { fillClinic, fillTemplate, NO_CLINIC_INFO, type ClinicInfo } from '@/lib/patientMessages/fill'
 import { REVISIT_DEFAULTS, type ClosedInfo } from '@/lib/patients/revisit'
-import { addOne, listDayPeople } from '@/lib/storage/kakao'
+import { addLate } from '@/lib/storage/kakao'
 import type { RecallCoverage, RecallFilters, RecallRow, RecallView } from '@/types/patients'
 import { filterRecall } from '@/workers/patients/jobs'
 import type { KakaoSetup } from './KakaoPanel'
@@ -14,7 +14,8 @@ import { RecallTool } from './RecallTool'
 import type { ToolReply, ToolRequest } from './usePatientsWorker'
 import type { RevisitSettings } from './useRevisitSettings'
 
-// 정기 주사 문자 명단 도구(AC-612.1~612.4, 목업 rcTool). 가짜 Worker: filter는 진짜 filterRecall로 답하고(화면은 거르지 않는다), mark 답은 시험이 정한다.
+// 정기 주사 문자 명단 도구(AC-612.1~612.4, 목업 rcTool · spec kakao-alimtalk REQ-11321, 시안 ?s=pick|pickon|picksend|pickdone).
+// 가짜 Worker: filter는 진짜 filterRecall로 답하고(화면은 거르지 않는다), 표시(recall-mark) 답은 시험이 정한다.
 // 이름·전화는 모두 지어낸 것이다
 
 const sb = vi.hoisted(() => ({ result: { data: [] as unknown[] | null, error: null as unknown }, reads: 0, gate: null as Promise<void> | null }))
@@ -42,17 +43,20 @@ vi.mock('./saveFile', () => ({
   },
 }))
 
-// [카톡 보내기](spec kakao-alimtalk REQ-11317)의 저장 층. 요청 글자 전체는 KakaoPanel.test.tsx가 본다
-vi.mock('@/lib/storage/kakao', () => ({ addOne: vi.fn(), listDayPeople: vi.fn(), loadKakao: vi.fn() }))
+// [카톡 보내기](spec kakao-alimtalk REQ-11321)의 저장 층. 요청 글자 전체는 RecallKakao.test.tsx가 본다
+vi.mock('@/lib/storage/kakao', () => ({ addLate: vi.fn(), addOne: vi.fn(), listDayPeople: vi.fn(), loadKakao: vi.fn() }))
 
 // 환자 줄 부품을 비워 도구 몸통에 환자 값이 남지 않는지 본다
-const stub = vi.hoisted(() => ({ rows: false }))
+const stub = vi.hoisted(() => ({ rows: false, pickAll: null as ((on: boolean) => void) | null }))
 vi.mock('./rows/RecallRows', async (importOriginal) => {
   const real = await importOriginal<typeof import('./rows/RecallRows')>()
   const { createElement } = await import('react')
   return {
     ...real,
-    RecallRows: (props: Parameters<typeof real.RecallRows>[0]) => (stub.rows ? null : createElement(real.RecallRows, props)),
+    RecallRows: (props: Parameters<typeof real.RecallRows>[0]) => {
+      stub.pickAll = props.onPickAll
+      return stub.rows ? null : createElement(real.RecallRows, props)
+    },
   }
 })
 
@@ -142,7 +146,7 @@ function setup(options: SetupOptions = {}) {
   )
   const utils = render(element(options.active ?? true))
   const filters = () => posted.flatMap((m) => (m.type === 'filter' && m.tool === 'recall' ? [m.filters as RecallFilters] : []))
-  const marks = () => posted.flatMap((m) => (m.type === 'mark' ? [m] : []))
+  const marks = () => posted.flatMap((m) => (m.type === 'recall-mark' || m.type === 'mark' ? [m] : []))
   return {
     ...utils,
     posted,
@@ -169,13 +173,15 @@ function setupUser(writeText = vi.fn<(text: string) => Promise<void>>(async () =
 
 const button = (name: string) => screen.getByRole('button', { name })
 const mainTable = () => within(screen.getByRole('table'))
-const box = (name: string) => mainTable().getByRole('checkbox', { name: `${name} 연락함` }) as HTMLInputElement
+const box = (name: string) => mainTable().getByRole('checkbox', { name: `${name} 고르기` }) as HTMLInputElement
+const allBox = () => mainTable().getByRole('checkbox', { name: '아직 안 보낸 분 모두 고르기' }) as HTMLInputElement
 const shownNames = () =>
   mainTable()
     .getAllByRole('row')
     .slice(1)
     .map((tr) => tr.querySelectorAll('td')[2]?.textContent)
 const status = () => screen.getByRole('status').textContent
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 const from = () => screen.getByLabelText('시작 날짜') as HTMLInputElement
 const to = () => screen.getByLabelText('끝 날짜') as HTMLInputElement
 const pastBox = () => screen.getByRole('checkbox', { name: '지난 예정 포함' }) as HTMLInputElement
@@ -204,7 +210,7 @@ describe('AC-612.1 고르기', () => {
     setup()
     expect(screen.getByText('다음 예정일', { selector: 'span' })).toBeTruthy()
     expect(screen.getByText(HELP)).toBeTruthy()
-    expect(mainTable().getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['연락함', '종류', '이름', '전화', '마지막 주사', '다음 예정일', '상태', '근거 문구'])
+    expect(mainTable().getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['', '종류', '이름', '전화', '마지막 주사', '다음 예정일', '상태', '근거 문구', '보냄'])
   })
 
   it('AC-612.1 Worker가 거른 줄만 그린다: 30일 안 + 지난 줄이고, 먼 줄은 없다', () => {
@@ -253,10 +259,10 @@ describe('AC-612.1 고르기', () => {
     expect(shownNames()).toEqual(SHOWN)
   })
 
-  it('AC-612.1 머리 요약: 고른 줄 수와 아직 연락 안 한 수. 답이 오기 전에는 없다', () => {
+  it('AC-612.1 머리 요약: 줄 수와 아직 안 보낸 수. 답이 오기 전에는 없다', () => {
     const contacted = [ROWS[0]!, { ...ROWS[1]!, contacted: true }, ROWS[2]!, ROWS[3]!, ROWS[4]!]
     setup({ view: { ...VIEW, rows: contacted } })
-    expect(screen.getByTestId('head').textContent).toBe('4명 · 아직 연락 안 한 분 3명')
+    expect(screen.getByTestId('head').textContent).toBe('4명 · 아직 안 보낸 분 3명')
     cleanup()
     setup({ manualFilter: true })
     expect(screen.getByTestId('head').textContent).toBe('')
@@ -606,85 +612,169 @@ describe('AC-612.3 [문구 복사]', () => {
   })
 })
 
-describe('AC-612.3 [연락함]', () => {
-  const key = ROWS[0]!.key
+describe('AC-11321.1 · AC-11321.2 고르기와 띠 (spec kakao-alimtalk)', () => {
+  const GUIDE = '아래 명단에서 보낼 분을 고르세요'
 
-  it('AC-612.3 누르면 mark를 오늘 날짜로 보내고 답을 기다린다(체크는 답이 와야 바뀐다)', async () => {
+  it('AC-11321.2 안 골랐으면 안내와 흐린 [완료]뿐이고 눌러도 아무 일이 없다. 카톡알림을 안 켠 의원은 [카톡 보내기]가 없다', async () => {
     const { user } = setupUser()
     const t = setup()
-    await user.click(box('지난분'))
-    expect(t.marks()).toEqual([{ type: 'mark', key, on: true, today: TODAY }])
-    expect(box('지난분').getAttribute('aria-busy')).toBe('true')
-    expect(box('지난분').checked).toBe(false)
-    expect(screen.getAllByText('저장 중').length).toBeGreaterThan(0)
-
-    t.send({ type: 'marked', key, ok: true, counts: null })
-    expect(box('지난분').getAttribute('aria-busy')).toBeNull()
-    expect(box('지난분').checked).toBe(true)
-    expect(screen.getByTestId('head').textContent).toBe('4명 · 아직 연락 안 한 분 3명')
+    const bar = screen.getByText(GUIDE).parentElement!
+    expect(within(bar).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-disabled')])).toEqual([['완료', 'true']])
+    expect(before(button('문구 복사'), bar) && before(bar, screen.getByRole('table'))).toBe(true)
+    await user.click(button('완료'))
+    expect(t.marks()).toEqual([])
   })
 
-  it('AC-612.3 저장 답을 기다리는 그 줄은 다시 보내지 않고, 다른 줄은 잇따라 누를 수 있다', async () => {
+  it('AC-11321.1 · AC-11321.2 체크는 고르기일 뿐 저장하지 않는다. `N명 골랐어요`와 [고른 것 지우기]가 생긴다', async () => {
     const { user } = setupUser()
     const t = setup()
     await user.click(box('지난분'))
+    await user.click(box('이달분'))
+    const bar = screen.getByText('2명').parentElement!.parentElement!
+    expect(bar.textContent).toBe('2명 골랐어요고른 것 지우기완료')
+    expect(screen.queryByText(GUIDE)).toBeNull()
+    expect(button('완료').getAttribute('aria-disabled')).toBeNull()
+    expect([box('지난분').checked, box('오늘분').checked, box('이달분').checked]).toEqual([true, false, true])
+    expect(t.posted.filter((m) => m.type !== 'filter')).toEqual([])
+    await user.click(button('고른 것 지우기'))
+    expect(screen.getByText(GUIDE)).toBeTruthy()
+    expect(box('지난분').checked).toBe(false)
+  })
+
+  it('AC-11321.1 머리 체크는 아직 안 보낸 줄만 모두 고르고, 다시 누르면 푼다', async () => {
+    const { user } = setupUser()
+    setup({ view: { ...VIEW, rows: [...ROWS.slice(0, 2), { ...ROWS[2]!, contacted: true, contactedOn: '2026-11-01' }] } })
+    await user.click(allBox())
+    expect([box('지난분').checked, box('오늘분').checked, box('이달분').checked]).toEqual([true, true, false])
+    expect(screen.getByText('2명')).toBeTruthy()
+    await user.click(allBox())
+    expect(screen.getByText(GUIDE)).toBeTruthy()
+  })
+
+  it('AC-11321.2 고른 뒤 기간을 바꿔 안 보이게 된 분은 세지도 표시하지도 않는다(보이는 분만). 되돌리면 다시 골라져 있다', async () => {
+    const { user } = setupUser()
+    const t = setup()
     await user.click(box('지난분'))
     await user.click(box('오늘분'))
-    expect(t.marks().map((m) => m.key)).toEqual([key, ROWS[1]!.key])
+    await user.click(pastBox())
+    expect(screen.getByText('1명')).toBeTruthy()
+    await user.click(button('완료'))
+    expect(t.marks()).toMatchObject([{ keys: [ROWS[1]!.key] }])
+    await user.click(pastBox())
+    expect(box('지난분').checked).toBe(true)
   })
+})
 
-  it('AC-612.3 끄는 것도 같은 길이다', async () => {
+describe('AC-11321.3 [완료] · [되돌리기] (spec kakao-alimtalk)', () => {
+  const [PAST, NOW] = [ROWS[0]!.key, ROWS[1]!.key]
+  const FAILED = '보냄을 저장하지 못했어요. 다시 눌러 주세요.'
+  const doneText = () => screen.queryByText(/명을 보냄으로 표시했어요$/)?.textContent ?? null
+  beforeEach(() => {
+    // 명단을 읽은 날(11월 4일) 다음 날에 누른다
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${TOMORROW}T09:00:00+09:00`))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  async function pickTwo(options: SetupOptions = {}) {
     const { user } = setupUser()
-    const t = setup({ view: { ...VIEW, rows: [{ ...ROWS[0]!, contacted: true }] } })
+    const t = setup(options)
     await user.click(box('지난분'))
-    expect(t.marks()).toEqual([{ type: 'mark', key, on: false, today: TODAY }])
-    t.send({ type: 'marked', key, ok: true, counts: null })
-    expect(box('지난분').checked).toBe(false)
+    await user.click(box('오늘분'))
+    return { t, user }
+  }
+
+  it('AC-11321.3 [완료]는 고른 줄을 저장 한 번에 누른 날(한국 날짜)로 보내고, 답이 다 오면 `11월 5일 보냄` · 고르기 풀림 · 안내다', async () => {
+    const { t, user } = await pickTwo()
+    await user.click(button('완료'))
+    await user.click(button('완료'))
+    expect(t.marks()).toEqual([{ type: 'recall-mark', keys: [PAST, NOW], on: true, today: TOMORROW }])
+    expect(button('완료').getAttribute('aria-busy')).toBe('true')
+    t.send({ type: 'marked', key: PAST, ok: true, counts: null })
+    expect(mainTable().queryByText('11월 5일 보냄')).toBeNull()
+    t.send({ type: 'marked', key: NOW, ok: true, counts: null })
+    expect(mainTable().getAllByText('11월 5일 보냄')).toHaveLength(2)
+    expect([box('지난분').checked, box('오늘분').checked]).toEqual([false, false])
+    expect(doneText()).toBe('2명을 보냄으로 표시했어요')
+    expect(screen.getByTestId('head').textContent).toBe('4명 · 아직 안 보낸 분 2명')
+    // 다시 고르면 안내는 지운다
+    await user.click(box('이달분'))
+    expect(doneText()).toBeNull()
   })
 
-  it('AC-612.3 저장이 실패하면 그 줄에 오류 번호를 보이고 체크는 그대로다. 다시 누르면 오류 줄이 지워진다', async () => {
+  it('AC-11321.3 저장이 실패하면 고르기를 둔 채 글과 오류 번호다. 다시 누르면 지워지고, 된 줄만 고르기가 풀린다', async () => {
+    const { t, user } = await pickTwo()
+    await user.click(button('완료'))
+    t.send({ type: 'marked', key: PAST, ok: false, code: 'E-STORE-FAILED', counts: null })
+    t.send({ type: 'marked', key: NOW, ok: false, counts: null })
+    expect(screen.getByText(FAILED)).toBeTruthy()
+    expect(screen.getByText('오류 번호 E-STORE-FAILED')).toBeTruthy()
+    expect([box('지난분').checked, box('오늘분').checked]).toEqual([true, true])
+    await user.click(button('완료'))
+    expect(screen.queryByText(FAILED)).toBeNull()
+    t.send({ type: 'marked', key: PAST, ok: true, counts: null })
+    t.send({ type: 'marked', key: NOW, ok: false, code: 'E-BRIDGE-REJECTED', counts: null })
+    expect([box('지난분').checked, box('오늘분').checked]).toEqual([false, true])
+    expect(screen.getByText('오류 번호 E-BRIDGE-REJECTED')).toBeTruthy()
+  })
+
+  it('AC-11321.3 1,000명이 넘으면 1,000명씩 나눠 보내고 답을 다 받은 뒤 한 번에 알린다', async () => {
     const { user } = setupUser()
-    const t = setup()
-    await user.click(box('지난분'))
-    t.send({ type: 'marked', key, ok: false, code: 'E-STORE-FAILED', counts: null })
-    expect(box('지난분').checked).toBe(false)
-    expect(mainTable().getByText('오류 번호 E-STORE-FAILED')).toBeTruthy()
-
-    await user.click(box('지난분'))
-    expect(t.marks()).toHaveLength(2)
-    expect(mainTable().queryByText('오류 번호 E-STORE-FAILED')).toBeNull()
+    const rows = Array.from({ length: 1001 }, (_, i) => row(`분${i}`, TODAY, '오늘'))
+    stub.rows = true // 표 1,001줄은 그리지 않고 머리 체크가 부르는 길만 쓴다
+    const t = setup({ view: { ...VIEW, rows } })
+    act(() => stub.pickAll!(true))
+    await user.click(button('완료'))
+    expect(t.marks().map((m) => (m.type === 'recall-mark' ? m.keys.length : 0))).toEqual([1000, 1])
+    for (const { key } of rows.slice(0, 1000)) t.send({ type: 'marked', key, ok: true, counts: null })
+    expect(doneText()).toBeNull()
+    t.send({ type: 'marked', key: rows[1000]!.key, ok: true, counts: null })
+    expect(doneText()).toBe('1001명을 보냄으로 표시했어요')
   })
 
-  it('AC-612.3 답에 번호가 없어도 실패는 실패다', async () => {
+  it('AC-11321.3 [되돌리기]는 그 줄의 표시만 지운다. 답을 기다리는 동안 다시 보내지 않고, 실패하면 그 줄에 오류 번호다', async () => {
     const { user } = setupUser()
-    const t = setup()
-    await user.click(box('지난분'))
-    t.send({ type: 'marked', key, ok: false, counts: null })
-    expect(mainTable().getByText('오류 번호 E-STORE-FAILED')).toBeTruthy()
+    const sentRow = { ...ROWS[0]!, contacted: true, contactedOn: '2026-11-01' }
+    const t = setup({ view: { ...VIEW, rows: [sentRow, ROWS[1]!] } })
+    const undo = () => button('지난분 보냄 되돌리기')
+    await user.click(undo())
+    expect(t.marks()).toEqual([{ type: 'recall-mark', keys: [PAST], on: false, today: TOMORROW }])
+    expect(mainTable().getByText('저장 중')).toBeTruthy()
+    t.send({ type: 'marked', key: PAST, ok: false, code: 'E-STORE-FAILED', counts: null })
+    expect(mainTable().getByText(FAILED)).toBeTruthy()
+    expect(mainTable().getByText('11월 1일 보냄')).toBeTruthy()
+    await user.click(undo())
+    expect(mainTable().queryByText(FAILED)).toBeNull()
+    t.send({ type: 'marked', key: PAST, ok: true, counts: null })
+    expect(mainTable().queryByText('11월 1일 보냄')).toBeNull()
+    expect(screen.getByTestId('head').textContent).toBe('2명 · 아직 안 보낸 분 2명')
   })
 
-  it('AC-612.3 이 도구가 보내지 않은 줄(F/U)의 답은 상관없다', () => {
+  it('AC-11321.3 이 도구가 보내지 않은 줄(F/U · 리비짓)의 답은 상관없다', () => {
     const t = setup()
     t.send({ type: 'marked', key: 'f|1|2|2026-11-05', ok: false, code: 'E-STORE-FAILED', counts: null })
+    t.send({ type: 'marked', key: `v|${PAST}`, ok: true, counts: null })
     expect(screen.queryByText('오류 번호 E-STORE-FAILED')).toBeNull()
+    expect(doneText()).toBeNull()
   })
 
-  it('AC-612.3 연락 표시는 브라우저 저장소에 두지 않는다', async () => {
+  it('AC-11321.3 표시는 브라우저 저장소에 두지 않는다', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
-    const { user } = setupUser()
-    const t = setup()
-    await user.click(box('지난분'))
-    t.send({ type: 'marked', key, ok: true, counts: null })
+    const { t, user } = await pickTwo()
+    await user.click(button('완료'))
+    for (const key of [PAST, NOW]) t.send({ type: 'marked', key, ok: true, counts: null })
     expect(setItem).not.toHaveBeenCalled()
     setItem.mockRestore()
   })
 })
 
 describe('AC-612.4 빈 상태·저장 실패', () => {
-  it('AC-612.4 대상이 없으면 빈 상태 글을 표와 휴대폰 줄에 보인다', () => {
+  it('AC-612.4 대상이 없으면 표에 빈 상태 글을 보이고 고르기 띠는 없다', () => {
     setup({ view: { ...VIEW, rows: [] } })
-    expect(screen.getAllByText(EMPTY)).toHaveLength(2)
-    expect(screen.getByTestId('head').textContent).toBe('0명 · 아직 연락 안 한 분 0명')
+    expect(screen.getAllByText(EMPTY)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '완료' })).toBeNull()
+    expect(screen.getByTestId('head').textContent).toBe('0명 · 아직 안 보낸 분 0명')
   })
 
   it('AC-612.4 Worker 답이 오기 전에는 지어낸 줄도 빈 상태 글도 없다', () => {
@@ -754,7 +844,6 @@ const excelButton = () => button('엑셀로 받기')
 const revisitButton = () => screen.queryByRole('button', { name: '리비짓 캘린더용 엑셀' })
 const panel = () => screen.queryByRole('region', { name: '리비짓 캘린더용 엑셀' })
 const excels = (posted: ToolRequest[]) => posted.flatMap((m) => (m.type === 'excel' ? [m] : []))
-const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
 describe('AC-9601 [엑셀로 받기] (spec patients-excel)', () => {
   it('AC-9601.1 [명단 복사]·[번호 복사] 묶음 다음 새 묶음에 [엑셀로 받기]가 있고, 그다음 묶음이 [문구 복사]다', () => {
@@ -909,59 +998,63 @@ const KAKAO: KakaoSetup = {
 const kakaoButton = () => screen.queryByRole('button', { name: '카톡 보내기' })
 const kakaoPanel = () => screen.queryByRole('region', { name: '카톡 보내기' })
 
-describe('AC-11317 [카톡 보내기] (spec kakao-alimtalk)', () => {
-  const KAKAO_VIEW: RecallView = {
-    rows: [
-      row('문지호', TOMORROW, '1일 남음', { chart: '412', phone: '010-0000-3301', last: '2026-05-05' }),
-      row('오지환', TOMORROW, '1일 남음', { chart: '1290', phone: '010-0000-3307' }),
-      row('이달분', '2026-11-20', '16일 남음', { chart: '9', phone: '010-0000-3309' }),
-    ],
-    coverage: COVERAGE,
-  }
+describe('AC-11321.4 [카톡 보내기] (spec kakao-alimtalk)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(`${TODAY}T14:20:00+09:00`))
-    vi.mocked(listDayPeople).mockReset().mockResolvedValue({ appts: ['1290'], made: [] })
-    vi.mocked(addOne).mockReset().mockResolvedValue({ made: 1, appt: 0, again: 0 })
+    vi.mocked(addLate).mockReset().mockResolvedValue({ made: 2, appt: 0, again: 0 })
   })
   afterEach(() => {
     vi.useRealTimers()
   })
+  const VIEW_2: RecallView = { ...VIEW, rows: [{ ...ROWS[0]!, chart: '1' }, { ...ROWS[1]!, chart: '2' }, { ...ROWS[2]!, chart: '3' }] }
 
-  it('AC-11317.1 카톡알림을 안 켠 의원(kakao 없음)은 단추도 칸도 없다', () => {
-    const t = setup({ revisit: REVISIT_ON })
-    expect(kakaoButton()).toBeNull()
-    expect(t.container.textContent).not.toContain('카톡 보내기')
-    expect(listDayPeople).not.toHaveBeenCalled()
-  })
-
-  it('AC-11317.1 켠 의원은 [리비짓 캘린더용 엑셀] 바로 뒤에 있고, 누르면 단추 줄 아래 · 표 위에 `주사` · `근거` 칸이 있는 표가 펼쳐진다', async () => {
+  it('AC-11321.2 켠 의원은 [완료] 앞에 있고, 안 골랐으면 흐리고 눌리지 않는다', async () => {
     const { user } = setupUser()
-    setup({ revisit: REVISIT_ON, kakao: KAKAO, view: KAKAO_VIEW })
-    expect(kakaoButton()!.previousElementSibling).toBe(revisitButton())
+    setup({ revisit: REVISIT_ON, kakao: KAKAO, view: VIEW_2 })
+    expect(kakaoButton()!.nextElementSibling).toBe(button('완료'))
+    expect([kakaoButton()!.getAttribute('aria-disabled'), kakaoButton()!.getAttribute('aria-expanded')]).toEqual(['true', 'false'])
+    await user.click(kakaoButton()!)
+    await user.click(box('지난분'))
     expect(kakaoPanel()).toBeNull()
-    const list = screen.getByRole('table')
-    await user.click(kakaoButton()!)
-    await flush()
-    expect(kakaoButton()!.getAttribute('aria-expanded')).toBe('true')
-    expect(before(kakaoButton()!, kakaoPanel()!)).toBe(true)
-    expect(before(kakaoPanel()!, list)).toBe(true)
-    const region = within(kakaoPanel()!)
-    expect(region.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['고르기', '받는 분', '휴대폰', '주사', '문구', '근거'])
-    expect(region.getByText('6개월마다 · 마지막 5월 5일')).toBeTruthy()
-    expect(region.getByText('예약 있음 · 예약 안내에 있어요')).toBeTruthy()
   })
 
-  it('AC-11317.4 문구는 늘 주사 예정일 안내(inj)이고, 보내도 명단의 연락함 표시는 바꾸지 않는다', async () => {
+  it('AC-11321.4 고르고 누르면 띠 아래 · 표 위에 칸이 펼쳐지고, 고른 분이 바뀌면 따라가며 모두 풀면 닫힌다', async () => {
     const { user } = setupUser()
-    const t = setup({ kakao: KAKAO, view: KAKAO_VIEW })
+    setup({ kakao: KAKAO, view: VIEW_2 })
+    await user.click(box('지난분'))
     await user.click(kakaoButton()!)
+    expect(kakaoButton()!.getAttribute('aria-expanded')).toBe('true')
+    expect(before(kakaoButton()!, kakaoPanel()!) && before(kakaoPanel()!, screen.getByRole('table'))).toBe(true)
+    expect(within(kakaoPanel()!).getByRole('button', { name: '1명 지금 보내기' })).toBeTruthy()
+    await user.click(box('이달분'))
+    expect(kakaoPanel()!.textContent).toContain('예정일이 지난 분 1명 · 앞으로 오실 분 1명')
+    await user.click(button('고른 것 지우기'))
+    expect(kakaoPanel()).toBeNull()
+  })
+
+  it('AC-11321.5 보내도 `보냄` 표시는 저절로 적지 않고 고르기는 그대로다. [완료]를 누르면 칸이 닫힌다', async () => {
+    const { user } = setupUser()
+    const t = setup({ kakao: KAKAO, view: VIEW_2 })
+    await user.click(box('지난분'))
+    await user.click(box('오늘분'))
+    await user.click(kakaoButton()!)
+    await user.click(within(kakaoPanel()!).getByRole('button', { name: '2명 지금 보내기' }))
     await flush()
-    await user.click(within(kakaoPanel()!).getByRole('button', { name: '1명 오늘 20:00에 보내기' }))
-    await flush()
-    expect(vi.mocked(addOne).mock.calls).toEqual([[TOMORROW, 'pre', [{ chart: '412', template: 'inj' }]]])
+    expect(vi.mocked(addLate).mock.calls).toEqual([
+      [
+        { when: 'now' },
+        [
+          { chart: '1', day: '2026-10-30', template: 'late' },
+          { chart: '2', day: TODAY, template: 'inj' },
+        ],
+      ],
+    ])
     expect(t.marks()).toEqual([])
-    const contacted = screen.getAllByRole('checkbox', { name: / 연락함$/ }) as HTMLInputElement[]
-    expect(contacted.filter((one) => one.checked)).toEqual([])
+    expect([box('지난분').checked, box('오늘분').checked]).toEqual([true, true])
+    await user.click(button('완료'))
+    for (const key of [ROWS[0]!.key, ROWS[1]!.key]) t.send({ type: 'marked', key, ok: true, counts: null })
+    expect(kakaoPanel()).toBeNull()
+    expect(kakaoButton()!.getAttribute('aria-expanded')).toBe('false')
   })
 })

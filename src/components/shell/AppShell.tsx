@@ -12,7 +12,7 @@ import { HospitalBrand } from './HospitalBrand'
 import { KstClock } from './KstClock'
 import type { MenuPath } from './menu'
 import { OpenTabsAnswer } from './OtherTabsLine'
-import { RoleProvider } from './role'
+import { HiddenTabsProvider, RoleProvider } from './role'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 import { ViewBand, ViewCookieSync } from './ViewBand'
@@ -41,7 +41,7 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // desk가 없거나 거짓이면 지금 그대로다(감싸개 없음)
 // 관리자만 보는 탭(hiddenTabs, multi-admin AC-7706.3·AC-7706.4): 레이아웃이 관리자가 아닌 원장·데스크에게 넘긴다. 탭 띠·[더보기]에서 빼고(TabBar),
 // 숨긴 탭이 있을 때만 TabGate가 본문을 감싸 숨긴 탭 주소를 /dashboard로 보낸다. 데스크 첫 화면은 DeskGate가 숨기지 않은 첫 데스크 탭으로 정한다.
-// 없거나 비면 지금 그대로다(TabGate 없음)
+// 없거나 비면 지금 그대로다(TabGate 없음). 본문도 이 목록을 안다(HiddenTabsProvider → useHiddenTabs, kakao-alimtalk AC-11301.1: 환자 탭 도구 줄의 카톡알림)
 // 다른 의원 보기(viewing, admin-view REQ-8006, design.md '앱 틀'): 레이아웃이 관리자가 이 브라우저에서 보는 의원을 넘긴다. 있으면
 // ① 붙는 묶음 맨 위 띠(ViewBand — 관리자 화면 /admin·/admin/compare에서는 그리지 않는다) ② 머리 이름 = 보는 의원(계정 메뉴는 내 메일·내 의원 그대로)
 // ③ 탭 띠·[더보기]에서 예약·환자·청구를 뺀다(VIEW_HIDDEN_TABS, [더보기] 안 다른 탭은 그대로) ④ 본문은 ViewGate(그 세 주소는 /dashboard로,
@@ -128,7 +128,9 @@ export function AppShell({
         tabIndex={-1}
         className={viewing ? `${MAIN_CLASS} group-has-[[data-view-band]]/app:scroll-mt-36.75` : MAIN_CLASS}
       >
-        <div className="mx-auto w-full max-w-7xl px-6 pt-6 lg:group-has-[[data-wide-page]]/app:max-w-none pb-12 max-md:px-4 max-md:pt-4 max-md:pb-8 print:p-0">{body}</div>
+        <div className="mx-auto w-full max-w-7xl px-6 pt-6 lg:group-has-[[data-wide-page]]/app:max-w-none pb-12 max-md:px-4 max-md:pt-4 max-md:pb-8 print:p-0">
+          <HiddenTabsProvider hidden={hiddenTabs}>{body}</HiddenTabsProvider>
+        </div>
       </main>
     </div>
   )

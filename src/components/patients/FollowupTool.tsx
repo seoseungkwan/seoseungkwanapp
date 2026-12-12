@@ -391,7 +391,7 @@ export function FollowupTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
-      {kakao && kakaoOpen && <KakaoPanel tool="followup" view={view} today={today} kakao={kakao} />}
+      {kakao && kakaoOpen && <KakaoPanel view={view} today={today} kakao={kakao} />}
 
       {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
       {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} />}

@@ -35,8 +35,9 @@ import type { RevisitSettings } from './useRevisitSettings'
 // 읽었을 때(ready·saved)만 넘기고, 아니면 null이라 리비짓 칸은 일요일만 쉬는 날로 본다(design.md 3-5·5절)
 // 구글 예약 명단(spec revisit-gcal)은 '리비짓 사용'이 켜진 의원만이고, 처음 열 때 만들어 그 뒤로는 숨기기만 한다(넣을 날짜·고친 값이 남는다, AC-9001.5).
 // 전화번호를 F/U 읽기에서 찾으므로 F/U를 읽는 동안·실패면 그 머리로 F/U 읽는 중 줄·오류 카드를 그린다(AC-9001.4). 처음 열면 장기 미방문 읽기도 함께 시작한다(useBitList)
+// 카톡알림 도구(spec kakao-alimtalk AC-11301.5)도 이 화면 밖(PatientsEntry)에 있다. 그동안 이 화면은 숨은 채 남아 명단을 다시 읽지 않는다
 
-type ListTool = Exclude<PatientsTool, 'messages'>
+type ListTool = Exclude<PatientsTool, 'messages' | 'kakao'>
 // 들어올 때 함께 읽는 두 도구(usePatientsWorker)
 type EntryTool = 'followup' | 'recall'
 
@@ -212,7 +213,7 @@ function CountsFailedLine({ code, onRetry }: { code: string; onRetry(): void }) 
   )
 }
 
-// 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구는 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다.
+// 지금 도구의 불러오는 중·오류·빈 자리. 문자 문구·카톡알림은 이 화면이 그리지 않고, 비트 명단 두 도구는 BitState가 그린다.
 // 구글 예약 명단은 F/U 읽기를 기다린다: 머리는 구글 예약 명단, 진행·번호는 F/U(AC-9001.4)
 function ToolState({ tool, load }: { tool: PatientsTool; load: PatientsWorkerApi }) {
   if (tool === 'gcal') {
@@ -258,7 +259,7 @@ export function PatientsScreen({
     return { settings: revisitSettings, closed }
   }, [clinicView, revisitSettings])
   // [카톡 보내기](spec kakao-alimtalk REQ-11317 · 11318): 카톡알림을 켠 의원의 F/U · 정기 주사 · 장기 미방문만
-  const kakao = useKakaoSetup({ name: clinicView.name, tel: clinicView.profile.phone })
+  const kakao = useKakaoSetup({ name: clinicView.name, tel: clinicView.profile.phone }, tool === 'kakao')
   // 구글 예약 명단: '리비짓 사용'이 켜진 의원만. 처음 열 때 만들고 그 뒤로는 숨기기만 한다
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
   const [gcalOpened, setGcalOpened] = useState(tool === 'gcal')
@@ -268,7 +269,7 @@ export function PatientsScreen({
   const lapsedSettled = lapsed.phase === 'ready' || lapsed.phase === 'failed' || lapsed.phase === 'old-helper'
   return (
     <>
-      {upload.error && <CountsFailedLine code={upload.error} onRetry={upload.retry} />}
+      {upload.error && tool !== 'kakao' && <CountsFailedLine code={upload.error} onRetry={upload.retry} />}
       {/* 명단 도구는 다 읽은 뒤에는 다른 도구로 가도 살아 있다(숨기기만): 고른 기간·늦게 온 저장 답·오류 줄을 잃지 않는다 */}
       {followup && (
         <ToolSlot tool="followup" hidden={tool !== 'followup'}>

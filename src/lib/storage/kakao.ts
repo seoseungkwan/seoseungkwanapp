@@ -5,10 +5,10 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { KakaoKindMap, KakaoMode, KakaoMsg, KakaoReplyOf, KakaoSettings, KakaoSmsType, KakaoStage, KakaoState, KakaoTemplate } from '@/types/kakao'
 
 // 카톡알림 저장 층(spec kakao-alimtalk design.md 3-2 · 3-3, ADR-075). 브라우저 → Supabase, 권한은 RLS와 정의자 함수가 막는다(ADR-004).
-// 표 kakao_settings · kakao_templates · kakao_msgs는 읽기, 쓰기는 원장의 설정 여섯 칸 · 문구 칸과 정해 둔 함수 아홉뿐이다
-// (migration 20261212100000_kakao_alimtalk.sql). 어느 병원인지는 DB가 고른다 — 병원 id를 거르지도 보내지도 않는다.
+// 표 kakao_settings · kakao_templates · kakao_msgs는 읽기, 쓰기는 원장의 설정 여섯 칸 · 문구 칸과 정해 둔 함수 열뿐이다
+// (migration 20261212100000_kakao_alimtalk.sql · 20261212120000_kakao_late.sql). 어느 병원인지는 DB가 고른다 — 병원 id를 거르지도 보내지도 않는다.
 // 서버로 가는 몸통은 정해 둔 칸만 골라 새로 만든다({ ...받은 값 } 금지): 전화번호 · 생일 · 원장님이 쓴 말 · 열쇠가 실릴 자리가 없고,
-// 환자 탭에서 만드는 줄(addOne)은 이름도 없이 차트번호 · 문구 id뿐이다(AC-11317.3 · AC-11319.3). 값이 틀리면 보내지 않고 failed다.
+// 환자 탭에서 만드는 줄(addOne · addLate)은 이름도 없이 차트번호 · 예정일 · 문구 id뿐이다(AC-11317.3 · AC-11319.3 · AC-11321.5). 값이 틀리면 보내지 않고 failed다.
 // 읽은 줄은 모양을 믿지 않는다: 틀린 줄은 빼고, 틀린 설정 줄은 '안 켠 의원'(null)으로 보이지 않게 failed다.
 // 실패는 KakaoStorageError(종류만: offline · failed)다. DB가 준 글은 싣지 않는다
 
@@ -35,6 +35,8 @@ export type KakaoTemplateDraft = { id: string | null } & Pick<KakaoTemplate, 'na
 export type KakaoDayPeople = { appts: string[]; made: { chart: string; dueAt: string }[] }
 /** 환자 탭에서 보낼 때: 전날 시각 · 당일 시각 · 지금 */
 export type KakaoWhen = 'pre' | 'day' | 'now'
+/** 정기 주사에서 보낼 때: 지금, 또는 그날(오늘 · 내일)의 전날 시각 · 당일 시각 */
+export type KakaoSend = { when: 'now' } | { when: 'pre' | 'day'; day: string }
 /** 만든 수 · 예약이 있어 뺀 수 · 이미 있어 뺀 수 */
 export type KakaoAdded = { made: number; appt: number; again: number }
 /** 차지한 줄과 그 문구 글 */
@@ -66,7 +68,7 @@ const CODE = /^E-[A-Z0-9-]{1,40}$/
 const TIME = /^\d{2}:\d{2}$/
 const SOLAPI_ID_MAX = 60
 const MODES: readonly KakaoMode[] = ['rec', 'me']
-const STAGES: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'test']
+const STAGES: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test']
 const STATES: readonly KakaoState[] = ['wait', 'going', 'rec', 'sent', 'arrived', 'fail', 'unsure', 'late', 'held', 'cancel', 'skip']
 const TYPES: readonly KakaoSmsType[] = ['SMS', 'LMS']
 const WHENS: readonly KakaoWhen[] = ['pre', 'day', 'now']
@@ -317,6 +319,17 @@ export async function saveKakaoTemplate(draft: KakaoTemplateDraft): Promise<Kaka
       ? client.from(TEMPLATES).insert({ id: newTemplateId(), ...row }).select(TEMPLATE_COLUMNS)
       : client.from(TEMPLATES).update(row).eq('id', id).select(TEMPLATE_COLUMNS),
   )
+  return savedTemplate(rows)
+}
+
+/** 미리 보기의 [문구 고치기]: 있는 문구의 글 칸만 보낸다. 이름 · 솔라피 번호 · 차례는 그 사이 다른 PC가 바꾼 값 그대로다(AC-11322.2) */
+export async function saveKakaoBody(id: string, body: string): Promise<KakaoTemplate> {
+  // 이름은 보내지 않는다(검사에만 쓰는 자리 글)
+  if (!isTemplateId(id) || checkTemplate({ name: '이름', body }) !== null) throw failed()
+  return savedTemplate(await sendList((client) => client.from(TEMPLATES).update({ body }).eq('id', id).select(TEMPLATE_COLUMNS)))
+}
+
+function savedTemplate(rows: readonly unknown[]): KakaoTemplate {
   const saved = rows.length === 1 ? toTemplate(rows[0]) : null
   if (saved === null) throw failed()
   return saved
@@ -344,10 +357,23 @@ export async function afterSave(apptId: string, confirm: boolean, skipped: reado
 export async function addOne(day: string, when: KakaoWhen, items: readonly { chart: string; template: string }[]): Promise<KakaoAdded> {
   const rows = items.map(({ chart, template }) => ({ chart: chart.trim(), template }))
   if (!isDay(day) || !isOneOf(WHENS, when) || rows.length === 0 || !rows.every((row) => CHART.test(row.chart) && TEMPLATE_ID.test(row.template))) throw failed()
+  return addChunks(rows, (client, chunk) => client.rpc('kakao_add_one', { p_day: day, p_when: when, p_items: chunk }))
+}
+
+/** 정기 주사 명단에서 고른 분의 보낼 줄 만들기(AC-11321.5). 차트번호 · 예정일 · 문구 id만 보낸다. 예정일이 지난 분은 DB가 단계 late로 만든다 */
+export async function addLate(to: KakaoSend, items: readonly { chart: string; day: string; template: string }[]): Promise<KakaoAdded> {
+  const rows = items.map(({ chart, day, template }) => ({ chart: chart.trim(), day, template }))
+  const at = to.when === 'now' ? null : to.day
+  if (!isOneOf(WHENS, to.when) || !(at === null || isDay(at)) || rows.length === 0 || !rows.every((row) => CHART.test(row.chart) && isDay(row.day) && TEMPLATE_ID.test(row.template))) throw failed()
+  return addChunks(rows, (client, chunk) => client.rpc('kakao_add_late', { p_send: at, p_when: to.when, p_items: chunk }))
+}
+
+/** 200명씩 나눠 부르고 답을 더한다 */
+async function addChunks<T>(rows: readonly T[], call: (client: Client, chunk: T[]) => ReturnType<Client['rpc']>): Promise<KakaoAdded> {
   const sum: KakaoAdded = { made: 0, appt: 0, again: 0 }
   for (let at = 0; at < rows.length; at += ADD_CHUNK) {
     const chunk = rows.slice(at, at + ADD_CHUNK)
-    const data = await send((client) => client.rpc('kakao_add_one', { p_day: day, p_when: when, p_items: chunk }))
+    const data = await send((client) => call(client, chunk))
     if (!isRecord(data) || !isInt(data.made, 0, ADD_CHUNK) || !isInt(data.appt, 0, ADD_CHUNK) || !isInt(data.again, 0, ADD_CHUNK)) throw failed()
     sum.made += data.made
     sum.appt += data.appt

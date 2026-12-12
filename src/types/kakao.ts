@@ -4,7 +4,7 @@
 /** 보내기 방식: 기록만 남기기 · 내 번호로만 보내기. '환자에게 보내기'는 시험판에 없다(DB도 둘만 받는다) */
 export type KakaoMode = 'rec' | 'me'
 /** 확정 안내 · 전날 안내 · 당일 안내 · 환자 탭에서 만든 예정일 안내 · 시험 문자 */
-export type KakaoStage = 'ok' | 'pre' | 'day' | 'one' | 'test'
+export type KakaoStage = 'ok' | 'pre' | 'day' | 'one' | 'late' | 'test'
 export type KakaoState = 'wait' | 'going' | 'rec' | 'sent' | 'arrived' | 'fail' | 'unsure' | 'late' | 'held' | 'cancel' | 'skip'
 export type KakaoSmsType = 'SMS' | 'LMS'
 

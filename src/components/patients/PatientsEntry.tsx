@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
-import { useBridge } from '@/components/claim/useBridge'
+import { useEffect, useState } from 'react'
+import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { Icon } from '@/components/common/Icon'
+import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
+import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { BridgeState } from '@/types/bridge'
@@ -11,7 +13,7 @@ import { CountsOnly } from './CountsOnly'
 import { MessagesTool } from './MessagesTool'
 import { ConnectingView, PatientsScreen, ToolSlot } from './PatientsScreen'
 import { ToolRow } from './ToolRow'
-import { PATIENTS_TOOLS, toolHref, type PatientsTool } from './tools'
+import { PATIENTS_TOOLS, toolHref, type KakaoAt, type PatientsTool } from './tools'
 import { usePatientsWorkerObject } from './usePatientsWorker'
 import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 
@@ -24,6 +26,8 @@ import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 // '리비짓 사용'이 켜진 의원(읽음·enabled)만 도구 줄에 구글 예약 명단이 있고, 아니면(읽는 중·못 읽음·줄 없음) ?tool=gcal도 F/U 명단으로 그린다(AC-9001.1·9001.2).
 // 문자 문구 도구는 환자 정보가 없어 어느 상태에서나 자기 자리다(AC-613.5). 그래서 이 연결 갈래 밖에 하나만 둔다: 고치는 동안 연결 상태가 바뀌거나 다른 도구로 갔다 와도
 // 다시 만들어지지 않아 고친 글을 잃지 않는다. 처음 열 때 만들고(열지 않으면 문구를 읽지 않는다) 그 뒤로는 숨기기만 한다
+// 카톡알림 도구(spec kakao-alimtalk AC-11301.5)도 어느 상태에서나 열리지만, 확장이 연결 하나만 받으므로 명단이 쥔 통로와 환자 Worker를 함께 쓴다 → Connected 안에 있다.
+// 여는 동안 명단 화면은 숨은 채 남고(다시 읽지 않는다), 카톡알림은 떠나면 뗀다(1분마다 읽기가 뒤에서 돌지 않게). 카톡알림이 숨겨진 원장에게는 도구 줄에 없고 ?tool=kakao도 F/U 명단이다(AC-11301.1)
 
 type Reason = 'no-helper' | 'update' | 'disconnected'
 
@@ -42,8 +46,7 @@ const REASON_OF: Partial<Record<BridgeState, Reason>> = {
 }
 
 const TOOL_ITEMS = PATIENTS_TOOLS.map(({ id, label, icon }) => ({ id, label, icon, href: toolHref(id) }))
-// '리비짓 사용'이 켜지지 않은 의원의 도구 줄(구글 예약 명단 없음)
-const TOOL_ITEMS_NO_GCAL = TOOL_ITEMS.filter((item) => item.id !== 'gcal')
+const KAKAO_FIRST: KakaoAt = { tab: 'wait', logToday: false }
 
 function ConnectFirst({ reason }: { reason: Reason }) {
   return (
@@ -100,13 +103,35 @@ function BusyNotice({ onRetry, onCountsOnly }: { onRetry(): void; onCountsOnly()
  * Worker가 생긴 뒤에 그린다: useBridge는 처음부터 같은 Worker로 붙는다(Worker 오류가 없으면 한 번).
  * Worker 오류 뒤 [다시 불러오기]로 새 Worker가 오면 useBridge가 새 통로 포트로 다시 붙고(연결 중 → ready), ready에서 명단 자리를 새로 그린다(AC-610.6)
  */
-function Connected({ tool, worker, revisitSettings }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings }) {
-  const { state, hello, helloError, retry, stream } = useBridge({ worker })
+function Connected({ tool, worker, revisitSettings, kakao }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; kakao: KakaoAt }) {
+  const bridge = useBridge({ worker })
+  // 멈춘(error) Worker는 카톡 물음에 답하지 않는다 → 카톡알림에는 끊긴 통로로 넘겨 끝없이 기다리지 않게 한다. 새 Worker가 오면 풀린다
+  const [stopped, setStopped] = useState<Worker | null>(null)
+  useEffect(() => {
+    const onError = () => setStopped(worker)
+    worker.addEventListener('error', onError)
+    return () => worker.removeEventListener('error', onError)
+  }, [worker])
+  return (
+    <>
+      <ListBody tool={tool} worker={worker} revisitSettings={revisitSettings} bridge={bridge} />
+      {tool === 'kakao' && (
+        <ToolSlot tool="kakao">
+          <KakaoTool tab={kakao.tab} logToday={kakao.logToday} link={stopped === worker ? { ...bridge, state: 'disconnected' } : bridge} worker={worker} />
+        </ToolSlot>
+      )}
+    </>
+  )
+}
+
+/** 명단 도구의 몸통. 문자 문구·카톡알림을 여는 동안은 아무것도 보이지 않는다(연결됨이면 PatientsScreen이 숨은 채 남는다) */
+function ListBody({ tool, worker, revisitSettings, bridge }: { tool: PatientsTool; worker: Worker; revisitSettings: RevisitSettings; bridge: UseBridge }) {
+  const { state, hello, helloError, retry, stream } = bridge
   const [countsOnly, setCountsOnly] = useState(false)
 
   // 비트 명단 두 도구는 hello의 도우미 버전으로 읽을 수 있는지 본다(AC-2802.5)
   if (state === 'ready') return <PatientsScreen tool={tool} bridge={{ stream }} worker={worker} helperVersion={hello?.helperVersion} revisitSettings={revisitSettings} />
-  if (tool === 'messages') return null
+  if (tool === 'messages' || tool === 'kakao') return null
   if (state === 'no-extension') return <CountsOnly />
   if (state === 'busy') {
     if (!countsOnly) return <BusyNotice onRetry={retry} onCountsOnly={() => setCountsOnly(true)} />
@@ -134,22 +159,35 @@ function Connected({ tool, worker, revisitSettings }: { tool: PatientsTool; work
   return <ConnectingView tool={tool} />
 }
 
-export function PatientsEntry({ tool: asked }: { tool: PatientsTool }) {
+/** Worker가 생기기 전 첫 순간 */
+function Opening({ tool }: { tool: PatientsTool }) {
+  if (tool === 'messages') return null
+  if (tool !== 'kakao') return <ConnectingView tool={tool} />
+  return (
+    <ToolSlot tool="kakao">
+      <KakaoToolOpening />
+    </ToolSlot>
+  )
+}
+
+export function PatientsEntry({ tool: asked, kakao = KAKAO_FIRST }: { tool: PatientsTool; kakao?: KakaoAt }) {
   const worker = usePatientsWorkerObject()
   const revisitSettings = useRevisitSettings()
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
-  // 켜져 있지 않으면 ?tool=gcal도 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
-  const tool: PatientsTool = asked === 'gcal' && !gcalOn ? 'followup' : asked
+  const kakaoHidden = useHiddenTabs().includes('/kakao')
+  const items = TOOL_ITEMS.filter(({ id }) => (id !== 'gcal' || gcalOn) && (id !== 'kakao' || !kakaoHidden))
+  // 도구 줄에 없는 도구(켜져 있지 않은 ?tool=gcal · 숨겨진 ?tool=kakao)는 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
+  const tool: PatientsTool = items.some(({ id }) => id === asked) ? asked : 'followup'
   const [messagesOpened, setMessagesOpened] = useState(tool === 'messages')
   if (tool === 'messages' && !messagesOpened) setMessagesOpened(true)
   return (
     <div>
       <h1 className="text-title font-semibold text-ink">환자</h1>
       <div className="mt-3">
-        <ToolRow label="환자 도구" items={gcalOn ? TOOL_ITEMS : TOOL_ITEMS_NO_GCAL} current={tool} />
+        <ToolRow label="환자 도구" items={items} current={tool} />
       </div>
       <div className="mt-6 max-md:mt-4">
-        {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} /> : tool !== 'messages' && <ConnectingView tool={tool} />}
+        {worker ? <Connected tool={tool} worker={worker} revisitSettings={revisitSettings} kakao={kakao} /> : <Opening tool={tool} />}
         {messagesOpened && (
           <ToolSlot tool="messages" hidden={tool !== 'messages'}>
             <MessagesTool today={todayInKorea()} active={tool === 'messages'} />

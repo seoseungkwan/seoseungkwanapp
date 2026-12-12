@@ -48,9 +48,9 @@ const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 const LABEL = 'ERP 마감'
 
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
-// 원장·관리자 탭 띠: 주요 메뉴 아홉(끝이 카톡알림) + 일정 + ERP 마감 + 공지사항 — 열둘(시안 탭 줄 차례)
-const STRIP = [...PRIMARY, '일정', LABEL, '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/erp', '/announce']
+// 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + ERP 마감 + 공지사항 — 열하나(시안 탭 줄 차례)
+const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', LABEL, '공지사항']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/erp', '/announce']
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
 // 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감이 빠진다(공지사항은 수납일지 다음)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
@@ -154,7 +154,7 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
 })
 
 describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', () => {
-  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + ERP 마감 + 공지사항 — ERP 마감은 일정 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + ERP 마감 + 공지사항 — ERP 마감은 일정 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(STRIP)
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(STRIP_HREFS)

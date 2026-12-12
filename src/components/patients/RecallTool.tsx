@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatCount } from '@/components/charts/format'
+import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import { addDays, isYmd } from '@/lib/analytics/dates'
+import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
 import { DEFAULT_TEMPLATES } from '@/lib/patientMessages/defaults'
 import { defaultSendDate, fillClinic, fillTemplate, type ClinicInfo } from '@/lib/patientMessages/fill'
 import type { ClosedInfo } from '@/lib/patients/revisit'
@@ -12,8 +13,9 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredRecall, RecallCoverage, RecallFilters, RecallView, RevisitReply } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
 import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
-import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
+import type { KakaoSetup } from './KakaoPanel'
 import { customRange, dayLabel } from './periods'
+import { RecallKakao } from './RecallKakao'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
 import { RecallRows } from './rows/RecallRows'
@@ -22,7 +24,8 @@ import type { RevisitSettings } from './useRevisitSettings'
 
 // 정기 주사 문자 명단 도구(AC-612.1~612.4, 목업 rcTool). FollowupTool과 같은 방식이다: 화면은 거르지 않고 복사 글도 만들지 않는다. 고른 값을 filter로 보내 Worker가 거른 줄·복사 글을 받는다.
 // 환자 값(이름·전화·차트번호)은 rows/RecallRows가 props로만 그린다. 여기서는 그리지 않는다. 복사 글은 Worker가 준 그대로 클립보드로만 가고 결과 줄에는 수만 보인다.
-// 연락 표시는 Worker → 도우미 저장으로만 간다(브라우저 저장소 없음). store.load는 부르지 않고, reload는 사용자가 [다시 불러오기]를 누를 때만 부른다(AC-604.8).
+// 표의 체크는 고르기다(spec kakao-alimtalk REQ-11321): 고른 분께 [카톡 보내기](RecallKakao), [완료]를 누르면 `12월 14일 보냄`으로 표시한다. 보이는 줄만 세고 보낸다.
+// 보냄 표시는 Worker → 도우미 저장으로만 간다(브라우저 저장소 없음). store.load는 부르지 않고, reload는 사용자가 [다시 불러오기]를 누를 때만 부른다(AC-604.8).
 // 고르기 칸·문구 읽기는 FollowupTool 안의 것과 같은 모양이다(그 파일을 고치는 TASK가 아니라 여기 따로 둔다)
 // [엑셀로 받기]·[리비짓 캘린더용 엑셀]과 그 칸은 F/U 명단과 같다(spec patients-excel). 정기 주사 보기 모양은 저장을 불러와야만 있어 넣음 표시는 늘 불러온 것이다
 
@@ -30,6 +33,9 @@ const EMPTY = '이 기간에 주사 날짜가 다가온 분이 없어요. 기간
 const STORE_FAILED = '기록을 이 PC에 저장하지 못했어요. 명단은 그대로 볼 수 있어요.'
 const TEMPLATES_FAILED = '문자 문구를 불러오지 못해 [문구 복사]를 쓸 수 없어요.'
 const NO_NUMBERS = '복사할 번호가 없어요. 모두 번호 없는 분이에요.'
+const MARK_FAILED = '보냄을 저장하지 못했어요. 다시 눌러 주세요.'
+// Worker가 recall-mark 한 번에 받는 줄 수
+const MARK_CHUNK = 1000
 
 // 고르기 줄(목업 .flt·.fg·.acts·.ag). 휴대폰은 한 칸씩 쌓는다
 const FILTER_BAR = 'mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line pt-4 max-md:grid max-md:gap-3'
@@ -40,6 +46,9 @@ const RANGE = 'whitespace-nowrap text-small text-muted'
 const ACTIONS = 'mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 max-md:grid max-md:gap-3'
 const ACTION_GROUP = 'inline-flex flex-wrap items-center gap-x-3 gap-y-2 max-md:grid max-md:gap-1'
 const DATE_FIELD = 'w-40 max-md:w-full'
+// 고르기 띠(시안 .pbar)
+const PICK_BAR = 'mt-4 flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line bg-canvas px-3.5 py-2 text-small text-ink-2'
+const TEXT_BUTTON = `cursor-pointer rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange(next: boolean): void }) {
   return (
@@ -172,8 +181,14 @@ export function RecallTool({
   // 답을 기다리는 filter 수. 고르기를 바꾼 뒤 답이 오기 전에는 옛 기간의 글을 복사하지 못하게 막는다. Worker는 보낸 차례로 답한다
   const askedFilters = useRef(0)
   const [waiting, setWaiting] = useState(true)
-  // 저장 답을 기다리는 줄 → 보낸 값
-  const sentMarks = useRef(new Map<string, boolean>())
+  // 고른 줄 열쇠. 기간을 바꿔 안 보이게 된 줄은 세지도 보내지도 않는다(chosen)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  // [완료] 묶음: 아직 답이 안 온 줄 · 저장된 줄 · 처음 받은 오류 번호 · 표시한 날
+  const finishing = useRef<{ left: Set<string>; done: Set<string>; code: string | null; day: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [finished, setFinished] = useState<{ count: number } | { code: string } | null>(null)
+  // [되돌리기] 저장 답을 기다리는 줄
+  const undoing = useRef(new Set<string>())
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set())
   const [markErrors, setMarkErrors] = useState<ReadonlyMap<string, string>>(new Map())
   const [notice, setNotice] = useState<CopyNotice>(null)
@@ -201,16 +216,28 @@ export function RecallTool({
         }
         // excel 답은 [엑셀로 받기]·리비짓 칸이 받는다. 리비짓 표시(v|)의 marked는 기다리는 열쇠가 아니라 아래에서 그냥 지나간다
         if (message.type !== 'marked') return
-        const on = sentMarks.current.get(message.key)
-        if (on === undefined) return
-        sentMarks.current.delete(message.key)
-        setBusyKeys(new Set(sentMarks.current.keys()))
-        if (message.ok) {
-          // 뒤따르는 views로 Worker에 다시 묻기 전까지 줄이 잠깐 되돌아 보이지 않게 한다
-          setListed((prev) => prev && { ...prev, rows: prev.rows.map((row) => (row.key === message.key ? { ...row, contacted: on } : row)) })
-        } else {
-          setMarkErrors((prev) => new Map(prev).set(message.key, message.code ?? 'E-STORE-FAILED'))
+        // 뒤따르는 views로 Worker에 다시 묻기 전까지 줄이 잠깐 되돌아 보이지 않게 한다
+        const show = (keys: ReadonlySet<string>, contactedOn: string | undefined) =>
+          setListed((prev) => prev && { ...prev, rows: prev.rows.map((row) => (keys.has(row.key) ? { ...row, contacted: contactedOn !== undefined, contactedOn } : row)) })
+        const code = message.ok ? null : (message.code ?? 'E-STORE-FAILED')
+        const batch = finishing.current
+        if (batch?.left.delete(message.key)) {
+          if (code === null) batch.done.add(message.key)
+          else batch.code ??= code
+          if (batch.left.size > 0) return
+          finishing.current = null
+          setSaving(false)
+          show(batch.done, batch.day)
+          // 저장 안 된 분은 고른 채로 둔다
+          setPicked((prev) => new Set([...prev].filter((key) => !batch.done.has(key))))
+          setFinished(batch.code === null ? { count: batch.done.size } : { code: batch.code })
+          if (batch.code === null) setKakaoOpen(false)
+          return
         }
+        if (!undoing.current.delete(message.key)) return
+        setBusyKeys(new Set(undoing.current))
+        if (code === null) show(new Set([message.key]), undefined)
+        else setMarkErrors((prev) => new Map(prev).set(message.key, code))
       }),
     [listen],
   )
@@ -232,24 +259,42 @@ export function RecallTool({
     setNotice((prev) => (prev?.text === NO_NUMBERS ? null : prev))
   }, [filters])
 
-  const mark = useCallback(
-    (key: string, on: boolean) => {
-      // 기다리는 그 줄만 다시 보내지 않는다. 다른 줄은 막지 않는다: Worker가 저장을 차례로 보낸다(AC-604.4)
-      if (sentMarks.current.has(key)) return
-      sentMarks.current.set(key, on)
-      setBusyKeys(new Set(sentMarks.current.keys()))
-      setMarkErrors((prev) => {
-        if (!prev.has(key)) return prev
-        const next = new Map(prev)
-        next.delete(key)
-        return next
-      })
-      post({ type: 'mark', key, on, today })
-    },
-    [post, today],
-  )
-
   const rows = listed?.rows ?? []
+  const chosen = rows.filter((row) => picked.has(row.key))
+  const none = chosen.length === 0
+
+  function pick(keys: readonly string[], on: boolean) {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      for (const key of keys) {
+        if (on) next.add(key)
+        else next.delete(key)
+      }
+      return next
+    })
+    setFinished(null)
+  }
+
+  // 표시한 날은 누른 날이다(명단을 읽은 날이 아니다). 앞 저장의 답이 다 오기 전에는 다시 보내지 않는다
+  function finish() {
+    if (none || finishing.current || undoing.current.size > 0) return
+    const keys = chosen.map((row) => row.key)
+    const day = todayInKorea()
+    finishing.current = { left: new Set(keys), done: new Set(), code: null, day }
+    setSaving(true)
+    setFinished(null)
+    for (let at = 0; at < keys.length; at += MARK_CHUNK) post({ type: 'recall-mark', keys: keys.slice(at, at + MARK_CHUNK), on: true, today: day })
+  }
+
+  function undo(key: string) {
+    if (finishing.current || undoing.current.has(key)) return
+    undoing.current.add(key)
+    setBusyKeys(new Set(undoing.current))
+    setMarkErrors((prev) => new Map([...prev].filter(([one]) => one !== key)))
+    setFinished(null)
+    post({ type: 'recall-mark', keys: [key], on: false, today: todayInKorea() })
+  }
+
   const phones = listed?.copy.phones ?? ''
   const missing = listed?.copy.missingPhones ?? 0
   const cannotCopy = waiting || rows.length === 0
@@ -257,7 +302,7 @@ export function RecallTool({
   const summary = listed && (
     <p className="whitespace-nowrap text-small text-muted">
       <b className="font-semibold text-ink">{rows.length}명</b>
-      {` · 아직 연락 안 한 분 ${rows.filter((row) => !row.contacted).length}명`}
+      {` · 아직 안 보낸 분 ${rows.filter((row) => !row.contacted).length}명`}
     </p>
   )
 
@@ -314,7 +359,6 @@ export function RecallTool({
         <div className={ACTION_GROUP}>
           <ExcelButton tool="recall" filters={filters} disabled={cannotCopy} post={post} listen={listen} onResult={setNotice} />
           {revisitOn && <RevisitButton open={revisitOpen} onToggle={() => setRevisitOpen((open) => !open)} />}
-          {kakao && <KakaoButton open={kakaoOpen} onToggle={() => setKakaoOpen((open) => !open)} />}
         </div>
         <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (
@@ -350,9 +394,54 @@ export function RecallTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
-      {kakao && kakaoOpen && <KakaoPanel tool="recall" view={view} today={today} kakao={kakao} />}
+      {rows.length > 0 && (
+        <div className={PICK_BAR}>
+          {none ? (
+            <span>아래 명단에서 보낼 분을 고르세요</span>
+          ) : (
+            <>
+              <span>
+                <b className="font-semibold text-ink">{chosen.length}명</b> 골랐어요
+              </span>
+              <button type="button" className={TEXT_BUTTON} onClick={() => pick([...picked], false)}>
+                고른 것 지우기
+              </button>
+            </>
+          )}
+          <span className="ml-auto inline-flex flex-wrap items-center gap-x-3 gap-y-2">
+            {finished && 'count' in finished && <span role="status">{finished.count}명을 보냄으로 표시했어요</span>}
+            {kakao && <KakaoButton open={kakaoOpen && !none} disabled={none} onToggle={() => setKakaoOpen((open) => !open)} />}
+            <button type="button" aria-disabled={none || undefined} aria-busy={saving || undefined} className={ds.button.secondarySmall} onClick={finish}>
+              <Icon name="check" />
+              완료
+            </button>
+          </span>
+        </div>
+      )}
+      {finished && 'code' in finished && (
+        <div className="mt-2">
+          <ErrorLine text={MARK_FAILED} code={finished.code} />
+        </div>
+      )}
+      {kakao && kakaoOpen && !none && <RecallKakao rows={chosen} kakao={kakao} />}
 
-      {listed && <RecallRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} emptyText={EMPTY} />}
+      {listed && (
+        <RecallRows
+          rows={rows}
+          picked={picked}
+          onPick={(key, on) => pick([key], on)}
+          onPickAll={(on) =>
+            pick(
+              rows.filter((row) => !row.contacted).map((row) => row.key),
+              on,
+            )
+          }
+          onUndo={undo}
+          busyKeys={busyKeys}
+          markErrors={markErrors}
+          emptyText={EMPTY}
+        />
+      )}
     </>
   )
 }

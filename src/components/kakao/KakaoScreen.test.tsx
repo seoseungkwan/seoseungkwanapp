@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useClinicProfile } from '@/components/clinic/useClinicProfile'
 import { RoleProvider } from '@/components/shell/role'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
+import { saveKakaoBody } from '@/lib/storage/kakao'
 import type { KakaoMsg, KakaoSettings } from '@/types/kakao'
 import { KakaoScreen, type KakaoTab } from './KakaoScreen'
 import { useKakao, type KakaoData, type KakaoLoaded } from './useKakao'
@@ -23,6 +24,7 @@ vi.mock('./panes/TemplatePane', () => ({ TemplatePane: panes.TemplatePane }))
 vi.mock('./panes/SettingsPane', () => ({ SettingsPane: panes.SettingsPane }))
 vi.mock('./useKakao', () => ({ useKakao: vi.fn() }))
 vi.mock('./useKakaoHelper', () => ({ useKakaoHelper: vi.fn(), useKakaoWorker: vi.fn() }))
+vi.mock('@/lib/storage/kakao', () => ({ saveKakaoBody: vi.fn() }))
 vi.mock('@/components/clinic/useClinicProfile', () => ({ useClinicProfile: vi.fn() }))
 
 const NOW = new Date('2026-12-14T14:20:00+09:00')
@@ -210,7 +212,22 @@ describe('AC-11301.2 판이 받는 값', () => {
       refresh,
       logHref: '/kakao?s=log',
       todayLogHref: '/kakao?s=log&p=today',
+      saveBody: expect.any(Function),
     })
+  })
+
+  it('AC-11322.1 · AC-11322.2: 원장의 saveBody는 그 문구의 글만 바꿔 저장하고 저장된 값을 화면에 둔다. 데스크는 없다', async () => {
+    const before = { id: 'pre', name: '예약 전날 안내', body: '옛 글', solapiId: 'KA01', builtin: true, sort: 1 }
+    const after = { ...before, body: '새 글' }
+    vi.mocked(saveKakaoBody).mockResolvedValueOnce(after)
+    draw('wait')
+    const { saveBody } = propsOf('WaitPane') as { saveBody: (template: typeof before, body: string) => Promise<void> }
+    await saveBody(before, '새 글')
+    expect(saveKakaoBody).toHaveBeenCalledExactlyOnceWith('pre', '새 글')
+    expect(putTemplate).toHaveBeenCalledExactlyOnceWith(after)
+    cleanup()
+    draw('wait', { desk: true })
+    expect((propsOf('WaitPane') as { saveBody?: unknown }).saveBody).toBeUndefined()
   })
 
   it('AC-11301.2: 보낸 기록 — 처음 기간이 오늘인지 · 다시 읽을 때를 알리는 version', () => {

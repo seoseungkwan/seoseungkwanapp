@@ -317,6 +317,33 @@ describe('AC-11302.4 오른쪽 미리 보기', () => {
   })
 })
 
+describe('AC-11322 미리 보기에서 문구 고치기', () => {
+  it('AC-11322.1 · AC-11322.3: 원장은 보던 줄의 문구를 고쳐 저장하고, 다른 문구의 줄을 고르면 고치던 칸이 닫힌다', async () => {
+    const saveBody = vi.fn(async () => {})
+    draw({ saveBody })
+    const pre = DEFAULT_TEMPLATES.find(({ id }) => id === 'pre')!
+    fireEvent.click(screen.getByRole('button', { name: '문구 고치기' }))
+    const box = () => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: pre.name })
+    expect(box()!.value).toBe(pre.body)
+    fireEvent.change(box()!, { target: { value: '{환자명}님 내일 오세요' } })
+    fireEvent.click(within(screen.getByRole('table', { name: DAY })).getByRole('button', { name: '박서준' }))
+    expect(box()).toBeNull()
+    fireEvent.click(within(screen.getByRole('table', { name: PRE })).getByRole('button', { name: '박서준' }))
+    fireEvent.click(screen.getByRole('button', { name: '문구 고치기' }))
+    fireEvent.change(box()!, { target: { value: '{환자명}님 모레 오세요' } })
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await flush()
+    expect(saveBody).toHaveBeenCalledExactlyOnceWith(pre, '{환자명}님 모레 오세요')
+    expect(box()).toBeNull()
+  })
+
+  it('AC-11322.1: 저장할 길이 없으면(데스크) [문구 고치기]가 없다', () => {
+    draw({ desk: true })
+    expect(screen.getByText('김하늘님께 갈 카톡')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '문구 고치기' })).toBeNull()
+  })
+})
+
 describe('AC-11302.5 보내지 않기', () => {
   it('AC-11302.5: 누르면 저장한 뒤 다시 읽는다. 기다리는 동안 두 번 눌러도 한 번이다', async () => {
     draw()

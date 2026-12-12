@@ -46,6 +46,11 @@ describe('ToolRow', () => {
     for (const link of [on, off]) hasAll(link, 'h-9 max-md:h-11 px-4 gap-2 rounded-control border text-body shrink-0 focus-visible:outline-2')
   })
 
+  it('AC-11301.1: 도구가 일곱이라 좁은 PC 화면(1024)에서는 다음 줄로 접힌다(쪽이 옆으로 넘치지 않게). 휴대폰은 접지 않고 줄만 민다', () => {
+    render(<ToolRow label="환자 도구" items={ITEMS} current="a" />)
+    hasAll(screen.getByRole('navigation'), 'md:flex-wrap')
+  })
+
   it('AC-610.2: 줄은 사이 8px, 휴대폰은 본문 여백을 넘어 옆으로 밀린다(목업 .is-ph .tools)', () => {
     render(<ToolRow label="환자 도구" items={ITEMS} current="a" />)
     hasAll(screen.getByRole('navigation'), 'flex gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:py-0.5')

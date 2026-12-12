@@ -509,8 +509,8 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
       for (const isAdmin of [false, true]) {
         const html = shellAs(isAdmin)
         const strip = stripOf(html)
-        // schedule AC-10111.2·erp-tab AC-11409.1: 카톡알림 다음·공지사항 앞에 일정·ERP 마감이 낀다(공지사항은 그대로 맨 끝)
-        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항'])
+        // schedule AC-10111.2·erp-tab AC-11409.1: 예약 다음·공지사항 앞에 일정·ERP 마감이 낀다(공지사항은 그대로 맨 끝). 카톡알림은 환자 탭 안이다(kakao-alimtalk AC-11301.1)
+        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항'])
         expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(['공지사항', '/announce'])
         expect(plain(html), `${path} ${isAdmin}`).toContain('더보기')
         expect(plain(html), `${path} ${isAdmin}`).not.toContain('더보기 · 공지사항')

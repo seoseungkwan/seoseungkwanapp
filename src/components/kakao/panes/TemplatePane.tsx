@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
-import { SLOTS, checkTemplate, fillTemplate, templateWhen } from '@/lib/kakao/template'
+import { checkTemplate, fillTemplate, templateWhen } from '@/lib/kakao/template'
 import { KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
 import type { KakaoSettings, KakaoTemplate } from '@/types/kakao'
+import { BodyEditor } from '../BodyEditor'
 import { TalkBubble } from '../TalkBubble'
 import { KindWords } from './settings/KindWords'
 import { sampleValues } from './settings/model'
@@ -34,7 +35,6 @@ const FIRST = 'pre'
 const SORT_MAX = 999
 
 const ITEM = 'grid w-full cursor-pointer gap-0.5 px-4 py-2 text-left transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
-const BODY = `${ds.input} block h-62! resize-y py-2`
 
 export function TemplatePane({ templates, settings, clinic, now, onTemplate, onSettings }: TemplatePaneProps) {
   const [picked, setPicked] = useState(FIRST)
@@ -42,10 +42,6 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft | null>>>({})
   const [note, setNote] = useState<{ why: string } | 'busy' | 'done' | 'failed' | null>(null)
   const busy = useRef(false)
-  const area = useRef<HTMLTextAreaElement>(null)
-  /** 글 칸에 들어가 본 적이 있나(없으면 칸은 글 맨 뒤에 넣는다) · 칸을 넣은 뒤 커서를 둘 자리 */
-  const visited = useRef(false)
-  const caret = useRef<number | null>(null)
 
   const saved = picked === NEW ? null : (templates.find(({ id }) => id === picked) ?? templates[0] ?? null)
   const key = saved?.id ?? NEW
@@ -54,7 +50,6 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
 
   const open = (id: string) => {
     if (busy.current || id === key) return
-    visited.current = false
     setPicked(id)
     setNote(null)
   }
@@ -63,22 +58,6 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
     setDrafts((before) => ({ ...before, [key]: { ...draft, ...patch } }))
     setNote(null)
   }
-  const putSlot = (slot: string) => {
-    const box = area.current
-    if (box === null || busy.current) return
-    const end = draft.body.length
-    const [from, to] = visited.current ? [box.selectionStart, box.selectionEnd] : [end, end]
-    const text = `{${slot}}`
-    caret.current = from + text.length
-    change({ body: draft.body.slice(0, from) + text + draft.body.slice(to) })
-  }
-  useLayoutEffect(() => {
-    const at = caret.current
-    if (at === null) return
-    caret.current = null
-    area.current?.focus()
-    area.current?.setSelectionRange(at, at)
-  }, [draft.body])
 
   const save = async () => {
     if (busy.current) return
@@ -128,31 +107,19 @@ export function TemplatePane({ templates, settings, clinic, now, onTemplate, onS
             <span className={KEY}>이름</span>
             <input type="text" autoComplete="off" className={INPUT} value={draft.name} onChange={(event) => change({ name: event.target.value })} />
           </label>
-          <label className="grid gap-1.5">
-            <span className={KEY}>문구</span>
-            <textarea
-              key={key}
-              ref={area}
-              className={BODY}
-              value={draft.body}
-              onFocus={() => {
-                visited.current = true
-              }}
-              onChange={(event) => change({ body: event.target.value })}
-            />
-          </label>
-          <div role="group" aria-labelledby="kakao-slots" className="grid gap-1.5">
-            <span id="kakao-slots" className={KEY}>
-              넣을 수 있는 칸 <small className={`${HINT} font-normal`}>누르면 글에 들어가요</small>
-            </span>
-            <span className="flex flex-wrap gap-1.5">
-              {SLOTS.map((slot) => (
-                <button key={slot} type="button" className={`${ds.chip.accent} ${ds.focusRing} cursor-pointer`} onClick={() => putSlot(slot)}>
-                  {`{${slot}}`}
-                </button>
-              ))}
-            </span>
-          </div>
+          <BodyEditor
+            key={key}
+            title="문구"
+            slotTitle={
+              <>
+                넣을 수 있는 칸 <small className={`${HINT} font-normal`}>누르면 글에 들어가요</small>
+              </>
+            }
+            body={draft.body}
+            height="h-62!"
+            locked={note === 'busy'}
+            onBody={(body) => change({ body })}
+          />
           <label className="grid gap-1.5">
             <span className={KEY}>
               솔라피 문구 번호 <small className={`${HINT} font-normal`}>카카오 심사를 통과한 뒤 붙여 넣어요</small>

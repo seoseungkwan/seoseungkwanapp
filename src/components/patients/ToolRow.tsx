@@ -37,8 +37,8 @@ export function ToolRow<T extends string>({
   }, [current])
 
   return (
-    // 휴대폰: 본문 좌우 여백까지 옆으로 밀린다. 위아래 2px은 초점 고리가 잘리지 않게
-    <nav ref={navRef} aria-label={label} className="flex gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:py-0.5 max-md:[scrollbar-width:none]">
+    // 좁은 PC(1024)에서는 일곱 단추가 다음 줄로 접힌다. 휴대폰: 본문 좌우 여백까지 옆으로 밀린다. 위아래 2px은 초점 고리가 잘리지 않게
+    <nav ref={navRef} aria-label={label} className="flex gap-2 md:flex-wrap max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:py-0.5 max-md:[scrollbar-width:none]">
       {items.map((item) => {
         const on = item.id === current
         return (

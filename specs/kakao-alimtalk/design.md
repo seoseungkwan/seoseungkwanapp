@@ -32,7 +32,7 @@ export type KakaoTemplate = { id; name; body; solapiId: string|null; builtin: bo
 export type KakaoSettings = { enabled; mode: KakaoMode; preAt; dayAt; confirmDefault; dayLimit; kindMap: Record<string, { pre: string|null; day: string|null }>; pcTag; seenAt; pausedDay; resumedDay }
 export type KakaoPerson = { chart: string; name: string; mask: string; kind: 'm'|'t'|'n' }
 ```
-- `template.ts`: `DEFAULT_TEMPLATES`(시안 TM 다섯 글 그대로, SQL 씨앗과 시험이 견줌) · `slotsOf` · `checkTemplate` · `fillTemplate(body, values, {keepName})`(조각 배열 `{text, filled}`로 — 화면이 글자로 그린다) · `fillForHelper`(`{환자명}`만 남김)
+- `template.ts`: `DEFAULT_TEMPLATES`(시안 TM 여섯 글 그대로, SQL 씨앗과 시험이 견줌) · `slotsOf` · `checkTemplate` · `fillTemplate(body, values, {keepName})`(조각 배열 `{text, filled}`로 — 화면이 글자로 그린다) · `fillForHelper`(`{환자명}`만 남김)
 - `when.ts`: `dueLabel`·`apptLabel`(`12월 15일 (화) 10:00`) · `isPast` — 날짜는 `lib/analytics/dates.ts`만
 - `view.ts`: 묶음 나누기 · 요약 네 칸 · 기록 요약(숫자·쓴 돈) · 상태 → 칩·설명(4절) · `maskName`(화면 미리 보기용)
 - `reply.ts`(통로 답 검사): `readKakaoReply(do, json)` — 정확한 칸만, 글자에 `01\d{8,9}`(줄표·빈칸 뺀 뒤)가 있으면 거절. 환자 값이 지나므로 `workers/kakao` 안에 두지 않고 여기 두되 네트워크·console 없음(시험이 import를 본다)
@@ -68,7 +68,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 
 | RPC(authenticated만) | 누가 | 하는 일 |
 |---|---|---|
-| `kakao_start()` | 원장 | 설정·문구 다섯(`on conflict do nothing`) + 오늘 이후 예약 replan |
+| `kakao_start()` | 원장 | 설정·문구 여섯(`on conflict do nothing`, 3-7) + 오늘 이후 예약 replan |
 | `kakao_tick(p_pc text)` | 둘 다 | p_pc = pc_tag면 `seen_at`; `plan_failed_at`이 있거나 `replanned_at`이 1시간 넘었으면 앞 14일 replan; settle. 설정 줄을 json으로 돌려줌(없으면 null) |
 | `kakao_skip(p_id, p_skip bool)` | 둘 다 | wait ↔ skip(되돌리기는 due_at 전만) |
 | `kakao_after_save(p_appt, p_confirm bool, p_skip text[])` | 둘 다 | 그 예약 (사람, 날)에 `ok` 줄(due = now, 이미 있으면 그대로) + pre·day를 skip/wait로, 끝에 settle |
@@ -114,6 +114,25 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 - `send` 차례: ask 검사 → 열쇠 → 같은 줄 번호(`E-KAKAO-AGAIN`) → 오늘 10건(`E-KAKAO-LIMIT`) → 이름 채우고 가림(`김○늘`, 두 글자 `김○`, 차트만 오면 비트에서 이름, 못 찾으면 `○○`) → **보낸 기록 먼저 저장** → POST → 2초마다 20초까지 도착 보기
 - `Precheck.Windows/{SolapiHttpTransport,KakaoKeyWindow}.cs`(Revisit 것과 같은 모양, STA·한 번에 하나·10분), `Precheck.Helper/Commands/KakaoHelperServices.cs`, `Program.cs` 잇기(`ContactCommands.RegisterTargets(dispatcher, services, kakao)`)
 
+### 3-7. 3차 (정기 주사 골라 보내기 · 완료 · 문구 고치기 · 환자 탭 안으로, 2026-12-12)
+**SQL** `supabase/migrations/20261212120000_kakao_late.sql`(앞 파일은 고치지 않는다, 두 번 돌려도 그대로, 예약 탭 표 · 트리거는 안 건드림)
+- `kakao_start()`를 같은 몸통에 문구 하나(`late`, `지난 예정일 안내`, builtin, sort 3 — `inj`와 같은 차례값이라 id 차례로 바로 뒤)를 더해 다시 만든다. 이미 켠 의원에는 `insert … select … from kakao_settings … on conflict do nothing`(문구가 이미 20개인 의원은 건너뜀 — 미리 보기는 앱의 처음 글로 보이고 보내기는 22023)
+- 단계에 `late`를 더한다(`kakao_msgs_stage_check`·`kakao_msgs_no_name`을 새 목록으로 갈아 끼움 — 표 · 줄 · 고유 열쇠는 그대로). 예정일 전 안내 `one`과 열쇠가 달라 예정일이 지난 뒤 한 번 더 보낼 수 있다. 예약 트리거의 다시 맞추기는 지난 날을 건너뛰므로 `late` 줄을 건드리지 않는다
+- `kakao_add_late(p_send date, p_when 'pre'|'day'|'now', p_items jsonb)` → `{made, appt, again}`. 항목 `{chart ^[0-9]{1,10}$, day YYYY-MM-DD(오늘 − 730 ~ 오늘 + 366), template}` 200개까지. `now`면 p_send는 null이어야 하고 보낼 때 = now(), 아니면 `p_send`(오늘·내일) + 설정의 전날·당일 시각이 now()보다 뒤여야 한다. `day` 칸 = 예정일이라 `{예약일시}`와 고유 열쇠가 그 예정일이고, 단계는 예정일이 오늘보다 앞이면 `late` 아니면 `one`이다(같은 예정일 · 같은 단계로 두 번 안 감). 한 사람 한 줄(먼저 온 것), 그날 산 예약이 있으면 뺌, 겹침·되살림·끝의 settle은 `kakao_add_one`과 같다. `kakao_who(false)` → `kakao_lock`, 권한은 public·anon·authenticated 거둔 뒤 authenticated만 execute
+
+**셈** `when.ts`: `nextDue(stage, times, now)` → `{day, at}`(그 시각의 다음 차례: 오늘 또는 내일) · `sentDay('2026-12-14')` → `12월 14일`. `view.ts`: `listDay(msg)` = 오실 날이 보낼 날(한국)보다 앞이면 보낼 날, 아니면 오실 날 — `waitDay` · `waitGroups`가 이것으로 고른다. `src/lib/patients/recallSend.ts`(환자 자료 구역): 고른 줄 → 사람마다 한 줄 · 지난/앞으로 · 휴대폰 아님 수 · 서버로 갈 항목. `kakaoPick.ts`에서 정기 주사 갈래는 뺀다(F/U만)
+
+**저장 층** `addLate(send, items)`(send = `{when:'now'}` | `{when:'pre'|'day', day}`) · `saveKakaoBody(id, body)`(미리 보기의 [문구 고치기] — 글 칸만 보내 다른 PC가 바꾼 이름 · 번호를 덮지 않는다)
+
+**Worker** 새 메시지 `{type:'recall-mark', keys, on, today}`(r| 열쇠만, 1,000개까지, 하나라도 모르는 열쇠면 모두 거절, 저장 한 번 — `revisit-mark`와 같은 길, 답은 열쇠마다 `marked`). `RecallRow.contactedOn`(표시한 날, 저장된 값 그대로 — 새 자리 없음). 카톡알림 물음 `{type:'kakao', ticket, do, targets}`도 환자 Worker가 받는다(`workers/kakao/answer.ts`, 예약 Worker와 같은 방식)
+
+**화면**
+- `components/kakao/TalkPreview.tsx` = `TalkBubble` + [문구 고치기](원장, `saveBody`가 있을 때만). `WaitPane` · `KakaoPanel` · `RecallKakao`가 쓴다. 글 칸 · 칸 넣기는 `components/kakao/BodyEditor.tsx`로 뽑아 `TemplatePane`과 함께 쓴다
+- `components/patients/RecallKakao.tsx`(카톡 보내기 칸) · `rows/RecallRows.tsx`(고르기 · 보냄 칸) · `RecallTool.tsx`(띠 · 완료). 이름이 든 미리 보기 제목은 `rows/` 안에서 그린다
+- `useKakaoHelper(worker)`를 둘로 나눈다: `useKakaoHelperOn(link, worker)`(통로를 받아 씀) + 지금 이름(자기 통로를 엶). `KakaoScreen`(데스크 `/kakao`)은 자기 Worker · 통로, `KakaoTool`(환자 탭)은 `PatientsEntry`가 쥔 통로 · 환자 Worker. 판 · 안 탭은 같은 부품이고 주소 만드는 함수만 다르다
+- `shell/role.tsx`에 `HiddenTabsProvider` · `useHiddenTabs()`(AppShell이 본문을 감쌈). `/kakao` 페이지는 `KakaoGate`: 데스크거나 환자 탭이 숨겨졌으면 `KakaoScreen`, 아니면 환자 탭 주소로 `replace`
+- 카톡알림 도구는 열려 있는 동안만 붙인다(다른 도구로 가면 떼고, 다시 열면 새로 읽는다 — 지금 `/kakao`를 오갈 때와 같다). 떠날 때 환자 탭의 카톡 설정 · 문구(`useKakaoSetup`)를 다시 읽는다
+
 ## 4. 상태 → 결과 · 설명
 | 상태 | 칩 | 설명 |
 |---|---|---|
@@ -126,7 +145,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 | skip | `보내지 않음` | `보내지 않기를 눌렀어요` |
 | cancel | `취소함` | cancel `예약을 취소해서 같이 취소했어요` · moved `예약을 옮겨서 새 날짜로 다시 맞췄어요` · came `이미 오셔서 보내지 않았어요` · noshow `안 오신 예약이라 보내지 않았어요` · gone `구글 캘린더에서 지워져서 취소했어요` · appt `예약이 생겨서 예약 안내로 보내요` · kind `이 종류는 보내지 않기로 했어요` |
 
-`문구` 칸: ok `확정 안내` · pre `전날 안내` · day `당일 안내` · one `예정일 안내` · test `시험`.
+`문구` 칸: ok `확정 안내` · pre `전날 안내` · day `당일 안내` · one `예정일 안내` · late `지난 예정일 안내` · test `시험`.
 
 ## 5. 결정과 트레이드오프
 - **트리거에서 만들기** ↔ 화면에서 만들기: 구글 맞추기·다른 PC가 바꿔도 빠지지 않는 쪽. 값은 예약 저장에 일이 조금 붙는 것(3-2)
@@ -181,6 +200,14 @@ CLAUDE.md `- 예외 (ADR-071)` 줄 다음:
 14. 같은 분의 같은 날 예약을 하나 더 넣으면 앞서 누른 [보내지 않기]는 새로 저장한 판의 고름으로 바뀐다(실제 발송 명세에서 다시 정한다)
 15. 환자 탭에서 이미 만든 줄은 시안의 `12월 12일에 보냄`(초록) 대신 `12월 12일 시험 · 환자에게 안 나감` · `12월 14일 20:00 시험 대기`(노랑)다. 2026-12-12 사용자가 기록만인데 실제로 보내진 줄 알고 물었다. 보낼 때와 지금을 견줘 정하고 DB 상태는 더 읽지 않는다. 예약이 있는 분의 칩 · 단추 옆 글도 시안의 `저절로 나가요` 대신 `예약 안내에 있어요` 꼴로 적는다(시험판은 예약 안내도 환자에게 안 나간다)
 16. `보낼 카톡`은 **오실 날** 하루를 본다(예약 탭 하루 · 환자 탭 [카톡 보내기]와 같은 날). 셈은 `view.ts`의 `waitDay`(처음 날) · `waitGroups(…, day)` · `waitTiles({…, day})`, 날짜 칸은 `panes/DayPick.tsx`. `useKakao`는 전처럼 앞 7일을 읽고 읽은 끝(`until`)을 알린다 — 그보다 먼 날만 판이 `listKakaoDue(날, 날)`로 읽는다. 확정 안내 · 시험 줄은 만들자마자 처리되므로 처음 날을 정할 때 세지 않는다. SQL 없음
+17. 정기 주사 명단은 카톡알림을 안 켠 의원도 고르기 + [완료]다(체크하면 바로 저장되던 것이 [완료]를 눌러야 저장으로 바뀜). 켠 의원과 안 켠 의원의 표가 다르면 시험과 사람이 헷갈린다. 엑셀 파일의 `연락함` 칸 이름은 그대로다
+18. 정기 주사 표의 폰 전용 목록은 없앤다(2026-11-21 사용자 '폰은 만들지 말고' · 이 표는 비트 PC에서만 나온다). 좁으면 표 칸만 옆으로 밀린다
+19. [완료]가 적는 날은 누른 날(한국 날짜)이다. 명단을 읽은 날이 아니다(자정을 넘겨 켜 둔 창)
+20. 같은 분이 두 줄(연골주사 · 비타민D) 골라졌으면 카톡은 예정일이 이른 줄로 한 통이고 [완료]는 고른 줄 모두에 적힌다. 단추의 `{n}명`은 사람 수, 띠의 `{n}명`은 줄 수(지금 머리 요약과 같은 셈)다
+21. 카톡 보내기 칸의 `보낼 때` 처음 값은 `지금`이다(시안). 고른 줄을 바꾸면 지난 결과 글은 지운다
+22. 예약이 다른 날에 있는 분은 빼지 않는다(사람이 고른 것을 따른다). 같은 날 예약만 뺀다
+23. [문구 고치기]에서는 글만 고친다. 이름 · 솔라피 문구 번호 · 새 문구는 `문구` 탭에서 한다
+24. 환자 탭에서 카톡알림을 열어도 명단 읽기는 지금처럼 뒤에서 이어진다. 비트 일은 도우미가 차례로 하므로 처음 명단을 읽는 동안은 가린 번호가 늦게 나올 수 있다
 
 ## 10. 위험 / 미해결
 - 솔라피는 2026-11부터 문자용 열쇠에 **허용 IP**를 요구한다(solapi.com/updates/updates-202611). 의원 인터넷 주소가 바뀌면 시험 문자가 `E-KAKAO-KEY`로 막힌다 — 열쇠 창에 안내 글을 둔다. 실제 발송 명세에서 고정 주소 여부를 먼저 본다
@@ -189,10 +216,11 @@ CLAUDE.md `- 예외 (ADR-071)` 줄 다음:
 - **솔라피 거절 번호 표**(잔액·발신번호 미등록)는 TASK-4가 공식 문서 상태 코드 쪽을 읽어 시험에 박는다. 모르는 번호는 `E-KAKAO-FAILED`
 - 같은 이름 신환 두 분이 같은 날이면 한 사람으로 본다(이름 열쇠). 차트번호가 생기면 갈린다
 - 신환 번호는 적은 PC에만 있다 — 보내는 PC를 바꾸면 다시 적어야 한다
+- `지난 예정일 안내`는 카카오가 안내가 아니라 광고로 볼 수 있다 — 실제 발송 명세에서 심사로 확인한다
 - 트리거가 예약 표에 붙는 첫 '다른 기능' 일이다. SQL 되돌리기: 트리거 셋만 지우면 예약 탭은 전과 같다(파일 머리 주석에 적음)
 
 ## 11. 차례 (배포 때)
-SQL(Claude가 `run-sql.mjs`로 넣음, 2026-12-12 사용자 결정) → 도우미 0.21.0 릴리스 → 알림 파일 `latest.json` 옮기기(TASK-16) → 사이트. 도우미가 낮아도 사이트는 돈다(가린 번호·시험 문자만 안 됨). SQL 전에 사이트가 오르면 카톡알림 화면만 `E-KAKAO-READ`, 예약 탭·환자 탭은 카톡 칸 없이 그대로.
+SQL(Claude가 `run-sql.mjs`로 넣음, 2026-12-12 사용자 결정) → 도우미 0.21.0 릴리스 → 알림 파일 `latest.json` 옮기기(TASK-16) → 사이트. 도우미가 낮아도 사이트는 돈다(가린 번호·시험 문자만 안 됨). SQL 전에 사이트가 오르면 카톡알림 화면만 `E-KAKAO-READ`, 예약 탭·환자 탭은 카톡 칸 없이 그대로. 3차는 SQL(`20261212120000_kakao_late.sql`) → 사이트(도우미 새 판 없음). SQL만 먼저 들어간 동안 옛 사이트는 문구가 하나 더 보일 뿐이다.
 
 ## 12. 다음에 (실제 발송 — 이 명세 아님)
 한 통 = 솔라피 한 묶음으로 맡겨 하나씩 취소한다(취소는 묶음 단위 `removeReservationToGroup`). 7일 안에 나갈 것만 미리 맡기고, 예약이 바뀌면 취소 → 다시 맡기기. 지난 `scheduledDate`는 **바로 나가므로** 맡기기 직전에 시각을 다시 본다. 보내는 PC가 꺼진 사이 바뀐 예약 목록('pcoff' 3건), 알림톡 문구 심사 번호(`#{환자명}` 꼴), 실패 때 대체 문자, 채널 잇기, mode 'live' 열기, 리비짓 끄기 차례가 그 명세의 몫이다.

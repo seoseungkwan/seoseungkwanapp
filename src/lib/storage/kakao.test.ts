@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import type { KakaoSettings } from '@/types/kakao'
 import {
+  addLate,
   addOne,
   afterSave,
   claim,
@@ -14,6 +15,7 @@ import {
   loadKakao,
   report,
   resume,
+  saveKakaoBody,
   saveKakaoSettings,
   saveKakaoTemplate,
   skip,
@@ -339,6 +341,20 @@ describe('설정 · 문구 저장', () => {
     expect(sent[0]?.query.on_conflict).toBeUndefined()
   })
 
+  it('AC-11322.2: 미리 보기의 [문구 고치기]는 글 칸만 보낸다 — 그 사이 다른 PC가 바꾼 이름 · 솔라피 번호 · 차례를 덮지 않는다', async () => {
+    const row = { id: 'pre', name: '다른 PC가 바꾼 이름', body: '{환자명}님 내일 오세요', solapi_id: 'KA02', builtin: true, sort: 1 }
+    const sent = server([row])
+    expect(await saveKakaoBody('pre', row.body)).toEqual({ id: 'pre', name: row.name, body: row.body, solapiId: 'KA02', builtin: true, sort: 1 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.pre'] } })
+    expect(sent[0]?.body).toEqual({ body: row.body })
+    const none = server([])
+    await caught(() => saveKakaoBody('pre', '글')) // 그 사이 지워진 문구
+    expect(none).toHaveLength(1)
+    for (const [id, body] of [['BAD ID', '글'], ['pre', ''], ['pre', '가'.repeat(1_001)], ['pre', '{주민번호}']] as const) await caught(() => saveKakaoBody(id, body))
+    expect(none).toHaveLength(1)
+  })
+
   it('AC-11305.3: 이름 · 글 한도, 모르는 칸이 있는 문구는 보내지 않는다', async () => {
     const sent = server([])
     const ok = { id: null, name: '이름', body: '글', solapiId: null, sort: 5 }
@@ -418,6 +434,52 @@ describe('보낼 줄', () => {
     expect(none).toHaveLength(0)
     server({ made: 1 })
     await caught(() => addOne('2026-12-15', 'now', items.slice(0, 1)))
+  })
+})
+
+describe('AC-11321.5 정기 주사에서 고른 분 보낼 줄 만들기', () => {
+  const PEOPLE = [
+    { chart: ' 2204 ', day: '2026-10-08', template: 'late', name: '박민서', phone: '010-1234-5678', evidence: '비타민D 주사 3개월' },
+    { chart: '587', day: '2026-12-20', template: 'inj', name: '이도윤', phone: '01098765432', evidence: '연골주사 1주' },
+  ]
+
+  it('AC-11321.5: 차트번호 · 예정일 · 문구 id만 보낸다(이름 · 전화 · 근거 문구가 주소에도 몸통에도 없음). 지금이면 보낼 날이 없다', async () => {
+    const sent = server({ made: 2, appt: 0, again: 0 })
+    expect(await addLate({ when: 'now' }, PEOPLE)).toEqual({ made: 2, appt: 0, again: 0 })
+    await addLate({ when: 'pre', day: '2026-12-14' }, PEOPLE)
+    const items = [
+      { chart: '2204', day: '2026-10-08', template: 'late' },
+      { chart: '587', day: '2026-12-20', template: 'inj' },
+    ]
+    expect(sent.map(({ path, query, body }) => ({ path, query, body }))).toEqual([
+      { path: 'rpc/kakao_add_late', query: {}, body: { p_send: null, p_when: 'now', p_items: items } },
+      { path: 'rpc/kakao_add_late', query: {}, body: { p_send: '2026-12-14', p_when: 'pre', p_items: items } },
+    ])
+    for (const one of sent) for (const { name, phone, evidence } of PEOPLE) for (const secret of [name, phone, phone.replaceAll('-', ''), evidence]) expect(one.raw).not.toContain(secret)
+  })
+
+  it('AC-11321.5: 200명이 넘으면 나눠 보내고 더한다. 0명 · 틀린 차트번호 · 날짜 · 문구 · 보낼 때는 보내지 않는다', async () => {
+    const sent = server({ made: 200, appt: 0, again: 0 }, { made: 3, appt: 1, again: 1 })
+    const items = Array.from({ length: 205 }, (_, n) => ({ chart: String(n + 1), day: '2026-10-08', template: 'late' }))
+    expect(await addLate({ when: 'now' }, items)).toEqual({ made: 203, appt: 1, again: 1 })
+    expect(sent.map(({ body }) => (body as { p_items: unknown[] }).p_items.length)).toEqual([200, 5])
+
+    const none = server({ made: 0, appt: 0, again: 0 })
+    const one = items[0]!
+    await caught(() => addLate({ when: 'now' }, []))
+    await caught(() => addLate({ when: 'day', day: '내일' }, [one]))
+    await caught(() => addLate({ when: 'soon', day: '2026-12-15' } as never, [one]))
+    for (const bad of [{ ...one, chart: '01012345678' }, { ...one, chart: '신환' }, { ...one, day: '2026-02-31' }, { ...one, template: 'LATE!' }]) await caught(() => addLate({ when: 'now' }, [one, bad]))
+    expect(none).toHaveLength(0)
+    server({ made: 1 })
+    await caught(() => addLate({ when: 'now' }, [one]))
+    server(DENIED)
+    await caught(() => addLate({ when: 'now' }, [one]))
+  })
+
+  it('AC-11302.9: 단계가 late인 줄도 읽는다(모르는 단계로 버리지 않는다)', async () => {
+    server([{ ...MSG_ROW, stage: 'late', template: 'late', name: null, start_min: null, kinds: null, appt_id: null, day: '2026-10-08' }])
+    expect((await listKakaoDue('2026-12-21')).map((m) => [m.stage, m.day])).toEqual([['late', '2026-10-08']])
   })
 })
 

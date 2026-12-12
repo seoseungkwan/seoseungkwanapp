@@ -121,6 +121,31 @@ describe('AC-11302.7 처음 보이는 오실 날', () => {
   })
 })
 
+describe('AC-11302.9 예정일이 지난 분의 줄', () => {
+  const late = (over: Partial<KakaoMsg> = {}) => msg({ day: '2026-10-08', stage: 'late', template: 'late', start: null, kinds: null, name: null, apptId: null, dueAt: DAY, ...over })
+
+  it('AC-11302.9: 오실 날이 보낼 날보다 앞이면 보낼 날의 표에 있다. 보이지 않는 대기 줄이 없다', () => {
+    const rows = [late(), late({ chart: '587', dueAt: PRE }), ...PRE_ROWS]
+    expect(waitGroups(rows, null, NOW, '2026-12-15').map((g) => [g.title, g.count])).toEqual([
+      ['오늘 20:00에 보낼 전날 안내', 4],
+      ['내일 08:00에 보낼 지난 예정일 안내', 1],
+    ])
+    expect(waitGroups(rows, null, NOW, '2026-12-14').map((g) => g.title)).toEqual(['오늘 20:00에 보낼 지난 예정일 안내'])
+    expect(waitGroups(rows, null, NOW, '2026-10-08')).toEqual([])
+  })
+
+  it('AC-11302.9: 오늘이 예정일인 분을 내일 보내기로 한 줄도 내일 표에 있다', () => {
+    const row = msg({ day: '2026-12-14', stage: 'one', dueAt: DAY })
+    expect(waitGroups([row], null, NOW, '2026-12-15').map((g) => g.title)).toEqual(['내일 08:00에 보낼 예정일 안내'])
+    expect(waitGroups([row], null, NOW, '2026-12-14')).toEqual([])
+  })
+
+  it('AC-11302.9: 처음 보이는 날도 보낼 날로 센다', () => {
+    expect(waitDay([late()], NOW)).toBe('2026-12-15')
+    expect(waitDay([late({ dueAt: PRE }), ...PRE_ROWS], NOW)).toBe('2026-12-14')
+  })
+})
+
 describe('AC-11302.1 요약 네 칸', () => {
   it('AC-11302.1: 시안 글 그대로 네 칸이다', () => {
     expect(waitTiles({ msgs: [...PRE_ROWS, ...DAY_ROWS], phones: null, done: 30, settings: SETTINGS, now: NOW, day: VISIT })).toEqual([
@@ -279,7 +304,7 @@ describe('AC-11304.3 상태 → 결과 · 설명(design.md 4절 표)', () => {
   })
 
   it('AC-11304.3: 문구 칸은 단계 이름이다', () => {
-    expect(STAGE_LABEL).toEqual({ ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', test: '시험' })
+    expect(STAGE_LABEL).toEqual({ ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험' })
   })
 
   it('AC-11304.3: 시험 번호로 간 줄은 보냄 · 도착 · 실패 · 확인 못 함 · 시험 문자다', () => {

@@ -33,6 +33,7 @@ import {
   setMark,
   storePayload,
   withMarks,
+  withRecallMarks,
 } from './jobs'
 
 // 보기 모양·건수·저장 글자(AC-604.3·604.5·604.6·604.7). 자료는 모두 가짜다(fixtures/patients/fake)
@@ -1242,6 +1243,16 @@ describe('리비짓에 넣음 표시 (AC-9606.5·AC-9606.8)', () => {
     const recall = withMarks(recallView(), marksOf({ [v(RC_C)]: TODAY }))
     expect(recall.rows.filter((r) => r.revisit).map((r) => r.key)).toEqual([RC_C])
     expect('undecided' in recall).toBe(false)
+  })
+
+  it('AC-11321.3 정기 주사 줄은 표시한 날(contactedOn)을 함께 준다. 안 한 줄 · 날짜가 아닌 값은 비어 있다', () => {
+    const marks = marksOf({ [RC_C]: '2026-10-30' })
+    const view = recallView(firstHistory(), marks)
+    expect(view.rows.filter((r) => r.contactedOn !== undefined).map((r) => [r.key, r.contactedOn, r.contacted])).toEqual([[RC_C, '2026-10-30', true]])
+    const after = withRecallMarks(view, marksOf({ [RC_C]: '모름', [v(RC_C)]: TODAY }))
+    expect(byChart(after.rows, '900201')).toMatchObject({ contacted: true, revisit: true })
+    expect(after.rows.every((r) => r.contactedOn === undefined)).toBe(true)
+    expect(withRecallMarks(view, noMarks()).rows.every((r) => !r.contacted && r.contactedOn === undefined)).toBe(true)
   })
 
   it('AC-9606.8 contactCounts는 v| 표시를 세지 않는다(내일 F/U·오늘 정기 주사에 리비짓 표시가 있어도 그대로)', () => {

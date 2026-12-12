@@ -253,6 +253,14 @@ export function withMarks<V extends { rows: readonly { key: string; contacted: b
   return { ...view, rows, undecided: view.undecided.map((row) => ({ ...row, revisit: hasRevisit(marks, row.key) })) }
 }
 
+/** 정기 주사 줄: 연락함 · 리비짓에 넣음에 표시한 날(spec kakao-alimtalk AC-11321.3 '12월 14일 보냄')까지 맞춘다 */
+export function withRecallMarks(view: RecallView, marks: Marks): RecallView {
+  const next = withMarks(view, marks)
+  return { ...next, rows: next.rows.map((row) => ({ ...row, contactedOn: markedOn(marks, row.key) })) }
+}
+
+const markedOn = (marks: Marks, key: string): string | undefined => (hasMark(marks, key) && isYmd(marks[key]) ? marks[key] : undefined)
+
 // ── F/U ─────────────────────────────────────────────────
 
 // F/U 조각 47 표의 전화(원형 없는 표). 정기 주사 줄의 전화도 이 표를 먼저 본다
@@ -401,6 +409,7 @@ export function buildRecall(
       status: recallStatus(item, today),
       evidence: item.evidence,
       contacted: hasMark(marks, key),
+      contactedOn: markedOn(marks, key),
       revisit: hasRevisit(marks, key),
     }
   })

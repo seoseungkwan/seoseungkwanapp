@@ -2,10 +2,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { useBridge } from '@/components/claim/useBridge'
+import { useKakao } from '@/components/kakao/useKakao'
+import type { MenuPath } from '@/components/shell/menu'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { PROTOCOL } from '@/lib/bridge/protocol'
 import { LATEST_HELPER, LIST_HELPER, MIN_EXTENSION } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
+import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { readContactCount } from '@/lib/storage/contactCounts'
 import type { BridgeState } from '@/types/bridge'
 import { PatientsEntry } from './PatientsEntry'
@@ -41,6 +46,9 @@ vi.mock('@/lib/supabase/browser', () => ({
   }),
 }))
 vi.mock('@/lib/storage/contactCounts', () => ({ readContactCount: vi.fn() }))
+// 카톡알림 도구(spec kakao-alimtalk AC-11301.5)의 자료 읽기와 보낼 카톡 판은 흉내 낸다. 판은 비트 PC인지만 보인다
+vi.mock('@/components/kakao/useKakao', () => ({ useKakao: vi.fn() }))
+vi.mock('@/components/kakao/panes/WaitPane', () => ({ WaitPane: ({ helper }: { helper: { bit: boolean } }) => <p data-testid="kakao-wait">{helper.bit ? '비트 PC' : '비트 PC 아님'}</p> }))
 
 const bridge = vi.mocked(useBridge)
 const retry = vi.fn()
@@ -137,7 +145,7 @@ describe('PatientsEntry: 틀', () => {
     ['connecting', 'followup', 'F/U 명단'],
     ['ready', 'reservations', '예약 문자 명단'],
     ['no-extension', 'lapsed', '장기 미방문 명단'],
-  ])('AC-610.2·AC-2802.1·AC-2806.3: 상태 %s에서도 h1 "환자"와 도구 단추 줄(다섯)이 있고 고른 도구 %s에 aria-current', (state, tool, label) => {
+  ])('AC-610.2·AC-2802.1·AC-2806.3: 상태 %s에서도 h1 "환자"와 도구 단추 줄(다섯 + 맨 끝 카톡알림)이 있고 고른 도구 %s에 aria-current', (state, tool, label) => {
     withState(state)
     render(<PatientsEntry tool={tool} />)
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['환자'])
@@ -152,6 +160,7 @@ describe('PatientsEntry: 틀', () => {
       ['정기 주사 문자 명단', '/patients?tool=recall'],
       ['장기 미방문 명단', '/patients?tool=lapsed'],
       ['문자 문구', '/patients?tool=messages'],
+      ['카톡알림', '/patients?tool=kakao'],
     ])
   })
 })
@@ -723,15 +732,16 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
   const GCAL_TITLE = '구글 예약 명단'
   const GCAL_DESC = '예약 탭(구글 캘린더)에 있는 예약이에요. 리비짓에 넣으면 리비짓이 예약 카톡을 보내요.'
   const FU_LOADING = '비트에서 F/U 명단을 읽는 중이에요'
-  const SIX = [
+  const ALL = [
     ['F/U 명단', '/patients?tool=followup'],
     ['예약 문자 명단', '/patients?tool=reservations'],
     ['구글 예약 명단', '/patients?tool=gcal'],
     ['정기 주사 문자 명단', '/patients?tool=recall'],
     ['장기 미방문 명단', '/patients?tool=lapsed'],
     ['문자 문구', '/patients?tool=messages'],
+    ['카톡알림', '/patients?tool=kakao'],
   ]
-  const FIVE = SIX.filter(([label]) => label !== GCAL_TITLE)
+  const NO_GCAL = ALL.filter(([label]) => label !== GCAL_TITLE)
   const toolNav = () => within(screen.getByRole('navigation', { name: '환자 도구' }))
   const links = () =>
     toolNav()
@@ -743,13 +753,13 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
     })
 
   it.each<BridgeState>(['ready', 'connecting', 'no-extension', 'no-helper', 'busy'])(
-    'AC-9001.1: 리비짓 사용이 켜진 의원이면 상태 %s에서도 도구 줄이 여섯이고 구글 예약 명단(/patients?tool=gcal, 달력 그림)은 예약 문자 명단 뒤다',
+    'AC-9001.1: 리비짓 사용이 켜진 의원이면 상태 %s에서도 도구 줄이 일곱이고 구글 예약 명단(/patients?tool=gcal, 달력 그림)은 예약 문자 명단 뒤다',
     async (state) => {
       sb.revisit = ON
       withState(state)
       render(<PatientsEntry tool="followup" />)
       await flush()
-      expect(links()).toEqual(SIX)
+      expect(links()).toEqual(ALL)
       // 그림은 F/U 명단(달력)과 같은 모양이다
       const svg = (name: string) => toolNav().getByRole('link', { name }).querySelector('svg')?.innerHTML
       expect(svg(GCAL_TITLE)).toBeTruthy()
@@ -768,12 +778,12 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
         sb.revisitGate = new Promise(() => {})
       },
     ],
-  ])('AC-9001.1: 리비짓 설정이 %s이면 구글 예약 명단이 없고 다섯 도구 그대로다', async (_name, arrange) => {
+  ])('AC-9001.1: 리비짓 설정이 %s이면 구글 예약 명단이 없고 나머지 여섯 도구 그대로다', async (_name, arrange) => {
     arrange()
     withState('ready')
     render(<PatientsEntry tool="followup" />)
     await flush()
-    expect(links()).toEqual(FIVE)
+    expect(links()).toEqual(NO_GCAL)
     expect(document.body.textContent).not.toContain('secret detail')
   })
 
@@ -854,5 +864,164 @@ describe('PatientsEntry: 구글 예약 명단 (spec revisit-gcal AC-9001.1~9001.
     expect(screen.getByText(GCAL_DESC)).toBeTruthy()
     expect(screen.getByRole('status').textContent).toContain(FU_LOADING)
     expect(heading2('F/U 명단')).toBeNull()
+  })
+})
+
+describe('PatientsEntry: 카톡알림 도구 (spec kakao-alimtalk AC-11301.1·AC-11301.2·AC-11301.5)', () => {
+  const KAKAO = { tab: 'wait', logToday: false } as const
+  const FU_LOADING = '비트에서 F/U 명단을 읽는 중이에요'
+  const toolNav = () => within(screen.getByRole('navigation', { name: '환자 도구' }))
+  const labels = () => toolNav().getAllByRole('link').map((a) => a.textContent)
+  const storeLoads = () => stream.mock.calls.filter(([cmd]) => cmd === 'store.load').length
+  const kakaoAsks = () => stream.mock.calls.filter(([, args]) => (args as { kind?: string }).kind === 'kakao')
+  const flush = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  const entry = (tool: PatientsTool, hidden: MenuPath[] = []) => (
+    <HiddenTabsProvider hidden={hidden}>
+      <PatientsEntry tool={tool} kakao={KAKAO} />
+    </HiddenTabsProvider>
+  )
+
+  beforeEach(() => {
+    vi.mocked(useKakao).mockReset()
+    vi.mocked(useKakao).mockReturnValue({
+      status: 'ready',
+      data: {
+        settings: { enabled: true, mode: 'rec', preAt: '20:00', dayAt: '08:00', confirmDefault: true, dayLimit: 300, kindMap: {}, pcTag: null, seenAt: null, pausedDay: null, resumedDay: null },
+        templates: [...DEFAULT_TEMPLATES],
+        due: [],
+        until: '2026-12-21',
+        done: 0,
+        usual: null,
+        now: new Date('2026-12-14T14:20:00+09:00'),
+        version: 1,
+      },
+      refresh: vi.fn(async () => {}),
+      setSettings: vi.fn(),
+      putTemplate: vi.fn(),
+    })
+  })
+
+  it.each<[BridgeState, string | null]>([
+    ['ready', null],
+    ['connecting', null],
+    ['connecting', 'E-BRIDGE-BAD-REPLY'],
+    ['no-extension', null],
+    ['no-helper', null],
+    ['update-helper', null],
+    ['busy', null],
+    ['disconnected', null],
+  ])('AC-11301.2·AC-11301.5: 상태 %s(%s)에서도 카톡알림이 열린다 — 환자 아래 둘째 제목 · 안 탭 · 판이 있고 연결 안내 · 건수 · 다른 창 안내는 없다', async (state, helloError) => {
+    withState(state, helloError, state === 'ready' ? LATEST_HELPER : undefined)
+    const { container } = render(entry('kakao'))
+    await flush()
+    expect(currentTool()).toEqual(['카톡알림'])
+    expect(screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent])).toEqual([
+      ['H1', '환자'],
+      ['H2', '카톡알림'],
+    ])
+    expect(within(screen.getByRole('navigation', { name: '카톡알림 안 메뉴' })).getAllByRole('link')).toHaveLength(4)
+    expect(slot(container, 'kakao')).not.toBeNull()
+    expect(screen.getByTestId('kakao-wait').textContent).toBe(state === 'ready' ? '비트 PC' : '비트 PC 아님')
+    expect(readContactCount).not.toHaveBeenCalled()
+    expect(kakaoAsks()).toHaveLength(state === 'ready' ? 1 : 0)
+  })
+
+  it('AC-11301.1: 카톡알림은 도구 줄 맨 끝이고 말풍선 그림이 있다', async () => {
+    withState('connecting')
+    render(entry('followup'))
+    await flush()
+    expect(labels().at(-1)).toBe('카톡알림')
+    expect(toolNav().getByRole('link', { name: '카톡알림' }).querySelector('svg path')?.getAttribute('d')).toMatch(/^M8 2\.75c-3\.3/)
+  })
+
+  it.each<BridgeState>(['ready', 'no-extension'])('AC-11301.1: 카톡알림이 숨겨진 원장에게는(상태 %s) 도구 줄에 없고 ?tool=kakao는 F/U 명단이다. 자료도 읽지 않는다', async (state) => {
+    withState(state)
+    render(entry('kakao', ['/kakao']))
+    await flush()
+    expect(labels()).not.toContain('카톡알림')
+    expect(labels().at(-1)).toBe('문자 문구')
+    expect(currentTool()).toEqual(['F/U 명단'])
+    expect(heading2('카톡알림')).toBeNull()
+    expect(useKakao).not.toHaveBeenCalled()
+  })
+
+  it('AC-11301.5: F/U → 카톡알림 → F/U로 오가도 명단을 다시 읽지 않는다(store.load 한 번). 카톡알림에서는 명단 자리가 안 보이고, 떠나면 카톡알림을 뗀다', async () => {
+    withState('ready', null, LATEST_HELPER)
+    const { rerender } = render(entry('followup'))
+    await flush()
+    expect(screen.getByText(FU_LOADING)).toBeTruthy()
+    expect(useKakao).not.toHaveBeenCalled()
+    rerender(entry('kakao'))
+    await flush()
+    expect(screen.getByTestId('kakao-wait')).toBeTruthy()
+    expect(screen.queryByText(FU_LOADING)).toBeNull()
+    expect(heading2('F/U 명단')).toBeNull()
+    rerender(entry('followup'))
+    await flush()
+    expect(screen.queryByTestId('kakao-wait')).toBeNull()
+    expect(heading2('카톡알림')).toBeNull()
+    expect(screen.getByText(FU_LOADING)).toBeTruthy()
+    expect(storeLoads()).toBe(1)
+  })
+
+  it('AC-11301.5: 카톡알림으로 바로 들어오면 명단은 뒤에서 한 번 읽어 두고, F/U로 가도 다시 읽지 않는다', async () => {
+    withState('ready', null, LATEST_HELPER)
+    const { rerender } = render(entry('kakao'))
+    await flush()
+    rerender(entry('followup'))
+    await flush()
+    expect(screen.getByText(FU_LOADING)).toBeTruthy()
+    expect(storeLoads()).toBe(1)
+  })
+
+  it('AC-11301.5: 진짜 통로로 카톡알림을 오가도 확장 연결은 하나 · Worker도 환자 Worker 하나다. 카톡 물음은 그 연결로 나가고 답은 환자 Worker에 맡긴다', async () => {
+    const { useBridge: real } = await vi.importActual<typeof import('@/components/claim/useBridge')>('@/components/claim/useBridge')
+    bridge.mockImplementation(real)
+    const sent: Record<string, unknown>[] = []
+    let answer!: (message: unknown) => void
+    const connect = vi.fn(() => ({
+      onMessage: { addListener: (fn: (message: unknown) => void) => void (answer = fn) },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: (message: unknown) => void sent.push(message as Record<string, unknown>),
+      disconnect: vi.fn(),
+    }))
+    vi.stubGlobal('chrome', { runtime: { connect } })
+    const { rerender } = render(entry('followup'))
+    await flush()
+    const hello = sent.find((message) => message.cmd === 'hello')!
+    act(() => answer({ v: PROTOCOL, id: hello.id, type: 'result', data: { helperVersion: LATEST_HELPER, protocol: PROTOCOL, extensionVersion: MIN_EXTENSION, extensionProtocol: PROTOCOL } }))
+    expect(await screen.findByText(FU_LOADING)).toBeTruthy()
+    for (const tool of ['kakao', 'recall', 'kakao', 'followup'] as const) {
+      rerender(entry(tool))
+      await flush()
+      expect(screen.queryByTestId('kakao-wait')?.textContent, tool).toBe(tool === 'kakao' ? '비트 PC' : undefined)
+    }
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(made).toHaveLength(1)
+    expect(sent.filter((message) => message.cmd === 'hello')).toHaveLength(1)
+    expect(sent.filter((message) => message.cmd === 'store.load')).toHaveLength(1)
+    expect(sent.filter((message) => (message.args as { kind?: string } | undefined)?.kind === 'kakao').length).toBeGreaterThan(0)
+  })
+
+  it('AC-11301.5: Worker가 생기기 전 첫 그림은 환자 · 카톡알림 제목과 불러오는 중 글이고 던지지 않는다. 자료는 아직 읽지 않는다', () => {
+    withState('connecting')
+    const html = renderToStaticMarkup(entry('kakao'))
+    expect(html).toContain('카톡알림을 불러오는 중이에요')
+    expect(html).toMatch(/<h2[^>]*>카톡알림<\/h2>/)
+    expect(useKakao).not.toHaveBeenCalled()
+  })
+
+  it('AC-11301.5: 멈춘 환자 Worker(error)로는 묻지 않는다 — 카톡알림은 열리고 비트 PC가 아닌 것처럼 보인다(끝없이 기다리지 않는다)', async () => {
+    withState('ready', null, LATEST_HELPER)
+    const { rerender } = render(entry('followup'))
+    await flush()
+    made[0]!.fire('error')
+    rerender(entry('kakao'))
+    await flush()
+    expect(screen.getByTestId('kakao-wait').textContent).toBe('비트 PC 아님')
+    expect(kakaoAsks()).toEqual([])
   })
 })

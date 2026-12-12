@@ -29,10 +29,10 @@ const EMAIL = 'manager@example.com'
 const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
 const KEY = '33333333-3333-4333-8333-333333333333'
 const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
-// 탭 띠: 주요 메뉴 아홉 + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약·카톡알림이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
+// 탭 띠: 주요 메뉴 여덟(카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약·카톡알림이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
 // schedule AC-10111.2·AC-10111.4: 예약 다음·공지사항 앞에 일정이 끼고, 보는 중에는 일정도 빠진다(VIEW_HIDDEN_TABS 끝 /schedule) — 보는 중 띠는 그대로
 // erp-tab AC-11409.1·AC-11409.3: 일정 다음에 ERP 마감이 끼고, 보는 중에는 ERP 마감도 빠진다(VIEW_HIDDEN_TABS 끝 /erp) — 보는 중 띠는 그대로
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항']
+const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항']
 const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 
 let cookie = ''

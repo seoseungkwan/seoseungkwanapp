@@ -11,9 +11,9 @@ export type RichText = readonly string[]
 export type KakaoTone = 'neutral' | 'positive' | 'negative' | 'warning'
 
 /** 문구 칸 글(design.md 4절 끝) */
-export const STAGE_LABEL: Readonly<Record<KakaoStage, string>> = { ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', test: '시험' }
+export const STAGE_LABEL: Readonly<Record<KakaoStage, string>> = { ok: '확정 안내', pre: '전날 안내', day: '당일 안내', one: '예정일 안내', late: '지난 예정일 안내', test: '시험' }
 
-const STAGE_ORDER: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'test']
+const STAGE_ORDER: readonly KakaoStage[] = ['ok', 'pre', 'day', 'one', 'late', 'test']
 const comma = (n: number) => n.toLocaleString('en-US')
 
 // ── 도우미가 준 이름 · 가린 번호 ───────────────────────────
@@ -71,6 +71,12 @@ function dueMsgs(msgs: readonly KakaoMsg[], now: Date): DueMsg[] {
   })
 }
 
+/** 보낼 카톡에서 그 줄을 보이는 날: 오실 날. 예정일이 지난 분처럼 오실 날이 보낼 날(한국)보다 앞이면 보낼 날이다(AC-11302.9) */
+function listDay(msg: KakaoMsg): string {
+  const due = koreaParts(msg.dueAt)?.day ?? msg.day
+  return msg.day < due ? due : msg.day
+}
+
 const byVisit = (a: KakaoMsg, b: KakaoMsg) =>
   (a.start ?? Infinity) - (b.start ?? Infinity) || (a.name ?? a.chart ?? '').localeCompare(b.name ?? b.chart ?? '', 'ko') || (a.id < b.id ? -1 : 1)
 
@@ -104,14 +110,14 @@ function grouped(due: readonly DueMsg[], phones: KakaoPhones | null, now: Date):
 /** 처음 보일 오실 날: 남은 줄 가운데 가장 이른 날(AC-11302.7). 확정 안내 · 시험 줄은 만들자마자 처리되어 세지 않는다. 없으면 null */
 export function waitDay(msgs: readonly KakaoMsg[], now: Date): string | null {
   const today = todayInKorea(now)
-  const days = dueMsgs(msgs, now).flatMap(({ msg }) => (msg.stage === 'ok' || msg.stage === 'test' || msg.day < today ? [] : [msg.day]))
+  const days = dueMsgs(msgs, now).flatMap(({ msg }) => (msg.stage === 'ok' || msg.stage === 'test' || listDay(msg) < today ? [] : [listDay(msg)]))
   return days.sort()[0] ?? null
 }
 
-/** 그날(day = 오실 날) 오실 분께 보낼 묶음을 이른 차례로(AC-11302.2) */
+/** 그날(day = 오실 날) 오실 분께 보낼 묶음을 이른 차례로(AC-11302.2). 예정일이 지난 분의 줄은 보낼 날에 있다 */
 export function waitGroups(msgs: readonly KakaoMsg[], phones: KakaoPhones | null, now: Date, day: string): KakaoWaitGroup[] {
   return grouped(
-    dueMsgs(msgs, now).filter(({ msg }) => msg.day === day),
+    dueMsgs(msgs, now).filter(({ msg }) => listDay(msg) === day),
     phones,
     now,
   )

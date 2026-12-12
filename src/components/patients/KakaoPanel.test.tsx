@@ -8,10 +8,10 @@ import { ViewingProvider } from '@/components/shell/viewing'
 import { errorInfo } from '@/lib/errors'
 import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import type { KakaoSettings } from '@/types/kakao'
-import type { FollowupRow, RecallRow } from '@/types/patients'
+import type { FollowupRow } from '@/types/patients'
 import { KakaoBlocked, KakaoPanel, useKakaoSetup, type KakaoSetup } from './KakaoPanel'
 
-// 환자 탭 [카톡 보내기] 칸(spec kakao-alimtalk REQ-11317 · 11318, design.md 3-4 · 9절, 시안 ?s=fu · ?s=recall · ?s=lapsed, TASK-14).
+// 환자 탭 [카톡 보내기] 칸(spec kakao-alimtalk REQ-11317 · 11318, design.md 3-4 · 9절, 시안 ?s=fu · ?s=lapsed, TASK-14).
 // 저장 층은 진짜다: 진짜 postgrest-js에 가짜 fetch만 넣어 서버로 떠나는 요청 글자 전체를 본다(AC-11317.3). 이름 · 차트번호 · 전화는 모두 지어낸 것이다
 
 type Reply = unknown | Error | { status: number; error: unknown }
@@ -96,20 +96,6 @@ const FU = [
   fu('최유나', '3120'),
   fu('글피분', '9001', { next: '2026-12-17' }),
 ]
-const rc = (name: string, chart: string): RecallRow => ({
-  key: `r|cartilage|${chart}|${DAY}`,
-  ruleId: 'cartilage',
-  label: '연골주사',
-  months: 6,
-  chart,
-  name,
-  phone: `010-0000-${chart.padStart(4, '0')}`,
-  last: '2026-06-15',
-  due: DAY,
-  status: '1일 남음',
-  evidence: '연골주사 3차',
-  contacted: false,
-})
 
 const SETTINGS: KakaoSettings = {
   enabled: true,
@@ -140,7 +126,7 @@ const flush = () =>
 async function open(kakao: KakaoSetup = setupOf(), rows: FollowupRow[] = FU) {
   answers.calendar_appts = [{ chart: ' 1042 ' }]
   answers.kakao_msgs = [{ chart: '3120', due_at: '2026-12-12T05:00:00+00:00' }]
-  const view = render(<KakaoPanel tool="followup" view={{ rows }} today={TODAY} kakao={kakao} />)
+  const view = render(<KakaoPanel view={{ rows }} today={TODAY} kakao={kakao} />)
   await flush()
   return view
 }
@@ -172,12 +158,9 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
     expect(screen.getByText('예약 탭에 예약이 있는 분은 예약 안내에 이미 들어 있어서 빼 두었어요. 한 분께 두 번 만들지 않아요.')).toBeTruthy()
   })
 
-  it('AC-11317.1 정기 주사는 `주사` · `근거` 칸이고, 내 번호로만 방식이면 칩이 `시험 중 · 내 번호로만`이다', async () => {
-    render(<KakaoPanel tool="recall" view={{ rows: [rc('문지호', '412')] }} today={TODAY} kakao={setupOf({ mode: 'me' })} />)
-    await flush()
+  it('AC-11317.1 내 번호로만 방식이면 칩이 `시험 중 · 내 번호로만`이다', async () => {
+    await open(setupOf({ mode: 'me' }))
     expect(screen.getByText('시험 중 · 내 번호로만')).toBeTruthy()
-    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['고르기', '받는 분', '휴대폰', '주사', '문구', '근거'])
-    expect(screen.getByText('6개월마다 · 마지막 6월 15일')).toBeTruthy()
   })
 
   it('AC-11317.1 문구는 그 병원이 고친 글로 보인다', async () => {
@@ -186,6 +169,25 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
     const { container } = await open({ ...kakao, templates })
     expect(within(box('박민서').closest('tr')!).getByText('주사 알림')).toBeTruthy()
     expect(container.textContent).toContain('박민서님 고친 글')
+  })
+
+  it('AC-11322.1 · AC-11322.3 미리 보기에서 보이는 문구를 고쳐 저장한다. 저장된 문구가 없어 처음 글로 보이면 고칠 수 없다', async () => {
+    const saveBody = vi.fn(async () => {})
+    const { unmount } = await open({ ...setupOf(), saveBody })
+    fireEvent.click(button('문구 고치기'))
+    fireEvent.change(screen.getByRole('textbox', { name: '주사 예정일 안내' }), { target: { value: '{환자명}님 오세요' } })
+    expect(screen.getByText('알림톡 도착').parentElement!.textContent).toBe('알림톡 도착박민서님 오세요')
+    fireEvent.click(button('저장'))
+    await flush()
+    expect(saveBody).toHaveBeenCalledExactlyOnceWith(DEFAULT_TEMPLATES.find(({ id }) => id === 'inj'), '{환자명}님 오세요')
+    fireEvent.click(button('문구 고치기'))
+    fireEvent.click(box('박민서'))
+    expect(screen.getByText('이도윤님께 갈 카톡')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    unmount()
+    await open({ ...setupOf(), templates: [], saveBody })
+    expect(screen.getByText('박민서님께 갈 카톡')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '문구 고치기' })).toBeNull()
   })
 
   it('AC-11317.1 [바꾸기]로 오실 날을 바꾸면 그날 예정인 분과 그날 예약을 다시 본다. 지난 날은 받지 않는다', async () => {
@@ -282,14 +284,14 @@ describe('AC-11317.2 고르기', () => {
   it('AC-11317.2 그날 예약을 읽기 전 · 못 읽었을 때는 줄도 보내는 단추도 없다(예약 있는 분께 보내지 않게). [다시 불러오기]로 다시 읽는다', async () => {
     const user = userEvent.setup()
     answers.calendar_appts = () => new Promise(() => {})
-    render(<KakaoPanel tool="followup" view={{ rows: FU }} today={TODAY} kakao={setupOf()} />)
+    render(<KakaoPanel view={{ rows: FU }} today={TODAY} kakao={setupOf()} />)
     await flush()
     expect(screen.getByRole('status').textContent).toBe('예약을 불러오는 중이에요')
     expect(screen.queryByRole('checkbox')).toBeNull()
     cleanup()
 
     answers.calendar_appts = DENIED
-    const { container } = render(<KakaoPanel tool="followup" view={{ rows: FU }} today={TODAY} kakao={setupOf()} />)
+    const { container } = render(<KakaoPanel view={{ rows: FU }} today={TODAY} kakao={setupOf()} />)
     await flush()
     expect(container.textContent).toContain(`${READ.what}. ${READ.fix}`)
     expect(container.textContent).toContain('오류 번호 E-KAKAO-READ')
@@ -475,6 +477,21 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
     expect(now?.clinic).toEqual(CLINIC)
   })
 
+  it('AC-11322.2 saveBody는 그 문구의 글만 바꿔 저장하고(이름 · 솔라피 번호 · 차례 그대로), 저장된 글이 바로 모든 미리 보기에 쓰인다', async () => {
+    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01' }]
+    const view = renderHook(() => useKakaoSetup(CLINIC))
+    await flush()
+    const { saveBody, templates } = view.result.current!
+    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01', body: '새 글' }]
+    await act(() => saveBody!(templates[0]!, '새 글'))
+    expect(sent.at(-1)!.query.get('id')).toBe('eq.inj')
+    expect(sent.at(-1)!.body).toEqual({ body: '새 글' })
+    expect(view.result.current!.templates).toEqual([{ id: 'inj', name: '주사 예정일 안내', body: '새 글', solapiId: 'KA01', builtin: true, sort: 3 }])
+    answers.kakao_templates = DENIED
+    await expect(saveBody!(templates[0]!, '또 새 글')).rejects.toBeTruthy()
+    expect(view.result.current!.templates[0]!.body).toBe('새 글')
+  })
+
   it.each([
     ['안 켠 의원', []],
     ['꺼진 의원', [{ ...ROW, enabled: false }]],
@@ -483,6 +500,37 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
   ])('AC-11317.1 %s은 없다', async (_, reply) => {
     answers.kakao_settings = reply
     expect((await hook()).now).toBeUndefined()
+  })
+
+  it('AC-11301.5 카톡알림 도구에 있는 동안은 읽지 않고, 떠날 때마다 다시 읽는다. 다시 읽는 동안 · 실패하면 앞 값 그대로다', async () => {
+    answers.kakao_templates = [TEMPLATE]
+    const reads = () => sent.filter((one) => one.path === 'kakao_settings').length
+    const view = renderHook(({ away }) => useKakaoSetup(CLINIC, away), { initialProps: { away: true } })
+    await flush()
+    expect(reads()).toBe(0)
+    expect(view.result.current).toBeUndefined()
+    view.rerender({ away: false })
+    await flush()
+    expect(reads()).toBe(1)
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+
+    // 카톡알림에서 문구를 고치고 돌아온다
+    view.rerender({ away: true })
+    await flush()
+    answers.kakao_templates = [{ ...TEMPLATE, body: '고친 글' }]
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+    view.rerender({ away: false })
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+    await flush()
+    expect(reads()).toBe(2)
+    expect(view.result.current?.templates[0]?.body).toBe('고친 글')
+
+    // 다시 읽기가 실패해도 앞 값이 남는다
+    view.rerender({ away: true })
+    answers.kakao_settings = new Error('offline')
+    view.rerender({ away: false })
+    await flush()
+    expect(view.result.current?.templates[0]?.body).toBe('고친 글')
   })
 
   it('AC-11317.1 다른 의원을 보는 중이면 읽지도 않는다', async () => {
