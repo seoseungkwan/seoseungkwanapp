@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 // eye는 docs/mockups/admin-view/index.html의 I.eye 그대로(admin-view, 보는 의원 단추·맨 위 띠·승인 목록 이름).
 // download·plus·external은 docs/mockups/patients-excel/index.html의 IC.down·IC.plus·IC.ext 그대로(patients-excel, [엑셀로 받기]·[줄 더하기]·[리비짓 열기]).
 // key·box는 docs/mockups/revisit-sync/index.html의 IC.key·IC.box 그대로(revisit-sync, [열쇠 넣기]·[열쇠 바꾸기]·[열쇠 다시 넣기]·[자료실 열기]).
+// talk은 docs/mockups/kakao-alimtalk/index.html의 talk 그대로(kakao-alimtalk, 환자 탭 도구 줄의 카톡알림·[카톡 보내기]).
 // 늘 꾸밈이다(aria-hidden). 아이콘만 있는 단추는 단추에 aria-label을 준다. 색은 글자색을 따른다(currentColor) → 놓는 자리가 text-* 토큰 클래스로 정한다.
 // 크기는 size(12·14·16)가 너비·높이이고 viewBox·선 굵기 1.5는 그대로다. 서버에서 그대로 그린다(훅 없음)
 
@@ -46,6 +47,8 @@ export const ICON_NAMES = [
   // revisit-sync AC-9703.1·AC-9704.4·AC-9704.6: 열쇠 넣기·자료실 열기. 그림은 시안 docs/mockups/revisit-sync/index.html의 IC.key·IC.box 그대로다
   'key',
   'box',
+  // kakao-alimtalk AC-11301.1: 카톡알림 말풍선. 그림은 시안 docs/mockups/kakao-alimtalk/index.html의 talk 그대로다
+  'talk',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]
@@ -173,6 +176,7 @@ const SHAPES: Record<IconName, ReactNode> = {
       <path d="M2.25 5 8 7.75 13.75 5M8 7.75v6" />
     </>
   ),
+  talk: <path d="M8 2.75c-3.3 0-6 2-6 4.6 0 1.6 1.1 3 2.7 3.9l-.5 2.2 2.5-1.6c.4.1.9.1 1.3.1 3.3 0 6-2 6-4.6s-2.7-4.6-6-4.6z" />,
 }
 
 export function Icon({ name, size = 16, className }: { name: IconName; size?: number; className?: string }) {

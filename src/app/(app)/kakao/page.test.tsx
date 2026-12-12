@@ -5,17 +5,17 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import KakaoPage, { metadata } from './page'
 
-// /kakao 카톡알림 페이지(spec kakao-alimtalk AC-11301.2). 화면 자체는 components/kakao 시험이 본다.
+// /kakao 카톡알림 페이지(spec kakao-alimtalk AC-11301.2). 화면과, 원장을 환자 탭으로 보내는 갈림길(KakaoGate)은 components/kakao 시험이 본다.
 // 여기서는 제목과, 주소 ?s=(안 탭) · ?p=today([오늘 목록 보기])를 정해 둔 값으로만 바꿔 넘기는지 본다
-const { KakaoScreen } = vi.hoisted(() => ({ KakaoScreen: vi.fn<(props: Record<string, unknown>) => null>(() => null) }))
-vi.mock('@/components/kakao/KakaoScreen', () => ({ KakaoScreen }))
+const { KakaoGate } = vi.hoisted(() => ({ KakaoGate: vi.fn<(props: Record<string, unknown>) => null>(() => null) }))
+vi.mock('@/components/kakao/KakaoGate', () => ({ KakaoGate }))
 
 const propsAt = async (search: { s?: string | string[]; p?: string | string[] }) => {
   render(await KakaoPage({ searchParams: Promise.resolve(search) }))
-  return KakaoScreen.mock.calls.at(-1)![0]
+  return KakaoGate.mock.calls.at(-1)![0]
 }
 
-beforeEach(() => KakaoScreen.mockClear())
+beforeEach(() => KakaoGate.mockClear())
 afterEach(cleanup)
 
 describe('/kakao 페이지', () => {

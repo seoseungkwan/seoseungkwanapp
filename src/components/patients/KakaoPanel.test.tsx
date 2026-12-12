@@ -485,6 +485,37 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
     expect((await hook()).now).toBeUndefined()
   })
 
+  it('AC-11301.5 카톡알림 도구에 있는 동안은 읽지 않고, 떠날 때마다 다시 읽는다. 다시 읽는 동안 · 실패하면 앞 값 그대로다', async () => {
+    answers.kakao_templates = [TEMPLATE]
+    const reads = () => sent.filter((one) => one.path === 'kakao_settings').length
+    const view = renderHook(({ away }) => useKakaoSetup(CLINIC, away), { initialProps: { away: true } })
+    await flush()
+    expect(reads()).toBe(0)
+    expect(view.result.current).toBeUndefined()
+    view.rerender({ away: false })
+    await flush()
+    expect(reads()).toBe(1)
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+
+    // 카톡알림에서 문구를 고치고 돌아온다
+    view.rerender({ away: true })
+    await flush()
+    answers.kakao_templates = [{ ...TEMPLATE, body: '고친 글' }]
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+    view.rerender({ away: false })
+    expect(view.result.current?.templates[0]?.body).toBe('글')
+    await flush()
+    expect(reads()).toBe(2)
+    expect(view.result.current?.templates[0]?.body).toBe('고친 글')
+
+    // 다시 읽기가 실패해도 앞 값이 남는다
+    view.rerender({ away: true })
+    answers.kakao_settings = new Error('offline')
+    view.rerender({ away: false })
+    await flush()
+    expect(view.result.current?.templates[0]?.body).toBe('고친 글')
+  })
+
   it('AC-11317.1 다른 의원을 보는 중이면 읽지도 않는다', async () => {
     const { now } = await hook(({ children }) => <ViewingProvider viewing={{ hospitalId: 'h2', name: '다라의원' }}>{children}</ViewingProvider>)
     expect(now).toBeUndefined()

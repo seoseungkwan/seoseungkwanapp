@@ -65,9 +65,9 @@ describe('AC-204.6 아이콘 Icon (REQ-204, 시안 parts.mjs의 I)', () => {
     for (const name of NAMES) expect(MOCK[name], name).toBeTruthy()
   })
 
-  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2·AC-9608.4·AC-9703.1·AC-9704.4: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye, eye 뒤에 download·plus·external, 그 뒤에 key·box를 더한 28개뿐이다', () => {
-    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye', 'download', 'plus', 'external', 'key', 'box'])
-    expect(ICON_NAMES).toHaveLength(28)
+  it('AC-204.6·AC-315.1·AC-416.7·AC-017.9·AC-1507.3·AC-8006.2·AC-9608.4·AC-9703.1·AC-9704.4: 이름은 16개(shield·lock·clock·cal·upload·user·chev·check·x·arrow·arrowDown·monitor·server·sigma·doc·stop) 뒤에 copy·userCheck, 그 뒤에 logout, logout 뒤에 info·reload, reload 뒤에 alert, alert 뒤에 eye, eye 뒤에 download·plus·external, 그 뒤에 key·box, 맨 끝에 talk(kakao-alimtalk)를 더한 29개뿐이다', () => {
+    expect([...ICON_NAMES]).toEqual([...NAMES, ...NEW_NAMES, 'logout', 'info', 'reload', 'alert', 'eye', 'download', 'plus', 'external', 'key', 'box', 'talk'])
+    expect(ICON_NAMES).toHaveLength(29)
   })
 
   it.each(NAMES)('AC-204.6: %s는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', (name) => {
@@ -258,9 +258,9 @@ describe('AC-1507.3 아이콘 alert (worklog-memo-font REQ-1507, 시안 docs/moc
     expect(tagsOf(WARN_SVG?.[2] ?? '')).toEqual(['circle', 'path'])
   })
 
-  it('AC-1507.3·AC-9608.4·AC-9703.1: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye, patients-excel의 download·plus·external, revisit-sync의 key·box뿐)', () => {
+  it('AC-1507.3·AC-9608.4·AC-9703.1: alert는 reload 바로 뒤에 있다(그 뒤에는 admin-view의 eye, patients-excel의 download·plus·external, revisit-sync의 key·box, kakao-alimtalk의 talk뿐)', () => {
     expect(ICON_NAMES.indexOf('alert')).toBe(ICON_NAMES.indexOf('reload') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye', 'download', 'plus', 'external', 'key', 'box'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('alert') + 1)).toEqual(['eye', 'download', 'plus', 'external', 'key', 'box', 'talk'])
   })
 
   it('AC-1507.3: alert는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -327,9 +327,9 @@ describe('AC-8006.2·AC-8006.4·AC-8012.1 아이콘 eye (admin-view, 시안 docs
     expect(attrsOf(AV_SVG_TAG)).toMatchObject(SVG_ATTRS)
   })
 
-  it('AC-8006.2·AC-9608.4·AC-9703.1: eye는 alert 바로 뒤에 있다(그 뒤는 patients-excel의 download·plus·external, revisit-sync의 key·box)', () => {
+  it('AC-8006.2·AC-9608.4·AC-9703.1: eye는 alert 바로 뒤에 있다(그 뒤는 patients-excel의 download·plus·external, revisit-sync의 key·box, kakao-alimtalk의 talk)', () => {
     expect(ICON_NAMES.indexOf('eye')).toBe(ICON_NAMES.indexOf('alert') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('eye') + 1)).toEqual(['download', 'plus', 'external', 'key', 'box'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('eye') + 1)).toEqual(['download', 'plus', 'external', 'key', 'box', 'talk'])
   })
 
   it('AC-8006.2: eye는 aria-hidden·viewBox 0 0 16 16·fill none·stroke currentColor·선 1.5이고 기본 16×16이다', () => {
@@ -437,9 +437,9 @@ describe('AC-9703.1 · AC-9704.4 아이콘 둘 key · box (revisit-sync, 시안 
     expect(attrsOf(RVS_SVG_TAG)).toMatchObject(SVG_ATTRS)
   })
 
-  it('AC-9703.1 · AC-9704.4: key · box는 external 바로 뒤에 이 차례로 있다(맨 끝)', () => {
+  it('AC-9703.1 · AC-9704.4: key · box는 external 바로 뒤에 이 차례로 있다(그 뒤는 kakao-alimtalk의 talk뿐)', () => {
     expect(ICON_NAMES.indexOf('key')).toBe(ICON_NAMES.indexOf('external') + 1)
-    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('external') + 1)).toEqual(['key', 'box'])
+    expect(ICON_NAMES.slice(ICON_NAMES.indexOf('external') + 1)).toEqual(['key', 'box', 'talk'])
   })
 
   it.each(RVS_NAMES)('AC-9703.1 · AC-9704.4: %s는 aria-hidden · viewBox 0 0 16 16 · fill none · stroke currentColor · 선 1.5이고 기본 16×16이다', (name) => {
@@ -475,5 +475,30 @@ describe('AC-9703.1 · AC-9704.4 아이콘 둘 key · box (revisit-sync, 시안 
     expect(head).toContain('docs/mockups/revisit-sync/index.html')
     expect(head).toContain('IC.key')
     expect(head).toContain('IC.box')
+  })
+})
+
+// kakao-alimtalk(AC-11301.1): 환자 탭 도구 줄 카톡알림과 [카톡 보내기]의 말풍선. 그림은 시안 docs/mockups/kakao-alimtalk/index.html의 talk 그대로이고, 같은 그림을 다른 곳에 두지 않는다
+const KAKAO_TALK = readFileSync(join(ROOT, 'docs/mockups/kakao-alimtalk/index.html'), 'utf8').match(/^\s+talk: '([^']*)',?$/m)?.[1] ?? ''
+
+describe('AC-11301.1 말풍선 아이콘 talk (kakao-alimtalk, 시안 docs/mockups/kakao-alimtalk/index.html의 talk)', () => {
+  it('AC-11301.1: 안쪽 그림은 시안과 같고 색 · style · 글자가 없다. 기본 16×16이고 다른 아이콘과 같은 선이다', () => {
+    const html = draw('talk')
+    expect(elementsOf(KAKAO_TALK)).toHaveLength(1)
+    expect(elementsOf(innerOf(html))).toEqual(elementsOf(KAKAO_TALK))
+    expect(innerOf(html)).not.toMatch(/\b(?:fill|stroke|style|class)=/)
+    expect(attrsOf(openTag(html))).toEqual({ ...SVG_ATTRS, width: '16', height: '16' })
+  })
+
+  it('AC-11301.1: [카톡 보내기]도 같은 아이콘을 쓴다 — 그림 글자는 Icon.tsx 한 곳뿐이다', () => {
+    const path = attrsOf(KAKAO_TALK).d ?? ''
+    expect(path).not.toBe('')
+    expect(readFileSync(join(ROOT, 'src/components/common/Icon.tsx'), 'utf8')).toContain(path)
+    expect(readFileSync(join(ROOT, 'src/components/patients/ExcelButton.tsx'), 'utf8')).not.toContain(path)
+  })
+
+  it('AC-11301.1: Icon.tsx 머리 주석이 그림 출처(docs/mockups/kakao-alimtalk/index.html의 talk)를 적는다', () => {
+    const src = readFileSync(join(ROOT, 'src/components/common/Icon.tsx'), 'utf8')
+    expect(src.slice(0, src.indexOf('export const ICON_NAMES'))).toContain('docs/mockups/kakao-alimtalk/index.html')
   })
 })

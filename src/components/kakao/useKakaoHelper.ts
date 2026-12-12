@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useBridge } from '@/components/claim/useBridge'
+import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
@@ -15,6 +15,7 @@ import type { KakaoScreenMessage, KakaoStreamRef, KakaoWorkerMessage } from '@/w
 // 비트 PC = 통로(useBridge)가 ready이고 도우미 판이 KAKAO_HELPER(0.21.0) 이상. 아니면 아무것도 묻지 않는다(AC-11315.3).
 // 화면은 스트림(contact.targets kind 'kakao')을 열어 {id} · 오류 번호만 Worker에 넘기고, 검사를 지난 답(가린 번호 · 이름 · 상태)만 받는다.
 // 물음마다 표 번호(ticket)를 새로 붙여 답을 맞춘다(답 차례는 바뀔 수 있다). Worker가 멈추면 기다리던 물음을 모두 실패로 끝낸다
+// 데스크 /kakao는 자기 통로를 열고(useKakaoHelper), 환자 탭 안에서는 그 탭이 쥔 통로 · 환자 Worker를 함께 쓴다(useKakaoHelperOn, AC-11301.5 — 확장은 연결 하나만 받는다)
 
 const OLD = 'E-HELPER-OLD'
 const NOT_LINKED = 'E-BRIDGE-DISCONNECTED'
@@ -28,6 +29,9 @@ export type KakaoWorkerHandle = WorkerLike & {
   addEventListener(type: WorkerEventType, listener: (event: Event) => void): void
   removeEventListener(type: WorkerEventType, listener: (event: Event) => void): void
 }
+
+/** 통로에서 쓰는 것. 환자 탭은 자기가 쥔 통로(useBridge)를 그대로 넘긴다 */
+export type KakaoBridge = Pick<UseBridge, 'state' | 'hello' | 'stream'>
 
 /** 답: 검사를 지난 답(솔라피 거절 · 한도는 reply.code), 또는 통로 · 도우미 · Worker의 오류 번호 */
 export type KakaoAnswer<A extends KakaoAsk> = { ok: true; reply: KakaoReplyOf<A['do']> } | { ok: false; code: string }
@@ -75,14 +79,21 @@ function merge(phones: KakaoPhones, appts: readonly string[], { people, kept }: 
   }
 }
 
+// 마지막 표 번호. 환자 Worker는 카톡알림을 떠나도 살아 있어, 다시 열었을 때 앞 화면의 늦은 답과 겹치지 않게 화면마다 새로 세지 않는다
+let lastTicket = 0
+
+/** 자기 통로를 열어 쓴다(데스크 /kakao) */
 export function useKakaoHelper(worker: KakaoWorkerHandle): KakaoHelper {
-  const { state, hello, stream } = useBridge({ worker })
+  return useKakaoHelperOn(useBridge({ worker }), worker)
+}
+
+/** 받은 통로와, 그 통로의 조각이 가는 Worker를 쓴다. 통로를 새로 열지 않는다 */
+export function useKakaoHelperOn({ state, hello, stream }: KakaoBridge, worker: KakaoWorkerHandle): KakaoHelper {
   const ready = state === 'ready'
   const version = hello?.helperVersion
   const bit = ready && version !== undefined && compareVersions(version, KAKAO_HELPER) >= 0
   const [link, setLink] = useState<KakaoLinkState | null>(null)
   const [phones, setPhones] = useState<KakaoPhones>(NONE)
-  const ticket = useRef(0)
   const waiting = useRef(new Map<number, (message: KakaoWorkerMessage) => void>())
   const broken = useRef(false) // Worker를 못 불러왔다 — 물어도 답이 오지 않는다
   const asked = useRef({ charts: new Set<string>(), appts: new Set<string>() })
@@ -97,6 +108,7 @@ export function useKakaoHelper(worker: KakaoWorkerHandle): KakaoHelper {
     }
     const onMessage = (event: Event) => {
       const message = (event as MessageEvent<KakaoWorkerMessage>).data
+      if (message.type !== 'kakao') return // 환자 Worker는 명단 답도 보낸다
       const end = pending.get(message.ticket)
       pending.delete(message.ticket)
       end?.(message)
@@ -122,7 +134,7 @@ export function useKakaoHelper(worker: KakaoWorkerHandle): KakaoHelper {
     async <A extends KakaoAsk>(ask: A): Promise<KakaoAnswer<A>> => {
       if (!bit) return { ok: false, code: ready ? OLD : NOT_LINKED }
       if (broken.current) return { ok: false, code: FAILED }
-      const number = ++ticket.current
+      const number = ++lastTicket
       const answer = new Promise<KakaoWorkerMessage>((resolve) => waiting.current.set(number, resolve))
       const today = todayInKorea()
       void opened(stream('contact.targets', { kind: 'kakao', from: today, to: today, ask })).then((targets) => {

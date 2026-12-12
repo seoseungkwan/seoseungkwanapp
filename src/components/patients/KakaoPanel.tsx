@@ -23,12 +23,12 @@ import { KakaoPickPreview, KakaoPickRows } from './rows/KakaoPickRows'
 /** 카톡알림 설정 · 문구와 미리 보기에 넣을 병원 정보 */
 export type KakaoSetup = KakaoData & { clinic: { name: string; tel: string | null } }
 
-/** 환자 탭에 들어올 때 한 번 읽는다. 켠 의원만 값이 있다: 안 켬 · 꺼짐 · 읽는 중 · 읽기 실패(SQL 실행 전 포함) · 보는 중이면 없고, 그러면 화면은 지금 그대로다 */
-export function useKakaoSetup(clinic: KakaoSetup['clinic']): KakaoSetup | undefined {
+/** 환자 탭에 들어올 때 한 번 읽고, 카톡알림 도구(away)에 있다가 떠나면 다시 읽는다(그 사이 켰거나 문구를 고쳤을 수 있다 — 읽는 동안 · 실패하면 앞 값). 켠 의원만 값이 있다: 안 켬 · 꺼짐 · 읽는 중 · 읽기 실패(SQL 실행 전 포함) · 보는 중이면 없고, 그러면 화면은 지금 그대로다 */
+export function useKakaoSetup(clinic: KakaoSetup['clinic'], away = false): KakaoSetup | undefined {
   const readOnly = useReadOnly()
   const [data, setData] = useState<KakaoData | null>(null)
   useEffect(() => {
-    if (readOnly) return
+    if (readOnly || away) return
     let live = true
     loadKakao().then(
       (loaded) => {
@@ -39,7 +39,7 @@ export function useKakaoSetup(clinic: KakaoSetup['clinic']): KakaoSetup | undefi
     return () => {
       live = false
     }
-  }, [readOnly])
+  }, [readOnly, away])
   const { name, tel } = clinic
   return useMemo(() => (!readOnly && data?.settings.enabled ? { ...data, clinic: { name, tel } } : undefined), [readOnly, data, name, tel])
 }

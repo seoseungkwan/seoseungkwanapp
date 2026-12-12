@@ -1108,6 +1108,17 @@ describe('PatientsScreen: 남은 건수 올리기 (AC-614)', () => {
     expect(reloads(t)).toEqual([])
   })
 
+  it('AC-11301.5: 카톡알림 도구에서는 건수 올리기 실패 줄도 보이지 않고, 명단으로 돌아오면 그대로 있다', async () => {
+    sb.saveFails = true
+    const t = setup('followup')
+    await both(t, A)
+    t.show('kakao')
+    expect(screen.queryByRole('alert')).toBeNull()
+    t.show('recall')
+    expect(screen.getByRole('alert').textContent).toContain('E-PATIENTS-COUNTS-SAVE')
+    expect(sb.upserts).toHaveLength(1)
+  })
+
   it('AC-614.4: [다시 올리기]는 지금 값을 다시 보내고, 저장되면 줄이 없어진다. store.load·reload를 부르지 않는다', async () => {
     const user = userEvent.setup()
     sb.saveFails = true
@@ -1840,6 +1851,42 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
     for (const tool of ['followup', 'recall', 'lapsed'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()
     for (const tool of ['reservations', 'gcal'] as const) expect(kakaoIn(t, tool), tool).toBeNull()
     expect(loadKakao).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-11301.5 도구가 카톡알림이면 명단 자리를 모두 숨기기만 한다(다시 읽지 않음). 떠나면 카톡 설정 · 문구만 다시 읽어 미리 보기가 고친 글이다', async () => {
+    vi.mocked(loadKakao).mockResolvedValue(KAKAO)
+    const t = setup('followup', { helperVersion: LIST_HELPER })
+    await all(t)
+    const reads = t.stream.mock.calls.length
+    const slots = [...t.container.querySelectorAll<HTMLElement>('[data-tool-slot]')]
+    expect(slots.map((one) => one.dataset.toolSlot)).toEqual(['followup', 'recall', 'reservations', 'lapsed'])
+
+    t.show('kakao')
+    await flush()
+    expect([...t.container.querySelectorAll<HTMLElement>('[data-tool-slot]')]).toEqual(slots)
+    for (const one of slots) expect(one.hidden, one.dataset.toolSlot).toBe(true)
+    expect(screen.queryByRole('heading')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(loadKakao).toHaveBeenCalledTimes(1)
+
+    vi.mocked(loadKakao).mockResolvedValue({ ...KAKAO, templates: KAKAO.templates.map((one) => ({ ...one, body: '지어낸 고친 글' })) })
+    t.show('followup')
+    await flush()
+    expect(loadKakao).toHaveBeenCalledTimes(2)
+    expect(t.slot('followup')).toBe(slots[0])
+    expect(slots[0]!.hidden).toBe(false)
+    expect(t.stream.mock.calls).toHaveLength(reads)
+    fireEvent.click(kakaoIn(t, 'followup')!)
+    await flush()
+    expect(t.slot('followup')!.textContent).toContain('지어낸 고친 글')
+  })
+
+  it('AC-11301.5 명단을 읽는 동안 카톡알림이면 읽는 중 글도 없고 읽기는 이어진다', async () => {
+    const t = setup('kakao')
+    expect(t.container.textContent).toBe('')
+    await t.toViews({ followup: FU, recall: RECALL_VIEW, counts: null, codes: {} })
+    expect(t.slot('followup')!.hidden).toBe(true)
+    expect(t.storeLoads()).toBe(1)
   })
 
   it('AC-11317.1 미리 보기에는 병원 정보의 이름 · 전화가 들어간다', async () => {

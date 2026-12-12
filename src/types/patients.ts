@@ -2,6 +2,7 @@
 // 날짜는 모두 'YYYY-MM-DD' 글자다(원본 양지바른의 Date 값을 글자로 바꿈).
 
 import type { RevisitColumn } from '@/lib/patients/revisit'
+import type { KakaoScreenMessage, KakaoWorkerMessage } from '@/workers/kakao/messages'
 
 // ── F/U 계산(lib/patients/followup.ts, 원본 revisit_schedule.html 옮김) ─────────────
 
@@ -316,6 +317,8 @@ export type PatientsScreenMessage =
   | { type: 'revisit-mark'; keys: string[]; on: boolean; today: string }
   // 구글 예약 명단(spec revisit-gcal AC-9007.1): 넣을 날짜 day 하루의 예약 줄. 답은 같은 ask의 gcal-view
   | { type: 'gcal-list'; ask: number; day: string; appts: RevisitGcalAppt[] }
+  // 환자 탭 안의 카톡알림(spec kakao-alimtalk AC-11301.5): 통로가 하나라 환자 Worker가 함께 받는다. 답은 같은 표 번호의 kakao
+  | KakaoScreenMessage
 
 export type FilteredFollowup = {
   type: 'filtered'
@@ -357,6 +360,8 @@ export type PatientsWorkerMessage =
   // 구글 예약 명단 줄(spec revisit-gcal AC-9007.1·9007.5). views·list-view를 보낼 때 마지막 gcal-list로 다시 온다
   | { type: 'gcal-view'; ask: number; ok: true; view: RevisitGcalView }
   | { type: 'gcal-view'; ask: number; ok: false; code: string }
+  // 환자 탭 안의 카톡알림 답(spec kakao-alimtalk AC-11301.5). 명단 화면은 지나치고 components/kakao/useKakaoHelper만 듣는다
+  | KakaoWorkerMessage
 
 // 리비짓 칸(RevisitPanel)이 쓰는 좁은 형: usePatientsWorker의 ToolRequest를 기다리지 않게 둔다
 export type RevisitRequest = Extract<PatientsScreenMessage, { type: 'revisit-excel' | 'revisit-mark' }>
