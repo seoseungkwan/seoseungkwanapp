@@ -181,7 +181,7 @@
 ### REQ-11327: 4차 — 서버 칸 · 권한
 - AC-11327.1: Given migration `20261213110000_kakao_talk.sql`, When 두 번 실행해도, Then `kakao_settings`에 `channel_id` · `channel_name`, `kakao_templates`에 `talk`(jsonb, 빈칸 짝 · 채널 · 제목), `kakao_msgs.msg_type`에 `ATA`가 더해지고 있던 줄은 그대로다
 - AC-11327.2: Given 새 칸, When 권한을 보면, Then 원장만 고치고 데스크는 읽기만, 다른 병원 · 보는 중 · anon은 0줄 · 거부다
-- AC-11327.3: Given 시험 줄 차지, When 문구를 주면(`kakao_claim_talk`), Then 그 병원의 이은 문구만 되고 하루 10건 · 한도 · 보내는 PC 검사는 `kakao_claim`과 같다. `kakao_claim`은 줄과 함께 솔라피 문구 번호 · `talk`도 준다
+- AC-11327.3: Given 시험 줄 차지, When 문구를 주면(`kakao_claim_talk`), Then 그 병원의 이은 문구만 되고 하루 10건 · 한도 · 보내는 PC 검사는 `kakao_claim`과 같다. `kakao_claim`은 줄과 함께 솔라피 문구 번호 · `talk`도 준다. 카톡만 보내는 열쇠라 도우미가 부르지 않은 안 이은 문구 줄(`E-KAKAO-TEMPLATE`, 종류 없음)은 10건에 세지 않는다
 
 ## 범위 밖
 - 환자에게 실제 발송(대체 문자·예약발송), 앱에서 솔라피 문구 올리기·심사 요청, 바뀐 예약 목록('pcoff' 상자의 3건), 리비짓 끄기·옮기기

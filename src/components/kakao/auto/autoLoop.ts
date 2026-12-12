@@ -39,7 +39,7 @@ export const REST_MS = 3 * 60_000
 /** 화면이 떠난 뒤 이만큼 기다린다(다른 화면으로 옮기는 중이면 그 화면이 먼저) */
 export const SETTLE_MS = 5_000
 export const HELLO_MAX_MS = 30_000
-/** 도우미 send는 길면 82초다. 이만큼 답이 없으면 통로를 놓는다 */
+/** 도우미 답은 길면 문자 82초 · 카톡 112초(보내기 전에 문구를 한 번 더 읽음)다. 이만큼 답이 없으면 통로를 놓는다 */
 export const SEND_MAX_MS = 3 * 60_000
 export const LOCK = 'ssk-kakao'
 

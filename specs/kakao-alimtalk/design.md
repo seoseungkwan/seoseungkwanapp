@@ -166,6 +166,8 @@ SQL `20261213110000_kakao_talk.sql`
 - `kakao_msgs_msg_type_check`를 `('SMS','LMS','ATA')`로 바꿈, `kakao_report`도 같은 셋
 - `kakao_claim`은 답에 `solapi_id` · `talk`를 더함(모양은 그대로, 부르는 쪽이 모르면 무시), `kakao_claim_talk(p_pc text, p_template text)`는 원장만 · 그 문구가 이어졌을 때만 시험 줄을 만든다
 - 전에 손으로 적은 `solapi_id`(talk 없음)는 null로 비운다(시험판에서 쓰인 적 없음)
+- 하루 10건 셈(`kakao_settle` · `kakao_claim` · `kakao_claim_talk`)에서 `E-KAKAO-TEMPLATE`이고 종류가 없는 줄을 뺀다(2026-12-13 독립 검토). 도우미도 그 줄은 세지 않는다
+- 되돌리기: 도우미를 0.22.0으로 되돌리면 보내는 번호가 빈 열쇠 파일을 못 읽어 열쇠를 다시 넣어야 한다
 
 ## 4. 상태 → 결과 · 설명
 | 상태 | 칩 | 설명 |

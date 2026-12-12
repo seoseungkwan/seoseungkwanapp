@@ -299,15 +299,22 @@ describe('AC-11327.1 칸 · 두 번 실행 · 있던 줄', SLOW, () => {
     expect(old.templates.find((t) => t.hospital_id === HA && t.id === 'fu')).toMatchObject({ solapi_id: SOLAPI, talk: LINK })
   })
 
-  it('AC-11327.1: 고친 두 함수는 앞 글에 필요한 것만 더했고 권한도 그대로다', () => {
+  it('AC-11327.1 · AC-11327.3: 고친 세 함수는 앞 글에 필요한 것만 더했고 권한도 그대로다', () => {
     const of = (shape: Shape, name: string) => shape.functions.find((f) => String(f.fn).startsWith(`${name}(`))
-    for (const [name, added, old] of [
-      ['kakao_claim', "jsonb_build_object('body', t.body, 'solapi_id', t.solapi_id, 'talk', t.talk)", "jsonb_build_object('body', t.body)"],
-      ['kakao_report', "('SMS', 'LMS', 'ATA')", "('SMS', 'LMS')"],
+    // 도우미가 부르지 않은 줄을 하루 10건에서 빼는 조건(주석 · 줄바꿈은 견주지 않는다)
+    const skip = " and (m.code is distinct from 'E-KAKAO-TEMPLATE' or m.msg_type is not null)"
+    const flat = (def: unknown) => String(def).replace(/--.*$/gm, '').replace(/\s+/g, ' ')
+    for (const [name, changes] of [
+      ['kakao_claim', [["jsonb_build_object('body', t.body, 'solapi_id', t.solapi_id, 'talk', t.talk)", "jsonb_build_object('body', t.body)"], [skip, '']]],
+      ['kakao_report', [["('SMS', 'LMS', 'ATA')", "('SMS', 'LMS')"]]],
+      ['kakao_settle', [[skip, '']]],
     ] as const) {
-      const next = String(of(first, name)?.def)
-      expect(next, name).toContain(added)
-      expect(next.replace(added, old), name).toBe(of(before, name)?.def)
+      let next = flat(of(first, name)?.def)
+      for (const [added, old] of changes) {
+        expect(next.split(added), `${name} ${added}`).toHaveLength(2)
+        next = next.replace(added, old)
+      }
+      expect(next, name).toBe(flat(of(before, name)?.def))
       expect(of(first, name)?.acl, name).toEqual(of(before, name)?.acl)
     }
   })
@@ -487,6 +494,30 @@ describe('AC-11327.3 이은 문구로 시험 줄 차지 · 종류 ATA', SLOW, ()
 
     await seedClinics()
     await ready({ paused_day: TODAY })
+    expect(await claimTalk('fu')).toBeNull()
+  })
+
+  it('AC-11327.3: 카톡만 보내는 열쇠라 보내지 않은 안 이은 문구 줄은 하루 10건에 세지 않는다(시험 카톡과 이은 줄이 그대로 나간다)', async () => {
+    await ready()
+    for (let n = 0; n < 12; n++) {
+      const id = await seedDue(String(100 + n), 'pre')
+      await act('desk')
+      expect(await call('public.kakao_claim($1, false)', [PC]), String(n)).toMatchObject({ id })
+      expect(await call('public.kakao_report($1, $2, false, null, $3)', [id, PC, 'E-KAKAO-TEMPLATE'])).toBe(true)
+    }
+    const linked = await seedDue('900', 'fu')
+    await act('desk')
+    expect(await call('public.kakao_claim($1, false)', [PC])).toMatchObject({ id: linked, talk: LINK })
+    expect(await claimTalk('fu')).not.toBeNull()
+  })
+
+  it('AC-11327.3: 솔라피 문구가 안 맞아 거절된 카톡(종류 ATA)은 도우미처럼 10건에 센다', async () => {
+    await ready()
+    for (let n = 0; n < 10; n++) {
+      const got = await claimTalk('fu')
+      await act('owner')
+      expect(await call('public.kakao_report($1, $2, false, $3, $4)', [got?.id, PC, 'ATA', 'E-KAKAO-TEMPLATE'])).toBe(true)
+    }
     expect(await claimTalk('fu')).toBeNull()
   })
 

@@ -49,6 +49,78 @@ alter table public.kakao_msgs add constraint kakao_msgs_msg_type_check check (ms
 
 -- ④ 차지 · 결과 적기 ──────────────────────────────────────────────────────────────
 
+-- 시각이 된 줄 정리(안에서만 부름): 앞 파일의 몸통 그대로에 하루 10건 셈만 고쳤다. 카톡만 보내는 열쇠로는 안 이은 문구(문자)를 못 보내
+-- 도우미가 솔라피를 부르지 않고 거절한다(E-KAKAO-TEMPLATE, 종류 없음). 그 줄까지 세면 한 통도 안 나간 채 10건이 차서 시험 카톡도 막힌다.
+-- 종류가 ATA인 거절은 도우미도 자기 10건에 세므로 그대로 센다. 아래 두 차지 함수도 같은 셈이다
+create or replace function public.kakao_settle(p_hospital uuid)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_today date := (now() at time zone 'Asia/Seoul')::date;
+  s public.kakao_settings;
+  v_day date;
+  v_sent integer; -- 오늘 보내려고 한 시험(결과와 상관없이. 도우미가 부르지도 않은 줄은 뺀다)
+  v_left integer; -- 그날 한도까지 남은 수(null = 한도 없음)
+  v_took integer;
+begin
+  select * into s from public.kakao_settings k where k.hospital_id = p_hospital for update;
+  if not found or not s.enabled then
+    return;
+  end if;
+  delete from public.kakao_msgs m where m.hospital_id = p_hospital and m.due_day < (v_today - interval '1 year')::date;
+  -- 보냈는지 모르는 줄은 다시 보내지 않는다
+  update public.kakao_msgs m set state = 'unsure', done_at = now()
+   where m.hospital_id = p_hospital and m.state = 'going' and m.claimed_at < now() - interval '10 minutes';
+  select count(*) into v_sent from public.kakao_msgs m
+   where m.hospital_id = p_hospital and m.due_day >= v_today - 1 and m.mode = 'me'
+     and m.claimed_at >= v_today::timestamp at time zone 'Asia/Seoul'
+     and (m.code is distinct from 'E-KAKAO-TEMPLATE' or m.msg_type is not null);
+
+  for v_day in
+    select distinct m.due_day from public.kakao_msgs m
+     where m.hospital_id = p_hospital and m.state = 'wait' and m.due_at <= now() order by 1
+  loop
+    if s.resumed_day = v_day then
+      v_left := null;
+    elsif s.paused_day = v_day then
+      v_left := 0;
+    else
+      select greatest(s.day_limit - count(*), 0) into v_left from public.kakao_msgs m
+       where m.hospital_id = p_hospital and m.due_day = v_day and m.state in ('going', 'rec', 'sent', 'arrived', 'fail', 'unsure');
+    end if;
+
+    -- 멈춘 날이 아니면: 'me'는 2시간 넘게 지난 줄을 보내지 않고, 'rec'이거나 시험 문자 10건을 다 쓴 날은 남은 한도만큼 기록만 남긴다
+    if s.paused_day is distinct from v_day or s.resumed_day = v_day then
+      if s.mode = 'me' then
+        update public.kakao_msgs m set state = 'late', done_at = now()
+         where m.hospital_id = p_hospital and m.state = 'wait' and m.due_day = v_day and m.due_at < now() - interval '2 hours';
+      end if;
+      if s.mode = 'rec' or v_sent >= 10 then
+        update public.kakao_msgs m
+           set state = 'rec', mode = s.mode, why = case when s.mode = 'me' then 'me-cap' end, done_at = m.due_at
+         where m.id in (select w.id from public.kakao_msgs w
+                         where w.hospital_id = p_hospital and w.state = 'wait' and w.due_day = v_day and w.due_at <= now()
+                         order by w.due_at, w.person, w.stage
+                         limit v_left);
+        get diagnostics v_took = row_count;
+        v_left := v_left - v_took;
+      end if;
+    end if;
+
+    -- 한도가 다 찼는데 시각이 된 줄이 남음: 지난 날이면 보내지 않고 끝(held), 오늘이면 멈추고 대기로 둔다
+    if v_left = 0 then
+      if v_day < v_today then
+        update public.kakao_msgs m set state = 'held', done_at = now()
+         where m.hospital_id = p_hospital and m.state = 'wait' and m.due_day = v_day;
+      elsif exists (select 1 from public.kakao_msgs m
+                     where m.hospital_id = p_hospital and m.state = 'wait' and m.due_day = v_day and m.due_at <= now()) then
+        update public.kakao_settings k set paused_day = v_today where k.hospital_id = p_hospital and k.paused_day is distinct from v_today;
+      end if;
+    end if;
+  end loop;
+end
+$$;
+
 -- 한 줄 차지하기(보내는 PC, 방식 'me'일 때만): 앞 파일의 몸통 그대로에 솔라피 문구 번호 · 이음을 함께 준다(안 이은 문구면 둘 다 null).
 -- 이은 문구면 보내는 PC가 알림톡으로, 아니면 문자로 보낸다
 create or replace function public.kakao_claim(p_pc text, p_test boolean)
@@ -72,7 +144,8 @@ begin
   if exists (select 1 from public.kakao_settings k where k.hospital_id = v_hospital and k.paused_day = v_today)
      or (select count(*) from public.kakao_msgs m
           where m.hospital_id = v_hospital and m.due_day >= v_today - 1 and m.mode = 'me'
-            and m.claimed_at >= v_today::timestamp at time zone 'Asia/Seoul') >= 10 then
+            and m.claimed_at >= v_today::timestamp at time zone 'Asia/Seoul'
+            and (m.code is distinct from 'E-KAKAO-TEMPLATE' or m.msg_type is not null)) >= 10 then
     return null;
   end if;
   if coalesce(p_test, false) then
@@ -124,7 +197,8 @@ begin
   if exists (select 1 from public.kakao_settings k where k.hospital_id = v_hospital and k.paused_day = v_today)
      or (select count(*) from public.kakao_msgs m
           where m.hospital_id = v_hospital and m.due_day >= v_today - 1 and m.mode = 'me'
-            and m.claimed_at >= v_today::timestamp at time zone 'Asia/Seoul') >= 10 then
+            and m.claimed_at >= v_today::timestamp at time zone 'Asia/Seoul'
+            and (m.code is distinct from 'E-KAKAO-TEMPLATE' or m.msg_type is not null)) >= 10 then
     return null;
   end if;
   insert into public.kakao_msgs (id, hospital_id, person, day, stage, template, due_at, state, mode, claimed_at)
