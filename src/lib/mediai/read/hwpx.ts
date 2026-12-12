@@ -51,7 +51,7 @@ function readHead(xml: string): Head {
     const id = attrs('id') ?? ''
     if (name === 'hh:borderFill') {
       const fill = (part: string, a: Attrs) => {
-        if (part === 'hc:winBrush') head.fills.set(id, /^(none|#ffffff)$/i.test(a('faceColor') ?? 'none') ? '' : (a('faceColor') ?? ''))
+        if (part === 'hc:winBrush') head.fills.set(id, /^(none|#f{6})$/i.test(a('faceColor') ?? 'none') ? '' : (a('faceColor') ?? ''))
         else x.each(fill)
       }
       x.each(fill)

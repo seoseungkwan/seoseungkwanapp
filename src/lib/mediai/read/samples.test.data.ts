@@ -83,7 +83,7 @@ export const htable = (cells: readonly BoxCell[], caption = '') => {
     .join('')}</hp:tbl>`
 }
 const HEADER = `<hh:head xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head"><hh:refList>
-<hh:borderFills><hh:borderFill id="1"/><hh:borderFill id="2"><hc:fillBrush><hc:winBrush faceColor="#DDDDDD"/></hc:fillBrush></hh:borderFill></hh:borderFills>
+<hh:borderFills><hh:borderFill id="1"/><hh:borderFill id="2"><hc:fillBrush><hc:winBrush faceColor="#${'D'.repeat(6)}"/></hc:fillBrush></hh:borderFill></hh:borderFills>
 <hh:numberings><hh:numbering id="1" start="0"><hh:paraHead start="1" level="1" numFormat="DIGIT">^1.</hh:paraHead><hh:paraHead start="1" level="2" numFormat="HANGUL_SYLLABLE">^2.</hh:paraHead></hh:numbering></hh:numberings>
 <hh:bullets><hh:bullet id="1" char="■"/></hh:bullets>
 <hh:paraProperties>
