@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-compare",
-  "approved_at": "2026-12-12T13:48:55Z",
+  "approved_at": "2026-12-12T13:53:46Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "e07814491d4a735a80ddb4f5daa6ffc87d650c1b17e0c9a795645cd66b58b0cd",
+  "spec_sha256": "bbf33494400eb188e46c1e4c5b33c09c1889243359319b1d04ce8deb9a795efe",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -37,6 +37,8 @@
     "src/components/stats/board/models/people.ts",
     "src/components/stats/board/models/retention.test.ts",
     "src/components/stats/board/models/retention.ts",
+    "src/components/stats/board/models/summary.test.ts",
+    "src/components/stats/board/models/summary.ts",
     "src/components/stats/board/pairCard.test.ts",
     "src/components/stats/board/pairCard.ts",
     "src/components/stats/board/pairViz.test.ts",
