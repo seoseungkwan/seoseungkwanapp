@@ -145,7 +145,7 @@
 ## TASK-18: 환자 탭 '보냄' 글 바로잡기 (시험판은 안 나감)
 - REQ: REQ-11317
 - AC: AC-11317.2, AC-11317.3, AC-11317.5
-- Files: src/lib/patients/kakaoPick.ts, src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.tsx, src/components/patients/rows/KakaoPickRows.test.tsx
-- Tests: src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.test.tsx
-- TDD: required — 지난 줄은 `시험 · 안 나감`, 앞으로의 줄은 `시험 대기`, 칩은 노랑(초록 아님), 단추 위에 환자에게 안 나간다는 글이 두 방식 모두에 있다. 어디에도 `에 보냄`이 없다
+- Files: src/lib/patients/kakaoPick.ts, src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.tsx, src/components/patients/rows/KakaoPickRows.test.tsx, src/components/patients/RecallTool.test.tsx
+- Tests: src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.test.tsx, src/components/patients/RecallTool.test.tsx
+- TDD: required — 지난 줄은 `시험 · 환자에게 안 나감`, 앞으로의 줄은 `시험 대기`, 칩은 노랑(초록 아님), 단추 위에 환자에게 안 나간다는 글이 두 방식 모두에 있다. 어디에도 `에 보냄` · `저절로 나가`가 없다
 - 차례: 2026-12-12 운영 뒤 사용자 물음으로 고침

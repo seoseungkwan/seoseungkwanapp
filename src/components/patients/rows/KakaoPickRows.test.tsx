@@ -21,9 +21,9 @@ const row = (name: string, chart: string, over: Partial<KakaoPickRow> = {}): Kak
   ...over,
 })
 const ROWS = [
-  row('김하늘', '1042', { why: { kind: 'appt', text: '예약 있음 · 저절로 나가요' } }),
+  row('김하늘', '1042', { why: { kind: 'appt', text: '예약 있음 · 예약 안내에 있어요' } }),
   row('박민서', '2204', { kind: '주사', template: 'inj' }),
-  row('최유나', '3120', { why: { kind: 'made', text: '12월 12일 시험 · 안 나감' } }),
+  row('최유나', '3120', { why: { kind: 'made', text: '12월 12일 시험 · 환자에게 안 나감' } }),
   row('정민호', '76', { phone: '051-***-1105', why: { kind: 'phone', text: '휴대폰이 아니에요' } }),
   row('한가람', '77', { phone: '', why: { kind: 'phone', text: '휴대폰이 아니에요' } }),
 ]
@@ -57,8 +57,8 @@ describe('KakaoPickRows', () => {
   it('AC-11317.2 까닭이 있는 줄은 문구 자리에 까닭 칩이 있고 골라지지 않으며 흐리다', () => {
     setup()
     for (const [name, why, chip] of [
-      ['김하늘', '예약 있음 · 저절로 나가요', 'bg-canvas'],
-      ['최유나', '12월 12일 시험 · 안 나감', 'bg-warning-soft'],
+      ['김하늘', '예약 있음 · 예약 안내에 있어요', 'bg-canvas'],
+      ['최유나', '12월 12일 시험 · 환자에게 안 나감', 'bg-warning-soft'],
       ['정민호', '휴대폰이 아니에요', 'bg-negative-soft'],
     ] as const) {
       expect(within(line(name)).getByText(why).className).toContain(chip)

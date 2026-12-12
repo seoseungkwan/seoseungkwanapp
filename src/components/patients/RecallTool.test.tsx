@@ -949,7 +949,7 @@ describe('AC-11317 [카톡 보내기] (spec kakao-alimtalk)', () => {
     const region = within(kakaoPanel()!)
     expect(region.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['고르기', '받는 분', '휴대폰', '주사', '문구', '근거'])
     expect(region.getByText('6개월마다 · 마지막 5월 5일')).toBeTruthy()
-    expect(region.getByText('예약 있음 · 저절로 나가요')).toBeTruthy()
+    expect(region.getByText('예약 있음 · 예약 안내에 있어요')).toBeTruthy()
   })
 
   it('AC-11317.4 문구는 늘 주사 예정일 안내(inj)이고, 보내도 명단의 연락함 표시는 바꾸지 않는다', async () => {

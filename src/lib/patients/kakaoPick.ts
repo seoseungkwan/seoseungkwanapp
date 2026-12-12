@@ -62,9 +62,9 @@ function dayRows(source: KakaoPickSource, day: string): Found[] {
   })
 }
 
-/** 이미 만든 줄의 글. 시험판은 환자에게 나가지 않으므로 '보냄'이라고 적지 않는다(design.md 9절 15) */
+/** 이미 만든 줄의 글. 시험판은 환자에게 나가지 않으므로(내 번호로만이면 시험 번호로 감) '보냄'이라고 적지 않는다(design.md 9절 15) */
 function madeText(dueAt: string, day: string, now: Date): string {
-  return isPast(dueAt, now) ? `${monthDay(koreaParts(dueAt)?.day ?? day)} 시험 · 안 나감` : `${stampLabel(dueAt)} 시험 대기`
+  return isPast(dueAt, now) ? `${monthDay(koreaParts(dueAt)?.day ?? day)} 시험 · 환자에게 안 나감` : `${stampLabel(dueAt)} 시험 대기`
 }
 
 /** 그날 오실 분. 같은 분이 두 줄이면(주사 둘) 한 줄로 합친다 — 한 분께 두 번 가지 않는다 */
@@ -90,7 +90,7 @@ export function kakaoPick(source: KakaoPickSource, day: string, people: KakaoPic
   const made = new Map(people.made.map(({ chart, dueAt }) => [personKey(chart), dueAt]))
   const whyOf = (key: string, { chart, phone }: Found): KakaoPickWhy | null => {
     if (!CHART.test(chart)) return { kind: 'chart', text: '차트번호가 숫자가 아니에요' }
-    if (appts.has(key)) return { kind: 'appt', text: '예약 있음 · 저절로 나가요' }
+    if (appts.has(key)) return { kind: 'appt', text: '예약 있음 · 예약 안내에 있어요' }
     const due = made.get(key)
     if (due !== undefined) return { kind: 'made', text: madeText(due, day, now) }
     return isMobile(phone) ? null : { kind: 'phone', text: '휴대폰이 아니에요' }

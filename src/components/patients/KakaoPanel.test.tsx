@@ -169,7 +169,7 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
     expect(screen.getByText('박민서님께 갈 카톡')).toBeTruthy()
     expect(container.textContent).toContain('▶ 예정일: 12월 15일 (화)')
     expect(sendButton().textContent).toBe('2명 오늘 20:00에 보내기')
-    expect(screen.getByText('예약 탭에 예약이 있는 분은 저절로 나가서 빼 두었어요. 한 분께 두 번 가지 않아요.')).toBeTruthy()
+    expect(screen.getByText('예약 탭에 예약이 있는 분은 예약 안내에 이미 들어 있어서 빼 두었어요. 한 분께 두 번 만들지 않아요.')).toBeTruthy()
   })
 
   it('AC-11317.1 정기 주사는 `주사` · `근거` 칸이고, 내 번호로만 방식이면 칩이 `시험 중 · 내 번호로만`이다', async () => {
@@ -238,14 +238,16 @@ describe('AC-11317.5 시험판은 환자에게 안 나간다', () => {
     const user = userEvent.setup()
     await open()
     answers['rpc/kakao_add_one'] = () => {
-      answers.kakao_msgs = ['3120', '2204', '587'].map((chart) => ({ chart, due_at: '2026-12-14T05:20:00+00:00' }))
+      // 서버가 적은 때는 누른 때보다 1초 늦고, 답은 2초 뒤에 온다
+      answers.kakao_msgs = ['3120', '2204', '587'].map((chart) => ({ chart, due_at: '2026-12-14T05:20:01+00:00' }))
+      vi.setSystemTime(new Date('2026-12-14T14:20:02+09:00'))
       return { made: 2, appt: 0, again: 0 }
     }
     await user.click(button('지금'))
     await user.click(sendButton())
     await flush()
-    expect(screen.getAllByText('12월 14일 시험 · 안 나감')).toHaveLength(3)
-    expect(document.body.textContent).not.toContain('에 보냄')
+    expect(screen.getAllByText('12월 14일 시험 · 환자에게 안 나감')).toHaveLength(3)
+    expect(document.body.textContent).not.toMatch(/에 보냄|저절로 나가/)
   })
 })
 
@@ -259,8 +261,8 @@ describe('AC-11317.2 고르기', () => {
       ['정민호', false, true],
       ['최유나', false, true],
     ])
-    expect(screen.getByText('예약 있음 · 저절로 나가요')).toBeTruthy()
-    expect(screen.getByText('12월 12일 시험 · 안 나감')).toBeTruthy()
+    expect(screen.getByText('예약 있음 · 예약 안내에 있어요')).toBeTruthy()
+    expect(screen.getByText('12월 12일 시험 · 환자에게 안 나감')).toBeTruthy()
     expect(screen.getByText('휴대폰이 아니에요')).toBeTruthy()
   })
 
@@ -341,7 +343,7 @@ describe('AC-11317.3 보내기', () => {
     await flush()
     expect(screen.getByRole('status').textContent).toBe('보낼 카톡에 2명을 넣었어요')
     expect(screen.getAllByText('12월 14일 20:00 시험 대기')).toHaveLength(3)
-    expect(document.body.textContent).not.toContain('에 보냄')
+    expect(document.body.textContent).not.toMatch(/에 보냄|저절로 나가/)
     expect([box('박민서').checked, box('박민서').disabled]).toEqual([false, true])
     expect(sendButton().getAttribute('aria-disabled')).toBe('true')
     await user.click(sendButton())

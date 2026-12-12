@@ -53,7 +53,7 @@ const LATE = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-40'
 
 const LOADING = '예약을 불러오는 중이에요'
 const EMPTY = '이 날 오실 분이 없어요.'
-const HINT = '예약 탭에 예약이 있는 분은 저절로 나가서 빼 두었어요. 한 분께 두 번 가지 않아요.'
+const HINT = '예약 탭에 예약이 있는 분은 예약 안내에 이미 들어 있어서 빼 두었어요. 한 분께 두 번 만들지 않아요.'
 // 서버가 받는 오실 날: 오늘부터 366일 뒤까지
 const MAX_DAYS = 366
 // 켜 둔 사이 보낼 때가 지나면 단추 글이 따라 바뀌게 다시 본다
@@ -160,7 +160,7 @@ export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
       // 종류만 있는 오류다. 화면 글은 E-KAKAO-SAVE 하나
     }
     const dueAt = when === 'now' ? at.toISOString() : dueAtOf(day, when, settings)
-    // 만든 줄이 `… 시험 대기` · `… 시험 · 안 나감`이 되게 그날 것을 다시 읽는다. 못 읽으면 방금 보낸 분만 더한다
+    // 만든 줄이 `… 시험 대기` · `… 시험 · 환자에게 안 나감`이 되게 그날 것을 다시 읽는다. 못 읽으면 방금 보낸 분만 더한다
     const fresh = await listDayPeople(day).catch(() => (added ? { ...people, made: [...people.made, ...items.map(({ chart }) => ({ chart, dueAt }))] } : people))
     setLoaded((prev) => (prev?.day === day ? { day, people: fresh } : prev))
     setNow(new Date()) // '지금' 줄은 서버가 적은 때가 누른 때보다 조금 늦다
