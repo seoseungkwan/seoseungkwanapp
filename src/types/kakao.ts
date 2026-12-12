@@ -1,4 +1,4 @@
-// 카톡알림 모양(spec kakao-alimtalk design.md 3-1 · 3-5, ADR-075). 서버 표 kakao_settings · kakao_templates · kakao_msgs의 줄과 도우미 묻기 · 답.
+// 카톡알림 모양(spec kakao-alimtalk design.md 3-1 · 3-5 · 3-8, ADR-075 · ADR-080). 서버 표 kakao_settings · kakao_templates · kakao_msgs의 줄과 도우미 묻기 · 답.
 // 이름 · 차트번호만 서버에 있고(예약 탭 예외 ADR-030 범위) 전화번호 칸은 없다 — 가린 번호(mask)는 비트 PC 도우미 답에만 있다.
 
 /** 보내기 방식: 기록만 남기기 · 내 번호로만 보내기. '환자에게 보내기'는 시험판에 없다(DB도 둘만 받는다) */
@@ -6,7 +6,10 @@ export type KakaoMode = 'rec' | 'me'
 /** 확정 안내 · 전날 안내 · 당일 안내 · 환자 탭에서 만든 예정일 안내 · 시험 문자 */
 export type KakaoStage = 'ok' | 'pre' | 'day' | 'one' | 'late' | 'test'
 export type KakaoState = 'wait' | 'going' | 'rec' | 'sent' | 'arrived' | 'fail' | 'unsure' | 'late' | 'held' | 'cancel' | 'skip'
-export type KakaoSmsType = 'SMS' | 'LMS'
+/** 나간 종류: 짧은 문자 · 긴 문자 · 카톡(알림톡) */
+export type KakaoSmsType = 'SMS' | 'LMS' | 'ATA'
+/** 문구에 넣을 수 있는 우리 칸 다섯 */
+export type KakaoSlot = '환자명' | '병원명' | '예약일시' | '진료항목' | '병원전화'
 
 /** 보낼 줄 하나(kakao_msgs). day = 오실 날 YYYY-MM-DD, start = 그날 0시부터 분, dueAt · doneAt = DB 시각 글 그대로 */
 export type KakaoMsg = {
@@ -32,7 +35,14 @@ export type KakaoMsg = {
   apptId: string | null
 }
 
-export type KakaoTemplate = { id: string; name: string; body: string; solapiId: string | null; builtin: boolean; sort: number }
+/**
+ * 통과한 솔라피 문구와 이음(kakao_templates.talk). vars = 솔라피 빈칸 이름('#{ }' 뺀 글) → 우리 칸, 빈칸 없는 글이면 빈 묶음.
+ * title · sub = 솔라피 강조 제목 · 작은 제목 글 그대로('#{빈칸}'이 있을 수 있다 — 그릴 때 lib/kakao/talk의 toBody로 바꾼다)
+ */
+export type KakaoTalkLink = { channelId: string; vars: Record<string, KakaoSlot>; title: string | null; sub: string | null }
+
+/** 문구 하나. solapiId와 talk는 함께 있거나 함께 null이다(DB 검사). 이은 문구의 body = 솔라피 글의 빈칸을 우리 칸으로 바꾼 글 */
+export type KakaoTemplate = { id: string; name: string; body: string; solapiId: string | null; talk: KakaoTalkLink | null; builtin: boolean; sort: number }
 
 /** 종류마다 보낼 문구 id. null = 보내지 않음. 종류 칸이 없으면 전날 안내 'pre' · 당일 안내 'day' */
 export type KakaoKindMap = Record<string, { pre: string | null; day: string | null }>
@@ -50,6 +60,9 @@ export type KakaoSettings = {
   seenAt: string | null
   pausedDay: string | null
   resumedDay: string | null
+  /** 고른 카톡 채널(솔라피 번호 · 이름). 아직 안 골랐으면 둘 다 null */
+  channelId: string | null
+  channelName: string | null
 }
 
 // ── 도우미(contact.targets kind 'kakao', 선택 칸 ask) ─────────────
@@ -59,7 +72,15 @@ export type KakaoPerson = { chart: string; name: string; mask: string; kind: 'm'
 /** 신환 예약에 이 PC가 넣어 둔 번호(가린 글) */
 export type KakaoKept = { apptId: string; mask: string }
 
-/** 도우미에 묻는 것. send에는 받는 번호 칸이 없다(도우미가 자기에게 저장된 시험 번호로만 보낸다) */
+/** 솔라피에 이어 둔 카톡 채널 */
+export type SolapiChannel = { id: string; name: string; searchId: string }
+/** 솔라피에 올린 문구. state: 통과 · 심사 중 · 반려 · 쓸 수 없음 */
+export type SolapiTemplate = { id: string; channelId: string; name: string; state: 'ok' | 'wait' | 'reject' | 'off'; content: string; title: string | null; sub: string | null }
+
+/**
+ * 도우미에 묻는 것. send · talk에는 받는 번호 칸이 없다(도우미가 자기에게 저장된 시험 번호로만 보낸다).
+ * talks = 솔라피 채널 · 문구 읽기, talk = 시험 카톡 한 통. talk의 vars = [솔라피 빈칸 이름, 값]이고 값의 {환자명}은 도우미가 가린 이름으로 채운다
+ */
 export type KakaoAsk =
   | { do: 'status' }
   | { do: 'link' }
@@ -67,6 +88,8 @@ export type KakaoAsk =
   | { do: 'people'; charts: string[]; appts: string[] }
   | { do: 'keep'; appt: string; phone: string | null }
   | { do: 'send'; id: string; text: string; name?: string; chart?: string }
+  | { do: 'talks' }
+  | { do: 'talk'; id: string; channel: string; template: string; vars: [string, string][]; name?: string; chart?: string }
 export type KakaoDo = KakaoAsk['do']
 /** 한 번에 물을 수 있는 차트번호 · 예약 수(도우미와 같은 한도) */
 export const KAKAO_ASK_MAX = 100
@@ -81,4 +104,6 @@ export type KakaoReply =
   | { do: 'people'; people: KakaoPerson[]; kept: KakaoKept[] }
   | { do: 'keep'; ok: boolean }
   | { do: 'send'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
+  | { do: 'talks'; code: string | null; channels: SolapiChannel[]; templates: SolapiTemplate[] }
+  | { do: 'talk'; sent: boolean; arrived: boolean; type: KakaoSmsType | null; code: string | null }
 export type KakaoReplyOf<D extends KakaoDo> = Extract<KakaoReply, { do: D }>

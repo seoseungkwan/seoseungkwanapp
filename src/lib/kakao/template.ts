@@ -1,13 +1,12 @@
 import { phoneText } from '@/lib/clinic/format'
-import type { KakaoTemplate } from '@/types/kakao'
+import type { KakaoSlot, KakaoTemplate } from '@/types/kakao'
 import { apptLabel } from './when'
 
 // 카톡알림 문구(spec kakao-alimtalk REQ-11305, design.md 3-1). 순수 함수만.
 // 채운 글은 조각 배열로 준다 — 화면이 글자로만 그리고(HTML로 풀지 않음) 채운 조각만 노란 칠을 한다.
 
 /** 문구에 넣을 수 있는 칸 다섯(화면 칩 차례) */
-export const SLOTS = ['환자명', '병원명', '예약일시', '진료항목', '병원전화'] as const
-export type KakaoSlot = (typeof SLOTS)[number]
+export const SLOTS: readonly KakaoSlot[] = ['환자명', '병원명', '예약일시', '진료항목', '병원전화']
 export type KakaoValues = Record<KakaoSlot, string>
 /** 채운 글 조각. filled = 저절로 채워진 칸 */
 export type KakaoPart = { text: string; filled: boolean }
@@ -17,7 +16,7 @@ const BODY_MAX = 1_000
 const SLOT = /\{([^{}]*)\}/g
 const NAME_SLOT = '{환자명}'
 
-const isSlot = (word: string): word is KakaoSlot => (SLOTS as readonly string[]).includes(word)
+export const isSlot = (word: unknown): word is KakaoSlot => (SLOTS as readonly unknown[]).includes(word)
 /** DB char_length처럼 코드포인트로 센 글자 수 */
 const lengthOf = (text: string) => [...text].length
 
@@ -29,6 +28,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '예약 확정 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n아래와 같이 예약되었습니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n변경이나 취소는 {병원전화}로 전화 주세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 0,
   },
@@ -37,6 +37,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '예약 전날 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n내일은 내원 예정일입니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n변경이나 취소는 {병원전화}로 전화 주세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 1,
   },
@@ -45,6 +46,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '예약 당일 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n오늘은 내원 예정일입니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n조심히 오세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 2,
   },
@@ -53,6 +55,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '주사 예정일 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n주사 치료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 3,
   },
@@ -61,6 +64,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '지난 예정일 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n주사 치료 예정일이 지나 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 3,
   },
@@ -69,6 +73,7 @@ export const DEFAULT_TEMPLATES: readonly KakaoTemplate[] = [
     name: '진료 예정일 안내',
     body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n진료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.',
     solapiId: null,
+    talk: null,
     builtin: true,
     sort: 4,
   },

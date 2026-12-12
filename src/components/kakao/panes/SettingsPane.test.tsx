@@ -10,6 +10,7 @@ import { claim, linkPc, report, saveKakaoSettings, saveKakaoTemplate, type Kakao
 import type { KakaoLinkState, KakaoMsg, KakaoSettings } from '@/types/kakao'
 import type { KakaoHelper } from '../useKakaoHelper'
 import { SettingsPane } from './SettingsPane'
+import { sendAsk } from './settings/model'
 
 // 안 탭 '설정'(spec kakao-alimtalk REQ-11307 · AC-11308.3 · AC-11308.4, 시안 docs/mockups/kakao-alimtalk ?s=set, TASK-12).
 // 저장 층 · 도우미는 흉내 낸다. 번호 · 꼬리표는 모두 지어낸 것이다. 솔라피 연결 칸의 자세한 것은 settings/SolapiCard.test.tsx
@@ -31,6 +32,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const LINK: KakaoLinkState = { linked: true, pcTag: PC, sender: '051-***-0000', test: '010-****-0000', sentToday: 1 }
 const ID = '00000000-0000-4000-8000-000000000b01'
@@ -52,7 +55,7 @@ const TEST_MSG: KakaoMsg = {
   doneAt: null,
   apptId: null,
 }
-const CLAIM: KakaoClaim = { msg: TEST_MSG, body: DEFAULT_TEMPLATES[1]!.body }
+const CLAIM: KakaoClaim = { msg: TEST_MSG, body: DEFAULT_TEMPLATES[1]!.body, solapiId: null, talk: null }
 
 const ask = vi.fn()
 const onSettings = vi.fn()
@@ -343,6 +346,37 @@ describe('AC-11308.3 시험 문자 보내기', () => {
     expect(screen.getByRole('alert').textContent).toContain('E-KAKAO-SAVE')
     expect(ask).not.toHaveBeenCalled()
     expect(report).not.toHaveBeenCalled()
+  })
+})
+
+describe('AC-11326.2 차지한 줄 → 도우미에 시킬 것', () => {
+  const TALK = { channelId: 'KA01PF_fake', vars: { 이름: '환자명', 날짜: '예약일시', 전화: '병원전화' }, title: null, sub: null } as const
+  const LINKED: KakaoClaim = { msg: { ...TEST_MSG, stage: 'day', name: '홍길동', chart: '1042', day: '2026-12-15', start: 600, kinds: '도수' }, body: '{환자명}님 {예약일시}', solapiId: 'KA01TP_fake', talk: { ...TALK } }
+  const VARS = [
+    ['이름', '{환자명}'],
+    ['날짜', '12월 15일 (화) 10:00'],
+    ['전화', '051-000-0000'],
+  ]
+
+  it('AC-11326.2: 이은 문구면 talk다 — 채널 · 문구 번호 · 빈칸 값 · 이름뿐이고 글 · 받는 번호 칸이 없다. 빈칸 값의 이름 자리는 남긴다', () => {
+    expect(sendAsk(LINKED, CLINIC)).toEqual({ do: 'talk', id: ID, channel: 'KA01PF_fake', template: 'KA01TP_fake', vars: VARS, name: '홍길동' })
+  })
+
+  it('AC-11326.2: 이름 없는 줄은 차트번호로 찾게 하고, 시험 줄은 예시 값 · 예시 이름이다', () => {
+    expect(sendAsk({ ...LINKED, msg: { ...LINKED.msg, name: null } }, CLINIC)).toEqual({ do: 'talk', id: ID, channel: 'KA01PF_fake', template: 'KA01TP_fake', vars: VARS, chart: '1042' })
+    // 시험할 문구(fu)는 예정일 문구라 시각이 없다 — 미리 보기와 같은 값이다
+    expect(sendAsk({ ...LINKED, msg: { ...TEST_MSG, template: 'fu' } }, CLINIC)).toEqual({
+      do: 'talk',
+      id: ID,
+      channel: 'KA01PF_fake',
+      template: 'KA01TP_fake',
+      vars: [VARS[0], ['날짜', '12월 15일 (화)'], VARS[2]],
+      name: '김하늘',
+    })
+  })
+
+  it('AC-11326.2: 안 이은 문구면 지금처럼 문자(send)다', () => {
+    expect(sendAsk({ ...LINKED, solapiId: null, talk: null }, CLINIC)).toEqual({ do: 'send', id: ID, text: '{환자명}님 12월 15일 (화) 10:00', name: '홍길동' })
   })
 })
 

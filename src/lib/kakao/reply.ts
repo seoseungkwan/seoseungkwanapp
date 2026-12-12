@@ -1,8 +1,9 @@
-import type { KakaoDo, KakaoKept, KakaoLinkState, KakaoPerson, KakaoReply, KakaoReplyOf } from '@/types/kakao'
+import type { KakaoDo, KakaoKept, KakaoLinkState, KakaoPerson, KakaoReply, KakaoReplyOf, KakaoSmsType, SolapiChannel, SolapiTemplate } from '@/types/kakao'
 
-// 도우미 카톡 답 읽기(spec kakao-alimtalk AC-11315.4, design.md 3-5). Worker가 조각을 모아 푼 JSON을 넘긴다.
-// 여섯 답의 정한 칸만 받고, 모르는 칸이 있거나 꼴이 틀리면 null이다 — 부르는 쪽이 E-BRIDGE-BAD-REPLY로 친다.
+// 도우미 카톡 답 읽기(spec kakao-alimtalk AC-11315.4 · AC-11325.1, design.md 3-5 · 3-8). Worker가 조각을 모아 푼 JSON을 넘긴다.
+// 여덟 답의 정한 칸만 받고, 모르는 칸이 있거나 꼴이 틀리면 null이다 — 부르는 쪽이 E-BRIDGE-BAD-REPLY로 친다.
 // 환자 이름 · 가린 번호가 지나므로 네트워크 · 저장소 · console을 쓰지 않는다. 전체 전화번호 꼴이 한 줄에라도 있으면 답을 통째로 버린다.
+// talks(솔라피 채널 · 문구)만 전화번호 꼴을 보지 않는다 — 환자 값이 없는 답이고 문구 글에 의원 전화가 있을 수 있다. 대신 칸 꼴 · 길이 · 개수를 본다
 
 type Rec = Record<string, unknown>
 
@@ -11,10 +12,17 @@ const KIND = 'kakao'
 const LIST_MAX = 100
 const NAME_MAX = 40
 const SENT_MAX = 1_000
+const CHANNELS_MAX = 100
+const TEMPLATES_MAX = 200
+const SOLAPI_NAME_MAX = 200
+/** 우리 문구 글 한도와 같다(도우미가 여기까지만 준다) */
+const CONTENT_MAX = 1_000
 const CHART = /^\d{1,10}$/
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const PC_TAG = /^[0-9a-f]{16}$/
 const CODE = /^E-[A-Z0-9-]{1,40}$/
+const SOLAPI_ID = /^[A-Za-z0-9_-]{1,64}$/
+const TEMPLATE_STATES: readonly SolapiTemplate['state'][] = ['ok', 'wait', 'reject', 'off']
 /** 가린 번호 꼴 '010-****-1234' · '051-***-1105' — 별이 셋 이상 이어진다. 대표 번호 · 국번 없는 번호('1588-****' · '***-1105')도 받는다(한 줄 때문에 답을 통째로 버리지 않게) */
 const MASK = /^(?:\d{2,4}-)?\*{3,8}(?:-\d{1,4})?$/
 /** 전체 휴대폰 꼴(나눔 글자를 뺀 뒤). 나라 번호 82를 앞에 둔 것도 */
@@ -30,10 +38,14 @@ const hasFullPhone = (text: string) => FULL_PHONE.test(text.normalize('NFKC').re
 /** 답의 오류 번호 칸 */
 const isCode = (x: unknown): x is string | null => x === null || (isText(x, CODE) && !hasFullPhone(x))
 
+/** 그 칸을 모두 갖고 그 밖의 칸이 없는 묶음 */
+function hasOnly(x: unknown, keys: readonly string[]): x is Rec {
+  return isRecord(x) && Object.keys(x).length === keys.length && keys.every((key) => Object.hasOwn(x, key))
+}
+
 /** v · kind · do가 맞고 정한 칸을 모두 갖고 그 밖의 칸이 없다 */
 function exact(x: unknown, what: KakaoDo, keys: readonly string[]): x is Rec {
-  if (!isRecord(x) || x.v !== VERSION || x.kind !== KIND || x.do !== what) return false
-  return Object.keys(x).length === keys.length + 3 && keys.every((key) => Object.hasOwn(x, key))
+  return hasOnly(x, ['v', 'kind', 'do', ...keys]) && x.v === VERSION && x.kind === KIND && x.do === what
 }
 
 const LINK_KEYS = ['linked', 'pcTag', 'sender', 'test', 'sentToday'] as const
@@ -44,8 +56,8 @@ function linkState({ linked, pcTag, sender, test, sentToday }: Rec): KakaoLinkSt
   return { linked, pcTag, sender, test, sentToday: sentToday as number }
 }
 
-function listOf<T>(x: unknown, read: (line: unknown) => T | null): T[] | null {
-  if (!Array.isArray(x) || x.length > LIST_MAX) return null
+function listOf<T>(x: unknown, read: (line: unknown) => T | null, max = LIST_MAX): T[] | null {
+  if (!Array.isArray(x) || x.length > max) return null
   const out: T[] = []
   for (const line of x) {
     const item = read(line)
@@ -72,6 +84,36 @@ function kept(line: unknown): KakaoKept | null {
   return isText(apptId, UUID) && isText(mask, MASK) ? { apptId, mask } : null
 }
 
+/** DB char_length처럼 코드포인트로 센 글자 수가 한도 안인 글 */
+const isWithin = (x: unknown, max: number): x is string => typeof x === 'string' && [...x].length <= max
+
+/** [번호, 이름, 검색용 아이디] */
+function channel(line: unknown): SolapiChannel | null {
+  if (!Array.isArray(line) || line.length !== 3) return null
+  const [id, name, searchId] = line as unknown[]
+  return isText(id, SOLAPI_ID) && isWithin(name, SOLAPI_NAME_MAX) && name.trim() !== '' && isWithin(searchId, SOLAPI_NAME_MAX) ? { id, name, searchId } : null
+}
+
+/** 고를 수 없는(통과가 아닌) 문구는 이름 · 글이 비어 있을 수 있다 — 그 하나 때문에 목록을 버리지 않는다 */
+function template(line: unknown): SolapiTemplate | null {
+  if (!hasOnly(line, ['id', 'channel', 'name', 'state', 'content', 'title', 'sub'])) return null
+  const { id, channel: channelId, name, content, title, sub } = line
+  const state = TEMPLATE_STATES.find((one) => one === line.state)
+  if (!isText(id, SOLAPI_ID) || !isText(channelId, SOLAPI_ID) || state === undefined) return null
+  if (!isWithin(name, SOLAPI_NAME_MAX) || !isWithin(content, CONTENT_MAX)) return null
+  if (state === 'ok' && (name.trim() === '' || content.trim() === '')) return null
+  if (!(title === null || isWithin(title, SOLAPI_NAME_MAX)) || !(sub === null || isWithin(sub, SOLAPI_NAME_MAX))) return null
+  return { id, channelId, name, state, content, title, sub }
+}
+
+/** 보낸 결과 네 칸(send · talk). types = 그 물음이 낼 수 있는 종류 */
+function outcome(what: KakaoDo, x: unknown, types: readonly KakaoSmsType[]) {
+  if (!exact(x, what, ['sent', 'arrived', 'type', 'code'])) return null
+  const { sent, arrived, code } = x
+  const type = x.type === null ? null : types.find((one) => one === x.type)
+  return isBool(sent) && isBool(arrived) && type !== undefined && isCode(code) ? { sent, arrived, type, code } : null
+}
+
 function read(what: KakaoDo, x: unknown): KakaoReply | null {
   switch (what) {
     case 'status': {
@@ -94,10 +136,18 @@ function read(what: KakaoDo, x: unknown): KakaoReply | null {
     case 'keep':
       return exact(x, what, ['ok']) && isBool(x.ok) ? { do: what, ok: x.ok } : null
     case 'send': {
-      if (!exact(x, what, ['sent', 'arrived', 'type', 'code'])) return null
-      const { sent, arrived, type, code } = x
-      if (!isBool(sent) || !isBool(arrived) || !(type === null || type === 'SMS' || type === 'LMS') || !isCode(code)) return null
-      return { do: what, sent, arrived, type, code }
+      const result = outcome(what, x, ['SMS', 'LMS'])
+      return result === null ? null : { do: what, ...result }
+    }
+    case 'talks': {
+      if (!exact(x, what, ['code', 'channels', 'templates']) || !isCode(x.code)) return null
+      const channels = listOf(x.channels, channel, CHANNELS_MAX)
+      const templates = listOf(x.templates, template, TEMPLATES_MAX)
+      return channels === null || templates === null ? null : { do: what, code: x.code, channels, templates }
+    }
+    case 'talk': {
+      const result = outcome(what, x, ['ATA'])
+      return result === null ? null : { do: what, ...result }
     }
   }
 }

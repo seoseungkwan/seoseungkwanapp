@@ -917,7 +917,7 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     fix: '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
   },
   // 카톡알림(specs/kakao-alimtalk design.md 7절 표 글자 그대로, 끝 마침표 없음 — 기록의 설명이 '{무엇이}. {어떻게}'로 잇는다).
-  // 앞 여덟은 비트 PC 도우미가 답의 code로 주는 번호(통로 오류가 아님)이고 kakao_msgs.code에 남는다. READ는 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
+  // READ · SAVE 말고는 비트 PC 도우미가 답의 code로 주는 번호(통로 오류가 아님)이고 kakao_msgs.code에 남는다. READ는 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
   'E-KAKAO-NOKEY': {
     what: '이 PC에 솔라피 열쇠가 없어요',
     fix: '카톡알림 › 설정에서 [열쇠 넣기]를 눌러 주세요',
@@ -957,6 +957,14 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
   'E-KAKAO-SAVE': {
     what: '카톡알림을 저장하지 못했어요',
     fix: '다시 눌러 주세요',
+  },
+  'E-KAKAO-TALK': {
+    what: '카톡을 보내지 못했어요',
+    fix: '시험 번호가 카톡을 쓰는 번호인지, 문구 탭에 통과한 문구가 이어져 있는지 확인해 주세요',
+  },
+  'E-KAKAO-TEMPLATE': {
+    what: '이 문구는 아직 카톡으로 보낼 수 없어요',
+    fix: '카카오 심사를 통과한 문구를 문구 탭에서 골라 주세요',
   },
   // ERP 마감 탭(specs/erp-tab design.md 8절, 글은 그 표 글자 그대로). 설정 읽기·저장은 lib/storage/erpSettings.ts(표가 아직 없을 때(SQL 넣기 전)도 여기로 온다),
   // NO-BROWSER·BUSY·OPEN·JOB은 도우미 erp.open, FUTURE-DATE는 도우미 closing.day가 주는 번호다
