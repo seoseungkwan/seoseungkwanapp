@@ -39,7 +39,7 @@ vi.mock('@/lib/storage/clinicProfile', async (importOriginal) => ({
   removeLogo: vi.fn(),
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }))
-// '관리자만 보는 탭' 칸(multi-admin AC-7707.2)의 읽기·저장은 흉내 낸다. 기본은 주 관리자가 아님(지금 시험 그대로), 목록은 씨앗 12줄 '모두에게'
+// '관리자만 보는 탭' 칸(multi-admin AC-7707.2)의 읽기·저장은 흉내 낸다. 기본은 주 관리자가 아님(지금 시험 그대로), 목록은 씨앗 13줄 '모두에게'
 const tabs = vi.hoisted(() => ({ owner: vi.fn(), read: vi.fn(), save: vi.fn() }))
 vi.mock('@/lib/storage/tabAccess', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/storage/tabAccess')>()),

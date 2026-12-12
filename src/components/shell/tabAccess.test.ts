@@ -21,8 +21,8 @@ import {
 // 탭 목록 표(tab_access)의 답을 믿지 않고 모양을 보고, 줄이 없는 탭은 관리자만(막는 쪽)이다.
 // 지금 주소가 숨긴 탭 자리인지는 currentMenuLabel과 같은 '가장 길게 맞는 자리' 규칙으로 본다
 
-// '화면 글자'의 12개 탭, 이 차례(MENU 차례에서 대시보드·설정을 뺌)
-const TAB_LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'AI 리포트', '서식', '직원', '재고', '주소록']
+// '화면 글자'의 13개 탭, 이 차례(MENU 차례에서 대시보드·설정을 뺌)
+const TAB_LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록']
 const TAB_PATHS: MenuPath[] = [
   '/stats',
   '/claim',
@@ -31,6 +31,7 @@ const TAB_PATHS: MenuPath[] = [
   '/worklog',
   '/sunap',
   '/calendar',
+  '/kakao',
   '/ai-report',
   '/forms',
   '/staff',
@@ -40,7 +41,7 @@ const TAB_PATHS: MenuPath[] = [
 const everyone = (paths: readonly string[] = TAB_PATHS): TabAccessRow[] => paths.map((path) => ({ path, adminOnly: false }))
 
 describe('AC-7706.1 TAB_ACCESS_MENU — 관리자만 보는 탭 목록', () => {
-  it('AC-7706.1: 12개 탭이 화면 글자 차례(MENU 차례, 대시보드·설정 뺌)이고 MENU 항목 그대로다', () => {
+  it('AC-7706.1·AC-11301.1: 13개 탭이 화면 글자 차례(MENU 차례, 대시보드·설정 뺌)이고 MENU 항목 그대로다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.label)).toEqual(TAB_LABELS)
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
     expect(TAB_ACCESS_MENU).toEqual(MENU.filter((item) => item.path !== '/dashboard' && item.path !== '/settings'))
@@ -52,15 +53,27 @@ describe('AC-7706.1 TAB_ACCESS_MENU — 관리자만 보는 탭 목록', () => {
     for (const path of ['/dashboard', '/settings', '/admin']) expect(paths).not.toContain(path)
   })
 
-  it('AC-7706.1: 옛 상수(MENU 14개·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_HOME)는 그대로다', () => {
-    expect(MENU).toHaveLength(14)
-    expect(PRIMARY_MENU.map((item) => item.label)).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약'])
+  it('AC-7706.1: 옛 상수(MENU 15개·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_HOME)는 그대로다', () => {
+    expect(MENU).toHaveLength(15)
+    expect(PRIMARY_MENU.map((item) => item.label)).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림'])
     expect(MORE_MENU.map((item) => item.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
-    expect(DESK_MENU.map((item) => item.path)).toEqual(['/worklog', '/sunap', '/calendar'])
+    expect(DESK_MENU.map((item) => item.path)).toEqual(['/worklog', '/sunap', '/calendar', '/kakao'])
     expect(DESK_HOME).toBe('/sunap')
     for (const item of MENU) {
       expect(Object.keys(item).sort().filter((key) => key !== 'owns')).toEqual(['href', 'label', 'path', 'primary', 'ready'])
     }
+  })
+})
+
+describe('AC-11301.1 카톡알림은 관리자만 보는 탭 목록에 든다', () => {
+  it('AC-11301.1: 예약 바로 다음이고, 표에 줄이 없으면(지금 배포된 DB) 관리자만이다. 주 관리자가 풀면 모두에게다', () => {
+    const paths = TAB_ACCESS_MENU.map((item) => item.path as string)
+    expect(paths[paths.indexOf('/calendar') + 1]).toBe('/kakao')
+    const before = TAB_PATHS.filter((path) => (path as string) !== '/kakao')
+    expect(adminOnlyTabs(everyone(before))).toEqual(['/kakao'])
+    expect(adminOnlyTabs(everyone())).toEqual([])
+    expect(isHiddenPath('/kakao', ['/kakao'] as MenuPath[])).toBe(true)
+    expect(isHiddenPath('/kakao/x', ['/calendar'])).toBe(false)
   })
 })
 
@@ -116,11 +129,11 @@ describe('AC-7706.1 toTabAccessRows — tab_access 답 모양 검사', () => {
 })
 
 describe('AC-7706.1 adminOnlyTabs — 관리자가 아닌 계정에게 숨길 탭', () => {
-  it('AC-7706.1: 12개가 모두 모두에게(거짓)면 숨길 탭이 없다', () => {
+  it('AC-7706.1: 13개가 모두 모두에게(거짓)면 숨길 탭이 없다', () => {
     expect(adminOnlyTabs(everyone())).toEqual([])
   })
 
-  it('AC-7706.1: 줄이 하나도 없으면 12개 모두 숨긴다(새로 생긴 탭은 처음엔 관리자만)', () => {
+  it('AC-7706.1: 줄이 하나도 없으면 13개 모두 숨긴다(새로 생긴 탭은 처음엔 관리자만)', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
   })
 
@@ -220,7 +233,7 @@ describe('AC-7706.1 isHiddenPath — 지금 주소가 숨긴 탭 자리인가', 
 
 // 자료실(library AC-8108.1)은 MENU 밖 LIBRARY_TAB이라 '관리자만 보는 탭' 목록 밖 — 늘 보이는 탭이다(tab_access 줄이 없어도 숨기지 않음)
 describe('AC-8108.1 자료실은 관리자만 보는 탭 목록 밖', () => {
-  it('AC-8108.1: TAB_ACCESS_MENU(12개 그대로)에 자료실·/library가 없다', () => {
+  it('AC-8108.1: TAB_ACCESS_MENU(13개 그대로)에 자료실·/library가 없다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
     expect(TAB_ACCESS_MENU.map((item) => item.label as string)).not.toContain('자료실')
     expect(TAB_ACCESS_MENU).not.toContain(LIBRARY_TAB)
@@ -238,15 +251,15 @@ describe('AC-8108.1 자료실은 관리자만 보는 탭 목록 밖', () => {
     expect(isHiddenPath(pathname, [...TAB_PATHS, '/dashboard', '/settings', '/library'])).toBe(false)
   })
 
-  it('AC-8108.1: 데스크 첫 화면(deskHomeOf)은 자료실과 상관없다 — 자료실을 숨김에 넣어도 수납일지, 세 데스크 탭을 숨기면 null', () => {
+  it('AC-8108.1: 데스크 첫 화면(deskHomeOf)은 자료실과 상관없다 — 자료실을 숨김에 넣어도 수납일지, 네 데스크 탭을 숨기면 null', () => {
     expect(deskHomeOf(['/library'])).toBe('/sunap')
-    expect(deskHomeOf(['/worklog', '/sunap', '/calendar', '/library'])).toBeNull()
+    expect(deskHomeOf(['/worklog', '/sunap', '/calendar', '/kakao', '/library'])).toBeNull()
   })
 })
 
 // 공지사항(announce AC-2759.1)은 MENU 밖 ANNOUNCE_TAB이라 '관리자만 보는 탭' 목록 밖 — 모든 원장에게 늘 보이는 탭이다(tab_access 줄이 없어도 숨기지 않음, 데스크는 DeskGate가 막음)
 describe('AC-2759.1 공지사항은 관리자만 보는 탭 목록 밖', () => {
-  it('AC-2759.1: TAB_ACCESS_MENU(12개 그대로)에 공지사항·/announce가 없다', () => {
+  it('AC-2759.1: TAB_ACCESS_MENU(13개 그대로)에 공지사항·/announce가 없다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
     expect(TAB_ACCESS_MENU.map((item) => item.label as string)).not.toContain('공지사항')
     expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
@@ -287,6 +300,10 @@ describe('AC-7706.1 deskHomeOf — 데스크 첫 화면', () => {
     expect(deskHomeOf(['/worklog', '/sunap'])).toBe('/calendar')
   })
 
+  it('AC-11301.1: 수납일지·업무일지·예약을 숨기면 카톡알림이다', () => {
+    expect(deskHomeOf(['/worklog', '/sunap', '/calendar'])).toBe('/kakao')
+  })
+
   it('AC-7706.1: 업무일지만 숨기면 수납일지, 예약만 숨기면 수납일지다', () => {
     expect(deskHomeOf(['/worklog'])).toBe('/sunap')
     expect(deskHomeOf(['/calendar'])).toBe('/sunap')
@@ -296,8 +313,8 @@ describe('AC-7706.1 deskHomeOf — 데스크 첫 화면', () => {
     expect(deskHomeOf(['/sunap', '/calendar'])).toBe('/worklog')
   })
 
-  it('AC-7706.1: 데스크 세 탭을 모두 숨기면 null이다', () => {
-    expect(deskHomeOf(['/worklog', '/sunap', '/calendar'])).toBeNull()
+  it('AC-7706.1·AC-11301.1: 데스크 네 탭을 모두 숨기면 null이다', () => {
+    expect(deskHomeOf(['/worklog', '/sunap', '/calendar', '/kakao'])).toBeNull()
     expect(deskHomeOf(TAB_PATHS)).toBeNull()
   })
 })

@@ -60,6 +60,9 @@ const beforeConnect = () => renderToStaticMarkup(<BitDashboard today={todayInKor
 // 목차 상태(ui-90 AC-414.5): 준비 중(soon)이 아닌 칸 = 쓰는 화면이 있는 칸(connect-first · ready). 수는 목록에서 센다(spec revenue AC-010.1·patients AC-610.1, 다른 탭 명세도 같은 칸을 바꾼다)
 const READY = DASHBOARD_FEATURES.filter((f) => f.status !== 'soon')
 const NOT_READY = DASHBOARD_FEATURES.filter((f) => f.status === 'soon')
+// 목차에 싣는 탭 = MENU에서 대시보드(자기 자신)와 카톡알림을 뺀 것. 카톡알림은 시험판이고 주 관리자가 풀 때까지 관리자만 보는 탭이라(kakao-alimtalk AC-11301.1)
+// 모두가 보는 목차에는 아직 싣지 않는다
+const INDEXED = MENU.filter((m) => m.label !== '대시보드' && m.label !== '카톡알림')
 const featureCount = (status: FeatureStatus) => DASHBOARD_FEATURES.filter((f) => f.status === status).length
 // 쓰는 화면이 있는 칸의 주소 → 그 페이지가 불러오는 화면 폴더. 탭에 화면이 생기면 여기에 한 줄 더한다
 const SCREEN_DIR: Record<string, string> = {
@@ -142,9 +145,9 @@ describe('AC-515.5: 로그인하면 늘 대시보드가 첫 화면이다 (REQ-30
 })
 
 describe('탭 · 목차 · 준비 중 화면 맞춤 (REQ-307)', () => {
-  it('AC-307.1: 목차 이름·순서 = MENU에서 대시보드를 뺀 탭 이름', () => {
-    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(MENU.filter((m) => m.label !== '대시보드').map((m) => m.label))
-    expect(DASHBOARD_FEATURES).toHaveLength(MENU.length - 1)
+  it('AC-307.1: 목차 이름·순서 = MENU에서 대시보드·카톡알림을 뺀 탭 이름', () => {
+    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(INDEXED.map((m) => m.label))
+    expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
   })
 
   it('AC-307.1: 목차 칸마다 href = 같은 이름 탭의 path', () => {
@@ -154,7 +157,7 @@ describe('탭 · 목차 · 준비 중 화면 맞춤 (REQ-307)', () => {
   })
 
   it('AC-307.2: MENU의 탭 주소마다 src/app/(app)<주소>/page.tsx가 있다', () => {
-    expect(MENU).toHaveLength(DASHBOARD_FEATURES.length + 1) // 목차 칸 + 대시보드
+    expect(MENU).toHaveLength(DASHBOARD_FEATURES.length + 2) // 목차 칸 + 대시보드 + 카톡알림
     for (const item of MENU) expect(existsSync(pageFile(item.path)), pageFile(item.path)).toBe(true)
   })
 
@@ -174,7 +177,7 @@ describe('탭 · 목차 · 준비 중 화면 맞춤 (REQ-307)', () => {
   )
 
   it('AC-307.3·AC-4110.1·AC-515.4·AC-714.3·AC-610.1·AC-012.4·AC-012.6·AC-3501.1·AC-5801.4·AC-5905.10·AC-7423.1·AC-7423.2·AC-7512.1·AC-7512.2·AC-6508.1·AC-7611.1: 쓰는 화면이 있는 칸의 페이지는 NotReadyScreen을 쓰지 않는 자기 화면이다 — 칸은 MENU의 ready 탭(대시보드 뺌)과 같고 /stats·/claim·/notices·/patients·/worklog·/sunap·/calendar·/ai-report·/forms·/staff·/inventory·/contacts·/settings다', () => {
-    expect(READY.map((f) => f.href)).toEqual(MENU.filter((m) => m.ready && m.label !== '대시보드').map((m) => m.path))
+    expect(READY.map((f) => f.href)).toEqual(INDEXED.filter((m) => m.ready).map((m) => m.path))
     // 업무일지가 수납일지 바로 앞(nav-worklog AC-5801.4), 직원은 서식 바로 뒤(staff AC-7611.1)
     expect(READY.map((f) => f.href)).toEqual(['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts', '/settings'])
     expect(READY.map((f) => f.href)).toContain('/stats')
@@ -257,10 +260,10 @@ describe('탭 · 목차 · 준비 중 화면 맞춤 (REQ-307)', () => {
     const total = DASHBOARD_FEATURES.length
     const now = featureCount('ready')
     const afterConnect = featureCount('connect-first')
-    // 세 상태를 더하면 전체이고, 전체는 대시보드를 뺀 탭 수, 지금·연결 뒤 쓰는 칸은 대시보드를 뺀 ready 탭이다
+    // 세 상태를 더하면 전체이고, 전체는 목차에 싣는 탭 수(INDEXED), 지금·연결 뒤 쓰는 칸은 그 가운데 ready 탭이다
     expect(now + afterConnect + featureCount('soon')).toBe(total)
-    expect(total).toBe(MENU.length - 1)
-    expect(now + afterConnect).toBe(MENU.filter((m) => m.ready && m.label !== '대시보드').length)
+    expect(total).toBe(INDEXED.length)
+    expect(now + afterConnect).toBe(INDEXED.filter((m) => m.ready).length)
     expect(now + afterConnect).toBe(READY.length)
     const text = plain(beforeConnect())
     expect([.../(\d+)개 가운데 (\d+)개는 지금, (\d+)개는 연결하면 쓸 수 있어요/.exec(text)!.slice(1)].map(Number)).toEqual([total, now, afterConnect])
@@ -348,13 +351,13 @@ describe('바탕 표시 지움 (ui-90 AC-404.2)', () => {
 
 // specs/location REQ-7901: 입지 분석은 관리자만 보는 탭이라 MENU 밖 상수 LOCATION_TAB 하나다 — 세 곳(menu · features · notReady)은 그대로다
 describe('입지 분석 탭 — 관리자만, 목차·준비 중 그대로 (location REQ-7901)', () => {
-  it('AC-7901.1: LOCATION_TAB은 MENU 밖이라 세 곳이 그대로다 — MENU 14개, 목차 = MENU에서 대시보드를 뺀 칸, 준비 중 자료·[더보기] 준비 중 수 그대로이고 어디에도 입지 분석·/location이 없다', () => {
+  it('AC-7901.1: LOCATION_TAB은 MENU 밖이라 세 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수 그대로이고 어디에도 입지 분석·/location이 없다', () => {
     expect(LOCATION_TAB).toMatchObject({ label: '입지 분석', path: '/location', href: '/location', ready: true, primary: false })
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(MENU).not.toContain(LOCATION_TAB)
     expect(MORE_MENU).not.toContain(LOCATION_TAB)
-    expect(DASHBOARD_FEATURES).toHaveLength(MENU.length - 1)
-    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(MENU.filter((m) => m.label !== '대시보드').map((m) => m.label))
+    expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
+    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(INDEXED.map((m) => m.label))
     for (const names of [MENU.map((m) => m.label as string), DASHBOARD_FEATURES.map((f) => f.name as string), NOT_READY_FEATURES.map((f) => f.name as string)]) {
       expect(names).not.toContain('입지 분석')
     }
@@ -396,15 +399,15 @@ describe('입지 분석 탭 — 관리자만, 목차·준비 중 그대로 (loca
 // specs/library REQ-8108: 자료실은 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — 세 곳(menu · features · notReady)과
 // '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)·미리보기 탭(PREVIEW_TABS)은 그대로다(입지 분석과 같은 모양)
 describe('자료실 탭 — 늘 보임, 목차·준비 중·관리자만 보는 탭 목록 그대로 (library REQ-8108)', () => {
-  it('AC-8108.1: LIBRARY_TAB은 MENU 밖이라 다섯 곳이 그대로다 — MENU 14개, 목차 = MENU에서 대시보드를 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 12개, 미리보기 탭 = MENU 이름이고 어디에도 자료실·/library가 없다', () => {
+  it('AC-8108.1: LIBRARY_TAB은 MENU 밖이라 다섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 13개, 미리보기 탭 = MENU 이름이고 어디에도 자료실·/library가 없다', () => {
     expect(LIBRARY_TAB).toMatchObject({ label: '자료실', path: '/library', href: '/library', ready: true, primary: false })
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(MENU).not.toContain(LIBRARY_TAB)
     expect(MORE_MENU).not.toContain(LIBRARY_TAB)
-    expect(TAB_ACCESS_MENU).toHaveLength(12)
+    expect(TAB_ACCESS_MENU).toHaveLength(13)
     expect(TAB_ACCESS_MENU).not.toContain(LIBRARY_TAB)
-    expect(DASHBOARD_FEATURES).toHaveLength(MENU.length - 1)
-    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(MENU.filter((m) => m.label !== '대시보드').map((m) => m.label))
+    expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
+    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(INDEXED.map((m) => m.label))
     expect([...PREVIEW_TABS]).toEqual(MENU.map((m) => m.label))
     for (const names of [
       MENU.map((m) => m.label as string),
@@ -455,21 +458,21 @@ describe('자료실 탭 — 늘 보임, 목차·준비 중·관리자만 보는 
   })
 })
 
-// specs/announce REQ-2759: 공지사항은 모든 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 탭 띠 맨 끝(예약 다음)에 두고,
+// specs/announce REQ-2759: 공지사항은 모든 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 탭 띠 맨 끝(일정 다음)에 두고,
 // 세 곳(menu · features · notReady)과 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)·미리보기 탭(PREVIEW_TABS)·[더보기] 판·데스크 탭 띠는 그대로다(자료실과 같은 모양)
 describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보는 탭 목록 그대로 (announce REQ-2759)', () => {
-  it('AC-2759.1: ANNOUNCE_TAB은 MENU 밖이라 여섯 곳이 그대로다 — MENU 14개, 목차 = MENU에서 대시보드를 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 12개, 미리보기 탭 = MENU 이름, 데스크 탭 띠 넷이고 어디에도 공지사항·/announce가 없다', () => {
+  it('AC-2759.1: ANNOUNCE_TAB은 MENU 밖이라 여섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 13개, 미리보기 탭 = MENU 이름, 데스크 탭 띠 다섯이고 어디에도 공지사항·/announce가 없다', () => {
     expect(ANNOUNCE_TAB).toMatchObject({ label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false })
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(MENU).not.toContain(ANNOUNCE_TAB)
-    expect(PRIMARY_MENU).toHaveLength(8)
+    expect(PRIMARY_MENU).toHaveLength(9)
     expect(PRIMARY_MENU).not.toContain(ANNOUNCE_TAB)
     expect(MORE_MENU).not.toContain(ANNOUNCE_TAB)
-    expect(TAB_ACCESS_MENU).toHaveLength(12)
+    expect(TAB_ACCESS_MENU).toHaveLength(13)
     expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
-    expect(DESK_TABS.map((m) => m.label)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
-    expect(DASHBOARD_FEATURES).toHaveLength(MENU.length - 1)
-    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(MENU.filter((m) => m.label !== '대시보드').map((m) => m.label))
+    expect(DESK_TABS.map((m) => m.label)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
+    expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
+    expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(INDEXED.map((m) => m.label))
     expect([...PREVIEW_TABS]).toEqual(MENU.map((m) => m.label))
     for (const names of [
       MENU.map((m) => m.label as string),
@@ -507,7 +510,7 @@ describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보
         const html = shellAs(isAdmin)
         const strip = stripOf(html)
         // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정이 낀다(공지사항은 그대로 맨 끝)
-        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', '공지사항'])
+        expect(strip.map(([label]) => label), `${path} ${isAdmin}`).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항'])
         expect(strip.at(-1), `${path} ${isAdmin}`).toEqual(['공지사항', '/announce'])
         expect(plain(html), `${path} ${isAdmin}`).toContain('더보기')
         expect(plain(html), `${path} ${isAdmin}`).not.toContain('더보기 · 공지사항')

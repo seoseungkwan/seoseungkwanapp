@@ -160,6 +160,7 @@ describe('AC-410.5: 잡는 페이지보다 구체적인 기존 주소는 모두 
     ['/library', 'src/app/(app)/library/page.tsx'], // 자료실(library AC-8105.1)
     ['/announce', 'src/app/(app)/announce/page.tsx'], // 공지사항(announce AC-2755.1)
     ['/schedule', 'src/app/(app)/schedule/page.tsx'], // 일정(schedule AC-10111.5)
+    ['/kakao', 'src/app/(app)/kakao/page.tsx'], // 카톡알림(kakao-alimtalk AC-11301.1)
   ]
 
   it.each(ROUTES)('AC-410.5: %s는 자기 라우트 파일(%s)이 있다', (_path, file) => {
