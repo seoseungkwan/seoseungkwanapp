@@ -202,7 +202,7 @@ const PERIODS: Record<PtPeriodKey, BoardPeriod> = {
     savedAt: '2026-12-05T08:55:00+09:00',
     today: PT_TODAY,
   },
-  q12m: { key: 'q12m', name: '최근 12달', range: { from: '2026-01-01', to: '2026-12-04' }, prev: null, prevName: '작년 같은 12달', yoy: null, partial: true, savedAt: null, today: PT_TODAY },
+  q12m: { key: 'q12m', name: '최근 12달', range: { from: '2026-01-01', to: '2026-12-04' }, prev: null, prevName: '작년 같은 때', yoy: null, partial: true, savedAt: null, today: PT_TODAY },
 }
 export const ptPeriod = (key: PtPeriodKey): BoardPeriod => PERIODS[key]
 

@@ -751,7 +751,7 @@ describe('AC-10036.2 snapshotTasks — 새 판 배포 전에 쓴 bit 표시만 �
     part,
     asOf,
     sig,
-    span: { from: '2026-01-01', to: asOf, prevFrom: '2025-01-01', prevTo: '2025-12-31' },
+    span: { from: '2026-01-01', to: asOf, prevFrom: '2025-01-01', prevTo: '2025-11-30' }, // 최근 12달의 견줄 기간 끝 = 작년 같은 날(spec year-compare AC-12901.3)
     updatedAt,
   })
   // 배포 전에 쓴 지금 것 bit 줄만(board 없음)

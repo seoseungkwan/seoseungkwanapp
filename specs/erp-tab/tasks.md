@@ -21,6 +21,7 @@
 > | 3 | TASK-11 | 도우미가 ERP 창을 열고 채우기 프로그램을 넣기 |
 > | 4 | TASK-12 | 묶어 잇기: 화면 · 페이지 · 글 고치기 · 문서 |
 > | 5 | TASK-13 | 독립 검토 뒤 고침: 넣지 못한 칸 알리기 · 가려진 창 빠르기 · 사이트 만들기 메모리 |
+> | 6 | TASK-14 | '관리자만 보는 탭' 목록에 ERP 마감 넣기(처음엔 관리자만) |
 >
 > - 사용자 단계: design.md 12절. 배포 · SQL · 판 내기는 사용자가 말할 때만
 > - 마무리(TASK-12 뒤): ssk-finish-check — 도우미가 바뀐 큰 일이라 전체 시험을 한다 → 화면 사진(1440 · 1024, 시안 상태 전부) → 독립 검토 한 번
@@ -141,3 +142,12 @@
 - Tests: erp-fill/src/range.test.ts, erp-fill/src/rangeView.test.ts, erp-fill/src/main.test.ts, scripts/buildErpFill.test.ts, src/vercel-config.test.ts, helper/tests/erp-window.dotnet.test.ts
 - TDD: required
 - 메모: design.md 6-2 · 6-4절. `erp-fill` 소스를 고치면 `npm run erp-fill:build`로 다시 묶는다. notes.md에는 복사 실패 글이 시안과 다른 것도 한 줄 적는다.
+
+## TASK-14: '관리자만 보는 탭' 목록에 ERP 마감 넣기
+- Phase: 6
+- AC: AC-11409.1, AC-11409.2, AC-11409.4
+- REQ: REQ-11409
+- Files: src/components/shell/menu.ts, src/components/shell/TabBar.tsx, src/components/settings/TabAccessSettings.tsx, src/app/(app)/erp/page.tsx, docs/mockups/erp-tab/notes.md
+- Tests: src/components/shell/erpTab.test.tsx, src/components/shell/tabAccess.test.ts, src/components/shell/scheduleTab.test.tsx, src/components/shell/hiddenTabs.test.tsx, src/components/shell/shell.test.tsx, src/components/shell/viewPaths.test.ts, src/components/shell/TabGate.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/app/(app)/layout.test.tsx, src/app/(app)/tabFrame.test.tsx, src/app/(app)/settings/page.test.tsx
+- TDD: required
+- 메모: design.md '탭' 절. 동작을 바꾸는 코드는 `TAB_ACCESS_MENU` 하나이고 나머지는 머리 주석 맞추기다. SQL · 도우미 · 새 화면 글 없음. 개수가 13으로 박힌 시험은 14로 고친다. 경로 13개를 글자로 박은 시험(`hiddenTabs` · `erpTab` · `scheduleTab` · `layout`)은 저절로 실패하지 않아도 목록에 `/erp`를 넣고 '모두 숨김'의 기대값에서 ERP 마감을 뺀다. 데스크 앱 틀 + 숨김 `/erp` + 주소 `/erp`(AC-11409.2) 시험을 더한다. `erp/page.tsx`는 머리 주석만, 시안 `notes.md`는 '관리자만 보는 탭' 줄만 고친다.

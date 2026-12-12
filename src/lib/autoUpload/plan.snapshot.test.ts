@@ -4,7 +4,7 @@ import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
 import type { SnapshotKey, SnapshotMark, SnapshotPart } from '@/types/snapshot'
-import { snapshotTasks, uploadPlan, type PlanInput, type UploadTask } from './plan'
+import { snapKeySaved, snapshotTasks, uploadPlan, type PlanInput, type UploadTask } from './plan'
 
 // 저절로 올리기 — 통째 저장 할 일 셈(spec stats-snapshot REQ-4203 AC-4203.1·AC-4203.2, design.md §3 '계획').
 // 순수 함수만 본다. 날짜·서명은 모두 지어낸 값이다. 오늘은 2026-12-03(목) — 어제 12월 2일, 지난달 말일 11월 30일,
@@ -52,7 +52,8 @@ const mark = (key: SnapshotKey, part: SnapshotPart, asOf: string, sig = SIG): Sn
   part,
   asOf,
   sig,
-  span: { from: '2026-01-01', to: asOf, prevFrom: null, prevTo: null },
+  // 최근 12달은 견줄 기간 끝(작년 같은 날)도 본다(spec year-compare AC-12901.3). 11월 30일 · 10월 31일의 작년 같은 날
+  span: { from: '2026-01-01', to: asOf, prevFrom: key === 'q12m' ? '2025-01-01' : null, prevTo: key === 'q12m' ? `2025${asOf.slice(4)}` : null },
   // board 줄 셈(stats-board AC-10036.2, BOARD_SINCE 12-05 10:00Z)이 끼지 않게 그 뒤에 저장된 줄로 둔다 — 이 파일은 bit 표시 규칙만 본다
   updatedAt: '2026-12-05T10:10:00.000Z',
 })
@@ -107,6 +108,23 @@ describe('AC-4203.1·AC-4203.2 snapshotTasks — 표시 줄 둘만 보고 할 �
       expect(snapshotTasks(today, snap(q12m)).some((task) => task.kind === 'snap-month')).toBe(false)
     }
     expect(snapshotTasks('2027-01-01', snap(q12m))).toContainEqual({ kind: 'snap-month', read: { from: '2025-02-01', to: '2026-12-31' } })
+  })
+
+  it('AC-12901.3 (q12m, bit)가 지난달 말일까지 저장됐어도 견줄 기간이 작년 12달 통째(고치기 전 저장)면 snap-month 할 일 하나, 다시 저장하면 없다', () => {
+    const old = FRESH.map((row) => (row.key === 'q12m' ? { ...row, span: { ...row.span, prevTo: '2025-12-31' } } : row))
+    expect(snapshotTasks(TODAY, snap(old))).toEqual([MONTH_TASK])
+    expect(snapshotTasks(TODAY, snap(FRESH))).toEqual([])
+  })
+
+  it('AC-12901.3 PC 시계가 한 달 늦어도 더 새 달까지 저장된 최근 12달은 지금 것이다(저장된 줄 자신의 끝 날로 본다)', () => {
+    expect(snapshotTasks('2026-11-20', snap(FRESH))).toEqual([])
+  })
+
+  it('AC-12901.3 이어 하기도 같다 — 옛 최근 12달은 저장된 것으로 치지 않고, 다른 열쇠는 견줄 기간을 보지 않는다', () => {
+    const both = (key: SnapshotKey, prevTo: string | null) => (['bit', 'board'] as const).map((part) => ({ ...mark(key, part, LAST_END), span: { from: '2026-01-01', to: LAST_END, prevFrom: '2025-01-01', prevTo } }))
+    expect(snapKeySaved(both('q12m', '2025-12-31'), 'q12m', SIG, LAST_END)).toBe(false)
+    expect(snapKeySaved(both('q12m', '2025-11-30'), 'q12m', SIG, LAST_END)).toBe(true)
+    expect(snapKeySaved(both('ytd', '2025-12-31'), 'ytd', SIG, LAST_END)).toBe(true)
   })
 
   it('AC-4203.1 읽는 기간은 오늘로 센다(오늘 − 180일이 든 달 1일 ~ 어제, 해 넘김 포함)', () => {

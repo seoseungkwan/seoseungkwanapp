@@ -269,6 +269,17 @@ describe('AC-10022.4: 달 · 비교 · 원장님 · 처방 거르기', () => {
     expect(buttons.map((one) => [one.textContent, one.getAttribute('aria-pressed')])).toEqual([['작년 같은 때', 'true']])
   })
 
+  it('AC-12901.5: 최근 12달도 비교가 작년 같은 때 하나뿐이고, 앞서 다른 기간에서 작년을 골랐어도 앞 기간 견주기가 보인다', () => {
+    const span = { from: '2025-01-01', to: '2025-11-30' }
+    const year: BoardPeriod = { ...Q30_PERIOD, key: 'q12m', name: '최근 12달', range: { from: '2026-01-01', to: '2026-11-30' }, prev: span, prevName: '작년 같은 때', yoy: span }
+    const { container } = render(<ReportView payload={payload({ periods: [{ ...Q30_DATA, period: year }, LAST_DATA], start: 'm2026-11' })} />)
+    fireEvent.click(screen.getByRole('button', { name: '작년 같은 달' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '달 고르기' }), { target: { value: 'q12m' } })
+    const buttons = within(screen.getByRole('group', { name: '비교 기준' })).getAllByRole('button')
+    expect(buttons.map((one) => [one.textContent, one.getAttribute('aria-pressed')])).toEqual([['작년 같은 때', 'true']])
+    expect(container.textContent).not.toContain('작년 같은 달과는 견줄 수 없어요')
+  })
+
   it('AC-10022.4: 표 줄을 누르면 그 처방으로 거르고, 다시 누르면 푼다', () => {
     const { container } = render(<ReportView payload={payload({ template: { id: 'sentence', name: '보고 문장', items: ['cRX', 'c18'] } })} />)
     const firstRow = () => card(container, 'cRX')!.querySelector<HTMLElement>('tbody tr[tabindex]')!

@@ -160,7 +160,7 @@ const keySteps = (key: SnapshotKey, asOf: string): Entry[] => [
   ['saveSnapshots', rowsOf(key, asOf)],
   ...boardSteps(key, asOf),
 ]
-// 12월에는 ytd와 q12m의 기간이 같다(1월 1일 ~ 11월 30일) — 견줄 기간이 실린 요청(sections·board)은 견줄 기간으로도 가른다
+// 12월에는 ytd와 q12m의 기간 · 견줄 기간이 다 같다(1월 1일 ~ 11월 30일, spec year-compare AC-12901.2) — 요청만으로는 가르지 못해 ytd로 부른다
 const keyOfReq = (req: { from: string; to: string; previous?: DateRange | null }) =>
   [...DAY_JOBS, ...MONTH_JOBS].find(
     (job) =>
@@ -169,7 +169,15 @@ const keyOfReq = (req: { from: string; to: string; previous?: DateRange | null }
       (req.previous === undefined || ((req.previous?.from ?? null) === job.span.prevFrom && (req.previous?.to ?? null) === job.span.prevTo)),
   )?.key
 
-const markOf = (key: SnapshotKey, asOf: string): SnapshotMark => ({ key, part: 'bit', asOf, sig: SIG, span: span({ from: '2026-01-01', to: asOf }), updatedAt: '2026-12-02T00:10:00.000Z' })
+// 물은 차례의 열쇠들: 늘 ytd 다음이 q12m이라 같은 기간을 두 번째 물은 것은 q12m이다
+const keysOfReqs = (reqs: readonly { from: string; to: string; previous?: DateRange | null }[]) => {
+  const keys = reqs.map(keyOfReq)
+  return keys.map((key, i) => (key === 'ytd' && keys.indexOf('ytd') < i ? 'q12m' : key))
+}
+
+// 최근 12달 표시는 견줄 기간 끝(작년 같은 날)도 본다(AC-12901.3)
+const markSpan = (key: SnapshotKey, asOf: string) => (key === 'q12m' ? { ...jobOf(key).span, to: asOf } : span({ from: '2026-01-01', to: asOf }))
+const markOf = (key: SnapshotKey, asOf: string): SnapshotMark => ({ key, part: 'bit', asOf, sig: SIG, span: markSpan(key, asOf), updatedAt: '2026-12-02T00:10:00.000Z' })
 const boardMarkOf = (key: SnapshotKey, asOf: string, over: Partial<SnapshotMark> = {}): SnapshotMark => ({ ...markOf(key, asOf), part: 'board', ...over })
 // 새 판으로 다 저장된 열쇠 = bit + board 표시(spec stats-board AC-10036.2 — board 없는 배포 전 bit 표시만이면 그 일을 한 번 더 한다)
 const savedOf = (key: SnapshotKey, asOf: string): SnapshotMark[] => [markOf(key, asOf), boardMarkOf(key, asOf)]
@@ -371,9 +379,9 @@ const allSaves = (log: Entry[]) => log.filter((entry) => entry[0] === 'saveSnaps
 const saves = (log: Entry[]) => allSaves(log).filter((rows) => rows[0]!.part !== 'board')
 const boardSaves = (log: Entry[]) => allSaves(log).filter((rows) => rows[0]!.part === 'board')
 const boardKeys = (log: Entry[]) => boardSaves(log).map((rows) => rows[0]!.key)
-const boardAsked = (log: Entry[]) => log.filter((entry) => entry[0] === 'board').map((entry) => keyOfReq(entry[1] as SectionsReq))
+const boardAsked = (log: Entry[]) => keysOfReqs(log.filter((entry) => entry[0] === 'board').map((entry) => entry[1] as SectionsReq))
 const savedKeys = (log: Entry[]) => saves(log).map((rows) => rows[0]!.key)
-const askedKeys = (log: Entry[]) => log.filter((entry) => entry[0] === 'sections').map((entry) => keyOfReq(entry[1] as SectionsReq))
+const askedKeys = (log: Entry[]) => keysOfReqs(log.filter((entry) => entry[0] === 'sections').map((entry) => entry[1] as SectionsReq))
 const report = (through: string | null, filledFrom: string | null, error: string | null, done: boolean) => ({ through, filledFrom, error, done })
 const DONE = report(Y, '2026-10-01', null, false)
 const loadReq = (read: DateRange) => ({ streamId: `s-${read.from}`, from: read.from, to: read.to, today: TODAY, closeToday: false, keep: true, groups: [G1], sunap: SUNAP_DEFS })
@@ -501,7 +509,8 @@ describe('AC-4203.4 snap-month — 2년 읽기로 지난 11달 · all wide · q1
   })
 
   it('AC-4203.4 q12m 섹션 답이 ready가 아니면 wide·q12m 둘 다 저장하지 않는다(다음 날 다시)', async () => {
-    const { log, run } = setup({ snapMarks: ONLY_MONTH, sections: (req) => (keyOfReq(req) === 'q12m' ? { kind: 'none' } : readyOf(req)) })
+    let sameSpan = 0 // 같은 기간을 두 번째 묻는 것이 q12m이다(첫 번째는 ytd)
+    const { log, run } = setup({ snapMarks: ONLY_MONTH, sections: (req) => (keyOfReq(req) === 'ytd' && ++sameSpan === 2 ? { kind: 'none' } : readyOf(req)) })
     await run()
     expect(savedKeys(log)).toEqual(MONTH_ORDER)
     expect(wideRowFn).not.toHaveBeenCalled()
@@ -809,6 +818,21 @@ describe('AC-10036.1 통째 저장 이어 하기 — bit · board가 다 저장�
     expect(savedKeys(again.log)).toEqual([...rest, 'all', 'q12m'])
     expect(boardKeys(again.log)).toEqual([...rest, 'q12m'])
     expect(reports(again.log).at(-1)).toEqual({ ...DONE, done: true })
+  })
+
+  it('AC-12901.3 고치기 전(작년 12달 통째)에 저장한 최근 12달만 다시 저장하고, 다 저장된 m01~m11 · ytd는 묻지 않는다', async () => {
+    const others = MONTH_ORDER.flatMap((key) => savedOf(key, LAST_END))
+    const old = savedOf('q12m', LAST_END).map((row) => ({ ...row, span: { ...row.span, prevTo: '2025-12-31' } }))
+    const { log, run } = setup({ snapMarks: [...ONLY_MONTH, ...others, ...old] })
+    await run()
+    expect(sectionsAsk).toHaveBeenCalledTimes(1)
+    expect(savedKeys(log)).toEqual(['all', 'q12m'])
+    expect(boardKeys(log)).toEqual(['q12m'])
+    expect(keyRowsFn.mock.calls.map(([a]) => a.job.span.prevTo)).toEqual(['2025-11-30'])
+
+    const again = setup({ snapMarks: [...ONLY_MONTH, ...others, ...marksOfSaves(log)] })
+    await again.run()
+    expect(names(again.log)).not.toContain('stats.rows')
   })
 
   it('AC-10036.1 snap-day도 같다 — 표시에 bit · board가 다 있는 m12 · q90d는 섹션 · split · board를 묻지 않고 q30d부터, all report는 그대로 저장한다', async () => {

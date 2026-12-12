@@ -2468,7 +2468,7 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
-    expect(TAB_ACCESS_MENU).toHaveLength(13)
+    expect(TAB_ACCESS_MENU).toHaveLength(14)
     expect(NOT_READY_FEATURES.map((f) => f.path as string)).not.toContain('/announce')
   })
 

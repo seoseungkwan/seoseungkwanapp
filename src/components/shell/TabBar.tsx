@@ -23,8 +23,8 @@ import { NoticeBadge } from './NoticeBadge'
 // 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 [더보기]가 없다(공지사항·숫자 없음, AC-2759.4).
 // 관리자 값(isAdmin)은 [더보기] 판의 입지 분석에만 쓴다(specs/location AC-7901.1). 탭 띠에는 관리자 탭이 없다(데스크는 [더보기]가 없어 늘 없음).
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3): 숨긴 탭은 탭 띠와 [더보기] 판에서 뺀다. 없거나 비면 지금 그대로다. 자료실·공지사항은 늘 보이는 탭이라 빼지 않는다
-// (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·일정·ERP 마감도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정·ERP 마감은 관리자만 보는 탭 목록 밖이라
-// 관리자만 보는 숨김에는 들지 않고 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠진다 → NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/erp-tab AC-11409.3)
+// (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·일정·ERP 마감도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정은 관리자만 보는 탭 목록 밖이라
+// 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠지고, ERP 마감은 목록에 들어 관리자만 보는 숨김으로도 빠진다 → 둘 다 NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4, specs/erp-tab AC-11409.3·AC-11409.4)
 // 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보인다
 
 // 탭 공통: 모든 폭 44px·좌우 12px·body, 키보드 초점은 탭 안쪽 2px accent 고리(4px 모서리). 올림 글자색은 짧게 바뀐다(transition 150ms, UI_GUIDE '짧은 반응 허용').

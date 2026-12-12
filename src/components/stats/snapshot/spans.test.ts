@@ -41,11 +41,21 @@ describe('AC-4202.2 snapshotJobs — 달마다 일', () => {
     expect(jobs.find((job) => job.key === 'q12m')!.range).toEqual(statsRange(TODAY, '12m'))
   })
 
+  it('AC-12901.2 최근 12달의 견줄 기간은 작년 첫날 ~ 지난달 말일의 작년 같은 날이다(윤년 2월 말일 포함)', () => {
+    const prevOf = (today: string) => {
+      const { prevFrom, prevTo } = snapshotJobs(today, 'month').find((job) => job.key === 'q12m')!.span
+      return [prevFrom, prevTo]
+    }
+    expect(prevOf('2026-12-12')).toEqual(['2025-01-01', '2025-11-30'])
+    expect(prevOf('2027-01-01')).toEqual(['2025-02-01', '2025-12-31'])
+    expect(prevOf('2029-03-10')).toEqual(['2027-04-01', '2028-02-29'])
+  })
+
   it('AC-4202.2 지난 달은 한 달 다 차고, q12m은 지난달 말일에서 끝난다(이번 달 날 없음)', () => {
     const spans = Object.fromEntries(snapshotJobs(TODAY, 'month').map((job) => [job.key, job.span]))
     expect(spans.m01).toEqual({ from: '2026-01-01', to: '2026-01-31', prevFrom: '2025-12-01', prevTo: '2025-12-31' })
     expect(spans.m11).toEqual({ from: '2026-11-01', to: '2026-11-30', prevFrom: '2026-10-01', prevTo: '2026-10-31' })
-    expect(spans.q12m).toEqual({ from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-12-31' })
+    expect(spans.q12m).toEqual({ from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo: '2025-11-30' }) // 작년 쪽도 같은 날까지(AC-12901.2)
   })
 
   it('AC-4202.2 달마다 일은 1일에도 지난 11달이다', () => {

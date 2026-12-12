@@ -63,8 +63,8 @@ const read = vi.mocked(readMe)
 const readView = vi.mocked(readAdminView)
 const currentViewMock = vi.mocked(currentView)
 const readTabs = vi.mocked(readTabAccessRows)
-// migration 씨앗: 지금 탭 13개 모두 '모두에게'(multi-admin AC-7705.3)
-const SEED_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// 지금 탭 14개(erp-tab AC-11409.4로 카톡알림 다음에 ERP 마감) 모두 '모두에게'(multi-admin AC-7705.3)
+const SEED_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 const SEED: TabAccessRow[] = SEED_PATHS.map((path) => ({ path, adminOnly: false }))
 const guard = vi.mocked(guardPage)
 const current = vi.mocked(currentMe)
@@ -369,7 +369,7 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
   })
 
-  it('AC-7706.2·AC-2759.2·AC-10111.2·AC-11409.1: 씨앗 13줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 여덟 + 일정 + ERP 마감 + 맨 끝 공지사항)', async () => {
+  it('AC-7706.2·AC-2759.2·AC-10111.2·AC-11409.1: 14줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 여덟 + 일정 + ERP 마감 + 맨 끝 공지사항)', async () => {
     render(await AppLayout({ children: page }))
     expect(readTabs).toHaveBeenCalledTimes(1)
     expect(shellProps().hiddenTabs).toEqual([])
@@ -396,13 +396,29 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     expect(tabsOf()).not.toContain('카톡알림')
   })
 
-  it('AC-2759.1·AC-2759.2·AC-10111.2: 탭 목록에 줄이 하나도 없어(13개 모두 관리자만) 관리자가 아닌 원장의 탭이 다 숨어도 공지사항은 탭 띠 끝에 남고 /announce 본문을 그린다(숨김 판정 밖)', async () => {
+  it('AC-11409.4: ERP 마감 줄이 아직 없는 DB면 관리자가 아닌 원장에게는 ERP 마감이 없고(관리자만) /erp는 대시보드로 돌아간다. 관리자에게는 있다', async () => {
+    readTabs.mockResolvedValue(SEED.filter((row) => row.path !== '/erp'))
+    pathname.mockReturnValue('/erp')
+    render(await AppLayout({ children: page }))
+    expect(shellProps().hiddenTabs).toEqual(['/erp'])
+    expect(tabsOf()).not.toContain('ERP 마감')
+    expect(tabsOf()).toContain('카톡알림')
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    cleanup()
+    router.replace.mockClear()
+    read.mockResolvedValue(me('approved', true))
+    render(await AppLayout({ children: page }))
+    expect(tabsOf()).toContain('ERP 마감')
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it('AC-2759.1·AC-2759.2·AC-10111.2: 탭 목록에 줄이 하나도 없어(14개 모두 관리자만) 관리자가 아닌 원장의 탭이 다 숨어도 공지사항은 탭 띠 끝에 남고 /announce 본문을 그린다(숨김 판정 밖)', async () => {
     readTabs.mockResolvedValue([])
     pathname.mockReturnValue('/announce')
     render(await AppLayout({ children: page }))
     expect(shellProps().hiddenTabs).toEqual(SEED_PATHS)
-    // schedule AC-10111.2·erp-tab AC-11409.1: 일정·ERP 마감도 숨김 판정 밖이라 공지사항 앞에 남는다
-    expect(tabsOf()).toEqual(['대시보드', '일정', 'ERP 마감', '공지사항'])
+    // schedule AC-10111.2: 일정도 숨김 판정 밖이라 공지사항 앞에 남는다(ERP 마감은 빠진다, erp-tab AC-11409.4)
+    expect(tabsOf()).toEqual(['대시보드', '일정', '공지사항'])
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
     expect(router.replace).not.toHaveBeenCalled()
   })

@@ -1,0 +1,27 @@
+{
+  "status": "approved",
+  "feature": "year-compare",
+  "approved_at": "2026-12-12T12:55:29Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "df017ea75b2b98b9274f4ccd04c278c18791654c8a99c45328ae2b3a3690a959",
+  "scope": [
+    "src/components/admin/compare/stats/period.test.ts",
+    "src/components/admin/compare/stats/source.test.ts",
+    "src/components/autoUpload/runUpload.snapshot.test.ts",
+    "src/components/stats/board/export/ReportView.test.tsx",
+    "src/components/stats/board/export/ReportView.tsx",
+    "src/components/stats/board/fixtures/patients.ts",
+    "src/components/stats/board/periods.test.ts",
+    "src/components/stats/board/periods.ts",
+    "src/components/stats/snapshot/compose.test.ts",
+    "src/components/stats/snapshot/compose.ts",
+    "src/components/stats/snapshot/spans.test.ts",
+    "src/components/stats/snapshot/spans.ts",
+    "src/lib/autoUpload/plan.snapshot.test.ts",
+    "src/lib/autoUpload/plan.test.ts",
+    "src/lib/autoUpload/plan.ts",
+    "src/lib/snapshot/keys.test.ts",
+    "src/lib/snapshot/keys.ts"
+  ]
+}

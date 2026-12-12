@@ -40,7 +40,7 @@ describe('AC-12506.3 비교 기간 = 통계 탭이 저장본으로 그릴 때의
       ['최근 7일', '2026-12-05~2026-12-11', '2026-11-28~2026-12-04', { kind: 'key', key: 'q7d', month: null }],
       ['최근 30일', '2026-11-12~2026-12-11', '2026-10-13~2026-11-11', { kind: 'key', key: 'q30d', month: null }],
       ['최근 90일', '2026-09-13~2026-12-11', '2026-06-15~2026-09-12', { kind: 'key', key: 'q90d', month: null }],
-      ['최근 12달', '2026-01-01~2026-11-30', '2025-01-01~2025-12-31', { kind: 'key', key: 'q12m', month: null }],
+      ['최근 12달', '2026-01-01~2026-11-30', '2025-01-01~2025-11-30', { kind: 'key', key: 'q12m', month: null }],
       ['올해 누적', '2026-01-01~2026-11-30', '2025-01-01~2025-11-30', { kind: 'key', key: 'ytd', month: null }],
     ])
   })
@@ -238,7 +238,7 @@ describe('AC-12518.1 카드 작은 글에 넣는 달 이름', () => {
   it('AC-12518.1: 앞 기간 이름은 시안 글자 그대로다', () => {
     const html = readFileSync(fileURLToPath(new URL('../../../../../docs/mockups/compare-all/index.html', import.meta.url)), 'utf8')
     const names = SIX.map((span) => noteWords(span, TODAY).prevName)
-    expect(names).toEqual(['앞 달', '지난 7일', '지난 30일', '지난 90일', '작년 같은 12달', '작년 같은 때'])
+    expect(names).toEqual(['앞 달', '지난 7일', '지난 30일', '지난 90일', '작년 같은 때', '작년 같은 때'])
     for (const name of names) expect(html).toContain(`prev: '${name}'`)
   })
 })

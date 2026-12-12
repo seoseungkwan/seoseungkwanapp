@@ -1,5 +1,5 @@
 import { compareYmd, monthOf } from '@/lib/analytics/dates'
-import { dayRead, monthKeyOf, monthRead, ringMonths, ytdRange } from '@/lib/snapshot/keys'
+import { dayRead, monthKeyOf, monthRead, ringMonths, yearAgoEnd, ytdRange } from '@/lib/snapshot/keys'
 import type { SnapshotKey, SnapshotQuickKey, SnapshotSpan, SnapshotWant } from '@/types/snapshot'
 import type { StatsChoice } from '../periodPick'
 import { rangeOf, statsRange, type StatsPeriod, type StatsRange } from '../view'
@@ -38,6 +38,12 @@ function ytdJob(today: string, readTo: string): SnapshotJob[] {
   return [{ key: 'ytd', range, span: { from, to: earlier(to, readTo), prevFrom: lastYear.from, prevTo: lastYear.to } }]
 }
 
+// 최근 12달: 작년 쪽도 읽은 끝의 작년 같은 날까지만 센다(spec year-compare AC-12901.2 — 화면 기간 board/periods.ts와 같은 날)
+function yearJob(today: string, readTo: string): SnapshotJob {
+  const job = jobOf('q12m', statsRange(today, '12m'), readTo)
+  return { ...job, span: { ...job.span, prevTo: yearAgoEnd(job.span.to) } }
+}
+
 /**
  * day = 이번 달 m(오늘이 1일이면 없음) → q90d → q30d → q7d, 읽은 끝 = 어제.
  * month = 고리 달 가운데 지난 11달(옛 달부터) → ytd(1월이면 없음) → q12m, 읽은 끝 = 지난달 말일
@@ -50,7 +56,7 @@ export function snapshotJobs(today: string, kind: 'day' | 'month'): SnapshotJob[
   }
   const readTo = monthRead(today).to
   const past = ringMonths(today).slice(0, -1)
-  return [...past.map((month) => monthJob(today, month, readTo)), ...ytdJob(today, readTo), jobOf('q12m', statsRange(today, '12m'), readTo)]
+  return [...past.map((month) => monthJob(today, month, readTo)), ...ytdJob(today, readTo), yearJob(today, readTo)]
 }
 
 /**

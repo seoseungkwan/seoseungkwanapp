@@ -399,12 +399,12 @@ describe('입지 분석 탭 — 관리자만, 목차·준비 중 그대로 (loca
 // specs/library REQ-8108: 자료실은 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — 세 곳(menu · features · notReady)과
 // '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)·미리보기 탭(PREVIEW_TABS)은 그대로다(입지 분석과 같은 모양)
 describe('자료실 탭 — 늘 보임, 목차·준비 중·관리자만 보는 탭 목록 그대로 (library REQ-8108)', () => {
-  it('AC-8108.1: LIBRARY_TAB은 MENU 밖이라 다섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 13개, 미리보기 탭 = MENU 이름이고 어디에도 자료실·/library가 없다', () => {
+  it('AC-8108.1: LIBRARY_TAB은 MENU 밖이라 다섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 14개, 미리보기 탭 = MENU 이름이고 어디에도 자료실·/library가 없다', () => {
     expect(LIBRARY_TAB).toMatchObject({ label: '자료실', path: '/library', href: '/library', ready: true, primary: false })
     expect(MENU).toHaveLength(15)
     expect(MENU).not.toContain(LIBRARY_TAB)
     expect(MORE_MENU).not.toContain(LIBRARY_TAB)
-    expect(TAB_ACCESS_MENU).toHaveLength(13)
+    expect(TAB_ACCESS_MENU).toHaveLength(14)
     expect(TAB_ACCESS_MENU).not.toContain(LIBRARY_TAB)
     expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
     expect(DASHBOARD_FEATURES.map((f) => f.name)).toEqual(INDEXED.map((m) => m.label))
@@ -461,14 +461,14 @@ describe('자료실 탭 — 늘 보임, 목차·준비 중·관리자만 보는 
 // specs/announce REQ-2759: 공지사항은 모든 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 탭 띠 맨 끝(일정 다음)에 두고,
 // 세 곳(menu · features · notReady)과 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)·미리보기 탭(PREVIEW_TABS)·[더보기] 판·데스크 탭 띠는 그대로다(자료실과 같은 모양)
 describe('공지사항 탭 — 탭 띠 끝, 목차·준비 중·관리자만 보는 탭 목록 그대로 (announce REQ-2759)', () => {
-  it('AC-2759.1: ANNOUNCE_TAB은 MENU 밖이라 여섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 13개, 미리보기 탭 = MENU 이름, 데스크 탭 띠 다섯이고 어디에도 공지사항·/announce가 없다', () => {
+  it('AC-2759.1: ANNOUNCE_TAB은 MENU 밖이라 여섯 곳이 그대로다 — MENU 15개, 목차 = MENU에서 대시보드·카톡알림을 뺀 칸, 준비 중 자료·[더보기] 준비 중 수, 관리자만 보는 탭 목록 14개, 미리보기 탭 = MENU 이름, 데스크 탭 띠 다섯이고 어디에도 공지사항·/announce가 없다', () => {
     expect(ANNOUNCE_TAB).toMatchObject({ label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false })
     expect(MENU).toHaveLength(15)
     expect(MENU).not.toContain(ANNOUNCE_TAB)
     expect(PRIMARY_MENU).toHaveLength(9)
     expect(PRIMARY_MENU).not.toContain(ANNOUNCE_TAB)
     expect(MORE_MENU).not.toContain(ANNOUNCE_TAB)
-    expect(TAB_ACCESS_MENU).toHaveLength(13)
+    expect(TAB_ACCESS_MENU).toHaveLength(14)
     expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
     expect(DESK_TABS.map((m) => m.label)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
     expect(DASHBOARD_FEATURES).toHaveLength(INDEXED.length)
