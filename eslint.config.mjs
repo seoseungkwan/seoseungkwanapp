@@ -416,9 +416,65 @@ function bridgeSyntax({ declaresExtensionId, declaresHelperUrl, opensHelper }) {
   ]
 }
 
+// ERP 화면에서 도는 채우기 프로그램(erp-fill/src, spec erp-tab AC-11419.1): 남의 사이트 화면 안에서 돈다. 화면 칸과 저장 단추만 다루고,
+// 밖 · 저장소 · 기록으로 아무것도 내보내지 않는다. 도우미에 알리는 것은 signal의 세 낱말뿐이다
+const ERP_FILL_NETWORK_MESSAGE = 'ERP 채우기(erp-fill)는 네트워크를 쓸 수 없다'
+const ERP_FILL_CONSOLE_MESSAGE = 'ERP 채우기(erp-fill)는 console을 쓸 수 없다'
+const ERP_FILL_STORAGE_MESSAGE = 'ERP 채우기(erp-fill)는 브라우저 저장소·쿠키를 쓸 수 없다'
+const ERP_FILL_CODE_MESSAGE = 'ERP 채우기(erp-fill)는 글자를 프로그램이나 화면 꼬리표로 바꿀 수 없다(글은 textContent로만)'
+const ERP_FILL_CHROME_MESSAGE = 'ERP 채우기(erp-fill)는 크롬 확장이 아니다(chrome.* 금지)'
+const ERP_FILL_IMPORT_MESSAGE = 'ERP 채우기(erp-fill)는 erp-fill/src와 src/lib/erp/fillJob만 불러온다(한 파일로 묶는다)'
+const ERP_FILL_SIGNAL_MESSAGE = "ERP 채우기(erp-fill)가 도우미에 알리는 것은 signal('running') · signal('idle') · signal('drop') 셋뿐이다"
+const ERP_FILL_MEMBER_MESSAGE = 'ERP 채우기(erp-fill)는 창·문서에서 글자로 고정하지 않은 이름을 꺼낼 수 없다'
+// 시험 파일은 시험 도구(vitest·node:*)와 한 층 아래(__tests__)에서의 쪽지 검사를 더 불러온다. 나머지 규칙은 같다
+const ERP_FILL_IMPORT = /^(?!\.\/(?!.*\.\.)|\.\.\/\.\.\/src\/lib\/erp\/fillJob$)/
+const ERP_FILL_TEST_IMPORT = /^(?!\.\/(?!.*\.\.)|(\.\.\/){2,3}src\/lib\/erp\/fillJob$|vitest$|node:)/
+function erpFillRules({ test = false } = {}) {
+  const word = '/^(running|idle|drop)$/'
+  return {
+    'no-restricted-imports': ['error', { patterns: [{ regex: (test ? ERP_FILL_TEST_IMPORT : ERP_FILL_IMPORT).source, message: ERP_FILL_IMPORT_MESSAGE }] }],
+    'no-restricted-syntax': [
+      'error',
+      { selector: 'ImportExpression', message: ERP_FILL_IMPORT_MESSAGE },
+      { selector: "CallExpression[callee.name='require']", message: ERP_FILL_IMPORT_MESSAGE },
+      // signal('낱말') 꼴만: 인자가 정확히 하나이고 세 낱말 글자 그대로
+      {
+        selector: `CallExpression[callee.name='signal']:not([arguments.length=1][arguments.0.type='Literal'][arguments.0.value=${word}])`,
+        message: ERP_FILL_SIGNAL_MESSAGE,
+      },
+      // o.signal(…) · signal.call(…)처럼 돌아서 부르지 못한다
+      { selector: "CallExpression > MemberExpression.callee[property.name='signal']", message: ERP_FILL_SIGNAL_MESSAGE },
+      { selector: "CallExpression > MemberExpression.callee[object.name='signal']", message: ERP_FILL_SIGNAL_MESSAGE },
+      {
+        selector: "MemberExpression[computed=true][property.type!='Literal']:matches([object.name=/^(window|win|self|globalThis|document|doc)$/], [object.type='TSAsExpression'])",
+        message: ERP_FILL_MEMBER_MESSAGE,
+      },
+    ],
+    'no-restricted-globals': [
+      'error',
+      ...NETWORK.map((name) => ({ name, message: ERP_FILL_NETWORK_MESSAGE })),
+      ...STORAGE.map((name) => ({ name, message: ERP_FILL_STORAGE_MESSAGE })),
+      ...['eval', 'Function'].map((name) => ({ name, message: ERP_FILL_CODE_MESSAGE })),
+      { name: 'console', message: ERP_FILL_CONSOLE_MESSAGE },
+      { name: 'chrome', message: ERP_FILL_CHROME_MESSAGE },
+      { name: 'sskErpFill', message: ERP_FILL_SIGNAL_MESSAGE },
+    ],
+    'no-restricted-properties': [
+      'error',
+      ...[...NETWORK, 'sendBeacon'].map((property) => ({ property, message: ERP_FILL_NETWORK_MESSAGE })),
+      ...[...STORAGE, 'cookie', 'cookieStore'].map((property) => ({ property, message: ERP_FILL_STORAGE_MESSAGE })),
+      ...['eval', 'Function', 'innerHTML', 'outerHTML', 'insertAdjacentHTML'].map((property) => ({ property, message: ERP_FILL_CODE_MESSAGE })),
+      { property: 'console', message: ERP_FILL_CONSOLE_MESSAGE },
+      { property: 'chrome', message: ERP_FILL_CHROME_MESSAGE },
+      { property: 'sskErpFill', message: ERP_FILL_SIGNAL_MESSAGE },
+    ],
+    'no-console': 'error',
+  }
+}
+
 const eslintConfig = [
   {
-    ignores: ['.next/', 'node_modules/', '.claude/', 'scripts/', 'phases/', 'next-env.d.ts', 'extension/dist/'],
+    ignores: ['.next/', 'node_modules/', '.claude/', 'scripts/', 'phases/', 'next-env.d.ts', 'extension/dist/', 'helper/src/Precheck.Core/Erp/erp-fill.js'],
   },
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
   {
@@ -590,6 +646,17 @@ const eslintConfig = [
     // 구글 캘린더 설정 줄 화면(spec google-link AC-8524.3): components/calendar/rows와 같은 울타리
     files: ['src/components/gcalSettings/**/rows/**'],
     rules: gcalSettingsRowsRules(),
+  },
+  {
+    // ERP 화면에서 도는 채우기 프로그램(spec erp-tab AC-11419.1): 네트워크·console·저장소·쿠키·eval·innerHTML·chrome 금지, 신호는 세 낱말뿐
+    files: ['erp-fill/src/**'],
+    ignores: ['erp-fill/src/**/*.test.ts', 'erp-fill/src/**/__tests__/**'],
+    rules: erpFillRules(),
+  },
+  {
+    // 그 시험 파일: 시험 도구를 더 불러올 뿐 나머지 규칙은 같다
+    files: ['erp-fill/src/**/*.test.ts', 'erp-fill/src/**/__tests__/**'],
+    rules: erpFillRules({ test: true }),
   },
 ]
 

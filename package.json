@@ -18,7 +18,8 @@
     "fixtures:uis": "tsx fixtures/make-fake-uisarang.ts",
     "ai:try": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/ai-try.ts",
     "ai:key": "tsx scripts/ai-key.ts",
-    "google-code": "node scripts/google-code.mjs"
+    "google-code": "node scripts/google-code.mjs",
+    "erp-fill:build": "node scripts/build-erp-fill.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.3.0",
