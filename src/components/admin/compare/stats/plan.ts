@@ -1,0 +1,173 @@
+import { spanOf, ytdSpan } from '@/components/stats/board/sources'
+import { addDays, addMonths, diffDays, monthOf, monthRange, weekStartOf } from '@/lib/analytics/dates'
+import type { AdminRowKind } from '@/lib/storage/adminRows'
+import type { CompareRowKind, SnapshotPartName } from '@/lib/storage/compareRows'
+import type { DateRange } from '@/types/dates'
+import type { SnapshotKey } from '@/types/snapshot'
+import type { BoardTabId } from '@/types/statsBoard'
+import { comparePeriod, compareRange, compareWant, type Span } from './period'
+
+// 의원 비교 '통계 나란히 보기' — 탭마다 읽을 것 목록(spec compare-all design.md §5). 순수 함수다(네트워크 없음).
+// 읽기 하나 = 기억 열쇠 하나(id): 저장본은 '기간 열쇠 · 조각 하나', 나머지는 '함수 · 종류 · 날 범위'. 같은 뜻의 읽기는 탭 · 기간이 달라도 id가 같아야
+// 이미 읽은 것을 다시 부르지 않는다 — 날짜를 안 보는 종류(설정 · 명단 · 목표)는 날 범위를 늘 오늘 하루로 둔다.
+// 날 범위는 함수 한도(날 숫자 800일 · 나머지 400일)로 자르고, 달 줄(급여)은 달 중간에서 자르지 않는다(같은 달 줄이 두 번 오지 않게)
+
+export type ReadStep =
+  | { id: string; fn: 'admin_rows'; kind: AdminRowKind; from: string; to: string }
+  | { id: string; fn: 'admin_uis_rows'; kind: 'clinic_emr'; from: string; to: string }
+  | { id: string; fn: 'compare'; kind: CompareRowKind; from: string; to: string }
+  | { id: string; fn: 'snapshot'; key: SnapshotKey | 'months'; part: SnapshotPartName }
+
+const ROW_DAYS = 400
+const LITE_DAYS = 800
+const PAY_MONTHS = 12
+const PRICE_MONTHS = 12
+const CALENDAR_MONTHS = 12
+const AD_MONTHS = 6
+/** 72 평소와 다른 것: 이번 주(월~어제)와 앞 4주 */
+const ALERT_WEEK_DAYS = 28
+
+const earlier = (a: string, b: string) => (a <= b ? a : b)
+
+const admin = (kind: AdminRowKind, { from, to }: DateRange): ReadStep => ({ id: `admin_rows|${kind}|${from}|${to}`, fn: 'admin_rows', kind, from, to })
+const compare = (kind: CompareRowKind, { from, to }: DateRange): ReadStep => ({ id: `compare|${kind}|${from}|${to}`, fn: 'compare', kind, from, to })
+const snapshot = (key: SnapshotKey | 'months', part: SnapshotPartName): ReadStep => ({ id: `snapshot|${key}|${part}`, fn: 'snapshot', key, part })
+
+/** 날 범위를 함수 한도로 자른다. 첫날이 끝 날보다 뒤면 읽을 것이 없다 */
+function chunks(range: DateRange, limit = ROW_DAYS): DateRange[] {
+  const list: DateRange[] = []
+  for (let from = range.from; from <= range.to; from = addDays(from, limit)) list.push({ from, to: earlier(range.to, addDays(from, limit - 1)) })
+  return list
+}
+
+/** 달 줄은 열두 달씩(달 첫날 ~ 말일) */
+function monthChunks(range: DateRange): DateRange[] {
+  const last = monthOf(range.to)
+  const list: DateRange[] = []
+  for (let month = monthOf(range.from); month <= last; month = addMonths(month, PAY_MONTHS)) {
+    list.push({ from: monthRange(month).from, to: monthRange(earlier(last, addMonths(month, PAY_MONTHS - 1))).to })
+  }
+  return list
+}
+
+/** 해마다 나눈 범위(날 매출은 줄이 커서 한 해씩) */
+function yearChunks(range: DateRange): DateRange[] {
+  const list: DateRange[] = []
+  for (let from = range.from; from <= range.to; from = `${Number(from.slice(0, 4)) + 1}-01-01`) list.push({ from, to: earlier(range.to, `${from.slice(0, 4)}-12-31`) })
+  return list
+}
+
+const monthsTo = (month: string, n: number, to: string): DateRange => ({ from: monthRange(addMonths(month, 1 - n)).from, to })
+
+/** 목표를 보는 달: 고른 달이 끝난 달이면 그 달, 다른 기간이면 오늘이 든 달(design.md §6-6) */
+export function goalMonth(span: Span, today: string): string {
+  return span.kind === 'month' && monthRange(span.month).to < today ? span.month : monthOf(today)
+}
+
+/** 처방 한 건 값 흐름(c9)이 보는 코드 매출 달: 매출 끝 날이 든 달까지 열두 달 */
+const priceSpan = (lastDay: string) => monthsTo(monthOf(lastDay), PRICE_MONTHS, lastDay)
+
+/** 예약: 이번 달을 넣은 열두 달의 첫날 ~ 오늘(통계 탭 예약 칸과 같은 범위) */
+const calendarSpan = (today: string) => monthsTo(monthOf(today), CALENDAR_MONTHS, today)
+
+function alertSpan(today: string): DateRange {
+  const yesterday = addDays(today, -1)
+  return { from: addDays(weekStartOf(yesterday), -ALERT_WEEK_DAYS), to: yesterday }
+}
+
+/** 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 저장본 · 처방 줄을 뺀다 */
+export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadStep[] {
+  const period = comparePeriod(span, today)
+  const { lastDay } = compareRange(span, today)
+  const want = compareWant(span, today)
+  const both = spanOf(period) // 앞 기간 첫날 ~ 고른 기간 끝
+  const still: DateRange = { from: today, to: today } // 날짜를 안 보는 종류
+  const base = ytdSpan(today) // 작년 1월 1일 ~ 어제
+  // 고른 기간 · 앞 기간이 작년 1월 1일보다 앞이면 그 앞부분만
+  const before: DateRange = { from: both.from, to: earlier(both.to, addDays(base.from, -1)) }
+  const key = want.kind === 'key' ? want.key : null
+  const ofKey = (...parts: SnapshotPartName[]) => (key === null ? [] : parts.map((part) => snapshot(key, part)))
+  const groupDays = chunks(both).map((range) => compare('day_groups', range))
+  const codeTotals = chunks({ from: period.range.from, to: lastDay }).map((range) => admin('sales_code_totals', range))
+
+  const common: ReadStep[] = [
+    { id: `admin_uis_rows|clinic_emr|${today}|${today}`, fn: 'admin_uis_rows', kind: 'clinic_emr', ...still },
+    admin('clinic_profiles', still),
+    admin('stats_rx_groups', still),
+    ...[...chunks(base, LITE_DAYS), ...chunks(before, LITE_DAYS)].map((range) => compare('day_lite', range)),
+    ...[...yearChunks(base), ...chunks(before)].map((range) => admin('sales_days', range)),
+    ...ofKey('bit'),
+  ]
+
+  const own = (): ReadStep[] => {
+    switch (tab) {
+      case 'summary': {
+        const weeks = alertSpan(today)
+        const inBoth = both.from <= weeks.from && weeks.to <= both.to
+        return [
+          ...ofKey('board:summary'),
+          compare('group_goals', still),
+          admin('stats_goals', monthRange(goalMonth(span, today))),
+          ...groupDays,
+          ...(inBoth ? [] : [compare('day_groups', weeks)]),
+          compare('appt_days', weeks),
+        ]
+      }
+      case 'revenue':
+        return [
+          ...ofKey('board:revenue'),
+          ...codeTotals,
+          admin('sales_codes', priceSpan(lastDay)),
+          admin('staff_members', still),
+          ...monthChunks(both).map((range) => admin('staff_pay', range)),
+          admin('staff_settings', still),
+          compare('material_costs', still),
+        ]
+      case 'patients':
+        return [
+          ...ofKey('board:patients'),
+          snapshot('all', 'wide'),
+          admin('sunap_settings', still),
+          // 통계 탭은 수납일지를 고른 기간만 읽는다 — 앞 기간을 넣으면 c23에 통계 탭에 없는 변화가 붙는다
+          ...chunks(period.range).map((range) => admin('sunap_days', range)),
+          compare('ad_costs', monthsTo(monthOf(today), AD_MONTHS, monthRange(monthOf(today)).to)),
+        ]
+      case 'retention':
+        return [...ofKey('board:retention', 'board:names'), snapshot('months', 'board:retention'), snapshot('all', 'wide')]
+      case 'rx':
+        return [
+          ...ofKey('board:rx'),
+          snapshot('months', 'board:rx'),
+          ...groupDays,
+          ...[period.range, ...(period.prev === null ? [] : [period.prev])].flatMap((range) => chunks(range)).map((range) => compare('rx_codes', range)),
+          compare('rx_picks', still),
+          ...codeTotals,
+        ]
+      case 'people':
+        return [
+          ...ofKey('rx', 'board:people', 'board:names'),
+          snapshot('months', 'board:people'),
+          compare('doctor_goals', monthRange(monthOf(period.range.to))),
+          admin('sunap_settings', still),
+        ]
+      case 'ops':
+        return [
+          ...ofKey('board:ops'),
+          snapshot('months', 'board:ops'),
+          compare('appt_days', calendarSpan(today)),
+          admin('staff_members', still),
+          compare('work_plans', still),
+          ...chunks(both).flatMap((range) => [compare('work_changes', range), compare('work_leaves', range)]),
+        ]
+    }
+  }
+  return [...common, ...own()].filter((step) => step.fn === 'snapshot' || diffDays(step.from, step.to) >= 0)
+}
+
+/** 의사랑 의원이 부르지 않는 줄 종류(처방 줄이 없다) */
+const BIT_ONLY: readonly string[] = ['rx_codes', 'day_groups']
+
+/** 의원 종류(clinic_emr)를 알고 난 뒤 부를 것: 의사랑이면 저장본과 처방 줄을 뺀다 */
+export function stepsOf(steps: readonly ReadStep[], emr: 'bit' | 'uisarang' | 'other'): ReadStep[] {
+  return emr === 'uisarang' ? steps.filter((step) => step.fn !== 'snapshot' && !BIT_ONLY.includes(step.kind)) : [...steps]
+}
