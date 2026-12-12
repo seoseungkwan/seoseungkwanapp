@@ -164,23 +164,28 @@ export function rangeText(range: DateRange): string {
 // 끝 글자 받침 번호(0 = 없음, 8 = ㄹ). 숫자는 읽는 소리(영 일 이 삼 사 오 육 칠 팔 구), 영어는 L·M·N·R만 받침으로 본다(시안 jo)
 const DIGIT_FINAL = [21, 8, 0, 16, 0, 0, 1, 8, 8, 0]
 function finalOf(word: string): number {
-  const last = word.trim().slice(-1)
+  const last = word.trim().replace(/\)+$/, '').slice(-1) // 닫는 괄호는 떼고 본다: '12/11 (금)'은 '금'
   const code = last.charCodeAt(0)
   if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28
   if (/[0-9]/.test(last)) return DIGIT_FINAL[Number(last)]!
   return /[LMNRlmnr]/.test(last) ? 8 : 0
 }
 
-/** 조사: '과'(과/와) · '으로'(으로/로 — ㄹ 받침은 '로') */
-export function josa(word: string, kind: '과' | '으로'): string {
+/** 조사: '과'(과/와) · '은'(은/는) · '이'(이/가) · '으로'(으로/로 — ㄹ 받침은 '로') */
+export function josa(word: string, kind: '과' | '으로' | '은' | '이'): string {
   const final = finalOf(word)
   if (kind === '과') return final === 0 ? '와' : '과'
+  if (kind === '은') return final === 0 ? '는' : '은'
+  if (kind === '이') return final === 0 ? '가' : '이'
   return final === 0 || final === 8 ? '로' : '으로'
 }
 
-/** 탭 줄 오른쪽 기간 글(AC-10003.2): `{이름} · {범위} · {비교 이름}과/와 비교` */
+/**
+ * 탭 줄 오른쪽 기간 글(AC-10003.2): `{이름} · {범위} · {비교 이름}과/와 비교`.
+ * 하루 · 한 주 · 한 달은 이름이 곧 날짜라 범위를 뺀다(spec stats-compare AC-12603.5)
+ */
 export function periodText(period: BoardPeriod): string {
-  const head = `${period.name} · ${rangeText(period.range)}`
+  const head = period.span === undefined ? `${period.name} · ${rangeText(period.range)}` : period.name
   return period.prev === null ? head : `${head} · ${period.prevName}${josa(period.prevName, '과')} 비교`
 }
 
