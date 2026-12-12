@@ -501,7 +501,7 @@ describe('AC-12608.5 하루 · 한 주 · 한 달로 볼 때 위 칸 ▲▼(stat
     const side = (less: number): BoardData => {
       const data = fixtureData('rx')
       const saved = data.slices.rx.saved!
-      const groups = Object.fromEntries(Object.entries(saved.groups).map(([key, line]) => [key, { ...line, count: line.count - less, prev: null, yoy: null }]))
+      const groups = Object.fromEntries(Object.entries(saved.groups).map(([key, line]) => [key, line === null ? null : { ...line, count: line.count - less, prev: null, yoy: null }]))
       return { ...data, slices: { ...data.slices, rx: { ...data.slices.rx, saved: { ...saved, groups } } } }
     }
     expect(draw('rx', { data: side(0) }).texts[1]).not.toContain('Δ')

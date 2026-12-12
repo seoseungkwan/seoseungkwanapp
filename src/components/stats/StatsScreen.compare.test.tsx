@@ -26,7 +26,7 @@ import { DEFAULT_CAL_SETTINGS } from '@/types/calendar'
 import type { DayPayload } from '@/types/payload'
 import type { RxGroup } from '@/types/rxGroups'
 import type { SavedSnapshotRow } from '@/types/snapshot'
-import type { StatsBoardRequest, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
+import type { MixRow, PatientMix, StatsBoardRequest, StatsLoaded, StatsWorkerMessage, StatsWorkerRequest } from '@/types/stats'
 import { DEFAULT_RSV_KINDS } from '@/types/sunap'
 import { createStatsWorker } from '@/workers/statsClient'
 import { setExportSource } from './board/export/download'
@@ -287,8 +287,10 @@ describe('AC-12607.1 하루끼리 견주기(저장된 날 숫자)', () => {
       showTab(name)
       const all = itemsOf(BOARD_TABS.find((tab) => tab.name === name)!.id).length
       await waitFor(() => expect(note()?.[0]).toBe(all))
-      const filled = itemsOf(BOARD_TABS.find((tab) => tab.name === name)!.id).filter((item) => card(item.id).querySelector('[data-empty]') === null).length
-      expect(note()![1]).toBe(all - filled)
+      // 빈 카드 = 머리 글이 안내 글(단락)뿐이고 그림이 없는 카드
+      const bare = itemsOf(BOARD_TABS.find((tab) => tab.name === name)!.id).filter((item) => card(item.id).querySelector('p[data-part="headline"]') !== null).length
+      expect(bare).toBeGreaterThan(0)
+      expect(note()![1]).toBe(bare)
     }
   }, 30_000)
 })
@@ -317,7 +319,7 @@ describe('AC-12603.4 비트 PC', () => {
     expect((port.last().args as { from: string }).from).toBe('2026-11-01')
     finishStream(port)
     await waitFor(() => expect(boardAsks(sent).length).toBeGreaterThanOrEqual(2))
-    const asked = boardAsks(sent).map(({ range, previous }) => [range.from, range.to, previous?.from ?? null])
+    const asked = boardAsks(sent).map(({ from, to, previous }) => [from, to, previous?.from ?? null])
     expect(asked).toContainEqual(['2026-11-12', '2026-11-12', '2026-11-05'])
     expect(asked.some(([from, to]) => from === '2026-11-05' && to === '2026-11-05')).toBe(true)
     await waitFor(() => expect(pageText()).not.toContain('아직 이 창에 없어요'))
@@ -330,7 +332,7 @@ describe('AC-12603.4 비트 PC', () => {
     finishStream(port)
     await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요/))
     await waitFor(() => expect(boardAsks(sent).length).toBeGreaterThan(0))
-    expect(new Set(boardAsks(sent).map(({ range }) => `${range.from}|${range.to}`))).toEqual(new Set([`${R30.current.from}|${YESTERDAY}`]))
+    expect(new Set(boardAsks(sent).map(({ from, to }) => `${from}|${to}`))).toEqual(new Set([`${R30.current.from}|${YESTERDAY}`]))
     expect(pageText()).not.toContain('아직 이 창에 없어요')
   }, 60_000)
 })
@@ -341,16 +343,23 @@ describe('AC-12607.2 한 달끼리 저장본으로 견주기', () => {
     ...EMPTY_TOTALS,
     ops: { arrivals: null, prevArrivals: null, appts: { visits: 40, booked: 8, noshow: 1, lost: null, lead }, prevAppts: null },
   })
-  const boardRow = (key: SavedSnapshotRow['key'], from: string, to: string, totals: BoardTotals): SavedSnapshotRow =>
-    ({ key, part: 'board', asOf: to, span: { from, to, prevFrom: addDays(from, -28), prevTo: addDays(from, -1) }, sig: SIG, body: { v: 1, totals }, updatedAt: '2026-11-12T23:52:00Z' }) as SavedSnapshotRow
+  const mixRow = (label: string): MixRow => ({ label, people: 30, visits: 60, share: 1, kind: 'row', previous: null })
+  const MIX: PatientMix = { total: { people: 30, visits: 60 }, compared: false, age: [mixRow('가짜40대')], insurance: [mixRow('가짜보험')], city: [mixRow('가짜시')], town: [mixRow('가짜동')] }
+  const BIT = { v: 1, mix: { all: MIX, new: MIX }, hours: { hours: [9], rows: [{ weekday: 1, openDays: 4, cells: [8] }], unknown: 0, peak: null }, doctors: { kind: 'single' }, sunap: null, sunapDoctors: null, period: null, checks: { noChart: 0, duplicate: 0, noFirst: 0 } }
+  /** 저장된 한 달: 비트 칸 줄 + 합계 줄 */
+  const savedMonth = (key: SavedSnapshotRow['key'], from: string, to: string, totals: BoardTotals): SavedSnapshotRow[] => {
+    const at = { key, asOf: to, span: { from, to, prevFrom: addDays(from, -28), prevTo: addDays(from, -1) }, sig: SIG, updatedAt: '2026-11-12T23:52:00Z' }
+    return [{ ...at, part: 'bit', body: BIT }, { ...at, part: 'board', body: { v: 1, totals } }] as unknown as SavedSnapshotRow[]
+  }
 
   it('AC-12607.2: 불러올 수 없는 컴퓨터도 저장된 두 달이면 합계 카드까지 견준다', async () => {
     clinicOverride.view = BIT_VIEW
     vi.mocked(readSnapshots).mockResolvedValue([
-      boardRow('m09', '2026-09-01', '2026-09-30', withLead([0, 1, 7, 0, 0])),
-      boardRow('m10', '2026-10-01', '2026-10-31', withLead([0, 0, 0, 6, 2])),
+      ...savedMonth('m09', '2026-09-01', '2026-09-30', withLead([0, 1, 7, 0, 0])),
+      ...savedMonth('m10', '2026-10-01', '2026-10-31', withLead([0, 0, 0, 6, 2])),
     ])
     draw()
+    showTab('환자')
     await ready()
     press('한 달')
     fireEvent.click(screen.getByRole('button', { name: '보는 달 하나 앞으로' }))
@@ -366,6 +375,7 @@ describe('AC-12611 보고 · 받는 HTML · 개인정보', () => {
     clinicOverride.view = BIT_VIEW
     vi.mocked(readReportTemplates).mockResolvedValue([{ tpl: 'monthly', items: ['c18'] }])
     draw()
+    showTab('환자')
     await ready()
     press('하루')
     showTab('보고')
