@@ -1,0 +1,187 @@
+import type { ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
+import { citesOf, strayNumbers } from './check'
+import type { Ollama } from './ollama'
+import { messagesOf, readReply, withoutOrders } from './prompt'
+import { pick } from './rank'
+import { packVec, unpackVec } from './vec'
+
+// AI 컴퓨터가 하는 일: 질문 하나 답하기 · 질문 가져오기 되풀이 (spec mediai design.md 5절, REQ-13003 · REQ-13004, ADR-079).
+// 질문 · 답 · 메뉴얼 글은 어디에도 남기지 않고, 오류는 종류(status)만 화면에 준다
+
+const REST_MS = 3_000
+const RETRY_MS = 5_000
+const BEAT_MS = 10_000
+const BATCH = 8
+/** 혼자 넣은 꼭지가 잇달아 이만큼 안 되면 AI가 꺼진 것으로 본다 */
+const FAILS = 3
+/** 물은 사람은 170초면 떠난다(AC-13005.5). 이보다 오래된 질문은 놓는다 */
+const HOLD_MS = 180_000
+const AI_TRIES = 2
+
+const NONE: Verdict = { kind: 'none', answer: '', cites: [] }
+
+/** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
+export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict> {
+  // 물은 글의 찾기 값을 못 만들면 글자로만 찾는다
+  const qvec = await ai.embed([question]).then(
+    ([v]) => unpackVec(packVec(v)),
+    () => null,
+  )
+  const picked = pick(question, qvec, sections).map(withoutOrders)
+  if (picked.length === 0) return NONE
+
+  const messages = messagesOf(question, picked)
+  const reply =
+    readReply(await ai.chat(messages)) ??
+    // 같은 글을 또 주면 같은 답이 나온다. 모양을 다시 일러 준다
+    readReply(await ai.chat([...messages, { role: 'user', content: '정해 둔 모양으로 짧게 다시 써라.' }]))
+  if (!reply) return { kind: 'check', answer: '', cites: citesOf(question, picked) }
+  if (!reply.found) return NONE
+  const cites = citesOf(reply.answer, picked)
+  if (strayNumbers(reply.answer, question, picked).length > 0) return { kind: 'check', answer: '', cites }
+  return { kind: 'answer', answer: reply.answer, cites }
+}
+
+class AiError extends Error {}
+const fromAi = <T>(work: Promise<T>): Promise<T> =>
+  work.catch(() => {
+    throw new AiError('로컬 AI 실패')
+  })
+const isLogin = (error: unknown) => typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'E-MEDIAI-LOGIN'
+
+type Held = { id: string; text: string; since: number; tries: number; verdict: Verdict | null }
+
+/** 되풀이 시작. 돌려준 함수를 부르면 더는 질문을 가져가지 않는다(이미 답하던 것은 마저 보낸다) */
+export function startEngine(deps: {
+  store: ComputerStore
+  ai: Ollama
+  onState: (s: EngineState) => void
+  sleep?: (ms: number) => Promise<void>
+}): () => void {
+  const { store, ai, onState } = deps
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)))
+  let stopped = false
+  let state: EngineState = { status: 'start', today: 0, busy: false }
+  let sections: IndexedSection[] = []
+  let ver: number | null = null
+  let held: Held | null = null
+  /** 혼자 넣어도 값을 못 만든 꼭지. 메뉴얼이 바뀌면 다시 해 본다 */
+  let broken = new Set<string>()
+  let size = BATCH
+  let fails = 0
+
+  const show = (change: Partial<EngineState>) => {
+    const next = { ...state, ...change }
+    if (stopped || (next.status === state.status && next.today === state.today && next.busy === state.busy)) return
+    state = next
+    onState(state)
+  }
+
+  /** 오래 걸리는 일을 하는 동안 10초마다 살아 있음을 알린다. 알리기가 실패해도 일은 이어 간다 */
+  const alive = async <T>(work: Promise<T>): Promise<T> => {
+    let done = false
+    const beat = async () => {
+      for (;;) {
+        await sleep(BEAT_MS)
+        if (done || stopped) return
+        await store.next(false).catch(() => {})
+      }
+    }
+    void beat()
+    try {
+      return await work
+    } finally {
+      done = true
+    }
+  }
+
+  const load = async (newVer: number) => {
+    sections = await alive(store.index())
+    ver = newVer
+    broken = new Set()
+  }
+
+  /** 값 만들기가 안 됐을 때: 묶음이면 다음부터 하나씩, 혼자서도 안 되는 꼭지는 건너뛴다(글자로는 찾아진다). 잇달아 안 되면 AI 탓이다 */
+  const setAside = async (batch: readonly IndexedSection[]) => {
+    if (batch.length > 1 && (await ai.ready())) {
+      size = 1
+      return
+    }
+    size = BATCH
+    if (batch.length === 1 && ++fails < FAILS) {
+      broken.add(batch[0].id)
+      return
+    }
+    broken = new Set()
+    fails = 0
+    throw new AiError('로컬 AI 실패')
+  }
+
+  const fill = async (batch: readonly IndexedSection[]) => {
+    show({ busy: true })
+    const made = await alive(ai.embed(batch.map((s) => `${s.title}\n${s.body}`)).catch(() => null))
+    if (!made) return setAside(batch)
+    fails = 0
+    const rows = batch.map((s, i) => ({ id: s.id, vec: packVec(made[i]) }))
+    await store.setVecs(rows)
+    const vecs = new Map(rows.map((r) => [r.id, unpackVec(r.vec)]))
+    sections = sections.map((s) => (vecs.has(s.id) ? { ...s, vec: vecs.get(s.id)! } : s))
+  }
+
+  const answerHeld = async (job: Held) => {
+    show({ busy: true })
+    if (!job.verdict) {
+      job.tries++
+      job.verdict = await fromAi(alive(answerOne(job.text, sections, ai)))
+    }
+    await store.answer(job.id, job.verdict)
+    held = null
+  }
+
+  /** 한 바퀴. 바로 이어 돌면 true, 쉬어야 하면 false */
+  const turn = async (): Promise<boolean> => {
+    if (ver === null) {
+      const job = await store.next(false)
+      await load(job.ver)
+      show({ status: 'on', today: job.today })
+      if (stopped) return false
+    }
+    if (held && (Date.now() - held.since > HOLD_MS || (!held.verdict && held.tries >= AI_TRIES))) held = null
+    const job = await store.next(!held)
+    show({ status: 'on', today: job.today })
+    if (job.question) held = { ...job.question, since: Date.now(), tries: 0, verdict: null }
+    if (job.ver !== ver) await load(job.ver)
+    if (held) {
+      await answerHeld(held)
+      return true
+    }
+    const batch = job.todo > 0 ? sections.filter((s) => !s.vec && !broken.has(s.id)).slice(0, size) : []
+    if (batch.length === 0) return false
+    await fill(batch)
+    return true
+  }
+
+  const run = async () => {
+    onState(state)
+    while (!stopped) {
+      let rest = REST_MS
+      if (!(await ai.ready())) {
+        show({ status: 'no-ai', busy: false })
+        rest = RETRY_MS
+      } else if (!stopped) {
+        try {
+          if (await turn()) rest = 0
+        } catch (error) {
+          show({ status: error instanceof AiError ? 'no-ai' : isLogin(error) ? 'no-login' : 'no-net', busy: false })
+          rest = RETRY_MS
+        }
+      }
+      show({ busy: false })
+      if (rest > 0 && !stopped) await sleep(rest)
+    }
+  }
+  void run()
+  return () => {
+    stopped = true
+  }
+}
