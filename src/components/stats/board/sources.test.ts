@@ -1,0 +1,175 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import type { ClinicProfileView } from '@/components/clinic/useClinicProfile'
+import { rangeOf } from '@/components/stats/view'
+import type { BoardTotals } from '@/lib/analytics/board'
+import { defaultProfile } from '@/lib/storage/clinicProfile'
+import type { DayPayload } from '@/types/payload'
+import type { SavedRevenueDay } from '@/types/revenue'
+import type { SavedSnapshotRow } from '@/types/snapshot'
+import type { PayItem, PayLine } from '@/types/staff'
+import { collectAll } from './collect'
+import { boardPeriod } from './periods'
+import * as pure from './sources'
+import * as hook from './useBoardSources'
+
+// 통계 탭 자료 모으기 순수 함수(spec compare-all TASK-2, design.md §2): useBoardSources.ts에 있던 순수 함수를 React · Supabase 없는 파일로 꺼냈다.
+// 통계 탭 훅과 의원 비교가 같은 함수를 함께 쓴다. 셈은 그대로라 자세한 시험은 useBoardSources.test.ts(고치지 않음)가 하고,
+// 여기서는 새 파일만으로 돌아가는지 · 훅 파일이 같은 함수를 다시 내보내는지 · 부름 글자가 없는지를 본다. 이름 · 숫자는 모두 지어낸 값이다
+
+vi.mock('@/lib/supabase/browser', () => ({
+  supabaseBrowser: () => {
+    throw new Error('순수 함수는 서버를 부르지 않는다')
+  },
+}))
+
+const FILE = 'src/components/stats/board/sources.ts'
+const TODAY = '2026-12-05'
+const PERIOD = boardPeriod({ key: 'q30d' }, { today: TODAY, savedAt: null })
+const RANGE = rangeOf(TODAY, '30d', false)
+
+const totalsOf = (): BoardTotals => ({ v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null })
+const day = (ymd: string, patients: number): DayPayload => ({
+  schemaVersion: 2,
+  quality: 'valid',
+  day: ymd,
+  partial: false,
+  totals: { patients, newPatients: 1, returning: patients - 1, unknown: 0 },
+  rx: [],
+  groups: [],
+  revisit: { cohort: 1, within7: 0, within14: 0 },
+})
+const sale = (date: string, total: number): SavedRevenueDay => ({
+  date,
+  visits: 1,
+  newPatients: 0,
+  returnVisits: 1,
+  total,
+  insurer: null,
+  noncovered: null,
+  copay: null,
+  otherTotal: null,
+  cash: null,
+  card: null,
+  transfer: null,
+  receivableIn: null,
+  unconfirmed: false,
+  splitUnconfirmed: false,
+  dayCodes: false,
+})
+
+const parts = (over: Partial<pure.BoardSourceParts> = {}): pure.BoardSourceParts => ({
+  period: PERIOD,
+  hospitalName: '가짜의원',
+  profile: { state: 'ready', profile: { ...defaultProfile(), emr: 'bit' }, saved: true, signupName: '', signupPhone: null, name: '', logoDataUrl: null, reload: () => undefined } as ClinicProfileView,
+  days: [day('2026-11-10', 9)],
+  wide: { state: 'ready', days: [day('2026-10-01', 5), day('2026-11-10', 6)], retry: () => undefined },
+  revenue: { state: 'ready', days: [sale('2026-11-10', 1000)], codes: [], monthCodes: [], noDayCodes: false },
+  range: RANGE,
+  lastDay: '2026-12-04',
+  groups: { state: 'ready', groups: [], suggested: false, saving: false, saveFailed: false, reread: () => undefined, save: async () => true, forLoad: async () => [] },
+  sunap: null,
+  calendar: null,
+  goals: null,
+  bit: null,
+  checks: null,
+  split: null,
+  lines: null,
+  report: null,
+  totals: null,
+  months: {},
+  helperVersion: null,
+  ...over,
+})
+const EXTRAS: pure.BoardExtras = { server: { adCosts: [], doctorGoals: [], groupGoals: [], peers: null }, staff: null, schedule: null, inventory: null }
+
+describe('AC-12506.4: 순수 함수를 새 파일로 옮김 — 통계 탭 훅 파일은 같은 함수를 다시 내보낸다', () => {
+  it('AC-12506.4: 훅 파일의 boardSources · reportSources · withYtd · savedExports · exportSources는 새 파일의 그 함수 자체다', () => {
+    expect(hook.boardSources).toBe(pure.boardSources)
+    expect(hook.reportSources).toBe(pure.reportSources)
+    expect(hook.withYtd).toBe(pure.withYtd)
+    expect(hook.savedExports).toBe(pure.savedExports)
+    expect(hook.exportSources).toBe(pure.exportSources)
+  })
+
+  it('AC-12506.4: 서버를 부르는 boardWithAppts · readExportSources와 훅은 훅 파일에만 있다', () => {
+    for (const name of ['boardWithAppts', 'readExportSources', 'useBoardSources'] as const) {
+      expect(typeof hook[name], name).toBe('function')
+      expect(Object.keys(pure), name).not.toContain(name)
+    }
+  })
+
+  it('AC-12506.4: 새 파일은 React · Supabase · 저장소를 값으로 부르지 않는다(타입만 됨)', () => {
+    const text = readFileSync(join(process.cwd(), FILE), 'utf8')
+    const imports = [...text.matchAll(/^(import|export)\s+(type\s+)?[^'"]*?from\s+'([^']+)'/gm)].map((found) => ({ type: found[2] !== undefined, from: found[3]! }))
+    expect(imports.length).toBeGreaterThan(0)
+    const values = imports.filter((one) => !one.type).map((one) => one.from)
+    expect(values.filter((from) => /^react|supabase|lib\/storage|\/use[A-Z]|statsClient|lib\/auth/.test(from))).toEqual([])
+    expect(imports.map((one) => one.from).filter((from) => /^react|supabase/.test(from))).toEqual([])
+    expect(text).not.toContain("'use client'")
+    expect(text).not.toMatch(/import\(|import\s+'|\bfetch\(|\buse(State|Effect|Memo|Ref|Callback)\b|supabaseBrowser\(/)
+  })
+})
+
+describe('AC-12517.1: 새 파일만으로 통계 탭과 같은 자료를 모은다(모으기 쪽)', () => {
+  it('AC-12517.1: boardSources — 같은 날은 보는 기간 값, 매출은 다 읽었을 때만, 읽지 못한 것은 null', () => {
+    const src = pure.boardSources(parts(), EXTRAS)
+    expect(src.days?.map((row) => [row.day, row.totals.patients])).toEqual([
+      ['2026-10-01', 5],
+      ['2026-11-10', 9],
+    ])
+    expect(src.revenue).toEqual({ range: RANGE, lastDay: '2026-12-04', days: [sale('2026-11-10', 1000)], codes: [], monthCodes: [], groups: [], noDayCodes: false })
+    expect(src.clinic).toEqual({ name: '가짜의원', emr: 'bit', hours: defaultProfile().hours })
+    expect(src.helper).toEqual({ version: null, board: false })
+    expect([src.bit, src.wide, src.split, src.totals, src.uis]).toEqual([null, null, null, null, null])
+    expect(pure.boardSources(parts({ revenue: null }), EXTRAS).revenue).toBeNull()
+  })
+
+  it('AC-12517.1: spanOf — 견줄 기간 첫날 ~ 기간 끝, 견줄 기간이 없으면 기간 그대로', () => {
+    expect(pure.spanOf(PERIOD)).toEqual({ from: PERIOD.prev!.from, to: PERIOD.range.to })
+    expect(pure.spanOf({ ...PERIOD, prev: null })).toEqual(PERIOD.range)
+  })
+
+  it('AC-12517.1: ytdSpan · ytdOf · withYtd — 작년 1월 1일 ~ 어제를 읽어 올해 · 작년 같은 때 합을 요약 자료에만 얹는다', () => {
+    expect(pure.ytdSpan(TODAY)).toEqual({ from: '2025-01-01', to: '2026-12-04' })
+    // 1월 1일에는 어제가 든 해(작년)가 '올해'다
+    expect(pure.ytdSpan('2026-01-01')).toEqual({ from: '2024-01-01', to: '2025-12-31' })
+    const src = pure.boardSources(parts(), EXTRAS)
+    const ytd = pure.ytdOf(src, [sale('2025-03-01', 300), sale('2025-12-10', 999), sale('2026-02-01', 1000), sale('2026-12-04', 50)])
+    expect(ytd).toMatchObject({ kind: 'ok', now: 1050, prev: 300 })
+    const data = collectAll(src)
+    const shown = pure.withYtd(data, ytd)
+    expect(shown.slices.summary.ytd).toBe(ytd)
+    expect({ ...shown, slices: { ...shown.slices, summary: { ...shown.slices.summary, ytd: data.slices.summary.ytd } } }).toEqual(data)
+    expect(pure.withYtd(data, null)).toBe(data)
+  })
+
+  it('AC-12517.1: staffMonths — 급여 줄이 있는 달만, 달 차례로, 병원 부담분을 더한 인건비', () => {
+    const items: PayItem[] = [{ id: 'base', name: '기본급', kind: 'amount', base: true, removedFrom: null }]
+    const line = (month: string, staffId: string, won: number): PayLine => ({ id: null, month, staffId, amounts: { base: won }, incentives: [], adjust: 0, adjustReason: null, adjustMemo: null })
+    const months = [
+      { month: '2026-11', employerCost: 200, costSavedOn: null, copiedOn: null },
+      { month: '2026-09', employerCost: 999, costSavedOn: null, copiedOn: null },
+    ]
+    expect(pure.staffMonths(months, [line('2026-11', 's1', 1000), line('2026-11', 's2', 500), line('2026-10', 's1', 900)], items)).toEqual([
+      { month: '2026-10', employerCost: null, costSavedOn: null, copiedOn: null, pay: 900, cost: 900, count: 1 },
+      { month: '2026-11', employerCost: 200, costSavedOn: null, copiedOn: null, pay: 1500, cost: 1700, count: 2 },
+    ])
+  })
+
+  it('AC-12517.1: savedExports · exportSources — 저장본 기간마다 그 기간 합계와 그 기간 · 견줄 앞 기간 저장 매출만(받는 HTML 기간 목록)', () => {
+    const totals = totalsOf()
+    const row = (key: 'ytd' | 'm11' | 'm10', from: string, to: string): SavedSnapshotRow =>
+      ({ key, part: 'board', asOf: to, span: { from, to }, sig: 's', body: { v: 1, totals }, updatedAt: '2026-12-05T01:00:00Z' }) as unknown as SavedSnapshotRow
+    const saved = pure.savedExports([row('m10', '2026-10-01', '2026-10-31'), row('m11', '2026-11-01', '2026-11-30'), row('ytd', '2026-01-01', '2026-11-30')])
+    expect(saved.map((one) => one.pick.key)).toEqual(['ytd', 'm2026-11', 'm2026-10'])
+    const main = pure.boardSources(parts(), EXTRAS)
+    const list = pure.exportSources(main, [], saved, { days: [sale('2026-10-05', 10), sale('2026-11-05', 20), sale('2026-12-01', 30)], groups: [] })
+    expect(list.map((one) => one.period.key)).toEqual(['q30d', 'ytd', 'm2026-11', 'm2026-10'])
+    expect(list[0]).toBe(main)
+    expect(list[2]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05', '2026-11-05'])
+    expect(list[3]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05'])
+    expect(list[2]!.totals).toBe(totals)
+  })
+})
