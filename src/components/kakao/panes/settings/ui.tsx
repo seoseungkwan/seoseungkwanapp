@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
+import { TALK_HELPER } from '@/lib/bridge/versions'
 import type { SaveState } from './useSettingsSave'
 
 // 문구 · 설정 판이 같이 쓰는 모양(시안 .panel · .inrow · .fld-k · .inp · .hint). 토큰 · ds만 쓴다
@@ -17,6 +18,11 @@ export const INPUT = `${ds.input} h-9!`
 /** 고르는 칸(입력 칸과 같은 높이 · 테두리) */
 export const SELECT =
   'h-9 w-full min-w-0 cursor-pointer rounded-control border border-line-strong bg-surface px-2 text-body text-ink hover:border-muted focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-hidden'
+
+/** 시험 카톡 · 채널 읽기는 이 판부터(AC-11323.5 · AC-11326.2). 판 숫자는 lib/bridge/versions의 TALK_HELPER와 같다 */
+export const TALK_HELPER_NOTE = `도우미 ${TALK_HELPER} 이상이면 쓸 수 있어요`
+/** 아직 이은 문구가 없을 때(시안 ?s=ka0 셋째 줄) */
+export const NO_WORD_NOTE = '카카오 심사를 통과한 글을 문구 탭에서 골라요'
 
 /** 설정 칸 하나(시안 .panel) */
 export function Card({ title, children }: { title: string; children: ReactNode }) {

@@ -137,6 +137,14 @@ describe('AC-11304.2 요약 줄', () => {
   })
 })
 
+describe('AC-11326.3 카톡으로 간 줄', () => {
+  it('AC-11326.3: 요약에 시험 카톡을 따로 세고 13원을 쓴 돈에 더한다', async () => {
+    vi.mocked(listKakaoLog).mockResolvedValue([...LOG, msg('f', { state: 'arrived', type: 'ATA' }), msg('g', { state: 'sent', type: 'ATA', stage: 'test', chart: null, name: null })])
+    await draw()
+    expect(summary()).toBe('이번 주 기록만 2건 · 시험 카톡 2건 · 시험 문자 1건 · 실패 1건 · 취소 1건 · 쓴 돈 71원 (부가세 별도)')
+  })
+})
+
 describe('AC-11304.4 시험 번호 · 가린 번호 찾기', () => {
   it('AC-11304.4: 시험 문자 줄의 휴대폰은 이 PC 도우미의 가린 시험 번호다. 줄들의 가린 번호를 도우미에 찾아 달라고 한다', async () => {
     await draw()
