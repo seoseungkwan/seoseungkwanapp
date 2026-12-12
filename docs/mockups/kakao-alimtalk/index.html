@@ -342,6 +342,10 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .pbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--canvas); }
 .pbar .sp { flex: 1; }
 .psend { display: grid; grid-template-columns: minmax(0, 1fr) 300px 300px; gap: 24px; align-items: start; }
+.tk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-ed { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-float); }
+.tk-ed textarea { width: 100%; }
+.ui .tk-ed .chip { background: var(--accent-soft); padding: 0 6px; }
 .foot-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 4px; }
 .frame.tall { min-height: 900px; }
 .dpk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -416,8 +420,11 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
       return '<mark>' + esc({ '환자명': v.name, '병원명': HOSP, '예약일시': v.at, '진료항목': v.kind, '병원전화': TEL }[k] || k) + '</mark>';
     });
   }
-  function bubble(title, html) {
-    return '<div class="talk"><p class="talk-h">' + title + '</p><div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="bub-b">' + html + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div>';
+  var E = { id: '', old: '' };
+  function bubble(title, html, id) {
+    var ed = id && E.id === id;
+    return '<div class="talk"><p class="talk-h tk-top"><span>' + title + '</span>' + (id && !ed ? '<button type="button" class="tbtn" data-e="open" data-id="' + id + '">문구 고치기</button>' : '') + '</p>' +
+      (ed ? '<div class="tk-ed new"><b class="fld-k">' + tm(id).name + '</b><textarea class="inp" data-e="body" style="height:230px">' + esc(tm(id).body) + '</textarea><div class="chips">' + ['환자명', '병원명', '예약일시', '진료항목', '병원전화'].map(function (c) { return '<button type="button" class="chip chip-a" data-e="slot" data-c="{' + c + '}">{' + c + '}</button>'; }).join('') + '</div><p class="hint">누르면 글에 들어가고, 보낼 때 저절로 채워져요. 저장하면 다음부터 모든 분께 이 글로 나가요.</p><div class="foot-a">' + btn('btn-pri btn-sm', '저장', '', ' data-e="save"') + btn('btn-sec btn-sm', '취소', '', ' data-e="cancel"') + '</div></div>' : '') + '<div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="bub-b">' + html + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div>';
   }
 
   /* 보낼 카톡 (지어낸 예시) */
@@ -453,10 +460,10 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   function at(time) { return dayFull(S.d) + ' ' + time; }
 
   var STATES = [
-    ['카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['waitday', '보낼 카톡 · 다른 날'], ['waitnone', '보낼 카톡 · 예약 없는 날'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
+    ['환자 › 카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['waitday', '보낼 카톡 · 다른 날'], ['waitnone', '보낼 카톡 · 예약 없는 날'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
     ['예약 탭', [['add', '예약 더하기'], ['addnew', '예약 더하기 · 신환']]],
     ['환자 탭', [['fu', 'F/U 명단'], ['recall', '정기 주사 명단'], ['lapsed', '장기 미방문 명단']]],
-    ['정기 주사 (3차)', [['pick', '처음 화면'], ['pickon', '세 분 고름'], ['picksend', '카톡 보내기 누름'], ['pickdone', '완료 누른 뒤']]]
+    ['정기 주사 (3차)', [['pick', '처음 화면'], ['pickon', '세 분 고름'], ['picksend', '카톡 보내기 누름'], ['pickedit', '문구 고치기 누름'], ['pickdone', '완료 누른 뒤']]]
   ];
   var S = { s: 'wait', row: 0, t: 'pre', mode: 'rec', d: 15 };
   var START = { waitday: 17, waitnone: 20 };
@@ -465,12 +472,18 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 
   function tabs(cur) {
     return '<div class="a-hdr"><span class="clinic">' + HOSP + '</span></div><div class="a-tabs">' +
-      ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항', '더보기'].map(function (t) {
+      ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', '공지사항', '더보기'].map(function (t) {
         return '<span class="a-tab' + (t === cur ? ' on' : '') + '">' + t + '</span>';
       }).join('') + '</div>';
   }
+  var TOOLS = [['fu', 'F/U 명단', 'cal'], ['res', '예약 문자 명단', 'cal'], ['gcal', '구글 예약 명단', 'cal'], ['pick', '정기 주사 문자 명단', 'clock'], ['lapsed', '장기 미방문 명단', 'user'], ['msg', '문자 문구', 'doc'], ['wait', '카톡알림', 'talk']];
+  function tools(cur) {
+    return '<div class="tools">' + TOOLS.map(function (x) {
+      return '<button type="button" class="tool' + (x[0] === 'wait' ? ' new' : '') + '"' + (x[0] === cur ? ' aria-current="page"' : '') + (/^(res|gcal|msg)$/.test(x[0]) ? '' : ' data-go="' + x[0] + '"') + '>' + ic(x[2]) + x[1] + '</button>';
+    }).join('') + '</div>';
+  }
   function page(sub, inner) {
-    return tabs('카톡알림') + '<div class="main"><h1 class="ph1">카톡알림</h1><div class="subnav">' +
+    return tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1>' + tools('wait') + '<div class="sh"><h2>카톡알림</h2></div><div class="subnav">' +
       [['wait', '보낼 카톡'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']].map(function (x) {
         return '<a href="?s=' + x[0] + '" data-go="' + x[0] + '"' + (x[0] === sub ? ' aria-current="page"' : '') + '>' + x[1] + '</a>';
       }).join('') + '</div>' + inner + '</div>';
@@ -525,7 +538,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
       '<div class="cols"><div>' +
       '<div class="grp" style="padding-top:4px"><h3>' + preWhen + '에 보낼 전날 안내</h3><span class="hint">' + total + '건' + (need ? ' · 번호 필요 ' + need + '명' : '') + '</span></div>' + qTable('a') + more('a') +
       '<div class="grp"><h3>' + dayWhen + '에 보낼 당일 안내</h3><span class="hint">' + total + '건</span></div>' + qTable('b') + more('b') + '</div>' +
-      bubble(r.name + '님께 갈 카톡', fill(r.t, { name: r.name, at: at(r.time), kind: r.kind })) + '</div>');
+      bubble(r.name + '님께 갈 카톡', fill(r.t, { name: r.name, at: at(r.time), kind: r.kind }), r.t) + '</div>');
   }
 
   /* ---------- 보낸 기록 ---------- */
@@ -561,7 +574,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
       '<div class="fld"><span class="fld-k">넣을 수 있는 칸<small>누르면 글에 들어가요</small></span><div class="chips">' + ['환자명', '병원명', '예약일시', '진료항목', '병원전화'].map(function (c) { return chip('a', '{' + c + '}'); }).join('') + '</div></div>' +
       '<label class="fld"><span class="fld-k">솔라피 문구 번호<small>카카오 심사를 통과한 뒤 붙여 넣어요</small></span><input class="inp" placeholder="지금은 비워 두세요"></label>' +
       '<div class="foot-a">' + btn('btn-pri', '저장') + '<span class="hint">이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요</span></div></div>' +
-      bubble('이렇게 보여요', fill(t.id, { name: '김하늘', at: t.id === 'inj' || t.id === 'fu' ? '12월 15일 (화)' : at('10:00'), kind: '도수' })) + '</div>' +
+      bubble('이렇게 보여요', fill(t.id, { name: '김하늘', at: t.id === 'late' ? '12월 4일 (금)' : t.id === 'inj' || t.id === 'fu' ? '12월 15일 (화)' : at('10:00'), kind: '도수' })) + '</div>' +
       '<div class="blk"><div><p class="blk-t">진료 종류마다 보낼 문구</p><p class="hint">예약 탭의 종류와 같아요. 종류를 더하면 여기에도 생겨요.</p></div><div class="tbw"><table class="tb" style="max-width:760px"><thead><tr><th>종류</th><th>전날 20:00</th><th>당일 08:00</th></tr></thead><tbody>' +
       K.map(function (k) { return '<tr><td>' + strong(k) + '</td><td style="padding:6px 12px">' + sel('pre') + '</td><td style="padding:6px 12px">' + sel('day') + '</td></tr>'; }).join('') + '</tbody></table></div></div>');
   }
@@ -606,15 +619,12 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   /* ---------- 환자 탭 ---------- */
   function patients() {
     var s = S.s;
-    var T = [['fu', 'F/U 명단', 'cal', 1], ['res', '예약 문자 명단', 'cal'], ['gcal', '구글 예약 명단', 'cal'], ['recall', '정기 주사 문자 명단', 'clock', 1], ['lapsed', '장기 미방문 명단', 'user', 1], ['msg', '문자 문구', 'doc']];
     var name = { fu: 'F/U 명단', recall: '정기 주사 문자 명단', lapsed: '장기 미방문 명단' }[s];
     var D = {
       fu: [['김하늘', '1042', '010-****-1101', '주사', 'inj', '1주 뒤 2차 주사', 'appt'], ['박민서', '2204', '010-****-1104', '주사', 'inj', '화요일 3차 주사', ''], ['이도윤', '587', '010-****-1103', 'F/U', 'fu', '2주 뒤 재진', ''], ['최유나', '3120', '010-****-1106', 'F/U', 'fu', '화요일 재진', 'sent'], ['정민호', '76', '051-***-1105', 'F/U', 'fu', '화요일 재진', 'tel']],
       recall: [['문지호', '412', '010-****-3301', '연골주사', 'inj', '6개월마다 · 마지막 6월 15일', ''], ['배수아', '3305', '010-****-3302', '비타민D', 'inj', '3개월마다 · 마지막 9월 15일', ''], ['오지환', '1290', '010-****-3307', '골다공증', 'inj', '6개월마다 · 마지막 6월 15일', 'appt']]
     }[s];
-    var head = tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1><div class="tools">' + T.map(function (t) {
-      return '<button type="button" class="tool"' + (t[0] === s ? ' aria-current="page"' : '') + (t[3] ? ' data-go="' + t[0] + '"' : '') + '>' + ic(t[2]) + t[1] + '</button>';
-    }).join('') + '</div><div class="sh"><h2>' + name + '</h2><p class="last">' + (s === 'lapsed' ? '<b>214명</b> · 6개월 넘게 안 오신 분' : '<b>' + (s === 'fu' ? '31' : '12') + '명</b> · 12월 15일 (화) ~ 12월 31일 (목)') + '</p></div>' +
+    var head = tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1>' + tools(s === 'recall' ? 'pick' : s) + '<div class="sh"><h2>' + name + '</h2><p class="last">' + (s === 'lapsed' ? '<b>214명</b> · 6개월 넘게 안 오신 분' : '<b>' + (s === 'fu' ? '31' : '12') + '명</b> · 12월 15일 (화) ~ 12월 31일 (목)') + '</p></div>' +
       '<div class="acts">' + btn('btn-sec btn-sm', '명단 복사', 'copy') + btn('btn-sec btn-sm', '엑셀로 받기', 'down') + (s === 'lapsed' ? '' : btn('btn-sec btn-sm', '리비짓 캘린더용 엑셀', 'cal')) + btn('btn-pri btn-sm new', '카톡 보내기', 'talk', ' aria-expanded="true"') + '</div>';
     if (s === 'lapsed') return head + '<section class="rv new"><h3 class="blk-t">카톡 보내기</h3><div class="mutebox"><b>이 명단은 카톡으로 보낼 수 없어요</b><span>오래 안 오신 분께 다시 오시라고 하는 글은 카카오가 광고로 볼 수 있어요. 알림톡으로는 예약 · 예정일 같은 안내만 보낼 수 있어요.</span><span>지금처럼 [명단 복사]로 문자를 보내 주세요.</span></div></section><div class="stub">명단 표 (지금 그대로라 줄였어요)</div></div>';
     var why = { appt: ['n', '예약 있음 · 저절로 나가요'], sent: ['g', '12월 12일에 보냄'], tel: ['r', '휴대폰이 아니에요'] };
@@ -626,7 +636,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
         var w = why[r[6]];
         return '<tr class="' + (w ? 'off' : '') + '"><td>' + ck('', !w, !!w) + '</td><td>' + strong(r[0]) + '<span class="s2">차트 ' + r[1] + '</span></td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + (w ? chip(w[0], w[1]) : tm(r[4]).name.replace(' 안내', '')) + '</td><td>' + r[5] + '</td></tr>';
       }).join('') + '</tbody></table></div><div class="foot-a" style="padding-top:14px">' + btn('btn-pri', can.length + '명 오늘 20:00에 보내기', 'talk') + '<span class="hint">예약 탭에 예약이 있는 분은 저절로 나가서 빼 두었어요. 한 분께 두 번 가지 않아요.</span></div></div>' +
-      bubble(r0[0] + '님께 갈 카톡', fill(r0[4], { name: r0[0], at: '12월 15일 (화)', kind: '' })) + '</div></section><div class="stub">명단 표 (지금 그대로라 줄였어요 · 보낸 분은 ‘보냄’이 저절로 체크돼요)</div></div>';
+      bubble(r0[0] + '님께 갈 카톡', fill(r0[4], { name: r0[0], at: '12월 15일 (화)', kind: '' }), r0[4]) + '</div></section><div class="stub">명단 표 (지금 그대로라 줄였어요 · 보낸 분은 ‘보냄’이 저절로 체크돼요)</div></div>';
   }
 
   /* ---------- 정기 주사 문자 명단 (3차): 표에서 골라 카톡 보내기 · [완료] ---------- */
@@ -641,20 +651,18 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
   ];
   var P;
   function pickStart(s) {
-    P = { sel: {}, sent: { 5: '12월 11일' }, open: s === 'picksend', when: '지금', made: '', note: '' };
-    if (s === 'pickon' || s === 'picksend') P.sel = { 0: 1, 1: 1, 4: 1 };
+    P = { sel: {}, sent: { 5: '12월 11일' }, open: /^pick(send|edit)$/.test(s), when: '지금', made: '', note: '' };
+    if (/^pick(on|send|edit)$/.test(s)) P.sel = { 0: 1, 1: 1, 4: 1 };
+    E.id = ''; if (s === 'pickedit') { E.id = 'late'; E.old = tm('late').body; }
     if (s === 'pickdone') { P.sent = { 0: '12월 14일', 1: '12월 14일', 4: '12월 14일', 5: '12월 11일' }; P.note = '3명을 보냄으로 표시했어요'; }
   }
   function isLate(r) { return r[6].indexOf('지남') === 0; }
   function isCell(r) { return r[3].slice(0, 2) === '01'; }
   function pick() {
     if (!P) pickStart(S.s);
-    var T = [['fu', 'F/U 명단', 'cal'], ['res', '예약 문자 명단', 'cal'], ['gcal', '구글 예약 명단', 'cal'], ['pick', '정기 주사 문자 명단', 'clock'], ['lapsed', '장기 미방문 명단', 'user'], ['msg', '문자 문구', 'doc']];
     var ids = Object.keys(P.sel).map(Number), n = ids.length, left = R.filter(function (_, i) { return !P.sent[i]; }).length, off = n ? '' : ' aria-disabled="true"';
     var all = left > 0 && R.every(function (_, i) { return P.sent[i] || P.sel[i]; });
-    var html = tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1><div class="tools">' + T.map(function (t) {
-      return '<button type="button" class="tool"' + (t[0] === 'pick' ? ' aria-current="page"' : '') + '>' + ic(t[2]) + t[1] + '</button>';
-    }).join('') + '</div><div class="sh"><h2>정기 주사 문자 명단</h2><p class="last"><b>' + R.length + '명</b> · 아직 안 보낸 분 ' + left + '명</p></div>' +
+    var html = tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1>' + tools('pick') + '<div class="sh"><h2>정기 주사 문자 명단</h2><p class="last"><b>' + R.length + '명</b> · 아직 안 보낸 분 ' + left + '명</p></div>' +
       '<div class="inrow"><span class="fld-k">다음 예정일</span><input class="inp" style="width:140px" value="2026-12-14"><span class="hint">~</span><input class="inp" style="width:140px" value="2027-01-13">' + ck('지난 예정 포함', true) + '</div>' +
       '<div class="acts">' + btn('btn-sec btn-sm', '명단 복사', 'copy') + btn('btn-sec btn-sm', '번호 복사', 'copy') + btn('btn-sec btn-sm', '엑셀로 받기', 'down') + btn('btn-sec btn-sm', '리비짓 캘린더용 엑셀', 'cal') + btn('btn-sec btn-sm', '문구 복사', 'copy') + '</div>';
     html += '<div class="pbar new"><span class="last">' + (n ? '<b>' + n + '명</b> 골랐어요' : '아래 명단에서 보낼 분을 고르세요') + '</span>' + (n ? '<button type="button" class="tbtn" data-p="clear">고른 것 지우기</button>' : '') + '<span class="sp"></span>' +
@@ -663,7 +671,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     if (P.open && n) {
       var go = ids.filter(function (i) { return isCell(R[i]); }), home = n - go.length;
       var late = go.filter(function (i) { return isLate(R[i]); }), soon = go.filter(function (i) { return !isLate(R[i]); });
-      var talk = function (list, id) { var r = R[list[0]]; return bubble(r[2] + '님께 갈 카톡' + (list.length > 1 ? ' <span class="hint">(같은 글 ' + list.length + '명)</span>' : ''), fill(id, { name: r[2], at: r[5], kind: '' })); };
+      var talk = function (list, id) { var r = R[list[0]]; return bubble(r[2] + '님께 갈 카톡' + (list.length > 1 ? ' <span class="hint">(같은 글 ' + list.length + '명)</span>' : ''), fill(id, { name: r[2], at: r[5], kind: '' }), id); };
       html += '<section class="rv new"><div class="gtop"><h3 class="blk-t">카톡 보내기</h3>' + chip('w', '시험 중 · 기록만') + '</div><div class="psend"><div style="display:grid;gap:14px;align-content:start">' +
         '<div class="inrow"><span class="fld-k">보낼 때</span><span class="seg">' + ['지금', '오늘 20:00', '내일 08:00'].map(function (w) { return '<button type="button" data-p="when" data-w="' + w + '" aria-pressed="' + (w === P.when) + '">' + w + '</button>'; }).join('') + '</span></div>' +
         '<p class="last">' + [late.length ? '예정일이 지난 분 <b>' + late.length + '명</b>' : '', soon.length ? '앞으로 오실 분 <b>' + soon.length + '명</b>' : ''].filter(Boolean).join(' · ') + (home ? '<br>휴대폰이 아닌 <b>' + home + '명</b>은 빠져요' : '') + '</p>' +
@@ -693,13 +701,22 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 
   function render() {
     $('ctl').innerHTML = STATES.map(function (g) {
-      return '<div class="ctl-r"><span class="ctl-k" style="width:96px">' + g[0] + '</span>' + g[1].map(function (x) { return '<button type="button" class="pick" data-go="' + x[0] + '" aria-pressed="' + (x[0] === S.s) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+      return '<div class="ctl-r"><span class="ctl-k" style="width:112px">' + g[0] + '</span>' + g[1].map(function (x) { return '<button type="button" class="pick" data-go="' + x[0] + '" aria-pressed="' + (x[0] === S.s) + '">' + x[1] + '</button>'; }).join('') + '</div>';
     }).join('');
-    var s = S.s, p = /^add/.test(s) ? 'calendar' : (/^(fu|recall|lapsed|pick.*)$/.test(s) ? 'patients' : 'kakao');
+    var s = S.s, p = /^add/.test(s) ? 'calendar' : (/^(fu|recall|lapsed|pick.*)$/.test(s) ? 'patients' : 'patients?tool=kakao');
     $('url').innerHTML = 'n-medi.vercel.app/<b>' + p + '</b>';
     $('app').innerHTML = s === 'log' ? log() : s === 'tmpl' ? tmpl() : s === 'set' ? set() : s === 'add' ? add(false) : s === 'addnew' ? add(true) : /^pick/.test(s) ? pick() : p === 'patients' ? patients() : wait();
   }
   document.addEventListener('click', function (e) {
+    var eb = e.target.closest('[data-e]');
+    if (eb) {
+      var k = eb.dataset.e, ta = document.querySelector('[data-e=body]');
+      if (k === 'body') return;
+      if (k === 'open') { E.id = eb.dataset.id; E.old = tm(E.id).body; }
+      else if (k === 'slot') { var p0 = ta.selectionStart, v = ta.value; tm(E.id).body = v.slice(0, p0) + eb.dataset.c + v.slice(ta.selectionEnd); }
+      else { if (k === 'cancel') tm(E.id).body = E.old; E.id = ''; }
+      render(); return;
+    }
     var pb = e.target.closest('[data-p]');
     if (pb) { pickDo(pb); return; }
     var inner = e.target.closest('button'), b = e.target.closest('[data-go],[data-row],[data-t],[data-mode],[data-d]');
@@ -711,6 +728,12 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
     else if (b.dataset.t) S.t = b.dataset.t;
     else if (b.dataset.mode !== 'live') S.mode = b.dataset.mode;
     render();
+  });
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches('[data-e=body]')) return;
+    tm(E.id).body = e.target.value;
+    var at = e.target.selectionStart; render();
+    var ta = document.querySelector('[data-e=body]'); ta.focus(); ta.setSelectionRange(at, at);
   });
   document.addEventListener('change', function (e) {
     if (e.target.type !== 'date' || !e.target.value) return;
