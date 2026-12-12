@@ -338,8 +338,7 @@ function ReportPane({ report, main, ytd, savedAt, months, loads, board, helperVe
       revenueState === 'ready'
         ? { range, lastDay, days: shown.days, codes: shown.codes, monthCodes: shown.monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes: shown.noDayCodes }
         : null
-    // 불러오기 전(AC-10040.1): 비트 PC 화면 자료는 저장본을 쓰지 않으므로(AC-10040.2) 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다.
-    // 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다. 보는 중 · 불러올 수 없는 기기는 이미 같은 값이다
+    // 불러오기 전(AC-10040.1): 보고 바탕에 받은 12달 board 줄 · 그 달 합계를 넣는다. 보고 기간이 보는 기간과 같으면 reportSources가 바탕을 그대로 돌려준다
     const base = loads === 0 ? { ...main, months, totals: main.totals ?? savedMonth } : main
     return reportSources(base, period, { totals, revenue: revenueIn, uis: uisOwn })
   }, [main, loads, months, savedMonth, period, totals, revenueState, range, lastDay, revenueDays, codes, monthCodes, groups, noDayCodes, uisOwn, uisNumbers])
@@ -447,20 +446,18 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const loadable = state === 'ready' && !readOnly && !uis
   // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
   const unloadable = readOnly || (state !== 'ready' && state !== 'connecting')
-  // 통째 저장본(AC-4204.1 · AC-10006.1): (보는 중 또는 불러올 수 없음) · 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
+  // 통째 저장본(AC-4204.1 · AC-10006.1 · saved-first AC-12701.1): 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
+  // 비트 PC(loadable)도 [이 기간 불러오기]를 누르기 전에는 이것으로 그린다. 연결 확인 중이면 아직 모르니 읽지 않는다.
   // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
-  const snapOn = unloadable && !uis && loads === 0 && clinic.state === 'ready'
+  const snapOn = (unloadable || loadable) && !uis && loads === 0 && clinic.state === 'ready'
   const snapBit = loads > 0 && !uis && !readOnly
-  // 비트 PC 불러오기 전(AC-10040.1): 보고 탭 '다른 달' · 미리 보기용으로만 읽는다. 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
-  const snapList = loadable && loads === 0 && !uis && clinic.state === 'ready'
   const want = useMemo(() => wantOf(pick, today), [pick, today])
-  const snap = useSavedSnapshot(snapOn || snapBit || snapList, want, today)
+  // 비트 PC에서 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
+  const snap = useSavedSnapshot(snapOn || snapBit, want, today)
   const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
   // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
   const snapReady = snapOn ? snapKey : null
-  // 보고 탭은 읽은 12달 board 줄을 늘 쓰고, 보고 탭 밖(12달 그림 · 저장본에 있는 달 · 저장본 합계)은 snapOn · snapBit일 때만 쓴다(AC-10040.2)
   const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
-  const shownMonths = snapOn || snapBit ? snapMonths : NO_MONTHS
   // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
   const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
@@ -473,7 +470,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const uisBoard = useMemo(() => (uis ? uisBoardOf(uisNumbers, { loads, period, lastDay }) : null), [uis, uisNumbers, loads, period, lastDay])
   // 주사치료 현황 종이 문(AC-11116.1): 의사랑이면 이 창 합친 범위가 보는 기간을 덮을 때만
   const uisPaper = uis && boardCovers(uisNumbers?.range ?? null, period.range)
-  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(shownMonths), canCustom: loadable }), [today, shownMonths, loadable])
+  const choices = useMemo(() => periodChoices({ today, savedMonths: Object.keys(snapMonths), canCustom: loadable }), [today, snapMonths, loadable])
   // 주차별 치료 현황 종이(stats-board REQ-10043, 개편 전 fafdaa36^ 그대로). 저장본(inj-save AC-8205.1)은 이 창에서 불러온 비트 자료가 없고 병원 정보를 다 읽었고
   // 의사랑이 아니며 보고 탭일 때 읽는다(병원 정보를 읽는 중이면 의사랑인지 몰라 읽지 않는다). 탭을 다시 열 때마다 한 번 읽는다
   const savedInj = useSavedInjWeek(loads === 0 && clinic.state === 'ready' && !uis && view === 'report')
@@ -563,9 +560,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     split: loads > 0 ? (answered?.view ?? null) : (snapReady?.split ?? null),
     lines: loads > 0 ? (bitAnswered?.lines ?? null) : (snapReady?.lines ?? null),
     report: snapOn && snap.kind === 'done' ? snap.report : null,
-    months: shownMonths,
+    months: snapMonths,
     helperVersion,
-    snapTotals: snapOn || snapBit ? (snapKey?.board ?? null) : null,
+    snapTotals: snapKey?.board ?? null,
     loads,
     board: boardAsk,
     own: !readOnly,
@@ -752,7 +749,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const revenueLine = revenue.progress === null ? null : revenueProgressText(revenue.progress.done, revenue.progress.total)
   const partLine = partAt === null ? null : progressText(partAt.plan, partAt.at)
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
-  const snapNote = snapOn ? snapNoteOf(snap) : null
+  // 불러올 수 있는 비트 PC는 저장본 상자 대신 카드마다 있는 [이 기간 불러오기] 글이 맡는다(saved-first AC-12701.2)
+  const snapNote = snapOn && unloadable ? snapNoteOf(snap) : null
   // 의사랑이 이 창에서 합쳐 통계 메모리에 줄이 있으면(loads > 0) 빈 글은 없다
   const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null && !(uis && loads > 0)
   const loadRow = !uis && !readOnly
@@ -874,7 +872,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
         <p role="status" className="mt-3 text-small text-ink-2">
           {savedMain(stampOf(snapReady.updatedAt))}
           {savedRest(longDate(snapReady.asOf))}
-          {staleRest(who)}
+          {loadable ? null : staleRest(who)}
         </p>
       )}
       {snapReady !== null && <SnapshotChecks who={who} checks={snapReady.checks} />}

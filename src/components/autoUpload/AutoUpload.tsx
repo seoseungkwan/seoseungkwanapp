@@ -6,6 +6,7 @@ import { useReadOnly } from '@/components/shell/viewing'
 import { pickSetOf } from '@/components/stats/pickSet'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { canReachHelper, openHelper } from '@/lib/helperLink/connect'
+import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { claimUpload, readMyUploadPlan, readSavedSalesDays, readStatsMarks, reportUpload } from '@/lib/storage/autoUpload'
 import { deskClaimUpload, deskReportUpload, readDeskCoverage, readDeskSalesMarks, readDeskStatsMarks, readDeskUploadPlan } from '@/lib/storage/deskUpload'
 import { readDoctorLines } from '@/lib/storage/doctorLines'
@@ -199,6 +200,8 @@ export function AutoUpload(): null {
         .then((end) => {
           running = false
           if (controller.signal.aborted) return
+          // 열려 있는 통계 화면이 방금 저장한 숫자로 바뀌게 한다(spec saved-first AC-12702.1)
+          tellSnapshotsSaved()
           if (end !== 'lane-busy') {
             releaseWant()
             cut = end === 'more' || document.visibilityState !== 'visible'

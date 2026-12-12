@@ -1,0 +1,18 @@
+{
+  "status": "approved",
+  "feature": "saved-first",
+  "approved_at": "2026-12-12T11:12:59Z",
+  "approved_via": "auto",
+  "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
+  "spec_sha256": "76d380a55e78c3d0763eb61bb64558054889c0f948ae6872c0d4bb748b6ce7ea",
+  "scope": [
+    "src/components/autoUpload/AutoUpload.test.tsx",
+    "src/components/autoUpload/AutoUpload.tsx",
+    "src/components/stats/StatsScreen.test.tsx",
+    "src/components/stats/StatsScreen.tsx",
+    "src/components/stats/useSavedSnapshot.test.ts",
+    "src/components/stats/useSavedSnapshot.ts",
+    "src/components/stats/viewMode.test.tsx",
+    "src/lib/snapshot/savedSignal.ts"
+  ]
+}

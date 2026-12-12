@@ -9,6 +9,7 @@ import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { fakeLoopback } from '@/lib/helperLink/fakeHelper.test.data'
+import { onSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
@@ -1208,5 +1209,56 @@ describe('AC-10305.1 AutoUpload — 달마다 일 방식 기억을 넘긴다', (
     await untilReport()
     expect(snapModeCalls.map((call) => call.userId)).toEqual([null])
     expect(snapModeCalls[0]!.reads).toEqual([lastMonth()])
+  })
+})
+
+describe('AC-12702.1 AutoUpload — 끝나면 저장본 다시 읽기 신호', () => {
+  const stops: (() => void)[] = []
+  const listen = () => {
+    const heard = vi.fn()
+    stops.push(onSnapshotsSaved(heard))
+    return heard
+  }
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop()
+  })
+
+  it('AC-12702.1 올리기가 끝나면 신호를 한 번 낸다(도는 동안은 없음)', async () => {
+    const heard = listen()
+    render(<AutoUpload />)
+    await settled()
+    expect(heard).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    })
+    await untilReport()
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
+    await settled()
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-12702.1 화면에 비켜 끝나도(lane-busy) 그때까지 저장한 것이 있을 수 있어 신호를 낸다', async () => {
+    const heard = listen()
+    const onFree = () => {}
+    expect(enterScreen(onFree)).toBe(true)
+    try {
+      await opened()
+      await settled()
+      await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
+    } finally {
+      leaveScreen(onFree)
+    }
+  })
+
+  it('AC-12702.1 도는 중에 앱 틀을 떠나면 신호를 내지 않는다', async () => {
+    const heard = listen()
+    const { unmount } = render(<AutoUpload />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+      unmount()
+    })
+    await settled()
+    await settled()
+    expect(heard).not.toHaveBeenCalled()
   })
 })

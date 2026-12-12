@@ -499,9 +499,9 @@ describe('AC-10006.2 · AC-10003.3 · AC-10007.4 내 병원 저장본', () => {
     draw()
     expect(readSnapshots).not.toHaveBeenCalled() // 연결 확인 중(connecting)은 이 기기에서 불러올 수 있는지 아직 모른다
     sayHello(port)
-    // 불러오기 전(이 기기에서 불러올 수 있음)에도 보고 탭 '다른 달'용으로 읽는다(AC-10040.1 — AC-4204.6을 보고 탭에 한해 대신함). 보고 탭 밖에는 아직 쓰지 않는다
+    // 불러오기 전(이 기기에서 불러올 수 있음)에도 읽고, 모든 탭에 바로 쓴다(saved-first AC-12701.1)
     await waitFor(() => expect(readSnapshots).toHaveBeenCalledWith(['q30d', 'all']))
-    expect(periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')).toBeNull()
+    await waitFor(() => expect(periodSelect().querySelector('optgroup[label="저장본에 있는 달"]')).not.toBeNull())
     await waitFor(() => expect(loadButton().getAttribute('aria-disabled')).toBeNull())
     fireEvent.click(loadButton())
     finishStream(port)
@@ -695,7 +695,7 @@ describe('AC-10028.3 · AC-10028.4 보고 탭 다른 달', () => {
   })
 })
 
-// ── 비트 PC 불러오기 전 보고 탭 저장본(REQ-10040) ── 도우미가 준비된 비트 PC(이 창에서 아직 안 불러옴)도 저장본을 읽어 보고 탭에만 쓴다.
+// ── 비트 PC 불러오기 전 저장본(REQ-10040 · saved-first REQ-12701) ── 도우미가 준비된 비트 PC(이 창에서 아직 안 불러옴)도 저장본을 읽어 모든 탭에 쓴다.
 // 오늘 11월 13일 → 지난달 10월, 다른 달 고르기 2026-09 … 2025-12. 8월 · 9월 · 10월 board 줄이 저장돼 있다. 숫자는 모두 지어낸 값이다
 describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
   const SAVED_AT = '2026-11-12T23:52:00Z' // 한국 11월 13일 08:52
@@ -721,7 +721,7 @@ describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
   const OCT_TOP = '4–7일 전에 잡는 예약이 가장 많아요 (전체 예약의 75.0%)'
   const LEAD_ANY = '잡는 예약이 가장 많아요'
   const FLOW = '새로 오거나 돌아온 환자 8명' // 36 12달 선의 8월 점(새로 온 5 + 돌아온 3)
-  // 최근 30일 열쇠 저장본(비트 칸 · 확인 필요 · 저장본 합계): 보고 탭 밖에 새면 저장 시각 칩 · 확인 필요 경고 · 96 머리 글이 보인다
+  // 최근 30일 열쇠 저장본(비트 칸 · 확인 필요 · 저장본 합계): 저장 시각 칩 · 확인 필요 경고 · 96 머리 글로 보인다
   const mixRow = (label: string, people: number): MixRow => ({ label, people, visits: people * 2, share: people / 30, kind: 'row', previous: null })
   const MIX: PatientMix = { total: { people: 30, visits: 60 }, compared: false, age: [mixRow('가짜40대', 30)], insurance: [mixRow('가짜보험', 30)], city: [mixRow('가짜시', 30)], town: [mixRow('가짜동', 30)] }
   const Q30_ROWS: SavedSnapshotRow[] = [
@@ -795,30 +795,53 @@ describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
     await waitFor(() => expect(document.getElementById('preview-c36')!.textContent).toContain(FLOW))
   }, 30_000)
 
-  it('AC-10040.2: 불러오기 전 보고 탭 밖은 저장본을 쓰지 않는다 — 저장 시각 칩 · 확인 필요 경고 · 저장본에 있는 달 · 12달 그림(36) · 저장본 합계(96)', async () => {
+  it('AC-12701.1 (AC-10040.2를 대신함): 불러오기를 누르지 않아도 모든 탭을 저장본으로 그린다 — 저장 시각 칩 · 확인 필요 경고 · 저장본에 있는 달 · 12달 그림(36) · 저장본 합계(96)', async () => {
     vi.mocked(readSnapshots).mockResolvedValue([...Q30_ROWS, ...MONTH_ROWS])
+    const port = await openBitPc()
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본 11/13 08:52'))
+    expect(pageText()).toContain('의원 비트 자료에 확인할 기록이 있어요')
+    expect(savedGroup()).not.toBeNull()
+    showTab(BOARD_TABS.find((tab) => tab.id === 'retention')!.name)
+    await waitFor(() => expect(document.getElementById('stats-c36')!.textContent).toContain(FLOW))
+    showTab(BOARD_TABS.find((tab) => tab.id === 'ops')!.name)
+    await waitFor(() => expect(document.getElementById('stats-c96')!.textContent).toContain(LEAD_ANY))
+    // 비트를 읽지도 저장하지도 않았고, 불러오기 단추는 남아 있다
+    expect(port.sent.some((message) => message.cmd === 'stats.rows')).toBe(false)
+    expect(saveSnapshots).not.toHaveBeenCalled()
+    expect(loadButton()).toBeTruthy()
+  }, 30_000)
+
+  it('AC-12701.2: 고른 기간 저장본이 없으면 저장본 상자 · 칩 없이 지금 그대로이고 [이 기간 불러오기]가 남는다', async () => {
     await openBitPc()
-    // 저장본을 다 읽었다(보고 탭은 쓴다)
-    showTab('보고')
-    const select = await monthSelect()
-    await waitFor(() => expect(optionOf(select, '2026-09').disabled).toBe(false))
+    await waitFor(() => expect(savedGroup()).not.toBeNull()) // 저장본을 다 읽었다(달 줄만 있고 최근 30일 줄은 없음)
+    expect(pageText()).not.toContain('비트 PC 저장본')
+    expect(pageText()).not.toContain('아직 저장된 비트 숫자가 없어요')
+    expect(pageText()).not.toContain('처음 여는 날 저장돼요')
+    expect(loadButton()).toBeTruthy()
+  }, 30_000)
+
+  it('AC-12701.3: 저장본으로 그린 뒤 [이 기간 불러오기]를 누르면 이 창 자료로 바뀐다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([...Q30_ROWS, ...MONTH_ROWS])
+    const port = await openBitPc()
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본 11/13 08:52'))
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
     expect(pageText()).not.toContain('비트 PC 저장본')
     expect(pageText()).not.toContain('확인할 기록이 있어요')
-    expect(pageText()).not.toContain('가짜40대')
-    expect(savedGroup()).toBeNull()
-    showTab(BOARD_TABS.find((tab) => tab.id === 'retention')!.name)
-    await waitFor(() => expect(document.getElementById('stats-c36')).not.toBeNull())
-    expect(document.getElementById('stats-c36')!.textContent).not.toContain(FLOW)
-    showTab(BOARD_TABS.find((tab) => tab.id === 'ops')!.name)
-    await waitFor(() => expect(document.getElementById('stats-c96')).not.toBeNull())
-    expect(document.getElementById('stats-c96')!.textContent).not.toContain(LEAD_ANY)
-    expect(saveSnapshots).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('AC-12701.4: 저장본이 오래됐으면 날짜까지만 알리고, 이미 그 PC라 "웹앱을 열면 새로 저장돼요"는 쓰지 않는다', async () => {
+    const old = Q30_ROWS.map((row) => ({ ...row, asOf: '2026-11-11', span: { ...row.span, to: '2026-11-11' } }) as SavedSnapshotRow)
+    vi.mocked(readSnapshots).mockResolvedValue(old)
+    await openBitPc()
+    await waitFor(() => expect(pageText()).toContain('11월 11일까지 숫자'))
+    expect(pageText()).not.toContain('웹앱을 열면 새로 저장돼요')
   }, 30_000)
 
   it('AC-10040.3: [이 기간 불러오기]로 불러와도 저장본을 다시 읽지 않고 이미 읽은 줄로 기간 고르기 저장본에 있는 달을 채운다', async () => {
     const port = await openBitPc()
     await waitFor(() => expect(readSnapshots).toHaveBeenCalledTimes(1))
-    expect(savedGroup()).toBeNull()
     fireEvent.click(loadButton())
     finishStream(port)
     await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))

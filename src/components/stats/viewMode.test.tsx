@@ -331,7 +331,7 @@ describe('AC-10006.2 · AC-10003.3 보는 중 통째 저장본', () => {
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
   })
 
-  it('AC-10040.4·AC-10040.2·AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음)은 연결 ready에서 저장본을 읽되 보고 탭 밖에는 쓰지 않고, 의사랑 의원은 저장본을 읽지 않는다', async () => {
+  it('AC-12701.1·AC-10040.4·AC-4204.6: 그 병원 화면(보는 중 아님, 이 기기에서 불러올 수 있음)은 연결 ready에서 저장본을 읽어 바로 그리고, 의사랑 의원은 저장본을 읽지 않는다', async () => {
     // 그 병원 화면: 도우미가 준비돼 불러오기 단추가 눌리는 비트 PC, 이 창에서 아직 안 불러옴
     const EMPTY: BoardTotals = { v: 1, summary: null, revenue: null, patients: null, retention: null, rx: null, people: null, ops: null }
     const SEP_SPAN = { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' }
@@ -348,11 +348,11 @@ describe('AC-10006.2 · AC-10003.3 보는 중 통째 저장본', () => {
     showTab('보고')
     const months = (await screen.findByRole('combobox', { name: '다른 달 고르기' })) as HTMLSelectElement
     await waitFor(() => expect([...months.options].find((option) => option.value === '2026-09')?.disabled).toBe(false))
-    // 보고 탭 밖은 지금 그대로다: 저장 시각 칩 · 확인 필요 경고 · 비트 칸 · 보는 기간의 저장본에 있는 달이 없다
-    expect(pageText()).not.toContain('비트 PC 저장본')
-    expect(pageText()).not.toContain('확인할 기록이 있어요')
-    expect(pageText()).not.toContain('가짜40대')
-    expect(screen.getByRole('combobox', { name: '보는 기간' }).querySelector('optgroup[label="저장본에 있는 달"]')).toBeNull()
+    // 보고 탭 밖도 누르기 전에 저장본으로 그린다(saved-first AC-12701.1): 저장 시각 칩 · 내 병원 글 확인 필요 경고 · 보는 기간의 저장본에 있는 달
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본'))
+    expect(pageText()).toContain('의원 비트 자료에 확인할 기록이 있어요')
+    expect(pageText()).not.toContain('그 병원 비트 자료에 확인할 기록이 있어요')
+    expect(screen.getByRole('combobox', { name: '보는 기간' }).querySelector('optgroup[label="저장본에 있는 달"]')).not.toBeNull()
     for (const fn of WRITES) expect(fn).not.toHaveBeenCalled()
     own.unmount()
     vi.mocked(readSnapshots).mockClear()
