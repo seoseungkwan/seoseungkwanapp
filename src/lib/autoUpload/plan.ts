@@ -1,7 +1,7 @@
 import { isCovered, mergeRanges } from '@/lib/analytics/coverage'
 import { addDays, addMonths, compareYmd, monthOf, monthRange } from '@/lib/analytics/dates'
 import { planRevenue, savedMark } from '@/lib/revenue/sync'
-import { dayRead, lastMonthEnd, monthKeyOf, monthRead, ringMonths } from '@/lib/snapshot/keys'
+import { dayRead, lastMonthEnd, monthKeyOf, monthRead, ringMonths, yearAgoEnd } from '@/lib/snapshot/keys'
 import type { SavedSalesMark, StatsMarks } from '@/lib/storage/autoUpload'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekMark } from '@/types/injWeek'
@@ -200,7 +200,9 @@ function injTask(inj: NonNullable<PlanInput['inj']>, yesterday: string): UploadT
 export const BOARD_SINCE = '2026-12-05T10:00:00Z'
 
 const markOf = (marks: readonly SnapshotMark[], key: SnapshotKey, part: SnapshotPart) => marks.find((row) => row.key === key && row.part === part)
-const freshMark = (mark: SnapshotMark | undefined, sig: string, through: string) => mark !== undefined && mark.sig === sig && compareYmd(mark.asOf, through) >= 0
+// 최근 12달은 견줄 기간 끝도 작년 같은 날이어야 한다(spec year-compare AC-12901.3) — 작년 12달을 통째로 센 옛 저장은 한 번 다시 한다
+const freshMark = (mark: SnapshotMark | undefined, sig: string, through: string) =>
+  mark !== undefined && mark.sig === sig && compareYmd(mark.asOf, through) >= 0 && (mark.key !== 'q12m' || mark.span.prevTo === yearAgoEnd(mark.span.to))
 
 /**
  * 통째 저장 이어 하기(AC-10036.1): 그 열쇠의 bit 표시가 같은 서명 · 끝 날 ≥ through(이번 읽기 끝)이고 board 표시도 그렇게 있으면 참 —
@@ -212,7 +214,7 @@ export function snapKeySaved(marks: readonly SnapshotMark[], key: SnapshotKey, s
 
 /**
  * 통째 저장 할 일(AC-4203.1·4203.2). 각 일이 맨 끝에 저장하는 표시 줄만 본다 — snap-day = (q7d, bit), snap-month = (q12m, bit)가
- * 없거나 서명이 다르거나 끝 날이 모자라면(어제 · 지난달 말일) 하나씩. 다른 줄은 보지 않아 6달 읽기는 하루 한 번, 2년 읽기는 달마다 한 번이다.
+ * 없거나 서명이 다르거나 끝 날이 모자라면(어제 · 지난달 말일, q12m은 견줄 기간 끝이 작년 같은 날이 아니어도) 하나씩. 다른 줄은 보지 않아 6달 읽기는 하루 한 번, 2년 읽기는 달마다 한 번이다.
  * 그 bit 줄이 지금 것이어도 같은 열쇠 board 줄이 없고 bit 줄 저장 시각이 BOARD_SINCE 앞이면 한 번 더 넣는다(AC-10036.2 — 그 일이 bit 줄을
  * 다시 쓰면 저장 시각이 그 뒤라 되풀이하지 않는다. 저장 시각을 모르면 이 규칙은 넣지 않는다).
  * 나눠 읽는 달(snap.split, spec snap-split AC-10303.1)에는 q12m 표시가 생기지 않으므로 고리 안 지난 11달 달 열쇠가 모두 이번 읽기 끝까지

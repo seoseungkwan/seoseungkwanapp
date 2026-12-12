@@ -168,7 +168,9 @@ export function ReportView({ payload }: ReportViewProps) {
   const animRef = useRef<AnimHandle | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const cmp: BoardCtx['cmp'] = period.key === 'ytd' ? 'prev' : cmpPick
+  // 올해 누적 · 최근 12달은 앞 기간이 곧 작년 같은 때다 → 비교는 하나(spec year-compare AC-12901.5)
+  const yearOnly = period.key === 'ytd' || period.key === 'q12m'
+  const cmp: BoardCtx['cmp'] = yearOnly ? 'prev' : cmpPick
   // 칸이 없는 자료(옛 파일을 꾸러미 밖에서 넘김)도 빈 목록
   const skip = Array.isArray(payload.skip) ? payload.skip : NO_SKIP
   const picks = payload.picks ?? NO_PICKS
@@ -279,7 +281,7 @@ export function ReportView({ payload }: ReportViewProps) {
   }
 
   const cmpButtons: { label: string; value: BoardCtx['cmp'] }[] =
-    period.key === 'ytd'
+    yearOnly
       ? [{ label: '작년 같은 때', value: 'prev' }]
       : monthLike(period)
         ? [

@@ -1,4 +1,4 @@
-import { addDays, addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import { addDays, addMonths, addMonthsToDay, monthOf, monthRange } from '@/lib/analytics/dates'
 import type { DateRange } from '@/types/dates'
 import type { SnapshotKey, SnapshotMonthKey, SnapshotPart, SnapshotQuickKey } from '@/types/snapshot'
 
@@ -32,6 +32,15 @@ export function ringMonths(today: string): string[] {
 /** 지난달 말일 */
 export function lastMonthEnd(today: string): string {
   return addDays(`${monthOf(today)}-01`, -1)
+}
+
+/**
+ * 작년 같은 날(spec year-compare AC-12901.1). 달 말일이면 작년 그 달 말일(2월 28일 → 윤년이면 2월 29일).
+ * 최근 12달의 견줄 기간 끝 — 화면 기간 · 저장 · 다시 저장할지 · 옛 저장본 가르기가 모두 이 날로 본다
+ */
+export function yearAgoEnd(to: string): string {
+  const month = monthOf(to)
+  return to === monthRange(month).to ? monthRange(addMonths(month, -12)).to : addMonthsToDay(to, -12)
 }
 
 /** 올해 누적(ytd)이 센 범위: 올해 1월 1일 ~ 지난달 말일. 1월이면 지난달 말일이 작년이라 null */

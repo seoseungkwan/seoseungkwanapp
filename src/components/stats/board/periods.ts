@@ -1,5 +1,5 @@
 import { addDays, addMonths, addMonthsToDay, compareYmd, isMonth, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
-import { lastMonthEnd } from '@/lib/snapshot/keys'
+import { lastMonthEnd, yearAgoEnd } from '@/lib/snapshot/keys'
 import type { DateRange } from '@/types/dates'
 import type { SnapshotWant } from '@/types/snapshot'
 import type { BoardPeriod, BoardPeriodKey } from '@/types/statsBoard'
@@ -19,16 +19,16 @@ export type PeriodChoice = { key: BoardPeriodKey; name: string; group: 'quick' |
 export const DEFAULT_PICK: PeriodPick = { key: 'q30d' }
 export const CUSTOM_CHOICE = '직접 고르기'
 
+const YEAR_PREV = '작년 같은 때'
 const QUICK: readonly { key: 'q7d' | 'q30d' | 'q90d' | 'q12m'; period: StatsPeriod; name: string; prevName: string }[] = [
   { key: 'q7d', period: '7d', name: '최근 7일', prevName: '지난 7일' },
   { key: 'q30d', period: '30d', name: '최근 30일', prevName: '지난 30일' },
   { key: 'q90d', period: '90d', name: '최근 90일', prevName: '지난 90일' },
-  { key: 'q12m', period: '12m', name: '최근 12달', prevName: '작년 같은 12달' },
+  { key: 'q12m', period: '12m', name: '최근 12달', prevName: YEAR_PREV },
 ]
 const THIS_NAME = '이번 달'
 const LAST_NAME = '지난달'
 const YTD_NAME = '올해 누적'
-const YTD_PREV = '작년 같은 때'
 const CUSTOM_NAME = '직접 고른 기간'
 const WEEKDAY = ['', '월', '화', '수', '목', '금', '토', '일']
 const MONTH_KEY = /^m(\d{4}-\d{2})$/
@@ -88,19 +88,15 @@ function partsOf(pick: PeriodPick, today: string, saved: boolean): Parts {
     // 최근 12달은 달 끝까지 잡힌다 → 저장본은 지난달 말일(달마다 저장), 이 창은 어제까지 보인다
     const to = quick.key === 'q12m' ? earlier(range.current.to, saved ? lastMonthEnd(today) : yesterday) : range.current.to
     const current = { from: range.current.from, to }
-    return {
-      name: quick.name,
-      range: current,
-      prev: span(range.previous),
-      prevName: quick.prevName,
-      yoy: quick.key === 'q12m' ? span(range.previous) : yearBefore(current),
-    }
+    // 작년 쪽도 같은 날까지만 센다(spec year-compare AC-12901.1) — 열두 달을 다 세면 올해가 늘 줄어 보인다
+    const prev = quick.key === 'q12m' ? { from: range.previous.from, to: yearAgoEnd(to) } : span(range.previous)
+    return { name: quick.name, range: current, prev, prevName: quick.prevName, yoy: quick.key === 'q12m' ? prev : yearBefore(current) }
   }
   if (pick.key === 'ytd') {
     const from = `${today.slice(0, 4)}-01-01`
     const current = { from, to: later(from, saved ? lastMonthEnd(today) : yesterday) }
     const prev = yearBefore(current)
-    return { name: YTD_NAME, range: current, prev, prevName: YTD_PREV, yoy: prev }
+    return { name: YTD_NAME, range: current, prev, prevName: YEAR_PREV, yoy: prev }
   }
   if (pick.key === 'custom') {
     return fromPick(pickRange(today, { kind: 'custom', unit: 'day', from: pick.from, to: pick.to }, false), CUSTOM_NAME)

@@ -229,3 +229,52 @@ describe('AC-10007.4 composeSnapshot — board · months', () => {
     expect(composed.months).toEqual({ '2026-11': totals(11) })
   })
 })
+
+// ── 최근 12달의 옛 저장본(spec year-compare AC-12901.4) ──
+// 고치기 전에는 올해 11달을 작년 12달과 견줘 저장했다. 다시 저장하기 전까지 앞 기간 값만 비운다(지금 값은 그대로)
+describe('AC-12901.4 composeSnapshot — 작년 12달을 통째로 센 최근 12달 저장본', () => {
+  const Q12: SnapshotWant = { kind: 'key', key: 'q12m', month: null }
+  const spanTo = (prevTo: string): SnapshotSpan => ({ from: '2026-01-01', to: '2026-11-30', prevFrom: '2025-01-01', prevTo })
+  const totals = {
+    v: 1,
+    summary: { docs: [{ key: 'D01', now: { visits: 11 }, prev: { visits: 12 } }] },
+    revenue: { all: { rev: 11, prev: { rev: 12 }, mix: { D: [1, 2] }, prevMix: { D: [3, 4] } } },
+    patients: { all: { now: { people: 11 }, prev: { people: 12 } } },
+    retention: { fates: { cur: { n: 11 }, prev: { n: 12 } } },
+    rx: { lines: { a: { visits: 11, prevVisits: 12 } } },
+    people: null,
+    ops: { prevArrivals: { n: 12 }, prevAppts: { n: 12 }, prevStays: { n: 12 }, stays: { n: 11 } },
+  } as unknown as BoardTotals
+  const rows = (key: 'q12m' | 'ytd', prevTo: string): SavedSnapshotRow[] => {
+    const over = base({ asOf: '2026-11-30', span: spanTo(prevTo) })
+    return [
+      { key, part: 'bit', ...over, body: bitBody() },
+      { key, part: 'board', ...over, body: { v: 1, totals } },
+    ] as SavedSnapshotRow[]
+  }
+  const readyOf = (key: 'q12m' | 'ytd', prevTo: string) => {
+    const composed = composeSnapshot(rows(key, prevTo), { ...Q12, key } as SnapshotWant, '2026-12-12').key
+    if (composed.kind !== 'ready') throw new Error('ready가 아님')
+    return composed
+  }
+
+  it('AC-12901.4: 견줄 기간 끝이 작년 12월 31일이면 합계의 앞 기간 값은 null이고 지금 값은 그대로다', () => {
+    const { board, bit } = readyOf('q12m', '2025-12-31')
+    expect(board).toEqual({
+      v: 1,
+      summary: { docs: [{ key: 'D01', now: { visits: 11 }, prev: null }] },
+      revenue: { all: { rev: 11, prev: null, mix: { D: [1, 2] }, prevMix: null } },
+      patients: { all: { now: { people: 11 }, prev: null } },
+      retention: { fates: { cur: { n: 11 }, prev: null } },
+      rx: { lines: { a: { visits: 11, prevVisits: null } } },
+      people: null,
+      ops: { prevArrivals: null, prevAppts: null, prevStays: null, stays: { n: 11 } },
+    })
+    expect(bit).toMatchObject({ mix: bitBody().mix, hours: bitBody().hours, sunap: RATES })
+  })
+
+  it('AC-12901.4: 새 저장본(작년 11월 30일까지)과 다른 열쇠는 그대로다', () => {
+    expect(readyOf('q12m', '2025-11-30').board).toEqual(totals)
+    expect(readyOf('ytd', '2025-12-31').board).toEqual(totals)
+  })
+})

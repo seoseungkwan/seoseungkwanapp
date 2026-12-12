@@ -71,8 +71,8 @@ describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
     expect(periodText(at({ key: 'q7d' }))).toBe('최근 7일 · 11/28–12/4 · 지난 7일과 비교')
     expect(periodText(at({ key: 'q90d' }))).toBe('최근 90일 · 9/6–12/4 · 지난 90일과 비교')
     // 저장본 최근 12달은 지난달 말까지(달마다 저장), 이 창에 불러오면 어제까지
-    expect(periodText(at({ key: 'q12m' }, SAVED_AT))).toBe('최근 12달 · 1/1–11/30 · 작년 같은 12달과 비교')
-    expect(periodText(at({ key: 'q12m' }))).toBe('최근 12달 · 1/1–12/4 · 작년 같은 12달과 비교')
+    expect(periodText(at({ key: 'q12m' }, SAVED_AT))).toBe('최근 12달 · 1/1–11/30 · 작년 같은 때와 비교')
+    expect(periodText(at({ key: 'q12m' }))).toBe('최근 12달 · 1/1–12/4 · 작년 같은 때와 비교')
   })
 
   it('AC-10003.2: 이번 달 · 지난달 · 저장본 달 · 올해 누적 · 직접도 같은 꼴이고 조사는 받침에 맞춘다', () => {
@@ -161,6 +161,23 @@ describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
     const yoy = at({ key: 'q30d' }).yoy!
     expect(compareText({ ...at({ key: 'q30d' }), prev: yoy, prevName: '작년 같은 때', vs: 'year' })).toBe('작년 같은 때(2025년 11/5–12/4)와 비교')
     expect(periodText({ ...at({ key: 'q30d' }), prev: null })).toBe('최근 30일 · 11/5–12/4')
+  })
+})
+
+describe('AC-12901.1 최근 12달은 작년 같은 날까지만 견준다', () => {
+  const year = (today: string, savedAt: string | null) => boardPeriod({ key: 'q12m' }, { today, savedAt })
+
+  it('AC-12901.1: 저장본은 지난달 말일, 이 창은 어제의 작년 같은 날까지 — 바로 전 기간과 작년 같은 때가 같다', () => {
+    const saved = { from: '2025-01-01', to: '2025-11-30' }
+    expect(year('2026-12-12', SAVED_AT)).toMatchObject({ range: { from: '2026-01-01', to: '2026-11-30' }, prev: saved, yoy: saved, prevName: '작년 같은 때' })
+    const here = { from: '2025-01-01', to: '2025-12-11' }
+    expect(year('2026-12-12', null)).toMatchObject({ range: { from: '2026-01-01', to: '2026-12-11' }, prev: here, yoy: here, prevName: '작년 같은 때' })
+    expect(compareText(year('2026-12-12', SAVED_AT))).toBe('작년 같은 때(1/1–11/30)와 비교')
+  })
+
+  it('AC-12901.1: 윤년 2월 말일에서 끝나면 작년 쪽도 2월 말일이다', () => {
+    expect(year('2029-03-10', SAVED_AT).prev).toEqual({ from: '2027-04-01', to: '2028-02-29' })
+    expect(year('2028-03-01', null).prev).toEqual({ from: '2026-04-01', to: '2027-02-28' })
   })
 })
 
