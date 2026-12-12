@@ -18,6 +18,7 @@ import {
   SHEET_EXTENSION,
   SHEET_HELPER,
   SUNAP_HELPER,
+  TALK_HELPER,
   VALUE_HELPER,
   WEB_VERSIONS,
 } from './versions'
@@ -114,9 +115,10 @@ describe('AC-004.4 웹 versions.ts 값', () => {
   // 도우미 0.18.1 = 0.18.0 + 정상수납 매출 셋 OPTION (HASH JOIN)(stats-board TASK-49). 새 명령 · 새 칸 없음, MIN · BOARD는 그대로
   // 도우미 0.21.0 = 0.20.1 + contact.targets kind kakao · 선택 칸 ask(카톡알림 시험판, kakao-alimtalk TASK-6). 새 명령 이름 없음, MIN · 다른 최소 판은 그대로, 새 최소 판 KAKAO_HELPER
   // 도우미 0.22.0 = 0.21.0 + ERP 마감 명령 closing.codes · day · findCodes와 erp.open(ERP 마감 탭, erp-tab TASK-2). 새 명령 넷, MIN · 다른 최소 판은 그대로, 새 최소 판 ERP_HELPER
-  it('AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 지금 값은 도우미 최소 0.3.0·최신 0.22.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
+  // 도우미 0.23.0 = 0.22.0 + 카톡 ask talks · talk와 카톡만 보내는 열쇠(kakao-alimtalk TASK-27). 새 명령 이름 없음, MIN · KAKAO · 다른 최소 판은 그대로, 새 최소 판 TALK_HELPER
+  it('AC-11325.6·AC-11315.3·AC-005.16·AC-004.4·AC-012.1·AC-604.1·AC-3402.1·AC-4101.5·AC-4405.3·AC-4902.6·AC-5002.3·AC-5401.3·AC-5903.5·AC-6106.1·AC-6611.2·AC-6912.6·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 지금 값은 도우미 최소 0.3.0·최신 0.23.0, 확장 최소 0.1.0이고 MIN ≤ LATEST, protocol은 명령 표와 같다', () => {
     expect(MIN_HELPER).toBe('0.3.0')
-    expect(LATEST_HELPER).toBe('0.22.0')
+    expect(LATEST_HELPER).toBe('0.23.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(compareVersions(MIN_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(WEB_VERSIONS).toEqual({
@@ -127,8 +129,8 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     })
   })
 
-  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 도우미 0.22.0: LATEST_HELPER는 0.22.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.22.0')
+  it('AC-10204.1·AC-9317.5·AC-9715.2·AC-9902.3·AC-10018.1·AC-10042.1·AC-11203.1 도우미 0.23.0: LATEST_HELPER는 0.23.0(REVISIT_HELPER 0.16.0보다 높음)이고 helper/Directory.Build.props 판과 같으며 MIN_HELPER는 0.3.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.23.0')
     expect(compareVersions(REVISIT_HELPER, LATEST_HELPER)).toBeLessThan(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
@@ -147,14 +149,14 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
   })
 
-  // ERP 마감 탭(erp-tab)이 보는 최소 판. 0.22.0을 내보낼 때 ERP = LATEST다
-  it('AC-11402.3 ERP_HELPER는 0.22.0이고 AUTO_HELPER 0.19.0보다 높다. LATEST_HELPER·helper/Directory.Build.props도 0.22.0이고 MIN_HELPER 0.3.0·확장 manifest 0.6.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
+  // ERP 마감 탭(erp-tab)이 보는 최소 판. 0.22.0을 내보낼 때 ERP = LATEST였다. 0.23.0부터는 ERP(0.22.0)가 LATEST 이하인지만 본다
+  it('AC-11402.3 ERP_HELPER는 0.22.0이고 AUTO_HELPER 0.19.0보다 높다. LATEST_HELPER(= helper/Directory.Build.props 판) 이하이며 MIN_HELPER 0.3.0·확장 manifest 0.6.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
     expect(ERP_HELPER).toBe('0.22.0')
     expect(compareVersions(AUTO_HELPER, ERP_HELPER)).toBeLessThan(0)
-    expect(LATEST_HELPER).toBe('0.22.0')
+    expect(compareVersions(ERP_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
     expect(MIN_HELPER).toBe('0.3.0')
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.22.0')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
     const manifest = JSON.parse(readFileSync(new URL('../../../extension/manifest.json', import.meta.url), 'utf8'))
     expect(manifest.version).toBe('0.6.0')
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
@@ -183,6 +185,17 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     expect(compareVersions(MIN_HELPER, KAKAO_HELPER)).toBeLessThan(0)
     expect(checkVersions({ web: WEB_VERSIONS, extension: ok(REVISIT_EXTENSION), helper: ok('0.20.1') })).toEqual({ status: 'ok', helperUpdateAvailable: true })
     expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok(KAKAO_HELPER) })).toEqual({ status: 'ok', helperUpdateAvailable: compareVersions(KAKAO_HELPER, LATEST_HELPER) < 0 })
+    expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
+  })
+
+  // 0.23.0을 내보낼 때 TALK = LATEST다. 다음 판부터는 TALK(0.23.0)가 LATEST 이하인지만 본다
+  it('AC-11325.6 시험 카톡(talks · talk)이 보는 TALK_HELPER는 0.23.0이고 LATEST_HELPER 이하이며 KAKAO_HELPER 0.21.0 · ERP_HELPER 0.22.0보다 높다. 그보다 낮은 도우미(0.22.0)는 막지 않는다(ok)', () => {
+    expect(TALK_HELPER).toBe('0.23.0')
+    expect(compareVersions(TALK_HELPER, LATEST_HELPER)).toBeLessThanOrEqual(0)
+    expect(KAKAO_HELPER).toBe('0.21.0')
+    expect(compareVersions(KAKAO_HELPER, TALK_HELPER)).toBeLessThan(0)
+    expect(compareVersions(ERP_HELPER, TALK_HELPER)).toBeLessThan(0)
+    expect(checkVersions({ web: WEB_VERSIONS, link: 'direct', helper: ok('0.22.0') })).toEqual({ status: 'ok', helperUpdateAvailable: true })
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
   })
 

@@ -1,4 +1,4 @@
-// spec kakao-alimtalk TASK-4: 도우미 Core 카톡알림 시험판(C# Precheck.Core.Tests.Kakao)을 dotnet test로 돌리고 AC마다 결과를 본다.
+// spec kakao-alimtalk TASK-4 · TASK-27: 도우미 Core 카톡알림 시험판(C# Precheck.Core.Tests.Kakao)을 dotnet test로 돌리고 AC마다 결과를 본다.
 // 진짜 솔라피·비트에 붙지 않는다(가짜 통로·가짜 DB, 지어낸 값만).
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
@@ -41,7 +41,7 @@ describe('REQ-11313 도우미 — 열쇠 창과 솔라피 (가짜 통로)', () =
     expectAc('AC-11313.1')
   })
 
-  it('AC-11313.2 경로 셋만·HMAC-SHA256 서명 머리(알려진 값)·30초', () => {
+  it('AC-11313.2 정해 둔 경로만·HMAC-SHA256 서명 머리(알려진 값)·30초', () => {
     expectAc('AC-11313.2')
   })
 
@@ -73,14 +73,42 @@ describe('REQ-11314 도우미 — 가린 번호 · 신환 번호 (가짜 비트)
 })
 
 describe('REQ-11315 통로 — ask 검사', () => {
-  it('AC-11315.2 do 여섯·칸이 정확히 맞을 때만, 아니면 E-HELPER-BAD-MESSAGE', () => {
+  it('AC-11315.2 do 여덟(4차에 talks · talk)·칸이 정확히 맞을 때만, 아니면 E-HELPER-BAD-MESSAGE', () => {
     expectAc('AC-11315.2')
   })
 })
 
 describe('REQ-11320 울타리', () => {
-  it('AC-11320.4 환자 번호로 보내는 길·알림톡·솔라피 예약발송 코드가 없다', () => {
+  it('AC-11320.4 환자 번호로 보내는 길·솔라피 예약발송 코드가 없다(알림톡도 저장된 시험 번호로만)', () => {
     expectAc('AC-11320.4')
+  })
+})
+
+describe('REQ-11323 4차 — 카톡만 보내는 열쇠', () => {
+  it('AC-11323.2 보내는 번호를 비운 열쇠가 저장되고 sender는 null, 시험 번호는 꼭 있어야 하며 전에 저장한 파일은 그대로 읽힌다', () => {
+    expectAc('AC-11323.2')
+  })
+})
+
+describe('REQ-11325 4차 — 솔라피 채널 · 문구 읽기와 시험 알림톡 (가짜 통로)', () => {
+  it('AC-11325.1 talks: 채널 · 문구를 읽기만 해 정해 둔 칸만 준다(문구 200개까지, 열쇠 · 남은 돈 · 전화번호 없음)', () => {
+    expectAc('AC-11325.1')
+  })
+
+  it('AC-11325.2 talk: 받는 번호 칸이 오면 거절, 알림톡 한 통을 저장된 시험 번호로만, 이름은 가리고 문자로 대신 보내기는 끔', () => {
+    expectAc('AC-11325.2')
+  })
+
+  it('AC-11325.3 하루 10건 · 같은 줄 번호 · 보내기 전에 적기는 문자와 같은 셈 하나, POST는 다시 하지 않음', () => {
+    expectAc('AC-11325.3')
+  })
+
+  it('AC-11325.4 주소는 정해 둔 꼴만(문구 만들기 · 지우기 · 채널 잇기 · 충전은 막힘)', () => {
+    expectAc('AC-11325.4')
+  })
+
+  it('AC-11325.5 카톡 거절은 E-KAKAO-TALK, 보내는 번호 없는 열쇠로 send가 오면 보내지 않고 E-KAKAO-TEMPLATE', () => {
+    expectAc('AC-11325.5')
   })
 })
 

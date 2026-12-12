@@ -1,4 +1,4 @@
-// spec kakao-alimtalk TASK-9: 도우미 윈도우 부분과 잇기(솔라피 진짜 HTTP · 열쇠 창 · 저장 · 두 실행 방식).
+// spec kakao-alimtalk TASK-9 · TASK-27: 도우미 윈도우 부분과 잇기(솔라피 진짜 HTTP · 열쇠 창 · 저장 · 두 실행 방식).
 // - 윈도우 부분(SolapiHttpTransport · KakaoKeyWindow · KakaoHelperServices · Program.cs)은 net48이라 여기서는 글자로 보고 빌드만 한다(revisit-helper와 같은 방법).
 //   그 동작 시험(helper/tests/Precheck.Windows.Tests/Kakao, 127.0.0.1 가짜 서버·실제 DPAPI·창 컨트롤)은 윈도우(Actions · 개발 PC)에서 돈다
 // - Core 쪽 길(contact.targets kind kakao, 비트 SQL 사슬)은 protocol.dotnet.test.ts가, 열쇠·보내기 논리는 kakao-core.dotnet.test.ts가 본다
@@ -35,7 +35,7 @@ function count(text: string, part: string): number {
 // 기록·출력 길: 도우미 기록 줄은 Dispatcher가 (명령 이름, 오류 번호)만 남긴다. 윈도우 부분은 아무것도 적지 않는다
 const LOGGING = /DiagnosticLog|Console\.|Debug\.|Trace\.|EventLog|File\.(?:Write|Append)|\.Write\(\s*null/
 
-describe('REQ-11313 솔라피 요청은 정해 둔 경로 셋만 (SolapiHttpTransport)', () => {
+describe('REQ-11313 솔라피 요청은 정해 둔 경로만 (SolapiHttpTransport)', () => {
   it('AC-11313.2 HttpWebRequest · TLS 1.2 · 넘겨주기 안 따라감 · 30초(SolapiApi.RequestTimeout), 보내기 전에 SolapiUrls.IsAllowed(방법, 주소), 저절로 다시 보내지 않음', () => {
     const source = code('Precheck.Windows', 'SolapiHttpTransport.cs')
     expect(source).toMatch(/class SolapiHttpTransport\s*:\s*ISolapiTransport/)
@@ -61,6 +61,33 @@ describe('REQ-11313 솔라피 요청은 정해 둔 경로 셋만 (SolapiHttpTran
     expect(tests).toContain('PostIsNeverSentTwice')
     // 주소를 돌리지 않는 공개 만들기 길(진짜 솔라피로 감)은 시험에 없다
     for (const file of [TRANSPORT_TESTS, WINDOW_TESTS]) expect(readFileSync(file, 'utf8')).not.toContain('new SolapiHttpTransport()')
+  })
+})
+
+describe('REQ-11325 채널 · 문구 읽기도 같은 통로 (SolapiUrls · SolapiHttpTransport)', () => {
+  it('AC-11325.4 주소 글자는 SolapiUrls 한 곳에만 있고 쓰는 방법은 POST 하나(보내기) · GET뿐이다, 윈도우 통로 시험이 새 GET 넷과 막힌 주소를 본다', () => {
+    const urls = code('Precheck.Core', 'Kakao', 'SolapiUrls.cs')
+    expect(count(urls, 'https://')).toBe(1)
+    expect(urls).toContain('"/kakao/v2/channels?limit=100"')
+    expect(urls).toContain('"/kakao/v2/templates?limit=100"')
+    expect(count(urls, '"POST"')).toBe(1)
+    expect(urls).toContain('if (method == "POST") return url == Send;')
+    expect(urls).not.toMatch(/"(?:PUT|PATCH|DELETE)"/)
+    const api = code('Precheck.Core', 'Kakao', 'SolapiApi.cs')
+    expect(api).not.toMatch(/https?:\/\/|\/kakao\/v/)
+    const tests = readFileSync(TRANSPORT_TESTS, 'utf8')
+    expect(count(tests, 'DisplayName = "AC-11325.4')).toBe(1)
+    expect(tests).toContain('{ "DELETE", "https://api.solapi.com/kakao/v2/templates?templateId=KA01TP1&limit=1" }')
+  })
+})
+
+describe('REQ-11323 카톡만 보내는 열쇠 (KakaoKeyWindow)', () => {
+  it('AC-11323.2 창 글: 보내는 번호는 문자까지 보낼 때만(Core KakaoPrompt 한 곳), 빈 채 저장하는 윈도우 시험이 있다', () => {
+    const form = code('Precheck.Core', 'Kakao', 'KakaoKeyForm.cs')
+    expect(form).toContain('카톡만 보낼 열쇠면 보내는 번호를 비워 두세요. 문자까지 보낼 열쇠면 허용 IP에 이 PC 인터넷 주소를 꼭 넣어 주세요.')
+    expect(form).toContain('SenderLabel = "보내는 번호 (문자까지 보낼 때만)"')
+    expect(form).not.toContain('칸 네 개')
+    expect(count(readFileSync(WINDOW_TESTS, 'utf8'), 'DisplayName = "AC-11323.2')).toBe(1)
   })
 })
 

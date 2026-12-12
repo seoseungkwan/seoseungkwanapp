@@ -28,15 +28,24 @@ internal static class KakaoFake
     public const string TestMask = "010-****-1234";
     public const string PcTag = "0123456789abcdef";
     public const string Group = "G4V20261030090000FAKEFAKEFAKEFAK";
+    public const string Channel = "KA01PF26103009FAKEFAKEFAKEFAKE01";
+    public const string Template = "KA01TP26103009FAKEFAKEFAKEFAKE01";
+
+    /// <summary>솔라피가 채널에 함께 주는 채널 관리자 번호 · 발신 프로필 열쇠(답에 실리면 안 됨).</summary>
+    public const string ChannelPhone = "01066667777";
+    public const string SenderKey = "fakesenderkeyfakesenderkeyfake01";
+
+    /// <summary>솔라피 문구 글(빈칸 둘).</summary>
+    public const string Content = "#{이름}님, 가상의원 예약은 #{예약일시}예요.\n못 오시면 전화해 주세요.";
     public const string Id = "11111111-2222-4333-8444-555555555555";
     public const string Appt = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     public const string Text = "{환자명}님, 가상의원 예약은 내일 10:00예요.";
 
-    public static KakaoKey Key(string pcTag = PcTag) => new KakaoKey
+    public static KakaoKey Key(string pcTag = PcTag, string sender = Sender) => new KakaoKey
     {
         ApiKey = ApiKey,
         Secret = Secret,
-        Sender = Sender,
+        Sender = sender,
         Test = Test,
         PcTag = pcTag,
         TestedAt = "2026-10-29T18:00:00+09:00",
@@ -66,6 +75,13 @@ internal sealed class FakeSolapi : ISolapiTransport
 
     public Queue<SolapiHttpReply> BalanceScript { get; } = new Queue<SolapiHttpReply>();
 
+    /// <summary>채널 · 문구 읽기.</summary>
+    public List<SolapiHttpRequest> TalkReads => Calls.Where(c => c.Url.Contains("/kakao/v2/")).ToList();
+
+    public Queue<SolapiHttpReply> ChannelScript { get; } = new Queue<SolapiHttpReply>();
+
+    public Queue<SolapiHttpReply> TemplateScript { get; } = new Queue<SolapiHttpReply>();
+
     /// <summary>POST를 받은 바로 그때 할 일(보낸 기록이 먼저 적혔는지 본다).</summary>
     public Action? OnPost { get; set; }
 
@@ -77,6 +93,8 @@ internal sealed class FakeSolapi : ISolapiTransport
             OnPost?.Invoke();
             return Scripted(PostScript.Count > 0 ? PostScript.Dequeue() : Accepted());
         }
+        if (request.Url.Contains("/kakao/v2/channels")) return Scripted(ChannelScript.Count > 0 ? ChannelScript.Dequeue() : Channels(Channel()));
+        if (request.Url.Contains("/kakao/v2/templates")) return Scripted(TemplateScript.Count > 0 ? TemplateScript.Dequeue() : Templates(Template()));
         if (request.Url.Contains("/list?")) return Scripted(ListScript.Count > 0 ? ListScript.Dequeue() : Message("4000"));
         return Scripted(BalanceScript.Count > 0 ? BalanceScript.Dequeue() : Reply(200, "{\"accountId\":\"12345678901234\",\"balance\":24000,\"point\":0}"));
     }
@@ -96,6 +114,57 @@ internal sealed class FakeSolapi : ISolapiTransport
     public static SolapiHttpReply Message(string? code) => Reply(200,
         "{\"startKey\":null,\"limit\":1,\"messageList\":{\"M4V20261030090000FAKEFAKEFAKEFAK\":{\"groupId\":\"" + KakaoFake.Group + "\",\"to\":\"" + KakaoFake.Test
         + "\",\"from\":\"" + KakaoFake.Sender + "\",\"status\":\"SENDING\",\"statusCode\":" + (code == null ? "null" : "\"" + code + "\"") + "}}}");
+
+    /// <summary>솔라피 '카카오톡 채널 목록' 응답: 채널 관리자 번호 · 발신 프로필 열쇠가 함께 온다.</summary>
+    public static SolapiHttpReply Channels(params Dictionary<string, object?>[] channels) => Page("channelList", null, channels);
+
+    public static Dictionary<string, object?> Channel(params (string Cell, object? Value)[] cells) => With(new Dictionary<string, object?>
+    {
+        ["channelId"] = KakaoFake.Channel,
+        ["accountId"] = "12345678901234",
+        ["searchId"] = "@가상의원",
+        ["phoneNumber"] = KakaoFake.ChannelPhone,
+        ["senderKeys"] = new[] { KakaoFake.SenderKey },
+        ["sharedAccountIds"] = new string[0],
+        ["dateCreated"] = "2026-10-29T00:00:00.000Z",
+    }, cells);
+
+    /// <summary>솔라피 '알림톡 템플릿 목록' 응답.</summary>
+    public static SolapiHttpReply Templates(params Dictionary<string, object?>[] templates) => Page("templateList", null, templates);
+
+    public static SolapiHttpReply Page(string list, string? nextKey, params Dictionary<string, object?>[] lines) => Reply(200, JsonSerializer.Serialize(new Dictionary<string, object?>
+    {
+        ["limit"] = 100,
+        ["startKey"] = null,
+        ["nextKey"] = nextKey,
+        [list] = lines,
+    }));
+
+    /// <summary>통과한 문구 하나(빈칸 둘 · 강조 없음 · 단추 없음). cells로 칸을 바꾼다.</summary>
+    public static Dictionary<string, object?> Template(params (string Cell, object? Value)[] cells) => With(new Dictionary<string, object?>
+    {
+        ["templateId"] = KakaoFake.Template,
+        ["channelId"] = KakaoFake.Channel,
+        ["channelGroupId"] = null,
+        ["assignType"] = "CHANNEL",
+        ["accountId"] = "12345678901234",
+        ["name"] = "예약 전날 안내",
+        ["status"] = "APPROVED",
+        ["content"] = KakaoFake.Content,
+        ["messageType"] = "BA",
+        ["emphasizeType"] = "NONE",
+        ["emphasizeTitle"] = null,
+        ["emphasizeSubtitle"] = null,
+        ["isHidden"] = false,
+        ["buttons"] = new object[0],
+        ["comments"] = new[] { new Dictionary<string, object?> { ["isAdmin"] = true, ["memberId"] = "가짜 관리자", ["content"] = "가짜 심사 글" } },
+    }, cells);
+
+    private static Dictionary<string, object?> With(Dictionary<string, object?> line, (string Cell, object? Value)[] cells)
+    {
+        foreach (var (cell, value) in cells) line[cell] = value;
+        return line;
+    }
 
     public static SolapiHttpReply Error(int status, string code) => Reply(status, "{\"errorCode\":\"" + code + "\",\"errorMessage\":\"가짜 오류 " + KakaoFake.ApiKey + "\"}");
 
@@ -133,7 +202,7 @@ internal sealed class FakeKakaoWindow : IKakaoKeyWindow
     }
 }
 
-/// <summary>카톡알림 여섯 일을 가짜 비트(Rig)·가짜 저장 폴더·가짜 솔라피·가짜 창·가짜 잠금에 붙인 것. 한국 오늘은 2026-10-30.</summary>
+/// <summary>카톡알림 여덟 일을 가짜 비트(Rig)·가짜 저장 폴더·가짜 솔라피·가짜 창·가짜 잠금에 붙인 것. 한국 오늘은 2026-10-30.</summary>
 internal sealed class KakaoRig : IDisposable
 {
     private int salt;
@@ -189,6 +258,13 @@ internal sealed class KakaoRig : IDisposable
         return this;
     }
 
+    /// <summary>보내는 번호가 빈 열쇠(카톡만 보냄).</summary>
+    public KakaoRig TalkOnly()
+    {
+        Keys.Save(KakaoFake.Key(sender: ""));
+        return this;
+    }
+
     public KakaoRig Person(string chart, string? name, string? mobile, string? home = null)
     {
         People.Add(new object?[] { chart.PadLeft(14), name, mobile, home });
@@ -215,6 +291,13 @@ internal sealed class KakaoRig : IDisposable
 
     public JsonElement Send(string id = KakaoFake.Id, string text = KakaoFake.Text, string who = ",\"name\":\"김하늘\"") =>
         Run("{\"do\":\"send\",\"id\":\"" + id + "\",\"text\":" + JsonSerializer.Serialize(text) + who + "}");
+
+    public const string TalkVars = "[[\"이름\",\"{환자명}\"],[\"예약일시\",\"12월 14일(월) 오전 10:30\"]]";
+
+    public static string TalkAsk(string id = KakaoFake.Id, string vars = TalkVars, string who = ",\"name\":\"김하늘\"") =>
+        "{\"do\":\"talk\",\"id\":\"" + id + "\",\"channel\":\"" + KakaoFake.Channel + "\",\"template\":\"" + KakaoFake.Template + "\",\"vars\":" + vars + who + "}";
+
+    public JsonElement Talk(string id = KakaoFake.Id, string vars = TalkVars, string who = ",\"name\":\"김하늘\"") => Run(TalkAsk(id, vars, who));
 
     /// <summary>마지막 POST 몸통의 messages[0].</summary>
     public JsonElement Posted => Json.Parse(Solapi.Posts.Last().Body!).GetProperty("messages")[0];

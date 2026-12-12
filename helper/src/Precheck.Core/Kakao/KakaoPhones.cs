@@ -39,6 +39,9 @@ public static class KakaoPhones
     /// <summary>보내는 번호 꼴인가(숫자만: 지역·휴대폰·070 9~11자리, 1588 같은 대표번호 8자리).</summary>
     public static bool IsSender(string? digits) => digits != null && SenderForm.IsMatch(digits);
 
+    /// <summary>열쇠에 둘 수 있는 보내는 번호인가: 빈 글(카톡만 보내는 열쇠, AC-11323.2)이거나 보내는 번호 꼴.</summary>
+    public static bool IsSenderOrNone(string? digits) => digits == "" || IsSender(digits);
+
     /// <summary>비트 휴대폰·집 전화 칸 → (가린 번호, 종류). 어느 칸이든 휴대폰 꼴이 있으면 m, 없으면 집 전화 · 휴대폰 칸 차례로 t, 숫자가 7자리도 안 되면 n.</summary>
     public static (string Mask, string Kind) Describe(string? mobile, string? home)
     {
@@ -76,8 +79,7 @@ public static class KakaoPhones
     {
         var text = (name ?? "").Trim();
         if (HasFullPhone(text)) text = NotLetter.Replace(text, "");
-        if (text.Length <= MaxName) return text;
-        return text.Substring(0, char.IsHighSurrogate(text[MaxName - 1]) ? MaxName - 1 : MaxName);
+        return KakaoText.Cut(text, MaxName);
     }
 
     /// <summary>나눔 글자·전각 숫자를 풀었을 때 휴대폰 꼴이 보이는가.</summary>

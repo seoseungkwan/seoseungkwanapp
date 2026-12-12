@@ -17,7 +17,7 @@ using Xunit;
 namespace Precheck.Windows.Tests.Kakao;
 
 /// <summary>
-/// 솔라피 진짜 HTTP(spec kakao-alimtalk TASK-9, AC-11313.2): HttpWebRequest · TLS 1.2 · 넘겨주기 안 따라감 · 30초 · SolapiUrls 셋 밖 주소 안 보냄 ·
+/// 솔라피 진짜 HTTP(spec kakao-alimtalk TASK-9, AC-11313.2): HttpWebRequest · TLS 1.2 · 넘겨주기 안 따라감 · 30초 · SolapiUrls 밖 주소 안 보냄 ·
 /// 문자 보내기를 저절로 두 번 하지 않음. 진짜 솔라피에는 붙지 않는다 — 이 PC 안 127.0.0.1의 작은 가짜 서버(TcpListener)만 쓴다.
 /// 열쇠·번호·묶음 번호는 지어낸 것이다.
 /// </summary>
@@ -226,6 +226,19 @@ public class KakaoTransportTests
         Assert.All(server.Received, request => Assert.Equal(Signed()["Authorization"], Header(request, "Authorization")));
     }
 
+    [Fact(DisplayName = "AC-11325.4 SolapiHttpTransport: 채널 · 문구 읽기 GET은 정해 둔 꼴 그대로 몸통 없이 나가고 답 글을 UTF-8로 읽는다")]
+    public void TalkReads()
+    {
+        using var server = new FakeServer(Response(200, "OK", "{\"channelList\":[],\"말\":\"가상 답\"}"));
+        var transport = Transport(server);
+        foreach (var query in new[] { "channels?limit=100", "templates?limit=100", "templates?limit=100&startKey=KA01TP_a-1", "templates?templateId=KA01TP_a-1&limit=1" })
+        {
+            Assert.Contains("가상 답", transport.Send(new SolapiHttpRequest("GET", SolapiUrls.Base + "/kakao/v2/" + query, Signed(), null)).Body);
+            Assert.StartsWith("GET /kakao/v2/" + query + " HTTP/1.1", server.Received.Last(), StringComparison.Ordinal);
+            Assert.Equal("", Body(server.Received.Last()));
+        }
+    }
+
     [Fact(DisplayName = "AC-11313.2 SolapiHttpTransport: 넘겨주기(302)는 따라가지 않고 번호 그대로 돌려준다(Location 주소에 붙지 않음)")]
     public void DoesNotFollowRedirect()
     {
@@ -270,12 +283,16 @@ public class KakaoTransportTests
         new object[] { "PUT", "https://api.solapi.com/messages/v4/send-many/detail" },
         new object[] { "POST", "https://api.solapi.com/messages/v4/send-many/detail?x=1" },
         new object[] { "POST", "https://api.solapi.com/kakao/v2/templates" },
+        new object[] { "DELETE", "https://api.solapi.com/kakao/v2/templates?templateId=KA01TP1&limit=1" },
+        new object[] { "POST", "https://api.solapi.com/kakao/v2/channels" },
+        new object[] { "GET", "https://api.solapi.com/kakao/v2/channels" },
+        new object[] { "GET", "https://api.solapi.com/kakao/v2/templates?templateId=../x&limit=1" },
         new object[] { "GET", "https://api.solapi.com/messages/v4/list" },
         new object[] { "GET", "https://api.solapi.com/messages/v4/list?groupId=../../x&limit=1" },
         new object[] { "GET", "http://127.0.0.1/cash/v1/balance" },
     };
 
-    [Theory(DisplayName = "AC-11313.2 SolapiHttpTransport: 정해 둔 (방법, 주소) 셋 밖(http·다른 host·포트·사용자 정보·다른 경로·바꾼 방법·물음표)은 연결하지 않고 E-KAKAO-FAILED")]
+    [Theory(DisplayName = "AC-11313.2 SolapiHttpTransport: 정해 둔 (방법, 주소) 밖(http·다른 host·포트·사용자 정보·다른 경로·바꾼 방법·물음표)은 연결하지 않고 E-KAKAO-FAILED")]
     [MemberData(nameof(Blocked))]
     public void RefusesOtherAddresses(string method, string url)
     {

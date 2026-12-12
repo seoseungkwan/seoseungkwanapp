@@ -31,6 +31,12 @@ public static class KakaoErrors
 
     /// <summary>같은 줄 번호를 이미 보냄(보내기를 시작함).</summary>
     public const string Again = "E-KAKAO-AGAIN";
+
+    /// <summary>솔라피가 카톡을 거절: 카톡을 못 받는 번호 · 통과한 문구와 안 맞음 · 채널 문제.</summary>
+    public const string Talk = "E-KAKAO-TALK";
+
+    /// <summary>문구를 솔라피 것과 다시 이어야 함: 통과한 문구가 아님 · 채널이나 빈칸이 다름 · 카톡만 보내는 열쇠로 문자를 보내려 함. 보내지 않았다.</summary>
+    public const string Template = "E-KAKAO-TEMPLATE";
 }
 
 /// <summary>카톡알림 오류 번호 하나를 싣는 예외. 글에는 번호만 들어간다(답 몸통·열쇠·전화번호를 싣지 않는다, AC-11313.1).</summary>
