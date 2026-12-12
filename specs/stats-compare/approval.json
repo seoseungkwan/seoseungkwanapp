@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "stats-compare",
-  "approved_at": "2026-12-12T11:52:43Z",
+  "approved_at": "2026-12-12T11:57:32Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "6711e28a88beb1ef5e24225b1a57ab5d0b71281882761d15f311e92811a80157",
+  "spec_sha256": "7a8202086fdab7773ab72c5f72e606ba3bea6ade3e7e5113eec156331a25f364",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -45,6 +45,7 @@
     "src/components/stats/board/viz/Charts.tsx",
     "src/components/stats/board/viz/Pair.test.tsx",
     "src/components/stats/board/viz/Pair.tsx",
+    "src/components/stats/board/viz/Viz.test.tsx",
     "src/components/stats/board/viz/Viz.tsx",
     "src/components/stats/loadPlan.test.ts",
     "src/components/stats/loadPlan.ts",

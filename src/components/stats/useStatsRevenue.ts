@@ -81,6 +81,7 @@ export function useStatsRevenue({
   lastDay,
   call,
   helperVersion,
+  enabled = true,
 }: {
   range: StatsRange
   today: string
@@ -88,6 +89,8 @@ export function useStatsRevenue({
   call: RevenueCall | null
   /** 연결된 도우미 판(hello.helperVersion). 없으면 모름 */
   helperVersion?: string | null
+  /** 거짓이면 읽지 않고 reading이다(비교할 쪽을 안 골랐을 때, stats-compare AC-12605.3) */
+  enabled?: boolean
 }): StatsRevenue {
   const { from: spanFrom, to: spanTo } = readSpan(range)
   const { from: viewFrom, to: viewTo } = viewSpan(range, lastDay)
@@ -104,6 +107,7 @@ export function useStatsRevenue({
   const running = useRef(false)
 
   useEffect(() => {
+    if (!enabled) return
     let current = true
     readStored(key, { from: spanFrom, to: spanTo }, { from: viewFrom, to: viewTo }).then(
       (next) => {
@@ -119,7 +123,7 @@ export function useStatsRevenue({
     return () => {
       current = false
     }
-  }, [key, spanFrom, spanTo, viewFrom, viewTo])
+  }, [enabled, key, spanFrom, spanTo, viewFrom, viewTo])
 
   const reread = useCallback(() => setAttempt((n) => n + 1), [])
 
@@ -172,7 +176,7 @@ export function useStatsRevenue({
     [call, today, helperVersion],
   )
 
-  const state: StatsRevenue['state'] = failedKey === key ? 'read-failed' : stored?.key === key ? 'ready' : 'reading'
+  const state: StatsRevenue['state'] = !enabled ? 'reading' : failedKey === key ? 'read-failed' : stored?.key === key ? 'ready' : 'reading'
   const shown = state === 'ready' ? stored : null
 
   return {

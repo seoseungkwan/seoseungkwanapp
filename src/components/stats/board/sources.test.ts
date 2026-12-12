@@ -9,7 +9,7 @@ import type { DayPayload } from '@/types/payload'
 import type { SavedRevenueDay } from '@/types/revenue'
 import type { SavedSnapshotRow } from '@/types/snapshot'
 import type { PayItem, PayLine } from '@/types/staff'
-import { collectAll } from './collect'
+import { blankSources, collectAll } from './collect'
 import { boardPeriod } from './periods'
 import * as pure from './sources'
 import * as hook from './useBoardSources'
@@ -171,5 +171,26 @@ describe('AC-12517.1: 새 파일만으로 통계 탭과 같은 자료를 모은�
     expect(list[2]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05', '2026-11-05'])
     expect(list[3]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05'])
     expect(list[2]!.totals).toBe(totals)
+  })
+})
+
+describe('AC-12605.1 비교할 쪽을 고른 기간(stats-compare)', () => {
+  it('AC-12605.1: spanOf — 비교할 쪽이 뒤여도 두 쪽을 다 담는다', () => {
+    const later = { ...PERIOD, range: { from: '2026-08-01', to: '2026-08-31' }, prev: { from: '2026-11-01', to: '2026-11-30' } }
+    expect(pure.spanOf(later)).toEqual({ from: '2026-08-01', to: '2026-11-30' })
+  })
+
+  it('AC-12605.1: reportSources — 그 기간 비트 칸 · 처방별 · 만든 줄을 주면 그것을 쓰고, 안 주면 지금처럼 비운다', () => {
+    const main = blankSources(PERIOD)
+    const other = { ...PERIOD, range: { from: '2026-10-19', to: '2026-10-23' }, prev: null }
+    const bit = { kind: 'ready', mix: { total: 7 }, hours: null, doctors: { kind: 'single' }, doctorRx: { kind: 'one' } } as unknown as NonNullable<Parameters<typeof pure.reportSources>[2]['bit']>
+    const split = { kind: 'split', split: { patients: 3 } } as unknown as NonNullable<Parameters<typeof pure.reportSources>[2]['split']>
+    const lines = { lines: [] } as unknown as NonNullable<Parameters<typeof pure.reportSources>[2]['lines']>
+    const given = pure.reportSources(main, other, { totals: totalsOf(), revenue: null, bit, split, lines })
+    expect(given.bit).toMatchObject({ v: 1, mix: { total: 7 } })
+    expect(given.doctorRx).toEqual({ kind: 'one' })
+    expect(given.split).toEqual({ patients: 3 })
+    expect(given.lines).toBe(lines)
+    expect(pure.reportSources(main, other, { totals: totalsOf(), revenue: null })).toMatchObject({ bit: null, split: null, doctorRx: null, lines: null })
   })
 })

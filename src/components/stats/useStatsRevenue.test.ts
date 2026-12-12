@@ -568,3 +568,14 @@ describe('AC-4407.1·AC-4407.2 참고 금액이 없는 확인 필요한 날을 �
     expect(asked(call)).toContainEqual({ from: '2026-10-25', to: '2026-10-26' })
   })
 })
+
+describe('AC-12605.3 쓰지 않을 때는 읽지 않는다(stats-compare)', () => {
+  it('AC-12605.3: enabled가 거짓이면 아무것도 읽지 않고 reading이며, 켜면 읽는다', async () => {
+    const { result, rerender } = renderHook(({ enabled }: { enabled: boolean }) => useStatsRevenue({ range: RECENT7, today: TODAY, lastDay: LAST_DAY, call: null, enabled }), { initialProps: { enabled: false } })
+    expect(result.current.state).toBe('reading')
+    expect(store.loadDays).not.toHaveBeenCalled()
+    rerender({ enabled: true })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    expect(store.loadDays).toHaveBeenCalledTimes(1)
+  })
+})

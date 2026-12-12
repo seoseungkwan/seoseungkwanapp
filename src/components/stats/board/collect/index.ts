@@ -92,7 +92,15 @@ export type BoardData = {
    * 카드 모델 묶음이 덮개 표를 먼저 본다, design.md §5-2)
    */
   notes: { helperOld: boolean; uisarang: boolean; uisCaps?: UisCaps | null }
+  /** 비교할 쪽(spec stats-compare design.md §3): 통계 탭 화면이 하루 · 한 주 · 한 달일 때만 붙인다. 모으기(collectAll)는 만들지 않는다 */
+  base?: BoardBase
 }
+/**
+ * 비교할 쪽 값이 없는 까닭: 읽는 중 · 쉰 날 · 불러오면 됨(비트 PC) · 비트 컴퓨터에서만 · 엑셀을 더 합치면(의사랑) · 2년 넘게 멂
+ */
+export type BaseLack = 'reading' | 'closed' | 'load' | 'away' | 'merge' | 'far'
+/** data = 비교할 쪽을 보는 쪽으로 골랐을 때와 같은 자료. name · nowName = 비교할 쪽 · 보는 쪽 이름 */
+export type BoardBase = { data: BoardData | null; name: string; nowName: string; lack: BaseLack | null }
 
 export type ModelFn = (data: BoardData, ctx: BoardCtx) => CardModel
 export type ModelMap = Partial<Record<ItemId, ModelFn>>

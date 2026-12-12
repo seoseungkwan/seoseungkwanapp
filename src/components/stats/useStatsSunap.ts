@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { compareYmd } from '@/lib/analytics/dates'
 import { listSunapDays, loadSunapSettings, type SunapDay } from '@/lib/storage/sunap'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { RxGroupDef } from '@/types/analysis'
@@ -31,6 +32,12 @@ export type StatsSunap = {
 // 서버 클라이언트를 만들다 던져도(설정 없는 환경) 거절로 받는다
 const settingsRead = () => Promise.resolve().then(() => loadSunapSettings(supabaseBrowser()))
 const closedRead = (from: string, to: string) => Promise.resolve().then(() => listSunapDays(supabaseBrowser(), from, to))
+// 비교할 쪽을 고르면 그 범위도 따로 읽어 잇는다(stats-compare AC-12605.1). 사이는 읽지 않고, 겹치는 날은 하나만 둔다
+async function closedDays(from: string, to: string, baseFrom: string | null, baseTo: string | null): Promise<SunapDay[]> {
+  if (baseFrom === null || baseTo === null) return closedRead(from, to)
+  const [own, base] = await Promise.all([closedRead(from, to), closedRead(baseFrom, baseTo)])
+  return [...new Map([...base, ...own].map((row) => [row.day, row])).values()].sort((a, b) => compareYmd(a.day, b.day))
+}
 
 function defOf(groups: readonly StatsRxGroup[], id: string | null): RxGroupDef | null {
   if (id === null) return null
@@ -40,9 +47,11 @@ function defOf(groups: readonly StatsRxGroup[], id: string | null): RxGroupDef |
 
 export function useStatsSunap(range: StatsRange, rx: StatsRxGroupsView): StatsSunap {
   const { from, to } = sunapSpan(range)
+  const baseFrom = range.against === true ? range.previous.from : null
+  const baseTo = range.against === true ? range.previous.to : null
   const [attempt, setAttempt] = useState(0)
   const settingsKey = String(attempt)
-  const closedKey = `${from}|${to}|${attempt}`
+  const closedKey = `${from}|${to}|${baseFrom ?? ''}|${baseTo ?? ''}|${attempt}`
   const [settings, setSettings] = useState<Held<SunapSettings> | null>(null)
   const [days, setDays] = useState<Held<SunapDay[]> | null>(null)
 
@@ -63,7 +72,7 @@ export function useStatsSunap(range: StatsRange, rx: StatsRxGroupsView): StatsSu
 
   useEffect(() => {
     let current = true
-    closedRead(from, to).then(
+    closedDays(from, to, baseFrom, baseTo).then(
       (value) => {
         if (current) setDays({ key: closedKey, value })
       },
@@ -74,7 +83,7 @@ export function useStatsSunap(range: StatsRange, rx: StatsRxGroupsView): StatsSu
     return () => {
       current = false
     }
-  }, [closedKey, from, to])
+  }, [closedKey, from, to, baseFrom, baseTo])
 
   const closed: SunapClosed = days === null || days.key !== closedKey ? 'reading' : (days.value ?? 'failed')
   const shownSettings = settings === null || settings.key !== settingsKey ? 'reading' : (settings.value ?? 'failed')

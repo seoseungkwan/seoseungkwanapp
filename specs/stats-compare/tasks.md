@@ -50,8 +50,8 @@
 - Phase: 2
 - AC: AC-12609.1, AC-12609.2, AC-12609.4, AC-12609.6
 - REQ: REQ-12609
-- Files: src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Pair.tsx, src/components/stats/board/viz/Pair.test.tsx
-- Tests: src/components/stats/board/viz/Pair.test.tsx
+- Files: src/components/stats/board/viz/Viz.tsx, src/components/stats/board/viz/Charts.tsx, src/components/stats/board/viz/Blocks.tsx, src/components/stats/board/viz/Pair.tsx, src/components/stats/board/viz/Pair.test.tsx, src/components/stats/board/viz/Viz.test.tsx
+- Tests: src/components/stats/board/viz/Pair.test.tsx, src/components/stats/board/viz/Viz.test.tsx
 - TDD: required
 - 메모: design.md §9 '새 그림'. 새 칸이 없는 그림은 지금 그리는 결과와 글자까지 같아야 한다.
 
