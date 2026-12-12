@@ -5,7 +5,7 @@ import type { SnapshotWant } from '@/types/snapshot'
 import type { BoardPeriod, BoardPeriodKey } from '@/types/statsBoard'
 import { pickRange, type StatsChoice } from '../periodPick'
 import { keyOfChoice } from '../snapshot/spans'
-import { statsRange, type StatsPeriod, type StatsRange } from '../view'
+import { rangeOf, statsRange, type StatsPeriod, type StatsRange } from '../view'
 
 // 통계 탭 기간(spec stats-board REQ-10003 · 시안과 다른 것 3 · 11): 고르기 목록 · BoardPeriod 만들기 · 기간 글 · 조사.
 // 순수 모듈이다. 범위는 지금 통계 화면 · 통째 저장본과 같은 함수로 정한다(빠른 기간 statsRange, 달 · 직접 pickRange — 어제까지) →
@@ -148,6 +148,17 @@ export function statsChoiceOf(pick: PeriodPick, today: string): StatsChoice {
   const thisMonth = monthOf(today)
   const month = pick.key === 'this' ? thisMonth : pick.key === 'last' ? addMonths(thisMonth, -1) : (monthOfKey(pick.key) ?? addMonths(thisMonth, -1))
   return { kind: 'month', unit: 'day', month }
+}
+
+/**
+ * 저장본으로 그릴 때(period.savedAt) 매출을 셀 기간과 마지막 날(spec saved-first AC-12701.5). 기간 글 · 내원 수와 같은 날까지만 센다:
+ * 올해 누적은 지난달 말일까지인 직접 날짜(비교 기간도 같은 길이), 최근 12달은 끝난 날만 지난달 말일(달 범위는 그대로 — 온전한 달만 견준다), 그 밖은 어제까지
+ */
+export function savedSales(pick: PeriodPick, period: BoardPeriod): { range: StatsRange; lastDay: string } {
+  const { today } = period
+  const { from, to } = period.range
+  if (pick.key === 'ytd') return { range: rangeOf(today, { kind: 'custom', unit: 'month', from, to }, false), lastDay: to }
+  return { range: rangeOf(today, statsChoiceOf(pick, today), false), lastDay: pick.key === 'q12m' ? to : addDays(today, -1) }
 }
 
 /** 고른 기간 → 읽을 저장본 열쇠(AC-10007.4): 올해 누적은 ytd(1월이면 custom), 그 밖은 불러오기 기간의 열쇠(keyOfChoice) */

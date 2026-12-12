@@ -23,7 +23,7 @@ import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks } from '@/t
 import type { BoardPeriod } from '@/types/statsBoard'
 import type { BoardData, BoardSources, StaffMonth } from './collect'
 import { collectSummary, type SummarySlice } from './collect/summary'
-import { boardPeriod, monthPeriodKey, statsChoiceOf, type PeriodPick } from './periods'
+import { boardPeriod, monthPeriodKey, savedSales, type PeriodPick } from './periods'
 
 // 통계 탭 자료 모으기의 순수 함수(spec stats-board TASK-21, compare-all TASK-2 design.md §2): 이미 읽은 값 → BoardSources 모양 바꾸기만.
 // 통계 탭 훅(useBoardSources.ts, 여기 것을 다시 내보냄)과 의원 비교가 같은 함수를 함께 쓴다. React · Supabase · 저장소는 타입으로만 쓴다(읽기 없음) —
@@ -253,11 +253,11 @@ export function exportSources(
   revenue: { days: readonly SavedRevenueDay[]; groups: RevenueInput['groups'] } | null,
 ): BoardSources[] {
   const today = main.period.today
-  const lastDay = addDays(today, -1)
   const list: BoardSources[] = [main, ...extra]
   for (const one of saved) {
     const period = boardPeriod(one.pick, { today, savedAt: one.savedAt })
-    const range = rangeOf(today, statsChoiceOf(one.pick, today), false)
+    // 매출도 기간 글과 같은 날까지만(spec saved-first AC-12701.5 — 올해 누적은 지난달 말일까지)
+    const { range, lastDay } = savedSales(one.pick, period)
     const span = readSpan(range)
     const revenueIn: RevenueInput | null =
       revenue === null

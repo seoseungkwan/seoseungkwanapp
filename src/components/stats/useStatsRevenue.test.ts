@@ -233,6 +233,40 @@ describe('AC-4104.4 저장된 매출 읽기(훅이 읽는 범위)', () => {
   )
 })
 
+describe('AC-12702.3 refresh — 앞 숫자를 보인 채 다시 읽기', () => {
+  it('AC-12702.3: 읽는 동안 앞 숫자 그대로 ready이고, 다 읽으면 새 숫자로 바뀐다', async () => {
+    seedWithGaps()
+    const view = draw()
+    await ready(view)
+    const before = view.result.current.days
+    const late = deferred<SavedRevenueDay[]>()
+    store.loadDays.mockReturnValueOnce(late.promise)
+    act(() => view.result.current.refresh())
+    expect(view.result.current).toMatchObject({ state: 'ready', days: before })
+    late.resolve([...before, saved(LAST_DAY)])
+    await waitFor(() => expect(dates(view)).toContain(LAST_DAY))
+    expect(store.loadDays).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-12702.3: 실패하면 앞 숫자를 그대로 두고, 앞 숫자가 없던 실패 화면이면 성공했을 때 ready가 된다', async () => {
+    seedWithGaps()
+    const view = draw()
+    await ready(view)
+    const before = view.result.current.days
+    store.loadDays.mockRejectedValueOnce(fail('E-STATS-READ-FAILED'))
+    act(() => view.result.current.refresh())
+    await settle()
+    expect(view.result.current).toMatchObject({ state: 'ready', days: before })
+
+    store.loadDays.mockRejectedValueOnce(fail('E-STATS-READ-FAILED'))
+    act(() => view.result.current.reread())
+    await waitFor(() => expect(view.result.current.state).toBe('read-failed'))
+    act(() => view.result.current.refresh())
+    await ready(view)
+    expect(view.result.current.days).toEqual(rowsIn(SPAN30))
+  })
+})
+
 describe('AC-4108.2 [비트에서 불러오기] 뒤 매출 빈 날 읽기(sync)', () => {
   it('AC-4108.2: 불러올 기간의 저장 표시를 읽어 빈 날·날 단위 처방 없는 날·어제를 새것부터 덩어리로 하나씩 call → 저장하고, 끝나면 다시 읽어 새 숫자다', async () => {
     seedWithGaps()

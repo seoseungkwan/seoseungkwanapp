@@ -8,6 +8,7 @@ import {
   periodChoices,
   periodText,
   rangeText,
+  savedSales,
   savedStamp,
   statsChoiceOf,
   wantOf,
@@ -160,6 +161,31 @@ describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
     const yoy = at({ key: 'q30d' }).yoy!
     expect(compareText({ ...at({ key: 'q30d' }), prev: yoy, prevName: '작년 같은 때', vs: 'year' })).toBe('작년 같은 때(2025년 11/5–12/4)와 비교')
     expect(periodText({ ...at({ key: 'q30d' }), prev: null })).toBe('최근 30일 · 11/5–12/4')
+  })
+})
+
+describe('AC-12701.5 저장본으로 그릴 때 매출 기간 = 기간 글', () => {
+  const sales = (pick: PeriodPick) => savedSales(pick, at(pick, SAVED_AT))
+
+  it('AC-12701.5 올해 누적은 지난달 말일까지이고 비교 기간도 같은 길이로 줄어든다', () => {
+    const { range, lastDay } = sales({ key: 'ytd' })
+    expect(range.current).toMatchObject({ from: '2026-01-01', to: '2026-11-30' })
+    expect(lastDay).toBe('2026-11-30')
+    // 1/1–11/30은 334일: 바로 전 334일 · 작년 같은 때
+    expect(range.previous).toMatchObject({ from: '2025-02-01', to: '2025-12-31' })
+    expect(range.lastYear).toMatchObject({ from: '2025-01-01', to: '2025-11-30' })
+  })
+
+  it('AC-12701.5 최근 12달은 끝난 날이 지난달 말일이다(달 범위는 그대로 — 온전한 달만 견준다)', () => {
+    const { range, lastDay } = sales({ key: 'q12m' })
+    expect(range).toEqual(rangeOf(TODAY, '12m', false))
+    expect(lastDay).toBe('2026-11-30')
+  })
+
+  it('AC-12701.5 그 밖의 기간은 불러오기 기간 그대로 어제까지다', () => {
+    for (const pick of [{ key: 'q7d' }, { key: 'q30d' }, { key: 'q90d' }, { key: 'this' }, { key: 'last' }, { key: 'm2026-08' }] as PeriodPick[]) {
+      expect(sales(pick)).toEqual({ range: rangeOf(TODAY, statsChoiceOf(pick, TODAY), false), lastDay: '2026-12-04' })
+    }
   })
 })
 

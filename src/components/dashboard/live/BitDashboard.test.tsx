@@ -2995,3 +2995,50 @@ describe('AC-8008.3: 보는 중 처음 날은 어제', () => {
     expect(dateInput().value).toBe(TODAY)
   })
 })
+
+// spec view-latest-day: 어제가 비어 있으면(줄 없음 · 환자 0명) 숫자가 있는 마지막 날로 연다
+describe('REQ-12801: 보는 중 처음 날은 숫자가 있는 마지막 날', () => {
+  const dateInput = () => screen.getByLabelText('날짜 고르기', { selector: 'input' }) as HTMLInputElement
+  const savedOf = (...days: DayPayload[]): SummarySource => ({ kind: 'data', days })
+  const viewed = (initial: SummarySource) => (
+    <ViewingProvider viewing={{ hospitalId: '00000000-0000-4000-8000-000000000001', name: '가나 정형외과의원' }}>
+      <BitDashboard today={TODAY} initial={initial} />
+    </ViewingProvider>
+  )
+
+  it('AC-12801.1: 어제 줄이 없거나 환자가 0명이면 그 앞의 숫자가 있는 가장 늦은 날로 열린다(줄 차례와 상관없음)', () => {
+    render(viewed(savedOf(day('2026-10-30', 4, 20), day('2026-10-31', 7, 60), day('2026-10-29', 1, 2))))
+    expect(dateInput().value).toBe('2026-10-31')
+    cleanup()
+    render(viewed(savedOf(day('2026-10-30', 4, 20), day('2026-10-31', 0, 0), day('2026-11-01', 0, 0), day(TODAY, 2, 3, true))))
+    expect(dateInput().value).toBe('2026-10-30')
+  })
+
+  it('AC-12801.2: 어제 숫자가 있거나 어제까지 숫자가 하나도 없으면 어제로 열리고, 오늘 줄이 있어도 오늘로 열지 않는다', () => {
+    render(viewed(savedOf(day('2026-10-31', 7, 60), day('2026-11-01', 1, 0), day(TODAY, 2, 3, true))))
+    expect(dateInput().value).toBe('2026-11-01')
+    cleanup()
+    render(viewed(savedOf(day('2026-11-01', 0, 0), day(TODAY, 2, 3, true))))
+    expect(dateInput().value).toBe('2026-11-01')
+  })
+
+  it('AC-12801.3: 고르지 않았으면 새로고침으로 어제 숫자가 들어올 때 어제로 바뀌고, 직접 고른 날은 그대로다', () => {
+    const before = savedOf(day('2026-10-30', 4, 20))
+    const after = savedOf(day('2026-10-30', 4, 20), day('2026-11-01', 3, 9))
+    const { rerender } = render(viewed(before))
+    expect(dateInput().value).toBe('2026-10-30')
+    rerender(viewed(after))
+    expect(dateInput().value).toBe('2026-11-01')
+    cleanup()
+    const picked = render(viewed(before))
+    fireEvent.click(screen.getByRole('button', { name: '오늘로' }))
+    expect(dateInput().value).toBe(TODAY)
+    picked.rerender(viewed(after))
+    expect(dateInput().value).toBe(TODAY)
+  })
+
+  it('AC-12801.4: 보는 중이 아니면 어제가 비어 있어도 지금처럼 오늘로 열린다', () => {
+    render(<BitDashboard today={TODAY} initial={savedOf(day('2026-10-30', 4, 20))} />)
+    expect(dateInput().value).toBe(TODAY)
+  })
+})

@@ -13,6 +13,7 @@ import { readSpan, type StatsRange } from './view'
 // 통계 매출 읽기·저장 상태 (stats-revenue REQ-4104 AC-4104.4 · REQ-4108, design.md '매출 훅').
 // 읽기: readSpan(range) 날 줄 · 보는 기간(첫날 ~ 기간 끝과 마지막 끝난 날 가운데 이른 날) 코드별 합 · 그 달들의 옛 달 합계를 함께 읽는다.
 //   기간·마지막 끝난 날이 바뀔 때, 저장 뒤, [다시 읽기]에 다시 읽고 늦게 온 앞 답은 버린다(useStatsData와 같은 방식).
+//   refresh(저절로 올리기가 새로 저장함, spec saved-first AC-12702.3)는 앞 숫자를 보인 채 다시 읽고, 실패하면 앞 숫자를 그대로 둔다.
 // sync([비트에서 불러오기]가 통계 조각을 모두 저장한 뒤): 불러올 기간의 저장 표시 → planRevenue → syncRanges(덩어리 하나씩 call → 저장) → 다시 읽기.
 //   저장 표시는 savedMark(그날 줄, helperVersion)다: 도우미 0.7.0 이상이면 참고 금액이 없는 확인 필요한 날도 한 번 다시 읽는다(specs/first90 AC-4407.1·AC-4407.2).
 //   helperVersion은 연결 정보(hello)의 도우미 판을 받는다. 주지 않으면 판을 모르는 것으로 보아 지금처럼 고른다.
@@ -39,6 +40,8 @@ export type StatsRevenue = {
   /** 마지막 sync가 덩어리 실패·멈춤으로 끝났을 때만 있다. sync가 끝날 때만 바뀐다(성공하면 null) */
   failure: RevenueFailure | null
   reread(): void
+  /** 앞 숫자를 보인 채 다시 읽기(읽는 중 · 실패로 바뀌지 않음). 보이는 숫자가 없으면 reread와 같다 */
+  refresh(): void
   sync(args: { whole: DateRange; closeToday: boolean }): Promise<void>
 }
 
@@ -99,6 +102,9 @@ export function useStatsRevenue({
 
   const [stored, setStored] = useState<Stored | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
+  // 조용한 다시 읽기 수. key에 넣지 않아 새 답이 올 때까지 앞 숫자가 그대로 보인다
+  const [quiet, setQuiet] = useState(0)
+  const shownKey = useRef<string | null>(null)
   const [noDayCodes, setNoDayCodes] = useState(false)
   const [progress, setProgress] = useState<RevenueProgress | null>(null)
   const [failure, setFailure] = useState<RevenueFailure | null>(null)
@@ -113,19 +119,21 @@ export function useStatsRevenue({
       (next) => {
         if (!current) return
         shownDays.current = next.days
+        shownKey.current = next.key
         setStored(next)
         setFailedKey(null)
       },
       () => {
-        if (current) setFailedKey(key)
+        if (current && shownKey.current !== key) setFailedKey(key)
       },
     )
     return () => {
       current = false
     }
-  }, [enabled, key, spanFrom, spanTo, viewFrom, viewTo])
+  }, [enabled, key, quiet, spanFrom, spanTo, viewFrom, viewTo])
 
   const reread = useCallback(() => setAttempt((n) => n + 1), [])
+  const refresh = useCallback(() => setQuiet((n) => n + 1), [])
 
   const sync = useCallback(
     async ({ whole, closeToday }: { whole: DateRange; closeToday: boolean }) => {
@@ -188,6 +196,7 @@ export function useStatsRevenue({
     progress,
     failure,
     reread,
+    refresh,
     sync,
   }
 }

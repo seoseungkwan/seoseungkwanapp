@@ -158,7 +158,7 @@ describe('AC-12517.1: 새 파일만으로 통계 탭과 같은 자료를 모은�
     ])
   })
 
-  it('AC-12517.1: savedExports · exportSources — 저장본 기간마다 그 기간 합계와 그 기간 · 견줄 앞 기간 저장 매출만(받는 HTML 기간 목록)', () => {
+  it('AC-12517.1·AC-12701.5: savedExports · exportSources — 저장본 기간마다 그 기간 합계와 그 기간 · 견줄 앞 기간 저장 매출만(받는 HTML 기간 목록)', () => {
     const totals = totalsOf()
     const row = (key: 'ytd' | 'm11' | 'm10', from: string, to: string): SavedSnapshotRow =>
       ({ key, part: 'board', asOf: to, span: { from, to }, sig: 's', body: { v: 1, totals }, updatedAt: '2026-12-05T01:00:00Z' }) as unknown as SavedSnapshotRow
@@ -171,6 +171,10 @@ describe('AC-12517.1: 새 파일만으로 통계 탭과 같은 자료를 모은�
     expect(list[2]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05', '2026-11-05'])
     expect(list[3]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05'])
     expect(list[2]!.totals).toBe(totals)
+    // AC-12701.5: 올해 누적은 기간 글(1/1–11/30)과 같은 날까지의 매출만 — 이번 달 줄은 들지 않는다
+    expect(list[1]!.period.range).toEqual({ from: '2026-01-01', to: '2026-11-30' })
+    expect(list[1]!.revenue).toMatchObject({ lastDay: '2026-11-30', range: { current: { from: '2026-01-01', to: '2026-11-30' } } })
+    expect(list[1]!.revenue?.days.map((one) => one.date)).toEqual(['2026-10-05', '2026-11-05'])
   })
 })
 
