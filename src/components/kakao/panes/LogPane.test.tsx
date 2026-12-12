@@ -49,6 +49,7 @@ const PHONES = phonesOf(
 const look = vi.fn()
 const helper = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({
   bit: true,
+  talk: true,
   link: { linked: true, pcTag: '00112233445566aa', sender: '051-***-0000', test: '010-****-0000', sentToday: 1 },
   phones: PHONES,
   ask: vi.fn(),

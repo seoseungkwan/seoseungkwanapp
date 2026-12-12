@@ -33,6 +33,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const MORE: KakaoTemplate = { id: 'more1', name: '도수 전날 안내', body: '{환자명}님 내일 도수예요.', solapiId: 'KA01', builtin: false, sort: 5 }
 

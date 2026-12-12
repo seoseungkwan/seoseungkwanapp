@@ -40,6 +40,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const DUE: KakaoMsg[] = [
   {
@@ -66,7 +68,7 @@ const refresh = vi.fn(async () => {})
 const setSettings = vi.fn()
 const putTemplate = vi.fn()
 const look = vi.fn()
-const HELPER: KakaoHelper = { bit: true, link: null, phones: null, ask: vi.fn(), look }
+const HELPER: KakaoHelper = { bit: true, talk: true, link: null, phones: null, ask: vi.fn(), look }
 const WORKER = { fake: 'worker' } as unknown as Worker
 
 function given(over: Partial<KakaoData> = {}, settings: Partial<KakaoSettings> = {}) {
@@ -217,7 +219,7 @@ describe('AC-11301.2 판이 받는 값', () => {
   })
 
   it('AC-11322.1 · AC-11322.2: 원장의 saveBody는 그 문구의 글만 바꿔 저장하고 저장된 값을 화면에 둔다. 데스크는 없다', async () => {
-    const before = { id: 'pre', name: '예약 전날 안내', body: '옛 글', solapiId: 'KA01', builtin: true, sort: 1 }
+    const before = { id: 'pre', name: '예약 전날 안내', body: '옛 글', solapiId: null, talk: null, builtin: true, sort: 1 }
     const after = { ...before, body: '새 글' }
     vi.mocked(saveKakaoBody).mockResolvedValueOnce(after)
     draw('wait')

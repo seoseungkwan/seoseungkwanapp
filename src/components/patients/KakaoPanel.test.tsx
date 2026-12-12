@@ -109,6 +109,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const setupOf = (over: Partial<KakaoSettings> = {}): KakaoSetup => ({
   settings: { ...SETTINGS, ...over },

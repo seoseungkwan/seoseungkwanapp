@@ -40,11 +40,15 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const BODY = '{환자명}님, {병원명}입니다. {예약일시} {진료항목} {병원전화}'
 const idOf = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
 const row = (n: number, over: Partial<KakaoMsg> = {}): KakaoClaim => ({
   body: BODY,
+  solapiId: null,
+  talk: null,
   msg: {
     id: idOf(n),
     person: `c:10${n}`,

@@ -60,7 +60,7 @@ const CLAIM: KakaoClaim = { msg: TEST_MSG, body: DEFAULT_TEMPLATES[1]!.body, sol
 const ask = vi.fn()
 const onSettings = vi.fn()
 const refresh = vi.fn(async () => {})
-const helperOf = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, link: LINK, phones: null, ask: ask as KakaoHelper['ask'], look: vi.fn(), ...over })
+const helperOf = (over: Partial<KakaoHelper> = {}): KakaoHelper => ({ bit: true, talk: true, link: LINK, phones: null, ask: ask as KakaoHelper['ask'], look: vi.fn(), ...over })
 
 function Host({ settings, helper }: { settings: KakaoSettings; helper: KakaoHelper }) {
   const [now, setNow] = useState(settings)

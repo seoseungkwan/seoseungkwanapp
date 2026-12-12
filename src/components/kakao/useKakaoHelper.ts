@@ -5,7 +5,7 @@ import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
 import { BridgeError } from '@/lib/bridge/protocol'
-import { KAKAO_HELPER } from '@/lib/bridge/versions'
+import { KAKAO_HELPER, TALK_HELPER } from '@/lib/bridge/versions'
 import type { WorkerLike } from '@/lib/bridge/workerSink'
 import { phonesOf, type KakaoPhones } from '@/lib/kakao/view'
 import { KAKAO_ASK_MAX, type KakaoAsk, type KakaoKept, type KakaoLinkState, type KakaoMsg, type KakaoPerson, type KakaoReplyOf } from '@/types/kakao'
@@ -39,6 +39,8 @@ export type KakaoAnswer<A extends KakaoAsk> = { ok: true; reply: KakaoReplyOf<A[
 export type KakaoHelper = {
   /** 이 PC가 비트 PC(도우미 0.21.0 이상과 이어짐) */
   bit: boolean
+  /** 그 도우미가 시험 카톡 · 솔라피 채널과 문구 읽기를 안다(0.23.0 이상) */
+  talk: boolean
   /** 이 PC 도우미의 열쇠 상태(이어지면 한 번 묻고, [열쇠 넣기] 답으로 바뀐다). 모르면 null. 이 PC가 보내는 PC = link.pcTag가 settings.pcTag와 같음 */
   link: KakaoLinkState | null
   /** look으로 찾은 이름 · 가린 번호(lib/kakao/view의 phoneView · whoView에 그대로 넘긴다). 비트 PC가 아니면 null */
@@ -92,6 +94,7 @@ export function useKakaoHelperOn({ state, hello, stream }: KakaoBridge, worker: 
   const ready = state === 'ready'
   const version = hello?.helperVersion
   const bit = ready && version !== undefined && compareVersions(version, KAKAO_HELPER) >= 0
+  const talk = bit && compareVersions(version, TALK_HELPER) >= 0
   const [link, setLink] = useState<KakaoLinkState | null>(null)
   const [phones, setPhones] = useState<KakaoPhones>(NONE)
   const waiting = useRef(new Map<number, (message: KakaoWorkerMessage) => void>())
@@ -195,5 +198,5 @@ export function useKakaoHelperOn({ state, hello, stream }: KakaoBridge, worker: 
     if (bit) void ask({ do: 'status' })
   }, [ask, bit])
 
-  return { bit, link: bit ? link : null, phones: bit ? phones : null, ask, look }
+  return { bit, talk, link: bit ? link : null, phones: bit ? phones : null, ask, look }
 }

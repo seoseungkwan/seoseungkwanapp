@@ -22,6 +22,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const onConfirm = vi.fn()
 const onSkip = vi.fn()

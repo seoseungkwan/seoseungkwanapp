@@ -1270,6 +1270,8 @@ describe('AC-11316 카톡 안내', () => {
     seenAt: null,
     pausedDay: null,
     resumedDay: null,
+    channelId: null,
+    channelName: null,
   }
   const NEXT = '2026-11-18' // 내일
   const NEW_ID = `new-${NEXT}`

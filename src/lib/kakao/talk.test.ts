@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KakaoTalkLink, KakaoTemplate, SolapiTemplate } from '@/types/kakao'
-import { autoMap, blanksOf, talkVars, templateMark, toBody } from './talk'
+import { autoMap, blanksOf, talkValues, talkVars, templateMark, toBody } from './talk'
 import { checkTemplate, fillTemplate, templateValues } from './template'
 
 // 통과한 솔라피 문구와 우리 문구 잇기(spec kakao-alimtalk REQ-11324 · AC-11326.2, design.md 3-8 talk.ts). 글 · 이름 · 번호는 모두 지어낸 값이다
@@ -73,6 +73,16 @@ describe('AC-11326.2 도우미에 줄 빈칸 값', () => {
       ['항목', '도수'],
     ])
     expect(JSON.stringify(talkVars({ talk: LINK }, VALUES))).not.toContain('김하늘')
+  })
+
+  it('AC-11326.2: 종류 · 병원 전화를 모르면 빈 글 대신 정한 글로 채운다(카카오는 빈 빈칸을 받지 않는다). 미리 보기도 같은 값이다', () => {
+    const none = templateValues({ name: null, hospital: '○○의원', tel: null, day: '2026-12-15', start: null, kinds: ' ' })
+    expect(talkVars({ talk: { ...LINK, vars: { 전화: '병원전화', 항목: '진료항목' } } }, none)).toEqual([
+      ['전화', '병원 전화'],
+      ['항목', '진료'],
+    ])
+    expect(talkValues(none)).toMatchObject({ 병원전화: '병원 전화', 진료항목: '진료', 병원명: '○○의원' })
+    expect(talkValues(VALUES)).toEqual(VALUES)
   })
 
   it('AC-11326.2: 빈칸이 없거나 안 이은 문구는 빈 목록이다', () => {

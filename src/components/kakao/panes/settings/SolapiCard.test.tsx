@@ -25,6 +25,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const NO_KEY: KakaoLinkState = { linked: false, pcTag: null, sender: null, test: null, sentToday: 0 }
 const LINK: KakaoLinkState = { linked: true, pcTag: PC, sender: '051-***-0000', test: '010-****-0000', sentToday: 0 }
@@ -39,6 +41,7 @@ function Host({ settings, bit, link }: { settings: KakaoSettings; bit: boolean; 
   const [state, setState] = useState(link)
   const helper: KakaoHelper = {
     bit,
+    talk: bit,
     link: bit ? state : null,
     phones: null,
     look: vi.fn(),

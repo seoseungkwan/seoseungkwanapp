@@ -8,6 +8,7 @@ import { KAKAO_TEMPLATES_MAX, saveKakaoTemplate } from '@/lib/storage/kakao'
 import type { KakaoSettings, KakaoTemplate } from '@/types/kakao'
 import { BodyEditor } from '../BodyEditor'
 import { TalkBubble } from '../TalkBubble'
+import type { Solapi } from '../useSolapi'
 import { KindWords } from './settings/KindWords'
 import { sampleValues } from './settings/model'
 import { HINT, INPUT, KEY, SaveNote, Why } from './settings/ui'
@@ -23,6 +24,8 @@ export type TemplatePaneProps = {
   /** '이렇게 보여요' 예시의 {병원명} · {병원전화} */
   clinic: { name: string; tel: string | null }
   now: Date
+  /** 고른 채널의 솔라피 문구(보내는 PC에서만 읽음) */
+  solapi: Solapi
   onTemplate(next: KakaoTemplate): void
   onSettings(next: KakaoSettings): void
 }

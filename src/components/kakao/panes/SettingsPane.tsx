@@ -1,6 +1,7 @@
 import { Icon } from '@/components/common/Icon'
-import type { KakaoSettings } from '@/types/kakao'
+import type { KakaoSettings, KakaoTemplate } from '@/types/kakao'
 import type { KakaoHelper } from '../useKakaoHelper'
+import type { Solapi } from '../useSolapi'
 import { ModeCard } from './settings/ModeCard'
 import { SafeCard } from './settings/SafeCard'
 import { SolapiCard } from './settings/SolapiCard'
@@ -14,6 +15,12 @@ export type SettingsPaneProps = {
   clinic: { name: string; tel: string | null }
   /** helper.bit 아니면 '비트 PC에서 도우미 0.21.0 이상이면 쓸 수 있어요'. 이 PC가 보내는 PC = helper.link?.pcTag === settings.pcTag(둘 다 있을 때) */
   helper: KakaoHelper
+  /** 솔라피에 이어 둔 채널 · 문구(보내는 PC에서만 읽음) */
+  solapi: Solapi
+  /** 시험 카톡으로 고를 문구 · '통과한 문구' 줄의 수 */
+  templates: KakaoTemplate[]
+  /** [문구 고르기]가 가는 곳(문구 탭) */
+  tmplHref: string
   onSettings(next: KakaoSettings): void
   /** 시험 문자를 보낸 뒤 오늘 기록을 다시 읽는다 */
   refresh(): Promise<void>

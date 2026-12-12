@@ -37,6 +37,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const MSG: KakaoMsg = {
   id: ID,
@@ -56,7 +58,7 @@ const MSG: KakaoMsg = {
   doneAt: null,
   apptId: null,
 }
-const CLAIM: KakaoClaim = { msg: { ...MSG, state: 'going' }, body: '{환자명}님, {병원명}입니다. {병원전화}' }
+const CLAIM: KakaoClaim = { msg: { ...MSG, state: 'going' }, body: '{환자명}님, {병원명}입니다. {병원전화}', solapiId: null, talk: null }
 const REPLY: Record<string, unknown> = {
   status: { do: 'status', linked: true, pcTag: PC, sender: '051-***-0000', test: '010-****-0000', sentToday: 0 },
   send: { do: 'send', sent: true, arrived: false, type: 'LMS', code: null },

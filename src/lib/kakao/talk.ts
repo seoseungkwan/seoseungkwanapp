@@ -30,7 +30,16 @@ export function templateMark({ name, talk }: Pick<KakaoTemplate, 'name' | 'talk'
   return solapi.some((one) => one.state === 'wait' && one.name.trim() === name.trim()) ? 'wait' : 'none'
 }
 
+/** 빈 값 대신 들어가는 글. 카카오는 빈 빈칸을 받지 않아 그대로 두면 그 카톡이 못 나간다(종류를 모르는 환자 탭 줄 · 전화를 안 적은 병원) */
+const EMPTY: Partial<Record<KakaoSlot, string>> = { 진료항목: '진료', 병원전화: '병원 전화' }
+
+/** 이은 문구에 들어갈 값. 미리 보기와 보내기가 같은 값을 쓴다 */
+export function talkValues(values: KakaoValues): KakaoValues {
+  return Object.fromEntries(Object.entries(values).map(([slot, value]) => [slot, value.trim() || (EMPTY[slot as KakaoSlot] ?? '')])) as KakaoValues
+}
+
 /** 도우미 talk에 줄 [빈칸 이름, 값]. 환자 이름 자리는 {환자명}으로 남긴다(이름은 도우미가 채우고 가운데를 가린다 — fillForHelper와 같은 약속) */
 export function talkVars({ talk }: Pick<KakaoTemplate, 'talk'>, values: KakaoValues): [string, string][] {
-  return Object.entries(talk?.vars ?? {}).map(([blank, slot]) => [blank, slot === '환자명' ? '{환자명}' : values[slot]])
+  const filled = talkValues(values)
+  return Object.entries(talk?.vars ?? {}).map(([blank, slot]) => [blank, slot === '환자명' ? '{환자명}' : filled[slot]])
 }
