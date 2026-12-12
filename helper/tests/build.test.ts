@@ -22,7 +22,8 @@ const COMMANDS = 'src/lib/bridge/commands.json'
 // google-code/sheet/**: 도우미가 수납 구글 코드(Code.gs)를 안에 싣는다(google-link TASK-23 (다)) — 고치면 도우미를 다시 빌드한다
 const TRIGGER_PATHS = ['helper/**', 'extension/**', 'src/lib/bridge/commands.json', 'google-code/sheet/**', '.github/workflows/helper.yml']
 const REG_KEY = 'HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.seoseungkwan.precheck'
-const DATA_QUESTION = '고치던 메모·완료 표시가 지워집니다. 지울까요?'
+// ERP 창 로그인(data\erp-browser)도 data\ 안이라 함께 지워진다 — 묻는 글에 적는다(spec erp-tab TASK-11, AC-11416.2)
+const DATA_QUESTION = '고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?'
 
 function readBytes(rel: string): Buffer {
   const file = path.join(ROOT, rel)
@@ -634,5 +635,29 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
   it('AC-8511.2 Code.gs의 비밀 글자 자리 __TOKEN__은 꼭 한 번이다(도우미가 바꿔 넣는 자리)', () => {
     const code = read('google-code/sheet/Code.gs')
     expect(code.split('__TOKEN__')).toHaveLength(2)
+  })
+})
+
+// spec erp-tab TASK-11(REQ-11418): ERP 화면에서 도는 채우기 프로그램을 도우미 안에 싣는다. 새 파일 · 새 패키지 · 새 판은 없다
+describe('REQ-11418 채우기 프로그램 싣기 (Precheck.Core에 erp-fill.js)', () => {
+  const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
+
+  it('AC-11418.2 Precheck.Core.csproj가 Erp/erp-fill.js를 LogicalName erp-fill.js로 싣고, 옆에 따로 복사하지 않는다(zip에 새 파일 없음)', () => {
+    const csproj = read(CORE_CSPROJ)
+    expect(csproj).toContain('<EmbeddedResource Include="Erp/erp-fill.js" LogicalName="erp-fill.js" />')
+    expect(csproj).not.toMatch(/CopyToOutputDirectory|<Content\b/)
+    expect(existsSync(path.join(ROOT, 'helper', 'src', 'Precheck.Core', 'Erp', 'erp-fill.js'))).toBe(true)
+  })
+
+  it('AC-11418.2 도우미 세 프로젝트가 쓰는 패키지는 그대로다(새 NuGet 패키지 없음)', () => {
+    const packages = ['Core', 'Windows', 'Helper']
+      .flatMap((name) => [...read(`helper/src/Precheck.${name}/Precheck.${name}.csproj`).matchAll(/<PackageReference Include="([^"]+)" Version="([^"]+)"/g)])
+      .map((m) => `${m[1]} ${m[2]}`)
+    expect([...new Set(packages)].sort()).toEqual([
+      'FlaUI.Core 4.0.0',
+      'FlaUI.UIA3 4.0.0',
+      'Microsoft.NETFramework.ReferenceAssemblies 1.0.3',
+      'System.Text.Json 10.0.16',
+    ])
   })
 })

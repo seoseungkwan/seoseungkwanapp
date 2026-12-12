@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- ERP 창 시험이 같이 쓰는 가짜 크롬(메모리 관, spec erp-tab TASK-11). 원본은 Core 시험에 하나만 둔다 -->
+    <Compile Include="../Precheck.Core.Tests/Erp/FakeBrowser.test.cs" Link="Erp/FakeBrowser.test.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Precheck.Core/Precheck.Core.csproj" />
     <ProjectReference Include="../../src/Precheck.Windows/Precheck.Windows.csproj" />
   </ItemGroup>

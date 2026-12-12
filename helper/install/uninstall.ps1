@@ -1,6 +1,6 @@
 ﻿# 청구 사전점검 도우미 지우기 (specs/precheck/design.md 12절, REQ-002 AC-002.4)
 # - 크롬 등록·시작 프로그램 등록(사용자 레지스트리)과 프로그램 파일을 지운다. 관리자 권한이 필요 없다(spec helper-direct AC-10802.4)
-# - data\(고치던 메모·완료 표시·등록 병원)는 물어보고 '예'일 때만 지운다
+# - data\(고치던 메모·완료 표시·등록 병원·ERP 창 로그인)는 물어보고 '예'일 때만 지운다
 # - 윈도우 PowerShell 5.1에서 돈다. 한글 문구가 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
 # - 부르는 법: 이 파일을 오른쪽 클릭 → 'PowerShell에서 실행'
 $ErrorActionPreference = 'Stop'
@@ -44,15 +44,17 @@ try {
     # 4. data\는 물어보고 '예'일 때만 지운다. 그냥 엔터면 남긴다
     if (Test-Path -LiteralPath $dataDir) {
         Write-Host ''
-        Write-Host '고치던 메모·완료 표시가 지워집니다. 지울까요?' -ForegroundColor Yellow
+        Write-Host '고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?' -ForegroundColor Yellow
         Write-Host '(남겨 두면 다시 설치했을 때 이어서 쓸 수 있습니다)'
         $answer = Read-Host '지우려면 Y를 누르고 엔터, 남기려면 그냥 엔터'
         if (@('Y', '예') -contains $answer.Trim()) {
+            # ERP 창은 도우미가 꺼지면 스스로 닫힌다. 닫히는 동안(열려 있는 자리마다 lockfile이 있다) 10초까지 기다린다(spec erp-tab AC-11416.2)
+            for ($i = 0; $i -lt 50 -and (Test-Path -Path (Join-Path $dataDir 'erp-browser\*\lockfile')); $i++) { Start-Sleep -Milliseconds 200 }
             Remove-Item -LiteralPath $dataDir -Recurse -Force
-            Write-Host '고치던 메모·완료 표시도 지웠습니다.'
+            Write-Host '고치던 메모·완료 표시·ERP 창 로그인도 지웠습니다.'
         }
         else {
-            Write-Host "고치던 메모·완료 표시는 남겨 두었습니다: $dataDir"
+            Write-Host "고치던 메모·완료 표시·ERP 창 로그인은 남겨 두었습니다: $dataDir"
         }
     }
 

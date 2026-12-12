@@ -77,7 +77,7 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
     expectAc('AC-9715.3')
   })
 
-  // spec erp-tab: ERP 마감 명령 셋과 erp.open(design.md 2-2)을 명령 표에 더한다. erp.open 처리기는 TASK-11에서 붙는다
+  // spec erp-tab: ERP 마감 명령 셋과 erp.open(design.md 2-2)을 명령 표에 더한다. erp.open 처리기 시험은 erp-window.dotnet.test.ts
   it('AC-11402.1 명령 표 끝의 closing.codes·closing.day·closing.findCodes·erp.open은 patient:false·send 아님·confirm 없음이고, 표 밖 인자·잘못된 코드 글자는 처리기 전에 E-HELPER-BAD-MESSAGE', () => {
     expectAc('AC-11402.1')
   })
