@@ -443,12 +443,45 @@ describe('AC-10805.4 buildCsp connect-src의 바로 잇기 창구', () => {
     expect(now['connect-src']).toHaveLength(before['connect-src']!.length + 1)
   })
 
-  it('AC-10805.4 csp.ts는 commands.json에서 directUrl을 꺼내 쓰고 주소 글자를 따로 적지 않는다', () => {
+  // mediai AC-13004.5: 로컬 AI 주소(http://127.0.0.1:11434) 한 자리만 예외 — 도우미 창구 주소는 그대로 적지 않는다
+  it('AC-10805.4·AC-13004.5 csp.ts는 commands.json에서 directUrl을 꺼내 쓰고 주소 글자를 따로 적지 않는다(로컬 AI 주소 한 자리만 빼고)', () => {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const code = readFileSync(path.join(here, 'csp.ts'), 'utf8')
     expect(code).toMatch(/^import commands from '\.\/bridge\/commands\.json'$/m)
     expect(code).toMatch(/commands\.directUrl/)
     const lines = code.split(/\r?\n/).filter((line) => !/^\s*\/\//.test(line))
-    expect(lines.join('\n')).not.toMatch(/ws:\/\/|127\.0\.0\.1|47613/)
+    const parts = lines.join('\n').split("'http://127.0.0.1:11434'")
+    expect(parts).toHaveLength(2)
+    expect(parts.join('')).not.toMatch(/ws:\/\/|127\.0\.0\.1|47613|11434/)
+  })
+})
+
+// mediai REQ-13004(design.md 7절 'CSP', ADR-079): { ollama: true }(/mediai/computer 머리만)에만 같은 컴퓨터의 로컬 AI 주소 하나를 더한다
+const OLLAMA = 'http://127.0.0.1:11434'
+
+describe('AC-13004.5 buildCsp 셋째 인자 { ollama: true }', () => {
+  it.each([false, true].flatMap((isDev) => [SUPABASE, ''].map((url) => [isDev, url] as const)))(
+    'AC-13004.5: connect-src 끝에 http://127.0.0.1:11434 하나만 더하고 지시어 12개와 차례 · 나머지 값은 그대로다(개발=%s·Supabase %j)',
+    (isDev, url) => {
+      const csp = buildCsp(isDev, url, { ollama: true })
+      const now = directives(csp)
+      const plain = directives(buildCsp(isDev, url))
+      expect(Object.keys(now)).toEqual(DIRECTIVE_NAMES)
+      expect(now['connect-src']).toEqual([...plain['connect-src']!, OLLAMA])
+      expect(Object.entries(now).filter(([name]) => name !== 'connect-src')).toEqual(Object.entries(plain).filter(([name]) => name !== 'connect-src'))
+      // 이 컴퓨터 주소는 바로 잇기 창구와 로컬 AI 둘뿐이고, 별표 · 모든 http · 다른 번호가 없다
+      expect(Object.values(now).flat().filter((v) => /127\.0\.0\.1|localhost|\[::1\]/.test(v))).toEqual([DIRECT, OLLAMA])
+      expect(Object.values(now).flat().filter((v) => v.startsWith('http:'))).toEqual([OLLAMA])
+      expect(csp).not.toContain('*')
+    },
+  )
+
+  it.each([...OPTS, { ollama: false }])('AC-13004.5: 셋째 인자 %j 에는 로컬 AI 주소가 없다', (opts) => {
+    for (const isDev of [false, true]) expect(buildCsp(isDev, SUPABASE, opts)).not.toContain('11434')
+  })
+
+  it('AC-13004.5: ollama가 없거나 false면 옛 결과와 글자까지 같다', () => {
+    expect(buildCsp(false, SUPABASE, { ollama: false })).toBe(PROD_CSP)
+    expect(buildCsp(true, SUPABASE, { ollama: false })).toBe(DEV_CSP)
   })
 })

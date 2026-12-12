@@ -68,7 +68,8 @@ describe('AC-7916.2 /location 응답 머리', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE)
     const rules = await nextConfig.headers!()
     // google-link AC-8504.2: /location 뒤에 /sunap 줄 둘(CSP만 덮음, src/sunap-headers.test.ts)이 더해졌다
-    expect(rules.map((r) => r.source)).toEqual(['/:path*', '/location', '/location/:path*', '/sunap', '/sunap/:path*'])
+    // mediai AC-13004.5: 맨 끝에 AI 컴퓨터 창 /mediai/computer 줄 하나(CSP만 덮음, src/mediai-headers.test.ts)가 더해졌다
+    expect(rules.map((r) => r.source)).toEqual(['/:path*', '/location', '/location/:path*', '/sunap', '/sunap/:path*', '/mediai/computer'])
     for (const rule of rules.filter((r) => r.source.startsWith('/location'))) {
       expect(rule.headers.map((h) => h.key)).toEqual(['Content-Security-Policy', 'Referrer-Policy'])
     }
