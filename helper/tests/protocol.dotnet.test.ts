@@ -87,6 +87,33 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
   })
 })
 
+// spec kakao-alimtalk TASK-6(REQ-11315): 새 명령 이름 없이 contact.targets kind kakao + 선택 칸 ask.
+// 명령 표 시험은 위 Protocol/CommandTable.test.cs가, kind 처리기·비트 SQL 사슬은 Bit/KakaoHelper.test.cs(Precheck.Core.Tests.Bit.KakaoHelperTests)가 본다
+describe('REQ-11315 카톡알림 통로 (C# Precheck.Core.Tests.Bit.KakaoHelperTests)', () => {
+  let kakao: { code: number; output: string } = { code: -1, output: '' }
+
+  beforeAll(() => {
+    kakao = runDotnet('Precheck.Core.Tests.Bit.KakaoHelperTests', { timeoutMs: 280_000 })
+  }, 300_000)
+
+  function count(prefix: 'Passed' | 'Failed', ac: string): number {
+    return (kakao.output.match(new RegExp(`^\\s*${prefix} ${ac.replace(/\./g, '\\.')}\\b`, 'gm')) ?? []).length
+  }
+
+  it('AC-11315.1 명령 표: contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 명령 이름은 25개 그대로다', () => {
+    expectAc('AC-11315.1')
+  })
+
+  it.each([
+    ['AC-11315.1', 'kind kakao의 여섯 ask가 조각 답으로 나가고, 다른 kind의 답은 글자까지 그대로다'],
+    ['AC-11315.2', '다른 kind의 ask·kakao의 ask 없음·틀린 칸은 E-HELPER-BAD-MESSAGE이고, people SQL은 비트 허용 목록 사슬(Sql.IsAllowed·ParametersOf)을 정해 둔 매개변수로만 지난다'],
+  ])('%s 처리기: %s', (ac) => {
+    expect(kakao.code, tail(kakao.output)).toBe(0)
+    expect(count('Failed', ac), tail(kakao.output)).toBe(0)
+    expect(count('Passed', ac), `${ac} 시험이 돌지 않았다\n${tail(kakao.output)}`).toBeGreaterThan(0)
+  })
+})
+
 // 감싸개 공용 잠금 폴더(runDotnet.ts): 잡은 프로세스가 죽었거나, pid 파일 없이 오래 남은 폴더는 버린다.
 // 버리기(넘겨받기)는 넘겨받기 표시(<잠금>.takeover)를 잡은 한 쪽만 한다. 시험은 임시 lockDir()만 쓴다(공용 잠금은 건드리지 않음)
 describe('runDotnet 잠금 폴더', () => {

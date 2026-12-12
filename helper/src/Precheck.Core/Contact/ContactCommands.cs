@@ -4,6 +4,7 @@ using System.Text.Json;
 using Precheck.Core.Bit;
 using Precheck.Core.Calendar;
 using Precheck.Core.Claim;
+using Precheck.Core.Kakao;
 using Precheck.Core.Protocol;
 using Precheck.Core.Registration;
 using Precheck.Core.Sunap;
@@ -82,10 +83,12 @@ public static class ContactCommands
     /// 등록 병원 확인 → SQL 하나, 통계 화면·로그인 없음), lastvisit → LastVisitTargets.Build(리비짓 꼬리표용 마지막 내원 줄, 오늘 접수까지·한 번 온 분도,
     /// 이름·전화 없음, spec revisit-sync REQ-9714), sunap → SunapTargets.Build(수납일지 하루 장부, spec sunap-ilji),
     /// calfind·calday → CalendarTargets.Find·Day(예약 탭 비트 찾기·접수와 비트 예약, spec clinic-calendar). 선택 칸 q는 calfind만 받는다(다른 kind에 오면 비트를 건드리지 않고 E-HELPER-BAD-MESSAGE).
+    /// kakao → KakaoCommands.Run(카톡알림 여섯 일, spec kakao-alimtalk REQ-11315). 선택 칸 ask(json 객체)는 kakao에만 꼭 있다 — kakao에 없거나 다른 kind에 오면,
+    /// 또 이 도우미에 카톡 이음(kakao)이 없으면 비트·솔라피를 건드리지 않고 E-HELPER-BAD-MESSAGE. from·to는 명령 표가 모양만 보고 kakao는 쓰지 않는다(날은 도우미 시계로 센다).
     /// 모두 다 만든 JSON을 chunk … end로 보낸다. 막히면 오류 번호 하나로 error(Dispatcher).
     /// 명령 이름은 그대로라 크롬 확장은 다시 올리지 않는다(확장은 명령 이름만 본다).
     /// </summary>
-    public static void RegisterTargets(Dispatcher dispatcher, BitServices services)
+    public static void RegisterTargets(Dispatcher dispatcher, BitServices services, KakaoServices? kakao = null)
     {
         if (dispatcher == null) throw new ArgumentNullException(nameof(dispatcher));
         if (services == null) throw new ArgumentNullException(nameof(services));
@@ -93,9 +96,17 @@ public static class ContactCommands
 
         dispatcher.Register(TargetsName, (request, sink) =>
         {
-            var (kind, from, to, q) = TargetsArgs(request);
-            Chunker.Send(sink, request.Id, BuildTargets(services, login, kind, from, to, q));
+            var (kind, from, to, q, ask) = TargetsArgs(request);
+            if (ask.HasValue != (kind == KakaoCommands.Kind)) throw new ProtocolException(ErrorCodes.BadMessage);
+            Chunker.Send(sink, request.Id, ask.HasValue ? RunKakao(kakao, ask.Value, q) : BuildTargets(services, login, kind, from, to, q));
         });
+    }
+
+    /// <summary>카톡알림 ask 하나. 찾을 글자 q는 calfind만의 칸이라 함께 오면 막는다.</summary>
+    private static string RunKakao(KakaoServices? kakao, JsonElement ask, string? q)
+    {
+        if (kakao == null || q != null) throw new ProtocolException(ErrorCodes.BadMessage);
+        return KakaoCommands.Run(kakao, ask);
     }
 
     /// <summary>kind마다 처리기. 모르는 kind는 ContactTargets가 E-HELPER-BAD-MESSAGE로 막는다(명령 표가 먼저 막는다).</summary>
@@ -114,8 +125,8 @@ public static class ContactCommands
         };
     }
 
-    /// <summary>kind·from·to와 선택 칸 q(명령 표가 글자 1~20자를 이미 검사했다, 없으면 null).</summary>
-    private static (string Kind, DateTime From, DateTime To, string? Q) TargetsArgs(Request request)
+    /// <summary>kind·from·to와 선택 칸 q(명령 표가 글자 1~20자를 이미 검사했다, 없으면 null)·ask(명령 표가 json 객체인지 이미 검사했다, 없으면 null).</summary>
+    private static (string Kind, DateTime From, DateTime To, string? Q, JsonElement? Ask) TargetsArgs(Request request)
     {
         if (request.Args.ValueKind != JsonValueKind.Object
             || !request.Args.TryGetProperty("kind", out var kindValue) || !Envelope.TryGetString(kindValue, out var kind)
@@ -130,6 +141,6 @@ public static class ContactCommands
             if (!Envelope.TryGetString(qValue, out var qText)) throw new ProtocolException(ErrorCodes.BadMessage, request.Id);
             q = qText;
         }
-        return (kind, from, to, q);
+        return (kind, from, to, q, request.Args.TryGetProperty("ask", out var ask) ? ask : (JsonElement?)null);
     }
 }
