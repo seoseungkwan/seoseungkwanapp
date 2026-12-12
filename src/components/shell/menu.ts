@@ -148,9 +148,9 @@ export const ANNOUNCE_TAB: MenuItem = { label: '공지사항', path: '/announce'
 export const SCHEDULE_TAB: MenuItem = { label: '일정', path: '/schedule', href: '/schedule', ready: true, primary: false }
 
 // ERP 마감 /erp — 원장·관리자가 자기 의원 마감 숫자를 표로 만들어 ERP 마감일지에 채우는 탭(specs/erp-tab REQ-11409 AC-11409.1).
-// 일정처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 원장·관리자에게 늘 보인다.
+// 일정처럼 MENU·대시보드 목차·준비 중 목록 밖이지만, 일정과 달리 '관리자만 보는 탭' 목록(TAB_ACCESS_MENU)에는 든다 → 주 관리자가 풀기 전에는 관리자에게만 보인다(AC-11409.4).
 // TabBar가 원장·관리자 탭 띠에서 일정 바로 다음·공지사항 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
-// 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-11409.2).
+// 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내고, 풀려 있으면 DeskGate가 막는다(AC-11409.2).
 // 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS 끝의 /erp로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-11409.3)
 export const ERP_TAB: MenuItem = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false }
 
@@ -192,8 +192,10 @@ export function currentMenuLabel(pathname: string): MenuLabel | null {
 // 원장·데스크 계정의 메뉴에서 빠지고, 주소로 와도 대시보드로 돌아간다. 목록은 공용 표 tab_access(경로·관리자만 참거짓)이고
 // DB에 줄이 없는 탭은 관리자만이다(새로 생긴 탭은 처음엔 관리자만). 보이기만 막는다 — 자료 권한(RLS)은 그대로다
 const ALWAYS_SHOWN: readonly MenuPath[] = ['/dashboard', '/settings']
-/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). 13개 */
-export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAYS_SHOWN.includes(item.path))
+/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). MENU 밖 ERP 마감은 카톡알림 바로 다음에 끼운다(specs/erp-tab AC-11409.4). 14개 */
+export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAYS_SHOWN.includes(item.path)).flatMap((item) =>
+  item.path === '/kakao' ? [item, ERP_TAB] : [item],
+)
 
 /** tab_access 한 줄 */
 export type TabAccessRow = { path: string; adminOnly: boolean }

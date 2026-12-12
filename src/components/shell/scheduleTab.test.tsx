@@ -54,8 +54,8 @@ const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '�
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-// '관리자만 보는 탭' 13개(MENU 차례, 대시보드·설정 뺌)
-const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// '관리자만 보는 탭' 14개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 ERP 마감, erp-tab AC-11409.4)
+const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 // SCHEDULE_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
 const scheduleTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).SCHEDULE_TAB
@@ -123,7 +123,7 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
     expect(isHiddenPath(path, [...TAB_PATHS, '/dashboard', '/settings', '/library', '/announce', '/schedule'] as MenuPath[])).toBe(false)
   })
 
-  it('AC-10111.1: adminOnlyTabs는 그대로다 — 줄이 없으면 13개 모두, /schedule 관리자만 줄이 와도 /schedule을 내지 않는다. 데스크 첫 화면도 그대로', () => {
+  it('AC-10111.1: adminOnlyTabs는 그대로다 — 줄이 없으면 14개 모두, /schedule 관리자만 줄이 와도 /schedule을 내지 않는다. 데스크 첫 화면도 그대로', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
     const everyone = TAB_PATHS.map((path) => ({ path, adminOnly: false }))
     expect(adminOnlyTabs([...everyone, { path: '/schedule', adminOnly: true }])).toEqual([])
@@ -166,12 +166,12 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-10111.2: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 13개를 모두 숨기면 대시보드·일정·ERP 마감·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-10111.2·AC-11409.4: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 14개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={['/calendar']} />)
     expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '카톡알림', '일정', 'ERP 마감', '공지사항'])
     cleanup()
     render(<TabBar hidden={TAB_PATHS} />)
-    expect(stripLabels()).toEqual(['대시보드', '일정', 'ERP 마감', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
     expect(scheduleLink().getAttribute('href')).toBe('/schedule')
     await userEvent.setup().click(moreButton())
     expect(panelLabels()).toEqual(['자료실', '설정'])
