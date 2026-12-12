@@ -116,6 +116,10 @@ describe('AC-4203.1·AC-4203.2 snapshotTasks — 표시 줄 둘만 보고 할 �
     expect(snapshotTasks(TODAY, snap(FRESH))).toEqual([])
   })
 
+  it('AC-12901.3 PC 시계가 한 달 늦어도 더 새 달까지 저장된 최근 12달은 지금 것이다(저장된 줄 자신의 끝 날로 본다)', () => {
+    expect(snapshotTasks('2026-11-20', snap(FRESH))).toEqual([])
+  })
+
   it('AC-12901.3 이어 하기도 같다 — 옛 최근 12달은 저장된 것으로 치지 않고, 다른 열쇠는 견줄 기간을 보지 않는다', () => {
     const both = (key: SnapshotKey, prevTo: string | null) => (['bit', 'board'] as const).map((part) => ({ ...mark(key, part, LAST_END), span: { from: '2026-01-01', to: LAST_END, prevFrom: '2025-01-01', prevTo } }))
     expect(snapKeySaved(both('q12m', '2025-12-31'), 'q12m', SIG, LAST_END)).toBe(false)

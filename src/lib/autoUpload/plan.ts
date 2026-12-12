@@ -202,7 +202,7 @@ export const BOARD_SINCE = '2026-12-05T10:00:00Z'
 const markOf = (marks: readonly SnapshotMark[], key: SnapshotKey, part: SnapshotPart) => marks.find((row) => row.key === key && row.part === part)
 // 최근 12달은 견줄 기간 끝도 작년 같은 날이어야 한다(spec year-compare AC-12901.3) — 작년 12달을 통째로 센 옛 저장은 한 번 다시 한다
 const freshMark = (mark: SnapshotMark | undefined, sig: string, through: string) =>
-  mark !== undefined && mark.sig === sig && compareYmd(mark.asOf, through) >= 0 && (mark.key !== 'q12m' || mark.span.prevTo === yearAgoEnd(through))
+  mark !== undefined && mark.sig === sig && compareYmd(mark.asOf, through) >= 0 && (mark.key !== 'q12m' || mark.span.prevTo === yearAgoEnd(mark.span.to))
 
 /**
  * 통째 저장 이어 하기(AC-10036.1): 그 열쇠의 bit 표시가 같은 서명 · 끝 날 ≥ through(이번 읽기 끝)이고 board 표시도 그렇게 있으면 참 —

@@ -1,14 +1,16 @@
 {
   "status": "approved",
   "feature": "year-compare",
-  "approved_at": "2026-12-12T12:47:07Z",
+  "approved_at": "2026-12-12T12:55:29Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "834eec045be3477901960307137e34457e3e8153a18843e49a8a87fbd73b54ed",
+  "spec_sha256": "df017ea75b2b98b9274f4ccd04c278c18791654c8a99c45328ae2b3a3690a959",
   "scope": [
     "src/components/admin/compare/stats/period.test.ts",
     "src/components/admin/compare/stats/source.test.ts",
     "src/components/autoUpload/runUpload.snapshot.test.ts",
+    "src/components/stats/board/export/ReportView.test.tsx",
+    "src/components/stats/board/export/ReportView.tsx",
     "src/components/stats/board/fixtures/patients.ts",
     "src/components/stats/board/periods.test.ts",
     "src/components/stats/board/periods.ts",
