@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T05:08:33Z",
+  "approved_at": "2026-12-12T05:31:36Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "0fc907fc0b709ede46338c63c3b3a85431e984723f28d7099cff6cfd9ae7c42e",
+  "spec_sha256": "482557a25d81ae638716748773c10ff93caadede5a78faa4d0860fb381ebd313",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -94,6 +94,7 @@
     "src/components/patients/RecallTool.tsx",
     "src/components/patients/rows/KakaoPickRows.test.tsx",
     "src/components/patients/rows/KakaoPickRows.tsx",
+    "src/components/patients/useBitList.test.ts",
     "src/components/preview/DashboardPreview.test.tsx",
     "src/components/preview/sample.test.ts",
     "src/components/preview/sample.ts",
