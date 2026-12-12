@@ -7,14 +7,14 @@ import { todayInKorea } from '@/lib/analytics/dates'
 import { helperReach } from '@/lib/helperLink/connect'
 import { isPast } from '@/lib/kakao/when'
 import { loadClinicProfile, loadSignup } from '@/lib/storage/clinicProfile'
-import { claim, listKakaoDue, report, tickKakao } from '@/lib/storage/kakao'
+import { claim, listKakaoDue, loadKakao, report, tickKakao } from '@/lib/storage/kakao'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import { readViewKey } from '@/lib/supabase/viewKey'
 import type { Clinic } from '../panes/settings/model'
 import { openAskLane } from './askLane'
 import { startKakaoAuto, type KakaoAutoDeps, type KakaoAutoLocks } from './autoLoop'
 
-// 카톡알림 저절로 보내기(spec kakao-alimtalk REQ-11311 · REQ-11312, design.md 3-4, TASK-15). 앱 틀(AppShell)이 props 없이 늘 그린다.
+// 카톡알림 저절로 보내기(spec kakao-alimtalk REQ-11311 · REQ-11312 · AC-11326.2, design.md 3-4, TASK-15 · TASK-28). 앱 틀(AppShell)이 props 없이 늘 그린다.
 // 아무것도 그리지 않는다(보내는 중 표시 · 알림 · 오류 모두 없음 — 결과는 보낸 기록에만 보인다). 원장 · 데스크가 같은 일을 한다.
 // 차례 판단은 autoLoop, 도우미 통로는 askLane이고 여기서는 진짜 것에 잇기만 한다.
 // 파일 이름: 시험 kakaoAuto.test.ts가 보는 것은 autoLoop.ts다 — 대소문자만 다른 kakaoAuto.ts를 두면 윈도우에서 이 파일과 같은 파일로 풀린다
@@ -39,6 +39,7 @@ function browserDeps(): KakaoAutoDeps {
       const now = new Date()
       return (await listKakaoDue(todayInKorea(now))).some(({ state, dueAt }) => state === 'wait' && isPast(dueAt, now))
     },
+    hasTalk: async () => ((await loadKakao())?.templates ?? []).some(({ talk }) => talk !== null),
     clinic: clinicNow,
     claim: (pc) => claim(pc),
     report,

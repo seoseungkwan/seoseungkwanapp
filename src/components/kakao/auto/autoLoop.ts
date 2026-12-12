@@ -1,14 +1,14 @@
 import type { enterBackground, waitBackground, wantBackground } from '@/components/claim/bitLane'
 import { todayInKorea } from '@/lib/analytics/dates'
 import { compareVersions } from '@/lib/bridge/handshake'
-import { KAKAO_HELPER } from '@/lib/bridge/versions'
+import { KAKAO_HELPER, TALK_HELPER } from '@/lib/bridge/versions'
 import type { KakaoClaim } from '@/lib/storage/kakao'
 import type { BridgeState, HelloResult } from '@/types/bridge'
 import type { KakaoAsk, KakaoReplyOf, KakaoSettings } from '@/types/kakao'
 import { sendAsk, type Clinic } from '../panes/settings/model'
 import type { KakaoAnswer } from '../useKakaoHelper'
 
-// 카톡알림 저절로 돌기(spec kakao-alimtalk REQ-11311 · REQ-11312, design.md 3-4, TASK-15). 앱 틀 부품 KakaoAuto가 진짜 것에 이어 부른다.
+// 카톡알림 저절로 돌기(spec kakao-alimtalk REQ-11311 · REQ-11312 · AC-11326.2, design.md 3-4, TASK-15 · TASK-28). 앱 틀 부품 KakaoAuto가 진짜 것에 이어 부른다.
 // 모든 의원의 모든 화면에서 돌므로 할 일이 없으면 가볍게 끝낸다. 무엇이 실패해도 던지지 않고 다음 차례에 다시 본다.
 //
 // 한 차례(20초 뒤 처음, 그 뒤 1분마다. 앞 차례가 끝나지 않았으면 건너뜀):
@@ -17,6 +17,8 @@ import type { KakaoAnswer } from '../useKakaoHelper'
 //   3. 방식 'me' + 보내는 PC 있음 + 한도로 멈추지 않음 + 도우미에 닿는 브라우저일 때만 아래로 간다. 'rec'은 통로를 열지 않는다.
 //   4. 이 PC가 보내는 PC인지는 10분 기억한다(보내는 PC가 바뀌면 바로 다시 묻는다). 보내는 PC면 시각이 된 줄이 있는지 먼저 읽어 보고, 없으면 통로를 건드리지 않는다.
 //   5. 통로 차례(bitLane) → 브라우저 잠금(탭 하나만) → 도우미 판 · 열쇠 상태 → 차지 → 도우미 보내기 → 결과 적기를 줄이 없을 때까지 한 줄씩.
+//      솔라피 문구와 이은 줄은 카톡(talk), 아니면 문자(send)다(settings/model의 sendAsk). 도우미가 카톡을 모르는 판(0.23.0 미만)이면 이은 문구가 하나라도 있는 동안 쉰다 —
+//      어느 줄이 나올지는 차지해 봐야 알고, 차지한 줄은 되돌릴 수 없다.
 //
 // 화면이 통로를 쥐고 있으면: 보낼 줄이 있을 때(또는 이 PC가 보내는 PC인지 40분 넘게 못 봤을 때 — 1시간이면 '보내는 PC가 연결되지 않았어요'가 뜬다)만
 // wantBackground로 쉬는 화면이 비켜 주기를 바란다. 보내는 PC가 아닌 비트 PC에서는 바라지 않는다.
@@ -55,6 +57,8 @@ export type KakaoAutoDeps = {
   tick(pc: string | null): Promise<KakaoSettings | null>
   /** 보낼 시각이 된 대기 줄이 있나 */
   hasDue(): Promise<boolean>
+  /** 솔라피 문구와 이은 문구가 하나라도 있나. 도우미가 카톡을 모르는 판일 때만 묻는다. 못 읽으면 던진다 */
+  hasTalk(): Promise<boolean>
   /** 병원 이름 · 전화. 이름을 모르면 던진다 */
   clinic(): Promise<Clinic>
   claim(pc: string): Promise<KakaoClaim | null>
@@ -78,14 +82,14 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
   })
 }
 
-/** 이 PC가 보내는 PC인가. 모르면(통로를 못 씀) null */
-async function probe(lane: KakaoAutoLane, pc: string): Promise<Who | null> {
+/** 이 PC가 보내는 PC인가와 그 도우미가 카톡(talk)을 아는가. 모르면(통로를 못 씀) null */
+async function probe(lane: KakaoAutoLane, pc: string): Promise<{ who: Who; talk: boolean } | null> {
   const hello = await within(HELLO_MAX_MS, lane.hello())
   if (LOST.has(hello.state)) return null
-  if (hello.state !== 'ready' || hello.helperVersion === undefined || compareVersions(hello.helperVersion, KAKAO_HELPER) < 0) return 'none'
+  if (hello.state !== 'ready' || hello.helperVersion === undefined || compareVersions(hello.helperVersion, KAKAO_HELPER) < 0) return { who: 'none', talk: false }
   const status = await within(HELLO_MAX_MS, lane.ask({ do: 'status' }))
   if (!status.ok) return null
-  return status.reply.linked && status.reply.pcTag === pc ? 'me' : 'other'
+  return { who: status.reply.linked && status.reply.pcTag === pc ? 'me' : 'other', talk: compareVersions(hello.helperVersion, TALK_HELPER) >= 0 }
 }
 
 /** 돌기 시작한다. 돌려준 함수로 멈춘다(보내던 줄이 있으면 그 줄만 마친다) */
@@ -163,10 +167,16 @@ export function startKakaoAuto(deps: KakaoAutoDeps): () => void {
     if (leaving()) return
     const lane = deps.open()
     try {
-      const who = await probe(lane, pc)
-      if (who === null) restUntil = deps.now() + REST_MS
-      else known = { who, pc, at: deps.now() }
-      if (who === 'me' && due) await drain(lane, pc, leaving)
+      const found = await probe(lane, pc)
+      if (found === null) {
+        restUntil = deps.now() + REST_MS
+        return
+      }
+      known = { who: found.who, pc, at: deps.now() }
+      if (found.who !== 'me' || !due) return
+      // 도우미 판도 보내는 PC처럼 10분 기억한다. 그동안 새 판으로 바뀌면 다음에 물을 때 이어서 보낸다
+      if (!found.talk && (await deps.hasTalk())) restUntil = deps.now() + PROBE_MS
+      else await drain(lane, pc, leaving)
     } finally {
       lane.close()
     }

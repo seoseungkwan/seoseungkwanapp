@@ -14,7 +14,7 @@ import { KakaoAuto } from './KakaoAuto'
 // 저장 층 · 병원 정보 · 통로 입구(connectScreenBridge) · Worker만 가짜로 두고 진짜 잇기를 본다(한 차례 판단은 kakaoAuto.test.ts).
 // 진짜 Supabase · 도우미 · 솔라피에 붙지 않는다. 이름 · 차트번호 · 꼬리표는 모두 지어낸 것이다
 
-const storage = vi.hoisted(() => ({ tickKakao: vi.fn(), listKakaoDue: vi.fn(), claim: vi.fn(), report: vi.fn() }))
+const storage = vi.hoisted(() => ({ tickKakao: vi.fn(), listKakaoDue: vi.fn(), loadKakao: vi.fn(), claim: vi.fn(), report: vi.fn() }))
 vi.mock('@/lib/storage/kakao', () => storage)
 const clinic = vi.hoisted(() => ({ loadClinicProfile: vi.fn(), loadSignup: vi.fn() }))
 vi.mock('@/lib/storage/clinicProfile', () => clinic)
@@ -62,7 +62,10 @@ const CLAIM: KakaoClaim = { msg: { ...MSG, state: 'going' }, body: '{환자명}�
 const REPLY: Record<string, unknown> = {
   status: { do: 'status', linked: true, pcTag: PC, sender: '051-***-0000', test: '010-****-0000', sentToday: 0 },
   send: { do: 'send', sent: true, arrived: false, type: 'LMS', code: null },
+  talk: { do: 'talk', sent: true, arrived: true, type: 'ATA', code: null },
 }
+/** 이 PC 도우미의 판 */
+let version = '0.21.0'
 
 /** 가짜 Worker: 화면이 넘긴 스트림 표를 받으면 그 일의 답을 준다(reply가 거짓이면 죽은 Worker) */
 class FakeWorker extends EventTarget {
@@ -94,6 +97,7 @@ let cookie = ''
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW })
   cookie = ''
+  version = '0.21.0'
   FakeWorker.made = []
   FakeWorker.broken = false
   Object.defineProperty(document, 'cookie', { configurable: true, get: () => cookie, set: () => {} })
@@ -101,6 +105,7 @@ beforeEach(() => {
   vi.stubGlobal('Worker', FakeWorker)
   storage.tickKakao.mockResolvedValue(SETTINGS)
   storage.listKakaoDue.mockResolvedValueOnce([MSG]).mockResolvedValue([])
+  storage.loadKakao.mockResolvedValue({ settings: SETTINGS, templates: [{ id: 'pre', talk: null }] })
   storage.claim.mockResolvedValueOnce(CLAIM).mockResolvedValue(null)
   storage.report.mockResolvedValue(true)
   clinic.loadClinicProfile.mockResolvedValue({ displayName: '가나정형외과의원', phone: '0510000000' })
@@ -108,7 +113,7 @@ beforeEach(() => {
   let streams = 0
   stream.mockImplementation(async () => ({ id: `s${++streams}`, count: 1 }))
   sink.connectScreenBridge.mockImplementation(() => ({
-    hello: vi.fn(async () => ({ state: 'ready', helperVersion: '0.21.0', helperUpdateAvailable: false })),
+    hello: vi.fn(async () => ({ state: 'ready', helperVersion: version, helperUpdateAvailable: false })),
     call: vi.fn(),
     stream,
     close,
@@ -160,6 +165,25 @@ describe('KakaoAuto', () => {
     expect(close).toHaveBeenCalledTimes(1)
     expect(worker!.terminate).toHaveBeenCalledTimes(1)
     expect(container.innerHTML).toBe('')
+  })
+
+  it('AC-11326.2: 이은 문구의 줄은 카톡(talk)으로 보내고 ATA로 적는다. 이은 문구가 있는데 도우미가 0.23.0보다 낮으면 차지하지 않는다', async () => {
+    const talk = { channelId: 'KA01PF_fake', vars: { 이름: '환자명' }, title: null, sub: null }
+    storage.loadKakao.mockResolvedValue({ settings: SETTINGS, templates: [{ id: 'pre', talk: null }, { id: 'fu', talk }] })
+    storage.claim.mockReset().mockResolvedValueOnce({ ...CLAIM, solapiId: 'KA01TP_fake', talk }).mockResolvedValue(null)
+    storage.listKakaoDue.mockReset().mockResolvedValue([MSG])
+    const low = render(<KakaoAuto />)
+    await pass(START_MS)
+    expect(storage.claim).not.toHaveBeenCalled()
+    low.unmount()
+    version = '0.23.0'
+    render(<KakaoAuto />)
+    await pass(START_MS)
+    expect(stream.mock.calls.at(-1)).toEqual([
+      'contact.targets',
+      { kind: 'kakao', from: '2026-12-14', to: '2026-12-14', ask: { do: 'talk', id: ID, channel: 'KA01PF_fake', template: 'KA01TP_fake', vars: [['이름', '{환자명}']], name: '김하늘' } },
+    ])
+    expect(storage.report).toHaveBeenCalledExactlyOnceWith(ID, PC, { sent: true, arrived: true, type: 'ATA', code: null })
   })
 
   it('AC-11312.5: 시각이 안 된 줄 · 보내지 않기 줄만 있으면 차지하지 않는다', async () => {
