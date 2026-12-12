@@ -12,6 +12,7 @@ import { addDays, compareYmd, todayInKorea } from '@/lib/analytics/dates'
 import type { BoardTotals } from '@/lib/analytics/board'
 import { NO_STAY_CODES, type StayCodes } from '@/lib/analytics/board/stays'
 import { uisCapsOf } from '@/lib/analytics/uisCaps'
+import { onSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { addDoctorLine, readDoctorLines, removeDoctorLine } from '@/lib/storage/doctorLines'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { saveInjWeeks } from '@/lib/storage/injWeeks'
@@ -33,7 +34,7 @@ import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
 import { useGroupPick } from './board/groupPick'
 import { PeriodLine } from './board/PeriodLine'
-import { boardPeriod, DEFAULT_PICK, periodChoices, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
+import { boardPeriod, DEFAULT_PICK, periodChoices, savedSales, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
 import { StatsBoard } from './board/StatsBoard'
@@ -383,8 +384,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const wide = useWideDays(today, data.revision)
   const [revenueSyncs, setRevenueSyncs] = useState(0) // 비트 매출 읽기(sync)가 끝난 횟수(AC-6102.6)
   const goals = useStatsGoals(today, data.revision + revenueSyncs)
-  // 비트 PC가 아니면(확장 없음·휴대폰·연결 전) call이 없어 저장된 매출만 읽는다(AC-4108.7)
-  const revenue = useStatsRevenue({ range, today, lastDay, call: state === 'ready' ? revenueDays : null, helperVersion })
   const uisPeriods = useUisPeriods(uis ? range.current : null, data.revision) ?? UIS_READING
   const report = useReport()
   const { notice, say } = useShortNotice()
@@ -421,6 +420,39 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const [loadedOn, setLoadedOn] = useState<string | null>(null)
   const readOnly = useReadOnly()
   const desk = useDesk()
+  // 이 기기에서 비트를 불러올 수 있음: 연결 ready · 보는 중 아님 · 의사랑 아님
+  const loadable = state === 'ready' && !readOnly && !uis
+  // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
+  const unloadable = readOnly || (state !== 'ready' && state !== 'connecting')
+  // 통째 저장본(AC-4204.1 · AC-10006.1 · saved-first AC-12701.1): 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
+  // 비트 PC(loadable)도 [이 기간 불러오기]를 누르기 전에는 이것으로 그린다. 연결 확인 중이면 아직 모르니 읽지 않는다.
+  // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
+  const snapOn = (unloadable || loadable) && !uis && loads === 0 && clinic.state === 'ready'
+  const snapBit = loads > 0 && !uis && !readOnly
+  const want = useMemo(() => wantOf(pick, today), [pick, today])
+  // 비트 PC에서 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
+  const snap = useSavedSnapshot(snapOn || snapBit, want, today)
+  const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
+  // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
+  const snapReady = snapOn ? snapKey : null
+  const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
+  // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
+  const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
+  const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
+  // 매출도 기간 글과 같은 날까지만 센다(saved-first AC-12701.5): 저장본 최근 12달 · 올해 누적은 지난달 말일에 끝난다
+  const sales = useMemo(() => (savedAt === null ? { range, lastDay } : savedSales(pick, period)), [savedAt, range, lastDay, pick, period])
+  // 비트 PC가 아니면(확장 없음·휴대폰·연결 전) call이 없어 저장된 매출만 읽는다(AC-4108.7)
+  const revenue = useStatsRevenue({ range: sales.range, today, lastDay: sales.lastDay, call: state === 'ready' ? revenueDays : null, helperVersion })
+  // 저절로 올리기가 새로 저장하면 저장본(useSavedSnapshot)과 함께 날 숫자 · 매출도 다시 읽어 같은 날까지 보인다(saved-first AC-12702.3)
+  const rereadDays = data.reread
+  const rereadSales = revenue.reread
+  useEffect(() => {
+    if (!snapOn) return
+    return onSnapshotsSaved(() => {
+      rereadDays()
+      rereadSales()
+    })
+  }, [snapOn, rereadDays, rereadSales])
   // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
   // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
   // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
@@ -442,25 +474,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     },
   })
   const uisNumbers = uisMerged.numbers
-  // 이 기기에서 비트를 불러올 수 있음: 연결 ready · 보는 중 아님 · 의사랑 아님
-  const loadable = state === 'ready' && !readOnly && !uis
-  // 이 기기에서 비트를 불러올 수 없음이 정해짐(AC-10006.1). 연결 확인 중(connecting)은 아직 모른다
-  const unloadable = readOnly || (state !== 'ready' && state !== 'connecting')
-  // 통째 저장본(AC-4204.1 · AC-10006.1 · saved-first AC-12701.1): 비트 의원(병원 정보를 다 읽음) · 이 창에서 안 불러옴일 때 고른 열쇠와 'all'을 읽는다.
-  // 비트 PC(loadable)도 [이 기간 불러오기]를 누르기 전에는 이것으로 그린다. 연결 확인 중이면 아직 모르니 읽지 않는다.
-  // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
-  const snapOn = (unloadable || loadable) && !uis && loads === 0 && clinic.state === 'ready'
-  const snapBit = loads > 0 && !uis && !readOnly
-  const want = useMemo(() => wantOf(pick, today), [pick, today])
-  // 비트 PC에서 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
-  const snap = useSavedSnapshot(snapOn || snapBit, want, today)
-  const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
-  // 저장본으로 그리는 칸(비트 칸 · 처방별 · 확인 필요 · 상자)은 불러오지 않았을 때만
-  const snapReady = snapOn ? snapKey : null
-  const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
-  // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
-  const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
-  const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
   // 합친 자료가 보는 범위를 얼마나 덮나(uis-merge design.md §5-1): 칸 표 · 접기(state ok) · 기간 줄 상태. 합친 적이 없으면 빈 덮개로 센다
   const uisCaps = useMemo(
     () => uisCapsOf({ coverage: uisNumbers?.coverage ?? NO_COVERAGE, range: period.range, lastDay, periodName: period.name }),
@@ -549,8 +562,8 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     days: data.input?.days ?? null,
     wide,
     revenue: revenueShown,
-    range,
-    lastDay,
+    range: sales.range,
+    lastDay: sales.lastDay,
     groups,
     sunap: sunapShown,
     calendar,

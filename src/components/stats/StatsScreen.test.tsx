@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BoardTotals } from '@/lib/analytics/board'
+import { eachDay } from '@/lib/analytics/dates'
 import { MIN_HELPER } from '@/lib/bridge/versions'
 import { loadAdCosts, loadDoctorGoals, loadGroupGoals, readPeerMedians } from '@/lib/storage/boardTables'
 import { listAllDay, listAppts, listCalendarCounts, listCalendarSlots, loadCalendarSettings } from '@/lib/storage/calendar'
@@ -13,6 +14,7 @@ import { loadGoal, saveGoal } from '@/lib/storage/goals'
 import { readInjGroupChoice } from '@/lib/storage/injGroup'
 import { readInjWeeks, saveInjWeeks } from '@/lib/storage/injWeeks'
 import { loadInventory } from '@/lib/storage/inventory'
+import { tellSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import { readReportTemplates } from '@/lib/storage/reportTemplates'
 import { readRxPicks } from '@/lib/storage/rxPicks'
 import { readSnapshotMarks, readSnapshots, saveSnapshots } from '@/lib/storage/snapshots'
@@ -837,6 +839,52 @@ describe('AC-10040 비트 PC 불러오기 전 보고 탭 저장본', () => {
     await openBitPc()
     await waitFor(() => expect(pageText()).toContain('11월 11일까지 숫자'))
     expect(pageText()).not.toContain('웹앱을 열면 새로 저장돼요')
+  }, 30_000)
+
+  // 하루 100만 원씩 어제(11/12)까지 저장된 매출
+  const salesRow = (date: string) => ({
+    date, visits: 10, newPatients: 1, returnVisits: 9, total: 1_000_000, insurer: 700_000, noncovered: 0, copay: 300_000, otherTotal: 0, cash: 0, card: 300_000, transfer: 0,
+    receivableIn: 0, unconfirmed: false, splitUnconfirmed: false, payUnconfirmed: false, dayCodes: true,
+  })
+  const savedSalesDays = () =>
+    revenueStore.loadDays.mockImplementation(async (span: { from: string; to: string }) => eachDay(span).filter((day) => day <= '2026-11-12').map(salesRow))
+  const savedRows = (key: SavedSnapshotRow['key'], span: SavedSnapshotRow['span']): SavedSnapshotRow[] => [
+    { ...Q30_ROWS[0]!, key, asOf: span.to, span } as SavedSnapshotRow,
+    boardRow(key, span, EMPTY_TOTALS),
+  ]
+
+  it.each([
+    ['ytd', 'ytd', { from: '2026-01-01', to: '2026-10-31', prevFrom: '2025-01-01', prevTo: '2025-10-31' }, '1/1–10/31', '3억 400만'], // 304일
+    ['q12m', 'q12m', { from: '2025-12-01', to: '2026-10-31', prevFrom: '2024-12-01', prevTo: '2025-11-30' }, '12/1–10/31', '3억 3,500만'], // 335일
+  ] as const)('AC-12701.5: 저장본으로 그린 %s는 기간 글과 매출이 같은 날(지난달 말일)까지다', async (pick, key, span, text, total) => {
+    savedSalesDays()
+    vi.mocked(readSnapshots).mockResolvedValue(savedRows(key, span))
+    await openBitPc()
+    fireEvent.change(periodSelect(), { target: { value: pick } })
+    await waitFor(() => expect(readSnapshots).toHaveBeenLastCalledWith([key, 'all']))
+    await waitFor(() => expect(pageText()).toContain(text))
+    await waitFor(() => expect(revenueStore.codeTotals).toHaveBeenLastCalledWith({ from: span.from, to: span.to }))
+    showTab('매출')
+    await waitFor(() => expect(document.getElementById('stats-c1')!.textContent).toContain(total))
+  }, 30_000)
+
+  it('AC-12702.3: 저장본으로 그리는 중 신호가 오면 날 숫자와 매출도 다시 읽고, 이 창에서 불러온 뒤에는 다시 읽지 않는다', async () => {
+    vi.mocked(readSnapshots).mockResolvedValue([...Q30_ROWS, ...MONTH_ROWS])
+    const port = await openBitPc()
+    await waitFor(() => expect(pageText()).toContain('비트 PC 저장본 11/13 08:52'))
+    const counts = () => [vi.mocked(readSnapshots).mock.calls.length, vi.mocked(readCoverage).mock.calls.length, revenueStore.codeTotals.mock.calls.length] as const
+    await waitFor(() => expect(Math.min(...counts())).toBeGreaterThan(0))
+    const [snaps, days, sales] = counts()
+    act(() => tellSnapshotsSaved())
+    await waitFor(() => expect(counts()).toEqual([snaps + 1, days + 1, sales + 1]))
+    fireEvent.click(loadButton())
+    finishStream(port)
+    await waitFor(() => expect(pageText()).toMatch(/이 창에 불러왔어요 · 오늘 \d\d:\d\d/))
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))))
+    const loaded = counts()
+    act(() => tellSnapshotsSaved())
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))))
+    expect(counts().slice(1)).toEqual(loaded.slice(1))
   }, 30_000)
 
   it('AC-10040.3: [이 기간 불러오기]로 불러와도 저장본을 다시 읽지 않고 이미 읽은 줄로 기간 고르기 저장본에 있는 달을 채운다', async () => {

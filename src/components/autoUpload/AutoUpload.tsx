@@ -123,7 +123,24 @@ async function sessionUserId(): Promise<string | null> {
   }
 }
 
-async function startUpload(signal: AbortSignal, today: string, again: boolean): Promise<RunEnd> {
+/** 저장 함수 넷 가운데 하나라도 성공하면 saved를 부른다(spec saved-first AC-12702.1). 나머지는 그대로다 */
+function noting(access: UploadAccess, saved: () => void): UploadAccess {
+  const note = async <T,>(work: Promise<T>): Promise<T> => {
+    const done = await work
+    saved()
+    return done
+  }
+  const { saveSnapshots } = access
+  return {
+    ...access,
+    saveRevenue: (range, result) => note(access.saveRevenue(range, result)),
+    saveStats: (input) => note(access.saveStats(input)),
+    saveInjWeeks: (rows) => note(access.saveInjWeeks(rows)),
+    ...(saveSnapshots === undefined ? {} : { saveSnapshots: (rows) => note(saveSnapshots(rows)) }),
+  }
+}
+
+async function startUpload(signal: AbortSignal, today: string, again: boolean, saved: () => void): Promise<RunEnd> {
   if (readViewKey(document.cookie) !== null) return 'ended'
   // 확장이 있거나 크롬 허용이 이미 된(granted) PC만 돈다. 뒤에서는 크롬 묻는 창을 띄우지 않는다(spec helper-direct AC-10804.5)
   if (!(await canReachHelper())) return 'ended'
@@ -135,7 +152,7 @@ async function startUpload(signal: AbortSignal, today: string, again: boolean): 
   const snapMode = snapModeOf(userId)
   if (signal.aborted) return 'ended'
   return runUpload({
-    access: picked.access,
+    access: noting(picked.access, saved),
     plan: picked.plan,
     readGroups: readGroupsWithPicks,
     open: () => {
@@ -195,13 +212,16 @@ export function AutoUpload(): null {
       ranDay = today
       cut = false
       running = true
-      startUpload(controller.signal, today, sameDayAgain)
+      let wrote = false
+      startUpload(controller.signal, today, sameDayAgain, () => {
+        wrote = true
+      })
         .catch((): RunEnd => 'ended')
         .then((end) => {
           running = false
           if (controller.signal.aborted) return
-          // 열려 있는 통계 화면이 방금 저장한 숫자로 바뀌게 한다(spec saved-first AC-12702.1)
-          tellSnapshotsSaved()
+          // 저장한 것이 있으면 열려 있는 통계 화면이 방금 저장한 숫자로 바뀌게 한다(spec saved-first AC-12702.1)
+          if (wrote) tellSnapshotsSaved()
           if (end !== 'lane-busy') {
             releaseWant()
             cut = end === 'more' || document.visibilityState !== 'visible'

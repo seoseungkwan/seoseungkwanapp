@@ -6,10 +6,10 @@
 Phase 1 — TASK-1, TASK-2
 
 ## TASK-1: 비트 PC 저장본 켜기
-- REQ: REQ-12701
-- AC: AC-12701.1, AC-12701.2, AC-12701.3, AC-12701.4
-- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
-- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx
+- REQ: REQ-12701, REQ-12702
+- AC: AC-12701.1, AC-12701.2, AC-12701.3, AC-12701.4, AC-12701.5, AC-12702.3
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx, src/components/stats/board/periods.ts, src/components/stats/board/periods.test.ts
+- Tests: src/components/stats/StatsScreen.test.tsx, src/components/stats/viewMode.test.tsx, src/components/stats/board/periods.test.ts
 - TDD: required
 
 ## TASK-2: 저절로 올리기 끝 신호로 다시 읽기
