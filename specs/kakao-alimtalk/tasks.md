@@ -149,3 +149,11 @@
 - Tests: src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.test.tsx, src/components/patients/RecallTool.test.tsx
 - TDD: required — 지난 줄은 `시험 · 환자에게 안 나감`, 앞으로의 줄은 `시험 대기`, 칩은 노랑(초록 아님), 단추 위에 환자에게 안 나간다는 글이 두 방식 모두에 있다. 어디에도 `에 보냄` · `저절로 나가`가 없다
 - 차례: 2026-12-12 운영 뒤 사용자 물음으로 고침
+
+## TASK-19: 보낼 카톡 날짜 고르기 (오실 날)
+- REQ: REQ-11302
+- AC: AC-11302.1, AC-11302.2, AC-11302.7, AC-11302.8
+- Files: src/lib/kakao/view.ts, src/lib/kakao/view.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/components/kakao/useKakao.ts, src/components/kakao/useKakao.test.ts, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/panes/WaitPane.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/kakao/panes/DayPick.tsx, src/components/kakao/panes/DayPick.test.tsx
+- Tests: src/lib/kakao/view.test.ts, src/lib/storage/kakao.test.ts, src/components/kakao/useKakao.test.ts, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/kakao/panes/DayPick.test.tsx
+- TDD: required — 시안 `?s=wait|waitday|waitnone` 글 그대로, 처음 날이 저절로 넘어감, 먼 날 읽기 · 실패 · 늦은 답, 지난 날은 고를 수 없음
+- 차례: TASK-18 뒤

@@ -59,7 +59,7 @@ const DUE: KakaoMsg[] = [
     apptId: null,
   },
 ]
-const LOADED: KakaoLoaded = { settings: SETTINGS, templates: [...DEFAULT_TEMPLATES], due: DUE, done: 30, usual: null, now: NOW, version: 3 }
+const LOADED: KakaoLoaded = { settings: SETTINGS, templates: [...DEFAULT_TEMPLATES], due: DUE, until: '2026-12-21', done: 30, usual: null, now: NOW, version: 3 }
 const refresh = vi.fn(async () => {})
 const setSettings = vi.fn()
 const putTemplate = vi.fn()
@@ -201,12 +201,14 @@ describe('AC-11301.2 판이 받는 값', () => {
       settings: SETTINGS,
       templates: LOADED.templates,
       due: DUE,
+      until: '2026-12-21',
       done: 30,
       usual: null,
       now: NOW,
       clinic,
       helper: HELPER,
       refresh,
+      logHref: '/kakao?s=log',
       todayLogHref: '/kakao?s=log&p=today',
     })
   })

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
-import { countDone, waitGroups } from '@/lib/kakao/view'
+import { countDone, waitDay } from '@/lib/kakao/view'
 import { listKakaoDue, listKakaoLog, loadKakao, startKakao, tickKakao } from '@/lib/storage/kakao'
 import type { KakaoMsg, KakaoSettings, KakaoTemplate } from '@/types/kakao'
 
@@ -13,15 +13,17 @@ import type { KakaoMsg, KakaoSettings, KakaoTemplate } from '@/types/kakao'
 
 export const KAKAO_POLL_MS = 60_000
 const NEAR_DAYS = 7
-/** 앞 7일에 보낼 것이 없을 때 '가장 가까운 날'을 찾는 끝 — 예약 탭이 받는 1년 + 전날 안내 */
+/** 앞 7일에 보낼 것이 없을 때 처음 보일 오실 날을 찾는 끝 — 예약 탭이 받는 1년 + 전날 안내 */
 const FAR_DAYS = 366
 
 export type KakaoLoaded = {
   settings: KakaoSettings
   /** 문구(sort 차례) */
   templates: KakaoTemplate[]
-  /** 오늘부터의 대기 · 보내는 중 · 보내지 않기 줄(lib/kakao/view의 waitGroups · waitTiles에 그대로 넘긴다) */
+  /** 오늘부터 until까지 보낼 대기 · 보내는 중 · 보내지 않기 줄(lib/kakao/view의 waitDay · waitGroups · waitTiles에 그대로 넘긴다) */
   due: KakaoMsg[]
+  /** due를 읽은 끝 날. 오실 날이 이보다 멀면 그날 줄은 다 있지 않다 */
+  until: string
   /** 오늘 기록한 수(하루 한도에 드는 줄) */
   done: number
   /** 지난 7일 하루 평균(반올림). 오늘 한도로 멈췄을 때만 읽고 아니면 null */
@@ -71,7 +73,9 @@ export function useKakao(desk: boolean): KakaoData {
       }
       const [kakao, near, log] = await Promise.all([loadKakao(), listKakaoDue(addDays(today, NEAR_DAYS)), listKakaoLog(today, today)])
       if (kakao === null) throw new Error('kakao settings missing')
-      const due = waitGroups(near, null, now).length > 0 ? near : await listKakaoDue(addDays(today, FAR_DAYS))
+      const enough = waitDay(near, now) !== null
+      const until = addDays(today, enough ? NEAR_DAYS : FAR_DAYS)
+      const due = enough ? near : await listKakaoDue(until)
       const { pausedDay, resumedDay } = kakao.settings
       let usual: number | null = null
       if (pausedDay === today && resumedDay !== today) {
@@ -86,7 +90,7 @@ export function useKakao(desk: boolean): KakaoData {
       const next = markOf([...due, ...log])
       const changed = next !== mark.current
       mark.current = next
-      setData((before) => ({ ...kakao, due, done: countDone(log, today), usual, now, version: (before?.version ?? 0) + (changed ? 1 : 0) }))
+      setData((before) => ({ ...kakao, due, until, done: countDone(log, today), usual, now, version: (before?.version ?? 0) + (changed ? 1 : 0) }))
     } catch {
       if (mine === flow.current) setEmpty('failed')
     } finally {

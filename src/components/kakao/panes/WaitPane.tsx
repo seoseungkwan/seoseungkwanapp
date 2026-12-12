@@ -1,30 +1,33 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
-import { todayInKorea } from '@/lib/analytics/dates'
+import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
 import { fillTemplate, templateValues } from '@/lib/kakao/template'
-import { maskName, waitGroups, waitTiles, whoView, type KakaoTile } from '@/lib/kakao/view'
-import { resume, skip } from '@/lib/storage/kakao'
+import { maskName, waitDay, waitGroups, waitTiles, whoView, type KakaoTile } from '@/lib/kakao/view'
+import { listKakaoDue, resume, skip } from '@/lib/storage/kakao'
 import type { ErrorCode } from '@/types/errors'
 import type { KakaoMsg, KakaoSettings, KakaoTemplate } from '@/types/kakao'
 import { WaitRows } from '../rows/WaitRows'
 import { TalkBubble } from '../TalkBubble'
 import type { KakaoHelper } from '../useKakaoHelper'
+import { DayPick } from './DayPick'
 
-// 안 탭 '보낼 카톡'(spec kakao-alimtalk REQ-11302 · AC-11303.2 · AC-11303.3, 시안 ?s=wait|pcoff|limit). 제목 · 안 탭 · 시험 중 띠는 KakaoScreen이 그린다.
+// 안 탭 '보낼 카톡'(spec kakao-alimtalk REQ-11302 · AC-11303.2 · AC-11303.3, 시안 ?s=wait|waitday|waitnone|pcoff|limit). 오실 날 하루를 본다(design.md 9절 16). 제목 · 안 탭 · 시험 중 띠는 KakaoScreen이 그린다.
 // 환자 줄은 ../rows/WaitRows(울타리 안)가 그리고, 저장(보내지 않기 · 이어서 보내기)은 여기서 lib/storage/kakao를 부른 뒤 다시 읽는다.
 // 신환 번호는 이 PC 도우미(keep)에만 간다 — 서버 · 상태 · 주소에 두지 않는다. 넣을 수 있는 곳은 보내는 PC뿐이다(design.md 9절 7)
 export type WaitPaneProps = {
   desk: boolean
   settings: KakaoSettings
   templates: KakaoTemplate[]
-  /** 대기 · 보내는 중 · 보내지 않기 줄. lib/kakao/view의 waitGroups · waitTiles에 그대로 넘긴다 */
+  /** until까지 보낼 대기 · 보내는 중 · 보내지 않기 줄 */
   due: KakaoMsg[]
+  /** due를 읽은 끝 날. 오실 날이 이보다 멀면 그날 줄을 여기서 따로 읽는다 */
+  until: string
   /** 오늘 기록한 수 */
   done: number
   /** '평소에는 하루 {n}건쯤이에요'의 수. 오늘 한도로 멈췄을 때만 있다 */
@@ -36,20 +39,33 @@ export type WaitPaneProps = {
   helper: KakaoHelper
   /** 저장한 뒤 다시 읽는다(실패해도 던지지 않음) */
   refresh(): Promise<void>
+  /** '지난 카톡은 보낸 기록에서 보기'가 가는 곳 */
+  logHref: string
   /** [오늘 목록 보기]가 가는 곳 — 보낸 기록을 오늘로 연다 */
   todayLogHref: string
 }
 
-const EMPTY = '보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.'
+const EMPTY = '이 날은 보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.'
+const EMPTY_TODAY = '오늘 오실 분께 보낼 카톡이 더 없어요. 지난 것은 보낸 기록에 있어요.'
 const FIRST_ROWS = 4
 const HOUR_MS = 3_600_000
 const MORE = `${ds.textButton.replace('text-body', 'text-small')} mt-2 justify-self-start px-5`
 
-export function WaitPane({ settings, templates, due, done, usual, now, clinic, helper, refresh, todayLogHref }: WaitPaneProps) {
-  const { phones, link, ask } = helper
+export function WaitPane({ settings, templates, due, until, done, usual, now, clinic, helper, refresh, logHref, todayLogHref }: WaitPaneProps) {
+  const { phones, link, ask, look } = helper
   const today = todayInKorea(now)
-  const groups = useMemo(() => waitGroups(due, phones, now), [due, phones, now])
-  const tiles = useMemo(() => waitTiles({ msgs: due, phones, done, settings, now }), [due, phones, done, settings, now])
+  // 사람이 고른 오실 날. 고르지 않았거나 그날이 지났으면 처음 날을 따라간다
+  const [chosen, setChosen] = useState<string | null>(null)
+  const home = waitDay(due, now) ?? addDays(today, 1)
+  const day = chosen !== null && chosen >= today ? chosen : home
+  const far = useFarDay(day > until ? day : null, now)
+  // 앞 7일 줄의 가린 번호는 KakaoScreen이 이미 찾는다
+  useEffect(() => {
+    if (far.rows) look(far.rows)
+  }, [look, far.rows])
+  const msgs = day > until ? far.rows : due
+  const groups = useMemo(() => waitGroups(msgs ?? [], phones, now, day), [msgs, phones, now, day])
+  const tiles = useMemo(() => waitTiles({ msgs: msgs ?? [], phones, done, settings, now, day }), [msgs, phones, done, settings, now, day])
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const { busy, failed, setFailed, run } = useRowSave()
@@ -76,13 +92,29 @@ export function WaitPane({ settings, templates, due, done, usual, now, clinic, h
     <section aria-label="보낼 카톡" className="grid gap-4">
       <PcOff settings={settings} now={now} />
       {settings.pausedDay === today && settings.resumedDay !== today && <Paused limit={settings.dayLimit} usual={usual} todayLogHref={todayLogHref} refresh={refresh} />}
-      <div className="grid grid-cols-4 gap-3">
-        {tiles.map((tile) => (
-          <Tile key={tile.sub} tile={tile} />
-        ))}
-      </div>
-      {picked === undefined ? (
-        <p className="text-body text-muted">{EMPTY}</p>
+      <DayPick today={today} day={day} home={home} onPick={(next) => setChosen(next === home ? null : next)} logHref={logHref} />
+      {picked !== undefined && (
+        <div className="grid grid-cols-4 gap-3">
+          {tiles.map((tile) => (
+            <Tile key={tile.sub} tile={tile} />
+          ))}
+        </div>
+      )}
+      {msgs === null ? (
+        far.failed ? (
+          <div className="grid justify-items-start gap-3">
+            <ErrorCard code="E-KAKAO-READ" />
+            <button type="button" className={ds.button.secondary} onClick={far.retry}>
+              다시 불러오기
+            </button>
+          </div>
+        ) : (
+          <p role="status" className="text-body text-muted">
+            보낼 카톡을 불러오는 중이에요
+          </p>
+        )
+      ) : picked === undefined ? (
+        <p className="text-body text-muted">{day === today ? EMPTY_TODAY : EMPTY}</p>
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)_18.75rem] items-start gap-6">
           <div className="grid min-w-0 gap-6">
@@ -121,6 +153,38 @@ export function WaitPane({ settings, templates, due, done, usual, now, clinic, h
       )}
     </section>
   )
+}
+
+/** 앞 7일보다 먼 오실 날의 줄(null = 읽을 것 없음). 화면을 다시 읽을 때(now)마다 앞 표를 둔 채 다시 읽고, 다른 날의 늦은 답은 버린다(AC-11302.8) */
+function useFarDay(day: string | null, now: Date): { rows: KakaoMsg[] | null; failed: boolean; retry(): void } {
+  const [read, setRead] = useState<{ day: string | null; rows: KakaoMsg[] | null }>({ day: null, rows: null })
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    if (day === null) return
+    let live = true
+    listKakaoDue(day, day).then(
+      (rows) => {
+        if (live) setRead({ day, rows })
+      },
+      () => {
+        if (live) setRead((before) => (before.day === day && before.rows !== null ? before : { day, rows: null }))
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [day, now, tries])
+  // 그날을 떠나면 비운다: 나중에 다시 고르면 옛 표 · 옛 빈 날이 아니라 새로 읽은 것을 보인다
+  useEffect(() => () => setRead({ day: null, rows: null }), [day])
+  const mine = day !== null && read.day === day
+  return {
+    rows: mine ? read.rows : null,
+    failed: mine && read.rows === null,
+    retry: () => {
+      setRead({ day: null, rows: null })
+      setTries((n) => n + 1)
+    },
+  }
 }
 
 /** 줄마다 저장: 답을 기다리는 줄은 다시 부르지 않고, 안 되면 E-KAKAO-SAVE를 그 줄에 남긴다 */
