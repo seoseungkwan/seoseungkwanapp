@@ -122,7 +122,7 @@ function BitSource({ list, onRetry }: { list: BitCatalogList; onRetry: () => voi
         title={OLD_HELPER.title}
         text={OLD_HELPER.text}
         action={
-          <Link href="/claim/setup" className={ds.button.secondarySmall}>
+          <Link href="/claim/setup" className={`${ds.button.secondarySmall} no-underline`}>
             <Icon name="monitor" size={14} />
             비트 PC 연결
           </Link>

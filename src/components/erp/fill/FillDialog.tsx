@@ -139,7 +139,7 @@ export function FillDialog({ list, hospital, gate, helloError, call, onRetry, on
       actions = [
         close(false),
         why.setup && (
-          <Link key="setup" href="/claim/setup" className={look.button}>
+          <Link key="setup" href="/claim/setup" className={`${look.button} no-underline`}>
             <Icon name="monitor" />
             도우미 받기
           </Link>
