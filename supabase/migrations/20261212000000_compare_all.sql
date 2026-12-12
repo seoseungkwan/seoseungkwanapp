@@ -5,9 +5,9 @@
 -- 실행: 운영자가 Supabase 관리 화면 → SQL Editor에 이 파일 전체를 붙여 한 번 실행한다(앱은 실행하지 않는다).
 -- 먼저 20261028000000_auth.sql(hospitals·admins)·20261103000000_rx_picks.sql(stats_rx_picks)·20261117010000_calendar.sql(calendar_appts)·
 -- 20261121000000_staff.sql(staff_*)·20261121100000_inventory.sql(inventory_items)·20261124000000_admin_view.sql(admin_rows)·
--- 20261204000000_stats_snapshots.sql(stats_snapshots)·20261206000000_stats_board.sql(board 칸·stats_ad_costs·stats_doctor_goals·
--- stats_group_goals)이 들어가 있어야 한다(그 앞 모든 migration도). 표·칸·정책·트리거·색인과 다른 함수(my_hospital_id()·admin_rows·
--- admin_uis_rows·admin_calendar_rows 등)는 만들지도 바꾸지도 않는다.
+-- 20261126000000_google_link.sql(calendar_appts.g_moved)·20261204000000_stats_snapshots.sql(stats_snapshots)·
+-- 20261206000000_stats_board.sql(board 칸·stats_ad_costs·stats_doctor_goals·stats_group_goals)이 들어가 있어야 한다(그 앞 모든 migration도).
+-- 표·칸·정책·트리거·색인과 다른 함수(my_hospital_id()·admin_rows·admin_uis_rows·admin_calendar_rows 등)는 만들지도 바꾸지도 않는다.
 -- 두 번 붙여 넣어도 그대로다(함수 셋을 같은 글로 바꿔 쓰고, 권한은 거두고 다시 준다. 저장된 줄은 하나도 건드리지 않는다).
 -- 관문: 이 파일을 먼저 붙여 넣고 그다음 사이트에 올린다(없으면 의원 비교의 새 화면만 '자료를 읽지 못했습니다'가 되고 다른 화면은
 -- 그대로다. 이 파일만 먼저 붙인 동안에도 옛 사이트는 새 함수를 부르지 않아 그대로 돈다).
@@ -245,13 +245,14 @@ begin
         from public.stats_rx_picks p where p.hospital_id = any (v_ids)
        order by p.hospital_id, p.pick_order, p.code;
   elsif p_kind = 'appt_days' then
-    -- 예약은 건수만(이름·차트번호·메모·시행자 없음). moved = 날이나 시각을 옮긴 예약(처음 자리가 있음)
+    -- 예약은 건수만(이름·차트번호·메모·시행자 없음). moved = 날짜를 바꾼 예약: 처음 자리가 있거나 구글에서 변경 색이 됨(둘 다여도 한 번 —
+    -- 통계 탭이 '변경'을 세는 lib/calendar/counts.ts isMoved와 같은 판단)
     return query
       select a.hospital_id, jsonb_build_object('day', a.day, 'kind_id', a.kind_id, 'kind_name', a.kind_name, 'status', a.status,
-                                               'auto', a.auto, 'moved', a.orig_day is not null, 'n', count(*))
+                                               'auto', a.auto, 'moved', a.orig_day is not null or a.g_moved, 'n', count(*))
         from public.calendar_appts a where a.hospital_id = any (v_ids) and a.day between p_from and p_to
-       group by a.hospital_id, a.day, a.kind_id, a.kind_name, a.status, a.auto, a.orig_day is not null
-       order by a.hospital_id, a.day, a.kind_id, a.kind_name, a.status, a.auto, a.orig_day is not null;
+       group by a.hospital_id, a.day, a.kind_id, a.kind_name, a.status, a.auto, a.orig_day is not null or a.g_moved
+       order by a.hospital_id, a.day, a.kind_id, a.kind_name, a.status, a.auto, a.orig_day is not null or a.g_moved;
   elsif p_kind = 'ad_costs' then
     return query
       select c.hospital_id, jsonb_build_object('month', c.month, 'amount', c.amount)
