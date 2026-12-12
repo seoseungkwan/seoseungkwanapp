@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useReadOnly } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
 import type { ParkingBridge, ScreenBridge, WokeResult, WorkerLike } from '@/lib/bridge/workerSink'
-import { helperLinkKind, startHelper, type HelperLinkKind, type OpenedHelper } from '@/lib/helperLink/connect'
+import { helperLinkKind, startHelper, type HelperLinkKind, type HelperRoute, type OpenedHelper } from '@/lib/helperLink/connect'
 import { queryLoopback } from '@/lib/helperLink/loopback'
 import type { BridgeState, HelloResult, Progress, SmallCommand } from '@/types/bridge'
 import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
@@ -30,6 +30,7 @@ import { enterScreen, leaveScreen, lendScreenCall, wantsLane } from './bitLane'
 // allowPrompt(비트 PC 연결 화면만 참)면 허용이 prompt일 때 창구를 열어 크롬이 묻게 하고(asking), 창구가 열리지 못해 도우미 없음(no-helper)이
 // 왔는데 허용이 아직 prompt·denied면(묻는 창에서 막았거나 닫음) 크롬에서 막힘(not-allowed)으로 보인다. 다른 화면(청구 등)은 묻지 않는다.
 // link = 이 브라우저가 붙는 길(확장이 있거나 허용을 물을 길이 없으면 extension). 서버 그림은 늘 extension이다(맞물림 어긋남 없음)
+// route 'direct'(ERP 마감 탭만, spec erp-tab AC-11402.4)면 확장이 있어도 늘 창구로 잇는다. 안 주면 지금 길 그대로다
 
 export type UseBridge = {
   state: BridgeState
@@ -54,6 +55,7 @@ export type UseBridge = {
 // 붙는 길은 이 브라우저가 정한다(사는 동안 바뀌지 않는다). 서버에서 그릴 때는 extension
 const noSubscribe = () => () => {}
 const linkNow = () => helperLinkKind()
+const directLinkNow = () => helperLinkKind(undefined, 'direct')
 const linkOnServer = (): HelperLinkKind => 'extension'
 
 const notOpen = () => Promise.reject(new BridgeError('E-BRIDGE-REJECTED'))
@@ -83,13 +85,17 @@ const sameHello = (a: HelloResult | null, b: HelloResult) =>
   a.link === b.link &&
   a.helperUpdateAvailable === b.helperUpdateAvailable
 
-/** worker는 같은 객체를 계속 넘긴다(바뀌면 새로 붙는다). allowPrompt는 비트 PC 연결 화면만 참(크롬이 허용을 묻게 한다) */
-export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean }): UseBridge {
+/**
+ * worker는 같은 객체를 계속 넘긴다(바뀌면 새로 붙는다). allowPrompt는 비트 PC 연결 화면만 참(크롬이 허용을 묻게 한다).
+ * route는 ERP 마감 탭만 direct(확장이 있어도 창구로), 안 주면 auto
+ */
+export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean; route?: HelperRoute }): UseBridge {
   const worker = opts?.worker
   const allowPrompt = opts?.allowPrompt === true
+  const route = opts?.route ?? 'auto'
   const readOnly = useReadOnly()
   // 보는 중에는 chrome.runtime을 건드리지 않는다(AC-8008.4)
-  const link = useSyncExternalStore(noSubscribe, readOnly ? linkOnServer : linkNow, linkOnServer)
+  const link = useSyncExternalStore(noSubscribe, readOnly ? linkOnServer : route === 'direct' ? directLinkNow : linkNow, linkOnServer)
   /** 지금 연결이 바로 잇기 + allowPrompt: 도우미 없음이 오면 허용을 다시 본다 */
   const askAgainRef = useRef(false)
   const bridgeRef = useRef<ParkingBridge | null>(null)
@@ -215,7 +221,7 @@ export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean })
       if (gone) return
       setHello(null)
       setState('connecting')
-      cancelOpen = startHelper({ allowPrompt, worker, wake, onWoke }, attach)
+      cancelOpen = startHelper({ allowPrompt, worker, wake, onWoke, route }, attach)
     }
 
     // 쉼(AC-10039.1): 저절로 올리기가 바라고, ready이고, 보내는 중 0이고, 마지막 일이 PARK_IDLE_MS보다 앞이면
@@ -262,7 +268,7 @@ export function useBridge(opts?: { worker?: WorkerLike; allowPrompt?: boolean })
       waiting?.resolve(false)
       if (inLane) leaveScreen(waiting?.onFree ?? connect)
     }
-  }, [attempt, worker, runHello, readOnly, allowPrompt])
+  }, [attempt, worker, runHello, readOnly, allowPrompt, route])
 
   const retry = useCallback(() => {
     const bridge = bridgeRef.current

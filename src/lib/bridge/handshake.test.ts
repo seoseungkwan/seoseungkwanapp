@@ -7,6 +7,7 @@ import {
   AUTO_HELPER,
   BOARD_HELPER,
   CAL_HELPER,
+  ERP_HELPER,
   LATEST_HELPER,
   LIST_HELPER,
   MIN_EXTENSION,
@@ -140,6 +141,19 @@ describe('AC-004.4 웹 versions.ts 값', () => {
     expect(compareVersions(REVISIT_HELPER, BOARD_HELPER)).toBeLessThan(0)
     const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
     expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
+    expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
+  })
+
+  // ERP 마감 탭(erp-tab)이 보는 최소 판. 명령은 이 판부터 있지만 판을 내는 것은 배포 때라 지금은 LATEST보다 높다(그동안 탭은 도우미 업데이트 안내)
+  it('AC-11402.3 ERP_HELPER는 0.21.0이고 AUTO_HELPER 0.19.0보다 높다. LATEST_HELPER 0.20.1·helper/Directory.Build.props·MIN_HELPER 0.3.0·확장 manifest 0.6.0은 그대로다(WEB_VERSIONS 칸도 그대로)', () => {
+    expect(ERP_HELPER).toBe('0.21.0')
+    expect(compareVersions(AUTO_HELPER, ERP_HELPER)).toBeLessThan(0)
+    expect(LATEST_HELPER).toBe('0.20.1')
+    expect(MIN_HELPER).toBe('0.3.0')
+    const props = readFileSync(new URL('../../../helper/Directory.Build.props', import.meta.url), 'utf8')
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.20.1')
+    const manifest = JSON.parse(readFileSync(new URL('../../../extension/manifest.json', import.meta.url), 'utf8'))
+    expect(manifest.version).toBe('0.6.0')
     expect(Object.keys(WEB_VERSIONS)).toEqual(['protocol', 'minHelper', 'latestHelper', 'minExtension'])
   })
 

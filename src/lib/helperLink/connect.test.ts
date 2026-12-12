@@ -134,6 +134,96 @@ describe('connectHelper (AC-10804.1·AC-10804.5·AC-10804.6)', () => {
   })
 })
 
+// spec erp-tab AC-11402.4: ERP 마감 탭은 늘 바로 잇기. 청구 확장의 명령 표에는 새 명령이 없어 확장 길로는 못 보낸다
+describe("route: 'direct' — 확장이 있어도 도우미 창구로 (AC-11402.4)", () => {
+  it.each(['granted', 'prompt', 'denied', 'unsupported'] as const)(
+    'AC-11402.4: 크롬에 청구 확장이 있어도 확장을 쓰지 않고 허용(%s)을 물어 direct로 넘긴다(runtime 없음, link direct)',
+    async (state) => {
+      vi.stubGlobal('chrome', { runtime: RUNTIME })
+      const fake = loopback(state)
+      const opened = await connectHelper({ allowPrompt: false, route: 'direct' })
+      expect(fake.query).toHaveBeenCalled()
+      expect(fake.request).not.toHaveBeenCalled()
+      expect(sink.connectScreenBridge).toHaveBeenCalledTimes(1)
+      expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({
+        runtime: undefined,
+        direct: state === 'unsupported' ? 'unknown' : state,
+        allowPrompt: false,
+      })
+      expect(opened).toEqual({ bridge: made[0], link: 'direct' })
+      expect(RUNTIME.connect).not.toHaveBeenCalled()
+    },
+  )
+
+  it('AC-11402.4: 허용 묻기(allowPrompt)·Worker·깸은 바로 잇기 길 그대로 넘긴다', async () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    loopback('prompt')
+    const worker = { postMessage: vi.fn() }
+    const wake = vi.fn(async () => true)
+    const onWoke = vi.fn()
+    await connectHelper({ allowPrompt: true, route: 'direct', worker, wake, onWoke })
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: undefined, worker, wake, onWoke, direct: 'prompt', allowPrompt: true })
+  })
+
+  it.each([[undefined], ['auto']] as const)('AC-11402.4: route가 %s면 전과 같다 — 확장이 있으면 허용을 묻지 않고 확장 길', async (route) => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    const fake = loopback('granted')
+    const opened = await connectHelper({ allowPrompt: false, route })
+    expect(fake.query).not.toHaveBeenCalled()
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: RUNTIME, allowPrompt: false })
+    expect(opened?.link).toBe('extension')
+  })
+
+  it('AC-11402.4: 확장이 없으면 direct는 auto와 같은 길이다', async () => {
+    vi.stubGlobal('chrome', undefined)
+    loopback('granted')
+    await connectHelper({ allowPrompt: false })
+    await connectHelper({ allowPrompt: false, route: 'direct' })
+    const [auto, direct] = sink.connectScreenBridge.mock.calls.map(([deps]) => deps)
+    expect(direct).toEqual(auto)
+    expect(direct).toEqual({ runtime: undefined, direct: 'granted', allowPrompt: false })
+  })
+
+  it('AC-11402.4: 허용을 물을 길이 없는 브라우저(Permissions API 없음)는 direct여도 지금처럼 연다(확장이 있으면 확장, 없으면 no-extension 길)', async () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    const withExtension = await connectHelper({ allowPrompt: false, route: 'direct' })
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: RUNTIME, allowPrompt: false })
+    expect(withExtension?.link).toBe('extension')
+    vi.stubGlobal('chrome', undefined)
+    const without = await connectHelper({ allowPrompt: false, route: 'direct' })
+    expect(sink.connectScreenBridge.mock.calls[1][0]).toEqual({ runtime: undefined, allowPrompt: false })
+    expect(without?.link).toBe('extension')
+  })
+
+  it('AC-11402.4: 허용을 묻는 사이에 멈추면 확장이 있어도 통로를 열지 않는다', async () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    loopback('granted')
+    const leaving = new AbortController()
+    const opening = connectHelper({ allowPrompt: false, route: 'direct', signal: leaving.signal })
+    leaving.abort()
+    await expect(opening).resolves.toBeNull()
+    expect(sink.connectScreenBridge).not.toHaveBeenCalled()
+  })
+
+  it('AC-11402.4: helperLinkKind(길 알아보기)도 direct면 확장이 있어도 direct, 물을 길이 없으면 extension이다(묻지 않고 바로 안다)', () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    expect(helperLinkKind(undefined, 'direct')).toBe('extension')
+    const fake = loopback('prompt')
+    expect(helperLinkKind(undefined, 'direct')).toBe('direct')
+    expect(helperLinkKind(undefined, 'auto')).toBe('extension')
+    expect(helperLinkKind()).toBe('extension')
+    expect(fake.query).not.toHaveBeenCalled()
+  })
+
+  it('AC-11402.4: openHelper도 route direct면 확장 대신 창구로 보낸다', async () => {
+    vi.stubGlobal('chrome', { runtime: RUNTIME })
+    loopback('granted')
+    const lane = openHelper({ allowPrompt: false, route: 'direct' })
+    await expect(lane.call('closing.codes', {})).resolves.toEqual({ cmd: 'closing.codes' })
+    expect(sink.connectScreenBridge.mock.calls[0][0]).toEqual({ runtime: undefined, direct: 'granted', allowPrompt: false })
+  })
+})
+
 describe('openHelper — 뒤에서 도는 부품의 통로 (AC-10804.5)', () => {
   it('AC-10804.5: 곧바로 hello·call·stream·close를 주고, 부르면 허용을 물은 뒤 연 통로로 보낸다(allowPrompt 거짓)', async () => {
     loopback('granted')
