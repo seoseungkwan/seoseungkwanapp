@@ -26,6 +26,7 @@ import type {
   ViewCodes,
   ViewReasons,
 } from '@/types/patients'
+import { createKakaoAnswer } from '../kakao/answer'
 import { createAssembler, type AssembleResult } from './assemble'
 import {
   REVISIT_PREFIX,
@@ -66,6 +67,7 @@ import { followupPlan, recallPlan } from './plan'
 // '리비짓에 넣음' 표시는 같은 저장 줄·같은 contact.marks에 v|줄 열쇠로 둔다(AC-9606.3). store.save 몸통 모양은 그대로다(AC-9608.3)
 // 구글 예약 명단(spec revisit-gcal): 화면이 보낸 하루 예약(gcal-list)을 이 Worker가 이미 가진 비트 자료(F/U 전화표·예약·장기 미방문·정기 주사 기록)로
 // 한 분 한 줄 + 전화번호로 만들어 gcal-view로 답한다. views·list-view·stored를 보낼 때마다 마지막 gcal-list로 다시 보낸다(AC-9007.5)
+// 카톡알림(spec kakao-alimtalk AC-11301.5): 환자 탭 안의 카톡알림 물음도 이 Worker가 받는다. 명단 · 저장 줄과 상관없이 표 번호마다 답이 하나다(workers/kakao/answer)
 
 const BAD_REPLY = 'E-BRIDGE-BAD-REPLY'
 const STORE_FAILED = 'E-STORE-FAILED'
@@ -242,6 +244,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
       })
     })
   }
+
+  const answerKakao = createKakaoAnswer({ take: takeInTime, post })
 
   const counts = () =>
     saveState === 'loaded' && today && views.followup?.marksLoaded && views.recall ? contactCounts(views.followup, views.recall, today) : null
@@ -799,6 +803,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onRevisitExcel(message)
       case 'gcal-list':
         return onGcalList(message)
+      case 'kakao':
+        return answerKakao(message)
     }
   }
 

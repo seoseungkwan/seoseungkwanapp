@@ -6,7 +6,7 @@ import { BridgeError } from '@/lib/bridge/protocol'
 import type { BridgeState } from '@/types/bridge'
 import type { KakaoAsk, KakaoReply } from '@/types/kakao'
 import type { KakaoScreenMessage, KakaoWorkerMessage } from '@/workers/kakao/messages'
-import { useKakaoHelper, useKakaoWorker, type KakaoWorkerHandle } from './useKakaoHelper'
+import { useKakaoHelper, useKakaoHelperOn, useKakaoWorker, type KakaoBridge, type KakaoWorkerHandle } from './useKakaoHelper'
 
 // 카톡알림 화면의 도우미 통로(spec kakao-alimtalk design.md 3-4 · 3-5, TASK-10). 통로(useBridge) · Worker는 흉내 낸다.
 // 화면은 스트림을 열어 {id} · 오류 번호만 Worker에 넘기고, 같은 표 번호(ticket)의 답만 받는다. 이름 · 차트번호 · 번호는 모두 지어낸 것이다
@@ -63,6 +63,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-14T14:20:00+09:00'))
   stream.mockReset()
+  vi.mocked(useBridge).mockClear()
   let n = 0
   stream.mockImplementation(async () => ({ id: `s${++n}`, count: 1 }))
   link('ready', '0.21.0')
@@ -184,6 +185,65 @@ describe('AC-11315.1 묻기 — contact.targets kind kakao, 표 번호로 답 �
     await worker.reply({ type: 'kakao', ticket: ticketOf(worker, 'link'), ok: true, reply })
     expect(await linking).toEqual({ ok: true, reply })
     expect(hook.result.current.link).toEqual({ linked: true, pcTag: '00112233445566aa', sender: '051-***-0000', test: '010-****-1234', sentToday: 0 })
+  })
+})
+
+describe('AC-11301.5 환자 탭이 쥔 통로를 함께 쓰기(useKakaoHelperOn)', () => {
+  const LINK = { state: 'ready', hello: { state: 'ready', helperVersion: '0.21.0' }, stream } as unknown as KakaoBridge
+  async function shared(link: KakaoBridge = LINK, worker = new FakeWorker()) {
+    const hook = renderHook((props: KakaoBridge) => useKakaoHelperOn(props, worker), { initialProps: link })
+    await flush()
+    return { worker, hook }
+  }
+
+  it('AC-11301.5: 받은 통로로 묻고 받은 Worker로 답을 받는다. 자기 통로(useBridge)는 열지 않는다', async () => {
+    const { worker, hook } = await shared()
+    expect(useBridge).not.toHaveBeenCalled()
+    expect(hook.result.current.bit).toBe(true)
+    expect(stream).toHaveBeenCalledExactlyOnceWith('contact.targets', { ...TODAY, ask: { do: 'status' } })
+    await worker.reply({ type: 'kakao', ticket: ticketOf(worker, 'status'), ok: true, reply: STATUS })
+    expect(hook.result.current.link).toMatchObject({ linked: true, sentToday: 1 })
+  })
+
+  it('AC-11301.5: 환자 Worker의 다른 답(표 번호가 같은 것 포함)은 그냥 지나치고, 물음은 자기 답이 올 때까지 기다린다', async () => {
+    const { worker, hook } = await shared()
+    const done = vi.fn()
+    const ping = hook.result.current.ask({ do: 'ping' })
+    void ping.then(done)
+    await flush()
+    const ticket = ticketOf(worker, 'ping')
+    for (const other of [
+      { type: 'views', followup: null, recall: null, codes: {}, counts: null },
+      { type: 'marked', key: 'v|r|20261103|1042', ok: true, counts: null },
+      { type: 'excel', ticket, ok: false, code: 'E-PATIENTS-EXCEL' },
+    ]) {
+      await worker.emit(new MessageEvent('message', { data: other }))
+    }
+    expect(done).not.toHaveBeenCalled()
+    await worker.reply({ type: 'kakao', ticket, ok: true, reply: { do: 'ping', ok: true, code: null } as KakaoReply })
+    expect(await ping).toEqual({ ok: true, reply: { do: 'ping', ok: true, code: null } })
+  })
+
+  it('AC-11301.5: 떠났다 다시 열어도(환자 Worker는 그대로) 표 번호가 겹치지 않아 앞 화면의 늦은 답을 받지 않는다', async () => {
+    const { worker, hook } = await shared()
+    const before = worker.posted.map((m) => m.ticket)
+    hook.unmount()
+    const again = await shared(LINK, worker)
+    const now = worker.posted.slice(before.length).map((m) => m.ticket)
+    expect(now).toHaveLength(1)
+    expect(before).not.toContain(now[0])
+    await worker.reply({ type: 'kakao', ticket: before[0]!, ok: true, reply: STATUS })
+    expect(again.hook.result.current.link).toBeNull()
+  })
+
+  it('AC-11301.5: 통로가 나중에 이어지면 그때 열쇠 상태를 묻는다. 이어지지 않은 동안은 비트 PC가 아니다', async () => {
+    const { hook } = await shared({ ...LINK, state: 'no-extension', hello: null })
+    expect(hook.result.current).toMatchObject({ bit: false, link: null, phones: null })
+    expect(stream).not.toHaveBeenCalled()
+    hook.rerender(LINK)
+    await flush()
+    expect(hook.result.current.bit).toBe(true)
+    expect(asks()).toEqual([{ do: 'status' }])
   })
 })
 

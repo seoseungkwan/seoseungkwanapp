@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 import { ANNOUNCE_TAB, LIBRARY_TAB, MORE_MENU, PRIMARY_MENU, type MenuPath } from './menu'
+import { useHiddenTabs } from './role'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 
@@ -57,8 +58,9 @@ const openMore = async () => {
 // 열린 판 머리의 "다른 메뉴 {n}개"
 const panelHead = () => (panel() as HTMLElement).querySelector('p') as HTMLElement
 
-const PRIMARY = PRIMARY_MENU.map((m) => m.label)
-// 원장·관리자 탭 띠: 주요 메뉴 아홉 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
+// 원장 탭 띠에는 카톡알림이 없다 — 환자 탭 도구 줄에 있다(kakao-alimtalk AC-11301.1)
+const PRIMARY = PRIMARY_MENU.map((m) => m.label).filter((label) => label !== '카톡알림')
+// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
 // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB — 관리자만 보는 탭 목록 밖이라 숨김에 들지 않음)
 // erp-tab AC-11409.1: 일정 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB — 일정처럼 관리자만 보는 탭 목록 밖)
 const STRIP = [...PRIMARY, '일정', 'ERP 마감', ANNOUNCE_TAB.label]
@@ -67,13 +69,34 @@ const MORE = MORE_MENU.flatMap((m) => (m.path === '/settings' ? [LIBRARY_TAB.lab
 const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
-  it('AC-7706.3·AC-2759.2·AC-10111.2·AC-11409.1: 숨긴 주요 메뉴(통계·환자)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(일정·ERP 마감·맨 끝 공지사항은 남는다)', () => {
-    render(<TabBar hidden={['/stats', '/patients']} />)
-    // schedule AC-10111.2·erp-tab AC-11409.1: 카톡알림 다음에 일정·ERP 마감이 낀다
-    expect(stripLabels()).toEqual(['대시보드', '청구', '고시·공지', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항'])
-    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/claim', '/notices', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/erp', '/announce'])
+  it('AC-7706.3·AC-2759.2·AC-10111.2·AC-11409.1: 숨긴 주요 메뉴(통계·청구)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(일정·ERP 마감·맨 끝 공지사항은 남는다)', () => {
+    render(<TabBar hidden={['/stats', '/claim']} />)
+    // schedule AC-10111.2·erp-tab AC-11409.1: 예약 다음에 일정·ERP 마감이 낀다
+    expect(stripLabels()).toEqual(['대시보드', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항'])
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/erp', '/announce'])
     expect(within(nav()).queryByText('통계')).toBeNull()
-    expect(within(nav()).queryByText('환자')).toBeNull()
+    expect(within(nav()).queryByText('청구')).toBeNull()
+  })
+
+  it.each([false, true])('AC-11301.1: 환자 탭이 숨겨진 원장(관리자 %s)은 카톡알림이 맨 위 탭(예약 다음·일정 앞, /kakao) 그대로이고 /kakao에서 지금 탭이다. [더보기]에는 없다', async (isAdmin) => {
+    pathname.mockReturnValue('/kakao')
+    render(<TabBar isAdmin={isAdmin} hidden={['/patients']} />)
+    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항'])
+    const link = stripLinks().find((a) => a.getAttribute('href') === '/kakao')
+    expect(link?.getAttribute('aria-current')).toBe('page')
+    await openMore()
+    expect(panelLabels()).not.toContain('카톡알림')
+  })
+
+  it('AC-11301.1: 환자 탭과 카톡알림이 모두 숨겨진 원장과, 카톡알림만 숨겨진 원장은 맨 위에도 [더보기]에도 카톡알림이 없다', async () => {
+    for (const hidden of [['/patients', '/kakao'], ['/kakao']] as MenuPath[][]) {
+      render(<TabBar hidden={hidden} />)
+      expect(stripLabels(), hidden.join()).not.toContain('카톡알림')
+      expect(stripLabels(), hidden.join()).toContain('예약')
+      await openMore()
+      expect(panelLabels(), hidden.join()).toEqual(MORE)
+      cleanup()
+    }
   })
 
   it('AC-7706.3: 고시·공지를 숨기면 그 탭도 탭 숫자(NoticeBadge)도 없다', async () => {
@@ -220,6 +243,26 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     expect(tabGate.mock.calls[0]![0]).toMatchObject({ hidden: ['/stats'] })
     expect(stripLabels()).not.toContain('통계')
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
+  })
+
+  it.each([false, true])('AC-11301.1: 본문은 이 계정에게 숨긴 탭 목록을 안다(useHiddenTabs, 데스크 %s) — 숨김이 없으면 빈 목록이고, 앱 틀 밖도 빈 목록이다', (desk) => {
+    const seen: (readonly MenuPath[])[] = []
+    const Probe = () => {
+      seen.push(useHiddenTabs())
+      return null
+    }
+    pathname.mockReturnValue('/worklog')
+    for (const hiddenTabs of [undefined, [], ['/stats', '/kakao']] as (MenuPath[] | undefined)[]) {
+      render(
+        <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={false} desk={desk} hiddenTabs={hiddenTabs}>
+          <Probe />
+        </AppShell>,
+      )
+      expect(seen.at(-1), String(hiddenTabs)).toEqual(hiddenTabs ?? [])
+      cleanup()
+    }
+    render(<Probe />)
+    expect(seen.at(-1)).toEqual([])
   })
 
   it('AC-7706.3·AC-8108.3: 데스크 — 숨긴 탭이 데스크 탭 띠에서 빠진다(자료실은 남는다)', () => {

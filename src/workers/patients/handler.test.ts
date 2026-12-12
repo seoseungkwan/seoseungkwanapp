@@ -3310,3 +3310,54 @@ describe('구글 예약 명단 리비짓 양식 파일 (AC-9007.2)', () => {
     expect(await askExcel(h, { type: 'revisit-excel', ask: 21, tool: 'recall', day: GCAL_DAY, rows: [ROW_1] })).toMatchObject({ tool: 'revisit-recall', fileName: '리비짓_정기주사_2026-11-03.xlsx' })
   })
 })
+
+// 환자 탭 안의 카톡알림(spec kakao-alimtalk AC-11301.5). 통로가 하나라 환자 Worker가 kakao 답도 받는다. 답의 칸은 lib/kakao/reply.test.ts가 본다
+describe('AC-11301.5 환자 Worker의 kakao 답(통로가 하나라 환자 Worker가 함께 받는다)', () => {
+  const APPT_ID = '3f2b8c1a-6789-4012-8345-67890123abcd'
+  const PEOPLE = { v: 1, kind: 'kakao', do: 'people', people: [['1101', '가상환자21', '010-****-1101', 'm']], kept: [[APPT_ID, '010-****-7777']] }
+  const PEOPLE_VIEW = {
+    do: 'people',
+    people: [{ chart: '1101', name: '가상환자21', mask: '010-****-1101', kind: 'm' }],
+    kept: [{ apptId: APPT_ID, mask: '010-****-7777' }],
+  }
+  async function ask(h: ReturnType<typeof harness>, message: Record<string, unknown>) {
+    const before = h.all('kakao').length
+    h.handler.onScreen({ type: 'kakao', ...message })
+    await until(() => h.all('kakao').length > before, 'kakao 답')
+    return h.last('kakao')
+  }
+
+  it('AC-11301.5: people · keep 답을 물은 표 번호 그대로 준다', async () => {
+    const h = harness()
+    const people = h.newId()
+    h.deliver(people, PEOPLE)
+    expect(await ask(h, { ticket: 11, do: 'people', targets: { id: people } })).toEqual({ type: 'kakao', ticket: 11, ok: true, reply: PEOPLE_VIEW })
+    const keep = h.newId()
+    h.deliver(keep, { v: 1, kind: 'kakao', do: 'keep', ok: true })
+    expect(await ask(h, { ticket: 12, do: 'keep', targets: { id: keep } })).toEqual({ type: 'kakao', ticket: 12, ok: true, reply: { do: 'keep', ok: true } })
+  })
+
+  it('AC-11301.5·AC-11315.4: 전체 전화번호가 든 답 · 다른 일의 답 · 환자 명단 조각은 내용 없이 E-BRIDGE-BAD-REPLY, 거절된 스트림은 그 번호다', async () => {
+    const h = harness()
+    for (const reply of [{ ...PEOPLE, kept: [[APPT_ID, '010-1234-7777']] }, { v: 1, kind: 'kakao', do: 'keep', ok: true }, FOLLOWUP.pieces[0]]) {
+      const id = h.newId()
+      h.deliver(id, reply)
+      expect(await ask(h, { ticket: 1, do: 'people', targets: { id } })).toEqual({ type: 'kakao', ticket: 1, ok: false, code: 'E-BRIDGE-BAD-REPLY' })
+    }
+    expect(await ask(h, { ticket: 2, do: 'keep', targets: { code: 'E-HELPER-BAD-MESSAGE' } })).toEqual({ type: 'kakao', ticket: 2, ok: false, code: 'E-HELPER-BAD-MESSAGE' })
+    expect(await ask(h, { ticket: 3, do: 'balance', targets: { code: 'E-BIT-IN-USE' } })).toEqual({ type: 'kakao', ticket: 3, ok: false, code: 'E-BRIDGE-REJECTED' })
+  })
+
+  it('AC-11301.5: 명단을 읽는 사이에 물어도 명단과 kakao가 서로의 답을 버리지 않고, 보기 모양도 그대로다', async () => {
+    const alone = harness()
+    await alone.open()
+    const h = harness()
+    const id = h.newId()
+    h.handler.onScreen({ type: 'kakao', ticket: 7, do: 'people', targets: { id } })
+    await h.open()
+    h.deliver(id, PEOPLE)
+    await until(() => h.all('kakao').length > 0, 'kakao 답')
+    expect(h.all('kakao')).toEqual([{ type: 'kakao', ticket: 7, ok: true, reply: PEOPLE_VIEW }])
+    expect(h.last('views')).toEqual(alone.last('views'))
+  })
+})
