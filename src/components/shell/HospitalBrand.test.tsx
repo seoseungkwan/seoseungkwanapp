@@ -100,6 +100,8 @@ describe('AC-12601.2 길지 않은 로고', () => {
     expect(picked()!.nextElementSibling!.textContent).toBe(NAME)
     expect(screen.getByText(NAME).className).toBe('min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body')
     expect(screen.queryByTestId('mark')).toBeNull()
+    // 자리가 좁으면 이름이 줄고 로고는 그대로다
+    expect(picked()!.className.split(' ')).toContain('shrink-0')
   })
 })
 
@@ -116,6 +118,7 @@ describe('AC-12601.3 로고가 없거나 못 읽음', () => {
     ['로고 없음 · 받기 실패(null)', () => vi.mocked(loadLogo).mockResolvedValue(null)],
     ['읽기가 던짐', () => vi.mocked(loadLogo).mockRejectedValue(new Error('E'))],
     ['그림을 못 풂', () => vi.mocked(readLogoBitmap).mockResolvedValue(null)],
+    ['모두 흰색이라 남는 점이 없음', () => vi.mocked(readLogoBitmap).mockResolvedValue({ data: new Uint8ClampedArray(60 * 20 * 4).fill(255), width: 60, height: 20 })],
     ['그림 풀기가 던짐', () => vi.mocked(readLogoBitmap).mockRejectedValue(new Error('E'))],
   ])('AC-12601.3: %s이면 기본 그림과 이름 그대로이고 오류 글이 없다', async (_title, arrange) => {
     arrange()

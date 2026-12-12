@@ -21,8 +21,9 @@ async function readLogo(): Promise<Logo | null> {
   const bitmap = raw === null ? null : await readLogoBitmap(raw)
   if (raw === null || bitmap === null) return null
   const fitted = fitLogo(bitmap)
-  const cut = fitted === null ? null : bitmapToPngUrl(fitted)
-  const { width, height } = fitted !== null && cut !== null ? fitted : bitmap
+  if (fitted === null) return null // 모두 흰색 · 투명이라 보이는 것이 없다 → 이름
+  const cut = bitmapToPngUrl(fitted)
+  const { width, height } = cut === null ? bitmap : fitted
   return { url: cut ?? raw, wide: width >= height * WIDE_RATIO }
 }
 
@@ -65,7 +66,7 @@ export function HospitalBrand({
         children
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- data: 주소라 next/image가 줄일 것이 없다
-        <img src={shown.url} alt={shown.wide ? name : ''} className="h-auto max-h-8 w-auto max-w-60 min-w-0" />
+        <img src={shown.url} alt={shown.wide ? name : ''} className={`h-auto max-h-8 w-auto max-w-60 ${shown.wide ? 'min-w-0' : 'shrink-0'}`} />
       )}
       {/* 넘치면 말줄임. 좁은 PC 띠(768~1023px)에서도 80px 아래로는 줄지 않는다 */}
       {!shown?.wide && <span className="min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body">{name}</span>}

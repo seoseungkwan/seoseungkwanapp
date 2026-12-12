@@ -1,12 +1,13 @@
 {
   "status": "approved",
   "feature": "header-logo",
-  "approved_at": "2026-12-12T11:08:58Z",
+  "approved_at": "2026-12-12T11:34:52Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "13ffdbec8fbe1fcb61edbc9a99824efb50b9d724e49c13a8e6b21e308bf3ccf9",
+  "spec_sha256": "91b260caeeb81466a2cdb7766f99622196f6ea49f6b636319eda2df9667319af",
   "scope": [
     "docs/ADR.md",
+    "docs/ARCHITECTURE.md",
     "docs/UI_GUIDE.md",
     "src/components/settings/ClinicProfileCard.test.tsx",
     "src/components/settings/ClinicProfileCard.tsx",

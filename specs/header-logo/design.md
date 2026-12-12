@@ -10,10 +10,10 @@
 
 ## 2. 이름 자리 (TASK-1, `components/shell/HospitalBrand.tsx` 새로)
 - 'use client'. `{ name, logo, children }` — `logo`가 거짓이면 읽지 않는다(다른 의원 보는 중), `children`은 기본 그림(LogoMark). LogoMark는 지금처럼 AppShell이 그린다(LogoMark AC-103.2).
-- 켤 때와 `CLINIC_LOGO_CHANGED`마다: `loadLogo` → `readLogoBitmap` → `fitLogo` → `bitmapToPngUrl`. 그림을 못 풀면 null(이름), 다듬기만 실패하면 올린 그림과 그 크기.
+- 켤 때와 `CLINIC_LOGO_CHANGED`마다: `loadLogo` → `readLogoBitmap` → `fitLogo` → `bitmapToPngUrl`. 그림을 못 풀거나 다듬고 남는 점이 없으면(`fitLogo` null) null(이름), PNG 만들기만 실패하면 올린 그림과 그 크기.
 - 늦게 온 옛 읽기는 버린다. 다시 읽는 동안은 지금 보이는 것을 그대로 둔다.
 - 긴 로고: `<img alt={name}>`만. 아니면 `<img alt="">` + 이름 글자(지금 클래스 그대로).
-- 그림 클래스: `h-auto w-auto max-h-8 max-w-60 min-w-0`(32px · 240px).
+- 그림 클래스: `h-auto w-auto max-h-8 max-w-60`(32px · 240px). 긴 로고는 `min-w-0`(좁으면 줄어듦), 아니면 `shrink-0`(이름이 줄어듦).
 - AppShell: 이름 자리 둘(LogoMark · span)을 `<HospitalBrand name={viewing?.name ?? hospitalName} logo={!viewing}><LogoMark … /></HospitalBrand>`로.
 
 ## 3. 설정 저장 뒤 알림 (TASK-1, `components/settings/ClinicProfileCard.tsx`)

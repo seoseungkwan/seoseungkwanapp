@@ -105,9 +105,9 @@ export function AppShell({
         <header className="border-b border-line bg-surface">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center lg:group-has-[[data-wide-page]]/app:max-w-none justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
             <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
-              {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo).
-                  기본 그림은 랜딩·인증 화면과 같은 LogoMark. LogoMark가 정한 고정 두 색(로고 C③)으로 그리고 읽지 않는다 */}
+              {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo) */}
               <HospitalBrand name={viewing?.name ?? hospitalName} logo={!viewing}>
+                {/* 기본 그림은 랜딩·인증 화면과 같은 LogoMark. LogoMark가 정한 고정 두 색(로고 C③)으로 그리고 읽지 않는다 */}
                 <LogoMark size={24} className="shrink-0" />
               </HospitalBrand>
             </div>

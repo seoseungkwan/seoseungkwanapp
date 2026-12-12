@@ -8,10 +8,10 @@ Phase 1 — TASK-1 · TASK-2
 ## TASK-1: 이름 자리에 로고
 - REQ: REQ-12601
 - AC: AC-12601.1, AC-12601.2, AC-12601.3, AC-12601.4, AC-12601.5
-- Files: src/components/shell/HospitalBrand.tsx, src/components/shell/AppShell.tsx, src/lib/storage/clinicProfile.ts, src/types/clinicProfile.ts, src/components/settings/ClinicProfileCard.tsx, docs/ADR.md, docs/UI_GUIDE.md
+- Files: src/components/shell/HospitalBrand.tsx, src/components/shell/AppShell.tsx, src/lib/storage/clinicProfile.ts, src/types/clinicProfile.ts, src/components/settings/ClinicProfileCard.tsx, docs/ADR.md, docs/UI_GUIDE.md, docs/ARCHITECTURE.md
 - Tests: src/components/shell/HospitalBrand.test.tsx, src/lib/storage/clinicProfile.test.ts, src/components/settings/ClinicProfileCard.test.tsx, src/components/shell/shell.test.tsx, src/components/shell/viewShell.test.tsx
 - TDD: required
-- 비고: `docs/ADR.md`(ADR-033 한 줄) · `docs/UI_GUIDE.md`(앱 틀 한 줄)는 설명 글만.
+- 비고: `docs/ADR.md`(ADR-033 한 줄) · `docs/UI_GUIDE.md`(앱 틀 한 줄) · `docs/ARCHITECTURE.md`(clinic-logos 한 줄)는 설명 글만.
 
 ## TASK-2: 데스크 로고 읽기 정책
 - REQ: REQ-12602
