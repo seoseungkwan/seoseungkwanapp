@@ -104,11 +104,11 @@ create index if not exists kakao_msgs_log on public.kakao_msgs (hospital_id, due
 
 -- ② 안쪽 함수 ──────────────────────────────────────────────────────────────────
 
--- 사람 열쇠: 차트번호가 있으면 차트번호, 없으면 이름
+-- 사람 열쇠: 차트번호가 있으면 앞자리 0을 뗀 차트번호(0123과 123은 한 분), 없으면 이름
 create or replace function public.kakao_person(p_chart text, p_name text)
 returns text language sql immutable security definer set search_path = ''
 as $$
-  select case when btrim(coalesce(p_chart, '')) <> '' then 'c:' || btrim(p_chart) else 'n:' || btrim(p_name) end
+  select case when btrim(coalesce(p_chart, '')) <> '' then 'c:' || coalesce(nullif(ltrim(btrim(p_chart), '0'), ''), '0') else 'n:' || btrim(p_name) end
 $$;
 
 -- 부른 사람의 병원: 원장(p_owner 거짓이면 데스크도). 병원이 없거나 다른 의원을 보는 중이면 42501
@@ -659,16 +659,17 @@ begin
   end if;
 
   with item as (
-    select distinct on (e.item ->> 'chart') e.item ->> 'chart' as chart, e.item ->> 'template' as template
+    select distinct on (public.kakao_person(e.item ->> 'chart', ''))
+           public.kakao_person(e.item ->> 'chart', '') as person, e.item ->> 'chart' as chart, e.item ->> 'template' as template
       from jsonb_array_elements(p_items) with ordinality as e (item, n)
-     order by e.item ->> 'chart', e.n
+     order by public.kakao_person(e.item ->> 'chart', ''), e.n
   ), busy as (
-    select distinct i.chart from item i join public.kakao_alive(v_hospital, array[p_day]) v on v.person = 'c:' || i.chart
+    select distinct i.person from item i join public.kakao_alive(v_hospital, array[p_day]) v on v.person = i.person
   ), made as (
     insert into public.kakao_msgs as m (hospital_id, person, chart, day, stage, template, due_at)
-    select v_hospital, 'c:' || i.chart, i.chart, p_day, 'one', i.template, v_due
-      from item i where i.chart not in (select b.chart from busy b)
-     order by i.chart
+    select v_hospital, i.person, i.chart, p_day, 'one', i.template, v_due
+      from item i where i.person not in (select b.person from busy b)
+     order by i.person
     on conflict on constraint kakao_msgs_one do update
        set state = 'wait', why = null, done_at = null, template = excluded.template, due_at = excluded.due_at
      where m.state in ('cancel', 'skip')

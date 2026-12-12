@@ -1243,6 +1243,21 @@ describe('AC-11317.3 환자 탭에서 보낼 줄 만들기', SLOW, () => {
     expect((await states()).filter((s) => s.includes('one'))).toEqual(['2 one wait', '3 one wait', '4 one rec', '5 one wait'])
   })
 
+  it('AC-11317.3: 앞자리 0만 다른 차트번호는 같은 분이다 — 예약·이미 만든 줄·한 번에 온 두 줄 모두에서 두 번 만들지 않는다', async () => {
+    await act('owner')
+    await addAppt({ chart: '0012' })
+    expect(await add(day(3), 'day', [item('12')])).toEqual({ made: 0, appt: 1, again: 0 })
+    expect(await add(day(3), 'day', [item('34')])).toEqual({ made: 1, appt: 0, again: 0 })
+    expect(await add(day(3), 'day', [item('0034')])).toEqual({ made: 0, appt: 0, again: 1 })
+    expect(await add(day(3), 'day', [item('056'), item('56'), item('0')])).toEqual({ made: 2, appt: 0, again: 1 })
+    await operator()
+    expect(await rows(`select person, chart from public.kakao_msgs where stage = 'one' order by person`)).toEqual([
+      { person: 'c:0', chart: '0' },
+      { person: 'c:34', chart: '34' },
+      { person: 'c:56', chart: '056' },
+    ])
+  })
+
   it('AC-11317.3: 취소했거나 보내지 않기 한 one 줄은 같은 줄이 새 문구·새 때로 다시 대기가 된다', async () => {
     await add(day(3), 'pre', [item('1'), item('2')])
     await operator()

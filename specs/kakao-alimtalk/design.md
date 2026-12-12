@@ -53,7 +53,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
   constraint kakao_msgs_one unique (hospital_id, person, day, stage))   -- 두 번 안 감
 색인: (hospital_id, due_at) where state in ('wait','going') · (hospital_id, due_day desc)
 ```
-- 사람 열쇠 `person`: 차트번호 있으면 `c:` + btrim(chart), 없으면 `n:` + btrim(name). 시험 문자는 `t:` + id 앞 12자, 이름·차트 null
+- 사람 열쇠 `person`: 차트번호 있으면 `c:` + btrim(chart)에서 앞자리 0을 뗀 것(비트·엑셀이 `0123`·`123`으로 다르게 주어도 한 분), 없으면 `n:` + btrim(name). 시험 문자는 `t:` + id 앞 12자, 이름·차트 null
 - 권한: 세 표 모두 authenticated에 select. 원장만 `update (mode, pre_at, day_at, confirm_default, day_limit, kind_map)` on settings, `insert (id, name, body, solapi_id, sort)`·`update (name, body, solapi_id, sort)` on templates. `kakao_msgs`는 직접 쓰기 없음. 정책: 원장(`my_hospital_id()`)·데스크(`my_desk_hospital_id()`, 읽기만) + restrictive `보는 중에는 그 의원만 · 쓰기 없음`(보기 ×, 예약 줄과 같음)
 
 안쪽 함수(누구도 실행 권한 없음, 모두 `security definer set search_path = ''`):
