@@ -26,7 +26,7 @@ import {
 import { TabBar } from './TabBar'
 import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
 
-// ERP 마감 탭 자리 · 막기 (specs/erp-tab REQ-11409 AC-11409.1~AC-11409.3, design.md 7절 '탭', 시안 docs/mockups/erp-tab).
+// ERP 마감 탭 자리 · 막기 (specs/erp-tab REQ-11409 AC-11409.1~AC-11409.4, design.md 7절 '탭', 시안 docs/mockups/erp-tab).
 // ERP 마감은 원장·관리자가 자기 의원 숫자로 쓰는 탭이라 일정처럼 MENU 밖 상수 ERP_TAB 하나다 — 탭 띠에서 일정 바로 다음·공지사항 앞.
 // 데스크는 탭이 없고 주소로 와도 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
 // /erp 페이지 파일은 erp-tab TASK-12가 만든다 — 여기서는 앱 틀만 본다(페이지 파일이 없어도 된다).
@@ -56,8 +56,8 @@ const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '�
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-// '관리자만 보는 탭' 13개(MENU 차례, 대시보드·설정 뺌)
-const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// '관리자만 보는 탭' 14개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 ERP 마감, AC-11409.4)
+const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 // ERP_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
 const erpTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).ERP_TAB
@@ -94,9 +94,9 @@ const shell = (props: ShellProps = {}) => (
 )
 
 describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
-  it("AC-11409.1: ERP_TAB = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS·TAB_ACCESS_MENU 밖이다(그 목록들은 그대로)", () => {
+  it("AC-11409.1: ERP_TAB = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU·DESK_TABS 밖이다(그 목록들은 그대로)", () => {
     expect(erpTab()).toEqual({ label: LABEL, path: '/erp', href: '/erp', ready: true, primary: false })
-    for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS, TAB_ACCESS_MENU]) {
+    for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU, DESK_TABS]) {
       expect(list.map((m) => m.label as string)).not.toContain(LABEL)
       expect(list.map((m) => m.path as string)).not.toContain('/erp')
       expect(list).not.toContain(erpTab())
@@ -105,7 +105,14 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => m.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
+  })
+
+  it('AC-11409.4: 관리자만 보는 탭 목록은 14개이고 카톡알림 다음·AI 리포트 앞에 ERP_TAB 그대로가 한 번 있다', () => {
     expect(TAB_ACCESS_MENU.map((m) => m.path)).toEqual(TAB_PATHS)
+    expect(TAB_ACCESS_MENU).toHaveLength(14)
+    expect(TAB_ACCESS_MENU.filter((m) => m === erpTab())).toHaveLength(1)
+    const labels = TAB_ACCESS_MENU.map((m) => m.label as string)
+    expect(labels.slice(labels.indexOf(LABEL) - 1, labels.indexOf(LABEL) + 2)).toEqual(['카톡알림', LABEL, 'AI 리포트'])
   })
 
   it("AC-11409.1: 지금 탭 — /erp와 그 아래는 'ERP 마감'이고 /erps·/erp-x·/erpx는 아니다", () => {
@@ -116,17 +123,23 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
     expect(currentMenuLabel('/announce')).toBe('공지사항')
   })
 
-  it.each(['/erp', '/erp/x'])('AC-11409.1: isHiddenPath(%s, 어떤 숨김)은 거짓이다(ERP 마감 자리는 관리자만 보는 탭 자리가 아니다)', (path) => {
+  it.each(['/erp', '/erp/x'])('AC-11409.4: isHiddenPath(%s)는 숨김에 /erp가 있을 때만 참이다', (path) => {
+    expect(isHiddenPath(path, ['/erp'])).toBe(true)
+    expect(isHiddenPath(path, TAB_PATHS)).toBe(true)
     expect(isHiddenPath(path, [])).toBe(false)
-    expect(isHiddenPath(path, TAB_PATHS)).toBe(false)
-    expect(isHiddenPath(path, [...TAB_PATHS, '/dashboard', '/settings', '/library', '/announce', '/schedule', '/erp'] as MenuPath[])).toBe(false)
+    expect(isHiddenPath(path, TAB_PATHS.filter((p) => p !== '/erp'))).toBe(false)
   })
 
-  it('AC-11409.1: adminOnlyTabs는 그대로다 — 줄이 없으면 13개 모두, /erp 관리자만 줄이 와도 /erp를 내지 않는다. 데스크 첫 화면도 그대로', () => {
+  it('AC-11409.4: 숨김에 /erp가 있어도 이름이 비슷한 주소(/erps·/erp-x)와 일정·공지사항은 거짓이다', () => {
+    for (const path of ['/erps', '/erp-x', '/schedule', '/announce']) expect(isHiddenPath(path, ['/erp']), path).toBe(false)
+  })
+
+  it('AC-11409.4: adminOnlyTabs — /erp 줄이 없으면(지금 DB) 관리자만, 참이면 관리자만, 거짓이면 숨길 탭에서 빠진다. 데스크 첫 화면은 그대로', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
-    const everyone = TAB_PATHS.map((path) => ({ path, adminOnly: false }))
-    expect(adminOnlyTabs([...everyone, { path: '/erp', adminOnly: true }])).toEqual([])
-    expect(adminOnlyTabs([...everyone, { path: '/erp', adminOnly: false }])).toEqual([])
+    const others = TAB_PATHS.filter((path) => path !== '/erp').map((path) => ({ path, adminOnly: false }))
+    expect(adminOnlyTabs(others)).toEqual(['/erp'])
+    expect(adminOnlyTabs([...others, { path: '/erp', adminOnly: true }])).toEqual(['/erp'])
+    expect(adminOnlyTabs([...others, { path: '/erp', adminOnly: false }])).toEqual([])
     expect(deskHomeOf(['/erp'] as MenuPath[])).toBe('/sunap')
   })
 
@@ -174,17 +187,23 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-11409.1: 관리자만 보는 탭으로 숨긴 탭이 있어도 ERP 마감은 남는다 — 13개를 모두 숨기면 대시보드·일정·ERP 마감·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
-    render(<TabBar hidden={TAB_PATHS} />)
+  it('AC-11409.4: 관리자만이면(숨김 /erp) 탭 띠에서 ERP 마감만 빠지고, 다른 탭만 숨기면 남는다. 14개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+    render(<TabBar hidden={['/erp']} />)
+    expect(stripLabels()).toEqual(STRIP.filter((label) => label !== LABEL))
+    cleanup()
+    render(<TabBar hidden={TAB_PATHS.filter((path) => path !== '/erp')} />)
     expect(stripLabels()).toEqual(['대시보드', '일정', LABEL, '공지사항'])
     expect(erpLink().getAttribute('href')).toBe('/erp')
+    cleanup()
+    render(<TabBar hidden={TAB_PATHS} />)
+    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
     await userEvent.setup().click(moreButton())
     expect(panelLabels()).toEqual(['자료실', '설정'])
   })
 
-  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 앱 틀은 /erp에서 본문을 그대로 그리고(숨긴 탭이 있어도 TabGate가 돌려보내지 않음) 탭 띠의 ERP 마감이 지금 탭이다', (isAdmin) => {
+  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 앱 틀은 /erp에서 본문을 그대로 그리고(다른 탭을 숨겨도 TabGate가 돌려보내지 않음) 탭 띠의 ERP 마감이 지금 탭이다', (isAdmin) => {
     pathname.mockReturnValue('/erp')
-    for (const hiddenTabs of [[], TAB_PATHS] as MenuPath[][]) {
+    for (const hiddenTabs of [[], TAB_PATHS.filter((path) => path !== '/erp')] as MenuPath[][]) {
       render(shell({ isAdmin, hiddenTabs }))
       expect(mainHeading(), hiddenTabs.join()).toBe('마감 본문')
       expect(router.replace).not.toHaveBeenCalled()
@@ -192,6 +211,14 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
       expect(erpLink().getAttribute('aria-current')).toBe('page')
       cleanup()
     }
+  })
+
+  it.each(['/erp', '/erp/x'])('AC-11409.4: 관리자만이면(숨김 /erp) 원장 앱 틀은 %s에서 본문 없이 /dashboard로 한 번 바꾸고 탭 띠에 ERP 마감이 없다', (path) => {
+    pathname.mockReturnValue(path)
+    render(shell({ hiddenTabs: ['/erp'] }))
+    expect(within(screen.getByRole('main')).queryByText('마감 본문')).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    expect(stripLabels()).not.toContain(LABEL)
   })
 
   it('AC-11409.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 ERP_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 ERP 마감을 모른다', () => {
@@ -239,7 +266,21 @@ describe('ERP 마감 탭 — 데스크 (erp-tab AC-11409.2)', () => {
     }
   })
 
-  it('AC-11409.2: 데스크 앱 틀은 /erp에서 본문 대신 막힌 화면이고 탭 띠는 다섯 그대로다', () => {
+  it('AC-11409.2: 관리자만이면(숨김 /erp) 데스크 앱 틀은 /erp에서 본문도 막힌 화면도 없이 /dashboard로 바꾸고, 거기서 수납일지로 간다. 탭 띠는 다섯 그대로다', () => {
+    pathname.mockReturnValue('/erp')
+    render(shell({ desk: true, hiddenTabs: ['/erp'] }))
+    expect(within(screen.getByRole('main')).queryByText('마감 본문')).toBeNull()
+    expect(screen.queryByText(DESK_TITLE)).toBeNull()
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/dashboard')
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(DESK_STRIP)
+    cleanup()
+    router.replace.mockClear()
+    pathname.mockReturnValue('/dashboard')
+    render(shell({ desk: true, hiddenTabs: ['/erp'] }))
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith('/sunap')
+  })
+
+  it('AC-11409.2: 풀려 있으면 데스크 앱 틀은 /erp에서 본문 대신 막힌 화면이고 탭 띠는 다섯 그대로다', () => {
     pathname.mockReturnValue('/erp')
     render(shell({ desk: true }))
     expect(within(screen.getByRole('main')).queryByText('마감 본문')).toBeNull()

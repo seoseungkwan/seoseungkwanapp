@@ -21,8 +21,8 @@ import {
 // 탭 목록 표(tab_access)의 답을 믿지 않고 모양을 보고, 줄이 없는 탭은 관리자만(막는 쪽)이다.
 // 지금 주소가 숨긴 탭 자리인지는 currentMenuLabel과 같은 '가장 길게 맞는 자리' 규칙으로 본다
 
-// '화면 글자'의 13개 탭, 이 차례(MENU 차례에서 대시보드·설정을 뺌)
-const TAB_LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록']
+// '화면 글자'의 14개 탭, 이 차례(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 ERP 마감, erp-tab AC-11409.4)
+const TAB_LABELS = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'ERP 마감', 'AI 리포트', '서식', '직원', '재고', '주소록']
 const TAB_PATHS: MenuPath[] = [
   '/stats',
   '/claim',
@@ -32,6 +32,7 @@ const TAB_PATHS: MenuPath[] = [
   '/sunap',
   '/calendar',
   '/kakao',
+  '/erp',
   '/ai-report',
   '/forms',
   '/staff',
@@ -41,11 +42,12 @@ const TAB_PATHS: MenuPath[] = [
 const everyone = (paths: readonly string[] = TAB_PATHS): TabAccessRow[] => paths.map((path) => ({ path, adminOnly: false }))
 
 describe('AC-7706.1 TAB_ACCESS_MENU — 관리자만 보는 탭 목록', () => {
-  it('AC-7706.1·AC-11301.1: 13개 탭이 화면 글자 차례(MENU 차례, 대시보드·설정 뺌)이고 MENU 항목 그대로다', () => {
+  it('AC-7706.1·AC-11301.1·AC-11409.4: 14개 탭이 화면 글자 차례(MENU 차례, 대시보드·설정 뺌)이고 ERP 마감 말고는 MENU 항목 그대로다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.label)).toEqual(TAB_LABELS)
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
-    expect(TAB_ACCESS_MENU).toEqual(MENU.filter((item) => item.path !== '/dashboard' && item.path !== '/settings'))
-    for (const item of TAB_ACCESS_MENU) expect(MENU).toContain(item)
+    const fromMenu = TAB_ACCESS_MENU.filter((item) => item.path !== '/erp')
+    expect(fromMenu).toEqual(MENU.filter((item) => item.path !== '/dashboard' && item.path !== '/settings'))
+    for (const item of fromMenu) expect(MENU).toContain(item)
   })
 
   it('AC-7706.1: 대시보드·설정·가입 승인(/admin)은 목록에 없다(늘 보임·원래 관리자만)', () => {
@@ -129,11 +131,11 @@ describe('AC-7706.1 toTabAccessRows — tab_access 답 모양 검사', () => {
 })
 
 describe('AC-7706.1 adminOnlyTabs — 관리자가 아닌 계정에게 숨길 탭', () => {
-  it('AC-7706.1: 13개가 모두 모두에게(거짓)면 숨길 탭이 없다', () => {
+  it('AC-7706.1: 14개가 모두 모두에게(거짓)면 숨길 탭이 없다', () => {
     expect(adminOnlyTabs(everyone())).toEqual([])
   })
 
-  it('AC-7706.1: 줄이 하나도 없으면 13개 모두 숨긴다(새로 생긴 탭은 처음엔 관리자만)', () => {
+  it('AC-7706.1: 줄이 하나도 없으면 14개 모두 숨긴다(새로 생긴 탭은 처음엔 관리자만)', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
   })
 
@@ -233,7 +235,7 @@ describe('AC-7706.1 isHiddenPath — 지금 주소가 숨긴 탭 자리인가', 
 
 // 자료실(library AC-8108.1)은 MENU 밖 LIBRARY_TAB이라 '관리자만 보는 탭' 목록 밖 — 늘 보이는 탭이다(tab_access 줄이 없어도 숨기지 않음)
 describe('AC-8108.1 자료실은 관리자만 보는 탭 목록 밖', () => {
-  it('AC-8108.1: TAB_ACCESS_MENU(13개 그대로)에 자료실·/library가 없다', () => {
+  it('AC-8108.1: TAB_ACCESS_MENU(14개)에 자료실·/library가 없다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
     expect(TAB_ACCESS_MENU.map((item) => item.label as string)).not.toContain('자료실')
     expect(TAB_ACCESS_MENU).not.toContain(LIBRARY_TAB)
@@ -259,7 +261,7 @@ describe('AC-8108.1 자료실은 관리자만 보는 탭 목록 밖', () => {
 
 // 공지사항(announce AC-2759.1)은 MENU 밖 ANNOUNCE_TAB이라 '관리자만 보는 탭' 목록 밖 — 모든 원장에게 늘 보이는 탭이다(tab_access 줄이 없어도 숨기지 않음, 데스크는 DeskGate가 막음)
 describe('AC-2759.1 공지사항은 관리자만 보는 탭 목록 밖', () => {
-  it('AC-2759.1: TAB_ACCESS_MENU(13개 그대로)에 공지사항·/announce가 없다', () => {
+  it('AC-2759.1: TAB_ACCESS_MENU(14개)에 공지사항·/announce가 없다', () => {
     expect(TAB_ACCESS_MENU.map((item) => item.path)).toEqual(TAB_PATHS)
     expect(TAB_ACCESS_MENU.map((item) => item.label as string)).not.toContain('공지사항')
     expect(TAB_ACCESS_MENU).not.toContain(ANNOUNCE_TAB)
