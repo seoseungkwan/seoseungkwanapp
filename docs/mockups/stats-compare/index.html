@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통계 비교할 날 고르기 시안</title>
+<!--
+  시안: 통계 탭에서 비교할 하루 · 한 주 · 한 달 고르기(stats-compare). 설명 · 조사는 notes.md.
+  상태 ?s= : many(기본, 지금 방식) · day(하루) · week(한 주, 이번 주가 안 끝남) · month(한 달) · other(불러오지 않은 컴퓨터)
+             + pick(주 고르는 달력이 열림) · need(비트 컴퓨터인데 비교할 주를 아직 안 불러옴)
+  모양은 지금 통계 탭(src/components/stats/board/{PeriodLine,StatsBoard,BoardCard,SummaryRow,GroupBlock}.tsx)과 승인 시안 stats-board 그대로이고,
+  새로 생긴 것은 기간 줄의 둘째 줄(비교할 쪽) · 날짜 고르는 달력 · 카드 안 두 줄 막대뿐이다. 색 · 크기는 앱 토큰만 쓴다.
+  PC 화면만이다(폰 모양 없음). 의원 이름 · 숫자 · 메일은 모두 지어낸 값이고 어디로도 보내지 않는다. 오늘은 2026-12-12(토)로 고정.
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+/* 앱 토큰(src/app/globals.css :root) — 새 색 없음 */
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C;
+  --warning: #B45309; --warning-soft: #FDF4E3; --chart-prev: #9CA3AF;
+  --r-control: 4px; --r-float: 8px; --elev-float: 0 1px 2px rgb(17 24 39 / 0.06), 0 6px 16px rgb(17 24 39 / 0.1);
+  --st-canvas: #F4F6F9; --st-ink: #172B4D; --st-ink-2: #3B4A63; --st-muted: #5B6B82; --st-line: #E5EAF1; --st-line-2: #CBD3DF;
+  --st-warn-ink: #975A16; --st-h0: #F1F4F8; --st-doc-1: #2563EB; --st-doc-2: #0D9488; --st-doc-3: #EA580C;
+  --st-r: 14px; --st-r-sm: 8px; --st-card-shadow: 0 1px 2px rgb(23 43 77 / 0.04);
+  --ui: 'AppPretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+body { background: var(--surface); color: var(--ink); font: 400 14px/22px var(--ui); font-variant-numeric: tabular-nums; word-break: keep-all; }
+button, select { font: inherit; color: inherit; background-color: transparent; }
+button { cursor: pointer; }
+a { color: inherit; }
+ul { list-style: none; }
+svg { flex: none; display: block; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── 시안 상태 줄(앱 밖) ── */
+.mbar { background: var(--canvas); border-bottom: 1px solid var(--line-strong); }
+.mbar-in { max-width: 1280px; margin: 0 auto; padding: 6px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.mbar a { padding: 1px 9px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+.mbar a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); font-weight: 600; }
+
+/* ── 앱 틀(지금 모양 그대로) ── */
+.apphead { position: sticky; top: 0; z-index: 20; background: var(--surface); }
+.top { border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+.acct { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); display: inline-flex; align-items: center; color: var(--ink-2); font-weight: 500; }
+.navbar { border-bottom: 1px solid var(--line); }
+.nav-in { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 24px; }
+.nav-in > :first-child { margin-left: -12px; }
+.nav-in a { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.nav-in a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.nav-in a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+main { background: var(--st-canvas); min-height: 100vh; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 24px 24px 64px; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+
+/* ── 기간 줄 ── */
+.pbox { margin-top: 16px; padding: 12px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); display: grid; gap: 8px; font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.prow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 32px; }
+.pcap { width: 68px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.pbox b { font-weight: 600; color: var(--st-ink); }
+.sp { flex: 1; }
+.seg { display: inline-flex; flex: none; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
+.seg button { height: 30px; padding: 0 12px; border-left: 1px solid var(--line-strong); font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { background: var(--canvas); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; color: var(--accent-strong); }
+.seg button:focus-visible, .step button:focus-visible { outline-offset: -2px; }
+.sel { height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; line-height: 20px; font-weight: 500; color: var(--st-ink-2); cursor: pointer; }
+.stepw { position: relative; display: inline-flex; flex: none; }
+.step { display: inline-flex; height: 32px; align-items: stretch; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
+.step > button { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.step > .ar { width: 30px; }
+.step > .ar:disabled { cursor: not-allowed; opacity: .35; }
+.step > .now { gap: 6px; padding: 0 8px 0 12px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-size: 13px; line-height: 20px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.step > button:not(:disabled):hover { background: var(--canvas); }
+.step > .now[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-strong); }
+.u-day .now { min-width: 148px; } .u-week .now { min-width: 172px; } .u-month .now { min-width: 164px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--positive-soft); color: var(--positive); font-weight: 600; white-space: nowrap; }
+.chip i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.btn { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.btn:hover { background: var(--canvas); }
+.btn.pri { border-color: transparent; background: var(--accent); color: var(--surface); }
+.btn.pri:hover { background: var(--accent-strong); }
+.btn[aria-busy="true"] { cursor: progress; opacity: .6; }
+.pnotes { display: grid; gap: 2px; padding-top: 8px; border-top: 1px solid var(--st-line); color: var(--st-ink-2); }
+.pnotes li { display: flex; gap: 8px; }
+.pnotes i { width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--st-line-2); flex: none; }
+.pnotes .w i { background: var(--warning); }
+
+/* ── 날짜 고르는 달력 ── */
+.pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; width: 276px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--elev-float); }
+.pop-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.pop-h button { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: var(--r-control); color: var(--ink-2); }
+.pop-h button:not(:disabled):hover { background: var(--canvas); }
+.pop-h button:disabled { opacity: .35; }
+.pop button:disabled { cursor: not-allowed; }
+.cal { display: grid; gap: 2px; }
+.cal-w { display: grid; grid-template-columns: repeat(7, 1fr); border-radius: var(--r-control); width: 100%; }
+.cal-h { font-size: 12px; line-height: 20px; text-align: center; color: var(--st-muted); }
+.cal-d { height: 32px; border-radius: var(--r-control); text-align: center; font-size: 13px; line-height: 32px; color: var(--st-ink); }
+.cal-d.out { color: var(--st-muted); }
+.cal-d.off, .cal-d:disabled, .cal-w:disabled .cal-d { color: var(--chart-prev); }
+button.cal-d:not(:disabled):hover, button.cal-w:not(:disabled):hover { background: var(--st-h0); }
+.cal .a, .cal button.a:not(:disabled):hover { background: var(--accent); }
+.cal .a, .cal .a .cal-d { color: var(--surface); font-weight: 600; }
+.cal .b, .cal button.b:not(:disabled):hover { background: var(--st-line-2); }
+.cal .b, .cal .b .cal-d { color: var(--st-ink); font-weight: 600; }
+.cal-m { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.cal-m .cal-d { height: 36px; line-height: 36px; }
+.pop-f { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--st-line); display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.pop-f span { display: inline-flex; align-items: center; gap: 6px; }
+.pop-f i { width: 10px; height: 10px; border-radius: 2px; }
+
+/* ── 탭 줄 ── */
+.stabs { position: sticky; top: 102px; z-index: 9; margin: 16px -24px 0; padding: 8px 24px; display: flex; align-items: center; gap: 16px; background: var(--st-canvas); border-bottom: 1px solid var(--st-line); }
+.stabs-in { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.stab { height: 36px; padding: 0 16px; display: inline-flex; flex: none; align-items: center; gap: 6px; border-radius: 999px; font-weight: 600; color: var(--st-ink-2); white-space: nowrap; }
+.stab:hover { background: var(--st-line); }
+.stab[aria-selected="true"] { background: var(--st-ink); color: var(--surface); }
+.stab small { font-size: 12px; font-weight: 500; color: var(--st-muted); }
+.stab[aria-selected="true"] small { color: var(--st-line-2); }
+.stab.rep { position: relative; margin-left: 6px; }
+.stab.rep::before { content: ""; position: absolute; left: -5px; top: 9px; bottom: 9px; width: 1px; background: var(--st-line-2); }
+.plabel { flex: 1 1 0; min-width: 0; text-align: right; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.plabel b { font-weight: 600; color: var(--st-ink-2); }
+
+/* ── 본문 ── */
+.layout { margin-top: 20px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.toc { position: sticky; top: 172px; display: grid; gap: 2px; padding: 12px 8px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.toc-h { padding: 0 12px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--st-muted); }
+.toc a { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 12px; border-radius: var(--st-r-sm); font-size: 13px; font-weight: 500; color: var(--st-ink-2); text-decoration: none; }
+.toc a.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.toc a span { font-size: 12px; font-weight: 500; color: var(--st-muted); }
+#body { min-width: 0; }
+.tabtop { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 13px; color: var(--st-muted); }
+.tabtop h2 { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--st-ink); }
+.sumrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.scell { position: relative; min-width: 0; padding: 16px 20px; }
+.scell + .scell::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--st-line); }
+.scell .l { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--st-ink-2); }
+.scell .v { margin-top: 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.scell strong { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--st-ink); white-space: nowrap; }
+.scell strong small { margin-left: 2px; font-size: 13px; font-weight: 600; color: var(--st-ink-2); }
+.scell .no { font-size: 12px; line-height: 20px; color: var(--st-muted); }
+.grp { margin-top: 32px; }
+.grp-h { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 12px; }
+.grp-h h2 { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--st-ink); }
+.grp-h span { font-size: 12px; color: var(--st-muted); }
+.grp-h .fold { margin-left: auto; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--accent); }
+.gkey { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 0; padding: 12px 16px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); font-size: 13px; line-height: 20px; color: var(--st-ink-2); }
+.gkey li { padding: 0 16px; border-left: 1px solid var(--st-line); white-space: nowrap; }
+.gkey li:first-child { padding-left: 0; border-left: 0; }
+.gkey b { margin: 0 6px 0 4px; font-weight: 600; color: var(--st-ink); }
+.gkey .m { margin-left: 4px; color: var(--st-muted); }
+.row { display: grid; gap: 16px; }
+.row + .row { margin-top: 16px; }
+.s4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .m2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* ── 카드 ── */
+.card { position: relative; min-width: 0; display: flex; flex-direction: column; padding: 16px 20px; border-radius: var(--st-r); background: var(--surface); box-shadow: var(--st-card-shadow); }
+.ch { display: flex; flex-wrap: wrap-reverse; align-items: flex-start; gap: 4px 6px; }
+.ch-t { display: flex; flex: 1 1 6rem; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; min-height: 28px; }
+.card h3 { margin-right: 2px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--st-ink); }
+.acts { margin: 0 -8px 0 auto; display: inline-flex; flex: none; justify-content: flex-end; }
+.small .acts { min-width: 90px; }
+.ib { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: var(--r-control); color: var(--st-muted); }
+.ib:hover { background: var(--st-canvas); color: var(--st-ink); }
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--st-h0); color: var(--st-muted); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.tag.fixed { background: var(--warning-soft); color: var(--st-warn-ink); }
+.tag.part { border: 1px dashed var(--warning); background: var(--warning-soft); color: var(--st-warn-ink); font-weight: 600; }
+.tags { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+.hl { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.big { font-size: 28px; line-height: 36px; font-weight: 600; color: var(--st-ink); white-space: nowrap; letter-spacing: -.01em; }
+.big small { margin-left: 2px; font-size: 14px; font-weight: 600; color: var(--st-ink-2); letter-spacing: 0; }
+.phrase { font-size: 15px; line-height: 24px; font-weight: 600; color: var(--st-ink); }
+.dl { font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.up { color: var(--positive); } .down { color: var(--negative); } .flat { color: var(--st-ink-2); }
+.viz { margin-top: 12px; min-width: 0; }
+.cmp { margin-top: auto; padding-top: 12px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.cmp + .cmp { margin-top: 0; padding-top: 4px; }
+.why { margin-top: 6px; font-size: 14px; line-height: 22px; color: var(--st-ink-2); }
+.why b { display: block; font-weight: 600; color: var(--st-ink); }
+.ctabs { margin-bottom: 12px; display: flex; gap: 8px; }
+.ctabs button { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); }
+.ctabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.lg { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.lg span { display: inline-flex; align-items: center; gap: 6px; }
+.lg i { width: 10px; height: 10px; }
+/* 새: 두 줄 막대(위 = 비교할 쪽 회색 · 아래 = 보는 쪽 파랑) */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.pair-t { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 16px; color: var(--st-muted); white-space: nowrap; }
+.pair-t b { font-weight: 600; color: var(--st-ink-2); }
+.pair .now .pair-t { color: var(--st-ink-2); } .pair .now .pair-t b { color: var(--st-ink); }
+.pair-b { height: 6px; margin-top: 2px; border-radius: 3px; background: var(--st-h0); overflow: hidden; }
+.pair-b span { display: block; height: 100%; border-radius: 3px; background: var(--chart-prev); }
+.pair .now .pair-b span { background: var(--accent); }
+/* 하루끼리: 가로 두 줄 */
+.lines { display: grid; gap: 12px; padding: 8px 0 4px; }
+.lines div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 12px; line-height: 16px; color: var(--st-muted); }
+.lines p { display: flex; align-items: center; gap: 8px; }
+.lines i { height: 22px; } .lines i:first-child { border-radius: 2px 0 0 2px; } .lines i:last-of-type { border-radius: 0 2px 2px 0; } .lines i:only-of-type { border-radius: 2px; }
+.lines span { display: flex; flex: 0 1 auto; min-width: 0; }
+.lines .on { color: var(--st-ink); font-weight: 600; }
+.toast { position: fixed; left: 50%; bottom: 28px; z-index: 50; transform: translateX(-50%); padding: 10px 16px; border-radius: var(--r-float); background: var(--st-ink); color: var(--surface); font-size: 13px; line-height: 20px; box-shadow: var(--elev-float); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="mbar"><nav class="mbar-in" id="mbar" aria-label="시안 상태"></nav></div>
+<header class="apphead">
+  <div class="top"><div class="top-in">
+    <div class="brand"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 30 30"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"></rect><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"></path></svg>샘플정형외과의원</div>
+    <div class="top-r"><span>2026년 12월 12일 (토) 15:20</span><span class="acct">demo@example.com</span></div>
+  </div></div>
+  <nav class="navbar" aria-label="주 메뉴"><div class="nav-in"><a href="#">대시보드</a><a href="#" aria-current="page">통계</a><a href="#">청구</a><a href="#">환자</a><a href="#">매출</a><a href="#">더보기</a></div></nav>
+</header>
+<main><div class="wrap">
+  <h1>통계</h1>
+  <div id="pbox"></div>
+  <div class="stabs"><div class="stabs-in" role="tablist" aria-label="통계 탭" id="stabs"></div><span class="plabel" id="plabel"></span></div>
+  <div class="layout"><nav class="toc" id="toc" aria-label="환자 묶음"></nav><div id="body"></div></div>
+</div></main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+'use strict'
+// ── 날짜 ─────────────────────────────────────────────────
+const TODAY = '2026-12-12', LAST = '2026-12-11', FIRST = '2025-01-01'
+const DAY = 86400000
+const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))
+const ymd = (n) => new Date(n).toISOString().slice(0, 10)
+const add = (s, n) => ymd(ms(s) + n * DAY)
+const diff = (a, b) => Math.round((ms(b) - ms(a)) / DAY)
+const dow = (s) => new Date(ms(s)).getUTCDay() || 7 // 1 월 … 7 일
+const WD = ['', '월', '화', '수', '목', '금', '토', '일']
+const monday = (s) => add(s, 1 - dow(s))
+const addM = (m, n) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
+const mEnd = (m) => add(`${addM(m, 1)}-01`, -1)
+const min = (a, b) => (a < b ? a : b)
+const each = (r) => { const out = []; for (let d = r.from; d <= r.to; d = add(d, 1)) out.push(d); return out }
+const md = (s) => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`
+const yr = (s) => (s.slice(0, 4) === TODAY.slice(0, 4) ? '' : `${s.slice(0, 4)}년 `)
+const span = (r) => (r.from === r.to ? `${md(r.from)} (${WD[dow(r.from)]})` : `${md(r.from)}–${md(r.to)}`)
+// 조사: 닫는 괄호는 떼고 끝 글자 받침으로
+function josa(w, a, b) {
+  const ch = w.replace(/\)$/, '').slice(-1), c = ch.charCodeAt(0)
+  const bat = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : /[013678]/.test(ch) ? 1 : 0
+  return bat ? a : b
+}
+
+// ── 지어낸 자료(날마다 늘 같은 값) ────────────────────────
+const OFF = new Set('2025-01-01 2025-01-28 2025-01-29 2025-01-30 2025-03-03 2025-05-05 2025-05-06 2025-06-06 2025-08-15 2025-10-03 2025-10-06 2025-10-07 2025-10-08 2025-10-09 2025-12-25 2026-01-01 2026-02-16 2026-02-17 2026-02-18 2026-03-02 2026-05-05 2026-05-25 2026-06-03 2026-06-06 2026-08-15 2026-08-17 2026-09-24 2026-09-25 2026-09-26 2026-10-05 2026-10-09'.split(' '))
+const closed = (d) => dow(d) === 7 || OFF.has(d)
+const SIZE = [.80, .77, .90, .92, .94, .90, .95, .92, .93, .94, .93, .94, .86, .82, .93, .97, .99, .96, 1.02, .98, .95, .97, 1.0, 1.05]
+const BASE = [0, 128, 106, 99, 94, 117, 82]
+function rnd(k) {
+  let h = 2166136261
+  for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619) }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15
+  return (h >>> 0) / 4294967296
+}
+const HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17], HW = [.17, .19, .13, .06, .05, .13, .11, .1, .06]
+const cache = new Map()
+function dayOf(d) {
+  if (cache.has(d)) return cache.get(d)
+  let one = null
+  if (d >= FIRST && d <= LAST && !closed(d)) {
+    const f = SIZE[(+d.slice(0, 4) - 2025) * 12 + +d.slice(5, 7) - 1]
+    const visits = Math.round(BASE[dow(d)] * f * (0.92 + rnd(d + 'v') * 0.16))
+    const fresh = Math.max(3, Math.round(visits * (0.078 + rnd(d + 'n') * 0.05)))
+    const f90 = Math.max(1, Math.round(visits * (0.034 + rnd(d + 'f') * 0.032)))
+    const hours = HOURS.map(() => 0)
+    for (let i = 0; i < fresh; i++) { let r = rnd(`${d}h${i}`), k = 0; while (k < 8 && r > HW[k]) { r -= HW[k]; k++ } hours[k]++ }
+    one = { visits, fresh, f90, hours, rsv: Math.round(fresh * (0.5 + rnd(d + 'r') * 0.3)) }
+  }
+  cache.set(d, one)
+  return one
+}
+function sum(r) {
+  const t = { days: 0, visits: 0, fresh: 0, f90: 0, rsv: 0, hours: HOURS.map(() => 0), wd: [0, 0, 0, 0, 0, 0], best: { n: 0 } }
+  const cell = {}
+  for (const d of each(r)) {
+    const o = dayOf(d)
+    if (!o) continue
+    t.days++; t.visits += o.visits; t.fresh += o.fresh; t.f90 += o.f90; t.rsv += o.rsv
+    t.wd[dow(d) - 1] += o.fresh
+    o.hours.forEach((n, i) => { t.hours[i] += n; const k = `${dow(d)}|${i}`; cell[k] = (cell[k] || 0) + n; if (cell[k] > t.best.n) t.best = { n: cell[k], wd: dow(d), h: HOURS[i] } })
+  }
+  const key = r.from + r.to, n = Math.max(1, t.days)
+  t.back = t.visits - t.fresh - t.f90
+  // 아래는 날마다 더할 수 없는 숫자(서로 다른 사람 · 환자마다 낸 돈) — 비트 컴퓨터만 셀 수 있다
+  t.people = Math.round(t.visits * 0.985 * Math.pow(n, -0.21) * (0.985 + rnd(key + 'p') * 0.03))
+  t.per = Math.floor(84 * Math.pow(n, 0.15) * (0.94 + rnd(key + 'm') * 0.12)) / 10
+  t.times = Math.floor(10 + 5.2 * Math.log10(n) * (0.9 + rnd(key + 't') * 0.2)) / 10
+  t.car = Math.round(t.people * (0.05 + rnd(key + 'c') * 0.02))
+  t.female = Math.floor(540 + rnd(key + 'w') * 60) / 10
+  t.fee = Math.floor(36 + rnd(key + 'i') * 5) / 10
+  return t
+}
+
+// ── 상태 ─────────────────────────────────────────────────
+const UNIT = [['many', '여러 날'], ['day', '하루'], ['week', '한 주'], ['month', '한 달']]
+const WORD = { many: '기간', day: '날', week: '주', month: '달' }
+const QUICK = {
+  many: [['prev', '바로 앞'], ['year', '작년 같은 때']],
+  day: [['prev', '전날'], ['week', '지난주 같은 요일'], ['year', '작년 같은 요일']],
+  week: [['prev', '지난주'], ['year', '작년 같은 주']],
+  month: [['prev', '지난달'], ['year', '작년 같은 달']],
+}
+const START = {
+  many: { unit: 'many' },
+  day: { unit: 'day' },
+  week: { unit: 'week', b: '2026-10-19', rel: null },
+  month: { unit: 'month', a: '2026-11' },
+  other: { unit: 'week', pc: 'other' },
+  pick: { unit: 'week', b: '2026-10-19', rel: null, pop: 'b', shown: '2026-10' },
+  need: { unit: 'week', rel: 'year' },
+}
+const LINKS = [['many', '1 지금 방식'], ['day', '2 하루'], ['week', '3 한 주(아직 안 끝남)'], ['month', '4 한 달'], ['other', '5 불러오지 않은 컴퓨터'], ['pick', '주 고르는 달력'], ['need', '더 불러와야 할 때']]
+const asked = new URLSearchParams(location.search).get('s')
+const s0 = START[asked] ? asked : 'many'
+const S = {
+  pc: 'bit', unit: 'many', many: 'q30', a: { day: LAST, week: '2026-12-07', month: '2026-12' }, b: {},
+  rel: { many: 'prev', day: 'week', week: 'prev', month: 'prev' }, // 눌린 빠른 고르기. null = 직접 고름
+  loaded: '2026-10-01', at: '10:12', busy: false, pop: null, shown: '2026-12', tab25: 0,
+}
+{
+  const o = START[s0]
+  S.unit = o.unit
+  if (o.pc) S.pc = o.pc
+  if (o.a) S.a[o.unit] = o.a
+  if ('rel' in o) S.rel[o.unit] = o.rel
+  if (o.b) S.b[o.unit] = o.b
+  if (o.pop) { S.pop = o.pop; S.shown = o.shown }
+}
+
+const rangeOf = (unit, v) => (unit === 'day' ? { from: v, to: v } : unit === 'week' ? { from: v, to: add(v, 6) } : { from: `${v}-01`, to: mEnd(v) })
+const stepV = (unit, v, n) => (unit === 'month' ? addM(v, n) : add(v, unit === 'week' ? 7 * n : n))
+const last = { day: LAST, week: monday(LAST), month: LAST.slice(0, 7) }
+const first = { day: '2025-01-02', week: '2025-01-06', month: '2025-01' }
+const dead = (unit, v) => v > last[unit] || v < first[unit] || (unit === 'day' && closed(v))
+// ◀ ▶: 하루는 쉰 날을 건너뛰고, 보는 쪽과 같은 날은 고르지 않는다
+function move(unit, v, n, not) {
+  let x = v
+  for (let i = 0; i < 20; i++) {
+    x = stepV(unit, x, n)
+    if (x > last[unit] || x < first[unit]) return null
+    if (!dead(unit, x) && x !== not) return x
+  }
+  return null
+}
+function relV(unit, a, rel) {
+  if (unit === 'day') return rel === 'prev' ? (move('day', a, -1) || a) : add(a, rel === 'week' ? -7 : -364)
+  if (unit === 'week') return add(a, rel === 'prev' ? -7 : -364)
+  return addM(a, rel === 'prev' ? -1 : -12)
+}
+const bOf = () => (S.rel[S.unit] ? relV(S.unit, S.a[S.unit], S.rel[S.unit]) : S.b[S.unit])
+
+const MANY = [['q7', '최근 7일', 7], ['q30', '최근 30일', 30], ['q90', '최근 90일', 90], ['q12m', '최근 12달'], ['this', '이번 달'], ['last', '지난달'], ['ytd', '올해 누적']]
+const yearBack = (r) => ({ from: `${+r.from.slice(0, 4) - 1}${r.from.slice(4)}`, to: `${+r.to.slice(0, 4) - 1}${r.to.slice(4)}` })
+function manySides() {
+  const [, name, n] = MANY.find(([k]) => k === S.many)
+  let a, p = null, pn = ''
+  if (n) { a = { from: add(LAST, 1 - n), to: LAST }; p = { from: add(a.from, -n), to: add(a.from, -1) }; pn = `지난 ${n}일` }
+  else if (S.many === 'this') { a = { from: '2026-12-01', to: LAST }; p = { from: '2026-11-01', to: '2026-11-11' }; pn = '지난달 같은 날까지' }
+  else if (S.many === 'last') { a = rangeOf('month', '2026-11'); p = rangeOf('month', '2026-10'); pn = '10월' }
+  else a = { from: '2026-01-01', to: LAST }
+  const year = S.rel.many === 'year' || p === null
+  return { a: { ...a, name }, b: { ...(year ? yearBack(a) : p), name: year ? '작년 같은 때' : pn }, part: S.many === 'this' }
+}
+// 보는 쪽 · 비교할 쪽. 안 끝난 주 · 달이 끼면 둘 다 같은 날 수까지만
+function sides() {
+  if (S.unit === 'many') return manySides()
+  const u = S.unit, av = S.a[u], bv = bOf(), A = rangeOf(u, av), B = rangeOf(u, bv)
+  const cut = u !== 'day' && (A.to > LAST || B.to > LAST)
+  if (cut) {
+    const n = Math.min(diff(A.from, min(A.to, LAST)), diff(B.from, min(B.to, LAST)))
+    A.to = min(add(A.from, n), A.to); B.to = min(add(B.from, n), B.to)
+  }
+  const name = (v, r) => (u === 'day' ? `${yr(v)}${span(r)}` : u === 'week' ? `${yr(v)}${md(v)} 주` : `${yr(v)}${+v.slice(5)}월`)
+  const long = (v, r) => (u === 'day' ? name(v, r) : u === 'week' ? `${yr(v)}${span(r)} 주` : `${name(v, r)}${cut ? ` (1–${+r.to.slice(8)}일)` : ''}`)
+  return { a: { ...A, name: name(av, A), long: long(av, A) }, b: { ...B, name: name(bv, B), long: long(bv, B) }, part: cut }
+}
+// 비트로만 셀 수 있는 카드: now = 보는 쪽이 되나, cmp = 비교할 쪽이 되나, live = 보는 쪽을 이 창에서 불러왔나.
+// 안 불러온 기간은 저장본(여러 날 고르기 일곱 개 · 최근 12달의 달)이 대신한다 — 지금 앱과 같다(useBoardSources fromSaved)
+const inRing = (r) => r.from.slice(0, 7) >= addM(TODAY.slice(0, 7), -11)
+function reach() {
+  const many = S.unit === 'many', month = S.unit === 'month'
+  const live = S.pc === 'bit' && V.a.from >= S.loaded
+  const savedNow = many || (month && inRing(V.a))
+  const savedCmp = many ? S.rel.many === 'prev' || S.many === 'ytd' : month && inRing(V.b) && (!V.part || S.rel.month === 'prev')
+  return { live, now: live || savedNow, cmp: (S.pc === 'bit' && V.b.from >= S.loaded) || savedCmp }
+}
+
+// ── 글 · 그림 조각 ────────────────────────────────────────
+const nf = (n) => Math.trunc(n).toLocaleString('ko-KR')
+const t1 = (x) => (Math.trunc(Math.abs(x) * 10 + 1e-9) / 10).toFixed(1)
+function delta(now, prev, unit, low, plain) {
+  if (now === null || prev === null || prev === undefined) return ''
+  const abs = now - prev, up = abs > 0
+  if (unit === '%' || unit === '만원' ? t1(abs) === '0.0' : abs === 0) return `<span class="dl flat">${unit === '%' ? '– 그대로' : '– 0'}</span>`
+  const size = unit === '%' ? `${t1(prev)}%→${t1(now)}%` : unit === '만원' ? `${t1(abs)}만원` : `${nf(Math.abs(abs))}${unit}`
+  const pct = unit === '%' || prev === 0 ? '' : ` ${up ? '+' : '−'}${t1((abs / prev) * 100)}%`
+  return `<span class="dl ${plain ? 'flat' : up === !low ? 'up' : 'down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${size}${pct}<span class="sr">${up ? '늘어남' : '줄어듦'}</span></span>`
+}
+const big = (text, unit) => `<span class="big">${text}<small>${unit}</small></span>`
+const I = (d, fill) => `<svg width="16" height="16" viewBox="0 0 16 16" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"'} aria-hidden="true">${d}</svg>`
+const IC = {
+  rx: I('<path d="M2.5 3h11l-4.25 5.25v4.5l-2.5-1.25V8.25z"/>'),
+  how: I('<circle cx="8" cy="8" r="6.25"/><path d="M6.4 6.2a1.7 1.7 0 0 1 3.3.5c0 1.2-1.7 1.4-1.7 2.5"/><circle cx="8" cy="11.4" r=".5" fill="currentColor"/>'),
+  more: I('<circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/>', true),
+  l: I('<path d="m10 4-4 4 4 4"/>'), r: I('<path d="m6 4 4 4-4 4"/>'), d: I('<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>'),
+}
+function card(o) {
+  const tag = `<span class="tag${o.fixed ? ' fixed' : ''}">${o.fixed || V.a.name}</span>${o.part && !o.fixed ? '<span class="tag part">아직 세는 중</span>' : ''}`
+  const acts = `<div class="acts">${o.rx ? `<button class="ib" type="button" aria-label="처방으로 나눠 보기">${IC.rx}</button>` : ''}<button class="ib" type="button" aria-label="어떻게 세나요?">${IC.how}</button>${o.why ? '' : `<button class="ib" type="button" aria-label="더 보기">${IC.more}</button>`}</div>`
+  const head = `<div class="ch"><div class="ch-t"><h3>${o.title}</h3>${o.small ? '' : tag}</div>${acts}</div>${o.small ? `<div class="tags">${tag}</div>` : ''}`
+  const body = o.why
+    ? `<p class="why"><b>${o.why[0]}</b>${o.why[1]}</p>`
+    : `<div class="hl">${o.head}</div>${o.viz ? `<div class="viz">${o.viz}</div>` : ''}${(o.cmp || []).filter(Boolean).map((t) => `<p class="cmp">${t}</p>`).join('')}`
+  return `<article class="card${o.small ? ' small' : ''}" id="${o.id}">${head}${body}</article>`
+}
+// 두 줄 막대. 좁은 카드(안쪽 136px)라 다른 해의 하루는 요일을 뺀다(2025년 12/11)
+function pair(now, prev, fmt) {
+  const thin = (name) => (/^\d{4}년/.test(name) ? name.replace(/ \(.\)$/, '') : name)
+  const mx = Math.max(now, prev ?? 0) || 1
+  const line = (cls, name, v) => `<div class="${cls}"><div class="pair-t"><span>${thin(name)}</span><b>${v === null ? '–' : fmt(v)}</b></div><div class="pair-b"><span style="width:${v === null ? 0 : Math.max(2, (v / mx) * 100).toFixed(1)}%"></span></div></div>`
+  return `<div class="pair">${line('prev', V.b.name, prev)}${line('now', V.a.name, now)}</div>`
+}
+function spark(values) {
+  const W = 285, H = 48, mx = Math.max(...values), mn = Math.min(...values)
+  const xy = values.map((v, i) => `${(2 + ((W - 8) * i) / (values.length - 1)).toFixed(1)},${(4 + (H - 10) * (1 - (v - mn) / (mx - mn || 1))).toFixed(1)}`)
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" aria-hidden="true"><path d="M${xy.join('L')}L${W - 6},${H}L2,${H}Z" fill="var(--accent)" fill-opacity=".08"/><path d="M${xy.join('L')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`
+}
+// 막대. cols = [{ label, now: [쌓을 값], prev: 숫자|null }]. 둘이 나란히면 회색(비교할 쪽)이 왼쪽
+const COL = ['var(--st-doc-1)', 'var(--st-doc-2)', 'var(--st-doc-3)']
+function bars(cols, H, W, withPrev, fmt = nf) {
+  const pt = 20, pb = 22, n = cols.length, cw = (W - 12) / n, gap = 3
+  const tot = (c) => c.now.reduce((a, b) => a + b, 0)
+  const mx = Math.max(...cols.map((c) => Math.max(tot(c), withPrev ? c.prev || 0 : 0)), 0.001) * 1.06
+  const bw = withPrev ? Math.max(3, Math.min(cw * 0.34, 34)) : Math.max(3, Math.min(cw * 0.66, 40))
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((W - 12) / 36))))
+  const h = (v) => ((H - pt - pb) * v) / mx
+  const text = (x, y, t, extra) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="11" ${extra}>${t}</text>`
+  const MUTED = 'fill="var(--st-muted)"', BOLD = 'font-weight="600" fill="var(--st-ink)"'
+  let s = `<line x1="6" x2="${W - 6}" y1="${H - pb + 0.5}" y2="${H - pb + 0.5}" stroke="var(--st-line-2)"/>`
+  cols.forEach((c, i) => {
+    const mid = 6 + cw * (i + 0.5), x = withPrev ? mid + gap / 2 : mid - bw / 2
+    if (withPrev) {
+      const px = mid - gap / 2 - bw, v = c.prev || 0
+      if (v > 0) s += `<rect x="${px.toFixed(1)}" y="${(H - pb - h(v)).toFixed(1)}" width="${bw.toFixed(1)}" height="${h(v).toFixed(1)}" rx="2" fill="var(--chart-prev)"/>`
+      if (n <= 14) s += text(px + bw / 2, H - pb - h(v) - 5, fmt(v), MUTED)
+    }
+    let y = H - pb
+    c.now.forEach((v, k) => { if (v <= 0) return; y -= h(v); s += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h(v).toFixed(1)}" ${c.now.length === 1 ? 'rx="2"' : ''} fill="${COL[k]}"/>` })
+    if (n <= 14) s += text(x + bw / 2, y - 5, fmt(tot(c)), BOLD)
+    if ((i % every === 0 && n - 1 - i >= every) || i === n - 1) s += text(mid, H - 6, c.label, MUTED)
+  })
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true">${s}</svg>`
+}
+// 하루끼리는 막대가 한 쌍뿐이라 가로로 길게 그린다
+function lines(now, prev) {
+  const tot = now.reduce((a, b) => a + b, 0), mx = Math.max(tot, prev ?? 0) || 1
+  const line = (cls, name, parts, total) => `<div class="${cls}">${name}<p><span style="width:${((total / mx) * 92).toFixed(1)}%">${parts.map(([v, c]) => `<i style="flex:${v} 0 0;background:${c}"></i>`).join('')}</span>${nf(total)}건</p></div>`
+  return `<div class="lines">${prev === null ? '' : line('', V.b.name, [[1, 'var(--chart-prev)']], prev)}${line('on', V.a.name, now.map((v, k) => [v, COL[k]]), tot)}</div>`
+}
+const legend = (names) => `<div class="lg">${names.map(([n, c]) => `<span><i style="background:${c}" aria-hidden="true"></i>${n}</span>`).join('')}</div>`
+
+// ── 기간 줄 ──────────────────────────────────────────────
+let V
+const seg = (label, list, on, k) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, t]) => `<button type="button" data-k="${k}:${v}" aria-pressed="${v === on}">${t}</button>`).join('')}</div>`
+function stepper(side) {
+  const u = S.unit, v = side === 'a' ? S.a[u] : bOf(), not = side === 'a' ? null : S.a[u]
+  const w = `${side === 'a' ? '보는' : '비교할'} ${WORD[u]}`
+  const ar = (n, name) => `<button type="button" class="ar" data-k="step:${side}:${n}" aria-label="${w} ${name}" ${move(u, v, n, not) ? '' : 'disabled'}>${n < 0 ? IC.l : IC.r}</button>`
+  return `<span class="stepw u-${u}"><span class="step">${ar(-1, '하나 앞으로')}<button type="button" class="now" data-k="pop:${side}" aria-haspopup="dialog" aria-expanded="${S.pop === side}" aria-label="${w} 고르기, 지금 ${V[side].long}">${V[side].long}${IC.d}</button>${ar(1, '하나 뒤로')}</span>${S.pop === side ? calendar(side, w) : ''}</span>`
+}
+function calendar(side, w) {
+  const u = S.unit, av = S.a[u], bv = bOf(), m = S.shown, y = m.slice(0, 4)
+  const mark = (v) => (v === av ? ' a' : v === bv ? ' b' : '')
+  const cant = (v) => (dead(u, v) || (side === 'b' && v === av) ? 'disabled' : '')
+  const nav = (n, ok) => `<button type="button" data-k="cal:${n}" aria-label="${n < 0 ? '앞' : '뒤'} ${u === 'month' ? '해' : '달'}" ${ok ? '' : 'disabled'}>${n < 0 ? IC.l : IC.r}</button>`
+  let head, body
+  if (u === 'month') {
+    head = `${nav(-12, y > FIRST.slice(0, 4))}<span>${y}년</span>${nav(12, y < TODAY.slice(0, 4))}`
+    body = `<div class="cal cal-m">${Array.from({ length: 12 }, (_, i) => { const v = `${y}-${String(i + 1).padStart(2, '0')}`; return `<button type="button" class="cal-d${mark(v)}" data-k="set:${side}:${v}" ${cant(v)}>${i + 1}월</button>` }).join('')}</div>`
+  } else {
+    head = `${nav(-1, m > FIRST.slice(0, 7))}<span>${y}년 ${+m.slice(5)}월</span>${nav(1, m < TODAY.slice(0, 7))}`
+    const rows = []
+    for (let w0 = monday(`${m}-01`); w0 <= mEnd(m); w0 = add(w0, 7)) {
+      const days = Array.from({ length: 7 }, (_, i) => add(w0, i))
+      const cls = (d) => `cal-d${d.slice(0, 7) === m ? '' : ' out'}${closed(d) || d > LAST ? ' off' : ''}`
+      rows.push(u === 'week'
+        ? `<button type="button" class="cal-w${mark(w0)}" data-k="set:${side}:${w0}" aria-label="${md(w0)} 주" ${cant(w0)}>${days.map((d) => `<span class="${cls(d)}">${+d.slice(8)}</span>`).join('')}</button>`
+        : `<div class="cal-w">${days.map((d) => `<button type="button" class="${cls(d)}${mark(d)}" data-k="set:${side}:${d}" aria-label="${span({ from: d, to: d })}" ${cant(d)}>${+d.slice(8)}</button>`).join('')}</div>`)
+    }
+    body = `<div class="cal"><div class="cal-w">${WD.slice(1).map((d) => `<span class="cal-h">${d}</span>`).join('')}</div>${rows.join('')}</div>`
+  }
+  return `<div class="pop" role="dialog" aria-label="${w} 고르기"><div class="pop-h">${head}</div>${body}<div class="pop-f"><span><i style="background:var(--accent)"></i>보는 ${WORD[u]}</span><span><i style="background:var(--st-line-2)"></i>비교할 ${WORD[u]}</span>${u === 'month' ? '' : `<span>흐린 날은 ${u === 'day' ? '못 골라요' : '쉬는 날'}</span>`}</div></div>`
+}
+const waitText = (from) => { const n = diff(`${from.slice(0, 7)}-01`, TODAY) + 1; return n <= 100 ? '금방 끝나요' : n <= 400 ? '30초쯤 걸려요' : '1분쯤 걸려요' }
+function notes(R, A, B) {
+  const u = S.unit, w = WORD[u], the = `${w}${josa(w, '은', '는')}`, out = []
+  if (S.pc === 'bit' && !(R.now && R.cmp)) out.push(['w', `${R.now ? '비교할' : '보는'} ${the} 아직 이 창에 없어요. <b>[이 기간 불러오기]</b>를 누르면 나머지 비교까지 다 보여요 (${waitText(min(V.a.from, V.b.from))}).`])
+  if (V.part && u === 'week') out.push(['', `이번 주는 아직 안 끝나서 두 주 모두 ${V.a.from === V.a.to ? '월요일' : `월~${WD[dow(V.a.to)]}`}만 세요.`])
+  if (V.part && u === 'month') out.push(['', `이번 달은 아직 안 끝나서 두 달 모두 1~${+V.a.to.slice(8)}일만 세요.`])
+  if (S.pc === 'other' && !(R.now && R.cmp)) {
+    out.push(['w', `${R.now ? `비교할 ${the}` : '이 컴퓨터에는'} 날마다 저장된 숫자만 있어서 ${u === 'many' ? '비교 없이 보이는 카드가 있어요' : `이 탭 카드 15개 가운데 9개는 ${R.now ? '비교 없이 보여요' : '비어 있어요'}`}. 비트 컴퓨터에서 <b>[이 기간 불러오기]</b>를 누르면 다 보여요.`])
+  }
+  if (u === 'day' && B.days === 0) out.push(['w', `${V.b.name}${josa(V.b.name, '은', '는')} 쉰 날이라 비교할 숫자가 없어요. 다른 날을 골라 주세요.`])
+  if ((u === 'week' || u === 'month') && A.days !== B.days && B.days > 0) out.push(['', `진료한 날이 ${V.b.name}${josa(V.b.name, '은', '는')} ${B.days}일, ${V.a.name}${josa(V.a.name, '은', '는')} ${A.days}일로 달라요.`])
+  return out
+}
+function periodBox(R, A, B) {
+  const u = S.unit, need = S.pc === 'bit' && !(R.now && R.cmp)
+  const chip = R.live || !R.now && S.pc === 'bit' ? `이 창에 불러왔어요 · 오늘 ${S.at}` : '비트 PC 저장본 12/11 21:40'
+  const load = S.pc === 'bit' ? `<button type="button" class="btn${need ? ' pri' : ''}" data-k="load" ${S.busy ? 'aria-busy="true"' : ''}>${S.busy ? '불러오는 중…' : '이 기간 불러오기'}</button>` : ''
+  const months = Array.from({ length: 10 }, (_, i) => addM('2026-10', -i)).map((m) => `<option value="x">${+m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join('')
+  const one = u === 'many'
+    ? `<select class="sel" aria-label="보는 기간" data-k="many">${MANY.map(([k, t]) => `<option value="${k}" ${k === S.many ? 'selected' : ''}>${t}</option>`).join('')}<optgroup label="저장본에 있는 달">${months}</optgroup>${S.pc === 'bit' ? '<option value="x">직접 고르기</option>' : ''}</select><span><b>${span(V.a)}</b></span>`
+    : stepper('a')
+  const two = u === 'many'
+    ? `${S.many === 'ytd' ? '' : seg('비교할 기간', QUICK.many, S.rel.many, 'rel')}<span>${V.b.name}(${yr(V.b.from)}${span(V.b)})${josa(V.b.name, '과', '와')} 비교${V.part ? ' · 이번 달은 아직 세는 중' : ''}</span>`
+    : `${stepper('b')}${seg('자주 쓰는 비교', QUICK[u], S.rel[u], 'rel')}`
+  const list = notes(R, A, B)
+  return `<div class="pbox"><div class="prow"><span class="pcap">보는 ${WORD[u]}</span>${seg('얼마씩 볼까요', UNIT, u, 'unit')}${one}<span class="sp"></span><span class="chip"><i aria-hidden="true"></i>${chip}</span>${load}</div>`
+    + `<div class="prow"><span class="pcap">비교할 ${WORD[u]}</span>${two}</div>`
+    + `${list.length ? `<ul class="pnotes" role="status">${list.map(([c, t]) => `<li class="${c}"><i aria-hidden="true"></i><span>${t}</span></li>`).join('')}</ul>` : ''}</div>`
+}
+
+// ── 본문 ─────────────────────────────────────────────────
+const TABS = [['요약', 8], ['매출', 16], ['환자', 15], ['재방문·끊김', 14], ['진료·처방', 9], ['원장님', 15], ['운영·예약', 12]]
+const GROUPS = [['신환·내원', 8], ['어떤 환자가 오나', 4], ['보험·자보', 2], ['단골', 1]]
+const share = (a, b) => (b === 0 ? null : (a / b) * 100)
+// 19 막대 칸: 한 주 = 요일마다 · 한 달 = 7일씩(요일이 고루 들게) · 지금 방식 = 지금 그대로
+function buckets() {
+  const u = S.unit, A = each(V.a), B = each(V.b)
+  const tri = (ds) => ds.reduce((t, d) => { const o = dayOf(d); return o ? [t[0] + o.fresh, t[1] + o.f90, t[2] + o.visits - o.fresh - o.f90] : t }, [0, 0, 0])
+  const all = (ds) => ds.reduce((t, d) => t + (dayOf(d)?.visits || 0), 0)
+  if (u === 'week') return A.map((d, i) => ({ d, label: WD[dow(d)], now: tri([d]), prev: all([B[i]]) })).filter((c) => dow(c.d) !== 7)
+  if (u === 'month') {
+    const out = [], n = Math.max(A.length, B.length)
+    for (let i = 0; i < n; i += 7) out.push({ label: i + 1 === Math.min(i + 7, n) ? `${n}일` : `${i + 1}–${Math.min(i + 7, n)}일`, now: tri(A.slice(i, i + 7)), prev: all(B.slice(i, i + 7)) })
+    return out
+  }
+  if (A.length <= 31) return A.filter((d) => !closed(d)).map((d) => ({ label: md(d), now: tri([d]), prev: null }))
+  const week = A.length <= 100, key = (d) => (week ? monday(d) : d.slice(0, 7))
+  return [...new Set(A.map(key))].map((k) => ({ label: week ? md(k < V.a.from ? V.a.from : k) : `${+k.slice(5)}월`, now: tri(A.filter((d) => key(d) === k)), prev: null }))
+}
+function render() {
+  V = sides()
+  const u = S.unit, many = u === 'many', R = reach(), A = sum(V.a), B = sum(V.b), has = B.days > 0
+  const b = (v) => (has ? v : null)
+  document.getElementById('pbox').innerHTML = periodBox(R, A, B)
+  document.getElementById('plabel').innerHTML = `<b>${V.a.name}</b>${many ? ` · ${span(V.a)}` : ''} · ${V.b.name}${josa(V.b.name, '과', '와')} 비교`
+  const W = document.getElementById('body').clientWidth, wL = W - 40, wM = (W - 16) / 2 - 40
+  const part = many && V.part, word = { day: '하루', week: '한 주', month: '한 달' }[u]
+  const theB = `${V.b.name}${josa(V.b.name, '은', '는')}`
+  // 비트로만 세는 카드: 보는 쪽을 못 세면 까닭, 비교할 쪽만 못 세면 꼬리 글
+  const why = (text) => (S.pc === 'bit' ? ['아직 안 불러왔어요', '위에서 [이 기간 불러오기]를 누르면 보여요.'] : ['여기서는 셀 수 없어요', text])
+  const late = R.cmp || many ? '' : S.pc === 'bit' ? `${theB} 불러오면 비교해요` : `${theB} 비트 컴퓨터에서만 비교할 수 있어요`
+  const off = has ? '' : '쉰 날이라 비교할 숫자가 없어요'
+  // 지금 방식에서는 지금 ▲▼가 없는 카드(다녀간 환자 · 신환 1명당 매출 · 성별 …)를 그대로 둔다. 하루 · 한 주 · 한 달에서만 붙인다
+  const c = (n, p, unit, plain) => (R.cmp && !many ? delta(n, b(p), unit, false, plain) : '')
+
+  const count = (id, title, now, prev, key) => card({
+    id, title, small: 1, rx: 1, part, head: big(nf(now), '명') + delta(now, b(prev), '명'),
+    viz: many ? spark(buckets().map((one) => one.now[key])) : pair(now, b(prev), (v) => `${nf(v)}명`),
+    cmp: many ? [`${V.b.name} ${nf(prev)}명 → ${V.a.name} ${nf(now)}명`] : [off],
+  })
+  const c6 = { id: 'c6', title: '신환 1명당 매출', small: 1, rx: 1 }
+  const card6 = card(!R.now ? { ...c6, why: why(`${word} 동안 신환이 낸 돈은 비트 컴퓨터에만 있어요.`) } : {
+    ...c6, part, head: big(t1(A.per), '만원') + c(A.per, B.per, '만원'),
+    viz: many ? spark([11.8, 12.4, 12.1, 12.9, 12.6, 13.1, 12.8, 13.4, 13.0, 13.6, 13.3, 13.7]) : pair(A.per, R.cmp ? b(B.per) : null, (v) => `${t1(v)}만원`),
+    cmp: [`신환 ${nf(A.fresh)}명 · 한 사람이 평균 ${t1(A.times)}번 왔어요`, off || late],
+  })
+  const noBook = V.b.from < '2026-01-01' // 작년에는 수납일지를 안 써서 마감한 날이 없다
+  const ra = share(A.rsv, A.fresh), rb = noBook ? null : b(share(B.rsv, B.fresh))
+  const card23 = card({
+    id: 'c23', title: '다음 예약 잡고 간 신환', small: 1, part, head: big(t1(ra), '%') + delta(ra, rb, '%'),
+    viz: many ? '' : pair(ra, rb, (v) => `${t1(v)}%`),
+    cmp: [`신환 ${nf(A.fresh)}명 가운데 ${nf(A.rsv)}명${u === 'day' ? '' : ` · 수납일지를 마감한 ${A.days}일만 셌어요`}`, off || (noBook ? `${V.b.name}에는 마감한 수납일지가 없어요` : '')],
+  })
+  // 25: 하루면 요일이 하나뿐이라 시간별만 그린다
+  const c25 = { id: 'c25', title: '신환이 많이 오는 요일·시간', rx: 1 }
+  const byHour = u === 'day' || S.tab25 === 1, both = !many && R.cmp && has
+  const wds = [0, 1, 2, 3, 4, 5].filter((i) => u !== 'week' || i < dow(V.a.to))
+  const cols = byHour ? HOURS.map((h, i) => ({ label: `${h}시`, now: [A.hours[i]], prev: B.hours[i] })) : wds.map((i) => ({ label: WD[i + 1], now: [A.wd[i]], prev: B.wd[i] }))
+  const most = (t) => (u === 'day' ? `${t.best.h}시` : `${WD[t.best.wd]}요일 ${t.best.h}시`)
+  const card25 = card(!R.now ? { ...c25, why: why('신환이 온 시각은 비트 컴퓨터에만 있어요. 그 컴퓨터에서 통계를 열고 [이 기간 불러오기]를 누르면 보여요.') } : {
+    ...c25, part, head: `<p class="phrase">${most(A)}에 신환이 가장 많아요 (${A.best.n}명)</p>`,
+    viz: `${u === 'day' ? '' : `<div class="ctabs">${['요일별', '시간별'].map((t, i) => `<button type="button" data-k="t25:${i}" aria-pressed="${S.tab25 === i}">${t}</button>`).join('')}</div>`}${both ? legend([[V.b.name, 'var(--chart-prev)'], [V.a.name, COL[0]]]) : ''}${bars(cols, 168, wM, both)}`,
+    cmp: many ? [] : [both ? `${V.b.name}에는 ${most(B)}에 가장 많았어요 (${B.best.n}명)` : off || late],
+  })
+  const card27 = card({
+    id: 'c27', title: '신환 1명당 광고비', fixed: '최근 6달', head: big('2.5', '만원') + delta(2.5, 2.7, '만원', true),
+    viz: bars([2.6, 2.4, 2.9, 2.7, 2.5, 2.3].map((v, i) => ({ label: `${i + 7}월`, now: [v], prev: null })), 168, wM, false, t1),
+    cmp: ['광고비 620만원을 신환 248명으로 나눴어요'],
+  })
+  const detail = (name, t) => `${name}: 신환 ${nf(t.fresh)}건 · 90일초진 ${nf(t.f90)}건 · 재진 ${nf(t.back)}건`
+  const card19 = card({
+    id: 'c19', title: '신환·90일초진·재진 내원', rx: 1, part, head: big(nf(A.visits), '건') + delta(A.visits, b(B.visits), '건'),
+    viz: legend([...(many || !has ? [] : [[V.b.name, 'var(--chart-prev)']]), ['신환', COL[0]], ['90일초진', COL[1]], ['재진', COL[2]]]) + (u === 'day' ? lines([A.fresh, A.f90, A.back], b(B.visits)) : bars(buckets(), 200, wL, !many && has)),
+    cmp: many ? [detail(V.a.name, A)] : [has ? detail(V.b.name, B) : '', detail(V.a.name, A)],
+  })
+  const away = S.pc === 'bit' ? '불러오면 보여요' : '비트 컴퓨터에서만'
+  const cell = (l, v, unit, d, no) => `<div class="scell"><div class="l">${l}</div><div class="v">${no ? `<strong>–</strong><span class="no">${no}</span>` : `<strong>${nf(v)}<small>${unit}</small></strong>${d}`}</div></div>`
+  const key = (name, v, d) => `<li>${name}${R.now ? ` <b>${v}</b>${d}` : ` <span class="m">${away}</span>`}</li>`
+  const group = (name, n, fold, inner) => `<section class="grp"><div class="grp-h"><h2>${name}</h2><span>카드 ${n}개</span><button type="button" class="fold">${fold}</button></div>${inner}</section>`
+  document.getElementById('body').innerHTML = `<div class="tabtop"><h2>환자</h2><span>카드 15개 · 묶음 4개</span></div>
+  <div class="sumrow" role="group" aria-label="환자 위 4칸">${cell('신환', A.fresh, '명', delta(A.fresh, b(B.fresh), '명'))}${cell('다녀간 환자', A.people, '명', c(A.people, B.people, '명'), R.now ? '' : away)}${cell('내원', A.visits, '건', delta(A.visits, b(B.visits), '건'))}${cell('90일초진', A.f90, '명', delta(A.f90, b(B.f90), '명'))}</div>
+  ${group('신환·내원', 8, '접기', `<div class="row s4">${count('c18', '신환 수', A.fresh, B.fresh, 0)}${count('c20', '90일초진', A.f90, B.f90, 1)}${card6}${card23}</div><div class="row m2">${card25}${card27}</div><div class="row">${card19}</div>`)}
+  ${group('어떤 환자가 오나', 4, '펼치기', `<ul class="gkey">${key('연령·보험·동네', `${nf(A.people)}명`, c(A.people, B.people, '명'))}${key('성별 여성', `${t1(A.female)}%`, c(A.female, B.female, '%', true))}<li class="m">외 2개</li></ul>`)}
+  ${group('보험·자보', 2, '펼치기', `<ul class="gkey">${key('건강보험 한 번 평균 진료비', `${t1(A.fee)}만원`, c(A.fee, B.fee, '만원'))}${key('자보 환자', `${nf(A.car)}명`, c(A.car, B.car, '명'))}</ul>`)}
+  ${group('단골', 1, '펼치기', '<ul class="gkey"><li>자주 오는 환자가 내는 매출 <b>41.3%</b><span class="tag fixed">최근 12달</span></li></ul>')}`
+}
+
+// ── 누르기 ───────────────────────────────────────────────
+let timer
+function toast(t) {
+  const el = document.getElementById('toast')
+  el.textContent = t; el.hidden = false
+  clearTimeout(timer); timer = setTimeout(() => { el.hidden = true }, 2600)
+}
+function paint(k) { render(); if (k) document.querySelector(`[data-k="${k}"]`)?.focus({ preventScroll: true }) }
+function setSide(side, v) {
+  const u = S.unit
+  if (side === 'a') {
+    S.a[u] = v // 빠른 고르기가 눌려 있으면 비교할 쪽이 따라 움직이고, 직접 고른 날은 그대로 있다
+    if (!S.rel[u] && S.b[u] === v) S.rel[u] = 'prev'
+  } else {
+    S.b[u] = v
+    const hit = QUICK[u].find(([r]) => relV(u, S.a[u], r) === v)
+    S.rel[u] = hit ? hit[0] : null
+  }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-k]')
+  if (!el) {
+    if (S.pop && !e.target.closest('.pop')) { S.pop = null; paint() }
+    if (e.target.closest('.fold, .ib, .stab, .toc a, .nav-in a')) { e.preventDefault(); toast('시안에서는 기간 줄과 카드 안 탭만 움직여요') }
+    return
+  }
+  const u = S.unit, full = el.dataset.k, [k, x, y] = full.split(':')
+  if (k === 'unit') { S.unit = x; S.pop = null }
+  else if (k === 'rel') { S.rel[u] = x; S.pop = null }
+  else if (k === 'step') { const v = move(u, x === 'a' ? S.a[u] : bOf(), +y, x === 'a' ? null : S.a[u]); if (v) setSide(x, v); S.pop = null }
+  else if (k === 'pop') { S.pop = S.pop === x ? null : x; S.shown = (x === 'a' ? S.a[u] : bOf()).slice(0, 7) }
+  else if (k === 'cal') S.shown = addM(S.shown, +x)
+  else if (k === 'set') { setSide(x, y); S.pop = null; return paint(`pop:${x}`) }
+  else if (k === 't25') S.tab25 = +x
+  else if (k === 'load') {
+    if (S.busy) return
+    S.busy = true
+    setTimeout(() => { S.busy = false; S.loaded = min(S.loaded, `${min(V.a.from, V.b.from).slice(0, 7)}-01`); S.at = '15:21'; paint() }, 1200)
+  } else return
+  paint(full)
+})
+document.addEventListener('change', (e) => {
+  if (e.target.dataset.k !== 'many') return
+  if (e.target.value === 'x' || e.target.value === 'q12m') toast('이 고르기는 지금 화면 그대로라 시안에서는 움직이지 않아요')
+  else S.many = e.target.value
+  paint('many')
+})
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.pop) { const p = S.pop; S.pop = null; paint(`pop:${p}`) } })
+addEventListener('resize', render)
+
+document.getElementById('mbar').innerHTML = `<span>시안 · 숫자는 모두 지어낸 값 · 카드는 7장만 그림</span>${LINKS.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === s0}">${t}</a>`).join('')}`
+document.getElementById('stabs').innerHTML = `${TABS.map(([t, n]) => `<button type="button" class="stab" role="tab" aria-selected="${t === '환자'}">${t} <small>${n}</small></button>`).join('')}<button type="button" class="stab rep" role="tab" aria-selected="false">보고 <small>0</small></button>`
+document.getElementById('toc').innerHTML = `<p class="toc-h">환자 묶음</p>${GROUPS.map(([t, n], i) => `<a href="#" class="${i ? '' : 'on'}">${t} <span>${n}</span></a>`).join('')}`
+render()
+</script>
+</body>
+</html>
