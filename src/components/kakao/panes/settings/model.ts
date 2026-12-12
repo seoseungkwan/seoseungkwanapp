@@ -1,5 +1,6 @@
 import { addDays } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
+import { talkVars } from '@/lib/kakao/talk'
 import { fillForHelper, templateValues, type KakaoValues } from '@/lib/kakao/template'
 import type { KakaoClaim } from '@/lib/storage/kakao'
 import type { ErrorCode } from '@/types/errors'
@@ -20,14 +21,19 @@ export function sampleValues(template: string, clinic: Clinic, today: string): K
 }
 
 /**
- * 차지한 줄 → 도우미에 시킬 것(AC-11312.4). 글은 {환자명}만 남기고 채운다 — 이름은 도우미가 채우고 가운데를 가린다.
- * 이름이 없는 줄(환자 탭에서 만든 줄)은 차트번호를 주면 도우미가 비트에서 찾는다. 받는 번호 칸은 없다(늘 그 PC에 저장된 시험 번호)
+ * 차지한 줄 → 도우미에 시킬 것(AC-11312.4 · AC-11326.2). 통과한 솔라피 문구가 이어졌으면 카톡(talk: 문구 번호 + 빈칸 값), 아니면 문자(send: 채운 글)다.
+ * 환자 이름 자리는 {환자명}으로 남긴다 — 이름은 도우미가 채우고 가운데를 가린다. 이름이 없는 줄(환자 탭에서 만든 줄)은 차트번호를 주면 도우미가 비트에서 찾는다.
+ * 받는 번호 칸은 없다(늘 그 PC에 저장된 시험 번호)
  */
-export function sendAsk({ msg, body }: KakaoClaim, clinic: Clinic): Extract<KakaoAsk, { do: 'send' }> {
-  if (msg.stage === 'test') return { do: 'send', id: msg.id, text: fillForHelper(body, sampleValues(msg.template, clinic, msg.day)), name: SAMPLE_NAME }
-  const text = fillForHelper(body, templateValues({ name: null, hospital: clinic.name, tel: clinic.tel, day: msg.day, start: msg.start, kinds: msg.kinds }))
-  const name = msg.name?.trim()
-  return { do: 'send', id: msg.id, text, ...(name ? { name } : msg.chart !== null ? { chart: msg.chart } : {}) }
+export function sendAsk({ msg, body, solapiId, talk }: KakaoClaim, clinic: Clinic): Extract<KakaoAsk, { do: 'send' | 'talk' }> {
+  const test = msg.stage === 'test'
+  const values = test
+    ? sampleValues(msg.template, clinic, msg.day)
+    : templateValues({ name: null, hospital: clinic.name, tel: clinic.tel, day: msg.day, start: msg.start, kinds: msg.kinds })
+  const name = test ? SAMPLE_NAME : msg.name?.trim()
+  const who = name ? { name } : msg.chart !== null ? { chart: msg.chart } : {}
+  if (talk && solapiId) return { do: 'talk', id: msg.id, channel: talk.channelId, template: solapiId, vars: talkVars({ talk }, values), ...who }
+  return { do: 'send', id: msg.id, text: fillForHelper(body, values), ...who }
 }
 
 /** 이 PC가 보내는 PC인가(도우미가 이어졌고 그 꼬리표가 서버에 적힌 것과 같음) */

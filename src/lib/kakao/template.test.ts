@@ -28,7 +28,7 @@ describe('AC-11305.1 처음 문구 여섯', () => {
   })
 
   it('AC-11305.1: 여섯은 기본 문구(builtin)고 솔라피 문구 번호가 비었으며, DB가 주는 차례(sort · id)로 놓아도 시안 차례다', () => {
-    expect(DEFAULT_TEMPLATES.every((t) => t.builtin && t.solapiId === null)).toBe(true)
+    expect(DEFAULT_TEMPLATES.every((t) => t.builtin && t.solapiId === null && t.talk === null)).toBe(true)
     expect(DEFAULT_TEMPLATES.map((t) => t.sort)).toEqual([0, 1, 2, 3, 3, 4])
     expect([...DEFAULT_TEMPLATES].sort((a, b) => a.sort - b.sort || (a.id < b.id ? -1 : 1))).toEqual(DEFAULT_TEMPLATES)
   })

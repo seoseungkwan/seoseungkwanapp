@@ -263,6 +263,13 @@ describe('AC-11304.2 기록 요약', () => {
     ]
     expect(logSummary('오늘', list).join('')).toBe('오늘 기록만 0건 · 시험 문자 102건 · 실패 1건 · 취소 0건 · 쓴 돈 1,845원 (부가세 별도)')
   })
+
+  it('AC-11326.3: 카톡으로 간 줄은 13원으로 쓴 돈에 더하고 시험 카톡으로 따로 센다(나간 카톡이 없으면 글이 전과 같다)', () => {
+    const list = [msg({ state: 'arrived', type: 'ATA' }), msg({ state: 'sent', type: 'ATA' }), msg({ state: 'arrived', type: 'LMS' }), msg({ state: 'fail', type: 'ATA' })]
+    const text = logSummary('오늘', list)
+    expect(text.join('')).toBe('오늘 기록만 0건 · 시험 카톡 2건 · 시험 문자 1건 · 실패 1건 · 취소 0건 · 쓴 돈 71원 (부가세 별도)')
+    expect(text.filter((_, i) => i % 2 === 1)).toEqual(['기록만 0건', '71원'])
+  })
 })
 
 describe('AC-11304.3 상태 → 결과 · 설명(design.md 4절 표)', () => {
@@ -272,6 +279,9 @@ describe('AC-11304.3 상태 → 결과 · 설명(design.md 4절 표)', () => {
     [{ state: 'sent', type: 'SMS' }, 'positive', '문자 보냄', '시험 문자 · 18원'],
     [{ state: 'arrived', type: 'LMS' }, 'positive', '문자 도착', '시험 문자 · 45원'],
     [{ state: 'sent', type: null }, 'positive', '문자 보냄', '시험 문자'],
+    [{ state: 'sent', type: 'ATA' }, 'positive', '카톡 보냄', '시험 카톡 · 13원'], // AC-11326.3
+    [{ state: 'arrived', type: 'ATA' }, 'positive', '카톡 도착', '시험 카톡 · 13원'], // AC-11326.3
+    [{ state: 'fail', code: 'E-KAKAO-TALK' }, 'negative', '실패', '카톡을 보내지 못했어요. 시험 번호가 카톡을 쓰는 번호인지, 문구 탭에 통과한 문구가 이어져 있는지 확인해 주세요'],
     [{ state: 'fail', code: 'E-KAKAO-MONEY' }, 'negative', '실패', '솔라피에 남은 돈이 없어요. 충전한 뒤 다시 보내 주세요'],
     [{ state: 'unsure' }, 'warning', '확인 못 함', '보냈는지 확인하지 못했어요. 다시 보내지 않았어요'],
     [{ state: 'late' }, 'neutral', '늦음', '보낼 시각에서 2시간이 지나 보내지 않았어요'],

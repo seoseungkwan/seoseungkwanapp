@@ -29,6 +29,8 @@ const SETTINGS: KakaoSettings = {
   seenAt: null,
   pausedDay: null,
   resumedDay: null,
+  channelId: null,
+  channelName: null,
 }
 const msg = (id: string, over: Partial<KakaoMsg> = {}): KakaoMsg => ({
   id,
@@ -193,7 +195,7 @@ describe('다시 읽기 (design.md 3-4)', () => {
     const reading = result.current.refresh()
     await settle()
     const next = { ...SETTINGS, preAt: '19:00' }
-    const added = { id: 'mine1', name: '새 문구', body: '안녕하세요', solapiId: null, builtin: false, sort: 2 }
+    const added = { id: 'mine1', name: '새 문구', body: '안녕하세요', solapiId: null, talk: null, builtin: false, sort: 2 }
     act(() => {
       result.current.setSettings(next)
       result.current.putTemplate({ ...DEFAULT_TEMPLATES[0]!, name: '확정' })

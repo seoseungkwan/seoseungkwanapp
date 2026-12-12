@@ -106,6 +106,8 @@ describe('AC-11315.4 조각 → readKakaoReply → 화면 메시지', () => {
     ['ping', { ok: false, code: 'E-KAKAO-NET' }],
     ['keep', { ok: true }],
     ['send', { sent: false, arrived: false, type: null, code: 'E-KAKAO-LIMIT' }],
+    ['talks', { code: 'E-KAKAO-NOKEY', channels: [], templates: [] }], // AC-11325.1
+    ['talk', { sent: true, arrived: true, type: 'ATA', code: null }], // AC-11325.5
   ])('AC-11315.4: %s 답은 정한 칸만 준다(거절 번호는 답 안의 code 그대로)', async (what, fields) => {
     const h = harness()
     expect(await h.get(what, { ...head(what), ...fields })).toEqual({ type: 'kakao', ticket: 1, ok: true, reply: { do: what, ...fields } })

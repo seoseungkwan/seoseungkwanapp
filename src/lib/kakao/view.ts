@@ -175,19 +175,20 @@ export function countDone(msgs: readonly KakaoMsg[], day: string): number {
   return msgs.filter((msg) => COUNTED.has(msg.state) && koreaParts(msg.doneAt ?? msg.dueAt)?.day === day).length
 }
 
-/** 솔라피 문자 한 통 값(원, 부가세 별도, 2026-12-12 값표) */
-const PRICE: Readonly<Record<KakaoSmsType, number>> = { SMS: 18, LMS: 45 }
+/** 솔라피 한 통 값(원, 부가세 별도, 문자는 2026-12-12 · 알림톡 ATA는 2026-12-13 값표) */
+const PRICE: Readonly<Record<KakaoSmsType, number>> = { SMS: 18, LMS: 45, ATA: 13 }
 const isOut = (msg: KakaoMsg) => msg.state === 'sent' || msg.state === 'arrived'
 
-/** '이번 주 기록만 138건 · 시험 문자 1건 · 실패 1건 · 취소 4건 · 쓴 돈 45원 (부가세 별도)'(AC-11304.2). period = 고른 기간 글 */
+/** '이번 주 기록만 138건 · 시험 문자 1건 · 실패 1건 · 취소 4건 · 쓴 돈 45원 (부가세 별도)'(AC-11304.2). 나간 카톡이 있으면 '시험 카톡 n건'을 따로 센다(AC-11326.3). period = 고른 기간 글 */
 export function logSummary(period: string, msgs: readonly KakaoMsg[]): RichText {
   const count = (state: KakaoState) => comma(msgs.filter((msg) => msg.state === state).length)
   const out = msgs.filter(isOut)
+  const talks = out.filter(({ type }) => type === 'ATA').length
   const spent = out.reduce((sum, { type }) => sum + (type === null ? 0 : PRICE[type]), 0)
   return [
     `${period} `,
     `기록만 ${count('rec')}건`,
-    ` · 시험 문자 ${comma(out.length)}건 · 실패 ${count('fail')}건 · 취소 ${count('cancel')}건 · 쓴 돈 `,
+    `${talks === 0 ? '' : ` · 시험 카톡 ${comma(talks)}건`} · 시험 문자 ${comma(out.length - talks)}건 · 실패 ${count('fail')}건 · 취소 ${count('cancel')}건 · 쓴 돈 `,
     `${comma(spent)}원`,
     ' (부가세 별도)',
   ]
@@ -219,12 +220,14 @@ export function stateView(msg: Pick<KakaoMsg, 'state' | 'why' | 'type' | 'code'>
     case 'rec':
       return { tone: 'warning', label: '기록만', note: msg.why === 'me-cap' ? '시험 문자는 하루 10건까지라 기록만 남겼어요' : '시험 중이라 보내지 않았어요' }
     case 'sent':
-    case 'arrived':
+    case 'arrived': {
+      const what = msg.type === 'ATA' ? '카톡' : '문자'
       return {
         tone: 'positive',
-        label: msg.state === 'sent' ? '문자 보냄' : '문자 도착',
-        note: msg.type === null ? '시험 문자' : `시험 문자 · ${PRICE[msg.type]}원`,
+        label: `${what} ${msg.state === 'sent' ? '보냄' : '도착'}`,
+        note: msg.type === null ? `시험 ${what}` : `시험 ${what} · ${PRICE[msg.type]}원`,
       }
+    }
     case 'fail': {
       const { what, fix } = errorInfo(msg.code !== null && isErrorCode(msg.code) ? msg.code : 'E-KAKAO-FAILED')
       return { tone: 'negative', label: '실패', note: `${what}. ${fix}` }

@@ -5,7 +5,8 @@ import type { KakaoDo } from '@/types/kakao'
 import { readKakaoReply } from './reply'
 
 // 도우미 카톡 답 읽기(spec kakao-alimtalk AC-11315.4, design.md 3-5 답 모양 · 3-1 reply.ts).
-// 여섯 답의 정확한 칸만 받고, 전체 전화번호 꼴이 한 군데라도 보이면 통째로 거절한다(부르는 쪽이 E-BRIDGE-BAD-REPLY). 값은 모두 지어낸 값이다
+// 여덟 답의 정확한 칸만 받고, 전체 전화번호 꼴이 한 군데라도 보이면 통째로 거절한다(부르는 쪽이 E-BRIDGE-BAD-REPLY). 값은 모두 지어낸 값이다.
+// talks(솔라피 채널 · 문구)만 예외다 — 문구 글에는 의원 전화가 있을 수 있어 칸 꼴 · 길이 · 개수로 본다(design.md 3-8)
 
 type Rec = Record<string, unknown>
 const TAG = '0123456789abcdef' // 01 + 숫자 여덟이 이어져도 꼬리표는 전화번호가 아니다
@@ -18,6 +19,17 @@ const ROWS = [
   ['76', '정민호', '051-***-1105', 't'],
   ['2213', '박서준', '', 'n'],
 ]
+/** [번호, 이름, 검색용 아이디] */
+const CHANNEL = ['KA01PF_fake-1', '가짜정형외과', '@가짜정형외과'] as const
+const TEMPLATE = {
+  id: 'KA01TP_fake-1',
+  channel: CHANNEL[0],
+  name: '내원 예정일 안내',
+  state: 'ok',
+  content: '안녕하세요 #{환자명}님, 문의는 031-000-0000 · 010-0000-0000으로 주세요.',
+  title: '내원 예정일 안내',
+  sub: null,
+}
 
 const GOOD: Record<KakaoDo, Rec> = {
   status: { ...head('status'), ...LINKED },
@@ -26,11 +38,13 @@ const GOOD: Record<KakaoDo, Rec> = {
   people: { ...head('people'), people: ROWS, kept: [[APPT, '010-****-7777']] },
   keep: { ...head('keep'), ok: true },
   send: { ...head('send'), sent: true, arrived: false, type: 'LMS', code: null },
+  talks: { ...head('talks'), code: null, channels: [CHANNEL], templates: [TEMPLATE] },
+  talk: { ...head('talk'), sent: true, arrived: true, type: 'ATA', code: null },
 }
 const DOES = Object.keys(GOOD) as KakaoDo[]
 const without = (x: Rec, key: string) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== key))
 
-describe('AC-11315.4 여섯 답의 정확한 칸', () => {
+describe('AC-11315.4 여덟 답의 정확한 칸', () => {
   it('AC-11315.4: status · link · ping · keep · send는 정한 칸 그대로 읽는다', () => {
     expect(readKakaoReply('status', GOOD.status)).toEqual({ do: 'status', ...LINKED })
     expect(readKakaoReply('status', { ...head('status'), ...NOT_LINKED })).toEqual({ do: 'status', ...NOT_LINKED })
@@ -95,7 +109,10 @@ describe('AC-11315.4 여섯 답의 정확한 칸', () => {
     ['keep', { ok: null }],
     ['send', { sent: null }],
     ['send', { arrived: 'yes' }],
-    ['send', { type: 'ATA' }],
+    ['send', { type: 'ATA' }], // 문자로 물었다
+    ['talk', { type: 'SMS' }], // 카톡으로 물었다
+    ['talk', { sent: 1 }],
+    ['talk', { code: '솔라피가 거절함' }],
     ['send', { code: '' }],
     ['people', { people: null }],
     ['people', { kept: {} }],
@@ -120,6 +137,71 @@ describe('AC-11315.4 여섯 답의 정확한 칸', () => {
     const read = readKakaoReply('people', GOOD.people)
     expect(read?.people).not.toBe(ROWS)
     expect(Object.keys(read ?? {})).toEqual(['do', 'people', 'kept'])
+  })
+})
+
+describe('AC-11325.1 솔라피 채널 · 문구 목록', () => {
+  const read = (over: Rec) => readKakaoReply('talks', { ...GOOD.talks, ...over })
+  const withTemplate = (over: Rec) => read({ templates: [{ ...TEMPLATE, ...over }] })
+  const [id, name, searchId] = CHANNEL
+
+  it('AC-11325.1: 채널(번호 · 이름 · 검색용 아이디)과 문구 일곱 칸을 새로 만들어 준다. 글에 전화번호가 있어도 버리지 않는다', () => {
+    const { channel, ...rest } = TEMPLATE
+    expect(readKakaoReply('talks', GOOD.talks)).toEqual({ do: 'talks', code: null, channels: [{ id, name, searchId }], templates: [{ ...rest, channelId: channel }] })
+  })
+
+  it('AC-11325.1: 거절(열쇠 없음 · 끊김)은 code와 빈 목록 둘로 온다', () => {
+    expect(read({ code: 'E-KAKAO-NOKEY', channels: [], templates: [] })).toEqual({ do: 'talks', code: 'E-KAKAO-NOKEY', channels: [], templates: [] })
+    expect(read({ code: '열쇠 없음' })).toBeNull()
+    expect(readKakaoReply('talks', without(GOOD.talks, 'code'))).toBeNull()
+  })
+
+  it('AC-11325.1: 열쇠 · 남은 돈 · 전화번호 같은 모르는 칸이 있거나 칸이 빠지면 null이다', () => {
+    for (const extra of [{ apiKey: 'x' }, { balance: 100 }, { phoneNumber: '01000000000' }]) {
+      expect(read(extra)).toBeNull()
+      expect(withTemplate(extra)).toBeNull()
+    }
+    for (const key of Object.keys(TEMPLATE)) expect(read({ templates: [without(TEMPLATE, key)] }), key).toBeNull()
+  })
+
+  it.each<[string, Rec]>([
+    ['채널이 목록이 아님', { channels: null }],
+    ['채널 줄이 묶음', { channels: [{ id, name, searchId }] }],
+    ['채널 줄 칸이 모자람', { channels: [[id, name]] }],
+    ['채널 줄 칸이 더 있음', { channels: [[...CHANNEL, '01000000000']] }],
+    ['채널 번호 꼴', { channels: [['KA01 PF', name, searchId]] }],
+    ['채널 번호 길이', { channels: [['K'.repeat(65), name, searchId]] }],
+    ['채널 이름 없음', { channels: [[id, '', searchId]] }],
+    ['채널 이름 길이', { channels: [[id, '가'.repeat(201), searchId]] }],
+    ['채널 수', { channels: Array.from({ length: 101 }, () => CHANNEL) }],
+    ['문구 수', { templates: Array.from({ length: 201 }, () => TEMPLATE) }],
+    ['문구 번호 꼴', { templates: [{ ...TEMPLATE, id: '문구' }] }],
+    ['문구 채널 번호 없음', { templates: [{ ...TEMPLATE, channel: null }] }],
+    ['모르는 상태', { templates: [{ ...TEMPLATE, state: 'APPROVED' }] }],
+    ['상태가 물려받은 이름', { templates: [{ ...TEMPLATE, state: 'toString' }] }],
+    ['글이 글자가 아님', { templates: [{ ...TEMPLATE, content: null }] }],
+    ['글 길이', { templates: [{ ...TEMPLATE, state: 'off', content: '가'.repeat(1_001) }] }],
+    ['제목이 숫자', { templates: [{ ...TEMPLATE, title: 1 }] }],
+    ['제목 길이', { templates: [{ ...TEMPLATE, title: '가'.repeat(201) }] }],
+    ['작은 제목 길이', { templates: [{ ...TEMPLATE, sub: '가'.repeat(201) }] }],
+  ])('AC-11325.1: %s이(가) 틀리면 null이다', (_, over) => {
+    expect(read(over)).toBeNull()
+  })
+
+  it('AC-11325.1: 고를 수 있는(통과) 문구는 이름 · 글이 비면 안 된다. 쓸 수 없음 · 심사 중 · 반려 문구 하나가 비었다고 목록을 버리지 않는다', () => {
+    for (const bad of [{ content: '' }, { name: '' }]) {
+      expect(withTemplate(bad), JSON.stringify(bad)).toBeNull()
+      for (const state of ['off', 'wait', 'reject']) expect(withTemplate({ ...bad, state }), state).not.toBeNull()
+    }
+    expect(withTemplate({ content: '가'.repeat(1_000) })).not.toBeNull()
+    expect(read({ channels: Array.from({ length: 100 }, () => CHANNEL), templates: Array.from({ length: 200 }, () => TEMPLATE) })?.templates).toHaveLength(200)
+  })
+
+  it('AC-11325.5: talk 답은 send와 같은 네 칸이고 종류는 ATA뿐이다. 거절은 code로 온다', () => {
+    expect(readKakaoReply('talk', GOOD.talk)).toEqual({ do: 'talk', sent: true, arrived: true, type: 'ATA', code: null })
+    const refused = { sent: false, arrived: false, type: null, code: 'E-KAKAO-TALK' }
+    expect(readKakaoReply('talk', { ...head('talk'), ...refused })).toEqual({ do: 'talk', ...refused })
+    expect(readKakaoReply('talk', { ...GOOD.talk, code: 'E-01012341101' })).toBeNull()
   })
 })
 
@@ -184,8 +266,8 @@ describe('AC-11315.4 환자 값이 지나는 자리', () => {
     expect(imports(readFileSync(join(DIR, 'reply.ts'), 'utf8'))).toEqual(['@/types/kakao'])
   })
 
-  it('AC-11315.4: lib/kakao 소스 넷은 네트워크 · console · 저장소 · React · supabase · 통로를 쓰지 않는다', () => {
-    expect(sources().sort()).toEqual(['reply.ts', 'template.ts', 'view.ts', 'when.ts'])
+  it('AC-11315.4: lib/kakao 소스 다섯은 네트워크 · console · 저장소 · React · supabase · 통로를 쓰지 않는다', () => {
+    expect(sources().sort()).toEqual(['reply.ts', 'talk.ts', 'template.ts', 'view.ts', 'when.ts'])
     for (const name of sources()) {
       const src = readFileSync(join(DIR, name), 'utf8')
       expect(src, name).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|console|localStorage|sessionStorage|indexedDB|postMessage)\b\s*[.(]/)
