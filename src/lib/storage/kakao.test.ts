@@ -199,6 +199,14 @@ describe('읽기', () => {
     await caught(() => listKakaoDue('2026-12-13'))
   })
 
+  it('AC-11302.8: 오실 날을 주면 그날 오실 분의 줄만 묻는다. 없는 날은 보내지 않는다', async () => {
+    const sent = server([MSG_ROW])
+    expect(await listKakaoDue('2027-02-02', '2027-02-02')).toEqual([MSG])
+    expect(sent[0]!.query).toMatchObject({ day: ['eq.2027-02-02'], due_day: ['gte.2026-12-14', 'lte.2027-02-02'] })
+    await caught(() => listKakaoDue('2027-02-02', '내일'))
+    expect(sent).toHaveLength(1)
+  })
+
   it('AC-11304.1: listKakaoLog는 그 기간(한국 날짜)에 끝난 줄을 새것부터 1,000줄씩 나눠 모두 읽는다', async () => {
     const row = (n: number) => ({ ...MSG_ROW, id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, state: 'rec', done_at: MSG_ROW.due_at })
     const all = Array.from({ length: 2_003 }, (_, n) => row(n))

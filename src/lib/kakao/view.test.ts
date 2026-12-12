@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ERRORS } from '@/lib/errors'
 import type { KakaoMsg, KakaoPerson, KakaoState } from '@/types/kakao'
-import { countDone, isTestText, logSummary, maskName, phoneView, phonesOf, STAGE_LABEL, stateView, waitGroups, waitTiles, whoView } from './view'
+import { countDone, isTestText, logSummary, maskName, phoneView, phonesOf, STAGE_LABEL, stateView, waitDay, waitGroups, waitTiles, whoView } from './view'
 
 // 카톡알림 화면 셈(spec kakao-alimtalk REQ-11302·REQ-11304, design.md 3-1 view.ts · 4절).
 // 이름 · 번호 · 차트번호는 모두 지어낸 값. 오늘 = 2026-12-14(월) 14:20 한국 시각(시안과 같음)
@@ -10,6 +10,7 @@ const NOW = new Date('2026-12-14T14:20:00+09:00')
 const SETTINGS = { preAt: '20:00', dayAt: '08:00', dayLimit: 300 }
 const PRE = '2026-12-14T11:00:00+00:00' // 오늘 20:00
 const DAY = '2026-12-14T23:00:00+00:00' // 내일 08:00
+const VISIT = '2026-12-15' // 고른 오실 날(내일)
 
 let no = 0
 function msg(over: Partial<KakaoMsg> = {}): KakaoMsg {
@@ -49,7 +50,7 @@ const DAY_ROWS = PEOPLE.map(([name, chart, start]) => msg({ name, chart, start, 
 
 describe('AC-11302.2 묶음 나누기', () => {
   it('AC-11302.2: 같은 보낼 때 + 같은 단계를 한 묶음으로 이른 차례로 놓고 제목 · 옆 글이 시안 글이다', () => {
-    const groups = waitGroups([...DAY_ROWS, ...PRE_ROWS].reverse(), null, NOW)
+    const groups = waitGroups([...DAY_ROWS, ...PRE_ROWS].reverse(), null, NOW, VISIT)
     expect(groups.map((g) => [g.stage, g.title, g.note, g.count, g.need])).toEqual([
       ['pre', '오늘 20:00에 보낼 전날 안내', '4건 · 번호 필요 1명', 4, 1],
       ['day', '내일 08:00에 보낼 당일 안내', '3건', 3, 0],
@@ -63,6 +64,7 @@ describe('AC-11302.2 묶음 나누기', () => {
       [msg({ dueAt: DAY }), msg({ stage: 'day', dueAt: DAY }), msg({ dueAt: '2026-12-14T19:30:00+09:00' }), msg({ stage: 'one', dueAt: PRE })],
       null,
       NOW,
+      VISIT,
     )
     expect(groups.map((g) => g.title)).toEqual([
       '오늘 19:30에 보낼 전날 안내',
@@ -72,34 +74,56 @@ describe('AC-11302.2 묶음 나누기', () => {
     ])
   })
 
-  it('AC-11302.2: 오늘 · 내일 줄이 있으면 그 뒤 날은 안 보이고, 비면 가장 가까운 날의 묶음만 보인다', () => {
+  it('AC-11302.2: 고른 오실 날의 줄만 보인다. 같은 때에 나가도 다른 날 오실 분은 빠진다', () => {
     const far = msg({ dueAt: '2026-12-17T20:00:00+09:00', day: '2026-12-18' })
-    const farther = msg({ dueAt: '2026-12-18T08:00:00+09:00', day: '2026-12-18', stage: 'day' })
-    expect(waitGroups([far, farther, ...PRE_ROWS], null, NOW).map((g) => g.title)).toEqual(['오늘 20:00에 보낼 전날 안내'])
-    expect(waitGroups([farther, far], null, NOW).map((g) => g.title)).toEqual(['12월 17일 20:00에 보낼 전날 안내'])
-    expect(waitGroups([], null, NOW)).toEqual([])
+    const farDay = msg({ dueAt: '2026-12-18T08:00:00+09:00', day: '2026-12-18', stage: 'day' })
+    const now = msg({ dueAt: PRE, day: '2026-12-18', stage: 'one' })
+    const all = [farDay, far, now, ...PRE_ROWS]
+    const titles = (day: string) => waitGroups(all, null, NOW, day).map((g) => g.title)
+    expect(titles(VISIT)).toEqual(['오늘 20:00에 보낼 전날 안내'])
+    expect(titles('2026-12-18')).toEqual(['오늘 20:00에 보낼 예정일 안내', '12월 17일 20:00에 보낼 전날 안내', '12월 18일 08:00에 보낼 당일 안내'])
+    expect(titles('2026-12-16')).toEqual([])
   })
 
   it('AC-11302.2: 끝난 줄 · 취소한 줄은 빼고, 보내지 않기를 누른 줄은 시각 전이면 표에 남되 건수에 안 센다', () => {
     const done: KakaoState[] = ['rec', 'sent', 'arrived', 'fail', 'unsure', 'late', 'held', 'cancel']
     const skipped = msg({ state: 'skip', start: 610 })
-    const groups = waitGroups([...done.map((state) => msg({ state })), skipped, msg(), msg({ state: 'going', start: 620 })], null, NOW)
+    const groups = waitGroups([...done.map((state) => msg({ state })), skipped, msg(), msg({ state: 'going', start: 620 })], null, NOW, VISIT)
     expect(groups).toHaveLength(1)
     expect(groups[0]!.rows.map((m) => m.state)).toEqual(['wait', 'skip', 'going'])
     expect(groups[0]!.count).toBe(2)
     // 시각이 지난 보내지 않기 줄은 되돌릴 수 없어 빠진다
-    expect(waitGroups([msg({ state: 'skip', dueAt: '2026-12-14T08:00:00+09:00' })], null, NOW)).toEqual([])
+    expect(waitGroups([msg({ state: 'skip', dueAt: '2026-12-14T08:00:00+09:00' })], null, NOW, VISIT)).toEqual([])
   })
 
   it('AC-11302.2: 이 PC에 번호를 넣은 신환은 번호 필요에서 빠진다', () => {
     const phones = phonesOf([], [{ apptId: PRE_ROWS[3]!.apptId!, mask: '010-****-7777' }])
-    expect(waitGroups(PRE_ROWS, phones, NOW)[0]!.note).toBe('4건')
+    expect(waitGroups(PRE_ROWS, phones, NOW, VISIT)[0]!.note).toBe('4건')
+  })
+})
+
+describe('AC-11302.7 처음 보이는 오실 날', () => {
+  const on = (day: string, over: Partial<KakaoMsg> = {}) => msg({ day, stage: 'day', dueAt: `${day}T08:00:00+09:00`, ...over })
+
+  it('AC-11302.7: 남은 줄 가운데 가장 이른 오실 날이다. 오늘 08:00 전이면 오늘, 지나면 다음 날이고, 남은 줄이 없으면 null이다', () => {
+    const list = [on('2026-12-17'), on('2026-12-15'), on('2026-12-14')]
+    expect(waitDay(list, new Date('2026-12-14T07:50:00+09:00'))).toBe('2026-12-14')
+    const later = [on('2026-12-17'), on('2026-12-15'), on('2026-12-14', { state: 'rec' })]
+    expect(waitDay(later, NOW)).toBe('2026-12-15')
+    expect(waitDay([on('2026-12-17')], NOW)).toBe('2026-12-17')
+    expect(waitDay([], NOW)).toBeNull()
+  })
+
+  it('AC-11302.7: 만들자마자 처리되는 확정 안내 · 시험 줄과 지난 날 줄로는 날이 바뀌지 않는다', () => {
+    const soon = [on('2026-12-14', { stage: 'ok', dueAt: NOW.toISOString() }), on('2026-12-14', { stage: 'test', state: 'going' }), on('2026-12-13')]
+    expect(waitDay([...soon, on('2026-12-16')], NOW)).toBe('2026-12-16')
+    expect(waitDay(soon, NOW)).toBeNull()
   })
 })
 
 describe('AC-11302.1 요약 네 칸', () => {
   it('AC-11302.1: 시안 글 그대로 네 칸이다', () => {
-    expect(waitTiles({ msgs: [...PRE_ROWS, ...DAY_ROWS], phones: null, done: 30, settings: SETTINGS, now: NOW })).toEqual([
+    expect(waitTiles({ msgs: [...PRE_ROWS, ...DAY_ROWS], phones: null, done: 30, settings: SETTINGS, now: NOW, day: VISIT })).toEqual([
       { label: '오늘 20:00', value: '4', unit: '건', sub: '내일 오실 분 · 전날 안내', warn: false },
       { label: '내일 08:00', value: '3', unit: '건', sub: '내일 오실 분 · 당일 안내', warn: false },
       { label: '번호가 필요한 분', value: '1', unit: '명', sub: '신환이라 비트에 번호가 없어요', warn: true },
@@ -107,39 +131,36 @@ describe('AC-11302.1 요약 네 칸', () => {
     ])
   })
 
-  it('AC-11302.1: 보낼 줄이 없으면 다음 차례 시각에 0건이고, 시각이 지났으면 다음 날이다', () => {
-    const empty = { msgs: [], phones: null, done: 0, settings: { ...SETTINGS, dayLimit: 1000 }, now: NOW }
-    expect(waitTiles(empty).map((t) => [t.label, t.value, t.sub, t.warn])).toEqual([
-      ['오늘 20:00', '0', '내일 오실 분 · 전날 안내', false],
-      ['내일 08:00', '0', '내일 오실 분 · 당일 안내', false],
+  it('AC-11302.1: 고른 날의 전날 · 당일 시각에 그날 줄만 센다. 그날 줄이 없으면 설정 시각에 0건이다', () => {
+    const base = { msgs: [...PRE_ROWS, ...DAY_ROWS], phones: null, done: 0, settings: { ...SETTINGS, dayLimit: 1000 }, now: NOW }
+    expect(waitTiles({ ...base, day: '2026-12-18' }).map((t) => [t.label, t.value, t.sub, t.warn])).toEqual([
+      ['12월 17일 20:00', '0', '12월 18일 오실 분 · 전날 안내', false],
+      ['12월 18일 08:00', '0', '12월 18일 오실 분 · 당일 안내', false],
       ['번호가 필요한 분', '0', '신환이라 비트에 번호가 없어요', false],
       ['오늘 기록한 수', '0', '1,000건을 넘으면 저절로 멈춰요', false],
     ])
-    const night = { ...empty, now: new Date('2026-12-14T21:00:00+09:00') }
+    // 설정 시각을 바꾸기 전에 만든 줄은 그 줄의 때로 적는다
+    const old = msg({ dueAt: '2026-12-17T19:00:00+09:00', day: '2026-12-18' })
+    expect(waitTiles({ ...base, msgs: [old], day: '2026-12-18' })[0]).toMatchObject({ label: '12월 17일 19:00', value: '1' })
+  })
+
+  it('AC-11302.1: 시각이 지나 남은 줄이 없는 칸은 `시각 지남`이 붙는다(0건을 예약이 없는 것으로 읽지 않게)', () => {
+    const night = { msgs: DAY_ROWS, phones: null, done: 4, settings: SETTINGS, now: new Date('2026-12-14T21:00:00+09:00'), day: VISIT }
     expect(
       waitTiles(night)
         .slice(0, 2)
-        .map((t) => [t.label, t.sub]),
+        .map((t) => [t.label, t.value, t.sub]),
     ).toEqual([
-      ['내일 20:00', '12월 16일 오실 분 · 전날 안내'],
-      ['내일 08:00', '내일 오실 분 · 당일 안내'],
+      ['오늘 20:00', '0', '내일 오실 분 · 전날 안내 · 시각 지남'],
+      ['내일 08:00', '3', '내일 오실 분 · 당일 안내'],
     ])
-    const dawn = { ...empty, now: new Date('2026-12-14T07:00:00+09:00') }
-    expect(waitTiles(dawn)[1]).toMatchObject({ label: '오늘 08:00', sub: '오늘 오실 분 · 당일 안내' })
-  })
-
-  it('AC-11302.1: 가장 가까운 전날 묶음이 먼 날이면 M월 d일로 적는다', () => {
-    const far = msg({ dueAt: '2026-12-17T20:00:00+09:00', day: '2026-12-18' })
-    expect(waitTiles({ msgs: [far], phones: null, done: 0, settings: SETTINGS, now: NOW })[0]).toMatchObject({
-      label: '12월 17일 20:00',
-      value: '1',
-      sub: '12월 18일 오실 분 · 전날 안내',
-    })
+    // 시각이 지났어도 아직 처리되지 않은 줄이 있으면 그 수를 그대로 적는다
+    expect(waitTiles({ ...night, msgs: PRE_ROWS })[0]).toMatchObject({ value: '4', sub: '내일 오실 분 · 전날 안내' })
   })
 
   it('AC-11302.1: 번호가 필요한 분은 사람 수다(전날 · 당일 두 줄이어도 한 분)', () => {
     const both = [msg({ name: '강민재', chart: null }), msg({ name: '강민재', chart: null, stage: 'day', dueAt: DAY })]
-    expect(waitTiles({ msgs: both, phones: null, done: 0, settings: SETTINGS, now: NOW })[2]).toMatchObject({ value: '1', warn: true })
+    expect(waitTiles({ msgs: both, phones: null, done: 0, settings: SETTINGS, now: NOW, day: VISIT })[2]).toMatchObject({ value: '1', warn: true })
   })
 
   it('AC-11302.1: countDone은 그날(한국 날짜) 끝난 줄만 센다(취소 · 보내지 않기 · 늦음 · 멈춤 빼고)', () => {
