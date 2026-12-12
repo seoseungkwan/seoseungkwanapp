@@ -4,6 +4,7 @@ import type { Viz } from '@/types/statsBoard'
 import { Delta } from '../Delta'
 import { NONE, cellText, fmtNumber, fmtValue, numParts, pctChange } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
+import { Legend, PREV_BG } from './Charts'
 import { scaled, type VizScale } from './scale'
 
 // HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
@@ -37,31 +38,75 @@ const KEEP = {
   value: ' ml-auto',
   bar: 'basis-full h-3 overflow-clip bg-st-h0',
 }
+// 비교할 쪽(pairNames, stats-compare REQ-12609): 줄마다 파란 막대 바로 아래에 얇은 회색 막대와 그쪽 값 글. 눈금은 두 쪽을 함께 본다(줄 기준 max가 있으면 그것).
+// 좁을 때는 이름 ↔ 값 · 파란 막대 · 회색 막대 · 비교 값이 차례로 내려가고, 넓을 때는 위 세 칸의 둘째 줄에 회색 막대 | 비교 값이 선다(두 막대의 왼쪽 끝 · 폭이 같음)
+const PAIR_AT = {
+  label: ' @2xs:col-start-1 @2xs:row-start-1 @2xs:row-span-2 @2xs:self-start',
+  value: ' @2xs:col-start-3 @2xs:row-start-1',
+  bar: ' @2xs:col-start-2 @2xs:row-start-1',
+  prevBar: 'h-1.5 overflow-clip bg-st-h0 @2xs:col-start-2 @2xs:row-start-2 @2xs:self-start',
+  prevText: 'text-right text-caption whitespace-nowrap text-st-muted @2xs:col-start-3 @2xs:row-start-2',
+}
 
 export function HBarsBlock({ viz, scale }: { viz: HBars; scale?: VizScale | null }) {
   if (viz.rows.length === 0) return null
-  const top = scaled(scale?.max, Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0))))
+  const pair = viz.pairNames
+  const all = pair === undefined ? viz.rows.map((row) => row.value) : viz.rows.flatMap((row) => [row.value, row.prev?.value ?? 0])
+  const top = scaled(scale?.max, Math.max(0, ...all.map((value) => (fin(value) ? value : 0))))
   const keep = viz.keepNames === true
-  return (
-    <div className="@container grid gap-2">
+  const rows = (
+    <div className={`@container grid ${pair === undefined ? 'gap-2' : 'gap-3'}`}>
       {viz.rows.map((row, i) => {
         const max = fin(row.max) && row.max > 0 ? row.max : top
         const tip = termTip(row.label)
+        const at = pair === undefined ? { label: '', value: '', bar: '' } : PAIR_AT
+        const prevText = row.prev?.text ?? NONE
         return (
-          <div key={`${i}:${row.label}`} title={`${row.label} · ${row.text}`} className={keep ? KEEP.row : HBAR_ROW}>
+          <div
+            key={`${i}:${row.label}`}
+            title={pair === undefined ? `${row.label} · ${row.text}` : `${row.label}\n${pair[0]} ${prevText}\n${pair[1]} ${row.text}`}
+            className={keep ? KEEP.row : HBAR_ROW}
+          >
             <span
               title={tip ?? undefined}
-              className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${keep ? KEEP.label : ''}${tip === null ? '' : ` ${TERM_CLASS}`}`}
+              className={`min-w-0 break-keep text-st-ink-2 [overflow-wrap:anywhere]${keep ? KEEP.label : ''}${tip === null ? '' : ` ${TERM_CLASS}`}${at.label}`}
             >
               {row.label}
             </span>
-            <span className={`text-right font-semibold whitespace-nowrap text-st-ink @2xs:order-last @2xs:min-w-16${keep ? KEEP.value : ''}`}>{row.text}</span>
-            <span className={keep ? KEEP.bar : 'col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1'}>
+            <span className={`text-right font-semibold whitespace-nowrap text-st-ink @2xs:order-last @2xs:min-w-16${keep ? KEEP.value : ''}${at.value}`}>
+              {pair === undefined ? null : <span className="sr-only">{pair[1]} </span>}
+              {row.text}
+            </span>
+            <span className={`${keep ? KEEP.bar : 'col-span-2 h-3 overflow-clip bg-st-h0 @2xs:col-span-1'}${at.bar}`}>
               <span className="gw block h-full bg-accent" style={order(i, { width: widthOf(row.value, max) })} />
             </span>
+            {pair === undefined ? null : (
+              <>
+                <span className={`${keep ? 'basis-full' : 'col-span-2 @2xs:col-span-1'} ${PAIR_AT.prevBar}`}>
+                  <span className={`gw block h-full ${PREV_BG}`} style={order(i, { width: widthOf(row.prev?.value ?? 0, max) })} />
+                </span>
+                <span className={`${keep ? 'basis-full' : 'col-span-2 @2xs:col-span-1'} ${PAIR_AT.prevText}`}>
+                  <span className="sr-only">{pair[0]} </span>
+                  {prevText}
+                </span>
+              </>
+            )}
           </div>
         )
       })}
+    </div>
+  )
+  if (pair === undefined) return rows
+  return (
+    <div>
+      <Legend
+        names={[]}
+        lead={[
+          { name: pair[0], bg: PREV_BG },
+          { name: pair[1], bg: 'bg-accent' },
+        ]}
+      />
+      {rows}
     </div>
   )
 }

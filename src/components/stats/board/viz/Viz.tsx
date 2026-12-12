@@ -7,11 +7,12 @@ import { CUSTOM } from '../custom'
 import { HBarsBlock, HeatBlock, ListBlock, ProgressBlock, Stat4Block } from './Blocks'
 import { BarsChart, DonutChart, LinesChart, SparkChart, StackChart, WaterfallChart } from './Charts'
 import { GroupPicker } from './GroupPicker'
+import { PairBars } from './Pair'
 import type { VizScale } from './scale'
 import { SentencesBlock } from './Sentences'
 import { Table } from './Table'
 
-// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz): Viz 종류 열다섯(쉬운 문장 sentences, REQ-10035)을 여기서 고른다.
+// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz): Viz 종류 열여섯(쉬운 문장 sentences, REQ-10035 · 두 줄 막대 pair, stats-compare REQ-12609)을 여기서 고른다.
 // custom은 custom/index.tsx의 CUSTOM[key] 부품을 그리고, 부품이 없거나 받는 HTML(report)이면 fallback 표를 그린다.
 // 선택 칸 scale은 의원 비교가 의원끼리 같은 눈금으로 그릴 때만 준다(scale.ts, compare-all REQ-12514) — 안 주면 자기 자료의 눈금이다.
 // tabs는 카드 안 탭(전체 | 신환 …) — 고른 탭 그림만 보인다. 탭 그림에 pick이 있고 onPick을 받으면 탭 줄 끝에 `묶음 고르기`(REQ-10053)
@@ -82,6 +83,8 @@ export function Viz(props: VizProps) {
       return <LinesChart viz={viz} size={size} scale={scale} narrow={narrow} />
     case 'stack':
       return <StackChart viz={viz} size={size} scale={scale} narrow={narrow} />
+    case 'pair':
+      return <PairBars viz={viz} />
     case 'waterfall':
       return <WaterfallChart viz={viz} size={size} scale={scale} />
     case 'donut':

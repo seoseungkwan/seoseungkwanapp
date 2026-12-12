@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardCtx, ItemSize, Viz as VizModel } from '@/types/statsBoard'
 import { Viz } from './Viz'
 
-// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz · §8 'Viz 그림 높이'): Viz 종류 열넷을 한 곳에서 그린다.
+// 카드 그림 하나(stats-board TASK-6, design.md §1 Viz · §8 'Viz 그림 높이'): Viz 종류 열여섯을 한 곳에서 그린다.
 // 지어낸 모델(끝나지 않는 수 · null · 빈 줄 · 0 포함)로 모든 종류 × 크기 셋을 그려 NaN · undefined · Infinity 글자가 없음을 본다(AC-10004.7).
 // 집계 중 마지막 칸은 빗금 + 흐리게(AC-10003.4), 움직임 클래스(.gb · .gw · .gl · .gf)는 붙여만 둔다(CSS는 TASK-20)
 
@@ -44,12 +44,20 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
     { kind: 'bars', labels: [], values: [], unit: '', partialLast: false },
     { kind: 'bars', labels: Array.from({ length: 31 }, (_, i) => `${i + 1}`), values: Array.from({ length: 31 }, (_, i) => i * 1000), unit: '만원', partialLast: false, color: '없는 색' },
     { kind: 'bars', labels: ['가'], values: [0], unit: '명', partialLast: false },
+    // 비교할 쪽과 나란히(stats-compare): 보통 · 끝나지 않는 수와 길이가 다른 값 · 칸 하나 · 칸 많음
+    { kind: 'bars', labels: ['월', '화', '수'], values: [12, null, 20], unit: '명', partialLast: true, prev: { name: '10/19 주', nowName: '11/30 주', values: [10, 8, null] } },
+    { kind: 'bars', labels: ['월', '화'], values: [NAN, -3], unit: '만원', partialLast: false, prev: { name: '10월', nowName: '11월', values: [INF, NAN, 0, -7] } },
+    { kind: 'bars', labels: [''], values: [0], unit: '건', partialLast: false, prev: { name: '12/4 (금)', nowName: '12/11 (금)', values: [0] } },
+    { kind: 'bars', labels: Array.from({ length: 24 }, (_, i) => `${i}시`), values: Array.from({ length: 24 }, (_, i) => i), unit: '건', partialLast: false, prev: { name: '10월', nowName: '11월', values: [] } },
   ],
   hbars: [
     { kind: 'hbars', rows: [{ label: '물리치료만', value: 34.4, text: '34.4%' }, { label: '주사', value: 21.2, text: '21.2%', max: 40 }] },
     { kind: 'hbars', rows: [{ label: '가', value: NAN, text: '–' }, { label: '나', value: INF, text: '–', max: 0 }] },
     { kind: 'hbars', rows: [] },
     { kind: 'hbars', keepNames: true, rows: [{ label: '황보다온누리', value: NAN, text: '–' }, { label: '김하늘', value: 41, text: '41명 · 28.4%', max: INF }] },
+    { kind: 'hbars', pairNames: ['10월', '11월'], rows: [{ label: '도수치료', value: 60, text: '60건', prev: { value: 80, text: '80건' } }, { label: '주사', value: NAN, text: '–', prev: null }, { label: '충격파', value: 0, text: '0건', prev: { value: INF, text: '–' } }] },
+    { kind: 'hbars', keepNames: true, pairNames: ['10월', '11월'], rows: [{ label: '황보다온누리', value: 30, text: '30.0%', max: 100 }] },
+    { kind: 'hbars', pairNames: ['10월', '11월'], rows: [] },
   ],
   lines: [
     { kind: 'lines', labels: ['1월', '2월', '3월'], series: [{ name: '도수', values: [6.2, 6.8, 7.1] }, { name: '주사', values: [9.8, null, 12.4] }], unit: '원' },
@@ -62,6 +70,17 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
     { kind: 'stack', labels: ['12/1', '12/2'], series: [{ name: '신환', values: [12, 9] }, { name: '재진', values: [80, 76] }] },
     { kind: 'stack', labels: ['12/1', '12/2'], series: [{ name: '신환', values: [NAN, INF] }, { name: '재진', values: [-1, 0] }] },
     { kind: 'stack', labels: [], series: [] },
+    { kind: 'stack', labels: ['월', '화'], series: [{ name: '신환', values: [12, 9] }, { name: '재진', values: [80, 76] }], prev: { name: '10/19 주', values: [88, null] } },
+    { kind: 'stack', labels: ['월', '화'], series: [{ name: '신환', values: [NAN, -1] }], prev: { name: '10/19 주', values: [INF, NAN, -4] } },
+  ],
+  pair: [
+    { kind: 'pair', rows: [{ name: '2025년 12/11 (목)', value: 26, text: '26명' }, { name: '12/11 (금)', value: 31, text: '31명' }] },
+    { kind: 'pair', rows: [{ name: '12/5 (토)', value: null, text: '–' }, { name: '12/11 (금)', value: 31, text: '31명' }] },
+    { kind: 'pair', rows: [{ name: '10월', value: NAN, text: '–' }, { name: '11월', value: INF, text: '–' }] },
+    { kind: 'pair', rows: [{ name: '10월', value: 0, text: '0명' }, { name: '11월', value: -2, text: '−2명' }] },
+    { kind: 'pair', wide: true, legend: ['신환', '90일초진', '재진'], rows: [{ name: '12/4 (금)', value: 40, text: '40건' }, { name: '12/11 (금)', value: 50, text: '50건', parts: [5, 0, 45] }] },
+    { kind: 'pair', wide: true, rows: [{ name: '12/4 (금)', value: null, text: '–' }, { name: '12/11 (금)', value: NAN, text: '–', parts: [NAN, -1, INF] }] },
+    { kind: 'pair', rows: [] },
   ],
   donut: [
     { kind: 'donut', parts: [{ name: '공단부담', value: 4610 }, { name: '본인부담', value: 2960 }, { name: '비급여', value: 4710 }] },
@@ -131,8 +150,8 @@ const SAMPLES: Record<VizModel['kind'], VizModel[]> = {
 }
 
 describe('AC-10004.7: 모든 Viz 종류 × 크기 셋에 NaN · undefined · Infinity 글자가 없다', () => {
-  it('AC-10004.7 · AC-10035.1: 종류 열다섯(문장 sentences 포함)이 모두 시험 자료에 있다', () => {
-    expect(Object.keys(SAMPLES).sort()).toEqual(['bars', 'custom', 'donut', 'hbars', 'heat', 'lines', 'list', 'progress', 'sentences', 'spark', 'stack', 'stat4', 'table', 'tabs', 'waterfall'])
+  it('AC-10004.7 · AC-10035.1 · AC-12609.1: 종류 열여섯(문장 sentences · 두 줄 막대 pair 포함)이 모두 시험 자료에 있다', () => {
+    expect(Object.keys(SAMPLES).sort()).toEqual(['bars', 'custom', 'donut', 'hbars', 'heat', 'lines', 'list', 'pair', 'progress', 'sentences', 'spark', 'stack', 'stat4', 'table', 'tabs', 'waterfall'])
   })
 
   for (const [kind, samples] of Object.entries(SAMPLES)) {
@@ -220,6 +239,18 @@ describe('TASK-6 그림: 움직임 클래스 · 글자', () => {
     cleanup()
     const donut = render(<Viz viz={SAMPLES.donut[0]!} size="M" ctx={ALL} mode="stats" readOnly={false} />)
     expect(donut.container.querySelectorAll('circle.gf').length).toBe(3)
+  })
+
+  it('AC-12609.1 · AC-12609.2: 비교할 쪽이 든 그림도 svg는 꾸밈이고 색은 토큰 클래스 + currentColor다(16진수 색 없음)', () => {
+    const paired = [...SAMPLES.pair.slice(0, 1), ...[SAMPLES.bars, SAMPLES.stack, SAMPLES.hbars].flat().filter((viz) => 'prev' in viz || 'pairNames' in viz)]
+    expect(paired).toHaveLength(10)
+    for (const viz of paired) {
+      const { container } = render(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly={false} />)
+      for (const svg of container.querySelectorAll('svg')) expect(svg.getAttribute('aria-hidden'), viz.kind).toBe('true')
+      expect(container.innerHTML, viz.kind).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      if (viz.kind !== 'hbars' || viz.rows.length > 0) expect(container.innerHTML, JSON.stringify(viz)).toContain('chart-prev')
+      cleanup()
+    }
   })
 
   it('AC-10004.1: 그림 svg는 꾸밈(aria-hidden)이고 색은 토큰 클래스 + currentColor다(16진수 색 없음)', () => {
