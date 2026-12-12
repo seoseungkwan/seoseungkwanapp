@@ -5,6 +5,7 @@ import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
 import { MINUS, NONE, autoDigits, fmtMan, fmtNumber, fmtValue } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
+import { scaled, type VizScale } from './scale'
 
 // SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
 // 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
@@ -12,6 +13,7 @@ import { TERM_CLASS, termTip } from '../glossary'
 // 움직임 자리 클래스: 막대 .gb · 선 .gl(pathLength 1) · 칸 · 점 · 값 글 .gf, 차례는 style --i(움직임 CSS는 TASK-20)
 // 마우스를 대면 숫자(REQ-10031, design.md §16): 막대 · 쌓은 막대(x마다) · 도넛 조각에 <title>, 여러 줄 선은 x마다 보이지 않는 세로 칸 + <title>.
 // 글은 그림 자료에 있는 이름 · 값만, 숫자는 화면 글과 같은 단위 · 모양. 범례 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title)
+// 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값(선은 작은 값도) 대신 쓴다. 통계 탭은 주지 않는다
 
 type Bars = Extract<Viz, { kind: 'bars' }>
 type Spark = Extract<Viz, { kind: 'spark' }>
@@ -19,6 +21,7 @@ type Lines = Extract<Viz, { kind: 'lines' }>
 type Stack = Extract<Viz, { kind: 'stack' }>
 type Waterfall = Extract<Viz, { kind: 'waterfall' }>
 type Donut = Extract<Viz, { kind: 'donut' }>
+type ChartProps<V> = { viz: V; size: ItemSize; scale?: VizScale | null }
 
 const WIDTH: Readonly<Record<ItemSize, number>> = { S: 285, M: 456, L: 960 }
 const BAR_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 188, L: 200 }
@@ -140,14 +143,14 @@ const useHatchId = () => `sbhatch${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
 // ── 작은 선 ─────────────────────────────────────────────
 
-export function SparkChart({ viz, size }: { viz: Spark; size: ItemSize }) {
+export function SparkChart({ viz, size, scale }: ChartProps<Spark>) {
   const W = WIDTH[size]
   const H = 48
   const n = viz.values.length
   const pts = viz.values.flatMap((v, i) => (fin(v) ? [{ i, v }] : []))
   if (pts.length === 0) return null
-  const mx = Math.max(...pts.map((p) => p.v))
-  const mn = Math.min(...pts.map((p) => p.v))
+  const mx = scaled(scale?.max, Math.max(...pts.map((p) => p.v)))
+  const mn = scaled(scale?.min, Math.min(...pts.map((p) => p.v)))
   const X = (i: number) => 2 + ((W - 8) * (n <= 1 ? 0.5 : i / (n - 1)))
   const Y = (v: number) => 4 + (H - 10) * (1 - (v - mn) / (mx - mn || 1))
   const xy = pts.map((p) => [X(p.i), Y(p.v)] as const)
@@ -183,7 +186,7 @@ export function SparkChart({ viz, size }: { viz: Spark; size: ItemSize }) {
 
 // ── 막대 ────────────────────────────────────────────────
 
-export function BarsChart({ viz, size }: { viz: Bars; size: ItemSize }) {
+export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
   const hatch = useHatchId()
   const n = Math.max(viz.values.length, viz.labels.length)
   if (n === 0) return null
@@ -196,7 +199,7 @@ export function BarsChart({ viz, size }: { viz: Bars; size: ItemSize }) {
   const pt = small ? 2 : top ? 20 : 8
   const pb = small ? 0 : 22
   const values = Array.from({ length: n }, (_, i) => viz.values[i])
-  const max = Math.max(0, ...values.filter(fin)) * 1.06 || 1
+  const max = scaled(scale?.max, Math.max(0, ...values.filter(fin))) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.62, 46))
   const step = labelStep(n, W - pl - pr)
@@ -256,7 +259,7 @@ export function BarsChart({ viz, size }: { viz: Bars; size: ItemSize }) {
 
 // ── 여러 줄 선 ──────────────────────────────────────────
 
-export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
+export function LinesChart({ viz, size, scale }: ChartProps<Lines>) {
   const n = Math.max(viz.labels.length, ...viz.series.map((s) => s.values.length), 0)
   const all = viz.series.flatMap((s) => s.values.filter(fin))
   if (n === 0 || all.length === 0) return null
@@ -267,8 +270,8 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
   const pr = small ? 2 : 12
   const pt = small ? 4 : 10
   const pb = small ? 4 : 22
-  const lo = Math.min(...all)
-  const hi = Math.max(...all)
+  const lo = scaled(scale?.min, Math.min(...all))
+  const hi = scaled(scale?.max, Math.max(...all))
   const pad = (hi - lo) * 0.18 || Math.abs(hi) * 0.1 || 1
   const mn = lo >= 0 ? Math.max(0, lo - pad) : lo - pad
   // 비율 그림은 가장 큰 값이 100 이하이면 위 끝도 100을 넘지 않는다(AC-10037.8)
@@ -345,7 +348,7 @@ export function LinesChart({ viz, size }: { viz: Lines; size: ItemSize }) {
 
 // ── 쌓은 막대 ───────────────────────────────────────────
 
-export function StackChart({ viz, size }: { viz: Stack; size: ItemSize }) {
+export function StackChart({ viz, size, scale }: ChartProps<Stack>) {
   const n = viz.labels.length
   if (n === 0 || viz.series.length === 0) return null
   const W = WIDTH[size]
@@ -360,7 +363,7 @@ export function StackChart({ viz, size }: { viz: Stack; size: ItemSize }) {
     return fin(v) && v > 0 ? v : 0
   }
   const totals = Array.from({ length: n }, (_, i) => viz.series.reduce((sum, s) => sum + at(s.values, i), 0))
-  const max = Math.max(0, ...totals) * 1.06 || 1
+  const max = scaled(scale?.max, Math.max(0, ...totals)) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.66, 40))
   const step = labelStep(n, W - pl - pr)
@@ -416,7 +419,7 @@ export function causeText(won: number): string {
 
 const toneOf = (v: number) => (v > 0 ? 'text-positive' : v < 0 ? 'text-negative' : 'text-st-muted')
 
-export function WaterfallChart({ viz, size }: { viz: Waterfall; size: ItemSize }) {
+export function WaterfallChart({ viz, size, scale }: ChartProps<Waterfall>) {
   const n = viz.steps.length
   if (n < 3) return null
   const moves = viz.steps.slice(1, -1).map((step) => ({ label: step.label, value: fin(step.value) ? step.value : 0, total: false }))
@@ -433,7 +436,7 @@ export function WaterfallChart({ viz, size }: { viz: Waterfall; size: ItemSize }
   const H = small ? 48 : body + 12
   const mid = (lw + (W - vw)) / 2
   const half = (W - vw - lw) / 2 - 4
-  const top = Math.max(1, ...rows.map((row) => Math.abs(row.value)))
+  const top = Math.max(1, scaled(scale?.max, Math.max(...rows.map((row) => Math.abs(row.value)))))
   return (
     <Svg w={W} h={H}>
       <line x1={px(mid)} x2={px(mid)} y1={pt - 2} y2={body} stroke="currentColor" className="text-st-line-2" />

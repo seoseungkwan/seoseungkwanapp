@@ -4,11 +4,13 @@ import type { Viz } from '@/types/statsBoard'
 import { Delta } from '../Delta'
 import { NONE, cellText, fmtNumber, fmtValue, numParts, pctChange } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
+import { scaled, type VizScale } from './scale'
 
 // HTML 그림 다섯(stats-board TASK-6, 시안 index.html rank · heat · progress · stat4 · alerts): 가로 막대 · 칸 그림 · 목표 막대 · 네 칸 숫자 · 목록.
 // 글자는 format 한 곳을 지나 NaN이 없다(AC-10004.7). 움직임 자리 클래스: 가로 막대 채움 .gw · 칸 · 줄 .gf · 숫자 .cnt, 차례는 style --i(CSS는 TASK-20)
 // 마우스를 대면 숫자 · 뜻(REQ-10031, design.md §16): 가로 막대 줄 · 칸 그림 칸 · 목표 막대 줄에 title(그림 자료의 이름 · 값만),
 // 가로 막대 이름 · 네 칸 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title). 네 칸 숫자 · 목록에는 숫자 글 상자가 없다
+// 가로 막대 · 칸 그림의 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값 대신 쓴다. 통계 탭은 주지 않는다
 
 type HBars = Extract<Viz, { kind: 'hbars' }>
 type Heat = Extract<Viz, { kind: 'heat' }>
@@ -36,9 +38,9 @@ const KEEP = {
   bar: 'basis-full h-3 overflow-clip bg-st-h0',
 }
 
-export function HBarsBlock({ viz }: { viz: HBars }) {
+export function HBarsBlock({ viz, scale }: { viz: HBars; scale?: VizScale | null }) {
   if (viz.rows.length === 0) return null
-  const top = Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0)))
+  const top = scaled(scale?.max, Math.max(0, ...viz.rows.map((row) => (fin(row.value) ? row.value : 0))))
   const keep = viz.keepNames === true
   return (
     <div className="@container grid gap-2">
@@ -71,10 +73,10 @@ export function HBarsBlock({ viz }: { viz: HBars }) {
 
 const LEVEL = ['bg-st-h0 text-st-ink', 'bg-st-h1 text-st-ink', 'bg-st-h2 text-st-ink', 'bg-st-h3 text-st-ink', 'bg-st-h4 text-surface', 'bg-st-h5 text-surface'] as const
 
-export function HeatBlock({ viz }: { viz: Heat }) {
+export function HeatBlock({ viz, scale }: { viz: Heat; scale?: VizScale | null }) {
   if (viz.rows.length === 0 || viz.cols.length === 0) return null
   const values = viz.cells.flat().filter(fin)
-  const max = Math.max(0, ...values) || 1
+  const max = scaled(scale?.max, Math.max(0, ...values)) || 1
   const docs = viz.docRows === true
   let k = 0
   return (
