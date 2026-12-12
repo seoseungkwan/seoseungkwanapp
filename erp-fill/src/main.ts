@@ -1,0 +1,259 @@
+// ERP 화면에서 도는 채우기 프로그램(spec erp-tab REQ-11417 · 11418 · 11419, design.md 6-3). `npm run erp-fill:build`가
+// helper/src/Precheck.Core/Erp/erp-fill.js 한 파일로 묶고, 도우미가 자기가 켠 창의 '화면과 떨어진 자리'(isolated world)에 넣는다.
+//
+// 도우미와의 약속
+// - 묶은 글은 이름 하나 sskErpFillStart(job, signal)를 내놓는다. 도우미는 묶은 글 뒤에 이 한 줄을 붙여 넣는다:
+//     sskErpFillStart(JSON.parse("…쪽지 JSON을 글자 값으로 싼 것…"), globalThis.sskErpFill)
+// - job = 채울 숫자 쪽지(src/lib/erp/fillJob.ts FillJob). 여기서 readFillJob으로 다시 보고, 틀리면 아무것도 그리지 않는다
+// - signal = 글자 하나를 받는 함수(도우미가 그 자리에만 만든 신호 통로 sskErpFill). 보내는 낱말은 셋뿐이다:
+//     'running' 채우고 저장하기 시작 · 'idle' 멈춤 · 끝 · 화면 안 이동으로 그만둠 · 'drop' 닫음(쪽지를 지워 달라)
+// - 새 화면마다 처음(document_start)에 넣어도 된다: 문서가 준비된 뒤 시작한다. 맨 위 창이고 주소가 ERP일 때만 돈다
+//
+// 흐름: 로그인 화면 · 다른 화면이면 안내만(주소로만 안다, 로그인 칸은 찾지도 읽지도 않음) → 마감일지 화면이면 저절로 살펴보기(scanRange) →
+// 승인 안내 → 하루씩 채우고 두 저장(runRange) → 끝 · 멈춤. 살펴본 결과 · 남은 날은 이 화면 기억에만 두고 떠나면 잊는다(돌아오면 살펴보기부터)
+import { ERP_URL, readFillJob, type FillJob } from '../../src/lib/erp/fillJob'
+import { createDock, HOST_ID } from './dock'
+import { blocker, dateLabels, draftNotice, readDate, readJournal, save as pressSave, setDate, todayOnly, waitLoaded } from './erpday'
+import { fillAll, locate, shortPlace, type Todo } from './fill'
+import { runRange, scanRange, splitDays, type RangeDeps } from './range'
+import type { Block, RangeAction, RunSummary, ScanSummary } from './rangeTypes'
+
+/** 도우미에 알리는 세 낱말 */
+export type Signal = 'running' | 'idle' | 'drop'
+
+/** 화면 안 이동을 보는 간격 */
+export const WATCH_MS = 500
+/** 마감일지 주소인데 화면이 이만큼 안 그려지면 [마감일지 열기]를 보인다 */
+export const OPENING_MS = 10_000
+
+const CLOSING = new URL(ERP_URL)
+const LOGIN_PATH = '/login'
+
+const at = (win: Window, path: string) => win.location.pathname === path || win.location.pathname === `${path}/`
+
+/**
+ * 지금 화면: login 로그인 · closing 마감일지 · opening 마감일지 주소인데 아직 '마감 일자' 줄이 없음 · late opening이 오래감 · elsewhere 그 밖
+ */
+type Place = 'login' | 'closing' | 'opening' | 'late' | 'elsewhere'
+
+/**
+ * 채우기 한 번의 화면 기억. phase: scanning 살펴보는 중 · confirm 승인 기다림 · running 채우는 중 · paused 멈춤 · done 끝.
+ * run이 있으면 [이어서 하기]는 남은 날부터, 없으면(살펴보다 멈춤) 다시 살펴본다
+ */
+type Flow = { phase: 'scanning' | 'confirm' | 'running' | 'paused' | 'done'; scan?: ScanSummary; run?: RunSummary; halt: boolean }
+
+/** 안내를 만들고 화면을 지킨다. stop()은 안내를 떼고 보기를 멈춘다(신호는 보내지 않음). open은 [마감일지 열기](시험이 바꿔 끼움) */
+export function startPage(win: Window, job: FillJob, signal: (word: Signal) => void, options: { open?: () => void } = {}): { stop(): void } {
+  const doc = win.document
+  const open = options.open ?? (() => win.location.assign(ERP_URL))
+  const days = splitDays(job.days)
+  /** 날마다 넣을 칸(값이 있는 칸만). 값이 없는 칸은 여기서부터 없는 칸이다 */
+  const plans = new Map<string, Todo[]>(
+    job.days.map((day) => [day.date, job.cells.flatMap((where, i) => (day.values[i] === null ? [] : [{ where, value: day.values[i] }]))]),
+  )
+  const planOf = (date: string) => plans.get(date) ?? []
+
+  const dock = createDock(doc, act)
+  let place: Place | null = null
+  /** 'opening'으로 있은 시간 */
+  let openingFor = 0
+  let flow: Flow | null = null
+  /** 'running'을 알리고 아직 'idle'을 알리지 않았다 */
+  let busy = false
+  let ended = false
+
+  function setBusy(on: boolean) {
+    if (on === busy) return
+    busy = on
+    if (on) signal('running')
+    else signal('idle')
+  }
+
+  /** 흐름이 쓰는 부품: erpday.ts 함수에 doc을 묶는다. 화면을 떠났거나 안내를 닫았으면 gone */
+  function depsFor(f: Flow): RangeDeps {
+    return {
+      setDate: (date) => setDate(doc, date),
+      waitLoaded: (date) => waitLoaded(doc, date),
+      blocker: () => blocker(doc),
+      draftNotice: () => draftNotice(doc),
+      readJournal: () => readJournal(doc),
+      dateIs: (date) => readDate(doc) === date,
+      // 업무일지 1 칸은 waitLoaded가 둔 1 탭에서 찾는다
+      missingCells: (date) =>
+        planOf(date).flatMap(({ where }) => {
+          const found = locate(doc, where)
+          return 'skip' in found && found.skip === 'notFound' ? [shortPlace(where)] : []
+        }),
+      async fill(date) {
+        await fillAll(doc, planOf(date))
+      },
+      save: (which) => pressSave(doc, which),
+      gone: () => flow !== f || !at(win, CLOSING.pathname),
+    }
+  }
+
+  /** 흐름이 '떠남'으로 끝났다. 보기(0.5초)가 떠난 것을 못 봤으면(그사이 돌아옴) 여기서 처음부터 다시 한다 */
+  function lost(f: Flow) {
+    if (flow !== f) return
+    leave()
+    watch()
+  }
+
+  /** 멈춤 안내. run이 없으면 살펴보다 멈춘 것(저장 0일) */
+  function pause(f: Flow, block: Block, run?: RunSummary) {
+    f.phase = 'paused'
+    f.run = run
+    const total = days.open.length
+    const none: RunSummary = { from: days.from, to: days.to, total, saved: [], skipped: [], failed: [], remaining: days.open }
+    dock.show({ kind: 'blocked', block, run: run ?? none })
+  }
+
+  /** 살펴보기 → 승인 안내 · 멈춤 안내 */
+  async function scanFlow(f: Flow) {
+    const deps = depsFor(f)
+    f.phase = 'scanning'
+    const total = days.open.length
+    const progress = (done: number) => {
+      if (flow === f) dock.show({ kind: 'scanning', total, done })
+    }
+    progress(0)
+    // 막 열린 화면은 지금 날을 불러오는 중일 수 있다: 다 그려진 뒤 시작하고, 오늘만 여는 계정이면 날마다 기다리지 않고 바로 알린다
+    if (total > 0) {
+      try {
+        await waitLoaded(doc, null)
+        if (deps.gone()) return lost(f)
+        if (todayOnly(doc)) return pause(f, { kind: 'todayOnly' })
+      } catch {
+        return deps.gone() ? lost(f) : pause(f, { kind: 'unexpected' })
+      }
+    }
+    const out = await scanRange(days, deps, progress)
+    if ('gone' in out || flow !== f) return lost(f)
+    if ('block' in out) return pause(f, out.block)
+    f.scan = out.scan
+    f.phase = 'confirm'
+    dock.show({ kind: 'confirm', hospital: job.hospital, scan: out.scan })
+  }
+
+  /** 하루씩 채우고 저장 → 끝 · 멈춤 안내. prior = 앞 결과(처음이면 열지 않은 날을 건너뛴 날로 넣은 것) */
+  async function fillFlow(f: Flow, rest: string[], prior: RunSummary) {
+    f.phase = 'running'
+    f.halt = false
+    setBusy(true)
+    const out = await runRange(
+      rest,
+      depsFor(f),
+      (saved, current) => {
+        if (flow === f) dock.show({ kind: 'running', total: prior.total, saved, current, stopping: f.halt })
+      },
+      () => f.halt,
+      prior,
+    )
+    if ('gone' in out || flow !== f) return lost(f)
+    setBusy(false)
+    if (out.outcome === 'blocked' && out.block) return pause(f, out.block, out.run)
+    f.run = out.run
+    f.phase = out.outcome === 'stopped' ? 'paused' : 'done'
+    dock.show({ kind: out.outcome === 'stopped' ? 'stopped' : 'end', run: out.run })
+  }
+
+  /** 안내 단추. 단계에 맞지 않는 동작(떨어진 단추 · 두 번 누름)은 무시한다 */
+  function act(action: RangeAction) {
+    const f = flow
+    switch (action.kind) {
+      case 'open':
+        open()
+        return
+      case 'start': {
+        if (f?.phase !== 'confirm' || !f.scan) return
+        const { from, to, fill, zero, empty } = f.scan
+        const skipped = [...zero.map((date) => ({ date, why: 'zero' as const })), ...empty.map((date) => ({ date, why: 'empty' as const }))]
+        void fillFlow(f, fill, { from, to, total: fill.length, saved: [], skipped, failed: [], remaining: [...fill] })
+        return
+      }
+      case 'stop':
+        // 멈춤 표시만: runRange가 다음 날짜를 바꾸기 전에 본다
+        if (f?.phase === 'running') f.halt = true
+        return
+      case 'resume':
+        if (f?.phase !== 'paused') return
+        if (f.run) void fillFlow(f, f.run.remaining, f.run)
+        else void scanFlow(f)
+        return
+      case 'close':
+        // 채우는 중에는 닫기가 없다([멈추기]가 먼저)
+        if (ended || f?.phase === 'running') return
+        end()
+        signal('drop')
+        return
+    }
+  }
+
+  /** 화면을 떠났다: 도는 흐름을 버리고 처음 모습으로 */
+  function leave() {
+    flow = null
+    place = null
+    dock.hide()
+    setBusy(false)
+  }
+
+  function end() {
+    ended = true
+    flow = null
+    win.clearInterval(timer)
+    win.removeEventListener('pagehide', leave)
+    dock.remove()
+  }
+
+  function placeNow(): Place {
+    if (at(win, LOGIN_PATH)) return 'login'
+    if (!at(win, CLOSING.pathname)) return 'elsewhere'
+    // 한 번 열린 마감일지는 주소가 그대로인 동안 떠난 것으로 보지 않는다(ERP가 그날을 다시 그리는 사이 줄이 잠깐 없어질 수 있다)
+    if (place === 'closing' || dateLabels(doc).length > 0) return 'closing'
+    if (place !== 'opening' && place !== 'late') openingFor = 0
+    return openingFor >= OPENING_MS ? 'late' : 'opening'
+  }
+
+  function watch() {
+    if (ended) return
+    dock.attach()
+    const now = placeNow()
+    if (now === 'opening') openingFor += WATCH_MS
+    if (now === place) return
+    leave()
+    place = now
+    if (now === 'login') dock.show({ kind: 'login', hospital: job.hospital })
+    else if (now === 'elsewhere' || now === 'late') dock.show({ kind: 'elsewhere' })
+    else if (now === 'closing') {
+      flow = { phase: 'scanning', halt: false }
+      void scanFlow(flow)
+    }
+  }
+
+  const timer = win.setInterval(watch, WATCH_MS)
+  // 다른 사이트 · 새로고침으로 떠날 때. 뒤로 가기로 이 화면이 그대로 되살아나면 보기(0.5초)가 처음부터 다시 시작한다
+  win.addEventListener('pagehide', leave)
+  watch()
+  return { stop: end }
+}
+
+/** 도우미가 부르는 문(머리 글의 약속). 쪽지가 틀리거나 ERP 맨 위 창이 아니면 아무것도 하지 않는다 */
+export function sskErpFillStart(raw: unknown, channel: unknown, win: Window = window): void {
+  if (win.top !== win || win.location.origin !== CLOSING.origin) return
+  const job = readFillJob(raw)
+  if (!job) return
+  const signal = (word: Signal) => {
+    if (typeof channel !== 'function') return
+    try {
+      channel(word)
+    } catch {
+      // 도우미와 끊겼다: 알릴 곳이 없을 뿐 화면 일은 그대로 한다
+    }
+  }
+  // 한 문서에 하나만: 이미 안내가 있으면 두지 않는다(둘이 함께 채우고 저장하지 않게). 새 쪽지는 도우미가 화면을 다시 열어 넣는다
+  const begin = () => {
+    if (!win.document.getElementById(HOST_ID)) startPage(win, job, signal)
+  }
+  if (win.document.readyState === 'loading') win.addEventListener('DOMContentLoaded', begin, { once: true })
+  else begin()
+}
