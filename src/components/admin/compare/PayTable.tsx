@@ -3,11 +3,11 @@
 import { formatCount } from '@/components/charts/format'
 import { StatsCard } from '@/components/stats/sections/parts'
 import type { JobPay, PayByJob } from '@/lib/admin/compare/pay'
-import type { CompareRow } from '@/lib/admin/compare/rank'
 import { ownFirst } from '@/lib/admin/compare/sort'
 import { STAFF_JOBS } from '@/types/staff'
-import { monthText } from './ComparePickers'
-import { Empty, manOnly, NameCell, NONE, NOTE, regionEmpty, STICKY, STICKY_HEAD, TABLE, TABLE_WRAP, TD_NA, TD_TONE } from './RankTable'
+import { Empty, manOnly, NameCell, NONE, NOTE, PICK_EMPTY, regionEmpty, STICKY, STICKY_HEAD, TABLE, TABLE_WRAP, TD_NA, TD_TONE, type CompareTableProps } from './RankTable'
+import { monthText } from './stats/period'
+import { payDesc } from './stats/texts'
 
 // 의원 비교 직군별 월급 표(spec admin-view REQ-8015 AC-8015.3·AC-8015.6, REQ-8023 AC-8023.3, design.md '화면 글자' 직군별 월급).
 // 시안 docs/mockups/admin-view ?s=compare .rank.pay 그대로: 칸 = 의원 + 직군 여섯 + 파트타임(모두 왼쪽 정렬), 줄 = 내 의원 먼저 + 이름 차례.
@@ -15,7 +15,6 @@ import { Empty, manOnly, NameCell, NONE, NOTE, regionEmpty, STICKY, STICKY_HEAD,
 // 아래 줄 '전체'는 직군마다 모든 사람 평균 = Σ(의원 평균 × 사람 수) ÷ Σ사람 수(원 미만 버림). 파트타임은 평균에 넣지 않고 사람 수만
 
 const TITLE = '직군별 월급'
-const DESC = '정규직·계약직 · 실수령 기준 · 평균과 가장 적은~많은'
 const FOOT = '파트타임은 일하는 시간이 달라 평균에 넣지 않고 사람 수만 적어요.'
 
 // 시안 .pay: 칸은 왼쪽 정렬·위 맞춤, 칸 안은 두 줄(600 ink / 12px muted)
@@ -57,17 +56,16 @@ function allOf(pays: readonly PayByJob[], job: (typeof STAFF_JOBS)[number]): Job
   return { count, avg: Math.floor(sum / count), min: Math.min(...lines.map((line) => line.min)), max: Math.max(...lines.map((line) => line.max)) }
 }
 
-type Props = { month: string; region: string; rows: readonly CompareRow[] }
-
-export function PayTable({ month, region, rows }: Props) {
+export function PayTable({ month, region, rows, fixed = false, noPick = false }: CompareTableProps) {
   const ordered = ownFirst(rows)
   const pays = ordered.map((row) => row.pay).filter(paid)
-  const empty = rows.length === 0 ? regionEmpty(region) : pays.length === 0 ? (['급여 없음', `${monthText(month)} 급여를 적은 의원이 없어요.`] as [string, string]) : null
+  const noPay: [string, string] = ['급여 없음', `${monthText(month)} 급여를 적은 의원이 없어요.`]
+  const empty = noPick ? PICK_EMPTY : rows.length === 0 ? regionEmpty(region) : pays.length === 0 ? noPay : null
   const showRegion = region === '전체'
   const monthNumber = Number(month.slice(5, 7))
 
   return (
-    <StatsCard id="cmp-pay" title={TITLE} desc={`${monthText(month)} 급여 · ${DESC}`}>
+    <StatsCard id="cmp-pay" title={TITLE} desc={payDesc({ month, fixed })}>
       <div>
         {empty ? (
           <Empty note={empty} />

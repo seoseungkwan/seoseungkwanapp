@@ -5,6 +5,7 @@ import type { PayByJob } from '@/lib/admin/compare/pay'
 import type { CompareRow } from '@/lib/admin/compare/rank'
 import { STAFF_JOBS } from '@/types/staff'
 import { PayTable } from './PayTable'
+import { oldTablesMonth } from './stats/period'
 
 // 의원 비교 직군별 월급 표(spec admin-view REQ-8015 AC-8015.3·AC-8015.6, REQ-8023 AC-8023.3, design.md '화면 글자' 직군별 월급).
 // 글·자리는 승인된 시안(docs/mockups/admin-view ?s=compare) 그대로. 의원·금액은 모두 지어낸 것이다
@@ -125,5 +126,79 @@ describe('AC-8015.6 직군별 월급 빈 자료', () => {
     expect(screen.getByText((_, node) => node?.tagName === 'P' && node.textContent === '급여 없음 · 2025년 2월 급여를 적은 의원이 없어요.')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
     expect(screen.queryByText('파트타임은 일하는 시간이 달라 평균에 넣지 않고 사람 수만 적어요.')).toBeNull()
+  })
+})
+
+// ── 선택 칸 둘(spec compare-all REQ-12516): fixed = 달이 아닌 기간을 골라 지난달로 센 표, noPick = 견줄 의원을 하나도 안 고름 ──
+const DESC = '2026년 11월 급여 · 정규직·계약직 · 실수령 기준 · 평균과 가장 적은~많은'
+const FIXED = `${DESC} · 달로만 세는 표라 2026년 11월 숫자예요`
+const FOOT = '파트타임은 일하는 시간이 달라 평균에 넣지 않고 사람 수만 적어요.'
+const PICK = '고른 의원 없음 · 위에서 견줄 의원을 하나 이상 골라 주세요.'
+const cardText = (container: HTMLElement) => container.querySelector('section')!.textContent
+const desc = () => screen.getByRole('heading', { level: 2 }).nextElementSibling!.textContent
+const note = () => [...document.querySelectorAll('p')].map((p) => p.textContent)
+
+describe('AC-12516.1 선택 칸을 주지 않으면 지금 화면 글자 그대로', () => {
+  it('AC-12516.1: 월급 표 카드 글 전체(설명 · 머리 · 줄 · 아래 줄 · 아래 글)가 한 글자도 다르지 않다', () => {
+    const { container } = render(<PayTable month="2026-11" region="전체" rows={[MABA, DARA, GANA]} />)
+    expect(cardText(container)).toBe(
+      `직군별 월급${DESC}` +
+        '의원간호사간호조무사물리치료사방사선사원무기타파트타임' +
+        '가나 정형외과의원내 의원서울평균 252만 원4명 · 238만~271만 원–365만 원1명–––2명' +
+        '다라 정형외과의원서울평균 240만 원2명 · 230만~250만 원––––––' +
+        '마바 정형외과의원지역 모름급여 없음 · 11월 급여를 적지 않았어요' +
+        '전체 3곳평균 248만 원6명 · 230만~271만 원–평균 365만 원1명 · 365만~365만 원–––2명' +
+        FOOT,
+    )
+  })
+
+  it('AC-12516.1: 빈 자리 둘(의원 없음 · 급여 없음)의 카드 글도 그대로', () => {
+    const none = render(<PayTable month="2026-11" region="울산" rows={[]} />)
+    expect(cardText(none.container)).toBe(`직군별 월급${DESC}의원 없음 · 울산에 승인된 의원이 없어요. 지역을 바꾸거나 전체로 봐 주세요.`)
+    none.unmount()
+    const blank = render(<PayTable month="2026-11" region="전체" rows={[MABA]} />)
+    expect(cardText(blank.container)).toBe(`직군별 월급${DESC}급여 없음 · 2026년 11월 급여를 적은 의원이 없어요.`)
+  })
+})
+
+describe('AC-12516.2 달이 아닌 기간 — 지난달 숫자 + 달 안내', () => {
+  it('AC-12516.2: 설명 뒤에 달 안내가 붙고, 표(칸 · 금액 · 차례 · 아래 줄)는 한 달일 때와 같다', () => {
+    const plain = render(<PayTable month="2026-11" region="전체" rows={[GANA, DARA, MABA]} />)
+    const before = plain.container.querySelector('table')!.outerHTML
+    plain.unmount()
+    render(<PayTable {...oldTablesMonth({ kind: 'ytd' }, '2026-12-12')} region="전체" rows={[GANA, DARA, MABA]} />)
+    expect(desc()).toBe(FIXED)
+    expect(table().outerHTML).toBe(before)
+    expect(note()).toEqual([FOOT])
+  })
+
+  it('AC-12516.2: 빈 자리에도 달 안내가 붙고, 한 달(fixed 거짓)이면 붙지 않는다', () => {
+    const blank = render(<PayTable month="2026-11" fixed region="전체" rows={[MABA]} />)
+    expect(desc()).toBe(FIXED)
+    blank.unmount()
+    render(<PayTable {...oldTablesMonth({ kind: 'month', month: '2026-11' }, '2026-12-12')} region="전체" rows={[GANA]} />)
+    expect(desc()).toBe(DESC)
+  })
+})
+
+describe('AC-12516.3 고른 의원 없음', () => {
+  it('AC-12516.3: 하나도 안 골랐으면 `고른 의원 없음`이고 표 · 아래 글이 없다(카드 자리는 그대로)', () => {
+    const { container } = render(<PayTable month="2026-11" region="서울" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(desc()).toBe(DESC)
+    expect(container.querySelector('section')!.id).toBe('cmp-pay')
+  })
+
+  it('AC-12516.3: 달이 아닌 기간이면 달 안내와 함께 나온다', () => {
+    render(<PayTable month="2026-11" fixed region="전체" rows={[]} noPick />)
+    expect(note()).toEqual([PICK])
+    expect(desc()).toBe(FIXED)
+  })
+
+  it('AC-12516.3: 뺀 의원을 거른 줄만 주면 그 의원 줄이 없고 아래 줄도 남은 의원만 센다', () => {
+    render(<PayTable month="2026-11" region="전체" rows={[GANA, DARA, MABA].filter((one) => one.id !== DARA.id)} noPick={false} />)
+    expect(bodyRows().map((tr) => tr.querySelector('[data-name]')?.textContent)).toEqual(['가나 정형외과의원', '마바 정형외과의원'])
+    expect(cellTexts(footRow()).slice(0, 2)).toEqual(['전체 2곳', '평균 252만 원4명 · 238만~271만 원'])
   })
 })

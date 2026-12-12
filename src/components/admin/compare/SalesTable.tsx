@@ -3,18 +3,16 @@
 import { formatCount } from '@/components/charts/format'
 import { formatManWon } from '@/components/revenue/money'
 import { StatsCard } from '@/components/stats/sections/parts'
-import type { CompareRow } from '@/lib/admin/compare/rank'
 import type { SalesRow } from '@/lib/admin/compare/sales'
 import { ownFirst } from '@/lib/admin/compare/sort'
-import { monthText } from './ComparePickers'
-import { Empty, NameCell, NONE, SALES_COLUMNS, STICKY, STICKY_HEAD, TABLE, TABLE_WRAP, TD, TD_NA, TD_TONE, TFOOT_TD, TH, tableEmpty } from './RankTable'
+import { Empty, NameCell, NONE, SALES_COLUMNS, STICKY, STICKY_HEAD, TABLE, TABLE_WRAP, TD, TD_NA, TD_TONE, TFOOT_TD, TH, tableEmpty, type CompareTableProps } from './RankTable'
+import { salesDesc } from './stats/texts'
 
 // 의원 비교 매출·환자 수 표(spec admin-view REQ-8015 AC-8015.4·AC-8015.6, REQ-8023 AC-8023.3, design.md '화면 글자' 매출·환자 수).
 // 시안 docs/mockups/admin-view ?s=compare 그대로: 칸 = 의원 + 다섯(값 모양은 순위 표와 같음), 줄 = 내 의원 먼저 + 이름 차례.
 // 아래 줄 '전체 {n}곳'(숫자 없는 의원이 있으면 '· 숫자 있는 {k}곳 합') + 합 넷 + '의원 평균 {x}건'(숫자 있는 의원마다 하루 평균 내원의 평균, 소수 첫째 자리 버림)
 
 const TITLE = '매출·환자 수'
-const DESC = '저장된 숫자 · 총진료비는 수납한 날 기준'
 
 type Key = (typeof SALES_COLUMNS)[number]['key']
 
@@ -35,11 +33,9 @@ function dayAvgOf(sales: readonly SalesRow[]): string | null {
   return `의원 평균 ${(Math.floor(tenths.reduce((total, value) => total + value, 0) / tenths.length) / 10).toFixed(1)}건`
 }
 
-type Props = { month: string; region: string; rows: readonly CompareRow[] }
-
-export function SalesTable({ month, region, rows }: Props) {
+export function SalesTable({ month, region, rows, fixed = false, noPick = false }: CompareTableProps) {
   const ordered = ownFirst(rows)
-  const empty = tableEmpty(rows, region, month)
+  const empty = tableEmpty(rows, region, month, noPick)
   const showRegion = region === '전체'
   const sales = ordered.flatMap((row) => (row.sales === null ? [] : [row.sales]))
   const foot: (string | null)[] = [
@@ -55,7 +51,7 @@ export function SalesTable({ month, region, rows }: Props) {
   ]
 
   return (
-    <StatsCard id="cmp-sales" title={TITLE} desc={`${monthText(month)} · ${DESC}`}>
+    <StatsCard id="cmp-sales" title={TITLE} desc={salesDesc({ month, fixed })}>
       <div>
         {empty ? (
           <Empty note={empty} />
