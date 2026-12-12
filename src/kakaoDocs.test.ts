@@ -21,6 +21,7 @@ function sectionStarting(doc: string, start: string): string {
 }
 
 const ADR_START = '### ADR-075: '
+const CLAUDE_071_START = '- 예외 (ADR-071): '
 const CLAUDE_075_START = '- 예외 (ADR-075): '
 // design.md 8절(문서 글)
 const design8 = () => sectionStarting(read(DESIGN), '8. 문서 글')
@@ -39,6 +40,7 @@ const designClaudeLine = () => {
 
 const ADR_LABELS = ['**맥락**: ', '**결정**: ', '**대안**: ', '**결과**: '] as const
 const ADR_KEY_WORDS = ['kakao_msgs', 'ADR-030', 'api.solapi.com', 'DPAPI', 'contact.targets', '하루 10건', '시험 번호', '2026-12-12'] as const
+const CLAUDE_KEY_WORDS = ['specs/kakao-alimtalk', 'kakao_msgs', '서버에 두지 않고', 'api.solapi.com', 'DPAPI', '관리자 보기 없음', '1년 지난 줄'] as const
 
 describe('AC-11320.3: design.md 8절 찾기', () => {
   it('AC-11320.3: 8절에서 ADR-075 글(제목 · 맥락 · 결정 · 대안 · 결과)과 CLAUDE.md 예외 줄을 찾는다', () => {
@@ -70,5 +72,30 @@ describe('AC-11320.3: docs/ADR.md 맨 끝 ADR-075', () => {
 
   it.each(ADR_KEY_WORDS)('AC-11320.3: ADR-075 글에 %s가 있다', (word) => {
     expect(doc().slice(doc().indexOf(ADR_START))).toContain(word)
+  })
+})
+
+describe('AC-11320.3: CLAUDE.md 아키텍처 규칙의 예외 (ADR-075) 줄', () => {
+  const lines = () => read('CLAUDE.md').split('\n')
+
+  it("AC-11320.3: '예외 (ADR-071)' 줄 바로 아래에 design 8절 예외 줄이 글자 그대로 있다", () => {
+    const at071 = lines().findIndex((line) => line.startsWith(CLAUDE_071_START))
+    expect(at071).toBeGreaterThan(-1)
+    expect(lines()[at071 + 1]).toBe(designClaudeLine())
+  })
+
+  it('AC-11320.3: 새 줄은 아키텍처 규칙 절 안에 있고, ADR-075를 적은 줄은 CLAUDE.md 전체에서 그 하나뿐이다', () => {
+    const line = designClaudeLine()
+    expect(sectionStarting(read('CLAUDE.md'), '아키텍처 규칙').split('\n')).toContain(line)
+    expect(lines().filter((l) => l.includes('ADR-075'))).toEqual([line])
+  })
+
+  it.each(CLAUDE_KEY_WORDS)('AC-11320.3: 새 줄에 %s가 있다', (word) => {
+    expect(lines().find((l) => l.startsWith(CLAUDE_075_START))).toContain(word)
+  })
+
+  it('AC-11320.3: CRITICAL 줄은 열하나 그대로이고 새 줄은 CRITICAL이 아니다', () => {
+    expect(lines().filter((line) => line.includes('CRITICAL'))).toHaveLength(11)
+    expect(designClaudeLine()).not.toContain('CRITICAL')
   })
 })
