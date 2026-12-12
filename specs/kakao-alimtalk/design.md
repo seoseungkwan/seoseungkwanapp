@@ -122,7 +122,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 
 **셈** `when.ts`: `nextDue(stage, times, now)` → `{day, at}`(그 시각의 다음 차례: 오늘 또는 내일) · `sentDay('2026-12-14')` → `12월 14일`. `view.ts`: `listDay(msg)` = 오실 날이 보낼 날(한국)보다 앞이면 보낼 날, 아니면 오실 날 — `waitDay` · `waitGroups`가 이것으로 고른다. `src/lib/patients/recallSend.ts`(환자 자료 구역): 고른 줄 → 사람마다 한 줄 · 지난/앞으로 · 휴대폰 아님 수 · 서버로 갈 항목. `kakaoPick.ts`에서 정기 주사 갈래는 뺀다(F/U만)
 
-**저장 층** `addLate(send, items)`(send = `{when:'now'}` | `{when:'pre'|'day', day}`)
+**저장 층** `addLate(send, items)`(send = `{when:'now'}` | `{when:'pre'|'day', day}`) · `saveKakaoBody(id, body)`(미리 보기의 [문구 고치기] — 글 칸만 보내 다른 PC가 바꾼 이름 · 번호를 덮지 않는다)
 
 **Worker** 새 메시지 `{type:'recall-mark', keys, on, today}`(r| 열쇠만, 1,000개까지, 하나라도 모르는 열쇠면 모두 거절, 저장 한 번 — `revisit-mark`와 같은 길, 답은 열쇠마다 `marked`). `RecallRow.contactedOn`(표시한 날, 저장된 값 그대로 — 새 자리 없음). 카톡알림 물음 `{type:'kakao', ticket, do, targets}`도 환자 Worker가 받는다(`workers/kakao/answer.ts`, 예약 Worker와 같은 방식)
 

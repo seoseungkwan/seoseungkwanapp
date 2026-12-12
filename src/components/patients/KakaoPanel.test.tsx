@@ -485,7 +485,7 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
     answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01', body: '새 글' }]
     await act(() => saveBody!(templates[0]!, '새 글'))
     expect(sent.at(-1)!.query.get('id')).toBe('eq.inj')
-    expect(sent.at(-1)!.body).toEqual({ name: '주사 예정일 안내', body: '새 글', solapi_id: 'KA01', sort: 3 })
+    expect(sent.at(-1)!.body).toEqual({ body: '새 글' })
     expect(view.result.current!.templates).toEqual([{ id: 'inj', name: '주사 예정일 안내', body: '새 글', solapiId: 'KA01', builtin: true, sort: 3 }])
     answers.kakao_templates = DENIED
     await expect(saveBody!(templates[0]!, '또 새 글')).rejects.toBeTruthy()

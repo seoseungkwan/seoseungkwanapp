@@ -319,6 +319,17 @@ export async function saveKakaoTemplate(draft: KakaoTemplateDraft): Promise<Kaka
       ? client.from(TEMPLATES).insert({ id: newTemplateId(), ...row }).select(TEMPLATE_COLUMNS)
       : client.from(TEMPLATES).update(row).eq('id', id).select(TEMPLATE_COLUMNS),
   )
+  return savedTemplate(rows)
+}
+
+/** 미리 보기의 [문구 고치기]: 있는 문구의 글 칸만 보낸다. 이름 · 솔라피 번호 · 차례는 그 사이 다른 PC가 바꾼 값 그대로다(AC-11322.2) */
+export async function saveKakaoBody(id: string, body: string): Promise<KakaoTemplate> {
+  // 이름은 보내지 않는다(검사에만 쓰는 자리 글)
+  if (!isTemplateId(id) || checkTemplate({ name: '이름', body }) !== null) throw failed()
+  return savedTemplate(await sendList((client) => client.from(TEMPLATES).update({ body }).eq('id', id).select(TEMPLATE_COLUMNS)))
+}
+
+function savedTemplate(rows: readonly unknown[]): KakaoTemplate {
   const saved = rows.length === 1 ? toTemplate(rows[0]) : null
   if (saved === null) throw failed()
   return saved

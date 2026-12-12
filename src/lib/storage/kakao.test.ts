@@ -15,6 +15,7 @@ import {
   loadKakao,
   report,
   resume,
+  saveKakaoBody,
   saveKakaoSettings,
   saveKakaoTemplate,
   skip,
@@ -338,6 +339,20 @@ describe('설정 · 문구 저장', () => {
     expect(sent[1]?.body).toEqual({ name: '휴진 안내', body: draft.body, solapi_id: 'KA01TP', sort: 5 })
     // 있는 문구를 덮는 방식(upsert)이 아니다
     expect(sent[0]?.query.on_conflict).toBeUndefined()
+  })
+
+  it('AC-11322.2: 미리 보기의 [문구 고치기]는 글 칸만 보낸다 — 그 사이 다른 PC가 바꾼 이름 · 솔라피 번호 · 차례를 덮지 않는다', async () => {
+    const row = { id: 'pre', name: '다른 PC가 바꾼 이름', body: '{환자명}님 내일 오세요', solapi_id: 'KA02', builtin: true, sort: 1 }
+    const sent = server([row])
+    expect(await saveKakaoBody('pre', row.body)).toEqual({ id: 'pre', name: row.name, body: row.body, solapiId: 'KA02', builtin: true, sort: 1 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.pre'] } })
+    expect(sent[0]?.body).toEqual({ body: row.body })
+    const none = server([])
+    await caught(() => saveKakaoBody('pre', '글')) // 그 사이 지워진 문구
+    expect(none).toHaveLength(1)
+    for (const [id, body] of [['BAD ID', '글'], ['pre', ''], ['pre', '가'.repeat(1_001)], ['pre', '{주민번호}']] as const) await caught(() => saveKakaoBody(id, body))
+    expect(none).toHaveLength(1)
   })
 
   it('AC-11305.3: 이름 · 글 한도, 모르는 칸이 있는 문구는 보내지 않는다', async () => {

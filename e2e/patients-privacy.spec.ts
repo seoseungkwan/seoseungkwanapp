@@ -153,7 +153,7 @@ test.describe('환자 탭 개인정보(실제 Supabase)', () => {
     await expect(followupMark).toBeVisible(SLOW)
 
     await page.getByRole('link', { name: '정기 주사 문자 명단', exact: true }).click()
-    await expect(page.locator('[data-tool-slot="recall"]').getByRole('checkbox', { name: CONTACTED }).first()).toBeVisible(SLOW)
+    await expect(page.locator('[data-tool-slot="recall"]').getByRole('checkbox', { name: / 고르기$/ }).first()).toBeVisible(SLOW)
 
     // [연락함]: 답이 와야 체크되고, 내일 올 분이 하나 줄어 건수를 다시 올린다
     await page.getByRole('link', { name: 'F/U 명단', exact: true }).click()

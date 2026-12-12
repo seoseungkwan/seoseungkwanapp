@@ -10,7 +10,7 @@ import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { dueAtOf } from '@/lib/kakao/when'
 import { isLate, kakaoItems, kakaoPick, kakaoWhen, sendText, type KakaoPickView, type KakaoPickWhen } from '@/lib/patients/kakaoPick'
 import { revisitDay } from '@/lib/patients/revisit'
-import { addOne, listDayPeople, loadKakao, saveKakaoTemplate, type KakaoAdded, type KakaoData, type KakaoDayPeople } from '@/lib/storage/kakao'
+import { addOne, listDayPeople, loadKakao, saveKakaoBody, type KakaoAdded, type KakaoData, type KakaoDayPeople } from '@/lib/storage/kakao'
 import type { KakaoSettings } from '@/types/kakao'
 import { TalkIcon } from './ExcelButton'
 import { dayLabel } from './periods'
@@ -47,7 +47,7 @@ export function useKakaoSetup(clinic: KakaoSetup['clinic'], away = false): Kakao
     }
   }, [readOnly, away])
   const saveBody = useCallback<SaveBody>(async (template, body) => {
-    const next = await saveKakaoTemplate({ ...template, body })
+    const next = await saveKakaoBody(template.id, body)
     setData((prev) => prev && { ...prev, templates: prev.templates.map((one) => (one.id === next.id ? next : one)) })
   }, [])
   const { name, tel } = clinic
