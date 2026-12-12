@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "saved-first",
-  "approved_at": "2026-12-12T11:32:47Z",
+  "approved_at": "2026-12-12T11:46:40Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "0fe8e1e5b7fd3cd8c2d706e825ac68f8c2454e4f4df15c66fc4c3543ec43ad2c",
+  "spec_sha256": "7e8e726384b9d30a88908258a1ca01587d16309b103cf9e192252300ea03fdb4",
   "scope": [
     "src/components/autoUpload/AutoUpload.test.tsx",
     "src/components/autoUpload/AutoUpload.tsx",
@@ -12,8 +12,12 @@
     "src/components/stats/StatsScreen.tsx",
     "src/components/stats/board/periods.test.ts",
     "src/components/stats/board/periods.ts",
+    "src/components/stats/board/sources.test.ts",
+    "src/components/stats/board/sources.ts",
     "src/components/stats/useSavedSnapshot.test.ts",
     "src/components/stats/useSavedSnapshot.ts",
+    "src/components/stats/useStatsRevenue.test.ts",
+    "src/components/stats/useStatsRevenue.ts",
     "src/components/stats/viewMode.test.tsx",
     "src/lib/snapshot/savedSignal.ts"
   ]

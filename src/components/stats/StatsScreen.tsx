@@ -443,16 +443,16 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const sales = useMemo(() => (savedAt === null ? { range, lastDay } : savedSales(pick, period)), [savedAt, range, lastDay, pick, period])
   // 비트 PC가 아니면(확장 없음·휴대폰·연결 전) call이 없어 저장된 매출만 읽는다(AC-4108.7)
   const revenue = useStatsRevenue({ range: sales.range, today, lastDay: sales.lastDay, call: state === 'ready' ? revenueDays : null, helperVersion })
-  // 저절로 올리기가 새로 저장하면 저장본(useSavedSnapshot)과 함께 날 숫자 · 매출도 다시 읽어 같은 날까지 보인다(saved-first AC-12702.3)
+  // 저절로 올리기가 새로 저장하면 저장본(useSavedSnapshot)과 함께 날 숫자 · 매출도 앞 숫자를 보인 채 다시 읽어 같은 날까지 보인다(saved-first AC-12702.3)
   const rereadDays = data.reread
-  const rereadSales = revenue.reread
+  const refreshSales = revenue.refresh
   useEffect(() => {
     if (!snapOn) return
     return onSnapshotsSaved(() => {
       rereadDays()
-      rereadSales()
+      refreshSales()
     })
-  }, [snapOn, rereadDays, rereadSales])
+  }, [snapOn, rereadDays, refreshSales])
   // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
   // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
   // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
