@@ -9,7 +9,7 @@
 -- 20261206000000_stats_board.sql(board 칸·stats_ad_costs·stats_doctor_goals·stats_group_goals)이 들어가 있어야 한다(그 앞 모든 migration도).
 -- 표·칸·정책·트리거·색인과 다른 함수(my_hospital_id()·admin_rows·admin_uis_rows·admin_calendar_rows 등)는 만들지도 바꾸지도 않는다.
 -- 두 번 붙여 넣어도 그대로다(함수 셋을 같은 글로 바꿔 쓰고, 권한은 거두고 다시 준다. 저장된 줄은 하나도 건드리지 않는다).
--- 관문: 이 파일을 먼저 붙여 넣고 그다음 사이트에 올린다(없으면 의원 비교의 새 화면만 '자료를 읽지 못했습니다'가 되고 다른 화면은
+-- 관문: 이 파일을 먼저 붙여 넣고 그다음 사이트에 올린다(없으면 의원 비교의 새 표 자리만 '준비 중'이 되고 다른 화면은
 -- 그대로다. 이 파일만 먼저 붙인 동안에도 옛 사이트는 새 함수를 부르지 않아 그대로 돈다).
 --
 -- 무엇을 왜(compare-all): 관리자가 여러 의원의 통계 카드를 나란히 보려면 의원마다 저장본(stats_snapshots)이 필요한데, 저장본 한 줄은
@@ -28,7 +28,7 @@
 -- (admin_rows와 같은 관문). compare_board_cut은 거두기만 해서 아무도 바로 부르지 못한다. 읽기만 하고 아무 표에도 쓰지 않는다
 
 -- ① 자르기 도우미: board 몸의 totals에서 고른 탭만 남기고(나머지 탭은 null) 안 쓰는 칸을 빈 모양으로 덮는다(design.md §4-3 표).
---   p_part = 탭 이름 또는 'names'(summary·people의 docs만), p_month = 달 조각. 어떤 몸이 와도 오류를 내지 않는다.
+--   p_part = 탭 이름 또는 'names'(summary·people의 docs만), p_month = 달 조각. 칸이 비거나 없는 몸은 그대로 지나간다(앱이 저장하는 모양이 아닌 몸은 오류가 나고 그 의원만 못 읽음이 된다).
 --   jsonb_set의 마지막 false = 없는 칸을 만들지 않는다(앞 기간이 null이면 null 그대로, 옛 줄에 없는 머문 시간 칸도 그대로 없음)
 create or replace function public.compare_board_cut(p_totals jsonb, p_part text, p_month boolean)
 returns jsonb language plpgsql immutable set search_path = ''

@@ -123,7 +123,7 @@ describe('AC-12506.1 같은 줄이면 통계 탭과 같은 카드', () => {
 
   it('AC-12509.7: 1월에는 어느 기간을 골라도 c77이 작년 12월과 재작년 12월을 견준다', () => {
     const clinic = testClinic('many')
-    for (const span of [{ kind: 'q30d' }, { kind: 'q12m' }, { kind: 'month', month: '2026-12' }] as Span[]) {
+    for (const span of [{ kind: 'q30d' }, { kind: 'q12m' }, { kind: 'month', month: '2026-12' }, { kind: 'month', month: '2025-06' }, { kind: 'month', month: '2025-12' }] as Span[]) {
       const { years, values } = compareTab(clinic, 'ops', span, '2027-01-10').data.slices.ops.season!
       expect(years).toEqual([2025, 2026, 2027])
       expect(values[0]![11], JSON.stringify(span)).toBeGreaterThan(0)
