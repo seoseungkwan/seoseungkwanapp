@@ -79,7 +79,7 @@ export async function saveSnapshots(rows: readonly SnapshotRow[], opts?: { desk?
 }
 
 // 읽은 줄 하나: 검사를 지난 줄에 저장 시각을 붙인다. 모양이 틀린 줄은 뺀다
-function savedOf(row: unknown): SavedSnapshotRow[] {
+export function savedOf(row: unknown): SavedSnapshotRow[] {
   if (!isRecord(row) || typeof row.updated_at !== 'string') return []
   const checked = validateSnapshotRow({ key: row.period_key, part: row.part, asOf: row.as_of, span: row.span, sig: row.sig, body: row.body })
   return checked === null ? [] : [{ ...checked, updatedAt: row.updated_at }]
