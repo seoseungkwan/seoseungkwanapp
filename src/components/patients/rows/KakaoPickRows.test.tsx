@@ -87,8 +87,8 @@ describe('KakaoPickRows', () => {
 
 describe('KakaoPickPreview', () => {
   it('AC-11317.1 오른쪽 미리 보기: `{이름}님께 갈 카톡`과 채운 글(예정일은 시각 없이)', () => {
-    const body = DEFAULT_TEMPLATES.find((t) => t.id === 'inj')!.body
-    const { container } = render(<KakaoPickPreview row={ROWS[1]!} day="2026-12-15" body={body} clinic={{ name: '가나정형외과의원', tel: '0510000000' }} />)
+    const template = DEFAULT_TEMPLATES.find((t) => t.id === 'inj')!
+    const { container } = render(<KakaoPickPreview row={ROWS[1]!} day="2026-12-15" template={template} clinic={{ name: '가나정형외과의원', tel: '0510000000' }} />)
     expect(screen.getByText('박민서님께 갈 카톡')).toBeTruthy()
     expect(container.textContent).toContain('안녕하세요 박민서님, 가나정형외과의원입니다.\n\n주사 치료 예정일을 알려 드립니다.\n\n▶ 예정일: 12월 15일 (화)\n\n시간을 정하시려면 051-000-0000로 전화 주세요.')
   })

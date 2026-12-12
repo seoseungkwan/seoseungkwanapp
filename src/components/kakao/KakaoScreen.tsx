@@ -7,11 +7,13 @@ import { ErrorCard } from '@/components/common/ErrorCard'
 import { Icon } from '@/components/common/Icon'
 import { useDesk } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
+import { saveKakaoTemplate } from '@/lib/storage/kakao'
 import type { KakaoSettings } from '@/types/kakao'
 import { LogPane } from './panes/LogPane'
 import { SettingsPane } from './panes/SettingsPane'
 import { TemplatePane } from './panes/TemplatePane'
 import { WaitPane } from './panes/WaitPane'
+import type { SaveBody } from './TalkPreview'
 import { useKakao, type KakaoData, type KakaoLoaded } from './useKakao'
 import { useKakaoHelper, useKakaoWorker, type KakaoWorkerHandle } from './useKakaoHelper'
 
@@ -88,6 +90,7 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
   const { name, profile } = useClinicProfile()
   const clinic = { name, tel: profile.phone }
   const { look } = helper
+  const saveBody: SaveBody = async (template, body) => putTemplate(await saveKakaoTemplate({ ...template, body }))
   // 보낼 줄의 가린 번호를 비트 PC 도우미에 찾아 달라고 한다(이미 물은 것은 빼고, 비트 PC가 아니면 아무것도 안 함)
   useEffect(() => look(due), [look, due])
 
@@ -111,6 +114,7 @@ function Loaded({ tab, desk, logToday, worker, data, kakao }: LoadedProps) {
           refresh={refresh}
           logHref={hrefOf('log')}
           todayLogHref={TODAY_LOG}
+          saveBody={desk ? undefined : saveBody}
         />
       ) : (
         <LogPane startToday={logToday} now={now} version={version} helper={helper} />

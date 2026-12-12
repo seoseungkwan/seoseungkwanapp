@@ -188,6 +188,25 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
     expect(container.textContent).toContain('박민서님 고친 글')
   })
 
+  it('AC-11322.1 · AC-11322.3 미리 보기에서 보이는 문구를 고쳐 저장한다. 저장된 문구가 없어 처음 글로 보이면 고칠 수 없다', async () => {
+    const saveBody = vi.fn(async () => {})
+    const { unmount } = await open({ ...setupOf(), saveBody })
+    fireEvent.click(button('문구 고치기'))
+    fireEvent.change(screen.getByRole('textbox', { name: '주사 예정일 안내' }), { target: { value: '{환자명}님 오세요' } })
+    expect(screen.getByText('알림톡 도착').parentElement!.textContent).toBe('알림톡 도착박민서님 오세요')
+    fireEvent.click(button('저장'))
+    await flush()
+    expect(saveBody).toHaveBeenCalledExactlyOnceWith(DEFAULT_TEMPLATES.find(({ id }) => id === 'inj'), '{환자명}님 오세요')
+    fireEvent.click(button('문구 고치기'))
+    fireEvent.click(box('박민서'))
+    expect(screen.getByText('이도윤님께 갈 카톡')).toBeTruthy()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    unmount()
+    await open({ ...setupOf(), templates: [], saveBody })
+    expect(screen.getByText('박민서님께 갈 카톡')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '문구 고치기' })).toBeNull()
+  })
+
   it('AC-11317.1 [바꾸기]로 오실 날을 바꾸면 그날 예정인 분과 그날 예약을 다시 본다. 지난 날은 받지 않는다', async () => {
     const user = userEvent.setup()
     const { container } = await open()
@@ -473,6 +492,21 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
     expect(now?.settings.preAt).toBe('20:00')
     expect(now?.templates.map((t) => t.id)).toEqual(['inj'])
     expect(now?.clinic).toEqual(CLINIC)
+  })
+
+  it('AC-11322.2 saveBody는 그 문구의 글만 바꿔 저장하고(이름 · 솔라피 번호 · 차례 그대로), 저장된 글이 바로 모든 미리 보기에 쓰인다', async () => {
+    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01' }]
+    const view = renderHook(() => useKakaoSetup(CLINIC))
+    await flush()
+    const { saveBody, templates } = view.result.current!
+    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01', body: '새 글' }]
+    await act(() => saveBody!(templates[0]!, '새 글'))
+    expect(sent.at(-1)!.query.get('id')).toBe('eq.inj')
+    expect(sent.at(-1)!.body).toEqual({ name: '주사 예정일 안내', body: '새 글', solapi_id: 'KA01', sort: 3 })
+    expect(view.result.current!.templates).toEqual([{ id: 'inj', name: '주사 예정일 안내', body: '새 글', solapiId: 'KA01', builtin: true, sort: 3 }])
+    answers.kakao_templates = DENIED
+    await expect(saveBody!(templates[0]!, '또 새 글')).rejects.toBeTruthy()
+    expect(view.result.current!.templates[0]!.body).toBe('새 글')
   })
 
   it.each([

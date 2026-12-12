@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { SaveBody } from '@/components/kakao/TalkPreview'
 import { useReadOnly } from '@/components/shell/viewing'
 import { ds } from '@/components/ui/classes'
 import { addDays, isYmd, todayInKorea } from '@/lib/analytics/dates'
@@ -9,7 +10,7 @@ import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
 import { dueAtOf } from '@/lib/kakao/when'
 import { isLate, kakaoItems, kakaoPick, kakaoWhen, sendText, type KakaoPickSource, type KakaoPickWhen } from '@/lib/patients/kakaoPick'
 import { revisitDay } from '@/lib/patients/revisit'
-import { addOne, listDayPeople, loadKakao, type KakaoAdded, type KakaoData, type KakaoDayPeople } from '@/lib/storage/kakao'
+import { addOne, listDayPeople, loadKakao, saveKakaoTemplate, type KakaoAdded, type KakaoData, type KakaoDayPeople } from '@/lib/storage/kakao'
 import { TalkIcon } from './ExcelButton'
 import { dayLabel } from './periods'
 import { ErrorLine } from './rows/FollowupRows'
@@ -21,7 +22,11 @@ import { KakaoPickPreview, KakaoPickRows } from './rows/KakaoPickRows'
 // 명단의 연락함 표시(Worker · 도우미 저장)는 건드리지 않는다(AC-11317.4). 카톡알림을 켠 의원만, 다른 의원을 보는 중이면 읽지도 않는다
 
 /** 카톡알림 설정 · 문구와 미리 보기에 넣을 병원 정보 */
-export type KakaoSetup = KakaoData & { clinic: { name: string; tel: string | null } }
+export type KakaoSetup = KakaoData & {
+  clinic: { name: string; tel: string | null }
+  /** 미리 보기의 [문구 고치기](AC-11322.2). 환자 탭은 원장만 연다 */
+  saveBody?: SaveBody
+}
 
 /** 환자 탭에 들어올 때 한 번 읽는다. 켠 의원만 값이 있다: 안 켬 · 꺼짐 · 읽는 중 · 읽기 실패(SQL 실행 전 포함) · 보는 중이면 없고, 그러면 화면은 지금 그대로다 */
 export function useKakaoSetup(clinic: KakaoSetup['clinic']): KakaoSetup | undefined {
@@ -40,8 +45,12 @@ export function useKakaoSetup(clinic: KakaoSetup['clinic']): KakaoSetup | undefi
       live = false
     }
   }, [readOnly])
+  const saveBody = useCallback<SaveBody>(async (template, body) => {
+    const next = await saveKakaoTemplate({ ...template, body })
+    setData((prev) => prev && { ...prev, templates: prev.templates.map((one) => (one.id === next.id ? next : one)) })
+  }, [])
   const { name, tel } = clinic
-  return useMemo(() => (!readOnly && data?.settings.enabled ? { ...data, clinic: { name, tel } } : undefined), [readOnly, data, name, tel])
+  return useMemo(() => (!readOnly && data?.settings.enabled ? { ...data, clinic: { name, tel }, saveBody } : undefined), [readOnly, data, name, tel, saveBody])
 }
 
 const SECTION = 'mt-6 rounded-float border border-line bg-surface px-5 pt-5 pb-6'
@@ -74,7 +83,7 @@ export type KakaoPanelProps = KakaoPickSource & {
 
 /** F/U 명단 · 정기 주사 문자 명단이 [카톡 보내기]를 누른 동안만 붙인다(펼칠 때마다 그날 예약을 새로 읽는다) */
 export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
-  const { settings, templates, clinic } = kakao
+  const { settings, templates, clinic, saveBody } = kakao
   const titleId = useId()
   const dayId = useId()
   const [now, setNow] = useState(() => new Date())
@@ -268,7 +277,15 @@ export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
               )
             )}
           </div>
-          {shown && <KakaoPickPreview row={shown} day={day} body={templateOf(shown.template).body} clinic={clinic} />}
+          {shown && (
+            <KakaoPickPreview
+              row={shown}
+              day={day}
+              template={templateOf(shown.template)}
+              clinic={clinic}
+              saveBody={templates.some(({ id }) => id === shown.template) ? saveBody : undefined}
+            />
+          )}
         </div>
       )}
     </section>

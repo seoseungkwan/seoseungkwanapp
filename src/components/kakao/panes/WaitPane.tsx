@@ -7,13 +7,13 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import { addDays, todayInKorea } from '@/lib/analytics/dates'
 import { isErrorCode } from '@/lib/errors'
-import { fillTemplate, templateValues } from '@/lib/kakao/template'
+import { templateValues } from '@/lib/kakao/template'
 import { maskName, waitDay, waitGroups, waitTiles, whoView, type KakaoTile } from '@/lib/kakao/view'
 import { listKakaoDue, resume, skip } from '@/lib/storage/kakao'
 import type { ErrorCode } from '@/types/errors'
 import type { KakaoMsg, KakaoSettings, KakaoTemplate } from '@/types/kakao'
 import { WaitRows } from '../rows/WaitRows'
-import { TalkBubble } from '../TalkBubble'
+import { TalkPreview, type SaveBody } from '../TalkPreview'
 import type { KakaoHelper } from '../useKakaoHelper'
 import { DayPick } from './DayPick'
 
@@ -43,6 +43,8 @@ export type WaitPaneProps = {
   logHref: string
   /** [오늘 목록 보기]가 가는 곳 — 보낸 기록을 오늘로 연다 */
   todayLogHref: string
+  /** 미리 보기의 [문구 고치기](AC-11322.1). 데스크는 없다 */
+  saveBody?: SaveBody
 }
 
 const EMPTY = '이 날은 보낼 카톡이 없어요. 예약 탭에 예약을 넣으면 여기에 생겨요.'
@@ -51,7 +53,7 @@ const FIRST_ROWS = 4
 const HOUR_MS = 3_600_000
 const MORE = `${ds.textButton.replace('text-body', 'text-small')} mt-2 justify-self-start px-5`
 
-export function WaitPane({ settings, templates, due, until, done, usual, now, clinic, helper, refresh, logHref, todayLogHref }: WaitPaneProps) {
+export function WaitPane({ settings, templates, due, until, done, usual, now, clinic, helper, refresh, logHref, todayLogHref, saveBody }: WaitPaneProps) {
   const { phones, link, ask, look } = helper
   const today = todayInKorea(now)
   // 사람이 고른 오실 날. 고르지 않았거나 그날이 지났으면 처음 날을 따라간다
@@ -148,7 +150,7 @@ export function WaitPane({ settings, templates, due, until, done, usual, now, cl
               )
             })}
           </div>
-          <Preview msg={picked} helper={helper} templates={templates} clinic={clinic} />
+          <Preview msg={picked} helper={helper} templates={templates} clinic={clinic} saveBody={saveBody} />
         </div>
       )}
     </section>
@@ -223,14 +225,14 @@ function Tile({ tile: { label, value, unit, sub, warn } }: { tile: KakaoTile }) 
 }
 
 /** 고른 줄의 카톡(AC-11302.4). 이름을 모르는 줄의 {환자명}은 도우미가 보낼 때처럼 ○○다 */
-function Preview({ msg, helper, templates, clinic }: { msg: KakaoMsg; helper: KakaoHelper; templates: KakaoTemplate[]; clinic: WaitPaneProps['clinic'] }) {
+function Preview({ msg, helper, templates, clinic, saveBody }: { msg: KakaoMsg } & Pick<WaitPaneProps, 'helper' | 'templates' | 'clinic' | 'saveBody'>) {
   const template = templates.find(({ id }) => id === msg.template)
   if (template === undefined) return null
   const { name } = whoView(msg, helper.phones)
   const known = msg.name !== null || (msg.chart !== null && Boolean(helper.phones?.people.get(msg.chart)?.name))
   const { day, start, kinds } = msg
-  const parts = fillTemplate(template.body, templateValues({ name: known ? name : maskName(''), hospital: clinic.name, tel: clinic.tel, day, start, kinds }))
-  return <TalkBubble title={`${name}님께 갈 카톡`} clinic={clinic.name} parts={parts} />
+  const values = templateValues({ name: known ? name : maskName(''), hospital: clinic.name, tel: clinic.tel, day, start, kinds })
+  return <TalkPreview title={`${name}님께 갈 카톡`} clinic={clinic.name} template={template} values={values} saveBody={saveBody} />
 }
 
 const BOX = 'grid justify-items-start gap-2 rounded-control border px-4 py-3 text-small text-ink-2'

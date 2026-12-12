@@ -1,7 +1,8 @@
-import { TalkBubble } from '@/components/kakao/TalkBubble'
+import { TalkPreview, type SaveBody } from '@/components/kakao/TalkPreview'
 import { ds } from '@/components/ui/classes'
-import { fillTemplate, templateValues } from '@/lib/kakao/template'
+import { templateValues } from '@/lib/kakao/template'
 import type { KakaoPickRow, KakaoPickWhy } from '@/lib/patients/kakaoPick'
+import type { KakaoTemplate } from '@/types/kakao'
 import { CheckMark } from './FollowupRows'
 
 // 환자 탭 [카톡 보내기] 칸의 환자 줄과 미리 보기(spec kakao-alimtalk AC-11317.1 · 11317.2, 시안 ?s=fu · ?s=recall). 이름 · 차트번호 · 원장님이 쓴 말은 여기서만 그린다.
@@ -80,7 +81,19 @@ export function KakaoPickRows({
 }
 
 /** 오른쪽 미리 보기: 그분께 갈 글(예정일은 시각 없이 날만) */
-export function KakaoPickPreview({ row, day, body, clinic }: { row: KakaoPickRow; day: string; body: string; clinic: { name: string; tel: string | null } }) {
+export function KakaoPickPreview({
+  row,
+  day,
+  template,
+  clinic,
+  saveBody,
+}: {
+  row: KakaoPickRow
+  day: string
+  template: KakaoTemplate
+  clinic: { name: string; tel: string | null }
+  saveBody?: SaveBody
+}) {
   const values = templateValues({ name: row.name, hospital: clinic.name, tel: clinic.tel, day, start: null, kinds: null })
-  return <TalkBubble title={`${row.name}님께 갈 카톡`} clinic={clinic.name} parts={fillTemplate(body, values)} />
+  return <TalkPreview title={`${row.name}님께 갈 카톡`} clinic={clinic.name} template={template} values={values} saveBody={saveBody} />
 }
