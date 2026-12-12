@@ -33,13 +33,17 @@ const SHEET_FRAME = ['https://docs.google.com']
 // 확장이 없을 때 화면이 이 PC 도우미 창구에 바로 잇는 주소 하나 — 모든 경로 connect-src(specs/helper-direct design.md 5.3, ADR-072).
 // 값은 commands.json directUrl(ws://127.0.0.1:47613)에서만 읽는다. 별표·다른 번호 없이 이것 하나
 const HELPER_DIRECT = commands.directUrl
+// 같은 컴퓨터의 로컬 AI(Ollama) 주소 하나 — AI 컴퓨터 창 /mediai/computer 머리만({ ollama: true }) connect-src(specs/mediai design.md 7절, ADR-079).
+// 부르는 쪽 lib/mediai/ollama.ts의 OLLAMA_URL과 같은 값이다
+const LOCAL_AI = 'http://127.0.0.1:11434'
 
 // 브라우저가 쓸 수 있는 주소 목록(파일럿 그대로 + media-src). next.config.ts가 불러 쓴다
 // 연결 주소는 자기 자신('self')과 Supabase(로그인·병원) origin, 구글 코드 두 origin, 바로 잇기 도우미 창구 하나뿐이다. Supabase 주소가 없거나 잘못되면 Supabase만 빠진다(빌드는 된다)
 // 구글 로그인은 페이지 이동이라 connect-src가 필요 없다. 글꼴은 next/font가 우리 쪽에서 낸다
 // 셋째 인자 { kakao: true }는 /location 경로 머리만 쓴다 — 위 카카오 origin을 그 지시어 끝에 더한다. 없거나 false면 옛 결과 그대로
 // 셋째 인자 { sheetFrame: true }는 /sunap 경로 머리만 쓴다 — 끝에 frame-src https://docs.google.com 한 줄을 더한다
-export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: boolean; sheetFrame?: boolean } = {}): string {
+// 셋째 인자 { ollama: true }는 /mediai/computer 머리만 쓴다 — connect-src 끝에 로컬 AI 주소 하나를 더한다
+export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: boolean; sheetFrame?: boolean; ollama?: boolean } = {}): string {
   const supabase = supabaseOrigin(supabaseUrl)
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -62,6 +66,7 @@ export function buildCsp(isDev: boolean, supabaseUrl: string, opts: { kakao?: bo
     for (const [name, origins] of Object.entries(KAKAO)) directives[name] = [...directives[name]!, ...origins]
   }
   if (opts.sheetFrame) directives['frame-src'] = [...SHEET_FRAME]
+  if (opts.ollama) directives['connect-src']!.push(LOCAL_AI)
   return Object.entries(directives)
     .map(([name, values]) => `${name} ${values.join(' ')}`)
     .join('; ')
