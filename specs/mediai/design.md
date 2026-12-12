@@ -1,0 +1,175 @@
+# 설계: MediAi 탭 (mediai)
+
+## 1. 한눈에
+```
+팀장 화면(/mediai) ─ rpc mediai_ask ─→ mediai_questions ←─ rpc mediai_next(3초마다) ─ AI 컴퓨터 창(/mediai/computer)
+        ↑ rpc mediai_my(1.5초마다) ←── rpc mediai_answer ←────────────── 찾기(bge-m3) → 답(qwen3.5:4b) @ 127.0.0.1:11434
+관리자: 파일 → 브라우저에서 읽기(lib/mediai/read) → 꼭지(split) → 미리 보기 → rpc mediai_put_doc → mediai_docs · mediai_sections
+```
+- 서버 코드 없음. 브라우저 + Supabase RLS · 정의자 함수.
+- AI 컴퓨터로 들어오는 길은 없다. 창이 관리자 로그인으로 밖에 물으러 나갈 뿐이다.
+
+| 새 자리 | 하는 일 |
+|---|---|
+| `supabase/migrations/20261213100000_mediai.sql` | 표 넷 · 함수 |
+| `src/types/mediai.ts` | 모양 |
+| `src/lib/mediai/read/` · `split.ts` | 파일 → 글 조각 → 꼭지 |
+| `src/lib/mediai/{text,vec,rank,prompt,check,ollama,engine}.ts` | 찾기 · 답 · 검사 · AI 컴퓨터 일 |
+| `src/lib/storage/mediai.ts` | rpc · 읽기 |
+| `src/components/mediai/` · `src/app/(app)/mediai/page.tsx` | 탭 화면 |
+| `src/components/mediai/computer/` · `src/app/(mediai)/mediai/computer/page.tsx` | AI 컴퓨터 창(앱 틀 없음) |
+| `tools/mediai-pc/` | 켜기 파일 |
+
+`lib/mediai`는 환자 자료 구역이 아니다. 그래도 console · 브라우저 저장소를 쓰지 않는다. `fetch`는 `ollama.ts`만 쓴다.
+
+## 2. DB (`20261213100000_mediai.sql`)
+머리 주석(무엇 · 왜 · ADR-079), 두 번 돌려도 같음. 앞에 있어야 함: auth · desk_accounts · admin_view. `my_hospital_id()` 등은 다시 만들지 않는다. 줄이나 표를 지우는 문장을 쓰지 않는다(`run-sql.mjs plan`이 막는다. 정책을 다시 만들려고 정책만 치우는 것은 된다).
+
+| 표 | 칸 |
+|---|---|
+| `mediai_docs` | `id` uuid pk · `name` 1~200 · `kind` file/note · `created_by` · `created_at` · `gone_at` |
+| `mediai_sections` | `id` uuid pk · `doc_id` fk · `ord` int ≥ 0 · `title` 1~120 · `body` 1~1,000 · `vec` text null(≤ 2,000, int8 1,024칸의 base64) · `created_at` · `gone_at` |
+| `mediai_questions` | `id` · `user_id` fk auth.users cascade · `hospital_id` fk null 가능 · `text` ≤ 300 · `state` wait/work/done/gone · `kind` answer/none/check null · `answer` ≤ 1,000 · `cites` jsonb 배열 ≤ 4 · `created_at` `taken_at` `done_at` `left_at` `closed_at` |
+| `mediai_state` | `id` int pk check(=1) · `seen_at` · `ver` bigint |
+
+- 권한: 모두 revoke 뒤 `grant select (id, name, kind, created_at, gone_at) on mediai_docs`, `grant select (id, doc_id, ord, title, body, gone_at) on mediai_sections` to authenticated. 나머지 둘은 표 권한 없음(함수로만).
+- 정책: docs · sections 읽기 = `(select mediai_can()) and gone_at is null`(바꾸기 · 빼기가 sections의 `gone_at`도 함께 적어 한 칸만 봐도 된다).
+- `mediai_can()` = `(my_hospital_id() is not null or 관리자) and admin_view_hospital_id() is null`. `ask` · `my` · `drop` · `leave` · `on` · `top`과 읽기 정책이 모두 이것을 본다. `mediai_boss()` = 관리자이고 `admin_view_hospital_id() is null`.
+- 묶는 열쇠: `lower(regexp_replace(text, '[[:space:][:punct:]]', '', 'g'))`.
+
+함수(모두 정의자 · `search_path ''` · public/anon 실행 거둠 · authenticated 실행). 거부는 42501, 잘못된 값 22023, 하루 한도 `P0429`:
+```
+mediai_ask(p_text text) → jsonb { id, ahead }
+mediai_my(p_id uuid) → jsonb { state, kind, answer, cites, ahead, on } | null
+mediai_drop(p_id uuid) → void              -- 내 wait/work → gone
+mediai_leave(p_id uuid) → void             -- 내 done/none → left_at
+mediai_on() → boolean                      -- seen_at 30초 안 (mediai_can)
+mediai_top() → jsonb [{ id, title }]       -- 8개
+mediai_next(p_take boolean) → jsonb { question: { id, text } | null, ver, todo, today }   -- boss
+mediai_answer(p_id uuid, p_kind text, p_answer text, p_cites jsonb) → void                 -- boss
+mediai_index(p_from int) → jsonb [{ id, title, body, vec }]  -- boss, 안 빠진 꼭지를 id 차례로 200개
+mediai_set_vecs(p_rows jsonb) → void       -- boss, [{ id, vec }] 32개까지
+mediai_put_doc(p_name text, p_sections jsonb, p_replace uuid) → uuid   -- boss, [{ title, body }] 1~1,000개, 안 빠진 꼭지 모두 5,000개까지
+mediai_drop_doc(p_id uuid) → void          -- boss, kind='file'만
+mediai_docs_list() → jsonb [{ id, name, kind, count, ready, createdAt }]  -- boss, 넣은 차례
+mediai_left_list() → jsonb [{ id, text, hospitals: [이름], times, lastAt }] -- boss, 마지막 날 늦은 차례 200묶음. id는 묶음의 마지막 질문
+mediai_write_answer(p_id uuid, p_title text, p_answer text) → void   -- boss, note 문서(없으면 만듦)에 꼭지 추가(제목 1~120, 답 1~1,000) + 묶음 closed_at · 질문 글 비움
+mediai_left_close(p_id uuid) → void        -- boss, 답 없이 묶음 closed_at · 질문 글 비움
+mediai_notes() → jsonb [{ id, title, body }]           -- boss
+mediai_note_save(p_id uuid, p_body text) → void        -- boss, 옛 꼭지 gone_at, 빈 글이 아니면 같은 제목 · ord로 새 꼭지
+```
+- `ver`는 꼭지가 바뀌는 함수(put · drop · write · save)마다 1 는다.
+- `mediai_ask`는 하루 지난 질문 가운데 남기지 않은 것(`left_at is null`, 상태는 안 봄)의 `text` · `answer`를 빈 글로 바꾼다. `mediai_leave`는 글이 있을 때만 남긴다.
+- `ahead` = 3분 안에 만든 wait · work 가운데 나보다 먼저 낸 남의 질문 수. 묶는 열쇠가 빈 글(문장 부호뿐)인 질문은 `mediai_ask`가 22023으로 거부한다.
+- 로그인이 없거나 관리자가 아니면 `mediai_next`가 42501이다. 저장 함수가 이것과 401을 `E-MEDIAI-LOGIN`으로 바꿔 엔진이 `no-login`을 보인다.
+- `mediai_next(true)`: `state='wait' and created_at > now() - 3분` 가장 오래된 한 줄을 `for update skip locked`로 잡아 work.
+
+## 3. 모양 (`src/types/mediai.ts`)
+TASK-0이 아래 그대로 만든다. 다른 TASK는 고치지 않는다.
+```ts
+export type SectionDraft = { title: string; body: string }                                                   // 파일에서 나눈 꼭지(저장 전)
+export type Section = { id: string; docId: string; docName: string; title: string; body: string }             // 저장된 꼭지
+export type IndexedSection = { id: string; title: string; body: string; vec: Int8Array | null }               // AI 컴퓨터용
+export type Cite = { id: string; quotes: string[] }                                                           // 꼭지 id와 그 안의 문장 그대로
+export type VerdictKind = 'answer' | 'none' | 'check'
+export type Verdict = { kind: VerdictKind; answer: string; cites: Cite[] }
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type Mine = { state: 'wait' | 'work' | 'done' | 'gone'; verdict: Verdict | null; ahead: number; on: boolean }
+export type TopTitle = { id: string; title: string }
+export type DocRow = { id: string; name: string; kind: 'file' | 'note'; count: number; ready: number; createdAt: string }
+export type LeftRow = { id: string; text: string; hospitals: string[]; times: number; lastAt: string }
+export type NoteRow = { id: string; title: string; body: string }
+export type NextJob = { question: { id: string; text: string } | null; ver: number; todo: number; today: number }
+export type ComputerStore = {
+  next(take: boolean): Promise<NextJob>
+  answer(id: string, verdict: Verdict): Promise<void>
+  index(): Promise<IndexedSection[]>
+  setVecs(rows: readonly { id: string; vec: string }[]): Promise<void>
+}
+export type EngineState = { status: 'start' | 'on' | 'no-ai' | 'no-net' | 'no-login'; today: number; busy: boolean }
+```
+
+## 4. 파일 읽기와 나누기 (`lib/mediai/read/`, `split.ts`)
+```ts
+export type Block = { kind: 'head' | 'para' | 'row'; text: string }
+export type ReadProblem = 'kind' | 'locked' | 'picture' | 'font' | 'empty' | 'big' | 'long'
+export class ReadError extends Error { readonly problem: ReadProblem }
+export async function readBlocks(name: string, bytes: Uint8Array): Promise<Block[]>   // read/index.ts. 머리 바이트로 종류를 본다(이름은 txt 가름에만)
+export function splitSections(blocks: readonly Block[], docName: string): SectionDraft[]
+```
+- docx: `word/document.xml`(문단 모양 `Heading`/`제목`/outlineLvl = head, 표 `w:tbl`). hwpx: `Contents/section*.xml`(문단 · `hp:tbl`). XML은 `DOMParser` 없이 가벼운 훑기로 읽는다(시험이 node 환경). xlsx: 시트 이름 = head, 첫 채운 줄 = 머리 줄. txt: UTF-8, 아니면 CP949(`TextDecoder('euc-kr')`).
+- hwp(5.x): `XLSX.CFB.read` → `FileHeader`(압축 · 암호 비트) → `BodyText/Section*`을 fflate `inflateSync`(raw) → 레코드(태그 67 문단 글, 71 제어 머리 `tbl `, 72 목록 머리 = 칸 자리). 제어 글자(0~31)는 폭대로 건너뛴다. 암호 · 배포용 문서는 `locked`, 3.x는 `kind`.
+- pdf: `unpdf`(동적 import) `getDocumentProxy` → 쪽마다 글 조각의 y로 줄을 만들고, 줄 사이가 넓으면 문단을 나눈다. 쪽 번호만 있는 줄은 뺀다. 글자가 쪽마다 평균 10자보다 적으면 `picture`. 글자표(CMap)가 파일 밖에 있는 글꼴을 쓰는 PDF는 글자가 조용히 빠진다(2026-12-13 확인): `BinaryDataFactory`를 우리 것으로 끼워 `kind === 'cMapUrl'` 부름이 한 번이라도 오면 `font`로 멈춘다(unpdf 1.9.1의 pdf.js에는 `CMapReaderFactory`가 없음). 못 읽은 글자(U+FFFD · 사용자 영역)가 한 쪽 글자의 1할을 넘어도 `font`. `picture`보다 먼저 본다. 글자표 파일을 사이트에 두지 않는다.
+- 나누기: head, 또는 문단이 40자 이하이고 `1.` `1)` `가.` `제1조` `■` `▶` `[ ]` `<>`로 시작 · 감싸이고 마침표로 끝나지 않으면 제목. 제목만 있고 본문이 없으면 다음 꼭지 제목 앞에 `앞 제목 > 제목`으로 붙인다(120자에서 자름). 첫 제목 앞 글은 메뉴얼 이름을 제목으로 쓴다. 제목이 하나도 없으면 500자로 나누고 제목은 본문 첫 문장 앞 30자.
+
+## 5. 찾기와 답 (`lib/mediai/`)
+```ts
+// text.ts
+export function grams(text: string): Map<string, number>          // NFKC · 소문자 · 글자숫자만 · 낱말 안 두 글자 묶음
+export function sentences(body: string): string[]                 // 원문에 그대로 있는 글만
+// rank.ts
+export function wordRank(question: string, sections: readonly { id: string; title: string; body: string }[]): { id: string; score: number }[]  // BM25 꼴, 제목은 2배, 0~1로 맞춤
+export function findByWords(question: string, sections: readonly Section[]): Section[]  // AI 꺼짐용, 바닥 아래면 빈 목록, 3개까지
+export const FEED_LIMIT = 1000                                  // AI에게 주는 메뉴얼 글 합(첫 꼭지는 통째로, 넘치면 뒤 꼭지를 뺌)
+export function pick(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[]): IndexedSection[]  // 뜻 + 글자, 4개까지, 모두 멀면 []
+// vec.ts
+export function packVec(v: readonly number[]): string; export function unpackVec(s: string): Int8Array; export function near(a: Int8Array, b: Int8Array): number
+// prompt.ts
+export function messagesOf(question: string, picked: readonly IndexedSection[]): ChatMessage[]
+export function readReply(raw: string): { found: boolean; answer: string } | null   // 깨진 답이면 null
+// check.ts
+export function strayNumbers(answer: string, question: string, picked: readonly IndexedSection[]): string[]
+export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[]   // 1~2개, quotes는 원문 문장 그대로
+// ollama.ts
+export const OLLAMA_URL = 'http://127.0.0.1:11434'
+export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[]): Promise<string> }
+export function ollama(fetcher?: typeof fetch): Ollama
+// engine.ts
+export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict>
+export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (s: EngineState) => void; sleep?: (ms: number) => Promise<void> }): () => void
+```
+- 값: 답 모델 `qwen3.5:4b`, `think: false`, `temperature: 0`, `num_ctx: 4096`, `num_predict: 300`, `keep_alive: '24h'`. 바닥 값 · 글자 겹침 무게 · 지시 글은 accuracy 시험으로 정하고 `accuracy.md`에 적는다. 답은 1~3문장, 물은 것이 둘이면 둘 다, 값 · 시간 · 조건을 빠뜨리지 않게.
+- 속도: 이 PC에서 읽기가 1초에 45토큰쯤이라 넣는 글이 길면 답이 1분 가까이 늦는다. 그래서 꼭지 500자 · 합 1,000자로 묶는다. 시험 메뉴얼에는 500자를 채운 꼭지도 넣어 시간을 잰다.
+- 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
+- 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
+- 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
+
+## 6. 저장 함수 (`lib/storage/mediai.ts`)
+`MediaiError(code)` 하나로 바꾼다. 번호: `E-MEDIAI-ASK` `E-MEDIAI-LIMIT` `E-MEDIAI-READ` `E-MEDIAI-SAVE` `E-MEDIAI-LOGIN`(글은 requirements '화면 글자', `lib/errors.ts` · `types/errors.ts`).
+```ts
+ask(text): Promise<{ id: string; ahead: number }>
+readMine(id): Promise<Mine | null>
+dropQuestion(id): Promise<void>
+leaveQuestion(id): Promise<void>
+isOn(): Promise<boolean>
+topTitles(): Promise<TopTitle[]>
+listSections(): Promise<Section[]>   // 안 빠진 꼭지 모두(메뉴얼 · ord 차례), 1,000줄씩 range, 메뉴얼 이름 붙임
+listDocs(): Promise<DocRow[]>
+putDoc(name, sections: readonly SectionDraft[], replaceId: string | null): Promise<void>
+dropDoc(id): Promise<void>
+listLeft(): Promise<LeftRow[]>
+writeAnswer(id, title, text): Promise<void>
+closeLeft(id): Promise<void>
+listNotes(): Promise<NoteRow[]>
+saveNote(id, text): Promise<void>
+computerStore(): ComputerStore       // next · answer · index(모든 쪽) · setVecs
+```
+받은 값은 모양을 검사하고 틀리면 버리거나 실패로 본다. Supabase 오류 글은 옮기지 않는다.
+
+## 7. 화면
+- `MediaiScreen({ isAdmin })`: 머리 줄(제목 · 안 메뉴 · 켜짐 글) + `AskView` | `BookView`. 쪽 폭 · 색 · 글꼴은 시안을 토큰(`globals.css`, `components/ui/classes.ts`)으로 옮긴다. 본문이 화면 높이를 채운다(시안처럼 세 칸이 저마다 밀림).
+- `AskView`: 상태는 `useAsk`. 원문은 `listSections()`를 처음 필요할 때 받아 둔다(꺼졌을 때 찾기 · 근거 보이기). 근거 id가 받아 둔 목록에 없거나, 꺼졌을 때 찾기를 하는데 받은 지 5분이 넘었으면 한 번 다시 받는다.
+- 원문 칸은 근거 꼭지와 **같은 메뉴얼에서 이어진 같은 제목 꼭지**를 이어 붙여 보인다(500자로 잘린 것을 한 글로).
+- 근거 칠하기: `quotes`가 본문에 그대로 있는 자리만 `<mark>`. HTML로 풀지 않는다.
+- `BookView`: 두 표와 창 넷(넣기/바꾸기 · 빼기 · 답 적기 · 고치기). 창은 `components/library/dialogBits` 같은 지금 부품 모양.
+- `/mediai/computer`: `(mediai)` 라우트 묶음(앱 틀 없음), `guardPage('/admin')`. `ComputerWindow`가 `startEngine`을 돌린다. `navigator.locks`의 같은 이름을 새 창이 `steal: true`로 넘겨받는다. 잠금을 빼앗긴 창은 엔진을 멈추고 '다른 창에서 켜졌어요'를 보이며 다시 빼앗지 않고 하루 한 번 새로 고침도 하지 않는다(AC-13004.9, 이 모습은 엔진 상태가 아니라 창이 갖는다). 앱 틀이 없으니 뿌리 요소에 `app-ui`를 준다. 다른 의원을 보는 중이면 페이지가 `/dashboard`로 보낸다. 켠 지 24시간이 넘고 `status='on'`이며 `busy`가 아니면 `location.reload()`(AC-13004.8).
+- CSP: `buildCsp(…, { ollama: true })`가 `connect-src`에 `http://127.0.0.1:11434`를 더하고 `next.config.ts`가 `/mediai/computer`에만 건다.
+
+## 8. 탭
+`MEDIAI_TAB = { label: 'MediAi', path: '/mediai', href: '/mediai', ready: true, primary: false }`. `OWNER_TABS` = 주요 · 일정 · MediAi · ERP 마감 · 공지사항. `TAB_ACCESS_MENU`에서 ERP 마감 바로 앞(카톡알림 다음). `VIEW_HIDDEN_TABS` 끝에 `/mediai`. 데스크 주소 밖.
+
+## 9. AI 컴퓨터 켜기 (`tools/mediai-pc/`)
+`AI컴퓨터-켜기.cmd` → `start.ps1`: (1) Ollama가 없으면 안내하고 멈춤 (2) 사용자 환경 변수 `OLLAMA_ORIGINS`에 `https://seoseungkwanapp.vercel.app`만 더함(있던 값 보존) (3) 바뀌었으면 Ollama 다시 켬 (4) 모델 둘이 없으면 `ollama pull` (5) 시작 프로그램 · 바탕화면에 바로 가기 `MediAi 켜기` (6) 엣지 창 열기: 따로 둔 자리(`%LOCALAPPDATA%\MediAi\browser`) + `--app=…/mediai/computer` + 뒤에 있어도 느려지지 않게 하는 스위치 셋. 관리자 권한을 쓰지 않는다. 로그인이 끝나면 앱은 늘 대시보드로 가므로, 로그인한 뒤 `MediAi 켜기`를 한 번 더 누르라고 켜기 파일과 README가 알린다. `.cmd`는 CRLF, 한글이 든 `.ps1`은 BOM 있는 UTF-8(`mediai-pc.test.ts`가 바이트로 본다). 처음 한 번 그 창에서 사람이 구글 로그인을 하고, 브라우저가 묻는 이 기기 연결을 허용한다(대신 누르거나 보안 기능을 끄지 않는다).
+
+## 10. ADR-079
+`docs/ADR.md`에 명세와 함께 더했다.

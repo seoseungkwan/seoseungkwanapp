@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>MediAi 탭 시안</title>
+<style>
+/*FONTS*/
+:root{--canvas:#F7F8FA;--surface:#fff;--line:#E5E7EB;--line-strong:#D1D5DB;--muted:#6B7280;--ink-2:#374151;--ink:#111827;--accent:#2563EB;--accent-strong:#1D4ED8;--accent-soft:#EAF1FE;--warning:#B45309;--warning-soft:#FDF4E3;--positive:#15803D}
+*{box-sizing:border-box;margin:0}
+body{font:400 14px/22px P,'Malgun Gothic',sans-serif;color:var(--ink);background:var(--surface);min-width:1200px;height:100vh;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.in{max-width:1280px;margin:0 auto;padding:0 24px;display:flex;align-items:center;width:100%}
+.top,.tabsbar,.sub{flex:none;border-bottom:1px solid var(--line)}
+.top .in{height:56px}.brand{font-size:16px;font-weight:600}.r{margin-left:auto;display:flex;gap:16px;align-items:center;font-size:13px;color:var(--muted)}
+.box{border:1px solid var(--line-strong);border-radius:4px;padding:5px 12px;color:var(--ink-2)}
+.tabs{padding:0 12px!important}.tabs span{position:relative;height:44px;padding:0 12px;display:inline-flex;align-items:center;white-space:nowrap;color:var(--ink-2);font-weight:500}
+.tabs .on{color:var(--ink);font-weight:600}.tabs .on::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;background:var(--accent)}
+.sub .in{height:56px;gap:32px}
+h1{font-size:16px;line-height:24px;font-weight:600}
+nav{display:flex;gap:24px;height:100%}
+nav button{height:100%;color:var(--ink-2);border-bottom:2px solid transparent;padding:0 2px}
+nav button[aria-current=page]{color:var(--ink);font-weight:600;border-color:var(--accent)}
+.where{margin-left:auto;font-size:13px;line-height:20px;color:var(--muted)}
+main{flex:1;min-height:0;display:none}
+body[data-tab=ask] #ask{display:grid;grid-template-columns:256px minmax(0,1fr) 376px;max-width:1280px;width:100%;margin:0 auto}
+body[data-tab=book] #book{display:block;overflow:auto;padding:32px}
+h2{font-size:14px;line-height:22px;font-weight:600}
+.faq{border-right:1px solid var(--line);padding:24px 0;overflow:auto}
+.faq h2{padding:0 24px 8px}
+.faq button{display:block;width:100%;text-align:left;padding:9px 24px;color:var(--ink-2)}
+.faq button:hover{background:var(--canvas)}
+.faq button[aria-pressed=true]{background:var(--accent-soft);color:var(--ink);font-weight:500}
+.talk{display:flex;flex-direction:column;min-height:0}
+.flow{flex:1;overflow:auto;padding:40px 48px}
+.q{font-size:20px;line-height:28px;font-weight:600;text-wrap:balance}
+.a{font-size:16px;line-height:28px;margin-top:16px;max-width:36em;white-space:pre-line;word-break:keep-all}
+.src{margin-top:20px;font-size:13px;line-height:20px;color:var(--muted)}
+.src b{font-weight:500;color:var(--accent)}
+.none .a{color:var(--ink)}
+.save{margin-top:20px;display:none;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.none .save{display:flex}.none .src{display:none}
+.btn{height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:4px;background:#fff;font-weight:500}
+.btn:hover{background:var(--canvas)}
+.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.main:hover{background:var(--accent-strong)}
+form{flex:none;border-top:1px solid var(--line);padding:20px 48px 24px}
+.row{display:flex;gap:8px}
+.row input{flex:1;height:48px;border:1px solid var(--line-strong);border-radius:4px;padding:0 16px;font-size:16px}
+.row input::placeholder{color:var(--muted)}
+.row .btn{height:48px;padding:0 24px;font-size:16px}
+.hint{margin-top:8px;font-size:13px;line-height:20px;color:var(--muted)}
+.paper{border-left:1px solid var(--line);background:var(--canvas);padding:24px 32px;overflow:auto}
+.paper h3{font-size:16px;line-height:24px;font-weight:600;margin-top:20px}
+.paper .file{font-size:13px;line-height:20px;color:var(--muted);margin-top:2px}
+.paper p{margin-top:12px;word-break:keep-all;font-size:15px;line-height:28px;color:var(--ink-2)}
+mark{background:#DBE7FD;color:var(--ink);padding:2px 0}
+.empty{color:var(--muted);margin-top:20px}
+.wrap{max-width:1232px;margin:0 auto}
+.head{display:flex;align-items:center;gap:16px;margin-bottom:12px}
+.head p{color:var(--muted);font-size:13px}.head .btn{margin-left:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;font-weight:500;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line-strong)}
+td{padding:13px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0;text-align:right}
+.n{text-align:right}.ok{color:var(--positive)}.wait{color:var(--warning)}
+.link{color:var(--accent);font-weight:500}.link:hover{text-decoration:underline}
+section+section{margin-top:48px}
+</style></head>
+<body data-tab="ask">
+<header class="top"><div class="in"><span class="brand" id="brand"></span><span class="r"><span>예시 화면</span><span class="box" id="who"></span></span></div></header>
+<div class="tabsbar"><div class="tabs in" id="tabs"></div></div>
+<div class="sub"><div class="in"><h1>MediAi</h1><nav id="subnav"><button data-go="ask" aria-current="page">물어보기</button><button data-go="book">메뉴얼 관리</button></nav><span class="where" id="state"></span></div></div>
+<main id="ask">
+ <div class="faq"><h2>자주 묻는 것</h2><div id="list"></div></div>
+ <div class="talk"><div class="flow" id="flow" aria-live="polite"><p class="q" id="q"></p><p class="a" id="a"></p><p class="src">찾은 곳 <b id="s"></b></p>
+  <div class="save"><button class="btn" type="button" id="keep">담당자에게 남기기</button><span id="kept">답이 적히면 다음부터 AI가 답해요.</span></div></div>
+  <form id="f"><div class="row"><input id="in" aria-label="질문" placeholder="궁금한 것을 적어 주세요" autocomplete="off"><button class="btn main">물어보기</button></div>
+  <p class="hint">답이 나오기까지 10초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.</p></form></div>
+ <aside class="paper"><h2>메뉴얼 원문</h2><div id="p"></div></aside>
+</main>
+<main id="book"><div class="wrap">
+ <section><div class="head"><h2>넣은 메뉴얼</h2><p>넣으면 모든 병원이 함께 써요. 한글, 워드, PDF, 엑셀 파일을 넣을 수 있어요.</p><button class="btn main">메뉴얼 넣기</button></div>
+ <table><thead><tr><th>이름</th><th class="n">꼭지</th><th>넣은 날</th><th>상태</th><th></th></tr></thead><tbody>
+ <tr><td>데스크 업무 메뉴얼.hwp</td><td class="n">42</td><td>12월 12일</td><td class="ok">답할 수 있어요</td><td><button class="link">새 파일로 바꾸기</button></td></tr>
+ <tr><td>치료실 안내.docx</td><td class="n">18</td><td>12월 12일</td><td class="ok">답할 수 있어요</td><td><button class="link">새 파일로 바꾸기</button></td></tr>
+ <tr><td>직원 규정.pdf</td><td class="n">25</td><td>12월 12일</td><td class="wait">읽는 중이에요</td><td><button class="link">새 파일로 바꾸기</button></td></tr></tbody></table></section>
+ <section><div class="head"><h2>답을 못 찾은 질문</h2><p>여기에 답을 적으면 다음부터 모든 병원에서 AI가 답해요.</p></div>
+ <table><thead><tr><th>질문</th><th>물어본 병원</th><th class="n">횟수</th><th>마지막으로 물은 날</th><th></th></tr></thead><tbody>
+ <tr><td>MRI 예약은 어떻게 잡아요?</td><td>가나 정형외과, 다라 의원</td><td class="n">4</td><td>12월 12일</td><td><button class="link">답 적기</button></td></tr>
+ <tr><td>도수치료 가격이 얼마예요?</td><td>마바 정형외과</td><td class="n">3</td><td>12월 11일</td><td><button class="link">답 적기</button></td></tr>
+ <tr><td>주차 시간이 넘으면 얼마를 받아요?</td><td>가나 정형외과</td><td class="n">1</td><td>12월 10일</td><td><button class="link">답 적기</button></td></tr></tbody></table></section>
+</div></main>
+<script>
+const D=[
+["현금 환불은 어떻게 해요?","7만 원을 현금으로 환불해 달라는데 그냥 해 줘도 되나요?","아니요. 현금 환불이 5만 원을 넘으면 먼저 실장님 확인을 받아야 해요.","수납과 환불","데스크 업무 메뉴얼.hwp","환불은 카드로 결제했으면 같은 카드로 취소한다. 현금 환불은 5만 원까지 데스크에서, <mark>5만 원이 넘으면 실장 확인을 받고 한다.</mark>"],
+["신분증을 안 가져왔어요","신분증 없이 온 환자는 어떻게 해요?","모바일 건강보험증으로 확인하세요.\n둘 다 없으면 일반 수가로 수납하고, 14일 안에 신분증과 영수증을 가져오시면 차액을 돌려드려요.","신분증을 안 가져온 경우","데스크 업무 메뉴얼.hwp","<mark>신분증이 없으면 모바일 건강보험증으로 확인한다. 둘 다 없으면 일반 수가로 수납하고, 14일 안에 신분증과 영수증을 가져오면 차액을 돌려준다.</mark>"],
+["당일 취소가 세 번째예요","당일 취소를 세 번 한 환자는 예약을 받아도 돼요?","전화 예약은 받지 않고 현장 접수만 해요.","예약 취소와 변경","데스크 업무 메뉴얼.hwp","예약 취소는 하루 전 오후 6시까지 받는다. 당일 취소는 예약표에 ‘당일취소’라고 적고 실장에게 알린다. <mark>당일 취소가 3번이면 다음부터 전화 예약을 받지 않고 현장 접수만 한다.</mark>"],
+["충격파 전에 물어볼 것","피가 묽어지는 약을 드시는 분도 충격파를 해도 돼요?","치료하지 말고 원장님께 먼저 알려 주세요.","충격파 치료 안내","치료실 안내.docx","충격파는 1회 10분쯤 걸린다. 치료 전에 임신 여부, 심장박동기, <mark>피가 묽어지는 약을 먹는지 묻는다. 하나라도 해당하면 치료하지 않고 원장님께 먼저 알린다.</mark>"],
+["토요일 점심시간","토요일 점심시간은 몇 시예요?","토요일은 점심시간이 없어요. 오전 9시부터 오후 1시까지 진료해요.","진료 시간","데스크 업무 메뉴얼.hwp","평일은 오전 9시부터 오후 6시 30분, 점심시간은 오후 1시부터 2시다. <mark>토요일은 오전 9시부터 오후 1시까지이고 점심시간이 없다.</mark> 일요일과 공휴일은 쉰다."]];
+const $=i=>document.getElementById(i);
+function show(i){const d=D[i];$('flow').className='flow';$('q').textContent=d[1];$('a').textContent=d[2];$('s').textContent=d[3];$('p').innerHTML=`<h3>${d[3]}</h3><p class="file">${d[4]}</p><p>${d[5]}</p>`;[...$('list').children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i))}
+function none(t){$('flow').className='flow none';$('q').textContent=t;$('a').textContent='메뉴얼에 없어요. 담당자에게 확인해 주세요.';$('kept').textContent='답이 적히면 다음부터 AI가 답해요.';$('p').innerHTML='<p class="empty">맞는 내용을 찾지 못했어요.</p>';[...$('list').children].forEach(b=>b.setAttribute('aria-pressed',false))}
+function go(t){document.body.dataset.tab=t;document.querySelectorAll('nav button').forEach(b=>b.dataset.go===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
+D.forEach((d,i)=>{const b=document.createElement('button');b.type='button';b.textContent=d[0];b.onclick=()=>show(i);$('list').append(b)});
+document.querySelectorAll('#subnav button').forEach(b=>b.onclick=()=>go(b.dataset.go));
+$('keep').onclick=()=>$('kept').textContent='남겼어요.';
+$('f').onsubmit=e=>{e.preventDefault();const t=$('in').value.trim();if(t){none(t);$('in').value=''}};
+const s=new URLSearchParams(location.search).get('s');show(0);
+const boss=s==='book';$('brand').textContent=boss?'서승관':'가나 정형외과';$('who').textContent=boss?'관리자 계정':'팀장 계정';
+['대시보드','통계','청구','고시·공지','환자','업무일지','수납일지','예약','카톡알림','일정','MediAi','공지사항','더보기'].forEach(t=>{const e=document.createElement('span');e.textContent=t;if(t==='MediAi')e.className='on';$('tabs').append(e)});
+if(!boss)$('subnav').remove();$('state').textContent=s==='off'?'AI 컴퓨터가 꺼져 있어요':'AI 컴퓨터가 켜져 있어요';
+if(s==='off'){$('a').textContent='지금은 AI가 답할 수 없어요. 대신 맞는 메뉴얼 원문을 찾았어요. 오른쪽에서 확인해 주세요.'}if(s==='none')none('MRI 예약은 어떻게 잡아요?');if(s==='book')go('book');
+</script></body></html>

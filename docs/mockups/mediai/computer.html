@@ -1,0 +1,78 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>MediAi AI 컴퓨터</title><style>
+/*FONTS*/
+:root{--canvas:#F7F8FA;--surface:#fff;--line:#E5E7EB;--line-strong:#D1D5DB;--muted:#6B7280;--ink-2:#374151;--ink:#111827;--accent:#2563EB;--accent-strong:#1D4ED8;--accent-soft:#EAF1FE;--warning:#B45309;--warning-soft:#FDF4E3;--positive:#15803D}
+*{box-sizing:border-box;margin:0}
+body{font:400 14px/22px P,'Malgun Gothic',sans-serif;color:var(--ink);background:var(--surface);height:100vh;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.in{max-width:1280px;margin:0 auto;padding:0 24px;display:flex;align-items:center;width:100%}
+.top,.tabsbar,.sub{flex:none;border-bottom:1px solid var(--line)}
+.top .in{height:56px}.brand{font-size:16px;font-weight:600}.r{margin-left:auto;display:flex;gap:16px;align-items:center;font-size:13px;color:var(--muted)}
+.box{border:1px solid var(--line-strong);border-radius:4px;padding:5px 12px;color:var(--ink-2)}
+.tabs{padding:0 12px!important}.tabs span{position:relative;height:44px;padding:0 12px;display:inline-flex;align-items:center;white-space:nowrap;color:var(--ink-2);font-weight:500}
+.tabs .on{color:var(--ink);font-weight:600}.tabs .on::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;background:var(--accent)}
+.sub .in{height:56px;gap:32px}
+h1{font-size:16px;line-height:24px;font-weight:600}
+nav{display:flex;gap:24px;height:100%}
+nav button{height:100%;color:var(--ink-2);border-bottom:2px solid transparent;padding:0 2px}
+nav button[aria-current=page]{color:var(--ink);font-weight:600;border-color:var(--accent)}
+.where{margin-left:auto;font-size:13px;line-height:20px;color:var(--muted)}
+main{flex:1;min-height:0;display:none}
+body[data-tab=ask] #ask{display:grid;grid-template-columns:256px minmax(0,1fr) 376px;max-width:1280px;width:100%;margin:0 auto}
+body[data-tab=book] #book{display:block;overflow:auto;padding:32px}
+h2{font-size:14px;line-height:22px;font-weight:600}
+.faq{border-right:1px solid var(--line);padding:24px 0;overflow:auto}
+.faq h2{padding:0 24px 8px}
+.faq button{display:block;width:100%;text-align:left;padding:9px 24px;color:var(--ink-2)}
+.faq button:hover{background:var(--canvas)}
+.faq button[aria-pressed=true]{background:var(--accent-soft);color:var(--ink);font-weight:500}
+.talk{display:flex;flex-direction:column;min-height:0}
+.flow{flex:1;overflow:auto;padding:40px 48px}
+.q{font-size:20px;line-height:28px;font-weight:600;text-wrap:balance}
+.a{font-size:16px;line-height:28px;margin-top:16px;max-width:36em;white-space:pre-line;word-break:keep-all}
+.src{margin-top:20px;font-size:13px;line-height:20px;color:var(--muted)}
+.src b{font-weight:500;color:var(--accent)}
+.none .a{color:var(--ink)}
+.save{margin-top:20px;display:none;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.none .save{display:flex}.none .src{display:none}
+.btn{height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:4px;background:#fff;font-weight:500}
+.btn:hover{background:var(--canvas)}
+.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.main:hover{background:var(--accent-strong)}
+form{flex:none;border-top:1px solid var(--line);padding:20px 48px 24px}
+.row{display:flex;gap:8px}
+.row input{flex:1;height:48px;border:1px solid var(--line-strong);border-radius:4px;padding:0 16px;font-size:16px}
+.row input::placeholder{color:var(--muted)}
+.row .btn{height:48px;padding:0 24px;font-size:16px}
+.hint{margin-top:8px;font-size:13px;line-height:20px;color:var(--muted)}
+.paper{border-left:1px solid var(--line);background:var(--canvas);padding:24px 32px;overflow:auto}
+.paper h3{font-size:16px;line-height:24px;font-weight:600;margin-top:20px}
+.paper .file{font-size:13px;line-height:20px;color:var(--muted);margin-top:2px}
+.paper p{margin-top:12px;word-break:keep-all;font-size:15px;line-height:28px;color:var(--ink-2)}
+mark{background:#DBE7FD;color:var(--ink);padding:2px 0}
+.empty{color:var(--muted);margin-top:20px}
+.wrap{max-width:1232px;margin:0 auto}
+.head{display:flex;align-items:center;gap:16px;margin-bottom:12px}
+.head p{color:var(--muted);font-size:13px}.head .btn{margin-left:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:13px;font-weight:500;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line-strong)}
+td{padding:13px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{padding-left:0}th:last-child,td:last-child{padding-right:0;text-align:right}
+.n{text-align:right}.ok{color:var(--positive)}.wait{color:var(--warning)}
+.link{color:var(--accent);font-weight:500}.link:hover{text-decoration:underline}
+section+section{margin-top:48px}
+
+.pc{padding:32px 32px 28px;display:flex;flex-direction:column;flex:1}
+.pc h1{font-size:14px;line-height:22px;color:var(--muted);font-weight:500}
+.pc .big{font-size:20px;line-height:28px;font-weight:600;margin-top:4px;word-break:keep-all}
+.pc .say{margin-top:8px;color:var(--ink-2);word-break:keep-all;max-width:34em}
+.pc .foot{margin-top:auto;padding-top:24px;display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+</style></head><body><div class="pc"><h1>MediAi</h1><p class="big" id="b"></p><p class="say" id="t"></p><div class="foot" id="f"></div></div><script>
+const S={on:['AI 컴퓨터가 켜져 있어요','이 창을 닫으면 AI가 답하지 못해요. 작게 내려 두는 것은 괜찮아요.','오늘 답한 질문 12개'],
+off:['AI를 찾지 못했어요','이 컴퓨터에서 AI 프로그램(Ollama)이 켜져 있는지 확인해 주세요. 켜지면 저절로 이어져요.',''],
+login:['로그인이 풀렸어요','바탕화면의 MediAi 켜기를 눌러 다시 로그인해 주세요. 로그인한 뒤 한 번 더 누르면 이어져요.',''],
+start:['AI를 켜고 있어요','조금만 기다려 주세요.',''],
+moved:['다른 창에서 켜졌어요','이 창은 닫아도 돼요.','']}
+const s=new URLSearchParams(location.search).get('s'),k=S[s]?s:'on';b.textContent=S[k][0];t.textContent=S[k][1];f.textContent=S[k][2]
+</script></body></html>
