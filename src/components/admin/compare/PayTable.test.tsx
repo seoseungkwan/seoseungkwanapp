@@ -70,6 +70,13 @@ describe('AC-8015.3 직군별 월급 표', () => {
     expect(cellTexts(bodyRows()[0]!).at(-1)).toBe('–')
   })
 
+  it('AC-12515.2: 아직 읽는 중이거나 못 읽은 의원은 급여를 안 적었다고 하지 않고 –만 보인다', () => {
+    render(<PayTable month="2026-10" region="전체" rows={[GANA, { ...SAA, unread: true }]} />)
+    const cells = [...bodyRows()[1]!.children]
+    expect(cells).toHaveLength(2)
+    expect(cells[1]!.textContent).toBe('–')
+  })
+
   it('AC-8015.3·AC-8023.3: 급여 없는 의원(none)·급여 자료 없는 의원은 그 줄에 `급여 없음 · {M}월 급여를 적지 않았어요` 하나', () => {
     render(<PayTable month="2026-10" region="전체" rows={[GANA, MABA, SAA]} />)
     for (const tr of bodyRows().slice(1)) {

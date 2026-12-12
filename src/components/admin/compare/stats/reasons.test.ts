@@ -83,8 +83,8 @@ describe('AC-12510.1 까닭의 차례: 저장 안 됨 → 의사랑 → 옛 달 
     expect(why({ spec: SNAP, saved: 'none', out: { kind: 'why', why: '목표 없음' } })?.why).toBe('저장 안 됨')
   })
 
-  it('AC-12510.1: 값이 없고 모델이 빈 글을 냈으면 그 글로 까닭을 찾는다(긴 글 = 제목 + 글)', () => {
-    expect(why({ model: emptyOf('근무표에 기본 근무를 넣으면 보여요.', '근무표가 없어요') })).toEqual({ why: '근무표 없음', long: '근무표가 없어요 근무표에 기본 근무를 넣으면 보여요.' })
+  it('AC-12510.1: 값이 없고 모델이 빈 글을 냈으면 그 글로 까닭을 찾는다(긴 글 = 제목. 글)', () => {
+    expect(why({ model: emptyOf('근무표에 기본 근무를 넣으면 보여요.', '근무표가 없어요') })).toEqual({ why: '근무표 없음', long: '근무표가 없어요. 근무표에 기본 근무를 넣으면 보여요.' })
     expect(why({ model: emptyOf('설정에 달마다 광고비를 적으면 보여요') })).toEqual({ why: '광고비 없음', long: '설정에 달마다 광고비를 적으면 보여요' })
     expect(why({ model: emptyOf('저장된 숫자가 아직 없어요', '자료 없음') })).toEqual({ why: '저장 안 됨', long: WHY_LONG['저장 안 됨'] })
   })
@@ -126,9 +126,9 @@ describe('AC-12510.1 긴 글', () => {
     const added: Why[] = ['목표 없음', '광고비 없음', '진료시간 없음', '근무표 없음', '재고 단가 없음', '예약 없음', '수납일지 없음', '묶음 없음', '셀 것 없음']
     for (const key of added) {
       expect(WHY_LONG[key], key).not.toBe('')
-      // 제목과 글이 따로인 카드는 둘을 빈칸으로 이은 글이다
+      // 제목과 글이 따로인 카드는 둘을 마침표로 끊어 이은 글이다
       const whole = board.includes(`'${WHY_LONG[key]}'`)
-      const joined = [...board.matchAll(/title: '([^']+)', text: '([^']+)'/g)].some((m) => `${m[1]} ${m[2]}` === WHY_LONG[key])
+      const joined = [...board.matchAll(/title: '([^']+)', text: '([^']+)'/g)].some((m) => `${m[1]}. ${m[2]}` === WHY_LONG[key])
       expect(whole || joined, `${key}: ${WHY_LONG[key]}`).toBe(true)
     }
   })

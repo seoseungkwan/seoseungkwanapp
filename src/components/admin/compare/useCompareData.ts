@@ -229,7 +229,7 @@ export function useCompareData(today: string): CompareData {
   const rows = shown.map((one): CompareRow => {
     const entry = entryAt(one.id)
     const { uis, sales, pay, rep } = entry?.state === 'done' ? entry : { uis: false, sales: null, pay: null, rep: null }
-    return { ...one, uis, sales, pay, rep }
+    return { ...one, uis, sales, pay, rep, ...(entry?.state === 'done' ? {} : { unread: true }) }
   })
   const failed = shown.filter((one) => entryAt(one.id)?.state === 'failed').map(({ id, name }) => ({ id, name }))
 

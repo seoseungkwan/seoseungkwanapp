@@ -168,5 +168,5 @@ describe('AC-12516.4 옛 나란히 보기를 지움', () => {
     expect(files.length).toBeGreaterThan(500)
     const uses = new RegExp(`['"][^'"]*/(?:${OLD.join('|')})['"]`)
     expect(files.filter((name) => uses.test(readFileSync(join(SRC, name), 'utf8')))).toEqual([])
-  })
+  }, 60_000) // src 전체를 읽어 PC가 바쁘면 5초를 넘는다
 })

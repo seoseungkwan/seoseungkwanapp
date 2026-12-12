@@ -27,9 +27,10 @@ function revenueGoal(input: CellInput): CellOut {
   return { kind: 'num', value: (line.soFar / line.goal) * 100 }
 }
 
-/** 91: 이번 주 목표를 채운 치료 수(모델 첫 글과 같은 셈). title = 그 주 날짜 */
+/** 91: 이번 주 목표를 채운 치료 수(모델 첫 글과 같은 셈). title = 그 주 날짜. 지난달 같은 기간의 저장본에는 이번 주가 없다 → 어디서 보이는지 적는다 */
 function weekGoals(input: CellInput): CellOut {
   const { week } = summaryOf(input)
+  if (week.kind === 'missing' && input.src.totals?.summary) return { kind: 'why', why: '셀 것 없음', long: '이번 주 목표는 최근 7일 · 30일 · 90일을 고르면 나와요.' }
   if (week.kind !== 'ok') return null
   const met = week.rows.filter((row) => row.value >= row.goal).length
   return { kind: 'text', big: FMT.kinds(met), small: `${FMT.kinds(week.rows.length)} 중`, title: `${week.from}–${week.to}` }

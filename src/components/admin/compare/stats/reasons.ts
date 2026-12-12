@@ -17,10 +17,10 @@ export const WHY_LONG: Readonly<Record<Why, string>> = {
   '90일 뒤 셈': '마지막으로 온 뒤 90일이 지나야 끊긴 환자로 세요. 최근 12달 · 올해 누적에서 보여요.',
   '목표 없음': '이번 달 목표를 적어 두면 얼마나 채웠는지 보여 줘요',
   '광고비 없음': '설정에 달마다 광고비를 적으면 보여요',
-  '진료시간 없음': '병원 정보에 진료시간이 없어요 설정의 병원 정보에서 진료시간을 넣으면 보여요.',
-  '근무표 없음': '근무표가 없어요 직원 탭 근무표에 기본 근무를 넣으면 보여요.',
+  '진료시간 없음': '병원 정보에 진료시간이 없어요. 설정의 병원 정보에서 진료시간을 넣으면 보여요.',
+  '근무표 없음': '근무표가 없어요. 직원 탭 근무표에 기본 근무를 넣으면 보여요.',
   '재고 단가 없음': '재고 탭에 단가와 비트 코드를 적은 물품이 없어요',
-  '예약 없음': '예약 탭에 적은 예약이 없어요 예약 탭에 예약을 적으면 보여요.',
+  '예약 없음': '예약 탭에 적은 예약이 없어요. 예약 탭에 예약을 적으면 보여요.',
   '수납일지 없음': '보는 기간에 수납일지를 마감한 날이 없어요',
   '묶음 없음': '통계 탭에서 처방 묶음을 만들면 보여요',
   '셀 것 없음': '이 기간에 셀 자료가 없어요',
@@ -125,7 +125,7 @@ export function whyOf(a: {
   if ((a.oldMonth ?? saved === 'old') && spec.old === 'no') return reason('옛 달')
   if (out !== null) return out.kind === 'why' ? reason(out.why, out.long) : null
   if (model.kind === 'empty') {
-    const long = [model.note.title, model.note.text].filter((one) => one !== '').join(' ')
+    const long = [model.note.title, model.note.text].filter((one) => one !== '').join('. ')
     return reason(noteWhy(model.note) ?? '셀 것 없음', long)
   }
   if (model.kind === 'ok' && model.phrase !== null) {

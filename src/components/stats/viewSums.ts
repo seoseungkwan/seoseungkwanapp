@@ -22,7 +22,7 @@ import type { StatsInput, StatsRange } from './view'
 // 달 합계는 고른 기간이 달 1일 ~ 말일로 이어진 온전한 달이고 그 달 줄이 모두 다 된(partial 아님) 줄일 때만 센다. 하나라도 없으면 그 칸은 null(지금 안내 글) —
 // 일부 날·달만으로 세지 않는다. 환자 구성·시간대별 접수·원장님별은 저장 합계에 그 칸 숫자(건수·요일×시간·원장님별 내원)가 없어 세지 않는다.
 // 날 줄은 통계 탭이 이미 읽은 보는 의원의 저장 줄(useStatsData — 보기 열쇠로 RLS가 그 의원 줄만 준다)을 그대로 쓰고, 통계 탭이 읽지 않는
-// 달 줄만 admin_rows('stats_months')로 읽는다(rx·groups·dropoff·sections만, 한 번 400일 아래라 12달씩). 셈 모양은 의원 비교(compareStatsInput)와 같다
+// 달 줄만 admin_rows('stats_months')로 읽는다(rx·groups·dropoff·sections만, 한 번 400일 아래라 12달씩).
 
 /** 몇 번까지 받나 한 줄(저장 합계). average는 늘 null — 저장된 수로 다시 셀 수 없다 */
 export type SavedDropoffLine = Omit<DropoffLine, 'average'> & { average: null }

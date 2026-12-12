@@ -99,7 +99,7 @@ export function PayTable({ month, region, rows, fixed = false, noPick = false }:
                           </>
                         ) : (
                           <td colSpan={STAFF_JOBS.length + 1} className={`${PAY_TD} ${TD_NA}`}>
-                            {`급여 없음 · ${monthNumber}월 급여를 적지 않았어요`}
+                            {row.unread ? NONE : `급여 없음 · ${monthNumber}월 급여를 적지 않았어요`}
                           </td>
                         )}
                       </tr>

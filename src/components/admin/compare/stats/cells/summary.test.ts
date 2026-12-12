@@ -86,6 +86,12 @@ describe('AC-12509.3 요약 칸 값', () => {
     expect(why('c91', summarySources(Q30, { server: { ...summarySources().server, groupGoals: [] } }))).toBe('목표 없음')
   })
 
+  it('AC-12509.3: c91은 이번 주가 들지 않은 기간(지난달 들)의 저장본이면 어느 기간에서 나오는지 적는다 — 저장이 안 된 것이 아니다', () => {
+    const src = summarySources(Q30)
+    const month = { ...src, totals: { ...src.totals!, summary: { ...src.totals!.summary!, week: null } } }
+    expect(cell('c91', month)).toEqual({ kind: 'why', why: '셀 것 없음', long: '이번 주 목표는 최근 7일 · 30일 · 90일을 고르면 나와요.' })
+  })
+
   it('AC-12509.3: c101은 진료한 날 가운데 내원이나 매출이 빠진 날 수다', () => {
     expect(numText('c101')).toBe('0일')
     const gap = workDays('2025-01-01', '2026-12-04').filter((day) => day !== '2026-11-10' && day !== '2026-11-11')

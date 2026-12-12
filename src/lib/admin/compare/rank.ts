@@ -54,6 +54,8 @@ export type CompareRow = {
   pay: PayByJob | null
   rep: Representative | null
   uis?: boolean
+  /** 아직 읽는 중이거나 못 읽은 의원(값이 없는 것이 '적지 않음'이 아니다) */
+  unread?: boolean
 }
 
 const NONE: RepValue = { value: null, text: null }

@@ -318,6 +318,7 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     for (const id of ['h-ga', 'h-ma', 'h-sa', 'h-ja']) await open(id)
     await allDone(hook)
     expect(hook.result.current.failed).toEqual([{ id: 'h-da', name: '다라 정형외과의원' }])
+    expect(hook.result.current.rows.filter((row) => row.unread).map((row) => row.id)).toEqual(['h-da'])
     const da = hook.result.current.rows.find((row) => row.id === 'h-da')!
     expect([da.sales, da.pay, da.rep]).toEqual([null, null, null])
     expect(hook.result.current.rows.filter((row) => row.sales !== null)).toHaveLength(4)
@@ -329,6 +330,7 @@ describe('AC-8017.2 의원 목록과 의원마다 읽기', () => {
     })
     await allDone(hook)
     expect(hook.result.current.failed).toEqual([])
+    expect(hook.result.current.rows.some((row) => row.unread)).toBe(false)
     expect(hook.result.current.rows.find((row) => row.id === 'h-da')!.sales?.total).toBe(TOTAL['h-da'])
     expect(loadsOf('h-da', OCT)).toBe(2)
     for (const id of ['h-ga', 'h-ma', 'h-sa', 'h-ja']) expect(loadsOf(id, OCT)).toBe(1)
