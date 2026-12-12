@@ -142,6 +142,12 @@ describe('AC-11414.1 시작 전 확인 창', () => {
     expect(wordsOf(box())).toEqual(okWindow('12/7 (월)', '12/8 (화)', 2, ''))
   })
 
+  it('AC-11414.1: 하루치 목록이면 기간처럼 적지 않고 그 하루만 적는다', async () => {
+    await opened({ list: buildBitList([sampleDay(day(2))], bitAll()) })
+    expect(box().textContent).toContain('11/2 (월) 하루를 ERP 마감일지에 채워요.')
+    expect(box().textContent).not.toContain('가운데')
+  })
+
   it('AC-11414.1: 넣을 숫자가 하나도 없는 날은 진료 0건이라고 하지 않고 따로 알린다', async () => {
     const onlyRsv = dayOf({ income: null, rx: null, visits: null, visitPatients: null, rsvPatients: null }, '2026-12-08')
     await opened({ list: buildUisList([dayOf({}, '2026-12-07'), onlyRsv], nonePicked()) })

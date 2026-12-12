@@ -127,7 +127,7 @@
 - Phase: 4
 - AC: AC-11410.4, AC-11410.6, AC-11411.3, AC-11413.4, AC-11419.3, AC-11420.1, AC-11420.2, AC-11420.3, AC-11420.4
 - REQ: REQ-11410, REQ-11411, REQ-11413, REQ-11419, REQ-11420
-- Files: src/components/erp/ErpScreen.tsx, src/components/erp/HelperGate.tsx, src/components/erp/useErpSettings.ts, src/components/erp/*.test.ts, src/components/erp/*.test.tsx, src/app/(app)/erp/page.tsx, src/app/(app)/erp/page.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/uisarang/texts.ts, src/components/uisarang/UisUpload.test.tsx, CLAUDE.md, docs/ARCHITECTURE.md, docs/mockups/erp-tab/notes.md
-- Tests: src/components/erp/ErpScreen.test.tsx, src/components/erp/useErpSettings.test.tsx, src/components/erp/source.test.ts, src/app/(app)/erp/page.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/uisarang/UisUpload.test.tsx
+- Files: src/components/erp/ErpScreen.tsx, src/components/erp/HelperGate.tsx, src/components/erp/useErpSettings.ts, src/components/erp/*.test.ts, src/components/erp/*.test.tsx, src/app/(app)/erp/page.tsx, src/app/(app)/erp/page.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/uisarang/texts.ts, src/components/uisarang/UisUpload.test.tsx, src/components/stats/uismerge/UisMergeBox.test.tsx, src/components/stats/uismerge/texts.test.ts, CLAUDE.md, docs/ARCHITECTURE.md, docs/mockups/erp-tab/notes.md
+- Tests: src/components/erp/ErpScreen.test.tsx, src/components/erp/useErpSettings.test.tsx, src/components/erp/source.test.ts, src/app/(app)/erp/page.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/uisarang/UisUpload.test.tsx, src/components/stats/uismerge/UisMergeBox.test.tsx, src/components/stats/uismerge/texts.test.ts
 - TDD: required
 - 메모: design.md 7 · 9절. `source.test.ts`는 `components/erp` · `lib/erp`에 폭 접두사 · fetch · 브라우저 저장소가 없고 서버로 가는 저장이 `erp_settings`뿐임을 소스 글자로 본다. CLAUDE.md는 예외 줄에 ERP 채우기(ADR-076) 한 줄만 더한다.

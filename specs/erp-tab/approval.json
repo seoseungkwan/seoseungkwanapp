@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "erp-tab",
-  "approved_at": "2026-12-12T08:11:24Z",
+  "approved_at": "2026-12-12T08:21:26Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "89e5ce4e87c96c5189e8471dcb640db491b7213c30c57a2fdc2df7c852c26213",
+  "spec_sha256": "d04013a64ca2dacfef1010f53af75f690bf1637139b3f36580348cdd688ab8d6",
   "scope": [
     "CLAUDE.md",
     "docs/ARCHITECTURE.md",
@@ -95,6 +95,8 @@
     "src/components/shell/viewPaths.test.ts",
     "src/components/shell/viewPaths.ts",
     "src/components/shell/viewShell.test.tsx",
+    "src/components/stats/uismerge/UisMergeBox.test.tsx",
+    "src/components/stats/uismerge/texts.test.ts",
     "src/components/uisarang/UisUpload.test.tsx",
     "src/components/uisarang/texts.ts",
     "src/guardrails.test.ts",

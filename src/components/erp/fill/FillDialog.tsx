@@ -171,7 +171,16 @@ function Plan({ plan }: { plan: FillPlan }) {
   return (
     <>
       <p className={BIG}>
-        <b className="font-semibold">{`${dayHead(first)} ~ ${dayHead(last)}`}</b> 가운데 <b className="font-semibold">{`${open}일`}</b>을 ERP 마감일지에 채워요.
+        {first === last ? (
+          <>
+            <b className="font-semibold">{dayHead(first)}</b> 하루를
+          </>
+        ) : (
+          <>
+            <b className="font-semibold">{`${dayHead(first)} ~ ${dayHead(last)}`}</b> 가운데 <b className="font-semibold">{`${open}일`}</b>을
+          </>
+        )}{' '}
+        ERP 마감일지에 채워요.
         {zero > 0 && ` 진료 0건인 ${zero}일은 건너뛰어요.`}
         {empty > 0 && ` 넣을 숫자가 없는 ${empty}일은 건너뛰어요.`}
       </p>
