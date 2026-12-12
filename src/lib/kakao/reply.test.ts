@@ -156,6 +156,13 @@ describe('AC-11315.4 전체 전화번호 꼴이 섞이면 통째로 거절', () 
     expect(readKakaoReply('send', { ...GOOD.send, code: 'E-01012341101' })).toBeNull()
   })
 
+  it('AC-11315.4: 비트에 적힌 짧은 번호 · 대표 번호처럼 꼴이 다른 가린 번호 한 줄 때문에 100명 답을 버리지 않는다', () => {
+    for (const mask of ['1588-****', '***-1105', '02-****-1105', '011-***-1101', '****', '0505-****-1105']) {
+      const people = [...ROWS, ['587', '이도윤', mask, 't']]
+      expect(readKakaoReply('people', { ...GOOD.people, people })?.people.at(-1), mask).toEqual({ chart: '587', name: '이도윤', mask, kind: 't' })
+    }
+  })
+
   it('AC-11315.4: 덜 가려진 번호는 가린 꼴이 아니라 거절한다', () => {
     for (const mask of ['051-123-1105', '0511231105', '010-12**-1101', '010-****-11012', '****'.repeat(6)]) {
       expect(readKakaoReply('people', { ...GOOD.people, people: [['1042', '김하늘', mask, 'm']] }), mask).toBeNull()
