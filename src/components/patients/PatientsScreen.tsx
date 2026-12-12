@@ -14,6 +14,7 @@ import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { BitListTool } from '@/types/patients'
 import { FollowupTool } from './FollowupTool'
 import { GcalTool } from './GcalTool'
+import { useKakaoSetup } from './KakaoPanel'
 import { LapsedTool } from './LapsedTool'
 import { RecallTool } from './RecallTool'
 import { ReservationTool } from './ReservationTool'
@@ -256,6 +257,8 @@ export function PatientsScreen({
       clinicView.state === 'ready' && clinicView.saved ? { hours: clinicView.profile.hours, closedDates: clinicView.profile.closedDates } : null
     return { settings: revisitSettings, closed }
   }, [clinicView, revisitSettings])
+  // [카톡 보내기](spec kakao-alimtalk REQ-11317 · 11318): 카톡알림을 켠 의원의 F/U · 정기 주사 · 장기 미방문만
+  const kakao = useKakaoSetup({ name: clinicView.name, tel: clinicView.profile.phone })
   // 구글 예약 명단: '리비짓 사용'이 켜진 의원만. 처음 열 때 만들고 그 뒤로는 숨기기만 한다
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
   const [gcalOpened, setGcalOpened] = useState(tool === 'gcal')
@@ -279,6 +282,7 @@ export function PatientsScreen({
             reload={load.reload}
             head={(summary) => <ListHead tool="followup" right={summary} />}
             revisit={revisit}
+            kakao={kakao}
           />
         </ToolSlot>
       )}
@@ -296,6 +300,7 @@ export function PatientsScreen({
             reload={load.reload}
             head={(summary) => <ListHead tool="recall" right={summary} />}
             revisit={revisit}
+            kakao={kakao}
           />
         </ToolSlot>
       )}
@@ -326,6 +331,7 @@ export function PatientsScreen({
             reload={() => bits.reload('lapsed')}
             reloadStore={load.reload}
             head={(summary) => <ListHead tool="lapsed" right={summary} />}
+            kakaoOn={kakao !== undefined}
           />
         </ToolSlot>
       )}

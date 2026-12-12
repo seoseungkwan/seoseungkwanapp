@@ -7,7 +7,8 @@ import { bucketRange, countsText, LAPSED_BUCKETS, rangeText } from '@/lib/patien
 import { listStatsRxGroups } from '@/lib/storage/statsRxGroups'
 import type { FilteredLapsed, LapsedBucket, LapsedGroup, LapsedListFilters, LapsedRxPick } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
-import { ExcelButton } from './ExcelButton'
+import { ExcelButton, KakaoButton } from './ExcelButton'
+import { KakaoBlocked } from './KakaoPanel'
 import {
   ACTION_GROUP,
   ACTIONS,
@@ -88,6 +89,7 @@ export function LapsedTool({
   reload,
   reloadStore,
   head,
+  kakaoOn = false,
 }: {
   /** 다 읽은 결과(useBitList). 바뀌면(다시 읽음) 묶음을 다시 읽고 고른 것 그대로 다시 묻는다 */
   read: LapsedRead
@@ -103,6 +105,8 @@ export function LapsedTool({
   reloadStore(): void
   /** 도구 머리. 오른쪽에 놓을 요약을 받는다 */
   head(summary: ReactNode): ReactNode
+  /** 카톡알림을 켠 의원인가. [카톡 보내기]를 누르면 보낼 수 없다는 글만 나온다(spec kakao-alimtalk AC-11318.1) */
+  kakaoOn?: boolean
 }) {
   // 이 명단을 읽은 날. 묶음 기간·연락한 날의 기준이다
   const { today } = read
@@ -121,6 +125,7 @@ export function LapsedTool({
   const [waiting, setWaiting] = useState(true)
   const { busyKeys, markErrors, begin, settle } = useMarkWaits()
   const [notice, setNotice] = useState<CopyNotice>(null)
+  const [kakaoOpen, setKakaoOpen] = useState(false)
 
   useEffect(
     () =>
@@ -238,10 +243,12 @@ export function LapsedTool({
             listen={listen}
             onResult={setNotice}
           />
+          {kakaoOn && <KakaoButton open={kakaoOpen} onToggle={() => setKakaoOpen((open) => !open)} />}
         </div>
       </div>
       <CopyNoticeLine notice={notice} />
       <p className={HELP}>{COPY_HELP}</p>
+      {kakaoOn && kakaoOpen && <KakaoBlocked />}
 
       {listed && <LapsedRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} expanded={expanded} />}
       {rows.length > SHOWN && (

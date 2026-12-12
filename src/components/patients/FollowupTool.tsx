@@ -11,7 +11,8 @@ import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTempla
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredFollowup, FollowupFilters, FollowupView, RevisitReply, VisitKind } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
-import { ExcelButton, RevisitButton } from './ExcelButton'
+import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
+import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
 import { customRange, dayLabel, presetRange, rangeLabel, type PeriodPreset } from './periods'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine, FollowupRows, UndecidedRows } from './rows/FollowupRows'
@@ -161,6 +162,7 @@ export function FollowupTool({
   reload,
   head,
   revisit,
+  kakao,
 }: {
   view: FollowupView
   /** store.load 실패 번호: 연락 표시를 못 불러오면(marksLoaded 거짓) Worker가 views.codes.recall에 싣는다 */
@@ -177,6 +179,8 @@ export function FollowupTool({
   head(summary: ReactNode): ReactNode
   /** 리비짓 설정(useRevisitSettings)과 병원 정보의 휴진 정보. 없거나 '리비짓 사용'이 아니면 [리비짓 캘린더용 엑셀]이 없다 */
   revisit?: { settings: RevisitSettings; closed: ClosedInfo }
+  /** 카톡알림을 켠 의원의 설정 · 문구(useKakaoSetup). 없으면 [카톡 보내기]가 없다(spec kakao-alimtalk AC-11317.1) */
+  kakao?: KakaoSetup
 }) {
   // 이 명단을 읽은 날(이 흐름의 today). 읽는 사이 자정이 지나도 plan·build와 같은 날을 본다
   const today = view.read.to
@@ -204,6 +208,7 @@ export function FollowupTool({
   const [markErrors, setMarkErrors] = useState<ReadonlyMap<string, string>>(new Map())
   const [notice, setNotice] = useState<CopyNotice>(null)
   const [revisitOpen, setRevisitOpen] = useState(false)
+  const [kakaoOpen, setKakaoOpen] = useState(false)
   // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
   const listenRevisit = useCallback(
     (listener: (message: RevisitReply) => void) =>
@@ -347,6 +352,7 @@ export function FollowupTool({
         <div className={ACTION_GROUP}>
           <ExcelButton tool="followup" filters={filters} disabled={waiting || rows.length === 0} post={post} listen={listen} onResult={setNotice} />
           {revisitOn && <RevisitButton open={revisitOpen} onToggle={() => setRevisitOpen((open) => !open)} />}
+          {kakao && <KakaoButton open={kakaoOpen} onToggle={() => setKakaoOpen((open) => !open)} />}
         </div>
         <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (
@@ -385,6 +391,7 @@ export function FollowupTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
+      {kakao && kakaoOpen && <KakaoPanel tool="followup" view={view} today={today} kakao={kakao} />}
 
       {listed && <FollowupRows rows={rows} today={today} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} marksBlocked={marksBlocked} emptyText={EMPTY} />}
       {listed && listed.undecided.length > 0 && <UndecidedRows rows={listed.undecided} />}
