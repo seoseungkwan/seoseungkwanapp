@@ -7,7 +7,7 @@ import type { BoardCtx, BoardItem, BoardTabId, CardModel, Delta, ItemId, Summary
 import type { BoardData } from './collect'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
-import { pairValue } from './pairCard'
+import { pairValue, salesGap } from './pairCard'
 import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue, ValueParts } from './StatsBoard'
 
@@ -126,7 +126,7 @@ function findCard(item: BoardItem | undefined, data: BoardData, ctx: BoardCtx): 
   const use: BoardCtx = dim === null ? ctx : { ...ctx, rx: { kind: 'all' }, doc: null }
   const shown = dim === null ? first : cardModel(item, data, use)
   if (data.base === undefined || item.period !== 'view') return { shown, now: shown, was: null, use, dim }
-  return { shown, now: cardModel(item, { ...data, base: undefined }, use), was: data.base.data === null ? null : cardModel(item, data.base.data, use), use, dim }
+  return { shown, now: cardModel(item, { ...data, base: undefined }, use), was: data.base.data === null || salesGap(item, data, use) ? null : cardModel(item, data.base.data, use), use, dim }
 }
 
 /** 짝짓기 전 칸 값에 비교할 쪽 같은 칸과의 ▲▼를 붙인다(AC-12608.5) */

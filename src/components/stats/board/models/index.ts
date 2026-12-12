@@ -1,6 +1,6 @@
 import type { BoardCtx, BoardItem, CardModel } from '@/types/statsBoard'
 import type { BoardData, ModelMap } from '../collect'
-import { pairCard } from '../pairCard'
+import { pairCard, salesGap } from '../pairCard'
 import { MODELS as ops } from './ops'
 import { MODELS as patients } from './patients'
 import { MODELS as people } from './people'
@@ -45,5 +45,5 @@ export function cardModel(item: BoardItem, data: BoardData, ctx: BoardCtx): Card
   const now = plainModel(item, data, ctx)
   if (item.period !== 'view' || (data.base === undefined && data.period?.span === undefined)) return now
   const was = data.base?.data ?? null
-  return pairCard(item, now, was === null ? null : plainModel(item, was, ctx), data)
+  return pairCard(item, now, was === null || salesGap(item, data, ctx) ? null : plainModel(item, was, ctx), data)
 }

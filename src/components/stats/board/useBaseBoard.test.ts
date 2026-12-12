@@ -9,6 +9,7 @@ import type { ItemId } from '@/types/statsBoard'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsSunapGroups } from '@/types/stats'
 import { composeSnapshot } from '../snapshot/compose'
 import { rangeOf } from '../view'
+import { collectAll } from './collect'
 import { BOARD_ITEMS } from './registry'
 import { baseSources, lackOf, tooFar, useBaseAnswers, withBase, workedDays, type BaseAsk } from './useBaseBoard'
 import { START_VIEW, viewPlan, type SpanPick, type SpanUnit, type ViewPlan } from './viewPick'
@@ -65,7 +66,9 @@ const OWN_COMPARE: readonly ItemId[] = ['cRX', 'c42', 'c43', 'c102']
 describe('AC-12607.1 baseSources · withBase — 그 기간을 보는 쪽으로 골랐을 때와 같은 값', () => {
   const clinic = testClinic('many')
   const now = tabBoard(clinic, { kind: 'month', month: '2026-11' })
-  const was = tabBoard(clinic, { kind: 'month', month: '2026-10' })
+  // '보는 쪽으로 골랐을 때' = 화면처럼 단위를 실은 기간으로 모은 10월(31은 단위가 있으면 그 기간 합계로 센다, AC-12610.2)
+  const seen = tabBoard(clinic, { kind: 'month', month: '2026-10' })
+  const was = { src: seen.src, data: collectAll({ ...seen.src, period: { ...seen.src.period, span: 'month' } }) }
   const saved = composeSnapshot(clinic.snapshots, { kind: 'key', key: 'm10', month: '2026-10' }, TODAY)
   const ready = saved.key.kind === 'ready' ? saved.key : null
   const own = { totals: was.src.totals, revenue: was.src.revenue, uis: null, bit: ready!.bit, checks: ready!.checks, split: ready!.split, lines: ready!.lines }

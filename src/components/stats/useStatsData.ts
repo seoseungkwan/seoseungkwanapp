@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isCovered, mergeRanges } from '@/lib/analytics/coverage'
-import { compareYmd } from '@/lib/analytics/dates'
+import { addMonthsToDay, compareYmd } from '@/lib/analytics/dates'
 import { readCoverage, readDays, saveStats, type StatsSource } from '@/lib/storage/stats'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
@@ -35,8 +35,12 @@ const spanOf = ({ from, to }: DateRange): DateRange => ({ from, to })
 const keyOf = (choice: StatsView) => JSON.stringify(choice)
 const choiceOf = (key: string) => JSON.parse(key) as StatsView
 
+// 최근 30일을 작년과 볼 때 재방문(28)이 견줄 신환: 30일이 지난 신환 묶음의 작년 같은 날짜(stats-compare AC-12610.3, collect/retention.ts와 같은 날)
+const yearCohort = ({ against, finishedCohort }: StatsRange): DateRange[] =>
+  against !== true || finishedCohort === null ? [] : [{ from: addMonthsToDay(finishedCohort.from, -12), to: addMonthsToDay(finishedCohort.to, -12) }]
+
 // readDays를 부르는 범위: current·previous·lastYear(있으면)
-const readSpans = (range: StatsRange): DateRange[] => [range.current, range.previous, ...(range.lastYear === null ? [] : [range.lastYear])].map(spanOf)
+const readSpans = (range: StatsRange): DateRange[] => [range.current, range.previous, ...(range.lastYear === null ? [] : [range.lastYear]), ...yearCohort(range)].map(spanOf)
 
 // 읽은 줄이 있는 조각만 덮은 기간으로 남기는 기간: 고른 기간 · 비교할 쪽을 고른 기간(두 쪽 사이를 읽지 않는다)
 const cutsCover = (range: StatsRange) => range.period === null || range.against === true

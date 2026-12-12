@@ -388,3 +388,29 @@ describe('AC-10905.2 · AC-10906.5 102 머문 시간 모으기', () => {
     expect(collectOps(sources({ days: null })).catalog).toEqual([])
   })
 })
+
+// stats-compare: 비교할 쪽으로 12달보다 앞의 며칠을 고르면 그날들도 읽는다. 기간이 정해진 카드(71 · 77)에 그 며칠이 섞이면 안 된다
+describe('AC-12608.7 비교할 쪽으로 읽은 옛 날은 기간이 정해진 카드에 섞이지 않는다', () => {
+  const recent = DAYS.filter((row) => row.day >= '2025-12-05')
+  const old = (from: string, to: string) => DAYS.filter((row) => row.day >= from && row.day <= to)
+  const against = (from: string, to: string, over: Partial<BoardPeriod> = {}): BoardPeriod => ({ ...PERIOD, key: 'custom', prev: { from, to }, yoy: null, span: 'week', ...over })
+  const steady = collectOps(sources({ days: recent }))
+
+  it('AC-12608.7: 한 주나 하루만 읽은 옛 달은 77에 없다(며칠 합을 한 달로 보이지 않는다). 71도 그대로다', () => {
+    const got = collectOps(sources({ days: [...old('2025-10-13', '2025-10-18'), ...recent], period: against('2025-10-13', '2025-10-18') }))
+    expect(steady.season!.values[1]![9]).toBeNull()
+    expect(got.season).toEqual(steady.season)
+    expect(got.holiday).toEqual(steady.holiday)
+    // 여러 날을 작년 같은 때와 볼 때(두 달에 걸친 30일)도 같다
+    const year = collectOps(sources({ days: [...old('2025-10-06', '2025-12-04'), ...recent], period: { ...PERIOD, prev: { from: '2025-11-05', to: '2025-12-04' }, vs: 'year' } }))
+    expect(year.season!.values[1]!.slice(0, 11)).toEqual(Array(11).fill(null))
+    expect(year.holiday).toEqual(steady.holiday)
+  })
+
+  it('AC-12608.7: 보는 쪽이 옛 날이어도 같고, 통째로 읽은 옛 달은 지금처럼 센다', () => {
+    const swapped = against('2026-11-09', '2026-11-14', { range: { from: '2025-10-13', to: '2025-10-18' } })
+    expect(collectOps(sources({ days: [...old('2025-10-13', '2025-10-18'), ...recent], period: swapped })).season).toEqual(steady.season)
+    const whole = collectOps(sources({ days: [...old('2025-10-01', '2025-10-31'), ...recent], period: against('2025-10-01', '2025-10-31', { span: 'month' }) }))
+    expect(whole.season!.values[1]![9]).toBe(old('2025-10-01', '2025-10-31').reduce((all, row) => all + row.totals.patients, 0))
+  })
+})

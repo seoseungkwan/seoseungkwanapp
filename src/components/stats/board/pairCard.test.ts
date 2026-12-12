@@ -366,6 +366,12 @@ describe('지어낸 의원의 11월에 10월을 붙이면', () => {
   ]
   const model = (id: string, data: BoardData, ctx = CARD_CTX) => ok(cardModel(itemById(id)!, data, ctx))
 
+  it('AC-12611.3: 의원 비교가 모으는 자료에도 비교할 쪽 · 단위가 없어 89장 모두 모델 그대로다', () => {
+    const { data } = tabBoard(testClinic('many'), { kind: 'month', month: '2026-11' }, { same: true })
+    expect([data.base, data.period.span, data.period.vs]).toEqual([undefined, undefined, undefined])
+    for (const one of BOARD_ITEMS) expect(cardModel(one, data, CARD_CTX), one.id).toEqual(MODELS[one.id]!(data, CARD_CTX))
+  }, 60_000)
+
   it('AC-12611.1 AC-12611.2: base가 없으면 어느 거르기든 89장 모두 모델 그대로이고, 모으기는 base를 만들지 않는다', () => {
     expect(BOARD_ITEMS).toHaveLength(89)
     expect(collectAll(src)).not.toHaveProperty('base')
@@ -404,6 +410,37 @@ describe('지어낸 의원의 11월에 10월을 붙이면', () => {
     }
     expect([...notPair].sort()).toEqual(Object.keys(NOT_PAIR).sort())
   }, 60_000)
+
+  // 독립 검토: 매출이 일부 날만 저장된 기간의 합은 작게 나온다 → 모델은 견주지 않는데 짝짓기가 ▲▼를 만들면 거짓으로 크게 오른다
+  it('AC-12608.3: 두 쪽 매출이 하루도 빠짐없이 저장되지 않았으면 매출 카드는 ▲▼ · 비교 값 없이 까닭만 있다', () => {
+    const days = { ...joined.slices.revenue.days!, main: null }
+    const gap: BoardData = { ...joined, slices: { ...joined.slices, revenue: { ...joined.slices.revenue, days } } }
+    for (const id of ['c1', 'c5', 'c15', 'c11']) {
+      const made = model(id, gap)
+      expect(made.delta, id).toBeNull()
+      if (id === 'c1') expect(as(made.viz, 'stat4').cells.map((cell) => cell.delta)).toEqual([null, null])
+      else expect(as(made.viz, 'pair').rows.map((row) => [row.name, row.value]), id).toEqual([['10월', null], ['11월', made.num!.value]])
+      expect(made.compare!.split('\n').filter((line) => line.includes('비교할 자료가 없어요')), id).toHaveLength(1)
+    }
+    for (const id of ['c3', 'c4', 'c8', 'c10']) {
+      const made = model(id, gap)
+      expect(made.delta, id).toBeNull()
+      expect(made.compare, id).toContain('비교할 자료가 없어요')
+      expect(JSON.stringify(made), id).not.toMatch(/10월|"prev":/)
+    }
+    // 원장님으로 거르면 비트 합계로 세므로 그대로 견준다. 내원 · 신환도 그대로다
+    const doc = { ...CARD_CTX, doc: now.clinic.doctors[0]!.code }
+    expect(cardModel(itemById('c1')!, gap, doc)).toEqual(cardModel(itemById('c1')!, joined, doc))
+    expect(model('c18', gap)).toEqual(model('c18', joined))
+  })
+
+  it('AC-12608.3: 급여 · 비급여를 나누지 못한 날이 있으면 c3는 견주지 않는다', () => {
+    const { days } = joined.slices.revenue
+    const main = { ...days!.main!, before: { ...days!.main!.before, noSplit: 2 } }
+    const made = model('c3', { ...joined, slices: { ...joined.slices, revenue: { ...joined.slices.revenue, days: { ...days!, main } } } })
+    expect(made.delta).toBeNull()
+    expect(made.compare).toBe('비교할 자료가 없어요')
+  })
 
   it('AC-12608.6: 처방 · 원장님 거르기를 켜면 그쪽도 같은 거르기로 센 값이다', () => {
     for (const ctx of filters().slice(1, 3)) {

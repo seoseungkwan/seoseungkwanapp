@@ -18,7 +18,7 @@
 ```
 
 - 핵심: **비교할 쪽은 '그 기간을 보는 쪽으로 골랐을 때와 같은 자료 모으기 · 같은 카드 모델'을 한 번 더 돌린 것**이다. 카드마다 비교 식을 새로 쓰지 않는다.
-- `BoardData.base`는 통계 탭 화면 자료에만 붙인다. 보고 탭(`reportSources`) · 받는 HTML(`collectAll(sources)`) · 의원 비교에는 없다 → 짝짓기도 없다(REQ-12611).
+- `BoardData.base`는 통계 탭 화면 자료에만 붙인다. 보고 탭(`reportSources`) · 받는 HTML(`collectAll(sources)`) · 의원 비교에는 없다 → 짝짓기도 없다(REQ-12611). 받는 HTML의 보는 기간은 고른 상대와 견준 숫자라 비교 단추도 그 이름 하나다(`period.span · vs`가 있으면, AC-12611.4). 보고 탭이 같은 날들을 원래 상대와 볼 때 비트 칸은 화면 자료 것을 그대로 쓴다(그 날들만 센 값, `reportSources`).
 
 ## 2. 파일
 
@@ -138,11 +138,13 @@ baseBoard(main: BoardSources, base, answers, own): BoardData | null     // 순�
 - `reportSources`의 `own`에 `bit? · checks? · split? · lines?`를 더한다(없으면 지금처럼 비움). `doctors`는 A 것 그대로(원장님 차례가 두 쪽 같게).
 - 하루 · 주 · 달만 `BoardData.base`를 붙인다. 여러 날 · 작년은 합계만 rebase에 쓴다.
 - `useBoardSources` 입력에 `askPrev` · `savedPrev` · `baseTotals` · `keepRetention`. 합계를 Worker에서 얻었으면 askPrev, 저장본이면 savedPrev가 견준 상대다. 그것이 `period.prev`와 다를 때만 `rebaseTotals`. 세 입력이 없으면(의원 비교 · 옛 부름) 지금과 같다.
-- `lack` 차례: 하루 B가 쉰 날 → `closed` · 답 기다림 → `reading` · B 합계 있음 → null · 두 쪽 첫 달 1일 ~ 오늘 800일 넘음 → `far` · 의사랑 → `merge` · 불러올 수 있음 → `load` · 그 밖 → `away`.
+- `lack` 차례: 하루 B가 쉰 날 → `closed` · 답 기다림 → `reading` · B 합계 있음 → null · 의사랑 → `merge` · 불러올 수 있음 → 두 쪽 첫 달 1일 ~ 오늘이 800일을 넘으면 `far`, 아니면 `load` · 그 밖 → `away`.
 
 ## 8. pairCard.ts
 
 `pairCard(item, now, was, data)` — `now.kind !== 'ok'`면 그대로.
+- 기간이 정해진 카드 가운데 날 숫자를 있는 대로 모으는 c71 · c77은 비교할 쪽으로 읽은 옛 며칠을 빼고 센다(`collect/ops.ts` `steadyDays`, AC-12608.7).
+0. 매출 카드(c1 · c3 · c4 · c5 · c8 · c10 · c11 · c15, 저장된 매출 날 숫자로 셀 때)는 두 쪽이 다 저장되지 않았으면(`slices.revenue.days.main === null`) `salesGap`이 참이고 was를 null로 넘긴다 — 모델이 일부러 견주지 않은 것을 짝짓기가 되살리지 않는다(AC-12608.3). 위 네 칸(`SummaryRow`)도 같은 함수를 쓴다.
 1. 하루 · 주의 c17 · c37은 까닭 글(AC-12610.1).
 2. `was`가 ok이고 두 쪽 `num`이 같은 단위로 있으면: `delta = now.delta ?? 차이`. 방향은 `item.lowerIsBetter`.
 3. 작은 카드이고 num이 있고 그림이 null · spark면 `viz = pair`, `alt = null`. `was` 값이 없으면 `–`. 꼬리 글에서 ` · `로 나눈 조각 가운데 `{비교 이름} `으로 시작하는 것을 뺀다.

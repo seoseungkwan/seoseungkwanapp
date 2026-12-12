@@ -184,6 +184,17 @@ describe('AC-12605.1 비교할 쪽을 고른 기간(stats-compare)', () => {
     expect(pure.spanOf(later)).toEqual({ from: '2026-08-01', to: '2026-11-30' })
   })
 
+  // 독립 검토: 보는 달 11월을 작년 11월과 견주는 동안 보고 탭에서 같은 11월을 열면 비트 칸 카드(시간대 · 원장님 진료)가 비었다
+  it('AC-12611.1: reportSources — 같은 날을 다른 상대와 견준 보고 기간이면 그 날들의 비트 칸 · 처방별은 그대로 쓰고 합계 · 매출만 바꾼다', () => {
+    const main = { ...blankSources({ ...PERIOD, span: 'month' }), bit: { v: 1 }, split: { patients: 3 }, doctorRx: { kind: 'one' }, lines: { fresh: [], dose: [] } } as unknown as Parameters<typeof pure.reportSources>[0]
+    const period = { ...PERIOD, prev: { from: '2025-11-05', to: '2025-12-04' } }
+    const totals = totalsOf()
+    const given = pure.reportSources(main, period, { totals, revenue: null })
+    expect(given).toMatchObject({ period, revenue: null })
+    expect(given.totals).toBe(totals)
+    for (const key of ['bit', 'split', 'doctorRx', 'lines'] as const) expect(given[key], key).toBe(main[key])
+  })
+
   it('AC-12605.1: reportSources — 그 기간 비트 칸 · 처방별 · 만든 줄을 주면 그것을 쓰고, 안 주면 지금처럼 비운다', () => {
     const main = blankSources(PERIOD)
     const other = { ...PERIOD, range: { from: '2026-10-19', to: '2026-10-23' }, prev: null }

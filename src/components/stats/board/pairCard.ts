@@ -1,5 +1,5 @@
 import { compare } from '@/lib/revenue/summary'
-import type { BoardItem, CardModel, Delta, ItemId, Num, Viz } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, CardModel, Delta, ItemId, Num, Viz } from '@/types/statsBoard'
 import type { BoardBase, BoardData } from './collect'
 import { NONE, numParts } from './format'
 import { josa } from './periods'
@@ -27,8 +27,29 @@ const VISITS: ItemId = 'c19'
 const VISIT_PARTS = '신환 ' // c19 꼬리 글이 세 종류 숫자일 때의 첫 글자(90일초진을 모르면 비교 글이거나 없다)
 const ONE_DOCTOR = '원장님 한 분' // 원장님이 한 분이라 나눌 것이 없는 카드의 글(models/people.ts · retention.ts)
 const CLOSED = '쉰 날이라 비교할 숫자가 없어요'
+const NO_COMPARE = '비교할 자료가 없어요' // models/revenue.ts와 같은 글
 const WON_PER_MAN = 10_000
 const EPSILON = 1e-9 // format.ts와 같은 규칙: 부동소수 오차를 막고 버린다
+
+// ── 견줄 수 없는 매출 ─────────────────────────────────────
+
+// 저장된 매출 날 숫자로 그리는 카드와, 그때의 거르기(all = 거르기 없음, doc = 원장님 거르기 없음, any = 늘).
+// 그 밖의 거르기에서는 비트 합계로 세어 빠진 날이 없다. 2 매출 추이는 막대마다 저장 안 된 칸이 비어 보여 넣지 않는다
+const DAY_SALES: Readonly<Partial<Record<ItemId, 'all' | 'doc' | 'any'>>> = { c1: 'all', c5: 'all', c8: 'all', c3: 'doc', c15: 'doc', c4: 'any', c10: 'any', c11: 'any' }
+const SPLIT_CARD: ItemId = 'c3'
+
+/**
+ * 매출 카드를 견줄 수 없나: 두 쪽 가운데 하루라도 저장되지 않은 날이 있으면 그 합은 작게 나와 모델이 일부러 견주지 않는다
+ * (collect/revenue.ts pairSums). 짝짓기가 두 숫자를 빼면 거짓 ▲▼가 되므로 비교할 쪽 모델을 쓰지 않는다(AC-12608.3).
+ * 3 급여 · 비급여는 나누지 못한 날이 있어도 견주지 않는다
+ */
+export function salesGap(item: BoardItem, data: BoardData, ctx: BoardCtx): boolean {
+  const when = DAY_SALES[item.id]
+  if (when === undefined || (when !== 'any' && ctx.doc !== null) || (when === 'all' && ctx.rx.kind !== 'all')) return false
+  const days = data.slices?.revenue?.days ?? null
+  if (days === null) return false
+  return days.main === null || (item.id === SPLIT_CARD && days.now.noSplit + days.main.now.noSplit + days.main.before.noSplit > 0)
+}
 
 // ── ▲▼ ──────────────────────────────────────────────────
 
@@ -99,6 +120,7 @@ function reasonOf({ lack, name }: BoardBase, was: CardModel | null): string | nu
     case 'far':
       return `${about} 날마다 저장된 숫자만 비교해요`
     case null: {
+      if (was === null) return NO_COMPARE // 두 쪽 매출이 다 저장되지 않음(salesGap)
       const why = was?.kind === 'empty' ? was.note.text || was.note.title : ''
       return why === '' ? null : `${name}: ${why}`
     }
@@ -117,7 +139,7 @@ const emptyCard = (text: string): CardModel => ({ kind: 'empty', note: { title: 
 const noDelta = (viz: Viz | null): Viz | null => (viz?.kind === 'stat4' ? { ...viz, cells: viz.cells.map((cell) => ({ ...cell, delta: null })) } : viz)
 
 /**
- * 카드 하나 짝짓기. was = 비교할 쪽 모델(자료가 없으면 null). 보는 쪽이 ok가 아니면 그대로다.
+ * 카드 하나 짝짓기. was = 비교할 쪽 모델(자료가 없거나 견줄 수 없는 매출이면 null). 보는 쪽이 ok가 아니면 그대로다.
  * 그쪽 모델이 ok면 base.lack이 있어도 보통처럼 짝짓는다(날마다 저장된 숫자만으로 되는 카드). 쉰 날만 값이 0으로 나와도 견주지 않는다
  */
 export function pairCard(item: BoardItem, now: CardModel, was: CardModel | null, data: BoardData): CardModel {
@@ -160,6 +182,6 @@ export function pairCard(item: BoardItem, now: CardModel, was: CardModel | null,
     lines.push(`${name}: ${other.phrase}`)
   }
   if (other === null && !NO_BASE.has(item.id) && (closed || !toldBy(item.id, now, name))) lines.push(reasonOf(base, was) ?? '')
-  const compareText = lines.filter((line) => line !== '').join('\n')
+  const compareText = lines.filter((line, i) => line !== '' && lines.indexOf(line) === i).join('\n')
   return { ...now, delta, viz, alt: twoBars ? null : closed ? noDelta(now.alt) : now.alt, compare: compareText === '' ? null : compareText }
 }

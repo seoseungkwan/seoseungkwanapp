@@ -489,6 +489,14 @@ describe('AC-12608.5 하루 · 한 주 · 한 달로 볼 때 위 칸 ▲▼(stat
     expect(draw('revenue', { data: paired(null, null) }).texts[1]).toBe('하루 평균 매출36만원')
   })
 
+  it('AC-12608.5: 두 쪽 매출이 하루도 빠짐없이 저장되지 않았으면 매출 작은 칸도 ▲▼가 없다', () => {
+    useSides('c1', ok({ alt: stat4(cell('하루 평균', 36)) }), ok({ alt: stat4(cell('하루 평균', 30)) }))
+    const sales = (main: object | null) => ({ ...paired(), slices: { revenue: { days: { now: { noSplit: 0 }, main } } } }) as unknown as BoardData
+    expect(draw('revenue', { data: sales({ now: { noSplit: 0 }, before: { noSplit: 0 } }) }).texts[1]).toBe('하루 평균 매출36만원 Δ6')
+    cleanup()
+    expect(draw('revenue', { data: sales(null) }).texts[1]).toBe('하루 평균 매출36만원')
+  })
+
   it('AC-12608.5: 기간이 정해진 카드(93 지난달)의 칸은 짝짓지 않는다', () => {
     useSides('c93', ok({ alt: stat4(cell('안 온 비율', 6.4, '%')) }), ok({ alt: stat4(cell('안 온 비율', 5, '%')) }))
     expect(draw('ops', { data: paired() }).texts[1]).toMatch(/6\.4%$/)

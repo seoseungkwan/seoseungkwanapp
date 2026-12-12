@@ -205,17 +205,17 @@ export function reportSources(
     // 비교할 쪽을 골라 그린 기간이면 이름 · 나란히 표시만 이 기간 것으로 바꾼다(보고는 지금 모양 그대로, stats-compare AC-12611.1)
     return main.period.span === undefined && main.period.vs === undefined ? main : { ...main, period }
   }
-  return {
-    ...main,
-    period,
-    totals: own.totals,
-    revenue: own.revenue,
-    bit: own.bit == null ? null : bitBody(own.bit, own.checks ?? null),
-    split: own.split?.kind === 'split' ? own.split.split : null,
-    doctorRx: own.bit?.doctorRx ?? null,
-    lines: own.lines ?? null,
-    uis: own.uis ?? null,
-  }
+  // 같은 날들을 다른 상대와 견준 보고 기간(보는 달을 작년과 견주는 동안 보고 탭에서 같은 달): 비트 칸은 그 날들만 세어 그대로 맞는다
+  const bits: Pick<BoardSources, 'bit' | 'split' | 'doctorRx' | 'lines'> =
+    own.bit == null && sameSpan(main.period.range, period.range)
+      ? { bit: main.bit, split: main.split, doctorRx: main.doctorRx, lines: main.lines }
+      : {
+          bit: own.bit == null ? null : bitBody(own.bit, own.checks ?? null),
+          split: own.split?.kind === 'split' ? own.split.split : null,
+          doctorRx: own.bit?.doctorRx ?? null,
+          lines: own.lines ?? null,
+        }
+  return { ...main, period, totals: own.totals, revenue: own.revenue, ...bits, uis: own.uis ?? null }
 }
 
 /** 89 올해 누적 칸만 바꿔 끼운다(보고 기간 자료도 같은 값을 쓴다) */

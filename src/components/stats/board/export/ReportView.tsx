@@ -39,11 +39,13 @@ const monthName = (period: BoardPeriod) => `${Number(period.range.from.slice(0, 
 
 /** 달 고르기 이름: 최근 30일 (11/5–12/4) · 2026년 11월 · 아직 세는 중(AC-10037.5) · 올해 누적 (1/1–12/4) */
 function periodLabel(period: BoardPeriod): string {
+  if (period.span === 'day') return period.name // 이름이 곧 날짜다
   if (monthLike(period)) return `${monthName(period)}${period.partial ? ' · 아직 세는 중' : ''}`
   return `${period.name} (${rangeText(period.range)})`
 }
 /** 머리 기간 글 */
 function periodHead(period: BoardPeriod): string {
+  if (period.span === 'day') return period.name
   const name = monthLike(period) ? monthName(period) : period.name
   return `${name} · ${rangeText(period.range)}${period.partial ? ' (아직 세는 중)' : ''}`
 }
@@ -170,7 +172,9 @@ export function ReportView({ payload }: ReportViewProps) {
 
   // 올해 누적 · 최근 12달은 앞 기간이 곧 작년 같은 때다 → 비교는 하나(spec year-compare AC-12901.5)
   const yearOnly = period.key === 'ytd' || period.key === 'q12m'
-  const cmp: BoardCtx['cmp'] = yearOnly ? 'prev' : cmpPick
+  // 비교할 쪽을 골라 받은 기간은 그 상대와만 견준 숫자다 → 비교는 그 이름 하나(spec stats-compare AC-12611.4)
+  const picked = period.span !== undefined || period.vs !== undefined
+  const cmp: BoardCtx['cmp'] = yearOnly || picked ? 'prev' : cmpPick
   // 칸이 없는 자료(옛 파일을 꾸러미 밖에서 넘김)도 빈 목록
   const skip = Array.isArray(payload.skip) ? payload.skip : NO_SKIP
   const picks = payload.picks ?? NO_PICKS
@@ -283,15 +287,17 @@ export function ReportView({ payload }: ReportViewProps) {
   const cmpButtons: { label: string; value: BoardCtx['cmp'] }[] =
     yearOnly
       ? [{ label: '작년 같은 때', value: 'prev' }]
-      : monthLike(period)
-        ? [
-            { label: '지난달', value: 'prev' },
-            { label: '작년 같은 달', value: 'yoy' },
-          ]
-        : [
-            { label: period.prevName, value: 'prev' },
-            { label: '작년 같은 때', value: 'yoy' },
-          ]
+      : picked
+        ? [{ label: period.prevName, value: 'prev' }]
+        : monthLike(period)
+          ? [
+              { label: '지난달', value: 'prev' },
+              { label: '작년 같은 달', value: 'yoy' },
+            ]
+          : [
+              { label: period.prevName, value: 'prev' },
+              { label: '작년 같은 때', value: 'yoy' },
+            ]
   const chips: { key: View; label: string; count: number; tpl?: boolean }[] = [
     { key: 'tpl', label: payload.template.name, count: tplItems.length, tpl: true },
     { key: 'all', label: '전체 보기', count: BOARD_ITEMS.length },

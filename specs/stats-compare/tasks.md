@@ -59,7 +59,7 @@
 - Phase: 2
 - AC: AC-12608.1, AC-12608.2, AC-12608.3, AC-12608.4, AC-12608.6, AC-12608.7, AC-12609.1, AC-12609.2, AC-12609.3, AC-12609.4, AC-12609.5, AC-12610.1, AC-12610.2, AC-12610.3, AC-12611.1, AC-12611.2
 - REQ: REQ-12608, REQ-12609, REQ-12610, REQ-12611
-- Files: src/components/stats/board/pairCard.ts, src/components/stats/board/pairCard.test.ts, src/components/stats/board/pairViz.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/board/models/index.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/collect/retention.ts, src/components/stats/board/collect/retention.test.ts
+- Files: src/components/stats/board/pairCard.ts, src/components/stats/board/pairCard.test.ts, src/components/stats/board/pairViz.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/board/models/index.ts, src/components/stats/board/models/retention.ts, src/components/stats/board/models/retention.test.ts, src/components/stats/board/collect/retention.ts, src/components/stats/board/collect/retention.test.ts, src/components/stats/board/models/ops.ts, src/components/stats/board/models/ops.test.ts, src/components/stats/board/models/people.ts, src/components/stats/board/models/people.test.ts, src/components/stats/board/collect/ops.ts, src/components/stats/board/collect/ops.test.ts
 - Tests: src/components/stats/board/pairCard.test.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/board/collect/retention.test.ts
 - TDD: required
 - 메모: design.md §8. 조사 은/는은 TASK-2의 `josa(word, '은')`.
@@ -88,9 +88,9 @@
 
 ## TASK-8: 통계 화면에 잇기
 - Phase: 4
-- AC: AC-12601.1, AC-12603.4, AC-12604.2, AC-12604.3, AC-12605.2, AC-12607.1, AC-12608.5, AC-12611.1, AC-12611.2, AC-12611.3, AC-12612.1
+- AC: AC-12601.1, AC-12603.4, AC-12604.2, AC-12604.3, AC-12605.2, AC-12607.1, AC-12608.5, AC-12608.3, AC-12610.3, AC-12611.1, AC-12611.2, AC-12611.3, AC-12611.4, AC-12612.1
 - REQ: REQ-12601, REQ-12603, REQ-12604, REQ-12605, REQ-12607, REQ-12608, REQ-12611, REQ-12612
-- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/StatsScreen.compare.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/GroupBlock.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, docs/ADR.md, CLAUDE.md
+- Files: src/components/stats/StatsScreen.tsx, src/components/stats/StatsScreen.test.tsx, src/components/stats/StatsScreen.compare.test.tsx, src/components/stats/board/SummaryRow.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/GroupBlock.tsx, src/components/stats/board/GroupBlock.test.tsx, src/components/stats/board/StatsBoard.tsx, src/components/stats/board/StatsBoard.test.tsx, docs/ADR.md, CLAUDE.md, src/components/stats/board/pairCard.ts, src/components/stats/board/pairCard.test.ts, src/components/stats/board/pairViz.ts, src/components/stats/board/pairViz.test.ts, src/components/stats/board/viewPick.ts, src/components/stats/board/viewPick.test.ts, src/components/stats/board/models/index.ts, src/components/stats/board/collect/rx.ts, src/components/stats/board/collect/rx.test.ts, src/components/stats/board/sources.ts, src/components/stats/board/sources.test.ts, src/components/stats/board/useBaseBoard.test.ts, src/components/stats/board/export/ReportView.tsx, src/components/stats/board/export/ReportView.test.tsx, src/components/stats/periodPick.ts, src/components/stats/view.ts, src/components/stats/loadPlan.test.ts, src/components/stats/useStatsData.ts, src/components/stats/useStatsData.test.ts, src/components/stats/useStatsRevenue.ts, src/components/stats/useStatsRevenue.test.ts, src/components/stats/uisMergeWiring.test.tsx, src/components/uisarang/placement.test.tsx
 - Tests: src/components/stats/StatsScreen.compare.test.tsx, src/components/stats/board/SummaryRow.test.tsx, src/components/stats/board/GroupBlock.test.tsx
 - TDD: required
 - 메모: 화면 사진은 1440 · 1024, 로그인 없이 가짜 자료로 시안 일곱 상태.
