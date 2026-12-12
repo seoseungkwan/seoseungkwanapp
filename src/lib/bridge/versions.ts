@@ -75,6 +75,12 @@ export const STAY_HELPER = '0.20.0'
  */
 export const AUTO_HELPER = '0.19.0'
 
+/**
+ * ERP 마감 명령 closing.codes·day·findCodes와 erp.open(spec erp-tab design.md 2-2)을 아는 도우미. 이보다 낮으면 ERP 마감 탭의 비트 쪽만
+ * 명령을 부르지 않고 도우미 업데이트 안내를 보인다. 다른 것은 막지 않는다(MIN_HELPER는 그대로). 판을 내기 전까지는 LATEST_HELPER보다 높다
+ */
+export const ERP_HELPER = '0.21.0'
+
 export type WebVersions = { protocol: number; minHelper: string; latestHelper: string; minExtension: string }
 
 export const WEB_VERSIONS: WebVersions = {

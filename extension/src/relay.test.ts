@@ -114,6 +114,35 @@ describe('AC-9715.1 리비짓 명령 revisit.* 넷은 통과한다', () => {
   })
 })
 
+// spec erp-tab TASK-2: 확장 코드·판은 그대로다. 이 명령들은 늘 바로 잇기(route direct)로 보내고, 다음에 확장을 새로 묶으면 확장 길도 넘겨준다
+describe('AC-11402.1 ERP 마감 명령 closing.* 셋과 erp.open은 통과한다', () => {
+  const ERP_ARGS: Record<string, Record<string, unknown>> = {
+    'closing.codes': {},
+    'closing.day': { date: '2026-11-09', groups: [{ key: 'carm', codes: ['CARM1'] }] },
+    'closing.findCodes': { text: 'CARM' },
+    'erp.open': { job: { v: 1 } },
+  }
+
+  it('AC-11402.1 명령 표에 closing.* 셋과 erp.open이 있다', () => {
+    expect(Object.keys(commands.commands).filter((c) => c.startsWith('closing.') || c.startsWith('erp.'))).toEqual(Object.keys(ERP_ARGS))
+  })
+
+  it.each(Object.keys(ERP_ARGS))('AC-11402.1 %s 요청은 checkRequest를 지나고 봉투를 고치지 않는다', (cmd) => {
+    const msg = request({ cmd, args: ERP_ARGS[cmd] })
+    const before = structuredClone(msg)
+    const checked = checkRequest(msg)
+    expect(checked.ok).toBe(true)
+    if (checked.ok) expect(checked.req).toBe(msg)
+    expect(msg).toEqual(before)
+  })
+
+  it('AC-11402.1 비슷한 이름(closing.month·closing.Day·erp.fill)은 여전히 E-BRIDGE-REJECTED', () => {
+    for (const cmd of ['closing.month', 'closing.Day', 'closing', 'erp.fill', 'erp', 'erp.open ']) {
+      expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
+    }
+  })
+})
+
 describe('AC-003.3 봉투 {v, id, cmd, args} 검사', () => {
   it.each(Object.keys(commands.commands))('명령 표의 %s 는 통과하고 같은 객체를 그대로 돌려준다', (cmd) => {
     const msg = request({ cmd, args: cmd === 'bit.input' ? { payload: '{"items":[]}' } : {} })

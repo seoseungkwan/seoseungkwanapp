@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -56,7 +57,8 @@ public class CommandTableTests
 
     // google-link AC-8511.1: 수납 명령 여덟(sheet.*, 모두 환자 자료 아님)을 더했다
     // revisit-sync AC-9715.1: 리비짓 명령 넷(status·link·ping은 환자 자료 아님, push는 환자 자료 보내기)을 더했다
-    [Fact(DisplayName = "AC-001.2 AC-9715.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개가 있고 환자 자료 여부가 맞다")]
+    // erp-tab AC-11402.1: ERP 마감 명령 셋(closing.*)과 erp.open(모두 환자 자료 아님)을 더했다
+    [Fact(DisplayName = "AC-001.2 AC-9715.1 AC-11402.1 명령 표에는 design.md 4-3의 명령 12개 + 수납 sheet.* 8개 + 리비짓 revisit.* 4개 + 마감 closing.* 3개 · erp.open이 있고 환자 자료 여부가 맞다")]
     public void TableHasTwelveCommands()
     {
         var patient = new[] { "claim.month", "claim.memos", "store.load", "store.save", "bit.input", "sam.latest", "contact.targets", "stats.rows",
@@ -64,7 +66,8 @@ public class CommandTableTests
         var notPatient = new[] { "hello", "bit.check", "bit.register", "claim.dates",
             "revenue.days",
             "sheet.status", "sheet.code", "sheet.link", "sheet.import", "sheet.ping", "sheet.catalog", "sheet.months", "sheet.fill",
-            "revisit.status", "revisit.link", "revisit.ping" };
+            "revisit.status", "revisit.link", "revisit.ping",
+            "closing.codes", "closing.day", "closing.findCodes", "erp.open" };
 
         Assert.Equal(patient.Concat(notPatient).OrderBy(n => n, StringComparer.Ordinal),
             Table.Names.OrderBy(n => n, StringComparer.Ordinal));
@@ -96,7 +99,24 @@ public class CommandTableTests
         Assert.Equal("com.seoseungkwan.precheck", Table.HostName);
         Assert.Equal("https://n-medi.vercel.app", Table.Origin);
         Assert.Matches("^[a-p]{32}$", Table.ExtensionId);
-        Assert.DoesNotContain("*", Encoding.UTF8.GetString(CommandTable.EmbeddedBytes()));
+        // 와일드카드(*)는 표 어디에도 없다. 글자 꼴 pattern(정규식, erp-tab closing.* 코드 꼴)만 뺀다
+        using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
+        var texts = TextsOutsidePatterns(doc.RootElement).ToArray();
+        Assert.Contains(Table.Origin, texts);
+        Assert.Contains("closing.day", texts);
+        Assert.All(texts, text => Assert.DoesNotContain("*", text));
+    }
+
+    /// <summary>표의 칸 이름과 글자 값 모두(pattern 값만 뺀다).</summary>
+    private static IEnumerable<string> TextsOutsidePatterns(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.String) return new[] { element.GetString()! };
+        if (element.ValueKind == JsonValueKind.Array) return element.EnumerateArray().SelectMany(TextsOutsidePatterns);
+        if (element.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
+        return element.EnumerateObject().SelectMany(property =>
+            property.Name == "pattern" && property.Value.ValueKind == JsonValueKind.String
+                ? new[] { property.Name }
+                : new[] { property.Name }.Concat(TextsOutsidePatterns(property.Value)));
     }
 
     [Fact(DisplayName = "AC-6402.1 commands.json origin은 새 주소 https://n-medi.vercel.app이고 지금 규칙(https·소문자·와일드카드 금지) 그대로 싣는다")]
@@ -497,14 +517,14 @@ public class CommandTableTests
         + (to == null ? "" : ",\"to\":\"" + to + "\"")
         + ",\"dry\":" + dry + ",\"tagNames\":" + tagNames + ",\"tags\":" + tags + extra + "}";
 
-    [Fact(DisplayName = "AC-9715.1 commands.json의 revisit.* 넷은 status·link·ping·push 차례로 sheet.fill 뒤(표 맨 끝)에 있고 design.md 3-9 글 그대로다(Revisit 시험이 쓰는 RevisitTable.Design과 같다)")]
+    [Fact(DisplayName = "AC-9715.1 commands.json의 revisit.* 넷은 status·link·ping·push 차례로 sheet.fill 바로 뒤에 있고 design.md 3-9 글 그대로다(Revisit 시험이 쓰는 RevisitTable.Design과 같다)")]
     public void RevisitCommandsMatchDesign()
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
         var commands = doc.RootElement.GetProperty("commands");
         var names = commands.EnumerateObject().Select(p => p.Name).ToArray();
-        Assert.Equal(new[] { "revisit.status", "revisit.link", "revisit.ping", "revisit.push" }, names.Skip(names.Length - 4).ToArray());
-        Assert.Equal(Array.IndexOf(names, "sheet.fill") + 1, Array.IndexOf(names, "revisit.status"));
+        Assert.Equal(new[] { "revisit.status", "revisit.link", "revisit.ping", "revisit.push" }, names.Skip(Array.IndexOf(names, "sheet.fill") + 1).Take(4).ToArray());
+        Assert.Equal(4, names.Count(name => name.StartsWith("revisit.", StringComparison.Ordinal)));
 
         using var design = JsonDocument.Parse(Precheck.Core.Tests.Revisit.RevisitTable.Design);
         Assert.Equal(new[] { "revisit.status", "revisit.link", "revisit.ping", "revisit.push" }, Json.Keys(design.RootElement));
@@ -766,4 +786,80 @@ public class CommandTableTests
 
         Assert.Throws<InvalidDataException>(() => CommandTable.Parse(Encoding.UTF8.GetBytes(extra)));
     }
+
+    // ---- erp-tab AC-11402.1 ERP 마감 명령 셋 · erp.open (specs/erp-tab/design.md 2-2) --------------------
+
+    private static readonly string[] ErpNames = { "closing.codes", "closing.day", "closing.findCodes", "erp.open" };
+
+    private static string ClosingGroup(string key = "carm", string codes = "[\"CARM1\"]", string extra = "") =>
+        "{\"key\":\"" + key + "\",\"codes\":" + codes + extra + "}";
+
+    private static string ClosingArgs(params string[] groups) => "{\"date\":\"2026-11-09\",\"groups\":[" + string.Join(",", groups) + "]}";
+
+    [Fact(DisplayName = "AC-11402.1 commands.json의 마감 명령 셋과 erp.open은 revisit.push 뒤(표 맨 끝)에 있고 모두 환자 자료 아님·보내기 아님·확인 창 없음이다")]
+    public void ErpCommandsEndTheTable()
+    {
+        using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
+        var commands = doc.RootElement.GetProperty("commands");
+        var names = commands.EnumerateObject().Select(p => p.Name).ToArray();
+        Assert.Equal(ErpNames, names.Skip(names.Length - 4).ToArray());
+        Assert.Equal(Array.IndexOf(names, "revisit.push") + 1, Array.IndexOf(names, "closing.codes"));
+        foreach (var name in ErpNames)
+        {
+            Assert.True(Table.Has(name), name);
+            Assert.False(Table.IsPatient(name), name);
+            Assert.False(Table.IsSend(name), name);
+            Assert.False(Table.NeedsConfirm(name), name);
+            Assert.Equal(new[] { "patient", "args" }, Json.Keys(commands.GetProperty(name)));
+        }
+        Assert.Empty(Json.Keys(commands.GetProperty("closing.codes").GetProperty("args")));
+        Assert.Equal(new[] { "date", "groups" }, Json.Keys(commands.GetProperty("closing.day").GetProperty("args")));
+        Assert.Equal(new[] { "text" }, Json.Keys(commands.GetProperty("closing.findCodes").GetProperty("args")));
+        Assert.Equal(new[] { "job" }, Json.Keys(commands.GetProperty("erp.open").GetProperty("args")));
+    }
+
+    [Fact(DisplayName = "AC-11402.1 closing.day 묶음 key 19개는 도우미 ClosingDay.GroupKeys와 차례까지 같고 한 번에 19묶음까지다")]
+    public void ClosingDayKeysMatchHelper()
+    {
+        using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
+        var groups = doc.RootElement.GetProperty("commands").GetProperty("closing.day").GetProperty("args").GetProperty("groups");
+        var keys = groups.GetProperty("items").GetProperty("fields").GetProperty("key").GetProperty("values").EnumerateArray().Select(v => v.GetString()!).ToArray();
+        Assert.Equal(Precheck.Core.Closing.ClosingDay.GroupKeys, keys);
+        Assert.Equal(19, groups.GetProperty("max").GetInt32());
+        Assert.Null(Check("closing.day", ClosingArgs(keys.Select(key => ClosingGroup(key)).ToArray())));
+        Assert.Equal("E-HELPER-BAD-MESSAGE", Check("closing.day", ClosingArgs(keys.Concat(new[] { "carm" }).Select(key => ClosingGroup(key)).ToArray())));
+    }
+
+    [Fact(DisplayName = "AC-11402.1 맞는 인자는 지난다: 빈 묶음, 가운데 빈칸 하나인 코드, 매출 규칙 두 칸, 읽지 않을 처방(all 있음 · 없음), 찾기 글자 2~20자, erp.open job 객체")]
+    public void ErpGoodArgsPass()
+    {
+        Assert.Null(Check("closing.codes", "{}"));
+        Assert.Null(Check("closing.day", ClosingArgs()));
+        Assert.Null(Check("closing.day", ClosingArgs(
+            ClosingGroup(codes: "[\"CARM1\",\"PROLO C\"]", extra: ",\"amountPrefixes\":[\"LA\"],\"amountCodes\":[\"KK090\"],\"exclude\":[{\"code\":\"LA357\",\"with\":[\"LA248\"],\"all\":true}]"),
+            ClosingGroup("pt", "[\"MM010\"]", ",\"exclude\":[{\"code\":\"MM010\",\"with\":[\"MM020\"]}]"))));
+        foreach (var text in new[] { "ca", "도수", "PROLO C", "50%", new string('C', 20) }) Assert.Null(Check("closing.findCodes", "{\"text\":" + JsonSerializer.Serialize(text) + "}"));
+        Assert.Null(Check("erp.open", "{\"job\":{\"v\":1}}"));
+    }
+
+    [Theory(DisplayName = "AC-11402.1 표 밖 인자·잘못된 코드 글자는 처리기에 닿기 전에 E-HELPER-BAD-MESSAGE")]
+    [InlineData("closing.codes", "{\"date\":\"2026-11-09\"}")]
+    [InlineData("closing.day", "{\"groups\":[]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\"}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-31\",\"groups\":[]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[],\"chart\":\"900001\"}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"massage\",\"codes\":[\"CARM1\"]}]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"carm\",\"codes\":[]}]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"carm\",\"codes\":[\" CARM1\"]}]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"carm\",\"codes\":[\"CA  RM1\"]}]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"carm\",\"codes\":[\"CARM1\\n\"]}]}")]
+    [InlineData("closing.day", "{\"date\":\"2026-11-09\",\"groups\":[{\"key\":\"carm\",\"codes\":[\"CARM1\"],\"amountPrefixes\":[\"L A\"]}]}")]
+    [InlineData("closing.findCodes", "{\"text\":\"C\"}")]
+    [InlineData("closing.findCodes", "{\"text\":\" CA\"}")]
+    [InlineData("closing.findCodes", "{\"text\":\"CCCCCCCCCCCCCCCCCCCCC\"}")]
+    [InlineData("erp.open", "{}")]
+    [InlineData("erp.open", "{\"job\":[]}")]
+    [InlineData("erp.open", "{\"job\":\"{}\"}")]
+    [InlineData("erp.open", "{\"job\":{},\"url\":\"https://example.test\"}")]
+    public void ErpBadArgsRefused(string cmd, string args) => Assert.Equal("E-HELPER-BAD-MESSAGE", Check(cmd, args));
 }

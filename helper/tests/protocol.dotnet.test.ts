@@ -77,6 +77,11 @@ describe('REQ-001 도우미 메시지 틀 (C# Precheck.Core.Tests.Protocol)', ()
     expectAc('AC-9715.3')
   })
 
+  // spec erp-tab: ERP 마감 명령 셋과 erp.open(design.md 2-2)을 명령 표에 더한다. erp.open 처리기는 TASK-11에서 붙는다
+  it('AC-11402.1 명령 표 끝의 closing.codes·closing.day·closing.findCodes·erp.open은 patient:false·send 아님·confirm 없음이고, 표 밖 인자·잘못된 코드 글자는 처리기 전에 E-HELPER-BAD-MESSAGE', () => {
+    expectAc('AC-11402.1')
+  })
+
   // spec helper-direct: 명령 표 맨 위에 바로 잇기 창구 주소(directUrl)와 옛 주소(oldOrigin)를 더한다(design.md 3절)
   it('AC-10805.3 commands.json directUrl은 ws://127.0.0.1:47613이고 CommandTable이 ws://127.0.0.1:<1024~65535> 모양만 받아 DirectUrl·DirectPort로 싣는다(모르는 맨 위 열쇠는 그대로 막음)', () => {
     expectAc('AC-10805.3')

@@ -9,9 +9,13 @@ import { canAskLoopback, queryLoopback } from './loopback'
 //   granted·unknown이면 통로가 창구를 열고, prompt면 allowPrompt(비트 PC 연결 화면)일 때만 열어 크롬이 묻게 한다(아니면 no-helper),
 //   denied면 열지 않고 not-allowed다. 상태 정하기는 통로(client.ts directStart)가 한다.
 // - 허용을 물을 길(Permissions API)이 없는 브라우저는 direct 없이 연다 → 지금처럼 no-extension(창구를 열지 않는다)
+// - route 'direct'(ERP 마감 탭, spec erp-tab AC-11402.4)면 확장이 있어도 쓰지 않고 확장이 없을 때와 같은 길로 연다. 지금 확장의 명령 표에는
+//   closing.*·erp.open이 없어 확장 길로는 못 보내기 때문이다. 허용을 물을 길이 없으면 auto와 같다
 // 열 때마다 새로 묻는다([다시 확인] 때 바뀐 허용이 보인다). 무엇이든 서버로 보내지 않는다
 
 export type HelperLinkKind = 'extension' | 'direct'
+/** auto = 확장이 있으면 확장(지금 화면들), direct = 확장이 있어도 도우미 창구 */
+export type HelperRoute = 'auto' | 'direct'
 export type HelperOptions = {
   /** 크롬이 허용을 묻게 해도 되나(비트 PC 연결 화면만 참) */
   allowPrompt: boolean
@@ -21,6 +25,8 @@ export type HelperOptions = {
   onWoke?: (result: WokeResult) => void
   /** 주면 전역 chrome.runtime 대신 이것(확장 길) */
   runtime?: ChromeRuntimeLike
+  /** 안 주면 auto */
+  route?: HelperRoute
 }
 export type OpenedHelper = { bridge: ParkingBridge; link: HelperLinkKind }
 /** 뒤에서 도는 부품이 쓰는 통로: 곧바로 받고, 부르면 연 통로로 보낸다 */
@@ -31,9 +37,9 @@ export function chromeRuntime(): ChromeRuntimeLike | undefined {
   return (globalThis as { chrome?: { runtime?: ChromeRuntimeLike } }).chrome?.runtime
 }
 
-/** 이 브라우저가 어느 길로 붙나. 확장이 있거나 허용을 물을 길이 없으면 extension, 아니면 direct(묻지 않고 바로 안다) */
-export function helperLinkKind(runtime: ChromeRuntimeLike | undefined = chromeRuntime()): HelperLinkKind {
-  return runtime || !canAskLoopback() ? 'extension' : 'direct'
+/** 이 브라우저가 어느 길로 붙나. 확장이 있거나(route direct면 안 본다) 허용을 물을 길이 없으면 extension, 아니면 direct(묻지 않고 바로 안다) */
+export function helperLinkKind(runtime: ChromeRuntimeLike | undefined = chromeRuntime(), route: HelperRoute = 'auto'): HelperLinkKind {
+  return (runtime && route !== 'direct') || !canAskLoopback() ? 'extension' : 'direct'
 }
 
 function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direct: DirectPermission | null): OpenedHelper {
@@ -55,7 +61,7 @@ function open(opts: HelperOptions, runtime: ChromeRuntimeLike | undefined, direc
  */
 export function startHelper(opts: HelperOptions, onOpen: (opened: OpenedHelper) => void): () => void {
   const runtime = opts.runtime ?? chromeRuntime()
-  if (helperLinkKind(runtime) === 'extension') {
+  if (helperLinkKind(runtime, opts.route) === 'extension') {
     onOpen(open(opts, runtime, null))
     return () => {}
   }
@@ -63,7 +69,8 @@ export function startHelper(opts: HelperOptions, onOpen: (opened: OpenedHelper) 
   void queryLoopback()
     .catch(() => null)
     .then((direct) => {
-      if (!cancelled) onOpen(open(opts, runtime, direct))
+      // 창구 길에는 확장을 넘기지 않는다(route direct면 확장이 있어도 이리 온다)
+      if (!cancelled) onOpen(open(opts, undefined, direct))
     })
   return () => {
     cancelled = true

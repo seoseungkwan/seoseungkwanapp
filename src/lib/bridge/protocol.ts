@@ -4,6 +4,7 @@ import { readFill, readLink, readMonths, readStatus } from '@/lib/gsheet/reply'
 import { readCatalog, readCode, readImport, readPing } from '@/lib/gsheet/settingsReply'
 import { readLink as readRevisitLink, readPing as readRevisitPing, readStatus as readRevisitStatus } from '@/lib/revisit/reply'
 import type { BitCheckStepName, CallCommand, CommandName, PatientCommand, PatientSendCommand, Reply } from '@/types/bridge'
+import { isClosingCodes, isClosingDay, isErpOpened, isFoundCodes } from './closingResult'
 import commands from './commands.json'
 import { isRevenueDays } from './revenueResult'
 
@@ -170,6 +171,7 @@ function isClaimDates(d: Rec): boolean {
  * 숫자·상태 명령의 result.data가 명령마다 정해 둔 모양인가(AC-004.6).
  * 수납 명령(sheet.*, spec google-link design.md 9-2)은 그 답을 읽는 함수(lib/gsheet/reply·settingsReply — 정해 둔 열쇠 밖이 섞이거나 칸 꼴이 틀리면 null)로 본다.
  * 리비짓 명령 셋(revisit.status·link·ping, spec revisit-sync AC-9715.3)은 lib/revisit/reply로 본다(정한 칸만 있는 숫자·참거짓·64자 이하 글자)
+ * ERP 마감 명령(closing.*)과 erp.open(spec erp-tab AC-11402.2)은 closingResult로 본다. closing.day가 부른 날짜의 답인지는 부르는 쪽이 isClosingDay(답, 날짜)로 본다
  */
 export function checkResult(cmd: CallCommand, data: unknown): boolean {
   if (!isRecord(data)) return false
@@ -204,6 +206,14 @@ export function checkResult(cmd: CallCommand, data: unknown): boolean {
       return readRevisitLink(data) !== null
     case 'revisit.ping':
       return readRevisitPing(data) !== null
+    case 'closing.codes':
+      return isClosingCodes(data)
+    case 'closing.day':
+      return isClosingDay(data)
+    case 'closing.findCodes':
+      return isFoundCodes(data)
+    case 'erp.open':
+      return isErpOpened(data)
   }
 }
 

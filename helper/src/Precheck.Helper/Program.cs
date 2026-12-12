@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Precheck.Core.Bit;
+using Precheck.Core.Closing;
 using Precheck.Core.Contact;
 using Precheck.Core.Input;
 using Precheck.Core.Protocol;
@@ -17,7 +18,7 @@ namespace Precheck.Helper;
 /// 도우미 입구. 두 모드(helper-direct design.md 1절):
 /// - 네이티브 모드: 크롬이 켜고 첫 인자로 호출 origin을 넘긴다. 표준 입력·출력으로 메시지 틀을 주고받는다(MessageLoop). 표준 출력에는 메시지 틀만 나간다 (AC-001.1·AC-001.3·AC-001.6).
 /// - 창구 모드(--serve): 윈도 로그인 때 켜져 127.0.0.1 창구에서 웹과 바로 잇는다(Serve/ServeHost, AC-10801·AC-10802).
-/// 명령 처리기: hello, 비트 명령, stats.rows, revenue.days, contact.targets(patients TASK-9), store.*, bit.input(TASK-35), 수납 구글 시트 sheet.*(google-link TASK-10), 리비짓 넣기 revisit.*(revisit-sync TASK-9). 다른 명령은 뒤 TASK가 붙인다
+/// 명령 처리기: hello, 비트 명령, stats.rows, revenue.days, contact.targets(patients TASK-9), store.*, bit.input(TASK-35), 수납 구글 시트 sheet.*(google-link TASK-10), 리비짓 넣기 revisit.*(revisit-sync TASK-9), ERP 마감 closing.*(erp-tab TASK-2). 다른 명령은 뒤 TASK가 붙인다
 /// (비트를 읽는 명령은 처음에 Commands/RequireHospital로 등록 병원을 다시 확인한다). 두 모드는 bit.input 말고 같은 표·같은 처리기(NewDispatcher)를 쓴다.
 /// </summary>
 internal static class Program
@@ -37,6 +38,7 @@ internal static class Program
         HelperStore.Register(dispatcher);
         SheetCommands.Register(dispatcher, SheetHelperServices.Create());
         RevisitCommands.Register(dispatcher, RevisitHelperServices.Create());
+        ClosingCommands.Register(dispatcher, HelperServices.Create());
         return dispatcher;
     }
 

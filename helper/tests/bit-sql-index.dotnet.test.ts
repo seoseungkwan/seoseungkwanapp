@@ -37,6 +37,11 @@ describe('REQ-039 매출·통계 읽기에서 찾는 칸을 감싸지 않기 (C#
     expectAc('AC-039.3')
   })
 
+  // spec erp-tab TASK-2: ERP 마감 문장(ClosingSql)도 같은 색인 규칙을 지킨다
+  it('AC-11401.5 ERP 마감 문장에도 표 칸을 감싸서 다른 표 칸과 잇는 같음 조건이 없다', () => {
+    expectAc('AC-11401.5')
+  })
+
   it('AC-039.1 AC-039.2 통계·매출 SQL 시험 전체가 실패 없이 끝난다(옛 기대 글 AC-003.5·AC-2701.3도 새 글로)', () => {
     expect(run.code, tail(run.output)).toBe(0)
   })
