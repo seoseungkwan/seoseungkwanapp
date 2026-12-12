@@ -28,6 +28,8 @@ export type VizProps = {
   onPick?: OnGroupPick
   /** 같은 눈금(의원 비교만). 탭 그림은 scale.tabs에서 고른 탭 것을 쓴다 */
   scale?: VizScale | null
+  /** 좁은 카드(의원 비교만): 막대 · 선 그림의 아래 이름표를 크게 · 겹치지 않게 덜 쓴다 */
+  narrow?: boolean
 }
 
 // 칸마다 따로 테두리 단추 — 자리가 모자라면 다음 줄로 넘기고(사이 8px) 칸 이름은 한 줄(REQ-10030, 시안 tabs-wrap.html)
@@ -70,16 +72,16 @@ function Tabs({ viz, onPick, scale, ...rest }: Omit<VizProps, 'viz'> & { viz: Ex
 }
 
 export function Viz(props: VizProps) {
-  const { viz, size, ctx, mode, readOnly, onRow, onPick, scale } = props
+  const { viz, size, ctx, mode, readOnly, onRow, onPick, scale, narrow } = props
   switch (viz.kind) {
     case 'spark':
       return <SparkChart viz={viz} size={size} scale={scale} />
     case 'bars':
-      return <BarsChart viz={viz} size={size} scale={scale} />
+      return <BarsChart viz={viz} size={size} scale={scale} narrow={narrow} />
     case 'lines':
-      return <LinesChart viz={viz} size={size} scale={scale} />
+      return <LinesChart viz={viz} size={size} scale={scale} narrow={narrow} />
     case 'stack':
-      return <StackChart viz={viz} size={size} scale={scale} />
+      return <StackChart viz={viz} size={size} scale={scale} narrow={narrow} />
     case 'waterfall':
       return <WaterfallChart viz={viz} size={size} scale={scale} />
     case 'donut':
@@ -99,7 +101,7 @@ export function Viz(props: VizProps) {
     case 'table':
       return <Table table={viz.table} sortable={viz.sortable} expandable={viz.expandable} clickRows={viz.clickRows} ctx={ctx} onRow={onRow} />
     case 'tabs':
-      return <Tabs viz={viz} size={size} ctx={ctx} mode={mode} readOnly={readOnly} onRow={onRow} onPick={onPick} scale={scale} />
+      return <Tabs viz={viz} size={size} ctx={ctx} mode={mode} readOnly={readOnly} onRow={onRow} onPick={onPick} scale={scale} narrow={narrow} />
     case 'custom': {
       const Part = mode !== 'report' && Object.hasOwn(CUSTOM, viz.key) ? CUSTOM[viz.key] : undefined
       if (Part === undefined) return <Table table={viz.fallback} sortable={false} expandable={false} clickRows={false} ctx={ctx} />

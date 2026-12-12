@@ -5,7 +5,7 @@ import { truncatedOne } from '@/components/charts/format'
 import type { ItemSize, NumUnit, Viz } from '@/types/statsBoard'
 import { MINUS, NONE, autoDigits, fmtMan, fmtNumber, fmtValue } from '../format'
 import { TERM_CLASS, termTip } from '../glossary'
-import { scaled, type VizScale } from './scale'
+import { labelWidth, NARROW_LABEL, roomyLabels, scaled, type VizScale } from './scale'
 
 // SVG 그림 여섯(stats-board TASK-6, 시안 index.html spark · vbars · linechart · stackbars · waterfall · donut): 작은 선 · 막대 · 여러 줄 선 · 쌓은 막대 · 매출 증감 원인(가운데 줄 가로 막대, TASK-25) · 도넛.
 // 폭은 카드 크기(작은 285 · 중간 456 · 큰 960, viewBox), 높이는 작은 48px · 중간 220px 안(AC-10004.1). 색은 토큰 클래스 + currentColor(16진수 색 없음).
@@ -21,7 +21,7 @@ type Lines = Extract<Viz, { kind: 'lines' }>
 type Stack = Extract<Viz, { kind: 'stack' }>
 type Waterfall = Extract<Viz, { kind: 'waterfall' }>
 type Donut = Extract<Viz, { kind: 'donut' }>
-type ChartProps<V> = { viz: V; size: ItemSize; scale?: VizScale | null }
+type ChartProps<V> = { viz: V; size: ItemSize; scale?: VizScale | null; narrow?: boolean }
 
 const WIDTH: Readonly<Record<ItemSize, number>> = { S: 285, M: 456, L: 960 }
 const BAR_H: Readonly<Record<ItemSize, number>> = { S: 48, M: 188, L: 200 }
@@ -89,6 +89,26 @@ export function shortValue(v: number, unit: NumUnit): string {
 
 /** 아래 이름표를 몇 칸마다 쓸지(글자가 겹치지 않게) */
 const labelStep = (n: number, span: number) => Math.max(1, Math.ceil(n / Math.max(1, Math.floor(span / 36))))
+
+/**
+ * 아래 이름표를 쓸 차례 번호. 보통은 step칸마다 + 맨 끝, 좁은 카드(narrow, 의원 비교만)는 크게 쓰고 겹치는 것을 뺀다.
+ * edged = 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤(선 그림)
+ */
+function labelsShown(labels: readonly string[], n: number, step: number, narrow: boolean, center: (i: number) => number, edged = false): (i: number) => boolean {
+  const has = (i: number) => (labels[i] ?? '') !== ''
+  if (!narrow) return (i) => has(i) && (i % step === 0 || i === n - 1)
+  const keep = roomyLabels(
+    Array.from({ length: n }, (_, i) => {
+      if (!has(i)) return null
+      const w = labelWidth(labels[i]!)
+      const left = center(i) - (edged && n > 1 && i === 0 ? 0 : edged && n > 1 && i === n - 1 ? w : w / 2)
+      return [left, left + w] as const
+    }),
+  )
+  return (i) => keep.has(i)
+}
+/** 좁은 카드의 이름표 칸. 부르는 쪽이 그림 글자를 한꺼번에 키워도(클래스) 이 크기가 이긴다 */
+const narrowLabel = (narrow: boolean) => (narrow ? { 'data-part': 'xlabel', style: { fontSize: NARROW_LABEL } } : {})
 
 function Svg({ w, h, none, children }: { w: number; h: number; none?: boolean; children: ReactNode }) {
   return (
@@ -186,7 +206,7 @@ export function SparkChart({ viz, size, scale }: ChartProps<Spark>) {
 
 // ── 막대 ────────────────────────────────────────────────
 
-export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
+export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>) {
   const hatch = useHatchId()
   const n = Math.max(viz.values.length, viz.labels.length)
   if (n === 0) return null
@@ -202,7 +222,7 @@ export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
   const max = scaled(scale?.max, Math.max(0, ...values.filter(fin))) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.62, 46))
-  const step = labelStep(n, W - pl - pr)
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, (i) => pl + cw * (i + 0.5))
   const color = barColor(viz.color)
   return (
     <Svg w={W} h={H}>
@@ -211,10 +231,10 @@ export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
       {values.map((v, i) => {
         const x = pl + cw * i + (cw - bw) / 2
         const label = viz.labels[i] ?? ''
-        const showLabel = !small && label !== '' && (i % step === 0 || i === n - 1)
+        const showLabel = !small && shows(i)
         if (!fin(v)) {
           return showLabel ? (
-            <text key={i} x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+            <text key={i} x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
               {label}
             </text>
           ) : null
@@ -246,7 +266,7 @@ export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
               </text>
             ) : null}
             {showLabel ? (
-              <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+              <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
                 {label}
               </text>
             ) : null}
@@ -259,7 +279,7 @@ export function BarsChart({ viz, size, scale }: ChartProps<Bars>) {
 
 // ── 여러 줄 선 ──────────────────────────────────────────
 
-export function LinesChart({ viz, size, scale }: ChartProps<Lines>) {
+export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Lines>) {
   const n = Math.max(viz.labels.length, ...viz.series.map((s) => s.values.length), 0)
   const all = viz.series.flatMap((s) => s.values.filter(fin))
   if (n === 0 || all.length === 0) return null
@@ -280,7 +300,7 @@ export function LinesChart({ viz, size, scale }: ChartProps<Lines>) {
   const tickText = (v: number) => (mx - mn < 3 && viz.unit !== '%' && viz.unit !== '만원' ? fmtNumber(v, 1) : shortValue(v, viz.unit))
   const X = (i: number) => pl + (W - pl - pr) * (n === 1 ? 0.5 : i / (n - 1))
   const Y = (v: number) => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn))
-  const step = labelStep(n, W - pl - pr)
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, X, true)
   // x마다 보이지 않는 세로 칸: 이웃 점 사이 가운데에서 나눠 그림 폭 · 높이를 빈틈 없이 덮는다(0.1 단위로 맞춰 이웃 칸과 붙는다)
   const edge = (k: number) => Number(px(k <= 0 ? 0 : k >= n ? W : (X(k - 1) + X(k)) / 2))
   const valueAt = (values: readonly (number | null)[], i: number) => {
@@ -329,9 +349,9 @@ export function LinesChart({ viz, size, scale }: ChartProps<Lines>) {
         {small
           ? null
           : Array.from({ length: n }, (_, i) =>
-              (i % step === 0 || i === n - 1) && (viz.labels[i] ?? '') !== '' ? (
+              shows(i) ? (
                 // 맨 앞은 왼쪽 · 맨 끝은 오른쪽 맞춤이라 긴 이름도 카드 밖으로 나가지 않는다(AC-10037.10)
-                <text key={i} data-part="xlabel" x={px(X(i))} y={H - 6} textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'} fontSize="11" fill="currentColor" className="text-st-muted">
+                <text key={i} data-part="xlabel" x={px(X(i))} y={H - 6} textAnchor={n > 1 && i === 0 ? 'start' : n > 1 && i === n - 1 ? 'end' : 'middle'} fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
                   {viz.labels[i]}
                 </text>
               ) : null,
@@ -348,7 +368,7 @@ export function LinesChart({ viz, size, scale }: ChartProps<Lines>) {
 
 // ── 쌓은 막대 ───────────────────────────────────────────
 
-export function StackChart({ viz, size, scale }: ChartProps<Stack>) {
+export function StackChart({ viz, size, scale, narrow = false }: ChartProps<Stack>) {
   const n = viz.labels.length
   if (n === 0 || viz.series.length === 0) return null
   const W = WIDTH[size]
@@ -366,7 +386,7 @@ export function StackChart({ viz, size, scale }: ChartProps<Stack>) {
   const max = scaled(scale?.max, Math.max(0, ...totals)) * 1.06 || 1
   const cw = (W - pl - pr) / n
   const bw = Math.max(3, Math.min(cw * 0.66, 40))
-  const step = labelStep(n, W - pl - pr)
+  const shows = labelsShown(viz.labels, n, labelStep(n, W - pl - pr), narrow, (i) => pl + cw * (i + 0.5))
   let k = 0
   return (
     <div>
@@ -385,8 +405,8 @@ export function StackChart({ viz, size, scale }: ChartProps<Stack>) {
                 y0 -= h
                 return <rect key={si} className={cx('gb', seriesAt(si).text)} style={order(k++ % 40)} x={px(x)} y={px(y0)} width={px(bw)} height={px(h)} fill="currentColor" />
               })}
-              {!small && label !== '' && (i % step === 0 || i === n - 1) ? (
-                <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted">
+              {!small && shows(i) ? (
+                <text x={px(x + bw / 2)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
                   {label}
                 </text>
               ) : null}

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { BoardCtx, ItemSize, Viz as VizModel } from '@/types/statsBoard'
-import { commonScale, type VizScale } from './scale'
+import { commonScale, labelWidth, NARROW_LABEL, roomyLabels, type VizScale } from './scale'
 import { Viz, type VizMode } from './Viz'
 
 // 같은 눈금(spec compare-all TASK-3, REQ-12514, design.md §11): 의원 비교에서 펼친 카드들이 같은 값을 같은 길이로 그리게 선택 칸 scale을 받는다.
@@ -241,5 +241,51 @@ describe('AC-12514.2: 탭이 있는 그림은 탭마다 따로 맞춘다', () =>
     cleanup()
     const plain = render(<Viz viz={A} size="M" ctx={ALL} mode="stats" readOnly={false} />)
     expect(widths(plain.container)).toEqual(['100%', '50%'])
+  })
+})
+
+describe('AC-12514.6: 좁은 카드(의원 비교)의 아래 이름표 — 겹치지 않게 덜 쓰고 크게 쓴다', () => {
+  const DAYS = Array.from({ length: 26 }, (_, i) => (i < 22 ? `11/${i + 5}` : `12/${i - 21}`))
+  const YEAR = ['25년 12월', ...Array.from({ length: 11 }, (_, i) => `${i + 1}월`)]
+  const PICTURES: [string, VizModel][] = [
+    ['날 막대', { kind: 'bars', labels: DAYS, values: DAYS.map((_, i) => 100 + i), unit: '건', partialLast: false }],
+    ['12달 막대', { kind: 'bars', labels: YEAR, values: YEAR.map((_, i) => 100 + i), unit: '건', partialLast: false }],
+    ['12달 선', { kind: 'lines', labels: YEAR, series: [{ name: '신환', values: YEAR.map((_, i) => 100 + i) }], unit: '건' }],
+    ['날 쌓은 막대', { kind: 'stack', labels: DAYS, series: [{ name: '신환', values: DAYS.map((_, i) => 1 + i) }] }],
+  ]
+  const narrow = (viz: VizModel) => renderToStaticMarkup(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly narrow />)
+  /** 아래 이름표(글 · 왼쪽 · 오른쪽 끝) */
+  const names = (text: string) =>
+    [...text.matchAll(/<text\b([^>]*\bdata-part="xlabel"[^>]*)>([^<]*)<\/text>/g)].map(([, attrs = '', label = '']) => {
+      const x = Number(/ x="([^"]*)"/.exec(attrs)![1])
+      const anchor = /text-anchor="([^"]*)"/.exec(attrs)![1]
+      const left = anchor === 'start' ? x : anchor === 'end' ? x - labelWidth(label) : x - labelWidth(label) / 2
+      return { label, left, right: left + labelWidth(label), attrs }
+    })
+
+  it.each(PICTURES)('AC-12514.6: %s — 이웃 이름표가 겹치지 않고, 맨 끝 이름표는 늘 있고, 글자가 크다', (_, viz) => {
+    const list = names(narrow(viz))
+    const labels = (viz as Of<'bars'>).labels
+    expect(list.length).toBeGreaterThan(2)
+    expect(list.at(-1)!.label).toBe(labels.at(-1))
+    expect(list[0]!.label).toBe(labels[0])
+    list.slice(1).forEach((one, i) => expect(one.left - list[i]!.right, `${list[i]!.label} · ${one.label}`).toBeGreaterThanOrEqual(8))
+    for (const one of list) expect(one.attrs).toContain(`font-size:${NARROW_LABEL}px`)
+  })
+
+  it('AC-12514.6: 탭 그림 안의 그림에도 이어진다', () => {
+    const viz: VizModel = { kind: 'tabs', tabs: [{ name: '날', viz: PICTURES[0]![1] }] }
+    expect(names(narrow(viz)).map((one) => one.label)).toEqual(names(narrow(PICTURES[0]![1])).map((one) => one.label))
+  })
+
+  it('AC-12514.6: 이름표가 몇 안 되면 모두 쓰고, 빈 이름표는 자리를 차지하지 않는다', () => {
+    expect([...roomyLabels([[0, 40], [60, 100], [120, 160]])]).toEqual([0, 1, 2])
+    expect([...roomyLabels([[0, 40], null, [50, 90], [60, 100]])]).toEqual([0, 3])
+    expect([...roomyLabels([null, null])]).toEqual([])
+    expect([...roomyLabels([[0, 40], [10, 50]])]).toEqual([1])
+  })
+
+  it.each(PICTURES)('AC-12514.3: %s — narrow를 주지 않으면(통계 탭 · 보고 · 받는 HTML) 지금 그림과 한 글자도 같다', (_, viz) => {
+    expect(renderToStaticMarkup(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly narrow={false} />)).toBe(renderToStaticMarkup(<Viz viz={viz} size="M" ctx={ALL} mode="stats" readOnly />))
   })
 })

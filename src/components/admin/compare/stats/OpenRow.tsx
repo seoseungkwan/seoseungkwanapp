@@ -43,7 +43,7 @@ const vizOf = ({ model }: Place): VizModel | null => (model?.kind === 'ok' && mo
 
 function CardViz({ viz, scale }: { viz: VizModel; scale: VizScale | null }) {
   const minWidth = openMinWidth(viz)
-  const drawn = <Viz viz={viz} size={openSize(viz)} ctx={CTX} mode={openMode(viz)} readOnly scale={scale} />
+  const drawn = <Viz viz={viz} size={openSize(viz)} ctx={CTX} mode={openMode(viz)} readOnly scale={scale} narrow />
   return (
     <div data-part="viz" className={[VIZ, isDense(viz) ? DENSE : '', minWidth === null ? '' : 'overflow-x-auto'].filter(Boolean).join(' ')}>
       {minWidth === null ? drawn : <div style={{ minWidth }}>{drawn}</div>}

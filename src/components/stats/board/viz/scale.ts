@@ -79,3 +79,26 @@ export function commonScale(list: readonly (Viz | null)[]): (VizScale | null)[] 
   const tabs = tabScales(list)
   return list.map((viz, i) => (viz === null ? null : viz.kind === 'tabs' ? tabs[i]! : ranges[i] === null ? null : { ...byKind.get(viz.kind)! }))
 }
+
+// ── 좁은 카드의 아래 이름표(AC-12514.6) ─────────────────────
+// 의원 비교는 폭 456 그림을 한 장 266px쯤 되는 카드에 줄여 그린다 → 이름표를 크게 쓰고, 겹치는 것은 빼고 쓴다(통계 탭은 지금 그대로)
+
+/** 좁은 카드의 이름표 글자 크기(그림 좌표. 카드에서는 11px쯤으로 보인다) */
+export const NARROW_LABEL = 18
+const LABEL_GAP = 8
+const charWidth = (char: string) => (/[가-힣]/.test(char) ? 0.9 : /[0-9A-Za-z–]/.test(char) ? 0.62 : 0.36)
+/** 이름표 글의 너비 어림(그림 좌표) */
+export const labelWidth = (text: string) => [...text].reduce((sum, char) => sum + charWidth(char), 0) * NARROW_LABEL
+
+/** 이름표마다 [왼쪽, 오른쪽] 자리(없으면 null) → 쓸 것의 차례 번호. 맨 끝은 늘 쓰고, 앞에서부터 앞 것 · 맨 끝과 안 겹치는 것만 쓴다 */
+export function roomyLabels(boxes: readonly (readonly [number, number] | null)[]): Set<number> {
+  const last = boxes.findLastIndex((box) => box !== null)
+  const keep = new Set<number>()
+  let free = -Infinity
+  boxes.slice(0, Math.max(0, last)).forEach((box, i) => {
+    if (box === null || box[0] < free || box[1] + LABEL_GAP > boxes[last]![0]) return
+    keep.add(i)
+    free = box[1] + LABEL_GAP
+  })
+  return last < 0 ? keep : keep.add(last)
+}
