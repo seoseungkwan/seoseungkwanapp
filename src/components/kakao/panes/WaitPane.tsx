@@ -92,7 +92,7 @@ export function WaitPane({ settings, templates, due, until, done, usual, now, cl
     <section aria-label="보낼 카톡" className="grid gap-4">
       <PcOff settings={settings} now={now} />
       {settings.pausedDay === today && settings.resumedDay !== today && <Paused limit={settings.dayLimit} usual={usual} todayLogHref={todayLogHref} refresh={refresh} />}
-      <DayPick today={today} day={day} home={home} onPick={setChosen} logHref={logHref} />
+      <DayPick today={today} day={day} home={home} onPick={(next) => setChosen(next === home ? null : next)} logHref={logHref} />
       {picked !== undefined && (
         <div className="grid grid-cols-4 gap-3">
           {tiles.map((tile) => (
@@ -174,6 +174,8 @@ function useFarDay(day: string | null, now: Date): { rows: KakaoMsg[] | null; fa
       live = false
     }
   }, [day, now, tries])
+  // 그날을 떠나면 비운다: 나중에 다시 고르면 옛 표 · 옛 빈 날이 아니라 새로 읽은 것을 보인다
+  useEffect(() => () => setRead({ day: null, rows: null }), [day])
   const mine = day !== null && read.day === day
   return {
     rows: mine ? read.rows : null,

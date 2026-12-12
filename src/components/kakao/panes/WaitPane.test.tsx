@@ -183,6 +183,15 @@ describe('AC-11302.7 오실 날 고르기', () => {
     expect(screen.getByText('오늘 오실 분께 보낼 카톡이 더 없어요. 지난 것은 보낸 기록에 있어요.')).toBeTruthy()
   })
 
+  it('AC-11302.7: 다음 날 · 이전 날로 처음 날에 돌아오면 고르지 않은 것과 같다(시각이 지나면 저절로 넘어간다)', () => {
+    const { rerender } = draw({ due: [...DUE, ...THU] })
+    fireEvent.click(screen.getByRole('button', { name: '다음 날' }))
+    fireEvent.click(screen.getByRole('button', { name: '이전 날' }))
+    expect(shown()).toBe('2026-12-15')
+    rerender(pane({ due: THU, now: new Date('2026-12-15T09:00:00+09:00') }))
+    expect(shown()).toBe('2026-12-17')
+  })
+
   it('AC-11302.7: 고르지 않았으면 시각이 지날 때 저절로 다음 날이 되고, 골라 둔 날은 지난 날이 될 때까지 그대로다', () => {
     const { rerender } = draw({ due: [...DUE, ...THU] })
     const next = { due: THU, now: new Date('2026-12-15T09:00:00+09:00') }
@@ -240,6 +249,26 @@ describe('AC-11302.8 앞 7일보다 먼 날', () => {
     late(FAR)
     await flush()
     expect(screen.getByText(NONE)).toBeTruthy()
+  })
+
+  it('AC-11302.8: 먼 날을 떠났다가 다시 고르면 처음처럼 다시 읽는다. 옛 빈 날 · 옛 표로 보이지 않고, 못 읽으면 오류다', async () => {
+    vi.mocked(listKakaoDue).mockResolvedValueOnce([]).mockResolvedValueOnce(FAR).mockRejectedValueOnce(new KakaoStorageError('offline'))
+    const { container } = draw()
+    const home = () => fireEvent.click(screen.getByRole('button', { name: '내일로' }))
+    choose('2026-12-30')
+    await flush()
+    expect(screen.getByText(NONE)).toBeTruthy()
+    home()
+    choose('2026-12-30')
+    expect(screen.getByRole('status').textContent).toBe(WAITING)
+    expect(screen.queryByText(NONE)).toBeNull()
+    await flush()
+    expect(names(TITLE)).toEqual(['박서준'])
+    home()
+    choose('2026-12-30')
+    expect(screen.queryByRole('table', { name: TITLE })).toBeNull()
+    await flush()
+    expect(container.textContent).toContain('E-KAKAO-READ')
   })
 
   it('AC-11302.8: 화면을 다시 읽으면(now) 먼 날도 다시 읽되 앞 표는 그대로 둔다. 그때 실패해도 표가 남는다', async () => {
