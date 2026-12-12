@@ -8,7 +8,7 @@ import { buildTrend, comparisonRange } from '@/lib/analytics/rxTrend'
 import type { Delta, TrendBucket, TrendPoint } from '@/types/analysis'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
-import { hasFinal, pickRange, type StatsChoice } from './periodPick'
+import { againstRange, hasFinal, pickRange, type StatsView } from './periodPick'
 
 // 통계 화면의 숫자 (stats REQ-511, design.md TASK-11). 입력은 일 숫자와 덮은 기간뿐이고 저장된 달 줄은 읽지 않는다.
 // 순수 함수다. 날짜는 lib/analytics/dates.ts, 증감은 compareNumbers, 처방 건수는 buildTrend, 대시보드 view의 함수는 불러 쓰기만 한다.
@@ -35,6 +35,8 @@ export type StatsRange = {
   // 해 고르기만: 자르지 않은 그 해(1월 1일 ~ 12월 31일). 월별 막대는 끝 달 뒤로 이 끝 달까지 앞으로 올 달을 빈 칸으로 잇는다.
   // 빠른 단추·달 고르기·직접 날짜는 없다(직접 날짜 월별은 고른 기간 밖 달을 잇지 않는다)
   whole?: DateRange
+  // 비교할 쪽을 고른 기간(stats-compare): previous가 고른 상대다. 상대가 보는 기간보다 뒤일 수 있다
+  against?: true
 }
 
 // days·covered는 저장 모양과 readCoverage가 준 덮은 기간이다
@@ -181,14 +183,18 @@ export function statsRange(today: string, period: StatsPeriod): StatsRange {
 }
 
 // 빠른 단추는 statsRange, 고른 기간은 pickRange(periodPick.ts는 이 파일에서 타입만 불러와 실행 순환이 없다)
-export function rangeOf(today: string, choice: StatsChoice, todayDone: boolean): StatsRange {
+export function rangeOf(today: string, choice: StatsView, todayDone: boolean): StatsRange {
+  if (typeof choice !== 'string' && choice.kind === 'against') return againstRange(today, rangeOf(today, choice.of, todayDone), choice.base, choice.name)
   return typeof choice === 'string' ? statsRange(today, choice) : pickRange(today, choice, todayDone)
 }
 
-// 가장 앞 비교 첫날 ~ current 끝(저장하지 못한 숫자를 얹는 날, AC-1706.3)
-export function readSpan(range: StatsRange): DateRange {
-  const first = range.lastYear !== null && compareYmd(range.lastYear.from, range.previous.from) < 0 ? range.lastYear.from : range.previous.from
-  return { from: first, to: range.current.to }
+// 가장 앞 비교 첫날 ~ current 끝(저장하지 못한 숫자를 얹는 날, AC-1706.3). 비교할 쪽을 고르면 상대가 뒤일 수 있어 세 범위를 다 담는다(AC-12605.1)
+export function readSpan({ current, previous, lastYear }: StatsRange): DateRange {
+  const spans = lastYear === null ? [previous] : [previous, lastYear]
+  return spans.reduce<DateRange>(
+    (span, one) => ({ from: compareYmd(one.from, span.from) < 0 ? one.from : span.from, to: compareYmd(one.to, span.to) > 0 ? one.to : span.to }),
+    { from: current.from, to: current.to },
+  )
 }
 
 // 섹션 설명. 고른 기간이면 끝에 ' · {name}', 빠른 단추면 그대로(AC-1704.4)

@@ -280,6 +280,36 @@ describe('AC-10022.4: 달 · 비교 · 원장님 · 처방 거르기', () => {
     expect(container.textContent).not.toContain('작년 같은 달과는 견줄 수 없어요')
   })
 
+  // 독립 검토(stats-compare): 비교할 쪽을 고르고 받으면 숫자는 고른 상대 것인데 단추 글은 '지난달' · '작년 같은 달'이었다
+  it('AC-12611.4: 비교할 달을 고르고 받은 파일은 비교 단추가 그 달 하나이고, 다른 달로 바꾸면 지금처럼 둘이다', () => {
+    const picked: BoardPeriod = { ...LAST_DATA.period, key: 'm2026-10', name: '10월', range: { from: '2026-10-01', to: '2026-10-31' }, prev: { from: '2026-03-01', to: '2026-03-31' }, prevName: '3월', yoy: null, span: 'month' }
+    const { container } = render(<ReportView payload={payload({ periods: [{ ...LAST_DATA, period: picked }, LAST_DATA], start: 'm2026-11' })} />)
+    const names = () => within(screen.getByRole('group', { name: '비교 기준' })).getAllByRole('button').map((one) => [one.textContent, one.getAttribute('aria-pressed')])
+    fireEvent.click(screen.getByRole('button', { name: '작년 같은 달' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '달 고르기' }), { target: { value: 'm2026-10' } })
+    expect(names()).toEqual([['3월', 'true']])
+    expect(container.textContent).toContain('비교 3월')
+    expect(container.textContent).not.toContain('작년 같은 달')
+    fireEvent.change(screen.getByRole('combobox', { name: '달 고르기' }), { target: { value: 'm2026-11' } })
+    expect(names()).toEqual([['지난달', 'false'], ['작년 같은 달', 'true']])
+  })
+
+  it('AC-12611.4: 여러 날을 작년 같은 때와 견주고 받아도 단추는 하나다', () => {
+    const year: BoardPeriod = { ...Q30_PERIOD, prevName: '작년 같은 때', vs: 'year' }
+    render(<ReportView payload={payload({ periods: [{ ...Q30_DATA, period: year }], start: 'q30d' })} />)
+    const buttons = within(screen.getByRole('group', { name: '비교 기준' })).getAllByRole('button')
+    expect(buttons.map((one) => one.textContent)).toEqual(['작년 같은 때'])
+  })
+
+  it('AC-12611.4: 하루는 기간 이름에 날짜를 두 번 적지 않는다', () => {
+    const one = { from: '2026-12-03', to: '2026-12-03' }
+    const day: BoardPeriod = { ...Q30_PERIOD, key: 'custom', name: '12/3 (목)', range: one, prev: { from: '2026-12-02', to: '2026-12-02' }, prevName: '12/2 (수)', span: 'day' }
+    const { container } = render(<ReportView payload={payload({ periods: [{ ...Q30_DATA, period: day }], start: 'custom' })} />)
+    const option = within(screen.getByRole('combobox', { name: '달 고르기' })).getByRole('option')
+    expect(option.textContent).toBe('12/3 (목)')
+    expect(container.textContent).not.toMatch(/12\/3 \(목\)[ ·(]+12\/3/)
+  })
+
   it('AC-10022.4: 표 줄을 누르면 그 처방으로 거르고, 다시 누르면 푼다', () => {
     const { container } = render(<ReportView payload={payload({ template: { id: 'sentence', name: '보고 문장', items: ['cRX', 'c18'] } })} />)
     const firstRow = () => card(container, 'cRX')!.querySelector<HTMLElement>('tbody tr[tabindex]')!

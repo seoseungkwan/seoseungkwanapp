@@ -157,6 +157,9 @@ describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
     expect(compareText(at({ key: 'q30d' }))).toBe('지난 30일(10/6–11/4)과 비교')
     expect(compareText(at({ key: 'ytd' }, SAVED_AT))).toBe('작년 같은 때(1/1–11/30)와 비교')
     expect(compareText({ ...at({ key: 'q30d' }), prev: null })).toBe('')
+    // 작년 같은 때를 고르면 해를 적는다(stats-compare AC-12603.2)
+    const yoy = at({ key: 'q30d' }).yoy!
+    expect(compareText({ ...at({ key: 'q30d' }), prev: yoy, prevName: '작년 같은 때', vs: 'year' })).toBe('작년 같은 때(2025년 11/5–12/4)와 비교')
     expect(periodText({ ...at({ key: 'q30d' }), prev: null })).toBe('최근 30일 · 11/5–12/4')
   })
 })
@@ -244,5 +247,26 @@ describe('AC-10007.4 기간 고르기 → 지금 불러오기 기간 · 저장�
   it('AC-10007.4: 1월에는 올해 누적 열쇠가 없어 custom이다(고르기 목록에도 없다)', () => {
     expect(wantOf({ key: 'ytd' }, '2027-01-15')).toEqual({ kind: 'custom' })
     expect(periodChoices({ today: '2027-01-15', savedMonths: [], canCustom: true }).some((one) => one.key === 'ytd')).toBe(false)
+  })
+})
+
+describe('AC-12603.5 하루 · 한 주 · 한 달의 기간 글(spec stats-compare)', () => {
+  const span = (name: string, prevName: string, kind: 'day' | 'week' | 'month') => ({
+    ...boardPeriod({ key: 'q7d' }, { today: TODAY, savedAt: null }),
+    name,
+    prevName,
+    span: kind,
+  })
+
+  it('AC-12603.5: 이름이 곧 날짜라 범위를 다시 적지 않는다', () => {
+    expect(periodText(span('11/30 주', '10/19 주', 'week'))).toBe('11/30 주 · 10/19 주와 비교')
+    expect(periodText(span('12/4 (금)', '12/3 (목)', 'day'))).toBe('12/4 (금) · 12/3 (목)과 비교')
+    expect(periodText(span('11월', '10월', 'month'))).toBe('11월 · 10월과 비교')
+  })
+
+  it('AC-12603.5: 조사는 닫는 괄호를 떼고 끝 글자로 정한다', () => {
+    expect(['12/11 (금)', '12/5 (토)', '12/7 주', '11월'].map((word) => `${word}${josa(word, '은')}`)).toEqual(['12/11 (금)은', '12/5 (토)는', '12/7 주는', '11월은'])
+    expect(['12/5 (토)', '11월'].map((word) => josa(word, '이'))).toEqual(['가', '이'])
+    expect(josa('12월 (1–11일)', '과')).toBe('과')
   })
 })

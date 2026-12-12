@@ -85,12 +85,12 @@ function savedOf(src: BoardSources): RxSaved | null {
   const prevGroups = before.length === 0 ? null : groupTallies(before)
   const yoyGroups = yearAgo.length === 0 ? null : groupTallies(yearAgo)
   const groups: Record<string, RxSavedLine | null> = {}
+  // 어느 날이 그 묶음 열쇠로 세지 않았으면(묶음을 만들기 전 · 처방을 고치기 전에 저장) 그 기간 건수는 모른다. 0건이 아니다
+  const keyed = (rows: readonly DayPayload[], key: string) => rows.every((row) => row.groups.some((line) => line.id === key))
+  const countOf = (rows: readonly DayPayload[], tallies: Map<string, Tally> | null, key: string) =>
+    tallies === null || !keyed(rows, key) ? null : (tallies.get(key)?.count ?? 0)
   for (const { key } of groupsOf(src)) {
-    const keyed = now.every((row) => row.groups.some((line) => line.id === key))
-    const tally = nowGroups.get(key) ?? ZERO
-    groups[key] = keyed
-      ? { ...tally, prev: prevGroups === null ? null : (prevGroups.get(key)?.count ?? 0), yoy: yoyGroups === null ? null : (yoyGroups.get(key)?.count ?? 0) }
-      : null
+    groups[key] = keyed(now, key) ? { ...(nowGroups.get(key) ?? ZERO), prev: countOf(before, prevGroups, key), yoy: countOf(yearAgo, yoyGroups, key) } : null
   }
   const nowCodes = codeTallies(now)
   const prevCodes = before.length === 0 ? null : codeTallies(before)

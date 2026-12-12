@@ -72,6 +72,13 @@ describe('AC-10010.1 요약 탭 모델 여덟', () => {
     expect(card.table.rows[2]).toEqual(['매출', '–', '4,000만 원', '–', '–'])
   })
 
+  it('AC-12603.5: 87 비교 글의 과/와는 닫는 괄호를 떼고 정한다 — 11/28 (토)와 · 11/27 (금)과', () => {
+    const compareOf = (prev: string, prevName: string) =>
+      ok(model('c87', collectAll(sources(period({ key: 'custom', name: '11/30 (월)', range: { from: '2026-11-30', to: '2026-11-30' }, prev: { from: prev, to: prev }, prevName, span: 'day' }))))).compare
+    expect(compareOf('2026-11-28', '11/28 (토)')).toBe('11/28 (토)와 비교')
+    expect(compareOf('2026-11-27', '11/27 (금)')).toBe('11/27 (금)과 비교')
+  })
+
   it('AC-10010.1·AC-10034.1: 87 달라진 것 — 다 끝난 달(11월)이면 reportData 달라진 것의 앞 값 → 이번 값과 같다', () => {
     const data = collectAll(sources(M11))
     const report = monthlyReport({

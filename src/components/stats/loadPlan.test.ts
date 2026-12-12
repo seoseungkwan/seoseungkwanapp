@@ -20,8 +20,8 @@ import {
   type LoadPart,
   type LoadSpan,
 } from './loadPlan'
-import { pickRange } from './periodPick'
-import { statsRange, type StatsRange } from './view'
+import { pickRange, type StatsChoice } from './periodPick'
+import { rangeOf, statsRange, type StatsRange } from './view'
 
 // 통계 비트 불러올 기간의 나눠 읽기 계획과 글 (stats-load-range REQ-3301·REQ-3302·REQ-3303·REQ-3305, design.md loadPlan.ts).
 // 시험의 오늘은 2026-11-09(월)이고 '오늘 진료 끝'은 꺼져 있다(끝난 마지막 날 = 어제 11월 8일). 숫자는 모두 지어낸 값이다
@@ -1073,5 +1073,34 @@ describe('AC-8901.6 지난 기간 계획의 안내 줄', () => {
     expect(loadHint(TODAY, recent30, planLoad(TODAY, recent30, 'all'))).toContain('의 환자·처방·매출을 2년씩 4번에 나눠 읽어요.')
     const year2023 = yearPickOn(NOV13, '2023')
     expect(loadHint(NOV13, year2023, planLoad(NOV13, year2023, '2y'))).toContain('2년씩')
+  })
+})
+
+describe('AC-12605.2 비교할 쪽을 고른 기간 불러오기(stats-compare)', () => {
+  const against = (of: StatsChoice, base: { from: string; to: string }) => rangeOf(TODAY, { kind: 'against', of, base: { ...base, name: '상대' } }, false)
+  const week = { kind: 'custom' as const, unit: 'day' as const, from: '2026-11-02', to: '2026-11-08' }
+
+  it('AC-12605.2: 두 쪽 가운데 앞 쪽이 든 달 1일 ~ 오늘을 한 번에 읽는다', () => {
+    const plan = planLoad(TODAY, against(week, { from: '2025-11-03', to: '2025-11-09' }), 'view', { from: '2025-11-03', to: '2026-11-08' })
+    expect(plan.whole).toEqual({ from: '2025-11-01', to: TODAY })
+    expect(plan.parts).toHaveLength(1)
+  })
+
+  it('AC-12605.2: 안내 글은 고른 날 · 주 이름으로 부르고 조사도 맞다', () => {
+    const hint = (name: string, base: string) => {
+      const range = rangeOf(TODAY, { kind: 'against', of: week, base: { from: '2026-10-26', to: '2026-11-01', name: base }, name }, false)
+      return loadHint(TODAY, range, planLoad(TODAY, range, 'view'))
+    }
+    expect(hint('12/1 (화)', '11/24 (화)')).toContain('지금 보는 기간(12/1 (화))과 비교할 11/24 (화)가 든 ')
+    expect(hint('12/4 (금)', '11/27 (금)')).toContain('비교할 11/27 (금)이 든 ')
+    expect(hint('11/30 주', '11/23 주')).toContain('지금 보는 기간(11/30 주)과 비교할 11/23 주가 든 ')
+  })
+
+  it('AC-12605.2: 오래된 보는 쪽에 더 뒤 상대를 골라도 남길 조각이 둘을 다 담는다', () => {
+    const range = against({ kind: 'month', unit: 'day', month: '2024-03' }, { from: '2025-06-01', to: '2025-06-30' })
+    const plan = planLoad(TODAY, range, 'view', { from: '2024-03-01', to: '2025-06-30' })
+    const kept = plan.parts[plan.keepAt]!.read
+    expect(kept.from <= '2024-03-01').toBe(true)
+    expect(kept.to >= '2025-06-30').toBe(true)
   })
 })

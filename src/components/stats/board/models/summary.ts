@@ -5,6 +5,7 @@ import { docKey } from '@/lib/analytics/board/docKey'
 import type { BoardCtx, BoardNote, CardModel, Delta, NumUnit, TableModel, Viz } from '@/types/statsBoard'
 import type { BoardData, ModelMap } from '../collect'
 import type { ChangeRow, CheckDay, GoalKey, GoalLine, SummarySlice } from '../collect/summary'
+import { josa } from '../periods'
 
 // 요약 탭 카드 모델 여덟(spec stats-board REQ-10010 · AC-10009.4 · AC-10004.7). 순수 함수: 합계 조각(SummarySlice) + 거르기 → 카드 모델.
 // 원장님 칸은 고른 원장님 코드를 docKey로 바꿔 읽는다(AC-10026.1).
@@ -49,11 +50,6 @@ const sliceOf = (data: BoardData): SummarySlice => data.slices.summary
 const monthName = (month: string) => `${Number(month.slice(5, 7))}월`
 const count = (n: number, unit: string) => `${formatCount(n)}${unit}`
 const signOf = (n: number) => (n > 0 ? '+' : n < 0 ? MINUS : '')
-/** 끝 글자에 받침이 있는지(조사 '과/와'). 한글이 아니면 받침이 있다고 본다 */
-const hasFinal = (word: string) => {
-  const code = word.charCodeAt(word.length - 1) - 0xac00
-  return code < 0 || code > 11171 || code % 28 !== 0
-}
 /** 앞 값보다 몇 % 달라졌나(소수 첫째 자리 버림). 앞 값이 0 이하면 null */
 const changePct = (now: number, before: number) => (before > 0 ? Math.trunc(((now - before) * 1000) / before) / 10 : null)
 function delta(now: number, before: number | null, unit: NumUnit, better: 'up' | 'down' = 'up'): Delta {
@@ -292,7 +288,7 @@ function c87(data: BoardData, ctx: BoardCtx): CardModel {
   }
   return ok({
     phrase: `가장 크게 달라진 것: ${ranked[0]!.row.name} ${changeCell(ranked[0]!.row, ranked[0]!.pct)}`,
-    compare: `${period.prevName}${hasFinal(period.prevName) ? '과' : '와'} 비교`,
+    compare: `${period.prevName}${josa(period.prevName, '과')} 비교`,
     viz: list,
     table: fallback,
   })

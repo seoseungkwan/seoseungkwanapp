@@ -1,0 +1,362 @@
+import { describe, expect, it } from 'vitest'
+import { addDays, eachDay, weekdayOf } from '@/lib/analytics/dates'
+import { readSpan, rangeOf } from '../view'
+import { boardPeriod, periodText, statsChoiceOf, wantOf, type PeriodPick } from './periods'
+import {
+  calendarMonth,
+  canYear,
+  cmpOf,
+  hasManyRels,
+  needsLoad,
+  openDays,
+  relValue,
+  setA,
+  setB,
+  setCmp,
+  setMany,
+  setRel,
+  setUnit,
+  sideValue,
+  sidesOf,
+  spanCalendar,
+  START_VIEW,
+  stepValue,
+  viewNotes,
+  viewPlan,
+  type NotesInput,
+  type SpanClock,
+  type SpanUnit,
+  type ViewPick,
+} from './viewPick'
+
+// 얼마씩 볼지와 비교할 쪽 고르기(spec stats-compare TASK-2). 시안(docs/mockups/stats-compare)과 같은 날로 본다:
+// 오늘 2026-12-12 (토), 어제 12-11 (금), 이번 주 = 12-07 월요일. 일요일과 11월 3일(화)을 쉰 날로 둔 지어낸 자료다
+
+const TODAY = '2026-12-12'
+const REST = '2026-11-03'
+const saved = eachDay({ from: '2025-12-12', to: '2026-12-11' })
+  .filter((day) => weekdayOf(day) !== 7)
+  .map((day) => ({ day, totals: { patients: day === REST ? 0 : 80 } }))
+const clock: SpanClock = { today: TODAY, open: openDays(saved, null) }
+const open = (unit: SpanUnit, view: ViewPick = START_VIEW) => setUnit(view, unit, clock)
+const values = (view: ViewPick, unit: SpanUnit) => [sideValue(view, unit, 'a', clock), sideValue(view, unit, 'b', clock)]
+const plan = (view: ViewPick, savedAt: string | null = null) => viewPlan(view, clock, savedAt)
+
+describe('AC-12602.1 쉰 날', () => {
+  it('AC-12602.1: 저장된 범위 안에서 환자가 없거나 줄이 없으면 쉰 날이다', () => {
+    expect(['2026-12-11', '2026-12-06', REST].map(clock.open)).toEqual([true, false, false])
+  })
+
+  it('AC-12602.1: 저장된 범위 밖은 휴진 요일로 보고, 병원 정보를 모르면 일요일만 쉰다', () => {
+    const on = { open: 540, close: 1080, lunchFrom: null, lunchTo: null }
+    const hours = [on, on, null, on, on, on, null] // 수 · 일 휴진
+    expect(['2024-05-01', '2024-05-02', '2024-05-05'].map(openDays(saved, hours))).toEqual([false, true, false])
+    expect(['2024-05-01', '2024-05-05'].map(openDays([], null))).toEqual([true, false])
+  })
+
+  it('AC-12602.1: 저장된 줄이 한 달 내내 없는 달은 아직 안 불러온 달이라 요일로 본다', () => {
+    const gap = openDays([...saved, { day: '2025-03-03', totals: { patients: 50 } }], null)
+    expect(['2025-03-03', '2025-07-01', '2025-07-06'].map(gap)).toEqual([true, true, false])
+  })
+})
+
+describe('REQ-12601 얼마씩 볼지와 비교할 쪽', () => {
+  it('AC-12601.1: 처음은 여러 날 · 최근 30일 · 바로 앞이고 기간 · 읽기 · 저장본 열쇠가 지금과 같다', () => {
+    const pick: PeriodPick = { key: 'q30d' }
+    expect(START_VIEW).toMatchObject({ unit: 'many', pick, cmp: 'prev' })
+    const period = boardPeriod(pick, { today: TODAY, savedAt: 'at' })
+    expect(plan(START_VIEW, 'at')).toEqual({
+      unit: 'many',
+      choice: statsChoiceOf(pick, TODAY),
+      want: wantOf(pick, TODAY),
+      period,
+      askPrev: period.prev,
+      savedPrev: period.prev,
+      sides: null,
+      base: null,
+    })
+  })
+
+  it('AC-12601.2: 단위를 처음 누르면 하루 = 마지막 진료한 날 ↔ 지난주 같은 요일, 한 주 = 이번 주 ↔ 지난주, 한 달 = 이번 달 ↔ 지난달', () => {
+    expect(values(open('day'), 'day')).toEqual(['2026-12-11', '2026-12-04'])
+    expect(values(open('week'), 'week')).toEqual(['2026-12-07', '2026-11-30'])
+    expect(values(open('month'), 'month')).toEqual(['2026-12', '2026-11'])
+    // 월요일 아침(어제 = 일요일)이면 토요일, 달 1일이면 지난달
+    const monday: SpanClock = { today: '2026-12-07', open: clock.open }
+    expect(sideValue(setUnit(START_VIEW, 'day', monday), 'day', 'a', monday)).toBe('2026-12-05')
+    expect(sideValue(START_VIEW, 'week', 'a', monday)).toBe('2026-11-30')
+    expect(sideValue(START_VIEW, 'month', 'a', { today: '2026-12-01', open: clock.open })).toBe('2026-11')
+  })
+
+  it('AC-12601.3: 빠른 고르기가 눌려 있으면 보는 쪽을 옮길 때 따라 옮긴다', () => {
+    const moved = setA(open('week'), 'week', '2026-10-26', clock)
+    expect(values(moved, 'week')).toEqual(['2026-10-26', '2026-10-19'])
+    expect(moved.week?.rel).toBe('prev')
+    const year = setA(setRel(open('month'), 'month', 'year', clock), 'month', '2026-10', clock)
+    expect(values(year, 'month')).toEqual(['2026-10', '2025-10'])
+  })
+
+  it('AC-12601.4: 직접 고른 비교할 쪽은 그대로 있고, 보는 쪽과 같아지면 첫째 빠른 고르기로 돌아간다', () => {
+    const direct = setB(open('week'), 'week', '2026-10-19', clock)
+    expect(direct.week).toEqual({ a: '2026-12-07', rel: null, b: '2026-10-19' })
+    expect(values(setA(direct, 'week', '2026-11-30', clock), 'week')).toEqual(['2026-11-30', '2026-10-19'])
+    expect(setA(direct, 'week', '2026-10-19', clock).week).toEqual({ a: '2026-10-19', rel: 'prev', b: null })
+    const day = setB(open('day'), 'day', '2026-11-20', clock)
+    expect(setA(day, 'day', '2026-11-20', clock).day).toEqual({ a: '2026-11-20', rel: 'prev', b: null })
+  })
+
+  it('AC-12601.5: 직접 고른 값이 빠른 고르기와 같으면 그 단추가 눌린다', () => {
+    expect(setB(open('day'), 'day', '2026-12-10', clock).day?.rel).toBe('prev')
+    expect(setB(open('day'), 'day', '2025-12-12', clock).day?.rel).toBe('year')
+    expect(setB(open('month'), 'month', '2025-12', clock).month?.rel).toBe('year')
+    expect(setB(open('month'), 'month', '2026-12', clock)).toEqual(open('month')) // 보는 쪽과 같은 값은 못 고른다
+  })
+
+  it('AC-12601.6: 단위를 오가도 고른 두 쪽과 여러 날 기간이 그대로다', () => {
+    const many = setCmp(setMany(START_VIEW, { key: 'q90d' }), 'year')
+    const week = setB(open('week', many), 'week', '2026-10-19', clock)
+    const back = setUnit(setUnit(open('day', week), 'many', clock), 'week', clock)
+    expect(values(back, 'week')).toEqual(['2026-12-07', '2026-10-19'])
+    expect(back).toMatchObject({ pick: { key: 'q90d' }, cmp: 'year' })
+  })
+
+  it('AC-12601.7: 전날 = 바로 앞 진료한 날, 지난주 같은 요일 = 7일 앞, 작년 = 364일 앞(같은 요일) · 12달 앞', () => {
+    expect(relValue('day', '2026-12-07', 'prev', clock)).toBe('2026-12-05')
+    expect(relValue('day', '2026-11-04', 'prev', clock)).toBe('2026-11-02')
+    expect(relValue('day', '2026-12-11', 'week', clock)).toBe('2026-12-04')
+    expect(relValue('day', '2026-12-11', 'year', clock)).toBe('2025-12-12')
+    expect(weekdayOf('2025-12-12')).toBe(weekdayOf('2026-12-11'))
+    expect(relValue('week', '2026-12-07', 'year', clock)).toBe('2025-12-08')
+    expect(relValue('month', '2026-11', 'year', clock)).toBe('2025-11')
+  })
+})
+
+describe('REQ-12602 날짜 규칙', () => {
+  it('AC-12602.2: 하루는 쉰 날을, 비교할 쪽은 보는 날도 건너뛰고 어제 뒤 · 2020년 앞은 막힌다', () => {
+    expect(stepValue('day', '2026-12-07', -1, null, clock)).toBe('2026-12-05')
+    expect(stepValue('day', '2026-12-10', 1, '2026-12-11', clock)).toBeNull()
+    expect(stepValue('day', '2026-12-09', 1, '2026-12-10', clock)).toBe('2026-12-11')
+    expect(stepValue('day', '2026-12-11', 1, null, clock)).toBeNull()
+    expect(stepValue('week', '2026-12-07', 1, null, clock)).toBeNull()
+    expect(stepValue('month', '2020-01', -1, null, clock)).toBeNull()
+    expect(stepValue('day', '2020-01-01', -1, null, clock)).toBeNull()
+    expect(relValue('month', '2020-08', 'year', clock)).toBeNull()
+  })
+
+  it('AC-12602.2: 작년이 없는 달까지 옮기면 앞에 보던 상대를 그대로 둔다', () => {
+    const year = setRel(open('month'), 'month', 'year', clock)
+    const far = setA(setA(year, 'month', '2021-01', clock), 'month', '2020-12', clock)
+    expect(far.month).toEqual({ a: '2020-12', rel: null, b: '2020-01' })
+    expect(setA(open('month'), 'month', '2020-01', clock).month).toEqual({ a: '2020-01', rel: null, b: '2026-11' })
+  })
+
+  it('AC-12602.3: 안 끝난 주 · 달이 끼면 두 쪽 모두 같은 날 수까지만 센다', () => {
+    const week = sidesOf(open('week'), 'week', clock)
+    expect(week).toMatchObject({ cut: true, a: { range: { from: '2026-12-07', to: '2026-12-11' } }, b: { range: { from: '2026-11-30', to: '2026-12-04' } } })
+    const month = sidesOf(open('month'), 'month', clock)
+    expect(month).toMatchObject({ cut: true, a: { range: { from: '2026-12-01', to: '2026-12-11' } }, b: { range: { from: '2026-11-01', to: '2026-11-11' } } })
+    const whole = sidesOf(setA(open('month'), 'month', '2026-11', clock), 'month', clock)
+    expect(whole).toMatchObject({ cut: false, a: { range: { to: '2026-11-30' } }, b: { range: { to: '2026-10-31' } } })
+  })
+
+  it('AC-12602.3: 보는 쪽이 짧은 달이면 비교할 이번 달도 그 날 수까지다', () => {
+    const late: SpanClock = { today: '2026-12-31', open: clock.open }
+    const view = setB(setA(setUnit(START_VIEW, 'month', late), 'month', '2026-02', late), 'month', '2026-12', late)
+    expect(sidesOf(view, 'month', late)).toMatchObject({ cut: true, a: { range: { from: '2026-02-01', to: '2026-02-28' } }, b: { range: { from: '2026-12-01', to: '2026-12-28' } } })
+  })
+
+  it('AC-12602.4: 비교할 쪽이 보는 쪽보다 뒤여도 된다', () => {
+    const view = setB(setA(open('week'), 'week', '2026-10-19', clock), 'week', '2026-11-30', clock)
+    const { choice, period } = plan(view)
+    expect(period).toMatchObject({ name: '10/19 주', prevName: '11/30 주', range: { from: '2026-10-19', to: '2026-10-25' }, prev: { from: '2026-11-30', to: '2026-12-06' } })
+    expect(readSpan(rangeOf(TODAY, choice, false))).toEqual({ from: '2026-10-19', to: '2026-12-06' })
+  })
+
+  it('AC-12602.5: 이름 — 하루 · 주(월요일 날짜) · 달, 올해가 아니면 해를 앞에 붙인다', () => {
+    const names = (unit: SpanUnit, a: string, b: string) => {
+      const { a: one, b: two } = sidesOf(setB(setA(open(unit), unit, a, clock), unit, b, clock), unit, clock)
+      return [one.name, one.long, two.name, two.long]
+    }
+    expect(names('day', '2026-12-11', '2025-12-12')).toEqual(['12/11 (금)', '12/11 (금)', '2025년 12/12 (금)', '2025년 12/12 (금)'])
+    expect(names('week', '2026-12-07', '2025-12-08')).toEqual(['12/7 주', '12/7–12/11 주', '2025년 12/8 주', '2025년 12/8–12/12 주'])
+    expect(names('month', '2026-12', '2025-12')).toEqual(['12월', '12월 (1–11일)', '2025년 12월', '2025년 12월 (1–11일)'])
+    expect(names('month', '2026-11', '2026-10')).toEqual(['11월', '11월', '10월', '10월'])
+  })
+
+  it('AC-12602.6: 두 쪽이 저장본 달과 같은 날이면 그 달 열쇠, 자른 달 · 하루 · 주는 직접 고른 기간이다', () => {
+    const month = plan(setA(open('month'), 'month', '2026-11', clock), 'at')
+    expect(month).toMatchObject({ period: { key: 'm2026-11', savedAt: 'at', span: 'month', partial: false }, savedPrev: { from: '2026-10-01', to: '2026-10-31' }, base: { period: { key: 'm2026-10' } } })
+    expect(month.want).toEqual(wantOf({ key: 'm2026-11' }, TODAY))
+    expect(month.base?.want).toEqual(wantOf({ key: 'm2026-10' }, TODAY))
+    // 이번 달(1–11일)은 그 달 저장본과 같은 날이고, 비교할 11월 1–11일은 11월 저장본이 아니다
+    expect(plan(open('month'))).toMatchObject({ period: { key: 'm2026-12' }, savedPrev: { from: '2026-11-01', to: '2026-11-11' }, base: { want: { kind: 'custom' }, period: { key: 'custom' } } })
+    expect(plan(open('week'))).toMatchObject({ want: { kind: 'custom' }, savedPrev: null, period: { key: 'custom', span: 'week' } })
+    expect(plan(open('day'))).toMatchObject({ want: { kind: 'custom' }, savedPrev: null, period: { key: 'custom', span: 'day' } })
+  })
+})
+
+describe('AC-12605.2 · AC-12607.1 훅에 줄 고르기', () => {
+  it('AC-12605.2: 다 찬 달은 달 고르기, 자른 달 · 주 · 하루는 그 날들이고 Worker에는 고른 상대로 묻는다', () => {
+    const full = plan(setA(open('month'), 'month', '2026-11', clock))
+    expect(full.choice).toEqual({ kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-11' }, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' }, name: '11월' })
+    expect(full.askPrev).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+    expect(plan(open('month')).choice).toMatchObject({ of: { kind: 'custom', from: '2026-12-01', to: '2026-12-11' } })
+  })
+
+  it('AC-12603.5: 하루 · 한 주 · 한 달의 이름이 화면 자료에도 그대로 간다(직접 고른 기간이라고 부르지 않는다)', () => {
+    for (const unit of ['day', 'week', 'month'] as const) {
+      const { period, choice, base } = plan(open(unit))
+      expect(rangeOf(TODAY, choice, false).name).toBe(period.name)
+      expect(rangeOf(TODAY, base!.choice, false).name).toBe(base!.period.name)
+    }
+    expect(rangeOf(TODAY, plan(setCmp(START_VIEW, 'year')).choice, false).name).toBe('최근 30일')
+  })
+
+  it('AC-12607.1: 비교할 쪽은 비교 없는 그 날들만의 기간이다', () => {
+    const { base } = plan(open('week'))
+    expect(base).toMatchObject({ pair: true, period: { name: '11/30 주', range: { from: '2026-11-30', to: '2026-12-04' }, prev: null, span: 'week' } })
+    expect(readSpan(rangeOf(TODAY, base!.choice, false))).toEqual({ from: '2026-11-30', to: '2026-12-04' })
+  })
+
+  it('AC-12603.2: 여러 날 · 작년 같은 때 — 비교 이름과 날이 작년이고, 합계는 바로 앞으로 물어 바꿔 끼운다', () => {
+    const { period, choice, askPrev, savedPrev, base } = plan(setCmp(START_VIEW, 'year'))
+    expect(period).toMatchObject({ key: 'q30d', prevName: '작년 같은 때', prev: { from: '2025-11-12', to: '2025-12-11' }, vs: 'year' })
+    expect(askPrev).toEqual({ from: '2026-10-13', to: '2026-11-11' })
+    expect(savedPrev).toEqual(askPrev)
+    expect(choice).toMatchObject({ kind: 'against', of: '30d' })
+    expect(base).toMatchObject({ pair: false, period: { range: { from: '2025-11-12', to: '2025-12-11' }, prev: null } })
+    expect(base?.period.span).toBeUndefined()
+  })
+
+  it('AC-12603.2: 최근 12달 · 올해 누적은 고르기가 없고, 작년과 겹치는 직접 고르기는 작년을 못 고른다', () => {
+    expect([{ key: 'q12m' }, { key: 'ytd' }, { key: 'last' }].map((pick) => hasManyRels(pick as PeriodPick))).toEqual([false, false, true])
+    const wide: PeriodPick = { key: 'custom', from: '2025-06-01', to: '2026-11-30' }
+    expect(canYear(wide, TODAY)).toBe(false)
+    for (const pick of [wide, { key: 'q12m' }, { key: 'ytd' }] as PeriodPick[]) {
+      const view = setCmp(setMany(START_VIEW, pick), 'year')
+      expect(cmpOf(view, TODAY)).toBe('prev')
+      expect(plan(view)).toEqual(plan({ ...view, cmp: 'prev' }))
+    }
+  })
+
+  it('AC-12603.5: 탭 줄 오른쪽 기간 글', () => {
+    expect(periodText(plan(open('week')).period)).toBe('12/7 주 · 11/30 주와 비교')
+    expect(periodText(plan(open('day')).period)).toBe('12/11 (금) · 12/4 (금)과 비교')
+  })
+})
+
+describe('AC-12603.3 달력', () => {
+  it('AC-12603.3: 한 주 — 월요일 시작 줄 하나가 단추이고 보는 주 · 비교할 주 · 쉰 날을 가린다', () => {
+    const view = setB(open('week'), 'week', '2026-10-19', clock)
+    expect(calendarMonth(view, 'week', 'b', clock)).toBe('2026-10')
+    const shown = spanCalendar(view, 'week', 'b', '2026-12', clock)
+    expect(shown).toMatchObject({ title: '2026년 12월', prev: '2026-11', next: null })
+    expect(shown.rows.map((row) => row.week?.value)).toEqual(['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'])
+    expect(shown.rows.map((row) => row.week?.disabled)).toEqual([false, true, true, true, true]) // 12/7 = 보는 주, 그 뒤는 아직 안 온 주
+    expect(shown.rows[1]!.week).toMatchObject({ mark: 'a', label: '12/7 주' })
+    expect(shown.rows[0]!.days.map((day) => day.out)).toEqual([true, false, false, false, false, false, false])
+    expect(shown.rows[0]!.days.at(-1)).toMatchObject({ text: '6', off: true })
+    expect(spanCalendar(view, 'week', 'a', '2026-10', clock).rows.find((row) => row.week?.mark === 'b')?.week?.disabled).toBe(false)
+  })
+
+  it('AC-12603.3: 하루 — 쉰 날 · 아직 안 온 날은 흐리고 막힌다', () => {
+    const { rows } = spanCalendar(open('day'), 'day', 'a', '2026-12', clock)
+    const cells = new Map(rows.flatMap((row) => row.days).map((cell) => [cell.value, cell]))
+    expect(cells.get('2026-12-06')).toMatchObject({ disabled: true, off: true, label: '12/6 (일)' })
+    expect(cells.get('2026-12-12')).toMatchObject({ disabled: true, off: true })
+    expect(cells.get('2026-12-11')).toMatchObject({ disabled: false, mark: 'a' })
+    expect(cells.get('2026-12-04')?.mark).toBe('b')
+    expect(rows.every((row) => row.week === null && row.days.length === 7)).toBe(true)
+  })
+
+  it('AC-12603.3: 한 달 — 열두 달 한 해씩 넘기고 2020년 ~ 올해만', () => {
+    const view = open('month')
+    const now = spanCalendar(view, 'month', 'b', '2026-11', clock)
+    expect(now).toMatchObject({ title: '2026년', prev: '2025-11', next: null })
+    expect(now.rows[0]!.days.map((cell) => cell.text)).toHaveLength(12)
+    expect(now.rows[0]!.days.filter((cell) => !cell.disabled)).toHaveLength(11) // 12월은 보는 달
+    expect(spanCalendar(view, 'month', 'a', '2020-05', clock).prev).toBeNull()
+    expect(spanCalendar(view, 'day', 'a', '2020-01', clock).prev).toBeNull()
+  })
+})
+
+describe('REQ-12604 안내 줄', () => {
+  const ALL = { settled: true, now: true, cmp: true }
+  const input = (view: ViewPick, more: Partial<NotesInput> = {}): NotesInput => ({
+    plan: plan(view),
+    reach: ALL,
+    source: 'load',
+    far: false,
+    closed: false,
+    worked: { a: 5, b: 5 },
+    cards: { all: 15, empty: 9 },
+    ...more,
+  })
+  const texts = (view: ViewPick, more: Partial<NotesInput> = {}) => viewNotes(input(view, more)).map((note) => note.text)
+  const wholeWeeks = setA(open('week'), 'week', '2026-11-30', clock)
+
+  it('AC-12604.1: 안 끝난 주 · 달은 며칠까지 세는지 적는다', () => {
+    expect(texts(open('week'))).toEqual(['이번 주는 아직 안 끝나서 두 주 모두 월~금만 세요.'])
+    expect(texts(open('month'))).toEqual(['이번 달은 아직 안 끝나서 두 달 모두 1~11일만 세요.'])
+    expect(texts(wholeWeeks)).toEqual([])
+    const tuesday: SpanClock = { today: '2026-12-08', open: clock.open }
+    const one = viewPlan(setUnit(START_VIEW, 'week', tuesday), tuesday, null)
+    expect(viewNotes(input(START_VIEW, { plan: one })).map((note) => note.text)).toEqual(['이번 주는 아직 안 끝나서 두 주 모두 월요일만 세요.'])
+    const second: SpanClock = { today: '2026-12-02', open: clock.open }
+    const first = viewPlan(setUnit(START_VIEW, 'month', second), second, null)
+    expect(viewNotes(input(START_VIEW, { plan: first })).map((note) => note.text)).toEqual(['이번 달은 아직 안 끝나서 두 달 모두 1일만 세요.'])
+  })
+
+  it('AC-12604.2: 비트 PC에서 한쪽이 이 창에 없으면 불러오기 안내가 어림 시간과 함께 있다', () => {
+    const year = setRel(wholeWeeks, 'week', 'year', clock)
+    const load = { reach: { settled: true, now: true, cmp: false } }
+    expect(texts(year, load)).toEqual(['비교할 주는 아직 이 창에 없어요. [이 기간 불러오기]를 누르면 나머지 비교까지 다 보여요 (30초쯤 걸려요).'])
+    expect(texts(wholeWeeks, load)[0]).toContain('(금방 끝나요)')
+    expect(texts(setB(wholeWeeks, 'week', '2025-03-03', clock), load)[0]).toContain('(1분쯤 걸려요)')
+    expect(texts(wholeWeeks, { reach: { settled: true, now: false, cmp: false } })[0]).toMatch(/^보는 주는 아직 이 창에 없어요\./)
+    expect(texts(setCmp(START_VIEW, 'year'), load)[0]).toMatch(/^비교할 기간은 아직/)
+    expect(needsLoad(input(year, load))).toBe(true)
+    expect(viewNotes(input(year, load))[0]!.tone).toBe('warn')
+  })
+
+  it('AC-12604.2: 읽는 중 · 여러 날 바로 앞에서는 없고, 둘 다 있으면 파란 단추가 아니다', () => {
+    expect(texts(wholeWeeks, { reach: { settled: false, now: false, cmp: false } })).toEqual([])
+    expect(texts(START_VIEW, { reach: { settled: true, now: false, cmp: false } })).toEqual([])
+    expect(needsLoad(input(START_VIEW, { reach: { settled: true, now: false, cmp: false } }))).toBe(false)
+    expect(needsLoad(input(wholeWeeks))).toBe(false)
+    expect(needsLoad(input(wholeWeeks, { source: 'away', reach: { settled: true, now: false, cmp: false } }))).toBe(false)
+  })
+
+  it('AC-12604.2: 너무 먼 상대 · 의사랑은 그 까닭을 적는다', () => {
+    const none = { reach: { settled: true, now: true, cmp: false } }
+    expect(texts(wholeWeeks, { ...none, far: true })).toEqual(['비교할 주가 2년 넘게 떨어져 있어서 날마다 저장된 숫자만 비교해요.'])
+    expect(texts(wholeWeeks, { ...none, source: 'merge' })).toEqual(['비교할 주는 이 창에서 합친 엑셀에 없어요. 엑셀을 더 넣어 합치면 나머지 비교까지 보여요.'])
+  })
+
+  it('AC-12604.3: 안 불러온 컴퓨터 — 빈 카드 수를 세어 적고, 비교할 쪽만 없으면 비교 없이 보인다고 적는다', () => {
+    expect(texts(wholeWeeks, { source: 'away', reach: { settled: true, now: false, cmp: false } })).toEqual([
+      '이 컴퓨터에는 날마다 저장된 숫자만 있어서 이 탭 카드 15개 가운데 9개는 비어 있어요. 비트 컴퓨터에서 [이 기간 불러오기]를 누르면 다 보여요.',
+    ])
+    expect(texts(setA(open('month'), 'month', '2026-11', clock), { source: 'away', reach: { settled: true, now: true, cmp: false } })).toEqual([
+      '비교할 달은 날마다 저장된 숫자만 있어서 비교 없이 보이는 카드가 있어요. 비트 컴퓨터에서 [이 기간 불러오기]를 누르면 다 보여요.',
+    ])
+    expect(texts(wholeWeeks, { source: 'away', reach: { settled: true, now: false, cmp: false }, cards: { all: 12, empty: 0 } })).toEqual([])
+  })
+
+  it('AC-12604.4: 비교할 날이 쉰 날이면 알리고, 불러오라는 말은 하지 않는다', () => {
+    const view = setRel(setA(open('day'), 'day', addDays(REST, 7), clock), 'day', 'week', clock)
+    expect(sideValue(view, 'day', 'b', clock)).toBe(REST)
+    const closed = { closed: true, reach: { settled: true, now: true, cmp: false } }
+    expect(texts(view, closed)).toEqual(['11/3 (화)는 쉰 날이라 비교할 숫자가 없어요. 다른 날을 골라 주세요.'])
+    expect(needsLoad(input(view, closed))).toBe(false)
+  })
+
+  it('AC-12604.5: 진료한 날 수가 다르고 둘 다 1일 이상이면 적는다', () => {
+    const view = setB(wholeWeeks, 'week', '2026-10-05', clock)
+    expect(texts(view, { worked: { a: 6, b: 4 } })).toEqual(['진료한 날이 10/5 주는 4일, 11/30 주는 6일로 달라요.'])
+    expect(texts(view, { worked: { a: 6, b: 0 } })).toEqual([])
+    expect(texts(view, { worked: { a: 6, b: 6 } })).toEqual([])
+    const month = setA(open('month'), 'month', '2026-11', clock)
+    expect(texts(month, { worked: { a: 25, b: 24 } })).toEqual(['진료한 날이 10월은 24일, 11월은 25일로 달라요.'])
+  })
+})

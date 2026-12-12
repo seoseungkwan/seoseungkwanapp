@@ -26,21 +26,25 @@ import type { InjWeekCardInput, InjWeekSavedView } from '@/types/injWeek'
 import type { PickSet } from '@/types/monthOnce'
 import type { DayPayload } from '@/types/payload'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsLoaded } from '@/types/stats'
-import type { BoardPeriod, BoardViewId, GroupPicks } from '@/types/statsBoard'
+import type { BoardCtx, BoardViewId, GroupPicks } from '@/types/statsBoard'
 import { collectAll, type BoardData, type BoardSources } from './board/collect'
 import type { SummarySlice } from './board/collect/summary'
 import { actualSkip, doctorNames, useDocSkip, withPaperNames } from './board/doctorSkip'
 import { setExportSource } from './board/export/download'
 import { GroupEditCard } from './board/GroupEditCard'
 import { useGroupPick } from './board/groupPick'
+import { cardModel } from './board/models'
 import { PeriodLine } from './board/PeriodLine'
-import { boardPeriod, DEFAULT_PICK, periodChoices, savedSales, statsChoiceOf, wantOf, type PeriodPick } from './board/periods'
+import { boardPeriod, periodChoices, savedSales, statsChoiceOf, type PeriodPick } from './board/periods'
 import { codeNamesOf, makeRenderCard, renderValue } from './board/renderCard'
 import { ReportTab, useReport, type ReportControl } from './board/report/ReportTab'
-import { StatsBoard } from './board/StatsBoard'
+import { spanOf, type OwnSources } from './board/sources'
+import { boardItems, StatsBoard } from './board/StatsBoard'
 import { StayCodesContext } from './board/stay/context'
 import { useStayCodes, type StayCodeStore } from './board/stay/useStayCodes'
+import { closedDay, lackOf, tooFar, useBaseAnswers, withBase, workedDays } from './board/useBaseBoard'
 import { boardWithAppts, readExportSources, reportSources, useBoardSources, withYtd } from './board/useBoardSources'
+import { needsLoad, openDays, START_VIEW, viewNotes, viewPlan, type SpanClock, type ViewPick } from './board/viewPick'
 import { doneText, partSave, planLoad, progressText, revenueProgressText, stoppedText, type LoadPlan, type LoadSpan } from './loadPlan'
 import { LoadControls, LoadHints, WorkingLine } from './LoadControls'
 import { lastDayOf } from './periodPick'
@@ -119,11 +123,8 @@ function picksForLoad(): Promise<PickSet | null> {
 const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const clockOf = (date: Date) => CLOCK.format(date)
 
-// 기간 줄 [이 기간 불러오기](AC-10027.7): 지금 보는 기간 불러오기('view')가 함께 덮을 board 기간 + 비교 기간
-function boardCover(period: BoardPeriod): DateRange {
-  const from = period.prev !== null && compareYmd(period.prev.from, period.range.from) < 0 ? period.prev.from : period.range.from
-  return { from, to: period.range.to }
-}
+// 안내 줄이 세는 '이 탭 카드 가운데 빈 카드'(stats-compare AC-12604.3)를 볼 때 거르기: 모든 원장님 · 모든 처방
+const ALL_CARDS: BoardCtx = { doc: null, rx: { kind: 'all' }, cmp: 'prev' }
 
 // 처방별 표는 불러온 끝(오늘)을 넘겨 묻지 않는다(AC-509.4)
 function splitSpan(range: StatsRange): DateRange {
@@ -360,10 +361,17 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 의사랑 의원(병원 정보를 읽었고 emr가 uisarang)이면 비트·파일 불러오기 대신 올리기 칸이다. 읽는 중·실패는 비트 그대로
   const clinic = useClinicProfile()
   const uis = clinic.state === 'ready' && clinic.profile.emr === 'uisarang'
-  // 고른 기간(처음 최근 30일, 시안과 다른 것 11). 지금 불러오기 기간 · 저장 숫자 읽기는 같은 날을 가리키는 StatsChoice로 바꿔 쓴다
-  const [pick, setPick] = useState<PeriodPick>(DEFAULT_PICK)
-  const choice = useMemo(() => statsChoiceOf(pick, today), [pick, today])
+  // 얼마씩 볼지 · 보는 쪽 · 비교할 쪽(spec stats-compare, 처음은 여러 날 · 최근 30일 · 바로 앞). 저장하지 않는다(AC-12612.1).
+  // 쉰 날은 12달 날 숫자와 병원 진료시간으로 안다. 날 숫자를 새로 저장하면(data.revision) 12달도 다시 읽는다
+  const [picked, setPicked] = useState<ViewPick>(START_VIEW)
+  const [wideRevision, setWideRevision] = useState(0)
+  const wide = useWideDays(today, wideRevision)
+  const hours = clinic.state === 'ready' ? clinic.profile.hours : null
+  const clock = useMemo<SpanClock>(() => ({ today, open: openDays(wide.days, hours) }), [today, wide.days, hours])
+  // 지금 불러오기 기간 · 저장 숫자 읽기는 같은 날을 가리키는 고르기(choice)로 바꿔 쓴다
+  const { choice, want } = useMemo(() => viewPlan(picked, clock, null), [picked, clock])
   const data = useStatsData(choice, today)
+  if (data.revision !== wideRevision) setWideRevision(data.revision)
   const { todayDone } = data
   const range = useMemo(() => rangeOf(today, choice, todayDone), [today, choice, todayDone])
   const lastDay = lastDayOf(today, todayDone)
@@ -381,7 +389,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const doctorLines = useDoctorLines(DOCTOR_LINE_STORE)
   const linesAsked = doctorLines.asked
   const calendar = useStatsCalendar(today)
-  const wide = useWideDays(today, data.revision)
   const [revenueSyncs, setRevenueSyncs] = useState(0) // 비트 매출 읽기(sync)가 끝난 횟수(AC-6102.6)
   const goals = useStatsGoals(today, data.revision + revenueSyncs)
   const uisPeriods = useUisPeriods(uis ? range.current : null, data.revision) ?? UIS_READING
@@ -429,7 +436,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   // 비트 PC도 이 창에서 불러온 뒤에는 읽는다(AC-10027.3): 12달 board 줄(작은 그림 · '저장본에 있는 달') · Worker 답이 null인 기간의 저장본 합계에만 쓴다
   const snapOn = (unloadable || loadable) && !uis && loads === 0 && clinic.state === 'ready'
   const snapBit = loads > 0 && !uis && !readOnly
-  const want = useMemo(() => wantOf(pick, today), [pick, today])
   // 비트 PC에서 불러오면 snapBit가 이어받아 켜짐이 그대로라 다시 읽지 않는다(AC-10040.3)
   const snap = useSavedSnapshot(snapOn || snapBit, want, today)
   const snapKey = snap.kind === 'done' && snap.key.kind === 'ready' ? snap.key : null
@@ -438,21 +444,35 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const snapMonths = snap.kind === 'done' ? (snap.months ?? NO_MONTHS) : NO_MONTHS
   // 기간 줄 칩: 저장본으로 그리면 저장 시각(AC-10003.3)
   const savedAt = loads === 0 && snapReady !== null ? snapReady.updatedAt : null
-  const period = useMemo(() => boardPeriod(pick, { today, savedAt }), [pick, today, savedAt])
+  const plan = useMemo(() => viewPlan(picked, clock, savedAt), [picked, clock, savedAt])
+  const { period, base } = plan
   // 매출도 기간 글과 같은 날까지만 센다(saved-first AC-12701.5): 저장본 최근 12달 · 올해 누적은 지난달 말일에 끝난다
-  const sales = useMemo(() => (savedAt === null ? { range, lastDay } : savedSales(pick, period)), [savedAt, range, lastDay, pick, period])
+  // 비교할 쪽을 골랐으면 두 쪽 다 끝난 날이라 고른 범위 그대로다
+  const sales = useMemo(() => (savedAt === null || base !== null ? { range, lastDay } : savedSales(picked.pick, period)), [savedAt, base, range, lastDay, picked.pick, period])
   // 비트 PC가 아니면(확장 없음·휴대폰·연결 전) call이 없어 저장된 매출만 읽는다(AC-4108.7)
   const revenue = useStatsRevenue({ range: sales.range, today, lastDay: sales.lastDay, call: state === 'ready' ? revenueDays : null, helperVersion })
+  // 비교할 쪽(하루 · 한 주 · 한 달) 매출: 그 기간을 보는 쪽으로 골랐을 때와 같은 읽기(stats-compare AC-12607.1)
+  const pair = base?.pair === true
+  const baseChoice = base?.choice ?? choice
+  const baseRange = useMemo(() => rangeOf(today, baseChoice, false), [today, baseChoice])
+  const baseSales = useStatsRevenue({ range: baseRange, today, lastDay, call: null, helperVersion, enabled: pair })
   // 저절로 올리기가 새로 저장하면 저장본(useSavedSnapshot)과 함께 날 숫자 · 매출도 앞 숫자를 보인 채 다시 읽어 같은 날까지 보인다(saved-first AC-12702.3)
   const rereadDays = data.reread
   const refreshSales = revenue.refresh
+  const refreshBase = baseSales.refresh
   useEffect(() => {
     if (!snapOn) return
     return onSnapshotsSaved(() => {
       rereadDays()
       refreshSales()
+      refreshBase()
     })
-  }, [snapOn, rereadDays, refreshSales])
+  }, [snapOn, rereadDays, refreshSales, refreshBase])
+  // 새로 저장했거나(날 숫자 · 의사랑 합치기) 비트 매출 읽기가 끝나면 비교할 쪽 매출도 앞 숫자를 보인 채 다시 읽는다
+  const salesTurn = data.revision + revenueSyncs
+  useEffect(() => {
+    if (salesTurn > 0) refreshBase()
+  }, [salesTurn, refreshBase])
   // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
   // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
   // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
@@ -555,7 +575,14 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     return uisBoard === null || uisNumbers === null ? saved : uisRevenueShown(saved, uisNumbers, { view: period.range, lastDay })
   }, [revenue.state, revenue.days, revenue.codes, revenue.monthCodes, revenue.noDayCodes, uisBoard, uisNumbers, period.range, lastDay])
   const sunapShown = useMemo(() => ({ closed: sunap.closed, groups: sunap.groups, onReread: sunap.reread }), [sunap.closed, sunap.groups, sunap.reread])
-  const { sources, data: boardData, fromSaved } = useBoardSources({
+  // 비교할 쪽 합계 · 비트 칸(stats-compare REQ-12607): 이 창 자료면 같은 Worker에 그 기간으로 한 번 더 묻고, 아니면 그 달 저장본
+  const baseAnswers = useBaseAnswers({ base, today, loads, board: boardAsk, sections, split, sunapDefs, lines: linesAsked, snapOn, months: snapMonths })
+  const { totals: baseTotals, saved: baseSaved } = baseAnswers
+  const against = useMemo(
+    () => (base === null ? undefined : { askPrev: plan.askPrev, savedPrev: plan.savedPrev, totals: baseTotals, saved: baseSaved }),
+    [base, plan.askPrev, plan.savedPrev, baseTotals, baseSaved],
+  )
+  const { sources, data: mainData, fromSaved, has, settled: mainSettled } = useBoardSources({
     period,
     hospitalName,
     profile: clinic,
@@ -581,7 +608,46 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     own: !readOnly,
     peerKey: want.kind === 'key' ? want.key : null,
     uis: uisBoard,
+    against,
   })
+  // 비교할 쪽을 붙인 화면 자료(stats-compare design.md §5 · §7). 보고 탭 · 받는 HTML에는 붙이지 않은 mainData · sources만 준다(AC-12611.1 · AC-12611.2)
+  const source = uis ? 'merge' : loadable ? 'load' : 'away'
+  const known = clinic.state !== 'loading' && (uis || loadable || unloadable) // 이 기기에서 불러올 수 있는지 정해짐
+  const baseDay = plan.unit === 'day' ? (plan.sides?.b.value ?? null) : null
+  const dayInput = data.reading ? null : data.input
+  const closed = baseDay !== null && closedDay(baseDay, dayInput, clock.open)
+  const far = useMemo(() => tooFar(today, range, plan), [today, range, plan])
+  const baseReady = known && !data.reading && baseAnswers.settled
+  const lack = lackOf({ closed, settled: baseReady && baseSales.state !== 'reading', has: baseTotals !== null, far, source })
+  const baseUis = useMemo(() => (uis && base !== null ? uisBoardOf(uisNumbers, { loads, period: base.period, lastDay }) : null), [uis, base, uisNumbers, loads, lastDay])
+  const { state: baseSalesState, days: baseDays, codes: baseCodes, monthCodes: baseMonthCodes, noDayCodes: baseNoDayCodes } = baseSales
+  const boardData = useMemo(() => {
+    if (!pair || base === null) return mainData
+    const read = { state: baseSalesState, days: baseDays, codes: baseCodes, monthCodes: baseMonthCodes, noDayCodes: baseNoDayCodes }
+    const shown = baseUis === null || uisNumbers === null ? read : uisRevenueShown(read, uisNumbers, { view: base.period.range, lastDay })
+    const own: OwnSources = {
+      totals: baseTotals,
+      revenue:
+        baseSalesState === 'ready'
+          ? { range: baseRange, lastDay, days: shown.days, codes: shown.codes, monthCodes: shown.monthCodes, groups: groups.state === 'ready' ? groups.groups : groups.state, noDayCodes: shown.noDayCodes }
+          : null,
+      uis: baseUis,
+      bit: baseAnswers.bit,
+      checks: baseAnswers.checks,
+      split: baseAnswers.split,
+      lines: baseAnswers.lines,
+    }
+    return withBase(mainData, sources, plan, own, lack)
+  }, [pair, base, mainData, sources, plan, lack, baseSalesState, baseDays, baseCodes, baseMonthCodes, baseNoDayCodes, baseUis, uisNumbers, baseTotals, baseRange, lastDay, groups, baseAnswers])
+  // 안내 줄(stats-compare REQ-12604)과 파란 [이 기간 불러오기](AC-12603.4)
+  const reach = { settled: baseReady && (loads > 0 ? mainSettled : !snapOn || snap.kind === 'done' || snap.kind === 'fail'), now: has, cmp: baseTotals !== null }
+  const cards = useMemo(() => {
+    if (!pair || has || source !== 'away' || view === 'report') return { all: 0, empty: 0 }
+    const items = boardItems(view, boardData)
+    return { all: items.length, empty: items.filter((item) => cardModel(item, boardData, ALL_CARDS).kind === 'empty').length }
+  }, [pair, has, source, view, boardData])
+  const worked = plan.sides === null ? { a: 0, b: 0 } : { a: workedDays(sources.days, plan.sides.a.range), b: workedDays(sources.days, plan.sides.b.range) }
+  const notes = viewNotes({ plan, reach, source, far, closed, worked, cards })
   const renderCard = useMemo(
     () => makeRenderCard({ data: boardData, items: report.state.items, onReport: readOnly ? undefined : report.toggle, readOnly, onToast: say }),
     [boardData, report.state.items, report.toggle, readOnly, say],
@@ -604,11 +670,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
 
   // 받는 HTML 기간(AC-10027.2): [HTML로 받기]를 누를 때 보는 기간 자료 · 보고 기간 자료 · 저장본 기간(최근 30일 · 달마다 · 올해 누적)과 코드 이름을 준다.
   // 화면이 내려가면 푼다. 합계 · 숫자만 담는다(환자 줄 없음)
-  const exportRef = useRef<{ main: BoardSources; data: BoardData; report: BoardSources | null }>({ main: sources, data: boardData, report: null })
+  const exportRef = useRef<{ main: BoardSources; data: BoardData; report: BoardSources | null }>({ main: sources, data: mainData, report: null })
   useEffect(() => {
     exportRef.current.main = sources
-    exportRef.current.data = boardData
-  }, [sources, boardData])
+    exportRef.current.data = mainData
+  }, [sources, mainData])
   const takeReportSources = useCallback((next: BoardSources | null) => {
     exportRef.current.report = next
   }, [])
@@ -724,7 +790,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
 
   // 지금 보는 기간('view')은 고른 board 기간 + 비교 기간도 덮는다(AC-10027.7)
   const loadFromBit = (closeToday: boolean, span: LoadSpan) => {
-    const plan = planLoad(today, range, span, boardCover(period))
+    const plan = planLoad(today, range, span, spanOf(period))
     void runJob('bit', async () => {
       if (await readParts(plan, 0, closeToday, lastDayOf(today, closeToday))) await syncRevenue(plan.whole, closeToday)
     })
@@ -763,7 +829,9 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
   const partLine = partAt === null ? null : progressText(partAt.plan, partAt.at)
   const revenueFailure = revenue.failure !== null && revenue.failure !== revenueHidden ? revenue.failure : null
   // 불러올 수 있는 비트 PC는 저장본 상자 대신 카드마다 있는 [이 기간 불러오기] 글이 맡는다(saved-first AC-12701.2)
-  const snapNote = snapOn && unloadable ? snapNoteOf(snap) : null
+  // 하루 · 한 주 · 한 달이면 저장본에 없는 기간은 안내 줄이 말하므로 읽기 실패만 상자로 보인다(stats-compare REQ-12604)
+  const snapKind = snapOn && unloadable ? snapNoteOf(snap) : null
+  const snapNote = pair && snapKind !== 'fail' ? null : snapKind
   // 의사랑이 이 창에서 합쳐 통계 메모리에 줄이 있으면(loads > 0) 빈 글은 없다
   const showEmpty = input !== null && !reading && !readFailed && !saved && snapReady === null && !(uis && loads > 0)
   const loadRow = !uis && !readOnly
@@ -785,13 +853,17 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       <h1 className="text-title font-semibold text-ink">통계</h1>
       {/* 비트 PC(도우미 준비 · 보는 중 아님 · 의사랑 아님)면 칩 뒤 [이 기간 불러오기] = 불러오기 줄 단추와 같은 일(AC-10027.7) */}
       <PeriodLine
+        view={picked}
+        onView={setPicked}
+        clock={clock}
         period={linePeriod}
         choices={choices}
-        onPick={setPick}
         loadedAt={!uis && loads > 0 ? loadedAt : null}
         canLoad={loadable}
         loading={job === 'bit'}
         onLoad={() => loadFromBit(closeToday, 'view')}
+        need={needsLoad({ plan, reach, source, closed })}
+        notes={notes}
         status={uis ? uisMergeItem({ state: uisCaps.state, missing: uisCaps.missing, mergedAt: uisMerged.mergedAt }) : null}
       />
       {loadRow && (
@@ -813,7 +885,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
           />
           {state === 'ready' && (
             <div className="mt-3 border-t border-st-line pt-3">
-              <LoadHints today={today} range={range} closeToday={closeToday} cover={boardCover(period)} />
+              <LoadHints today={today} range={range} closeToday={closeToday} cover={spanOf(period)} />
             </div>
           )}
         </section>
@@ -920,7 +992,7 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
             <ReportPane
               report={report}
               main={sources}
-              ytd={boardData.slices.summary.ytd}
+              ytd={mainData.slices.summary.ytd}
               savedAt={savedAt}
               months={snapMonths}
               loads={loads}

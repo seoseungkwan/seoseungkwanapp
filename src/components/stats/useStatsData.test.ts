@@ -5,7 +5,7 @@ import { isCovered } from '@/lib/analytics/coverage'
 import { readCoverage, readDays, readMonths, saveStats } from '@/lib/storage/stats'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
-import type { StatsChoice } from './periodPick'
+import type { StatsChoice, StatsView } from './periodPick'
 import { useStatsData, type SaveInput } from './useStatsData'
 import { rangeOf, statsRange, type StatsPeriod } from './view'
 
@@ -656,5 +656,29 @@ describe('REQ-1706 고른 기간 읽기', () => {
     act(() => view.result.current.reread())
     await settled(view)
     expect(view.result.current.coveredTo).toBeNull()
+  })
+})
+
+// 독립 검토(stats-compare): 최근 30일 재방문(28)은 30일이 지난 신환으로 세서, 작년과 볼 때 그 신환의 작년 같은 날짜도 있어야 한다
+describe('AC-12610.3 비교할 쪽을 고른 최근 30일', () => {
+  const YEAR = { from: '2025-10-15', to: '2025-11-13', name: '작년 같은 때' }
+  const read30 = async (choice: StatsView) => {
+    const view = renderHook(() => useStatsData(choice, TODAY))
+    await settled(view)
+    return view
+  }
+
+  it('AC-12610.3: 30일이 지난 신환 묶음의 작년 같은 날짜도 읽는다', async () => {
+    answers({ '2025-09-14': read([day('2025-09-20')]), [R30.current.from]: read([day('2026-11-01')]) })
+    const view = await read30({ kind: 'against', of: '30d', base: YEAR })
+    expect(R30.finishedCohort).toEqual({ from: '2026-09-14', to: '2026-10-13' })
+    expect(readRanges()).toEqual([{ from: R30.current.from, to: R30.current.to }, { from: YEAR.from, to: YEAR.to }, { from: '2025-09-14', to: '2025-10-13' }])
+    expect(view.result.current.input?.days.map((row) => row.day)).toContain('2025-09-20')
+  })
+
+  it('AC-12610.3: 30일이 아닌 기간은 두 쪽만 읽는다', async () => {
+    answers({ [R7.current.from]: read([day('2026-11-10')]) })
+    await read30({ kind: 'against', of: '7d', base: YEAR })
+    expect(readRanges()).toHaveLength(2)
   })
 })

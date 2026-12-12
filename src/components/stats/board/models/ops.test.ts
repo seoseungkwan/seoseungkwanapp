@@ -355,6 +355,31 @@ describe("AC-10026.1 원장님 열쇠 'd:' + 코드", () => {
   })
 })
 
+describe('AC-12606.2 비교할 쪽 저장본이 싣지 않은 처방 접수(stats-compare)', () => {
+  // 저장본 합계는 접수 많은 코드만 싣는다. 비교 칸을 바꿔 끼울 때 모르는 코드는 열쇠를 빼므로 0건이 아니라 '모름'이다
+  const prev = SLICE.prevVisits!
+  const without = (map: Record<string, number>, key: string) => Object.fromEntries(Object.entries(map).filter(([one]) => one !== key))
+  const KEY = 'code:MM042'
+
+  it('AC-12606.2: 비교 접수에 그 처방 열쇠가 없으면 ▲▼와 비교 글을 내지 않는다(0건과 견주지 않는다)', () => {
+    const unknown = data({ prevVisits: { ...prev, byRx: without(prev.byRx, KEY), byDocRx: {} } })
+    for (const ctx of [{ ...ALL, rx: DOC_CODE.rx }, DOC_CODE]) {
+      const model = ok('c69', unknown, ctx)
+      expect(model.num).not.toBeNull()
+      expect(model.delta).toBeNull()
+      expect(model.compare).toBeNull()
+    }
+  })
+
+  it('AC-12606.2: 처방 합은 아는데 원장님 줄만 없으면 그 원장님 0건인지 모르는지 합으로 가른다', () => {
+    const full = { ...prev, all: { ...prev.all, n: 100 }, byDoc: { 'd:01': { ...prev.all, n: 60 }, 'd:02': { ...prev.all, n: 40 } } }
+    const zero = data({ prevVisits: { ...full, byRx: { ...prev.byRx, [KEY]: 8 }, byDocRx: { 'd:02': { [KEY]: 8 } } } })
+    const unknown = data({ prevVisits: { ...full, byRx: { ...prev.byRx, [KEY]: 8 }, byDocRx: { 'd:02': { [KEY]: 5 } } } })
+    expect(ok('c69', zero, DOC_CODE).delta).not.toBeNull()
+    expect(ok('c69', unknown, DOC_CODE).delta).toBeNull()
+  })
+})
+
 describe('AC-10034.3 운영·예약 안내 글(§19-C)', () => {
   const LOCAL = '환자 한 명 한 명의 기록은 병원 PC 밖에 두지 않아서, 비트가 깔린 PC에서 불러온 화면에서만 볼 수 있어요.'
   const textOf = (got: CardModel) => (got.kind === 'empty' ? got.note.text : `(${got.kind})`)

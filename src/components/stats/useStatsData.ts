@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isCovered, mergeRanges } from '@/lib/analytics/coverage'
-import { compareYmd } from '@/lib/analytics/dates'
+import { addMonthsToDay, compareYmd } from '@/lib/analytics/dates'
 import { readCoverage, readDays, saveStats, type StatsSource } from '@/lib/storage/stats'
 import type { DateRange } from '@/types/dates'
 import type { DayPayload } from '@/types/payload'
-import type { StatsChoice } from './periodPick'
+import type { StatsView } from './periodPick'
 import { rangeOf, readSpan, statsRange, type StatsInput, type StatsRange } from './view'
 
 // 저장된 통계 숫자 읽기·저장 (stats REQ-514, design.md TASK-14). 숫자는 React 상태에만 둔다(AC-514.9).
@@ -20,7 +20,7 @@ export type SavedLatest = Awaited<ReturnType<typeof readDays>>['latest']
 
 type Stored = {
   key: string // 어느 기간·어느 읽기의 답인지
-  choice: StatsChoice
+  choice: StatsView
   read: StatsRange // 읽은 범위(rangeOf(today, choice, true))
   days: DayPayload[]
   covered: DateRange[] // readCoverage가 준 덮은 기간(자르지 않음)
@@ -32,19 +32,26 @@ type Stored = {
 const spanOf = ({ from, to }: DateRange): DateRange => ({ from, to })
 
 // 고른 것의 글자 열쇠. 같은 값을 새로 만들어 넘겨도 다시 읽지 않는다(AC-1706.2)
-const keyOf = (choice: StatsChoice) => JSON.stringify(choice)
-const choiceOf = (key: string) => JSON.parse(key) as StatsChoice
+const keyOf = (choice: StatsView) => JSON.stringify(choice)
+const choiceOf = (key: string) => JSON.parse(key) as StatsView
+
+// 최근 30일을 작년과 볼 때 재방문(28)이 견줄 신환: 30일이 지난 신환 묶음의 작년 같은 날짜(stats-compare AC-12610.3, collect/retention.ts와 같은 날)
+const yearCohort = ({ against, finishedCohort }: StatsRange): DateRange[] =>
+  against !== true || finishedCohort === null ? [] : [{ from: addMonthsToDay(finishedCohort.from, -12), to: addMonthsToDay(finishedCohort.to, -12) }]
 
 // readDays를 부르는 범위: current·previous·lastYear(있으면)
-const readSpans = (range: StatsRange): DateRange[] => [range.current, range.previous, ...(range.lastYear === null ? [] : [range.lastYear])].map(spanOf)
+const readSpans = (range: StatsRange): DateRange[] => [range.current, range.previous, ...(range.lastYear === null ? [] : [range.lastYear]), ...yearCohort(range)].map(spanOf)
+
+// 읽은 줄이 있는 조각만 덮은 기간으로 남기는 기간: 고른 기간 · 비교할 쪽을 고른 기간(두 쪽 사이를 읽지 않는다)
+const cutsCover = (range: StatsRange) => range.period === null || range.against === true
 
 // readCoverage 범위. 빠른 단추는 지금과 같고(비교 첫날 ~ current 끝), 고른 기간은 가장 앞 비교 첫날 ~ 오늘이다(AC-1706.1)
-const coverSpan = (range: StatsRange, today: string): DateRange => (range.period === null ? { from: readSpan(range).from, to: today } : readSpan(range))
+const coverSpan = (range: StatsRange, today: string): DateRange => (cutsCover(range) ? { from: readSpan(range).from, to: today } : readSpan(range))
 
 // 고른 기간의 덮은 기간은 세 읽기 범위와 겹치는 조각만 남긴다. 그 사이는 줄을 읽지 않아 '덮었는데 줄 없음 = 휴진'으로 보이면 안 된다.
 // 빠른 단추는 자르지 않는다(지금과 같다)
 function clipCovered(covered: readonly DateRange[], read: StatsRange): DateRange[] {
-  if (read.period !== null) return [...covered]
+  if (!cutsCover(read)) return [...covered]
   const pieces = readSpans(read).flatMap((span) =>
     covered.flatMap((part) => {
       const from = compareYmd(part.from, span.from) >= 0 ? part.from : span.from
@@ -67,7 +74,7 @@ function laterOf(a: SavedLatest, b: SavedLatest): SavedLatest {
 
 // 고른 기간과 비교 기간만 읽어 그린다. 그곳에 줄이 없을 때만 화면이 읽는 가장 넓은 범위(최근 12개월 + 작년)를 한 번 더 봐서
 // '아직 저장된 통계가 없어요'와 '이 기간 자료가 없어요'를 가른다. 이 읽기의 줄은 그리지 않고 fromFile·latest에도 넣지 않는다(읽은 기간의 값이 아니다)
-async function readStored(key: string, choice: StatsChoice, today: string, knownSaved: boolean): Promise<Stored> {
+async function readStored(key: string, choice: StatsView, today: string, knownSaved: boolean): Promise<Stored> {
   const read = rangeOf(today, choice, true)
   const [covered, ...answers] = await Promise.all([readCoverage(coverSpan(read, today)), ...readSpans(read).map((span) => readDays(span))])
   // 앞의 읽기(작년·바로 전)를 먼저 둔다(지금처럼 비교 기간 줄 다음에 고른 기간 줄)
@@ -122,7 +129,7 @@ export type StatsData = {
 }
 
 // choice = 빠른 단추(글자) 또는 고른 기간. 다시 읽는 열쇠는 고른 것이다(todayDone이 아니다)
-export function useStatsData(choice: StatsChoice, today: string): StatsData {
+export function useStatsData(choice: StatsView, today: string): StatsData {
   const [attempt, setAttempt] = useState(0)
   const [stored, setStored] = useState<Stored | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)

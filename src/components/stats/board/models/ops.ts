@@ -121,14 +121,24 @@ function filtered(data: BoardData, slice: OpsSlice, ctx: BoardCtx): Cells | 'dim
   return doc === null ? fromHour(visits.byRx[key]) : fromHour(visits.byDocRx[doc]?.[key])
 }
 
-/** 거르기에 맞는 비교 기간 접수 건(비교 합계가 없으면 null) */
+/**
+ * 거르기에 맞는 비교 기간 접수 건(비교 합계가 없으면 null). 저장본의 비교 칸은 모르는 처방 열쇠를 뺀다(analytics/board/rebase.ts) →
+ * 처방 열쇠가 없으면 모름이고, 원장님 줄만 없으면 다른 원장님 줄과 원장님 없는 접수로 그 처방 합이 안 찰 때 모름이다(stats-compare AC-12606.2)
+ */
 function filteredPrev(slice: OpsSlice, ctx: BoardCtx): number | null {
   const prev = slice.prevVisits
   if (prev === null) return null
   const key = rxKeyOf(ctx)
   const doc = docOf(ctx)
   if (key === null) return doc === null ? prev.all.n : (prev.byDoc[doc]?.n ?? 0)
-  return doc === null ? (prev.byRx[key] ?? 0) : (prev.byDocRx[doc]?.[key] ?? 0)
+  const total = prev.byRx[key]
+  if (total === undefined) return slice.visits?.byRx[key] === undefined ? 0 : null
+  if (doc === null) return total
+  const mine = prev.byDocRx[doc]?.[key]
+  if (mine !== undefined) return mine
+  const told = sum(Object.values(prev.byDocRx).map((inner) => inner[key] ?? 0))
+  const noDoctor = prev.all.n - sum(Object.values(prev.byDoc).map((one) => one.n))
+  return told + noDoctor < total ? null : 0
 }
 
 const sum = (values: readonly number[]) => values.reduce((total, n) => total + n, 0)

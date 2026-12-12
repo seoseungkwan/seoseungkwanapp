@@ -69,10 +69,14 @@ export type TableModel = {
 }
 export type Viz =
   | { kind: 'spark'; values: (number | null)[]; partialLast: boolean }
-  | { kind: 'bars'; labels: string[]; values: (number | null)[]; unit: NumUnit; partialLast: boolean; color?: string }
-  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number }[]; keepNames?: boolean } // keepNames = 좁을 때 이름을 끊지 않음(AC-10049.6)
+  // prev = 비교할 쪽 값(labels와 같은 자리, 회색 막대) · 범례 이름(spec stats-compare REQ-12609)
+  | { kind: 'bars'; labels: string[]; values: (number | null)[]; unit: NumUnit; partialLast: boolean; color?: string; prev?: { name: string; nowName: string; values: (number | null)[] } }
+  // keepNames = 좁을 때 이름을 끊지 않음(AC-10049.6). pairNames · 줄 prev = 비교할 쪽(줄 아래 얇은 회색 막대, 그쪽에 없는 이름은 null, stats-compare)
+  | { kind: 'hbars'; rows: { label: string; value: number; text: string; max?: number; prev?: { value: number; text: string } | null }[]; keepNames?: boolean; pairNames?: [prev: string, now: string] }
   | { kind: 'lines'; labels: string[]; series: { name: string; values: (number | null)[] }[]; unit: NumUnit }
-  | { kind: 'stack'; labels: string[]; series: { name: string; values: number[] }[] }
+  | { kind: 'stack'; labels: string[]; series: { name: string; values: number[] }[]; prev?: { name: string; values: (number | null)[] } } // prev = 비교할 쪽 합계(회색 하나)
+  // 두 줄 막대(stats-compare AC-12609.1): [비교할 쪽, 보는 쪽] 차례. value null = 비교할 값 없음('–'). wide · parts · legend = 카드 폭 두 줄(c19 하루: 줄을 종류로 나눔)
+  | { kind: 'pair'; rows: { name: string; value: number | null; text: string; parts?: number[] }[]; wide?: true; legend?: string[] }
   | { kind: 'donut'; parts: { name: string; value: number }[] }
   | { kind: 'heat'; rows: string[]; cols: string[]; cells: (number | null)[][]; unit: NumUnit; docRows?: boolean } // docRows = 줄 머리가 원장님 이름(AC-10049.5)
   | { kind: 'table'; table: TableModel; sortable: boolean; expandable: boolean; clickRows: boolean }
@@ -123,6 +127,10 @@ export type BoardPeriod = {
   partial: boolean
   savedAt: string | null
   today: string
+  /** 하루 · 한 주 · 한 달로 볼 때(spec stats-compare): prev가 고른 상대이고 카드가 두 쪽을 나란히 보인다 */
+  span?: 'day' | 'week' | 'month'
+  /** 여러 날을 '작년 같은 때'와 볼 때: prev가 작년 같은 날짜다 */
+  vs?: 'year'
 }
 
 // ── 새 서버 표(design.md §6) — 칸 이름은 앱 모양(camelCase), DB 칸으로 바꾸는 것은 저장 모듈만 ──

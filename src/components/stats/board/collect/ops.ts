@@ -3,7 +3,7 @@ import { rxCatalog } from '@/components/stats/rxPickView'
 import type { RxLine } from '@/components/stats/view'
 import type { OpsAppts, OpsPrevVisits, OpsVisits } from '@/lib/analytics/board/ops'
 import type { StayTotals } from '@/lib/analytics/board/stays'
-import { addMonths, compareYmd, eachDay, monthOf, weekdayOf } from '@/lib/analytics/dates'
+import { addMonths, addMonthsToDay, compareYmd, eachDay, monthOf, monthRange, weekdayOf } from '@/lib/analytics/dates'
 import { holidayEffect, type HolidayRow } from '@/lib/analytics/holidayEffect'
 import { foldHours, foldWindow, VISIT_HOURS } from '@/lib/analytics/visitHours'
 import { monthTrend, rateSummary } from '@/lib/calendar/counts'
@@ -140,6 +140,21 @@ function perStaffOf(src: BoardSources, heat: VisitHours | null, schedule: WorkSc
   return { hours: folded.hours, values }
 }
 
+/**
+ * 기간이 정해진 카드(71 · 77)가 쓸 날. 비교할 쪽을 고르면(specs/stats-compare) 12달보다 앞의 며칠도 읽어, 그대로 두면 며칠 합이 한 달로 보인다
+ * → 고른 기간이면 최근 12달과, months를 주면 두 쪽이 통째로 읽은 옛 달만 남긴다. 고르지 않았으면 그대로다
+ */
+function steadyDays({ period }: BoardSources, days: SavedDays, months = false): SavedDays {
+  if (period.span === undefined && period.vs === undefined) return days
+  const first = addMonthsToDay(period.today, -12)
+  const read = [period.range, period.prev]
+  const whole = (day: string) => {
+    const { from, to } = monthRange(monthOf(day))
+    return read.some((span) => span !== null && compareYmd(span.from, from) <= 0 && compareYmd(span.to, to) >= 0)
+  }
+  return days.filter((row) => compareYmd(row.day, first) >= 0 || (months && whole(row.day)))
+}
+
 /** 77 최근 3해 달별 내원 합 */
 function seasonOf(src: BoardSources, days: SavedDays): OpsSeason {
   const year = Number(src.period.today.slice(0, 4))
@@ -208,9 +223,9 @@ export function collectOps(src: BoardSources): OpsSlice {
     visits: ops?.arrivals ?? null,
     prevVisits: ops?.prevArrivals ?? null,
     perStaff: perStaffOf(src, heat, src.schedule),
-    season: days === null ? null : seasonOf(src, days),
+    season: days === null ? null : seasonOf(src, steadyDays(src, days, true)),
     seasonBy: seasonByOf(src),
-    holiday: days === null ? null : holidayEffect({ today: src.period.today, days }),
+    holiday: days === null ? null : holidayEffect({ today: src.period.today, days: steadyDays(src, days) }),
     calendar: calendarOf(src),
     appts: ops?.appts ?? null,
     prevAppts: ops?.prevAppts ?? null,

@@ -2160,3 +2160,47 @@ describe('AC-4412.1·AC-4412.2·AC-4412.3 환자 카드 셈', () => {
     })
   })
 })
+
+// ── stats-compare: 비교할 쪽을 고른 기간(StatsAgainst) ──────────
+describe('AC-12605.1 · AC-12605.2 비교할 쪽을 고른 기간의 범위', () => {
+  const DAY = '2026-12-12'
+  const week = { kind: 'custom' as const, unit: 'day' as const, from: '2026-12-07', to: '2026-12-11' }
+
+  it('AC-12605.1: 보는 기간은 그대로, 바로 앞 자리에 고른 상대가 들고 작년 비교는 없다', () => {
+    const range = rangeOf(DAY, { kind: 'against', of: week, base: { from: '2026-10-19', to: '2026-10-23', name: '10/19 주' } }, false)
+    const own = rangeOf(DAY, week, false)
+    expect(range.current).toEqual(own.current)
+    expect(range).toMatchObject({ period: null, grain: 'day', bucket: own.bucket, against: true, lastYear: null })
+    expect(range.previous).toMatchObject({ from: '2026-10-19', to: '2026-10-23', name: '10/19 주', why: '10/19 주' })
+    expect(readSpan(range)).toEqual({ from: '2026-10-19', to: '2026-12-11' })
+  })
+
+  it('AC-12605.1: 비교할 쪽이 보는 쪽보다 뒤여도 두 쪽이 다 든다', () => {
+    const range = rangeOf(DAY, { kind: 'against', of: { kind: 'month', unit: 'day', month: '2026-08' }, base: { from: '2026-11-01', to: '2026-11-30', name: '11월' } }, false)
+    expect(readSpan(range)).toEqual({ from: '2026-08-01', to: '2026-11-30' })
+    expect(range.load).toEqual({ from: '2026-08-01', to: DAY })
+  })
+
+  it('AC-12605.2: 불러올 범위는 두 쪽 가운데 앞 쪽이 든 달 1일부터다(작년은 작년을 골랐을 때만)', () => {
+    const month = { kind: 'month' as const, unit: 'day' as const, month: '2026-11' }
+    expect(rangeOf(DAY, month, false).load.from).toBe('2025-11-01')
+    expect(rangeOf(DAY, { kind: 'against', of: month, base: { from: '2026-10-01', to: '2026-10-31', name: '10월' } }, false).load).toEqual({ from: '2026-10-01', to: DAY })
+    expect(rangeOf(DAY, { kind: 'against', of: month, base: { from: '2025-11-01', to: '2025-11-30', name: '2025년 11월' } }, false).load.from).toBe('2025-11-01')
+  })
+
+  it('AC-12605.1: 최근 30일을 작년 같은 때와 견줘도 30일이 지난 신환 묶음 자리는 그대로다', () => {
+    const range = rangeOf(DAY, { kind: 'against', of: '30d', base: { from: '2025-11-12', to: '2025-12-11', name: '작년 같은 때' } }, false)
+    expect(range.period).toBe('30d')
+    expect(range.finishedCohort).toEqual(statsRange(DAY, '30d').finishedCohort)
+  })
+
+  it('AC-12605.3: 지금 쓰는 기간의 읽을 범위는 값이 같다', () => {
+    const picks: StatsChoice[] = ['7d', '30d', '90d', '12m', week, { kind: 'month', unit: 'day', month: '2026-12' }, { kind: 'month', unit: 'day', month: '2026-10' }, { kind: 'year', year: '2026' }]
+    for (const pick of picks) {
+      const range = rangeOf(DAY, pick, false)
+      const first = range.lastYear !== null && range.lastYear.from < range.previous.from ? range.lastYear.from : range.previous.from
+      expect(readSpan(range)).toEqual({ from: first, to: range.current.to })
+      expect(range.against).toBeUndefined()
+    }
+  })
+})

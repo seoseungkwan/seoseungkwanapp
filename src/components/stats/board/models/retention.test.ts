@@ -175,6 +175,14 @@ describe('AC-10013.1 31 몇 번까지 받나: 저장본 wide 줄(지금 dropoff)
     expect(ok(model('c31', BY_CODE)).viz?.kind).toBe('hbars')
     expect(ok(model('c31', BY_CODE)).compare).toBe('DS060 신환 1명')
   })
+
+  it('AC-12610.2: 하루 · 한 주 · 한 달로 볼 때는 거르기가 없어도 이 기간 합계 줄이고, 여러 날이면 저장본 줄이다', () => {
+    const lines = retentionBoard(OCT_PERIOD).slices.retention.totals!.dropoff.all
+    const month = retentionBoard({ ...OCT_PERIOD, span: 'month' })
+    const people = (m: CardModel) => ok(m).table.rows.map((row) => row.slice(0, 2))
+    expect(people(model('c31', ALL, month))).toEqual(people(MODELS.c31!(withDropoff(lines), ALL)))
+    expect(people(model('c31', ALL, month))).not.toEqual(people(model('c31')))
+  })
 })
 
 // 31에 묶음 몇 개의 몇 번까지 받나 줄을 넣은 자료(묶음 이름도 바꿀 수 있게)

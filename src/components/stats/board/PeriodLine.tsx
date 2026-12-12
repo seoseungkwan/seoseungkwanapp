@@ -1,15 +1,37 @@
 'use client'
 
-import { useState, type ChangeEvent } from 'react'
+import { useState, type ChangeEvent, type ReactNode } from 'react'
 import { ds } from '@/components/ui/classes'
 import { addDays } from '@/lib/analytics/dates'
 import type { BoardPeriod } from '@/types/statsBoard'
 import { FIRST_DAY, checkCustom } from '../periodPick'
 import type { StatusItem } from '../tabs/statsTabs'
 import { compareText, rangeText, savedStamp, type PeriodChoice, type PeriodPick } from './periods'
+import { SpanPicker } from './SpanPicker'
+import {
+  MANY_RELS,
+  SPAN_RELS,
+  UNITS,
+  canYear,
+  cmpOf,
+  hasManyRels,
+  relValue,
+  setCmp,
+  setMany,
+  setRel,
+  setUnit,
+  sideValue,
+  spanPickOf,
+  unitWord,
+  type SpanClock,
+  type SpanUnit,
+  type ViewNote,
+  type ViewPick,
+} from './viewPick'
 
-// 기간 줄(spec stats-board AC-10003.1 · AC-10003.3, 시안 index.html .pline · notes.md '기간 줄').
-// `보는 기간` · 고르기 · `{범위}` · `{비교 이름}({비교 범위})과/와 비교` · (이번 달은 집계 중) · 칩 · [이 기간 불러오기](비트 PC만).
+// 기간 줄(spec stats-compare REQ-12603 · REQ-12604, 시안 docs/mockups/stats-compare .pbox): 흰 상자 하나에 두 줄과 안내 줄.
+// 첫 줄 = 보는 쪽(얼마씩 볼까요 · 기간 또는 날짜) · 칩 · 의사랑 상태 · [이 기간 불러오기](비트 PC만), 둘째 줄 = 비교할 쪽.
+// 여러 날은 지금 방식(spec stats-board AC-10003.1 · AC-10003.3) 그대로이고 비교할 쪽만 [바로 앞 | 작년 같은 때]를 고른다.
 // 칩: 저장본으로 그리면 `● 비트 PC 저장본 {M/D HH:MM}`(period.savedAt), 이 창에 불러온 자료면 지금 '비트 자료' 줄 글.
 // 직접 고르기(비트 PC만)는 날짜 두 칸이 열리고 맞는 날짜일 때만 고른다(지금 통계 직접 날짜 검사 checkCustom 그대로)
 // 상태 칸(spec uis-merge REQ-11111, design.md §6-3, 시안 docs/mockups/uis-merge pline() · .sitem): status를 주면 칩 자리 뒤에 세로 줄 + 점 + 굵은 이름 + 글 + 흐린 뒷글.
@@ -20,9 +42,14 @@ const MONTHS_LABEL = '저장본에 있는 달'
 const LOAD = '이 기간 불러오기'
 const LOADING = '불러오는 중…'
 const PARTIAL = ' · 이번 달은 아직 세는 중' // 쉬운 말(AC-10037.5)
+const LOAD_MARK = `[${LOAD}]`
 
-const LINE =
-  'mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card'
+const BOX = 'mt-4 grid gap-2 rounded-st bg-surface px-4 py-3 text-small text-st-ink-2 shadow-st-card'
+const ROW = 'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2'
+const CAP = 'w-17 whitespace-nowrap font-semibold text-st-ink'
+const SEG = 'inline-flex shrink-0 overflow-clip rounded-control border border-line-strong bg-surface'
+const SEG_BUTTON =
+  'h-7.5 cursor-pointer whitespace-nowrap border-l border-line-strong px-3 text-small first:border-l-0 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent'
 const FIELD =
   'h-8 cursor-pointer rounded-control border border-line-strong bg-surface px-3 text-small font-medium text-st-ink-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-full bg-positive-soft px-3 text-small font-semibold text-positive'
@@ -30,13 +57,17 @@ const CHIP = 'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap rounded-f
 const DOT = { ok: 'bg-positive', part: 'bg-warning', none: 'bg-faint' } as const
 
 type Props = {
-  period: BoardPeriod
+  view: ViewPick
+  onView: (view: ViewPick) => void
+  clock: SpanClock // 오늘 · 진료한 날(쉰 날 건너뛰기)
+  period: BoardPeriod // 화면이 그리는 기간(비교할 쪽은 period.prev)
   choices: readonly PeriodChoice[] // periods.ts periodChoices
-  onPick: (pick: PeriodPick) => void
   loadedAt: string | null // 이 창에서 비트를 불러온 시각 'HH:MM'(저장본으로 그리면 쓰지 않음)
   canLoad: boolean // 비트 PC(이 기기에서 불러올 수 있음)
   loading?: boolean
   onLoad?: () => void
+  need?: boolean // 두 쪽 가운데 이 창에 없는 쪽이 있음: [이 기간 불러오기]가 파란 단추다(AC-12603.4)
+  notes?: readonly ViewNote[]
   status?: StatusItem | null // 상태 칸 하나(의사랑 합친 자료). 없으면 그리지 않는다
 }
 
@@ -59,7 +90,54 @@ function Status({ item }: { item: StatusItem }) {
   )
 }
 
-export function PeriodLine({ period, choices, onPick, loadedAt, canLoad, loading = false, onLoad, status = null }: Props) {
+type SegItem = { key: string; name: string; on: boolean; disabled?: boolean; onPick: () => void }
+function Segment({ label, items }: { label: string; items: readonly SegItem[] }) {
+  return (
+    <span role="group" aria-label={label} className={SEG}>
+      {items.map(({ key, name, on, disabled = false, onPick }) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={on}
+          disabled={disabled}
+          onClick={onPick}
+          className={`${SEG_BUTTON} ${on ? 'bg-accent-soft font-semibold text-accent-strong' : 'font-medium text-ink-2 not-disabled:hover:bg-canvas'}`}
+        >
+          {name}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+// 글 안 [이 기간 불러오기]는 굵게
+function noteText(text: string): ReactNode {
+  const at = text.indexOf(LOAD_MARK)
+  if (at < 0) return text
+  return (
+    <>
+      {text.slice(0, at)}
+      <b className="font-semibold text-st-ink">{LOAD_MARK}</b>
+      {text.slice(at + LOAD_MARK.length)}
+    </>
+  )
+}
+
+function Notes({ notes }: { notes: readonly ViewNote[] }) {
+  return (
+    <ul role="status" className="grid gap-0.5 border-t border-st-line pt-2">
+      {notes.map(({ tone, text }) => (
+        <li key={text} className="flex gap-2">
+          <i aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${tone === 'warn' ? 'bg-warning' : 'bg-st-line-2'}`} />
+          <span>{noteText(text)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** 여러 날 고르기(지금 방식 그대로): 목록 · 직접 고르기 날짜 두 칸 · 범위 */
+function ManyPick({ period, choices, onPick }: { period: BoardPeriod; choices: readonly PeriodChoice[]; onPick: (pick: PeriodPick) => void }) {
   const [custom, setCustom] = useState(period.key === 'custom')
   const [from, setFrom] = useState(period.range.from)
   const [to, setTo] = useState(period.range.to)
@@ -97,11 +175,8 @@ export function PeriodLine({ period, choices, onPick, loadedAt, canLoad, loading
     onPick({ key: 'custom', from: nextFrom, to: nextTo })
   }
 
-  const chip = period.savedAt !== null ? `비트 PC 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
-
   return (
-    <div className={LINE}>
-      <span className="font-semibold text-st-ink">보는 기간</span>
+    <>
       <select aria-label="보는 기간" value={value} onChange={choose} className={FIELD}>
         {known || custom ? null : <option value={period.key}>{period.name}</option>}
         {quick
@@ -140,37 +215,88 @@ export function PeriodLine({ period, choices, onPick, loadedAt, canLoad, loading
           {error}
         </p>
       )}
-      <span>
-        <b className="font-semibold text-st-ink">{rangeText(period.range)}</b>
-        {period.prev === null ? '' : ` · ${compareText(period)}`}
-        {period.partial ? PARTIAL : ''}
-      </span>
-      {chip === null ? null : (
-        <>
-          <span aria-hidden="true" className="h-5 w-px bg-st-line" />
-          <Chip text={chip} />
-        </>
-      )}
-      {status === null ? null : (
-        <>
-          <span aria-hidden="true" className="h-5 w-px bg-st-line" />
-          <Status item={status} />
-        </>
-      )}
-      <span className="flex-1" />
-      {canLoad && onLoad !== undefined ? (
-        <button
-          type="button"
-          aria-busy={loading ? true : undefined}
-          aria-disabled={loading ? true : undefined}
-          onClick={() => {
-            if (!loading) onLoad()
-          }}
-          className={ds.button.secondarySmall}
-        >
-          {loading ? LOADING : LOAD}
-        </button>
-      ) : null}
+      <b className="font-semibold text-st-ink">{rangeText(period.range)}</b>
+    </>
+  )
+}
+
+const quickOf = (view: ViewPick, unit: SpanUnit, clock: SpanClock, onView: (view: ViewPick) => void): SegItem[] => {
+  const a = sideValue(view, unit, 'a', clock)
+  return SPAN_RELS[unit].map(({ rel, name }) => ({
+    key: rel,
+    name,
+    on: spanPickOf(view, unit, clock).rel === rel,
+    disabled: relValue(unit, a, rel, clock) === null,
+    onPick: () => onView(setRel(view, unit, rel, clock)),
+  }))
+}
+
+export function PeriodLine({ view, onView, clock, period, choices, loadedAt, canLoad, loading = false, onLoad, need = false, notes = [], status = null }: Props) {
+  const { unit } = view
+  const word = unitWord(unit)
+  const chip = period.savedAt !== null ? `비트 PC 저장본 ${savedStamp(period.savedAt)}` : loadedAt !== null ? `이 창에 불러왔어요 · 오늘 ${loadedAt}` : null
+  const compare = period.prev === null ? '' : compareText(period)
+  return (
+    <div className={BOX}>
+      <div className={ROW}>
+        <span className={CAP}>보는 {word}</span>
+        <Segment label="얼마씩 볼까요" items={UNITS.map((one) => ({ key: one.unit, name: one.name, on: one.unit === unit, onPick: () => onView(setUnit(view, one.unit, clock)) }))} />
+        {unit === 'many' ? (
+          <ManyPick period={period} choices={choices} onPick={(pick) => onView(setMany(view, pick))} />
+        ) : (
+          <SpanPicker key={unit} view={view} unit={unit} side="a" clock={clock} onView={onView} />
+        )}
+        <span className="flex-1" />
+        {chip === null ? null : <Chip text={chip} />}
+        {status === null ? null : (
+          <>
+            <span aria-hidden="true" className="h-5 w-px bg-st-line" />
+            <Status item={status} />
+          </>
+        )}
+        {canLoad && onLoad !== undefined ? (
+          <button
+            type="button"
+            aria-busy={loading ? true : undefined}
+            aria-disabled={loading ? true : undefined}
+            onClick={() => {
+              if (!loading) onLoad()
+            }}
+            className={need ? ds.button.primarySmall : ds.button.secondarySmall}
+          >
+            {loading ? LOADING : LOAD}
+          </button>
+        ) : null}
+      </div>
+      <div className={ROW}>
+        <span className={CAP}>비교할 {word}</span>
+        {unit === 'many' ? (
+          <>
+            {hasManyRels(view.pick) ? (
+              <Segment
+                label="비교할 기간"
+                items={MANY_RELS.map(({ cmp, name }) => ({
+                  key: cmp,
+                  name,
+                  on: cmpOf(view, clock.today) === cmp,
+                  disabled: cmp === 'year' && !canYear(view.pick, clock.today),
+                  onPick: () => onView(setCmp(view, cmp)),
+                }))}
+              />
+            ) : null}
+            <span>
+              {compare}
+              {period.partial ? PARTIAL : ''}
+            </span>
+          </>
+        ) : (
+          <>
+            <SpanPicker key={unit} view={view} unit={unit} side="b" clock={clock} onView={onView} />
+            <Segment label="자주 쓰는 비교" items={quickOf(view, unit, clock, onView)} />
+          </>
+        )}
+      </div>
+      {notes.length === 0 ? null : <Notes notes={notes} />}
     </div>
   )
 }

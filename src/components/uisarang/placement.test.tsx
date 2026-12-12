@@ -256,8 +256,8 @@ const statsShown = () =>
   })
 // 비트·파일 불러오기 칸(불러오기 줄 · 파일 칸)이 있는지
 const pickerShown = () => screen.queryByRole('region', { name: '불러오기' }) !== null || document.querySelector('input[type="file"]') !== null
-// 기간 줄(PeriodLine: 보는 기간 고르기가 든 줄)
-const periodLine = () => screen.getByRole('combobox', { name: '보는 기간' }).parentElement!
+// 기간 줄 상자(PeriodLine: 보는 기간 고르기가 든 줄 · 비교할 기간 줄을 싼다)
+const periodLine = () => screen.getByRole('combobox', { name: '보는 기간' }).parentElement!.parentElement!
 
 describe('통계 탭 자리 (AC-8812.1 · AC-8810.6 · AC-8810.7)', () => {
   it('AC-8812.1·AC-10027.4·AC-11102.6: 의사랑 · 저장 숫자 있음 · 이 창에 합친 자료 없음 — 비트·파일 고르기 칸 대신 펼친 합치기 칸(흰 상자 + st 선) 하나가 기간 줄 바로 아래 · 탭 줄 앞에 있다', async () => {

@@ -53,6 +53,21 @@ describe('AC-10014.1 저장된 날 숫자: 묶음 · 코드 합이 지금 처방
     expect(collectRx(rxSources({ days })).saved?.groups[dropped]).toBeNull()
   })
 
+  // 독립 검토(stats-compare): 비교할 기간을 고를 수 있어 묶음을 만들기 전의 날을 고르면 '0건'으로 보였다
+  it('AC-12608.3: 비교할 기간 · 작년 같은 때의 어느 날이 그 묶음 열쇠로 세지 않았으면 그 값만 모름(null)이다', () => {
+    const days = [...rxDays('2025-11-01', '2025-11-30'), ...rxDays()]
+    const key = days[0]!.groups[0]!.id
+    const other = days[0]!.groups[1]!.id
+    const period = { ...RX_PERIOD_LAST, prev: { from: '2026-10-01', to: '2026-10-31' }, yoy: { from: '2025-11-01', to: '2025-11-30' } }
+    const before = collectRx(rxSources({ period, days })).saved!.groups
+    const without = (day: string) => days.map((row) => (row.day === day ? { ...row, groups: row.groups.filter((line) => line.id !== key) } : row))
+    expect([before[key]!.prev, before[key]!.yoy].every((value) => value !== null && value > 0)).toBe(true)
+    expect(collectRx(rxSources({ period, days: without('2026-10-20') })).saved!.groups).toEqual({ ...before, [key]: { ...before[key]!, prev: null } })
+    const year = collectRx(rxSources({ period, days: without('2025-11-20') })).saved!.groups
+    expect(year).toEqual({ ...before, [key]: { ...before[key]!, yoy: null } })
+    expect(year[other]).toEqual(before[other])
+  })
+
   it('AC-10014.1: 작년 같은 때 날 줄이 없으면 yoy는 null, 있으면 그 기간 합이다', () => {
     const last = collectRx(rxSources({ period: RX_PERIOD_LAST }))
     expect(Object.values(last.saved!.groups).every((g) => g?.yoy === null)).toBe(true)

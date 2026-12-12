@@ -453,3 +453,68 @@ describe('AC-10052.3 원장님 다섯 분부터 위 칸: 큰 세 분 + 그 밖',
     expect(cells.every((one) => one.className.includes('opacity-40') && one.getAttribute('title') === '처방별로 나눌 수 없는 항목')).toBe(true)
   })
 })
+
+describe('AC-12608.5 하루 · 한 주 · 한 달로 볼 때 위 칸 ▲▼(stats-compare)', () => {
+  const WAS: BoardData = { ...DATA, period: { ...DATA.period, name: '10월' } }
+  const paired = (lack: 'closed' | null = null, data: BoardData | null = WAS): BoardData => ({ ...DATA, base: { data, name: '10월', nowName: '11월', lack } })
+  const cell = (label: string, value: number, unit: '원' | '만원' | '%' = '만원') => ({ label, num: { value, unit, digits: unit === '%' ? (1 as const) : (0 as const) }, delta: null })
+  const stat4 = (...cells: ReturnType<typeof cell>[]) => ({ kind: 'stat4' as const, cells })
+
+  /** 카드 모델 흉내: 짝짓는 자료면 두 줄 막대로 바뀌어 stat4가 없고, base를 떼면 원래 그림이다(models/index.ts와 같은 길) */
+  function useSides(item: ItemId, now: CardModel, was: CardModel, joined: CardModel = now) {
+    model.mockImplementation((one, data) => (one.id !== item ? NOT_READY : data === WAS ? was : data.base === undefined ? now : joined))
+  }
+
+  it('AC-12608.5: 큰 숫자 칸은 짝지은 카드의 값 · ▲▼이고, 작은 칸은 두 쪽 칸 값의 차이다(카드가 두 줄 막대로 바뀌어도)', () => {
+    const joined = ok({ num: { value: 900, unit: '만원', digits: 0 }, delta: { abs: 90, pct: 11.1, unit: '만원', rate: false, better: 'up' }, viz: { kind: 'pair', rows: [] } })
+    useSides('c1', ok({ num: { value: 900, unit: '만원', digits: 0 }, alt: stat4(cell('하루 평균', 36)) }), ok({ alt: stat4(cell('하루 평균', 30)) }), joined)
+    expect(draw('revenue', { data: paired() }).texts.slice(0, 2)).toEqual(['총매출900만원 Δ90', '하루 평균 매출36만원 Δ6'])
+  })
+
+  it('AC-12608.5: 원장님 칸과 그 밖 칸도 비교할 쪽 같은 원장님 칸과 견준다', () => {
+    const names = ['가', '나', '다', '라', '마']
+    const doctors = names.map((name, i) => ({ code: `D${i}`, name }))
+    useSides('c50', ok({ viz: stat4(...names.map((name, i) => cell(name, 500 - i * 100))) }), ok({ viz: stat4(...names.map((name, i) => cell(name, 400 - i * 80))) }))
+    const { texts } = draw('people', { data: { ...paired(), clinic: { ...DATA.clinic, doctors } } })
+    // 그 밖 = 라(200 ← 160) + 마(100 ← 80)
+    expect(texts).toEqual(['가 매출500만원 Δ100', '나 매출400만원 Δ80', '다 매출300만원 Δ60', '그 밖 2분 매출300만원 Δ60'])
+  })
+
+  it('AC-12608.5: 쉰 날과 견주거나 비교할 쪽 자료가 없으면 작은 칸 ▲▼가 없다', () => {
+    const with5 = { ...cell('하루 평균', 36), delta: { abs: 5, pct: 1, unit: '만원' as const, rate: false, better: 'up' as const } }
+    useSides('c1', ok({ alt: { kind: 'stat4', cells: [with5] } }), ok({ alt: stat4(cell('하루 평균', 0)) }))
+    expect(draw('revenue', { data: paired('closed') }).texts[1]).toBe('하루 평균 매출36만원')
+    cleanup()
+    useSides('c1', ok({ alt: stat4(cell('하루 평균', 36)) }), NOT_READY)
+    expect(draw('revenue', { data: paired(null, null) }).texts[1]).toBe('하루 평균 매출36만원')
+  })
+
+  it('AC-12608.5: 두 쪽 매출이 하루도 빠짐없이 저장되지 않았으면 매출 작은 칸도 ▲▼가 없다', () => {
+    useSides('c1', ok({ alt: stat4(cell('하루 평균', 36)) }), ok({ alt: stat4(cell('하루 평균', 30)) }))
+    const sales = (main: object | null) => ({ ...paired(), slices: { revenue: { days: { now: { noSplit: 0 }, main } } } }) as unknown as BoardData
+    expect(draw('revenue', { data: sales({ now: { noSplit: 0 }, before: { noSplit: 0 } }) }).texts[1]).toBe('하루 평균 매출36만원 Δ6')
+    cleanup()
+    expect(draw('revenue', { data: sales(null) }).texts[1]).toBe('하루 평균 매출36만원')
+  })
+
+  it('AC-12608.5: 기간이 정해진 카드(93 지난달)의 칸은 짝짓지 않는다', () => {
+    useSides('c93', ok({ alt: stat4(cell('안 온 비율', 6.4, '%')) }), ok({ alt: stat4(cell('안 온 비율', 5, '%')) }))
+    expect(draw('ops', { data: paired() }).texts[1]).toMatch(/6\.4%$/)
+  })
+
+  it('AC-12608.5: 진료·처방 탭 묶음 칸은 비교할 쪽 자료의 같은 칸과 견준다', async () => {
+    const real = (await vi.importActual<typeof import('./models')>('./models')).cardModel
+    model.mockImplementation(real)
+    // 저장된 날 건수에 비교 값이 없는 하루 자료(비교할 쪽을 골랐는데 그쪽 날이 늦게 온 때처럼)
+    const side = (less: number): BoardData => {
+      const data = fixtureData('rx')
+      const saved = data.slices.rx.saved!
+      const groups = Object.fromEntries(Object.entries(saved.groups).map(([key, line]) => [key, line === null ? null : { ...line, count: line.count - less, prev: null, yoy: null }]))
+      return { ...data, slices: { ...data.slices, rx: { ...data.slices.rx, saved: { ...saved, groups } } } }
+    }
+    expect(draw('rx', { data: side(0) }).texts[1]).not.toContain('Δ')
+    cleanup()
+    const { texts } = draw('rx', { data: { ...side(0), base: { data: side(7), name: '10월', nowName: '11월', lack: null } } })
+    expect(texts[1]).toMatch(/Δ7$/)
+  })
+})

@@ -183,7 +183,13 @@ function doctorsOf(totals: BoardTotals | null, bit: Extract<BitSectionsView, { k
   })
 }
 
-const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to)
+export const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b === null ? a === b : a.from === b.from && a.to === b.to)
+
+/**
+ * 다른 기간 것으로 바꿀 값. bit · checks · split · lines = 그 기간 비트 세 칸 · 확인할 자료 · 처방별 신환·재진 · 만든 줄이 있을 때만
+ * (비교할 쪽을 고르면 Worker에 그 기간으로 따로 묻는다, spec stats-compare design.md §7). 없으면 비운다
+ */
+export type OwnSources = Pick<BoardSources, 'totals' | 'revenue' | 'uis'> & Partial<Pick<BoardSourceParts, 'bit' | 'checks' | 'split' | 'lines'>>
 
 /**
  * 보고 기간 자료(AC-10021.6): 보는 기간과 같으면 그대로. 다르면 기간 · 합계 · 매출을 보고 기간 것으로 바꾸고,
@@ -193,10 +199,23 @@ const sameSpan = (a: DateRange | null, b: DateRange | null) => (a === null || b 
 export function reportSources(
   main: BoardSources,
   period: BoardPeriod,
-  own: { totals: BoardTotals | null; revenue: RevenueInput | null; uis?: BoardSources['uis'] },
+  own: OwnSources,
 ): BoardSources {
-  if (sameSpan(main.period.range, period.range) && sameSpan(main.period.prev, period.prev)) return main
-  return { ...main, period, totals: own.totals, revenue: own.revenue, bit: null, split: null, doctorRx: null, lines: null, uis: own.uis ?? null }
+  if (sameSpan(main.period.range, period.range) && sameSpan(main.period.prev, period.prev)) {
+    // 비교할 쪽을 골라 그린 기간이면 이름 · 나란히 표시만 이 기간 것으로 바꾼다(보고는 지금 모양 그대로, stats-compare AC-12611.1)
+    return main.period.span === undefined && main.period.vs === undefined ? main : { ...main, period }
+  }
+  // 같은 날들을 다른 상대와 견준 보고 기간(보는 달을 작년과 견주는 동안 보고 탭에서 같은 달): 비트 칸은 그 날들만 세어 그대로 맞는다
+  const bits: Pick<BoardSources, 'bit' | 'split' | 'doctorRx' | 'lines'> =
+    own.bit == null && sameSpan(main.period.range, period.range)
+      ? { bit: main.bit, split: main.split, doctorRx: main.doctorRx, lines: main.lines }
+      : {
+          bit: own.bit == null ? null : bitBody(own.bit, own.checks ?? null),
+          split: own.split?.kind === 'split' ? own.split.split : null,
+          doctorRx: own.bit?.doctorRx ?? null,
+          lines: own.lines ?? null,
+        }
+  return { ...main, period, totals: own.totals, revenue: own.revenue, ...bits, uis: own.uis ?? null }
 }
 
 /** 89 올해 누적 칸만 바꿔 끼운다(보고 기간 자료도 같은 값을 쓴다) */
@@ -265,9 +284,13 @@ export function exportSources(
 /** 두 날 가운데 앞선 날 */
 export const earlier = (a: string, b: string) => (compareYmd(a, b) <= 0 ? a : b)
 
-// 견줄 기간 첫날(없으면 기간 첫날) ~ 기간 끝: 예약 · 바뀐 날 · 휴가 · 급여 달을 이 범위로 읽는다
-export function spanOf(period: BoardPeriod): DateRange {
-  return { from: period.prev === null ? period.range.from : earlier(period.prev.from, period.range.from), to: period.range.to }
+/** 두 날 가운데 뒤진 날 */
+export const later = (a: string, b: string) => (compareYmd(a, b) >= 0 ? a : b)
+
+// 견줄 기간 첫날(없으면 기간 첫날) ~ 기간 끝: 예약 · 바뀐 날 · 휴가 · 급여 달을 이 범위로 읽는다.
+// 비교할 쪽을 고르면 상대가 뒤일 수도 있어 두 쪽 끝 가운데 뒤까지다(stats-compare AC-12605.1)
+export function spanOf({ range, prev }: BoardPeriod): DateRange {
+  return prev === null ? { from: range.from, to: range.to } : { from: earlier(prev.from, range.from), to: later(prev.to, range.to) }
 }
 
 // 그달 급여 줄이 있는 달마다 저장된 달 줄(없으면 빈 줄) + 인건비 셈(laborCost)

@@ -14,6 +14,7 @@ import { labelWidth, NARROW_LABEL, roomyLabels, scaled, type VizScale } from './
 // 마우스를 대면 숫자(REQ-10031, design.md §16): 막대 · 쌓은 막대(x마다) · 도넛 조각에 <title>, 여러 줄 선은 x마다 보이지 않는 세로 칸 + <title>.
 // 글은 그림 자료에 있는 이름 · 값만, 숫자는 화면 글과 같은 단위 · 모양. 범례 이름이 낱말 목록에 있으면 점선 밑줄 + 뜻(title)
 // 선택 칸 scale(의원 비교의 같은 눈금, compare-all REQ-12514): 있으면 자기 자료의 가장 큰 값(선은 작은 값도) 대신 쓴다. 통계 탭은 주지 않는다
+// 막대 · 쌓은 막대의 선택 칸 prev(비교할 쪽, stats-compare REQ-12609): 있으면 칸마다 회색 막대를 나란히 세운다(PairColumns). 없으면 지금 그림 그대로다
 
 type Bars = Extract<Viz, { kind: 'bars' }>
 type Spark = Extract<Viz, { kind: 'spark' }>
@@ -125,15 +126,18 @@ function Svg({ w, h, none, children }: { w: number; h: number; none?: boolean; c
   )
 }
 
-/** 범례(여러 줄 선 · 쌓은 막대): 색 네모 + 이름 */
-export function Legend({ names }: { names: readonly string[] }) {
+/** 비교할 쪽(회색) 범례 네모 */
+export const PREV_BG = 'bg-chart-prev'
+
+/** 범례(여러 줄 선 · 쌓은 막대): 색 네모 + 이름. lead = 종류 앞에 더하는 칸(비교할 쪽 회색 등) */
+export function Legend({ names, lead = [] }: { names: readonly string[]; lead?: readonly { name: string; bg: string }[] }) {
   return (
     <div className="mb-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-caption text-st-muted">
-      {names.map((name, i) => {
+      {[...lead, ...names.map((name, i) => ({ name, bg: seriesAt(i).bg }))].map(({ name, bg }, i) => {
         const tip = termTip(name)
         return (
           <span key={`${i}:${name}`} className="inline-flex items-center gap-1.5">
-            <i aria-hidden="true" className={`inline-block size-2.5 ${seriesAt(i).bg}`} />
+            <i aria-hidden="true" className={`inline-block size-2.5 ${bg}`} />
             {tip === null ? (
               name
             ) : (
@@ -204,10 +208,201 @@ export function SparkChart({ viz, size, scale }: ChartProps<Spark>) {
   )
 }
 
+// ── 비교할 쪽과 나란히 선 막대(stats-compare REQ-12609, 시안 stats-compare의 bars) ─────────
+// 칸 가운데를 사이로 왼쪽 회색(비교할 쪽) · 오른쪽 보는 쪽(막대 하나 또는 쌓은 막대). 눈금은 두 쪽을 함께 본다.
+// 한쪽 값이 없으면(null) 그 막대만 없고 자리는 둔다. 작은 카드는 그림 자리가 48px이라 보이는 범례 · 글 없이 막대만이다.
+// svg는 꾸밈이라, 칸마다 마우스 글(<title>)과 같은 말을 화면 읽기 글(sr-only 목록)로도 준다(AC-12609.6)
+
+const PAIR_GAP = 3
+const PAIR_FONT = 11
+const PAIR_LINE = 13
+/** 글 너비 어림(글자 크기 font). 이름표 어림(labelWidth)은 '%'를 쉼표만큼 좁게 보므로 비율 글은 그만큼 더한다 */
+export const textWidth = (text: string, font: number) => (labelWidth(text) / NARROW_LABEL + (text.endsWith('%') ? 0.5 : 0)) * font
+
+type PairColumn = {
+  label: string
+  prev: number | null
+  /** 보는 쪽 합계(없으면 null)와 바닥부터 쌓을 조각 */
+  now: number | null
+  parts: readonly { value: number; tone: string }[]
+  /** 마우스 글 · 화면 읽기 글의 줄 */
+  lines: readonly string[]
+}
+
+/** 글 줄: 칸 이름 · 비교할 쪽 · 보는 쪽. 칸 이름이 없으면(하루끼리 한 쌍) 다른 그림처럼 '{이름} · {값}'으로 시작한다 */
+const pairLines = (label: string, sides: readonly (readonly [name: string, said: string])[]) =>
+  label === '' ? sides.map((side) => side.join(' · ')) : [label, ...sides.map((side) => side.join(' '))]
+
+/** 값 글 자리: own = 저마다 제 막대 위, rows = 두 막대 위 두 줄(위 비교할 쪽 · 아래 보는 쪽), none = 안 씀(칸이 14개를 넘거나 글이 칸보다 김) */
+function pairTextPlace(texts: readonly string[], n: number, cw: number): 'own' | 'rows' | 'none' {
+  if (n > 14) return 'none'
+  const widest = Math.max(0, ...texts.map((text) => textWidth(text, PAIR_FONT)))
+  return widest <= cw / 2 ? 'own' : widest <= cw ? 'rows' : 'none'
+}
+
+function PairColumns({
+  cols,
+  lead,
+  names,
+  text,
+  partialLast,
+  size,
+  scale,
+  narrow = false,
+}: Omit<ChartProps<Bars>, 'viz'> & { cols: readonly PairColumn[]; lead: readonly { name: string; bg: string }[]; names: readonly string[]; text: (v: number) => string; partialLast: boolean }) {
+  const hatch = useHatchId()
+  const n = cols.length
+  const W = WIDTH[size]
+  const H = BAR_H[size]
+  const small = size === 'S'
+  const pl = small ? 0 : 6
+  const cw = (W - pl * 2) / n
+  const place = small ? 'none' : pairTextPlace(cols.flatMap((col) => [col.prev, col.now].filter(fin).map(text)), n, cw)
+  const pt = small ? 2 : place === 'rows' ? 28 : place === 'own' ? 20 : 8
+  const pb = small ? 0 : 22
+  const base = H - pb
+  const max = scaled(scale?.max, Math.max(0, ...cols.flatMap((col) => [col.prev, col.now]).filter(fin))) * 1.06 || 1
+  const heightOf = (v: number) => ((base - pt) * Math.max(0, v)) / max
+  const gap = Math.min(PAIR_GAP, cw * 0.1)
+  const bw = Math.max(3, Math.min(cw * 0.34, 34))
+  const middle = (i: number) => pl + cw * (i + 0.5)
+  const shows = labelsShown(cols.map((col) => col.label), n, labelStep(n, W - pl * 2), narrow, middle)
+  // 글이 칸 가운데에서 떨어지는 거리. 제 막대 위 글은 가운데를 넘지 않는다(옆의 더 높은 막대를 덮지 않게). 두 줄 쓰기는 가운데이고, 한쪽만 있으면 그 막대 위(칸 안에서)
+  const away = (shown: string, alone: boolean) => {
+    const half = textWidth(shown, PAIR_FONT) / 2
+    if (place === 'own') return Math.max((gap + bw) / 2, half + 1)
+    return alone ? Math.max(0, Math.min((gap + bw) / 2, cw / 2 - half)) : 0
+  }
+  return (
+    <div>
+      {small ? null : <Legend names={names} lead={lead} />}
+      <Svg w={W} h={H}>
+        {partialLast ? <Hatch id={hatch} /> : null}
+        {small ? null : <line x1={pl} x2={W - pl} y1={base + 0.5} y2={base + 0.5} stroke="currentColor" className="text-st-line-2" />}
+        {cols.map((col, i) => {
+          const mid = middle(i)
+          const prevH = fin(col.prev) ? Math.max(1, heightOf(col.prev)) : 0
+          const nowH = fin(col.now) ? Math.max(1, heightOf(col.now)) : 0
+          const single = col.parts.length === 1
+          const partial = partialLast && i === n - 1
+          const prevText = place !== 'none' && fin(col.prev) ? text(col.prev) : null
+          const nowText = place !== 'none' && fin(col.now) ? text(col.now) : null
+          const top = base - Math.max(prevH, nowH) - 5
+          let y0 = base
+          return (
+            <g key={i}>
+              <title>{col.lines.join('\n')}</title>
+              {prevH > 0 ? (
+                <rect className="gb text-chart-prev" style={order(i)} x={px(mid - gap / 2 - bw)} y={px(base - prevH)} width={px(bw)} height={px(prevH)} rx="2" fill="currentColor" />
+              ) : null}
+              {nowH > 0
+                ? col.parts.map((part, k) => {
+                    const h = single ? nowH : heightOf(part.value)
+                    if (h <= 0) return null
+                    y0 -= h
+                    return (
+                      <rect
+                        key={k}
+                        className={cx('gb', part.tone)}
+                        style={order(i)}
+                        x={px(mid + gap / 2)}
+                        y={px(y0)}
+                        width={px(bw)}
+                        height={px(h)}
+                        rx={single ? 2 : undefined}
+                        fill={partial ? `url(#${hatch})` : 'currentColor'}
+                        stroke={partial ? 'currentColor' : undefined}
+                        strokeDasharray={partial ? '3 2' : undefined}
+                        opacity={partial ? '0.7' : undefined}
+                        data-partial={partial ? 'true' : undefined}
+                      />
+                    )
+                  })
+                : null}
+              {prevText !== null ? (
+                <text
+                  className="gf text-st-muted"
+                  style={order(i)}
+                  x={px(mid - away(prevText, nowText === null))}
+                  y={px(place === 'own' ? base - prevH - 5 : nowText === null ? top : top - PAIR_LINE)}
+                  textAnchor="middle"
+                  fontSize={PAIR_FONT}
+                  fill="currentColor"
+                >
+                  {prevText}
+                </text>
+              ) : null}
+              {nowText !== null ? (
+                <text
+                  className="gf font-semibold text-st-ink"
+                  style={order(i)}
+                  x={px(mid + away(nowText, prevText === null))}
+                  y={px(place === 'own' ? base - nowH - 5 : top)}
+                  textAnchor="middle"
+                  fontSize={PAIR_FONT}
+                  fill="currentColor"
+                >
+                  {nowText}
+                </text>
+              ) : null}
+              {!small && shows(i) ? (
+                <text x={px(mid)} y={H - 6} textAnchor="middle" fontSize="11" fill="currentColor" className="text-st-muted" {...narrowLabel(narrow)}>
+                  {col.label}
+                </text>
+              ) : null}
+            </g>
+          )
+        })}
+      </Svg>
+      <ul className="sr-only">
+        {cols.map((col, i) => (
+          <li key={i}>{col.lines.join(' · ')}</li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** 막대 + 비교할 쪽. 이름이 한쪽에만 있어도(다른 쪽 null) 칸은 그대로 있다 */
+function PairBarsChart({ viz, prev, ...rest }: ChartProps<Bars> & { prev: NonNullable<Bars['prev']> }) {
+  const n = Math.max(viz.labels.length, viz.values.length, prev.values.length)
+  if (n === 0) return null
+  const tone = barColor(viz.color)
+  const said = (v: number | null) => (v === null ? NONE : fmtValue(v, viz.unit))
+  const cols = Array.from({ length: n }, (_, i): PairColumn => {
+    const label = viz.labels[i] ?? ''
+    const [was = null, now = null] = [prev.values[i], viz.values[i]].map((v) => (fin(v) ? v : null))
+    return { label, prev: was, now, parts: [{ value: now ?? 0, tone }], lines: pairLines(label, [[prev.name, said(was)], [prev.nowName, said(now)]]) }
+  })
+  const lead = [
+    { name: prev.name, bg: PREV_BG },
+    { name: prev.nowName, bg: `${tone} bg-current` },
+  ]
+  return <PairColumns cols={cols} lead={lead} names={[]} text={(v) => shortValue(v, viz.unit)} partialLast={viz.partialLast} {...rest} />
+}
+
+/** 쌓은 막대 + 비교할 쪽 합계(회색 하나) */
+function PairStackChart({ viz, prev, ...rest }: ChartProps<Stack> & { prev: NonNullable<Stack['prev']> }) {
+  const cols = viz.labels.map((label, i): PairColumn => {
+    const was = prev.values[i]
+    const parts = viz.series.map((s, k) => ({ value: fin(s.values[i]) ? Math.max(0, s.values[i]!) : 0, tone: seriesAt(k).text }))
+    const now = parts.reduce((sum, part) => sum + part.value, 0)
+    return {
+      label,
+      prev: fin(was) ? was : null,
+      now,
+      parts,
+      lines: [...pairLines(label, [[prev.name, fin(was) ? fmtNumber(was) : NONE]]), `합계 ${fmtNumber(now)}`, viz.series.map((s, k) => `${s.name} ${fmtNumber(parts[k]!.value)}`).join(' · ')],
+    }
+  })
+  return <PairColumns cols={cols} lead={[{ name: prev.name, bg: PREV_BG }]} names={viz.series.map((s) => s.name)} text={(v) => fmtNumber(v)} partialLast={false} {...rest} />
+}
+
 // ── 막대 ────────────────────────────────────────────────
 
 export function BarsChart({ viz, size, scale, narrow = false }: ChartProps<Bars>) {
   const hatch = useHatchId()
+  if (viz.prev !== undefined) return <PairBarsChart viz={viz} prev={viz.prev} size={size} scale={scale} narrow={narrow} />
   const n = Math.max(viz.values.length, viz.labels.length)
   if (n === 0) return null
   const W = WIDTH[size]
@@ -371,6 +566,7 @@ export function LinesChart({ viz, size, scale, narrow = false }: ChartProps<Line
 export function StackChart({ viz, size, scale, narrow = false }: ChartProps<Stack>) {
   const n = viz.labels.length
   if (n === 0 || viz.series.length === 0) return null
+  if (viz.prev !== undefined) return <PairStackChart viz={viz} prev={viz.prev} size={size} scale={scale} narrow={narrow} />
   const W = WIDTH[size]
   const H = BAR_H[size]
   const small = size === 'S'

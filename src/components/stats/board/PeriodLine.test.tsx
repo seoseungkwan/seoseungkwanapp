@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoardPeriod } from '@/types/statsBoard'
 import { uisMergeItem, type StatusItem } from '../tabs/statsTabs'
 import { PeriodLine } from './PeriodLine'
 import { boardPeriod, periodChoices, type PeriodPick } from './periods'
+import { START_VIEW, setUnit, viewPlan, type SpanClock, type ViewNote, type ViewPick, type ViewUnit } from './viewPick'
 
-// 기간 줄(spec stats-board AC-10003.1 · AC-10003.3, 시안 notes.md '기간 줄' · index.html .pline).
-// `보는 기간` · 고르기 · `{범위}` · `{비교 이름}({비교 범위})과/와 비교` · (집계 중) · 저장본 칩 · [이 기간 불러오기](비트 PC만)
+// 기간 줄(spec stats-board AC-10003.1 · AC-10003.3 — 여러 날은 지금 방식 그대로, spec stats-compare REQ-12603 · REQ-12604 — 두 줄과 안내 줄,
+// 시안 docs/mockups/stats-compare .pbox). 첫 줄 보는 쪽 · 칩 · [이 기간 불러오기](비트 PC만), 둘째 줄 비교할 쪽
 
 const TODAY = '2026-12-05'
 const SAVED_AT = '2026-12-04T23:55:00.000Z' // 한국 시간 12/5 08:55
@@ -15,30 +16,42 @@ const at = (pick: PeriodPick, savedAt: string | null = SAVED_AT) => boardPeriod(
 
 afterEach(cleanup)
 
-function draw(o: { period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; loading?: boolean; status?: StatusItem | null } = {}) {
+const CLOCK: SpanClock = { today: TODAY, open: (day) => new Date(`${day}T00:00:00Z`).getUTCDay() !== 0 }
+const viewOf = (unit: ViewUnit): ViewPick => setUnit(START_VIEW, unit, CLOCK)
+
+type Draw = { pick?: PeriodPick; view?: ViewPick; period?: BoardPeriod; canLoad?: boolean; loadedAt?: string | null; loading?: boolean; need?: boolean; notes?: ViewNote[]; status?: StatusItem | null }
+function draw(o: Draw = {}) {
   const canLoad = o.canLoad ?? true
-  const onPick = vi.fn()
+  const onView = vi.fn()
   const onLoad = vi.fn()
-  const view = render(
+  const view = o.view ?? { ...START_VIEW, pick: o.pick ?? { key: 'q30d' } }
+  const { container } = render(
     <PeriodLine
-      period={o.period ?? at({ key: 'q30d' })}
+      view={view}
+      onView={onView}
+      clock={CLOCK}
+      period={o.period ?? (o.view === undefined ? at(view.pick) : viewPlan(view, CLOCK, null).period)}
       choices={periodChoices({ today: TODAY, savedMonths: ['2026-10', '2026-09'], canCustom: canLoad })}
-      onPick={onPick}
       loadedAt={o.loadedAt ?? null}
       canLoad={canLoad}
       loading={o.loading ?? false}
       onLoad={onLoad}
+      {...(o.need === undefined ? {} : { need: o.need })}
+      {...(o.notes === undefined ? {} : { notes: o.notes })}
       {...(o.status === undefined ? {} : { status: o.status })}
     />,
   )
-  return { onPick, onLoad, line: view.container.firstElementChild as HTMLElement, select: screen.getByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement }
+  const line = container.firstElementChild as HTMLElement
+  return { onView, onPick: () => onView.mock.calls.map(([next]) => (next as ViewPick).pick), onLoad, line, rows: [...line.children] as HTMLElement[], select: screen.queryByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement }
 }
+const names = (group: HTMLElement) => within(group).getAllByRole('button').map((one) => one.textContent)
+const on = (group: HTMLElement) => within(group).getAllByRole('button').filter((one) => one.getAttribute('aria-pressed') === 'true').map((one) => one.textContent)
 
 describe('AC-10003.1 기간 줄 차례', () => {
-  it('AC-10003.1: `보는 기간` · 고르기 · 범위 · 비교 글 · 저장본 칩 · [이 기간 불러오기] 차례다', () => {
+  it('AC-10003.1 · AC-12603.1: 첫 줄은 `보는 기간` · 고르기 · 범위 · 저장본 칩 · [이 기간 불러오기], 둘째 줄은 `비교할 기간` · 비교 글 차례다', () => {
     const { line } = draw()
     const text = line.textContent ?? ''
-    const parts = ['보는 기간', '11/5–12/4', '지난 30일(10/6–11/4)과 비교', '비트 PC 저장본 12/5 08:55', '이 기간 불러오기']
+    const parts = ['보는 기간', '11/5–12/4', '비트 PC 저장본 12/5 08:55', '이 기간 불러오기', '비교할 기간', '지난 30일(10/6–11/4)과 비교']
     const seen = parts.map((part) => text.indexOf(part))
     expect(seen.every((at) => at >= 0)).toBe(true)
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
@@ -47,7 +60,7 @@ describe('AC-10003.1 기간 줄 차례', () => {
   })
 
   it('AC-10003.1: 고르기 목록은 기간 목록 그대로이고 지금 기간이 골라져 있다', () => {
-    const { select } = draw({ period: at({ key: 'last' }) })
+    const { select } = draw({ pick: { key: 'last' } })
     expect([...select.options].map((option) => option.textContent)).toEqual([
       '최근 7일',
       '최근 30일',
@@ -67,7 +80,7 @@ describe('AC-10003.1 기간 줄 차례', () => {
   })
 
   it('AC-10003.1 · AC-10037.5: 이번 달이면 `이번 달은 아직 세는 중`이 붙는다', () => {
-    const { line } = draw({ period: at({ key: 'this' }) })
+    const { line } = draw({ pick: { key: 'this' } })
     expect(line.textContent).toContain('12/1–12/4')
     expect(line.textContent).toContain('11월(11/1–11/4)과 비교 · 이번 달은 아직 세는 중')
     expect(line.textContent).not.toContain('집계 중')
@@ -76,28 +89,28 @@ describe('AC-10003.1 기간 줄 차례', () => {
   it('AC-10003.1: 다른 기간을 고르면 onPick으로 그 기간을 준다', () => {
     const { select, onPick } = draw()
     fireEvent.change(select, { target: { value: 'm2026-09' } })
-    expect(onPick).toHaveBeenCalledWith({ key: 'm2026-09' })
+    expect(onPick().at(-1)).toEqual({ key: 'm2026-09' })
     fireEvent.change(select, { target: { value: 'ytd' } })
-    expect(onPick).toHaveBeenLastCalledWith({ key: 'ytd' })
+    expect(onPick().at(-1)).toEqual({ key: 'ytd' })
   })
 
   it('AC-10003.1: 직접 고르기는 날짜 두 칸이 열리고, 맞는 날짜면 onPick(custom)이다', () => {
     const { select, onPick } = draw()
     fireEvent.change(select, { target: { value: 'custom' } })
-    expect(onPick).not.toHaveBeenCalled()
+    expect(onPick()).toEqual([])
     const from = screen.getByLabelText('시작 날짜') as HTMLInputElement
     const to = screen.getByLabelText('끝 날짜') as HTMLInputElement
     expect([from.value, to.value]).toEqual(['2026-11-05', '2026-12-04'])
     expect(to.max).toBe('2026-12-04')
     fireEvent.change(from, { target: { value: '2026-10-03' } })
-    expect(onPick).toHaveBeenLastCalledWith({ key: 'custom', from: '2026-10-03', to: '2026-12-04' })
+    expect(onPick().at(-1)).toEqual({ key: 'custom', from: '2026-10-03', to: '2026-12-04' })
     fireEvent.change(to, { target: { value: '2026-09-01' } })
     expect(screen.getByRole('alert').textContent).toBe('끝 날짜가 시작 날짜보다 앞이에요.')
-    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(onPick()).toHaveLength(1)
   })
 
   it('AC-10003.1: 직접 고른 기간이면 날짜 두 칸이 그 범위로 열려 있다', () => {
-    draw({ period: at({ key: 'custom', from: '2026-10-03', to: '2026-11-12' }), canLoad: true })
+    draw({ pick: { key: 'custom', from: '2026-10-03', to: '2026-11-12' }, canLoad: true })
     expect((screen.getByLabelText('시작 날짜') as HTMLInputElement).value).toBe('2026-10-03')
     expect((screen.getByLabelText('끝 날짜') as HTMLInputElement).value).toBe('2026-11-12')
   })
@@ -204,5 +217,91 @@ describe('AC-11111 기간 줄 의사랑 합친 자료', () => {
     const item = itemOf()
     expect(item.textContent).toBe('의사랑 합친 자료 일부만 있어요 · 환자별 수납·처방량 엑셀이 없어요')
     expect(dotOf(item).className).toContain('bg-warning')
+  })
+})
+
+describe('REQ-12603 두 줄', () => {
+  const unitGroup = () => screen.getByRole('group', { name: '얼마씩 볼까요' })
+
+  it('AC-12603.1 · AC-12601.1: 처음은 여러 날 · 최근 30일 · 바로 앞이고 단위 단추가 넷이다', () => {
+    const { rows } = draw()
+    expect(rows).toHaveLength(2)
+    expect(names(unitGroup())).toEqual(['여러 날', '하루', '한 주', '한 달'])
+    expect(on(unitGroup())).toEqual(['여러 날'])
+    const rel = screen.getByRole('group', { name: '비교할 기간' })
+    expect(names(rel)).toEqual(['바로 앞', '작년 같은 때'])
+    expect(on(rel)).toEqual(['바로 앞'])
+  })
+
+  it.each([
+    ['day', '날', ['전날', '지난주 같은 요일', '작년 같은 요일'], '지난주 같은 요일', '12/4 (금)', '11/27 (금)'],
+    ['week', '주', ['지난주', '작년 같은 주'], '지난주', '11/30–12/4 주', '11/23–11/27 주'],
+    ['month', '달', ['지난달', '작년 같은 달'], '지난달', '12월 (1–4일)', '11월 (1–4일)'],
+  ] as const)('AC-12603.1: %s이면 이름표 · 날짜 단추 · 자주 쓰는 비교가 시안 글자다', (unit, word, rels, first, a, b) => {
+    const { rows, select } = draw({ view: viewOf(unit) })
+    expect(select).toBeNull()
+    expect(rows[0]!.textContent).toContain(`보는 ${word}`)
+    expect(rows[1]!.textContent).toContain(`비교할 ${word}`)
+    expect(within(rows[0]!).getByRole('button', { name: `보는 ${word} 고르기, 지금 ${a}` })).toBeTruthy()
+    expect(within(rows[1]!).getByRole('button', { name: `비교할 ${word} 고르기, 지금 ${b}` })).toBeTruthy()
+    const quick = within(rows[1]!).getByRole('group', { name: '자주 쓰는 비교' })
+    expect(names(quick)).toEqual(rels)
+    expect(on(quick)).toEqual([first])
+  })
+
+  it('AC-12603.1: 단위 단추 · 자주 쓰는 비교를 누르면 바뀐 고르기를 준다', () => {
+    const { onView } = draw()
+    fireEvent.click(screen.getByRole('button', { name: '한 달' }))
+    expect(onView).toHaveBeenLastCalledWith(viewOf('month'))
+    cleanup()
+    const day = draw({ view: viewOf('day') })
+    fireEvent.click(screen.getByRole('button', { name: '전날' }))
+    expect(day.onView.mock.lastCall![0]).toMatchObject({ unit: 'day', day: { a: '2026-12-04', rel: 'prev' } })
+  })
+
+  it('AC-12603.2: 최근 12달 · 올해 누적이면 [바로 앞 | 작년 같은 때]가 없고, 작년 같은 때를 누르면 비교 글이 작년이다', () => {
+    draw({ pick: { key: 'ytd' } })
+    expect(screen.queryByRole('group', { name: '비교할 기간' })).toBeNull()
+    cleanup()
+    draw({ pick: { key: 'q12m' } })
+    expect(screen.queryByRole('group', { name: '비교할 기간' })).toBeNull()
+    cleanup()
+    const { onView } = draw()
+    fireEvent.click(screen.getByRole('button', { name: '작년 같은 때' }))
+    expect(onView.mock.lastCall![0]).toMatchObject({ unit: 'many', cmp: 'year' })
+    cleanup()
+    const { rows } = draw({ view: { ...START_VIEW, cmp: 'year' } })
+    expect(rows[1]!.textContent).toContain('작년 같은 때(2025년 11/5–12/4)와 비교')
+  })
+
+  it('AC-12603.2: 작년과 겹치는 직접 고르기면 작년 같은 때가 막혀 있다', () => {
+    draw({ pick: { key: 'custom', from: '2025-01-01', to: '2026-11-30' } })
+    expect((screen.getByRole('button', { name: '작년 같은 때' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(on(screen.getByRole('group', { name: '비교할 기간' }))).toEqual(['바로 앞'])
+  })
+
+  it('AC-12603.4: 이 창에 없는 쪽이 있으면 [이 기간 불러오기]가 파란 단추다', () => {
+    draw({ need: true })
+    expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).toContain('bg-accent ')
+    cleanup()
+    draw()
+    expect(screen.getByRole('button', { name: '이 기간 불러오기' }).className).not.toContain('bg-accent ')
+  })
+})
+
+describe('REQ-12604 안내 줄', () => {
+  it('AC-12604.1: 안내가 있으면 줄마다 글을 그대로 적고 [이 기간 불러오기]는 굵다. 없으면 자리도 없다', () => {
+    const notes: ViewNote[] = [
+      { tone: 'warn', text: '비교할 주는 아직 이 창에 없어요. [이 기간 불러오기]를 누르면 나머지 비교까지 다 보여요 (금방 끝나요).' },
+      { tone: 'info', text: '이번 주는 아직 안 끝나서 두 주 모두 월~금만 세요.' },
+    ]
+    const { rows } = draw({ view: viewOf('week'), notes })
+    const list = screen.getByRole('status')
+    expect(rows[2]).toBe(list)
+    expect(within(list).getAllByRole('listitem', { hidden: true }).map((one) => one.textContent)).toEqual(notes.map((note) => note.text))
+    expect(list.querySelector('b')!.textContent).toBe('[이 기간 불러오기]')
+    cleanup()
+    draw({ view: viewOf('week') })
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
