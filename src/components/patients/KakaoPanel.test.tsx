@@ -36,6 +36,8 @@ const ROW = {
   seen_at: null,
   paused_day: null,
   resumed_day: null,
+  channel_id: null,
+  channel_name: null,
 }
 
 beforeEach(() => {
@@ -218,6 +220,14 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
     fireEvent.change(input, { target: { value: DAY } })
     await flush()
     expect(box('박민서').checked).toBe(true)
+  })
+
+  it('AC-11324.5 · AC-11326.2 이은 문구면 강조 제목이 말풍선 위에 있고 빈 병원 전화는 실제로 나가는 글과 같다. [문구 고치기]는 없다', async () => {
+    const link = { channelId: 'KA01PF1', vars: { 이름: '환자명', 전화: '병원전화' } as const, title: '주사 예정일 안내', sub: '가나의원' }
+    const templates = DEFAULT_TEMPLATES.map((one) => (one.id === 'inj' ? { ...one, body: '{환자명}님, 문의 {병원전화}', solapiId: 'KA01TP1', talk: link } : one))
+    await open({ ...setupOf(), templates, clinic: { name: '가나정형외과의원', tel: null }, saveBody: vi.fn(async () => {}) })
+    expect(screen.getByText('알림톡 도착').parentElement!.textContent).toBe('알림톡 도착가나의원주사 예정일 안내박민서님, 문의 병원 전화')
+    expect(screen.queryByRole('button', { name: '문구 고치기' })).toBeNull()
   })
 
   it('AC-11317.1 그날 오실 분이 없으면 표 · 보내는 단추 · 미리 보기가 없다', async () => {
@@ -462,7 +472,7 @@ describe('AC-11318.1 장기 미방문', () => {
 
 describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
   const CLINIC = { name: '가나정형외과의원', tel: '0510000000' }
-  const TEMPLATE = { id: 'inj', name: '주사 예정일 안내', body: '글', solapi_id: null, builtin: true, sort: 3 }
+  const TEMPLATE = { id: 'inj', name: '주사 예정일 안내', body: '글', solapi_id: null, talk: null, builtin: true, sort: 3 }
   async function hook(wrapper?: (props: { children: ReactNode }) => ReactNode) {
     const view = renderHook(() => useKakaoSetup(CLINIC), { wrapper })
     const first = view.result.current
@@ -480,15 +490,15 @@ describe('useKakaoSetup (카톡알림을 켠 의원만)', () => {
   })
 
   it('AC-11322.2 saveBody는 그 문구의 글만 바꿔 저장하고(이름 · 솔라피 번호 · 차례 그대로), 저장된 글이 바로 모든 미리 보기에 쓰인다', async () => {
-    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01' }]
+    answers.kakao_templates = [TEMPLATE]
     const view = renderHook(() => useKakaoSetup(CLINIC))
     await flush()
     const { saveBody, templates } = view.result.current!
-    answers.kakao_templates = [{ ...TEMPLATE, solapi_id: 'KA01', body: '새 글' }]
+    answers.kakao_templates = [{ ...TEMPLATE, body: '새 글' }]
     await act(() => saveBody!(templates[0]!, '새 글'))
     expect(sent.at(-1)!.query.get('id')).toBe('eq.inj')
     expect(sent.at(-1)!.body).toEqual({ body: '새 글' })
-    expect(view.result.current!.templates).toEqual([{ id: 'inj', name: '주사 예정일 안내', body: '새 글', solapiId: 'KA01', builtin: true, sort: 3 }])
+    expect(view.result.current!.templates).toEqual([{ id: 'inj', name: '주사 예정일 안내', body: '새 글', solapiId: null, talk: null, builtin: true, sort: 3 }])
     answers.kakao_templates = DENIED
     await expect(saveBody!(templates[0]!, '또 새 글')).rejects.toBeTruthy()
     expect(view.result.current!.templates[0]!.body).toBe('새 글')

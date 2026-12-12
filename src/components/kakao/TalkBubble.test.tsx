@@ -37,6 +37,22 @@ describe('TalkBubble', () => {
     expect(screen.getByText('알림톡 도착').parentElement!.parentElement!.className.split(' ')).toContain('bg-talk-bg')
   })
 
+  it('AC-11324.5: 강조 제목과 작은 제목이 있으면 알림톡 도착 줄과 글 사이에 작은 제목 → 강조 제목 차례로 있고, 하나만 있으면 그것만이다', () => {
+    const part = (text: string, filled = false) => ({ text, filled })
+    const draw = (title: string, sub: string) => (
+      <TalkBubble title="이렇게 보여요" clinic="가나" head={{ title: title ? [part(title), part('김하늘', true)] : [], sub: sub ? [part(sub)] : [] }} parts={[part('글')]} />
+    )
+    const { container, rerender } = render(draw('안내 ', '가나의원'))
+    const bubbleText = () => screen.getByText('알림톡 도착').parentElement!.textContent
+    expect(bubbleText()).toBe('알림톡 도착가나의원안내 김하늘글')
+    expect(container.querySelector('mark')!.className.split(' ')).toContain('bg-talk-mark')
+    rerender(draw('안내 ', ''))
+    expect(bubbleText()).toBe('알림톡 도착안내 김하늘글')
+    expect(screen.getByText('알림톡 도착').nextElementSibling!.children).toHaveLength(1)
+    rerender(draw('', '가나의원'))
+    expect(bubbleText()).toBe('알림톡 도착가나의원글')
+  })
+
   it('AC-11305.4: 글은 글자로만 그린다(HTML로 풀지 않음)', () => {
     const { container } = render(<TalkBubble title="이렇게 보여요" clinic="가나" parts={[{ text: '<b>굵게</b>', filled: false }, { text: '<img src=x>', filled: true }]} />)
     expect(container.querySelector('b, img')).toBeNull()

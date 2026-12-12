@@ -346,6 +346,18 @@ describe('AC-11322 미리 보기에서 문구 고치기', () => {
   })
 })
 
+describe('AC-11324.5 이은 문구의 미리 보기', () => {
+  it('AC-11324.5 · AC-11326.2: 강조 제목이 말풍선 위에 있고 종류를 모르는 줄은 진료로 보인다. 원장에게도 [문구 고치기]가 없고, 안 이은 문구에는 있다', () => {
+    const link = { channelId: 'KA01PF1', vars: { 이름: '환자명', 항목: '진료항목' } as const, title: '#{이름}님 안내', sub: null }
+    const templates = DEFAULT_TEMPLATES.map((one) => (one.id === 'pre' ? { ...one, body: '{환자명}님 {진료항목} 예정일이에요.', solapiId: 'KA01TP1', talk: link } : one))
+    draw({ templates, saveBody: vi.fn(async () => {}), due: [line('pre', 0, { kinds: null }), line('day', 1)] })
+    expect(screen.getByText('알림톡 도착').parentElement!.textContent).toBe('알림톡 도착김하늘님 안내김하늘님 진료 예정일이에요.')
+    expect(screen.queryByRole('button', { name: '문구 고치기' })).toBeNull()
+    fireEvent.click(within(screen.getByRole('table', { name: DAY })).getByRole('button', { name: '박서준' }))
+    expect(screen.getByRole('button', { name: '문구 고치기' })).toBeTruthy()
+  })
+})
+
 describe('AC-11302.5 보내지 않기', () => {
   it('AC-11302.5: 누르면 저장한 뒤 다시 읽는다. 기다리는 동안 두 번 눌러도 한 번이다', async () => {
     draw()
