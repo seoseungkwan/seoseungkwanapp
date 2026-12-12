@@ -172,7 +172,7 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 | `Precheck.Core/Erp/ErpWindow.cs` | 창 하나의 차례: 첫 탭 붙기 → 신호 통로 → 프로그램 넣기 → `ERP_URL` 열기 → 앞으로. 새 쪽지면 앞 프로그램을 빼고 새로 넣고 다시 연다(첫 탭이 닫혔으면 새 탭). 신호 `running`이면 바쁨, `idle`이면 풀림, `drop`이면 프로그램을 뺀다. **화면이 새로 열리거나 떠나면(`Runtime.executionContextsCleared`) · 탭이 닫히거나 떨어지면(`Target.detachedFromTarget`) 신호가 없어도 바쁨을 푼다**. 마지막으로 바쁨이 풀린 때(없으면 넣은 때)부터 30분이 지나면 프로그램을 뺀다. 바쁜 동안에는 빼지 않는다(시계는 바꿔 끼울 수 있게) |
 | `Precheck.Core/Erp/ErpCommands.cs` | `erp.open` 처리기: 검사 → `IErpOpener.Open(job)` |
 | `Precheck.Windows/Erp/BrowserFinder.cs` | 크롬 → 엣지 차례로 exe 찾기(레지스트리 `App Paths`(HKCU · HKLM) → Program Files 두 곳 → LocalAppData). 절대 경로이고 파일이 있고 이름이 `chrome.exe` · `msedge.exe`인 것만 |
-| `Precheck.Windows/Erp/BrowserProcess.cs` | 물려주는 이름 없는 관 둘을 만들어 `CleanProcess`로 켜기(그 관 손잡이 둘만 넘김). 인자: `--user-data-dir=<data\erp-browser\chrome 또는 edge>` `--remote-debugging-pipe` `--remote-debugging-io-pipes=<읽기>,<쓰기>` `--no-first-run` `--no-default-browser-check` `--hide-crash-restore-bubble` `about:blank`. 10초 안에 `Browser.getVersion` 답이 없으면 그 브라우저는 실패 |
+| `Precheck.Windows/Erp/BrowserProcess.cs` | 물려주는 이름 없는 관 둘을 만들어 `CleanProcess`로 켜기(그 관 손잡이 둘만 넘김). 인자: `--user-data-dir=<data\erp-browser\chrome 또는 edge>` `--remote-debugging-pipe` `--remote-debugging-io-pipes=<읽기>,<쓰기>` `--no-first-run` `--no-default-browser-check` `--hide-crash-restore-bubble` `--disable-background-timer-throttling` `--disable-backgrounding-occluded-windows` `--disable-renderer-backgrounding` `about:blank`(뒤 셋은 가려지거나 내려간 창의 시계를 늦추지 않게 — 2026-12-12 크롬에서 잼: 작게 내린 창에서 0.1초 기다림이 12초에 12번 → 110번). 10초 안에 `Browser.getVersion` 답이 없으면 그 브라우저는 실패 |
 | `Precheck.Windows/Erp/ErpWindowHost.cs` | `--erp` 모드: 이 윈도우 사용자 · 이 로그인에 하나(뮤텍스), 이름 있는 관(이름에 사용자 SID와 로그인 세션 번호, 권한은 이 사용자만 — 한 PC에 윈도 사용자가 둘이어도 안 부딪힘)으로 `{ job }`을 받아 `{ code }`로 답한다. 창이 닫히면 끝. 쪽지를 60초 안에 못 받으면 끝 |
 | `Precheck.Windows/Erp/CleanProcess.cs` | 윈도 `CreateProcess`를 바로 불러 켜기. ① `--erp` 켜기: **손잡이를 하나도 물려주지 않음**(`bInheritHandles = false`) + `CREATE_NO_WINDOW` ② 크롬 켜기: **관 손잡이 둘만** 물려줌(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). `Process.Start`(`HiddenStart.Info`)는 창구 듣기 소켓까지 물려줘, ERP 창이 떠 있는 동안 창구가 47613을 다시 잡지 못한다(2026-12-12 검토에서 잼) |
 | `Precheck.Windows/Erp/ErpWindowLauncher.cs` | `IErpOpener`: 이름 있는 관에 붙어 보고, 없으면 자기 exe를 `--erp`로 창 없이 켠 뒤 10초까지 붙어 쪽지를 넘기고 70초까지 답을 기다린다(느린 PC에서 크롬 첫 답이 12~15초 걸린 적이 있어, 브라우저마다 첫 답을 25초까지 기다림). 못 하면 `E-ERP-OPEN` |
@@ -205,6 +205,9 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 | `unexpected` 뜻밖의 문제 | `채우다가 뜻밖의 문제가 생겨 멈췄어요.` | `이 창을 새로 고치면(F5) 처음부터 다시 살펴봐요. 저장한 날은 '이미 적어 둔 날'로 보여요.` | 없음 |
 
 - **되살린 입력이 남은 날**(`draft`): ERP는 저장하지 못한 입력을 그 창에 7일 보관했다가 그날을 열면 되살린다(조사 2절). 사람이 적다 만 것일 수 있어 덮지 않고 건너뛴다. 끝 · 멈춤 안내의 글: `건너뛴 날 {n}일 — 저장하지 않은 입력이 남은 날 ({날짜})` + `이 창에서 그날을 열어 [되살린 입력 버리기]를 누른 뒤, 웹앱에서 그날만 골라 다시 채워 주세요.` 저장에 실패한 날을 다시 채울 때도 이 길이므로, 저장 못 한 날 줄 끝에도 `다시 채울 때 그날에 되살린 입력이 보이면 먼저 [되살린 입력 버리기]를 눌러 주세요.`를 붙인다
+- **넣지 못한 칸**(`kept`): 그날 ERP가 넣을 수 없게 둔 칸 — 치료사별 값이 있어 입력칸 없이 바뀐 줄(`치료사별 입력`) · 잠긴 칸 · 채우는 순간 화면에서 사라진 칸. 나머지 칸은 넣고 저장한다(그 줄은 ERP가 치료사별 값으로 셈). 끝 · 멈춤 안내의 결과 줄 맨 끝에, 저장한 날의 것만 칸 이름 · 까닭마다 한 줄: `넣지 못한 칸 — {칸 이름}: 치료사별로 적는 줄이라 그대로 뒀어요 ({날짜})` · `넣지 못한 칸 — {칸 이름}: 잠긴 칸이라 그대로 뒀어요 ({날짜})` · `넣지 못한 칸 — {칸 이름}: 화면에서 찾지 못했어요 ({날짜})`. 5줄까지 쓰고 넘으면 `넣지 못한 칸이 {n}가지 더 있어요.` 끝에 `이 칸은 ERP에서 직접 확인해 주세요.`
+- **업무일지 1만 저장된 채 멈춤**: 업무일지 1을 저장한 뒤 마감 일자가 바뀌었으면 어떻게 글이 `그날은 업무일지 1만 저장했어요. 도는 동안에는 마감 일자를 바꾸지 말고 [이어서 하기]를 눌러 주세요.`다
+- **저장 단추를 누르지 못한 날**(단추가 없거나 막힘): `ERP 업무일지 1 저장 단추를 누르지 못했어요.` · `ERP 업무일지 2 저장 단추를 누르지 못했어요(업무일지 1은 저장됨).`
 
 ## 7. 화면 (`src/components/erp/`)
 

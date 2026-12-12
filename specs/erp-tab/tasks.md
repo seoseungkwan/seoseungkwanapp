@@ -20,6 +20,7 @@
 > | 3 | TASK-10 | 웹 [ERP에 채우기] 창 |
 > | 3 | TASK-11 | 도우미가 ERP 창을 열고 채우기 프로그램을 넣기 |
 > | 4 | TASK-12 | 묶어 잇기: 화면 · 페이지 · 글 고치기 · 문서 |
+> | 5 | TASK-13 | 독립 검토 뒤 고침: 넣지 못한 칸 알리기 · 가려진 창 빠르기 · 사이트 만들기 메모리 |
 >
 > - 사용자 단계: design.md 12절. 배포 · SQL · 판 내기는 사용자가 말할 때만
 > - 마무리(TASK-12 뒤): ssk-finish-check — 도우미가 바뀐 큰 일이라 전체 시험을 한다 → 화면 사진(1440 · 1024, 시안 상태 전부) → 독립 검토 한 번
@@ -131,3 +132,12 @@
 - Tests: src/components/erp/ErpScreen.test.tsx, src/components/erp/useErpSettings.test.tsx, src/components/erp/source.test.ts, src/app/(app)/erp/page.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/uisarang/UisUpload.test.tsx, src/components/stats/uismerge/UisMergeBox.test.tsx, src/components/stats/uismerge/texts.test.ts
 - TDD: required
 - 메모: design.md 7 · 9절. `source.test.ts`는 `components/erp` · `lib/erp`에 폭 접두사 · fetch · 브라우저 저장소가 없고 서버로 가는 저장이 `erp_settings`뿐임을 소스 글자로 본다. CLAUDE.md는 예외 줄에 ERP 채우기(ADR-076) 한 줄만 더한다.
+
+## TASK-13: 독립 검토 뒤 고침 — 넣지 못한 칸 알리기 · 가려진 창 빠르기 · 사이트 만들기 메모리
+- Phase: 5
+- AC: AC-11416.9, AC-11417.10, AC-11417.11, AC-11420.5
+- REQ: REQ-11416, REQ-11417, REQ-11420
+- Files: erp-fill/**, helper/src/Precheck.Core/Erp/erp-fill.js, helper/src/Precheck.Windows/Erp/BrowserProcess.cs, helper/tests/Precheck.Windows.Tests/Erp/BrowserFinder.test.cs, next.config.ts, tsconfig.build.json, src/vercel-config.test.ts, docs/mockups/erp-tab/notes.md
+- Tests: erp-fill/src/range.test.ts, erp-fill/src/rangeView.test.ts, erp-fill/src/main.test.ts, scripts/buildErpFill.test.ts, src/vercel-config.test.ts, helper/tests/erp-window.dotnet.test.ts
+- TDD: required
+- 메모: design.md 6-2 · 6-4절. `erp-fill` 소스를 고치면 `npm run erp-fill:build`로 다시 묶는다. notes.md에는 복사 실패 글이 시안과 다른 것도 한 줄 적는다.
