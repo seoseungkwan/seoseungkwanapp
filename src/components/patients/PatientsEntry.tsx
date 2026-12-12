@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react'
 import { useBridge, type UseBridge } from '@/components/claim/useBridge'
 import { Icon } from '@/components/common/Icon'
 import { KakaoTool, KakaoToolOpening } from '@/components/kakao/KakaoTool'
-import { useHiddenTabs } from '@/components/shell/role'
 import { ds } from '@/components/ui/classes'
 import { todayInKorea } from '@/lib/analytics/dates'
 import type { BridgeState } from '@/types/bridge'
@@ -27,7 +26,7 @@ import { useRevisitSettings, type RevisitSettings } from './useRevisitSettings'
 // 문자 문구 도구는 환자 정보가 없어 어느 상태에서나 자기 자리다(AC-613.5). 그래서 이 연결 갈래 밖에 하나만 둔다: 고치는 동안 연결 상태가 바뀌거나 다른 도구로 갔다 와도
 // 다시 만들어지지 않아 고친 글을 잃지 않는다. 처음 열 때 만들고(열지 않으면 문구를 읽지 않는다) 그 뒤로는 숨기기만 한다
 // 카톡알림 도구(spec kakao-alimtalk AC-11301.5)도 어느 상태에서나 열리지만, 확장이 연결 하나만 받으므로 명단이 쥔 통로와 환자 Worker를 함께 쓴다 → Connected 안에 있다.
-// 여는 동안 명단 화면은 숨은 채 남고(다시 읽지 않는다), 카톡알림은 떠나면 뗀다(1분마다 읽기가 뒤에서 돌지 않게). 카톡알림이 숨겨진 원장에게는 도구 줄에 없고 ?tool=kakao도 F/U 명단이다(AC-11301.1)
+// 여는 동안 명단 화면은 숨은 채 남고(다시 읽지 않는다), 카톡알림은 떠나면 뗀다(1분마다 읽기가 뒤에서 돌지 않게).
 
 type Reason = 'no-helper' | 'update' | 'disconnected'
 
@@ -174,9 +173,8 @@ export function PatientsEntry({ tool: asked, kakao = KAKAO_FIRST }: { tool: Pati
   const worker = usePatientsWorkerObject()
   const revisitSettings = useRevisitSettings()
   const gcalOn = revisitSettings.state === 'ready' && revisitSettings.enabled
-  const kakaoHidden = useHiddenTabs().includes('/kakao')
-  const items = TOOL_ITEMS.filter(({ id }) => (id !== 'gcal' || gcalOn) && (id !== 'kakao' || !kakaoHidden))
-  // 도구 줄에 없는 도구(켜져 있지 않은 ?tool=gcal · 숨겨진 ?tool=kakao)는 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
+  const items = TOOL_ITEMS.filter(({ id }) => id !== 'gcal' || gcalOn)
+  // 도구 줄에 없는 도구(켜져 있지 않은 ?tool=gcal)는 F/U 명단이다(도구 줄의 aria-current와 몸통 모두)
   const tool: PatientsTool = items.some(({ id }) => id === asked) ? asked : 'followup'
   const [messagesOpened, setMessagesOpened] = useState(tool === 'messages')
   if (tool === 'messages' && !messagesOpened) setMessagesOpened(true)

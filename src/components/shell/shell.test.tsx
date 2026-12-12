@@ -128,7 +128,7 @@ afterEach(() => {
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
 const PRIMARY_PATHS = PATHS.filter(([label]) => PRIMARY.includes(label))
 const MORE_PATHS = PATHS.filter(([label]) => !PRIMARY.includes(label))
-// 원장·관리자 탭 띠의 주요 메뉴 여덟: 카톡알림은 환자 탭 도구 줄로 들어갔다(kakao-alimtalk AC-11301.1, 환자 탭이 숨겨진 원장만 그대로 — hiddenTabs.test)
+// 원장·관리자 탭 띠의 주요 메뉴 여덟: 카톡알림은 환자 탭 도구 줄로 들어갔다(kakao-alimtalk AC-11301.1)
 const OWNER_PRIMARY = PRIMARY.filter((label) => label !== '카톡알림')
 // 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝(예약 다음, [더보기] 왼쪽)에 공지사항(MENU 밖 ANNOUNCE_TAB, announce AC-2759.2, 시안 ?s=tabs) — 아홉
 // schedule AC-10111.2: 주요 메뉴 바로 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB, 시안 docs/mockups/schedule)이 끼어 열이다(공지사항은 그대로 맨 끝)

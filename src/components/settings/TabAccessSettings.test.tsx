@@ -27,9 +27,8 @@ vi.mock('@/lib/supabase/browser', () => ({
 
 const TITLE = '관리자만 보는 탭'
 const DESC = '켜 둔 탭은 관리자 계정에만 보여요. 다른 원장 계정과 데스크 계정에서는 메뉴에서 사라지고, 주소로 들어와도 대시보드로 돌아가요. 새로 생긴 탭은 처음에 켜져 있어요.'
-// 보이는 차례: 카톡알림은 환자 탭 안에 있어 환자 바로 아래다(kakao-alimtalk AC-11301.1). 저장은 PATHS(MENU 차례) 그대로다
-const KAKAO_NOTE = '환자 탭 안 · 데스크는 맨 위 메뉴'
-const NAMES = ['통계', '청구', '고시·공지', '환자', '카톡알림', '업무일지', '수납일지', '예약', 'ERP 마감', 'AI 리포트', '서식', '직원', '재고', '주소록']
+// 보이는 13줄. 카톡알림은 환자 탭 안에 있어 줄이 없고 환자를 따라간다(kakao-alimtalk AC-11301.1) — 저장은 PATHS 14개 그대로다
+const NAMES = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'ERP 마감', 'AI 리포트', '서식', '직원', '재고', '주소록']
 const PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 const SAVED_NOTE = '저장했어요.'
 // 지금 탭 14개(erp-tab AC-11409.4로 ERP 마감이 든다) 모두 '모두에게'
@@ -126,7 +125,7 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
     expect(container.innerHTML).toBe('')
     rows.resolve(SEED)
     expect(await screen.findByRole('region', { name: TITLE })).toBeTruthy()
-    expect(boxes()).toHaveLength(14)
+    expect(boxes()).toHaveLength(13)
   })
 
   it('AC-7707.2: 설정 화면(SettingsPage)은 데스크 계정(DeskAccounts) 바로 다음 줄, 맨 아래에 이 칸을 둔다', () => {
@@ -138,13 +137,12 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
 })
 
 describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
-  it('AC-7707.3·AC-11409.4: 14줄이 화면 글자 차례이고 줄마다 체크 상자(이름 = 탭 이름)이며 줄 전체(label)가 눌린다', async () => {
+  it('AC-7707.3·AC-11409.4: 13줄이 화면 글자 차례이고 줄마다 체크 상자(이름 = 탭 이름)이며 줄 전체(label)가 눌린다', async () => {
     const user = await renderReady()
     const list = within(section()).getByRole('list')
     const items = within(list).getAllByRole('listitem')
-    const textOf = (name: string) => (name === '카톡알림' ? name + KAKAO_NOTE : name)
-    expect(items.map((li) => li.textContent)).toEqual(NAMES.map(textOf))
-    expect(boxes()).toHaveLength(14)
+    expect(items.map((li) => li.textContent)).toEqual(NAMES)
+    expect(boxes()).toHaveLength(13)
     NAMES.forEach((name, at) => {
       const input = box(name)
       expect(input.type).toBe('checkbox')
@@ -154,7 +152,7 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
       expect(label).toBeTruthy()
       expect(label.parentElement).toBe(items[at])
       expect(items[at]!.children).toHaveLength(1)
-      expect(label.textContent).toBe(textOf(name))
+      expect(label.textContent).toBe(name)
     })
     // 이름 글자를 눌러도 체크가 바뀐다
     expect(box('통계').checked).toBe(false)
@@ -171,7 +169,7 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
   ])('AC-7707.3: 체크는 adminOnlyTabs(읽은 줄)에 든 탭이다 — %s', async (_, rows, checked) => {
     await renderReady(rows)
     expect(checkedNames()).toEqual(checked)
-    expect(boxes()).toHaveLength(14)
+    expect(boxes()).toHaveLength(13)
   })
 
   it('AC-7707.3: 목록 읽기가 실패하면 칸 안에 E-SETTINGS-FAILED 카드와 [다시 불러오기]만 있고, 누르면 목록만 다시 읽어 되면 목록이 나온다', async () => {
@@ -200,22 +198,24 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
   })
 })
 
-describe('AC-11301.1 카톡알림 칸', () => {
-  it('AC-11301.1: 환자 바로 아래에 한 칸 들여 있고 어디에 있는지 적는다(이름은 카톡알림, 글은 설명). 저장된 줄이 없으면 관리자만으로 켜져 있고, 저장은 전과 같다', async () => {
-    const user = await renderReady(SEED.filter((row) => row.path !== '/kakao'))
-    const names = boxes().map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent)
-    expect(names[names.indexOf('환자') + 1]).toBe('카톡알림')
-    expect(checkedNames()).toEqual(['카톡알림'])
-    const note = within(section()).getByText(KAKAO_NOTE)
-    expect(box('카톡알림').getAttribute('aria-describedby')).toBe(note.id)
-    expect(box('환자').getAttribute('aria-describedby')).toBeNull()
-    expect(tokens(classOf(box('카톡알림').closest('label')!))).toContain('pl-9')
-    expect(tokens(classOf(box('환자').closest('label')!))).not.toContain('pl-9')
-    // 환자를 켜고 꺼도 카톡알림은 따로다
+describe('AC-11301.1 카톡알림은 환자를 따라간다', () => {
+  it('AC-11301.1: 카톡알림 줄이 없다. 환자를 켜면 /kakao도 관리자만으로, 풀면 모두에게로 함께 간다', async () => {
+    const user = await renderReady()
+    expect(within(section()).queryByText('카톡알림')).toBeNull()
     await user.click(box('환자'))
-    expect(checkedNames()).toEqual(['환자', '카톡알림'])
     await user.click(saveButton())
-    await waitFor(() => expect(store.save).toHaveBeenCalledExactlyOnceWith(['/patients', '/kakao'], PATHS.filter((path) => path !== '/patients' && path !== '/kakao')))
+    await waitFor(() => expect(store.save).toHaveBeenLastCalledWith(['/patients', '/kakao'], PATHS.filter((path) => path !== '/patients' && path !== '/kakao')))
+    await waitFor(() => expect(saveButton().getAttribute('aria-busy')).toBeNull())
+    await user.click(box('환자'))
+    await user.click(saveButton())
+    await waitFor(() => expect(store.save).toHaveBeenLastCalledWith([], PATHS))
+  })
+
+  it('AC-11301.1: 전에 카톡알림만 관리자만으로 저장돼 있어도(또는 줄이 없어도) 환자가 풀려 있으면 체크된 것이 없고 모두에게로 간다', async () => {
+    const user = await renderReady([...SEED.filter((row) => row.path !== '/kakao'), { path: '/kakao', adminOnly: true }])
+    expect(checkedNames()).toEqual([])
+    await user.click(saveButton())
+    await waitFor(() => expect(store.save).toHaveBeenCalledExactlyOnceWith([], PATHS))
   })
 })
 
@@ -367,8 +367,7 @@ describe('AC-7707.5 클래스(시안 settings.html)', () => {
     expect(list.getAttribute('aria-labelledby')).toBe(within(section()).getByRole('heading', { level: 2 }).id)
     for (const li of within(list).getAllByRole('listitem')) {
       sameClasses(li, ITEM)
-      // 카톡알림만 환자 아래로 한 칸 들인다(kakao-alimtalk AC-11301.1)
-      sameClasses(li.firstElementChild as Element, li.contains(box('카톡알림')) ? LABEL.replace('px-3', 'pl-9 pr-3') : LABEL)
+      sameClasses(li.firstElementChild as Element, LABEL)
     }
     for (const input of boxes()) {
       sameClasses(input, ds.checkbox)

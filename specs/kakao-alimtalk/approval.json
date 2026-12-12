@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "kakao-alimtalk",
-  "approved_at": "2026-12-12T14:00:35Z",
+  "approved_at": "2026-12-12T14:18:27Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "62fb99df172523cf939927cc23a79662e9cb095c7b3993ead9e92f442e9a4c18",
+  "spec_sha256": "b9f302e8710b5c463d153aea70dd9e997448d6f8e41e11658e9420dfb0a86b54",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -41,6 +41,7 @@
     "public/helper-update/latest.json",
     "src/app/(app)/kakao/**",
     "src/app/(app)/kakao/page.test.tsx",
+    "src/app/(app)/kakao/page.tsx",
     "src/app/(app)/layout.test.tsx",
     "src/app/(app)/notReadyPages.test.tsx",
     "src/app/(app)/patients/**",
@@ -137,6 +138,7 @@
     "src/components/shell/erpTab.test.tsx",
     "src/components/shell/hiddenTabs.test.tsx",
     "src/components/shell/menu.ts",
+    "src/components/shell/role.tsx",
     "src/components/shell/scheduleTab.test.tsx",
     "src/components/shell/shell.test.tsx",
     "src/components/shell/tabAccess.test.ts",

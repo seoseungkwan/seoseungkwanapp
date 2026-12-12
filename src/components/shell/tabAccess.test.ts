@@ -8,6 +8,7 @@ import {
   MORE_MENU,
   PRIMARY_MENU,
   TAB_ACCESS_MENU,
+  accessPath,
   adminOnlyTabs,
   currentMenuLabel,
   deskHomeOf,
@@ -67,14 +68,19 @@ describe('AC-7706.1 TAB_ACCESS_MENU — 관리자만 보는 탭 목록', () => {
   })
 })
 
-describe('AC-11301.1 카톡알림은 관리자만 보는 탭 목록에 든다', () => {
-  it('AC-11301.1: 예약 바로 다음이고, 표에 줄이 없으면(지금 배포된 DB) 관리자만이다. 주 관리자가 풀면 모두에게다', () => {
-    const paths = TAB_ACCESS_MENU.map((item) => item.path as string)
-    expect(paths[paths.indexOf('/calendar') + 1]).toBe('/kakao')
-    const before = TAB_PATHS.filter((path) => (path as string) !== '/kakao')
-    expect(adminOnlyTabs(everyone(before))).toEqual(['/kakao'])
-    expect(adminOnlyTabs(everyone())).toEqual([])
-    expect(isHiddenPath('/kakao', ['/kakao'] as MenuPath[])).toBe(true)
+describe('AC-11301.1 카톡알림 숨김은 환자를 따라간다', () => {
+  const kakaoRow = [[], [{ path: '/kakao', adminOnly: true }], [{ path: '/kakao', adminOnly: false }]] as TabAccessRow[][]
+  const others = everyone(TAB_PATHS.filter((path) => path !== '/kakao' && path !== '/patients'))
+
+  it.each(kakaoRow.map((row) => [row[0]?.adminOnly ?? '줄 없음', row] as const))('AC-11301.1: 저장된 /kakao 값(관리자만 %s)과 상관없이 환자가 풀려 있으면 안 숨고, 환자가 관리자만이거나 줄이 없으면 함께 숨는다', (_value, row) => {
+    expect(adminOnlyTabs([...others, ...row, { path: '/patients', adminOnly: false }])).toEqual([])
+    expect(adminOnlyTabs([...others, ...row, { path: '/patients', adminOnly: true }])).toEqual(['/patients', '/kakao'])
+    expect(adminOnlyTabs([...others, ...row])).toEqual(['/patients', '/kakao'])
+  })
+
+  it('AC-11301.1: accessPath는 /kakao만 /patients로 바꾸고 나머지 탭은 그대로다. 숨긴 /kakao 주소는 막힌다', () => {
+    expect(TAB_PATHS.map(accessPath)).toEqual(TAB_PATHS.map((path) => (path === '/kakao' ? '/patients' : path)))
+    expect(isHiddenPath('/kakao', ['/kakao'])).toBe(true)
     expect(isHiddenPath('/kakao/x', ['/calendar'])).toBe(false)
   })
 })

@@ -377,10 +377,10 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     expect(tabsOf()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', 'ERP 마감', '공지사항'])
   })
 
-  it('AC-11301.1: 카톡알림 줄이 아직 없는 DB면 관리자가 아닌 원장·데스크에게는 카톡알림이 숨겨지고(관리자만), 관리자에게는 숨기지 않는다(맨 위 탭이 아니라 환자 탭 안에 있다)', async () => {
-    readTabs.mockResolvedValue(SEED_PATHS.filter((path) => path !== '/kakao').map((path) => ({ path, adminOnly: false })))
+  it('AC-11301.1: 환자가 관리자만이면 카톡알림도 원장·데스크에게 함께 숨겨지고, 관리자에게는 숨기지 않는다(맨 위 탭이 아니라 환자 탭 안에 있다)', async () => {
+    readTabs.mockResolvedValue(SEED_PATHS.map((path) => ({ path, adminOnly: path === '/patients' })))
     render(await AppLayout({ children: page }))
-    expect(shellProps().hiddenTabs).toEqual(['/kakao'])
+    expect(shellProps().hiddenTabs).toEqual(['/patients', '/kakao'])
     expect(tabsOf()).not.toContain('카톡알림')
     expect(tabsOf()).toContain('예약')
     cleanup()

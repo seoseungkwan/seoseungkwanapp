@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 import { ANNOUNCE_TAB, LIBRARY_TAB, MORE_MENU, PRIMARY_MENU, type MenuPath } from './menu'
-import { useHiddenTabs } from './role'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 
@@ -78,18 +77,8 @@ describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
     expect(within(nav()).queryByText('청구')).toBeNull()
   })
 
-  it.each([false, true])('AC-11301.1: 환자 탭이 숨겨진 원장(관리자 %s)은 카톡알림이 맨 위 탭(예약 다음·일정 앞, /kakao) 그대로이고 /kakao에서 지금 탭이다. [더보기]에는 없다', async (isAdmin) => {
-    pathname.mockReturnValue('/kakao')
-    render(<TabBar isAdmin={isAdmin} hidden={['/patients']} />)
-    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항'])
-    const link = stripLinks().find((a) => a.getAttribute('href') === '/kakao')
-    expect(link?.getAttribute('aria-current')).toBe('page')
-    await openMore()
-    expect(panelLabels()).not.toContain('카톡알림')
-  })
-
-  it('AC-11301.1: 환자 탭과 카톡알림이 모두 숨겨진 원장과, 카톡알림만 숨겨진 원장은 맨 위에도 [더보기]에도 카톡알림이 없다', async () => {
-    for (const hidden of [['/patients', '/kakao'], ['/kakao']] as MenuPath[][]) {
+  it('AC-11301.1: 원장의 맨 위 탭 줄과 [더보기]에는 무엇을 숨겨도 카톡알림이 없다(환자 탭 안에 있고, 환자와 함께 숨는다)', async () => {
+    for (const hidden of [[], ['/patients', '/kakao'], ['/patients']] as MenuPath[][]) {
       render(<TabBar hidden={hidden} />)
       expect(stripLabels(), hidden.join()).not.toContain('카톡알림')
       expect(stripLabels(), hidden.join()).toContain('예약')
@@ -243,26 +232,6 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     expect(tabGate.mock.calls[0]![0]).toMatchObject({ hidden: ['/stats'] })
     expect(stripLabels()).not.toContain('통계')
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
-  })
-
-  it.each([false, true])('AC-11301.1: 본문은 이 계정에게 숨긴 탭 목록을 안다(useHiddenTabs, 데스크 %s) — 숨김이 없으면 빈 목록이고, 앱 틀 밖도 빈 목록이다', (desk) => {
-    const seen: (readonly MenuPath[])[] = []
-    const Probe = () => {
-      seen.push(useHiddenTabs())
-      return null
-    }
-    pathname.mockReturnValue('/worklog')
-    for (const hiddenTabs of [undefined, [], ['/stats', '/kakao']] as (MenuPath[] | undefined)[]) {
-      render(
-        <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={false} desk={desk} hiddenTabs={hiddenTabs}>
-          <Probe />
-        </AppShell>,
-      )
-      expect(seen.at(-1), String(hiddenTabs)).toEqual(hiddenTabs ?? [])
-      cleanup()
-    }
-    render(<Probe />)
-    expect(seen.at(-1)).toEqual([])
   })
 
   it('AC-7706.3·AC-8108.3: 데스크 — 숨긴 탭이 데스크 탭 띠에서 빠진다(자료실은 남는다)', () => {

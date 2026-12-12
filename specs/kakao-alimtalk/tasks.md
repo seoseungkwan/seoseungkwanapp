@@ -198,10 +198,10 @@
 - TDD: required — design.md 3-7. 환자 탭에서 통로를 하나만 여는 것(useBridge 한 번), 비트 PC가 아니어도 열림, 명단을 다시 읽지 않음, 데스크 · 환자 탭이 숨은 원장은 맨 위 탭 그대로, 카톡알림이 숨은 원장은 도구 줄에도 없음
 - 차례: 3차 Phase 1 (일꾼 폴더에서 나란히)
 
-## TASK-25: 설정 '관리자만 보는 탭'에서 카톡알림을 환자 아래로
+## TASK-25: 카톡알림 숨김은 환자를 따라감 (설정 '관리자만 보는 탭'에서 줄을 뺌)
 - REQ: REQ-11301
 - AC: AC-11301.1
-- Files: src/components/settings/TabAccessSettings.tsx, src/components/settings/TabAccessSettings.test.tsx
-- Tests: src/components/settings/TabAccessSettings.test.tsx
-- TDD: required — 보이는 차례와 이름 옆 글만 바뀐다. 저장하는 값 · 차례와 숨김 규칙은 그대로
+- Files: src/components/shell/menu.ts, src/components/shell/TabBar.tsx, src/components/shell/shell.test.tsx, src/components/patients/tools.ts, src/components/shell/role.tsx, src/components/shell/AppShell.tsx, src/components/shell/tabAccess.test.ts, src/components/shell/hiddenTabs.test.tsx, src/components/settings/TabAccessSettings.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/kakao/KakaoGate.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/kakao/KakaoScreen.tsx, src/components/patients/PatientsEntry.tsx, src/components/patients/PatientsEntry.test.tsx, src/app/(app)/kakao/page.tsx, src/app/(app)/layout.test.tsx
+- Tests: src/components/shell/tabAccess.test.ts, src/components/shell/hiddenTabs.test.tsx, src/components/settings/TabAccessSettings.test.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/patients/PatientsEntry.test.tsx
+- TDD: required — 환자와 늘 같이 숨고 보임, 전에 따로 저장된 /kakao 값은 안 씀, 저장은 환자와 같은 값. TASK-24의 '환자 탭만 숨은 원장' 길은 이제 없어 걷어 낸다
 - 차례: TASK-24 뒤

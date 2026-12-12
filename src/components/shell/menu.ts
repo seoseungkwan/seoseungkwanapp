@@ -1,6 +1,6 @@
 // 앱 탭 줄의 항목 (tab-frame REQ-302, design.md '탭 목록'). 15개 모두 자기 주소(path)로 가는 링크다.
 // 탭 띠에는 주요 메뉴(primary)만 있고, 나머지는 [더보기] 판에 MENU 차례로 있다(dashboard-ux REQ-2702, 고시·공지가 더해짐 notices AC-7423.1).
-// 주요 메뉴 아홉 가운데 카톡알림은 원장 탭 띠에는 없고 환자 탭 도구 줄에 있다 — 데스크와 환자 탭이 숨겨진 원장만 탭 띠에서 본다(TabBar, kakao-alimtalk AC-11301.1).
+// 주요 메뉴 아홉 가운데 카톡알림은 원장 탭 띠에는 없고 환자 탭 도구 줄에 있다 — 데스크만 탭 띠에서 본다(TabBar, kakao-alimtalk AC-11301.1).
 // 매출 탭은 통계 매출 칸으로 옮겨 없앴다. 옛 주소 /revenue는 next.config.ts가 /stats로 넘긴다(stats-revenue AC-4110.1·AC-4110.2).
 // 화면이 아직 없는 기능은 그 주소의 '준비 중' 화면이다. 비트 PC 연결 화면(/claim/setup)은 설정 탭 자리에 속한다(owns).
 // 관리자 화면은 탭이 아니라 계정 메뉴의 [가입 승인](ADMIN_LINK)이다.
@@ -105,8 +105,7 @@ export const MENU: readonly MenuItem[] = [
   // 예약 화면 /calendar — 구글 캘린더 대신 쓰는 예약표, 주요 메뉴(clinic-calendar AC-5905.10)
   { label: '예약', path: '/calendar', href: '/calendar', ready: true, primary: true },
   // 카톡알림 화면 /kakao(안 탭 ?s=) — 예약 바로 다음(kakao-alimtalk AC-11301.1). 데스크는 탭 띠에서 쓴다(DESK_PATHS). 원장은 환자 탭 도구 줄(/patients?tool=kakao)에서 열어
-  // 원장 탭 띠에는 없다(환자 탭이 숨겨진 원장만 이 자리 그대로, TabBar). '관리자만 보는 탭' 목록 · 보는 중 막기는 이 줄을 그대로 본다.
-  // tab_access에 줄이 생기기 전에는 관리자만 본다(adminOnlyTabs). 시험판이라 대시보드 목차(briefing/features.ts)에는 아직 없다
+  // 원장 탭 띠에는 없다(TabBar). 관리자만 보는 탭 숨김은 환자를 따라간다(accessPath). 시험판이라 대시보드 목차(briefing/features.ts)에는 아직 없다
   { label: '카톡알림', path: '/kakao', href: '/kakao', ready: true, primary: true },
   { label: 'AI 리포트', path: '/ai-report', href: '/ai-report', ready: true, primary: false },
   { label: '서식', path: '/forms', href: '/forms', ready: true, primary: false }, // 휴진 안내 서식 화면(forms AC-3501.1)
@@ -199,6 +198,9 @@ export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAY
   item.path === '/kakao' ? [item, ERP_TAB] : [item],
 )
 
+/** 그 탭을 숨길지 정하는 탭. 카톡알림은 환자 탭 안에 있어 환자를 따라가고(kakao-alimtalk AC-11301.1, 설정 목록에 줄이 없다) 나머지는 자기 자신이다 */
+export const accessPath = (path: MenuPath): MenuPath => (path === '/kakao' ? '/patients' : path)
+
 /** tab_access 한 줄 */
 export type TabAccessRow = { path: string; adminOnly: boolean }
 
@@ -216,10 +218,10 @@ export function toTabAccessRows(data: unknown): TabAccessRow[] | null {
 }
 
 /** 관리자가 아닌 계정에게 숨길 탭: TAB_ACCESS_MENU 가운데 줄이 없거나 adminOnly 참(MENU 차례). 목록 밖 줄은 버린다.
- *  같은 경로에 참·거짓 줄이 함께 오면 숨긴다(막는 쪽) */
+ *  같은 경로에 참·거짓 줄이 함께 오면 숨긴다(막는 쪽). 카톡알림은 환자 줄을 본다(accessPath) */
 export function adminOnlyTabs(rows: readonly TabAccessRow[]): MenuPath[] {
   const shown = (path: MenuPath) => {
-    const mine = rows.filter((row) => row.path === path)
+    const mine = rows.filter((row) => row.path === accessPath(path))
     return mine.length > 0 && mine.every((row) => !row.adminOnly)
   }
   return TAB_ACCESS_MENU.filter((item) => !shown(item.path)).map((item) => item.path)

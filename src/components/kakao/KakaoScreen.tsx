@@ -20,7 +20,7 @@ import { useKakaoHelper, useKakaoWorker, type KakaoHelper, type KakaoWorkerHandl
 // 카톡알림 화면 틀(spec kakao-alimtalk REQ-11301 · AC-11303.1, 시안 docs/mockups/kakao-alimtalk ?s=wait|log|tmpl|set).
 // 제목 · 안 탭(주소 ?s=) · 시험 중 띠 · 시작 안내 · 읽기를 맡고, 판 넷(panes/*)에 값만 준다. 데스크는 앞 두 탭만이다.
 // 자료는 useKakao 한 번, 비트 PC 통로는 useKakaoHelper 한 번 — 안 탭을 옮겨도 다시 읽거나 다시 잇지 않는다. 모양은 PC 하나다
-// KakaoView가 화면이고, KakaoScreen은 그것을 /kakao에서 자기 Worker · 자기 통로로 연다(데스크와 환자 탭이 숨겨진 원장). 원장은 환자 탭 안에서 연다(KakaoTool, AC-11301.5)
+// KakaoView가 화면이고, KakaoScreen은 그것을 /kakao에서 자기 Worker · 자기 통로로 연다(데스크). 원장은 환자 탭 안에서 연다(KakaoTool, AC-11301.5)
 
 export type KakaoTab = 'wait' | 'log' | 'tmpl' | 'set'
 
