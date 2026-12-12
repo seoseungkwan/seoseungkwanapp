@@ -22,7 +22,8 @@ const COMMANDS = 'src/lib/bridge/commands.json'
 // google-code/sheet/**: 도우미가 수납 구글 코드(Code.gs)를 안에 싣는다(google-link TASK-23 (다)) — 고치면 도우미를 다시 빌드한다
 const TRIGGER_PATHS = ['helper/**', 'extension/**', 'src/lib/bridge/commands.json', 'google-code/sheet/**', '.github/workflows/helper.yml']
 const REG_KEY = 'HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.seoseungkwan.precheck'
-const DATA_QUESTION = '고치던 메모·완료 표시가 지워집니다. 지울까요?'
+// ERP 창 로그인(data\erp-browser)도 data\ 안이라 함께 지워진다 — 묻는 글에 적는다(spec erp-tab TASK-11, AC-11416.2)
+const DATA_QUESTION = '고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?'
 
 function readBytes(rel: string): Buffer {
   const file = path.join(ROOT, rel)
@@ -603,13 +604,13 @@ describe('REQ-002 도우미 설치 파일 (helper/install/)', () => {
 describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코드 싣기)', () => {
   const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
 
-  it('AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.21.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.21.0')
+  it('AC-8511.1 AC-005.16 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 Directory.Build.props 판은 0.22.0이다(수납 구글 코드는 0.14.0부터 실림)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.22.0')
   })
 
   // claim-learn 0.15.0은 확장을 올리지 않았다. revisit-sync 0.16.0은 명령 표에 리비짓 명령 넷을 더해 확장도 0.6.0으로 다시 묶는다. 0.16.1·0.17.0·0.18.0·0.18.1은 명령 표가 그대로라 확장도 0.6.0 그대로
-  it('AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.21.0과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, 명령 표 그대로)', () => {
-    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.21.0')
+  it('AC-9317.5 AC-9316.3 AC-9715.2 AC-9902.3 AC-10018.1 AC-10042.1 도우미 0.22.0과 함께 크롬 확장은 0.6.0이다(extension/manifest.json, ERP 마감 명령은 늘 바로 잇기라 다시 묶지 않음)', () => {
+    expect(read(PROPS).match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe('0.22.0')
     expect((JSON.parse(read('extension/manifest.json')) as { version: string }).version).toBe('0.6.0')
   })
 
@@ -619,9 +620,9 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
     expect(table.commands['contact.targets'].args.kind.values).toContain('lastvisit')
   })
 
-  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 25개 그대로)', () => {
+  it('AC-11315.1 도우미가 싣는 명령 표(commands.json)의 contact.targets에 kind kakao와 선택 칸 ask(json 객체)가 있고 kakao.* 명령 이름은 없다(명령 29개(ERP 마감 넷을 더한 수))', () => {
     const table = JSON.parse(read(COMMANDS)) as { commands: Record<string, { args: Record<string, unknown> }> }
-    expect(Object.keys(table.commands)).toHaveLength(25)
+    expect(Object.keys(table.commands)).toHaveLength(29)
     expect(Object.keys(table.commands).filter((c) => c.startsWith('kakao'))).toEqual([])
     const args = table.commands['contact.targets'].args
     expect((args.kind as { values: string[] }).values).toContain('kakao')
@@ -643,5 +644,29 @@ describe('REQ-8511 도우미 0.14.0 빌드 (Precheck.Core에 수납 구글 코�
   it('AC-8511.2 Code.gs의 비밀 글자 자리 __TOKEN__은 꼭 한 번이다(도우미가 바꿔 넣는 자리)', () => {
     const code = read('google-code/sheet/Code.gs')
     expect(code.split('__TOKEN__')).toHaveLength(2)
+  })
+})
+
+// spec erp-tab TASK-11(REQ-11418): ERP 화면에서 도는 채우기 프로그램을 도우미 안에 싣는다. 새 파일 · 새 패키지 · 새 판은 없다
+describe('REQ-11418 채우기 프로그램 싣기 (Precheck.Core에 erp-fill.js)', () => {
+  const CORE_CSPROJ = 'helper/src/Precheck.Core/Precheck.Core.csproj'
+
+  it('AC-11418.2 Precheck.Core.csproj가 Erp/erp-fill.js를 LogicalName erp-fill.js로 싣고, 옆에 따로 복사하지 않는다(zip에 새 파일 없음)', () => {
+    const csproj = read(CORE_CSPROJ)
+    expect(csproj).toContain('<EmbeddedResource Include="Erp/erp-fill.js" LogicalName="erp-fill.js" />')
+    expect(csproj).not.toMatch(/CopyToOutputDirectory|<Content\b/)
+    expect(existsSync(path.join(ROOT, 'helper', 'src', 'Precheck.Core', 'Erp', 'erp-fill.js'))).toBe(true)
+  })
+
+  it('AC-11418.2 도우미 세 프로젝트가 쓰는 패키지는 그대로다(새 NuGet 패키지 없음)', () => {
+    const packages = ['Core', 'Windows', 'Helper']
+      .flatMap((name) => [...read(`helper/src/Precheck.${name}/Precheck.${name}.csproj`).matchAll(/<PackageReference Include="([^"]+)" Version="([^"]+)"/g)])
+      .map((m) => `${m[1]} ${m[2]}`)
+    expect([...new Set(packages)].sort()).toEqual([
+      'FlaUI.Core 4.0.0',
+      'FlaUI.UIA3 4.0.0',
+      'Microsoft.NETFramework.ReferenceAssemblies 1.0.3',
+      'System.Text.Json 10.0.16',
+    ])
   })
 })

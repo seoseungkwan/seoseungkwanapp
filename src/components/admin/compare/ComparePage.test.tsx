@@ -473,11 +473,11 @@ describe('AC-12518.2 문서', () => {
   }
 
   it('AC-12518.2: 새 ADR 하나와 ADR-047 · 061의 `바뀜` 줄, 구조 · 화면 문서의 의원 비교 설명, CLAUDE.md 예외 줄의 함수 이름 둘이 있다', () => {
-    const made = adr('076')
+    const made = adr('077')
     expect(made).toContain('specs/compare-all')
     for (const name of NEW_RPCS) expect(made).toContain(`\`${name}\``)
     for (const part of ['**맥락**', '**결정**', '**이유**', '**대안**', '**트레이드오프**']) expect(made).toContain(part)
-    for (const no of ['047', '061']) expect(adr(no), no).toContain('**바뀜(ADR-076)**')
+    for (const no of ['047', '061']) expect(adr(no), no).toContain('**바뀜(ADR-077)**')
     const exception = doc('CLAUDE.md').split('\n').find((line) => line.startsWith('- 예외 (ADR-046·047'))!
     for (const name of NEW_RPCS) {
       expect(exception).toContain(`\`${name}\``)

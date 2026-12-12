@@ -152,3 +152,31 @@ describe('.vercelignore', () => {
     }
   })
 })
+
+describe('사이트 만들기의 타입 검사(spec erp-tab AC-11420.5)', () => {
+  const build = () => JSON.parse(readText('tsconfig.build.json')) as { extends: string; include: string[]; exclude: string[]; compilerOptions?: unknown }
+
+  it('AC-11420.5: next build는 시험 파일을 뺀 tsconfig.build.json으로 타입을 검사하고, 검사를 끄지 않는다', async () => {
+    const { default: config } = await import('../next.config')
+    expect(config.typescript).toEqual({ tsconfigPath: 'tsconfig.build.json' })
+    expect(config.eslint).toBeUndefined()
+  })
+
+  it('AC-11420.5: 규칙(strict 등)은 tsconfig.json 그대로 물려받고, 사이트 소스는 다 보고 시험 파일만 뺀다', () => {
+    const { extends: base, include, exclude, compilerOptions } = build()
+    expect(base).toBe('./tsconfig.json')
+    expect(compilerOptions).toBeUndefined()
+    expect(include).toEqual(['next-env.d.ts', 'src/**/*.ts', 'src/**/*.tsx', '.next/types/**/*.ts'])
+    expect(exclude).toEqual(['node_modules', '**/*.test.ts', '**/*.test.tsx', '**/__tests__/**'])
+  })
+
+  it('AC-11420.5: 시험 파일까지 보는 tsconfig.json은 그대로다(tsc --noEmit -p .이 시험 파일 타입을 본다)', () => {
+    const { include, exclude } = JSON.parse(readText('tsconfig.json')) as { include: string[]; exclude: string[] }
+    expect(include).toEqual(expect.arrayContaining(['**/*.ts', '**/*.tsx']))
+    expect(exclude).toEqual(['node_modules', 'extension', 'helper'])
+  })
+
+  it('AC-11420.5: 이 파일은 배포 때 빼지 않는다', () => {
+    expect(ignoreLines()).not.toContain('tsconfig.build.json')
+  })
+})

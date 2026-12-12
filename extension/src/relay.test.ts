@@ -114,6 +114,35 @@ describe('AC-9715.1 리비짓 명령 revisit.* 넷은 통과한다', () => {
   })
 })
 
+// spec erp-tab TASK-2: 확장 코드·판은 그대로다. 이 명령들은 늘 바로 잇기(route direct)로 보내고, 다음에 확장을 새로 묶으면 확장 길도 넘겨준다
+describe('AC-11402.1 ERP 마감 명령 closing.* 셋과 erp.open은 통과한다', () => {
+  const ERP_ARGS: Record<string, Record<string, unknown>> = {
+    'closing.codes': {},
+    'closing.day': { date: '2026-11-09', groups: [{ key: 'carm', codes: ['CARM1'] }] },
+    'closing.findCodes': { text: 'CARM' },
+    'erp.open': { job: { v: 1 } },
+  }
+
+  it('AC-11402.1 명령 표에 closing.* 셋과 erp.open이 있다', () => {
+    expect(Object.keys(commands.commands).filter((c) => c.startsWith('closing.') || c.startsWith('erp.'))).toEqual(Object.keys(ERP_ARGS))
+  })
+
+  it.each(Object.keys(ERP_ARGS))('AC-11402.1 %s 요청은 checkRequest를 지나고 봉투를 고치지 않는다', (cmd) => {
+    const msg = request({ cmd, args: ERP_ARGS[cmd] })
+    const before = structuredClone(msg)
+    const checked = checkRequest(msg)
+    expect(checked.ok).toBe(true)
+    if (checked.ok) expect(checked.req).toBe(msg)
+    expect(msg).toEqual(before)
+  })
+
+  it('AC-11402.1 비슷한 이름(closing.month·closing.Day·erp.fill)은 여전히 E-BRIDGE-REJECTED', () => {
+    for (const cmd of ['closing.month', 'closing.Day', 'closing', 'erp.fill', 'erp', 'erp.open ']) {
+      expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
+    }
+  })
+})
+
 // spec kakao-alimtalk TASK-6: 확장은 명령 이름만 본다 — 이미 깔린 0.6.0이 contact.targets {kind:'kakao', ask}를 그대로 넘긴다(새 판 없음)
 describe('AC-11315.1 카톡알림 contact.targets kind kakao는 지금 확장(0.6.0)을 그대로 지난다', () => {
   it('AC-11315.1 ask가 든 요청은 checkRequest를 지나고 봉투를 고치지 않는다', () => {
@@ -128,8 +157,8 @@ describe('AC-11315.1 카톡알림 contact.targets kind kakao는 지금 확장(0.
     }
   })
 
-  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 25개 그대로', () => {
-    expect(Object.keys(commands.commands)).toHaveLength(25)
+  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 29개(ERP 마감 넷을 더한 수, erp-tab TASK-2)', () => {
+    expect(Object.keys(commands.commands)).toHaveLength(29)
     for (const cmd of ['kakao.send', 'kakao.status', 'kakao']) expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
   })
 })

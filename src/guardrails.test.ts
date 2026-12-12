@@ -2064,3 +2064,157 @@ describe('AC-9403.3 같은 고침 열쇠: Worker(learn.ts)와 저장(claimSettin
     expect(new Set(keys).size).toBe(keys.length)
   })
 })
+
+// ── erp-tab TASK-6: ERP 화면에서 도는 채우기 프로그램 ──────────────────────────────────────────────────────────────
+describe('AC-11419.1 erp-fill/src/**(ERP 화면에서 도는 채우기 프로그램): 네트워크·console·저장소·쿠키 금지, 신호는 세 낱말뿐(spec erp-tab)', SLOW, () => {
+  const FILL = 'erp-fill/src/probe.ts'
+
+  it.each([
+    ["fetch('x')", 'no-restricted-globals'],
+    ["globalThis.fetch('x')", 'no-restricted-properties'],
+    ["const { fetch: f } = window; f('x')", 'no-restricted-properties'],
+    ['new XMLHttpRequest()', 'no-restricted-globals'],
+    ['new window.XMLHttpRequest()', 'no-restricted-properties'],
+    ["new WebSocket('x')", 'no-restricted-globals'],
+    ["new globalThis.WebSocket('x')", 'no-restricted-properties'],
+    ["new EventSource('x')", 'no-restricted-globals'],
+    ["importScripts('x')", 'no-restricted-globals'],
+    ["navigator.sendBeacon('x')", 'no-restricted-properties'],
+    ['console.log(1)', 'no-console'],
+    ['const c = console; c.log(1)', 'no-restricted-globals'],
+    ['globalThis.console.error(1)', 'no-restricted-properties'],
+    ["localStorage.setItem('k', 'v')", 'no-restricted-globals'],
+    ["window.localStorage.setItem('k', 'v')", 'no-restricted-properties'],
+    ["sessionStorage.getItem('k')", 'no-restricted-globals'],
+    ["window['sessionStorage'].getItem('k')", 'no-restricted-properties'],
+    ["indexedDB.open('x')", 'no-restricted-globals'],
+    ["self.indexedDB.open('x')", 'no-restricted-properties'],
+    ["document.cookie = 'a=1'", 'no-restricted-properties'],
+    ['export const f = (doc: Document) => doc.cookie', 'no-restricted-properties'],
+    ["export const f = () => eval('1')", 'no-restricted-globals'],
+    ["export const f = () => new Function('return 1')()", 'no-restricted-globals'],
+    ["window.eval('1')", 'no-restricted-properties'],
+    ["chrome.runtime.sendMessage('x')", 'no-restricted-globals'],
+    ['export const c = (globalThis as any).chrome', 'no-restricted-properties'],
+    // 글자를 화면 꼬리표로 넣지 못한다(textContent만)
+    ["export const f = (el: Element, x: string) => { el.innerHTML = x }", 'no-restricted-properties'],
+    ["export const f = (el: Element, x: string) => { el.outerHTML = x }", 'no-restricted-properties'],
+    ["export const f = (el: Element, x: string) => el.insertAdjacentHTML('beforeend', x)", 'no-restricted-properties'],
+    // 이름을 글자로 고정하지 않고 창 · 문서에서 꺼내지 못한다
+    ['export const f = (win: any, k: string) => win[k]', 'no-restricted-syntax'],
+    ['export const f = (k: string) => (globalThis as any)[k]', 'no-restricted-syntax'],
+  ])('%s → %s', async (code, rule) => {
+    expect(await errorRules(code, FILL)).toContain(rule)
+  })
+
+  it.each([
+    "import x from 'vitest'",
+    "import { createClient } from '@supabase/supabase-js'",
+    "import React from 'react'",
+    "import fs from 'node:fs'",
+    "import { x } from '@/lib/erp/fillJob'",
+    "import { x } from '../../src/lib/erp/list'",
+    "import { x } from '../../src/lib/erp/fillJob/other'",
+    "import { x } from '../../src/lib/bridge/client'",
+    "import { x } from '../../extension/src/bridge'",
+    "import { x } from './../../src/lib/erp/list'",
+    "export { x } from '../../src/lib/erp/list'",
+    "export * from 'react'",
+  ])('%s → no-restricted-imports(erp-fill/src와 src/lib/erp/fillJob만)', async (code) => {
+    expect(await errorRules(code, FILL)).toContain('no-restricted-imports')
+  })
+
+  it.each(["export const load = async () => await import('./fill')", "export const x = require('./fill')"])('%s → no-restricted-syntax(한 파일로만 묶는다)', async (code) => {
+    expect(await errorRules(code, FILL)).toContain('no-restricted-syntax')
+  })
+
+  it.each([
+    "export const f = (signal: (w: string) => void) => signal('done')",
+    "export const f = (signal: (w: string) => void) => signal('running 2026-11-03')",
+    'export const f = (signal: (w: string) => void, word: string) => signal(word)',
+    "export const f = (signal: (...w: string[]) => void) => signal('idle', '2026-11-03')",
+    'export const f = (signal: (w?: string) => void) => signal()',
+    'export const f = (signal: (w: string) => void, day: string) => signal(`${day}`)',
+    "export const f = (o: { signal(w: string): void }) => o.signal('11/3')",
+    "export const f = (signal: (w: string) => void) => signal.call(null, '11/3')",
+  ])('%s → no-restricted-syntax(신호는 running · idle · drop뿐)', async (code) => {
+    expect(await errorRules(code, FILL)).toContain('no-restricted-syntax')
+  })
+
+  it('도우미 신호 통로(globalThis.sskErpFill)를 직접 부르지 못한다', async () => {
+    expect(await errorRules("sskErpFill('x')", FILL)).toContain('no-restricted-globals')
+    expect(await errorRules("(globalThis as any).sskErpFill('x')", FILL)).toContain('no-restricted-properties')
+  })
+
+  it('하위 폴더와 시험 파일도 같은 규칙 아래 있고, 시험 파일만 vitest · node: · 시험 도우미를 더 불러온다', async () => {
+    for (const file of ['erp-fill/src/sub/probe.ts', 'erp-fill/src/probe.test.ts', 'erp-fill/src/__tests__/probe.ts']) {
+      expect(await errorRules("fetch('x')", file)).toContain('no-restricted-globals')
+      expect(await errorRules('console.log(1)', file)).toContain('no-console')
+      expect(await errorRules("localStorage.getItem('k')", file)).toContain('no-restricted-globals')
+      expect(await errorRules("import { createClient } from '@supabase/supabase-js'", file)).toContain('no-restricted-imports')
+      expect(await errorRules("import { x } from '../../src/lib/erp/list'", file)).toContain('no-restricted-imports')
+    }
+    const test = "import { it } from 'vitest'\nimport { readFileSync } from 'node:fs'\nimport { makeJob } from './__tests__/job'\nit(readFileSync('x', 'utf8'), () => void makeJob([]))"
+    expect(await lint(test, 'erp-fill/src/probe.test.ts')).toEqual([])
+  })
+
+  it('쓰는 길(쪽지 검사 · 화면 칸 · 세 신호 · 마감일지 열기)은 막히지 않는다', async () => {
+    const code = [
+      "import { ERP_URL, readFillJob } from '../../src/lib/erp/fillJob'",
+      "import { locate } from './fill'",
+      'export function go(win: Window, raw: unknown, signal: (word: string) => void) {',
+      '  if (!readFillJob(raw)) return',
+      "  signal('running')",
+      "  signal('idle')",
+      "  signal('drop')",
+      "  win.document.body.append(win.document.createElement('div'))",
+      '  win.location.assign(ERP_URL)',
+      '  return locate',
+      '}',
+    ].join('\n')
+    expect(await lint(code, FILL)).toEqual([])
+  })
+
+  it('지금 있는 erp-fill/src 파일에 오류가 하나도 없다', async () => {
+    const results = await eslint.lintFiles(['erp-fill/src/**/*.ts'])
+    expect(results.length).toBeGreaterThan(5)
+    expect(results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => `${r.filePath}:${m.line} ${m.ruleId}`))).toEqual([])
+  })
+
+  it('묶은 파일 helper/src/Precheck.Core/Erp/erp-fill.js는 ESLint가 보지 않고, 그 옆 파일은 본다', async () => {
+    expect(await eslint.isPathIgnored('helper/src/Precheck.Core/Erp/erp-fill.js')).toBe(true)
+    expect(await eslint.isPathIgnored('helper/src/Precheck.Core/Erp/other.js')).toBe(false)
+    expect(await eslint.isPathIgnored('erp-fill/src/main.ts')).toBe(false)
+  })
+})
+
+describe('AC-11419.2 환자 자료 구역 규칙은 erp-fill 덩어리를 더해도 하나도 풀리지 않았다', SLOW, () => {
+  const ZONE = ['parsers', 'analytics', 'payload', 'precheck', 'patients', 'sunap', 'calendar', 'bridge'].map((name) => `src/lib/${name}/probe.ts`)
+  // 의사랑 ERP 읽기(src/lib/analytics/erp · src/lib/parsers/uisarang/erp)도 그 구역 안이다
+  const FILES = [...ZONE, 'src/workers/probe.ts', 'src/lib/analytics/erp/probe.ts', 'src/lib/parsers/uisarang/erp/probe.ts']
+
+  it.each(FILES)('%s: 네트워크 · console · 저장소 · React · Supabase · lib/storage · lib/auth가 그대로 막힌다', async (file) => {
+    const want: [string, string][] = [
+      ["fetch('x')", 'no-restricted-globals'],
+      ['new XMLHttpRequest()', 'no-restricted-globals'],
+      ["new EventSource('x')", 'no-restricted-globals'],
+      ["window.fetch('x')", 'no-restricted-properties'],
+      ["navigator.sendBeacon('x')", 'no-restricted-properties'],
+      ['console.log(1)', 'no-console'],
+      ['const c = console; c.log(1)', 'no-restricted-globals'],
+      ["localStorage.setItem('k', 'v')", 'no-restricted-globals'],
+      ["window.sessionStorage.getItem('k')", 'no-restricted-properties'],
+      ["import React from 'react'", 'no-restricted-imports'],
+      ["import { createClient } from '@supabase/supabase-js'", 'no-restricted-imports'],
+      ["import { x } from '@/lib/storage/monthStore'", 'no-restricted-imports'],
+      ["import { gate } from '@/lib/auth/gate'", 'no-restricted-imports'],
+      ['export const load = async (name: string) => await import(name)', 'no-restricted-syntax'],
+    ]
+    for (const [code, rule] of want) expect(await errorRules(code, file), code).toContain(rule)
+  })
+
+  it('쪽지 검사 파일(src/lib/erp/fillJob.ts)은 아무것도 불러오지 않는다(erp-fill에 앱 코드가 딸려 가지 않게)', () => {
+    const code = readFileSync(join(root, 'src/lib/erp/fillJob.ts'), 'utf8')
+    expect(code).not.toMatch(/^\s*(import|export\s+.*\sfrom)\s/m)
+  })
+})

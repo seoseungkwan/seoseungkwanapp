@@ -3,6 +3,18 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import commands from './commands.json'
 import { EXTENSION_ID } from './extensionId'
 import type { ArgsOf, CallCommand, CommandName, PatientSendCommand, ResultOf, SheetCommand } from '@/types/bridge'
+import type { FillJob } from '@/lib/erp/fillJob'
+import {
+  CODE_PATTERN,
+  GROUP_KEYS,
+  MAX_CODE_LENGTH,
+  PREFIX_PATTERN,
+  type ClosingCodes,
+  type ClosingCommand,
+  type ClosingDay,
+  type ClosingDayArgs,
+  type FoundCodes,
+} from '@/types/closing'
 import type { KakaoAsk } from '@/types/kakao'
 import type { RevisitLink, RevisitPing, RevisitStatus } from '@/types/revisit'
 import {
@@ -261,11 +273,11 @@ describe('AC-8511.1 수납 명령 여덟(sheet.*) — commands.json 모양', () 
   })
 })
 
-describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.21.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
+describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판 글자 — 도우미 0.22.0(리비짓 명령은 0.16.0부터, 수납 시트·지난 도착 400일은 0.14.0부터) · 크롬 확장 0.6.0(sheet.*는 0.5.0부터)', () => {
   const root = new URL('../../../', import.meta.url)
 
-  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 LATEST_HELPER는 0.21.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
-    expect(LATEST_HELPER).toBe('0.21.0')
+  it('AC-10204.1 AC-005.16 AC-8511.1 AC-9317.5 AC-9715.2 AC-10018.1 AC-10042.1 AC-11203.1 LATEST_HELPER는 0.22.0이고 helper/Directory.Build.props와 같다, SHEET_HELPER·CAL_PAST_HELPER는 0.14.0 그대로다', () => {
+    expect(LATEST_HELPER).toBe('0.22.0')
     expect(SHEET_HELPER).toBe('0.14.0')
     expect(CAL_PAST_HELPER).toBe('0.14.0')
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
@@ -279,7 +291,7 @@ describe('AC-8511.1·AC-8541.2·AC-9317.5·AC-9715.2·AC-10018.1·AC-10042.1 판
     expect(manifest.version.localeCompare(SHEET_EXTENSION, undefined, { numeric: true })).toBeGreaterThan(0)
   })
 
-  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.21.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
+  it('AC-9715.2 REVISIT_HELPER는 0.16.0(LATEST_HELPER 0.22.0보다 낮음), REVISIT_EXTENSION은 0.6.0 = extension/manifest.json version이다', () => {
     expect(REVISIT_HELPER).toBe('0.16.0')
     expect(REVISIT_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThan(0)
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -303,9 +315,9 @@ describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · �
   const TODAY = '2026-12-12'
   const ID = '11111111-2222-4333-8444-555555555555'
 
-  it('AC-11315.1 명령 이름 목록은 25개 그대로다: kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
+  it('AC-11315.1 명령 이름 목록은 29개다(ERP 마감 넷을 더한 수): kakao.* 명령이 없고 kakao를 아는 곳은 contact.targets kind 하나다', () => {
     const names = Object.keys(commands.commands)
-    expect(names).toHaveLength(25)
+    expect(names).toHaveLength(29)
     expect(names.filter((name) => /kakao|solapi/i.test(name))).toEqual([])
     const kinds = names.filter((name) => JSON.stringify((commands.commands as Record<string, unknown>)[name]).includes('"kakao"'))
     expect(kinds).toEqual(['contact.targets'])
@@ -336,11 +348,11 @@ describe('AC-11315.1·AC-11315.3 카톡알림 통로 — kind kakao · ask · �
     expect([without.kind, other.kind]).toEqual(['kakao', 'lapsed'])
   })
 
-  it('AC-11315.3 KAKAO_HELPER는 0.21.0 = LATEST_HELPER = helper/Directory.Build.props이고 MIN_HELPER 0.3.0·MIN_EXTENSION 0.1.0·확장 판 0.6.0은 그대로다', () => {
+  it('AC-11315.3 KAKAO_HELPER는 0.21.0(LATEST_HELPER = helper/Directory.Build.props 이하)이고 MIN_HELPER 0.3.0·MIN_EXTENSION 0.1.0·확장 판 0.6.0은 그대로다', () => {
     expect(KAKAO_HELPER).toBe('0.21.0')
-    expect(KAKAO_HELPER).toBe(LATEST_HELPER)
+    expect(KAKAO_HELPER.localeCompare(LATEST_HELPER, undefined, { numeric: true })).toBeLessThanOrEqual(0)
     const props = readFileSync(new URL('helper/Directory.Build.props', root), 'utf8')
-    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(KAKAO_HELPER)
+    expect(props.match(/<Version>([^<]+)<\/Version>/)?.[1]).toBe(LATEST_HELPER)
     expect(MIN_HELPER).toBe('0.3.0')
     expect(MIN_EXTENSION).toBe('0.1.0')
     expect(REVISIT_EXTENSION).toBe('0.6.0')
@@ -381,11 +393,11 @@ describe('AC-9715.1 리비짓 명령 넷(revisit.*) — commands.json 모양', (
     },
   }
 
-  it('AC-9715.1 commands.json에 revisit.* 넷이 status·link·ping·push 차례로 sheet.fill 뒤(표 맨 끝)에 있고 design.md 3-9 글 그대로다', () => {
+  it('AC-9715.1 commands.json에 revisit.* 넷이 status·link·ping·push 차례로 sheet.fill 바로 뒤에 있고 design.md 3-9 글 그대로다', () => {
     const names = Object.keys(table)
     expect(names.filter((c) => c.startsWith('revisit.'))).toEqual([...REVISIT])
-    expect(names.slice(-4)).toEqual([...REVISIT])
-    expect(names.indexOf('revisit.status')).toBe(names.indexOf('sheet.fill') + 1)
+    const after = names.indexOf('sheet.fill') + 1
+    expect(names.slice(after, after + 4)).toEqual([...REVISIT])
     for (const name of REVISIT) expect(table[name], name).toEqual(DESIGN[name])
   })
 
@@ -511,6 +523,115 @@ describe('AC-9715.3 checkResult — revisit.status·ping·link 답 모양', () =
     expect(checkResult('revisit.link', STATUS)).toBe(false)
     expect(checkResult('revisit.status', PING)).toBe(false)
     expect(checkResult('revisit.status', LINKED)).toBe(false)
+  })
+})
+
+// spec erp-tab TASK-2(REQ-11402, design.md 2-2): ERP 마감 명령 셋과 erp.open — 모두 환자 자료 아님(날짜별 집계·처방 코드·채울 숫자 쪽지), 답은 result 하나.
+// 표 밖 인자·잘못된 코드 글자는 이 표를 똑같이 싣는 도우미가 비트를 열기 전에 막는다(helper CommandTable.test.cs). 여기서는 표 글자가
+// 화면이 코드를 고를 때 쓰는 꼴(types/closing.ts)과 같은지까지 본다 — 화면에서 지난 코드는 도우미에서도 지난다
+describe('AC-11402.1 ERP 마감 명령 셋과 erp.open — commands.json 모양', () => {
+  const CLOSING = ['closing.codes', 'closing.day', 'closing.findCodes'] as const
+  const NAMES = [...CLOSING, 'erp.open'] as const
+  type Spec = { patient: boolean; send?: boolean; confirm?: boolean; maxDays?: number; args: Record<string, unknown> }
+  const table = commands.commands as unknown as Record<string, Spec>
+  const code = { type: 'string', min: 1, max: 20, pattern: '^\\S(?: ?\\S)*$' }
+
+  // design.md 2-2(ERP 도우미 명령 표 세 덩어리 그대로 + erp.open)
+  const DESIGN: Record<(typeof NAMES)[number], Spec> = {
+    'closing.codes': { patient: false, args: {} },
+    'closing.day': {
+      patient: false,
+      args: {
+        date: { type: 'date' },
+        groups: {
+          type: 'array',
+          min: 0,
+          max: 19,
+          items: {
+            type: 'object',
+            fields: {
+              key: { type: 'enum', values: [...GROUP_KEYS] },
+              codes: { type: 'array', min: 1, max: 20, items: code },
+              amountPrefixes: {
+                type: 'array',
+                optional: true,
+                min: 0,
+                max: 5,
+                items: { type: 'string', min: 1, max: 10, pattern: '^\\S{1,10}$' },
+              },
+              amountCodes: { type: 'array', optional: true, min: 0, max: 20, items: code },
+              exclude: {
+                type: 'array',
+                optional: true,
+                min: 0,
+                max: 20,
+                items: {
+                  type: 'object',
+                  fields: { code, with: { type: 'array', min: 1, max: 5, items: code }, all: { type: 'bool', optional: true } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    'closing.findCodes': { patient: false, args: { text: { type: 'string', min: 2, max: 20, pattern: '^\\S(?:.*\\S)?$' } } },
+    'erp.open': { patient: false, args: { job: { type: 'json', of: 'object' } } },
+  }
+
+  it('AC-11402.1 commands.json 맨 끝에 closing.codes·closing.day·closing.findCodes·erp.open이 있고 인자 모양은 design.md 2-2와 같다', () => {
+    const names = Object.keys(table)
+    expect(names.slice(-4)).toEqual([...NAMES])
+    expect(names.indexOf('closing.codes')).toBe(names.indexOf('revisit.push') + 1)
+    for (const name of NAMES) expect(table[name], name).toEqual(DESIGN[name])
+  })
+
+  it('AC-11402.1 넷 다 patient:false·send 아님·확인 창(confirm) 없음이고 웹은 숫자·상태 명령(call)으로만 안다', () => {
+    for (const name of NAMES) {
+      expect(table[name].patient, name).toBe(false)
+      expect(table[name], name).not.toHaveProperty('send')
+      expect(table[name], name).not.toHaveProperty('confirm')
+      expect(isPatient(name), name).toBe(false)
+      expect(isSmallCommand(name), name).toBe(true)
+      expect(isPatientCommand(name), name).toBe(false)
+      expect(isSendCommand(name), name).toBe(false)
+      expect(SMALL_COMMANDS, name).toContain(name)
+      expect(PATIENT_COMMANDS, name).not.toContain(name)
+      expect(SEND_COMMANDS, name).not.toContain(name)
+    }
+    // 비슷한 이름은 모르는 명령이다
+    for (const name of ['closing.month', 'closing.Day', 'closing', 'erp.close', 'erp']) expect(isSmallCommand(name), name).toBe(false)
+  })
+
+  it('AC-11402.1 묶음 key 19개·코드 꼴·앞글자 꼴은 화면이 쓰는 types/closing.ts 값과 같다(화면에서 지난 코드가 도우미에서 막히지 않는다)', () => {
+    const fields = (table['closing.day'].args.groups as { max: number; items: { fields: Record<string, { items: { max: number; pattern: string } }> } })
+    expect(fields.max).toBe(GROUP_KEYS.length)
+    expect(GROUP_KEYS).toHaveLength(19)
+    const { codes, amountPrefixes, amountCodes } = fields.items.fields
+    for (const spec of [codes, amountCodes]) {
+      expect(spec.items.pattern).toBe(CODE_PATTERN.source)
+      expect(spec.items.max).toBe(MAX_CODE_LENGTH)
+    }
+    expect(amountPrefixes.items.pattern).toBe(PREFIX_PATTERN.source)
+  })
+
+  it('AC-11402.1 인자에는 환자를 가리키는 칸(차트번호·이름·진료번호·생년월일)이 없다', () => {
+    expect(JSON.stringify(NAMES.map((name) => table[name]))).not.toMatch(/chart|"name|ocm|birth|phone|rrn/i)
+  })
+
+  it('AC-11402.1 types/bridge.ts: SmallCommand에 넷, 인자·답 모양은 types/closing.ts·lib/erp/fillJob.ts 그대로다(타입 검사 — tsc)', () => {
+    const names: readonly CallCommand[] = NAMES
+    expect(names).toHaveLength(4)
+    expectTypeOf<(typeof CLOSING)[number]>().toEqualTypeOf<ClosingCommand>()
+    expectTypeOf<ArgsOf<'closing.day'>>().toEqualTypeOf<ClosingDayArgs>()
+    expectTypeOf<ArgsOf<'closing.findCodes'>>().toEqualTypeOf<{ text: string }>()
+    expectTypeOf<ArgsOf<'erp.open'>>().toEqualTypeOf<{ job: FillJob }>()
+    const empty: ArgsOf<'closing.codes'> = {}
+    expect(empty).toEqual({})
+    expectTypeOf<ResultOf<'closing.codes'>>().toEqualTypeOf<ClosingCodes>()
+    expectTypeOf<ResultOf<'closing.day'>>().toEqualTypeOf<ClosingDay>()
+    expectTypeOf<ResultOf<'closing.findCodes'>>().toEqualTypeOf<FoundCodes>()
+    expectTypeOf<ResultOf<'erp.open'>>().toEqualTypeOf<{ v: 1; opened: true; browser: 'chrome' | 'edge' }>()
   })
 })
 

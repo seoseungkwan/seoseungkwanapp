@@ -1,5 +1,7 @@
 // 웹 ↔ 확장 ↔ 도우미 메시지 모양(design.md 4-2·6-1, REQ-004). 명령 이름은 src/lib/bridge/commands.json과 같다
 // (protocol.test.ts가 맞춰 본다)
+import type { FillJob } from '@/lib/erp/fillJob'
+import type { ClosingCodes, ClosingCommand, ClosingDay, ClosingDayArgs, FoundCodes } from './closing'
 import type { KakaoAsk } from './kakao'
 import type { RevenueDaysResult } from './revenue'
 import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
@@ -7,10 +9,12 @@ import type { RevisitLink, RevisitPing, RevisitStatus } from './revisit'
 /**
  * 숫자·상태 명령: 답은 result 하나(모양을 검사해 돌려준다, AC-004.6). hello는 Bridge.hello()로만 부른다.
  * revisit.status·link·ping(spec revisit-sync design.md 3-9)은 환자 자료 아님 — 숫자·참거짓·짧은 글자만(lib/revisit/reply가 본다)
+ * closing.codes·day·findCodes와 erp.open(spec erp-tab design.md 2-2)도 환자 자료 아님 — 날짜별 집계·처방 코드·채울 숫자 쪽지뿐(closingResult가 본다)
  */
 export type SmallCommand = 'bit.check' | 'bit.register' | 'claim.dates'
   | 'revenue.days'
   | 'revisit.status' | 'revisit.link' | 'revisit.ping'
+  | ClosingCommand | 'erp.open'
 /** 환자 자료 명령: 답은 늘 chunk … end(통로는 풀지 않는다, AC-004.5) */
 export type PatientCommand = 'claim.month' | 'claim.memos' | 'store.load' | 'sam.latest' | 'contact.targets' | 'stats.rows'
 /**
@@ -71,6 +75,11 @@ export type ArgsMap = {
   'revisit.status': Empty
   'revisit.link': Empty
   'revisit.ping': Empty
+  'closing.codes': Empty
+  'closing.day': ClosingDayArgs
+  'closing.findCodes': { text: string }
+  // 도우미가 ERP 창을 열고 쪽지를 싣는다. 부르기 전에 readFillJob을 지난 것만 넘긴다(도우미도 다시 본다)
+  'erp.open': { job: FillJob }
 }
 export type ArgsOf<C extends keyof ArgsMap> = ArgsMap[C]
 
@@ -94,6 +103,10 @@ export type ResultMap = {
   'revisit.status': RevisitStatus
   'revisit.link': RevisitLink
   'revisit.ping': RevisitPing
+  'closing.codes': ClosingCodes
+  'closing.day': ClosingDay
+  'closing.findCodes': FoundCodes
+  'erp.open': { v: 1; opened: true; browser: 'chrome' | 'edge' }
 } & Record<SheetCommand, SheetResult>
 export type ResultOf<C extends CallCommand> = ResultMap[C]
 

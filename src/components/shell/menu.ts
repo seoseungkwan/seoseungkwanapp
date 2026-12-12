@@ -5,8 +5,9 @@
 // 관리자 화면은 탭이 아니라 계정 메뉴의 [가입 승인](ADMIN_LINK)이다.
 // 입지 분석(/location)은 관리자만 보는 탭이라 MENU 밖 상수 LOCATION_TAB 하나다 — [더보기] 판이 관리자에게만 주소록 다음에 끼운다(specs/location AC-7901.1)
 // 자료실(/library)은 승인된 사람 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — [더보기] 판이 설정 바로 앞에, 데스크 탭 띠가 끝에 둔다(specs/library AC-8108.1)
-// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(일정 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
-// 일정(/schedule)은 원장·관리자가 자기 계정 일정을 적는 탭이라 MENU 밖 상수 SCHEDULE_TAB 하나다 — 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·공지사항 앞, 데스크에게는 없다(specs/schedule AC-10111.1)
+// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(ERP 마감 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
+// 일정(/schedule)은 원장·관리자가 자기 계정 일정을 적는 탭이라 MENU 밖 상수 SCHEDULE_TAB 하나다 — 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·ERP 마감 앞, 데스크에게는 없다(specs/schedule AC-10111.1)
+// ERP 마감(/erp)은 원장·관리자가 자기 의원 마감 숫자를 ERP에 옮기는 탭이라 MENU 밖 상수 ERP_TAB 하나다 — 원장·관리자 탭 띠에서 일정 바로 다음·공지사항 앞, 데스크에게는 없다(specs/erp-tab AC-11409.1)
 export type MenuLabel =
   | '대시보드'
   | '통계'
@@ -25,6 +26,7 @@ export type MenuLabel =
   | '입지 분석'
   | '자료실'
   | '일정'
+  | 'ERP 마감'
   | '공지사항'
   | '설정'
 export type MenuPath =
@@ -45,6 +47,7 @@ export type MenuPath =
   | '/location'
   | '/library'
   | '/schedule'
+  | '/erp'
   | '/announce'
   | '/settings'
 /** 기능 자신의 화면이 있는 주소. 다음 명세가 화면을 만들면 여기에 더한다 */
@@ -66,6 +69,7 @@ export type MenuHref =
   | '/location'
   | '/library'
   | '/schedule'
+  | '/erp'
   | '/announce'
   | '/settings'
 
@@ -132,16 +136,23 @@ export const LIBRARY_TAB: MenuItem = { label: '자료실', path: '/library', hre
 
 // 공지사항 /announce — 관리자가 올린 글을 모든 의원의 원장이 읽는 탭(specs/announce REQ-2759 AC-2759.1).
 // 자료실처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 늘 보인다.
-// TabBar가 원장·관리자 탭 띠 맨 끝(일정 다음, [더보기] 왼쪽)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠 맨 끝(ERP 마감 다음, [더보기] 왼쪽)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-2759.4)
 export const ANNOUNCE_TAB: MenuItem = { label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false }
 
 // 일정 /schedule — 원장·관리자가 자기 계정(의원)의 업무 일정을 적는 탭(specs/schedule REQ-10111 AC-10111.1, ADR-069).
 // 공지사항처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 원장·관리자에게 늘 보인다.
-// TabBar가 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·공지사항 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·ERP 마감 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-10111.3).
-// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS 끝의 /schedule로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-10111.4)
+// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS의 /schedule로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-10111.4)
 export const SCHEDULE_TAB: MenuItem = { label: '일정', path: '/schedule', href: '/schedule', ready: true, primary: false }
+
+// ERP 마감 /erp — 원장·관리자가 자기 의원 마감 숫자를 표로 만들어 ERP 마감일지에 채우는 탭(specs/erp-tab REQ-11409 AC-11409.1).
+// 일정처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 원장·관리자에게 늘 보인다.
+// TabBar가 원장·관리자 탭 띠에서 일정 바로 다음·공지사항 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
+// 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-11409.2).
+// 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS 끝의 /erp로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-11409.3)
+export const ERP_TAB: MenuItem = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false }
 
 // 관리자만, 계정 메뉴 첫 항목(REQ-304)
 export const ADMIN_LINK: { label: '가입 승인'; href: '/admin' } = { label: '가입 승인', href: '/admin' }
@@ -164,10 +175,10 @@ const DESK_EXTRA: readonly string[] = ['/claim/setup', '/settings/google-calenda
 /** 데스크가 열 수 있는 주소: 탭 띠 다섯 주소(네 탭·자료실)와 비트 PC 연결 화면·설정 › 구글 캘린더, 그 아래 */
 export const isDeskPath = (pathname: string) => [...DESK_TABS.map((item) => item.path), ...DESK_EXTRA].some((base) => isUnder(pathname, base))
 
-/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·SCHEDULE_TAB·ANNOUNCE_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
+/** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·SCHEDULE_TAB·ERP_TAB·ANNOUNCE_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
 export function currentMenuLabel(pathname: string): MenuLabel | null {
   let best: { label: MenuLabel; length: number } | null = null
-  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, ANNOUNCE_TAB]) {
+  for (const item of [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB]) {
     for (const base of [item.path, ...(item.owns ?? [])]) {
       if (isUnder(pathname, base) && (best === null || base.length > best.length)) {
         best = { label: item.label, length: base.length }

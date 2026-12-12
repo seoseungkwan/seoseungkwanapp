@@ -15,7 +15,7 @@ import { UisMergeBox, type UisMergeBoxProps, type UisMergeView } from './UisMerg
 
 const TITLE = '의사랑 엑셀 올리기'
 const HELP = '의사랑에서 저장한 엑셀과 지난번에 받은 의사랑 합본을 모두 여기에 끌어다 놓거나 [파일 고르기]를 눌러요. 한꺼번에 넣으면 이 PC 안에서 하나로 합쳐요.'
-const ERP = 'ERP 마감일지를 채우기 전에 여기에 먼저 올려 주세요. 마감일지 도우미는 엑셀을 읽은 뒤 지워요.'
+const ERP = 'ERP 마감 탭에는 같은 엑셀을 다시 놓으면 돼요.'
 const DROP = '파일을 여기에 끌어다 놓으세요'
 const DROPPING = '놓으면 이 PC 안에서 합쳐요'
 const PICK = '파일 고르기'

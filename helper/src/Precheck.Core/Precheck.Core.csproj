@@ -15,5 +15,8 @@
     <EmbeddedResource Include="../../../src/lib/bridge/commands.json" LogicalName="commands.json" />
     <!-- 수납 구글 코드(google-link design.md 8-1). sheet.code가 비밀 글자 자리 __TOKEN__을 바꿔 클립보드에 넣는다(SheetCode.Load) -->
     <EmbeddedResource Include="../../../google-code/sheet/Code.gs" LogicalName="SheetCode.gs" />
+    <!-- ERP 화면에서 도는 채우기 프로그램(spec erp-tab AC-11418.2). `npm run erp-fill:build`가 erp-fill/src에서 만들고 erp.open이 ERP 창에 넣는다(FillScript.Load).
+         DLL 안에 실어 zip에 새 파일이 늘지 않는다 -->
+    <EmbeddedResource Include="Erp/erp-fill.js" LogicalName="erp-fill.js" />
   </ItemGroup>
 </Project>

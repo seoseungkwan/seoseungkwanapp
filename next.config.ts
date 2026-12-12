@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   // 붙임 PDF 읽기(unpdf, app/api/ai/notices/attachText.ts만 씀)는 PDF.js 묶음을 스스로 동적 import하고 import.meta.resolve를 쓴다.
   // 서버 묶음(webpack)에 넣지 않고 node_modules에서 그대로 불러온다(specs/notices design 14절)
   serverExternalPackages: ['unpdf'],
+  // 사이트를 만들 때 타입 검사는 시험 파일을 뺀 묶음으로 한다. 시험 파일까지 넣으면 메모리 4GB 한도를 넘어 만들기가 멈춘다(specs/erp-tab AC-11420.5).
+  // 시험 파일 타입은 tsc --noEmit -p .(tsconfig.json)가 본다
+  typescript: { tsconfigPath: 'tsconfig.build.json' },
   // 매출 탭은 통계 매출 칸으로 옮겼다 → 옛 주소 /revenue는 /stats로 넘긴다(stats-revenue AC-4110.2).
   // 같은 origin의 고정 경로라 열린 넘기기가 아니다. 쿼리는 Next가 그대로 붙여 넘긴다
   async redirects() {

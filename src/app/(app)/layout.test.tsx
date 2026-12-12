@@ -369,12 +369,12 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
   })
 
-  it('AC-7706.2·AC-2759.2·AC-10111.2: 씨앗 13줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 아홉 + 일정 + 맨 끝 공지사항)', async () => {
+  it('AC-7706.2·AC-2759.2·AC-10111.2·AC-11409.1: 씨앗 13줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 아홉 + 일정 + ERP 마감 + 맨 끝 공지사항)', async () => {
     render(await AppLayout({ children: page }))
     expect(readTabs).toHaveBeenCalledTimes(1)
     expect(shellProps().hiddenTabs).toEqual([])
-    // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정
-    expect(tabsOf()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항'])
+    // schedule AC-10111.2·erp-tab AC-11409.1: 카톡알림 다음·공지사항 앞에 일정·ERP 마감
+    expect(tabsOf()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항'])
   })
 
   it('AC-11301.1: 카톡알림 줄이 아직 없는 DB면 관리자가 아닌 원장·데스크에게는 카톡알림이 없고(관리자만), 관리자에게는 있다', async () => {
@@ -399,8 +399,8 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     pathname.mockReturnValue('/announce')
     render(await AppLayout({ children: page }))
     expect(shellProps().hiddenTabs).toEqual(SEED_PATHS)
-    // schedule AC-10111.2: 일정도 숨김 판정 밖이라 공지사항 앞에 남는다
-    expect(tabsOf()).toEqual(['대시보드', '일정', '공지사항'])
+    // schedule AC-10111.2·erp-tab AC-11409.1: 일정·ERP 마감도 숨김 판정 밖이라 공지사항 앞에 남는다
+    expect(tabsOf()).toEqual(['대시보드', '일정', 'ERP 마감', '공지사항'])
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
     expect(router.replace).not.toHaveBeenCalled()
   })

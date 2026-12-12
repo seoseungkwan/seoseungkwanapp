@@ -239,6 +239,13 @@ const ALL_CODES = [
   'E-KAKAO-AGAIN',
   'E-KAKAO-READ',
   'E-KAKAO-SAVE',
+  'E-ERP-SETTINGS-READ',
+  'E-ERP-SETTINGS-SAVE',
+  'E-ERP-NO-BROWSER',
+  'E-ERP-BUSY',
+  'E-ERP-OPEN',
+  'E-ERP-JOB',
+  'E-CLOSING-FUTURE-DATE',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2534,5 +2541,38 @@ describe('AC-11320.2 카톡알림 오류 번호 열', () => {
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
     for (const [code] of KAKAO_ROWS) expect(union).toContain(`'${code}'`)
+  })
+})
+
+// spec erp-tab(ERP 마감 탭) 오류 번호 일곱. 글은 design.md 8절 표 그대로.
+// 설정 읽기 · 저장(lib/storage/erpSettings.ts, AC-11403.5), 도우미 erp.open 번호 넷(AC-11414.3 · AC-11415.3 · AC-11416.2 · AC-11416.5), closing.day 오늘 뒤 날짜(AC-11401.2)
+const ERP = {
+  'E-ERP-SETTINGS-READ': { what: 'ERP 코드 설정을 읽지 못했어요', fix: '인터넷 연결을 확인하고 다시 시도해 주세요.' },
+  'E-ERP-SETTINGS-SAVE': { what: 'ERP 코드 설정을 저장하지 못했어요', fix: '인터넷 연결을 확인하고 [저장]을 다시 눌러 주세요.' },
+  'E-ERP-NO-BROWSER': { what: 'ERP 창을 열 크롬이나 엣지를 찾지 못했어요', fix: '이 PC에 크롬을 깐 뒤 [ERP 열기]를 다시 눌러 주세요.' },
+  'E-ERP-BUSY': { what: '지금 ERP 창에서 채우는 중이에요', fix: '열려 있는 ERP 창에서 끝나거나 멈춘 뒤 다시 눌러 주세요.' },
+  'E-ERP-OPEN': { what: 'ERP 창을 열지 못했어요', fix: '열려 있는 ERP 창이 있으면 닫고 [ERP 열기]를 다시 눌러 주세요.' },
+  'E-ERP-JOB': { what: '채울 숫자를 도우미가 받지 못했어요', fix: '이 화면을 새로 고친(F5) 뒤 목록을 다시 만들어 주세요.' },
+  'E-CLOSING-FUTURE-DATE': { what: '오늘 뒤 날짜는 셀 수 없어요', fix: '이 PC 날짜가 맞는지 확인하고 오늘까지만 골라 주세요.' },
+} as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
+
+describe('AC-11403.5 ERP 마감 탭 오류 번호 일곱', () => {
+  it.each(Object.keys(ERP) as Array<keyof typeof ERP>)('AC-11403.5: %s는 번호가 있고 무엇이 · 어떻게 고치나가 design.md 8절 글자 그대로다', (code) => {
+    expect(isErrorCode(code), code).toBe(true)
+    expect(ALL_CODES, code).toContain(code)
+    expect(errorInfo(code)).toEqual(ERP[code])
+  })
+
+  it('AC-11403.5: 이 명세가 더하는 번호는 이 일곱뿐이고(E-ERP- 여섯 · E-CLOSING- 하나), 그 밖 번호 수는 그대로다', () => {
+    expect(Object.keys(ERRORS).filter((code) => /^E-(ERP|CLOSING)-/.test(code)).sort()).toEqual(Object.keys(ERP).sort())
+    expect(Object.keys(ERP)).toHaveLength(7)
+    expect(Object.keys(ERRORS)).toHaveLength(ALL_CODES.length)
+  })
+
+  // vitest는 타입을 보지 않는다 → 타입 파일 글자로 본다(AC-3507.5와 같은 방법)
+  it('AC-11403.5: 일곱 번호가 번호 타입 ErrorCode(src/types/errors.ts)에도 있다', () => {
+    const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
+    const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))
+    for (const code of Object.keys(ERP)) expect(union).toContain(`'${code}'`)
   })
 })

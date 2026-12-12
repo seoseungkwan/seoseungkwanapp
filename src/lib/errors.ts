@@ -958,6 +958,36 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '카톡알림을 저장하지 못했어요',
     fix: '다시 눌러 주세요',
   },
+  // ERP 마감 탭(specs/erp-tab design.md 8절, 글은 그 표 글자 그대로). 설정 읽기·저장은 lib/storage/erpSettings.ts(표가 아직 없을 때(SQL 넣기 전)도 여기로 온다),
+  // NO-BROWSER·BUSY·OPEN·JOB은 도우미 erp.open, FUTURE-DATE는 도우미 closing.day가 주는 번호다
+  'E-ERP-SETTINGS-READ': {
+    what: 'ERP 코드 설정을 읽지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 시도해 주세요.',
+  },
+  'E-ERP-SETTINGS-SAVE': {
+    what: 'ERP 코드 설정을 저장하지 못했어요',
+    fix: '인터넷 연결을 확인하고 [저장]을 다시 눌러 주세요.',
+  },
+  'E-ERP-NO-BROWSER': {
+    what: 'ERP 창을 열 크롬이나 엣지를 찾지 못했어요',
+    fix: '이 PC에 크롬을 깐 뒤 [ERP 열기]를 다시 눌러 주세요.',
+  },
+  'E-ERP-BUSY': {
+    what: '지금 ERP 창에서 채우는 중이에요',
+    fix: '열려 있는 ERP 창에서 끝나거나 멈춘 뒤 다시 눌러 주세요.',
+  },
+  'E-ERP-OPEN': {
+    what: 'ERP 창을 열지 못했어요',
+    fix: '열려 있는 ERP 창이 있으면 닫고 [ERP 열기]를 다시 눌러 주세요.',
+  },
+  'E-ERP-JOB': {
+    what: '채울 숫자를 도우미가 받지 못했어요',
+    fix: '이 화면을 새로 고친(F5) 뒤 목록을 다시 만들어 주세요.',
+  },
+  'E-CLOSING-FUTURE-DATE': {
+    what: '오늘 뒤 날짜는 셀 수 없어요',
+    fix: '이 PC 날짜가 맞는지 확인하고 오늘까지만 골라 주세요.',
+  },
 }
 
 /**

@@ -126,6 +126,35 @@ describe('REQ-10802 도우미가 늘 켜져 있기 — 설치·지우기 스크�
   })
 })
 
+// spec erp-tab TASK-11(design.md 6-2): ERP 창(크롬 · 엣지) 자리는 data\erp-browser라 지우기가 '예'일 때 로그인까지 함께 지운다
+describe('REQ-11416 ERP 창 자리 — 지우기 스크립트 · 안내', () => {
+  const QUESTION = '고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?'
+
+  it('AC-11416.2 uninstall.ps1은 data\\를 지우기 전에 ERP 창 로그인도 지워진다고 묻고, 지운 뒤 · 남긴 뒤 글도 같은 이름을 쓴다', () => {
+    const code = psCode(read(UNINSTALL_PS1))
+    onlyAt(code, new RegExp(QUESTION.replace(/[.?]/g, '\\$&')), '묻는 글')
+    expect(code).toContain("Write-Host '고치던 메모·완료 표시·ERP 창 로그인도 지웠습니다.'")
+    expect(code).toContain('Write-Host "고치던 메모·완료 표시·ERP 창 로그인은 남겨 두었습니다: $dataDir"')
+    expect(code).not.toContain('완료 표시가 지워집니다')
+  })
+
+  it('AC-11416.2 uninstall.ps1은 도우미를 끈 뒤 ERP 창이 스스로 닫히기를(자리 잠금 파일이 없어지기를) 10초까지 기다렸다가 data\\를 지운다', () => {
+    const code = psCode(read(UNINSTALL_PS1))
+    const wait = onlyAt(code, /Test-Path -Path \(Join-Path \$dataDir 'erp-browser\\\*\\lockfile'\)/, '닫힘 기다리기')
+    expect(wait).toBeGreaterThan(code.search(/\bStop-Process\b/))
+    expect(wait).toBeLessThan(code.search(/Remove-Item -LiteralPath \$dataDir\b/))
+    // 사용자의 크롬 · 엣지를 이름으로 끄지 않는다
+    expect(code.match(/Get-Process[^\n]*/g)).toEqual([expect.stringContaining('Get-Process -Name $helperName')])
+    expect(code).not.toMatch(/taskkill|msedge|chrome\.exe/i)
+  })
+
+  it('AC-11416.2 README의 지우기 안내와 자리 안내도 ERP 창 로그인을 적는다', () => {
+    const md = read(README)
+    expect(md).toContain(`"${QUESTION}"`)
+    expect(md).toContain('`data\\erp-browser\\`')
+  })
+})
+
 describe('REQ-10811 판 내기 — zip 안 파일', () => {
   it('AC-10811.4 helper/install에는 지금처럼 install.cmd·install.ps1·uninstall.ps1·host-manifest.json·README.md 다섯만 있다(그대로 zip 맨 위로 간다)', () => {
     const files = readdirSync(path.join(ROOT, INSTALL_DIR)).sort()

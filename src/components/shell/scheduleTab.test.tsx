@@ -27,6 +27,7 @@ import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
 
 // 일정 탭 자리 · 막기 (specs/schedule REQ-10111 AC-10111.1~AC-10111.4, design.md 7절, 시안 docs/mockups/schedule ?s=month·more1024).
 // 일정은 원장·관리자 자기 계정만 쓰는 탭이라 공지사항처럼 MENU 밖 상수 SCHEDULE_TAB 하나다 — 탭 띠에서 예약 바로 다음·공지사항 앞.
+// 그 뒤 일정과 공지사항 사이에 ERP 마감(erp-tab AC-11409.1, ERP_TAB)이 끼었다 — 자리·막기는 erpTab.test.tsx가 본다
 // 데스크는 탭이 없고 주소로 와도 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
 // 실제 Supabase에 붙지 않는다. 의원 이름·메일은 지어낸 값이다
 
@@ -45,11 +46,11 @@ const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다
 const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 
 const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
-// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 일정(예약 바로 다음) + 공지사항 — 열
-const STRIP = [...PRIMARY, '일정', '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/announce']
+// 원장·관리자 탭 띠: 주요 메뉴 아홉 + 일정(카톡알림 바로 다음) + ERP 마감(erp-tab AC-11409.1) + 공지사항 — 열둘
+const STRIP = [...PRIMARY, '일정', 'ERP 마감', '공지사항']
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/erp', '/announce']
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
-// 보는 중: 청구·환자·예약·일정이 빠진다(공지사항은 수납일지 다음)
+// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감이 빠진다(공지사항은 수납일지 다음)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
@@ -132,14 +133,14 @@ describe('일정 탭 — menu.ts (schedule AC-10111.1)', () => {
 })
 
 describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () => {
-  it.each([false, true])('AC-10111.2: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + 공지사항 — 일정은 카톡알림 바로 다음·공지사항 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + ERP 마감 + 공지사항 — 일정은 카톡알림 바로 다음·ERP 마감 바로 앞(/schedule)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(STRIP)
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(STRIP_HREFS)
     const link = scheduleLink()
     expect(link.getAttribute('href')).toBe('/schedule')
     expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '카톡알림' }))
-    expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: /^공지사항/ }))
+    expect(link.nextElementSibling).toBe(within(strip()).getByRole('link', { name: 'ERP 마감' }))
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(link.getAttribute('class')).toBe(within(strip()).getByRole('link', { name: '청구' }).getAttribute('class'))
     expect(link.textContent).toBe('일정')
@@ -165,12 +166,12 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-10111.2: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 13개를 모두 숨기면 대시보드·일정·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-10111.2: 관리자만 보는 탭으로 숨긴 탭이 있어도 일정은 남는다 — 예약을 숨기면 수납일지 다음, 13개를 모두 숨기면 대시보드·일정·ERP 마감·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={['/calendar']} />)
-    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '카톡알림', '일정', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '카톡알림', '일정', 'ERP 마감', '공지사항'])
     cleanup()
     render(<TabBar hidden={TAB_PATHS} />)
-    expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
+    expect(stripLabels()).toEqual(['대시보드', '일정', 'ERP 마감', '공지사항'])
     expect(scheduleLink().getAttribute('href')).toBe('/schedule')
     await userEvent.setup().click(moreButton())
     expect(panelLabels()).toEqual(['자료실', '설정'])
@@ -188,9 +189,9 @@ describe('일정 탭 — 원장·관리자 탭 띠 (schedule AC-10111.2)', () =>
     }
   })
 
-  it('AC-10111.2: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 SCHEDULE_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 일정을 모른다', () => {
+  it('AC-10111.2·AC-11409.1: TabBar 소스는 원장 탭 띠를 [...PRIMARY_MENU, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB]으로 만들고, 누른 탭 찾기(TABS)에 SCHEDULE_TAB을 넣으며, 늘 보이는 탭(NEVER_HIDDEN)에는 넣지 않는다. MoreMenu는 일정을 모른다', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
-    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, ANNOUNCE_TAB\]/)
+    expect(src).toMatch(/const OWNER_TABS = \[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB\]/)
     expect(src).toMatch(/const TABS = \[[^\]]*\bSCHEDULE_TAB\b[^\]]*\]/)
     const neverHidden = /const NEVER_HIDDEN = \[([^\]]*)\]/.exec(src)?.[1]
     expect(neverHidden).toBeDefined()
@@ -243,8 +244,8 @@ describe('일정 탭 — 데스크 (schedule AC-10111.3)', () => {
 })
 
 describe('일정 탭 — 관리자가 다른 의원 보는 중 (schedule AC-10111.4)', () => {
-  it('AC-10111.4: VIEW_HIDDEN_TABS는 지금 넷(청구·환자·예약·카톡알림, MENU 차례) 다음 끝에 /schedule이다', () => {
-    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule'])
+  it('AC-10111.4·AC-11409.3: VIEW_HIDDEN_TABS는 지금 넷(청구·환자·예약·카톡알림, MENU 차례) 다음에 /schedule이다(그 뒤 끝에 ERP 마감 /erp)', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp'])
   })
 
   it('AC-10111.4: 보는 중 막는 주소에 /schedule과 그 아래가 든다(/schedules·/staff/schedule은 아님)', () => {

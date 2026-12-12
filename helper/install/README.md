@@ -27,14 +27,14 @@
 
 - 고치던 메모·완료 표시는 그대로 남습니다.
 - **비트 자동 입력이 돌고 있을 때는 설치하지 마세요.** 설치가 도우미를 끄기 때문에 입력이 중간에 멈춥니다.
-  입력이 끝난 뒤 크롬의 청구 화면을 닫고 설치하세요.
+  입력이 끝난 뒤 크롬의 청구 화면을 닫고 설치하세요. ERP 창이 열려 있으면 그 창도 함께 닫히니, 채우기가 끝난 뒤에 하세요.
 
 ## 지우기
 
 1. 파일 탐색기 주소 칸에 `%LOCALAPPDATA%\Seoseungkwan\PrecheckHelper`를 넣고 엔터를 누릅니다.
 2. 그 폴더의 `uninstall.ps1`을 오른쪽 클릭 → **PowerShell에서 실행**을 누릅니다.
    (윈도우 11에서는 오른쪽 클릭 → **더 많은 옵션 표시** 안에 있습니다.)
-3. **"고치던 메모·완료 표시가 지워집니다. 지울까요?"**라고 물으면
+3. **"고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?"**라고 물으면
    - 다 지우려면 `Y`를 누르고 엔터
    - 남겨 두려면 그냥 엔터 (다시 설치하면 이어서 쓸 수 있습니다)
 
@@ -42,6 +42,7 @@
 
 - 프로그램: `%LOCALAPPDATA%\Seoseungkwan\PrecheckHelper\`
 - 작업 저장(고치던 메모·완료 표시): 같은 폴더 안 `data\` — 이 PC의 윈도우 계정으로 암호화되어 있습니다
+- ERP 창 로그인: 같은 폴더 안 `data\erp-browser\` — ERP 창만 쓰는 자리입니다. 늘 쓰는 크롬의 로그인·확장은 그대로입니다
 - 크롬 연결 등록: 사용자 레지스트리 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.seoseungkwan.precheck`
 - 컴퓨터를 켤 때 켜기(시작 프로그램): 사용자 레지스트리 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`의 `SeoseungkwanPrecheckHelper` — 지우기(`uninstall.ps1`)가 함께 지웁니다
 

@@ -131,9 +131,11 @@ const MORE_PATHS = PATHS.filter(([label]) => !PRIMARY.includes(label))
 // 원장·관리자 탭 띠: 주요 메뉴 아홉 + 맨 끝(예약 다음, [더보기] 왼쪽)에 공지사항(MENU 밖 ANNOUNCE_TAB, announce AC-2759.2, 시안 ?s=tabs) — 열
 // schedule AC-10111.2: 주요 메뉴 바로 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB, 시안 docs/mockups/schedule)이 끼어 열하나다(공지사항은 그대로 맨 끝)
 const SCHEDULE_PATH = ['일정', '/schedule'] as const
+// erp-tab AC-11409.1: 일정 바로 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB, 시안 docs/mockups/erp-tab)이 끼어 열하나다(공지사항은 그대로 맨 끝)
+const ERP_PATH = ['ERP 마감', '/erp'] as const
 const ANNOUNCE_PATH = ['공지사항', '/announce'] as const
-const STRIP = [...PRIMARY, SCHEDULE_PATH[0], ANNOUNCE_PATH[0]]
-const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS, SCHEDULE_PATH, ANNOUNCE_PATH]
+const STRIP = [...PRIMARY, SCHEDULE_PATH[0], ERP_PATH[0], ANNOUNCE_PATH[0]]
+const STRIP_PATHS: readonly (readonly [string, string])[] = [...PRIMARY_PATHS, SCHEDULE_PATH, ERP_PATH, ANNOUNCE_PATH]
 // [더보기] 판(원장): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB, library AC-8108.2, 시안 ?s=menu) — 일곱
 const LIBRARY_PATH = ['자료실', '/library'] as const
 const PANEL_PATHS: readonly (readonly [string, string])[] = MORE_PATHS.flatMap((p) => (p[0] === '설정' ? [LIBRARY_PATH, p] : [p]))
@@ -2186,7 +2188,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     }
   })
 
-  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열하나(일정·공지사항 포함, schedule AC-10111.2)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
+  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열둘(일정·ERP 마감·공지사항 포함, schedule AC-10111.2·erp-tab AC-11409.1)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
@@ -2472,14 +2474,14 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     for (const path of ['/announce', '/announce/x']) expect(isDeskPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-2759.2·AC-10111.2: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + 맨 끝 공지사항(/announce) — 일정 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
+  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     const row = strip().firstElementChild as HTMLElement
     const link = announceLink()
     expect(row.lastElementChild).toBe(link)
-    // schedule AC-10111.2: 예약과 공지사항 사이에 일정이 끼어 공지사항 바로 앞은 일정이다
-    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: '일정' }))
+    // schedule AC-10111.2·erp-tab AC-11409.1: 예약과 공지사항 사이에 일정·ERP 마감이 끼어 공지사항 바로 앞은 ERP 마감이다
+    expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'ERP 마감' }))
     expect(link.getAttribute('href')).toBe('/announce')
     expect(link.hasAttribute('aria-current')).toBe(false)
     expect(classesOf(link)).toEqual(classesOf(within(strip()).getByRole('link', { name: '청구' })))
@@ -2557,8 +2559,8 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/shell/TabBar.tsx'), 'utf8')
     expect(src).toMatch(/import \{ AnnounceBadge \} from '\.\/AnnounceBadge'/)
     expect([...src.matchAll(/<AnnounceBadge\b/g)]).toHaveLength(1)
-    // schedule AC-10111.2: 주요 메뉴와 공지사항 사이에 SCHEDULE_TAB이 낀다(공지사항은 그대로 맨 끝)
-    expect(src).toMatch(/\[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, ANNOUNCE_TAB\]/)
+    // schedule AC-10111.2·erp-tab AC-11409.1: 주요 메뉴와 공지사항 사이에 SCHEDULE_TAB·ERP_TAB이 낀다(공지사항은 그대로 맨 끝)
+    expect(src).toMatch(/\[\.\.\.PRIMARY_MENU, SCHEDULE_TAB, ERP_TAB, ANNOUNCE_TAB\]/)
     const more = readFileSync(join(process.cwd(), 'src/components/shell/MoreMenu.tsx'), 'utf8')
     expect(more).not.toMatch(/ANNOUNCE|공지사항|\/announce/)
   })

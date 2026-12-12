@@ -17,4 +17,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Precheck.Core/Precheck.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 채울 숫자 쪽지 보기 파일: 웹(readFillJob)과 도우미(FillJobCheck)가 같은 파일로 시험한다 (spec erp-tab AC-11415.3) -->
+    <EmbeddedResource Include="../../../src/lib/erp/fillJob.cases.test.json" LogicalName="fillJob.cases.test.json" />
+  </ItemGroup>
 </Project>

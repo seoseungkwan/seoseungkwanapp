@@ -524,9 +524,21 @@ describe('AC-004.6 숫자·상태 명령의 답 모양 검사', () => {
   })
 
   // spec revisit-sync AC-9715.1: 숫자·상태 명령에 revisit.status·link·ping 셋이 더해진다(revisit.push는 call로 부를 수 없다)
-  it('AC-004.6·AC-9715.1 sheet.*·revisit.status·link·ping 부르기 타입은 SheetCommand와 리비짓 셋을 받는다(타입 검사 — tsc)', () => {
+  // spec erp-tab AC-11402.1: ERP 마감 명령 셋과 erp.open이 더해진다
+  it('AC-004.6·AC-9715.1·AC-11402.1 sheet.*·revisit.status·link·ping·closing.*·erp.open 부르기 타입은 SheetCommand와 리비짓 셋·마감 셋·erp.open을 받는다(타입 검사 — tsc)', () => {
     expectTypeOf<Parameters<ReturnType<typeof connectBridge>['call']>[0]>().toEqualTypeOf<
-      'bit.check' | 'bit.register' | 'claim.dates' | 'revenue.days' | 'revisit.status' | 'revisit.link' | 'revisit.ping' | SheetCommand
+      | 'bit.check'
+      | 'bit.register'
+      | 'claim.dates'
+      | 'revenue.days'
+      | 'revisit.status'
+      | 'revisit.link'
+      | 'revisit.ping'
+      | 'closing.codes'
+      | 'closing.day'
+      | 'closing.findCodes'
+      | 'erp.open'
+      | SheetCommand
     >()
   })
 
