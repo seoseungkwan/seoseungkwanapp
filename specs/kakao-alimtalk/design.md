@@ -76,7 +76,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 | `kakao_resume()` | 둘 다 | `resumed_day` = 오늘, `paused_day` null, settle |
 | `kakao_link(p_pc)` | 원장 | pc_tag·seen_at. 다른 PC에서 넣으면 그 PC로 옮겨짐 |
 | `kakao_claim(p_pc, p_test bool)` | 둘 다 | mode 'me'·enabled·pc_tag 같음·멈춤 아님·오늘 시험 문자 < 10일 때만. `for update skip locked`로 하나를 `going`(mode 'me'). p_test면(원장) `test` 줄을 만들어 바로 차지. 줄 + 문구 body를 json, 없으면 null |
-| `kakao_report(p_id, p_pc, p_arrived bool, p_type, p_code)` | 둘 다 | `going`·`unsure`만 → `arrived`·`sent`·`fail` |
+| `kakao_report(p_id, p_pc, p_arrived bool, p_type, p_code)` | 둘 다 | `going`·`unsure`만 → `arrived`·`sent`·`fail`, 안 보냄 + `E-KAKAO-NET`이면 `unsure`(code도 남김) |
 
 모두 병원 = `coalesce(my_hospital_id(), my_desk_hospital_id())`, 없거나 `admin_view_hospital_id()`가 있으면 42501, 틀린 값 22023.
 
@@ -178,6 +178,7 @@ CLAUDE.md `- 예외 (ADR-071)` 줄 다음:
 11. 예약이 왔음·안 옴이 되는 '도착 표시(auto)'는 비트 PC 예약 화면이 열려 있을 때만 적힌다 — 그때까지는 대기 줄이 남는다(전날·당일 안내는 그 전에 끝나 영향 없음)
 
 ## 10. 위험 / 미해결
+- 솔라피는 2026-11부터 문자용 열쇠에 **허용 IP**를 요구한다(solapi.com/updates/updates-202611). 의원 인터넷 주소가 바뀌면 시험 문자가 `E-KAKAO-KEY`로 막힌다 — 열쇠 창에 안내 글을 둔다. 실제 발송 명세에서 고정 주소 여부를 먼저 본다
 - **시험 문자가 안 나가는 때**: 보내는 PC에서 같은 창의 청구·환자 화면이 비트 연결을 쓰는 동안은 차례를 기다린다. 2시간 안에 못 잡으면 `늦음`
 - **사업자등록 없는 솔라피 가입으로 문자가 되는지**는 가입해 봐야 안다(문서에는 발신번호 본인인증). 안 되면 'rec'만으로 쓴다
 - **솔라피 거절 번호 표**(잔액·발신번호 미등록)는 TASK-4가 공식 문서 상태 코드 쪽을 읽어 시험에 박는다. 모르는 번호는 `E-KAKAO-FAILED`
