@@ -468,10 +468,11 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
       refreshBase()
     })
   }, [snapOn, rereadDays, refreshSales, refreshBase])
-  // 비트 매출 읽기가 끝나면 비교할 쪽 매출도 앞 숫자를 보인 채 다시 읽는다
+  // 새로 저장했거나(날 숫자 · 의사랑 합치기) 비트 매출 읽기가 끝나면 비교할 쪽 매출도 앞 숫자를 보인 채 다시 읽는다
+  const salesTurn = data.revision + revenueSyncs
   useEffect(() => {
-    if (revenueSyncs > 0) refreshBase()
-  }, [revenueSyncs, refreshBase])
+    if (salesTurn > 0) refreshBase()
+  }, [salesTurn, refreshBase])
   // 의사랑 합치기 칸(uis-merge design.md §6-4): 같은 통계 Worker에 넣은 파일을 합쳐 달라고 묻는다(묶음 · 수납일지 묶음 · 고른 처방은 비트 불러오기와 같은 약속).
   // 덮은 날이 있게 합쳐지면 비트 불러오기 뒤와 같은 문(loads · 불러온 시각 · 날)을 올려 보드 · 세 칸 · 처방별 · 주사치료 현황이 같은 길로 묻는다(AC-11109.3 · AC-11116.1).
   // 저장되면 날 숫자(처방·나이대는 data.revision으로 함께)와 매출을 다시 읽는다. 합본 바이트는 useUisMerge가 받자마자 saveFile에만 넘긴다(AC-11113.2)
@@ -490,7 +491,6 @@ export function StatsScreen({ hospitalName: myName, today }: { hospitalName: str
     onSaved: () => {
       data.reread()
       revenue.reread()
-      baseSales.refresh()
     },
   })
   const uisNumbers = uisMerged.numbers

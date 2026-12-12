@@ -177,7 +177,8 @@ const BOX_NAME = '의사랑 엑셀 올리기'
 const box = () => screen.getByRole('region', { name: BOX_NAME })
 const noBox = () => expect(screen.queryByRole('region', { name: BOX_NAME })).toBeNull()
 const periodSelect = () => screen.getByRole('combobox', { name: '보는 기간' }) as HTMLSelectElement
-const periodLine = () => periodSelect().parentElement!
+// 기간 줄 상자(stats-compare: 보는 쪽 줄 · 비교할 쪽 줄 두 줄을 싼다)
+const periodLine = () => periodSelect().parentElement!.parentElement!
 const lookOf = (region: HTMLElement) => (within(region).queryByRole('button', { name: UM_HELP_OPEN }) !== null ? 'folded' : 'open')
 const file = (name: string) => new File([new Uint8Array([7, 7])], name)
 const drop = (files: File[]) => fireEvent.drop(box(), { dataTransfer: { files } })

@@ -3,10 +3,11 @@
 import { useMemo } from 'react'
 import { addMonths, monthOf } from '@/lib/analytics/dates'
 import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
-import type { BoardCtx, BoardTabId, CardModel, Delta, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
+import type { BoardCtx, BoardItem, BoardTabId, CardModel, Delta, ItemId, SummaryCell, Viz } from '@/types/statsBoard'
 import type { BoardData } from './collect'
 import { cardModel } from './models'
 import { rxSummaryCell } from './models/rx'
+import { pairValue } from './pairCard'
 import { BOARD_TABS, SUMMARY_CELLS, cellName, itemById } from './registry'
 import type { RenderValue, ValueParts } from './StatsBoard'
 
@@ -18,6 +19,8 @@ import type { RenderValue, ValueParts } from './StatsBoard'
 // 원장님 탭(카드 50 doc1~doc4)은 그 병원 원장님 수보다 뒤 차례 칸을 그리지 않고(적어도 1칸) 남은 칸이 줄을 나눈다(AC-10032.2).
 // 원장님 체크 칸에서 뺀 원장님(ctx.skip)은 지운 목록으로 docN 칸 이름 · 값 · 칸 수를 정한다(AC-10044.4).
 // 보이는 원장님(뺀 분 · 진료의 미지정 지움)이 다섯 분 이상이면 카드 50 원장님 매출 칸 가운데 큰 세 분 + '그 밖 {k}분 매출'(AC-10052.3)
+// 하루 · 한 주 · 한 달로 볼 때(data.base, spec stats-compare AC-12608.5)는 카드와 같은 ▲▼다: 큰 숫자는 짝지은 카드 그대로, stat4 · 묶음 칸은 짝짓기 전
+// 카드에서 읽어(두 줄 막대로 바뀐 카드는 stat4가 없다) 비교할 쪽 자료의 같은 칸과 견준다. 쉰 날이면 ▲▼가 없고, 기간이 정해진 카드는 그대로다
 
 export const DIM_WHY: Readonly<Record<'rx' | 'doc', string>> = { rx: '처방별로 나눌 수 없는 항목', doc: '원장님별로 나눌 수 없는 항목' }
 
@@ -78,11 +81,11 @@ function sumDelta(cells: readonly Stat4Cell[]): Delta {
 }
 
 /** 값 큰 차례(같으면 병원 원장님 차례) 매출 칸 있는 분 → 매출 칸 없는 분(병원 차례, –) 앞 세 칸 + 나머지 합 칸 */
-function topCells(model: CardModel, doctors: readonly string[]): { name: string; value: ValueParts | null }[] {
+function topCells(model: CardModel, doctors: readonly string[], deltaOf: (cell: Stat4Cell) => Delta): { name: string; value: ValueParts | null }[] {
   const byName = new Map<string, Stat4Cell>()
   if (model.kind === 'ok') {
     for (const cell of [...stat4Cells(model.viz), ...stat4Cells(model.alt)]) {
-      if (doctors.includes(cell.label) && !byName.has(cell.label)) byName.set(cell.label, cell)
+      if (doctors.includes(cell.label) && !byName.has(cell.label)) byName.set(cell.label, { ...cell, delta: deltaOf(cell) })
     }
   }
   const valueOf = (name: string) => byName.get(name)?.num.value ?? 0
@@ -111,19 +114,32 @@ function shownCells(tab: BoardTabId, doctorCount: number): readonly SummaryCell[
   })
 }
 
+/** 카드 한 장: shown = 그 카드에 보이는 모델, now · was = 짝짓기 전 두 쪽 모델(비교할 쪽이 없으면 was는 null), use = 모델이 쓴 거르기 */
+type Found = { shown: CardModel; now: CardModel; was: CardModel | null; use: BoardCtx; dim: 'rx' | 'doc' | null }
+const NO_CARD: CardModel = { kind: 'empty', note: { title: '', text: '' } }
+
+function findCard(item: BoardItem | undefined, data: BoardData, ctx: BoardCtx): Found {
+  if (item === undefined) return { shown: NO_CARD, now: NO_CARD, was: null, use: ctx, dim: null }
+  const first = cardModel(item, data, ctx)
+  // 거르기를 못 따르는 카드는 숨기지 않고 처방 · 원장님 전체 값을 흐리게(카드와 같은 규칙)
+  const dim = first.kind === 'dim' ? first.why : null
+  const use: BoardCtx = dim === null ? ctx : { ...ctx, rx: { kind: 'all' }, doc: null }
+  const shown = dim === null ? first : cardModel(item, data, use)
+  if (data.base === undefined || item.period !== 'view') return { shown, now: shown, was: null, use, dim }
+  return { shown, now: cardModel(item, { ...data, base: undefined }, use), was: data.base.data === null ? null : cardModel(item, data.base.data, use), use, dim }
+}
+
+/** 짝짓기 전 칸 값에 비교할 쪽 같은 칸과의 ▲▼를 붙인다(AC-12608.5) */
+function versus(item: BoardItem | undefined, data: BoardData, now: ValueParts | null, was: ValueParts | null): ValueParts | null {
+  if (now === null || item === undefined || data.base === undefined || item.period !== 'view') return now
+  return data.base.lack === 'closed' ? { ...now, delta: null } : pairValue(now, was, item)
+}
+
 function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
-  const models = new Map<ItemId, { model: CardModel; dim: 'rx' | 'doc' | null }>()
-  const modelOf = (id: ItemId) => {
-    const known = models.get(id)
-    if (known !== undefined) return known
-    const item = itemById(id)
-    let found: { model: CardModel; dim: 'rx' | 'doc' | null } = { model: { kind: 'empty', note: { title: '', text: '' } }, dim: null }
-    if (item !== undefined) {
-      const model = cardModel(item, data, ctx)
-      // 거르기를 못 따르는 카드는 숨기지 않고 처방 · 원장님 전체 값을 흐리게(카드와 같은 규칙)
-      found = model.kind === 'dim' ? { model: cardModel(item, data, { ...ctx, rx: { kind: 'all' }, doc: null }), dim: model.why } : { model, dim: null }
-    }
-    models.set(id, found)
+  const cards = new Map<ItemId, Found>()
+  const cardOf = (id: ItemId) => {
+    const found = cards.get(id) ?? findCard(itemById(id), data, ctx)
+    cards.set(id, found)
     return found
   }
   const month = `${Number(addMonths(monthOf(data.period.today), -1).slice(5, 7))}월`
@@ -131,19 +147,28 @@ function cellsOf(tab: BoardTabId, data: BoardData, ctx: BoardCtx): Shown[] {
   if (tab === 'people') {
     const named = [...new Set(doctors.map((one) => one.name))].filter((name) => name !== NO_DOCTOR)
     if (named.length >= MANY_DOCTORS) {
-      const { model, dim } = modelOf(DOC_CARD)
-      return topCells(model, named).map((cell) => ({ item: DOC_CARD, ...cell, dim }))
+      const { now, was, dim } = cardOf(DOC_CARD)
+      const deltaOf = ({ label, num, delta }: Stat4Cell) =>
+        versus(itemById(DOC_CARD), data, { num, phrase: null, delta }, was === null ? null : pickValue(was, label, null))?.delta ?? null
+      return topCells(now, named, deltaOf).map((cell) => ({ item: DOC_CARD, ...cell, dim }))
     }
   }
   const names = { doctors: doctors.map((one) => one.name), groups: data.clinic.groups.map((one) => one.name), month }
   return shownCells(tab, doctors.length).map((cell) => {
-    const { model, dim } = modelOf(cell.item)
+    const item = itemById(cell.item)
+    const { shown, now, was, use, dim } = cardOf(cell.item)
+    const name = cellName(cell, names)
     if (tab === 'rx') {
       // 카드가 빈 자리(불러오지 않음 등)면 칸도 –. 흐린 칸은 카드와 같이 처방 · 원장님 전체 값
-      const value = model.kind !== 'ok' ? null : rxSummaryCell(data, dim === null ? ctx : { ...ctx, rx: { kind: 'all' }, doc: null }, cell.pick)
-      return { item: cell.item, name: cellName(cell, names), value: value === null ? null : { num: value.num, phrase: null, delta: value.delta }, dim }
+      const read = (model: CardModel | null, from: BoardData | null | undefined): ValueParts | null => {
+        const value = model?.kind !== 'ok' || !from ? null : rxSummaryCell(from, use, cell.pick)
+        return value === null ? null : { num: value.num, phrase: null, delta: value.delta }
+      }
+      return { item: cell.item, name, value: versus(item, data, read(shown, data), read(was, data.base?.data)), dim }
     }
-    return { item: cell.item, name: cellName(cell, names), value: pickValue(model, cell.pick, aliasOf(cell.pick, data, doctors)), dim }
+    if (cell.pick === 'num') return { item: cell.item, name, value: pickValue(shown, cell.pick, null), dim }
+    const alias = aliasOf(cell.pick, data, doctors)
+    return { item: cell.item, name, value: versus(item, data, pickValue(now, cell.pick, alias), was === null ? null : pickValue(was, cell.pick, alias)), dim }
   })
 }
 
