@@ -189,10 +189,11 @@ export function periodText(period: BoardPeriod): string {
   return period.prev === null ? head : `${head} · ${period.prevName}${josa(period.prevName, '과')} 비교`
 }
 
-/** 기간 줄 비교 글(AC-10003.1): `{비교 이름}({비교 범위})과/와 비교`. 비교가 없으면 빈 글 */
+/** 기간 줄 비교 글(AC-10003.1): `{비교 이름}({비교 범위})과/와 비교`. 비교가 없으면 빈 글. 작년 같은 때를 골랐으면 해도 적는다(stats-compare AC-12603.2) */
 export function compareText(period: BoardPeriod): string {
   if (period.prev === null) return ''
-  return `${period.prevName}(${rangeText(period.prev)})${josa(period.prevName, '과')} 비교`
+  const year = period.vs === 'year' ? `${period.prev.from.slice(0, 4)}년 ` : ''
+  return `${period.prevName}(${year}${rangeText(period.prev)})${josa(period.prevName, '과')} 비교`
 }
 
 const STAMP = new Intl.DateTimeFormat('en-GB', {

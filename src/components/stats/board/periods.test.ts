@@ -156,6 +156,9 @@ describe('AC-10003.2 탭 줄 오른쪽 기간 글 · BoardPeriod', () => {
     expect(compareText(at({ key: 'q30d' }))).toBe('지난 30일(10/6–11/4)과 비교')
     expect(compareText(at({ key: 'ytd' }, SAVED_AT))).toBe('작년 같은 때(1/1–11/30)와 비교')
     expect(compareText({ ...at({ key: 'q30d' }), prev: null })).toBe('')
+    // 작년 같은 때를 고르면 해를 적는다(stats-compare AC-12603.2)
+    const yoy = at({ key: 'q30d' }).yoy!
+    expect(compareText({ ...at({ key: 'q30d' }), prev: yoy, prevName: '작년 같은 때', vs: 'year' })).toBe('작년 같은 때(2025년 11/5–12/4)와 비교')
     expect(periodText({ ...at({ key: 'q30d' }), prev: null })).toBe('최근 30일 · 11/5–12/4')
   })
 })
