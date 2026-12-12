@@ -27,8 +27,8 @@ public sealed class ErpLauncherParts
     /// <summary>켠 뒤 붙을 때까지의 한도.</summary>
     public TimeSpan StartWait { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>쪽지를 넘긴 뒤 답을 기다리는 한도(브라우저 켜기 · 화면 열기까지).</summary>
-    public TimeSpan AnswerWait { get; set; } = TimeSpan.FromSeconds(30);
+    /// <summary>쪽지를 넘긴 뒤 답을 기다리는 한도(크롬이 안 되면 엣지까지 켜기 · 화면 열기).</summary>
+    public TimeSpan AnswerWait { get; set; } = TimeSpan.FromSeconds(70);
 }
 
 /// <summary>

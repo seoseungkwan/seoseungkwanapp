@@ -33,8 +33,8 @@ public sealed class ErpWindowHostParts
     /// <summary>켜진 뒤 첫 쪽지를 기다리는 한도.</summary>
     public TimeSpan FirstJobWait { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>막 켠 브라우저의 첫 답(Browser.getVersion)을 기다리는 한도. 넘으면 그 브라우저는 실패다.</summary>
-    public TimeSpan BrowserWait { get; set; } = TimeSpan.FromSeconds(10);
+    /// <summary>막 켠 브라우저의 첫 답(Browser.getVersion)을 기다리는 한도. 넘으면 그 브라우저는 실패다(느린 PC에서 크롬이 12~15초 걸린 적이 있다).</summary>
+    public TimeSpan BrowserWait { get; set; } = TimeSpan.FromSeconds(25);
 
     /// <summary>낡은 쪽지 · 남은 화면을 보는 간격.</summary>
     public TimeSpan TickEvery { get; set; } = TimeSpan.FromSeconds(5);

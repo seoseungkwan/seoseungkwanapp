@@ -610,7 +610,7 @@ public class ClosingCommandsTests
             day.GetProperty("money").GetProperty("total").GetInt64());
     }
 
-    [Fact(DisplayName = "AC-11401.1 ClosingCommands.Register는 closing.* 셋만 붙인다: 붙이지 않은 명령(claim.month)과 처리기가 아직 없는 erp.open(TASK-11에서 붙는다)은 E-HELPER-UNKNOWN-COMMAND, 비트를 열지 않음")]
+    [Fact(DisplayName = "AC-11401.1 ClosingCommands.Register는 closing.* 셋만 붙인다: 붙이지 않은 명령(claim.month)과 따로 붙이는 erp.open(ErpCommands.Register)은 E-HELPER-UNKNOWN-COMMAND, 비트를 열지 않음")]
     public void RegisterAddsOnlyClosing()
     {
         using var rig = Ready();

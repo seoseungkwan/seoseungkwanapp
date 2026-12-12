@@ -403,11 +403,12 @@ public class ErpWindowHostTests
         Assert.Equal("https://erp.minesolution.com/h/closing", new ErpWindowHostParts().Window.Url);
     }
 
-    [Fact(DisplayName = "AC-11416.1 못 켜거나 · 정한 시간 안에 관이 안 열리거나 · 답이 없거나 · 답이 이상하면 E-ERP-OPEN이다(처음 값 10초 · 30초)")]
+    [Fact(DisplayName = "AC-11416.1 못 켜거나 · 정한 시간 안에 관이 안 열리거나 · 답이 없거나 · 답이 이상하면 E-ERP-OPEN이다(처음 값 10초 · 70초, 브라우저 첫 답은 25초 — 크롬이 늦으면 엣지까지 켜 볼 수 있게)")]
     public async Task LauncherFails()
     {
         Assert.Equal(TimeSpan.FromSeconds(10), new ErpLauncherParts().StartWait);
-        Assert.Equal(TimeSpan.FromSeconds(30), new ErpLauncherParts().AnswerWait);
+        Assert.Equal(TimeSpan.FromSeconds(70), new ErpLauncherParts().AnswerWait);
+        Assert.Equal(TimeSpan.FromSeconds(25), new ErpWindowHostParts().BrowserWait);
         var name = "ssk-erp-test-" + Guid.NewGuid().ToString("N");
 
         ErpOpenResult Open(Func<bool> start, Func<int, bool>? mine = null) => new ErpWindowLauncher(new ErpLauncherParts

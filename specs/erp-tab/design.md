@@ -175,7 +175,7 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 | `Precheck.Windows/Erp/BrowserProcess.cs` | 물려주는 이름 없는 관 둘을 만들어 `CleanProcess`로 켜기(그 관 손잡이 둘만 넘김). 인자: `--user-data-dir=<data\erp-browser\chrome 또는 edge>` `--remote-debugging-pipe` `--remote-debugging-io-pipes=<읽기>,<쓰기>` `--no-first-run` `--no-default-browser-check` `--hide-crash-restore-bubble` `about:blank`. 10초 안에 `Browser.getVersion` 답이 없으면 그 브라우저는 실패 |
 | `Precheck.Windows/Erp/ErpWindowHost.cs` | `--erp` 모드: 이 윈도우 사용자 · 이 로그인에 하나(뮤텍스), 이름 있는 관(이름에 사용자 SID와 로그인 세션 번호, 권한은 이 사용자만 — 한 PC에 윈도 사용자가 둘이어도 안 부딪힘)으로 `{ job }`을 받아 `{ code }`로 답한다. 창이 닫히면 끝. 쪽지를 60초 안에 못 받으면 끝 |
 | `Precheck.Windows/Erp/CleanProcess.cs` | 윈도 `CreateProcess`를 바로 불러 켜기. ① `--erp` 켜기: **손잡이를 하나도 물려주지 않음**(`bInheritHandles = false`) + `CREATE_NO_WINDOW` ② 크롬 켜기: **관 손잡이 둘만** 물려줌(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). `Process.Start`(`HiddenStart.Info`)는 창구 듣기 소켓까지 물려줘, ERP 창이 떠 있는 동안 창구가 47613을 다시 잡지 못한다(2026-12-12 검토에서 잼) |
-| `Precheck.Windows/Erp/ErpWindowLauncher.cs` | `IErpOpener`: 이름 있는 관에 붙어 보고, 없으면 자기 exe를 `--erp`로 창 없이 켠 뒤 10초까지 붙어 쪽지를 넘기고 30초까지 답을 기다린다. 못 하면 `E-ERP-OPEN` |
+| `Precheck.Windows/Erp/ErpWindowLauncher.cs` | `IErpOpener`: 이름 있는 관에 붙어 보고, 없으면 자기 exe를 `--erp`로 창 없이 켠 뒤 10초까지 붙어 쪽지를 넘기고 70초까지 답을 기다린다(느린 PC에서 크롬 첫 답이 12~15초 걸린 적이 있어, 브라우저마다 첫 답을 25초까지 기다림). 못 하면 `E-ERP-OPEN` |
 - `Program.cs`: `--erp`면 `ErpWindowHost.Run`, `NewDispatcher`에 `ErpCommands.Register`. `UpdateLoop`의 '붙은 웹 연결' 물음에 '또는 ERP 창이 열려 있음'(뮤텍스가 있나)을 더한다 → 창을 닫은 뒤 바꾼다. `SingleInstance`(창구 잠금)와 뮤텍스 이름이 다르다
 - 명령 줄에는 쪽지 · 숫자 · 병원 이름을 싣지 않는다(다른 프로그램이 볼 수 있음). 기록은 오류 번호만
 - 지우기: 창 자리는 `data\` 안이라 지금 지우기(uninstall)가 '예'일 때 함께 지운다. 묻는 글에 ERP 로그인을 더한다: `고치던 메모·완료 표시·ERP 창 로그인이 지워집니다. 지울까요?`
