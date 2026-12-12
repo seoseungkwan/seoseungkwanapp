@@ -127,7 +127,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 **Worker** 새 메시지 `{type:'recall-mark', keys, on, today}`(r| 열쇠만, 1,000개까지, 하나라도 모르는 열쇠면 모두 거절, 저장 한 번 — `revisit-mark`와 같은 길, 답은 열쇠마다 `marked`). `RecallRow.contactedOn`(표시한 날, 저장된 값 그대로 — 새 자리 없음). 카톡알림 물음 `{type:'kakao', ticket, do, targets}`도 환자 Worker가 받는다(`workers/kakao/answer.ts`, 예약 Worker와 같은 방식)
 
 **화면**
-- `components/kakao/TalkPreview.tsx` = `TalkBubble` + [문구 고치기](원장, `onTemplate`이 있을 때만). `WaitPane` · `KakaoPanel` · `RecallKakao`가 쓴다. 글 칸 · 칸 넣기는 `components/kakao/BodyEditor.tsx`로 뽑아 `TemplatePane`과 함께 쓴다
+- `components/kakao/TalkPreview.tsx` = `TalkBubble` + [문구 고치기](원장, `saveBody`가 있을 때만). `WaitPane` · `KakaoPanel` · `RecallKakao`가 쓴다. 글 칸 · 칸 넣기는 `components/kakao/BodyEditor.tsx`로 뽑아 `TemplatePane`과 함께 쓴다
 - `components/patients/RecallKakao.tsx`(카톡 보내기 칸) · `rows/RecallRows.tsx`(고르기 · 보냄 칸) · `RecallTool.tsx`(띠 · 완료). 이름이 든 미리 보기 제목은 `rows/` 안에서 그린다
 - `useKakaoHelper(worker)`를 둘로 나눈다: `useKakaoHelperOn(link, worker)`(통로를 받아 씀) + 지금 이름(자기 통로를 엶). `KakaoScreen`(데스크 `/kakao`)은 자기 Worker · 통로, `KakaoTool`(환자 탭)은 `PatientsEntry`가 쥔 통로 · 환자 Worker. 판 · 안 탭은 같은 부품이고 주소 만드는 함수만 다르다
 - `shell/role.tsx`에 `HiddenTabsProvider` · `useHiddenTabs()`(AppShell이 본문을 감쌈). `/kakao` 페이지는 `KakaoGate`: 데스크거나 환자 탭이 숨겨졌으면 `KakaoScreen`, 아니면 환자 탭 주소로 `replace`
