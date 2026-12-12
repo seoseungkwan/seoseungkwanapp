@@ -8,6 +8,7 @@
 <!--
   웹앱 새 탭 'ERP 마감'(erp-tab) 시안. 한 파일(글꼴만 src/app/fonts/ Pretendard를 상대 경로로 불러옴 — 저장소 뿌리에서 띄워야 글꼴이 보임).
   ?s=bit-empty | bit-loading | bit-ready(기본) | bit-no-helper(&v=old|missing) | settings(&emr=bit|uis) | uis-empty | uis-ready | error
+  | fill-web(&v=ok|noext) | fill-erp(&v=confirm|run|end)  ← 2026-12-12 ERP에 저절로 채우기 더함
   줄 차례·이름은 승인된 ERP 입력 목록 시안(feat-erp-copy-list docs/mockups/erp-copy-list, extension-erp/src/cells.ts planCells, ERP 화면 차례)과
   의사랑판(feat-erp-uisarang extension-erp/src/uisSheet.ts UIS_SHEET_FIELDS) 그대로. 모양은 앱 토큰(src/app/globals.css :root)·ds(components/ui/classes.ts)·
   앱 틀(AppShell·TabBar)과 승인 시안 docs/mockups/new-stay(코드 칩)·uisarang-upload(놓는 칸·오류 카드)·schedule(탭 줄)을 따랐다.
@@ -223,6 +224,40 @@ td.z .v:not(.done):not(.now) { color: var(--muted); }
 .ok { color: var(--positive); font-weight: 600; }
 .miss { color: var(--warning); font-weight: 600; }
 
+/* ERP에 채우기: 웹앱 창 */
+.sum .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.sum .side .bt { display: flex; gap: 8px; }
+.back { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: rgb(17 24 39 / 40%); }
+.dlg { width: 100%; max-width: 520px; border-radius: var(--r-float); background: var(--surface); box-shadow: var(--elev); padding: 20px 24px; display: grid; gap: 12px; }
+.dlg h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.dlg .big { color: var(--ink); } .dlg .big b { font-weight: 600; }
+.dlg ol { margin: 0; padding: 12px 16px 12px 34px; border-radius: var(--r); background: var(--canvas); display: grid; gap: 6px; color: var(--ink-2); }
+.dlg ol b { font-weight: 600; color: var(--ink); }
+.dlg ol code { font-family: var(--mono); font-size: 12px; }
+.dlg .s { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.dlg .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ERP 화면(다른 회사 것, 모양만 흉내) + 확장 안내창(승인된 erp-closing-range 시안 모양) */
+.erp { position: relative; min-height: 760px; background: #F3F4F6; padding: 20px 24px; }
+.erp .etop { display: flex; gap: 16px; align-items: center; padding: 10px 16px; background: #fff; border: 1px solid var(--line); border-radius: var(--r); color: var(--muted); font-size: 13px; }
+.erp .etop b { color: var(--ink-2); font-weight: 600; }
+.erp .ebox { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; max-width: 900px; }
+.erp .ec { background: #fff; border: 1px solid var(--line); border-radius: var(--r); padding: 12px 16px; font-size: 13px; color: var(--ink-2); }
+.erp .ec h3 { margin: 0 0 8px; font-size: 13px; line-height: 20px; font-weight: 600; }
+.erp .er { display: flex; justify-content: space-between; align-items: center; height: 32px; }
+.erp .er span:last-child { width: 130px; height: 26px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 3px; text-align: right; line-height: 24px; color: var(--ink); background: #fff; }
+.erp .er.on span:last-child { background: var(--accent-soft); border-color: #A9C2F5; }
+.pn { position: fixed; right: 24px; bottom: 24px; z-index: 5; width: 400px; max-width: calc(100vw - 48px); padding: 14px 16px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px rgb(17 24 39 / 14%), 0 1px 3px rgb(17 24 39 / 8%); color: var(--ink-2); font-size: 13.5px; line-height: 21px; }
+.pn .ph { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.pn .lead { margin-bottom: 8px; font-size: 15px; line-height: 23px; font-weight: 600; color: var(--ink); }
+.pn .small { font-size: 12.5px; line-height: 19px; color: var(--muted); }
+.pn .check { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); display: grid; gap: 4px; }
+.pn .check b { font-weight: 600; color: var(--ink); }
+.pn .wn { margin: 8px 0; padding: 10px 12px; border-radius: 4px; background: var(--warning-soft); display: grid; gap: 6px; color: var(--ink); }
+.pn .bad { font-weight: 600; color: var(--negative); }
+.pn .prog { margin: 8px 0 6px; }
+.pn .acts { display: flex; justify-content: flex-end; gap: 8px; margin: 10px -16px 0; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+
 /* 코드 설정 */
 .lead2 { max-width: 860px; color: var(--ink-2); }
 .srcline { font-size: 13px; line-height: 20px; color: var(--muted); }
@@ -334,15 +369,19 @@ const STATES = [
   ['uis-empty', '의사랑 · 처음 열기', '의사랑 의원이 탭을 연 모습이에요. 기간 칸 대신 엑셀을 놓는 칸이 있어요. 날마다 넣을 의사랑 통계 엑셀 6개를 보여 줘요. 점선 상자에 엑셀을 끌어다 놓거나 [파일 고르기]를 누르면 목록이 돼요.'],
   ['uis-ready', '의사랑 · 목록', "12/7 ~ 12/9 엑셀 17개를 넣은 모습이에요(12/9 예약환자통계 아래쪽 표가 빠짐). 같은 표인데 의사랑에 없는 칸은 '의사랑에 없음', ERP에서 손으로 적는 칸(MOU 감액 · 지출 · 신환경로 · 상담-전환률)은 '직접 입력' 줄로 끼워 보여 줘요."],
   ['error', '오류', "비트에서 세다가 멈춘 모습이에요. 앱 오류 카드 모양(무엇이 · 어떻게 고치나 · 오류 번호) 그대로예요. 글은 앱에 이미 있는 E-BIT-READ-FAILED 글이에요."],
+  ['fill-web', 'ERP에 채우기 ① 웹앱', "목록 위 [ERP에 채우기]를 누른 모습이에요. 크롬에 'ERP 마감 채우기' 확장이 깔려 있으면 ERP 창을 열어 이어 가고, 없으면 까는 법을 보여 줘요(아래 단추로 바꿔 보기). 비트 · 의사랑 목록 둘 다 같아요."],
+  ['fill-erp', 'ERP에 채우기 ② ERP 화면', "ERP 마감일지 화면 오른쪽 아래에 확장 안내창이 떠요(회색 ERP 화면은 다른 회사 것이라 모양만 흉내 냈어요). 이미 적어 둔 날을 먼저 살펴보고, [덮어쓰고 저장 시작]을 눌러야 채워요. 11월에 승인하신 '기간 채우기' 안내창과 같은 모양이에요."],
 ]
 const Q = new URLSearchParams(location.search)
 let S = Q.get('s'); if (!STATES.some((x) => x[0] === S)) S = 'bit-ready'
-const V = Q.get('v') === 'missing' ? 'missing' : 'old'
+const V = S === 'fill-web' ? (Q.get('v') === 'noext' ? 'noext' : 'ok') : S === 'fill-erp' ? (['run', 'end'].includes(Q.get('v')) ? Q.get('v') : 'confirm') : Q.get('v') === 'missing' ? 'missing' : 'old'
 const EMR = S.startsWith('uis') || (S === 'settings' && Q.get('emr') === 'uis') ? 'uis' : 'bit'
 $('#seg').innerHTML = '<span class="cap">화면</span>' + STATES.map(([k, t]) => `<a href="?s=${k}" aria-current="${k === S}">${t}</a>`).join('')
 const SUB = {
   'bit-no-helper': [['old', '도우미가 옛 판', 'v=old'], ['missing', '이 PC에 도우미 연결 안 됨', 'v=missing']],
   settings: [['bit', '비트 의원', 'emr=bit'], ['uis', '의사랑 의원', 'emr=uis']],
+  'fill-web': [['ok', '확장이 깔려 있을 때', 'v=ok'], ['noext', '확장이 없을 때', 'v=noext']],
+  'fill-erp': [['confirm', '시작 전 확인', 'v=confirm'], ['run', '채우는 중', 'v=run'], ['end', '끝', 'v=end']],
   'bit-ready': [['0', '쪽지 없이', 'toast=0'], ['1', '방금 복사한 쪽지 보이기', 'toast=1']],
 }
 if (SUB[S]) {
@@ -556,7 +595,7 @@ const UIS_WARNS = (d) => d.date === '2026-12-08' ? [`진료수납액(${comma(d.m
 /* ───────── 화면 상태 ───────── */
 const st = {
   view: S === 'settings' ? 'settings' : 'list',
-  phase: { 'bit-empty': 'empty', 'bit-loading': 'loading', 'bit-ready': 'ready', 'bit-no-helper': 'nohelper', 'uis-empty': 'empty', 'uis-ready': 'ready', error: 'error', settings: 'ready' }[S],
+  phase: { 'bit-empty': 'empty', 'bit-loading': 'loading', 'bit-ready': 'ready', 'bit-no-helper': 'nohelper', 'uis-empty': 'empty', 'uis-ready': 'ready', error: 'error', settings: 'ready', 'fill-web': 'ready' }[S],
   firstTime: S === 'bit-empty' || S === 'uis-empty' || S === 'settings',
   from: S === 'bit-empty' ? TODAY : '2026-11-01',
   to: S === 'bit-empty' ? TODAY : '2026-11-30',
@@ -578,7 +617,7 @@ const main = $('#main')
 const listHref = EMR === 'uis' ? '?s=uis-ready' : '?s=bit-ready'
 function headHtml() {
   return `<div class="phead">
-    <div><h1>ERP 마감</h1><p class="sub">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 숫자 칸을 누르면 복사돼요.</p></div>
+    <div><h1>ERP 마감</h1><p class="sub">ERP 마감일지에 넣을 숫자를 날짜별 표로 만들어요. 한 번에 ERP에 채우거나, 숫자 칸을 눌러 복사해요.</p></div>
     <nav class="segg" aria-label="ERP 마감 안 메뉴"><a href="${listHref}" ${st.view === 'list' ? 'aria-current="page"' : ''}>입력 목록</a><a href="?s=settings&emr=${EMR}" ${st.view === 'settings' ? 'aria-current="page"' : ''}>코드 설정</a></nav>
   </div>
   <p class="src">${EMR === 'bit'
@@ -597,7 +636,7 @@ function ctrlHtml() {
       <span class="tilde">~</span>
       <label>끝일<input type="date" id="to" value="${st.to}" max="${TODAY}" ${busy ? 'disabled' : ''}></label>
       <span class="quick"><button type="button" class="btn sm" data-q="yday" ${busy ? 'disabled' : ''}>어제</button><button type="button" class="btn sm" data-q="this" ${busy ? 'disabled' : ''}>이번 달</button><button type="button" class="btn sm" data-q="last" ${busy ? 'disabled' : ''}>지난달</button></span>
-      <button type="button" class="btn primary" id="make" ${off ? 'disabled' : ''}>목록 만들기</button>
+      <button type="button" class="btn${st.phase === 'ready' ? '' : ' primary'}" id="make" ${off ? 'disabled' : ''}>${st.phase === 'ready' ? '목록 다시 만들기' : '목록 만들기'}</button>
       <button type="button" class="btn" id="xlsx" ${st.phase === 'ready' ? '' : 'disabled'}>${ICON.down}엑셀로 받기</button>
     </div>
     <p class="help" id="help">오늘 뒤 날짜는 고를 수 없어요 · 하루에 2초쯤 걸려요(한 달이면 1분쯤)</p>
@@ -649,7 +688,7 @@ function warnsHtml(lines) {
   if (!lines.length) return ''
   return `<section class="warns" aria-label="확인할 것"><p class="h">${ICON.warn}확인할 것 ${lines.length}가지</p><ul>${lines.map(([d, t]) => `<li><b>${mdw(d)}</b><span>${esc(t)}</span></li>`).join('')}</ul></section>`
 }
-const foot = (extra = '') => `<p class="foot">이 화면은 ERP를 건드리지 않아요. 숫자는 직접 붙여 넣고, 저장은 ERP에서 직접 눌러요.${extra}</p>`
+const foot = (extra = '') => `<p class="foot">비어 있는 칸과 직접 입력 줄(담당자 · 지출 · 특이사항 등)은 ERP에 채우지 않아요. 적어 둔 것이 그대로 남아요.${extra}</p>`
 const slideHtml = '<p class="slide" id="slide" hidden>표를 옆으로 밀면 다른 날짜가 보여요. 항목 칸은 왼쪽에 그대로 있어요.</p>'
 
 function bitReadyHtml() {
@@ -658,8 +697,8 @@ function bitReadyHtml() {
   const warns = st.dates.filter((d) => days[d].warn).map((d) => [d, BIT_WARN(days[d])])
   return `<div class="sum">
       <div><p><b>${st.dates[0]} ~ ${st.dates[st.dates.length - 1]}</b> · ${st.dates.length}일 · 날마다 ${t.rowCount}칸</p>
-      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
-      <p class="made">목록을 만든 때 ${NOW}</p>
+      <p class="s">[ERP에 채우기]를 누르면 ERP 칸에 저절로 들어가요. 숫자 칸을 누르면 복사돼요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
+      <div class="side"><button type="button" class="btn primary" id="fill">${ICON.upload}ERP에 채우기</button><p class="made">목록을 만든 때 ${NOW}</p></div>
     </div>
     ${warnsHtml(warns)}
     ${slideHtml}
@@ -674,7 +713,7 @@ function bitHtml() {
   if (st.phase === 'empty') {
     body = `<div class="info">${ICON.info}<div><p><b>기간을 고르고 [목록 만들기]를 눌러 주세요.</b></p>
       <p class="s">이 PC의 도우미가 날마다 비트 숫자를 세어 ERP 화면 차례대로 표를 만들어요. 줄은 ERP 칸, 열은 날짜예요.</p>
-      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요.</p></div></div>${foot()}`
+      <p class="s">목록이 나오면 [ERP에 채우기]로 한 번에 넣거나, 숫자 칸을 눌러 복사해요.</p></div></div>${foot()}`
   } else if (st.phase === 'loading') {
     const n = st.dates.length, k = st.done ?? 12
     const left = (n - k) * 2
@@ -733,8 +772,8 @@ function uisHtml() {
     </section>
     <div class="sum">
       <div><p><b>${UIS_DAYS[0]} ~ ${UIS_DAYS[2]}</b> · 3일 · 날마다 ${t.rowCount}칸(직접 입력 18칸 포함)</p>
-      <p class="s">숫자 칸을 누르면 복사돼요. ERP 칸에 붙여 넣어 주세요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
-      <p class="made">목록을 만든 때 ${NOW}</p>
+      <p class="s">[ERP에 채우기]를 누르면 ERP 칸에 저절로 들어가요. 숫자 칸을 누르면 복사돼요. 빈 칸은 아래 까닭을 보고 직접 넣어 주세요.</p></div>
+      <div class="side"><button type="button" class="btn primary" id="fill">${ICON.upload}ERP에 채우기</button><p class="made">목록을 만든 때 ${NOW}</p></div>
     </div>
     ${warnsHtml(warns)}
     <div class="tbox" id="tbox">${t.html}</div>
@@ -827,11 +866,57 @@ function settingsHtml() {
   return h
 }
 
+/* ───────── ERP에 채우기 ───────── */
+const FILL_STEPS = { ok: () => {
+  const ds = EMR === 'uis' ? UIS_DAYS : st.dates
+  const open = EMR === 'uis' ? ds : ds.filter((d) => !bitDay(d).zero)
+  const skip = ds.length - open.length
+  return `<h2 id="dh">ERP에 채우기</h2>
+    <p class="big"><b>${mdw(ds[0])} ~ ${mdw(ds[ds.length - 1])}</b> 가운데 <b>${open.length}일</b>을 ERP 마감일지에 채워요.${skip ? ` 진료 0건인 ${skip}일은 건너뛰어요.` : ''}</p>
+    <ol><li>ERP 마감일지 창이 열려요. <b>ERP에 로그인</b>되어 있어야 해요.</li><li>이미 적어 둔 날이 있는지 먼저 살펴봐요. 아직 아무 칸도 바꾸지 않아요.</li><li>확인하고 [덮어쓰고 저장 시작]을 누르면 날마다 채우고 <b>저장까지</b> 해요.</li></ol>
+    <p class="s"><b style="font-weight:600">샘플정형외과의원</b> 숫자예요. ERP도 같은 병원으로 로그인해 주세요.</p>
+    <div class="acts"><button type="button" class="btn" data-close>닫기</button><a class="btn primary" href="?s=fill-erp&v=confirm">ERP 열기</a></div>` },
+noext: () => `<h2 id="dh">이 PC 크롬에 'ERP 마감 채우기'를 먼저 깔아 주세요</h2>
+    <p class="big">ERP는 다른 회사 사이트라, 칸을 채우려면 크롬에 작은 프로그램(확장)이 하나 필요해요. PC마다 한 번만 하면 돼요.</p>
+    <ol><li>[확장 받기]로 파일을 받아 압축을 풀어요.</li><li>크롬 주소 칸에 <code>chrome://extensions</code>를 넣고, 오른쪽 위 <b>개발자 모드</b>를 켜요.</li><li><b>압축해제된 확장 프로그램을 로드합니다</b>를 눌러 푼 폴더를 골라요.</li><li>이 화면으로 돌아와 [다시 확인]을 눌러요.</li></ol>
+    <p class="s">깔지 않아도 숫자 칸을 눌러 복사하거나 엑셀로 받을 수 있어요.</p>
+    <div class="acts"><button type="button" class="btn" data-close>닫기</button><button type="button" class="btn" data-toast="확장 파일을 받았어요(시안)">${ICON.down}확장 받기</button><a class="btn primary" href="?s=fill-web&v=ok">다시 확인</a></div>` }
+const dialogHtml = () => st.ask ? `<div class="back"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dh">${FILL_STEPS[st.ask]()}</div></div>` : ''
+const PN = {
+  confirm: `<div class="ph"><span>웹앱 숫자 채우기 · 확인</span><span>×</span></div>
+    <p class="lead">11월 1일~30일 중 25일을 웹앱 숫자로 덮어쓰고 저장해요.</p>
+    <p class="small">샘플정형외과의원 숫자예요. 이 ERP 화면이 같은 병원인지 확인해 주세요.</p>
+    <div class="check"><p>새로 채울 날 <b>17일</b></p><p>이미 적어 둔 날 <b>8일</b> — 작성중 5일 · 확정 3일 (11/2 확정 · 11/3 확정 · 11/4 확정 · 11/5 · 11/6 · 11/7 · 11/9 · 11/10)</p><p>진료 0건이라 건너뛸 날 <b>5일</b> (11/1 · 11/8 · 11/15 · 11/22 · 11/29)</p></div>
+    <div class="wn"><p>이미 적어 둔 8일도 웹앱 숫자로 바뀌어요. 확정한 날도 바뀌어요.</p><p>날마다 ERP의 '전체 저장'과 '일일 상세 저장'을 확장이 눌러요. 상태(작성중 · 확정)는 그대로 둬요.</p></div>
+    <p class="small">도는 동안 이 크롬 창을 닫거나 다른 화면으로 옮기지 마세요.</p>
+    <div class="acts"><button type="button" class="btn sm" data-toast="닫았어요. 아무 칸도 바꾸지 않았어요(시안)">닫기</button><a class="btn sm primary" href="?s=fill-erp&v=run">덮어쓰고 저장 시작</a></div>`,
+  run: `<div class="ph"><span>웹앱 숫자 채우기 · 저장 중</span></div>
+    <p class="lead">25일 중 11일 저장했어요.</p>
+    <div class="prog"><i style="width:44%"></i></div>
+    <p class="small">지금: 11월 14일 채우는 중</p>
+    <p class="small" style="margin-top:6px">[멈추기]를 누르면 지금 날까지 저장하고 멈춰요. 멈춘 뒤 다시 시작하면 남은 날부터 이어 가요.</p>
+    <div class="acts"><a class="btn sm" href="?s=fill-erp&v=end">멈추기</a></div>`,
+  end: `<div class="ph"><span>웹앱 숫자 채우기 · 끝</span><span>×</span></div>
+    <p class="lead"><span class="ok">24일</span>을 웹앱 숫자로 저장했어요.</p>
+    <div class="check"><p>건너뛴 날 <b>5일</b> — 진료 0건 (11/1 · 11/8 · 11/15 · 11/22 · 11/29)</p><p><span class="bad">저장 못 한 날 1일</span> — 11/20: ERP가 업무일지 1을 저장했다는 답을 주지 않았어요. 웹앱에서 그날만 골라 다시 채워 주세요.</p></div>
+    <p class="small">직접 넣는 칸(담당자 · 지출 · 특이사항 등)은 건드리지 않았어요.</p>
+    <div class="acts"><button type="button" class="btn sm" data-toast="닫았어요(시안)">닫기</button></div>`,
+}
+function erpHtml() {
+  const day = V === 'confirm' ? '2026-11-30' : V === 'run' ? '2026-11-14' : '2026-11-30'
+  const d = bitDay(day), on = V !== 'confirm'
+  const row = (n, v) => `<div class="er${on ? ' on' : ''}"><span>${n}</span><span>${on ? v : ''}</span></div>`
+  return `<div class="erp"><div class="etop"><b>ERP 마감일지</b><span>마감 일자 ${day}</span><span>상태 작성중</span><span style="margin-left:auto">다른 회사 화면 — 모양만 흉내</span></div>
+    <div class="ebox"><div class="ec"><h3>진료 · 치료현황</h3>${CARE_ROWS.slice(0, 9).map(([n, k]) => row(n, d.groups[k]?.patients ?? '')).join('')}</div>
+    <div class="ec"><h3>외래 수입</h3>${MONEY_ROWS.map(([n, k]) => row(n, d.money[k] === null ? '' : comma(d.money[k]))).join('')}</div></div></div><aside class="pn">${PN[V]}</aside>`
+}
+
 /* ───────── 그리기 ───────── */
 function render() {
+  if (S === 'fill-erp') { document.querySelectorAll('.top, .tabsbar').forEach((e) => { e.hidden = true }); main.style.cssText = 'padding:0;gap:0'; main.innerHTML = erpHtml(); return }
   if (st.view === 'list' && EMR === 'bit' && st.phase !== 'empty') st.dates = datesBetween(st.from, st.to)
   const body = st.view === 'settings' ? settingsHtml() : EMR === 'bit' ? bitHtml() : uisHtml()
-  main.innerHTML = headHtml() + body
+  main.innerHTML = headHtml() + body + dialogHtml()
   const box = $('#tbox'), sl = $('#slide')
   if (box && sl) sl.hidden = box.scrollWidth <= box.clientWidth + 1
 }
@@ -888,6 +973,8 @@ document.addEventListener('click', async (ev) => {
     return
   }
   if (el.id === 'make' || el.id === 'retry') { startMaking(); return }
+  if (el.id === 'fill') { st.ask = 'ok'; render(); return }
+  if ('close' in el.dataset) { st.ask = null; render(); return }
   if (el.id === 'stop') { clearInterval(timer); st.phase = 'empty'; render(); return }
   if (el.id === 'xlsx') {
     const [a, b] = EMR === 'uis' ? [UIS_DAYS[0], UIS_DAYS[2]] : [st.dates[0], st.dates[st.dates.length - 1]]
@@ -925,6 +1012,7 @@ if (S === 'bit-ready') {
   st.copied = new Set(['0|2026-11-02', '1|2026-11-02']); st.current = '2|2026-11-02'
 }
 if (S === 'uis-ready') st.firstTime = false
+if (S === 'fill-web') st.ask = V
 render()
 if (S === 'bit-ready' && Q.get('toast') === '1') { const b = document.querySelector(`[data-k="${st.current}"]`); if (b) showToast('복사했어요', `${b.dataset.l} · ${b.dataset.v}`, { stay: true }) }
 })()
