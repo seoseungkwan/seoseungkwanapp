@@ -59,6 +59,14 @@ function latestDay(days: readonly DayPayload[], today: string): string | null {
   return latest
 }
 
+/** upTo 이하에서 환자가 1명이라도 있는 가장 늦은 날(없으면 null). 쉬는 날에 남은 0명 줄은 건너뛴다(view-latest-day AC-12801.1) */
+function lastBusyDay(days: readonly DayPayload[], upTo: string): string | null {
+  return latestDay(
+    days.filter((d) => d.totals.patients > 0),
+    upTo,
+  )
+}
+
 /** 비트 읽기에 실을 묶음 정의. 읽지 못함(null)·읽는 중은 빈 목록이다(읽는 중에는 읽기를 시작하지 않는다) */
 const defsOf = (groups: DashboardGroups | null | 'pending') => (groups === null || groups === 'pending' ? [] : groups.defs)
 
@@ -208,10 +216,13 @@ export function BitDashboard({
     }
   }, [])
   // 연 채 날이 지나 고른 날이 범위 밖이 되면 오늘로 돌아간다(AC-605.5).
-  // 다른 의원을 보는 중이면 처음 날은 어제다: 저절로 올림은 어제까지라 오늘 숫자는 아직 없다(admin-view 시안 ?s=viewing — 11월 23일로 열림)
+  // 다른 의원을 보는 중이면 처음 날은 어제까지 가운데 숫자가 있는 마지막 날이고, 없으면 어제다(view-latest-day REQ-12801).
+  // 오늘로 열지 않는다: 저절로 올림은 어제까지라 오늘 숫자는 아직 없다(admin-view 시안 ?s=viewing — 11월 23일로 열림)
   // 의사랑 의원은 오늘 이하 가장 늦은 저장된 날로 연다(AC-8811.3: 엑셀은 진료를 마친 뒤 올려 오늘 줄이 없을 때가 많다)
   const savedLatest = isUis && status.kind === 'data' ? latestDay(status.days, today) : null
-  const firstDay = savedLatest ?? (readOnly ? addDays(today, -1) : today)
+  const yesterday = addDays(today, -1)
+  const viewedLatest = readOnly && status.kind === 'data' ? lastBusyDay(status.days, yesterday) : null
+  const firstDay = savedLatest ?? (readOnly ? (viewedLatest ?? yesterday) : today)
   const selected = picked !== null && inDateRange(picked, today) ? picked : firstDay
 
   useEffect(() => {

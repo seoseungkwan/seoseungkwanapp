@@ -9,6 +9,7 @@ import { pickKeyOf } from '@/components/stats/pickSet'
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, monthOf, monthRange, todayInKorea } from '@/lib/analytics/dates'
 import { fakeLoopback } from '@/lib/helperLink/fakeHelper.test.data'
+import { onSnapshotsSaved } from '@/lib/snapshot/savedSignal'
 import type { DateRange } from '@/types/dates'
 import type { InjWeekView } from '@/types/injWeek'
 import type { DayPayload, MonthPayload } from '@/types/payload'
@@ -1208,5 +1209,71 @@ describe('AC-10305.1 AutoUpload — 달마다 일 방식 기억을 넘긴다', (
     await untilReport()
     expect(snapModeCalls.map((call) => call.userId)).toEqual([null])
     expect(snapModeCalls[0]!.reads).toEqual([lastMonth()])
+  })
+})
+
+describe('AC-12702.1 AutoUpload — 끝나면 저장본 다시 읽기 신호', () => {
+  const stops: (() => void)[] = []
+  const listen = () => {
+    const heard = vi.fn()
+    stops.push(onSnapshotsSaved(heard))
+    return heard
+  }
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop()
+  })
+
+  it('AC-12702.1 저장한 것이 있는 올리기가 끝나면 신호를 한 번 낸다(도는 동안은 없음)', async () => {
+    const heard = listen()
+    render(<AutoUpload />)
+    await settled()
+    expect(heard).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(START_DELAY_MS)
+    })
+    await untilReport()
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
+    await settled()
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-12702.1 매출만 저장하고 통계에서 막혀 끝나도 저장한 것이 있어 신호를 낸다', async () => {
+    requestLoad.mockRejectedValue(new Error('가짜 읽기 실패'))
+    const heard = listen()
+    await opened()
+    await untilReport()
+    expect(rpcNames()).toContain('save_revenue_range')
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
+  })
+
+  it('AC-12702.1 저장한 것이 없으면 내지 않는다 — 통로를 못 잡음(lane-busy) · 도우미 없는 기기', async () => {
+    const heard = listen()
+    const onFree = () => {}
+    expect(enterScreen(onFree)).toBe(true)
+    try {
+      const { unmount } = await opened()
+      await settled()
+      unmount()
+    } finally {
+      leaveScreen(onFree)
+    }
+    delete (globalThis as { chrome?: unknown }).chrome
+    await opened()
+    await settled()
+    expect(heard).not.toHaveBeenCalled()
+  })
+
+  it('AC-12702.1 도는 중에 앱 틀을 떠나면 신호를 내지 않는다', async () => {
+    const heard = listen()
+    // 매출을 저장한 뒤 통계를 읽는 중에 떠난다(끝나는 때를 시험이 쥔다 — 떠나기 전에 다 끝나지 않게)
+    let finish = () => {}
+    requestLoad.mockImplementation((worker: unknown, req: DateRange) => new Promise((resolve) => (finish = () => resolve(view(worker, req)))))
+    const { unmount } = await opened()
+    await vi.waitFor(() => expect(requestLoad).toHaveBeenCalled())
+    unmount()
+    finish()
+    await settled()
+    await settled()
+    expect(heard).not.toHaveBeenCalled()
   })
 })
