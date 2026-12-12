@@ -130,13 +130,14 @@ function topSales({ model }: Shown): CellOut {
 const blockShare = (shown: Shown): CellOut =>
   shown.p.sunap.state === 'ready' ? textShare(sunapPct(shown.p.sunap.total.first_block, shown.p.sunap.total.first_n)) : numOf(shown)
 
-/** c52 말일까지 다 센 마지막 달(신환이 있는 달)의 합. 줄 작은 글의 달(지지난달)과 다르면 그 달을 적는다 */
+/** c52 줄 작은 글의 달(지지난달)의 합. 그 달을 못 세면 말일까지 다 센 마지막 달(신환이 있는 달)을 세고 그 달을 적는다 */
 function onceShare({ data, p }: Shown): CellOut {
-  const rows = (p.once?.all ?? []).map((row) => ({ ...row, fresh: sumOf(row.docs, (doc) => doc.newPatients ?? 0) }))
-  const last = rows.filter((row) => row.settled && row.fresh > 0).reduce<(typeof rows)[number] | null>((best, row) => (best === null || row.month > best.month ? row : best), null)
-  if (last === null) return null
-  const out: CellOut = { kind: 'num', value: (sumOf(last.docs, (doc) => doc.once ?? 0) * 100) / last.fresh }
-  return last.month === addMonths(monthOf(data.period.today), -2) ? out : { ...out, small: `${Number(last.month.slice(5))}월` }
+  const rows = (p.once?.all ?? []).map((row) => ({ ...row, fresh: sumOf(row.docs, (doc) => doc.newPatients ?? 0) })).filter((row) => row.settled && row.fresh > 0)
+  const noted = addMonths(monthOf(data.period.today), -2)
+  const pick = rows.find((row) => row.month === noted) ?? rows.reduce<(typeof rows)[number] | null>((best, row) => (best === null || row.month > best.month ? row : best), null)
+  if (pick === null) return null
+  const out: CellOut = { kind: 'num', value: (sumOf(pick.docs, (doc) => doc.once ?? 0) * 100) / pick.fresh }
+  return pick.month === noted ? out : { ...out, small: `${Number(pick.month.slice(5))}월` }
 }
 
 /** c60 매출 목표가 있는 원장님 가운데 채운 분(모델처럼 만 원까지 버려 견준다) */

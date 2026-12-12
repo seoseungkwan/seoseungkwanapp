@@ -162,10 +162,11 @@ describe('AC-12509.7 · AC-12509.6 달과 묶음이 든 칸', () => {
   const row = (month: string, settled: boolean, docs: [string, number, number][]) => ({ month, settled, docs: docs.map(([name, newPatients, once]) => ({ name, newPatients, once })) })
   const months = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']
 
-  it('AC-12509.7: c52는 마지막 다 찬 달의 합이고, 지지난달이 아니면 그 달을 적는다', () => {
+  it('AC-12509.7: c52는 줄 작은 글의 달(지지난달)의 합이고, 그 달을 못 세면 마지막 다 찬 달을 세어 그 달을 적는다', () => {
     const oct = row('2026-10', true, [['원장 A', 20, 8], ['원장 B', 30, 7]])
     expect(cellOf('c52', two({ once: { months, all: [oct, row('2026-11', false, [['원장 A', 10, 9]])], byRx: {} } }))).toEqual({ kind: 'num', value: 30 })
-    expect(cellOf('c52', two({ once: { months, all: [oct, row('2026-11', true, [['원장 A', 10, 4], ['원장 B', 6, 0]])], byRx: {} } }))).toEqual({ kind: 'num', value: 25, small: '11월' })
+    expect(cellOf('c52', two({ once: { months, all: [oct, row('2026-11', true, [['원장 A', 10, 4], ['원장 B', 6, 0]])], byRx: {} } }))).toEqual({ kind: 'num', value: 30 })
+    expect(cellOf('c52', two({ once: { months, all: [row('2026-10', true, []), row('2026-11', true, [['원장 A', 10, 4], ['원장 B', 6, 0]])], byRx: {} } }))).toEqual({ kind: 'num', value: 25, small: '11월' })
     expect(whyIn('c52', two({ once: { months, all: [row('2026-11', false, [['원장 A', 10, 9]])], byRx: {} } }))?.why).toBe('셀 것 없음')
   })
 
