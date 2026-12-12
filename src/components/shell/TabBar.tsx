@@ -16,12 +16,12 @@ import { NoticeBadge } from './NoticeBadge'
 // 감싸개는 자리 기준(position)이 아니어서 768px 미만 판은 그대로 nav 기준 전체 폭이다.
 // 모두 자기 주소로 가는 링크다. 화면이 아직 없는 기능은 [더보기] 판에 있고, 준비 중임은 판의 칩과 그 주소의 준비 중 화면이 알린다.
 // 1024px 미만은 탭 띠만 옆으로 밀린다(얇은 스크롤바·줄바꿈 없음, [더보기] 글자가 길어 넘칠 때). 띠 끝 흐림은 넣지 않는다(UI_GUIDE '탭 줄', 시안의 끝 흐림과 다르다)
-// 원장·관리자 탭 띠 = 주요 메뉴 여덟, 예약 바로 다음의 일정(SCHEDULE_TAB, specs/schedule AC-10111.2), 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열.
+// 원장·관리자 탭 띠 = 주요 메뉴 아홉(끝이 카톡알림, specs/kakao-alimtalk AC-11301.1), 그다음의 일정(SCHEDULE_TAB, specs/schedule AC-10111.2), 맨 끝([더보기] 왼쪽)의 공지사항(ANNOUNCE_TAB, specs/announce AC-2759.2) — 열하나.
 // 공지사항 옆에는 안 읽은 수(AnnounceBadge). 일정에는 붙는 것이 없다.
-// 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 [더보기]가 없다(공지사항·숫자 없음, AC-2759.4).
+// 데스크 계정(desk 참, desk-feedback AC-6306.2): 탭 띠 = 업무일지·수납일지·예약·카톡알림과 끝의 자료실(DESK_TABS, specs/library AC-8108.3)뿐이고 [더보기]가 없다(공지사항·숫자 없음, AC-2759.4).
 // 관리자 값(isAdmin)은 [더보기] 판의 입지 분석에만 쓴다(specs/location AC-7901.1). 탭 띠에는 관리자 탭이 없다(데스크는 [더보기]가 없어 늘 없음).
 // 관리자만 보는 탭(hidden, multi-admin AC-7706.3): 숨긴 탭은 탭 띠와 [더보기] 판에서 뺀다. 없거나 비면 지금 그대로다. 자료실·공지사항은 늘 보이는 탭이라 빼지 않는다
-// (다른 의원 보는 중 빼는 예약·환자·청구·일정도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정은 관리자만 보는 탭 목록 밖이라
+// (다른 의원 보는 중 빼는 예약·카톡알림·환자·청구·일정도 hidden으로 온다 — 공지사항은 남아 수납일지 다음이 된다). 일정은 관리자만 보는 탭 목록 밖이라
 // 관리자만 보는 숨김에는 들지 않고 보는 중 숨김(VIEW_HIDDEN_TABS)으로만 빠진다 → NEVER_HIDDEN에 넣지 않는다(specs/schedule AC-10111.4)
 // 입지 분석(/location)을 오가는 링크는 평범한 <a>라 브라우저가 새 문서를 받는다(ShellLink). 누른 탭·불러오기 줄은 그동안 보인다
 
@@ -128,7 +128,7 @@ const opensElsewhere = (e: MouseEvent) => e.defaultPrevented || e.button !== 0 |
 
 // 누른 주소의 탭을 찾는 곳: MENU와 관리자의 입지 분석, 모두의 자료실, 원장·관리자의 일정·공지사항
 const TABS = [...MENU, LOCATION_TAB, LIBRARY_TAB, SCHEDULE_TAB, ANNOUNCE_TAB]
-// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 예약 다음 일정(AC-10111.2) + 맨 끝 공지사항(AC-2759.2)
+// 원장·관리자 탭 띠: 주요 메뉴 아홉 + 그다음 일정(AC-10111.2) + 맨 끝 공지사항(AC-2759.2)
 const OWNER_TABS = [...PRIMARY_MENU, SCHEDULE_TAB, ANNOUNCE_TAB]
 // 숨김(hidden)에서 빼지 않는 늘 보이는 탭
 const NEVER_HIDDEN = [LIBRARY_TAB, ANNOUNCE_TAB]
@@ -191,7 +191,7 @@ export function TabBar({
     <nav aria-label="메뉴" className="relative flex border-b border-line bg-surface">
       {/* 탭 줄 감싸개(AC-2702.4): 1024px 이상 본문과 같은 1280 폭 가운데. position이 없어 폰 판의 기준은 nav 그대로다 */}
       <div className="flex min-w-0 flex-1 lg:mx-auto lg:max-w-7xl lg:group-has-[[data-wide-page]]/app:max-w-none">
-        {/* 탭 띠: 주요 메뉴 여덟 + 일정 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-2759.2). 1024px 미만은 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
+        {/* 탭 띠: 주요 메뉴 아홉 + 일정 + 공지사항(AC-2702.1·AC-5801.2·AC-10111.2·AC-2759.2). 1024px 미만은 이것만 옆으로 밀린다. 키보드 초점이 간 탭도 보이게 띠만 민다(ui-90 AC-416.5) */}
         <div ref={stripRef} className="min-w-0 flex-1 max-lg:overflow-x-auto max-lg:[scrollbar-width:thin]">
           {/* 탭 줄 하나(감싸개를 더하지 않는다). 1024px 이상은 위쪽 띠 안쪽과 같은 1280 폭·좌우 24px로 가운데에 놓인다.
               첫 탭은 왼쪽으로 12px 당겨 글자가 로고 왼쪽 끝과 맞는다(모든 폭, 시안의 폰 줄도 글자 16px로 맞음) */}

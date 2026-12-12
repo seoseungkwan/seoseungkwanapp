@@ -29,9 +29,9 @@ const EMAIL = 'manager@example.com'
 const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
 const KEY = '33333333-3333-4333-8333-333333333333'
 const CLEAR = 'ssk_view=; Path=/; SameSite=Lax; Secure; Max-Age=0'
-// 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
+// 탭 띠: 주요 메뉴 아홉 + 맨 끝 공지사항(announce AC-2759.2). 보는 중에는 청구·환자·예약·카톡알림이 빠져 공지사항이 수납일지 다음이다(시안 announce ?s=view)
 // schedule AC-10111.2·AC-10111.4: 예약 다음·공지사항 앞에 일정이 끼고, 보는 중에는 일정도 빠진다(VIEW_HIDDEN_TABS 끝 /schedule) — 보는 중 띠는 그대로
-const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', '공지사항']
+const ALL_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항']
 const VIEW_TABS = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 
 let cookie = ''
@@ -155,10 +155,10 @@ describe('AC-8006.3 AppShell viewing — 탭 띠·[더보기]에서 예약·환�
     for (const label of ['입지 분석', '설정', '직원', '재고', '주소록', 'AI 리포트', '서식']) {
       expect(links.some((text) => text.startsWith(label)), label).toBe(true)
     }
-    for (const label of ['청구', '환자', '예약']) expect(links.some((text) => text === label), label).toBe(false)
+    for (const label of ['청구', '환자', '예약', '카톡알림']) expect(links.some((text) => text === label), label).toBe(false)
   })
 
-  it.each(['/claim', '/claim/setup', '/patients', '/calendar'])('AC-8006.3: 보는 중 %s이면 본문을 그리지 않고 /dashboard로 한 번 바꾼다', (path) => {
+  it.each(['/claim', '/claim/setup', '/patients', '/calendar', '/kakao'])('AC-8006.3·AC-11301.3: 보는 중 %s이면 본문을 그리지 않고 /dashboard로 한 번 바꾼다', (path) => {
     pathname.mockReturnValue(path)
     render(shell({ viewing: VIEWING }))
     expect(within(screen.getByRole('main')).queryByTestId('probe')).toBeNull()

@@ -9,7 +9,7 @@ import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 
 // 관리자만 보는 탭 — 메뉴에서 빼기 (multi-admin REQ-7706 AC-7706.3, design.md '앱 틀'·기본값 23, ADR-042).
-// 숨긴 탭은 탭 띠(원장 주요 메뉴·데스크 세 탭)와 [더보기] 판에서 빠지고 판 머리 수는 보이는 항목 수다. 대시보드·설정·[가입 승인]은 그대로.
+// 숨긴 탭은 탭 띠(원장 주요 메뉴·데스크 네 탭)와 [더보기] 판에서 빠지고 판 머리 수는 보이는 항목 수다. 대시보드·설정·[가입 승인]은 그대로.
 // 숨김이 없거나 빈 목록이면 지금 앱 틀과 같고 TabGate를 그리지 않는다(지금 시험들이 useRouter 흉내 없이 AppShell을 그린다)
 
 const { pathname, router, unreadCount } = vi.hoisted(() => ({
@@ -58,19 +58,19 @@ const openMore = async () => {
 const panelHead = () => (panel() as HTMLElement).querySelector('p') as HTMLElement
 
 const PRIMARY = PRIMARY_MENU.map((m) => m.label)
-// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
+// 원장·관리자 탭 띠: 주요 메뉴 아홉 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
 // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB — 관리자만 보는 탭 목록 밖이라 숨김에 들지 않음)
 const STRIP = [...PRIMARY, '일정', ANNOUNCE_TAB.label]
 // [더보기] 판(숨김 없음): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB — 숨기지 않는 탭, library AC-8108.2)
 const MORE = MORE_MENU.flatMap((m) => (m.path === '/settings' ? [LIBRARY_TAB.label, m.label] : [m.label]))
-const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+const ALL_TAB_ACCESS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
   it('AC-7706.3·AC-2759.2·AC-10111.2: 숨긴 주요 메뉴(통계·환자)는 탭 띠에 없고 나머지는 MENU 차례·href 그대로다(일정·맨 끝 공지사항은 남는다)', () => {
     render(<TabBar hidden={['/stats', '/patients']} />)
     // schedule AC-10111.2: 예약 다음에 일정이 낀다
-    expect(stripLabels()).toEqual(['대시보드', '청구', '고시·공지', '업무일지', '수납일지', '예약', '일정', '공지사항'])
-    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/claim', '/notices', '/worklog', '/sunap', '/calendar', '/schedule', '/announce'])
+    expect(stripLabels()).toEqual(['대시보드', '청구', '고시·공지', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항'])
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(['/dashboard', '/claim', '/notices', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/announce'])
     expect(within(nav()).queryByText('통계')).toBeNull()
     expect(within(nav()).queryByText('환자')).toBeNull()
   })
@@ -83,7 +83,7 @@ describe('AC-7706.3 TabBar hidden — 원장 탭 띠', () => {
     expect(within(nav()).queryByText(/안 읽은 관련 글/)).toBeNull()
   })
 
-  it('AC-7706.3·AC-8108.2·AC-2759.2·AC-10111.2: 12개 탭을 모두 숨겨도 대시보드·일정·공지사항은 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
+  it('AC-7706.3·AC-8108.2·AC-2759.2·AC-10111.2: 13개 탭을 모두 숨겨도 대시보드·일정·공지사항은 탭 띠에, 자료실·설정은 [더보기] 판에 있다(판 머리 "다른 메뉴 2개")', async () => {
     render(<TabBar hidden={ALL_TAB_ACCESS} />)
     // schedule AC-10111.2: 일정은 관리자만 보는 탭 목록 밖이라 남는다
     expect(stripLabels()).toEqual(['대시보드', '일정', '공지사항'])
@@ -136,14 +136,14 @@ describe('AC-7706.3 데스크 탭 띠 hidden', () => {
   it('AC-7706.3·AC-8108.3: 데스크 — 숨긴 데스크 탭(업무일지)은 탭 띠에 없고 나머지(수납일지·예약·자료실)는 차례 그대로, [더보기]는 없다', () => {
     pathname.mockReturnValue('/sunap')
     render(<TabBar desk hidden={['/worklog']} />)
-    expect(stripLabels()).toEqual(['수납일지', '예약', '자료실'])
+    expect(stripLabels()).toEqual(['수납일지', '예약', '카톡알림', '자료실'])
     expect(within(nav()).queryByRole('button', { name: /^더보기/ })).toBeNull()
   })
 
   it('AC-7706.3·AC-8108.3: 데스크 — 데스크 밖 탭만 숨기면 네 탭 그대로', () => {
     pathname.mockReturnValue('/sunap')
     render(<TabBar desk hidden={['/stats', '/staff']} />)
-    expect(stripLabels()).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(stripLabels()).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
   })
 
   it('AC-2759.4: 데스크 — 숨김이 있어도 없어도 탭 띠에 공지사항이 없다', () => {
@@ -224,7 +224,7 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
   it('AC-7706.3·AC-8108.3: 데스크 — 숨긴 탭이 데스크 탭 띠에서 빠진다(자료실은 남는다)', () => {
     pathname.mockReturnValue('/worklog')
     render(shell({ desk: true, hiddenTabs: ['/sunap'] }))
-    expect(stripLabels()).toEqual(['업무일지', '예약', '자료실'])
+    expect(stripLabels()).toEqual(['업무일지', '예약', '카톡알림', '자료실'])
   })
 
   it('AC-8108.2: 숨긴 탭이 있는 원장 앱 틀도 [더보기] 판에 자료실이 있고 /library 본문을 그린다(TabGate가 돌려보내지 않는다)', async () => {

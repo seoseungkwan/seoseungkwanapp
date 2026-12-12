@@ -27,10 +27,10 @@ vi.mock('@/lib/supabase/browser', () => ({
 
 const TITLE = '관리자만 보는 탭'
 const DESC = '켜 둔 탭은 관리자 계정에만 보여요. 다른 원장 계정과 데스크 계정에서는 메뉴에서 사라지고, 주소로 들어와도 대시보드로 돌아가요. 새로 생긴 탭은 처음에 켜져 있어요.'
-const NAMES = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'AI 리포트', '서식', '직원', '재고', '주소록']
-const PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+const NAMES = ['통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록']
+const PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 const SAVED_NOTE = '저장했어요.'
-// 마이그레이션 씨앗: 지금 탭 12개 모두 '모두에게'
+// 마이그레이션 씨앗: 지금 탭 13개 모두 '모두에게'
 const SEED: TabAccessRow[] = TAB_ACCESS_MENU.map((item) => ({ path: item.path, adminOnly: false }))
 // 시안 예시(AI 리포트·직원·재고 켜짐) + 서식 줄 없음(→ 관리자만) + 목록 밖 경로 줄(버림)
 const SAVED: TabAccessRow[] = [
@@ -124,7 +124,7 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
     expect(container.innerHTML).toBe('')
     rows.resolve(SEED)
     expect(await screen.findByRole('region', { name: TITLE })).toBeTruthy()
-    expect(boxes()).toHaveLength(12)
+    expect(boxes()).toHaveLength(13)
   })
 
   it('AC-7707.2: 설정 화면(SettingsPage)은 데스크 계정(DeskAccounts) 바로 다음 줄, 맨 아래에 이 칸을 둔다', () => {
@@ -136,12 +136,12 @@ describe('AC-7707.2 주 관리자에게만 보이는 칸', () => {
 })
 
 describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
-  it('AC-7707.3: 12줄이 화면 글자 차례이고 줄마다 체크 상자(이름 = 탭 이름)이며 줄 전체(label)가 눌린다', async () => {
+  it('AC-7707.3: 13줄이 화면 글자 차례이고 줄마다 체크 상자(이름 = 탭 이름)이며 줄 전체(label)가 눌린다', async () => {
     const user = await renderReady()
     const list = within(section()).getByRole('list')
     const items = within(list).getAllByRole('listitem')
     expect(items.map((li) => li.textContent)).toEqual(NAMES)
-    expect(boxes()).toHaveLength(12)
+    expect(boxes()).toHaveLength(13)
     NAMES.forEach((name, at) => {
       const input = box(name)
       expect(input.type).toBe('checkbox')
@@ -162,13 +162,13 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
   })
 
   it.each<[string, TabAccessRow[], string[]]>([
-    ['씨앗 12줄 모두 모두에게', SEED, []],
+    ['씨앗 13줄 모두 모두에게', SEED, []],
     ['시안 예시 + 줄 없는 서식 + 목록 밖 줄', SAVED, ['AI 리포트', '서식', '직원', '재고']],
     ['줄이 하나도 없음(새 탭 = 관리자만)', [], NAMES],
   ])('AC-7707.3: 체크는 adminOnlyTabs(읽은 줄)에 든 탭이다 — %s', async (_, rows, checked) => {
     await renderReady(rows)
     expect(checkedNames()).toEqual(checked)
-    expect(boxes()).toHaveLength(12)
+    expect(boxes()).toHaveLength(13)
   })
 
   it('AC-7707.3: 목록 읽기가 실패하면 칸 안에 E-SETTINGS-FAILED 카드와 [다시 불러오기]만 있고, 누르면 목록만 다시 읽어 되면 목록이 나온다', async () => {
@@ -197,8 +197,17 @@ describe('AC-7707.3 탭 목록·체크·읽기 실패', () => {
   })
 })
 
+describe('AC-11301.1 카톡알림 칸', () => {
+  it('AC-11301.1: 예약 다음에 카톡알림 칸이 있고, 저장된 줄이 없으면 관리자만으로 켜져 있다', async () => {
+    await renderReady(SEED.filter((row) => row.path !== '/kakao'))
+    const names = boxes().map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent)
+    expect(names[names.indexOf('예약') + 1]).toBe('카톡알림')
+    expect(checkedNames()).toEqual(['카톡알림'])
+  })
+})
+
 describe('AC-7707.4 저장·알림·실패', () => {
-  it('AC-7707.4: [저장]은 saveTabAccess를 한 번 부르며 12개를 체크한 것(관리자만)·안 한 것(모두에게)으로 MENU 차례로 모두 나눠 보낸다(바뀐 것이 없어도 눌린다)', async () => {
+  it('AC-7707.4: [저장]은 saveTabAccess를 한 번 부르며 13개를 체크한 것(관리자만)·안 한 것(모두에게)으로 MENU 차례로 모두 나눠 보낸다(바뀐 것이 없어도 눌린다)', async () => {
     const user = await renderReady(SAVED)
     expect(saveButton().textContent).toBe('저장')
     expect(saveButton().disabled).toBe(false)
@@ -206,7 +215,7 @@ describe('AC-7707.4 저장·알림·실패', () => {
     await waitFor(() => expect(store.save).toHaveBeenCalledTimes(1))
     expect(store.save).toHaveBeenCalledWith(
       ['/ai-report', '/forms', '/staff', '/inventory'],
-      ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/contacts'],
+      ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/contacts'],
     )
     // 통계를 켜고 서식을 끄면 그대로 나뉜다
     await user.click(box('통계'))
@@ -215,7 +224,7 @@ describe('AC-7707.4 저장·알림·실패', () => {
     await waitFor(() => expect(store.save).toHaveBeenCalledTimes(2))
     const [adminOnly, everyone] = store.save.mock.calls[1] as [MenuPath[], MenuPath[]]
     expect(adminOnly).toEqual(['/stats', '/ai-report', '/staff', '/inventory'])
-    expect(everyone).toEqual(['/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/forms', '/contacts'])
+    expect(everyone).toEqual(['/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/forms', '/contacts'])
     expect([...adminOnly, ...everyone].sort()).toEqual([...PATHS].sort())
     // 저장해도 다시 읽지 않는다(주 관리자 자신의 메뉴는 바뀌지 않는다)
     expect(store.owner).toHaveBeenCalledTimes(1)

@@ -63,8 +63,8 @@ const read = vi.mocked(readMe)
 const readView = vi.mocked(readAdminView)
 const currentViewMock = vi.mocked(currentView)
 const readTabs = vi.mocked(readTabAccessRows)
-// migration 씨앗: 지금 탭 12개 모두 '모두에게'(multi-admin AC-7705.3)
-const SEED_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// migration 씨앗: 지금 탭 13개 모두 '모두에게'(multi-admin AC-7705.3)
+const SEED_PATHS = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 const SEED: TabAccessRow[] = SEED_PATHS.map((path) => ({ path, adminOnly: false }))
 const guard = vi.mocked(guardPage)
 const current = vi.mocked(currentMe)
@@ -263,7 +263,7 @@ describe('(app) 레이아웃 — 데스크 (desk-feedback AC-6305.3)', () => {
     expect(shellProps()).toMatchObject({ isAdmin: false, desk: true })
   })
 
-  it('AC-6305.3·AC-8108.3: 데스크 앱 틀 — 띠에 그 병원 이름·데스크 칩, 탭은 업무일지·수납일지·예약·자료실 넷, 세 탭 주소(/sunap)에서는 본문에 페이지를 그린다', async () => {
+  it('AC-6305.3·AC-8108.3: 데스크 앱 틀 — 띠에 그 병원 이름·데스크 칩, 탭은 업무일지·수납일지·예약·카톡알림·자료실 다섯, 데스크 탭 주소(/sunap)에서는 본문에 페이지를 그린다', async () => {
     read.mockResolvedValue(deskMe())
     pathname.mockReturnValue('/sunap')
     render(await AppLayout({ children: page }))
@@ -272,7 +272,7 @@ describe('(app) 레이아웃 — 데스크 (desk-feedback AC-6305.3)', () => {
     const account = within(banner).getByRole('button', { name: /desk@example\.com/ })
     expect(within(account).getByText('데스크')).toBeTruthy()
     const nav = screen.getByRole('navigation', { name: '메뉴' })
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
   })
 
@@ -369,15 +369,32 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
   })
 
-  it('AC-7706.2·AC-2759.2·AC-10111.2: 씨앗 12줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 여덟 + 일정 + 맨 끝 공지사항)', async () => {
+  it('AC-7706.2·AC-2759.2·AC-10111.2: 씨앗 13줄이 모두 모두에게면 관리자가 아닌 원장도 숨김이 없다(hiddenTabs 빈 목록) — 지금 탭 띠 그대로(주요 메뉴 아홉 + 일정 + 맨 끝 공지사항)', async () => {
     render(await AppLayout({ children: page }))
     expect(readTabs).toHaveBeenCalledTimes(1)
     expect(shellProps().hiddenTabs).toEqual([])
     // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정
-    expect(tabsOf()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '일정', '공지사항'])
+    expect(tabsOf()).toEqual(['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항'])
   })
 
-  it('AC-2759.1·AC-2759.2·AC-10111.2: 탭 목록에 줄이 하나도 없어(12개 모두 관리자만) 관리자가 아닌 원장의 탭이 다 숨어도 공지사항은 탭 띠 끝에 남고 /announce 본문을 그린다(숨김 판정 밖)', async () => {
+  it('AC-11301.1: 카톡알림 줄이 아직 없는 DB면 관리자가 아닌 원장·데스크에게는 카톡알림이 없고(관리자만), 관리자에게는 있다', async () => {
+    readTabs.mockResolvedValue(SEED_PATHS.filter((path) => path !== '/kakao').map((path) => ({ path, adminOnly: false })))
+    render(await AppLayout({ children: page }))
+    expect(shellProps().hiddenTabs).toEqual(['/kakao'])
+    expect(tabsOf()).not.toContain('카톡알림')
+    expect(tabsOf()).toContain('예약')
+    cleanup()
+    read.mockResolvedValue(deskMe())
+    pathname.mockReturnValue('/sunap')
+    render(await AppLayout({ children: page }))
+    expect(tabsOf()).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    cleanup()
+    read.mockResolvedValue(me('approved', true))
+    render(await AppLayout({ children: page }))
+    expect(tabsOf()).toContain('카톡알림')
+  })
+
+  it('AC-2759.1·AC-2759.2·AC-10111.2: 탭 목록에 줄이 하나도 없어(13개 모두 관리자만) 관리자가 아닌 원장의 탭이 다 숨어도 공지사항은 탭 띠 끝에 남고 /announce 본문을 그린다(숨김 판정 밖)', async () => {
     readTabs.mockResolvedValue([])
     pathname.mockReturnValue('/announce')
     render(await AppLayout({ children: page }))
@@ -406,7 +423,7 @@ describe('(app) 레이아웃 — 관리자만 보는 탭 (multi-admin AC-7706.2)
       render(await AppLayout({ children: page }))
       expect(readTabs, String(isAdmin)).toHaveBeenCalledTimes(1)
       expect(shellProps(), String(isAdmin)).toMatchObject({ desk: true, isAdmin: false, hiddenTabs: ['/sunap'] })
-      expect(tabsOf(), String(isAdmin)).toEqual(['업무일지', '예약', '자료실'])
+      expect(tabsOf(), String(isAdmin)).toEqual(['업무일지', '예약', '카톡알림', '자료실'])
       expect(router.replace, String(isAdmin)).toHaveBeenCalledExactlyOnceWith('/worklog')
       cleanup()
     }
