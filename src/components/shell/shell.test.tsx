@@ -56,6 +56,9 @@ vi.mock('@/components/gcal/GcalSync', () => ({ GcalSync: gcalSync }))
 // 리비짓 저절로 넣기(revisit-sync AC-9710.1)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 RevisitAuto 시험이 본다)
 const { revisitAuto } = vi.hoisted(() => ({ revisitAuto: vi.fn<(props?: object) => null>(() => null) }))
 vi.mock('@/components/revisit/auto/RevisitAuto', () => ({ RevisitAuto: revisitAuto }))
+// 카톡알림 저절로 보내기(kakao-alimtalk AC-11312.5)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 kakao/auto 시험이 본다)
+const { kakaoAuto } = vi.hoisted(() => ({ kakaoAuto: vi.fn<(props?: object) => null>(() => null) }))
+vi.mock('@/components/kakao/auto/KakaoAuto', () => ({ KakaoAuto: kakaoAuto }))
 
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 // 공통 아이콘 그림(svg 안쪽 글자)
@@ -2809,6 +2812,38 @@ describe('앱 틀 잇기 (revisit-sync AC-9710.1)', () => {
       // 지금 둘도 그대로 그린다
       expect(sheetAuto, path).toHaveBeenCalled()
       expect(gcalSync, path).toHaveBeenCalled()
+      unmount()
+    }
+  })
+})
+
+// ── kakao-alimtalk REQ-11312: 앱 틀에 카톡알림 저절로 보내기 잇기 ─────────────────────────────
+describe('앱 틀 잇기 (kakao-alimtalk AC-11312.5)', () => {
+  const SHELL_SOURCE = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
+  const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+
+  it('AC-11312.5: AppShell 소스에 <KakaoAuto />가 한 줄 있고, 지금 넷 바로 다음이다(앞 넷의 차례는 그대로)', () => {
+    expect(SHELL_SOURCE.match(/<KakaoAuto \/>/g)).toHaveLength(1)
+    const lines = SHELL_SOURCE.split('\n').map((line) => line.trim())
+    const at = lines.indexOf('<AutoUpload />')
+    expect(lines.slice(at, at + 5)).toEqual(['<AutoUpload />', '<GoogleSheetAuto />', '<GcalSync />', '<RevisitAuto />', '<KakaoAuto />'])
+  })
+
+  it.each([
+    ['원장', {}],
+    ['데스크', { desk: true }],
+    ['보는 중(관리자)', { isAdmin: true, viewing: VIEWING }],
+  ] as const)('AC-11312.5: %s 앱 틀이 어느 탭이든 <KakaoAuto />를 props 없이 그린다(보는 중이면 부품이 스스로 쉰다)', (_, extra) => {
+    for (const path of ['/dashboard', '/kakao', '/settings']) {
+      kakaoAuto.mockClear()
+      pathname.mockReturnValue(path)
+      const { unmount } = render(
+        <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} {...extra}>
+          <p>본문</p>
+        </AppShell>,
+      )
+      expect(kakaoAuto, path).toHaveBeenCalled()
+      expect(kakaoAuto.mock.calls.every(([props]) => Object.keys((props ?? {}) as object).length === 0)).toBe(true)
       unmount()
     }
   })
