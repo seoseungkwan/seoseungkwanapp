@@ -28,7 +28,7 @@ import { VIEW_HIDDEN_TABS, isViewBlockedPath } from './viewPaths'
 
 // ERP 마감 탭 자리 · 막기 (specs/erp-tab REQ-11409 AC-11409.1~AC-11409.4, design.md 7절 '탭', 시안 docs/mockups/erp-tab).
 // ERP 마감은 원장·관리자가 자기 의원 숫자로 쓰는 탭이라 일정처럼 MENU 밖 상수 ERP_TAB 하나다 — 탭 띠에서 일정 바로 다음·공지사항 앞.
-// 데스크는 탭이 없고 주소로 와도 DeskGate가 막는다. 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
+// 데스크는 탭이 늘 없다. 주소로 오면 관리자만일 때는 TabGate가 /dashboard로 보내고, 풀려 있으면 DeskGate가 막는다(AC-11409.2). 관리자가 다른 의원을 보는 중이면 탭을 숨기고 ViewGate가 /dashboard로 돌린다(VIEW_HIDDEN_TABS 끝).
 // /erp 페이지 파일은 erp-tab TASK-12가 만든다 — 여기서는 앱 틀만 본다(페이지 파일이 없어도 된다).
 // 실제 Supabase에 붙지 않는다. 의원 이름·메일은 지어낸 값이다
 

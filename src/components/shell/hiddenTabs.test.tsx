@@ -60,7 +60,7 @@ const panelHead = () => (panel() as HTMLElement).querySelector('p') as HTMLEleme
 const PRIMARY = PRIMARY_MENU.map((m) => m.label)
 // 원장·관리자 탭 띠: 주요 메뉴 아홉 + 맨 끝 공지사항(MENU 밖 ANNOUNCE_TAB — 숨기지 않는 탭, announce AC-2759.2)
 // schedule AC-10111.2: 예약 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB — 관리자만 보는 탭 목록 밖이라 숨김에 들지 않음)
-// erp-tab AC-11409.1: 일정 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB — 일정처럼 관리자만 보는 탭 목록 밖)
+// erp-tab AC-11409.1: 일정 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB — 일정과 달리 관리자만 보는 탭 목록에는 든다, AC-11409.4)
 const STRIP = [...PRIMARY, '일정', 'ERP 마감', ANNOUNCE_TAB.label]
 // [더보기] 판(숨김 없음): MORE_MENU 차례에서 설정 바로 앞에 자료실(MENU 밖 LIBRARY_TAB — 숨기지 않는 탭, library AC-8108.2)
 const MORE = MORE_MENU.flatMap((m) => (m.path === '/settings' ? [LIBRARY_TAB.label, m.label] : [m.label]))
