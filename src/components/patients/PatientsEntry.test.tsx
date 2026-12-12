@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { useBridge } from '@/components/claim/useBridge'
 import { useKakao } from '@/components/kakao/useKakao'
+import type { MenuPath } from '@/components/shell/menu'
+import { HiddenTabsProvider } from '@/components/shell/role'
 import { PROTOCOL } from '@/lib/bridge/protocol'
 import { LATEST_HELPER, LIST_HELPER, MIN_EXTENSION } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
@@ -876,7 +878,11 @@ describe('PatientsEntry: 카톡알림 도구 (spec kakao-alimtalk AC-11301.1·AC
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-  const entry = (tool: PatientsTool) => <PatientsEntry tool={tool} kakao={KAKAO} />
+  const entry = (tool: PatientsTool, hidden: MenuPath[] = []) => (
+    <HiddenTabsProvider hidden={hidden}>
+      <PatientsEntry tool={tool} kakao={KAKAO} />
+    </HiddenTabsProvider>
+  )
 
   beforeEach(() => {
     vi.mocked(useKakao).mockReset()
@@ -929,6 +935,17 @@ describe('PatientsEntry: 카톡알림 도구 (spec kakao-alimtalk AC-11301.1·AC
     await flush()
     expect(labels().at(-1)).toBe('카톡알림')
     expect(toolNav().getByRole('link', { name: '카톡알림' }).querySelector('svg path')?.getAttribute('d')).toMatch(/^M8 2\.75c-3\.3/)
+  })
+
+  it.each<BridgeState>(['ready', 'no-extension'])('AC-11301.1: 카톡알림이 숨겨진 원장에게는(상태 %s) 도구 줄에 없고 ?tool=kakao는 F/U 명단이다. 자료도 읽지 않는다', async (state) => {
+    withState(state)
+    render(entry('kakao', ['/kakao']))
+    await flush()
+    expect(labels()).not.toContain('카톡알림')
+    expect(labels().at(-1)).toBe('문자 문구')
+    expect(currentTool()).toEqual(['F/U 명단'])
+    expect(heading2('카톡알림')).toBeNull()
+    expect(useKakao).not.toHaveBeenCalled()
   })
 
   it('AC-11301.5: F/U → 카톡알림 → F/U로 오가도 명단을 다시 읽지 않는다(store.load 한 번). 카톡알림에서는 명단 자리가 안 보이고, 떠나면 카톡알림을 뗀다', async () => {

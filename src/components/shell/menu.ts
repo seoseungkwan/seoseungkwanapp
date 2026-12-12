@@ -198,7 +198,7 @@ export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAY
   item.path === '/kakao' ? [item, ERP_TAB] : [item],
 )
 
-/** 그 탭을 숨길지 정하는 탭. 카톡알림은 환자 탭 안에 있어 환자를 따라가고(kakao-alimtalk AC-11301.1, 설정 목록에 줄이 없다) 나머지는 자기 자신이다 */
+/** 설정 목록에서 그 탭을 켜고 끄는 탭. 카톡알림은 환자 탭 안에 있어 환자를 따라가고(kakao-alimtalk AC-11301.1, 줄이 없다) 나머지는 자기 자신이다 */
 export const accessPath = (path: MenuPath): MenuPath => (path === '/kakao' ? '/patients' : path)
 
 /** tab_access 한 줄 */
@@ -218,13 +218,13 @@ export function toTabAccessRows(data: unknown): TabAccessRow[] | null {
 }
 
 /** 관리자가 아닌 계정에게 숨길 탭: TAB_ACCESS_MENU 가운데 줄이 없거나 adminOnly 참(MENU 차례). 목록 밖 줄은 버린다.
- *  같은 경로에 참·거짓 줄이 함께 오면 숨긴다(막는 쪽). 카톡알림은 환자 줄을 본다(accessPath) */
+ *  같은 경로에 참·거짓 줄이 함께 오면 숨긴다(막는 쪽). 카톡알림은 환자와 자기 줄이 둘 다 모두에게일 때만 보인다(새로 저장하기 전에는 저절로 열리지 않게) */
 export function adminOnlyTabs(rows: readonly TabAccessRow[]): MenuPath[] {
   const shown = (path: MenuPath) => {
-    const mine = rows.filter((row) => row.path === accessPath(path))
+    const mine = rows.filter((row) => row.path === path)
     return mine.length > 0 && mine.every((row) => !row.adminOnly)
   }
-  return TAB_ACCESS_MENU.filter((item) => !shown(item.path)).map((item) => item.path)
+  return TAB_ACCESS_MENU.filter((item) => !shown(item.path) || !shown(accessPath(item.path))).map((item) => item.path)
 }
 
 /** 지금 주소가 숨긴 탭 자리인가 — path·owns 중 가장 길게 맞는 자리(currentMenuLabel이 고르는 탭)가 숨긴 탭이면 참.

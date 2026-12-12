@@ -130,7 +130,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 - `components/kakao/TalkPreview.tsx` = `TalkBubble` + [문구 고치기](원장, `saveBody`가 있을 때만). `WaitPane` · `KakaoPanel` · `RecallKakao`가 쓴다. 글 칸 · 칸 넣기는 `components/kakao/BodyEditor.tsx`로 뽑아 `TemplatePane`과 함께 쓴다
 - `components/patients/RecallKakao.tsx`(카톡 보내기 칸) · `rows/RecallRows.tsx`(고르기 · 보냄 칸) · `RecallTool.tsx`(띠 · 완료). 이름이 든 미리 보기 제목은 `rows/` 안에서 그린다
 - `useKakaoHelper(worker)`를 둘로 나눈다: `useKakaoHelperOn(link, worker)`(통로를 받아 씀) + 지금 이름(자기 통로를 엶). `KakaoScreen`(데스크 `/kakao`)은 자기 Worker · 통로, `KakaoTool`(환자 탭)은 `PatientsEntry`가 쥔 통로 · 환자 Worker. 판 · 안 탭은 같은 부품이고 주소 만드는 함수만 다르다
-- 숨김은 `shell/menu.ts` 한 곳: `accessPath('/kakao')` = `/patients`라 `adminOnlyTabs`가 카톡알림을 환자와 늘 같이 숨긴다(설정 목록에는 줄이 없음). `/kakao` 페이지는 `KakaoGate`: 데스크면 `KakaoScreen`, 원장이면 환자 탭 주소로 `replace`
+- 숨김은 `shell/menu.ts` 한 곳: `adminOnlyTabs`는 `/kakao`와 `/patients`(`accessPath`) 줄이 둘 다 거짓일 때만 카톡알림을 보인다. 설정 목록에는 줄이 없고 [저장]이 둘을 같은 값으로 보낸다. `shell/role.tsx`의 `HiddenTabsProvider` · `useHiddenTabs()`(AppShell이 본문을 감쌈)로 환자 탭 도구 줄도 안다. `/kakao` 페이지는 `KakaoGate`: 데스크면 `KakaoScreen`, 원장이면 환자 탭 주소로 `replace`
 - 카톡알림 도구는 열려 있는 동안만 붙인다(다른 도구로 가면 떼고, 다시 열면 새로 읽는다 — 지금 `/kakao`를 오갈 때와 같다). 떠날 때 환자 탭의 카톡 설정 · 문구(`useKakaoSetup`)를 다시 읽는다
 
 ## 4. 상태 → 결과 · 설명
@@ -152,7 +152,7 @@ kakao_msgs(id uuid pk, hospital_id, person text ≤30, chart text null, name tex
 - **문장마다 + 전이 표** ↔ 줄마다: 구글 가져오기 수백 줄에서 한 번만 돈다
 - **사람·날·단계 고유 열쇠**: 같은 날 시간만 바뀌면 이미 나간 전날 안내는 다시 안 간다(당일 안내가 새 시각). 두 번 가는 것보다 낫다
 - **차지 → 보내기 → 적기**, 모르면 안 보냄: 빠짐보다 두 번 감이 나쁘다. 도우미도 줄 번호를 먼저 적어 이중으로 막는다
-- **카톡알림을 처음 연 때부터 켜짐**: 시안에 켜기 단추가 없다. 새 탭은 관리자만 보이는 규칙이라 다른 의원은 저절로 켜지지 않는다
+- **카톡알림을 처음 연 때부터 켜짐**: 시안에 켜기 단추가 없다. 새 탭은 관리자만 보이는 규칙이라 다른 의원은 저절로 켜지지 않는다. 주 관리자가 설정에서 `환자`를 푼 채 [저장]하면 그때부터 다른 의원에도 보인다(AC-11301.1)
 
 ## 6. 시험
 - SQL: `supabase/kakao.rls.test.ts`(PGlite, 앞 migration 모두 → 이 파일 → 한 번 더). `now()`는 못 바꾸므로 날짜를 오늘 기준으로 심고, 시각 경계는 `pre_at`·`due_at`을 심어 본다(시험 주인 권한)

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from './AppShell'
 import { ANNOUNCE_TAB, LIBRARY_TAB, MORE_MENU, PRIMARY_MENU, type MenuPath } from './menu'
+import { useHiddenTabs } from './role'
 import { TabBar } from './TabBar'
 import { TabGate } from './TabGate'
 
@@ -232,6 +233,26 @@ describe('AC-7706.3 AppShell hiddenTabs', () => {
     expect(tabGate.mock.calls[0]![0]).toMatchObject({ hidden: ['/stats'] })
     expect(stripLabels()).not.toContain('통계')
     expect(within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent).toBe('페이지')
+  })
+
+  it.each([false, true])('AC-11301.1: 본문은 이 계정에게 숨긴 탭 목록을 안다(useHiddenTabs, 데스크 %s) — 숨김이 없으면 빈 목록이고, 앱 틀 밖도 빈 목록이다', (desk) => {
+    const seen: (readonly MenuPath[])[] = []
+    const Probe = () => {
+      seen.push(useHiddenTabs())
+      return null
+    }
+    pathname.mockReturnValue('/worklog')
+    for (const hiddenTabs of [undefined, [], ['/stats', '/kakao']] as (MenuPath[] | undefined)[]) {
+      render(
+        <AppShell hospitalName="가나 정형외과의원" email="manager@example.com" isAdmin={false} desk={desk} hiddenTabs={hiddenTabs}>
+          <Probe />
+        </AppShell>,
+      )
+      expect(seen.at(-1), String(hiddenTabs)).toEqual(hiddenTabs ?? [])
+      cleanup()
+    }
+    render(<Probe />)
+    expect(seen.at(-1)).toEqual([])
   })
 
   it('AC-7706.3·AC-8108.3: 데스크 — 숨긴 탭이 데스크 탭 띠에서 빠진다(자료실은 남는다)', () => {

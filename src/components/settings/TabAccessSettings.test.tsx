@@ -211,7 +211,7 @@ describe('AC-11301.1 카톡알림은 환자를 따라간다', () => {
     await waitFor(() => expect(store.save).toHaveBeenLastCalledWith([], PATHS))
   })
 
-  it('AC-11301.1: 전에 카톡알림만 관리자만으로 저장돼 있어도(또는 줄이 없어도) 환자가 풀려 있으면 체크된 것이 없고 모두에게로 간다', async () => {
+  it('AC-11301.1: 카톡알림만 관리자만으로 저장돼 있어도 체크된 것이 없고, 환자를 푼 채 [저장]하면 그때 둘 다 모두에게로 간다', async () => {
     const user = await renderReady([...SEED.filter((row) => row.path !== '/kakao'), { path: '/kakao', adminOnly: true }])
     expect(checkedNames()).toEqual([])
     await user.click(saveButton())

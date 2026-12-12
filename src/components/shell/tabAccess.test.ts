@@ -69,13 +69,22 @@ describe('AC-7706.1 TAB_ACCESS_MENU — 관리자만 보는 탭 목록', () => {
 })
 
 describe('AC-11301.1 카톡알림 숨김은 환자를 따라간다', () => {
-  const kakaoRow = [[], [{ path: '/kakao', adminOnly: true }], [{ path: '/kakao', adminOnly: false }]] as TabAccessRow[][]
   const others = everyone(TAB_PATHS.filter((path) => path !== '/kakao' && path !== '/patients'))
+  const rows = (patients: boolean | null, kakao: boolean | null): TabAccessRow[] => [
+    ...others,
+    ...(patients === null ? [] : [{ path: '/patients', adminOnly: patients }]),
+    ...(kakao === null ? [] : [{ path: '/kakao', adminOnly: kakao }]),
+  ]
 
-  it.each(kakaoRow.map((row) => [row[0]?.adminOnly ?? '줄 없음', row] as const))('AC-11301.1: 저장된 /kakao 값(관리자만 %s)과 상관없이 환자가 풀려 있으면 안 숨고, 환자가 관리자만이거나 줄이 없으면 함께 숨는다', (_value, row) => {
-    expect(adminOnlyTabs([...others, ...row, { path: '/patients', adminOnly: false }])).toEqual([])
-    expect(adminOnlyTabs([...others, ...row, { path: '/patients', adminOnly: true }])).toEqual(['/patients', '/kakao'])
-    expect(adminOnlyTabs([...others, ...row])).toEqual(['/patients', '/kakao'])
+  it.each([true, false, null])('AC-11301.1: 환자가 관리자만이거나 줄이 없으면 저장된 /kakao 값(관리자만 %s)과 상관없이 함께 숨는다', (kakao) => {
+    expect(adminOnlyTabs(rows(true, kakao))).toEqual(['/patients', '/kakao'])
+    expect(adminOnlyTabs(rows(null, kakao))).toEqual(['/patients', '/kakao'])
+  })
+
+  it('AC-11301.1: 환자가 풀려 있어도 주 관리자가 새로 저장하기 전(줄 없음·관리자만)에는 카톡알림이 저절로 열리지 않는다. 둘 다 모두에게일 때만 보인다', () => {
+    expect(adminOnlyTabs(rows(false, null))).toEqual(['/kakao'])
+    expect(adminOnlyTabs(rows(false, true))).toEqual(['/kakao'])
+    expect(adminOnlyTabs(rows(false, false))).toEqual([])
   })
 
   it('AC-11301.1: accessPath는 /kakao만 /patients로 바꾸고 나머지 탭은 그대로다. 숨긴 /kakao 주소는 막힌다', () => {
