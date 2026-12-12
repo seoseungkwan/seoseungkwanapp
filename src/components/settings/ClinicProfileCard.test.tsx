@@ -14,7 +14,7 @@ import {
   uploadLogo,
 } from '@/lib/storage/clinicProfile'
 import { CAL_COLORS } from '@/types/calendar'
-import { DEFAULT_HOURS, type ClinicProfile, type ClinicStaff } from '@/types/clinicProfile'
+import { CLINIC_LOGO_CHANGED, DEFAULT_HOURS, type ClinicProfile, type ClinicStaff } from '@/types/clinicProfile'
 import { ClinicProfileCard } from './ClinicProfileCard'
 
 // 설정 '병원 정보' 칸 (spec clinic-profile REQ-6602 AC-6602.1~AC-6602.8, design.md 3절).
@@ -430,6 +430,43 @@ describe('AC-6602.5 원장님·직원', () => {
     expect(staffRows()).toHaveLength(30)
     expect((screen.getByRole('button', { name: '사람 더하기' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('원장님·직원은 30명까지예요')).toBeTruthy()
+  })
+})
+
+// 앱 왼쪽 위 로고(HospitalBrand)에 알림 (spec header-logo AC-12601.5)
+describe('AC-12601.5 로고가 바뀌었다는 알림', () => {
+  const heard = vi.fn()
+  beforeEach(() => {
+    heard.mockReset()
+    window.addEventListener(CLINIC_LOGO_CHANGED, heard)
+  })
+  afterEach(() => window.removeEventListener(CLINIC_LOGO_CHANGED, heard))
+
+  it('AC-12601.5: 로고를 올린 저장이 끝나면 한 번, 다시 저장하면(로고 그대로) 알리지 않는다', async () => {
+    const user = await renderReady(null)
+    await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
+    await screen.findByRole('img', { name: '로고 미리보기' })
+    expect(heard).not.toHaveBeenCalled()
+    await user.click(saveButton())
+    await screen.findByText('저장했어요')
+    expect(heard).toHaveBeenCalledTimes(1)
+    await user.click(saveButton())
+    await waitFor(() => expect(saveClinicProfile).toHaveBeenCalledTimes(2))
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-12601.5: 로고를 뺀 저장도 한 번 알리고, 올리기에 실패하면 알리지 않는다', async () => {
+    const user = await renderReady({ ...SAVED, logoPath: LOGO_PATH })
+    await user.click(await screen.findByRole('button', { name: '로고 빼기' }))
+    await user.click(saveButton())
+    await screen.findByText('저장했어요')
+    expect(heard).toHaveBeenCalledTimes(1)
+    vi.mocked(uploadLogo).mockResolvedValue('failed')
+    await user.upload(screen.getByLabelText('로고 그림 파일'), pngFile())
+    await screen.findByRole('img', { name: '로고 미리보기' })
+    await user.click(saveButton())
+    await screen.findByText(/E-CLINIC-LOGO-FAILED/)
+    expect(heard).toHaveBeenCalledTimes(1)
   })
 })
 

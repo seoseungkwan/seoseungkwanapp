@@ -8,6 +8,7 @@ import { KakaoAuto } from '@/components/kakao/auto/KakaoAuto'
 import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
 import { AccountMenu } from './AccountMenu'
 import { DeskGate } from './DeskGate'
+import { HospitalBrand } from './HospitalBrand'
 import { KstClock } from './KstClock'
 import type { MenuPath } from './menu'
 import { OpenTabsAnswer } from './OtherTabsLine'
@@ -31,7 +32,7 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // 바탕 A(ui-90 AC-404.1): 뿌리와 본문 모두 흰 바탕(surface) 한 장이고, 어느 페이지에서나 같다.
 // 첫 조작 요소는 건너뛰기 링크(ui-90 AC-403.1) → 본문 main#main.
 // 위에 붙는 묶음 하나(sticky·top 0·z 10)에 위쪽 띠와 탭 줄이 함께 있다. 그 아래 본문.
-// 위쪽 띠(흰·56px, 폰 48px): 로고·병원 이름 | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
+// 위쪽 띠(흰·56px, 폰 48px): 병원 로고(없으면 기본 그림·병원 이름, HospitalBrand) | 한국 시각·계정 단추. [서비스 이름]과 세로 구분선은 두지 않는다(사용자 결정 2026-10-30).
 // 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 1280 폭·가운데·좌우 24px(폰 16px). 폰은 서랍 없음.
 // 넓힘(claim-memo-fit REQ-4801): 뿌리는 이름 붙은 묶음 group/app(이름 없는 group은 안쪽 group-hover를 앱 전체에 걸어 쓰지 않는다).
 // 1024px 이상에서 앱 안에 [data-wide-page](메모 칸)가 있으면 감싸개 넷(띠 안쪽·탭 줄 둘·본문 안쪽)이 같이 1280 제한을 풀어 왼쪽 끝이 맞는다.
@@ -104,10 +105,11 @@ export function AppShell({
         <header className="border-b border-line bg-surface">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center lg:group-has-[[data-wide-page]]/app:max-w-none justify-between gap-4 px-6 max-md:h-12 max-md:gap-2 max-md:px-4">
             <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
-              {/* 로고는 랜딩·인증 화면과 같은 LogoMark. LogoMark가 정한 고정 두 색(로고 C③)으로 그리고 읽지 않는다 */}
-              <LogoMark size={24} className="shrink-0" />
-              {/* 넘치면 말줄임. 좁은 PC 띠(768~1023px)에서도 80px 아래로는 줄지 않는다 */}
-              <span className="min-w-20 truncate text-subtitle font-semibold text-ink max-md:text-body">{viewing?.name ?? hospitalName}</span>
+              {/* 병원 정보에 올린 로고가 있으면 로고, 없거나 다른 의원을 보는 중이면 기본 그림 + 이름(spec header-logo) */}
+              <HospitalBrand name={viewing?.name ?? hospitalName} logo={!viewing}>
+                {/* 기본 그림은 랜딩·인증 화면과 같은 LogoMark. LogoMark가 정한 고정 두 색(로고 C③)으로 그리고 읽지 않는다 */}
+                <LogoMark size={24} className="shrink-0" />
+              </HospitalBrand>
             </div>
             <div className="flex shrink-0 items-center gap-4">
               {isAdmin && !desk && <ViewPicker viewing={viewing} />}

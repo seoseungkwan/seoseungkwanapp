@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>왼쪽 위 병원 로고 시안</title>
+<link rel="icon" href="data:,">
+<!--
+  앱 틀(AppShell) 왼쪽 위의 '기본 그림 + 병원 이름' 자리에 설정 › 병원 정보에 올린 로고를 보이는 시안(header-logo).
+  ?s=logo(기본, 대시보드에 얹은 모습) | all(경우별로 나란히). 저장소 뿌리에서 띄워야 글꼴 · 로고가 보인다.
+  숫자는 지어낸 값이고 환자 정보는 없다. PC 화면만(폰 전용 모양 없음).
+-->
+<style>
+@font-face { font-family: 'AppPretendard'; font-weight: 400; src: url('../../../src/app/fonts/Pretendard-Regular.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 500; src: url('../../../src/app/fonts/Pretendard-Medium.subset.woff2') format('woff2'); }
+@font-face { font-family: 'AppPretendard'; font-weight: 600; src: url('../../../src/app/fonts/Pretendard-SemiBold.subset.woff2') format('woff2'); }
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827; --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE; --r: 4px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font: 400 14px/22px 'AppPretendard', 'Malgun Gothic', sans-serif; word-break: keep-all; font-variant-numeric: tabular-nums; }
+h1, h2, p { margin: 0; }
+[hidden] { display: none !important; }
+
+/* 앱 틀: 위 띠 56px · 탭 줄 44px(지금 그대로) */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-in { max-width: 1280px; margin: 0 auto; height: 56px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.brand svg { flex: none; }
+/* 로고: 높이 32px 안, 너비 240px 안에서 비율 그대로 */
+.brand img { display: block; max-height: 32px; max-width: 240px; width: auto; height: auto; }
+.top-r { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.box { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r); display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 500; }
+.tabs { max-width: 1280px; margin: 0 auto; display: flex; padding: 0 12px; }
+.tabs span { position: relative; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); font-weight: 500; }
+.tabs .on { color: var(--ink); font-weight: 600; }
+.tabs .on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.tabsbar { border-bottom: 1px solid var(--line); }
+.band { background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+.band div { max-width: 1280px; margin: 0 auto; height: 44px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; font-weight: 500; color: var(--accent-strong); }
+
+main { max-width: 1280px; margin: 0 auto; padding: 24px; }
+main h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.kpi { margin-top: 20px; display: grid; grid-template-columns: repeat(6, 1fr); border-top: 1px solid var(--line-strong); }
+.kpi div { padding: 16px; border-right: 1px solid var(--line); }
+.kpi div:first-child { padding-left: 0; }
+.kpi div:last-child { border-right: 0; }
+.kpi p { font-size: 13px; color: var(--muted); }
+.kpi b { display: block; margin-top: 6px; font-size: 24px; line-height: 32px; font-weight: 600; }
+
+/* 나란히 보기(시안 설명, 만들지 않음) */
+.case { padding: 20px 24px 24px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+.case h2 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.case p { margin: 2px 0 12px; color: var(--ink-2); }
+.frame { border: 1px solid var(--line-strong); background: var(--surface); }
+</style>
+</head>
+<body>
+<template id="mark">
+  <svg width="24" height="24" viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="6" fill="none" stroke="#14C8BA" stroke-width="2.4"/><path d="M13.5 8h3a1 1 0 0 1 1 1v3.5H21a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3.5V21a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3.5H9a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3.5V9a1 1 0 0 1 1-1z" fill="#6D5DF5"/></svg>
+</template>
+<div id="app"></div>
+<script>
+const MARK = document.getElementById('mark').innerHTML
+const LOGO = '<img src="../../../public/poster/logo.png" alt="양지바른정형외과">'
+// 네모난 로고(이름 글자가 없는 그림) 보기: 지어낸 그림
+const SQUARE = '<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#0F766E"/><path d="M10 20c3 3 9 3 12 0M16 8v9" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/></svg>'
+const TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', 'ERP 마감', '공지사항']
+const top_ = (brand, band = '') => `${band}
+  <header class="top"><div class="top-in"><div class="brand">${brand}</div>
+  <div class="top-r"><span class="box">보는 의원 ▾</span><span>2026년 12월 12일 (토) 20:01 (KST)</span><span class="box">원장 계정 ▾</span></div></div></header>
+  <div class="tabsbar"><nav class="tabs">${TABS.map((t, i) => `<span class="${i ? '' : 'on'}">${t}</span>`).join('')}</nav></div>`
+const one = (title, why, html) => `<section class="case"><h2>${title}</h2><p>${why}</p><div class="frame">${html}</div></section>`
+const s = new URLSearchParams(location.search).get('s') ?? 'logo'
+document.getElementById('app').innerHTML = s === 'all'
+  ? one('지금', '기본 그림과 병원 이름 글자', top_(`${MARK}<span>양지바른정형외과</span>`))
+    + one('바꾼 뒤 — 로고를 올린 병원', '설정 › 병원 정보에 올린 로고가 그대로 나와요. 로고에 이름이 들어 있어 글자는 뺍니다.', top_(LOGO))
+    + one('네모난 로고를 올린 병원', '이름 글자가 없는 그림일 수 있어 로고 옆에 병원 이름을 함께 보여요.', top_(`${SQUARE}<span>샘플정형외과의원</span>`))
+    + one('로고를 안 올린 병원', '지금 모습 그대로예요.', top_(`${MARK}<span>샘플정형외과의원</span>`))
+    + one('관리자가 다른 의원을 보는 중', '어느 의원인지 헷갈리지 않게 그 의원 이름 글자로 보여요(지금 그대로).', top_(`${MARK}<span>샘플정형외과의원</span>`, '<div class="band"><div><span>샘플정형외과의원을 보는 중이에요</span><span>그만 보기</span></div></div>'))
+  : top_(LOGO) + `<main><h1>대시보드</h1><div class="kpi">${[['오늘 환자 수', '128'], ['신환', '14'], ['90일초진', '9'], ['재진', '105'], ['물리치료', '61'], ['지난주 같은 요일보다', '+6']].map(([a, b]) => `<div><p>${a}</p><b>${b}</b></div>`).join('')}</div></main>`
+</script>
+</body>
+</html>
