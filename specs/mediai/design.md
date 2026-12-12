@@ -162,14 +162,14 @@ computerStore(): ComputerStore       // next · answer · index(모든 쪽) · s
 - 원문 칸은 근거 꼭지와 **같은 메뉴얼에서 이어진 같은 제목 꼭지**를 이어 붙여 보인다(500자로 잘린 것을 한 글로).
 - 근거 칠하기: `quotes`가 본문에 그대로 있는 자리만 `<mark>`. HTML로 풀지 않는다.
 - `BookView`: 두 표와 창 넷(넣기/바꾸기 · 빼기 · 답 적기 · 고치기). 창은 `components/library/dialogBits` 같은 지금 부품 모양.
-- `/mediai/computer`: `(mediai)` 라우트 묶음(앱 틀 없음), `guardPage('/admin')`. `ComputerWindow`가 `startEngine`을 돌린다. `navigator.locks`의 같은 이름을 새 창이 `steal: true`로 넘겨받는다. 잠금을 빼앗긴 창은 엔진을 멈추고 '다른 창에서 켜졌어요'를 보이며 다시 빼앗지 않고 하루 한 번 새로 고침도 하지 않는다(AC-13004.9, 이 모습은 엔진 상태가 아니라 창이 갖는다). 앱 틀이 없으니 뿌리 요소에 `app-ui`를 준다. 다른 의원을 보는 중이면 페이지가 `/dashboard`로 보낸다. 켠 지 24시간이 넘고 `status='on'`이며 `busy`가 아니면 `location.reload()`(AC-13004.8).
+- `/mediai/computer`: `(mediai)` 라우트 묶음(앱 틀 없음), `guardPage('/admin')`. `ComputerWindow`가 `startEngine`을 돌린다. `navigator.locks`의 같은 이름을 새 창이 `steal: true`로 넘겨받는다. 잠금을 빼앗긴 창은 엔진을 멈추고 '다른 창에서 켜졌어요'를 보이며 다시 빼앗지 않고 하루 한 번 새로 고침도 하지 않는다(AC-13004.9, 이 모습은 엔진 상태가 아니라 창이 갖는다). 앱 틀이 없으니 뿌리 요소에 `app-ui`를 준다. 다른 의원을 보는 중이면 페이지가 `/dashboard`로 보낸다. 켠 지 24시간이 넘으면 엔진이 `next(true)`로 물어 빈손으로 돌아온 바로 그때 `location.reload()`(AC-13004.8). 엔진은 손에 든 질문이 없을 때만 `next(true)`를 부르므로 가져온 질문을 잃지 않는다.
 - CSP: `buildCsp(…, { ollama: true })`가 `connect-src`에 `http://127.0.0.1:11434`를 더하고 `next.config.ts`가 `/mediai/computer`에만 건다.
 
 ## 8. 탭
 `MEDIAI_TAB = { label: 'MediAi', path: '/mediai', href: '/mediai', ready: true, primary: false }`. `OWNER_TABS` = 주요 · 일정 · MediAi · ERP 마감 · 공지사항. `TAB_ACCESS_MENU`에서 ERP 마감 바로 앞(카톡알림 다음). `VIEW_HIDDEN_TABS` 끝에 `/mediai`. 데스크 주소 밖.
 
 ## 9. AI 컴퓨터 켜기 (`tools/mediai-pc/`)
-`AI컴퓨터-켜기.cmd` → `start.ps1`: (1) Ollama가 없으면 안내하고 멈춤 (2) 사용자 환경 변수 `OLLAMA_ORIGINS`에 `https://seoseungkwanapp.vercel.app`만 더함(있던 값 보존) (3) 바뀌었으면 Ollama 다시 켬 (4) 모델 둘이 없으면 `ollama pull` (5) 시작 프로그램 · 바탕화면에 바로 가기 `MediAi 켜기` (6) 엣지 창 열기: 따로 둔 자리(`%LOCALAPPDATA%\MediAi\browser`) + `--app=…/mediai/computer` + 뒤에 있어도 느려지지 않게 하는 스위치 셋. 관리자 권한을 쓰지 않는다. 로그인이 끝나면 앱은 늘 대시보드로 가므로, 로그인한 뒤 `MediAi 켜기`를 한 번 더 누르라고 켜기 파일과 README가 알린다. `.cmd`는 CRLF, 한글이 든 `.ps1`은 BOM 있는 UTF-8(`mediai-pc.test.ts`가 바이트로 본다). 처음 한 번 그 창에서 사람이 구글 로그인을 하고, 브라우저가 묻는 이 기기 연결을 허용한다(대신 누르거나 보안 기능을 끄지 않는다).
+`AI컴퓨터-켜기.cmd` → `start.ps1`: (1) Ollama가 없으면 안내하고 멈춤 (2) 사용자 환경 변수 `OLLAMA_ORIGINS`에 `https://seoseungkwanapp.vercel.app`만 더함(있던 값 보존) (2-1) `LLAMA_ARG_CACHE_RAM`이 사용자 값에도 컴퓨터 전체 값에도 없으면 `0`으로 적음(Ollama가 질문마다 앞 글 기억을 8GB까지 쌓아 16GB 컴퓨터가 느려지는 것을 막음, 2026-12-13 정확도 시험에서 찾음) (3) 둘 가운데 하나라도 새로 적었거나, 떠 있는 Ollama가 우리 사이트를 403으로 막으면 Ollama 다시 켬(한 번) (4) 모델 둘이 없으면 `ollama pull` (5) 시작 프로그램 · 바탕화면에 바로 가기 `MediAi 켜기` (6) 엣지 창 열기: 따로 둔 자리(`%LOCALAPPDATA%\MediAi\browser`) + `--app=…/mediai/computer` + 뒤에 있어도 느려지지 않게 하는 스위치 셋. 관리자 권한을 쓰지 않는다. 로그인이 끝나면 앱은 늘 대시보드로 가므로, 로그인한 뒤 `MediAi 켜기`를 한 번 더 누르라고 켜기 파일과 README가 알린다. `.cmd`는 CRLF, 한글이 든 `.ps1`은 BOM 있는 UTF-8(`mediai-pc.test.ts`가 바이트로 본다). 처음 한 번 그 창에서 사람이 구글 로그인을 하고, 브라우저가 묻는 이 기기 연결을 허용한다(대신 누르거나 보안 기능을 끄지 않는다).
 
 ## 10. ADR-079
 `docs/ADR.md`에 명세와 함께 더했다.
