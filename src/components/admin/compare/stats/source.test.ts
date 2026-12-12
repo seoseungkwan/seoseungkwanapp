@@ -121,6 +121,16 @@ describe('AC-12506.1 같은 줄이면 통계 탭과 같은 카드', () => {
     expect(mine.values[2]).toEqual(tab.values[2])
   }, SLOW)
 
+  it('AC-12509.7: 1월에는 어느 기간을 골라도 c77이 작년 12월과 재작년 12월을 견준다', () => {
+    const clinic = testClinic('many')
+    for (const span of [{ kind: 'q30d' }, { kind: 'q12m' }, { kind: 'month', month: '2026-12' }] as Span[]) {
+      const { years, values } = compareTab(clinic, 'ops', span, '2027-01-10').data.slices.ops.season!
+      expect(years).toEqual([2025, 2026, 2027])
+      expect(values[0]![11], JSON.stringify(span)).toBeGreaterThan(0)
+      expect(values[1]![11], JSON.stringify(span)).toBeGreaterThan(0)
+    }
+  }, SLOW)
+
   it('예외 ③: 새환자 · 재진이 받은 처방(c22)은 환자가 많은 서른 줄까지고, 그 서른 줄은 통계 탭의 위 서른 줄과 같다', () => {
     const clinic = testClinic('many')
     const rowsOf = (model: CardModel) => okCard(model).table.rows

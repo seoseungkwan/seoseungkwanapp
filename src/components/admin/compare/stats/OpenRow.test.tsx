@@ -144,6 +144,17 @@ describe('AC-12514.1 의원 카드', () => {
     expect(within(card(GANA)).getByText('위는 총매출, 아래는 하루 평균')).toBeTruthy()
   })
 
+  it('AC-12514.1·AC-12509.7: 숫자 카드도 표 칸의 작은 글(하루 평균 · 다른 달 이름)을 큰 숫자 옆에 적고, 없으면 자리도 없다', () => {
+    draw('c1', [
+      { hospital: GANA, cell: num(51.4, '51.4%', { small: '6월' }) },
+      { hospital: GEONEO, cell: num(48, '48.0%') },
+    ])
+    const small = (one: CompareHospital) => card(one).querySelector('[data-part="small"]')
+    expect(small(GANA)!.textContent).toBe('6월')
+    expect(small(GANA)!.parentElement).toBe(card(GANA).querySelector('[data-part="num"]')!.parentElement)
+    expect(small(GEONEO)).toBeNull()
+  })
+
   it('AC-12514.1: 펼쳐 보기 카드는 이름과 그림뿐이고, 모델이 없거나 그림이 없으면 그림 자리를 비운다', () => {
     draw('cRX', [
       { hospital: GANA, cell: OPEN, model: modelOf({ kind: 'table', table: TABLE, sortable: false, expandable: false, clickRows: false }) },

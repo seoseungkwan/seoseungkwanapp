@@ -68,6 +68,11 @@ function HospitalCard({ place, item, note, scale }: { place: Place; item: BoardI
           <div title={cell.title ?? undefined} className="flex flex-wrap items-baseline gap-x-2">
             <BigNumber text={cell.text} />
             {model?.kind === 'ok' ? <Delta delta={openDelta(item, cell, model)} now={model.num?.value ?? null} className="text-small font-semibold" /> : null}
+            {cell.small === null || cell.small === '' ? null : (
+              <span data-part="small" className="text-small whitespace-nowrap text-st-ink-2">
+                {cell.small}
+              </span>
+            )}
           </div>
         </>
       ) : cell.kind === 'text' ? (

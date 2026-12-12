@@ -70,6 +70,12 @@ function alertSpan(today: string): DateRange {
   return { from: addDays(weekStartOf(yesterday), -ALERT_WEEK_DAYS), to: yesterday }
 }
 
+/** 해마다 같은 달(c77)이 견주는 작년 같은 달. 1월이면 재작년 12월이라 날 숫자 읽기(작년 1월 1일부터) 앞에 있다 → 그 달만 더 읽는다 */
+function seasonBefore(today: string, read: DateRange, both: DateRange): DateRange[] {
+  const month = monthRange(addMonths(monthOf(today), -13))
+  return read.from <= month.from || both.from <= month.from ? [] : [month]
+}
+
 /** 탭 하나 · 기간 하나에 의원 하나가 읽을 것(차례 = 의원 종류 먼저). 의사랑이면 stepsOf로 저장본 · 처방 줄을 뺀다 */
 export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadStep[] {
   const period = comparePeriod(span, today)
@@ -148,6 +154,7 @@ export function comparePlan(tab: BoardTabId, span: Span, today: string): ReadSte
       case 'ops':
         return [
           ...ofKey('board:ops'),
+          ...seasonBefore(today, base, both).map((range) => compare('day_lite', range)),
           snapshot('months', 'board:ops'),
           compare('appt_days', calendarSpan(today)),
           admin('staff_members', still),

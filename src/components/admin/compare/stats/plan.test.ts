@@ -130,6 +130,15 @@ describe('AC-12507.1 탭마다 그 탭 카드가 쓰는 조각만 읽는다', ()
     expect(rangesOf('patients', month('2023-06'), 'sales_days')).toEqual(['2025-01-01~2025-12-31', '2026-01-01~2026-12-11', '2023-05-01~2023-06-30'])
   })
 
+  it('AC-12507.1·AC-12509.7: 1월의 운영 탭은 재작년 12월 날 숫자도 읽는다(c77이 작년 12월과 견준다). 다른 탭 · 다른 달 · 이미 덮인 기간은 더 읽지 않는다', () => {
+    expect(rangesOf('ops', month('2026-12'), 'day_lite', '2027-01-10')).toEqual(['2026-01-01~2027-01-09', '2025-12-01~2025-12-31'])
+    expect(rangesOf('ops', { kind: 'q30d' }, 'day_lite', '2027-01-31')).toEqual(['2026-01-01~2027-01-30', '2025-12-01~2025-12-31'])
+    expect(rangesOf('revenue', { kind: 'q30d' }, 'day_lite', '2027-01-10')).toEqual(['2026-01-01~2027-01-09'])
+    expect(rangesOf('ops', { kind: 'q30d' }, 'day_lite', '2027-01-01')).toEqual(['2025-01-01~2026-12-31'])
+    expect(rangesOf('ops', { kind: 'q30d' }, 'day_lite', '2027-02-01')).toEqual(['2026-01-01~2027-01-31'])
+    expect(rangesOf('ops', { kind: 'q12m' }, 'day_lite', '2027-01-10')).toEqual(['2026-01-01~2027-01-09', '2025-02-01~2025-12-31'])
+  })
+
   it('AC-12507.1: 카드가 쓰는 날(두 기간 · 앞뒤 12달)을 날 숫자 읽기가 빠짐없이 덮고, 함수 한도(400 · 날 숫자 800일)를 넘지 않는다', () => {
     for (const today of DAYS) {
       for (const span of spansOn(today)) {
