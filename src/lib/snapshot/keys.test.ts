@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SnapshotKey, SnapshotPart } from '@/types/snapshot'
-import { DAY_QUICK_KEYS, dayRead, isDayRow, isSnapshotKey, isStale, lastMonthEnd, monthKeyOf, monthRead, ringMonths, SNAPSHOT_KEYS, ytdRange } from './keys'
+import { DAY_QUICK_KEYS, dayRead, isDayRow, isSnapshotKey, isStale, lastMonthEnd, monthKeyOf, monthRead, ringMonths, SNAPSHOT_KEYS, yearAgoEnd, ytdRange } from './keys'
 
 // 통계 통째 저장본의 기간 열쇠(spec stats-snapshot AC-4202.1). 오늘은 지어낸 날이다
 
@@ -40,6 +40,16 @@ describe('AC-10007.4 올해 누적 열쇠 ytd', () => {
   it('AC-10007.4: 1월이면 지난달 말일이 작년이라 ytd가 없다(null)', () => {
     expect(ytdRange('2027-01-01')).toBeNull()
     expect(ytdRange('2027-01-31')).toBeNull()
+  })
+})
+
+describe('AC-12901.1 작년 같은 날', () => {
+  it('AC-12901.1: 열두 달 앞 같은 날, 달 말일이면 작년 그 달 말일(윤년 2월 포함)', () => {
+    expect(yearAgoEnd('2026-12-02')).toBe('2025-12-02')
+    expect(yearAgoEnd('2026-11-30')).toBe('2025-11-30')
+    expect(yearAgoEnd('2029-02-28')).toBe('2028-02-29')
+    expect(yearAgoEnd('2028-02-28')).toBe('2027-02-28')
+    expect(yearAgoEnd('2028-02-29')).toBe('2027-02-28')
   })
 })
 

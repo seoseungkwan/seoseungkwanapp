@@ -1,7 +1,7 @@
 import type { BoardTotals } from '@/lib/analytics/board'
 import { monthOf } from '@/lib/analytics/dates'
 import { formatRxVisitSplit, rxVisitHeadline } from '@/lib/analytics/rxVisitSplit'
-import { isStale } from '@/lib/snapshot/keys'
+import { isStale, yearAgoEnd } from '@/lib/snapshot/keys'
 import type { ComposedSnapshot, SavedReport, SavedSnapshotRow, SnapshotBodies, SnapshotKey, SnapshotKeyState, SnapshotPart, SnapshotWant } from '@/types/snapshot'
 import type { BitSectionsView } from '@/types/stats'
 
@@ -48,6 +48,13 @@ function sectionsOf(bit: SnapshotBodies['bit'], rx: SnapshotBodies['rx'] | null,
   }
 }
 
+// 고치기 전에 저장한 최근 12달(spec year-compare AC-12901.4)은 올해 11달을 작년 12달과 견줬다 → 다시 저장할 때까지 앞 기간 칸
+// (prev · prevVisits · prevMix …)을 비운다. 앞 기간을 다 읽지 못했을 때와 같은 모양이라 카드는 견주지 않고 지금 값만 그린다
+const PREV_KEY = /^prev([A-Z]|$)/
+function withoutPrev(totals: BoardTotals): BoardTotals {
+  return JSON.parse(JSON.stringify(totals, (key, value: unknown) => (PREV_KEY.test(key) ? null : value))) as BoardTotals
+}
+
 function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: string): SnapshotKeyState {
   if (want.kind !== 'key') return { kind: want.kind }
   const bit = rowOf(rows, want.key, 'bit')
@@ -55,6 +62,8 @@ function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: str
   const usable = <P extends SnapshotPart>(row: RowOf<P> | null) => (row !== null && sameSave(row, bit) ? row : null)
   const split = usable(rowOf(rows, want.key, 'split'))?.body.split ?? null
   const rx = usable(rowOf(rows, want.key, 'rx'))?.body ?? null
+  const board = usable(rowOf(rows, want.key, 'board'))?.body.totals ?? null
+  const oldYear = want.key === 'q12m' && bit.span.prevTo !== yearAgoEnd(bit.span.to)
   const wideRow = rowOf(rows, 'all', 'wide')
   const wide = wideRow !== null && wideRow.sig === bit.sig ? wideRow.body : null
   return {
@@ -67,7 +76,7 @@ function keyOf(rows: readonly SavedSnapshotRow[], want: SnapshotWant, today: str
     updatedAt: bit.updatedAt,
     asOf: bit.asOf,
     stale: isStale(bit.key, 'bit', bit.asOf, today),
-    board: usable(rowOf(rows, want.key, 'board'))?.body.totals ?? null,
+    board: board !== null && oldYear ? withoutPrev(board) : board,
   }
 }
 
