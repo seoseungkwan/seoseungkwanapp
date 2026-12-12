@@ -79,7 +79,7 @@
 **결정**: Vercel에 배포한다. VPS는 쓰지 않는다 (§5)
 **이유**: 사용자 결정. 서버 코드가 AI 경로 하나뿐이다
 **트레이드오프**: 무료 플랜은 비상업 용도만 → 다른 병원을 받기 시작하면 Pro (§10). 서버가 UTC라 날짜는 `dates.ts`로 한국 날짜를 쓴다
-**배포 방법**(2026-10-29): Vercel CLI 배포만 한다. 깃 연결을 하지 않고 `vercel.json`의 `git.deploymentEnabled: false`로 깃 자동 배포를 끈다. 운영 배포는 할 때마다 사용자가 OK 한 뒤 Claude가 한다. 함수 지역은 icn1 (specs/auth-live/design.md)
+**배포 방법**(2026-10-29): Vercel CLI 배포만 한다. 깃 연결을 하지 않고 `vercel.json`의 `git.deploymentEnabled: false`로 깃 자동 배포를 끈다. 운영 배포는 마무리 검사를 통과하면 Claude가 묻지 않고 하고 알린다(2026-12-12 사용자 결정, 그 전에는 할 때마다 사용자 OK). 운영 DB SQL도 Claude가 넣는다. 자료를 지우는 SQL만 사용자가 직접 한다. 함수 지역은 icn1 (specs/auth-live/design.md)
 
 ### ADR-014: 스타일링은 CSS Modules
 **상태**: 앱 화면은 ADR-015가 대체한다(2026-10-29). 랜딩은 이 결정 그대로다. 2026-10-30 개편(ADR-018) 뒤에도 랜딩은 CSS Modules이고, 변수 값만 앱 토큰과 같아졌다. 글꼴은 IBM Plex Sans KR 하나다
