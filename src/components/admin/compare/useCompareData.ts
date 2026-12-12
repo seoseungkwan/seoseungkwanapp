@@ -4,44 +4,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadHospital, type CompareRaw } from '@/lib/admin/compare/load'
 import { compareMonths, type CompareMonths } from '@/lib/admin/compare/months'
 import { payByJob, type PayByJob, type PayLineIn, type PayMember } from '@/lib/admin/compare/pay'
-import { compareSales, isUisClinic, representative, type CompareRow, type Representative } from '@/lib/admin/compare/rank'
-import type { SalesRow } from '@/lib/admin/compare/sales'
-import { ownFirst } from '@/lib/admin/compare/sort'
+import { compareSales, isUisClinic, representative, type CompareRow } from '@/lib/admin/compare/rank'
 import { REGION_UNKNOWN, regionOf } from '@/lib/admin/region'
-import { addMonths, isMonth, isYmd, monthOf } from '@/lib/analytics/dates'
+import { isMonth, isYmd } from '@/lib/analytics/dates'
 import { listViewHospitals, type ViewHospital } from '@/lib/auth/adminView'
 import { readCompareFirstMonth } from '@/lib/auth/adminSync'
 import { readAdminRows } from '@/lib/storage/adminRows'
 import { DEFAULT_PAY_ITEMS, EMPLOYMENTS, INCENTIVE_METHODS, STAFF_JOBS, type IncentiveEntry, type PayItem } from '@/types/staff'
-import type { ComparePick } from './ComparePickers'
-import type { SideClinic } from './CompareStats'
-import { compareStatsInput, type CompareStatsCells } from './statsInput'
+import { oldTablesMonth } from './stats/period'
+import { firstPick, hospitalsIn, pickedHospitals, type ComparePick } from './stats/Picks'
+import type { CompareHospital } from './stats/types'
 
-// 의원 비교 불러오기(spec admin-view REQ-8017 AC-8017.2·AC-8017.3, REQ-8023 AC-8023.4, design.md '의원 비교 — 불러오기와 한도'·'의원 비교 달 10년').
-// 화면을 열 때 승인된 의원 목록(listViewHospitals)과 가장 이른 달(readCompareFirstMonth)을 한 번씩 읽는다(지역·달을 바꿔도 다시 안 읽음).
-// 고른 지역 안 의원마다(전체 = 모두, 한도 없음) loadHospital(readAdminRows, 의원, 달)로 admin_rows 열여덟 종류를 읽는다 — 한 번에 세 의원까지,
-// 내 의원 먼저 + 이름 차례로, 끝난 의원부터 칸을 채운다. 같은 (의원, 달)은 화면을 떠나기 전까지 다시 읽지 않고, 읽지 못한 의원만 failed
-// ([다시 불러오기]로만 다시 읽는다). 표 셋의 값(매출·월급·대표 숫자)은 읽자마자 만든다. 나란히 보기 값(compareStatsInput)은 지역을 골랐을 때만
-// 만들고, 만든 뒤에는 읽은 줄을 버린다(전체에서 읽은 의원은 나중에 지역을 고를 때 다시 읽지 않으려고 그때까지만 줄을 든다).
-// 읽기만 한다: 쓰기 요청·Web Worker·비트 연결이 없다. 줄 검사는 계산 함수(rank·statsInput)가 지금 줄 검사로 하고, 직원·급여 줄은 여기서 가볍게 고른다.
+// 의원 비교 고르기 상태와 옛 세 표(의원 순위 · 월급 · 매출) 불러오기(spec admin-view REQ-8017 AC-8017.2, REQ-8023 AC-8023.4, compare-all REQ-12508 · REQ-12516).
+// 화면을 열 때 승인된 의원 목록(listViewHospitals)과 가장 이른 달(readCompareFirstMonth)을 한 번씩 읽는다(고르기를 바꿔도 다시 안 읽음).
+// 고른 의원마다(지역 안에서 빼지 않은 의원) loadHospital(readAdminRows, 의원, 달)로 세 표가 쓰는 열두 종류를 읽는다 — 한 번에 세 의원까지,
+// 내 의원 먼저 + 이름 차례로, 끝난 의원부터 칸을 채운다. 달은 고른 달, 기간이 한 달이 아니면 지난달(oldTablesMonth). 같은 (의원, 달)은 화면을
+// 떠나기 전까지 다시 읽지 않고, 읽지 못한 의원만 failed([다시 불러오기]로만 다시 읽는다). 표 셋의 값(매출·월급·대표 숫자)은 읽자마자 만들고 줄은 버린다.
+// 통계 나란히 보기는 여기서 읽지 않는다(stats/useCompareStats) — 고르기(pick)와 의원 목록(hospitals)만 함께 쓴다.
+// 읽기만 한다: 쓰기 요청·Web Worker·비트 연결이 없다. 줄 검사는 계산 함수(rank)가 지금 줄 검사로 하고, 직원·급여 줄은 여기서 가볍게 고른다.
 // 의사랑 의원(spec uisarang-upload REQ-8813): 같은 읽기에 admin_uis_rows 두 종류가 들고(함수가 아직 없으면 loadHospital이 빈 목록으로 받음 — AC-8813.7),
-// 읽은 뒤 clinic_emr이 uisarang이면 표 줄·나란히 보기 칸에 uis를 단다(이름 옆 '의사랑' 칩 · AC-8813.1). 매출·환자 수는 compareSales(AC-8813.2)
+// 읽은 뒤 clinic_emr이 uisarang이면 표 줄에 uis를 단다(이름 옆 '의사랑' 칩 · AC-8813.1). 매출·환자 수는 compareSales(AC-8813.2)
 
 const LIMIT = 3
-const ALL = '전체'
 
-type Done = {
-  state: 'done'
-  uis: boolean
-  sales: SalesRow | null
-  pay: PayByJob
-  rep: Representative
-  side: CompareStatsCells | null
-  raw: CompareRaw | null
-}
+type Done = { state: 'done' } & Pick<CompareRow, 'uis' | 'sales' | 'pay' | 'rep'>
 type Entry = { state: 'reading' } | { state: 'failed' } | Done
 
-/** 고르기·표·나란히 보기가 함께 쓰는 값 */
+/** 고르기와 옛 세 표가 쓰는 값 */
 export type CompareData = {
   /** loading = 의원 목록·가장 이른 달을 읽는 중, failed = 그 둘 가운데 하나를 읽지 못함(E-PAGE-FAILED) */
   status: 'loading' | 'failed' | 'ready'
@@ -49,27 +38,25 @@ export type CompareData = {
   months: CompareMonths | null
   pick: ComparePick
   setPick(next: ComparePick): void
-  /** 고른 지역 안 의원 수 */
-  count: number
-  /** 지역 모름인 승인된 의원이 있나 */
-  unknownRegion: boolean
-  /** 표 셋(순위·월급·매출)의 줄 — 지역 안 의원 모두. 읽는 중·실패 의원은 값이 null */
+  /** 승인된 의원 모두(지역을 거르기 전) — 고르기와 통계 나란히 보기가 받는다. 다시 읽기 전까지 같은 값 */
+  hospitals: readonly CompareHospital[]
+  /** 세 표의 달 */
+  month: string
+  /** 달이 아닌 기간을 골라 지난달로 셈 → 설명에 달 안내 */
+  fixed: boolean
+  /** 세 표의 줄 — 고른 의원 모두. 읽는 중·실패 의원은 값이 null */
   rows: CompareRow[]
-  /** 나란히 보기 의원 칸 — 지역을 골랐을 때만, 전체면 빈 목록 */
-  side: SideClinic[]
-  /** 지역 안에 아직 읽는 의원이 있나 */
+  /** 지역에 의원은 있는데 하나도 안 고름 */
+  noPick: boolean
+  /** 고른 의원 가운데 아직 읽는 곳이 있나 */
   reading: boolean
-  /** 지역 안 읽지 못한 의원(내 의원 먼저 + 이름 차례) */
+  /** 고른 의원 가운데 읽지 못한 곳(내 의원 먼저 + 이름 차례) */
   failed: { id: string; name: string }[]
-  /** 그 의원을 고른 달로 다시 읽는다(실패한 의원만) */
-  retry(id: string): void
-  /** 지역 안 실패 의원 모두를 다시 읽는다 */
+  /** 읽지 못한 의원만 다시 읽는다 */
   retryFailed(): void
   /** 의원 목록·가장 이른 달을 다시 읽는다(status failed일 때) */
   reload(): void
 }
-
-type Clinic = { id: string; name: string; own: boolean; region: string; sido: string | null }
 
 const keyOf = (id: string, month: string) => `${id}|${month}`
 const splitKey = (key: string): [string, string] => {
@@ -139,35 +126,34 @@ function payOf(raw: CompareRaw, month: string): PayByJob {
   })
 }
 
-/** 읽은 줄 → 표 셋의 값(+ 지역을 골랐으면 나란히 보기 값을 만들고 줄은 버림) */
-function doneOf(raw: CompareRaw, month: string, withSide: boolean): Done {
-  const side = withSide ? compareStatsInput(raw, month) : null
-  return {
-    state: 'done',
-    uis: isUisClinic(raw),
-    sales: compareSales(raw, month),
-    pay: payOf(raw, month),
-    rep: representative(raw, month),
-    side,
-    raw: side === null ? raw : null,
-  }
-}
+/** 읽은 줄 → 표 셋의 값 */
+const doneOf = (raw: CompareRaw, month: string): Done => ({
+  state: 'done',
+  uis: isUisClinic(raw),
+  sales: compareSales(raw, month),
+  pay: payOf(raw, month),
+  rep: representative(raw, month),
+})
 
-const inRegion = (clinic: Clinic, region: string) => region === ALL || (region === REGION_UNKNOWN ? clinic.sido === null : clinic.sido === region)
+const hospitalOf = (one: ViewHospital): CompareHospital => ({
+  id: one.hospitalId,
+  name: one.name,
+  own: one.mine,
+  region: regionOf(one.address, one.regionSet ? one.region : undefined) ?? REGION_UNKNOWN,
+})
 
 export function useCompareData(today: string): CompareData {
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<CompareData['status']>('loading')
-  const [hospitals, setHospitals] = useState<readonly ViewHospital[]>([])
+  const [hospitals, setHospitals] = useState<readonly CompareHospital[]>([])
   const [first, setFirst] = useState<string | null>(null)
-  const [pick, setPickState] = useState<ComparePick>(() => ({ region: ALL, month: addMonths(monthOf(today), -1) }))
+  const [pick, setPick] = useState<ComparePick>(() => firstPick(today))
   const [entries, setEntries] = useState<ReadonlyMap<string, Entry>>(() => new Map())
 
-  // 읽기 차례(화면 상태가 아님): 기다리는 (의원, 달), 읽는 중, 시작했거나 끝난 것(다시 읽지 않으려고), 지금 고른 지역, 화면이 떠 있나
+  // 읽기 차례(화면 상태가 아님): 기다리는 (의원, 달), 읽는 중, 시작했거나 끝난 것(다시 읽지 않으려고), 화면이 떠 있나
   const queue = useRef<string[]>([])
   const active = useRef(new Set<string>())
   const known = useRef(new Set<string>())
-  const regionNow = useRef<string>(ALL)
   const alive = useRef(true)
 
   useEffect(() => {
@@ -183,7 +169,7 @@ export function useCompareData(today: string): CompareData {
     Promise.all([listViewHospitals(), readCompareFirstMonth()]).then(
       ([list, month]) => {
         if (!live) return
-        setHospitals(list)
+        setHospitals(list.map(hospitalOf))
         setFirst(month)
         setStatus('ready')
       },
@@ -212,7 +198,7 @@ export function useCompareData(today: string): CompareData {
       void (async () => {
         let entry: Entry
         try {
-          entry = doneOf(await loadHospital(readAdminRows, id, month), month, regionNow.current !== ALL)
+          entry = doneOf(await loadHospital(readAdminRows, id, month), month)
         } catch {
           entry = { state: 'failed' }
         }
@@ -224,108 +210,49 @@ export function useCompareData(today: string): CompareData {
     }
   }, [put])
 
-  const clinics = useMemo<Clinic[]>(
-    () =>
-      ownFirst(
-        hospitals.map((h) => {
-          const sido = regionOf(h.address, h.regionSet ? h.region : undefined)
-          return { id: h.hospitalId, name: h.name, own: h.mine, region: sido ?? REGION_UNKNOWN, sido }
-        }),
-      ),
-    [hospitals],
-  )
-  const shown = useMemo(() => clinics.filter((clinic) => inRegion(clinic, pick.region)), [clinics, pick.region])
+  const { month, fixed } = oldTablesMonth(pick.span, today)
+  const shown = useMemo(() => pickedHospitals(hospitals, pick), [hospitals, pick])
 
-  // 지역·달을 고르면 그 안에서 아직 시작하지 않은 의원만 줄을 세운다(앞서 고른 곳의 기다리던 의원은 뺀다 — 읽는 중인 것은 끝까지 읽는다)
+  // 고르기를 바꾸면 그 안에서 아직 시작하지 않은 의원만 줄을 세운다(앞서 고른 곳의 기다리던 의원은 뺀다 — 읽는 중인 것은 끝까지 읽는다)
   useEffect(() => {
     if (status !== 'ready') return
-    queue.current = shown.map((clinic) => keyOf(clinic.id, pick.month)).filter((key) => !known.current.has(key))
+    queue.current = shown.map((one) => keyOf(one.id, month)).filter((key) => !known.current.has(key))
     pump()
-  }, [status, shown, pick.month, pump])
-
-  // 지역을 고르면 전체에서 읽어 둔 의원의 나란히 보기 값을 그때 만들고 줄을 버린다(다시 읽지 않음)
-  useEffect(() => {
-    if (pick.region === ALL) return
-    const made = new Map<string, CompareStatsCells>()
-    for (const clinic of shown) {
-      const key = keyOf(clinic.id, pick.month)
-      const entry = entries.get(key)
-      if (entry?.state === 'done' && entry.side === null && entry.raw !== null) made.set(key, compareStatsInput(entry.raw, pick.month))
-    }
-    if (made.size === 0) return
-    setEntries((now) => {
-      const next = new Map(now)
-      for (const [key, side] of made) {
-        const entry = next.get(key)
-        if (entry?.state === 'done' && entry.side === null) next.set(key, { ...entry, side, raw: null })
-      }
-      return next
-    })
-  }, [pick.region, pick.month, shown, entries])
-
-  const setPick = useCallback((next: ComparePick) => {
-    regionNow.current = next.region
-    setPickState(next)
-  }, [])
-
-  const again = useCallback(
-    (keys: readonly string[]) => {
-      const failed = keys.filter((key) => entries.get(key)?.state === 'failed' && !active.current.has(key))
-      if (failed.length === 0) return
-      for (const key of failed) known.current.delete(key)
-      queue.current = [...failed, ...queue.current.filter((key) => !failed.includes(key))]
-      pump()
-    },
-    [entries, pump],
-  )
+  }, [status, shown, month, pump])
 
   const reload = useCallback(() => {
     setStatus('loading')
     setAttempt((n) => n + 1)
   }, [])
 
-  const entryAt = (id: string) => entries.get(keyOf(id, pick.month))
-  const rows: CompareRow[] = shown.map((clinic) => {
-    const entry = entryAt(clinic.id)
-    const done = entry?.state === 'done' ? entry : null
-    return {
-      id: clinic.id,
-      name: clinic.name,
-      own: clinic.own,
-      region: clinic.region,
-      sales: done?.sales ?? null,
-      pay: done?.pay ?? null,
-      rep: done?.rep ?? null,
-      uis: done?.uis ?? false,
-    }
+  const entryAt = (id: string) => entries.get(keyOf(id, month))
+  const rows = shown.map((one): CompareRow => {
+    const entry = entryAt(one.id)
+    const { uis, sales, pay, rep } = entry?.state === 'done' ? entry : { uis: false, sales: null, pay: null, rep: null }
+    return { ...one, uis, sales, pay, rep }
   })
-  const side: SideClinic[] =
-    pick.region === ALL
-      ? []
-      : shown.map((clinic) => {
-          const entry = entryAt(clinic.id)
-          const cells = entry?.state === 'failed' ? 'failed' : entry?.state === 'done' && entry.side !== null ? entry.side : 'reading'
-          return { id: clinic.id, name: clinic.name, region: clinic.region, own: clinic.own, uis: entry?.state === 'done' && entry.uis, cells }
-        })
-  const failed = shown.filter((clinic) => entryAt(clinic.id)?.state === 'failed').map((clinic) => ({ id: clinic.id, name: clinic.name }))
-  const reading = shown.some((clinic) => {
-    const entry = entryAt(clinic.id)
-    return entry === undefined || entry.state === 'reading'
-  })
+  const failed = shown.filter((one) => entryAt(one.id)?.state === 'failed').map(({ id, name }) => ({ id, name }))
+
+  const retryFailed = () => {
+    const keys = failed.map((one) => keyOf(one.id, month))
+    for (const key of keys) known.current.delete(key)
+    queue.current = [...keys, ...queue.current]
+    pump()
+  }
 
   return {
     status,
     months: status === 'ready' ? compareMonths(first, today) : null,
     pick,
     setPick,
-    count: shown.length,
-    unknownRegion: clinics.some((clinic) => clinic.sido === null),
+    hospitals,
+    month,
+    fixed,
     rows,
-    side,
-    reading,
+    noPick: shown.length === 0 && hospitalsIn(hospitals, pick.region).length > 0,
+    reading: shown.some((one) => (entryAt(one.id)?.state ?? 'reading') === 'reading'),
     failed,
-    retry: (id) => again([keyOf(id, pick.month)]),
-    retryFailed: () => again(failed.map((clinic) => keyOf(clinic.id, pick.month))),
+    retryFailed,
     reload,
   }
 }
