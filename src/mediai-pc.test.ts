@@ -102,8 +102,8 @@ describe('AC-13004.6 start.ps1 — 파일 모양', () => {
 })
 
 describe('AC-13004.6 start.ps1 — 하는 일', () => {
-  it('AC-13004.6: 차례는 Ollama 찾기 → 우리 사이트 허락 → Ollama 켜기 → 모델 받기 → 바로 가기 → 엣지 창이다', () => {
-    inOrder(body(), ['Find-Ollama', 'Find-Edge', 'Set-Origin', 'Enable-Ollama', 'Install-Models', 'Save-Starter', 'Open-Window'])
+  it('AC-13004.6: 차례는 Ollama 찾기 → 우리 사이트 허락 → 메모리 쌓기 끄기 → Ollama 켜기 → 모델 받기 → 바로 가기 → 엣지 창이다', () => {
+    inOrder(body(), ['Find-Ollama', 'Find-Edge', 'Set-Origin', 'Set-CacheLimit', 'Enable-Ollama', 'Install-Models', 'Save-Starter', 'Open-Window'])
   })
 
   it('AC-13004.6: Ollama가 없으면 받는 곳(ollama.com/download)을 알리고 멈춘다', () => {
@@ -115,12 +115,36 @@ describe('AC-13004.6 start.ps1 — 하는 일', () => {
     expect(src).toContain(`$SiteOrigin = '${SITE}'`)
     expect(src).toMatch(/\$items -notcontains \$SiteOrigin/)
     expect(src).toMatch(/\$items -join ','/)
+    // 컴퓨터에 적는 환경 변수는 둘뿐이고 모두 이 사용자 것이다
     const writes = src.match(/SetEnvironmentVariable\([^)]*\)/g)
-    expect(writes).toEqual(["SetEnvironmentVariable('OLLAMA_ORIGINS', $next, 'User')"])
+    expect(writes).toEqual(["SetEnvironmentVariable('OLLAMA_ORIGINS', $next, 'User')", "SetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', $CacheRam, 'User')"])
     expect(src).not.toMatch(/OLLAMA_ORIGINS[^\n]*\*/)
     // 다시 켜는 Ollama가 새 값을 물려받게 이 창의 값도 바꾼다
     expect(src).toContain('$env:OLLAMA_ORIGINS = $next')
     expect(src.indexOf('$env:OLLAMA_ORIGINS = $next')).toBeLessThan(src.indexOf('Start-Ollama'))
+  })
+
+  it('AC-13004.6: LLAMA_ARG_CACHE_RAM은 정해 둔 값이 없을 때만 0으로 적고(질문마다 앞 글을 메모리에 쌓지 않음), 있던 값은 그대로 둔다', () => {
+    const src = code()
+    expect(src).toContain("$CacheRam = '0'")
+    const at = src.indexOf('function Set-CacheLimit {')
+    expect(at).toBeGreaterThan(0)
+    const fn = src.slice(at, src.indexOf('\n}', at))
+    inOrder(fn, [
+      "GetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', 'User')",
+      '$env:LLAMA_ARG_CACHE_RAM = $current',
+      'return $false',
+      "[Environment]::SetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', $CacheRam, 'User')",
+      // 다시 켜는 Ollama가 새 값을 물려받게 이 창의 값도 바꾼다
+      '$env:LLAMA_ARG_CACHE_RAM = $CacheRam',
+      'return $true',
+    ])
+  })
+
+  it('AC-13004.6: 두 값을 모두 정한 뒤 Ollama를 한 번만 켠다(앞 값이 바뀌어도 뒤 값을 건너뛰지 않고, 둘 다 바뀌어도 다시 켜기는 한 번)', () => {
+    inOrder(body(), ['$originChanged = Set-Origin\n', '$cacheChanged = Set-CacheLimit\n', 'Enable-Ollama $ollama ($originChanged -or $cacheChanged)'])
+    expect(body().match(/Enable-Ollama/g)).toHaveLength(1)
+    expect(body()).not.toMatch(/Stop-Ollama|Start-Ollama/)
   })
 
   it("AC-13004.6: 값이 그대로면 Ollama를 다시 켜지 않고, 다시 켤 때는 이 윈도우 로그인의 'ollama app.exe'와 'ollama.exe'만 끈 뒤 'ollama app.exe'를 켠다", () => {
@@ -219,6 +243,12 @@ describe('AC-13004.6 start.ps1 — 사람이 읽는 글', () => {
 describe('AC-13004.6 README.md', () => {
   it('AC-13004.6: 켜는 법 · 로그인한 뒤 한 번 더 · 이 기기 연결 허용 · 바뀌는 것 · 되돌리는 법을 적는다', () => {
     const text = readme()
-    for (const word of [CMD, 'ollama.com/download', 'MediAi 켜기', '로그인', '한 번 더', '허용', 'OLLAMA_ORIGINS', '%LOCALAPPDATA%\\MediAi', '되돌리']) expect(text, word).toContain(word)
+    for (const word of [CMD, 'ollama.com/download', 'MediAi 켜기', '로그인', '한 번 더', '허용', 'OLLAMA_ORIGINS', 'LLAMA_ARG_CACHE_RAM', '%LOCALAPPDATA%\\MediAi', '되돌리']) expect(text, word).toContain(word)
+  })
+
+  it.each(['컴퓨터에서 바뀌는 것', '되돌리는 법'])("AC-13004.6: '%s'에 환경 변수 둘을 모두 적는다", (title) => {
+    const part = readme().split('\n## ').find((block) => block.startsWith(title)) ?? ''
+    expect(part).toContain('OLLAMA_ORIGINS')
+    expect(part).toContain('LLAMA_ARG_CACHE_RAM')
   })
 })

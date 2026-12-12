@@ -1,7 +1,7 @@
 ﻿# MediAi AI 컴퓨터 켜기 (specs/mediai REQ-13004 AC-13004.6, design.md 9절, ADR-079)
-# - 하는 일: Ollama가 우리 사이트의 물음만 더 받게 정하고, 모델 둘이 없으면 받고, 윈도우를 켤 때 저절로 돌게 바로 가기를 두고, AI 컴퓨터 창(/mediai/computer)을 연다
+# - 하는 일: Ollama가 우리 사이트의 물음만 더 받고 메모리에 앞 글을 쌓지 않게 정하고, 모델 둘이 없으면 받고, 윈도우를 켤 때 저절로 돌게 바로 가기를 두고, AI 컴퓨터 창(/mediai/computer)을 연다
 # - 몇 번을 눌러도 된다. 이미 된 것은 건너뛴다
-# - 관리자 권한이 필요 없다. 이 윈도우 사용자의 폴더(%LOCALAPPDATA%\MediAi) · 환경 변수 OLLAMA_ORIGINS · 바로 가기 둘만 쓴다
+# - 관리자 권한이 필요 없다. 이 윈도우 사용자의 폴더(%LOCALAPPDATA%\MediAi) · 환경 변수 둘(OLLAMA_ORIGINS · LLAMA_ARG_CACHE_RAM) · 바로 가기 둘만 쓴다
 # - 윈도우 PowerShell 5.1(윈도우 10·11 기본)에서 돈다. 한글이 깨지지 않게 이 파일은 UTF-8 BOM으로 저장한다
 # - 부르는 법: 처음에는 AI컴퓨터-켜기.cmd, 그다음부터는 바탕화면의 'MediAi 켜기'. 윈도우를 켤 때는 시작 프로그램의 바로 가기가 -AtLogon을 붙여 부른다
 param([switch]$AtLogon)
@@ -15,6 +15,8 @@ $ComputerUrl = "$SiteOrigin/mediai/computer"
 $OllamaUrl = 'http://127.0.0.1:11434'
 # 답 모델과 찾기 모델(design.md 5절과 같은 값, 둘을 합쳐 4.5GB쯤)
 $Models = @('qwen3.5:4b', 'bge-m3')
+# Ollama 안의 llama.cpp가 질문마다 앞 글 기억을 메모리에 쌓는 한도(MiB). 정하지 않으면 8GB까지 쌓아 16GB 컴퓨터가 크게 느려진다. 0이면 쌓지 않고, 답은 그대로다
+$CacheRam = '0'
 $Place = Join-Path $env:LOCALAPPDATA 'MediAi'
 $ShortcutName = 'MediAi 켜기.lnk'
 $script:Reason = ''
@@ -76,6 +78,19 @@ function Set-Origin {
     return $true
 }
 
+# 메모리에 앞 글을 쌓지 않게 한다. 새로 적었으면 $true. 누가 정해 둔 값이 있으면(사용자 값, 없으면 컴퓨터 전체 값) 그대로 둔다
+function Set-CacheLimit {
+    $current = [Environment]::GetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', 'User')
+    if (-not $current) { $current = [Environment]::GetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', 'Machine') }
+    if ($current) {
+        $env:LLAMA_ARG_CACHE_RAM = $current
+        return $false
+    }
+    [Environment]::SetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', $CacheRam, 'User')
+    $env:LLAMA_ARG_CACHE_RAM = $CacheRam
+    return $true
+}
+
 # 'ok' 우리 사이트의 물음을 받음 · 'blocked' 켜져 있지만 우리 사이트를 막음(옛 값으로 떠 있음) · 'off' 답이 없음
 function Get-OllamaState {
     try {
@@ -115,7 +130,7 @@ function Start-Ollama([string]$Folder) {
     Start-Process -FilePath (Join-Path $Folder 'ollama app.exe') -ArgumentList 'hidden' -WorkingDirectory $Folder
 }
 
-# 허락 값이 그대로면 떠 있는 Ollama를 건드리지 않는다. 값이 바뀌었거나 옛 값으로 떠 있을 때만 다시 켠다
+# 정한 값 둘이 그대로면 떠 있는 Ollama를 건드리지 않는다. 값이 바뀌었거나 옛 값으로 떠 있을 때만 다시 켠다
 function Enable-Ollama([string]$Folder, [bool]$Changed) {
     if (-not $Changed) {
         $state = Get-OllamaState
@@ -203,8 +218,10 @@ try {
         Stop-WithReason "이 컴퓨터에 마이크로소프트 엣지가 없어요. 엣지를 설치한 뒤 다시 눌러 주세요."
     }
 
-    $changed = Set-Origin
-    Enable-Ollama $ollama $changed
+    # 둘을 따로 받아 둔다. 한 줄에 -or로 부르면 앞이 바뀐 때 뒤를 건너뛴다. 둘 다 바뀌어도 Ollama는 한 번만 다시 켠다
+    $originChanged = Set-Origin
+    $cacheChanged = Set-CacheLimit
+    Enable-Ollama $ollama ($originChanged -or $cacheChanged)
     Install-Models $ollama
     if (-not $AtLogon) { Save-Starter $edge }
     Open-Window $edge
