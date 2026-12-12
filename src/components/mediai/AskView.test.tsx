@@ -1,0 +1,454 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ask, dropQuestion, leaveQuestion, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
+import type { Mine, Section, TopTitle, Verdict } from '@/types/mediai'
+import { AskView } from './AskView'
+
+// 물어보기 화면(specs/mediai REQ-13005, design.md 7절 AskView · useAsk, 시안 docs/mockups/mediai/index.html ?s=ask·none·off).
+// 저장 함수와 시계는 가짜다. 메뉴얼 글과 질문은 모두 지어낸 것이다
+
+vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/mediai')>()),
+  ask: vi.fn(),
+  readMine: vi.fn(),
+  dropQuestion: vi.fn(),
+  leaveQuestion: vi.fn(),
+  topTitles: vi.fn(),
+  listSections: vi.fn(),
+}))
+
+const DOC = { docId: 'd1', docName: '데스크 업무 메뉴얼.hwp' }
+const REFUND: Section = { ...DOC, id: 's1', title: '수납과 환불', body: '환불은 카드로 결제했으면 같은 카드로 취소한다.\n5만 원이 넘으면 실장 확인을 받고 한다.' }
+const HOURS_1: Section = { ...DOC, id: 's2', title: '진료 시간', body: '평일은 오전 9시부터 오후 6시 30분까지다.' }
+const HOURS_2: Section = { ...DOC, id: 's3', title: '진료 시간', body: '토요일은 점심시간이 없다. <b>일요일</b>은 쉰다.' }
+const OTHER: Section = { id: 's4', docId: 'd2', docName: '치료실 안내.docx', title: '진료 시간', body: '치료실은 오후 6시에 닫는다.' }
+const SECTIONS = [REFUND, HOURS_1, HOURS_2, OTHER]
+const TOP: TopTitle[] = [
+  { id: 's1', title: '수납과 환불' },
+  { id: 's2', title: '진료 시간' },
+]
+const Q = '7만 원을 현금으로 환불해 달라는데 그냥 해 줘도 되나요?'
+const Q_MRI = 'MRI 예약은 어떻게 잡아요?'
+const Q_LUNCH = '토요일 점심시간은 몇 시예요?'
+const ANSWER: Verdict = { kind: 'answer', answer: '아니요. 5만 원을 넘으면 실장님 확인을 받아야 해요.', cites: [{ id: 's1', quotes: ['5만 원이 넘으면 실장 확인을 받고 한다.'] }] }
+const NONE: Verdict = { kind: 'none', answer: '', cites: [] }
+
+const LOOKING = '답을 찾고 있어요.'
+const NOT_FOUND = '맞는 내용을 찾지 못했어요.'
+const FAILED = '물어보지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'
+const PRIVATE = '전화번호나 주민번호가 들어 있어요. 지우고 다시 물어봐 주세요.'
+const STOPPED = '다른 곳에서 새로 물어서 이 질문은 멈췄어요. 다시 물어봐 주세요.'
+const OFF_NOTHING = '지금은 AI가 답할 수 없어요. 맞는 메뉴얼 원문도 찾지 못했어요.'
+
+const send = vi.mocked(ask)
+const mine = vi.mocked(readMine)
+const sections = vi.mocked(listSections)
+const onPower = vi.fn()
+
+const waiting = (ahead = 0, on = true): Mine => ({ state: 'wait', verdict: null, ahead, on })
+const done = (verdict: Verdict): Mine => ({ state: 'done', verdict, ahead: 0, on: true })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+const flush = () => act(async () => {})
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+const box = () => screen.getByRole('textbox', { name: '질문' }) as HTMLInputElement
+const flow = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!
+const paper = () => screen.getByRole('complementary', { name: '메뉴얼 원문' })
+const papers = () => within(paper()).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+const marks = () => Array.from(paper().querySelectorAll('mark')).map((m) => m.textContent)
+const button = (name: string) => screen.getByRole('button', { name })
+
+async function show(isAdmin = false) {
+  const view = render(<AskView isAdmin={isAdmin} onPower={onPower} />)
+  await flush()
+  return view
+}
+async function put(text: string) {
+  fireEvent.change(box(), { target: { value: text } })
+  fireEvent.submit(box().form!)
+  await flush()
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.mocked(topTitles).mockResolvedValue(TOP)
+  sections.mockResolvedValue(SECTIONS)
+  send.mockResolvedValue({ id: 'q1', ahead: 0 })
+  mine.mockResolvedValue(waiting())
+  vi.mocked(dropQuestion).mockResolvedValue(undefined)
+  vi.mocked(leaveQuestion).mockResolvedValue(undefined)
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
+
+describe('AC-13005.1: 세 칸', () => {
+  it('AC-13005.1: 자주 묻는 것 · 질문과 답 · 메뉴얼 원문이 보이고, 아직 묻지 않았을 때의 글이 있다', async () => {
+    await show()
+    expect(screen.getByRole('heading', { level: 2, name: '자주 묻는 것' })).toBeTruthy()
+    expect(TOP.map(({ title }) => button(title).getAttribute('aria-pressed'))).toEqual(['false', 'false'])
+    expect(box().placeholder).toBe('궁금한 것을 적어 주세요')
+    expect(button('물어보기').getAttribute('type')).toBe('submit')
+    expect(screen.getByText('답이 나오기까지 20초쯤 걸려요. 환자 이름이나 주민번호는 적지 마세요.')).toBeTruthy()
+    expect(within(paper()).getByText('물어보면 여기에 메뉴얼 원문이 보여요.')).toBeTruthy()
+    expect(flow().textContent).toBe('')
+    expect(sections).not.toHaveBeenCalled() // 원문은 처음 필요할 때 받는다
+  })
+
+  it.each([
+    [false, '아직 넣은 메뉴얼이 없어요.'],
+    [true, '아직 넣은 메뉴얼이 없어요. 메뉴얼 관리에서 넣어 주세요.'],
+  ])('AC-13005.1: 메뉴얼이 하나도 없으면 가운데에 글이 보인다(관리자 %s)', async (isAdmin, text) => {
+    vi.mocked(topTitles).mockResolvedValue([])
+    await show(isAdmin)
+    expect(flow().textContent).toBe(text)
+  })
+
+  it('AC-13005.1: 자주 묻는 것을 못 읽으면 글과 [다시 불러오기]가 보이고 메뉴얼이 없다고 하지 않는다', async () => {
+    vi.mocked(topTitles).mockRejectedValueOnce(new MediaiError('E-MEDIAI-READ'))
+    await show()
+    expect(screen.getByText('불러오지 못했어요.')).toBeTruthy()
+    expect(flow().textContent).toBe('')
+    fireEvent.click(button('다시 불러오기'))
+    await flush()
+    expect(button('진료 시간')).toBeTruthy()
+  })
+})
+
+describe('AC-13005.2: 묻고 답 받기', () => {
+  it('AC-13005.2: 1.5초마다 보다가 답이 오면 멈추고 질문 · 답 · 찾은 곳 · 원문(근거 문장만 칠함)을 보인다', async () => {
+    await show()
+    await put(`  ${Q}  `)
+    expect(send.mock.calls).toEqual([[Q]])
+    expect(box().value).toBe('')
+    expect(flow().textContent).toBe(`${Q}${LOOKING}`)
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    expect(mine).toHaveBeenCalledTimes(1)
+    await wait(1400)
+    expect(mine).toHaveBeenCalledTimes(1)
+    await wait(200)
+    expect(mine).toHaveBeenCalledTimes(2)
+    mine.mockResolvedValue(done(ANSWER))
+    await wait(1500)
+    expect(flow().textContent).toBe(`${Q}${ANSWER.answer}찾은 곳 수납과 환불`)
+    expect(papers()).toEqual(['수납과 환불'])
+    expect(within(paper()).getByText('데스크 업무 메뉴얼.hwp')).toBeTruthy()
+    expect(paper().textContent).toContain('환불은 카드로 결제했으면 같은 카드로 취소한다.')
+    expect(marks()).toEqual(['5만 원이 넘으면 실장 확인을 받고 한다.'])
+    const times = mine.mock.calls.length
+    await wait(200_000)
+    expect(mine).toHaveBeenCalledTimes(times)
+    expect(dropQuestion).not.toHaveBeenCalled()
+  })
+
+  it('AC-13005.2: 앞에 기다리는 사람이 있으면 그 수를 보이고 줄면 바뀐다', async () => {
+    send.mockResolvedValue({ id: 'q1', ahead: 2 })
+    mine.mockResolvedValue(waiting(2))
+    await show()
+    await put(Q)
+    expect(flow().textContent).toBe(`${Q}답을 찾고 있어요. 앞에 2명이 기다리고 있어요.`)
+    mine.mockResolvedValue(waiting(0))
+    await wait(1500)
+    expect(flow().textContent).toBe(`${Q}${LOOKING}`)
+  })
+
+  it('AC-13005.2: 답과 원문은 글자로만 그린다', async () => {
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '<img src=x onerror=alert(1)> 쉬어요.', cites: [{ id: 's3', quotes: ['<b>일요일</b>은 쉰다.'] }] }))
+    await show()
+    await put('일요일에도 진료하나요?')
+    expect(flow().textContent).toContain('<img src=x onerror=alert(1)> 쉬어요.')
+    expect(document.querySelector('img, b')).toBeNull()
+    expect(marks()).toEqual(['<b>일요일</b>은 쉰다.'])
+  })
+
+  it('AC-13005.2: 같은 메뉴얼에서 이어진 같은 제목 꼭지는 한 글로 이어 보이고, 다른 메뉴얼의 같은 제목은 섞지 않는다', async () => {
+    const cites = [
+      { id: 's3', quotes: ['토요일은 점심시간이 없다.'] },
+      { id: 's2', quotes: ['원문에 없는 문장'] },
+    ]
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '없어요.', cites }))
+    await show()
+    await put(Q_LUNCH)
+    expect(papers()).toEqual(['진료 시간'])
+    expect(paper().querySelector('[data-body]')!.textContent).toBe(`${HOURS_1.body}\n${HOURS_2.body}`)
+    expect(paper().textContent).not.toContain('치료실')
+    expect(marks()).toEqual(['토요일은 점심시간이 없다.'])
+  })
+
+  it('AC-13005.2: 근거가 여럿이면 원문을 차례로 보이고 찾은 곳에 제목을 잇는다', async () => {
+    const cites = [
+      { id: 's4', quotes: ['치료실은 오후 6시에 닫는다.'] },
+      { id: 's1', quotes: [] },
+    ]
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '오후 6시예요.', cites }))
+    await show()
+    await put('치료실은 언제 닫아요?')
+    expect(papers()).toEqual(['진료 시간', '수납과 환불'])
+    expect(flow().textContent).toContain('찾은 곳 진료 시간, 수납과 환불')
+  })
+
+  it('AC-13005.2: 근거 꼭지가 받아 둔 원문에 없으면 한 번만 다시 받아 보인다', async () => {
+    mine.mockResolvedValue(done(ANSWER))
+    await show()
+    await put(Q)
+    expect(sections).toHaveBeenCalledTimes(1)
+    const fresh: Section = { ...REFUND, id: 's9', body: '10만 원이 넘으면 실장 확인을 받고 한다.' }
+    sections.mockResolvedValue([fresh, HOURS_1])
+    mine.mockResolvedValue(done({ ...ANSWER, cites: [{ id: 's9', quotes: [fresh.body] }] }))
+    await put('다시 물어볼게요')
+    expect(sections).toHaveBeenCalledTimes(2)
+    expect(marks()).toEqual([fresh.body])
+    mine.mockResolvedValue(done({ ...ANSWER, cites: [{ id: '없는 꼭지', quotes: [] }] }))
+    await put('한 번 더 물어볼게요')
+    expect(sections).toHaveBeenCalledTimes(3)
+    expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
+    expect(flow().textContent).not.toContain('찾은 곳')
+  })
+
+  it('AC-13005.2: 원문을 못 받으면 답은 그대로 두고 원문 칸에서 다시 받을 수 있다', async () => {
+    sections.mockRejectedValue(new MediaiError('E-MEDIAI-READ'))
+    mine.mockResolvedValue(done(ANSWER))
+    await show()
+    await put(Q)
+    expect(flow().textContent).toContain(ANSWER.answer)
+    expect(within(paper()).getByText('불러오지 못했어요.')).toBeTruthy()
+    sections.mockResolvedValue(SECTIONS)
+    fireEvent.click(within(paper()).getByRole('button', { name: '다시 불러오기' }))
+    await flush()
+    expect(marks()).toHaveLength(1)
+  })
+
+  it('AC-13005.2: 확인이 필요하면 AI 답 대신 확인 글과 원문을 보인다', async () => {
+    mine.mockResolvedValue(done({ kind: 'check', answer: '9만 원이에요.', cites: [{ id: 's1', quotes: [] }] }))
+    await show()
+    await put(Q)
+    expect(flow().textContent).toContain('AI가 쓴 답이 메뉴얼과 맞는지 확신하지 못했어요. 오른쪽 원문을 확인해 주세요.')
+    expect(flow().textContent).not.toContain('9만 원')
+    expect(papers()).toEqual(['수납과 환불'])
+  })
+
+  it.each(['', ' ', '?', '??!', 'ㅎ'])('AC-13005.2: 물을 수 없는 글(%j)은 보내지 않는다', async (text) => {
+    await show()
+    await put(text)
+    expect(send).not.toHaveBeenCalled()
+    expect(flow().textContent).toBe('')
+  })
+
+  it('AC-13005.2: 보내는 중이거나 기다리는 중에 같은 질문을 또 눌러도 한 번만 보낸다', async () => {
+    const slow = deferred<{ id: string; ahead: number }>()
+    send.mockReturnValueOnce(slow.promise)
+    await show()
+    await put(Q)
+    fireEvent.submit(box().form!)
+    await act(async () => slow.resolve({ id: 'q1', ahead: 0 }))
+    await put(Q)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['E-MEDIAI-ASK', FAILED],
+    ['E-MEDIAI-LIMIT', '오늘은 더 물어볼 수 없어요. 내일 다시 물어봐 주세요.'],
+  ] as const)('AC-13005.2: 보내지 못하면(%s) 글을 보이고 적은 질문이 남아 다시 누를 수 있다', async (code, text) => {
+    send.mockRejectedValueOnce(new MediaiError(code))
+    await show()
+    await put(Q)
+    expect(flow().textContent).toBe(`${Q}${text}`)
+    expect(box().value).toBe(Q)
+    await put(Q)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('AC-13005.2: 다른 곳에서 새로 물어 거둬지면 멈췄다고 알리고 질문을 입력칸에 되돌려 준다', async () => {
+    await show()
+    await put(Q)
+    mine.mockResolvedValue({ state: 'gone', verdict: null, ahead: 0, on: true })
+    await wait(1500)
+    expect(flow().textContent).toBe(`${Q}${STOPPED}`)
+    expect(box().value).toBe(Q)
+  })
+
+  it('AC-13005.2: 보는 중에 한두 번 못 읽어도 이어서 본다', async () => {
+    mine.mockRejectedValueOnce(new MediaiError('E-MEDIAI-READ'))
+    await show()
+    await put(Q)
+    mine.mockResolvedValue(done(ANSWER))
+    await wait(1500)
+    expect(flow().textContent).toContain(ANSWER.answer)
+  })
+})
+
+describe('AC-13005.3: 개인정보 모양', () => {
+  it.each(['010-0000-0000 환자에게 전화해도 돼요?', '900101-1000000 환자 접수는 어떻게 해요?', 'abc@example.com으로 보내도 돼요?'])(
+    'AC-13005.3: %s — 보내지 않고 빨간 글을 보인다',
+    async (text) => {
+      await show()
+      await put(text)
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toBe(PRIVATE)
+      expect(alert.className).toContain('text-negative')
+      expect(box().getAttribute('aria-invalid')).toBe('true')
+      expect(box().getAttribute('aria-describedby')!.split(' ')).toContain(alert.id)
+      expect(box().value).toBe(text)
+      expect(send).not.toHaveBeenCalled()
+      fireEvent.change(box(), { target: { value: '환자에게 전화해도 돼요?' } })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(box().getAttribute('aria-invalid')).toBeNull()
+    },
+  )
+})
+
+describe('AC-13005.4: 담당자에게 남기기', () => {
+  const keep = () => button('담당자에게 남기기')
+
+  async function none() {
+    mine.mockResolvedValue(done(NONE))
+    await show()
+    await put(Q_MRI)
+  }
+
+  it('AC-13005.4: 없음이면 글과 단추가 보이고, 누르면 남겼어요.로 바뀌고 다시 눌리지 않는다', async () => {
+    await none()
+    expect(flow().textContent).toBe(`${Q_MRI}메뉴얼에 없어요. 담당자에게 확인해 주세요.담당자에게 남기기답이 적히면 다음부터 AI가 답해요.`)
+    expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
+    keep().focus()
+    fireEvent.click(keep())
+    fireEvent.click(keep())
+    await flush()
+    expect(screen.getByText('남겼어요.')).toBeTruthy()
+    expect(screen.queryByText('답이 적히면 다음부터 AI가 답해요.')).toBeNull()
+    expect(keep().getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(keep())
+    fireEvent.click(keep())
+    expect(vi.mocked(leaveQuestion).mock.calls).toEqual([['q1']])
+  })
+
+  it('AC-13005.4: 남기지 못하면 저장 실패 글을 보이고 다시 누를 수 있다', async () => {
+    vi.mocked(leaveQuestion).mockRejectedValueOnce(new MediaiError('E-MEDIAI-SAVE'))
+    await none()
+    fireEvent.click(keep())
+    await flush()
+    expect(screen.getByText('저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.')).toBeTruthy()
+    fireEvent.click(keep())
+    await flush()
+    expect(screen.getByText('남겼어요.')).toBeTruthy()
+  })
+})
+
+describe('AC-13005.5: AI가 답할 수 없을 때', () => {
+  it('AC-13005.5: 꺼져 있으면 바로 질문을 거두고, 맞는 원문이 없으면 그 글을 보인다', async () => {
+    mine.mockResolvedValue(waiting(0, false))
+    await show()
+    await put(Q_MRI)
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    expect(onPower).toHaveBeenLastCalledWith(false)
+    expect(flow().textContent).toBe(`${Q_MRI}${OFF_NOTHING}`)
+    expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+  })
+
+  it.each([
+    [0, 90_000],
+    [1, 170_000],
+  ])('AC-13005.5: 물을 때 앞에 %i명이면 %i밀리초까지 기다린 뒤 거두고 원문을 찾는다', async (ahead, limit) => {
+    send.mockResolvedValue({ id: 'q1', ahead })
+    await show()
+    await put(Q_MRI)
+    await wait(limit - 1000)
+    expect(dropQuestion).not.toHaveBeenCalled()
+    expect(flow().textContent).toContain(LOOKING)
+    await wait(2500)
+    expect(dropQuestion).toHaveBeenCalledWith('q1')
+    expect(flow().textContent).toContain(OFF_NOTHING)
+  })
+
+  it('AC-13005.5: 답을 묻는 연결이 멈춰 있어도 정한 시간에 거둔다', async () => {
+    mine.mockReturnValue(new Promise(() => {}))
+    await show()
+    await put(Q_MRI)
+    await wait(90_000)
+    expect(dropQuestion).toHaveBeenCalledWith('q1')
+    expect(flow().textContent).toContain(OFF_NOTHING)
+  })
+
+  it('AC-13005.5: 원문을 못 받으면 실패 글을 보이고 질문을 입력칸에 되돌려 준다', async () => {
+    sections.mockRejectedValue(new MediaiError('E-MEDIAI-READ'))
+    mine.mockResolvedValue(waiting(0, false))
+    await show()
+    await put(Q)
+    expect(flow().textContent).toBe(`${Q}${FAILED}`)
+    expect(box().value).toBe(Q)
+  })
+})
+
+describe('AC-13005.6: 자주 묻는 것', () => {
+  it('AC-13005.6: 누르면 그 제목으로 묻고 그 단추가 눌린 모양이 되며, 적던 글은 그대로다', async () => {
+    await show()
+    fireEvent.change(box(), { target: { value: '적던 글' } })
+    fireEvent.click(button('진료 시간'))
+    await flush()
+    expect(send).toHaveBeenCalledWith('진료 시간')
+    expect(button('진료 시간').getAttribute('aria-pressed')).toBe('true')
+    expect(button('수납과 환불').getAttribute('aria-pressed')).toBe('false')
+    expect(box().value).toBe('적던 글')
+    await put(Q)
+    expect(button('진료 시간').getAttribute('aria-pressed')).toBe('false')
+  })
+})
+
+describe('AC-13005.7: 새로 묻거나 떠나기', () => {
+  it('AC-13005.7: 기다리는 중 새로 물으면 앞 질문을 거두고 늦게 온 앞 답은 버린다', async () => {
+    const late = deferred<Mine | null>()
+    mine.mockReturnValueOnce(late.promise)
+    await show()
+    await put(Q)
+    send.mockResolvedValue({ id: 'q2', ahead: 0 })
+    await put(Q_LUNCH)
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    await act(async () => late.resolve(done(ANSWER)))
+    expect(flow().textContent).toBe(`${Q_LUNCH}${LOOKING}`)
+    await wait(1500)
+    expect(mine).toHaveBeenLastCalledWith('q2')
+  })
+
+  it('AC-13005.7: 보내는 중에 새로 물으면 늦게 접수된 앞 질문도 거둔다', async () => {
+    const late = deferred<{ id: string; ahead: number }>()
+    send.mockReturnValueOnce(late.promise)
+    await show()
+    await put(Q)
+    send.mockResolvedValue({ id: 'q2', ahead: 0 })
+    await put(Q_LUNCH)
+    await act(async () => late.resolve({ id: 'q1', ahead: 0 }))
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    expect(flow().textContent).toBe(`${Q_LUNCH}${LOOKING}`)
+  })
+
+  it('AC-13005.7: 탭을 떠나면 기다리던 질문을 거두고 더 보지 않는다', async () => {
+    const { unmount } = await show()
+    await put(Q)
+    unmount()
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    const times = mine.mock.calls.length
+    await wait(10_000)
+    expect(mine).toHaveBeenCalledTimes(times)
+  })
+
+  it('AC-13005.7: 답을 받은 뒤 떠나면 거두지 않는다', async () => {
+    mine.mockResolvedValue(done(ANSWER))
+    const { unmount } = await show()
+    await put(Q)
+    unmount()
+    expect(dropQuestion).not.toHaveBeenCalled()
+  })
+})

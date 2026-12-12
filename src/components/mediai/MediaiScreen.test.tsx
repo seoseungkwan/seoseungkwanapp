@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ask, dropQuestion, isOn, listDocs, listLeft, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
+import { MediaiScreen } from './MediaiScreen'
+
+// MediAi 화면 틀(specs/mediai AC-13005.1 · AC-13006.1, design.md 7절 MediaiScreen): 제목 · 안 메뉴(관리자만) · 켜짐 글. 저장 함수는 흉내다
+
+vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/mediai')>()),
+  isOn: vi.fn(),
+  topTitles: vi.fn(),
+  listSections: vi.fn(),
+  listDocs: vi.fn(),
+  listLeft: vi.fn(),
+  ask: vi.fn(),
+  readMine: vi.fn(),
+  dropQuestion: vi.fn(),
+}))
+
+const ON = 'AI 컴퓨터가 켜져 있어요'
+const OFF = 'AI 컴퓨터가 꺼져 있어요'
+const power = vi.mocked(isOn)
+const flush = () => act(async () => {})
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+async function show(isAdmin: boolean) {
+  const view = render(<MediaiScreen isAdmin={isAdmin} />)
+  await flush()
+  return view
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  power.mockResolvedValue(true)
+  vi.mocked(topTitles).mockResolvedValue([{ id: 's1', title: '수납과 환불' }])
+  vi.mocked(listSections).mockResolvedValue([])
+  vi.mocked(listDocs).mockResolvedValue([])
+  vi.mocked(listLeft).mockResolvedValue([])
+  vi.mocked(dropQuestion).mockResolvedValue(undefined)
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.resetAllMocks()
+})
+
+describe('AC-13005.1: 켜짐 글', () => {
+  it('AC-13005.1: 열면 켜짐을 묻고 20초마다 다시 본다', async () => {
+    await show(false)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('MediAi')
+    expect(screen.getByText(ON)).toBeTruthy()
+    expect(power).toHaveBeenCalledTimes(1)
+    power.mockResolvedValue(false)
+    await wait(19_900)
+    expect(screen.getByText(ON)).toBeTruthy()
+    await wait(200)
+    expect(screen.getByText(OFF)).toBeTruthy()
+    expect(power).toHaveBeenCalledTimes(2)
+    await wait(20_000)
+    expect(power).toHaveBeenCalledTimes(3)
+  })
+
+  it('AC-13005.1: 켜짐을 모르면(못 읽음) 글을 쓰지 않고 다음 차례에 다시 본다', async () => {
+    power.mockRejectedValueOnce(new MediaiError('E-MEDIAI-READ'))
+    await show(false)
+    expect(screen.queryByText(/AI 컴퓨터가/)).toBeNull()
+    await wait(20_000)
+    expect(screen.getByText(ON)).toBeTruthy()
+  })
+
+  it('AC-13005.1: 질문의 답을 보다가 꺼진 것을 알면 켜짐 글도 바로 바뀐다', async () => {
+    vi.mocked(ask).mockResolvedValue({ id: 'q1', ahead: 0 })
+    vi.mocked(readMine).mockResolvedValue({ state: 'wait', verdict: null, ahead: 0, on: false })
+    await show(false)
+    fireEvent.click(screen.getByRole('button', { name: '수납과 환불' }))
+    await flush()
+    expect(screen.getByText(OFF)).toBeTruthy()
+  })
+
+  it('AC-13005.1: 화면을 떠나면 더 묻지 않는다', async () => {
+    const { unmount } = await show(false)
+    unmount()
+    await wait(60_000)
+    expect(power).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AC-13006.1: 안 메뉴', () => {
+  it('AC-13006.1: 관리자는 [물어보기] [메뉴얼 관리]를 오가고 [메뉴얼 관리]에서 두 표를 본다', async () => {
+    await show(true)
+    const nav = screen.getByRole('navigation', { name: 'MediAi 안 메뉴' })
+    const [toAsk, toBook] = Array.from(nav.querySelectorAll('button'))
+    expect([toAsk!.textContent, toBook!.textContent]).toEqual(['물어보기', '메뉴얼 관리'])
+    expect(toAsk!.getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByRole('heading', { name: '넣은 메뉴얼' })).toBeNull()
+    fireEvent.click(toBook!)
+    await flush()
+    expect(toBook!.getAttribute('aria-current')).toBe('page')
+    expect(toAsk!.getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('heading', { name: '넣은 메뉴얼' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '답을 못 찾은 질문' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '자주 묻는 것' })).toBeNull()
+    fireEvent.click(toAsk!)
+    await flush()
+    expect(screen.getByRole('heading', { name: '자주 묻는 것' })).toBeTruthy()
+  })
+
+  it('AC-13006.1: 관리자가 아니면 단추도 표도 없고 관리 목록을 부르지 않는다', async () => {
+    await show(false)
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(screen.queryByText('메뉴얼 관리')).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(listDocs).not.toHaveBeenCalled()
+    expect(listLeft).not.toHaveBeenCalled()
+  })
+
+  it('AC-13006.1: 그려진 화면에 폰 전용 모양(화면 폭 앞말)이 없다', async () => {
+    const { container } = await show(true)
+    const look = () => Array.from(container.querySelectorAll('[class]')).flatMap((el) => el.getAttribute('class')!.split(/\s+/))
+    const narrow = /(^|:)(?:max-|min-)?(?:sm|md|lg|\d*xl):|(^|:)(?:min|max)-\[[^\]]*\]:/
+    expect(look().filter((c) => narrow.test(c))).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: '메뉴얼 관리' }))
+    await flush()
+    expect(look().filter((c) => narrow.test(c))).toEqual([])
+  })
+})
