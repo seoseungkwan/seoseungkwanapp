@@ -2606,6 +2606,93 @@ describe('리비짓 양식 파일 (AC-8605.1·AC-8605.2·AC-9606.1·AC-9606.2)',
   })
 })
 
+describe('정기 주사 [완료] 여러 줄 표시 recall-mark (spec kakao-alimtalk AC-11321.3)', () => {
+  const LATER = '2026-11-03' // 명단을 연 날(TODAY)을 넘겨 누른 날
+  /** 명단을 열고 예정일이 된(건수에 세는) 정기 주사 줄 열쇠 셋을 준다 */
+  async function opened(marks: Record<string, string> = {}) {
+    const h = harness()
+    await h.open({ ...EMPTY_STORE, marks })
+    const keys = h
+      .last('views')
+      .recall!.rows.filter((row) => row.due <= TODAY)
+      .map((row) => row.key)
+    expect(keys).toHaveLength(3)
+    return { h, keys }
+  }
+
+  it('AC-11321.3 고른 줄을 저장 한 번에 누른 날로 표시하고 열쇠마다 marked로 답한다. 다시 온 보기 모양에 표시한 날이 있고 남은 건수가 준다', async () => {
+    const { h, keys } = await opened()
+    const [one, two, rest] = keys
+    const saves = h.sent.length
+    h.handler.onScreen({ type: 'recall-mark', keys: [one, two, one], on: true, today: LATER })
+    expect(h.sent).toHaveLength(saves + 1)
+    expect(h.saved(saves).contact.marks).toEqual({ [one]: LATER, [two]: LATER })
+    h.sentOk(saves)
+    expect(h.all('marked').map((m) => [m.key, m.ok, m.counts])).toEqual([one, two].map((key) => [key, true, { followup_left: 2, injection_left: 1 }]))
+    const after = h.last('views').recall!.rows
+    expect(after.filter((row) => row.contacted).map((row) => [row.key, row.contactedOn])).toEqual([one, two].map((key) => [key, LATER]))
+    expect(rowOf(after, rest).contactedOn).toBeUndefined()
+  })
+
+  it('AC-11321.3 전에 표시한 줄은 그날이 보인다. [되돌리기](on 거짓)는 그 줄만 지운다', async () => {
+    const { h: first, keys } = await opened()
+    expect(first.last('views').recall!.rows.every((row) => row.contactedOn === undefined)).toBe(true)
+    const [one, two] = keys
+    const { h } = await opened({ [one]: '2026-10-30', [two]: '2026-10-31' })
+    expect([one, two].map((key) => rowOf(h.last('views').recall!.rows, key).contactedOn)).toEqual(['2026-10-30', '2026-10-31'])
+    const saves = h.sent.length
+    h.handler.onScreen({ type: 'recall-mark', keys: [one], on: false, today: TODAY })
+    expect(h.saved(saves).contact.marks).toEqual({ [two]: '2026-10-31' })
+    h.sentOk(saves)
+    const after = h.last('views').recall!.rows
+    expect(rowOf(after, one)).toMatchObject({ contacted: false })
+    expect(rowOf(after, one).contactedOn).toBeUndefined()
+    expect(rowOf(after, two)).toMatchObject({ contacted: true, contactedOn: '2026-10-31' })
+  })
+
+  it('AC-11321.3 저장이 실패하면 열쇠마다 그 번호로 답하고 표시는 그대로다', async () => {
+    const { h, keys } = await opened()
+    const views = h.all('views').length
+    h.handler.onScreen({ type: 'recall-mark', keys: keys.slice(0, 2), on: true, today: TODAY })
+    h.sentFail(1, 'E-STORE-FAILED')
+    expect(h.all('marked').map((m) => [m.key, m.ok, m.code])).toEqual(keys.slice(0, 2).map((key) => [key, false, 'E-STORE-FAILED']))
+    expect(h.all('views')).toHaveLength(views)
+  })
+
+  it('AC-11321.3 정기 주사 줄이 아닌 열쇠가 하나라도 있거나, 1,000개를 넘거나, 값이 틀리면 모두 E-BRIDGE-REJECTED이고 저장하지 않는다', async () => {
+    const { h, keys } = await opened()
+    const saves = h.sent.length
+    const rejected = (message: Record<string, unknown>, asked: string[]) => {
+      const replies = h.all('marked').length
+      h.handler.onScreen({ type: 'recall-mark', on: true, today: TODAY, ...message } as never)
+      const answered = h.all('marked').slice(replies)
+      expect(answered.map((m) => m.key)).toEqual(asked)
+      for (const m of answered) expect(m).toMatchObject({ ok: false, code: 'E-BRIDGE-REJECTED' })
+    }
+    for (const bad of [KEY_A, revisitKey(KEY_C), 'r|cartilage|900201|2026-11-03', 's|770001|202611030900', 'r|', '__proto__']) rejected({ keys: [...keys, bad] }, [...keys, bad])
+    rejected({ keys, on: 'yes' }, keys)
+    rejected({ keys, today: '어제' }, keys)
+    const many = Array.from({ length: 1001 }, (_, i) => `r|cartilage|${i}|2026-11-02`)
+    rejected({ keys: many }, many)
+    rejected({ keys: [] }, [])
+    rejected({ keys: 'r|x' }, [])
+    rejected({ keys: [1] }, [])
+    await settle()
+    expect(h.sent).toHaveLength(saves)
+  })
+
+  it('AC-11321.3 저장을 못 불러왔으면 그 번호로 실패한다', async () => {
+    const h = harness()
+    h.plan()
+    await h.storedAbort('E-STORE-BROKEN')
+    await h.pieces(FOLLOWUP.pieces)
+    await h.build()
+    h.handler.onScreen({ type: 'recall-mark', keys: [KEY_C], on: true, today: TODAY })
+    expect(h.last('marked')).toMatchObject({ key: KEY_C, ok: false, code: 'E-STORE-BROKEN' })
+    expect(h.sent).toHaveLength(0)
+  })
+})
+
 describe('리비짓에 넣음 표시 revisit-mark (AC-9606.3·AC-9606.4·AC-9606.5·AC-9608.3)', () => {
   const KEYS = [revisitKey(KEY_A), revisitKey(KEY_U), revisitKey(KEY_C)]
 

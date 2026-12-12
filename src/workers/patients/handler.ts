@@ -52,6 +52,7 @@ import {
   setMark,
   storePayload,
   withMarks,
+  withRecallMarks,
   type ListExcelPick,
 } from './jobs'
 import { followupPlan, recallPlan } from './plan'
@@ -71,8 +72,9 @@ const STORE_FAILED = 'E-STORE-FAILED'
 const DISCONNECTED = 'E-BRIDGE-DISCONNECTED'
 const REJECTED = 'E-BRIDGE-REJECTED'
 const EXCEL_FAILED = 'E-PATIENTS-EXCEL'
-// revisit-mark 한 번에 받는 열쇠 수(리비짓 양식 파일 줄 수와 같다)
+// revisit-mark · recall-mark 한 번에 받는 열쇠 수(리비짓 양식 파일 줄 수와 같다)
 const MAX_REVISIT_KEYS = 1000
+const RECALL_PREFIX = 'r|'
 // 포트의 end는 화면이 piece를 보내기 전에 이미 떠났다. 이만큼 안 오면 오지 않는 것으로 치고 그 종류를 끝낸다
 const TAKE_WAIT_MS = 60_000
 
@@ -359,7 +361,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     if (views.followup) views = { ...views, followup: withMarks(views.followup, store.marks) }
     if (!views.recall) return
     // 표시가 늘어 기록을 더 뺐으면 줄도 다시 만든다
-    const recall = extraTrimmed > 0 && today ? buildRecall(store.recall, RULES, store.marks, recallPhoneTable, today, trimmed) : withMarks(views.recall, store.marks)
+    const recall = extraTrimmed > 0 && today ? buildRecall(store.recall, RULES, store.marks, recallPhoneTable, today, trimmed) : withRecallMarks(views.recall, store.marks)
     views = { ...views, recall }
   }
 
@@ -687,7 +689,12 @@ export function createHandler(deps: { post(message: unknown): void }) {
   // '리비짓에 넣음'(AC-9606.3·9606.4·9606.6): v|줄 열쇠 여럿을 저장 한 번에 켜거나 끈다(on 참·거짓 같은 길). 하나라도 받을 수 없으면
   // 모두 거절하고 열쇠마다 답한다. mark-many(on: true·s|·l|만, AC-2803.8)는 그대로 두고 새 메시지로 둔다.
   // 저장이 되면 settle이 v|(비트 명단 열쇠 아님)를 보고 views를 다시 보낸다 → 보기 모양의 revisit이 바뀐다(AC-9606.5)
-  function onRevisitMark(m: Record<string, unknown>) {
+  const onRevisitMark = (m: Record<string, unknown>) => markKeys(m, REVISIT_PREFIX)
+
+  // 정기 주사 [완료] · [되돌리기](spec kakao-alimtalk AC-11321.3): r|줄 열쇠 여럿을 같은 길로 켜거나 끈다. 저장되면 views가 다시 가서 표시한 날(contactedOn)이 바뀐다
+  const onRecallMark = (m: Record<string, unknown>) => markKeys(m, RECALL_PREFIX)
+
+  function markKeys(m: Record<string, unknown>, prefix: string) {
     const { keys, on, today: day } = m
     if (!Array.isArray(keys)) return
     const asked: unknown[] = keys
@@ -698,7 +705,7 @@ export function createHandler(deps: { post(message: unknown): void }) {
     }
     if (saveState !== 'loaded') return failAll(storeCode ?? STORE_FAILED)
     if (!unique.length || unique.length > MAX_REVISIT_KEYS || typeof on !== 'boolean' || !isDay(day)) return failAll(REJECTED)
-    if (!unique.every((key) => key.startsWith(REVISIT_PREFIX) && knownKey(key))) return failAll(REJECTED)
+    if (!unique.every((key) => key.startsWith(prefix) && knownKey(key))) return failAll(REJECTED)
     queue.push({ kind: 'marks', keys: unique, on, today: day })
     pump()
   }
@@ -784,6 +791,8 @@ export function createHandler(deps: { post(message: unknown): void }) {
         return onMarkMany(message)
       case 'revisit-mark':
         return onRevisitMark(message)
+      case 'recall-mark':
+        return onRecallMark(message)
       case 'excel':
         return onExcel(message)
       case 'revisit-excel':

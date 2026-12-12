@@ -115,6 +115,8 @@ export type RecallRow = {
   status: string
   evidence: string
   contacted: boolean
+  /** '보냄'으로 표시한 날 YYYY-MM-DD(spec kakao-alimtalk AC-11321.3). 안 했으면 없음 */
+  contactedOn?: string
   revisit?: boolean
 }
 export type RecallCoverage = {
@@ -314,6 +316,8 @@ export type PatientsScreenMessage =
   | { type: 'revisit-excel'; ask: number; tool: 'followup' | 'recall' | 'gcal'; day: string; rows: string[][] }
   // '리비짓에 넣음' 표시(AC-9606.3·9606.6): v|줄 열쇠만. 답은 열쇠마다 marked
   | { type: 'revisit-mark'; keys: string[]; on: boolean; today: string }
+  // 정기 주사 [완료] · [되돌리기](spec kakao-alimtalk AC-11321.3): r|줄 열쇠만, 저장 한 번. today = 누른 날. 답은 열쇠마다 marked
+  | { type: 'recall-mark'; keys: string[]; on: boolean; today: string }
   // 구글 예약 명단(spec revisit-gcal AC-9007.1): 넣을 날짜 day 하루의 예약 줄. 답은 같은 ask의 gcal-view
   | { type: 'gcal-list'; ask: number; day: string; appts: RevisitGcalAppt[] }
 

@@ -52,8 +52,8 @@ function screenReasons(x: unknown): ViewReasons | undefined {
   if (isPatientsSourceReason(recall)) reasons.recall = recall
   return Object.keys(reasons).length ? reasons : undefined
 }
-/** 도구가 Worker에 보내는 것(TASK-11~). 엑셀(excel)·리비짓 칸(revisit-excel·revisit-mark)은 spec patients-excel, 구글 예약 명단(gcal-list)은 spec revisit-gcal */
-export type ToolRequest = Extract<PatientsScreenMessage, { type: 'filter' | 'mark' | 'excel' | 'revisit-excel' | 'revisit-mark' | 'gcal-list' }>
+/** 도구가 Worker에 보내는 것(TASK-11~). 엑셀(excel)·리비짓 칸(revisit-excel·revisit-mark)은 spec patients-excel, 구글 예약 명단(gcal-list)은 spec revisit-gcal, 정기 주사 여러 줄 표시(recall-mark)는 spec kakao-alimtalk */
+export type ToolRequest = Extract<PatientsScreenMessage, { type: 'filter' | 'mark' | 'excel' | 'revisit-excel' | 'revisit-mark' | 'recall-mark' | 'gcal-list' }>
 /** 도구가 Worker에게 받는 것(TASK-11~). excel 답은 [엑셀로 받기]·리비짓 칸이 같은 tool·ask만, gcal-view는 구글 예약 명단이 마지막 ask만 받는다 */
 export type ToolReply = Extract<PatientsWorkerMessage, { type: 'filtered' | 'marked' | 'excel' | 'gcal-view' }>
 
