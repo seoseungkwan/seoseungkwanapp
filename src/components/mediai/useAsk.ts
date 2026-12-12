@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { findByWords } from '@/lib/mediai/rank'
 import { ask as askQuestion, dropQuestion, listSections, readMine } from '@/lib/storage/mediai'
 import { privacyProblem } from '@/lib/worklog/notes'
 import type { Cite, Section } from '@/types/mediai'
@@ -44,9 +45,6 @@ const within = <T>(run: Promise<T>, ms: number) =>
   })
 const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const quietDrop = (id: string) => void dropQuestion(id).catch(() => {})
-
-// TASK-3(lib/mediai/rank)이 합쳐지면 그 findByWords를 가져다 쓴다. 그때까지는 늘 찾지 못한다
-const findByWords = (..._: [question: string, sections: readonly Section[]]): Section[] => []
 
 /** 글자나 숫자가 든 두 글자부터 물을 수 있다(DB도 같다) */
 const askable = (text: string) => Array.from(text).length >= 2 && /[\p{L}\p{N}]/u.test(text)

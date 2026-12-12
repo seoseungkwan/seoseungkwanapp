@@ -101,7 +101,7 @@ export function BookView() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl p-8">
+    <div className="mx-auto w-full max-w-7xl px-6 py-8">
       <div className="grid gap-12">
         <Table
           title="넣은 메뉴얼"

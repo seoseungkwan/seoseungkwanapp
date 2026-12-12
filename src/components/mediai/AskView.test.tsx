@@ -39,6 +39,7 @@ const NOT_FOUND = '맞는 내용을 찾지 못했어요.'
 const FAILED = '물어보지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'
 const PRIVATE = '전화번호나 주민번호가 들어 있어요. 지우고 다시 물어봐 주세요.'
 const STOPPED = '다른 곳에서 새로 물어서 이 질문은 멈췄어요. 다시 물어봐 주세요.'
+const OFF_FOUND = '지금은 AI가 답할 수 없어요. 대신 맞는 메뉴얼 원문을 찾았어요. 오른쪽에서 확인해 주세요.'
 const OFF_NOTHING = '지금은 AI가 답할 수 없어요. 맞는 메뉴얼 원문도 찾지 못했어요.'
 
 const send = vi.mocked(ask)
@@ -356,6 +357,31 @@ describe('AC-13005.5: AI가 답할 수 없을 때', () => {
     expect(flow().textContent).toBe(`${Q_MRI}${OFF_NOTHING}`)
     expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
     expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+  })
+
+  it('AC-13005.5: 글자가 겹치는 꼭지가 있으면 그 원문을 칠 없이 보이고 찾았다고 알린다', async () => {
+    mine.mockResolvedValue(waiting(0, false))
+    await show()
+    await put('환불은 같은 카드로 취소하나요?')
+    expect(flow().textContent).toBe(`환불은 같은 카드로 취소하나요?${OFF_FOUND}찾은 곳 수납과 환불`)
+    expect(papers()).toEqual(['수납과 환불'])
+    expect(paper().textContent).toContain(REFUND.body)
+    expect(marks()).toEqual([])
+    expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+  })
+
+  it('AC-13005.5: 찾을 때 쓰는 원문은 받아 두고, 받은 지 5분이 넘었으면 다시 받는다', async () => {
+    mine.mockResolvedValue(waiting(0, false))
+    await show()
+    await put('환불은 같은 카드로 취소하나요?')
+    await wait(4 * 60_000)
+    await put('카드 환불은 어떻게 하나요?')
+    expect(sections).toHaveBeenCalledTimes(1)
+    await wait(60_000)
+    sections.mockResolvedValue([{ ...REFUND, body: '환불은 데스크에서만 한다.' }, HOURS_1])
+    await put('환불은 같은 카드로 취소하나요?')
+    expect(sections).toHaveBeenCalledTimes(2)
+    expect(paper().textContent).toContain('환불은 데스크에서만 한다.')
   })
 
   it.each([
