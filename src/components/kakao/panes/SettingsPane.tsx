@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
+import { Icon } from '@/components/common/Icon'
 import type { KakaoSettings } from '@/types/kakao'
 import type { KakaoHelper } from '../useKakaoHelper'
+import { ModeCard } from './settings/ModeCard'
+import { SafeCard } from './settings/SafeCard'
+import { SolapiCard } from './settings/SolapiCard'
+import { TimeCard } from './settings/TimeCard'
 
-// 안 탭 '설정'(spec kakao-alimtalk REQ-11307 · REQ-11308, 시안 ?s=set, 원장만) — TASK-12가 채울 빈 틀. 제목 · 안 탭은 KakaoScreen이 그린다.
-// 저장은 lib/storage/kakao(saveKakaoSettings · linkPc · claim(pc, true) · report)를 바로 부르고 새 설정을 onSettings에 준다
+// 안 탭 '설정'(spec kakao-alimtalk REQ-11307 · REQ-11308, 시안 ?s=set, 원장만). 제목 · 안 탭은 KakaoScreen이 그린다.
+// 칸 넷(settings/**)이 저마다 저장하고 저장된 설정을 onSettings에 준다
 export type SettingsPaneProps = {
   settings: KakaoSettings
   /** 시험 문자 글의 {병원명} · {병원전화} */
@@ -15,4 +19,19 @@ export type SettingsPaneProps = {
   refresh(): Promise<void>
 }
 
-export const SettingsPane: (props: SettingsPaneProps) => ReactNode = () => <section aria-label="설정" />
+export function SettingsPane({ settings, clinic, helper, onSettings, refresh }: SettingsPaneProps) {
+  return (
+    <div className="grid gap-4">
+      <ModeCard settings={settings} clinic={clinic} helper={helper} onSettings={onSettings} refresh={refresh} />
+      <TimeCard settings={settings} onSettings={onSettings} />
+      <SolapiCard settings={settings} helper={helper} onSettings={onSettings} />
+      <SafeCard settings={settings} onSettings={onSettings} />
+      <div className="flex items-start gap-2 rounded-control border border-warning/30 bg-warning-soft px-3 py-2 text-small text-ink">
+        <Icon name="lock" className="mt-0.5 shrink-0 text-warning" />
+        <span>
+          환자 휴대폰 번호는 <b className="font-semibold">웹앱 서버에 저장하지 않아요</b>. 접수 PC 도우미가 비트에서 찾아 솔라피로 바로 보내요. 비트에는 아무것도 쓰지 않아요.
+        </span>
+      </div>
+    </div>
+  )
+}
