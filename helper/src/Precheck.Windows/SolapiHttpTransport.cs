@@ -10,7 +10,7 @@ namespace Precheck.Windows;
 /// <summary>
 /// 솔라피 HTTP 한 번(spec kakao-alimtalk AC-11313.2, design.md 3-6): HttpWebRequest, TLS 1.2(1.2 아래는 끔), 넘겨주기는 따라가지 않는다
 /// (3xx는 번호 그대로 돌려주고 SolapiApi가 E-KAKAO-FAILED로 본다), 연결부터 답 글 끝까지 30초.
-/// 보내기 전에 SolapiUrls.IsAllowed로 방법과 주소를 다시 본다: 정해 둔 셋이 아니면 연결하지 않고 E-KAKAO-FAILED.
+/// 보내기 전에 SolapiUrls.IsAllowed로 방법과 주소를 다시 본다: 정해 둔 꼴이 아니면 연결하지 않고 E-KAKAO-FAILED.
 /// 답 번호가 4xx·5xx여도 던지지 않고 돌려준다(번호 → 오류는 SolapiApi). 연결이 안 되거나 끊기거나 30초가 넘으면 E-KAKAO-NET.
 /// 문자 보내기(POST)는 어떤 때도 저절로 다시 나가지 않는다: 연결을 이어 쓰지 않고, 보낸 몸통을 쥐고 있지 않아 .NET이 되풀이할 수 없다.
 /// 열쇠(머리)·보낸 글·받은 글은 어디에도 적지 않고 예외에도 싣지 않는다(번호만).
@@ -20,7 +20,7 @@ public sealed class SolapiHttpTransport : ISolapiTransport
     /// <summary>HTTP 한 번의 가장 긴 시간(연결 · 보내기 · 답 받기 모두).</summary>
     public static readonly TimeSpan MaxTime = SolapiApi.RequestTimeout;
 
-    /// <summary>답 글 한도(솔라피 답은 몇 KB). 넘으면 E-KAKAO-FAILED.</summary>
+    /// <summary>답 글 한도(문구 목록 한 쪽 100개가 가장 크다). 넘으면 E-KAKAO-FAILED.</summary>
     public const int MaxBody = 1024 * 1024;
 
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);

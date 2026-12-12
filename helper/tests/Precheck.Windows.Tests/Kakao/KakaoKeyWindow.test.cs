@@ -221,10 +221,11 @@ public class KakaoKeyWindowTests
         Assert.Equal(DialogResult.None, dialog.DialogResult);
     }
 
-    [Theory(DisplayName = "AC-11313.1 칸이 틀리면(빈 비밀 열쇠·휴대폰 아닌 시험 번호·빈 보내는 번호) 시험 함수를 부르지 않고 `칸 네 개를 모두 바르게` 글")]
+    [Theory(DisplayName = "AC-11313.1 칸이 틀리면(빈 비밀 열쇠·휴대폰 아닌 시험 번호·꼴이 틀린 보내는 번호) 시험 함수를 부르지 않고 칸을 바르게 채워 달라는 글")]
     [InlineData("", "0510001105", "01090001234")]
     [InlineData(Secret, "0510001105", "0517778888")]
-    [InlineData(Secret, "", "01090001234")]
+    [InlineData(Secret, "12", "01090001234")]
+    [InlineData(Secret, "", "")]
     public void InvalidFieldsDoNotCallTest(string secret, string sender, string number)
     {
         var calls = 0;
@@ -259,6 +260,22 @@ public class KakaoKeyWindowTests
         Assert.True(dialog.Result.Saved);
         Assert.Equal(new[] { ApiKey, Secret, Sender, TestNumber }, new[] { dialog.Result.ApiKey, dialog.Result.Secret, dialog.Result.Sender, dialog.Result.Test });
         Assert.Equal(Now, dialog.Result.TestedAt);
+    }
+
+    [Fact(DisplayName = "AC-11323.2 보내는 번호 칸을 비운 채 [시험] · [저장]하면 카톡만 보내는 열쇠(보내는 번호 빈 글)로 saved, 칸 이름과 안내 글이 그것을 알려 준다")]
+    public void SaveWithoutSender()
+    {
+        using var dialog = Fill(Dialog(Ok));
+        dialog.SenderBox.Text = "";
+        Assert.Contains("보내는 번호 (문자까지 보낼 때만)", AllText(dialog));
+        Assert.Contains("카톡만 보낼 열쇠면 보내는 번호를 비워 두세요.", AllText(dialog));
+
+        dialog.RunTest();
+        Assert.True(dialog.Save.Enabled);
+        dialog.SaveKey();
+
+        Assert.True(dialog.Result.Saved);
+        Assert.Equal(new[] { "", TestNumber }, new[] { dialog.Result.Sender, dialog.Result.Test });
     }
 
     [Fact(DisplayName = "AC-11313.1 시험 중에는 `시험 중…`·칸과 단추가 잠기고 10분 시계가 멈추며, 끝나면 다시 열리고 시계가 다시 센다")]

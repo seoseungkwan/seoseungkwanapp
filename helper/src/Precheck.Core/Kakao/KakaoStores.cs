@@ -20,10 +20,10 @@ public sealed class KakaoKey
 
     public string Secret { get; set; } = "";
 
-    /// <summary>보내는 번호(숫자만).</summary>
+    /// <summary>보내는 번호(숫자만). 빈 글이면 카톡만 보내는 열쇠다(AC-11323.2).</summary>
     public string Sender { get; set; } = "";
 
-    /// <summary>시험 번호(숫자만, 휴대폰). 시험판이 문자를 보내는 단 하나의 번호.</summary>
+    /// <summary>시험 번호(숫자만, 휴대폰). 시험판이 문자 · 카톡을 보내는 단 하나의 번호.</summary>
     public string Test { get; set; } = "";
 
     /// <summary>이 PC 표시(16자리 16진수, 열쇠를 처음 저장할 때 만들고 그 뒤로 그대로).</summary>
@@ -56,10 +56,10 @@ public sealed class KakaoKeyStore
 
     public string FilePath => file.FilePath;
 
-    /// <summary>모양이 맞는 열쇠인가. 시험 번호는 휴대폰 꼴만.</summary>
+    /// <summary>모양이 맞는 열쇠인가. 시험 번호는 휴대폰 꼴만, 보내는 번호는 비울 수 있다.</summary>
     public static bool IsValid(KakaoKey? key) =>
         key != null && SolapiAuth.IsKeyText(key.ApiKey, KakaoKeyForm.MaxKey) && SolapiAuth.IsKeyText(key.Secret, KakaoKeyForm.MaxKey)
-        && KakaoPhones.IsSender(key.Sender) && KakaoPhones.IsMobile(key.Test)
+        && KakaoPhones.IsSenderOrNone(key.Sender) && KakaoPhones.IsMobile(key.Test)
         && PcTagShape.IsMatch(key.PcTag ?? "") && TimeShape.IsMatch(key.TestedAt ?? "");
 
     public KakaoKey? Load()

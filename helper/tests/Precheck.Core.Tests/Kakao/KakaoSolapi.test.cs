@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Precheck.Core.Tests.Kakao;
 
-/// <summary>솔라피 요청 — 주소 셋 · 서명 머리 · 남은 돈(spec kakao-alimtalk AC-11313.2, design.md 3-6). 가짜 통로만.</summary>
+/// <summary>솔라피 요청 — 정해 둔 주소 · 서명 머리 · 남은 돈(spec kakao-alimtalk AC-11313.2·11325.4, design.md 3-6·3-8). 가짜 통로만.</summary>
 public class KakaoSolapiTests
 {
     private static readonly SolapiCredentials Key = new SolapiCredentials(KakaoFake.ApiKey, KakaoFake.Secret);
@@ -64,9 +64,9 @@ public class KakaoSolapiTests
         }
     }
 
-    // ── 주소 셋 ────────────────────────────────────────────────
+    // ── 정해 둔 주소 ────────────────────────────────────────────
 
-    [Theory(DisplayName = "AC-11313.2 방법과 주소가 정해 둔 셋과 글자 그대로 같을 때만 보낸다")]
+    [Theory(DisplayName = "AC-11313.2 방법과 주소가 정해 둔 셋(보내기 · 도착 보기 · 남은 돈)과 글자 그대로 같을 때만 보낸다")]
     [InlineData("POST", "https://api.solapi.com/messages/v4/send-many/detail", true)]
     [InlineData("GET", "https://api.solapi.com/messages/v4/list?groupId=G4V2026FAKE&limit=1", true)]
     [InlineData("GET", "https://api.solapi.com/cash/v1/balance", true)]
@@ -92,6 +92,42 @@ public class KakaoSolapiTests
     [InlineData("GET", null, false)]
     [InlineData(null, "https://api.solapi.com/cash/v1/balance", false)]
     public void OnlyThree(string? method, string? url, bool allowed)
+    {
+        Assert.Equal(allowed, SolapiUrls.IsAllowed(method, url));
+    }
+
+    [Theory(DisplayName = "AC-11325.4 채널 · 문구는 정해 둔 꼴의 GET 읽기만 된다: 문구 만들기 · 고치기 · 지우기 · 심사 넣기, 채널 잇기 · 지우기, 충전, 다른 물음은 막힌다")]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/channels?limit=100", true)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?limit=100", true)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?limit=100&startKey=KA01TP_a-1", true)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?templateId=KA01TP_a-1&limit=1", true)]
+    [InlineData("POST", "https://api.solapi.com/kakao/v2/templates", false)]
+    [InlineData("POST", "https://api.solapi.com/kakao/v2/templates?limit=100", false)]
+    [InlineData("PUT", "https://api.solapi.com/kakao/v2/templates/KA01TP_a-1", false)]
+    [InlineData("DELETE", "https://api.solapi.com/kakao/v2/templates/KA01TP_a-1", false)]
+    [InlineData("DELETE", "https://api.solapi.com/kakao/v2/templates?templateId=KA01TP_a-1&limit=1", false)]
+    [InlineData("PUT", "https://api.solapi.com/kakao/v2/templates/KA01TP_a-1/inspection", false)]
+    [InlineData("POST", "https://api.solapi.com/kakao/v2/channels", false)]
+    [InlineData("POST", "https://api.solapi.com/kakao/v2/channels/token", false)]
+    [InlineData("DELETE", "https://api.solapi.com/kakao/v2/channels/KA01PF_a-1", false)]
+    [InlineData("POST", "https://api.solapi.com/cash/v1/balance", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/channels", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/channels?limit=1000", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/channels?limit=100&startKey=KA01PF_a-1", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/channels/KA01PF_a-1", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates/sendable", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?limit=100&startKey=", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?limit=100&startKey=a&isHidden=true", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?limit=100&startKey=a\n", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?templateId=&limit=1", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?templateId=a%2F..&limit=1", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?templateId=a&x=1&limit=1", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/templates?templateId=12345678901234567890123456789012345678901234567890123456789012345&limit=1", false)]
+    [InlineData("GET", "http://api.solapi.com/kakao/v2/templates?limit=100", false)]
+    [InlineData("GET", "https://api.solapi.com.example.test/kakao/v2/templates?limit=100", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v1/templates?limit=100", false)]
+    [InlineData("GET", "https://api.solapi.com/kakao/v2/brand-templates?limit=100", false)]
+    public void TalkAddresses(string method, string url, bool allowed)
     {
         Assert.Equal(allowed, SolapiUrls.IsAllowed(method, url));
     }
