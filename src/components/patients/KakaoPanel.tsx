@@ -118,7 +118,7 @@ export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
   const firstDay = todayInKorea(now)
   const lastDay = addDays(firstDay, MAX_DAYS)
   const when = kakaoWhen(wanted, day, settings, now)
-  const rows = people ? kakaoPick(source, day, people) : []
+  const rows = people ? kakaoPick(source, day, people, now) : []
   const items = kakaoItems(rows, off)
   const blocked = items.length === 0 || day < firstDay
   // 미리 보기: 고른 첫 분. 모두 뺐으면 보낼 수 있는 첫 분
@@ -160,9 +160,10 @@ export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
       // 종류만 있는 오류다. 화면 글은 E-KAKAO-SAVE 하나
     }
     const dueAt = when === 'now' ? at.toISOString() : dueAtOf(day, when, settings)
-    // 만든 줄이 `…에 보냄`이 되게 그날 것을 다시 읽는다. 못 읽으면 방금 보낸 분만 더한다
+    // 만든 줄이 `… 시험 대기` · `… 시험 · 안 나감`이 되게 그날 것을 다시 읽는다. 못 읽으면 방금 보낸 분만 더한다
     const fresh = await listDayPeople(day).catch(() => (added ? { ...people, made: [...people.made, ...items.map(({ chart }) => ({ chart, dueAt }))] } : people))
     setLoaded((prev) => (prev?.day === day ? { day, people: fresh } : prev))
+    setNow(new Date()) // '지금' 줄은 서버가 적은 때가 누른 때보다 조금 늦다
     setResult(added ?? 'failed')
     sending.current = false
     setBusy(false)
@@ -245,7 +246,10 @@ export function KakaoPanel({ today, kakao, ...source }: KakaoPanelProps) {
         <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] items-start gap-6">
           <div className="min-w-0">
             <KakaoPickRows tool={source.tool} rows={rows} off={off} templateNames={{ inj: templateName('inj'), fu: templateName('fu') }} onPick={pick} />
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="mt-4 text-small text-ink-2">
+              <b className="font-semibold text-ink">시험 중이라 환자에게는 아무것도 나가지 않아요.</b> 리비짓 카톡은 지금처럼 그대로 나가요.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
               <button type="button" aria-disabled={blocked ? true : undefined} aria-busy={busy ? true : undefined} className={ds.button.primary} onClick={() => void send()}>
                 <TalkIcon />
                 {sendText(items.length, when, day, settings, now)}

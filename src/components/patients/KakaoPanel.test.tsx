@@ -225,6 +225,30 @@ describe('AC-11317.1 카톡 보내기 칸', () => {
   })
 })
 
+describe('AC-11317.5 시험판은 환자에게 안 나간다', () => {
+  it.each(['rec', 'me'] as const)('AC-11317.5 방식 %s: 보내기 단추 바로 위에 환자에게 나가지 않는다는 글이 있다', async (mode) => {
+    await open(setupOf({ mode }))
+    const note = screen.getByText('시험 중이라 환자에게는 아무것도 나가지 않아요.')
+    expect(note.tagName).toBe('B')
+    expect(note.parentElement!.textContent).toBe('시험 중이라 환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.')
+    expect(note.parentElement!.nextElementSibling!.contains(sendButton())).toBe(true)
+  })
+
+  it('AC-11317.5 [지금]으로 보낸 뒤에도 보냈다고 적지 않는다', async () => {
+    const user = userEvent.setup()
+    await open()
+    answers['rpc/kakao_add_one'] = () => {
+      answers.kakao_msgs = ['3120', '2204', '587'].map((chart) => ({ chart, due_at: '2026-12-14T05:20:00+00:00' }))
+      return { made: 2, appt: 0, again: 0 }
+    }
+    await user.click(button('지금'))
+    await user.click(sendButton())
+    await flush()
+    expect(screen.getAllByText('12월 14일 시험 · 안 나감')).toHaveLength(3)
+    expect(document.body.textContent).not.toContain('에 보냄')
+  })
+})
+
 describe('AC-11317.2 고르기', () => {
   it('AC-11317.2 처음에 모두 골라져 있되 예약 있음 · 이미 보냄 · 휴대폰 아님은 빠져 있다', async () => {
     await open()
@@ -236,7 +260,7 @@ describe('AC-11317.2 고르기', () => {
       ['최유나', false, true],
     ])
     expect(screen.getByText('예약 있음 · 저절로 나가요')).toBeTruthy()
-    expect(screen.getByText('12월 12일에 보냄')).toBeTruthy()
+    expect(screen.getByText('12월 12일 시험 · 안 나감')).toBeTruthy()
     expect(screen.getByText('휴대폰이 아니에요')).toBeTruthy()
   })
 
@@ -306,7 +330,7 @@ describe('AC-11317.3 보내기', () => {
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0)
   })
 
-  it('AC-11317.3 보낸 뒤 그날 줄을 다시 읽어 `{날}에 보냄`이 되고 다시 고를 수 없다', async () => {
+  it('AC-11317.3 보낸 뒤 그날 줄을 다시 읽어 `{날} {시각} 시험 대기`가 되고 다시 고를 수 없다', async () => {
     const user = userEvent.setup()
     await open()
     answers['rpc/kakao_add_one'] = () => {
@@ -316,7 +340,8 @@ describe('AC-11317.3 보내기', () => {
     await user.click(sendButton())
     await flush()
     expect(screen.getByRole('status').textContent).toBe('보낼 카톡에 2명을 넣었어요')
-    expect(screen.getAllByText('12월 14일에 보냄')).toHaveLength(3)
+    expect(screen.getAllByText('12월 14일 20:00 시험 대기')).toHaveLength(3)
+    expect(document.body.textContent).not.toContain('에 보냄')
     expect([box('박민서').checked, box('박민서').disabled]).toEqual([false, true])
     expect(sendButton().getAttribute('aria-disabled')).toBe('true')
     await user.click(sendButton())
@@ -341,7 +366,7 @@ describe('AC-11317.3 보내기', () => {
     }
     await user.click(sendButton())
     await flush()
-    expect(screen.getAllByText('12월 14일에 보냄')).toHaveLength(2)
+    expect(screen.getAllByText('12월 14일 20:00 시험 대기')).toHaveLength(2)
     expect(sendButton().getAttribute('aria-disabled')).toBe('true')
   })
 

@@ -11,7 +11,7 @@ const HEADS = {
   followup: ['받는 분', '휴대폰', '구분', '문구', '원장님이 쓴 말'],
   recall: ['받는 분', '휴대폰', '주사', '문구', '근거'],
 } as const
-const WHY_CHIP: Record<KakaoPickWhy['kind'], string> = { appt: ds.chip.neutral, made: ds.chip.positive, phone: ds.chip.negative, chart: ds.chip.negative }
+const WHY_CHIP: Record<KakaoPickWhy['kind'], string> = { appt: ds.chip.neutral, made: ds.chip.warning, phone: ds.chip.negative, chart: ds.chip.negative }
 
 // 몸 칸: ds.table.td와 같은 크기 · 여백이고 글자색은 줄(tr)이 정한다(보낼 수 없는 줄은 흐리게)
 const CELL = 'h-11 whitespace-nowrap border-b border-line px-3 py-1 first:pl-5 last:pr-5'

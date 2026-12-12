@@ -141,3 +141,11 @@
 - Tests: src/components/calendar/CalendarScreen.test.tsx, src/components/kakao/TalkBubble.test.tsx, src/app/theme.test.ts
 - TDD: required — 예약 판의 사람 열쇠도 DB `kakao_person`처럼 앞자리 0을 뗀다(눌러 둔 보내지 않기가 풀리지 않게). 말풍선 색은 승인된 시안의 카카오 색 셋을 전용 토큰 `talk-*`로 두고 `TalkBubble`만 쓴다
 - 차례: 마무리 검토 뒤, TASK-16 앞
+
+## TASK-18: 환자 탭 '보냄' 글 바로잡기 (시험판은 안 나감)
+- REQ: REQ-11317
+- AC: AC-11317.2, AC-11317.3, AC-11317.5
+- Files: src/lib/patients/kakaoPick.ts, src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.tsx, src/components/patients/rows/KakaoPickRows.test.tsx
+- Tests: src/lib/patients/kakaoPick.test.ts, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.test.tsx
+- TDD: required — 지난 줄은 `시험 · 안 나감`, 앞으로의 줄은 `시험 대기`, 칩은 노랑(초록 아님), 단추 위에 환자에게 안 나간다는 글이 두 방식 모두에 있다. 어디에도 `에 보냄`이 없다
+- 차례: 2026-12-12 운영 뒤 사용자 물음으로 고침

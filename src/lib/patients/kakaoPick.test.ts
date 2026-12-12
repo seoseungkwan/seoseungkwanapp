@@ -41,8 +41,8 @@ const rc = (name: string, chart: string, over: Partial<RecallRow> = {}): RecallR
   contacted: false,
   ...over,
 })
-const followup = (rows: FollowupRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'followup', view: { rows } }, day, people)
-const recall = (rows: RecallRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'recall', view: { rows } }, day, people)
+const followup = (rows: FollowupRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'followup', view: { rows } }, day, people, NOW)
+const recall = (rows: RecallRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'recall', view: { rows } }, day, people, NOW)
 const names = (rows: readonly KakaoPickRow[]) => rows.map((row) => row.name)
 
 describe('AC-11317.4 문구와 칸 글', () => {
@@ -69,7 +69,7 @@ describe('AC-11317.2 그날 오실 분과 까닭', () => {
     expect(names(recall([rc('가상', '1'), rc('다음달', '2', { due: '2027-01-15' })]))).toEqual(['가상'])
   })
 
-  it('AC-11317.2 예약이 있으면 `예약 있음 · 저절로 나가요`, 이미 만든 줄이 있으면 `{날}에 보냄`, 휴대폰이 아니거나 번호가 없으면 `휴대폰이 아니에요`다', () => {
+  it('AC-11317.2 예약이 있으면 `예약 있음 · 저절로 나가요`, 이미 만든 줄이 있으면 `{날} 시험 · 안 나감`, 휴대폰이 아니거나 번호가 없으면 `휴대폰이 아니에요`다', () => {
     const rows = followup(
       [fu('가', '1042'), fu('나', '2204'), fu('다', '3120'), fu('라', '76', { phone: '051-000-1105' }), fu('마', '77', { phone: '' })],
       // 12월 11일 15:10(UTC) = 한국 12월 12일 00:10
@@ -78,10 +78,17 @@ describe('AC-11317.2 그날 오실 분과 까닭', () => {
     expect(rows.map((row) => [row.name, row.why])).toEqual([
       ['가', { kind: 'appt', text: '예약 있음 · 저절로 나가요' }],
       ['나', null],
-      ['다', { kind: 'made', text: '12월 12일에 보냄' }],
+      ['다', { kind: 'made', text: '12월 12일 시험 · 안 나감' }],
       ['라', { kind: 'phone', text: '휴대폰이 아니에요' }],
       ['마', { kind: 'phone', text: '휴대폰이 아니에요' }],
     ])
+  })
+
+  it('AC-11317.2 만든 줄의 보낼 때가 아직이면 `{날} {시각} 시험 대기`다. 어느 때도 보냈다고 적지 않는다(시험판은 환자에게 안 나간다)', () => {
+    const text = (dueAt: string) => followup([fu('가', '1')], { appts: [], made: [{ chart: '1', dueAt }] })[0]!.why?.text
+    expect(text('2026-12-14T11:00:00+00:00')).toBe('12월 14일 20:00 시험 대기')
+    expect(text('2026-12-14T23:00:00+00:00')).toBe('12월 15일 08:00 시험 대기')
+    expect(text(NOW.toISOString())).toBe('12월 14일 시험 · 안 나감')
   })
 
   it('AC-11317.2 까닭이 겹치면 예약 · 보냄 · 휴대폰 차례로 하나만 보인다', () => {
