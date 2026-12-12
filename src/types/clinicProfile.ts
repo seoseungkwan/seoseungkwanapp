@@ -57,3 +57,5 @@ export const STAFF_ID_MAX = 40
 export const LOGO_MAX_BYTES = 1_000_000
 export const LOGO_MAX_SIDE = 1200 // px, 긴 변
 export const CLINIC_LOGO_BUCKET = 'clinic-logos'
+/** 로고를 올리거나 뺐다는 창 안 알림(설정 병원 정보 칸 → 앱 왼쪽 위 로고, spec header-logo AC-12601.5) */
+export const CLINIC_LOGO_CHANGED = 'clinic-logo:changed'

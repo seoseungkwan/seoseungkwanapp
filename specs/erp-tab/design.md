@@ -244,7 +244,9 @@ export const ERP_URL = 'https://erp.minesolution.com/h/closing'
 - 새 화면 글은 시안 글자 그대로. 오류 글은 `lib/errors.ts`
 
 ### 탭 (`shell/menu.ts`)
-`ERP_TAB = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false }`. `SCHEDULE_TAB`과 같은 길: `TabBar` `OWNER_TABS` = 주요 여덟 + 일정 + **ERP 마감** + 공지사항, `currentMenuLabel` 목록, `VIEW_HIDDEN_TABS` 끝에 `/erp`, 데스크는 `DeskGate`가 막음.
+`ERP_TAB = { label: 'ERP 마감', path: '/erp', href: '/erp', ready: true, primary: false }`. `SCHEDULE_TAB`과 같은 길: `TabBar` `OWNER_TABS` = 주요 여덟 + 일정 + **ERP 마감** + 공지사항, `currentMenuLabel` 목록, `VIEW_HIDDEN_TABS` 끝에 `/erp`, 데스크는 탭이 없고 주소로 오면 관리자만일 때는 바깥의 `TabGate`가 `/dashboard`로, 풀려 있으면 `DeskGate`가 막힌 화면으로 막음(AC-11409.2).
+
+'관리자만 보는 탭'(AC-11409.4): `TAB_ACCESS_MENU` = MENU(대시보드 · 설정 뺌)에 `ERP_TAB`을 `/kakao` 바로 다음에 끼운 14개. `adminOnlyTabs` · `isHiddenPath` · `TabBar`(`hidden` 거르기) · `TabGate` · 설정 칸은 이 목록을 그대로 쓰므로 코드는 이 상수만 바꾼다. `ERP_TAB`은 여전히 MENU 밖이다. 저장 함수 `set_tab_access`는 경로 모양만 보므로 SQL은 없다. `/erp` 줄이 없어 올린 뒤 처음엔 관리자만 본다 — 지금 보던 관리자 아닌 원장에게서는 탭이 사라지고, 주 관리자가 체크를 풀어야 다시 보인다(배포 알림에 적는다). multi-admin AC-7706.1 · 7707.3 · 7707.4의 목록 개수는 이 AC가 14개로 덮는다. 의사랑 올리기 칸의 'ERP 마감 탭에는 같은 엑셀을…' 글(`uisarang/texts.ts`)은 그대로 둔다.
 
 ## 8. 오류 번호 (새것)
 | 번호 | 무엇이 | 어떻게 |

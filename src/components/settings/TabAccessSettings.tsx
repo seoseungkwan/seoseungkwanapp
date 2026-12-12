@@ -11,7 +11,7 @@ import { readTabAccess, readTabOwner, saveTabAccess } from '@/lib/storage/tabAcc
 // 설정 맨 아래 '관리자만 보는 탭' 칸 (multi-admin REQ-7707 AC-7707.2~5, design.md '설정 칸'·기본값 24·25, 시안 docs/mockups/multi-admin/settings.html, ADR-042).
 // 주 관리자(admins 내 줄의 is_owner)에게만 보인다. 확인이 거짓이거나 실패하면 칸도 오류 카드도 그리지 않는다(새로 고치면 된다).
 // 칸은 확인·목록 읽기가 둘 다 끝난 뒤 나타난다(읽는 중 글 없음). 체크 = '관리자만'(줄 없는 탭도 체크 — 새로 생긴 탭은 처음엔 관리자만).
-// 저장·알림·실패는 상병 연결표(DxLinks)와 같은 방식이고 번호는 설정 칸 공통 E-SETTINGS-FAILED다. 저장은 12개를 한꺼번에 함수 한 번으로 보낸다.
+// 저장·알림·실패는 상병 연결표(DxLinks)와 같은 방식이고 번호는 설정 칸 공통 E-SETTINGS-FAILED다. 저장은 목록(TAB_ACCESS_MENU 14개)을 한꺼번에 함수 한 번으로 보낸다.
 // 틀·머리는 병원 정보 칸, 목록 틀은 병원 정보 '진료시간' 목록과 같은 클래스다. 몸 안 새 요소에는 폰 전용 모양(max-md 접두사)을 두지 않는다 — 칸 틀의 p-4 하나는 모든 설정 칸이 같이 쓰는 값이다
 
 type Load = 'checking' | 'none' | 'failed' | 'ready'
