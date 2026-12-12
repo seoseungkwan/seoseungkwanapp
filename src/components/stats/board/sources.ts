@@ -201,7 +201,10 @@ export function reportSources(
   period: BoardPeriod,
   own: OwnSources,
 ): BoardSources {
-  if (sameSpan(main.period.range, period.range) && sameSpan(main.period.prev, period.prev)) return main
+  if (sameSpan(main.period.range, period.range) && sameSpan(main.period.prev, period.prev)) {
+    // 비교할 쪽을 골라 그린 기간이면 이름 · 나란히 표시만 이 기간 것으로 바꾼다(보고는 지금 모양 그대로, stats-compare AC-12611.1)
+    return main.period.span === undefined && main.period.vs === undefined ? main : { ...main, period }
+  }
   return {
     ...main,
     period,

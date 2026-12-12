@@ -7,7 +7,7 @@ import type { DateRange } from '@/types/dates'
 import type { BitSectionsView, DoctorLines, RxSplitView, StatsChecks, StatsSunapGroups } from '@/types/stats'
 import { planLoad } from '../loadPlan'
 import { useSavedSnapshot } from '../useSavedSnapshot'
-import { readSpan, type StatsRange } from '../view'
+import { readSpan, type StatsInput, type StatsRange } from '../view'
 import { collectAll, type BaseLack, type BoardBase, type BoardData, type BoardSources } from './collect'
 import { reportSources, spanOf, type OwnSources } from './sources'
 import { boardWithAppts, type BoardAsk } from './useBoardSources'
@@ -123,6 +123,14 @@ export function lackOf(at: { closed: boolean; settled: boolean; has: boolean; fa
   if (!at.settled) return 'reading'
   if (at.has) return null
   return at.source === 'load' && at.far ? 'far' : at.source
+}
+
+/** 비교할 날이 쉰 날인지: 읽은 날 줄이 있으면 환자 수로, 저장이 덮은 날인데 줄이 없으면 쉰 날, 모르면 진료시간 · 12달 날 숫자로 안다 */
+export function closedDay(day: string, input: Pick<StatsInput, 'days' | 'covered'> | null, open: (day: string) => boolean): boolean {
+  const row = input?.days.find((one) => one.day === day)
+  if (row !== undefined) return row.totals.patients === 0
+  const covered = input?.covered.some(({ from, to }) => compareYmd(from, day) <= 0 && compareYmd(day, to) <= 0) === true
+  return covered || !open(day)
 }
 
 /** 그 기간 안 진료한 날 수 */
