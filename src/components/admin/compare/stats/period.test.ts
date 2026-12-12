@@ -229,6 +229,10 @@ describe('AC-12518.1 카드 작은 글에 넣는 달 이름', () => {
   it('AC-12518.1: 지난달 · 지지난달은 오늘 기준이고, 목표 달은 한 달을 볼 때만 그 달이다', () => {
     expect(noteWords(month('2026-09'), TODAY)).toEqual({ last: '11월', before: '10월', goal: '9월', prevName: '앞 달' })
     expect(noteWords({ kind: 'q30d' }, '2027-01-05')).toEqual({ last: '12월', before: '11월', goal: '이번 달', prevName: '지난 30일' })
+    // 날 기간이 딱 끝난 한 달이면 목표도 그 달이다(카드 모으기가 그 달 결과를 낸다)
+    expect(noteWords({ kind: 'q30d' }, '2026-12-01').goal).toBe('11월')
+    expect(noteWords({ kind: 'ytd' }, '2027-02-10').goal).toBe('1월')
+    expect(noteWords({ kind: 'ytd' }, TODAY).goal).toBe('이번 달')
   })
 
   it('AC-12518.1: 앞 기간 이름은 시안 글자 그대로다', () => {

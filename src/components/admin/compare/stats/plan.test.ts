@@ -80,6 +80,14 @@ describe('AC-12507.1 탭마다 그 탭 카드가 쓰는 조각만 읽는다', ()
     }
   })
 
+  it('AC-12507.1: 목표는 다른 기간이면 이번 달, 기간이 딱 끝난 한 달이면 그 달을 읽는다(12월 1일의 최근 30일 · 2월의 올해 누적)', () => {
+    const goalAt = (span: Span, today: string) => rangesOf('summary', span, 'stats_goals', today)
+    expect(goalAt({ kind: 'q30d' }, '2026-12-01')).toEqual(['2026-11-01~2026-11-30'])
+    expect(goalAt({ kind: 'ytd' }, '2027-02-10')).toEqual(['2027-01-01~2027-01-31'])
+    expect(goalAt({ kind: 'q30d' }, '2026-12-02')).toEqual(['2026-12-01~2026-12-31'])
+    expect(goalAt({ kind: 'month', month: '2026-12' }, '2026-12-12')).toEqual(['2026-12-01~2026-12-31'])
+  })
+
   it('AC-12507.1: 날 범위 — 날 숫자 · 매출은 작년 1월 1일 ~ 어제(매출은 해마다), 나머지는 쓰는 기간만', () => {
     expect(rangesOf('summary', M11, 'day_lite')).toEqual(['2025-01-01~2026-12-11'])
     expect(rangesOf('summary', M11, 'sales_days')).toEqual(['2025-01-01~2025-12-31', '2026-01-01~2026-12-11'])

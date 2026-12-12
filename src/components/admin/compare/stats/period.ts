@@ -1,6 +1,6 @@
 import { boardPeriod, monthPeriodKey, wantOf, type PeriodPick } from '@/components/stats/board/periods'
 import { rangeOf, statsRange, type StatsPeriod, type StatsRange } from '@/components/stats/view'
-import { addMonths, monthOf } from '@/lib/analytics/dates'
+import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
 import { lastMonthEnd, ringMonths, ytdRange } from '@/lib/snapshot/keys'
 import type { DateRange } from '@/types/dates'
 import type { SnapshotWant } from '@/types/snapshot'
@@ -86,6 +86,17 @@ export function oldTablesMonth(span: Span, today: string): { month: string; fixe
   return span.kind === 'month' ? { month: span.month, fixed: false } : { month: addMonths(monthOf(today), -1), fixed: true }
 }
 
+/**
+ * 목표(c85)를 보는 달: 고른 기간이 딱 끝난 한 달이면 그 달(최근 30일 · 올해 누적이 한 달과 겹치는 날도), 다른 기간이면 오늘이 든 달.
+ * 통계 탭 모으기(collect/summary.ts finishedMonth)가 그 달 결과를 내는 규칙과 같다(design.md §6-6)
+ */
+export function goalMonth(span: Span, today: string): string {
+  const { from, to } = comparePeriod(span, today).range
+  const month = monthOf(from)
+  const whole = monthRange(month)
+  return from === whole.from && to === whole.to && to < today ? month : monthOf(today)
+}
+
 /** 카드 작은 글에 넣는 말: 지난달 · 지지난달(오늘 기준), 목표를 보는 달, 앞 기간 이름 */
 export function noteWords(span: Span, today: string): NoteWords {
   const now = monthOf(today)
@@ -93,7 +104,7 @@ export function noteWords(span: Span, today: string): NoteWords {
   return {
     last: name(addMonths(now, -1)),
     before: name(addMonths(now, -2)),
-    goal: span.kind === 'month' ? name(span.month) : '이번 달',
+    goal: span.kind === 'month' || goalMonth(span, today) !== now ? name(goalMonth(span, today)) : '이번 달',
     prevName: span.kind === 'month' ? '앞 달' : comparePeriod(span, today).prevName,
   }
 }

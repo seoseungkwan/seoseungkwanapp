@@ -5,7 +5,7 @@ import type { CompareRowKind, SnapshotPartName } from '@/lib/storage/compareRows
 import type { DateRange } from '@/types/dates'
 import type { SnapshotKey } from '@/types/snapshot'
 import type { BoardTabId } from '@/types/statsBoard'
-import { comparePeriod, compareRange, compareWant, type Span } from './period'
+import { comparePeriod, compareRange, compareWant, goalMonth, type Span } from './period'
 
 // 의원 비교 '통계 나란히 보기' — 탭마다 읽을 것 목록(spec compare-all design.md §5). 순수 함수다(네트워크 없음).
 // 읽기 하나 = 기억 열쇠 하나(id): 저장본은 '기간 열쇠 · 조각 하나', 나머지는 '함수 · 종류 · 날 범위'. 같은 뜻의 읽기는 탭 · 기간이 달라도 id가 같아야
@@ -58,11 +58,6 @@ function yearChunks(range: DateRange): DateRange[] {
 }
 
 const monthsTo = (month: string, n: number, to: string): DateRange => ({ from: monthRange(addMonths(month, 1 - n)).from, to })
-
-/** 목표를 보는 달: 고른 달이 끝난 달이면 그 달, 다른 기간이면 오늘이 든 달(design.md §6-6) */
-export function goalMonth(span: Span, today: string): string {
-  return span.kind === 'month' && monthRange(span.month).to < today ? span.month : monthOf(today)
-}
 
 /** 처방 한 건 값 흐름(c9)이 보는 코드 매출 달: 매출 끝 날이 든 달까지 열두 달 */
 const priceSpan = (lastDay: string) => monthsTo(monthOf(lastDay), PRICE_MONTHS, lastDay)

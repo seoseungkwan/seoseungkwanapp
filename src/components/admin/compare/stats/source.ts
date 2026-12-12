@@ -25,8 +25,8 @@ import type { SavedSnapshotRow } from '@/types/snapshot'
 import { DEFAULT_PAY_ITEMS, EMPLOYMENTS, INCENTIVE_METHODS, SAT_ROTATIONS, STAFF_JOBS, type DayChange, type IncentiveEntry, type Leave, type PayItem, type PayLine, type StaffMember, type WeekPlan } from '@/types/staff'
 import type { AdCost, DoctorGoal, GroupGoal } from '@/types/statsBoard'
 import { SUNAP_TOTAL_KEYS } from '@/types/sunap'
-import { comparePeriod, compareRange, compareWant, type Span } from './period'
-import { goalMonth, type ReadStep } from './plan'
+import { comparePeriod, compareRange, compareWant, goalMonth, type Span } from './period'
+import type { ReadStep } from './plan'
 import type { CompareHospital, CompareSource, HospitalState, RxPickRow } from './types'
 
 // 의원 하나의 읽은 줄 → 통계 탭 자료(spec compare-all design.md §6). 순수 모듈이다(네트워크 없음).
