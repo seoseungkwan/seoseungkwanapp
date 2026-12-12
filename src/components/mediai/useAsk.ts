@@ -107,7 +107,8 @@ export function useAsk(onPower: (on: boolean) => void) {
   async function ask(text: string, top: string | null) {
     const question = text.trim()
     if (!askable(question)) return
-    if (privacyProblem(question)) {
+    // 자주 묻는 것은 관리자가 넣은 제목이라 병원 전화번호가 있어도 묻는다
+    if (top === null && privacyProblem(question)) {
       setPrivate(true)
       return
     }
@@ -127,7 +128,7 @@ export function useAsk(onPower: (on: boolean) => void) {
     }
     show({})
 
-    const sending = askQuestion(question)
+    const sending = askQuestion(question, top !== null)
     const sent = await within(
       sending.then(
         (value) => ({ value, error: null }),

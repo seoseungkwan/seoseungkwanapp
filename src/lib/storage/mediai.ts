@@ -42,6 +42,7 @@ const PAGE_ROWS = 1000 // Supabase 답은 한 번에 1,000줄까지
 const INDEX_PAGE = 200 // mediai_index 한 쪽
 const DAY_LIMIT = 'P0429' // mediai_ask: 한 사람이 하루 200번
 const DENIED = '42501'
+const REFUSED = '22023' // 값의 모양이 틀림
 
 const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isFilled = (v: unknown): v is string => typeof v === 'string' && v !== ''
@@ -51,8 +52,11 @@ const isVerdictKind = (v: unknown): v is VerdictKind => v === 'answer' || v === 
 
 // ── 부르기 ──────────────────────────────────────────────
 
-/** 연결 실패 · 거절 · 예외를 모두 정해 둔 번호 하나로. login이면(AI 컴퓨터 창) 거부와 401은 '로그인이 풀렸어요'다 */
-async function send(run: () => PromiseLike<Reply>, code: MediaiErrorCode, login = false): Promise<unknown> {
+/**
+ * 연결 실패 · 거절 · 예외를 모두 정해 둔 번호 하나로. computer이면(AI 컴퓨터 창) 거부와 401은 '로그인이 풀렸어요'이고,
+ * 모양이 틀려 거절된 저장은 다시 보내도 같으므로 보낸 것으로 친다(같은 답을 되풀이하면 다른 질문이 밀린다)
+ */
+async function send(run: () => PromiseLike<Reply>, code: MediaiErrorCode, computer = false): Promise<unknown> {
   let reply: Reply
   try {
     reply = await run()
@@ -62,10 +66,11 @@ async function send(run: () => PromiseLike<Reply>, code: MediaiErrorCode, login 
   if (!reply.error) return reply.data
   const reason = isRecord(reply.error) ? reply.error.code : undefined
   if (reason === DAY_LIMIT) throw new MediaiError('E-MEDIAI-LIMIT')
-  throw new MediaiError(login && (reason === DENIED || reply.status === 401) ? 'E-MEDIAI-LOGIN' : code)
+  if (computer && code === 'E-MEDIAI-SAVE' && reason === REFUSED) return null
+  throw new MediaiError(computer && (reason === DENIED || reply.status === 401) ? 'E-MEDIAI-LOGIN' : code)
 }
 
-const call = (fn: string, args: Rec, code: MediaiErrorCode, login = false) => send(() => supabaseBrowser().rpc(fn, args), code, login)
+const call = (fn: string, args: Rec, code: MediaiErrorCode, computer = false) => send(() => supabaseBrowser().rpc(fn, args), code, computer)
 
 /** 목록을 주는 함수. 틀린 줄은 버리고, 목록이 아니면 실패 */
 async function callList<T>(fn: string, toRow: (row: unknown) => T | null): Promise<T[]> {
@@ -143,11 +148,11 @@ function toIndexed(v: unknown): IndexedSection | null {
 
 // ── 묻는 사람 ─────────────────────────────────────────────
 
-/** 질문 보내기. 2~300자가 아니거나 개인정보 모양이면 보내지 않고 E-MEDIAI-ASK, 하루 한도는 E-MEDIAI-LIMIT */
-export async function ask(text: string): Promise<{ id: string; ahead: number }> {
+/** 질문 보내기. 2~300자가 아니거나 개인정보 모양이면(관리자가 넣은 제목 fromTitle은 안 봄) 보내지 않고 E-MEDIAI-ASK, 하루 한도는 E-MEDIAI-LIMIT */
+export async function ask(text: string, fromTitle = false): Promise<{ id: string; ahead: number }> {
   const question = text.trim()
   const length = [...question].length // DB char_length처럼 코드포인트로 센다
-  if (length < 2 || length > 300 || privacyProblem(question)) throw new MediaiError('E-MEDIAI-ASK')
+  if (length < 2 || length > 300 || (!fromTitle && privacyProblem(question))) throw new MediaiError('E-MEDIAI-ASK')
   const data = await call('mediai_ask', { p_text: question }, 'E-MEDIAI-ASK')
   if (!isRecord(data) || !isFilled(data.id) || !isCount(data.ahead)) throw new MediaiError('E-MEDIAI-ASK')
   return { id: data.id, ahead: data.ahead }

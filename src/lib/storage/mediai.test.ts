@@ -131,7 +131,7 @@ function always(reply: Reply) {
 
 describe('AC-13001.2 실패는 번호 하나로만', () => {
   it.each([...SCREEN, ...COMPUTER])('AC-13001.2: %s 실패는 정해 둔 번호이고 Supabase 글 · 입력값을 옮기지 않는다', async (_name, run, code) => {
-    always(failure('22023'))
+    always(failure('XX000'))
     expect(await codeOf(run)).toBe(code)
     always({ ...failure(''), status: 0 }) // 연결 실패(postgrest-js는 status 0으로 돌려준다)
     expect(await codeOf(run)).toBe(code)
@@ -182,6 +182,13 @@ describe('AC-13001.3 ask', () => {
       expect(await codeOf(() => ask(text)), text.slice(0, 20)).toBe('E-MEDIAI-ASK')
     }
     expect(calls).toEqual([])
+  })
+
+  it('AC-13005.6: 자주 묻는 것(관리자가 넣은 제목)은 전화번호 모양이 있어도 보낸다. 길이는 그대로 본다', async () => {
+    const calls = fake({ 'rpc:mediai_ask': { data: { id: Q_ID, ahead: 0 } } })
+    expect(await ask('대표번호 02-000-0000 안내', true)).toEqual({ id: Q_ID, ahead: 0 })
+    expect(await codeOf(() => ask('가', true))).toBe('E-MEDIAI-ASK')
+    expect(calls).toHaveLength(1)
   })
 
   it('AC-13001.3: 답 모양이 틀리면 실패다', async () => {
@@ -368,6 +375,20 @@ describe('AC-13001.5 AC-13001.6 computerStore', () => {
     const calls = fake({})
     await computerStore().answer(Q_ID, { ...VERDICT, cites: [{ ...VERDICT.cites[0], extra: 1 } as Verdict['cites'][number]] })
     expect(argsOf(calls)).toEqual({ p_id: Q_ID, p_kind: 'answer', p_answer: VERDICT.answer, p_cites: VERDICT.cites })
+  })
+
+  it('AC-13004.2: 모양 문제로 거절된 답과 찾기 값(22023)은 다시 보내도 같으므로 보낸 것으로 친다. 끊긴 것은 실패다', async () => {
+    const store = computerStore()
+    const saves = [() => store.answer(Q_ID, VERDICT), () => store.setVecs([{ id: S_1, vec: 'AAAA' }])]
+    for (const save of saves) {
+      always(failure('22023', 400))
+      await expect(save()).resolves.toBeUndefined()
+      always({ ...failure(''), status: 0 })
+      expect(await codeOf(save)).toBe('E-MEDIAI-SAVE')
+    }
+    always(failure('22023', 400))
+    expect(await codeOf(() => store.next(true))).toBe('E-MEDIAI-READ')
+    expect(await codeOf(() => store.index())).toBe('E-MEDIAI-READ')
   })
 
   it('AC-13001.8: index는 200개씩 끝까지 받고 찾기 값(base64)을 int8로 푼다. 없거나 못 푸는 값은 null이다', async () => {

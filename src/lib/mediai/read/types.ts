@@ -18,6 +18,9 @@ export class ReadError extends Error {
   }
 }
 
+/** 파일 크기 한도(AC-13002.4) */
+export const FILE_MAX = 20 * 1024 * 1024
+
 /** 꼭지 1,000개(제목 120자 + 본문 500자)에 담기지 않을 만큼 긴 글은 나누기 전에 멈춘다 */
 const TEXT_MAX = 620_000
 

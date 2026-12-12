@@ -1,9 +1,11 @@
+import type { SectionDraft } from '@/types/mediai'
+import { splitSections } from '../split'
 import { docxMain, readDocx } from './docx'
 import { cfbEntry, readHwp, type Cfb } from './hwp'
 import { isHwpx, readHwpx } from './hwpx'
 import { loadPdf, readPdf } from './pdf'
 import { readTxt } from './txt'
-import { ReadError, type Block } from './types'
+import { FILE_MAX, ReadError, type Block } from './types'
 import { readXlsx, repack } from './xlsx'
 import { openZip } from './xml'
 
@@ -12,14 +14,20 @@ import { openZip } from './xml'
 
 export { ReadError, type Block, type ReadProblem } from './types'
 
-export const FILE_MAX = 20 * 1024 * 1024
-
 const CFB_HEAD = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
 const startsWith = (bytes: Uint8Array, head: readonly number[]) => head.every((b, i) => bytes[i] === b)
 const isPdf = (bytes: Uint8Array) => {
   // 머리 글은 첫 1,024바이트 안 어디에나 올 수 있다
   for (let i = 0; i < Math.min(bytes.length - 4, 1024); i++) if (startsWith(bytes.subarray(i, i + 5), [0x25, 0x50, 0x44, 0x46, 0x2d])) return true
   return false
+}
+
+/** 파일 하나 → 꼭지. 첫 제목 앞 글의 제목은 파일 이름에서 끝 꼬리를 뺀 것이다 */
+export async function readSections(file: File): Promise<SectionDraft[]> {
+  const name = file.name.normalize('NFC')
+  const sections = splitSections(await readBlocks(name, new Uint8Array(await file.arrayBuffer())), name.replace(/\.[^.]+$/, '') || name)
+  if (sections.length === 0) throw new ReadError('empty')
+  return sections
 }
 
 /** 종류는 파일의 머리 바이트로 본다. 이름은 글 파일인지 가릴 때만 쓴다 */

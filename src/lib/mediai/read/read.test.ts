@@ -375,6 +375,11 @@ describe('AC-13002.4 읽지 못하는 파일은 까닭 하나로 멈춘다', () 
     expect(await problem('a.docx', zip({ ...body, 'word/document.xml': body['word/document.xml'].replace('</w:body></w:document>', '') }))).toBe('kind')
     const hwpxBody = hwpxFiles([hp(ht('글')) + '<hp:p><hp:run>'])
     expect(await problem('a.hwpx', zip(hwpxBody))).toBe('kind')
+    // 개요 단계가 터무니없이 커도 멈추거나 기억을 다 쓰지 않는다
+    const files = hwpxFiles([hp(ht('접수'), 1) + hp(ht('가.'))])
+    const deep = files['Contents/header.xml'].replace('type="OUTLINE" idRef="0" level="0"', 'type="OUTLINE" idRef="0" level="900000000"')
+    expect(deep).toContain('level="900000000"')
+    expect(await read('a.hwpx', zip({ ...files, 'Contents/header.xml': deep }))).toEqual(['head|접수', 'para|가.'])
     // 눌러 담은 글의 한 바이트가 바뀜
     const broken = zip({ ...body, 'word/document.xml': body['word/document.xml'].replace('글', '가나다라마바사아자차카타파하'.repeat(40)) })
     const at = broken.findIndex((_, i) => String.fromCharCode(...broken.subarray(i, i + 17)) === 'word/document.xml')

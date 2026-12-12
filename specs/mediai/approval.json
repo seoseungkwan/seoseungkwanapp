@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mediai",
-  "approved_at": "2026-12-12T22:18:58Z",
+  "approved_at": "2026-12-12T22:30:13Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "e38a1a430fd505e4408bb6f0b5b2e06845d6cb8bebe1b2dfbc1177188dc829e0",
+  "spec_sha256": "3bd089c9fdc2d46dc6fc11d34efba6306af80de229fbbdd719f71ead05e78ba5",
   "scope": [
     "docs/ARCHITECTURE.md",
     "next.config.ts",

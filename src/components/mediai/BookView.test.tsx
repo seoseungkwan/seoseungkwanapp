@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readBlocks, ReadError, type ReadProblem } from '@/lib/mediai/read'
+import { readSections, ReadError, type ReadProblem } from '@/lib/mediai/read'
+import { readManual } from '@/lib/mediai/read/client'
 import { closeLeft, dropDoc, listDocs, listLeft, listNotes, MediaiError, putDoc, saveNote, writeAnswer } from '@/lib/storage/mediai'
-import type { DocRow, LeftRow, NoteRow } from '@/types/mediai'
+import type { DocRow, LeftRow, NoteRow, SectionDraft } from '@/types/mediai'
 import { BookView } from './BookView'
 
 // 메뉴얼 관리 화면(specs/mediai REQ-13006, design.md 7절 BookView, 시안 docs/mockups/mediai/index.html ?s=book).
-// 저장 함수(lib/storage/mediai)는 흉내다. 파일 읽기는 진짜 lib/mediai/read를 쓰고 늦거나 실패할 때만 바꿔 낀다.
+// 저장 함수(lib/storage/mediai)는 흉내다. 파일 읽기는 Worker 없이 진짜 lib/mediai/read를 바로 부르고 늦거나 실패할 때만 바꿔 낀다.
 // 메뉴얼 · 병원 · 질문은 모두 지어낸 것이다
 
 vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
@@ -21,10 +22,7 @@ vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
   closeLeft: vi.fn(),
   saveNote: vi.fn(),
 }))
-vi.mock('@/lib/mediai/read', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/lib/mediai/read')>()
-  return { ...real, readBlocks: vi.fn(real.readBlocks) }
-})
+vi.mock('@/lib/mediai/read/client', () => ({ readManual: vi.fn() }))
 
 const DESK: DocRow = { id: 'd1', name: '데스크 업무 메뉴얼.hwp', kind: 'file', count: 42, ready: 42, createdAt: '2026-12-11T16:00:00Z' }
 const RULES: DocRow = { id: 'd2', name: '직원 규정.pdf', kind: 'file', count: 25, ready: 9, createdAt: '2026-12-12T03:00:00Z' }
@@ -40,7 +38,10 @@ const READING = '읽는 중이에요'
 
 const docs = vi.mocked(listDocs)
 const left = vi.mocked(listLeft)
-const reader = vi.mocked(readBlocks)
+const reader = vi.mocked(readManual)
+const stop = vi.fn()
+/** 다음 한 번만 이 결과를 준다 */
+const readOnce = (read: () => Promise<SectionDraft[]>) => reader.mockImplementationOnce(() => ({ done: read(), stop }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -79,6 +80,7 @@ function put(file: File) {
 }
 
 beforeEach(() => {
+  reader.mockImplementation((file) => ({ done: readSections(file), stop }))
   docs.mockResolvedValue([DESK, RULES, NOTE])
   left.mockResolvedValue([MRI, PARK])
   vi.mocked(listNotes).mockResolvedValue([N1, N2])
@@ -182,26 +184,29 @@ describe('AC-13006.2: 메뉴얼 넣기', () => {
 
   it('AC-13006.2: 읽는 동안 읽는 중이에요를 보이고 [넣기]가 없으며, [취소]로 닫을 수 있다', async () => {
     const slow = deferred<never>()
-    reader.mockReturnValueOnce(slow.promise)
+    readOnce(() => slow.promise)
     await open()
     put(textFile('느린 파일.txt', MANUAL))
     expect(within(dialog()).getByRole('status').textContent).toBe(READING)
     expect(within(dialog()).queryByRole('button', { name: '넣기' })).toBeNull()
+    expect(stop).not.toHaveBeenCalled()
     fireEvent.click(inDialog('취소'))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(button('메뉴얼 넣기'))
+    // 돌던 읽기도 끊는다(깨진 파일은 끝없이 돌 수 있다)
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
   it('AC-13006.2: 닫은 뒤 다른 파일을 고르면 앞 파일의 늦은 결과는 버린다', async () => {
-    const slow = deferred<Awaited<ReturnType<typeof readBlocks>>>()
-    reader.mockReturnValueOnce(slow.promise)
+    const slow = deferred<SectionDraft[]>()
+    readOnce(() => slow.promise)
     await open()
     put(textFile('느린 파일.txt', MANUAL))
     await waitFor(() => expect(reader).toHaveBeenCalledTimes(1))
     fireEvent.click(inDialog('취소'))
     put(textFile('접수 안내.txt', MANUAL))
     await within(dialog()).findByText(/꼭지 2개를/)
-    await act(async () => slow.resolve([{ kind: 'para', text: '느린 파일의 글' }]))
+    await act(async () => slow.resolve([{ title: '느린 파일', body: '느린 파일의 글' }]))
     expect(within(dialog()).queryByText(/느린/)).toBeNull()
     expect(within(dialog()).getAllByRole('listitem')).toHaveLength(2)
   })
@@ -215,7 +220,7 @@ describe('AC-13006.2: 메뉴얼 넣기', () => {
     ['big', '파일이 너무 커요. 20MB까지 넣을 수 있어요.'],
     ['long', '내용이 너무 많아요. 파일을 나눠 넣어 주세요.'],
   ])('AC-13006.2: 읽지 못한 까닭 %s — 글을 보이고 [넣기]가 없다', async (problem, text) => {
-    reader.mockRejectedValueOnce(new ReadError(problem))
+    readOnce(() => Promise.reject(new ReadError(problem)))
     await open()
     put(textFile('안내.txt', MANUAL))
     expect((await within(dialog()).findByRole('alert')).textContent).toBe(text)
@@ -223,17 +228,8 @@ describe('AC-13006.2: 메뉴얼 넣기', () => {
     expect(inDialog('취소')).toBeTruthy()
   })
 
-  it('AC-13006.2: 20MB를 넘는 파일은 열어 보지 않고 멈춘다', async () => {
-    const big = textFile('큰 파일.txt', MANUAL)
-    Object.defineProperty(big, 'size', { value: 20 * 1024 * 1024 + 1 })
-    await open()
-    put(big)
-    expect((await within(dialog()).findByRole('alert')).textContent).toBe('파일이 너무 커요. 20MB까지 넣을 수 있어요.')
-    expect(reader).not.toHaveBeenCalled()
-  })
-
   it('AC-13006.6: 읽는 부품을 못 받으면(인터넷 끊김) 불러오지 못했어요를 보이고, [다시 불러오기]가 같은 파일을 다시 읽는다', async () => {
-    reader.mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'))
+    readOnce(() => Promise.reject(new Error('부품을 못 받음')))
     await open()
     put(textFile('접수 안내.txt', MANUAL))
     expect((await within(dialog()).findByRole('alert')).textContent).toBe(READ_FAILED)

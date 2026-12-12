@@ -66,7 +66,7 @@ function readHead(xml: string): Head {
     else if (name === 'hh:style') head.styles.set(id, { name: attrs('name') ?? '', shape: attrs('paraPrIDRef') ?? '' })
     else if (name === 'hh:paraPr') {
       x.each((part, a) => {
-        if (part === 'hh:heading') head.shapes.set(id, { type: a('type') ?? 'NONE', id: a('idRef') ?? '', level: Number(a('level')) || 0 })
+        if (part === 'hh:heading') head.shapes.set(id, { type: a('type') ?? 'NONE', id: a('idRef') ?? '', level: Math.min(Math.max(Math.trunc(Number(a('level'))) || 0, 0), 9) })
       })
     } else x.each(visit)
   }

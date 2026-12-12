@@ -132,7 +132,7 @@ describe('AC-13005.2: 묻고 답 받기', () => {
   it('AC-13005.2: 1.5초마다 보다가 답이 오면 멈추고 질문 · 답 · 찾은 곳 · 원문(근거 문장만 칠함)을 보인다', async () => {
     await show()
     await put(`  ${Q}  `)
-    expect(send.mock.calls).toEqual([[Q]])
+    expect(send.mock.calls).toEqual([[Q, false]])
     expect(box().value).toBe('')
     expect(flow().textContent).toBe(`${Q}${LOOKING}`)
     expect(paper().textContent).toBe('메뉴얼 원문')
@@ -424,12 +424,23 @@ describe('AC-13005.6: 자주 묻는 것', () => {
     fireEvent.change(box(), { target: { value: '적던 글' } })
     fireEvent.click(button('진료 시간'))
     await flush()
-    expect(send).toHaveBeenCalledWith('진료 시간')
+    expect(send).toHaveBeenCalledWith('진료 시간', true)
     expect(button('진료 시간').getAttribute('aria-pressed')).toBe('true')
     expect(button('수납과 환불').getAttribute('aria-pressed')).toBe('false')
     expect(box().value).toBe('적던 글')
     await put(Q)
+    expect(send).toHaveBeenLastCalledWith(Q, false)
     expect(button('진료 시간').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('AC-13005.6: 관리자가 넣은 제목에 병원 전화번호가 있어도 묻는다', async () => {
+    const title = '대표번호 02-000-0000 안내'
+    vi.mocked(topTitles).mockResolvedValue([{ id: 's1', title }])
+    await show()
+    fireEvent.click(button(title))
+    await flush()
+    expect(send).toHaveBeenCalledWith(title, true)
+    expect(screen.queryByText(PRIVATE)).toBeNull()
   })
 })
 

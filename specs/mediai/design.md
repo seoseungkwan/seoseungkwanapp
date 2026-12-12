@@ -134,12 +134,12 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
 - 속도: 이 PC에서 읽기가 1초에 45토큰쯤이라 넣는 글이 길면 답이 1분 가까이 늦는다. 그래서 꼭지 500자 · 합 1,000자로 묶는다. 시험 메뉴얼에는 500자를 채운 꼭지도 넣어 시간을 잰다.
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
-- 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답 적기가 모양 문제로 거절되면(`E-MEDIAI-SAVE`) 같은 답을 되풀이하지 않고 그 질문을 버린다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
+- 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답이나 찾기 값이 모양 문제로 거절되면(SQL 22023) 다시 보내도 같으므로 저장 함수가 보낸 것으로 쳐서 같은 것을 되풀이하지 않는다(물은 사람에게는 AC-13005.5 길로 원문이 보인다). 인터넷이 끊긴 것은 다시 보낸다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
 
 ## 6. 저장 함수 (`lib/storage/mediai.ts`)
 `MediaiError(code)` 하나로 바꾼다. 번호: `E-MEDIAI-ASK` `E-MEDIAI-LIMIT` `E-MEDIAI-READ` `E-MEDIAI-SAVE` `E-MEDIAI-LOGIN`(글은 requirements '화면 글자', `lib/errors.ts` · `types/errors.ts`).
 ```ts
-ask(text): Promise<{ id: string; ahead: number }>
+ask(text, fromTitle = false): Promise<{ id: string; ahead: number }>  // 자주 묻는 것(관리자가 넣은 제목)은 개인정보 모양을 보지 않는다
 readMine(id): Promise<Mine | null>
 dropQuestion(id): Promise<void>
 leaveQuestion(id): Promise<void>
