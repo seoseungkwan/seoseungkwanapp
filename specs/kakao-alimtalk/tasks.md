@@ -3,7 +3,7 @@
 > 형식: `## TASK-n: 제목` 아래에 `- REQ:`, `- AC:`, `- Files:`(수정 범위, glob 허용), `- Tests:`, `- TDD: required|exempt`, `- 차례:`.
 > 승인되면 Files/Tests 에 적힌 경로만 수정할 수 있다. 작업 하나는 한 모듈·한 레이어만 다룬다(TASK-6만 명령 표·판이 도우미·웹 시험에 함께 걸려 한 TASK다).
 >
-> **할 순서**: Phase 1(TASK-1~5, 나란히) → Phase 2(TASK-6·7·8, 나란히) → Phase 3(TASK-9·10, 나란히) → Phase 4(TASK-11~15, 나란히) → 도우미 릴리스 뒤 Phase 5(TASK-16). 같은 Phase 안에서는 파일이 겹치지 않는다.
+> **할 순서**: Phase 1(TASK-1~5, 나란히) → Phase 2(TASK-6·7·8, 나란히) → Phase 3(TASK-9·10, 나란히) → Phase 4(TASK-11~15, 나란히) → 도우미 릴리스 뒤 Phase 5(TASK-16) → 3차(TASK-20·21·24 나란히 → 22 → 23). 같은 Phase 안에서는 파일이 겹치지 않는다.
 > 시험 자료는 모두 지어낸 값, 진짜 비트·솔라피에 붙지 않는다. 화면은 PC 모양만. 일꾼은 SQL을 실행하지 않고(사용자가 붙임) 열쇠를 보지 않는다. 전체 시험은 다 합친 뒤 한 번.
 
 ## TASK-1: ADR-075 · CLAUDE.md 예외 줄
@@ -157,3 +157,43 @@
 - Tests: src/lib/kakao/view.test.ts, src/lib/storage/kakao.test.ts, src/components/kakao/useKakao.test.ts, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/kakao/panes/DayPick.test.tsx
 - TDD: required — 시안 `?s=wait|waitday|waitnone` 글 그대로, 처음 날이 저절로 넘어감, 먼 날 읽기 · 실패 · 늦은 답, 지난 날은 고를 수 없음
 - 차례: TASK-18 뒤
+
+## TASK-20: 3차 DB · 저장 층 · 셈 ('지난 예정일 안내' 문구 · 지난 예정일 줄 만들기)
+- REQ: REQ-11301, REQ-11302, REQ-11305, REQ-11319, REQ-11321
+- AC: AC-11301.4, AC-11302.9, AC-11305.1, AC-11319.2, AC-11321.5, AC-11321.6
+- Files: supabase/migrations/20261212120000_kakao_late.sql, supabase/kakaoLate.rls.test.ts, supabase/kakao.rls.test.ts, src/lib/storage/kakao.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/template.ts, src/lib/kakao/template.test.ts, src/lib/kakao/when.ts, src/lib/kakao/when.test.ts, src/lib/kakao/view.ts, src/lib/kakao/view.test.ts, src/components/kakao/panes/settings/model.ts, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/SettingsPane.test.tsx
+- Tests: supabase/kakaoLate.rls.test.ts, src/lib/storage/kakao.test.ts, src/lib/kakao/template.test.ts, src/lib/kakao/when.test.ts, src/lib/kakao/view.test.ts, src/components/kakao/panes/TemplatePane.test.tsx
+- TDD: required — design.md 3-7. 앞 migration 모두 → 이 파일 → 한 번 더. 이미 켠 의원의 고친 문구가 그대로, 문구 20개인 의원에서도 파일이 실패하지 않음, 지난 예정일 줄이 보낼 날 표에 보임
+- 차례: 3차 Phase 1
+
+## TASK-21: 3차 Worker — 정기 주사 여러 줄 한 번에 표시 · 표시한 날
+- REQ: REQ-11321
+- AC: AC-11321.3
+- Files: src/types/patients.ts, src/workers/patients/handler.ts, src/workers/patients/handler.test.ts, src/workers/patients/jobs.ts, src/workers/patients/jobs.test.ts, src/components/patients/usePatientsWorker.ts
+- Tests: src/workers/patients/handler.test.ts, src/workers/patients/jobs.test.ts
+- TDD: required — r| 열쇠만, 하나라도 모르면 모두 거절, 저장 한 번, 끄기도 같은 길, contactedOn은 저장된 날
+- 차례: 3차 Phase 1
+
+## TASK-22: 3차 화면 — 미리 보기에서 [문구 고치기]
+- REQ: REQ-11322, REQ-11317
+- AC: AC-11322.1, AC-11322.2, AC-11322.3, AC-11317.1, AC-11317.4
+- Files: src/components/kakao/TalkPreview.tsx, src/components/kakao/TalkPreview.test.tsx, src/components/kakao/BodyEditor.tsx, src/components/kakao/TalkBubble.tsx, src/components/kakao/TalkBubble.test.tsx, src/components/kakao/panes/TemplatePane.tsx, src/components/kakao/panes/TemplatePane.test.tsx, src/components/kakao/panes/WaitPane.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/rows/KakaoPickRows.tsx, src/components/patients/rows/KakaoPickRows.test.tsx, src/components/patients/FollowupTool.test.tsx
+- Tests: src/components/kakao/TalkPreview.test.tsx, src/components/kakao/panes/WaitPane.test.tsx, src/components/kakao/panes/TemplatePane.test.tsx, src/components/patients/KakaoPanel.test.tsx
+- TDD: required — 시안 `?s=pickedit` 글 그대로, 데스크에는 없음, 다른 문구로 바뀌면 닫힘
+- 차례: 3차 Phase 1 뒤
+
+## TASK-23: 3차 화면 — 정기 주사 명단에서 골라 보내기 · [완료]
+- REQ: REQ-11321, REQ-11317
+- AC: AC-11321.1, AC-11321.2, AC-11321.3, AC-11321.4, AC-11321.5, AC-11317.1
+- Files: src/lib/patients/recallSend.ts, src/lib/patients/recallSend.test.ts, src/lib/patients/kakaoPick.ts, src/lib/patients/kakaoPick.test.ts, src/components/patients/RecallTool.tsx, src/components/patients/RecallTool.test.tsx, src/components/patients/RecallKakao.tsx, src/components/patients/RecallKakao.test.tsx, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/ExcelButton.tsx, src/components/patients/ExcelButton.test.tsx, src/components/patients/PatientsScreen.test.tsx, src/components/patients/rows/RecallRows.tsx, src/components/patients/rows/RecallRows.test.tsx, src/components/patients/rows/KakaoPickRows.tsx, src/components/patients/rows/KakaoPickRows.test.tsx
+- Tests: src/lib/patients/recallSend.test.ts, src/lib/patients/kakaoPick.test.ts, src/components/patients/RecallTool.test.tsx, src/components/patients/RecallKakao.test.tsx, src/components/patients/rows/RecallRows.test.tsx
+- TDD: required — 시안 `?s=pick|pickon|picksend|pickdone` 글 그대로, 체크만으로는 저장 안 됨, 보내기는 보냄을 적지 않음, 서버 요청에 이름 · 전화 · 근거 문구 없음
+- 차례: TASK-20 · 21 · 22 뒤
+
+## TASK-24: 3차 화면 — 카톡알림을 환자 탭 안으로 (통로 하나)
+- REQ: REQ-11301
+- AC: AC-11301.1, AC-11301.2, AC-11301.3, AC-11301.5
+- Files: src/components/shell/**, src/app/(app)/kakao/**, src/app/(app)/patients/**, src/app/(app)/layout.test.tsx, src/app/(app)/tabFrame.test.tsx, src/app/titles.test.tsx, src/app/notFound.test.tsx, src/components/kakao/KakaoScreen.tsx, src/components/kakao/KakaoScreen.test.tsx, src/components/kakao/KakaoTool.tsx, src/components/kakao/KakaoTool.test.tsx, src/components/kakao/KakaoGate.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/kakao/useKakaoHelper.ts, src/components/kakao/useKakaoHelper.test.ts, src/components/patients/PatientsEntry.tsx, src/components/patients/PatientsEntry.test.tsx, src/components/patients/PatientsScreen.tsx, src/components/patients/PatientsScreen.test.tsx, src/components/patients/ToolRow.tsx, src/components/patients/ToolRow.test.tsx, src/components/patients/tools.ts, src/components/patients/tools.test.ts, src/components/patients/KakaoPanel.tsx, src/components/patients/KakaoPanel.test.tsx, src/components/patients/ExcelButton.tsx, src/components/common/Icon.tsx, src/components/common/Icon.test.tsx, src/workers/patients/handler.ts, src/workers/patients/handler.test.ts, src/types/patients.ts, src/components/settings/TabAccessSettings.test.tsx
+- Tests: src/components/shell/shell.test.tsx, src/components/shell/hiddenTabs.test.tsx, src/components/shell/scheduleTab.test.tsx, src/components/shell/erpTab.test.tsx, src/components/kakao/KakaoTool.test.tsx, src/components/kakao/KakaoGate.test.tsx, src/components/kakao/useKakaoHelper.test.ts, src/components/patients/PatientsEntry.test.tsx, src/components/patients/tools.test.ts, src/workers/patients/handler.test.ts
+- TDD: required — design.md 3-7. 환자 탭에서 통로를 하나만 여는 것(useBridge 한 번), 비트 PC가 아니어도 열림, 명단을 다시 읽지 않음, 데스크 · 환자 탭이 숨은 원장은 맨 위 탭 그대로, 카톡알림이 숨은 원장은 도구 줄에도 없음
+- 차례: 3차 Phase 1 (일꾼 폴더에서 나란히)
