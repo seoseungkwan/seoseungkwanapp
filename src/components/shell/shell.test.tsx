@@ -56,6 +56,9 @@ vi.mock('@/components/gcal/GcalSync', () => ({ GcalSync: gcalSync }))
 // 리비짓 저절로 넣기(revisit-sync AC-9710.1)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 RevisitAuto 시험이 본다)
 const { revisitAuto } = vi.hoisted(() => ({ revisitAuto: vi.fn<(props?: object) => null>(() => null) }))
 vi.mock('@/components/revisit/auto/RevisitAuto', () => ({ RevisitAuto: revisitAuto }))
+// 카톡알림 저절로 보내기(kakao-alimtalk AC-11312.5)도 아무것도 그리지 않는 부품이다. 그렸는지만 센다(진짜 동작은 kakao/auto 시험이 본다)
+const { kakaoAuto } = vi.hoisted(() => ({ kakaoAuto: vi.fn<(props?: object) => null>(() => null) }))
+vi.mock('@/components/kakao/auto/KakaoAuto', () => ({ KakaoAuto: kakaoAuto }))
 
 const tokens = (classes: string) => classes.split(/\s+/).filter(Boolean)
 // 공통 아이콘 그림(svg 안쪽 글자)
@@ -78,6 +81,7 @@ const PATHS: readonly (readonly [string, string])[] = [
   ['업무일지', '/worklog'],
   ['수납일지', '/sunap'],
   ['예약', '/calendar'],
+  ['카톡알림', '/kakao'],
   ['AI 리포트', '/ai-report'],
   ['서식', '/forms'],
   ['직원', '/staff'],
@@ -86,7 +90,7 @@ const PATHS: readonly (readonly [string, string])[] = [
   ['설정', '/settings'],
 ]
 const LABELS = PATHS.map(([label]) => label)
-const READY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'AI 리포트', '서식', '직원', '재고', '주소록'] // 고시·공지는 notices AC-7423.1, 직원은 staff AC-7611.1, 재고는 inventory AC-7512.1, 주소록은 contacts AC-6508.1
+const READY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록'] // 고시·공지는 notices AC-7423.1, 직원은 staff AC-7611.1, 재고는 inventory AC-7512.1, 주소록은 contacts AC-6508.1
 // 준비 중 화면 주소(설정 빼고 화면이 없는 탭)
 const NOT_READY_PATHS = PATHS.filter(([label]) => !READY.includes(label) && label !== '설정')
 const EMAIL = 'manager@example.com'
@@ -119,13 +123,13 @@ afterEach(() => {
   delete (Element.prototype as Partial<Element>).scrollIntoView
 })
 
-// 주요 메뉴 여덟(탭 띠)과 나머지 여섯([더보기] 판). 둘 다 MENU 차례 그대로다(dashboard-ux AC-2702.1, 매출이 빠짐 stats-revenue AC-4110.1, 수납일지 sunap-ilji AC-4907.1, 업무일지가 수납일지 바로 왼쪽 nav-worklog AC-5801.2, 예약이 수납일지 다음 clinic-calendar AC-5905.10,
+// 주요 메뉴 아홉(탭 띠)과 나머지 여섯([더보기] 판). 둘 다 MENU 차례 그대로다(dashboard-ux AC-2702.1, 매출이 빠짐 stats-revenue AC-4110.1, 수납일지 sunap-ilji AC-4907.1, 업무일지가 수납일지 바로 왼쪽 nav-worklog AC-5801.2, 예약이 수납일지 다음 clinic-calendar AC-5905.10,
 // 고시·공지가 청구와 환자 사이 notices AC-7423.1 — 탭 옆 숫자가 보이게 [더보기]에서 꺼냈다)
-const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
+const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
 const PRIMARY_PATHS = PATHS.filter(([label]) => PRIMARY.includes(label))
 const MORE_PATHS = PATHS.filter(([label]) => !PRIMARY.includes(label))
-// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 맨 끝(예약 다음, [더보기] 왼쪽)에 공지사항(MENU 밖 ANNOUNCE_TAB, announce AC-2759.2, 시안 ?s=tabs) — 아홉
-// schedule AC-10111.2: 예약 바로 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB, 시안 docs/mockups/schedule)이 끼어 열이다(공지사항은 그대로 맨 끝)
+// 원장·관리자 탭 띠: 주요 메뉴 아홉 + 맨 끝(예약 다음, [더보기] 왼쪽)에 공지사항(MENU 밖 ANNOUNCE_TAB, announce AC-2759.2, 시안 ?s=tabs) — 열
+// schedule AC-10111.2: 주요 메뉴 바로 다음·공지사항 앞에 일정(MENU 밖 SCHEDULE_TAB, 시안 docs/mockups/schedule)이 끼어 열하나다(공지사항은 그대로 맨 끝)
 const SCHEDULE_PATH = ['일정', '/schedule'] as const
 // erp-tab AC-11409.1: 일정 바로 다음·공지사항 앞에 ERP 마감(MENU 밖 ERP_TAB, 시안 docs/mockups/erp-tab)이 끼어 열하나다(공지사항은 그대로 맨 끝)
 const ERP_PATH = ['ERP 마감', '/erp'] as const
@@ -152,7 +156,7 @@ const panel = () => {
   return id ? document.getElementById(id) : null
 }
 // 화면이 있는 탭(MENU ready: true) — 대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약·AI 리포트·서식·직원·재고·주소록·설정(MENU 차례)
-const READY_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정']
+const READY_TABS = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정']
 // 준비 중 탭(MENU ready: false). 수는 NOT_READY_FEATURES에서 센다
 const NOT_READY_TABS = LABELS.filter((l) => !READY_TABS.includes(l))
 // 지금 탭 모양(ink 600 + 아래 2px accent 밑줄)과 기본 모양(ink-2 500)
@@ -165,11 +169,11 @@ const motionOf = (el: Element) =>
   classesOf(el).filter((c) => /(?:^|:)(?:animate-|transition|duration-|delay-|ease-|-?translate-|-?rotate-|-?scale-|opacity-)/.test(c))
 
 describe('menu', () => {
-  it('AC-302.1·AC-4110.1·AC-4907.1·AC-5801.1·AC-5905.10: 탭은 14개 — 대시보드 · 통계 · 청구 · 고시·공지 · 환자 · 업무일지 · 수납일지 · 예약 · AI 리포트 · 서식 · 직원 · 재고 · 주소록 · 설정. 매출·급여·일일마감·보고·월간 PDF·관리자는 없다', () => {
+  it('AC-302.1·AC-4110.1·AC-4907.1·AC-5801.1·AC-5905.10·AC-11301.1: 탭은 15개 — 대시보드 · 통계 · 청구 · 고시·공지 · 환자 · 업무일지 · 수납일지 · 예약 · 카톡알림 · AI 리포트 · 서식 · 직원 · 재고 · 주소록 · 설정. 매출·급여·일일마감·보고·월간 PDF·관리자는 없다', () => {
     expect(MENU.map((m) => m.label)).toEqual([
-      '대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정',
+      '대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', 'AI 리포트', '서식', '직원', '재고', '주소록', '설정',
     ])
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(MENU).toHaveLength(PATHS.length)
     for (const gone of ['매출', '급여', '일일마감·보고', '월간 PDF', '관리자']) expect(MENU.map((m) => m.label as string), gone).not.toContain(gone)
   })
@@ -182,7 +186,7 @@ describe('menu', () => {
     expect(source).not.toContain("'매출'")
   })
 
-  it('AC-302.2·AC-4110.1·AC-4907.1·AC-5905.10: 탭 주소(path)는 표와 같고 14개가 모두 다르며 같은 origin 고정 경로다', () => {
+  it('AC-302.2·AC-4110.1·AC-4907.1·AC-5905.10: 탭 주소(path)는 표와 같고 15개가 모두 다르며 같은 origin 고정 경로다', () => {
     expect(MENU.map((m) => [m.label, m.path])).toEqual(PATHS)
     expect(new Set(MENU.map((m) => m.path)).size).toBe(MENU.length)
     for (const { label, path } of MENU) expect(path, label).toMatch(/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/)
@@ -198,6 +202,7 @@ describe('menu', () => {
       { label: '업무일지', href: '/worklog' },
       { label: '수납일지', href: '/sunap' },
       { label: '예약', href: '/calendar' },
+      { label: '카톡알림', href: '/kakao' },
       { label: 'AI 리포트', href: '/ai-report' },
       { label: '서식', href: '/forms' },
       { label: '직원', href: '/staff' },
@@ -228,6 +233,7 @@ describe('menu', () => {
     expect(currentMenuLabel('/worklog')).toBe('업무일지')
     expect(currentMenuLabel('/sunap')).toBe('수납일지')
     expect(currentMenuLabel('/calendar')).toBe('예약')
+    expect(currentMenuLabel('/kakao')).toBe('카톡알림')
     // 준비 중 주소와 그 아래 경로는 그 탭
     expect(NOT_READY_PATHS).toHaveLength(NOT_READY_FEATURES.length)
     expect(NOT_READY_PATHS.map(([, path]) => path)).toEqual(NOT_READY_FEATURES.map((f) => f.path))
@@ -260,17 +266,35 @@ describe('menu', () => {
     expect(NOT_READY_TABS).not.toContain('매출')
   })
 
-  it('AC-2702.1·AC-4110.1·AC-4907.1·AC-5801.2·AC-5905.10·AC-7423.1: primary는 대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약만 true다 — PRIMARY_MENU는 그 여덟, MORE_MENU는 나머지 여섯(업무일지·고시·공지 없음, 둘 다 MENU 차례·같은 항목). 이름·주소·ready는 MENU 그대로다', () => {
+  it('AC-2702.1·AC-4110.1·AC-4907.1·AC-5801.2·AC-5905.10·AC-7423.1: primary는 대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약·카톡알림만 true다 — PRIMARY_MENU는 그 아홉, MORE_MENU는 나머지 여섯(업무일지·고시·공지 없음, 둘 다 MENU 차례·같은 항목). 이름·주소·ready는 MENU 그대로다', () => {
     for (const item of MENU) expect(typeof item.primary, item.label).toBe('boolean')
     expect(MENU.filter((m) => m.primary).map((m) => m.label)).toEqual(PRIMARY)
     expect(PRIMARY_MENU).toEqual(MENU.filter((m) => m.primary))
     expect(MORE_MENU).toEqual(MENU.filter((m) => !m.primary))
     expect(PRIMARY_MENU.map((m) => [m.label, m.path])).toEqual(PRIMARY_PATHS)
     expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
-    expect(PRIMARY_MENU).toHaveLength(8)
+    expect(PRIMARY_MENU).toHaveLength(9)
     expect(MORE_MENU).toHaveLength(6)
     expect(MORE_MENU.map((m) => m.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
     for (const item of [...PRIMARY_MENU, ...MORE_MENU]) expect(MENU, item.label).toContain(item)
+  })
+
+  // kakao-alimtalk REQ-11301: 카톡알림은 주요 메뉴 아홉째 — 예약 바로 다음, 일정(MENU 밖) 앞. 데스크도 쓴다(자료실 앞)
+  it("AC-11301.1: '카톡알림'은 href·path '/kakao'·ready·primary이고 MENU에서 예약 바로 다음이다. 원장 탭 띠는 예약 → 카톡알림 → 일정, 데스크 탭 띠는 예약 → 카톡알림 → 자료실 차례다", () => {
+    expect(MENU.find((m) => m.label === '카톡알림')).toEqual({ label: '카톡알림', path: '/kakao', href: '/kakao', ready: true, primary: true })
+    const labels = MENU.map((m) => m.label as string)
+    expect(labels[labels.indexOf('카톡알림') - 1]).toBe('예약')
+    render(<TabBar />)
+    const owner = tabItems().map((el) => el.querySelector('[data-label]')?.getAttribute('data-label'))
+    expect(owner.slice(owner.indexOf('예약'), owner.indexOf('예약') + 3)).toEqual(['예약', '카톡알림', '일정'])
+    cleanup()
+    render(<TabBar desk />)
+    const desk = tabItems().map((el) => el.querySelector('[data-label]')?.getAttribute('data-label'))
+    expect(desk.slice(desk.indexOf('예약'))).toEqual(['예약', '카톡알림', '자료실'])
+    cleanup()
+    pathname.mockReturnValue('/kakao')
+    render(<TabBar />)
+    expect(tab('카톡알림').getAttribute('aria-current')).toBe('page')
   })
 
   // notices REQ-7423: 고시·공지 탭을 켠다 — 화면이 생겼고, 탭 옆 숫자가 보이게 주요 메뉴(청구와 환자 사이)로 꺼낸다
@@ -294,12 +318,13 @@ describe('menu', () => {
     expect(DESK_MENU.map((m) => m.label)).not.toContain('고시·공지')
   })
 
-  // desk-feedback REQ-6306: 데스크 계정은 업무일지·수납일지·예약 세 탭만 쓴다. 첫 화면은 수납일지
+  // desk-feedback REQ-6306: 데스크 계정은 업무일지·수납일지·예약·카톡알림 네 탭만 쓴다. 첫 화면은 수납일지
   it('AC-6306.1: DESK_MENU는 업무일지·수납일지·예약(MENU 차례, MENU 항목 그대로)이고 데스크 첫 화면 DESK_HOME은 /sunap이다', () => {
     expect(DESK_MENU.map((m) => [m.label, m.path])).toEqual([
       ['업무일지', '/worklog'],
       ['수납일지', '/sunap'],
       ['예약', '/calendar'],
+      ['카톡알림', '/kakao'],
     ])
     for (const item of DESK_MENU) expect(MENU, item.label).toContain(item)
     expect(DESK_MENU).toEqual(MENU.filter((m) => DESK_MENU.includes(m)))
@@ -307,7 +332,7 @@ describe('menu', () => {
     expect(DESK_MENU.map((m) => m.path)).toContain(DESK_HOME)
   })
 
-  it.each(['/worklog', '/worklog/x', '/sunap', '/sunap/2026-11-18', '/calendar', '/calendar/x/y'])('AC-6306.1: isDeskPath(%s)는 참이다(세 탭 주소와 그 아래)', (path) => {
+  it.each(['/worklog', '/worklog/x', '/sunap', '/sunap/2026-11-18', '/calendar', '/calendar/x/y', '/kakao', '/kakao/x'])('AC-6306.1·AC-11301.1: isDeskPath(%s)는 참이다(네 탭 주소와 그 아래)', (path) => {
     expect(isDeskPath(path)).toBe(true)
   })
 
@@ -362,7 +387,7 @@ describe('menu', () => {
 })
 
 describe('TabBar', () => {
-  it('AC-2702.1·AC-4110.1·AC-5801.2·AC-5905.10·AC-2759.2: nav "메뉴"의 탭 띠 안에는 주요 메뉴 여덟(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약, AC-7423.1)과 맨 끝 공지사항 링크만 이 차례로 있고 href는 MENU.path·/announce다. 대시보드가 지금 화면이라 aria-current="page"', () => {
+  it('AC-2702.1·AC-4110.1·AC-5801.2·AC-5905.10·AC-2759.2: nav "메뉴"의 탭 띠 안에는 주요 메뉴 아홉(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약, AC-7423.1)과 맨 끝 공지사항 링크만 이 차례로 있고 href는 MENU.path·/announce다. 대시보드가 지금 화면이라 aria-current="page"', () => {
     render(<TabBar />)
     expect(nav().tagName).toBe('NAV')
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
@@ -603,13 +628,14 @@ describe('TabBar', () => {
     ['업무일지', '/worklog'],
     ['수납일지', '/sunap'],
     ['예약', '/calendar'],
+    ['카톡알림', '/kakao'],
     ['자료실', '/library'],
   ]
 
   it('AC-6306.2·AC-8108.3: desk면 탭 띠에 업무일지·수납일지·예약·자료실 네 링크만 이 차례로 있고 [더보기] 단추·판이 없다. 지금 주소(/sunap)의 탭이 지금 탭이다', () => {
     pathname.mockReturnValue('/sunap')
     render(<TabBar desk />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
     const links = within(strip()).getAllByRole('link')
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(DESK_PATHS)
     expect(within(nav()).getAllByRole('link')).toEqual(links)
@@ -626,12 +652,12 @@ describe('TabBar', () => {
   it('AC-6306.2·AC-8108.3: desk가 막힌 주소(/stats)에 있으면 탭 띠에 지금 탭이 없다(통계 탭이 없다)', () => {
     pathname.mockReturnValue('/stats')
     render(<TabBar desk />)
-    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
     expect(nav().querySelectorAll('[aria-current]')).toHaveLength(0)
     expect(within(nav()).queryByRole('link', { name: '통계' })).toBeNull()
   })
 
-  it('AC-6306.2·AC-7423.1·AC-2759.2: desk={false}면 지금과 같다 — 주요 메뉴 여덟·공지사항과 [더보기]', () => {
+  it('AC-6306.2·AC-7423.1·AC-2759.2: desk={false}면 지금과 같다 — 주요 메뉴 아홉·공지사항과 [더보기]', () => {
     render(<TabBar desk={false} />)
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     expect(moreButton().textContent).toBe('더보기')
@@ -681,7 +707,7 @@ describe('TabBar', () => {
     expect(unreadCount).not.toHaveBeenCalled()
     expect(within(nav()).queryByText('고시·공지')).toBeNull()
     expect(within(nav()).queryByText(/안 읽은 관련 글/)).toBeNull()
-    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(tabItems().map((el) => el.textContent)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
   })
 
   it('AC-7423.3: TabBar 소스는 NoticeBadge를 desk가 아닐 때 /notices 탭에만 붙인다', () => {
@@ -1922,10 +1948,10 @@ describe('AppShell', () => {
   )
   const BLOCKED = '데스크 계정은 볼 수 없는 화면이에요'
 
-  it('AC-6306.2·AC-6306.3·AC-8108.3: desk면 탭은 업무일지·수납일지·예약·자료실 넷([더보기] 없음)이고 계정 단추에 칩 "데스크"가 있다. 세 탭 주소(/sunap)에서는 본문을 그대로 그리고 본문 안 useDesk()가 참이다', () => {
+  it('AC-6306.2·AC-6306.3·AC-8108.3: desk면 탭은 업무일지·수납일지·예약·카톡알림·자료실 다섯([더보기] 없음)이고 계정 단추에 칩 "데스크"가 있다. 세 탭 주소(/sunap)에서는 본문을 그대로 그리고 본문 안 useDesk()가 참이다', () => {
     pathname.mockReturnValue('/sunap')
     render(deskShell(true))
-    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['업무일지', '수납일지', '예약', '자료실'])
+    expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['업무일지', '수납일지', '예약', '카톡알림', '자료실'])
     expect(within(nav()).queryAllByRole('button')).toEqual([])
     const account = within(screen.getByRole('banner')).getByRole('button', { name: new RegExp(EMAIL) })
     hasAll(within(account).getByText('데스크'), ds.chip.warning)
@@ -1974,7 +2000,7 @@ describe('AppShell', () => {
     expect(moreButton().textContent).toBe('더보기 · 주소록')
   })
 
-  it('AC-6306.2·AC-6306.3·AC-2759.2: desk가 없거나 거짓이면 지금과 같다 — 막힌 주소(/stats)에서도 본문을 그리고 useDesk()는 거짓, 탭은 주요 메뉴 여덟·공지사항과 [더보기], "데스크" 칩 없음', () => {
+  it('AC-6306.2·AC-6306.3·AC-2759.2: desk가 없거나 거짓이면 지금과 같다 — 막힌 주소(/stats)에서도 본문을 그리고 useDesk()는 거짓, 탭은 주요 메뉴 아홉·공지사항과 [더보기], "데스크" 칩 없음', () => {
     pathname.mockReturnValue('/stats')
     for (const desk of [undefined, false]) {
       render(deskShell(desk))
@@ -2058,7 +2084,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     return 'document'
   }
 
-  it("AC-7901.1: LOCATION_TAB = { label: '입지 분석', path: '/location', href: '/location', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU 밖이다(MENU 14개 그대로). 데스크 주소가 아니다", () => {
+  it("AC-7901.1: LOCATION_TAB = { label: '입지 분석', path: '/location', href: '/location', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU 밖이다(MENU 15개 그대로). 데스크 주소가 아니다", () => {
     expect(LOCATION_TAB).toEqual({ label: '입지 분석', path: '/location', href: '/location', ready: true, primary: false })
     for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU]) {
       expect(list.map((m) => m.label as string)).not.toContain('입지 분석')
@@ -2076,7 +2102,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     for (const path of ['/locations', '/location-x', '/locationx']) expect(currentMenuLabel(path), path).toBeNull()
   })
 
-  it('AC-7901.1·AC-8108.2·AC-2759.2: 관리자면 [더보기] 판이 여덟 — 주소록 다음·자료실 앞에 입지 분석(/location), 머리 "다른 메뉴 8개"·준비 중 수 그대로. 입지 분석 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 여덟·공지사항)', async () => {
+  it('AC-7901.1·AC-8108.2·AC-2759.2: 관리자면 [더보기] 판이 여덟 — 주소록 다음·자료실 앞에 입지 분석(/location), 머리 "다른 메뉴 8개"·준비 중 수 그대로. 입지 분석 칸만 이름 뒤 중립 칩 "관리자만"(시안)이고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 아홉·공지사항)', async () => {
     const user = userEvent.setup()
     render(<TabBar isAdmin />)
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
@@ -2162,7 +2188,7 @@ describe('입지 분석 탭 (location REQ-7901)', () => {
     }
   })
 
-  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열하나(일정·ERP 마감·공지사항 포함, schedule AC-10111.2·erp-tab AC-11409.1)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
+  it.each(['/location', '/location/x'])('AC-7901.1·AC-2759.2·AC-10111.2·AC-11409.1: %s에서는 셸의 탭 링크가 모두 평범한 <a> — 탭 띠 열둘(일정·ERP 마감·공지사항 포함, schedule AC-10111.2·erp-tab AC-11409.1)·[더보기] 판 여덟(자료실 포함, AC-8108.2) 어느 것을 눌러도 Next가 옮기지 않고 브라우저가 새 문서를 받는다(넓은 CSP가 다른 탭에 남지 않는다)', async (path) => {
     pathname.mockReturnValue(path)
     const user = userEvent.setup()
     render(withRouter(<TabBar isAdmin />))
@@ -2292,13 +2318,13 @@ describe('자료실 탭 (library REQ-8108)', () => {
   // 시안 OWNER_MORE·ADMIN_MORE 그대로
   const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
   const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-  const DESK_STRIP = ['업무일지', '수납일지', '예약', '자료실']
+  const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
   const panelList = () => within(panel() as HTMLElement).getByRole('list')
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
   const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
   const libraryLink = () => (panel() as HTMLElement).querySelector<HTMLAnchorElement>('a[href="/library"]')
 
-  it("AC-8108.1: LIBRARY_TAB = { label: '자료실', path: '/library', href: '/library', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU 밖이다(MENU 14개·MORE_MENU 여섯·DESK_MENU 셋 그대로)", () => {
+  it("AC-8108.1: LIBRARY_TAB = { label: '자료실', path: '/library', href: '/library', ready: true, primary: false } 하나이고 MENU·PRIMARY_MENU·MORE_MENU·DESK_MENU 밖이다(MENU 15개·MORE_MENU 여섯·DESK_MENU 셋 그대로)", () => {
     expect(LIBRARY_TAB).toEqual({ label: '자료실', path: '/library', href: '/library', ready: true, primary: false })
     for (const list of [MENU, PRIMARY_MENU, MORE_MENU, DESK_MENU]) {
       expect(list.map((m) => m.label as string)).not.toContain('자료실')
@@ -2307,7 +2333,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
     }
     expect(MENU.map((m) => [m.label, m.path])).toEqual(PATHS)
     expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
-    expect(DESK_MENU.map((m) => m.path)).toEqual(['/worklog', '/sunap', '/calendar'])
+    expect(DESK_MENU.map((m) => m.path)).toEqual(['/worklog', '/sunap', '/calendar', '/kakao'])
   })
 
   it("AC-8108.1: 지금 탭 — /library와 그 아래는 '자료실'이고 /librarys·/library-x·/libraryx는 아니다", () => {
@@ -2316,7 +2342,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
     for (const path of ['/librarys', '/library-x', '/libraryx']) expect(currentMenuLabel(path), path).toBeNull()
   })
 
-  it('AC-8108.2·AC-2759.2: 원장 [더보기] 판은 일곱 — 주소록 다음·설정 앞에 자료실(/library), 머리 "다른 메뉴 7개". 자료실 칸에는 칩이 없고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 여덟·공지사항)', async () => {
+  it('AC-8108.2·AC-2759.2: 원장 [더보기] 판은 일곱 — 주소록 다음·설정 앞에 자료실(/library), 머리 "다른 메뉴 7개". 자료실 칸에는 칩이 없고 링크 모양은 다른 칸과 같다. 탭 띠는 그대로다(주요 메뉴 아홉·공지사항)', async () => {
     const user = userEvent.setup()
     render(<TabBar />)
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
@@ -2379,12 +2405,12 @@ describe('자료실 탭 (library REQ-8108)', () => {
     }
   })
 
-  it('AC-8108.3: DESK_TABS는 DESK_MENU 셋 다음 LIBRARY_TAB(데스크 탭 띠 넷)이고 isDeskPath는 /library와 그 아래를 연다(/libraryx·/librarys·/library-x는 아님). DESK_MENU·DESK_HOME은 그대로', () => {
+  it('AC-8108.3: DESK_TABS는 DESK_MENU 넷 다음 LIBRARY_TAB(데스크 탭 띠 다섯)이고 isDeskPath는 /library와 그 아래를 연다(/libraryx·/librarys·/library-x는 아님). DESK_MENU·DESK_HOME은 그대로', () => {
     expect(DESK_TABS).toEqual([...DESK_MENU, LIBRARY_TAB])
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
     for (const path of ['/library', '/library/x', '/library/x/y']) expect(isDeskPath(path), path).toBe(true)
     for (const path of ['/libraryx', '/librarys', '/library-x']) expect(isDeskPath(path), path).toBe(false)
-    expect(DESK_MENU.map((m) => m.path)).toEqual(['/worklog', '/sunap', '/calendar'])
+    expect(DESK_MENU.map((m) => m.path)).toEqual(['/worklog', '/sunap', '/calendar', '/kakao'])
     expect(DESK_HOME).toBe('/sunap')
   })
 
@@ -2420,7 +2446,7 @@ describe('자료실 탭 (library REQ-8108)', () => {
 describe('공지사항 탭 (announce REQ-2759)', () => {
   const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
   const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-  const DESK_STRIP = ['업무일지', '수납일지', '예약', '자료실']
+  const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
   const panelList = () => within(panel() as HTMLElement).getByRole('list')
   const panelLabels = () => within(panelList()).getAllByRole('link').map((a) => a.firstElementChild?.textContent)
   const panelHead = () => (panel() as HTMLElement).firstElementChild as HTMLElement
@@ -2437,7 +2463,7 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => [m.label, m.path])).toEqual(MORE_PATHS)
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
-    expect(TAB_ACCESS_MENU).toHaveLength(12)
+    expect(TAB_ACCESS_MENU).toHaveLength(13)
     expect(NOT_READY_FEATURES.map((f) => f.path as string)).not.toContain('/announce')
   })
 
@@ -2448,7 +2474,7 @@ describe('공지사항 탭 (announce REQ-2759)', () => {
     for (const path of ['/announce', '/announce/x']) expect(isDeskPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
+  it.each([false, true])('AC-2759.2·AC-10111.2·AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + ERP 마감 + 맨 끝 공지사항(/announce) — ERP 마감 바로 다음이고 띠 바로 다음이 [더보기]다. 지금 탭이 아니면 다른 탭과 같은 기본 모양이다', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(tabItems().map((el) => el.textContent)).toEqual(STRIP)
     const row = strip().firstElementChild as HTMLElement
@@ -2788,6 +2814,38 @@ describe('앱 틀 잇기 (revisit-sync AC-9710.1)', () => {
       // 지금 둘도 그대로 그린다
       expect(sheetAuto, path).toHaveBeenCalled()
       expect(gcalSync, path).toHaveBeenCalled()
+      unmount()
+    }
+  })
+})
+
+// ── kakao-alimtalk REQ-11312: 앱 틀에 카톡알림 저절로 보내기 잇기 ─────────────────────────────
+describe('앱 틀 잇기 (kakao-alimtalk AC-11312.5)', () => {
+  const SHELL_SOURCE = readFileSync(join(process.cwd(), 'src/components/shell/AppShell.tsx'), 'utf8')
+  const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다라 정형외과의원' }
+
+  it('AC-11312.5: AppShell 소스에 <KakaoAuto />가 한 줄 있고, 지금 넷 바로 다음이다(앞 넷의 차례는 그대로)', () => {
+    expect(SHELL_SOURCE.match(/<KakaoAuto \/>/g)).toHaveLength(1)
+    const lines = SHELL_SOURCE.split('\n').map((line) => line.trim())
+    const at = lines.indexOf('<AutoUpload />')
+    expect(lines.slice(at, at + 5)).toEqual(['<AutoUpload />', '<GoogleSheetAuto />', '<GcalSync />', '<RevisitAuto />', '<KakaoAuto />'])
+  })
+
+  it.each([
+    ['원장', {}],
+    ['데스크', { desk: true }],
+    ['보는 중(관리자)', { isAdmin: true, viewing: VIEWING }],
+  ] as const)('AC-11312.5: %s 앱 틀이 어느 탭이든 <KakaoAuto />를 props 없이 그린다(보는 중이면 부품이 스스로 쉰다)', (_, extra) => {
+    for (const path of ['/dashboard', '/kakao', '/settings']) {
+      kakaoAuto.mockClear()
+      pathname.mockReturnValue(path)
+      const { unmount } = render(
+        <AppShell hospitalName={HOSPITAL} email={EMAIL} isAdmin={false} {...extra}>
+          <p>본문</p>
+        </AppShell>,
+      )
+      expect(kakaoAuto, path).toHaveBeenCalled()
+      expect(kakaoAuto.mock.calls.every(([props]) => Object.keys((props ?? {}) as object).length === 0)).toBe(true)
       unmount()
     }
   })

@@ -916,6 +916,48 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '메모 설정 저절로 맞추기 기록을 읽거나 저장하지 못했어요',
     fix: '잠시 뒤 다시 해 주세요. 계속되면 오류 번호와 함께 문의해 주세요.',
   },
+  // 카톡알림(specs/kakao-alimtalk design.md 7절 표 글자 그대로, 끝 마침표 없음 — 기록의 설명이 '{무엇이}. {어떻게}'로 잇는다).
+  // 앞 여덟은 비트 PC 도우미가 답의 code로 주는 번호(통로 오류가 아님)이고 kakao_msgs.code에 남는다. READ는 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다
+  'E-KAKAO-NOKEY': {
+    what: '이 PC에 솔라피 열쇠가 없어요',
+    fix: '카톡알림 › 설정에서 [열쇠 넣기]를 눌러 주세요',
+  },
+  'E-KAKAO-KEY': {
+    what: '솔라피가 열쇠를 받아 주지 않아요',
+    fix: '솔라피에서 열쇠를 확인하고 [열쇠 바꾸기]를 눌러 주세요',
+  },
+  'E-KAKAO-MONEY': {
+    what: '솔라피에 남은 돈이 없어요',
+    fix: '충전한 뒤 다시 보내 주세요',
+  },
+  'E-KAKAO-SENDER': {
+    what: '보내는 번호가 솔라피에 등록되지 않았어요',
+    fix: '솔라피에서 발신번호를 등록해 주세요',
+  },
+  'E-KAKAO-NET': {
+    what: '솔라피에 연결하지 못했어요',
+    fix: '인터넷 연결을 확인해 주세요',
+  },
+  'E-KAKAO-FAILED': {
+    what: '문자를 보내지 못했어요',
+    fix: '잠시 뒤 [시험 문자 보내기]로 다시 해 보세요',
+  },
+  'E-KAKAO-LIMIT': {
+    what: '시험 문자는 하루 10건까지예요',
+    fix: '내일 다시 보내 주세요',
+  },
+  'E-KAKAO-AGAIN': {
+    what: '이미 보낸 문자예요',
+    fix: '보낸 기록에서 확인해 주세요',
+  },
+  'E-KAKAO-READ': {
+    what: '카톡알림을 불러오지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요',
+  },
+  'E-KAKAO-SAVE': {
+    what: '카톡알림을 저장하지 못했어요',
+    fix: '다시 눌러 주세요',
+  },
   // ERP 마감 탭(specs/erp-tab design.md 8절, 글은 그 표 글자 그대로). 설정 읽기·저장은 lib/storage/erpSettings.ts(표가 아직 없을 때(SQL 넣기 전)도 여기로 온다),
   // NO-BROWSER·BUSY·OPEN·JOB은 도우미 erp.open, FUTURE-DATE는 도우미 closing.day가 주는 번호다
   'E-ERP-SETTINGS-READ': {

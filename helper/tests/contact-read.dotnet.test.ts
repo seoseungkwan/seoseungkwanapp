@@ -44,8 +44,8 @@ describe('REQ-605 도우미 F/U·정기 주사 대상 읽기 (C# Precheck.Core.T
     const program = readFileSync(PROGRAM, 'utf8')
     // 주석으로 막은 줄은 붙인 것이 아니다: 앞뒤 공백만 지운 줄 전체가 같아야 센다
     const lines = program.split(/\r?\n/).map((text) => text.trim())
-    const line = 'ContactCommands.RegisterTargets(dispatcher, HelperServices.Create());'
-    expect(program.match(/ContactCommands\.RegisterTargets\(dispatcher, HelperServices\.Create\(\)\);/g)).toHaveLength(1)
+    const line = 'ContactCommands.RegisterTargets(dispatcher, HelperServices.Create(), KakaoHelperServices.Create());'
+    expect(program.match(/ContactCommands\.RegisterTargets\(dispatcher, HelperServices\.Create\(\), KakaoHelperServices\.Create\(\)\);/g)).toHaveLength(1)
     expect(lines.filter((text) => text === line)).toHaveLength(1)
     const targets = lines.indexOf(line)
     const store = lines.indexOf('HelperStore.Register(dispatcher);')

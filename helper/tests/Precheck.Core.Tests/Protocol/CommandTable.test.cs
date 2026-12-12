@@ -282,15 +282,16 @@ public class CommandTableTests
         Assert.Equal(expected, Check("contact.targets", args));
     }
 
-    [Fact(DisplayName = "AC-2801.5 AC-4902.1 AC-5903.4 AC-9715.1 commands.json의 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit 여덟이고 명령 이름은 그대로, 칸은 kind·from·to + 선택 q다")]
+    // kakao-alimtalk AC-11315.1: 카톡알림 kind kakao와 선택 칸 ask(json 객체)를 더했다(명령 이름 없음)
+    [Fact(DisplayName = "AC-2801.5 AC-4902.1 AC-5903.4 AC-9715.1 commands.json의 contact.targets kind 값은 followup·injection·lapsed·reservation·sunap·calfind·calday·lastvisit·kakao 아홉이고 명령 이름은 그대로, 칸은 kind·from·to + 선택 q·ask다")]
     public void ContactTargetsKindValues()
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(Repo.PathOf("src", "lib", "bridge", "commands.json")));
         var targets = doc.RootElement.GetProperty("commands").GetProperty("contact.targets");
         var args = targets.GetProperty("args");
-        Assert.Equal(new[] { "kind", "from", "to", "q" }, args.EnumerateObject().Select(p => p.Name).ToArray());
+        Assert.Equal(new[] { "kind", "from", "to", "q", "ask" }, args.EnumerateObject().Select(p => p.Name).ToArray());
         Assert.Equal("enum", args.GetProperty("kind").GetProperty("type").GetString());
-        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit" }, args.GetProperty("kind").GetProperty("values").EnumerateArray().Select(v => v.GetString()).ToArray());
+        Assert.Equal(new[] { "followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit", "kakao" }, args.GetProperty("kind").GetProperty("values").EnumerateArray().Select(v => v.GetString()).ToArray());
         Assert.True(targets.GetProperty("patient").GetBoolean());
         Assert.Equal(1100, targets.GetProperty("maxDays").GetInt32());
         Assert.True(Table.Has("contact.targets"));
@@ -650,6 +651,37 @@ public class CommandTableTests
     {
         var args = "{\"kind\":\"" + kind + "\",\"from\":\"" + from + "\",\"to\":\"" + to + "\"}";
         Assert.Equal(expected, Check("contact.targets", args));
+    }
+
+    // ---- kakao-alimtalk AC-11315.1 contact.targets kind kakao · 선택 칸 ask ----------------------------
+
+    [Theory(DisplayName = "AC-11315.1 contact.targets에 kind kakao와 선택 칸 ask(json 객체)를 더했다: 표는 ask가 객체인지만 보고(안쪽은 KakaoAsk) 글자·배열·null이면 E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":{\"do\":\"status\"}}", null)]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":{}}", null)]       // 안쪽은 처리기가 본다
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\"}", null)]                    // ask가 있어야 하는지도 처리기가 본다
+    [InlineData("{\"kind\":\"lapsed\",\"from\":\"2024-12-01\",\"to\":\"2026-11-30\",\"ask\":{\"do\":\"status\"}}", null)]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":\"status\"}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":[{\"do\":\"status\"}]}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":null}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":{\"do\":\"status\"},\"ask\":{\"do\":\"link\"}}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"Kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":{\"do\":\"status\"}}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"from\":\"2026-12-12\",\"to\":\"2026-12-12\",\"ask\":{\"do\":\"status\"},\"phone\":\"x\"}", "E-HELPER-BAD-MESSAGE")]
+    [InlineData("{\"kind\":\"kakao\",\"ask\":{\"do\":\"status\"}}", "E-HELPER-BAD-MESSAGE")]                    // from·to는 늘 있어야 한다
+    public void ContactTargetsKakaoKind(string args, string? expected)
+    {
+        Assert.Equal(expected, Check("contact.targets", args));
+    }
+
+    [Fact(DisplayName = "AC-11315.1 새 명령 이름은 없다: 명령 29개(ERP 마감 넷을 더한 수)이고 kakao.* · solapi.*가 없다, ask는 {type:json, of:object, optional:true}")]
+    public void KakaoAddsNoCommandName()
+    {
+        using var doc = JsonDocument.Parse(CommandTable.EmbeddedBytes());
+        var names = doc.RootElement.GetProperty("commands").EnumerateObject().Select(p => p.Name).ToList();
+        Assert.Equal(29, names.Count);
+        Assert.DoesNotContain(names, name => name.IndexOf("kakao", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("solapi", StringComparison.OrdinalIgnoreCase) >= 0);
+        Assert.False(Table.Has("kakao.send"));
+        var ask = doc.RootElement.GetProperty("commands").GetProperty("contact.targets").GetProperty("args").GetProperty("ask");
+        Assert.Equal("{\"type\":\"json\",\"of\":\"object\",\"optional\":true}", JsonSerializer.Serialize(ask));
     }
 
     // ---- 칸 종류(작은 표로 시험) ---------------------------------------------------------------------

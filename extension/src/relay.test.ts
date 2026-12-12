@@ -143,6 +143,26 @@ describe('AC-11402.1 ERP 마감 명령 closing.* 셋과 erp.open은 통과한다
   })
 })
 
+// spec kakao-alimtalk TASK-6: 확장은 명령 이름만 본다 — 이미 깔린 0.6.0이 contact.targets {kind:'kakao', ask}를 그대로 넘긴다(새 판 없음)
+describe('AC-11315.1 카톡알림 contact.targets kind kakao는 지금 확장(0.6.0)을 그대로 지난다', () => {
+  it('AC-11315.1 ask가 든 요청은 checkRequest를 지나고 봉투를 고치지 않는다', () => {
+    const period = { from: '2026-12-12', to: '2026-12-12' }
+    for (const ask of [{ do: 'status' }, { do: 'people', charts: ['900001'], appts: [] }]) {
+      const msg = request({ cmd: 'contact.targets', args: { kind: 'kakao', ...period, ask } })
+      const before = structuredClone(msg)
+      const checked = checkRequest(msg)
+      expect(checked.ok).toBe(true)
+      if (checked.ok) expect(checked.req).toBe(msg)
+      expect(msg).toEqual(before)
+    }
+  })
+
+  it('AC-11315.1 새 이름 kakao.*은 명령 표에 없어 E-BRIDGE-REJECTED다(그래서 kind로 보낸다), 명령 이름은 29개(ERP 마감 넷을 더한 수, erp-tab TASK-2)', () => {
+    expect(Object.keys(commands.commands)).toHaveLength(29)
+    for (const cmd of ['kakao.send', 'kakao.status', 'kakao']) expect(checkRequest(request({ cmd })).ok, cmd).toBe(false)
+  })
+})
+
 describe('AC-003.3 봉투 {v, id, cmd, args} 검사', () => {
   it.each(Object.keys(commands.commands))('명령 표의 %s 는 통과하고 같은 객체를 그대로 돌려준다', (cmd) => {
     const msg = request({ cmd, args: cmd === 'bit.input' ? { payload: '{"items":[]}' } : {} })

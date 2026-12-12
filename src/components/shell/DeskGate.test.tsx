@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('AC-6306.3 DeskGate — 주소마다 본문·막힌 화면·수납일지로 바꾸기', () => {
-  it.each(['/worklog', '/worklog/x', '/sunap', '/sunap/x', '/calendar', '/calendar/x'])('AC-6306.3: 세 탭 주소와 그 아래(%s)는 본문을 그대로 그린다', (path) => {
+  it.each(['/worklog', '/worklog/x', '/sunap', '/sunap/x', '/calendar', '/calendar/x', '/kakao', '/kakao/x'])('AC-6306.3·AC-11301.1: 네 탭 주소와 그 아래(%s)는 본문을 그대로 그린다', (path) => {
     pathname.mockReturnValue(path)
     const { container } = render(gate())
     expect(screen.getByText('본문')).toBeTruthy()
@@ -135,11 +135,12 @@ describe('AC-7001.1·AC-7001.2 데스크의 비트 PC 연결 화면(/claim/setup
     expect(router.replace).toHaveBeenCalledExactlyOnceWith('/sunap')
   })
 
-  it('AC-7001.2: 데스크 탭 띠(DESK_MENU)는 지금처럼 업무일지·수납일지·예약 셋뿐이다(비트 PC 연결은 탭에 없다)', () => {
+  it('AC-7001.2·AC-11301.1: 데스크 탭 띠(DESK_MENU)는 업무일지·수납일지·예약·카톡알림 넷뿐이다(비트 PC 연결은 탭에 없다)', () => {
     expect(DESK_MENU.map((m) => [m.label, m.path])).toEqual([
       ['업무일지', '/worklog'],
       ['수납일지', '/sunap'],
       ['예약', '/calendar'],
+      ['카톡알림', '/kakao'],
     ])
     for (const item of DESK_MENU) expect(item.owns ?? [], item.label).not.toContain('/claim/setup')
     expect(DESK_HOME).toBe('/sunap')
@@ -170,7 +171,7 @@ describe('AC-8108.3 데스크의 자료실(/library)', () => {
   it('AC-8108.3: 데스크 탭을 숨겨도 /library는 본문을 그리고, /dashboard의 첫 화면은 지금처럼 숨기지 않은 첫 데스크 탭이다(자료실로 가지 않는다)', () => {
     pathname.mockReturnValue('/library')
     const { container, rerender } = render(
-      <DeskGate hidden={['/worklog', '/sunap', '/calendar']}>
+      <DeskGate hidden={['/worklog', '/sunap', '/calendar', '/kakao']}>
         <p>본문</p>
       </DeskGate>,
     )
@@ -267,6 +268,7 @@ describe('AC-7706.4 DeskGate hidden — 숨긴 탭이 있는 데스크의 첫 �
   it.each([
     [['/sunap'], '/worklog'],
     [['/sunap', '/worklog'], '/calendar'],
+    [['/sunap', '/worklog', '/calendar'], '/kakao'],
     [['/worklog'], '/sunap'],
     [['/stats', '/claim'], '/sunap'],
   ] as const)('AC-7706.4: 숨김 %j면 /dashboard는 숨기지 않은 첫 데스크 탭(%s)으로 바꾸고(replace 한 번) 그동안 아무것도 그리지 않는다', (hidden, home) => {
@@ -277,9 +279,9 @@ describe('AC-7706.4 DeskGate hidden — 숨긴 탭이 있는 데스크의 첫 �
     expect(router.push).not.toHaveBeenCalled()
   })
 
-  it('AC-7706.4: 세 데스크 탭을 모두 숨기면 /dashboard에서 바꾸지 않고 지금 막힌 화면(글·[수납일지로 가기] 그대로)을 그린다', () => {
+  it('AC-7706.4: 네 데스크 탭을 모두 숨기면 /dashboard에서 바꾸지 않고 지금 막힌 화면(글·[수납일지로 가기] 그대로)을 그린다', () => {
     pathname.mockReturnValue('/dashboard')
-    render(hiddenGate(['/worklog', '/sunap', '/calendar']))
+    render(hiddenGate(['/worklog', '/sunap', '/calendar', '/kakao']))
     expect(screen.queryByText('본문')).toBeNull()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(TITLE)
     expect(screen.getByText(LEAD).tagName).toBe('P')
@@ -325,7 +327,7 @@ describe('AC-8540.3 데스크의 설정 › 구글 캘린더(/settings/google-ca
   })
 
   it('AC-8540.3: 데스크 탭 띠는 그대로다(구글 캘린더는 탭이 아니라 열 수 있는 주소만 더함)', () => {
-    expect(DESK_MENU.map((item) => item.path)).toEqual(['/worklog', '/sunap', '/calendar'])
+    expect(DESK_MENU.map((item) => item.path)).toEqual(['/worklog', '/sunap', '/calendar', '/kakao'])
     expect(DESK_HOME).toBe('/sunap')
   })
 })

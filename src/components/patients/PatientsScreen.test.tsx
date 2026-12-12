@@ -4,14 +4,17 @@ import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useClinicProfile, type ClinicProfileView } from '@/components/clinic/useClinicProfile'
+import { ViewingProvider } from '@/components/shell/viewing'
 import { BridgeError } from '@/lib/bridge/protocol'
 import { LIST_HELPER } from '@/lib/bridge/versions'
 import { errorInfo } from '@/lib/errors'
 import { syncNow } from '@/lib/gcal/loop'
 import { resetGcalStatus, setGcalStatus } from '@/lib/gcal/status'
+import { DEFAULT_TEMPLATES as KAKAO_TEMPLATES } from '@/lib/kakao/template'
 import { readReservations } from '@/lib/patients/reservations'
 import { listAppts } from '@/lib/storage/calendar'
 import { defaultProfile } from '@/lib/storage/clinicProfile'
+import { addOne, listDayPeople, loadKakao, type KakaoData } from '@/lib/storage/kakao'
 import type { CalAppt } from '@/types/calendar'
 import type { ContactCount, FollowupRow, FollowupView, PatientsWorkerMessage, RecallRow, RecallView, ReservationFilters, RevisitGcalView, ViewReasons } from '@/types/patients'
 import { reservationsHead, reservationsListView } from '@/workers/patients/jobs'
@@ -74,6 +77,9 @@ vi.mock('./saveFile', () => ({
 vi.mock('@/lib/gcal/loop', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/gcal/loop')>()), syncNow: vi.fn() }))
 vi.mock('@/lib/storage/calendar', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/storage/calendar')>()), listAppts: vi.fn() }))
 
+// 카톡알림(spec kakao-alimtalk REQ-11317) 설정 · 문구 읽기와 저장. 처음은 안 켠 의원이다
+vi.mock('@/lib/storage/kakao', () => ({ addOne: vi.fn(), listDayPeople: vi.fn(), loadKakao: vi.fn() }))
+
 // 병원 정보(AC-6605.1). 시험마다 정한다. 처음은 불러오는 중(문구 글을 그대로 둔다). 병원 이름·번호는 지어낸 것이다
 vi.mock('@/components/clinic/useClinicProfile', () => ({ useClinicProfile: vi.fn() }))
 const CLINIC_NAME = '튼튼정형외과'
@@ -121,6 +127,9 @@ beforeEach(() => {
   vi.mocked(syncNow).mockReset()
   vi.mocked(listAppts).mockReset()
   vi.mocked(listAppts).mockResolvedValue([])
+  vi.mocked(loadKakao).mockReset().mockResolvedValue(null)
+  vi.mocked(listDayPeople).mockReset().mockResolvedValue({ appts: [], made: [] })
+  vi.mocked(addOne).mockReset().mockResolvedValue({ made: 1, appt: 0, again: 0 })
 })
 afterEach(cleanup)
 
@@ -143,7 +152,7 @@ const flush = () =>
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
 
-function setup(tool: PatientsTool, options: { helperVersion?: string } = {}) {
+function setup(tool: PatientsTool, options: { helperVersion?: string; viewing?: { hospitalId: string; name: string } } = {}) {
   const streams: { cmd: string; args: Record<string, unknown>; ok(id: string): void; fail(code: string): void }[] = []
   const stream = vi.fn(
     (cmd: string, args: Record<string, unknown>) =>
@@ -165,7 +174,12 @@ function setup(tool: PatientsTool, options: { helperVersion?: string } = {}) {
     removeEventListener: (type, listener) => void of(type).delete(listener),
   }
   const bridge = { stream: stream as unknown as PatientsBridge['stream'] }
-  const view = render(<Screen tool={tool} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
+  const screenOf = (now: PatientsTool) => (
+    <ViewingProvider viewing={options.viewing ?? null}>
+      <Screen tool={now} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />
+    </ViewingProvider>
+  )
+  const view = render(screenOf(tool))
   const fire = async (event: Event) => {
     act(() => {
       for (const listener of [...of(event.type)]) listener(event)
@@ -186,7 +200,7 @@ function setup(tool: PatientsTool, options: { helperVersion?: string } = {}) {
     await reply({ type: 'plan', followup: [], recall: [] })
     await reply({ type: 'views', ...message })
   }
-  const show = (next: PatientsTool) => view.rerender(<Screen tool={next} bridge={bridge} worker={worker} helperVersion={options.helperVersion} />)
+  const show = (next: PatientsTool) => view.rerender(screenOf(next))
   const slot = (name: PatientsTool) => view.container.querySelector<HTMLElement>(`[data-tool-slot="${name}"]`)
   const storeLoads = () => stream.mock.calls.filter(([cmd]) => cmd === 'store.load').length
   return { ...view, stream, streams, posted, reply, emitError, emitMessageError, answer, toViews, show, slot, storeLoads }
@@ -1744,5 +1758,131 @@ describe('PatientsScreen: 구글 예약 명단 (spec revisit-gcal TASK-5)', () =
     expect(new Set(sb.tables.filter((table) => table !== 'message_templates'))).toEqual(new Set(['revisit_settings']))
     expect(window.localStorage.length).toBe(0)
     expect(window.sessionStorage.length).toBe(0)
+  })
+})
+
+describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·11318)', () => {
+  const NOW = new Date('2026-12-14T14:20:00+09:00')
+  const DAY = '2026-12-15'
+  const KAKAO: KakaoData = {
+    settings: {
+      enabled: true,
+      mode: 'rec',
+      preAt: '20:00',
+      dayAt: '08:00',
+      confirmDefault: true,
+      dayLimit: 300,
+      kindMap: {},
+      pcTag: null,
+      seenAt: null,
+      pausedDay: null,
+      resumedDay: null,
+    },
+    templates: [...KAKAO_TEMPLATES],
+  }
+  const FU: FollowupView = {
+    ...FOLLOWUP_VIEW,
+    read: { from: '2026-11-15', to: '2026-12-14' },
+    rows: [
+      {
+        key: `f|2204|가상나|${DAY}`,
+        chart: '2204',
+        name: '가상나',
+        phone: '010-0000-1104',
+        lastVisit: '2026-12-08',
+        next: DAY,
+        nextLabel: DAY,
+        plan: '예정',
+        visitKind: '주사',
+        site: '',
+        tx: '',
+        evidence: '화요일 3차 주사',
+        contacted: false,
+      },
+    ],
+  }
+  const NO_RESERVATIONS = readReservations({ v: 1, kind: 'reservation', from: '2026-11-14', to: '2026-12-28', today: '2026-12-14', rows: [] })
+  const RESERVED = { type: 'list-view', tool: 'reservations', ok: true, readAt: NOW.getTime(), total: 0, ...reservationsHead(NO_RESERVATIONS, '2026-12-14') } as const
+  const LAPSED = { type: 'list-view', tool: 'lapsed', ok: true, readAt: NOW.getTime(), total: 0 } as const
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    vi.mocked(useClinicProfile).mockReturnValue(clinicView('ready'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** 네 명단을 모두 연 화면: F/U · 정기 주사 · 예약 문자 · 장기 미방문 */
+  async function all(t: ReturnType<typeof setup>) {
+    await t.toViews({ followup: FU, recall: RECALL_VIEW, counts: null, codes: {} })
+    await t.reply({ type: 'filtered', tool: 'followup', rows: FU.rows, undecided: [], copy: { list: '가상나', listWithDate: '가상나' } })
+    for (const done of [RESERVED, LAPSED]) {
+      t.show(done.tool)
+      await flush()
+      t.streams.at(-1)!.ok(`${done.tool}-1`)
+      await flush()
+      await t.reply(done)
+    }
+    t.show('followup')
+    await flush()
+  }
+  const kakaoIn = (t: ReturnType<typeof setup>, tool: PatientsTool) => within(t.slot(tool)!).queryByRole('button', { name: '카톡 보내기', hidden: true })
+
+  it('AC-11317.1·AC-11318.1 켠 의원이면 F/U · 정기 주사 · 장기 미방문에만 [카톡 보내기]가 있고 예약 문자 명단 · 구글 예약 명단에는 없다. 설정은 한 번만 읽는다', async () => {
+    sb.revisit = { data: { enabled: true, defaults: { v: 1 } }, error: null }
+    vi.mocked(loadKakao).mockResolvedValue(KAKAO)
+    const t = setup('followup', { helperVersion: LIST_HELPER })
+    await all(t)
+    t.show('gcal')
+    await flush()
+    for (const tool of ['followup', 'recall', 'lapsed'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()
+    for (const tool of ['reservations', 'gcal'] as const) expect(kakaoIn(t, tool), tool).toBeNull()
+    expect(loadKakao).toHaveBeenCalledTimes(1)
+  })
+
+  it('AC-11317.1 미리 보기에는 병원 정보의 이름 · 전화가 들어간다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(loadKakao).mockResolvedValue(KAKAO)
+    const t = setup('followup')
+    await t.toViews({ followup: FU, recall: RECALL_VIEW, counts: null, codes: {} })
+    await user.click(kakaoIn(t, 'followup')!)
+    await flush()
+    const text = within(t.slot('followup')!).getByRole('region', { name: '카톡 보내기' }).textContent
+    expect(text).toContain('가상나님께 갈 카톡')
+    expect(text).toContain(`${CLINIC_NAME}입니다.`)
+    expect(text).toContain('시간을 정하시려면 02-123-4567로 전화 주세요.')
+  })
+
+  it('AC-11317.1 안 켠 의원 · 꺼짐 · 읽는 중 · 읽기 실패면 네 명단 화면이 글자까지 같고 [카톡 보내기]가 없다', async () => {
+    const texts: string[] = []
+    const cases: (() => Promise<KakaoData | null>)[] = [
+      async () => null,
+      async () => ({ ...KAKAO, settings: { ...KAKAO.settings, enabled: false } }),
+      () => new Promise(() => {}),
+      async () => {
+        throw new Error('secret detail')
+      },
+    ]
+    for (const load of cases) {
+      vi.mocked(loadKakao).mockImplementation(load)
+      const t = setup('followup', { helperVersion: LIST_HELPER })
+      await all(t)
+      texts.push(t.container.textContent!)
+      expect(screen.queryByRole('alert')).toBeNull()
+      cleanup()
+    }
+    expect(new Set(texts).size).toBe(1)
+    expect(texts[0]).toContain('엑셀로 받기')
+    expect(texts[0]).not.toMatch(/카톡|secret/)
+  })
+
+  it('AC-11317.1 다른 의원을 보는 중이면 켠 의원이어도 읽지 않고 단추도 없다', async () => {
+    vi.mocked(loadKakao).mockResolvedValue(KAKAO)
+    const t = setup('followup', { viewing: { hospitalId: 'h2', name: '다라의원' } })
+    await t.toViews({ followup: FU, recall: RECALL_VIEW, counts: null, codes: {} })
+    expect(loadKakao).not.toHaveBeenCalled()
+    expect(kakaoIn(t, 'followup')).toBeNull()
   })
 })

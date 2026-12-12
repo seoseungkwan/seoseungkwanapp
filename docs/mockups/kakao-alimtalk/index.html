@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>카톡알림 (시안)</title>
+<!--
+  kakao-alimtalk 화면 시안. 모양 이름·색은 docs/mockups/revisit-sync 그대로(src/app/globals.css :root).
+  이름·전화·차트번호·금액은 모두 지어낸 예시. 오늘 = 2026-12-14(월) 14:20. 어디로도 보내지 않는다. PC 화면만.
+-->
+<style>
+:root {
+  --canvas: #F7F8FA; --surface: #FFFFFF; --line: #E5E7EB; --line-strong: #D1D5DB; --faint: #9CA3AF;
+  --muted: #6B7280; --ink-2: #374151; --ink: #111827;
+  --accent: #2563EB; --accent-strong: #1D4ED8; --accent-soft: #EAF1FE;
+  --positive: #15803D; --positive-soft: #ECF7EF; --negative: #C2410C; --negative-soft: #FDF0EA;
+  --warning: #B45309; --warning-soft: #FDF4E3;
+  --r-control: 4px; --r-float: 8px;
+  --ls-heading: -0.01em;
+  --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --tag-bg: #FEF3C7; --tag-fg: #92400E; --page: #E9ECF1;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 14px/22px var(--font-ui); word-break: keep-all; overflow-wrap: break-word; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol, li { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 시안 쪽 (앱 밖) ---------- */
+.doc { max-width: 1228px; margin: 0 auto; padding: 24px 24px 64px; }
+.doc-h { font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: var(--ls-heading); }
+.tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-fg); font-size: 12px; line-height: 18px; font-weight: 600; vertical-align: middle; }
+.doc-p { margin-top: 8px; color: var(--ink-2); max-width: 86ch; }
+.ctl { margin-top: 16px; display: grid; gap: 8px; }
+.ctl-r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ctl-k { width: 40px; flex: none; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--muted); }
+.pick { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.pick[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: #fff; }
+
+/* 앱 틀 */
+.frame { position: relative; margin: 20px auto 0; width: 100%; max-width: 1180px; border: 1px solid var(--line-strong); border-radius: var(--r-float); overflow: hidden; background: var(--surface); }
+.bw-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+.bw-url { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-control); font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw-url b { color: var(--ink); font-weight: 600; }
+.fake { flex: none; padding: 0 8px; border-radius: 4px; background: #E0E7FF; color: #3730A3; font-size: 12px; line-height: 20px; font-weight: 600; }
+
+/* ---------- 앱 화면 ---------- */
+.ui { background: var(--surface); color: var(--ink); text-align: left; }
+.ui button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+.ic { flex: none; display: block; }
+.a-hdr { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.clinic { font-size: 16px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+.a-tabs { display: flex; height: 44px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.a-tab { position: relative; display: flex; align-items: center; padding: 0 12px; font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.a-tab.on { color: var(--ink); font-weight: 600; }
+.a-tab.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--accent); }
+.main { padding: 24px 24px 48px; display: grid; gap: 16px; }
+
+/* 단추 · 칩 · 입력 */
+.ui .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 14px; line-height: 22px; font-weight: 500; white-space: nowrap; }
+.ui .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; line-height: 20px; }
+.ui .btn-pri { background: var(--accent); color: var(--surface); }
+.ui .btn-pri:not([aria-disabled=true]):hover { background: var(--accent-strong); }
+.ui .btn-sec { background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+.ui .btn-sec:not([aria-disabled=true]):hover { background: var(--canvas); }
+.ui .btn-sec .ic { color: var(--ink-2); }
+.ui .btn[aria-disabled=true] { opacity: .4; cursor: not-allowed; }
+.ui .tbtn { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--accent); text-underline-offset: 3px; white-space: nowrap; }
+.ui .tbtn:hover { text-decoration: underline; }
+.ui .tbtn.red { color: var(--negative); }
+.chip { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--r-control); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.chip-n { background: var(--canvas); border-color: var(--line); color: var(--ink-2); }
+.chip-a { background: var(--accent-soft); color: var(--accent-strong); }
+.chip-w { background: var(--warning-soft); color: var(--warning); }
+.chip-r { background: var(--negative-soft); color: var(--negative); }
+.chip-g { background: var(--positive-soft); color: var(--positive); }
+.ui .inp { height: 36px; width: 100%; min-width: 0; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); font-size: 14px; line-height: 22px; color: var(--ink); }
+.ui .inp.bad { border-color: var(--negative); box-shadow: inset 0 0 0 1px var(--negative); }
+.ui .inp.num { width: 72px; text-align: right; }
+.ui .inp.tm { width: 88px; }
+.ui select.inp { width: 200px; padding: 0 8px; }
+.cbw { position: relative; display: inline-flex; width: 16px; height: 16px; flex: none; }
+.ui .cb { -webkit-appearance: none; appearance: none; margin: 0; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); cursor: pointer; }
+.ui .cb:checked { border-color: var(--accent); background: var(--accent); }
+.cbm { position: absolute; inset: 0; display: none; color: var(--surface); pointer-events: none; }
+.cb:checked + .cbm { display: block; }
+.ck { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--ink); cursor: pointer; }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); overflow: hidden; }
+.ui .seg button { height: 30px; padding: 0 12px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-2); }
+.ui .seg button + button { border-left: 1px solid var(--line-strong); }
+.ui .seg button:hover { background: var(--canvas); }
+.ui .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.ui .sw { position: relative; flex: none; width: 36px; height: 20px; border-radius: 999px; background: var(--line-strong); transition: background .15s; }
+.ui .sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: left .15s; }
+.ui .sw[aria-checked=true] { background: var(--accent); }
+.ui .sw[aria-checked=true] i { left: 18px; }
+
+/* 설정 머리 (google-link calendar.html과 같은 값) */
+.ph1 { font-size: 20px; line-height: 28px; font-weight: 600; }
+.subnav { display: flex; border-bottom: 1px solid var(--line); margin-top: -4px; }
+.subnav a { position: relative; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; color: var(--ink-2); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.subnav a:first-child { margin-left: -12px; }
+.subnav a[aria-current="page"] { color: var(--ink); font-weight: 600; }
+.subnav a[aria-current="page"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); }
+.newb { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; line-height: 16px; font-weight: 600; }
+.gtop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.vseg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-control); overflow: hidden; }
+.ui .vseg button { height: 32px; padding: 0 18px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.ui .vseg button + button { border-left: 1px solid var(--line-strong); }
+.ui .vseg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.hint { font-size: 12px; line-height: 18px; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-float); padding: 20px 24px; display: grid; gap: 14px; min-width: 0; }
+.card-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.card-h h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.lead { font-size: 13px; line-height: 20px; color: var(--muted); max-width: 80em; }
+.lead b { color: var(--ink-2); font-weight: 600; }
+.privacy { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-control); background: var(--warning-soft); border: 1px solid #F1D9A8; font-size: 13px; line-height: 20px; color: var(--ink); }
+.privacy .ic { margin-top: 2px; color: var(--warning); }
+.privacy b { font-weight: 600; }
+.swrow { display: flex; align-items: center; gap: 12px; }
+.swrow b { font-weight: 600; }
+.mutebox { padding: 14px 16px; border-radius: var(--r-control); background: var(--canvas); color: var(--ink-2); font-size: 13px; line-height: 20px; display: grid; gap: 4px; }
+.mutebox b { color: var(--ink); font-weight: 600; }
+
+/* 설정 탭 칸 (SettingsPage의 ds.panel 칸과 같은 꼴) */
+.panel { min-width: 0; display: grid; gap: 12px; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--surface); }
+.panel > h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.panel-d { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.panel-d b { font-weight: 600; color: var(--ink); }
+.new { outline: 2px dashed #F59E0B; outline-offset: 3px; }
+.stub { padding: 10px 14px; border: 1px dashed var(--line-strong); border-radius: var(--r-float); color: var(--muted); font-size: 13px; line-height: 20px; }
+.ui .inp.money { width: 160px; text-align: right; }
+.saved { font-size: 13px; line-height: 20px; color: var(--positive); font-weight: 500; }
+.blk { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); min-width: 0; }
+.blk-t { font-size: 15px; line-height: 22px; font-weight: 600; }
+.det { border: 1px solid var(--line); border-radius: var(--r-float); padding: 14px 18px; display: grid; gap: 10px; }
+.det > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.det > summary::-webkit-details-marker { display: none; }
+.det > summary .t { font-size: 14px; line-height: 22px; font-weight: 600; }
+.det > summary .car { display: inline-block; margin-left: 6px; color: var(--muted); transition: transform .15s; }
+.det[open] > summary .car { transform: rotate(90deg); }
+
+/* 처음 잇기 차례 (calendar.html .step) */
+.step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+.step .no { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--canvas); border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.step.cur .no { background: var(--accent); border-color: transparent; color: #fff; }
+.step-b { display: grid; gap: 8px; min-width: 0; }
+.step-b h3 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.howto { padding-left: 20px; display: grid; gap: 4px; font-size: 13px; line-height: 20px; color: var(--ink-2); list-style: decimal; }
+.howto b { color: var(--ink); font-weight: 600; }
+.kbd { display: inline-block; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); font-size: 12px; line-height: 17px; color: var(--ink); white-space: nowrap; }
+.inrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.wait { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--accent-strong); font-weight: 500; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: sp 1s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+
+/* 넣기 상태 */
+.band { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px; border: 1px solid #CFE3D6; background: #F3FAF5; border-radius: var(--r-control); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.band.bad { border-color: #F3C9B5; background: #FEF6F2; }
+.band b { color: var(--ink); font-weight: 600; }
+.band .sp { flex: 1; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--positive); margin-right: 6px; vertical-align: 1px; }
+.dot.r { background: var(--negative); }
+.last { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.last b { color: var(--ink); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tile { border: 1px solid var(--line); border-radius: var(--r-float); padding: 12px 16px; }
+.tile-k { font-size: 12px; line-height: 18px; color: var(--muted); font-weight: 500; }
+.tile-v { margin-top: 2px; font-size: 22px; line-height: 30px; font-weight: 600; }
+.tile-v small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.tile-s { margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--muted); }
+.tile.warnt { border-color: #F1D9A8; background: #FFFBF2; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.acts .sp { flex: 1; }
+.res { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.okt { display: inline-flex; align-items: center; gap: 6px; color: var(--positive); font-weight: 600; }
+.first { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--canvas); }
+.first-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.first-h h3 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.bar { height: 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.firstdone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.firstdone b { color: var(--ink); font-weight: 600; }
+.sub-h { font-size: 14px; line-height: 22px; font-weight: 600; }
+
+/* 오류 상자 */
+.errbox { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-control); border: 1px solid #F3C9B5; background: var(--negative-soft); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.errbox.w { border-color: #F1D9A8; background: var(--warning-soft); }
+.eh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 15px; line-height: 22px; color: var(--ink); }
+.eh b { font-weight: 600; }
+.eh .ic { color: var(--negative); }
+.errbox.w .eh .ic { color: var(--warning); }
+.errbox ol { padding-left: 20px; list-style: decimal; display: grid; gap: 2px; }
+.errbox .no-e { font-size: 12px; color: var(--muted); }
+
+/* 표 */
+.tbw { min-width: 0; overflow-x: auto; }
+.tb { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tb th { height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.tb td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; color: var(--ink); }
+.tb th:first-child, .tb td:first-child { padding-left: 0; }
+.tb th.num, .tb td.num { text-align: right; }
+.tb td.sub { color: var(--ink-2); }
+.tb tr.fail td { color: var(--negative); }
+
+/* 언제 넣나요 */
+.optrow { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 16px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.optrow > .k { font-size: 13px; line-height: 20px; font-weight: 600; padding-top: 6px; }
+.optrow > .v { display: grid; gap: 6px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.optrow .ln { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 36px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cfoot { display: flex; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* 꼬리표 */
+.cnt-chip { font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.cnt-chip b { font-weight: 600; color: var(--ink); }
+.tg { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.tg th { height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.tg td { height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tg th:first-child, .tg td:first-child { padding-left: 0; width: 64px; }
+.tg td.cond { color: var(--ink-2); }
+.tg td.num, .tg th.num { text-align: right; white-space: nowrap; }
+.tg td.act { width: 140px; white-space: nowrap; text-align: right; }
+.tg td.act .tbtn + .tbtn { margin-left: 12px; }
+.tg tr.off td.nm .tname, .tg tr.off td.cond, .tg tr.off td.num { opacity: .5; }
+.tg tr.editing td { background: var(--accent-soft); border-bottom-color: transparent; }
+.tg tr.edrow td { padding: 0 0 16px; height: auto; background: var(--accent-soft); }
+.tg tr.delq td { background: var(--negative-soft); }
+.tname { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; background: #F1F5F9; border: 1px solid var(--line-strong); font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.tname::before { content: '#'; color: var(--faint); margin-right: 2px; font-weight: 500; }
+.ed { margin: 0 12px; padding: 16px 20px; border-radius: var(--r-float); background: var(--surface); border: 1px solid #C7D7F8; display: grid; gap: 14px; }
+.ed-h { font-size: 14px; line-height: 22px; font-weight: 600; }
+.fld { display: grid; gap: 6px; }
+.fld-k { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.ed .inp.nm { width: 360px; }
+.cnt { font-size: 12px; line-height: 18px; color: var(--muted); }
+.cnt.bad { color: var(--negative); font-weight: 600; }
+.ferr { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 18px; color: var(--negative); font-weight: 500; }
+.ferr .ic { margin-top: 1px; }
+.kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ui .kd { display: grid; gap: 2px; align-content: start; padding: 10px 12px 10px 36px; position: relative; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); text-align: left; }
+.ui .kd:hover { background: var(--canvas); }
+.ui .kd[aria-checked=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.kd .rd { position: absolute; left: 12px; top: 13px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--surface); }
+.kd[aria-checked=true] .rd { border: 5px solid var(--accent); }
+.kd b { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.kd span { font-size: 12px; line-height: 18px; color: var(--muted); }
+.detail { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border-radius: var(--r-control); background: var(--canvas); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.detail .grp { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.detail .gk { font-weight: 600; color: var(--ink); }
+.ed-f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.addline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.limit { font-size: 13px; line-height: 20px; color: var(--warning); font-weight: 500; }
+
+/* 비트 PC 도우미 창 (윈도 창 모양, Precheck.Windows SheetConfirmWindow와 같은 꼴) */
+.layer { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: rgb(17 24 39 / .38); display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 48px; }
+.pcnote { padding: 4px 10px; border-radius: 4px; background: rgb(17 24 39 / .8); color: #fff; font-size: 12px; line-height: 18px; }
+.win { width: 600px; background: #fff; border: 1px solid #7A7A7A; border-radius: 8px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); font-family: 'Malgun Gothic', '맑은 고딕', sans-serif; font-size: 13px; line-height: 19px; color: #000; overflow: hidden; word-break: keep-all; }
+.win-t { display: flex; align-items: center; height: 32px; padding-left: 12px; font-size: 12px; color: #1F1F1F; border-bottom: 1px solid #EDEDED; }
+.win-t .lg { width: 16px; height: 16px; border-radius: 3px; background: var(--accent); margin-right: 8px; }
+.win-t .x { margin-left: auto; width: 46px; height: 32px; display: grid; place-items: center; color: #1F1F1F; }
+.win-b { padding: 16px 20px 18px; display: grid; gap: 12px; }
+.win-b p { margin: 0; }
+.wl { display: grid; gap: 4px; }
+.wl > span { font-weight: 700; font-size: 12px; }
+.wl > span em { font-style: normal; font-weight: 400; color: #555; }
+.wrow { display: flex; gap: 8px; align-items: center; }
+.wi { flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid #7A7A7A; border-radius: 2px; background: #fff; font: inherit; color: #000; }
+.wi.pw { letter-spacing: .12em; }
+.wbtn { flex: none; min-width: 88px; height: 28px; padding: 0 12px; border: 1px solid #ADADAD; border-radius: 2px; background: #E1E1E1; font: inherit; color: #000; cursor: pointer; }
+.wbtn.def { border: 2px solid #0078D7; }
+.wbtn:disabled { color: #8A8A8A; border-color: #CCC; background: #F0F0F0; cursor: default; }
+.wok { color: #0A7A2F; font-weight: 700; }
+.wsm { font-size: 12px; color: #555; }
+.wfoot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.wsep { height: 1px; background: #E5E5E5; }
+
+/* ---------- 카톡알림에 더한 모양 ---------- */
+.frame { max-width: 1228px; }
+.doc { max-width: 1276px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.grp { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 18px 0 6px; }
+.grp h3 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.tb tbody tr.pickable { cursor: pointer; }
+.tb tbody tr.pickable:hover td { background: var(--canvas); }
+.tb tbody tr.cur td { background: var(--accent-soft); }
+.tb td:first-child, .tb th:first-child { padding-left: 8px; }
+.tb td .s2 { display: block; font-size: 12px; line-height: 16px; color: var(--muted); }
+.tb tr.off td { color: var(--faint); }
+.mode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: var(--r-control); font-size: 13px; line-height: 20px; border: 1px solid #F1D9A8; background: var(--warning-soft); color: var(--ink-2); }
+.mode b { color: var(--ink); font-weight: 600; }
+.mode.live { border-color: #CFE3D6; background: #F3FAF5; }
+.mode .sp { flex: 1; }
+.talk { position: sticky; top: 16px; display: grid; gap: 8px; }
+.talk-h { font-size: 13px; line-height: 20px; font-weight: 600; }
+.talk-bg { padding: 16px 14px 18px; border-radius: var(--r-float); background: #BACEE0; }
+.talk-n { font-size: 12px; line-height: 18px; color: #3A4A59; margin-bottom: 4px; }
+.bub { border-radius: 8px; overflow: hidden; background: #fff; font-size: 13px; line-height: 20px; }
+.bub-h { padding: 8px 12px; background: #FEE500; color: #191600; font-size: 12px; line-height: 18px; font-weight: 600; }
+.bub-b { padding: 12px; white-space: pre-line; color: #191919; }
+.bub-b mark { background: #FFF3B0; color: inherit; border-radius: 2px; padding: 0 2px; }
+.two { display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.tl { border: 1px solid var(--line); border-radius: var(--r-float); overflow: hidden; }
+.ui .tl button { display: grid; gap: 2px; width: 100%; padding: 10px 14px; border-top: 1px solid var(--line); }
+.ui .tl button:first-child { border-top: 0; }
+.ui .tl button:hover { background: var(--canvas); }
+.ui .tl button[aria-pressed=true] { background: var(--accent-soft); }
+.tl-n { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 14px; line-height: 22px; }
+.tl-s { font-size: 12px; line-height: 18px; color: var(--muted); }
+.fld { display: grid; gap: 6px; }
+.fld-k { font-size: 13px; line-height: 20px; font-weight: 600; }
+.fld-k small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.ui textarea.inp { height: 190px; padding: 10px 12px; resize: vertical; }
+.rad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ui .rad button { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-float); font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.ui .rad button b { font-size: 14px; line-height: 22px; font-weight: 600; color: var(--ink); }
+.ui .rad button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.dim { position: absolute; inset: 0; background: rgb(17 24 39 / .38); z-index: 2; }
+.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 440px; background: #fff; z-index: 3; display: grid; grid-template-rows: auto 1fr auto; box-shadow: -8px 0 24px rgb(0 0 0 / .12); }
+.drawer > header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 17px; line-height: 24px; font-weight: 600; }
+.drawer > .bd { padding: 16px 20px; display: grid; gap: 14px; align-content: start; }
+.drawer > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.opt { display: flex; flex-wrap: wrap; gap: 6px; }
+.optb { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); font-size: 14px; }
+.optb.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.kk { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-float); background: var(--canvas); }
+.kk-l { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; font-size: 13px; line-height: 20px; }
+.kk-l b { font-weight: 600; }
+.kk-l.no { color: var(--faint); }
+.modal { position: absolute; left: 50%; top: 190px; transform: translateX(-50%); width: 480px; background: #fff; border-radius: var(--r-float); z-index: 3; padding: 22px 24px; display: grid; gap: 14px; box-shadow: 0 16px 40px rgb(0 0 0 / .2); }
+.modal h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.ui .tool { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-control); font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.ui .tool[aria-current=page] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.sh { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 16px; }
+.sh h2 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.rv { border: 1px solid var(--line); border-radius: var(--r-float); padding: 18px 20px; display: grid; gap: 14px; }
+.foot-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 4px; }
+.frame.tall { min-height: 900px; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1 class="doc-h">카톡알림 — 예약 카톡 저절로 보내기<span class="tag">시안</span></h1>
+  <p class="doc-p">이름 · 전화 · 차트번호 · 금액은 모두 지어낸 예시예요. 오늘은 2026년 12월 14일(월) 14:20이에요. 주황 점선은 지금 있는 화면에 새로 붙는 곳이에요.</p>
+  <div class="ctl" id="ctl"></div>
+  <div class="frame tall" id="frame">
+    <div class="bw-bar"><span class="bw-url" id="url"></span><span class="fake">시안 · 가상 자료</span></div>
+    <div class="ui" id="app"></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var ICP = {
+    warn: '<path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6v.1"/>',
+    lock: '<rect x="3" y="7" width="10" height="6.5" rx="1"/><path d="M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2"/>',
+    cal: '<rect x="2.25" y="3.25" width="11.5" height="10.5" rx="1"/><path d="M2.25 6.5h11.5M5.5 1.75v3M10.5 1.75v3"/>',
+    clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',
+    user: '<circle cx="8" cy="5.5" r="2.75"/><path d="M2.75 14c.6-2.5 2.7-3.9 5.25-3.9s4.65 1.4 5.25 3.9"/>',
+    doc: '<path d="M4 1.75h5.25L12 4.5v9.75H4z"/><path d="M9.25 1.75V4.5H12M6 8h4M6 10.75h4"/>',
+    copy: '<rect x="5.25" y="5.25" width="8" height="8" rx="1"/><path d="M10.75 5.25V3.75a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1.5"/>',
+    down: '<path d="M8 2.25v8M4.75 7.25 8 10.5l3.25-3.25M2.75 13.25h10.5"/>',
+    talk: '<path d="M8 2.75c-3.3 0-6 2-6 4.6 0 1.6 1.1 3 2.7 3.9l-.5 2.2 2.5-1.6c.4.1.9.1 1.3.1 3.3 0 6-2 6-4.6s-2.7-4.6-6-4.6z"/>',
+    x: '<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>'
+  };
+  function ic(n) { return '<svg class="ic" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + ICP[n] + '</svg>'; }
+  function btn(cls, label, icon, attr) { return '<button type="button" class="btn ' + cls + '"' + (attr || '') + '>' + (icon ? ic(icon) : '') + label + '</button>'; }
+  function ck(label, on, dis) {
+    return '<label class="ck"><span class="cbw"><input type="checkbox" class="cb"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + (label ? '' : ' aria-label="고르기"') + '><svg class="cbm" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8.25 2.6 2.6 5.4-5.85"/></svg></span>' + label + '</label>';
+  }
+  function seg(list, cur) { return '<span class="seg">' + list.map(function (t) { return '<button type="button" aria-pressed="' + (t === cur) + '">' + t + '</button>'; }).join('') + '</span>'; }
+  function chip(c, t) { return '<span class="chip chip-' + c + '">' + t + '</span>'; }
+  function strong(t) { return '<b style="font-weight:600">' + t + '</b>'; }
+
+  var HOSP = '○○정형외과의원', TEL = '051-000-0000';
+
+  /* 문구: {칸}은 보낼 때 채워진다 */
+  var TM = [
+    { id: 'ok', name: '예약 확정 안내', when: '예약을 넣을 때', body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n아래와 같이 예약되었습니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n변경이나 취소는 {병원전화}로 전화 주세요.' },
+    { id: 'pre', name: '예약 전날 안내', when: '전날 20:00', body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n내일은 내원 예정일입니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n변경이나 취소는 {병원전화}로 전화 주세요.' },
+    { id: 'day', name: '예약 당일 안내', when: '당일 08:00', body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n오늘은 내원 예정일입니다.\n\n▶ 예약 일시: {예약일시}\n▶ 진료 항목: {진료항목}\n\n조심히 오세요.' },
+    { id: 'inj', name: '주사 예정일 안내', when: '환자 탭에서 보낼 때', body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n주사 치료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.' },
+    { id: 'fu', name: '진료 예정일 안내', when: '환자 탭에서 보낼 때', body: '안녕하세요 {환자명}님, {병원명}입니다.\n\n진료 예정일을 알려 드립니다.\n\n▶ 예정일: {예약일시}\n\n시간을 정하시려면 {병원전화}로 전화 주세요.' }
+  ];
+  function tm(id) { return TM.filter(function (t) { return t.id === id; })[0]; }
+  function fill(id, v) {
+    return esc(tm(id).body).replace(/\{(.+?)\}/g, function (_, k) {
+      return '<mark>' + esc({ '환자명': v.name, '병원명': HOSP, '예약일시': v.at, '진료항목': v.kind, '병원전화': TEL }[k] || k) + '</mark>';
+    });
+  }
+  function bubble(title, html) {
+    return '<div class="talk"><p class="talk-h">' + title + '</p><div class="talk-bg"><p class="talk-n">' + HOSP + '</p><div class="bub"><div class="bub-h">알림톡 도착</div><div class="bub-b">' + html + '</div></div></div><p class="hint">노란 칠은 저절로 채워지는 칸이에요. 실제 카톡에는 칠이 없어요.</p></div>';
+  }
+
+  /* 보낼 카톡 (지어낸 예시) */
+  var Q = [
+    { g: 'a', name: '김하늘', chart: '1042', ph: '010-****-1101', time: '10:00', kind: '도수', t: 'pre' },
+    { g: 'a', name: '박서준', chart: '2213', ph: '010-****-1102', time: '11:00', kind: '충격파', t: 'pre' },
+    { g: 'a', name: '강민재', chart: '', ph: '', time: '15:00', kind: '도수', t: 'pre' },
+    { g: 'a', name: '임태오', chart: '3388', ph: '010-****-3388', time: '17:30', kind: '도수', t: 'pre' },
+    { g: 'b', name: '김하늘', chart: '1042', ph: '010-****-1101', time: '10:00', kind: '도수', t: 'day' },
+    { g: 'b', name: '박서준', chart: '2213', ph: '010-****-1102', time: '11:00', kind: '충격파', t: 'day' },
+    { g: 'b', name: '임태오', chart: '3388', ph: '010-****-3388', time: '17:30', kind: '도수', t: 'day' }
+  ];
+  function at(time) { return '12월 15일 (화) ' + time; }
+
+  var STATES = [
+    ['카톡알림', [['wait', '보낼 카톡 (처음 화면)'], ['pcoff', '보내는 PC가 꺼져 있을 때'], ['limit', '300건을 넘었을 때'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']]],
+    ['예약 탭', [['add', '예약 더하기'], ['addnew', '예약 더하기 · 신환']]],
+    ['환자 탭', [['fu', 'F/U 명단'], ['recall', '정기 주사 명단'], ['lapsed', '장기 미방문 명단']]]
+  ];
+  var S = { s: 'wait', row: 0, t: 'pre', mode: 'rec' };
+  var q = new URLSearchParams(location.search).get('s');
+  if (q) S.s = q;
+
+  function tabs(cur) {
+    return '<div class="a-hdr"><span class="clinic">' + HOSP + '</span></div><div class="a-tabs">' +
+      ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림', '일정', '공지사항', '더보기'].map(function (t) {
+        return '<span class="a-tab' + (t === cur ? ' on' : '') + '">' + t + '</span>';
+      }).join('') + '</div>';
+  }
+  function page(sub, inner) {
+    return tabs('카톡알림') + '<div class="main"><h1 class="ph1">카톡알림</h1><div class="subnav">' +
+      [['wait', '보낼 카톡'], ['log', '보낸 기록'], ['tmpl', '문구'], ['set', '설정']].map(function (x) {
+        return '<a href="?s=' + x[0] + '" data-go="' + x[0] + '"' + (x[0] === sub ? ' aria-current="page"' : '') + '>' + x[1] + '</a>';
+      }).join('') + '</div>' + inner + '</div>';
+  }
+  function modeBar() {
+    return '<div class="mode">' + ic('warn') + '<span><b>' + (S.mode === 'me' ? '시험 중 · 내 번호로만 보내요' : '시험 중 · 기록만 남겨요') + '</b></span><span>환자에게는 아무것도 나가지 않아요. 리비짓 카톡은 지금처럼 그대로 나가요.</span><span class="sp"></span><button type="button" class="tbtn" data-go="set">보내기 방식 바꾸기</button></div>';
+  }
+
+  /* ---------- 보낼 카톡 ---------- */
+  function qTable(g) {
+    return '<div class="tbw"><table class="tb"><thead><tr><th>받는 분</th><th>휴대폰</th><th>예약</th><th>문구</th><th>상태</th><th></th></tr></thead><tbody>' +
+      Q.map(function (r, i) {
+        if (r.g !== g) return '';
+        return '<tr class="pickable' + (i === S.row ? ' cur' : '') + '" data-row="' + i + '"><td>' + strong(r.name) + '<span class="s2">' + (r.chart ? '차트 ' + r.chart : '신환') + '</span></td>' +
+          '<td class="sub">' + (r.ph || '<span style="color:var(--negative)">번호 없음</span>') + '</td>' +
+          '<td>내일 ' + r.time + '<span class="s2">' + r.kind + '</span></td><td class="sub">' + tm(r.t).name.replace('예약 ', '') + '</td>' +
+          '<td>' + (r.ph ? chip('w', '시험 대기') : chip('r', '번호 필요')) + '</td>' +
+          '<td class="num">' + (r.ph ? '<button type="button" class="tbtn">보내지 않기</button>' : btn('btn-sec btn-sm', '번호 넣기')) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function tile(k, v, unit, s, warn) {
+    return '<div class="tile' + (warn ? ' warnt' : '') + '"><p class="tile-k">' + k + '</p><p class="tile-v">' + v + '<small>' + unit + '</small></p><p class="tile-s">' + s + '</p></div>';
+  }
+  function wait() {
+    var top = modeBar(), r = Q[S.row];
+    if (S.s === 'pcoff') top += '<div class="errbox w"><div class="eh">' + ic('warn') + '<b>보내는 PC가 6시간째 연결되지 않았어요</b></div><p>그 사이 바꾸거나 취소한 예약 <b>3건</b>이 아직 반영되지 않았어요. 접수 PC를 켜고 웹앱을 열면 바로 맞춰져요.</p><p>급하면 환자분께 전화로 알려 주세요: 김하늘(시간 바꿈) · 박서준(취소) · 임태오(취소)</p></div>';
+    if (S.s === 'limit') top += '<div class="errbox"><div class="eh">' + ic('warn') + '<b>오늘 300건을 넘어서 멈췄어요</b></div><p>평소에는 하루 56건쯤이에요. 예약이 잘못 들어왔는지 먼저 확인해 주세요. 확인 전에는 더 보내지 않아요.</p><div class="acts">' + btn('btn-sec btn-sm', '오늘 목록 보기') + btn('btn-pri btn-sm', '확인했어요, 이어서 보내기') + '</div></div>';
+    return page('wait', top + '<div class="tiles">' +
+      tile('오늘 20:00', '26', '건', '내일 오실 분 · 전날 안내') +
+      tile('내일 08:00', '26', '건', '내일 오실 분 · 당일 안내') +
+      tile('번호가 필요한 분', '1', '명', '신환이라 비트에 번호가 없어요', true) +
+      tile('오늘 기록한 수', S.s === 'limit' ? '300' : '30', '/ 300건', '300건을 넘으면 저절로 멈춰요') + '</div>' +
+      '<div class="cols"><div>' +
+      '<div class="grp" style="padding-top:4px"><h3>오늘 20:00에 보낼 전날 안내</h3><span class="hint">26건 · 번호 필요 1명</span></div>' + qTable('a') +
+      '<p class="hint" style="padding:8px"><button type="button" class="tbtn">나머지 23건 더 보기</button></p>' +
+      '<div class="grp"><h3>내일 08:00에 보낼 당일 안내</h3><span class="hint">26건</span></div>' + qTable('b') +
+      '<p class="hint" style="padding:8px"><button type="button" class="tbtn">나머지 23건 더 보기</button></p></div>' +
+      bubble(r.name + '님께 갈 카톡', fill(r.t, { name: r.name, at: at(r.time), kind: r.kind })) + '</div>');
+  }
+
+  /* ---------- 보낸 기록 ---------- */
+  function log() {
+    var L = [
+      ['12월 14일 14:05', '윤채원', '차트 2541', '010-****-2541', '확정 안내', 'w', '기록만', '시험 중이라 보내지 않았어요'],
+      ['12월 14일 13:40', '시험 번호', '내 휴대폰', '010-****-0000', '당일 안내', 'g', '문자 도착', '시험 문자 · 45원'],
+      ['12월 14일 13:38', '시험 번호', '내 휴대폰', '010-****-0000', '전날 안내', 'r', '실패', '솔라피에 남은 돈이 없어요. 충전한 뒤 다시 보내 주세요'],
+      ['12월 14일 08:00', '송지아', '차트 1675', '010-****-1675', '당일 안내', 'w', '기록만', '시험 중이라 보내지 않았어요'],
+      ['12월 13일 20:00', '송지아', '차트 1675', '010-****-1675', '전날 안내', 'w', '기록만', '시험 중이라 보내지 않았어요'],
+      ['12월 12일 12:20', '배수아', '차트 3305', '010-****-3302', '당일 안내', 'n', '취소함', '예약을 취소해서 같이 취소했어요']
+    ];
+    return page('log', modeBar() +
+      '<div class="gtop"><div class="inrow">' + seg(['오늘', '이번 주', '이번 달', '직접'], '이번 주') + seg(['전체', '실패만'], '전체') + '</div><input class="inp" style="width:240px" placeholder="이름 또는 차트번호"></div>' +
+      '<p class="last">이번 주 <b>기록만 138건</b> · 시험 문자 1건 · 실패 1건 · 취소 4건 · 쓴 돈 <b>45원</b> (부가세 별도)</p>' +
+      '<div class="tbw"><table class="tb"><thead><tr><th>때</th><th>받는 분</th><th>휴대폰</th><th>문구</th><th>결과</th><th>설명</th></tr></thead><tbody>' +
+      L.map(function (r) {
+        return '<tr><td class="sub">' + r[0] + '</td><td>' + strong(r[1]) + '<span class="s2">' + r[2] + '</span></td><td class="sub">' + r[3] + '</td><td class="sub">' + r[4] + '</td><td>' + chip(r[5], r[6]) + '</td><td class="sub">' + r[7] + '</td></tr>';
+      }).join('') + '</tbody></table></div><p class="hint">휴대폰 번호는 가운데를 가려요. 전체 번호는 비트에서만 볼 수 있어요. 기록은 1년 뒤 지워져요.</p>');
+  }
+
+  /* ---------- 문구 ---------- */
+  function tmpl() {
+    var t = tm(S.t), K = ['도수', '자보도수', '충격파', '주사', '진료'];
+    function sel(id) {
+      return '<select class="inp" style="width:100%">' + TM.slice(0, 3).map(function (x) { return '<option' + (x.id === id ? ' selected' : '') + '>' + x.name + '</option>'; }).join('') + '<option>보내지 않음</option></select>';
+    }
+    return page('tmpl', '<div class="two"><div style="display:grid;gap:12px"><div class="tl">' + TM.map(function (x) {
+      return '<button type="button" data-t="' + x.id + '" aria-pressed="' + (x.id === S.t) + '"><span class="tl-n">' + x.name + chip('n', '심사 전') + '</span><span class="tl-s">' + x.when + '</span></button>';
+    }).join('') + '</div>' + btn('btn-sec', '문구 더하기', 'plus') + '</div>' +
+      '<div style="display:grid;gap:14px"><label class="fld"><span class="fld-k">이름</span><input class="inp" value="' + t.name + '"></label>' +
+      '<label class="fld"><span class="fld-k">문구</span><textarea class="inp" style="height:250px">' + esc(t.body) + '</textarea></label>' +
+      '<div class="fld"><span class="fld-k">넣을 수 있는 칸<small>누르면 글에 들어가요</small></span><div class="chips">' + ['환자명', '병원명', '예약일시', '진료항목', '병원전화'].map(function (c) { return chip('a', '{' + c + '}'); }).join('') + '</div></div>' +
+      '<label class="fld"><span class="fld-k">솔라피 문구 번호<small>카카오 심사를 통과한 뒤 붙여 넣어요</small></span><input class="inp" placeholder="지금은 비워 두세요"></label>' +
+      '<div class="foot-a">' + btn('btn-pri', '저장') + '<span class="hint">이벤트 · 할인 같은 광고 글은 카카오가 받아 주지 않아요</span></div></div>' +
+      bubble('이렇게 보여요', fill(t.id, { name: '김하늘', at: t.id === 'inj' || t.id === 'fu' ? '12월 15일 (화)' : at('10:00'), kind: '도수' })) + '</div>' +
+      '<div class="blk"><div><p class="blk-t">진료 종류마다 보낼 문구</p><p class="hint">예약 탭의 종류와 같아요. 종류를 더하면 여기에도 생겨요.</p></div><div class="tbw"><table class="tb" style="max-width:760px"><thead><tr><th>종류</th><th>전날 20:00</th><th>당일 08:00</th></tr></thead><tbody>' +
+      K.map(function (k) { return '<tr><td>' + strong(k) + '</td><td style="padding:6px 12px">' + sel('pre') + '</td><td style="padding:6px 12px">' + sel('day') + '</td></tr>'; }).join('') + '</tbody></table></div></div>');
+  }
+
+  /* ---------- 설정 ---------- */
+  function set() {
+    var M = [
+      ['rec', '기록만 남기기', '아무에게도 보내지 않아요. 누구에게 언제 나갈지 기록만 남겨요.'],
+      ['me', '내 번호로만 보내기', '환자 대신 아래 시험 번호로 문자가 와요. 하루 10건까지.'],
+      ['live', '환자에게 보내기', '병원 사업자등록증으로 카톡 채널을 바꾸고 문구 심사를 통과하면 열려요.']
+    ];
+    return page('set',
+      '<section class="panel"><h2>보내기 방식</h2><div class="rad">' + M.map(function (m) {
+        return '<button type="button" data-mode="' + m[0] + '" aria-pressed="' + (S.mode === m[0]) + '"' + (m[0] === 'live' ? ' aria-disabled="true" style="opacity:.65;cursor:not-allowed"' : '') + '><b>' + m[1] + (m[0] === 'live' ? ' ' + chip('n', '잠김') : '') + '</b><span>' + m[2] + '</span></button>';
+      }).join('') + '</div><div class="inrow"><span class="fld-k">시험 번호</span><input class="inp" style="width:180px" value="010-****-0000">' + btn('btn-sec', '시험 문자 보내기') + '<span class="hint">사업자등록 없이, 솔라피에서 본인 확인한 번호로 보내요.</span></div></section>' +
+      '<section class="panel"><h2>보낼 시간</h2><div class="inrow"><span class="fld-k">전날</span><input class="inp tm" value="20:00"><span class="fld-k" style="margin-left:12px">당일</span><input class="inp tm" value="08:00"><span class="hint">한국 시간이에요. 바꾸면 그 뒤에 새로 넣는 예약부터 써요.</span></div>' + ck('예약을 넣을 때 ‘확정 안내’를 처음부터 켜 두기', true) + '<div>' + btn('btn-pri', '저장') + '</div></section>' +
+      '<section class="panel"><h2>솔라피 연결</h2><p class="panel-d">솔라피는 병원 대신 카톡과 문자를 보내 주는 회사예요. 기록만 남길 때는 연결하지 않아도 돼요.</p><div class="band"><span><span class="dot"></span><b>연결됨</b></span><span>보내는 PC <b>접수 PC (이 PC)</b></span><span>보내는 번호 <b>010-****-0000</b></span><span class="sp"></span>' + btn('btn-sec btn-sm', '연결 시험') + btn('btn-sec btn-sm', '열쇠 바꾸기') + '</div><p class="hint">열쇠는 이 PC의 도우미 창에서만 넣고 이 PC에만 있어요. 웹앱 서버에는 올라가지 않아요.</p></section>' +
+      '<section class="panel"><h2>안전장치</h2><div class="inrow"><span class="panel-d">하루</span><input class="inp num" value="300"><span class="panel-d">건을 넘으면 멈추고 알려 주기</span></div><div class="inrow">' + ck('카톡이 실패하면 문자로 대신 보내기', true) + '<span class="hint">‘환자에게 보내기’가 열린 뒤에 쓰여요.</span></div></section>' +
+      '<div class="privacy">' + ic('lock') + '<span>환자 휴대폰 번호는 <b>웹앱 서버에 저장하지 않아요</b>. 접수 PC 도우미가 비트에서 찾아 솔라피로 바로 보내요. 비트에는 아무것도 쓰지 않아요.</span></div>');
+  }
+
+  /* ---------- 예약 더하기 ---------- */
+  function add(isNew) {
+    var v = isNew ? { name: '강민재', time: '15:00', chart: '' } : { name: '김하늘', time: '10:00', chart: '1042' };
+    function ln(k, t) { return '<div class="kk-l"><b>' + k + '</b><span>' + t + '</span><button type="button" class="tbtn">보내지 않기</button></div>'; }
+    function f(k, val, small, ph) { return '<label class="fld"><span class="fld-k">' + k + (small ? '<small>' + small + '</small>' : '') + '</span><input class="inp" value="' + val + '"' + (ph ? ' placeholder="' + ph + '"' : '') + '></label>'; }
+    return tabs('예약') + '<div class="main"><h1 class="ph1">2026년 12월 14일 – 19일</h1><div class="stub" style="height:640px">예약표 (지금 그대로라 줄였어요)</div></div><div class="dim" style="top:40px"></div>' +
+      '<aside class="drawer" style="top:40px"><header><span>예약 더하기</span>' + ic('x') + '</header><div class="bd"><div class="g2">' +
+      f('날짜', '2026-12-15') + f('시작', v.time) + f('이름', v.name) + f('차트번호', v.chart, '신환이면 비워요', '신환') + '</div>' +
+      '<div class="fld"><span class="fld-k">담당</span><div class="opt"><span class="optb on">(가) 한○○</span><span class="optb">(나) 윤○○</span><span class="optb">(다) 조○○</span></div></div>' +
+      '<div class="fld"><span class="fld-k">종류</span><div class="opt"><span class="optb on">도수</span><span class="optb">자보도수</span><span class="optb">충격파</span><span class="optb">주사</span><span class="optb">진료</span></div></div>' +
+      '<div class="stub">길이 · 메모 (지금 그대로)</div>' +
+      '<div class="kk new"><div class="inrow" style="justify-content:space-between"><span class="fld-k">카톡 안내</span>' + chip('w', '시험 중 · 기록만') + '</div>' +
+      (isNew
+        ? '<label class="fld"><span class="fld-k">휴대폰<small>신환이라 비트에 번호가 없어요</small></span><input class="inp" placeholder="010-0000-0000"><span class="hint">이 PC에만 두고, 차트번호가 생기면 비트 번호로 바꿔요. 비워도 예약은 저장돼요.</span></label>'
+        : '<p class="last">받는 번호 <b>010-****-1101</b> <span class="hint">비트에서 찾았어요</span></p>') +
+      ck('저장하면 확정 안내 바로 보내기', true) +
+      '<div style="display:grid;gap:4px">' + ln('전날 안내', '오늘 20:00') + ln('당일 안내', '내일 08:00') + '</div>' +
+      '<p class="hint">예약을 옮기면 새 시간으로 다시 맞추고, 취소하면 같이 취소돼요.</p></div></div><footer>' + btn('btn-sec', '취소') + btn('btn-pri', '저장') + '</footer></aside>';
+  }
+
+  /* ---------- 환자 탭 ---------- */
+  function patients() {
+    var s = S.s;
+    var T = [['fu', 'F/U 명단', 'cal', 1], ['res', '예약 문자 명단', 'cal'], ['gcal', '구글 예약 명단', 'cal'], ['recall', '정기 주사 문자 명단', 'clock', 1], ['lapsed', '장기 미방문 명단', 'user', 1], ['msg', '문자 문구', 'doc']];
+    var name = { fu: 'F/U 명단', recall: '정기 주사 문자 명단', lapsed: '장기 미방문 명단' }[s];
+    var D = {
+      fu: [['김하늘', '1042', '010-****-1101', '주사', 'inj', '1주 뒤 2차 주사', 'appt'], ['박민서', '2204', '010-****-1104', '주사', 'inj', '화요일 3차 주사', ''], ['이도윤', '587', '010-****-1103', 'F/U', 'fu', '2주 뒤 재진', ''], ['최유나', '3120', '010-****-1106', 'F/U', 'fu', '화요일 재진', 'sent'], ['정민호', '76', '051-***-1105', 'F/U', 'fu', '화요일 재진', 'tel']],
+      recall: [['문지호', '412', '010-****-3301', '연골주사', 'inj', '6개월마다 · 마지막 6월 15일', ''], ['배수아', '3305', '010-****-3302', '비타민D', 'inj', '3개월마다 · 마지막 9월 15일', ''], ['오지환', '1290', '010-****-3307', '골다공증', 'inj', '6개월마다 · 마지막 6월 15일', 'appt']]
+    }[s];
+    var head = tabs('환자') + '<div class="main"><h1 class="ph1">환자</h1><div class="tools">' + T.map(function (t) {
+      return '<button type="button" class="tool"' + (t[0] === s ? ' aria-current="page"' : '') + (t[3] ? ' data-go="' + t[0] + '"' : '') + '>' + ic(t[2]) + t[1] + '</button>';
+    }).join('') + '</div><div class="sh"><h2>' + name + '</h2><p class="last">' + (s === 'lapsed' ? '<b>214명</b> · 6개월 넘게 안 오신 분' : '<b>' + (s === 'fu' ? '31' : '12') + '명</b> · 12월 15일 (화) ~ 12월 31일 (목)') + '</p></div>' +
+      '<div class="acts">' + btn('btn-sec btn-sm', '명단 복사', 'copy') + btn('btn-sec btn-sm', '엑셀로 받기', 'down') + (s === 'lapsed' ? '' : btn('btn-sec btn-sm', '리비짓 캘린더용 엑셀', 'cal')) + btn('btn-pri btn-sm new', '카톡 보내기', 'talk', ' aria-expanded="true"') + '</div>';
+    if (s === 'lapsed') return head + '<section class="rv new"><h3 class="blk-t">카톡 보내기</h3><div class="mutebox"><b>이 명단은 카톡으로 보낼 수 없어요</b><span>오래 안 오신 분께 다시 오시라고 하는 글은 카카오가 광고로 볼 수 있어요. 알림톡으로는 예약 · 예정일 같은 안내만 보낼 수 있어요.</span><span>지금처럼 [명단 복사]로 문자를 보내 주세요.</span></div></section><div class="stub">명단 표 (지금 그대로라 줄였어요)</div></div>';
+    var why = { appt: ['n', '예약 있음 · 저절로 나가요'], sent: ['g', '12월 12일에 보냄'], tel: ['r', '휴대폰이 아니에요'] };
+    var can = D.filter(function (r) { return !r[6]; }), r0 = can[0];
+    return head + '<section class="rv new"><div class="gtop"><h3 class="blk-t">카톡 보내기</h3>' + chip('w', '시험 중 · 기록만') + '</div>' +
+      '<div class="inrow"><span class="last">오실 날 <b>12월 15일 (화)</b></span><button type="button" class="tbtn">바꾸기</button><span class="fld-k" style="margin-left:12px">보낼 때</span>' + seg(['전날 20:00', '당일 08:00', '지금'], '전날 20:00') + '</div>' +
+      '<div class="cols"><div><div class="tbw"><table class="tb"><thead><tr><th></th><th>받는 분</th><th>휴대폰</th><th>' + (s === 'fu' ? '구분' : '주사') + '</th><th>문구</th><th>' + (s === 'fu' ? '원장님이 쓴 말' : '근거') + '</th></tr></thead><tbody>' +
+      D.map(function (r) {
+        var w = why[r[6]];
+        return '<tr class="' + (w ? 'off' : '') + '"><td>' + ck('', !w, !!w) + '</td><td>' + strong(r[0]) + '<span class="s2">차트 ' + r[1] + '</span></td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + (w ? chip(w[0], w[1]) : tm(r[4]).name.replace(' 안내', '')) + '</td><td>' + r[5] + '</td></tr>';
+      }).join('') + '</tbody></table></div><div class="foot-a" style="padding-top:14px">' + btn('btn-pri', can.length + '명 오늘 20:00에 보내기', 'talk') + '<span class="hint">예약 탭에 예약이 있는 분은 저절로 나가서 빼 두었어요. 한 분께 두 번 가지 않아요.</span></div></div>' +
+      bubble(r0[0] + '님께 갈 카톡', fill(r0[4], { name: r0[0], at: '12월 15일 (화)', kind: '' })) + '</div></section><div class="stub">명단 표 (지금 그대로라 줄였어요 · 보낸 분은 ‘보냄’이 저절로 체크돼요)</div></div>';
+  }
+
+  function render() {
+    $('ctl').innerHTML = STATES.map(function (g) {
+      return '<div class="ctl-r"><span class="ctl-k" style="width:64px">' + g[0] + '</span>' + g[1].map(function (x) { return '<button type="button" class="pick" data-go="' + x[0] + '" aria-pressed="' + (x[0] === S.s) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    }).join('');
+    var s = S.s, p = /^add/.test(s) ? 'calendar' : (/^(fu|recall|lapsed)$/.test(s) ? 'patients' : 'kakao');
+    $('url').innerHTML = 'n-medi.vercel.app/<b>' + p + '</b>';
+    $('app').innerHTML = s === 'log' ? log() : s === 'tmpl' ? tmpl() : s === 'set' ? set() : s === 'add' ? add(false) : s === 'addnew' ? add(true) : p === 'patients' ? patients() : wait();
+  }
+  document.addEventListener('click', function (e) {
+    var inner = e.target.closest('button'), b = e.target.closest('[data-go],[data-row],[data-t],[data-mode]');
+    if (!b || (b.dataset.row && inner)) return;
+    e.preventDefault();
+    if (b.dataset.go) { S.s = b.dataset.go; S.row = 0; }
+    else if (b.dataset.row) S.row = +b.dataset.row;
+    else if (b.dataset.t) S.t = b.dataset.t;
+    else if (b.dataset.mode !== 'live') S.mode = b.dataset.mode;
+    render();
+  });
+  render();
+})();
+</script>
+</body>
+</html>

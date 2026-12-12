@@ -1,12 +1,12 @@
-// 앱 탭 줄의 항목 (tab-frame REQ-302, design.md '탭 목록'). 14개 모두 자기 주소(path)로 가는 링크다.
-// 탭 띠에는 주요 메뉴 여덟(primary)만 있고, 나머지는 [더보기] 판에 MENU 차례로 있다(dashboard-ux REQ-2702, 고시·공지가 더해짐 notices AC-7423.1).
+// 앱 탭 줄의 항목 (tab-frame REQ-302, design.md '탭 목록'). 15개 모두 자기 주소(path)로 가는 링크다.
+// 탭 띠에는 주요 메뉴 아홉(primary)만 있고, 나머지는 [더보기] 판에 MENU 차례로 있다(dashboard-ux REQ-2702, 고시·공지가 더해짐 notices AC-7423.1, 카톡알림이 더해짐 kakao-alimtalk AC-11301.1).
 // 매출 탭은 통계 매출 칸으로 옮겨 없앴다. 옛 주소 /revenue는 next.config.ts가 /stats로 넘긴다(stats-revenue AC-4110.1·AC-4110.2).
 // 화면이 아직 없는 기능은 그 주소의 '준비 중' 화면이다. 비트 PC 연결 화면(/claim/setup)은 설정 탭 자리에 속한다(owns).
 // 관리자 화면은 탭이 아니라 계정 메뉴의 [가입 승인](ADMIN_LINK)이다.
 // 입지 분석(/location)은 관리자만 보는 탭이라 MENU 밖 상수 LOCATION_TAB 하나다 — [더보기] 판이 관리자에게만 주소록 다음에 끼운다(specs/location AC-7901.1)
 // 자료실(/library)은 승인된 사람 모두에게 늘 보이는 탭이라 MENU 밖 상수 LIBRARY_TAB 하나다 — [더보기] 판이 설정 바로 앞에, 데스크 탭 띠가 끝에 둔다(specs/library AC-8108.1)
-// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(예약 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
-// 일정(/schedule)은 원장·관리자가 자기 계정 일정을 적는 탭이라 MENU 밖 상수 SCHEDULE_TAB 하나다 — 원장·관리자 탭 띠에서 예약 바로 다음·공지사항 앞, 데스크에게는 없다(specs/schedule AC-10111.1)
+// 공지사항(/announce)은 원장·관리자에게 늘 보이는 탭이라 MENU 밖 상수 ANNOUNCE_TAB 하나다 — 원장·관리자 탭 띠 맨 끝(ERP 마감 다음)에 두고 데스크에게는 없다(specs/announce AC-2759.1)
+// 일정(/schedule)은 원장·관리자가 자기 계정 일정을 적는 탭이라 MENU 밖 상수 SCHEDULE_TAB 하나다 — 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·ERP 마감 앞, 데스크에게는 없다(specs/schedule AC-10111.1)
 // ERP 마감(/erp)은 원장·관리자가 자기 의원 마감 숫자를 ERP에 옮기는 탭이라 MENU 밖 상수 ERP_TAB 하나다 — 원장·관리자 탭 띠에서 일정 바로 다음·공지사항 앞, 데스크에게는 없다(specs/erp-tab AC-11409.1)
 export type MenuLabel =
   | '대시보드'
@@ -16,6 +16,7 @@ export type MenuLabel =
   | '환자'
   | '수납일지'
   | '예약'
+  | '카톡알림'
   | 'AI 리포트'
   | '서식'
   | '직원'
@@ -36,6 +37,7 @@ export type MenuPath =
   | '/patients'
   | '/sunap'
   | '/calendar'
+  | '/kakao'
   | '/ai-report'
   | '/forms'
   | '/staff'
@@ -57,6 +59,7 @@ export type MenuHref =
   | '/patients'
   | '/sunap'
   | '/calendar'
+  | '/kakao'
   | '/ai-report'
   | '/forms'
   | '/staff'
@@ -82,7 +85,7 @@ export type MenuItem = {
   /** 지금 쓸 수 있는 화면이 있다. false면 그 주소는 '준비 중' 화면이고 [더보기] 판에 "준비 중" 칩이 붙는다(dashboard-ux AC-2702.2).
    *  false인 주소들은 common/notReadyFeatures.ts의 NOT_READY_FEATURES와 같다(시험이 견준다) */
   ready: boolean
-  /** 탭 띠의 주요 메뉴(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약, nav-worklog AC-5801.2·clinic-calendar AC-5905.10·notices AC-7423.1). false면 [더보기] 판에 있다(dashboard-ux AC-2702.1) */
+  /** 탭 띠의 주요 메뉴(대시보드·통계·청구·고시·공지·환자·업무일지·수납일지·예약·카톡알림, nav-worklog AC-5801.2·clinic-calendar AC-5905.10·notices AC-7423.1·kakao-alimtalk AC-11301.1). false면 [더보기] 판에 있다(dashboard-ux AC-2702.1) */
   primary: boolean
 }
 
@@ -98,8 +101,11 @@ export const MENU: readonly MenuItem[] = [
   { label: '업무일지', path: '/worklog', href: '/worklog', ready: true, primary: true },
   // 수납일지 화면 /sunap — 매일 쓰는 화면이라 주요 메뉴(sunap-ilji AC-4907.1)
   { label: '수납일지', path: '/sunap', href: '/sunap', ready: true, primary: true },
-  // 예약 화면 /calendar — 구글 캘린더 대신 쓰는 예약표, 주요 메뉴 맨 끝(clinic-calendar AC-5905.10)
+  // 예약 화면 /calendar — 구글 캘린더 대신 쓰는 예약표, 주요 메뉴(clinic-calendar AC-5905.10)
   { label: '예약', path: '/calendar', href: '/calendar', ready: true, primary: true },
+  // 카톡알림 화면 /kakao(안 탭 ?s=) — 예약 바로 다음, 주요 메뉴 맨 끝(kakao-alimtalk AC-11301.1). 데스크도 쓴다(DESK_PATHS).
+  // tab_access에 줄이 생기기 전에는 관리자만 본다(adminOnlyTabs). 시험판이라 대시보드 목차(briefing/features.ts)에는 아직 없다
+  { label: '카톡알림', path: '/kakao', href: '/kakao', ready: true, primary: true },
   { label: 'AI 리포트', path: '/ai-report', href: '/ai-report', ready: true, primary: false },
   { label: '서식', path: '/forms', href: '/forms', ready: true, primary: false }, // 휴진 안내 서식 화면(forms AC-3501.1)
   // 직원 화면 /staff(명단·근무표·휴가·급여, staff AC-7611.1). 원장만 본다 — 데스크는 DESK_PATHS 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다
@@ -113,7 +119,7 @@ export const MENU: readonly MenuItem[] = [
   { label: '설정', path: '/settings', href: '/settings', owns: ['/claim/setup'], ready: true, primary: false },
 ]
 
-/** 탭 띠의 주요 메뉴 여덟(MENU 차례) */
+/** 탭 띠의 주요 메뉴 아홉(MENU 차례) */
 export const PRIMARY_MENU: readonly MenuItem[] = MENU.filter((item) => item.primary)
 /** [더보기] 판의 나머지(MENU 차례) */
 export const MORE_MENU: readonly MenuItem[] = MENU.filter((item) => !item.primary)
@@ -130,13 +136,13 @@ export const LIBRARY_TAB: MenuItem = { label: '자료실', path: '/library', hre
 
 // 공지사항 /announce — 관리자가 올린 글을 모든 의원의 원장이 읽는 탭(specs/announce REQ-2759 AC-2759.1).
 // 자료실처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 늘 보인다.
-// TabBar가 원장·관리자 탭 띠 맨 끝([더보기] 왼쪽)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠 맨 끝(ERP 마감 다음, [더보기] 왼쪽)에 두고 안 읽은 수(AnnounceBadge)를 붙인다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-2759.4)
 export const ANNOUNCE_TAB: MenuItem = { label: '공지사항', path: '/announce', href: '/announce', ready: true, primary: false }
 
 // 일정 /schedule — 원장·관리자가 자기 계정(의원)의 업무 일정을 적는 탭(specs/schedule REQ-10111 AC-10111.1, ADR-069).
 // 공지사항처럼 MENU·대시보드 목차·준비 중 목록·'관리자만 보는 탭' 목록(TAB_ACCESS_MENU) 밖이라 숨김 판정(adminOnlyTabs·isHiddenPath·TabGate)에 들지 않는다 → 원장·관리자에게 늘 보인다.
-// TabBar가 원장·관리자 탭 띠에서 예약 바로 다음·ERP 마감 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
+// TabBar가 원장·관리자 탭 띠에서 주요 메뉴(끝이 카톡알림) 바로 다음·ERP 마감 앞에 둔다. [더보기] 판에는 없다(MoreMenu 그대로).
 // 데스크는 DESK_TABS·isDeskPath 밖이라 탭이 없고 주소로 와도 DeskGate가 막는다(AC-10111.3).
 // 관리자가 다른 의원을 보는 중이면 viewPaths.ts VIEW_HIDDEN_TABS의 /schedule로 탭을 숨기고 ViewGate가 /dashboard로 돌린다(AC-10111.4)
 export const SCHEDULE_TAB: MenuItem = { label: '일정', path: '/schedule', href: '/schedule', ready: true, primary: false }
@@ -154,19 +160,19 @@ export const ADMIN_LINK: { label: '가입 승인'; href: '/admin' } = { label: '
 /** 그 경로이거나 그 아래 경로 */
 export const isUnder = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
-// 데스크 계정(desk-feedback REQ-6306, ADR-031): 탭은 업무일지·수납일지·예약 셋과 끝의 자료실(specs/library AC-8108.3)이고 첫 화면은 수납일지다.
+// 데스크 계정(desk-feedback REQ-6306, ADR-031): 탭은 업무일지·수납일지·예약·카톡알림 넷과 끝의 자료실(specs/library AC-8108.3)이고 첫 화면은 수납일지다.
 // 다른 주소는 DeskGate가 막힌 화면으로 바꾼다(자료는 서버 RLS가 막는다). 비트 PC 연결 화면(/claim/setup)만 탭 밖에서 연다(desk-setup)
-const DESK_PATHS: readonly MenuPath[] = ['/worklog', '/sunap', '/calendar']
-/** 데스크 세 탭(MENU 차례, MENU 항목 그대로). 첫 화면(deskHomeOf)은 이 셋에서 고른다 */
+const DESK_PATHS: readonly MenuPath[] = ['/worklog', '/sunap', '/calendar', '/kakao']
+/** 데스크 네 탭(MENU 차례, MENU 항목 그대로). 첫 화면(deskHomeOf)은 이 넷에서 고른다 */
 export const DESK_MENU: readonly MenuItem[] = MENU.filter((item) => DESK_PATHS.includes(item.path))
-/** 데스크 탭 띠: 세 탭 다음 끝(예약 다음)에 자료실(specs/library AC-8108.3, 시안 ?s=desk) — 넷 */
+/** 데스크 탭 띠: 네 탭 다음 끝(카톡알림 다음)에 자료실(specs/library AC-8108.3, 시안 ?s=desk) — 다섯 */
 export const DESK_TABS: readonly MenuItem[] = [...DESK_MENU, LIBRARY_TAB]
 /** 데스크 첫 화면. 로그인 뒤 첫 주소 /dashboard는 여기로 바꾼다 */
 export const DESK_HOME: MenuPath = '/sunap'
 // 탭은 아니지만 데스크도 여는 주소: 비트 PC 연결 화면(desk-setup AC-7001.1 — 데스크 PC에 확장·도우미를 깔고 연결한다)과
 // 설정 › 구글 캘린더(spec google-link AC-8540.3, design.md 2절 표 12 — 보기만, 칸·단추 잠금은 그 화면이 한다). 다른 설정 주소는 그대로 막는다
 const DESK_EXTRA: readonly string[] = ['/claim/setup', '/settings/google-calendar']
-/** 데스크가 열 수 있는 주소: 탭 띠 네 주소(세 탭·자료실)와 비트 PC 연결 화면·설정 › 구글 캘린더, 그 아래 */
+/** 데스크가 열 수 있는 주소: 탭 띠 다섯 주소(네 탭·자료실)와 비트 PC 연결 화면·설정 › 구글 캘린더, 그 아래 */
 export const isDeskPath = (pathname: string) => [...DESK_TABS.map((item) => item.path), ...DESK_EXTRA].some((base) => isUnder(pathname, base))
 
 /** 지금 화면의 탭 이름. 탭(MENU와 LOCATION_TAB·LIBRARY_TAB·SCHEDULE_TAB·ERP_TAB·ANNOUNCE_TAB)의 path·owns 중 가장 길게 맞는 경로가 이긴다(/claim/setup은 청구 /claim보다 설정 /claim/setup이 길게 맞는다, AC-302.4) */
@@ -186,7 +192,7 @@ export function currentMenuLabel(pathname: string): MenuLabel | null {
 // 원장·데스크 계정의 메뉴에서 빠지고, 주소로 와도 대시보드로 돌아간다. 목록은 공용 표 tab_access(경로·관리자만 참거짓)이고
 // DB에 줄이 없는 탭은 관리자만이다(새로 생긴 탭은 처음엔 관리자만). 보이기만 막는다 — 자료 권한(RLS)은 그대로다
 const ALWAYS_SHOWN: readonly MenuPath[] = ['/dashboard', '/settings']
-/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). 12개 */
+/** '관리자만 보는 탭' 목록(MENU 차례, 대시보드·설정 뺌 — 늘 보임). 13개 */
 export const TAB_ACCESS_MENU: readonly MenuItem[] = MENU.filter((item) => !ALWAYS_SHOWN.includes(item.path))
 
 /** tab_access 한 줄 */
@@ -223,7 +229,7 @@ export function isHiddenPath(pathname: string, hidden: readonly MenuPath[]): boo
   return tab !== undefined && hidden.includes(tab.path)
 }
 
-/** 데스크 첫 화면: DESK_HOME, 숨겼으면 DESK_MENU 차례로 숨기지 않은 첫 탭(수납일지 → 업무일지 → 예약). 셋 다 숨김이면 null */
+/** 데스크 첫 화면: DESK_HOME, 숨겼으면 DESK_MENU 차례로 숨기지 않은 첫 탭(수납일지 → 업무일지 → 예약 → 카톡알림). 넷 다 숨김이면 null */
 export function deskHomeOf(hidden: readonly MenuPath[]): MenuPath | null {
   const order = [DESK_HOME, ...DESK_MENU.map((item) => item.path).filter((path) => path !== DESK_HOME)]
   return order.find((path) => !hidden.includes(path)) ?? null

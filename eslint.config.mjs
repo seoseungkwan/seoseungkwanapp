@@ -331,6 +331,10 @@ const firstRunPasteRules = () => fencedRowsRules(FIRST_RUN_PASTE_WHERE)
 // 예약표 그리기 부품과 같은 울타리 — 줄은 props로만 받고 고른 값은 콜백으로만 넘긴다
 const GCAL_SETTINGS_ROWS_WHERE = '구글 캘린더 설정 줄 화면(components/gcalSettings/**/rows)'
 const gcalSettingsRowsRules = () => fencedRowsRules(GCAL_SETTINGS_ROWS_WHERE)
+// 카톡알림 환자 줄 화면(components/kakao/rows, spec kakao-alimtalk AC-11320.1): 보낼 카톡 · 보낸 기록 줄(이름·차트번호·가린 번호).
+// 예약표 그리기 부품과 같은 울타리 — 줄은 props로만 받고 누름은 콜백으로만 넘긴다
+const KAKAO_ROWS_WHERE = '카톡알림 환자 줄 화면(components/kakao/rows)'
+const kakaoRowsRules = () => fencedRowsRules(KAKAO_ROWS_WHERE)
 
 // 예약 맞춤 엔진(src/lib/gcal, spec google-link AC-8524.3·ADR-053): 구글 부르기(fetch)는 client.ts 한 곳뿐이고, 어디서든 console·브라우저 저장소를 쓸 수 없다
 // (예약 줄의 환자 이름·비밀 글자가 로그·저장소에 남는다). 저장 함수(lib/storage)·예약 판단(lib/calendar)은 부른다.
@@ -657,6 +661,19 @@ const eslintConfig = [
     // 그 시험 파일: 시험 도구를 더 불러올 뿐 나머지 규칙은 같다
     files: ['erp-fill/src/**/*.test.ts', 'erp-fill/src/**/__tests__/**'],
     rules: erpFillRules({ test: true }),
+  },
+  {
+    // 카톡알림 화면(spec kakao-alimtalk AC-11320.1): 오류 보고 패키지 금지(환자 화면과 같다). 전역 블록의 client.ts 금지를 덮으므로 다시 넣는다
+    files: ['src/components/kakao/**', 'src/app/(app)/kakao/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [ERROR_REPORT_IMPORT, CLIENT_IMPORT] }],
+      'no-restricted-syntax': ['error', ERROR_REPORT_SYNTAX, CLIENT_IMPORT_SYNTAX],
+    },
+  },
+  {
+    // 카톡알림 환자 줄 화면(AC-11320.1): 위 블록 다음에 두어 rows 파일은 이 블록이 이긴다
+    files: ['src/components/kakao/rows/**'],
+    rules: kakaoRowsRules(),
   },
 ]
 

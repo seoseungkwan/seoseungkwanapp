@@ -359,7 +359,7 @@ describe('통로 타입 (AC-2801.5)', () => {
   const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
   it('AC-2801.5: bridge 타입의 contact.targets kind에 lapsed·reservation이 있고, useBitList는 타입을 속이지 않고 부른다', () => {
-    const kinds = source('src/types/bridge.ts').match(/'contact\.targets':\s*Period\s*&\s*\{\s*kind:\s*([^}]+)\}/)
+    const kinds = source('src/types/bridge.ts').match(/'contact\.targets':\s*(?:\|\s*\()?Period\s*&\s*\{\s*kind:\s*([^}]+)\}/)
     expect(kinds?.[1]).toMatch(/'lapsed'/)
     expect(kinds?.[1]).toMatch(/'reservation'/)
     expect(source('src/components/patients/useBitList.ts')).not.toMatch(/as unknown as/)

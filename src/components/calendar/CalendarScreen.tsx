@@ -24,6 +24,7 @@ import { FixPanel } from './gcal/FixPanel'
 import { GcalBand } from './gcal/GcalBand'
 import { bulkSkipDone, CANCEL_DONE_TOAST, FIX_CANT, GCAL_COLORS_HREF, PAST_DONE_TOAST, PUT_DONE_TOAST, PUT_FAILED, SAVED_OFFLINE, SKIP_DONE_TOAST } from './gcal/labels'
 import { useGcal, type GcalScreen } from './gcal/useGcal'
+import { useApptKakao } from './KakaoBox'
 import { MonthGrid } from './MonthGrid'
 import { BitPicks } from './rows/BitPicks'
 import { GHOST_NOTE } from './rows/GhostBlock'
@@ -41,6 +42,8 @@ import { findQuery, useCalendarWorker, useCalendarWorkerObject, type CalendarWor
 // 자세히 구글 구역·고쳐야 할 판(FixPanel). 저장은 같은 쓰기에 g_wait(+ 새 예약 일정 id)를 싣고(useCalendarData googleNew·googlePatch·googleMemo)
 // 저장 뒤 그 예약을 바로 보낸다(lib/gcal/loop sendAppt — 맞춤 엔진은 TASK-23이 앱 틀에서 돌린다). 톱니·[설정]은 설정 › 구글 캘린더 › 시행자·종류 링크.
 // 이은 병원은 합계 줄·월 보기 '변경'이 g_moved만(linked, google-link AC-8545.1)이고 예약 취소 알림이 '칸은 취소 색으로 남아요'(AC-8549.2).
+// 예약 더하기·고치기 판의 '카톡 안내'(spec kakao-alimtalk REQ-11316, KakaoBox)는 카톡알림을 켠 의원만 있다. 예약 저장이 먼저고,
+// 저장한 뒤 확정 안내·보내지 않기(서버)와 신환 번호(이 PC 도우미)를 넣는다 — 그것이 안 돼도 예약은 저장된 채 KAKAO_FAILED만 보인다.
 // 고쳐야 할 판의 [이 기간 모두 가져오지 않기]는 skipGcalFixes 한 번(나눠 보냄) → 알림 → 다시 읽기(AC-8551.2). 띠 노란 단추·예약표 노란 칸은 기간과 상관없이 전체 목록
 
 const FIND_WAIT_MS = 400 // 이름·차트번호를 적고 멈춘 뒤 비트에서 찾기까지
@@ -58,6 +61,7 @@ const BLOCKED_APPT = '이름이나 메모에 전화번호·주민번호·메일 
 const BLOCKED_ALLDAY = '메모에 전화번호·주민번호·메일 같은 글자가 있어 저장하지 않았어요.'
 const FIND_FAILED = '비트에서 찾지 못했어요. 이름과 차트번호를 손으로 적어 주세요.'
 const SHARED = '다른 PC에도 몇 초 안에 보여요.'
+const KAKAO_FAILED = '예약은 저장했어요. 카톡 안내는 맞추지 못했어요.'
 
 const saveError = (error: unknown) => (error instanceof CalendarStorageError && error.kind === 'offline' ? OFFLINE : FAILED)
 
@@ -135,7 +139,7 @@ function noonOn(settings: Pick<CalSettings, 'days'>, day: string): number {
 
 type Spot = { day: string; start: number }
 type Layer =
-  | { kind: 'add'; editId: string | null; from: Spot | null; orig: Spot | null }
+  | { kind: 'add'; editId: string | null; from: Spot | null; orig: Spot | null; appt: CalAppt | null } // appt = 고치는 예약의 연 때 모습(더하기면 null)
   | { kind: 'detail'; id: string }
   | { kind: 'fix' }
   | { kind: 'allday'; day: string }
@@ -255,7 +259,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
   function openAdd(day: string, start: number) {
     if (data.settings === null) return
     setDraft(newDraft(day, start))
-    openLayer({ kind: 'add', editId: null, from: null, orig: null })
+    openLayer({ kind: 'add', editId: null, from: null, orig: null, appt: null })
   }
   function openAddNow() {
     const inView = inRange(today, shownFrom, shownTo)
@@ -303,6 +307,8 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
     setDraft((prev) => ({ ...prev, name: row.name, chart: row.chart }))
     setFilled(ask.field === 'name' ? 'chart' : 'name')
   }, [found, ask])
+
+  const kakao = useApptKakao(layer?.kind === 'add' ? layer : null, draft, { bit: api.kakaoBit, ask: api.askKakao })
 
   // 월 보기에서 연 판의 경고: 그날 예약을 따로 읽는다(월 자료는 수만 있다)
   const panelDay = layer?.kind === 'add' && view === 'month' ? draft.day : null
@@ -413,6 +419,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
     if (layer?.kind !== 'add') return
     const { editId, from } = layer
     const before = editId === null ? null : (appts.find((a) => a.id === editId) ?? null)
+    const talk = kakao.take() // 판이 닫히기 전에 고른 것을 꺼내 둔다(카톡 칸이 없으면 null)
     void run(async () => {
       const saved =
         editId === null
@@ -429,6 +436,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
       else if (from !== null && (from.day !== fields.day || from.start !== fields.start))
         say(`예약을 옮겼어요. '변경'으로 표시하고 원래 시간(${slotLabel(saved.origDay ?? from.day, saved.origStart ?? from.start)})을 남겼어요.`)
       else say(`예약을 고쳤어요. ${SHARED}`)
+      if (talk !== null) void kakao.save(saved.id, talk).then((ok) => ok || say(KAKAO_FAILED))
       return true
     })
   }
@@ -681,6 +689,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
           onClose={close}
           settingsHref={GCAL_COLORS_HREF}
           allowNoStaff={editedAppt !== null && editedAppt.staffId === null}
+          kakao={kakao.box}
         />
       )}
       {detail && (
@@ -701,6 +710,7 @@ function Board({ worker, gcal, initialToday }: { worker: CalendarWorkerHandle; g
               editId: detail.id,
               from: { day: detail.day, start: detail.start },
               orig: detail.origDay !== null && detail.origStart !== null ? { day: detail.origDay, start: detail.origStart } : null,
+              appt: detail,
             })
           }}
           onToggleCancel={() =>

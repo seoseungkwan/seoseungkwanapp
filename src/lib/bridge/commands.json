@@ -109,10 +109,11 @@
       "patient": true,
       "maxDays": 1100,
       "args": {
-        "kind": { "type": "enum", "values": ["followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit"] },
+        "kind": { "type": "enum", "values": ["followup", "injection", "lapsed", "reservation", "sunap", "calfind", "calday", "lastvisit", "kakao"] },
         "from": { "type": "date" },
         "to": { "type": "date" },
-        "q": { "type": "string", "min": 1, "max": 20, "optional": true }
+        "q": { "type": "string", "min": 1, "max": 20, "optional": true },
+        "ask": { "type": "json", "of": "object", "optional": true }
       }
     },
     "stats.rows": {

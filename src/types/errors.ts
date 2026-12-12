@@ -115,6 +115,9 @@ export type ErrorCode =
   | 'E-MEMO-BOOK-FAILED'
   // 메모 설정 저절로 맞추기 기록(claim_memo_auto)을 읽거나 저장하지 못함(specs/memo-auto design.md 11-6): 청구 탭 띠 · 설정 [저절로 바뀐 것]의 오류 카드
   | 'E-MEMO-AUTO-FAILED'
+  // 카톡알림(specs/kakao-alimtalk design.md 7절): 도우미 · 솔라피 거절 여덟(열쇠 없음 · 열쇠 · 돈 · 발신번호 · 인터넷 · 그 밖 · 하루 10건 · 같은 줄) + 화면 읽기 · 저장
+  | 'E-KAKAO-NOKEY' | 'E-KAKAO-KEY' | 'E-KAKAO-MONEY' | 'E-KAKAO-SENDER' | 'E-KAKAO-NET' | 'E-KAKAO-FAILED' | 'E-KAKAO-LIMIT' | 'E-KAKAO-AGAIN'
+  | 'E-KAKAO-READ' | 'E-KAKAO-SAVE'
   // ERP 마감 탭(specs/erp-tab design.md 8절): 코드 설정 읽기 · 저장 · 도우미 erp.open(크롬·엣지 없음 · 채우는 중 · 창 못 엶 · 쪽지 모양) · closing.day 오늘 뒤 날짜
   | 'E-ERP-SETTINGS-READ' | 'E-ERP-SETTINGS-SAVE' | 'E-ERP-NO-BROWSER' | 'E-ERP-BUSY' | 'E-ERP-OPEN' | 'E-ERP-JOB'
   | 'E-CLOSING-FUTURE-DATE'

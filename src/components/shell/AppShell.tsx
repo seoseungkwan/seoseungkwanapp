@@ -4,6 +4,7 @@ import { AutoUpload } from '@/components/autoUpload/AutoUpload'
 import { LogoMark } from '@/components/common/LogoMark'
 import { GcalSync } from '@/components/gcal/GcalSync'
 import { GoogleSheetAuto } from '@/components/gsheet/auto/GoogleSheetAuto'
+import { KakaoAuto } from '@/components/kakao/auto/KakaoAuto'
 import { RevisitAuto } from '@/components/revisit/auto/RevisitAuto'
 import { AccountMenu } from './AccountMenu'
 import { DeskGate } from './DeskGate'
@@ -49,6 +50,7 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // 저절로 올리기(admin-view REQ-8021): AutoUpload를 늘 그린다(아무것도 그리지 않고, 보는 중·보기 쿠키면 아무 일도 하지 않는다)
 // 구글 잇기(spec google-link AC-8540.1): 그 옆에 수납 저절로 넣기(GoogleSheetAuto)·예약 맞춤(GcalSync)도 늘 그린다 — 둘 다 아무것도 그리지 않고 보는 중이면 쉰다
 // 리비짓 저절로 넣기(spec revisit-sync AC-9710.1): 그 다음에 RevisitAuto도 늘 그린다 — 아무것도 그리지 않고 보는 중이면 쉰다(원장·데스크 둘 다 돈다)
+// 카톡알림 저절로 보내기(spec kakao-alimtalk AC-11312.5): 그 다음에 KakaoAuto도 늘 그린다 — 아무것도 그리지 않고 보는 중이면 쉰다(원장·데스크 둘 다 돈다). 안 켠 의원은 30분에 한 번 설정만 읽는다
 // 열린 창 이름(claim-learn AC-9313.5): OpenTabsAnswer도 늘 그린다 — 아무것도 그리지 않고, 다른 창이 물으면 지금 화면의 메뉴 이름만 답한다(비트 연결이 다른 창에 있다는 안내가 어느 창인지 보인다)
 // 공지 확인(spec announce AC-2758.1·AC-2758.7): 데스크가 아니면 그 다음에 AnnounceLive를 그린다 — 켤 때·60초마다 안 읽은 공지를 묻고 탭 숫자를 맞추며
 // 안 읽은 공지를 가운데 창으로 띄운다(띄울 글이 없으면 아무것도 그리지 않는다). 보는 중이면 숫자만 맞추고 창은 없다. 데스크는 묻지도 띄우지도 않는다
@@ -94,6 +96,7 @@ export function AppShell({
       <GoogleSheetAuto />
       <GcalSync />
       <RevisitAuto />
+      <KakaoAuto />
       <OpenTabsAnswer />
       {!desk && <AnnounceLive viewing={viewing !== null} />}
       <div className="sticky top-0 z-10 print:hidden">

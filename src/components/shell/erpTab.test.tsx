@@ -47,17 +47,17 @@ const VIEWING = { hospitalId: '22222222-2222-4222-8222-222222222222', name: '다
 const DESK_TITLE = '데스크 계정은 볼 수 없는 화면이에요'
 const LABEL = 'ERP 마감'
 
-const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약']
-// 원장·관리자 탭 띠: 주요 메뉴 여덟 + 일정 + ERP 마감 + 공지사항 — 열하나(시안 탭 줄 차례)
+const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자', '업무일지', '수납일지', '예약', '카톡알림']
+// 원장·관리자 탭 띠: 주요 메뉴 아홉(끝이 카톡알림) + 일정 + ERP 마감 + 공지사항 — 열둘(시안 탭 줄 차례)
 const STRIP = [...PRIMARY, '일정', LABEL, '공지사항']
-const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/erp', '/announce']
-const DESK_STRIP = ['업무일지', '수납일지', '예약', '자료실']
-// 보는 중: 청구·환자·예약·일정·ERP 마감이 빠진다(공지사항은 수납일지 다음)
+const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/schedule', '/erp', '/announce']
+const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
+// 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감이 빠진다(공지사항은 수납일지 다음)
 const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
 const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
-// '관리자만 보는 탭' 12개(MENU 차례, 대시보드·설정 뺌)
-const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
+// '관리자만 보는 탭' 13개(MENU 차례, 대시보드·설정 뺌)
+const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
 // ERP_TAB은 이 TASK가 menu.ts에 더한다 — 없을 때도 다른 시험이 이름 오류 없이 실패하도록 모듈에서 꺼낸다
 const erpTab = () => (menuModule as unknown as Record<string, MenuItem | undefined>).ERP_TAB
@@ -101,7 +101,7 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
       expect(list.map((m) => m.path as string)).not.toContain('/erp')
       expect(list).not.toContain(erpTab())
     }
-    expect(MENU).toHaveLength(14)
+    expect(MENU).toHaveLength(15)
     expect(PRIMARY_MENU.map((m) => m.label)).toEqual(PRIMARY)
     expect(MORE_MENU.map((m) => m.label)).toEqual(['AI 리포트', '서식', '직원', '재고', '주소록', '설정'])
     expect(DESK_TABS.map((m) => m.label)).toEqual(DESK_STRIP)
@@ -122,7 +122,7 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
     expect(isHiddenPath(path, [...TAB_PATHS, '/dashboard', '/settings', '/library', '/announce', '/schedule', '/erp'] as MenuPath[])).toBe(false)
   })
 
-  it('AC-11409.1: adminOnlyTabs는 그대로다 — 줄이 없으면 12개 모두, /erp 관리자만 줄이 와도 /erp를 내지 않는다. 데스크 첫 화면도 그대로', () => {
+  it('AC-11409.1: adminOnlyTabs는 그대로다 — 줄이 없으면 13개 모두, /erp 관리자만 줄이 와도 /erp를 내지 않는다. 데스크 첫 화면도 그대로', () => {
     expect(adminOnlyTabs([])).toEqual(TAB_PATHS)
     const everyone = TAB_PATHS.map((path) => ({ path, adminOnly: false }))
     expect(adminOnlyTabs([...everyone, { path: '/erp', adminOnly: true }])).toEqual([])
@@ -141,7 +141,7 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
 })
 
 describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', () => {
-  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + ERP 마감 + 공지사항 — ERP 마감은 일정 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-11409.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 아홉 + 일정 + ERP 마감 + 공지사항 — ERP 마감은 일정 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
     expect(stripLabels()).toEqual(STRIP)
     expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(STRIP_HREFS)
@@ -174,7 +174,7 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
     expect((panel() as HTMLElement).querySelectorAll('[aria-current]')).toHaveLength(0)
   })
 
-  it('AC-11409.1: 관리자만 보는 탭으로 숨긴 탭이 있어도 ERP 마감은 남는다 — 12개를 모두 숨기면 대시보드·일정·ERP 마감·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
+  it('AC-11409.1: 관리자만 보는 탭으로 숨긴 탭이 있어도 ERP 마감은 남는다 — 13개를 모두 숨기면 대시보드·일정·ERP 마감·공지사항. [더보기] 판 수는 숨김 규칙 그대로', async () => {
     render(<TabBar hidden={TAB_PATHS} />)
     expect(stripLabels()).toEqual(['대시보드', '일정', LABEL, '공지사항'])
     expect(erpLink().getAttribute('href')).toBe('/erp')
@@ -207,7 +207,7 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
 })
 
 describe('ERP 마감 탭 — 데스크 (erp-tab AC-11409.2)', () => {
-  it('AC-11409.2: 데스크 탭 띠는 넷 그대로(업무일지·수납일지·예약·자료실) — 숨김이 있어도 없어도 ERP 마감 탭이 없다. /erp에서는 지금 탭이 없다', () => {
+  it('AC-11409.2: 데스크 탭 띠는 다섯 그대로(업무일지·수납일지·예약·카톡알림·자료실) — 숨김이 있어도 없어도 ERP 마감 탭이 없다. /erp에서는 지금 탭이 없다', () => {
     for (const path of ['/sunap', '/erp']) {
       for (const hidden of [[], ['/worklog'], TAB_PATHS] as MenuPath[][]) {
         pathname.mockReturnValue(path)
@@ -239,7 +239,7 @@ describe('ERP 마감 탭 — 데스크 (erp-tab AC-11409.2)', () => {
     }
   })
 
-  it('AC-11409.2: 데스크 앱 틀은 /erp에서 본문 대신 막힌 화면이고 탭 띠는 넷 그대로다', () => {
+  it('AC-11409.2: 데스크 앱 틀은 /erp에서 본문 대신 막힌 화면이고 탭 띠는 다섯 그대로다', () => {
     pathname.mockReturnValue('/erp')
     render(shell({ desk: true }))
     expect(within(screen.getByRole('main')).queryByText('마감 본문')).toBeNull()
@@ -250,8 +250,8 @@ describe('ERP 마감 탭 — 데스크 (erp-tab AC-11409.2)', () => {
 })
 
 describe('ERP 마감 탭 — 관리자가 다른 의원 보는 중 (erp-tab AC-11409.3)', () => {
-  it('AC-11409.3: VIEW_HIDDEN_TABS는 지금 넷(청구·환자·예약·일정) 다음 끝에 /erp다', () => {
-    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/schedule', '/erp'])
+  it('AC-11409.3: VIEW_HIDDEN_TABS는 지금 다섯(청구·환자·예약·카톡알림·일정) 다음 끝에 /erp다', () => {
+    expect([...VIEW_HIDDEN_TABS]).toEqual(['/claim', '/patients', '/calendar', '/kakao', '/schedule', '/erp'])
   })
 
   it('AC-11409.3: 보는 중 막는 주소에 /erp와 그 아래가 든다(/erps·/erp-x·/announce는 아님)', () => {

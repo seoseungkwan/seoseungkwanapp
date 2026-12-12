@@ -1,0 +1,477 @@
+import { createClient } from '@supabase/supabase-js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_TEMPLATES } from '@/lib/kakao/template'
+import type { KakaoSettings } from '@/types/kakao'
+import {
+  addOne,
+  afterSave,
+  claim,
+  KakaoStorageError,
+  linkPc,
+  listDayPeople,
+  listKakaoDue,
+  listKakaoLog,
+  loadKakao,
+  report,
+  resume,
+  saveKakaoSettings,
+  saveKakaoTemplate,
+  skip,
+  startKakao,
+  tickKakao,
+} from './kakao'
+
+// 카톡알림 저장 층(spec kakao-alimtalk design.md 3-3, TASK-7). 실제 Supabase에 붙지 않는다 — 진짜 postgrest-js에 가짜 fetch만 넣어
+// 서버로 떠나는 요청(방법 · 주소 · 몸통) 전체를 본다. 권한 · 트리거 · 함수 속은 supabase/kakao*.rls.test.ts가 증명한다.
+// 이름 · 차트번호 · 번호 · id는 모두 지어낸 것이다
+
+type Sent = { method: string; path: string; query: Record<string, string[]>; body: unknown; raw: string }
+const { state, supabaseBrowser } = vi.hoisted(() => {
+  const state: { client: unknown } = { client: null }
+  const supabaseBrowser = vi.fn(() => {
+    if (state.client === null) throw new Error('env missing (secret detail)')
+    return state.client
+  })
+  return { state, supabaseBrowser }
+})
+vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser }))
+
+/** 답을 차례로 준다(마지막 답은 되풀이). Error면 연결 실패 */
+function server(...replies: (unknown | Error | { status: number; error: unknown })[]) {
+  const sent: Sent[] = []
+  state.client = createClient('http://localhost:54321', 'fake-anon-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const url = new URL(String(input))
+        const raw = `${init?.method} ${decodeURIComponent(url.href)} ${String(init?.body ?? '')}`
+        const query: Record<string, string[]> = {}
+        for (const key of new Set(url.searchParams.keys())) query[key] = url.searchParams.getAll(key)
+        sent.push({ method: String(init?.method), path: url.pathname.replace('/rest/v1/', ''), query, body: init?.body == null ? undefined : JSON.parse(String(init.body)), raw })
+        const reply = replies[Math.min(sent.length, replies.length) - 1]
+        if (reply instanceof Error) throw reply
+        if (typeof reply === 'object' && reply !== null && 'status' in reply && 'error' in reply) {
+          return new Response(JSON.stringify(reply.error), { status: reply.status as number, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response(JSON.stringify(reply), { status: 200, headers: { 'content-type': 'application/json' } })
+      },
+    },
+  })
+  return sent
+}
+
+const SECRET = 'secret detail 홍길동'
+const DENIED = { status: 403, error: { message: SECRET, details: SECRET, hint: SECRET, code: '42501' } }
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-14T14:20:00+09:00'))
+})
+afterEach(() => {
+  state.client = null
+  supabaseBrowser.mockClear()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+/** 실패는 종류만 담은 KakaoStorageError고 DB가 준 글은 없다 */
+async function caught(run: () => Promise<unknown>, kind: 'offline' | 'failed' = 'failed') {
+  const thrown = await run().then(
+    () => undefined,
+    (e: unknown) => e,
+  )
+  expect(thrown).toBeInstanceOf(KakaoStorageError)
+  const error = thrown as KakaoStorageError
+  expect(error.kind).toBe(kind)
+  expect(`${error.message} ${JSON.stringify(error)} ${String(error.cause)}`).not.toContain('secret')
+}
+
+const ID = '00000000-0000-4000-8000-000000000a01'
+const ID2 = '00000000-0000-4000-8000-000000000a02'
+const APPT = '00000000-0000-4000-8000-000000000b01'
+const PC = '0123456789abcdef'
+
+const SETTINGS_ROW = {
+  enabled: true,
+  mode: 'rec',
+  pre_at: '20:00:00',
+  day_at: '08:00:00',
+  confirm_default: true,
+  day_limit: 300,
+  kind_map: { dosu: { pre: 'pre', day: null }, inj: { pre: null, day: 'day' } },
+  pc_tag: PC,
+  seen_at: '2026-12-14T05:00:00.123456+00:00',
+  paused_day: null,
+  resumed_day: '2026-12-13',
+}
+// to_jsonb(k)로 오는 함수 답에는 화면이 안 쓰는 칸도 있다
+const SETTINGS_JSON = { ...SETTINGS_ROW, hospital_id: ID2, plan_failed_at: null, replanned_at: null, created_at: '2026-12-12T00:00:00+00:00' }
+const SETTINGS: KakaoSettings = {
+  enabled: true,
+  mode: 'rec',
+  preAt: '20:00',
+  dayAt: '08:00',
+  confirmDefault: true,
+  dayLimit: 300,
+  kindMap: { dosu: { pre: 'pre', day: null }, inj: { pre: null, day: 'day' } },
+  pcTag: PC,
+  seenAt: '2026-12-14T05:00:00.123456+00:00',
+  pausedDay: null,
+  resumedDay: '2026-12-13',
+}
+const templateRow = (t: (typeof DEFAULT_TEMPLATES)[number]) => ({ id: t.id, name: t.name, body: t.body, solapi_id: t.solapiId, builtin: t.builtin, sort: t.sort })
+
+const MSG_ROW = {
+  id: ID,
+  person: 'c:1042',
+  chart: '1042',
+  name: '가짜환자',
+  day: '2026-12-15',
+  stage: 'pre',
+  start_min: 600,
+  kinds: '도수',
+  template: 'pre',
+  appt_id: APPT,
+  due_at: '2026-12-14T11:00:00+00:00',
+  state: 'wait',
+  why: null,
+  msg_type: null,
+  code: null,
+  done_at: null,
+}
+const MSG = {
+  id: ID,
+  person: 'c:1042',
+  chart: '1042',
+  name: '가짜환자',
+  day: '2026-12-15',
+  stage: 'pre',
+  start: 600,
+  kinds: '도수',
+  template: 'pre',
+  dueAt: '2026-12-14T11:00:00+00:00',
+  state: 'wait',
+  why: null,
+  type: null,
+  code: null,
+  doneAt: null,
+  apptId: APPT,
+}
+const MSG_COLUMNS = 'id,person,chart,name,day,stage,start_min,kinds,template,appt_id,due_at,state,why,msg_type,code,done_at'
+
+describe('읽기', () => {
+  it('AC-11319.3: loadKakao는 설정 열한 칸 · 문구 여섯 칸만 읽고 병원 id · 전화 칸을 묻지 않는다', async () => {
+    const sent = server([SETTINGS_ROW], DEFAULT_TEMPLATES.map(templateRow))
+    expect(await loadKakao()).toEqual({ settings: SETTINGS, templates: DEFAULT_TEMPLATES })
+    expect(sent.map(({ method, path, query }) => ({ method, path, query }))).toEqual([
+      {
+        method: 'GET',
+        path: 'kakao_settings',
+        query: { select: ['enabled,mode,pre_at,day_at,confirm_default,day_limit,kind_map,pc_tag,seen_at,paused_day,resumed_day'] },
+      },
+      { method: 'GET', path: 'kakao_templates', query: { select: ['id,name,body,solapi_id,builtin,sort'], order: ['sort.asc,id.asc'] } },
+    ])
+  })
+
+  it('AC-11301.4: 설정 줄이 없는(안 켠) 의원은 null이고 문구를 묻지 않는다', async () => {
+    const sent = server([])
+    expect(await loadKakao()).toBeNull()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('AC-11307.3: 틀린 설정 줄은 안 켠 의원처럼 보이지 않게 failed, 종류 칸의 틀린 값은 DB처럼 처음 문구로 읽는다', async () => {
+    for (const bad of [{ mode: 'live' }, { pre_at: '25:00:00' }, { day_limit: '300' }, { pc_tag: 'x' }, { kind_map: [] }, { paused_day: '어제' }]) {
+      server([{ ...SETTINGS_ROW, ...bad }])
+      await caught(loadKakao)
+    }
+    server([{ ...SETTINGS_ROW, kind_map: { dosu: { pre: 'BAD ID' }, inj: 'x', shock: { pre: null, day: 'abc' } } }], [])
+    expect((await loadKakao())?.settings.kindMap).toEqual({ dosu: { pre: 'pre', day: 'day' }, inj: { pre: 'pre', day: 'day' }, shock: { pre: null, day: 'abc' } })
+  })
+
+  it('AC-11302.5: listKakaoDue는 오늘부터 그날까지 대기 · 보내는 중 · 보내지 않기 줄을 이른 차례로 읽고 틀린 줄은 뺀다', async () => {
+    const sent = server([MSG_ROW, { ...MSG_ROW, id: ID2, stage: 'live' }, { ...MSG_ROW, id: ID2, due_at: '곧' }, { ...MSG_ROW, id: ID2, state: 'skip', name: null }])
+    expect(await listKakaoDue('2026-12-21')).toEqual([MSG, { ...MSG, id: ID2, state: 'skip', name: null }])
+    expect(sent[0]).toMatchObject({
+      method: 'GET',
+      path: 'kakao_msgs',
+      query: { select: [MSG_COLUMNS], state: ['in.(wait,going,skip)'], due_day: ['gte.2026-12-14', 'lte.2026-12-21'], order: ['due_at.asc,id.asc'] },
+    })
+    await caught(() => listKakaoDue('2026-12-13'))
+  })
+
+  it('AC-11304.1: listKakaoLog는 그 기간(한국 날짜)에 끝난 줄을 새것부터 1,000줄씩 나눠 모두 읽는다', async () => {
+    const row = (n: number) => ({ ...MSG_ROW, id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, state: 'rec', done_at: MSG_ROW.due_at })
+    const all = Array.from({ length: 2_003 }, (_, n) => row(n))
+    const sent = server(all.slice(0, 1_000), all.slice(1_000, 2_000), all.slice(2_000))
+    const found = await listKakaoLog('2026-12-14', '2026-12-20')
+    expect(found).toHaveLength(2_003)
+    expect(found[0]).toMatchObject({ state: 'rec', doneAt: MSG_ROW.due_at })
+    expect(sent.map(({ query }) => [query.offset?.[0] ?? '0', query.limit?.[0]])).toEqual([
+      ['0', '1000'],
+      ['1000', '1000'],
+      ['2000', '1000'],
+    ])
+    expect(sent[0]).toMatchObject({
+      path: 'kakao_msgs',
+      query: { select: [MSG_COLUMNS], done_at: ['gte.2026-12-14T00:00:00+09:00', 'lt.2026-12-21T00:00:00+09:00'], order: ['done_at.desc,id.asc'] },
+    })
+    await caught(() => listKakaoLog('2026-12-20', '2026-12-14'))
+  })
+
+  it('AC-11304.1: 한 쪽이라도 실패하거나 목록이 아니면 반쪽 목록 대신 failed', async () => {
+    server(Array.from({ length: 1_000 }, () => MSG_ROW), DENIED)
+    await caught(() => listKakaoLog('2026-12-14', '2026-12-14'))
+    server({ not: 'a list' })
+    await caught(() => listKakaoDue('2026-12-21'))
+  })
+
+  it('AC-11317.3: listDayPeople은 그날 산 예약과 이미 만든 예정일 줄의 차트번호만 읽는다(이름 · 메모를 묻지 않음)', async () => {
+    const sent = server([{ chart: ' 1042' }, { chart: '1042' }, { chart: '가' }, { chart: '76' }], [
+      { chart: '3120', due_at: '2026-12-12T11:00:00+00:00' },
+      { chart: null, due_at: '2026-12-12T11:00:00+00:00' },
+    ])
+    expect(await listDayPeople('2026-12-15')).toEqual({ appts: ['1042', '76'], made: [{ chart: '3120', dueAt: '2026-12-12T11:00:00+00:00' }] })
+    expect(sent.map(({ path, query }) => ({ path, query }))).toEqual([
+      {
+        path: 'calendar_appts',
+        query: { select: ['chart'], day: ['eq.2026-12-15'], status: ['eq.auto'], auto: ['is.null'], g_gone: ['is.false'], chart: ['not.is.null'] },
+      },
+      { path: 'kakao_msgs', query: { select: ['chart,due_at'], day: ['eq.2026-12-15'], stage: ['eq.one'], state: ['not.in.(cancel,skip)'] } },
+    ])
+    await caught(() => listDayPeople('내일'))
+  })
+})
+
+describe('시작 · 맞추기 · 멈춤 · 보내는 PC', () => {
+  it('AC-11301.4: startKakao · tickKakao · resume · linkPc는 정해 둔 함수 하나를 부르고 설정 줄을 준다', async () => {
+    const sent = server(SETTINGS_JSON)
+    expect(await startKakao()).toEqual(SETTINGS)
+    expect(await tickKakao(null)).toEqual(SETTINGS)
+    expect(await tickKakao(PC)).toEqual(SETTINGS)
+    expect(await resume()).toEqual(SETTINGS)
+    expect(await linkPc(PC)).toEqual(SETTINGS)
+    expect(sent.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ['POST', 'rpc/kakao_start', {}],
+      ['POST', 'rpc/kakao_tick', { p_pc: null }],
+      ['POST', 'rpc/kakao_tick', { p_pc: PC }],
+      ['POST', 'rpc/kakao_resume', {}],
+      ['POST', 'rpc/kakao_link', { p_pc: PC }],
+    ])
+  })
+
+  it('AC-11301.4: 안 켠 의원의 tick은 null, 시작 · 잇기의 null 답은 failed', async () => {
+    server(null)
+    expect(await tickKakao(null)).toBeNull()
+    await caught(startKakao)
+    await caught(resume)
+    await caught(() => linkPc(PC))
+  })
+
+  it('AC-11308.4: 보내는 PC 표시가 무작위 16자리 꼴이 아니면 보내지 않는다(열쇠 · 번호가 실릴 자리가 없음)', async () => {
+    const sent = server(SETTINGS_JSON)
+    for (const bad of ['', '01012345678', 'NCSKEY0123456789', `${PC}0`]) {
+      await caught(() => tickKakao(bad))
+      await caught(() => linkPc(bad))
+      await caught(() => claim(bad))
+    }
+    expect(sent).toHaveLength(0)
+  })
+})
+
+describe('설정 · 문구 저장', () => {
+  it('AC-11307.3: saveKakaoSettings는 받은 칸만 여섯 칸 이름으로 고치고 저장된 설정을 준다', async () => {
+    const sent = server([{ ...SETTINGS_ROW, pre_at: '19:30:00' }])
+    expect(await saveKakaoSettings({ preAt: '19:30', dayAt: '07:00', confirmDefault: false, dayLimit: 200 })).toEqual({ ...SETTINGS, preAt: '19:30' })
+    expect(sent[0]).toMatchObject({ method: 'PATCH', path: 'kakao_settings', query: { enabled: ['is.true'] } })
+    expect(sent[0]?.body).toEqual({ pre_at: '19:30', day_at: '07:00', confirm_default: false, day_limit: 200 })
+
+    await saveKakaoSettings({ mode: 'me' })
+    await saveKakaoSettings({ kindMap: { dosu: { pre: 'pre', day: null, phone: '010-0000-1234' } as never } })
+    expect(sent.slice(1).map(({ body }) => body)).toEqual([{ mode: 'me' }, { kind_map: { dosu: { pre: 'pre', day: null } } }])
+  })
+
+  it('AC-11307.1: 틀린 값 · 모르는 방식 · 빈 patch · 바로 고칠 수 없는 칸은 보내지 않는다', async () => {
+    const sent = server([SETTINGS_ROW])
+    const bads: unknown[] = [
+      {},
+      { mode: 'live' },
+      { preAt: '05:59' },
+      { dayAt: '22:01' },
+      { preAt: '8:00' },
+      { dayLimit: 0 },
+      { dayLimit: 1_001 },
+      { dayLimit: 10.5 },
+      { confirmDefault: 'yes' },
+      { kindMap: { dosu: { pre: 'BAD ID', day: null } } },
+      { kindMap: { dosu: { pre: 'pre' } } },
+      { pcTag: PC },
+      { enabled: false },
+    ]
+    for (const bad of bads) await caught(() => saveKakaoSettings(bad as never))
+    expect(sent).toHaveLength(0)
+  })
+
+  it('AC-11307.3: 고친 줄이 없으면(꺼짐 · 권한 없음) 저장됐다고 하지 않는다', async () => {
+    server([])
+    await caught(() => saveKakaoSettings({ mode: 'rec' }))
+  })
+
+  it('AC-11319.3: 문구는 넣기와 고치기를 따로 부른다 — 고치기 몸통에 id가 없고 칸은 넷뿐이다', async () => {
+    const draft = { name: ' 휴진 안내 ', body: '{환자명}님, 안내예요', solapiId: ' ', sort: 5 }
+    const saved = { id: 'abc', name: '휴진 안내', body: draft.body, solapi_id: null, builtin: false, sort: 5 }
+    const sent = server([saved])
+    const result = { id: 'abc', name: '휴진 안내', body: draft.body, solapiId: null, builtin: false, sort: 5 }
+    expect(await saveKakaoTemplate({ id: null, ...draft, phone: '01012345678' } as never)).toEqual(result)
+    expect(await saveKakaoTemplate({ id: 'abc', ...draft, solapiId: 'KA01TP' })).toEqual(result)
+    expect(sent[0]).toMatchObject({ method: 'POST', path: 'kakao_templates' })
+    expect(sent[0]?.body).toEqual({ id: expect.stringMatching(/^[a-z0-9]{1,20}$/), name: '휴진 안내', body: draft.body, solapi_id: null, sort: 5 })
+    expect(sent[1]).toMatchObject({ method: 'PATCH', path: 'kakao_templates', query: { id: ['eq.abc'] } })
+    expect(sent[1]?.body).toEqual({ name: '휴진 안내', body: draft.body, solapi_id: 'KA01TP', sort: 5 })
+    // 있는 문구를 덮는 방식(upsert)이 아니다
+    expect(sent[0]?.query.on_conflict).toBeUndefined()
+  })
+
+  it('AC-11305.3: 이름 · 글 한도, 모르는 칸이 있는 문구는 보내지 않는다', async () => {
+    const sent = server([])
+    const ok = { id: null, name: '이름', body: '글', solapiId: null, sort: 5 }
+    for (const bad of [{ name: '' }, { name: '가'.repeat(21) }, { body: '' }, { body: '가'.repeat(1_001) }, { body: '{주민번호}' }, { solapiId: 'K'.repeat(61) }, { sort: -1 }, { sort: 1_000 }, { id: 'BAD ID' }]) {
+      await caught(() => saveKakaoTemplate({ ...ok, ...bad }))
+    }
+    expect(sent).toHaveLength(0)
+  })
+})
+
+describe('보낼 줄', () => {
+  it('AC-11302.5: skip은 줄 id와 참 · 거짓만 보내고 그 줄의 지금 상태를 준다', async () => {
+    const sent = server('skip', 'wait', null)
+    expect(await skip(ID, true)).toBe('skip')
+    expect(await skip(ID, false)).toBe('wait')
+    expect(await skip(ID, false)).toBeNull()
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+      ['rpc/kakao_skip', { p_id: ID, p_skip: true }],
+      ['rpc/kakao_skip', { p_id: ID, p_skip: false }],
+      ['rpc/kakao_skip', { p_id: ID, p_skip: false }],
+    ])
+    server('live')
+    await caught(() => skip(ID, true))
+    await caught(() => skip('1', true))
+  })
+
+  it('AC-11319.3: afterSave는 예약 id · 확정 안내 · 보내지 않을 단계만 보낸다', async () => {
+    const sent = server(null)
+    await afterSave(APPT, true, ['day'])
+    await afterSave(APPT, false, [])
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+      ['rpc/kakao_after_save', { p_appt: APPT, p_confirm: true, p_skip: ['day'] }],
+      ['rpc/kakao_after_save', { p_appt: APPT, p_confirm: false, p_skip: [] }],
+    ])
+    await caught(() => afterSave(APPT, true, ['ok' as never]))
+    await caught(() => afterSave('', true, []))
+    expect(sent).toHaveLength(2)
+  })
+
+  it('AC-11317.3: addOne은 차트번호 · 오실 날 · 문구 id만 보낸다(이름 · 전화 · 원장님이 쓴 말이 주소에도 몸통에도 없음)', async () => {
+    const sent = server({ made: 2, appt: 1, again: 0 })
+    const rows = [
+      { chart: ' 2204 ', template: 'inj', name: '박민서', phone: '010-1234-5678', said: '화요일 3차 주사', birth: '930710' },
+      { chart: '587', template: 'fu', name: '이도윤', phone: '01098765432', said: '2주 뒤 재진', birth: '840101' },
+      { chart: '76', template: 'fu', name: '정민호', phone: '051-123-1105', said: '화요일 재진', birth: '551231' },
+    ]
+    expect(await addOne('2026-12-15', 'pre', rows)).toEqual({ made: 2, appt: 1, again: 0 })
+    expect(sent.map(({ path, query, body }) => ({ path, query, body }))).toEqual([
+      {
+        path: 'rpc/kakao_add_one',
+        query: {},
+        body: {
+          p_day: '2026-12-15',
+          p_when: 'pre',
+          p_items: [
+            { chart: '2204', template: 'inj' },
+            { chart: '587', template: 'fu' },
+            { chart: '76', template: 'fu' },
+          ],
+        },
+      },
+    ])
+    for (const { name, phone, said, birth } of rows) for (const secret of [name, phone, phone.replaceAll('-', ''), said, birth]) expect(sent[0]?.raw).not.toContain(secret)
+  })
+
+  it('AC-11317.3: 200명이 넘으면 나눠 보내고 더한다. 0명 · 틀린 차트번호 · 문구는 보내지 않는다', async () => {
+    const sent = server({ made: 200, appt: 0, again: 0 }, { made: 3, appt: 1, again: 1 })
+    const items = Array.from({ length: 205 }, (_, n) => ({ chart: String(n + 1), template: 'fu' }))
+    expect(await addOne('2026-12-15', 'now', items)).toEqual({ made: 203, appt: 1, again: 1 })
+    expect(sent.map(({ body }) => (body as { p_items: unknown[] }).p_items.length)).toEqual([200, 5])
+
+    const none = server({ made: 0, appt: 0, again: 0 })
+    await caught(() => addOne('2026-12-15', 'now', []))
+    await caught(() => addOne('내일', 'now', items))
+    await caught(() => addOne('2026-12-15', 'soon' as never, items))
+    for (const bad of [{ chart: '신환', template: 'fu' }, { chart: '01012345678', template: 'fu' }, { chart: '1', template: 'FU!' }]) await caught(() => addOne('2026-12-15', 'now', [items[0]!, bad]))
+    expect(none).toHaveLength(0)
+    server({ made: 1 })
+    await caught(() => addOne('2026-12-15', 'now', items.slice(0, 1)))
+  })
+})
+
+describe('시험 문자 차지 · 적기', () => {
+  const CLAIMED = { ...MSG_ROW, state: 'going', mode: 'me', due_day: '2026-12-14', claimed_at: '2026-12-14T11:00:01+00:00', created_at: '2026-12-13T00:00:00+00:00', body: '{환자명}님' }
+
+  it('AC-11312.1: claim은 차지한 줄과 문구 글을 주고, 줄 것이 없으면 null이다', async () => {
+    const sent = server(CLAIMED, { ...CLAIMED, person: 't:000000000000', chart: null, name: null, stage: 'test', start_min: null, kinds: null, appt_id: null }, null)
+    expect(await claim(PC)).toEqual({ msg: { ...MSG, state: 'going' }, body: '{환자명}님' })
+    expect((await claim(PC, true))?.msg).toMatchObject({ stage: 'test', name: null, chart: null })
+    expect(await claim(PC)).toBeNull()
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([
+      ['rpc/kakao_claim', { p_pc: PC, p_test: false }],
+      ['rpc/kakao_claim', { p_pc: PC, p_test: true }],
+      ['rpc/kakao_claim', { p_pc: PC, p_test: false }],
+    ])
+    server({ ...CLAIMED, body: undefined })
+    await caught(() => claim(PC))
+  })
+
+  it('AC-11312.2: report는 안 보냈으면(sent 거짓) 문자 종류를 null로 준다 — 보내는 중 끊김이 확인 못 함이 되게', async () => {
+    const sent = server(true)
+    expect(await report(ID, PC, { sent: true, arrived: true, type: 'LMS', code: null })).toBe(true)
+    await report(ID, PC, { sent: false, arrived: false, type: 'LMS', code: 'E-KAKAO-NET' })
+    await report(ID, PC, { sent: false, arrived: true, type: 'SMS', code: 'E-KAKAO-MONEY' })
+    // 안 보냈는데 번호가 없으면 DB가 '보냄'으로 적지 않게 실패 번호를 준다
+    await report(ID, PC, { sent: false, arrived: false, type: null, code: null })
+    expect(sent.every(({ path }) => path === 'rpc/kakao_report')).toBe(true)
+    expect(sent.map(({ body }) => body)).toEqual([
+      { p_id: ID, p_pc: PC, p_arrived: true, p_type: 'LMS', p_code: null },
+      { p_id: ID, p_pc: PC, p_arrived: false, p_type: null, p_code: 'E-KAKAO-NET' },
+      { p_id: ID, p_pc: PC, p_arrived: false, p_type: null, p_code: 'E-KAKAO-MONEY' },
+      { p_id: ID, p_pc: PC, p_arrived: false, p_type: null, p_code: 'E-KAKAO-FAILED' },
+    ])
+    server(false)
+    expect(await report(ID, PC, { sent: true, arrived: false, type: 'SMS', code: null })).toBe(false)
+    server(null)
+    await caught(() => report(ID, PC, { sent: true, arrived: false, type: 'SMS', code: null }))
+  })
+
+  it('AC-11308.4: 오류 번호 꼴이 아닌 글(열쇠 · 전화)은 보내지 않는다', async () => {
+    const sent = server(true)
+    await caught(() => report(ID, PC, { sent: false, arrived: false, type: null, code: '01012345678' }))
+    await caught(() => report(ID, PC, { sent: true, arrived: false, type: 'MMS' as never, code: null }))
+    expect(sent).toHaveLength(0)
+  })
+})
+
+describe('오류 두 갈래', () => {
+  it('AC-11319.3: 거절 · 클라이언트 못 만듦은 failed, 연결 안 됨 · 오프라인은 offline이고 DB가 준 글은 없다', async () => {
+    server(DENIED)
+    await caught(loadKakao)
+    await caught(startKakao)
+    await caught(() => saveKakaoSettings({ mode: 'rec' }))
+    state.client = null
+    await caught(loadKakao)
+
+    server(new TypeError(`fetch failed ${SECRET}`))
+    await caught(() => tickKakao(null), 'offline')
+    const sent = server(SETTINGS_JSON)
+    vi.stubGlobal('navigator', { onLine: false })
+    await caught(() => tickKakao(null), 'offline')
+    expect(sent).toHaveLength(0)
+  })
+})

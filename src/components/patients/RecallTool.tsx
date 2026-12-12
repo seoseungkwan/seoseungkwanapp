@@ -11,7 +11,8 @@ import { readTemplates, type MessageTemplate } from '@/lib/storage/messageTempla
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { FilteredRecall, RecallCoverage, RecallFilters, RecallView, RevisitReply } from '@/types/patients'
 import { CopyButton, CopyNoticeLine, type CopyNotice } from './CopyButton'
-import { ExcelButton, RevisitButton } from './ExcelButton'
+import { ExcelButton, KakaoButton, RevisitButton } from './ExcelButton'
+import { KakaoPanel, type KakaoSetup } from './KakaoPanel'
 import { customRange, dayLabel } from './periods'
 import { RevisitPanel } from './RevisitPanel'
 import { CheckMark, ErrorLine } from './rows/FollowupRows'
@@ -138,6 +139,7 @@ export function RecallTool({
   reload,
   head,
   revisit,
+  kakao,
 }: {
   view: RecallView
   /** 기록 저장 실패 번호(views.codes.store). 명단은 그대로 보인다 */
@@ -156,6 +158,8 @@ export function RecallTool({
   head(summary: ReactNode): ReactNode
   /** 리비짓 설정(useRevisitSettings)과 병원 정보의 휴진 정보. 없거나 '리비짓 사용'이 아니면 [리비짓 캘린더용 엑셀]이 없다 */
   revisit?: { settings: RevisitSettings; closed: ClosedInfo }
+  /** 카톡알림을 켠 의원의 설정 · 문구(useKakaoSetup). 없으면 [카톡 보내기]가 없다(spec kakao-alimtalk AC-11317.1) */
+  kakao?: KakaoSetup
 }) {
   const fromField = useDayField(today)
   const toField = useDayField(addDays(today, 30))
@@ -174,6 +178,7 @@ export function RecallTool({
   const [markErrors, setMarkErrors] = useState<ReadonlyMap<string, string>>(new Map())
   const [notice, setNotice] = useState<CopyNotice>(null)
   const [revisitOpen, setRevisitOpen] = useState(false)
+  const [kakaoOpen, setKakaoOpen] = useState(false)
   // 리비짓 칸은 excel·marked 답만 듣는다(filtered는 이 도구 몫)
   const listenRevisit = useCallback(
     (listener: (message: RevisitReply) => void) =>
@@ -309,6 +314,7 @@ export function RecallTool({
         <div className={ACTION_GROUP}>
           <ExcelButton tool="recall" filters={filters} disabled={cannotCopy} post={post} listen={listen} onResult={setNotice} />
           {revisitOn && <RevisitButton open={revisitOpen} onToggle={() => setRevisitOpen((open) => !open)} />}
+          {kakao && <KakaoButton open={kakaoOpen} onToggle={() => setKakaoOpen((open) => !open)} />}
         </div>
         <div className={ACTION_GROUP}>
           {templates.state === 'failed' ? (
@@ -344,6 +350,7 @@ export function RecallTool({
           onClose={() => setRevisitOpen(false)}
         />
       )}
+      {kakao && kakaoOpen && <KakaoPanel tool="recall" view={view} today={today} kakao={kakao} />}
 
       {listed && <RecallRows rows={rows} onMark={mark} busyKeys={busyKeys} markErrors={markErrors} emptyText={EMPTY} />}
     </>

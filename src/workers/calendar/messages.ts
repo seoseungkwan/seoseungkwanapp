@@ -1,4 +1,5 @@
 import type { ApptAuto, BitGhost, CalAppt } from '@/lib/calendar/shapes'
+import type { KakaoScreenMessage, KakaoWorkerMessage } from '../kakao/messages'
 
 // 예약 Worker 메시지 약속 (spec clinic-calendar design.md 'Worker 메시지', REQ-5904) [환자 자료 구역].
 // 화면 훅(useCalendarWorker)은 이 타입으로 주고받는다. 통로 포트는 기존 connectScreenBridge가 {type: 'bridge-port'}로 넘긴다.
@@ -16,12 +17,14 @@ export type CalendarDayAppt = Pick<CalAppt, 'id' | 'day' | 'start' | 'len' | 'ch
 
 /**
  * 화면 → Worker. 같은 일(op)의 새 메시지가 오면 앞 메시지의 늦은 답은 버린다(find·days·past는 서로 버리지 않는다).
- * past = 지난 예약 도착 채우기(spec google-link AC-8536.1): days와 같은 calday 답·같은 도착 규칙, 비트 예약 칸은 없다
+ * past = 지난 예약 도착 채우기(spec google-link AC-8536.1): days와 같은 calday 답·같은 도착 규칙, 비트 예약 칸은 없다.
+ * kakao = 예약 더하기 판 '카톡 안내'(spec kakao-alimtalk AC-11316.2, kakao/messages.ts): 표 번호(ticket)마다 답이 하나라 늦은 답도 버리지 않는다
  */
 export type CalendarScreenMessage =
   | { type: 'find'; targets: CalendarStreamRef } // contact.targets {kind: 'calfind', q}
   | { type: 'days'; targets: CalendarStreamRef; now: number; appts: CalendarDayAppt[] } // contact.targets {kind: 'calday', from, to}, now = Date.now()
   | { type: 'past'; targets: CalendarStreamRef; now: number; appts: CalendarDayAppt[] } // contact.targets {kind: 'calday', 지난 한 주}
+  | KakaoScreenMessage // contact.targets {kind: 'kakao', ask}
 
 export type CalendarOp = 'find' | 'days' | 'past'
 
@@ -34,10 +37,11 @@ export type BitPerson = { chart: string; name: string; sex: '남' | '여' | ''; 
  * days = 답의 기간(from~to)과, 상태 auto·오늘 이하·그 기간 안 예약 중 도착 자동 값이 서버 값과 다른 것만 [id, 새 값],
  * 그리고 같은 날 같은 차트번호의 취소 아닌 예약이 없는 비트 예약 칸(visibleGhosts).
  * past = 답의 기간과 도착 자동 값이 서버 값과 다른 것만 [id, 새 값](days와 같은 규칙, 비트 예약 칸 없음).
- * error는 오류 번호만 싣는다(반쪽 결과 없음)
+ * error는 오류 번호만 싣는다(반쪽 결과 없음). kakao의 오류는 error가 아니라 kakao 답(ok: false)으로 온다
  */
 export type CalendarWorkerMessage =
   | { type: 'found'; rows: BitPerson[]; more: boolean }
   | { type: 'days'; from: string; to: string; auto: [string, ApptAuto][]; ghosts: BitGhost[] }
   | { type: 'past'; from: string; to: string; auto: [string, ApptAuto][] }
   | { type: 'error'; op: CalendarOp; code: string }
+  | KakaoWorkerMessage
