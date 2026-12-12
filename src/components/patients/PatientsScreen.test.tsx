@@ -628,12 +628,13 @@ describe('PatientsScreen: 정기 주사 도구 자리 (AC-612)', () => {
     contacted: false,
   }
   const VIEW: RecallView = { rows: [ROW], coverage: { records: 3, from: '2026-02-01', short: [], trimmed: 0 } }
-  const BOX = '시험가 연락함'
+  const BOX = '시험가 고르기'
   const COPY = { list: '시험가', phones: '01000000001', missingPhones: 0 }
   const FIRST = { from: READ_DAY, to: IN_30, overdue: true }
 
   const filters = (t: ReturnType<typeof setup>) => t.posted.filter((m) => m.type === 'filter' && m.tool === 'recall')
   const mainBox = () => within(screen.getByRole('table')).getByRole('checkbox', { name: BOX }) as HTMLInputElement
+  const sentChip = () => within(screen.getByRole('table')).queryByText(/^\d+월 \d+일 보냄$/)
   const toRows = async (t: ReturnType<typeof setup>, view: RecallView = VIEW) => {
     await t.toViews({ followup: FOLLOWUP_VIEW, recall: view, counts: null, codes: {} })
     await t.reply({ type: 'filtered', tool: 'recall', rows: view.rows, copy: COPY })
@@ -683,7 +684,7 @@ describe('PatientsScreen: 정기 주사 도구 자리 (AC-612)', () => {
 
     await t.reply({ type: 'filtered', tool: 'recall', rows: [ROW], copy: COPY })
     expect(mainBox().checked).toBe(false)
-    expect(t.slot('recall')?.textContent).toContain('1명 · 아직 연락 안 한 분 1명')
+    expect(t.slot('recall')?.textContent).toContain('1명 · 아직 안 보낸 분 1명')
     expect(t.slot('recall')?.textContent).toContain('이 PC에 쌓인 정기 주사 기록 3건')
   })
 
@@ -703,17 +704,17 @@ describe('PatientsScreen: 정기 주사 도구 자리 (AC-612)', () => {
     const t = setup('recall')
     await toRows(t)
     await user.click(mainBox())
-    expect(t.posted.at(-1)).toEqual({ type: 'mark', key: KEY, on: true, today: READ_DAY })
-    expect(mainBox().getAttribute('aria-busy')).toBe('true')
+    await user.click(screen.getByRole('button', { name: '완료' }))
+    expect(t.posted.at(-1)).toEqual({ type: 'recall-mark', keys: [KEY], on: true, today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
 
     await t.reply({ type: 'marked', key: KEY, ok: true, counts: { followup_left: 0, injection_left: 0 } })
-    expect(mainBox().checked).toBe(true)
+    expect(sentChip()).toBeTruthy()
     const sent = filters(t).length
-    const marked: RecallView = { ...VIEW, rows: [{ ...ROW, contacted: true }] }
+    const marked: RecallView = { ...VIEW, rows: [{ ...ROW, contacted: true, contactedOn: '2026-08-05' }] }
     await t.reply({ type: 'views', followup: FOLLOWUP_VIEW, recall: marked, counts: { followup_left: 0, injection_left: 0 }, codes: {} })
     expect(filters(t)).toHaveLength(sent + 1)
     await t.reply({ type: 'filtered', tool: 'recall', rows: marked.rows, copy: COPY })
-    expect(mainBox().checked).toBe(true)
+    expect(sentChip()!.textContent).toBe('8월 5일 보냄')
     expect(t.storeLoads()).toBe(1)
   })
 
@@ -742,6 +743,7 @@ describe('PatientsScreen: 정기 주사 도구 자리 (AC-612)', () => {
     fireEvent.change(screen.getByLabelText('끝 날짜'), { target: { value: '2026-10-31' } })
     await t.reply({ type: 'filtered', tool: 'recall', rows: [ROW], copy: COPY })
     await user.click(mainBox())
+    await user.click(screen.getByRole('button', { name: '완료' }))
 
     t.show('followup')
     expect(t.slot('recall')?.hidden).toBe(true)
@@ -1846,6 +1848,9 @@ describe('PatientsScreen: [카톡 보내기] (spec kakao-alimtalk REQ-11317·113
     vi.mocked(loadKakao).mockResolvedValue(KAKAO)
     const t = setup('followup', { helperVersion: LIST_HELPER })
     await all(t)
+    const shot: RecallRow = { key: 'r|cartilage|2204|2026-12-16', ruleId: 'cartilage', label: '연골주사', months: 6, chart: '2204', name: '가상나', phone: '010-0000-1104', last: '2026-06-16', due: '2026-12-16', status: '2일 남음', evidence: '', contacted: false }
+    expect(kakaoIn(t, 'recall')).toBeNull() // 정기 주사는 고를 줄이 있을 때만이다(AC-11321.2)
+    await t.reply({ type: 'filtered', tool: 'recall', rows: [shot], copy: { list: '', phones: '', missingPhones: 0 } })
     t.show('gcal')
     await flush()
     for (const tool of ['followup', 'recall', 'lapsed'] as const) expect(kakaoIn(t, tool), tool).not.toBeNull()

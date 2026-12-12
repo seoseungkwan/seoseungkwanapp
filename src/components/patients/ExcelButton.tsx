@@ -103,9 +103,9 @@ export function TalkIcon() {
 }
 
 /** [카톡 보내기]: 카톡 칸을 펼치고 접는다(spec kakao-alimtalk AC-11317.1 · 11318.1). 카톡알림을 켠 의원만 도구가 그린다 */
-export function KakaoButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
+export function KakaoButton({ open, disabled = false, onToggle }: { open: boolean; /** 정기 주사: 고른 분이 없음(AC-11321.2) */ disabled?: boolean; onToggle(): void }) {
   return (
-    <button type="button" aria-expanded={open} className={ds.button.primarySmall} onClick={() => onToggle()}>
+    <button type="button" aria-expanded={open} aria-disabled={disabled || undefined} className={ds.button.primarySmall} onClick={() => !disabled && onToggle()}>
       <TalkIcon />
       카톡 보내기
     </button>

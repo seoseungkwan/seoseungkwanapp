@@ -24,6 +24,8 @@ export type TalkPreviewProps = {
 
 const HELP = '누르면 글에 들어가고, 보낼 때 저절로 채워져요. 저장하면 다음부터 모든 분께 이 글로 나가요.'
 
+const EDIT = `shrink-0 cursor-pointer rounded-control text-small font-medium text-accent underline-offset-3 transition hover:underline ${ds.focusRing}`
+
 /** 다른 문구로 바뀌면 고치던 칸은 닫힌다(AC-11322.3) */
 export const TalkPreview = (props: TalkPreviewProps) => <Editable key={props.template.id} {...props} />
 
@@ -62,7 +64,7 @@ function Editable({ title, clinic, template, values, saveBody }: TalkPreviewProp
       action={
         saveBody !== undefined &&
         draft === null && (
-          <button type="button" className={ds.textButton} onClick={() => show(template.body)}>
+          <button type="button" className={EDIT} onClick={() => show(template.body)}>
             문구 고치기
           </button>
         )

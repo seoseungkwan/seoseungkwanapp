@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FollowupRow, RecallRow } from '@/types/patients'
+import type { FollowupRow } from '@/types/patients'
 import { kakaoItems, kakaoPick, kakaoWhen, maskPhone, sendText, type KakaoPickPeople, type KakaoPickRow } from './kakaoPick'
 
 // 환자 탭 [카톡 보내기] 줄 계산(spec kakao-alimtalk AC-11317.2 · 11317.3 · 11317.4, design.md 3-4 · 9절 9, TASK-14).
@@ -26,23 +26,7 @@ const fu = (name: string, chart: string, over: Partial<FollowupRow> = {}): Follo
   contacted: false,
   ...over,
 })
-const rc = (name: string, chart: string, over: Partial<RecallRow> = {}): RecallRow => ({
-  key: `r|cartilage|${chart}|${DAY}`,
-  ruleId: 'cartilage',
-  label: '연골주사',
-  months: 6,
-  chart,
-  name,
-  phone: `010-0000-${chart.padStart(4, '0')}`,
-  last: '2026-06-15',
-  due: DAY,
-  status: '1일 남음',
-  evidence: '연골주사 3차',
-  contacted: false,
-  ...over,
-})
-const followup = (rows: FollowupRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'followup', view: { rows } }, day, people, NOW)
-const recall = (rows: RecallRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ tool: 'recall', view: { rows } }, day, people, NOW)
+const followup = (rows: FollowupRow[], people: KakaoPickPeople = NONE, day = DAY) => kakaoPick({ rows }, day, people, NOW)
 const names = (rows: readonly KakaoPickRow[]) => rows.map((row) => row.name)
 
 describe('AC-11317.4 문구와 칸 글', () => {
@@ -53,12 +37,6 @@ describe('AC-11317.4 문구와 칸 글', () => {
       { chart: '587', name: '라마바', phone: '010-****-0587', kind: 'F/U', template: 'fu', note: '화요일 재진', why: null },
     ])
   })
-
-  it('AC-11317.4 정기 주사는 늘 주사 예정일(inj)이고, 근거는 몇 개월마다와 마지막 주사 날이다', () => {
-    expect(recall([rc('문가상', '412')])).toEqual([
-      { chart: '412', name: '문가상', phone: '010-****-0412', kind: '연골주사', template: 'inj', note: '6개월마다 · 마지막 6월 15일', why: null },
-    ])
-  })
 })
 
 describe('AC-11317.2 그날 오실 분과 까닭', () => {
@@ -66,7 +44,6 @@ describe('AC-11317.2 그날 오실 분과 까닭', () => {
     const rows = [fu('하하하', '3'), fu('가가가', '1'), fu('다른날', '4', { next: '2026-12-16' }), fu('조건부', '5', { plan: '조건부' })]
     expect(names(followup(rows))).toEqual(['가가가', '하하하'])
     expect(names(followup(rows, NONE, '2026-12-16'))).toEqual(['다른날'])
-    expect(names(recall([rc('가상', '1'), rc('다음달', '2', { due: '2027-01-15' })]))).toEqual(['가상'])
   })
 
   it('AC-11317.2 예약이 있으면 `예약 있음 · 예약 안내에 있어요`, 이미 만든 줄이 있으면 `{날} 시험 · 환자에게 안 나감`, 휴대폰이 아니거나 번호가 없으면 `휴대폰이 아니에요`다', () => {
@@ -102,13 +79,10 @@ describe('AC-11317.2 그날 오실 분과 까닭', () => {
     expect(followup([fu('가', '412')], { appts: [], made: [{ chart: '0412', dueAt: '2026-12-12T05:00:00Z' }] })[0]!.why?.kind).toBe('made')
   })
 
-  it('AC-11317.2 같은 날 주사가 둘인 분은 한 줄이다(한 분께 두 번 가지 않는다)', () => {
-    const rows = recall([rc('가상', '412'), rc('가상', '412', { key: `r|vitd|412|${DAY}`, label: '비타민D', months: 3, last: '2026-09-15' })])
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ chart: '412', kind: '연골주사, 비타민D', note: '6개월마다 · 마지막 6월 15일 / 3개월마다 · 마지막 9월 15일' })
+  it('AC-11317.2 같은 날 줄이 둘인 분은 한 줄이다(한 분께 두 번 가지 않는다)', () => {
     const both = followup([fu('가상', '9', { key: 'a', evidence: '재진' }), fu('가상', '9', { key: 'b', visitKind: '주사', evidence: '2차 주사' })])
     expect(both).toHaveLength(1)
-    expect(both[0]).toMatchObject({ kind: 'F/U, 주사', template: 'inj' })
+    expect(both[0]).toMatchObject({ kind: 'F/U, 주사', note: '재진 / 2차 주사', template: 'inj' })
   })
 
   it('AC-11317.2 차트번호가 숫자 1~10자리가 아니면 고를 수 없다(한 줄 때문에 모두 실패하지 않게)', () => {
@@ -130,7 +104,7 @@ describe('AC-11317.1 휴대폰 칸', () => {
   })
 
   it('AC-11317.1 줄에는 전체 번호가 어디에도 없다', () => {
-    const text = JSON.stringify([...followup([fu('가', '1104')]), ...recall([rc('나', '3301')])])
+    const text = JSON.stringify(followup([fu('가', '1104')]))
     expect(text).not.toMatch(/0000/)
   })
 })
