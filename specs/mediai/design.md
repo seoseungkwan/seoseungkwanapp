@@ -117,23 +117,30 @@ export function pick(question: string, qvec: Int8Array | null, sections: readonl
 // vec.ts
 export function packVec(v: readonly number[]): string; export function unpackVec(s: string): Int8Array; export function near(a: Int8Array, b: Int8Array): number
 // prompt.ts
-export function messagesOf(question: string, picked: readonly IndexedSection[]): ChatMessage[]
-export function readReply(raw: string): { found: boolean; answer: string } | null   // 깨진 답이면 null
+export function messagesOf(question: string, picked: readonly IndexedSection[], near?: readonly string[]): ChatMessage[]   // near = 준 글에서 질문과 뜻이 가장 가까운 문장 3개까지
+export function readReply(raw: string): { found: boolean; answer: string; line: string } | null   // 깨진 답이면 null. line = AI가 옮겼다는 메뉴얼 문장
+export function withoutOrders(section: IndexedSection): IndexedSection; export const callsAi: (sentence: string) => boolean       // AI에게 시키는 문장 · 숨긴 글 빼기
+export const sameOf: (question: string, line: string) => ChatMessage; export const readSame: (raw: string) => boolean             // 고른 문장이 맞나 되묻기
 // check.ts
 export function strayNumbers(answer: string, question: string, picked: readonly IndexedSection[]): string[]
 export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[]   // 1~2개, quotes는 원문 문장 그대로
+export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite | null                         // AI가 옮긴 문장의 원문
+export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean        // 표의 다른 줄을 섞었나
+export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean; export const lostNot: (answer: string, lines: readonly string[]) => boolean   // 뒤집힌 말
+export const noPrice: (question: string, answer: string) => boolean; export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
-export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[]): Promise<string> }
+export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[], shape?: 'reply' | 'same'): Promise<string> }
 export function ollama(fetcher?: typeof fetch): Ollama
 // engine.ts
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict>
 export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (s: EngineState) => void; sleep?: (ms: number) => Promise<void> }): () => void
 ```
-- 값: 답 모델 `qwen3.5:4b`, `think: false`, `temperature: 0`, `num_ctx: 4096`, `num_predict: 300`, `keep_alive: '24h'`. 바닥 값 · 글자 겹침 무게 · 지시 글은 accuracy 시험으로 정하고 `accuracy.md`에 적는다. 답은 1~3문장, 물은 것이 둘이면 둘 다, 값 · 시간 · 조건을 빠뜨리지 않게.
+- 값: 답 모델 `qwen3.5:4b`, `think: false`, `temperature: 0`, `num_ctx: 4096`, `num_predict: 300`, `keep_alive: '24h'`. 바닥 값 · 글자 겹침 무게 · 지시 글은 accuracy 시험으로 정하고 `accuracy.md`에 적는다. AI 답 모양은 `{line, found, answer}`로 묶는다: 근거 문장을 먼저 글자 그대로 옮기고 그것만 보고 답한다. 물은 것이 둘이면 둘 다, 순서를 물으면 끝까지, 값 · 시간 · 조건을 빠뜨리지 않게.
 - 속도: 이 PC에서 읽기가 1초에 45토큰쯤이라 넣는 글이 길면 답이 1분 가까이 늦는다. 그래서 꼭지 500자 · 합 1,000자로 묶는다. 시험 메뉴얼에는 500자를 채운 꼭지도 넣어 시간을 잰다.
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
+- 되묻기: 질문과 뜻이 가장 가까운 문장이 아닌 것으로 답했거나, 얼마냐고 물었는데 답에 돈이 없으면 그 문장이 맞는지 한 번만 되묻는다. 아니라고 하면 `check`.
 - 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답이나 찾기 값이 모양 문제로 거절되면(SQL 22023) 다시 보내도 같으므로 저장 함수가 보낸 것으로 쳐서 같은 것을 되풀이하지 않는다(물은 사람에게는 AC-13005.5 길로 원문이 보인다). 인터넷이 끊긴 것은 다시 보낸다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
 
 ## 6. 저장 함수 (`lib/storage/mediai.ts`)
