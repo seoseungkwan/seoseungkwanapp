@@ -24,8 +24,8 @@ export type Talk = {
   question: string
   /** 누른 자주 묻는 것의 꼭지 id */
   top: string | null
-  step: 'wait' | 'answer' | 'check' | 'none' | 'off' | 'failed'
-  /** answer의 답 · failed의 까닭 */
+  step: 'wait' | 'answer' | 'check' | 'none' | 'ask' | 'off' | 'failed'
+  /** answer의 답 · none의 글(비면 정해 둔 글) · ask의 되묻는 글 · failed의 까닭 */
   text: string
   ahead: number
   /** 남기기에 쓸 질문 번호(none) */
@@ -163,7 +163,8 @@ export function useAsk(onPower: (on: boolean) => void) {
         if (seen.state === 'done' && seen.verdict) {
           waiting.current = null
           const { kind, answer, cites } = seen.verdict
-          if (kind === 'none') return show({ step: 'none', id, paper: [] })
+          if (kind === 'none') return show({ step: 'none', text: answer, id, paper: [] })
+          if (kind === 'ask') return show({ step: 'ask', text: answer })
           show({ step: kind, text: answer })
           return showPapers(mine, cites)
         }

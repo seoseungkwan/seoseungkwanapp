@@ -1,6 +1,8 @@
-import type { ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
+import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '@/types/mediai'
 import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
+import { asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
+import { noPrice, ownPrice, priceAnswer } from './price'
 import { callsAi, messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
 import { sentences } from './text'
@@ -40,13 +42,17 @@ async function nearLines(qvec: Int8Array | null, picked: readonly IndexedSection
 
 /** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
 export async function answerOne(question: string, sections: readonly IndexedSection[], ai: Ollama): Promise<Verdict> {
+  // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 표와 문장을 코드가 먼저 읽고, 글을 이해해야 하는 질문만 AI에게 묻는다
+  const read = priceAnswer(question, sections)
+  if (read) return read
+  const none = asksPrice(question) ? noPrice(question) : NONE
   // 물은 글의 찾기 값을 못 만들면 글자로만 찾는다
   const qvec = await ai.embed([question]).then(
     ([v]) => unpackVec(packVec(v)),
     () => null,
   )
   const picked = pick(question, qvec, sections).map(withoutOrders)
-  if (picked.length === 0) return NONE
+  if (picked.length === 0) return none
 
   const closest = await nearLines(qvec, picked, ai)
   const messages = messagesOf(question, picked, closest)
@@ -58,26 +64,34 @@ export async function answerOne(question: string, sections: readonly IndexedSect
     raw = await ai.chat(messages)
     reply = readReply(raw)
   }
-  if (!reply) return { kind: 'check', answer: '', cites: citesOf(question, picked) }
-  if (!reply.found) return NONE
-  const cites = citesOf(reply.answer, picked)
+  // 보내지 않는 답. 가격 질문이면 다른 항목의 금액이 근거로 보이지 않게 꼭지도 보이지 않는다
+  const hold = (seen: Cite[]): Verdict => (asksPrice(question) ? none : { kind: 'check', answer: '', cites: seen })
+  if (!reply) return hold(citesOf(question, picked))
+  if (!reply.found) return none
   const source = sourceOf(reply.line, picked)
+  const cites = ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections)
+  // 말한 금액이 물은 항목의 줄에 없다(독감 주사를 물었는데 폐렴 주사 값)
+  if (cites === null) return none
   // 작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것(독감 주사 → 폐렴 주사)으로 답하는 일이 있다. 고른 문장이 물은 일이 맞는지 늘 한 번 되묻는다
   const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line || reply.answer)]
   // 되묻다 AI가 멈췄으면 답을 처음부터 다시 만들지 않는다
-  if (!(await ai.chat(again, 'same').then(readSame, () => false))) return { kind: 'check', answer: '', cites: source ? [source] : cites }
-  if (strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked)) return { kind: 'check', answer: '', cites }
+  if (!(await ai.chat(again, 'same').then(readSame, () => false))) return hold(source ? [source] : cites)
+  if (strayNumbers(reply.answer, question, picked).length > 0 || mixedRows(reply.answer, question, picked)) return hold(cites)
+  // 토요일을 물었는데 평일만, 취소를 물었는데 변경만 적힌 문장에 기댄 답은 보내지 않는다
+  const leaned = [...(source ? [source] : []), ...cites].flatMap((c) => [picked.find((s) => s.id === c.id)?.title ?? '', ...c.quotes]).join('\n')
+  if (otherSide(question, leaned)) return hold(cites)
   // 고쳐 쓰다 '하지 말라'가 '하라'로 뒤집히는 일이 있다. 옮긴 문장은 맞으니 원문 그대로 답한다
   // (바꿔 옮겼으면 답과 가장 겹치는 문장에 견준다)
   if (flippedNot(reply.answer, picked) || lostNot(reply.answer, (source ?? cites[0])?.quotes ?? []))
-    return source ? { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${source.quotes.join(' ')}”`, cites: [source] } : { kind: 'check', answer: '', cites }
+    return source ? { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${source.quotes.join(' ')}”`, cites: [source] } : hold(cites)
   // 작은 모델이 빠뜨린 조건은 다시 묻지 않고 원문을 그대로 덧붙인다
   // AI에게 줄만 골라 준 꼭지는 원래 글에서 본다(골라낸 줄끼리는 이어진 글이 아니다)
   const whole = picked.map((p) => withoutOrders(sections.find((s) => s.id === p.id) ?? p))
   const missed = missedLine(reply.answer, whole)
   const full = `${reply.answer}\n메뉴얼에는 이 말도 있어요: “${missed}”`
   if (missed === null || full.length > ANSWER_MAX) return { kind: 'answer', answer: reply.answer, cites }
-  return { kind: 'answer', answer: full, cites: citesOf(full, whole) }
+  const all = ownPrice(question, full, citesOf(full, whole), sections)
+  return all === null ? { kind: 'answer', answer: reply.answer, cites } : { kind: 'answer', answer: full, cites: all }
 }
 
 class AiError extends Error {}

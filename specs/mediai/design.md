@@ -64,6 +64,12 @@ mediai_note_save(p_id uuid, p_body text) → void        -- boss, 옛 꼭지 gon
 - 로그인이 없거나 관리자가 아니면 `mediai_next`가 42501이다. 저장 함수가 이것과 401을 `E-MEDIAI-LOGIN`으로 바꿔 엔진이 `no-login`을 보인다.
 - `mediai_next(true)`: `state='wait' and created_at > now() - 3분` 가장 오래된 한 줄을 `for update skip locked`로 잡아 work.
 
+### 2-1. 질문 글 덜 남기기 · 되묻는 갈래 (`20261213170000_mediai_less.sql`)
+앞 파일은 2026-12-13 운영에 들어갔으므로 고치지 않고 새 파일로 덧댄다. 아직 사이트에 올리기 전이라 질문 줄은 없다.
+- `kind`에 `ask`를 더한다(검사 조건을 넓힘).
+- 질문 글이 꼭 필요한 곳은 둘뿐이다: AI 컴퓨터가 가져가 답할 때까지, [담당자에게 남기기]. 그래서 `mediai_answer` · `mediai_drop`이 그 자리에서 `text`를 비우고, `mediai_leave(p_id, p_text)`가 글을 다시 받는다(길이 · 주민번호 모양 검사는 `mediai_ask`와 같은 함수 하나로).
+- `mediai_tidy()`: 남기지 않은 줄 가운데 만든 지 5분이 지난 `text`, 답한 지 5분이 지난 `answer`를 비운다. `mediai_next`(3초마다)와 `mediai_ask`가 부른다. AI 컴퓨터가 꺼진 동안 화면을 갑자기 닫은 질문 한 줄은 다음 부름 때까지 남는다.
+
 ## 3. 모양 (`src/types/mediai.ts`)
 TASK-0이 아래 그대로 만든다. 다른 TASK는 고치지 않는다.
 ```ts
@@ -71,7 +77,7 @@ export type SectionDraft = { title: string; body: string }                      
 export type Section = { id: string; docId: string; docName: string; title: string; body: string }             // 저장된 꼭지
 export type IndexedSection = { id: string; title: string; body: string; vec: Int8Array | null }               // AI 컴퓨터용
 export type Cite = { id: string; quotes: string[] }                                                           // 꼭지 id와 그 안의 문장 그대로
-export type VerdictKind = 'answer' | 'none' | 'check'
+export type VerdictKind = 'answer' | 'none' | 'check' | 'ask'   // ask = 어떤 항목인지 되물음
 export type Verdict = { kind: VerdictKind; answer: string; cites: Cite[] }
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 export type Mine = { state: 'wait' | 'work' | 'done' | 'gone'; verdict: Verdict | null; ahead: number; on: boolean }
@@ -91,7 +97,7 @@ export type EngineState = { status: 'start' | 'on' | 'no-ai' | 'no-net' | 'no-lo
 
 ## 4. 파일 읽기와 나누기 (`lib/mediai/read/`, `split.ts`)
 ```ts
-export type Block = { kind: 'head' | 'para' | 'row'; text: string }
+export type Block = { kind: 'head' | 'para' | 'row'; text: string; level?: number }
 export type ReadProblem = 'kind' | 'locked' | 'picture' | 'font' | 'empty' | 'big' | 'long'
 export class ReadError extends Error { readonly problem: ReadProblem }
 export async function readBlocks(name: string, bytes: Uint8Array): Promise<Block[]>   // read/index.ts. 머리 바이트로 종류를 본다(이름은 txt 가름에만)
@@ -102,6 +108,7 @@ export function splitSections(blocks: readonly Block[], docName: string): Sectio
 - docx: `word/document.xml`(문단 모양 `Heading`/`제목`/outlineLvl = head, 표 `w:tbl`). hwpx: `Contents/section*.xml`(문단 · `hp:tbl`). XML은 `DOMParser` 없이 가벼운 훑기로 읽는다(시험이 node 환경). xlsx: 시트 이름 = head, 첫 채운 줄 = 머리 줄. txt: UTF-8, 아니면 CP949(`TextDecoder('euc-kr')`).
 - hwp(5.x): `XLSX.CFB.read` → `FileHeader`(압축 · 암호 비트) → `BodyText/Section*`을 fflate `inflateSync`(raw) → 레코드(태그 67 문단 글, 71 제어 머리 `tbl `, 72 목록 머리 = 칸 자리). 제어 글자(0~31)는 폭대로 건너뛴다. 암호 · 배포용 문서는 `locked`, 3.x는 `kind`.
 - pdf: `unpdf`(동적 import) `getDocumentProxy` → 쪽마다 글 조각의 y로 줄을 만들고, 줄 사이가 넓으면 문단을 나눈다. 쪽 번호만 있는 줄은 뺀다. 글자가 쪽마다 평균 10자보다 적으면 `picture`. 글자표(CMap)가 파일 밖에 있는 글꼴을 쓰는 PDF는 글자가 조용히 빠진다(2026-12-13 확인): `BinaryDataFactory`를 우리 것으로 끼워 `kind === 'cMapUrl'` 부름이 한 번이라도 오면 `font`로 멈춘다(unpdf 1.9.1의 pdf.js에는 `CMapReaderFactory`가 없음). 못 읽은 글자(U+FFFD · 사용자 영역)가 한 쪽 글자의 1할을 넘어도 `font`. `picture`보다 먼저 본다. 글자표 파일을 사이트에 두지 않는다.
+- 표 이름과 단위: 표 줄(`row`) 바로 위에 이어진 짧은 문단(40자까지, 문장 아님) 2개까지를 그 표의 이름 줄로 보고, 표가 500자를 넘어 나뉘면 뒤 꼭지 본문 앞에 다시 적는다.
 - 나누기: head, 또는 문단이 40자 이하이고 `1.` `1)` `가.` `제1조` `■` `▶` `[ ]` `<>`로 시작 · 감싸이고 마침표로 끝나지 않으면 제목. 제목만 있고 본문이 없으면 다음 꼭지 제목 앞에 `앞 제목 > 제목`으로 붙인다(120자에서 자름). 첫 제목 앞 글은 메뉴얼 이름을 제목으로 쓴다. 제목이 하나도 없으면 500자로 나누고 제목은 본문 첫 문장 앞 30자.
 
 ## 5. 찾기와 답 (`lib/mediai/`)
@@ -127,7 +134,15 @@ export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite
 export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite | null                         // AI가 옮긴 문장의 원문
 export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean        // 표의 다른 줄을 섞었나
 export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean; export const lostNot: (answer: string, lines: readonly string[]) => boolean   // 뒤집힌 말
-export const noPrice: (question: string, answer: string) => boolean; export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
+export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
+// item.ts
+export type Asked = { words: string[]; shown: string }                                       // 질문의 항목 말(같은 말로 맞춤) · 화면에 쓸 글
+export const asksPrice: (question: string) => boolean; export function askedItem(question: string): Asked
+export function missing(words: readonly string[], text: string): string[]                    // text에 없는 항목 말
+export function otherSide(question: string, text: string): boolean                           // 짝말의 다른 쪽만 있나
+// price.ts
+export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null   // null = 가격 질문이 아니거나 AI에게 물어야 함
+export function pricedElsewhere(question: string, answer: string, cite: Cite, sections: readonly IndexedSection[]): boolean   // 금액을 말했는데 근거에 물은 항목이 없나
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
 export interface Ollama { ready(): Promise<boolean>; embed(texts: readonly string[]): Promise<number[][]>; chat(messages: readonly ChatMessage[], shape?: 'reply' | 'same'): Promise<string> }
@@ -141,6 +156,14 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
 - 되묻기: 답할 때마다 고른 문장이 물은 일이 맞는지 앞 대화에 이어 한 번 되묻는다(작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것으로 답하는 일이 있다. 이어 물어서 몇 초만 더 걸린다). 아니라고 하거나 되묻다 AI가 멈추면 `check`.
+- 가격 질문(`item.ts` · `price.ts`): AI를 부르기 전에 코드가 먼저 본다.
+  - 가격 질문 = `얼마`(얼마나 · 얼마 만에는 아님) · `가격` · `값` · `비용` · `금액` · `요금` · `몇 만원`이 있고 다른 것(며칠 · 언제 · 어디)을 함께 묻지 않음.
+  - 항목 말 = 질문에서 값 말 · 부탁하는 말 · 움직임 말 · 토씨를 뺀 낱말. 같은 말 표(독감=인플루엔자, 엑스레이=X-ray …)로 하나로 맞춘다. 나이(`70세`)는 항목 말이 아니다.
+  - 근거 = 모든 꼭지의 금액 든 표 줄과 문장. 표 줄은 (메뉴얼 글의 표 이름 · 단위 + 꼭지 제목 + 줄), 문장은 (꼭지 제목 + 문장, 모자라면 같은 꼭지 앞 문장)에 항목 말이 **모두** 있어야 한다. 붙은 낱말(`독감주사`)은 두 글자 넘는 조각으로 나눠 모두 있어야 하고 앞쪽이 남으면 없는 것이다.
+  - 같은 꼭지에서 앞 문장을 끌어올 때 그 문장이 같은 끝말의 다른 종류(`폐렴 주사`)를 말하면 끌어오지 않는다.
+  - 맞은 줄이 여럿이면: 남는 말이 없거나 조건(나이 · 요일 · 시간 · 횟수 · 옛/새)뿐인 줄만 고르고, 그런 줄이 없고 종류가 둘 이상이면 `ask`. 질문에 짝말이 있고 열이 나뉘어 있으면(평일 | 토요일) 그 열 값만.
+  - 없으면 `none`과 정해 둔 글. 다만 빠진 말이 항목 바로 앞말이나 항목 자체가 아니면(사정을 적은 말) AI에게 묻고, 그 답에 금액이 있는데 근거에 항목 말이 모두 있지 않으면 `check`다.
+- 짝말 검사(`item.ts` `otherSide`): 질문에 든 짝말이 AI가 기댄 문장에 없고 그 짝의 다른 쪽이 있으면 `check`.
 - 뒤집힘 검사는 답에서 `없으면 · 않으면 · 없이 · 안 내리면` 같은 조건을 빼고 '안 · 못 · 않 · 없'을 찾는다. `동안`의 안은 세지 않는다.
 - 엔진 차례: 시작 → `ai.ready()` → `store.next(false)`로 ver 얻음 → 꼭지 모두 받음 → 되풀이 {`next(true)` → 질문 있으면 답 → 없고 todo > 0이면 8개 값 만들기 → 아니면 3초 쉼}. 답하거나 값을 만드는 동안 10초마다 `next(false)`. `store`가 `E-MEDIAI-LOGIN`으로 실패하면 `no-login`, 그 밖의 실패는 `no-net`으로 보이고 5초마다 다시 해 본다. 답이나 찾기 값이 모양 문제로 거절되면(SQL 22023) 다시 보내도 같으므로 저장 함수가 보낸 것으로 쳐서 같은 것을 되풀이하지 않는다(물은 사람에게는 AC-13005.5 길로 원문이 보인다). 인터넷이 끊긴 것은 다시 보낸다. ver가 바뀌면 꼭지를 다시 받는다. 오류는 종류만 화면에 준다. Ollama가 답하지 않으면 `next`를 부르지 않는다(살아 있음으로 보이지 않게).
 

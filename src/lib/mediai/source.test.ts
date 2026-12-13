@@ -84,3 +84,37 @@ describe('AC-13003.6 정확도 기록', () => {
     expect(text).toContain(`가장 긴 ${times[39].toFixed(1)}초`)
   })
 })
+
+// 닮은 항목 시험: 고치기 전과 뒤의 코드를 같은 PC에서 같은 문제로 돌려 매긴 표
+describe('AC-13003.10 닮은 항목 시험 기록', () => {
+  const path = resolve(HERE, '../../../specs/mediai/similar.md')
+  const VERDICTS = ['맞음', '다른 항목', '근거 없음', '보류', '빠뜨림']
+  const rows = () =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .map((line) => /^\| (u\d{2}) \| (닮은항목|요일|변경취소|구신가격|없는항목|뭉뚱그림) \| (값|값 아님) \| .+ \| (예|아니요|-) \| ([^|]+) \| (예|아니요|-) \| ([^|]+) \|$/.exec(line.trim()))
+      .filter((m) => m !== null)
+      .map(([, id, type, price, foundBefore, before, foundAfter, after]) => ({ id, type, price: price === '값', foundBefore, before, foundAfter, after }))
+
+  it('AC-13003.10: 여섯 갈래 8개씩 48개의 전 · 후 판정이 하나씩 있다', () => {
+    expect(existsSync(path)).toBe(true)
+    const got = rows()
+    expect(new Set(got.map((r) => r.id)).size).toBe(48)
+    for (const type of ['닮은항목', '요일', '변경취소', '구신가격', '없는항목', '뭉뚱그림']) expect(got.filter((r) => r.type === type), type).toHaveLength(8)
+    for (const r of got) for (const v of [r.before, r.after]) expect(VERDICTS, `${r.id} ${v}`).toContain(v)
+  })
+
+  it('AC-13003.10: 적어 둔 네 수가 질문마다의 판정을 센 것과 같다', () => {
+    const got = rows()
+    const text = readFileSync(path, 'utf8')
+    const line = (name: string, count: (when: 'before' | 'after') => number) => expect(text, name).toContain(`| ${name} | ${count('before')} | ${count('after')} |`)
+    line('바른 근거가 뽑힌 4꼭지 안에 든 수', (when) => got.filter((r) => (when === 'before' ? r.foundBefore : r.foundAfter) === '예').length)
+    line('다른 항목을 답한 수', (when) => got.filter((r) => r[when] === '다른 항목').length)
+    line('근거 없이 답한 수', (when) => got.filter((r) => r[when] === '근거 없음').length)
+    line('답이 있는데 보류한 수', (when) => got.filter((r) => r[when] === '보류').length)
+  })
+
+  it('AC-13003.10: 고친 뒤 다른 항목의 가격을 단정해 답한 것이 없다', () => {
+    expect(rows().filter((r) => r.price && r.after === '다른 항목')).toEqual([])
+  })
+})

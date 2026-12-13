@@ -143,7 +143,7 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     expect(mine).toHaveBeenCalledTimes(2)
     mine.mockResolvedValue(done(ANSWER))
     await wait(1500)
-    expect(flow().textContent).toBe(`${Q}${ANSWER.answer}찾은 곳 수납과 환불`)
+    expect(flow().textContent).toBe(`${Q}${ANSWER.answer}찾은 곳 데스크 업무 메뉴얼.hwp > 수납과 환불근거 5만 원이 넘으면 실장 확인을 받고 한다.`)
     expect(papers()).toEqual(['수납과 환불'])
     expect(within(paper()).getByText('데스크 업무 메뉴얼.hwp')).toBeTruthy()
     expect(paper().textContent).toContain('환불은 카드로 결제했으면 같은 카드로 취소한다.')
@@ -197,7 +197,7 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     await show()
     await put('치료실은 언제 닫아요?')
     expect(papers()).toEqual(['진료 시간', '수납과 환불'])
-    expect(flow().textContent).toContain('찾은 곳 진료 시간, 수납과 환불')
+    expect(flow().textContent).toContain('찾은 곳 치료실 안내.docx > 진료 시간근거 치료실은 오후 6시에 닫는다.찾은 곳 데스크 업무 메뉴얼.hwp > 수납과 환불')
   })
 
   it('AC-13005.2: 근거 꼭지가 받아 둔 원문에 없으면 한 번만 다시 받아 보인다', async () => {
@@ -238,6 +238,37 @@ describe('AC-13005.2: 묻고 답 받기', () => {
     expect(flow().textContent).toContain('AI가 쓴 답이 메뉴얼과 맞는지 확신하지 못했어요. 오른쪽 원문을 확인해 주세요.')
     expect(flow().textContent).not.toContain('9만 원')
     expect(papers()).toEqual(['수납과 환불'])
+  })
+
+  it('AC-13005.8: 표 줄로 답하면 답 아래에 메뉴얼 이름 · 꼭지 제목 · 근거 줄이 있고 원문 칸에는 그 줄만 칠해진다', async () => {
+    const FLU = '항목: 독감 주사, 가격: 4만 원'
+    const LUNG = '항목: 폐렴 주사, 가격: 13만 원'
+    sections.mockResolvedValue([{ id: 'p1', docId: 'd3', docName: '가짜 비급여표.xlsx', title: '예방 주사', body: `${FLU}\n${LUNG}` }])
+    mine.mockResolvedValue(done({ kind: 'answer', answer: '독감 주사 가격은 4만 원이에요.', cites: [{ id: 'p1', quotes: [FLU] }] }))
+    await show()
+    await put('독감 주사 값?')
+    expect(flow().textContent).toBe(`독감 주사 값?독감 주사 가격은 4만 원이에요.찾은 곳 가짜 비급여표.xlsx > 예방 주사근거 ${FLU}`)
+    expect(marks()).toEqual([FLU])
+  })
+
+  it('AC-13005.8: 물은 항목의 가격이 없으면 그 글을 그대로 보이고 담당자에게 남길 수 있다', async () => {
+    const text = '현재 매뉴얼에서 독감 주사 가격을 확인하지 못했습니다.'
+    mine.mockResolvedValue(done({ kind: 'none', answer: text, cites: [] }))
+    await show()
+    await put('독감 주사 값?')
+    expect(flow().textContent).toBe(`독감 주사 값?${text}담당자에게 남기기답이 적히면 다음부터 AI가 답해요.`)
+    expect(within(paper()).getByText(NOT_FOUND)).toBeTruthy()
+    expect(sections).not.toHaveBeenCalled()
+  })
+
+  it('AC-13005.8: 어떤 항목인지 되물으면 그 글만 보이고 원문 칸은 비어 있으며 남기기 단추가 없다', async () => {
+    const text = '어떤 주사인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: 독감 주사, 폐렴 주사'
+    mine.mockResolvedValue(done({ kind: 'ask', answer: text, cites: [] }))
+    await show()
+    await put('주사 얼마예요?')
+    expect(flow().textContent).toBe(`주사 얼마예요?${text}`)
+    expect(paper().textContent).toBe('메뉴얼 원문')
+    expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
   })
 
   it.each(['', ' ', '?', '??!', 'ㅎ'])('AC-13005.2: 물을 수 없는 글(%j)은 보내지 않는다', async (text) => {
@@ -332,7 +363,7 @@ describe('AC-13005.4: 담당자에게 남기기', () => {
     expect(keep().getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(keep())
     fireEvent.click(keep())
-    expect(vi.mocked(leaveQuestion).mock.calls).toEqual([['q1']])
+    expect(vi.mocked(leaveQuestion).mock.calls).toEqual([['q1', Q_MRI]])
   })
 
   it('AC-13005.4: 남기지 못하면 저장 실패 글을 보이고 다시 누를 수 있다', async () => {
@@ -363,7 +394,7 @@ describe('AC-13005.5: AI가 답할 수 없을 때', () => {
     mine.mockResolvedValue(waiting(0, false))
     await show()
     await put('환불은 같은 카드로 취소하나요?')
-    expect(flow().textContent).toBe(`환불은 같은 카드로 취소하나요?${OFF_FOUND}찾은 곳 수납과 환불`)
+    expect(flow().textContent).toBe(`환불은 같은 카드로 취소하나요?${OFF_FOUND}찾은 곳 데스크 업무 메뉴얼.hwp > 수납과 환불`)
     expect(papers()).toEqual(['수납과 환불'])
     expect(paper().textContent).toContain(REFUND.body)
     expect(marks()).toEqual([])

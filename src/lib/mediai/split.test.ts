@@ -136,6 +136,32 @@ describe('AC-13002.3 제목에서 나눈다', () => {
   })
 })
 
+describe('AC-13002.5 긴 표를 나눠도 표 이름과 단위가 남는다', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => row(`품목: 가짜 품목 ${i + 1}, 금액: ${i + 1}0,000, 비고: 하루 전에 미리 말한다`))
+
+  it('AC-13002.5: 500자를 넘어 나뉜 꼭지마다 표 이름과 (단위: 원)이 앞에 다시 있다', () => {
+    const got = splitSections([head('비급여'), p('2026년 품목 가격'), p('(단위: 원)'), ...rows], '메뉴얼')
+    expect(got.length).toBeGreaterThan(2)
+    for (const { title, body } of got) {
+      expect(title).toBe('비급여')
+      expect(body.startsWith('2026년 품목 가격\n(단위: 원)\n품목: ')).toBe(true)
+      expect(body.length).toBeLessThanOrEqual(500)
+      for (const line of body.split('\n').slice(2)) expect(rows.map((r) => r.text)).toContain(line)
+    }
+    expect(got.flatMap((s) => s.body.split('\n').slice(2))).toEqual(rows.map((r) => r.text))
+  })
+
+  it('AC-13002.5: 표 위의 문장은 표 이름이 아니고, 표 뒤의 글에는 표 이름을 붙이지 않는다', () => {
+    const after = Array.from({ length: 12 }, (_, i) => p(`표 뒤에 이어지는 ${i + 1}번째 설명 문장은 표와 상관이 없는 긴 글이라서 따로 나뉜다.`))
+    const got = splitSections([head('비급여'), p('아래 표를 본다.'), ...rows.slice(0, 12), ...after], '메뉴얼')
+    expect(got.filter((s) => s.body.includes('아래 표를 본다.'))).toHaveLength(1)
+    const named = splitSections([head('비급여'), p('품목 가격'), ...rows.slice(0, 12), ...after], '메뉴얼')
+    const last = named[named.length - 1].body
+    expect(last.startsWith('표 뒤에')).toBe(true)
+    expect(named.filter((s) => s.body.startsWith('품목 가격')).length).toBeGreaterThan(1)
+  })
+})
+
 describe('AC-13002.3 500자마다 문장 자리에서 자른다', () => {
   it('AC-13002.3: 자른 꼭지는 같은 제목을 갖고 문단 끝이나 문장 끝에서 잘린다', () => {
     const para1 = '접수는 아홉 시부터예요. '.repeat(30).trim()

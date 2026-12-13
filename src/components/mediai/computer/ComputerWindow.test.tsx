@@ -30,8 +30,9 @@ const { world } = vi.hoisted(() => ({
 const BOOK: IndexedSection[] = [
   { id: 'paper', title: '서류 발급', body: '진단서는 2만 원이다. 진료확인서는 3천 원이다.', vec: null },
 ]
-const QUESTION = { id: 'q1', text: '진단서 얼마예요' }
-const reply = JSON.stringify({ found: true, answer: '진단서는 2만 원이에요.' })
+const QUESTION = { id: 'q1', text: '진단서 어디서 떼요' }
+// 되묻기(same)에도 같은 글로 맞다고 한다
+const reply = JSON.stringify({ found: true, answer: '진단서는 2만 원이에요.', same: true })
 
 vi.mock('@/lib/storage/mediai', () => ({
   computerStore: (): ComputerStore => {

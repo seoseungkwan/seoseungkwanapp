@@ -77,3 +77,35 @@
 - Files: src/components/mediai/computer/ComputerWindow.tsx, src/components/mediai/computer/ComputerWindow.test.tsx, src/app/(mediai)/mediai/computer/page.tsx, src/app/(mediai)/mediai/computer/page.test.tsx
 - Tests: src/components/mediai/computer/ComputerWindow.test.tsx, src/app/(mediai)/mediai/computer/page.test.tsx
 - TDD: required — design.md 7절. `docs/mockups/mediai/notes.md`에 `computer.html` 승인 글이 있어야 시작한다. 시안 `?s=start|on|off|login|moved`와 견준다. `ComputerWindow.test.tsx`가 `components/mediai/computer/`와 `app/(mediai)/`의 소스를 훑어 console · 브라우저 저장소를 쓰지 않는지도 본다.
+
+## TASK-8: 질문 글 덜 남기기와 되묻는 갈래(DB)
+- Phase: 3
+- AC: AC-13001.6, AC-13001.7, AC-13001.11
+- REQ: REQ-13001
+- Files: supabase/migrations/20261213170000_mediai_less.sql, supabase/mediai.rls.test.ts, src/lib/storage/mediai.ts, src/lib/storage/mediai.test.ts, src/types/mediai.ts, docs/ADR.md, docs/ARCHITECTURE.md, CLAUDE.md
+- Tests: supabase/mediai.rls.test.ts, src/lib/storage/mediai.test.ts
+- TDD: required — design.md 2-1절.
+
+## TASK-9: 표를 나눠도 표 이름 · 단위 남기기
+- Phase: 3
+- AC: AC-13002.5
+- REQ: REQ-13002
+- Files: src/lib/mediai/split.ts, src/lib/mediai/split.test.ts, src/lib/mediai/read/table.ts, src/lib/mediai/read/read.test.ts
+- Tests: src/lib/mediai/split.test.ts
+- TDD: required — design.md 4절.
+
+## TASK-10: 가격은 같은 줄에서만 · 짝말 검사
+- Phase: 3
+- AC: AC-13003.7, AC-13003.8, AC-13003.9, AC-13003.10
+- REQ: REQ-13003
+- Files: src/lib/mediai/item.ts, src/lib/mediai/item.test.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts, src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/check.ts, src/lib/mediai/check.test.ts, src/lib/mediai/source.test.ts, specs/mediai/accuracy.md, specs/mediai/similar.md
+- Tests: src/lib/mediai/item.test.ts, src/lib/mediai/price.test.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/source.test.ts
+- TDD: required — design.md 5절. 닮은 항목 시험은 코드를 짜지 않은 쪽이 문제와 잣대를 먼저 만들고 매긴다.
+
+## TASK-11: 되묻는 글 · 찾은 곳에 메뉴얼 이름
+- Phase: 3
+- AC: AC-13005.8
+- REQ: REQ-13005
+- Files: src/components/mediai/AskView.tsx, src/components/mediai/AskView.test.tsx, src/components/mediai/useAsk.ts, src/components/mediai/texts.ts, src/components/mediai/Paper.tsx
+- Tests: src/components/mediai/AskView.test.tsx
+- TDD: required — design.md 7절, requirements '화면 글자'.

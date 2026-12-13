@@ -48,7 +48,7 @@ const isRecord = (v: unknown): v is Rec => typeof v === 'object' && v !== null &
 const isFilled = (v: unknown): v is string => typeof v === 'string' && v !== ''
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const isTime = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v))
-const isVerdictKind = (v: unknown): v is VerdictKind => v === 'answer' || v === 'none' || v === 'check'
+const isVerdictKind = (v: unknown): v is VerdictKind => v === 'answer' || v === 'none' || v === 'check' || v === 'ask'
 
 // ── 부르기 ──────────────────────────────────────────────
 
@@ -172,9 +172,9 @@ export async function dropQuestion(id: string): Promise<void> {
   await call('mediai_drop', { p_id: id }, 'E-MEDIAI-SAVE')
 }
 
-/** [담당자에게 남기기] */
-export async function leaveQuestion(id: string): Promise<void> {
-  await call('mediai_leave', { p_id: id }, 'E-MEDIAI-SAVE')
+/** [담당자에게 남기기]. 서버에는 질문 글이 남아 있지 않아 화면에 있는 글을 다시 보낸다 */
+export async function leaveQuestion(id: string, text: string): Promise<void> {
+  await call('mediai_leave', { p_id: id, p_text: text }, 'E-MEDIAI-SAVE')
 }
 
 /** AI 컴퓨터가 켜져 있나(소식이 30초 안) */

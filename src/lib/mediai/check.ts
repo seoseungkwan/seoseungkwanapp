@@ -98,6 +98,9 @@ function mentions(text: string): Mention[] {
   return out
 }
 
+/** 글에 든 수 모두 */
+export const numbersIn = (text: string): number[] => mentions(text).flatMap((m) => m.values)
+
 /** 답에 있는데 준 꼭지에도 질문에도 없는 숫자들(답에 쓰인 글 그대로) */
 export function strayNumbers(answer: string, question: string, picked: readonly IndexedSection[]): string[] {
   const source = [question, ...picked.flatMap((s) => [s.title, s.body])]

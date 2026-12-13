@@ -1,5 +1,6 @@
 import type { SectionDraft } from '@/types/mediai'
 import { ReadError, type Block } from './read/types'
+import { CAPTIONS, isCaption } from './text'
 
 // 글 조각 → 꼭지(specs/mediai AC-13002.3 · AC-13002.4, design 4절 '나누기').
 // 제목에서 나누고 본문은 500자를 넘지 않게 문장 자리에서 자른다. 원문의 글은 제목이나 본문 어딘가에 모두 남는다
@@ -69,21 +70,35 @@ function pieces(text: string): string[] {
   })
 }
 
-/** 문단들 → 500자까지 담은 본문들. 문단은 줄을 바꿔 잇고, 되도록 문단 사이에서 자른다 */
-function bodies(paras: readonly string[]): string[] {
+type Para = { text: string; row: boolean }
+
+/** 문단들 → 500자까지 담은 본문들. 문단은 줄을 바꿔 잇고, 되도록 문단 사이에서 자른다. 표가 나뉘면 표 이름과 단위를 다시 적는다 */
+function bodies(paras: readonly Para[]): string[] {
   const out: string[] = []
   let body = ''
+  let caption = ''
   const add = (text: string, between: string) => {
     if (body !== '' && body.length + between.length + text.trimEnd().length > BODY_MAX) {
       out.push(body.trim())
-      body = ''
+      body = caption
+      if (caption !== '') between = '\n'
     }
     body += body === '' ? text.trimStart() : `${between}${text}`
   }
-  for (const para of paras) {
-    if (para.length <= BODY_MAX) add(para, '\n')
-    else pieces(para).forEach((piece, i) => add(piece, i === 0 ? '\n' : ''))
-  }
+  paras.forEach(({ text, row }, at) => {
+    if (!row) caption = ''
+    else if (!paras[at - 1]?.row) {
+      let from = at
+      while (from > 0 && at - from < CAPTIONS && !paras[from - 1].row && isCaption(paras[from - 1].text)) from -= 1
+      caption = paras.slice(from, at).map((p) => p.text).join('\n')
+    }
+    const room = BODY_MAX - (caption === '' ? 0 : caption.length + 1)
+    if (text.length <= room) add(text, '\n')
+    else {
+      caption = ''
+      pieces(text).forEach((piece, i) => add(piece, i === 0 ? '\n' : ''))
+    }
+  })
   if (body.trim() !== '') out.push(body.trim())
   return out
 }
@@ -98,7 +113,7 @@ export function splitSections(blocks: readonly Block[], docName: string): Sectio
   let waiting: string[] = []
   // 지금 제목 아래에서 본 번호 모양(앞이 윗단계)
   let marks: string[] = []
-  let paras: string[] = []
+  let paras: Para[] = []
   let hasTitle = false
 
   const flush = () => {
@@ -109,7 +124,7 @@ export function splitSections(blocks: readonly Block[], docName: string): Sectio
     const full = shown.length > 0 ? shown.map((t) => t.text).join(BETWEEN) : hasTitle ? name : ''
     shown.forEach((t) => (t.used = true))
     // 잘린 제목은 온 글을 본문 앞에 남긴다
-    const texts = shown.length > 0 && full.length > TITLE_MAX ? [full, ...paras] : paras
+    const texts = shown.length > 0 && full.length > TITLE_MAX ? [{ text: full, row: false }, ...paras] : paras
     for (const body of bodies(texts)) {
       sections.push({ title: cut(full, TITLE_MAX) || cut(sentences(body)[0].trim(), FIRST_WORDS), body })
       if (sections.length > SECTIONS_MAX) throw new ReadError('long')
@@ -153,7 +168,7 @@ export function splitSections(blocks: readonly Block[], docName: string): Sectio
       flush()
       while (path.length > 0 && path[path.length - 1].depth >= depth && path[path.length - 1].used) path.pop()
     }
-    paras.push(block.text)
+    paras.push({ text: block.text, row: block.kind === 'row' })
   })
   flush()
   // 맨 끝에 본문 없이 남은 제목은 제목을 본문으로 한 번 더 적는다
@@ -161,8 +176,7 @@ export function splitSections(blocks: readonly Block[], docName: string): Sectio
   if (waiting.length > 0) {
     const text = waiting.join(BETWEEN)
     path.push({ text, depth: 0, own: true, used: true })
-    paras = text.length > TITLE_MAX ? [] : [text]
-    if (paras.length === 0) paras = waiting
+    paras = (text.length > TITLE_MAX ? waiting : [text]).map((t) => ({ text: t, row: false }))
     flush()
   }
   return sections

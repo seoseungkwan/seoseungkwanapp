@@ -16,6 +16,9 @@ const CHAIN_NAMES = readdirSync(fileOf('./migrations/'))
 const PATH = fileOf(`./migrations/${FILE_NAME}`)
 // 파일이 아직 없으면 빈 글자로 돌아, 시험마다 '표 · 함수가 없다'로 실패한다
 const MIGRATION = existsSync(PATH) ? readFileSync(PATH, 'utf-8') : ''
+// 질문 글 덜 남기기 · 되묻는 갈래(design.md 2-1절). 앞 파일이 운영에 들어간 뒤라 덧댄다
+const LESS_PATH = fileOf('./migrations/20261213170000_mediai_less.sql')
+const LESS = existsSync(LESS_PATH) ? readFileSync(LESS_PATH, 'utf-8') : ''
 // 주석을 뺀 SQL 글자, 그리고 함수 몸통($$ … $$)까지 뺀 글자(맨 위 문장만 본다)
 const SQL = MIGRATION.split('\n')
   .map((line) => line.replace(/--.*$/, ''))
@@ -114,7 +117,7 @@ const CAN_CALLS: [string, string][] = [
   ['mediai_ask(text)', `select public.mediai_ask('수납 마감은 몇 시인가요')`],
   ['mediai_my(uuid)', `select public.mediai_my(gen_random_uuid())`],
   ['mediai_drop(uuid)', `select public.mediai_drop(gen_random_uuid())`],
-  ['mediai_leave(uuid)', `select public.mediai_leave(gen_random_uuid())`],
+  ['mediai_leave(uuid,text)', `select public.mediai_leave(gen_random_uuid(), '가짜 질문')`],
   ['mediai_on()', `select public.mediai_on()`],
   ['mediai_top()', `select public.mediai_top()`],
 ]
@@ -222,7 +225,7 @@ async function age(id: string, column: 'created_at' | 'done_at', interval: strin
 }
 
 /** 그 사람이 묻고 관리자가 답한 질문 id */
-async function answered(user: string, text: string, kind: 'answer' | 'none' | 'check', cites: unknown = [], reply = kind === 'answer' ? '저녁 7시예요.' : '') {
+async function answered(user: string, text: string, kind: 'answer' | 'none' | 'check' | 'ask', cites: unknown = [], reply = kind === 'answer' ? '저녁 7시예요.' : '') {
   await become(user)
   const { id } = await ask(text)
   await become(C)
@@ -231,11 +234,13 @@ async function answered(user: string, text: string, kind: 'answer' | 'none' | 'c
   return id
 }
 
+const leave = (id: string, text: string | null) => fn('mediai_leave($1, $2)', [id, text])
+
 /** '없어요'를 받고 남긴 질문 id */
 async function leftBy(user: string, text: string) {
   const id = await answered(user, text, 'none')
   await become(user)
-  await fn('mediai_leave($1)', [id])
+  await leave(id, text)
   return id
 }
 
@@ -316,6 +321,7 @@ beforeAll(async () => {
   }
   before = await shapeOf(db)
   await db.exec(MIGRATION)
+  await db.exec(LESS)
   first = await shapeOf(db)
   await resetData()
   // 첫 실행 뒤 줄을 심어 두 번째 실행이 그대로 두는지 본다. 파일이 없으면 그 시험만 실패하게
@@ -330,6 +336,7 @@ beforeAll(async () => {
   })().catch(() => [])
   await operator()
   await db.exec(MIGRATION)
+  await db.exec(LESS)
   second = await shapeOf(db)
   secondRows = await dump().catch(() => [])
 }, 300_000)
@@ -366,6 +373,15 @@ describe('AC-13001.1 파일 · 두 번 실행 · 표 모양 · 권한', SLOW, ()
     }
     // 여러 파일이 같이 쓰는 함수는 다시 만들지 않는다
     for (const shared of ['my_hospital_id', 'admin_view_hospital_id', 'read_hospital_id']) expect(TOP).not.toMatch(new RegExp(`function\\s+public\\.${shared}\\b`, 'i'))
+  })
+
+  it('AC-13001.1: 덧댄 파일도 줄 끝이 LF이고 줄 · 표를 지우지 않으며, 치우는 것은 옛 남기기 함수 · 갈래 제약 · 색인 하나뿐이다', () => {
+    expect(LESS).not.toBe('')
+    expect(LESS).not.toContain('\r')
+    const sql = LESS.split('\n').map((line) => line.replace(/--.*$/, '')).join('\n')
+    expect(sql).not.toMatch(/\b(truncate|delete\s+from|drop\s+table|drop\s+column|execute\s+format)\b/i)
+    expect(sql.match(/\bdrop\s+\w+\s+if\s+exists\s+[\w.]+(\([^)]*\))?/gi)).toEqual(['drop constraint if exists mediai_questions_kind_check', 'drop index if exists public.mediai_questions_words', 'drop function if exists public.mediai_leave(uuid)'])
+    for (const word of ['REQ-13001', 'ADR-079', '20261213100000_mediai.sql', '두 번 돌려도 그대로다', '관문']) expect(LESS, word).toContain(word)
   })
 
   it('AC-13001.1: 두 번째 실행 뒤 모양과 이미 있던 줄이 첫 실행 뒤와 같다', () => {
@@ -756,7 +772,10 @@ describe('AC-13001.6 답 적기(AI 컴퓨터)', SLOW, () => {
     await next(true)
     await answer(id, 'answer', '저녁 7시예요.')
     await answer(id, 'none', '')
-    expect(await questionRow(id)).toMatchObject({ state: 'done', kind: 'answer', answer: '저녁 7시예요.' })
+    // 답이 적히는 그 자리에서 질문 글이 없어진다
+    expect(await questionRow(id)).toMatchObject({ state: 'done', kind: 'answer', answer: '저녁 7시예요.', text: '' })
+    const back = await answered(A, '주사 얼마예요', 'ask', [], '어떤 주사인지 함께 적어 다시 물어봐 주세요.')
+    expect(await questionRow(back)).toMatchObject({ state: 'done', kind: 'ask', text: '' })
     expect((await questionRow(id)).done_at).not.toBeNull()
     await become(A)
     const gone = await ask('거둘 질문')
@@ -799,64 +818,81 @@ describe('AC-13001.6 답 적기(AI 컴퓨터)', SLOW, () => {
   })
 })
 
-describe('AC-13001.7 남기기와 하루 뒤 비우기', SLOW, () => {
-  it("AC-13001.7: '없어요'를 받은 내 질문만 남길 수 있고, 다시 눌러도 그대로다", async () => {
+describe('AC-13001.7 남기기 · AC-13001.11 질문 글을 남기지 않기', SLOW, () => {
+  it("AC-13001.7: '없어요'를 받은 내 질문만 글을 함께 주어 남길 수 있고, 다시 눌러도 그대로다", async () => {
     const none = await answered(A, '주차권은 어디서 받나요', 'none')
     for (const user of [B, C]) {
       await become(user)
-      expect(await outcome(() => fn('mediai_leave($1)', [none])), user).toBe('error 22023')
+      expect(await outcome(() => leave(none, '주차권은 어디서 받나요')), user).toBe('error 22023')
     }
-    expect((await questionRow(none)).left_at).toBeNull()
+    expect(await questionRow(none)).toMatchObject({ left_at: null, text: '' })
     await become(A)
-    await fn('mediai_leave($1)', [none])
-    const leftAt = (await questionRow(none)).left_at
-    expect(leftAt).not.toBeNull()
+    await leave(none, '  주차권은 어디서 받나요 ')
+    const row = await questionRow(none)
+    expect(row.left_at).not.toBeNull()
+    expect(row.text).toBe('주차권은 어디서 받나요')
     await become(A)
-    expect(await outcome(() => fn('mediai_leave($1)', [none]))).toBe('ok')
-    expect((await questionRow(none)).left_at).toEqual(leftAt)
+    expect(await outcome(() => leave(none, '다른 글'))).toBe('ok')
+    expect(await questionRow(none)).toMatchObject({ left_at: row.left_at, text: '주차권은 어디서 받나요' })
     const done = await answered(A, '수납 마감은 몇 시인가요', 'answer')
     const check = await answered(A, '토요일은요', 'check')
+    const back = await answered(A, '주사 얼마예요', 'ask')
     await become(A)
     const wait = await ask('아직 기다리는 질문')
-    for (const id of [done, check, wait.id]) expect(await outcome(() => fn('mediai_leave($1)', [id]))).toBe('error 22023')
+    for (const id of [done, check, back, wait.id]) expect(await outcome(() => leave(id, '남길 글'))).toBe('error 22023')
   })
 
-  it('AC-13001.7: 하루 지난 남기지 않은 글은 상태와 상관없이(wait · work · gone · done) 누군가 다음에 물을 때 비고, 근거 · 횟수는 남는다', async () => {
-    const cites = [{ id: '00000000-0000-4000-8000-0000000000aa', quotes: [] }]
-    const done = await answered(A, '답한 질문', 'answer', cites)
+  it('AC-13001.7: 남길 때도 물을 때처럼 길이 · 주민번호 모양을 본다', async () => {
+    const id = await answered(A, '주차권은 어디서 받나요', 'none')
+    await become(A)
+    for (const bad of [null, '', '가', '?!', '가'.repeat(301), '900101-1234567 환자 주차권']) expect(await outcome(() => leave(id, bad)), String(bad)).toBe('error 22023')
+    expect(await questionRow(id)).toMatchObject({ left_at: null, text: '' })
+  })
+
+  it('AC-13001.11: 거두거나 새로 물으면 기다리던 질문의 글이 그 자리에서 없어진다', async () => {
+    await become(A)
+    const dropped = await ask('거둘 질문')
+    await fn('mediai_drop($1)', [dropped.id])
+    expect(await questionRow(dropped.id)).toMatchObject({ state: 'gone', text: '' })
+    await become(A)
+    const old = await ask('앞에 물은 것')
+    await ask('새로 물은 것')
+    expect(await questionRow(old.id)).toMatchObject({ state: 'gone', text: '' })
+  })
+
+  it.each(['AI 컴퓨터가 부를 때', '누가 물을 때'])('AC-13001.11: 5분이 지난 남기지 않은 줄은 %s 질문 · 답 · 근거 문장이 없어지고 꼭지 id만 남는다', async (who) => {
+    const cite = { id: '00000000-0000-4000-8000-0000000000aa', quotes: ['독감 주사는 4만 원이다.'] }
+    const done = await answered(A, '답한 질문', 'answer', [cite])
     const left = await leftBy(A, '남긴 질문')
-    const fresh = await answered(B, '오늘 질문', 'answer')
+    const none = await answered(A, '없어요를 받은 질문', 'none', [], '현재 매뉴얼에서 확인하지 못했습니다.')
+    const fresh = await answered(B, '방금 질문', 'answer', [cite])
     await become(D)
     const work = await ask('잡힌 채 남은 질문')
     await become(C)
     await next(true)
     await become(A)
-    const gone = await ask('거둔 질문')
     const wait = await ask('못 받은 질문')
     await operator()
-    await db.query(`update public.mediai_questions set created_at = now() - interval '25 hours' where id = any ($1)`, [[done, left, work.id, gone.id, wait.id]])
-    await become(B)
-    await ask('새 질문')
-    for (const [id, state] of [[done, 'done'], [work.id, 'work'], [gone.id, 'gone'], [wait.id, 'wait']] as const) {
+    await db.query(`update public.mediai_questions set created_at = now() - interval '6 minutes' where id = any ($1)`, [[done, left, none, work.id, wait.id]])
+    if (who === '누가 물을 때') {
+      await become(B)
+      await ask('새 질문')
+    } else {
+      await become(C)
+      await next(false)
+    }
+    for (const [id, state] of [[done, 'done'], [none, 'done'], [work.id, 'work'], [wait.id, 'wait']] as const) {
       expect(await questionRow(id), state).toMatchObject({ text: '', answer: '', state })
     }
-    expect((await questionRow(done)).cites).toEqual(cites)
+    expect((await questionRow(done)).cites).toEqual([{ id: cite.id, quotes: [] }])
     expect(await questionRow(left)).toMatchObject({ text: '남긴 질문' })
-    expect(await questionRow(fresh)).toMatchObject({ text: '오늘 질문', answer: '저녁 7시예요.' })
-    // 비운 뒤에 온 늦은 답은 적히지 않는다
+    expect(await questionRow(fresh)).toMatchObject({ answer: '저녁 7시예요.', cites: [cite] })
+    // 비운 뒤에 온 늦은 답은 적히지 않고, 비운 뒤에도 화면에 남은 글로 남길 수 있다
     await become(C)
-    await answer(work.id, 'answer', '하루 늦은 답')
+    await answer(work.id, 'answer', '늦은 답')
     expect(await questionRow(work.id)).toMatchObject({ state: 'work', answer: '' })
-  })
-
-  it('AC-13001.7: 글이 이미 비워진 질문은 남길 수 없다', async () => {
-    const id = await answered(A, '어제 없어요를 받은 질문', 'none')
-    await age(id, 'created_at', '25 hours')
-    await become(B)
-    await ask('다른 사람 새 질문')
     await become(A)
-    expect(await outcome(() => fn('mediai_leave($1)', [id]))).toBe('error 22023')
-    expect((await questionRow(id)).left_at).toBeNull()
+    expect(await outcome(() => leave(none, '없어요를 받은 질문'))).toBe('ok')
   })
 })
 
@@ -1100,7 +1136,7 @@ describe('AC-13001.9 남긴 질문 목록', SLOW, () => {
       expect(await outcome(() => fn('mediai_write_answer($1, $2, $3)', [target, '제목', '답']))).toBe('error 22023')
       expect(await outcome(() => fn('mediai_left_close($1)', [target]))).toBe('error 22023')
     }
-    expect((await questionRow(id)).text).toBe('남기지 않은 질문')
+    expect(await questionRow(id)).toMatchObject({ text: '', left_at: null })
     expect(await verNow()).toBe(0)
   })
 

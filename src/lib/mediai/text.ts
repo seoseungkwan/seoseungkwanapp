@@ -31,3 +31,8 @@ export function sentences(body: string): string[] {
   }
   return out
 }
+
+/** 표 바로 위에서 표 이름 · 단위로 볼 줄 수 */
+export const CAPTIONS = 2
+/** 표 이름이나 '(단위: 원)'으로 볼 짧은 줄인가. 문장은 아니다 */
+export const isCaption = (line: string) => line.length <= 40 && !/[.!?。]$/.test(line)

@@ -8,8 +8,8 @@ export type Section = { id: string; docId: string; docName: string; title: strin
 export type IndexedSection = { id: string; title: string; body: string; vec: Int8Array | null }
 /** 근거: 꼭지 id와 그 안에 그대로 있는 문장 */
 export type Cite = { id: string; quotes: string[] }
-/** answer = 답함 · none = 메뉴얼에 없음 · check = 답을 믿기 어려워 원문만 보임 */
-export type VerdictKind = 'answer' | 'none' | 'check'
+/** answer = 답함 · none = 메뉴얼에 없음 · check = 답을 믿기 어려워 원문만 보임 · ask = 어떤 항목인지 되물음 */
+export type VerdictKind = 'answer' | 'none' | 'check' | 'ask'
 export type Verdict = { kind: VerdictKind; answer: string; cites: Cite[] }
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 

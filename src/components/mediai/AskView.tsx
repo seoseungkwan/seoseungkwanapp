@@ -23,7 +23,7 @@ function answerOf(talk: Talk): string {
     case 'check':
       return ASK.check
     case 'none':
-      return ASK.none
+      return talk.text || ASK.none
     case 'off':
       return talk.paper.length > 0 ? ASK.offFound : ASK.offNothing
     default:
@@ -36,7 +36,7 @@ export function AskView({ isAdmin, onPower }: { isAdmin: boolean; onPower(on: bo
   const flow = useRef<HTMLDivElement>(null)
   const tops = useRows(topTitles)
   const { box, setBox, isPrivate, talk, ask, readPapers } = useAsk(onPower)
-  const titles = talk && Array.isArray(talk.paper) ? [...new Set(talk.paper.map((paper) => paper.title))] : []
+  const found = talk && Array.isArray(talk.paper) ? talk.paper : []
 
   const question = talk?.question
   useEffect(() => {
@@ -92,12 +92,24 @@ export function AskView({ isAdmin, onPower }: { isAdmin: boolean; onPower(on: bo
               <>
                 <p className="text-title font-semibold text-balance wrap-anywhere text-ink">{talk.question}</p>
                 <p className={`mt-4 max-w-[36em] text-lead leading-7 break-keep wrap-anywhere whitespace-pre-line ${talk.step === 'wait' ? 'text-muted' : 'text-ink'}`}>{answerOf(talk)}</p>
-                {titles.length > 0 && (
-                  <p className="mt-5 text-small wrap-anywhere text-muted">
-                    찾은 곳 <span className="font-medium text-accent">{titles.join(', ')}</span>
-                  </p>
-                )}
-                {talk.step === 'none' && talk.id && <Leave key={talk.id} id={talk.id} />}
+                {found.map(({ key, title, docName, parts }) => (
+                  <div key={key} className="mt-5 max-w-[46em] text-small wrap-anywhere text-muted">
+                    <p>
+                      찾은 곳{' '}
+                      <span className="font-medium text-accent">
+                        {docName} &gt; {title}
+                      </span>
+                    </p>
+                    {parts
+                      .flatMap((part) => part.quotes)
+                      .map((quote, i) => (
+                        <p key={i} className="mt-1 break-keep">
+                          근거 <span className="text-ink-2">{quote}</span>
+                        </p>
+                      ))}
+                  </div>
+                ))}
+                {talk.step === 'none' && talk.id && <Leave key={talk.id} id={talk.id} question={talk.question} />}
               </>
             )}
           </div>
@@ -141,7 +153,7 @@ export function AskView({ isAdmin, onPower }: { isAdmin: boolean; onPower(on: bo
 }
 
 /** '없음' 답 아래 [담당자에게 남기기]. 남긴 뒤에도 단추를 빼지 않아 자판 초점이 그대로 있다 */
-function Leave({ id }: { id: string }) {
+function Leave({ id, question }: { id: string; question: string }) {
   const [kept, setKept] = useState(false)
   const { busy, failure, save } = useSave(() => setKept(true))
   return (
@@ -151,7 +163,7 @@ function Leave({ id }: { id: string }) {
         aria-disabled={kept || undefined}
         aria-busy={busy !== null || undefined}
         onClick={() => {
-          if (!kept) void save('leave', () => leaveQuestion(id))
+          if (!kept) void save('leave', () => leaveQuestion(id, question))
         }}
         className={look.button}
       >

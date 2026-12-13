@@ -101,7 +101,7 @@ const SCREEN: [string, () => Promise<unknown>, string][] = [
   ['ask', () => ask(QUESTION), 'E-MEDIAI-ASK'],
   ['readMine', () => readMine(Q_ID), 'E-MEDIAI-READ'],
   ['dropQuestion', () => dropQuestion(Q_ID), 'E-MEDIAI-SAVE'],
-  ['leaveQuestion', () => leaveQuestion(Q_ID), 'E-MEDIAI-SAVE'],
+  ['leaveQuestion', () => leaveQuestion(Q_ID, QUESTION), 'E-MEDIAI-SAVE'],
   ['isOn', () => isOn(), 'E-MEDIAI-READ'],
   ['topTitles', () => topTitles(), 'E-MEDIAI-READ'],
   ['listSections', () => listSections(), 'E-MEDIAI-READ'],
@@ -220,13 +220,13 @@ describe('AC-13001.4 readMine · dropQuestion · leaveQuestion · isOn', () => {
     }
   })
 
-  it('AC-13001.4: 거두기와 남기기는 그 질문 id만 보낸다', async () => {
+  it('AC-13001.7: 거두기는 질문 id만, 남기기는 id와 질문 글을 보낸다', async () => {
     const calls = fake({})
     await dropQuestion(Q_ID)
-    await leaveQuestion(Q_ID)
+    await leaveQuestion(Q_ID, QUESTION)
     expect(calls.map((call) => [call.target, call.steps[0][1]])).toEqual([
       ['rpc:mediai_drop', { p_id: Q_ID }],
-      ['rpc:mediai_leave', { p_id: Q_ID }],
+      ['rpc:mediai_leave', { p_id: Q_ID, p_text: QUESTION }],
     ])
   })
 
