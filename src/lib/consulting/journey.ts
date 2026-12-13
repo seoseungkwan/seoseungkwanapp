@@ -152,11 +152,11 @@ function funnelOf(input: ClinicInput, parts: JourneyParts, names: ReadonlyMap<st
   const sunapRate = (s: SunapSum | null | undefined, key: 'rsvFresh' | 'blockFresh') => (s && s.fresh >= FEW ? rateOf(s[key], s.fresh) : null)
 
   const total = doctor ? (pool?.all.n ?? 0) : (sum.fresh ?? pool?.all.n ?? 0)
-  if (total === 0) return { why: doctor ? '이 기간 저장본에 이 원장님 신환이 없어요' : NO_FRESH }
+  if (total === 0) return { why: doctor ? '첫 내원 뒤 30일이 지난 이 원장님 신환이 아직 없어요. 더 긴 기간을 골라 보세요' : NO_FRESH }
   const fromDays = !doctor && sum.fresh !== null
   const steps: Step[] = [{
     id: 'fresh', name: '신환', base: null, baseText: fromDays ? '이 기간에 처음 온 환자' : poolText(total), n: total, rate: null, lost: null,
-    prevRate: null, change: null, few: total < FEW, counted: false, text: `처음 온 환자가 ${count(total)}이에요`,
+    prevRate: null, change: null, few: total < FEW, counted: false, text: fromDays ? `처음 온 환자가 ${count(total)}이에요` : `첫 내원 뒤 30일이 지난 신환이 ${count(total)}이에요`,
   }]
   const used: Source[] = [fromDays ? 'days' : 'pool']
   const skipped: Funnel['skipped'] = []

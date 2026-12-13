@@ -236,8 +236,11 @@ const MONEY_KEYS = ['revenue', 'cost', 'profit', 'breakevenRevenue', 'breakevenV
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const numberOrNull = (v: unknown): v is number | null => v === null || isNumber(v)
 const isMoney = (v: unknown): v is Money => isRecord(v) && isNumber(v.revenue) && MONEY_KEYS.every((k) => numberOrNull(v[k]))
-const isCase = (v: unknown): v is CaseResult =>
-  isRecord(v) && isMoney(v) && numberOrNull(v.needVisits) && numberOrNull(v.paybackMonths) && isRecord(v.delta) && isNumber(v.delta.revenue) && numberOrNull(v.delta.cost) && numberOrNull(v.delta.profit)
+const isCase = (v: unknown): v is CaseResult => {
+  if (!isRecord(v) || !isRecord(v.delta)) return false
+  const { needVisits, paybackMonths, delta } = v
+  return isMoney(v) && numberOrNull(needVisits) && numberOrNull(paybackMonths) && isNumber(delta.revenue) && numberOrNull(delta.cost) && numberOrNull(delta.profit)
+}
 
 /** 저장한 날의 결과(나란히 견줄 때 그대로 보인다). 모양이 아니면 null */
 export type SavedResult = Pick<SimResult, 'now' | 'cases' | 'invest'> & { months: string[] }
