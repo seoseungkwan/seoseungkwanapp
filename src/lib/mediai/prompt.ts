@@ -100,8 +100,8 @@ export const choiceOf = (question: string, labels: readonly string[]): ChatMessa
 /** 답 글에 쓸 이름의 글자 수. 넘으면 이름이 아니라 질문을 옮겨 적은 것이다 */
 const NAME_MAX = 16
 const PRICE_TAIL = /(?:^|의\s*|\s+)(?:값|가격|금액|비용|요금|단가)(?:을|를)?\s*(?:묻\S*)?[.]?$/
-/** 고른 번호를 목록의 자리(0부터)로. 목록 밖 번호와 깨진 답은 버리고, 질문에 없는 말로 지은 이름은 쓰지 않는다 */
-export function readChoice(raw: string, count: number, question: string): { asked: string; picks: number[] } {
+/** 고른 번호를 목록의 자리(0부터)로. 목록 밖 번호와 깨진 답은 버리고, 질문에 없는 말로 지은 이름은 쓰지 않는다. heard는 AI가 적은 그대로(견주기에만 쓴다) */
+export function readChoice(raw: string, count: number, question: string): { asked: string; heard: string; picks: number[] } {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -112,6 +112,7 @@ export function readChoice(raw: string, count: number, question: string): { aske
   const name = typeof asked === 'string' ? (wordsIn(asked.trim().replace(PRICE_TAIL, ''), question) ?? '') : ''
   return {
     asked: [...name].length <= NAME_MAX ? name : '',
+    heard: typeof asked === 'string' ? asked.trim() : '',
     picks: Array.isArray(picks) ? [...new Set(picks.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= count))].map((n) => n - 1) : [],
   }
 }

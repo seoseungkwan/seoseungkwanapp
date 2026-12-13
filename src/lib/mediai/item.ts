@@ -554,10 +554,21 @@ const EVENT_WORD = /^(?:취소|노쇼|분실|잃어|지각|파손|망가|환불|
 
 const EVENT_NAME = /^(?:취소|노쇼|분실|환불|할인|추가|재발급|변경|대여|보증금|위약금|지원금|해지)(?=$|은|는|이|가|을|를|도|로|비|료)/
 
+/** 한쪽을 물었는데 다른 쪽만 적힌 금액은 다른 값이다 */
+const EITHER: [RegExp, RegExp][] = [
+  [/편도/, /왕복/],
+  [/생백신/, /사백신/],
+  [/수동/, /전동/],
+  [/국산/, /수입/],
+  [/대여|빌려|빌릴|빌리|렌탈/, /구매|구입|(?<![가-힣])(?:사\s?(?:가|갈|간|기|시)|사고\s?싶|살\s?(?:때|수|거))/],
+]
 /** 근거의 일이 질문과 맞나. other = 묻지 않은 일의 돈이거나 물은 일이 근거에 없음 */
 export function matchEvents(question: string, own: string, around: string): 'ok' | 'mild' | 'other' {
   let mild = false
   const q = countUp(question)
+  for (const [a, b] of EITHER) {
+    if (a.test(q) !== b.test(q) && a.test(own) !== b.test(own) && a.test(q) !== a.test(own)) return 'other'
+  }
   for (const e of EVENTS) {
     const told = e.is.test(own)
     if (told && !e.ask.test(q) && !e.kin?.test(q)) {

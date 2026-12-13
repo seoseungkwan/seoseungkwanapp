@@ -154,10 +154,10 @@ describe('AC-13003.7 choiceOf · readChoice: 금액을 가린 항목 이름에�
 
   it('AC-13003.7: 목록에 있는 번호만 자리로 바꿔 받고, 되풀이와 깨진 답은 버린다', () => {
     const q = '독감 주사 맞고 싶다는데 얼마'
-    expect(readChoice('{"asked":"독감 주사","picks":[2,1,2]}', 3, q)).toEqual({ asked: '독감 주사', picks: [1, 0] })
-    expect(readChoice('{"asked":"독감 주사","picks":[0,4,-1,1.5,"2"]}', 3, q)).toEqual({ asked: '독감 주사', picks: [] })
-    expect(readChoice('{"asked":"독감 주사","picks":[]}', 3, q)).toEqual({ asked: '독감 주사', picks: [] })
-    for (const raw of ['', '{"asked":"독', '[1]', 'null', '{"picks":1}']) expect(readChoice(raw, 3, q)).toEqual({ asked: '', picks: [] })
+    expect(readChoice('{"asked":"독감 주사","picks":[2,1,2]}', 3, q)).toEqual({ asked: '독감 주사', heard: '독감 주사', picks: [1, 0] })
+    expect(readChoice('{"asked":"독감 주사","picks":[0,4,-1,1.5,"2"]}', 3, q)).toEqual({ asked: '독감 주사', heard: '독감 주사', picks: [] })
+    expect(readChoice('{"asked":"독감 주사","picks":[]}', 3, q)).toEqual({ asked: '독감 주사', heard: '독감 주사', picks: [] })
+    for (const raw of ['', '{"asked":"독', '[1]', 'null', '{"picks":1}']) expect(readChoice(raw, 3, q)).toEqual({ asked: '', heard: '', picks: [] })
   })
 
   it('AC-13003.7: 이름 뒤에 붙인 값 말은 떼고 이름만 쓴다', () => {
@@ -167,8 +167,8 @@ describe('AC-13003.7 choiceOf · readChoice: 금액을 가린 항목 이름에�
   })
 
   it('AC-13003.7: 질문에 없는 말로 지어낸 이름은 답 글에 쓰지 않는다', () => {
-    expect(readChoice('{"asked":"폐렴 주사","picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', picks: [0] })
-    expect(readChoice('{"asked":7,"picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', picks: [0] })
+    expect(readChoice('{"asked":"폐렴 주사","picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', heard: '폐렴 주사', picks: [0] })
+    expect(readChoice('{"asked":7,"picks":[1]}', 3, '독감 주사 얼마')).toEqual({ asked: '', heard: '', picks: [0] })
     expect(readChoice(JSON.stringify({ asked: '독감 주사 맞고 싶다는데 열도 나고 기침도 해서', picks: [1] }), 3, '독감 주사 맞고 싶다는데 열도 나고 기침도 해서 얼마').asked).toBe('')
   })
 })

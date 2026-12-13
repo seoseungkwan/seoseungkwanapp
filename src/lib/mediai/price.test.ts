@@ -146,6 +146,13 @@ describe('AC-13003.7 검토에서 나온 다른 항목의 값', () => {
     expect(ask('독감 주사 얼마', shots)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('40,000원') })
     expect(ask('폐렴 주사 얼마', shots)?.answer).toMatch(/^폐렴.*130,000원/)
     expect(ask('진단서 얼마', sec('서류', '비고: 원장님 도장 필요, 서류: 진단서, 값: 20,000원'))?.answer).toMatch(/20,000원[\s\S]*원장님 도장 필요/)
+    // 열 이름에 안내 · 기타가 섞였을 뿐인 첫 칸은 줄 이름이다
+    const guide = sec('도수 · 충격파 안내', '안내 항목: 도수치료, 금액: 90,000원\n안내 항목: 충격파, 금액: 70,000원')
+    expect(ask('도수 얼마', guide)?.answer).toContain('90,000원')
+    expect(ask('도수 얼마', guide)?.answer).not.toContain('70,000')
+    const papers = sec('확인서와 CD', '기타 서류: 진료 확인서, 금액: 3,000원\n기타 서류: 영상 CD, 금액: 10,000원')
+    expect(ask('진료 확인서 얼마', papers)?.answer).toContain('3,000원')
+    expect(ask('진료 확인서 얼마', papers)?.answer).not.toContain('10,000')
     // 순수한 금액이 첫 칸인 표는 그대로 읽는다
     expect(ask('허리 보조기 얼마', sec('보조기', '값: 120,000원, 물건: 허리 보조기\n값: 50,000원, 물건: 손목 보조기'))?.answer).toContain('120,000원')
   })

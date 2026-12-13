@@ -100,7 +100,7 @@ function pricedRow(section: IndexedSection, line: string, all: readonly Cell[], 
   const around = [section.title, caption.replace(/\([^)]*단위[^)]*\)/g, '')].filter(Boolean).join(' | ')
   const led = all.some((c) => PRICE_HEAD.test(c.head) && /\d/.test(c.text))
   // 줄의 첫 칸은 줄 이름이다. 비고로 보면 열 이름만 남아 같은 열의 다른 줄과 섞인다('평일 열 번 묶음'). 열 이름이 비고인 것만 비고다
-  const note = (c: Cell) => (c === all[0] ? NOTE_HEAD.test(c.head) : isNote(c))
+  const note = (c: Cell) => (c === all[0] ? /^(?:비고|참고(?:\s?사항)?|안내(?:\s?사항)?|설명|메모)$/.test(c.head) : isNote(c))
   // '15,000원 이하'로 나눈 줄 이름은 금액이 아니다
   const span = (c: Cell) => c === all[0] && /이하|이상|초과|미만|까지|부터|[~∼–]/.test(c.text)
   const found = all.map((c) => (note(c) || span(c) ? null : valueOf(c, `${caption} | ${unit}`, heads, led)))

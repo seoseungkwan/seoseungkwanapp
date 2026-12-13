@@ -41,15 +41,15 @@ async function nearLines(qvec: Int8Array | null, picked: readonly IndexedSection
     .map((l) => l.text)
 }
 
-type Chosen = { picked: Choice[]; all: Choice[]; asked: string }
+type Chosen = { picked: Choice[]; all: Choice[]; asked: string; heard: string }
 /** 로컬 AI가 금액을 가린 항목 이름에서 고른 것. AI가 멈췄으면 null */
 async function chooseByAi(question: string, qvec: Int8Array | null, sections: readonly IndexedSection[], ai: Ollama): Promise<Chosen | null> {
   const all = choicesFor(question, qvec, sections)
-  if (all.length === 0) return { picked: [], all, asked: '' }
+  if (all.length === 0) return { picked: [], all, asked: '', heard: '' }
   const raw = await ai.chat(choiceOf(question, all.map((c) => c.label)), 'choice').catch(() => null)
   if (raw === null) return null
-  const { asked, picks } = readChoice(raw, all.length, question)
-  return { picked: picks.map((i) => all[i]), all, asked }
+  const { asked, heard, picks } = readChoice(raw, all.length, question)
+  return { picked: picks.map((i) => all[i]), all, asked, heard }
 }
 
 /** 질문 하나 답하기. 로컬 AI가 답하지 않으면 던진다 */
@@ -65,7 +65,7 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   const price = asksPrice(question)
   const chosen = price ? await chooseByAi(question, qvec, sections, ai) : null
   /** 고른 항목을 글을 읽은 AI가 말한 금액과 맞댄다 */
-  const agree = (said: readonly number[]) => (chosen === null ? null : agreeOn(question, chosen.picked, chosen.all, said, chosen.asked))
+  const agree = (said: readonly number[]) => (chosen === null ? null : agreeOn(question, chosen.picked, chosen.all, said, chosen.asked, chosen.heard))
   const doubt = agree([])?.verdict ?? (price ? priceFallback(question, sections) : NONE)
   // 맞는 항목이 없으면, 금액 없이 값을 어떻게 말할지 정해 둔 문장이나 물은 이름이 그대로 든 코드의 글을 쓴다
   const kept = read !== null && (saysNoAmount(read) || isPlainAsk(question, sections)) ? read : null
