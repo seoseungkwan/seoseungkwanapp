@@ -3,6 +3,8 @@
 ## 1. 흐름
 파일 고르기(화면) → 바이트만 Worker(`workers/sam.worker.ts`) → `lib/precheck/sam` 읽기 · 점검 → 보기 모양(`types/sam.ts`)만 화면으로. 네트워크는 화면이 Supabase에서 규칙 설정 · 병원 설정을 읽고 쓰는 것뿐이고 환자 글자는 가지 않는다(ADR-081).
 
+저절로 찾기(REQ-13007): 화면이 한 번 잇기(`samLane.ts`)로 도우미 `sam.latest` → 조각은 통로 포트로 Worker(`samPort.ts`) → Worker가 목록을 검사해 화면으로, 고른 파일은 Worker 안에서 바로 점검. 화면은 스트림 번호만 안다.
+
 ## 2. 구성 요소
 - `types/sam.ts`: 화면과 Worker가 함께 쓰는 모양. `SamPair {code, dx[], mode: 'need'|'ok'}` · `SamCut {code, reason, dx3, n, amt, day}` · `SamSettings {pairs, cuts}` · `SamResult` · `NoticeResult`.
 - `lib/precheck/sam/parse.ts` `parseSam(bytes): SamFile | null`. 줄 = 번호 15바이트 + 종류 2바이트. A 이름 · 주민번호(이름 20바이트 + 숫자 13자리 모양을 찾음, 건강보험 · 자동차보험 자리가 다름), B1 주 · B2 부 · B3 배제(코드 17~23, 날짜 27~35), C 처방(항 16~18, 코드 25~35, 단가 · 일투 · 횟수 · 일수 · 금액), D2 원외처방, E1 · E2 특정내역.
@@ -18,6 +20,10 @@
 - `workers/sam.worker.ts` · `workers/samClient.ts`: 일 종류 `check` · `recheck` · `needs`(처방별 상병 찾기) · `notice` · `excel`. 파일에서 읽은 명세서는 Worker 메모리에만 있고 [비우기]나 화면을 떠나 탭을 닫으면 사라진다. 60초 안에 답이 없으면 `E-SAM-FAILED`.
 - `lib/storage/samSettings.ts`: `readSamSettings` · `saveSamSettings(sb, change)`(updated_at 견주기, 부딪히면 한 번 다시).
 - 화면: `app/(app)/claim/sam/page.tsx` → `components/claim/sam/SamScreen.tsx`(상태 · 저장), `SamUpload` · `SamNotice` · `SamPairs`, 환자 줄은 `components/claim/rows/SamGroups.tsx` · `SamClaims.tsx` · `NoticeRows.tsx`(울타리). `components/claim/ClaimNav.tsx` = 안쪽 메뉴(청구메모 · SAM점검).
+- 도우미 `helper/src/Precheck.Core/Sam/`: `SamFolder`(찾기 · 하나 읽기) · `SamCommands`(`sam.latest`). 폴더는 고정 디스크마다 `HIRA\DDMD\sam\in`(송신 프로그램 설정의 기본값). 앞 80바이트 = `(\d{10})(H010|H011|C010)(\d{8})` 뒤 7~12번째 글자가 진료 연월, 13~18번째가 명세서 수(실제 파일 아홉 개로 확인). 번호(id) = 주소의 SHA-256 앞 16자.
+  - 목록 답 `{v:1, found, files:[{id, place:'new'|'sent'|'kept', form, month, claims, at}], locked:[at]}`, 파일 답 `{v:1, data(base64)}`. `at`은 그 PC 시각 `YYYY-MM-DDTHH:mm`.
+- `lib/precheck/sam/folder.ts` `readFolder` · `readPicked`: 도우미 답 검사. `workers/samPort.ts`: 통로 포트의 조각 모으기(`patients/assemble`을 같이 씀).
+- `components/claim/sam/samLane.ts`: 차례 잡기(`bitLane`) → `openHelper` → hello → 일 하나 → 닫기. `SamFolder.tsx`: 목록 표.
 
 ## 3. 돌리지 않는 규칙
 - 차트 글이 없으면 '없음'으로 걸리는 것: `documentation` · `prerequisite` 종류, `XR-01`(양측 글) · `VF-01`(진찰 기록) · `CL-15`(차트 없는 내원), 사유 · 기록으로만 풀리는 `drug_requirement`의 `require_any`.
@@ -34,3 +40,5 @@
 - 깎인 처방은 상병까지 같을 때만 '알림'이다. 상병을 모르면 '참고'로 낮춰 물리치료 같은 흔한 처방이 목록을 덮지 않게 한다.
 - 통보서 모양이 다를 수 있어 칸 고르기를 둔다.
 - 자동차보험은 건강보험 규칙 가운데 같은 자료로 판정되는 것만 돈다.
+- 저절로 찾기는 폴더를 읽기만 한다. 송신 프로그램이 같은 파일을 쓰거나 지울 수 있게 공유로 연다. 보낸 뒤 파일이 옮겨지면 번호가 달라져 `E-SAM-GONE`으로 끝나고 다시 찾으면 된다.
+- 안 보낸 파일이 놓이는 자리는 송신 프로그램 설정(`compatibility.dmd.dir`)으로 확인했다. 이 PC의 그 자리가 비어 있어 실제로 놓인 파일은 아직 못 봤다.
