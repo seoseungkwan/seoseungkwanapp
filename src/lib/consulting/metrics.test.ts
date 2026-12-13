@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { METRIC_IDS } from '@/types/consulting'
-import { changeOf, costAt, fmtMetric, laborOfMonth, METRICS, metricOf, wonShort } from './metrics'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
+import { changeOf, costAt, doctorCount, fmtMetric, laborOfMonth, METRICS, metricOf, wonShort } from './metrics'
 import { makeFacts, makeInput, makeMonth, makeSeries } from './fixtures'
 
 const NOV = { from: '2026-11-01', to: '2026-11-30' }
@@ -95,5 +96,9 @@ describe('지표(metrics)', () => {
     expect(changeOf('openDays', 25, 24)?.good).toBeNull()
     expect(changeOf('revenue', 90, 0)).toBeNull()
     expect(changeOf('revenue', null, 100)).toBeNull()
+  })
+  it('AC-13216.1: 원장님 수에 진료의 미지정 줄과 하루 대진은 세지 않는다', () => {
+    const months = [makeMonth('2026-11', [{ name: '김가나' }, { name: '이다라' }, { name: NO_DOCTOR }, { name: '대진', days: 2 }])]
+    expect(doctorCount({ facts: makeFacts(), info: null, months }, '2026-11')).toBe(2)
   })
 })

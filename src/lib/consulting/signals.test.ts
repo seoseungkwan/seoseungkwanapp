@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import { weekStartOf } from '@/lib/analytics/dates'
 import type { FreshCounts } from '@/lib/analytics/board/retention'
 import type { ClinicInput } from '@/types/consulting'
@@ -45,6 +46,11 @@ describe('이상 신호(signals)', () => {
     const s = find(input(() => base, { months }), 'doctorRevisit')
     expect(s).toMatchObject({ level: 'danger', subject: '김가나' })
     expect(s?.title).toContain('김가나')
+  })
+  it('AC-13207.2: 진료의 미지정 줄은 원장님이 아니라 신호를 내지 않는다', () => {
+    const doc = (n: number, d30: number) => [{ name: NO_DOCTOR, key: null, revisit: counts(n, d30) }]
+    const months = [makeMonth('2026-06', doc(60, 36)), makeMonth('2026-07', doc(60, 36)), makeMonth('2026-08', doc(60, 36)), makeMonth('2026-09', doc(60, 18))]
+    expect(find(input(() => base, { months }), 'doctorRevisit')).toBeUndefined()
   })
   it('AC-13207.2: 인건비율이 오르면 신호가 나온다', () => {
     const pay = ['2026-07', '2026-08', '2026-09', '2026-10'].map((month) => ({ month, staff: month === '2026-10' ? 36_000_000 : 26_000_000, employer: null, byJob: {} }))

@@ -1,5 +1,6 @@
 import { groupKey } from '@/components/stats/treatmentView'
 import { addDays, addMonths, compareYmd, diffDays, eachDay, monthOf, monthRange, weekdayOf, weekStartOf } from '@/lib/analytics/dates'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import { goalPace } from '@/lib/analytics/goalPace'
 import { HOLIDAYS } from '@/lib/analytics/holidays'
 import type { ClinicInput, DayRow, Health, HealthStatus, Signal, SignalKind, SignalLevel } from '@/types/consulting'
@@ -306,7 +307,7 @@ function revisit(input: ClinicInput, out: Found): void {
 
 function byDoctor(input: ClinicInput, out: Found): void {
   const boards = input.months.filter((m) => m.full)
-  const names = new Map(boards.flatMap((m) => m.doctors.map((d) => [d.key ?? d.name, d.name] as const)))
+  const names = new Map(boards.flatMap((m) => m.doctors.filter((d) => d.name !== NO_DOCTOR).map((d) => [d.key ?? d.name, d.name] as const)))
   for (const [key, name] of names) {
     const line = boards.flatMap((m) => {
       const c = m.doctors.find((d) => (d.key ?? d.name) === key)?.revisit

@@ -1,4 +1,5 @@
 import { addMonths, monthOf, monthRange } from '@/lib/analytics/dates'
+import { NO_DOCTOR } from '@/lib/analytics/doctorStats'
 import type { Basis, ClinicInput, CostRow, MetricId, Value } from '@/types/consulting'
 import type { DateRange } from '@/types/dates'
 import { cutRange, monthsBetween, sumOf, type Sum } from './period'
@@ -108,7 +109,7 @@ const REGULAR_DAYS = 4 // 한 달에 이만큼 진료해야 원장님 한 분으
 export function doctorCount(input: Pick<ClinicInput, 'facts' | 'info' | 'months'>, month: string): number | null {
   if (input.info?.doctors) return input.info.doctors
   const board = input.months.find((m) => m.month === month) ?? input.months.at(-1)
-  const seen = board?.doctors.filter((d) => d.days >= REGULAR_DAYS).length ?? 0
+  const seen = board?.doctors.filter((d) => d.name !== NO_DOCTOR && d.days >= REGULAR_DAYS).length ?? 0
   return seen || input.facts?.doctors.length || null
 }
 
