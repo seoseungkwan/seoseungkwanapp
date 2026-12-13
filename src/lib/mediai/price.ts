@@ -446,14 +446,24 @@ function spoken({ names, kind }: Asked, sections: readonly IndexedSection[]): Ve
 /** 금액을 말하지 않은 답인가('합의금이 얼마냐고 물으면 모른다고 한다' 같은 문장) */
 export const saysNoAmount = (verdict: Verdict): boolean => verdict.kind === 'answer' && amountsIn(verdict.answer).length === 0
 
+/** 이름에 붙여 적은 조건이나 일('어린이독감' · '진단서재발급') */
+const GLUED = /어린이|소아|아동|유아|청소년|성인|어른|노인|평일|주말|요일|야간|휴일|수면|조영|취소|변경|환불|발급|분실|예약|대여|작년|올해|내년|옛/
+/** 조건 없이 항목 이름 하나만 적은 글인가(횟수 · 분은 있어도 된다) */
+function lone(text: string, known: (word: string) => boolean): boolean {
+  const { bare, names, asides, kind, hints, counts, shown } = askedItem(text, known)
+  if (!bare || names.length !== 1 || asides.length + hints.length > 0 || kind !== '' || shown.split(' ').length > 1 + counts.length) return false
+  return !isBroad(names[0]) && nounsOf(names[0]).length > 0 && bodiesIn(shown).length === 0 && !APART_FEE.test(names[0]) && !GLUED.test(shown)
+}
 /** 이름과 조건만 적은 짧은 질문인가. 이런 질문은 코드가 읽은 것을 그대로 믿고 AI를 부르지 않는다 */
 export function isPlainAsk(question: string, sections: readonly IndexedSection[]): boolean {
   const known = knownIn(pricedOf(sections))
-  const bare = (text: string) => askedItem(text, known).bare
-  // '한 번에 얼마고 12번 끊으면 얼마' · '파라핀은 얼마고 자기장은 얼마'는 짧은 질문 둘이다.
-  // '보증금 얼마고 하루는 얼마'처럼 뒤쪽에 항목이 없으면 무엇의 값인지 코드만으로는 모른다
-  const twice = TWICE.exec(question.normalize('NFKC'))
-  return twice ? bare(twice[1]) && (MORE.test(twice[2]) || (bare(twice[2]) && askedItem(twice[2], known).names.some((n) => !isBroad(n)))) : bare(question)
+  const text = question.normalize('NFKC')
+  const twice = TWICE.exec(text)
+  if (!twice) return askedItem(question, known).bare
+  // '한 번에 얼마고 12번 끊으면 얼마' · '파라핀은 얼마고 자기장은 얼마'. 앞에 적은 요일 · 나이 · 부위 · 일은 뒤쪽이 이어받는지 코드가 모르고,
+  // 다른 꼭지의 값은 조건이 다를 수 있다. 그래서 이름만 적었고 답이 한 꼭지에서 나올 때만 그대로 믿는다
+  if (JOIN_ANY.test(text) || kept(text) !== text || withoutIn(text).length > 0 || !lone(twice[1], known) || !(MORE.test(twice[2]) || lone(twice[2], known))) return false
+  return priceAnswer(question, sections)?.cites.length === 1
 }
 
 /** AI 없이 답하는 가격 질문의 글. 짧은 질문은 코드가 읽은 값 그대로, 사정이 섞인 질문은 물은 것을 잘못 짚을 수 있어 금액 없이 찾은 이름만 보인다(AC-13003.8) */
