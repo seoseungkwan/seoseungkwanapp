@@ -8,7 +8,7 @@ const claim = (key: string, name: string, kind: SamClaimView['kind']): SamClaimV
   kind,
   name,
   date: '2026-12-07',
-  dx: [{ code: 'M170', pos: '주' }],
+  dx: [{ code: 'M170', pos: '주', name: '' }],
   items: [
     { code: 'MM085', name: '', qty: 1, amt: 5000, full: false, out: false },
     { code: 'MM080', name: '', qty: 1, amt: 4000, full: false, out: false },
@@ -30,6 +30,7 @@ const RESULT: SamResult = {
     ]),
     group('Y', '알림', [{ claim: 'a', detail: '', codes: ['MM085', 'MM080'], amt: 9000, grade: '알림' }]),
   ],
+  seen: [],
   rules: { used: 1, skipped: 0 },
   repeated: 0,
 }

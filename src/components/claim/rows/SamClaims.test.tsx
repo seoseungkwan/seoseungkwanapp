@@ -17,7 +17,7 @@ const claims: Record<string, SamClaimView> = Object.fromEntries(
         kind: '건강보험',
         name: `가상환자${i + 1}`,
         date: '2026-12-07',
-        dx: [{ code: 'M170', pos: '주' }, { code: 'S820', pos: '배제' }],
+        dx: [{ code: 'M170', pos: '주', name: '무릎관절증' }, { code: 'S820', pos: '배제', name: '' }],
         items: [
           { ...item, code: 'MM085', name: '재활저출력레이저', amt: 5000, out: false },
           { ...item, code: '653500010', name: '', amt: 0, out: true },
@@ -70,5 +70,15 @@ describe('SAM점검 명세서 표', () => {
     await user.click(within(first).getByRole('button', { name: '되돌리기' }))
     expect(onDone).toHaveBeenCalledExactlyOnceWith('PH-07|h1')
     expect(screen.getByText(/129건 남음/)).toBeTruthy()
+  })
+
+  it('AC-13006.5: 상병 때문에 걸린 묶음은 있어야 할 상병을 코드와 이름으로 보이고, 실제로 있는 상병일 때만 넣으라고 알린다', () => {
+    const need = { id: 'drug:x', name: '가상 약', kind: '위장약', use: '위궤양', from: '허가사항' as const, basis: [], dx: [{ code: 'K25', name: '위궤양' }] }
+    const { rerender } = render(<SamClaims group={{ ...group, need }} claims={claims} done={new Set()} onDone={vi.fn()} />)
+    expect(screen.getByRole('heading', { name: /있어야 할 상병/ })).toBeTruthy()
+    expect(screen.getByText('K25')).toBeTruthy()
+    expect(screen.getByText(/실제로 있는 상병일 때만/)).toBeTruthy()
+    rerender(<SamClaims group={group} claims={claims} done={new Set()} onDone={vi.fn()} />)
+    expect(screen.queryByRole('heading', { name: /있어야 할 상병/ })).toBeNull()
   })
 })

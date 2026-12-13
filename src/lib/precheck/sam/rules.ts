@@ -2,7 +2,7 @@ import { statusesOf } from '@/lib/precheck/rules/status'
 import { compiled } from '@/lib/precheck/rules/compile'
 import type { RuleParams } from '@/lib/precheck/rules/types'
 import type { RuleDef, RulesFile, Tables } from '@/types/precheck'
-import { SITE_PAIRS } from './pairs'
+import { SITE_PAIRS } from './sites'
 
 // 청구 파일만으로 판정되는 규칙 고르기(REQ-13002, design.md 3절) [환자 자료 구역].
 // 청구 파일에는 차트 글이 없다. 글이 없으면 '없음'으로 걸리는 규칙을 돌리면 모든 명세서가 걸린다
@@ -81,7 +81,7 @@ const OTHERS: Record<string, string> = {
 /** 처방 코드 → 이름. 모르면 빈 글 */
 export function samNames(tables: Pick<Tables, 'rules' | 'drugInfo'>): (code: string) => string {
   const names = new Map<string, string>(Object.entries(OTHERS))
-  for (const pair of SITE_PAIRS) for (const code of pair.codes) names.set(code, `${/^T615/.test(code) ? '부목' : '석고붕대'}-${pair.site}`)
+  for (const pair of SITE_PAIRS) for (const code of pair.codes) if (/^T6/.test(code)) names.set(code, `${/^T615/.test(code) ? '부목' : '석고붕대'}-${pair.site}`)
   for (const group of compiled(tables.rules).GROUPS.values()) for (const [code, name] of group.names) if (!names.has(code)) names.set(code, name.replace(/\((?:병원 코드|마-)[^)]*\)/g, '').trim())
   return (code) => {
     if (/^\d{9}$/.test(code)) return Object.hasOwn(tables.drugInfo.map, code) ? String(tables.drugInfo.map[code][2] ?? '') : ''

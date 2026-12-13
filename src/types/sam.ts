@@ -38,14 +38,27 @@ export type SamClaimView = {
   kind: SamKind
   name: string
   date: string
-  dx: SamDx[]
+  dx: (SamDx & { name: string })[]
   items: (SamItem & { name: string })[]
   memos: string[]
 }
+/** 처방 하나(또는 한 갈래)에 있어야 할 상병(REQ-13006). dx가 비면 use 글만 보인다. from = 무엇을 보고 만든 표인가 */
+export type SamNeed = {
+  id: string
+  name: string
+  kind: string
+  use: string
+  dx: { code: string; name: string }[]
+  from: '급여기준' | '허가사항' | '부위' | '갈래'
+  basis: Basis[]
+}
+/** 올린 파일에 나온 처방 하나. n = 나온 줄 수, needs가 비면 있어야 할 상병이 아직 정해지지 않은 처방이다 */
+export type SamSeen = { code: string; name: string; n: number; needs: SamNeed[] }
+
 /** 걸린 명세서 하나. codes = 걸린 처방 줄의 코드 */
 export type SamHit = { claim: string; detail: string; codes: string[]; amt: number; grade: Grade }
-/** 까닭 하나. id: 규칙 번호 · `SITE`(부위 맞춤) · `NEED:코드`(병원 짝) · `CUT:코드`(깎인 처방) */
-export type SamGroup = { id: string; title: string; grade: Grade; message: string; basis: Basis[]; amt: number; hits: SamHit[] }
+/** 까닭 하나. id: 규칙 번호 · `site:` · `kind:` · `drug:`(처방별 상병, SamNeed.id) · `NEED:코드`(병원 짝) · `CUT:코드`(깎인 처방). need = 상병 때문에 걸린 묶음만 */
+export type SamGroup = { id: string; title: string; grade: Grade; message: string; basis: Basis[]; need?: SamNeed; amt: number; hits: SamHit[] }
 export type SamResult = {
   files: SamFileView[]
   /** 보험 종류마다 명세서 수와 처방 금액 합(한 번만 센 것) */
@@ -53,6 +66,8 @@ export type SamResult = {
   /** 명세서 열쇠 → 명세서. 걸린 명세서만 싣는다 */
   claims: Record<string, SamClaimView>
   groups: SamGroup[]
+  /** 파일에 나온 처방, 많이 나온 차례(진찰료 빼고) */
+  seen: SamSeen[]
   rules: { used: number; skipped: number }
   /** 똑같은 명세서라 한 번만 센 수 */
   repeated: number
@@ -75,12 +90,14 @@ export type SamOptions = { settings: RuleSettings; updates: RuleUpdate[]; sam: S
 export type SamAsk =
   | { kind: 'check'; files: ArrayBuffer[]; options: SamOptions }
   | { kind: 'recheck'; options: SamOptions }
+  /** 처방별 상병 찾기. 처방 코드나 글(환자 값 아님) */
+  | { kind: 'needs'; query: string }
   /** file이 null이면 방금 올린 통보서를 고른 칸(pick)으로 다시 읽는다 */
   | { kind: 'notice'; file: ArrayBuffer | null; pick: NoticePick | null }
   | { kind: 'excel' }
   | { kind: 'clear' }
 /** bad = 청구 파일이 아니어서 뺀 파일의 차례(0부터) */
 export type SamChecked = { result: SamResult; bad: number[] }
-export type SamAnswers = { check: SamChecked; recheck: SamChecked; notice: NoticeResult; excel: ArrayBuffer; clear: null }
+export type SamAnswers = { check: SamChecked; recheck: SamChecked; needs: SamNeed[]; notice: NoticeResult; excel: ArrayBuffer; clear: null }
 export type SamRequest = SamAsk & { id: number }
 export type SamReply = { id: number } & ({ ok: true; value: SamAnswers[keyof SamAnswers] } | { ok: false; code: ErrorCode })

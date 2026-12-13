@@ -63,7 +63,7 @@ describe('청구 파일 점검', () => {
 
   it("AC-13002.3 단하지 부목에 어깨 상병뿐이면 '알림'으로 걸린다", () => {
     const result = check([person({ dx: [['M750', '1']], items: [{ code: 'T6154', price: 25000 }] }), person({ dx: [['S934', '1']], items: [{ code: 'T6154', price: 25000 }] })])
-    const hit = group(result, 'SITE')!
+    const hit = group(result, 'site:splint-shank')!
     expect(hit).toMatchObject({ grade: '알림', amt: 25000 })
     expect(hit.hits).toHaveLength(1)
     expect(hit.hits[0]).toMatchObject({ codes: ['T6154'], amt: 25000 })
@@ -81,9 +81,9 @@ describe('청구 파일 점검', () => {
   it("AC-13002.4 병원이 더한 '이 상병이면 괜찮음': 그 처방의 상병 알림만 빠진다", () => {
     const claims = [person({ dx: [['M750', '1']], items: [{ code: 'T6154', price: 25000 }, { code: 'MM085', price: 5000 }, { code: 'MM080', price: 4000 }] })]
     const ok = check(claims, { pairs: [{ code: 'T6154', dx: ['M75'], mode: 'ok' }], cuts: [] })
-    expect(group(ok, 'SITE')).toBeUndefined()
+    expect(group(ok, 'site:splint-shank')).toBeUndefined()
     expect(group(ok, 'PH-07')).toBeDefined()
-    expect(group(check(claims, { pairs: [{ code: 'T6154', dx: ['M17'], mode: 'ok' }], cuts: [] }), 'SITE')).toBeDefined()
+    expect(group(check(claims, { pairs: [{ code: 'T6154', dx: ['M17'], mode: 'ok' }], cuts: [] }), 'site:splint-shank')).toBeDefined()
   })
 
   it('AC-13002.5 깎인 처방: 주상병까지 같으면 알림, 상병을 모르면 참고, 다르면 안 걸린다', () => {
@@ -105,7 +105,7 @@ describe('청구 파일 점검', () => {
       ],
       { pairs: [{ code: 'MM301', dx: ['M50'], mode: 'need' }], cuts: [] },
     )
-    expect(result.groups.map((item) => item.id)).toEqual(['NEED:MM301', 'PH-07', 'SITE'])
+    expect(result.groups.map((item) => item.id)).toEqual(['NEED:MM301', 'PH-07', 'site:splint-shank'])
     expect(group(result, 'PH-07')!.hits.map((hit) => hit.amt)).toEqual([4000, 2000])
   })
 
@@ -133,6 +133,44 @@ describe('청구 파일 점검', () => {
     const before = { ...same, date: '20261201' }
     expect(group(checkSam([read([same]), read([before], 'H010', '2026110001')], tables, NO_SETTINGS, NONE), 'IJ-01')).toBeDefined()
     expect(group(checkSam([read([same]), read([before], 'C010')], tables, NO_SETTINGS, NONE), 'IJ-01')).toBeUndefined()
+  })
+
+  it("AC-13006.1 위장약에 위장 상병이 없으면 성분마다 한 묶음으로 '알림'이 걸리고 있어야 할 상병을 싣는다", () => {
+    const rx = { code: '669502030', price: 0 }
+    const result = check([person({ items: [rx] }), person({ items: [rx], dx: [['M170', '1'], ['K219', '2']] }), person({ items: [{ ...rx, hang: 'U' }] })])
+    const hit = group(result, 'drug:rabeprazole')!
+    expect(hit).toMatchObject({ grade: '알림', need: { from: '허가사항' } })
+    expect(hit.hits).toHaveLength(1)
+    expect(hit.need!.dx.map((item) => item.code)).toContain('K21')
+  })
+
+  it("AC-13006.2 엑스레이: 다른 부위 상병뿐이면 '알림', 부위를 모르는 상병이 섞이면 '참고'", () => {
+    const items = [{ code: 'G3304', price: 20000 }]
+    const hit = group(check([person({ items, dx: [['M542', '1']] }), person({ items, dx: [['M542', '1'], ['M1990', '2']] }), person({ items, dx: [['M751', '1']] })]), 'site:xr-shoulder')!
+    expect(hit.hits.map((item) => item.grade)).toEqual(['알림', '참고'])
+    expect(hit.hits[1].detail).toContain('부위를 알 수 없는 상병')
+    expect(hit.title).toContain('어깨')
+  })
+
+  it('AC-13006.4 점검 규칙이 이미 상병으로 건 처방은 상병표로 또 걸지 않는다', () => {
+    const code = (name: string) => Object.keys(tables.drugInfo.map).find((key) => String(tables.drugInfo.map[key][2]).startsWith(name))!
+    const result = check([person({ items: [{ code: code('esomeprazole'), price: 0 }, { code: '698500220', price: 0 }] })])
+    expect(group(result, 'DR-14')).toBeDefined()
+    expect(group(result, 'DR-14')!.need!.dx.map((item) => item.code)).toContain('K21')
+    expect(group(result, 'drug:esomeprazole')).toBeUndefined()
+  })
+
+  it("AC-13006.4 병원의 '이 상병이면 괜찮음' 짝은 약에도 듣는다", () => {
+    const claims = [person({ items: [{ code: '669502030', price: 0 }] })]
+    expect(group(check(claims, { pairs: [{ code: '669502030', dx: ['M17'], mode: 'ok' }], cuts: [] }), 'drug:rabeprazole')).toBeUndefined()
+  })
+
+  it('AC-13006.7 파일에 나온 처방을 많이 나온 차례로 세고 있어야 할 상병을 붙인다. 진찰료는 뺀다', () => {
+    const result = check([person({ items: [{ code: 'AA254', price: 1 }, { code: 'G7204', price: 1 }, { code: 'D0113004Z', price: 1 }] }), person({ items: [{ code: 'G7204', price: 1 }] })])
+    expect(result.seen.map((item) => [item.code, item.n, item.needs.map((need) => need.id)])).toEqual([
+      ['G7204', 2, ['site:xr-knee']],
+      ['D0113004Z', 1, []],
+    ])
   })
 
   it('AC-13002.10 부목에 야간 · 공휴 가산 산정코드가 붙으면 걸린다', () => {

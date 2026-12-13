@@ -2,13 +2,14 @@ import { runRules } from '@/lib/precheck/rules/engine'
 import { createRun } from '@/lib/precheck/rules/run'
 import type { RuleParams, Target } from '@/lib/precheck/rules/types'
 import type { Basis, Finding, Grade, RuleDef, RuleSettings, Tables } from '@/types/precheck'
-import type { SamClaim, SamFile, SamGroup, SamHit, SamKind, SamResult, SamSettings } from '@/types/sam'
+import type { SamClaim, SamFile, SamGroup, SamHit, SamKind, SamResult, SamSeen, SamSettings } from '@/types/sam'
 import { toClaimMonth } from './month'
-import { codeFits, isOkPair, missingNeeds, pastCuts, siteMiss, siteOf } from './pairs'
+import { countSeen, dxName, needMiss, samNeeds } from './needs'
+import { codeFits, isOkPair, missingNeeds, pastCuts } from './pairs'
 import { needsSite, samNames, samRules } from './rules'
 
 // 청구 파일 점검(REQ-13002) [환자 자료 구역]. 기존 규칙 엔진(runRules)을 그대로 부르고, 청구 파일이라서 달라지는 것만 여기서 다듬는다:
-// 부위를 모르면 등급을 낮추고, U항은 파일에서 이미 확인됐고, 걸린 줄의 금액을 붙인다. 그 위에 부위 맞춤 · 병원 짝 · 깎인 처방을 더한다
+// 부위를 모르면 등급을 낮추고, U항은 파일에서 이미 확인됐고, 걸린 줄의 금액을 붙인다. 그 위에 처방별 상병(needs.ts) · 병원 짝 · 깎인 처방을 더한다
 
 const GRADES: readonly Grade[] = ['확인필요', '알림', '참고']
 const KINDS: readonly SamKind[] = ['건강보험', '의료급여', '자동차보험']
@@ -23,6 +24,7 @@ const SITE_KO: Record<string, string> = {
 }
 const SITE_KEYS = new RegExp(`\\b(?:${Object.keys(SITE_KO).join('|')})\\b`, 'g')
 const own = (doc: string): Basis[] => [{ doc, number: '' }]
+const SPLINT = /^T6(?:0|15)/
 
 type Draft = Omit<SamGroup, 'amt' | 'grade'>
 type Add = (group: Omit<Draft, 'hits'>, claim: SamClaim, hit: { grade: Grade; detail: string; codes: string[] }) => void
@@ -37,11 +39,12 @@ function codesIn(detail: string, claim: SamClaim): string[] {
 }
 const unique = (codes: string[]) => [...new Set(codes)]
 
-function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: RuleSettings, sam: SamSettings, nameOf: (code: string) => string, add: Add) {
+function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: RuleSettings, sam: SamSettings, nameOf: (code: string) => string, seen: Map<string, SamSeen>, add: Add) {
   const { month, claims, repeated } = toClaimMonth(files, nameOf)
   const rules = samRules(tables.rules, car)
   const ruleTables: Tables = { ...tables, rules: rules.file }
   const run = createRun(month, ruleTables)
+  const needs = samNeeds(ruleTables)
   const siteKnown = month.visits.map((visit) => {
     const { sites, joints, levels } = run.C.parseChart(visit.lines.join('\n'))
     return sites.size + joints.size + levels.size > 0
@@ -83,6 +86,8 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     return { grade, detail, codes }
   }
 
+  /** 급여기준 규칙이 상병 때문에 이미 건 처방(명세서 차례 → 코드) */
+  const ruled = new Map<number, string[]>()
   for (const { visitKey, finding } of runRules(month, ruleTables, settings).rows) {
     const index = Number(visitKey)
     const claim = claims[index]
@@ -90,10 +95,11 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     if (!rule) continue
     const hit = polish(finding, rule, index)
     if (DX_RULES.includes(rule.type) && hit.codes.length) {
+      ruled.set(index, [...(ruled.get(index) ?? []), ...hit.codes])
       hit.codes = hit.codes.filter((code) => !isOkPair(sam.pairs, code, claim.dx))
       if (!hit.codes.length) continue
     }
-    add({ id: rule.id, title: rule.title, message: rule.message, basis: rule.basis }, claim, hit)
+    add({ id: rule.id, title: rule.title, message: rule.message, basis: rule.basis, need: needs.ofRule(rule.id) }, claim, hit)
   }
 
   const night = tables.rules.rules.find((rule) => rule.id === 'CL-05')
@@ -102,18 +108,38 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     const codes = unique(claim.items.map((item) => item.code))
     const dxText = claim.dx.filter((item) => item.pos !== '배제').map((item) => item.code).join(' · ')
 
-    const misses = codes.filter((code) => !isOkPair(sam.pairs, code, claim.dx)).flatMap((code) => siteMiss(code, claim.dx) ? [code] : [])
-    if (misses.length) {
-      const sites = unique(misses.map((code) => siteOf(code)!.site)).join(' · ')
+    const lines = run.contextOf(month.visits[index]).lines
+    claim.items.forEach((item, i) => countSeen(seen, item.code, nameOf(item.code), () => needs.of(run, lines[i], item.code)))
+
+    // 처방별 상병(REQ-13006). 같은 표에 걸린 처방은 한 줄로 모은다. 전액 본인부담 줄은 심사 대상이 아니라 뺀다
+    const misses = new Map<string, NonNullable<ReturnType<typeof needMiss>> & { codes: string[] }>()
+    for (const code of unique(claim.items.filter((item) => !item.full).map((item) => item.code))) {
+      if (ruled.get(index)?.includes(code) || isOkPair(sam.pairs, code, claim.dx)) continue
+      const miss = needMiss(code, needs.ingredientOf(code), claim.dx)
+      if (!miss) continue
+      const known = misses.get(miss.need.id)
+      if (known) known.codes.push(code)
+      else misses.set(miss.need.id, { ...miss, codes: [code] })
+    }
+    for (const { need, sure, site, codes: missed } of misses.values()) {
+      const drug = need.from === '허가사항'
       add(
-        { id: 'SITE', title: '부목 · 석고붕대 부위에 맞는 상병이 없음', message: '처방한 부위의 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병을 넣거나 처방한 부위 코드를 확인해 주세요.', basis: own('처방 이름의 부위와 상병 부위를 맞춰 본 표(심평원 목록이 아님)') },
+        {
+          id: need.id,
+          title: drug ? `${need.name} — 쓰임에 맞는 상병이 없음` : `${need.name}에 맞는 상병이 없음`,
+          message: drug
+            ? `이 약의 쓰임(${need.use})에 맞는 상병이 주상병 · 부상병 어디에도 없어요. 빠진 상병이 있는지, 처방이 맞는지 확인해 주세요.`
+            : `${need.use}. 주상병 · 부상병 어디에도 없으니 빠진 상병이 있는지, 처방 코드가 맞는지 확인해 주세요.`,
+          basis: need.basis,
+          need,
+        },
         claim,
-        { grade: '알림', detail: `${misses.join('·')} ${sites} · 상병 ${dxText}`, codes: misses },
+        { grade: sure ? '알림' : '참고', detail: [missed.join('·'), site, `상병 ${dxText}`, sure ? '' : '부위를 알 수 없는 상병이 섞여 있어요'].filter(Boolean).join(' · '), codes: missed },
       )
     }
 
     // 산정코드 세 자리 가운데 둘째 자리 1 야간 · 5 공휴(2026 재점검 항목). 응급 사유가 특정내역에 있으면 뺀다
-    const late = nightOn ? codes.filter((code) => siteOf(code) && /^.{5}\d[15]\d$/.test(code)) : []
+    const late = nightOn ? codes.filter((code) => SPLINT.test(code) && /^.{5}\d[15]\d$/.test(code)) : []
     if (night && late.length && run.C.keyTest((night.params as { unless_chart_regex_key?: string }).unless_chart_regex_key, month.visits[index].lines.join('\n')) !== true) {
       add({ id: night.id, title: night.title, message: night.message, basis: night.basis }, claim, { grade: gradeFixed(settings, night.id) ?? night.grade, detail: late.join('·'), codes: late })
     }
@@ -148,6 +174,7 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
   const groups = new Map<string, Draft>()
   const views: SamResult['claims'] = {}
   const all: SamClaim[] = []
+  const seen = new Map<string, SamSeen>()
   // 올린 파일 안 차례. 다시 점검해도 같은 명세서는 같은 열쇠라 화면의 [확인함]이 남는다
   const order = new Map(files.flatMap((file) => file.claims).map((claim, index) => [claim, index + 1]))
   let repeated = 0
@@ -165,7 +192,7 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
         kind: claim.kind,
         name: claim.name,
         date: claim.date,
-        dx: claim.dx,
+        dx: claim.dx.map((item) => ({ ...item, name: dxName(item.code) })),
         items: claim.items.map((item) => ({ ...item, name: nameOf(item.code) })),
         memos: claim.memos,
       }
@@ -174,7 +201,7 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
       const amt = claim.items.filter((item) => hit.codes.includes(item.code)).reduce((sum, item) => sum + item.amt, 0)
       draft.hits.push({ claim: key, ...hit, amt })
     }
-    const done = checkPart(part, car, tables, settings, sam, nameOf, add)
+    const done = checkPart(part, car, tables, settings, sam, nameOf, seen, add)
     all.push(...done.claims)
     repeated += done.repeated
     if (!rules.used) rules = { used: done.rules.used, skipped: done.rules.skipped }
@@ -198,6 +225,7 @@ export function checkSam(files: readonly SamFile[], tables: Tables, settings: Ru
         return { ...group, hits, grade: hits[0].grade, amt: hits.reduce((sum, hit) => sum + hit.amt, 0) }
       })
       .sort((a, b) => rank(a.grade) - rank(b.grade) || b.amt - a.amt || a.id.localeCompare(b.id)),
+    seen: [...seen.values()].sort((a, b) => b.n - a.n || a.code.localeCompare(b.code)),
     rules,
     repeated,
   }

@@ -5,6 +5,7 @@ import { Icon } from '@/components/common/Icon'
 import { ds } from '@/components/ui/classes'
 import type { Basis } from '@/types/precheck'
 import type { SamClaimView, SamGroup, SamHit } from '@/types/sam'
+import { DxNames } from '../sam/DxNames'
 import { GRADE_LABEL, gradeChip } from './grade'
 import { doneKey, leftOf } from './SamGroups'
 
@@ -30,6 +31,15 @@ export function SamClaims({ group, claims, done, onDone }: Props) {
       </div>
       <div className="flex flex-col gap-2 px-5 pt-2 pb-4">
         <p className="text-body text-ink-2">{group.message}</p>
+        {group.need && group.need.dx.length > 0 && (
+          <div className="rounded-control bg-canvas px-4 py-3 text-body text-ink-2">
+            <h3 className="font-medium text-ink">있어야 할 상병 (이 가운데 하나)</h3>
+            <div className="mt-1">
+              <DxNames dx={group.need.dx} />
+            </div>
+            <p className="mt-2 text-small text-muted">환자에게 실제로 있는 상병일 때만 넣어 주세요.</p>
+          </div>
+        )}
         {group.basis.length > 0 && <BasisLines basis={group.basis} />}
       </div>
       <div className={`${ds.table.wrap} border-t border-line`}>
@@ -106,7 +116,7 @@ function BasisLines({ basis }: { basis: readonly Basis[] }) {
       {basis.map((item) => (
         <li key={`${item.doc}|${item.number}`} className="flex flex-wrap items-center gap-x-2">
           <span>
-            근거: {item.doc} · {item.number}
+            근거: {[item.doc, item.number].filter(Boolean).join(' · ')}
             {item.effective ? ` (${item.effective})` : ''}
           </span>
           {isWebLink(item.url) && (
@@ -134,7 +144,7 @@ function ClaimDetail({ claim, hit }: { claim: SamClaimView; hit: SamHit }) {
       <ul aria-label="상병" className="flex flex-wrap gap-x-4 gap-y-1">
         {claim.dx.map((item, index) => (
           <li key={index}>
-            <span className="text-muted">{POS[item.pos]}</span> <span className="font-semibold">{item.code}</span>
+            <span className="text-muted">{POS[item.pos]}</span> <span className="font-semibold">{item.code}</span> {item.name}
           </li>
         ))}
         {claim.dx.length === 0 && <li className="text-muted">상병이 없어요</li>}

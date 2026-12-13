@@ -1,22 +1,29 @@
 'use client'
 
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { ErrorCard } from '@/components/common/ErrorCard'
 import { ds } from '@/components/ui/classes'
-import { SITE_PAIRS } from '@/lib/precheck/sam/pairs'
 import type { SamCut, SamPair } from '@/types/sam'
+import { longCell, Section, Table } from './parts'
+import { FindNeeds, SeenCodes } from './SamNeeds'
 import type { Sam } from './useSam'
 import { readPair } from './view'
 
-// '처방별 상병' 칸(AC-13005.8): 우리 의원이 더한 짝 · 정해진 부위 짝 · 통보서에서 깎인 처방. 환자 정보는 없다
+// '처방별 상병' 칸(AC-13005.8 · REQ-13006): 찾기 · 올린 파일에 나온 처방 · 우리 의원이 더한 짝 · 통보서에서 깎인 처방. 환자 정보는 없다
 
 const MODE: Record<SamPair['mode'], string> = { need: '이 상병이 있어야 해요', ok: '이 상병이면 괜찮아요' }
 const samePair = (a: SamPair, b: SamPair) => a.code === b.code && a.mode === b.mode && a.dx.join() === b.dx.join()
 const sameCut = (a: SamCut, b: SamCut) => a.code === b.code && a.reason === b.reason && a.dx3 === b.dx3
-const longCell = 'border-b border-line px-3 py-2 text-ink-2'
 
 export function SamPairs({ sam }: { sam: Sam }) {
   const off = sam.own === null || sam.saving
+  /** 올린 파일 표에서 [짝 더하기]를 누른 처방. 누를 때마다 적는 칸을 새로 채우고 그리로 간다 */
+  const [pick, setPick] = useState({ code: '', n: 0 })
+  const form = useRef<HTMLDivElement>(null)
+  const add = (code: string) => {
+    setPick((now) => ({ code, n: now.n + 1 }))
+    form.current?.scrollIntoView?.({ block: 'center' })
+  }
   return (
     <div className="flex flex-col gap-6">
       {sam.ownCode && (
@@ -29,8 +36,11 @@ export function SamPairs({ sam }: { sam: Sam }) {
           )}
         </div>
       )}
+      <FindNeeds sam={sam} />
+      {sam.result && <SeenCodes seen={sam.result.seen} off={off} onPick={add} />}
+      <div ref={form}>
       <Section title="우리 의원 짝" note="처방마다 있어야 할 상병을 적어 두면, 그 상병이 없는 명세서를 알려요. 저장하면 올려 둔 파일을 바로 다시 점검해요.">
-        <PairForm off={off} onAdd={(pair) => sam.save((now) => ({ ...now, pairs: [pair, ...now.pairs.filter((item) => !samePair(item, pair))] }))} />
+        <PairForm key={pick.n} start={pick.code} off={off} onAdd={(pair) => sam.save((now) => ({ ...now, pairs: [pair, ...now.pairs.filter((item) => !samePair(item, pair))] }))} />
         <Table heads={['처방', '상병', '뜻', '']} empty="아직 더한 짝이 없어요.">
           {(sam.own?.pairs ?? []).map((pair) => (
             <tr key={`${pair.code}|${pair.mode}|${pair.dx.join()}`} className={ds.table.row}>
@@ -52,21 +62,7 @@ export function SamPairs({ sam }: { sam: Sam }) {
           ))}
         </Table>
       </Section>
-      <Section
-        title="부위로 정해진 짝"
-        note="부목 · 석고붕대는 처방 이름의 부위와 상병의 부위가 맞는지 봐요. 심평원 목록이 아니라 부위로 맞춘 표라서 '알림'으로만 알려요. 맞는 상병인데 걸리면 위에서 '이 상병이면 괜찮아요'로 더해 주세요."
-      >
-        <Table heads={['처방', '이름', '부위', '맞는 상병 예']} empty="">
-          {SITE_PAIRS.map((pair) => (
-            <tr key={pair.name} className={ds.table.row}>
-              <td className={ds.table.td}>{pair.codes.join(' · ')}</td>
-              <td className={ds.table.td}>{pair.name}</td>
-              <td className={ds.table.tdSub}>{pair.site}</td>
-              <td className={`${longCell} w-full`}>{pair.example}</td>
-            </tr>
-          ))}
-        </Table>
-      </Section>
+      </div>
       <Section title="깎인 적 있는 처방" note="통보서에서 넣은 것이에요. 같은 처방 · 같은 상병이 청구 파일에 나오면 알려요.">
         <Table heads={['처방', '깎인 까닭', '주상병', '건수', '깎인 금액(원)', '넣은 날', '']} empty="아직 넣은 통보서가 없어요.">
           {(sam.own?.cuts ?? []).map((cut) => (
@@ -96,52 +92,8 @@ export function SamPairs({ sam }: { sam: Sam }) {
   )
 }
 
-function Section({ title, note, children }: { title: string; note: string; children: ReactNode }) {
-  const id = useId()
-  return (
-    <section aria-labelledby={id} className={ds.panel}>
-      <div className="px-5 pt-4 pb-3">
-        <h2 id={id} className={ds.panelTitle}>
-          {title}
-        </h2>
-        <p className="mt-1 text-small text-muted">{note}</p>
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function Table({ heads, empty, children }: { heads: readonly string[]; empty: string; children: ReactNode[] }) {
-  return (
-    <div className={`${ds.table.wrap} border-t border-line`}>
-      <table className={ds.table.table}>
-        <thead>
-          <tr>
-            {heads.map((head, index) => (
-              <th key={index} className={ds.table.th}>
-                {head || <span className="sr-only">지우기</span>}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {children.length > 0 ? (
-            children
-          ) : (
-            <tr>
-              <td colSpan={heads.length} className={ds.table.emptyRow}>
-                {empty}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-function PairForm({ off, onAdd }: { off: boolean; onAdd(pair: SamPair): Promise<boolean> }) {
-  const [code, setCode] = useState('')
+function PairForm({ start, off, onAdd }: { start: string; off: boolean; onAdd(pair: SamPair): Promise<boolean> }) {
+  const [code, setCode] = useState(start)
   const [dx, setDx] = useState('')
   const [mode, setMode] = useState<SamPair['mode']>('need')
   const [wrong, setWrong] = useState<'code' | 'dx' | null>(null)

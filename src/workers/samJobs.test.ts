@@ -38,6 +38,11 @@ describe('SAM점검 Worker가 하는 일', () => {
     expect(await jobs({ id: 4, kind: 'notice', file: new ArrayBuffer(0), pick: null })).toEqual({ id: 4, ok: false, code: 'E-SAM-NOTICE' })
   })
 
+  it('AC-13006.6: 처방별 상병 찾기는 파일을 올리지 않아도 된다', async () => {
+    const jobs = createSamJobs()
+    expect(await jobs({ id: 1, kind: 'needs', query: 'T6154' })).toMatchObject({ id: 1, ok: true, value: [{ id: 'site:splint-shank' }] })
+  })
+
   it('AC-13005.6: 점검한 것이 있을 때만 엑셀을 만든다. 비우면 메모리에서 사라진다', async () => {
     const jobs = createSamJobs()
     expect(await jobs({ id: 1, kind: 'excel' })).toEqual({ id: 1, ok: false, code: 'E-SAM-FAILED' })

@@ -1,0 +1,136 @@
+import dxNeeds from '@/lib/precheck/data/dxNeeds.json'
+import { createRun, type Run } from '@/lib/precheck/rules/run'
+import type { RuleParams, Target } from '@/lib/precheck/rules/types'
+import type { Basis, RuleDef, Tables } from '@/types/precheck'
+import type { SamDx, SamNeed, SamSeen } from '@/types/sam'
+import { toClaimMonth } from './month'
+import { hasDx } from './pairs'
+import { samNames, samRules } from './rules'
+import { SITE_PAIRS, siteMiss, siteOf, type SitePair } from './sites'
+
+// 처방마다 있어야 할 상병(REQ-13006) 한 곳 [환자 자료 구역]. 네 군데서 모은다:
+// 급여기준 = 점검 규칙표의 상병 규칙 · 허가사항 = 약 상병표(dxNeeds.json) · 부위 = sites.ts · 갈래 = 아래 KINDS
+// 점검(check.ts) · 파일의 처방 목록 · 찾기가 같은 표를 쓴다
+
+type Notice = { title: string; number: string; effective: string; url: string }
+type Drug = { key: string; match: string; ko: string; group: string; use: string; dx: string[]; notice: Notice | null; source: { title: string; url: string }; note: string }
+const TABLE = dxNeeds as { names: Record<string, string>; drugs: Drug[] }
+
+/** 상병 앞자리 → 보여 줄 코드와 이름 */
+const dxList = (codes: readonly string[]) => [...new Set(codes)].map((code) => ({ code, name: Object.hasOwn(TABLE.names, code) ? TABLE.names[code] : '' }))
+/** 상병 코드 → 이름(표에 있는 가장 긴 앞자리) */
+export const dxName = (code: string) => [code, code.slice(0, 4), code.slice(0, 3)].map((key) => (Object.hasOwn(TABLE.names, key) ? TABLE.names[key] : '')).find(Boolean) ?? ''
+const own = (doc: string): Basis[] => [{ doc, number: '' }]
+
+// ── 허가사항: 약 성분 ─────────────
+const DRUGS = TABLE.drugs.map((drug) => {
+  const basis: Basis[] = []
+  if (drug.notice) basis.push({ doc: drug.notice.title, number: drug.notice.number, effective: drug.notice.effective, url: drug.notice.url })
+  basis.push({ doc: drug.source.title, number: '식약처 허가사항', url: drug.source.url })
+  const need: SamNeed = { id: `drug:${drug.key}`, name: drug.ko, kind: drug.group, use: [drug.use, drug.note].filter(Boolean).join(' · '), dx: dxList(drug.dx), from: '허가사항', basis }
+  return { match: new RegExp(drug.match), prefixes: drug.dx, need }
+})
+type DrugNeed = (typeof DRUGS)[number]
+/** 주성분 글 → 약 상병표 줄. 복합제가 앞에 있어 먼저 맞는 것이 이긴다 */
+export const drugOf = (ingredient: string): DrugNeed | null => DRUGS.find((drug) => drug.match.test(ingredient.toLowerCase())) ?? null
+
+// ── 부위 · 갈래: 처방 이름 ─────────────
+const SITE_BASIS = own('처방 이름의 부위와 상병의 부위를 맞춘 표(심평원 목록이 아님)')
+const SITES = new Map<SitePair, SamNeed>(
+  SITE_PAIRS.map((pair) => [pair, { id: `site:${pair.id}`, name: pair.name, kind: '부위', use: `${pair.site} 부위의 상병이 있어야 해요`, dx: dxList(pair.dx), from: '부위', basis: SITE_BASIS }]),
+)
+
+type Kind = { codes: string[]; prefixes: string[]; need: SamNeed }
+const kind = (id: string, codes: string, name: string, use: string, dx: string, shown = dx): Kind => ({
+  codes: codes.split(' '),
+  prefixes: dx.split(' '),
+  need: { id: `kind:${id}`, name, kind: '갈래', use, dx: dxList(shown.split(' ')), from: '갈래', basis: own('처방 이름에 맞춘 표(심평원 목록이 아님)') },
+})
+const KINDS: Kind[] = [
+  kind(
+    'pt',
+    'MM010 MM011 MM012 MM015 MM020 MM070 MM080 MM085 MM090 MM101 MM102',
+    '물리치료(온열 · 한냉 · 전기 · 레이저 · 운동)',
+    '통증 · 손상 · 마비 같은 근골격이나 신경 상병이 있어야 해요',
+    'M S T G I6 I89 B02 R2 R52 Q Z47 Z50 Z98',
+    'M S T G5 G8 I6',
+  ),
+  kind('wound', 'M0111 M0121', '상처 처치(단순 · 염증성)', '상처나 염증 상병이 있어야 해요', 'S T L A B C D E1 I7 I8 K6 M0 M65 M70 M71 M72 M86 N6 Q R02 Z4 Z98', 'S T L I83 E11'),
+  kind('reduce-rib', 'N0531', '늑골골절 정복술', '갈비뼈 골절 상병이 있어야 해요', 'S22'),
+  kind('reduce-arm', 'N0643', '아래팔 골절 정복술', '아래팔 골절 상병이 있어야 해요', 'S52 M80 M84', 'S52 M84'),
+  kind('reduce-carpal', 'N0644', '손목뼈 · 발목뼈 골절 정복술', '손목뼈나 발목뼈 골절 상병이 있어야 해요', 'S62 S92 M80 M84', 'S62 S92 M84'),
+  kind('reduce-digit', 'N0645', '손 · 발 뼈 골절 정복술', '손이나 발 골절 상병이 있어야 해요', 'S62 S92 M80 M84', 'S62 S92 M84'),
+]
+const kindOf = (code: string) => KINDS.find((item) => item.codes.some((prefix) => code.startsWith(prefix))) ?? null
+
+// ── 급여기준: 점검 규칙표 ─────────────
+type Evidence = { dx_prefixes?: string[]; fracture_dx_prefixes?: string[] }
+function ruleNeed(rule: RuleDef): { target: Target; need: SamNeed } | null {
+  const p = (rule.params ?? {}) as RuleParams & { target?: Target; dx_prefixes?: string[]; any_evidence?: Evidence; match?: string }
+  const dx = p.dx_prefixes ?? p.any_evidence?.dx_prefixes ?? p.any_evidence?.fracture_dx_prefixes ?? []
+  const site = rule.type === 'dx_site_match' && p.match === 'any_overlap'
+  if (!p.target || !(site || (rule.type === 'required_dx' && dx.length))) return null
+  return { target: p.target, need: { id: `rule:${rule.id}`, name: rule.title, kind: '급여기준', use: site ? '시술한 부위와 같은 부위의 상병이 있어야 해요' : rule.message, dx: dxList(dx), from: '급여기준', basis: rule.basis } }
+}
+
+/** 명세서 한 장에서 처방 하나가 어긋났는가. sure가 아니면 부위를 알 수 없는 상병이 섞여 있다 */
+export type NeedMiss = { need: SamNeed; sure: boolean; site: string }
+/** 표(급여기준 빼고)에서 있어야 할 상병이 하나도 없으면 그 줄. 급여기준은 규칙 엔진이 본다 */
+export function needMiss(code: string, ingredient: string, dx: readonly SamDx[]): NeedMiss | null {
+  if (!dx.some((item) => item.pos !== '배제')) return null
+  const site = siteMiss(code, dx)
+  if (site) return { need: SITES.get(site.pair)!, sure: site.sure, site: site.pair.site }
+  const found = /^\d{9}$/.test(code) ? drugOf(ingredient) : kindOf(code)
+  return found && found.prefixes.length > 0 && !hasDx(dx, found.prefixes) ? { need: found.need, sure: true, site: '' } : null
+}
+
+type Line = Parameters<Run['matchTarget']>[0]
+export type Needs = ReturnType<typeof samNeeds>
+/** tables.rules는 돌릴 규칙만 남긴 표(samRules)다 */
+export function samNeeds(tables: Tables) {
+  const rules = tables.rules.rules.map(ruleNeed).filter((item) => item !== null)
+  // 고시로 바뀐 규칙은 같은 번호가 여러 판이다. 뒤의 것이 새 판이다
+  const byRule = new Map(rules.map(({ need }) => [need.id.slice(5), need]))
+  const ingredientOf = (code: string) => (Object.hasOwn(tables.drugInfo.map, code) ? String(tables.drugInfo.map[code][2] ?? '') : '')
+  return {
+    ingredientOf,
+    ofRule: (id: string) => byRule.get(id),
+    /** 처방 한 줄에 있어야 할 상병들(급여기준 먼저) */
+    of(run: Run, line: Line, code: string): SamNeed[] {
+      const list = rules.filter(({ target }) => run.matchTarget(line, target)).map(({ need }) => byRule.get(need.id.slice(5))!)
+      const site = siteOf(code)
+      if (site) list.push(SITES.get(site)!)
+      const other = /^\d{9}$/.test(code) ? drugOf(ingredientOf(code)) : kindOf(code)
+      if (other) list.push(other.need)
+      return [...new Set(list)]
+    },
+    all: [...byRule.values(), ...SITES.values(), ...KINDS.map((item) => item.need), ...DRUGS.map((item) => item.need)],
+  }
+}
+
+/** 진찰료 · 관리료처럼 상병을 따지지 않는 기본진료료 */
+const BASIC_FEE = /^A[A-Z]\d/
+/** 파일에 나온 처방 세기(AC-13006.7). 많이 나온 차례. 환자 값은 없다 */
+export function countSeen(seen: Map<string, SamSeen>, code: string, name: string, needs: () => SamNeed[]) {
+  if (BASIC_FEE.test(code)) return
+  const known = seen.get(code)
+  if (known) known.n++
+  else seen.set(code, { code, name, n: 1, needs: needs() })
+}
+
+const plain = (value: string) => value.toLowerCase().replace(/[\s·()]+/g, '')
+/** '처방별 상병'에서 찾기(AC-13006.6). 빈 글이면 모두. 처방 코드면 그 처방에 걸리는 것, 아니면 이름 · 쓰임 · 상병에 글이 든 것 */
+export function findNeeds(tables: Tables, query: string): SamNeed[] {
+  const part: Tables = { ...tables, rules: samRules(tables.rules, false).file }
+  const needs = samNeeds(part)
+  const code = query.trim().toUpperCase()
+  if (/^(?:[A-Z]{1,2}\d{3,}[A-Z0-9]*|\d{9})$/.test(code)) {
+    const claim = { key: '1', no: '00001', kind: '건강보험' as const, who: '1', name: '', date: '2026-01-02', dx: [], items: [{ code, qty: 1, amt: 0, full: false, out: false }], memos: [] }
+    const { month } = toClaimMonth([{ kind: '건강보험', institution: '', claims: [claim] }], samNames(tables))
+    const run = createRun(month, part)
+    const found = needs.of(run, run.contextOf(month.visits[0]).lines[0], code)
+    if (found.length) return found
+  }
+  const word = plain(query)
+  return needs.all.filter((need) => !word || plain([need.name, need.kind, need.use, need.id.replace(/^\w+:/, ''), ...need.dx.map((item) => item.code + item.name)].join('|')).includes(word))
+}

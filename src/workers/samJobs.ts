@@ -1,6 +1,7 @@
 import { withRuleUpdates } from '@/lib/precheck/ruleUpdates'
 import { checkSam } from '@/lib/precheck/sam/check'
 import { samWorkbook } from '@/lib/precheck/sam/excel'
+import { findNeeds } from '@/lib/precheck/sam/needs'
 import { readNotice } from '@/lib/precheck/sam/notice'
 import { parseSam } from '@/lib/precheck/sam/parse'
 import { samNames } from '@/lib/precheck/sam/rules'
@@ -45,6 +46,7 @@ export function createSamJobs(load: typeof loadTables = loadTables): (request: S
       if (!files.length) throw new Refused('E-SAM-FAILED')
       return check(files, request.options, [])
     }
+    if (request.kind === 'needs') return findNeeds(await tables(), request.query)
     if (request.kind === 'notice') {
       if (request.file) notice = new Uint8Array(request.file)
       const read = notice && readNotice(notice, request.pick, files.flatMap((file) => file.claims), samNames(await tables()))

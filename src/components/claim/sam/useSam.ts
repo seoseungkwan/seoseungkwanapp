@@ -9,7 +9,7 @@ import { readRuleUpdates } from '@/lib/storage/ruleChanges'
 import { mergeCuts, readSamSettings, saveSamSettings } from '@/lib/storage/samSettings'
 import { supabaseBrowser } from '@/lib/supabase/browser'
 import type { ErrorCode } from '@/types/errors'
-import type { NoticePick, NoticeResult, SamOptions, SamResult, SamSettings } from '@/types/sam'
+import type { NoticePick, NoticeResult, SamNeed, SamOptions, SamResult, SamSettings } from '@/types/sam'
 import { createSamClient, SamError, type SamClient } from '@/workers/samClient'
 
 // SAM점검 화면의 상태(specs/sam-check design.md 2절). 파일에서 읽은 것은 Worker 메모리와 이 화면 상태에만 있고 화면을 떠나면 사라진다.
@@ -141,6 +141,21 @@ export function useSam() {
     }
   }
 
+  // ── 처방별 상병 찾기 ──
+  const [needs, setNeeds] = useState<{ query: string; list: SamNeed[] } | null>(null)
+  const [needsCode, setNeedsCode] = useState<ErrorCode | null>(null)
+  const asked = useRef(0)
+  async function findNeeds(query: string) {
+    const turn = ++asked.current
+    setNeedsCode(null)
+    try {
+      const list = await worker().needs(query)
+      if (turn === asked.current) setNeeds({ query, list })
+    } catch (error) {
+      if (turn === asked.current) setNeedsCode(codeOf(error))
+    }
+  }
+
   // ── 통보서 ──
   const [notice, setNotice] = useState<NoticeResult | null>(null)
   const [noticeCode, setNoticeCode] = useState<ErrorCode | null>(null)
@@ -177,5 +192,5 @@ export function useSam() {
     setNoticeCode(null)
   }
 
-  return { own, ownCode, saving, save, reload, busy, code, result, bad, basic, done, toggleDone, check, excel, clear, notice, noticeCode, noticeBusy, kept, readNotice, keepNotice }
+  return { own, ownCode, saving, save, reload, busy, code, result, bad, basic, done, toggleDone, check, excel, clear, needs, needsCode, findNeeds, notice, noticeCode, noticeBusy, kept, readNotice, keepNotice }
 }

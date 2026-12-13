@@ -82,6 +82,7 @@ export function createSamClient(create: () => Worker = createSamWorker) {
       return ask<'check'>({ kind: 'check', files: bytes, options }, bytes)
     },
     recheck: (options: SamOptions) => ask<'recheck'>({ kind: 'recheck', options }),
+    needs: (query: string) => ask<'needs'>({ kind: 'needs', query }),
     async notice(file: File | null, pick: NoticePick | null) {
       const bytes = file ? await bytesOf([file]) : []
       return ask<'notice'>({ kind: 'notice', file: bytes[0] ?? null, pick }, bytes)
