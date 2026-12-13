@@ -319,6 +319,81 @@ describe('AC-13401.5: 다 알아듣지 못하면 숫자를 말하지 않는다',
   })
 })
 
+describe('AC-13401.9: 관리자가 모든 병원을 물음', () => {
+  const every = (metrics: Metric[], from: string, to = from) => ({ ...ask(ALL, metrics, from, to), every: true })
+  it.each<[string, Metric[], string, string?]>([
+    // 사용자가 운영 화면에 적은 글 그대로(2026-12-14)
+    ['12월 각 병원 신환수좀 알려줘', ['new'], '2026-12-01', '2026-12-13'],
+    ['12월 각병원 신환수', ['new'], '2026-12-01', '2026-12-13'],
+    ['어제 모든 병원 매출', ['revenue'], '2026-12-12'],
+    ['어제 전체 병원 환자 몇 명', ['visits'], '2026-12-12'],
+    ['전 병원 어제 매출 얼마야', ['revenue'], '2026-12-12'],
+    ['병원별 어제 매출', ['revenue'], '2026-12-12'],
+    ['병원별로 지난달 신환 몇 명', ['new'], '2026-11-01', '2026-11-30'],
+    ['지난달 병원마다 환자 몇 명 왔어', ['visits'], '2026-11-01', '2026-11-30'],
+    ['각 의원의 어제 환자수랑 매출', ['visits', 'revenue'], '2026-12-12'],
+    ['의원별 어제 재진', ['returning'], '2026-12-12'],
+  ])('AC-13401.9: %s', (text, metrics, from, to) => {
+    expect(admin(text)).toEqual(every(metrics, from, to))
+  })
+
+  it('AC-13401.9: 서른 곳까지이고 넘으면 되묻는다. 날짜가 없으면 언제인지 묻는다', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i): AskHospital => ({ id: `h${i}`, name: `지어낸${i}의원`, mine: i === 0 }))
+    expect(admin('어제 각 병원 신환 몇 명', many(30))).toMatchObject({ kind: 'ask', every: true, hospitals: { length: 30 } })
+    expect(admin('어제 각 병원 신환 몇 명', many(31))).toEqual(WHICH)
+    expect(admin('각 병원 매출 알려줘')).toEqual(WHEN)
+  })
+
+  it('AC-13401.9: 병원 이름이나 모르는 말을 함께 적었으면 모두로 보지 않는다', () => {
+    expect(admin('물금 병원별 어제 매출')).toMatchObject({ kind: 'say' })
+    expect(admin('병원별 어제 도수 몇 명')).toMatchObject({ kind: 'say' })
+    const corner: AskHospital = { id: 'e', name: '삼각의원', mine: false }
+    expect(admin('삼각의원 어제 매출', [...ALL, corner])).toEqual(ask([corner], ['revenue'], '2026-12-12'))
+    expect(admin('각 병원 어제 물리치료실 환자 몇 명')).toEqual(cannot('‘물리치료실’은'))
+  })
+
+  it('AC-13401.5: 원장 계정은 자기 병원으로 바꿔 답하지 않는다', () => {
+    expect(owner('12월 각 병원 신환수좀 알려줘')).toEqual(cannot('‘각 병원’은'))
+    expect(owner('지난달 병원마다 환자 몇 명 왔어')).toEqual(cannot('‘병원마다’는'))
+  })
+})
+
+// 정해 둔 오타 목록에 없는 글. 2026-12-14 사용자 "오타나도 알아듣게해"
+describe('AC-13401.10: 처음 보는 오타도 고쳐 읽고 무엇으로 보았는지 남긴다', () => {
+  const heard = (...pairs: [string, string][]) => ({ heard: pairs.map(([from, to]) => ({ from, to })) })
+  it.each<[string, Metric[], string, string, [string, string][]]>([
+    ['어제 신한 몇 명', ['new'], '2026-12-12', '2026-12-12', [['신한', '신환']]],
+    ['어제 매충 얼마야', ['revenue'], '2026-12-12', '2026-12-12', [['매충', '매출']]],
+    ['지난댤 환자 몇 명 왔어', ['visits'], '2026-11-01', '2026-11-30', [['지난댤', '지난달']]],
+    ['어제 환쟈 몇 명 왔어', ['visits'], '2026-12-12', '2026-12-12', [['환쟈', '환자']]],
+    ['12월 3일 신완 몇 명', ['new'], '2026-12-03', '2026-12-03', [['신완', '신환']]],
+    ['어쟤 신한 몇 명', ['new'], '2026-12-12', '2026-12-12', [['어쟤', '어제'], ['신한', '신환']]],
+  ])('AC-13401.10: %s', (text, metrics, from, to, pairs) => {
+    expect(owner(text)).toEqual({ ...ask([MINE], metrics, from, to), ...heard(...pairs) })
+  })
+
+  it('AC-13401.10: 병원 이름과 병원 묶음 말의 오타', () => {
+    expect(admin('12월 3일 하이튼튠 환자 몇 명')).toEqual({ ...ask([A], ['visits'], '2026-12-03'), ...heard(['하이튼튠', '하이튼튼']) })
+    expect(admin('물금바룬 어제 매출')).toEqual({ ...ask([B], ['revenue'], '2026-12-12'), ...heard(['물금바룬', '물금바른']) })
+    expect(admin('12월 각 병언 신환수좀 알려줘')).toMatchObject({ kind: 'ask', every: true, metrics: ['new'], hospitals: { length: 4 } })
+  })
+
+  it('AC-13401.10: 한/영을 바꾸지 않고 친 글', () => {
+    expect(owner('djwp tlsghks auc aud')).toEqual({ ...ask([MINE], ['new'], '2026-12-12'), ...heard(['', '어제 신환 몇 명']) })
+    expect(owner('wlsksekf aocnf djfakdi?')).toEqual({ ...ask([MINE], ['revenue'], '2026-11-01', '2026-11-30'), ...heard(['', '지난달 매출 얼마야?']) })
+  })
+
+  it('AC-13401.10: 그대로 알아들은 글에는 고친 말을 붙이지 않는다', () => {
+    for (const text of ['어제 신환 몇 명', '어재 환자 몆 명 왓어', '지난달 메출']) expect(owner(text)).not.toHaveProperty('heard')
+  })
+
+  it('AC-13401.10: 고쳐 읽어도 다 알아듣지 못하면 처음 읽은 그대로다', () => {
+    expect(owner('어제 신한 도수 몇 명')).toEqual(cannot('‘신한 도수’는'))
+    expect(owner('어제 대진 몇 명')).toEqual(cannot('‘대진’은'))
+    for (const text of ['신한 오면 어떻게 접수해요', '매일 환자 몇 명까지 받아요', '언제 매출 마감해요', 'MRI 예약 어떻게 해요', 'hello', '환불은 어떻게 해요', '독감 주사 얼마', '내일 환자 예약 어떻게 바꿔요', 'gksrmf eho']) expect(owner(text), text).toBeNull()
+  })
+})
+
 // 날짜 · 무엇 · 묻는 말에 붙여 적어도 모르는 말은 사라지지 않는다
 describe('AC-13401.5: 모르는 말은 어디에 붙여 적어도 숫자를 말하지 않는다', () => {
   const WORDS =

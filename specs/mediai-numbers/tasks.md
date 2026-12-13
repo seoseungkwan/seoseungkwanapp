@@ -26,6 +26,14 @@
 - Tests: src/components/mediai/AskView.test.tsx, src/components/mediai/MediaiScreen.test.tsx, src/app/(app)/mediai/page.test.tsx
 - TDD: required
 
+## TASK-5: 모든 병원을 한 번에 · 오타 고쳐 읽기
+- Phase: 4
+- AC: AC-13401.5, AC-13401.9, AC-13401.10, AC-13403.5, AC-13403.6
+- REQ: REQ-13401, REQ-13403
+- Files: src/lib/mediai/numbers/typos.ts, src/lib/mediai/numbers/typos.test.ts, src/lib/mediai/numbers/types.ts, src/lib/mediai/numbers/read.ts, src/lib/mediai/numbers/read.test.ts, src/lib/mediai/numbers/tell.ts, src/lib/mediai/numbers/tell.test.ts
+- Tests: src/lib/mediai/numbers/typos.test.ts, src/lib/mediai/numbers/read.test.ts, src/lib/mediai/numbers/tell.test.ts
+- TDD: required
+
 ## TASK-4: 100문항 시험 뒤 고침
 - Phase: 4
 - AC: AC-13401.2, AC-13401.4, AC-13401.5, AC-13401.6, AC-13401.8, AC-13402.2, AC-13404.3

@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mediai-numbers",
-  "approved_at": "2026-12-13T10:03:35Z",
+  "approved_at": "2026-12-13T23:13:32Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "d977b19d851e147a1dd8bfee0f4b39a2d3aa5534956e49940f25430c122c9fda",
+  "spec_sha256": "c694bd4cb48561c9c47e897d61d97fbbc01983c34bea15771d61ba491b461214",
   "scope": [
     "docs/ADR.md",
     "docs/ARCHITECTURE.md",
@@ -26,6 +26,8 @@
     "src/lib/mediai/numbers/tell.test.ts",
     "src/lib/mediai/numbers/tell.ts",
     "src/lib/mediai/numbers/types.ts",
+    "src/lib/mediai/numbers/typos.test.ts",
+    "src/lib/mediai/numbers/typos.ts",
     "src/lib/storage/mediaiNumbers.test.ts",
     "src/lib/storage/mediaiNumbers.ts",
     "src/types/errors.ts"
