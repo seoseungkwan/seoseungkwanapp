@@ -164,6 +164,24 @@ describe('청구 파일 점검', () => {
     expect(hit.message).not.toMatch(/수술|월경통/)
   })
 
+  it('AC-13006.1 프레가발린 · 가바펜틴은 고시 목록의 상병만 맞는 것으로 본다. 신경뿌리병증 · 좌골신경통 · 상세불명 신경통은 걸린다', () => {
+    const formCode = (name: RegExp, form: string) => Object.entries(tables.drugInfo.map).find(([, info]) => name.test(String(info[2])) && String(info[1]).endsWith(form))![0]
+    const caught = (code: string, dx: string) => check([person({ out: [{ code }], dx: [[dx, '1']] })]).groups.map((item) => item.id).find((id) => /^drug:(pre)?gaba/.test(id)) ?? ''
+    const capsule = formCode(/^pregabalin 75mg$/i, 'ACH')
+    const slow = formCode(/^pregabalin 75mg$/i, 'ATR')
+    const gaba = formCode(/^gabapentin 0\.3g$/i, 'ACH')
+    for (const bad of ['M5416', 'M501', 'M511', 'M4726', 'M5436', 'M5446', 'M7929', 'G560', 'M5456', 'M4806']) {
+      expect(caught(capsule, bad), bad).toBe('drug:pregabalin')
+      expect(caught(slow, bad), bad).toBe('drug:pregabalin_cr')
+      expect(caught(gaba, bad), bad).toBe('drug:gabapentin')
+    }
+    for (const ok of ['G530', 'G632', 'E1141', 'M961', 'G905', 'S341', 'T913', 'C509', 'G409']) expect([caught(capsule, ok), caught(gaba, ok)], ok).toEqual(['', ''])
+    // 섬유근통은 일반 캡슐만 급여다
+    expect([caught(capsule, 'M7979'), caught(slow, 'M7979'), caught(gaba, 'M7979')]).toEqual(['', 'drug:pregabalin_cr', 'drug:gabapentin'])
+    // 서방정은 당뇨병성 · 대상포진 뒤 신경통 둘뿐이다
+    expect(['G530', 'G632', 'M961', 'G905'].map((dx) => caught(slow, dx))).toEqual(['', '', 'drug:pregabalin_cr', 'drug:pregabalin_cr'])
+  })
+
   it('AC-13006.1 전액 본인부담으로 낸 원외처방은 걸지 않는다', () => {
     const code = drugCode(/^celecoxib 0\.2g$/i)
     const result = check([person({ out: [{ code, pay: 'U' }], dx: [['M5456', '1']] }), person({ out: [{ code }], dx: [['M5456', '1']] })])

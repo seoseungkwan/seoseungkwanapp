@@ -130,7 +130,11 @@ export function samNeeds(tables: Tables, car = false) {
   const rules = tables.rules.rules.map(ruleNeed).filter((item) => item !== null)
   // 고시로 바뀐 규칙은 같은 번호가 여러 판이다. 뒤의 것이 새 판이다
   const byRule = new Map(rules.map(({ need }) => [need.id.slice(5), need]))
-  const ingredientOf = (code: string) => (Object.hasOwn(tables.drugInfo.map, code) ? String(tables.drugInfo.map[code][2] ?? '') : '')
+  /** 프레가발린은 이름이 같아도 서방정(주성분코드 끝 ATR)의 급여기준이 더 좁아 이름 뒤에 적어 가른다 */
+  const ingredientOf = (code: string) => {
+    const [, form, name] = Object.hasOwn(tables.drugInfo.map, code) ? tables.drugInfo.map[code].map((item) => String(item ?? '')) : ['', '', '']
+    return /^pregabalin /i.test(name) && form.endsWith('ATR') ? `${name} 서방` : name
+  }
   return {
     /** 명세서의 처방 하나가 어긋났는가 */
     miss(code: string, dx: readonly SamDx[]): NeedMiss | null {
