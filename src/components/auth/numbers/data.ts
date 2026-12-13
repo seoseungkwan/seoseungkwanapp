@@ -1,6 +1,9 @@
+import { monthRange } from '@/lib/analytics/dates'
+
 // 로그인 오른쪽 '숫자로 보는 우리 의원' 예시 자료 (login-numbers REQ-9803 AC-9803.2, design.md '파일').
 // 값은 승인 시안 docs/mockups/login-numbers/index.html 그대로다. 숫자는 모두 가상의 예시이고 실제 의원 자료를 읽지 않는다.
-// 화면 글(증감 칩·비교 문장·붐비는 시간)은 이 값에서 만든다. 장 이름과 시간 상수도 여기 둔다
+// 화면 글(증감 칩·비교 문장·붐비는 시간)은 이 값에서 만든다. 장 이름과 시간 상수도 여기 둔다.
+// login-report(REQ-13103·REQ-13104): 첫 장 문장과 원장님 보고 예시의 글도 같은 값에서 만든다
 
 export const SLIDE_NAMES = ['내원 환자', '신환과 재진', '매출', '처방 비중', '붐비는 시간', '재방문'] as const
 
@@ -10,6 +13,13 @@ export const SLIDE_MS = 4000
 export const COUNT_MS = 700
 /** 나간 장의 ln-out을 떼는 때(ms) — 왼쪽으로 빠지는 움직임(2판 400ms)이 끝난 뒤 */
 export const OUT_MS = 450
+
+/** 예시 자료의 달. 달 이름·보고 기간은 여기서 나온다 */
+export const EXAMPLE_MONTH = '2026-11'
+/** '2026년 11월' */
+export const PERIOD = `${Number(EXAMPLE_MONTH.slice(0, 4))}년 ${Number(EXAMPLE_MONTH.slice(5))}월`
+/** 장마다·보고서마다 붙이는 표시 (login-report AC-13103.2) */
+export const EXAMPLE_LABEL = '예시 데이터'
 
 /** 세 자리마다 쉼표 */
 export const fmt = (n: number) => n.toLocaleString('ko-KR')
@@ -102,4 +112,60 @@ export function deltaChip(now: number, prev: number): Chip {
 export function pointChip(now: number, prev: number): Chip {
   const up = now >= prev
   return { text: `${up ? '▲' : '▼'} ${oneDecimal(Math.abs(now - prev))}%p`, up }
+}
+
+// ── 부호 붙은 차이 글(login-report AC-13103.3): 오르거나 같으면 +, 내리면 −(앱 보고서와 같은 U+2212)
+const signed = (now: number, prev: number, size: string) => `${now >= prev ? '+' : '\u2212'}${size}`
+
+/** '+87명' */
+export const signedCount = (now: number, prev: number) => signed(now, prev, `${fmt(Math.abs(now - prev))}명`)
+/** '+7.3%' */
+export const signedRate = (now: number, prev: number) => signed(now, prev, `${oneDecimal((Math.abs(now - prev) / prev) * 100)}%`)
+/** '+2.1%p' */
+export const signedPoint = (now: number, prev: number) => signed(now, prev, `${oneDecimal(Math.abs(now - prev))}%p`)
+
+/** 1장 문장 — '이번 달, 87명이 더 찾았어요.' */
+export const visitHeadline = (now: number, prev: number) => `이번 달, ${fmt(Math.abs(now - prev))}명이 ${now >= prev ? '더' : '덜'} 찾았어요.`
+
+// ── 원장님 보고 예시(login-report REQ-13104). 통계 장과 같은 값에서 글을 만든다. 있는 숫자만 말하고 까닭은 짐작하지 않는다
+type TwoMonths = { now: number; prev: number }
+export type ReportSource = { visits: TwoMonths; newPatients: TwoMonths; revisit: TwoMonths }
+export type ReportRow = { name: string; prev: string; now: string; change: string; up: boolean }
+export type DirectorReportText = { title: string; period: string; months: [string, string]; summary: string[]; rows: ReportRow[]; point: string }
+
+const EXAMPLE_SOURCE: ReportSource = {
+  visits: { now: VISITS[11], prev: VISITS[10] },
+  newPatients: { now: NEW_PATIENTS[5], prev: NEW_PATIENTS[4] },
+  revisit: REVISIT,
+}
+
+const people = (n: number) => `${fmt(n)}명`
+const percent = (rate: number) => `${oneDecimal(rate)}%`
+const dayText = (ymd: string) => `${Number(ymd.slice(5, 7))}월 ${Number(ymd.slice(8, 10))}일`
+
+export function directorReport({ visits, newPatients, revisit }: ReportSource = EXAMPLE_SOURCE): DirectorReportText {
+  const [prevMonth, nowMonth] = [VISIT_MONTHS[10], VISIT_MONTHS[11]]
+  const { from, to } = monthRange(EXAMPLE_MONTH)
+  const visitsUp = visits.now >= visits.prev
+  const newUp = newPatients.now >= newPatients.prev
+  const revisitUp = revisit.now >= revisit.prev
+  const newDiff = people(Math.abs(newPatients.now - newPatients.prev))
+  return {
+    title: `${PERIOD} 의원 운영 보고`,
+    period: `${from.slice(0, 4)}년 ${dayText(from)} – ${dayText(to)}`,
+    months: [prevMonth, nowMonth],
+    summary: [
+      `${nowMonth} 내원 환자는 ${people(visits.now)}으로 전월보다 ${people(Math.abs(visits.now - visits.prev))} ${visitsUp ? '늘었습니다' : '줄었습니다'}.`,
+      `한 달 내 재방문율은 ${percent(revisit.now)}로 전월보다 ${oneDecimal(Math.abs(revisit.now - revisit.prev))}%p ${revisitUp ? '높아졌습니다' : '낮아졌습니다'}.`,
+    ],
+    rows: [
+      { name: '내원 환자', prev: people(visits.prev), now: people(visits.now), change: signedCount(visits.now, visits.prev), up: visitsUp },
+      { name: '신환', prev: people(newPatients.prev), now: people(newPatients.now), change: signedCount(newPatients.now, newPatients.prev), up: newUp },
+      { name: '한 달 내 재방문율', prev: percent(revisit.prev), now: percent(revisit.now), change: signedPoint(revisit.now, revisit.prev), up: revisitUp },
+    ],
+    point:
+      visitsUp === newUp
+        ? `전체 내원이 ${visitsUp ? '늘었고' : '줄었고'} 신환도 ${newDiff} ${newUp ? '늘었습니다' : '줄었습니다'}.`
+        : `전체 내원은 ${visitsUp ? '늘었지만' : '줄었지만'} 신환은 ${newDiff} ${newUp ? '늘었습니다' : '줄었습니다'}.`,
+  }
 }
