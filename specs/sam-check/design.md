@@ -13,6 +13,7 @@
 - `lib/precheck/sam/pairs.ts`: 병원 짝과 깎인 처방.
 - `lib/precheck/sam/sites.ts`: 부위 맞춤표(`SITE_PAIRS`: 부목 · 석고붕대 · 엑스레이 · 견인)와 상병 앞자리 → 부위.
 - `lib/precheck/sam/dxNeeds.json`: 약 상병표(성분 정규식 · 쓰임 · 상병 앞자리 · 고시 · 허가사항 주소)와 상병 이름(통계청 분류 이름). 공개 자료만 담는다.
+- `lib/precheck/sam/exams.ts`: 검사 · 영상 표(`EXAMS`: 처방 코드 앞자리 · 이름 · 쓰임 · 상병 앞자리 · 보여 줄 상병 · 고시)와 고시 근거(`GOSI`: 번호 · 시행일 · 심평원 책 PDF의 쪽 주소). 척추 · 팔다리 영상은 `sites.ts`의 짝으로 두고 근거만 빌린다. `soft` = 고시에 상병이 없어 '참고'로 낮추는 것, 상병 앞자리가 비면 상병을 보지 않는 검사. 이름도 이 표에서 나와 규칙표의 MRI 규칙(MR-03 · 05 · 06 · 07)이 이름으로 함께 돈다.
 - `lib/precheck/sam/needs.ts` `samNeeds(tables, car)`: 처방마다 있어야 할 상병(`SamNeed`) 한 곳. 급여기준(점검 규칙 `required_dx` · `dx_site_match`) · 허가사항(약 상병표) · 부위 맞춤 · 갈래 맞춤을 합쳐 점검 · 파일의 처방 목록 · 찾기가 같이 쓴다.
 - `lib/precheck/sam/check.ts` `checkSam(files, tables, settings, sam): SamResult`. 기존 `runRules`를 그대로 부른 뒤 짝 · 깎인 처방을 더하고 묶고 줄 세운다.
 - `lib/precheck/sam/notice.ts` `readNotice(bytes, pick?, claims)`: `xlsx`로 첫 자료 시트를 읽어 머리글을 찾는다.

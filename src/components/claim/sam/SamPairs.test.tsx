@@ -65,6 +65,22 @@ describe('처방별 상병', () => {
     expect((screen.getByLabelText('처방 코드') as HTMLInputElement).value).toBe('D0113004Z')
   })
 
+  it("AC-13006.11: 상병을 보지 않는 검사는 까닭을 보이고 '아직 안 정해진 처방'과 정해진 수에 넣지 않는다", async () => {
+    const user = userEvent.setup()
+    const general = need({ id: 'kind:lab-general', name: '일반혈액 검사', kind: '검사', use: '여러 병에 두루 쓰는 검사라 상병을 보지 않아요', dx: [], from: '갈래' })
+    const seen = [...SEEN, { code: 'D0002014Z', name: '일반혈액 검사', n: 1, needs: [general] }]
+    render(<SamPairs sam={make({ result: { seen } as unknown as SamResult, needs: { query: '', list: [general] } })} />)
+    const file = region('올린 파일에 나온 처방')
+    expect(file.getByText(/4가지 가운데 2가지/)).toBeTruthy()
+    expect(file.getByText(/1가지는 상병을 보지 않는 처방/)).toBeTruthy()
+    expect(file.getByText(general.use)).toBeTruthy()
+    await user.click(file.getByRole('button', { name: '아직 안 정해진 처방' }))
+    expect(file.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['D0113004Z'])
+    const found = region('처방별 상병 찾기')
+    expect(found.getByText('상병을 보지 않아요')).toBeTruthy()
+    expect(found.queryByText('시술한 부위와 같은 부위의 상병')).toBeNull()
+  })
+
   it('AC-13006.7: 파일을 올리기 전에는 올린 파일 칸이 없다', () => {
     render(<SamPairs sam={make()} />)
     expect(screen.queryByRole('region', { name: '올린 파일에 나온 처방' })).toBeNull()
