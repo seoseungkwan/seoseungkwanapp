@@ -8,7 +8,8 @@ import { SamNotice } from './SamNotice'
 import { SamPairs } from './SamPairs'
 import { useSam } from './useSam'
 
-// SAM점검(specs/sam-check REQ-13005): 심평원에 보내기 전 청구 파일을 이 브라우저 안에서 점검한다. 도우미 · 확장이 필요 없다.
+// SAM점검(specs/sam-check REQ-13005): 심평원에 보내기 전 청구 파일을 이 브라우저 안에서 점검한다.
+// 도우미가 있으면 이 컴퓨터의 청구 파일을 찾아 주고(REQ-13007), 없으면 파일을 올린다.
 // 상태는 useSam이 쥐어 안쪽 단추를 오가도 결과가 남는다(AC-13005.7). PC 화면만(폰 전용 모양 없음)
 
 type View = 'files' | 'notice' | 'pairs'

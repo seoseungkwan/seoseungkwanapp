@@ -46,7 +46,7 @@
 | 청구 사전점검 | `claim.dates`, `claim.month`, `claim.memos` | 날짜별 진료 수·메모 수 / 증상 글·상병(주·부·배제)·처방(수량·급여구분) / 12개월 처방·청구메모 이력 / 상병 추세 / 처방 목록·LA 코드 | 통계 화면 83·83D·47 + `OcmInf.OcmBilCmt`, `OdrInf`, `OicInf`(`OicElcCod`·`OicIcdPri`·`OicIcdNam`), `SeeMst`(`SeeCodTyp`·`SeeCodDiv`·`SeeItmCod`) | 필수 |
 | 청구 메모를 비트에 넣기 | `bit.input`(**쓰기**) | 비트 차트 화면에 메모를 넣음 | 비트 차트 화면 자동 조작(`Input/*`, `Precheck.Windows/UChartAutomation.cs`) | 있으면 좋음(가장 어려움) |
 
-참고: `sam.latest`는 명령 표에만 있고 도우미에는 아직 처리기가 없다.
+참고: `sam.latest`는 비트와 상관없이 심평원 송신 프로그램 폴더의 청구 파일을 찾고 읽는다(`specs/sam-check` REQ-13007, 도우미 0.24.0부터).
 
 ## 3. 공통 모양 — 새 EMR 읽기가 채울 곳
 

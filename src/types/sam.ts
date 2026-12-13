@@ -92,11 +92,21 @@ export type NoticeResult =
   | { state: 'ok'; rows: NoticeRow[]; lines: number; amt: number }
   | { state: 'pick'; sheet: number; header: number; heads: string[]; found: NoticeCols }
 
+// ── 도우미가 찾은 청구 파일 ─────────────
+/** id = 도우미가 준 번호(주소 아님), place: 안 보냄 · 보냄 · 보관됨, month = 진료한 달 YYYYMM, at = 만든 때(YYYY-MM-DDTHH:mm). month · claims는 못 읽으면 null */
+export type SamFound = { id: string; place: 'new' | 'sent' | 'kept'; kind: SamKind; month: string | null; claims: number | null; at: string }
+/** found = 송신 프로그램 폴더가 있나. locked = 원본 없이 잠긴 전송본만 남은 파일의 만든 때 */
+export type SamFolderView = { found: boolean; files: SamFound[]; locked: string[] }
+
 // ── 화면 ↔ Worker ─────────────
 /** 점검할 때 쓰는 설정. settings · updates는 청구메모와 같은 점검 규칙 설정이고 환자 정보가 아니다 */
 export type SamOptions = { settings: RuleSettings; updates: RuleUpdate[]; sam: SamSettings }
 export type SamAsk =
   | { kind: 'check'; files: ArrayBuffer[]; options: SamOptions }
+  /** 도우미가 통로로 준 목록. stream = 그 답의 번호(조각은 통로 포트로 온다) */
+  | { kind: 'folder'; stream: string }
+  /** 목록에서 고른 파일 점검. streams = 파일마다 그 답의 번호 */
+  | { kind: 'found'; streams: string[]; options: SamOptions }
   | { kind: 'recheck'; options: SamOptions }
   /** 처방별 상병 찾기. 처방 코드나 글(환자 값 아님) */
   | { kind: 'needs'; query: string }
@@ -106,6 +116,6 @@ export type SamAsk =
   | { kind: 'clear' }
 /** bad = 청구 파일이 아니어서 뺀 파일의 차례(0부터) */
 export type SamChecked = { result: SamResult; bad: number[] }
-export type SamAnswers = { check: SamChecked; recheck: SamChecked; needs: SamNeed[]; notice: NoticeResult; excel: ArrayBuffer; clear: null }
+export type SamAnswers = { check: SamChecked; folder: SamFolderView; found: SamChecked; recheck: SamChecked; needs: SamNeed[]; notice: NoticeResult; excel: ArrayBuffer; clear: null }
 export type SamRequest = SamAsk & { id: number }
 export type SamReply = { id: number } & ({ ok: true; value: SamAnswers[keyof SamAnswers] } | { ok: false; code: ErrorCode })

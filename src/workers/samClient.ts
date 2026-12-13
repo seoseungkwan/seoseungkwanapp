@@ -5,7 +5,7 @@ import type { NoticePick, SamAnswers, SamAsk, SamOptions, SamReply } from '@/typ
 // Worker는 처음 부를 때 만들고 화면을 떠날 때 닫는다(close). 멈추면 끝내고 다음에 새로 만든다
 
 const TIMEOUT_MS = 60_000
-const MAX_FILES = 12
+export const MAX_FILES = 12
 const MAX_BYTES = 32 * 1024 * 1024
 
 export class SamError extends Error {
@@ -81,6 +81,10 @@ export function createSamClient(create: () => Worker = createSamWorker) {
       const bytes = await bytesOf(files)
       return ask<'check'>({ kind: 'check', files: bytes, options }, bytes)
     },
+    /** 통로에 붙일 Worker(도우미 조각은 화면을 거치지 않고 여기로 간다). 일을 시키는 Worker와 같다 */
+    handle: open,
+    folder: (stream: string) => ask<'folder'>({ kind: 'folder', stream }),
+    checkFound: (streams: string[], options: SamOptions) => ask<'found'>({ kind: 'found', streams, options }),
     recheck: (options: SamOptions) => ask<'recheck'>({ kind: 'recheck', options }),
     needs: (query: string) => ask<'needs'>({ kind: 'needs', query }),
     async notice(file: File | null, pick: NoticePick | null) {

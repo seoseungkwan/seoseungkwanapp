@@ -930,6 +930,10 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '점검을 끝내지 못했어요',
     fix: '파일을 다시 골라 주세요. 계속되면 이 화면을 새로 고친(F5) 뒤 해 주세요.',
   },
+  'E-SAM-GONE': {
+    what: '고른 파일이 그 자리에 없어요',
+    fix: '[다시 찾기]를 눌러 새 목록에서 골라 주세요. 심평원에 보내고 나면 파일 자리가 바뀌어요.',
+  },
   'E-SAM-NOTICE': {
     what: '통보서를 읽지 못했어요',
     fix: '요양기관업무포털에서 받은 심사 결과를 엑셀이나 CSV로 저장해 올려 주세요.',

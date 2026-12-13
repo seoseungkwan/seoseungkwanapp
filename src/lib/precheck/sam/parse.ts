@@ -6,7 +6,7 @@ import type { SamClaim, SamDx, SamFile, SamKind } from '@/types/sam'
 // 그 자리 뒤에 주민번호가 없으면 '이름 20바이트 + 숫자 13자리' 모양으로 찾는다.
 // 주민번호는 같은 이름의 다른 사람을 가르는 데만 쓴다(who, 밖으로 내보내지 않음)
 
-const KINDS: Record<string, SamKind> = { H010: '건강보험', H011: '의료급여', C010: '자동차보험' }
+export const KINDS: Record<string, SamKind> = { H010: '건강보험', H011: '의료급여', C010: '자동차보험' }
 const POS: Record<string, SamDx['pos']> = { B1: '주', B2: '부', B3: '배제' }
 /** 사람 줄에서 수진자 이름이 시작하는 자리(20바이트). 바로 뒤 13바이트가 주민번호다 */
 const NAME_AT: Record<SamKind, number> = { 건강보험: 105, 의료급여: 105, 자동차보험: 99 }

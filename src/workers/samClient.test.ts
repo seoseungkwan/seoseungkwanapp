@@ -42,6 +42,17 @@ describe('SAM점검 Worker 입구', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('AC-13007.5: 통로에 넘길 Worker는 일을 시키는 그 Worker고, 화면은 스트림 번호만 건넨다', async () => {
+    const { worker, sent, make } = fakeWorker((request) => ({ id: request.id, ok: true, value: null }))
+    const create = vi.fn(make)
+    const client = createSamClient(create)
+    expect(client.handle()).toBe(worker)
+    await client.folder('s1')
+    await client.checkFound(['s2', 's3'], OPTIONS)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(sent.map((item) => item.request)).toEqual([{ id: 1, kind: 'folder', stream: 's1' }, { id: 2, kind: 'found', streams: ['s2', 's3'], options: OPTIONS }])
+  })
+
   it('AC-13005.9: 실패는 번호만이다. 겹쳐 불러도 제 답을 받는다', async () => {
     const { make } = fakeWorker((request) => (request.kind === 'excel' ? { id: request.id, ok: false, code: 'E-SAM-FAILED' } : { id: request.id, ok: true, value: null }))
     const client = createSamClient(make)

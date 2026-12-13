@@ -67,6 +67,12 @@ describe('부위가 이름에 있는 처방의 부위 맞춤', () => {
       expect([look(code, ok), look(code, bad)], `${code} ${ok} ${bad}`).toEqual(['맞음', '알림'])
   })
 
+  it('AC-13006.2 허리 통증이라도 부위 번호가 등과 허리(5) · 여러 곳(0)이면 흉추 촬영에도 맞는다', () => {
+    for (const ok of ['M5455', 'M5450', 'M5445', 'M5435']) expect([look('G4302', ok), look('G4504', ok)], ok).toEqual(['맞음', '맞음'])
+    expect(look('G4104', 'M5455')).toBe('알림')
+    expect(look('G4302', 'M5456')).toBe('알림')
+  })
+
   it('AC-13006.2 팔다리 관절 병은 부위 번호가 없어도 척추 처방의 상병이 아니다', () => {
     expect(look('G4302', 'M1990')).toBe('알림')
     expect(look('G4302', 'M6260')).toBe('참고')
