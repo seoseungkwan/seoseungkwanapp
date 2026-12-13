@@ -114,6 +114,11 @@ describe('함께 달라진 것 빼기', () => {
 })
 
 describe('겹친 일', () => {
+  it('AC-13218.4: 남은 차이가 ‘거의 차이가 없어요’이면 금액으로 바꾸지 않아 추정에 쌓이지 않는다', () => {
+    const outcome = run(task(), clinic('c1', { fresh: 11 }), others(3, 11))
+    expect(done(outcome).effect).toMatchObject({ why: expect.stringMatching(/거의 차이가 없어/) })
+    expect(ledgerOf([{ task: task(), outcome }], [], '2026-12-12').months.every((m) => m.estimateSum === 0)).toBe(true)
+  })
   it('AC-13218.3: 공휴일·휴진·원장님 휴무·원장님 바뀜·같은 창의 다른 과제를 알린다', () => {
     const facts = makeFacts({ closedDates: ['2026-11-03', '2026-11-04'], offs: [{ day: '2026-11-10', doctorId: 'd1', part: null }, { day: '2026-11-11', doctorId: 'd1', part: 'am' }] })
     const doc = (name: string) => ({ name, key: `d:${name}`, days: 20 })

@@ -66,8 +66,8 @@ export function FlowPanel({ input, range, same, long, onRetry }: Props) {
         <Empty title="이 기간에 그릴 숫자가 없어요" text="기간을 더 최근으로 바꾸면 보여요." />
       ) : look === 'chart' ? (
         <div className="grid grid-cols-2 gap-x-8 gap-y-5">
-          {chart(`${lead}매출`, 'revenue')}
-          {chart(`${lead}내원`, 'visits')}
+          {chart(`${lead}매출(만 원)`, 'revenue')}
+          {chart(`${lead}내원(명)`, 'visits')}
         </div>
       ) : (
         <DataTable

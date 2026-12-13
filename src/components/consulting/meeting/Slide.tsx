@@ -22,7 +22,10 @@ export function MonthBars({ title, months, values, unit }: { title: string; mont
   if (values.every((v) => v === null)) return <p className="text-small text-st-ink-2">{title}은 달마다 저장된 숫자가 없어요.</p>
   return (
     <div className="min-w-0">
-      <h3 className="text-small font-medium text-st-ink-2">{title}</h3>
+      <h3 className="text-small font-medium text-st-ink-2">
+        {title}
+        {unit === '만원' ? <span className="text-st-muted"> (만 원)</span> : null}
+      </h3>
       <Viz viz={{ kind: 'bars', labels: months.map((m) => `${Number(m.slice(5))}월`), values: [...values], unit, partialLast: false }} size="M" ctx={PLAIN} mode="stats" readOnly />
     </div>
   )

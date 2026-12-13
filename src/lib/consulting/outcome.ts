@@ -273,7 +273,7 @@ export function outcomeOf({ task, input, others = [], tasks = [] }: { task: Cons
     state: 'done', metric, windows, before: side({ value: a.value, days: a.days }), after: side({ value: b.value, days: b.days }), change,
     peers, peersWhy: peers ? null : `같은 때를 견줄 수 있는 다른 의원이 ${changes.length}곳이에요(${MIN_OTHERS}곳은 있어야 해요)`,
     lastYear, lastYearWhy: lastYear ? null : '작년 같은 때 숫자가 없거나 모자라요',
-    net, progress: progressOf(task, metric, a.value, b.value, sumBefore), effect: effectOf(metric, net.value, a.value, sumBefore), overlaps: overlapsOf(task, input, windows, tasks), notes,
+    net, progress: progressOf(task, metric, a.value, b.value, sumBefore), effect: isSmall(metric, net.value) ? { why: '거의 차이가 없어 금액으로 바꾸지 않았어요' } : effectOf(metric, net.value, a.value, sumBefore), overlaps: overlapsOf(task, input, windows, tasks), notes,
   }
   return { ...done, sentences: sentencesOf(done) }
 }

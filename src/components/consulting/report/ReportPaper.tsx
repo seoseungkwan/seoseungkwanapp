@@ -77,7 +77,7 @@ function Trend({ trend }: { trend: NonNullable<ReportBody['trend']> }) {
   if (trend.filter((t) => t.revenue !== null).length < 2) return null
   return (
     <div data-board-card className="mt-5">
-      <h3 className="text-small font-medium text-st-ink-2">열두 달 매출</h3>
+      <h3 className="text-small font-medium text-st-ink-2">열두 달 매출(만 원)</h3>
       <Viz
         viz={{ kind: 'bars', labels: trend.map((t) => `${Number(t.month.slice(5))}월`), values: trend.map((t) => (t.revenue === null ? null : Math.trunc(t.revenue / MAN))), unit: '만원', partialLast: false }}
         size="M"

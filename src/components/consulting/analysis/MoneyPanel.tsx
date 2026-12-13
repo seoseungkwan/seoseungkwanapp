@@ -50,7 +50,7 @@ export function MoneyPanel({ input }: { input: ClinicInput }) {
         <>
           <div className="mb-4 grid grid-cols-2 gap-x-8 gap-y-5">
             {chart('인건비율', rows.map((r) => r.ratio), '%')}
-            {chart('직원 1인당 매출', rows.map((r) => toMan(r.perStaff)), '만원')}
+            {chart('직원 1인당 매출(만 원)', rows.map((r) => toMan(r.perStaff)), '만원')}
           </div>
           <DataTable
             caption="달마다 사람과 돈"
