@@ -124,6 +124,6 @@ export type ErrorCode =
   | 'E-ERP-SETTINGS-READ' | 'E-ERP-SETTINGS-SAVE' | 'E-ERP-NO-BROWSER' | 'E-ERP-BUSY' | 'E-ERP-OPEN' | 'E-ERP-JOB'
   | 'E-CLOSING-FUTURE-DATE'
   // MediAi(specs/mediai design.md 6절): 질문 보내기 · 하루 한도 · 읽기 · 저장 · AI 컴퓨터 창 로그인 풀림
-  | 'E-MEDIAI-ASK' | 'E-MEDIAI-LIMIT' | 'E-MEDIAI-READ' | 'E-MEDIAI-SAVE' | 'E-MEDIAI-LOGIN'
+  | 'E-MEDIAI-ASK' | 'E-MEDIAI-LIMIT' | 'E-MEDIAI-READ' | 'E-MEDIAI-SAVE' | 'E-MEDIAI-LOGIN' | 'E-MEDIAI-NUMBERS'
 
 export type ErrorInfo = { what: string; fix: string }

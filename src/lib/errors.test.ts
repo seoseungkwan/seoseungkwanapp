@@ -259,6 +259,7 @@ const ALL_CODES = [
   'E-MEDIAI-READ',
   'E-MEDIAI-SAVE',
   'E-MEDIAI-LOGIN',
+  'E-MEDIAI-NUMBERS',
 ] as const satisfies readonly ErrorCode[]
 
 // '병원' 낱말 예외(AC-409.1): 명세가 글자를 정한 번호만. 데스크 메일 둘은 '병원 계정'·'다른 병원'이라고 말해야 뜻이 산다(desk-feedback design.md 표, AC-6304.3).
@@ -2592,16 +2593,17 @@ describe('AC-11403.5 ERP 마감 탭 오류 번호 일곱', () => {
   })
 })
 
-// MediAi(specs/mediai) 오류 번호 다섯. 글은 requirements.md '화면 글자' 그대로다
+// MediAi 오류 번호 여섯(specs/mediai 다섯 · specs/mediai-numbers 하나). 글은 requirements.md '화면 글자' 그대로다
 const MEDIAI = {
   'E-MEDIAI-ASK': { what: '물어보지 못했어요', fix: '인터넷 연결을 확인하고 다시 눌러 주세요.' },
   'E-MEDIAI-LIMIT': { what: '오늘은 더 물어볼 수 없어요', fix: '내일 다시 물어봐 주세요.' },
   'E-MEDIAI-READ': { what: '불러오지 못했어요', fix: '[다시 불러오기]를 눌러 주세요.' },
   'E-MEDIAI-SAVE': { what: '저장하지 못했어요', fix: '잠시 뒤 다시 눌러 주세요.' },
   'E-MEDIAI-LOGIN': { what: '로그인이 풀렸어요', fix: '바탕화면의 MediAi 켜기를 눌러 다시 로그인해 주세요. 로그인한 뒤 한 번 더 누르면 이어져요.' },
+  'E-MEDIAI-NUMBERS': { what: '숫자를 불러오지 못했어요', fix: '잠시 뒤 다시 물어봐 주세요.' },
 } as const satisfies Partial<Record<ErrorCode, { what: string; fix: string }>>
 
-describe('AC-13001.3 MediAi 오류 번호 다섯', () => {
+describe('AC-13001.3 · AC-13404.3 MediAi 오류 번호 여섯', () => {
   it.each(Object.keys(MEDIAI) as Array<keyof typeof MEDIAI>)('AC-13001.3: %s는 번호가 있고 글이 정해 둔 그대로다', (code) => {
     expect(isErrorCode(code), code).toBe(true)
     expect(ALL_CODES, code).toContain(code)
@@ -2612,9 +2614,11 @@ describe('AC-13001.3 MediAi 오류 번호 다섯', () => {
     const spec = readFileSync(join(process.cwd(), 'specs/mediai/requirements.md'), 'utf8')
     for (const code of ['E-MEDIAI-ASK', 'E-MEDIAI-LIMIT', 'E-MEDIAI-SAVE'] as const) expect(spec).toContain(`${MEDIAI[code].what}. ${MEDIAI[code].fix}`)
     for (const text of [`${MEDIAI['E-MEDIAI-READ'].what}.`, MEDIAI['E-MEDIAI-LOGIN'].what, MEDIAI['E-MEDIAI-LOGIN'].fix]) expect(spec).toContain(text)
+    const { what, fix } = MEDIAI['E-MEDIAI-NUMBERS']
+    expect(readFileSync(join(process.cwd(), 'specs/mediai-numbers/requirements.md'), 'utf8')).toContain(`${what}. ${fix}`)
   })
 
-  it('AC-13001.3: E-MEDIAI- 번호는 이 다섯뿐이고 번호 타입 ErrorCode에도 있다', () => {
+  it('AC-13001.3: E-MEDIAI- 번호는 이 여섯뿐이고 번호 타입 ErrorCode에도 있다', () => {
     expect(Object.keys(ERRORS).filter((code) => code.startsWith('E-MEDIAI-')).sort()).toEqual(Object.keys(MEDIAI).sort())
     const types = readFileSync(join(process.cwd(), 'src/types/errors.ts'), 'utf8')
     const union = types.slice(types.indexOf('export type ErrorCode ='), types.indexOf('export type ErrorInfo'))

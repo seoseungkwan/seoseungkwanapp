@@ -1041,6 +1041,11 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '로그인이 풀렸어요',
     fix: '바탕화면의 MediAi 켜기를 눌러 다시 로그인해 주세요. 로그인한 뒤 한 번 더 누르면 이어져요.',
   },
+  // 통계 묻기(specs/mediai-numbers requirements.md '화면 글자'). 이 화면에는 통계 탭의 [다시 읽기]가 없다
+  'E-MEDIAI-NUMBERS': {
+    what: '숫자를 불러오지 못했어요',
+    fix: '잠시 뒤 다시 물어봐 주세요.',
+  },
 }
 
 /**

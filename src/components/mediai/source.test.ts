@@ -46,8 +46,8 @@ describe('MediAi 탭 소스', () => {
     for (const rule of [HTML, NETWORK, STORAGE, CONSOLE]) expect(code(rel)).not.toMatch(rule)
   })
 
-  it('AC-13006.1: 서버에 닿는 길은 lib/storage/mediai 하나뿐이다', () => {
+  it('AC-13006.1 · AC-13404.1: 저장된 것에 닿는 길은 lib/storage의 메뉴얼 · 병원 숫자 둘뿐이다', () => {
     const reach = SOURCES.flatMap((rel) => importsOf(rel).filter((from) => /supabase|\/storage\/|\/api\//.test(from)))
-    expect([...new Set(reach)]).toEqual(['@/lib/storage/mediai'])
+    expect([...new Set(reach)].sort()).toEqual(['@/lib/storage/mediai', '@/lib/storage/mediaiNumbers'])
   })
 })

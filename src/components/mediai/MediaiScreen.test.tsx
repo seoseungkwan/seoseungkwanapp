@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listViewHospitals } from '@/lib/auth/adminView'
 import { ask, dropQuestion, isOn, listDocs, listLeft, listSections, MediaiError, readMine, topTitles } from '@/lib/storage/mediai'
 import { MediaiScreen } from './MediaiScreen'
 
@@ -17,6 +18,7 @@ vi.mock('@/lib/storage/mediai', async (importOriginal) => ({
   readMine: vi.fn(),
   dropQuestion: vi.fn(),
 }))
+vi.mock('@/lib/auth/adminView', () => ({ listViewHospitals: vi.fn() }))
 
 const ON = 'AI 컴퓨터가 켜져 있어요'
 const OFF = 'AI 컴퓨터가 꺼져 있어요'
@@ -25,7 +27,7 @@ const flush = () => act(async () => {})
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 async function show(isAdmin: boolean) {
-  const view = render(<MediaiScreen isAdmin={isAdmin} />)
+  const view = render(<MediaiScreen isAdmin={isAdmin} hospitalName="하이튼튼의원" />)
   await flush()
   return view
 }
@@ -38,6 +40,7 @@ beforeEach(() => {
   vi.mocked(listDocs).mockResolvedValue([])
   vi.mocked(listLeft).mockResolvedValue([])
   vi.mocked(dropQuestion).mockResolvedValue(undefined)
+  vi.mocked(listViewHospitals).mockResolvedValue([])
 })
 afterEach(() => {
   cleanup()
@@ -123,5 +126,23 @@ describe('AC-13006.1: 안 메뉴', () => {
     fireEvent.click(screen.getByRole('button', { name: '메뉴얼 관리' }))
     await flush()
     expect(look().filter((c) => narrow.test(c))).toEqual([])
+  })
+})
+
+describe('AC-13404.1: 병원 숫자 묻기', () => {
+  it('AC-13404.1: 자기 병원 이름을 물어보기로 넘겨, 다른 병원을 적은 원장에게 자기 병원 숫자를 말하지 않는다', async () => {
+    await show(false)
+    const box = screen.getByRole('textbox', { name: '질문' }) as HTMLInputElement
+    const askFor = async (text: string) => {
+      fireEvent.change(box, { target: { value: text } })
+      fireEvent.submit(box.form!)
+      await flush()
+    }
+    await askFor('하이튼튼 환자 몇 명 왔어')
+    expect(screen.getByText(/^언제인지 함께 적어 다시 물어봐 주세요\./)).toBeTruthy()
+    await askFor('물금 어제 환자 몇 명 왔어')
+    expect(screen.getByText(/^‘물금’은 아직 답하지 못해요\./)).toBeTruthy()
+    expect(listViewHospitals).not.toHaveBeenCalled()
+    expect(ask).not.toHaveBeenCalled()
   })
 })
