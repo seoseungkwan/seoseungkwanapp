@@ -11,9 +11,12 @@ const OPTIONS = { temperature: 0, num_ctx: 4096, num_predict: 300 }
 /** 답 모양을 로컬 AI가 어기지 못하게 묶는다(prompt.ts readReply와 같은 모양) */
 const REPLY_SHAPE = {
   type: 'object',
-  properties: { ask: { type: 'string' }, found: { type: 'boolean' }, answer: { type: 'string' } },
-  required: ['ask', 'found', 'answer'],
+  properties: { line: { type: 'string' }, found: { type: 'boolean' }, answer: { type: 'string' } },
+  required: ['line', 'found', 'answer'],
 }
+/** 고른 문장이 맞나 되물을 때의 모양(prompt.ts readSame) */
+const SAME_SHAPE = { type: 'object', properties: { same: { type: 'boolean' } }, required: ['same'] }
+const SHAPES = { reply: REPLY_SHAPE, same: SAME_SHAPE }
 const LOOK_MS = 5_000
 /** 모델이 처음 올라오는 30초쯤을 더한 한도 */
 const WORK_MS = 120_000
@@ -22,7 +25,7 @@ export interface Ollama {
   /** 켜져 있고 모델 둘이 있다. 답 모델이 안 올라와 있으면 미리 올린다(30초쯤). 던지지 않는다 */
   ready(): Promise<boolean>
   embed(texts: readonly string[]): Promise<number[][]>
-  chat(messages: readonly ChatMessage[]): Promise<string>
+  chat(messages: readonly ChatMessage[], shape?: keyof typeof SHAPES): Promise<string>
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -73,11 +76,11 @@ export function ollama(fetcher: typeof fetch = (input, init) => fetch(input, ini
       return good
     },
 
-    async chat(messages) {
+    async chat(messages, shape = 'reply') {
       const reply = await call('/api/chat', WORK_MS, {
         model: CHAT_MODEL,
         messages,
-        format: REPLY_SHAPE,
+        format: SHAPES[shape],
         think: false,
         stream: false,
         keep_alive: KEEP,

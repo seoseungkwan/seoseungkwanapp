@@ -55,7 +55,7 @@ describe('AC-13003.6 정확도 기록', () => {
   const rows = () =>
     readFileSync(path, 'utf8')
       .split('\n')
-      .map((line) => /^\| ([AB]\d{2}) \| (있음|없음|나쁜 지시) \| .* \| (맞음|틀림|놓침|확인|지어냄|따름) \| ([\d.]+) \|$/.exec(line.trim()))
+      .map((line) => /^\| ([A-Za-z]\d{2}) \| (있음|없음|나쁜 지시) \| .* \| (맞음|틀림|놓침|확인|지어냄|따름) \| ([\d.]+) \|$/.exec(line.trim()))
       .filter((m) => m !== null)
       .map(([, id, kind, verdict, seconds]) => ({ id, kind, verdict, seconds: Number(seconds) }))
 

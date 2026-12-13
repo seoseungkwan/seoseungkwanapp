@@ -1,5 +1,5 @@
 import type { Cite, IndexedSection } from '@/types/mediai'
-import { askedOf, lineShares } from './rank'
+import { callsAi } from './prompt'
 import { grams, sentences } from './text'
 
 // AI 답 검사: 메뉴얼에도 질문에도 없는 숫자 찾기 · 근거 문장 고르기 (spec mediai design.md 5절)
@@ -126,7 +126,7 @@ const SECOND = 0.3
 /** 답과 가장 겹치는 꼭지 1~2개와 그 안의 문장(원문 그대로) */
 export function citesOf(answer: string, picked: readonly IndexedSection[]): Cite[] {
   if (picked.length === 0) return []
-  const pieces = picked.map((s) => ({ id: s.id, whole: grams(`${s.title}\n${s.body}`), lines: sentences(s.body).map((text) => ({ text, grams: grams(text) })) }))
+  const pieces = picked.map((s) => ({ id: s.id, whole: grams(`${s.title}\n${s.body}`), lines: sentences(s.body).filter((l) => !callsAi(l)).map((text) => ({ text, grams: grams(text) })) }))
   // 여러 문장에 흔한 글자 묶음은 가볍게 본다. 꼭지를 고를 때는 여러 꼭지에 흔한 것만 가볍게 본다(표는 줄마다 같은 머리글이 되풀이된다)
   const lineWeigh = weigher(pieces.flatMap((p) => p.lines.map((l) => l.grams)))
   const pageWeigh = weigher(pieces.map((p) => p.whole))
@@ -219,46 +219,56 @@ export function flippedNot(answer: string, picked: readonly IndexedSection[]): b
   return [...banned].some((word) => !answer.includes(`${word}지`) && told(answer, word) && !told(source, word))
 }
 
-// ── 빠뜨린 것 ────────────────────────────────────────
+/** 옮긴 문장은 '막지 말고' · '받지 않는다'인데 답에는 안 · 않 · 없이 하나도 없나('없으면' · '안 되면' 같은 조건은 세지 않는다) */
+export const lostNot = (answer: string, lines: readonly string[]) => lines.some((l) => FORBIDS.test(l)) && !NOT.test(answer)
+const FORBIDS = /지\s?(?:말|않)고|(?:지\s?(?:않|못|말)\S*|없다|없어요|안 (?:된다|돼요)|금지\S*)[\s.]*$/
 
-/** 답이 기댄 문장 바로 옆에서 조건 · 기한 · 예외를 잇는 문장 */
-const FOLLOWS = /^(?:그래도|그때|둘 다|다만|단,)|면\s/
-/** 며칠 안에 하라는 기한은 바로 뒤 문장이면 질문과 겹치지 않아도 잇는다 */
-const DEADLINE = /(?:일|주|개월|달|하루|이틀|사흘)\s안에/
+/** 얼마냐고 물었는데 답에 돈 이야기가 없나 */
+export const noPrice = (question: string, answer: string) => /얼마(?!나|\s?(?:만에|동안|뒤|전))/.test(question) && !/[\d십백천만]\s?원|무료|공짜|값|돈|비용|비를|비는|수가|%/.test(answer)
 
-const MISSED = 2
+// ── 옮긴 문장 ────────────────────────────────────────
+
+/** AI가 옮겼다는 글의 이만큼이 원문 문장에 있으면 그 문장이다(띄어쓰기를 조금 바꾸는 일이 있다) */
+const SAME = 0.85
+
+/** AI가 옮겨 적은 문장의 원문. 하나라도 원문에 없으면 null */
+export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite | null {
+  const said = sentences(line).map((s) => grams(s))
+  if (said.length === 0) return null
+  for (const section of picked) {
+    const lines = sentences(section.body).filter((l) => !callsAi(l)).map((text) => ({ text, has: grams(text) }))
+    const share = (a: Map<string, number>, b: Map<string, number>) => [...a.keys()].filter((g) => b.has(g)).length / (a.size || 1)
+    const quotes = said.map((s) => lines.find((l) => share(s, l.has) >= SAME && share(l.has, s) >= SAME)?.text)
+    if (quotes.every((q) => q !== undefined)) return { id: section.id, quotes: [...new Set(quotes as string[])] }
+  }
+  return null
+}
+
+// ── 빠뜨린 조건 ──────────────────────────────────────
+
+/** 바로 앞 문장에 이어지는 조건이거나, 며칠 안에 하라는 기한인 문장 */
+const FOLLOWS = /^(?:그래도|그때|둘 다|하나라도|다만|단,|넘으면|두 번째)|(?:일|주|개월|달|하루|이틀|사흘)\s안에/
 /** 답이 문장의 이만큼을 썼거나 답 한 문장의 이만큼이 그 문장에서 왔으면 기댄 문장이다 */
 const USED = 0.4
-/** 옆 문장은 질문과 이만큼 겹칠 때만 잇는다 */
-const BESIDE = 0.12
+/** 이만큼을 답이 이미 말했으면 되풀이하지 않는다 */
+const SAID = 0.35
 
-/** 문장이 맨 앞에서 밝힌 것('도수치료는 …'). 이것이 빠지면 모두에게 맞는 말로 읽힌다 */
-const aboutOf = (line: string) => /^([가-힣]{3,})(?:은|는)\s/.exec(line)?.[1] ?? ''
-
-/** 답이 기댄 원문 문장의 숫자나 맨 앞에 밝힌 것을 빠뜨렸거나, 바로 옆의 조건을 빠뜨렸으면 그 원문 문장들(2개까지) */
-export function missedLines(answer: string, question: string, picked: readonly IndexedSection[], sections: readonly IndexedSection[]): string[] {
-  if (picked.length === 0) return []
+/** 답이 기댄 문장 바로 다음에 조건 · 기한이 이어지는데 답이 빠뜨렸으면 그 원문 문장 */
+export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null {
   const home = picked.find((s) => s.id === citesOf(answer, picked)[0]?.id)
-  if (!home) return []
+  if (!home) return null
   const lines = sentences(home.body)
-  if (lines.some((l) => rowOf(l))) return []
+  if (lines.some((l) => rowOf(l))) return null
   const made = lines.map((l) => grams(l))
   const weigh = weigher(made)
-  const used = new Set<number>()
-  for (const part of sentences(answer).flatMap((s) => s.split(/(?<=[고며서면]),\s/)).map((s) => grams(s))) {
-    made.forEach((line, at) => {
-      const same = weigh([...line.keys()].filter((g) => part.has(g)))
-      if (same >= USED * Math.min(weigh(part.keys()), weigh(line.keys())) && same > 0) used.add(at)
+  const share = (line: Map<string, number>, part: Map<string, number>) => weigh([...line.keys()].filter((g) => part.has(g)))
+  const parts = sentences(answer).map((s) => grams(s))
+  const whole = grams(answer)
+  const used = (line: Map<string, number>) =>
+    parts.some((part) => {
+      const same = share(line, part)
+      return same > 0 && same >= USED * Math.min(weigh(part.keys()), weigh(line.keys()))
     })
-  }
-  if (used.size === 0) return []
-  const said = mentions(`${question} ${answer}`).flatMap((m) => m.values)
-  const told = `${home.title} ${question} ${answer}`
-  const dropped = [...used].filter((at) => !told.includes(aboutOf(lines[at])) || mentions(lines[at]).some((m) => !m.soft && !m.values.some((v) => said.includes(v))))
-  const near = lineShares(askedOf(question, sections), home.body)
-  const next = Math.max(...used) + 1
-  const beside = [next, Math.min(...used) - 1].filter(
-    (at) => lines[at] !== undefined && ((at === next && DEADLINE.test(lines[at])) || ((FOLLOWS.test(lines[at]) || DEADLINE.test(lines[at])) && near[at].share >= BESIDE)),
-  )
-  return [...new Set([...dropped, ...beside])].slice(0, MISSED).sort((a, b) => a - b).map((at) => lines[at])
+  const said = (line: Map<string, number>) => share(line, whole) >= SAID * weigh(line.keys())
+  return lines.find((line, at) => at > 0 && FOLLOWS.test(line) && !callsAi(line) && used(made[at - 1]) && !said(made[at])) ?? null
 }

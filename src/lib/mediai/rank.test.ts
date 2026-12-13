@@ -122,4 +122,18 @@ describe('AC-13003.1 pick: AI에게 줄 꼭지 고르기', () => {
     expect(got.map((s) => s.id)).toEqual(['big'])
     expect(got[0].body).toBe(body)
   })
+
+  it('AC-13003.1: 뜻이 또렷하게 가까운 꼭지가 없으면(바꿔 말한 질문) 뜻이 가까운 차례로 더 준다', () => {
+    const at = (id: string, cos: number): IndexedSection => ({ id, title: `${id} 안내`, body: `${id} 글이다.`, vec: close(cos) })
+    const asked = '페이스메이커 넣었는데 해도 되나요'
+    const book = [at('a', 0.31), at('b', 0.43), at('c', 0.36), at('d', 0.2), at('e', 0.4), at('f', 0.34)]
+    expect(pick(asked, axis(0), book).map((s) => s.id)).toEqual(['b', 'e', 'c', 'f'])
+    expect(pick(asked, axis(0), [at('d', 0.2)])).toEqual([])
+    expect(pick(asked, axis(0), [at('z', 0.8), ...book]).map((s) => s.id)).toEqual(['z'])
+  })
+
+  it('AC-13003.1: 더 줄 때도 1,000자를 넘기지 않는다', () => {
+    const at = (id: string, cos: number, size: number): IndexedSection => ({ id, title: id, body: '가'.repeat(size), vec: close(cos) })
+    expect(pick('페이스메이커', axis(0), [at('a', 0.5, 600), at('b', 0.45, 500), at('c', 0.4, 300)]).map((s) => s.id)).toEqual(['a', 'c'])
+  })
 })

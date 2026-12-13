@@ -35,6 +35,10 @@ const WHOLE = 0.8
 const NEXT = 0.55
 const LINE = 0.25
 const LINE_ALONE = 0.5
+/** 가장 가까운 꼭지의 뜻이 이보다 멀면 무엇을 물었는지 또렷하지 않다 */
+const SURE = 0.55
+/** 이보다 멀면 주지 않는다 */
+const STRANGE = 0.3
 
 /** 어느 질문에나 붙는 물음말. 찾을 때는 뺀다 */
 const ASKING =
@@ -56,7 +60,7 @@ function docOf(section: { title: string; body: string }): Doc {
 type Asked = { gram: string; has: number; rare: number }[]
 
 /** 질문의 글자 묶음과 드문 정도. 드문 말일수록 무겁다 */
-export function askedOf(question: string, sections: readonly { title: string; body: string }[]): Asked {
+function askedOf(question: string, sections: readonly { title: string; body: string }[]): Asked {
   const all = sections.map(docOf)
   return [...grams(question.normalize('NFKC').replace(ASKING, ' ')).keys()].map((gram) => {
     const has = all.filter((d) => d.tf.has(gram)).length
@@ -102,7 +106,7 @@ export function findByWords(question: string, sections: readonly Section[]): Sec
 const part = (value: number, from: number, to: number) => Math.min(1, Math.max(0, (value - from) / (to - from)))
 
 /** 줄마다 질문과 겹치는 몫(0~1) */
-export function lineShares(asked: Asked, body: string): { text: string; share: number }[] {
+function lineShares(asked: Asked, body: string): { text: string; share: number }[] {
   const all = mostOf(asked) || 1
   return sentences(body).map((text) => {
     const has = grams(text)
@@ -124,10 +128,9 @@ export function pick(question: string, qvec: Int8Array | null, sections: readonl
     })
     .sort((a, b) => b.score - a.score)
   const top = scored[0]?.score ?? 0
-  if (top < FLOOR) return []
   const picked: IndexedSection[] = []
   let size = 0
-  for (const { section, score } of scored) {
+  for (const { section, score } of top < FLOOR ? [] : scored) {
     if (picked.length === FEED_COUNT) break
     let body = section.body
     if (score < top * WHOLE) {
@@ -138,6 +141,20 @@ export function pick(question: string, qvec: Int8Array | null, sections: readonl
     const more = section.title.length + body.length
     if (picked.length > 0 && size + more > FEED_LIMIT) continue
     picked.push(body === section.body ? section : { ...section, body })
+    size += more
+  }
+  if (qvec === null) return picked
+  // 뜻이 또렷하게 가까운 꼭지가 없으면 바꿔 말한 질문일 수 있다. 뜻이 가까운 차례로 더 준다
+  const byMeaning = sections
+    .filter((s) => s.vec !== null && s.vec.length === qvec.length)
+    .map((section) => ({ section, close: near(qvec, section.vec!) }))
+    .sort((a, b) => b.close - a.close)
+  if ((byMeaning[0]?.close ?? 1) >= SURE) return picked
+  for (const { section, close } of byMeaning) {
+    if (picked.length === FEED_COUNT || close < STRANGE) break
+    const more = section.title.length + section.body.length
+    if (picked.some((p) => p.id === section.id) || (picked.length > 0 && size + more > FEED_LIMIT)) continue
+    picked.push(section)
     size += more
   }
   return picked
