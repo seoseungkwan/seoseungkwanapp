@@ -66,13 +66,15 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   const chosen = price ? await chooseByAi(question, qvec, sections, ai) : null
   /** 고른 항목을 글을 읽은 AI가 말한 금액과 맞댄다 */
   const agree = (said: readonly number[]) => (chosen === null ? null : agreeOn(question, chosen.picked, chosen.all, said, chosen.asked, chosen.heard))
-  const doubt = agree([])?.verdict ?? (price ? priceFallback(question, sections) : NONE)
+  const blank = agree([])
+  const doubt = blank?.verdict ?? (price ? priceFallback(question, sections) : NONE)
   // 맞는 항목이 없으면, 금액 없이 값을 어떻게 말할지 정해 둔 문장이나 물은 이름이 그대로 든 코드의 글을 쓴다
   const kept = read !== null && (saysNoAmount(read) || isPlainAsk(question, sections)) ? read : null
   const none = price && doubt.kind === 'none' ? (kept ?? doubt) : doubt
   /** 값만 물었나. 며칠 · 어디 같은 다른 것도 함께 물었으면 AI가 쓴 글로 답한다 */
   const only = price && !asksAlso(question)
-  if (price && (chosen === null || (only && chosen.picked.length === 0))) return none
+  // 고른 것 가운데 물은 것에 맞는 항목이 없으면 글을 읽어도 답하지 않으므로 여기서 마친다
+  if (price && (blank === null || (only && !blank.open))) return none
   const picked = pick(question, qvec, sections).map(withoutOrders)
   if (picked.length === 0) return none
 

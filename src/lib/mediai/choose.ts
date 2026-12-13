@@ -214,9 +214,9 @@ function rulesOf(question: string, all: readonly Choice[], called: string, heard
 
 /**
  * 고른 것(picked)과 따로 글을 읽은 AI가 말한 금액(said)을 맞댄다. 금액이 모두 고른 항목 안에 있을 때만 그 자리를 읽어 답하고,
- * 아니면 금액 없이 되묻거나 못 찾았다고 한다. 둘 가운데 하나만 믿으면 처음 보는 메뉴얼마다 다른 항목의 값을 냈다
+ * 아니면 금액 없이 되묻거나 못 찾았다고 한다. open은 물은 것에 맞는 항목이 하나라도 있나(없으면 어떤 금액을 말해도 답하지 않는다). 둘 가운데 하나만 믿으면 처음 보는 메뉴얼마다 다른 항목의 값을 냈다
  */
-export function agreeOn(question: string, picked: readonly Choice[], all: readonly Choice[], said: readonly number[], called = '', heard = called): { verdict: Verdict; own: Priced[] } {
+export function agreeOn(question: string, picked: readonly Choice[], all: readonly Choice[], said: readonly number[], called = '', heard = called): { verdict: Verdict; own: Priced[]; open: boolean } {
   const { says, fitting } = rulesOf(question, all, called, heard)
   const isHit = (u: Priced) => amountsOf(u).some((n) => said.includes(n))
   // 고른 줄의 이름은 질문에 없는데 같은 표 옆줄의 이름이 있으면(휠체어를 전동으로 ← 수동) 잘못 고른 것이다
@@ -224,16 +224,17 @@ export function agreeOn(question: string, picked: readonly Choice[], all: readon
   const named = (c: Choice) => calledOf(c).some(says) || (!c.units[0].row && calledOf(c).length === 0) || c.units.some((u) => nounsOf([u.row?.head ?? '', ...(u.row?.more ?? []).map((m) => m.text)].join(' | ')).some(says))
   const swapped = (c: Choice) => !named(c) && beside(c).some((o) => calledOf(o).some((w) => [...w].length >= 2 && says(w)))
   const left = fitting(picked).filter((c) => !swapped(c))
+  const open = left.length > 0
   // 견주는 것은 고른 항목 전체다. 글을 읽은 쪽이 옛 값과 새 값을 함께 말했어도 질문에 맞는 자리만 보인다
   const there = picked.flatMap((c) => c.units).flatMap(amountsOf)
   const own = said.length > 0 && said.every((n) => there.includes(n)) && left.some((c) => c.units.some(isHit)) ? settled(left, isHit, says) : []
   // 한 항목으로 좁혀졌는데 이름이 닮은 다른 항목과 가를 말이 질문에 없으면(소견서 ← 국문 · 영문 소견서) 되묻는다
   const mine = picked.filter((c) => c.units.some((u) => own.includes(u)))
   const alone = mine.length === 1 ? tellChoice(question, mine, all, called, heard).verdict : null
-  if (alone?.kind === 'ask') return { verdict: alone, own: [] }
-  if (own.length > 0) return { verdict: tellUnits(question, own, called), own }
+  if (alone?.kind === 'ask') return { verdict: alone, own: [], open }
+  if (own.length > 0) return { verdict: tellUnits(question, own, called), own, open }
   const { verdict, own: near } = tellChoice(question, picked, all, called, heard)
-  return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [] }
+  return { verdict: verdict.kind === 'answer' ? askAgain(question, near, called) : verdict, own: [], open }
 }
 
 /** 질문에 맞는 여럿(left) 가운데 일부에만 그 금액이 있을 때 답할 자리. 가를 수 없으면 빈 목록 */

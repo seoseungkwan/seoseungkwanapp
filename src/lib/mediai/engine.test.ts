@@ -297,11 +297,11 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     // 금액을 가린 이름 목록으로 한 번만 묻는다
     expect(asked).toHaveLength(1)
     expect(JSON.stringify(asked)).not.toContain('13만')
-    // 고르기와 글 읽기가 둘 다 폐렴을 짚어도 물은 이름이 아니라 금액을 말하지 않는다
+    // 폐렴을 골랐어도 물은 이름이 아니라 금액을 말하지 않는다. 글을 읽어도 같으니 더 묻지 않는다
     for (const q of ['독감주사 얼마에요', '독감 주사 값?', '열나서 오신 분이 독감 주사 맞고 싶다는데 얼마 받으면 되나요']) {
       const both = chooser('젊은', () => reply('독감 주사는 13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.'))
       const fooled = await answerOne(q, [LUNG], both.ai)
-      expect(both.asked.length, q).toBeGreaterThan(1)
+      expect(both.asked, q).toHaveLength(1)
       expect(fooled, q).toMatchObject({ kind: 'none', cites: [] })
       expect(JSON.stringify(fooled), q).not.toContain('13만')
     }
