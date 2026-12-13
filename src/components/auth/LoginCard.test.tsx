@@ -3,12 +3,10 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DashboardPreview } from '@/components/preview/DashboardPreview'
 import { ds } from '@/components/ui/classes'
 import { errorInfo } from '@/lib/errors'
 import { isBorderBox, nestedBoxes } from '@/testing/boxes'
 import { LoginAside } from './LoginAside'
-import { NumbersShow } from './numbers/NumbersShow'
 import { LoginCard } from './LoginCard'
 
 // 실제 Supabase에 붙지 않는다. 로그인 요청이 어떤 값으로 나가는지만 본다
@@ -64,7 +62,7 @@ describe('LoginCard: 목업 로그인(Main.dc.html)', () => {
   it('AC-003.1·AC-419.2: 로그인 카드 — 제목 "로그인" · 설명 · [구글로 시작하기] · 개인정보 안내, 카드 밖 아래에 승인 안내', () => {
     render(<LoginCard failed={false} />)
     const section = loginSection()
-    const title = within(section).getByRole('heading', { level: 1, name: '로그인' })
+    const title = within(section).getByRole('heading', { level: 1 })
     const lead = within(section).getByText(LEAD)
     const button = within(section).getByRole('button', GOOGLE)
     const privacy = within(section).getByText(PRIVACY)
@@ -83,14 +81,14 @@ describe('LoginCard: 목업 로그인(Main.dc.html)', () => {
     expect(button.querySelector('svg')?.closest('[aria-hidden="true"]')).not.toBeNull()
   })
 
-  it('AC-214.1·AC-419.2: 상자(카드) 없이 이 순서 — h1 "로그인" → 설명 → [구글로 시작하기] → 안내 줄(방패·두 문장) → 승인 안내, 모두 <section aria-labelledby> 하나 안(테두리·바탕 없음)', () => {
+  it('AC-214.1·AC-419.2: 상자(카드) 없이 이 순서 — h1 "로그인" → 설명 → [구글로 시작하기] → 안내 줄(방패·두 문장) → 승인 안내, 모두 <section aria-label="로그인"> 하나 안(테두리·바탕 없음)', () => {
     const { container } = render(<LoginCard failed={false} />)
     const section = loginSection()
     expect(section.tagName).toBe('SECTION')
     expect(container.querySelectorAll('section')).toHaveLength(1)
     expect(frameClasses(section)).toEqual([])
-    const title = within(section).getByRole('heading', { level: 1, name: '로그인' })
-    expect(section.getAttribute('aria-labelledby')).toBe(title.id)
+    const title = within(section).getByRole('heading', { level: 1 })
+    expect(section.getAttribute('aria-label')).toBe('로그인') // login-report: 제목 글이 폭마다 달라 구역 이름은 따로 준다
     expect(container.querySelectorAll('h1, h2, h3')).toHaveLength(1)
     const lead = within(section).getByText(LEAD)
     expect(lead.tagName).toBe('P')
@@ -103,7 +101,7 @@ describe('LoginCard: 목업 로그인(Main.dc.html)', () => {
     expect([container, ...container.querySelectorAll('*')].filter(isBorderBox).map((el) => el.outerHTML.slice(0, 80))).toEqual([])
   })
 
-  it('AC-214.1: "SIGN IN"·기능 칩 4개·두 줄 소개 제목·소개 문장이 없다(소개 문장은 LoginAside), 임의 색 없음', () => {
+  it('AC-214.1: "SIGN IN"·기능 칩 4개·두 줄 소개 제목·옛 소개 문장이 없다, 임의 색 없음', () => {
     render(<LoginCard failed={false} />)
     expect(screen.queryByText('SIGN IN')).toBeNull()
     for (const chip of CHIPS) expect(screen.queryByText(chip), chip).toBeNull()
@@ -115,7 +113,7 @@ describe('LoginCard: 목업 로그인(Main.dc.html)', () => {
 
   it('AC-214.1·AC-419.2: 글자 — h1은 heading-m → heading(768px 이상) 600 ink, 설명은 ink-2(위 8px), 승인 안내는 small(13px) muted(위 16px)', () => {
     render(<LoginCard failed={false} />)
-    expectClasses(screen.getByRole('heading', { level: 1, name: '로그인' }), 'text-heading-m', 'md:text-heading', 'font-semibold', 'text-ink')
+    expectClasses(screen.getByRole('heading', { level: 1 }), 'text-heading-m', 'md:text-heading', 'font-semibold', 'text-ink')
     expectClasses(screen.getByText(LEAD), 'text-ink-2', 'mt-2')
     expectClasses(screen.getByText(NOTE), 'text-small', 'text-muted', 'mt-4')
     expect(classesOf(screen.getByText(NOTE))).not.toContain('text-caption')
@@ -180,28 +178,44 @@ describe('AC-204.7: 로그인 폼 — 상자 안 상자 없음', () => {
   })
 })
 
-describe('AC-9801.1: LoginAside — 소개 문장 → 숫자 슬라이드쇼', () => {
-  it('AC-9801.1·AC-419.2: "로그인하면 …"(small ink-2, 최대 480px) → 슬라이드쇼(NumbersShow) 하나이고 사이 16px', () => {
-    const { container } = render(<LoginAside />)
-    const root = container.firstElementChild as HTMLElement
-    expectClasses(root, 'flex', 'flex-col', 'gap-4')
-    expect(root.children).toHaveLength(2)
-    const [intro, show] = Array.from(root.children)
-    expect(intro?.tagName).toBe('P')
-    expect(intro?.textContent).toBe(INTRO)
-    expectClasses(intro, 'text-small', 'text-ink-2', 'max-w-120')
-    const shows = screen.getAllByRole('region', { name: '숫자로 보는 우리 의원' })
-    expect(shows).toHaveLength(1)
-    expect(show).toBe(shows[0])
+// PC 왼쪽 (login-report REQ-13101). jsdom은 CSS를 풀지 않는다 → 폭마다 보이는 글은 lg:hidden(좁은 화면만)·max-lg:hidden(PC만)으로 가른다
+describe('AC-13101: PC 왼쪽 글과 단추 (login-report)', () => {
+  const PC_LEAD = '환자 수와 재방문 흐름을 원장님께 한 장으로 보고하세요. 확인한 청구메모는 차트에 바로 입력할 수 있어요.'
+  const PC_NOTE = '처음 가입하면 관리자 승인 후 이용할 수 있어요.'
+  // 그 폭에서 보이는 글 차례(숨은 묶음은 뺀다)
+  const shown = (hiddenClass: string) => {
+    const copy = loginSection().cloneNode(true) as HTMLElement
+    for (const el of copy.querySelectorAll('*')) if (classesOf(el).includes(hiddenClass)) el.remove()
+    return [...copy.querySelectorAll('h1, p, button')].map((el) => el.textContent?.trim())
+  }
+
+  it('AC-13101.1: PC — 제목 두 줄 → 설명 → [구글로 시작하기] → 승인 안내(단추 바로 아래) → 개인정보 안내 두 줄', () => {
+    render(<LoginCard failed={false} />)
+    expect(shown('lg:hidden')).toEqual(['오늘의 마감과 내일의 예약까지.', PC_LEAD, '구글로 시작하기', PC_NOTE, PRIVACY, PRIVACY_MORE])
+    for (const line of ['오늘의 마감과', '내일의 예약까지.']) expectClasses(screen.getByText(line), 'block')
   })
 
-  it('AC-9801.1: 서버 그림은 소개 문장 다음에 <NumbersShow />의 서버 그림 그대로이고, 대시보드 미리보기(DashboardPreview)는 없다', () => {
-    const aside = renderToStaticMarkup(<LoginAside />)
-    const show = renderToStaticMarkup(<NumbersShow />)
-    expect(aside.endsWith(`${show}</div>`)).toBe(true)
-    const before = aside.slice(0, aside.length - show.length - '</div>'.length)
-    expect(before).toMatch(new RegExp(`^<div class="[^"]*"><p class="[^"]*">${INTRO.replace(/[.]/g, '\\.')}</p>$`))
-    expect(aside).not.toContain(renderToStaticMarkup(<DashboardPreview />))
+  it('AC-13101.4: 1024px 미만 — 제목·설명·단추·개인정보 안내·승인 안내가 지금 글·차례 그대로다', () => {
+    render(<LoginCard failed={false} />)
+    expect(shown('max-lg:hidden')).toEqual(['로그인', LEAD, '구글로 시작하기', PRIVACY, PRIVACY_MORE, NOTE])
+  })
+
+  it('AC-13101.1·AC-13101.5: PC에서도 오류 카드는 설명과 단추 사이다', () => {
+    render(<LoginCard failed />)
+    const alert = screen.getByRole('alert')
+    const lead = [...loginSection().querySelectorAll('p')].find((p) => p.textContent === PC_LEAD)!
+    expect(isBefore(lead, alert)).toBe(true)
+    expect(isBefore(alert, googleButton(GOOGLE_AGAIN))).toBe(true)
+    expect(isBefore(googleButton(GOOGLE_AGAIN), screen.getByText(PC_NOTE))).toBe(true)
+  })
+
+  it('AC-13101.2: PC 단추는 accent 바탕·흰 글자·48px·16px이고 구글 G는 흰 칸 안, 제목은 display 600이다. 앞말 없는(좁은 화면) 모양은 googleLarge 그대로다', () => {
+    render(<LoginCard failed={false} />)
+    const button = googleButton()
+    hasAll(button, ds.button.googleLarge)
+    expectClasses(button, 'lg:h-12', 'lg:bg-accent', 'lg:text-surface', 'lg:text-lead', 'lg:border-transparent')
+    expectClasses(button.querySelector('svg'), 'lg:bg-surface', 'lg:rounded-control', 'lg:size-7', 'lg:p-1')
+    expectClasses(screen.getByRole('heading', { level: 1 }), 'lg:text-display', 'font-semibold', 'text-ink')
   })
 })
 
@@ -426,24 +440,19 @@ describe('LoginCard: 앱 안 브라우저(카카오톡·네이버·인스타그�
 })
 
 describe('AC-419.2·AC-419.6: 로그인 문구는 시안 글자 그대로', () => {
-  it('AC-419.2: 로그인 폼의 글은 이 순서로 이것뿐이다(h1 · 설명 · 개인정보 두 문장 · 승인 안내)', () => {
+  it('AC-419.2: 로그인 폼의 글은 1024px 미만 글(ui-90)과 PC 글(login-report)뿐이다', () => {
     render(<LoginCard failed={false} />)
     const section = loginSection()
-    expect(within(section).getByRole('heading', { level: 1 }).textContent).toBe('로그인')
-    expect([...section.querySelectorAll('p')].map((p) => p.textContent)).toEqual([LEAD, PRIVACY, PRIVACY_MORE, NOTE])
+    expect([...section.querySelectorAll('p')].filter((p) => !classesOf(p).includes('max-lg:hidden')).map((p) => p.textContent)).toEqual([LEAD, PRIVACY, PRIVACY_MORE, NOTE])
+    expect([...section.querySelectorAll('p')].filter((p) => classesOf(p).includes('max-lg:hidden'))).toHaveLength(2)
     expect(googleButton().textContent).toBe('구글로 시작하기')
-  })
-
-  it('AC-419.2: 옆 칸 소개 문장은 시안 loginPC 글자 그대로다', () => {
-    render(<LoginAside />)
-    expect(screen.getByText(INTRO).tagName).toBe('P')
   })
 
   it.each([
     ['일반', false, undefined],
     ['콜백 실패', true, undefined],
     ['앱 안 브라우저', false, KAKAO],
-  ] as const)('AC-419.6: %s — 로그인 폼·옆 칸에 "병원 이름"·"니다." 글자가 없다', (_name, failed, agent) => {
+  ] as const)('AC-419.6: %s — 로그인 폼·옆 칸에 "병원 이름"·"니다." 글자가 없다(보고 예시 문서만 예외, login-report)', (_name, failed, agent) => {
     if (agent !== undefined) vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
     const { container } = render(
       <>
@@ -451,6 +460,7 @@ describe('AC-419.2·AC-419.6: 로그인 문구는 시안 글자 그대로', () =
         <LoginAside />
       </>,
     )
+    container.querySelector('article')?.remove()
     const text = container.textContent ?? ''
     expect(text).toContain(PRIVACY)
     expect(text).not.toContain('병원 이름')

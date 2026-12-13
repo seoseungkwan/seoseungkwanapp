@@ -1,13 +1,11 @@
 'use client'
 
 import { memo, useCallback, useEffect, useRef, useState, type FocusEvent } from 'react'
-import { LogoMark } from '@/components/common/LogoMark'
-import { ds } from '@/components/ui/classes'
 import { COUNT_MS, OUT_MS, SLIDE_MS, SLIDE_NAMES, fmt } from './data'
 import { Slides } from './Slides'
 
 // 로그인 오른쪽 '숫자로 보는 우리 의원' 슬라이드쇼 (login-numbers REQ-9802·REQ-9804·REQ-9805, design.md '상태와 시간').
-// 짜임은 승인 시안 docs/mockups/login-numbers/index.html: 상자(surface·1px line·4px) 안에 머리 줄(로고 18 · 이름 · "예시 숫자" 칩) →
+// 짜임은 승인 시안 docs/mockups/login-numbers/index.html이고, 바깥 상자와 머리 줄은 login-report가 탭 상자(LoginPreview)로 옮겼다:
 // 장(376px) → 아래 줄("n / 6 이름" · [앞 장] [멈추기] [다음 장]). 2판: 머리 아래 진행 칸을 뺐다(AC-9802.2). 숫자는 모두 예시이고 실제 자료를 읽지 않는다.
 // 서버 그림은 1장 끝 모습이다(Slides). 브라우저에서 모션 줄이기가 아니면 첫 프레임에 1장을 다시 들여 움직이고, 4초(2판)마다 다음 장으로 간다.
 // 흐른 시간은 requestAnimationFrame으로 더한다 — [멈추기]·마우스 올림·상자 안 키보드 초점·가려진 탭이면 더하지 않는다(벗어나면 남은 시간부터).
@@ -78,7 +76,8 @@ type Run = {
   out: ReturnType<typeof setTimeout> | undefined
 }
 
-export function NumbersShow() {
+// active 거짓 = 다른 탭(원장님 보고 예시)을 보는 중 → 시간을 세지 않는다. 지금 장·남은 시간·[멈추기]는 남는다(login-report AC-13102.3)
+export function NumbersShow({ active = true }: { active?: boolean }) {
   const [cur, setCur] = useState(0)
   const [paused, setPaused] = useState(false)
   const [reduce, setReduce] = useState(false)
@@ -154,8 +153,13 @@ export function NumbersShow() {
 
   // 흐른 시간: 멈춤·올림·초점·가려진 탭이 아니면 프레임 사이 시간을 더한다(2판: 진행 칸 없음, AC-9802.2)
   useEffect(() => {
-    if (reduce) return
     const r = run.current
+    if (!active) {
+      // 칸이 숨을 때는 mouseleave·blur가 오지 않을 수 있다 → 남은 올림·초점 표시를 지운다
+      r.hover = false
+      r.focus = false
+    }
+    if (reduce || !active) return
     r.last = null
     let id = 0
     const frame = (now: number) => {
@@ -177,7 +181,7 @@ export function NumbersShow() {
       cancelAnimationFrame(id)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [reduce, go])
+  }, [reduce, active, go])
 
   const togglePause = () => {
     const r = run.current
@@ -197,7 +201,7 @@ export function NumbersShow() {
       role="region"
       aria-roledescription="슬라이드쇼"
       aria-label="숫자로 보는 우리 의원"
-      className="min-w-0 overflow-clip rounded-control border border-line bg-surface"
+      className="min-w-0"
       onMouseEnter={() => {
         if (!run.current.touch) run.current.hover = true
       }}
@@ -211,15 +215,7 @@ export function NumbersShow() {
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      <div className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
-        <span className="flex min-w-0 items-center gap-2 whitespace-nowrap text-small font-semibold text-ink">
-          <LogoMark size={18} className="shrink-0" />
-          숫자로 보는 우리 의원
-        </span>
-        <span className={ds.chip.accent}>예시 숫자</span>
-      </div>
-
-      <div ref={view} aria-live="off" className="relative h-94">
+      <div ref={view} aria-live="off" className="relative h-94 overflow-clip">
         <StillSlides />
       </div>
 

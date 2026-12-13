@@ -334,11 +334,11 @@ describe('AC-9801.3: (2판) 큰 화면에서 로그인 오른쪽 칸 내용을 �
     expect(zoomRules().map((r) => [r.at, declsIn(r.body)])).toEqual(LN_ZOOM.map(([media, , , zoom]) => [['@layer components', media], { zoom }]))
   })
 
-  it('AC-9801.3: 어느 단계에서도 넘치지 않는다 — 560px 칸 × 배율이 오른쪽 칸 폭(화면 절반 − 좌우 48px) 안, 내용 높이 약 530px × 배율 + 위아래 64px이 화면 높이 안', () => {
+  it('AC-9801.3: 어느 단계에서도 넘치지 않는다 — 560px 칸 × 배율이 오른쪽 칸 폭(화면 절반 − 좌우 48px) 안, 내용 높이 약 546px(login-report 탭 상자 466 + 12 + 카드 68) × 배율 + 위아래 64px이 화면 높이 안', () => {
     for (const [media, width, height, zoom] of LN_ZOOM) {
       const z = Number(zoom)
       expect(560 * z, media).toBeLessThanOrEqual(width / 2 - 48)
-      expect(530 * z + 64, media).toBeLessThanOrEqual(height)
+      expect(546 * z + 64, media).toBeLessThanOrEqual(height)
     }
     // 배율은 화면이 클수록 커진다
     const zs = LN_ZOOM.map(([, , , zoom]) => Number(zoom))

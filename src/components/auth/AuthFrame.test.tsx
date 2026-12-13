@@ -132,6 +132,20 @@ describe('AC-213.2: 두 칸(aside — 로그인)', () => {
     expect(main.textContent).toBe('로그인 폼')
   })
 
+  it('AC-13101.3: 1024px 이상 왼쪽 칸은 절반의 80% 폭이고, 본문 안쪽 칸(최대 480px)은 오른쪽과 같은 ln-zoom으로 커진다 (login-report)', () => {
+    split()
+    const { col, main } = parts()
+    expectClasses(col, 'lg:w-4/5', 'lg:max-w-none')
+    expect(tagsOf(main)).toEqual(['div'])
+    expectClasses(main.firstElementChild, 'ln-zoom', 'w-full', 'max-w-120')
+  })
+
+  it('AC-13101.6: 한 칸(가입 신청·승인 대기·거절·오류)에는 큰 화면 키우기와 80% 폭이 없다 (login-report)', () => {
+    const { container } = column()
+    expect(container.querySelector('.ln-zoom')).toBeNull()
+    expect(container.innerHTML).not.toContain('lg:w-4/5')
+  })
+
   it('AC-213.2: 아래 소개 줄은 caption muted이고 1024px 미만에서 숨는다', () => {
     split()
     const tagline = parts().col.lastElementChild

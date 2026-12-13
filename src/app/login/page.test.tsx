@@ -13,15 +13,13 @@ vi.mock('@/lib/supabase/browser', () => ({ supabaseBrowser: () => ({ auth: { sig
 type SearchParams = Record<string, string | string[] | undefined>
 const pageWith = async (searchParams: SearchParams) => render(await LoginPage({ searchParams: Promise.resolve(searchParams) }))
 
-// ui-90 시안 loginPC 소개 문장(AC-419.2)
-const INTRO = '로그인하면 청구 사전점검과 우리 의원의 오늘 숫자를 한곳에서 이어서 봐요.'
 // a가 문서에서 b보다 앞에 있다
 const isBefore = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
 afterEach(cleanup)
 
 describe('/login 화면', () => {
-  it('AC-003.1·AC-419.1·AC-419.2: 위쪽 띠(로고 링크)와 본문(main) 틀 안에 로그인 폼, 옆 칸(aside "미리보기") 안에 소개 문장과 미리보기가 있다', async () => {
+  it('AC-003.1·AC-419.1·AC-419.2: 위쪽 띠(로고 링크)와 본문(main) 틀 안에 로그인 폼, 옆 칸(aside "미리보기") 안에 탭 상자와 기능 카드가 있다(login-report가 소개 문장을 뺐다)', async () => {
     await pageWith({})
     const banner = screen.getByRole('banner')
     expect(banner.textContent).toBe('')
@@ -32,13 +30,11 @@ describe('/login 화면', () => {
     ])
     expect(within(banner).queryAllByRole('button')).toHaveLength(0)
     const main = screen.getByRole('main')
-    expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('로그인')
+    expect(within(main).getByRole('heading', { level: 1 }).textContent).toBe('로그인오늘의 마감과 내일의 예약까지.') // 폭마다 하나만 보인다
     expect(within(main).getByRole('region', { name: '로그인' })).toBeTruthy()
-    expect(main.textContent).not.toContain(INTRO)
     const aside = screen.getByRole('complementary', { name: '미리보기' })
-    expect(within(aside).getByText(INTRO)).toBeTruthy()
-    expect(within(aside).getByText('예시 숫자')).toBeTruthy()
-    expect(isBefore(within(aside).getByText(INTRO), within(aside).getByText('예시 숫자'))).toBe(true)
+    expect(within(aside).getByRole('tab', { name: '의원 통계' }).getAttribute('aria-selected')).toBe('true')
+    expect(isBefore(within(aside).getByRole('tablist'), within(aside).getByRole('list', { name: '함께 쓰는 기능' }))).toBe(true)
     expect(aside.contains(main) || main.contains(aside)).toBe(false)
   })
 
@@ -84,11 +80,18 @@ describe('AC-419.6: 로그인 화면 글자', () => {
   it.each([
     ['일반', {}],
     ['콜백 실패(?error=1)', { error: '1' }],
-  ] as const)('AC-419.6: %s — 화면 전체에 "병원 이름"·"니다." 글자가 없다', async (_name, query) => {
+  ] as const)('AC-419.6: %s — 화면 전체에 "병원 이름"·"니다." 글자가 없다(원장님께 드리는 문서 말투인 보고 예시만 예외, login-report)', async (_name, query) => {
     await pageWith(query)
     expect(document.body.textContent).toContain('구글 계정으로 로그인해요.')
     expect(document.body.textContent).not.toContain('병원 이름')
+    document.querySelector('article')?.remove()
     expect(document.body.textContent).not.toContain('니다.')
+  })
+
+  it('AC-13105.3: 로그인 전 화면 글에 특정 EMR 업체명이 없고, 예시 데이터 표시는 장 여섯 + 보고서 하나다 (login-report)', async () => {
+    await pageWith({})
+    expect(document.body.textContent).not.toMatch(/비트|의사랑|유비케어|DrBIT|이지스|닥터팔레트/i)
+    expect(screen.getAllByText('예시 데이터')).toHaveLength(7)
   })
 })
 // 승인 대기·거절 화면(목업 Pending·Rejected)은 머리띠 오른쪽 끝에 [로그아웃]을 둔다 → 틀이 그 자리를 마련한다

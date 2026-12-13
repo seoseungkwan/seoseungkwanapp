@@ -5,7 +5,8 @@ import { LogoMark } from '@/components/common/LogoMark'
 // 로그인 전후 화면(로그인·가입 신청·승인 대기·거절)과 오류·없는 주소 화면의 틀 (b2b-redesign REQ-213, ui-90 AC-419.1, design.md '인증 화면', UI_GUIDE '인증 화면').
 // 두 모양 모두 surface 바탕 .app-ui 뿌리, 맨 위 줄 header(로고 링크 + headerEnd) 하나, main 하나다. 띠 테두리·[서비스 이름]은 없다.
 // - aside 없음(가입 신청·승인 대기·거절·오류): 가운데 480 한 칸. 위 줄과 본문이 같은 칸이라 로고 왼쪽 끝 = 본문 왼쪽 끝
-// - aside 있음(로그인): 1024px 이상 두 칸(반반). 왼쪽 400 칸은 위 로고 · 세로 가운데 본문 · 아래 소개 줄, 오른쪽은 canvas aside.
+// - aside 있음(로그인): 1024px 이상 두 칸(반반). 왼쪽은 반의 80% 폭 칸에 위 로고 · 세로 가운데 본문 · 아래 소개 줄, 오른쪽은 canvas aside.
+//   본문(최대 480)과 aside(최대 560)는 같은 ln-zoom으로 큰 화면에서 같은 비율로 커진다(login-report AC-13101.3). min-h-dvh 칸에는 걸지 않는다(100dvh까지 커진다)
 //   1024px 미만은 한 칸이고 aside와 소개 줄을 숨기며 같은 로고를 클래스로 24px로 줄인다
 // 로고는 랜딩·앱 틀과 같은 LogoMark이고 LogoMark가 정한 고정 두 색(로고 C③)으로 그린다. 그림은 읽지 않고,
 // 감싼 처음 화면 링크(next/link, href "/")의 이름 "처음 화면으로 가기"를 읽는다
@@ -28,7 +29,7 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
   )
   const main = (
     <main className={split ? 'max-lg:pt-8 max-lg:pb-8 lg:flex lg:flex-1 lg:flex-col lg:justify-center' : 'pb-12 max-md:pb-8'}>
-      {children}
+      {split ? <div className="ln-zoom w-full max-w-120">{children}</div> : children}
     </main>
   )
 
@@ -45,7 +46,7 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
   return (
     <div className="app-ui min-h-dvh bg-surface text-ink lg:grid lg:grid-cols-2">
       <div>
-        <div className="mx-auto flex min-h-dvh w-full flex-col max-md:px-4 md:max-w-100 lg:py-8">
+        <div className="mx-auto flex min-h-dvh w-full flex-col max-md:px-4 md:max-w-100 lg:w-4/5 lg:max-w-none lg:py-8">
           {header}
           {main}
           <p className="text-caption text-muted max-lg:hidden">통증 의원 관리자를 위한 AI 업무 도구</p>
