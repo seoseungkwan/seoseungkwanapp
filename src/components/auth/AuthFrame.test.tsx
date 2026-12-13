@@ -137,7 +137,13 @@ describe('AC-213.2: 두 칸(aside — 로그인)', () => {
     const { col, main } = parts()
     expectClasses(col, 'lg:w-4/5', 'lg:max-w-none')
     expect(tagsOf(main)).toEqual(['div'])
-    expectClasses(main.firstElementChild, 'ln-zoom', 'w-full', 'max-w-120')
+    expectClasses(main.firstElementChild, 'ln-zoom', 'w-full', 'lg:max-w-120')
+  })
+
+  it('AC-13101.4: 본문 안쪽 칸은 1024px 미만에서 폭을 묶지 않는다(512~767px 폭도 예전처럼 바깥 칸을 다 쓴다) (login-report)', () => {
+    split()
+    const { main } = parts()
+    expect((main.firstElementChild?.getAttribute('class') ?? '').split(/\s+/).filter((c) => /^max-w-/.test(c))).toEqual([])
   })
 
   it('AC-13101.6: 한 칸(가입 신청·승인 대기·거절·오류)에는 큰 화면 키우기와 80% 폭이 없다 (login-report)', () => {

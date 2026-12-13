@@ -6,7 +6,7 @@ import { LogoMark } from '@/components/common/LogoMark'
 // 두 모양 모두 surface 바탕 .app-ui 뿌리, 맨 위 줄 header(로고 링크 + headerEnd) 하나, main 하나다. 띠 테두리·[서비스 이름]은 없다.
 // - aside 없음(가입 신청·승인 대기·거절·오류): 가운데 480 한 칸. 위 줄과 본문이 같은 칸이라 로고 왼쪽 끝 = 본문 왼쪽 끝
 // - aside 있음(로그인): 1024px 이상 두 칸(반반). 왼쪽은 반의 80% 폭 칸에 위 로고 · 세로 가운데 본문 · 아래 소개 줄, 오른쪽은 canvas aside.
-//   본문(최대 480)과 aside(최대 560)는 같은 ln-zoom으로 큰 화면에서 같은 비율로 커진다(login-report AC-13101.3). min-h-dvh 칸에는 걸지 않는다(100dvh까지 커진다)
+//   1024px 이상에서만 본문(최대 480)과 aside(최대 560)는 같은 ln-zoom으로 큰 화면에서 같은 비율로 커진다(login-report AC-13101.3). min-h-dvh 칸에는 걸지 않는다(100dvh까지 커진다)
 //   1024px 미만은 한 칸이고 aside와 소개 줄을 숨기며 같은 로고를 클래스로 24px로 줄인다
 // 로고는 랜딩·앱 틀과 같은 LogoMark이고 LogoMark가 정한 고정 두 색(로고 C③)으로 그린다. 그림은 읽지 않고,
 // 감싼 처음 화면 링크(next/link, href "/")의 이름 "처음 화면으로 가기"를 읽는다
@@ -29,7 +29,7 @@ export function AuthFrame({ children, headerEnd, aside }: { children: ReactNode;
   )
   const main = (
     <main className={split ? 'max-lg:pt-8 max-lg:pb-8 lg:flex lg:flex-1 lg:flex-col lg:justify-center' : 'pb-12 max-md:pb-8'}>
-      {split ? <div className="ln-zoom w-full max-w-120">{children}</div> : children}
+      {split ? <div className="ln-zoom w-full lg:max-w-120">{children}</div> : children}
     </main>
   )
 
