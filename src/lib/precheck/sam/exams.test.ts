@@ -35,7 +35,7 @@ describe('고시가 쓰임을 정한 검사 · 영상', () => {
       ['D5010014', 'M8108', 'M170'],
       ['D5020014', 'N185', 'M170'],
       ['D8130004Z', 'M0690', 'K219'],
-      ['D841302D', 'M4599', 'M170'],
+      ['D841302D', 'M459', 'M170'],
     ]) {
       expect([look(code, ok), look(code, bad), look(code, bad, ok)], `${code} ${ok} ${bad}`).toEqual(['맞음', '알림', '맞음'])
     }
@@ -78,12 +78,33 @@ describe('고시가 쓰임을 정한 검사 · 영상', () => {
     for (const code of ['HA451', 'HA465', 'HI125', 'HI111', 'HE120', 'HA458', 'EB422']) for (const ok of ['C794', 'D481', 'Z080']) expect(look(code, ok), `${code} ${ok}`).toBe('맞음')
   })
 
+  it('AC-13006.8 정형외과에서 함께 나오는 정당한 짝은 걸리지 않는다', () => {
+    for (const [codes, ok] of [
+      // 갈비뼈 초음파: 등 통증 · 골다공증 골절 · 몸통 근육 · 흉쇄관절
+      ['EB422', 'M5494 M5484 M8008 M8088 M6288 M6268 S4320 S2231 J90'],
+      // 강직척추염이 의심되는 허리 · 관절 통증
+      ['D841302D', 'M5456 M2555 M4726 M7666'],
+      // 뼈와 관절의 결핵은 어느 부위 영상에도 맞는다
+      ['HE120 HE117 HA457 HA458 EB466 HA425', 'A180 A1802'],
+      // 배 · 골반 영상에 골반뼈와 고관절
+      ['HA435 HI128', 'S7200 M1690 M8705 M4618 M8448 M8008 M458 M5456'],
+      ['HA434 G2101', 'Q676 S4320 S4200 M546 M8008 D869'],
+      ['HI101', 'O149 O159'],
+      ['HA413', 'E230'],
+    ])
+      for (const code of codes.split(' ')) for (const dx of ok.split(' ')) expect(look(code, dx), `${code} ${dx}`).toBe('맞음')
+    expect([look('HA435', 'M170'), look('HI128', 'M170'), look('EB422', 'M170')]).toEqual(['알림', '알림', '알림'])
+  })
+
   it('AC-13006.8 근거마다 고시 번호 · 시행일 · 심평원 책의 쪽 주소가 있다', () => {
     for (const [key, item] of Object.entries(GOSI)) {
       expect(item.number, key).toMatch(/^보건복지부 고시 제\d{4}-\d+호$/)
       expect(item.effective, key).toMatch(/^20\d\d-\d\d-\d\d$/)
       expect(item.url, key).toMatch(/^https:\/\/www\.hira\.or\.kr\/ebooksc\/2026\/08\/BZ202608113877543\.pdf#page=\d+$/)
     }
+    // 한 쪽에 다른 고시가 함께 있는 것: 책에서 그 기준 끝에 적힌 번호다
+    expect(findNeeds(tables, 'HI124')[0].basis[0]).toMatchObject({ number: '보건복지부 고시 제2019-229호', effective: '2019-11-01' })
+    expect(findNeeds(tables, 'EB458')[0].basis[0]).toMatchObject({ number: '보건복지부 고시 제2023-293호', effective: '2024-01-01' })
     const a1c = findNeeds(tables, 'D3065')
     expect(a1c).toHaveLength(1)
     expect(a1c[0]).toMatchObject({ from: '급여기준', basis: [GOSI.a1c] })

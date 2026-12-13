@@ -8,6 +8,7 @@ import { ownUltrasound } from './exams'
 import { countSeen, dxName, pairNeed, samNeeds, type NeedMiss } from './needs'
 import { codeFits, isOkPair, missingNeeds, pastCuts } from './pairs'
 import { needsSite, samNames, samRules } from './rules'
+import { siteOf } from './sites'
 
 // 청구 파일 점검(REQ-13002) [환자 자료 구역]. 기존 규칙 엔진(runRules)을 그대로 부르고, 청구 파일이라서 달라지는 것만 여기서 다듬는다:
 // 부위를 모르면 등급을 낮추고, U항은 파일에서 이미 확인됐고, 걸린 줄의 금액을 붙인다. 그 위에 처방별 상병(needs.ts) · 병원 짝 · 깎인 처방을 더한다
@@ -17,6 +18,8 @@ const KINDS: readonly SamKind[] = ['건강보험', '의료급여', '자동차보
 const U_NOTE = ' · 청구 파일에서 U항 처리 확인'
 const SITE_NOTE = '같은 부위인지 확인하세요'
 /** 상병 짝을 보는 규칙. 병원이 '이 상병이면 괜찮음'으로 더한 처방은 여기서 빠진다 */
+/** MRI를 또 찍었는지 보는 규칙(척추 · 관절) */
+const MRI_AGAIN: readonly string[] = ['MR-03', 'MR-07']
 const DX_RULES: readonly string[] = ['required_dx', 'dx_site_match']
 /** 규칙표의 부위 열쇠(regions.chart_site_map) → 화면에 쓰는 말 */
 const SITE_KO: Record<string, string> = {
@@ -87,6 +90,12 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
     return { grade, detail, codes }
   }
 
+  /** 이 사람이 그날까지 같은 부위 MRI를 찍은 명세서 수. 규칙 엔진은 척추끼리 · 관절끼리 부위를 가리지 않고 센다(AC-13006.14) */
+  const sameMri = (index: number, code: string) => {
+    const pair = siteOf(code)
+    const { chart, date } = month.visits[index]
+    return claims.filter((claim, i) => month.visits[i].chart === chart && claim.date <= date && claim.items.some((item) => pair !== null && siteOf(item.code) === pair)).length
+  }
   /** 급여기준 규칙이 상병 때문에 이미 건 처방(명세서 차례 → 코드) */
   const ruled = new Map<number, string[]>()
   for (const { visitKey, finding } of runRules(month, ruleTables, settings).rows) {
@@ -100,6 +109,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
       if (!hit.codes.length) continue
       hit.detail = `${hit.codes.join('·')} · ${finding.message}`
     }
+    if (MRI_AGAIN.includes(rule.id) && !hit.codes.some((code) => sameMri(index, code) > 1)) continue
     if (DX_RULES.includes(rule.type) && hit.codes.length) {
       ruled.set(index, [...(ruled.get(index) ?? []), ...hit.codes])
       hit.codes = hit.codes.filter((code) => !isOkPair(sam.pairs, code, claim.dx))

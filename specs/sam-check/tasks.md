@@ -84,7 +84,7 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 
 ## TASK-12: 검사 · 영상에 있어야 할 상병
 - REQ: REQ-13006, REQ-13002
-- AC: AC-13006.5, AC-13006.6, AC-13006.7, AC-13006.8, AC-13006.9, AC-13006.10, AC-13006.11, AC-13006.12, AC-13006.13
+- AC: AC-13006.5, AC-13006.6, AC-13006.7, AC-13006.8, AC-13006.9, AC-13006.10, AC-13006.11, AC-13006.12, AC-13006.13, AC-13006.14
 - Files: src/lib/precheck/sam/exams.ts, src/lib/precheck/sam/needs.ts, src/lib/precheck/sam/sites.ts, src/lib/precheck/sam/rules.ts, src/lib/precheck/sam/check.ts, src/lib/precheck/sam/dxNeeds.json, src/components/claim/sam/SamNeeds.tsx
 - Tests: src/lib/precheck/sam/exams.test.ts, src/lib/precheck/sam/needs.test.ts, src/lib/precheck/sam/sites.test.ts, src/lib/precheck/sam/rules.test.ts, src/lib/precheck/sam/check.test.ts, src/components/claim/sam/SamPairs.test.tsx
 - TDD: required

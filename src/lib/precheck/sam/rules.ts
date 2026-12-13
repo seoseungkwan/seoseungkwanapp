@@ -12,8 +12,8 @@ const CHART_TYPES: readonly string[] = ['documentation', 'prerequisite']
 const CHART_RULES: readonly string[] = ['XR-01', 'VF-01', 'CL-15']
 /** 조건 가운데 차트 기록을 보는 칸만 뗀다 */
 const CHART_PARAMS: Record<string, string> = { 'AG-06': 'also_require_chart_regex_key', 'TP-08': 'secondary' }
-/** 고시에는 있는데 규칙표의 상병 목록에 빠진 것(AC-13006.12): 고시 제2022-51호의 무릎 관절 · 인대 손상(탈구 포함)과 유리체, 뼈 · 연조직의 암, 결핵 */
-const MORE_DX: Record<string, string[]> = { 'MR-06': ['S83', 'M234', 'C40', 'C41', 'C49', 'C795', 'C798', 'A180'] }
+/** 고시에는 있는데 규칙표의 상병 목록에 빠진 것(AC-13006.12): 고시 제2022-51호의 무릎 관절 · 인대 손상(탈구 포함)과 유리체, 뼈 · 연조직의 암, 따로 인정하는 결핵과 산정특례 희귀 · 중증난치질환(류마티스 · 강직척추염 · 결합조직 병. 어느 병인지는 우리 판단) */
+const MORE_DX: Record<string, string[]> = { 'MR-06': 'S83 M234 C40 C41 C49 C795 C798 A180 M011 M490 M05 M08 M30 M31 M32 M33 M34 M35 M45'.split(' ') }
 /** 자동차보험에는 없는 고치는 법 */
 const HEALTH_ONLY = /U항|100\/100|비급여/
 

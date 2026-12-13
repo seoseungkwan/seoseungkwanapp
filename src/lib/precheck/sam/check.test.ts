@@ -5,7 +5,9 @@ import { loadTables } from '@/workers/precheck/tables'
 import type { RuleSettings, Tables } from '@/types/precheck'
 import type { SamResult, SamSettings } from '@/types/sam'
 import { checkSam } from './check'
+import { EXAMS } from './exams'
 import { parseSam } from './parse'
+import { SITE_PAIRS } from './sites'
 
 let tables: Tables
 beforeAll(async () => {
@@ -253,7 +255,10 @@ describe('청구 파일 점검', () => {
     const mri = (code: string, dx: string) => check([person({ dx: [[dx, '1']], items: [{ code, price: 200000 }] })]).groups.map((item) => [item.id, item.grade])
     expect(mri('HE120006', 'M170')).toEqual([['MR-06', '확인필요']])
     expect(mri('HE115', 'M751')).toEqual([['MR-06', '확인필요']])
-    for (const ok of ['S8352', 'S830', 'S833', 'M234', 'C402', 'C492', 'C795', 'M8696']) expect(mri('HE120006', ok), ok).toEqual([])
+    for (const ok of ['S8352', 'S830', 'S833', 'M234', 'C402', 'C492', 'C795', 'M8696', 'A1800', 'M0116', 'M05969']) expect(mri('HE120006', ok), ok).toEqual([])
+    // 결핵과 산정특례 희귀 · 중증난치질환은 고시가 따로 인정한다(대상인지는 확인하라고 적는다)
+    for (const ok of ['M458', 'M4908', 'M8695']) expect(mri('HE119', ok), ok).toEqual([])
+    expect(group(check([person({ items: [{ code: 'HE120', price: 200000 }] })]), 'MR-06')!.need!.tip).toContain('산정특례')
     // 무릎 상병으로 어깨를 찍었으면 부위가 다르다고 알린다
     expect(mri('HE115', 'S8352')).toEqual([['site:mr-shoulder', '알림']])
     expect(mri('HI111', 'M5126')).toEqual([])
@@ -261,11 +266,32 @@ describe('청구 파일 점검', () => {
     expect(check([person({ dx: [['S8352', '1']], items: [{ code: 'HE115', price: 200000 }] })], NONE, 'C010').groups.map((item) => item.id)).toEqual(['site:mr-shoulder'])
   })
 
+  it('AC-13006.14 MRI 횟수는 같은 부위끼리만 센다', () => {
+    const twice = (first: [string, string], second: [string, string]) => {
+      const one = person({})
+      const claims = [first, second].map(([code, dx], i) => ({ ...one, date: `202612${i ? '20' : '07'}`, dx: [[dx, '1']] as FakeClaim['dx'], items: [{ code, price: 200000 }] }))
+      return check(claims).groups.map((item) => item.id)
+    }
+    expect(twice(['HI109', 'M501'], ['HI111', 'M511'])).toEqual([])
+    expect(twice(['HI111', 'M511'], ['HI211', 'M511'])).toEqual(['MR-03'])
+    expect(twice(['HE120', 'S830'], ['HE115', 'M8691'])).toEqual([])
+    expect(twice(['HE120', 'S830'], ['HE120', 'S830'])).toEqual(['MR-07'])
+  })
+
+  it("AC-13006.14 검사 · 영상마다 보여 준 상병이 있으면 아무것도 걸리지 않는다(이름이 다른 규칙에 잘못 걸리지 않음)", () => {
+    const rows = [...EXAMS.map((exam) => [exam.codes, exam.shown.length ? exam.shown : ['M170']] as const), ...SITE_PAIRS.filter((pair) => /^(?:H|EB)/.test(pair.codes[0])).map((pair) => [pair.codes, pair.dx] as const)]
+    const claims = rows.flatMap(([codes, shown]) => codes.flatMap((code) => shown.map((dx) => person({ dx: [[dx, '1']], items: [{ code, price: 10000 }] }))))
+    expect(claims.length).toBeGreaterThan(1000)
+    const found = check(claims).groups.flatMap((item) => item.hits.map((hit) => `${item.id} ${hit.codes[0] ?? ''} ${item.grade}`))
+    // 불완전코드(앞자리만 적은 상병) · 근골격 초음파 급여 확인(US-01) · 앞자리만 적어 부위를 모르는 '참고'는 이 시험과 상관없다
+    expect([...new Set(found)].filter((row) => !/^DX-|^US-01 EB4[6-9]|^site:.* 참고$/.test(row))).toEqual([])
+  }, 60_000)
+
   it("AC-13006.13 급여 고시가 따로 있는 초음파는 '근골격 초음파는 비급여'로 알리지 않는다", () => {
     const us = (code: string, dx: string) => check([person({ dx: [[dx, '1']], items: [{ code, price: 60000 }] })]).groups.map((item) => item.id)
     expect(us('EB422', 'S2231')).toEqual([])
     expect(us('EB441', 'K760')).toEqual([])
-    expect(us('EB422', 'M170')).toEqual(['kind:us-chest'])
+    expect(us('EB422', 'M170')).toEqual(['site:us-chest'])
     expect(us('EB466', 'M751')).toEqual(['US-01'])
     const both = group(check([person({ dx: [['S2231', '1'], ['M751', '2']], items: [{ code: 'EB422', price: 60000 }, { code: 'EB466', price: 50000 }] })]), 'US-01')!
     expect([both.hits[0].codes, both.amt]).toEqual([['EB466'], 50000])

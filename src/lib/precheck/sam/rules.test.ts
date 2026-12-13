@@ -36,7 +36,7 @@ describe('청구 파일에 돌릴 규칙 고르기', () => {
   it('AC-13006.12 관절 MRI 규칙에 고시에 있는 무릎 손상 · 암 상병을 더하고, 원래 규칙표는 그대로다', () => {
     const before = JSON.stringify(tables.rules)
     const rule = samRules(structuredClone(tables.rules), false).file.rules.find((item) => item.id === 'MR-06')!
-    expect((rule.params as { dx_prefixes: string[] }).dx_prefixes).toEqual(expect.arrayContaining(['M86', 'S83', 'M234', 'C40', 'C41', 'C49', 'C795']))
+    expect((rule.params as { dx_prefixes: string[] }).dx_prefixes).toEqual(expect.arrayContaining(['M86', 'S83', 'M234', 'C40', 'C41', 'C49', 'C795', 'A180', 'M011', 'M45']))
     expect(JSON.stringify(tables.rules)).toBe(before)
   })
 

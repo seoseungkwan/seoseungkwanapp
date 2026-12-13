@@ -2,7 +2,7 @@ import type { Basis } from '@/types/precheck'
 
 // 검사 · 영상마다 있어야 할 상병(AC-13006.8 · 10 · 11) [환자 자료 구역].
 // 고시는 병 이름으로 적혀 있다. 상병 코드로 옮긴 것은 우리 판단이고, 헛경고를 줄이려고 앞자리를 넓게 잡았다.
-// 처방 코드 앞자리와 부위는 비트 수가표의 이름에서 확인했다. 척추 · 팔다리 영상은 부위를 봐야 해서 sites.ts에 있다
+// 처방 코드 앞자리와 부위는 비트 수가표의 이름에서 확인했다. 척추 · 팔다리 영상과 흉부 초음파는 부위를 봐야 해서 sites.ts에 있다
 
 /** 심평원 '요양급여의 적용기준 및 방법에 관한 세부사항과 심사지침'(2026년 7월판)의 쪽 */
 const BOOK = 'https://www.hira.or.kr/ebooksc/2026/08/BZ202608113877543.pdf#page='
@@ -13,13 +13,14 @@ export const GOSI = {
   mriBrain: gosi('뇌 · 뇌혈관 · 경부혈관 MRI 급여기준', '2024-159', '2024-08-01', 595),
   mriNeck: gosi('두경부 MRI 급여기준', '2019-229', '2019-11-01', 600),
   mriBody: gosi('흉부 · 복부 MRI 급여기준', '2019-229', '2019-11-01', 605),
-  mriHeart: gosi('심장 · 심혈관 MRI 급여기준', '2022-51', '2022-03-01', 618),
+  mriHeart: gosi('심장 · 심혈관 MRI 급여기준', '2019-229', '2019-11-01', 618),
   mriSpine: gosi('척추 MRI 급여기준', '2023-293', '2024-01-01', 622),
   us: gosi('초음파 검사의 급여기준', '2023-105', '2023-07-01', 396),
   usUpper: gosi('상복부 초음파 급여기준', '2023-293', '2024-01-01', 399),
   usLower: gosi('하복부 · 비뇨기 초음파 급여기준', '2024-22', '2024-03-01', 401),
   usMale: gosi('남성생식기 초음파 급여기준', '2023-293', '2024-01-01', 406),
   usFemale: gosi('여성생식기 초음파 급여기준', '2021-183', '2021-07-01', 409),
+  usChild: gosi('소아 복부 초음파 급여기준', '2023-293', '2024-01-01', 412),
   usEye: gosi('눈 초음파 급여기준', '2021-183', '2021-07-01', 415),
   usThyroid: gosi('갑상선 · 부갑상선 초음파 급여기준', '2022-32', '2022-02-15', 417),
   usNeck: gosi('경부 초음파 급여기준', '2023-293', '2024-01-01', 419),
@@ -43,28 +44,31 @@ export const GOSI = {
 /** codes는 처방 코드 앞자리, prefixes는 맞는 상병 앞자리(비면 상병을 보지 않는다), shown은 먼저 보일 상병. gosi가 없으면 이름으로 맞춘 표라 '참고'로 낮춘다 */
 export type Exam = { id: string; codes: string[]; name: string; use: string; prefixes: string[]; shown: string[]; gosi?: Basis }
 
-/** 암 · 양성 종양과 추적 검사는 어느 영상에도 맞는다 */
-export const ANY_IMAGE = 'C D0 D1 D2 D3 D4 Z0 Z8 Z9'
+/** 암 · 양성 종양, 뼈와 관절의 결핵, 추적 검사는 어느 영상에도 맞는다 */
+export const ANY_IMAGE = 'C D0 D1 D2 D3 D4 A18 Z0 Z8 Z9'
 /** MRI는 같은 부위가 촬영 방법(백의 자리 1~5)마다 코드가 있다 */
 export const mri = (letters: 'HE' | 'HI', ...parts: string[]) => parts.flatMap((part) => ['1', '2', '3', '4', '5'].map((way) => `${letters}${way}${part}`)).join(' ')
 
-const HEAD = 'S0 T0 T14 T90 G F I6 I7 R2 R4 R5 H4 H5 H8 H9 Q0 Q2 Q7 Q8 A0 A1 A3 A8 B0 B4 B5 B9 E0 E2 E7 E8'
-const FACE = 'S0 T0 T14 T90 T95 E05 G5 H J K0 K1 M95 Q1 Q3 R0 R4 R5'
-const NECK = 'S1 T0 T14 T17 T27 E0 I7 I8 J K1 L0 Q1 Q3 R0 R1 R2 R4 R5 A18'
+const HEAD = 'S0 T0 T14 T90 G F I6 I7 R2 R4 R5 H4 H5 H8 H9 Q0 Q2 Q7 Q8 A0 A1 A3 A8 B0 B4 B5 B9 E0 E2 E7 E8 O1'
+const FACE = 'S0 T0 T14 T90 T95 E05 E2 G5 H J K0 K1 M95 Q1 Q3 R0 R4 R5'
+const NECK = 'S1 T0 T14 T17 T27 E0 I7 I8 J K1 L0 Q1 Q3 R0 R1 R2 R4 R5'
+/** 가슴 · 골반을 찍으면 함께 보는 뼈와 관절 */
+const CHEST_BONE = 'S2 S42 S43 M40 M41 M54 M80 M84 M86 M88 M89 M94 Q6 Q7 D86'
+const PELVIS_BONE = 'S3 S7 M16 M24 M25 M43 M45 M46 M48 M53 M54 M60 M62 M70 M76 M80 M84 M86 M87 M88 M89 Q65'
 type Row = [id: string, codes: string, name: string, use: string, prefixes: string, shown: string, gosi?: Basis]
 const IMAGES: Row[] = [
-  ['xr-chest', 'G21 G23', '흉부 엑스레이', '폐 · 심장 질환이나 가슴 손상, 가슴 통증 상병이 있어야 해요', 'J I A0 A1 B4 B9 R0 R5 R6 R9 S2 T0 T14 T17 T91 M546 M94 G58 Q2 Q3 Q6 E85 U0 O', 'S22 S20 S23 M940 R07 R05 J18 J20 J90 J93 I50'],
+  ['xr-chest', 'G21 G23', '흉부 엑스레이', '폐 · 심장 질환이나 가슴 손상, 가슴 통증 상병이 있어야 해요', `J I A0 A1 B4 B9 R0 R5 R6 R9 T0 T14 T17 T91 G58 Q2 Q3 E85 U0 O ${CHEST_BONE}`, 'S22 S20 S23 M940 R07 R05 J18 J20 J90 J93 I50'],
 
   ['ct-head', 'HA441 HA451 HA461 HA511 HA521 HA531 HA551 HA561 HA594 HA851', 'CT — 머리', '뇌혈관질환 · 머리 손상 · 종양 · 감염 · 뇌전증이나 신경 증상 상병이 있어야 해요', HEAD, 'S06 S02 I60 I61 I63 C71 G40 G45 G91 R51 R42', GOSI.ct],
   ['ct-face', 'HA40 HA41 HA50 HA591 HA592 HA593 HA80 HA813', 'CT — 얼굴 · 눈 · 코 · 귀', '얼굴 · 눈 · 코 · 귀의 손상이나 염증 · 종양 상병이 있어야 해요', FACE, 'S02 S05 J32 J34 H05 H66 H71 H91 K11 C31', GOSI.ct],
   ['ct-neck', 'HA443 HA453 HA463 HA513 HA523 HA533 HA853', 'CT — 목(척추 아님)', '목의 종양 · 염증 · 림프절 부음이나 기도가 좁아진 상병이 있어야 해요', NECK, 'R59 J36 J39 J38 K11 E04 C73 C32 S11 T17', GOSI.ct],
-  ['ct-chest', 'HA424 HA434 HA444 HA464 HA514 HA524 HA534 HA554 HA834', 'CT — 흉부', '폐 · 흉막 · 심혈관 질환이나 가슴 손상 상병이 있어야 해요', 'J I A1 B4 B9 R0 R5 R6 R9 S2 T0 T14 T17 Q2 Q3 E85 M3 M94 U0', 'R91 J84 J90 J93 J47 R04 A15 C34 I71 I26 S22 S27', GOSI.ct],
-  ['ct-abdomen', 'HA425 HA435 HA445 HA465 HA515 HA525 HA535 HA835', 'CT — 복부 · 골반', '간 · 담도 · 췌장 · 콩팥 · 장의 질환이나 배 손상, 복통 · 혈뇨 상병이 있어야 해요', 'K N I7 I8 A0 A1 B1 R1 R3 R5 R6 R7 R9 S3 T0 T14 Q4 Q6 E2 O', 'K74 K80 K83 K85 K35 K56 N20 N13 R10 R31 C22 S36', GOSI.ct],
+  ['ct-chest', 'HA424 HA434 HA444 HA464 HA514 HA524 HA534 HA554 HA834', 'CT — 흉부', '폐 · 흉막 · 심혈관 질환이나 가슴 손상 상병이 있어야 해요', `J I A1 B4 B9 R0 R5 R6 R9 T0 T14 T17 T91 G58 Q2 Q3 E85 M3 U0 ${CHEST_BONE}`, 'R91 J84 J90 J93 J47 R04 A15 C34 I71 I26 S22 S27', GOSI.ct],
+  ['ct-abdomen', 'HA425 HA435 HA445 HA465 HA515 HA525 HA535 HA835', 'CT — 복부 · 골반', '간 · 담도 · 췌장 · 콩팥 · 장의 질환이나 배 손상, 복통 · 혈뇨 상병이 있어야 해요', `K N I7 I8 A0 A1 B1 R1 R3 R5 R6 R7 R9 T0 T14 Q4 Q5 Q6 E2 O ${PELVIS_BONE}`, 'K74 K80 K83 K85 K35 K56 N20 N13 R10 R31 C22 S36', GOSI.ct],
 
   ['mr-brain', mri('HI', '01', '35', '36'), 'MRI — 뇌 · 뇌혈관 · 경부혈관', '뇌종양 · 뇌혈관질환 · 감염 · 퇴행 질환 · 뇌전증 · 머리 손상이나 신경 증상 상병이 있어야 해요', HEAD, 'I63 I61 I67 C71 D32 D35 G20 G30 G35 G40 G50 S06 R51 R42', GOSI.mriBrain],
   ['mr-neck', mri('HI', '03', '04', '05', '06', '07', '08'), 'MRI — 두경부', '얼굴 · 눈 · 코 · 귀 · 목의 종양 · 감염 · 염증 · 혈관 질환 상병이 있어야 해요', `${FACE} ${NECK} Q8`, 'C07 D11 D18 H05 H46 H71 H81 H91 J32 J39', GOSI.mriNeck],
-  ['mr-chest', mri('HI', '25', '37'), 'MRI — 흉부 · 흉부혈관', '흉부 종양이나 폐 · 흉벽 질환, 대동맥 질환 상병이 있어야 해요', 'A1 I J M3 M86 M94 Q2 Q3 Q7 R0 R5 R9 S2 T0 T14', 'C34 C37 C38 D15 I71 J98', GOSI.mriBody],
-  ['mr-body', mri('HI', '27', '28', '29', '30', '31', '32', '33', '34', '38'), 'MRI — 복부 · 골반', '복부 · 골반의 종양, 담도 · 췌장 질환, 크론병, 혈관 질환이나 배 손상 상병이 있어야 해요', 'A1 B1 E2 I7 I8 K N O Q4 Q5 Q6 R1 R3 R7 R9 S3 S7 T0 T14 M46 M53 M54 M60 M62 M70 M86 M87', 'C22 C25 C61 C56 C20 K80 K83 K86 K50 I71 N80 D25 S36', GOSI.mriBody],
+  ['mr-chest', mri('HI', '25', '37'), 'MRI — 흉부 · 흉부혈관', '흉부 종양이나 폐 · 흉벽 질환, 대동맥 질환 상병이 있어야 해요', `A1 I J M3 Q2 Q3 R0 R5 R9 T0 T14 ${CHEST_BONE}`, 'C34 C37 C38 D15 I71 J98', GOSI.mriBody],
+  ['mr-body', mri('HI', '27', '28', '29', '30', '31', '32', '33', '34', '38'), 'MRI — 복부 · 골반', '복부 · 골반의 종양, 담도 · 췌장 질환, 크론병, 혈관 질환이나 배 손상 상병이 있어야 해요', `A1 B1 E2 I7 I8 K N O Q4 Q5 Q6 R1 R3 R7 R9 T0 T14 ${PELVIS_BONE}`, 'C22 C25 C61 C56 C20 K80 K83 K86 K50 I71 N80 D25 S36', GOSI.mriBody],
   ['mr-heart', mri('HI', '24', '40'), 'MRI — 심장 · 심혈관', '심장이나 심혈관 질환 상병이 있어야 해요', 'I Q2 R0 R5 R9 E85 M3', 'I42 I25 I40 I51 Q21 D15', GOSI.mriHeart],
   ['mr-breast', mri('HI', '26'), 'MRI — 유방', '유방의 종양이나 질환 상병이 있어야 해요', 'N6 R59 R92 Q8 T85', 'C50 D05 D24 N63'],
 
@@ -72,10 +76,10 @@ const IMAGES: Row[] = [
   ['us-thyroid', 'EB414', '초음파 — 갑상선 · 부갑상선', '갑상선 · 부갑상선 질환이나 목의 덩이 상병이 있어야 해요', 'E0 E2 E89 E83 O90 Q8 R13 R22 R49 R59', 'E04 E05 E06 E03 C73 D34 E21', GOSI.usThyroid],
   ['us-neck', 'EB415', '초음파 — 목(갑상선 아님)', '목의 림프절 · 침샘 · 덩이나 염증 상병이 있어야 해요', 'R13 R22 R49 R59 A1 B2 E0 I8 J K1 L0 L7 M436 Q1 Q6 Q8 S1 T14', 'R59 R22 I88 K11 L04 C77 D11', GOSI.usNeck],
   ['us-breast', 'EB421 EB423 EB424', '초음파 — 유방 · 겨드랑이', '유방이나 겨드랑이의 덩이 · 염증 · 통증 상병이 있어야 해요', 'N6 R22 R59 R92 I8 L0 L7 O9 Q8 S2 T85', 'N63 N60 N64 D24 C50 R59', GOSI.usBreast],
-  ['us-chest', 'EB422', '초음파 — 흉부(갈비뼈 · 흉막)', '갈비뼈 · 흉벽의 손상이나 흉막 질환, 가슴 통증 상병이 있어야 해요', 'S2 T0 T14 T91 J A1 R0 R2 R59 R9 M546 M7908 M7918 M84 M88 M89 M94 M95 G58 L0 I3 I5 Q6 Q7', 'S22 S20 S23 M940 R07 J90 J93', GOSI.usChest],
   ['us-heart', 'EB43', '초음파 — 심장', '심장 질환이나 가슴 통증 · 두근거림 · 숨참 상병이 있어야 해요', 'I R0 R5 R6 R9 E Q2 Q8 J M0 M3 N18 N19 G45 G46 O T82', 'I20 I25 I50 I48 I34 I42 R00 R06 R07 Q21', GOSI.usHeart],
   ['us-upper', 'EB441 EB442', '초음파 — 상복부(간 · 담낭 · 췌장)', '간 · 담낭 · 담도 · 비장 · 췌장 질환이나 복통 상병이 있어야 해요', 'K A0 A1 B1 B2 D5 D6 D7 E I8 N1 N2 O2 Q4 R1 R5 R6 R7 R9 S3 T0 T14', 'K76 K74 K80 K81 K82 K85 K86 B18 R10 R94', GOSI.usUpper],
-  ['us-lower', 'EB443 EB444 EB445 EB446 EB447 EB458', '초음파 — 하복부(충수 · 장 · 서혜부 · 항문)', '장 · 서혜부 · 항문의 질환이나 복통 상병이 있어야 해요', 'K A0 A1 I8 L0 N O P Q4 Q5 Q6 R1 R2 R3 R5 R6 S3 T0 T14', 'K35 K37 K40 K56 K57 K60 K61 R10', GOSI.usLower],
+  ['us-lower', 'EB443 EB444 EB445 EB446 EB447', '초음파 — 하복부(충수 · 장 · 서혜부 · 항문)', '장 · 서혜부 · 항문의 질환이나 복통 상병이 있어야 해요', 'K A0 A1 I8 L0 N O P Q4 Q5 Q6 R1 R2 R3 R5 R6 S3 T0 T14', 'K35 K37 K40 K56 K57 K60 K61 R10', GOSI.usLower],
+  ['us-child', 'EB458', '초음파 — 소아 복부', '복부 질환이나 복통 상병이 있어야 해요', 'K N A0 A1 B1 D7 E8 I8 P Q R1 R3 R5 R6 S3 T0 T14 T18', 'K35 K56 K59 R10', GOSI.usChild],
   ['us-urinary', 'EB448 EB449 EB450', '초음파 — 콩팥 · 부신 · 방광', '콩팥 · 방광의 질환이나 혈뇨 · 소변 증상 상병이 있어야 해요', 'N R1 R3 R8 R9 E1 E2 E7 I1 M10 O Q6 S3 T0 T14 T19', 'N20 N13 N18 N28 N30 N32 N39 R31 R33', GOSI.usLower],
   ['us-male', 'EB451 EB452 EB453 EB454', '초음파 — 전립선 · 음낭', '전립선 · 음낭 · 음경의 질환이나 소변 증상 상병이 있어야 해요', 'N A5 B2 E2 I8 K4 Q5 R1 R3 R7 R9 S3 T14', 'N40 N41 N43 N44 N45 C61 I86 R33', GOSI.usMale],
   ['us-female', 'EB455 EB456 EB457', '초음파 — 자궁 · 난소', '자궁 · 난소의 질환이나 아랫배 통증 · 생리 이상 상병이 있어야 해요', 'N O A5 E2 K6 Q5 R1 R3 S3 T14 T19 T83 Z3', 'D25 N80 N83 N85 N92 N93 N94 R10', GOSI.usFemale],
@@ -96,7 +100,7 @@ const LABS: Row[] = [
   ['lab-bone', 'D500 D501 D503', '골표지자 검사(CTX · P1NP 등)', '골다공증 약을 쓰기 전이나 쓰는 중에 하는 검사라 골다공증 상병이 있어야 해요', 'M80 M81 M82 M83 M84 M85 M88 E21 E28 C79 C90 N18 N25', 'M80 M81 M82', GOSI.bone],
   ['lab-pth', 'D502', '부갑상선호르몬(PTH) 검사', '부갑상선 · 칼슘 이상이나 만성 콩팥병 · 골다공증 상병이 있어야 해요', 'E0 E20 E21 E55 E58 E64 E83 E89 C73 C75 D34 D35 D44 M80 M81 M82 M83 M85 M88 M90 N18 N19 N20 N25 R29 Z94', 'E20 E21 E55 E83 N18 M80 M81 M83', GOSI.pth],
   ['lab-ccp', 'D8130', '항CCP항체 검사', '류마티스관절염이 의심될 때 하는 검사라 관절염이나 관절 통증 상병이 있어야 해요', 'M0 M1 M2 M3 M45 M46 M65 M70 M71 M77 M79', 'M05 M06 M13 M08 M255', GOSI.ccp],
-  ['lab-b27', 'D841101 D841201 D841302 D841402', 'HLA-B27 검사', '강직척추염 · 반응관절염 · 건선관절염 같은 척추 관절병증 상병이 있어야 해요', 'M0 M13 M45 M46 M533 M768 M779 L40 K50 K51 H20', 'M45 M46 M02 M07 L40 H20', GOSI.b27],
+  ['lab-b27', 'D841101 D841201 D841302 D841402', 'HLA-B27 검사', '강직척추염 · 반응관절염 · 건선관절염 같은 척추 관절병증 상병이 있어야 해요', 'M0 M13 M25 M45 M46 M47 M53 M54 M76 M77 L40 K50 K51 H20', 'M45 M46 M02 M07 L40 H20', GOSI.b27],
 
   ['lab-uric', 'D2310 D2311', '요산 검사', '통풍이나 관절염 · 콩팥병 상병이 있어야 해요', 'M0 M1 M2 M65 M70 M71 M77 M79 E1 E66 E7 E8 I1 I5 L40 C8 C9 D4 N O1 R3 R7 Z0 Z8', 'M10 M13 M25 E79 N18 N20'],
   ['lab-rf', 'D781', '류마티스 인자(RF) 검사', '관절염이나 관절 통증 상병이 있어야 해요', 'M0 M1 M2 M3 M45 M46 M65 M70 M71 M77 M79 L40 B18 I77 Z0', 'M05 M06 M13 M08 M25'],

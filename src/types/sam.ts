@@ -51,9 +51,9 @@ export type SamNeed = {
   kind: string
   use: string
   dx: { code: string; name: string }[]
-  /** dx에 다 못 보인, 이 밖에 맞는 상병(약만) */
+  /** dx에 다 못 보인, 이 밖에 맞는 상병(약 · 검사) */
   also?: { code: string; name: string }[]
-  /** 청구할 때 알아 둘 한 줄(약만) */
+  /** 청구할 때 알아 둘 한 줄 */
   tip?: string
   /** 급여기준이 허가보다 좁은 약. use · dx는 급여되는 것만 있다 */
   narrow?: true
