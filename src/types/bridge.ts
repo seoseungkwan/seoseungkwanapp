@@ -51,7 +51,8 @@ export type ArgsMap = {
   'claim.month': Period
   'claim.memos': Period
   'store.load': { months?: string[]; settings?: boolean; contact?: boolean }
-  'sam.latest': Empty
+  // 칸이 없으면 이 PC의 청구 파일 목록, pick(목록의 번호)이면 그 파일 하나(spec sam-check REQ-13007)
+  'sam.latest': { pick?: string }
   // lastvisit: 리비짓 꼬리표 판정용 마지막 내원 줄(spec revisit-sync). types/patients.ts의 TargetsKind(환자 탭 조각 kind)는 그대로다
   // kakao: 카톡알림 여섯 일(spec kakao-alimtalk design.md 3-5). ask는 이 kind에만 있고 꼭 있다(도우미가 어긋나면 E-HELPER-BAD-MESSAGE).
   // from·to는 명령 표의 날짜 칸을 채우는 한국 오늘이고 도우미는 쓰지 않는다

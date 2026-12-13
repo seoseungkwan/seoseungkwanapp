@@ -103,7 +103,9 @@
     },
     "sam.latest": {
       "patient": true,
-      "args": {}
+      "args": {
+        "pick": { "type": "string", "min": 16, "max": 16, "pattern": "^[0-9a-f]{16}$", "optional": true }
+      }
     },
     "contact.targets": {
       "patient": true,

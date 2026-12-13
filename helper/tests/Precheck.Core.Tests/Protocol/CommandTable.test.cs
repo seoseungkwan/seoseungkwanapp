@@ -188,7 +188,6 @@ public class CommandTableTests
     [InlineData("hello")]
     [InlineData("bit.check")]
     [InlineData("bit.register")]
-    [InlineData("sam.latest")]
     public void EmptyArgsCommands(string cmd)
     {
         Assert.Null(Check(cmd, "{}"));
