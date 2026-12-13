@@ -1,9 +1,8 @@
 import * as XLSX from 'xlsx'
-import type { NoticeCols, NoticeColumn, NoticePick, NoticeResult, NoticeRow, SamClaim, SamCut } from '@/types/sam'
-import { safeReason } from './pairs'
+import type { NoticeCols, NoticeColumn, NoticePick, NoticeResult, NoticeRow, SamClaim } from '@/types/sam'
 
 // 심사 통보서(엑셀 · CSV) 읽기(REQ-13003) [환자 자료 구역]. 파일마다 칸 이름이 달라 머리글에서 찾고, 못 찾으면 사람이 고른다.
-// 이름 · 번호는 청구 파일의 같은 명세서를 찾고 화면에 보이는 데만 쓴다. 저장할 것(toCuts)에는 없다
+// 이름 · 번호는 청구 파일의 같은 명세서를 찾고 화면에 보이는 데만 쓴다. 저장할 것(pairs.ts toCuts)에는 없다
 
 const HEADS: [NoticeColumn, RegExp, RegExp?][] = [
   ['amt', /조정(?:금?액|차액)|삭감(?:금?액)|감액|불인정(?:금?액)|^조정$|^삭감$/],
@@ -108,16 +107,4 @@ export function readNotice(bytes: Uint8Array, pick: NoticePick | null, claims: r
     total += amt
   }
   return { state: 'ok', rows: [...groups.values()].sort((a, b) => b.amt - a.amt || a.code.localeCompare(b.code)), lines, amt: total }
-}
-
-/** [다음 점검에 넣기]로 저장할 것. 이름 · 번호 · 날짜는 싣지 않는다. 까닭을 비워 같아진 줄은 하나로 합친다 */
-export function toCuts(rows: readonly NoticeRow[], day: string): SamCut[] {
-  const out = new Map<string, SamCut>()
-  for (const { code, dx3, n, amt, ...row } of rows) {
-    const reason = safeReason(row.reason)
-    const key = `${code}|${reason}|${dx3}`
-    const known = out.get(key)
-    out.set(key, known ? { ...known, n: known.n + n, amt: known.amt + amt } : { code, reason, dx3, n, amt, day })
-  }
-  return [...out.values()]
 }

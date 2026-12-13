@@ -48,7 +48,11 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
   })
   // 지난 기록과 견주는 규칙은 그 사람의 명세서마다 부위가 적혀 있어야 같은 부위인지 안다
   const unknownPeople = new Set(month.visits.filter((_, i) => !siteKnown[i]).map((visit) => visit.chart))
-  const byId = new Map(rules.file.rules.map((rule) => [rule.id, rule]))
+  // 고시로 바뀐 규칙은 같은 번호가 여러 판이다. 걸린 글이 나온 판을 쓴다
+  const ruleOf = (finding: Finding) => {
+    const versions = rules.file.rules.filter((rule) => rule.id === finding.ruleId)
+    return versions.find((rule) => finding.message.startsWith(rule.message)) ?? versions[0]
+  }
 
   const polish = (finding: Finding, rule: RuleDef, index: number) => {
     const claim = claims[index]
@@ -82,7 +86,7 @@ function checkPart(files: SamFile[], car: boolean, tables: Tables, settings: Rul
   for (const { visitKey, finding } of runRules(month, ruleTables, settings).rows) {
     const index = Number(visitKey)
     const claim = claims[index]
-    const rule = byId.get(finding.ruleId)
+    const rule = ruleOf(finding)
     if (!rule) continue
     const hit = polish(finding, rule, index)
     if (DX_RULES.includes(rule.type) && hit.codes.length) {

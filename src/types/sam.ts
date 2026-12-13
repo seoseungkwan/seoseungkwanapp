@@ -1,4 +1,5 @@
-import type { Basis, Grade } from '@/types/precheck'
+import type { ErrorCode } from '@/types/errors'
+import type { Basis, Grade, RuleSettings, RuleUpdate } from '@/types/precheck'
 
 // SAM점검(specs/sam-check)에서 Worker와 화면이 함께 쓰는 모양. 이름 · 진료일이 든 모양은 화면과 Worker 메모리에만 있다(ADR-081)
 
@@ -67,3 +68,19 @@ export type NoticeRow = { code: string; codeName: string; reason: string; dx3: s
 export type NoticeResult =
   | { state: 'ok'; rows: NoticeRow[]; lines: number; amt: number }
   | { state: 'pick'; sheet: number; header: number; heads: string[]; found: NoticeCols }
+
+// ── 화면 ↔ Worker ─────────────
+/** 점검할 때 쓰는 설정. settings · updates는 청구메모와 같은 점검 규칙 설정이고 환자 정보가 아니다 */
+export type SamOptions = { settings: RuleSettings; updates: RuleUpdate[]; sam: SamSettings }
+export type SamAsk =
+  | { kind: 'check'; files: ArrayBuffer[]; options: SamOptions }
+  | { kind: 'recheck'; options: SamOptions }
+  /** file이 null이면 방금 올린 통보서를 고른 칸(pick)으로 다시 읽는다 */
+  | { kind: 'notice'; file: ArrayBuffer | null; pick: NoticePick | null }
+  | { kind: 'excel' }
+  | { kind: 'clear' }
+/** bad = 청구 파일이 아니어서 뺀 파일의 차례(0부터) */
+export type SamChecked = { result: SamResult; bad: number[] }
+export type SamAnswers = { check: SamChecked; recheck: SamChecked; notice: NoticeResult; excel: ArrayBuffer; clear: null }
+export type SamRequest = SamAsk & { id: number }
+export type SamReply = { id: number } & ({ ok: true; value: SamAnswers[keyof SamAnswers] } | { ok: false; code: ErrorCode })

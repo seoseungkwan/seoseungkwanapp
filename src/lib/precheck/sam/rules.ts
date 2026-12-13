@@ -51,7 +51,10 @@ function pick(file: RulesFile, car: boolean): SamRules {
       delete params[drop]
       return { ...rule, params }
     })
-  return { file: { ...file, rules }, used: rules.length, skipped: Math.max(0, runnable(file).length - rules.length) }
+  // 고시로 바뀐 규칙은 같은 번호가 여러 판이다(ruleUpdates). 수는 번호로 센다
+  const count = (list: RuleDef[]) => new Set(list.map((rule) => rule.id)).size
+  const used = count(rules)
+  return { file: { ...file, rules }, used, skipped: Math.max(0, count(runnable(file)) - used) }
 }
 
 const SITE_WORD = /lesion|joint|site|knee|shoulder/

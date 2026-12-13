@@ -2,7 +2,8 @@ import { utils, write } from 'xlsx'
 import { describe, expect, it } from 'vitest'
 import { euckr, fakeSam } from '../../../../fixtures/precheck/make-fake-sam'
 import type { NoticeResult } from '@/types/sam'
-import { readNotice, toCuts } from './notice'
+import { readNotice } from './notice'
+import { toCuts } from './pairs'
 import { parseSam } from './parse'
 
 type Cell = string | number
