@@ -67,7 +67,7 @@ mediai_note_save(p_id uuid, p_body text) → void        -- boss, 옛 꼭지 gon
 ### 2-1. 질문 글 덜 남기기 · 되묻는 갈래 (`20261213170000_mediai_less.sql`)
 앞 파일은 2026-12-13 운영에 들어갔으므로 고치지 않고 새 파일로 덧댄다. 아직 사이트에 올리기 전이라 질문 줄은 없다.
 - `kind`에 `ask`를 더한다(검사 조건을 넓힘).
-- 질문 글이 꼭 필요한 곳은 둘뿐이다: AI 컴퓨터가 가져가 답할 때까지, [담당자에게 남기기]. 그래서 `mediai_answer` · `mediai_drop`이 그 자리에서 `text`를 비우고, `mediai_leave(p_id, p_text)`가 글을 다시 받는다(길이 · 주민번호 모양 검사는 `mediai_ask`와 같은 함수 하나로).
+- 질문 글이 꼭 필요한 곳은 둘뿐이다: AI 컴퓨터가 가져가 답할 때까지, [담당자에게 남기기]. 그래서 `mediai_answer` · `mediai_drop`이 그 자리에서 `text`를 비우고, `mediai_leave(p_id, p_text)`가 글을 다시 받고 그 줄의 `answer`를 비운다(길이 · 주민번호 모양 검사는 `mediai_ask`와 같은 함수 하나로).
 - `mediai_tidy()`: 남기지 않은 줄 가운데 만든 지 5분이 지난 줄의 `text` · `answer` · 근거 문장(`quotes`)을 비우고 `wiped_at`을 적는다(꼭지 id는 자주 묻는 것 셈에 쓰므로 둔다). `mediai_next`(3초마다)와 `mediai_ask`가 부른다. AI 컴퓨터가 꺼진 동안 화면을 갑자기 닫은 질문 한 줄은 다음 부름 때까지 남는다.
 
 ## 3. 모양 (`src/types/mediai.ts`)
@@ -135,18 +135,23 @@ export function sourceOf(line: string, picked: readonly IndexedSection[]): Cite 
 export function mixedRows(answer: string, question: string, picked: readonly IndexedSection[]): boolean        // 표의 다른 줄을 섞었나
 export function flippedNot(answer: string, picked: readonly IndexedSection[]): boolean; export const lostNot: (answer: string, lines: readonly string[]) => boolean   // 뒤집힌 말
 export function missedLine(answer: string, picked: readonly IndexedSection[]): string | null
-// item.ts
-export type Asked = { words: string[]; shown: string; asides: string[]; simple: boolean }     // 질문의 항목 말 · 화면에 쓸 글 · 사정을 적은 말 · 항목과 값만 있는 질문인가
-export function asksPrice(question: string): boolean; export const asksMore: (question: string) => boolean; export function askedItem(question: string): Asked
+// item.ts — 질문이 묻는 항목 · 조건 · 일을 말로 가른다
+export type Asked = { names: string[]; asides: string[]; kind: string; counts: string[]; hints: string[]; shown: string; text: string }   // 항목 말(흔한 끝말 빼고) · 앞 사정의 말 · 주사/치료/검사 · 60분 같은 셈 · '끈으로' · 화면에 쓸 글 · '말고' 앞을 뺀 질문
+export function asksPrice(question: string): boolean; export function asksMore(question: string): boolean
+export function askedItem(question: string, known?: (word: string) => boolean): Asked         // known = 메뉴얼의 금액 줄에 나오는 이름인가
 export function plainOf(text: string): string                                                // 같은 말을 하나로 맞춘 글
-export function specificOf(word: string): string; export const kindsIn: (text: string) => string[]   // 독감주사 → 독감 · 갈래 말(주사 · 검사 …)
-export const otherEvent: (question: string, text: string) => boolean                         // 질문에 없는 취소 · 잃어버림 같은 일의 돈인가
-export function extraOf(name: string, words: readonly string[]): string[]                    // 이름에서 질문에 없는 말(조건 빼고)
+export const kindOf: (text: string) => string; export const isBroad: (word: string) => boolean   // 갈래(주사 · 치료 · 검사) · 초음파처럼 여러 항목이 함께 쓰는 말
+export function nounsOf(text: string): string[]; export function extraOf(nouns: readonly string[], asked: Asked): string[]   // 이름의 항목 말 · 그 가운데 묻지 않은 말
 export function missing(words: readonly string[], text: string): string[]                    // text에 없는 항목 말
-export function otherSide(question: string, text: string): boolean                           // 짝말의 다른 쪽만 있나
+export function matchTimes(question: string, near: readonly string[], year: number): 'other' | 'lacks' | 'told' | 'ok'   // 요일 · 나이 · 초/재진 · 한쪽/양쪽 · 야간 · 옛/새 값
+export function matchEvents(question: string, own: string, around: string): 'ok' | 'mild' | 'other'                      // 취소 · 재발급 · 할인 · 지원금 · 대여 …
+export const bodiesIn: (text: string) => string[]; export function otherSide(question: string, text: string): boolean      // 몸 이름 · 짝말의 다른 쪽만 있나
+// units.ts — 메뉴얼에서 금액이 든 자리를 모두 '무엇의 값인가'와 함께 읽는다
+export type Priced = { section: IndexedSection; quotes: string[]; own: string; told: string; before: string; around: string; value: string; row?: { name: string; group: string; head: string; more: Cell[]; notes: Cell[] } }
+export function cellsOf(line: string): Cell[] | null; export function pricedOf(sections: readonly IndexedSection[]): Priced[]
 // price.ts
 export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null   // null = 가격 질문이 아니거나 AI에게 물어야 함
-export const noPrice: (question: string) => Verdict                                            // '현재 매뉴얼에서 … 확인하지 못했습니다.'
+export const priceFallback: (question: string, sections: readonly IndexedSection[]) => Verdict       // AI 답을 보낼 수 없는 가격 질문의 답
 export function ownPrice(question: string, answer: string, cites: readonly Cite[], sections: readonly IndexedSection[]): Cite[] | null   // AI가 말한 금액이 물은 항목의 줄에 있으면 그 줄만, 아니면 null
 // ollama.ts
 export const OLLAMA_URL = 'http://127.0.0.1:11434'
@@ -161,14 +166,13 @@ export function startEngine(deps: { store: ComputerStore; ai: Ollama; onState: (
 - 숫자 검사: 쉼표 · 전각 · 한글 수(`3천 원` ↔ `3,000원`, `7만`)를 같은 수로 본다.
 - 잘못 읽은 AI 답(빈 답 · 깨진 모양)은 한 번 더 묻고 또 그러면 `check`.
 - 되묻기: 답할 때마다 고른 문장이 물은 일이 맞는지 앞 대화에 이어 한 번 되묻는다(작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것으로 답하는 일이 있다. 이어 물어서 몇 초만 더 걸린다). 아니라고 하거나 되묻다 AI가 멈추면 `check`.
-- 가격 질문(`item.ts` · `price.ts`): AI를 부르기 전에 코드가 먼저 본다.
-  - 가격 질문 = `얼마`(얼마나 · 얼마 만에는 아님) · `가격` · `값` · `비용` · `금액` · `요금` · `몇 만원`이 있고 다른 것(며칠 · 언제 · 어디)을 함께 묻지 않음.
-  - 항목 말 = 질문에서 값 말 · 부탁하는 말 · 움직임 말 · 토씨를 뺀 낱말. 같은 말 표(독감=인플루엔자, 엑스레이=X-ray …)로 하나로 맞춘다. 나이(`70세`)는 항목 말이 아니다.
-  - 근거 = 모든 꼭지의 금액 든 표 줄과 문장. 표 줄은 (메뉴얼 글의 표 이름 · 단위 + 꼭지 제목 + 줄), 문장은 (꼭지 제목 + 문장, 모자라면 같은 꼭지 앞 문장)에 항목 말이 **모두** 있어야 한다. 붙은 낱말(`독감주사`)은 두 글자 넘는 조각으로 나눠 모두 있어야 하고 앞쪽이 남으면 없는 것이다.
-  - 같은 꼭지에서 앞 문장을 끌어올 때 그 문장이 같은 끝말의 다른 종류(`폐렴 주사`)를 말하면 끌어오지 않는다.
-  - 맞은 줄이 여럿이면: 남는 말이 없거나 조건(나이 · 요일 · 시간 · 횟수 · 옛/새)뿐인 줄만 고르고, 그런 줄이 없고 종류가 둘 이상이면 `ask`. 질문에 짝말이 있고 열이 나뉘어 있으면(평일 | 토요일) 그 열 값만.
-  - 없으면 `none`과 정해 둔 글. 다만 사정을 적은 질문(`simple`이 아님)이나 다른 것도 함께 물은 질문은 AI에게 묻고, 그 답의 금액이 물은 항목의 줄에 없으면(`ownPrice`가 null) `none`과 같은 글이다. 근거 문장도 보내지 않는다(다른 항목의 금액이 보이지 않게).
-  - 이름이 같아도 갈래(주사 · 검사 · 초음파 …)가 다르면 다른 항목이다. 취소 · 노쇼 · 잃어버림 · 늦음 · 할인처럼 일이 생겼을 때의 돈은 질문이 그 일을 말했을 때만 쓴다.
+- 가격 질문(`item.ts` · `units.ts` · `price.ts`): AI를 부르기 전에 코드가 먼저 본다. **물은 말이 모두 근거에 있고, 근거 이름에 묻지 않은 말이 없고, 조건 · 일이 맞을 때만** 값을 말한다. 하나라도 어긋나면 금액 없이 되묻거나 확인하지 못했다고 한다.
+  - 질문 읽기(`item.ts`): 낱말마다 값 말 · 부탁 · 사람 · 움직임 말 · 셈(60분) · 조건(토요일 · 어린이) · 일(취소 · 재발급) · 항목으로 가른다. 어느 것인지 모르는 말은 항목으로 남긴다(버리면 다른 항목의 값으로 답한다). 같은 말 표(독감=인플루엔자, 엑스레이=X-ray …)로 하나로 맞춘다. 움직임 말로 이어진 앞 사정(`허리 아파서 온 분인데`)은 따로 두고, 사정의 말까지 맞는 자리가 있으면 그것을 먼저 쓴다.
+  - 금액 자리(`units.ts`): 표는 금액 칸 하나, 글은 금액이 든 마디 하나가 자리 하나다. 표 자리는 항목 칸 · 묶음 칸 · 열 이름 · 단위 · 나머지 칸 · 비고를 함께 갖고, 옆으로 되풀이되는 표와 줄 가격표도 읽는다. 글의 마디는 `무엇은`을 이름으로 갖고, 스스로 말하지 않을 때만 앞 마디나 앞 문장 둘까지에서 이름을 가져온다. 한 문장에 두 항목이 있으면 그 마디만 근거다.
+  - 견주기(`price.ts` `fit`): 붙은 낱말(`독감주사`)은 두 글자 넘는 조각으로 나눠 모두 있어야 한다. 이름이 제목에만 있으면 같은 제목의 다른 줄이 그 이름을 따로 갖지 않을 때만 그 줄의 것이다. 갈래(주사 · 검사 · 치료)가 다르면 이름이 같아도 다른 항목이다.
+  - 맞은 자리가 여럿이면 조건을 붙여 6개까지 함께 보이고, 넘거나 종류가 갈리면 `ask`. 맞은 자리가 없고 묻지 않은 말이 남는 것만 있으면 `ask`, 그것도 없으면 `none`.
+  - AI에게 가는 가격 질문은 셋뿐이다: 다른 것(며칠 · 언제 · 어디)도 함께 물음 · 항목 말이 없음(`안 왔는데 얼마 받아요`) · 맞은 글이 여러 꼭지에 흩어짐. 그 답의 금액이 물은 항목의 자리에 없거나(`ownPrice`가 null) 다른 검사에 걸리거나 AI가 못 찾았다고 하면 `priceFallback`의 답을 보낸다.
+  - 가격을 묻지 않은 질문의 답에 금액이 있으면 그 금액 줄에 물은 말이 하나는 있어야 한다.
   - 표 줄은 금액 칸을 코드가 읽어 그대로 적고(비고 칸도 함께), 문장은 고쳐 쓰지 않고 따옴표로 보인다.
 - 짝말 검사(`item.ts` `otherSide`): 질문에 든 짝말이 AI가 기댄 문장에 없고 그 짝의 다른 쪽이 있으면 `check`.
 - 뒤집힘 검사는 답에서 `없으면 · 않으면 · 없이 · 안 내리면` 같은 조건을 빼고 '안 · 못 · 않 · 없'을 찾는다. `동안`의 안은 세지 않는다.
@@ -198,7 +202,7 @@ computerStore(): ComputerStore       // next · answer · index(모든 쪽) · s
 
 ## 7. 화면
 - `MediaiScreen({ isAdmin })`: 머리 줄(제목 · 안 메뉴 · 켜짐 글) + `AskView` | `BookView`. 쪽 폭 · 색 · 글꼴은 시안을 토큰(`globals.css`, `components/ui/classes.ts`)으로 옮긴다. 본문이 화면 높이를 채운다(시안처럼 세 칸이 저마다 밀림).
-- `AskView`: 상태는 `useAsk`. 원문은 `listSections()`를 처음 필요할 때 받아 둔다(꺼졌을 때 찾기 · 근거 보이기). 근거 id가 받아 둔 목록에 없거나, 꺼졌을 때 찾기를 하는데 받은 지 5분이 넘었으면 한 번 다시 받는다.
+- `AskView`: 상태는 `useAsk`. 원문은 `listSections()`를 처음 필요할 때 받아 둔다(꺼졌을 때 찾기 · 근거 보이기). 근거 id가 받아 둔 목록에 없거나, 꺼졌을 때 찾기를 하는데 받은 지 5분이 넘었으면 한 번 다시 받는다. 꺼졌을 때 가격 질문은 `priceAnswer` → 없으면 `priceFallback`을 화면에서 불러 켜져 있을 때와 같은 모양으로 보인다.
 - 원문 칸은 근거 꼭지와 **같은 메뉴얼에서 이어진 같은 제목 꼭지**를 이어 붙여 보인다(500자로 잘린 것을 한 글로).
 - 근거 칠하기: `quotes`가 본문에 그대로 있는 자리만 `<mark>`. HTML로 풀지 않는다.
 - `BookView`: 두 표와 창 넷(넣기/바꾸기 · 빼기 · 답 적기 · 고치기). 창은 `components/library/dialogBits` 같은 지금 부품 모양.

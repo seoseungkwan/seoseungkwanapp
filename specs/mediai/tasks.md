@@ -98,13 +98,13 @@
 - Phase: 3
 - AC: AC-13003.7, AC-13003.8, AC-13003.9, AC-13003.10
 - REQ: REQ-13003
-- Files: src/lib/mediai/item.ts, src/lib/mediai/item.test.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts, src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/check.ts, src/lib/mediai/check.test.ts, src/lib/mediai/source.test.ts, specs/mediai/accuracy.md, specs/mediai/similar.md
+- Files: src/lib/mediai/item.ts, src/lib/mediai/item.test.ts, src/lib/mediai/units.ts, src/lib/mediai/price.ts, src/lib/mediai/price.test.ts, src/lib/mediai/engine.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/check.ts, src/lib/mediai/check.test.ts, src/lib/mediai/source.test.ts, specs/mediai/accuracy.md, specs/mediai/similar.md
 - Tests: src/lib/mediai/item.test.ts, src/lib/mediai/price.test.ts, src/lib/mediai/engine.test.ts, src/lib/mediai/source.test.ts
 - TDD: required — design.md 5절. 닮은 항목 시험은 코드를 짜지 않은 쪽이 문제와 잣대를 먼저 만들고 매긴다.
 
 ## TASK-11: 되묻는 글 · 찾은 곳에 메뉴얼 이름
 - Phase: 3
-- AC: AC-13005.8
+- AC: AC-13005.5, AC-13005.8
 - REQ: REQ-13005
 - Files: src/components/mediai/AskView.tsx, src/components/mediai/AskView.test.tsx, src/components/mediai/useAsk.ts, src/components/mediai/texts.ts, src/components/mediai/Paper.tsx
 - Tests: src/components/mediai/AskView.test.tsx

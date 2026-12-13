@@ -820,7 +820,7 @@ describe('AC-13001.6 답 적기(AI 컴퓨터)', SLOW, () => {
 
 describe('AC-13001.7 남기기 · AC-13001.11 질문 글을 남기지 않기', SLOW, () => {
   it("AC-13001.7: '없어요'를 받은 내 질문만 글을 함께 주어 남길 수 있고, 다시 눌러도 그대로다", async () => {
-    const none = await answered(A, '주차권은 어디서 받나요', 'none')
+    const none = await answered(A, '주차권은 어디서 받나요', 'none', [], '현재 매뉴얼에서 확인하지 못했습니다.')
     for (const user of [B, C]) {
       await become(user)
       expect(await outcome(() => leave(none, '주차권은 어디서 받나요')), user).toBe('error 22023')
@@ -831,6 +831,7 @@ describe('AC-13001.7 남기기 · AC-13001.11 질문 글을 남기지 않기', S
     const row = await questionRow(none)
     expect(row.left_at).not.toBeNull()
     expect(row.text).toBe('주차권은 어디서 받나요')
+    expect(row.answer).toBe('') // 남기는 것은 질문 글뿐이다
     await become(A)
     expect(await outcome(() => leave(none, '다른 글'))).toBe('ok')
     expect(await questionRow(none)).toMatchObject({ left_at: row.left_at, text: '주차권은 어디서 받나요' })

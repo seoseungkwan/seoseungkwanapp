@@ -1,154 +1,194 @@
+import { todayInKorea } from '@/lib/analytics/dates'
 import { josa } from '@/lib/calendar/josa'
 import type { Cite, IndexedSection, Verdict } from '@/types/mediai'
 import { numbersIn } from './check'
-import { askedItem, asksMore, asksPrice, extraOf, kindsIn, missing, otherEvent, plainOf, specificOf } from './item'
-import { callsAi, withoutOrders } from './prompt'
-import { CAPTIONS, isCaption, sentences } from './text'
+import { askedItem, asksMore, asksPrice, bodiesIn, countUp, extraOf, isBroad, kindOf, matchEvents, matchTimes, measuresIn, missing, nounsOf, otherCount, otherShape, plainOf, type Asked } from './item'
+import { withoutOrders } from './prompt'
+import { sentences } from './text'
+import { MONEY, PRICE_HEAD, pricedOf, type Cell, type Priced } from './units'
 
 // 가격 질문은 AI보다 코드가 먼저 본다 (spec mediai design.md 5절, AC-13003.7 · AC-13003.8).
-// 물은 항목의 말이 모두 든 같은 표 줄 · 같은 문장에 금액이 있을 때만 답하고, 다른 항목의 금액은 답에도 근거에도 넣지 않는다
+// 물은 말이 모두 근거에 있고, 근거 이름에 묻지 않은 말이 없고, 조건 · 일이 맞을 때만 값을 말한다.
+// 하나라도 어긋나면 금액 없이 되묻거나 확인하지 못했다고 한다
 
-const MONEY = /(?:\d[\d,.]*\s?[십백천만]*(?:\s?\d[\d,.]*\s?[십백천만]*)*|(?<![가-힣])[일이삼사오육칠팔구십백천만]+)\s?원(?![가-힣]*(?:장|무|내|래|인))|무료|공짜/
-const PRICE_HEAD = /가격|값|비용|금액|요금|단가|수가|원\)?$|(?:금|비|료)$/
-const PRICE_ONLY = /^(?:가격|값|비용|금액|요금|단가|수가)$/
-const NOTE_HEAD = /비고|참고|설명|메모|주의|안내|특이/
-const ITEM_HEAD = /항목|품목|이름|명칭|명$|종류|구분|분류|내용|세부|치료|검사|주사|서류|시술|물품|대상|규격|재질/
-const BARE = /^(?:약\s?)?\d[\d,.]*(?:\s?[~∼-]\s?\d[\d,.]*)?$/
-const UNIT = /단위\s*[:：]?\s*([천만]?\s?원)/
 /** 한 답에 늘어놓는 줄 수. 넘으면 되묻는다 */
 const SHOW_MAX = 6
-const QUOTES = 3
-const KINDS_MAX = 8
+/** 서버가 받는 근거 꼭지 수(mediai_answer) */
+const HOMES = 4
+const QUOTES = 4
+const NAMES_MAX = 8
+const NEAR_MAX = 5
 const ANSWER_MAX = 1000
 
-type Cell = { head: string; text: string }
-/** 금액이 든 칸 하나(표) 또는 문장 하나. own은 항목을 적은 글, around는 꼭지 제목과 표 이름 */
-type Priced = {
-  section: IndexedSection
-  quotes: string[]
-  own: string
-  around: string
-  row?: { name: string; /** 이름 앞의 묶음 칸 글 */ group: string; head: string; value: string; more: Cell[]; notes: Cell[] }
-}
-
-/** '머리글: 값, 머리글: 값' · '이름 / 값' 줄의 칸들. 표 줄이 아니면 null */
-export function cellsOf(line: string): Cell[] | null {
-  const cells = line.split(/,\s(?=[^:,]{1,30}:\s)/).map((part) => /^([^:]{1,30}):\s(.+)$/.exec(part.trim()))
-  if (cells.length > 1 && cells.every((c) => c !== null)) return cells.map((c) => ({ head: c![1].trim(), text: c![2].trim() }))
-  const parts = line.split(' / ').map((p) => p.trim()).filter(Boolean)
-  return parts.length > 1 ? parts.map((text) => ({ head: '', text })) : null
-}
-
-/** 단위만 따로 적은 표의 숫자에 단위를 붙인다 */
-function valueOf(cell: Cell, caption: string): string | null {
-  if (cell.text === '-' || cell.text === '') return null
-  if (MONEY.test(cell.text)) return cell.text
-  const unit = (UNIT.exec(cell.head) ?? /\((천원|만원|원)\)/.exec(cell.head) ?? UNIT.exec(caption))?.[1].replace(/\s/g, '')
-  const priced = PRICE_HEAD.test(cell.head)
-  if (BARE.test(cell.text) && (priced || (unit && !/번호|코드|전화|날|횟수|시간|나이|수량/.test(cell.head)) || /\d,\d{3}/.test(cell.text))) {
-    if (unit === undefined || unit === '원') return `${cell.text}원`
-    return unit === '만원' ? `${cell.text}만 원` : `${cell.text}천 원`
-  }
-  // 금액 칸에 '전화 문의'처럼 글로 적은 것도 그 항목의 답이다
-  return priced && !/\d/.test(cell.text) ? cell.text : null
-}
-
-function pricedRow(section: IndexedSection, line: string, cells: Cell[], caption: string): Priced[] {
-  const values = cells.map((c) => (NOTE_HEAD.test(c.head) ? null : valueOf(c, caption)))
-  const keys = cells.filter((c, i) => values[i] === null && !NOTE_HEAD.test(c.head))
-  const notes = cells.filter((c) => NOTE_HEAD.test(c.head))
-  const around = [section.title, caption.replace(/\([^)]*단위[^)]*\)/g, '')].filter(Boolean).join(' | ')
-  return cells.flatMap((cell, i): Priced[] => {
-    const value = values[i]
-    if (value === null || i === 0) return []
-    const named = keys.filter((k, at) => !PRICE_ONLY.test(k.text) && (at === 0 || ITEM_HEAD.test(k.head)))
-    const head = cell.head.replace(/\((?:단위[^)]*|천원|만원|원)\)/g, '').trim()
-    const own = [...keys.map((k) => k.text), head].join(' | ')
-    // 첫 칸이 '가격'이고 열 이름이 항목인 표는 열 이름이 항목이다
-    const name = named.length > 0 ? named.map((k) => k.text).join(' ') : head
-    return [{ section, quotes: [line], own, around, row: { name, group: named.length > 1 ? named[0].text : '', head: named.length > 0 ? head : '', value, more: keys.filter((k) => !named.includes(k) && !PRICE_ONLY.test(k.text)), notes } }]
-  })
-}
-
-/** 문장에서 '무엇은' · '무엇이'로 말하는 것과 흔한 말 앞의 이름(폐렴 주사) */
-function topicsOf(sentence: string): string[] {
-  const marked = [...sentence.matchAll(/([\p{L}\p{N}]{2,})(?:은|는|이|가)(?=[\s,])/gu)].map((m) => m[1]).filter((w) => !/(?:하|되|시키|있|없|않|[가-힣]지)$/.test(w))
-  const named = [...sentence.matchAll(/([\p{L}\p{N}]{2,})\s(?:주사|치료|검사|초음파|엑스레이|MRI|CT|진단서|증명서|확인서|보조기|촬영|사진|수술|시술)/gu)].map((m) => m[1])
-  return [...marked, ...named]
-}
-/** 앞 문장에 이어지는 조건 */
-const FOLLOWS = /^(?:다만|단,|단\s|그래도|예외|이때|그때|넘으면|그보다|그\s?외)/
-
-function pricedSentences(section: IndexedSection, lines: readonly string[]): Priced[] {
-  return lines.flatMap((line, at): Priced[] => {
-    if (callsAi(line) || !MONEY.test(line)) return []
-    const quotes = [line]
-    // 금액 문장이 무엇의 값인지 스스로 말하지 않으면 앞 문장에서 가져온다
-    let first = at
-    while (first > 0 && at - first < 2 && !callsAi(lines[first - 1]) && extraOf(topicsOf(quotes[0]).join(' '), []).length === 0) quotes.unshift(lines[--first])
-    return [{ section, quotes, own: quotes.join(' '), around: section.title }]
-  })
-}
-
-/** 메뉴얼에서 금액이 든 줄과 문장 모두 */
-function pricedOf(sections: readonly IndexedSection[]): Priced[] {
-  return sections.map(withoutOrders).flatMap((section) => {
-    const out: Priced[] = []
-    let captions: string[] = []
-    let inTable = false
-    let text: string[] = []
-    const flush = () => {
-      out.push(...pricedSentences(section, text))
-      text = []
-    }
-    for (const line of section.body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
-      const cells = cellsOf(line)
-      if (cells) {
-        flush()
-        inTable = true
-        out.push(...pricedRow(section, line, cells, captions.join(' | ')))
-        continue
-      }
-      if (inTable) captions = []
-      inTable = false
-      captions = isCaption(line) ? [...captions, line].slice(-CAPTIONS) : []
-      text.push(...sentences(line))
-    }
-    flush()
-    return out
-  })
-}
-
-/** 물은 항목의 줄인가. 항목 말은 그 줄에 있어야 하고, 제목에서 빌려 올 때는 다른 줄의 것이 아닌지 본다 */
-function covers(unit: Priced, words: readonly string[], all: readonly Priced[], question: string): boolean {
-  const names = words.map(specificOf).filter(Boolean)
-  if (missing(names, `${unit.own} | ${unit.around}`).length > 0) return false
-  if (!unit.row && otherEvent(question, unit.own)) return false
-  // 갈래(주사 · 검사)가 다르면 이름이 같아도 다른 항목이다. 이름만 적은 줄(독감 | 4만 원)은 제목의 갈래를 본다
-  const kinds = kindsIn(words.join(' | '))
-  const own = kindsIn(unit.own)
-  const near = kindsIn(unit.around)
-  const same = (list: readonly string[]) => kinds.some((k) => list.includes(k))
-  if (kinds.length > 0 && !same(own) && (own.length > 0 || (near.length > 0 && !same(near)))) return false
-  if (names.length === 0) return missing(words, `${unit.own} | ${unit.around}`).length === 0
-  if (missing(names, unit.own).length < names.length) return true
-  // 이름이 제목에만 있다. 문장이 다른 것을 말하거나, 같은 제목의 다른 줄이 그 이름을 따로 가지면 이 줄의 것이 아니다
-  if (!unit.row && extraOf(topicsOf(unit.own).join(' '), words).length > 0) return false
-  return !all.some((other) => other !== unit && other.section.title === unit.section.title && missing(names, other.own).length < names.length)
-}
-
-const askBack = (shown: string, names: readonly string[]): Verdict => ({
-  kind: 'ask',
-  answer: `어떤 ${shown}인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: ${names.slice(0, KINDS_MAX).join(', ')}${names.length > KINDS_MAX ? ' 등' : ''}`,
-  cites: [],
-})
-/** 물은 항목의 가격이 메뉴얼에 없을 때(2026-12-13 사용자가 정한 글) */
-export const noPrice = (question: string): Verdict => {
-  const { shown } = askedItem(question)
-  return { kind: 'none', answer: shown ? `현재 매뉴얼에서 ${shown} 가격을 확인하지 못했습니다.` : '현재 매뉴얼에서 물어보신 가격을 확인하지 못했습니다.', cites: [] }
-}
-
 const unique = <T>(list: readonly T[]) => [...new Set(list)]
+
+// ── 물은 항목의 자리 찾기 ──────────────────────────────
+
+type Found = {
+  asked: Asked
+  /** 물은 바로 그 항목의 값 */
+  exact: Priced[]
+  /** 물은 말은 다 있지만 묻지 않은 말도 든 것(주사 → 독감 주사) */
+  close: Priced[]
+  /** 이름이 닿지만 조건 · 일 · 말이 다른 것 */
+  near: Priced[]
+}
+type Fit = { unit: Priced; extra: string[]; told: boolean; mild: boolean; short: boolean }
+
+const BRACKETS = /\([^)]*\)|\[[^\]]*\]/g
+const unwrapped = (text: string) => text.replace(BRACKETS, ' ')
+/** 괄호 속 말. '단단한 것'처럼 꾸미는 말도 센다 */
+const insideOf = (text: string) => {
+  const inside = (text.match(BRACKETS) ?? []).join(' ')
+  return unique([...nounsOf(inside), ...(inside.match(/[가-힣]{2,}(?:한|운|은|는)(?=\s|\))/g) ?? [])])
+}
+
+/** 셈을 견줄 글. '맞는 횟수: 두 번' · '걸리는 시간: 15분'은 항목을 가르는 셈이 아니다 */
+const countedIn = ({ own, value, row }: Priced) =>
+  row ? [row.name, row.head, ...row.more.filter((c) => !/걸리|맞는|받는|소요|권장|필요|간격|주기/.test(c.head)).map((c) => c.text), value].join(' | ') : own
+/** 표의 나머지 칸 가운데 항목을 가르는 칸인가(걸리는 날 · 담당은 아니다) */
+const SIDE_HEAD = /걸리|시간|담당|자리|위치|보관|번호|누가|준비|횟수|기간|날/
+const headOf = (unit: Priced) => unit.row?.head ?? ''
+/** 표의 항목 이름. 묶음 칸(예방접종 | 독감)을 빼고도 물은 이름이 다 있으면 항목 칸만 본다 */
+function nameOf(unit: Priced, names: readonly string[]): string {
+  if (!unit.row) return unit.own
+  const { name, group, head } = unit.row
+  const item = name.slice(group.length).trim()
+  // '밴드형' · '어깨'는 혼자 서는 이름이 아니다(발목 보조기 밴드형 · 충격파 어깨)
+  if (group === '' || nounsOf(item).length === 0 || /(?:형|용|타입|것)$/.test(item) || bodiesIn(item).join('') === plainOf(item)) return name
+  return nounsOf(group).length === 0 || (names.length > 0 && missing(names, `${item} | ${head}`).length === 0) ? item : name
+}
+/** 이름이 앞부분이라도 닿나(독감약 ↔ 독감 주사). 못 찾았을 때 알려 줄 것을 고른다 */
+const touches = (unit: Priced, names: readonly string[]) => {
+  const nouns = nounsOf(unit.own).map((n) => [...plainOf(n)])
+  return names.some((name) => {
+    if (isBroad(name)) return false
+    const word = [...plainOf(name)]
+    return missing([name], unit.own).length === 0 || nouns.some((n) => n.length >= 2 && word.length > 2 && (word.join('').startsWith(n.join('')) || n.slice(0, 3).join('') === word.slice(0, 3).join('')))
+  })
+}
+/** 물은 양(3시간 · 12장)에 따라 달라지는 규칙을 적은 자리인가. '30분에 7만 원, 60분에 12만 원'은 규칙이 아니라 종류다 */
+const isRule = ({ told, quotes, row }: Priced, counts: readonly string[]) => {
+  const text = countUp(row ? told : `${told} ${quotes.join(' ')}`)
+  const here = measuresIn(text)
+  const units = measuresIn(counts.join(' ')).map((m) => m.unit)
+  if (units.length < counts.length || !units.every((u) => here.some((m) => m.unit === u) || text.includes(`${u}당`))) return false
+  return /까지|부터|넘|마다|이상|초과|뒤로|당\s/.test(text) || here.some((m) => m.to === Infinity) || new Set(text.match(/\d+(?:분|시간)에/g) ?? []).size === 1
+}
+
+/** 자리 하나를 질문과 견준다. 'near'는 이름만 닿는 것, null은 남의 것 */
+/** 제목 · 표 이름 가운데 빌려 온 말이 든 토막 */
+const partsWith = (around: string, words: readonly string[]) => around.split(/ \| | > /).filter((part) => words.some((w) => missing([w], part).length === 0)).join(' | ')
+
+function fit(unit: Priced, asked: Asked, all: readonly Priced[], year: number): Fit | 'near' | null {
+  const { names, kind } = asked
+  const no = touches(unit, names) ? 'near' : null
+  // 글은 금액 뒤에 적힌 말도 그 마디의 것이다(4만 원 안에서 케이크를 산다)
+  let lost = missing(names, unit.row ? unit.own : `${unit.own} | ${unit.value}`)
+  // 어깨 충격파 ↔ 충격파: 자리를 나눠 적지 않은 치료 · 촬영은 그 값이 어깨 값이다
+  if (lost.length > 0 && lost.length < names.length && lost.every((n) => bodiesIn(n).join('') === plainOf(n)) && bodiesIn(`${unit.own} | ${unit.around}`).length === 0 && !/주사|보조기|수술|깁스/.test(plainOf(`${unit.own} ${names.join(' ')}`))) lost = []
+  if (missing(lost, unit.around).length > 0) return no
+  // 목 보조기 ↔ 손목 보조기: 글자가 들어 있어도 몸 이름이 다르면 다른 항목이다
+  const bodies = bodiesIn(names.join(' | '))
+  const here = bodiesIn(unit.own)
+  if (bodies.length > 0 && here.length > 0 && !bodies.some((b) => here.includes(b))) return no
+
+  // 갈래(주사 · 검사)가 다르면 이름이 같아도 다른 항목이다. 이름만 적은 줄(독감 | 4만 원)은 제목의 갈래를 본다
+  const scan = kind === '검사' && names.some((n) => /초음파|엑스레이|mri|ct|골밀도/.test(plainOf(n)))
+  if (kind !== '' && !scan) {
+    const here = kindOf(unit.own) || (plainOf(unit.around).includes(kind) ? kind : kindOf(unit.around))
+    if (here !== kind && (here !== '' || names.length === 0 || kind === '검사')) return no
+  }
+
+  const head = headOf(unit)
+  const nouns = nounsOf(unwrapped(unit.row ? `${nameOf(unit, names)} ${head.replace(PRICE_HEAD, ' ')}` : unit.own))
+  let extra = extraOf(nouns, asked)
+  const siblings = all.filter((o) => o !== unit && o.section.title === unit.section.title && o.quotes[o.quotes.length - 1] !== unit.quotes[unit.quotes.length - 1])
+  const title = partsWith(unit.around, [...(lost.length > 0 ? lost : names), kind].filter(Boolean))
+  const borrowed = lost.length > 0 || (names.length === 0 && kindOf(unit.own) === '')
+  if (borrowed) {
+    // 이름이 제목에만 있다. 줄이 다른 것을 말하거나, 같은 제목의 다른 줄이 그 이름을 따로 가지면 이 줄의 것이 아니다
+    if (names.length > 0 && siblings.some((o) => missing(names, o.own).length < lost.length)) return no
+    if (names.length > 0 && extra.length > 0 && (kind === '' || kindOf(unit.own) !== kind)) return no
+    extra = unique([...extra, ...extraOf(nounsOf(title), asked)])
+  } else if (names.every(isBroad) && missing([...names, kind].filter(Boolean), unit.around).length === 0) {
+    // 흔한 말만 물었으면 제목에 남는 말도 종류다(제목 '영어 진단서', 줄 '진단서 | 2만 원')
+    extra = unique([...extra, ...extraOf(nounsOf(title), asked).filter((t) => !siblings.some((o) => missing([t], o.own).length === 0))])
+  }
+
+  const context = `${unit.before} | ${unit.around}`
+  const events = [matchEvents(asked.text, unit.told, context), ...(borrowed ? [matchEvents(asked.text, title, `${unit.told} | ${context}`)] : [])]
+  const times = matchTimes(asked.text, [unit.told, unit.before, unit.around], year)
+  if (events.includes('other') || times === 'other' || times === 'lacks' || otherCount(asked.text, countedIn(unit)) || otherShape(asked.text, unit.own)) return 'near'
+  const where = plainOf(`${unit.told} | ${unit.around}`)
+  const years = asked.counts.filter((c) => /^20\d\d년$/.test(plainOf(c)))
+  if (years.some((c) => !where.includes(plainOf(c)) && /20\d\d년/.test(where))) return 'near'
+  return { unit, extra, told: times === 'told', mild: events.includes('mild'), short: missing(asked.counts.filter((c) => !years.includes(c)), `${unit.told} | ${unit.around}`).length > 0 }
+}
+
+/** 종류를 가르지 않고 꾸미기만 하는 말 */
+const DRESS = /^(?:맞춤|일반|기본|보통|정품|국산|수입|일회용|휴대용|원내|종합)+$/
+
+function look(question: Asked, names: readonly string[], all: readonly Priced[], year: number): Found {
+  const asked = { ...question, names: unique(names) }
+  const broad = asked.names.every(isBroad)
+  const fits: Fit[] = []
+  const near: Priced[] = []
+  for (const unit of all) {
+    const got = fit(unit, asked, all, year)
+    if (got === 'near') near.push(unit)
+    else if (got) fits.push(got)
+  }
+  const pool = fits.filter((f) => !f.short)
+  const close = pool.filter((f) => f.extra.length > 0).map((f) => f.unit)
+  let exact = pool.filter((f) => f.extra.length === 0)
+  // '깔창' → 맞춤 깔창 하나뿐이면 그 이름을 붙여 답한다. 꾸미는 말이 아니면(신경 주사 ← 교감 신경 주사) 되묻는다
+  if (exact.length === 0 && pool.length > 0 && !broad) {
+    const called = unique(pool.map((f) => nounsOf(unwrapped(nameOf(f.unit, asked.names))).map(plainOf).join('')))
+    const item = asked.names.map(plainOf).join('')
+    if (called.length === 1 && called[0].endsWith(item) && DRESS.test(called[0].slice(0, -item.length))) exact = pool
+  }
+  // 물은 시간 · 횟수가 근거에 없으면 규칙을 적은 자리를 보인다(주차 3시간 ← 30분에 1천 원)
+  if (pool.length === 0 && fits.length > 0) {
+    const plain = fits.filter((f) => f.extra.length === 0)
+    const homes = plain.filter((f) => isRule(f.unit, asked.counts)).map((f) => f.unit.section.title)
+    exact = plain.filter((f) => homes.includes(f.unit.section.title))
+    if (exact.length === 0) near.push(...fits.map((f) => f.unit))
+  }
+  if (exact.some((f) => !f.mild)) exact = exact.filter((f) => !f.mild)
+  if (exact.some((f) => f.told)) exact = exact.filter((f) => f.told)
+  const units = exact.map((f) => f.unit)
+
+  // 괄호 속 설명이 갈리면(단단한 것 · 부드러운 것) 물은 것만 남기고, 안 밝혔으면 되묻는다
+  const inside = (u: Priced) => [...insideOf(`${nameOf(u, asked.names)} ${headOf(u)}`), ...(u.row?.more ?? []).filter((c) => c.head !== '' && !SIDE_HEAD.test(c.head)).flatMap((c) => nounsOf(c.text))]
+  const hit = units.filter((u) => extraOf(inside(u), asked).length < inside(u).length)
+  if (hit.length > 0) return { asked, exact: hit, close, near }
+  const split = new Set(units.map((u) => inside(u).map(plainOf).join())).size > 1
+  const kinds = asked.kind === '' && new Set(units.map((u) => kindOf(u.own)).filter(Boolean)).size > 1
+  const usual = broad && !/일반|기본|진료/.test(asked.text) && units.some((u) => /일반|기본|진료/.test(nameOf(u, asked.names)))
+  return split || kinds || usual ? { asked, exact: [], close: [...units, ...close], near } : { asked, exact: units, close, near }
+}
+
+/** 사정에 적힌 말까지 맞는 자리를 먼저 찾고, 없으면 물은 항목만으로 찾는다 */
+function find(question: string, sections: readonly IndexedSection[]): Found {
+  const all = pricedOf(sections)
+  const asked = askedItem(question, knownIn(all))
+  const year = Number(todayInKorea().slice(0, 4))
+  const asides = asked.asides.filter(knownIn(all))
+  if (asides.length > 0) {
+    const both = look(asked, [...asides, ...asked.names], all, year)
+    if (both.exact.length > 0) return both
+  }
+  return look(asked, asked.names, all, year)
+}
+/** 메뉴얼의 금액 자리에 나오는 이름인가 */
+function knownIn(all: readonly Priced[]) {
+  const book = unique(all.flatMap((u) => [u.own, u.around])).join(' | ')
+  return (word: string) => missing([word], book).length === 0
+}
+
+// ── 답 글 ─────────────────────────────────────────────
+
 /** 같은 꼭지의 근거는 하나로 묶는다 */
 function citesFrom(units: readonly Priced[]): Cite[] {
   const byId = new Map<string, string[]>()
@@ -158,24 +198,22 @@ function citesFrom(units: readonly Priced[]): Cite[] {
 const cellText = (c: Cell) => (c.head ? `${c.head}: ${c.text}` : c.text)
 
 /** 표 줄을 그대로 읽어 적는다 */
-function readRows(units: readonly Priced[]): string {
-  const rows = units.map((u) => ({ ...u.row!, section: u.section, around: u.around, line: u.quotes[0] }))
+function readRows(units: readonly Priced[], names: readonly string[]): string {
+  const rows = units.map((u) => ({ ...u.row!, name: nameOf(u, names), value: u.value, around: u.around, line: u.quotes[0] }))
   const [one] = rows
   if (rows.length === 1) {
-    const extra = [...one.more, ...one.notes].map(cellText)
     const head = one.head === '' ? '가격' : one.head
-    const plain = one.head === '' || PRICE_HEAD.test(one.head)
-    const end = /(?:원|무료)$/.test(one.value)
-    const main = plain && end ? `${one.name} ${head}${josa(head, '은/는')} ${one.value}${one.value.endsWith('원') ? '이에요' : '예요'}.` : `${one.name}${one.head === one.name ? '' : ` ${head}`}: ${one.value}`
-    return [main, ...extra].join('\n')
+    const plain = (one.head === '' || PRICE_HEAD.test(one.head)) && /(?:원|무료)$/.test(one.value)
+    const main = plain ? `${one.name} ${head}${josa(head, '은/는')} ${one.value}${one.value.endsWith('원') ? '이에요' : '예요'}.` : `${one.name}${one.head === one.name ? '' : ` ${head}`}: ${one.value}`
+    return [main, ...[...one.more, ...one.notes].map(cellText)].join('\n')
   }
   // 줄 하나의 여러 칸(평일 · 토요일)
-  if (new Set(rows.map((r) => r.line)).size === 1) return [one.name, ...rows.map((r) => `${r.head}: ${r.value}`), ...[...one.more, ...one.notes].map(cellText)].join('\n')
+  if (new Set(rows.map((r) => `${r.line}${r.name}`)).size === 1) return [one.name, ...rows.map((r) => `${r.head}: ${r.value}`), ...[...one.more, ...one.notes].map(cellText)].join('\n')
   // 줄마다 다른 조건만 이름 뒤에 붙인다
   const differ = (pick: (r: (typeof rows)[number]) => string) => new Set(rows.map(pick)).size > 1
-  const label = (r: (typeof rows)[number]) =>
-    [r.name, ...r.more.filter((c) => differ((x) => x.more.find((m) => m.head === c.head)?.text ?? '')).map((c) => c.text), ...(differ((x) => x.head) ? [r.head] : [])].filter(Boolean).join(' ')
-  const labels = rows.map(label)
+  const labels = rows.map((r) =>
+    [r.name, ...r.more.filter((c) => differ((x) => x.more.find((m) => m.head === c.head)?.text ?? '')).map((c) => c.text), ...(differ((x) => x.head) ? [r.head] : [])].filter(Boolean).join(' '),
+  )
   return rows
     .map((r, i) => {
       const twin = labels.filter((l) => l === labels[i]).length > 1
@@ -185,83 +223,181 @@ function readRows(units: readonly Priced[]): string {
     .join('\n')
 }
 
-/** 가격 질문의 답. null이면 가격 질문이 아니거나 글을 이해해야 해서 AI에게 묻는다 */
-export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null {
-  if (!asksPrice(question) || asksMore(question)) return null
-  const { words, shown, simple } = askedItem(question)
-  if (words.length === 0) return null
-  const all = pricedOf(sections)
-  const exactly = all.filter((u) => covers(u, words, all, question))
-  // '주차 3시간'처럼 메뉴얼에 없는 시간 · 횟수를 물으면, 규칙을 적은 문장을 그대로 보인다(표에는 그 줄이 있어야 한다)
-  const rest = words.filter((w) => !/^\d/.test(plainOf(w)))
-  const found = exactly.length > 0 || rest.length === words.length || rest.every((w) => specificOf(w) === '') ? exactly : all.filter((u) => !u.row && missing(rest, u.own).length === 0 && covers(u, rest, all, question))
-  if (found.length === 0) return simple ? noPrice(question) : null
-
-  const broad = words.every((w) => specificOf(w) === '')
-  const rows = found.filter((u) => u.row)
-  // 흔한 말만 물었으면 문장이 바로 그 말의 값을 적은 것만(진단서 ← '진단서는 2만 원이다'), '독감 주사는 …'이면 종류를 되묻는다
-  const plainly = (u: Priced) => missing(words, u.own).length === 0 && extraOf(topicsOf(u.own).join(' '), words).length === 0 && (missing(words, u.section.title).length > 0 || extraOf(u.section.title, words).length === 0)
-  const written = found.filter((u) => !u.row)
-  const lines = broad && written.some(plainly) ? written.filter(plainly) : written
-  const vague = broad && !written.some(plainly)
-  const headExtra = (u: Priced) => (PRICE_HEAD.test(u.row!.head) ? '' : u.row!.head)
-  // 묶음 칸(예방접종 | 독감)의 말은 항목 칸만으로 물은 이름이 다 있으면 보지 않는다. 흔한 말만 물었으면 '일반 진단서'도 종류의 하나다
-  const names = words.map(specificOf).filter(Boolean)
-  const nameOf = (u: Priced) => {
-    const { name, group } = u.row!
-    const item = name.slice(group.length).trim()
-    return group !== '' && names.length > 0 && missing(names, `${item} | ${u.row!.head}`).length === 0 ? item : name
-  }
-  const exact = rows.filter((u) => extraOf(`${nameOf(u)} ${headExtra(u)}`, words).length === 0 && !(broad && /일반|기본/.test(u.row!.name) && !/일반|기본/.test(question)))
-  const kindsOf = (u: Priced): string[] => {
-    if (u.row) return [extraOf(headExtra(u), words).length > 0 && u.row.name !== u.row.head ? `${u.row.name} ${u.row.head}` : u.row.name]
-    const topics = extraOf(topicsOf(u.quotes[u.quotes.length - 1]).join(' '), words)
-    return topics.length === 0 ? [u.section.title] : words.length > 1 ? topics : topics.map((t) => `${t.replace(/(?:주사|치료|검사)$/, '')} ${words[0]}`)
-  }
-  if (exact.length === 0 && !broad && !simple) return null
-  if (exact.length === 0 && (broad ? vague : rows.length > 0)) return askBack(shown, unique(found.flatMap(kindsOf)))
-  if (exact.length > 0) {
-    if (exact.length > SHOW_MAX) return askBack(shown, unique(exact.map((u) => [u.row!.name, ...u.row!.more.map((m) => m.text)].join(' '))))
-    // 표 밖에 그 항목의 값을 또 적은 문장이 있으면(값이 오름 · 예외) 함께 보인다
-    const also = lines.filter((u) => missing(words, u.own).length === 0).slice(0, 2)
-    const answer = [readRows(exact.map((u) => ({ ...u, row: { ...u.row!, name: nameOf(u) } }))), ...also.map((u) => `메뉴얼에는 이 말도 있어요: “${u.quotes.join(' ')}”`)].join('\n')
-    return answer.length > ANSWER_MAX ? null : { kind: 'answer', answer, cites: citesFrom([...exact, ...also]) }
-  }
-  // 문장은 고쳐 쓰지 않고 그대로 보인다. 여러 꼭지에 흩어졌거나 사정을 적은 질문이면 어느 문장이 맞는지 AI가 고른다
-  const homes = unique(lines.map((u) => u.section.id))
-  if (homes.length > 1 || !simple) return null
-  const body = sentences(withoutOrders(lines[0].section).body)
-  const last = lines[lines.length - 1].quotes.slice(-1)[0]
-  const next = body[body.indexOf(last) + 1]
-  const quotes = unique([...lines.flatMap((u) => u.quotes), ...(next && FOLLOWS.test(next) && !callsAi(next) ? [next] : [])]).sort((a, b) => body.indexOf(a) - body.indexOf(b))
-  if (quotes.length > QUOTES + 1) return null
-  return { kind: 'answer', answer: `메뉴얼에는 이렇게 적혀 있어요: “${quotes.join(' ')}”`, cites: [{ id: homes[0], quotes }] }
+/** 앞 문장에 이어지는 조건 */
+const FOLLOWS = /^(?:다만|단,|단\s|그래도|예외|이때|그때|넘으면|그보다|그\s?외)/
+/** 문장은 고쳐 쓰지 않고 그대로 보인다. 다른 항목의 금액이 섞인 문장은 그 마디만이다 */
+function readText(units: readonly Priced[], asked: Asked): Cite[] {
+  return citesFrom(units).map(({ id, quotes }) => {
+    const body = sentences(withoutOrders(units.find((u) => u.section.id === id)!.section).body)
+    const at = (quote: string) => body.findIndex((s) => s.includes(quote))
+    const next = body[Math.max(...quotes.map(at)) + 1]
+    // 이어 온 앞 문장이 묻지 않은 일의 돈(취소 3만 원)이면 뺀다
+    const mine = quotes.filter((q) => !MONEY.test(q) || units.some((u) => u.quotes[u.quotes.length - 1] === q) || matchEvents(asked.text, q, '') !== 'other')
+    const all = unique([...mine, ...(next && FOLLOWS.test(next) && (amountsIn(next).length === 0 || extraOf(nounsOf(next), asked).length === 0) ? [next] : [])])
+    return { id, quotes: all.filter((q) => !all.some((o) => o !== q && o.includes(q))).sort((a, b) => at(a) - at(b)) }
+  })
 }
 
-/** 글에 든 금액들(무료는 0) */
-const amountsIn = (text: string) => [...text.matchAll(new RegExp(MONEY.source, 'g'))].flatMap(([m]) => (/무료|공짜/.test(m) ? [0] : numbersIn(m).slice(0, 1)))
+/** 금액 없이 항목 이름만 보일 때의 글 */
+function labelOf(unit: Priced, names: readonly string[]): string {
+  if (!unit.row) {
+    // own은 '무엇은' + '영어로'로 모은 글이다. 원문에 적힌 차례로 되돌린다
+    const from = `${unit.before} ${unit.value}`
+    const own = unique(unit.own.split(/\s+/))
+      .sort((a, b) => from.lastIndexOf(a) - from.lastIndexOf(b))
+      .map((w) => w.replace(/(?<=[가-힣]{2})(?:이|가)$|(?<=[가-힣])(?:은|는|도|을|를)$/, ''))
+      .join(' ')
+    return nounsOf(own).length > 0 ? own : unit.section.title
+  }
+  const name = nameOf(unit, names)
+  const full = nounsOf(name).length === 0 ? `${unit.section.title} ${name}` : name
+  const head = headOf(unit)
+  return head === '' || head === name || PRICE_HEAD.test(head) || nounsOf(head).length === 0 ? full : `${full} ${head}`
+}
+
+const askBack = (asked: Asked, units: readonly Priced[]): Verdict => {
+  const names = unique(units.map((u) => labelOf(u, asked.names)))
+  return {
+    kind: 'ask',
+    answer: `어떤 ${asked.shown}인지 함께 적어 다시 물어봐 주세요. 매뉴얼에 가격이 있는 것: ${names.slice(0, NAMES_MAX).join(', ')}${names.length > NAMES_MAX ? ' 등' : ''}`,
+    cites: [],
+  }
+}
+
+/** 찾은 것을 답 글로. 여러 꼭지의 글에 흩어져 있으면 null(AI가 고른다) */
+function say({ asked, exact, close, near }: Found): Verdict | null {
+  if (asked.names.length === 0 && asked.kind === '') return { kind: 'none', answer: '현재 매뉴얼에서 물어보신 가격을 확인하지 못했습니다.', cites: [] }
+  if (exact.length === 0) {
+    if (close.length > 0) return askBack(asked, close)
+    const names = unique(near.map((u) => labelOf(u, asked.names))).slice(0, NEAR_MAX)
+    const lost = `현재 매뉴얼에서 ${asked.shown} 가격을 확인하지 못했습니다.`
+    return { kind: 'none', answer: names.length > 0 ? `${lost}\n이름이 비슷한 것 가운데 가격이 있는 것: ${names.join(', ')}` : lost, cites: [] }
+  }
+  const rows = exact.filter((u) => u.row)
+  const written = readText(exact.filter((u) => !u.row), asked)
+  const homes = unique(exact.map((u) => u.section.id)).length
+  if (rows.length === 0) {
+    if (homes > HOMES || written.flatMap((c) => c.quotes).length > QUOTES) return null
+    const answer = `메뉴얼에는 이렇게 적혀 있어요: ${written.map((c) => `“${c.quotes.join(' ')}”`).join('\n')}`
+    return answer.length > ANSWER_MAX ? null : { kind: 'answer', answer, cites: written }
+  }
+  if (rows.length > SHOW_MAX || homes > HOMES) return askBack(asked, rows)
+  // 표 밖에 그 항목의 값을 또 적은 문장이 있으면(값이 오름 · 예외) 함께 보인다
+  const also = written.slice(0, 2)
+  const answer = [readRows(rows, asked.names), ...also.map((c) => `메뉴얼에는 이 말도 있어요: “${c.quotes.join(' ')}”`)].join('\n')
+  return answer.length > ANSWER_MAX ? askBack(asked, rows) : { kind: 'answer', answer, cites: together([...citesFrom(rows), ...also]) }
+}
+
+const together = (cites: readonly Cite[]): Cite[] => {
+  const byId = new Map<string, string[]>()
+  for (const c of cites) byId.set(c.id, unique([...(byId.get(c.id) ?? []), ...c.quotes]))
+  return [...byId].map(([id, quotes]) => ({ id, quotes }))
+}
+
+// ── 둘을 함께 물을 때 ──────────────────────────────────
+
+const JOIN = /([\p{L}\p{N}]{2,}?)(?:이랑|랑|하고|와|과|,|\s?및|\s?\/|\s?\+|\s?&)\s+(?=[\p{L}\p{N}])/gu
+const TAIL = /보조기|진단서|확인서|증명서|소견서|초음파|주사|접종|백신|치료|충격파|검사|엑스레이|MRI|CT|깁스/i
+/** leans = 항목을 적지 않아 앞에서 물은 항목을 이어받은 물음 */
+type Part = { text: string; leans?: true }
+/** '진단서랑 소견서 얼마예요' → 둘. 뒤에만 적힌 흔한 말은 앞에도 붙인다(손목이랑 발목 보조기) */
+function partsOf(question: string, sections: readonly IndexedSection[]): Part[] {
+  const text = question.normalize('NFKC')
+  const twice = /^(.*얼마)(?:이?고|이?며)[,\s]+(.*얼마.*)$/.exec(text)
+  const known = knownIn(pricedOf(sections))
+  if (twice) {
+    const front = partsOf(twice[1], sections)
+    const { names, kind } = askedItem(twice[2], known)
+    if (names.length > 0 || kind !== '') return [...front, ...partsOf(twice[2], sections)]
+    // '한 번에 얼마고 12번 끊으면 얼마'의 뒤쪽은 앞에 말한 항목이다
+    const item = askedItem(twice[1].replace(/\d+\s?(?:회|번)|(?:한|두|세)\s?번/g, ' '), known).shown
+    return [...front, { text: `${item} ${twice[2]}`, leans: true }]
+  }
+  const named = (part: string) => {
+    const { names, kind } = askedItem(part, known)
+    return names.length > 0 || kind !== ''
+  }
+  const parts: string[] = []
+  let from = 0
+  for (const m of text.matchAll(JOIN)) {
+    if (!named(m[1]) || !(known(m[1]) || TAIL.test(m[1])) || !named(text.slice(m.index + m[0].length))) continue
+    parts.push(text.slice(from, m.index + m[1].length))
+    from = m.index + m[0].length
+  }
+  const last = text.slice(from)
+  const tail = TAIL.exec(last)?.[0] ?? ''
+  return [...parts.map((p) => `${TAIL.test(p) || tail === '충격파' ? p : `${p} ${tail}`} 얼마`), last].map((part) => ({ text: part }))
+}
+
+/** 여러 답을 하나로. 하나라도 답이 있으면 답이고, 나머지는 못 찾은 까닭을 그대로 적는다 */
+function join(said: readonly Verdict[]): Verdict {
+  if (said.length === 1) return said[0]
+  const kind = said.some((v) => v.kind === 'answer') ? 'answer' : said.some((v) => v.kind === 'ask') ? 'ask' : 'none'
+  return { kind, answer: said.map((v) => v.answer).join('\n').slice(0, ANSWER_MAX), cites: together(said.flatMap((v) => v.cites)).slice(0, HOMES) }
+}
+
+// ── 밖에서 부르는 것 ───────────────────────────────────
+
+/** 가격 질문의 답. null이면 가격 질문이 아니거나, 다른 것도 함께 물었거나, 글을 이해해야 해서 AI에게 묻는다 */
+export function priceAnswer(question: string, sections: readonly IndexedSection[]): Verdict | null {
+  if (!asksPrice(question) || asksMore(question)) return null
+  const parts = partsOf(question, sections)
+  const found = parts.map((part) => find(part.text, sections))
+  if (found.some(({ asked }) => asked.names.length === 0 && asked.kind === '')) return null
+  const said = found.map(say)
+  return said.some((v, i) => v === null || (parts[i].leans && v.kind !== 'answer')) ? null : join(said as Verdict[])
+}
+
+/** AI의 답을 보낼 수 없는 가격 질문에 쓸 글. 코드가 읽은 값이 있으면 그 값, 없으면 되묻거나 못 찾았다고 한다(AC-13003.8) */
+export const priceFallback = (question: string, sections: readonly IndexedSection[]): Verdict =>
+  join(
+    partsOf(question, sections).map((part) => {
+      const found = find(part.text, sections)
+      return say(found) ?? askBack(found.asked, found.exact)
+    }),
+  )
+
+/** 글에 든 금액들(무료는 0). '130,000이에요'처럼 원을 빼고 적은 것도 센다 */
+const LOOSE = new RegExp(`${MONEY.source}|\\d{1,3}(?:,\\d{3})+|\\d[\\d.]*\\s?만(?:\\s?\\d[\\d,.]*\\s?천?)?(?=이|은|을|에|\\s|$)`, 'g')
+const amountsIn = (text: string) => [...text.matchAll(LOOSE)].flatMap(([m]) => (/받/.test(m) ? [] : /무료|공짜/.test(m) ? [0] : numbersIn(m).slice(0, 1)))
 
 /**
- * AI가 말한 금액의 근거 줄. 금액마다 물은 항목의 줄에 있어야 하고, 하나라도 아니면 null(다른 항목의 값일 수 있다).
- * 다른 항목의 금액 줄은 근거에서 뺀다. 가격 질문이 아니거나 금액을 말하지 않았으면 받은 근거 그대로다
+ * AI가 말한 금액의 근거 줄. 금액마다 물은 항목의 자리에 있어야 하고, 하나라도 아니면 null(다른 항목의 값일 수 있다).
+ * 다른 항목의 금액 줄은 근거에서 뺀다. 금액을 말하지 않았으면 받은 근거 그대로다
  */
 export function ownPrice(question: string, answer: string, cites: readonly Cite[], sections: readonly IndexedSection[]): Cite[] | null {
-  if (!asksPrice(question)) return [...cites]
   const amounts = amountsIn(answer)
   if (amounts.length === 0) return [...cites]
-  const { words, asides } = askedItem(question)
-  const core = words.filter((w) => !asides.includes(w))
   const all = pricedOf(sections)
-  const nameOf = (u: Priced) => (u.row ? `${u.row.name} ${PRICE_HEAD.test(u.row.head) ? '' : u.row.head}` : topicsOf(u.own).join(' '))
-  // '손목보조기랑 발목보조기 각각 얼마'처럼 둘을 물으면 줄마다 하나씩 맞으면 된다
-  const part = (u: Priced) => asksMore(question) && extraOf(nameOf(u), words).length === 0 && core.some((w) => specificOf(w) !== '' && missing([w], u.own).length === 0)
-  const own = core.length === 0 ? [] : all.filter((u) => covers(u, core, all, question) || part(u))
-  const used = own.filter((u) => amountsIn(`${u.row?.value ?? ''} ${u.quotes.join(' ')}`).some((n) => amounts.includes(n)))
-  const known = used.flatMap((u) => amountsIn(`${u.row?.value ?? ''} ${u.quotes.join(' ')}`))
-  if (used.length === 0 || amounts.some((n) => !known.includes(n))) return null
+  if (!asksPrice(question)) {
+    // 값을 물은 것이 아니라도, 물은 이름이 하나도 없는 줄의 금액은 보내지 않는다
+    const { names, asides } = askedItem(question, knownIn(all))
+    const said = [...asides, ...names]
+    const known = said.filter((n) => !isBroad(n) && knownIn(all)(n))
+    const words = known.length > 0 ? known : said
+    const bodies = bodiesIn(question)
+    const told = all.filter((u) => amountsIn(`${u.value} ${u.quotes.join(' ')}`).some((n) => amounts.includes(n)))
+    const mine = (u: Priced) => {
+      const here = bodiesIn(u.own)
+      return missing(words, `${u.own} | ${u.around} | ${u.quotes.join(' ')}`).length < words.length && (bodies.length === 0 || here.length === 0 || here.some((b) => bodies.includes(b)))
+    }
+    return told.length === 0 || words.length === 0 || told.some(mine) ? [...cites] : null
+  }
+  const parts = partsOf(question, sections).map((part) => find(part.text, sections))
+  const own = parts.flatMap((p) => p.exact)
+  const holds = (units: readonly Priced[], n: number) => units.some((u) => amountsIn(u.value).includes(n))
+  if (amounts.some((n) => !holds(own, n))) return null
+  // 둘을 물었으면 값이 뒤바뀌지 않았는지 마디마다 본다
+  if (parts.length > 1) {
+    for (const clause of answer.split(/(?<!\d),\s*|(?<=원),?\s+|[.\n]|(?<=고)\s/)) {
+      const here = parts.filter((p) => p.asked.names.length > 0 && missing(p.asked.names, clause).length === 0)
+      if (here.length === 1 && amountsIn(clause).some((n) => !holds(here[0].exact, n))) return null
+    }
+  }
+  const used = own.filter((u) => amounts.some((n) => holds([u], n)))
   const other = new Set(all.filter((u) => !own.includes(u)).flatMap((u) => u.quotes))
   for (const u of own) for (const q of u.quotes) other.delete(q)
-  const kept = new Map<string, string[]>()
-  for (const c of [...cites, ...citesFrom(used)]) kept.set(c.id, unique([...(kept.get(c.id) ?? []), ...c.quotes.filter((q) => !other.has(q))]))
-  return [...kept].filter(([, quotes]) => quotes.length > 0).map(([id, quotes]) => ({ id, quotes }))
+  return together([...cites, ...citesFrom(used)])
+    .map(({ id, quotes }) => ({ id, quotes: quotes.filter((q) => !other.has(q)) }))
+    .filter(({ quotes }) => quotes.length > 0)
 }

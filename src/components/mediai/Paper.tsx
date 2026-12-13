@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useRef } from 'react'
 import { look } from '@/components/library/look'
-import { cellsOf } from '@/lib/mediai/price'
+import { cellsOf } from '@/lib/mediai/units'
 import type { Cite, Section } from '@/types/mediai'
 import { AGAIN, ASK, READ_FAILED } from './texts'
 

@@ -156,7 +156,7 @@ describe('AC-13003.1~4 answerOne: 질문 하나 답하기', () => {
       { ...BOOK[1], title: '값', body: '골밀도 검사 값은 4만 5천 원이다. 다만 산재 환자에게는 돈을 받지 않는다. 우산은 접수대에서 빌려준다.', vec: unpackVec(packVec([0.55, 0.83, 0, 0, 0, 0, 0, 0])) },
     ]
     const { ai, asked } = fakeAi({ chat: async (_, shape) => (shape === 'same' ? '{"same": true}' : reply('골밀도 검사 값은 4만 5천 원이에요.', true, '골밀도 검사 값은 4만 5천 원이다.')) })
-    const got = await answerOne('골밀도 검사 값 각각 얼마예요', book, ai)
+    const got = await answerOne('골밀도 검사 값 누가 내요', book, ai)
     expect(asked[0].at(-1)!.content).toContain('골밀도 검사 값은 4만 5천 원이다.')
     expect(asked[0].at(-1)!.content).not.toContain('산재 환자')
     expect(got.answer).toBe('골밀도 검사 값은 4만 5천 원이에요.\n메뉴얼에는 이 말도 있어요: “다만 산재 환자에게는 돈을 받지 않는다.”')
@@ -289,6 +289,25 @@ describe('AC-13003.7~9 answerOne: 다른 항목의 값으로 답하지 않는다
     expect(await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG], wrong())).toEqual(none('독감 주사'))
     const no = fakeAi({ chat: async () => reply('', false) })
     expect(await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG], no.ai)).toEqual(none('독감 주사'))
+    expect(no.asked.length).toBeGreaterThan(0)
+  })
+
+  it('AC-13003.8: AI가 다른 항목의 금액을 말했고 물은 항목의 값이 메뉴얼에 있으면 코드가 읽은 값으로 답한다', async () => {
+    const wrong = fakeAi({ chat: async () => reply('13만 원이에요.', true, '그보다 젊은 분은 13만 원이에요.') })
+    const got = await answerOne('독감 주사 며칠 전에 말해야 하고 얼마예요', [LUNG, FLU], wrong.ai)
+    expect(got).toMatchObject({ kind: 'answer', cites: [{ id: 'flu', quotes: ['독감 주사는 4만 원이에요.'] }] })
+    expect(JSON.stringify(got)).not.toContain('13만')
+  })
+
+  it('AC-13003.8: AI 답이 깨졌거나 믿을 수 없을 때도 가격 질문에는 다른 항목의 금액이 근거로 보이지 않는다', async () => {
+    const q = '독감 주사 며칠 전에 말해야 하고 얼마예요'
+    expect(await answerOne(q, [LUNG], fakeAi({ chat: async () => '깨진 글' }).ai)).toEqual(none('독감 주사'))
+    expect(await answerOne(q, [LUNG], fakeAi({ chat: async () => reply('사흘 전에 말해야 해요.', true, '주사가 떨어질 때가 있으니 전화로 물어보시라고 해 주세요.') }).ai)).toEqual(none('독감 주사'))
+  })
+
+  it('AC-13003.7: 값을 묻지 않은 질문의 답에도 물은 말이 없는 줄의 금액은 보내지 않는다', async () => {
+    const wrong = fakeAi({ chat: async () => reply('13만 원을 받고 놓아요.', true, '그보다 젊은 분은 13만 원이에요.') })
+    expect(JSON.stringify(await answerOne('독감 주사 맞고 열나면 어떻게 해요', [LUNG], wrong.ai))).not.toContain('13만')
   })
 
   it('AC-13003.9: 토요일을 물었는데 평일 문장으로 답하면 보내지 않고 확인 필요다', async () => {

@@ -2,7 +2,7 @@ import type { Cite, ComputerStore, EngineState, IndexedSection, Verdict } from '
 import { citesOf, flippedNot, lostNot, missedLine, mixedRows, sourceOf, strayNumbers } from './check'
 import { asksPrice, otherSide } from './item'
 import type { Ollama } from './ollama'
-import { noPrice, ownPrice, priceAnswer } from './price'
+import { ownPrice, priceAnswer, priceFallback } from './price'
 import { callsAi, messagesOf, readReply, readSame, sameOf, withoutOrders } from './prompt'
 import { pick } from './rank'
 import { sentences } from './text'
@@ -45,7 +45,9 @@ export async function answerOne(question: string, sections: readonly IndexedSect
   // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 답한다. 표와 문장을 코드가 먼저 읽고, 글을 이해해야 하는 질문만 AI에게 묻는다
   const read = priceAnswer(question, sections)
   if (read) return read
-  const none = asksPrice(question) ? noPrice(question) : NONE
+  const price = asksPrice(question)
+  // 가격 질문에는 AI 답을 못 보내도 다른 항목의 금액이 보이지 않게, 코드가 읽은 값이나 '확인하지 못했습니다'를 준다
+  const none = price ? priceFallback(question, sections) : NONE
   // 물은 글의 찾기 값을 못 만들면 글자로만 찾는다
   const qvec = await ai.embed([question]).then(
     ([v]) => unpackVec(packVec(v)),
@@ -64,14 +66,14 @@ export async function answerOne(question: string, sections: readonly IndexedSect
     raw = await ai.chat(messages)
     reply = readReply(raw)
   }
-  // 보내지 않는 답. 가격 질문이면 다른 항목의 금액이 근거로 보이지 않게 꼭지도 보이지 않는다
-  const hold = (seen: Cite[]): Verdict => (asksPrice(question) ? none : { kind: 'check', answer: '', cites: seen })
+  const hold = (seen: Cite[]): Verdict => (price ? none : { kind: 'check', answer: '', cites: seen })
   if (!reply) return hold(citesOf(question, picked))
   if (!reply.found) return none
   const source = sourceOf(reply.line, picked)
   const cites = ownPrice(question, reply.answer, citesOf(reply.answer, picked), sections)
   // 말한 금액이 물은 항목의 줄에 없다(독감 주사를 물었는데 폐렴 주사 값)
-  if (cites === null) return none
+  // 값을 물은 것이 아니면 그 문장을 짚지 않고 꼭지만 보인다
+  if (cites === null) return hold(citesOf(question, picked).map(({ id }) => ({ id, quotes: [] })))
   // 작은 모델은 메뉴얼에 없는 것을 물으면 비슷한 다른 것(독감 주사 → 폐렴 주사)으로 답하는 일이 있다. 고른 문장이 물은 일이 맞는지 늘 한 번 되묻는다
   const again = [...messages, { role: 'assistant' as const, content: raw }, sameOf(question, reply.line || reply.answer)]
   // 되묻다 AI가 멈췄으면 답을 처음부터 다시 만들지 않는다

@@ -94,7 +94,7 @@ begin
 end;
 $$;
 
--- '없어요'를 받은 내 질문을 담당자에게 남긴다. 질문 글은 이때만 적힌다. 이미 남겼으면 그대로
+-- '없어요'를 받은 내 질문을 담당자에게 남긴다. 질문 글은 이때만 적히고 답 글은 비운다. 이미 남겼으면 그대로
 drop function if exists public.mediai_leave(uuid);
 create or replace function public.mediai_leave(p_id uuid, p_text text)
 returns void language plpgsql security definer set search_path = ''
@@ -107,7 +107,7 @@ begin
   end if;
   v_text := public.mediai_words(p_text);
   update public.mediai_questions q
-     set text = case when q.left_at is null then v_text else q.text end, left_at = coalesce(q.left_at, now())
+     set text = case when q.left_at is null then v_text else q.text end, answer = '', left_at = coalesce(q.left_at, now())
    where q.id = p_id and q.user_id = (select auth.uid()) and q.state = 'done' and q.kind = 'none';
   if not found then
     raise exception 'cannot leave' using errcode = '22023';

@@ -416,6 +416,39 @@ describe('AC-13005.5: AI가 답할 수 없을 때', () => {
     expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
   })
 
+  describe('가격 질문', () => {
+    const FLU: Section = { ...DOC, id: 'p1', title: '독감 주사', body: '독감 주사는 4만 원이다.' }
+    const LUNG: Section = { ...DOC, id: 'p2', title: '폐렴 주사', body: '폐렴 주사는 13만 원이다. 주사는 전화로 먼저 물어본다.' }
+    beforeEach(() => mine.mockResolvedValue(waiting(0, false)))
+
+    it('AC-13005.5: 꺼져 있어도 물은 항목의 값과 그 원문만 보인다', async () => {
+      sections.mockResolvedValue([FLU, LUNG])
+      await show()
+      await put('독감 주사 값?')
+      expect(flow().textContent).toBe('독감 주사 값?메뉴얼에는 이렇게 적혀 있어요: “독감 주사는 4만 원이다.”찾은 곳 데스크 업무 메뉴얼.hwp > 독감 주사근거 독감 주사는 4만 원이다.')
+      expect(papers()).toEqual(['독감 주사'])
+      expect(marks()).toEqual(['독감 주사는 4만 원이다.'])
+      expect(vi.mocked(dropQuestion).mock.calls).toEqual([['q1']])
+    })
+
+    it('AC-13005.5: 물은 항목의 값이 없으면 없다고 하고 다른 항목의 금액은 어디에도 없다', async () => {
+      sections.mockResolvedValue([LUNG])
+      await show()
+      await put('독감 주사 값?')
+      expect(flow().textContent).toBe('독감 주사 값?현재 매뉴얼에서 독감 주사 가격을 확인하지 못했습니다.')
+      expect(document.body.textContent).not.toContain('13만')
+      expect(screen.queryByRole('button', { name: '담당자에게 남기기' })).toBeNull()
+    })
+
+    it('AC-13005.5: 종류를 안 밝혔으면 되묻고 금액은 보이지 않는다', async () => {
+      sections.mockResolvedValue([FLU, LUNG])
+      await show()
+      await put('주사 얼마예요?')
+      expect(flow().textContent).toContain('어떤 주사인지 함께 적어 다시 물어봐 주세요.')
+      expect(document.body.textContent).not.toMatch(/\d+만 원/)
+    })
+  })
+
   it('AC-13005.5: 찾을 때 쓰는 원문은 받아 두고, 받은 지 5분이 넘었으면 다시 받는다', async () => {
     mine.mockResolvedValue(waiting(0, false))
     await show()

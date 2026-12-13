@@ -1,10 +1,10 @@
 {
   "status": "approved",
   "feature": "mediai",
-  "approved_at": "2026-12-13T06:42:13Z",
+  "approved_at": "2026-12-13T07:15:21Z",
   "approved_via": "auto",
   "session_id": "64ebf874-8e4c-4aaa-8514-cc0a21243195",
-  "spec_sha256": "2bb5e6a5bb9f644695a46f118c9c00537304b494e35fc136c1f92a1c09fa4b2b",
+  "spec_sha256": "23f989d7f517d1011203b74caa89728259cc8b8acce8f181ff4bebd8f0473b6c",
   "scope": [
     "CLAUDE.md",
     "docs/ADR.md",
@@ -90,6 +90,7 @@
     "src/lib/mediai/split.ts",
     "src/lib/mediai/text.test.ts",
     "src/lib/mediai/text.ts",
+    "src/lib/mediai/units.ts",
     "src/lib/mediai/vec.test.ts",
     "src/lib/mediai/vec.ts",
     "src/lib/storage/mediai.test.ts",

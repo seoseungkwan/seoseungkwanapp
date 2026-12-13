@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IndexedSection } from '@/types/mediai'
-import { ownPrice, priceAnswer } from './price'
+import { ownPrice, priceAnswer, priceFallback } from './price'
 
 // 가격은 물은 항목과 금액이 같은 줄에 있을 때만 (spec mediai design.md 5절, 2026-12-13 독감 주사 값 → 폐렴 주사 값 오류)
 
@@ -107,7 +107,12 @@ describe('AC-13003.7 같은 근거', () => {
 
   it('AC-13003.7: 가격 질문이 아니거나 항목을 알 수 없거나 다른 것도 함께 물으면 AI에게 묻는다(null)', () => {
     const book = sec('서류', '항목: 소견서, 가격: 8천 원, 걸리는 날: 바로')
-    for (const q of ['소견서 떼는데 뭐 필요해요', '안 왔는데 얼마 받아요', '소견서 얼마고 며칠 걸려요', '할아버지 돌아가셨는데 위로금 얼마예요']) expect(ask(q, book, sec('경조사', '경조사: 조부모 돌아가심, 위로금: 10만 원'))).toBeNull()
+    for (const q of ['소견서 떼는데 뭐 필요해요', '안 왔는데 얼마 받아요', '소견서 얼마고 며칠 걸려요', '그거 얼마예요']) expect(ask(q, book), q).toBeNull()
+  })
+
+  it('AC-13003.7: 사정에 적힌 사람도 표의 줄을 고르는 데 쓴다', () => {
+    const book = sec('경조사', '경조사: 조부모 돌아가심, 위로금: 10만 원, 쉬는 날: 3일\n경조사: 본인 결혼, 위로금: 50만 원, 쉬는 날: 5일')
+    expect(ask('할아버지 돌아가셨는데 위로금 얼마예요', book)).toMatchObject({ kind: 'answer', cites: [{ quotes: ['경조사: 조부모 돌아가심, 위로금: 10만 원, 쉬는 날: 3일'] }] })
   })
 })
 
@@ -164,6 +169,285 @@ describe('AC-13003.7 ownPrice: AI가 말한 금액이 물은 항목의 줄에 �
   })
   it('AC-13003.7: 금액이 없거나 가격 질문이 아니면 받은 근거 그대로다', () => {
     expect(ownPrice('소견서 얼마고 며칠 걸려요', '바로 떼요.', cite('서류', EN), book)).toEqual(cite('서류', EN))
-    expect(ownPrice('소견서 바로 돼요?', '8천 원을 받고 바로 떼요.', cite('서류', EN), book)).toEqual(cite('서류', EN))
+    expect(ownPrice('소견서 바로 돼요?', '8천 원을 받고 바로 떼요.', cite('서류', SO), book)).toEqual(cite('서류', SO))
+  })
+  it('AC-13003.7: 가격 질문으로 못 알아본 글이라도 AI가 다른 항목의 금액을 말하면 보내지 않는다', () => {
+    const shots = [sec('예방 주사', `${LUNG}`)]
+    expect(ownPrice('독감 주사 맞고 싶대요', '13만 원이에요.', cite('예방 주사', LUNG), shots)).toBeNull()
+    expect(ownPrice('소견서 바로 돼요?', '2만 5천 원이에요.', cite('서류', EN), book)).toBeNull()
+  })
+  it('AC-13003.7: 원을 빼고 적은 금액도 금액으로 본다', () => {
+    const won = [sec('예방접종', '(단위: 원)\n품목: 폐렴, 금액: 130,000')]
+    expect(ownPrice('독감 주사 얼마고 언제 맞아요', '130,000이에요.', [], won)).toBeNull()
+    expect(ownPrice('독감 주사 얼마고 언제 맞아요', '13만이에요.', [], won)).toBeNull()
+  })
+  it('AC-13003.7: 둘을 물었을 때 값이 뒤바뀌면 보내지 않는다', () => {
+    const care = [sec('치료비', '항목: 도수치료, 가격: 7만 원\n항목: 충격파, 가격: 5만 원')]
+    expect(ownPrice('도수치료랑 충격파 얼마고 어디서 해요', '도수치료는 5만 원, 충격파는 7만 원이에요.', [], care)).toBeNull()
+    expect(ownPrice('도수치료랑 충격파 얼마고 어디서 해요', '도수치료는 7만 원, 충격파는 5만 원이에요.', [], care)).not.toBeNull()
+  })
+  it('AC-13003.7: AI 답을 못 보낼 때는 코드가 읽은 값이나 정해 둔 글을 쓴다', () => {
+    expect(priceFallback('소견서 얼마고 며칠 걸려요', book)).toMatchObject({ kind: 'answer', answer: expect.stringContaining('8천 원') })
+    expect(priceFallback('독감 주사 얼마고 언제 맞아요', book)).toEqual({ kind: 'none', answer: '현재 매뉴얼에서 독감 주사 가격을 확인하지 못했습니다.', cites: [] })
+  })
+})
+
+// 독립 검토와 1차 시험(exam6)에서 뚫린 모양. 값은 모두 새로 지었다
+describe('AC-13003.7 버린 말이 있으면 값을 단정하지 않는다', () => {
+  const quiet = (q: string, money: RegExp, ...book: IndexedSection[]) => {
+    const got = ask(q, ...book)
+    expect(got?.kind, q).toMatch(/^(?:none|ask)$/)
+    expect(got?.answer, q).not.toMatch(money)
+    expect(got?.cites, q).toEqual([])
+    return got!
+  }
+
+  it('AC-13003.7: 사진 · 약 · 상담처럼 다른 것을 물으면 이름이 같은 줄의 값을 쓰지 않는다', () => {
+    quiet('허리 사진 얼마예요', /8만|45만/, sec('가격', '항목: 허리 보조기, 가격: 8만 원\n항목: 허리 MRI, 가격: 45만 원'))
+    expect(ask('허리 사진 얼마예요', sec('가격', '항목: 허리 엑스레이, 가격: 1만 5천 원\n항목: 허리 MRI, 가격: 45만 원'))).toMatchObject({ kind: 'answer', answer: '허리 엑스레이 가격은 1만 5천 원이에요.' })
+    for (const q of ['독감약 얼마', '독감 약 얼마예요', '독감 상담 얼마']) quiet(q, /4만/, sec('예방 주사 가격', FLU))
+    quiet('무릎 사진 얼마', /6만/, sec('검사', '무릎 초음파는 6만 원이다.'))
+  })
+
+  it('AC-13003.7: 끝 글자가 다르면 다른 물건이다', () => {
+    quiet('어깨끈 얼마', /5만/, sec('가격', '항목: 어깨 보조기, 가격: 5만 원'))
+    quiet('허리띠 얼마예요', /8만/, sec('가격', '항목: 허리 보조기, 가격: 8만 원'))
+    quiet('입원비 얼마예요', /3천/, sec('서류', '서류: 입원 확인서, 값: 3천 원'))
+    quiet('후유장애진단서 얼마', /10만/, sec('서류', '서류: 후유장해진단서, 값: 10만 원'))
+    quiet('도수치료 얼마', /5만/, sec('급여', '항목: 도수치료사 인센티브, 금액: 5만 원'))
+  })
+
+  it('AC-13003.7: 이름 가운데에 다른 말이 끼면 값 대신 되묻는다', () => {
+    expect(quiet('도수 얼마', /15만/, sec('가격', '항목: 도수교정, 가격: 15만 원')).answer).toContain('도수교정')
+    expect(quiet('신경 주사 얼마', /9만/, sec('가격', '항목: 신경차단 주사, 가격: 9만 원')).answer).toContain('신경차단 주사')
+    quiet('무릎 주사 얼마', /12만/, sec('가격', '항목: 무릎 연골 주사, 가격: 12만 원'))
+    expect(ask('깔창 얼마예요', sec('가격', '품목: 맞춤 깔창, 가격: 17만 원\n품목: 목발, 가격: 2만 원'))).toMatchObject({ kind: 'answer', answer: '맞춤 깔창 가격은 17만 원이에요.' })
+  })
+
+  it('AC-13003.7: 백신 이름의 한 글자(생 · 사)도 버리지 않는다', () => {
+    const book = sec('예방접종', '항목: 대상포진 생백신, 가격: 14만 원\n항목: 대상포진 사백신, 가격: 23만 원')
+    expect(ask('대상포진 사백신으로 맞으면 한번에 얼마야', book)).toMatchObject({ kind: 'answer', answer: '대상포진 사백신 가격은 23만 원이에요.' })
+    quiet('대상포진 주사 얼마', /14만|23만/, book)
+  })
+
+  it('AC-13003.7: 직원 값 · 작년 값 · 어린이 값을 물으면 보통 값으로 답하지 않는다', () => {
+    const now = sec('치료비', '항목: 도수치료, 가격: 7만 원')
+    for (const q of ['직원 도수치료 얼마', '작년 도수치료 얼마', '옛날 도수치료 값', '어린이 도수치료 얼마', '토요일 도수치료 얼마', '양쪽 도수치료 얼마']) quiet(q, /7만/, now)
+    for (const q of ['올해 도수치료 얼마', '지금 도수치료 얼마예요', '평일 도수치료 얼마', '도수치료 한 번에 얼마']) expect(ask(q, now), q).toMatchObject({ kind: 'answer' })
+  })
+})
+
+describe('AC-13003.7 글로 적은 값', () => {
+  const none = (q: string, body: string, title = '예방 주사') => expect(ask(q, sec(title, body)), `${q} ← ${body}`).toMatchObject({ kind: expect.stringMatching(/^(?:none|ask)$/), answer: expect.not.stringMatching(/\d+만|\d+천/), cites: [] })
+
+  it('AC-13003.7: 무엇의 값인지 적힌 문장에는 앞 문장을 붙이지 않는다', () => {
+    none('독감 예방접종 얼마예요', '독감 예방접종은 10월부터 한다. 폐렴 예방접종은 13만 원이다.')
+    none('독감 주사 값?', '독감 백신은 10월부터 놓는다. 대상포진 백신은 18만 원이다.')
+    none('비타민 수액 얼마', '비타민 수액은 예약해야 한다. 마늘 수액은 6만 원이다.', '수액')
+    none('다리 깁스 얼마', '다리 깁스는 원장님이 한다. 팔 깁스는 5만 원이다.', '깁스')
+    none('도수치료 얼마', '도수치료는 예약해야 한다. 물리치료도 1만 원이다.', '치료')
+  })
+
+  it('AC-13003.7: 한 문장에 둘이 있으면 금액 바로 앞의 것만 그 값이다', () => {
+    none('독감 주사 값?', '독감 주사는 예약 없이 맞고, 폐렴 주사는 13만 원이다.')
+    none('독감 주사 값?', '독감 주사와 같이 맞으면 폐렴 주사는 10만 원이다.')
+    none('허리 MRI 얼마', '허리 MRI를 CD로 복사하면 1만 원이다.', '영상')
+    const two = sec('초음파', '어깨 초음파는 5만 원, 무릎 초음파는 6만 원이다.')
+    const got = ask('무릎 초음파 얼마', two)
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('6만 원') })
+    expect(got?.answer).not.toContain('5만 원')
+    expect(got?.cites[0].quotes.join()).not.toContain('5만 원')
+  })
+
+  it('AC-13003.7: 줄로 적은 가격표도 그 줄만 읽는다', () => {
+    const list = sec('치료비', '- 도수치료 30분: 70,000원\n- 도수치료 60분: 130,000원\n- 체외충격파: 50,000원')
+    expect(ask('충격파 얼마', list)).toMatchObject({ kind: 'answer', answer: '체외충격파 가격은 50,000원이에요.' })
+    none('독감 주사 얼마', '독감: 데스크에 문의\n폐렴: 13만 원')
+    expect(ask('소견서 얼마', sec('서류', '진단서 20,000원\n소견서 10,000원'))).toMatchObject({ kind: 'answer', answer: '소견서 가격은 10,000원이에요.' })
+  })
+
+  it('AC-13003.7: 더 받는 돈이 함께 적혀 있어도 그 항목의 값을 찾는다', () => {
+    const got = ask('충격파 얼마예요', sec('충격파', '체외충격파는 한 부위에 5만 원이고 부위가 늘 때마다 2만 원을 더 받는다.'))
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('5만 원') })
+  })
+})
+
+describe('AC-13003.7 표의 모양', () => {
+  it('AC-13003.7: 항목과 금액이 옆으로 되풀이되는 표에서 남의 금액을 붙이지 않는다', () => {
+    const book = sec('예방접종', '항목: 독감, 금액: 4만 원, 항목: 폐렴, 금액: 13만 원\n항목: 파상풍, 금액: 3만 원, 항목: 대상포진, 금액: 18만 원')
+    expect(ask('폐렴 주사 얼마예요', book)?.answer).toBe('폐렴 금액은 13만 원이에요.')
+    expect(ask('파상풍 주사 얼마예요', book)?.answer).toBe('파상풍 금액은 3만 원이에요.')
+    expect(ask('독감 얼마', sec('예방접종', '독감 / 4만 원 / 폐렴 / 13만 원\n파상풍 / 3만 원 / 대상포진 / 18만 원'))?.answer).toBe('독감 가격은 4만 원이에요.')
+  })
+
+  it('AC-13003.7: 제목에서 이름을 빌릴 때 제목이 다른 일이면 그 항목의 값이 아니다', () => {
+    const no = (q: string, title: string, body: string) => expect(ask(q, sec(title, body)), title).toMatchObject({ kind: expect.stringMatching(/^(?:none|ask)$/), cites: [] })
+    no('허리 MRI 얼마', '허리 MRI 영상 복사', '장수: 1장, 금액: 1만 원')
+    no('도수치료 얼마', '도수치료 노쇼 위약금', '횟수: 1회, 금액: 1만 원\n횟수: 2회, 금액: 2만 원')
+    no('도수치료 얼마', '도수치료 받는 분 주차', '시간: 1시간, 금액: 1천 원')
+    no('도수치료 얼마', '예약', '항목: 도수치료, 위약금: 2만 원')
+    no('독감 주사 얼마', '나라 지원', '항목: 독감 주사, 지원금: 2만 원')
+  })
+
+  it('AC-13003.7: 금액 칸과 아닌 숫자 칸을 가린다', () => {
+    expect(ask('체외충격파 얼마', sec('가격', '치료: 체외충격파, 가격: 5만 원'))?.answer).toBe('체외충격파 가격은 5만 원이에요.')
+    const got = ask('도수치료 얼마', sec('가격', '(단위: 원)\n항목: 도수치료, 분: 30, 금액: 70,000'))
+    expect(got).toMatchObject({ kind: 'answer', answer: expect.stringContaining('70,000원') })
+    expect(got?.answer).not.toContain('30원')
+  })
+
+  it('AC-13003.7: 올해 · 지난해 칸이 나뉘면 이름을 붙여 둘 다, 물은 해가 있으면 그 해만 보인다', () => {
+    const book = sec('직원 식당', '품목: 식권 한 장, 지난해: 4,100원, 올해: 4,900원')
+    expect(ask('식권 한장 얼마야', book)?.answer).toBe('식권 한 장\n지난해: 4,100원\n올해: 4,900원')
+    expect(ask('식권 작년에 얼마였지', book)?.answer).toContain('4,100원')
+    expect(ask('식권 작년에 얼마였지', book)?.answer).not.toContain('4,900원')
+  })
+})
+
+describe('AC-13003.7 말투가 달라도 값을 찾는다', () => {
+  const good = (q: string, text: string, ...book: IndexedSection[]) => expect(ask(q, ...book), q).toMatchObject({ kind: 'answer', answer: expect.stringContaining(text) })
+  const BRACE = sec('보조기', '품목: 허리 보조기(단단한 것), 2025년 값: 190,000원, 2026년 값: 220,000원\n품목: 허리 보조기(부드러운 것), 2025년 값: 80,000원, 2026년 값: 90,000원\n품목: 발목 보조기 끈형, 2025년 값: 30,000원, 2026년 값: 35,000원\n품목: 발목 보조기 찍찍이형, 2025년 값: 40,000원, 2026년 값: 45,000원')
+
+  it('AC-13003.7: 얼마나 해요 · 가격 알 수 있을까요도 값을 묻는 말이다', () => {
+    for (const q of ['독감 주사 얼마나 해요', '독감 주사 얼만가요', '독감 주사 얼만지 알려줘', '독감 주사 가격 알 수 있을까요', '독감 주사 가격 확인해 주세요', '독감 주사 비용 들어요?']) good(q, '4만 원', sec('예방 주사 가격', `${FLU}\n${LUNG}`))
+  })
+
+  it('AC-13003.7: 사정을 길게 적어도 마지막에 물은 항목의 값을 찾는다', () => {
+    const book = sec('치료비', '항목: 도수치료 40분, 가격: 8만 원\n항목: 운동치료 40분, 가격: 5만 1천 원\n항목: 허리 견인, 가격: 1만 원')
+    good('허리 아파서 온 분인데 도수는 부담된대 운동치료 40분짜리 받으면 얼마에요', '5만 1천 원', book)
+    expect(ask('허리 아파서 온 분인데 도수는 부담된대 운동치료 40분짜리 받으면 얼마에요', book)?.answer).not.toContain('8만')
+    good('저기요 혹시 소견서는 떼는데 얼마 받아요? 빨리', '8천 원', sec('서류', '항목: 소견서, 가격: 8천 원'))
+  })
+
+  it('AC-13003.7: 괄호 속 꾸밈말 · 해 · 끈으로 묶는 것 같은 풀이말로도 그 줄을 찾는다', () => {
+    good('허리보조기 단단한거 작년엔 얼마였지', '190,000원', BRACE)
+    expect(ask('허리보조기 단단한거 작년엔 얼마였지', BRACE)?.answer).not.toMatch(/220,000|80,000/)
+    good('발목보조기 끈으로 묶는거 값좀 알려줘', '35,000원', BRACE)
+    expect(ask('발목보조기 끈으로 묶는거 값좀 알려줘', BRACE)?.answer).not.toContain('45,000')
+    expect(ask('발목보조기 얼마예요', BRACE)).toMatchObject({ kind: 'ask' })
+  })
+
+  it('AC-13003.7: 둘을 함께 물으면 둘 다 답한다', () => {
+    const book = sec('서류', '항목: 소견서, 가격: 8천 원\n항목: 진단서, 가격: 2만 원\n항목: 장애진단서, 가격: 5만 원')
+    const got = ask('진단서랑 소견서 얼마예요', book)
+    expect(got).toMatchObject({ kind: 'answer' })
+    expect(got?.answer).toContain('2만 원')
+    expect(got?.answer).toContain('8천 원')
+    expect(got?.answer).not.toContain('5만')
+    const half = ask('소견서랑 사망진단서 각각 얼마예요', book)
+    expect(half?.answer).toContain('8천 원')
+    expect(half?.answer).toContain('현재 매뉴얼에서 사망진단서 가격을 확인하지 못했습니다.')
+  })
+
+  it('AC-13003.7: 한 시간과 60분은 같고, 시간에 따라 달라지는 값은 규칙 글을 보인다', () => {
+    good('도수 한시간 얼마', '12만 원', sec('치료비', '종류: 도수치료 30분, 가격: 7만 원\n종류: 도수치료 60분, 가격: 12만 원'))
+    good('주차 3시간 얼마', '1천 원', sec('주차', '환자는 2시간까지 무료다. 그 뒤로는 30분에 1천 원이다.'))
+    good('실비 서류 얼마', '5천 원', sec('서류', '실비보험 서류는 5천 원이다.'))
+  })
+
+  it('AC-13003.7: 값을 못 찾으면 이름이 닿는 것을 금액 없이 알려 준다', () => {
+    const got = ask('도수 40분 얼마', sec('치료비', '종류: 도수치료 30분, 가격: 7만 원\n종류: 도수치료 60분, 가격: 12만 원'))
+    expect(got).toEqual({ kind: 'none', answer: '현재 매뉴얼에서 도수 40분 가격을 확인하지 못했습니다.\n이름이 비슷한 것 가운데 가격이 있는 것: 도수치료 30분, 도수치료 60분', cites: [] })
+  })
+
+  it('AC-13005.8: 근거 꼭지는 4개를 넘지 않는다', () => {
+    const book = [1, 2, 3, 4, 5].map((n) => sec(`예방 주사 ${n}`, `항목: 독감 주사, 가격: ${n}만 원`))
+    expect(ask('독감 주사 얼마', ...book)?.cites.length).toBeLessThanOrEqual(4)
+  })
+})
+
+describe('AC-13003.7 하나 빼기 시험에서 나온 것(2026-12-13): 이름이 거의 같은 다른 줄', () => {
+  const none = (q: string, body: string, title = '가격') => expect(ask(q, sec(title, body)), q).not.toMatchObject({ kind: 'answer' })
+
+  it('AC-13003.7: 몸 이름이 다르면 글자가 들어 있어도 다른 항목이다(목 ↔ 손목)', () => {
+    none('목 보조기 얼마예요', '품목: 손목 보조기, 가격: 2만 원')
+    none('목보조기 얼마예요', '품목: 손목 보조기, 가격: 2만 원\n품목: 발목 보조기, 가격: 3만 원')
+    none('발 깁스 얼마예요', '품목: 발목 깁스, 가격: 5만 원')
+    expect(ask('목 보조기 얼마예요', sec('가격', '품목: 손목 보조기, 가격: 2만 원\n품목: 목 보조기, 가격: 3만 원'))).toMatchObject({ kind: 'answer', answer: '목 보조기 가격은 3만 원이에요.' })
+  })
+
+  it('AC-13003.7: 셈이 다르면 다른 줄이다(한 부위 ↔ 두 부위 · 13가 ↔ 23가 · 한 번 ↔ 10회)', () => {
+    none('증식주사 한 부위 얼마예요', '품목: 증식주사 두 부위, 금액: 96,000원')
+    none('폐렴구균 13가 얼마예요', '품목: 폐렴구균 23가, 금액: 47,000원, 알아 둘 것: 13가를 먼저 맞는다')
+    none('도수 한 번 얼마예요', '품목: 도수치료 10회, 금액: 90만 원')
+    none('무릎 연골주사 세 번 맞는 거 얼마예요', '품목: 무릎 연골주사(한 번에 끝나는 것), 금액: 230,000원')
+    expect(ask('도수 한번에 얼마예요', sec('가격', '이름: 도수 치료, 한 번: 7만 원, 12회권: 75만 원'))!.answer).not.toContain('75만')
+    none('도수 40분 얼마예요', '도수치료는 30분에 7만 원, 60분에 12만 원이다.')
+    none('폐렴구균 13 얼마예요', '품목: 폐렴구균 23가, 금액: 47,000원, 비고: 65세 이상 무료')
+    expect(ask('진료기록 사본 12장 얼마예요', sec('가격', '서류: 진료기록 사본, 값: 1장에 1천 원'))).toMatchObject({ kind: 'answer' })
+    expect(ask('충격파 두 군데 하면 얼마예요', sec('가격', '체외충격파는 한 부위에 5만 원이고 부위가 늘 때마다 2만 원을 더 받는다.'))).toMatchObject({ kind: 'answer' })
+    none('진료기록 사본 3장 얼마예요', '서류: 진료기록 사본(6장부터), 가격: 장당 100원')
+    expect(ask('진료기록 사본 8장 얼마예요', sec('가격', '서류: 진료기록 사본(1~5장), 가격: 장당 1,000원\n서류: 진료기록 사본(6장부터), 가격: 장당 100원'))).toMatchObject({ kind: 'answer', answer: '진료기록 사본(6장부터) 가격은 장당 100원이에요.' })
+  })
+
+  it('AC-13003.7: 꾸미는 말이 반대면 다른 줄이다(긴 것 ↔ 짧은 것)', () => {
+    none('무릎 보조기 긴 거 얼마예요', '품목: 무릎 보조기(짧은 것), 가격: 5만 원')
+    none('찜질팩 큰 거 얼마예요', '품목: 찜질팩(작은 것), 가격: 5천 원')
+    none('깔창 부드러운 거 얼마예요', '품목: 깔창(단단한 것), 가격: 5만 원')
+    none('무릎 보호대 얇은 거 얼마예요', '물건: 무릎 보호대 쇠 든 것, 값: 12만 원')
+    expect(ask('무릎 보호대 쇠 든 거 얼마예요', sec('가격', '물건: 무릎 보호대 쇠 든 것, 값: 12만 원\n물건: 무릎 보호대 얇은 것, 값: 3만 원'))).toMatchObject({ kind: 'answer', cites: [{ quotes: ['물건: 무릎 보호대 쇠 든 것, 값: 12만 원'] }] })
+  })
+
+  it('AC-13003.7: 앞에 다른 말이 붙은 하나뿐인 줄은 되묻는다. 맞춤 · 일반처럼 꾸미는 말이면 이름을 붙여 답한다', () => {
+    none('부모 돌아가시면 얼마예요', '일: 배우자 부모 돌아가심, 주는 돈: 40만 원')
+    none('신경 주사 얼마예요', '품목: 교감 신경 주사, 가격: 9만 원')
+    expect(ask('깔창 얼마예요', sec('가격', '품목: 맞춤 깔창, 가격: 16만 원'))).toMatchObject({ kind: 'answer', answer: '맞춤 깔창 가격은 16만 원이에요.' })
+  })
+
+  it('AC-13003.7: 한 글자 이름(밥 · 약)도 버리지 않는다', () => {
+    none('보호자 밥 얼마예요', '품목: 보호자 침대, 가격: 1만 원')
+    none('뼈 주사 얼마예요', '항목: 인대 주사, 가격: 5만 5천 원')
+    none('뇌 MRI 얼마예요', '항목: MRI, 가격: 45만 원\n항목: 허리 MRI, 가격: 40만 원')
+    expect(ask('뼈 주사 얼마예요', sec('가격', '항목: 인대 주사, 가격: 5만 원\n항목: 뼈주사, 가격: 3만 원'))).toMatchObject({ kind: 'answer', answer: '뼈주사 가격은 3만 원이에요.' })
+    expect(ask('보호자 밥 얼마예요', sec('가격', '품목: 보호자 침대, 가격: 1만 원\n품목: 보호자 밥, 가격: 7천 원'))).toMatchObject({ kind: 'answer', answer: '보호자 밥 가격은 7천 원이에요.' })
+    expect(ask('물리치료 얼마예요', sec('물리치료', '물리치료는 약 1만 원이다.'))).toMatchObject({ kind: 'answer' })
+  })
+
+  it('AC-13003.7: 종류 칸만 닿으면 어느 품목의 것인지 되묻고, 시간을 바꾸면 얼마냐고 물으면 보통 값으로 답하지 않는다', () => {
+    none('밴드 얼마예요', '품목: 발목 보조기, 모양: 끈형, 금액: 39,000원\n품목: 발목 보조기, 모양: 밴드형, 금액: 24,000원')
+    none('어깨 얼마예요', '품목: 충격파, 부위: 어깨, 금액: 60,000원\n품목: 충격파, 부위: 무릎, 금액: 70,000원')
+    expect(ask('마늘주사 얼마예요', sec('수액', '구분: 영양 수액, 이름: 마늘주사, 값: 5만 원'))).toMatchObject({ kind: 'answer' })
+    none('도수치료 변경하면 얼마예요', '항목: 도수치료, 가격: 7만 원')
+  })
+
+  it('AC-13003.7: 직원 값은 직원이라고 물었거나 그 값뿐일 때만 보인다', () => {
+    const park = sec('주차', '환자는 2시간까지 무료다. 그 뒤로는 30분에 1천 원이다. 직원은 한 달에 3만 원을 낸다.')
+    expect(JSON.stringify(ask('주차 3시간 하면 얼마예요', park))).not.toContain('3만')
+    expect(ask('직원 주차 얼마예요', park)).toMatchObject({ kind: 'answer', cites: [{ quotes: ['직원은 한 달에 3만 원을 낸다.'] }] })
+  })
+
+  it('AC-13003.7: 돈을 받지 않는다고 적힌 문장도 그 항목의 값이다', () => {
+    expect(ask('의뢰서 달라는데 돈 받아요?', sec('의뢰서', '의뢰서는 원장님이 쓴다. 의뢰서는 돈을 받지 않는다.'))).toMatchObject({ kind: 'answer', cites: [{ quotes: ['의뢰서는 돈을 받지 않는다.'] }] })
+    none('소견서 돈 받아요?', '의뢰서는 돈을 받지 않는다.')
+  })
+
+  it('AC-13003.7: 누구에게 받지 않는다는 조건은 값 뒤에 함께 보인다', () => {
+    const got = ask('골밀도 검사 얼마예요', sec('검사', '골밀도 검사는 4만 5천 원이다. 다만 산재 환자에게는 돈을 받지 않는다.'))
+    expect(got).toMatchObject({ kind: 'answer', cites: [{ quotes: ['골밀도 검사는 4만 5천 원이다.', '다만 산재 환자에게는 돈을 받지 않는다.'] }] })
+  })
+
+  it('AC-13003.7: 한 번 얼마고 12번은 얼마냐고 물으면 뒤쪽도 같은 항목으로 본다', () => {
+    const table = sec('도수', '종류: 도수 치료 30분, 한 번: 7만 원, 12회권: 75만 원\n종류: 도수 치료 60분, 한 번: 12만 원, 12회권: 130만 원')
+    const got = ask('도수 30분짜리 한번에 얼마고 12번 끊으면 얼마에요', table)
+    expect(got).toMatchObject({ kind: 'answer' })
+    expect(got!.answer).toContain('7만 원')
+    expect(got!.answer).toContain('75만 원')
+    expect(got!.answer).not.toMatch(/12만 원|130만/)
+    // 뒤쪽을 코드가 못 읽으면 AI에게 묻는다
+    expect(ask('입퇴원확인서 얼마고 한장 더 떼면 얼마예요', sec('서류', '서류: 입퇴원 확인서, 값: 3천 원'))).toBeNull()
+    const pages = ask('입퇴원확인서 얼마고 한장 더 떼면 얼마예요', sec('서류', '서류: 입퇴원 확인서, 첫 장: 3천 원, 다음 장부터: 1천 원'))
+    expect(pages).toMatchObject({ kind: 'answer' })
+    expect(pages!.answer).toContain('1천 원')
+  })
+
+  it('AC-13003.7: 금액 뒤에 적힌 말도 같은 마디면 그 값의 이름이다', () => {
+    expect(ask('직원 생일케이크 얼마짜리까지 사도 돼요', sec('생일 챙기기', '직원 생일에는 총무가 4만 원 안에서 케이크를 산다.'))).toMatchObject({ kind: 'answer', cites: [{ quotes: ['직원 생일에는 총무가 4만 원 안에서 케이크를 산다.'] }] })
+    none('폐렴 주사 얼마예요', '독감 주사는 4만 원이고 폐렴 주사와 같이 맞아도 된다.')
+    none('폐렴 주사 얼마예요', '독감 주사는 폐렴 주사보다 싼 4만 원이다.')
+  })
+
+  it('AC-13003.7: 비고에 적힌 다른 항목 이름으로 그 줄을 고르지 않는다', () => {
+    none('독감 얼마예요', '품목: 폐렴, 가격: 13만 원, 알아 둘 것: 독감과 같이 맞아도 된다')
+    none('독감 주사 얼마예요', '품목: 폐렴 주사, 가격: 13만 원, 놓는 곳: 독감 주사와 같은 팔에 놓지 않는다')
   })
 })
