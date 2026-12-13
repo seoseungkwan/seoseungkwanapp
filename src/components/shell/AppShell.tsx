@@ -36,14 +36,14 @@ const MAIN_CLASS = 'flex-1 scroll-mt-25.5 bg-surface focus:outline-none max-md:s
 // 안쪽 감싸개 셋(띠·탭 줄·본문)은 같은 1280 폭·가운데·좌우 24px(폰 16px). 폰은 서랍 없음.
 // 넓힘(claim-memo-fit REQ-4801): 뿌리는 이름 붙은 묶음 group/app(이름 없는 group은 안쪽 group-hover를 앱 전체에 걸어 쓰지 않는다).
 // 1024px 이상에서 앱 안에 [data-wide-page](메모 칸)가 있으면 감싸개 넷(띠 안쪽·탭 줄 둘·본문 안쪽)이 같이 1280 제한을 풀어 왼쪽 끝이 맞는다.
-// 관리자 여부는 계정 메뉴([가입 승인])와 탭 줄에 넘긴다. 탭 줄은 [더보기] 판의 입지 분석에만 쓴다(탭 띠에는 관리자 탭이 없다, tab-frame REQ-303·304, specs/location AC-7901.1)
+// 관리자 여부는 계정 메뉴([가입 승인])와 탭 줄에 넘긴다. 탭 줄은 탭 띠 맨 끝의 컨설팅(specs/consulting AC-13201.1)과 [더보기] 판의 입지 분석·컨설팅에만 쓴다(tab-frame REQ-303·304, specs/location AC-7901.1)
 // 데스크 계정(desk 참, desk-feedback REQ-6306): 탭 셋·계정 칩 '데스크', 본문은 RoleProvider desk(useDesk 참) + DeskGate(주소마다 본문·막힌 화면·수납일지로 바꾸기).
 // desk가 없거나 거짓이면 지금 그대로다(감싸개 없음)
 // 관리자만 보는 탭(hiddenTabs, multi-admin AC-7706.3·AC-7706.4): 레이아웃이 관리자가 아닌 원장·데스크에게 넘긴다. 탭 띠·[더보기]에서 빼고(TabBar),
 // 숨긴 탭이 있을 때만 TabGate가 본문을 감싸 숨긴 탭 주소를 /dashboard로 보낸다. 데스크 첫 화면은 DeskGate가 숨기지 않은 첫 데스크 탭으로 정한다.
 // 없거나 비면 지금 그대로다(TabGate 없음). 본문도 이 목록을 안다(HiddenTabsProvider → useHiddenTabs, kakao-alimtalk AC-11301.1: 환자 탭 도구 줄의 카톡알림)
 // 다른 의원 보기(viewing, admin-view REQ-8006, design.md '앱 틀'): 레이아웃이 관리자가 이 브라우저에서 보는 의원을 넘긴다. 있으면
-// ① 붙는 묶음 맨 위 띠(ViewBand — 관리자 화면 /admin·/admin/compare에서는 그리지 않는다) ② 머리 이름 = 보는 의원(계정 메뉴는 내 메일·내 의원 그대로)
+// ① 붙는 묶음 맨 위 띠(ViewBand — 관리자 화면 /admin·/admin/compare·/consulting에서는 그리지 않는다) ② 머리 이름 = 보는 의원(계정 메뉴는 내 메일·내 의원 그대로)
 // ③ 탭 띠·[더보기]에서 예약·환자·청구를 뺀다(VIEW_HIDDEN_TABS, [더보기] 안 다른 탭은 그대로) ④ 본문은 ViewGate(그 세 주소는 /dashboard로,
 // 그 밖은 ViewingProvider — 관리자 화면은 viewing={null}). 띠가 보이는 동안 본문 건너뛰기 자리는 띠 45px만큼 더 내린다(102 → 147px).
 // 없으면(undefined·null) 지금 그대로이고, 보기 쿠키가 남아 있으면 ViewCookieSync가 지우고 한 번 새로 연다(아무것도 그리지 않는다).

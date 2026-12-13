@@ -59,6 +59,8 @@ describe('AC-8007.3·AC-11301.3 isViewBlockedPath — 그 넷과 그 아래 주�
     '/dashboard',
     '/admin',
     '/admin/compare',
+    '/consulting',
+    '/consulting/work',
     '/stats',
     '/notices',
     '/worklog',
@@ -79,12 +81,12 @@ describe('AC-8007.3·AC-11301.3 isViewBlockedPath — 그 넷과 그 아래 주�
   })
 })
 
-describe('AC-8007.3 isAdminScreen — /admin과 그 아래만', () => {
-  it.each(['/admin', '/admin/', '/admin/compare', '/admin/compare/x'])('AC-8007.3: %s → 참', (path) => {
+describe('AC-8007.3·AC-13201.4 isAdminScreen — /admin·/consulting과 그 아래만', () => {
+  it.each(['/admin', '/admin/', '/admin/compare', '/admin/compare/x', '/consulting', '/consulting/', '/consulting/work', '/consulting/report/x'])('AC-8007.3·AC-13201.4: %s → 참', (path) => {
     expect(isAdminScreen(path)).toBe(true)
   })
 
-  it.each(['/administrator', '/admins', '/adminx', '/location', '/dashboard', '/settings', '/claim', '/', '', 'admin', '/x/admin'])(
+  it.each(['/administrator', '/admins', '/adminx', '/consultings', '/consulting-x', '/consult', '/x/consulting', '/location', '/dashboard', '/settings', '/claim', '/', '', 'admin', '/x/admin'])(
     'AC-8007.3: %j → 거짓',
     (path) => {
       expect(isAdminScreen(path)).toBe(false)

@@ -1046,6 +1046,41 @@ export const ERRORS: Record<ErrorCode | StaffErrorCode, ErrorInfo> = {
     what: '숫자를 불러오지 못했어요',
     fix: '잠시 뒤 다시 물어봐 주세요.',
   },
+  // 컨설팅 탭(specs/consulting REQ-13204). READ는 lib/storage/consulting.ts와 기록 표 읽기(함수 · 표가 아직 없을 때(SQL 넣기 전)도 여기로 온다),
+  // SAVE · DELETE · PRIVACY는 consultingNotes.ts, FILE-SIZE · FILE · DOWNLOAD는 consultingFiles.ts가 준다
+  'E-CONSULT-READ': {
+    what: '컨설팅 자료를 읽지 못했어요',
+    fix: '인터넷 연결을 확인하고 [다시 불러오기]를 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-SAVE': {
+    what: '저장하지 못했어요',
+    fix: '적은 글은 그대로 있어요. 인터넷 연결을 확인하고 [저장]을 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-DELETE': {
+    what: '지우지 못했어요',
+    fix: '화면을 새로 고쳐(F5) 아직 남아 있는지 본 뒤 [지우기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-PRIVACY': {
+    what: '환자 이름이나 전화번호 같은 개인정보는 적지 않아요',
+    fix: '전화번호 · 주민번호 · 메일 주소를 지우고 다시 저장해 주세요. 적은 글은 그대로 있어요.',
+  },
+  'E-CONSULT-FILE-SIZE': {
+    what: '파일이 너무 커요',
+    fix: '한 파일에 20MB까지 붙일 수 있어요. 나눠서 압축하거나 더 작은 파일을 골라 주세요.',
+  },
+  'E-CONSULT-FILE': {
+    what: '파일을 붙이지 못했어요',
+    fix: '인터넷 연결을 확인하고 파일을 다시 골라 주세요. 빈 파일은 붙일 수 없어요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  // 보고서 [AI로 다듬기]: E-AI-FAILED · E-AI-BUSY 대신 보인다(그 문구는 다른 화면의 단추를 가리킨다)
+  'E-CONSULT-AI': {
+    what: 'AI가 글을 다듬지 못했어요',
+    fix: '보고서는 그대로라 지금 글로도 저장하고 PDF로 낼 수 있어요. 1~2분 뒤 [AI로 다듬기]를 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
+  'E-CONSULT-DOWNLOAD': {
+    what: '파일을 열거나 받지 못했어요',
+    fix: '인터넷 연결을 확인하고 다시 눌러 주세요. 계속되면 오류 번호와 함께 알려 주세요.',
+  },
 }
 
 /**

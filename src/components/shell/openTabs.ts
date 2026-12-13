@@ -1,4 +1,4 @@
-import { LIBRARY_TAB, LOCATION_TAB, MENU } from './menu'
+import { CONSULTING_TAB, LIBRARY_TAB, LOCATION_TAB, MENU } from './menu'
 
 // 열린 창 이름 묻기(claim-learn AC-9313.5, design.md 11절). 비트 연결을 다른 창이 쓰는 중(E-BRIDGE-BUSY)일 때 '어느 창'인지 알리려고,
 // 이 웹앱의 다른 열린 창(같은 브라우저의 탭)에게 지금 화면의 메뉴 이름만 묻고 받는다. 주소·환자 글자는 오가지 않는다.
@@ -8,8 +8,8 @@ export const OPEN_TABS_CHANNEL = 'ssk-open-tabs'
 /** 답을 모으는 시간(ms) */
 export const ANSWER_MS = 300
 
-/** 받을 수 있는 이름: 메뉴 목록(탭·[더보기]의 입지 분석·자료실) 안 이름뿐이다 */
-const LABELS: ReadonlySet<string> = new Set([...MENU, LOCATION_TAB, LIBRARY_TAB].map((item) => item.label))
+/** 받을 수 있는 이름: 메뉴 목록(탭·[더보기]의 입지 분석·컨설팅·자료실) 안 이름뿐이다 */
+const LABELS: ReadonlySet<string> = new Set([...MENU, LOCATION_TAB, CONSULTING_TAB, LIBRARY_TAB].map((item) => item.label))
 /** 이 창이 물은 번호. BroadcastChannel은 같은 창의 다른 채널에도 가므로, 같은 창의 답하는 쪽은 이 번호에 답하지 않는다 */
 const mine = new Set<string>()
 

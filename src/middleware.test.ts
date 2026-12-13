@@ -39,7 +39,7 @@ describe('middleware', () => {
     expect(updateSession).toHaveBeenCalledWith(req)
   })
 
-  it.each(['/dashboard', '/admin', '/admin/x', '/signup', '/pending', '/settings', '/dashboard?tab=1'])(
+  it.each(['/dashboard', '/admin', '/admin/x', '/consulting', '/consulting/work', '/signup', '/pending', '/settings', '/dashboard?tab=1'])(
     'AC-002.1 로그인 안 함 + %s → /login으로 redirect',
     async (path) => {
       session(null)

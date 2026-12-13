@@ -125,5 +125,8 @@ export type ErrorCode =
   | 'E-CLOSING-FUTURE-DATE'
   // MediAi(specs/mediai design.md 6절): 질문 보내기 · 하루 한도 · 읽기 · 저장 · AI 컴퓨터 창 로그인 풀림
   | 'E-MEDIAI-ASK' | 'E-MEDIAI-LIMIT' | 'E-MEDIAI-READ' | 'E-MEDIAI-SAVE' | 'E-MEDIAI-LOGIN' | 'E-MEDIAI-NUMBERS'
+  // 컨설팅 탭(specs/consulting REQ-13204): 읽기 · 저장 · 지우기 · 개인정보 모양 · 파일 크기 · 붙이기 · 열기와 받기
+  | 'E-CONSULT-READ' | 'E-CONSULT-SAVE' | 'E-CONSULT-DELETE' | 'E-CONSULT-PRIVACY'
+  | 'E-CONSULT-FILE-SIZE' | 'E-CONSULT-FILE' | 'E-CONSULT-DOWNLOAD' | 'E-CONSULT-AI'
 
 export type ErrorInfo = { what: string; fix: string }

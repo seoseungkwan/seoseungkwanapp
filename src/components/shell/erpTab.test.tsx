@@ -52,11 +52,15 @@ const PRIMARY = ['대시보드', '통계', '청구', '고시·공지', '환자',
 // 원장·관리자 탭 띠: 주요 메뉴 여덟(끝이 예약 — 카톡알림은 환자 탭 도구 줄에 있다, kakao-alimtalk AC-11301.1) + 일정 + MediAi(mediai AC-13007.1) + ERP 마감 + 공지사항 — 열둘
 const STRIP = [...PRIMARY.filter((label) => label !== '카톡알림'), '일정', 'MediAi', LABEL, '공지사항']
 const STRIP_HREFS = ['/dashboard', '/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/schedule', '/mediai', '/erp', '/announce']
+// consulting AC-13201.1: 관리자에게만 공지사항 다음 맨 끝에 컨설팅(/consulting)이 하나 더 있다
+const stripFor = (isAdmin: boolean) => (isAdmin ? [...STRIP, '컨설팅'] : STRIP)
+const hrefsFor = (isAdmin: boolean) => (isAdmin ? [...STRIP_HREFS, '/consulting'] : STRIP_HREFS)
 const DESK_STRIP = ['업무일지', '수납일지', '예약', '카톡알림', '자료실']
 // 보는 중: 청구·환자·예약·카톡알림·일정·ERP 마감·MediAi가 빠진다(공지사항은 수납일지 다음)
-const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항']
+// 보는 사람은 관리자라 맨 끝에 컨설팅이 있다(consulting AC-13201.1)
+const VIEW_STRIP = ['대시보드', '통계', '고시·공지', '업무일지', '수납일지', '공지사항', '컨설팅']
 const OWNER_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '자료실', '설정']
-const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '자료실', '설정']
+const ADMIN_MORE = ['AI 리포트', '서식', '직원', '재고', '주소록', '입지 분석', '컨설팅', '자료실', '설정']
 // '관리자만 보는 탭' 15개(MENU 차례에서 대시보드·설정을 빼고 카톡알림 다음에 MediAi·ERP 마감, AC-11409.4·mediai AC-13007.2)
 const TAB_PATHS: MenuPath[] = ['/stats', '/claim', '/notices', '/patients', '/worklog', '/sunap', '/calendar', '/kakao', '/mediai', '/erp', '/ai-report', '/forms', '/staff', '/inventory', '/contacts']
 
@@ -155,10 +159,10 @@ describe('ERP 마감 탭 — menu.ts (erp-tab AC-11409.1)', () => {
 })
 
 describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', () => {
-  it.each([false, true])('AC-11409.1·AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 공지사항 — ERP 마감은 MediAi 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
+  it.each([false, true])('AC-11409.1·AC-13007.1: 원장·관리자(관리자 %s) 탭 띠는 주요 메뉴 여덟 + 일정 + MediAi + ERP 마감 + 공지사항(관리자는 맨 끝에 컨설팅 하나 더, consulting AC-13201.1) — ERP 마감은 MediAi 바로 다음·공지사항 바로 앞(/erp)이고 띠 다음이 [더보기]다. 지금 탭이 아니면 기본 모양, 숫자 없음', (isAdmin) => {
     render(<TabBar isAdmin={isAdmin} />)
-    expect(stripLabels()).toEqual(STRIP)
-    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(STRIP_HREFS)
+    expect(stripLabels()).toEqual(stripFor(isAdmin))
+    expect(stripLinks().map((a) => a.getAttribute('href'))).toEqual(hrefsFor(isAdmin))
     const link = erpLink()
     expect(link.getAttribute('href')).toBe('/erp')
     expect(link.previousElementSibling).toBe(within(strip()).getByRole('link', { name: 'MediAi' }))
@@ -175,7 +179,7 @@ describe('ERP 마감 탭 — 원장·관리자 탭 띠 (erp-tab AC-11409.1)', ()
     [false, '/erp', OWNER_MORE],
     [false, '/erp/x', OWNER_MORE],
     [true, '/erp', ADMIN_MORE],
-  ] as const)('AC-11409.1: 관리자 %s가 %s에 있으면 탭 띠의 ERP 마감이 지금 탭(aria-current 하나)이고 [더보기]는 "더보기", 판은 그대로(원장 7·관리자 8, ERP 마감 없음)', async (isAdmin, path, more) => {
+  ] as const)('AC-11409.1: 관리자 %s가 %s에 있으면 탭 띠의 ERP 마감이 지금 탭(aria-current 하나)이고 [더보기]는 "더보기", 판은 그대로(원장 7·관리자 9, ERP 마감 없음)', async (isAdmin, path, more) => {
     pathname.mockReturnValue(path)
     render(<TabBar isAdmin={isAdmin} />)
     expect(erpLink().getAttribute('aria-current')).toBe('page')
@@ -301,7 +305,7 @@ describe('ERP 마감 탭 — 관리자가 다른 의원 보는 중 (erp-tab AC-1
     for (const path of ['/erps', '/erp-x', '/announce', '/dashboard']) expect(isViewBlockedPath(path), path).toBe(false)
   })
 
-  it.each([false, true])('AC-11409.3: 보는 중(관리자, 숨긴 탭 %s) 탭 띠에 ERP 마감이 없고 공지사항은 수납일지 다음 맨 끝이다', (withHidden) => {
+  it.each([false, true])('AC-11409.3: 보는 중(관리자, 숨긴 탭 %s) 탭 띠에 ERP 마감이 없고 공지사항은 수납일지 다음이다(맨 끝은 관리자의 컨설팅, consulting AC-13201.1)', (withHidden) => {
     render(shell({ isAdmin: true, viewing: VIEWING, hiddenTabs: withHidden ? ['/stats'] : [] }))
     const labels = within(nav()).getAllByRole('link').map((a) => a.textContent)
     expect(labels).toEqual(withHidden ? VIEW_STRIP.filter((l) => l !== '통계') : VIEW_STRIP)
