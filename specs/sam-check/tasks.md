@@ -14,8 +14,8 @@ Phase 1 — TASK-1 → TASK-2 · TASK-3 · TASK-4 / Phase 2 — TASK-5 → TASK-
 
 ## TASK-2: 점검
 - REQ: REQ-13002
-- AC: AC-13002.1, AC-13002.2, AC-13002.3, AC-13002.4, AC-13002.5, AC-13002.6, AC-13002.7
-- Files: src/lib/precheck/sam/rules.ts, src/lib/precheck/sam/pairs.ts, src/lib/precheck/sam/check.ts, src/lib/precheck/sam/excel.ts, src/types/sam.ts
+- AC: AC-13002.1, AC-13002.2, AC-13002.3, AC-13002.4, AC-13002.5, AC-13002.6, AC-13002.7, AC-13002.8, AC-13002.9, AC-13002.10
+- Files: src/lib/precheck/sam/rules.ts, src/lib/precheck/sam/month.ts, src/lib/precheck/sam/pairs.ts, src/lib/precheck/sam/check.ts, src/lib/precheck/sam/excel.ts, src/types/sam.ts
 - Tests: src/lib/precheck/sam/rules.test.ts, src/lib/precheck/sam/pairs.test.ts, src/lib/precheck/sam/check.test.ts, src/lib/precheck/sam/excel.test.ts
 - TDD: required
 

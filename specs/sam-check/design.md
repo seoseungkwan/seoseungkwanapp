@@ -17,7 +17,10 @@
 - 화면: `app/(app)/claim/sam/page.tsx` → `components/claim/sam/SamScreen.tsx`(상태 · 저장), `SamUpload` · `SamNotice` · `SamPairs`, 환자 줄은 `components/claim/rows/SamGroups.tsx` · `SamClaims.tsx` · `NoticeRows.tsx`(울타리). `components/claim/ClaimNav.tsx` = 안쪽 메뉴(청구메모 · SAM점검).
 
 ## 3. 돌리지 않는 규칙
-차트 글이 없으면 '없음'으로 걸리는 것: `documentation` · `imaging_count` · `prerequisite` 종류, 차트 부위 · 낱말을 보는 `dx_site_match`(mode가 `chart_`로 시작), `VF-01`(진찰 기록) · `CL-15`(차트 기록 없음), 사유 · 기록으로만 풀리는 `drug_requirement`의 `require_any`. 나머지 자동 · 이력 규칙은 돈다.
+- 차트 글이 없으면 '없음'으로 걸리는 것: `documentation` · `prerequisite` 종류, `XR-01`(양측 글) · `VF-01`(진찰 기록) · `CL-15`(차트 없는 내원), 사유 · 기록으로만 풀리는 `drug_requirement`의 `require_any`.
+- 일부만 떼는 것: `AG-06`의 투시 기록 조건, `TP-08`의 부위 수 기록 조건(규칙 사본에서 그 칸만 뺀다).
+- 실제 청구 파일(이 PC, 1,826건)에 돌려 개수로 확인했다: 빼기 전에는 `VF-01` 397 · `CL-15` 692 · 기록 규칙 2,200여 건이 헛경고였다.
+- 자동차보험은 건강보험과 따로 한 번 더 돌린다(`insurance_types` · U항 · 비급여 · 초진 규칙을 빼고 `PH-02`를 켠 규칙표).
 
 ## 4. DB
 `sam_check_settings(hospital_id pk, pairs jsonb 배열, cuts jsonb 배열, updated_at)`. RLS: 승인된 내 병원 줄만(모두), 보는 중에는 쓰기 없음(restrictive). 글자 합 200,000바이트까지. 표만 더하므로 옛 사이트와 같이 돈다.
